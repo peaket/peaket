@@ -42,11 +42,12 @@ const chain = (over = {}) => ({
   ...over,
 });
 
-const timeline = [
+const events = [
   { atMs: Date.parse('2026-11-23T11:00:00.000Z'), kind: 'REQUEST', label: '판매 일시정지 접수', detail: '결제사 승인 지연' },
   { atMs: Date.parse('2026-11-23T11:00:03.000Z'), kind: 'ACK', label: '받는 쪽 3/3 적용' },
   { atMs: Date.parse('2026-11-23T11:04:00.000Z'), kind: 'CHECKPOINT', label: '체크포인트 #1285' },
 ];
+const scene = { events, alerts: [], commands: [], startMs: events[0].atMs, endMs: events.at(-1).atMs };
 
 test('F-03-7 T2 ASVS-1.2.1-1 체인 띠는 검증됨·게시 지연·확정 대기·체인 변조 글을 텍스트로만 그리고, 사유의 HTML은 글자로 남는다', async () => {
   const { ChainBanner } = await import('./connected/ChainBanner.tsx');
@@ -63,17 +64,17 @@ test('F-03-7 T2 ASVS-1.2.1-1 체인 띠는 검증됨·게시 지연·확정 대�
 
 test('F-03-7 T3-1 리플레이 플레이어는 사건·재생 위치를 보이고, 휴대폰 배치에는 그리지 않는다', async () => {
   const { ReplayPlayer } = await import('./connected/ReplayPlayer.tsx');
-  const html = render({ ReplayPlayer }, 'ReplayPlayer', { timeline, layout: 'desktop', positionMs: Date.parse('2026-11-23T11:00:03.000Z'), playing: false, speed: 1, onToggle: noop, onSeek: noop, onSpeed: noop });
+  const html = render({ ReplayPlayer }, 'ReplayPlayer', { scene, layout: 'desktop', positionMs: Date.parse('2026-11-23T11:00:03.000Z'), playing: false, speed: 1, onToggle: noop, onSeek: noop, onSpeed: noop });
   const text = textOf(html);
   assert.ok(text.includes('판매 일시정지 접수'));
   assert.ok(text.includes('받는 쪽 3/3 적용'));
   assert.ok(text.includes('00:00:03'), `재생 위치 시각이 보인다: ${text.slice(0, 120)}`);
-  const late = render({ ReplayPlayer }, 'ReplayPlayer', { timeline, layout: 'desktop', positionMs: Date.parse('2026-11-23T11:05:30.000Z'), playing: false, speed: 1, onToggle: noop, onSeek: noop, onSpeed: noop });
+  const late = render({ ReplayPlayer }, 'ReplayPlayer', { scene, layout: 'desktop', positionMs: Date.parse('2026-11-23T11:05:30.000Z'), playing: false, speed: 1, onToggle: noop, onSeek: noop, onSpeed: noop });
   const live = late.match(/aria-live="polite"[^>]*>([\s\S]*?)<\/span>/)?.[1] ?? '';
   assert.equal(live.includes('00:05:30'), false, '마지막 사건보다 뒤 위치를 그대로 그리지 않는다');
   assert.ok(live.includes('00:04:00'), '마지막 사건 시각으로 자른다');
   assert.ok(buttons(html).some((b) => b.text.includes('재생')), '재생 단추');
-  const phone = render({ ReplayPlayer }, 'ReplayPlayer', { timeline, layout: 'phone', positionMs: 0, playing: false, speed: 1, onToggle: noop, onSeek: noop, onSpeed: noop });
+  const phone = render({ ReplayPlayer }, 'ReplayPlayer', { scene, layout: 'phone', positionMs: 0, playing: false, speed: 1, onToggle: noop, onSeek: noop, onSpeed: noop });
   assert.equal(textOf(phone), '', '휴대폰에는 플레이어가 없다');
 });
 
@@ -85,8 +86,8 @@ test('F-03-7 T4 C-T39-2 검증 묶음 대화상자는 사유를 받아야 열리
   assert.ok(textOf(allowed).includes('#7 접수'));
   assert.equal(textOf(allowed).includes(target.checkpoint.checkpointId), false, '체크포인트 ID가 그대로 보인다');
   assert.doesNotMatch(allowed, /<textarea[^>]*disabled/);
-  const denied = draw('검증 묶음은 commander만 내보낼 수 있습니다');
-  assert.ok(textOf(denied).includes('commander만'), '막힌 이유');
+  const denied = draw('검증 묶음은 총괄 책임자만 내보낼 수 있습니다');
+  assert.ok(textOf(denied).includes('총괄 책임자만'), '막힌 이유');
   assert.match(denied, /<textarea[^>]*disabled/);
   assert.ok('disabled' in buttons(denied).find((b) => b.text.includes('내보내기')));
 });

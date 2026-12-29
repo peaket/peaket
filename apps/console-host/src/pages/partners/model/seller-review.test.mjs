@@ -61,7 +61,7 @@ test('F-07-9 T1-07_사유는_공백을_지우고_1~500자다', () => {
 });
 
 test('F-07-9 T1-07_오류는_403·404·409·422·400·503을_구분하고_서버_원문을_보이지_않는다', () => {
-  assert.match(sellerReviewProblemMessage({ status: 403 }), /operator·commander/);
+  assert.match(sellerReviewProblemMessage({ status: 403 }), /운영자·총괄 책임자/);
   assert.match(sellerReviewProblemMessage({ status: 404 }), /찾지 못했습니다/);
   assert.match(sellerReviewProblemMessage({ status: 409, type: 'seller-change-decided' }), /이미 다른 사람이 결정/);
   assert.match(sellerReviewProblemMessage({ status: 409, type: 'other' }), /다른 곳에서 먼저/);

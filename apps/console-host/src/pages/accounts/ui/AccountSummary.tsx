@@ -42,7 +42,7 @@ export function AccountSummary({ detail, pending, promoterName }: AccountSummary
         <div className="banner banner-info" role="status">
           <i className="ic ic-clock" aria-hidden="true" />
           <div className="banner-body">
-            {pending.requestedRole ? `${roleLabel(pending.requestedRole)} 역할로 바꾸는 요청이 있습니다. ` : ''}다른 commander가 승인 업무에서 승인하면 바뀝니다.
+            {pending.requestedRole ? `${roleLabel(pending.requestedRole)} 역할로 바꾸는 요청이 있습니다. ` : ''}다른 총괄 책임자가 승인 업무에서 승인하면 바뀝니다.
           </div>
           <Link className="btn btn-outline btn-sm" to={`/cs/approvals/${pending.approvalId}`}>
             승인 업무 열기
@@ -60,7 +60,7 @@ function AccountFacts({ detail, isRolePending, promoterName }: { detail: Account
       <dt>역할</dt>
       <dd>
         {roleLabel(detail.role)}
-        {isRolePending ? <span className="badge badge-warning" style={{ marginLeft: 6 }}>commander 변경 승인 대기</span> : null}
+        {isRolePending ? <span className="badge badge-warning" style={{ marginLeft: 6 }}>총괄 책임자 변경 승인 대기</span> : null}
       </dd>
       {isPartnerRole(detail.role) ? (
         <>

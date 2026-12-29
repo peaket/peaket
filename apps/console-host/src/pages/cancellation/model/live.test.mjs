@@ -108,7 +108,7 @@ test('SCR047_409_셋과_403_판정자_본인을_가른다', () => {
     [{ status: 503, type: 'event-refund-unavailable' }, 'event-refund-unavailable', '일괄 환불을 시작하지 못했습니다. 잠시 뒤 다시 시도해 주세요'],
     [{ status: 403, type: 'reauth-required' }, 'reauth', '다시 인증해야 합니다. 비밀번호·인증 앱 코드와 패스키로 확인해 주세요'],
     [{ status: 503, type: 'reauth-unavailable' }, 'reauth-unavailable', '지금은 다시 로그인한 확인을 하지 못했습니다. 잠시 뒤 다시 로그인해 주세요'],
-    [{ status: 403, type: 'rejection-not-allowed' }, 'rejection-not-allowed', '판정 전 반려는 commander만 할 수 있습니다'],
+    [{ status: 403, type: 'rejection-not-allowed' }, 'rejection-not-allowed', '판정 전 반려는 총괄 책임자만 할 수 있습니다'],
     [{ status: 400, type: 'invalid-body' }, 'invalid-body', '적은 내용을 서버가 받지 않았습니다. 사유와 고른 값을 다시 확인해 주세요'],
     [{ status: 404, type: 'not-found' }, 'not-found', '찾을 수 없습니다'],
     [{ status: 403, type: 'role' }, 'forbidden', '이 작업을 할 권한이 없습니다'],

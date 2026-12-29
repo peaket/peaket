@@ -21,8 +21,8 @@ function whyOf(view: ApprovalView, actor: Actor | null, canApprove: boolean): st
   if (view.status === 'FAILED' && canApprove) return '결과 코드를 확인해 원인을 고친 뒤 누르면, 같은 승인으로 다시 실행합니다.';
   if (view.status === 'EXECUTING' && canApprove) return '실행 중입니다. 누르면 새로 보내지 않고 실행 결과만 다시 확인합니다.';
   if (canApprove) return '승인하면 다시 인증하는 창이 열리고, 인증을 마치면 바로 실행됩니다.';
-  if (actor !== null && view.requestedBy.adminAccountId === actor.accountId) return '요청한 분은 승인할 수 없습니다. 이 종류는 요청을 거둘 수 없으니, 잘못 올렸으면 다른 commander에게 반려를 부탁해 주세요.';
-  return '요청하지 않은 commander만 승인하거나 반려합니다.';
+  if (actor !== null && view.requestedBy.adminAccountId === actor.accountId) return '요청한 분은 승인할 수 없습니다. 이 종류는 요청을 거둘 수 없으니, 잘못 올렸으면 다른 총괄 책임자에게 반려를 부탁해 주세요.';
+  return '요청하지 않은 총괄 책임자만 승인하거나 반려합니다.';
 }
 
 export function PaymentOpsDecision({ view, actor, desk }: PaymentOpsDecisionProps) {

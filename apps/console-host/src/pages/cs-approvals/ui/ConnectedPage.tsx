@@ -5,8 +5,10 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { opsApiAvailable } from '@/shared/api';
 import { useOpsSession } from '@/shared/api/session-query';
 import { useLayout } from '@/shared/lib/layout';
+import { ScreenGuide } from '@/shared/ui/ScreenGuide';
 import { listFilterOf, listSearchOf } from '../model/approval-list';
-import type { Actor } from '../model/live';
+import { KIND_EFFECTS, type KindEffect } from '../model/kind-effect';
+import { kindLabel, type Actor, type ApprovalKind } from '../model/live';
 import { ApprovalList } from './ApprovalList';
 import { ApprovalPanel } from './ApprovalPanel';
 import { PaymentToolsPanel } from './PaymentToolsPanel';
@@ -23,8 +25,8 @@ const LIST_TAB: TabItem = { key: 'list', label: '요청 목록' };
 
 /** 요청 만들기 탭은 그 요청을 할 수 있는 역할에게만 있다(settlement §9, ADR-0477 결정 6) */
 function tabsFor(role: string): TabItem[] {
-  if (role === 'cs_lead') return [LIST_TAB, { key: 'adjustment', label: '정산서 수기 조정' }];
-  if (role === 'operator' || role === 'commander') return [LIST_TAB, { key: 'tools', label: '결제 도구' }];
+  if (role === 'cs_lead') return [LIST_TAB, { key: 'adjustment', label: '정산서 조정 요청하기' }];
+  if (role === 'operator' || role === 'commander') return [LIST_TAB, { key: 'tools', label: '결제 조회·정정 요청하기' }];
   return [LIST_TAB];
 }
 
@@ -56,10 +58,11 @@ export function ConnectedPage() {
       <div className="page-head">
         <div className="col" style={{ gap: 4 }}>
           <h1>{TITLE}</h1>
-          <p className="t-sm muted">돈이나 표가 정책 밖으로 움직이는 일과 되돌릴 수 없는 일을, 요청한 분이 아닌 다른 분이 확인하고 승인합니다.</p>
+          <p className="t-sm muted">환불, 지급, 계약 변경처럼 돈이나 권한이 바뀌는 일을 다른 사람이 한 번 더 확인하는 결재함입니다. 내가 요청한 일은 내가 승인할 수 없습니다.</p>
         </div>
         <HeadLinks role={role} />
       </div>
+      {tab === 'list' ? <ApprovalGuide /> : null}
       {tabs.length > 1 && approvalId === '' ? (
         <nav className="tabs" aria-label="승인 업무에서 할 일">
           {tabs.map((t) => (
@@ -133,5 +136,40 @@ function Desk({ approvalId, actor, role }: { approvalId: string; actor: Actor | 
         </section>
       )}
     </div>
+  );
+}
+
+function ApprovalGuide() {
+  return (
+    <ScreenGuide
+      title="무엇을 누가 승인하나요?"
+      steps={[
+        { title: '요청', text: '일이 생긴 화면에서 만듭니다. 환불과 양도 회수는 팬 조회와 CS 처리함, 지급은 정산 지급, 수수료 변경은 파트너사, 권한 변경은 계정·세션입니다.' },
+        { title: '확인', text: '이 목록에서 요청을 눌러 대상과 금액, 사유를 봅니다. [내 승인 대기]에는 지금 내가 승인할 수 있는 것만 나옵니다.' },
+        { title: '승인', text: '누르면 아래 일이 바로 실행됩니다. 반려하면 아무 일도 일어나지 않고 요청한 사람에게 사유가 보입니다.' },
+      ]}
+    >
+      <div className="table-wrap table-scroll">
+        <table className="table dense">
+          <caption className="sr-only">승인 업무의 종류와 승인하는 사람</caption>
+          <thead>
+            <tr>
+              <th scope="col">종류</th>
+              <th scope="col">승인하면</th>
+              <th scope="col">승인하는 사람</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(Object.entries(KIND_EFFECTS) as [ApprovalKind, KindEffect][]).map(([kind, { effect, approver }]) => (
+              <tr key={kind}>
+                <th scope="row">{kindLabel(kind)}</th>
+                <td>{effect}</td>
+                <td>{approver}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </ScreenGuide>
   );
 }

@@ -5928,6 +5928,7 @@ export const ListOpsProductionImagesResponse = zod.object({
   "takenDownAt": zod.iso.datetime({"offset":true}).nullable().describe('내려가 있으면 내린 때'),
   "hidden": zod.boolean().describe('그림이 비공개 자리에 있다. 사람이 눌러 열어 볼 때만 그림을 준다'),
   "preview": zod.string().nullable().describe('작은 그림의 공개 주소. 내렸거나 비공개 자리에 있으면 null'),
+  "enlarged": zod.string().nullable().describe('크게 볼 때 쓰는 가장 큰 그림의 공개 주소. 내렸거나 비공개 자리에 있으면 null'),
   "takedowns": zod.array(zod.object({
   "takedownId": zod.uuid(),
   "basis": zod.enum(['LEGAL_REPORT', 'RIGHTS', 'POLICY']).describe('공연 그림을 내린 근거. LEGAL_REPORT 법 위반 신고·기관 요청, RIGHTS 저작권·초상권 등 권리 침해, POLICY 운영 기준 위반(ADR-0582 결정 6)'),
@@ -7904,6 +7905,75 @@ export const ListOpsAlertsResponse = zod.object({
 }).describe('경보 목록(GET /v1/ops/alerts). seq는 응답을 만들기 직전의 알림 표 마지막 순번이라, 화면은 늘 여는 흐름에서 그 뒤 순번의 alert 사건만 목록 위에 다시 얹는다(ADR-0100 결정 2, ADR-0371 결정 9)')
 
 /**
+ * FR-029, SCR-031, control-tower §7. 그 기간에 걸려 있던 경보를 준다(기간 앞에서 시작해 안에서 풀린 것도 든다). 기간은 31일까지다. eventId를 주면 그 회차의 경보와 회차가 없는 경보를 함께 준다. Cache-Control: no-store
+ * @summary 지난 경보(인시던트 리플레이가 명령과 같은 시간축에 놓는다)
+ */
+export const ListOpsAlertRecordsQueryParams = zod.object({
+  "from": zod.iso.datetime({"offset":true}),
+  "to": zod.iso.datetime({"offset":true}),
+  "eventId": zod.uuid().optional()
+})
+
+export const listOpsAlertRecordsResponseItemsMax = 500;
+
+
+
+export const ListOpsAlertRecordsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "alertId": zod.string(),
+  "status": zod.enum(['firing', 'resolved']),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}).optional().describe('풀렸을 때'),
+  "severity": zod.enum(['SEV1', 'SEV2', 'SEV3']),
+  "title": zod.string(),
+  "kind": zod.enum(['slo', 'cause', 'invariant', 'control', 'hygiene', 'legal', 'field', 'change', 'security', 'flow']),
+  "sourceKind": zod.string().optional().describe('경보 기록 표의 내부 종류'),
+  "eventId": zod.uuid().optional().describe('회차 경보의 회차 ID'),
+  "journey": zod.enum(['detail', 'queue_entry', 'queue_state', 'hold', 'seat_status', 'payment_accept', 'payment_confirm']).optional(),
+  "foldedUnder": zod.string().optional().describe('억제되어 접힌 경보면 위 경보의 alertId'),
+  "runbookUrl": zod.string().optional(),
+  "dashboardUrl": zod.string().optional(),
+  "exploreUrl": zod.string().optional(),
+  "dependency": zod.string().optional()
+}).describe('경보 한 건(경보 목록 REST와 늘 여는 흐름 alert 사건이 같은 모양, asyncapi OpsAlert). ops DB 경보 기록 표의 행이 알림 표 트리거(마이그레이션 0028·0029)와 목록 처리기에서 같은 칸으로 바뀐다. kind는 계약 열거에 없는 내부 종류면 hygiene이고 내부 종류는 sourceKind다. journey·foldedUnder·runbookUrl·dashboardUrl·exploreUrl·dependency는 경보 기록의 detail에 그 이름의 글 칸이 있을 때만 싣는다(F-03-3, ADR-0371 결정 9)')).max(listOpsAlertRecordsResponseItemsMax),
+  "hasMore": zod.boolean().describe('500건 [가정]을 넘어 뒤의 것을 뺐다')
+}).describe('지난 경보(GET /v1/ops/alert-records). 시작한 때의 오래된 것부터')
+
+/**
+ * SCR-031 '명단 다운로드 기록', FR-064, control-tower §7. 파트너와 관리 계정이 명단 같은 개인정보 자료를 언제 왜 몇 명분 내려받았는지 본다. 사유에 개인정보가 섞일 수 있어 operator·commander만 읽는다. Cache-Control: no-store
+ * @summary 개인정보 자료 내려받기 기록(최신순)
+ */
+export const listOpsDownloadRecordsQueryLimitMax = 100;
+
+
+
+export const ListOpsDownloadRecordsQueryParams = zod.object({
+  "eventId": zod.uuid().optional(),
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsDownloadRecordsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const listOpsDownloadRecordsResponseItemsMax = 100;
+
+
+
+export const ListOpsDownloadRecordsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "recordId": zod.uuid(),
+  "occurredAt": zod.iso.datetime({"offset":true}),
+  "adminAccountId": zod.uuid().describe('내려받은 관리 계정'),
+  "actorRole": zod.string(),
+  "promoterId": zod.uuid().nullable(),
+  "targetKind": zod.string().describe('무엇을 내려받았는지(admin_data_access.target_kind)'),
+  "eventId": zod.uuid().nullable(),
+  "reason": zod.string().nullable(),
+  "targetCount": zod.int().nullable().describe('파일에 든 사람 수'),
+  "format": zod.string().nullable()
+})).max(listOpsDownloadRecordsResponseItemsMax),
+  "nextCursor": zod.string().nullable()
+}).describe('개인정보가 든 자료를 내려받은 기록 한 쪽(관리 계정 접속기록 admin_data_access의 DOWNLOAD). 접속지 IP는 싣지 않는다')
+
+/**
  * FR-029, NFR-008, ADR-0371(F-03-3 OPS-380). 단계는 core-svc 판매 설정(판매 시작·끝·입장 창)으로 서버가 정한다. 항목은 서버 고정 쿼리로 지표 창고(Prometheus)에서 읽고 화면이 쿼리를 보내지 못한다. 판매 설정이 없으면 stage none(200). core-svc를 읽지 못하면 503 readiness-source-unavailable. Cache-Control: no-store
  * @summary 회차 단계와 T-30분 점검(항목별 결과·지금 판정 미리 보기·마지막 판정)
  */
@@ -8384,14 +8454,25 @@ export const ListOpsPromotersResponse = zod.object({
 })
 
 /**
- * SCR-065, docs/planning/03 §3 '파트너사·계약' 행, ADR-0060, ADR-0086. 관리 계정 초대의 promoterId는 여기에 등록된 파트너사여야 한다(422 unknown-promoter). 첫 계약 조건은 입력 한 번으로 정하고 승인 업무를 만들지 않는다(promoter_contract.approval_id는 NULL) [가정]. 이후 변경은 POST /v1/ops/promoters/{promoterId}/contract-term-changes의 2인 승인이다. 판매자 정보와 결제사 등록은 이 경로가 받지 않는다(판매 승인 요청과 결제사 등록 흐름, 따로 정한다). 감사 기록에 남긴다
- * @summary 파트너사 등록(상호와 첫 계약 조건)
+ * SCR-065, docs/planning/03 §3 '파트너사·계약' 행, ADR-0060, ADR-0086. 관리 계정 초대의 promoterId는 여기에 등록된 파트너사여야 한다(422 unknown-promoter). 첫 계약 조건은 입력 한 번으로 정하고 승인 업무를 만들지 않는다(promoter_contract.approval_id는 NULL) [가정]. 이후 변경은 POST /v1/ops/promoters/{promoterId}/contract-term-changes의 2인 승인이다. 사업자등록증의 판매자 정보를 함께 받는다(ADR-0656). 뒤에 바뀌면 파트너가 판매자 정보 변경을 요청하고 관제가 검토한다. 결제사 등록은 이 경로가 받지 않는다. 감사 기록에 남긴다
+ * @summary 파트너사 등록(상호·사업자 정보·첫 계약 조건)
  */
 export const CreateOpsPromoterHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
 export const createOpsPromoterBodyLegalNameMax = 100;
+
+export const createOpsPromoterBodyBusinessBusinessRegNoRegExp = new RegExp('^[0-9]{3}-?[0-9]{2}-?[0-9]{5}$');
+export const createOpsPromoterBodyBusinessRepresentativeMax = 60;
+
+export const createOpsPromoterBodyBusinessAddressMax = 200;
+
+export const createOpsPromoterBodyBusinessPhoneMax = 30;
+
+export const createOpsPromoterBodyBusinessEmailMax = 200;
+
+export const createOpsPromoterBodyBusinessMailOrderReportNoMax = 60;
 
 export const createOpsPromoterBodyCommissionRateBpMin = 0;
 export const createOpsPromoterBodyCommissionRateBpMax = 10000;
@@ -8403,6 +8484,15 @@ export const createOpsPromoterBodyGuaranteeRateBpMax = 10000;
 
 export const CreateOpsPromoterBody = zod.object({
   "legalName": zod.string().min(1).max(createOpsPromoterBodyLegalNameMax).describe('상호. 100자 [가정]'),
+  "business": zod.object({
+  "businessRegNo": zod.string().regex(createOpsPromoterBodyBusinessBusinessRegNoRegExp).describe('사업자등록번호 숫자 10자리. 하이픈은 없어도 되고 000-00-00000 꼴로 저장한다. 마지막 자리 검산은 하지 않는다'),
+  "representative": zod.string().min(1).max(createOpsPromoterBodyBusinessRepresentativeMax).describe('대표자 이름'),
+  "address": zod.string().min(1).max(createOpsPromoterBodyBusinessAddressMax).describe('사업장 주소'),
+  "phone": zod.string().min(1).max(createOpsPromoterBodyBusinessPhoneMax).describe('사업장 전화번호'),
+  "email": zod.email().max(createOpsPromoterBodyBusinessEmailMax).describe('사업장 이메일'),
+  "mailOrderReportNo": zod.string().min(1).max(createOpsPromoterBodyBusinessMailOrderReportNoMax).optional().describe('통신판매업 신고번호. 신고 면제면 비운다'),
+  "isVerified": zod.boolean().describe('운영자가 사업자등록증과 국세청 사업자 상태를 대조했다. 참이면 등록한 때를 사업자 확인 시각(verifiedAt)으로 남긴다')
+}).strict().describe('사업자등록증에 적힌 판매자 정보(전자상거래법 제20조, ADR-0656). 등록할 때 함께 받는다'),
   "commissionRateBp": zod.int().min(createOpsPromoterBodyCommissionRateBpMin).max(createOpsPromoterBodyCommissionRateBpMax).describe('계약 중개수수료율(만분율, docs/data.md commission_rate_bp). 10% = 1000'),
   "guaranteeRateBp": zod.int().min(createOpsPromoterBodyGuaranteeRateBpMin).max(createOpsPromoterBodyGuaranteeRateBpMax).describe('계약 보증 비율(회차 예상 매출 대비 만분율, transfer-refund §6의 10% = 1000) [가정]'),
   "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).describe('보증금·이행보증보험(transfer-refund §6) [가정]')
@@ -8789,7 +8879,48 @@ export const CreateOpsPromoterSellerProfileChangeDecisionResponse = zod.object({
 }).describe('판매자 정보 변경 요청 결정 결과(F-07-9). APPLIED면 seller가 바뀐 값을, REJECTED면 지금 값을 그대로 싣는다.')
 
 /**
- * SCR-066, docs/planning/03 §3 '팬 조회' 행, identity §1, transfer-refund §7.3, guidelines §9·§12. 찾는 값이 주소와 로그에 남지 않게 GET 대신 POST …-lookups로 받는다(회원 코드를 본문으로 받는 POST /v1/transfer-recipient-lookups와 같다). 상태를 바꾸지 않는 읽기라 Idempotency-Key를 받지 않는다. 이름·전화로는 찾지 않는다(그런 칸을 두지 않는다). 찾는 값은 정확히 하나다(둘 이상이면 400). 응답은 가린 값만 싣는다. 조회는 관리 계정 접속기록과 대량 조회 점검(FR-064) 대상이다. 계정당 요청 한도 [가정]. Cache-Control: no-store
+ * SCR-066, ADR-0657. 주문번호를 모르는 팬의 문의를 받을 때 쓴다. 찾는 값이 주소와 로그에 남지 않게 본문으로 받고, 응답은 가린 값만 싣는다. 찾을 때마다 관리 계정 접속기록(admin_data_access, LIST)에 어떤 칸으로 찾았는지와 나온 수를 남기고, 남기지 못하면 결과를 주지 않는다(503). 찾은 값 자체는 기록하지 않는다. 요청 한도는 createOpsFanLookup과 함께 센다. Cache-Control: no-store
+ * @summary 이름·전화·이메일로 팬 찾기(전체가 같은 값만)
+ */
+export const createOpsFanSearchBodyNameMin = 2;
+export const createOpsFanSearchBodyNameMax = 60;
+
+export const createOpsFanSearchBodyPhoneMin = 9;
+export const createOpsFanSearchBodyPhoneMax = 20;
+
+export const createOpsFanSearchBodyEmailMin = 3;
+export const createOpsFanSearchBodyEmailMax = 254;
+
+
+
+export const CreateOpsFanSearchBody = zod.object({
+  "name": zod.string().min(createOpsFanSearchBodyNameMin).max(createOpsFanSearchBodyNameMax).optional().describe('저장된 예매자 이름(전체)'),
+  "phone": zod.string().min(createOpsFanSearchBodyPhoneMin).max(createOpsFanSearchBodyPhoneMax).optional().describe('휴대폰 번호(전체). 숫자만 견준다'),
+  "email": zod.string().min(createOpsFanSearchBodyEmailMin).max(createOpsFanSearchBodyEmailMax).optional().describe('이메일(전체). 대소문자를 가리지 않는다')
+}).strict().refine((() => {
+  const maxProperties = 1;
+  return ((v) => Object.keys(v).length <= maxProperties);
+})()).meta({ "maxProperties": 1 }).describe('이름·전화·이메일로 팬 찾기 본문. 셋 가운데 정확히 하나이고, 전체가 같은 값만 찾는다(일부만 맞는 찾기는 없다, ADR-0657)')
+
+export const createOpsFanSearchResponseItemsMax = 20;
+
+
+
+export const CreateOpsFanSearchResponse = zod.object({
+  "items": zod.array(zod.object({
+  "accountId": zod.string(),
+  "memberCode": zod.string(),
+  "nickname": zod.string(),
+  "status": zod.enum(['ACTIVE', 'WITHDRAWAL_PENDING', 'MERGED', 'DELETED']),
+  "nameMasked": zod.string().nullable(),
+  "phoneMasked": zod.string().nullable(),
+  "emailMasked": zod.string().nullable()
+})).max(createOpsFanSearchResponseItemsMax),
+  "hasMore": zod.boolean().describe('20명 [가정]을 넘었다. 더 좁은 값으로 찾는다')
+}).describe('이름·전화·이메일이 같은 팬 계정(가린 값만). 같은 값의 계정이 여럿일 수 있어 목록이다')
+
+/**
+ * SCR-066, docs/planning/03 §3 '팬 조회' 행, identity §1, transfer-refund §7.3, guidelines §9·§12. 찾는 값이 주소와 로그에 남지 않게 GET 대신 POST …-lookups로 받는다(회원 코드를 본문으로 받는 POST /v1/transfer-recipient-lookups와 같다). 상태를 바꾸지 않는 읽기라 Idempotency-Key를 받지 않는다. 이름·전화·이메일로 찾기는 POST /v1/ops/fan-searches다(여러 명이 나올 수 있어 나눴다). 찾는 값은 정확히 하나다(둘 이상이면 400). 응답은 가린 값만 싣는다. 조회는 관리 계정 접속기록과 대량 조회 점검(FR-064) 대상이다. 계정당 요청 한도 [가정]. Cache-Control: no-store
  * @summary 팬 찾기(주문번호·예매번호·회원 코드 가운데 하나)
  */
 export const createOpsFanLookupBodyOrderNoMax = 40;

@@ -700,6 +700,7 @@ function databaseImports(input: DatabaseWiring): NonNullable<DynamicModule['impo
     }),
     AuditModule.register(checkpoints, {
       intake: new DrizzleAuditIntakeStore(o.database),
+      downloads: dataAccess,
       ...(o.auditSignals ? { signals: o.auditSignals } : {}),
       background: {
         database: o.database,
@@ -823,7 +824,7 @@ function memoryImports(input: CommonWiring): NonNullable<DynamicModule['imports'
       postReviews: postReviewWiring(o, memoryAlerts),
       bannerTemplates: new StoreLobbyBannerTemplates(noticeTemplateStore),
     }),
-    AuditModule.register(checkpoints, { intake: new MemoryAuditIntakeStore(chain), ...(o.auditSignals ? { signals: o.auditSignals } : {}) }),
+    AuditModule.register(checkpoints, { intake: new MemoryAuditIntakeStore(chain), downloads: dataAccess, ...(o.auditSignals ? { signals: o.auditSignals } : {}) }),
     LiveModule.register(new OpsLiveFeed({ commands: store, checkpoints }), liveExtrasOf(o)),
     casesModule(o, cases, undefined, o.background === false ? undefined : o.background),
     notificationDeliveriesModule(o, cases, chain),

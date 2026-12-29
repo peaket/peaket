@@ -40,7 +40,7 @@ export function BookingRestrictionActions({ summary, decision, role, ownRequest 
           {summary.heading}
         </h3>
         <p className="t-sm muted" role="note">
-          {!lead ? '예매 제한 확인은 CS 책임자(cs_lead)만 합니다.' : ownRequest ? '내가 넘긴 남용 표시라 확인할 수 없습니다. 다른 CS 책임자가 확인합니다.' : '지금은 확인하거나 반려할 수 있는 상태가 아닙니다.'}
+          {!lead ? '예매 제한 확인은 CS 책임자만 합니다.' : ownRequest ? '내가 넘긴 남용 표시라 확인할 수 없습니다. 다른 CS 책임자가 확인합니다.' : '지금은 확인하거나 반려할 수 있는 상태가 아닙니다.'}
         </p>
       </section>
     );
@@ -51,13 +51,13 @@ export function BookingRestrictionActions({ summary, decision, role, ownRequest 
         {summary.heading}
       </h3>
       <label className="field">
-        <span className="field-label">승인 판단 이유(선택, 1,000자까지)</span>
+        <span className="label">승인 판단 이유(선택, 1,000자까지)</span>
         <input className="input" value={reason} maxLength={1000} onChange={(e) => onReason(e.target.value)} autoComplete="off" />
       </label>
       <label className="field">
-        <span className="field-label">반려 사유(필수, 1,000자까지)</span>
+        <span className="label">반려 사유(필수, 1,000자까지)</span>
         {summary.branch === 'APPEAL' ? <span className="t-xs muted">적은 글이 소명한 고객에게 그대로 보입니다</span> : null}
-        <textarea className="input" rows={3} value={rejectReason} maxLength={1000} onChange={(e) => onRejectReason(e.target.value)} autoComplete="off" />
+        <textarea className="textarea" rows={3} value={rejectReason} maxLength={1000} onChange={(e) => onRejectReason(e.target.value)} autoComplete="off" />
       </label>
       <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
         <button className="btn btn-outline" type="button" disabled={busy || !rejectReady} onClick={onReject}>

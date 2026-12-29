@@ -6,11 +6,13 @@ import { LOBBY_TEMPLATES_UNREADABLE, NO_APPROVED_TEMPLATES, lobbyTemplateLabel, 
 export interface LobbyTemplatePickerProps {
   state: LobbyTemplatesState;
   value: string;
+  /** 대상 회차를 정하기 전 */
+  isDisabled?: boolean;
   onChange: (templateId: string) => void;
   onRetry: () => void;
 }
 
-export function LobbyTemplatePicker({ state, value, onChange, onRetry }: LobbyTemplatePickerProps) {
+export function LobbyTemplatePicker({ state, value, isDisabled = false, onChange, onRetry }: LobbyTemplatePickerProps) {
   const templates = state.kind === 'ready' ? state.templates : [];
   const isSelectable = templates.length > 0;
   const isRetained = value !== '' && !templates.some((t) => t.templateId === value);
@@ -18,7 +20,7 @@ export function LobbyTemplatePicker({ state, value, onChange, onRetry }: LobbyTe
     <div className="col" style={{ gap: 6 }}>
       <label className="field">
         <span className="label">승인된 문구 템플릿</span>
-        <select className="input" value={value} disabled={!isSelectable} aria-describedby="lobby-template-hint" onChange={(e) => onChange(e.target.value)}>
+        <select className="input" value={value} disabled={!isSelectable || isDisabled} aria-describedby="lobby-template-hint" onChange={(e) => onChange(e.target.value)}>
           <option value="">템플릿 고르기</option>
           {templates.map((t) => (
             <option key={t.templateId} value={t.templateId}>

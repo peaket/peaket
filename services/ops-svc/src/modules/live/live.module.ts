@@ -5,7 +5,7 @@
 // 경보 목록 REST를 더한다. app.module.ts를 고치지 않으려는 것이다(계획 '감독에게' 3 (가)).
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { CLOCK, type Clock, createHotRedis, DATABASE, type Database, INTERNAL_TOKEN_REQUIRED, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
-import { DrizzleAlertRecordStore, DrizzleOpsAlertStore, MemoryAlertRecordStore, MemoryOpsAlertStore, type AlertRecordList, type OpsAlertList, type OpsAlertStore } from '../alerts/index.js';
+import { DrizzleAlertRecordStore, DrizzleOpsAlertStore, MemoryAlertRecordStore, MemoryOpsAlertStore, type AlertRecordHistory, type AlertRecordList, type OpsAlertList, type OpsAlertStore } from '../alerts/index.js';
 import { MemoryAuditChain } from '../audit/index.js';
 import {
   DrizzleJudgementStore,
@@ -40,6 +40,7 @@ import { SentryErrorsSource } from './adapters/sentry-errors-source.js';
 import { PrometheusBoardSource, PrometheusDiagnosticsSource, UnavailableBoardSource, UnavailableErrorsSource } from './adapters/prometheus-board-source.js';
 import { RedisControlReader } from './adapters/redis-control-reader.js';
 import type { ControlReader, GateStatusReader, PresenceStore, PushEventSource, WidgetSource } from './domain/ports.js';
+import { OpsAlertRecordsController } from './inbound/ops-alert-records.controller.js';
 import { OpsAlertsController } from './inbound/ops-alerts.controller.js';
 import { OpsEventLiveController } from './inbound/ops-event-live.controller.js';
 import { OpsGateStatusController } from './inbound/ops-gate-status.controller.js';
@@ -67,8 +68,8 @@ export interface LiveModuleExtras {
   readonly retention?: boolean;
   /** 경보 기록 표(F-03-3 입력 없음 경보·경보 목록). 없으면 DB 조립은 DrizzleOpsAlertStore, 메모리 조립은 새 MemoryOpsAlertStore */
   readonly alerts?: OpsAlertStore & OpsAlertList;
-  /** Alertmanager 경보 기록 표의 목록 읽기(F-01-11-s5). 없으면 DB 조립은 DrizzleAlertRecordStore, 메모리 조립은 새 MemoryAlertRecordStore */
-  readonly alertRecords?: AlertRecordList;
+  /** Alertmanager 경보 기록 표의 목록·지난 경보 읽기(F-01-11-s5). 없으면 DB 조립은 DrizzleAlertRecordStore, 메모리 조립은 새 MemoryAlertRecordStore */
+  readonly alertRecords?: AlertRecordList & AlertRecordHistory;
   /** 자동 제어 상태 읽기. null이면 끈다. 없으면 환경 값의 대기열 Redis로 만든다 */
   readonly controlReader?: ControlReader | null;
   /** 회차 입장 현황 읽기. 없으면 환경 값의 ticket-svc 주소로 만든다 */
@@ -165,7 +166,7 @@ export class LiveModule {
       },
       {
         provide: ALERT_RECORD_LIST,
-        useFactory: (db: Database | undefined): AlertRecordList => extras.alertRecords ?? (db ? new DrizzleAlertRecordStore(db) : new MemoryAlertRecordStore()),
+        useFactory: (db: Database | undefined): AlertRecordList & AlertRecordHistory => extras.alertRecords ?? (db ? new DrizzleAlertRecordStore(db) : new MemoryAlertRecordStore()),
         inject: [optionalDb],
       },
       {
@@ -205,7 +206,7 @@ export class LiveModule {
     return {
       module: LiveModule,
       imports: [readiness],
-      controllers: [OpsLiveController, OpsEventLiveController, OpsWidgetsController, OpsAlertsController, OpsGateStatusController],
+      controllers: [OpsLiveController, OpsEventLiveController, OpsWidgetsController, OpsAlertsController, OpsAlertRecordsController, OpsGateStatusController],
       providers,
       exports: [PushHub, WidgetFeed, PUSH_EVENT_SOURCE, PRESENCE_STORE, ControlWatch],
     };

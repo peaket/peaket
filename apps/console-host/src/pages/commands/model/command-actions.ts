@@ -34,8 +34,8 @@ export type ActionResult =
 
 export type DryRunResult = { kind: 'ok'; view: DryRunView } | Extract<ActionResult, { kind: 'problem' | 'blocked' | 'invalid' }>;
 
-const VIEWER_BLOCKED = 'viewer는 명령을 보기만 합니다';
-const COMMANDER_ONLY = '이 명령은 commander만 다시 보내거나 되돌릴 수 있습니다';
+const VIEWER_BLOCKED = '열람자는 명령을 보기만 합니다';
+const COMMANDER_ONLY = '이 명령은 총괄 책임자만 다시 보내거나 되돌릴 수 있습니다';
 
 /** 되돌리기 요청에 재인증이 드는 명령(ops-svc REVERT_NEEDS_REAUTH). 명령 5는 commander만이지만 재인증은 들지 않는다 */
 const REVERT_REAUTH = new Set(['KILL_SWITCH', 'DEGRADED_MODE', 'AUTOMATION_STOP']);
@@ -61,7 +61,7 @@ function resendBlockOf({ role, layout }: Viewer, type: string | undefined): stri
 /** 되돌리기 화면 막힘(상세의 되돌리기 단추도 이 함수로 정한다) */
 export function revertAvailability(o: Viewer & { type: string | undefined; params?: Record<string, unknown> | null }): { canRequest: boolean; reason?: string; reauth: boolean } {
   const reauth = REVERT_REAUTH.has(o.type ?? '');
-  const reason = isNotRevertible(o) ? '새 결제 진입 정지를 연 명령은 되돌리지 않습니다' : resendBlockOf(o, o.type);
+  const reason = isNotRevertible(o) ? '멈춘 결제를 연 명령은 되돌리지 않습니다' : resendBlockOf(o, o.type);
   return reason === null ? { canRequest: true, reauth } : { canRequest: false, reason, reauth };
 }
 
@@ -76,10 +76,10 @@ export function retryAvailability(o: Viewer & { type: string | undefined }): { c
  */
 export function approvalBlockOf(detail: CommandDetail, { role, myAccountId }: { role: ConsoleRole; myAccountId: string | null }): string | null {
   if (detail.canApprove === true) return null;
-  if (!isOperatorOrAbove(role)) return 'viewer는 승인할 수 없습니다';
+  if (!isOperatorOrAbove(role)) return '열람자는 승인할 수 없습니다';
   const isRevert = detail.state === 'REVERT_PENDING';
   // 되돌리기 요청은 유형과 상관없이 operator 이상이 승인한다
-  if (!isRevert && !canApproveType(role, detail.type ?? '')) return '이 명령의 승인은 commander만 할 수 있습니다';
+  if (!isRevert && !canApproveType(role, detail.type ?? '')) return '이 명령의 승인은 총괄 책임자만 할 수 있습니다';
   if (!isRevert && myAccountId !== null && detail.approvals?.includes(myAccountId)) return '이미 이 명령을 승인하거나 반려했습니다';
   return isRevert ? '되돌리기를 요청한 본인은 승인할 수 없습니다' : '요청자 본인은 승인할 수 없습니다';
 }

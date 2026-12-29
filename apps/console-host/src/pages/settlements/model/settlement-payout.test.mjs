@@ -276,7 +276,7 @@ test('J-T32 ⑦ 409·422·403·503 오류마다 d5 §9.2 문구와 다시 읽기
   );
   // commander가 아닌 403의 close는 정본이 정하지 않는다(닫아도 되고 남겨도 된다). 글·다시 읽기·초점만 정본을 따른다.
   const role = model.receivableProblem(apiError(403, 'approval-role-required'));
-  assert.equal(role.text, '미수금 보증 충당·청구·회수·손실은 commander가 합니다');
+  assert.equal(role.text, '미수금 보증 충당·청구·회수·손실은 총괄 책임자가 합니다');
   assert.equal(role.reload, false);
   assert.equal(role.focus, null);
   assert.equal(typeof role.close, 'boolean');

@@ -95,7 +95,7 @@ export function TemplateEditor({
             {error}
           </p>
         ) : null}
-        <p className="t-xs muted">저장하면 검토 중으로 남고, commander가 승인한 뒤에 대기실 공지 명령에서 고를 수 있습니다.</p>
+        <p className="t-xs muted">저장하면 검토 중으로 남고, 총괄 책임자가 승인한 뒤에 대기실 공지 명령에서 고를 수 있습니다.</p>
         <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
           {role !== 'viewer' ? (
             <button

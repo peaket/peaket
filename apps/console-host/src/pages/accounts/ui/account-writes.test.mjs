@@ -112,7 +112,7 @@ test('SCR064 쓰기 ④ commander 변경이 승인으로 넘어가면 승인 업
     [`PUT ${ONE}/role`]: () => ((waiting = [{ approvalId: APPROVAL, kind: 'COMMANDER_ROLE_CHANGE', targetRef: ACC1, requestedRole: 'commander', status: 'PENDING_APPROVAL' }]), done(202, { approvalId: APPROVAL })()),
     'GET /v1/ops/approval-requests': () => page(waiting)(),
   });
-  const WAITING = 'commander 변경 승인 대기';
+  const WAITING = '총괄 책임자 변경 승인 대기';
   assert.ok(!s.text().includes(WAITING));
   await s.askRole();
   await s.reauth();
@@ -300,7 +300,7 @@ test('SCR-064 마지막 파트너 관리자의 삭제가 거절되면 까닭을 
 test('SCR-064 할 수 없는 일은 끄고 까닭을 글로 보인다', async (t) => {
   const s = await openAccounts(t, { [`GET ${ONE}`]: ok(accountDetail({ role: 'commander' })), 'GET /v1/ops/auth/sessions/me': ok({ adminAccountId: 'admin-1', role: 'operator', displayName: '하늘', designations: [] }) });
   for (const label of ['재초대(분실)', '역할 바꾸기', '지정 관리', '계정 삭제']) assert.ok(isOff(s.button(label)), label);
-  assert.ok(s.text().includes('운영자·CS 계정은 commander가 다룹니다'));
+  assert.ok(s.text().includes('운영자·CS 계정은 총괄 책임자가 다룹니다'));
   assert.ok(!isOff(s.button('모든 세션 강제 종료')));
 });
 

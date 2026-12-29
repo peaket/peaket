@@ -76,13 +76,13 @@ const shell = (layout, host) =>
 test('SCR-029 서버 값을 하나도 받지 못하면 수를 지어내지 않고 모른다고 한다', () => {
   const h = liveHostOf(NOTHING);
   assert.equal(h.alerts.known, false);
-  assert.equal(h.commands.myApprovals, 0, 'viewer로 보는 동안에는 승인 수를 두지 않는다');
+  assert.equal(h.commands.myApprovals, 0, '열람자로 보는 동안에는 승인 수를 두지 않는다');
   assert.equal(liveHostOf({ ...NOTHING, session: { name: '가', initial: '가', email: '', role: 'commander' } }).commands.myApprovals, null);
   assert.equal(h.presence.operators, null);
   assert.equal(h.control, null);
   assert.equal(h.scope.stage, undefined);
   assert.equal(h.clock, null);
-  assert.equal(h.session.role, 'viewer', '세션을 모를 때 commander로 보이지 않는다');
+  assert.equal(h.session.role, 'viewer', '세션을 모를 때 총괄 책임자로 보이지 않는다');
   for (const layout of ['desktop', 'phone']) {
     const text = shell(layout, h);
     assert.ok(text.includes('경보 받지 못함'), `${layout}: ${text}`);

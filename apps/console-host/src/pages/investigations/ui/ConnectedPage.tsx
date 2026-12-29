@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Toaster } from '@peaket/ds/Toast';
 import { useNowIso } from '@/entities/fraud-case';
-import { EventChoices, useChooseEvent, useSelectedEvent } from '@/features/event-picker';
+import { EventStart, useSelectedEvent } from '@/features/event-picker';
 import { InvestigatorDenied } from '@/features/screen-access';
 import { opsApiAvailable } from '@/shared/api';
 import { failureOf } from '@/shared/api/ops-read';
@@ -21,16 +21,12 @@ import { SummaryTiles } from './SummaryTiles';
 
 export function ConnectedPage() {
   const eventId = useSelectedEvent('investigations');
-  const chooseEvent = useChooseEvent();
   if (!opsApiAvailable()) return <p className="state">관제 API 주소가 설정되지 않아 조사 화면을 열 수 없습니다.</p>;
   if (eventId) return <EventInvestigation eventId={eventId} />;
   return (
     <div className="col" style={{ gap: 16 }}>
       <PageHead />
-      <section className="widget" aria-labelledby="fraud-pick-h">
-        <div className="widget-head"><h2 className="t-sm fw-b" id="fraud-pick-h">조사할 회차 고르기</h2></div>
-        <div className="widget-body"><EventChoices selectedId={null} onSelect={(event) => chooseEvent(event.eventId)} /></div>
-      </section>
+      <EventStart title="조사할 회차 고르기" />
     </div>
   );
 }

@@ -127,7 +127,7 @@ export function useAdjustmentRequest() {
       }
       // 안내를 바로 unmount시키지 않는다. 확인한 뒤 [상세 열기]로 이동한다(IR-05)
       setCreatedId(outcome.approvalId);
-      setNotice({ tone: 'ok', text: '조정 요청을 만들었습니다. commander가 승인하면 적용됩니다.' });
+      setNotice({ tone: 'ok', text: '조정 요청을 만들었습니다. 총괄 책임자가 승인하면 적용됩니다.' });
     } catch (e) {
       const { status } = failureOf(e);
       const isUnheard = status === 0;

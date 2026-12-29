@@ -12,7 +12,7 @@ register('../../dashboard/ui/board.test.resolve.mjs', import.meta.url);
 const load = () => import('./compliance.ts');
 
 /** d5 SCR-032 요청자 본인 승인 막힘 이유 글(정본 글 그대로) */
-const SELF_APPROVAL = '요청한 분은 승인할 수 없습니다. 다른 commander가 승인합니다';
+const SELF_APPROVAL = '요청한 분은 승인할 수 없습니다. 다른 총괄 책임자가 승인합니다';
 /** 서버 원문(openapi data-request-self-approval title과 다르게 고른 시험 값). 화면 글에 섞이면 안 된다 */
 const SERVER_DETAIL = '요청자 본인(시험 원문 7f3a)은 승인하거나 거부할 수 없습니다';
 const SERVER_TITLE = '요청자 본인은 승인하거나 거부할 수 없습니다';

@@ -94,7 +94,7 @@ function DisputeActions({ dispute, role, desk }: { dispute: StatementDisputeView
     return (
       <div className="banner banner-info" role="status">
         <div className="banner-body">
-          수기 조정이 commander의 승인을 기다리고 있습니다. 승인되면 정산서가 바뀌고, 반려되면 다시 판단할 수 있습니다. <Link to={`/cs/approvals/${waiting.approvalId}`}>승인 업무 열기</Link>
+          수기 조정이 총괄 책임자의 승인을 기다리고 있습니다. 승인되면 정산서가 바뀌고, 반려되면 다시 판단할 수 있습니다. <Link to={`/cs/approvals/${waiting.approvalId}`}>승인 업무 열기</Link>
         </div>
       </div>
     );
@@ -208,7 +208,7 @@ function AdjustDialog({ dispute, desk, onClose }: AdjustDialogProps) {
       const { data } = await sendOnce([dispute.statementId, body], (key) => createOpsSettlementAdjustment(dispute.statementId, body, { headers: { 'Idempotency-Key': key } }));
       onClose();
       await approvalsChanged(desk.client);
-      desk.setNotice({ tone: 'ok', text: '수기 조정을 요청했습니다. commander가 승인하면 정산서가 바뀌고 파트너에게 다시 알립니다.', link: { to: data.approvalId ? `/cs/approvals/${data.approvalId}` : '/cs/approvals', label: '승인 업무 열기' } });
+      desk.setNotice({ tone: 'ok', text: '수기 조정을 요청했습니다. 총괄 책임자가 승인하면 정산서가 바뀌고 파트너에게 다시 알립니다.', link: { to: data.approvalId ? `/cs/approvals/${data.approvalId}` : '/cs/approvals', label: '승인 업무 열기' } });
     });
   };
   const effect = adjustmentEffectText(amount);
@@ -216,7 +216,7 @@ function AdjustDialog({ dispute, desk, onClose }: AdjustDialogProps) {
     <ActionDialog
       name="dispute-adjustment"
       title="이의를 인정하고 수기 조정을 요청합니다"
-      description="요청하면 승인 업무가 되고 commander가 승인해야 정산서가 바뀝니다. 그때까지 이 건은 열려 있습니다."
+      description="요청하면 승인 업무가 되고 총괄 책임자가 승인해야 정산서가 바뀝니다. 그때까지 이 건은 열려 있습니다."
       submitLabel="조정 요청"
       busy={busy}
       error={error}

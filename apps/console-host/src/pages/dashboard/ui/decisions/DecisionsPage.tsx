@@ -82,7 +82,7 @@ export function DecisionsPage() {
   const { role } = useHost().session;
   const isPhone = useLayout() === 'phone';
   const [filter, setFilter] = useDecisionFilter();
-  if (!canReadReports(role)) return <NoAccess title={TITLE} role={role} who="viewer·operator·commander" />;
+  if (!canReadReports(role)) return <NoAccess title={TITLE} role={role} who="열람자·운영자·총괄 책임자" />;
 
   const isCommander = role === 'commander';
   return (

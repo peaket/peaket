@@ -49,7 +49,7 @@ export function AccountReasonDialog({ account, title, children, reasonLabel, rea
         </div>
         <label className="field">
           <span className="label">{reasonLabel} (필수)</span>
-          <textarea className="input" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} required />
+          <textarea className="textarea" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} required />
           <span className="hint">{reasonHint}</span>
         </label>
         {error ? (

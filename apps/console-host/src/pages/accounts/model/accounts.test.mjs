@@ -104,7 +104,7 @@ test('SCR064_ 목록·상세는 계약 칸만 옮기고 원문 이메일·비밀
 });
 
 test('SCR064_ 역할·인증 앱·세션·이름 표기', () => {
-  assert.equal(M.roleLabel('operator'), 'operator');
+  assert.equal(M.roleLabel('operator'), '운영자');
   assert.equal(M.roleLabel('partner_admin'), '파트너 관리자');
   assert.equal(M.authenticatorText({ status: 'ACTIVE', totpEnrolled: true, passkeyCount: 1 }), '등록됨 · 패스키 1개');
   assert.equal(M.authenticatorText({ status: 'INVITED', totpEnrolled: false, passkeyCount: 0 }), '등록 전');
@@ -132,17 +132,17 @@ test('SCR-064 재초대·삭제는 상태마다 까닭이 다르고, 자기 계�
   for (const issue of [M.reinviteOpenIssue, M.removalOpenIssue, M.roleOpenIssue]) {
     assert.equal(issue('commander', 'me', a()), null);
     assert.equal(issue('commander', 'x', a()), '자기 권한은 바꿀 수 없습니다');
-    assert.match(issue('operator', 'me', a()), /commander가 다룹니다/);
+    assert.match(issue('operator', 'me', a()), /총괄 책임자가 다룹니다/);
     assert.equal(issue('operator', 'me', a({ role: 'partner_admin' })), null);
   }
-  assert.match(M.removalOpenIssue('commander', 'me', a({ role: 'commander' })), /commander 역할을 먼저 거두세요/);
+  assert.match(M.removalOpenIssue('commander', 'me', a({ role: 'commander' })), /총괄 책임자 역할을 먼저 거두세요/);
   assert.equal(M.reinviteOpenIssue('commander', 'me', a({ role: 'commander' })), null);
 });
 
 test('SCR064_ 권한 이력 글은 역할·지정의 바뀐 값을 함께 보인다', () => {
   const c = M.mapPermissionChange({ changedAt: '2026-10-15T05:20:00.000Z', action: 'ROLE_CHANGED', fromRole: 'viewer', toRole: 'operator', actorAdminAccountId: 'a1', actorRole: 'commander' });
-  assert.equal(M.permissionText(c), '역할 변경 viewer → operator');
-  assert.match(M.permissionMeta(c), /^10\/15\(목\) 14:20 KST · commander$/);
+  assert.equal(M.permissionText(c), '역할 변경 열람자 → 운영자');
+  assert.match(M.permissionMeta(c), /^10\/15\(목\) 14:20 KST · 총괄 책임자$/);
   const d = M.mapPermissionChange({ changedAt: '2026-10-15T05:20:00.000Z', action: 'DESIGNATED', designationKind: 'FRAUD_INVESTIGATOR', actorAdminAccountId: 'a1', actorRole: 'commander' });
   assert.equal(M.permissionText(d), '지정 부정 거래 조사관');
 });
@@ -204,13 +204,13 @@ test('SCR-064 지정은 활성 commander만, 부정 거래 조사관은 cs_lead�
   const a = (over = {}) => ({ adminAccountId: 'x', role: 'commander', status: 'ACTIVE', designations: [], ...over });
   for (const k of ['FRAUD_INVESTIGATOR', 'ACCESS_REVIEWER', 'PSEUDONYM_HANDLER']) assert.equal(designationBlock(a(), 'me', k), null, k);
   assert.equal(designationBlock(a({ role: 'cs_lead' }), 'me', 'FRAUD_INVESTIGATOR'), null);
-  assert.match(designationBlock(a({ role: 'cs_lead' }), 'me', 'ACCESS_REVIEWER'), /commander 계정만/);
-  assert.match(designationBlock(a({ role: 'operator' }), 'me', 'FRAUD_INVESTIGATOR'), /cs_lead/);
+  assert.match(designationBlock(a({ role: 'cs_lead' }), 'me', 'ACCESS_REVIEWER'), /총괄 책임자 계정만/);
+  assert.match(designationBlock(a({ role: 'operator' }), 'me', 'FRAUD_INVESTIGATOR'), /CS 책임자/);
   assert.match(designationBlock(a(), 'x', 'FRAUD_INVESTIGATOR'), /자기 자신/);
   assert.match(designationBlock(a({ status: 'INVITED' }), 'me', 'FRAUD_INVESTIGATOR'), /활성 계정/);
   assert.match(designationBlock(a({ designations: ['PSEUDONYM_HANDLER'] }), 'me', 'FRAUD_INVESTIGATOR'), /함께 둘 수 없습니다/);
   assert.equal(designationBlock(a({ designations: ['PSEUDONYM_HANDLER'] }), 'me', 'ACCESS_REVIEWER'), null);
-  assert.match(designationOpenIssue('operator', a()), /commander가 합니다/);
+  assert.match(designationOpenIssue('operator', a()), /총괄 책임자가 합니다/);
   assert.match(designationOpenIssue('commander', a({ role: 'partner_admin' })), /파트너/);
   assert.equal(designationOpenIssue('commander', a({ role: 'viewer', designations: ['ACCESS_REVIEWER'] })), null, '남은 지정은 거둘 수 있어야 한다');
 });

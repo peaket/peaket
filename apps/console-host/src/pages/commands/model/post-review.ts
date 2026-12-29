@@ -274,16 +274,16 @@ export function postReviewMode(o: { role: ConsoleRole; layout: ConsoleLayoutKind
   if (!o.raw) return { mode: 'closed' };
   if (o.raw.confirmedAt) return { mode: 'done' };
   if (o.layout === 'phone') return { mode: 'view', reason: '보고서 작성과 검토는 태블릿이나 데스크톱에서 합니다' };
-  if (o.role !== 'commander') return { mode: 'view', reason: '사후 검토 보고서 작성과 검토는 commander만 합니다' };
+  if (o.role !== 'commander') return { mode: 'view', reason: '사후 검토 보고서 작성과 검토는 총괄 책임자만 합니다' };
   const executorId = o.raw.executor.adminAccountId;
   const mine = o.myAccountId ?? null;
   const isExecutor = mine !== null && executorId !== undefined && executorId === mine;
   if (o.raw.submittedAt) {
-    if (isExecutor) return { mode: 'view', reason: '실행한 분은 검토할 수 없습니다. 다른 commander가 검토합니다' };
+    if (isExecutor) return { mode: 'view', reason: '실행한 분은 검토할 수 없습니다. 다른 총괄 책임자가 검토합니다' };
     return { mode: 'confirm' };
   }
   if (isExecutor || mine === null || executorId === undefined) return { mode: 'submit' };
-  return { mode: 'view', reason: '명령을 실행한 commander만 제출할 수 있습니다' };
+  return { mode: 'view', reason: '명령을 실행한 총괄 책임자만 제출할 수 있습니다' };
 }
 
 /** 서버가 채우지 못한 칸(ops-svc UNAVAILABLE_KEYS)의 이름 */
@@ -293,7 +293,7 @@ const UNAVAILABLE_LABELS: Record<string, string> = {
   'impact.blockedPaymentAttempts': '막은 결제 접수',
   'impact.completedPayments': '정지 동안 끝난 결제',
   'impact.waitingDuringStop': '정지 동안 대기 인원',
-  'impact.admissionTargetChange': '동시 입장 목표 변화',
+  'impact.admissionTargetChange': '동시 예매 인원 변화',
   'impact.errorBudgetChange': '에러 예산 변화',
   'impact.preTurnAdmissions': '차례 전 입장',
   'impact.etaError': '예상 대기 시간 오차',

@@ -48,7 +48,7 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
         <div className="row wrap" style={{ gap: 8, alignItems: 'flex-end' }}>
           <label className="field" style={{ maxWidth: 260 }}>
             <span className="label">배송 상태</span>
-            <select className="input" value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <select className="input input-sm" value={filter} onChange={(e) => setFilter(e.target.value)}>
               {FILTER_STATUSES.map((s) => (
                 <option key={s || 'ALL'} value={s}>
                   {statusText(s)}
@@ -56,7 +56,7 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
               ))}
             </select>
           </label>
-          <button className="btn btn-outline btn-sm" type="button" onClick={() => void load()}>
+          <button className="btn btn-outline" type="button" onClick={() => void load()}>
             <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
           </button>
         </div>

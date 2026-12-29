@@ -262,7 +262,7 @@ const KIND_LABELS: Record<string, string> = {
   MINOR_CONTRACT_CANCEL: '미성년자 계약 취소',
   PAYOUT_BATCH: '지급 묶음',
   SETTLEMENT_ADJUSTMENT: '정산서 수기 조정',
-  COMMANDER_ROLE_CHANGE: 'commander 역할 변경',
+  COMMANDER_ROLE_CHANGE: '총괄 책임자 역할 변경',
   CONTRACT_TERMS_CHANGE: '계약 조건 변경',
   SALE_SUSPENSION: '판매 중지',
   SALE_RESUMPTION: '판매 재개',
@@ -338,7 +338,7 @@ export interface Actor {
 /** 정산서 수기 조정 승인 단추 아래의 까닭 글(d5 §7.7 ③). 요청자 본인이면 금액 항목을 읽었는지와 상관없이 그 까닭을 먼저 보인다 */
 export function adjustmentApproveWhy(view: ApprovalView, actor: Actor | null, briefMatches: boolean): string {
   if (actor !== null && actor.accountId !== '' && view.requestedBy.adminAccountId === actor.accountId) return '요청한 분은 승인할 수 없습니다';
-  if (!view.canApprove) return '요청하지 않은 commander만 승인하거나 반려합니다';
+  if (!view.canApprove) return '요청하지 않은 총괄 책임자만 승인하거나 반려합니다';
   if (!briefMatches) return '지금 승인 업무의 정산서 금액 항목을 불러오지 못해 승인할 수 없습니다.';
   return '승인하면 다시 인증하는 창이 열리고, 인증을 마치면 정산서에 바로 적용됩니다.';
 }
@@ -382,7 +382,7 @@ export function approveHint(view: Pick<ApprovalView, 'requiredApprovals' | 'appr
   if (view.status === 'FAILED') return '원인을 고친 뒤 누르면 같은 승인으로 같은 대상·금액을 다시 실행합니다. 새 승인은 필요 없고 두 번 실행되지 않습니다.';
   const isFirstOfTwo = view.requiredApprovals === 3 && view.approvals.length === 0;
   return isFirstOfTwo
-    ? 'CS 책임자와 commander 두 분의 승인이 필요합니다. 승인하면 다시 인증하는 창이 열리고, 다른 한 분이 마저 승인하면 실행됩니다.'
+    ? 'CS 책임자와 총괄 책임자 두 분의 승인이 필요합니다. 승인하면 다시 인증하는 창이 열리고, 다른 한 분이 마저 승인하면 실행됩니다.'
     : '승인하면 다시 인증하는 창이 열리고, 인증을 마치면 바로 실행됩니다.';
 }
 

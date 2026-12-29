@@ -75,7 +75,7 @@ export interface ApprovalEligibility {
  * 요청자 본인은 [승인]이 비활성이고 이유가 보인다. operator·CS·viewer는 요청·조회만 한다.
  */
 export function approvalEligibility(a: Pick<ApprovalRequest, 'requestedBy' | 'status'>, me: { accountId: string; role: ConsoleRole }): ApprovalEligibility {
-  if (me.role !== 'commander') return { canApprove: false, reason: '이 역할은 승인할 수 없습니다. 요청자와 다른 commander가 승인합니다.' };
+  if (me.role !== 'commander') return { canApprove: false, reason: '이 역할은 승인할 수 없습니다. 요청자와 다른 총괄 책임자가 승인합니다.' };
   if (a.status !== 'PENDING_APPROVAL') return { canApprove: false, reason: '이미 처리된 승인 요청입니다.' };
   if (a.requestedBy?.adminAccountId === me.accountId) return { canApprove: false, reason: '요청한 분은 승인할 수 없습니다.' };
   return { canApprove: true };
@@ -122,8 +122,8 @@ export function cardActionsOf(a: CardApprovalLike, session: AdminSessionLike | n
   const me = session?.adminAccountId;
   if (me !== undefined && a.requestedBy?.adminAccountId === me) return { canApprove: false, canReject: false, reason: '요청한 분은 승인할 수 없습니다.' };
   const role = session?.role;
-  if (role !== undefined && role !== 'commander') return { canApprove: false, canReject: false, reason: '이 역할은 계약 조건 변경을 승인할 수 없습니다. 요청자와 다른 commander가 재인증 뒤 승인합니다.' };
-  if (a.canApprove === false) return { canApprove: false, canReject: false, reason: '이 요청은 지금 계정으로 승인할 수 없습니다. 요청자와 다른 commander가 승인합니다.' };
+  if (role !== undefined && role !== 'commander') return { canApprove: false, canReject: false, reason: '이 역할은 계약 조건 변경을 승인할 수 없습니다. 요청자와 다른 총괄 책임자가 재인증 뒤 승인합니다.' };
+  if (a.canApprove === false) return { canApprove: false, canReject: false, reason: '이 요청은 지금 계정으로 승인할 수 없습니다. 요청자와 다른 총괄 책임자가 승인합니다.' };
   if (a.canApprove === true) return { canApprove: true, canReject: true };
   // 서버가 판정을 싣지 않은 응답(구판): 세션 역할로 한 번 더 본다
   if (!me || !role) return { canApprove: false, canReject: false, reason: '세션을 확인하지 못해 승인할 수 없습니다. 새로 고친 뒤 다시 시도해 주세요.' };
@@ -160,9 +160,9 @@ export function contractApprovalProblemMessage(err: unknown): string {
   const status = (err as { status?: number } | undefined)?.status;
   const type = (err as { type?: string } | undefined)?.type ?? '';
   if (status === 403 && type.includes('reauth-required')) return '재인증이 만료되었거나 이미 썼습니다. 다시 본인확인한 뒤 승인해 주세요.';
-  if (status === 403 && type.includes('self-not-allowed')) return '요청한 분은 승인할 수 없습니다. 다른 commander가 승인해야 합니다.';
-  if (status === 403 && type.includes('role-required')) return '이 역할은 계약 조건 변경을 승인할 수 없습니다. 요청자와 다른 commander가 승인합니다.';
-  if (status === 403) return '요청한 분은 승인할 수 없습니다. 다른 commander가 승인해야 합니다.';
+  if (status === 403 && type.includes('self-not-allowed')) return '요청한 분은 승인할 수 없습니다. 다른 총괄 책임자가 승인해야 합니다.';
+  if (status === 403 && type.includes('role-required')) return '이 역할은 계약 조건 변경을 승인할 수 없습니다. 요청자와 다른 총괄 책임자가 승인합니다.';
+  if (status === 403) return '요청한 분은 승인할 수 없습니다. 다른 총괄 책임자가 승인해야 합니다.';
   if (status === 409) return '다른 사람이 먼저 처리했습니다. 목록을 새로 고친 뒤 다시 확인해 주세요.';
   if (status === 400 || status === 422) return '보낼 값을 확인해 주세요. 반려는 사유가 필요하고, 승인은 재인증이 필요합니다.';
   if (status === 503) return '승인 업무 서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';

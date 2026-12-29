@@ -1,9 +1,10 @@
-// 받는 층: SCR-066 팬 조회 여덟 경로(F-06-5, openapi /v1/ops/fan-lookups·/v1/ops/fans*).
-// 역할은 platform RolesGuard가 identity GetAdminAuthz로 판정한다(조회·열람·건은 operator·commander·CS 둘, 목록 다섯은 CS 둘, viewer는 모두 403).
+// 받는 층: SCR-066 팬 조회 경로(F-06-5, openapi /v1/ops/fan-lookups·/v1/ops/fan-searches·/v1/ops/fans*).
+// 역할은 platform RolesGuard가 identity GetAdminAuthz로 판정한다(찾기·조회·열람·건은 operator·commander·CS 둘, 목록 다섯은 CS 둘, viewer는 모두 403).
 // 모든 응답은 Cache-Control: no-store다(가린 값·원문이 공용 캐시에 남지 않게). 원문은 열람 POST 응답에만 싣는다.
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, Res } from '@nestjs/common';
 import {
   CreateOpsFanLookupResponse,
+  CreateOpsFanSearchResponse,
   CreateOpsFanUnmaskingResponse,
   GetOpsFanOrderRefundBasisResponse,
   GetOpsFanResponse,
@@ -29,6 +30,14 @@ const LookupBody = z
     orderNo: z.string().min(1).max(40).optional(),
     reservationNo: z.string().min(1).max(40).optional(),
     memberCode: z.string().min(1).max(40).optional(),
+  })
+  .strict();
+/** 이름·전화·이메일 찾기 본문(openapi OpsFanSearchCreate). 정확히 한 칸인지와 값의 길이는 유스케이스가 본다. 여기서는 너무 긴 값만 막는다 */
+const SearchBody = z
+  .object({
+    name: z.string().max(60).optional(),
+    phone: z.string().max(20).optional(),
+    email: z.string().max(254).optional(),
   })
   .strict();
 /** 열람 본문(openapi OpsFanUnmaskingCreate). 사유의 길이는 422로 답해야 해서 여기서는 모양만 본다 */
@@ -79,6 +88,21 @@ export class OpsFansController {
     if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
     try {
       return await this.fans.find(actorOf(me), parsed.data);
+    } catch (e) {
+      reject(e);
+    }
+  }
+
+  @Post('fan-searches')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Roles([...VIEW_ROLES])
+  @ContractRouteSchema({ responses: { 200: CreateOpsFanSearchResponse } })
+  async search(@Body() body: unknown, @CurrentPrincipal() me: Principal, @Req() req: FastifyRequest) {
+    const parsed = SearchBody.safeParse(body ?? {});
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    try {
+      return await this.fans.search(actorOf(me), parsed.data, clientIpOf(req));
     } catch (e) {
       reject(e);
     }

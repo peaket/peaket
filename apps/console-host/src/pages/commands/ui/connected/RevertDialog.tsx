@@ -35,7 +35,7 @@ const COPIES: Record<string, RevertCopy> = {
     body: '자동화 재개는 2인 승인입니다. 다시 인증해 요청하면, 요청자가 아닌 운영자가 10분 안에 승인해야 자동 조절이 다시 시작됩니다.',
     go: '다시 인증하고 요청',
   },
-  ADMISSION_TARGET: { button: '자동 조절로 되돌리기', title: '자동 조절로 되돌립니다', body: '직접 정한 동시 입장 목표를 풀고 자동 조절로 돌아갑니다.', go: '되돌리기' },
+  ADMISSION_TARGET: { button: '자동 조절로 되돌리기', title: '자동 조절로 되돌립니다', body: '직접 정한 동시 예매 인원을 풀고 자동 조절로 돌아갑니다.', go: '되돌리기' },
   ADMISSION_PAUSE: { button: '지금 입장 재개', title: '입장을 다시 시작합니다', body: '대기 순번대로 다시 들이기 시작합니다.', go: '지금 재개' },
   BLOCK_ASN_IP: { button: '차단 해제', title: '대역 차단을 풉니다', body: '막아 둔 대역의 접속을 다시 받습니다.', go: '차단 해제' },
   BOT_LEVEL: { button: '직전 단계로', title: '봇 판정 강도를 직전 단계로 되돌립니다', body: '이 명령을 내기 전의 강도와 재평가 설정으로 돌아갑니다.', go: '되돌리기' },
@@ -75,7 +75,7 @@ export function RevertDialog({ detail, busy = false, onConfirm, onClose }: Rever
         </p>
         <label className="field" htmlFor="revert-reason">
           <span className="label">사유(필수)</span>
-          <textarea id="revert-reason" className="input" rows={3} maxLength={REASON_MAX} value={reason} onChange={(e) => setReason(e.currentTarget.value)} autoFocus />
+          <textarea id="revert-reason" className="textarea" rows={3} maxLength={REASON_MAX} value={reason} onChange={(e) => setReason(e.currentTarget.value)} autoFocus />
           <span className="hint">사유는 감사 로그에 그대로 남습니다</span>
         </label>
         <div className="dialog-actions">

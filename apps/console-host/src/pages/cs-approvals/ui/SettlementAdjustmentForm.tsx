@@ -39,7 +39,7 @@ function AdjustmentForm() {
           <label className="field">
             <span className="label">정산서 ID</span>
             <input ref={statementRef} className="input" value={input.statementId} maxLength={STATEMENT_ID_MAX} autoComplete="off" onChange={(e) => changeStatementId(e.target.value)} />
-            <span className="hint">정산서 ID는 조정을 맡긴 operator·commander에게서 받습니다</span>
+            <span className="hint">정산서 ID는 조정을 맡긴 운영자·총괄 책임자에게서 받습니다</span>
           </label>
           <FieldError text={errorTextOf('statementId')} />
           <button type="submit" className="btn btn-outline" disabled={read.state === 'loading'} style={{ alignSelf: 'flex-start' }}>

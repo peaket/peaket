@@ -61,7 +61,7 @@ function EmergencyFields({ registration }: { registration: Registration }) {
             <span className="label">긴급 사유</span>
             <select className="input" value={form.emergencyBasis ?? 'LIFE_THREAT'} onChange={(e) => setField('emergencyBasis', e.target.value)}>
               <option value="LIFE_THREAT">생명·신체의 급박한 위험</option>
-              <option value="OTHER">그 밖의 긴급 사유(commander가 건마다 판단)</option>
+              <option value="OTHER">그 밖의 긴급 사유(총괄 책임자가 건마다 판단)</option>
             </select>
           </label>
           <CheckRow registration={registration} name="letterChecked" label="긴급 요청서 표지 사본을 받았다" />

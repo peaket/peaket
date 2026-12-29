@@ -75,7 +75,7 @@ export function DesignationDialog({ account, actorAccountId, desk, onClose }: De
             return (
               <li key={k} className="card-flat pad row between" style={{ gap: 10, alignItems: 'flex-start' }}>
                 <label className="check-row t-sm" style={{ alignItems: 'flex-start' }}>
-                  <input type="radio" name="designation" checked={has || kind === k} disabled={busy || has || block !== null} onChange={() => setKind(k)} />
+                  <input className="rd" type="radio" name="designation" checked={has || kind === k} disabled={busy || has || block !== null} onChange={() => setKind(k)} />
                   <span className="col" style={{ gap: 2 }}>
                     <strong className="fw-b">{designationLabel(k)}</strong>
                     <span className="t-xs muted">{block ?? WHAT[k]}</span>

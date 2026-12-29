@@ -1,4 +1,5 @@
 // SCR-046 승인 업무 종류별 카드(F-06-3 GAT-290·GAT-300, d5 §7.7, settlement §9). 공통 줄은 ApprovalFacts가 그리고, 여기는 종류마다 다른 것만 둔다.
+import { consoleRoleLabel } from '@peaket/ds/console-roles';
 import { Link } from 'react-router';
 import { StaffName } from '@/features/staff-name';
 import { kstDateTime } from '@/shared/lib/kst';
@@ -70,7 +71,7 @@ function RoleChangeCard({ view }: { view: ApprovalView }) {
   return (
     <ApprovalFacts view={view} target={<StaffName accountId={view.targetRef} />} note="승인하면 대상 계정의 역할이 바로 바뀝니다.">
       <dt>바뀔 역할</dt>
-      <dd className="fw-b">{view.requestedRole === null ? '읽지 못했습니다' : isGrant ? 'commander 권한을 줍니다' : `commander 권한을 거두고 ${view.requestedRole}로 바꿉니다`}</dd>
+      <dd className="fw-b">{view.requestedRole === null ? '읽지 못했습니다' : isGrant ? '총괄 책임자 권한을 줍니다' : `총괄 책임자 권한을 거두고 ${consoleRoleLabel(view.requestedRole) ?? '다른 역할'}로 바꿉니다`}</dd>
     </ApprovalFacts>
   );
 }

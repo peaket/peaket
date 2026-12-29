@@ -66,7 +66,7 @@ export function QueueFileWidget({ data, ...base }: QueueFileWidgetProps) {
         ))}
       </ul>
       <Judgement>
-        게시가 실패하거나 늦으면 엔지니어를 부릅니다(결과 파일은 S3 대체 원본으로 다시 게시). 비콘 대기가 60초를 넘어 셔플이 멈추면 SEV1과 RB-35(비상 셔플은 commander 두 명의
+        게시가 실패하거나 늦으면 엔지니어를 부릅니다(결과 파일은 S3 대체 원본으로 다시 게시). 비콘 대기가 60초를 넘어 셔플이 멈추면 SEV1과 RB-35(비상 셔플은 총괄 책임자 두 명의
         서명)
       </Judgement>
     </WidgetFrame>

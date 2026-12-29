@@ -54,7 +54,7 @@ test('SCR-032 ⑩ viewer가 메뉴로 들어오면 볼 수 있는 보안 사고 
 
 test('SCR-032 ⑪ 볼 수 없는 탭의 주소로 들어오면 0건이라고 하지 않고 까닭을 보인다', async (t) => {
   const s = await openCompliance(t, complianceServer('viewer'), 'requests');
-  assert.match(s.text(), /통보·자료 요청은 operator·commander와 CS만 봅니다/);
+  assert.match(s.text(), /통보·자료 요청은 운영자·총괄 책임자와 CS만 봅니다/);
   assert.doesNotMatch(s.text(), /0건/);
 });
 

@@ -135,7 +135,7 @@ test('F-06-5 SCR066_ 못 찾으면 보던 계정 자리에 까닭을 보이고, 
   await s.click(s.button('찾기'));
   await s.until(() => s.text().includes('나래'), '찾은 계정');
   assert.equal(s.at(), `/customers/${B}`);
-  assert.ok(s.text().includes('주문번호로 계정 1개를 찾았습니다'));
+  assert.ok(s.text().includes('계정 1개를 찾았습니다(주문번호)'));
   assert.ok(!s.text().includes('찾는 계정이 없습니다'));
   assert.equal(input().value, '');
 });

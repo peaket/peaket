@@ -59,7 +59,7 @@ const approvalHrefOf = (approvalId: string | null | undefined): string => (appro
 
 const roleNoteOf = (role: string, kind: 'ABUSE_FLAG' | 'APPEAL'): string | null => {
   if (role === 'cs_lead') return null;
-  if (role === 'cs_agent') return kind === 'ABUSE_FLAG' ? '확인과 제한 걸기는 CS 책임자(cs_lead)가 승인 업무에서 합니다.' : '소명 인정·반려는 CS 책임자(cs_lead)가 승인 업무에서 합니다.';
+  if (role === 'cs_agent') return kind === 'ABUSE_FLAG' ? '확인과 제한 걸기는 CS 책임자가 승인 업무에서 합니다.' : '소명 인정·반려는 CS 책임자가 승인 업무에서 합니다.';
   return 'CS 책임자가 확인합니다.';
 };
 

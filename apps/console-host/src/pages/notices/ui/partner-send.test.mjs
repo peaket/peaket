@@ -337,7 +337,7 @@ test('UN-16 ⑪ 보내는 중인 줄이 없으면 다시 읽지 않고, 보낸 �
 test('UN-16 ⑫ 다른 탭으로 옮기면 이력을 다시 읽지 않는다', async (t) => {
   const server = opsServer({ notices: [noticeOf('PENDING')], routes: { 'GET /v1/ops/notice-templates': ok({ items: [], nextCursor: null }) } });
   const { s, asked, pass } = await openAt(t, server);
-  await s.click(s.all((n) => n.getAttribute('role') === 'tab' && words(n).includes('대기실 공지 템플릿'))[0]);
+  await s.click(s.all((n) => n.getAttribute('role') === 'tab' && words(n).includes('대기실 공지'))[0]);
   const left = asked();
   for (let i = 0; i < 3; i += 1) await pass(ROUND);
   assert.equal(asked(), left);

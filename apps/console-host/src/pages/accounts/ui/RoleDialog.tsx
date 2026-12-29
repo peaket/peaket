@@ -42,7 +42,7 @@ export function RoleDialog({ account, etag, actorRole, desk, onClose }: RoleDial
       onClose();
       desk.accountStale(adminAccountId);
       void approvalsChanged(desk.client);
-      notify('승인 업무로 넘겼습니다. 다른 commander가 승인하면 바뀝니다.');
+      notify('승인 업무로 넘겼습니다. 다른 총괄 책임자가 승인하면 바뀝니다.');
       return;
     }
     showError(resultMessage(out));
@@ -74,7 +74,7 @@ export function RoleDialog({ account, etag, actorRole, desk, onClose }: RoleDial
         </p>
         {blocked ? (
           <p className="t-sm" role="alert">
-            {actorRole === 'operator' ? 'operator는 파트너 계정의 역할만 바꿀 수 있습니다.' : '바꿀 수 있는 역할이 없습니다.'}
+            {actorRole === 'operator' ? '운영자는 파트너 계정의 역할만 바꿀 수 있습니다.' : '바꿀 수 있는 역할이 없습니다.'}
           </p>
         ) : (
           <>
@@ -92,14 +92,14 @@ export function RoleDialog({ account, etag, actorRole, desk, onClose }: RoleDial
             </label>
             <label className="field">
               <span className="label">바꾸는 사유 (필수)</span>
-              <textarea className="input" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} required />
+              <textarea className="textarea" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} required />
               <span className="hint">권한 이력에 남고 3년 보관합니다. 1~500자로 적어 주세요.</span>
             </label>
             {twoPerson ? (
               <div className="banner banner-info">
                 <i className="ic ic-clock" aria-hidden="true" />
                 <div className="banner-body">
-                  commander 역할의 부여·회수는 바로 바뀌지 않습니다. 요청을 승인 업무로 넘기고, 요청자가 아닌 다른 commander가 승인하면 바뀝니다.
+                  총괄 책임자 역할의 부여·회수는 바로 바뀌지 않습니다. 요청을 승인 업무로 넘기고, 요청자가 아닌 다른 총괄 책임자가 승인하면 바뀝니다.
                 </div>
               </div>
             ) : null}

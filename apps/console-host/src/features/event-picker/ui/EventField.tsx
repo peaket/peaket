@@ -8,10 +8,12 @@ export interface EventFieldProps {
   /** 고른 회차 ID. 비었으면 '' */
   value: string;
   onChange(eventId: string): void;
+  /** 고르지 않았을 때의 글. 비워 두어도 뜻이 있는 칸이면 그 뜻을 적는다 */
+  placeholder?: string;
   isDisabled?: boolean;
 }
 
-export function EventField({ label = '회차', value, onChange, isDisabled = false }: EventFieldProps) {
+export function EventField({ label = '회차', value, onChange, placeholder = '회차를 골라 주세요', isDisabled = false }: EventFieldProps) {
   const labelId = useId();
   const valueId = useId();
   const [isOpen, setOpen] = useState(false);
@@ -19,12 +21,12 @@ export function EventField({ label = '회차', value, onChange, isDisabled = fal
 
   return (
     <div className="field">
-      <span className="field-label" id={labelId}>
+      <span className="label" id={labelId}>
         {label}
       </span>
       <button className="input event-field" type="button" aria-haspopup="dialog" aria-labelledby={`${labelId} ${valueId}`} disabled={isDisabled} onClick={() => setOpen(true)}>
         <span id={valueId} className={name ? undefined : 'muted'}>
-          {name ?? '회차를 골라 주세요'}
+          {name ?? placeholder}
         </span>
         <i className="ic ic-chevron-down" aria-hidden="true" />
       </button>

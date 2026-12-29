@@ -41,6 +41,7 @@ describe('못 옮기는 제약의 위치', () => {
       'openapi:components.schemas.PartnerProductionUpdate.minProperties',
       'openapi:components.schemas.PartnerEventUpdate.minProperties',
       'openapi:components.schemas.OpsFanLookupCreate.minProperties',
+      'openapi:components.schemas.OpsFanSearchCreate.minProperties',
       'openapi:components.schemas.NoticeTemplateUpdate.minProperties',
     ];
     expect([...untranslatedKeywords(read('openapi'), 'openapi'), ...untranslatedKeywords(read('asyncapi'), 'asyncapi')]).toEqual(known);

@@ -167,7 +167,7 @@ test('R-T13 ④ 오류는 403 역할·재인증, 409 이미 처리·만료, 412 
   const P = 'https://problems.peaket.example/';
   const role = of({ status: 403, type: `${P}approval-role-required` }, 403);
   assert.equal(role.kind, 'role');
-  assert.match(role.text, /CS 책임자\(cs_lead\)/);
+  assert.match(role.text, /CS 책임자/);
   const reauth = of({ status: 403, type: `${P}reauth-required` }, 403);
   assert.equal(reauth.kind, 'reauth');
   assert.match(reauth.text, /재인증/);

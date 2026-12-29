@@ -97,8 +97,8 @@ test('SCR047_일시정지·재개는_이유_글과_함께_비활성이고_viewer
   assert.match(connected, /const canWrite = role === 'operator' \|\| role === 'commander'/);
   assert.match(connected, /const canJudge = role === 'commander' && isOpen/);
   assert.match(connected, /\{!canWrite \? \(/);
-  assert.match(connected, /\{role === 'viewer' \? 'viewer' : 'CS 담당'\}는 이 화면을 읽기만 합니다/);
-  assert.match(connected, /확정과 반려는 operator·commander가 합니다\./);
+  assert.match(connected, /\{role === 'viewer' \? '열람자' : 'CS 담당자'\}는 이 화면을 읽기만 합니다/);
+  assert.match(connected, /확정과 반려는 운영자·총괄 책임자가 합니다\./);
   // 상태 코드를 그대로 보이지 않는다
   assert.doesNotMatch(connected, /PENDING_APPROVAL에서만/);
 });

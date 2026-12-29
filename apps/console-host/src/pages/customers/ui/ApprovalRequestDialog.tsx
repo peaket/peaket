@@ -64,7 +64,7 @@ export function ApprovalRequestDialog({ accountId, role, target, candidates, isL
             승인 업무를 만들었습니다
           </h2>
           <p className="t-sm" role="status">
-            {input.kind === 'TRANSFER_RECLAIM' ? '받은 분에게 소명 기회를 알리고 하루가 지난 뒤부터 commander가 승인할 수 있습니다.' : '요청하지 않은 CS 책임자가 승인하면 환급합니다.'}
+            {input.kind === 'TRANSFER_RECLAIM' ? '받은 분에게 소명 기회를 알리고 하루가 지난 뒤부터 총괄 책임자가 승인할 수 있습니다.' : '요청하지 않은 CS 책임자가 승인하면 환급합니다.'}
           </p>
           <div className="dialog-actions">
             <button className="btn btn-outline" type="button" onClick={onClose}>
@@ -131,7 +131,7 @@ function TargetField({ target, candidates, isLoading, onSelect }: { target: Requ
     );
   return (
     <label className="field">
-      <span className="field-label">대상</span>
+      <span className="label">대상</span>
       <select className="input" value={target?.id ?? ''} onChange={(e) => onSelect(candidates.find((c) => c.id === e.target.value) ?? null)}>
         <option value="">골라 주세요</option>
         {candidates.map((c) => (
@@ -148,7 +148,7 @@ function KindField({ kinds, kind, onSelect }: { kinds: readonly RequestKind[]; k
   const name = useId();
   return (
     <fieldset className="col" style={{ gap: 8, border: 0, margin: 0, padding: 0 }}>
-      <legend className="field-label">종류</legend>
+      <legend className="label">종류</legend>
       {REQUEST_KINDS.filter((k) => kinds.includes(k.kind)).map((k) => (
         <label key={k.kind} className="check-row">
           <input className="rd" type="radio" name={name} checked={kind === k.kind} onChange={() => onSelect(k.kind)} />
@@ -203,10 +203,10 @@ function BasisField({ input, basis, isPending, status, onRetry, onAmount }: Basi
     );
   return (
     <label className="field">
-      <span className="field-label">면제할 금액(원)</span>
+      <span className="label">면제할 금액(원)</span>
       <input className="input" inputMode="numeric" value={input.amount} onChange={(e) => onAmount(e.target.value)} />
       <span className="hint">
-        남은 환급액은 {wonText(basis.refundableAmount)}입니다. {wonText(WAIVER_TWO_PERSON_OVER_WON)}을 넘거나 같은 팬의 90일 안 두 번째 면제면 commander의 승인도 필요합니다.
+        남은 환급액은 {wonText(basis.refundableAmount)}입니다. {wonText(WAIVER_TWO_PERSON_OVER_WON)}을 넘거나 같은 팬의 90일 안 두 번째 면제면 총괄 책임자의 승인도 필요합니다.
       </span>
     </label>
   );
@@ -218,7 +218,7 @@ function ReasonFields({ input, onChange }: { input: RequestInput; onChange(next:
     <>
       {reasons.length > 1 ? (
         <label className="field">
-          <span className="field-label">사유</span>
+          <span className="label">사유</span>
           <select className="input" value={input.reasonCode} onChange={(e) => onChange({ reasonCode: e.target.value })}>
             <option value="">골라 주세요</option>
             {reasons.map((r) => (
@@ -230,7 +230,7 @@ function ReasonFields({ input, onChange }: { input: RequestInput; onChange(next:
         </label>
       ) : null}
       <label className="field">
-        <span className="field-label">확인한 사실과 근거</span>
+        <span className="label">확인한 사실과 근거</span>
         <textarea className="textarea" rows={3} maxLength={REASON_MAX} value={input.reasonText} onChange={(e) => onChange({ reasonText: e.target.value })} />
         <span className="hint">승인하는 분이 이 글을 보고 판단합니다. 이름·연락처·병명 같은 개인정보는 적지 않습니다.</span>
       </label>
@@ -243,7 +243,7 @@ function EvidenceFields({ input, onChange }: { input: RequestInput; onChange(nex
   return (
     <>
       <label className="field">
-        <span className="field-label">확인한 증빙{isRequired ? '' : '(선택)'}</span>
+        <span className="label">확인한 증빙{isRequired ? '' : '(선택)'}</span>
         <select className="input" value={input.evidence} onChange={(e) => onChange({ evidence: e.target.value as EvidenceKind })}>
           <option value="NONE">{isRequired ? '골라 주세요' : '없음'}</option>
           <option value="PHONE">휴대폰 본인확인 대조</option>
@@ -253,7 +253,7 @@ function EvidenceFields({ input, onChange }: { input: RequestInput; onChange(nex
       </label>
       {input.evidence === 'DOCUMENT' ? (
         <label className="field">
-          <span className="field-label">서류의 종류</span>
+          <span className="label">서류의 종류</span>
           <input className="input" value={input.documentName} maxLength={100} placeholder="예: 가족관계증명서, 진단서" onChange={(e) => onChange({ documentName: e.target.value })} />
         </label>
       ) : null}

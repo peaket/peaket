@@ -17,7 +17,7 @@ export function RunbookLine({ command }: { command: string }) {
           {copied === 'yes' ? '복사했습니다' : copied === 'no' ? '복사하지 못했습니다. 글을 끌어 복사해 주세요' : ''}
         </span>
       </div>
-      <p className="t-xs muted">만들어진 파일에 commander가 peaket-runbook sign으로 서명하고, 비상 역할로 peaket-runbook run을 5분 안에 실행합니다. 같은 명령 번호라 이미 적용한 서버는 다시 적용하지 않습니다.</p>
+      <p className="t-xs muted">만들어진 파일에 총괄 책임자가 peaket-runbook sign으로 서명하고, 비상 역할로 peaket-runbook run을 5분 안에 실행합니다. 같은 명령 번호라 이미 적용한 서버는 다시 적용하지 않습니다.</p>
     </div>
   );
 }

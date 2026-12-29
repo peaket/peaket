@@ -20,7 +20,7 @@ export const DECISION_TEXTS: Readonly<Record<CancellationDecision, { action: str
     action: '환급 요청',
     title: '환급을 요청할까요?',
     effect: '입장 기록이 잘못됐다고 보고 남은 금액을 환급하는 승인 업무를 만듭니다. 요청한 분이 아닌 다른 CS 책임자가 승인해야 환급됩니다. 이 건은 해결로 닫히고 되돌릴 수 없습니다.',
-    done: '환급 승인 업무를 만들고 건을 닫았습니다. 다른 CS 책임자(cs_lead)가 승인해야 환급됩니다.',
+    done: '환급 승인 업무를 만들고 건을 닫았습니다. 다른 CS 책임자가 승인해야 환급됩니다.',
   },
 };
 
@@ -54,7 +54,7 @@ export function decisionProblemOf(e: unknown): DecisionProblem {
   const type = typeof p.type === 'string' ? (p.type.split('/').pop() ?? '') : '';
   const refusal = REFUSALS[type];
   if (refusal) return refusal;
-  if (p.status === 403) return { text: '취소 뒤 입장의 판정은 CS 책임자(cs_lead)가 합니다.', reload: false, isUndecidable: false };
+  if (p.status === 403) return { text: '취소 뒤 입장의 판정은 CS 책임자가 합니다.', reload: false, isUndecidable: false };
   if (p.status === 404) return { text: '없는 건입니다.', reload: true, isUndecidable: false };
   return { text: '판정하지 못했습니다. 같은 판정을 다시 눌러도 한 번만 처리됩니다. 잠시 뒤 다시 시도해 주세요.', reload: false, isUndecidable: false };
 }

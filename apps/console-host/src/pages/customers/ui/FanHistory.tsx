@@ -107,7 +107,7 @@ export function FanHistory({ detail, role, isPhone, orderRevealed, onRevealOrder
           <button className="btn btn-primary" type="button" onClick={openRequest}>
             이 계정으로 승인 업무 만들기
           </button>
-          <p className="t-xs muted">{canRequestReclaim ? 'CS 책임자는 양도 회수를 요청합니다. 환불과 면제는 CS 담당자(cs_agent)가 요청하고 책임자가 승인합니다.' : 'CS 담당자는 환불·면제·미성년자 계약 취소를 요청합니다. 양도 회수는 CS 책임자(cs_lead)가 요청합니다.'}</p>
+          <p className="t-xs muted">{canRequestReclaim ? 'CS 책임자는 양도 회수를 요청합니다. 환불과 면제는 CS 담당자가 요청하고 책임자가 승인합니다.' : 'CS 담당자는 환불·면제·미성년자 계약 취소를 요청합니다. 양도 회수는 CS 책임자가 요청합니다.'}</p>
         </div>
       ) : null}
       {request ? (

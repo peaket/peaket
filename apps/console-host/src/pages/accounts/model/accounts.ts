@@ -2,6 +2,7 @@
 // API 값을 화면이 쓰는 값으로 바꾸는 순수 함수만 둔다. 실제 호출은 accounts-api.ts(읽기)와 account-actions.ts(쓰기)가 한다.
 // 정본: docs/api/openapi.yaml AdminAccount·AdminAccountDetail·AdminPermissionChange, docs/security/authz-matrix.md §6.1·§3.7,
 // docs/planning/03 §2.7 A1~A16, d5 §7.12. 서버 title·detail 원문은 화면에 보이지 않는다(docs/frontend.md §4.1).
+import { CONSOLE_ROLE_LABELS } from '@peaket/ds/console-roles';
 import { DESIGNATION_LABELS, isDesignation, type Designation } from '@/entities/operator';
 import { kstDateTime } from '@/shared/lib/kst';
 
@@ -222,11 +223,7 @@ export const accountName = (a: Pick<AccountRow, 'displayName' | 'emailMasked'> &
   a.status === 'REMOVED' ? '삭제된 계정' : a.displayName?.trim() || a.emailMasked || '이름 없음';
 
 export const ROLE_LABELS: Record<AccountRole, string> = {
-  viewer: 'viewer',
-  operator: 'operator',
-  commander: 'commander',
-  cs_agent: 'cs_agent',
-  cs_lead: 'cs_lead',
+  ...CONSOLE_ROLE_LABELS,
   partner_admin: '파트너 관리자',
   partner_member: '파트너 실무자',
 };
@@ -335,9 +332,9 @@ export function roleChoicesFor(actorRole: string | null | undefined, targetRole:
 }
 
 export function inviteIssue(draft: InviteDraft, actorRole: string | null | undefined): string | null {
-  if (!canUseAccounts(actorRole)) return '이 화면은 operator·commander만 씁니다';
+  if (!canUseAccounts(actorRole)) return '이 화면은 운영자·총괄 책임자만 씁니다';
   if (!inviteRolesFor(actorRole).includes(draft.role)) {
-    return actorRole === 'operator' ? 'operator는 파트너 계정만 초대할 수 있습니다' : '이 역할로는 초대할 수 없습니다';
+    return actorRole === 'operator' ? '운영자는 파트너 계정만 초대할 수 있습니다' : '이 역할로는 초대할 수 없습니다';
   }
   const email = draft.email.trim();
   if (email.length < 3 || email.length > 254 || !EMAIL.test(email)) return '업무 이메일을 정확히 적어 주세요';
@@ -365,13 +362,13 @@ export interface RoleChangeInput {
 /** 역할 변경 전 화면 검사. 통과해도 서버가 If-Match·재인증·2인 승인을 다시 본다 */
 export function changeRoleIssue(input: RoleChangeInput): string | null {
   const { actorRole, actorAccountId, target, role, reason } = input;
-  if (!canUseAccounts(actorRole)) return '이 화면은 operator·commander만 씁니다';
+  if (!canUseAccounts(actorRole)) return '이 화면은 운영자·총괄 책임자만 씁니다';
   if (target.adminAccountId === actorAccountId) return '자기 계정의 역할은 바꿀 수 없습니다';
   if (target.status === 'REMOVED') return '삭제한 계정의 역할은 바꿀 수 없습니다';
   if (target.role === role) return '지금 역할과 같습니다';
   if (isPartnerRole(target.role) !== isPartnerRole(role)) return '파트너 역할과 관제 역할 사이는 바꿀 수 없습니다';
   if (actorRole === 'operator' && (!isPartnerRole(target.role) || !isPartnerRole(role))) {
-    return 'operator는 파트너 계정의 역할만 바꿀 수 있습니다';
+    return '운영자는 파트너 계정의 역할만 바꿀 수 있습니다';
   }
   const text = reason.trim();
   if (text.length < 1 || [...text].length > 500) return '역할을 바꾸는 사유를 1~500자로 적어 주세요';
@@ -383,9 +380,9 @@ const SELF_ISSUE = '자기 권한은 바꿀 수 없습니다';
 
 /** 부른 사람이 이 계정을 다룰 수 없는 까닭(authz-matrix §6.1): 자기 계정, operator가 고른 운영자·CS 계정 */
 function targetIssue(actorRole: string | null | undefined, actorAccountId: string | undefined, target: AccountTarget): string | null {
-  if (!canUseAccounts(actorRole)) return '이 화면은 operator·commander만 씁니다';
+  if (!canUseAccounts(actorRole)) return '이 화면은 운영자·총괄 책임자만 씁니다';
   if (target.adminAccountId === actorAccountId) return SELF_ISSUE;
-  return actorRole === 'commander' || isPartnerRole(target.role) ? null : '운영자·CS 계정은 commander가 다룹니다';
+  return actorRole === 'commander' || isPartnerRole(target.role) ? null : '운영자·CS 계정은 총괄 책임자가 다룹니다';
 }
 
 /** 역할 단추를 막는 까닭(열 수 있으면 null) */
@@ -398,7 +395,7 @@ export const reinviteOpenIssue = targetIssue;
 export function removalOpenIssue(actorRole: string | null | undefined, actorAccountId: string | undefined, target: AccountTarget): string | null {
   const issue = targetIssue(actorRole, actorAccountId, target);
   if (issue) return issue;
-  return target.role === 'commander' ? 'commander 역할을 먼저 거두세요. 역할을 거두는 데는 다른 commander의 승인이 필요합니다' : null;
+  return target.role === 'commander' ? '총괄 책임자 역할을 먼저 거두세요. 역할을 거두는 데는 다른 총괄 책임자의 승인이 필요합니다' : null;
 }
 
 export type ReinviteReason = 'RESEND' | 'PROTECT_LOCK' | 'CREDENTIAL_LOST';
@@ -425,7 +422,7 @@ export function designationBlock(target: Pick<AccountRow, 'adminAccountId' | 'ro
   if (target.adminAccountId === actorAccountId) return '자기 자신은 지정할 수 없습니다';
   if (target.status !== 'ACTIVE') return '활성 계정만 지정할 수 있습니다';
   if (kind === 'FRAUD_INVESTIGATOR' ? target.role !== 'commander' && target.role !== 'cs_lead' : target.role !== 'commander') {
-    return kind === 'FRAUD_INVESTIGATOR' ? 'commander와 cs_lead 계정만 지정할 수 있습니다' : 'commander 계정만 지정할 수 있습니다';
+    return kind === 'FRAUD_INVESTIGATOR' ? '총괄 책임자와 CS 책임자 계정만 지정할 수 있습니다' : '총괄 책임자 계정만 지정할 수 있습니다';
   }
   const rival: DesignationKind | null = kind === 'FRAUD_INVESTIGATOR' ? 'PSEUDONYM_HANDLER' : kind === 'PSEUDONYM_HANDLER' ? 'FRAUD_INVESTIGATOR' : null;
   if (rival && target.designations.includes(rival)) return `${designationLabel(rival)} 지정과 함께 둘 수 없습니다`;
@@ -434,16 +431,16 @@ export function designationBlock(target: Pick<AccountRow, 'adminAccountId' | 'ro
 
 /** 지정 단추를 막는 까닭(열 수 있으면 null). 거두기는 자기 계정도 된다 */
 export function designationOpenIssue(actorRole: string | null | undefined, target: Pick<AccountRow, 'role' | 'status' | 'designations'>): string | null {
-  if (actorRole !== 'commander') return '지정은 commander가 합니다';
+  if (actorRole !== 'commander') return '지정은 총괄 책임자가 합니다';
   if (isPartnerRole(target.role)) return '파트너 계정에는 지정이 없습니다';
   if (target.designations.length > 0) return null;
   if (target.status !== 'ACTIVE') return '활성 계정만 지정할 수 있습니다';
-  return target.role === 'commander' || target.role === 'cs_lead' ? null : 'commander와 cs_lead 계정만 지정할 수 있습니다';
+  return target.role === 'commander' || target.role === 'cs_lead' ? null : '총괄 책임자와 CS 책임자 계정만 지정할 수 있습니다';
 }
 
 /** 세션 강제 종료 전 화면 검사. 재인증은 없다(끊는 쪽의 안전 조치, authz-matrix §6.1) */
 export function sessionEndIssue(actorRole: string | null | undefined, target: Pick<AccountRow, 'status'>): string | null {
-  if (!canUseAccounts(actorRole)) return '이 화면은 operator·commander만 씁니다';
+  if (!canUseAccounts(actorRole)) return '이 화면은 운영자·총괄 책임자만 씁니다';
   if (target.status === 'REMOVED') return '삭제한 계정의 세션은 없습니다';
   return null;
 }
@@ -487,7 +484,7 @@ export function accountProblem({ status, type }: { status: number; type?: string
       case 'admin-email-in-use':
         return '같은 업무 이메일의 관리 계정이 이미 있습니다. 이메일을 확인해 주세요';
       case 'commander-removal-needs-role-change':
-        return 'commander 역할을 먼저 거두세요. 역할을 거두는 데는 다른 commander의 승인이 필요합니다';
+        return '총괄 책임자 역할을 먼저 거두세요. 역할을 거두는 데는 다른 총괄 책임자의 승인이 필요합니다';
       case 'designation-exists':
         return '이미 같은 지정이 있습니다. 계정을 새로 고쳐 확인해 주세요';
       case 'designation-conflict':
@@ -504,9 +501,9 @@ export function accountProblem({ status, type }: { status: number; type?: string
       case 'role-group-mismatch':
         return '파트너 역할과 관제 역할 사이는 바꿀 수 없습니다';
       case 'designation-target-not-commander':
-        return '이 지정은 활성 commander 계정에만 줄 수 있습니다';
+        return '이 지정은 활성 총괄 책임자 계정에만 줄 수 있습니다';
       case 'designation-target-not-eligible':
-        return '부정 거래 조사관은 활성 commander와 cs_lead 계정에만 줄 수 있습니다';
+        return '부정 거래 조사관은 활성 총괄 책임자와 CS 책임자 계정에만 줄 수 있습니다';
       case 'promoter-mismatch':
         return '관제 역할에는 소속 파트너사를 넣지 않습니다';
       case 'unknown-promoter':

@@ -124,3 +124,18 @@ test('IMG-48 operator와 휴대폰은 보기만 하고, viewer는 묻지도 않�
     assert.match(s.text(), /메뉴에 없습니다/);
   });
 });
+
+test('IMG-49 그림을 누르면 가장 큰 그림을 화면 가득 열고, 확대·전체 보기·닫기를 할 수 있다', async (t) => {
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  t.after(() => delete globalThis.ResizeObserver);
+  const s = await openImages(t, server([image({ enlarged: 'https://img.test/production/img-1/1280.webp' })]));
+  await s.click(s.all((n) => n.props.className === 'image-open')[0]);
+  assert.ok(pictures(s).includes('https://img.test/production/img-1/1280.webp'));
+  assert.match(s.text(), /100%/);
+  await s.click(s.all((n) => n.getAttribute('aria-label') === '확대')[0]);
+  assert.match(s.text(), /140%/);
+  await s.click(s.button('전체 보기'));
+  assert.match(s.text(), /100%/);
+  await s.click(s.button('닫기'));
+  assert.deepEqual(pictures(s), ['https://img.test/production/img-1/320.webp']);
+});

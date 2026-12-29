@@ -29,7 +29,7 @@ export function StatementDetailDialog({ statement: s, onClose }: { statement: St
         {s.excludedCount > 0 ? <p className="hint">대사가 끝나지 않은 결제 {s.excludedCount}건은 이번 계산에서 뺐습니다.</p> : null}
         <h3 className="t-sm fw-b">지급 건</h3>
         {s.payoutBatchId ? <StatementPayouts batchId={s.payoutBatchId} statementId={s.statementId} /> : <p className="t-sm muted">아직 지급 묶음에 들어가지 않았습니다.</p>}
-        <p className="t-xs muted">수기 조정 요청은 CS 책임자가 CS 처리함의 정산 이의 건과 승인 업무에서 합니다. commander가 승인한 조정은 위 &apos;수기 조정&apos;에 더해집니다.</p>
+        <p className="t-xs muted">수기 조정 요청은 CS 책임자가 CS 처리함의 정산 이의 건과 승인 업무에서 합니다. 총괄 책임자가 승인한 조정은 위 &apos;수기 조정&apos;에 더해집니다.</p>
         <div className="dialog-actions">
           <button className="btn btn-outline" type="button" onClick={onClose}>닫기</button>
         </div>

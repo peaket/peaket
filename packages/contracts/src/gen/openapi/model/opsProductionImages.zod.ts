@@ -25,6 +25,7 @@ export const OpsProductionImages = zod.object({
   "takenDownAt": zod.iso.datetime({"offset":true}).nullable().describe('내려가 있으면 내린 때'),
   "hidden": zod.boolean().describe('그림이 비공개 자리에 있다. 사람이 눌러 열어 볼 때만 그림을 준다'),
   "preview": zod.string().nullable().describe('작은 그림의 공개 주소. 내렸거나 비공개 자리에 있으면 null'),
+  "enlarged": zod.string().nullable().describe('크게 볼 때 쓰는 가장 큰 그림의 공개 주소. 내렸거나 비공개 자리에 있으면 null'),
   "takedowns": zod.array(zod.object({
   "takedownId": zod.uuid(),
   "basis": zod.enum(['LEGAL_REPORT', 'RIGHTS', 'POLICY']).describe('공연 그림을 내린 근거. LEGAL_REPORT 법 위반 신고·기관 요청, RIGHTS 저작권·초상권 등 권리 침해, POLICY 운영 기준 위반(ADR-0582 결정 6)'),

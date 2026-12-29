@@ -28,7 +28,7 @@ export function ControlBanner({ control }: { control: LiveControl }) {
     );
   }
   if (control.kind === 'raise-stopped') {
-    const cut = control.lastDecrease && typeof control.lastDecrease.from === 'number' && typeof control.lastDecrease.to === 'number' ? ` 동시 입장 목표 ${fmt(control.lastDecrease.from)}명 → ${fmt(control.lastDecrease.to)}명입니다.` : '';
+    const cut = control.lastDecrease && typeof control.lastDecrease.from === 'number' && typeof control.lastDecrease.to === 'number' ? ` 동시 예매 인원 ${fmt(control.lastDecrease.from)}명 → ${fmt(control.lastDecrease.to)}명입니다.` : '';
     return (
       <div className="banner banner-warning" role="status">
         <i className="ic ic-alert" aria-hidden="true" />
@@ -39,7 +39,7 @@ export function ControlBanner({ control }: { control: LiveControl }) {
         </div>
         <div className="row" style={{ gap: 14, alignSelf: 'center' }}>
           <Link to="/commands" className="link-more">
-            명령 1 동시 입장 목표
+            명령 1 동시 예매 인원
             <i className="ic ic-chevron-right" aria-hidden="true" />
           </Link>
         </div>

@@ -102,7 +102,7 @@ export function DeliveryExport({ roleReasonId, say }: DeliveryExportProps) {
             <label className="label" htmlFor="sdl-reason">
               다운로드 사유 (필수)
             </label>
-            <textarea className="input textarea" id="sdl-reason" style={{ minHeight: 96 }} placeholder="예: 10/15(목) 발송분 송장 출력" value={reason} onChange={(e) => setReason(e.target.value)} />
+            <textarea className="textarea" id="sdl-reason" style={{ minHeight: 96 }} placeholder="예: 10/15(목) 발송분 송장 출력" value={reason} onChange={(e) => setReason(e.target.value)} />
           </div>
           <div className="field">
             <label className="label" htmlFor="sdl-pw">

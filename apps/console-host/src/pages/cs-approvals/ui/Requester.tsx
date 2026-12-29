@@ -1,3 +1,4 @@
+import { consoleRoleLabel } from '@peaket/ds/console-roles';
 import { useStaffName } from '@/features/staff-name';
 import type { ApprovalView } from '../model/live';
 
@@ -5,5 +6,5 @@ import type { ApprovalView } from '../model/live';
 export function Requester({ view }: { view: Pick<ApprovalView, 'requestedBy'> }) {
   const nameOf = useStaffName();
   const { role, displayName, adminAccountId } = view.requestedBy;
-  return <>{role === 'system' ? '시스템' : `${displayName ?? nameOf(adminAccountId)}(${role})`}</>;
+  return <>{role === 'system' ? '시스템' : `${displayName ?? nameOf(adminAccountId)}(${consoleRoleLabel(role) ?? '역할 확인 필요'})`}</>;
 }

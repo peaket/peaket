@@ -165,7 +165,7 @@ test('N-T30 ⑩ 다른 배송을 열면 사유가 비고 그 배송으로 보내
 test('N-T30 ⑩ cs_agent에게는 줄마다 꺼진 단추 대신 까닭이 표 위에 한 번만 있고, 연락처와 주문은 가린 값만 보인다', async (t) => {
   const s = await openPanel(t, deliveryServer({}, [delivery('d1', { recipient: 'real@example.com', orderId: 'order-real-1234' }), delivery('d2')]), 'cs_agent');
   assert.deepEqual(s.buttons('다시 보내기'), []);
-  assert.equal(s.text().split('다시 보내기는 CS 책임자(cs_lead)만 합니다').length - 1, 1);
+  assert.equal(s.text().split('다시 보내기는 CS 책임자만 합니다').length - 1, 1);
   assert.ok(s.text().includes('d1***@example.com') && s.text().includes('****1234'));
   assert.ok(!s.text().includes('real'));
 });
@@ -175,7 +175,7 @@ test('N-T30 ⑬-d operator에게는 열지 못한 줄에만 꺼진 단추와 까
   const button = inside(s, rowOf(s, 'd1'), 'CS 건 다시 열기');
   assert.equal(button.getAttribute('aria-disabled'), 'true');
   const reason = s.all((n) => n.getAttribute('id') === button.getAttribute('aria-describedby'))[0];
-  assert.match(textOf(reason), /CS 담당자\(cs_agent·cs_lead\)만/);
+  assert.match(textOf(reason), /CS 담당자·CS 책임자만/);
   assert.equal(inside(s, rowOf(s, 'd2'), 'CS 건 다시 열기'), undefined);
   assert.equal(s.buttons('다시 보내기').length, 0);
   await s.click(button);

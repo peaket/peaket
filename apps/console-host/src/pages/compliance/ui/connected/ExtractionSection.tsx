@@ -1,4 +1,5 @@
 // SCR-032 자료 요청의 ⑤ 최소 범위 추출(d5 §7.5): 범위를 골라 요청하고, 요청자가 아닌 commander가 승인하거나 돌려보낸다.
+import { consoleRoleLabel } from '@peaket/ds/console-roles';
 import { useState } from 'react';
 import { kstDateTime, kstExact } from '@/shared/lib/kst';
 import { fromKstInput, toKstInput } from '@/shared/lib/kst-input';
@@ -73,7 +74,7 @@ function ScopeForm({ request, busy, onExtract }: { request: DataRequest; busy: b
           추출 요청
         </button>
       </div>
-      <p className="hint">요청하기 전에 비밀번호와 인증 앱 코드로 다시 인증하고, 등록한 패스키로 한 번 더 확인합니다. 요청한 분이 아닌 commander가 승인한 뒤에만 자료를 뽑습니다.</p>
+      <p className="hint">요청하기 전에 비밀번호와 인증 앱 코드로 다시 인증하고, 등록한 패스키로 한 번 더 확인합니다. 요청한 분이 아닌 총괄 책임자가 승인한 뒤에만 자료를 뽑습니다.</p>
     </form>
   );
 }
@@ -93,7 +94,7 @@ function RequestedScope({ extraction }: { extraction: DataRequest }) {
       <dd className="legal-prose">{text(extraction.reason) || '—'}</dd>
       <dt>요청</dt>
       <dd>
-        {extraction.requestedBySelf === true ? '내가 요청함' : `${text(extraction.requesterRole) || '운영자'}가 요청함`}
+        {extraction.requestedBySelf === true ? '내가 요청함' : `${consoleRoleLabel(text(extraction.requesterRole)) ?? '운영자'}가 요청함`}
         {text(extraction.requestedAt) ? ` · ${kstExact(text(extraction.requestedAt))}` : ''}
       </dd>
     </dl>

@@ -27,12 +27,12 @@ test('FR-069 문의가 이어진 세 종류에서만 답변 칸이 나오고 다
 });
 
 test('FR-069 답변은 CS 담당자(cs_agent)만 보내고, 다른 역할·해결한 건·휴대폰은 까닭을 본다', () => {
-  for (const role of ['cs_lead', 'operator', 'commander', '']) assert.match(at({ role }).reason, /cs_agent/, role);
+  for (const role of ['cs_lead', 'operator', 'commander', '']) assert.match(at({ role }).reason, /CS 담당자/, role);
   assert.match(at({ status: 'RESOLVED' }).reason, /해결로 닫은 건/);
   assert.match(at({ phone: true }).reason, /태블릿이나 데스크톱/);
   const html = render({ availability: at({ role: 'cs_lead' }) });
   assert.doesNotMatch(html, /<button|<textarea/);
-  assert.match(textOf(html), /cs_agent/);
+  assert.match(textOf(html), /CS 담당자/);
 });
 
 test('FR-069 빈 글과 2,000자를 넘는 글은 보내기 전에 막고, 글자는 눈에 보이는 글자로 센다', () => {
@@ -53,7 +53,7 @@ test('FR-069 실패 글은 까닭마다 다르고, 닫힌 문의만 건을 다�
   assert.equal(replyProblem({ status: 409, type: 'case-already-resolved' }).reload, true);
   assert.equal(replyProblem({ status: 503 }).reload, false);
   assert.match(replyProblem({ status: 503 }).text, /쓰던 글은 그대로/);
-  assert.match(replyProblem({ status: 403 }).text, /cs_agent/);
+  assert.match(replyProblem({ status: 403 }).text, /CS 담당자/);
 });
 
 test('FR-069 연결 화면은 createOpsCaseReply를 멱등 키와 함께 부르고, 같은 글의 다시 보내기는 같은 키를 쓴다', () => {

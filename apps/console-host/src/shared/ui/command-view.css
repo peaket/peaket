@@ -96,10 +96,10 @@
     white-space: nowrap;
   }
   .cmd-event {
-    min-width: 168px;
+    min-width: 136px;
   }
   .cmd-reason {
-    min-width: 200px;
+    min-width: 160px;
     overflow-wrap: anywhere;
   }
 }

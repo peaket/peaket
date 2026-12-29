@@ -27,7 +27,7 @@ const Images = z
     productionId: z.string(),
     title: z.string(),
     images: z.array(
-      z.object({ imageId: z.string(), kind: z.enum(['POSTER', 'DETAIL']), alt: z.string(), order: z.number().int(), takenDownAt: z.string().nullable(), hidden: z.boolean(), preview: z.string().nullable(), takedowns: z.array(Takedown) }).strict(),
+      z.object({ imageId: z.string(), kind: z.enum(['POSTER', 'DETAIL']), alt: z.string(), order: z.number().int(), takenDownAt: z.string().nullable(), hidden: z.boolean(), preview: z.string().nullable(), enlarged: z.string().nullable(), takedowns: z.array(Takedown) }).strict(),
     ),
   })
   .strict();

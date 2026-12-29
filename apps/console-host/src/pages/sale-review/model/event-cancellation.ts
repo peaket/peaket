@@ -20,6 +20,6 @@ const TEXT_BY_TYPE: Readonly<Record<string, string>> = {
 export function eventCancellationProblem(e: unknown): EventCancellationProblem {
   const { status, type = '' } = failureOf(e);
   const requestId = (e as { extensions?: { requestId?: unknown } } | null)?.extensions?.requestId;
-  const fallback = status === 403 ? '회차 취소 요청은 commander만 할 수 있습니다.' : '회차 취소를 요청하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+  const fallback = status === 403 ? '회차 취소 요청은 총괄 책임자만 할 수 있습니다.' : '회차 취소를 요청하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
   return { text: TEXT_BY_TYPE[type] ?? fallback, requestId: type === 'event-cancellation-active' && typeof requestId === 'string' ? requestId : null };
 }

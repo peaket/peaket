@@ -19,8 +19,22 @@ export interface OpsPromoterActor {
   role: string;
 }
 
+/** 등록할 때 받는 사업자등록증의 판매자 정보(openapi OpsPromoterBusiness, ADR-0656) */
+export interface PromoterBusinessInput {
+  businessRegNo: string;
+  representative: string;
+  address: string;
+  phone: string;
+  email: string;
+  /** 신고 면제면 없다 */
+  mailOrderReportNo?: string | undefined;
+  /** 운영자가 사업자등록증과 국세청 사업자 상태를 대조했다. 참이면 저장소가 등록 시각을 사업자 확인 시각으로 남긴다 */
+  isVerified: boolean;
+}
+
 export interface PromoterCreateInput extends ContractTerms {
   legalName: string;
+  business: PromoterBusinessInput;
 }
 
 export interface PromoterTermsQuery {

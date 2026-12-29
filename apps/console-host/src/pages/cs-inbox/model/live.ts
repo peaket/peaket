@@ -222,7 +222,7 @@ export function systemRefundPanelOf(kind: string, role: string, status: CaseStat
     guide: g.guide,
     canReissue: g.reissue,
     canRefund: lead,
-    leadOnlyNote: lead ? null : '시스템 잘못 환불 요청은 CS 책임자(cs_lead)가 합니다.',
+    leadOnlyNote: lead ? null : '시스템 잘못 환불 요청은 CS 책임자가 합니다.',
   };
 }
 
@@ -309,7 +309,7 @@ function systemRefundTextOf(status: number, type: string): string | undefined {
   if (status === 409 && type === 'case-nothing-to-refund') return '환급할 남은 금액이 없습니다. 이미 환급했거나 보상으로 결제를 취소한 주문입니다. 결제사 기록을 확인한 뒤 결과 메모를 적어 건을 닫아 주세요';
   if (status === 409 && type === 'case-not-refundable') return '이 건 종류에는 시스템 잘못 환불이 없습니다';
   if (status === 404 && type === 'approval-target-not-found') return '대상 주문을 찾지 못해 환불을 요청할 수 없습니다. 건의 대상 주문을 확인해 주세요';
-  if (status === 403) return '시스템 잘못 환불 요청은 CS 책임자(cs_lead)가 합니다';
+  if (status === 403) return '시스템 잘못 환불 요청은 CS 책임자가 합니다';
   return undefined;
 }
 
@@ -325,7 +325,7 @@ function baseErrorOf(e: ProblemLike | null | undefined): CaseError {
   const type = typeOf(e?.type);
   if (status === 400) return { kind: 'invalid-query', text: '조건이 올바르지 않습니다. 걸러 보기를 다시 골라 주세요' };
   if (status === 403 && type === 'case-update-not-allowed') return { kind: 'forbidden', text: '이 건을 그렇게 고칠 수 있는 역할이 아닙니다' };
-  if (status === 403) return { kind: 'forbidden', text: 'CS 처리함은 CS 담당자와 operator·commander가 씁니다' };
+  if (status === 403) return { kind: 'forbidden', text: 'CS 처리함은 CS 담당자와 운영자·총괄 책임자가 씁니다' };
   if (status === 404) return { kind: 'not-found', text: '없는 건입니다' };
   if (status === 412) return { kind: 'stale', text: '다른 곳에서 이 건을 먼저 고쳤습니다. 다시 불러온 뒤 고쳐 주세요.' };
   if (status === 428) return { kind: 'precondition-required', text: '건을 다시 불러온 뒤 고쳐 주세요' };

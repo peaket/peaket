@@ -49,9 +49,9 @@ export interface CaseDetailProps {
 
 /** 이 건을 처리할 수 없는 역할에게, 누가 처리하는지 */
 function otherHandlerText(c: CaseView, role: string): string {
-  if (role === 'operator' && c.kind === 'APPROVAL_EXECUTION_FAILED' && canActOnCategory('commander', c.kind, c.category)) return '이 건은 그 승인 업무를 다시 실행하는 commander가 처리합니다.';
-  if (role === 'cs_agent' && canActOn('cs_lead', c.kind)) return '이 건은 CS 책임자(cs_lead)가 처리합니다.';
-  if (role === 'operator' || role === 'commander') return '이 건은 CS 담당자가 처리합니다. operator·commander는 지급·대사·KYC 건과 운영 쪽 승인 업무 실행 실패 건만 처리합니다.';
+  if (role === 'operator' && c.kind === 'APPROVAL_EXECUTION_FAILED' && canActOnCategory('commander', c.kind, c.category)) return '이 건은 그 승인 업무를 다시 실행하는 총괄 책임자가 처리합니다.';
+  if (role === 'cs_agent' && canActOn('cs_lead', c.kind)) return '이 건은 CS 책임자가 처리합니다.';
+  if (role === 'operator' || role === 'commander') return '이 건은 CS 담당자가 처리합니다. 운영자·총괄 책임자는 지급·대사·KYC 건과 운영 쪽 승인 업무 실행 실패 건만 처리합니다.';
   return '이 건을 처리할 수 있는 역할이 아닙니다.';
 }
 
@@ -85,7 +85,7 @@ export function CaseDetail({ c, appeal, statementDispute, read, role, myId, isPh
         <CancellationDecisionPanel
           caseId={c.caseId}
           canDecide={act && role === 'cs_lead'}
-          blockedText={role === 'cs_lead' ? null : '이 판정은 CS 책임자(cs_lead)가 합니다.'}
+          blockedText={role === 'cs_lead' ? null : '이 판정은 CS 책임자가 합니다.'}
           desk={desk}
           onUndecidable={() => setUndecidable(true)}
         />

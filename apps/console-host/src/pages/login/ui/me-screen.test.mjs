@@ -32,7 +32,7 @@ test('SCR-028 내 계정(데스크톱)은 서버 세션의 이름·이메일·�
   assert.ok(text.includes('<img src=x onerror=alert(1)>'), '이름은 글자 그대로 남는다');
   assert.equal(html.includes('<img src=x'), false, '이름의 태그가 요소가 되지 않는다');
   assert.ok(text.includes('ops@peaket.example'));
-  assert.ok(text.includes('operator'));
+  assert.ok(text.includes('운영자'));
   assert.ok(text.includes('부정 거래 조사관'));
   assert.ok(text.includes('접속기록 점검자'));
   assert.ok(text.includes('보안 설정과 로그인한 기기'), '실제 보안 설정 자리가 있다(그 안은 account-security.test.mjs가 본다)');
@@ -46,7 +46,7 @@ test('SCR-028 내 계정(태블릿·휴대폰)도 같은 서버 세션 값을 �
   ]) {
     const text = textOf(render(component, { v, prefs, me: ME }));
     assert.ok(text.includes('ops@peaket.example'));
-    assert.ok(text.includes('operator'));
+    assert.ok(text.includes('운영자'));
     assert.ok(text.includes('부정 거래 조사관'));
   }
 });

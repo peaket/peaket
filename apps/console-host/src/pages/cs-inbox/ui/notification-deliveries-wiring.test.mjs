@@ -43,7 +43,7 @@ test('N-T30 ⑩ 다시 보내기는 사유 대화상자 → 재인증(OPS_COMMAN
 test('N-T30 ⑩ 다시 보낼 수 없는 줄의 [다시 보내기]는 aria-disabled이고 이유를 잇는다', () => {
   assert.match(panel, /aria-disabled=\{!action\.enabled \|\| undefined\}/);
   assert.match(panel, /aria-describedby=\{action\.reason \? reasonId : undefined\}/);
-  assert.match(model, /다시 보내기는 CS 책임자\(cs_lead\)만 합니다/);
+  assert.match(model, /다시 보내기는 CS 책임자만 합니다/);
   assert.match(model, /반송된 주소로는 다시 보내지 않습니다/);
 });
 
@@ -101,9 +101,9 @@ test('N-T30 ⑬-d 줄마다 CS 건 열기 상태 글과 [CS 건 다시 열기]�
   const { blockedActionNotesOf } = await import('../model/deliveries.ts');
   const notes = (role, over = {}) => blockedActionNotesOf({ role, isPhone: false, hasDeadQueue: true, ...over });
   assert.deepEqual(notes('cs_lead'), []);
-  assert.deepEqual(notes('cs_agent'), ['다시 보내기는 CS 책임자(cs_lead)만 합니다.']);
-  assert.deepEqual(notes('operator'), ['다시 보내기는 CS 책임자(cs_lead)만 합니다.', 'CS 건 다시 열기는 CS 담당자(cs_agent·cs_lead)만 합니다.']);
-  assert.deepEqual(notes('operator', { hasDeadQueue: false }), ['다시 보내기는 CS 책임자(cs_lead)만 합니다.']);
+  assert.deepEqual(notes('cs_agent'), ['다시 보내기는 CS 책임자만 합니다.']);
+  assert.deepEqual(notes('operator'), ['다시 보내기는 CS 책임자만 합니다.', 'CS 건 다시 열기는 CS 담당자·CS 책임자만 합니다.']);
+  assert.deepEqual(notes('operator', { hasDeadQueue: false }), ['다시 보내기는 CS 책임자만 합니다.']);
   assert.deepEqual(notes('cs_lead', { isPhone: true }), ['다시 보내기와 CS 건 다시 열기는 태블릿이나 데스크톱에서 합니다.']);
   assert.match(panel, /csCaseQueueNoteOf\(v\)/);
   assert.match(panel, /csCaseRetryActionFor\(v, role\)/);

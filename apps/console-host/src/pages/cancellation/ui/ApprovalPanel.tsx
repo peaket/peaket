@@ -18,11 +18,11 @@ export interface ApprovalPanelProps {
 }
 
 function blockedReason({ status, canWrite, isJudge }: Pick<ApprovalPanelProps, 'status' | 'canWrite' | 'isJudge'>): string | null {
-  if (!canWrite) return '확정과 반려는 operator·commander가 합니다.';
+  if (!canWrite) return '확정과 반려는 운영자·총괄 책임자가 합니다.';
   if (status === 'UNKNOWN') return '지금 상태를 다시 읽지 못했습니다. 새로 고친 뒤 정해 주세요.';
   if (status === 'REJECTED') return '반려된 요청이라 확정할 것이 없습니다.';
-  if (status !== 'PENDING_APPROVAL') return 'commander가 판정하고 미리보기가 만들어진 뒤에 확정할 수 있습니다.';
-  if (isJudge) return '판정한 분은 두 번째 승인을 할 수 없습니다. 다른 operator·commander에게 확인을 요청하세요.';
+  if (status !== 'PENDING_APPROVAL') return '총괄 책임자가 판정하고 미리보기가 만들어진 뒤에 확정할 수 있습니다.';
+  if (isJudge) return '판정한 분은 두 번째 승인을 할 수 없습니다. 다른 운영자·총괄 책임자에게 확인을 요청하세요.';
   return null;
 }
 

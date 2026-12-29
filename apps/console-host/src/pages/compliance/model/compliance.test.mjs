@@ -192,7 +192,7 @@ test('F-03-7 T9 FR-063-1 판단은 commander만 한 번 적고, 판단 전에는
   const undecided = incident();
   const op = actionAvailability({ role: 'operator', tab: 'incidents', layout: 'desktop', view: 'FULL', detail: undecided });
   assert.equal(op.determine.enabled, false);
-  assert.match(op.determine.reason, /commander/);
+  assert.match(op.determine.reason, /총괄 책임자/);
   assert.equal(op.file.enabled, false);
   assert.match(op.file.reason, /판단/);
   const commander = actionAvailability({ role: 'commander', tab: 'incidents', layout: 'desktop', view: 'FULL', detail: undecided });
@@ -324,7 +324,7 @@ test('F-03-7 T10 FR-064-1 접속기록 점검은 commander만 보고, 본인 기
   assert.equal(op.completeReview.enabled, false);
   const self = actionAvailability({ role: 'commander', tab: 'access-reviews', layout: 'desktop', view: 'FULL', detail: finding, demo: false });
   assert.equal(self.selfResolve.enabled, false);
-  assert.match(self.selfResolve.reason, /다른 commander/);
+  assert.match(self.selfResolve.reason, /다른 총괄 책임자/);
   const demo = actionAvailability({ role: 'commander', tab: 'access-reviews', layout: 'desktop', view: 'FULL', detail: finding, demo: true });
   assert.equal(demo.selfResolve.enabled, true);
   assert.equal(validateFindingResolution({ reason: '본인 조회', action: 'NONE' }), null);
@@ -408,7 +408,7 @@ test('C-T16 ⑩ 결과서 다시 만들기는 operator·commander의 FULL 보기
   const phone = actionAvailability({ role: 'commander', tab: 'requests', layout: 'phone', view: 'FULL', detail: notice({ status: 'TAKEN_DOWN' }) });
   assert.deepEqual(phone.regenerateReport, { enabled: false, reason: '등록과 집행은 태블릿이나 데스크톱에서 합니다' });
   const cs = actionAvailability({ role: 'cs_agent', tab: 'requests', layout: 'desktop', view: 'SUMMARY', detail: notice({ view: 'SUMMARY', status: 'TAKEN_DOWN' }) });
-  assert.deepEqual(cs.regenerateReport, { enabled: false, reason: '조치 결과서는 operator 이상이 다시 만듭니다' });
+  assert.deepEqual(cs.regenerateReport, { enabled: false, reason: '조치 결과서는 운영자 이상이 다시 만듭니다' });
 });
 
 test('C-T16 ⑩ 통보 문서 줄은 종류 이름(공문 원본·조치 결과서)·검사 결과·만든 때를 옮기고 ID 없는 줄은 버린다', async () => {
@@ -436,7 +436,7 @@ test('OPS-275 ㉒ 이상 건 근거 보기는 commander만 켜고(휴대폰 포�
     assert.deepEqual(actionAvailability({ role: 'commander', tab: 'access-reviews', layout, view: 'FULL', detail: {} }).viewEvidence, { enabled: true }, layout);
   }
   for (const role of ['operator', 'viewer', 'cs_agent', 'cs_lead']) {
-    assert.deepEqual(actionAvailability({ role, tab: 'access-reviews', layout: 'desktop', view: 'FULL', detail: {} }).viewEvidence, { enabled: false, reason: '이상 건 근거는 commander만 봅니다' }, role);
+    assert.deepEqual(actionAvailability({ role, tab: 'access-reviews', layout: 'desktop', view: 'FULL', detail: {} }).viewEvidence, { enabled: false, reason: '이상 건 근거는 총괄 책임자만 봅니다' }, role);
   }
 });
 

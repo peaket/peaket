@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { approvalPagesQuery } from '@/shared/api/approvals-query';
 import { kstDate, kstDateTime } from '@/shared/lib/kst';
 import { kindsFor, LIST_STATUSES, listParamsOf, listSearchOf, SCOPES, type ListFilter, type ListStatus } from '../model/approval-list';
+import { KIND_EFFECTS } from '../model/kind-effect';
 import { approvalPageOf, isClosed, kindLabel, statusBadge, statusOf, type ApprovalKind, type ApprovalView } from '../model/live';
 import { Requester } from './Requester';
 
@@ -120,12 +121,14 @@ function EmptyList({ filter, onFilter }: { filter: ListFilter; onFilter(next: Li
 
 function ApprovalRow({ view, to, isSelected }: { view: ApprovalView; to: string; isSelected: boolean }) {
   const hasAmount = view.amount !== null && view.amount !== 0;
+  const effect = KIND_EFFECTS[view.kind];
   return (
     <Link className="cs-approvals-row" to={to} aria-current={isSelected ? 'page' : undefined}>
       <span className="row between" style={{ gap: 8 }}>
         <span className="t-sm fw-b">{kindLabel(view.kind)}</span>
         <span className={statusBadge(view.status)}>{statusOf(view.status)}</span>
       </span>
+      {effect ? <span className="t-xs">승인하면 {effect.effect}</span> : null}
       {hasAmount ? <span className="t-sm num">{view.amount?.toLocaleString('ko-KR')}원</span> : null}
       <span className="t-xs muted">
         <Requester view={view} /> · {kstDate(view.requestedAt)}

@@ -240,7 +240,7 @@ export function createAccountActions({
 
     grantDesignation(target, kind, basis) {
       const text = basis.trim();
-      const issue = role !== 'commander' ? '지정은 commander가 합니다' : (designationBlock(target, accountId, kind) ?? (text.length < 1 || [...text].length > 200 ? '지정 근거를 1~200자로 적어 주세요' : null));
+      const issue = role !== 'commander' ? '지정은 총괄 책임자가 합니다' : (designationBlock(target, accountId, kind) ?? (text.length < 1 || [...text].length > 200 ? '지정 근거를 1~200자로 적어 주세요' : null));
       if (issue) return Promise.resolve({ kind: 'invalid', message: issue });
       return once(`designation:${target.adminAccountId}`, () =>
         withReauth(async (token) => {
@@ -251,7 +251,7 @@ export function createAccountActions({
     },
 
     revokeDesignation(target, kind) {
-      if (role !== 'commander') return Promise.resolve({ kind: 'invalid', message: '지정은 commander가 거둡니다' });
+      if (role !== 'commander') return Promise.resolve({ kind: 'invalid', message: '지정은 총괄 책임자가 거둡니다' });
       return once(`designation:${target.adminAccountId}`, () =>
         withReauth(async (token) => {
           const { deleteOpsAdminAccountDesignation } = await import('@peaket/api-client/endpoints/ops');

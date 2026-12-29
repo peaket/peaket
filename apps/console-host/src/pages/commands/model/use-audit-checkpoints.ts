@@ -10,7 +10,19 @@ import type { CommandRunner } from './use-command-runner';
 
 export type CheckpointRow = { checkpointId: string; fromSeq: number; toSeq: number; reason: string; createdAt: string };
 /** 검증 하나의 상태. unread는 결과를 받지 못한 것이고 실패가 아니다 */
-export type Verification = 'checking' | 'valid' | 'broken' | 'unread';
+export type Verification = 'checking' | 'valid' | 'unread' | { reasons: string[] };
+
+const BROKEN_REASONS = [
+  ['rootValid', '봉한 뒤 기록이 바뀌었거나 빠졌습니다'],
+  ['prevValid', '앞 체크포인트와 이어지지 않습니다'],
+  ['signatureValid', '서명이 맞지 않습니다'],
+  ['anchorValid', '외부에 남긴 시각 증명과 맞지 않습니다'],
+] as const;
+
+/** 서버가 다시 셈한 답을 화면 상태로. 어느 검사가 어긋났는지 함께 남긴다 */
+export function verificationOf(answer: { valid?: boolean } & Partial<Record<(typeof BROKEN_REASONS)[number][0], boolean>>): Verification {
+  return answer.valid === true ? 'valid' : { reasons: BROKEN_REASONS.flatMap(([key, text]) => (answer[key] === false ? [text] : [])) };
+}
 
 /** 한 번에 읽는 체크포인트 수 */
 const CHECKPOINTS_LIMIT = 50;
@@ -19,7 +31,8 @@ const TERMINAL = new Set<string>(['SUCCEEDED', 'FAILED', 'REVERTED', 'ACKED']);
 
 function createProblem(e: unknown): string {
   if (isOutcomeUnknown(e)) return OUTCOME_UNKNOWN_TEXT;
-  if (failureOf(e).status === 403) return '체크포인트는 commander만 만들 수 있습니다';
+  if (failureOf(e).status === 403) return '체크포인트는 총괄 책임자만 만들 수 있습니다';
+  if (failureOf(e).type === 'checkpoint-empty') return '마지막 체크포인트 뒤로 새 감사 기록이 없어 봉할 것이 없습니다';
   return '체크포인트를 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요';
 }
 
@@ -70,8 +83,7 @@ export function useAuditCheckpoints({ isOpen, runner, notify }: { isOpen: boolea
     record('checking');
     try {
       // 사람이 누른 검증은 늘 새로 셈한 결과를 보인다
-      const { valid } = (await client.fetchQuery({ ...checkpointVerificationQuery(checkpointId), staleTime: 0 })) as { valid?: boolean };
-      record(valid === true ? 'valid' : 'broken');
+      record(verificationOf(await client.fetchQuery({ ...checkpointVerificationQuery(checkpointId), staleTime: 0 })));
     } catch {
       record('unread');
     }

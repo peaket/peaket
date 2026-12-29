@@ -386,7 +386,7 @@ export interface Availability {
 
 const PHONE_WHY = '등록과 집행은 태블릿이나 데스크톱에서 합니다';
 /** 요청자 본인 승인 막힘 까닭(d5 SCR-032). 미리 막힘과 서버 403(data-request-self-approval) 글이 같다 */
-const SELF_APPROVAL_WHY = '요청한 분은 승인할 수 없습니다. 다른 commander가 승인합니다';
+const SELF_APPROVAL_WHY = '요청한 분은 승인할 수 없습니다. 다른 총괄 책임자가 승인합니다';
 
 /** 화면 단추의 막힘. 권한의 정본은 서버이고 화면은 편의다(ASVS 8.3.1). 모든 동작 키를 돌려준다 */
 export function actionAvailability(o: {
@@ -413,8 +413,8 @@ export function actionAvailability(o: {
   const allowed: Availability = { enabled: true };
 
   const out: Record<ComplianceAction, Availability> = {
-    register: write && o.tab !== 'access-reviews' ? allowed : blocked(phone ? PHONE_WHY : writeRole ? '이 탭에서는 등록할 수 없습니다' : '등록은 operator 이상만 할 수 있습니다'),
-    upload: write && full && o.tab === 'requests' ? allowed : blocked(phone ? PHONE_WHY : '원본은 operator 이상이 올립니다'),
+    register: write && o.tab !== 'access-reviews' ? allowed : blocked(phone ? PHONE_WHY : writeRole ? '이 탭에서는 등록할 수 없습니다' : '등록은 운영자 이상만 할 수 있습니다'),
+    upload: write && full && o.tab === 'requests' ? allowed : blocked(phone ? PHONE_WHY : '원본은 운영자 이상이 올립니다'),
     takedown: write && full && o.tab === 'requests' && status === 'OPEN' ? allowed : blocked(phone ? PHONE_WHY : !full ? '건 요약만 보이는 역할은 집행할 수 없습니다' : '차단할 수 있는 상태가 아닙니다'),
     withdraw: write && full && o.tab === 'requests' && status === 'TAKEN_DOWN' ? allowed : blocked(phone ? PHONE_WHY : '차단한 통보만 철회로 복원할 수 있습니다'),
     extract: write && full && o.tab === 'requests' && status === 'RECEIVED' ? allowed : blocked(phone ? PHONE_WHY : !full ? '건 요약만 보이는 역할은 요청할 수 없습니다' : '접수 상태에서만 추출을 요청할 수 있습니다'),
@@ -427,22 +427,22 @@ export function actionAvailability(o: {
               : phone
                 ? PHONE_WHY
                 : o.role !== 'commander'
-                  ? '자료 추출 승인은 commander만 할 수 있습니다'
+                  ? '자료 추출 승인은 총괄 책임자만 할 수 있습니다'
                   : '승인 대기 상태가 아닙니다',
           ),
     switchToExtraction:
       commander && full && awaitsEvidenceBundle(detail) && !requestedBySelf
         ? allowed
-        : blocked(requestedBySelf ? SELF_APPROVAL_WHY : phone ? PHONE_WHY : o.role !== 'commander' ? '자동 추출로 바꾸기는 commander만 할 수 있습니다' : '증거 묶음을 기다리는 요청이 아닙니다'),
+        : blocked(requestedBySelf ? SELF_APPROVAL_WHY : phone ? PHONE_WHY : o.role !== 'commander' ? '자동 추출로 바꾸기는 총괄 책임자만 할 수 있습니다' : '증거 묶음을 기다리는 요청이 아닙니다'),
     reject:
       commander && full && status === 'PENDING_APPROVAL' && !requestedBySelf
         ? allowed
-        : blocked(requestedBySelf ? '요청한 분은 거부할 수 없습니다. 다른 commander가 판단합니다' : '승인 대기 상태에서만 거부할 수 있습니다'),
+        : blocked(requestedBySelf ? '요청한 분은 거부할 수 없습니다. 다른 총괄 책임자가 판단합니다' : '승인 대기 상태에서만 거부할 수 있습니다'),
     submit: write && full && o.tab === 'requests' && status === 'EXTRACTED' ? allowed : blocked(phone ? PHONE_WHY : '제출 파일이 만들어진 뒤에만 제출을 기록할 수 있습니다'),
     determine:
       commander && o.tab === 'incidents' && !decidedAt
         ? allowed
-        : blocked(phone ? PHONE_WHY : o.role !== 'commander' ? '보안 사고 해당 판단은 commander만 할 수 있습니다' : decidedAt ? '판단은 한 번만 기록합니다. 고칠 일은 사후 검토에 적습니다' : '판단할 수 있는 상태가 아닙니다'),
+        : blocked(phone ? PHONE_WHY : o.role !== 'commander' ? '보안 사고 해당 판단은 총괄 책임자만 할 수 있습니다' : decidedAt ? '판단은 한 번만 기록합니다. 고칠 일은 사후 검토에 적습니다' : '판단할 수 있는 상태가 아닙니다'),
     file:
       write && full && o.tab === 'incidents' && status === 'OPEN' && typeof decidedAt === 'string' && decidedAt !== '' && !hasNoDuty
         ? allowed
@@ -450,7 +450,7 @@ export function actionAvailability(o: {
             phone
               ? PHONE_WHY
               : !decidedAt
-                ? 'commander가 해당 판단을 기록한 뒤에 신고·통지를 기록할 수 있습니다.'
+                ? '총괄 책임자가 해당 판단을 기록한 뒤에 신고·통지를 기록할 수 있습니다.'
                 : hasNoDuty
                   ? '해당 없음으로 판단한 사고에는 신고·통지를 기록하지 않습니다.'
                   : status === 'CLOSED'
@@ -472,19 +472,19 @@ export function actionAvailability(o: {
     completeReview:
       o.role === 'commander' && !phone && !detail.completedAt
         ? allowed
-        : blocked(phone ? PHONE_WHY : o.role !== 'commander' ? '접속기록 정기 점검은 commander만 합니다' : '이미 완료한 점검입니다'),
+        : blocked(phone ? PHONE_WHY : o.role !== 'commander' ? '접속기록 정기 점검은 총괄 책임자만 합니다' : '이미 완료한 점검입니다'),
     resolveFinding:
       o.role === 'commander' && !phone && !(self && !o.demo)
         ? allowed
-        : blocked(phone ? PHONE_WHY : self && !o.demo ? '본인 접속기록은 다른 commander가 점검하고 종결합니다.' : '이상 건 종결은 commander만 합니다'),
-    selfResolve: o.demo && o.role === 'commander' && !phone && self ? allowed : blocked(self && !o.demo ? '본인 접속기록은 다른 commander가 점검하고 종결합니다.' : '데모 환경의 본인 이상 건에만 쓸 수 있습니다'),
+        : blocked(phone ? PHONE_WHY : self && !o.demo ? '본인 접속기록은 다른 총괄 책임자가 점검하고 종결합니다.' : '이상 건 종결은 총괄 책임자만 합니다'),
+    selfResolve: o.demo && o.role === 'commander' && !phone && self ? allowed : blocked(self && !o.demo ? '본인 접속기록은 다른 총괄 책임자가 점검하고 종결합니다.' : '데모 환경의 본인 이상 건에만 쓸 수 있습니다'),
     // 조치 결과서 다시 만들기(openapi createOpsComplianceNoticeActionReport: operator·commander, OPEN 통보는 409, ADR-0400 결정 7). 이유 글은 [가정]
     regenerateReport:
       write && full && o.tab === 'requests' && (status === 'TAKEN_DOWN' || status === 'WITHDRAWN')
         ? allowed
-        : blocked(phone ? PHONE_WHY : !writeRole ? '조치 결과서는 operator 이상이 다시 만듭니다' : !full ? '건 요약만 보이는 역할은 결과서를 만들 수 없습니다' : '노출을 차단한 뒤에 결과서를 만들 수 있습니다'),
+        : blocked(phone ? PHONE_WHY : !writeRole ? '조치 결과서는 운영자 이상이 다시 만듭니다' : !full ? '건 요약만 보이는 역할은 결과서를 만들 수 없습니다' : '노출을 차단한 뒤에 결과서를 만들 수 있습니다'),
     // 이상 건 근거 읽기(openapi getOpsComplianceAccessFindingEvidence: commander만, ADR-0405 결정 3). 조회라 휴대폰도 연다. 이유 글은 [가정]
-    viewEvidence: o.role === 'commander' && o.tab === 'access-reviews' ? allowed : blocked('이상 건 근거는 commander만 봅니다'),
+    viewEvidence: o.role === 'commander' && o.tab === 'access-reviews' ? allowed : blocked('이상 건 근거는 총괄 책임자만 봅니다'),
   };
   return out;
 }

@@ -117,7 +117,7 @@ async function harness() {
       method: 'POST',
       url: '/v1/ops/promoters',
       headers: { ...identity.ops('operator'), 'content-type': 'application/json', 'idempotency-key': randomUUID() },
-      payload: JSON.stringify({ legalName, commissionRateBp: 1000, guaranteeRateBp: 1000, guaranteeKind: 'DEPOSIT' }),
+      payload: JSON.stringify({ legalName, business: { businessRegNo: '123-45-67891', representative: '김대표', address: '서울시 마포구 어딘가 1', phone: '02-0000-0001', email: 'seller@example.test', mailOrderReportNo: '2026-서울-0001', isVerified: false }, commissionRateBp: 1000, guaranteeRateBp: 1000, guaranteeKind: 'DEPOSIT' }),
     });
     expect(r.statusCode).toBe(201);
     const id = json(r).promoterId as string;

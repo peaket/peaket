@@ -171,8 +171,10 @@ test('SCR-067 ① 회차를 고르지 않았으면 주소를 고치라고 하지
   await s.until(() => s.buttons(/LUMEN 콘서트/).length > 0, '회차 목록');
   assert.doesNotMatch(s.text(), /\?event=|회차 ID/);
   assert.equal(s.server.count('GET', `${EVENT}/bot-review`), 0);
+  for (const name of ['통과 세션 표본', '출시 뒤 사람 기준', '새로 고침']) assert.equal(s.buttons(name).length, 0, `회차를 고르기 전에 [${name}]이 보인다`);
   await s.click(s.button(/LUMEN 콘서트/));
   await s.until(() => s.text().includes('세션-s1'), '표본');
   assert.ok(s.text().includes('LUMEN 콘서트 · 12/28(월) 18:00 KST'));
+  assert.equal(s.buttons('출시 뒤 사람 기준').length, 1);
   assert.doesNotMatch(s.text(), new RegExp(EVENT_ID));
 });

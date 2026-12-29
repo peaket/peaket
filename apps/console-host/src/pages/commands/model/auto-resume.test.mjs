@@ -26,7 +26,7 @@ test('F-03-7 T6 C-T31 ③-2 안내 창에는 눌리지 않는 단추가 없고, 
   const draw = (onSetTarget) => renderToString(createElement(AutoResumeDialog, { onSetTarget, onClose: () => undefined }));
   const mine = draw(() => undefined);
   assert.ok(textOf(mine).includes('저절로 다시 오르지 않습니다'));
-  assert.ok(textOf(mine).includes('동시 입장 목표 정하기'));
+  assert.ok(textOf(mine).includes('동시 예매 인원 정하기'));
   assert.doesNotMatch(mine, /\sdisabled/);
-  assert.equal(textOf(draw(null)).includes('동시 입장 목표 정하기'), false);
+  assert.equal(textOf(draw(null)).includes('동시 예매 인원 정하기'), false);
 });

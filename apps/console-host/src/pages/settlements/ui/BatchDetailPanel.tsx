@@ -84,7 +84,7 @@ export function BatchDetailPanel({ payouts, approve, write, busy, isPhone, decis
               <dt>요청</dt><dd><Requester selectedApproval={selectedApproval} approvalsHidden={payouts.approvalsHidden} /></dd>
               <dt>대상</dt><dd>정산서 {detail.batch.statementCount}건 · {won(detail.batch.totalAmount)}</dd>
               <dt>제외·보류</dt><dd>{detail.holds.length}건</dd>
-              <dt>필요 승인</dt><dd>commander 1명 · {approvalStateText(detail.batch, selectedApproval)}</dd>
+              <dt>필요 승인</dt><dd>총괄 책임자 1명 · {approvalStateText(detail.batch, selectedApproval)}</dd>
             </dl>
             {isPhone ? null : (
               <div className="row wrap" style={{ gap: 6 }}>
@@ -119,9 +119,9 @@ export function BatchDetailPanel({ payouts, approve, write, busy, isPhone, decis
                 <label className="label" htmlFor="portone-bulk-id">포트원 일괄 지급 ID</label>
                 <div className="row" style={{ gap: 8 }}>
                   <input id="portone-bulk-id" className="input input-sm" aria-label="포트원 일괄 지급 ID" placeholder="일괄 지급 ID" value={portone.bulkPayoutId} disabled={!write} onChange={(e) => portone.setBulkPayoutId(e.target.value)} aria-describedby="portone-why" />
-                  <button className="btn btn-secondary btn-sm" type="submit" style={{ flex: 'none' }} disabled={!write || busy || isStale || portone.bulkPayoutId.trim() === ''}>실행 기록 저장하기</button>
+                  <button className="btn btn-secondary" type="submit" style={{ flex: 'none' }} disabled={!write || busy || isStale || portone.bulkPayoutId.trim() === ''}>실행 기록 저장하기</button>
                 </div>
-                <p className="hint" id="portone-why">{write ? '포트원 콘솔에서 일괄 지급을 실행한 뒤 일괄 지급 ID를 적어 주세요. 기록하면 30분마다 포트원 지급 내역을 불러 이 묶음과 대조해 보입니다.' : '실행 기록은 operator가 합니다.'}</p>
+                <p className="hint" id="portone-why">{write ? '포트원 콘솔에서 일괄 지급을 실행한 뒤 일괄 지급 ID를 적어 주세요. 기록하면 30분마다 포트원 지급 내역을 불러 이 묶음과 대조해 보입니다.' : '실행 기록은 운영자가 합니다.'}</p>
               </form>
             ) : null}
             <p className="t-xs muted">지급한 돈은 결제사가 되돌려 주지 않습니다. 합계와 제외 목록을 확인하세요.</p>

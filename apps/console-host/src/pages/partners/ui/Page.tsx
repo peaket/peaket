@@ -35,9 +35,9 @@ function BoardPage() {
     },
     [state, chosen],
   );
-  if (chosen && ACCESS[chosen] === 'none') return <NoAccess title={TITLE} role={chosen} who="operator·commander" />;
+  if (chosen && ACCESS[chosen] === 'none') return <NoAccess title={TITLE} role={chosen} who="운영자·총괄 책임자" />;
   return (
-    <ReadOnlyScope on={!!chosen && ACCESS[chosen] === 'read'} role={chosen ?? 'operator'} who="operator·commander">
+    <ReadOnlyScope on={!!chosen && ACCESS[chosen] === 'read'} role={chosen ?? 'operator'} who="운영자·총괄 책임자">
       {layout === 'desktop' ? <MainD v={valsD(state)} close={close} go={go} /> : null}
       {layout === 'tablet' ? <MainT v={valsT(state)} close={close} go={go} /> : null}
       {layout === 'phone' ? <MainM v={valsM(state)} close={close} go={go} /> : null}

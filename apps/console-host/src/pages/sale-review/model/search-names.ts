@@ -44,17 +44,17 @@ export function aliasIssue(aliases: readonly string[], max: number): string | nu
 export function namesProblem(e: unknown): string {
   const { status } = failureOf(e);
   if (status === 412) return '다른 사람이 먼저 고쳤습니다. 다시 찾아 지금 값을 확인한 뒤 고쳐 주세요.';
-  if (status === 403) return '이름을 고치는 일은 operator·commander만 합니다.';
+  if (status === 403) return '이름을 고치는 일은 운영자·총괄 책임자만 합니다.';
   if (status === 404) return '대상을 찾을 수 없습니다. 다시 찾아 주세요.';
   if (status === 409) return '같은 이름이 이미 있습니다.';
   if (status === 400 || status === 422) return '적은 이름과 사유를 다시 확인해 주세요.';
   return '고치지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
 }
 
-/** 검색 이름 관리를 여는 주소. 이름을 주면 그 이름으로 바로 찾는다 */
+/** 검색 이름 화면을 여는 주소. 이름을 주면 그 이름으로 바로 찾는다 */
 export function searchNamesHref(kind: NameKind = 'artist', q = ''): string {
-  const params = new URLSearchParams({ view: 'names', kind, ...(q ? { q } : {}) });
-  return `/sale-reviews?${params.toString()}`;
+  const params = new URLSearchParams({ kind, ...(q ? { q } : {}) });
+  return `/search-names?${params.toString()}`;
 }
 
 const DAY_MS = 86_400_000;

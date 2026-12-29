@@ -74,7 +74,7 @@ test('F-07-9_T1-08_검토_버튼은_operator·commander만_활성이고_CS·view
   assert.match(src, /canDecideSellerChange\(role\)/);
   assert.match(src, /const isLocked = !canDecide \|\| review\.draft\.busy/);
   assert.equal((src.match(/ disabled=\{isLocked\}\s+aria-disabled=\{isLocked\}\s+onClick=\{\(\) => review\.begin\('(APPLIED|REJECTED)'\)\}/g) ?? []).length, 2);
-  assert.match(src, /판매자 정보 검토는 operator·commander만 할 수 있습니다\. CS는 읽기만 합니다\./);
+  assert.match(src, /판매자 정보 검토는 운영자·총괄 책임자만 할 수 있습니다\. CS는 읽기만 합니다\./);
   // 360(휴대폰)에서 두 열이 12열로 펴진다(콘솔 반응형).
   assert.match(src, /const listSpan = layout === 'phone' \? 'span-12' : 'span-5'/);
   assert.match(src, /const detailSpan = layout === 'phone' \? 'span-12' : 'span-7'/);

@@ -1072,6 +1072,8 @@ message ResolveMemberCodesResponse {
 service FanAccountService {
   // 회원 코드로 계정을 찾는다. 없는 코드·모양이 틀린 코드는 found=false다.
   rpc FindFanAccount(FindFanAccountRequest) returns (FindFanAccountResponse);
+  // 이름·전화·이메일로 찾기(SCR-066). 같은 값의 계정이 여럿일 수 있다
+  rpc SearchFanAccounts(SearchFanAccountsRequest) returns (SearchFanAccountsResponse);
   // 계정 ID로 요약을 읽는다. 없는 계정은 found=false다.
   rpc GetFanAccount(GetFanAccountRequest) returns (GetFanAccountResponse);
   // 저장된 이름·휴대폰 번호·이메일 원문을 연다. fields는 NAME·PHONE·EMAIL 가운데 하나 이상이다.
@@ -1106,6 +1108,18 @@ message FanMergeEntry {
 
 message FindFanAccountRequest {
   string member_code = 1;
+}
+
+// 이름·전화·이메일 전체가 같은 계정(ADR-0657). 칸 가운데 정확히 하나만 채운다
+message SearchFanAccountsRequest {
+  string name = 1;
+  string phone = 2;
+  string email = 3;
+  int32 limit = 4;
+}
+
+message SearchFanAccountsResponse {
+  repeated FanAccountView accounts = 1;
 }
 
 message FindFanAccountResponse {

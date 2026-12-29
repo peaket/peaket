@@ -149,23 +149,35 @@ export class MemoryPromoterStore implements PromoterStore {
       if (found) return found;
     }
     const promoterId = randomUUID();
+    const { business } = input;
     const record: MemoryPromoter = {
       promoterId,
       legalName: input.legalName,
-      representative: null,
-      address: null,
-      phone: null,
-      email: null,
-      businessRegNo: null,
-      mailOrderReportNo: null,
+      representative: business.representative,
+      address: business.address,
+      phone: business.phone,
+      email: business.email,
+      businessRegNo: business.businessRegNo,
+      mailOrderReportNo: business.mailOrderReportNo ?? null,
       exemptionBasis: null,
-      verifiedAt: null,
+      verifiedAt: business.isVerified ? now : null,
       commissionRateBp: input.commissionRateBp,
       pendingContractApprovalId: null,
     };
     this.repo.promoters.set(promoterId, record);
     this.repo.sellerNames.set(promoterId, input.legalName);
-    this.repo.promoterContracts.set(promoterId, [{ id: randomUUID(), ...input, validFrom: now, validUntil: null, approvalId: null, createdBy: actor.accountId }]);
+    this.repo.promoterContracts.set(promoterId, [
+      {
+        id: randomUUID(),
+        commissionRateBp: input.commissionRateBp,
+        guaranteeRateBp: input.guaranteeRateBp,
+        guaranteeKind: input.guaranteeKind,
+        validFrom: now,
+        validUntil: null,
+        approvalId: null,
+        createdBy: actor.accountId,
+      },
+    ]);
     if (once) this.#idempotency.set(this.#idemKey(once), { hash: Buffer.from(once.requestHash), resultRef: promoterId });
     const detail = await this.detail(promoterId);
     if (!detail) throw new Error('방금 만든 파트너사가 없다');

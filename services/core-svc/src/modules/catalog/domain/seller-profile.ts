@@ -251,6 +251,12 @@ const emailLooksValid = (value: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 /** 사업자등록번호는 하이픈을 뺀 숫자 10자리다(예 123-45-67890). */
 const businessNoLooksValid = (value: string): boolean => /^\d{3}-?\d{2}-?\d{5}$/.test(value);
 
+/** 숫자 10자리인 사업자등록번호를 저장 꼴(000-00-00000)로 맞춘다. 자릿수는 받는 층이 먼저 본다(ADR-0656) */
+export function formatBusinessRegNo(value: string): string {
+  const digits = value.replaceAll('-', '');
+  return `${digits.slice(0, 3)}-${digits.slice(3, 5)}-${digits.slice(5)}`;
+}
+
 /** 전화번호는 숫자·하이픈·괄호·더하기·공백만 받는다. 형식은 통신사마다 달라 길이만 본다. */
 const phoneLooksValid = (value: string): boolean => /^[0-9+()\-\s]+$/.test(value);
 

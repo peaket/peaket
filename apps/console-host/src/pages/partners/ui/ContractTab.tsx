@@ -1,8 +1,9 @@
-// SCR-065 계약 탭: 지금 조건, 변경 요청, 변경 이력. 승인은 SCR-046에서 한다.
+// SCR-065 계약 탭: 계약한 사업자, 지금 조건, 변경 요청, 변경 이력. 승인은 SCR-046에서 한다.
 import { Link } from 'react-router';
 import { formatBp, formatKst, guaranteeLabel, periodLabel } from '../model/contracts';
 import type { ContractTermsRead, PromoterDetail } from '../model/promoter-queries';
 import type { ContractChange } from '../model/use-contract-change';
+import { ContractBusiness } from './ContractBusiness';
 import { ContractChangeForm } from './ContractChangeForm';
 
 export interface ContractTabProps {
@@ -21,11 +22,12 @@ export function ContractTab({ detail, terms, canWrite, change }: ContractTabProp
   const isPending = Boolean(detail.pendingContractApprovalId);
   return (
     <>
+      <ContractBusiness detail={detail} />
       {isPending ? (
         <div className="banner banner-warning" role="status">
           <div className="banner-body">
             <span className="banner-title">계약 변경 승인 대기</span>
-            승인 대기 · 요청자가 아닌 commander가 승인해야 적용됩니다. 승인 전에는 지금 값 {formatBp(current.commissionRateBp)}를 씁니다.
+            승인 대기 · 요청자가 아닌 총괄 책임자가 승인해야 적용됩니다. 승인 전에는 지금 값 {formatBp(current.commissionRateBp)}를 씁니다.
           </div>
           <Link className="btn btn-outline btn-sm" to={approvalPath(detail.pendingContractApprovalId!)}>승인 업무 보기</Link>
         </div>
@@ -49,7 +51,7 @@ export function ContractTab({ detail, terms, canWrite, change }: ContractTabProp
         <dd>{current.approvalId ? <Link className="link" to={approvalPath(current.approvalId)}>승인 업무 보기</Link> : '첫 계약(승인 없음)'}</dd>
       </dl>
       <div className="banner banner-info">
-        <div className="banner-body">수수료율·보증 변경은 operator가 요청하고 commander가 승인합니다(2인). 바꾼 값은 승인 뒤 판매 승인을 받는 공연부터 쓰고, 판매 승인 때 회차에 고정됩니다.</div>
+        <div className="banner-body">수수료율·보증 변경은 운영자가 요청하고 총괄 책임자가 승인합니다(2인). 바꾼 값은 승인 뒤 판매 승인을 받는 공연부터 쓰고, 판매 승인 때 회차에 고정됩니다.</div>
       </div>
       {canWrite ? (
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>

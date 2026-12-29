@@ -28,7 +28,7 @@ export function useDataRequestActions({ run, refuse, setNotice }: ComplianceDesk
       const { createOpsComplianceDataRequestExtractionRequest } = await ops();
       await createOpsComplianceDataRequestExtractionRequest(text(request.requestId), { dataItems: scope.dataItems as never, reason: scope.reason, ...(scope.periodFrom ? { periodFrom: scope.periodFrom } : {}), ...(scope.periodTo ? { periodTo: scope.periodTo } : {}) }, { headers: { 'X-Reauth-Token': token } });
       setReauth(null);
-    }, '추출을 요청했습니다. 요청자가 아닌 commander가 승인해야 자료를 뽑습니다.');
+    }, '추출을 요청했습니다. 요청자가 아닌 총괄 책임자가 승인해야 자료를 뽑습니다.');
   };
 
   const approve = (token: string, request: DataRequest, fileSource: FileSource) => {

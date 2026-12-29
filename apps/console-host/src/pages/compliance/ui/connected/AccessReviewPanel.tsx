@@ -16,8 +16,8 @@ interface FindingDraft {
 }
 const EMPTY_DRAFT: FindingDraft = { reason: '', action: 'NONE' };
 const NO_EVIDENCE: Readonly<Record<string, EvidenceLoad>> = {};
-const OWN_FINDING_WHY = '본인 접속기록은 다른 commander가 점검하고 종결합니다.';
-const DEMO_OWN_FINDING_NOTE = "데모 환경에서만 본인 기록을 종결할 수 있습니다. 종결 기록과 점검 보고 요약에 '자기 점검(시연)'이 남습니다. 운영 환경에서는 다른 commander가 점검하고 종결합니다.";
+const OWN_FINDING_WHY = '본인 접속기록은 다른 총괄 책임자가 점검하고 종결합니다.';
+const DEMO_OWN_FINDING_NOTE = "데모 환경에서만 본인 기록을 종결할 수 있습니다. 종결 기록과 점검 보고 요약에 '자기 점검(시연)'이 남습니다. 운영 환경에서는 다른 총괄 책임자가 점검하고 종결합니다.";
 
 /** 펼친 근거 한 건(읽는 중·오류·값) */
 function EvidenceBody({ load }: { load: EvidenceLoad }) {
@@ -157,7 +157,7 @@ export function AccessReviewPanel({ role, layout, demo, review, findings, myAcco
       <div className="row between wrap" style={{ gap: 8 }}>
         <div className="col" style={{ gap: 2 }}>
           <h3 className="t-md fw-b">접속기록 정기 점검 {text(review.period)}</h3>
-          <span className="t-xs muted">commander가 점검합니다. 자기 기록은 다른 commander가 점검합니다.</span>
+          <span className="t-xs muted">총괄 책임자가 점검합니다. 자기 기록은 다른 총괄 책임자가 점검합니다.</span>
         </div>
         <div className="row wrap" style={{ gap: 6 }}>
           <span className="badge">{demo ? '데모 환경' : '운영 환경'}</span>

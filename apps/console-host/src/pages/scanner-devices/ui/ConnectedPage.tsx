@@ -9,6 +9,7 @@ import { opsApiAvailable } from '@/shared/api';
 import { promotersQuery } from '@/shared/api/promoters-query';
 import { countText } from '@/shared/lib/count';
 import { useLayout } from '@/shared/lib/layout';
+import { ScreenGuide } from '@/shared/ui/ScreenGuide';
 import { filterDevices, type DeviceRow } from '../model/devices';
 import { scannerDevicesQuery } from '../model/devices-query';
 import { partnerNameOf, promotersOf } from '../model/promoters';
@@ -82,7 +83,7 @@ export function ConnectedPage() {
       <div className="row between wrap" style={{ alignItems: 'flex-end', gap: 24 }}>
         <div className="col" style={{ gap: 4 }}>
           <h1 className="t-xl">스캐너 기기 관리</h1>
-          <p className="t-sm muted">현장 스캐너 기기를 등록해 한 파트너에 배정하고, 분실·도난이면 즉시 폐기합니다.</p>
+          <p className="t-sm muted">공연장에서 표를 찍는 휴대폰이나 태블릿을 등록하는 곳입니다. 사람 계정이 아니라 기기 한 대가 한 줄입니다. 잃어버리면 바로 폐기해 못 쓰게 합니다.</p>
         </div>
         {canAct && !isPhone ? (
           <button className="btn btn-primary" type="button" onClick={() => setRegisterOpen(true)} disabled={desk.busy}>
@@ -90,9 +91,23 @@ export function ConnectedPage() {
             기기 등록하기
           </button>
         ) : null}
-        {canAct ? null : <p className="hint">기기 등록과 폐기는 operator 이상이 합니다.</p>}
+        {canAct ? null : <p className="hint">기기 등록과 폐기는 운영자 이상이 합니다.</p>}
       </div>
       {canAct && isPhone ? <BigScreenNote what="기기 등록하기" /> : null}
+      <div style={{ marginTop: 16 }}>
+        <ScreenGuide
+          title="등록한 기기는 어떻게 쓰나요?"
+          intro="표를 찍으려면 등록된 기기와 초대받은 스태프가 모두 필요합니다. 기기는 여기서 등록하고, 스태프는 파트너가 초대합니다."
+          steps={[
+            { title: '기기 등록(이 화면)', text: '이름과 쓸 파트너를 정하면 등록 코드와 QR이 나옵니다. 10분 안에 한 번만 쓸 수 있습니다.' },
+            { title: '코드 입력(검표할 휴대폰)', text: <>휴대폰 브라우저로 <a className="link" href={`${__SCANNER_ORIGIN__}/enroll`} target="_blank" rel="noreferrer">스캐너 앱의 기기 등록 화면<span className="sr-only">(새 창)</span></a>을 열고 QR을 찍거나 코드를 적습니다.</> },
+            { title: '배치와 초대(파트너 콘솔)', text: '파트너가 공연 회차의 [현장 스태프]에서 기기를 어느 출입구에 둘지 정하고, 현장 스태프를 이메일로 초대합니다.' },
+            { title: '로그인(현장 스태프)', text: '입장 시작 3시간 전부터 스캐너 화면의 QR을 자기 휴대폰으로 찍어 로그인하고, 그 회차의 표 목록을 받습니다.' },
+            { title: '검표', text: '표의 QR을 찍으면 입장 여부가 바로 나옵니다. 인터넷이 끊겨도 받아 둔 목록으로 계속 찍고, 연결되면 기록을 올립니다.' },
+            { title: '분실·고장(이 화면)', text: '[폐기]를 누르면 바로 로그아웃되고 다시 쓸 수 없습니다. 새 기기를 등록해 같은 자리에 배치합니다.' },
+          ]}
+        />
+      </div>
 
       <div className="grid-12" style={{ rowGap: 16, alignItems: 'start', marginTop: 16 }}>
         <div className="span-8 col" style={{ gap: 16 }}>

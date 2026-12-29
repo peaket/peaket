@@ -91,7 +91,7 @@ test('LCH-090 ㉣ 판매 중지·재개 오류는 403·409·422·503·5xx를 서
 
   const role = saleSuspensionProblem({ status: 403, type: 'command-role-forbidden' });
   assert.equal(role.kind, 'forbidden');
-  assert.match(role.message, /operator·commander/);
+  assert.match(role.message, /운영자·총괄 책임자/);
   assert.notEqual(role.message, reauth.message);
 
   const cancelled = saleSuspensionProblem({ status: 409, type: 'event-cancelled' });

@@ -383,6 +383,9 @@ spec:
             value: /v1/ops/admin-accounts
         - path:
             type: PathPrefix
+            value: /v1/ops/alert-records
+        - path:
+            type: PathPrefix
             value: /v1/ops/alerts
         - path:
             type: PathPrefix
@@ -410,6 +413,9 @@ spec:
             value: /v1/ops/decisions
         - path:
             type: PathPrefix
+            value: /v1/ops/download-records
+        - path:
+            type: PathPrefix
             value: /v1/ops/event-cancellations
         # 회차 부정 예매 조사 머리·후보 계산 다시 돌리기(SCR-070)는 ops-svc investigations가 받는다(forensic-replay §6.7.8, infra §4.1 '백엔드 대조')
         - path:
@@ -427,6 +433,9 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/ops/fan-lookups
+        - path:
+            type: PathPrefix
+            value: /v1/ops/fan-searches
         - path:
             type: PathPrefix
             value: /v1/ops/fans

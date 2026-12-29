@@ -84,7 +84,7 @@ export function ConnectedPage() {
     templates.close();
   };
 
-  if (isCs) return <NoAccess title="공지 관리" role={sessionRole} who="viewer·operator·commander" />;
+  if (isCs) return <NoAccess title="공지 관리" role={sessionRole} who="열람자·운영자·총괄 책임자" />;
   if (!opsApiAvailable()) {
     return (
       <section className="widget" role="alert">
@@ -99,7 +99,7 @@ export function ConnectedPage() {
         <div className="col page-head-text" style={{ gap: 4 }}>
           <h1>공지 관리</h1>
           <p className="t-sm muted">
-            대기실 공지는 승인된 템플릿만 운영 명령의 &apos;대기실 공지&apos;로 띄웁니다. 파트너 긴급 공지는 한 사람이 보내고, 파트너 콘솔 알림함과 고른 채널로 갑니다.
+            기다리는 팬에게 띄울 문구를 준비하고, 파트너사에 급한 소식을 보내고, 팬 웹 첫 화면의 배너와 기획전을 고르는 곳입니다.
           </p>
         </div>
       </div>

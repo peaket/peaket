@@ -60,7 +60,7 @@ function DownloadDialog({ open, error, round }: { open: boolean; error: boolean;
             다운로드 사유 (필수)
           </label>
           <textarea
-            className="input textarea is-error"
+            className="textarea is-error"
             id="dl-reason"
             aria-invalid="true"
             aria-describedby="dl-err dl-hint"
@@ -81,7 +81,7 @@ function DownloadDialog({ open, error, round }: { open: boolean; error: boolean;
             다운로드 사유 (필수)
           </label>
           <textarea
-            className="input textarea"
+            className="textarea"
             id="dl-reason"
             aria-describedby="dl-hint"
             required

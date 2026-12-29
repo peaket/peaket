@@ -158,6 +158,7 @@ import type {
   InquiryRetention,
   ListOpsAdminAccountPermissionChangesParams,
   ListOpsAdminAccountsParams,
+  ListOpsAlertRecordsParams,
   ListOpsAlertsParams,
   ListOpsApprovalRequestsParams,
   ListOpsArtists200,
@@ -170,6 +171,7 @@ import type {
   ListOpsComplianceIncidentsParams,
   ListOpsComplianceNoticesParams,
   ListOpsDecisionsParams,
+  ListOpsDownloadRecordsParams,
   ListOpsEventBotReviewSamplesParams,
   ListOpsEventCancellationsParams,
   ListOpsEventsParams,
@@ -204,17 +206,21 @@ import type {
   NoticeTemplateCreate,
   NoticeTemplatePage,
   NoticeTemplateUpdate,
+  OpsAlertHistory,
   OpsAlertList,
   OpsBotReview,
   OpsBotReviewJudgement,
   OpsBotReviewJudgementCreate,
   OpsBotReviewSamplePage,
+  OpsDownloadRecordPage,
   OpsEventList,
   OpsFanDetail,
   OpsFanLookupCreate,
   OpsFanOrderPage,
   OpsFanOrderRefundBasis,
   OpsFanQueueEntryPage,
+  OpsFanSearchCreate,
+  OpsFanSearchResult,
   OpsFanSummary,
   OpsFanTicketPage,
   OpsFanTransferPage,
@@ -10218,6 +10224,122 @@ export const listOpsAlerts = async (params?: ListOpsAlertsParams, options?: Para
 );}
 
 
+export type listOpsAlertRecordsResponse200 = {
+  data: OpsAlertHistory
+  status: 200
+}
+
+export type listOpsAlertRecordsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type listOpsAlertRecordsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listOpsAlertRecordsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsAlertRecordsResponseSuccess = (listOpsAlertRecordsResponse200) & {
+  headers: Headers;
+};
+export type listOpsAlertRecordsResponseError = (listOpsAlertRecordsResponse400 | listOpsAlertRecordsResponse401 | listOpsAlertRecordsResponse403) & {
+  headers: Headers;
+};
+
+export const getListOpsAlertRecordsUrl = (params: ListOpsAlertRecordsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/ops/alert-records?${stringifiedParams}` : `/v1/ops/alert-records`
+}
+
+/**
+ * FR-029, SCR-031, control-tower §7. 그 기간에 걸려 있던 경보를 준다(기간 앞에서 시작해 안에서 풀린 것도 든다). 기간은 31일까지다. eventId를 주면 그 회차의 경보와 회차가 없는 경보를 함께 준다. Cache-Control: no-store
+ * @summary 지난 경보(인시던트 리플레이가 명령과 같은 시간축에 놓는다)
+ */
+export const listOpsAlertRecords = async (params: ListOpsAlertRecordsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsAlertRecordsResponseSuccess> => {
+
+  return orvalFetch<listOpsAlertRecordsResponseSuccess>(getListOpsAlertRecordsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type listOpsDownloadRecordsResponse200 = {
+  data: OpsDownloadRecordPage
+  status: 200
+}
+
+export type listOpsDownloadRecordsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type listOpsDownloadRecordsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listOpsDownloadRecordsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsDownloadRecordsResponseSuccess = (listOpsDownloadRecordsResponse200) & {
+  headers: Headers;
+};
+export type listOpsDownloadRecordsResponseError = (listOpsDownloadRecordsResponse400 | listOpsDownloadRecordsResponse401 | listOpsDownloadRecordsResponse403) & {
+  headers: Headers;
+};
+
+export const getListOpsDownloadRecordsUrl = (params?: ListOpsDownloadRecordsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/ops/download-records?${stringifiedParams}` : `/v1/ops/download-records`
+}
+
+/**
+ * SCR-031 '명단 다운로드 기록', FR-064, control-tower §7. 파트너와 관리 계정이 명단 같은 개인정보 자료를 언제 왜 몇 명분 내려받았는지 본다. 사유에 개인정보가 섞일 수 있어 operator·commander만 읽는다. Cache-Control: no-store
+ * @summary 개인정보 자료 내려받기 기록(최신순)
+ */
+export const listOpsDownloadRecords = async (params?: ListOpsDownloadRecordsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsDownloadRecordsResponseSuccess> => {
+
+  return orvalFetch<listOpsDownloadRecordsResponseSuccess>(getListOpsDownloadRecordsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
 export type getOpsEventReadinessResponse200 = {
   data: OpsReadiness
   status: 200
@@ -10756,8 +10878,8 @@ export const getCreateOpsPromoterUrl = () => {
 }
 
 /**
- * SCR-065, docs/planning/03 §3 '파트너사·계약' 행, ADR-0060, ADR-0086. 관리 계정 초대의 promoterId는 여기에 등록된 파트너사여야 한다(422 unknown-promoter). 첫 계약 조건은 입력 한 번으로 정하고 승인 업무를 만들지 않는다(promoter_contract.approval_id는 NULL) [가정]. 이후 변경은 POST /v1/ops/promoters/{promoterId}/contract-term-changes의 2인 승인이다. 판매자 정보와 결제사 등록은 이 경로가 받지 않는다(판매 승인 요청과 결제사 등록 흐름, 따로 정한다). 감사 기록에 남긴다
- * @summary 파트너사 등록(상호와 첫 계약 조건)
+ * SCR-065, docs/planning/03 §3 '파트너사·계약' 행, ADR-0060, ADR-0086. 관리 계정 초대의 promoterId는 여기에 등록된 파트너사여야 한다(422 unknown-promoter). 첫 계약 조건은 입력 한 번으로 정하고 승인 업무를 만들지 않는다(promoter_contract.approval_id는 NULL) [가정]. 이후 변경은 POST /v1/ops/promoters/{promoterId}/contract-term-changes의 2인 승인이다. 사업자등록증의 판매자 정보를 함께 받는다(ADR-0656). 뒤에 바뀌면 파트너가 판매자 정보 변경을 요청하고 관제가 검토한다. 결제사 등록은 이 경로가 받지 않는다. 감사 기록에 남긴다
+ * @summary 파트너사 등록(상호·사업자 정보·첫 계약 조건)
  */
 export const createOpsPromoter = async (opsPromoterCreate: OpsPromoterCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsPromoterResponseSuccess> => {
 
@@ -11070,6 +11192,81 @@ return orvalFetch<createOpsPromoterSellerProfileChangeDecisionResponseSuccess>(g
 );}
 
 
+export type createOpsFanSearchResponse200 = {
+  data: OpsFanSearchResult
+  status: 200
+}
+
+export type createOpsFanSearchResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsFanSearchResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsFanSearchResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsFanSearchResponse429 = {
+  data: ProblemResponse
+  status: 429
+}
+
+export type createOpsFanSearchResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsFanSearchResponseSuccess = (createOpsFanSearchResponse200) & {
+  headers: Headers;
+};
+export type createOpsFanSearchResponseError = (createOpsFanSearchResponse400 | createOpsFanSearchResponse401 | createOpsFanSearchResponse403 | createOpsFanSearchResponse429 | createOpsFanSearchResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsFanSearchUrl = () => {
+
+
+
+
+  return `/v1/ops/fan-searches`
+}
+
+/**
+ * SCR-066, ADR-0657. 주문번호를 모르는 팬의 문의를 받을 때 쓴다. 찾는 값이 주소와 로그에 남지 않게 본문으로 받고, 응답은 가린 값만 싣는다. 찾을 때마다 관리 계정 접속기록(admin_data_access, LIST)에 어떤 칸으로 찾았는지와 나온 수를 남기고, 남기지 못하면 결과를 주지 않는다(503). 찾은 값 자체는 기록하지 않는다. 요청 한도는 createOpsFanLookup과 함께 센다. Cache-Control: no-store
+ * @summary 이름·전화·이메일로 팬 찾기(전체가 같은 값만)
+ */
+export const createOpsFanSearch = async (opsFanSearchCreate: OpsFanSearchCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsFanSearchResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsFanSearchResponseSuccess>(getCreateOpsFanSearchUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(opsFanSearchCreate)
+  }
+);}
+
+
 export type createOpsFanLookupResponse200 = {
   data: OpsFanSummary
   status: 200
@@ -11121,7 +11318,7 @@ export const getCreateOpsFanLookupUrl = () => {
 }
 
 /**
- * SCR-066, docs/planning/03 §3 '팬 조회' 행, identity §1, transfer-refund §7.3, guidelines §9·§12. 찾는 값이 주소와 로그에 남지 않게 GET 대신 POST …-lookups로 받는다(회원 코드를 본문으로 받는 POST /v1/transfer-recipient-lookups와 같다). 상태를 바꾸지 않는 읽기라 Idempotency-Key를 받지 않는다. 이름·전화로는 찾지 않는다(그런 칸을 두지 않는다). 찾는 값은 정확히 하나다(둘 이상이면 400). 응답은 가린 값만 싣는다. 조회는 관리 계정 접속기록과 대량 조회 점검(FR-064) 대상이다. 계정당 요청 한도 [가정]. Cache-Control: no-store
+ * SCR-066, docs/planning/03 §3 '팬 조회' 행, identity §1, transfer-refund §7.3, guidelines §9·§12. 찾는 값이 주소와 로그에 남지 않게 GET 대신 POST …-lookups로 받는다(회원 코드를 본문으로 받는 POST /v1/transfer-recipient-lookups와 같다). 상태를 바꾸지 않는 읽기라 Idempotency-Key를 받지 않는다. 이름·전화·이메일로 찾기는 POST /v1/ops/fan-searches다(여러 명이 나올 수 있어 나눴다). 찾는 값은 정확히 하나다(둘 이상이면 400). 응답은 가린 값만 싣는다. 조회는 관리 계정 접속기록과 대량 조회 점검(FR-064) 대상이다. 계정당 요청 한도 [가정]. Cache-Control: no-store
  * @summary 팬 찾기(주문번호·예매번호·회원 코드 가운데 하나)
  */
 export const createOpsFanLookup = async (opsFanLookupCreate: OpsFanLookupCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsFanLookupResponseSuccess> => {

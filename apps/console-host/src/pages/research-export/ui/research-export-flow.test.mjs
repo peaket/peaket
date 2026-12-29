@@ -60,3 +60,16 @@ test('SCR-069 두 지정을 함께 가진 사람에게는 가명정보 취급자
   assert.ok(s.alerts().includes('부정 거래 조사관 지정이 함께 있으면'));
   assert.equal(s.buttons('연구 내보내기 만들기').length, 0);
 });
+
+test('SCR-069 회차를 고르지 않았으면 양식 대신 회차 고르기만 보이고, 고르면 그 회차의 양식이 열린다', async (t) => {
+  // 앞 시험이 고른 회차를 화면끼리 이어 쓰는 저장소가 기억한다
+  const { setLiveEvent } = await import('../../../shared/api/live/index.ts');
+  setLiveEvent(null);
+  const s = await openPage(t, { url: '/research-exports' });
+  await s.until(() => s.buttons(/^LUMEN 콘서트/).length === 1, '회차 목록');
+  assert.equal(s.buttons('연구 내보내기 만들기').length, 0);
+  assert.equal(s.all((n) => n.tag === 'textarea').length, 0);
+  await s.click(s.button(/^LUMEN 콘서트/));
+  await s.until(() => s.buttons('연구 내보내기 만들기').length === 1, '양식');
+  assert.match(s.address(), new RegExp(E));
+});

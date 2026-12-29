@@ -101,7 +101,7 @@ export function SuspensionDialog({ detail, kind, desk, onSent, onClose }: Suspen
           <div className="field">
             <label className="label" htmlFor="sr-suspend-reason">사유 <span className="opt">(필수)</span></label>
             <textarea
-              className="input"
+              className="textarea"
               id="sr-suspend-reason"
               maxLength={1000}
               value={reason}
@@ -113,8 +113,8 @@ export function SuspensionDialog({ detail, kind, desk, onSent, onClose }: Suspen
           <div className="banner banner-info" id="sr-suspend-d">
             <div className="banner-body">
               {kind === 'SALE_STOP'
-                ? '사유는 파트너에게 보이는 판매 중지 안내와 감사 기록에 남습니다. 요청한 분이 아닌 commander가 운영 명령 화면에서 승인하면 공개와 새 판매가 멈춥니다. 승인 전까지 공개와 판매는 계속됩니다.'
-                : '요청한 분이 아닌 commander가 운영 명령 화면에서 승인하면 다시 열리고, 보류한 정산 지급도 풀립니다.'}
+                ? '사유는 파트너에게 보이는 판매 중지 안내와 감사 기록에 남습니다. 요청한 분이 아닌 총괄 책임자가 운영 명령 화면에서 승인하면 공개와 새 판매가 멈춥니다. 승인 전까지 공개와 판매는 계속됩니다.'
+                : '요청한 분이 아닌 총괄 책임자가 운영 명령 화면에서 승인하면 다시 열리고, 보류한 정산 지급도 풀립니다.'}
               {partlySent ? ` 이미 ${partlySent.sent}/${partlySent.total}건을 보냈습니다. 남은 회차를 같은 요청으로 이어서 보냅니다.` : ''}
             </div>
           </div>

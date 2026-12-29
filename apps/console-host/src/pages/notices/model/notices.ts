@@ -10,11 +10,7 @@ export type NoticeTab = 'templates' | 'partner' | 'home';
 export type NoticeAction = 'edit-template' | 'create-template' | 'approve-template' | 'send-partner' | 'publish-home' | 'upload-banner';
 export type NoticeLayout = 'desktop' | 'tablet' | 'phone';
 
-export const NOTICE_TAB_LABEL: Record<NoticeTab, string> = {
-  templates: '대기실 공지 템플릿',
-  partner: '파트너 긴급 공지',
-  home: '홈 구성',
-};
+export const NOTICE_TAB_LABEL: Record<NoticeTab, string> = { templates: '대기실 공지', partner: '파트너 긴급 공지', home: '팬 첫 화면 꾸미기' };
 
 /** 역할이 볼 수 있는 탭(d5 §7.16: viewer는 홈 구성 보기만, CS 두 역할은 메뉴에 없다) */
 export function noticeTabs(role: NoticeRole): NoticeTab[] {
@@ -25,7 +21,7 @@ export function noticeTabs(role: NoticeRole): NoticeTab[] {
 export function noticeAvailability({ role, layout, action }: { role: NoticeRole; layout: NoticeLayout; action: NoticeAction }): { allowed: boolean; reason?: string } {
   if (layout === 'phone') return { allowed: false, reason: PHONE_SCOPE_TEXT };
   if (role === 'viewer') return { allowed: false, reason: '이 작업을 할 권한이 없습니다' };
-  if (action === 'approve-template' && role !== 'commander') return { allowed: false, reason: '템플릿 승인은 commander만 할 수 있습니다' };
+  if (action === 'approve-template' && role !== 'commander') return { allowed: false, reason: '템플릿 승인은 총괄 책임자만 할 수 있습니다' };
   return { allowed: true };
 }
 

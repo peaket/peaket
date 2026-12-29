@@ -43,7 +43,7 @@ export function ReportQuality({ quality, decisionChecks = [] }: Pick<EventReport
               ))}
             </ul>
             <p className="t-xs muted">
-              달성·미달은 시스템의 제안입니다. commander가 <Link to="/dashboard/decisions?status=AWAITING_CHECK">결정 기록 목록</Link>에서 확인 결과를 정합니다.
+              달성·미달은 시스템의 제안입니다. 총괄 책임자가 <Link to="/dashboard/decisions?status=AWAITING_CHECK">결정 기록 목록</Link>에서 확인 결과를 정합니다.
             </p>
           </>
         )}

@@ -22,8 +22,8 @@ export function problemText(e: unknown): string {
     if (e.type === 'payout-kyc-required') return 'KYC 확인이 끝나지 않아 지급할 수 없습니다.';
     if (e.type === 'payout-account-change-hold') return '정산 계좌 변경 보류 중이라 지급할 수 없습니다.';
     if (e.type === 'payout-account-mismatch') return '예금주가 확인되지 않은 정산 계좌라 지급할 수 없습니다.';
-    if (e.type === 'approval-self-not-allowed') return '요청한 분은 승인할 수 없습니다. 다른 commander가 승인합니다.';
-    if (e.type === 'approval-role-required') return '지급 묶음 승인은 commander가 합니다.';
+    if (e.type === 'approval-self-not-allowed') return '요청한 분은 승인할 수 없습니다. 다른 총괄 책임자가 승인합니다.';
+    if (e.type === 'approval-role-required') return '지급 묶음 승인은 총괄 책임자가 합니다.';
     if (e.type === 'reauth-required') return '재인증이 끝났거나 이미 쓰였습니다. 다시 인증해 주세요.';
     if (e.type === 'reauth-unavailable') return '재인증을 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
     if (e.type === 'approval-expired') return '승인 기한이 지나 지급을 다음 영업일로 미룹니다.';

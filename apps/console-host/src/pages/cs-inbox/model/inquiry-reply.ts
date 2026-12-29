@@ -20,7 +20,7 @@ export type ReplyAvailability = { state: 'none' } | { state: 'blocked'; reason: 
 export function replyAvailability(i: { kind: string; status: string; role: string; phone: boolean }): ReplyAvailability {
   if (!LINKED.has(i.kind)) return { state: 'none' };
   if (i.status === 'RESOLVED') return { state: 'blocked', reason: '해결로 닫은 건에는 답변을 더 보낼 수 없습니다.' };
-  if (i.role !== 'cs_agent') return { state: 'blocked', reason: '답변과 진행 경과는 CS 담당자(cs_agent)가 보냅니다.' };
+  if (i.role !== 'cs_agent') return { state: 'blocked', reason: '답변과 진행 경과는 CS 담당자가 보냅니다.' };
   if (i.phone) return { state: 'blocked', reason: '답변은 태블릿이나 데스크톱에서 보냅니다.' };
   return { state: 'open' };
 }
@@ -36,7 +36,7 @@ export function replyProblem(e: unknown): { text: string; reload: boolean } {
   const p = (typeof e === 'object' && e !== null ? e : {}) as { status?: unknown; type?: unknown };
   const status = typeof p.status === 'number' ? p.status : 0;
   const type = typeof p.type === 'string' ? (p.type.split('/').pop() ?? '') : '';
-  if (status === 403) return { text: '답변과 진행 경과는 CS 담당자(cs_agent)가 보냅니다', reload: false };
+  if (status === 403) return { text: '답변과 진행 경과는 CS 담당자가 보냅니다', reload: false };
   if (status === 404) return { text: '이 문의를 찾을 수 없습니다. 목록에서 다시 골라 주세요', reload: true };
   if (status === 409 && type === 'inquiry-closed') return { text: '팬이나 시스템이 이미 닫은 문의라 답변을 보내지 못했습니다', reload: true };
   if (status === 409 && type === 'case-already-resolved') return { text: '이미 해결로 닫은 건이라 답변을 보내지 못했습니다', reload: true };

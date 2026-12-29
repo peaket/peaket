@@ -77,9 +77,6 @@ export function statusTone(status: DeviceStatus): 'success' | 'danger' | 'outlin
   return status === 'ACTIVE' ? 'success' : status === 'REVOKED' ? 'danger' : 'outline';
 }
 
-/** 서버가 로그인 세션을 아직 주지 않는다. 모르는 것을 '없음'이라고 적으면, 로그인한 기기를 빈 기기로 보게 된다 */
-export const sessionText = (device: Pick<DeviceRow, 'activeSessionNickname' | 'status'>): string => device.activeSessionNickname ?? (device.status === 'ACTIVE' ? '확인할 수 없음' : '끝남');
-
 /** 기기 자격 한 줄(d5 §7.11 상세 타일). 등록 전인지 모르면 모른다고 적는다 */
 export function credentialText(device: DeviceRow): string {
   if (device.status === 'REVOKED') return '폐기됨 · 다시 등록 필요';

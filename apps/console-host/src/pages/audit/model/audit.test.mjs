@@ -10,6 +10,7 @@ import { E, C1, C2, commandState } from '../../commands/model/commands.test.fake
 register('../../dashboard/ui/board.test.resolve.mjs', import.meta.url);
 
 const load = () => import('./audit.ts');
+const loadReplay = () => import('./replay.ts');
 const AT = '2026-11-23T11:00:00.000Z';
 const AT_MS = Date.parse(AT);
 const HOUR = 60 * 60_000;
@@ -139,7 +140,8 @@ test('SCR-031 ① 검증 결과를 하나라도 받지 못했으면 검증됨이
 });
 
 test('F-03-7 T3 FR-031-7 리플레이는 명령 접수·ack·되돌림·체크포인트를 시간순으로 놓고, 재생 위치가 경계 양쪽에서 맞는다', async () => {
-  const { auditRowOf, replayTimelineOf, replayAt } = await load();
+  const { auditRowOf } = await load();
+  const { replayTimelineOf, replayAt } = await loadReplay();
   const rows = [
     auditRowOf(
       commandState({
@@ -172,7 +174,7 @@ test('F-03-7 T4 C-T39-1 검증 묶음은 commander의 데스크톱·태블릿에
   const { exportBlockOf } = await load();
   assert.equal(exportBlockOf({ role: 'commander', layout: 'desktop' }), null);
   assert.equal(exportBlockOf({ role: 'commander', layout: 'tablet' }), null);
-  assert.match(exportBlockOf({ role: 'operator', layout: 'desktop' }), /commander/);
+  assert.match(exportBlockOf({ role: 'operator', layout: 'desktop' }), /총괄 책임자/);
   assert.match(exportBlockOf({ role: 'commander', layout: 'phone' }), /태블릿이나 데스크톱/);
 });
 
@@ -185,7 +187,8 @@ test('SCR-031 ② 고른 기간이 받은 기록보다 길면 더 불러올 것�
 });
 
 test('SCR-031 ③ 되돌림·자동 만료는 바뀐 시각에 놓고, 고른 기간보다 앞선 체크포인트는 리플레이에 넣지 않는다', async () => {
-  const { auditRowOf, replayTimelineOf } = await load();
+  const { auditRowOf } = await load();
+  const { replayTimelineOf } = await loadReplay();
   const reverted = auditRowOf(commandState({ state: 'REVERTED', createdAt: AT, ackedAt: undefined, executedAt: '2026-11-23T11:00:03.000Z', updatedAt: '2026-11-23T12:30:00.000Z' }));
   const events = replayTimelineOf([reverted], [checkpoint({ createdAt: new Date(AT_MS - 48 * HOUR).toISOString() })], AT_MS - HOUR);
   assert.deepEqual(events.map((e) => [e.kind, new Date(e.atMs).toISOString()]), [
@@ -203,7 +206,8 @@ test('SCR-031 ④ 재생 속도는 고르지 않아도 구간 전체를 1분 안
 });
 
 test('F-03-7 T5 C-T8 되돌린 명령은 결과가 되돌림이고, 리플레이에 실행·ack·되돌림 사건이 남는다(승인 전에는 되돌림 사건이 없다)', async () => {
-  const { auditRowOf, auditRowsOf, replayTimelineOf } = await load();
+  const { auditRowOf, auditRowsOf } = await load();
+  const { replayTimelineOf } = await loadReplay();
   const acked = commandState({ state: 'ACKED', createdAt: AT, ackedAt: '2026-11-23T11:00:03.000Z' });
   const reverted = commandState({ state: 'REVERTED', createdAt: AT, ackedAt: '2026-11-23T11:00:03.000Z', executedAt: '2026-11-23T11:07:00.000Z' });
   assert.equal(auditRowsOf([acked]).length, 1, 'ACKED는 실행 줄 하나다');

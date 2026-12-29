@@ -8,8 +8,10 @@ export type UnmaskField = 'NAME' | 'PHONE' | 'EMAIL';
 export type FanOrderKind = 'TICKET' | 'MERCH';
 export type FanTransferDirection = 'SENT' | 'RECEIVED';
 
-/** 팬 찾기의 칸 이름(정확히 하나). 이름·전화번호 칸은 두지 않는다 */
+/** 계정 하나를 가리키는 값으로 찾기의 칸 이름(정확히 하나) */
 export type FanLookupKey = 'orderNo' | 'reservationNo' | 'memberCode';
+/** 여러 계정이 같은 값일 수 있는 찾기의 칸 이름(정확히 하나, ADR-0657) */
+export type FanSearchKey = 'name' | 'phone' | 'email';
 
 export const UNMASK_FIELDS: readonly UnmaskField[] = ['NAME', 'PHONE', 'EMAIL'];
 export const REASON_MIN = 5;
@@ -20,6 +22,8 @@ export const PAGE_LIMIT_DEFAULT = 50;
 export const UNMASK_DAILY_MAX = 200;
 /** 팬 찾기 요청 상한. 계정당이 아니라 부른 관리 계정당 분당 60회 [가정] */
 export const LOOKUP_PER_MINUTE_MAX = 60;
+/** 이름·전화·이메일로 찾은 계정을 한 번에 보이는 수 [가정](openapi OpsFanSearchResult) */
+export const SEARCH_RESULT_MAX = 20;
 /** 대량 조회 점검(FR-064): 5분 안에 이만큼 넘게 찾으면 경고 로그를 남긴다 [가정] */
 export const BULK_LOOKUP_WINDOW_MS = 5 * 60_000;
 export const BULK_LOOKUP_THRESHOLD = 20;
@@ -30,6 +34,29 @@ export interface FanSummary {
   nickname: string;
   status: FanStatus;
   mergedIntoAccountId: string | null;
+}
+
+/** 찾는 값 하나. 저장 값과 견줄 꼴로 맞춘 글이다 */
+export interface FanSearchTerm {
+  readonly by: FanSearchKey;
+  readonly value: string;
+}
+
+/** 이름·전화·이메일로 찾은 계정 한 줄(가린 값만) */
+export interface FanSearchHit {
+  accountId: string;
+  memberCode: string;
+  nickname: string;
+  status: FanStatus;
+  nameMasked: string | null;
+  phoneMasked: string | null;
+  emailMasked: string | null;
+}
+
+export interface FanSearchResult {
+  items: FanSearchHit[];
+  /** SEARCH_RESULT_MAX명을 넘었다 */
+  hasMore: boolean;
 }
 
 export interface FanBookingRestriction {
@@ -283,4 +310,37 @@ export function lookupValue(body: Record<string, unknown>, key: FanLookupKey): s
   const raw = body[key];
   if (typeof raw !== 'string' || raw.trim().length === 0 || raw.length > 40) throw problem('invalid-body', 400, '찾는 값이 올바르지 않습니다');
   return raw.trim();
+}
+
+const lengthWithin = (value: string, min: number, max: number): boolean => {
+  const length = [...value].length;
+  return min <= length && length <= max;
+};
+
+/**
+ * 이름·전화·이메일 찾기 본문을 찾는 값 하나로 바꾼다(정확히 한 칸, ADR-0657). 이름은 빈칸을 떼고 NFC로, 전화는 숫자만, 이메일은 소문자로 맞춘다.
+ * 오류 글에는 찾은 값을 싣지 않는다.
+ */
+export function searchTermOf(body: Partial<Record<FanSearchKey, string>>): FanSearchTerm {
+  const keys = (['name', 'phone', 'email'] as const).filter((k) => body[k] !== undefined);
+  const by = keys[0];
+  if (by === undefined || keys.length > 1) throw problem('invalid-body', 400, '이름·휴대폰 번호·이메일 가운데 하나만 보내 주세요');
+  const raw = body[by] ?? '';
+  switch (by) {
+    case 'name': {
+      const value = raw.trim().normalize('NFC');
+      if (!lengthWithin(value, 2, 60)) throw problem('invalid-body', 400, '이름은 2자 이상 60자까지 보내 주세요');
+      return { by, value };
+    }
+    case 'phone': {
+      const value = raw.replace(/[^0-9]/g, '');
+      if (!lengthWithin(value, 9, 11)) throw problem('invalid-body', 400, '휴대폰 번호는 숫자 9~11자리로 보내 주세요');
+      return { by, value };
+    }
+    case 'email': {
+      const value = raw.trim().toLowerCase();
+      if (!lengthWithin(value, 3, 254)) throw problem('invalid-body', 400, '이메일은 3자 이상 254자까지 보내 주세요');
+      return { by, value };
+    }
+  }
 }

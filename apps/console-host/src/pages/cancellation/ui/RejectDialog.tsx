@@ -48,11 +48,11 @@ export function RejectDialog({ requestId, isJudged, desk, onClose }: RejectDialo
           {isJudged ? '판정을 반려합니다' : '요청을 반려합니다'}
         </h2>
         <p className="t-sm" id="cx-reject-d">
-          {isJudged ? '미리보기를 지우고 commander가 다시 판정하게 돌려보냅니다. 사유는 판정자와 감사 기록에 보입니다.' : '이 요청은 끝나고, 미뤄 둔 환급이 다시 나갑니다. 사유는 파트너에게 보입니다.'}
+          {isJudged ? '미리보기를 지우고 총괄 책임자가 다시 판정하게 돌려보냅니다. 사유는 판정자와 감사 기록에 보입니다.' : '이 요청은 끝나고, 미뤄 둔 환급이 다시 나갑니다. 사유는 파트너에게 보입니다.'}
         </p>
         <label className="field">
           <span className="label">반려 사유 (필수)</span>
-          <textarea className="input" rows={3} value={reason} maxLength={1000} disabled={busy !== null} onChange={(e) => setReason(e.target.value)} />
+          <textarea className="textarea" rows={3} value={reason} maxLength={1000} disabled={busy !== null} onChange={(e) => setReason(e.target.value)} />
         </label>
         {problem ? (
           <p className="error-msg" role="alert">

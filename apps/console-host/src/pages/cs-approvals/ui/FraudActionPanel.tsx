@@ -373,7 +373,7 @@ function Panel({ variant, mode, go }: { variant: FraudVariant; mode: FraudMode; 
         <i className="ic ic-users" aria-hidden="true" />
         <div className="banner-body">
           <span className="banner-title">조치는 다른 승인자가 확인해야 실행됩니다</span>
-          {expired ? '승인되지 않고 취소 마감이 지났습니다.' : '남은 승인 1명: 요청자가 아니고 가명정보 취급자 지정이 없는 commander.'}
+          {expired ? '승인되지 않고 취소 마감이 지났습니다.' : '남은 승인 1명: 요청자가 아니고 가명정보 취급자 지정이 없는 총괄 책임자.'}
         </div>
       </div>
       <ol className="col" style={{ gap: '8px' }} aria-label="승인자">
@@ -632,7 +632,7 @@ function Panel({ variant, mode, go }: { variant: FraudVariant; mode: FraudMode; 
 
 /** 열 수 없음: 상세가 없는 업무와 같은 404(요약도 승인 단추도 없다). '권한 밖 승인' 상태와 같은 모양이다 */
 function Closed({ phone }: { phone: boolean }) {
-  const body = '없는 요청이거나 지금 계정으로 열 수 없는 요청입니다. 부정 예매 조치는 요청자와 승인 자격이 있는 commander만 엽니다.';
+  const body = '없는 요청이거나 지금 계정으로 열 수 없는 요청입니다. 부정 예매 조치는 요청자와 승인 자격이 있는 총괄 책임자만 엽니다.';
   if (phone) {
     return (
       <section className="widget" aria-labelledby="fa-closed-h">

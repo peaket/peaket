@@ -56,7 +56,7 @@ export function JobControls({ requestId, role, isPhone, shares, desk }: JobContr
     }
   };
 
-  if (role !== 'commander') return <p className="hint">일시정지와 재개는 commander만 합니다.</p>;
+  if (role !== 'commander') return <p className="hint">일시정지와 재개는 총괄 책임자만 합니다.</p>;
   return (
     <div className="col" style={{ gap: 8 }}>
       <p className="hint">멈춰도 이미 보낸 취소의 답은 기다립니다. 재개는 멈춘 몫만 다시 열고, 결과를 모르는 건은 조회로 먼저 확인합니다. 재개 조건이 나빠도 사유를 적고 판단해 재개할 수 있습니다.</p>

@@ -1,5 +1,7 @@
 // 대기실 공지 템플릿 표(SCR-068, d5 §7.16). 검토 중 템플릿은 명령 7에서 고를 수 없다.
 // 승인은 commander만 하고 재인증은 부르는 쪽(ConnectedPage)이 맡는다. 단추는 보이기만 막고 요청은 부르는 쪽이 막는다.
+import { Link } from 'react-router';
+import { showLobbyNoticeHref } from '@/entities/command';
 import { countText } from '@/shared/lib/count';
 import { kstDate } from '@/shared/lib/kst';
 import type { NoticeRole } from '../../model/notices';
@@ -43,8 +45,8 @@ export function TemplateTable({
       <div className="widget-body" style={{ padding: 12 }}>
         <div className="banner banner-info" role="note">
           <div className="banner-body">
-            <span className="banner-title">승인 전 템플릿은 운영 명령의 &apos;대기실 공지&apos;에서 고를 수 없습니다</span>
-            템플릿은 법무·운영 검토를 거쳐 commander가 승인합니다. operator는 작성하고 승인을 요청합니다.
+            <span className="banner-title">문구를 미리 승인받아 두고, 필요할 때 공연 회차를 골라 띄웁니다</span>
+            급할 때 잘못된 문구가 나가지 않게, 총괄 책임자가 승인한 문구만 띄울 수 있습니다. [회차에 띄우기]를 누르면 회차 하나 또는 전체 회차를 고릅니다. 지금은 기다리는 화면에 한국어 문구만 나갑니다.
           </div>
         </div>
         {/* 휴대폰 폭에서 표는 이 틀 안에서 가로로 밀린다. 화면 낭독기 전용 머리글(sr-only, absolute)이 틀 밖 문서 폭을 늘리지 않게 틀을 기준 상자로 둔다(F-03-5-close T17 ⑥) */}
@@ -66,7 +68,7 @@ export function TemplateTable({
               {items.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="muted">
-                    {known ? '템플릿이 없습니다. operator가 작성하고 commander가 승인합니다.' : '템플릿 목록을 아직 받지 못했습니다.'}
+                    {known ? '템플릿이 없습니다. 운영자가 작성하고 총괄 책임자가 승인합니다.' : '템플릿 목록을 아직 받지 못했습니다.'}
                   </td>
                 </tr>
               ) : null}
@@ -87,13 +89,18 @@ export function TemplateTable({
                       <span className={approved ? 'badge badge-success' : 'badge badge-warning'}>{approved ? '승인됨' : '검토 중'}</span>
                       {!approved ? (
                         <span className="t-xs muted" style={{ display: 'block' }}>
-                          commander 승인 대기
+                          총괄 책임자 승인 대기
                         </span>
                       ) : null}
                     </td>
                     <td className="muted">{row.lastUsedAt ? kstDate(row.lastUsedAt) : '없음'}</td>
                     <td>
                       <span className="row" style={{ gap: 6 }}>
+                        {approved && canEdit ? (
+                          <Link className="btn btn-primary btn-sm" to={showLobbyNoticeHref(row.templateId)}>
+                            회차에 띄우기
+                          </Link>
+                        ) : null}
                         {canEdit ? (
                           <button className="btn btn-ghost btn-sm" type="button" onClick={() => onEdit(row)} disabled={busy}>
                             편집
@@ -114,7 +121,7 @@ export function TemplateTable({
                         ) : null}
                         {!approved && !canApprove ? (
                           <span className="t-xs muted" id={`tpl-approve-why-${row.templateId}`}>
-                            템플릿 승인은 commander만 할 수 있습니다
+                            템플릿 승인은 총괄 책임자만 할 수 있습니다
                           </span>
                         ) : null}
                       </span>

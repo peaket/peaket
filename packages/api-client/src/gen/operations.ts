@@ -110,6 +110,7 @@ export type OperationId =
   | 'createOpsEvidenceBundleHoldEndRequest'
   | 'createOpsExternalPost'
   | 'createOpsFanLookup'
+  | 'createOpsFanSearch'
   | 'createOpsFanUnmasking'
   | 'createOpsFraudCase'
   | 'createOpsFraudCaseActionRequest'
@@ -404,6 +405,7 @@ export type OperationId =
   | 'listNotifications'
   | 'listOpsAdminAccountPermissionChanges'
   | 'listOpsAdminAccounts'
+  | 'listOpsAlertRecords'
   | 'listOpsAlerts'
   | 'listOpsApprovalRequests'
   | 'listOpsArtists'
@@ -415,6 +417,7 @@ export type OperationId =
   | 'listOpsComplianceIncidents'
   | 'listOpsComplianceNotices'
   | 'listOpsDecisions'
+  | 'listOpsDownloadRecords'
   | 'listOpsEventBotReviewSamples'
   | 'listOpsEventCancellations'
   | 'listOpsEvents'
@@ -632,6 +635,7 @@ export const OPERATIONS = {
   createOpsEvidenceBundleHoldEndRequest: {operationId: "createOpsEvidenceBundleHoldEndRequest",method: "POST",path: "/v1/ops/evidence-bundles/{bundleId}/hold-end-requests",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsExternalPost: {operationId: "createOpsExternalPost",method: "POST",path: "/v1/ops/external-posts",host: "ops-api",kind: "upload",idempotent: true,cookie: true},
   createOpsFanLookup: {operationId: "createOpsFanLookup",method: "POST",path: "/v1/ops/fan-lookups",host: "ops-api",kind: "write",cookie: true},
+  createOpsFanSearch: {operationId: "createOpsFanSearch",method: "POST",path: "/v1/ops/fan-searches",host: "ops-api",kind: "write",cookie: true},
   createOpsFanUnmasking: {operationId: "createOpsFanUnmasking",method: "POST",path: "/v1/ops/fans/{accountId}/unmaskings",host: "ops-api",kind: "write",cookie: true},
   createOpsFraudCase: {operationId: "createOpsFraudCase",method: "POST",path: "/v1/ops/fraud-cases",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsFraudCaseActionRequest: {operationId: "createOpsFraudCaseActionRequest",method: "POST",path: "/v1/ops/fraud-cases/{caseId}/action-requests",host: "ops-api",kind: "write",idempotent: true,cookie: true},
@@ -926,6 +930,7 @@ export const OPERATIONS = {
   listNotifications: {operationId: "listNotifications",method: "GET",path: "/v1/notifications",host: "api",kind: "read",cookie: true,query: ["category","cursor","limit","unreadOnly"]},
   listOpsAdminAccountPermissionChanges: {operationId: "listOpsAdminAccountPermissionChanges",method: "GET",path: "/v1/ops/admin-accounts/{adminAccountId}/permission-changes",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listOpsAdminAccounts: {operationId: "listOpsAdminAccounts",method: "GET",path: "/v1/ops/admin-accounts",host: "ops-api",kind: "read",cookie: true,query: ["cursor","group","limit","promoterId","status"]},
+  listOpsAlertRecords: {operationId: "listOpsAlertRecords",method: "GET",path: "/v1/ops/alert-records",host: "ops-api",kind: "read",cookie: true,query: ["eventId","from","to"]},
   listOpsAlerts: {operationId: "listOpsAlerts",method: "GET",path: "/v1/ops/alerts",host: "ops-api",kind: "read",cookie: true,query: ["eventId"]},
   listOpsApprovalRequests: {operationId: "listOpsApprovalRequests",method: "GET",path: "/v1/ops/approval-requests",host: "ops-api",kind: "read",cookie: true,query: ["awaitingMyApproval","cursor","kind","limit","requestedByMe","status"]},
   listOpsArtists: {operationId: "listOpsArtists",method: "GET",path: "/v1/ops/artists",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","q"]},
@@ -937,6 +942,7 @@ export const OPERATIONS = {
   listOpsComplianceIncidents: {operationId: "listOpsComplianceIncidents",method: "GET",path: "/v1/ops/compliance/incidents",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","sort","status"]},
   listOpsComplianceNotices: {operationId: "listOpsComplianceNotices",method: "GET",path: "/v1/ops/compliance/notices",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","sort","status"]},
   listOpsDecisions: {operationId: "listOpsDecisions",method: "GET",path: "/v1/ops/decisions",host: "ops-api",kind: "read",cookie: true,query: ["checkResult","cursor","eventId","limit","status"]},
+  listOpsDownloadRecords: {operationId: "listOpsDownloadRecords",method: "GET",path: "/v1/ops/download-records",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit"]},
   listOpsEventBotReviewSamples: {operationId: "listOpsEventBotReviewSamples",method: "GET",path: "/v1/ops/events/{eventId}/bot-review-samples",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","reviewKind","status"]},
   listOpsEventCancellations: {operationId: "listOpsEventCancellations",method: "GET",path: "/v1/ops/event-cancellations",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit","status"]},
   listOpsEvents: {operationId: "listOpsEvents",method: "GET",path: "/v1/ops/events",host: "ops-api",kind: "read",cookie: true,cache: "no-store",query: ["limit","q"]},

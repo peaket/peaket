@@ -247,7 +247,7 @@ test.describe.serial('F-03-7 T2 데이터 있는 감사·법정 조치', () => {
     await openAuditRow(row);
 
     const detail = commanderPage.locator('section[aria-labelledby="audit-detail-h"]');
-    await expect(detail.getByRole('heading', { name: '동시 입장 목표', exact: true })).toBeVisible({ timeout: API_TIMEOUT });
+    await expect(detail.getByRole('heading', { name: '동시 예매 인원', exact: true })).toBeVisible({ timeout: API_TIMEOUT });
     await expect(detail).toContainText(fixtures.commandReason);
     await expect(detail).toContainText('3,000명');
     await expect(detail.locator('.badge').filter({ hasText: '적용 확인' })).toHaveCount(1);
@@ -321,7 +321,7 @@ test.describe.serial('F-03-7 T2 데이터 있는 감사·법정 조치', () => {
     await expect(detail).toContainText('의무별 기한');
     const filing = detail.getByRole('button', { name: '신고·통지 기록 추가하기', exact: true });
     await expect(filing).toHaveCount(0);
-    await expect(detail).toContainText('commander가 해당 판단을 기록한 뒤에 신고·통지를 기록할 수 있습니다.');
+    await expect(detail).toContainText('총괄 책임자가 해당 판단을 기록한 뒤에 신고·통지를 기록할 수 있습니다.');
 
     await detail.getByLabel('판단 사유').fill(`F-03-7 T2 ${fixtures.tag} 해당 판단 사유`);
     const determined = commanderPage.waitForResponse((r) => r.url().includes('/determination') && r.request().method() === 'POST', { timeout: API_TIMEOUT });
@@ -382,7 +382,7 @@ test.describe.serial('F-03-7 T2 데이터 있는 감사·법정 조치', () => {
     viewerPage.on('request', (r) => viewerRequests.push(r.url()));
 
     await viewerPage.goto(`${status.previewUrl}/compliance?tab=requests`);
-    await expect(viewerPage.getByText('통보·자료 요청은 operator·commander와 CS만 봅니다.')).toBeVisible({ timeout: API_TIMEOUT });
+    await expect(viewerPage.getByText('통보·자료 요청은 운영자·총괄 책임자와 CS만 봅니다.')).toBeVisible({ timeout: API_TIMEOUT });
     expect(viewerRequests.filter((u) => u.includes('/v1/ops/compliance/notices') || u.includes('/v1/ops/compliance/data-requests'))).toEqual([]);
 
     await viewerPage.goto(`${status.previewUrl}/audit`);
@@ -390,7 +390,7 @@ test.describe.serial('F-03-7 T2 데이터 있는 감사·법정 조치', () => {
     await expect(row).toBeVisible({ timeout: API_TIMEOUT });
     viewerRequests.length = 0;
     await openAuditRow(row);
-    await expect(viewerPage.getByText('상세는 operator·commander만 볼 수 있습니다', { exact: false })).toBeVisible();
+    await expect(viewerPage.getByText('상세는 운영자·총괄 책임자만 볼 수 있습니다', { exact: false })).toBeVisible();
     expect(viewerRequests.filter((u) => /\/v1\/ops\/commands\/[0-9a-f-]{36}/.test(u))).toEqual([]);
 
     await viewerPage.goto(`${status.previewUrl}/compliance?tab=incidents`);
@@ -402,7 +402,7 @@ test.describe.serial('F-03-7 T2 데이터 있는 감사·법정 조치', () => {
     const operatorRequests = [];
     operatorPage.on('request', (r) => operatorRequests.push(r.url()));
     await operatorPage.goto(`${status.previewUrl}/compliance?tab=access-reviews`);
-    await expect(operatorPage.getByText('접속기록 점검은 commander만 볼 수 있습니다', { exact: false })).toBeVisible({ timeout: API_TIMEOUT });
+    await expect(operatorPage.getByText('접속기록 점검은 총괄 책임자만 볼 수 있습니다', { exact: false })).toBeVisible({ timeout: API_TIMEOUT });
     expect(operatorRequests.filter((u) => u.includes('/v1/ops/compliance/access-reviews'))).toEqual([]);
     expect(errorsOf('viewer'), JSON.stringify(errorsOf('viewer'))).toEqual([]);
     expect(errorsOf('operator'), JSON.stringify(errorsOf('operator'))).toEqual([]);

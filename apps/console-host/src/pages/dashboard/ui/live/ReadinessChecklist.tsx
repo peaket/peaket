@@ -229,13 +229,13 @@ export function ReadinessChecklist({ readiness, role, onJudge, range, nowMs, sta
               </span>
             ) : null}
           </div>
-          {canJudge(role) ? <JudgeButton readiness={r} judgeWindow={judgeWindow} onJudge={onJudge} /> : <p className="t-xs muted">판정은 operator와 commander가 합니다.</p>}
+          {canJudge(role) ? <JudgeButton readiness={r} judgeWindow={judgeWindow} onJudge={onJudge} /> : <p className="t-xs muted">판정은 운영자와 총괄 책임자가 합니다.</p>}
           <p className="t-xs muted" id="w-gng-window">
             {windowText(r, judgeWindow)}
           </p>
           {noGo ? (
             <p className="t-xs">
-              No-Go로 시작하면 <Link to="/commands">운영 명령</Link>에서 입장 일시정지(명령 2)와 공지(명령 7)를 보냅니다.
+              No-Go로 시작하면 <Link to="/commands">운영 명령</Link>에서 대기열 들여보내기 멈춤(명령 2)과 공지(명령 7)를 보냅니다.
             </p>
           ) : null}
           <div className="divider" />

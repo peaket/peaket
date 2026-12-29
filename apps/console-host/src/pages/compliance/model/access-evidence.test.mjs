@@ -84,7 +84,7 @@ test('OPS-275 ㉑-5 evidenceFieldsOf는 규칙·건수·KST 시각·대역을 �
 
 test('OPS-275 ㉑-6 근거 읽기 오류 글: 403은 commander 안내, 404는 자동 탐지 근거 없음, 그 밖은 공용 글이다', async () => {
   const { evidenceProblemMessage } = await load();
-  assert.equal(evidenceProblemMessage({ status: 403, type: 'access-review-forbidden' }), '이상 건 근거는 commander만 봅니다');
+  assert.equal(evidenceProblemMessage({ status: 403, type: 'access-review-forbidden' }), '이상 건 근거는 총괄 책임자만 봅니다');
   assert.equal(evidenceProblemMessage({ status: 404, type: 'access-finding-evidence-not-recorded' }), '이 이상 건에는 자동 탐지 근거가 없습니다(수동 검토 건 등)');
   assert.equal(evidenceProblemMessage({ status: 404, type: 'not-found' }), '이상 건을 찾을 수 없습니다. 목록을 새로 고쳐 주세요');
   assert.equal(evidenceProblemMessage({ status: 503, type: 'unavailable' }), '지금은 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요');

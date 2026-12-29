@@ -223,7 +223,7 @@ test('F-03-4 SCR030_ 판매 재개는 사유를 받고 재인증 뒤 보내며, 
 
 test('F-03-7 SCR030_ 접수 실패 글은 작성 판에 남고, 다른 명령을 고르면 지워진다', async (t) => {
   const s = await openCommands(t, { role: 'operator', [`POST ${COMMANDS}`]: status(422, 'validation-failed'), 'POST /v1/ops/command-dry-runs': ok(dryRunKillSwitch({ reauthRequired: false, approvalMode: 'ONE' })) });
-  await compose(s, '입장 일시정지');
+  await compose(s, '대기열 들여보내기 멈춤');
   await s.change(byId(s, 'cmd-form-reason'), '입장 멈춤');
   await s.until(() => s.text().includes('1인 실행입니다'), '미리보기');
   await s.click(s.button('보내기'));
@@ -238,13 +238,13 @@ test('F-03-7 SCR030_ 접수 실패 글은 작성 판에 남고, 다른 명령을
 test('SCR-030 ⑨ 접수되면 작성 판을 비워, 돌아와도 같은 명령이 다시 나가지 않는다', async (t) => {
   const made = commandState({ commandId: NEW, type: 'ADMISSION_PAUSE', state: 'DISPATCHED', reason: '새 멈춤', params: { eventId: E } });
   const s = await openCommands(t, { role: 'operator', [`POST ${COMMANDS}`]: done(201, made), [`GET ${COMMANDS}/${NEW}`]: ok(made), 'POST /v1/ops/command-dry-runs': ok(dryRunKillSwitch({ reauthRequired: false, approvalMode: 'ONE' })) });
-  await compose(s, '입장 일시정지');
+  await compose(s, '대기열 들여보내기 멈춤');
   await s.change(byId(s, 'cmd-form-reason'), '새 멈춤');
   await s.click(s.button('보내기'));
   await s.until(() => s.all((n) => n.tag === 'dd').some((n) => n.children.includes('새 멈춤')), '접수한 명령의 상세');
   await s.click(s.button('목록으로'));
   assert.equal(byId(s, 'cmd-form-reason'), undefined);
-  await compose(s, '입장 일시정지');
+  await compose(s, '대기열 들여보내기 멈춤');
   assert.equal(byId(s, 'cmd-form-reason').value, '');
   assert.equal(sent(s, 'POST', COMMANDS).length, 1);
 });
@@ -296,12 +296,12 @@ test('SCR-030 ⑬ 입장 일시정지가 끝나기 1분 전이면 묻고, 연장
   const longer = pause('2099-01-01T11:00:00.000Z');
   const s = await openCommands(t, { role: 'operator', commands: [soon], [`POST ${path}`]: () => ((s.server.routes[`GET ${COMMANDS}`] = ok({ items: [longer], nextCursor: null })), ok(longer)()) });
   await s.until(() => byId(s, 'pause-h'), '만료 확인 창');
-  assert.equal(textOf(byId(s, 'pause-h')), '입장 일시정지가 1분 뒤 끝납니다');
+  assert.equal(textOf(byId(s, 'pause-h')), '대기열 들여보내기 멈춤이 1분 뒤 끝납니다');
   assert.ok(isOff(s.button('10분 더 멈추기')), '사유가 필수다');
   await s.change(byId(s, 'pause-reason'), '결제 지연이 이어집니다');
   await s.click(s.button('10분 더 멈추기'));
   await s.until(() => toast(s) !== '', '안내');
-  assert.match(toast(s), /^입장 일시정지를 연장했습니다\. 1\/1\(목\) 20:00 KST/);
+  assert.match(toast(s), /^대기열 들여보내기 멈춤을 연장했습니다\. 1\/1\(목\) 20:00 KST/);
   assert.deepEqual(sent(s, 'POST', path).map((c) => [JSON.parse(c.body), c.headers['x-reauth-token']]), [[{ reason: '결제 지연이 이어집니다' }, undefined]]);
   assert.equal(byId(s, 'pause-h'), undefined);
 });
@@ -309,8 +309,8 @@ test('SCR-030 ⑬ 입장 일시정지가 끝나기 1분 전이면 묻고, 연장
 test('SCR-030 ⑭ 같은 회차·같은 유형 명령이 진행 중이면 누가 냈는지 알리고 새로 내지 못하게 한다. 판매 일시정지는 막지 않는다', async (t) => {
   const waiting = [pending(C1, { type: 'ADMISSION_TARGET', state: 'DISPATCHED' }), pending(C2, { type: 'KILL_SWITCH', state: 'REVERT_PENDING' })];
   const s = await openCommands(t, { commands: waiting });
-  await compose(s, '동시 입장 목표');
-  assert.ok(s.text().includes('같은 대상에 낸 명령(동시 입장 목표)이 전파 중입니다(요청자 '), s.text());
+  await compose(s, '동시 예매 인원');
+  assert.ok(s.text().includes('같은 대상에 낸 명령(동시 예매 인원)이 전파 중입니다(요청자 '), s.text());
   assert.ok(isOff(s.button('보내기')));
   assert.match(s.described(s.button('보내기')), /같은 명령이 진행 중입니다/);
   await compose(s, '판매 일시정지');
@@ -386,7 +386,80 @@ test('F-07-4 SCR030_ 주소의 상태를 서버 목록에 싣고, 화면에서 �
   const typeField = s.all((n) => n.tag === 'label' && textOf(n).startsWith('명령')).map((n) => n.querySelector('select'))[0];
   await s.change(typeField, 'BOT_LEVEL');
   assert.deepEqual(lists().at(-1), { limit: '100', state: 'PENDING_APPROVAL', type: 'BOT_LEVEL' });
-  assert.ok(s.text().includes('viewer는 목록만 봅니다'));
+  assert.ok(s.text().includes('열람자는 목록만 봅니다'));
   assert.equal(s.buttons('봇 판정 강도').length, 0, '열 수 없는 상세로 가는 단추가 있다');
   assert.equal(s.server.calls.filter((c) => c.path.startsWith(`${COMMANDS}/`)).length, 0);
+});
+
+test('SCR-030 ⑭-5 대역 칸은 적는 동안에는 조용하고, 칸을 떠나면 고칠 것을 알리며, 고치면 지워진다', async (t) => {
+  const s = await openCommands(t, { role: 'operator' });
+  await compose(s, 'ASN·IP 대역 차단');
+  await s.change(byId(s, 'cmd-cidrs'), '203.0.113.7/24');
+  assert.equal(byId(s, 'cmd-cidrs-error'), undefined);
+  assert.match(s.text(), /형식에 맞는 IP 대역/, '보내기 옆에는 바로 보인다');
+  byId(s, 'cmd-cidrs').props.onBlur();
+  await s.settle();
+  assert.match(textOf(byId(s, 'cmd-cidrs-error')), /203\.0\.113\.0\/24로 적어 주세요/);
+  await s.change(byId(s, 'cmd-cidrs'), '203.0.113.0/24');
+  assert.equal(byId(s, 'cmd-cidrs-error'), undefined);
+});
+
+const EVENT = { eventId: E, title: 'LUMEN 콘서트', status: 'SCHEDULED', openAt: '2026-12-01T11:00:00Z', saleEndsAt: '2026-12-27T09:00:00Z', startsAt: '2026-12-28T09:00:00Z' };
+const EVENTS = { 'GET /v1/ops/events': ok({ items: [EVENT], hasMore: false }) };
+/** 회차를 고르지 않고 연다. 앞 시험이 고른 회차는 화면끼리 이어 쓰는 저장소가 기억한다 */
+async function openWithoutEvent(t, over = {}) {
+  const { setLiveEvent } = await import('../../../shared/api/live/index.ts');
+  setLiveEvent(null);
+  t.after(() => setLiveEvent(null));
+  return openCommands(t, { url: '/commands', ...EVENTS, ...over });
+}
+const catalogPick = (s, name) => s.all((n) => n.tag === 'button' && n.getAttribute('class') === 'cmd-pick').find((n) => textOf(n).includes(name));
+
+test('SCR-030 ⑰-1 회차를 고르지 않았으면 회차에 거는 명령은 까닭과 함께 막혀 작성 판이 열리지 않고, 회차를 고르면 열린다', async (t) => {
+  const s = await openWithoutEvent(t);
+  for (const name of ['동시 예매 인원', '대기열 들여보내기 멈춤', '결제사 지정']) {
+    assert.ok(isOff(catalogPick(s, name)), name);
+    assert.match(s.described(catalogPick(s, name)), /회차를 먼저 골라 주세요/, name);
+    await compose(s, name);
+    assert.equal(byId(s, 'cmd-form-reason'), undefined, `${name} 작성 판이 열렸다`);
+  }
+  assert.ok(!isOff(catalogPick(s, '로그 레벨')), '회차와 상관없는 명령은 그대로 낸다');
+  await s.click(s.button('회차 고르기'));
+  await s.click(s.button(/^LUMEN 콘서트/));
+  await compose(s, '대기열 들여보내기 멈춤');
+  await s.change(byId(s, 'cmd-form-reason'), '숨 고르기');
+  await s.until(() => sent(s, 'POST', '/v1/ops/command-dry-runs').length === 1, '실행 전 모의');
+  assert.deepEqual(JSON.parse(sent(s, 'POST', '/v1/ops/command-dry-runs')[0].body), { type: 'ADMISSION_PAUSE', reason: '숨 고르기', params: { eventId: E } });
+});
+
+test('SCR-030 ⑰-2 회차와 전체에 모두 걸 수 있는 명령은 대상을 정하기 전에 다른 칸이 잠기고, 전체 회차는 직접 골라야 한다', async (t) => {
+  const s = await openWithoutEvent(t);
+  await compose(s, '대체 결제사 전환');
+  const pg = () => flat(s.all((n) => n.tag === 'label').find((n) => textOf(n).startsWith('보낼 결제사'))).find((n) => n.tag === 'select');
+  const platform = () => flat(s.all((n) => n.tag === 'label').find((n) => textOf(n).includes('전체 회차'))).find((n) => n.tag === 'input');
+  assert.equal(platform().props.checked, false);
+  assert.equal(pg().props.disabled, true);
+  assert.match(s.described(s.button('전환 요청')), /대상 회차/);
+  await s.check(platform());
+  assert.equal(pg().props.disabled, false);
+  await s.change(byId(s, 'cmd-form-reason'), '토스 장애');
+  assert.ok(!isOff(s.button('전환 요청')));
+});
+
+test('SCR-030 ⑰-3 작성 판에서 회차를 고르면 화면이 지켜보는 회차도 그 회차가 된다', async (t) => {
+  const s = await openWithoutEvent(t);
+  await compose(s, '판매 일시정지');
+  await s.click(s.button(/회차를 골라 주세요$/));
+  await s.click(s.button(/^LUMEN 콘서트/));
+  const { hostStore } = await import('../../../shared/model/live-host.ts');
+  assert.equal(hostStore.getState().scope.eventId, E);
+  assert.equal(s.buttons('회차 고르기').length, 0, '위 줄은 아직 회차를 고르지 않았다고 한다');
+  assert.ok(!isOff(catalogPick(s, '동시 예매 인원')));
+});
+
+test('SCR-030 ⑰-4 회차를 고르지 않았을 때 뜨는 멈춤 만료 창은 어느 회차인지 알린다', async (t) => {
+  const soon = pending(C1, { type: 'ADMISSION_PAUSE', state: 'ACKED', eventId: E, params: { eventId: E }, expiresAt: new Date(Date.now() + 50_000).toISOString() });
+  const s = await openWithoutEvent(t, { role: 'operator', commands: [soon] });
+  await s.until(() => byId(s, 'pause-h'), '만료 확인 창');
+  await s.until(() => textOf(byId(s, 'pause-target')).includes('LUMEN 콘서트 · 12/28(월) 18:00 KST'), '회차 이름');
 });

@@ -13,7 +13,7 @@ interface ActionText {
 }
 
 const TEXTS: Record<ServerAction['action'], ActionText> = {
-  'budget-hold': { name: '입장 목표 자동 증액 멈춤', endCondition: '운영자가 명령 1로 목표를 정하면 풀립니다', needsHuman: true },
+  'budget-hold': { name: '동시 예매 인원 자동 늘리기 멈춤', endCondition: '운영자가 명령 1로 목표를 정하면 풀립니다', needsHuman: true },
   'payment-entry-pause': {
     name: '결제 신규 진입 정지',
     endCondition: '확인 호출이 3분 정상이면 새 결제의 5%만 받아 보고, 그 결제 20건이 정상이면 모두 엽니다. 명령 6 해제로 바로 열 수도 있습니다',

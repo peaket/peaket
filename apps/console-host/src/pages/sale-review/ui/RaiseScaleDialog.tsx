@@ -88,7 +88,7 @@ export function RaiseScaleDialog({ target: { event, current }, desk, onClose }: 
           </div>
           <div className="field">
             <label className="label" htmlFor="sr-raise-reason">사유 <span className="opt">(필수)</span></label>
-            <textarea className="input" id="sr-raise-reason" maxLength={500} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} />
+            <textarea className="textarea" id="sr-raise-reason" maxLength={500} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} />
           </div>
           {problem ? <p className="error-msg" role="alert">{problem}</p> : null}
           {isConflicted && canExcept ? <p className="hint">두 공연의 오픈이 몰려도 된다고 판단하면 간격 예외로 올릴 수 있습니다. 사유와 함께 감사 기록에 남습니다.</p> : null}

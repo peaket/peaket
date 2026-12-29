@@ -8,7 +8,7 @@ export function resultMessage(act: CommandAct, command: CommandDetail): string {
   const { state } = command;
   // 접수는 됐지만 보내다 실패한 명령도 201로 온다
   if (state === 'FAILED') return '받는 서버에 전하지 못했습니다. 까닭을 확인하고 다시 시도해 주세요.';
-  if (act === 'extend') return `입장 일시정지를 연장했습니다. ${kstDateTime(command.expiresAt)}에 입장이 자동으로 다시 시작됩니다.`;
+  if (act === 'extend') return `대기열 들여보내기 멈춤을 연장했습니다. ${kstDateTime(command.expiresAt)}에 자동으로 다시 들여보냅니다.`;
   if (act === 'reject') return state === 'REJECTED' ? '반려했습니다.' : '재개 요청을 반려했습니다. 명령은 그대로 걸려 있습니다.';
   switch (state) {
     case 'PENDING_APPROVAL':

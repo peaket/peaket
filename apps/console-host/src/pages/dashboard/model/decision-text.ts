@@ -50,7 +50,7 @@ export function decisionProblemText({ status, type }: { status: number; type?: s
       return '다른 사람이 먼저 고쳤습니다. 바뀐 내용을 확인한 뒤 다시 해 주세요';
     default:
   }
-  if (status === 403) return '결정 기록은 commander만 남기고 고칠 수 있습니다';
+  if (status === 403) return '결정 기록은 총괄 책임자만 남기고 고칠 수 있습니다';
   if (status === 404) return '이 결정을 찾을 수 없습니다. 목록을 다시 읽어 주세요';
   if (status === 503) return '리포트를 잠시 읽을 수 없어 기록하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
   return '처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요';

@@ -41,7 +41,7 @@ test('F-03-7 T25-1 대기실 공지(명령 7)는 승인된 템플릿만 고르�
 });
 
 test('F-03-7 T25-2 명령 10은 작성 판이 아니라 법정 조치 통보로 가는 길만 두고, 사유·토큰을 주소에 싣지 않는다', async () => {
-  const html = await render('CommandCatalog', { role: 'operator', picked: null, onPick: noop });
+  const html = await render('CommandCatalog', { role: 'operator', hasEvent: true, picked: null, onPick: noop });
   const link = /<a[^>]*href="([^"]+)"[^>]*>(?:(?!<\/a>)[\s\S])*게시물 노출 차단/.exec(html);
   assert.ok(link, '법정 조치 링크가 없다');
   const url = new URL(link[1], 'https://console.test');
@@ -103,4 +103,16 @@ test('F-03-7 T25-4 작성 카드 원본에는 dangerouslySetInnerHTML이 없다'
   for (const rel of ['./CommandForm.tsx', './CommandFields.tsx', './PostReviewDialog.tsx', './CommandCard.tsx']) {
     assert.equal(READ(rel).includes('dangerouslySetInnerHTML'), false, rel);
   }
+});
+
+test('SCR-030 ⑮ 봇 판정 강도는 모든 공연에 걸리고 저절로 돌아오지 않는다고 알린다', async () => {
+  const text = textOf(await render('CommandGuide', { kind: 'BOT_LEVEL' }));
+  assert.match(text, /모든 공연에 적용됩니다/);
+  assert.match(text, /저절로 돌아오지 않습니다/);
+});
+
+test('SCR-030 ⑯ 멈춘 결제 바로 열기는 보통 자동으로 열린다는 것과 바로 열 때의 위험을 알린다', async () => {
+  const text = textOf(await render('CommandGuide', { kind: 'PG_ENTRY_RELEASE' }));
+  assert.match(text, /몇 분 안에 자동으로 열리므로/);
+  assert.match(text, /결제 실패를 겪을 수 있습니다/);
 });

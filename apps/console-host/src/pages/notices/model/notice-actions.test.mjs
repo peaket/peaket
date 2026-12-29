@@ -20,7 +20,7 @@ const TEXTS = { ko: '안내 문구', en: 'Notice', ja: '案内', zh: '通知' };
 const TEMPLATE = { templateId: 'entry-delay', title: '입장 지연 안내', version: 3, texts: TEXTS, status: 'IN_REVIEW' };
 const HOME = {
   version: 7,
-  updatedBy: '민호(operator)',
+  updatedBy: '민호(운영자)',
   updatedAt: '2026-11-20T03:00:00.000Z',
   banners: [
     {
@@ -92,7 +92,7 @@ test('F-03-5 T7 [ASVS v5.0.0-8.1.1] operator와 viewer는 템플릿을 승인하
     });
     const out = await a.approveTemplate(TEMPLATE);
     assert.equal(out.kind, 'blocked', role);
-    assert.match(out.reason, /commander|권한/);
+    assert.match(out.reason, /총괄 책임자|권한/);
     assert.equal(reauthCalls, 0, role);
   }
   assert.equal(api.sent('POST', /notice-templates/).length, 0);

@@ -13,7 +13,7 @@ export function InvestigatorDenied() {
         variant="inline"
         headingLevel={1}
         title="이 화면을 볼 권한이 없습니다"
-        description="부정 거래 조사관 지정이 있는 commander·cs_lead만 엽니다. 지정은 commander가 계정·세션에서 합니다. 가명정보 취급자 지정이 함께 있으면 열 수 없습니다."
+        description="부정 거래 조사관 지정이 있는 총괄 책임자·CS 책임자만 엽니다. 지정은 총괄 책임자가 계정·세션에서 합니다. 가명정보 취급자 지정이 함께 있으면 열 수 없습니다."
         actions={
           <Link className="btn btn-outline" to="/dashboard">
             대시보드로 가기

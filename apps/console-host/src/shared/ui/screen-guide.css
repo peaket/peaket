@@ -1,0 +1,26 @@
+@layer components {
+  .screen-guide {
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+  }
+  .screen-guide > summary {
+    padding: 12px 16px;
+    cursor: pointer;
+  }
+  .screen-guide-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 960px;
+    padding: 0 16px 16px;
+  }
+  .screen-guide-body > ol {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding-left: 20px;
+    list-style: decimal;
+  }
+}

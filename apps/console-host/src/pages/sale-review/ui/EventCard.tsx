@@ -55,7 +55,7 @@ export function EventCard({ event: e, forecast, canSeeForecast, isPublished, isC
         </span>
       </div>
       <p className="t-xs muted">
-        수요 예측: {canSeeForecast ? (forecast ? demandForecastLabel(forecast) : '읽지 못했습니다') : 'viewer·operator·commander만 봅니다'}
+        수요 예측: {canSeeForecast ? (forecast ? demandForecastLabel(forecast) : '읽지 못했습니다') : '열람자·운영자·총괄 책임자만 봅니다'}
         {forecast?.defaultRatioUsed ? (
           <>
             {' '}

@@ -53,7 +53,7 @@ function DeadlineBanner({ notice, nowMs }: { notice: Record<string, unknown>; no
       <div className="banner-body">
         처리 기한 {LIMITS[text(notice.deadline)] ?? ''}
         {kstDateTime(text(notice.dueAt))} · {due.text}
-        {isUrgent ? ' · SEV2 보안 경보 대상입니다' : ''}
+        {isUrgent ? ' · 먼저 처리해 주세요' : ''}
       </div>
     </div>
   );

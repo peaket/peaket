@@ -157,7 +157,7 @@ function EmergencySection({ request, canDemand, busy, onDisposalDemand }: { requ
       <h4 className="t-sm fw-b" id="request-emergency-h">
         허가서 없이 온 긴급 요청
       </h4>
-      <p className="t-sm">{emergency.basis === 'LIFE_THREAT' ? '생명·신체의 급박한 위험' : '그 밖의 긴급 사유. commander가 이 건의 사유를 보고 판단합니다'}</p>
+      <p className="t-sm">{emergency.basis === 'LIFE_THREAT' ? '생명·신체의 급박한 위험' : '그 밖의 긴급 사유. 총괄 책임자가 이 건의 사유를 보고 판단합니다'}</p>
       <p className="t-sm">{hasWarrant ? '법원 허가서 원본이 올라왔습니다' : '법원 허가서가 아직 없습니다. 오면 위 원본 칸에 올려 주세요'}</p>
       {demandedAt ? (
         <p className="t-sm">
@@ -228,7 +228,7 @@ export function DataRequestPanel({ role, layout, request, nowMs, busy, downloadi
             <h4 className="t-sm fw-b" id="request-docs-h">
               요청서·허가서 원본
             </h4>
-            {originals.length === 0 ? <p className="t-sm muted">올린 원본이 없습니다. 승인하는 commander가 원본을 보고 판단합니다.</p> : <DocumentList documents={originals} downloadingId={downloadingId} onDownload={onDownload} />}
+            {originals.length === 0 ? <p className="t-sm muted">올린 원본이 없습니다. 승인하는 총괄 책임자가 원본을 보고 판단합니다.</p> : <DocumentList documents={originals} downloadingId={downloadingId} onDownload={onDownload} />}
             {can.upload.enabled ? <OriginalUpload kinds={ORIGINAL_KINDS} busy={busy} onUpload={onUpload} /> : null}
           </section>
           <ExtractionSection request={request} can={can} isPhone={isPhone} isWaitingBundle={awaitsEvidenceBundle(request)} nowMs={nowMs} busy={busy} onExtract={onExtract} onApprove={onApprove} onReject={onReject} />

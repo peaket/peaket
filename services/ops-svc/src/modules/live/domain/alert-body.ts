@@ -1,7 +1,7 @@
 // 경보 기록 한 행 → 화면 경보 본문(asyncapi OpsAlert, openapi OpsAlert, F-03-3 ADR-0371 결정 9).
 // 알림 표 트리거(마이그레이션 0029 ops_push_alert_event)와 같은 규칙이다: 두 본문이 같은 경보에서 같은 칸·같은 값이어야 한다(경보 목록 REST와 흐름 alert 사건의 짝).
 // 바꾸면 0029 뒤의 새 마이그레이션에서 트리거 함수도 함께 바꾼다.
-import type { OpsAlert } from '../../alerts/index.js';
+import type { AlertRecord, OpsAlert } from '../../alerts/index.js';
 
 /** 계약 열거의 경보 종류(밖의 내부 종류는 hygiene로 보이고 sourceKind에 남는다) */
 export const ALERT_KINDS = ['slo', 'cause', 'invariant', 'control', 'hygiene', 'legal', 'field', 'change', 'security', 'flow'] as const;
@@ -35,4 +35,27 @@ export function alertBodyOf(a: OpsAlert): Record<string, unknown> {
     if (v !== undefined) body[k] = v;
   }
   return body;
+}
+
+/** Alertmanager 경보 기록 행 → alertBodyOf가 받는 OpsAlert 모양(목록의 차례도 이 모양으로 매긴다) */
+export function recordAsOpsAlert(r: AlertRecord): OpsAlert {
+  const detail: Record<string, unknown> = {
+    ...(r.foldedUnder !== undefined ? { foldedUnder: r.foldedUnder } : {}),
+    ...(r.runbookUrl !== undefined ? { runbookUrl: r.runbookUrl } : {}),
+    ...(r.dashboardUrl !== undefined ? { dashboardUrl: r.dashboardUrl } : {}),
+    ...(r.exploreUrl !== undefined ? { exploreUrl: r.exploreUrl } : {}),
+    ...(r.dependency !== undefined ? { dependency: r.dependency } : {}),
+    ...(r.journey !== undefined ? { journey: r.journey } : {}),
+  };
+  return {
+    alertId: r.alertId,
+    eventKey: r.eventId ?? '',
+    kind: r.kind,
+    severity: r.severity,
+    source: 'alertmanager',
+    reason: r.title,
+    detail,
+    createdAtMs: r.startsAtMs,
+    ...(r.endsAtMs !== undefined ? { resolvedAtMs: r.endsAtMs } : {}),
+  };
 }

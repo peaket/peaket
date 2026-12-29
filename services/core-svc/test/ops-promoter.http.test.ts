@@ -66,7 +66,8 @@ const withoutBody = (h: Record<string, string>): Record<string, string> => {
   return copy;
 };
 
-const BODY = { legalName: '별밤컴퍼니', commissionRateBp: 875, guaranteeRateBp: 700, guaranteeKind: 'PERFORMANCE_BOND' as const };
+const BUSINESS = { businessRegNo: '1234567891', representative: '김대표', address: '서울시 마포구 어딘가 1', phone: '02-0000-0001', email: 'seller@example.test', mailOrderReportNo: '2026-서울-0001', isVerified: true };
+const BODY = { legalName: '별밤컴퍼니', business: BUSINESS, commissionRateBp: 875, guaranteeRateBp: 700, guaranteeKind: 'PERFORMANCE_BOND' as const };
 
 const create = (h = headers('operator'), body: Record<string, unknown> = BODY, idem = randomUUID()) =>
   svc.http.inject({ method: 'POST', url: '/v1/ops/promoters', headers: withJson(h, idem), payload: JSON.stringify(body) });
@@ -104,8 +105,8 @@ describe('J-T29 ① 파트너 등록과 첫 계약', () => {
     expect(body).toMatchObject({
       legalName: '별밤컴퍼니',
       pendingContractApprovalId: null,
-      seller: null,
-      verifiedAt: null,
+      seller: { legalName: '별밤컴퍼니', businessRegNo: '123-45-67891', representative: '김대표', address: '서울시 마포구 어딘가 1', phone: '02-0000-0001', email: 'seller@example.test', mailOrderReportNo: '2026-서울-0001' },
+      verifiedAt: new Date(NOW_MS).toISOString(),
       payoutAccount: null,
       pgRegistration: { tossSellers: [], portonePartnerRegistered: false },
       contract: { commissionRateBp: 875, guaranteeRateBp: 700, guaranteeKind: 'PERFORMANCE_BOND', validFrom: new Date(NOW_MS).toISOString(), validUntil: null, approvalId: null },
@@ -152,6 +153,35 @@ describe('J-T29 ① 파트너 등록과 첫 계약', () => {
     expect(json(await list()).items).toHaveLength(1);
   });
 
+  test('J-T29 ①_ADR-0656_같은_키에_사업자_정보만_달라도_422다', async () => {
+    const key = randomUUID();
+    const operator = headers('operator');
+    expect((await create(operator, BODY, key)).statusCode).toBe(201);
+    for (const business of [{ ...BUSINESS, representative: '이대표' }, { ...BUSINESS, isVerified: false }]) {
+      const different = await create(operator, { ...BODY, business }, key);
+      expect(different.statusCode).toBe(422);
+      expect(json(different).type).toContain('idempotency-key-reused');
+    }
+    expect(json(await list()).items).toHaveLength(1);
+  });
+
+  test('J-T29 ①_ADR-0656_대조하지_않은_등록은_확인_전으로_남고_신고_면제면_신고번호가_없다', async () => {
+    const { mailOrderReportNo: _exempt, ...business } = { ...BUSINESS, isVerified: false };
+    const r = await create(headers('operator'), { ...BODY, business });
+    expect(r.statusCode, r.payload).toBe(201);
+    const one = json(await detail(json(r).promoterId as string));
+    expect(one.verifiedAt).toBeNull();
+    expect(one.seller).toMatchObject({ businessRegNo: '123-45-67891', mailOrderReportNo: null });
+  });
+
+  test('J-T29 ①_ADR-0656_사업자등록번호는_검산하지_않고_10자리면_저장_꼴로_맞춰_받는다', async () => {
+    for (const [businessRegNo, stored] of [['1234567890', '123-45-67890'], ['000-00-00000', '000-00-00000']]) {
+      const r = await create(headers('operator'), { ...BODY, business: { ...BUSINESS, businessRegNo } });
+      expect(r.statusCode, r.payload).toBe(201);
+      expect(json(await detail(json(r).promoterId as string)).seller).toMatchObject({ businessRegNo: stored });
+    }
+  });
+
   test('J-T29 ①_등록_본문도_닫힌_스키마와_bp_경계를_지킨다', async () => {
     for (const body of [
       { ...BODY, legalName: '' },
@@ -159,8 +189,17 @@ describe('J-T29 ① 파트너 등록과 첫 계약', () => {
       { ...BODY, guaranteeRateBp: -1 },
       { ...BODY, guaranteeKind: 'CASH' },
       { ...BODY, unknown: true },
+      { ...BODY, business: undefined },
+      { ...BODY, business: { ...BUSINESS, businessRegNo: '123-456-7891' } },
+      { ...BODY, business: { ...BUSINESS, businessRegNo: '123-45-6789' } },
+      { ...BODY, business: { ...BUSINESS, businessRegNo: '123-45-6789a' } },
+      { ...BODY, business: { ...BUSINESS, representative: '  ' } },
+      { ...BODY, business: { ...BUSINESS, address: '가'.repeat(201) } },
+      { ...BODY, business: { ...BUSINESS, email: 'seller' } },
+      { ...BODY, business: { ...BUSINESS, isVerified: undefined } },
+      { ...BODY, business: { ...BUSINESS, exemptionBasis: '간이과세' } },
     ]) {
-      expect((await create(headers('operator'), body)).statusCode).toBe(400);
+      expect((await create(headers('operator'), body)).statusCode, JSON.stringify(body)).toBe(400);
     }
     expect(json(await list()).items).toHaveLength(0);
   });

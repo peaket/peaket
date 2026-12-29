@@ -19,7 +19,7 @@ test('P-T39 ④ PRF-175-FIX FX-09 세부 1 시스템 잘못 환불 맥락의 다
     [{ status: 409, type: `${P}case-nothing-to-refund` }, '환급할 남은 금액이 없습니다. 이미 환급했거나 보상으로 결제를 취소한 주문입니다. 결제사 기록을 확인한 뒤 결과 메모를 적어 건을 닫아 주세요'],
     [{ status: 409, type: `${P}case-not-refundable` }, '이 건 종류에는 시스템 잘못 환불이 없습니다'],
     [{ status: 404, type: `${P}approval-target-not-found` }, '대상 주문을 찾지 못해 환불을 요청할 수 없습니다. 건의 대상 주문을 확인해 주세요'],
-    [{ status: 403, type: `${P}forbidden` }, '시스템 잘못 환불 요청은 CS 책임자(cs_lead)가 합니다'],
+    [{ status: 403, type: `${P}forbidden` }, '시스템 잘못 환불 요청은 CS 책임자가 합니다'],
   ];
   for (const [problem, text] of rows) assert.equal(errorOf(problem, 'system-refund').text, text, `${problem.status} ${problem.type}`);
   // 다섯 글은 서로 다르다(한 글로 뭉치지 않는다)
@@ -35,7 +35,7 @@ test('P-T39 ④ PRF-175-FIX FX-09 세부 3 맥락이 없는 409·404·403은 지
   assert.deepEqual(errorOf({ status: 409, type: `${P}case-nothing-to-refund` }), { kind: 'resolved', text: '이미 해결한 건입니다' });
   assert.deepEqual(errorOf({ status: 409, type: `${P}case-already-resolved` }), { kind: 'resolved', text: '이미 해결한 건입니다' });
   assert.deepEqual(errorOf({ status: 404, type: `${P}approval-target-not-found` }), { kind: 'not-found', text: '없는 건입니다' });
-  assert.deepEqual(errorOf({ status: 403, type: `${P}forbidden` }), { kind: 'forbidden', text: 'CS 처리함은 CS 담당자와 operator·commander가 씁니다' });
+  assert.deepEqual(errorOf({ status: 403, type: `${P}forbidden` }), { kind: 'forbidden', text: 'CS 처리함은 CS 담당자와 운영자·총괄 책임자가 씁니다' });
 });
 
 test('P-T39 ④ PRF-175-FIX FX-09 세부 4 맥락은 글만 바꾸고 종류는 그대로다: 409 case-already-resolved는 resolved, 404 approval-target-not-found는 not-found, 403은 forbidden(시험 리뷰 TR-12)', () => {

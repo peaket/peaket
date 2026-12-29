@@ -328,7 +328,7 @@ test('LCH-090 대형 간격이 겹치면 commander만 다시 인증하고 간격
     await s.change(s.byId('sr-raise-scale'), 'LARGE');
     await s.change(s.byId('sr-raise-reason'), '구독자가 많다');
     await s.click(s.inDialog('규모 올리기'));
-    await s.until(() => textOf(s.dialogs()[0]).includes('commander의 간격 예외가 필요합니다'), '겹침');
+    await s.until(() => textOf(s.dialogs()[0]).includes('총괄 책임자의 간격 예외가 필요합니다'), '겹침');
   };
   await t.test('commander', async (tt) => {
     const s = await openReviews(tt, conflictServer(), 'commander');
@@ -374,7 +374,7 @@ test('ADR-0123 판매 중지된 공연의 회차 취소는 commander가 회차�
 test('ADR-0123 회차 취소 요청은 operator에게 까닭과 함께 꺼져 있다', async (t) => {
   const s = await openReviews(t, reviewServer(suspended()));
   assert.equal(s.button('회차 취소 요청').props.disabled, true);
-  assert.ok(s.text().includes('회차 취소 요청은 commander가 합니다. 회차를 골라 회차 취소 판정으로 넘깁니다'));
+  assert.ok(s.text().includes('회차 취소 요청은 총괄 책임자가 합니다. 회차를 골라 회차 취소 판정으로 넘깁니다'));
 });
 
 test('ADR-0123 서버가 승인 대기를 알리면, 판매 중지된 공연에서는 재개를 기다리는 것으로 보인다', async (t) => {

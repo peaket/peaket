@@ -25,7 +25,7 @@ export function ReadinessPanel({ eventId, role }: { eventId: string; role: strin
     <>
       {recorded ? (
         <div className="banner banner-success" role="status">
-          <div className="banner-body">{recorded === 'go' ? 'Go로 기록했습니다.' : 'No-Go로 기록했습니다. 입장 일시정지(명령 2)와 공지(명령 7)를 준비해 주세요.'}</div>
+          <div className="banner-body">{recorded === 'go' ? 'Go로 기록했습니다.' : 'No-Go로 기록했습니다. 대기열 들여보내기 멈춤(명령 2)과 공지(명령 7)를 준비해 주세요.'}</div>
         </div>
       ) : null}
       <ReadinessChecklist

@@ -67,7 +67,7 @@ export function useNoticeTemplates({ actions, active, setBusy, notify }: NoticeT
     }
     if (out.kind !== 'done') return tellFailure(out);
     setDraft(null);
-    notify('저장했습니다. commander가 승인하면 대기실 공지 명령에서 고를 수 있습니다.');
+    notify('저장했습니다. 총괄 책임자가 승인하면 대기실 공지 명령에서 고를 수 있습니다.');
     await reload();
   };
 

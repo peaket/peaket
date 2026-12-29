@@ -10,7 +10,7 @@ const GUIDES: Readonly<Record<string, string>> = {
   PAYOUT_FAILED: PAYOUT_GUIDE,
   PAYOUT_DELAYED: PAYOUT_GUIDE,
   PORTONE_PAYOUT_EXECUTION: '지급일 15시까지 포트원 콘솔에서 잔액을 다시 보고 실행합니다. 모자라면 실행하지 않고 잔액 부족을 적습니다. 실행한 기록은 정산 지급 화면에 남깁니다.',
-  PORTONE_LEDGER_MISMATCH: 'commander가 포트원 콘솔의 입출금 내역과 파트너 화면을 확인합니다. 정당한 출금이 아니면 보안 사고로 넘깁니다. 계좌가 바뀌었으면 파트너가 정산 계좌를 다시 내야 지급 보류가 풀립니다.',
+  PORTONE_LEDGER_MISMATCH: '총괄 책임자가 포트원 콘솔의 입출금 내역과 파트너 화면을 확인합니다. 정당한 출금이 아니면 보안 사고로 넘깁니다. 계좌가 바뀌었으면 파트너가 정산 계좌를 다시 내야 지급 보류가 풀립니다.',
   PG_BALANCE_MISMATCH: '결제사 잔액은 지급 가능 금액과 정산 대기 금액을 더한 값입니다. 결제사 거래와 장부(승인·취소·수수료·지급)를 대조해 차이가 생긴 까닭을 적습니다. 잔액이 모자라는지는 정산 지급 화면에서 따로 봅니다.',
 };
 

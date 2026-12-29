@@ -22,7 +22,7 @@ export function useContractChange(promoterId: string, desk: PromoterDesk) {
       await sendOnce(['contract-term-change', promoterId, checked.body], (key) => createOpsPromoterContractTermChange(promoterId, checked.body, { headers: { 'idempotency-key': key } }));
       setOpen(false);
       setDraft(EMPTY_CONTRACT_CHANGE);
-      setNotice({ tone: 'ok', text: '변경 요청을 보냈습니다. 요청자가 아닌 commander가 승인해야 적용됩니다.' });
+      setNotice({ tone: 'ok', text: '변경 요청을 보냈습니다. 요청자가 아닌 총괄 책임자가 승인해야 적용됩니다.' });
       await promoterChanged(client, promoterId);
     } catch (e) {
       setNotice({ tone: 'bad', text: contractProblemMessage(e) });

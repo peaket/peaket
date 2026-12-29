@@ -100,19 +100,45 @@ export interface Page<T> {
   nextCursor: string | null;
 }
 
-export interface LookupPlan {
-  body: { orderNo: string } | { reservationNo: string } | { memberCode: string };
-  label: string;
+/** 이름·전화·이메일로 찾은 계정 한 줄(서버가 가린 값) */
+export interface FanHit {
+  accountId: string;
+  memberCode: string;
+  nickname: string;
+  status: string;
+  nameMasked: string | null;
+  phoneMasked: string | null;
+  emailMasked: string | null;
 }
 
-/** 찾기 입력 하나를 보낼 순서대로 바꾼다. 회원 코드 모양이면 그것 하나, 아니면 주문번호 다음 예매번호를 시도한다 */
-export function lookupPlan(input: string): LookupPlan[] {
-  const value = input.trim();
+/** 찾기 한 번. lookup은 계정 하나를 가리키는 값이고, search는 여러 계정이 같은 값일 수 있어 목록을 받는다(ADR-0657) */
+export type LookupStep =
+  | { kind: 'lookup'; body: { orderNo: string } | { reservationNo: string } | { memberCode: string }; label: string }
+  | { kind: 'search'; body: { name: string } | { phone: string } | { email: string }; label: string };
+
+/** 회원 코드(예 PK7-42Q9) */
+const MEMBER_CODE = /^[0-9A-Z]{3}-[0-9A-Z]{4}$/i;
+const PHONE_CHARS = /^0[0-9\s-]*$/;
+/** 한글이 있거나, 글자와 이름에 쓰는 부호로만 된 값. 주문번호와 예매번호에는 한글이 없고 숫자가 있다 */
+const NAME_LIKE = /\p{Script=Hangul}|^[\p{L}\p{M}\s.'-]+$/u;
+
+const isPhone = (value: string): boolean => {
+  const digits = value.replace(/[^0-9]/g, '').length;
+  return PHONE_CHARS.test(value) && 9 <= digits && digits <= 11;
+};
+
+/** 찾기 입력 하나를 모양으로 갈라 가장 그럴듯한 것부터 보낼 순서대로 바꾼다. 찾을 수 없는 값이면 빈 목록이다 */
+export function lookupPlan(input: string): LookupStep[] {
+  const value = input.normalize('NFC').trim();
   if (value.length === 0) return [];
-  if (/^[0-9A-Z]{3}-[0-9A-Z]{4}$/i.test(value)) return [{ body: { memberCode: value.toUpperCase() }, label: '회원 코드' }];
+  if (value.includes('@')) return [{ kind: 'search', body: { email: value }, label: '이메일' }];
+  if (MEMBER_CODE.test(value)) return [{ kind: 'lookup', body: { memberCode: value.toUpperCase() }, label: '회원 코드' }];
+  if (NAME_LIKE.test(value)) return [...value].length >= 2 ? [{ kind: 'search', body: { name: value }, label: '이름' }] : [];
+  // 주문번호와 예매번호는 날짜(20…)나 M으로 시작해 0으로 시작하는 전화번호와 겹치지 않는다
+  if (isPhone(value)) return [{ kind: 'search', body: { phone: value }, label: '휴대폰 번호' }];
   return [
-    { body: { orderNo: value }, label: '주문번호' },
-    { body: { reservationNo: value }, label: '예매번호' },
+    { kind: 'lookup', body: { orderNo: value }, label: '주문번호' },
+    { kind: 'lookup', body: { reservationNo: value }, label: '예매번호' },
   ];
 }
 
@@ -150,6 +176,14 @@ export function summaryOf(raw: unknown): FanSummary | null {
     status: str(v.status) || 'ACTIVE',
     mergedIntoAccountId: nstr(v.mergedIntoAccountId),
   };
+}
+
+export function hitOf(raw: unknown): FanHit | null {
+  const summary = summaryOf(raw);
+  if (!summary) return null;
+  const { accountId, memberCode, nickname, status } = summary;
+  const v = raw as Record<string, unknown>;
+  return { accountId, memberCode, nickname, status, nameMasked: nstr(v.nameMasked), phoneMasked: nstr(v.phoneMasked), emailMasked: nstr(v.emailMasked) };
 }
 
 export function detailOf(raw: unknown): FanDetail | null {

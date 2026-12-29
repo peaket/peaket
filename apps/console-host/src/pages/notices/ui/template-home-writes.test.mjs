@@ -12,7 +12,7 @@ const template = (over = {}) => ({ templateId: 'entry-delay', title: '입장 지
 const PERIOD = { displayFrom: '2020-01-01T00:00:00.000Z', displayUntil: '2090-01-01T00:00:00.000Z' };
 const banner = (id, over = {}) => ({ bannerId: `bn-${id}`, productionId: `p-${id}`, imageId: `img-${id}`, alt: `대체 ${id}`, title: `배너 ${id}`, subtitle: `부제 ${id}`, ...PERIOD, ...over });
 const NAMES = { 'p-a': 'LUMEN 콘서트', 'p-b': '별밤 재즈', 'p-c': '달빛 뮤지컬' };
-const homeOf = (over = {}) => ({ version: 7, updatedBy: '민호(operator)', updatedAt: '2026-12-20T00:00:00.000Z', banners: [banner('a'), banner('b')], themes: [{ themeId: 'th-1', name: '재즈', productionIds: ['p-a'], ...PERIOD }], ...over });
+const homeOf = (over = {}) => ({ version: 7, updatedBy: '민호(운영자)', updatedAt: '2026-12-20T00:00:00.000Z', banners: [banner('a'), banner('b')], themes: [{ themeId: 'th-1', name: '재즈', productionIds: ['p-a'], ...PERIOD }], ...over });
 
 function noticesServer(routes = {}, role = 'commander') {
   let issued = 0;
@@ -21,6 +21,7 @@ function noticesServer(routes = {}, role = 'commander') {
     [`GET ${HOME}`]: ok(homeOf()),
     'GET /v1/ops/sale-reviews': ok({ items: Object.entries(NAMES).map(([productionId, title]) => ({ productionId, title, promoterName: '별밤컴퍼니' })), nextCursor: null }),
     [`GET ${TEMPLATES}`]: ok({ items: [template()], nextCursor: null }),
+    'GET /v1/ops/commands': ok({ items: [], nextCursor: null }),
     'POST /v1/ops/auth/reauthentications': () => ok({ next: 'DONE', reauthToken: `token-${(issued += 1)}`, factors: ['password', 'totp', 'passkey'], expiresInSeconds: 60 })(),
     ...routes,
   });
@@ -67,8 +68,8 @@ test('F-03-5 T2 템플릿 고치기가 412면 까닭을 알리고 목록을 다�
   assert.equal(calls(s, 'PATCH', `${TEMPLATES}/entry-delay`)[0].headers['if-match'], '"3"');
   assert.equal(s.server.count('GET', TEMPLATES), 2);
   assert.equal(named(s, 'template-title').value, '고친 제목');
-  await goTab(s, /홈 구성/);
-  await goTab(s, /템플릿/);
+  await goTab(s, /팬 첫 화면/);
+  await goTab(s, /대기실 공지/);
   assert.deepEqual([named(s, 'template-title'), s.alerts()], [undefined, '']);
 });
 
@@ -228,10 +229,10 @@ test('F-03-5 템플릿을 저장하는 동안에는 홈 구성을 게시하지 �
   const answer = held(ok(template({ version: 4 })));
   const s = await openTab(t, noticesServer({ [`PATCH ${TEMPLATES}/entry-delay`]: answer, [`PUT ${HOME}`]: ok(homeOf({ version: 8 })) }), 'home');
   await s.change(named(s, 'home-reason'), '사유');
-  await goTab(s, /템플릿/);
+  await goTab(s, /대기실 공지/);
   await s.click(s.button('편집'));
   await s.click(s.button('저장하고 승인 요청하기'));
-  await goTab(s, /홈 구성/);
+  await goTab(s, /팬 첫 화면/);
   assert.equal(named(s, 'home-reason').value, '사유');
   await s.click(publish(s));
   assert.equal(calls(s, 'PUT', HOME).length, 0);
@@ -294,4 +295,19 @@ test('SCR-068 CS 역할이 주소로 열면 읽기 실패가 아니라 권한 �
   const s = await openTab(t, noticesServer({}, 'cs_agent'), 'home');
   assert.match(s.text(), /공지 관리 화면은 .*메뉴에 없습니다/);
   assert.equal(s.server.count('GET', HOME), 0);
+});
+
+test('SCR-068 ⑥ 지금 떠 있는 대기실 공지를 회차와 문구 이름으로 보이고, 승인된 문구는 회차에 띄우는 길을 준다', async (t) => {
+  const COMMANDS = '/v1/ops/commands';
+  const s = await openTab(t, noticesServer({
+    [`GET ${TEMPLATES}`]: ok({ items: [template({ status: 'APPROVED' })], nextCursor: null }),
+    [`GET ${COMMANDS}`]: ok({ items: [{ commandId: 'cmd-1', type: 'LOBBY_BANNER', state: 'ACKED', eventId: null, createdAt: '2026-12-29T01:00:00.000Z' }], nextCursor: null }),
+    [`GET ${COMMANDS}/cmd-1`]: ok({ commandId: 'cmd-1', type: 'LOBBY_BANNER', state: 'ACKED', params: { templateId: 'entry-delay' } }),
+  }), 'templates');
+  await s.until(() => s.server.count('GET', `${COMMANDS}/cmd-1`) === 1, '띄운 문구');
+  assert.match(s.server.calls.find((c) => c.path === COMMANDS).query, /type=LOBBY_BANNER/);
+  assert.match(s.text(), /지금 떠 있는 대기실 공지1건.*전체 회차/s);
+  const hrefs = s.all((n) => n.tag === 'a').map((n) => n.getAttribute('href'));
+  assert.ok(hrefs.includes('/commands/cmd-1'), '내리러 가는 길');
+  assert.ok(hrefs.includes('/commands?lobbyTemplate=entry-delay'), '회차에 띄우는 길');
 });

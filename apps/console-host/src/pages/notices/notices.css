@@ -41,4 +41,18 @@
     background: var(--surface-muted);
     border-radius: var(--r-lg);
   }
+  .notice-shown {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .notice-shown > li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
 }

@@ -118,8 +118,8 @@ export function fraudListVals(variant: FraudVariant) {
     return { kinds: `${DESIGNATED.investigator.name}(CS 책임자)이 요청할 수 있는 종류: 양도 회수, 정산서 수기 조정. 부정 예매 조치는 사건 작업대에서 요청합니다`, nMine: '0', nReq: '1' };
   }
   if (variant === 'closed') {
-    return { kinds: `${DESIGNATED.pseudonym.name}(commander)가 요청할 수 있는 종류: commander 역할 부여·회수`, nMine: '1', nReq: '0' };
+    return { kinds: `${DESIGNATED.pseudonym.name}(총괄 책임자)가 요청할 수 있는 종류: 총괄 책임자 역할 부여·회수`, nMine: '1', nReq: '0' };
   }
   // 승인자 수진: 양도 회수와 이 요청을 기다린다. 만료되면 이 요청은 빠진다
-  return { kinds: `${OPERATORS.commander.name}(commander)이 요청할 수 있는 종류: commander 역할 부여·회수`, nMine: variant === 'expired' ? '1' : '2', nReq: '0' };
+  return { kinds: `${OPERATORS.commander.name}(총괄 책임자)이 요청할 수 있는 종류: 총괄 책임자 역할 부여·회수`, nMine: variant === 'expired' ? '1' : '2', nReq: '0' };
 }

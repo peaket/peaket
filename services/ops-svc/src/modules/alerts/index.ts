@@ -11,6 +11,7 @@ export {
   resolveDashboardUrl,
   type AlertLinkPolicy,
   type AlertRecord,
+  type AlertRecordHistory,
   type AlertRecordInput,
   type AlertRecordList,
   type AlertRecordStore,

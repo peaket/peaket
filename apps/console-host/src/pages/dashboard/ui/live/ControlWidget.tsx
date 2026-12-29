@@ -31,7 +31,7 @@ export function ControlWidget({ eventId, foldName }: { eventId: string | null; f
   return (
     <LiveFrame id="w-ctl" title="자동 제어" widgetKey="ops-control.status" panel="control" eventId={eventId} status={badge} fold={{ name: foldName, keyValue: badge }}>
       <ul className="col t-xs" style={{ gap: 6 }}>
-        <Line label="지금 동시 입장 목표">{typeof control.targetNow === 'number' ? `${fmt(control.targetNow)}명` : '—'}</Line>
+        <Line label="지금 동시 예매 인원 한도">{typeof control.targetNow === 'number' ? `${fmt(control.targetNow)}명` : '—'}</Line>
         {control.pausedUntil ? (
           <Line label="저절로 풀리기까지">
             <PauseRemaining until={control.pausedUntil} />

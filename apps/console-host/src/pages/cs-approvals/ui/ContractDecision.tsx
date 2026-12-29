@@ -103,7 +103,7 @@ export function ContractDecision({ view, actor, desk }: ContractDecisionProps) {
             </button>
           </div>
           <p id="contract-own-why" className="t-xs muted">
-            요청한 분은 승인할 수 없습니다. 다른 commander가 승인합니다.
+            요청한 분은 승인할 수 없습니다. 다른 총괄 책임자가 승인합니다.
           </p>
         </div>
       ) : null}

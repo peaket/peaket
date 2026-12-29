@@ -58,7 +58,7 @@ export function useBatchRequest({ desk, payoutDate, write }: { desk: PayoutDesk;
       const ops = await import('@peaket/api-client/endpoints/ops');
       await sendOnce(['batch', body], (key) => ops.createOpsPayoutBatch(body, { headers: { 'Idempotency-Key': key } }));
       setRequestOpen(false);
-      setNotice({ tone: 'ok', text: '지급 묶음 확인을 요청했습니다. commander가 승인하면 결제사에 지급을 요청합니다.' });
+      setNotice({ tone: 'ok', text: '지급 묶음 확인을 요청했습니다. 총괄 책임자가 승인하면 결제사에 지급을 요청합니다.' });
       await load();
     } catch (e) {
       // 이미 있는 묶음은 이 창에서 더 할 일이 없다. 닫고 화면에 알린 뒤 그 묶음을 다시 읽는다

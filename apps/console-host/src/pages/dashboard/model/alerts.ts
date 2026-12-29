@@ -22,7 +22,7 @@ const SEV1_QUEUE_BURN: ConsoleAlert = {
 const budgetCut = (at: string): ConsoleAlert => ({
   id: `al-budget-cut-${at}`,
   sev: 2,
-  title: '예산 50% 감축 실행(좌석 홀드 · 동시 입장 목표 1,500 → 1,000명)',
+  title: '예산 50% 감축 실행(좌석 홀드 · 동시 예매 인원 1,500 → 1,000명)',
   at,
   meta: ' · 대응: 명령 1로 목표를 정합니다',
   links: [

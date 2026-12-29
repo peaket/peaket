@@ -13,6 +13,17 @@ import * as zod from 'zod';
 
 export const opsPromoterCreateLegalNameMax = 100;
 
+export const opsPromoterCreateBusinessBusinessRegNoRegExp = new RegExp('^[0-9]{3}-?[0-9]{2}-?[0-9]{5}$');
+export const opsPromoterCreateBusinessRepresentativeMax = 60;
+
+export const opsPromoterCreateBusinessAddressMax = 200;
+
+export const opsPromoterCreateBusinessPhoneMax = 30;
+
+export const opsPromoterCreateBusinessEmailMax = 200;
+
+export const opsPromoterCreateBusinessMailOrderReportNoMax = 60;
+
 export const opsPromoterCreateCommissionRateBpMin = 0;
 export const opsPromoterCreateCommissionRateBpMax = 10000;
 
@@ -22,6 +33,15 @@ export const opsPromoterCreateGuaranteeRateBpMax = 10000;
 
 export const OpsPromoterCreate = zod.object({
   "legalName": zod.string().min(1).max(opsPromoterCreateLegalNameMax).describe('상호. 100자 [가정]'),
+  "business": zod.object({
+  "businessRegNo": zod.string().regex(opsPromoterCreateBusinessBusinessRegNoRegExp).describe('사업자등록번호 숫자 10자리. 하이픈은 없어도 되고 000-00-00000 꼴로 저장한다. 마지막 자리 검산은 하지 않는다'),
+  "representative": zod.string().min(1).max(opsPromoterCreateBusinessRepresentativeMax).describe('대표자 이름'),
+  "address": zod.string().min(1).max(opsPromoterCreateBusinessAddressMax).describe('사업장 주소'),
+  "phone": zod.string().min(1).max(opsPromoterCreateBusinessPhoneMax).describe('사업장 전화번호'),
+  "email": zod.email().max(opsPromoterCreateBusinessEmailMax).describe('사업장 이메일'),
+  "mailOrderReportNo": zod.string().min(1).max(opsPromoterCreateBusinessMailOrderReportNoMax).optional().describe('통신판매업 신고번호. 신고 면제면 비운다'),
+  "isVerified": zod.boolean().describe('운영자가 사업자등록증과 국세청 사업자 상태를 대조했다. 참이면 등록한 때를 사업자 확인 시각(verifiedAt)으로 남긴다')
+}).strict().describe('사업자등록증에 적힌 판매자 정보(전자상거래법 제20조, ADR-0656). 등록할 때 함께 받는다'),
   "commissionRateBp": zod.int().min(opsPromoterCreateCommissionRateBpMin).max(opsPromoterCreateCommissionRateBpMax).describe('계약 중개수수료율(만분율, docs/data.md commission_rate_bp). 10% = 1000'),
   "guaranteeRateBp": zod.int().min(opsPromoterCreateGuaranteeRateBpMin).max(opsPromoterCreateGuaranteeRateBpMax).describe('계약 보증 비율(회차 예상 매출 대비 만분율, transfer-refund §6의 10% = 1000) [가정]'),
   "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).describe('보증금·이행보증보험(transfer-refund §6) [가정]')

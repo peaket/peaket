@@ -1,7 +1,7 @@
 // SCR-053 고른 기기의 상세와, 등록 코드·즉시 폐기로 가는 단추(offline-gate §6.1·§8).
 import type { ReactNode } from 'react';
 import { BigScreenNote } from '@/features/screen-access';
-import { credentialText, formatKstDateTime, lastSeenSummary, sessionText, statusLabel, statusTone, type DeviceRow } from '../model/devices';
+import { credentialText, formatKstDateTime, lastSeenSummary, statusLabel, statusTone, type DeviceRow } from '../model/devices';
 import type { DeviceDesk } from '../model/use-device-desk';
 import type { Enrollment } from '../model/use-enrollment-code';
 import { EnrollmentCodeCard } from './EnrollmentCodeCard';
@@ -59,10 +59,10 @@ export function DeviceDetail({ device, partnerName, canAct, isPhone, desk, enrol
         <Fact name="기기 자격">{credentialText(device)}</Fact>
         <Fact name="기기 등록">{formatKstDateTime(device.enrolledAt)}</Fact>
         <Fact name="마지막 연락">{lastSeenText(device.lastSeenAt)}</Fact>
-        <Fact name="로그인 세션">{sessionText(device)}</Fact>
+        {device.activeSessionNickname ? <Fact name="로그인한 스태프">{device.activeSessionNickname}</Fact> : null}
       </dl>
       {isActive ? <CredentialNote credentialType={device.credentialType} /> : <p className="hint">{device.status === 'REVOKED' ? '이 기기의 세션이 끝났습니다. 다시 쓰려면 새 기기로 등록해 주세요.' : '더 쓰지 않는 기기입니다. 다시 쓰려면 새 기기로 등록해 주세요.'}</p>}
-      {isActive && !canAct ? <p className="hint">등록 코드 만들기와 폐기는 operator 이상이 합니다.</p> : null}
+      {isActive && !canAct ? <p className="hint">등록 코드 만들기와 폐기는 운영자 이상이 합니다.</p> : null}
       {isActive && canAct && isPhone ? <BigScreenNote what="등록 코드 만들기" /> : null}
       {isActive && canAct && !isPhone && isCodeShown ? <EnrollmentCodeCard code={code} deviceName={device.name} qr={qr} canIssue={canSend} onIssue={issueCode} notify={desk.notify} /> : null}
       {isActive && canAct && !isPhone && !isCodeShown ? (

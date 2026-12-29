@@ -481,7 +481,7 @@ const RECEIVABLE_ACTION_LABEL: Record<ReceivableActionKind, string> = {
   WRITE_OFF: '손실 처리',
 };
 
-export const RECEIVABLE_ROLE_REASON = '미수금 보증 충당·청구·회수·손실은 commander가 합니다';
+export const RECEIVABLE_ROLE_REASON = '미수금 보증 충당·청구·회수·손실은 총괄 책임자가 합니다';
 
 /** settlement §7 '보증금·이행보증보험 징수의 첫 구현': 미수금이 생긴 뒤 30일이 지나야 보증·청구할 수 있다 */
 const RECEIVABLE_DUE_DAYS = 30;

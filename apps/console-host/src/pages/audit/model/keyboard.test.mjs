@@ -12,7 +12,7 @@ register('../../dashboard/ui/board.test.resolve.mjs', import.meta.url);
 const READ = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
 test('F-03-7 T26-1 Space는 리플레이 플레이어에 초점이 있고 조작 요소에 있지 않을 때만 재생·정지를 바꾼다', async () => {
-  const { replayKeyToggles } = await import('./audit.ts');
+  const { replayKeyToggles } = await import('./replay.ts');
   assert.equal(replayKeyToggles({ key: ' ', target: { tagName: 'SECTION' } }), true);
   assert.equal(replayKeyToggles({ key: 'Spacebar', target: { tagName: 'DIV' } }), true);
   for (const target of [{ tagName: 'INPUT' }, { tagName: 'TEXTAREA' }, { tagName: 'SELECT' }, { tagName: 'BUTTON' }, { tagName: 'A', isContentEditable: false }, { tagName: 'DIV', isContentEditable: true }]) {

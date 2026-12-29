@@ -65,7 +65,7 @@ test('SCR-045 ④ 환급을 요청하면 다른 책임자가 승인해야 한다
   await s.click(s.button('환급 요청'));
   await s.change(field(s, 'textarea'), '입장 기록이 잘못됐다');
   await s.click(inDialog(s, '환급 요청'));
-  await s.until(() => s.text().includes('다른 CS 책임자(cs_lead)가 승인해야 환급됩니다'), '알림');
+  await s.until(() => s.text().includes('다른 CS 책임자가 승인해야 환급됩니다'), '알림');
   assert.ok(s.all((n) => n.tag === 'a' && n.getAttribute('href') === '/cs/approvals' && textOf(n) === '승인 업무 목록 열기').length === 1);
 });
 
@@ -91,7 +91,7 @@ test('SCR-045 ⑥ 판정의 답을 듣지 못하면 쓰던 까닭을 창에 남�
 test('SCR-045 ⑦ cs_agent에게는 판정 단추도 해결로 닫기도 없고 누가 하는지 보인다', async (t) => {
   const s = await openCase(t, { role: 'cs_agent' });
   for (const name of ['취소 무효 확정', '환급 요청', '해결로 닫기']) assert.deepEqual(s.buttons(name), [], name);
-  assert.ok(s.text().includes('이 판정은 CS 책임자(cs_lead)가 합니다'));
+  assert.ok(s.text().includes('이 판정은 CS 책임자가 합니다'));
 });
 
 const STATEMENT = '0194f062-0000-7000-8000-0000000000d1';
@@ -136,7 +136,7 @@ test('SCR-045 ⑨ 이의를 인정하면 그 이의의 사유와 ID로 수기 �
 test('SCR-045 ⑩ 조정이 승인을 기다리면 두 단추 대신 그 승인 업무로 잇는다', async (t) => {
   const waiting = { approvalId: 'ap-9', kind: 'SETTLEMENT_ADJUSTMENT', targetRef: STATEMENT, status: 'PENDING_APPROVAL' };
   const s = await openCase(t, { detail: disputeCase(), routes: { [`GET ${APPROVALS}`]: ok({ items: [waiting], nextCursor: null }) } });
-  assert.ok(s.text().includes('commander의 승인을 기다리고 있습니다'));
+  assert.ok(s.text().includes('총괄 책임자의 승인을 기다리고 있습니다'));
   assert.deepEqual([...s.buttons('이의 기각'), ...s.buttons(/이의 인정/)], []);
 });
 
@@ -145,7 +145,7 @@ test('SCR-045 ⑪ cs_agent에게는 두 단추가 꺼져 있고 정본의 까닭
   for (const name of ['이의 기각', /이의 인정/]) {
     const button = s.button(name);
     assert.equal(button.props.disabled, true);
-    assert.equal(s.described(button), '정산 이의의 기각과 수기 조정 요청은 CS 책임자(cs_lead)가 합니다');
+    assert.equal(s.described(button), '정산 이의의 기각과 수기 조정 요청은 CS 책임자가 합니다');
   }
 });
 

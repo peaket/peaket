@@ -5,3 +5,4 @@ export { EventChoices } from './ui/EventChoices';
 export { EventField, type EventFieldProps } from './ui/EventField';
 export { EventName, useEventLabel } from './ui/EventName';
 export { EventPickerDialog } from './ui/EventPickerDialog';
+export { EventStart, type EventStartProps } from './ui/EventStart';

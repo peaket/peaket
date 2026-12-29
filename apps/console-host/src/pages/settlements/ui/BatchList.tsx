@@ -30,8 +30,8 @@ export function BatchList({ payouts, payoutDate, isReady, onSelect }: BatchListP
       <div className="widget-body col" style={{ gap: 10 }}>
         {batches.length === 0 && isReady ? (
           <div className="state" role="status" style={{ padding: 32 }}>
-            <h3 className="t-md">오늘 처리할 지급 묶음이 없습니다</h3>
-            <p className="t-sm muted">지급일 탭에서 다른 날을 고르면 그날의 지급 묶음과 정산서를 봅니다.</p>
+            <h3 className="t-md">{formatDateKst(payoutDate)}에는 지급 묶음이 없습니다</h3>
+            <p className="t-sm muted">위의 '지급이 있는 날'에서 건수가 있는 날을 고르세요.</p>
           </div>
         ) : null}
         {batches.map((b) => {

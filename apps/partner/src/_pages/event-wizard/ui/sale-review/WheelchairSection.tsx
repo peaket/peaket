@@ -55,7 +55,7 @@ export function WheelchairSection({ editor, disabled }: { editor: SaleReviewForm
             이유 <span className="opt">(필수)</span>
           </label>
           <textarea
-            className={`input${hasIssue('wheelchair.note') ? ' is-error' : ''}`}
+            className={`textarea${hasIssue('wheelchair.note') ? ' is-error' : ''}`}
             id={saleReviewFieldId('wheelchair.note')}
             maxLength={500}
             value={seating.note}

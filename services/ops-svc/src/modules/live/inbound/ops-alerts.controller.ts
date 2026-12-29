@@ -7,8 +7,8 @@ import { Controller, Get, Header, Inject, Query } from '@nestjs/common';
 import { ListOpsAlertsResponse } from '@peaket/contracts/openapi/ops';
 import { CLOCK, type Clock, ContractRouteSchema, ProblemError, Roles } from '@peaket/platform';
 import { z } from 'zod';
-import { compareAlertsForList, type AlertRecord, type AlertRecordList, type OpsAlert, type OpsAlertList } from '../../alerts/index.js';
-import { alertBodyOf } from '../domain/alert-body.js';
+import { compareAlertsForList, type AlertRecordList, type OpsAlertList } from '../../alerts/index.js';
+import { alertBodyOf, recordAsOpsAlert } from '../domain/alert-body.js';
 import type { PushEventSource } from '../domain/ports.js';
 import { ALERT_RECORD_LIST, LIVE_ALERT_STORE, PUSH_EVENT_SOURCE } from '../tokens.js';
 
@@ -19,29 +19,6 @@ export const ALERT_LIST_MAX = 500;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const OpsAlertsQuery = z.object({ eventId: z.string().max(64).optional() });
-
-/** 기록 행 → 목록 차례를 매기는 OpsAlert 모양(본문은 alertBodyOf가 만든다) */
-function recordAsOpsAlert(r: AlertRecord): OpsAlert {
-  const detail: Record<string, unknown> = {
-    ...(r.foldedUnder !== undefined ? { foldedUnder: r.foldedUnder } : {}),
-    ...(r.runbookUrl !== undefined ? { runbookUrl: r.runbookUrl } : {}),
-    ...(r.dashboardUrl !== undefined ? { dashboardUrl: r.dashboardUrl } : {}),
-    ...(r.exploreUrl !== undefined ? { exploreUrl: r.exploreUrl } : {}),
-    ...(r.dependency !== undefined ? { dependency: r.dependency } : {}),
-    ...(r.journey !== undefined ? { journey: r.journey } : {}),
-  };
-  return {
-    alertId: r.alertId,
-    eventKey: r.eventId ?? '',
-    kind: r.kind,
-    severity: r.severity,
-    source: 'alertmanager',
-    reason: r.title,
-    detail,
-    createdAtMs: r.startsAtMs,
-    ...(r.endsAtMs !== undefined ? { resolvedAtMs: r.endsAtMs } : {}),
-  };
-}
 
 @Controller('v1/ops/alerts')
 export class OpsAlertsController {

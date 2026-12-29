@@ -78,8 +78,8 @@ export class DrizzleProductionImageModeration implements ProductionImageModerati
       async (tx) => {
         const [p] = (await tx.execute<{ title: string }>(sql`select title from production where id = ${productionId}::uuid`)).rows;
         if (!p) return undefined;
-        const images = await tx.execute<{ id: string; kind: ImageKind; alt: string; display_order: number; taken_down_at: Date | string | null; location: ImageLocation }>(
-          sql`select id, kind, alt, display_order, taken_down_at, location from production_image where production_id = ${productionId}::uuid order by kind desc, display_order`,
+        const images = await tx.execute<{ id: string; kind: ImageKind; alt: string; display_order: number; taken_down_at: Date | string | null; location: ImageLocation; width: number | null }>(
+          sql`select id, kind, alt, display_order, taken_down_at, location, width from production_image where production_id = ${productionId}::uuid order by kind desc, display_order`,
         );
         const takedowns = await tx.execute(sql`
           select t.* from production_image_takedown t join production_image i on i.id = t.image_id
@@ -87,7 +87,7 @@ export class DrizzleProductionImageModeration implements ProductionImageModerati
         return {
           productionId,
           title: p.title,
-          images: images.rows.map((i) => ({ imageId: i.id, kind: i.kind, alt: i.alt, order: i.display_order, takenDownAt: i.taken_down_at === null ? null : new Date(i.taken_down_at), location: i.location })),
+          images: images.rows.map((i) => ({ imageId: i.id, kind: i.kind, alt: i.alt, order: i.display_order, takenDownAt: i.taken_down_at === null ? null : new Date(i.taken_down_at), location: i.location, width: i.width })),
           takedowns: (takedowns.rows as unknown as TakedownRow[]).map(toTakedown),
         };
       },

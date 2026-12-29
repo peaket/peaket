@@ -382,7 +382,7 @@ export function errorOf(e: ProblemLike | null | undefined): OpsError {
   if (status === 409 && type === 'preview-required') return { kind: 'preview-required', text: '미리보기가 없습니다. 다시 판정해 미리보기를 만든 뒤 확정해 주세요' };
   if (status === 409 && type === 'already-approved') return { kind: 'already-approved', text: '이미 확정된 요청입니다' };
   if (status === 403 && type === 'approver-ineligible') return { kind: 'approver-ineligible', text: '판정한 분은 두 번째 승인을 할 수 없습니다' };
-  if (status === 403 && type === 'rejection-not-allowed') return { kind: 'rejection-not-allowed', text: '판정 전 반려는 commander만 할 수 있습니다' };
+  if (status === 403 && type === 'rejection-not-allowed') return { kind: 'rejection-not-allowed', text: '판정 전 반려는 총괄 책임자만 할 수 있습니다' };
   // 판정·반려·일시정지·재개가 모두 이 이름으로 거절된다. 빈 값은 화면이 먼저 막는다(RV-06)
   if (status === 400 && type === 'invalid-body') return { kind: 'invalid-body', text: '적은 내용을 서버가 받지 않았습니다. 사유와 고른 값을 다시 확인해 주세요' };
   if (status === 503 && type === 'sale-stop-unavailable') return { kind: 'sale-stop-unavailable', text: '판매를 멈추지 못해 확정하지 않았습니다. 잠시 뒤 다시 시도해 주세요' };

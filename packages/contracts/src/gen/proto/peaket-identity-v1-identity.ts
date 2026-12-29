@@ -1613,6 +1613,10 @@ export const identityV1Identity: Record<string, unknown> = {
                       "requestType": "FindFanAccountRequest",
                       "responseType": "FindFanAccountResponse"
                     },
+                    "SearchFanAccounts": {
+                      "requestType": "SearchFanAccountsRequest",
+                      "responseType": "SearchFanAccountsResponse"
+                    },
                     "GetFanAccount": {
                       "requestType": "GetFanAccountRequest",
                       "responseType": "GetFanAccountResponse"
@@ -1698,6 +1702,35 @@ export const identityV1Identity: Record<string, unknown> = {
                   "fields": {
                     "member_code": {
                       "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "SearchFanAccountsRequest": {
+                  "fields": {
+                    "name": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "phone": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "email": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "limit": {
+                      "type": "int32",
+                      "id": 4
+                    }
+                  }
+                },
+                "SearchFanAccountsResponse": {
+                  "fields": {
+                    "accounts": {
+                      "rule": "repeated",
+                      "type": "FanAccountView",
                       "id": 1
                     }
                   }

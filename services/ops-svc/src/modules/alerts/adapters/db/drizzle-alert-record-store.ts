@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type Database } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
-import type { AlertRecord, AlertRecordInput, AlertRecordList, AlertRecordStore } from '../../domain/alert-record.js';
+import type { AlertRecord, AlertRecordHistory, AlertRecordInput, AlertRecordList, AlertRecordStore } from '../../domain/alert-record.js';
 import type { OpsAlertSeverity } from '../../domain/ops-alert.js';
 
 interface Row {
@@ -40,7 +40,7 @@ const toRecord = (r: Row): AlertRecord => ({
 });
 
 @Injectable()
-export class DrizzleAlertRecordStore implements AlertRecordStore, AlertRecordList {
+export class DrizzleAlertRecordStore implements AlertRecordStore, AlertRecordList, AlertRecordHistory {
   constructor(@Inject(DATABASE) private readonly database: Database) {}
 
   async upsertFiring(i: AlertRecordInput & { receivedAtMs: number }): Promise<{ inserted: boolean }> {
@@ -117,6 +117,21 @@ export class DrizzleAlertRecordStore implements AlertRecordStore, AlertRecordLis
           and (ends_at is null or ends_at >= ${new Date(q.resolvedSinceMs)}::timestamptz)
         order by (status = 'FIRING') desc, coalesce(ends_at, starts_at) desc, starts_at desc
         limit ${Math.max(0, Math.floor(q.limit))}`)
+    ).rows as unknown as Row[];
+    return rows.map(toRecord);
+  }
+
+  // FIRING 행은 ends_at이 비어 있다. 상태로 갈라 적어 두 갈래 모두 ops_alert_record_status_idx(status, ends_at, …)를 쓸 수 있게 한다
+  async overlapping(q: Parameters<AlertRecordHistory['overlapping']>[0]): Promise<readonly AlertRecord[]> {
+    const ofEvent = q.eventKey === undefined ? sql`` : sql`and (event_id is null or event_id = ${q.eventKey}::uuid)`;
+    const rows = (
+      await this.database.db.execute(sql`
+        select alert_id, severity, kind, event_id, journey, dependency, title, runbook_url, dashboard_url, explore_url, folded_under, starts_at, ends_at
+        from ops_alert_record
+        where starts_at < ${new Date(q.toMs)}::timestamptz
+          and (status = 'FIRING' or (status = 'RESOLVED' and ends_at > ${new Date(q.fromMs)}::timestamptz)) ${ofEvent}
+        order by starts_at, alert_id
+        limit ${q.limit}`)
     ).rows as unknown as Row[];
     return rows.map(toRecord);
   }

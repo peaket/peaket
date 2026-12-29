@@ -12,7 +12,6 @@ import {
   mapDeviceList,
   promoterLabel,
   relativeLastSeen,
-  sessionText,
   statusLabel,
   statusTone,
 } from './devices.ts';
@@ -76,10 +75,8 @@ test('SCR053_ 파트너·상태 필터', () => {
   assert.deepEqual(filterDevices(rows, { promoterId: 'p1', status: 'ACTIVE' }).map((d) => d.deviceId), ['a']);
 });
 
-test('SCR053_ 로그인 세션과 기기 키를 서버가 알려 주지 않으면 없다고 하지 않고 확인할 수 없다고 적는다', () => {
+test('SCR053_ 기기 키를 서버가 알려 주지 않으면 없다고 하지 않고 확인할 수 없다고 적는다', () => {
   const row = (over) => mapDeviceList({ items: [{ deviceId: 'a', status: 'ACTIVE', credentialType: 'DEVICE_KEY', ...over }] }).items[0];
-  assert.equal(sessionText(row({})), '확인할 수 없음');
-  assert.equal(sessionText(row({ status: 'REVOKED' })), '끝남');
   assert.equal(credentialText(row({})), '기기 키 · 등록했는지 확인할 수 없음');
   assert.equal(credentialText(row({ hasCredential: false })), '기기 키 · 아직 등록 전');
   assert.equal(credentialText(row({ hasCredential: true })), '기기 키 · 등록됨 · 만료 없음');

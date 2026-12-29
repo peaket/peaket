@@ -177,6 +177,8 @@ beforeAll(async () => {
   process.env.PEAKET_INTERNAL_GRPC_TOKEN = TOKEN;
   identityServer = await startFakeGrpc(identityV1Identity, 'peaket.identity.v1', 'FanAccountService', {
     FindFanAccount: (call: grpc.ServerUnaryCall<Record<string, unknown>, Record<string, unknown>>, cb: grpc.sendUnaryData<Record<string, unknown>>) => cb(null, call.request.member_code === 'PK7-42Q9' ? { found: true, account: accountView } : { found: false }),
+    SearchFanAccounts: (call: grpc.ServerUnaryCall<Record<string, unknown>, Record<string, unknown>>, cb: grpc.sendUnaryData<Record<string, unknown>>) =>
+      cb(null, call.request.phone === '01000005678' && call.request.name === '' && call.request.limit === 21 ? { accounts: [{ account_id: A, member_code: 'PK7-42Q9', nickname: '가온', status: 'ACTIVE', phone_masked: '****5678' }] } : { accounts: [] }),
     GetFanAccount: (call: grpc.ServerUnaryCall<Record<string, unknown>, Record<string, unknown>>, cb: grpc.sendUnaryData<Record<string, unknown>>) => cb(null, call.request.account_id === A ? { found: true, account: accountView } : call.request.account_id === '0194f065-0000-7000-8000-0000000000cc' ? { found: true, account: { ...accountView, account_id: '0194f065-0000-7000-8000-0000000000cc', status: 'DELETED', retention_ended: true } } : { found: false }),
     UnmaskFanAccount: (call: grpc.ServerUnaryCall<Record<string, unknown>, Record<string, unknown>>, cb: grpc.sendUnaryData<Record<string, unknown>>) => {
       if (call.request.account_id === '0194f065-0000-7000-8000-0000000000cc') return cb(null, { result: 'RETENTION_ENDED' });
@@ -258,6 +260,15 @@ describe('F-06-5 실제 원천 배선(가짜 gRPC·HTTP)', () => {
     expect(unmask.statusCode).toBe(200);
     expect(parse(unmask.payload).name).toBe('김테스트');
     expect(parse(unmask.payload).phone ?? null).toBeNull();
+  });
+
+  test('SCR-066 ② 이름·전화·이메일 찾기는 맞춘 값 하나와 21개까지를 identity gRPC로 묻고, 없는 가린 값은 null로 답한다', async () => {
+    const search = async (body: unknown) => {
+      const r = await svc.http.inject({ method: 'POST', url: '/v1/ops/fan-searches', headers: { ...as('cs_agent'), 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+      return [r.statusCode, parse(r.payload)];
+    };
+    expect(await search({ phone: '010-0000-5678' })).toEqual([200, { items: [{ accountId: A, memberCode: 'PK7-42Q9', nickname: '가온', status: 'ACTIVE', nameMasked: null, phoneMasked: '****5678', emailMasked: null }], hasMore: false }]);
+    expect(await search({ email: 'none@example.test' })).toEqual([200, { items: [], hasMore: false }]);
   });
 
   test('F-06-5 주문·티켓·양도·대기·건 목록이 실제 원천 어댑터를 거쳐 응답한다', async () => {

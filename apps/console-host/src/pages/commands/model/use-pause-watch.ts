@@ -19,6 +19,7 @@ export interface PauseWatchDeps {
 
 export interface OpenPause {
   commandId: string;
+  eventId: string | null;
   endsAtMs: number;
   isExpiring: boolean;
 }
@@ -31,7 +32,7 @@ export function usePauseWatch({ active, eventId, myAccountId, actions, run, noti
   /** 상세에서 연 연장 창 */
   const [manual, setManual] = useState<OpenPause | null>(null);
   const expiring = actions ? expiringPauseOf(active.lines, { nowMs: active.nowMs, eventId, myAccountId }) : null;
-  const prompt: OpenPause | null = expiring?.endsAtMs && keyOf(expiring) !== dismissed ? { commandId: expiring.commandId, endsAtMs: expiring.endsAtMs, isExpiring: true } : null;
+  const prompt: OpenPause | null = expiring?.endsAtMs && keyOf(expiring) !== dismissed ? { commandId: expiring.commandId, eventId: expiring.eventId ?? null, endsAtMs: expiring.endsAtMs, isExpiring: true } : null;
   const open = manual ?? prompt;
 
   useEffect(
@@ -39,7 +40,7 @@ export function usePauseWatch({ active, eventId, myAccountId, actions, run, noti
       onLive('command', (data) => {
         const { type, state, eventId: at } = (data ?? {}) as { type?: unknown; state?: unknown; eventId?: unknown };
         if (type !== 'ADMISSION_PAUSE' || state !== 'AUTO_EXPIRED' || (eventId !== null && at !== eventId)) return;
-        notify(`입장 일시정지가 끝나 입장이 다시 시작되었습니다(${kstDateTime(new Date().toISOString())})`);
+        notify(`대기열 들여보내기 멈춤이 끝나 다시 들여보내기 시작했습니다(${kstDateTime(new Date().toISOString())})`);
       }),
     [eventId, notify],
   );
@@ -51,7 +52,7 @@ export function usePauseWatch({ active, eventId, myAccountId, actions, run, noti
 
   return {
     open,
-    ask: (commandId: string, expiresAt: string) => setManual({ commandId, endsAtMs: Date.parse(expiresAt), isExpiring: false }),
+    ask: ({ commandId, eventId: at, expiresAt }: { commandId: string; eventId: string | null; expiresAt: string }) => setManual({ commandId, eventId: at, endsAtMs: Date.parse(expiresAt), isExpiring: false }),
     close,
     extend: (reason: string) => {
       if (open && actions) void run('extend', () => actions.extend(open.commandId, reason), close);

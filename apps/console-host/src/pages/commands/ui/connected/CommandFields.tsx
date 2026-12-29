@@ -4,8 +4,9 @@ import { BOT_LEVEL_LABELS, FEATURE_LABELS, LOG_SERVICE_LABELS, PG_LABELS, REASSE
 import { EventField } from '@/features/event-picker';
 import { noticeTemplatesQuery } from '@/shared/api/notice-templates-query';
 import { fromKstInput, toKstInput } from '@/shared/lib/kst-input';
-import type { BotLevel, CommandDraft, CommandScope, PgName, ReassessMode, ReleasePg } from '../../model/command-form';
+import { isTargetChosen, type BotLevel, type CommandDraft, type CommandScope, type PgName, type ReassessMode, type ReleasePg } from '../../model/command-form';
 import { lobbyTemplatesOf, lobbyTemplatesStateOf } from '../../model/lobby-templates';
+import { BlockRangeFields } from './BlockRangeFields';
 import { LobbyTemplatePicker } from './LobbyTemplatePicker';
 
 const HOUR_MS = 60 * 60_000;
@@ -14,17 +15,19 @@ const EXPIRY_CHOICES = [1, 6, 24] as const;
 export interface CommandFieldsProps {
   draft: CommandDraft;
   onChange(next: CommandDraft): void;
+  /** 대상 회차를 골랐다. 화면이 지켜보는 회차를 바꾸고, 작성 값은 그 회차를 따라온다(위 줄과 양식의 회차가 어긋나지 않게) */
+  onChooseEvent(eventId: string): void;
   /** 자동 제어가 알린 지금 목표(모르면 없음) */
   currentTarget?: number | undefined;
   /** 해제 갈래에서 결제사 흉내 서버(SIMULATOR)를 고를 수 있는가(local·ci 서버에 붙었을 때만, openapi Command.params 설명) */
   allowSimulator: boolean;
 }
 
-function SelectField({ label, value, options, placeholder, onChange }: { label: string; value: string; options: readonly (readonly [string, string])[]; placeholder?: string; onChange(value: string): void }) {
+function SelectField({ label, value, options, placeholder, isDisabled = false, onChange }: { label: string; value: string; options: readonly (readonly [string, string])[]; placeholder?: string; isDisabled?: boolean; onChange(value: string): void }) {
   return (
     <label className="field">
       <span className="label">{label}</span>
-      <select className="input" value={value} onChange={(e) => onChange(e.currentTarget.value)}>
+      <select className="input" value={value} disabled={isDisabled} onChange={(e) => onChange(e.currentTarget.value)}>
         {placeholder !== undefined ? <option value="">{placeholder}</option> : null}
         {options.map(([v, text]) => (
           <option key={v} value={v}>
@@ -39,19 +42,19 @@ function SelectField({ label, value, options, placeholder, onChange }: { label: 
 const pgOptions = (withSimulator: boolean) => Object.entries(PG_LABELS).filter(([pg]) => withSimulator || pg !== 'SIMULATOR');
 
 /** 한 회차에 걸지 전체 회차에 걸지 고른다 */
-function ScopeFields({ scope, eventId, onChange }: { scope: CommandScope; eventId: string; onChange(next: { scope: CommandScope } | { eventId: string }): void }) {
+function ScopeFields({ scope, eventId, onScope, onChooseEvent }: { scope: CommandScope; eventId: string; onScope(scope: CommandScope): void; onChooseEvent(eventId: string): void }) {
   return (
     <>
       <fieldset className="row wrap cmd-scope">
         <legend className="label">대상</legend>
         <label className="check-row">
-          <input className="rd" type="radio" name="cmd-scope" checked={scope === 'EVENT'} onChange={() => onChange({ scope: 'EVENT' })} /> 회차 하나
+          <input className="rd" type="radio" name="cmd-scope" checked={scope === 'EVENT'} onChange={() => onScope('EVENT')} /> 회차 하나
         </label>
         <label className="check-row">
-          <input className="rd" type="radio" name="cmd-scope" checked={scope === 'PLATFORM'} onChange={() => onChange({ scope: 'PLATFORM' })} /> 전체 회차
+          <input className="rd" type="radio" name="cmd-scope" checked={scope === 'PLATFORM'} onChange={() => onScope('PLATFORM')} /> 전체 회차
         </label>
       </fieldset>
-      {scope === 'EVENT' ? <EventField value={eventId} onChange={(id) => onChange({ eventId: id })} /> : null}
+      {scope === 'EVENT' ? <EventField value={eventId} onChange={onChooseEvent} /> : null}
     </>
   );
 }
@@ -74,19 +77,21 @@ function ExpiryField({ value, onChange }: { value: string; onChange(expiresAt: s
   );
 }
 
-function LobbyTemplateField({ value, onChange }: { value: string; onChange(templateId: string): void }) {
+function LobbyTemplateField({ value, isDisabled, onChange }: { value: string; isDisabled: boolean; onChange(templateId: string): void }) {
   const templates = useQuery({ ...noticeTemplatesQuery({ status: 'APPROVED' }), select: lobbyTemplatesOf });
-  return <LobbyTemplatePicker state={lobbyTemplatesStateOf(templates)} value={value} onChange={onChange} onRetry={() => void templates.refetch()} />;
+  return <LobbyTemplatePicker state={lobbyTemplatesStateOf(templates)} value={value} isDisabled={isDisabled} onChange={onChange} onRetry={() => void templates.refetch()} />;
 }
 
-export function CommandFields({ draft, onChange, currentTarget, allowSimulator }: CommandFieldsProps) {
+export function CommandFields({ draft, onChange, onChooseEvent, currentTarget, allowSimulator }: CommandFieldsProps) {
+  /** 어디에 걸지 정하기 전에는 다른 값을 고르지 못하게 한다 */
+  const isLocked = !isTargetChosen(draft);
   switch (draft.kind) {
     case 'ADMISSION_TARGET':
       return (
         <>
-          <EventField value={draft.eventId} onChange={(eventId) => onChange({ ...draft, eventId })} />
+          <EventField value={draft.eventId} onChange={onChooseEvent} />
           <label className="field">
-            <span className="label">새 동시 입장 목표(명)</span>
+            <span className="label">새 동시 예매 인원(명)</span>
             <input
               className="input"
               type="number"
@@ -95,6 +100,7 @@ export function CommandFields({ draft, onChange, currentTarget, allowSimulator }
               max={8000}
               step={1}
               aria-describedby="cmd-target-hint"
+              disabled={isLocked}
               value={Number.isFinite(draft.target) ? String(draft.target) : ''}
               onChange={(e) => onChange({ ...draft, target: e.currentTarget.value === '' ? Number.NaN : Number(e.currentTarget.value) })}
             />
@@ -107,29 +113,21 @@ export function CommandFields({ draft, onChange, currentTarget, allowSimulator }
     case 'ADMISSION_PAUSE':
       return (
         <>
-          <EventField value={draft.eventId} onChange={(eventId) => onChange({ ...draft, eventId })} />
+          <EventField value={draft.eventId} onChange={onChooseEvent} />
           <p className="hint">대기 순번은 그대로 두고 새로 들이는 것만 멈춥니다. 10분이 지나면 자동으로 다시 시작하고, 끝나기 1분 전에 연장할지 묻습니다.</p>
         </>
       );
     case 'KILL_SWITCH':
       return (
         <>
-          <ScopeFields scope={draft.scope} eventId={draft.eventId ?? ''} onChange={(next) => onChange({ ...draft, ...next })} />
+          <ScopeFields scope={draft.scope} eventId={draft.eventId ?? ''} onScope={(scope) => onChange({ ...draft, scope })} onChooseEvent={onChooseEvent} />
           <p className="hint">새 좌석 선점과 결제 접수가 막히고 입장도 멈춥니다. 처리 중인 결제는 끝까지 처리합니다. 되돌리기(판매 재개)는 2인 승인입니다.</p>
         </>
       );
     case 'BLOCK_ASN_IP':
       return (
         <>
-          <label className="field">
-            <span className="label">차단할 IP 대역(CIDR)</span>
-            <textarea className="input mono" rows={2} placeholder="예: 203.0.113.0/24" value={draft.cidrsText} onChange={(e) => onChange({ ...draft, cidrsText: e.currentTarget.value })} />
-          </label>
-          <label className="field">
-            <span className="label">차단할 통신망 번호(ASN)</span>
-            <input className="input mono" placeholder="예: 64500" value={draft.asnsText} onChange={(e) => onChange({ ...draft, asnsText: e.currentTarget.value })} />
-            <span className="hint">둘 중 하나만 적어도 됩니다. 여럿이면 쉼표나 줄바꿈으로 나눕니다. 통신망 번호나 넓은 대역(IPv4 /16, IPv6 /48보다 넓음)이 있으면 2인 승인입니다.</span>
-          </label>
+          <BlockRangeFields cidrsText={draft.cidrsText} asnsText={draft.asnsText} onChange={(next) => onChange({ ...draft, ...next })} />
           <ExpiryField value={draft.expiresAt} onChange={(expiresAt) => onChange({ ...draft, expiresAt })} />
         </>
       );
@@ -152,9 +150,10 @@ export function CommandFields({ draft, onChange, currentTarget, allowSimulator }
     case 'PG_FALLBACK':
       return (
         <>
-          <ScopeFields scope={draft.scope} eventId={draft.eventId ?? ''} onChange={(next) => onChange({ ...draft, ...next })} />
+          <ScopeFields scope={draft.scope} eventId={draft.eventId ?? ''} onScope={(scope) => onChange({ ...draft, scope })} onChooseEvent={onChooseEvent} />
           <SelectField
             label="보낼 결제사"
+            isDisabled={isLocked}
             value={draft.toPg ?? ''}
             placeholder="회차에 정해 둔 대체 결제사"
             options={pgOptions(false)}
@@ -178,20 +177,20 @@ export function CommandFields({ draft, onChange, currentTarget, allowSimulator }
               onChange(v ? { ...rest, pg: v as ReleasePg } : rest);
             }}
           />
-          <p className="hint">결제사 장애로 결제 서버가 스스로 멈춘 새 결제를 엽니다. 승인 대기 없이 다시 인증한 뒤 바로 보내고, 되돌리지 않습니다.</p>
+          <p className="hint">승인 대기 없이 다시 인증한 뒤 바로 보내고, 되돌리지 않습니다.</p>
         </>
       );
     case 'ENTRY_DEGRADED':
       return (
         <>
           <ExpiryField value={draft.expiresAt} onChange={(expiresAt) => onChange({ ...draft, expiresAt })} />
-          <p className="hint">전체 회차에 걸립니다. 대기열 서버를 거치지 않고 도착한 시각만 먼저 적어 두었다가, 풀린 뒤 그 차례대로 순번을 줍니다.</p>
+          <p className="hint">모든 공연에 걸립니다. 켜 둔 동안 들어온 사람은 순번이 최대 15초쯤 늦게 뜹니다. 화면이 알아서 다시 요청하므로 팬이 할 일은 없습니다.</p>
         </>
       );
     case 'STATE_DEGRADED':
       return (
         <>
-          <ScopeFields scope={draft.scope} eventId={draft.eventId ?? ''} onChange={(next) => onChange({ ...draft, ...next })} />
+          <ScopeFields scope={draft.scope} eventId={draft.eventId ?? ''} onScope={(scope) => onChange({ ...draft, scope })} onChooseEvent={onChooseEvent} />
           <p className="hint">기다리는 사람의 화면이 순번을 다시 묻는 간격을 두 배로 늘려 대기열 서버의 부담을 줄입니다.</p>
         </>
       );
@@ -202,8 +201,8 @@ export function CommandFields({ draft, onChange, currentTarget, allowSimulator }
     case 'LOBBY_BANNER':
       return (
         <>
-          <ScopeFields scope={draft.scope ?? 'EVENT'} eventId={draft.eventId} onChange={(next) => onChange({ ...draft, ...next })} />
-          <LobbyTemplateField value={draft.templateId} onChange={(templateId) => onChange({ ...draft, templateId })} />
+          <ScopeFields scope={draft.scope} eventId={draft.eventId} onScope={(scope) => onChange({ ...draft, scope })} onChooseEvent={onChooseEvent} />
+          <LobbyTemplateField value={draft.templateId} isDisabled={isLocked} onChange={(templateId) => onChange({ ...draft, templateId })} />
         </>
       );
     case 'LOG_LEVEL':
@@ -232,11 +231,12 @@ export function CommandFields({ draft, onChange, currentTarget, allowSimulator }
     case 'PG_ASSIGN':
       return (
         <>
-          <EventField value={draft.eventId} onChange={(eventId) => onChange({ ...draft, eventId })} />
+          <EventField value={draft.eventId} onChange={onChooseEvent} />
           <div className="cmd-columns">
-            <SelectField label="기본 결제사" value={draft.primaryPg} options={pgOptions(false)} onChange={(v) => onChange({ ...draft, primaryPg: v as PgName })} />
+            <SelectField label="기본 결제사" isDisabled={isLocked} value={draft.primaryPg} options={pgOptions(false)} onChange={(v) => onChange({ ...draft, primaryPg: v as PgName })} />
             <SelectField
               label="대체 결제사(선택)"
+              isDisabled={isLocked}
               value={draft.fallbackPg ?? ''}
               placeholder="없음"
               options={pgOptions(false)}

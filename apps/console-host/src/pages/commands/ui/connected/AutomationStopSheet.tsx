@@ -30,7 +30,7 @@ export function AutomationStopSheet({ busy, error, onConfirm, onClose }: Automat
         </div>
         <label className="field" htmlFor="stop-reason">
           <span className="label">사유(필수)</span>
-          <textarea id="stop-reason" className="input" rows={3} maxLength={2000} value={reason} onChange={(e) => setReason(e.currentTarget.value)} autoFocus />
+          <textarea id="stop-reason" className="textarea" rows={3} maxLength={2000} value={reason} onChange={(e) => setReason(e.currentTarget.value)} autoFocus />
         </label>
         <p className="hint">
           누르면 비밀번호와 인증 앱 코드로 다시 인증하고, 등록한 패스키로 한 번 더 확인합니다. 실행 뒤 48시간 안에 쓰는 사후 검토 보고서는 태블릿이나 데스크톱에서 씁니다.

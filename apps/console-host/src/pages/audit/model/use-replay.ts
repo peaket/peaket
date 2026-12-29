@@ -1,6 +1,5 @@
 // SCR-031 인시던트 리플레이의 재생 시계(d5 §7.4). 화면 안에서만 흐르고 요청을 보내지 않는다.
 import { useEffect, useState } from 'react';
-import type { ReplayEvent } from './audit';
 
 const REPLAY_TICK_MS = 250;
 const MINUTE = 60;
@@ -23,13 +22,11 @@ export function defaultSpeedOf(spanMs: number): number {
   return (REPLAY_SPEEDS.find(({ speed }) => spanMs / speed <= COMFORTABLE_MS) ?? REPLAY_SPEEDS.at(-1)!).speed;
 }
 
-/** 처음 위치는 지금이다(플레이어가 마지막 사건으로 잘라 보인다) */
-export function useReplay(timeline: readonly ReplayEvent[]) {
+/** 처음 위치는 지금이다(플레이어가 축의 끝으로 잘라 보인다). 사건이 없으면 두 값 모두 0이다 */
+export function useReplay({ startMs, endMs }: { startMs: number; endMs: number }) {
   const [isPlaying, setPlaying] = useState(false);
   const [positionMs, setPositionMs] = useState(() => Date.now());
   const [chosenSpeed, setChosenSpeed] = useState<number | null>(null);
-  const startMs = timeline[0]?.atMs ?? 0;
-  const endMs = timeline.at(-1)?.atMs ?? 0;
   const speed = chosenSpeed ?? defaultSpeedOf(endMs - startMs);
 
   useEffect(() => {

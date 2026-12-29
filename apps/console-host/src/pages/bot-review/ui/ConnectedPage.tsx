@@ -43,10 +43,10 @@ export function ConnectedPage() {
   };
 
   if (isOtherRole) {
-    return <NoAccess title={TITLE} role={chosen} who="CS 담당자(cs_agent·cs_lead)" />;
+    return <NoAccess title={TITLE} role={chosen} who="CS 담당자·CS 책임자" />;
   }
   if (load.kind === 'no-access') {
-    return <NoAccess title={TITLE} role={chosen ?? 'viewer'} who="CS 담당자(cs_agent·cs_lead)" />;
+    return <NoAccess title={TITLE} role={chosen ?? 'viewer'} who="CS 담당자·CS 책임자" />;
   }
 
   return (
@@ -56,22 +56,25 @@ export function ConnectedPage() {
           <h1>{TITLE}</h1>
           <p className="t-sm muted">{reviewKindIntro(reviewKind)}</p>
         </div>
-        <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
-          {REVIEW_KINDS.map((kind) => (
-            <button
-              key={kind}
-              type="button"
-              className={reviewKind === kind ? 'btn btn-primary btn-sm' : 'btn btn-outline btn-sm'}
-              aria-pressed={reviewKind === kind}
-              onClick={() => changeKind(kind)}
-            >
-              {reviewKindLabel(kind)}
+        {/* 표본 종류는 회차마다 값이 다르다. 회차를 고른 뒤에만 고르게 한다 */}
+        {eventId ? (
+          <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+            {REVIEW_KINDS.map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                className={reviewKind === kind ? 'btn btn-primary btn-sm' : 'btn btn-outline btn-sm'}
+                aria-pressed={reviewKind === kind}
+                onClick={() => changeKind(kind)}
+              >
+                {reviewKindLabel(kind)}
+              </button>
+            ))}
+            <button className="btn btn-outline" type="button" onClick={() => void refresh()} disabled={judgement.isBusy}>
+              <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
             </button>
-          ))}
-          <button className="btn btn-outline" type="button" onClick={() => void refresh()} disabled={judgement.isBusy || eventId === ''}>
-            <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
-          </button>
-        </div>
+          </div>
+        ) : null}
       </div>
 
       {eventId ? (
@@ -80,7 +83,7 @@ export function ConnectedPage() {
         </div>
       ) : null}
 
-      <LoadNotice load={load} onRetry={() => void refresh()} onChooseEvent={chooseEvent} />
+      <LoadNotice load={load} onRetry={() => void refresh()} />
 
       {progress ? <ReviewProgressPanel progress={progress} /> : null}
 

@@ -1,5 +1,6 @@
 // 공연 그림 한 장: 그림, 조치 기록, 내리기·되돌리기. 비공개 자리의 그림은 눌러야 보인다(유해할 수 있고, 열람을 기록한다).
 import { useId, useState } from 'react';
+import { ImageViewer } from '@/features/image-viewer';
 import { StaffName } from '@/features/staff-name';
 import { kstDateTime } from '@/shared/lib/kst';
 import { openHiddenImage, type ImageAction, type OpsImage } from '../model/image-queries';
@@ -44,9 +45,19 @@ function HiddenImage({ image }: { image: OpsImage }) {
   );
 }
 
-const Picture = ({ image, src }: { image: OpsImage; src: string }) => (
-  <img src={src} alt={`${imageName(image)}: ${image.alt}`} loading="lazy" style={{ display: 'block', width: '100%', maxHeight: 420, objectFit: 'contain', borderRadius: 8, background: 'var(--muted)' }} />
-);
+/** 누르면 크게 본다. enlarged가 없으면(비공개 자리의 그림) 지금 그림을 그대로 키운다 */
+function Picture({ image, src, enlarged = src }: { image: OpsImage; src: string; enlarged?: string }) {
+  const [isLarge, setLarge] = useState(false);
+  const alt = `${imageName(image)}: ${image.alt}`;
+  return (
+    <>
+      <button className="image-open" type="button" aria-label={`${imageName(image)} 크게 보기`} onClick={() => setLarge(true)}>
+        <img src={src} alt={alt} loading="lazy" style={{ display: 'block', width: '100%', maxHeight: 420, objectFit: 'contain', borderRadius: 8, background: 'var(--muted)' }} />
+      </button>
+      {isLarge ? <ImageViewer src={enlarged} alt={alt} title={imageName(image)} onClose={() => setLarge(false)} /> : null}
+    </>
+  );
+}
 
 export function ImageCard({ image, writable, busy, onAct }: { image: OpsImage; writable: boolean; busy: boolean; onAct: (action: ImageAction) => void }) {
   const headingId = useId();
@@ -60,7 +71,7 @@ export function ImageCard({ image, writable, busy, onAct }: { image: OpsImage; w
         </h3>
         {isDown ? <span className="badge badge-danger">내려감</span> : image.hidden ? <span className="badge badge-warning">비공개</span> : <span className="badge badge-success">공개</span>}
       </div>
-      {image.hidden ? <HiddenImage image={image} /> : image.preview ? <Picture image={image} src={image.preview} /> : null}
+      {image.hidden ? <HiddenImage image={image} /> : image.preview ? <Picture image={image} src={image.preview} enlarged={image.enlarged ?? undefined} /> : null}
       <p className="t-xs muted">대체 글: {image.alt}</p>
       {image.hidden && !isDown ? <p className="t-sm">법적 요청으로 판매를 중지한 공연이라 그림도 공개하지 않습니다. 다시 팔면 공개됩니다.</p> : null}
       {!image.hidden && isDown ? <p className="t-sm">화면에서는 빠졌지만 그림 파일을 아직 비공개 자리로 옮기지 못했습니다. 날마다 도는 정비가 다시 옮깁니다.</p> : null}

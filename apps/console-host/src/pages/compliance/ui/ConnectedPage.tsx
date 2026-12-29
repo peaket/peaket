@@ -13,6 +13,7 @@ import { opsApiAvailable } from '@/shared/api';
 import { useOpsSession } from '@/shared/api/session-query';
 import { isDemoBuild } from '@/shared/lib/demo-build';
 import { useLayout } from '@/shared/lib/layout';
+import { ScreenGuide } from '@/shared/ui/ScreenGuide';
 import { accessReviewActionsOf } from '../model/access-review-actions';
 import { ruleLabel } from '../model/access-summary';
 import { actionAvailability, canReadTab, complianceProblemMessage, openedTab, tabHref, TABS, visibleTabs, type ComplianceTab } from '../model/compliance';
@@ -40,10 +41,10 @@ const ROLES = ['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'];
 const REAUTH_DESCRIPTION = '추출 요청과 승인은 비밀번호·인증 앱 코드에 더해 등록한 패스키로 다시 확인합니다. 인증한 결과는 이 요청 하나에만 씁니다.';
 /** 볼 수 없는 탭의 주소로 들어왔을 때의 까닭 */
 const TAB_DENIED: Readonly<Record<ComplianceTab, string>> = {
-  requests: '통보·자료 요청은 operator·commander와 CS만 봅니다.',
+  requests: '통보·자료 요청은 운영자·총괄 책임자와 CS만 봅니다.',
   incidents: '보안 사고를 볼 권한이 없습니다.',
-  'access-reviews': '접속기록 점검은 commander만 볼 수 있습니다.',
-  holds: '보전 표시는 operator·commander와 CS만 봅니다.',
+  'access-reviews': '접속기록 점검은 총괄 책임자만 볼 수 있습니다.',
+  holds: '보전 표시는 운영자·총괄 책임자와 CS만 봅니다.',
 };
 
 /** 세션을 읽기 전에는 null. 모르는 역할은 가장 좁은 viewer로 본다 */
@@ -190,6 +191,17 @@ export function ConnectedPage() {
           ) : null}
         </div>
       </div>
+      <ScreenGuide
+        title="탭마다 무엇을 하나요?"
+        intro="기관이 공문으로 요청한 일과 법으로 정한 신고를 기한 안에 처리하고 기록하는 곳입니다. 공문은 저절로 들어오지 않으므로 받은 사람이 직접 등록합니다."
+        steps={[
+          { title: '통보', text: '신고기관이나 경찰이 불법 게시물을 가려 달라고 한 것입니다. 공문을 등록하고 [노출 차단]을 누르면 그 게시물이 팬에게 보이지 않고, 조치 결과서가 만들어집니다. 철회되면 다시 보입니다.' },
+          { title: '자료 요청', text: '수사기관이 예매 내역이나 접속기록을 달라고 한 것입니다. 등록 → 추출 요청 → 다른 총괄 책임자의 승인 → 자료 만들기 순서이고, 기관에 전달하는 일은 사람이 직접 한 뒤 전달했다고 기록합니다.' },
+          { title: '보안 사고', text: '개인정보 유출이나 큰 장애를 등록하면 법으로 정한 신고 기한을 셉니다. 신고와 통지는 사람이 하고 여기에 기록합니다.' },
+          { title: '접속기록 점검', text: '직원이 개인정보를 지나치게 많이 봤는지 하루 한 번 찾아 줍니다. 총괄 책임자가 까닭을 확인하고 끝냅니다.' },
+          { title: '보전 표시', text: '분쟁이나 수사 중인 기록을 보관 기한이 지나도 지우지 않게 붙이는 표시입니다. 영구 보관이 아니라, 두 사람이 표시를 풀면 기한이 지난 기록은 다음 정리 때 지워집니다. 1년마다 아직 필요한지 알립니다.' },
+        ]}
+      />
 
       {role === null ? null : (
         <div className="tabs" role="tablist" aria-label="법정 조치 탭">

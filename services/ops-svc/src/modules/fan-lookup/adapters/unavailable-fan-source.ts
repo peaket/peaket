@@ -1,6 +1,6 @@
 // 운영에서 원천 계약이 아직 없는 칸의 어댑터(F-06-5 계획 §4).
 // 0건이나 대역 값으로 답하지 않는다. 부를 수 없다는 사실을 503으로 알려 화면이 '다시 시도'를 보이게 한다.
-import type { FanCase, FanOrder, FanPage, FanQueueEntry, FanTicket, FanTransfer } from '../domain/fan-lookup.js';
+import type { FanCase, FanOrder, FanPage, FanQueueEntry, FanSearchHit, FanSearchTerm, FanTicket, FanTransfer } from '../domain/fan-lookup.js';
 import type { FanAccountRecord, FanAccountSource, FanCaseSource, FanLookupInput, FanOrderSource, FanQueueSource, FanRefundSource, FanTicketSource, FanTransferSource, PageQuery } from '../domain/ports.js';
 
 export class FanSourceUnavailable extends Error {
@@ -16,6 +16,9 @@ const fail = (what: string): never => {
 
 class UnavailableAccounts implements FanAccountSource {
   async find(_input: FanLookupInput): Promise<undefined> {
+    return fail('팬 계정');
+  }
+  async search(_term: FanSearchTerm, _limit: number): Promise<readonly FanSearchHit[]> {
     return fail('팬 계정');
   }
   async detail(_accountId: string): Promise<FanAccountRecord | undefined> {

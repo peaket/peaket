@@ -4,7 +4,7 @@ import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { identityV1Identity } from '@peaket/contracts/proto';
 import { createGrpcClient, type GrpcLbProfile } from '@peaket/platform';
-import type { FanDetail, FanStatus, FanSummary, UnmaskField } from '../domain/fan-lookup.js';
+import type { FanDetail, FanSearchHit, FanSearchTerm, FanStatus, FanSummary, UnmaskField } from '../domain/fan-lookup.js';
 import type { FanUnmaskResult } from '../domain/ports.js';
 
 const PROTO_LOAD_OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
@@ -33,6 +33,7 @@ export interface IdentityFanBase {
 
 export interface IdentityFans {
   find(memberCode: string): Promise<FanSummary | undefined>;
+  search(term: FanSearchTerm, limit: number): Promise<readonly FanSearchHit[]>;
   detail(accountId: string): Promise<IdentityFanBase | undefined>;
   unmask(accountId: string, fields: readonly UnmaskField[]): Promise<FanUnmaskResult>;
 }
@@ -47,6 +48,25 @@ function summaryOf(v: unknown): FanSummary | undefined {
     nickname: typeof a.nickname === 'string' ? a.nickname : '',
     status: statusOf(a.status),
     mergedIntoAccountId: typeof a.merged_into_account_id === 'string' && a.merged_into_account_id !== '' ? a.merged_into_account_id : null,
+  };
+}
+
+/** 없는 값은 gRPC에서 빈 글자로 온다 */
+const maskedOf = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+
+function hitOf(v: unknown): FanSearchHit | undefined {
+  const summary = summaryOf(v);
+  if (!summary) return undefined;
+  const { accountId, memberCode, nickname, status } = summary;
+  const a = v as Record<string, unknown>;
+  return {
+    accountId,
+    memberCode,
+    nickname,
+    status,
+    nameMasked: maskedOf(a.name_masked),
+    phoneMasked: maskedOf(a.phone_masked),
+    emailMasked: maskedOf(a.email_masked),
   };
 }
 
@@ -110,7 +130,7 @@ export class GrpcIdentityFans implements IdentityFans {
     }) as unknown as grpc.Client & Record<string, Unary>;
   }
 
-  #call<T>(method: 'FindFanAccount' | 'GetFanAccount' | 'UnmaskFanAccount', req: object, answer: (v: Reply) => T): Promise<T> {
+  #call<T>(method: 'FindFanAccount' | 'SearchFanAccounts' | 'GetFanAccount' | 'UnmaskFanAccount', req: object, answer: (v: Reply) => T): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       this.#client[method](req, new grpc.Metadata(), { deadline: Date.now() + DEADLINE_MS }, (e, v) => {
         if (e) reject(e);
@@ -122,6 +142,11 @@ export class GrpcIdentityFans implements IdentityFans {
   async find(memberCode: string): Promise<FanSummary | undefined> {
     const r = await this.#call('FindFanAccount', { member_code: memberCode }, (v) => v);
     return r.found === true ? summaryOf(r.account) : undefined;
+  }
+
+  async search(term: FanSearchTerm, limit: number): Promise<readonly FanSearchHit[]> {
+    const r = await this.#call('SearchFanAccounts', { [term.by]: term.value, limit }, (v) => v);
+    return (Array.isArray(r.accounts) ? r.accounts : []).flatMap((a) => hitOf(a) ?? []);
   }
 
   async detail(accountId: string): Promise<IdentityFanBase | undefined> {

@@ -29,6 +29,11 @@ export type OpsProductionImagesImagesItem = {
      * @nullable
      */
   preview: string | null;
+  /**
+     * 크게 볼 때 쓰는 가장 큰 그림의 공개 주소. 내렸거나 비공개 자리에 있으면 null
+     * @nullable
+     */
+  enlarged: string | null;
   /** 이 그림의 조치 기록. 새것부터 */
   takedowns: OpsProductionImagesImagesItemTakedownsItem[];
 };

@@ -98,7 +98,7 @@ export function InviteDialog({ actorRole, promoters, desk, onClose, onInvited }:
             ) : null}
           </select>
           <span className="hint">
-            초대로는 commander 역할을 주지 않습니다. commander는 다른 역할로 초대해 활성화한 뒤 역할 변경과 다른 commander의 승인(2인)으로 줍니다.
+            초대로는 총괄 책임자 역할을 주지 않습니다. 총괄 책임자는 다른 역할로 초대해 활성화한 뒤 역할 변경과 다른 총괄 책임자의 승인(2인)으로 줍니다.
           </span>
         </label>
         {needsPartner ? <PromoterField promoters={promoters} value={promoterId} onChange={setPromoterId} /> : null}

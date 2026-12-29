@@ -47,7 +47,7 @@ test('SCR-046 ⑩ 줄은 종류·상태·금액·요청자를 이름으로 보�
   assert.deepEqual(s.rows(), ['/cs/approvals/ap-2', '/cs/approvals/ap-1']);
   const selected = s.all((n) => n.tag === 'a' && n.getAttribute('aria-current') === 'page');
   assert.deepEqual(selected.map((n) => n.getAttribute('href')), ['/cs/approvals/ap-1']);
-  for (const text of ['시스템 잘못 환불', '승인 대기', '10,000원', '다은(cs_agent)', '중복 결제', '12/31(목) 10:00 KST']) assert.ok(s.text().includes(text), text);
+  for (const text of ['시스템 잘못 환불', '승인 대기', '10,000원', '다은(CS 담당자)', '중복 결제', '12/31(목) 10:00 KST']) assert.ok(s.text().includes(text), text);
   assert.doesNotMatch(s.text(), /ap-1|DUPLICATE_PAYMENT|2026-12-31T/);
   assert.equal(s.all((n) => n.tag === 'main').length, 0, '셸의 main 안에 main을 또 두지 않는다');
 });
@@ -144,13 +144,13 @@ test('SCR-046 ⑫ commander 역할 변경은 누구를 어떤 역할로 바꾸�
   await t.test('승인자', async (t1) => {
     const s = await openDesk(t1, '/cs/approvals/ap-1', { role: 'commander', [`GET ${LIST}/ap-1`]: ok(approval(1, change)) });
     await s.until(() => s.text().includes('도윤'), '대상 이름');
-    assert.ok(s.text().includes('commander 권한을 거두고 operator로 바꿉니다'));
+    assert.ok(s.text().includes('총괄 책임자 권한을 거두고 운영자로 바꿉니다'));
     assert.equal(s.button('승인').props.disabled, false);
   });
   await t.test('요청자', async (t1) => {
     const mine = approval(1, { ...change, requestedRole: 'commander', canApprove: false, requestedBy: { adminAccountId: 'admin-1', displayName: '수진', role: 'commander' } });
     const s = await openDesk(t1, '/cs/approvals/ap-1', { role: 'commander', [`GET ${LIST}/ap-1`]: ok(mine) });
-    assert.ok(s.text().includes('commander 권한을 줍니다'));
+    assert.ok(s.text().includes('총괄 책임자 권한을 줍니다'));
     assert.deepEqual([s.button('승인').props.disabled, s.buttons(/철회|^반려/).length], [true, 0]);
     assert.match(s.described(s.button('승인')), /이 종류는 요청을 거둘 수 없으니/);
   });

@@ -83,7 +83,7 @@ export function DecisionActions({ detail, draft, staleIssue, desk }: DecisionAct
             <p className="t-sm" id="sr-reject-d">사유는 파트너 화면과 감사 기록에 남습니다. 무엇을 고쳐야 하는지 1,000자까지 적어 주세요.</p>
             <div className="field">
               <label className="label" htmlFor="sr-reject-reason">반려 사유 <span className="opt">(필수)</span></label>
-              <textarea className={`input${problem ? ' is-error' : ''}`} id="sr-reject-reason" maxLength={1000} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} />
+              <textarea className={`textarea${problem ? ' is-error' : ''}`} id="sr-reject-reason" maxLength={1000} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} />
               {problem ? <span className="error-msg" role="alert">{problem}</span> : null}
             </div>
             <div className="dialog-actions">

@@ -1,5 +1,6 @@
 // SCR-031 감사 로그·인시던트 리플레이 연결 화면(/audit, d5 §7.4, F-03-7).
 // - 감사 행의 원천은 명령 원장(GET /v1/ops/commands)이다. 감사 원장 행 조회 경로는 아직 계약에 없다(계획 1-1, 남은 위험 1).
+// - 인시던트 리플레이는 그 명령과 지난 경보(GET /v1/ops/alert-records), 공개 체크포인트를 한 시간축에 놓는다(control-tower §7).
 // - 체인은 공개 체크포인트 목록·검증(GET /v1/ops/audit-checkpoints*)으로, 내보내기는 commander의 검증 묶음 경로로만 한다.
 // - 역할은 서버 세션(GET /v1/ops/auth/sessions/me)에서 읽고, viewer와 CS는 상세를 부르지 않는다.
 // 이 파일은 읽은 것과 부품을 잇기만 한다. 거르기·고른 기록·재생은 탭을 다녀와도 남아야 해서 탭 바깥인 여기서 든다.
@@ -11,9 +12,11 @@ import { failureOf } from '@/shared/api/ops-read';
 import { useOpsSession } from '@/shared/api/session-query';
 import { countText } from '@/shared/lib/count';
 import { useLayout } from '@/shared/lib/layout';
-import { auditDetailOf, bundleChoiceOf, exportBlockOf, replayTimelineOf } from '../model/audit';
+import { auditDetailOf, bundleChoiceOf, exportBlockOf } from '../model/audit';
 import { auditRowsIn, INITIAL_FILTER, isPeriodPartial, periodStartOf } from '../model/audit-filter';
 import { auditCommandQuery } from '../model/audit-queries';
+import { replaySceneOf } from '../model/replay';
+import { useAlertHistory } from '../model/use-alert-history';
 import { useAuditRead } from '../model/use-audit-read';
 import { useBundleExport } from '../model/use-bundle-export';
 import { useReplay } from '../model/use-replay';
@@ -23,6 +26,7 @@ import { AuditTable } from './connected/AuditTable';
 import { ChainBanner } from './connected/ChainBanner';
 import { DownloadRecordsPanel } from './connected/DownloadRecordsPanel';
 import { ExportBundleDialog } from './connected/ExportBundleDialog';
+import { ReplayNotice } from './connected/ReplayNotice';
 import { ReplayPlayer } from './connected/ReplayPlayer';
 
 const TABS = [
@@ -36,10 +40,14 @@ export function ConnectedPage() {
   const signedRole = session?.kind === 'session' ? session.session.role : null;
   const role = signedRole === 'commander' || signedRole === 'operator' ? signedRole : 'viewer';
   const canDetail = role !== 'viewer';
+  /** 명단 다운로드 기록은 상세와 같은 두 역할, 지난 경보는 CS를 뺀 관제 역할이 읽는다. 세션을 받는 중이면 null이다 */
+  const canReadDownloads = session === null ? null : canDetail;
+  const canReadAlerts = session === null ? null : canDetail || signedRole === 'viewer';
   const eventId = useSelectedEvent('audit');
   /** 고른 회차의 기록만 볼지. 전체에 건 명령(자동화 정지 등)은 회차가 없어 모두 보기에서만 나온다 */
   const [isEventOnly, setEventOnly] = useState(true);
-  const read = useAuditRead(isEventOnly ? eventId : null);
+  const scopedEventId = isEventOnly ? eventId : null;
+  const read = useAuditRead(scopedEventId);
 
   const [tab, setTab] = useState<(typeof TABS)[number]['key']>('log');
   const [filter, setFilter] = useState(INITIAL_FILTER);
@@ -55,8 +63,21 @@ export function ConnectedPage() {
 
   const startMs = periodStartOf(filter, read.readAtMs);
   const filtered = useMemo(() => auditRowsIn(read.rows, filter, read.readAtMs), [read.rows, filter, read.readAtMs]);
-  const timeline = useMemo(() => replayTimelineOf(filtered, read.checkpoints, startMs), [filtered, read.checkpoints, startMs]);
-  const replay = useReplay(timeline);
+  const history = useAlertHistory({ eventId: scopedEventId, period: filter.period, canRead: canReadAlerts });
+  const scene = useMemo(
+    () =>
+      replaySceneOf({
+        rows: filtered,
+        heldRows: auditRowsIn(read.rows, { ...filter, period: 'all' }, read.readAtMs),
+        checkpoints: read.checkpoints,
+        alerts: history.alerts,
+        fromMs: startMs,
+        nowMs: read.readAtMs,
+      }),
+    [filtered, read.rows, read.checkpoints, read.readAtMs, filter, history.alerts, startMs],
+  );
+  const replay = useReplay(scene);
+  const isPartial = read.hasRows && isPeriodPartial(read.rows, read.hasMore, startMs);
 
   const bundleChoice = bundleChoiceOf(detail, recordSeq);
   const exportBlock = exportBlockOf({ role, layout });
@@ -64,6 +85,7 @@ export function ConnectedPage() {
 
   const reload = () => {
     void read.reload();
+    if (canReadAlerts) history.reload();
     if (canDetail && selectedId !== null) void detailRead.refetch();
   };
 
@@ -85,7 +107,7 @@ export function ConnectedPage() {
       <div className="page-head">
         <div className="col" style={{ gap: 4 }}>
           <h1>감사 로그·인시던트 리플레이</h1>
-          <p className="t-sm muted">누가 어떤 운영 명령을 왜 냈고 어떻게 끝났는지 봅니다. 기록은 고칠 수 없고, 고친 흔적은 감사 체인 검증에서 드러납니다.</p>
+          <p className="t-sm muted">누가 어떤 운영 명령을 왜 냈고 어떻게 끝났는지 보고, 사고가 났던 때를 시간 순서대로 다시 돌려 봅니다. 기록은 고칠 수 없고, 고친 흔적은 감사 체인 검증에서 드러납니다.</p>
         </div>
         <button className="btn btn-outline" type="button" onClick={reload} disabled={read.isRefreshing}>
           <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
@@ -126,7 +148,7 @@ export function ConnectedPage() {
       </div>
 
       {tab === 'downloads' ? (
-        <DownloadRecordsPanel />
+        <DownloadRecordsPanel canRead={canReadDownloads} eventId={eventId} isEventOnly={isEventOnly} onEventOnly={setEventOnly} isPhone={layout === 'phone'} />
       ) : (
         <div className="col" style={{ gap: 16 }}>
           <div className={`audit-layout${isWide && isDetailShown ? ' has-detail' : ''}`}>
@@ -146,7 +168,7 @@ export function ConnectedPage() {
                     </p>
                   ) : null}
                   {read.hasRows ? <AuditTable rows={filtered} selectedId={selectedId} onSelect={selectCommand} isPhone={layout === 'phone'} /> : null}
-                  {read.hasRows && isPeriodPartial(read.rows, read.hasMore, startMs) ? (
+                  {isPartial ? (
                     <div className="row wrap" style={{ gap: 8 }}>
                       <button className="btn btn-outline btn-sm" type="button" disabled={read.isLoadingMore} onClick={read.loadMore}>
                         {read.isLoadingMore ? '불러오는 중…' : '더 오래된 기록 보기'}
@@ -179,8 +201,9 @@ export function ConnectedPage() {
             ) : null}
           </div>
           <ReplayPlayer
-            timeline={timeline}
+            scene={scene}
             known={read.hasRows}
+            notice={<ReplayNotice history={history} period={filter.period} isPartial={isPartial} isAllEvents={scopedEventId === null} />}
             layout={layout}
             positionMs={replay.positionMs}
             playing={replay.isPlaying}

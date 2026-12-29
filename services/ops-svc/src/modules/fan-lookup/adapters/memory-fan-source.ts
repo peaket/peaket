@@ -14,13 +14,15 @@ import {
   type FanOrderKind,
   type FanPage,
   type FanQueueEntry,
+  type FanSearchHit,
+  type FanSearchTerm,
   type FanStatus,
   type FanSummary,
   type FanTicket,
   type FanTransfer,
   type FanTransferDirection,
 } from '../domain/fan-lookup.js';
-import type { FanAccessEntry, FanAccessLog, FanAccountRecord, FanAccountSource, FanCaseSource, FanLookupInput, FanOrderSource, FanQueueSource, FanRefundSource, FanTicketSource, FanTransferSource, PageQuery } from '../domain/ports.js';
+import type { FanAccessEntry, FanAccessLog, FanAccountRecord, FanAccountSource, FanCaseSource, FanLookupInput, FanOrderSource, FanQueueSource, FanRefundSource, FanSearchAccessEntry, FanTicketSource, FanTransferSource, PageQuery } from '../domain/ports.js';
 
 export interface FanSeedOrder {
   orderId: string;
@@ -114,11 +116,17 @@ const NEVER_SHOWN_KINDS: ReadonlySet<string> = new Set(['APPEAL', 'FRAUD_OBJECTI
 
 export class MemoryFanAccessLog implements FanAccessLog {
   readonly entries: FanAccessEntry[] = [];
+  readonly searches: FanSearchAccessEntry[] = [];
   fail = false;
 
   async record(entry: FanAccessEntry): Promise<void> {
     if (this.fail) throw new Error('access log unavailable');
     this.entries.push({ ...entry, fields: [...entry.fields] });
+  }
+
+  async recordSearch(entry: FanSearchAccessEntry): Promise<void> {
+    if (this.fail) throw new Error('access log unavailable');
+    this.searches.push({ ...entry });
   }
 }
 
@@ -142,6 +150,14 @@ export class MemoryFanLookupSource implements FanAccountSource, FanRefundSource 
       return false;
     });
     return found ? summaryOf(found) : undefined;
+  }
+
+  async search(term: FanSearchTerm, limit: number): Promise<readonly FanSearchHit[]> {
+    return [...this.#accounts.values()]
+      .filter((a) => !a.retentionEnded && storedKeyOf(a, term.by) === term.value)
+      .sort((a, b) => (a.accountId < b.accountId ? -1 : 1))
+      .slice(0, limit)
+      .map(hitOf);
   }
 
   async detail(accountId: string): Promise<FanAccountRecord | undefined> {
@@ -241,6 +257,23 @@ function summaryOf(s: FanSeed): FanSummary {
     status: s.status,
     mergedIntoAccountId: s.mergedIntoAccountId ?? null,
   };
+}
+
+/** 저장 값을 찾는 값(searchTermOf)과 같은 꼴로 맞춘다. identity-svc의 찾기 식과 같은 규칙이다 */
+function storedKeyOf(s: FanSeed, by: FanSearchTerm['by']): string | undefined {
+  switch (by) {
+    case 'name':
+      return s.name?.trim().normalize('NFC');
+    case 'phone':
+      return s.phone?.replace(/[^0-9]/g, '');
+    case 'email':
+      return s.email?.toLowerCase();
+  }
+}
+
+function hitOf(s: FanSeed): FanSearchHit {
+  const { accountId, memberCode, nickname, status, nameMasked, phoneMasked, emailMasked } = detailOf(s);
+  return { accountId, memberCode, nickname, status, nameMasked, phoneMasked, emailMasked };
 }
 
 function detailOf(s: FanSeed): FanDetail {

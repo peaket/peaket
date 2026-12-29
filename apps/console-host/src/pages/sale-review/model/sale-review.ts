@@ -534,7 +534,7 @@ export function saleSuspensionProblem(e: unknown): { kind: SaleReviewProblemKind
   const p = (typeof e === 'object' && e !== null ? e : {}) as ProblemLike;
   if (p.status === 403) {
     if (p.type === 'reauth-required') return { kind: 'forbidden', message: '다시 인증이 필요합니다. 비밀번호와 인증 앱 코드로 다시 인증해 주세요.', reload: false };
-    return { kind: 'forbidden', message: '판매 중지·재개는 operator·commander만 요청할 수 있습니다.', reload: false };
+    return { kind: 'forbidden', message: '판매 중지·재개는 운영자·총괄 책임자만 요청할 수 있습니다.', reload: false };
   }
   if (p.status === 409) {
     if (p.type === 'event-cancelled') return { kind: 'conflict', message: '회차 취소가 확정된 회차는 판매 재개를 요청할 수 없습니다. 목록을 새로 고칩니다.', reload: true };
@@ -563,7 +563,7 @@ export type SaleReviewProblemKind = 'conflict' | 'forbidden' | 'validation' | 'n
 
 export function saleReviewProblem(e: unknown): { kind: SaleReviewProblemKind; message: string; reload: boolean } {
   const p = (typeof e === 'object' && e !== null ? e : {}) as ProblemLike;
-  if (p.status === 403) return { kind: 'forbidden', message: '이 화면을 쓸 권한이 없습니다. viewer·CS는 읽기만 할 수 있습니다.', reload: false };
+  if (p.status === 403) return { kind: 'forbidden', message: '이 화면을 쓸 권한이 없습니다. 열람자·CS는 읽기만 할 수 있습니다.', reload: false };
   if (p.status === 404) return { kind: 'notfound', message: '공연을 찾을 수 없습니다. 목록을 새로 고칩니다.', reload: true };
   if (p.status === 409) {
     if (p.type === 'open-interval-conflict') return { kind: 'conflict', message: '다른 대형 공연과 오픈 30분 안입니다. 파트너에게 반려해 주세요.', reload: true };
@@ -616,10 +616,10 @@ export function saleReviewDetailProblem(e: unknown): string {
 /** 규모 올리기 오류 문구(ADR-0078). 승인 오류와 달리 '파트너에게 반려'가 아니라 운영자가 다시 고른다 */
 export function scaleProblem(e: unknown): { message: string; reload: boolean } {
   const p = (typeof e === 'object' && e !== null ? e : {}) as ProblemLike;
-  if (p.status === 403 && p.type !== 'reauth-required') return { message: '규모 올리기는 operator·commander만 할 수 있습니다. 간격 예외는 commander만 할 수 있습니다.', reload: false };
+  if (p.status === 403 && p.type !== 'reauth-required') return { message: '규모 올리기는 운영자·총괄 책임자만 할 수 있습니다. 간격 예외는 총괄 책임자만 할 수 있습니다.', reload: false };
   if (p.status === 404) return { message: '회차를 찾을 수 없습니다. 화면을 새로 고칩니다.', reload: true };
   if (p.status === 403 && p.type === 'reauth-required') return { message: '다시 인증해야 합니다. 비밀번호·인증 앱 코드와 패스키로 확인해 주세요.', reload: false };
-  if (p.status === 409 && p.type === 'open-interval-conflict') return { message: '다른 대형 공연과 30분 안입니다. commander의 간격 예외가 필요합니다.', reload: false };
+  if (p.status === 409 && p.type === 'open-interval-conflict') return { message: '다른 대형 공연과 30분 안입니다. 총괄 책임자의 간격 예외가 필요합니다.', reload: false };
   if (p.status === 409 && p.type === 'scale-change-closed') return { message: 'T-30분 점검이 시작되어 규모를 올릴 수 없습니다.', reload: true };
   if (p.status === 422) return { message: '지금보다 큰 규모와 1~500자 사유를 확인해 주세요.', reload: false };
   if (p.status === 503) return { message: '서버가 잠시 응답하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };

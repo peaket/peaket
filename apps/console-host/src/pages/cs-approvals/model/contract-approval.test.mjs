@@ -102,7 +102,7 @@ test('CON-APR ② 카드 자격은 현재 로그인 계정으로 판정한다(IR
     const r = cardActionsOf({ ...pending, canApprove: true }, { adminAccountId: 'adm-2', role });
     assert.equal(r.canApprove, false, role);
     assert.equal(r.canReject, false, role);
-    assert.match(r.reason, /commander/);
+    assert.match(r.reason, /총괄 책임자/);
   }
   // 세션을 아직 읽지 못했으면 서버 판정만 따른다
   assert.deepEqual(cardActionsOf({ ...pending, canApprove: true }, null), { canApprove: true, canReject: true });
@@ -128,7 +128,7 @@ test('CON-APR ① 계약 조건 응답은 지금 값·바꿀 값만 남기고, �
 
 test('CON-APR ⑤ 실패한 승인·반려는 403이면 보던 상태를 그대로 두고, 404·409면 다시 읽는다', () => {
   assert.deepEqual(decisionFailureOf({ status: 403, type: 'reauth-required' }), { text: '재인증이 만료되었거나 이미 썼습니다. 다시 본인확인한 뒤 승인해 주세요.', reload: false });
-  assert.deepEqual(decisionFailureOf({ status: 403, type: 'approval-self-not-allowed' }), { text: '요청한 분은 승인할 수 없습니다. 다른 commander가 승인해야 합니다.', reload: false });
+  assert.deepEqual(decisionFailureOf({ status: 403, type: 'approval-self-not-allowed' }), { text: '요청한 분은 승인할 수 없습니다. 다른 총괄 책임자가 승인해야 합니다.', reload: false });
   assert.equal(decisionFailureOf({ status: 409, type: 'contract-approval-conflict' }).reload, true);
   assert.equal(decisionFailureOf({ status: 404, type: 'not-found' }).reload, true);
 });

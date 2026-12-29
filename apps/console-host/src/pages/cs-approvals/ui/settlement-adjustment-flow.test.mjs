@@ -51,7 +51,7 @@ test('F-06-3 S3 ① 읽은 정산서에만 조정을 한 번 보내고, 만든 �
   await s.click(s.button('조정 요청'));
   assert.equal(s.canSend(), false);
   sending.release();
-  await s.until(() => s.text().includes('조정 요청을 만들었습니다. commander가 승인하면 적용됩니다.'), '알림');
+  await s.until(() => s.text().includes('조정 요청을 만들었습니다. 총괄 책임자가 승인하면 적용됩니다.'), '알림');
   await s.settle();
   assert.deepEqual(s.sent().map((x) => x.body), [{ amount: -1_500, reasonCode: 'AGREED_DEDUCTION', evidenceNote: '원장을 다시 셌다' }]);
   assert.deepEqual([s.canSend(), s.buttons('상세 열기').length], [false, 1]);

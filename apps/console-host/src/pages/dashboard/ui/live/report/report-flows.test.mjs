@@ -153,7 +153,7 @@ test('F-04-21 SCR-029 commander는 걸린 규칙으로만 결정을 남기고, �
 test('F-04-21 SCR-029 결정 양식은 commander의 큰 화면에만 있고, 휴대폰은 안내 카드다', async (t) => {
   for (const role of ['viewer', 'operator']) {
     const s = await openReport(t, { role });
-    await s.until(() => s.text().includes('결정 기록은 commander가 남깁니다'), role);
+    await s.until(() => s.text().includes('결정 기록은 총괄 책임자가 남깁니다'), role);
     assert.equal(s.buttons('결정 기록을 남깁니다').length, 0);
   }
   const phone = await openReport(t, { wide: false });

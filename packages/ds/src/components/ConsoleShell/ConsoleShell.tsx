@@ -3,13 +3,14 @@
 // 데스크톱(lg 1280 이상): 위 상태 바 + 왼쪽 내비 + 본문. 태블릿(768~1279): 위 상태 바(메뉴 버튼) + 메뉴 서랍.
 // 휴대폰(768 미만): 두 줄 머리 + 요약 줄 + 아래 탭 막대 + 메뉴 서랍.
 // 라우터와 상관없이 그린다. 링크는 renderLink로 앱 라우터의 Link를 넣는다. 값은 모두 props로 받는다(호스트 상태가 넘긴다).
+import { CONSOLE_ROLE_LABELS, type ConsoleRole } from '../../lib/console-roles';
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { renderLinkOrAnchor, type RenderLink } from '../../lib/link';
 import { cx } from '../../lib/cx';
 import { useStickyInset } from '../../lib/sticky-inset';
 
 export type ConsoleLayout = 'desktop' | 'tablet' | 'phone';
-export type ConsoleRole = 'viewer' | 'operator' | 'commander' | 'cs_agent' | 'cs_lead';
+export type { ConsoleRole };
 
 /** 자동 제어 다섯 값(d5 §3.3). 둘 이상이면 긴급 정지 → 입력 없음 → 일시정지 → 자동 증액 멈춤 순서로 앞의 것을 넘긴다 */
 export type ControlStatus =
@@ -232,7 +233,7 @@ export function ConsoleShell(props: ConsoleShellProps) {
           </span>
           <span className="mono">{props.clock}</span>
           {themeToggle}
-          <span className="badge badge-outline">{props.user.role}</span>
+          <span className="badge badge-outline">{CONSOLE_ROLE_LABELS[props.user.role]}</span>
           <AccountMenu user={props.user} items={props.accountMenu} onNavigate={props.onNavigate} />
         </span>
       </header>
@@ -472,7 +473,7 @@ function AccountMenu({
         <span className="avatar" aria-hidden="true">{user.initial}</span>
         {compact ? (
           <>
-            <span className="badge badge-outline">{user.role}</span>
+            <span className="badge badge-outline">{CONSOLE_ROLE_LABELS[user.role]}</span>
             <span className="sr-only"> {user.name} 계정 메뉴(내 계정·로그아웃)</span>
           </>
         ) : (

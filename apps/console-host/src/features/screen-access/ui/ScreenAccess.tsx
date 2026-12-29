@@ -6,7 +6,7 @@
 // 데이터 연결 단계에서 권한은 서버가 판단하고(ADR-0061 결정 4), 이 퍼블리싱 층은 걷어 낸다(ADR-0170).
 import { createContext, useContext, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
+import { CONSOLE_ROLE_LABELS, type ConsoleRole } from '@peaket/ds/console-roles';
 import { PermissionDenied } from '@peaket/ds/PermissionDenied';
 import { OPERATORS, type Operator } from '@/entities/operator';
 
@@ -18,14 +18,6 @@ export const BOARD_PEOPLE: Record<ConsoleRole, Operator> = {
   ...OPERATORS,
   cs_agent: { ...OPERATORS.cs_agent, name: '다은', initial: '다' },
   cs_lead: { ...OPERATORS.cs_lead, name: '준', initial: '준' },
-};
-
-const ROLE_LABEL: Record<ConsoleRole, string> = {
-  viewer: 'viewer(조회)',
-  operator: 'operator(운영자)',
-  commander: 'commander(지휘자)',
-  cs_agent: 'cs_agent(CS 담당자)',
-  cs_lead: 'cs_lead(CS 책임자)',
 };
 
 const RoCtx = createContext(false);
@@ -73,7 +65,7 @@ export function ReadOnlyScope({
         <div className="banner banner-info" role="status" style={{ marginBottom: 12 }}>
           <i className="ic ic-lock" aria-hidden="true" />
           <div className="banner-body" id="ro-why">
-            <span className="banner-title">{title ?? `${ROLE_LABEL[role]}는 이 화면을 읽기만 합니다`}</span>
+            <span className="banner-title">{title ?? `${CONSOLE_ROLE_LABELS[role]}는 이 화면을 읽기만 합니다`}</span>
             실행 버튼은 {who}만 누를 수 있습니다(역할별 메뉴 표).
           </div>
         </div>
@@ -90,7 +82,7 @@ export function NoAccess({ title, role, who }: { title: string; role: ConsoleRol
       <PermissionDenied
         variant="inline"
         headingLevel={1}
-        title={`${title} 화면은 ${ROLE_LABEL[role]} 메뉴에 없습니다`}
+        title={`${title} 화면은 ${CONSOLE_ROLE_LABELS[role]} 메뉴에 없습니다`}
         description={`이 화면은 ${who}가 씁니다. 필요한 일은 담당 역할에게 요청하세요.`}
         actions={
           <Link className="btn btn-outline" to="/dashboard">

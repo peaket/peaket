@@ -25,7 +25,7 @@ export function SystemRefundPanel({ caseId, refund, desk }: { caseId: string; re
       const r = await createOpsCaseSystemRefund(caseId, { reason });
       setOpen(false);
       setRefundReason('');
-      setNotice({ tone: 'ok', text: '시스템 잘못 환불 승인 업무를 만들었습니다. 다른 CS 책임자(cs_lead) 1명이 승인해야 환불됩니다.', link: { to: r.data.approvalId ? `/cs/approvals/${r.data.approvalId}` : '/cs/approvals', label: '승인 업무 열기' } });
+      setNotice({ tone: 'ok', text: '시스템 잘못 환불 승인 업무를 만들었습니다. 다른 CS 책임자 1명이 승인해야 환불됩니다.', link: { to: r.data.approvalId ? `/cs/approvals/${r.data.approvalId}` : '/cs/approvals', label: '승인 업무 열기' } });
       void approvalsChanged(client);
       await loadDetail();
       await loadList();

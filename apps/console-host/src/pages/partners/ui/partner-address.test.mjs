@@ -78,7 +78,7 @@ test('SCR-065 ⑥ 상세를 읽지 못하면 끝없이 불러오는 중이 아�
   assert.ok(s.alerts().includes('파트너사를 찾을 수 없습니다'));
   s.server.routes[`GET ${PATH}/p-a`] = ok(detail('p-a', '가 파트너'));
   await s.click(s.button('다시 시도'));
-  await s.until(() => s.text().includes('판매자 신원정보를 아직 받지 않았습니다'), '다시 읽기');
+  await s.until(() => s.text().includes('사업자 정보 없이 등록된 파트너사입니다'), '다시 읽기');
 });
 
 test('SCR-065 ⑦ 계약의 승인 업무는 ID 대신 승인 업무 화면으로 가는 링크로 보인다', async (t) => {

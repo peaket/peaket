@@ -126,8 +126,8 @@ test('R-T55 ③ 조회와 요청은 서로의 입력·알림·잠금을 건드�
 });
 
 const TOOLS = [
-  { button: '환불 재전송 요청', path: RESEND, kind: 'PAYMENT_REFUND_RESEND', text: '환불 재전송 요청을 만들었습니다. commander가 승인하면 기존 재시도가 같은 취소 ID로 다시 보냅니다.' },
-  { button: '원장 정리 요청', path: CORRECTION, kind: 'PAYMENT_LEDGER_CORRECTION', text: '원장 정리 요청을 만들었습니다. commander가 승인하면 결제사 확인 뒤 원장을 한 번 보정합니다.' },
+  { button: '환불 재전송 요청', path: RESEND, kind: 'PAYMENT_REFUND_RESEND', text: '환불 재전송 요청을 만들었습니다. 총괄 책임자가 승인하면 기존 재시도가 같은 취소 ID로 다시 보냅니다.' },
+  { button: '원장 정리 요청', path: CORRECTION, kind: 'PAYMENT_LEDGER_CORRECTION', text: '원장 정리 요청을 만들었습니다. 총괄 책임자가 승인하면 결제사 확인 뒤 원장을 한 번 보정합니다.' },
 ];
 for (const { button, path, kind, text } of TOOLS) {
   test(`R-T55 ③ [${button}]은 제 경로로 한 번만 보내고, 만든 뒤에는 두 단추를 잠근다`, async (t) => {

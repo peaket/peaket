@@ -41,7 +41,7 @@ export function AccountsAccessNotice({ access, role, errorText }: AccountsAccess
       return (
         <section className="widget" role="alert">
           <h1 className="t-xl">{TITLE}</h1>
-          <p className="t-sm">이 화면은 operator·commander만 씁니다. 지금 역할은 {role ? roleLabel(role as AccountRole) : '알 수 없음'}입니다.</p>
+          <p className="t-sm">이 화면은 운영자·총괄 책임자만 씁니다. 지금 역할은 {role ? roleLabel(role as AccountRole) : '알 수 없음'}입니다.</p>
           <p className="t-xs muted">계정 초대·역할·세션은 서버가 요청마다 다시 권한을 봅니다.</p>
         </section>
       );

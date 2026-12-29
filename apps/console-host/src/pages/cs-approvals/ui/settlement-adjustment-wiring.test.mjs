@@ -54,7 +54,7 @@ test('F-06-3 S3 ② 정산서 ID·[불러오기]·사유 셋·금액(±)·근거
     '금액(±)',
     '근거 메모',
     '조정 요청',
-    '정산서 ID는 조정을 맡긴 operator·commander에게서 받습니다',
+    '정산서 ID는 조정을 맡긴 운영자·총괄 책임자에게서 받습니다',
     '정산서 ID를 넣고 [불러오기]를 누르면 그 정산서의 금액 항목과 상태를 봅니다.',
     '확인한 증빙과 근거를 적어 주세요. 팬 개인정보는 적지 않습니다',
   ]) {
@@ -78,7 +78,7 @@ test('F-06-3 S3 ③ 제출 본문은 amount·reasonCode·evidenceNote뿐이고 d
 
 test('F-06-3 S3 ④ 성공하면 /cs/approvals/{approvalId}로 이동하고 접수 불확실 안내를 남긴다', () => {
   assert.match(form, /navigate\(`\/cs\/approvals\/\$\{[^}]+\}`\)|navigate\('\/cs\/approvals\/' \+/);
-  assert.ok(form.includes('조정 요청을 만들었습니다. commander가 승인하면 적용됩니다.'));
+  assert.ok(form.includes('조정 요청을 만들었습니다. 총괄 책임자가 승인하면 적용됩니다.'));
   assert.match(form, /setUncertain\(true\);\s*setNotice\(\{ tone: 'bad', text: outcome\.text \}\)/);
   assert.ok(model.includes('요청은 접수됐을 수 있습니다. 목록을 새로 고쳐 확인해 주세요.'));
 });
@@ -171,7 +171,7 @@ test('GAT-290 ② 요청자에게는 승인할 수 없는 까닭을 먼저 보�
   for (const brief of [true, false]) assert.equal(adjustmentApproveWhy(view, self, brief), '요청한 분은 승인할 수 없습니다');
   const other = { accountId: 'a-2', role: 'commander' };
   assert.match(adjustmentApproveWhy(view, other, true), /^승인하면 다시 인증하는 창이 열리고/);
-  assert.match(adjustmentApproveWhy({ ...view, canApprove: false }, other, true), /요청하지 않은 commander만/);
+  assert.match(adjustmentApproveWhy({ ...view, canApprove: false }, other, true), /요청하지 않은 총괄 책임자만/);
   assert.match(adjustmentApproveWhy(view, other, false), /금액 항목을 불러오지 못해/);
   assert.match(adjustmentApproveWhy(view, null, true), /^승인하면 다시 인증하는 창이 열리고/);
   assert.match(connected, /id="sa-approve-why"[\s\S]{0,80}adjustmentApproveWhy\(view, actor, briefMatchesTarget\)/);

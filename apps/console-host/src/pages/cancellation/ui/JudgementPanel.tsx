@@ -39,7 +39,7 @@ export function JudgementPanel({ detail, status, role, isPhone, desk }: Judgemen
       <div className="widget-body" style={{ gap: 12 }}>
         {canJudge && !isPhone ? <JudgementForm detail={detail} isLocked={!JUDGEABLE.includes(status)} desk={desk} /> : <JudgementFacts detail={detail} />}
         {canJudge && isPhone ? <BigScreenNote what="판정과 판정 전 반려" /> : null}
-        {isOpen && role !== 'commander' ? <p className="hint">판정과 판정 전 반려는 commander가 합니다.</p> : null}
+        {isOpen && role !== 'commander' ? <p className="hint">판정과 판정 전 반려는 총괄 책임자가 합니다.</p> : null}
       </div>
     </section>
   );
@@ -83,7 +83,7 @@ function JudgementForm({ detail, isLocked, desk }: { detail: DetailView; isLocke
       const { createOpsEventCancellationJudgement } = await import('@peaket/api-client/endpoints/ops');
       const r = await createOpsEventCancellationJudgement(detail.requestId, { fault, reason: reason.trim(), fanNoticeReason: fanNotice.trim() });
       cancellationAnswered(client, detail.requestId, r.data);
-      setNotice({ tone: 'ok', text: '판정을 저장하고 미리보기를 계산했습니다. 판정자가 아닌 operator·commander가 확정해야 합니다.' });
+      setNotice({ tone: 'ok', text: '판정을 저장하고 미리보기를 계산했습니다. 판정자가 아닌 운영자·총괄 책임자가 확정해야 합니다.' });
     } catch (e) {
       await tellWriteProblem(e);
     } finally {
@@ -104,12 +104,12 @@ function JudgementForm({ detail, isLocked, desk }: { detail: DetailView; isLocke
       </fieldset>
       <label className="field">
         <span className="label">판정 사유 (내부, 필수)</span>
-        <textarea className="input" rows={3} value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} disabled={isDisabled} />
+        <textarea className="textarea" rows={3} value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} disabled={isDisabled} />
         {detail.judgementReason ? <span className="hint">지난 판정: {detail.judgementReason}</span> : null}
       </label>
       <label className="field">
         <span className="label">팬 통지 사유 (필수, 200자까지)</span>
-        <textarea className="input" rows={2} value={fanNotice} maxLength={200} onChange={(e) => setFanNotice(e.target.value)} disabled={isDisabled} />
+        <textarea className="textarea" rows={2} value={fanNotice} maxLength={200} onChange={(e) => setFanNotice(e.target.value)} disabled={isDisabled} />
         <span className="hint">확정하면 팬에게 가는 안내에 그대로 들어갑니다. 내부 판정 사유와 따로 씁니다.</span>
       </label>
       <FanNoticePreview detail={detail} fault={fault} reason={fanNotice} />

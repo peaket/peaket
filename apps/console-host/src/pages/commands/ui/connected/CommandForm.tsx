@@ -8,6 +8,8 @@ import { CommandFields } from './CommandFields';
 export interface CommandFormProps {
   draft: CommandDraft;
   onChange: (next: CommandDraft) => void;
+  /** 대상 회차를 골랐다 */
+  onChooseEvent: (eventId: string) => void;
   availability: Availability;
   /** 막혔거나 모자란 칸이 있으면 부르지 않는다 */
   onSubmit?: () => void;
@@ -36,7 +38,7 @@ const SUBMIT_LABELS: Partial<Record<CommandKind, string>> = {
 };
 const isStopping = (kind: CommandKind): boolean => kind === 'KILL_SWITCH' || kind === 'AUTOMATION_STOP';
 
-export function CommandForm({ draft, onChange, availability, onSubmit, busy = false, allowSimulator = false, currentTarget, error = null, children }: CommandFormProps) {
+export function CommandForm({ draft, onChange, onChooseEvent, availability, onSubmit, busy = false, allowSimulator = false, currentTarget, error = null, children }: CommandFormProps) {
   const missing = missingOf(draft).filter((what) => !(draft.kind === 'KILL_SWITCH' && what === '사유'));
   const blockReason = availability.canRequest ? (missing.length > 0 ? `아직 채우지 않은 칸: ${missing.join(', ')}` : null) : (availability.reason ?? '지금은 낼 수 없는 명령입니다');
   const isBlocked = blockReason !== null || busy;
@@ -48,12 +50,12 @@ export function CommandForm({ draft, onChange, availability, onSubmit, busy = fa
     <form className="col" style={{ gap: 16 }} onSubmit={submit}>
       <label className="field" htmlFor="cmd-form-reason">
         <span className="label">사유(필수)</span>
-        <textarea id="cmd-form-reason" className="input" rows={3} maxLength={REASON_MAX} value={draft.reason} onChange={(e) => onChange({ ...draft, reason: e.currentTarget.value })} />
+        <textarea id="cmd-form-reason" className="textarea" rows={3} maxLength={REASON_MAX} value={draft.reason} onChange={(e) => onChange({ ...draft, reason: e.currentTarget.value })} />
         <span className="hint">
           {draft.reason.length.toLocaleString('ko-KR')}/{REASON_MAX.toLocaleString('ko-KR')}자 · 승인하는 사람에게 그대로 보이고 감사 로그에 남습니다
         </span>
       </label>
-      <CommandFields draft={draft} onChange={onChange} currentTarget={currentTarget} allowSimulator={allowSimulator} />
+      <CommandFields draft={draft} onChange={onChange} onChooseEvent={onChooseEvent} currentTarget={currentTarget} allowSimulator={allowSimulator} />
       {children}
       {error ? (
         <p className="error-msg" role="alert">

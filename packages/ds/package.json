@@ -21,6 +21,7 @@
     "./poc/seed-layer-probe": "./src/poc/SeedLayerProbe.tsx",
     "./seed-layered-alias": "./scripts/seed-layered-alias.mjs",
     "./color-mode-script": "./scripts/color-mode-script.mjs",
+    "./console-roles": "./src/lib/console-roles.ts",
     "./sticky-inset": "./src/lib/sticky-inset.ts",
     "./exit-ghost": "./src/lib/exit-ghost.ts",
     "./modal-layer": "./src/lib/modal-layer.tsx",

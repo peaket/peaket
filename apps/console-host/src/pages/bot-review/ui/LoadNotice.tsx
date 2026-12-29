@@ -1,22 +1,14 @@
 // SCR-067 표본을 보일 수 없을 때의 자리: 회차 없음·설정 없음·읽는 중·표본 없음·기한 지남·오류(d5 §7.15).
-import { EventChoices } from '@/features/event-picker';
+import { EventStart } from '@/features/event-picker';
 import type { Load } from '../model/use-review-load';
 
-export function LoadNotice({ load, onRetry, onChooseEvent }: { load: Load; onRetry: () => void; onChooseEvent: (eventId: string) => void }) {
+export function LoadNotice({ load, onRetry }: { load: Load; onRetry: () => void }) {
   switch (load.kind) {
     case 'idle':
       return (
-        <section className="widget" style={{ marginTop: 16 }} aria-labelledby="bot-review-choose">
-          <div className="widget-head">
-            <h2 className="t-sm fw-b" id="bot-review-choose">
-              회차를 고르세요
-            </h2>
-          </div>
-          <div className="widget-body" style={{ padding: 16, gap: 12 }}>
-            <p className="t-sm muted">온세일이 끝난 회차를 고르면 그 회차의 표본을 검토합니다.</p>
-            <EventChoices selectedId={null} onSelect={(event) => onChooseEvent(event.eventId)} />
-          </div>
-        </section>
+        <div style={{ marginTop: 16 }}>
+          <EventStart title="회차를 고르세요" guide="온세일이 끝난 회차를 고르면 그 회차의 표본을 검토합니다." />
+        </div>
       );
     case 'config':
       return <section className="widget" role="alert"><div className="widget-body t-sm">관제 서버 주소가 설정되지 않아 표본을 불러올 수 없습니다.</div></section>;

@@ -51,7 +51,7 @@ function InviteForm({ inviteFail }: { inviteFail: boolean }) {
                 초대할 이메일 (필수)
               </label>
               <textarea
-                className="input textarea is-error min-h-32 md:min-h-[136px]"
+                className="textarea is-error min-h-32 md:min-h-[136px]"
                 id="inv-emails"
                 inputMode="email"
                 autoComplete="off"

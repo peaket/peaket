@@ -1,7 +1,7 @@
 // 팬 계정 원천 묶음(F-06-5, SCR-066). identity가 계정 요약·가림 값·원문을 주고,
 // ops DB의 예매 제한과 core/ops의 본인 확인 요청 건을 붙여 OpsFanDetail을 완성한다.
 // 주문 예매자 원문은 purchase-svc가 준다(orderId가 있을 때만). 어느 원천이든 닿지 못하면 던져 503으로 닫는다.
-import type { FanSummary, UnmaskField } from '../domain/fan-lookup.js';
+import type { FanSearchHit, FanSearchTerm, FanSummary, UnmaskField } from '../domain/fan-lookup.js';
 import type { FanAccountRecord, FanAccountSource, FanLookupInput, FanUnmaskResult } from '../domain/ports.js';
 import type { FanRestrictionReader } from './drizzle-fan-restrictions.js';
 import type { IdentityFans } from './grpc-identity-fans.js';
@@ -57,6 +57,10 @@ export class CompositeFanAccountSource implements FanAccountSource {
     return { accountId: v.accountId, memberCode: v.memberCode, nickname: v.nickname, status: v.status, mergedIntoAccountId: base.mergedIntoAccountId };
   }
 
+  search(term: FanSearchTerm, limit: number): Promise<readonly FanSearchHit[]> {
+    return this.d.identity.search(term, limit);
+  }
+
   async detail(accountId: string): Promise<FanAccountRecord | undefined> {
     const base = await this.d.identity.detail(accountId);
     if (!base) return undefined;
@@ -91,6 +95,9 @@ export class CompositeFanAccountSource implements FanAccountSource {
 /** 시험·원천 없음 조립이 쓰는 빈 계정 원천(모든 호출이 503) */
 export class UnavailableFanAccountSource implements FanAccountSource {
   async find(): Promise<FanSummary | undefined> {
+    throw new Error('팬 계정 원천이 없다');
+  }
+  async search(): Promise<readonly FanSearchHit[]> {
     throw new Error('팬 계정 원천이 없다');
   }
   async detail(): Promise<FanAccountRecord | undefined> {

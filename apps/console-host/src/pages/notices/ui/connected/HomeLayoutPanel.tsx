@@ -46,8 +46,8 @@ export function HomeLayoutPanel({ role, layout, columns, view, approval, product
     <div className="col" style={{ gap: 16 }}>
       <div className="banner banner-info">
         <div className="banner-body">
-          <span className="banner-title">판매 승인된 공연만 고를 수 있습니다</span>
-          배너와 테마는 operator나 commander가 한 사람으로 게시하고, 게시와 변경은 감사 로그에 남습니다. 장르별 랭킹과 지금 판매 중은 시스템이 계산하므로 여기서 고치지 않습니다.
+          <span className="banner-title">팬 웹 첫 화면에 크게 보이는 배너와, 그 아래 기획전 줄을 정합니다</span>
+          게시하면 팬 웹 첫 화면이 이 내용으로 통째로 바뀝니다. 판매 승인된 공연만 고를 수 있습니다. 배너와 테마는 운영자나 총괄 책임자가 한 사람으로 게시하고, 게시와 변경은 감사 로그에 남습니다. 장르별 랭킹과 지금 판매 중은 시스템이 계산하므로 여기서 고치지 않습니다.
         </div>
       </div>
       {phone ? <PhoneScopeCard title="홈 구성 편집·게시" /> : null}

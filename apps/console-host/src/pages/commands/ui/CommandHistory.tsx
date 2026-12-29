@@ -32,7 +32,7 @@ function OpenButton({ row, onOpen }: { row: CommandRow; onOpen: HistoryTableProp
 function HistoryTable({ rows, onOpen }: HistoryTableProps) {
   return (
     <div className="table-wrap table-scroll">
-      <table className="table dense" style={{ minWidth: 760 }}>
+      <table className="table dense" style={{ minWidth: 720 }}>
         <caption className="sr-only">명령 기록. 명령 이름을 누르면 상세가 열립니다</caption>
         <thead>
           <tr>

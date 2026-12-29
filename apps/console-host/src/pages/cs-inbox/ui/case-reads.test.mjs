@@ -47,7 +47,7 @@ test('FE-T50 건을 열고 목록으로 돌아가도 목록은 1번만 묻고, �
 
 test('R-T51 ① viewer에게는 안내만 보이고 처리함을 묻지 않는다', async (t) => {
   const s = await openInbox(t, inboxServer('viewer'));
-  assert.ok(s.text().includes('CS 처리함은 CS 담당자와 operator·commander가 씁니다'));
+  assert.ok(s.text().includes('CS 처리함은 CS 담당자와 운영자·총괄 책임자가 씁니다'));
   assert.deepEqual(s.server.calls.filter((c) => c.path.startsWith(CASES)), []);
 });
 

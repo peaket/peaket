@@ -8,8 +8,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useMatch, useNavigate } from 'react-router';
+import { LOBBY_TEMPLATE_PARAM } from '@/entities/command';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
-import { useSelectedEvent, withEvent } from '@/features/event-picker';
+import { useChooseEvent, useSelectedEvent, withEvent } from '@/features/event-picker';
 import { NoAccess } from '@/features/screen-access';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
 import { useOpsSession } from '@/shared/api/session-query';
@@ -39,6 +40,7 @@ import { AutoResumePrompt } from './AutoResumePrompt';
 import { CommandDialogs } from './CommandDialogs';
 import { CommandHistory } from './CommandHistory';
 import { CommandStrips } from './CommandStrips';
+import { CommandTarget } from './CommandTarget';
 import { ComposePanel } from './ComposePanel';
 import { AutomationStopSheet } from './connected/AutomationStopSheet';
 import { CommandCatalog } from './connected/CommandCatalog';
@@ -70,7 +72,7 @@ export function ConnectedPage() {
       </section>
     );
   }
-  if (isCsRole(role)) return <NoAccess title="운영 명령" role={role} who="viewer·operator·commander" />;
+  if (isCsRole(role)) return <NoAccess title="운영 명령" role={role} who="열람자·운영자·총괄 책임자" />;
   const myAccountId = session?.kind === 'session' ? session.session.adminAccountId || null : null;
   return <CommandsScreen role={role} myAccountId={myAccountId} />;
 }
@@ -82,6 +84,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
   const viewRole: ConsoleRole = role ?? 'viewer';
   const canOperate = role !== null && isOperatorOrAbove(role);
   const eventId = useSelectedEvent('commands');
+  const chooseEvent = useChooseEvent();
   const isLive = useLiveHost((s) => s.connected);
   const approvals = useLiveHost((s) => s.commands);
   const control = useLiveHost((s) => s.control);
@@ -130,6 +133,14 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
     compose.pick(kind);
     openOverview();
   };
+  // 공지 관리의 [회차에 띄우기]로 왔다. 고른 문구를 채워 열고 주소에서는 뺀다(새로 고침·뒤로 가기에 다시 열리지 않게)
+  const lobbyTemplate = new URLSearchParams(search).get(LOBBY_TEMPLATE_PARAM);
+  const { change: changeDraft } = compose;
+  useEffect(() => {
+    if (!lobbyTemplate) return;
+    changeDraft({ kind: 'LOBBY_BANNER', scope: 'EVENT', eventId: eventId ?? '', templateId: lobbyTemplate, reason: '' });
+    navigate({ pathname: '/commands', search: withEvent('', eventId) }, { replace: true });
+  }, [lobbyTemplate, eventId, changeDraft, navigate]);
   const canSetTarget = commandAvailability({ role: viewRole, layout, kind: 'ADMISSION_TARGET' }).canRequest;
   const setTargetInstead = () => {
     setTab('commands');
@@ -183,7 +194,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
           myAccountId={myAccountId}
           busy={busy}
           decisions={decisions}
-          onExtend={() => detail?.commandId && detail.expiresAt && pause.ask(detail.commandId, detail.expiresAt)}
+          onExtend={() => detail?.commandId && detail.expiresAt && pause.ask({ commandId: detail.commandId, eventId: detail.eventId ?? null, expiresAt: detail.expiresAt })}
           onPostReview={review.open}
           onReload={refresh}
           onBack={openOverview}
@@ -191,7 +202,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
       );
     }
     if (draft && !isPhone && !isApprovalsView) {
-      return <ComposePanel draft={draft} compose={compose} role={viewRole} layout={layout} busy={busy} lock={lock} currentTarget={currentTarget} onOpen={openCommand} />;
+      return <ComposePanel draft={draft} compose={compose} role={viewRole} layout={layout} busy={busy} lock={lock} currentTarget={currentTarget} onOpen={openCommand} onChooseEvent={chooseEvent} />;
     }
     return (
       <>
@@ -199,7 +210,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
           <AppliedCommands active={active} onOpen={canOperate ? openCommand : null} />
           {canOperate ? <MyApprovals pending={approvals.pending} isKnown={approvals.known} onOpen={openCommand} /> : null}
         </div>
-        {role && !canOperate ? <p className="t-sm muted">viewer는 목록만 봅니다. 명령의 상세와 승인은 operator·commander가 합니다.</p> : null}
+        {role && !canOperate ? <p className="t-sm muted">열람자는 목록만 봅니다. 명령의 상세와 승인은 운영자·총괄 책임자가 합니다.</p> : null}
         <CommandHistory list={list} isPhone={isPhone} onOpen={canOperate ? openCommand : null} onRetry={refresh} />
       </>
     );
@@ -210,7 +221,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
       <div className="page-head">
         <div className="col" style={{ gap: 4 }}>
           <h1>운영 명령</h1>
-          <p className="t-sm muted">사유와 값을 적고 미리보기를 확인한 뒤 보냅니다. 2인 명령은 요청자가 아닌 사람이 승인해야 실행됩니다.</p>
+          <p className="t-sm muted">판매 중에 문제가 생기면 사람 수를 조절하거나 판매를 멈춥니다. 명령을 고르면 언제 쓰는지와 되돌리는 법이 보입니다.</p>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <span className={`badge badge-${isLive ? 'success' : 'warning'}`}>{isLive ? '실시간' : '연결 중'}</span>
@@ -231,11 +242,13 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
         </button>
       </div>
 
+      {tab === 'commands' && canOperate && !isPhone ? <CommandTarget eventId={eventId} onChoose={chooseEvent} /> : null}
+
       {tab === 'audit' ? (
         <AuditCheckpointsTab audit={audit} canCheckpoint={role === 'commander'} busy={busy} />
       ) : (
         <div className={`cmd-layout${isPanelOpen ? ' is-open' : ''}${canOperate && !isPhone ? '' : ' is-single'}`}>
-          {canOperate && !isPhone ? <CommandCatalog role={viewRole} picked={draft?.kind ?? null} onPick={pickCommand} /> : null}
+          {canOperate && !isPhone ? <CommandCatalog role={viewRole} hasEvent={eventId !== null} picked={draft?.kind ?? null} onPick={pickCommand} /> : null}
           <div className="col" style={{ gap: 16, minWidth: 0 }}>
             {renderPanel()}
             {isPhone && canOperate && !selectedId ? (
@@ -264,7 +277,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
       ) : null}
       {isStopOpen ? <AutomationStopSheet busy={busy} error={stopError} onConfirm={(reason) => void stopAutomation(reason)} onClose={() => setStopOpen(false)} /> : null}
       {pause.open ? (
-        <PauseDialog key={pause.open.commandId} endsAtMs={pause.open.endsAtMs} isExpiring={pause.open.isExpiring} isPhone={isPhone} busy={busy} onExtend={pause.extend} onResume={pause.resume} onClose={pause.close} />
+        <PauseDialog key={pause.open.commandId} eventId={pause.open.eventId} endsAtMs={pause.open.endsAtMs} isExpiring={pause.open.isExpiring} isPhone={isPhone} busy={busy} onExtend={pause.extend} onResume={pause.resume} onClose={pause.close} />
       ) : null}
       {detail ? <CommandDialogs detail={detail} role={viewRole} layout={layout} myAccountId={myAccountId} busy={busy} decisions={decisions} review={review} /> : null}
       <AutoResumePrompt onSetTarget={canSetTarget ? setTargetInstead : null} />

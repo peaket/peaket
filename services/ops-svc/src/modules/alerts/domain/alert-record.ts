@@ -38,6 +38,14 @@ export interface AlertRecordList {
   list(q: { eventKey?: string; resolvedSinceMs: number; limit: number }): Promise<readonly AlertRecord[]>;
 }
 
+/**
+ * 지난 경보 읽기(GET /v1/ops/alert-records, 인시던트 리플레이). [fromMs, toMs)와 겹쳐 걸려 있던 경보를 시작한 차례로 limit건까지 준다.
+ * eventKey를 주면 그 회차의 경보와 회차가 없는 경보를 함께 준다: 결제사 장애처럼 모두에게 걸린 경보도 그 회차의 사고 원인일 수 있다
+ */
+export interface AlertRecordHistory {
+  overlapping(q: { fromMs: number; toMs: number; eventKey?: string; limit: number }): Promise<readonly AlertRecord[]>;
+}
+
 export interface AlertLinkPolicy {
   readonly hosts: ReadonlySet<string>;
   readonly grafanaBase?: string;

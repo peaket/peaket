@@ -194,7 +194,7 @@ test('F-03-4 T8 C-T46 ③-4 막힌 명령은 눌러도 요청·재인증이 0이
   api.on('POST', '/v1/ops/command-dry-runs', () => json(200, dryRunPgFallback()));
   const d = dialog(m.requestReauth);
   const operator = m.createCommandActions({ role: 'operator', layout: 'desktop', reauth: d.fn });
-  assert.deepEqual(await operator.submit(killDraft(), new m.Submission(), { reauth: true }), { kind: 'blocked', reason: '판매 일시정지는 commander만 실행할 수 있습니다' });
+  assert.deepEqual(await operator.submit(killDraft(), new m.Submission(), { reauth: true }), { kind: 'blocked', reason: '판매 일시정지는 총괄 책임자만 실행할 수 있습니다' });
   assert.equal((await operator.submit(pgDraft(), new m.Submission(), { reauth: true })).kind, 'blocked');
   const viewer = m.createCommandActions({ role: 'viewer', layout: 'desktop', reauth: d.fn });
   assert.equal((await viewer.dryRun(targetDraft())).kind, 'blocked');

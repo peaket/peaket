@@ -1,5 +1,6 @@
 // SCR-028 운영자·CS 초대 수락(/invite#token=, d5 §7.1 '초대 수락', openapi /v1/ops/auth/invitation-*, POL-020). 셸 없이 가운데 카드.
 // 비밀번호 → 인증 앱 → 패스키 → 복구 코드 확인. 마쳐도 세션은 생기지 않아 로그인 화면으로 보낸다.
+import { consoleRoleLabel } from '@peaket/ds/console-roles';
 import { Link } from 'react-router';
 import { useDocumentTitle } from '@/shared/lib/title';
 import { useInviteFlow } from '../model/use-invite-flow';
@@ -48,7 +49,7 @@ export function InvitePage() {
           운영자 초대 수락
         </h1>
         <p className="t-sm muted">
-          {invitee ? `${invitee.emailMasked} 계정의 관제 콘솔 초대입니다(역할 ${invitee.role}). ` : ''}초대 링크는 24시간 동안 한 번 쓸 수 있습니다.
+          {invitee ? `${invitee.emailMasked} 계정의 관제 콘솔 초대입니다(역할 ${consoleRoleLabel(invitee.role) ?? '확인 필요'}). ` : ''}초대 링크는 24시간 동안 한 번 쓸 수 있습니다.
         </p>
       </div>
 

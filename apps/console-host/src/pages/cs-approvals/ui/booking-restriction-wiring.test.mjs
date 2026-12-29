@@ -136,13 +136,13 @@ test('R-T13 ② ConnectedPage는 BOOKING_RESTRICTION에 전용 카드·판을 �
   assert.doesNotMatch(leadText, /승인 없음|0원|재인증 토큰/);
   assert.deepEqual(withdrawButtons(leadHtml), []);
   const leadButtons = buttons(leadHtml);
-  assert.ok(leadButtons.some((b) => /승인|확인/.test(b.text) && enabled(b)), 'cs_lead의 승인 단추가 열려 있지 않다');
+  assert.ok(leadButtons.some((b) => /승인|확인/.test(b.text) && enabled(b)), 'CS 책임자의 승인 단추가 열려 있지 않다');
   // 반려 단추는 사유를 받기 전 비활성일 수 있다(정당한 구현). 단추가 있는지만 본다.
-  assert.ok(leadButtons.some((b) => /반려/.test(b.text)), 'cs_lead의 반려 단추가 없다');
+  assert.ok(leadButtons.some((b) => /반려/.test(b.text)), 'CS 책임자의 반려 단추가 없다');
 
   // cs_agent에게는 확인은 cs_lead가 한다는 안내만 있고, 열린 승인·반려 단추가 없다.
   const agentHtml = renderActions(BASE, 'cs_agent', { approve: false, reject: false, withdraw: false });
-  assert.match(textOf(agentHtml), /CS 책임자\(cs_lead\)/);
+  assert.match(textOf(agentHtml), /CS 책임자/);
   assert.deepEqual(buttons(agentHtml).filter((b) => /승인|확인|반려/.test(b.text) && enabled(b)), []);
   assert.doesNotMatch(textOf(agentHtml), /승인 없음|0원|재인증 토큰/);
 });

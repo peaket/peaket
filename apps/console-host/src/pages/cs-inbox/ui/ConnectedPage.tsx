@@ -12,6 +12,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { opsApiAvailable } from '@/shared/api';
 import { useOpsSession } from '@/shared/api/session-query';
 import { useLayout } from '@/shared/lib/layout';
+import { ScreenGuide } from '@/shared/ui/ScreenGuide';
 import { caseChanged, caseListChanged, casesQuery } from '../model/case-queries';
 import { errorOf, filterKindsFor, hasUrgent, kindFilterOf } from '../model/live';
 import { type CaseRead, useCaseRead } from '../model/use-case-read';
@@ -96,13 +97,22 @@ export function ConnectedPage() {
       <div className="page-head">
         <div className="col" style={{ gap: 4 }}>
           <h1>{TITLE}</h1>
-          <p className="t-sm muted">사람이 판단할 건을 기한과 함께 처리합니다. 기한은 영업일(공휴일 달력)로 세고 1영업일 전에 알립니다.</p>
+          <p className="t-sm muted">고객 문의, 환불 실패, 신고처럼 사람이 직접 살펴봐야 하는 일을 한곳에 모은 할 일 목록입니다. 기한은 영업일로 셉니다.</p>
         </div>
         <button className="btn btn-outline" type="button" onClick={() => void caseListChanged(client)} disabled={busy}>
           <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
         </button>
       </div>
 
+      <ScreenGuide
+        title="여기에는 무엇이 들어오나요?"
+        steps={[
+          { title: '팬이 보낸 것', text: '1:1 문의, 분쟁 접수, 부정 예매 소명, 후기 신고, 미성년자 계약 취소입니다. 목록에는 종류와 끝 번호만 보이고, 누르면 제목과 대화가 열려 거기서 답합니다.' },
+          { title: '시스템이 찾은 것', text: '결제는 됐는데 표가 안 나온 주문, 실패한 환불, 끝내 닿지 않은 알림, 취소된 표로 들어온 입장처럼 자동으로 풀지 못한 일입니다.' },
+          { title: '파트너와 정산에서 온 것', text: '정산 이의, 지급 실패, 판매자 확인 필요입니다. 운영자와 총괄 책임자에게만 보입니다.' },
+          { title: '처리', text: '담당자를 정하면 진행 중이 되고, 결과를 적어 해결로 바꾸면 끝납니다. 돈이 움직여야 하면 여기서 승인 업무를 만듭니다.' },
+        ]}
+      />
       {hasUrgent(items) ? (
         <div className="banner banner-danger" role="alert">
           <div className="banner-body">

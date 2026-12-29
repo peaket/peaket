@@ -39,11 +39,11 @@ async function openPartners(t, routes = {}) {
   await s.until(() => s.text().includes('지금 중개수수료율'), '계약');
   return Object.assign(s, {
     press: (label) => s.click(s.button(label)),
-    /** 이름이 이 글로 시작하는 칸 */
+    /** 이름이 이 글로 시작하는 칸. 이름표가 칸을 감싸거나(for 없이) for로 가리킨다 */
     field(label) {
       const wrap = s.all((n) => n.tag === 'label' && textOf(n).startsWith(label))[0];
       assert.ok(wrap, `[${label}] 칸이 없다`);
-      return wrap.querySelector('input,textarea,select');
+      return wrap.querySelector('input,textarea,select') ?? s.all((n) => n.id === wrap.getAttribute('for'))[0];
     },
     byId: (id) => s.all((n) => n.id === id)[0],
     notices: () => s.all((n) => n.getAttribute('role') === 'status' && /\bbanner\b/.test(n.getAttribute('class') ?? '')).map((n) => nameOf(n)),
@@ -68,7 +68,7 @@ test('SCR065_RV-03 계약 변경은 칸을 차례로 확인한 뒤 바꿀 칸만
   await tell('변경 사유를 적어 주세요.');
   assert.deepEqual(s.server.writes(), []);
   await s.change(s.field('변경 사유'), ' 재계약 ');
-  await tell('변경 요청을 보냈습니다. 요청자가 아닌 commander가 승인해야 적용됩니다.');
+  await tell('변경 요청을 보냈습니다. 요청자가 아닌 총괄 책임자가 승인해야 적용됩니다.');
   const [post, ...more] = s.posts(CHANGE);
   assert.equal(more.length, 0);
   assert.deepEqual(JSON.parse(post.body), { commissionRateBp: 875, reason: '재계약' });
@@ -94,10 +94,11 @@ test('SCR065 파트너사 등록은 닫았다 다시 열어도 쓰던 값이 남
   const s = await openPartners(t);
   await s.press('파트너사 등록');
   await s.change(s.field('상호'), '(주)새파트너');
+  await s.change(s.field('대표자'), '김대표');
   await s.change(s.field('중개수수료율(%)'), '7');
   await s.press('취소');
   await s.press('파트너사 등록');
-  assert.deepEqual([s.field('상호').value, s.field('중개수수료율(%)').value], ['(주)새파트너', '7']);
+  assert.deepEqual([s.field('상호').value, s.field('대표자').value, s.field('중개수수료율(%)').value], ['(주)새파트너', '김대표', '7']);
 });
 
 test('F-07-9 T2-12 검토 칸이 비면 보내지 않고 첫 오류 칸으로 초점을 옮긴다', async (t) => {
@@ -149,7 +150,7 @@ test('F-07-9 T2-12 결정을 기다리는 사이 다른 파트너를 고르면 �
   assert.equal(s.byId('seller-review-reason').value, '둘째 확인');
   await s.press('승인하기');
   assert.deepEqual(s.server.writes(), [`POST ${DECIDE}`, `POST ${NEXT}`]);
-  assert.ok(s.alerts().includes('판매자 정보 검토는 operator·commander만 할 수 있습니다.'));
+  assert.ok(s.alerts().includes('판매자 정보 검토는 운영자·총괄 책임자만 할 수 있습니다.'));
 });
 
 // 나누기 전에는 앞 파트너에게 쓰던 수수료율과 사유가 새 파트너의 칸에 그대로 남아 다른 회사로 보낼 수 있었다
@@ -175,7 +176,7 @@ test('SCR065_RV-03 등록과 계약 변경의 답을 듣지 못해 다시 누르
   const s = await openPartners(t, { [`POST ${PATH}`]: offline, [`POST ${CHANGE}`]: offline });
   const keys = (path) => s.posts(path).map((c) => c.headers['idempotency-key']);
   await s.press('파트너사 등록');
-  await s.change(s.field('상호'), '다 파트너');
+  for (const [label, value] of [['상호', '다 파트너'], ['사업자등록번호', '1234567891'], ['대표자', '김대표'], ['사업장 주소', '서울시 중구 1'], ['사업장 전화번호', '02-0000-0001'], ['사업장 이메일', 'seller@example.test']]) await s.change(s.field(label), value);
   const idle = () => s.until(() => !s.all((n) => n.tag === 'button' && n.props.disabled).length, '실패');
   const press = async (label) => { await s.press(label); await idle(); };
   await press('등록');

@@ -46,7 +46,7 @@ export function admissionRateTextOf(v: AdmissionRateValue): AdmissionRateText {
     rate,
     vacancy: {
       value: vacancy === null ? DASH : `${count(vacancy)}자리`,
-      meta: n(v.target) && n(v.slotsUsed) ? `동시 입장 목표 ${count(v.target)}명 − 예매 단계 인원 ${count(v.slotsUsed)}명` : '동시 입장 목표·예매 단계 인원을 받지 못했습니다',
+      meta: n(v.target) && n(v.slotsUsed) ? `동시 예매 인원 한도 ${count(v.target)}명 − 예매 단계 인원 ${count(v.slotsUsed)}명` : '동시 예매 인원 한도·예매 단계 인원을 받지 못했습니다',
     },
     coming: n(v.inFlight) ? `${count(v.inFlight)}명` : DASH,
     soon: n(v.soonWaiting) ? `${count(v.soonWaiting)}명` : DASH,

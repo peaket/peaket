@@ -8,6 +8,7 @@ export {
   PAGE_LIMIT_MAX,
   REASON_MAX,
   REASON_MIN,
+  SEARCH_RESULT_MAX,
   UNMASK_DAILY_MAX,
   decodeCursor,
   encodeCursor,
@@ -26,6 +27,10 @@ export {
   type FanOrderRefundBasis,
   type FanPage,
   type FanQueueEntry,
+  type FanSearchHit,
+  type FanSearchKey,
+  type FanSearchResult,
+  type FanSearchTerm,
   type FanStatus,
   type FanSummary,
   type FanTicket,
@@ -33,8 +38,8 @@ export {
   type FanUnmasking,
   type UnmaskField,
 } from './domain/fan-lookup.js';
-export type { FanAccessEntry, FanAccessLog, FanAccountRecord, FanAccountSource, FanCaseSource, FanLookupInput, FanLookupSignals, FanOrderSource, FanQueueSource, FanRefundSource, FanTicketSource, FanTransferSource, FanUnmaskResult, PageQuery, UnmaskDailyCounter } from './domain/ports.js';
-export { AuditFanAccessLog, FAN_ACCESS_RECORD_TYPE, fanAccessRowOf } from './adapters/audit-fan-access-log.js';
+export type { FanAccessEntry, FanAccessLog, FanAccountRecord, FanAccountSource, FanCaseSource, FanLookupInput, FanLookupSignals, FanOrderSource, FanQueueSource, FanRefundSource, FanSearchAccessEntry, FanTicketSource, FanTransferSource, FanUnmaskResult, PageQuery, UnmaskDailyCounter } from './domain/ports.js';
+export { AuditFanAccessLog, FAN_ACCESS_RECORD_TYPE, fanAccessRowOf, fanSearchRowOf } from './adapters/audit-fan-access-log.js';
 export { MemoryFanAccessLog, MemoryFanLookupSource, type FanSeed } from './adapters/memory-fan-source.js';
 export { MemoryUnmaskDailyCounter, RedisUnmaskDailyCounter, unmaskDailyKey } from './adapters/unmask-daily-counter.js';
 export { PromFanLookupSignals } from './adapters/prom-fan-lookup-signals.js';

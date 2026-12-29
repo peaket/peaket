@@ -132,13 +132,13 @@ test('FE-T50 ㉜-5 여러 곳이 같은 때 갱신해도 요청은 1번이다', 
 test('FE-T50 ㉝ 화면을 옮기면 세션을 다시 읽어 바뀐 역할을 안다', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-25T00:00:00Z') });
   const s = await openShell(t, serverOf({ [`GET ${ME}`]: ok(sessionOf()) }), '/me');
-  await s.until(() => s.text().includes('commander'), '처음 역할');
+  await s.until(() => s.text().includes('총괄 책임자'), '처음 역할');
   t.mock.timers.setTime(Date.parse('2026-12-25T00:01:00Z'));
   s.server.routes[`GET ${ME}`] = ok(sessionOf({ role: 'viewer' }));
   await s.goTo('/notices');
   await s.until(() => asked(s) >= 2, '다시 읽기');
   await s.goTo('/me');
-  await s.until(() => s.text().includes('viewer'), '바뀐 역할');
+  await s.until(() => s.text().includes('열람자'), '바뀐 역할');
 });
 
 test('FE-T50 ㉞ 다른 탭에서 다른 사람이 로그인하면 이 탭의 셸도 새 세션을 물어 그 사람을 그린다', async (t) => {

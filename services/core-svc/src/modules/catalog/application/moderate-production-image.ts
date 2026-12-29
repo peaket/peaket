@@ -4,7 +4,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, type DbTransaction, PLATFORM_LOGGER, type PlatformLogger, uuidv7 } from '@peaket/platform';
 import { hiddenImageKey } from '../domain/display-image-hold.js';
 import { CDN_INVALIDATION, type CdnInvalidation, IMAGE_OBJECT_STORE, IMAGE_ORIGIN, type ImageObjectStore } from '../domain/media-ports.js';
-import { type ImageKind, imageBaseUrl, publicKey } from '../domain/production-image.js';
+import { type ImageKind, imageBaseUrl, largestImageUrl, publicKey } from '../domain/production-image.js';
 import { type FoundProduction, type ImageTakedownBasis, PRODUCTION_IMAGE_MODERATION_STORE, type ProductionImageModerationStore } from '../domain/production-image-moderation.js';
 import { SEARCH_READ_MODEL_SYNC, type SearchReadModelSync } from '../domain/search.js';
 import { HomeCacheInvalidator } from './home-cache.js';
@@ -31,6 +31,7 @@ export interface OpsProductionImages {
     takenDownAt: string | null;
     hidden: boolean;
     preview: string | null;
+    enlarged: string | null;
     takedowns: { takedownId: string; basis: ImageTakedownBasis; reason: string; takenDownAt: string; takenDownBy: string; restoredAt: string | null; restoredBy: string | null; restoreReason: string | null }[];
   }[];
 }
@@ -80,7 +81,9 @@ export class ModerateProductionImage {
         takenDownAt: i.takenDownAt?.toISOString() ?? null,
         hidden: i.location === 'PRIVATE',
         // 내린 그림은 유해할 수 있어 파일을 아직 옮기지 못했어도 싣지 않는다
-        preview: i.location === 'PRIVATE' || i.takenDownAt ? null : `${imageBaseUrl(this.origin, i.imageId)}/${PREVIEW}`,
+        ...(i.location === 'PRIVATE' || i.takenDownAt
+          ? { preview: null, enlarged: null }
+          : { preview: `${imageBaseUrl(this.origin, i.imageId)}/${PREVIEW}`, enlarged: largestImageUrl(this.origin, i.imageId, i.width) }),
         takedowns: p.takedowns
           .filter((t) => t.imageId === i.imageId)
           .map(({ imageId: _, ...t }) => ({ ...t, takenDownAt: t.takenDownAt.toISOString(), restoredAt: t.restoredAt?.toISOString() ?? null })),

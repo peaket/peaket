@@ -60,6 +60,7 @@ const detail = (accountId: string): FanDetail => ({
 function identityOf(): IdentityFans {
   return {
     find: async () => undefined,
+    search: async () => [],
     detail: async (accountId) => (accountId === A || accountId === B ? { view: detail(accountId), accountIds: [A, B], mergedIntoAccountId: null } : undefined),
     unmask: async () => ({ kind: 'not-found' }),
   };

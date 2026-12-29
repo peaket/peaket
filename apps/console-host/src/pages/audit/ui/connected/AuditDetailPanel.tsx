@@ -120,7 +120,7 @@ export function AuditDetailPanel({ selectedId, canDetail, detail, isUnreadable, 
         ) : null}
       </div>
       <div className="widget-body cmd-panel">
-        {selectedId && !canDetail ? <p className="t-sm muted">상세는 operator·commander만 볼 수 있습니다. 목록 요약만 보입니다.</p> : null}
+        {selectedId && !canDetail ? <p className="t-sm muted">상세는 운영자·총괄 책임자만 볼 수 있습니다. 목록 요약만 보입니다.</p> : null}
         {isUnreadable ? (
           <div className="banner banner-danger" role="alert">
             <div className="banner-body">명령 상세를 읽지 못했습니다</div>

@@ -26,7 +26,7 @@ export function SettlementOpsForm({ c, busy, onPatch }: { c: CaseView; busy: boo
           <legend className="label">차이의 설명(필수)</legend>
           {BALANCE_EXPLANATIONS.map((explanation) => (
             <label key={explanation} className="check-row t-sm">
-              <input type="radio" name="balance-explanation" checked={memo.explanation === explanation} onChange={() => setMemo({ ...memo, explanation })} />
+              <input className="rd" type="radio" name="balance-explanation" checked={memo.explanation === explanation} onChange={() => setMemo({ ...memo, explanation })} />
               {explanation}
             </label>
           ))}

@@ -44,7 +44,7 @@ export function AliasDialog({ name, aliases, max, onSave, onSaved, onClose }: Al
         <p className="t-sm" id="sr-alias-d">공연·아티스트·공연장의 다른 이름을 고칩니다. 검색에만 쓰고 화면에 보이는 이름은 바꾸지 않습니다. 사유를 꼭 적고 감사 로그에 남습니다.</p>
         <label className="field">
           <span className="label">다른 이름(한 줄에 하나, {next.length}/{max}개)</span>
-          <textarea className="input" id="sr-alias-text" rows={6} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
+          <textarea className="textarea" id="sr-alias-text" rows={6} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
         </label>
         <label className="field">
           <span className="label">사유 (필수)</span>

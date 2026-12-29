@@ -6,6 +6,8 @@ import { flat, held, isOff, nameOf, ok, done, openConsolePage, serverOf, status,
 const COMMANDS = '/v1/ops/commands';
 const CHECKPOINTS = '/v1/ops/audit-checkpoints';
 const CP = '8d1b2c3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e';
+const ALERTS = '/v1/ops/alert-records';
+const DOWNLOADS = '/v1/ops/download-records';
 const BUNDLE = `${CHECKPOINTS}/${CP}/verification-bundles`;
 const NOW = Date.parse('2026-12-27T03:00:00.000Z');
 const HOUR = 3_600_000;
@@ -42,6 +44,8 @@ const auditServer = (role = 'commander', routes = {}) =>
     ...Object.fromEntries(LIST.map((c) => [`GET ${COMMANDS}/${c.commandId}`, ok(detailOf(c))])),
     [`GET ${CHECKPOINTS}`]: ok({ items: [{ checkpointId: CP, fromSeq: 41, toSeq: 80, no: 7, reason: '일 체크포인트', createdAt: ago(9 * SECOND), publishedAt: ago(9 * SECOND), signature: 'sig' }] }),
     [`GET ${CHECKPOINTS}/${CP}/verification`]: ok({ valid: true }),
+    [`GET ${ALERTS}`]: ok({ items: [], hasMore: false }),
+    [`GET ${DOWNLOADS}`]: ok({ items: [], nextCursor: null }),
     ...routes,
   });
 
@@ -73,10 +77,10 @@ const slider = (s) => flat(player(s)).find((n) => n.getAttribute('type') === 'ra
 test('F-03-7 T20-1 viewer가 기록을 고르면 상세를 묻지 않고 볼 수 있는 역할만 알리며, 검증 묶음 단추 대신 까닭을 보인다', async (t) => {
   const s = await openAudit(t, auditServer('viewer'));
   await s.click(row(s, 'cmd-1'));
-  assert.ok(s.text().includes('상세는 operator·commander만 볼 수 있습니다'));
+  assert.ok(s.text().includes('상세는 운영자·총괄 책임자만 볼 수 있습니다'));
   assert.equal(s.server.count('GET', `${COMMANDS}/cmd-1`), 0);
   assert.equal(s.buttons('검증 묶음 내보내기').length, 0);
-  assert.ok(s.text().includes('검증 묶음은 commander만 내보낼 수 있습니다'), '까닭이 늘 보인다');
+  assert.ok(s.text().includes('검증 묶음은 총괄 책임자만 내보낼 수 있습니다'), '까닭이 늘 보인다');
 });
 
 test('F-03-7 T20-2 다른 기록을 고르면 그 상세로 바뀌고, 앞 기록의 늦은 상세가 덮지 않는다', async (t) => {
@@ -113,7 +117,8 @@ test('F-03-7 T20-4 기간·행위자·종류·검색은 표와 리플레이에 �
   assert.ok(textOf(player(s)).includes('2개 사건'), '접수 하나와 체크포인트 하나');
   await s.click(row(s, 'cmd-1'));
   await s.click(s.button('명단 다운로드 기록'));
-  assert.ok(s.text().includes('파트너 콘솔의 정산·명단 화면') && rows(s).length === 0);
+  await s.until(() => s.text().includes('내려받은 기록이 없습니다'), '빈 다운로드 기록');
+  assert.equal(rows(s).length, 0);
   await s.click(s.button('감사 로그'));
   assert.deepEqual([field(s, '기간').value, field(s, '종류').value, field(s, '검색').value], ['all', 'KILL_SWITCH', 'cmd-1']);
   assert.equal(row(s, 'cmd-1').getAttribute('aria-current'), 'true');
@@ -159,7 +164,7 @@ test('F-03-7 T20-6 C-T39 검증 묶음은 적은 사유로 한 번만 보내고,
   await s.click(inDialog(s, '내보내는 중…'));
   assert.ok(isOff(inDialog(s, '닫기')) && isOff(reasonOf(s)));
   denied.release();
-  await s.until(() => s.alerts().includes('검증 묶음은 commander만 내보낼 수 있습니다'), '거절 글');
+  await s.until(() => s.alerts().includes('검증 묶음은 총괄 책임자만 내보낼 수 있습니다'), '거절 글');
   assert.equal(reasonOf(s).value, '  분쟁 자료 요청  ');
   s.server.routes[`POST ${BUNDLE}`] = done(201, { checkpointId: CP, record: '글' });
   await s.click(inDialog(s, '검증 묶음 내보내기'));
@@ -282,4 +287,135 @@ test('C-T39 T20-13 새로 고침은 고른 명령의 상세도 다시 읽어, �
   s.server.routes[`GET ${COMMANDS}/cmd-1`] = ok(detailOf(LIST[0], [record(52)]));
   await s.click(s.button('새로 고침'));
   await s.until(() => !isOff(s.button('검증 묶음 내보내기')), '고른 기록이 남고 단추가 열림');
+});
+
+const alertRecord = (alertId, startedAgo, endedAgo, over = {}) => ({ alertId, status: endedAgo === undefined ? 'firing' : 'resolved', startsAt: ago(startedAgo), ...(endedAgo === undefined ? {} : { endsAt: ago(endedAgo) }), severity: 'SEV1', title: '결제 승인 실패율이 높음', kind: 'slo', ...over });
+/** 8분 동안의 사고: 경보 → 2분 뒤 판매 일시정지 → 8분에 풀림 */
+const INCIDENT = {
+  [`GET ${ALERTS}`]: ok({ items: [alertRecord('fp-1', 10 * 60 * SECOND, 2 * 60 * SECOND)], hasMore: false }),
+  [`GET ${COMMANDS}`]: ok({ items: [command('cmd-1', { state: 'ACKED', createdAt: ago(8 * 60 * SECOND), ackedAt: ago(8 * 60 * SECOND) })], nextCursor: null }),
+  [`GET ${CHECKPOINTS}`]: ok({ items: [] }),
+};
+async function openIncident(t, role = 'operator', routes = {}) {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: NOW });
+  const s = await openConsolePage(t, { server: auditServer(role, { ...INCIDENT, ...routes }), module: 'pages/audit/ui/ConnectedPage.tsx', name: 'ConnectedPage', url: '/audit' });
+  await s.until(() => !s.text().includes('불러오는 중') && !s.text().includes('확인하는 중'), '읽기');
+  await s.settle();
+  return s;
+}
+const inPlayer = (s, match) => flat(player(s)).filter(match);
+const facts = (s) => inPlayer(s, (n) => n.tag === 'dd').map((n) => textOf(n));
+const bars = (s) => inPlayer(s, (n) => n.tag === 'button' && (n.getAttribute('class') ?? '').startsWith('replay-bar'));
+const points = (s) => inPlayer(s, (n) => n.tag === 'button' && n.getAttribute('class') === 'replay-point');
+const eventButtons = (s) => inPlayer(s, (n) => n.tag === 'li' && n.querySelector('button')).map((n) => n.querySelector('button'));
+
+test('SCR-031 ⑩-1 리플레이는 경보 막대·명령 점·사건 목록을 잇고, 어느 것을 눌러도 그 시각에 걸려 있던 경보와 명령을 보인다', async (t) => {
+  const s = await openIncident(t);
+  const [asked] = s.server.calls.filter((c) => c.path === ALERTS);
+  const period = new URLSearchParams(asked.query);
+  assert.deepEqual([period.get('from'), period.get('to')], [ago(24 * HOUR), ago(0)], '고른 기간의 경보를 묻는다');
+  assert.equal(eventButtons(s).length, 4, '경보 시작·접수·적용 확인·경보 풀림');
+  assert.deepEqual(facts(s), ['0건', '1건 판매 일시정지'], '끝에서는 경보가 풀렸다');
+
+  await s.click(bars(s)[0]);
+  assert.deepEqual(facts(s), ['1건 SEV1 결제 승인 실패율이 높음', '0건']);
+  assert.ok(textOf(eventButtons(s)[0]).includes('경보 시작') && eventButtons(s)[0].getAttribute('aria-current') === 'true', '목록도 그 사건으로 옮긴다');
+
+  await s.click(points(s).find((n) => nameOf(n).startsWith('판매 일시정지 적용 확인')));
+  assert.deepEqual(facts(s), ['1건 SEV1 결제 승인 실패율이 높음', '1건 판매 일시정지']);
+  assert.match(slider(s).getAttribute('aria-valuetext'), /걸려 있는 경보 1건, 적용 중인 명령 1건$/);
+
+  await s.click(eventButtons(s)[3]);
+  assert.deepEqual(facts(s), ['0건', '1건 판매 일시정지']);
+});
+
+test('SCR-031 ⑩-2 WCAG-2.1.1 사건 목록은 탭 차례에 하나만 들고, 화살표로 다음 사건의 시각으로 옮긴다', async (t) => {
+  const s = await openIncident(t);
+  await s.click(s.button('처음으로'));
+  const tabStops = () => eventButtons(s).map((n) => n.getAttribute('tabindex'));
+  assert.deepEqual(tabStops(), ['0', '-1', '-1', '-1']);
+  eventButtons(s)[0].props.onKeyDown({ key: 'End', preventDefault() {} });
+  await s.settle();
+  assert.deepEqual(tabStops(), ['-1', '-1', '-1', '0']);
+  assert.ok(elapsed(s).startsWith('00:08:00 /'), elapsed(s));
+  assert.ok([...bars(s), ...points(s)].every((n) => n.getAttribute('tabindex') === '-1'), '그림의 지름길은 탭 차례에 없다');
+});
+
+test('SCR-031 ⑩-3 경보를 받지 못하면 명령만으로 재생하고 빠졌다고 알리며, 다시 읽을 수 있다', async (t) => {
+  const s = await openIncident(t, 'operator', { [`GET ${ALERTS}`]: status(403, 'forbidden') });
+  assert.ok(textOf(player(s)).includes('볼 수 있어 명령만 보입니다'));
+  assert.equal(eventButtons(s).length, 2);
+  s.server.routes[`GET ${ALERTS}`] = INCIDENT[`GET ${ALERTS}`];
+  await s.click(s.button('새로 고침'));
+  await s.until(() => eventButtons(s).length === 4, '경보가 들어옴');
+});
+
+test('SCR-031 ⑩-4 사건이 없으면 무엇을 고르면 보이는지 알리고, CS에게는 지난 경보를 묻지 않는다', async (t) => {
+  const s = await openIncident(t, 'cs_agent', { [`GET ${COMMANDS}`]: ok({ items: [], nextCursor: null }) });
+  assert.ok(textOf(player(s)).includes('이 기간에 재생할 사건이 없습니다') && textOf(player(s)).includes('‘최근 7일’이나 ‘전체’'));
+  assert.equal(s.server.count('GET', ALERTS), 0);
+});
+
+const EVENT = '0194f065-0000-7000-8000-0000000000d1';
+const downloadRecord = (recordId, over = {}) => ({ recordId, occurredAt: ago(HOUR), adminAccountId: 'acc-partner-778899', actorRole: 'partner_admin', promoterId: 'p-1', targetKind: 'ATTENDEE_LIST', eventId: EVENT, reason: '현장 명단 대조', targetCount: 1200, format: 'XLSX', ...over });
+
+test('SCR-031 ⑪-1 명단 다운로드 기록은 누가 언제 무엇을 몇 명분 왜 받았는지 사람이 읽는 글로 보이고, 더 보기로 이어 읽는다', async (t) => {
+  const page = (req) =>
+    (new URLSearchParams(req.query).get('cursor') === 'next-1'
+      ? ok({ items: [downloadRecord('r-2', { targetKind: 'SHIPPING_LIST', eventId: null, targetCount: 40, format: 'CSV', reason: '송장 만들기', actorRole: 'partner_member' })], nextCursor: null })
+      : ok({ items: [downloadRecord('r-1')], nextCursor: 'next-1' }))(req);
+  const s = await openAudit(t, auditServer('operator', { [`GET ${DOWNLOADS}`]: page }));
+  assert.equal(s.server.count('GET', DOWNLOADS), 0, '탭을 열기 전에는 묻지 않는다');
+  await s.click(s.button('명단 다운로드 기록'));
+  await s.until(() => rows(s).length === 1, '첫 쪽');
+  const cells = () => rows(s).map((r) => flat(r).filter((n) => n.tag === 'td').map((n) => textOf(n)));
+  assert.deepEqual(cells()[0].filter((_, i) => i !== 3), ['2026.12.27(일) 11:00:00 KST', '계정 …778899 파트너 관리자', '예매자 명단', '1,200명', '엑셀', '현장 명단 대조']);
+  await s.click(s.button('더 보기'));
+  await s.until(() => rows(s).length === 2, '다음 쪽');
+  assert.deepEqual(cells()[1].slice(1), ['계정 …778899 파트너 실무자', '굿즈 배송 명단', '—', '40건', 'CSV', '송장 만들기']);
+  assert.equal(s.buttons('더 보기').length, 0);
+});
+
+test('SCR-031 ⑪-2 고른 회차의 기록만 묻고, 모든 회차로 바꾸면 회차 없이 다시 묻는다', async (t) => {
+  const s = await openAudit(t, auditServer('commander'), { url: `/audit?event=${EVENT}` });
+  await s.click(s.button('명단 다운로드 기록'));
+  await s.until(() => s.text().includes('이 회차의 명단을 내려받은 사람이 없습니다'), '빈 회차');
+  await s.change(field(s, '회차'), 'all');
+  await s.until(() => s.server.count('GET', DOWNLOADS) === 2, '다시 물음');
+  const asked = s.server.calls.filter((c) => c.path === DOWNLOADS).map((c) => new URLSearchParams(c.query).get('eventId'));
+  assert.deepEqual(asked, [EVENT, null]);
+});
+
+test('SCR-031 ⑪-3 ASVS-8.2.1 볼 수 없는 역할에게는 묻지 않고 까닭을 보인다', async (t) => {
+  const s = await openAudit(t, auditServer('viewer'));
+  await s.click(s.button('명단 다운로드 기록'));
+  assert.ok(s.text().includes('운영자·총괄 책임자만 볼 수 있습니다'));
+  assert.equal(s.server.count('GET', DOWNLOADS), 0);
+});
+
+test('SCR-031 ⑪-4 다운로드 기록을 읽지 못하면 없다고 적지 않고 다시 시도하게 한다', async (t) => {
+  const s = await openAudit(t, auditServer('operator', { [`GET ${DOWNLOADS}`]: status(400, 'invalid-query') }));
+  await s.click(s.button('명단 다운로드 기록'));
+  await s.until(() => s.alerts().includes('명단 다운로드 기록을 읽지 못했습니다'), '오류');
+  assert.equal(s.text().includes('내려받은 기록이 없습니다'), false);
+  s.server.routes[`GET ${DOWNLOADS}`] = ok({ items: [downloadRecord('r-1')], nextCursor: null });
+  await s.click(s.button('다시 시도'));
+  await s.until(() => rows(s).length === 1, '다시 읽음');
+});
+
+test('SCR-031 ⑫ 회차를 고르지 않았으면 모든 회차를 보고 있다고 적고, 그 자리에서 고르면 그 회차의 기록과 경보만 다시 묻는다', async (t) => {
+  const { setLiveEvent } = await import('../../../shared/api/live/index.ts');
+  setLiveEvent(null);
+  t.after(() => setLiveEvent(null));
+  const chosen = { eventId: EVENT, title: 'LUMEN 콘서트', status: 'SCHEDULED', openAt: ago(40 * 24 * HOUR), saleEndsAt: ago(2 * HOUR), startsAt: '2026-12-28T09:00:00Z' };
+  const s = await openAudit(t, auditServer('commander', { 'GET /v1/ops/events': ok({ items: [chosen], hasMore: false }) }));
+  assert.ok(s.text().includes('모든 회차의 경보와 명령이 함께 보입니다'));
+  await s.click(s.button(/모든 회차와 전체 명령$/));
+  await s.click(s.button(/^LUMEN 콘서트/));
+  await s.until(() => s.server.count('GET', COMMANDS) === 2 && s.server.count('GET', ALERTS) === 2, '다시 물음');
+  for (const path of [COMMANDS, ALERTS]) {
+    const asked = s.server.calls.filter((c) => c.path === path).map((c) => new URLSearchParams(c.query).get('eventId'));
+    assert.deepEqual(asked, [null, EVENT], path);
+  }
+  assert.ok(!s.text().includes('모든 회차의 경보와 명령이 함께 보입니다'));
 });

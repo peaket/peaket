@@ -154,6 +154,10 @@ export function derivativeKeysMatch(imageId: string, keys: readonly string[], wi
 /** 파생본 묶음의 기준 주소({이미지 출처}/production/{imageId}, ADR-0199 결정 4) */
 export const imageBaseUrl = (origin: string, imageId: string) => `${origin.replace(/\/+$/, '')}/production/${imageId}`;
 
+/** 공개 파생본 가운데 가장 큰 그림(WebP)의 주소. 폭을 모르면 늘 있는 640px이다 */
+export const largestImageUrl = (origin: string, imageId: string, width: number | null): string =>
+  `${imageBaseUrl(origin, imageId)}/${DERIVATIVE_WIDTHS.findLast((w) => width !== null && w <= width) ?? 640}.webp`;
+
 /** 계약 ProductionImage.derivatives: '{폭}.{형식}' → 주소 */
 export function derivativeUrls(origin: string, imageId: string, width?: number): Record<string, string> {
   const base = imageBaseUrl(origin, imageId);

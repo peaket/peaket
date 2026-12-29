@@ -75,7 +75,7 @@ test('SCR-028 초대 ① 링크 토큰을 주소에서 떼고 네 단계를 차�
   const s = await openInvite(t);
   assert.equal(s.window.location.hash, '', '토큰이 주소에 남았다');
   await headingIs(s, '비밀번호 만들기');
-  assert.match(s.shownText(), /du\*\*@ops\.peaket\.example 계정의 관제 콘솔 초대입니다\(역할 operator\)/);
+  assert.match(s.shownText(), /du\*\*@ops\.peaket\.example 계정의 관제 콘솔 초대입니다\(역할 운영자\)/);
   for (const name of ['새 비밀번호', '새 비밀번호 다시 입력']) {
     assert.deepEqual([field(s, name).getAttribute('type'), field(s, name).props.autoComplete], ['password', 'new-password']);
   }

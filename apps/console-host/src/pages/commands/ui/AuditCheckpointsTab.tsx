@@ -11,7 +11,16 @@ function VerifyCell({ checkpoint, result, onVerify }: { checkpoint: CheckpointRo
         {result === 'checking' ? '검증 중…' : '검증'}
       </button>
       {result === 'valid' ? <span className="badge badge-success">통과</span> : null}
-      {result === 'broken' ? <span className="badge badge-danger">실패</span> : null}
+      {typeof result === 'object' ? (
+        <span className="col" style={{ gap: 2 }} role="alert">
+          <span className="badge badge-danger">실패</span>
+          {result.reasons.map((reason) => (
+            <span className="t-xs" key={reason}>
+              {reason}
+            </span>
+          ))}
+        </span>
+      ) : null}
       {result === 'unread' ? (
         <span className="t-xs" role="alert" style={{ color: 'var(--danger)' }}>
           검증 결과를 받지 못했습니다
@@ -28,7 +37,7 @@ function CheckpointTable({ audit }: { audit: AuditCheckpoints }) {
         <thead>
           <tr>
             <th scope="col">만든 시각</th>
-            <th scope="col">감사 기록 번호</th>
+            <th scope="col">봉한 기록 번호</th>
             <th scope="col">사유</th>
             <th scope="col">검증</th>
           </tr>
@@ -62,10 +71,13 @@ export function AuditCheckpointsTab({ audit, canCheckpoint, busy }: { audit: Aud
             감사 체크포인트 {countText(isKnown, checkpoints.length)}
           </h2>
           <button className="actions btn btn-outline btn-sm" type="button" onClick={audit.reload}>
-            다시 읽기
+            목록 새로 고침
           </button>
         </div>
         <div className="widget-body">
+          <p className="t-sm muted">
+            감사 기록을 묶음마다 봉인한 목록입니다. [검증]을 누르면 지금 저장된 기록으로 봉인을 다시 계산해, 봉한 뒤에 누가 기록을 고치거나 지우거나 끼워 넣지 않았는지 확인합니다. 명령을 실행할 때마다 저절로 하나씩 생깁니다.
+          </p>
           {isError ? (
             <div className="banner banner-danger" role="alert">
               <div className="banner-body">감사 체크포인트를 불러오지 못했습니다.</div>
@@ -96,7 +108,7 @@ export function AuditCheckpointsTab({ audit, canCheckpoint, busy }: { audit: Aud
             void audit.createCheckpoint();
           }}
         >
-          <p className="t-sm muted">마지막 체크포인트 뒤부터 지금까지의 감사 기록을 한 묶음으로 봉해, 나중에 고친 흔적이 있으면 드러나게 합니다.</p>
+          <p className="t-sm muted">마지막 체크포인트 뒤부터 지금까지의 감사 기록을 한 묶음으로 봉합니다. 큰 장애나 분쟁 뒤에 '이 시점까지의 기록은 이대로였다'고 남기고 싶을 때 씁니다.</p>
           {canCheckpoint ? (
             <>
               <label className="field" htmlFor="cp-reason">
@@ -113,7 +125,7 @@ export function AuditCheckpointsTab({ audit, canCheckpoint, busy }: { audit: Aud
               </button>
             </>
           ) : (
-            <p className="t-sm">commander만 만들 수 있습니다.</p>
+            <p className="t-sm">총괄 책임자만 만들 수 있습니다.</p>
           )}
         </form>
       </section>

@@ -1,5 +1,6 @@
 // 디자인 캔버스 보드 SCR-028-t.dc.html를 옮긴 것(dc2tsx 생성 뒤 손질)
 /* eslint-disable */
+import { consoleRoleLabel } from '@peaket/ds/console-roles';
 import { OTPInput } from '@peaket/ds/OTPField';
 import { ConnectedSecurity } from './ConnectedSecurity';
 import { Fragment, type FormEvent } from 'react';
@@ -836,7 +837,7 @@ export function MeT({ v, close, prefs, me = BOARD_ME }: { v: V; close?: () => vo
                 <dt>업무용 이메일</dt>
                 <dd className="mono" style={{ textAlign: "left" }}>{me.email || '—'}</dd>
                 <dt>역할</dt>
-                <dd style={{ textAlign: "left" }}><span className="badge badge-outline">{me.role}</span></dd>
+                <dd style={{ textAlign: "left" }}><span className="badge badge-outline">{consoleRoleLabel(me.role) ?? me.role}</span></dd>
                 {designations.length > 0 ? (
                   <>
                     <dt>지정</dt>

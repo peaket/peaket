@@ -106,7 +106,7 @@ test('SCR-049 ⑤ 정산서를 종류·상점·상태로 거르고 지급일과 
   await s.settle();
   const last = queriesOf(s, SETTLEMENTS).at(-1);
   assert.deepEqual(['kind', 'pg', 'pgStore', 'status', 'payoutDate'].map((k) => last.get(k)), ['PRODUCT', 'TOSS', 'ESCROW', 'DISPUTED', null]);
-  assert.equal(s.server.count('GET', BATCHES), 1);
+  assert.equal(queriesOf(s, BATCHES).filter((q) => q.has('payoutDate')).length, 1);
 });
 
 test('SCR-049 ⑥ 정산서 상세는 조정과 반품 배송비까지 더한 셈과 지급 건을 보이고, ID와 은행 코드를 보이지 않는다', async (t) => {
@@ -141,7 +141,7 @@ test('SCR-049 ⑧ 포트원 잔액은 적은 사람·시각과 원장 계산값�
 
 test('SCR-049 ⑨ 묶음이 없는 지급일은 빈 칸마다 까닭을 적고, 앞뒤 지급일은 주말을 건너뛴다', async (t) => {
   const s = await openPayouts(t, { b: null, approvals: [] });
-  for (const part of ['오늘 처리할 지급 묶음이 없습니다', '이 지급일의 정산서가 없습니다', '이 지급일에는 지급 묶음이 없습니다', '미수금이 없습니다']) assert.ok(s.text().includes(part), part);
+  for (const part of ['에는 지급 묶음이 없습니다', '이 지급일의 정산서가 없습니다', '이 지급일에는 지급 묶음이 없습니다', '미수금이 없습니다']) assert.ok(s.text().includes(part), part);
   await s.click(s.button(/12\/25\(금\)/));
   await s.until(() => queriesOf(s, BATCHES).at(-1).get('payoutDate') === '2026-12-25', '앞 지급일');
   assert.ok(s.buttons(/12\/24\(목\)/).length === 1 && s.buttons(/12\/28\(월\)/).length === 1);

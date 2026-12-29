@@ -1,5 +1,5 @@
 // SCR-053 기기 표. 이름을 누르면 오른쪽에 상세가 열린다.
-import { formatKstDate, formatKstDateTime, lastSeenSummary, sessionText, statusLabel, statusTone, type DeviceRow } from '../model/devices';
+import { formatKstDate, formatKstDateTime, lastSeenSummary, statusLabel, statusTone, type DeviceRow } from '../model/devices';
 
 export interface DeviceTableProps {
   devices: readonly DeviceRow[];
@@ -47,7 +47,6 @@ export function DeviceTable({ devices, isFiltered, selectedId, isPhone, partnerN
             {isPhone ? null : <th scope="col">기기 등록일</th>}
             {isPhone ? null : <th scope="col">기기 키</th>}
             <th scope="col">마지막 연락</th>
-            {isPhone ? null : <th scope="col">로그인 세션</th>}
           </tr>
         </thead>
         <tbody>
@@ -65,7 +64,6 @@ export function DeviceTable({ devices, isFiltered, selectedId, isPhone, partnerN
                 {isPhone ? null : <td title={formatKstDateTime(d.enrolledAt)}>{formatKstDate(d.enrolledAt)}</td>}
                 {isPhone ? null : <td>{keyCellText(d)}</td>}
                 <td title={formatKstDateTime(d.lastSeenAt)}>{lastSeenSummary(d.lastSeenAt, Date.now()).relative}</td>
-                {isPhone ? null : <td>{sessionText(d)}</td>}
               </tr>
             );
           })}

@@ -61,6 +61,35 @@ test('F-06-5 ② 회원 코드 모양은 memberCode 하나로 찾고, 숫자 모
   assert.deepEqual(bodies.slice(1), [{ orderNo: '2026120200001' }, { reservationNo: '2026120200001' }]);
 });
 
+const hit = (n, over = {}) => ({ accountId: `0194f065-0000-7000-8000-0000000000e${n}`, memberCode: `PKE-000${n}`, nickname: `팬${n}`, status: 'ACTIVE', nameMasked: '김**트', phoneMasked: '****5678', emailMasked: null, ...over });
+
+test('SCR-066 ② 이름·휴대폰 번호·이메일은 본문으로만 찾아, 하나면 그 계정을, 여럿이면 가린 목록을, 없으면 없음을 준다', async (t) => {
+  const rest = fakeRest();
+  rest.on('POST', '/v1/ops/fan-searches', ({ body }) => {
+    if (body.name) return json(200, { items: [hit(1), hit(2)], hasMore: true });
+    if (body.phone) return json(200, { items: [hit(1)], hasMore: false });
+    return json(200, { items: [], hasMore: false });
+  });
+  rest.install();
+  t.after(() => rest.restore());
+
+  assert.deepEqual(await api.searchFan('김테스트'), { kind: 'many', via: '이름', matches: { items: [hit(1), hit(2)], hasMore: true } });
+  assert.deepEqual(await api.searchFan('010-0000-5678'), { kind: 'done', via: '휴대폰 번호', accountId: hit(1).accountId });
+  assert.deepEqual(await api.searchFan('none@example.test'), { kind: 'not-found' });
+  const sent = rest.sent('POST', '/v1/ops/fan-searches');
+  assert.deepEqual(sent.map((r) => r.body), [{ name: '김테스트' }, { phone: '010-0000-5678' }, { email: 'none@example.test' }]);
+  assert.deepEqual(sent.map((r) => r.url.search), ['', '', ''], '찾는 값을 주소에 싣지 않는다');
+  assert.equal(rest.sent('POST', '/v1/ops/fan-lookups').length, 0, '이름을 주문번호로 다시 묻지 않는다');
+});
+
+test('SCR-066 ② 병합된 흡수 계정을 찾으면 대표 계정을 연다', async (t) => {
+  const rest = fakeRest();
+  rest.on('POST', '/v1/ops/fan-lookups', () => json(200, { accountId: 'acc-old', memberCode: 'PK8-0001', nickname: '흡수', status: 'MERGED', mergedIntoAccountId: ACC }));
+  rest.install();
+  t.after(() => rest.restore());
+  assert.deepEqual(await api.searchFan('PK8-0001'), { kind: 'done', via: '회원 코드', accountId: ACC });
+});
+
 test('F-06-5 ② 404가 아닌 오류는 다음 모양을 시도하지 않고 그대로 알린다', async (t) => {
   const rest = fakeRest();
   rest.on('POST', '/v1/ops/fan-lookups', () => problem(403, 'fan-list-forbidden'));

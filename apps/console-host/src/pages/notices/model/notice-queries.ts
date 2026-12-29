@@ -12,6 +12,24 @@ export const partnerNoticesQuery = queryOptions({
   ...FRESHNESS.account,
 });
 
+const SHOWN_LOBBY = { type: 'LOBBY_BANNER' as const, state: ['DISPATCHED' as const, 'ACKED' as const], limit: 50 };
+
+/** 걸려 있는 '대기실 공지' 명령. 되돌리면 이 목록에서 빠진다 */
+export const lobbyNoticesQuery = queryOptions({
+  queryKey: apiKey('/v1/ops/commands', { query: SHOWN_LOBBY }),
+  queryFn: ({ signal }) => readOps((ops) => ops.listOpsCommands(SHOWN_LOBBY, { signal })),
+  ...FRESHNESS.decision,
+});
+
+/** 그 명령이 띄운 문구의 템플릿 ID. 목록에는 매개변수가 없어 상세에서 읽는다 */
+export const lobbyNoticeDetailQuery = (commandId: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/ops/commands/{commandId}', { params: { commandId } }),
+    queryFn: ({ signal }) => readOps((ops) => ops.getOpsCommand(commandId, { signal })),
+    select: ({ params }) => (params as { templateId?: string } | undefined)?.templateId,
+    ...FRESHNESS.decision,
+  });
+
 /** 게시가 이 값의 판(If-Match)으로 나가고 화면이 이 값을 고쳐 쓰므로, 탭을 열 때마다 새로 묻고 저절로 다시 묻지 않는다 */
 export const homeLayoutQuery = queryOptions({
   queryKey: apiKey('/v1/ops/home-layout'),

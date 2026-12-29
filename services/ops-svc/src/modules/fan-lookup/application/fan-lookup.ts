@@ -7,6 +7,7 @@ import {
   LOOKUP_PER_MINUTE_MAX,
   PAGE_LIMIT_DEFAULT,
   PAGE_LIMIT_MAX,
+  SEARCH_RESULT_MAX,
   UNMASK_DAILY_MAX,
   UNMASK_FIELDS,
   decodeCursor,
@@ -15,14 +16,18 @@ import {
   normalizeReason,
   problem,
   reasonProblem,
+  searchTermOf,
   validAccountId,
   FanLookupProblem,
   type FanActor,
   type FanCase,
   type FanDetail,
+  type FanLookupKey,
   type FanOrder,
   type FanOrderRefundBasis,
   type FanQueueEntry,
+  type FanSearchKey,
+  type FanSearchResult,
   type FanSummary,
   type FanTicket,
   type FanTransfer,
@@ -122,6 +127,45 @@ export class FanLookup {
     this.#log('info', { event: 'fan-lookup', actorRole: actor.role, lookupKind: key, result: 'found' }, '팬 찾기 1건');
     this.#d.signals?.lookup(actor.role, key, 'found');
     return found;
+  }
+
+  /**
+   * 이름·전화·이메일 전체가 같은 계정을 가린 목록으로 준다(ADR-0657). 결과를 주기 전에 접속기록을 남긴다.
+   * 찾은 값은 로그·접속기록·오류에 싣지 않는다. sourceIp의 규칙은 unmask와 같다
+   */
+  async search(actor: FanActor, body: Partial<Record<FanSearchKey, string>>, sourceIp: string): Promise<FanSearchResult> {
+    this.#requireView(actor);
+    const term = searchTermOf(body);
+    if (sourceIp.trim() === '') {
+      this.#log('error', { event: 'fan-lookup', actorRole: actor.role, lookupKind: term.by, result: 'source-ip-missing' }, '접속지를 알 수 없어 팬 찾기를 하지 않았다');
+      throw problem('fan-access-log-unavailable', 503, ACCESS_LOG_UNAVAILABLE_TITLE, 1);
+    }
+    this.#countLookup(actor, term.by);
+
+    const hits = await this.#d.accounts.search(term, SEARCH_RESULT_MAX + 1).catch(() => {
+      this.#log('warn', { event: 'fan-lookup', actorRole: actor.role, lookupKind: term.by, result: 'unavailable' }, '팬 찾기 원천에 닿지 못했다');
+      this.#d.signals?.lookup(actor.role, term.by, 'unavailable');
+      throw unavailable();
+    });
+    const items = hits.slice(0, SEARCH_RESULT_MAX);
+    try {
+      await this.#d.accessLog.recordSearch({
+        adminAccountId: actor.accountId,
+        actorRole: actor.role,
+        searchedBy: term.by,
+        targetCount: items.length,
+        sourceIp,
+        occurredAtMs: this.#d.clock.now(),
+      });
+    } catch {
+      this.#log('error', { event: 'fan-lookup', actorRole: actor.role, lookupKind: term.by, result: 'access-log-failed' }, '팬 찾기 접속기록을 남기지 못해 결과를 주지 않았다');
+      this.#d.signals?.lookup(actor.role, term.by, 'unavailable');
+      throw problem('fan-access-log-unavailable', 503, ACCESS_LOG_UNAVAILABLE_TITLE, 1);
+    }
+    const result = items.length === 0 ? 'not-found' : 'found';
+    this.#log('info', { event: 'fan-lookup', actorRole: actor.role, lookupKind: term.by, result, count: items.length }, '이름·전화·이메일로 팬 찾기');
+    this.#d.signals?.lookup(actor.role, term.by, result);
+    return { items, hasMore: hits.length > SEARCH_RESULT_MAX };
   }
 
   async detail(actor: FanActor, accountId: string): Promise<FanDetail> {
@@ -300,7 +344,7 @@ export class FanLookup {
   }
 
   /** 찾기 한도(분당)와 대량 조회 점검. 넘은 요청은 원천을 부르지 않는다 */
-  #countLookup(actor: FanActor, kind: 'orderNo' | 'reservationNo' | 'memberCode'): void {
+  #countLookup(actor: FanActor, kind: FanLookupKey | FanSearchKey): void {
     const now = this.#d.clock.now();
     const times = (this.#lookupTimes.get(actor.accountId) ?? []).filter((t) => now - t < BULK_LOOKUP_WINDOW_MS);
     times.push(now);

@@ -52,7 +52,7 @@ export function ResolveForm({ c, resultNote, busy, canDecide, overrideResults, o
       </label>
       {c.kind === 'INQUIRY' ? (
         <label className="row" style={{ gap: 8 }}>
-          <input type="checkbox" checked={general} onChange={(e) => setGeneral(e.target.checked)} />
+          <input className="cb" type="checkbox" checked={general} onChange={(e) => setGeneral(e.target.checked)} />
           <span className="t-sm">계약, 환불, 분쟁과 관계없는 문의입니다. 닫힌 뒤 1년 보관하고 지웁니다(확인하지 않으면 유형에 따라 3년이나 5년)</span>
         </label>
       ) : null}

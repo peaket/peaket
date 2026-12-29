@@ -62,12 +62,13 @@ const withJsonKey = (h: Record<string, string>): Record<string, string> => ({ ..
 
 const PROMOTER = (legalName = '(주)피켓공연') => ({
   legalName,
+  business: { businessRegNo: '123-45-67891', representative: '김대표', address: '서울시 마포구 어딘가 1', phone: '02-0000-0001', email: 'seller@example.test', mailOrderReportNo: '2026-서울-0001', isVerified: false },
   commissionRateBp: 1000,
   guaranteeRateBp: 1000,
   guaranteeKind: 'DEPOSIT' as const,
 });
 
-/** 관제 등록으로 파트너 하나와 첫 계약을 만든 뒤, 판매자 7항목을 채운다(등록 본문은 상호만 받는다). */
+/** 관제 등록으로 파트너 하나와 첫 계약을 만든 뒤, 판매자 7항목을 이 시험의 값으로 맞춘다. */
 async function createPromoter(legalName = '(주)피켓공연'): Promise<string> {
   const r = await svc.http.inject({ method: 'POST', url: '/v1/ops/promoters', headers: withJsonKey(identity.ops('operator')), payload: JSON.stringify(PROMOTER(legalName)) });
   expect(r.statusCode).toBe(201);

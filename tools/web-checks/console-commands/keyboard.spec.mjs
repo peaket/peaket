@@ -250,7 +250,7 @@ test('FE-T18 2.1.4 ⑤ 켠 상태에서 편집 영역(명령 사유 글 상자, 
   await setSingleKey(page, true);
   errors.splice(0);
   await openCommandsScreen(page);
-  await pickCommand(page, '동시 입장 목표');
+  await pickCommand(page, '동시 예매 인원');
   await expectOpensFromBody(page);
 
   const reason = formSection(page).locator('#cmd-form-reason');

@@ -18,7 +18,7 @@ function RejectForm({ decisions, busy }: { decisions: CommandDecisions; busy: bo
     >
       <label className="field" htmlFor="reject-reason">
         <span className="label">반려 사유(필수)</span>
-        <textarea id="reject-reason" className="input" rows={3} maxLength={2000} value={rejectReason} onChange={(e) => decisions.setRejectReason(e.currentTarget.value)} />
+        <textarea id="reject-reason" className="textarea" rows={3} maxLength={2000} value={rejectReason} onChange={(e) => decisions.setRejectReason(e.currentTarget.value)} />
       </label>
       <div className="row" style={{ gap: 8 }}>
         <button className="btn btn-primary" type="submit" disabled={busy || rejectReason.trim() === ''}>

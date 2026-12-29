@@ -38,7 +38,7 @@ export function useCompose({ eventId, role, layout, actions, submit }: ComposeDe
   const [isConfirming, setConfirming] = useState(false);
 
   useEffect(() => {
-    if (eventId) setDraft((d) => (d ? withDraftEvent(d, eventId) : d));
+    setDraft((d) => (d ? withDraftEvent(d, eventId) : d));
   }, [eventId]);
 
   const draftKey = draft ? JSON.stringify(draft) : '';

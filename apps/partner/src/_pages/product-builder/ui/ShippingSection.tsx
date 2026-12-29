@@ -420,7 +420,7 @@ export function ShippingSection({ isMember, openDownload, openReject }: Shipping
             <label className="label" htmlFor="sdl-reason">
               다운로드 사유 (필수)
             </label>
-            <textarea className="input textarea" id="sdl-reason" aria-describedby="sdl-hint" style={{ minHeight: 96 }} defaultValue="10/15(목) 발송분 송장 출력" required />
+            <textarea className="textarea" id="sdl-reason" aria-describedby="sdl-hint" style={{ minHeight: 96 }} defaultValue="10/15(목) 발송분 송장 출력" required />
             <span className="hint" id="sdl-hint">
               사유와 내려받은 건수는 접속기록에 남습니다.
             </span>

@@ -484,7 +484,7 @@ test("FE-T31 console CS 768: SCR-045 알림 미도달 표는 대기열 배지가
   for (const badge of await badges.all()) await expect(badge, '대기열 DEAD 배지가 보이지 않는다(빈 결과)').toBeVisible();
   await expect(panel.getByRole('button', { name: 'CS 건 다시 열기', exact: true }), '[CS 건 다시 열기] 수(빈 결과)').toHaveCount(DEAD_QUEUE_ROWS);
   await expect(panel.getByRole('button', { name: '다시 보내기', exact: true }), 'cs_agent의 [다시 보내기] 수').toHaveCount(0);
-  await expect(panel.getByText('다시 보내기는 CS 책임자(cs_lead)만 합니다.', { exact: true }), '다시 보낼 수 없는 까닭').toHaveCount(1);
+  await expect(panel.getByText('다시 보내기는 CS 책임자만 합니다.', { exact: true }), '다시 보낼 수 없는 까닭').toHaveCount(1);
 
   const m = await page.evaluate(() => {
     const boxes = document.querySelectorAll('section[aria-labelledby="h-deliveries"] .table-wrap');

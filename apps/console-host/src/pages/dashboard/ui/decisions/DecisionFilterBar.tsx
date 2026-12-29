@@ -13,7 +13,7 @@ interface ChoiceProps<K extends string> {
 function Choice<K extends string>({ label, texts, value, onChange }: ChoiceProps<K>) {
   return (
     <label className="field">
-      <span className="field-label">{label}</span>
+      <span className="label">{label}</span>
       <select className="input" value={value ?? ''} onChange={(e) => onChange((e.currentTarget.value || null) as K | null)}>
         <option value="">모두</option>
         {keysOf(texts).map((key) => (

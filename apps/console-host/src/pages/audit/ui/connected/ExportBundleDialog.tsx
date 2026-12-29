@@ -51,7 +51,7 @@ export function ExportBundleDialog({ open, block, target, busy, error, onConfirm
           <label className="label" htmlFor="audit-export-reason">
             내보내는 사유 <span className="opt">(필수, 2,000자)</span>
           </label>
-          <textarea className="input" id="audit-export-reason" rows={3} maxLength={2000} value={reason} disabled={block !== null || busy} onChange={(e) => setReason(e.target.value)} autoFocus />
+          <textarea className="textarea" id="audit-export-reason" rows={3} maxLength={2000} value={reason} disabled={block !== null || busy} onChange={(e) => setReason(e.target.value)} autoFocus />
         </div>
         {block ? (
           <p className="hint" role="note">

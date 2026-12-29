@@ -179,6 +179,17 @@ export interface AdminDataAccessStore {
   between(fromMs: number, toMs: number): Promise<readonly AdminDataAccessRow[]>;
 }
 
+/** 화면에 보이는 내려받기 기록 한 줄. 접속지와 거른 조건은 읽지 않는다 */
+export type DownloadRecord = Pick<AdminDataAccessRow, 'id' | 'occurredAtMs' | 'adminAccountId' | 'actorRole' | 'promoterId' | 'targetKind' | 'eventId' | 'reason' | 'targetCount' | 'format'>;
+
+/** 앞 쪽 마지막 줄의 자리 */
+export type DownloadRecordPosition = Pick<DownloadRecord, 'occurredAtMs' | 'id'>;
+
+/** 내려받기 기록 읽기(SCR-031 '명단 다운로드 기록'). 최근 것부터(occurred_at·id 내림차순), after 뒤의 것을 limit줄까지 */
+export interface DownloadRecordReader {
+  downloads(q: { eventId?: string; after?: DownloadRecordPosition; limit: number }): Promise<readonly DownloadRecord[]>;
+}
+
 export interface AdminDataAccessRawRow {
   id: string;
   admin_account_id: string;
@@ -228,8 +239,26 @@ const SELECT_COLUMNS = sql`
   action, target_kind, event_id::text as event_id, filter, occurred_at, reason, target_count, format,
   host(source_ip) as source_ip, source_service, recorded_at, retain_until`;
 
+type DownloadRawRow = Pick<RawRow, 'id' | 'occurred_at' | 'admin_account_id' | 'actor_role' | 'promoter_id' | 'target_kind' | 'event_id' | 'reason' | 'target_count' | 'format'>;
+
+const downloadRecordOfRaw = (r: DownloadRawRow): DownloadRecord => ({
+  id: r.id,
+  occurredAtMs: new Date(r.occurred_at).getTime(),
+  adminAccountId: r.admin_account_id,
+  actorRole: r.actor_role,
+  promoterId: r.promoter_id,
+  targetKind: r.target_kind,
+  eventId: r.event_id,
+  reason: r.reason,
+  targetCount: Number(r.target_count),
+  format: r.format,
+});
+
+/** 최근 것 먼저. 같은 시각이면 id가 큰 것 먼저 */
+const latestFirst = (a: DownloadRecordPosition, b: DownloadRecordPosition): number => b.occurredAtMs - a.occurredAtMs || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+
 /** 시험·local용 메모리 저장소. 실제 접속기록은 DrizzleAdminDataAccessStore가 쓴다 */
-export class MemoryAdminDataAccessStore implements AdminDataAccessStore {
+export class MemoryAdminDataAccessStore implements AdminDataAccessStore, DownloadRecordReader {
   readonly rows: AdminDataAccessRow[] = [];
 
   constructor(private readonly chain: AuditChain) {}
@@ -247,6 +276,16 @@ export class MemoryAdminDataAccessStore implements AdminDataAccessStore {
     return this.rows.filter((r) => r.occurredAtMs >= fromMs && r.occurredAtMs < toMs).sort((a, b) => (a.occurredAtMs - b.occurredAtMs) || (a.id < b.id ? -1 : 1));
   }
 
+  async downloads({ eventId, after, limit }: Parameters<DownloadRecordReader['downloads']>[0]): Promise<readonly DownloadRecord[]> {
+    return this.rows
+      .filter((r) => r.action === 'DOWNLOAD' && (eventId === undefined || r.eventId === eventId) && (after === undefined || latestFirst(after, r) < 0))
+      .sort(latestFirst)
+      .slice(0, limit)
+      .map(({ id, occurredAtMs, adminAccountId, actorRole, promoterId, targetKind, eventId: ofEvent, reason, targetCount, format }) => ({
+        id, occurredAtMs, adminAccountId, actorRole, promoterId, targetKind, eventId: ofEvent, reason, targetCount, format,
+      }));
+  }
+
   #auditOf(row: AdminDataAccessRow): AuditRecord {
     return {
       recordType: ADMIN_DATA_ACCESS_RECORD_TYPE,
@@ -258,7 +297,7 @@ export class MemoryAdminDataAccessStore implements AdminDataAccessStore {
 }
 
 /** PostgreSQL `admin_data_access`. 행과 체인 기록을 같은 트랜잭션에 쓴다 */
-export class DrizzleAdminDataAccessStore implements AdminDataAccessStore {
+export class DrizzleAdminDataAccessStore implements AdminDataAccessStore, DownloadRecordReader {
   constructor(private readonly database: Database) {}
 
   async record(row: AdminDataAccessRow): Promise<AdminDataAccessRecordResult> {
@@ -291,6 +330,20 @@ export class DrizzleAdminDataAccessStore implements AdminDataAccessStore {
       where occurred_at >= ${new Date(fromMs)}::timestamptz and occurred_at < ${new Date(toMs)}::timestamptz
       order by occurred_at asc, id asc`)).rows as unknown as RawRow[];
     return rows.map(adminDataAccessRowOfRaw);
+  }
+
+  // occurred_at은 밀리초까지만 쓰므로(record) 커서의 밀리초로 자리를 잃지 않는다. 차례는 admin_data_access_occurred_idx를 거꾸로 읽는다
+  async downloads({ eventId, after, limit }: Parameters<DownloadRecordReader['downloads']>[0]): Promise<readonly DownloadRecord[]> {
+    const ofEvent = eventId === undefined ? sql`` : sql`and event_id = ${eventId}::uuid`;
+    const older = after === undefined ? sql`` : sql`and (occurred_at, id) < (${new Date(after.occurredAtMs)}::timestamptz, ${after.id}::uuid)`;
+    const rows = (await this.database.db.execute(sql`
+      select id::text as id, occurred_at, admin_account_id::text as admin_account_id, actor_role, promoter_id::text as promoter_id,
+        target_kind, event_id::text as event_id, reason, target_count, format
+      from admin_data_access
+      where action = 'DOWNLOAD' ${ofEvent} ${older}
+      order by occurred_at desc, id desc
+      limit ${limit}`)).rows as unknown as DownloadRawRow[];
+    return rows.map(downloadRecordOfRaw);
   }
 
   async #appendChain(tx: DbTransaction, row: AdminDataAccessRow): Promise<void> {

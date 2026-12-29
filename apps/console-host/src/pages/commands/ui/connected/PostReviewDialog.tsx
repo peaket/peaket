@@ -192,7 +192,7 @@ export function PostReviewDialog(props: PostReviewDialogProps) {
       <section className="dialog col" role="dialog" aria-modal="true" aria-labelledby="pr-h" aria-describedby="pr-d" style={{ maxWidth: 760, gap: 10 }}>
         <h2 className="dialog-title" id="pr-h">사후 검토 보고서 · {postReviewTypeLabel(type)}</h2>
         <p className="t-sm muted" id="pr-d">
-          작성은 명령을 실행한 commander가 실행 시각부터 48시간 안에, 검토는 실행자가 아닌 commander가 제출 뒤 7일 안에 합니다. 보고서는 재개(2인 승인)의 조건이 아닙니다.
+          작성은 명령을 실행한 총괄 책임자가 실행 시각부터 48시간 안에, 검토는 실행자가 아닌 총괄 책임자가 제출 뒤 7일 안에 합니다. 보고서는 재개(2인 승인)의 조건이 아닙니다.
         </p>
         <p className="t-sm">작성 기한 {kstDateTime(due)}{raw?.late ? ' · 늦은 제출' : ''}</p>
 
@@ -219,18 +219,18 @@ export function PostReviewDialog(props: PostReviewDialogProps) {
                   </select>
                 </label>
                 <label className="field"><span className="label">무엇을 보고 멈췄는지(필수)</span>
-                  <textarea className="input" rows={3} maxLength={2000} value={draft.triggerDetail} onChange={(e) => setDraft({ ...draft, triggerDetail: e.currentTarget.value })} />
+                  <textarea className="textarea" rows={3} maxLength={2000} value={draft.triggerDetail} onChange={(e) => setDraft({ ...draft, triggerDetail: e.currentTarget.value })} />
                 </label>
                 {type === 'AUTOMATION_STOP' ? (
                   <label className="field"><span className="label">2인 승인을 기다리지 않은 이유(필수)</span>
-                    <textarea className="input" rows={3} maxLength={2000} value={draft.whyNoSecondApproval} onChange={(e) => setDraft({ ...draft, whyNoSecondApproval: e.currentTarget.value })} />
+                    <textarea className="textarea" rows={3} maxLength={2000} value={draft.whyNoSecondApproval} onChange={(e) => setDraft({ ...draft, whyNoSecondApproval: e.currentTarget.value })} />
                   </label>
                 ) : null}
                 <label className="field"><span className="label">정지 동안의 조치에 덧붙일 설명(선택)</span>
-                  <textarea className="input" rows={2} maxLength={2000} value={draft.actionsNote} onChange={(e) => setDraft({ ...draft, actionsNote: e.currentTarget.value })} />
+                  <textarea className="textarea" rows={2} maxLength={2000} value={draft.actionsNote} onChange={(e) => setDraft({ ...draft, actionsNote: e.currentTarget.value })} />
                 </label>
                 <label className="field"><span className="label">영향 해석(선택)</span>
-                  <textarea className="input" rows={2} maxLength={2000} value={draft.impactNote} onChange={(e) => setDraft({ ...draft, impactNote: e.currentTarget.value })} />
+                  <textarea className="textarea" rows={2} maxLength={2000} value={draft.impactNote} onChange={(e) => setDraft({ ...draft, impactNote: e.currentTarget.value })} />
                 </label>
                 <FollowUpRows rows={draft.followUps} onChange={(followUps) => setDraft({ ...draft, followUps })} />
                 {touched && reportError ? <p className="t-sm" role="alert" id="pr-hint" style={{ color: 'var(--danger)' }}>{reportError}</p> : <p className="hint" id="pr-hint">계기와 설명을 채우면 제출할 수 있습니다.</p>}
@@ -251,7 +251,7 @@ export function PostReviewDialog(props: PostReviewDialogProps) {
                   </select>
                 </label>
                 <label className="field"><span className="label">검토 의견(필수)</span>
-                  <textarea className="input" rows={3} maxLength={2000} value={review.comment} onChange={(e) => setReview({ ...review, comment: e.currentTarget.value })} />
+                  <textarea className="textarea" rows={3} maxLength={2000} value={review.comment} onChange={(e) => setReview({ ...review, comment: e.currentTarget.value })} />
                 </label>
                 {touched && confirmError ? <p className="t-sm" role="alert" id="pr-hint" style={{ color: 'var(--danger)' }}>{confirmError}</p> : <p className="hint" id="pr-hint">판단과 의견을 채우면 검토를 마칩니다.</p>}
                 <div className="dialog-actions">

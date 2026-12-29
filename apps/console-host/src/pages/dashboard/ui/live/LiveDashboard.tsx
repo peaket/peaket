@@ -3,7 +3,7 @@
 import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useSearchParams } from 'react-router';
-import { EventChoices, useChooseEvent, useSelectedEvent } from '@/features/event-picker';
+import { EventStart, useSelectedEvent } from '@/features/event-picker';
 import { useHost } from '@/features/preview-host';
 import { reloadAlerts } from '@/shared/api/live';
 import { readinessQuery } from '@/shared/api/readiness-query';
@@ -39,26 +39,6 @@ function Alerts({ eventId }: { eventId: string | null }) {
   const alerts = useLiveHost((s) => s.alerts);
   const isKnown = useLiveHost((s) => s.alertsKnown);
   return <LiveAlertPanel alerts={alerts} eventId={eventId} known={isKnown} onRetry={reloadAlerts} />;
-}
-
-/** 회차를 고르지 않은 첫 화면: 빈 위젯을 늘어놓지 않고 고르기와 경보만 보인다 */
-function EventStart() {
-  const choose = useChooseEvent();
-  return (
-    <>
-      <section className="widget" aria-labelledby="dash-start">
-        <div className="widget-head">
-          <h2 className="t-sm fw-b" id="dash-start">
-            지켜볼 회차 고르기
-          </h2>
-        </div>
-        <div className="widget-body">
-          <EventChoices selectedId={null} onSelect={({ eventId }) => choose(eventId)} />
-        </div>
-      </section>
-      <Alerts eventId={null} />
-    </>
-  );
 }
 
 function IdleNotice() {
@@ -135,8 +115,16 @@ export function LiveDashboard() {
       <div className="col" data-dashboard-board="" style={{ gap: 12 }}>
         <LiveHeader eventId={eventId} />
         {eventId ? <ControlBanner control={control} /> : null}
-        {role === 'viewer' ? <p className="t-xs muted">읽기 전용(viewer)입니다. 판정·명령·결정 기록은 할 수 없습니다.</p> : null}
-        {eventId ? <EventBoard key={eventId} eventId={eventId} role={role} /> : <EventStart />}
+        {role === 'viewer' ? <p className="t-xs muted">읽기 전용(열람자)입니다. 판정·명령·결정 기록은 할 수 없습니다.</p> : null}
+        {eventId ? (
+          <EventBoard key={eventId} eventId={eventId} role={role} />
+        ) : (
+          // 회차를 고르지 않은 첫 화면: 빈 위젯을 늘어놓지 않고 고르기와 경보만 보인다
+          <>
+            <EventStart title="지켜볼 회차 고르기" />
+            <Alerts eventId={null} />
+          </>
+        )}
       </div>
     </>
   );

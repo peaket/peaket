@@ -148,7 +148,7 @@ for (const role of ['operator', 'viewer', 'cs_lead']) {
   test(`F-07-15 ${role}에게는 일시정지·재개 단추 대신 누가 하는지를 보인다`, async (t) => {
     const s = await openCancellation(t, cancellationServer(running()), role);
     assert.deepEqual([s.buttons('일시정지').length, s.buttons('재개').length], [0, 0]);
-    assert.ok(s.text().includes('일시정지와 재개는 commander만 합니다.'));
+    assert.ok(s.text().includes('일시정지와 재개는 총괄 책임자만 합니다.'));
     assert.equal(s.text().includes('이 화면을 읽기만 합니다'), role !== 'operator');
   });
 }
@@ -185,7 +185,7 @@ test('SCR-047 판정한 사람에게는 확정과 반려를 끄고 까닭을 보
   const s = await openCancellation(t, cancellationServer(judged(), { [`GET ${ME}`]: ok(session) }));
   await s.until(() => s.button(APPROVE).props.disabled, '판정자 확인');
   assert.equal(s.button('반려').props.disabled, true);
-  assert.ok(s.text().includes('다른 operator·commander에게 확인을 요청하세요'));
+  assert.ok(s.text().includes('다른 운영자·총괄 책임자에게 확인을 요청하세요'));
 });
 
 test('SCR-047 휴대폰에서는 판정과 재개를 큰 화면으로 넘기고, 확정과 일시정지는 할 수 있다(d5 §3.9)', async (t) => {
@@ -218,7 +218,7 @@ test('SCR-047 반려가 거절되면 창 안에 까닭을 보이고 쓰던 사�
 test('RV-07 판정 전에는 operator에게 판정과 반려 단추가 없고, 누가 하는지를 보인다', async (t) => {
   const s = await openCancellation(t, cancellationServer(request()), 'operator');
   assert.deepEqual([s.buttons('반려').length, s.buttons('판정 저장').length, s.button(APPROVE).props.disabled], [0, 0, true]);
-  assert.ok(s.text().includes('판정과 판정 전 반려는 commander가 합니다.'));
+  assert.ok(s.text().includes('판정과 판정 전 반려는 총괄 책임자가 합니다.'));
 });
 
 test('R-T53 새로 고치면 판정 칸을 서버의 새 값으로 다시 채운다', async (t) => {

@@ -257,6 +257,7 @@ export type ProblemType =
   | 'invalid-dpop-proof'
   | 'invalid-enrollment-code'
   | 'invalid-notify-event'
+  | 'invalid-period'
   | 'invalid-placement'
   | 'invalid-priority-grant'
   | 'invalid-query'
@@ -900,6 +901,7 @@ export const PROBLEM_TYPES = {
   'invalid-dpop-proof': { status: 400, title: "DPoP 증명이 올바르지 않습니다" },
   'invalid-enrollment-code': { status: 400, title: "등록 코드 형식이 올바르지 않습니다" },
   'invalid-notify-event': { status: 422, title: "알림 사건이 올바르지 않습니다" },
+  'invalid-period': { status: 400, title: "기간이 올바르지 않습니다" },
   'invalid-placement': { status: 400, title: "기기 배치 입력이 올바르지 않습니다" },
   'invalid-priority-grant': { status: 400, title: "우선 구매 권리 요청이 올바르지 않습니다" },
   'invalid-query': { status: 400, title: "목록 조건이 올바르지 않습니다" },

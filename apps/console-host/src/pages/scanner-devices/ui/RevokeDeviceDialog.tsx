@@ -53,7 +53,7 @@ export function RevokeDeviceDialog({ open, device, desk, onClose, onRevoked }: R
           <li>파트너와 현장 책임자에게 알리고 예비 기기를 투입합니다. 이 기기에 남은 미전송 기록의 범위를 CS 처리함에 적습니다.</li>
           <li>기기를 되찾으면 새로 등록한 뒤 남은 기록을 올립니다.</li>
         </ol>
-        <label className="col" style={{ gap: 4 }}><span className="t-sm fw-b">사유 (필수)</span><textarea className="input" autoFocus value={reason} onChange={(e) => setReason(e.currentTarget.value)} required maxLength={500} rows={3} /></label>
+        <label className="col" style={{ gap: 4 }}><span className="t-sm fw-b">사유 (필수)</span><textarea className="textarea" autoFocus value={reason} onChange={(e) => setReason(e.currentTarget.value)} required maxLength={500} rows={3} /></label>
         {failure ? <p className="error-msg" role="alert">{failure}</p> : null}
         <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
           <button className="btn btn-ghost" type="button" onClick={close} disabled={busy}>그대로 두기</button>

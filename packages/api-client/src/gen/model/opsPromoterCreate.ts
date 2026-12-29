@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { OpsPromoterBusiness } from './opsPromoterBusiness';
 import type { OpsPromoterCreateGuaranteeKind } from './opsPromoterCreateGuaranteeKind';
 
 /**
@@ -21,6 +22,7 @@ export interface OpsPromoterCreate {
      * @maxLength 100
      */
   legalName: string;
+  business: OpsPromoterBusiness;
   /**
      * 계약 중개수수료율(만분율, docs/data.md commission_rate_bp). 10% = 1000
      * @minimum 0

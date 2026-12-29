@@ -113,7 +113,7 @@ export function ReviewWorkspace({ detail, readAt, staleIssue, forecasts, canSeeF
           <DecisionActions detail={detail} draft={draft} staleIssue={staleIssue} desk={desk} />
         </>
       ) : null}
-      {canAct(chosen) ? null : <p className="t-sm muted">읽기 전용입니다. 승인·반려와 판매 중지·재개 요청은 operator·commander만 할 수 있습니다.</p>}
+      {canAct(chosen) ? null : <p className="t-sm muted">읽기 전용입니다. 승인·반려와 판매 중지·재개 요청은 운영자·총괄 책임자만 할 수 있습니다.</p>}
     </>
   );
 }

@@ -37,7 +37,7 @@ export function ConnectedPage() {
   const [tab, setTab] = useState<PromoterTab>('contract');
   const [isCreateOpen, setCreateOpen] = useState(false);
 
-  if (!ACCESS[role]) return <NoAccess title={TITLE} role={role} who="operator·commander·CS 담당" />;
+  if (!ACCESS[role]) return <NoAccess title={TITLE} role={role} who="운영자·총괄 책임자·CS 담당" />;
   if (!opsApiAvailable()) {
     return (
       <section className="widget" role="alert">
@@ -54,7 +54,7 @@ export function ConnectedPage() {
       <div className="page-head">
         <div className="col page-head-text" style={{ gap: 4 }}>
           <h1 className="t-xl">{TITLE}</h1>
-          <p className="t-sm muted">파트너의 계약 수수료율·보증, 판매자 정보, 결제사 등록을 봅니다. 수수료율·보증 변경은 operator가 요청하고 요청자가 아닌 commander가 승인합니다(2인).</p>
+          <p className="t-sm muted">파트너의 계약 수수료율·보증, 판매자 정보, 결제사 등록을 봅니다. 수수료율·보증 변경은 운영자가 요청하고 요청자가 아닌 총괄 책임자가 승인합니다(2인).</p>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button className="btn btn-outline" type="button" onClick={() => void refresh()} disabled={isBusy || list.read.isFetching}>

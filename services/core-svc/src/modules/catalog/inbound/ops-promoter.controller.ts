@@ -11,9 +11,23 @@ import { SELLER_REJECTION_CATEGORIES } from '../domain/seller-profile.js';
 const GuaranteeKind = z.enum(['DEPOSIT', 'PERFORMANCE_BOND']);
 const PromoterParams = z.object({ promoterId: z.string().min(1).max(64) });
 const SellerChangeDecisionParams = z.object({ promoterId: z.string().min(1).max(64), requestId: z.string().min(1).max(64) });
+/** 사업자등록증의 판매자 정보(openapi OpsPromoterBusiness, ADR-0656). 공백만 있는 칸은 빈 칸으로 본다 */
+const PromoterBusinessBody = z
+  .object({
+    // 숫자 10자리인지만 본다. 마지막 자리 검산은 하지 않는다(ADR-0656 결정 2)
+    businessRegNo: z.string().regex(/^[0-9]{3}-?[0-9]{2}-?[0-9]{5}$/),
+    representative: z.string().trim().min(1).max(60),
+    address: z.string().trim().min(1).max(200),
+    phone: z.string().trim().min(1).max(30),
+    email: z.email().max(200),
+    mailOrderReportNo: z.string().trim().min(1).max(60).optional(),
+    isVerified: z.boolean(),
+  })
+  .strict();
 export const PromoterCreateBodySchema = z
   .object({
     legalName: z.string().min(1).max(100),
+    business: PromoterBusinessBody,
     commissionRateBp: z.number().int().min(0).max(10_000),
     guaranteeRateBp: z.number().int().min(0).max(10_000),
     guaranteeKind: GuaranteeKind,

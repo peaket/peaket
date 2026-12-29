@@ -80,7 +80,7 @@ function StatementFilters({ filter, onChange }: { filter: StatementFilter; onCha
         </select>
       </label>
       <label className="row t-sm" style={{ gap: 6 }}>
-        <input type="checkbox" id="statement-any-date" checked={filter.isAnyDate} onChange={(e) => onChange({ isAnyDate: e.target.checked })} />
+        <input className="cb" type="checkbox" id="statement-any-date" checked={filter.isAnyDate} onChange={(e) => onChange({ isAnyDate: e.target.checked })} />
         모든 지급일 보기
       </label>
     </div>

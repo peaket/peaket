@@ -32,11 +32,11 @@ export function approveHint({ batch, approval, isCommander, isStale }: ApproveCo
   if (approval?.status === 'EXECUTING') return '승인한 뒤 결제사에 지급을 요청하는 중입니다. 잠시 뒤 새로 고침해 주세요.';
   if (approval?.status === 'REJECTED') return '반려한 묶음입니다. 정산서는 다시 확정되어 다음 묶음에 들어갑니다.';
   if (approval?.status === 'EXPIRED' || batch.status === 'EXPIRED') return '승인 기한이 지나 지급을 다음 영업일로 미뤘습니다.';
-  if (!isCommander) return '지급 묶음 승인은 commander가 합니다.';
+  if (!isCommander) return '지급 묶음 승인은 총괄 책임자가 합니다.';
   if (isStale) return '지금 상태를 다시 읽지 못했습니다. 새로 고침한 뒤 승인해 주세요.';
-  if (!approval) return '아직 확인 요청이 없습니다. operator가 확인을 요청하면 승인할 수 있습니다.';
+  if (!approval) return '아직 확인 요청이 없습니다. 운영자가 확인을 요청하면 승인할 수 있습니다.';
   if (isPastDue(approval)) return '승인 기한이 지나 승인할 수 없습니다. 이 지급은 다음 영업일로 미뤄집니다.';
-  if (!approval.canApprove) return '요청자 본인은 승인할 수 없습니다. 다른 commander가 승인합니다.';
+  if (!approval.canApprove) return '요청자 본인은 승인할 수 없습니다. 다른 총괄 책임자가 승인합니다.';
   return '승인 직전에 비밀번호·인증 앱·패스키로 다시 인증합니다.';
 }
 

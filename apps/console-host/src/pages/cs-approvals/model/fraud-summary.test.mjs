@@ -157,8 +157,8 @@ test('C-T71 ⑤ 사건 요약의 열거값은 한국어 라벨과 KST로 보이�
   assert.equal(kstText('2026-11-27T00:00:00.000Z'), '11/27(금) 09:00 KST');
   assert.equal(kstText(null), '—');
   assert.equal(kstText('not-a-date'), '—');
-  assert.equal(requesterText('도윤', 'cs_lead'), '도윤(cs_lead)');
-  assert.equal(requesterText('', 'cs_lead'), 'cs_lead');
+  assert.equal(requesterText('도윤', 'cs_lead'), '도윤(CS 책임자)');
+  assert.equal(requesterText('', 'cs_lead'), 'CS 책임자');
   assert.equal(requesterText('', ''), '—');
   assert.equal(requesterText('수진', 'FUTURE_ROLE'), '수진(FUTURE_ROLE)');
 });

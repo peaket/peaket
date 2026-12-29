@@ -107,7 +107,7 @@ test('F-03-7 T24-3 다른 commander에게는 검토 폼이, operator·휴대폰�
   assert.ok(buttons(other).some((b) => b.text.includes('검토를 마칩니다')));
 
   const operator = await render(props({ role: 'operator', myAccountId: 'acc-op' }));
-  assert.ok(textOf(operator).includes('commander만 합니다'));
+  assert.ok(textOf(operator).includes('총괄 책임자만 합니다'));
   assert.equal(buttons(operator).some((b) => b.text.includes('보고서를 제출하고 검토를 요청합니다')), false);
 
   const self = await render(props({ raw: submitted, myAccountId: ME }));
@@ -125,10 +125,10 @@ test('F-03-7 T24-4 ★ 칸은 서버 값으로만 그리고, 원천이 없으면
   assert.ok(text.includes('실행 기록과 영향'));
   assert.ok(text.includes('아직 정지 중'));
   assert.ok(text.includes('확인할 수 없음'));
-  assert.ok(text.includes('동시 입장 목표 변화(세는 곳이 아직 없음)'));
+  assert.ok(text.includes('동시 예매 인원 변화(세는 곳이 아직 없음)'));
   assert.equal(text.includes('impact.'), false, '서버의 칸 이름이 보인다');
   assert.doesNotMatch(text, /정지 시간 0초/);
-  assert.ok(text.includes('동시 입장 목표'), '정지 동안 만든 명령의 종류 이름');
+  assert.ok(text.includes('동시 예매 인원'), '정지 동안 만든 명령의 종류 이름');
 });
 
 test('F-03-7 T24-5 사유·설명·실행자 글의 HTML은 글자로만 남고, 파일에 dangerouslySetInnerHTML이 없다', async () => {

@@ -31,7 +31,7 @@ export function postReviewProblemOf(e: unknown): Extract<PostReviewActionResult,
 export function createPostReviewActions(o: { role: ConsoleRole; layout: ConsoleLayoutKind }) {
   const blockedWrite = (): Extract<PostReviewActionResult, { kind: 'blocked' }> | null => {
     if (o.layout === 'phone') return { kind: 'blocked', reason: '보고서 작성과 검토는 태블릿이나 데스크톱에서 합니다' };
-    if (o.role !== 'commander') return { kind: 'blocked', reason: '사후 검토 보고서 작성과 검토는 commander만 합니다' };
+    if (o.role !== 'commander') return { kind: 'blocked', reason: '사후 검토 보고서 작성과 검토는 총괄 책임자만 합니다' };
     return null;
   };
 

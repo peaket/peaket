@@ -82,18 +82,18 @@ test('F-03-7 T15-5 명령 12는 PG_ASSIGN {eventId, primaryPg, fallbackPg?}이�
 
 test('F-03-7 T15-6 명령 7은 LOBBY_BANNER {templateId, eventId?}이고, 승인 템플릿 ID 꼴이 아니면 null이다', async () => {
   const { commandBodyOf } = await load();
-  assert.deepStrictEqual(commandBodyOf({ kind: 'LOBBY_BANNER', eventId: E, templateId: ' entry-delay ', reason: '입장 지연 안내' }), {
+  assert.deepStrictEqual(commandBodyOf({ kind: 'LOBBY_BANNER', scope: 'EVENT', eventId: E, templateId: ' entry-delay ', reason: '입장 지연 안내' }), {
     type: 'LOBBY_BANNER',
     reason: '입장 지연 안내',
     params: { templateId: 'entry-delay', eventId: E },
   });
-  const all = commandBodyOf({ kind: 'LOBBY_BANNER', eventId: '', templateId: 'notice-1', reason: '전체 공지' });
+  const all = commandBodyOf({ kind: 'LOBBY_BANNER', scope: 'PLATFORM', eventId: '', templateId: 'notice-1', reason: '전체 공지' });
   assert.deepStrictEqual(all, { type: 'LOBBY_BANNER', reason: '전체 공지', params: { templateId: 'notice-1' } });
-  assert.equal(Object.hasOwn(all.params, 'eventId'), false, '회차를 비우면 전체 회차다');
+  assert.equal(Object.hasOwn(all.params, 'eventId'), false, '전체 회차는 회차 칸을 싣지 않는다');
   for (const templateId of ['', 'Entry-Delay', 'a', 'entry delay', 'entry_delay']) {
-    assert.equal(commandBodyOf({ kind: 'LOBBY_BANNER', eventId: E, templateId, reason: '사유' }), null, templateId);
+    assert.equal(commandBodyOf({ kind: 'LOBBY_BANNER', scope: 'EVENT', eventId: E, templateId, reason: '사유' }), null, templateId);
   }
-  assert.equal(commandBodyOf({ kind: 'LOBBY_BANNER', eventId: E, templateId: 'entry-delay', reason: '  ' }), null);
+  assert.equal(commandBodyOf({ kind: 'LOBBY_BANNER', scope: 'EVENT', eventId: E, templateId: 'entry-delay', reason: '  ' }), null);
 });
 
 test('F-03-7 T16-1 명령 2·4·7·8·9·12는 operator 이상, 5·6·11은 commander만, 휴대폰은 11만 살아 있다', async () => {
@@ -115,7 +115,7 @@ test('F-03-7 T16-1 명령 2·4·7·8·9·12는 operator 이상, 5·6·11은 comm
   for (const kind of ['AUTOMATION_STOP', 'BOT_LEVEL', 'ENTRY_DEGRADED', 'STATE_DEGRADED', 'STATE_MIRROR_FIXED', 'SOLD_OUT_STATIC']) {
     const operator = commandAvailability({ role: 'operator', layout: 'desktop', kind });
     assert.equal(operator.canRequest, false, kind);
-    assert.match(operator.reason, /commander만/, kind);
+    assert.match(operator.reason, /총괄 책임자만/, kind);
     assert.deepEqual(commandAvailability({ role: 'commander', layout: 'desktop', kind }), { canRequest: true }, kind);
   }
 });
@@ -144,5 +144,33 @@ test('SCR-030 ② 대기실 공지는 회차 하나를 골랐는데 회차가 �
   const draft = { kind: 'LOBBY_BANNER', scope: 'EVENT', eventId: '', templateId: 'entry-delay', reason: '지연' };
   assert.equal(commandBodyOf(draft), null);
   assert.deepEqual(missingOf(draft), ['대상 회차']);
+  const { scope: _none, ...unscoped } = draft;
+  assert.equal(commandBodyOf(unscoped), null, '범위를 정하지 않은 것을 전체로 읽지 않는다');
   assert.deepStrictEqual(commandBodyOf({ ...draft, scope: 'PLATFORM', eventId: E }).params, { templateId: 'entry-delay' });
+});
+
+test('SCR-030 ⑰-5 고른 회차를 풀면 쓰던 명령의 회차도 비어 앞 회차로 나가지 않고, 쓰던 사유는 남는다', async () => {
+  const { withDraftEvent, commandBodyOf, missingOf } = await load();
+  const drafts = [
+    { kind: 'ADMISSION_PAUSE', eventId: E, reason: '숨 고르기' },
+    { kind: 'KILL_SWITCH', scope: 'EVENT', eventId: E, reason: '숨 고르기' },
+  ];
+  for (const draft of drafts) {
+    const cleared = withDraftEvent(draft, null);
+    assert.equal(commandBodyOf(cleared), null, draft.kind);
+    assert.deepEqual(missingOf(cleared), ['대상 회차'], draft.kind);
+    assert.equal(cleared.reason, '숨 고르기');
+  }
+  const platform = { kind: 'KILL_SWITCH', scope: 'PLATFORM', eventId: E, reason: '전체 정지' };
+  assert.deepStrictEqual(commandBodyOf(withDraftEvent(platform, null)).params, { scope: 'PLATFORM' });
+  const global = { kind: 'LOG_LEVEL', service: 'queue-svc', level: 'DEBUG', reason: '원인 찾기' };
+  assert.deepStrictEqual(withDraftEvent(global, E), global);
+});
+
+test('SCR-030 ⑰-6 명령마다 회차 하나에만 거는지, 전체에도 걸 수 있는지, 늘 전체인지 정해져 있다', async () => {
+  const { COMMAND_NAMES, commandTargetOf } = await load();
+  const by = (target) => Object.keys(COMMAND_NAMES).filter((kind) => commandTargetOf(kind) === target).sort();
+  assert.deepEqual(by('EVENT'), ['ADMISSION_PAUSE', 'ADMISSION_TARGET', 'PG_ASSIGN']);
+  assert.deepEqual(by('EVENT_OR_ALL'), ['KILL_SWITCH', 'LOBBY_BANNER', 'PG_FALLBACK', 'STATE_DEGRADED']);
+  assert.deepEqual(by('ALL'), ['AUTOMATION_STOP', 'BLOCK_ASN_IP', 'BOT_LEVEL', 'ENTRY_DEGRADED', 'FEATURE_OFF', 'LOG_LEVEL', 'PG_ENTRY_RELEASE', 'SOLD_OUT_STATIC', 'STATE_MIRROR_FIXED']);
 });

@@ -14,6 +14,29 @@
     outline: none;
   }
 
+  /* 고르기 칸: 브라우저 기본 모양은 글자가 안쪽으로 4px 더 들어가고 화살표가 테두리에 붙는다. 글 칸과 같은 자리에 맞추고 화살표에 여백을 준다 */
+  select.input {
+    appearance: none;
+    padding-right: 36px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b8f98' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 16px;
+    text-overflow: ellipsis;
+  }
+  /* 파일 고르기 칸: 브라우저 단추가 위에 붙지 않게 가운데에 둔다 */
+  input[type='file'].input {
+    height: auto;
+    padding-block: 10px;
+  }
+  input[type='file'].input.input-sm {
+    padding-block: 7px;
+  }
+  /* 입력칸과 한 줄에 선 단추는 높이를 맞춘다(입력칸 48px, 작은 칸 40px은 단추의 기본 높이와 같다) */
+  .row > :is(.input, .field:has(> .input)):not(.input-sm, textarea, :has(> :is(.input-sm, textarea))) ~ .btn {
+    min-height: 48px;
+  }
+
   /* 회차 고르기(ADR-0650) */
   .event-picker {
     display: flex;

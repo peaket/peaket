@@ -25,7 +25,7 @@ export function RevealDialog({ dialog, setDialog, onSubmit }: RevealDialogProps)
             const allowed = dialog.target.kind === 'account' || f !== 'EMAIL';
             return (
               <label key={f} className="row" style={{ gap: 8 }}>
-                <input
+                <input className="cb"
                   type="checkbox"
                   checked={dialog.fields.includes(f)}
                   disabled={!allowed}
@@ -38,8 +38,8 @@ export function RevealDialog({ dialog, setDialog, onSubmit }: RevealDialogProps)
           })}
         </div>
         <label className="field">
-          <span className="field-label">열람 사유(5~500자, 개인정보를 적지 않습니다)</span>
-          <textarea className="input" rows={3} value={dialog.reason} maxLength={UNMASK_REASON_MAX} onChange={(e) => setDialog({ ...dialog, reason: e.target.value })} autoFocus />
+          <span className="label">열람 사유(5~500자, 개인정보를 적지 않습니다)</span>
+          <textarea className="textarea" rows={3} value={dialog.reason} maxLength={UNMASK_REASON_MAX} onChange={(e) => setDialog({ ...dialog, reason: e.target.value })} autoFocus />
         </label>
         {dialog.error ? (
           <p className="t-sm" role="alert">

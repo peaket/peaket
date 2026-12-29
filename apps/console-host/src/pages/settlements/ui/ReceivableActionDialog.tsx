@@ -91,7 +91,7 @@ export function ReceivableActionDialog({ action, row, form = EMPTY_FORM, error, 
           <span className="label">사유 <span className="opt">(필수)</span></span>
           <textarea
             ref={reasonRef}
-            className="input"
+            className="textarea"
             maxLength={2000}
             value={form.reason}
             autoFocus={error?.field === 'reason'}

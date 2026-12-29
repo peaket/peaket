@@ -15,7 +15,7 @@ import {
   type PromoterDetail,
   type PromoterPage,
 } from '../domain/promoter-contract.js';
-import { sellerChangeSummary, SellerProfileProblem, type SellerChangeDecision, type SellerRejectionCategory } from '../domain/seller-profile.js';
+import { formatBusinessRegNo, sellerChangeSummary, SellerProfileProblem, type SellerChangeDecision, type SellerRejectionCategory } from '../domain/seller-profile.js';
 import { PAYOUT_REGISTRATION, type PayoutRegistrationPort } from '../domain/payout-registration-port.js';
 import { payoutRegistrationOf } from './payout-registration-view.js';
 import { SellerChangeAudits } from './seller-change-audits.js';
@@ -144,8 +144,9 @@ export class Promoters {
       validateBp('수수료율', input.commissionRateBp);
       validateBp('보증 비율', input.guaranteeRateBp);
       if (!isGuaranteeKind(input.guaranteeKind)) throw new ContractTermsProblem('contract-terms-invalid', 422, '보증 종류가 맞지 않습니다');
+      const businessRegNo = formatBusinessRegNo(input.business.businessRegNo);
       const now = new Date(this.clock.now());
-      const detail = await this.store.create({ ...input, legalName: input.legalName.trim() }, actor, now, once);
+      const detail = await this.store.create({ ...input, legalName: input.legalName.trim(), business: { ...input.business, businessRegNo } }, actor, now, once);
       this.logger?.info({ event: 'ops_promoter_created', promoterId: detail.promoterId, commissionRateBp: detail.contract.commissionRateBp }, '파트너사를 등록했다');
       return detailView(detail, await payoutRegistrationOf(this.payout, detail.promoterId, actor.role, this.logger));
     });

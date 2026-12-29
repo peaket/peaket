@@ -50,7 +50,7 @@ function BoardPage() {
     [state, chosen],
   );
   return (
-    <ReadOnlyScope on={!!chosen && ACCESS[chosen] === 'read'} role={chosen ?? 'operator'} who="operator·commander">
+    <ReadOnlyScope on={!!chosen && ACCESS[chosen] === 'read'} role={chosen ?? 'operator'} who="운영자·총괄 책임자">
       {state === '빈 화면' ? <EmptyQueue /> : null}
       {state !== '빈 화면' && layout === 'desktop' ? (
         <>

@@ -34,7 +34,7 @@ export function HoldCard({ hold: h, viewer, busy, onRequest, onConfirm }: { hold
           }}
         >
           <label className="field" style={{ flex: '1 1 240px' }}>
-            <span className="field-label">푸는 까닭</span>
+            <span className="label">푸는 까닭</span>
             <input className="input" value={note} maxLength={1000} required onChange={(e) => setNote(e.target.value)} />
           </label>
           <button className="btn btn-outline" type="submit" disabled={busy || note.trim() === ''}>
@@ -51,7 +51,7 @@ export function HoldCard({ hold: h, viewer, busy, onRequest, onConfirm }: { hold
             </button>
           </div>
         ) : (
-          <p className="t-sm muted">{h.releaseRequestedBy === viewer.accountId ? '풀기를 요청했습니다. 다른 commander나 CS 팀장이 확인하면 풀립니다' : 'commander나 CS 팀장이 확인하면 풀립니다'}</p>
+          <p className="t-sm muted">{h.releaseRequestedBy === viewer.accountId ? '풀기를 요청했습니다. 다른 총괄 책임자나 CS 책임자이 확인하면 풀립니다' : '총괄 책임자나 CS 책임자이 확인하면 풀립니다'}</p>
         )
       ) : null}
     </article>

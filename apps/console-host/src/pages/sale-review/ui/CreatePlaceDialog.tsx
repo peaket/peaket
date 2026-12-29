@@ -60,7 +60,7 @@ export function CreatePlaceDialog({ initialName, desk, onCreated, onClose }: Cre
           ))}
           <div className="field">
             <label className="label" htmlFor="sr-place-reason">사유</label>
-            <textarea className="input" id="sr-place-reason" maxLength={500} value={form.reason} disabled={busy} onChange={(e) => setForm((p) => ({ ...p, reason: e.target.value }))} />
+            <textarea className="textarea" id="sr-place-reason" maxLength={500} value={form.reason} disabled={busy} onChange={(e) => setForm((p) => ({ ...p, reason: e.target.value }))} />
           </div>
         </div>
         {problem ? <p className="error-msg" role="alert">{problem}</p> : null}

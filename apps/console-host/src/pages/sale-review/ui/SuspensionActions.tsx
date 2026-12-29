@@ -40,7 +40,7 @@ export function SuspensionActions({ detail, pending, onSent, onReopen, desk }: S
             판매 중지 요청
           </button>
           <span className="hint">
-            {pending.stop ? '판매 중지 요청이 이미 승인을 기다립니다.' : '요청자가 아닌 commander가 운영 명령 화면에서 승인하면 공개와 새 판매가 멈춥니다.'}
+            {pending.stop ? '판매 중지 요청이 이미 승인을 기다립니다.' : '요청자가 아닌 총괄 책임자가 운영 명령 화면에서 승인하면 공개와 새 판매가 멈춥니다.'}
           </span>
         </div>
       ) : null}
@@ -64,9 +64,9 @@ export function SuspensionActions({ detail, pending, onSent, onReopen, desk }: S
             </button>
           </div>
           <span className="hint">
-            {pending.resume ? '판매 재개 요청이 이미 승인을 기다립니다.' : '판매 재개는 요청자가 아닌 commander가 운영 명령 화면에서 승인하면 다시 열립니다.'}
+            {pending.resume ? '판매 재개 요청이 이미 승인을 기다립니다.' : '판매 재개는 요청자가 아닌 총괄 책임자가 운영 명령 화면에서 승인하면 다시 열립니다.'}
           </span>
-          {canCancelEvent ? null : <span className="hint">회차 취소 요청은 commander가 합니다. 회차를 골라 회차 취소 판정으로 넘깁니다.</span>}
+          {canCancelEvent ? null : <span className="hint">회차 취소 요청은 총괄 책임자가 합니다. 회차를 골라 회차 취소 판정으로 넘깁니다.</span>}
         </div>
       ) : null}
       {suspendFor !== null ? <SuspensionDialog detail={detail} kind={suspendFor} desk={desk} onSent={onSent} onClose={() => setSuspendFor(null)} /> : null}

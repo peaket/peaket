@@ -19,7 +19,7 @@ export function PostFields({ draft, edit }: PostFieldsProps) {
         <label className="label" htmlFor={`${id}-at`}>수집 시각(필수, KST)</label>
         <div className="row" style={{ gap: 6 }}>
           <input className="input grow" id={`${id}-at`} type="datetime-local" value={draft.capturedAt} onChange={(e) => edit({ capturedAt: e.target.value })} />
-          <button className="btn btn-outline btn-sm" type="button" onClick={() => edit({ capturedAt: toKstInput(new Date().toISOString()) })}>지금</button>
+          <button className="btn btn-outline" type="button" onClick={() => edit({ capturedAt: toKstInput(new Date().toISOString()) })}>지금</button>
         </div>
       </div>
       <div className="field">

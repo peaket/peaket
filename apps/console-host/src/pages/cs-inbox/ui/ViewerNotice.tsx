@@ -15,7 +15,7 @@ export function ViewerNotice() {
         <span className="state-icon">
           <i className="ic ic-lock" aria-hidden="true" />
         </span>
-        <h2 className="t-lg">CS 처리함은 CS 담당자와 operator·commander가 씁니다</h2>
+        <h2 className="t-lg">CS 처리함은 CS 담당자와 운영자·총괄 책임자가 씁니다</h2>
         <p className="t-sm muted">정산 건의 건수는 정산 지급에서 봅니다.</p>
         <Link to="/settlements" className="btn btn-outline">
           정산 지급으로

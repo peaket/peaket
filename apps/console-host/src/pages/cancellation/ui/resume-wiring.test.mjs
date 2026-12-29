@@ -19,7 +19,7 @@ test('SCR047_일시정지와_재개를_생성_호출로_부른다', () => {
 
 test('SCR047_commander만_일시정지_재개를_누를_수_있다', () => {
   // 다른 역할에게는 단추 대신 까닭을 보인다. 눌러 보는 시험은 cancellation-writes.test.mjs의 F-07-15다
-  assert.match(page, /if \(role !== 'commander'\) return <p className="hint">일시정지와 재개는 commander만 합니다/);
+  assert.match(page, /if \(role !== 'commander'\) return <p className="hint">일시정지와 재개는 총괄 책임자만 합니다/);
 });
 
 test('SCR047_재개_조건_배지를_결제사_몫마다_보인다', () => {

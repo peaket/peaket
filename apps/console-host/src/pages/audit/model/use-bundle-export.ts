@@ -13,7 +13,7 @@ function downloadJson(name: string, data: unknown): void {
 }
 
 const exportErrorOf = (e: unknown): string =>
-  (e as { status?: unknown } | null)?.status === 403 ? '검증 묶음은 commander만 내보낼 수 있습니다' : '검증 묶음을 내보내지 못했습니다. 잠시 뒤 다시 시도해 주세요';
+  (e as { status?: unknown } | null)?.status === 403 ? '검증 묶음은 총괄 책임자만 내보낼 수 있습니다' : '검증 묶음을 내보내지 못했습니다. 잠시 뒤 다시 시도해 주세요';
 
 export function useBundleExport(choice: BundleChoice) {
   const [isOpen, setOpen] = useState(false);

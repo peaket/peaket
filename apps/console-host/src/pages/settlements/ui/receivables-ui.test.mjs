@@ -161,9 +161,9 @@ test('J-T32 ⑤ 미수금 표는 OPEN에 보증으로 충당·청구를, BILLED�
   // 권한 밖(viewer) 네 단추는 숨기지 않고 막으며 이유를 보인다.
   const viewer = await renderTable({ role: 'viewer', rows: [row({ status: 'BILLED', createdAt: PAST })] });
   const viewerButtons = buttons(viewer);
-  assert.deepEqual(viewerButtons.map((b) => b.text), ['회수 기록', '손실 처리'], 'viewer에게 네 단추를 숨겼다');
+  assert.deepEqual(viewerButtons.map((b) => b.text), ['회수 기록', '손실 처리'], '열람자에게 네 단추를 숨겼다');
   for (const button of viewerButtons) assert.equal(isDisabled(button), true, `viewer ${button.text}가 켜져 있다`);
-  assert.ok(textOf(viewer).includes('미수금 보증 충당·청구·회수·손실은 commander가 합니다'));
+  assert.ok(textOf(viewer).includes('미수금 보증 충당·청구·회수·손실은 총괄 책임자가 합니다'));
 
   // 끝난 미수금은 동작 칸이 빈 값이고 단추가 없다.
   const ended = await renderTable({ rows: [row({ status: 'CLOSED' }), row({ receivableId: 'rec-2', promoterId: 'promoter-2', status: 'WRITTEN_OFF' })] });

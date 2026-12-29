@@ -102,17 +102,17 @@ test('F-03-4 T8 C-T46 ③-1 화면 막힘: 명령 1은 operator 이상, 명령 3
   assert.deepEqual(commandAvailability({ role: 'commander', layout: 'desktop', kind: 'KILL_SWITCH' }), { canRequest: true });
   assert.deepEqual(commandAvailability({ role: 'commander', layout: 'desktop', kind: 'PG_FALLBACK' }), { canRequest: true });
   // d5 §7.3 CMP-036 disabled 글 그대로
-  assert.deepEqual(commandAvailability({ role: 'operator', layout: 'desktop', kind: 'KILL_SWITCH' }), { canRequest: false, reason: '판매 일시정지는 commander만 실행할 수 있습니다' });
+  assert.deepEqual(commandAvailability({ role: 'operator', layout: 'desktop', kind: 'KILL_SWITCH' }), { canRequest: false, reason: '판매 일시정지는 총괄 책임자만 실행할 수 있습니다' });
   const pg = commandAvailability({ role: 'operator', layout: 'desktop', kind: 'PG_FALLBACK' });
   assert.equal(pg.canRequest, false);
-  assert.match(pg.reason, /^대체 결제사 전환은 commander만 .+ 수 있습니다$/);
+  assert.match(pg.reason, /^대체 결제사 전환은 총괄 책임자만 .+ 수 있습니다$/);
   for (const kind of ['ADMISSION_TARGET', 'KILL_SWITCH', 'PG_FALLBACK']) {
     const v = commandAvailability({ role: 'viewer', layout: 'desktop', kind });
     assert.equal(v.canRequest, false, `viewer ${kind}`);
     assert.equal(typeof v.reason, 'string');
     assert.ok(v.reason.length > 0);
   }
-  assert.match(commandAvailability({ role: 'viewer', layout: 'desktop', kind: 'ADMISSION_TARGET' }).reason, /operator/);
+  assert.match(commandAvailability({ role: 'viewer', layout: 'desktop', kind: 'ADMISSION_TARGET' }).reason, /운영자/);
 });
 
 test('F-03-4 T8 C-T46 ③-2 휴대폰 배치는 commander라도 명령 1·3·6 요청이 막히고, 태블릿은 막지 않는다(control-tower §12)', async () => {

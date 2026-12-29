@@ -22,7 +22,7 @@ export function ConnectedPage() {
   const q = (sp.get('q') ?? '').trim();
   const [text, setText] = useState(q);
   const found = useQuery({ ...productionsQuery(q), enabled: q !== '' && opsApiAvailable() && canReadImages(role) });
-  if (!canReadImages(role)) return <NoAccess title={TITLE} role={role} who="CS 담당자와 operator 이상" />;
+  if (!canReadImages(role)) return <NoAccess title={TITLE} role={role} who="CS 담당자와 운영자 이상" />;
   const search = (e: FormEvent) => {
     e.preventDefault();
     setSp(text.trim() === '' ? {} : { q: text.trim() });
@@ -46,7 +46,7 @@ export function ConnectedPage() {
           <div className="widget-body col" style={{ padding: 16, gap: 12 }}>
             <form className="col" style={{ gap: 8 }} role="search" onSubmit={search}>
               <label className="field">
-                <span className="field-label">공연 이름, 또는 공연·회차·그림의 주소나 ID</span>
+                <span className="label">공연 이름, 또는 공연·회차·그림의 주소나 ID</span>
                 <input className="input" type="search" value={text} maxLength={200} onChange={(e) => setText(e.target.value)} />
               </label>
               <button className="btn btn-primary" type="submit">

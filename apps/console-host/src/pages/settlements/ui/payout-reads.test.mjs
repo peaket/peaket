@@ -31,11 +31,12 @@ async function signIn(t, role) {
   t.after(() => useHostStore.getState().setSession(null));
 }
 const PATHS = ['/v1/ops/payout-batches', '/v1/ops/payout-batches/b-1', '/v1/ops/approval-requests', '/v1/ops/settlements', '/v1/ops/receivables'];
+/** 묶음 목록은 고른 지급일과 '지급이 있는 날'을 한 번씩 읽어 두 번이다 */
 const asked = (s) => PATHS.map((path) => s.server.count('GET', path));
 
 test('FE-T50 정산 지급을 열면 자료마다 1번씩만 묻는다(전에는 첫 묶음을 고르며 모두 두 번 물었다)', async (t) => {
   const s = await openPayouts(t, payoutServer());
-  assert.deepEqual(asked(s), [1, 1, 1, 1, 1]);
+  assert.deepEqual(asked(s), [2, 1, 1, 1, 1]);
 });
 
 test('FE-T50 다른 묶음을 고르면 그 상세만, 미수금 필터를 바꾸면 미수금만 묻는다', async (t) => {
@@ -43,7 +44,7 @@ test('FE-T50 다른 묶음을 고르면 그 상세만, 미수금 필터를 바�
   await s.click(s.all((n) => n.tag === 'article')[1]);
   await s.until(() => s.server.count('GET', '/v1/ops/payout-batches/b-2') === 1, '둘째 묶음');
   await s.change(s.all((n) => n.id === 'receivable-filter')[0], 'PENDING');
-  assert.deepEqual(asked(s), [1, 1, 1, 1, 2]);
+  assert.deepEqual(asked(s), [2, 1, 1, 1, 2]);
   assert.match(s.server.calls.filter((c) => c.path === '/v1/ops/receivables')[1].query, /status=OPEN.*BILLED/);
 });
 

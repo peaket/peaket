@@ -142,6 +142,10 @@
   .pk :is(.input, .textarea):focus-visible {
     outline: 0;
   }
+  .textarea.is-error {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 1px var(--danger);
+  }
   .input-group.is-error:has(> :is(input, select, button[role="combobox"]):focus-visible),
   :is(.input, .textarea).is-error:focus-visible {
     border-color: var(--danger);

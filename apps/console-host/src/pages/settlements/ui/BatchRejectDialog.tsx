@@ -21,7 +21,7 @@ export function BatchRejectDialog({ decision, busy }: { decision: BatchDecision;
         <p className="t-sm">반려 사유는 감사 기록에 남습니다. 정산서는 다시 확정되어 다음 묶음에 들어갑니다.</p>
         <div className="field">
           <label className="label" htmlFor="reject-reason">반려 사유 <span className="opt">(필수)</span></label>
-          <textarea id="reject-reason" className="input" maxLength={2000} value={rejectReason} disabled={busy} onChange={(e) => setRejectReason(e.target.value)} />
+          <textarea id="reject-reason" className="textarea" maxLength={2000} value={rejectReason} disabled={busy} onChange={(e) => setRejectReason(e.target.value)} />
         </div>
         {rejectProblem ? <p className="error-msg" role="alert">{rejectProblem}</p> : null}
         <div className="dialog-actions">

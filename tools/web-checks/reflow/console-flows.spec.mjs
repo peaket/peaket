@@ -40,7 +40,7 @@ test('ADR-0650 SCR-029·030·031 기본 폭: 대시보드에서 고른 회차를
   const menu = page.getByRole('navigation', { name: '관제 메뉴' });
   await menu.getByRole('link', { name: '운영 명령' }).click();
   await expect(page).toHaveURL((url) => url.pathname === '/commands' && url.searchParams.get('event') === EVENT_ID);
-  await page.getByRole('region', { name: '명령 내기' }).getByRole('button', { name: /입장 일시정지/ }).click();
+  await page.getByRole('region', { name: '명령 내기' }).getByRole('button', { name: /대기열 들여보내기 멈춤/ }).click();
   await expect(page.getByRole('button', { name: `회차 ${EVENT_LABEL}` })).toBeVisible();
 
   await menu.getByRole('link', { name: '감사·리플레이' }).click();

@@ -56,7 +56,7 @@ function HoldEndConfirmation({ bundle, request, desk, isPhone }: BundleHoldPanel
         {canConfirm ? (
           <button className="btn btn-primary btn-sm" type="button" disabled={desk.isBusy} style={{ alignSelf: 'flex-start' }} onClick={() => setReauthOpen(true)}>보존 끝 확인</button>
         ) : (
-          <span className="t-xs">{isMine ? '요청한 분은 확인할 수 없습니다. 다른 commander가 확인합니다' : '요청하지 않은 commander가 확인해야 끝납니다'}</span>
+          <span className="t-xs">{isMine ? '요청한 분은 확인할 수 없습니다. 다른 총괄 책임자가 확인합니다' : '요청하지 않은 총괄 책임자가 확인해야 끝납니다'}</span>
         )}
         {error ? <span className="error-msg" role="alert">{error}</span> : null}
       </div>
@@ -103,7 +103,7 @@ function HoldForm({ bundle, desk }: Omit<BundleHoldPanelProps, 'isPhone'>) {
     const result = isObjection ? await changeReason() : await requestEnd();
     if (!result.isDone) return setError(result.message);
     setBasis('');
-    toast.success(isObjection ? '보존 이유를 바꿨습니다' : '보존 끝을 요청했습니다. 다른 commander가 확인해야 끝납니다');
+    toast.success(isObjection ? '보존 이유를 바꿨습니다' : '보존 끝을 요청했습니다. 다른 총괄 책임자가 확인해야 끝납니다');
     await desk.reload.bundles();
   };
 

@@ -91,7 +91,7 @@ export function statementDisputeOf(raw: unknown): StatementDisputeView | null {
   };
 }
 
-export const LEAD_ONLY_TEXT = '정산 이의의 기각과 수기 조정 요청은 CS 책임자(cs_lead)가 합니다';
+export const LEAD_ONLY_TEXT = '정산 이의의 기각과 수기 조정 요청은 CS 책임자가 합니다';
 export const DISMISSAL_REASON_MAX = 2_000;
 export const EVIDENCE_NOTE_MAX = 2_000;
 

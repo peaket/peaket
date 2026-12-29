@@ -110,7 +110,7 @@ export function sellerDecisionBody(decision: SellerReviewDecision, reason: strin
 export function sellerReviewProblemMessage(err: unknown): string {
   const status = (err as { status?: number } | undefined)?.status;
   const type = (err as { type?: string } | undefined)?.type;
-  if (status === 403) return '판매자 정보 검토는 operator·commander만 할 수 있습니다.';
+  if (status === 403) return '판매자 정보 검토는 운영자·총괄 책임자만 할 수 있습니다.';
   if (status === 404) return '검토할 변경 요청을 찾지 못했습니다. 목록을 새로 고쳐 주세요.';
   if (status === 409 && type === 'seller-change-decided') return '이미 다른 사람이 결정했습니다. 목록을 새로 고친 뒤 확인해 주세요.';
   if (status === 409) return '다른 곳에서 먼저 처리했습니다. 목록을 새로 고친 뒤 다시 시도해 주세요.';

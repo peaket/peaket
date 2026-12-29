@@ -37,7 +37,7 @@ export function RosterExportDialog({ eventName, form }: { eventName: string; for
           다운로드 사유 (필수)
         </label>
         <textarea
-          className="input textarea"
+          className="textarea"
           id="dl-reason"
           style={{ minHeight: 96 }}
           placeholder="예: 현장 명단 대조(동문 입장 확인용)"

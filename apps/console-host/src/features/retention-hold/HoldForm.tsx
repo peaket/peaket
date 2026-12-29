@@ -28,7 +28,7 @@ export function HoldForm({ target, eventField: EventField, busy, onSubmit }: Hol
       {target ? null : (
         <>
           <label className="field">
-            <span className="field-label">보전할 기록</span>
+            <span className="label">보전할 기록</span>
             <select className="input" value={draft.targetKind} onChange={(e) => put({ targetKind: e.target.value as HoldTargetKind, targetRef: '' })}>
               {(Object.keys(KIND_LABEL) as HoldTargetKind[]).map((k) => (
                 <option key={k} value={k}>
@@ -41,7 +41,7 @@ export function HoldForm({ target, eventField: EventField, busy, onSubmit }: Hol
             <EventField label="보전할 회차" value={draft.targetRef} onChange={(targetRef) => put({ targetRef })} />
           ) : (
             <label className="field">
-              <span className="field-label">{REF_LABEL[draft.targetKind]}</span>
+              <span className="label">{REF_LABEL[draft.targetKind]}</span>
               <input className="input" value={draft.targetRef} maxLength={64} required onChange={(e) => put({ targetRef: e.target.value })} />
             </label>
           )}
@@ -49,7 +49,7 @@ export function HoldForm({ target, eventField: EventField, busy, onSubmit }: Hol
         </>
       )}
       <label className="field">
-        <span className="field-label">사유</span>
+        <span className="label">사유</span>
         <select className="input" value={draft.reason} required onChange={(e) => put({ reason: e.target.value as HoldReason | '' })}>
           <option value="">골라 주세요</option>
           {(Object.keys(REASON_LABEL) as HoldReason[]).map((r) => (
@@ -60,12 +60,12 @@ export function HoldForm({ target, eventField: EventField, busy, onSubmit }: Hol
         </select>
       </label>
       <label className="field">
-        <span className="field-label">근거 문서 번호(사건 번호, 공문 번호)</span>
+        <span className="label">근거 문서 번호(사건 번호, 공문 번호)</span>
         <input className="input" value={draft.documentRef} maxLength={100} required onChange={(e) => put({ documentRef: e.target.value })} />
       </label>
       <label className="field">
-        <span className="field-label">까닭(이름과 연락처는 적지 마세요)</span>
-        <textarea className="input" rows={2} value={draft.note} maxLength={1000} required onChange={(e) => put({ note: e.target.value })} />
+        <span className="label">까닭(이름과 연락처는 적지 마세요)</span>
+        <textarea className="textarea" rows={2} value={draft.note} maxLength={1000} required onChange={(e) => put({ note: e.target.value })} />
       </label>
       {issue ? (
         <p className="t-sm" role="alert">

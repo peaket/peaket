@@ -95,7 +95,7 @@ test('F-03-7 T23-3 operator·휴대폰 commander의 제출·검토는 요청 0�
   const phone = createPostReviewActions({ role: 'commander', layout: 'phone' });
   const a = await operator.submit(C1, submitBody);
   assert.equal(a.kind, 'blocked');
-  assert.match(a.reason, /commander/);
+  assert.match(a.reason, /총괄 책임자/);
   const b = await phone.confirm(C1, { assessment: 'APPROPRIATE', comment: '좋았습니다' });
   assert.equal(b.kind, 'blocked');
   assert.match(b.reason, /태블릿이나 데스크톱/);
@@ -122,7 +122,7 @@ test('F-03-7 T23-4 403·404·409·422·503을 서로 다른 우리 글로 바꾸
   const self = await a.confirm(C1, { assessment: 'APPROPRIATE', comment: '좋았습니다' });
   const { postReviewProblemOf } = await import('./post-review-actions.ts');
   const missing = await readReview(C1).then(() => assert.fail('404인데 읽었다'), postReviewProblemOf);
-  assert.match(notExecutor.message, /실행한 commander만/);
+  assert.match(notExecutor.message, /실행한 총괄 책임자만/);
   assert.match(conflict.message, /이미 제출했거나 검토를 마쳤거나/);
   assert.match(invalid.message, /값이 올바르지 않습니다/);
   assert.match(unavailable.message, /관리 계정 서비스/);

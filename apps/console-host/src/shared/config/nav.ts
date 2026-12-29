@@ -20,6 +20,7 @@ type Key =
   | 'bot-review'
   | 'sale-reviews'
   | 'production-images'
+  | 'search-names'
   | 'settlements'
   | 'partners'
   | 'scanner-devices'
@@ -28,11 +29,11 @@ type Key =
   | 'notification-templates';
 
 const ALL: Record<ConsoleRole, readonly Key[]> = {
-  viewer: ['dashboard', 'commands', 'audit', 'compliance', 'cancellations', 'sale-reviews', 'settlements', 'scanner-devices', 'notices', 'notification-templates'],
-  operator: ['dashboard', 'commands', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'sale-reviews', 'production-images', 'settlements', 'partners', 'scanner-devices', 'accounts', 'notices', 'notification-templates'],
-  commander: ['dashboard', 'commands', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'sale-reviews', 'production-images', 'settlements', 'partners', 'scanner-devices', 'accounts', 'notices', 'notification-templates'],
-  cs_agent: ['dashboard', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'bot-review', 'sale-reviews', 'production-images', 'partners', 'notification-templates'],
-  cs_lead: ['dashboard', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'bot-review', 'sale-reviews', 'production-images', 'partners', 'notification-templates'],
+  viewer: ['dashboard', 'commands', 'audit', 'compliance', 'cancellations', 'sale-reviews', 'search-names', 'settlements', 'scanner-devices', 'notices', 'notification-templates'],
+  operator: ['dashboard', 'commands', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'sale-reviews', 'production-images', 'search-names', 'settlements', 'partners', 'scanner-devices', 'accounts', 'notices', 'notification-templates'],
+  commander: ['dashboard', 'commands', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'sale-reviews', 'production-images', 'search-names', 'settlements', 'partners', 'scanner-devices', 'accounts', 'notices', 'notification-templates'],
+  cs_agent: ['dashboard', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'bot-review', 'sale-reviews', 'production-images', 'search-names', 'partners', 'notification-templates'],
+  cs_lead: ['dashboard', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'bot-review', 'sale-reviews', 'production-images', 'search-names', 'partners', 'notification-templates'],
 };
 
 /** 메뉴 항목(화면 경로는 router.tsx의 경로 표와 같다). 회차 취소·판매 승인은 목록 주소로 간다(고르기 전에는 상세가 없다) */
@@ -50,6 +51,7 @@ const ITEMS: Record<Key, { label: string; href: string; icon: string }> = {
   'bot-review': { label: '봇 표본 검토', href: '/bot-review', icon: 'bot' },
   'sale-reviews': { label: '판매 승인', href: '/sale-reviews', icon: 'check-circle' },
   'production-images': { label: '공연 그림', href: '/production-images', icon: 'image' },
+  'search-names': { label: '검색 이름', href: '/search-names', icon: 'search' },
   settlements: { label: '정산 지급', href: '/settlements', icon: 'won' },
   partners: { label: '파트너사', href: '/partners', icon: 'building' },
   'scanner-devices': { label: '스캐너 기기', href: '/scanner-devices', icon: 'device' },
@@ -69,7 +71,7 @@ export const BOARD_BADGES: Partial<Record<Key, NavBadge>> = {
 const GROUPS: { title?: string; keys: Key[] }[] = [
   { keys: ['dashboard', 'commands', 'audit', 'compliance', 'investigations', 'research-exports'] },
   { title: 'CS·승인', keys: ['cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'bot-review'] },
-  { title: '판매·정산', keys: ['sale-reviews', 'production-images', 'settlements', 'partners'] },
+  { title: '판매·정산', keys: ['sale-reviews', 'production-images', 'search-names', 'settlements', 'partners'] },
   { title: '현장·계정', keys: ['scanner-devices', 'accounts', 'notices', 'notification-templates'] },
 ];
 

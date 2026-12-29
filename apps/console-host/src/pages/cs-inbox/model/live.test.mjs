@@ -401,7 +401,7 @@ test('P-T39 ④ PRF-175 ⑥ systemRefundPanelOf: 두 종류의 해결 전 건만
   for (const kind of ['CHARGED_ON_CLOSED_ORDER', 'TICKET_NOT_ISSUED']) {
     const agent = of(kind, 'cs_agent', 'OPEN');
     assert.equal(agent.canRefund, false, kind);
-    assert.equal(agent.leadOnlyNote, '시스템 잘못 환불 요청은 CS 책임자(cs_lead)가 합니다.', kind);
+    assert.equal(agent.leadOnlyNote, '시스템 잘못 환불 요청은 CS 책임자가 합니다.', kind);
   }
   assert.equal(of('CHARGED_ON_CLOSED_ORDER', 'cs_agent', 'OPEN').canReissue, false);
   assert.equal(of('TICKET_NOT_ISSUED', 'cs_agent', 'OPEN').canReissue, true);
@@ -419,5 +419,5 @@ test('P-T39 ④ PRF-175 S-12 진행 중인 닫힌 주문 과금 건도 cs_lead�
   // 패널이 없으면(null) 그대로 null이 나와 아래 단언이 실패한다
   const shape = (p) => p && [p.heading, p.canRefund, p.canReissue, p.leadOnlyNote];
   assert.deepEqual(shape(of('CHARGED_ON_CLOSED_ORDER', 'cs_lead', 'IN_PROGRESS')), ['닫힌 주문에 과금', true, false, null]);
-  assert.deepEqual(shape(of('CHARGED_ON_CLOSED_ORDER', 'cs_agent', 'IN_PROGRESS')), ['닫힌 주문에 과금', false, false, '시스템 잘못 환불 요청은 CS 책임자(cs_lead)가 합니다.']);
+  assert.deepEqual(shape(of('CHARGED_ON_CLOSED_ORDER', 'cs_agent', 'IN_PROGRESS')), ['닫힌 주문에 과금', false, false, '시스템 잘못 환불 요청은 CS 책임자가 합니다.']);
 });

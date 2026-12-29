@@ -126,7 +126,7 @@ export function ReportTab({ eventId }: { eventId: string }) {
         <section className="widget">
           <div className="state" role="status" style={{ padding: '40px 24px' }}>
             <h2 className="t-lg">공연 리포트를 볼 권한이 없습니다</h2>
-            <p className="t-sm muted">공연 리포트와 결정 기록은 viewer·operator·commander가 봅니다. 필요한 숫자는 담당 운영자에게 요청해 주세요.</p>
+            <p className="t-sm muted">공연 리포트와 결정 기록은 열람자·운영자·총괄 책임자가 봅니다. 필요한 숫자는 담당 운영자에게 요청해 주세요.</p>
           </div>
         </section>
       )}

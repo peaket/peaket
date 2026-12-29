@@ -28,6 +28,8 @@ export interface ModeratedImage {
   readonly order: number;
   readonly takenDownAt: Date | null;
   readonly location: ImageLocation;
+  /** 원본의 폭. 폭을 적기 전에 올린 그림은 null */
+  readonly width: number | null;
 }
 
 export interface ModeratedProduction {

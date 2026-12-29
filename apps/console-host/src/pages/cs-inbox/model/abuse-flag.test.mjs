@@ -69,7 +69,7 @@ test('R-T13 ① cs_agent에게는 확인은 cs_lead가 한다는 안내만 있�
   const of = need('abuseFlagPanelOf');
   const agent = of(CASE, 'cs_agent', 'approval-1');
   assert.ok(agent);
-  assert.equal(agent.roleNote, '확인과 제한 걸기는 CS 책임자(cs_lead)가 승인 업무에서 합니다.');
+  assert.equal(agent.roleNote, '확인과 제한 걸기는 CS 책임자가 승인 업무에서 합니다.');
   assert.equal(agent.canManualAct, false);
   assert.notEqual(agent.canApprove, true);
   assert.notEqual(agent.canConfirm, true);

@@ -135,7 +135,7 @@ test('F-03-4 T2 [ASVS v5.0.0-1.2.1] 사유·식·가정·세지 못한 까닭·l
 // ---------- T8 화면 막힘 ----------
 
 test('F-03-4 T8 C-T46 ③-6 operator에게 명령 3 [판매를 전면 중단합니다]는 aria-disabled(초점은 받음)이고 aria-describedby로 이유 글이 늘 보인다', async () => {
-  const reason = '판매 일시정지는 commander만 실행할 수 있습니다';
+  const reason = '판매 일시정지는 총괄 책임자만 실행할 수 있습니다';
   const draft = { kind: 'KILL_SWITCH', scope: 'EVENT', eventId: E, reason: '' };
   const html = await render('CommandForm.tsx', 'CommandForm', { draft, onChange: noop, availability: { canRequest: false, reason } });
   const stop = buttons(html).find((b) => b.text.includes('판매를 전면 중단합니다'));
@@ -156,16 +156,16 @@ test('F-03-4 T8 C-T46 ③-6 operator에게 명령 3 [판매를 전면 중단합�
 });
 
 test('F-03-4 T8 C-T46 ③-7 카탈로그는 열두 명령을 한 목록에 두고, operator에게 commander 명령은 aria-disabled와 늘 보이는 까닭이다', async () => {
-  const html = await render('CommandCatalog.tsx', 'CommandCatalog', { role: 'operator', picked: null, onPick: noop });
+  const html = await render('CommandCatalog.tsx', 'CommandCatalog', { role: 'operator', hasEvent: true, picked: null, onPick: noop });
   const text = textOf(html);
-  for (const name of ['동시 입장 목표', '입장 일시정지', '판매 일시정지', 'ASN·IP 대역 차단', '봇 판정 강도', '대체 결제사 전환', '대기실 공지', '로그 레벨', '비핵심 기능 끄기', '게시물 노출 차단', '자동화 정지', '결제사 지정']) assert.ok(text.includes(name), `명령 ${name}이 없다`);
+  for (const name of ['동시 예매 인원', '대기열 들여보내기 멈춤', '판매 일시정지', 'ASN·IP 대역 차단', '봇 판정 강도', '대체 결제사 전환', '대기실 공지', '로그 레벨', '비핵심 기능 끄기', '게시물 노출 차단', '자동화 정지', '결제사 지정']) assert.ok(text.includes(name), `명령 ${name}이 없다`);
   const off = buttons(html).filter((b) => b['aria-disabled'] === 'true');
   assert.deepEqual(off.map((b) => /^(\d+)?(.+?)(?:새 좌석|의심되는|새 결제를|자동으로|대기열 서버|대기 순번|대기 상태를 원본|매진된|입장 자동)/.exec(b.text)?.[1] ?? '6'), ['3', '5', '6', '6', '6', '6', '6', '6', '11']);
   for (const b of off) {
     assert.equal(Object.hasOwn(b, 'disabled'), false, 'disabled면 초점을 받지 못한다');
-    assert.match(textById(html, b['aria-describedby']), /commander만/);
+    assert.match(textById(html, b['aria-describedby']), /총괄 책임자만/);
   }
-  const commander = await render('CommandCatalog.tsx', 'CommandCatalog', { role: 'commander', picked: 'KILL_SWITCH', onPick: noop });
+  const commander = await render('CommandCatalog.tsx', 'CommandCatalog', { role: 'commander', hasEvent: true, picked: 'KILL_SWITCH', onPick: noop });
   assert.equal(buttons(commander).some((b) => b['aria-disabled'] === 'true'), false);
   assert.deepEqual(buttons(commander).filter((b) => b['aria-pressed'] === 'true').length, 1);
 });
@@ -317,7 +317,7 @@ test('SCR-030 ④ 승인하지 못하는 까닭은 역할·이미 결정·요청
   const { approvalBlockOf } = await import('../../model/command-actions.ts');
   const why = (over, who) => approvalBlockOf(commandState({ type: 'BOT_LEVEL', state: 'PENDING_APPROVAL', canApprove: false, ...over }), { role: 'commander', myAccountId: 'acc-me', ...who });
   assert.equal(why({ canApprove: true }), null);
-  assert.equal(why({ type: 'SALE_STOP' }, { role: 'operator' }), '이 명령의 승인은 commander만 할 수 있습니다');
+  assert.equal(why({ type: 'SALE_STOP' }, { role: 'operator' }), '이 명령의 승인은 총괄 책임자만 할 수 있습니다');
   // 봇 강도는 commander가 요청하고 operator도 승인한다(control-tower §3 명령 5)
   assert.equal(why({ canApprove: true }, { role: 'operator' }), null);
   assert.equal(why({ approvals: ['acc-me'] }, { role: 'operator' }), '이미 이 명령을 승인하거나 반려했습니다');

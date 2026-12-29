@@ -6,6 +6,8 @@ import type { ListOpsReceivables200, ListOpsSettlementsParams } from '@peaket/ap
 import { infiniteQueryOptions, queryOptions, type InfiniteData, type QueryClient } from '@tanstack/react-query';
 import { approvalsChanged, approvalsQuery } from '@/shared/api/approvals-query';
 import { cursorParam, nextCursorOf, readOps } from '@/shared/api/ops-read';
+import { isAwaitingApproval } from './batch-state';
+import { payoutDaysOf } from './payout-days';
 import { appendReceivablePage, mapApproval, mapBatch, mapBatchDetail, mapReceivable, mapStatement, type ReceivableRow } from './settlement-payout';
 
 type Raw = Record<string, unknown>;
@@ -18,6 +20,14 @@ export const payoutBatchesQuery = (payoutDate: string) =>
     select: (page) => rawItems(page).map(mapBatch),
     ...FRESHNESS.decision,
   });
+
+/** 지급이 있는 날을 알려고 읽는 최근 묶음(지급일이 늦은 것부터 100개까지) */
+export const payoutDaysQuery = queryOptions({
+  queryKey: apiKey('/v1/ops/payout-batches', { query: { limit: 100 } }),
+  queryFn: ({ signal }) => readOps((ops) => ops.listOpsPayoutBatches({ limit: 100 }, { signal })),
+  select: (page) => payoutDaysOf(rawItems(page).map(mapBatch).map((b) => ({ payoutDate: b.payoutDate, isAwaiting: isAwaitingApproval(b) }))),
+  ...FRESHNESS.decision,
+});
 
 export const payoutBatchQuery = (batchId: string) =>
   queryOptions({

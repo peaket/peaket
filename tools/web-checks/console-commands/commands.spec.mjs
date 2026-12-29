@@ -117,7 +117,7 @@ test('F-03-4 T14 C-T46 ③-1·④-5 실제 서버로 operator의 명령 3과 재
   await expect(blocked).toHaveAttribute('aria-disabled', 'true');
   const describedBy = await blocked.getAttribute('aria-describedby');
   expect(describedBy).toBeTruthy();
-  await expect(operatorPage.locator(`#${describedBy}`)).toHaveText('판매 일시정지는 commander만 실행할 수 있습니다');
+  await expect(operatorPage.locator(`#${describedBy}`)).toHaveText('판매 일시정지는 총괄 책임자만 실행할 수 있습니다');
   // d5는 aria-disabled(초점은 받는다)라 초점을 두고 누를 수 있다. 눌러도 작성 판이 열리지 않아 보낼 길이 없다
   await blocked.press('Enter');
   await expect(blocked).toHaveAttribute('aria-pressed', 'false');
@@ -236,8 +236,8 @@ test('F-03-4 T15 ② 실제 서버로 명령 1 dry-run 응답과 화면이 같�
   const reason = reasonOf('T15 목표 조정');
 
   await openCommands(commanderPage, eventId);
-  await pickCommand(commanderPage, '동시 입장 목표');
-  await formSection(commanderPage).getByLabel('새 동시 입장 목표(명)').fill('3000');
+  await pickCommand(commanderPage, '동시 예매 인원');
+  await formSection(commanderPage).getByLabel('새 동시 예매 인원(명)').fill('3000');
   const dryRunPosted = commanderPage.waitForResponse((r) => r.url().endsWith('/v1/ops/command-dry-runs') && r.request().method() === 'POST', { timeout: 60_000 });
   await fillReason(commanderPage, reason);
   const dryResponse = await dryRunPosted;
@@ -299,8 +299,8 @@ test('F-03-4 T16 C-T7 ②-9 실제 서버로 닿지 않는 받는 곳 하나에 
   try {
     await restartOps({ admissionAddrs: [good, dead] });
     await openCommands(commanderPage, eventId);
-    await pickCommand(commanderPage, '동시 입장 목표');
-    await formSection(commanderPage).getByLabel('새 동시 입장 목표(명)').fill('2500');
+    await pickCommand(commanderPage, '동시 예매 인원');
+    await formSection(commanderPage).getByLabel('새 동시 예매 인원(명)').fill('2500');
     await fillReason(commanderPage, reason);
     const posted = commanderPage.waitForResponse((r) => r.url().endsWith('/v1/ops/commands') && r.request().method() === 'POST', { timeout: 60_000 });
     await submitForm(commanderPage, '보내기');

@@ -2,7 +2,7 @@
 // 진짜 연결 화면을 서버 값 캐시와 함께 열고(shared/lib/test-render.mjs) 서버 대역의 답만 바꿔, 알림과 pendingSellerChange가 바뀌는 차례를 누르며 본다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { done, nameOf, openConsolePage, serverOf, status, textOf } from '../../../shared/lib/test-render.mjs';
+import { done, openConsolePage, serverOf, status, textOf } from '../../../shared/lib/test-render.mjs';
 
 const CONTRACT = {
   commissionRateBp: 1000,
@@ -236,11 +236,14 @@ test('F-07-9 IR-05 파트너사 등록 성공 글은 새 파트너를 고를 때
   const rt = await boot(t, api);
 
   await rt.clickText('파트너사 등록');
-  await rt.fireChange(
-    (n) => n.tag === 'input' && n.closest('label') !== null && nameOf(n.closest('label')) === '상호',
-    '(주)새파트너',
-    'create legal name',
-  );
+  for (const [field, value] of [
+    ['legalName', '(주)새파트너'],
+    ['businessRegNo', '1234567891'],
+    ['representative', '김대표'],
+    ['address', '서울시 중구 1'],
+    ['phone', '02-0000-0001'],
+    ['email', 'seller@example.test'],
+  ]) await rt.fireChange((n) => n.tag === 'input' && n.id === `promoter-create-${field}`, value, `create ${field}`);
   await rt.clickText('등록');
 
   const text = rt.text();

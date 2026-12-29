@@ -5,16 +5,24 @@ import assert from 'node:assert/strict';
 
 const m = await import('./fans.ts');
 
-test('F-06-5 ② 찾기는 회원 코드 모양이면 그것 하나, 아니면 주문번호 다음 예매번호 순서로 보낸다', () => {
+test('SCR-066 ② 이메일·회원 코드·이름·휴대폰 번호는 모양으로 갈라 하나로 찾고, 그 밖은 주문번호 다음 예매번호 순서로 보낸다', () => {
+  const search = (body, label) => [{ kind: 'search', body, label }];
   assert.deepEqual(m.lookupPlan(''), []);
   assert.deepEqual(m.lookupPlan('  '), []);
-  assert.deepEqual(m.lookupPlan('pk7-42q9'), [{ body: { memberCode: 'PK7-42Q9' }, label: '회원 코드' }]);
+  assert.deepEqual(m.lookupPlan('pk7-42q9'), [{ kind: 'lookup', body: { memberCode: 'PK7-42Q9' }, label: '회원 코드' }]);
   assert.deepEqual(m.lookupPlan(' 2026120200001 '), [
-    { body: { orderNo: '2026120200001' }, label: '주문번호' },
-    { body: { reservationNo: '2026120200001' }, label: '예매번호' },
+    { kind: 'lookup', body: { orderNo: '2026120200001' }, label: '주문번호' },
+    { kind: 'lookup', body: { reservationNo: '2026120200001' }, label: '예매번호' },
   ]);
-  // 이름·전화번호를 찾기 값으로 보내는 길은 없다
-  for (const plan of m.lookupPlan('김테스트')) assert.ok('orderNo' in plan.body || 'reservationNo' in plan.body, '모르는 모양도 주문번호·예매번호로만 시도한다');
+  assert.deepEqual(m.lookupPlan('M261203000001').map((s) => s.label), ['주문번호', '예매번호']);
+  assert.deepEqual(m.lookupPlan(' Fan@Example.test '), search({ email: 'Fan@Example.test' }, '이메일'));
+  for (const phone of ['010-0000-5678', '010 0000 5678', '01000005678', '021234567']) assert.deepEqual(m.lookupPlan(phone), search({ phone }, '휴대폰 번호'));
+  for (const name of ['김테스트', '김수', 'Kim Test', "O'Test", '남궁 테스트', '김테스트2']) assert.deepEqual(m.lookupPlan(name), search({ name }, '이름'));
+  assert.deepEqual(m.lookupPlan('김테스트'.normalize('NFD')), search({ name: '김테스트' }, '이름'));
+  // 이름은 두 글자부터 찾는다
+  assert.deepEqual(m.lookupPlan('김'), []);
+  // 자릿수가 전화번호가 아니면 주문번호로 본다
+  assert.deepEqual(m.lookupPlan('01000').map((s) => s.label), ['주문번호', '예매번호']);
 });
 
 test('F-06-5 ④ 열람 사유는 5~500자이고, 주문에 이메일을 섞으면 화면에서 먼저 막는다', () => {

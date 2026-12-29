@@ -37,7 +37,7 @@ function theme(over = {}) {
 function raw(over = {}) {
   return {
     version: 7,
-    updatedBy: '민호(operator)',
+    updatedBy: '민호(운영자)',
     updatedAt: '2026-11-20T03:00:00.000Z',
     banners: [banner()],
     themes: [theme()],
@@ -119,7 +119,7 @@ test('F-03-5 T2 C-T29 홈 구성 상태는 게시 중·예정·끝남·노출 �
 test('F-03-5 T11 [ASVS v5.0.0-8.1.2] updatedBy·updatedAt은 보기에는 있고 저장 본문에는 없다', async () => {
   const { homeLayoutView, homeLayoutInputOf } = await import('./home-layout.ts');
   const view = homeLayoutView(raw(), ctx());
-  assert.equal(view.updatedBy, '민호(operator)');
+  assert.equal(view.updatedBy, '민호(운영자)');
   assert.equal(view.updatedAt, '2026-11-20T03:00:00.000Z');
   const body = homeLayoutInputOf(view, { reason: '겨울 시즌 배너로 바꿉니다' });
   assert.equal('updatedBy' in body, false);

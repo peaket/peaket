@@ -38,7 +38,7 @@ const dayText = (v: unknown): string => {
 
 function lateGuideOf(late: Record<string, unknown>): string {
   if (late.lateDays === 0) return '공휴일을 빼면 기한 안에 환급했습니다. 줄 지연배상금이 없으니 결과 메모를 적고 해결로 닫아 주세요.';
-  const waited = late.waitedForAccount === true ? ' 구매자의 환급 계좌를 기다린 환급이니, 배상 대상인지 먼저 cs_lead에게 확인해 주세요.' : '';
+  const waited = late.waitedForAccount === true ? ' 구매자의 환급 계좌를 기다린 환급이니, 배상 대상인지 먼저 CS 책임자에게 확인해 주세요.' : '';
   return `구매자에게 연락해 받을 계좌를 확인하고 지연배상금을 보낸 뒤, 보낸 날과 금액을 결과 메모에 적고 해결로 닫아 주세요. 계좌번호는 메모에 적지 않습니다.${waited}`;
 }
 

@@ -38,7 +38,7 @@ const CATEGORY_LABELS: Readonly<Record<string, string>> = {
   MINOR_CONTRACT_CANCEL: '미성년자 계약 취소',
   PAYOUT_BATCH: '지급 묶음',
   SETTLEMENT_ADJUSTMENT: '정산서 수기 조정',
-  COMMANDER_ROLE_CHANGE: 'commander 역할 변경',
+  COMMANDER_ROLE_CHANGE: '총괄 책임자 역할 변경',
   CONTRACT_TERMS_CHANGE: '계약 조건 변경',
   FRAUD_ACTION: '부정 예매 조치',
   BOOKING_RESTRICTION: '예매 제한',

@@ -67,8 +67,8 @@ test('F-03-5 T10 [ASVS v5.0.0-8.1.1] 탭은 역할이 볼 수 있는 것만 role
   const text = textOf(html);
   assert.match(html, /role="tablist"/);
   assert.equal(elements(html, 'button').filter((b) => b.role === 'tab').length, 1);
-  assert.ok(text.includes('홈 구성'));
-  assert.equal(text.includes('대기실 공지 템플릿'), false);
+  assert.ok(text.includes('팬 첫 화면 꾸미기'));
+  assert.equal(text.includes('대기실 공지'), false);
   const all = await render('NoticeTabs.tsx', 'NoticeTabs', { tabs: ['templates', 'partner', 'home'], active: 'templates', onChange: noop });
   assert.equal(buttons(all).filter((b) => b.role === 'tab').length, 3);
 });
@@ -319,8 +319,8 @@ test('F-03-5 T10 [ASVS v5.0.0-8.1.1] 템플릿 표의 승인 단추는 commander
   const commander = await render('TemplateTable.tsx', 'TemplateTable', { role: 'commander', items, onEdit: noop, onNew: noop, onApprove: noop, busy: false });
   const operator = await render('TemplateTable.tsx', 'TemplateTable', { role: 'operator', items, onEdit: noop, onNew: noop, onApprove: noop, busy: false });
   const approve = (html) => buttons(html).find((b) => b.text.includes('승인'));
-  assert.ok(approve(commander), 'commander 승인 단추가 없다');
+  assert.ok(approve(commander), '총괄 책임자 승인 단추가 없다');
   assert.equal(approve(commander)['aria-disabled'], undefined);
   assert.equal(approve(operator)['aria-disabled'], 'true');
-  assert.match(textOf(operator), /commander/);
+  assert.match(textOf(operator), /총괄 책임자/);
 });

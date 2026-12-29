@@ -20,8 +20,8 @@ export type PaymentRequestInput = Record<keyof PaymentToolDraft, string>;
 const EMPTY_INPUT: PaymentRequestInput = { domain: 'TICKET', targetId: '', orderId: '', cancellationId: '', attempt: '0', amount: '', reason: '' };
 
 const TOOLS: Record<PaymentRequestTool, { kind: string; doneText: string }> = {
-  refund: { kind: 'PAYMENT_REFUND_RESEND', doneText: '환불 재전송 요청을 만들었습니다. commander가 승인하면 기존 재시도가 같은 취소 ID로 다시 보냅니다.' },
-  correction: { kind: 'PAYMENT_LEDGER_CORRECTION', doneText: '원장 정리 요청을 만들었습니다. commander가 승인하면 결제사 확인 뒤 원장을 한 번 보정합니다.' },
+  refund: { kind: 'PAYMENT_REFUND_RESEND', doneText: '환불 재전송 요청을 만들었습니다. 총괄 책임자가 승인하면 기존 재시도가 같은 취소 ID로 다시 보냅니다.' },
+  correction: { kind: 'PAYMENT_LEDGER_CORRECTION', doneText: '원장 정리 요청을 만들었습니다. 총괄 책임자가 승인하면 결제사 확인 뒤 원장을 한 번 보정합니다.' },
 };
 
 /** 만들어진 승인 업무의 ID. 답이 그 종류의 승인 업무 모양이 아니면 null이다 */

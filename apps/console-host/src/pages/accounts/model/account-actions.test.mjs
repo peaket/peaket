@@ -206,6 +206,6 @@ test('SCR064_ 세션 종료 404는 새로 고치라는 글로, viewer는 요청 
   const viewer = actions({ role: 'viewer' });
   const denied = await viewer.a.terminateAll(target());
   assert.equal(denied.kind, 'invalid');
-  assert.match(denied.message, /operator·commander/);
+  assert.match(denied.message, /운영자·총괄 책임자/);
   assert.equal(api.sent('DELETE', `/v1/ops/admin-accounts/${ACC2}/sessions`).length, 0);
 });

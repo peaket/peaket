@@ -246,7 +246,18 @@ export class DrizzlePromoterStore implements PromoterStore {
   async create(input: PromoterCreateInput, actor: OpsPromoterActor, now: Date, once?: IdempotencyRequest | undefined): Promise<PromoterDetail> {
     const promoterId = uuidv7(this.clock);
     const build = async (tx: DbTransaction): Promise<string> => {
-      await tx.insert(promoter).values({ id: promoterId, legalName: input.legalName });
+      const { business } = input;
+      await tx.insert(promoter).values({
+        id: promoterId,
+        legalName: input.legalName,
+        representative: business.representative,
+        address: business.address,
+        phone: business.phone,
+        email: business.email,
+        businessRegNo: business.businessRegNo,
+        mailOrderReportNo: business.mailOrderReportNo ?? null,
+        verifiedAt: business.isVerified ? now : null,
+      });
       await tx.update(promoterContractState).set({ commissionRateBp: input.commissionRateBp }).where(eq(promoterContractState.id, promoterId));
       await tx.insert(promoterContract).values({
         id: uuidv7(this.clock),

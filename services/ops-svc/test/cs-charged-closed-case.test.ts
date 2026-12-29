@@ -426,7 +426,7 @@ describe('PRF-175 S-12 SCR-045 화면 ↔ ops-svc(닫힌 주문 과금)', () => 
     const view = caseViewOf((await api.getOpsCase(caseId)).data);
     expect(view).toMatchObject({ caseId, kind: 'CHARGED_ON_CLOSED_ORDER', targetRef: orderId, category: 'APPROVED', status: 'OPEN' });
     expect(systemRefundPanelOf(view!.kind, 'cs_lead', view!.status)).toMatchObject({ heading: '닫힌 주문에 과금', canRefund: true, canReissue: false, leadOnlyNote: null });
-    expect(systemRefundPanelOf(view!.kind, 'cs_agent', view!.status)).toMatchObject({ canRefund: false, canReissue: false, leadOnlyNote: '시스템 잘못 환불 요청은 CS 책임자(cs_lead)가 합니다.' });
+    expect(systemRefundPanelOf(view!.kind, 'cs_agent', view!.status)).toMatchObject({ canRefund: false, canReissue: false, leadOnlyNote: '시스템 잘못 환불 요청은 CS 책임자가 합니다.' });
 
     who = agent;
     const denied = await caught(ops.createOpsCaseSystemRefund(caseId, { reason: '환불' }));

@@ -1,7 +1,7 @@
 // 팬 조회의 원천 포트(F-06-5). 운영 어댑터는 저장소에 이미 있는 읽기 경로만 쓴다.
 // 지금 저장소에는 팬 계정 요약·주문 목록·대기 참여 목록을 주는 내부 계약이 없다(계획 F-06-5 §4 '빠진 계약').
 // 그래서 이 모듈은 포트를 먼저 두고, 아직 어댑터가 없는 환경은 UnavailableFanLookupSource로 503을 답한다.
-import type { FanActor, FanCase, FanDetail, FanOrder, FanOrderRefundBasis, FanPage, FanQueueEntry, FanSummary, FanTicket, FanTransfer, UnmaskField } from './fan-lookup.js';
+import type { FanActor, FanCase, FanDetail, FanLookupKey, FanOrder, FanOrderRefundBasis, FanPage, FanQueueEntry, FanSearchHit, FanSearchKey, FanSearchTerm, FanSummary, FanTicket, FanTransfer, UnmaskField } from './fan-lookup.js';
 
 export interface FanLookupInput {
   readonly orderNo?: string;
@@ -24,6 +24,8 @@ export type FanUnmaskResult =
 
 export interface FanAccountSource {
   find(input: FanLookupInput): Promise<FanSummary | undefined>;
+  /** 이름·전화·이메일 전체가 같은 계정을 limit개까지. 없으면 빈 목록 */
+  search(term: FanSearchTerm, limit: number): Promise<readonly FanSearchHit[]>;
   detail(accountId: string): Promise<FanAccountRecord | undefined>;
   unmask(input: { readonly accountId: string; readonly fields: readonly UnmaskField[]; readonly orderId?: string }): Promise<FanUnmaskResult>;
 }
@@ -73,8 +75,20 @@ export interface FanAccessEntry {
   readonly occurredAtMs: number;
 }
 
+/** 이름·전화·이메일로 찾은 기록. 찾은 값은 싣지 않는다. 남기지 못하면 결과를 주지 않는다(openapi 503) */
+export interface FanSearchAccessEntry {
+  readonly adminAccountId: string;
+  readonly actorRole: string;
+  readonly searchedBy: FanSearchKey;
+  /** 목록으로 준 계정 수 */
+  readonly targetCount: number;
+  readonly sourceIp: string;
+  readonly occurredAtMs: number;
+}
+
 export interface FanAccessLog {
   record(entry: FanAccessEntry): Promise<void>;
+  recordSearch(entry: FanSearchAccessEntry): Promise<void>;
 }
 
 /** 가림 열람 하루 상한의 공용 카운터(F-06-5 T2). 파드 여럿이 같은 Redis/DB를 보고 합산한다 */
@@ -85,7 +99,7 @@ export interface UnmaskDailyCounter {
 
 /** 지표(FR-064 대량 조회 점검). 없으면 구조화 로그만 남긴다 */
 export interface FanLookupSignals {
-  lookup(role: string, kind: 'orderNo' | 'reservationNo' | 'memberCode', result: 'found' | 'not-found' | 'denied' | 'limited' | 'unavailable'): void;
+  lookup(role: string, kind: FanLookupKey | FanSearchKey, result: 'found' | 'not-found' | 'denied' | 'limited' | 'unavailable'): void;
   unmask(role: string, result: 'recorded' | 'denied' | 'retention-ended' | 'failed'): void;
   bulkLookup(role: string, count: number): void;
 }

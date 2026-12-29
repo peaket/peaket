@@ -28,7 +28,7 @@ test('FE-T50 홈 구성은 열 때 1번 읽고, 창으로 돌아와도 다시 �
 test('FE-T50 템플릿 탭을 떠났다 바로 돌아오면 다시 묻지 않는다', async (t) => {
   const s = await openTab(t, noticesServer(), 'templates');
   await s.until(() => s.server.count('GET', TEMPLATES) === 1, '템플릿');
-  await s.click(tabButton(s, '홈 구성'));
+  await s.click(tabButton(s, '팬 첫 화면 꾸미기'));
   await s.click(tabButton(s, '대기실 공지'));
   assert.equal(s.server.count('GET', TEMPLATES), 1);
 });

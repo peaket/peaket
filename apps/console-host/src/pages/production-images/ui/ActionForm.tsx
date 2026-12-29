@@ -27,7 +27,7 @@ export function ActionForm({ image, busy, onSubmit, onCancel }: { image: OpsImag
       </p>
       {isRestore ? null : (
         <label className="field">
-          <span className="field-label">근거</span>
+          <span className="label">근거</span>
           <select className="input" value={basis} required onChange={(e) => setBasis(e.target.value as ImageTakedownBasis | '')}>
             <option value="">골라 주세요</option>
             {(Object.keys(BASIS_LABEL) as ImageTakedownBasis[]).map((b) => (
@@ -39,8 +39,8 @@ export function ActionForm({ image, busy, onSubmit, onCancel }: { image: OpsImag
         </label>
       )}
       <label className="field">
-        <span className="field-label">까닭(파트너에게 200자까지 보입니다. 신고한 사람을 알 수 있는 말은 적지 마세요)</span>
-        <textarea className="input" rows={2} value={reason} maxLength={REASON_MAX} required onChange={(e) => setReason(e.target.value)} />
+        <span className="label">까닭(파트너에게 200자까지 보입니다. 신고한 사람을 알 수 있는 말은 적지 마세요)</span>
+        <textarea className="textarea" rows={2} value={reason} maxLength={REASON_MAX} required onChange={(e) => setReason(e.target.value)} />
       </label>
       {issue ? (
         <p className="t-sm" role="alert">

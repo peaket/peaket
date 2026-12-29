@@ -159,7 +159,7 @@ test('OPS-390 B1 역할·실제 API·초점·키보드·대화상자 상태', as
   expect(focused.text).toContain('판매 일시정지');
   expect(focused.ariaDisabled).toBe('true');
   expect(focused.describedBy).toBeTruthy();
-  await expect(operatorPage.locator(`#${focused.describedBy}`)).toHaveText('판매 일시정지는 commander만 실행할 수 있습니다');
+  await expect(operatorPage.locator(`#${focused.describedBy}`)).toHaveText('판매 일시정지는 총괄 책임자만 실행할 수 있습니다');
   await operatorPage.keyboard.press('Enter');
   await expect(blocked).toHaveAttribute('aria-pressed', 'false');
   await expect(formSection(operatorPage), '막힌 단추에 Enter를 눌렀는데 작성 판이 열렸다').toHaveCount(0);
@@ -302,8 +302,8 @@ test('OPS-390 B4 명령 1 dry-run은 서버 원천이 없어 세지 못함을 �
   const eventId = eventOf();
   const reason = reasonOf('명령 1');
   await openCommands(commanderPage, eventId);
-  await pickCommand(commanderPage, '동시 입장 목표');
-  await formSection(commanderPage).getByLabel('새 동시 입장 목표(명)').fill('3000');
+  await pickCommand(commanderPage, '동시 예매 인원');
+  await formSection(commanderPage).getByLabel('새 동시 예매 인원(명)').fill('3000');
   const dryPosted = commanderPage.waitForResponse((r) => r.url().endsWith('/v1/ops/command-dry-runs') && r.request().method() === 'POST', { timeout: 30_000 });
   await fillReason(commanderPage, reason);
   const dry = await (await dryPosted).json();

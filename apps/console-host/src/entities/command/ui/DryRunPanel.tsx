@@ -12,7 +12,7 @@ export interface DryRunPanelProps {
 const num = (v: number) => (Number.isFinite(v) ? v.toLocaleString('ko-KR', { maximumFractionDigits: 2 }) : '—');
 
 const APPROVAL_TEXT: Record<DryRunView['approval'], string> = {
-  none: '승인 없이 바로 실행합니다(commander 1인)',
+  none: '승인 없이 바로 실행합니다(총괄 책임자 1인)',
   one: '1인 실행입니다',
   two: '2인 승인입니다(요청자가 아닌 운영자가 승인해야 실행됩니다)',
 };

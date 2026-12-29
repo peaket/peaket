@@ -136,7 +136,7 @@ test('SCR-032 ① 처리를 마친 통보와 낸 자료 요청에는 지난 기�
   const { DataRequestPanel } = await import('./connected/DataRequestPanel.tsx');
   const later = AT_MS + 90 * HOUR;
   const show = (over) => textOf(render({ NoticePanel }, 'NoticePanel', { role: 'operator', layout: 'desktop', notice: notice(over), nowMs: later, busy: false }));
-  assert.match(show({}), /기한이 지났습니다 · SEV2 보안 경보 대상입니다/);
+  assert.match(show({}), /기한이 지났습니다 · 먼저 처리해 주세요/);
   const done = show({ status: 'TAKEN_DOWN', takenDownAt: AT });
   assert.doesNotMatch(done, /지났습니다|SEV2|넘겼습니다/);
   assert.match(done, /2026\.11\.23\(월\) 20:00:00 KST에 노출을 차단했습니다/);
@@ -244,7 +244,7 @@ test('F-03-7 T9-4 보안 사고 상세는 판단 전 기록 단추를 막고 이
   const text = textOf(op);
   assert.ok(text.includes('24'), '의무 기한');
   assert.equal(btn(op, /신고·통지 기록/), undefined, '판단 전에는 기록 칸을 열지 않고 까닭을 보인다');
-  assert.ok(text.includes('commander가 해당 판단을 기록한 뒤'));
+  assert.ok(text.includes('총괄 책임자가 해당 판단을 기록한 뒤'));
   const cmd = render({ IncidentPanel }, 'IncidentPanel', { role: 'commander', layout: 'desktop', incident: incident(), nowMs: AT_MS, demo: false, busy: false, onDetermine: noop, onFile: noop, onClose: noop });
   assert.equal(off(btn(cmd, /판단을 기록/)), false);
 });
@@ -256,7 +256,7 @@ test('F-03-7 T10-2 접속기록 점검 부품은 운영에서 본인 종결을 �
   const props = { role: 'commander', layout: 'desktop', review: { reviewId: 'r-1', period: '2026-11', completedAt: null }, findings: [finding], myAccountId: me, busy: false, onComplete: noop, onResolve: noop };
   const prod = render({ AccessReviewPanel }, 'AccessReviewPanel', { ...props, demo: false });
   const prodText = textOf(prod);
-  assert.ok(prodText.includes('본인 접속기록은 다른 commander가 점검하고 종결합니다'));
+  assert.ok(prodText.includes('본인 접속기록은 다른 총괄 책임자가 점검하고 종결합니다'));
   assert.equal(btn(prod, /자기 점검\(시연\)/), undefined, '운영에는 자기 점검 단추가 없다');
   const demo = render({ AccessReviewPanel }, 'AccessReviewPanel', { ...props, demo: true });
   const demoText = textOf(demo);
@@ -399,8 +399,8 @@ test('OPS-275 ㉓ 근거를 펼치기 전·읽는 중·오류를 보이고, comm
   assert.match(failed, /role="alert"[^>]*>이 이상 건에는 자동 탐지 근거가 없습니다\(수동 검토 건 등\)/);
   const op = render({ AccessReviewPanel }, 'AccessReviewPanel', reviewProps({ role: 'operator' }));
   const blocked = btn(op, /근거 보기/);
-  assert.ok(off(blocked), 'operator는 막힌다');
-  assert.equal(blocked.title, '이상 건 근거는 commander만 봅니다');
+  assert.ok(off(blocked), '운영자는 막힌다');
+  assert.equal(blocked.title, '이상 건 근거는 총괄 책임자만 봅니다');
 });
 
 test('OPS-275 ㉓ 연결 화면은 근거를 생성 함수로 읽고 모델로 옮기며, 오류는 근거 전용 글로 보인다', () => {

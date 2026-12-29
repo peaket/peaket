@@ -87,7 +87,7 @@ export function JudgementPanel({ sample, reviewKind, isBusy, onJudge }: Judgemen
             <legend className="label">행동 요약 밖의 근거 (하나 이상 필수)</legend>
             {EVIDENCE_KINDS.map((e) => (
               <label className="check-row" key={e.kind} htmlFor={`evidence-${e.kind}`}>
-                <input
+                <input className="cb"
                   type="checkbox"
                   id={`evidence-${e.kind}`}
                   checked={evidence.includes(e.kind)}

@@ -128,6 +128,7 @@ interface Harness {
   logs: ReturnType<typeof logSink>;
   as(role: Role): Record<string, string>;
   lookup(h: Record<string, string>, body: unknown): Promise<{ status: number; body: Record<string, unknown>; headers: Record<string, unknown> }>;
+  search(h: Record<string, string>, body: unknown): Promise<{ status: number; body: Record<string, unknown>; headers: Record<string, unknown> }>;
   detail(h: Record<string, string>, accountId: string): Promise<{ status: number; body: Record<string, unknown>; headers: Record<string, unknown> }>;
   unmask(h: Record<string, string>, accountId: string, body: unknown): Promise<{ status: number; body: Record<string, unknown>; headers: Record<string, unknown> }>;
   list(h: Record<string, string>, kind: 'orders' | 'tickets' | 'transfers' | 'queue-entries' | 'cases', accountId: string, query?: string): Promise<{ status: number; body: Record<string, unknown>; headers: Record<string, unknown> }>;
@@ -181,6 +182,10 @@ async function harness(o: { accessFails?: boolean; unavailable?: boolean; identi
     as: (role) => identity.ops(role),
     async lookup(h, body) {
       const r = await svc.http.inject({ method: 'POST', url: '/v1/ops/fan-lookups', headers: { ...h, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+      return { status: r.statusCode, body: parse(r.payload), headers: r.headers };
+    },
+    async search(h, body) {
+      const r = await svc.http.inject({ method: 'POST', url: '/v1/ops/fan-searches', headers: { ...h, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
       return { status: r.statusCode, body: parse(r.payload), headers: r.headers };
     },
     async detail(h, accountId) {
@@ -255,6 +260,102 @@ describe('F-06-5 ② 찾기 [ASVS v5.0.0-2.2.1]', () => {
     expect(b).not.toContain('김테스트');
     expect(b).not.toContain('5678');
     expect(Object.keys(byOrder.body).sort()).toEqual(['accountId', 'memberCode', 'mergedIntoAccountId', 'nickname', 'status']);
+  });
+});
+
+/** 이름·전화·이메일 찾기의 가짜 계정. 같은 이름이 둘이다 */
+const searchSeeds = (): FanSeed[] => [
+  { accountId: '0194f065-0000-7000-8000-0000000000e1', memberCode: 'PKE-0001', nickname: '하나', status: 'ACTIVE', name: '박가짜', phone: '010-0000-7001', email: 'One@Example.test' },
+  { accountId: '0194f065-0000-7000-8000-0000000000e2', memberCode: 'PKE-0002', nickname: '두리', status: 'WITHDRAWAL_PENDING', name: '박가짜', phone: '01000007002', email: null },
+];
+
+describe('SCR-066 이름·전화·이메일로 찾기(ADR-0657) [ASVS v5.0.0-2.2.1] [ASVS v5.0.0-16.3.2]', () => {
+  const codesOf = (r: { body: Record<string, unknown> }) => (r.body.items as { memberCode: string }[]).map((i) => i.memberCode);
+  beforeEach(() => {
+    for (const seed of searchSeeds()) h.source.seed(seed);
+  });
+
+  test('SCR-066 ② 전체가 같은 값만 가린 목록으로 주고, 없으면 빈 목록이며, viewer는 403이다', async () => {
+    const me = h.as('cs_agent');
+    const byName = await h.search(me, { name: ' 박가짜 ' });
+    expect([byName.status, String(byName.headers['cache-control'])]).toEqual([200, 'no-store']);
+    expect(byName.body).toEqual({
+      items: [
+        { accountId: '0194f065-0000-7000-8000-0000000000e1', memberCode: 'PKE-0001', nickname: '하나', status: 'ACTIVE', nameMasked: '박*짜', phoneMasked: '****7001', emailMasked: 'O**@Example.test' },
+        { accountId: '0194f065-0000-7000-8000-0000000000e2', memberCode: 'PKE-0002', nickname: '두리', status: 'WITHDRAWAL_PENDING', nameMasked: '박*짜', phoneMasked: '****7002', emailMasked: null },
+      ],
+      hasMore: false,
+    });
+    expect(codesOf(await h.search(me, { phone: '010 0000 7002' }))).toEqual(['PKE-0002']);
+    expect(codesOf(await h.search(me, { email: 'ONE@example.TEST' }))).toEqual(['PKE-0001']);
+    for (const partial of [{ name: '박가' }, { phone: '0100000700' }, { email: 'example.test' }]) {
+      const r = await h.search(me, partial);
+      expect([r.status, r.body], JSON.stringify(partial)).toEqual([200, { items: [], hasMore: false }]);
+    }
+    expect((await h.search(h.as('viewer'), { name: '박가짜' })).status).toBe(403);
+  });
+
+  test('SCR-066 ② 칸이 없거나 둘이거나 모르는 칸이거나 길이가 맞지 않으면 400이고 찾은 기록을 남기지 않는다', async () => {
+    for (const bad of [{}, { name: '박가짜', phone: '01000007001' }, { memberCode: 'PKE-0001' }, { name: '박' }, { name: '가'.repeat(61) }, { phone: '01000007' }, { phone: '010000070011' }, { email: 'a@' }]) {
+      const r = await h.search(h.as('cs_agent'), bad);
+      expect([r.status, typeOf(r.body)], JSON.stringify(bad)).toEqual([400, 'invalid-body']);
+    }
+    expect(h.access.searches).toEqual([]);
+  });
+
+  test('SCR-066 ② 20명을 넘으면 20명만 주고 더 있다고 알린다', async () => {
+    const same = (n: number): FanSeed => ({ accountId: `0194f065-0000-7000-8000-0000000001${String(n).padStart(2, '0')}`, memberCode: `PKS-00${String(n).padStart(2, '0')}`, nickname: '동명', status: 'ACTIVE', name: '이동명' });
+    for (let n = 0; n < 20; n++) h.source.seed(same(n));
+    const exact = await h.search(h.as('cs_lead'), { name: '이동명' });
+    expect([codesOf(exact).length, exact.body.hasMore]).toEqual([20, false]);
+    h.source.seed(same(20));
+    const over = await h.search(h.as('cs_lead'), { name: '이동명' });
+    expect([codesOf(over).length, over.body.hasMore]).toEqual([20, true]);
+  });
+
+  test('SCR-066 ② 찾을 때마다 접속기록 LIST 한 줄에 어떤 칸으로 찾았는지와 나온 수만 남기고, 찾은 값은 기록·로그에 없다 [ASVS v5.0.0-16.3.2]', async () => {
+    const store = new MemoryAdminDataAccessStore(new MemoryAuditChain());
+    const x = await harness({ accessLog: new AuditFanAccessLog(store) });
+    try {
+      for (const seed of searchSeeds()) x.source.seed(seed);
+      const me = x.as('operator');
+      await x.search(me, { name: '박가짜' });
+      await x.search(me, { email: 'nobody@example.test' });
+      expect(store.rows).toHaveLength(2);
+      expect(store.rows[0]).toMatchObject({ adminAccountId: me['x-user-id'], actorRole: 'operator', action: 'LIST', targetKind: 'FAN_PROFILE', filter: { searchedBy: 'name' }, targetCount: 2, reason: null, format: null, promoterId: null, eventId: null });
+      expect(store.rows[0]!.sourceIp).not.toBe('');
+      expect(store.rows[1]).toMatchObject({ filter: { searchedBy: 'email' }, targetCount: 0 });
+      const kept = JSON.stringify([store.rows, x.logs.lines()]);
+      for (const value of ['박가짜', 'nobody@example.test']) expect(kept).not.toContain(value);
+    } finally {
+      await x.close();
+    }
+  });
+
+  test('SCR-066 ② 접속기록을 남기지 못하면 결과를 주지 않고 503이고, 계정 원천이 없으면 503 fan-lookup-unavailable이다 [ASVS v5.0.0-16.3.2]', async () => {
+    const failing = await harness({ accessFails: true });
+    const unavailable = await harness({ unavailable: true });
+    try {
+      for (const seed of searchSeeds()) failing.source.seed(seed);
+      const r = await failing.search(failing.as('cs_agent'), { name: '박가짜' });
+      expect([r.status, typeOf(r.body), r.body.items]).toEqual([503, 'fan-access-log-unavailable', undefined]);
+      const u = await unavailable.search(unavailable.as('cs_agent'), { name: '박가짜' });
+      expect([u.status, typeOf(u.body)]).toEqual([503, 'fan-lookup-unavailable']);
+    } finally {
+      await failing.close();
+      await unavailable.close();
+    }
+  });
+
+  test('SCR-066 ② 분당 한도와 대량 조회 경고는 주문번호·회원 코드 찾기와 함께 센다 [ASVS v5.0.0-16.3.2]', async () => {
+    const me = h.as('operator');
+    for (let i = 0; i < 20; i++) await h.lookup(me, { memberCode: 'PK7-42Q9' });
+    await h.search(me, { name: '박가짜' });
+    expect(h.logs.lines().filter((l) => l.event === 'fan-lookup-bulk')).toHaveLength(1);
+    for (let i = 0; i < 39; i++) expect((await h.search(me, { name: '박가짜' })).status).toBe(200);
+    const over = await h.search(me, { name: '박가짜' });
+    expect([over.status, typeOf(over.body), over.headers['retry-after']]).toEqual([429, 'fan-lookup-limited', '60']);
+    expect(h.access.searches).toHaveLength(40);
   });
 });
 

@@ -441,7 +441,7 @@ export function exportContentType(kind: Exclude<ExportKind, 'AUTHORITY'>): strin
 
 const PROBLEM_TEXTS: Readonly<Record<string, string>> = {
   'investigator-required': '이 작업을 할 권한이 없습니다(부정 거래 조사관 지정 필요)',
-  'fraud-approver-ineligible': '요청한 분은 확인할 수 없습니다. 요청하지 않은 commander가 확인합니다',
+  'fraud-approver-ineligible': '요청한 분은 확인할 수 없습니다. 요청하지 않은 총괄 책임자가 확인합니다',
   'reauth-required': '재인증이 만료되었습니다. 다시 인증해 주세요',
   'investigation-source-expired': '이 회차의 조사용 기록은 보존 기간이 지났습니다. 증거 묶음만 볼 수 있습니다',
   'fraud-case-state': '지금 사건 상태에서는 할 수 없습니다. 화면을 새로 고쳐 확인해 주세요',

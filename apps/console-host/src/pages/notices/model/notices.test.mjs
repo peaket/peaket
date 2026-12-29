@@ -34,7 +34,7 @@ test('F-03-5 T10 [ASVS v5.0.0-8.1.1] viewer는 홈 구성만 보고 operator는 
   assert.match(can('viewer', 'desktop', 'publish-home').reason, /권한/);
   assert.equal(can('operator', 'desktop', 'create-template').allowed, true);
   assert.equal(can('operator', 'desktop', 'approve-template').allowed, false);
-  assert.match(can('operator', 'desktop', 'approve-template').reason, /commander/);
+  assert.match(can('operator', 'desktop', 'approve-template').reason, /총괄 책임자/);
   assert.equal(can('commander', 'desktop', 'approve-template').allowed, true);
   assert.equal(can('commander', 'tablet', 'publish-home').allowed, true);
   // 휴대폰은 commander도 작성·승인·게시를 하지 않는다(d5 §3.9 SCR-068 행)

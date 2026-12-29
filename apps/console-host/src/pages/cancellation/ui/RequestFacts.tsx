@@ -37,7 +37,7 @@ export function RequestFacts({ detail }: { detail: DetailView }) {
             {kindLabel(detail.kind)}
             {detail.newStartsAt ? ` · 바뀐 일시 ${kstDateTime(detail.newStartsAt)}` : ''}
           </dd>
-          <dt>{detail.isByCommander ? '요청 사유(commander)' : '파트너 사유'}</dt>
+          <dt>{detail.isByCommander ? '요청 사유(총괄 책임자)' : '파트너 사유'}</dt>
           <dd>{detail.partnerReason ?? '—'}</dd>
           {detail.isByCommander ? null : (
             <>

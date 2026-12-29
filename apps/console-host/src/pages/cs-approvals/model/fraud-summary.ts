@@ -1,5 +1,7 @@
 // F-04-15 SCR-046 부정 예매 조치의 사건 요약 모델(동결 로컬, LCH-310).
 // 정본: docs/features/forensic-replay.md §6.7.5 '승인자가 보는 것', docs/api/openapi.yaml FraudCaseSummary.
+import { consoleRoleLabel } from '@peaket/ds/console-roles';
+
 export interface FraudSummaryTarget {
   accountId: string;
   ticketIds: readonly string[];
@@ -233,7 +235,7 @@ export function approvalStatusLabel(value: string): string {
 
 export function roleLabel(value: string): string {
   const raw = value.trim();
-  return raw === '' ? '—' : raw;
+  return raw === '' ? '—' : (consoleRoleLabel(raw) ?? raw);
 }
 
 /** 공유 속성 목록. 빈 목록은 '없음', 모르는 값은 '확인 필요' */

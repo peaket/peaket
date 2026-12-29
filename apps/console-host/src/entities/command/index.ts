@@ -7,3 +7,7 @@ export { DryRunPanel } from './ui/DryRunPanel';
 
 /** 위 상태 바와 휴대폰 탭의 '내 승인 대기'가 가리키는 곳. 승인할 명령이 하나면 그 명령을, 여럿이면 목록을 연다(SCR-030). 휴대폰 탭 주소는 shared/config/nav.ts에 있다 */
 export const MY_APPROVALS_HREF = '/commands?view=approvals';
+
+/** 공지 관리에서 승인된 대기실 문구를 들고 명령 7의 작성 판을 연다. 회차는 작성 판에서 고른다 */
+export const LOBBY_TEMPLATE_PARAM = 'lobbyTemplate';
+export const showLobbyNoticeHref = (templateId: string): string => `/commands?${LOBBY_TEMPLATE_PARAM}=${encodeURIComponent(templateId)}`;

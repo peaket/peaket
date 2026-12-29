@@ -41,8 +41,8 @@ export function suspensionPendingOf(detail: SaleReviewDetail | null, suspendResu
 }
 
 const SENT_TEXT: Record<SuspensionKind, string> = {
-  SALE_STOP: '판매 중지 요청을 보냈습니다. 요청자가 아닌 commander가 승인하기 전까지 공개와 판매는 계속됩니다.',
-  SALE_RESUME: '판매 재개 요청을 보냈습니다. 요청자가 아닌 commander가 승인하면 다시 열립니다.',
+  SALE_STOP: '판매 중지 요청을 보냈습니다. 요청자가 아닌 총괄 책임자가 승인하기 전까지 공개와 판매는 계속됩니다.',
+  SALE_RESUME: '판매 재개 요청을 보냈습니다. 요청자가 아닌 총괄 책임자가 승인하면 다시 열립니다.',
 };
 
 export interface SuspensionRequestInput {

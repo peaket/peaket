@@ -66,7 +66,7 @@ export function CancelEventDialog({ detail, desk, onClose }: { detail: SaleRevie
           </fieldset>
           <div className="field">
             <label className="label" htmlFor="sr-cancel-reason">사유 <span className="opt">(필수)</span></label>
-            <textarea className="input" id="sr-cancel-reason" maxLength={1000} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} />
+            <textarea className="textarea" id="sr-cancel-reason" maxLength={1000} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} />
           </div>
           {problem ? (
             <p className="error-msg" role="alert">

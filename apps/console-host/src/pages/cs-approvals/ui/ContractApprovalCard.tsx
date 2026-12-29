@@ -155,7 +155,7 @@ export function ContractApprovalCard() {
         </table>
 
         <div className="banner banner-info">
-          <div className="banner-body">수수료율·보증 변경은 operator가 요청하고 요청자가 아닌 commander가 재인증 뒤 승인합니다(2인). 바뀐 값은 승인 뒤 판매 승인을 받는 공연부터 쓰고, 판매 승인 때 회차에 고정됩니다.</div>
+          <div className="banner-body">수수료율·보증 변경은 운영자가 요청하고 요청자가 아닌 총괄 책임자가 재인증 뒤 승인합니다(2인). 바뀐 값은 승인 뒤 판매 승인을 받는 공연부터 쓰고, 판매 승인 때 회차에 고정됩니다.</div>
         </div>
 
         <ContractApprovalActions

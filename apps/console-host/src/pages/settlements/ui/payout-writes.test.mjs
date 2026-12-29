@@ -40,7 +40,8 @@ const sent = (s, route) => s.server.calls.filter((c) => `${c.method} ${c.path}` 
 const bodyOf = (call) => JSON.parse(call.body);
 const keyOf = (call) => call.headers['idempotency-key'];
 const byId = (s, id) => s.all((n) => n.id === id)[0];
-const reads = (s) => s.server.count('GET', BATCHES);
+/** 고른 지급일의 묶음을 읽은 수. 지급이 있는 날을 알려고 날짜 없이 읽은 것은 세지 않는다 */
+const reads = (s) => s.server.calls.filter((c) => c.method === 'GET' && c.path === BATCHES && /payoutDate=/.test(c.query)).length;
 /** 재인증 창을 채우고 넘긴다 */
 async function reauthenticate(s) {
   await s.change(s.all((n) => n.tag === 'input' && n.props.type === 'password')[0], 'pw');
@@ -261,7 +262,7 @@ test('LCH-110 포트원 일괄 지급 ID는 적은 묶음에만 남고, 다른 �
 test('LCH-110 POL-039 commander에게는 확인 요청과 실행 기록이 꺼져 있고 까닭이 보이며, 승인은 할 수 있다', async (t) => {
   const s = await openPayouts(t);
   assert.equal(s.button('확인 요청').props.disabled, true);
-  assert.match(s.described(s.button('확인 요청')), /operator가 합니다/);
+  assert.match(s.described(s.button('확인 요청')), /운영자가 합니다/);
   await s.until(() => s.buttons('지급 묶음 승인하기').length === 1, '상세');
   assert.equal(s.button('지급 묶음 승인하기').props.disabled, false);
 });

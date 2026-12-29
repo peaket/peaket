@@ -50,7 +50,7 @@ export function CreateArtistDialog({ name, desk, onCreated, onClose }: CreateArt
         <p className="t-sm">&apos;{name}&apos; 이름으로 아티스트를 만들고 이 공연에 연결합니다. 사유는 감사 기록에 남습니다.</p>
         <div className="field">
           <label className="label" htmlFor="sr-artist-reason">사유 <span className="opt">(필수)</span></label>
-          <textarea className="input" id="sr-artist-reason" maxLength={500} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} />
+          <textarea className="textarea" id="sr-artist-reason" maxLength={500} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} />
         </div>
         {problem ? <p className="error-msg" role="alert">{problem}</p> : null}
         <div className="dialog-actions">

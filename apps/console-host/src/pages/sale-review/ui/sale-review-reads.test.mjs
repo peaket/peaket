@@ -33,8 +33,9 @@ async function openReviews(t, server, path = '/sale-reviews/prod-1', role = 'ope
     wide: true,
     screen: async () => {
       const { ConnectedPage } = await import('./ConnectedPage.tsx');
+      const { SearchNamesPage } = await import('./SearchNamesPage.tsx');
       const element = createElement(ConnectedPage);
-      router = createMemoryRouter([{ path: '/sale-reviews', element }, { path: '/sale-reviews/:productionId', element }], { initialEntries: [path] });
+      router = createMemoryRouter([{ path: '/sale-reviews', element }, { path: '/sale-reviews/:productionId', element }, { path: '/search-names', element: createElement(SearchNamesPage) }], { initialEntries: [path] });
       return createElement(QueryClientProvider, { client: await freshQueryClient() }, createElement(RouterProvider, { router }));
     },
   });
@@ -84,7 +85,7 @@ test('SCR-048 목록은 다음 쪽을 이어 받고, 다시 읽지 않은 첫 �
 test('SCR-048 CS에게는 수요 예측을 묻지 않고 누가 보는지를 적는다', async (t) => {
   const s = await openReviews(t, reviewServer(), '/sale-reviews/prod-1', 'cs_agent');
   assert.equal(s.server.count('GET', forecast(1)), 0);
-  assert.ok(s.text().includes('수요 예측: viewer·operator·commander만 봅니다'));
+  assert.ok(s.text().includes('수요 예측: 열람자·운영자·총괄 책임자만 봅니다'));
 });
 
 test('SCR-048 요청한 이름으로 찾아 하나도 없으면 없다고 알린다', async (t) => {
@@ -103,7 +104,7 @@ test('SCR-048 결과가 없었던 검색어를 누르면 그 말로 찾고, 다�
     'GET /v1/ops/search/zero-result-queries': ok({ weekStart: '2026-12-21', minCount: 5, items: [{ query: '루맨', count: 12 }] }),
     'GET /v1/ops/artists': ok({ items: [artist], nextCursor: null }),
     [`PUT ${PUT}`]: ok({ version: 4 }),
-  }), '/sale-reviews?view=names');
+  }), '/search-names');
   await s.until(() => s.text().includes('루맨'), '검색어');
   assert.equal(s.server.count('GET', LIST), 0, '이름 관리에서는 승인 목록을 읽지 않는다');
   await s.click(s.all((n) => n.tag === 'button' && n.props.className === 'sr-row')[0]);
@@ -127,7 +128,7 @@ test('SCR-048 공연장 고치기는 바꾼 칸만 보내고, 이름을 바꾸�
     'GET /v1/ops/search/zero-result-queries': ok({ weekStart: '2026-12-21', minCount: 5, items: [] }),
     'GET /v1/ops/places': ok({ items: [place], nextCursor: null }),
     'PATCH /v1/ops/places/place-1': ok({ version: 3 }),
-  }), '/sale-reviews?view=names&kind=place&q=피켓');
+  }), '/search-names?kind=place&q=피켓');
   await s.until(() => s.text().includes('피켓홀'), '공연장');
   await s.click(s.button('공연장 고치기'));
   await s.change(s.all((n) => n.id === 'sr-place-edit-name')[0], '피켓 아레나');

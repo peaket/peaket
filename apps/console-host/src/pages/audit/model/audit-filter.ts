@@ -25,9 +25,12 @@ export interface AuditFilterValue {
 
 export const INITIAL_FILTER: AuditFilterValue = { period: '24h', actor: 'ALL', type: 'ALL', query: '' };
 
+/** 고른 기간의 길이. '전체'면 null */
+export const periodSpanOf = (period: PeriodKey): number | null => PERIODS.find((p) => p.key === period)?.ms ?? null;
+
 /** 고른 기간의 시작. '전체'면 0. nowMs는 '최근 24시간'을 세는 기준 시각이다 */
 export function periodStartOf({ period }: AuditFilterValue, nowMs: number): number {
-  const span = PERIODS.find((p) => p.key === period)?.ms ?? null;
+  const span = periodSpanOf(period);
   return span === null ? 0 : nowMs - span;
 }
 

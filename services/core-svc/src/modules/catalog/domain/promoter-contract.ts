@@ -136,7 +136,7 @@ export function isSameApproval(period: PromoterContractPeriod, approvalId: strin
 }
 
 /**
- * 판매자 신원정보를 상세 응답 모양으로 만든다. 등록은 상호만 받으므로 사업자번호·대표자 같은 칸이 하나도 없으면 null이다
+ * 판매자 신원정보를 상세 응답 모양으로 만든다. 사업자 정보를 받기 전(ADR-0656 이전)에 등록한 파트너처럼 사업자번호·대표자 같은 칸이 하나도 없으면 null이다
  * (openapi OpsPromoterDetail.seller: 아직 받지 않았으면 null).
  */
 export function sellerInfoOf(r: { legalName: string; representative: string | null; address: string | null; phone: string | null; email: string | null; businessRegNo: string | null; mailOrderReportNo: string | null; exemptionBasis: string | null }): SellerInfo | null {

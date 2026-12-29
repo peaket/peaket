@@ -1,12 +1,12 @@
 // 경보 기록의 메모리 저장소(단위 시험·local). DrizzleAlertRecordStore와 같은 규칙을 지킨다.
-import type { AlertRecord, AlertRecordInput, AlertRecordList, AlertRecordStore } from '../domain/alert-record.js';
+import type { AlertRecord, AlertRecordHistory, AlertRecordInput, AlertRecordList, AlertRecordStore } from '../domain/alert-record.js';
 
 interface Row extends AlertRecord {
   readonly status: 'FIRING' | 'RESOLVED';
   readonly receivedAtMs: number;
 }
 
-export class MemoryAlertRecordStore implements AlertRecordStore, AlertRecordList {
+export class MemoryAlertRecordStore implements AlertRecordStore, AlertRecordList, AlertRecordHistory {
   readonly rows: Row[] = [];
 
   async upsertFiring(i: AlertRecordInput & { receivedAtMs: number }): Promise<{ inserted: boolean }> {
@@ -52,6 +52,14 @@ export class MemoryAlertRecordStore implements AlertRecordStore, AlertRecordList
       .filter((r) => (q.eventKey === undefined || r.eventId === q.eventKey) && (r.endsAtMs === undefined || r.endsAtMs >= q.resolvedSinceMs))
       .sort((a, b) => firingFirst(a) - firingFirst(b) || (b.endsAtMs ?? b.startsAtMs) - (a.endsAtMs ?? a.startsAtMs))
       .slice(0, Math.max(0, q.limit))
+      .map(({ status: _status, receivedAtMs: _receivedAtMs, ...r }) => r);
+  }
+
+  async overlapping(q: Parameters<AlertRecordHistory['overlapping']>[0]): Promise<readonly AlertRecord[]> {
+    return this.rows
+      .filter((r) => (q.eventKey === undefined || r.eventId === undefined || r.eventId === q.eventKey) && r.startsAtMs < q.toMs && (r.endsAtMs === undefined || r.endsAtMs > q.fromMs))
+      .sort((a, b) => a.startsAtMs - b.startsAtMs || (a.alertId < b.alertId ? -1 : 1))
+      .slice(0, q.limit)
       .map(({ status: _status, receivedAtMs: _receivedAtMs, ...r }) => r);
   }
 

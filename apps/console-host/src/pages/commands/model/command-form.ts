@@ -1,6 +1,7 @@
 // SCR-030 운영 명령 작성 값 → 접수 본문, 모자란 칸, 화면 막힘, 멱등 키 묶음(F-03-4, F-03-7, OPS-390).
 // 본문 칸은 openapi Command.params 설명의 것만 싣는다. 길이·범위·정규화 검사의 정본은 서버다(ADR-0340 결정 10).
 // 막힘 글은 d5 §7.3 CMP-036 disabled 꼴, 휴대폰 막힘은 control-tower §12 '휴대폰·태블릿'. 화면 막힘은 편의이고 권한은 서버가 막는다(ASVS 8.3.1).
+import { asnProblems, asnsOf, cidrProblems, splitList } from './block-list';
 
 export type ConsoleRole = 'viewer' | 'operator' | 'commander' | (string & {});
 export type ConsoleLayoutKind = 'phone' | 'tablet' | 'desktop';
@@ -34,8 +35,8 @@ export type CommandDraft =
   | { kind: 'STATE_MIRROR_FIXED'; reason: string }
   /** 명령 6 CDN 갈래: 매진 안내를 정적 응답으로 돌린다 */
   | { kind: 'SOLD_OUT_STATIC'; reason: string }
-  /** 명령 7: 대기실 공지(승인된 템플릿만. 회차를 싣지 않으면 전체 회차) */
-  | { kind: 'LOBBY_BANNER'; scope?: CommandScope; eventId: string; templateId: string; reason: string }
+  /** 명령 7: 대기실 공지(승인된 템플릿만). 서버는 회차가 없으면 전체로 읽으므로, 전체는 scope로 직접 고른 때만 보낸다 */
+  | { kind: 'LOBBY_BANNER'; scope: CommandScope; eventId: string; templateId: string; reason: string }
   /** 명령 8: 로그 레벨(서비스 일곱, 올리는 두 수준만) */
   | { kind: 'LOG_LEVEL'; service: string; level: 'DEBUG' | 'TRACE'; reason: string }
   /** 명령 9: 비핵심 기능 끄기 */
@@ -74,14 +75,14 @@ export interface Availability {
 
 /** 화면 이름(카탈로그·작성 판·막힘 글) */
 export const COMMAND_NAMES: Record<CommandKind, string> = {
-  ADMISSION_TARGET: '동시 입장 목표',
-  ADMISSION_PAUSE: '입장 일시정지',
+  ADMISSION_TARGET: '동시 예매 인원',
+  ADMISSION_PAUSE: '대기열 들여보내기 멈춤',
   KILL_SWITCH: '판매 일시정지',
   BLOCK_ASN_IP: 'ASN·IP 대역 차단',
   BOT_LEVEL: '봇 판정 강도',
   PG_FALLBACK: '대체 결제사 전환',
-  PG_ENTRY_RELEASE: '새 결제 진입 정지 열기',
-  ENTRY_DEGRADED: '대기열 진입 간소화',
+  PG_ENTRY_RELEASE: '멈춘 결제 바로 열기',
+  ENTRY_DEGRADED: '몰릴 때 순번 나눠 주기',
   STATE_DEGRADED: '대기 상태 확인 늦추기',
   STATE_MIRROR_FIXED: '대기 상태를 사본으로 보이기',
   SOLD_OUT_STATIC: '매진 안내만 보이기',
@@ -91,6 +92,28 @@ export const COMMAND_NAMES: Record<CommandKind, string> = {
   AUTOMATION_STOP: '자동화 정지',
   PG_ASSIGN: '결제사 지정',
 };
+
+/** 무엇에 거는 명령인가: 고른 회차에만, 회차와 전체 가운데 골라서, 늘 모든 공연에 */
+export type CommandTargetKind = 'EVENT' | 'EVENT_OR_ALL' | 'ALL';
+const TARGETS: Record<CommandKind, CommandTargetKind> = {
+  ADMISSION_TARGET: 'EVENT',
+  ADMISSION_PAUSE: 'EVENT',
+  KILL_SWITCH: 'EVENT_OR_ALL',
+  BLOCK_ASN_IP: 'ALL',
+  BOT_LEVEL: 'ALL',
+  PG_FALLBACK: 'EVENT_OR_ALL',
+  PG_ENTRY_RELEASE: 'ALL',
+  ENTRY_DEGRADED: 'ALL',
+  STATE_DEGRADED: 'EVENT_OR_ALL',
+  STATE_MIRROR_FIXED: 'ALL',
+  SOLD_OUT_STATIC: 'ALL',
+  LOBBY_BANNER: 'EVENT_OR_ALL',
+  LOG_LEVEL: 'ALL',
+  FEATURE_OFF: 'ALL',
+  AUTOMATION_STOP: 'ALL',
+  PG_ASSIGN: 'EVENT',
+};
+export const commandTargetOf = (kind: CommandKind): CommandTargetKind => TARGETS[kind];
 
 const TYPE_OF: Partial<Record<CommandKind, CommandType>> = {
   PG_FALLBACK: 'DEGRADED_MODE',
@@ -139,9 +162,9 @@ export function emptyDraftOf(kind: CommandKind, eventId: string | null): Command
   }
 }
 
-/** 지켜보는 회차를 바꾸면 쓰던 사유와 값은 두고 회차만 옮긴다 */
-export function withDraftEvent(draft: CommandDraft, eventId: string): CommandDraft {
-  return 'eventId' in draft || 'scope' in draft ? { ...draft, eventId } : draft;
+/** 지켜보는 회차를 바꾸거나 풀면(null) 쓰던 사유와 값은 두고 회차만 맞춘다. 푼 회차로 명령이 나가지 않게 한다 */
+export function withDraftEvent(draft: CommandDraft, eventId: string | null): CommandDraft {
+  return commandTargetOf(draft.kind) === 'ALL' ? draft : ({ ...draft, eventId: eventId ?? '' } as CommandDraft);
 }
 
 /** 작성 값이 가리키는 회차. 전체 회차이거나 회차가 없는 명령이면 null */
@@ -150,11 +173,11 @@ export function draftEventOf(draft: CommandDraft): string | null {
   return ('eventId' in draft && draft.eventId) || null;
 }
 
-const splitList = (v: string): string[] => v.split(/[\s,]+/).filter(Boolean);
+/** 어디에 걸지 정했는가. 정하기 전에는 나머지 값을 고르지 못하게 한다 */
+export const isTargetChosen = (draft: CommandDraft): boolean =>
+  commandTargetOf(draft.kind) === 'ALL' || ('scope' in draft && draft.scope === 'PLATFORM') || draftEventOf(draft) !== null;
+
 const isTime = (v: string): boolean => Number.isFinite(Date.parse(v));
-/** 'AS64500'처럼 앞에 AS를 붙여 적어도 받는다 */
-const asnsOf = (v: string): number[] => splitList(v).map((x) => Number(x.replace(/^AS/i, '')));
-const isAsn = (n: number): boolean => Number.isInteger(n) && n >= 1;
 /** 승인된 템플릿 ID의 꼴(openapi NoticeTemplate.templateId) */
 const TEMPLATE_ID = /^[a-z][a-z0-9-]{2,39}$/;
 
@@ -163,18 +186,19 @@ function missingParamsOf(d: CommandDraft): string[] {
   const need = (ok: boolean, what: string): string[] => (ok ? [] : [what]);
   switch (d.kind) {
     case 'ADMISSION_TARGET':
-      return [...need(d.eventId !== '', '대상 회차'), ...need(Number.isInteger(d.target) && d.target > 0, '새 목표 인원')];
+      return [...need(isTargetChosen(d), '대상 회차'), ...need(Number.isInteger(d.target) && d.target > 0, '새 목표 인원')];
     case 'ADMISSION_PAUSE':
-      return need(d.eventId !== '', '대상 회차');
+      return need(isTargetChosen(d), '대상 회차');
     case 'KILL_SWITCH':
     case 'PG_FALLBACK':
     case 'STATE_DEGRADED':
-      return need(d.scope === 'PLATFORM' || (d.scope === 'EVENT' && Boolean(d.eventId)), '대상 회차');
+      return need(isTargetChosen(d), '대상 회차');
     case 'BLOCK_ASN_IP': {
       const asns = asnsOf(d.asnsText);
       return [
         ...need(splitList(d.cidrsText).length > 0 || asns.length > 0, 'IP 대역이나 통신망 번호'),
-        ...need(asns.every(isAsn), '숫자로 된 통신망 번호'),
+        ...need(cidrProblems(d.cidrsText).length === 0, '형식에 맞는 IP 대역'),
+        ...need(asnProblems(d.asnsText).length === 0, '형식에 맞는 통신망 번호'),
         ...need(isTime(d.expiresAt), '만료 시각'),
       ];
     }
@@ -188,7 +212,7 @@ function missingParamsOf(d: CommandDraft): string[] {
     case 'ENTRY_DEGRADED':
       return need(isTime(d.expiresAt), '만료 시각');
     case 'LOBBY_BANNER':
-      return [...need(d.scope !== 'EVENT' || d.eventId !== '', '대상 회차'), ...need(TEMPLATE_ID.test(d.templateId.trim()), '승인된 문구 템플릿')];
+      return [...need(isTargetChosen(d), '대상 회차'), ...need(TEMPLATE_ID.test(d.templateId.trim()), '승인된 문구 템플릿')];
     case 'LOG_LEVEL':
       return [...need(d.service.trim() !== '', '서비스'), ...need(d.level === 'DEBUG' || d.level === 'TRACE', '기록 수준')];
     case 'FEATURE_OFF':
@@ -196,7 +220,7 @@ function missingParamsOf(d: CommandDraft): string[] {
     case 'PG_ASSIGN': {
       const isPg = (v: string): boolean => v === 'TOSS' || v === 'PORTONE';
       return [
-        ...need(d.eventId !== '', '대상 회차'),
+        ...need(isTargetChosen(d), '대상 회차'),
         ...need(isPg(d.primaryPg), '기본 결제사'),
         ...need(d.fallbackPg === undefined || (isPg(d.fallbackPg) && d.fallbackPg !== d.primaryPg), '기본과 다른 대체 결제사'),
       ];
@@ -244,7 +268,7 @@ function paramsOf(d: CommandDraft): Record<string, unknown> | undefined {
     case 'SOLD_OUT_STATIC':
       return { mode: d.kind };
     case 'LOBBY_BANNER':
-      return { templateId: d.templateId.trim(), ...(d.scope !== 'PLATFORM' && d.eventId !== '' ? { eventId: d.eventId } : {}) };
+      return { templateId: d.templateId.trim(), ...(d.scope === 'EVENT' ? { eventId: d.eventId } : {}) };
     case 'LOG_LEVEL':
       return { service: d.service.trim(), level: d.level };
     case 'FEATURE_OFF':
@@ -281,7 +305,7 @@ const IMMEDIATE = new Set<CommandKind>(['KILL_SWITCH', 'AUTOMATION_STOP', 'PG_EN
 export function commandAvailability(o: { role: ConsoleRole; layout: ConsoleLayoutKind; kind: CommandKind }): Availability {
   if (o.layout === 'phone' && o.kind !== 'AUTOMATION_STOP') return { canRequest: false, reason: PHONE_BLOCKED };
   if (canRequestType(o.role, commandTypeOf(o.kind))) return { canRequest: true };
-  const who = COMMANDER_REQUEST.has(commandTypeOf(o.kind)) ? 'commander만' : 'operator 이상만';
+  const who = COMMANDER_REQUEST.has(commandTypeOf(o.kind)) ? '총괄 책임자만' : '운영자 이상만';
   return { canRequest: false, reason: `${topic(COMMAND_NAMES[o.kind])} ${who} ${IMMEDIATE.has(o.kind) ? '실행' : '요청'}할 수 있습니다` };
 }
 

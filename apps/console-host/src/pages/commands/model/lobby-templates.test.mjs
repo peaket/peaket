@@ -93,12 +93,12 @@ test('F-03-5 T18 ③ 고른 templateId는 계약 본문 { type: LOBBY_BANNER, pa
   assert.ok(option, '고른 템플릿 선택지가 없다');
   assert.match(option[0], /selected/, '고른 값이 선택 상태로 남지 않는다');
 
-  assert.deepEqual(commandBodyOf({ kind: 'LOBBY_BANNER', eventId: '', templateId: 'entry-delay', reason: '입장 지연 안내' }), {
+  assert.deepEqual(commandBodyOf({ kind: 'LOBBY_BANNER', scope: 'PLATFORM', eventId: '', templateId: 'entry-delay', reason: '입장 지연 안내' }), {
     type: 'LOBBY_BANNER',
     reason: '입장 지연 안내',
     params: { templateId: 'entry-delay' },
   });
-  assert.deepEqual(commandBodyOf({ kind: 'LOBBY_BANNER', eventId: E, templateId: 'entry-delay', reason: '입장 지연 안내' }), {
+  assert.deepEqual(commandBodyOf({ kind: 'LOBBY_BANNER', scope: 'EVENT', eventId: E, templateId: 'entry-delay', reason: '입장 지연 안내' }), {
     type: 'LOBBY_BANNER',
     reason: '입장 지연 안내',
     params: { templateId: 'entry-delay', eventId: E },

@@ -54,7 +54,7 @@ test('N-T30 ⑩ [다시 보내기]는 cs_lead만이고 실패·끝남·기한 �
   for (const role of ['cs_agent', 'operator', 'commander', 'viewer', '']) {
     const a = deliveryActionFor(ROW, role);
     assert.equal(a.enabled, false, role);
-    assert.match(a.reason ?? '', /cs_lead/);
+    assert.match(a.reason ?? '', /CS 책임자/);
   }
   assert.deepEqual(deliveryActionFor({ ...ROW, providerStatus: null }, 'cs_lead'), { enabled: true, reason: null });
   assert.equal(deliveryActionFor({ status: 'SENT', providerStatus: 'DELIVERED' }, 'cs_lead').enabled, false);
@@ -141,8 +141,8 @@ test('N-T30 ⑬-c DEAD 줄에만 CS 건 다시 열기가 있고 처리 중이면
     const a = csCaseRetryActionFor({ csCaseQueue: 'DEAD' }, role);
     assert.equal(a?.enabled, false, role);
     // 이유는 할 수 있는 역할을 알려 준다(aria-describedby로 읽힌다)
-    assert.match(a?.reason ?? '', /cs_agent/, role);
-    assert.match(a?.reason ?? '', /cs_lead/, role);
+    assert.match(a?.reason ?? '', /CS 담당자/, role);
+    assert.match(a?.reason ?? '', /CS 책임자/, role);
   }
   // 배송 상태·다시 보내기 조건과 상관없다: 반송(BOUNCED)·cs_agent라도 대기열이 DEAD면 다시 열 수 있다
   assert.deepEqual(csCaseRetryActionFor({ ...ROW, providerStatus: 'BOUNCED', csCaseQueue: 'DEAD' }, 'cs_agent'), { enabled: true, reason: null });

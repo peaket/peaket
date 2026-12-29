@@ -1,4 +1,4 @@
-// SCR-048 검색 이름 관리(/sale-reviews?view=names, POL-045, search.md §11): 왼쪽은 결과가 없었던 검색어, 오른쪽은 아티스트·공연장 찾기와 고치기다.
+// SCR-048 검색 이름(/search-names, POL-045, search.md §11): 왼쪽은 결과가 없었던 검색어, 오른쪽은 아티스트·공연장 찾기와 고치기다.
 // 결과 없는 검색어를 누르면 그 말로 찾아, 어느 대상의 다른 이름으로 더할지 바로 본다.
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,7 +23,7 @@ export function SearchNamesPanel({ canEdit, isPhone, canSeeZeroResults }: Search
   const [sp, setSp] = useSearchParams();
   const kind: NameKind = sp.get('kind') === 'place' ? 'place' : 'artist';
   const q = (sp.get('q') ?? '').trim();
-  const find = (next: { kind?: NameKind; q?: string }) => setSp({ view: 'names', kind: next.kind ?? kind, q: next.q ?? q }, { replace: true });
+  const find = (next: { kind?: NameKind; q?: string }) => setSp({ kind: next.kind ?? kind, q: next.q ?? q }, { replace: true });
   return (
     <div className="sr-desk" data-cs-two-col>
       {canSeeZeroResults ? <ZeroResultQueries onPick={(query) => find({ q: query })} /> : null}

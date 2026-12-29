@@ -137,7 +137,7 @@ test('BOT-152 ㉓-1 실제 서버: commander가 관리 계정 목록·상세(브
     // 운영자·CS 탭 목록에 operator가 있고 이메일은 가린 값이다
     const row = accountsPanel(commander.page).locator('tr', { has: commander.page.getByRole('button', { name, exact: true }) });
     await expect(row).toHaveCount(1);
-    await expect(row).toContainText('operator');
+    await expect(row).toContainText('운영자');
     await expect(row).toContainText(String(opDetail.body.emailMasked));
     await expect(row).not.toContainText(operator.account.email);
     await selectAccount(commander.page, name);
@@ -159,7 +159,7 @@ test('BOT-152 ㉓-2 operator가 파트너 계정을 초대하고 재인증(패�
   const operator = await login(browser, 'operator');
   try {
     // 준비(API): 초대할 파트너사를 등록한다(관리 계정 초대의 promoterId는 등록된 파트너사여야 한다, openapi createOpsPromoter)
-    const promoter = await api(operator.page, 'POST', '/v1/ops/promoters', { legalName: `F-09-6 무대 기획사 ${t}`, commissionRateBp: 1000, guaranteeRateBp: 1000, guaranteeKind: 'DEPOSIT' }, { 'idempotency-key': randomUUID() });
+    const promoter = await api(operator.page, 'POST', '/v1/ops/promoters', { legalName: `F-09-6 무대 기획사 ${t}`, business: { businessRegNo: '123-45-67891', representative: '김대표', address: '서울특별시 예시구 예시로 1', phone: '02-0000-0000', email: 'partner@example.test', isVerified: false }, commissionRateBp: 1000, guaranteeRateBp: 1000, guaranteeKind: 'DEPOSIT' }, { 'idempotency-key': randomUUID() });
     expect(promoter.status, JSON.stringify(promoter.body)).toBe(201);
     const promoterId = String(promoter.body.promoterId);
     const fresh = (await stageStatus()).accounts.operator;
@@ -281,7 +281,7 @@ test('BOT-152 ㉓-5 viewer는 /accounts 쓰기 단추가 없고 관제 경로가
   const viewer = await login(browser, 'viewer');
   try {
     await viewer.page.goto(`${BASE}/accounts`);
-    await expect(viewer.page.getByRole('alert').filter({ hasText: '이 화면은 operator·commander만 씁니다' })).toBeVisible({ timeout: 30_000 });
+    await expect(viewer.page.getByRole('alert').filter({ hasText: '이 화면은 운영자·총괄 책임자만 씁니다' })).toBeVisible({ timeout: 30_000 });
     for (const name of ['초대 보내기', '역할 바꾸기', '모든 세션 강제 종료', '강제 종료']) await expect(viewer.page.getByRole('button', { name, exact: true })).toHaveCount(0);
     // 서버도 viewer의 관리 계정 경로를 모두 막는다(AZ-T14 ①). 대상은 무대 operator 계정이다
     const target = status.accounts.operator.id;

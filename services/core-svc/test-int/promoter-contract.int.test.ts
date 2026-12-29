@@ -129,6 +129,7 @@ async function createPromoter(o: { name?: string; commissionRateBp?: number; gua
     headers: withJson(),
     payload: JSON.stringify({
       legalName: o.name ?? `새파트너-${randomUUID().slice(0, 8)}`,
+      business: { businessRegNo: '123-45-67891', representative: '김대표', address: '서울특별시 예시구 예시로 1', phone: '02-0000-0000', email: 'partner@example.test', isVerified: true },
       commissionRateBp: o.commissionRateBp ?? 875,
       guaranteeRateBp: o.guaranteeRateBp ?? 700,
       guaranteeKind: o.guaranteeKind ?? 'PERFORMANCE_BOND',

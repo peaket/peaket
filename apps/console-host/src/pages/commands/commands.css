@@ -89,6 +89,29 @@
   .cmd-scope > legend {
     margin-bottom: 6px;
   }
+  .cmd-catalog-note {
+    padding: 12px 16px 0;
+  }
+  .cmd-guide {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: var(--r-md);
+    background: var(--surface-muted);
+  }
+  .cmd-guide > div {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 12px;
+  }
+  .cmd-guide dt {
+    font-weight: 700;
+  }
+  .cmd-guide dd {
+    margin: 0;
+  }
   .cmd-columns {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));

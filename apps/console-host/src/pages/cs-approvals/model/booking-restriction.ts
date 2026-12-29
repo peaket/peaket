@@ -166,7 +166,7 @@ export function restrictionErrorOf(problem: unknown, status: number): Restrictio
   const type = typeOf(isRecord(problem) ? problem.type : undefined);
   if (status === 403 && type === 'reauth-required') return { kind: 'reauth', text: '재인증이 만료되었거나 이미 썼습니다. 다시 본인확인한 뒤 확인해 주세요.' };
   if (status === 403 && type === 'approval-self-not-allowed') return { kind: 'role', text: '이 표시를 넘긴 분은 확인할 수 없습니다. 다른 CS 책임자가 확인합니다.' };
-  if (status === 403) return { kind: 'role', text: '예매 제한 확인은 CS 책임자(cs_lead)만 합니다.' };
+  if (status === 403) return { kind: 'role', text: '예매 제한 확인은 CS 책임자만 합니다.' };
   if (status === 409 && type === 'approval-expired') return { kind: 'expired', text: '승인 기한이 지나 만료되었습니다. 건은 열린 채 남습니다.' };
   if (status === 409) return { kind: 'not-pending', text: '이미 처리했거나 승인 대기 상태가 아닙니다. 다시 불러와 확인해 주세요.' };
   if (status === 412) return { kind: 'stale', text: '다른 곳에서 먼저 처리했습니다. 다시 불러온 뒤 확인해 주세요.' };

@@ -136,7 +136,7 @@ const balanceRejected = (v: Pick<DeliveryView, 'status' | 'providerStatus' | 'pr
 
 /** [다시 보내기]를 그릴 수 있는가(d5 §7.6 알림 미도달 건). 서버가 다시 409로 막더라도 화면은 같은 규칙을 먼저 보인다 */
 export function deliveryActionFor(v: Pick<DeliveryView, 'status' | 'providerStatus' | 'providerResultCode'>, role: string): DeliveryAction {
-  if (role !== 'cs_lead') return { enabled: false, reason: '다시 보내기는 CS 책임자(cs_lead)만 합니다' };
+  if (role !== 'cs_lead') return { enabled: false, reason: '다시 보내기는 CS 책임자만 합니다' };
   if (v.status !== 'FAILED' && v.status !== 'DEAD' && v.status !== 'EXPIRED' && !balanceRejected(v)) return { enabled: false, reason: '실패·기한 지남 배송만 다시 보낼 수 있습니다' };
   if (v.providerStatus === 'BOUNCED') return { enabled: false, reason: '반송된 주소로는 다시 보내지 않습니다. 새 주소를 받아 주세요' };
   if (v.providerStatus === 'COMPLAINED') return { enabled: false, reason: '스팸 신고된 주소로는 다시 보내지 않습니다. 새 주소를 받아 주세요' };
@@ -150,8 +150,8 @@ export function deliveryActionFor(v: Pick<DeliveryView, 'status' | 'providerStat
 export function blockedActionNotesOf({ role, isPhone, hasDeadQueue }: { role: string; isPhone: boolean; hasDeadQueue: boolean }): string[] {
   if (isPhone) return ['다시 보내기와 CS 건 다시 열기는 태블릿이나 데스크톱에서 합니다.'];
   return [
-    ...(role === 'cs_lead' ? [] : ['다시 보내기는 CS 책임자(cs_lead)만 합니다.']),
-    ...(hasDeadQueue && !CS_CASE_RETRY_ROLES.has(role) ? ['CS 건 다시 열기는 CS 담당자(cs_agent·cs_lead)만 합니다.'] : []),
+    ...(role === 'cs_lead' ? [] : ['다시 보내기는 CS 책임자만 합니다.']),
+    ...(hasDeadQueue && !CS_CASE_RETRY_ROLES.has(role) ? ['CS 건 다시 열기는 CS 담당자·CS 책임자만 합니다.'] : []),
   ];
 }
 
@@ -175,7 +175,7 @@ const CS_CASE_RETRY_ROLES: ReadonlySet<string> = new Set(['cs_agent', 'cs_lead']
  */
 export function csCaseRetryActionFor(v: Pick<DeliveryView, 'csCaseQueue'>, role: string): DeliveryAction | null {
   if (v.csCaseQueue !== 'DEAD') return null;
-  if (!CS_CASE_RETRY_ROLES.has(role)) return { enabled: false, reason: 'CS 건 다시 열기는 CS 담당자(cs_agent·cs_lead)만 합니다' };
+  if (!CS_CASE_RETRY_ROLES.has(role)) return { enabled: false, reason: 'CS 건 다시 열기는 CS 담당자·CS 책임자만 합니다' };
   return { enabled: true, reason: null };
 }
 
@@ -206,7 +206,7 @@ export function resendErrorOf(e: ProblemLike | null | undefined): DeliveryError 
   const type = typeOf(e?.type);
   if (status === 0) return { kind: 'network', text: '보내지 못했습니다. 연결을 확인하고 같은 키로 다시 시도해 주세요' };
   if (status === 403 && type === 'reauth-required') return { kind: 'reauth', text: '다시 인증해 주세요. 인증한 뒤 한 번 더 시도합니다' };
-  if (status === 403) return { kind: 'forbidden', text: '다시 보내기는 CS 책임자(cs_lead)만 합니다' };
+  if (status === 403) return { kind: 'forbidden', text: '다시 보내기는 CS 책임자만 합니다' };
   if (status === 404) return { kind: 'not-found', text: '없는 배송입니다. 목록을 다시 불러와 주세요' };
   if (status === 409 && type === 'idempotency-key-reused') return { kind: 'invalid', text: '앞서 보낸 요청과 사유가 다릅니다. 목록을 다시 불러온 뒤 새로 시도해 주세요' };
   if (status === 409) return { kind: 'not-allowed', text: '지금은 다시 보낼 수 없습니다. 보낸 상태·반송·스팸 신고·상한을 확인해 주세요' };
@@ -255,7 +255,7 @@ export function csCaseRetryResultOf(r: ProblemLike | null | undefined): CsCaseRe
   if (status === 409 && type === 'notification-cs-case-already-open') return { text: '이미 CS 건이 열렸습니다. CS 처리함에서 그 건을 확인해 주세요', reload: true };
   if (status === 404) return { text: '대기열 기록이 없습니다. 목록을 다시 불러와 주세요', reload: false };
   if (status === 0) return { text: 'CS 건 다시 열기를 보내지 못했습니다. 연결을 확인하고 다시 시도해 주세요', reload: false };
-  if (status === 403) return { text: 'CS 건 다시 열기는 CS 담당자(cs_agent·cs_lead)만 합니다', reload: false };
+  if (status === 403) return { text: 'CS 건 다시 열기는 CS 담당자·CS 책임자만 합니다', reload: false };
   if (status === 503) return { text: '알림 발송기에 닿지 못해 CS 건을 다시 열지 못했습니다. 잠시 뒤 다시 시도해 주세요', reload: false };
   return { text: 'CS 건을 다시 열지 못했습니다. 잠시 뒤 다시 시도해 주세요', reload: false };
 }

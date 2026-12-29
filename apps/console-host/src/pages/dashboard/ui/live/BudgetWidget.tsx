@@ -76,7 +76,7 @@ function Row({ j }: { j: BudgetJourney }) {
           {j.linked ? (
             <>
               {' '}
-              <span className="badge badge-outline">입장 목표 연동</span>
+              <span className="badge badge-outline">동시 예매 인원 연동</span>
             </>
           ) : null}
         </span>

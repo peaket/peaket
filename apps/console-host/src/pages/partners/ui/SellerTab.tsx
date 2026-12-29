@@ -27,17 +27,17 @@ export function SellerTab({ detail, canDecide, review }: SellerTabProps) {
 
 /** 있는 칸만 보이고 없는 칸은 '받지 않음'으로 둔다 */
 function SellerIdentity({ detail }: Pick<SellerTabProps, 'detail'>) {
-  if (!detail.seller) return <p className="t-sm muted">판매자 신원정보를 아직 받지 않았습니다. 파트너가 판매 승인을 요청할 때 받습니다.</p>;
+  if (!detail.seller) return <p className="t-sm muted">사업자 정보 없이 등록된 파트너사입니다. 파트너가 파트너 콘솔에서 판매자 정보 변경이나 판매 승인을 요청하면 채워집니다.</p>;
   return (
     <dl className="kv">
       <dt>상호</dt><dd>{detail.seller.legalName ?? detail.legalName}</dd>
       <dt>대표자</dt><dd>{detail.seller.representative ?? '받지 않음'}</dd>
       <dt>사업자등록번호</dt><dd>{detail.seller.businessRegNo ?? '받지 않음'}</dd>
-      <dt>통신판매업 신고번호</dt><dd>{detail.seller.mailOrderReportNo ?? detail.seller.exemptionBasis ?? '받지 않음'}</dd>
+      <dt>통신판매업 신고번호</dt><dd>{detail.seller.mailOrderReportNo ?? detail.seller.exemptionBasis ?? '없음(신고 면제이거나 받지 않음)'}</dd>
       <dt>주소</dt><dd>{detail.seller.address ?? '받지 않음'}</dd>
       <dt>전화</dt><dd>{detail.seller.phone ?? '받지 않음'}</dd>
       <dt>이메일</dt><dd>{detail.seller.email ?? '받지 않음'}</dd>
-      <dt>사업자 확인</dt><dd>{detail.verifiedAt ? formatKst(detail.verifiedAt) : '확인 전'}</dd>
+      <dt>사업자 확인</dt><dd>{detail.verifiedAt ? formatKst(detail.verifiedAt) : '확인 전(사업자등록증과 국세청 상태를 대조하지 않음)'}</dd>
     </dl>
   );
 }
@@ -102,7 +102,7 @@ function SellerChangeReview({ seller, request, canDecide, review }: SellerChange
         </button>
       </div>
       )}
-      {!canDecide && !isPhone ? <p className="hint">판매자 정보 검토는 operator·commander만 할 수 있습니다. CS는 읽기만 합니다.</p> : null}
+      {!canDecide && !isPhone ? <p className="hint">판매자 정보 검토는 운영자·총괄 책임자만 할 수 있습니다. CS는 읽기만 합니다.</p> : null}
     </>
   );
 }

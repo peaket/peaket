@@ -45,7 +45,7 @@ export function KillSwitchConfirm({ scope, eventTitle, eventLabel, initialReason
         </div>
         <label className="field" htmlFor="kill-reason">
           <span className="label">사유(필수)</span>
-          <textarea id="kill-reason" className="input" rows={3} maxLength={REASON_MAX} value={reason} onChange={(e) => setReason(e.currentTarget.value)} autoFocus />
+          <textarea id="kill-reason" className="textarea" rows={3} maxLength={REASON_MAX} value={reason} onChange={(e) => setReason(e.currentTarget.value)} autoFocus />
           <span className="hint">사유는 감사 로그와 사후 검토 보고서에 그대로 남습니다</span>
         </label>
         <label className="field" htmlFor="kill-phrase">

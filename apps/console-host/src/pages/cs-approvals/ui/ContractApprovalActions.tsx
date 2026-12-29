@@ -49,7 +49,7 @@ export function ContractApprovalActions({
       {rejectOpen ? (
         <section className="card-flat col" style={{ gap: 10, padding: 14 }} aria-labelledby="h-contract-reject">
           <h3 className="t-sm fw-b" id="h-contract-reject">반려 사유(필수)</h3>
-          <textarea className="input" rows={3} value={rejectReason} maxLength={1000} onChange={(e) => onRejectReason(e.target.value)} />
+          <textarea className="textarea" rows={3} value={rejectReason} maxLength={1000} onChange={(e) => onRejectReason(e.target.value)} />
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <button className="btn btn-outline" type="button" onClick={onToggleReject}>
               취소

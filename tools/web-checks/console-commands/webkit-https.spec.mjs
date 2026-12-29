@@ -171,7 +171,7 @@ test.describe.serial('F-03-7 T4 WebKit HTTPS 무대', () => {
     await row.getByRole('button').click();
 
     const detail = page.locator('section[aria-labelledby="audit-detail-h"]');
-    await expect(detail.getByRole('heading', { name: '동시 입장 목표', exact: true })).toBeVisible({ timeout: API_TIMEOUT });
+    await expect(detail.getByRole('heading', { name: '동시 예매 인원', exact: true })).toBeVisible({ timeout: API_TIMEOUT });
     await expect(detail).toContainText(fixtures.commandReason);
     await expect(detail).toContainText('3,000명');
     await expect(detail.locator('.badge').filter({ hasText: '적용 확인' })).toHaveCount(1);

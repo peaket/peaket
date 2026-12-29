@@ -98,7 +98,7 @@ export function ReviewModerationActions({ reviewId, onDone }: { reviewId: string
       ) : null}
       <label className="col" style={{ gap: 4 }}>
         <span className="t-xs muted">사유 (필수)</span>
-        <textarea className="input" rows={2} maxLength={2000} value={reason} onChange={(e) => setReason(e.currentTarget.value)} />
+        <textarea className="textarea" rows={2} maxLength={2000} value={reason} onChange={(e) => setReason(e.currentTarget.value)} />
       </label>
       {error ? <p className="t-sm" role="alert" style={{ color: 'var(--danger)' }}>{error}</p> : null}
       <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>

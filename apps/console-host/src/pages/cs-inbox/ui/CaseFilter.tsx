@@ -1,6 +1,5 @@
 // SCR-045 걸러 보기: 종류·상태·기한과 '종류별 기한' 안내(d5 §7.6). 종류는 그 역할의 목록에 나오는 것만 둔다.
 import { kindLabel } from '@/entities/cs-case/kind-label';
-import { useLayout } from '@/shared/lib/layout';
 import { dueGuideFor, filterKindsFor } from '../model/live';
 
 export interface CaseFilterValue {
@@ -56,11 +55,10 @@ export function CaseFilter({ filter, role, onFilter }: { filter: CaseFilterValue
   );
 }
 
-/** 넓은 화면에서는 펼쳐 두고, 목록을 밀어내는 좁은 화면에서는 접어 둔다 */
+/** 늘 접어 두고, 기한이 궁금할 때만 편다 */
 function DueGuide({ role }: { role: string }) {
-  const isDesktop = useLayout() === 'desktop';
   return (
-    <details className="cs-inbox-due" open={isDesktop}>
+    <details className="cs-inbox-due">
       <summary className="t-xs fw-b">종류별 기한</summary>
       <dl className="t-xs">
         {dueGuideFor(role).map(({ due, kinds }) => (

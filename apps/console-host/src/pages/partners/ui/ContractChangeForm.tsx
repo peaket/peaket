@@ -39,7 +39,7 @@ export function ContractChangeForm({ current, change }: { current: ContractPerio
       </div>
       <label className="field">
         <span className="label">변경 사유(1~2,000자)</span>
-        <textarea className="input" rows={3} value={draft.reason} maxLength={2000} onChange={(e) => change.edit({ reason: e.target.value })} />
+        <textarea className="textarea" rows={3} value={draft.reason} maxLength={2000} onChange={(e) => change.edit({ reason: e.target.value })} />
       </label>
       <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
         <button className="btn btn-outline" type="button" onClick={change.close}>취소</button>

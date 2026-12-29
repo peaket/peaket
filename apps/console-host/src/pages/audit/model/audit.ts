@@ -1,9 +1,8 @@
-// SCR-031 감사 로그·인시던트 리플레이 모델(F-03-7).
+// SCR-031 감사 로그 모델(F-03-7). 인시던트 리플레이는 replay.ts다.
 // 정본: docs/design/d5-screen-blueprint.md §7.4, docs/features/control-tower.md §7(감사 원본·체크포인트·공개 앵커),
 // openapi CommandState·AuditCheckpoint·AuditCheckpointVerification. 감사 원장 행 조회 경로가 아직 없어
 // 명령 원장(GET /v1/ops/commands)을 행의 원천으로 쓴다(계획 1-1, 남은 위험 1). 정본 값은 옮겨 적지 않고 자리만 가리킨다.
 
-import { checkpointReasonText } from '@/entities/audit-entry';
 import { stateLabel, typeLabel, type RawDryRun } from '@/entities/command';
 import { kstDateTime } from '@/shared/lib/kst';
 import type { CommandAuditRecord } from '@peaket/api-client/model';
@@ -28,6 +27,7 @@ export interface RawAuditCommand {
   updatedAt?: unknown;
   ackedAt?: unknown;
   executedAt?: unknown;
+  expiresAt?: unknown;
 }
 
 export interface AuditRow {
@@ -49,6 +49,8 @@ export interface AuditRow {
   ackedAtMs?: number;
   /** 마지막으로 바뀐 시각. 되돌림·자동 만료의 시각은 이것뿐이다 */
   updatedAtMs?: number;
+  /** 저절로 끝나는 시각(기한이 있는 명령) */
+  expiresAtMs?: number;
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -68,6 +70,7 @@ export function auditRowOf(raw: RawAuditCommand): AuditRow {
   const createdAtMs = timeOf(raw.createdAt);
   const ackedAtMs = timeOf(raw.ackedAt) ?? timeOf(raw.executedAt);
   const updatedAtMs = timeOf(raw.updatedAt) ?? timeOf(raw.executedAt);
+  const expiresAtMs = timeOf(raw.expiresAt);
   return {
     commandId: text(raw.commandId),
     at,
@@ -84,6 +87,7 @@ export function auditRowOf(raw: RawAuditCommand): AuditRow {
     ...(createdAtMs !== undefined ? { createdAtMs } : {}),
     ...(ackedAtMs !== undefined ? { ackedAtMs } : {}),
     ...(updatedAtMs !== undefined ? { updatedAtMs } : {}),
+    ...(expiresAtMs !== undefined ? { expiresAtMs } : {}),
   };
 }
 
@@ -288,73 +292,8 @@ export function bundleChoiceOf(detail: AuditDetail | null, pickedSeq: number | n
   return { ok: true, target: { record, checkpoint } };
 }
 
-export type ReplayKind = 'CHECKPOINT' | 'REQUEST' | 'DISPATCH' | 'ACK' | 'FAIL' | 'REVERT' | 'EXPIRE';
-
-export interface ReplayEvent {
-  atMs: number;
-  kind: ReplayKind;
-  label: string;
-  detail?: string;
-}
-
-const KIND_ORDER: Record<ReplayKind, number> = { CHECKPOINT: 0, REQUEST: 1, DISPATCH: 2, ACK: 3, FAIL: 4, REVERT: 5, EXPIRE: 6 };
-
-function rowEvents(r: AuditRow): ReplayEvent[] {
-  if (r.atMs === 0) return [];
-  const appliedAt = r.ackedAtMs ?? r.atMs;
-  const endedAt = r.updatedAtMs ?? r.atMs;
-  const request: ReplayEvent = { atMs: r.createdAtMs ?? r.atMs, kind: 'REQUEST', label: `${r.typeLabel} 접수`, detail: r.reason };
-  const ack: ReplayEvent = { atMs: appliedAt, kind: 'ACK', label: `${r.typeLabel} 적용 확인` };
-  switch (r.state) {
-    case 'ACKED':
-    case 'REVERT_PENDING':
-      return [request, ack];
-    case 'SUCCEEDED':
-      return [request, { ...ack, label: `${r.typeLabel} 실행 완료` }];
-    case 'REVERTED':
-      return [request, ack, { atMs: endedAt, kind: 'REVERT', label: `${r.typeLabel} 되돌림` }];
-    case 'AUTO_EXPIRED':
-      return [request, ack, { atMs: endedAt, kind: 'EXPIRE', label: `${r.typeLabel} 자동 만료` }];
-    case 'DISPATCHED':
-      return [request, { atMs: endedAt, kind: 'DISPATCH', label: `${r.typeLabel} 전파 시작` }];
-    case 'FAILED':
-      return [request, { atMs: appliedAt, kind: 'FAIL', label: `${r.typeLabel} 전파 실패` }];
-    default:
-      return [request];
-  }
-}
-
-/** 명령 원장 행·체크포인트 → 시간축 사건. 체크포인트는 고른 기간(fromMs) 안의 것만 놓는다. 사건 시각이 없는 승인은 그리지 않는다 */
-export function replayTimelineOf(rows: readonly AuditRow[], checkpoints: readonly RawCheckpoint[], fromMs = 0): ReplayEvent[] {
-  const sealed = checkpoints.flatMap((cp): ReplayEvent[] => {
-    const atMs = timeOf(cp.createdAt);
-    if (atMs === undefined || atMs < fromMs) return [];
-    return [{ atMs, kind: 'CHECKPOINT', label: `감사 체크포인트${typeof cp.no === 'number' ? ` #${cp.no}` : ''}`, detail: checkpointReasonText(text(cp.reason)) }];
-  });
-  return [...sealed, ...rows.flatMap(rowEvents)].sort((a, b) => a.atMs - b.atMs || KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
-}
-
-export function replayAt(timeline: readonly ReplayEvent[], tMs: number): { index: number; atMs: number; done: number } {
-  let done = 0;
-  for (const e of timeline) if (e.atMs <= tMs) done += 1;
-  return { index: done - 1, atMs: tMs, done };
-}
-
-/**
- * 감사 리플레이의 Space 재생·정지(d5 §3.3 단축키 표). 플레이어에 초점이 있을 때만이고(스위치와 상관없다),
- * 입력 칸·단추 같은 조작 요소에 초점이 있으면 그 요소의 기본 동작을 지킨다. IME 조합 중에는 받지 않는다.
- */
-export function replayKeyToggles(e: { key: string; isComposing?: boolean; target?: { tagName?: string; isContentEditable?: boolean } | null }): boolean {
-  if (e.isComposing) return false;
-  const key = e.key === 'Spacebar' ? ' ' : e.key;
-  if (key !== ' ') return false;
-  const tag = (e.target?.tagName ?? '').toUpperCase();
-  if (['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A', 'SUMMARY'].includes(tag) || e.target?.isContentEditable) return false;
-  return true;
-}
-
 /** 검증 묶음을 낼 수 없는 까닭. 낼 수 있으면 null */
 export function exportBlockOf({ role, layout }: { role: AuditRole; layout: AuditLayout }): string | null {
-  if (role !== 'commander') return '검증 묶음은 commander만 내보낼 수 있습니다';
+  if (role !== 'commander') return '검증 묶음은 총괄 책임자만 내보낼 수 있습니다';
   return layout === 'phone' ? '검증 묶음 내보내기는 태블릿이나 데스크톱에서 합니다' : null;
 }

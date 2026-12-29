@@ -17,6 +17,9 @@ export {
   type AdminDataAccessRow,
   type AdminDataAccessStore,
   type AdminDataAccessTargetKind,
+  type DownloadRecord,
+  type DownloadRecordPosition,
+  type DownloadRecordReader,
 } from './data-access.js';
 export {
   ADMIN_DATA_ACCESS_PURGE_BATCH,

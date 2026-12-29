@@ -143,7 +143,7 @@ test('SCR053_ viewer는 목록과 상세만 보고, 쓰기 단추 대신 누가 
   const s = await openDevices(t, deviceServer(), 'viewer');
   assert.ok(detail(s).includes('하늘기획'));
   for (const name of ['기기 등록하기', '등록 코드 만들기', '즉시 폐기']) assert.equal(s.buttons(name).length, 0, name);
-  assert.ok(detail(s).includes('operator 이상이 합니다'));
+  assert.ok(detail(s).includes('운영자 이상이 합니다'));
 });
 
 test('SCR053_ 파트너와 상태로 거르면 표와 대수가 함께 준다', async (t) => {

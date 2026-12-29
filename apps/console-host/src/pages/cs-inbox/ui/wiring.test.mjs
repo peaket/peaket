@@ -73,7 +73,7 @@ test('P-T39 ④ PRF-175 ⑦ 시스템 잘못 환불 패널은 systemRefundPanelO
   assert.match(connected, /refund\.canReissue \?/);
   assert.match(connected, /refund\.leadOnlyNote \?/);
   // 안내 글은 모델이 만든다(화면 파일에 같은 글을 두지 않는다)
-  for (const text of ['이 건에는 다시 발권이 없습니다', '시스템 잘못 환불 요청은 CS 책임자(cs_lead)가 합니다.']) {
+  for (const text of ['이 건에는 다시 발권이 없습니다', '시스템 잘못 환불 요청은 CS 책임자가 합니다.']) {
     assert.ok(model.includes(text), `live.ts: ${text}`);
     assert.equal(connected.includes(text), false, `ConnectedPage가 글을 따로 둔다: ${text}`);
   }
@@ -125,7 +125,7 @@ test('R-T51 ①④⑤ 빈 화면·없는 건·viewer 안내는 d5 §7.6 글이�
   assert.match(connected, /const viewer = me\?\.role === 'viewer' \|\| listError\?\.kind === 'forbidden' \|\| read\.error\?\.kind === 'forbidden';/);
   // viewer면 묻지도 않는다
   assert.match(connected, /const canRead = [^;]*me\?\.role !== 'viewer';/);
-  assert.ok(viewer.includes('CS 처리함은 CS 담당자와 operator·commander가 씁니다'));
+  assert.ok(viewer.includes('CS 처리함은 CS 담당자와 운영자·총괄 책임자가 씁니다'));
   assert.ok(viewer.includes('정산 건의 건수는 정산 지급에서 봅니다'));
   assert.match(viewer, /<Link to="\/settlements"/);
   // operator는 CS 건에 처리 버튼이 없고(버튼 묶음은 canActOn 뒤에만) 휴대폰은 보기만 한다

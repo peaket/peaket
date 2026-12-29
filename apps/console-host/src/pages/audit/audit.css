@@ -10,33 +10,245 @@
     width: auto;
     height: 36px;
   }
+  /* 인시던트 리플레이의 요약: 지금 재생 위치에 걸려 있던 것 */
+  .replay-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 8px;
+    margin: 0;
+  }
+  .replay-fact {
+    padding: 10px 14px;
+    font-size: 14px;
+    line-height: 20px;
+    background: var(--surface-muted);
+    border-radius: var(--r-md);
+  }
+  .replay-fact dt {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-muted);
+  }
+  .replay-fact dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  /* 시간축 그림: 왼쪽은 이름, 오른쪽은 모든 줄이 같은 폭으로 나누는 시간축이다. 줄 사이를 띄우지 않아 세로줄이 이어진다 */
+  .replay-chart {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(120px, 240px) minmax(0, 1fr);
+    max-height: 420px;
+    padding-left: 12px;
+    overflow: hidden auto;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+  }
+  .replay-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 32px;
+    border-bottom: 1px solid var(--border);
+  }
+  .replay-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* 양 끝의 점(폭 24px)이 잘리지 않게 12px을 비운다 */
+  .replay-track {
+    position: relative;
+    min-height: 32px;
+    padding: 0;
+    border-right: 12px solid transparent;
+    border-left: 12px solid transparent;
+    box-shadow: 0 1px 0 var(--border);
+  }
+  .replay-axis {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--surface);
+  }
+  .replay-tick {
+    position: absolute;
+    top: 8px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    transform: translateX(-50%);
+  }
+  .replay-tick:first-child {
+    transform: none;
+  }
+  .replay-tick:last-child:not(:first-child) {
+    transform: translateX(-100%);
+  }
+  .replay-seek {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--surface);
+    border-bottom: 0;
+  }
+  /* 손잡이(폭 16px)의 가운데가 세로줄과 만나게 양쪽을 4px씩 들인다: 12px - 손잡이 반 */
   .audit-seek {
-    width: 100%;
+    display: block;
+    width: calc(100% - 8px);
+    margin: 8px 4px;
+  }
+  .replay-now {
+    position: absolute;
+    top: 0;
+    bottom: -1px;
+    z-index: 1;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--text);
+    pointer-events: none;
+  }
+  .replay-bar {
+    position: absolute;
+    top: 4px;
+    min-width: 8px;
+    height: 24px;
+    padding: 0;
+    background: var(--text-muted);
+    border: 0;
+    border-radius: var(--r-sm);
+    opacity: 0.6;
+    cursor: pointer;
+  }
+  .replay-bar.is-sev1 {
+    background: var(--danger);
+  }
+  .replay-bar.is-sev2 {
+    background: var(--warning);
+  }
+  .replay-bar.is-on,
+  .replay-bar:hover {
+    opacity: 1;
+  }
+  .replay-bar.is-open {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .replay-point {
+    position: absolute;
+    top: 4px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin-left: -12px;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
+  }
+  .replay-point:hover,
+  .replay-point[aria-current="true"] {
+    background: var(--primary-subtle);
+  }
+  /* 사건 종류마다 색과 모양이 모두 다르다. 그림·범례·목록이 같은 표시를 쓴다 */
+  .replay-mark {
+    --mark: var(--primary);
+    display: inline-block;
+    flex: none;
+    width: 12px;
+    height: 12px;
+    background: var(--mark);
+    border: 2px solid var(--mark);
+    border-radius: 50%;
+  }
+  .replay-mark.is-request {
+    background: var(--surface);
+  }
+  .replay-mark.is-dispatch {
+    background: linear-gradient(90deg, var(--mark) 50%, var(--surface) 50%);
+  }
+  .replay-mark.is-fail {
+    --mark: var(--danger);
+    border-radius: 0;
+  }
+  .replay-mark.is-revert,
+  .replay-mark.is-expire {
+    --mark: var(--success);
+    border-radius: 0;
+    transform: rotate(45deg) scale(0.8);
+  }
+  .replay-mark.is-expire {
+    --mark: var(--text-muted);
+    background: var(--surface);
+  }
+  .replay-mark.is-checkpoint {
+    --mark: var(--text-muted);
+    background: var(--surface);
+    border-radius: 0;
+  }
+  .replay-mark.is-alert {
+    --mark: var(--danger);
+    border-radius: 0;
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+  .replay-mark.is-recover {
+    --mark: var(--success);
+    border-radius: 0;
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+  }
+  .replay-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .replay-legend > li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
   .audit-timeline {
+    position: relative;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 2px;
     max-height: 320px;
     margin: 0;
     padding: 0;
     overflow-y: auto;
-    font-size: 13px;
-    line-height: 19px;
     list-style: none;
   }
-  .audit-timeline > li {
+  .audit-timeline button {
     display: flex;
+    align-items: baseline;
     gap: 12px;
-    padding: 4px 8px;
+    width: 100%;
+    padding: 6px 8px;
+    color: var(--text);
+    font-size: 13px;
+    line-height: 19px;
+    text-align: left;
+    background: none;
+    border: 0;
     border-radius: var(--r-md);
     overflow-wrap: anywhere;
+    cursor: pointer;
   }
-  .audit-timeline > li[aria-current="true"] {
+  .audit-timeline button:hover {
+    background: var(--surface-muted);
+  }
+  .audit-timeline button:focus-visible {
+    outline-offset: -2px;
+  }
+  .audit-timeline button[aria-current="true"] {
     background: var(--primary-subtle);
   }
-  .audit-timeline > li.is-ahead {
-    opacity: 0.5;
+  .audit-timeline button.is-ahead {
+    color: var(--text-muted);
   }
   @media (min-width: 1280px) {
     .audit-layout.has-detail {

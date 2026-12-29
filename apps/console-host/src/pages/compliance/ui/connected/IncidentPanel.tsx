@@ -47,7 +47,7 @@ function IncidentBanner({ incident, nowMs }: { incident: Incident; nowMs: number
     return (
       <div className="banner banner-danger" role="status">
         <div className="banner-body">
-          <span className="banner-title">SEV1 보안 사고입니다. commander의 해당 판단을 기다립니다</span>
+          <span className="banner-title">SEV1 보안 사고입니다. 총괄 책임자의 해당 판단을 기다립니다</span>
           신고·통지 기한은 판단과 상관없이 인지 시각부터 셉니다.
         </div>
       </div>

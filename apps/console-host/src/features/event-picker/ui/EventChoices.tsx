@@ -40,7 +40,7 @@ export function EventChoices({ selectedId, onSelect }: { selectedId: string | nu
   return (
     <div className="col" style={{ gap: 12 }}>
       <div className="field">
-        <label className="field-label" htmlFor={inputId}>
+        <label className="label" htmlFor={inputId}>
           공연 이름으로 찾기
         </label>
         <input id={inputId} className="input" type="search" maxLength={100} autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} />

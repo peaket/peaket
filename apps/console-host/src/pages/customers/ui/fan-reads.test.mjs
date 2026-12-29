@@ -42,7 +42,7 @@ async function openFan(t, server, path = `/customers/${A}`) {
       return createElement(QueryClientProvider, { client }, createElement(RouterProvider, { router }));
     },
   });
-  return Object.assign(s, { client, goTo: async (to) => { await router.navigate(to); await s.settle(); } });
+  return Object.assign(s, { client, router, goTo: async (to) => { await router.navigate(to); await s.settle(); } });
 }
 /** 접속기록이 남는 조회(팬 자료)만, 부른 차례대로 */
 const reads = (s) => s.server.calls.filter((c) => c.method === 'GET' && c.path.startsWith('/v1/ops/fans/')).map((c) => c.path.replace('/v1/ops/fans/', '') + (c.query ?? '').replace(/^\?limit=50$/, ''));
@@ -118,4 +118,45 @@ test('FE-T50 목록 하나가 403이면 그 까닭을 보이고 저절로 다시
   await s.click(tab(s, '티켓'));
   await s.click(tab(s, '주문'));
   assert.equal(s.server.count('GET', `/v1/ops/fans/${A}/orders`), 1);
+});
+
+const hit = (accountId, nickname, memberCode) => ({ accountId, memberCode, nickname, status: 'ACTIVE', nameMasked: '김**트', phoneMasked: '****5678', emailMasked: null });
+async function searchFor(s, value) {
+  await s.change(s.all((n) => n.getAttribute('id') === 'fan-q')[0], value);
+  await s.click(s.button('찾기'));
+}
+
+test('SCR-066 ② 이름이 같은 계정이 여럿이면 가린 목록에서 고르고, 고르면 그 계정을 연다. 찾은 이름은 주소에 없다', async (t) => {
+  const s = await openFan(t, fanServer({ 'POST /v1/ops/fan-searches': ok({ items: [hit(A, '가온', 'PK7-42Q9'), hit(B, '나래', 'PK8-0002')], hasMore: false }) }), '/customers');
+  await searchFor(s, '김테스트');
+  await s.until(() => s.text().includes('같은 이름의 계정 2개'), '고를 목록');
+  for (const shown of ['김**트', '****5678', 'PK7-42Q9', 'PK8-0002', '정상']) assert.ok(s.text().includes(shown), shown);
+  assert.deepEqual(reads(s), [], '고르기 전에는 계정을 읽지 않는다');
+  await s.click(s.all((n) => n.getAttribute('aria-label') === '나래 계정 열기')[0]);
+  await s.until(() => s.text().includes('주문이 없습니다'), '고른 계정');
+  assert.deepEqual(reads(s), [B, `${B}/orders`]);
+  assert.ok(!s.text().includes('같은 이름의 계정'));
+  assert.ok(!decodeURIComponent(JSON.stringify(s.router.state.location)).includes('김테스트'));
+});
+
+test('SCR-066 ② 열려 있는 계정을 목록에서 다시 골라도 목록이 걷힌다', async (t) => {
+  const s = await openFan(t, fanServer({ 'POST /v1/ops/fan-searches': ok({ items: [hit(A, '가온', 'PK7-42Q9'), hit(B, '나래', 'PK8-0002')], hasMore: true }) }));
+  await s.until(() => s.text().includes('주문이 없습니다'), '첫 계정');
+  await searchFor(s, '김테스트');
+  await s.until(() => s.text().includes('같은 이름의 계정 2개 이상'), '고를 목록');
+  await s.click(s.all((n) => n.getAttribute('aria-label') === '가온 계정 열기')[0]);
+  await s.until(() => s.text().includes('계정 요약'), '다시 연 계정');
+  assert.ok(!s.text().includes('같은 이름의 계정'));
+});
+
+test('SCR-066 ② 휴대폰 번호의 계정이 하나면 바로 열고, 없으면 전체가 같아야 한다고 알린다', async (t) => {
+  let items = [];
+  const s = await openFan(t, fanServer({ 'POST /v1/ops/fan-searches': () => ok({ items, hasMore: false })() }), '/customers');
+  await searchFor(s, '010-0000-5678');
+  await s.until(() => s.text().includes('찾는 계정이 없습니다'), '없음');
+  assert.ok(s.text().includes('전체가 똑같아야 나옵니다'));
+  items = [hit(A, '가온', 'PK7-42Q9')];
+  await searchFor(s, '010-0000-5678');
+  await s.until(() => s.text().includes('계정 요약'), '바로 연 계정');
+  assert.deepEqual(reads(s).slice(0, 1), [A]);
 });

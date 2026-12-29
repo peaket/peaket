@@ -17,7 +17,7 @@ export interface DecisionSectionProps {
 
 function DecisionBody({ onSaved, role, ...form }: DecisionSectionProps & { onSaved(): void }) {
   const isPhone = useLayout() === 'phone';
-  if (role !== 'commander') return <p className="widget-body t-sm muted">결정 기록은 commander가 남깁니다. 남긴 결정은 목록에서 볼 수 있습니다.</p>;
+  if (role !== 'commander') return <p className="widget-body t-sm muted">결정 기록은 총괄 책임자가 남깁니다. 남긴 결정은 목록에서 볼 수 있습니다.</p>;
   if (triggeredRules(form.report).length === 0) return <p className="widget-body t-sm muted">이 판에는 걸린 규칙이 없어 남길 결정이 없습니다.</p>;
   if (isPhone) {
     return (

@@ -38,7 +38,7 @@ test('F-03-4 T12 ③-2 해제는 commander만 요청할 수 있고(operator·vie
   for (const role of ['operator', 'viewer']) {
     const a = commandAvailability({ role, layout: 'desktop', kind: 'PG_ENTRY_RELEASE' });
     assert.equal(a.canRequest, false, role);
-    assert.match(a.reason, /commander만/, role);
+    assert.match(a.reason, /총괄 책임자만/, role);
   }
   assert.deepEqual(commandAvailability({ role: 'commander', layout: 'phone', kind: 'PG_ENTRY_RELEASE' }), { canRequest: false, reason: '명령 요청과 실행은 태블릿이나 데스크톱에서 합니다' });
 });
@@ -99,9 +99,9 @@ test('F-03-4 T12 ③-5 commander 데스크톱 카탈로그의 명령 6 카드에
   const noop = () => undefined;
   const draw = (role) => renderToString(createElement(MemoryRouter, { initialEntries: [`/commands?event=${E}`] }, createElement(CommandCatalog, { role, layout: 'desktop', onPick: noop })));
   const find = (html) =>
-    [...html.matchAll(/<button(\s[^>]*)?>([\s\S]*?)<\/button>/g)].map((m) => ({ attrs: m[1] ?? '', text: m[2].replace(/<[^>]+>/g, '') })).filter((b) => b.text.includes('진입 정지'));
+    [...html.matchAll(/<button(\s[^>]*)?>([\s\S]*?)<\/button>/g)].map((m) => ({ attrs: m[1] ?? '', text: m[2].replace(/<[^>]+>/g, '') })).filter((b) => b.text.includes('멈춘 결제 바로 열기'));
   const mine = find(draw('commander'));
-  assert.equal(mine.length, 1, '새 결제 진입 정지를 여는 단추가 하나 있어야 한다');
+  assert.equal(mine.length, 1, '멈춘 결제를 여는 단추가 하나 있어야 한다');
   assert.doesNotMatch(mine[0].attrs, /aria-disabled="true"|\sdisabled/);
-  for (const b of find(draw('operator'))) assert.match(b.attrs, /aria-disabled="true"/, 'operator에게 살아 있는 해제 단추');
+  for (const b of find(draw('operator'))) assert.match(b.attrs, /aria-disabled="true"/, '운영자에게 살아 있는 해제 단추');
 });

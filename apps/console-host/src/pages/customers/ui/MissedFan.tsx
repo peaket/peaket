@@ -13,7 +13,9 @@ export function MissedFan({ why }: { why: MissedWhy }) {
           <h2 className="t-lg" id="h-none">
             찾는 계정이 없습니다
           </h2>
-          <p className="t-sm muted">주문번호·예매번호·회원 코드를 다시 확인해 주세요. 이름·전화번호로는 찾지 않습니다.</p>
+          <p className="t-sm muted">
+            이름·휴대폰 번호·이메일은 전체가 똑같아야 나옵니다. 이름은 팬이 계정에 저장한 예매자 이름과 견주므로, 이름으로 나오지 않으면 휴대폰 번호나 주문번호로 찾아 주세요.
+          </p>
         </div>
       </section>
     );
@@ -25,7 +27,7 @@ export function MissedFan({ why }: { why: MissedWhy }) {
           <i className="ic ic-lock" aria-hidden="true" />
         </span>
         <h2 className="t-lg">팬 조회를 볼 권한이 없습니다</h2>
-        <p className="t-sm muted">CS 담당자와 operator·commander가 씁니다.</p>
+        <p className="t-sm muted">CS 담당자와 운영자·총괄 책임자가 씁니다.</p>
         <Link to="/dashboard" className="btn btn-outline">
           대시보드로
         </Link>

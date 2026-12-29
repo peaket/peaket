@@ -113,11 +113,11 @@ export function PartnerNoticePanel({
             <fieldset className="field">
               <legend className="label">채널</legend>
               <label className="row" style={{ gap: 6 }}>
-                <input type="checkbox" name="channel-console" checked={draft.channels.includes('CONSOLE_POPUP')} onChange={(e) => toggleChannel('CONSOLE_POPUP', e.target.checked)} />
+                <input className="cb" type="checkbox" name="channel-console" checked={draft.channels.includes('CONSOLE_POPUP')} onChange={(e) => toggleChannel('CONSOLE_POPUP', e.target.checked)} />
                 {PARTNER_CHANNEL_LABEL.CONSOLE_POPUP}
               </label>
               <label className="row" style={{ gap: 6 }}>
-                <input type="checkbox" name="channel-email" checked={draft.channels.includes('EMAIL')} onChange={(e) => toggleChannel('EMAIL', e.target.checked)} />
+                <input className="cb" type="checkbox" name="channel-email" checked={draft.channels.includes('EMAIL')} onChange={(e) => toggleChannel('EMAIL', e.target.checked)} />
                 {PARTNER_CHANNEL_LABEL.EMAIL}
               </label>
               <span className="hint">고른 채널과 상관없이 파트너 콘솔 알림함에는 남습니다.</span>

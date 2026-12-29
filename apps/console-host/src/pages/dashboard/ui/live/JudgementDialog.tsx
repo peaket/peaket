@@ -51,7 +51,7 @@ export function JudgementDialog({ readiness, onClose, onRecorded }: JudgementDia
             </ul>
           </div>
         ) : null}
-        {isNoGo ? <p className="t-sm fw-b">입장 일시정지(명령 2)와 공지(명령 7)로 시작합니다</p> : <p className="t-sm">필수 항목이 모두 통과했습니다. Go로 기록합니다.</p>}
+        {isNoGo ? <p className="t-sm fw-b">대기열 들여보내기 멈춤(명령 2)과 공지(명령 7)로 시작합니다</p> : <p className="t-sm">필수 항목이 모두 통과했습니다. Go로 기록합니다.</p>}
         {preview.failedRecommended.map((key) => (
           <label key={key} className="field">
             <span className="label">{`권고 실패 사유 · ${itemLabel(key)} (필수)`}</span>

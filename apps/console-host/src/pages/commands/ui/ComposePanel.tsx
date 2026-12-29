@@ -7,6 +7,7 @@ import { COMMAND_NAMES, commandAvailability, type CommandDraft, type ConsoleLayo
 import { composeSteps } from '../model/steps';
 import type { Compose, Preview } from '../model/use-compose';
 import { CommandForm } from './connected/CommandForm';
+import { CommandGuide } from './connected/CommandGuide';
 
 /** 해제 갈래의 결제사 흉내 서버(SIMULATOR)는 local·ci만 받는다(openapi Command.params 설명). 루프백 관제 API에 붙은 빌드에서만 고르게 한다(서버가 다시 막는다) */
 const SIMULATOR_ALLOWED = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\/?$/.test(__OPS_API_ORIGIN__);
@@ -71,9 +72,10 @@ export interface ComposePanelProps {
   lock: CommandLock | null;
   currentTarget: number | undefined;
   onOpen(commandId: string): void;
+  onChooseEvent(eventId: string): void;
 }
 
-export function ComposePanel({ draft, compose, role, layout, busy, lock, currentTarget, onOpen }: ComposePanelProps) {
+export function ComposePanel({ draft, compose, role, layout, busy, lock, currentTarget, onOpen, onChooseEvent }: ComposePanelProps) {
   const { preview, error } = compose;
   const { steps, current } = composeSteps(draft, preview.kind === 'ready' ? preview.view : null);
   const availability = lock?.isBlocking ? { canRequest: false, reason: '같은 명령이 진행 중입니다' } : commandAvailability({ role, layout, kind: draft.kind });
@@ -88,11 +90,13 @@ export function ComposePanel({ draft, compose, role, layout, busy, lock, current
         </button>
       </div>
       <div className="widget-body cmd-panel">
+        <CommandGuide kind={draft.kind} />
         <Stepper steps={steps} current={current} label="명령 작성 단계" />
         {lock ? <LockBanner lock={lock} onOpen={onOpen} /> : null}
         <CommandForm
           draft={draft}
           onChange={compose.change}
+          onChooseEvent={onChooseEvent}
           availability={availability}
           busy={busy}
           allowSimulator={SIMULATOR_ALLOWED}
