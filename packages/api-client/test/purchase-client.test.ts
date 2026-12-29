@@ -98,24 +98,28 @@ describe('시도마다 서명 머리', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('FE-T4 LR-05 ③ 구매 세션 쓰기는 정확히 10초를 기다려 같은 멱등 키로 한 번 다시 보내고, 두 번째 실패는 던진다', async () => {
+  it('FE-T4 LR-05 ③ 구매 세션 쓰기는 정확히 10초를 기다려 같은 멱등 키로 한 번 다시 보내고, 두 번째 실패는 던진다', { timeout: 20_000 }, async () => {
     const { s } = await session();
     const { fn, calls } = fakeFetch([problem(503, 'seat-store-unavailable', { 'retry-after': '10' }), problem(503, 'seat-store-unavailable', { 'retry-after': '0' }), created()]);
     const client = createApiClient({ fetch: fn, baseUrls, random: () => 0 });
     // 타이머만 가짜로 둔다. 서명 계산은 진짜 비동기라 setImmediate로 끝나기를 기다린다
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const timers = vi.spyOn(globalThis, 'setTimeout');
     try {
+      // 바쁜 기계에서는 서명과 답 읽기가 늦으므로 횟수가 아니라 실제 시간으로 끊는다
       const tick = async (until: () => boolean) => {
-        for (let i = 0; i < 2_000 && !until(); i++) await new Promise((r) => setImmediate(r));
+        const giveUpAt = performance.now() + 5_000;
+        while (!until() && performance.now() < giveUpAt) await new Promise((r) => setImmediate(r));
       };
       let settled: unknown;
       void client.request(hold, { params: { eventId: 'e' }, body: { seatIds: ['A-1'] }, purchase: s }).then((v) => (settled = v), (e: unknown) => (settled = e));
       await tick(() => calls.length === 1);
-      // 답을 읽고 기다림에 들어갈 때까지(다시 보내기나 던지기가 바로 일어나면 여기서 드러난다)
-      let turns = 0;
-      await tick(() => ++turns > 50);
+      // 답을 읽고 10초 기다림을 걸 때까지. 걸리기 전에 시계를 돌리면 다시 보내기가 그만큼 늦어진다
+      const hasStartedWait = () => timers.mock.calls.some(([, ms]) => ms === 10_000);
+      await tick(() => hasStartedWait() || settled !== undefined);
+      expect(hasStartedWait()).toBe(true);
       vi.advanceTimersByTime(9_999);
-      turns = 0;
+      let turns = 0;
       await tick(() => ++turns > 50);
       expect(settled).toBeUndefined();
       expect(calls).toHaveLength(1);
@@ -127,6 +131,7 @@ describe('시도마다 서명 머리', () => {
       expect(calls[1]!.headers.get('idempotency-key')).toBe(calls[0]!.headers.get('idempotency-key'));
       expect(calls.map((c) => c.headers.get('x-purchase-seq'))).toEqual(['1', '2']);
     } finally {
+      timers.mockRestore();
       vi.useRealTimers();
     }
   });
