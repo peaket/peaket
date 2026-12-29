@@ -2,6 +2,7 @@
 // 실제 발송은 자격 증명이 없으면 조립되지 않고(가짜·파일 대역), 여기서는 HMAC 인증·국내 표기·알림톡 payload·결과 채널만 담당한다.
 // 정본: docs/features/notify.md §4.4·§4.8·§4.10.2·§10, docs/review/plans/F-06-9.md 1~3.
 import { createHmac, randomBytes } from 'node:crypto';
+import { solapiTemplateIdOf, type AlimtalkTemplateChooser, type ChosenAlimtalkTemplate } from '../domain/alimtalk-template.js';
 import { domesticPhoneOf, smsChannelOf } from '../domain/fan-notify.js';
 import { noResponseKindOf, SmsLocalRateLimited, SmsTransportError } from '../domain/fan-notify-ports.js';
 import type { SmsMessage, SmsSendResult, SmsTransport, TestRecipientAllowlist } from '../domain/fan-notify-ports.js';
@@ -24,6 +25,8 @@ export interface SolapiAlimtalkOptions {
   pfId: string;
   /** 예전 설정(KIND=ID)과 새 설정(KIND:LOCALE:VERSION=ID)을 모두 받는다 */
   templates: Readonly<Record<string, string>>;
+  /** 관제 장부를 보고 고른다(ADR-0394). 없으면 templates에서만 찾는다 */
+  chooser?: AlimtalkTemplateChooser;
 }
 
 interface SolapiOptions {
@@ -78,19 +81,6 @@ const retryAfterMsOf = (headers: Record<string, string> | undefined): number | u
   }
   return undefined;
 };
-
-/** 설정한 템플릿 ID를 고른다. `{kind}:{locale}:{version}` → `{kind}:{locale}` → `{kind}` 차례다 */
-export function solapiTemplateIdOf(templates: Readonly<Record<string, string>>, kind: string, locale?: string, version?: string): string | undefined {
-  if (locale && version) {
-    const exact = templates[`${kind}:${locale}:${version}`];
-    if (exact) return exact;
-  }
-  if (locale) {
-    const byLocale = templates[`${kind}:${locale}`];
-    if (byLocale) return byLocale;
-  }
-  return templates[kind];
-}
 
 /** 접수 응답에서 성공으로 볼 코드: 2000 정상 접수, 3000 이통사 접수, 4000 처리 완료. 나머지 2xxx(2230 잔액 부족 등)는 플랫폼 오류다(Solapi 상태 코드 표) */
 const ACCEPTED_CODES: ReadonlySet<string> = new Set(['2000', '3000', '4000']);
@@ -159,7 +149,8 @@ export class SolapiSmsTransport implements SmsTransport {
 
   async send(input: SmsMessage): Promise<SmsSendResult> {
     if (this.#limiter && !this.#limiter.take()) throw new SmsLocalRateLimited();
-    const templateId = this.#templateIdOf(input);
+    const template = await this.#templateOf(input);
+    const templateId = template?.templateId;
     const to = this.#recipientOf(input);
     if (templateId) await this.#assertOwnLinks(templateId);
     const message = this.#messageOf(input, to, templateId);
@@ -184,7 +175,7 @@ export class SolapiSmsTransport implements SmsTransport {
       } catch {
         throw new SmsTransportError('UNKNOWN', 'invalid-json', res.status);
       }
-      return resultOf(parsed, input, this.o.templateRejectCodes);
+      return { ...resultOf(parsed, input, this.o.templateRejectCodes), ...(template?.version ? { templateVersion: template.version } : {}) };
     } catch (e) {
       const err = e instanceof SmsTransportError ? e : new SmsTransportError(noResponseKindOf(e), e instanceof Error ? e.message : 'transport-error');
       const message = redactProviderText(err.message, [this.o.apiSecret, this.o.apiKey]);
@@ -193,12 +184,26 @@ export class SolapiSmsTransport implements SmsTransport {
     }
   }
 
-  /** 알림톡이면 템플릿 ID, 문자면 undefined. 알림톡인데 설정에 없으면 던진다 */
-  #templateIdOf(input: SmsMessage): string | undefined {
+  /** 알림톡이면 쓸 템플릿, 문자면 undefined. 알림톡인데 쓸 템플릿이 없으면 던진다 */
+  async #templateOf(input: SmsMessage): Promise<ChosenAlimtalkTemplate | undefined> {
     if (!input.kind || !this.o.alimtalk) return undefined;
-    const templateId = solapiTemplateIdOf(this.o.alimtalk.templates, input.kind, input.locale, input.templateVersion);
-    if (!templateId) throw new SmsTransportError('PERMANENT', `template-missing: ${input.kind}`, 400, undefined, 'template-missing');
-    return templateId;
+    const template = await this.#chooseTemplate(this.o.alimtalk, input.kind, input);
+    if (!template) throw new SmsTransportError('PERMANENT', `template-missing: ${input.kind}`, 400, undefined, 'template-missing');
+    return template;
+  }
+
+  async #chooseTemplate({ chooser, templates }: SolapiAlimtalkOptions, kind: string, input: SmsMessage): Promise<ChosenAlimtalkTemplate | undefined> {
+    if (chooser) {
+      return chooser.choose({
+        kind,
+        // 알림톡 문안은 한국어뿐이다(notify §4.12.2 C7)
+        locale: input.locale ?? 'ko',
+        ...(input.templateVersion ? { codeVersion: input.templateVersion } : {}),
+        ...(input.queuedAtMs !== undefined ? { queuedAtMs: input.queuedAtMs } : {}),
+      });
+    }
+    const templateId = solapiTemplateIdOf(templates, kind, input.locale, input.templateVersion);
+    return templateId ? { templateId } : undefined;
   }
 
   #recipientOf(input: SmsMessage): string {

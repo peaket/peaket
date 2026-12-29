@@ -16,4 +16,8 @@
   .tpl-diff.is-added {
     background: var(--success-subtle);
   }
+  .nt-dev > summary {
+    padding: 12px 16px;
+    cursor: pointer;
+  }
 }

@@ -5,18 +5,21 @@ import { ProblemError, uuidv7 } from '@peaket/platform';
 import {
   contentSha256Of,
   definitionMatches,
+  EMERGENCY_RETIRE_REASON,
   isValidKind,
   normalizeKind,
   normalizeTemplateText,
   notificationTemplateDetailView,
   notificationTemplateView,
   rejectReasonFromComments,
+  RETIRED_TEMPLATE_GRACE_MS,
   REVIEW_CHECK_IDS,
   statusForProvider,
   templateCodeOf,
   type NotificationTemplateActor,
   type NotificationTemplateDetailView,
   type NotificationTemplateEventRecord,
+  type NotificationTemplateMappingView,
   type NotificationTemplateRecord,
   type NotificationTemplateSummaryView,
   type NotificationEvent,
@@ -342,6 +345,19 @@ export class NotificationTemplates {
     return notificationTemplateView(next);
   }
 
+  /** 발송기가 쓸 템플릿 번호(ADR-0394 결정 2). 사용 중인 판과, 진행 중 작업이 쓸 내려온 지 24시간 안의 판이다 */
+  async mappings(): Promise<{ items: NotificationTemplateMappingView[]; managed: { kind: string; locale: NotificationLocale }[] }> {
+    const { templates, managed } = await this.d.store.sendable(this.d.clock.now() - RETIRED_TEMPLATE_GRACE_MS);
+    return {
+      items: templates.flatMap((t) =>
+        t.providerTemplateId === null || (t.status !== 'ACTIVE' && t.status !== 'RETIRED')
+          ? []
+          : [{ kind: t.kind, locale: t.locale, version: t.version, providerTemplateId: t.providerTemplateId, status: t.status, retiredAt: t.retiredAtMs === null ? null : new Date(t.retiredAtMs).toISOString() }],
+      ),
+      managed: [...managed],
+    };
+  }
+
   /**
    * 15분 [가정] 정합(ADR-0391 결정 7, notify §4.12.4). ACTIVE·SUBMITTED 판의 제공자 상태를 읽어
    * 밖에서 승인·반려된 것은 반영하고, ACTIVE가 정지·삭제됐으면 SUSPENDED와 SEV2를 남긴다.
@@ -500,7 +516,7 @@ export class NotificationTemplates {
 
       const now = this.d.clock.now();
       const next: NotificationTemplateRecord = { ...current, status: 'RETIRED', retiredAtMs: now };
-      const event = this.event(current, 'RETIRED', actor.accountId, input.emergency ? 'EMERGENCY' : 'SCHEDULED', reason, now);
+      const event = this.event(current, 'RETIRED', actor.accountId, input.emergency ? EMERGENCY_RETIRE_REASON : 'SCHEDULED', reason, now);
       if (!(await this.d.store.save(next, current.status, [event]))) throw invalidState();
       await this.d.audit.record({
         action: 'NOTIFICATION_TEMPLATE_RETIRED',

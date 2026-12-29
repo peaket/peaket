@@ -26,7 +26,7 @@ test('N-T37 ① 역할·기기별 단추: viewer·cs_agent는 읽기, operator�
   assert.equal(can('operator', 'desktop', 'submit').allowed, true);
   assert.equal(can('operator', 'desktop', 'refresh').allowed, true);
   assert.equal(can('operator', 'desktop', 'activate').allowed, false);
-  assert.match(can('operator', 'desktop', 'activate').reason, /commander/);
+  assert.match(can('operator', 'desktop', 'activate').reason, /총괄 책임자/);
   assert.equal(can('cs_lead', 'desktop', 'review').allowed, true);
   assert.equal(can('cs_lead', 'desktop', 'create').allowed, false);
   assert.equal(can('commander', 'tablet', 'activate').allowed, true);
@@ -37,7 +37,7 @@ test('N-T37 ① 역할·기기별 단추: viewer·cs_agent는 읽기, operator�
 test('N-T37 ② 초안·검토·폐기 입력 검사가 계약 한도를 지킨다', async () => {
   const { createIssue, reviewIssue, retireIssue } = await model();
   assert.equal(createIssue({ kind: 'BOOKING_CONFIRMED', locale: 'ko', version: '1' }), null);
-  assert.equal(createIssue({ kind: 'EVENT_CANCELLED', locale: 'zh', version: '2' }), null);
+  assert.equal(createIssue({ kind: 'EVENT_CANCELLATION_CONFIRMED', locale: 'zh', version: '2' }), null);
   assert.match(createIssue({ kind: '', locale: 'ko', version: '1' }), /종류/);
   assert.match(createIssue({ kind: '가'.repeat(1), locale: 'ko', version: '1' }), /영문/);
   assert.match(createIssue({ kind: 'BOOKING_CONFIRMED', locale: 'fr', version: '1' }), /언어/);
@@ -64,13 +64,13 @@ test('N-T37 ③ 서버 오류를 우리 글로 바꾸고 계약에 있는 401·4
   assert.match(notificationProblem({ status: 412 }), /먼저 바꿨/);
   assert.match(notificationProblem({ status: 422 }), /값을 확인/);
   assert.match(notificationProblem({ status: 428 }), /먼저/);
-  assert.match(notificationProblem({ status: 503 }), /제공자/);
-  assert.match(notificationProblem({ status: 409, type: 'notification-template-version-exists' }), /이미 있는 판/);
-  assert.match(notificationProblem({ status: 409, type: 'notification-template-review-required' }), /C1~C10/);
+  assert.match(notificationProblem({ status: 503 }), /카카오/);
+  assert.match(notificationProblem({ status: 409, type: 'notification-template-version-exists' }), /이미 있는 버전/);
+  assert.match(notificationProblem({ status: 409, type: 'notification-template-review-required' }), /검토 항목 10가지/);
   assert.match(notificationProblem({ status: 409, type: 'notification-template-hash-mismatch' }), /해시|문안/);
   assert.match(notificationProblem({ status: 403, type: 'notification-template-activation-forbidden' }), /같은 사람/);
   assert.match(notificationProblem({ status: 409, type: 'notification-template-invalid-state' }), /상태/);
-  assert.match(notificationProblem({ status: 503, type: 'notify-sender-unavailable' }), /제공자/);
+  assert.match(notificationProblem({ status: 503, type: 'notify-sender-unavailable' }), /카카오/);
   assert.match(notificationProblem({ status: 422, type: 'idempotency-key-reused' }), /요청 키/);
   assert.match(notificationProblem({ status: 0 }), /잠시 후|다시/);
 });
@@ -89,8 +89,8 @@ test('N-T37 ④ 본문 변수는 #{} 글자로 남기고, 다음 할 일·제출
   assert.deepEqual(splitVariables('변수 없음'), [{ text: '변수 없음', variable: false }]);
 
   assert.match(nextAction('DRAFT'), /내부 검토/);
-  assert.match(nextAction('READY'), /제출/);
-  assert.match(nextAction('APPROVED'), /활성/);
+  assert.match(nextAction('READY'), /심사 요청/);
+  assert.match(nextAction('APPROVED'), /사용 시작/);
   assert.match(nextAction('ACTIVE'), /운영/);
   assert.match(nextAction('SUSPENDED'), /문자 대체/);
   assert.equal(submitterOf({ events: [{ eventId: 'e', event: 'SUBMITTED', actorId: 'acc-1', createdAt: '2026-12-01T00:00:00Z' }] }), 'acc-1');

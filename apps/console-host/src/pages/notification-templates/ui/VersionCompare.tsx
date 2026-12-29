@@ -7,10 +7,10 @@ import { templateQuery } from '../model/template-queries';
 export function VersionCompare({ detail, previousId }: { detail: OpsNotificationTemplateDetail; previousId: string }) {
   const { data: previous, isError, refetch } = useQuery({ ...templateQuery(previousId) });
   if (!previous) {
-    if (!isError) return <p className="t-sm muted" role="status">앞 판을 불러오는 중…</p>;
+    if (!isError) return <p className="t-sm muted" role="status">앞 버전을 불러오는 중…</p>;
     return (
       <div className="row wrap" role="alert" style={{ gap: 8 }}>
-        <p className="t-sm">앞 판을 불러오지 못했습니다.</p>
+        <p className="t-sm">앞 버전을 불러오지 못했습니다.</p>
         <button className="btn btn-outline btn-sm" type="button" onClick={() => void refetch()}>
           다시 시도
         </button>

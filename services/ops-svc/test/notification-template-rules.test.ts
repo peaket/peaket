@@ -176,7 +176,7 @@ describe('SCR-073 코드 판의 버튼 주소', () => {
     const catalog = CodeNotificationTemplateCatalog.fromEnv({ PEAKET_PUBLIC_ORIGIN: 'https://www.peaket.site/' });
     const linksOf = (kind: string) => catalog.get(kind, 'ko', 1)!.buttons.map((b) => [b.linkMo, b.linkPc]);
     expect(linksOf('BOOKING_CONFIRMED')).toEqual([['https://www.peaket.site/my/tickets', 'https://www.peaket.site/my/tickets']]);
-    expect(linksOf('EVENT_CANCELLED')).toEqual([['https://www.peaket.site/my/orders', 'https://www.peaket.site/my/orders']]);
+    expect(linksOf('EVENT_CANCELLATION_CONFIRMED')).toEqual([['https://www.peaket.site/my/orders', 'https://www.peaket.site/my/orders']]);
     for (const bad of ['http://www.peaket.site', 'https://www.peaket.site/path', 'www.peaket.site']) {
       expect(() => CodeNotificationTemplateCatalog.fromEnv({ PEAKET_PUBLIC_ORIGIN: bad }), bad).toThrow(/PEAKET_PUBLIC_ORIGIN/);
     }

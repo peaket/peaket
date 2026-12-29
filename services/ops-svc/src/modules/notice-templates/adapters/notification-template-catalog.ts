@@ -1,6 +1,7 @@
 // 코드에 고정된 알림 문안 판(SCR-073, notify §4.12.1). 이 파일이 등록할 수 있는 판의 정본이다.
 // 문안 원문은 여기에만 있고, 장부(notification_template)는 등록 때 해시·스냅숏을 뜬다. 보낼 때 이 파일을 다시 읽지 않는다.
 // 새 판은 파일·코드 변경과 배포로만 더한다(화면에서 문안을 고치지 않는다).
+// 종류 이름은 core-svc 발송기의 FanNoticeKind와 같아야 한다. 다르면 활성해도 발송기가 찾지 못한다(ADR-0660).
 import { publicAddressFromEnv } from '@peaket/platform';
 import type { NotificationTemplateCatalog } from '../domain/notification-template-ports.js';
 import type { NotificationLocale, NotificationTemplateDefinition } from '../domain/notification-template.js';
@@ -116,7 +117,7 @@ function definitions(env: Env): NotificationTemplateDefinition[] {
   };
   for (const [version, entry] of Object.entries(TEXT.booking.ko) as [string, TextEntry][]) add('BOOKING_CONFIRMED', 'ko', Number(version.slice(1)), entry, bookingButtons, bookingCategory);
   for (const locale of ['en', 'ja', 'zh'] as const) add('BOOKING_CONFIRMED', locale, 1, TEXT.booking[locale].v1, bookingButtons, bookingCategory);
-  for (const locale of ['ko', 'en', 'ja', 'zh'] as const) add('EVENT_CANCELLED', locale, 1, TEXT.cancel[locale].v1, cancelButtons, null);
+  for (const locale of ['ko', 'en', 'ja', 'zh'] as const) add('EVENT_CANCELLATION_CONFIRMED', locale, 1, TEXT.cancel[locale].v1, cancelButtons, null);
   return out;
 }
 

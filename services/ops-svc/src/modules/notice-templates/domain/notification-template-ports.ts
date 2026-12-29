@@ -27,6 +27,12 @@ export interface NotificationTemplateRetireWrite {
   readonly event: NotificationTemplateEventRecord;
 }
 
+/** 발송기에 내줄 판과, 장부가 맡은 (kind, locale). 한 번이라도 활성한 적이 있으면 장부가 맡은 것이다(ADR-0660) */
+export interface SendableNotificationTemplates {
+  readonly templates: readonly NotificationTemplateRecord[];
+  readonly managed: readonly { readonly kind: string; readonly locale: NotificationLocale }[];
+}
+
 export interface NotificationTemplateStore {
   /** 같은 (kind, locale, version)이 있으면 NotificationTemplateExistsError를 던진다 */
   insert(record: NotificationTemplateRecord, event: NotificationTemplateEventRecord): Promise<void>;
@@ -40,6 +46,8 @@ export interface NotificationTemplateStore {
   /** 기대 상태일 때만 저장한다. 사건 기록은 같은 트랜잭션에 넣는다 */
   save(next: NotificationTemplateRecord, expectedStatus: NotificationStatus, events: readonly NotificationTemplateEventRecord[], retire?: NotificationTemplateRetireWrite): Promise<boolean>;
   eventsOf(templateId: string): Promise<readonly NotificationTemplateEventRecord[]>;
+  /** 제공자 번호가 있는 ACTIVE와 retiredAfterMs 뒤에 내려온 RETIRED. 긴급 중지(사유 코드 EMERGENCY)로 내린 판은 뺀다 */
+  sendable(retiredAfterMs: number): Promise<SendableNotificationTemplates>;
 }
 
 /** 같은 (kind, locale, version)이 이미 있다(새 키로 만든 요청). 응용이 409 notification-template-version-exists로 바꾼다 */

@@ -3,12 +3,14 @@
 // 실운영 밖에서 실제 제공자(ses·solapi)를 쓰면 PEAKET_NOTIFY_TEST_ALLOWLIST가 그 채널을 덮어야 한다(ADR-0420 결정 1).
 import { createECDH, createHash, createPrivateKey, createPublicKey } from 'node:crypto';
 import { PRODUCTION_PEAKET_ENVS, createExternalHttpClient, isPlaceholderHost, isProductionLikeEnv, needsRealAddress, publicAddressFromEnv } from '@peaket/platform';
+import type { AlimtalkTemplateChooser } from '../domain/alimtalk-template.js';
 import { domesticPhoneOf } from '../domain/fan-notify.js';
 import type { MailTransport, SmsTransport, TestRecipientAllowlist, VapidConfig } from '../domain/fan-notify-ports.js';
 import type { NotifyProviderAccount } from '../domain/notify-usage.js';
 import { FakeMailTransport, FakeSmsTransport } from './fake-transports.js';
 import { FileMailTransport, NOTIFY_MAIL_DIR_ENV } from './file-mail-transport.js';
 import { FileSmsTransport, NOTIFY_SMS_DIR_ENV } from './file-sms-transport.js';
+import { templateLedgerEndpointFromEnv } from './http-template-ledger.js';
 import { SesMailTransport } from './ses-mail-transport.js';
 import { SolapiSmsTransport } from './solapi-sms-transport.js';
 import { TemplateLinkCheck } from './template-link-check.js';
@@ -289,7 +291,10 @@ function alimtalkConfigFromEnv(env: Record<string, string | undefined>, provider
     ...parseTemplates(text(env, ALIMTALK_TEMPLATES_ENV), ALIMTALK_TEMPLATES_ENV),
     ...parseTemplates(text(env, SOLAPI_TEMPLATE_IDS_ENV), SOLAPI_TEMPLATE_IDS_ENV),
   };
-  if (Object.keys(templates).length === 0) throw new Error(`${ALIMTALK_TEMPLATES_ENV} 또는 ${SOLAPI_TEMPLATE_IDS_ENV}(알림톡 템플릿)가 없다`);
+  // 관제 장부에서 번호를 읽을 수 있으면 설정은 비상 기본값이라 없어도 된다(ADR-0394 결정 3)
+  if (Object.keys(templates).length === 0 && !templateLedgerEndpointFromEnv(env)) {
+    throw new Error(`${ALIMTALK_TEMPLATES_ENV} 또는 ${SOLAPI_TEMPLATE_IDS_ENV}(알림톡 템플릿)가 없다. 관제 장부에서 읽으려면 PEAKET_OPS_HTTP_URL과 PEAKET_INTERNAL_TOKEN이 필요하다`);
+  }
   return { pfId, templates };
 }
 
@@ -377,10 +382,13 @@ const solapiFetch = async (url: string, init: { method: 'POST'; headers: Record<
   return { status: res.status, headers: Object.fromEntries(res.headers.entries()), text: () => res.text() };
 };
 
-export function smsTransportFromEnv(
-  env: Record<string, string | undefined>,
-  deps: { clock?: () => number } = {},
-): SmsTransport | null {
+export interface SmsTransportDeps {
+  readonly clock?: () => number;
+  /** 알림톡 템플릿을 관제 장부에서 고른다(ADR-0394). 없으면 서버 설정의 번호만 쓴다 */
+  readonly templateChooser?: AlimtalkTemplateChooser;
+}
+
+export function smsTransportFromEnv(env: Record<string, string | undefined>, deps: SmsTransportDeps = {}): SmsTransport | null {
   const c = smsProviderConfigFromEnv(env);
   if (c.kind === 'unset' || c.kind === 'off') return null;
   if (c.kind === 'file') return new FileSmsTransport(c.dir);
@@ -397,7 +405,7 @@ export function smsTransportFromEnv(
     ratePerSec: c.ratePerSec,
     fetch: solapiFetch,
     ...(allowlist ? { testAllowlist: allowlist } : {}),
-    ...(c.alimtalk ? { alimtalk: c.alimtalk } : {}),
+    ...(c.alimtalk ? { alimtalk: { ...c.alimtalk, ...(deps.templateChooser ? { chooser: deps.templateChooser } : {}) } } : {}),
     ...(templateRejectCodes.size > 0 ? { templateRejectCodes } : {}),
     // 시험은 지역 HTTP 서버만 가리킨다. 운영에서는 무시해 다른 주소로 보내지 않는다
     ...(endpoint !== '' ? { endpoint } : {}),

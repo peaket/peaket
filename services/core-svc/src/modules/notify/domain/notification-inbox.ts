@@ -1,7 +1,7 @@
 // 알림함(인앱 알림 이력) 도메인(FR-053, SCR-072, docs/features/notify.md §4.11, ADR-0390).
 // 저장하는 것은 논리 알림 하나와 문구 변수뿐이다. 제목·본문은 읽을 때 코드 문안으로 그리고,
 // 응답에는 주소·전화번호·본문 원문을 싣지 않는다.
-import { FAN_NOTICE_KINDS, isSmsFallbackJob, messageOf, type FanNoticeKind, type Vars } from './fan-notify.js';
+import { FAN_NOTICE_KINDS, isAlimtalkSmsFallbackJob, isSmsFallbackJob, messageOf, type FanNoticeKind, type Vars } from './fan-notify.js';
 import type { NotificationJob } from './fan-notify-records.js';
 
 export const NOTIFICATION_INBOX_CATEGORIES = [
@@ -272,7 +272,7 @@ export function notificationInboxLogicalKeyFromDedupKey(dedupKey: string): strin
  * 행을 만드는 즉시 알림은 기본값(작업의 적재 시각)을 쓴다(notify §4.11, F-06-1-D4).
  */
 export function notificationInboxRecordForJob(job: NotificationJob, id: string, createdAt: Date = job.createdAt): NotificationInboxRecord | null {
-  if (isSmsFallbackJob(job.dedupKey) || SKIP_INBOX_KINDS.has(job.kind)) return null;
+  if (isSmsFallbackJob(job.dedupKey) || isAlimtalkSmsFallbackJob(job.dedupKey) || SKIP_INBOX_KINDS.has(job.kind)) return null;
   return {
     id,
     accountId: job.accountId,

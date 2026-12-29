@@ -1,14 +1,16 @@
 // 메모리 알림 템플릿 저장소(SCR-073). 단위 시험과 local 메모리 조립이 쓴다.
 // 판은 (kind, locale, version)이 유일하고, 상태 전이는 기대 상태가 같을 때만 저장한다.
-import type {
-  NotificationTemplateEventRecord,
-  NotificationTemplateRecord,
+import {
+  EMERGENCY_RETIRE_REASON,
+  type NotificationTemplateEventRecord,
+  type NotificationTemplateRecord,
 } from '../domain/notification-template.js';
 import {
   NotificationTemplateExistsError,
   type NotificationTemplateListQuery,
   type NotificationTemplateRetireWrite,
   type NotificationTemplateStore,
+  type SendableNotificationTemplates,
 } from '../domain/notification-template-ports.js';
 
 const copy = (r: NotificationTemplateRecord): NotificationTemplateRecord => structuredClone(r);
@@ -84,5 +86,15 @@ export class MemoryNotificationTemplateStore implements NotificationTemplateStor
 
   async eventsOf(templateId: string): Promise<readonly NotificationTemplateEventRecord[]> {
     return [...(this.events.get(templateId) ?? [])].map(eventCopy);
+  }
+
+  async sendable(retiredAfterMs: number): Promise<SendableNotificationTemplates> {
+    const rows = [...this.templates.values()];
+    const stopped = (id: string) => (this.events.get(id) ?? []).some((e) => e.event === 'RETIRED' && e.reasonCode === EMERGENCY_RETIRE_REASON);
+    const templates = rows.filter(
+      (r) => r.providerTemplateId !== null && (r.status === 'ACTIVE' || (r.status === 'RETIRED' && r.retiredAtMs !== null && r.retiredAtMs > retiredAfterMs && !stopped(r.id))),
+    );
+    const managed = new Map(rows.filter((r) => r.activatedAtMs !== null).map((r) => [`${r.kind}|${r.locale}`, { kind: r.kind, locale: r.locale }]));
+    return { templates: templates.map(copy), managed: [...managed.values()] };
   }
 }

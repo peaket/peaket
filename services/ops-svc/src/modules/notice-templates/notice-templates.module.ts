@@ -1,7 +1,7 @@
 // 대기실 공지 템플릿 모듈 조립(F-03-5 OPS-410). 메모리(단위·local)와 Drizzle(운영) 저장소를 고른다.
 // 감사·재인증 확인기·현재 사용 여부는 AppModule이 넘기고, 없으면 닫힌 기본값을 쓴다.
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
-import { type Clock, CLOCK, type Database } from '@peaket/platform';
+import { type Clock, CLOCK, type Database, INTERNAL_TOKEN, InternalTokenGuard } from '@peaket/platform';
 import type { OpsAlertStore } from '../alerts/index.js';
 import { NoopNoticeTemplateAudit, UnavailableNoticeReauth } from './adapters/defaults.js';
 import { DrizzleNoticeTemplateStore } from './adapters/db/drizzle-notice-template-store.js';
@@ -19,6 +19,7 @@ import type { NotificationTemplateDeps, NotificationTemplateProvider, Notificati
 import type { NoticeTemplateAudit, NoticeTemplateReauth, NoticeTemplateStore, NoticeTemplateUsage } from './domain/ports.js';
 
 import { NoticeTemplatesController } from './inbound/notice-templates.controller.js';
+import { InternalNotificationTemplateMappingsController } from './inbound/internal-notification-template-mappings.controller.js';
 import { NotificationTemplatesController } from './inbound/notification-templates.controller.js';
 
 export const NOTICE_TEMPLATE_STORE = Symbol('peaket.ops.notice-template-store');
@@ -70,6 +71,8 @@ export class NoticeTemplatesModule {
       ...(o.signals ? { signals: o.signals } : {}),
     };
     const providers: Provider[] = [
+      { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
+      InternalTokenGuard,
       { provide: NOTICE_TEMPLATE_STORE, useValue: store },
       { provide: NOTICE_TEMPLATE_AUDIT, useValue: audit },
       { provide: NOTICE_TEMPLATE_REAUTH, useValue: reauth },
@@ -85,6 +88,6 @@ export class NoticeTemplatesModule {
         inject: [CLOCK],
       },
     ];
-    return { module: NoticeTemplatesModule, controllers: [NoticeTemplatesController, NotificationTemplatesController], providers, exports: [NotificationTemplates] };
+    return { module: NoticeTemplatesModule, controllers: [NoticeTemplatesController, NotificationTemplatesController, InternalNotificationTemplateMappingsController], providers, exports: [NotificationTemplates] };
   }
 }

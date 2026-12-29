@@ -37,7 +37,7 @@ const row = (over: Partial<OpsNotificationTemplate> = {}): OpsNotificationTempla
 export const PREVIEW_ROWS: OpsNotificationTemplate[] = [
   row(),
   row({ templateId: '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e02', version: 1, status: 'RETIRED', active: false, activatedAt: '2026-11-20T00:00:00.000Z', retiredAt: '2026-11-26T01:00:00.000Z' }),
-  row({ templateId: '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e03', kind: 'EVENT_CANCELLED', version: 1, status: 'IN_REVIEW', active: false, provider: null, providerTemplateId: null, providerStatus: null, reviewChecklistVersion: null, submittedAt: null, providerDecidedAt: null, activatedAt: null }),
+  row({ templateId: '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e03', kind: 'EVENT_CANCELLATION_CONFIRMED', version: 1, status: 'IN_REVIEW', active: false, provider: null, providerTemplateId: null, providerStatus: null, reviewChecklistVersion: null, submittedAt: null, providerDecidedAt: null, activatedAt: null }),
   row({ templateId: '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e04', locale: 'en', version: 1, status: 'SUBMITTED', active: false, providerStatus: 'INSPECTING', activatedAt: null }),
 ];
 

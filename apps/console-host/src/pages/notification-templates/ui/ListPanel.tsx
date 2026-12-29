@@ -5,6 +5,7 @@ import {
   groupsWithoutActive,
   KIND_LABEL,
   kindLabel,
+  kindWhen,
   LOCALES,
   LOCALE_LABEL,
   nextAction,
@@ -62,7 +63,7 @@ export function ListPanel({ role, layout, items, known = true, hasMore = false, 
           알림 템플릿
         </h2>
         <span className="badge">{countText(known, items.length, '개')}</span>
-        <span className="actions">{createButton('새 판 등록')}</span>
+        <span className="actions">{createButton('새 버전 등록')}</span>
       </div>
       <div className="widget-body" style={{ gap: 12 }}>
         {!create.allowed ? (
@@ -74,7 +75,7 @@ export function ListPanel({ role, layout, items, known = true, hasMore = false, 
         {inactive.length > 0 ? (
           <div className="banner banner-warning" role="note">
             <div className="banner-body">
-              <span className="banner-title">활성 판이 없어 알림톡을 보내지 못합니다. 문자 대체로 보냅니다</span>
+              <span className="banner-title">아직 사용 중인 버전이 없는 알림입니다. 심사를 끝내고 사용을 시작해 주세요</span>
               {inactive.join(', ')}
             </div>
           </div>
@@ -82,7 +83,7 @@ export function ListPanel({ role, layout, items, known = true, hasMore = false, 
         {!known ? <p className="t-sm muted">알림 템플릿 목록을 아직 받지 못했습니다.</p> : null}
         {isEmpty && isFiltered ? (
           <div className="state" role="status" style={{ padding: 32 }}>
-            <p className="t-sm muted">이 조건에 맞는 판이 없습니다.</p>
+            <p className="t-sm muted">이 조건에 맞는 버전이 없습니다.</p>
             <button className="btn btn-outline btn-sm" type="button" onClick={() => onFilters(NO_FILTERS)}>
               거르기 지우기
             </button>
@@ -91,12 +92,12 @@ export function ListPanel({ role, layout, items, known = true, hasMore = false, 
         {isEmpty && !isFiltered ? (
           <div className="state" role="status" style={{ padding: 32 }}>
             <p className="t-sm muted">아직 등록한 알림 템플릿이 없습니다.</p>
-            {createButton('코드에 있는 첫 판 등록')}
+            {createButton('코드에 있는 첫 버전 등록')}
           </div>
         ) : null}
         {items.length > 0 ? <Templates items={items} onOpen={onOpen} /> : null}
         {hasMore ? <p className="t-xs muted">최근에 등록한 {items.length}개만 보입니다. 종류나 언어로 좁혀 주세요.</p> : null}
-        <p className="hint">문안은 코드에 고정합니다. 이 화면은 코드에 있는 판을 장부에 올리고 심사·활성 상태만 관리합니다.</p>
+        <p className="hint">문구는 여기서 고치지 않습니다. 개발자가 새 버전을 배포하면 [새 버전 등록]으로 심사를 시작합니다.</p>
       </div>
     </section>
   );
@@ -148,12 +149,12 @@ function Templates({ items, onOpen }: Pick<ListPanelProps, 'items' | 'onOpen'>) 
   return (
     <div className="table-wrap table-scroll">
       <table className="table dense">
-        <caption className="sr-only">알림 템플릿 판 {items.length}개</caption>
+        <caption className="sr-only">알림 템플릿 버전 {items.length}개</caption>
         <thead>
           <tr>
-            <th scope="col">종류·언어·판</th>
+            <th scope="col">종류·언어·버전</th>
             <th scope="col">상태</th>
-            <th scope="col">제공자</th>
+            <th scope="col">카카오</th>
             <th scope="col">검토 기간</th>
             <th scope="col">다음 할 일</th>
             <th scope="col">
@@ -167,11 +168,11 @@ function Templates({ items, onOpen }: Pick<ListPanelProps, 'items' | 'onOpen'>) 
               <td>
                 <strong className="fw-b">{templateTitle(row)}</strong>
                 <span className="t-xs muted" style={{ display: 'block' }}>
-                  {row.templateCode}
+                  {kindWhen(row.kind)}
                 </span>
               </td>
               <td>
-                <span className={`badge ${row.active ? STATUS_TONE.ACTIVE : STATUS_TONE[row.status]}`}>{row.active ? '지금 판' : STATUS_LABEL[row.status]}</span>
+                <span className={`badge ${row.active ? STATUS_TONE.ACTIVE : STATUS_TONE[row.status]}`}>{row.active ? '사용 중' : STATUS_LABEL[row.status]}</span>
                 {row.status === 'SUSPENDED' ? (
                   <span className="t-xs muted" style={{ display: 'block' }}>
                     문자 대체로 발송 중

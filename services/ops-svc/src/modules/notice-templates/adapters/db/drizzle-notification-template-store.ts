@@ -1,17 +1,19 @@
 ﻿// 운영 알림 템플릿 저장소(SCR-073, ops 00NN, docs/data.md notification_template·notification_template_event).
 // 목록은 (created_at, id) 키셋으로 읽고, 상태 전이는 기대 상태 조건부 갱신이며 사건은 같은 트랜잭션에 넣는다.
 import type { Database } from '@peaket/platform';
-import { and, desc, eq, lt, or, type SQL } from 'drizzle-orm';
-import type {
-  NotificationTemplateEventRecord,
-  NotificationTemplateRecord,
-  NotificationStatus,
+import { and, desc, eq, gt, isNotNull, lt, notExists, or, type SQL } from 'drizzle-orm';
+import {
+  EMERGENCY_RETIRE_REASON,
+  type NotificationTemplateEventRecord,
+  type NotificationTemplateRecord,
+  type NotificationStatus,
 } from '../../domain/notification-template.js';
 import {
   NotificationTemplateExistsError,
   type NotificationTemplateListQuery,
   type NotificationTemplateRetireWrite,
   type NotificationTemplateStore,
+  type SendableNotificationTemplates,
 } from '../../domain/notification-template-ports.js';
 import { notificationTemplate, notificationTemplateEvent } from './schema.js';
 
@@ -255,5 +257,29 @@ export class DrizzleNotificationTemplateStore implements NotificationTemplateSto
       .where(eq(notificationTemplateEvent.templateId, templateId))
       .orderBy(notificationTemplateEvent.seq);
     return rows.map(eventOf);
+  }
+
+  async sendable(retiredAfterMs: number): Promise<SendableNotificationTemplates> {
+    const { db } = this.database;
+    const emergencyStop = db
+      .select({ id: notificationTemplateEvent.id })
+      .from(notificationTemplateEvent)
+      .where(
+        and(
+          eq(notificationTemplateEvent.templateId, notificationTemplate.id),
+          eq(notificationTemplateEvent.event, 'RETIRED'),
+          eq(notificationTemplateEvent.reasonCode, EMERGENCY_RETIRE_REASON),
+        ),
+      );
+    const inGrace = and(eq(notificationTemplate.status, 'RETIRED'), gt(notificationTemplate.retiredAt, new Date(retiredAfterMs)), notExists(emergencyStop));
+    const rows = await db
+      .select()
+      .from(notificationTemplate)
+      .where(and(isNotNull(notificationTemplate.providerTemplateId), or(eq(notificationTemplate.status, 'ACTIVE'), inGrace)));
+    const managed = await db
+      .selectDistinct({ kind: notificationTemplate.kind, locale: notificationTemplate.locale })
+      .from(notificationTemplate)
+      .where(isNotNull(notificationTemplate.activatedAt));
+    return { templates: rows.map(recordOf), managed: managed.map((m) => ({ kind: m.kind, locale: m.locale as NotificationTemplateRecord['locale'] })) };
   }
 }

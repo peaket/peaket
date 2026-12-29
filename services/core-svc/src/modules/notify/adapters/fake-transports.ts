@@ -50,8 +50,9 @@ export const unavailablePush: PushTransport = {
   },
 };
 
-/** 설정이 없을 때: 보내지 않고 영구 실패로 남긴다(운영 문자 대행 계약 전) */
+/** 설정이 없을 때(운영 문자 대행 계약 전). 알림톡 작업은 워커가 건너뛰고, 문자 작업은 보내지 않고 실패로 남긴다 */
 export const unavailableSms: SmsTransport = {
+  unavailable: true,
   send: async () => {
     throw new Error('문자 대행이 조립되지 않았습니다');
   },

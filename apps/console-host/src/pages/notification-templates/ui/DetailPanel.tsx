@@ -6,6 +6,8 @@ import { loginHref } from '@/shared/lib/login-document';
 import {
   CHECK_IDS,
   CHECK_LABEL,
+  CHECK_QUESTION,
+  kindWhen,
   EMPHASIZE_LABEL,
   EVENT_LABEL,
   MESSAGE_TYPE_LABEL,
@@ -89,8 +91,10 @@ export function DetailPanel({
         </button>
         <h1 className="t-xl" style={{ margin: 0 }}>{templateTitle(detail)}</h1>
         <span className={`badge ${STATUS_TONE[detail.status]}`}>{STATUS_LABEL[detail.status]}</span>
-        {detail.providerStatus && detail.providerStatus !== detail.status ? <span className="badge badge-outline">제공자 {providerStatusLabel(detail.providerStatus)}</span> : null}
+        {detail.providerStatus && detail.providerStatus !== detail.status ? <span className="badge badge-outline">카카오 {providerStatusLabel(detail.providerStatus)}</span> : null}
       </div>
+
+      <p className="t-sm muted">{kindWhen(detail.kind)} 갑니다.</p>
 
       {problem ? (
         <div className="banner banner-warning desk-notice" role="alert">
@@ -101,12 +105,12 @@ export function DetailPanel({
       ) : null}
       {detail.status === 'SUSPENDED' ? (
         <div className="banner banner-warning" role="alert">
-          제공자가 이 판을 정지했습니다. 알림톡을 멈추고 문자 대체로 보냅니다.
+          카카오가 이 버전을 정지했습니다. 알림톡을 멈추고 문자 대체로 보냅니다.
         </div>
       ) : null}
       {detail.providerStatus === 'UNKNOWN' ? (
         <div className="banner banner-warning" role="note">
-          <div className="banner-body">제공자 상태를 확인하지 못했습니다. 제출 결과는 모를 수 있습니다. 같은 템플릿 코드로 다시 확인합니다.</div>
+          <div className="banner-body">카카오 상태를 확인하지 못했습니다. 제출 결과는 모를 수 있습니다. 같은 템플릿 코드로 다시 확인합니다.</div>
           <button
             className="btn btn-outline btn-sm"
             type="button"
@@ -161,9 +165,9 @@ export function DetailPanel({
           <section className="widget" aria-labelledby="nt-checks-h">
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="nt-checks-h">
-                내부 검토 항목(C1~C10)
+                내부 검토 항목
               </h2>
-              <span className="t-xs muted">{detail.reviewChecklistVersion ? `검토 항목 판 ${detail.reviewChecklistVersion}` : '아직 검토 전'}</span>
+              <span className="t-xs muted">{detail.reviewChecklistVersion ? `검토 항목 버전 ${detail.reviewChecklistVersion}` : '아직 검토 전'}</span>
             </div>
             <div className="widget-body" style={{ padding: 16 }}>
               <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 6 }}>
@@ -171,34 +175,30 @@ export function DetailPanel({
                   <li key={id} className="row" style={{ gap: 8 }}>
                     <span aria-hidden="true">{detail.checks.includes(id) ? '✓' : '—'}</span>
                     <span className="t-sm">
-                      <strong>{id}</strong> {CHECK_LABEL[id]}
+                      <strong>{CHECK_LABEL[id]}</strong> {CHECK_QUESTION[id]}
                     </span>
                     <span className="sr-only">{detail.checks.includes(id) ? '확인함' : '확인하지 않음'}</span>
                   </li>
                 ))}
               </ul>
-              {detail.checks.length === 0 ? <p className="hint">내부 검토 승인 전입니다. cs_lead가 C1~C10을 모두 확인해야 승인할 수 있습니다.</p> : null}
+              {detail.checks.length === 0 ? <p className="hint">내부 검토 승인 전입니다. CS 책임자가 검토 항목 10가지를 모두 확인해야 승인할 수 있습니다.</p> : null}
             </div>
           </section>
 
           <section className="widget" aria-labelledby="nt-compare-h">
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="nt-compare-h">
-                이전 판과 비교
+                이전 버전과 비교
               </h2>
             </div>
             <div className="widget-body" style={{ padding: 16 }}>
-              {detail.previousTemplateId ? <VersionCompare detail={detail} previousId={detail.previousTemplateId} /> : <p className="t-sm muted">이 종류와 언어의 첫 판입니다.</p>}
+              {detail.previousTemplateId ? <VersionCompare detail={detail} previousId={detail.previousTemplateId} /> : <p className="t-sm muted">이 종류와 언어의 첫 버전입니다.</p>}
             </div>
           </section>
 
-          <section className="widget" aria-labelledby="nt-meta-h">
-            <div className="widget-head">
-              <h2 className="t-sm fw-b" id="nt-meta-h">
-                해시·판 정보
-              </h2>
-            </div>
-            <div className="widget-body" style={{ padding: 16 }}>
+          <details className="widget nt-dev">
+            <summary className="t-sm fw-b">개발 정보(문의할 때만 필요합니다)</summary>
+            <div style={{ padding: 16 }}>
               <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '6px 16px', margin: 0 }}>
                 <dt className="t-xs muted">템플릿 코드</dt>
                 <dd className="t-sm" style={{ margin: 0 }}>
@@ -208,7 +208,7 @@ export function DetailPanel({
                 <dd className="t-sm" style={{ margin: 0 }} title={detail.contentSha256}>
                   {shortHash(detail.contentSha256)}
                 </dd>
-                <dt className="t-xs muted">코드 판(git)</dt>
+                <dt className="t-xs muted">코드 버전(git)</dt>
                 <dd className="t-sm" style={{ margin: 0 }}>
                   {detail.gitSha}
                 </dd>
@@ -216,7 +216,7 @@ export function DetailPanel({
                 <dd className="t-sm" style={{ margin: 0 }}>
                   카테고리 {detail.categoryCode ?? '없음'} · {MESSAGE_TYPE_LABEL[detail.messageType ?? ''] ?? '확인 필요'} · {EMPHASIZE_LABEL[detail.emphasizeType ?? ''] ?? '확인 필요'}
                 </dd>
-                <dt className="t-xs muted">제공자</dt>
+                <dt className="t-xs muted">카카오</dt>
                 <dd className="t-sm" style={{ margin: 0 }}>
                   {detail.provider === 'SOLAPI' ? '솔라피' : detail.provider ? '확인 필요' : '제출 전'} {detail.providerTemplateId ? `· ${detail.providerTemplateId}` : ''}
                 </dd>
@@ -226,7 +226,7 @@ export function DetailPanel({
                 </dd>
               </dl>
             </div>
-          </section>
+          </details>
         </div>
 
         <div className="span-4 col" style={{ gap: 16 }}>
@@ -257,7 +257,7 @@ export function DetailPanel({
                   {canReview.reason}
                 </p>
               ) : null}
-              {sameSubmitter && showActivate ? <p className="hint">제출한 사람과 같은 사람은 활성할 수 없습니다. 다른 commander에게 요청하세요.</p> : null}
+              {sameSubmitter && showActivate ? <p className="hint">제출한 사람과 같은 사람은 사용을 시작할 수 없습니다. 다른 총괄 책임자에게 요청하세요.</p> : null}
               {showActivate ? (
                 <button
                   className="btn btn-primary"
@@ -268,12 +268,12 @@ export function DetailPanel({
                     if (canActivate.allowed && !sameSubmitter && !busy) onActivate();
                   }}
                 >
-                  활성
+                  사용 시작
                 </button>
               ) : null}
               {showActivate && (!canActivate.allowed || sameSubmitter) ? (
                 <p className="t-xs muted" id="nt-activate-why">
-                  {sameSubmitter ? '제출자와 다른 commander가 활성해야 합니다' : canActivate.reason}
+                  {sameSubmitter ? '제출자와 다른 총괄 책임자가 사용을 시작해야 합니다' : canActivate.reason}
                 </p>
               ) : null}
               {showSubmit ? (
@@ -286,7 +286,7 @@ export function DetailPanel({
                     if (canSubmit.allowed && !busy) onSubmit();
                   }}
                 >
-                  제공자에 제출
+                  카카오에 심사 요청
                 </button>
               ) : null}
               {showSubmit && !canSubmit.allowed ? (
@@ -306,7 +306,7 @@ export function DetailPanel({
                   상태 새로 고침
                 </button>
               ) : null}
-              {showRefresh && !canRefresh.allowed ? <p className="t-xs muted">상태 새로 고침은 operator·commander가 합니다.</p> : null}
+              {showRefresh && !canRefresh.allowed ? <p className="t-xs muted">상태 새로 고침은 운영자·총괄 책임자가 합니다.</p> : null}
               {showRetire ? (
                 <button
                   className="btn btn-danger"
@@ -321,14 +321,14 @@ export function DetailPanel({
               ) : null}
               {showRetire && !canRetire.allowed ? <p className="t-xs muted">{canRetire.reason}</p> : null}
               {!anyAction ? <p className="t-xs muted">지금 이 판에서 할 수 있는 일이 없습니다.</p> : null}
-              {showActivate ? <p className="t-xs muted">활성하면 새 작업부터 이 판으로 갑니다. 진행 중인 작업은 24시간 동안 옛 판으로 갑니다.</p> : null}
+              {showActivate ? <p className="t-xs muted">사용을 시작하면 지금 쓰는 버전은 지난 버전이 됩니다.</p> : null}
             </div>
           </section>
 
           <section className="widget" aria-labelledby="nt-events-h">
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="nt-events-h">
-                제공자 시간선
+                지금까지 한 일
               </h2>
             </div>
             <div className="widget-body" style={{ padding: 16 }}>

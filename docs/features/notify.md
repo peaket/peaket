@@ -261,7 +261,7 @@ stateDiagram-v2
 - 업체는 정했다(2026-11-26, ADR-0387): 이메일 Amazon SES(서울), 알림톡·문자 Solapi, 웹 푸시 브라우저 푸시 서비스+VAPID. 계정·계약·키·발신 도메인/번호·카카오 채널·템플릿 심사는 구현 전에 끝낸다. 그 전에는 local·ci 파일 대역과 fake 전송기로 시험한다(§4.6).
 - 실제 발송 자격 증명은 Secrets Manager의 'Amazon SES 발송 권한'(EKS Pod Identity 역할, 정적 키 없음)과 'Solapi API 키·웹훅 비밀' 두 행에 둔다(docs/security/secrets-and-keys.md).
 
-- **F-06-6 동결 로컬 구현(2026-11-28)**: 문자 운영 어댑터 `SolapiSmsTransport`를 넣었다. HMAC 인증, 발신번호(숫자만), 문자 본문, 알림톡 `pfId`·템플릿 ID·허용 변수 payload, `Retry-After`, 초당 한도를 담당한다. staging·prod는 `PEAKET_NOTIFY_SMS_PROVIDER`·`PEAKET_NOTIFY_ALIMTALK_PROVIDER`를 `solapi` 또는 `off`로 명시해야 하고, `solapi`면 `PEAKET_SOLAPI_API_KEY`·`PEAKET_SOLAPI_API_SECRET`·`PEAKET_SOLAPI_SENDER_NUMBER`·`PEAKET_NOTIFY_SMS_RATE_PER_SEC`·`PEAKET_NOTIFY_SMS_WEBHOOK_SECRET`, 알림톡이면 `PEAKET_SOLAPI_ALIMTALK_PF_ID`·`PEAKET_NOTIFY_ALIMTALK_TEMPLATES`가 필수다. **알림톡 worker 연결은 템플릿 심사 전이라 미실행**이고, 문자(SMS)만 worker에 연결한다. 실제 Solapi 계정·발신번호 등록·채널·템플릿은 소유자 몫이라 발송은 **미실행**이다.
+- **F-06-6 동결 로컬 구현(2026-11-28)**: 문자 운영 어댑터 `SolapiSmsTransport`를 넣었다. HMAC 인증, 발신번호(숫자만), 문자 본문, 알림톡 `pfId`·템플릿 ID·허용 변수 payload, `Retry-After`, 초당 한도를 담당한다. staging·prod는 `PEAKET_NOTIFY_SMS_PROVIDER`·`PEAKET_NOTIFY_ALIMTALK_PROVIDER`를 `solapi` 또는 `off`로 명시해야 하고, `solapi`면 `PEAKET_SOLAPI_API_KEY`·`PEAKET_SOLAPI_API_SECRET`·`PEAKET_SOLAPI_SENDER_NUMBER`·`PEAKET_NOTIFY_SMS_RATE_PER_SEC`·`PEAKET_NOTIFY_SMS_WEBHOOK_SECRET`, 알림톡이면 `PEAKET_SOLAPI_ALIMTALK_PF_ID`·`PEAKET_NOTIFY_ALIMTALK_TEMPLATES`가 필수다. 2026-12-30부터 관제 장부를 읽을 `PEAKET_OPS_HTTP_URL`·`PEAKET_INTERNAL_TOKEN`이 있으면 템플릿 번호 설정은 없어도 된다(ADR-0660). **알림톡 worker 연결은 템플릿 심사 전이라 미실행**이고, 문자(SMS)만 worker에 연결한다. 실제 Solapi 계정·발신번호 등록·채널·템플릿은 소유자 몫이라 발송은 **미실행**이다.
 
 ### 4.5 부정 예매 소명·조치 알림(추천 적용 2026-10-31, ADR-0171, FRN-070)
 
@@ -486,7 +486,7 @@ docs/design/d5 §9.1의 '예매 확인서(발권)' 줄을 보내는 길이다. �
 - **카카오 채널**: 채널 이름 '피켓'. Solapi 템플릿 API v2의 `channelId`(구 `pfId`)를 연동하고 프로필 이름·이미지를 채널 정책에 맞춘다. 보내기 API는 같은 채널을 `kakaoOptions.pfId`로 받는다. 채널 ID는 비밀이 아니라 GitOps 환경 값(`PEAKET_SOLAPI_CHANNEL_ID`)이고, 어댑터가 보낼 때 `pfId`로 옮긴다. 채널이 휴면·정지되면 알림톡을 멈추고 문자·이메일·웹 푸시로 간다.
 - **템플릿**: `BOOKING_CONFIRMED` 한국어 정보성 템플릿 하나로 시작한다. 카테고리는 주문 알림 예시의 `003001` [가정], `messageType=BA`, `emphasizeType=NONE`이다. 제목 "예매가 확정되었습니다", 본문 `{공연명} {회차 일시} 예매가 확정되었습니다. 자세한 내용은 마이 티켓에서 확인하세요.`, 버튼 [마이 티켓 보기] `/my/tickets`(출처는 ops-svc의 `PEAKET_PUBLIC_ORIGIN`. 승인 뒤에는 버튼 주소를 고칠 수 없어, 본문과 버튼의 주소가 우리 팬 웹의 https 주소가 아니면 core-svc가 실제 Solapi에 등록하지 않고 503으로 닫는다. 보낼 때는 그 `templateId`의 템플릿을 Solapi에서 한 번 읽어 같은 검사를 하고, 다른 주소가 있으면 알림톡 대신 링크 없는 우리 문자로 보낸다. 읽지 못하면 다시 시도한다, ADR-0553). 검수를 요청할 때 변수마다 예시 글을 의견(`comment`)에 붙인다. 변수는 `#{공연명}`·`#{회차일시}` 둘이고 좌석·금액·예매번호·링크는 문자 대체 문안에 넣지 않는다.
 - **문자로 보낼 수 있는 글자(2026-12-24, VENDOR-sms-fix)**: 문자(SMS·LMS)는 EUC-KR 완성형 글자만 받고, 하나라도 밖이면 Solapi가 `1029`로 거절한다(§18). 그래서 문자 본문만 보내기 전에 바꾼다: 악센트를 떼고(é → e), 줄표·통화 기호·하트·별은 같은 뜻의 글자로, 완성형에 없는 한글은 자모로 푼다. 이모지와 보이지 않는 글자는 뺀다. 바꿀 수 없는 글자·숫자는 `□`로 자리를 남긴다. 이름이 모두 빠지면 '공연'이라고 적는다. 90바이트는 바꾼 뒤의 글로 잰다. 알림톡 변수·메일·웹 푸시의 원문은 그대로다(코드 `domain/sms-text.ts`).
-- **템플릿 판과 ID**: `notification_job.template_version`으로 판을 고르고, 설정 `PEAKET_SOLAPI_TEMPLATE_IDS`가 `{kind, locale, version} → templateId`를 이룬다. 이 설정은 `notification_template`의 `ACTIVE`와 최근 `RETIRED` 판에서 만들고, 운영 콘솔의 활성화가 장부를 바꾼다(§4.12). 템플릿을 바꾸면 새 `templateId`를 등록하고, 보내는 중인 옛 판은 24시간 [가정] 동안 함께 둔다. 템플릿은 카카오 심사(카카오 안내 2영업일, Solapi 안내 1~3영업일)를 거치고, 반려·휴면이면 문자 대체로 보내며 `notify_solapi_template_rejected_total`·SEV3로 알린다.
+- **템플릿 판과 ID**: 관제 장부(`notification_template`)의 `ACTIVE`와 최근 `RETIRED` 판에서 고른다. 운영 콘솔의 활성화가 장부를 바꾸고, 설정 `PEAKET_SOLAPI_TEMPLATE_IDS`는 비상 기본값이다(§4.12.4, ADR-0660). 템플릿을 바꾸면 새 `templateId`를 등록하고, 보내는 중인 옛 판은 24시간 [가정] 동안 함께 둔다. 템플릿은 카카오 심사(카카오 안내 2영업일, Solapi 안내 1~3영업일)를 거치고, 반려·휴면이면 문자 대체로 보내며 `notify_solapi_template_rejected_total`·SEV3로 알린다.
 - **언어**: 알림톡은 1차에 한국어만 쓴다(국내 번호 한정). 이메일·웹 푸시는 §4.9.2의 ko/en/ja/zh를 쓴다. 카카오가 다국어 템플릿을 허용하면 언어별 templateId를 더한다.
 - **시험 발송**: 템플릿·발신번호·`pfId`를 바꿀 때마다 내부 수신자에게 알림톡·문자 대체를 한 번씩 보내고 결과를 기록한다. 운영 계정과 시험 계정의 키·발신번호를 나눈다.
 
@@ -581,7 +581,7 @@ docs/design/d5 §9.1의 '예매 확인서(발권)' 줄을 보내는 길이다. �
 - **장부 칸**: `channel_id`(Solapi 템플릿 API v2의 `channelId`, 구 `pfId`), `category_code`(정보성 카테고리), `message_type`(1차 `BA`), `emphasize_type`(1차 `NONE`), `buttons`(제출한 버튼 스냅숏), `security_flag`(1차 `false`)를 둔다. `provider_template_id`는 제공자가 발급한 ID이고 `(provider, provider_template_id)` 유일이다.
 - **유일 제약**: `(kind, locale, version)` 유일, `(provider, template_code)` 유일, `(kind, locale)`마다 `ACTIVE` 하나(부분 유일 인덱스). `template_code`는 **우리 장부 안의 판 키**이고 제공자에는 `name`으로 보낸다. Solapi는 `name` 중복을 허용할 수 있어 제공자 쪽 중복 제출은 `channelId`·`name`·본문 해시·생성 시각을 함께 보고 가른다.
 - **해시**: 본문·문자 대체 본문·버튼·변수 목록을 정규화해 `content_sha256`을 만든다. 등록·내부 승인·제출·활성 때마다 지금 코드의 해시와 견주고, 다르면 409 `notification-template-hash-mismatch`다. 검토 뒤 파일이 바뀌는 것을 막는다.
-- **활성 전환은 새 작업부터**: 진행 중 작업은 `notification_job.template_version`의 옛 판으로 보낸다. 옛 `templateId`는 `retired_at`부터 24시간 [가정] 런타임 매핑에 남긴다.
+- **활성 전환은 새 작업부터**: 진행 중 작업은 그 작업을 만든 때 활성이던 옛 판으로 보낸다(§4.12.4). 옛 `templateId`는 `retired_at`부터 24시간 [가정] 런타임 매핑에 남긴다.
 
 #### 4.12.2 내부 검토
 
@@ -626,8 +626,8 @@ docs/design/d5 §9.1의 '예매 확인서(발권)' 줄을 보내는 길이다. �
 #### 4.12.4 활성·폐기·정합
 
 - **활성**: `APPROVED`만, `commander`가 한다. 지금 코드 해시·제공자 승인 해시·활성 대상 판이 모두 맞아야 하고, 제출자와 같은 사람이면 403 `notification-template-activation-forbidden`이다. 활성은 새 `ACTIVE`를 만들고 옛 `ACTIVE`를 `RETIRED`로 내린다. 응답·감사에 바뀐 판과 옛 판을 남긴다.
-- **런타임 매핑**: `core-notify-sender`는 `notification_template`의 `ACTIVE`와 `retired_at`이 24시간 [가정] 안인 `RETIRED`를 60초 [가정] 캐시로 읽어 `{kind, locale, version} → provider_template_id`를 만든다. `PEAKET_SOLAPI_TEMPLATE_IDS`는 이 값이 비었거나 DB를 읽지 못할 때의 비상 기본값이다. 두 값이 다르면 DB가 이기고 `notify_template_mapping_mismatch_total`을 올린다.
-- **폐기**: `ACTIVE`를 `commander`가 내린다. `emergency=true`면 지금 바로 런타임 매핑에서 빼고 그 종류의 알림톡을 멈추며 문자 대체·이메일·웹 푸시로 보낸다(법정 고지가 틀렸을 때). `emergency=false`면 24시간 [가정] 뒤 뺀다. 폐기 사유는 필수다.
+- **런타임 매핑**: `core-notify-sender`는 `notification_template`의 `ACTIVE`와 `retired_at`이 24시간 [가정] 안인 `RETIRED`를 ops-svc 내부 경로 `GET /internal/v1/notification-template-mappings`에서 60초 [가정] 캐시로 읽는다(ADR-0394·0660, 2026-12-30 구현). 작업을 만든 뒤에 내려온 판이 있으면 그 가운데 가장 먼저 내려온 판(그때 활성이던 판), 없으면 지금 `ACTIVE`를 쓰고, 쓴 판을 `notification_delivery.template_version`에 남긴다. `notification_job.template_version`은 이메일 문안의 판이라 장부에서 고르는 데 쓰지 않는다. 장부를 읽지 못하면 앞서 읽은 값으로 보내고 10초 [가정] 뒤 다시 읽는다. `PEAKET_SOLAPI_TEMPLATE_IDS`는 비상 기본값이다: 뜬 뒤 한 번도 읽지 못했거나 장부에서 활성한 적이 없는 종류에만 쓴다. 둘이 다르면 장부가 이기고 `notify_template_mapping_mismatch_total{kind, locale, reason}`을 올린다.
+- **폐기**: `ACTIVE`를 `commander`가 내린다. `emergency=true`면 지금 바로 런타임 매핑에서 빼고 그 종류의 알림톡을 멈추며 문자 대체·이메일·웹 푸시로 보낸다(법정 고지가 틀렸을 때). `emergency=false`면 24시간 [가정] 뒤 뺀다. 그동안은 이미 만들어진 작업만 그 판으로 보내고, 새 작업은 '활성 판이 없을 때'를 따른다. 폐기 사유는 필수다.
 - **정합**: 15분 [가정]마다 `ACTIVE`·`SUBMITTED`의 제공자 상태를 읽는다. `ACTIVE`가 제공자에서 정지·삭제됐으면 `SUSPENDED`로 바꾸고 그 종류의 알림톡을 멈추며 SMS 대체로 보낸다(SEV2). `SUBMITTED`가 밖에서 승인·반려됐으면 장부에 반영한다. 장부와 제공자가 다르면 `notify_template_reconcile_mismatch_total`을 올리고 화면에 표시한다.
 - **활성 판이 없을 때**: 알림톡은 건너뛰고 문자 대체·이메일·웹 푸시로 보낸다. `notify_template_fallback_total{reason="no_active"}`를 올리고 SEV3다. 이메일·웹 푸시는 코드에 그 판이 있으면 계속 보낸다.
 - **되돌리기**: 이전 `APPROVED` 판이 제공자에 살아 있으면 새 제출 없이 다시 활성할 수 있다. 없으면 새 판을 내야 한다.
@@ -830,6 +830,19 @@ docs/design/d5 §9.1의 '공연 전날·당일 아침 월렛 열기, 입장 24�
 - **늦으면 버린다**: 쓸모 있는 끝이 지난 항목은 적지 않는다. 적은 뒤 60초 [가정] 안에 보내지 못하거나 첫 시도가 실패하면 `EXPIRED`로 끝낸다. 푸시 서비스의 보관 시간(`TTL`)은 쓸모 있는 끝까지 남은 초이고 900초를 넘지 않는다.
 - **문안**: "차례가 가까워졌습니다" / "대기실로 돌아와 주세요. 차례가 온 뒤 15분 안에 입장해야 합니다." 누르면 `/queue/{eventId}`를 연다. 순번과 공연명은 싣지 않는다.
 
+### 4.19 회차 취소 확정 알림(추천 적용 2026-12-30, ADR-0661)
+
+d5 §9.1 '회차 취소·연기' 줄 가운데 회차 취소를 결제자에게 보내는 길이다. 연기·환급·환급 실패는 이메일만 보낸다.
+
+- **트리거**: `trade.orders`의 `EVENT_CANCELLATION_CONFIRMED`. 주문마다 한 번 온다(§4.1).
+- **채널**: 이메일 하나와 알림톡 하나. 중복 키는 `EVENT_CANCELLATION_CONFIRMED:{orderId}:{accountId}:{EMAIL 또는 ALIMTALK}`이다. 이메일을 먼저 적고, catalog에서 공연명과 회차 일시를 읽어 알림톡을 적는다. 읽다 실패하면 사건을 다시 받아 알림톡만 더한다. 회차가 없으면 이메일만 보낸다.
+- **받는 번호**: 주문의 예매자 번호(§4.8과 같다). 보낼 때 읽고 기록에 남기지 않는다. 번호가 없거나 해외 번호면 알림톡만 건너뛰고 `notify_text_skipped_total{reason}`으로 센다.
+- **문안**: 관제에서 사용 중인 `EVENT_CANCELLATION_CONFIRMED` 템플릿(§4.12)이고 변수는 `#{공연명}`·`#{회차일시}` 둘이다. 취소 사유·금액·좌석·예매번호는 싣지 않는다. 사유는 이메일에 있다.
+- **문자 대체**: 대행사가 같은 요청에서 문자로 바꾸면 그것으로 끝난다. 쓸 템플릿이 없거나 영구 실패면 `...:ALIMTALK:SMS` 작업을 하나 만들어 "피켓: {공연명} {회차 일시} 회차 취소. 환불은 결제 수단으로 처리됩니다."를 보낸다. 월 예산이 바닥나면 문자 대체만 멈춘다(§4.10.4).
+- **문자 대행이 꺼져 있을 때**: 알림톡 작업을 건너뛰고 `notify_text_skipped_total{reason="no_provider"}`로 센다. 예매 확정(§4.8)도 같다.
+- 쓸모 기한 24시간 [가정], 실패와 재시도는 §10을 따른다. 밤에도 바로 보낸다(§7.2).
+- **운영 확인**: 관제 명령으로 회차 취소를 확정한 뒤 발송 원장(`notification_delivery`)에서 그 종류의 `EMAIL`과 `ALIMTALK` 수가 주문 수와 맞는지 본다. 모자라면 `notify_text_skipped_total`의 까닭과 `held_event`의 `trade.orders`를 본다. 시험은 N-T45다.
+
 ## 5. 대기실 오픈 안내 대량 발송(추천 적용 2026-10-30)
 
 ### 5.1 무엇이 문제인가
@@ -997,7 +1010,7 @@ T는 오픈 시각(`open_at`), L은 로비 개방 리드(기본 10분, 회차 �
 | 차례 임박(거래·안전) | 웹 푸시(권한 있을 때) + 탭 제목·소리 | 탭 제목·소리. 숨긴 탭은 타이머가 늦어 늦게 알 수 있다(POL-008) |
 | 공연 전날·당일 아침 월렛 안내, 입장 24시간 전 키 미등록 | 이메일 + 알림톡·문자(+웹 푸시) | 두 채널을 함께 보내기로 정한 알림이다(FR-040). Solapi 계정·템플릿 심사 전에는 이메일과 웹 푸시뿐이고 iOS 비홈화면 사용자는 이메일만 받는다(wbs §7 '남는 한계') |
 | 예매 확정(발권, §4.13) | 이메일·웹 푸시·알림톡·문자 | 이메일은 늘 간다. 알림톡을 보낼 수 없으면 Solapi가 문자로 대체하고, 둘 다 안 되면 이메일·웹 푸시만 간다. Solapi 계정·템플릿 심사 전에는 이메일·웹 푸시만 간다 |
-| 그 밖의 거래·안전 알림 가운데 '알림톡†'이 있는 것(가상계좌·환불 계좌·회차 취소·배상) | 이메일·알림톡 | 정한 그대로 |
+| 그 밖의 거래·안전 알림 가운데 '알림톡†'이 있는 것(가상계좌·환불 계좌·회차 취소·배상) | 이메일·알림톡 | 정한 그대로. 지금 알림톡까지 만든 것은 회차 취소다(§4.19). 문자 대행을 켜기 전에는 이메일만 간다 |
 | 웹 푸시가 주 채널인 거래·안전 알림(양도 상태 등) | 웹 푸시·이메일 | 이메일은 늘 함께 간다. 대체 채널(알림톡·문자)은 원래 채널을 쓸 수 없거나 실패했을 때만 쓴다(docs/design/d5 §9.1.1) |
 
 - '웹 푸시를 쓸 수 없음'은 보내는 순간 그 계정에 살아 있는 웹 푸시 구독이 없거나, 모든 구독이 404·410으로 끝난 경우다. iOS인지는 따로 알아내지 않는다(구독 주소의 호스트로 Apple인지만 안다).
@@ -1169,7 +1182,7 @@ docs/verification.md의 V-T36(알림 규칙)을 여기 N-T1~N-T5로 옮겼다. �
 | N-T33 | 알림함 데이터·API(추천 적용 2026-11-26, ADR-0390): 같은 알림을 이메일·웹 푸시·문자로 보내고, 다시 보내기와 계정 병합·탈퇴를 넣는다. 목록·안 읽은 수·하나 읽음·모두 읽음·남의 항목·없는 항목을 본다 | 논리 알림 하나에 알림함 항목 하나이고, 채널·다시 보내기로 늘지 않는다. 목록은 최근 순·커서·분류·안 읽음 거르기를 지키고 `unreadCount`가 맞는다. 하나 읽음은 204·멱등, 모두 읽음은 그 계정만, 남의·없는 항목은 404다. 항목의 `vars`에 주소·전화번호·본문·판매자 정보가 없고, 제목·본문은 읽을 때 템플릿과 catalog로 만든다. 병합은 대표 계정으로 옮기고 겹치면 하나(하나라도 읽었으면 읽음), 탈퇴는 바로 지운다. 1년 [가정] 뒤 삭제된다. 연결: FR-053 | API·통합 시험(PostgreSQL·시계 고정) |
 | N-T34 | 알림함 화면·접근성(추천 적용 2026-11-26, ADR-0390): 머리 종 배지, 전체/읽지 않음 탭, 분류 칩, 목록·빈 화면·에러·401·오프라인, 항목 열기·모두 읽음, 지워진 대상의 기본 화면 이동을 본다 | 배지는 "알림, 읽지 않음 n개"로 읽히고 0이면 숨는다. 목록은 `list` 시맨틱이고 안 읽음이 색만이 아니라 글자로도 읽힌다. [모두 읽음] 결과는 `role="status"`로 한 번, 항목을 열면 대상 제목으로 초점이 간다. `url`은 허용한 같은 출처 앞부분만 열고, 지워진 대상은 분류별 기본 화면으로 간다. 오프라인은 개인 알림을 저장하지 않고 안내만 보인다. 모션 축소면 fade가 없다. 휴대폰에서도 목록·모두 읽음이 된다. 연결: FR-053 | 화면 시험(Playwright·axe·키보드) |
 | N-T35 | 템플릿 판·내부 검토·활성(추천 적용 2026-11-26, ADR-0391): `BOOKING_CONFIRMED` ko 판 1·2를 등록하고, 같은 판을 다시 등록한다. 코드에 없는 판, 검토 뒤 파일을 바꾼 해시, 검토 항목이 빠진 승인, 반려 사유 없음, 등록자와 같은 사람의 검토, `cs_lead`가 아닌 사람의 검토, `commander`가 아닌 사람의 활성, 제출자와 같은 사람의 활성, `APPROVED` 전 활성, 활성 판이 둘인 동시 요청, 옛 판 폐기 뒤 24시간 안과 밖의 작업을 넣는다 | 등록은 `DRAFT`, 같은 판은 409 `notification-template-version-exists`, 코드에 없으면 422다. 해시가 다르면 409 `notification-template-hash-mismatch`이고 검토·제출·활성 모두 막힌다. 승인은 항목 10개가 모두 있어야 하고 빠지면 409 `notification-template-review-required`, 반려는 사유가 필요하며 `DRAFT`로 돌아간다. 검토는 `cs_lead`만, 활성은 `commander`만 하고 제출자와 같으면 403 `notification-template-activation-forbidden`이다. `(kind, locale)`의 `ACTIVE`는 하나이고 동시 활성은 하나만 성공한다. 옛 판 작업은 24시간 [가정] 안에는 옛 `templateId`로, 밖에는 새 판이나 대체로 간다. 모든 사건이 `notification_template_event`에 행위자·사유·해시와 함께 남고 본문 원문은 남지 않는다. 연결: FR-053 | API·통합 시험(PostgreSQL·시계 고정) |
-| N-T36 | 제공자 제출·반려·정합(추천 적용 2026-11-26, ADR-0391): Solapi v2 흉내가 등록 201 `PENDING`, 검수 요청 200 `INSPECTING`, 같은 `name`·본문 중복, 500, 10초 시간 초과, `APPROVED`, `REJECTED`와 자유 글 `comments`, 승인 뒤 정지·삭제를 돌려준다. 등록은 됐고 검수 요청만 실패하는 경우, 활성 판이 없는 종류와 문자 대체를 함께 본다 | 제출은 `channelId`·`name`(`PEAKET_{KIND}_{LOCALE}_V{n}`)·`content`·`categoryCode`·`buttons`·`messageType=BA`·`emphasizeType=NONE`을 보내고, 등록 뒤 검수 요청을 한 번 보낸다. 검수 요청만 실패하면 등록을 다시 하지 않고 검수 요청만 다시 한다. 시간 초과는 `SUBMITTED`로 두고 같은 `name`·본문 해시로 목록을 조회해 입양한다. `PENDING`·`INSPECTING`은 `SUBMITTED`, `APPROVED`는 `APPROVED`와 `provider_template_id`, `REJECTED`는 `REJECTED`와 옮긴 사유 코드다. `ACTIVE`가 정지·삭제되면 `SUSPENDED`·SEV2이고 알림톡을 멈추며 문자 대체·이메일·웹 푸시가 간다. 활성 판이 없으면 `notify_template_fallback_total{reason="no_active"}`·SEV3이고 알림톡만 건너뛴다. 장부와 제공자가 다르면 `notify_template_reconcile_mismatch_total`이 오른다. 제출·상태 확인 로그에 본문 원문·개인정보가 없다. 연결: FR-053 | 통합 시험(제공자 흉내·시계 고정) |
+| N-T36 | 제공자 제출·반려·정합(추천 적용 2026-11-26, ADR-0391): Solapi v2 흉내가 등록 201 `PENDING`, 검수 요청 200 `INSPECTING`, 같은 `name`·본문 중복, 500, 10초 시간 초과, `APPROVED`, `REJECTED`와 자유 글 `comments`, 승인 뒤 정지·삭제를 돌려준다. 등록은 됐고 검수 요청만 실패하는 경우, 활성 판이 없는 종류와 문자 대체를 함께 본다. 발송기 쪽(2026-12-30, ADR-0660): 사용 중 판을 바꾸고, 긴급 중지하고, 장부 읽기를 끊고, 서버 설정에 다른 번호를 둔다 | 제출은 `channelId`·`name`(`PEAKET_{KIND}_{LOCALE}_V{n}`)·`content`·`categoryCode`·`buttons`·`messageType=BA`·`emphasizeType=NONE`을 보내고, 등록 뒤 검수 요청을 한 번 보낸다. 검수 요청만 실패하면 등록을 다시 하지 않고 검수 요청만 다시 한다. 시간 초과는 `SUBMITTED`로 두고 같은 `name`·본문 해시로 목록을 조회해 입양한다. `PENDING`·`INSPECTING`은 `SUBMITTED`, `APPROVED`는 `APPROVED`와 `provider_template_id`, `REJECTED`는 `REJECTED`와 옮긴 사유 코드다. `ACTIVE`가 정지·삭제되면 `SUSPENDED`·SEV2이고 알림톡을 멈추며 문자 대체·이메일·웹 푸시가 간다. 활성 판이 없으면 `notify_template_fallback_total{reason="no_active"}`·SEV3이고 알림톡만 건너뛴다. 장부와 제공자가 다르면 `notify_template_reconcile_mismatch_total`이 오른다. 제출·상태 확인 로그에 본문 원문·개인정보가 없다. 연결: FR-053. 발송기는 1분 안에 새 발송을 새 번호로 보내고, 바꾸기 전에 만든 작업은 옛 번호로 보낸다. 긴급 중지한 종류는 서버 설정에 번호가 있어도 문자로 간다. 읽지 못하면 앞서 읽은 값, 서버 설정, 문자 차례로 쓴다 | 단위 시험(`notification-template-mappings.http.test.ts`, `alimtalk-templates.test.ts`)·통합 시험(제공자 흉내·시계 고정) |
 | N-T37 | 템플릿 관리 화면·권한·접근성(추천 적용 2026-11-26, ADR-0391): 종류·언어 목록과 상세, 상태·제공자 배지, 본문 미리보기, 검토 항목, 이전 판 비교, 역할별 버튼, 로딩·빈 화면·에러·401·403·409, 키보드·스크린리더를 본다 | 목록은 최근 판과 `ACTIVE`를 구분해 보여 준다. 상세의 변수는 강조되고 실제 개인정보는 없다. `operator`는 등록·제출, `cs_lead`는 검토, `commander`는 활성·폐기 버튼을 쓰고 나머지는 `aria-disabled`와 이유가 보인다. 409는 상태·해시·2인 규칙에 따라 다른 문구이고, 제공자에 닿지 못하면 결과 모름을 알린다. 모든 조작을 키보드로 하고 초점이 사라지지 않는다. 휴대폰은 읽기만 된다. 연결: FR-053 | 화면 시험(Playwright·axe·키보드) |
 | N-T38 | 파트너 알림: 지급 연기(2026-12-14, F-06-3-notice, §4.16, ADR-0468): 판매자 둘과 이메일이 빈 판매자를 두고, 내부 입구에 맞는·틀린·되풀이한 요청을 보내고, 메일 대행을 성공·실패·한도 초과로 바꾼다 | ① 맞는 요청은 202이고 같은 열쇠는 한 행이며 처음 날짜가 남는다. 토큰이 틀리면 401, 모르는 종류·정의 밖 칸·없는 날짜·열쇠와 다른 판매자·없는 판매자는 422이고 행이 없다 ② 판매자마다 메일 한 통이 보내는 순간의 이메일로 가고 제목·본문에 미룬 날짜가 있다 ③ 실패는 정한 간격으로 다시 보내고, 영구 거절과 최대 시도는 `DEAD`, 기한이 지나면 `EXPIRED`다. 우리 초당 한도는 시도로 세지 않는다 ④ 원장·로그에 주소·본문·대행 오류 원문이 없다 ⑤ 게이지 둘과 SEV3 둘이 기준에서 울리고 풀린다 ⑥ 실제 PostgreSQL에서 두 워커가 겹쳐도 한 통이고, `core_notify`는 판매자 표의 `id`·`email`만 읽으며 다른 역할은 원장을 쓰지 못한다 ⑦ 끝난 지 90일 넘은 행만 지워진다. | FR-062, settlement J-T47, ADR-0468 |
 | N-T39 | 차례 임박 웹 푸시(2026-12-24, §4.18, ADR-0533): 같은 묶음을 동시에 여러 번 보내고, 기한이 지난 항목·틀린 모양·틀린 토큰을 보내고, 푸시 서비스를 실패시키고, 구독을 없앤다 | ① 대기 참여마다 한 번 보내고 원장 한 줄(`SENT`)이며 알림함에는 없다 ② 기한이 지났으면 적지 않고, 60초 안에 보내지 못했거나 실패하면 다시 보내지 않고 `EXPIRED`다 ③ 문자·이메일 대체가 0건이다 ④ 토큰이 틀리면 `UNAUTHENTICATED`, 모양이 틀리면 `INVALID_ARGUMENT`이고 아무것도 적지 않는다 | FR-040, POL-008 |
@@ -1178,6 +1191,7 @@ docs/verification.md의 V-T36(알림 규칙)을 여기 N-T1~N-T5로 옮겼다. �
 | N-T42 | 광고 수신 동의의 처리 결과 알림(2026-12-27, ADR-0618): 같은 `identity.ad-consents-changed` 사건을 두 번 넣는다. 동의와 철회를 밤에, 광고 동의가 없는 계정으로 본다 | 이메일과 웹 푸시로 한 번씩 간다. 전송자 명칭·한국 날짜·처리 결과가 있고 (광고) 표시는 없다. 알림함의 보안 칸에 남고 끌 수 없다 | HTTP·단위 시험(`notify-identity-events.test.ts`, `notify-kafka-wiring.test.ts`) |
 | N-T43 | 2년마다 하는 동의 확인 알림(2026-12-27, ADR-0621): `RECONFIRM_DUE` 사건을 두 번 넣는다. 동의한 날이 없는 사건, 밤에 온 사건도 본다 | 한 번만 가고 동의한 한국 날짜와 끄는 방법이 있다. 이메일에 로그인 없는 수신 거부 머리가 있다. 동의한 날이 없으면 거절하고, 밤이면 아침 8시로 미룬다 | HTTP·단위 시험(`notify-identity-events.test.ts`) |
 | N-T44 | 본인확인 유효기간 안내(2026-12-28, ADR-0631): 같은 `identity.verifications-expiring` 사건을 두 번 넣는다. 이미 끝난 사건, 시각이 틀린 사건도 본다 | 이메일과 웹 푸시로 한 번만 가고 문자는 없다. 끝나는 한국 날짜가 있고, 끝났으면 지났다고 쓴다. 알림함의 보안 칸이고 수신 거부 머리가 없다. 틀린 사건은 거절한다 | HTTP·단위 시험(`notify-identity-events.test.ts`, `notify-kafka-wiring.test.ts`) |
+| N-T45 | 회차 취소 확정 알림톡(2026-12-30, ADR-0661, §4.19): 같은 사건을 두 번 넣고, 쓸 템플릿을 없애고, 번호를 비우거나 해외 번호로 두고, 예산을 바닥내고, 문자 대행을 끄고, 공연 정보 읽기를 끊는다 | 이메일과 알림톡이 한 번씩 가고 알림함은 한 줄이다. 번호는 계정이 아니라 주문의 예매자 번호다. 템플릿이 없으면 정한 문자(90바이트 목표)가 한 번 간다. 번호가 없거나 해외 번호거나 대행이 꺼져 있으면 알림톡만 건너뛰고 DEAD가 없다. 예산이 바닥나면 문자 대체만 없다. 공연 정보를 읽지 못해도 이메일은 적히고, 사건을 다시 받으면 알림톡이 더해진다. 연기·환급은 이메일만 간다. 연결: FR-055 | 단위 시험(`notify-cancellation-alimtalk.test.ts`) |
 
 ## 15. 검토한 다른 안
 
@@ -1204,7 +1218,7 @@ docs/verification.md의 V-T36(알림 규칙)을 여기 N-T1~N-T5로 옮겼다. �
 - 푸시 서비스와 메일 서비스의 실제 한도는 문서에 없거나(Apple·Mozilla·Microsoft의 전체 한도) 우리 방식에 걸리는지 모른다(FCM). 처음 크게 보낼 때 429가 많으면 ③이 창보다 늦어질 수 있다.
 - 첫 대형 공연 전에 메일 발송량을 늘려 두지 않으면 메일 서비스가 늦추거나 스팸으로 분류할 수 있다.
 - 이메일 대행사·알림톡·문자 대행사가 정해지지 않아 결과 조회·반송 처리·한도는 조건으로만 적었다. BAT-455는 포트와 local·ci 파일 대역까지 했고, F-06-6이 SES·Solapi 어댑터·설정 fail-closed·대행사 웹훅 수신기까지 동결 로컬로 넣었다. **실제 계정·운영 키·발송·알림톡 worker 연결은 미실행**이다. 반송·스팸 신고로 신청을 지우는 일은 원장 조회 인덱스가 필요해 F-06-9·소유자 몫으로 남는다.
-- 알림톡·문자는 대행사 계약과 알림톡 템플릿 심사가 끝나야 켜진다. 예매자 번호를 잘못 입력하면 다른 사람이 짧은 안내를 받는다(좌석·금액·예매번호는 싣지 않는다). 번호 조회가 실패하면 문자만 건너뛴다. 문자 단가는 계약 때 정하며 대형 온세일마다 비용이 든다. 예매자 번호를 예매 확정 안내에 쓰는 것이 계약 이행 범위인지는 법률 검토 목록에 올린다(POL-027).
+- 알림톡·문자는 대행사 계약과 알림톡 템플릿 심사가 끝나야 켜진다. 예매자 번호를 잘못 입력하면 다른 사람이 짧은 안내를 받는다(좌석·금액·예매번호는 싣지 않는다). 번호 조회가 실패하면 문자만 건너뛴다. 문자 단가는 계약 때 정하며 대형 온세일마다 비용이 든다. 예매자 번호를 예매 확정 안내와 회차 취소 안내(§4.19)에 쓰는 것이 계약 이행 범위인지는 법률 검토 목록에 올린다(POL-027).
 - CS 다시 보내기·발신번호·카카오 템플릿·관측/예산 설계는 §4.10에, 알림함은 §4.11에, 템플릿 제작·심사·활성은 §4.12에 있다. 실제 계정·계약·발신번호 등록·템플릿 심사·법정 고지 번역 검토·2.5만 건 부하 시험은 뒤 몫이다. 예매번호 일련번호는 하루 단위라 날짜가 바뀌면 1부터 다시 시작하고, 판매자 정보는 구매 시점 스냅샷이 아니라 보낼 때 값이다.
 - 템플릿 심사의 제공자 쪽 값은 2026-11-26 Solapi·카카오 문서로 확인했다(§18): `POST /kakao/v2/templates`, `channelId`·`categoryCode`·`messageType`·`emphasizeType`, `PENDING`·`INSPECTING`·`APPROVED`·`REJECTED`, 등록과 검수 요청의 분리, 카카오 2영업일·Solapi 1~3영업일, 변수 40개·예시 text·버튼명 변수 금지. 남은 것은 **정보성 `categoryCode`의 실제 값**(종류별 카테고리 조회로 정한다), **반려 `comments`의 실제 문구와 우리 코드 매핑**, 채널 ID·계약·계정·심사다. 템플릿 관리 화면(SCR-073)은 설계만 했고 구현은 뒤 몫이다. 카카오가 알림톡 템플릿의 다국어·수정 재심사 규칙을 바꾸면 §4.12를 다시 본다.
 - POL-034 흡수 계정 이메일은 identity가 병합 트랜잭션 안에서 core.proto `MergeNoticeService.SendAbsorbedNotice` 요청에만 실어 한 번 넘긴다. identity는 주소를 저장하지 않고, notify는 프로세스 메모리 inbox에 둔 주소로 `ACCOUNT_MERGED_ABSORBED`를 보낸다. gRPC를 받은 파드와 워커 파드가 다르거나 프로세스가 다시 뜨면 주소가 없어 `FAILED`다(운영 전 대책은 F-06-6·소유자).

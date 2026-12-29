@@ -49,6 +49,11 @@ export const REVIEW_CHECK_IDS = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8',
 export type ReviewCheckId = (typeof REVIEW_CHECK_IDS)[number];
 export const REVIEW_CHECKLIST_VERSION = 'v1';
 
+/** 긴급 중지로 내린 판의 RETIRED 사건 사유 코드. 이 판은 진행 중 작업도 쓰지 않는다 */
+export const EMERGENCY_RETIRE_REASON = 'EMERGENCY';
+/** 내려온 판을 진행 중 작업이 더 쓸 수 있는 시간 [가정](ADR-0391 결정 6) */
+export const RETIRED_TEMPLATE_GRACE_MS = 24 * 60 * 60 * 1000;
+
 const KIND = /^[A-Z][A-Z0-9_]{0,63}$/;
 const TEMPLATE_CODE = /^PEAKET_[A-Z0-9_]+_[A-Z]{2}_V\d+$/;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -145,6 +150,16 @@ export interface NotificationTemplateSummaryView {
   readonly submittedAt: string | null;
   readonly providerDecidedAt: string | null;
   readonly activatedAt: string | null;
+  readonly retiredAt: string | null;
+}
+
+/** 발송기가 읽는 템플릿 번호 하나(ADR-0394 결정 2). 문안·행위자·개인정보는 싣지 않는다 */
+export interface NotificationTemplateMappingView {
+  readonly kind: string;
+  readonly locale: NotificationLocale;
+  readonly version: number;
+  readonly providerTemplateId: string;
+  readonly status: 'ACTIVE' | 'RETIRED';
   readonly retiredAt: string | null;
 }
 

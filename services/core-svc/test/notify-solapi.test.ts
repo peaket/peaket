@@ -18,7 +18,7 @@ import {
   SmsTransportError,
   SolapiSmsTransport,
   bookingSmsBodyOf,
-  bookingTemplateVariables,
+  orderTemplateVariables,
   smsByteLength,
   solapiTemplateRejectCodesFromEnv,
   subscriptionKeyOf,
@@ -420,7 +420,7 @@ describe('F-06-9 N-T26 예매 확정 알림톡·문자', () => {
     expect(calls).toHaveLength(2);
     // 공연 이름에 든 주소는 문자에도 알림톡 변수에도 싣지 않는다
     expect(bookingSmsBodyOf({ productionName: '겨울 https://bit.ly/x 콘서트' })).toContain('피켓: 겨울 콘서트 예매가');
-    expect(bookingTemplateVariables({ productionName: 'www.evil.kr' })['공연명']).toBe('공연');
+    expect(orderTemplateVariables({ productionName: 'www.evil.kr' })['공연명']).toBe('공연');
   });
 
   test('N-T26 Solapi 어댑터는 지역 HTTP 서버로 send-many/detail을 보내고 실제 채널을 돌려준다', async () => {

@@ -1,7 +1,9 @@
 // notify 모듈 조립. 웹훅 관리·발송기와 BAT-455 팬 알림(신청·푸시 구독·원장·워커)을 싣는다.
 // 주기 실행은 main의 WebhookWorker·FanNotificationWorker가 맡는다.
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
-import { type Clock, type Database, CLOCK, IdempotencyStore, INTERNAL_TOKEN, createExternalHttpClient, isProductionLikeEnv } from '@peaket/platform';
+import { type Clock, type Database, CLOCK, IdempotencyStore, INTERNAL_TOKEN, createExternalHttpClient, isProductionLikeEnv, systemClock } from '@peaket/platform';
+import { AlimtalkTemplates } from './application/alimtalk-templates.js';
+import { templateLedgerFromEnv } from './adapters/http-template-ledger.js';
 import { dnsLookup } from './adapters/dns-lookup.js';
 import { Webhooks } from './application/webhooks.js';
 import { WebhookDispatcher } from './application/dispatcher.js';
@@ -237,13 +239,32 @@ function fanNotifyPeers(o: Pick<FanNotifyOptions, 'storage' | 'wiring' | 'env'>)
   };
 }
 
+/** 문자·알림톡 전송기. 알림톡 템플릿은 관제 장부(ops-svc)에서 고르고, 읽을 설정이 없으면 서버 설정의 번호만 쓴다(ADR-0394) */
+function smsFromEnv({ env, wiring }: Pick<FanNotifyOptions, 'wiring' | 'env'>): SmsTransport | null {
+  const config = smsProviderConfigFromEnv(env);
+  if (config.kind !== 'solapi' || !config.alimtalk) return smsTransportFromEnv(env);
+  const ledger = templateLedgerFromEnv(env);
+  if (!ledger) {
+    logLine({ level: 'warn', kind: 'notify-template-ledger-wiring', msg: 'PEAKET_OPS_HTTP_URL·PEAKET_INTERNAL_TOKEN이 없어 관제에서 사용 중으로 바꾼 알림톡 템플릿을 읽지 않고 서버 설정의 번호만 쓴다' });
+    return smsTransportFromEnv(env);
+  }
+  const templateChooser = new AlimtalkTemplates({
+    ledger,
+    defaults: config.alimtalk.templates,
+    clock: systemClock,
+    log: logLine,
+    ...(wiring?.notifySignals ? { signals: wiring.notifySignals } : {}),
+  });
+  return smsTransportFromEnv(env, { templateChooser });
+}
+
 /** 메일·푸시·문자 전송기. 설정이 없으면 메모리 조립은 가짜를 쓴다 */
 function fanNotifyTransports(o: Pick<FanNotifyOptions, 'storage' | 'wiring' | 'env'>): { mail: MailTransport; push: PushTransport; sms: SmsTransport } {
   const isMemory = o.storage === 'memory';
   return {
     mail: o.wiring?.mail ?? mailTransportFromEnv(o.env) ?? (isMemory ? new FakeMailTransport() : unavailableMail),
     push: o.wiring?.push ?? pushTransportFromEnv(o.env) ?? (isMemory ? new FakePushTransport() : new HttpsPushTransport()),
-    sms: o.wiring?.sms ?? smsTransportFromEnv(o.env) ?? (isMemory ? new FakeSmsTransport() : unavailableSms),
+    sms: o.wiring?.sms ?? smsFromEnv(o) ?? (isMemory ? new FakeSmsTransport() : unavailableSms),
   };
 }
 

@@ -256,15 +256,21 @@ export class NotificationIntake {
   async tradeEvent(e: TradeNoticeEvent): Promise<'created' | 'duplicate'> {
     if (!isUuid(e.orderId) || !isUuid(e.eventId) || !isUuid(e.accountId)) throw new FanNotifyProblem('INVALID', 'ID 모양이 올바르지 않습니다');
     if (!['EVENT_CANCELLATION_CONFIRMED', 'EVENT_POSTPONED', 'REFUNDED', 'REFUND_FAILED'].includes(e.type)) throw new FanNotifyProblem('INVALID', '알 수 없는 알림 종류입니다');
-    const vars = this.tradeVars(e);
-    return this.enqueue({
-      kind: e.type,
-      targetId: e.orderId,
-      accountId: e.accountId,
-      channel: 'EMAIL',
-      vars,
-      dedupKey: `${e.type}:${e.orderId}:${e.accountId}:EMAIL`,
-    });
+    const base = { kind: e.type, targetId: e.orderId, accountId: e.accountId };
+    const key = `${e.type}:${e.orderId}:${e.accountId}`;
+    const email = await this.enqueue({ ...base, channel: 'EMAIL', vars: this.tradeVars(e), dedupKey: `${key}:EMAIL` });
+    if (e.type === 'EVENT_CANCELLATION_CONFIRMED') await this.#cancellationAlimtalk(e.eventId, { ...base, channel: 'ALIMTALK', dedupKey: `${key}:ALIMTALK` });
+    return email;
+  }
+
+  /**
+   * 회차 취소 확정의 알림톡 작업(notify §4.19, ADR-0661). 이메일을 적은 뒤에 부른다.
+   * 공연 정보를 읽다 실패하면 던진다. 사건을 다시 받으면 이메일은 중복 키로 걸러지고 알림톡만 더해진다
+   */
+  async #cancellationAlimtalk(eventId: string, request: Omit<EnqueueRequest, 'vars'>): Promise<void> {
+    const event = await this.d.catalog?.getBookingNotice(eventId, []);
+    if (!event) return;
+    await this.enqueue({ ...request, vars: { productionName: event.productionName, eventStartsAt: event.eventStartsAt } });
   }
 
   async loginMethodChanged(i: LoginMethodChangedInput): Promise<{ created: number; duplicate: number }> {

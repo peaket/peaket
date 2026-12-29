@@ -36,11 +36,11 @@ export {
   readOptOutToken,
   smsBodyOf,
   bookingSmsBodyOf,
-  bookingTemplateVariables,
+  orderTemplateVariables,
   bookingAlimtalkDedupKey,
-  bookingSmsFallbackDedupKey,
+  alimtalkSmsFallbackDedupKey,
   domesticPhoneOf,
-  isBookingSmsFallbackJob,
+  isAlimtalkSmsFallbackJob,
   smsByteLength,
   smsChannelOf,
   smsFallbackDedupKey,
@@ -265,7 +265,10 @@ export {
   vapidFromEnv,
 } from './adapters/config.js';
 export { SesMailTransport } from './adapters/ses-mail-transport.js';
-export { SolapiSmsTransport, solapiTemplateIdOf } from './adapters/solapi-sms-transport.js';
+export { SolapiSmsTransport } from './adapters/solapi-sms-transport.js';
+export { solapiTemplateIdOf } from './domain/alimtalk-template.js';
+export { AlimtalkTemplates } from './application/alimtalk-templates.js';
+export { HttpTemplateLedger } from './adapters/http-template-ledger.js';
 export { RefillingRateLimiter } from './adapters/rate-limit.js';
 export { NOTIFY_DEFAULT_KRW_PER_USD, NOTIFY_SES_USD_PER_MESSAGE, notifyCostKrwOfCounts, notifyKstDayRange, notifyMonthKeyKst, notifyMonthRangeKst, notifyUnitCostKrw, notifyUtcDayRange, type NotifyCostChannel, type NotifyTimeRange } from './domain/notify-cost.js';
 export { notifyProviderGaugeValues, notifyUsageWindow, type NotifyProviderAccount, type NotifyProviderGaugeValues, type NotifyUsageLedger, type NotifyUsageSnapshot, type NotifyUsageWindow } from './domain/notify-usage.js';

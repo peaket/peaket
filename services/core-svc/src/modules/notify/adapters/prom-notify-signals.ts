@@ -4,8 +4,8 @@
 import { Counter, Gauge, type Registry } from '@peaket/platform';
 import { CANCEL_PHASES, OPEN_PHASES, type BroadcastPhase } from '../domain/broadcast.js';
 import type { BroadcastStat } from '../domain/broadcast-ports.js';
-import { FAN_NOTICE_KINDS } from '../domain/fan-notify.js';
-import type { NotifySignals } from '../domain/fan-notify-ports.js';
+import { ALIMTALK_ALLOWED_KINDS, FAN_NOTICE_KINDS } from '../domain/fan-notify.js';
+import type { NotifySignals, TextSkipReason } from '../domain/fan-notify-ports.js';
 import type { NotifyProviderGaugeValues } from '../domain/notify-usage.js';
 import { NOTIFY_DEFAULT_KRW_PER_USD, notifyUnitCostKrw, type NotifyCostChannel } from '../domain/notify-cost.js';
 
@@ -69,6 +69,12 @@ export class PromNotifySignals implements NotifySignals {
   readonly #textSkipped = new Counter({ name: 'notify_text_skipped_total', help: '알림톡·문자를 건너뛴 수', labelNames: ['reason'] as const, registers: [] });
   readonly #smsFallback = new Counter({ name: 'notify_sms_fallback_total', help: '알림톡이 같은 요청에서 문자로 대체된 수', registers: [] });
   readonly #templateFallback = new Counter({ name: 'notify_template_fallback_total', help: '활성 알림톡 판이 없어 문자·이메일·웹 푸시로 대체한 수(ADR-0391 결정 7)', labelNames: ['reason'] as const, registers: [] });
+  readonly #templateMappingMismatch = new Counter({
+    name: 'notify_template_mapping_mismatch_total',
+    help: '관제 장부와 서버 설정(PEAKET_SOLAPI_TEMPLATE_IDS)의 알림톡 템플릿 번호가 다른 수. 장부의 번호로 보낸다(ADR-0394 결정 4)',
+    labelNames: ['kind', 'locale', 'reason'] as const,
+    registers: [],
+  });
   readonly #alimtalk = new Counter({ name: 'notify_alimtalk_responses_total', help: '알림톡 응답', labelNames: ['provider', 'result'] as const, registers: [] });
   // F-06-9 GAT-252 T1 제공자 지표 일곱(notify §11 '내는 곳이 아직 없는 지표'). 라벨은 없다
   readonly #sesQuotaUsedRatio = new Gauge({ name: 'notify_ses_quota_used_ratio', help: 'SES UTC 하루 보내기 쿼터 사용 비율', registers: [] });
@@ -108,6 +114,7 @@ export class PromNotifySignals implements NotifySignals {
     registry.registerMetric(this.#textSkipped);
     registry.registerMetric(this.#smsFallback);
     registry.registerMetric(this.#templateFallback);
+    registry.registerMetric(this.#templateMappingMismatch);
     registry.registerMetric(this.#alimtalk);
     registry.registerMetric(this.#sesQuotaUsedRatio);
     registry.registerMetric(this.#sesBounceRatio);
@@ -128,6 +135,7 @@ export class PromNotifySignals implements NotifySignals {
     for (const phase of [...OPEN_PHASES, 'OPEN_CANCELLED_EMAIL', ...CANCEL_PHASES] as const) this.#broadcastExpired.inc({ phase }, 0);
     // 라벨 있는 계수는 처음 셀 때 1인 채로 나타나 increase()가 0이 된다. 0부터 내야 첫 DEAD 한 건에 경보가 울린다
     for (const kind of FAN_NOTICE_KINDS) this.#dead.inc({ kind }, 0);
+    for (const kind of ALIMTALK_ALLOWED_KINDS) for (const reason of ['different', 'stopped'] as const) this.#templateMappingMismatch.inc({ kind, locale: 'ko', reason }, 0);
     for (const reason of ['max_attempts', 'rejected'] as const) this.#csCaseDead.inc({ reason }, 0);
     // 게이지는 만들기만 하면 0으로 보인다. 성공한 읽기가 있을 때만 시계열을 만들도록 지운다(0을 만들지 않는다)
     this.#budgetRatio.remove();
@@ -193,7 +201,7 @@ export class PromNotifySignals implements NotifySignals {
   resend(result: 'created' | 'duplicate' | 'rejected' | 'rate_limited'): void {
     this.#resend.inc({ result });
   }
-  textSkipped(reason: 'no_phone' | 'foreign' | 'budget' | 'not_allowed'): void {
+  textSkipped(reason: TextSkipReason): void {
     this.#textSkipped.inc({ reason });
   }
   smsFallback(): void {
@@ -201,6 +209,9 @@ export class PromNotifySignals implements NotifySignals {
   }
   templateFallback(reason: 'no_active'): void {
     this.#templateFallback.inc({ reason });
+  }
+  templateMappingMismatch(label: { readonly kind: string; readonly locale: string; readonly reason: 'different' | 'stopped' }): void {
+    this.#templateMappingMismatch.inc(label);
   }
   alimtalkResponse(result: 'accepted' | 'fallback' | 'rejected' | 'retry'): void {
     this.#alimtalk.inc({ provider: 'solapi', result });

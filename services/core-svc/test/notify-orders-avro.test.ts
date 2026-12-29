@@ -223,8 +223,8 @@ describe('F-06-8 trade.orders Avro 읽기(N-T25 ③~⑦)', () => {
     expect(calls[2]).toMatchObject({ refundAmount: 308_000 });
     expect(calls[3]).toMatchObject({ fanNoticeReason: 'PG_ERROR' });
     expect(confirmed).not.toHaveBeenCalled();
-    // 진짜 인테이크가 네 종류의 이메일 작업만 만들었다(예매 확정 작업은 없다)
-    expect([...t.store.jobs.values()].map((j) => `${j.kind}:${j.channel}`).sort()).toEqual(NOTICE_TYPES.map((k) => `${k}:EMAIL`).sort());
+    // 진짜 인테이크가 네 종류의 이메일과 회차 취소 알림톡(ADR-0661) 작업만 만들었다(예매 확정 작업은 없다)
+    expect([...t.store.jobs.values()].map((j) => `${j.kind}:${j.channel}`).sort()).toEqual([...NOTICE_TYPES.map((k) => `${k}:EMAIL`), 'EVENT_CANCELLATION_CONFIRMED:ALIMTALK'].sort());
   });
 
   test('N-T25 ⑤ 머리 바이트가 0이 아니거나 모르는 스키마 ID인 trade.orders 값은 던져 보류로 가고 인테이크를 부르지 않는다', async () => {

@@ -88,7 +88,7 @@ describe('/v1/ops/notification-templates 목록·커서·권한', () => {
     for (const [version, locale] of [[1, 'ko'], [2, 'ko'], [1, 'en']] as const) {
       expect((await post('/v1/ops/notification-templates', operator, { kind: 'BOOKING_CONFIRMED', locale, version })).statusCode).toBe(201);
     }
-    expect((await post('/v1/ops/notification-templates', operator, { kind: 'EVENT_CANCELLED', locale: 'ko', version: 1 })).statusCode).toBe(201);
+    expect((await post('/v1/ops/notification-templates', operator, { kind: 'EVENT_CANCELLATION_CONFIRMED', locale: 'ko', version: 1 })).statusCode).toBe(201);
 
     const first = await get('/v1/ops/notification-templates?limit=2', operator);
     expect(first.statusCode).toBe(200);

@@ -64,12 +64,12 @@ test('N-T37 ⑤ 목록은 종류·언어·판·지금 판·제공자 상태·다
   assert.match(html, /<caption/);
   const text = textOf(html);
   assert.ok(text.includes('예매 확정 · 한국어 · v2'));
-  assert.ok(text.includes('지금 판'));
+  assert.ok(text.includes('사용 중'));
   assert.ok(text.includes('내부 검토 중'));
   assert.ok(text.includes('승인'));
   assert.ok(text.includes('운영 중'));
-  assert.ok(text.includes('cs_lead 내부 검토 중'));
-  assert.ok(text.includes('새 판 등록'));
+  assert.ok(text.includes('CS 책임자 내부 검토 중'));
+  assert.ok(text.includes('새 버전 등록'));
 
   const empty = await render('ListPanel.tsx', 'ListPanel', { role: 'viewer', layout: 'desktop', items: [], filters: { kind: '', locale: '', status: '' }, onFilters: noop, onOpen: noop, onCreate: noop });
   assert.ok(textOf(empty).includes('아직 등록한 알림 템플릿이 없습니다'));
@@ -95,10 +95,10 @@ test('N-T37 ⑤ 상세는 본문 변수·문자 대체·C1~C10·해시·시간�
   const text = textOf(csLead);
   assert.ok(text.includes('#{공연명}'));
   assert.ok(text.includes('문자 대체'));
-  assert.ok(text.includes('C1'));
-  assert.ok(text.includes('C10'));
+  assert.ok(text.includes('정보성·광고성'));
+  assert.ok(text.includes('개인정보'));
   assert.ok(text.includes('내부 검토 승인·반려'));
-  assert.equal(text.includes('제공자에 제출'), false);
+  assert.equal(text.includes('카카오에 심사 요청'), false);
   assert.equal(text.includes('중지·폐기'), false);
   assert.ok(text.includes('3f9a6c21…'));
 
@@ -118,7 +118,7 @@ test('N-T37 ⑤ 제출자와 같은 commander는 활성 단추가 aria-disabled�
     ],
   });
   const same = await render('DetailPanel.tsx', 'DetailPanel', { role: 'commander', layout: 'desktop', accountId: 'acc-1', detail: approved, busy: false, problem: null, onBack: noop, onReview: noop, onSubmit: noop, onRefresh: noop, onActivate: noop, onRetire: noop });
-  assert.ok(textOf(same).includes('제출한 사람과 같은 사람은 활성할 수 없습니다'));
+  assert.ok(textOf(same).includes('제출한 사람과 같은 사람은 사용을 시작할 수 없습니다'));
   const activateSame = elements(same, 'button').find((b) => (b['aria-describedby'] ?? '').includes('nt-activate-why'));
   assert.equal(activateSame?.['aria-disabled'], 'true');
 
@@ -134,7 +134,7 @@ test('N-T37 ⑤ 제출자와 같은 commander는 활성 단추가 aria-disabled�
 test('N-T37 ⑤ 등록·검토·폐기 대화상자는 필수 값이 빌 때 확인 단추를 막는다', async () => {
   const create = await render('CreateDialog.tsx', 'CreateDialog', { busy: false, problem: null, onCreate: noop, onClose: noop });
   assert.equal(elements(create, 'form').filter((f) => f.role === 'dialog').length, 1);
-  assert.ok(textOf(create).includes('새 판 등록'));
+  assert.ok(textOf(create).includes('새 버전 등록'));
   const createButtons = elements(create, 'button');
   assert.equal(createButtons.find((b) => b.class === 'btn btn-primary')?.disabled, '');
 

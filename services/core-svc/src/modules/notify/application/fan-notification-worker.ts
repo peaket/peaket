@@ -3,14 +3,16 @@
 // 실패는 이 작업·기록 표만 바꾼다(예매·결제·발권을 되돌리지 않는다, notify §10).
 import { type Clock, uuidv7 } from '@peaket/platform';
 import {
+  alimtalkSmsFallbackDedupKey,
   bookingSmsBodyOf,
-  bookingSmsFallbackDedupKey,
-  bookingTemplateVariables,
+  cancellationSmsBodyOf,
+  ORDER_ALIMTALK_KINDS,
+  orderTemplateVariables,
   subscriptionChannelsOf,
   domesticPhoneOf,
   FanNotifyProblem,
   isAdSendAllowed,
-  isBookingSmsFallbackJob,
+  isAlimtalkSmsFallbackJob,
   isNightKst,
   isSmsFallbackJob,
   fraudSmsBodyOf,
@@ -59,6 +61,7 @@ import {
   type NoticeCatalogView,
   type NotifyCsCaseSink,
   type NotifySignals,
+  type TextSkipReason,
   type PushTransport,
   type Recipient,
   type RecipientDirectory,
@@ -173,6 +176,7 @@ const isReachable = (r: Recipient | undefined): r is Recipient => r !== undefine
 
 const textMessageOf = (job: NotificationJob): string => {
   if (job.kind === 'BOOKING_CONFIRMED') return bookingSmsBodyOf(job.vars);
+  if (job.kind === 'EVENT_CANCELLATION_CONFIRMED') return cancellationSmsBodyOf(job.vars);
   return smsBodyOf(messageOf(job.kind as FanNoticeKind, job.vars));
 };
 
@@ -634,7 +638,7 @@ export class FanNotificationWorker {
       return;
     }
     // 예산이 바닥나면 SMS 대체만 멈춘다. 이메일·웹 푸시는 그대로 간다(notify §4.10.4)
-    const stopsOnBudget = subscriptionPhone || (job.kind === 'BOOKING_CONFIRMED' && isBookingSmsFallbackJob(job.dedupKey));
+    const stopsOnBudget = subscriptionPhone || isAlimtalkSmsFallbackJob(job.dedupKey);
     if (stopsOnBudget && this.d.signals?.budgetExhausted?.()) {
       await this.#skipText(job, out, 'budget');
       return;
@@ -665,15 +669,19 @@ export class FanNotificationWorker {
   }
 
   /**
-   * 알림톡(notify §4.8·§4.10.2). 같은 요청에서 `disableSms=false`로 문자 대체를 맡긴다.
-   * 대행사가 한 요청에서 대체하지 못하는 영구 실패면 같은 예매에 문자 작업 하나를 더 만든다(둘 다 보내지 않는다).
+   * 알림톡(notify §4.8·§4.10.2·§4.19). 같은 요청에서 `disableSms=false`로 문자 대체를 맡긴다.
+   * 대행사가 한 요청에서 대체하지 못하는 영구 실패면 같은 주문에 문자 작업 하나를 더 만든다(둘 다 보내지 않는다).
    */
   async #alimtalk(job: NotificationJob, now: Date, out: WorkerResult, notice?: BookingNoticeView): Promise<JobOutcome> {
     if (!this.d.sms) {
       await this.#terminate(job, now, 'FAILED', out);
       return;
     }
-    const booking = job.kind === 'BOOKING_CONFIRMED';
+    if (this.d.sms.unavailable) {
+      await this.#skipText(job, out, 'no_provider');
+      return;
+    }
+    const orderNotice = ORDER_ALIMTALK_KINDS.has(job.kind);
     const phone = await this.#phoneOrEnd(job, now, out, notice);
     if (phone === undefined) return;
     const body = textMessageOf(job);
@@ -684,14 +692,15 @@ export class FanNotificationWorker {
         body,
         messageKey: job.dedupKey,
         kind: job.kind,
-        ...(booking
-          ? { templateVariables: bookingTemplateVariables(job.vars), locale: 'ko' as const }
+        ...(orderNotice
+          ? { templateVariables: orderTemplateVariables(job.vars), locale: 'ko' as const }
           : {}),
         ...(job.templateVersion ? { templateVersion: job.templateVersion } : {}),
+        queuedAtMs: job.createdAt.getTime(),
         allowSmsFallback,
       });
       const actual = sent.channel ?? 'ALIMTALK';
-      await this.#finish(job, now, 'SENT', sent.providerMessageId ?? null, job.attempts + 1, job.templateVersion, actual);
+      await this.#finish(job, now, 'SENT', sent.providerMessageId ?? null, job.attempts + 1, sent.templateVersion ?? job.templateVersion, actual);
       this.#observe(job, now);
       out.sent += 1;
       this.d.signals?.cost?.('solapi', actual);
@@ -708,18 +717,18 @@ export class FanNotificationWorker {
       if (err.reason === 'template-missing') this.d.signals?.templateFallback?.('no_active');
       if (err.providerReject) this.d.signals?.solapiReject?.(err.providerReject);
       this.d.signals?.alimtalkResponse?.(alimtalkFailureResponseOf(err.kind, job.kind as FanNoticeKind));
-      // 대행사가 같은 요청에서 대체하지 못한 경우에만 같은 예매의 문자 작업을 하나 더 만든다(둘 다 보내지 않는다)
-      if (err.kind === 'PERMANENT' && booking && allowSmsFallback) await this.#enqueueBookingSmsFallback(job, now);
+      // 대행사가 같은 요청에서 대체하지 못한 경우에만 같은 주문의 문자 작업을 하나 더 만든다(둘 다 보내지 않는다)
+      if (err.kind === 'PERMANENT' && orderNotice && allowSmsFallback) await this.#enqueueAlimtalkSmsFallback(job, now);
       await this.#settleSendFailure(job, now, out, err);
     }
   }
 
-  /** 문자·알림톡을 받을 번호. 보낼 번호가 없으면 여기서 작업을 끝내고 undefined다(예매 확정은 건너뜀, 그 밖은 FAILED) */
+  /** 문자·알림톡을 받을 번호. 보낼 번호가 없으면 여기서 작업을 끝내고 undefined다(주문 알림은 건너뜀, 그 밖은 FAILED) */
   async #phoneOrEnd(job: NotificationJob, now: Date, out: WorkerResult, notice: BookingNoticeView | undefined): Promise<string | undefined> {
-    if (job.kind === 'BOOKING_CONFIRMED') {
-      const booking = await this.#bookingPhone(job, notice);
-      if ('phone' in booking) return booking.phone;
-      await this.#skipText(job, out, booking.skip);
+    if (ORDER_ALIMTALK_KINDS.has(job.kind)) {
+      const buyer = await this.#buyerPhone(job, notice);
+      if ('phone' in buyer) return buyer.phone;
+      await this.#skipText(job, out, buyer.skip);
       return undefined;
     }
     const phone = await this.#identityPhone(job);
@@ -735,9 +744,10 @@ export class FanNotificationWorker {
     else await this.#retry(job, now, out, err.message, err.retryAfterMs);
   }
 
-  /** 예매 확정 알림톡·문자의 번호. 이 조회가 실패하면 그 작업만 다음 바퀴에 다시 집는다 */
-  async #bookingPhone(job: NotificationJob, notice?: BookingNoticeView): Promise<{ phone: string } | { skip: 'no_phone' | 'foreign' }> {
-    const raw = this.d.noticeReader?.getPhone ? await this.d.noticeReader.getPhone(job.targetId) : (notice?.phoneE164 ?? null);
+  /** 주문의 예매자 번호(notify §4.8·§4.19). 이 조회가 실패하면 그 작업만 다음 바퀴에 다시 집는다 */
+  async #buyerPhone(job: NotificationJob, notice?: BookingNoticeView): Promise<{ phone: string } | { skip: 'no_phone' | 'foreign' }> {
+    const reader = this.d.noticeReader;
+    const raw = reader?.getPhone ? await reader.getPhone(job.targetId) : (notice ?? (await reader?.get(job.targetId)))?.phoneE164;
     if (!raw) return { skip: 'no_phone' };
     if (!domesticPhoneOf(raw)) return { skip: 'foreign' };
     return { phone: raw };
@@ -749,15 +759,15 @@ export class FanNotificationWorker {
     return r.phone;
   }
 
-  async #skipText(job: NotificationJob, out: WorkerResult, reason: 'no_phone' | 'foreign' | 'budget'): Promise<void> {
+  async #skipText(job: NotificationJob, out: WorkerResult, reason: TextSkipReason): Promise<void> {
     await this.d.store.deleteJob(job.dedupKey);
     out.suppressed += 1;
     this.d.signals?.textSkipped?.(reason);
     this.d.log?.({ kind: 'notify-text-skipped', reason, dedupKey: job.dedupKey });
   }
 
-  async #enqueueBookingSmsFallback(job: NotificationJob, now: Date): Promise<void> {
-    const dedupKey = bookingSmsFallbackDedupKey(job.dedupKey);
+  async #enqueueAlimtalkSmsFallback(job: NotificationJob, now: Date): Promise<void> {
+    const dedupKey = alimtalkSmsFallbackDedupKey(job.dedupKey);
     const fallback: NotificationJob = {
       ...job,
       dedupKey,

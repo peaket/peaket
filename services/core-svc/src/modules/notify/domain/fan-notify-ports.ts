@@ -227,6 +227,9 @@ export interface NotifyHeldEvents {
   hold(e: { eventKey: string; kind: string; payload: Record<string, unknown>; attempts: number; partition?: number; kafkaOffset?: number }, now: Date): Promise<void>;
 }
 
+/** 알림톡·문자를 보내지 않고 건너뛴 까닭. no_provider는 문자 대행이 꺼져 있는 것이다 */
+export type TextSkipReason = 'no_phone' | 'foreign' | 'budget' | 'not_allowed' | 'no_provider';
+
 export interface NotifySignals extends Partial<BroadcastSignals> {
   dueBacklog(kind: string, count: number): void;
   deliveryLatency(kind: string, channel: string, seconds: number): void;
@@ -259,14 +262,16 @@ export interface NotifySignals extends Partial<BroadcastSignals> {
   adSentQuietHours?(): void;
   tierNameMissing(): void;
   bookingNoInvalid(): void;
-  /** 알림톡·문자를 건너뛴 수(no_phone·foreign). 이메일·웹 푸시는 그대로 간다 */
-  textSkipped?(reason: 'no_phone' | 'foreign' | 'budget' | 'not_allowed'): void;
+  /** 알림톡·문자를 건너뛴 수. 이메일·웹 푸시는 그대로 간다 */
+  textSkipped?(reason: TextSkipReason): void;
   /** 알림톡 응답(provider, result). 결과 코드는 라벨에 넣지 않는다 */
   alimtalkResponse?(result: 'accepted' | 'fallback' | 'rejected' | 'retry'): void;
   /** 알림톡이 같은 요청에서 문자로 대체된 수 */
   smsFallback?(): void;
   /** 활성 알림톡 판(템플릿 ID)이 없어 문자·이메일·웹 푸시로 대체한 수(reason: no_active) */
   templateFallback?(reason: 'no_active'): void;
+  /** 관제 장부와 서버 설정의 템플릿 번호가 다르다. different는 다른 번호, stopped는 장부에서 멈췄는데 설정에 남은 번호다 */
+  templateMappingMismatch?(label: { readonly kind: string; readonly locale: string; readonly reason: 'different' | 'stopped' }): void;
   /** 발송 성공의 비용(원). 라벨에 계정·주문·번호를 넣지 않는다 */
   cost?(provider: 'ses' | 'solapi', channel: 'EMAIL' | 'ALIMTALK' | 'SMS' | 'LMS'): void;
   /** 결과 보고로 알림톡이 문자로 확정된 차액(원)만 센다(예: ALIMTALK→LMS 32원) */
@@ -380,6 +385,8 @@ export interface SmsMessage {
   templateVariables?: Record<string, string>;
   /** 문안 판(§4.10.2의 {kind, locale, version} → templateId 매핑) */
   templateVersion?: string;
+  /** 이 발송 작업을 만든 때. 그때 사용 중이던 알림톡 템플릿으로 보낸다(ADR-0660) */
+  queuedAtMs?: number;
   /** 알림톡 언어. 1차는 ko만 */
   locale?: 'ko' | 'en' | 'ja' | 'zh';
   /** 알림톡 실패 시 같은 요청에서 문자로 대체할지. 예산 100%면 false다 */
@@ -390,6 +397,8 @@ export interface SmsSendResult {
   providerMessageId?: string;
   /** 실제로 나간 채널. 알림톡이 문자로 대체되면 SMS/LMS다 */
   channel?: 'ALIMTALK' | 'SMS' | 'LMS';
+  /** 관제 장부에서 고른 알림톡 템플릿의 버전(예 v3). 서버 설정의 번호를 썼으면 없다 */
+  templateVersion?: string;
 }
 
 export type { NotifyCsCaseReason } from './fan-notify.js';
@@ -429,6 +438,8 @@ export class NotifyCsCaseUnavailable extends Error {
 }
 
 export interface SmsTransport {
+  /** 대행 설정이 없어 보낼 수 없는 자리 채움이면 참. 워커가 알림톡을 실패로 남기지 않고 건너뛴다 */
+  readonly unavailable?: true;
   send(input: SmsMessage): Promise<SmsSendResult>;
 }
 

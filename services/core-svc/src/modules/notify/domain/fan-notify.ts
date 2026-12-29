@@ -208,17 +208,19 @@ export const smsFallbackDedupKey = (o: { kind: string; targetId: string; account
 export const isSmsFallbackJob = (dedupKey: string): boolean => dedupKey.endsWith(SMS_FALLBACK_SUFFIX);
 /** 예매 확정 알림톡 작업의 중복 키(§4.8). 문자 대체여도 채널 자리는 ALIMTALK 그대로다 */
 export const bookingAlimtalkDedupKey = (o: { orderId: string; accountId: string }): string => `BOOKING_CONFIRMED:${o.orderId}:CONFIRMED:${o.accountId}:ALIMTALK`;
+/** 주문의 예매자 번호로 알림톡을 보내고, 보낼 수 없으면 문자로 대신하는 종류(§4.8 예매 확정, §4.19 회차 취소 확정) */
+export const ORDER_ALIMTALK_KINDS: ReadonlySet<string> = new Set<FanNoticeKind>(['BOOKING_CONFIRMED', 'EVENT_CANCELLATION_CONFIRMED']);
 /** 대행사가 한 요청에서 대체하지 못했을 때 만드는 문자 작업(§4.8). 알림톡·문자가 둘 다 가지 않게 한다 */
-export const BOOKING_SMS_FALLBACK_SUFFIX = ':SMS';
-export const bookingSmsFallbackDedupKey = (alimtalkDedupKey: string): string => `${alimtalkDedupKey}${BOOKING_SMS_FALLBACK_SUFFIX}`;
-export const isBookingSmsFallbackJob = (dedupKey: string): boolean => dedupKey.startsWith('BOOKING_CONFIRMED:') && dedupKey.endsWith(BOOKING_SMS_FALLBACK_SUFFIX);
+export const alimtalkSmsFallbackDedupKey = (alimtalkDedupKey: string): string => `${alimtalkDedupKey}:SMS`;
+/** 주문 알림의 문자는 알림톡을 대신하는 것뿐이라, 그 종류의 `:SMS`로 끝나는 작업은 모두 대체다 */
+export const isAlimtalkSmsFallbackJob = (dedupKey: string): boolean => ORDER_ALIMTALK_KINDS.has(dedupKey.split(':', 1)[0]!) && dedupKey.endsWith(':SMS');
 /** 소명 요청 이메일이 닿지 않았을 때의 두 번째 길(ADR-0558 '문자'). 켜야만 만들어진다(fraudSmsFromEnv) */
 const FRAUD_SMS_KINDS: ReadonlySet<string> = new Set<FanNoticeKind>(['FRAUD_APPEAL_REQUESTED', 'FRAUD_HOLDER_NOTICE']);
 export const isFraudSmsJob = (kind: string, dedupKey: string): boolean => FRAUD_SMS_KINDS.has(kind) && dedupKey.endsWith(':SMS');
-/** 문자 작업을 보내도 되는가: 직접 허용 종류, 웹 푸시 주 채널의 대체, 예매 확정 알림톡의 대체, 소명 요청의 두 번째 길 */
+/** 문자 작업을 보내도 되는가: 직접 허용 종류, 웹 푸시 주 채널의 대체, 주문 알림톡의 대체, 소명 요청의 두 번째 길 */
 export const isSmsJobAllowed = (kind: string, dedupKey: string): boolean => {
   const k = kind as FanNoticeKind;
-  return SMS_ALLOWED_KINDS.has(k) || (isSmsFallbackJob(dedupKey) && WEB_PUSH_PRIMARY_KINDS.has(k)) || isBookingSmsFallbackJob(dedupKey) || isFraudSmsJob(kind, dedupKey);
+  return SMS_ALLOWED_KINDS.has(k) || (isSmsFallbackJob(dedupKey) && WEB_PUSH_PRIMARY_KINDS.has(k)) || isAlimtalkSmsFallbackJob(dedupKey) || isFraudSmsJob(kind, dedupKey);
 };
 
 export const FAN_NOTICE_KINDS: readonly FanNoticeKind[] = [
@@ -300,7 +302,7 @@ export function webPushTargetOf(kind: string, dedupKey: string): string | undefi
 /** 문안 변수 허용 목록(notify §12). 주소·전화번호·이름은 종류를 가리지 않고 받지 않는다 */
 const VARS_ALLOWED: Record<FanNoticeKind, readonly string[]> = {
   BOOKING_CONFIRMED: ['productionName', 'eventStartsAt', 'venueName', 'seatSummary', 'amount', 'bookingNoLast4', 'orderId'],
-  EVENT_CANCELLATION_CONFIRMED: ['fanNoticeReason'],
+  EVENT_CANCELLATION_CONFIRMED: ['fanNoticeReason', 'productionName', 'eventStartsAt'],
   EVENT_POSTPONED: ['fanNoticeReason', 'postponedTo', 'refundWindowClosesAt'],
   REFUNDED: ['refundAmount'],
   REFUND_FAILED: ['fanNoticeReason'],
@@ -738,8 +740,17 @@ export const bookingSmsBodyOf = (vars: Vars): string => {
   return `피켓: ${production} 예매가 확정되었습니다. 자세한 내용은 마이 티켓에서 확인하세요.`;
 };
 
+/**
+ * 회차 취소 확정 문자 대체 본문(notify §4.19). 관제에서 검토한 문안(ops-svc 카탈로그 EVENT_CANCELLATION_CONFIRMED ko의 문자 대체)과 같은 글이다.
+ * 90바이트 SMS를 목표로 하고 넘으면 LMS다. 취소 사유·금액·좌석·링크는 넣지 않는다
+ */
+export const cancellationSmsBodyOf = (vars: Vars): string => {
+  const { 공연명, 회차일시 } = orderTemplateVariables(vars);
+  return `피켓: ${smsText(공연명).trim() || '공연'} ${회차일시} 회차 취소. 환불은 결제 수단으로 처리됩니다.`;
+};
+
 /** 알림톡 템플릿 변수(§4.10.2). 템플릿의 `#{공연명}`·`#{회차일시}`와 이름이 같아야 한다. 좌석·금액·예매번호·링크는 넣지 않는다 */
-export const bookingTemplateVariables = (vars: Vars): Record<string, string> => ({
+export const orderTemplateVariables = (vars: Vars): { 공연명: string; 회차일시: string } => ({
   공연명: (typeof vars.productionName === 'string' ? withoutLinks(vars.productionName) : '') || '공연',
   회차일시: kstText(typeof vars.eventStartsAt === 'string' ? vars.eventStartsAt : undefined),
 });

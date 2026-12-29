@@ -1,6 +1,6 @@
 // VENDOR-sms-fix: 문자로 보낼 수 없는 글자를 바꾸거나 뺀 뒤 보낸다(notify §4.10.2, Solapi 상태 코드 1029).
 import { describe, expect, test } from 'vitest';
-import { bookingSmsBodyOf, bookingTemplateVariables, smsBodyOf, smsByteLength, smsChannelOf } from '../src/modules/notify/index.js';
+import { bookingSmsBodyOf, orderTemplateVariables, smsBodyOf, smsByteLength, smsChannelOf } from '../src/modules/notify/index.js';
 import { smsText } from '../src/modules/notify/domain/sms-text.js';
 
 describe('N-T26 문자로 보낼 수 있는 글자', () => {
@@ -28,7 +28,7 @@ describe('N-T26 문자로 보낼 수 있는 글자', () => {
     expect(smsChannelOf(bookingSmsBodyOf({ productionName: '펲펲펲펲펲' }))).toBe('LMS');
     expect(bookingSmsBodyOf({ productionName: '🎉' })).toContain('피켓: 공연 예매가');
     // 알림톡 변수는 원문이다
-    expect(bookingTemplateVariables(vars)['공연명']).toBe('🎉🎉🎉🎉🎉 Café');
+    expect(orderTemplateVariables(vars)['공연명']).toBe('🎉🎉🎉🎉🎉 Café');
   });
 
   test('다른 알림 문자도 같은 규칙을 지난다', () => {

@@ -1,6 +1,6 @@
 # ADR-0394: 알림 템플릿 런타임 매핑의 원천과 경계
 
-- **상태**: 채택(추천 적용 2026-12-03)
+- **상태**: 채택(추천 적용 2026-12-03). 2026-12-30에 구현했다([ADR-0660](0660-alimtalk-template-ledger-read-path.md)). 결정 3의 '응답이 비면'은 ADR-0660 결정 3이 좁혔다: 장부에서 한 번이라도 활성한 종류는 비어 있어도 서버 설정을 쓰지 않는다
 - **맥락**: F-06-11이 알림 템플릿 판(`notification_template`)의 제출·심사·활성·폐기를 ops-svc에 만들었다. 정본 `docs/features/notify.md` §4.12.4는 `core-notify-sender`가 `ACTIVE`와 24시간 안에 폐기된 `RETIRED` 판을 60초 캐시로 읽어 `{kind, locale, version} → provider_template_id`를 만들고, `PEAKET_SOLAPI_TEMPLATE_IDS`와 다르면 DB가 이기며 `notify_template_mapping_mismatch_total`을 올린다고 정한다. 그런데 표는 ops-svc DB에 있고 core-svc는 ops DB에 직접 붙지 않는다. 어느 경계로 읽을지가 정해지지 않아 런타임 매핑과 불일치 지표가 비어 있다.
 - **결정**:
   1. `notification_template`의 정본은 계속 ops-svc DB다. core-svc는 ops DB에 직접 연결하지 않는다(서비스별 DB 소유, `docs/architecture.md` §3.1).

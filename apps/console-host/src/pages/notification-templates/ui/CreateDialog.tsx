@@ -42,9 +42,9 @@ export function CreateDialog({ busy, problem, onCreate, onClose }: CreateDialogP
         }}
       >
         <h2 className="dialog-title" id="nt-create-h">
-          새 판 등록
+          새 버전 등록
         </h2>
-        <p className="t-sm">배포된 코드에 있는 판만 등록할 수 있습니다. 화면에서 문안을 쓰지 않습니다.</p>
+        <p className="t-sm">개발자가 배포한 문구만 등록할 수 있습니다. 화면에서 문안을 쓰지 않습니다.</p>
         <label className="field" htmlFor="nt-create-kind">
           <span className="label">알림 종류</span>
           <select className="input" id="nt-create-kind" value={choice} onChange={(e) => setChoice(e.currentTarget.value)}>
@@ -75,7 +75,7 @@ export function CreateDialog({ busy, problem, onCreate, onClose }: CreateDialogP
           </select>
         </label>
         <label className="field" htmlFor="nt-create-version">
-          <span className="label">판(1 이상의 정수)</span>
+          <span className="label">버전(1 이상의 정수)</span>
           <input className="input" id="nt-create-version" name="notification-template-version" type="number" min={1} step={1} value={version} onChange={(e) => setVersion(e.currentTarget.value)} />
         </label>
         {issue ? (

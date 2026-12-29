@@ -9,6 +9,7 @@ import { opsApiAvailable } from '@/shared/api';
 import { failureOf } from '@/shared/api/ops-read';
 import { useOpsSession } from '@/shared/api/session-query';
 import { useLayout } from '@/shared/lib/layout';
+import { ScreenGuide } from '@/shared/ui/ScreenGuide';
 import { loginHref } from '@/shared/lib/login-document';
 import { createNotificationTemplateActions, type ActionResult } from '../model/actions';
 import { notificationProblem, templateTitle, type NotificationRole } from '../model/notification-templates';
@@ -141,9 +142,23 @@ export function ConnectedPage() {
         <div className="page-head">
           <div className="col page-head-text" style={{ gap: 4 }}>
             <h1>알림 템플릿 관리</h1>
-            <p className="t-sm muted">코드에 있는 문안 판을 장부에 올리고, 내부 검토·제공자 심사·활성 상태를 관리합니다. 문안 수정은 코드 변경과 배포로 합니다.</p>
+            <p className="t-sm muted">카카오 알림톡은 카카오가 미리 심사한 문구만 보낼 수 있습니다. 어떤 문구가 어느 심사 단계에 있는지 보고 다음 단계로 넘기는 곳입니다.</p>
           </div>
         </div>
+      ) : null}
+      {title ? (
+        <ScreenGuide
+          title="알림 문구는 어떤 차례로 쓰이게 되나요?"
+          intro="여기서 다루는 것은 카카오 알림톡으로 보내는 두 가지 알림(예매 확정, 회차 취소)뿐입니다. 문자, 이메일, 앱 알림의 문구는 심사가 필요 없어 이 목록에 없습니다."
+          steps={[
+            { title: '초안', text: '개발자가 새 문구를 배포한 뒤 운영자가 등록합니다. 고치려면 새 버전을 만듭니다.' },
+            { title: '내부 검토', text: 'CS 책임자가 광고 표현, 빠진 안내, 개인정보 같은 10가지를 확인합니다.' },
+            { title: '카카오 심사', text: '운영자나 총괄 책임자가 카카오에 심사를 요청합니다. 보통 며칠 걸리고, 반려되면 사유가 보입니다.' },
+            { title: '사용 중', text: '심사를 통과하면 요청한 사람이 아닌 총괄 책임자가 사용을 시작합니다. 앞 버전은 지난 버전이 됩니다.' },
+          ]}
+        >
+          <p className="muted">사용을 시작하면 1분 안에 새 알림톡이 그 문구로 나갑니다. 그 전에 접수된 알림은 앞 문구로 나갑니다.</p>
+        </ScreenGuide>
       ) : null}
       {toast ? (
         <div className="banner banner-info desk-notice" role="status">
@@ -175,7 +190,7 @@ export function ConnectedPage() {
               onBack={() => navigate('/notifications/templates')}
               onReview={() => openDialog('review')}
               onSubmit={() => openDialog('submit')}
-              onRefresh={() => void run(() => actions.refresh(detail.templateId), '제공자 상태를 새로 읽었습니다.', false)}
+              onRefresh={() => void run(() => actions.refresh(detail.templateId), '카카오 상태를 새로 읽었습니다.', false)}
               onActivate={() => openDialog('activate')}
               onRetire={() => openDialog('retire')}
             />
@@ -205,7 +220,7 @@ export function ConnectedPage() {
           onClose={() => setDialog(null)}
           onCreate={(draft) => {
             void (async () => {
-              const created = await run(() => actions.create(draft), '등록했습니다. cs_lead 내부 검토를 기다립니다.');
+              const created = await run(() => actions.create(draft), '등록했습니다. CS 책임자 내부 검토를 기다립니다.');
               if (created) navigate(`/notifications/templates/${created.templateId}`);
             })();
           }}
@@ -218,33 +233,33 @@ export function ConnectedPage() {
           busy={busy}
           problem={dialogProblem}
           onClose={() => setDialog(null)}
-          onConfirm={(input) => void run(() => actions.review(detail.templateId, input), input.decision === 'APPROVED' ? '내부 검토를 승인했습니다. 제공자에 제출할 수 있습니다.' : '반려했습니다. 판이 초안으로 돌아갔습니다.')}
+          onConfirm={(input) => void run(() => actions.review(detail.templateId, input), input.decision === 'APPROVED' ? '내부 검토를 승인했습니다. 카카오에 심사를 요청할 수 있습니다.' : '반려했습니다. 버전이 초안으로 돌아갔습니다.')}
         />
       ) : null}
 
       {dialog === 'submit' && detail ? (
         <ConfirmDialog
-          title={`${templateTitle(detail)}을 제공자에 제출할까요?`}
+          title={`${templateTitle(detail)}을 카카오에 심사 요청할까요?`}
           confirmLabel="제출"
           busy={busy}
           problem={dialogProblem}
           onClose={() => setDialog(null)}
-          onConfirm={() => void run(() => actions.submit(detail.templateId), '제공자에 제출했습니다. 심사 결과는 [상태 새로 고침]으로 확인합니다.')}
+          onConfirm={() => void run(() => actions.submit(detail.templateId), '카카오에 심사를 요청했습니다. 심사 결과는 [상태 새로 고침]으로 확인합니다.')}
         >
-          <p>제공자가 문안을 심사합니다. 낸 문안은 고칠 수 없고, 고치려면 새 판을 등록해야 합니다.</p>
+          <p>카카오가 문안을 심사합니다. 낸 문안은 고칠 수 없고, 고치려면 새 버전을 등록해야 합니다.</p>
         </ConfirmDialog>
       ) : null}
 
       {dialog === 'activate' && detail ? (
         <ConfirmDialog
-          title={`${templateTitle(detail)}을 활성할까요?`}
-          confirmLabel="활성"
+          title={`${templateTitle(detail)}을 사용할까요?`}
+          confirmLabel="사용 시작"
           busy={busy}
           problem={dialogProblem}
           onClose={() => setDialog(null)}
-          onConfirm={() => void run(() => actions.activate(detail.templateId), '활성했습니다. 새 작업부터 이 판으로 갑니다.')}
+          onConfirm={() => void run(() => actions.activate(detail.templateId), '이 버전을 사용 중으로 바꿨습니다.')}
         >
-          <p>활성하면 새 작업부터 v{detail.version}로 보냅니다. 지금 쓰는 판이 있으면 지난 판이 되고, 진행 중인 작업은 24시간 동안 그 판으로 갑니다.</p>
+          <p>사용을 시작하면 v{detail.version}이 사용 중이 되고, 지금 쓰는 버전은 지난 버전이 됩니다.</p>
         </ConfirmDialog>
       ) : null}
 
@@ -254,7 +269,7 @@ export function ConnectedPage() {
           busy={busy}
           problem={dialogProblem}
           onClose={() => setDialog(null)}
-          onConfirm={(input) => void run(() => actions.retire(detail.templateId, input), input.emergency ? '긴급 중지했습니다. 문자 대체·이메일·웹 푸시로 보냅니다.' : '폐기했습니다. 새 작업은 다른 판으로 갑니다.')}
+          onConfirm={(input) => void run(() => actions.retire(detail.templateId, input), input.emergency ? '긴급 중지했습니다. 문자 대체·이메일·웹 푸시로 보냅니다.' : '폐기했습니다. 이 버전은 더 쓰지 않습니다.')}
         />
       ) : null}
     </div>

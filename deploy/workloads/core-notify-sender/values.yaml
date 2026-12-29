@@ -12,6 +12,8 @@
 #   env PEAKET_NOTIFY_SMS_PROVIDER: solapi, PEAKET_SOLAPI_SENDER_NUMBER, PEAKET_NOTIFY_SMS_RATE_PER_SEC
 #   externalSecret.data 세 행: PEAKET_SOLAPI_API_KEY ← notify/solapi-api-key, PEAKET_SOLAPI_API_SECRET ← notify/solapi-api-secret,
 #   PEAKET_NOTIFY_SMS_WEBHOOK_SECRET ← notify/solapi-webhook-secret
+# 알림톡까지 켤 때 더할 것(ADR-0660): 관제에서 사용 중으로 바꾼 템플릿 번호를 읽는 PEAKET_OPS_HTTP_URL(core-svc와 같은 값)·PEAKET_INTERNAL_TOKEN,
+#   그리고 deploy/platform/mesh/port-allow.yaml의 ops-svc rest callers에 core-notify-sender
 # 데모 D만 더할 것: externalSecret.data 한 행 PEAKET_NOTIFY_TEST_ALLOWLIST ← notify/test-allowlist(허용 목록, 개인정보라 저장소에 두지 않는다).
 #   운영(staging·prod)은 허용 목록을 두지 않는다. 두면 목록 밖 고객 알림이 모두 영구 거절된다.
 # VAPID 키 교체: 개인키·공개키와 sub(PEAKET_VAPID_SUBJECT)를 함께 바꾸고, 바꾸면 모든 브라우저 구독을 다시 받는다(노출 때만, secrets-and-keys).
