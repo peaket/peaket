@@ -57,6 +57,7 @@ const P = Object.freeze({
   opsMgmt: 29468,
   paymentRelayMgmt: 29469,
   coreRelayMgmt: 29473,
+  opsRelayMgmt: 29480,
   opsRtMgmt: 29474,
   trustHttp: 28089,
   trustGrpc: 25059,
@@ -604,11 +605,12 @@ async function ensureCoreRoles(pw, demoCoreRolesSql) {
   if (exists === '1') return;
   execFileSync('docker', ['exec', '-i', '-e', `PGPASSWORD=${pw}`, C.postgres, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'], { input: demoCoreRolesSql(pw), encoding: 'utf8' });
 }
-/** 릴레이와 정비의 계정. 서비스 계정(core_app)은 Outbox 표를 고칠 권한이 없다 */
-async function ensureCoreRelayRoles(pw) {
-  if ((await psqlValue('postgres', "select count(*) from pg_roles where rolname in ('core_outbox_relay_login', 'core_maintenance_login')")) === '2') return;
+/** 릴레이와 정비의 계정. 서비스 계정(core_app·ops_app)은 Outbox 표를 고칠 권한이 없다 */
+async function ensureRelayRoles(pw, service) {
+  const roles = [`${service}_outbox_relay`, `${service}_maintenance`];
+  if ((await psqlValue('postgres', `select count(*) from pg_roles where rolname in (${roles.map((r) => `'${r}_login'`).join(', ')})`)) === '2') return;
   const p = String(pw).replaceAll("'", "''");
-  const input = ['core_outbox_relay', 'core_maintenance']
+  const input = roles
     .map((r) => `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${r}_login') THEN CREATE USER ${r}_login PASSWORD '${p}' NOBYPASSRLS NOSUPERUSER; END IF; END $$; GRANT ${r} TO ${r}_login;`)
     .join('\n');
   execFileSync('docker', ['exec', '-i', '-e', `PGPASSWORD=${pw}`, C.postgres, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'], { input, encoding: 'utf8' });
@@ -1075,6 +1077,17 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_MANAGEMENT_PORT: String(P.coreRelayMgmt),
     };
     delete coreRelay.PEAKET_GRPC_PORT;
+    // 설정형 관제 명령(로그 레벨·비핵심 기능 끄기 등)을 Outbox 표에서 Kafka로 낸다. 없으면 명령이 '보냄 · 전파 대기'에 머문다(F-02-5)
+    const opsRelay = {
+      ...common,
+      OTEL_SERVICE_NAME: 'ops-relay',
+      PEAKET_POD: 'ops-relay',
+      PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      PEAKET_KAFKA_AUTH: 'plaintext',
+      PEAKET_OUTBOX_DATABASE_URL: pgUrl('ops_outbox_relay_login', 'peaket_demo_ops', keys.dbPassword),
+      PEAKET_MAINTENANCE_DATABASE_URL: pgUrl('ops_maintenance_login', 'peaket_demo_ops', keys.dbPassword),
+      PEAKET_MANAGEMENT_PORT: String(P.opsRelayMgmt),
+    };
 
     const pgSimulator = {
       ...common,
@@ -1208,7 +1221,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_PURCHASE_HTTP: `http://127.0.0.1:${P.purchaseHttp}`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
     };
-    return { identity, core, payment, purchase, ticket, ops, opsRt, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, coreRelay, pgSimulator, mockIdv, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
+    return { identity, core, payment, purchase, ticket, ops, opsRt, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, coreRelay, opsRelay, pgSimulator, mockIdv, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
   });
 }
 
@@ -1428,6 +1441,7 @@ function buildServices(envs) {
     ['identity-relay', 'services/identity-svc', envs.identityRelay, { entry: 'relay', noWatch: true }],
     ['payment-relay', 'services/payment-svc', envs.paymentRelay, { entry: 'relay', noWatch: true }],
     ['core-relay', 'services/core-svc', envs.coreRelay, { entry: 'relay', noWatch: true }],
+    ['ops-relay', 'services/ops-svc', envs.opsRelay, { entry: 'relay', noWatch: true }],
     ['pg-simulator', 'services/pg-simulator', envs.pgSimulator, { plain: true }],
   ];
   for (const [name, dir, env, opts] of specs) {
@@ -1490,12 +1504,13 @@ async function up(argv) {
   runMigration('identity-svc', pgUrl(demoDbUsers.identity, 'peaket_demo_identity', pw));
   runMigration('core-svc', pgUrl('postgres', 'peaket_demo_core', pw));
   await ensureCoreRoles(pw, secretsMod.demoCoreRolesSql);
-  await ensureCoreRelayRoles(pw);
+  await ensureRelayRoles(pw, 'core');
   runMigration('purchase-svc', pgUrl(demoDbUsers.purchase, 'peaket_demo_purchase', pw));
   runMigration('payment-svc', pgUrl(demoDbUsers.payment, 'peaket_demo_payment', pw));
   runMigration('ticket-svc', pgUrl(demoDbUsers.ticket, 'peaket_demo_ticket', pw));
   runMigration('ops-svc', pgUrl('postgres', 'peaket_demo_ops', pw));
   await ensureOpsRoles(pw, secretsMod.demoOpsRolesSql);
+  await ensureRelayRoles(pw, 'ops');
   await restoreDumpsIfEmpty();
   await restoreMissingCoreSeedTables();
   reseedCoreCatalog(pgUrl('postgres', 'peaket_demo_core', pw));

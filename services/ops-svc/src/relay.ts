@@ -1,7 +1,7 @@
 // ops-svc의 Outbox 릴레이 프로세스 시작(BAT-360 OPS-290, ADR-0349 결정 5, ADR-0116 결정 1·2, 서비스 뼈대 packages/platform/template/src/relay.ts와 같은 꼴).
 // 서비스와 같은 이미지를 다른 시작 명령으로 띄운다: node --import @peaket/platform/telemetry/register dist/relay.js(배포 `ops-svc-outbox-relay`는 구간 5).
 // 운영 명령의 설정 사건(control.settings)을 ops DB Outbox에서 Kafka로 보낸다. 조립은 relay-app.ts의 startOpsRelay이고, 이 파일은 연결을 만들고 닫는다.
-import { createDatabase, inClusterLeaseApi, kafkaAuthFromEnv, loadOutboxRelayProcessConfig, onSigterm } from '@peaket/platform';
+import { createDatabase, inClusterLeaseApi, kafkaAuthFromEnv, loadOutboxRelayProcessConfig, memoryLeaseApi, onSigterm } from '@peaket/platform';
 import { createKafkaProducer, kafkaOutboxPublisher } from '@peaket/platform/stream-worker';
 import { OPS_RELAY_SERVICE, startOpsRelay } from './relay-app.js';
 
@@ -20,7 +20,8 @@ const relay = await startOpsRelay({
   database,
   maintenanceDatabase,
   outboxPublisher: kafkaOutboxPublisher(producer),
-  leaseApi: inClusterLeaseApi(config.leaseName),
+  // 로컬 호스트 실행에는 쿠버네티스 API가 없으므로 프로세스 안 Lease를 쓴다(purchase-svc 릴레이와 같은 규칙. 운영·파드 안은 inClusterLeaseApi)
+  leaseApi: (env === 'local' || env === 'ci') && !process.env.KUBERNETES_SERVICE_HOST ? memoryLeaseApi() : inClusterLeaseApi(config.leaseName),
 });
 
 // 종료: 보내던 묶음을 마치고 Lease를 놓은 뒤 연결을 닫는다(종료 대기 30초 안, docs/devops.md §6.4).
