@@ -872,6 +872,8 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_PG_ONSITE_CHANNEL: tossReady ? 'TOSS' : 'SIMULATOR',
       ...(tossReady ? localPortoneEnv(pgSecrets, { url: `http://127.0.0.1:${P.pgSim}`, secret: keys.pgSim.secretKey }) : {}),
       PEAKET_PG_FALLBACK: 'none',
+      // 배상금은 실제 지급대행이 없어 흉내로 접수한다(ADR-0317 결정 7). 없으면 배상 계좌 입력이 늘 503이다
+      PEAKET_COMPENSATION_TRANSFER_MODE: 'fake',
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
       PEAKET_INTERNAL_TOKEN: internalToken,
     };
