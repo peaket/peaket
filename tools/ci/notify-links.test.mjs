@@ -29,8 +29,8 @@ export function linksIn(text) {
   // 받은 주소를 견주는 글(`raw === '/my'`)은 보내는 주소가 아니다
   // '/my/…'처럼 따옴표나 백틱으로 시작하는 경로(끝이 /면 앞부분 허용 목록이라 화면 주소가 아니다)
   for (const m of text.matchAll(/(?<!=== )['"`](\/(?:my|help|events|productions|policy|support|queue)(?:\/[^'"`\s]*)?)['"`]/g)) if (!m[1].endsWith('/')) add(m[1]);
-  // 출처 뒤에 붙이는 경로: `${출처…}/help`
-  for (const m of text.matchAll(/(?:'https:\/\/peaket\.example'\)\.replace\([^`]*?\)|publicOrigin\.replace\([^`]*?\))\}(\/[^`\s]*)`/g)) if (m[1] !== '/policy') add(m[1]);
+  // 출처 뒤에 붙이는 경로: `${withoutTrailingSlash(…publicOrigin…)}/help`, `${input.publicOrigin.replace(…)}/my/orders/…`. API 출처(publicApiOrigin)는 화면 주소가 아니다
+  for (const m of text.matchAll(/(?:withoutTrailingSlash\([^`]*?publicOrigin[^`]*?\)|publicOrigin\.replace\([^`]*?\))\}(\/[^`\s]*)`/g)) if (m[1] !== '/policy') add(m[1]);
   // 이어 붙이는 정책 문서: `${policyBase}/terms`
   for (const m of text.matchAll(/\$\{policyBase\}(\/[a-z-]+)/g)) add(`/policy${m[1]}`);
   return out;
@@ -52,7 +52,8 @@ test('N-T28 정책 문서 주소는 실제로 있는 문서다', () => {
 });
 
 test('없는 화면으로 가는 주소를 잡는다', () => {
-  assert.deepEqual([...linksIn("customerCenterUrl: `${(this.d.publicOrigin ?? 'https://peaket.example').replace(/\\/+$/, '')}/support`")], ['/support']);
+  assert.deepEqual([...linksIn('customerCenterUrl: `${withoutTrailingSlash(this.#publicOrigin())}/support`')], ['/support']);
+  assert.deepEqual([...linksIn('`${withoutTrailingSlash(this.d.publicApiOrigin)}/v1/opt-out`')], []);
   assert.equal(opens('/support'), false);
   assert.equal(opens('/my/orders'), true);
 });

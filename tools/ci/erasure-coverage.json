@@ -64,6 +64,7 @@
       "section": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
       "price_tier": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
       "product_stock": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
+      "pickup_slot": "none: 파트너가 상품에 적은 현장 수령 시간대다. 개인정보가 없고, 주문이 고른 시간대는 지우지 못한다(ADR-0646)",
       "search_zero_query": "none: 가린 검색어와 횟수만 든다. 계정과 잇지 않는다",
       "merch_confirm_job": "none: 일감 표다. 일이 끝나면 지우고 되살아나도 보존 원장의 주문·결제 ID만 든다",
       "withdrawn_account": "none: 옮길 것이 남은 탈퇴 계정의 목록이다. 되살아나면 정비가 남은 것을 옮기고 다시 뺀다",
@@ -93,7 +94,8 @@
       "scan_event": "target: scan-event, scan-event-rows",
       "scanner_change": "target: scanner-change, scanner-change-rows",
       "device_key_notice": "gap: 기기 키 알림(계정 ID). 정비가 보낸 시각으로 다시 지운다",
-      "entry_record_hold": "none: 보전 표시를 푸는 것이다. 개인정보가 없고, 누가 풀었는지는 ops retention_hold에 남는다(ADR-0586)"
+      "entry_record_hold": "none: 보전 표시를 푸는 것이다. 개인정보가 없고, 누가 풀었는지는 ops retention_hold에 남는다(ADR-0586)",
+      "scanner_placement": "none: 파트너가 쓰지 않은 스캐너 기기의 배치를 빼는 것이다(ADR-0642). 파기가 아니다. 팬의 개인정보가 없고 배치한 관리·스태프 계정 ID(set_by)만 든다"
     },
     "ops-svc": {
       "admin_data_access": "none: 지운 행의 해시를 감사 체인과 admin_data_access_purge에 따로 남긴다(ops 0056)",

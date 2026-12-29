@@ -1582,6 +1582,12 @@ importers:
       '@peaket/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@peaket/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@peaket/validation':
+        specifier: workspace:*
+        version: link:../../packages/validation
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2

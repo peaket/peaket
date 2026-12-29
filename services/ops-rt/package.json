@@ -20,6 +20,8 @@
   },
   "devDependencies": {
     "@peaket/config": "workspace:*",
+    "@peaket/contracts": "workspace:*",
+    "@peaket/validation": "workspace:*",
     "@types/node": "^24.19.2",
     "avsc": "5.7.9",
     "typescript": "^7.0.2",

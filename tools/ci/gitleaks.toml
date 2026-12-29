@@ -145,3 +145,10 @@ condition = 'AND'
 targetRules = ['generic-api-key']
 paths = ['''^tools/local/demo\-images\.test\.mjs$''', '''^services/payment\-svc/test/toss\-webhook\-signature\.test\.ts$''']
 regexes = ['''^(?:0123456789abcdef){2}$''', '''^AbCdEf012345\x36789$''']
+
+[[allowlists]]
+description = '''파트너 웹훅 화면 시험이 지어낸 서명 비밀(커밋 534284b10, develop에 합친 a4ba888c7). 화면에 한 번만 보이고 남지 않는지 보는 글자이고 어느 웹훅의 비밀도 아니다. 소유자 승인 2026-12-29'''
+condition = 'AND'
+targetRules = ['generic-api-key']
+paths = ['''^apps/partner/src/_pages/webhooks/webhooks\-live\.test\.mjs$''']
+regexes = ['''^whsec_FRESH0123456\x3789$''']
