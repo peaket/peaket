@@ -716,7 +716,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // 탈퇴 뒤 다시 가입한 사람의 1인 한도 잇기(ADR-0633). 끄면 남기지도 보지도 않는다(남은 연결은 정비가 지운다)
   const withdrawnBuyers = database && rejoinQuotaEnabled(env) ? new DrizzleWithdrawnBuyers(database) : undefined;
   const prior = withdrawnBuyers ? new CachedPriorPurchases({ store: withdrawnBuyers, clock: systemClock, onError: (err) => log?.warn({ err: errorSummary(err) }, 'rejoin-quota-read-failed') }) : undefined;
-  const manageHolds = new ManageHolds({ ...(prior ? { prior } : {}), lifecycle: holdLifecycle, seatMap, sessions: sessionStore, keys: admissionKeys, issuer: admissionIssuer, clock: systemClock, signals, onReleased: (e) => orderExpiry?.onHoldsExpired(e), logger: { warn: (o: object, m: string) => log?.warn(o, m) } as never });
+  const manageHolds = new ManageHolds({ ...(prior ? { prior } : {}), lifecycle: holdLifecycle, seatMap, sessions: sessionStore, keys: admissionKeys, issuer: admissionIssuer, clock: systemClock, signals, onReleased: (e) => orderExpiry?.onHoldsReleased(e), logger: { warn: (o: object, m: string) => log?.warn(o, m) } as never });
   const pauseLate: { source?: PaymentPauseSource } = {};
   const holdPauseView = new HoldPauseView({ read: (ids, o) => (pauseLate.source ? pauseLate.source.read(ids, o) : Promise.resolve({ status: 'OK' as const, pauses: [] })) }, systemClock, (r) => signals.pauseRead(r));
   // 주문 생성의 홀드 확인과 Saga 예약의 1인 한도 읽기가 같은 어댑터를 쓴다(BAT-051)
@@ -895,7 +895,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     orderExpiryDatabase = expiryDb;
     orderExpiry = new OrderExpiry({
       store: new DrizzleOrderExpiry({ database: expiryDb, store: orderStore, clock: systemClock }),
-      inventory: new InventoryOrderExpiry({ sessions: sessionStore, holds: new RedisOrderHolds(redis, soldSeatMap), clock: systemClock }),
+      inventory: new InventoryOrderExpiry({ sessions: sessionStore, index: new RedisSessionIndex(redis), holds: new RedisOrderHolds(redis, soldSeatMap), clock: systemClock }),
       signals: new PromOrderExpirySignals().register(service.metrics.registry),
       clock: systemClock,
       logger: service.logger,

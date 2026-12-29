@@ -119,6 +119,7 @@ import {
   PromSeatSignals,
   RedisOrderHolds,
   RedisPurchaseSessionStore,
+  RedisSessionIndex,
   RedisSeatStore,
   RedisSeatStreamSource,
   retireSeatEventsTask,
@@ -476,7 +477,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
       const orderExpiryStore = new DrizzleOrderExpiry({ database: o.serviceDatabase, store: new DrizzleOrderStore({ ...orderStoreOptions, clock: ctx.clock }), clock: ctx.clock });
       const orderExpiry = new OrderExpiry({
         store: orderExpiryStore,
-        inventory: new InventoryOrderExpiry({ sessions: new RedisPurchaseSessionStore(o.redis), holds: new RedisOrderHolds(o.redis, soldSeatMap), clock: ctx.clock }),
+        inventory: new InventoryOrderExpiry({ sessions: new RedisPurchaseSessionStore(o.redis), index: new RedisSessionIndex(o.redis), holds: new RedisOrderHolds(o.redis, soldSeatMap), clock: ctx.clock }),
         signals: orderExpirySignals,
         clock: ctx.clock,
         logger: ctx.logger,

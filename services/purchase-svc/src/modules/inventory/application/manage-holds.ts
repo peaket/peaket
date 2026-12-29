@@ -34,7 +34,7 @@ export interface ManageHoldsDeps {
   keys: AdmissionKeys | AdmissionKeySource;
   issuer: string;
   clock: Clock;
-  /** 푼 홀드를 주문 만료 판정에 알리는 고리(BUILD_ORDER PRF-172, onHoldsExpired와 같다). 던져도 해제는 그대로다 */
+  /** 푼 홀드를 알리는 고리(BUILD_ORDER PRF-172, booking OrderExpiry.onHoldsReleased를 잇는다, ADR-0654). 던져도 해제는 그대로다 */
   onReleased?: (e: { readonly eventId: string; readonly holdIds: readonly string[] }) => void;
   signals?: Pick<SeatSignals, 'holdReleased' | 'holdExtended'>;
   /** 탈퇴한 앞 계정으로 산 수(ADR-0633). 없으면 잇지 않는다 */

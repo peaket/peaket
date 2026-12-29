@@ -342,7 +342,12 @@ export class InventoryOrderHoldExpiries implements OrderHoldExpiries {
 /** inventory의 세션 상태 읽기(PurchaseSessionStore.read, 운영 RedisPurchaseSessionStore)와 주문 좌석의 홀드 남음 읽기(운영 RedisOrderHolds.holdLeft)의 모양 */
 export interface OrderExpirySource {
   /** 시간으로 거르지 않는다(최대 체류가 지났어도 키가 있으면 준다). 릴레이 프로세스에도 있는 읽기라 StoredPurchaseSessions(서버 ECDH 키가 든다)를 쓰지 않는다 */
-  sessions: { read(jti: string): Promise<{ readonly maxStayUntilMs: number } | undefined> };
+  sessions: {
+    read(jti: string): Promise<{ readonly maxStayUntilMs: number } | undefined>;
+    setPaying(jti: string, paying: boolean): Promise<boolean>;
+  };
+  /** 구매 세션 정리 색인(SessionIndex.requeue, 운영 RedisSessionIndex) */
+  index: { requeue(eventId: string, jti: string, atMs: number): Promise<void> };
   holds: { holdLeft(eventId: string, holdId: string, seatIds: readonly string[]): Promise<boolean> };
   /** 최대 체류 시각과 견주는 '지금' */
   clock: Clock;
@@ -368,6 +373,16 @@ export class InventoryOrderExpiry implements OrderExpiryInventory {
   async holdRemains(q: OrderHoldQuery): Promise<boolean> {
     try {
       return await this.source.holds.holdLeft(q.eventId, q.holdId, q.seatIds ?? []);
+    } catch (e) {
+      throw seatStoreErrorOf(e);
+    }
+  }
+
+  async unmarkPaying(session: Parameters<OrderExpiryInventory['unmarkPaying']>[0]): Promise<void> {
+    try {
+      const live = await this.source.sessions.setPaying(session.purchaseSessionId, false);
+      // 결제 중에는 다음 점검이 5분 뒤로 밀려 있다. 지금으로 당겨야 화면 임대(90초)에 맞춰 다시 본다
+      if (live) await this.source.index.requeue(session.eventId, session.purchaseSessionId, this.source.clock.now());
     } catch (e) {
       throw seatStoreErrorOf(e);
     }

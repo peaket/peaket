@@ -48,6 +48,8 @@ import {
   MemorySeatMap,
   RedisOrderHolds,
   RedisPurchaseSessionStore,
+  RedisSessionIndex,
+  sessionKeys,
   RedisSeatStore,
   RedisSweepLeases,
   type SessionEndedLog,
@@ -367,7 +369,7 @@ async function dropHold(w: Live, seatId: string): Promise<void> {
 const sweeperOf = (clock: { now(): number; monotonicMs(): number }, onHoldsExpired?: ConstructorParameters<typeof ExpirySweeper>[0]['onHoldsExpired']) =>
   new ExpirySweeper({ expiries: seatStore(), seatMap: liveSeatMap, leases: new RedisSweepLeases(redis), clock, podId: 'pod-order-expiry', ...(onHoldsExpired ? { onHoldsExpired } : {}) });
 
-const inventoryOf = (clock: { now(): number; monotonicMs(): number }, r: HotRedis = redis) => new InventoryOrderExpiry({ sessions: new RedisPurchaseSessionStore(r), holds: new RedisOrderHolds(r, liveSeatMap), clock });
+const inventoryOf = (clock: { now(): number; monotonicMs(): number }, r: HotRedis = redis) => new InventoryOrderExpiry({ sessions: new RedisPurchaseSessionStore(r), index: new RedisSessionIndex(r), holds: new RedisOrderHolds(r, liveSeatMap), clock });
 
 /**
  * holdRemains의 입력. 포트의 OrderHoldQuery에는 좌석이 없지만 정본(payment §2 ②)은 '주문 항목의 좌석마다' 홀드 Hash를 읽으므로 주문 항목 좌석 ID를 seatIds로 더한다.
@@ -942,7 +944,7 @@ describe('orderExpiryStaleTask(실제 PostgreSQL, 하루 넘은 열린 주문)',
     const warns: object[] = [];
     const signals: OrderExpirySignals = { expired: (t) => void expired.push(t), failure: noop, openStale: (n) => void gauge.push(n) };
     const held = new Set<string>([stuck.holdId]);
-    const inventory = { sessionEnded: async () => true, holdRemains: async (q: { holdId: string }) => held.has(q.holdId) };
+    const inventory = { sessionEnded: async () => true, holdRemains: async (q: { holdId: string }) => held.has(q.holdId), unmarkPaying: async () => undefined };
     const check = new OrderExpiry({ store: s.expiry, inventory, signals, clock: s.clock });
     const task = orderExpiryStaleTask({ store: s.expiry, expiry: check, clock: s.clock, signals, logger: { warn: (o) => void warns.push(o) } });
 
@@ -987,6 +989,23 @@ describe('InventoryOrderExpiry(실제 Valkey)', () => {
     expect(await sessionStore().end(other.jti)).not.toBeNull();
     expect(await inventory.sessionEnded(other.jti)).toBe(true);
     expect(await inventory.sessionEnded(randomUUID())).toBe(true);
+  });
+
+  test('PT41_ADR0654_unmarkPaying: 결제 중을 풀고 정리 색인을 지금으로 당겨, 화면 임대 90초가 지난 점검이 세션을 LEFT로 끝낸다. 풀기 전에는 살아 있다', async () => {
+    const clock = fakeClock({ now: liveNow() });
+    const w = await liveWorld(clock);
+    const index = new RedisSessionIndex(redis);
+    const key = sessionKeys.index(w.eventId);
+    await redis.command(['ZADD', key, String(clock.now() + 5 * MIN), w.jti], { key });
+    await sessionStore().presence(w.jti, w.eventId, true);
+    expect(await sessionStore().setPaying(w.jti, true)).toBe(true);
+    // 화면 임대를 1ms로 줄여 지난 것으로 본다(Lua는 Redis 시각을 쓴다)
+    expect((await sessionStore().sweep(w.jti, { presenceLeaseMs: 1 })).kind).toBe('LIVE');
+    expect(await index.due(w.eventId, clock.now(), 10)).toEqual([]);
+
+    await inventoryOf(clock).unmarkPaying({ eventId: w.eventId, purchaseSessionId: w.jti });
+    expect(await index.due(w.eventId, clock.now(), 10)).toEqual([w.jti]);
+    await expect.poll(async () => sessionStore().sweep(w.jti, { presenceLeaseMs: 1 })).toMatchObject({ kind: 'ENDED', reason: 'LEFT' });
   });
 
   test('PT41_ADR0107_holdRemains: 살아 있는 홀드면 참이고, 구매 세션을 끝낸 뒤에도 홀드가 살아 있으면 참이다(세션의 홀드 목록을 보지 않는다). 읽기만 한다 [ASVS v5.0.0-2.3.1]', async () => {

@@ -7,6 +7,8 @@
 // 세 사건을 받는 자리(설계 2):
 //   - onSessionEnded: 그 세션의 열린 주문을 찾아(인덱스 purchase_order_session_idx) 주문마다 check(session)
 //   - onHoldsExpired: 고리 한 번에 한 문장으로 열린 주문을 찾아(hold_id 유일 인덱스) 찾은 주문마다 check(hold)
+//   - onHoldsReleased: 사용자가 좌석을 놓은 때다. onHoldsExpired와 같이 보고, 그 세션의 결제 중 표시도 푼다(ADR-0654).
+//     홀드 시간이 지난 것은 풀지 않는다: 좌석이 비어 있으면 결제창에서 늦게 돌아온 결제를 아직 받는다(03 §2.3 T5)
 //   - 결제 시도 만료: 안전망 반복(order-expiry-sweep.ts)이 바뀐 시도의 주문마다 check(attempt)
 // 고리는 기다리지 않고 던지지 않는다(요청·만료 반복을 막지 않게). 파드마다 동시 ORDER_EXPIRY_CONCURRENCY(4개 [가정])까지 돌고, 실패는 지표와 경고다(지표는 건마다, 경고는 파드마다 1분에 한 줄 [가정]. 안전망이 받친다).
 // 이 층은 어댑터를 가져오지 않는다(포트로만 쓴다, architecture §3.1).
@@ -21,6 +23,7 @@ import type {
   OrderExpiryHoldsExpired,
   OrderExpiryInventory,
   OrderExpiryLogger,
+  OrderExpiryOrder,
   OrderExpiryOutcome,
   OrderExpirySessionEnded,
   OrderExpirySignals,
@@ -46,7 +49,7 @@ type HookJob = () => Promise<void>;
 /** 오류의 이름만(오류 글에 키 이름·계정 ID가 들어 있을 수 있어 싣지 않는다, ASVS 16.2.5) */
 const errorName = (err: unknown): string => (err instanceof Error ? err.name : typeof err);
 
-/** 만료 판정. onSessionEnded·onHoldsExpired는 this에 묶어 inventory 고리로 넘긴다(시작 파일이 잇는다) */
+/** 만료 판정. onSessionEnded·onHoldsExpired·onHoldsReleased는 this에 묶어 inventory 고리로 넘긴다(시작 파일이 잇는다) */
 export class OrderExpiry {
   readonly #concurrency: number;
   readonly #queueLimit: number;
@@ -98,11 +101,14 @@ export class OrderExpiry {
 
   /** 홀드 만료 고리(기다리지 않고 던지지 않는다) */
   onHoldsExpired(e: OrderExpiryHoldsExpired): void {
-    const holdIds = [...new Set(e.holdIds)];
-    if (holdIds.length === 0) return;
-    this.#enqueue(async () => {
-      const orders = await this.deps.store.openOrdersOfHolds(holdIds);
-      for (const o of orders) this.#enqueueCheck(o.orderId, 'hold');
+    this.#enqueueOrdersOfHolds(e.holdIds, (o) => this.#enqueueCheck(o.orderId, 'hold'));
+  }
+
+  /** 사용자가 좌석을 놓은 고리(기다리지 않고 던지지 않는다). 결제하지 않은 주문이면 결제 중 표시를 풀어 화면을 떠난 세션이 끝나게 한다(ADR-0654) */
+  onHoldsReleased(e: OrderExpiryHoldsExpired): void {
+    this.#enqueueOrdersOfHolds(e.holdIds, (o) => {
+      this.#enqueue(() => this.#unmarkPaying(o), o.orderId);
+      this.#enqueueCheck(o.orderId, 'hold');
     });
   }
 
@@ -111,6 +117,22 @@ export class OrderExpiry {
     this.#stopped = true;
     this.#queue.length = 0;
     while (this.#running.size > 0) await Promise.all(this.#running);
+  }
+
+  /** 더 나중에 만든 열린 주문이 있으면 그 결제가 진행 중이므로 그대로 둔다(주문 ID는 UUIDv7이라 글 순서가 만든 차례다) */
+  async #unmarkPaying(released: OrderExpiryOrder): Promise<void> {
+    const open = await this.deps.store.openOrdersOfSession(released.purchaseSessionId);
+    if (open.some((o) => o.orderId > released.orderId)) return;
+    await this.deps.inventory.unmarkPaying({ eventId: released.eventId, purchaseSessionId: released.purchaseSessionId });
+  }
+
+  /** 그 홀드들의 열린 주문을 한 문장으로 찾아 하나씩 넘긴다 */
+  #enqueueOrdersOfHolds(ids: readonly string[], each: (order: OrderExpiryOrder) => void): void {
+    const holdIds = [...new Set(ids)];
+    if (holdIds.length === 0) return;
+    this.#enqueue(async () => {
+      for (const o of await this.deps.store.openOrdersOfHolds(holdIds)) each(o);
+    });
   }
 
   #enqueueCheck(orderId: string, trigger: OrderExpiryTrigger): void {

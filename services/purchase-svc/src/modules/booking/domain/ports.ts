@@ -2111,6 +2111,11 @@ export interface OrderExpiryInventory {
    * @throws OrderSeatStoreUnavailable 좌석 Redis 일시 장애(풀렸다고 보지 않는다)
    */
   holdRemains(q: OrderHoldQuery): Promise<boolean>;
+  /**
+   * 구매 세션의 결제 중(Paying) 표시를 풀고 정리 반복이 곧 다시 보게 한다(ADR-0654). 화면 임대는 푼 때부터 다시 센다. 세션이 없으면 아무것도 하지 않는다.
+   * @throws OrderSeatStoreUnavailable 좌석 Redis 일시 장애(표시가 남아도 세션 시한에는 끝난다)
+   */
+  unmarkPaying(session: Pick<OrderExpiryOrder, 'eventId' | 'purchaseSessionId'>): Promise<void>;
 }
 
 /** 구매 세션 종료 고리의 값(inventory EndPurchaseSessionDeps.onEnded와 같은 모양) */
@@ -2118,7 +2123,7 @@ export interface OrderExpirySessionEnded {
   readonly purchaseSessionId: string;
 }
 
-/** 홀드 만료 고리의 값(inventory ExpirySweeperDeps.onHoldsExpired와 같은 모양) */
+/** 홀드 만료·놓기 고리의 값(inventory ExpirySweeperDeps.onHoldsExpired, ManageHoldsDeps.onReleased와 같은 모양) */
 export interface OrderExpiryHoldsExpired {
   readonly eventId: string;
   /** 같은 holdId는 한 번 */

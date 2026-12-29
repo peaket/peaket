@@ -24,7 +24,8 @@ import {
   type OrderStatus,
   PromOrderExpirySignals,
 } from '../src/modules/booking/index.js';
-import { SeatStoreUnavailable } from '../src/modules/inventory/index.js';
+import { MemoryPurchaseSessionStore, RecordingSessionStartedLog, SeatStoreUnavailable, SESSION_PRESENCE_LEASE_MS, SESSION_TTL_MS } from '../src/modules/inventory/index.js';
+import { clientKeyOf } from './session-fixtures.js';
 
 const EVENT = '0190f3a1-7c2e-7a00-8000-0000000000e1';
 const ACCOUNT = '0190f3a1-7c2e-7a00-8000-0000000000a1';
@@ -76,8 +77,9 @@ function world(o: { logger?: boolean; concurrency?: number; queueLimit?: number 
     expireIfDue: [] as OrderExpiryInput[],
     sessionEnded: [] as string[],
     holdRemains: [] as OrderHoldQuery[],
+    unmarkPaying: [] as { eventId: string; purchaseSessionId: string }[],
   };
-  const fail: { openOrdersOfSession?: unknown; openOrdersOfHolds?: unknown; expireIfDue?: Map<string, unknown>; sessionEnded?: unknown; holdRemains?: unknown } = {};
+  const fail: { openOrdersOfSession?: unknown; openOrdersOfHolds?: unknown; expireIfDue?: Map<string, unknown>; sessionEnded?: unknown; holdRemains?: unknown; unmarkPaying?: unknown } = {};
   const wait: { openOrdersOfSession?: () => Promise<void>; expireIfDue?: (id: string) => Promise<void> } = {};
   const expired: OrderExpiryTrigger[] = [];
   const failures: string[] = [];
@@ -136,6 +138,10 @@ function world(o: { logger?: boolean; concurrency?: number; queueLimit?: number 
       log.push('holdRemains');
       if (fail.holdRemains !== undefined) throw fail.holdRemains;
       return state.holdRemains;
+    },
+    unmarkPaying: async (q) => {
+      calls.unmarkPaying.push({ ...q });
+      if (fail.unmarkPaying !== undefined) throw fail.unmarkPaying;
     },
   };
   const signals: OrderExpiryDeps['signals'] = {
@@ -487,6 +493,140 @@ describe('OrderExpiry.onHoldsExpired: 홀드 만료 고리', () => {
   });
 });
 
+/** ADR-0654: 결제하지 않은 주문의 좌석을 사용자가 놓으면 구매 세션의 결제 중(Paying) 표시를 푼다 */
+describe('OrderExpiry.onHoldsReleased: 사용자가 좌석을 놓은 고리', () => {
+  const openSession = (over: Partial<ReturnType<typeof world>['state']> = {}) => {
+    const w = world();
+    Object.assign(w.state, { sessionEnded: false, activeAttempt: true }, over);
+    return w;
+  };
+
+  test('PT41_ADR0654_① 놓은 홀드의 열린 주문이 있으면 그 세션의 결제 중을 한 번 풀고, 주문 만료 판정도 전처럼 본다', async () => {
+    const w = openSession();
+    w.add(anOrder(1));
+    w.expiry.onHoldsReleased({ eventId: EVENT, holdIds: [holdId(1)] });
+    await settle(() => w.calls.unmarkPaying.length === 1 && w.calls.sessionEnded.length === 1);
+    await rounds();
+    expect(w.calls.unmarkPaying).toEqual([{ eventId: EVENT, purchaseSessionId: SESSION }]);
+    expect(w.calls.order).toEqual([orderId(1)]);
+    expect(w.expired).toEqual([]);
+    expect(w.failures).toEqual([]);
+  });
+
+  test('PT41_ADR0654_② 주문을 만들지 않은 홀드나 이미 접수된(ACCEPTED) 주문의 홀드면 결제 중을 풀지 않는다', async () => {
+    const w = openSession();
+    w.add(anOrder(1, { status: 'ACCEPTED' }));
+    w.expiry.onHoldsReleased({ eventId: EVENT, holdIds: [holdId(1), holdId(2)] });
+    await settle(() => w.calls.openOrdersOfHolds.length === 1);
+    await rounds();
+    expect(w.calls.unmarkPaying).toEqual([]);
+  });
+
+  test('PT41_ADR0654_③ 같은 세션에 더 나중에 만든 열린 주문이 있으면 그 결제를 지키려고 풀지 않는다(놓은 뒤 곧바로 새 주문을 만든 경합)', async () => {
+    const w = openSession();
+    w.add(anOrder(1), anOrder(2));
+    w.expiry.onHoldsReleased({ eventId: EVENT, holdIds: [holdId(1)] });
+    await settle(() => w.calls.order.length === 1);
+    await rounds();
+    expect(w.calls.unmarkPaying).toEqual([]);
+  });
+
+  test('PT41_ADR0654_④ 앞서 놓은 주문이 결제 시도 40분 동안 열린 채 남아 있어도, 나중 주문의 좌석을 놓으면 푼다', async () => {
+    const w = openSession();
+    w.add(anOrder(1), anOrder(2));
+    w.expiry.onHoldsReleased({ eventId: EVENT, holdIds: [holdId(2)] });
+    await settle(() => w.calls.unmarkPaying.length === 1);
+    expect(w.calls.unmarkPaying).toEqual([{ eventId: EVENT, purchaseSessionId: SESSION }]);
+  });
+
+  test('PT41_ADR0654_⑤ 홀드 시간이 지나 풀린 것(onHoldsExpired)은 결제 중을 풀지 않는다(결제창에 오래 있는 결제를 끊지 않는다)', async () => {
+    const w = openSession();
+    w.add(anOrder(1));
+    w.expiry.onHoldsExpired({ eventId: EVENT, holdIds: [holdId(1)] });
+    await settle(() => w.calls.order.length === 1);
+    await rounds();
+    expect(w.calls.unmarkPaying).toEqual([]);
+  });
+
+  test('PT41_ADR0654_⑥ 표시를 풀지 못해도 던지지 않고 failure(hook)과 경고 한 줄이며 만료 판정은 그대로 본다. 경고에 오류 글·계정은 없다 [ASVS v5.0.0-16.5.2] [ASVS v5.0.0-16.2.5]', async () => {
+    const w = openSession();
+    w.add(anOrder(1));
+    w.fail.unmarkPaying = named('OrderSeatStoreUnavailable', SECRET_TEXT);
+    expect(() => w.expiry.onHoldsReleased({ eventId: EVENT, holdIds: [holdId(1)] })).not.toThrow();
+    await settle(() => w.failures.length === 1 && w.calls.order.length === 1);
+    expect(w.failures).toEqual(['hook']);
+    expect(w.calls.order).toEqual([orderId(1)]);
+    expect(w.warns).toHaveLength(1);
+    expect(w.warnText()).toContain('OrderSeatStoreUnavailable');
+    expect(w.warnText()).not.toContain(SECRET_TEXT);
+    expect(w.warnText()).not.toContain(ACCOUNT);
+  });
+});
+
+describe('InventoryOrderExpiry.unmarkPaying(구매 세션 다리)', () => {
+  /** 결제 중인 구매 세션 하나. 세션 저장소와 정리 색인은 inventory의 메모리 구현(운영 Redis와 같은 계약 시험을 지난다)이다 */
+  async function paying() {
+    const clock = fakeClock({ now: NOW });
+    const store = new MemoryPurchaseSessionStore(clock);
+    const index = new RecordingSessionStartedLog();
+    const opened = await store.open({
+      jti: SESSION,
+      accountId: ACCOUNT,
+      loginSessionId: 'login-1',
+      eventId: EVENT,
+      journeyId: '0190f3a1-7c2e-7a00-8000-0000000000f1',
+      clientKey: clientKeyOf().text,
+      expiresAtMs: NOW + 45 * 60_000,
+      reissueUntilMs: NOW + 45 * 60_000,
+      firstUseDeadlineMs: NOW + 60_000,
+    });
+    expect(opened.kind).toBe('CREATED');
+    await store.presence(SESSION, EVENT, true);
+    await store.setPaying(SESSION, true);
+    // 결제 중인 세션의 다음 점검은 5분 뒤로 밀려 있다(SWEEP_SESSION_LUA의 pay 갈래)
+    index.index.set(EVENT, new Map([[SESSION, NOW + 5 * 60_000]]));
+    const bridge = new InventoryOrderExpiry({ sessions: store, holds: undefined as never, index, clock });
+    return { clock, store, index, bridge };
+  }
+
+  test('PT41_ADR0654_⑦ 결제 중을 풀면 화면이 사라진 지 90초에 세션이 LEFT로 끝난다. 풀지 않으면 세션 시한까지 남는다', async () => {
+    const freed = await paying();
+    freed.clock.advance(60_000);
+    await freed.bridge.unmarkPaying({ eventId: EVENT, purchaseSessionId: SESSION });
+    // 화면 임대는 푼 때부터 다시 센다(결제창에 있던 시간을 이탈로 세지 않는다)
+    freed.clock.advance(SESSION_PRESENCE_LEASE_MS - 1);
+    expect((await freed.store.sweep(SESSION)).kind).toBe('LIVE');
+    freed.clock.advance(1);
+    expect(await freed.store.sweep(SESSION)).toMatchObject({ kind: 'ENDED', reason: 'LEFT' });
+
+    const kept = await paying();
+    kept.clock.advance(SESSION_TTL_MS - 1);
+    expect((await kept.store.sweep(SESSION)).kind).toBe('LIVE');
+  });
+
+  test('PT41_ADR0654_⑧ 정리 색인의 다음 점검을 지금으로 당긴다(결제 중에 5분 뒤로 밀려 있던 점검을 기다리지 않는다)', async () => {
+    const w = await paying();
+    await w.bridge.unmarkPaying({ eventId: EVENT, purchaseSessionId: SESSION });
+    expect(await w.index.due(EVENT, NOW, 10)).toEqual([SESSION]);
+  });
+
+  test('PT41_ADR0654_⑨ 이미 끝난 세션이면 되살리지 않고 정리 색인도 건드리지 않는다', async () => {
+    const w = await paying();
+    await w.store.end(SESSION);
+    await w.index.drop(EVENT, SESSION);
+    await w.bridge.unmarkPaying({ eventId: EVENT, purchaseSessionId: SESSION });
+    expect(await w.store.read(SESSION)).toBeUndefined();
+    expect(w.index.index.get(EVENT)?.size).toBe(0);
+  });
+
+  test('ADR0654_⑩ 좌석 Redis 장애(SeatStoreUnavailable)는 OrderSeatStoreUnavailable로 던진다 [ASVS v5.0.0-16.5.2]', async () => {
+    const w = await paying();
+    const down = new SeatStoreUnavailable(new Error('down'));
+    const b = new InventoryOrderExpiry({ sessions: { read: (jti) => w.store.read(jti), setPaying: () => Promise.reject(down) }, holds: undefined as never, index: w.index, clock: w.clock });
+    await expect(b.unmarkPaying({ eventId: EVENT, purchaseSessionId: SESSION })).rejects.toBeInstanceOf(OrderSeatStoreUnavailable);
+  });
+});
+
 describe('OrderExpiry 고리의 동시 상한과 멈춤', () => {
   /** expireIfDue를 하나씩 손으로 푸는 문 */
   function gated(w: ReturnType<typeof world>) {
@@ -728,7 +868,7 @@ describe('InventoryOrderExpiry.sessionEnded(구매 세션 다리)', () => {
   const MAX_STAY = NOW + 60_000;
   const bridge = (read: (jti: string) => Promise<{ maxStayUntilMs: number } | undefined>, clock: FakeClock = fakeClock({ now: NOW })) =>
     // holds는 이 절에서 쓰지 않는다(홀드 남음은 test-int가 본다)
-    new InventoryOrderExpiry({ sessions: { read }, holds: undefined as never, clock });
+    new InventoryOrderExpiry({ sessions: { read, setPaying: async () => false }, holds: undefined as never, index: new RecordingSessionStartedLog(), clock });
 
   test('PT41_ADR0107_세션 상태가 없으면 끝난 것이고 그 구매 세션 ID로 읽는다', async () => {
     const seen: string[] = [];
@@ -778,6 +918,10 @@ describe('운영 조립(main.ts·relay-app.ts): 고리와 반복은 선택 인�
     expect(/\badmission:\s*\{([\s\S]*?)\n {6}\},/.exec(register!)?.[1], 'admission 조립이 세션 종료 고리를 넘긴다').toMatch(/\bonSessionEnded\b/);
     expect(main).toMatch(/\bconst onSessionEnded = \(e[^)]*\)[^=]*=>\s*orderExpiry\?\.onSessionEnded\(e\)/);
     expect(main).toMatch(/new EndPurchaseSession\(\{[^}]*\bonEnded: onSessionEnded\b/);
+  });
+
+  test('PT41_ADR0654_⑪ 운영 조립은 사용자가 놓은 홀드를 만료 고리가 아니라 onHoldsReleased로 잇는다', () => {
+    expect(source('../src/start.ts')).toMatch(/new ManageHolds\(\{[^\n]*\bonReleased: \((\w+)\) => orderExpiry\?\.onHoldsReleased\(\1\)/);
   });
 
   test('변이 검토 PRF-172_운영 main.ts는 판정기를 전용 풀로 만들고, 고리를 부르는 것들이 멈춘 뒤에 멈추고 풀을 닫는다 (ADR0107) [ASVS v5.0.0-16.5.2]', () => {

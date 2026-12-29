@@ -243,7 +243,7 @@ stateDiagram-v2
     Active --> Paying: T5 주문 생성
     Paying --> Released: T6 결제 확정
     Paying --> Released: T7 가상계좌 발급
-    Paying --> Active: T8 과금 없는 실패
+    Paying --> Active: T8 과금 없는 실패·결제 전 좌석 놓기
     Paying --> Released: T9 결제 없이 나가기·최대 체류
     Paying --> Released: T10 최대 체류 시각 경과
     Active --> Released: T11 구매 완료·나가기·세션 TTL
@@ -262,7 +262,7 @@ stateDiagram-v2
 | T5 | Active | Paying | 주문 생성(활동 없어도 종료하지 않음) |
 | T6 | Paying | Released | 결제 확정 → 구매 세션 종료 이벤트 |
 | T7 | Paying | Released | 가상계좌 발급(입금 대기로 넘어감) → 구매 세션 종료 이벤트 |
-| T8 | Paying | Active | 과금 없는 실패(좌석 해제, 좌석맵으로. 최대 체류 시각까지) |
+| T8 | Paying | Active | 과금 없는 실패(좌석 해제, 좌석맵으로. 최대 체류 시각까지), 또는 결제하지 않은 주문의 좌석을 사용자가 놓음(ADR-0654) |
 | T9 | Paying | Released | 결제하지 않고 사용자 나가기·최대 체류 시각 경과 → 종료 이벤트. 결제를 접수하지 않은 주문은 홀드·결제 시도가 끝나면 Expired(§2.4, ADR-0107) |
 | T10 | Paying | Released | 최대 체류 시각 경과(안전장치. 종료 이벤트가 빠져도 입장 자리를 강제로 정리, queue-admission §6) |
 | T11 | Active | Released | 구매 완료·사용자 나가기·세션 TTL 25분 경과(1회 연장·결제 화면 진입 3분 포함, ADR-0491. 판매 일시정지와 겹친 시간은 돌려주고 정지 중에는 이 까닭으로 끝내지 않는다, ADR-0546) → 종료 이벤트 |
