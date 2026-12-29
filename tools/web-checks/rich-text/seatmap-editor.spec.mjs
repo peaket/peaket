@@ -31,6 +31,8 @@ function record(key, value) {
 
 const reply = (status, body, headers = {}) => HttpResponse.json(body, { status, headers: { 'content-type': status >= 400 ? 'application/problem+json' : 'application/json', ...headers } });
 const notFound = () => reply(404, { type: 'https://peaket.example/problems/not-found', status: 404, title: '찾을 수 없습니다' });
+/** 공연은 있고 좌석맵은 아직 만들지 않았다. 없는 공연(not-found)과 오류 이름으로 가른다(ADR-0617) */
+const seatmapNotCreated = () => reply(404, { type: 'https://peaket.example/problems/seatmap-not-created', status: 404, title: '아직 만든 좌석맵이 없습니다' });
 
 /** 계정 임시저장 경로(ADR-0607)의 작은 대역. drafts를 두 브라우저가 나눠 쓰면 같은 계정의 두 컴퓨터다 */
 function draftHandlers(drafts) {
@@ -86,7 +88,7 @@ async function fakeApi(page, origin, o = {}) {
     http.get(seatmap, async ({ request, params: { id } }) => {
       await countCall(request);
       if (o.load) return o.load(id, reply);
-      return id === P1 ? reply(200, fixtureJson('load-response.json'), { etag: '"1"' }) : notFound();
+      return id === P1 ? reply(200, fixtureJson('load-response.json'), { etag: '"1"' }) : seatmapNotCreated();
     }),
     http.put(seatmap, async ({ request }) => {
       const call = await countCall(request);
@@ -139,7 +141,10 @@ async function open(page, id = P1, o = {}) {
 
 /** 캔버스 맞춤 보기(fit: 캔버스 8,000×6,000cm를 0.95배로 가운데)에서 세계 좌표 → 화면 좌표 */
 async function view(page, cw = 8000, ch = 6000) {
-  const b = await page.getByTestId('seatmap-canvas').boundingBox();
+  const canvas = page.getByTestId('seatmap-canvas');
+  // 캔버스가 화면 아래로 걸치면 그 자리의 마우스 입력이 아무 데도 닿지 않는다
+  await canvas.scrollIntoViewIfNeeded();
+  const b = await canvas.boundingBox();
   const s = Math.min(b.width / cw, b.height / ch) * 0.95;
   return { s, at: (x, y) => [b.x + (b.width - cw * s) / 2 + x * s, b.y + (b.height - ch * s) / 2 + y * s] };
 }
@@ -150,6 +155,12 @@ async function exported(page) {
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'JSON으로 내보내기' }).click()]);
   const path = await dl.path();
   return { name: dl.suggestedFilename(), doc: JSON.parse(readFileSync(path, 'utf8')) };
+}
+
+/** 가져오기 형식을 고른다. 라디오는 화면 읽기 프로그램용으로 숨겨 두어 사람처럼 이름표를 누른다 */
+async function pickFormat(dialog, format) {
+  await dialog.getByText(format, { exact: true }).click();
+  await expect(dialog.getByRole('radio', { name: format })).toBeChecked();
 }
 
 const summarySeats = (page) => page.getByTestId('summary-seats');
@@ -403,7 +414,7 @@ test('FE-T46 ⑧ 가져오기 대화상자: 행 오류 표, SVG_IGNORED 이름�
   const openDialog = async (format) => {
     await page.getByRole('button', { name: '가져오기', exact: true }).click();
     const d = page.getByRole('dialog', { name: '좌석맵 파일 가져오기' });
-    await d.getByLabel(format).check();
+    await pickFormat(d, format);
     return d;
   };
   // 행 오류 CSV: 표(줄·칸·쉬운 문구)이고 반영하지 않는다. 파일 칸 이름은 seatmap.csv, X-Requested-With
@@ -424,17 +435,19 @@ test('FE-T46 ⑧ 가져오기 대화상자: 행 오류 표, SVG_IGNORED 이름�
   await d.getByRole('button', { name: '닫기' }).click();
   await expect(summarySeats(page)).toHaveText('좌석 83');
 
-  // 10MB를 1바이트 넘는 파일과 압축 파일은 보내지 않는다
+  // 10MB를 1바이트 넘는 파일과 압축 파일은 고르자마자 막아 보낼 수 없다(ADR-0613). 두 까닭의 글이 같아 창을 새로 열어 따로 본다
   const sent = calls.filter((c) => c.method === 'POST').length;
-  d = await openDialog('CSV');
-  await d.locator('#import-file').setInputFiles({ name: 'big.csv', mimeType: 'text/csv', buffer: Buffer.alloc(10 * 1024 * 1024 + 1, 0x20) });
-  await d.getByRole('button', { name: '가져오기', exact: true }).click();
-  await expect(d.getByRole('alert')).toContainText('좌석맵 파일은 10MB까지 올릴 수 있습니다');
-  await d.locator('#import-file').setInputFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: gzipSync(Buffer.from('section,row')) });
-  await d.getByRole('button', { name: '가져오기', exact: true }).click();
-  await expect(d.getByRole('alert')).toContainText('압축 파일은 받지 않습니다');
+  for (const [name, buffer] of [
+    ['big.csv', Buffer.alloc(10 * 1024 * 1024 + 1, 0x20)],
+    ['a.csv', gzipSync(Buffer.from('section,row'))],
+  ]) {
+    d = await openDialog('CSV');
+    await d.locator('#import-file').setInputFiles({ name, mimeType: 'text/csv', buffer });
+    await expect(d.getByRole('alert')).toHaveText('좌석맵 파일은 10MB까지 올릴 수 있습니다. 압축 파일은 받지 않습니다');
+    await expect(d.getByRole('button', { name: '가져오기', exact: true })).toBeDisabled();
+    await d.getByRole('button', { name: '닫기' }).click();
+  }
   expect(calls.filter((c) => c.method === 'POST').length).toBe(sent);
-  await d.getByRole('button', { name: '닫기' }).click();
 
   // SVG: 읽지 않은 요소 이름은 글자로만 보이고 문서에 svg·script 요소를 넣지 않는다
   answer = 'svg';
@@ -464,7 +477,7 @@ test('가져온 SVG 결과는 캔버스에 데이터로만 그리고 문서에 s
   await open(page, P2, { importAnswer: (_c, reply) => reply(200, { ok: true, errors: [], warnings: [{ code: 'SVG_IGNORED', ignored: ['filter', 'use'] }], layout }) });
   await page.getByRole('button', { name: /파일 가져오기/ }).click();
   const d = page.getByRole('dialog', { name: '좌석맵 파일 가져오기' });
-  await d.getByLabel('SVG').check();
+  await pickFormat(d, 'SVG');
   await d.locator('#import-file').setInputFiles({ name: 'x.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(fixture('import-svg.svg')) });
   await d.getByRole('button', { name: '가져오기', exact: true }).click();
   await d.getByRole('button', { name: '에디터에 올리기' }).click();
@@ -548,10 +561,11 @@ test('FE-T46 ④ ⑤ ⑥ 좌석 600 채우기·지우고 채우기 확인, 상�
   const filled = await summarySeats(page).textContent();
   // ③ 상자 고르기
   await page.getByRole('tab', { name: /좌석 다듬기/ }).click();
+  await page.getByRole('button', { name: '상자로 고르기' }).click();
+  // 위쪽 단추를 누르면 화면이 도로 올라갈 수 있어 끌기 직전에 잰다
   const v = await view(page);
   const [x0, y0] = v.at(2550, 1350);
   const [x1, y1] = v.at(3850, 2150);
-  await page.getByRole('button', { name: '상자로 고르기' }).click();
   await page.mouse.move(x0, y0);
   await page.mouse.down();
   await page.mouse.move(x1, y1, { steps: 4 });
