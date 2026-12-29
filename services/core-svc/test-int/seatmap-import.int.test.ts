@@ -93,10 +93,10 @@ beforeAll(async () => {
       fake.calls++;
       if (fake.mode === 'hang') return;
       const reply = (layout: unknown, errors: unknown[] = []) => cb(null, { status: 'PARSE_STATUS_PARSED', layout_json: Buffer.from(typeof layout === 'string' ? layout : JSON.stringify(layout)), errors, ignored: [] });
-      const one = (o: Record<string, unknown> = {}, seat: Record<string, unknown> = {}) => ({ canvas: { width: 10, height: 10 }, sections: [{ sectionId: '1', name: 'A', shape: { kind: 'POLYGON', points: [[0, 0], [10, 0], [10, 10]] }, seats: [{ row: '1', number: 1, x: 1, y: 1, ...seat }], ...o }] });
+      const one = (o: Record<string, unknown> = {}, seat: Record<string, unknown> = {}) => ({ canvas: { width: 1000, height: 1000 }, sections: [{ sectionId: '1', name: 'A', shape: { kind: 'POLYGON', points: [[0, 0], [1000, 0], [1000, 1000]] }, seats: [{ row: '1', number: 1, x: 1, y: 1, ...seat }], ...o }] });
       if (fake.mode === 'proto') return reply('{"canvas":{"width":10,"height":10},"sections":[],"__proto__":{"polluted":true}}');
       if (fake.mode === 'too-many-invalid') return reply({ canvas: { width: 'wide' }, sections: [{ seats: Array.from({ length: 50_001 }, () => ({})) }] });
-      if (fake.mode === 'weird') return reply(one({ label: { x: 500 }, seatIndexRange: { from: 3, to: 1 } }, { number: 0, index: -5, tierId: 'R\u202e' }));
+      if (fake.mode === 'weird') return reply(one({ label: { x: 5000 }, seatIndexRange: { from: 3, to: 1 } }, { number: 0, index: -5, tierId: 'R\u202e' }));
       if (fake.mode === 'many-errors') {
         const seats = Array.from({ length: 20 }, () => ({ row: '1', number: 1, x: 1, y: 1 }));
         return reply({ ...one(), sections: [{ ...one().sections[0], seats }] }, Array.from({ length: 1_000 }, (_, i) => ({ line: i + 2, field: 'x', code: 'COORD_INVALID' })));
@@ -155,7 +155,10 @@ async function anyTableContains(marker: string): Promise<string[]> {
   }
   return hit;
 }
-const heavySvg = () => svg(`<rect data-section="A" x="0" y="0" width="1000" height="1000"/>\n${Array.from({ length: 50_000 }, (_, i) => `<circle cx="${i % 1000}" cy="${Math.floor(i / 50)}" data-section="A" data-row="${Math.floor(i / 1000)}" data-number="${(i % 1000) + 1}"/>`).join('\n')}`);
+/** 5만 석이 60cm 간격으로 다 들어가는 공연장(cm). 공연장으로 쓸 수 없는 배치는 가져오기가 받지 않는다(ADR-0638 결정 2) */
+const HALL = { width: 15_000, height: 12_000 };
+const seatAt = (i: number) => ({ x: 30 + (i % 250) * 60, y: 30 + Math.floor(i / 250) * 60 });
+const heavySvg = () => svg(`<rect data-section="A" x="0" y="0" width="${HALL.width}" height="${HALL.height}"/>\n${Array.from({ length: 50_000 }, (_, i) => `<circle cx="${seatAt(i).x}" cy="${seatAt(i).y}" data-section="A" data-row="${Math.floor(i / 1000)}" data-number="${(i % 1000) + 1}"/>`).join('\n')}`, `viewBox="0 0 ${HALL.width} ${HALL.height}"`);
 
 describe('S-T32 좌석맵 가져오기 공격 파일', () => {
   test('S-T32 ① 외부 엔터티를 부르는 SVG는 422이고 바깥 연결이 0번이며 보안 사건으로 남는다 [ASVS v5.0.0-1.5.1] [ASVS v5.0.0-1.3.6] [ASVS v5.0.0-13.2.5] [ASVS v5.0.0-16.3.3]', async () => {
@@ -251,19 +254,21 @@ describe('S-T32 좌석맵 가져오기 공격 파일', () => {
   });
 
   test('S-T32 ⑤ 좌석 50,001석·구역 501개·꼭짓점 1,001개인 JSON은 422이고 50,000·500·1,000은 받는다 [ASVS v5.0.0-2.2.1]', async () => {
-    const seats = (n: number) => Array.from({ length: n }, (_, i) => ({ seatId: `s${i}`, row: String(Math.floor(i / 1000)), number: (i % 1000) + 1, x: i % 1000, y: Math.floor(i / 1000) }));
-    const sec = (o: Record<string, unknown> = {}) => ({ sectionId: 'A', name: 'A', shape: { kind: 'POLYGON', points: [[0, 0], [1000, 0], [1000, 100]] }, seats: [], ...o });
-    const doc = (sections: unknown[]) => enc(JSON.stringify({ canvas: { width: 1000, height: 100 }, sections }));
+    const seats = (n: number) => Array.from({ length: n }, (_, i) => ({ seatId: `s${i}`, row: String(Math.floor(i / 1000)), number: (i % 1000) + 1, ...seatAt(i) }));
+    const floor = [[0, 0], [HALL.width, 0], [HALL.width, HALL.height], [0, HALL.height]];
+    const sec = (o: Record<string, unknown> = {}) => ({ sectionId: 'A', name: 'A', shape: { kind: 'POLYGON', points: floor }, seats: [], ...o });
+    const doc = (sections: unknown[]) => enc(JSON.stringify({ canvas: HALL, sections }));
     const send = (sections: unknown[]) => importFile(main, { format: 'JSON', file: doc(sections) });
     const ok = await send([sec({ seats: seats(50_000) })]);
     expect(ok.statusCode).toBe(200);
     expect((json(ok).layout as { sections: { seats: unknown[] }[] }).sections[0]!.seats).toHaveLength(50_000);
     expect(json(await send([sec({ seats: seats(50_001) })]))).toMatchObject({ status: 422, detail: 'TOO_MANY_SEATS' });
     const many = (n: number) => Array.from({ length: n }, (_, i) => sec({ sectionId: `S${i}`, name: `S${i}` }));
-    expect((await send(many(500))).statusCode).toBe(200);
+    expect(json(await send(many(500)))).toMatchObject({ ok: true, errors: [] });
     expect(json(await send(many(501)))).toMatchObject({ status: 422, detail: 'TOO_MANY_SECTIONS' });
-    const pts = (n: number) => Array.from({ length: n }, (_, i) => [i % 1000, i % 2]);
-    expect((await send([sec({ shape: { kind: 'POLYGON', points: pts(1000) } })])).statusCode).toBe(200);
+    // 꼭짓점이 n개인 둥근 구역(반지름 50m)
+    const pts = (n: number) => Array.from({ length: n }, (_, i) => [5000 + Math.round(5000 * Math.cos((2 * Math.PI * i) / n)), 5000 + Math.round(5000 * Math.sin((2 * Math.PI * i) / n))]);
+    expect(json(await send([sec({ shape: { kind: 'POLYGON', points: pts(1000) } })]))).toMatchObject({ ok: true, errors: [] });
     expect(json(await send([sec({ shape: { kind: 'POLYGON', points: pts(1001) } })]))).toMatchObject({ status: 422, detail: 'TOO_MANY_POINTS' });
   }, 60_000);
 
@@ -507,7 +512,7 @@ describe('가져오기 받는 쪽의 차례와 기록', () => {
 
   test('응답은 JSON 직렬화기로만 만들어 구역 이름의 따옴표·태그가 구조를 바꾸지 않는다 [ASVS v5.0.0-1.2.3]', async () => {
     const name = '"</script><b onclick=x>';
-    const csv = `section,row,number,x,y,tier,wheelchair,gate,shape\n"${name.replaceAll('"', '""')}",1,1,1,1,,,,"0 0;5 0;5 5"`;
+    const csv = `section,row,number,x,y,tier,wheelchair,gate,shape\n"${name.replaceAll('"', '""')}",1,1,900,100,,,,"0 0;1000 0;1000 1000"`;
     const r = await importFile(main, { format: 'CSV', file: enc(csv) });
     expect(r.statusCode).toBe(200);
     expect(r.headers['content-type']).toMatch(/^application\/json/);
@@ -517,7 +522,7 @@ describe('가져오기 받는 쪽의 차례와 기록', () => {
   test('가져오기 결과를 형식·크기·좌석·구역 수·결과 코드로 남기고 구역 이름 같은 파트너 글자와 제어 문자는 싣지 않는다 [ASVS v5.0.0-16.1.1] [ASVS v5.0.0-16.4.1]', async () => {
     const secret = `구\n{"forged":1}\u001b[31m${randomUUID().slice(0, 6)}`;
     const q = secret.replaceAll('"', '""');
-    const csv = `section,row,number,x,y,tier,wheelchair,gate,shape\n"${q}",1,1,1,1,,,,"0 0;5 0;5 5"\n"${q}",1,2,2,2,,,,`;
+    const csv = `section,row,number,x,y,tier,wheelchair,gate,shape\n"${q}",1,1,800,100,,,,"0 0;1000 0;1000 1000"\n"${q}",1,2,900,100,,,,`;
     const who = partnerA();
     const r = await importFile(main, { format: 'CSV', file: enc(csv), headers: who });
     expect(r.statusCode).toBe(200);
@@ -533,7 +538,7 @@ describe('가져오기 받는 쪽의 차례와 기록', () => {
   });
 
   test('작업이 계약 모양이 아닌 배치를 주면 반영하지 않는 결과(ok false)이고, 행 오류는 줄 번호와 함께 돌려준다 [ASVS v5.0.0-1.5.2]', async () => {
-    const csv = ['section,row,number,x,y,tier,wheelchair,gate,shape', 'A,1,1,1,1,,,,"0 0;50 0;50 50"', 'A,1,1,2,2,,,,', 'A,1,x,1,1,,,,', 'B,1,1,500,500,,,,"400 400;600 400;600 600"'].join('\n');
+    const csv = ['section,row,number,x,y,tier,wheelchair,gate,shape', 'A,1,1,1,1,,,,"0 0;200 0;200 200"', 'A,1,1,2,2,,,,', 'A,1,x,1,1,,,,', 'B,1,1,500,500,,,,"400 400;600 400;600 600"'].join('\n');
     const r = await importFile(main, { format: 'CSV', file: enc(csv) });
     expect(r.statusCode).toBe(200);
     expect(json(r)).toEqual({

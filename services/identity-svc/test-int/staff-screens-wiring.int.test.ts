@@ -63,9 +63,11 @@ interface EventSummaryModule {
   createEventSummaryReader(o: { origin: string; fetch: FetchLike }): EventSummaryReader;
   readEventSummaries(r: EventSummaryReader, ids: readonly string[]): Promise<Map<string, unknown>>;
 }
-interface MockApiModule {
+interface MockCatalogModule {
   homeFeed(origin: string): { banners: { eventId: string }[] };
   eventDetail(origin: string, eventId: string): { sellerName: string; title: string } | undefined;
+}
+interface MockApiModule {
   startMockApi(o: { port: number }): Promise<{ address(): { port: number } | string | null; close(cb?: () => void): void }>;
 }
 interface GatewayModule {
@@ -80,7 +82,7 @@ let signer: JoseTokenSigner;
 let gw: Awaited<ReturnType<GatewayModule['startLocalStaffGateway']>>;
 let mock: Awaited<ReturnType<MockApiModule['startMockApi']>>;
 let mgmtPort = 0;
-let mods: { inv: InvitationModule; appr: ApprovalModule; scan: ScannerModule; home: StaffHomeModule; events: EventSummaryModule; mockApi: MockApiModule };
+let mods: { inv: InvitationModule; appr: ApprovalModule; scan: ScannerModule; home: StaffHomeModule; events: EventSummaryModule; mockApi: MockApiModule; catalog: MockCatalogModule };
 
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -128,6 +130,10 @@ beforeAll(async () => {
     home: (await import(/* @vite-ignore */ web('src/_pages/staff-home/model/live.ts'))) as StaffHomeModule,
     events: (await import(/* @vite-ignore */ web('src/entities/event-summary/index.ts'))) as EventSummaryModule,
     mockApi: (await import(/* @vite-ignore */ web('scripts/mock-api.mjs'))) as MockApiModule,
+    catalog: {
+      ...(await import(/* @vite-ignore */ web('scripts/mock-api/catalog/home.ts'))),
+      ...(await import(/* @vite-ignore */ web('scripts/mock-api/catalog/event-detail.ts'))),
+    } as MockCatalogModule,
   };
   const gateway = (await import(/* @vite-ignore */ web('scripts/staff-gateway.mjs'))) as GatewayModule;
   mock = await mods.mockApi.startMockApi({ port: 0 });
@@ -193,8 +199,8 @@ class LedgerDouble implements ScannerDeviceRegistry {
 test('I-T91 ⑥ I-T92 ④ I-T93 ④ I-T90 ⑤ 화면 흐름 모듈로 실제 identity-svc의 초대를 조회·수락·거절하고, 스캐너를 승인한 뒤 내 현장 배정 화면에서 로그아웃하면 스캐너 세션 확인이 거절한다', async () => {
   const now = Date.now();
   const origin = 'http://mock.test';
-  const [E1, E2, E3] = mods.mockApi.homeFeed(origin).banners.map((b) => b.eventId) as [string, string, string];
-  const seller = mods.mockApi.eventDetail(origin, E1)!.sellerName;
+  const [E1, E2, E3] = mods.catalog.homeFeed(origin).banners.map((b) => b.eventId) as [string, string, string];
+  const seller = mods.catalog.eventDetail(origin, E1)!.sellerName;
   const PROMOTER = randomUUID();
   const EMAIL = 'f057.wiring@example.org';
 
@@ -277,7 +283,7 @@ test('I-T91 ⑥ I-T92 ④ I-T93 ④ I-T90 ⑤ 화면 흐름 모듈로 실제 ide
   const summaries = await mods.events.readEventSummaries(events, (list.items ?? []).map((x) => x.eventId));
   const view = mods.home.staffHomeLiveView(list.items ?? [], summaries, Date.now());
   const byId = new Map([...view.current, ...view.past].map((c) => [c.id, c]));
-  expect(byId.get(A1)).toMatchObject({ phaseLabel: '진행 중', title: mods.mockApi.eventDetail(origin, E1)!.title });
+  expect(byId.get(A1)).toMatchObject({ phaseLabel: '진행 중', title: mods.catalog.eventDetail(origin, E1)!.title });
   expect(byId.get(A3)).toMatchObject({ phaseLabel: '해제' });
   expect(byId.has(A2)).toBe(false);
 
@@ -322,7 +328,7 @@ test.runIf(process.env.PEAKET_LOCAL_STACK === '1')('브라우저 확인용 스�
   const stop = process.env.PEAKET_LOCAL_STOP ?? join(tmpdir(), 'peaket-lane3-f057-stack.stop');
   const now = Date.now();
   const origin = 'http://mock.test';
-  const banners = mods.mockApi.homeFeed(origin).banners.map((b) => b.eventId);
+  const banners = mods.catalog.homeFeed(origin).banners.map((b) => b.eventId);
   const eventId = banners[banners.length - 1]!;
   const PROMOTER = randomUUID();
   const EMAIL = `f057.browser.${newKey().slice(0, 6).toLowerCase()}@example.org`;

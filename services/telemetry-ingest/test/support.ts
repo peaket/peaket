@@ -4,6 +4,7 @@
 // buildTelemetryIngest({ env, logDestination }) → { service }를 돌려주고, service는 http·management를 가진다.
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
+import { buildTelemetryIngest } from '../src/ingest-app.js';
 
 export interface InjectResponse {
   statusCode: number;
@@ -47,16 +48,12 @@ export interface BuildOptions {
 export const ENV: Record<string, string> = { PEAKET_ENV: 'ci', PEAKET_LOG_SAMPLE_ONE_IN: '1' };
 
 /**
- * 앱 모듈을 동적으로 읽는다. 서비스가 아직 없으면 이 시험은 '모듈이 없다'로 실패한다(계획 §실패 확인).
- * 정적 import를 쓰지 않는 까닭은, 구현 전 기준 트리에서 실패 까닭을 한 줄로 남기기 위해서다.
+ * 앱 하나를 조립한다. 앱 모듈은 파일 위에서 가져온다: 공용 플랫폼까지 파일 3,000개 남짓을 읽는 일이라,
+ * 시험 안에서 처음 읽으면 러너가 바쁠 때 그 시간이 첫 시험의 한도(30초)를 다 쓴다.
  */
 export async function buildApp(logDestination?: Writable, options: Omit<BuildOptions, 'logDestination'> = {}): Promise<TelemetryIngestApp> {
-  const mod = await import('../src/ingest-app.js');
-  if (typeof mod.buildTelemetryIngest !== 'function') {
-    throw new Error("services/telemetry-ingest/src/ingest-app.js가 buildTelemetryIngest를 내보내지 않는다(계획 §8.5)");
-  }
   const { env, ...rest } = options;
-  return mod.buildTelemetryIngest({ env: { ...ENV, ...env }, ...(logDestination ? { logDestination } : {}), ...rest });
+  return buildTelemetryIngest({ env: { ...ENV, ...env }, ...(logDestination ? { logDestination } : {}), ...rest });
 }
 
 /** 요청 하나. 204 응답도 payload가 빈 문자열이어야 한다 */

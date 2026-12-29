@@ -13,7 +13,7 @@ import { type PostgresContainer, startPostgres } from './postgres.js';
 const NOW = Date.parse('2026-11-22T00:00:00.000Z');
 const NOTICE = '2026-11-01';
 /** 처리방침의 시행일(개인정보 고지 둘) */
-const PRIVACY_NOTICE = '2026-12-25';
+const PRIVACY_NOTICE = '2026-12-28';
 let pg: PostgresContainer;
 let db: Database;
 let store: DrizzleSessionStore;
@@ -143,7 +143,6 @@ describe('updateIdentityProfile·putIdentityHumanCheckConsent 저장소(PostgreS
       expect(await tx.nicknameKeyTakenByOther(a.nickname, a.accountId)).toBe(false);
       expect(await tx.nicknameKeyTakenByOther(a.nickname, b.accountId)).toBe(true);
       await tx.updateProfile(a.accountId, { savedBookerName: '김민지' });
-      await tx.updateProfile(a.accountId, {});
     });
     expect(await store.profileOf(a.accountId)).toMatchObject({ nickname: a.nickname, phone: '01012345678', savedBookerName: '김민지', savedBookerPhone: null });
     expect(await store.profileOf(b.accountId)).toMatchObject({ nickname: b.nickname, savedBookerName: null });

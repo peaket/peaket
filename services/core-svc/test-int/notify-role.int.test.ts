@@ -14,7 +14,7 @@ import { webhookDelivery, webhookEndpoint } from '../src/modules/notify/adapters
 import { DrizzleWebhookStore, WebhookDispatcher, type WebhookTransport } from '../src/modules/notify/index.js';
 import { NOTIFY_APP_STORE } from '../src/modules/notify/notify.module.js';
 import type { WebhookStore } from '../src/modules/notify/domain/ports.js';
-import { FakeIdentity, quiet, testMedia } from '../test/support.js';
+import { FakeIdentity, quiet, testMedia, webhookSecretOf } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
 
@@ -51,6 +51,9 @@ const endpointSeed = (id: string, promoterId: string, o: Partial<EndpointRow>): 
   version: 1,
   ...o,
 });
+/** E의 지금 서명 키와 옛 서명 키(시험 값, 32바이트) */
+const KEY_E = 'now-'.repeat(8);
+const KEY_E_OLD = 'old-'.repeat(8);
 const SEED_ENDPOINTS: Record<string, EndpointRow> = {
   [A1]: endpointSeed(A1, A, { url: 'https://a1.partner-a.example/hook', secret: 'whsec_seed_a1' }),
   [A2]: endpointSeed(A2, A, { url: 'https://a2.partner-a.example/hook', eventTypes: ['order.cancelled'], status: 'DISABLED', disabledReason: 'PARTNER', secret: 'whsec_seed_a2', version: 3 }),
@@ -59,8 +62,8 @@ const SEED_ENDPOINTS: Record<string, EndpointRow> = {
   // E는 발송기용: 켜짐, 옛 비밀이 아직 유효
   [E]: endpointSeed(E, B, {
     url: 'https://e.partner-b.example/hook',
-    secret: 'whsec_seed_e',
-    previousSecret: 'whsec_seed_e_old',
+    secret: webhookSecretOf(KEY_E),
+    previousSecret: webhookSecretOf(KEY_E_OLD),
     secretIssuedAt: new Date(NOW - DAY),
     previousSecretValidUntil: new Date(NOW + 3 * DAY),
   }),
@@ -164,7 +167,7 @@ describe('웹훅 발송기 전용 DB 역할 core_notify(ADR-0351)', () => {
       disabled: (await endpointsNow())[A1],
     }).toEqual({
       active: [B1, E].sort(),
-      found: { url: SEED_ENDPOINTS[E]!.url, secret: 'whsec_seed_e', previousSecret: 'whsec_seed_e_old', previousSecretValidUntil: new Date(NOW + 3 * DAY) },
+      found: { url: SEED_ENDPOINTS[E]!.url, secret: webhookSecretOf(KEY_E), previousSecret: webhookSecretOf(KEY_E_OLD), previousSecretValidUntil: new Date(NOW + 3 * DAY) },
       hasInserted: true,
       dueIds: [n1, P1].sort(),
       leaseMinutes: [2, 2],
@@ -386,9 +389,9 @@ describe('웹훅 발송기 전용 DB 역할 core_notify(ADR-0351)', () => {
     // jsonb는 칸 차례를 보존하지 않으므로 저장한 본문 그대로(수신기가 받은 문자열)로 서명을 검증한다
     const call = receiver.calls[0]!;
     const content = `${enqueued[0]!.webhookId}.${timestamp}.${call.body}`;
-    const sign = (secret: string) => `v1,${createHmac('sha256', secret).update(content).digest('base64')}`;
+    const sign = (key: string) => `v1,${createHmac('sha256', key).update(content).digest('base64')}`;
     // E의 옛 비밀이 아직 유효하므로 두 서명을 함께 붙인다(notify.md §9, ADR-0053 결정 4)
-    const expectedSignature = `${sign('whsec_seed_e')} ${sign('whsec_seed_e_old')}`;
+    const expectedSignature = `${sign(KEY_E)} ${sign(KEY_E_OLD)}`;
     const saved = (await admin.db.select().from(webhookDelivery).where(eq(webhookDelivery.id, enqueued[0]!.deliveryId)))[0];
 
     expect({ enqueued: enqueued.map((d) => ({ endpointStatus: d.status, eventType: d.eventType })), sent, calls: receiver.calls.map((c) => ({ url: c.url, headers: c.headers, body: JSON.parse(c.body) })), saved: saved && { status: saved.status, attemptCount: saved.attemptCount, lastHttpStatus: saved.lastHttpStatus, finishedAt: saved.finishedAt } }).toEqual({

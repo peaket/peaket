@@ -10,6 +10,10 @@
       ]
     },
     "typecheck": {
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "build"
+      ],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/services/payment-svc/src/**",

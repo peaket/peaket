@@ -39,6 +39,15 @@ export const fan = (accountId: string = randomUUID()): Record<string, string> =>
 /** 한 번만 하는 쓰기의 요청 값. 저장소에 행을 심을 때처럼 다시 보낼 일이 없는 요청에 쓴다 */
 export const onceOf = (operation: string) => ({ accountRef: randomUUID(), operation, key: randomUUID(), requestHash: new Uint8Array(32) });
 
+/** 현장에서 받은 굿즈의 반품 요청에 함께 보내는 수거지와 판매자 제공 동의(ADR-0630 결정 1·2). 계정 연락처를 읽지 않는 조립이라 번호를 본문에 싣는다 */
+export const returnPickup = (consentVersion: string) => ({
+  pickup: { recipientName: '박수거', recipientPhone: '01023456789', postalCode: '04524', address: '서울특별시 중구 세종대로 110', addressDetail: '3층' },
+  consents: { provisionToSeller: true, consentVersion },
+});
+
+/** 웹훅 서명 비밀. 서명 키는 whsec_를 떼고 base64로 푼 바이트, 곧 여기 넣은 key다(ADR-0641 결정 1) */
+export const webhookSecretOf = (key: string): string => `whsec_${Buffer.from(key).toString('base64')}`;
+
 export const quiet = () => new Writable({ write: (_c, _e, cb) => cb() });
 
 /** 서비스 로거 목적지: 줄을 모아 JSON으로 읽는다(단위 시험용) */

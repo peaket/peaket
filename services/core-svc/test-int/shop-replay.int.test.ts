@@ -12,7 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
 import { CheckoutFailed, MemoryHeldTickets, MemoryMerchStock, type ShopLogger, type ShopReauthGate } from '../src/modules/shop/index.js';
-import { FakeIdentity, fan, ProbeMerchPayments, quiet, testMedia } from '../test/support.js';
+import { FakeIdentity, fan, ProbeMerchPayments, quiet, returnPickup, testMedia } from '../test/support.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 import { loginFor } from './roles.js';
 
@@ -536,7 +536,7 @@ describe('AZ-T17 ⑥ 굿즈 작업의 멱등 재생 대조', () => {
     const picked = await seedPaidOrder(C, product, { status: 'PICKED_UP', pickedUpAt: clock.now() - DAY });
     const other = await seedPaidOrder(C, product, { status: 'READY' });
     const url = `/v1/shop/orders/${picked.orderId}/returns`;
-    const body = { itemIds: [picked.itemId], reason: 'CHANGE_OF_MIND' };
+    const body = { itemIds: [picked.itemId], reason: 'CHANGE_OF_MIND', ...returnPickup(CONSENT) };
     const K6 = randomUUID();
     const first = await post(C, url, body, K6);
     expect(first.statusCode, first.payload).toBe(200);

@@ -181,7 +181,7 @@ let stubUrl = '';
 
 const E7 = randomUUID();
 /** Prometheus에 채우는 값(OpenMetrics, promtool tsdb create-blocks-from openmetrics) */
-const METRICS = { ratio: 0.42, target: 5000, slotsUsed: 3100, inFlight: 120, soonWaiting: 800, tossLimit: 0.7, portoneLimit: 0.3, tossInflight: 30, portoneInflight: 5 };
+const METRICS = { ratio: 0.42, target: 5000, slotsUsed: 3100, inFlight: 120, soonWaiting: 800, tossLimit: 0.7, portoneLimit: 0.3, tossInflight: 30, portoneInflight: 5, tossConcurrency: 40, portoneConcurrency: 20 };
 function openMetrics(): string {
   const out: string[] = [];
   // 20분 전부터 5분 뒤까지 15초 간격(앞 시험이 가짜 시계를 몇십 초 옮겨도 rate[1m] 창에 점이 있다)
@@ -208,6 +208,18 @@ function openMetrics(): string {
     ['pg="toss"', () => METRICS.tossInflight],
     ['pg="portone"', () => METRICS.portoneInflight],
   ]);
+  series('payment_pg_limit', 'gauge', [
+    ['kind="concurrency",pg="toss"', () => METRICS.tossConcurrency],
+    ['kind="concurrency",pg="portone"', () => METRICS.portoneConcurrency],
+  ]);
+  // 토스만 끝난 승인이 있다: 넷 가운데 셋이 승인 = 0.75. 포트원은 끝난 승인이 없어 null
+  series('payment_confirm', 'counter', [
+    ['outcome="approved",pg="toss"', (i) => i * 3],
+    ['outcome="declined",pg="toss"', (i) => i],
+  ]);
+  // 기다린 시간이 모두 1~2초 칸에 든다: p99 = 1 + 0.99 = 1.99초. 이 지표에는 회차 라벨이 없다
+  out.push('# TYPE admission_soon_wait_seconds histogram');
+  for (const [le, perStep] of [['1.0', 0], ['2.0', 1], ['+Inf', 1]] as const) for (let i = 0; i <= 100; i += 1) out.push(`admission_soon_wait_seconds_bucket{le="${le}"} ${i * perStep} ${t0 + i * 15}`);
   // 15초마다 1.5씩 늘어나는 계수기 = 분당 6
   series('payment_pg_saturated', 'counter', [
     ['pg="toss"', (i) => i * 1.5],
@@ -607,12 +619,12 @@ describe('F-03-1 접속자와 위젯(실제 ops-svc·PostgreSQL·Prometheus)', (
     expect(restQ.headers['cache-control']).toBe('no-store');
     const q = OpsWidgetQueueAdmissionRateSummary.parse(JSON.parse(restQ.payload));
     const p = OpsWidgetPurchasePgStatusSummary.parse(JSON.parse(restP.payload));
-    expect({ ...q, series: undefined }).toEqual({ widgetKey: Q, source: 'prometheus', at: atIso, eventId: E7, ratio: METRICS.ratio, target: METRICS.target, slotsUsed: METRICS.slotsUsed, inFlight: METRICS.inFlight, soonWaiting: METRICS.soonWaiting, series: undefined });
+    expect({ ...q, series: undefined }).toEqual({ widgetKey: Q, source: 'prometheus', at: atIso, eventId: E7, ratio: METRICS.ratio, target: METRICS.target, slotsUsed: METRICS.slotsUsed, inFlight: METRICS.inFlight, soonWaiting: METRICS.soonWaiting, soonWaitP99Seconds: expect.closeTo(1.99, 5), series: undefined });
     // 15분 창, 15초 간격 = 61점
     expect(q.series).toHaveLength(61);
     expect(new Set(q.series!.map((x) => x.ratio))).toEqual(new Set([METRICS.ratio]));
     expect(p.pgs.map((x) => x.pg)).toEqual(['portone', 'toss']);
-    expect(p.pgs[1]).toMatchObject({ pg: 'toss', limitRatio: METRICS.tossLimit, circuitOpen: true, inflight: METRICS.tossInflight });
+    expect(p.pgs[1]).toMatchObject({ pg: 'toss', limitRatio: METRICS.tossLimit, circuitOpen: true, inflight: METRICS.tossInflight, concurrencyLimit: METRICS.tossConcurrency, approvalRatio: expect.closeTo(0.75, 5) });
     expect(p.pgs[1]!.saturatedPerMin).toBeCloseTo(6, 5);
     // p99 세 칸은 openapi OpsWidgetPurchasePgStatusSummary.pgs[]의 필수·null 허용 칸이다(F-01-11-observability). 이 시험의 Prometheus
     // 고정 자료는 payment_confirm_seconds 히스토그램을 채우지 않으므로 계약대로 null이다(p99 값 계산은 단위 시험 ops-live-widget-pg.test.ts가 본다, CIFIX-mq-2026-12-07 H)
@@ -621,6 +633,8 @@ describe('F-03-1 접속자와 위젯(실제 ops-svc·PostgreSQL·Prometheus)', (
       limitRatio: METRICS.portoneLimit,
       circuitOpen: false,
       inflight: METRICS.portoneInflight,
+      concurrencyLimit: METRICS.portoneConcurrency,
+      approvalRatio: null,
       saturatedPerMin: 0,
       callP99Seconds: null,
       confirmP99DirectSeconds: null,

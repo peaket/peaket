@@ -9,7 +9,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
-import { promoter } from '../src/modules/catalog/adapters/db/schema.js';
+import { event, place, production, promoter } from '../src/modules/catalog/adapters/db/schema.js';
 import {
   CreateMerchOrder,
   DrizzleShopOrderStore,
@@ -96,6 +96,8 @@ const held = new MemoryHeldTickets();
 const identity = new FakeIdentity();
 const SELLER = randomUUID();
 const SLOT_EVENT = randomUUID();
+/** 현장 수령 시간대. 파트너는 자기 회차의 공연 당일 안에만 둔다(ADR-0646 결정 3) */
+const SLOT = { eventId: SLOT_EVENT, startsAt: new Date(NOW + 10 * 86_400_000).toISOString(), endsAt: new Date(NOW + 10 * 86_400_000 + 3_600_000).toISOString() };
 /** 택배 동의 문안 판(시험 값. 코드 상수와 다르게 고른다) */
 const CONSENT = 'v2026.11-19-bat605';
 
@@ -119,6 +121,11 @@ beforeAll(async () => {
   appDb = await loginFor(admin, pg, 'core_app_login', 'core_app', 12);
   partnerDb = await loginFor(admin, pg, 'core_partner_login', 'core_partner', 4);
   await admin.db.insert(promoter).values({ id: SELLER, legalName: '(주)루멘굿즈' });
+  const [placeId, productionId] = [randomUUID(), randomUUID()];
+  await admin.db.insert(place).values({ id: placeId, name: '루멘홀', address: '서울특별시 마포구', region: '서울', createdBy: SELLER });
+  await admin.db.insert(production).values({ id: productionId, promoterId: SELLER, placeId, title: '루멘 콘서트', genre: '콘서트', saleReview: 'DRAFT' });
+  // 공연은 수령 시간대가 끝나고 6시간 뒤에 시작한다(같은 날 19시, 한국 시각)
+  await admin.db.insert(event).values({ id: SLOT_EVENT, productionId, promoterId: SELLER, venueId: null, openAt: new Date(NOW), startsAt: new Date(NOW + 10 * 86_400_000 + 7 * 3_600_000), endsAt: new Date(NOW + 10 * 86_400_000 + 9 * 3_600_000) });
   // 파트너 HTTP로 게시하는 판매자의 지금 계약(기간 끝이 열림). 0042 트리거가 게시 상품 수수료율을 계약에서 정한다(ADR-0338 결정 4). 조립의 FixedCommissionRate(1000)와 같은 값
   await admin.pool.query(
     `insert into promoter_contract (id, promoter_id, commission_rate_bp, guarantee_rate_bp, guarantee_kind, valid_during) values ($1, $2, 1000, 1000, 'DEPOSIT', tstzrange('2026-01-01T00:00:00Z', NULL, '[)'))`,
@@ -167,7 +174,7 @@ const orderRow = async (o: string) =>
 const statusOf = async (o: string) => (await orderRow(o))?.status;
 
 let seq = 0;
-/** 파트너 상품 만들기(HTTP, core_partner) + 현장 수령 시간대 한 줄(시험 데이터, 파트너 경로는 계약에 없음) */
+/** 파트너 상품을 현장 수령 시간대 하나와 함께 만든다(HTTP, core_partner) */
 async function product(o: { limitedQty?: number | null; price?: number; attributes?: Record<string, unknown>; saleEndsAt?: string | null; fulfillments?: string[] } = {}): Promise<{ productId: string; slotId: string }> {
   seq++;
   const r = await svc.http.inject({
@@ -188,20 +195,13 @@ async function product(o: { limitedQty?: number | null; price?: number; attribut
       transferable: false,
       status: 'PUBLISHED',
       attributes: o.attributes ?? {},
+      pickupSlots: [SLOT],
       ...(o.saleEndsAt !== undefined ? { saleEndsAt: o.saleEndsAt } : {}),
     }),
   });
   expect(r.statusCode, r.payload).toBe(201);
-  const productId = JSON.parse(r.payload).productId as string;
-  const slotId = randomUUID();
-  await admin.pool.query('insert into pickup_slot (id, product_id, event_id, starts_at, ends_at, ticket_holders_only) values ($1, $2, $3, $4, $5, false)', [
-    slotId,
-    productId,
-    SLOT_EVENT,
-    new Date(NOW + 10 * 86_400_000),
-    new Date(NOW + 10 * 86_400_000 + 3_600_000),
-  ]);
-  return { productId, slotId };
+  const made = JSON.parse(r.payload) as { productId: string; pickupSlots: { pickupSlotId: string }[] };
+  return { productId: made.productId, slotId: made.pickupSlots[0]!.pickupSlotId };
 }
 
 const fanHeaders = (account: string) => ({ ...fan(account), 'content-type': 'application/json', 'idempotency-key': randomUUID() });

@@ -17,7 +17,7 @@ export default defineConfig({
     environment: 'node',
     include: ['test/**/*.test.ts'],
     passWithNoTests: false,
-    // 첫 시험은 공용 플랫폼 모듈을 처음 변환·적재한다(다른 서비스와 같은 30초)
+    // 다른 서비스와 같은 30초. 공용 플랫폼 모듈의 변환·적재는 여기 들지 않는다(test/support.ts가 파일 위에서 가져온다)
     testTimeout: 30_000,
   },
 });

@@ -1,7 +1,7 @@
 // 반품의 뒷일이 실제 PostgreSQL에서도 맞는지(P-T86, ADR-0628): 환급 만들기·늦은 반품 넘기기·CS 판단·주문 상세의 이력.
 // 규칙과 금액은 test/merch-returns.test.ts가 본다. 여기서는 SQL, 권한(core_app), 겹친 실행만 본다.
 import 'reflect-metadata';
-import { createDatabase, createService, ensureOutboxPartitions, fakeClock, systemClock, type Database } from '@peaket/platform';
+import { createDatabase, createService, ensureOutboxPartitions, fakeClock, type Database } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
@@ -30,7 +30,7 @@ beforeAll(async () => {
   pg = await startPostgres();
   await migrateCore(pg.url);
   admin = createDatabase({ url: pg.url, applicationName: 'core-svc-shop-returns-int', max: 6 });
-  await ensureOutboxPartitions(admin, systemClock);
+  await ensureOutboxPartitions(admin, clock); // 서비스가 쓰는 시각(T0)의 날 파티션
   appDb = await loginFor(admin, pg, 'core_app_login', 'core_app', 8);
   await admin.pool.query('insert into promoter (id, legal_name) values ($1, $2)', [SELLER, '(주)시험굿즈']);
   svc = await createService({

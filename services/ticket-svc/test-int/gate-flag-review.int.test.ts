@@ -85,6 +85,8 @@ test("O-T34 ⑧ 표시가 둘 달린 예외 통과도 책임자의 '내 예외 �
 
 describe('R-T56 현장 확인 건(실제 PostgreSQL)', () => {
   test("R-T56 ① '부정 의심'·'판단 불가'만 결과를 적은 차례로 보내고, 끊긴 동안은 남겨 같은 eventKey로 다시 보내며, 받은 뒤에는 다시 보내지 않는다", async () => {
+    // 보내기는 회차를 가리지 않는다. 앞의 예외 통과 시험이 남긴 보낼 건을 비우고 시작한다
+    await database.pool.query('truncate gate_flag cascade');
     const eventId = randomUUID();
     const flags = [];
     for (let i = 0; i < 4; i++) flags.push(await duplicateFlag(eventId, await ticketOf(eventId, randomUUID())));

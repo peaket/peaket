@@ -47,7 +47,7 @@ const rejects = async (p: Promise<unknown>, code: string) => {
 describe('0048 소명 표(실제 PostgreSQL)', () => {
   test('FX-T20 ⑬ 0048은 appeal 표·검사·인덱스·core_app 권한을 만든다', async () => {
     const columns = await q("select column_name, is_nullable from information_schema.columns where table_name = 'appeal' order by ordinal_position");
-    expect(columns.rows.map((r: { column_name: string }) => r.column_name)).toEqual(['id', 'account_id', 'kind', 'target_id', 'body', 'status', 'result', 'case_id', 'submitted_at', 'decided_at']);
+    expect(columns.rows.map((r: { column_name: string }) => r.column_name)).toEqual(['id', 'account_id', 'kind', 'target_id', 'body', 'status', 'result', 'case_id', 'submitted_at', 'decided_at', 'result_note']);
     const indexes = await q("select indexname from pg_indexes where tablename = 'appeal' order by indexname");
     expect(indexes.rows.map((r: { indexname: string }) => r.indexname)).toEqual(['appeal_account_submitted_idx', 'appeal_pkey', 'appeal_target_id_idx']);
     const grants = await q("select has_table_privilege('core_app', 'appeal', 'SELECT') as s, has_table_privilege('core_app', 'appeal', 'INSERT') as i, has_table_privilege('core_app', 'appeal', 'UPDATE') as u");

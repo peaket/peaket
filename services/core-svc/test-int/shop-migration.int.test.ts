@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDatabase, type Database } from '@peaket/platform';
+import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { randomUUID } from 'node:crypto';
@@ -192,7 +193,7 @@ describe('굿즈 주문 마이그레이션 0027·0028(실제 PostgreSQL)', () =>
     await rejects(refund('REQUESTED', 0), '23514');
   });
 
-  test('P-T57 ⑥ 새 표는 core_app만 읽고 쓰며 core_partner는 결제 시도·승인 명령 작업·환급·유형·수령 시간대 표를 읽지 못한다 [ASVS v5.0.0-8.2.2]', async () => {
+  test('P-T57 ⑥ 새 표는 core_app만 읽고 쓰며 core_partner는 결제 시도·승인 명령 작업·환급·유형 표를 읽지 못한다 [ASVS v5.0.0-8.2.2]', async () => {
     const orderId = await newOrder();
     await appDb.pool.query("insert into merch_payment_attempt (id, order_id, attempt_no, pg, status, created_at) values ($1, $2, 1, 'SIMULATOR', 'READY', now())", [randomUUID(), orderId]);
     await appDb.pool.query(
@@ -205,7 +206,31 @@ describe('굿즈 주문 마이그레이션 0027·0028(실제 PostgreSQL)', () =>
       expect((await appDb.pool.query(`delete from ${t} where order_id = $1`, [orderId])).rowCount, t).toBe(1);
     }
     expect((await appDb.pool.query('select count(*)::int as n from product_type')).rows[0].n).toBe(2);
-    await appDb.pool.query('select count(*) from pickup_slot');
-    for (const t of ['merch_payment_attempt', 'merch_confirm_job', 'merch_refund', 'product_type', 'pickup_slot']) await rejects(partnerDb.pool.query(`select count(*) from ${t}`), '42501');
+    for (const t of ['merch_payment_attempt', 'merch_confirm_job', 'merch_refund', 'product_type']) await rejects(partnerDb.pool.query(`select count(*) from ${t}`), '42501');
+  });
+
+  test('P-T57 ⑥ 수령 시간대는 core_app이 읽기만 하고, core_partner는 자기 회사 상품의 것만 읽고 쓴다(0163, ADR-0646) [ASVS v5.0.0-8.2.2]', async () => {
+    const OTHER = randomUUID();
+    const slotOf = async (seller: string) => {
+      const [productId, slotId] = [randomUUID(), randomUUID()];
+      await q("insert into product (id, promoter_id, type, name, status, price, ticket_linked, fulfillments, transferable, attributes, version, updated_at) values ($1, $2, 'MERCH', '시험', 'DRAFT', 1000, false, '{PICKUP}', false, '{}'::jsonb, 1, now())", [productId, seller]);
+      await q("insert into pickup_slot (id, product_id, event_id, starts_at, ends_at) values ($1, $2, $3, now(), now() + interval '1 hour')", [slotId, productId, EVENT]);
+      return { productId, slotId };
+    };
+    const own = await slotOf(SELLER);
+    const other = await slotOf(OTHER);
+    const both = [own.slotId, other.slotId];
+    const insertInto = (db: Database, productId: string, tenantId?: string) =>
+      db.transaction((tx) => tx.execute(sql`insert into pickup_slot (id, product_id, event_id, starts_at, ends_at) values (${randomUUID()}, ${productId}, ${EVENT}, now(), now() + interval '1 hour')`), tenantId === undefined ? {} : { tenantId }).catch((e: { cause?: unknown }) => Promise.reject(e.cause));
+
+    expect((await appDb.pool.query('select count(*)::int as n from pickup_slot where id = any($1)', [both])).rows).toEqual([{ n: 2 }]);
+    await rejects(insertInto(appDb, own.productId), '42501');
+
+    const asSeller = <T extends Record<string, unknown>>(text: ReturnType<typeof sql>) => partnerDb.transaction(async (tx) => (await tx.execute<T>(text)).rows, { tenantId: SELLER });
+    expect(await asSeller(sql`select id from pickup_slot where id in (${own.slotId}, ${other.slotId})`)).toEqual([{ id: own.slotId }]);
+    expect((await partnerDb.pool.query('select id from pickup_slot')).rows).toEqual([]);
+    expect(await asSeller(sql`delete from pickup_slot where id in (${own.slotId}, ${other.slotId}) returning id`)).toEqual([{ id: own.slotId }]);
+    await insertInto(partnerDb, own.productId, SELLER);
+    await rejects(insertInto(partnerDb, other.productId, SELLER), '42501');
   });
 });

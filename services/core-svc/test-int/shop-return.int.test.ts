@@ -13,7 +13,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
 import { MemoryHeldTickets, MemoryMerchStock, closedShopReauthGate, type MerchPayments } from '../src/modules/shop/index.js';
-import { FakeIdentity, fan, quiet, testMedia } from '../test/support.js';
+import { FakeIdentity, fan, quiet, returnPickup, testMedia } from '../test/support.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 import { loginFor } from './roles.js';
 
@@ -335,9 +335,14 @@ describe('반품 사유·상태·기한 경계(P-T62 ②)', () => {
     const now = clock.now();
     const p = await seedProduct({ fulfillments: ['PICKUP'], price: 15_000 });
     const picked = await seedPaidOrder({ fulfillment: 'PICKUP', items: [{ productId: p, quantity: 1, unitAmount: 15_000, status: 'PICKED_UP', pickedUpAt: now - 7 * DAY }] });
-    const ok = await requestReturn(picked.accountId, picked.orderId, { itemIds: [picked.itemIds[0]!], reason: 'CHANGE_OF_MIND' });
+    const ok = await requestReturn(picked.accountId, picked.orderId, { itemIds: [picked.itemIds[0]!], reason: 'CHANGE_OF_MIND', ...returnPickup(CONSENT) });
     expect(ok.statusCode, ok.payload).toBe(200);
     expect(bodyOf(ok).items[0]).toMatchObject({ status: 'RETURN_REQUESTED', returnDueAt: new Date(now).toISOString() });
+
+    // 수거지는 주문의 배송지 칸에 적는다(ADR-0630 결정 1)
+    expect((await admin.pool.query('select recipient_name, recipient_phone, delivery_address from merch_order where id = $1', [picked.orderId])).rows).toEqual([
+      { recipient_name: '박수거', recipient_phone: '01023456789', delivery_address: '04524 서울특별시 중구 세종대로 110 3층' },
+    ]);
 
     const late = await seedPaidOrder({ fulfillment: 'PICKUP', items: [{ productId: p, quantity: 1, unitAmount: 15_000, status: 'PICKED_UP', pickedUpAt: now - 7 * DAY - 1 }] });
     const blocked = await requestReturn(late.accountId, late.orderId, { itemIds: [late.itemIds[0]!], reason: 'CHANGE_OF_MIND' });

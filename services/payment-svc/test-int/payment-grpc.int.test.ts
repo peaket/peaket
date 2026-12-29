@@ -112,6 +112,8 @@ const COLUMNS: Record<string, Record<string, [string, 'YES' | 'NO']>> = {
     query_attempts: ['integer', 'NO'],
     overdue_at: ['timestamp with time zone', 'YES'],
     anomaly_logged_at: ['timestamp with time zone', 'YES'],
+    // 매표소 단말기의 마지막 카드 거절(0072, ADR-0648)
+    card_declined_at: ['timestamp with time zone', 'YES'],
   },
   payment_event: {
     payment_id: ['uuid', 'NO'],

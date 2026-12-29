@@ -240,8 +240,8 @@ describe('실제 DB 위 건 받기 [R-T48 ①②]', () => {
   });
 
   test('R-T48 ③ 받지 않는 종류는 cs_case·cs_case_request 행이 0이다', async () => {
-    // RETURN_DELAYED는 CS_CASE_KINDS에 있지만 아직 받지 않는 종류(ACCEPTED_KINDS 밖)다
-    const body = caseRequest('RETURN_DELAYED');
+    // UNKNOWN_PAYMENT는 CS_CASE_KINDS에 있지만 받지 않는 종류(ACCEPTED_KINDS 밖)다. RETURN_DELAYED는 ADR-0628부터 받는다
+    const body = caseRequest('UNKNOWN_PAYMENT');
     expect(await intake(body)).toEqual({ accepted: false });
     expect(await q('select 1 from cs_case where target_ref = $1', [body.sourceId])).toEqual([]);
     expect(await q('select 1 from cs_case_request where event_key = $1', [body.eventKey])).toEqual([]);

@@ -15,7 +15,7 @@ import { webhookDelivery, webhookEndpoint } from '../src/modules/notify/adapters
 import { DrizzleWebhookStore, WebhookDispatcher, type WebhookTransport } from '../src/modules/notify/index.js';
 import { merchOrder, merchOrderItem, product } from '../src/modules/shop/adapters/db/schema.js';
 import { DrizzleShopOrderStore } from '../src/modules/shop/index.js';
-import { FakeIdentity, quiet, testMedia } from '../test/support.js';
+import { FakeIdentity, quiet, testMedia, webhookSecretOf } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
 
@@ -63,6 +63,9 @@ const endpointSeed = (id: string, promoterId: string, o: Partial<EndpointRow>): 
   version: 1,
   ...o,
 });
+/** E의 지금 서명 키와 옛 서명 키(시험 값, 32바이트) */
+const KEY_E = 'now-'.repeat(8);
+const KEY_E_OLD = 'old-'.repeat(8);
 const SEED_ENDPOINTS: Record<string, EndpointRow> = {
   [A1]: endpointSeed(A1, A, { url: 'https://a1.partner-a.example/hook', secret: 'whsec_seed_a1' }),
   [A2]: endpointSeed(A2, A, { url: 'https://a2.partner-a.example/hook', eventTypes: ['order.cancelled'], status: 'DISABLED', disabledReason: 'PARTNER', secret: 'whsec_seed_a2', version: 3 }),
@@ -70,8 +73,8 @@ const SEED_ENDPOINTS: Record<string, EndpointRow> = {
   [B1]: endpointSeed(B1, B, { url: 'https://b1.partner-b.example/hook', eventTypes: ['payout.completed'], secret: 'whsec_seed_b1' }),
   [E]: endpointSeed(E, B, {
     url: 'https://e.partner-b.example/hook',
-    secret: 'whsec_seed_e',
-    previousSecret: 'whsec_seed_e_old',
+    secret: webhookSecretOf(KEY_E),
+    previousSecret: webhookSecretOf(KEY_E_OLD),
     secretIssuedAt: new Date(NOW - DAY),
     previousSecretValidUntil: new Date(NOW + 3 * DAY),
   }),
@@ -231,8 +234,8 @@ class FailingReceiver implements WebhookTransport {
   }
 }
 
-/** Standard Webhooks 서명 v1(notify.md §9: base64 HMAC-SHA256(비밀, id.timestamp.본문)). 제품 코드의 서명 함수를 쓰지 않고 따로 만든다 */
-const sign = (secret: string, id: string, timestamp: string, body: string) => `v1,${createHmac('sha256', secret).update(`${id}.${timestamp}.${body}`).digest('base64')}`;
+/** Standard Webhooks 서명 v1(notify.md §9: base64 HMAC-SHA256(whsec_를 떼고 base64로 푼 키, id.timestamp.본문)). 제품 코드의 서명 함수를 쓰지 않고 따로 만든다 */
+const sign = (key: string, id: string, timestamp: string, body: string) => `v1,${createHmac('sha256', key).update(`${id}.${timestamp}.${body}`).digest('base64')}`;
 
 describe('웹훅 끝점·굿즈 주문·상품 수수료율의 앱 역할 쓰기 권한(ADR-0338)', () => {
   test('AZ-T18 ① 팬 경로 사용자는 허용된 끄기와 함께여도 웹훅 끝점의 주소·비밀·구독·판매자·끝점 ID 칸을 칸마다 고치지 못한다 [ASVS v5.0.0-8.4.1] [ASVS v5.0.0-8.2.3]', async () => {
@@ -308,7 +311,7 @@ describe('웹훅 끝점·굿즈 주문·상품 수수료율의 앱 역할 쓰기
           url: 'https://e.partner-b.example/hook',
           id: view.webhookId,
           timestamp,
-          signature: `${sign('whsec_seed_e', view.webhookId, timestamp, body)} ${sign('whsec_seed_e_old', view.webhookId, timestamp, body)}`,
+          signature: `${sign(KEY_E, view.webhookId, timestamp, body)} ${sign(KEY_E_OLD, view.webhookId, timestamp, body)}`,
           body: { type: 'order.confirmed', timestamp: new Date(NOW).toISOString(), data: { orderId } },
         };
       }),

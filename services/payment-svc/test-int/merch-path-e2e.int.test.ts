@@ -93,6 +93,7 @@ const coreClock: Clock = { now: () => Date.now() + offsetMs, monotonicMs: () => 
 
 const PROMOTER = randomUUID();
 const EVENT = randomUUID();
+const PROD = randomUUID();
 
 /** ADR-0300 결정 3의 키 넷(글자 그대로) */
 const keys = (productId: string) => ({
@@ -200,7 +201,6 @@ beforeAll(async () => {
     [randomUUID(), PROMOTER],
   );
   const PLACE = randomUUID();
-  const PROD = randomUUID();
   await coreAdmin.db.insert(place).values({ id: PLACE, name: '피켓홀', address: '서울 어딘가 1', region: '서울', createdBy: PROMOTER });
   await coreAdmin.db.insert(production).values({ id: PROD, promoterId: PROMOTER, placeId: PLACE, title: 'LUMEN 콘서트', genre: '콘서트', saleReview: 'DRAFT' });
   await coreAdmin.db.insert(eventTable).values({ id: EVENT, productionId: PROD, promoterId: PROMOTER, venueId: null, openAt: new Date('2027-01-01T00:00:00Z'), startsAt: new Date('2027-02-01T10:00:00Z'), endsAt: new Date('2027-02-01T12:00:00Z') });
@@ -247,7 +247,7 @@ const fanCall = (accountId: string, method: 'GET' | 'POST', url: string, body?: 
     ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
   });
 
-async function createProduct(over: Record<string, unknown>): Promise<string> {
+async function postProduct(over: Record<string, unknown>): Promise<Record<string, unknown>> {
   const res = await core.http.inject({
     method: 'POST',
     url: '/v1/partner/products',
@@ -262,7 +262,6 @@ async function createProduct(over: Record<string, unknown>): Promise<string> {
       ticketLinked: false,
       linkedEventId: null,
       limitedQty: LIMITED,
-      fulfillments: ['PICKUP'],
       transferable: false,
       status: 'PUBLISHED',
       attributes: {},
@@ -270,15 +269,28 @@ async function createProduct(over: Record<string, unknown>): Promise<string> {
     }),
   });
   expect(res.statusCode, res.payload).toBe(201);
-  return String(json(res).productId);
+  return json(res);
 }
 
-async function slot(productId: string, startsAt: Date, endsAt: Date): Promise<string> {
-  const id = randomUUID();
-  await coreAdmin.pool.query('insert into pickup_slot (id, product_id, event_id, starts_at, ends_at, ticket_holders_only) values ($1, $2, $3, $4, $5, false)', [id, productId, EVENT, startsAt, endsAt]);
-  return id;
+interface PickupWindow {
+  eventId: string;
+  startsAt: string;
+  endsAt: string;
 }
-const farSlot = (productId: string) => slot(productId, new Date(Date.now() + 30 * 86_400_000), new Date(Date.now() + 30 * 86_400_000 + 3_600_000));
+/** 그 시각에 여는 회차와 같은 시각의 수령 시간대. 시간대는 공연 당일 안이어야 하고 지난 것은 두지 못한다(ADR-0646 결정 3) */
+async function pickupWindow(startsAt: Date, endsAt: Date): Promise<PickupWindow> {
+  const eventId = randomUUID();
+  await coreAdmin.db.insert(eventTable).values({ id: eventId, productionId: PROD, promoterId: PROMOTER, venueId: null, openAt: new Date(startsAt.getTime() - 31 * 86_400_000), startsAt, endsAt });
+  return { eventId, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() };
+}
+const farWindow = () => pickupWindow(new Date(Date.now() + 30 * 86_400_000), new Date(Date.now() + 30 * 86_400_000 + 3_600_000));
+
+/** 현장 수령 상품을 파트너 API로 수령 시간대와 함께 게시한다(ADR-0646 결정 1·2) */
+async function pickupProduct(over: Record<string, unknown>, window: PickupWindow): Promise<{ productId: string; slotId: string }> {
+  const made = (await postProduct({ fulfillments: ['PICKUP'], pickupSlots: [window], ...over })) as { productId: string; pickupSlots: { pickupSlotId: string }[] };
+  expect(made.pickupSlots).toHaveLength(1);
+  return { productId: made.productId, slotId: made.pickupSlots[0]!.pickupSlotId };
+}
 
 async function simAuth(body: unknown): Promise<string> {
   const res = await fetch(`${simUrl}/sim/authenticate`, { method: 'POST', headers: { authorization: `Basic ${Buffer.from(`${SIM_KEY}:`).toString('base64')}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -350,8 +362,7 @@ async function pickupOrder(accountId: string, productId: string, slotId: string,
 
 describe('굿즈 결제 실제 연결(core-svc → payment-svc → 시뮬레이터)', () => {
   test('P-T57 ① P-T56 ⑤⑥ 한정 3개 상품을 주문·결제 시도·접수·승인하면 PAID, product_stock 2, 카운터 2, 예약 원소 0이고 승인 사건은 MERCH·회차 없음·주문 ID 키다', async () => {
-    const productId = await createProduct({ name: '한정 응원봉' });
-    const slotId = await farSlot(productId);
+    const { productId, slotId } = await pickupProduct({ name: '한정 응원봉' }, await farWindow());
     const account = randomUUID();
     const orderId = await pickupOrder(account, productId, slotId);
     // 주문 직후: 카운터가 1 깎이고 예약 원소·수량·결제 전 칸이 그 주문을 가리킨다
@@ -418,8 +429,7 @@ describe('굿즈 결제 실제 연결(core-svc → payment-svc → 시뮬레이�
   }, 120_000);
 
   test('P-T57 ② 결제사가 거절하면 주문 FAILED, product_stock과 카운터가 3으로 돌아오고 과금이 0건이다', async () => {
-    const productId = await createProduct({ name: '한정 머플러' });
-    const slotId = await farSlot(productId);
+    const { productId, slotId } = await pickupProduct({ name: '한정 머플러' }, await farWindow());
     const account = randomUUID();
     const orderId = await pickupOrder(account, productId, slotId);
     const a = await pay(account, orderId, 20_000);
@@ -445,7 +455,7 @@ describe('굿즈 결제 실제 연결(core-svc → payment-svc → 시뮬레이�
     const holder = randomUUID();
     const issued = await tickets.issue({ orderId: randomUUID(), eventId: EVENT, payerAccountId: holder, seatIds: [randomUUID()], issueGeneration: 0 });
     const ticketId = issued.tickets[0]!.ticketId;
-    const productId = await createProduct({ type: 'PARKING', name: '주차권', price: 15_000, ticketLinked: true, linkedEventId: EVENT, fulfillments: ['WALLET'], limitedQty: null, shippingFee: 0 });
+    const { productId } = (await postProduct({ type: 'PARKING', name: '주차권', price: 15_000, ticketLinked: true, linkedEventId: EVENT, fulfillments: ['WALLET'], limitedQty: null, shippingFee: 0 })) as { productId: string };
 
     // 티켓이 없는 계정은 404(남의 티켓·없는 티켓 같은 답)이고 주문이 생기지 않는다
     const stranger = randomUUID();
@@ -488,10 +498,9 @@ describe('굿즈 결제 실제 연결(core-svc → payment-svc → 시뮬레이�
     const satRun = fri + 13 * 3_600_000; // 토요일 10:00 KST
     const monRun = fri + 61 * 3_600_000; // 월요일 10:00 KST
 
-    const pa = await createProduct({ name: '현장 수령 포스터', price: 20_000 });
-    const pb = await createProduct({ name: '현장 수령 스티커', price: 7_000, limitedQty: null });
-    const slotA = await slot(pa, new Date(fri - 3 * 3_600_000), new Date(fri));
-    await slot(pb, new Date(fri - 3 * 3_600_000), new Date(fri));
+    const window = await pickupWindow(new Date(fri - 3 * 3_600_000), new Date(fri));
+    const { productId: pa, slotId: slotA } = await pickupProduct({ name: '현장 수령 포스터', price: 20_000 }, window);
+    const { productId: pb } = await pickupProduct({ name: '현장 수령 스티커', price: 7_000, limitedQty: null }, window);
     const account = randomUUID();
     const res = await fanCall(account, 'POST', '/v1/shop/orders', { fulfillment: 'PICKUP', pickupSlotId: slotA, items: [{ productId: pa, quantity: 1 }, { productId: pb, quantity: 2 }] });
     expect(res.statusCode, res.payload).toBe(201);
@@ -538,8 +547,7 @@ describe('굿즈 결제 실제 연결(core-svc → payment-svc → 시뮬레이�
   }, 120_000);
 
   test('P-T77 ② 실제 PrepareCheckout 재생은 같은 시도 ID·결제사로 결제창 값을 다시 만들고 멱등 기록에는 시도 ID만 남으며 그 값으로 결제 접수·승인이 된다 [ASVS v5.0.0-8.2.2]', async () => {
-    const productId = await createProduct({ name: '재생 실제 연결 굿즈' });
-    const slotId = await farSlot(productId);
+    const { productId, slotId } = await pickupProduct({ name: '재생 실제 연결 굿즈' }, await farWindow());
     const account = randomUUID();
     const orderId = await pickupOrder(account, productId, slotId);
     const key = randomUUID();

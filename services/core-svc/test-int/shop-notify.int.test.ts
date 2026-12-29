@@ -25,6 +25,12 @@ const B = randomUUID();
 const PLACE = randomUUID();
 const PROD_A = randomUUID();
 const EVENT_A = randomUUID();
+const DAY = 86_400_000;
+/** 공연 날 19~21시(한국 시각). 서비스가 시스템 시계를 쓰므로 60일 뒤로 둔다 */
+const SHOW_DAY = Math.floor(Date.now() / DAY) * DAY + 60 * DAY;
+const SHOW = { startsAt: new Date(SHOW_DAY + 10 * 3_600_000), endsAt: new Date(SHOW_DAY + 12 * 3_600_000) };
+/** 공연 날 15~18시의 현장 수령 시간대. 현장 수령 상품은 이것이 있어야 게시된다(ADR-0646 결정 2·3) */
+const PICKUP_SLOT = { eventId: EVENT_A, startsAt: new Date(SHOW_DAY + 6 * 3_600_000).toISOString(), endsAt: new Date(SHOW_DAY + 9 * 3_600_000).toISOString() };
 
 beforeAll(async () => {
   pg = await startPostgres();
@@ -39,7 +45,7 @@ beforeAll(async () => {
   ]);
   await admin.db.insert(place).values({ id: PLACE, name: '피켓홀', address: '서울 어딘가 1', region: '서울', createdBy: A });
   await admin.db.insert(production).values({ id: PROD_A, promoterId: A, placeId: PLACE, title: 'LUMEN 콘서트', genre: '콘서트', saleReview: 'DRAFT' });
-  await admin.db.insert(event).values({ id: EVENT_A, productionId: PROD_A, promoterId: A, venueId: null, openAt: new Date('2027-01-01T00:00:00Z'), startsAt: new Date('2027-02-01T10:00:00Z'), endsAt: new Date('2027-02-01T12:00:00Z') });
+  await admin.db.insert(event).values({ id: EVENT_A, productionId: PROD_A, promoterId: A, venueId: null, openAt: new Date(SHOW_DAY - 30 * DAY), ...SHOW });
   // 파트너 HTTP로 게시하는 판매자마다 지금 계약(기간 끝이 열림). 0042 트리거가 게시 상품 수수료율을 계약에서 정한다(ADR-0338 결정 4). 조립의 FixedCommissionRate(1000)와 같은 값
   await admin.pool.query(
     `insert into promoter_contract (id, promoter_id, commission_rate_bp, guarantee_rate_bp, guarantee_kind, valid_during)
@@ -78,6 +84,7 @@ const productBody = (over: Record<string, unknown> = {}) => ({
   fulfillments: ['DELIVERY', 'PICKUP'],
   transferable: false,
   status: 'PUBLISHED',
+  pickupSlots: [PICKUP_SLOT],
   // MERCH 판 1 스키마(옵션은 이름과 고를 값 목록, ADR-0300 결정 1)
   attributes: { options: [{ name: '색상', values: ['인디고'] }] },
   ...over,
@@ -128,6 +135,9 @@ describe('shop·notify PostgreSQL [BAT-610 R-567]', () => {
     const p = JSON.parse(created.payload);
     expect(p).toMatchObject({ name: 'LUMEN 공식 응원봉', status: 'ON_SALE', stockRemaining: 10, stockTotal: 10, version: 1 });
     expect(created.headers.etag).toBe('"1"');
+
+    const slots = await admin.pool.query('select event_id, starts_at, ends_at, ticket_holders_only from pickup_slot where product_id = $1', [p.productId]);
+    expect(slots.rows).toEqual([{ event_id: EVENT_A, starts_at: new Date(PICKUP_SLOT.startsAt), ends_at: new Date(PICKUP_SLOT.endsAt), ticket_holders_only: false }]);
 
     const row = await admin.pool.query('select id, promoter_id, limited_qty from product where id = $1', [p.productId]);
     expect(row.rows[0]).toMatchObject({ promoter_id: A, limited_qty: 10 });
