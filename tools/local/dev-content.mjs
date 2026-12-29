@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { demoUuid, readSeed } from './demo-auth.mjs';
 import { soldOutNoticeCommands } from './queue-state.mjs';
 
 const ROOT = resolveRoot();
@@ -441,6 +442,22 @@ begin
 end $$`;
 }
 
+/** 콘텐츠 시드의 주인. 관제용 더미 공연처럼 날짜가 더 이른 다른 기획사 공연이 있어도 늘 시드의 첫 기획사다 */
+export function seedPromoterId() {
+  return demoUuid(`promoter:${readSeed().promoters[0].key}`);
+}
+
+/** 시드가 본으로 삼을 공연·회차를 찾는 질의. 모두 그 기획사 것만 본다(남의 회차에 공연·굿즈가 묶이지 않게) */
+export function seedSourceQueries(promoterId) {
+  const isOwn = `promoter_id = ${lit(promoterId)}::uuid`;
+  return {
+    templateProduction: `select id from production where sale_review = 'APPROVED' and ${isOwn} order by created_at limit 1`,
+    venueOfPlace: (placeName) => `select e.venue_id from event e join production p on p.id = e.production_id join place pl on pl.id = p.place_id where pl.name = ${lit(placeName)} and e.${isOwn} order by e.starts_at limit 1`,
+    seatmapSourceEvent: (venueId, eventId) => `select id from event where venue_id = ${lit(venueId)}::uuid and id <> ${lit(eventId)}::uuid and ${isOwn} order by starts_at limit 1`,
+    pickupEvent: `select id from event where starts_at > now() + interval '1 hour' and ${isOwn} order by starts_at limit 1`,
+  };
+}
+
 export async function applyDevContent({ root = ROOT, dev, psql, psqlValue, valkey, log = console.log }) {
   const now = new Date();
   const plan = devContentPlan(now);
@@ -452,10 +469,11 @@ export async function applyDevContent({ root = ROOT, dev, psql, psqlValue, valke
   const sharp = require('sharp');
 
   const core = 'peaket_demo_core';
-  const promoterId = await psqlValue(core, 'select promoter_id from production order by created_at limit 1');
-  const templateProductionId = await psqlValue(core, `select id from production where sale_review = 'APPROVED' order by created_at limit 1`);
+  const promoterId = seedPromoterId();
+  const sources = seedSourceQueries(promoterId);
+  const templateProductionId = await psqlValue(core, sources.templateProduction);
   const actorId = await psqlValue(core, 'select created_by from home_banner limit 1');
-  if (!promoterId || !templateProductionId) throw new Error('dev-content: 기본 공연 시드가 없다. 먼저 dev-stack의 스냅샷을 복원하라');
+  if (!templateProductionId) throw new Error('dev-content: 기본 공연 시드가 없다. 먼저 dev-stack의 스냅샷을 복원하라');
 
   // 추가 공연: 이미지 파생본 → DB 행 → 가격·검색 문서 → 홈 테마 → 대기열 사본 순서
   for (const spec of plan.productions) {
@@ -483,10 +501,7 @@ export async function applyDevContent({ root = ROOT, dev, psql, psqlValue, valke
        on conflict (id) do update set alt = excluded.alt, production_id = excluded.production_id, promoter_id = excluded.promoter_id, updated_at = now()`,
     );
 
-    const venueId = await psqlValue(
-      core,
-      `select e.venue_id from event e join production p on p.id = e.production_id join place pl on pl.id = p.place_id where pl.name = ${lit(spec.placeName)} order by e.starts_at limit 1`,
-    );
+    const venueId = await psqlValue(core, sources.venueOfPlace(spec.placeName));
     const placeId = await psqlValue(core, `select id from place where name = ${lit(spec.placeName)} limit 1`);
     if (!venueId || !placeId) throw new Error(`dev-content: 공연장 ${spec.placeName}을 찾지 못했다`);
 
@@ -565,7 +580,7 @@ export async function applyDevContent({ root = ROOT, dev, psql, psqlValue, valke
     await psql(core, docSql);
 
     // 좌석맵 파일(웹 공개 배치본·구매 서비스 좌석맵)은 같은 공연장의 기존 회차에서 복사한다
-    const sourceEventId = await psqlValue(core, `select id from event where venue_id = ${lit(venueId)}::uuid and id <> ${lit(spec.eventId)}::uuid order by starts_at limit 1`);
+    const sourceEventId = await psqlValue(core, sources.seatmapSourceEvent(venueId, spec.eventId));
     if (sourceEventId) {
       const pubSrc = join(dev, 'core-public', 'public', 'v1', 'events', sourceEventId, 'seatmap-layouts', '1.json');
       const pubDest = join(dev, 'core-public', 'public', 'v1', 'events', spec.eventId, 'seatmap-layouts');
@@ -627,7 +642,7 @@ export async function applyDevContent({ root = ROOT, dev, psql, psqlValue, valke
   }
 
   // 굿즈 상품·재고·현장 수령 시간대
-  const pickupEventId = await psqlValue(core, `select id from event where starts_at > now() + interval '1 hour' order by starts_at limit 1`);
+  const pickupEventId = await psqlValue(core, sources.pickupEvent);
   for (const [index, spec] of plan.products.entries()) {
     await ensureDerivatives(join(mockAssets, spec.source), join(publicDir, 'demo', 'goods', spec.slug), sharp);
     const attributes = {
