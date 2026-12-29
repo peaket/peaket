@@ -33,7 +33,8 @@ test('DT38_계약의모든작업을_계약Zod로만든문서는_비교기에서�
       const key = `${m.toUpperCase()} ${path}`;
       // 생성 이름은 작업 이름(operationId)에서 온다(CreateEventHoldBody, docs/api/guidelines.md §10 '작업 이름')
       const prefix = norm(String(item[m].operationId));
-      const emitted: Doc = JSON.parse(JSON.stringify(contract));
+      // 견줄 경로만 복사한다. 작업마다 계약 전체를 복사하면 계약이 커질수록 제곱으로 느려진다(CI에서 180초를 넘겼다). 부품은 고치지 않아 함께 쓴다
+      const emitted: Doc = { ...contract, paths: { [path]: structuredClone(item) } };
       const op = emitted.paths[path][m];
       let did = false;
       const body = byName.get(`${prefix}body`);
