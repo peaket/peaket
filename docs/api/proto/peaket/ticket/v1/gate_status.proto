@@ -71,6 +71,21 @@ message GateStatusInsights {
   int32 unreported_devices = 6;
   // 기기 ID → 마지막 동기화 뒤에 생겨 아직 받지 못한 변경 수(폐기한 입장 키 포함, 1,000에서 멈춘다). 준비를 보고한 기기만
   map<string, int32> missed_changes_by_device = 7;
+  GateStatusEntryTrend entry_trend = 8;
+}
+
+// 최근 30분 [가정]의 게이트 구역별 1분 입장 통과 수(기기가 찍은 시각 기준). 끝 점은 지금 지나는 1분이라 아직 차는 중이다
+message GateStatusEntryTrend {
+  // 첫 1분이 시작하는 시각(밀리초)
+  int64 from_ms = 1;
+  int32 step_seconds = 2;
+  // 그동안 입장이 없던 구역은 싣지 않는다
+  repeated GateStatusZoneEntries zones = 3;
+}
+
+message GateStatusZoneEntries {
+  string gate_zone = 1;
+  repeated int32 counts = 2;
 }
 
 message GateStatusLateFirstKeys {

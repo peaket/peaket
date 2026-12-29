@@ -1657,6 +1657,11 @@ export const GetPartnerEventGateStatusResponse = zod.object({
   "count": zod.int(),
   "tickets": zod.int()
 }).optional().describe('입장 시작 뒤 입장 키를 처음 등록한 티켓 수와 입장할 수 있는 티켓 수. 입장 시작 시각을 모르면 없다'),
+  "entryTrend": zod.object({
+  "from": zod.iso.datetime({"offset":true}).describe('첫 1분이 시작하는 시각'),
+  "stepSeconds": zod.int(),
+  "zones": zod.record(zod.string(), zod.array(zod.int())).describe('구역마다의 통과 수. 그동안 입장이 없던 구역은 싣지 않는다')
+}).optional().describe('최근 30분 [가정]의 게이트 구역별 1분 입장 통과 수. 끝 점은 지금 지나는 1분이라 아직 차는 중이다'),
   "unreportedDevices": zod.int().describe('마감 때 남은 기록이 없다고 보고하지 않았고 그 뒤에도 보고가 없는 기기 수. 마감 전에는 0'),
   "missedChangesByDevice": zod.record(zod.string(), zod.int()).describe('기기 ID별로 마지막 동기화 뒤에 생겨 아직 받지 못한 변경 수(1,000에서 멈춘다)')
 }).optional().describe('관제 입장 탭만 싣는 집계(ADR-0653). 읽지 못하면 이 칸이 통째로 없다. 사람을 가리키는 값은 싣지 않는다'),

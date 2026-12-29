@@ -1,4 +1,5 @@
 // 대시보드 흐름 시험이 함께 쓰는 서버 답과 화면 열기(시험 전용). 진짜 화면·질의·api-client를 그리고, 바꾸는 경계는 네트워크와 브라우저 전역뿐이다.
+import { register } from 'node:module';
 import { ok, openConsolePage, serverOf, status } from '../../../../shared/lib/test-render.mjs';
 
 export const E = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
@@ -9,6 +10,16 @@ globalThis.MutationObserver ??= class {
   observe() {}
   disconnect() {}
 };
+// 시험 실행부에는 캔버스가 없다. 그래프 라이브러리만 빈 것으로 바꾸고, 그래프에 넘긴 값은 요약 글로 본다
+globalThis.getComputedStyle ??= () => ({ getPropertyValue: () => '' });
+register(`data:text/javascript,${encodeURIComponent(`
+export async function resolve(spec, ctx, next) {
+  if (spec !== 'chart.js') return next(spec, ctx);
+  return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(\`
+export class Chart { static register() {} constructor(canvas, config) { this.data = config.data; this.options = config.options; } update() {} destroy() {} }
+export const LineController = 0, BarController = 0, LineElement = 0, BarElement = 0, PointElement = 0, LinearScale = 0, CategoryScale = 0, Filler = 0, Tooltip = 0, Decimation = 0;
+\`) };
+}`)}`);
 globalThis.__CONSOLE_GRAFANA_URL__ = 'https://grafana.ops.test/d/onsale';
 globalThis.__CONSOLE_SENTRY_URL__ = '';
 globalThis.__CONSOLE_LINK_HOSTS__ = 'grafana.ops.test,runbook.ops.test';

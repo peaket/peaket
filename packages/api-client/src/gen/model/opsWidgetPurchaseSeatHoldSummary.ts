@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { OpsWidgetHistory } from './opsWidgetHistory';
 import type { OpsWidgetPurchaseSeatHoldSummarySource } from './opsWidgetPurchaseSeatHoldSummarySource';
 import type { OpsWidgetPurchaseSeatHoldSummaryWidgetKey } from './opsWidgetPurchaseSeatHoldSummaryWidgetKey';
 
@@ -21,6 +22,7 @@ export interface OpsWidgetPurchaseSeatHoldSummary {
   at: string;
   /** @nullable */
   eventId: string | null;
+  history?: OpsWidgetHistory;
   /**
      * 초당 요청 수
      * @nullable

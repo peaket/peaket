@@ -11,6 +11,8 @@ export interface MetricRow {
   tone?: MetricTone;
   /** 값을 읽는 기준 */
   note?: string;
+  /** 비율인 값의 막대(0~1). limit은 기준 자리에 긋는 세로선이다 */
+  meter?: { ratio: number; limit?: number };
 }
 
 export interface MetricView {
@@ -84,11 +86,11 @@ interface RequestLimit {
   errorRatio: number;
 }
 /** 대기열 진입 기준(NFR-001) */
-const ENTRY_LIMIT: RequestLimit = { p99Seconds: 0.2, errorRatio: 0.001 };
+export const ENTRY_LIMIT: RequestLimit = { p99Seconds: 0.2, errorRatio: 0.001 };
 /** 좌석 홀드 기준(NFR-003) */
-const HOLD_LIMIT: RequestLimit = { p99Seconds: 0.05, errorRatio: 0.0005 };
+export const HOLD_LIMIT: RequestLimit = { p99Seconds: 0.05, errorRatio: 0.0005 };
 /** 결제 확정 소요 기준(NFR-006) */
-const CONFIRM_P99_LIMIT_SECONDS = 3;
+export const CONFIRM_P99_LIMIT_SECONDS = 3;
 /** 실제 대기가 처음 안내의 이 배수를 넘으면 안내가 틀린 것이다(queue-admission '예상 대기') */
 const ETA_RATIO_LIMIT = 1.5;
 
@@ -106,7 +108,7 @@ const PROVIDER_FAILURE_LIMIT = 0.01;
 const ALL_EVENTS = '모든 회차를 합친 값';
 
 const unit = (v: Num, suffix: string, digits = 0): string | null => (v === null ? null : `${fmt(v, digits)}${suffix}`);
-const secondsText = (v: number): string => (v < 1 ? `${fmt(v * 1_000)}ms` : `${fmt(v, 1)}초`);
+export const secondsText = (v: number): string => (v < 1 ? `${fmt(v * 1_000)}ms` : `${fmt(v, 1)}초`);
 const percent = (part: number, whole: number): string => `${fmt((part / whole) * 100, 1)}%`;
 
 /** 처리한 것이 0건이면 비율과 백분위가 비어 온다. 받지 못한 것이 아니다 */
@@ -143,7 +145,7 @@ function budgetRow({ allowed, used }: Pick<PaymentBudgetValue, 'allowed' | 'used
   const label = '남은 허용 실패';
   if (allowed === null || used === null) return { label, text: null };
   if (allowed === 0 && used === 0) return { label, text: '아직 결제 없음' };
-  return { label, text: `${fmt(Math.max(0, allowed - used))}건`, note: `${fmt(allowed)}건 중 ${fmt(used)}건 사용 · 최근 70분`, tone: used >= allowed ? 'danger' : used >= allowed / 2 ? 'warn' : 'ok' };
+  return { label, text: `${fmt(Math.max(0, allowed - used))}건`, note: `${fmt(allowed)}건 중 ${fmt(used)}건 사용 · 최근 70분`, tone: used >= allowed ? 'danger' : used >= allowed / 2 ? 'warn' : 'ok', meter: { ratio: allowed > 0 ? used / allowed : 1 } };
 }
 
 export const paymentBudgetView = (v: PaymentBudgetValue): MetricView => ({
@@ -155,7 +157,7 @@ export const botBlockView = ({ verdictCount, challengeCount, blockListHits, hone
   scope: `${ALL_EVENTS} · 최근 5분`,
   rows: [
     { label: '봇 판정', text: unit(verdictCount, '건') },
-    { label: '추가 검증으로 보냄', text: unit(challengeCount, '건'), ...(verdictCount && challengeCount !== null ? { note: `판정의 ${percent(challengeCount, verdictCount)}` } : {}) },
+    { label: '추가 검증으로 보냄', text: unit(challengeCount, '건'), ...(verdictCount && challengeCount !== null ? { note: `판정의 ${percent(challengeCount, verdictCount)}`, meter: { ratio: challengeCount / verdictCount } } : {}) },
     { label: '차단 기기 목록에 걸림', text: unit(blockListHits, '건') },
     { label: '함정 입력에 걸림', text: unit(honeypotHits, '건') },
   ],
@@ -168,7 +170,7 @@ export function verificationView({ challengeCount, judgedCount, passedCount, una
     scope: `${ALL_EVENTS} · 최근 5분`,
     rows: [
       { label: '추가 검증으로 들어옴', text: unit(challengeCount, '건') },
-      { label: '통과율', text: whenBusy(judgedCount, passRate, (r) => `${fmt(r * 100, 1)}%`, '제출 없음'), ...(judgedCount ? { note: `제출 ${fmt(judgedCount)}건` } : {}) },
+      { label: '통과율', text: whenBusy(judgedCount, passRate, (r) => `${fmt(r * 100, 1)}%`, '제출 없음'), ...(judgedCount ? { note: `제출 ${fmt(judgedCount)}건` } : {}), ...(passRate === null ? {} : { meter: { ratio: passRate } }) },
       unavailableCount ? { ...unavailable, tone: 'warn' } : unavailable,
       { label: '이의 접수', text: unit(appealCount, '건'), note: '결과는 CS 처리함에서 봅니다' },
     ],
@@ -214,16 +216,19 @@ interface RatioRow {
   note: string;
   isBad: (ratio: number) => boolean;
   tone: MetricTone;
+  /** 막대에 긋는 기준. 기준이 0에 가까운 오류율은 막대로 그리지 않는다 */
+  limit?: number;
 }
-const ratioRow = ({ label, ratio, note, isBad, tone }: RatioRow): MetricRow => (ratio === null ? { label, text: null, note } : { label, text: `${fmt(ratio * 100, 2)}%`, note, tone: isBad(ratio) ? tone : 'ok' });
+const ratioRow = ({ label, ratio, note, isBad, tone, limit }: RatioRow): MetricRow =>
+  ratio === null ? { label, text: null, note } : { label, text: `${fmt(ratio * 100, 2)}%`, note, tone: isBad(ratio) ? tone : 'ok', ...(limit === undefined ? {} : { meter: { ratio, limit } }) };
 
 function cdnRows(v: CdnEdgeValue): MetricRow[] {
   if (!v.hasCdn) return [{ label: 'CDN', text: '이 환경에 없음', note: '운영 환경에서만 CDN을 지납니다' }];
   return [
     { label: 'CDN이 받은 초당 요청', text: unit(v.cdnPerSecond, '건', 1), note: '1분 평균' },
-    ratioRow({ label: 'CDN 적중률', ratio: v.hitRatio, note: '최근 15분 · 기준 90% 이상', isBad: (r) => r < CDN_HIT_MIN, tone: 'warn' }),
+    ratioRow({ label: 'CDN 적중률', ratio: v.hitRatio, note: '최근 15분 · 기준 90% 이상', isBad: (r) => r < CDN_HIT_MIN, tone: 'warn', limit: CDN_HIT_MIN }),
     ratioRow({ label: 'CDN 오류(502·504)', ratio: v.edgeErrorRatio, note: '5분 늦은 값 · 기준 1%', isBad: (r) => r > CDN_ERROR_LIMIT, tone: 'danger' }),
-    ratioRow({ label: '승인 한도 사용률', ratio: v.quotaRatio, note: '기준 80%', isBad: (r) => r > CDN_QUOTA_LIMIT, tone: 'warn' }),
+    ratioRow({ label: '승인 한도 사용률', ratio: v.quotaRatio, note: '기준 80%', isBad: (r) => r > CDN_QUOTA_LIMIT, tone: 'warn', limit: CDN_QUOTA_LIMIT }),
   ];
 }
 
@@ -249,6 +254,24 @@ export const providersView = ({ providers }: ProvidersValue): MetricView => ({
       text: whenBusy(callCount, failure, (f) => `${fmt((1 - f) * 100, 1)}%`, '요청 없음'),
       ...(callCount ? { note: `${fmt(callCount)}건 중 실패 ${failedCount === null ? '모름' : `${fmt(failedCount)}건`}` } : {}),
     };
-    return [failure === null ? success : { ...success, tone: failure > PROVIDER_FAILURE_LIMIT ? 'danger' : 'ok' }, { label: `${name} 응답 p99`, text: whenBusy(callCount, p99Seconds, secondsText, '요청 없음') }];
+    return [failure === null ? success : { ...success, tone: failure > PROVIDER_FAILURE_LIMIT ? 'danger' : 'ok', meter: { ratio: 1 - failure } }, { label: `${name} 응답 p99`, text: whenBusy(callCount, p99Seconds, secondsText, '요청 없음') }];
   }),
 });
+
+export interface AdmissionSeatsValue {
+  target: Num;
+  slotsUsed: Num;
+  soonWaiting: Num;
+}
+
+/** 입장 자리 그래프 아래의 숫자. 비율과 식은 대기열 팀의 '입장 비율·빈자리'가 보인다 */
+export function admissionSeatsView({ target, slotsUsed, soonWaiting }: AdmissionSeatsValue): MetricView {
+  const free = target === null || slotsUsed === null ? null : Math.max(0, target - slotsUsed);
+  return {
+    scope: '이 회차 · 자동 제어가 보는 값',
+    rows: [
+      { label: '빈자리', text: unit(free, '자리'), ...(target && slotsUsed !== null ? { note: `목표 ${fmt(target)}명 중 ${fmt(slotsUsed)}명 예매 중`, meter: { ratio: slotsUsed / target } } : {}) },
+      { label: '곧 입장 대기', text: unit(soonWaiting, '명') },
+    ],
+  };
+}

@@ -53,6 +53,7 @@ export {
   WIDGET_RANGE_MS,
   WIDGET_SOURCE_OF,
   WIDGET_TICK_MS,
+  WidgetHistory,
   WidgetUnavailable,
   WidgetValue,
   isWidgetKey,
@@ -77,12 +78,13 @@ export {
   saturationLevelOf,
   worstLevel,
 } from './adapters/prometheus-judgement-sources.js';
-export { BOARD_PARTS, DIAGNOSTICS_PARTS, PrometheusBoardSource, PrometheusDiagnosticsSource, UnavailableBoardSource, UnavailableErrorsSource, joinParts } from './adapters/prometheus-board-source.js';
+export { BOARD_PARTS, DIAGNOSTICS_PARTS, HISTORY_PARTS, PrometheusBoardSource, PrometheusDiagnosticsSource, UnavailableBoardSource, UnavailableErrorsSource, joinParts } from './adapters/prometheus-board-source.js';
 export { CONTROL_EVENTS_MAX, CONTROL_READ_DEADLINE_MS, RedisControlReader } from './adapters/redis-control-reader.js';
 export { CONTROL_READ_ALERT_AFTER_MS, CONTROL_READ_ALERT_KEY, CONTROL_WATCH_TICK_MS, ControlWatch, type ControlListener, type ControlWatchOptions } from './application/control-watch.js';
 export { ACTIVE_EVENTS_KEY, CONTROL_KINDS, NO_INPUT_ALERT, PLATFORM_CTL_KEY, controlOf, ctlKeyOf, inputStaleOf, sameControl, type ControlKind, type ControlValue, type LastDecrease } from './domain/control.js';
 export { ALERT_DETAIL_FIELDS, ALERT_JOURNEYS, ALERT_KINDS, alertBodyOf } from './domain/alert-body.js';
 export { ALERT_LIST_MAX, ALERT_LIST_RESOLVED_KEEP_MS, OpsAlertsController, OpsAlertsQuery } from './inbound/ops-alerts.controller.js';
+export { HISTORY_STEP_SECONDS, widgetHistoryOf } from './adapters/widget-history.js';
 export { AUTO_ACTION_GAUGES, AUTO_ACTION_QUERY, AUTO_ACTION_REFRESH_MS, AutoActionSource, autoActionsOf } from './adapters/prometheus-auto-actions.js';
 export { ERRORS_REFRESH_MS, SentryErrorsSource } from './adapters/sentry-errors-source.js';
 export { SCAN_JUDGE_P95_QUERY } from './adapters/prometheus-scan-judge-time.js';

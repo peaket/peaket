@@ -40,6 +40,8 @@ interface InsightsMessage {
   readonly late_first_keys: { readonly count: number; readonly tickets: number } | null;
   readonly unreported_devices: number;
   readonly missed_changes_by_device: Record<string, number>;
+  /** 추이를 모르는 옛 ticket-svc의 답에는 없다 */
+  readonly entry_trend: { readonly from_ms: number; readonly step_seconds: number; readonly zones: readonly { readonly gate_zone: string; readonly counts: readonly number[] }[] } | null;
 }
 interface GateStatusClient {
   GetGateStatus(req: { event_id: string }, md: grpc.Metadata, opts: grpc.CallOptions, cb: (e: grpc.ServiceError | null, v?: GateStatusMessage) => void): grpc.ClientUnaryCall;
@@ -58,6 +60,9 @@ const toInsights = (m: InsightsMessage): GateStatusInsights => ({
   ...(m.late_first_keys ? { lateFirstKeys: { count: m.late_first_keys.count, tickets: m.late_first_keys.tickets } } : {}),
   unreportedDevices: m.unreported_devices,
   missedChangesByDevice: { ...m.missed_changes_by_device },
+  ...(m.entry_trend
+    ? { entryTrend: { from: new Date(m.entry_trend.from_ms).toISOString(), stepSeconds: m.entry_trend.step_seconds, zones: Object.fromEntries(m.entry_trend.zones.map((z) => [z.gate_zone, [...z.counts]])) } }
+    : {}),
 });
 
 const toGateStatus = (m: GateStatusMessage): GateStatus => ({

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { TicketEventOutbox, type DeviceKeyStore, type EntryScannedRecord, type TransferEventCodec, type TransferOutboxMessage } from '../../ticket/index.js';
 import type { ScannerGateStore } from '../domain/ports.js';
 import { reviewHistoryOf, type GateFlagReview, type OverridePassReview, type OverrideReviewOutcome, type OverrideReviewResult, type PendingGateFlagCase } from '../domain/gate-flag-review.js';
-import { ENTERABLE_TICKET_STATUSES, FALSE_REJECT_WINDOW_MS, RECENT_ENTRY_WINDOW_MS, type GateInsightCounts, type PartnerGateSummary } from '../domain/partner-gate.js';
+import { ENTERABLE_TICKET_STATUSES, FALSE_REJECT_WINDOW_MS, RECENT_ENTRY_WINDOW_MS, entryTrendOf, type GateInsightCounts, type PartnerGateSummary } from '../domain/partner-gate.js';
 import type {
   GateFlagAwareness,
   GateFlagKind,
@@ -570,8 +570,10 @@ export class MemoryScannerGateStore implements ScannerGateStore {
     // Map은 받은 차례를 지킨다
     const byLead = new Map<string, number>();
     for (const s of scans) if (s.method === 'OVERRIDE' && s.staffAccountId !== undefined) byLead.set(s.staffAccountId, (byLead.get(s.staffAccountId) ?? 0) + 1);
+    const entries = passes.filter((s) => s.direction === 'IN' && correctedMs(s) <= nowMs).map((s) => ({ zone: s.gateZone ?? '', atMs: correctedMs(s), count: 1 }));
     return {
       recentEntriesByZone,
+      entryTrend: entryTrendOf(entries, nowMs),
       falseRejectCandidates: scans.filter((s) => s.result === 'REJECT' && s.method !== 'VERIFY' && passedAfter(s)).length,
       openFlagsByKind,
       overridesByLead: [...byLead.values()],

@@ -21,6 +21,8 @@ export interface FunnelRow {
   ratio: number | null;
   /** 이 단계의 건수를 모르면 비율도 말하지 않는다(null) */
   ratioText: string | null;
+  /** 같은 규모 지난 회차의 비율(0~1). 없으면 null */
+  baseline: number | null;
   baselineText: string | null;
   isDropped: boolean;
 }
@@ -46,6 +48,7 @@ export function funnelRowsOf(stages: readonly FunnelStageValue[]): FunnelRow[] {
       count: count === null ? null : `${fmt(count)}건`,
       ratio,
       ratioText: count === null ? null : ratioTextOf(ratio, before),
+      baseline,
       baselineText: baseline === null ? null : `기준선 ${percent(baseline)}`,
       isDropped: ratio !== null && baseline !== null && ratio < baseline * DROP_FACTOR,
     };

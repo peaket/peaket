@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { offline, ok, status } from '../../../../shared/lib/test-render.mjs';
+import { API, offline, ok, status } from '../../../../shared/lib/test-render.mjs';
 import { E, gateStatus, OPENS, openPage, readiness, rtSales } from './dashboard.test.fakes.mjs';
 
 const TABS = ['t30', 't0', 'live', 'after', 'entry'];
@@ -148,6 +148,41 @@ test('SCR-029 지표 위젯은 원천을 읽지 못하면 0이 아니라 받지 
   assert.match(text, /모든 회차를 합친 값/);
   assert.match(text, /판정의 5%/);
   assert.match(text, /차단 기기 목록에 걸림.*받지 못함/);
+});
+
+test('SCR-029 맨 위에 핵심 숫자를 보이고, 지난 값을 받은 위젯은 그래프에 지금과 가장 높은 값을 말로도 붙인다', async (t) => {
+  const history = { from: '2026-11-23T11:39:00.000Z', stepSeconds: 15, lines: { perSecond: [10, 68, null, 40, 42], p99Seconds: [0.02, 0.061, null, 0.03, 0.031] } };
+  const s = await openPage(t, { url: tabHref('t0'), 'GET /v1/ops/widgets/purchase-seat-hold.summary': ok(widget('purchase-seat-hold.summary', { perSecond: 42, p99Seconds: 0.031, errorRatio: 0, history })) });
+  const summaries = () => s.all((n) => n.tag === 'canvas').map((n) => n.getAttribute('aria-label'));
+  await s.until(() => summaries().length === 2, '홀드 그래프');
+  assert.match(summaries()[0], /초당 홀드 요청.*지금 42건, 가장 높을 때 68건/);
+  assert.match(summaries()[1], /지금 31ms, 가장 높을 때 61ms.*기준 50ms/);
+  const tiles = s.all((n) => n.getAttribute('aria-label') === '핵심 숫자')[0].querySelectorAll('li').map((li) => s.text(li));
+  assert.ok(tiles.some((text) => /홀드 응답 p99.*31ms.*정상/.test(text)), tiles.join(' | '));
+  assert.ok(tiles.some((text) => /초당 진입 요청.*받지 못함/.test(text)), tiles.join(' | '));
+});
+
+test('SCR-029 지표 저장소가 멈춘 때 열었어도 값이 다시 오면 지난 값을 받아 그래프를 그린다', async (t) => {
+  const key = 'purchase-seat-hold.summary';
+  const hold = (more) => widget(key, { perSecond: 42, p99Seconds: 0.031, errorRatio: 0, ...more });
+  let stream;
+  const s = await openPage(t, {
+    url: tabHref('t0'),
+    [`GET /v1/ops/events/${E}/live`]: () => new Response(new ReadableStream({ start: (controller) => (stream = controller) }), { headers: { 'content-type': 'text/event-stream' } }),
+  });
+  // 실제 앱에서는 셸이 연결을 연다
+  const { startLive, stopLive } = await import('../../../../shared/api/live/index.ts');
+  startLive({ origin: API, screen: 'dashboard' });
+  t.after(stopLive);
+  const canvases = () => s.all((n) => n.tag === 'canvas').length;
+  await s.until(() => stream && /좌석 홀드/.test(s.text()), '위젯 흐름');
+  assert.equal(canvases(), 0);
+  s.server.routes[`GET /v1/ops/widgets/${key}`] = ok(hold({ history: { from: '2026-11-23T11:39:00.000Z', stepSeconds: 15, lines: { perSecond: [10, 42], p99Seconds: [0.02, 0.031] } } }));
+  // 방금 읽었으면 다시 읽지 않는다. 30초가 지난 것으로 한다
+  const { now } = Date;
+  t.mock.method(Date, 'now', () => now() + 31_000);
+  stream.enqueue(new TextEncoder().encode(`event: widget\ndata: ${JSON.stringify({ widgetKey: key, at: OPENS, value: hold() })}\n\n`));
+  await s.until(() => canvases() === 2, '다시 받은 그래프');
 });
 
 test('SCR-029 퍼널은 단계별 건수와 앞 단계 대비 비율·기준선을 보이고, 기준선의 절반 아래로 떨어진 단계를 짚는다', async (t) => {

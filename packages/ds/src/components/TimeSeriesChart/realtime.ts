@@ -16,8 +16,9 @@ export function realtimeTick(ms: number): string {
 }
 
 /** 실시간 방식 Chart.js options(창 끝 now, 창 길이 windowMs) */
-export function realtimeChartOptions(o: { now: number; windowMs?: number; grid: string; ink: string; beginAtZero?: boolean }) {
+export function realtimeChartOptions(o: { now: number; windowMs?: number; grid: string; ink: string; beginAtZero?: boolean; format?: (value: number) => string }) {
   const windowMs = o.windowMs ?? REALTIME_WINDOW_MS;
+  const format = o.format ?? String;
   return {
     responsive: true,
     maintainAspectRatio: false,
@@ -27,7 +28,13 @@ export function realtimeChartOptions(o: { now: number; windowMs?: number; grid: 
     interaction: { mode: 'nearest' as const, axis: 'x' as const, intersect: false },
     plugins: {
       legend: { display: false },
-      tooltip: { enabled: true },
+      tooltip: {
+        enabled: true,
+        callbacks: {
+          title: (items: readonly { parsed: { x: number } }[]) => (items[0] ? realtimeTick(items[0].parsed.x) : ''),
+          label: (item: { dataset: { label?: string }; parsed: { y: number | null } }) => `${item.dataset.label ?? ''} ${item.parsed.y === null ? '—' : format(item.parsed.y)}`,
+        },
+      },
       decimation: { enabled: true, algorithm: 'min-max' as const },
     },
     scales: {
@@ -39,7 +46,7 @@ export function realtimeChartOptions(o: { now: number; windowMs?: number; grid: 
         border: { color: o.grid },
         ticks: { color: o.ink, font: { size: 11 }, maxRotation: 0, autoSkipPadding: 16, callback: (v: number | string) => realtimeTick(Number(v)) },
       },
-      y: { beginAtZero: o.beginAtZero ?? true, grid: { color: o.grid }, border: { display: false }, ticks: { color: o.ink, font: { size: 11 } } },
+      y: { beginAtZero: o.beginAtZero ?? true, grid: { color: o.grid }, border: { display: false }, ticks: { color: o.ink, font: { size: 11 }, maxTicksLimit: 5, callback: (v: number | string) => (Number(v) === 0 ? '0' : format(Number(v))) } },
     },
   };
 }

@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { OpsWidgetHistory } from './opsWidgetHistory';
 import type { OpsWidgetQueueAdmissionRateSummarySeriesItem } from './opsWidgetQueueAdmissionRateSummarySeriesItem';
 import type { OpsWidgetQueueAdmissionRateSummarySource } from './opsWidgetQueueAdmissionRateSummarySource';
 import type { OpsWidgetQueueAdmissionRateSummaryWidgetKey } from './opsWidgetQueueAdmissionRateSummaryWidgetKey';
@@ -23,6 +24,7 @@ export interface OpsWidgetQueueAdmissionRateSummary {
   at: string;
   /** @nullable */
   eventId: string | null;
+  history?: OpsWidgetHistory;
   /**
      * 입장 비율(불린 지 10~60초인 전진에서 입장 확정을 요청한 비율)
      * @nullable

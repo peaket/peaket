@@ -80,6 +80,7 @@ export interface GateStatusDevice {
 export interface GateStatusInsights {
   readonly recentEntriesByZone: Readonly<Record<string, number>>;
   readonly recentMinutes: number;
+  readonly entryTrend?: { readonly from: string; readonly stepSeconds: number; readonly zones: Readonly<Record<string, readonly number[]>> };
   readonly falseRejectCandidates: number;
   readonly openFlagsByKind: Readonly<Record<string, number>>;
   readonly overridesByLead: readonly number[];

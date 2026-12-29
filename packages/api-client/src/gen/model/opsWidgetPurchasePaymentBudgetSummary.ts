@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { OpsWidgetHistory } from './opsWidgetHistory';
 import type { OpsWidgetPurchasePaymentBudgetSummarySource } from './opsWidgetPurchasePaymentBudgetSummarySource';
 import type { OpsWidgetPurchasePaymentBudgetSummaryWidgetKey } from './opsWidgetPurchasePaymentBudgetSummaryWidgetKey';
 
@@ -21,6 +22,7 @@ export interface OpsWidgetPurchasePaymentBudgetSummary {
   at: string;
   /** @nullable */
   eventId: string | null;
+  history?: OpsWidgetHistory;
   /**
      * 최근 5분에 결과가 정해진 결제 수
      * @nullable

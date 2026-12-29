@@ -742,6 +742,7 @@ export * from './opsSaleReviewPage.zod.js';
 export * from './opsSaturationField.zod.js';
 export * from './opsWidgetBotBlockSummary.zod.js';
 export * from './opsWidgetErrorsSummary.zod.js';
+export * from './opsWidgetHistory.zod.js';
 export * from './opsWidgetOpsAutoActionsList.zod.js';
 export * from './opsWidgetOpsBudgetJourneys.zod.js';
 export * from './opsWidgetOpsDiagnosticsSummary.zod.js';

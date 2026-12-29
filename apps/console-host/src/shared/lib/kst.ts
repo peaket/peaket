@@ -22,6 +22,12 @@ function partsOf(iso: string | null | undefined): Parts | null {
   return Object.fromEntries(PARTS.formatToParts(new Date(t)).map((p) => [p.type, p.value])) as Parts;
 }
 
+/** '20:05'. 값이 없거나 읽지 못하면 '—' */
+export function kstClock(iso: string | null | undefined): string {
+  const p = partsOf(iso);
+  return p ? `${p.hour}:${p.minute}` : NO_TIME;
+}
+
 /** '12/28(월)'. 값이 없거나 읽지 못하면 '—' */
 export function kstDate(iso: string | null | undefined): string {
   const p = partsOf(iso);

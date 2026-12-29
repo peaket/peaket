@@ -25,7 +25,7 @@ test('SCR-029 p99가 기준을 넘으면 위험, 기준과 같으면 정상이�
 
 test('SCR-029 남은 허용 실패는 쓴 만큼 줄고, 결제가 없던 때의 0건을 다 쓴 것으로 보이지 않는다', () => {
   const budget = (allowed, used) => row(paymentBudgetView({ confirmedCount: 10, confirmP99Seconds: 1, allowed, used }), '남은 허용 실패');
-  assert.deepEqual(budget(12, 3), { label: '남은 허용 실패', text: '9건', note: '12건 중 3건 사용 · 최근 70분', tone: 'ok' });
+  assert.deepEqual(budget(12, 3), { label: '남은 허용 실패', text: '9건', note: '12건 중 3건 사용 · 최근 70분', tone: 'ok', meter: { ratio: 0.25 } });
   assert.equal(budget(12, 6).tone, 'warn');
   assert.equal(budget(12, 13).text, '0건');
   assert.equal(budget(12, 13).tone, 'danger');
@@ -58,7 +58,7 @@ test('SCR-029 CDN이 없는 환경은 받지 못함이 아니라 이 환경에 �
 
 test('SCR-029 제공자 성공률은 부른 것이 없으면 요청 없음이고, 실패가 1%를 넘으면 위험이다', () => {
   const view = (over) => providersView({ providers: [{ provider: 'human-check', callCount: 200, failedCount: 2, p99Seconds: 0.3, ...over }] });
-  assert.deepEqual(row(view(), '사람 확인 성공률'), { label: '사람 확인 성공률', text: '99%', note: '200건 중 실패 2건', tone: 'ok' });
+  assert.deepEqual(row(view(), '사람 확인 성공률'), { label: '사람 확인 성공률', text: '99%', note: '200건 중 실패 2건', tone: 'ok', meter: { ratio: 0.99 } });
   assert.equal(row(view({ failedCount: 3 }), '사람 확인 성공률').tone, 'danger');
   assert.equal(row(view({ callCount: 0, failedCount: 0, p99Seconds: null }), '사람 확인 성공률').text, '요청 없음');
   assert.equal(row(view({ callCount: null, failedCount: null, p99Seconds: null }), '사람 확인 응답 p99').text, null);

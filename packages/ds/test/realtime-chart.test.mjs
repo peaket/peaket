@@ -68,8 +68,12 @@ test('F-03-2 T17 ③ 실시간 방식 설정은 x축 linear(창 끝 now, 기본 
   // 눈금 글자는 KST 시:분:초
   assert.equal(o.scales.x.ticks.callback(now), '10:00:00');
   assert.equal(REALTIME_UPDATE_MODE, 'none');
+  // 말풍선은 시각과 단위가 붙은 값을 보인다
+  const { title, label } = realtimeChartOptions({ now, grid: '#222', ink: '#999', format: (v) => `${v}ms` }).plugins.tooltip.callbacks;
+  assert.equal(title([{ parsed: { x: now } }]), '10:00:00');
+  assert.equal(label({ dataset: { label: '응답' }, parsed: { y: 31 } }), '응답 31ms');
   // 부품이 값 바뀜에 그래프를 새로 만들지 않고 이 방식으로 고친다(부품 원본의 chart.update 호출이 이것 하나다)
-  const code = readFileSync(new URL('../src/components/TimeSeriesChart/TimeSeriesChart.tsx', import.meta.url), 'utf8')
+  const code = readFileSync(new URL('../src/components/TimeSeriesChart/RealtimeChart.tsx', import.meta.url), 'utf8')
     .split(/\r?\n/)
     .filter((l) => !/^\s*\/\//.test(l))
     .join('\n');

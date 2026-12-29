@@ -5,8 +5,9 @@
 // - 카운터 시계열은 처음 셀 때 생긴다. 그래서 '시계열 없음'은 원천 서비스가 긁히고 있을 때만 0이고, 아니면 받지 못한 값(null)이다(ADR-0069 결정 1, 온세일 SLO 규칙과 같은 꼴).
 import type { WidgetReadQuery, WidgetSource } from '../domain/ports.js';
 import { WidgetSourceUnavailable } from '../domain/ports.js';
-import { FUNNEL_WIDGET_STAGES, WIDGET_PROVIDERS, type WidgetKey, type WidgetValue } from '../domain/widgets.js';
+import { FUNNEL_WIDGET_STAGES, WIDGET_PROVIDERS, type WidgetHistory, type WidgetKey, type WidgetValue } from '../domain/widgets.js';
 import { CDN_RULES } from '../../readiness/index.js';
+import { HISTORY_STEP_SECONDS, widgetHistoryOf } from './widget-history.js';
 import { BUDGET_RULES, type PrometheusQuery } from './prometheus-judgement-sources.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -123,6 +124,15 @@ export const BOARD_PARTS: Record<BoardKey, (eventId: string) => Parts> = {
   'providers.summary': () => Object.assign({}, ...WIDGET_PROVIDERS.map(providerParts)) as Parts,
 };
 
+/** 그래프로 그리는 칸. 이름은 BOARD_PARTS의 칸이자 위젯 값의 칸이다 */
+export const HISTORY_PARTS: Partial<Record<BoardKey, readonly string[]>> = {
+  'queue-entry-throughput.summary': ['perSecond', 'p99Seconds', 'admittedPerMinute'],
+  'purchase-seat-hold.summary': ['perSecond', 'p99Seconds'],
+  'purchase-payment-budget.summary': ['confirmedCount', 'confirmP99Seconds'],
+  'bot-block.summary': ['verdictCount', 'challengeCount'],
+  'queue-cdn-edge.summary': ['originPerSecond'],
+};
+
 const BOARD_KEYS = Object.keys(BOARD_PARTS) as BoardKey[];
 const isBoardKey = (key: WidgetKey): key is BoardKey => (BOARD_KEYS as readonly WidgetKey[]).includes(key);
 
@@ -153,21 +163,22 @@ function funnelStages(part: ReadPart) {
 export class PrometheusBoardSource implements WidgetSource {
   readonly keys: readonly WidgetKey[] = BOARD_KEYS;
   constructor(
-    private readonly prom: Pick<PrometheusQuery, 'instant'>,
+    private readonly prom: Pick<PrometheusQuery, 'instant' | 'range'>,
     private readonly o: { readonly hasCdn: boolean } = { hasCdn: true },
   ) {}
 
   async read(key: WidgetKey, q: WidgetReadQuery): Promise<WidgetValue> {
     if (!isBoardKey(key)) throw new WidgetSourceUnavailable(`이 원천의 키가 아니다: ${key}`);
     if (q.eventId === null || !UUID.test(q.eventId)) throw new WidgetSourceUnavailable('회차가 없다');
-    const samples = await this.prom.instant(joinParts(BOARD_PARTS[key](q.eventId.toLowerCase())), q.nowMs);
+    const parts = BOARD_PARTS[key](q.eventId.toLowerCase());
+    const [samples, history] = await Promise.all([this.prom.instant(joinParts(parts), q.nowMs), this.#history(key, parts, q.range)]);
     const values = new Map(samples.map((s) => [s.metric.part ?? '', Number(s.value?.[1] ?? Number.NaN)]));
     const part: ReadPart = (name) => {
       const v = values.get(name);
       return v !== undefined && Number.isFinite(v) ? v : null;
     };
     const count: ReadPart = (name) => toCount(part(name));
-    const base = { source: 'prometheus' as const, at: new Date(q.nowMs).toISOString(), eventId: q.eventId };
+    const base = { source: 'prometheus' as const, at: new Date(q.nowMs).toISOString(), eventId: q.eventId, ...(history ? { history } : {}) };
     const requests = () => ({ perSecond: part('perSecond'), p99Seconds: part('p99Seconds'), errorRatio: part('errorRatio') });
     switch (key) {
       case 'queue-entry-throughput.summary':
@@ -230,6 +241,18 @@ export class PrometheusBoardSource implements WidgetSource {
           widgetKey: key,
           providers: WIDGET_PROVIDERS.map((provider) => ({ provider, callCount: count(`calls_${provider}`), failedCount: count(`failed_${provider}`), p99Seconds: part(`p99_${provider}`) })),
         };
+    }
+  }
+
+  /** 그래프의 지난 값. 읽지 못하면 싣지 않는다(지금 값은 그대로 보인다) */
+  async #history(key: BoardKey, parts: Parts, range: WidgetReadQuery['range']): Promise<WidgetHistory | undefined> {
+    const names = HISTORY_PARTS[key];
+    if (!range || !names) return undefined;
+    const drawn = Object.fromEntries(names.map((name) => [name, parts[name]!]));
+    try {
+      return widgetHistoryOf(await this.prom.range(joinParts(drawn), { ...range, stepSeconds: HISTORY_STEP_SECONDS }), names, range);
+    } catch {
+      return undefined;
     }
   }
 }

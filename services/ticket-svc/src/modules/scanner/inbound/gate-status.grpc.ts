@@ -42,6 +42,11 @@ const insightsMessage = (i: GateInsights): Message => ({
   ...(i.lateFirstKeys ? { late_first_keys: i.lateFirstKeys } : {}),
   unreported_devices: i.unreportedDevices,
   missed_changes_by_device: i.missedChangesByDevice,
+  entry_trend: {
+    from_ms: i.entryTrend.fromMs,
+    step_seconds: i.entryTrend.stepSeconds,
+    zones: Object.entries(i.entryTrend.zones).map(([gate_zone, counts]) => ({ gate_zone, counts })),
+  },
 });
 
 const toMessage = (s: OpsGateStatusView): Message => ({

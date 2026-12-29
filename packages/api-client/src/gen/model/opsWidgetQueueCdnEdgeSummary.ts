@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { OpsWidgetHistory } from './opsWidgetHistory';
 import type { OpsWidgetQueueCdnEdgeSummarySource } from './opsWidgetQueueCdnEdgeSummarySource';
 import type { OpsWidgetQueueCdnEdgeSummaryWidgetKey } from './opsWidgetQueueCdnEdgeSummaryWidgetKey';
 
@@ -21,6 +22,7 @@ export interface OpsWidgetQueueCdnEdgeSummary {
   at: string;
   /** @nullable */
   eventId: string | null;
+  history?: OpsWidgetHistory;
   /** 이 환경에 CDN이 있는가. 거짓이면(local·ci·demo) CDN 칸 넷은 늘 null이고 '이 환경에 없음'으로 보인다 */
   hasCdn: boolean;
   /**

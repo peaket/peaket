@@ -4,7 +4,8 @@
 // 원천이 답하지 않거나 모양이 틀리면 WidgetSourceUnavailable을 던진다(흐름·조회가 source-unavailable로 낸다).
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
 import { WidgetSourceUnavailable, type WidgetReadQuery, type WidgetSource } from '../domain/ports.js';
-import { WIDGET_KEYS, WIDGET_SOURCE_OF, type WidgetKey, type WidgetValue } from '../domain/widgets.js';
+import { HISTORY_STEP_SECONDS, widgetHistoryOf } from './widget-history.js';
+import { WIDGET_KEYS, WIDGET_SOURCE_OF, type WidgetHistory, type WidgetKey, type WidgetValue } from '../domain/widgets.js';
 
 /** 한 번 묻는 시간 상한 2초 [가정]: 위젯 주기(1초)보다 길게 걸리면 다음 주기가 건너뛴다 */
 export const PROMETHEUS_TIMEOUT_MS = 2_000;
@@ -96,13 +97,25 @@ export class PrometheusWidgetSource implements WidgetSource {
     return this.query('/api/v1/query_range', { query: q, start: r.fromMs / 1000, end: r.toMs / 1000, step: PROMETHEUS_RANGE_STEP_S });
   }
 
+  /** 입장 자리 그래프의 지난 값. 읽지 못하면 싣지 않는다 */
+  async #admissionHistory(qs: ReturnType<typeof WIDGET_QUERIES.admission>, range: { fromMs: number; toMs: number }): Promise<WidgetHistory | undefined> {
+    const names = ['target', 'slotsUsed', 'soonWaiting'] as const;
+    const drawn = names.map((name) => `label_replace(${qs[name]}, "part", "${name}", "", "")`).join(' or ');
+    try {
+      const samples = await this.query('/api/v1/query_range', { query: drawn, start: range.fromMs / 1000, end: range.toMs / 1000, step: HISTORY_STEP_SECONDS });
+      return widgetHistoryOf(samples, names, range);
+    } catch {
+      return undefined;
+    }
+  }
+
   async read(key: WidgetKey, q: WidgetReadQuery): Promise<WidgetValue> {
     const at = new Date(q.nowMs).toISOString();
     if (key === 'queue-admission-rate.summary') {
       const qs = WIDGET_QUERIES.admission(q.eventId);
       const [ratio, target, slotsUsed, inFlight, soonWaiting, soonWaitP99] = await Promise.all([qs.ratio, qs.target, qs.slotsUsed, qs.inFlight, qs.soonWaiting, qs.soonWaitP99].map((x) => this.instant(x, q.nowMs)));
       const first = (s: PromSample[] | undefined) => num(s?.[0]?.value?.[1]);
-      const series = q.range ? (await this.range(qs.ratio, q.range))[0]?.values ?? [] : undefined;
+      const [series, history] = q.range ? await Promise.all([this.range(qs.ratio, q.range).then((s) => s[0]?.values ?? []), this.#admissionHistory(qs, q.range)]) : [];
       return {
         widgetKey: key,
         source: 'prometheus',
@@ -114,6 +127,7 @@ export class PrometheusWidgetSource implements WidgetSource {
         inFlight: first(inFlight),
         soonWaiting: first(soonWaiting),
         soonWaitP99Seconds: first(soonWaitP99),
+        ...(history ? { history } : {}),
         ...(series ? { series: series.flatMap(([t, v]) => (num(v) === null ? [] : [{ at: new Date(t * 1000).toISOString(), ratio: num(v)! }])) } : {}),
       };
     }

@@ -43,8 +43,10 @@ const PASS_THROUGH = new Set([TYPE.fragment, TYPE.strict_mode, TYPE.suspense, TY
 /** 선택자의 풀이. 줄이 백 개를 넘는 표에서는 요소마다 다시 풀면 시험이 느려진다 */
 const parsed = new Map();
 const selectorsOf = (selector) => parsed.get(selector) ?? (parsed.set(selector, selector.split(',').map(selectorOf)), parsed.get(selector));
-/** 선택자 하나(콤마 없이): 태그, [속성], [속성="값"], :not([속성…]) */
+/** 선택자 하나(콤마 없이): .클래스, 태그, [속성], [속성="값"], :not([속성…]) */
 function selectorOf(one) {
+  const byClass = /^\.([\w-]+)$/.exec(one.trim());
+  if (byClass) return { tag: '', className: byClass[1], attributes: [] };
   const m = /^([a-z]*)((?:\[[\w-]+(?:="[^"]*")?\]|:not\(\[[\w-]+(?:="[^"]*")?\]\))*)$/.exec(one.trim());
   if (!m || one.trim() === '') throw new Error(`시험 실행부가 모르는 선택자: ${one}`);
   const attributes = [...m[2].matchAll(/(:not\()?\[([\w-]+)(?:="([^"]*)")?\]/g)].map(([, not, name, value]) => ({ wanted: !not, name, value }));
@@ -99,8 +101,9 @@ class Node {
     return v === undefined || v === null || v === false ? null : String(v);
   }
   matches(selector) {
-    return selectorsOf(selector).some(({ tag, attributes }) => {
+    return selectorsOf(selector).some(({ tag, className, attributes }) => {
       if (tag && tag !== this.tag) return false;
+      if (className && !(this.getAttribute('class') ?? '').split(' ').includes(className)) return false;
       return attributes.every(({ wanted, name, value }) => {
         const v = this.getAttribute(name);
         return (v !== null && (value === undefined || value === v)) === wanted;

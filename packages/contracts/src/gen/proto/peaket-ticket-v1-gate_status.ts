@@ -145,6 +145,40 @@ export const ticketV1Gatestatus: Record<string, unknown> = {
                       "keyType": "string",
                       "type": "int32",
                       "id": 7
+                    },
+                    "entry_trend": {
+                      "type": "GateStatusEntryTrend",
+                      "id": 8
+                    }
+                  }
+                },
+                "GateStatusEntryTrend": {
+                  "fields": {
+                    "from_ms": {
+                      "type": "int64",
+                      "id": 1
+                    },
+                    "step_seconds": {
+                      "type": "int32",
+                      "id": 2
+                    },
+                    "zones": {
+                      "rule": "repeated",
+                      "type": "GateStatusZoneEntries",
+                      "id": 3
+                    }
+                  }
+                },
+                "GateStatusZoneEntries": {
+                  "fields": {
+                    "gate_zone": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "counts": {
+                      "rule": "repeated",
+                      "type": "int32",
+                      "id": 2
                     }
                   }
                 },

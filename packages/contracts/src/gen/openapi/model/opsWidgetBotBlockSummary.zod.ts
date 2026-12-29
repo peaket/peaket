@@ -16,6 +16,11 @@ export const OpsWidgetBotBlockSummary = zod.object({
   "source": zod.enum(['prometheus']),
   "at": zod.iso.datetime({"offset":true}),
   "eventId": zod.string().nullable(),
+  "history": zod.object({
+  "from": zod.iso.datetime({"offset":true}).describe('첫 점의 시각'),
+  "stepSeconds": zod.int().describe('점 간격(초)'),
+  "lines": zod.record(zod.string(), zod.array(zod.number().nullable())).describe('선마다의 점. 이름은 그 위젯 값의 칸 이름이고, 값이 없던 때는 null이다')
+}).optional().describe('위젯 그래프의 지난 값(ADR-0655). 위젯 조회만 싣고 위젯 흐름에는 없다. 화면은 이 뒤의 점을 흐름의 값으로 잇는다. 읽지 못하면 이 칸이 없다'),
   "verdictCount": zod.number().nullable().describe('봇 판정 수'),
   "challengeCount": zod.number().nullable().describe('추가 검증으로 보낸 판정 수'),
   "blockListHits": zod.number().nullable().describe('차단 기기 목록에 걸린 수'),

@@ -72,10 +72,17 @@ const MOVING = {
   'ops-auto-actions.list': (turn, { fixed }) => ({ actions: fixed.actions.map((a) => ({ ...a, level: 1 + wave(turn, 2) })) }),
 };
 
-/** 위젯 값 하나. 그래프 창(series)은 조회에만 싣는다 */
+/** 그래프의 끝 점이 지금이 되게 지난 값의 시작을 옮긴다 */
+function endingAt(history, at) {
+  const { stepSeconds, lines } = history;
+  const steps = Object.values(lines)[0].length - 1;
+  return { ...history, from: new Date(Date.parse(at) - steps * stepSeconds * 1_000).toISOString() };
+}
+
+/** 위젯 값 하나. 그래프의 지난 값(series·history)은 조회에만 싣는다 */
 function widgetValue(key, { eventId, turn, at, withSeries = false }) {
-  const { series, ...fixed } = widgetValues[key];
-  return { ...fixed, ...MOVING[key](turn, { fixed, eventId, at }), eventId, at, ...(withSeries && series ? { series } : {}) };
+  const { series, history, ...fixed } = widgetValues[key];
+  return { ...fixed, ...MOVING[key](turn, { fixed, eventId, at }), eventId, at, ...(withSeries && series ? { series } : {}), ...(withSeries && history ? { history: endingAt(history, at) } : {}) };
 }
 
 const SEVERITIES = ['SEV3', 'SEV2', 'SEV3', 'SEV1'];

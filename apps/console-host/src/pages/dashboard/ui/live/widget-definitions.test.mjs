@@ -15,6 +15,9 @@ const { renderToString } = await import('react-dom/server');
 const { FreshnessBadge } = await import('./frame.tsx');
 const { FailCard } = await import('../WidgetSlot.tsx');
 const { DASHBOARD_WIDGET_KEYS, LIVE_WIDGETS, freshnessOf, liveValueStateOf } = await import('../../model/live-widgets.ts');
+const { WIDGET_CHARTS } = await import('../../model/widget-charts.ts');
+const { KPI_GROUPS } = await import('../../model/kpi-tiles.ts');
+const { ROWS } = await import('./SaturationWidget.tsx');
 const { REMOTE_NAMES } = await import('../../../../shared/lib/remotes/remote-loader.ts');
 
 const AT = '2026-11-23T11:15:00.000Z';
@@ -55,4 +58,24 @@ test('SCR-029 실패 카드는 보드(sample)에서만 견본 시각·주소와 
   assert.match(card({ onRetry: () => undefined }), /다시 시도/);
   assert.doesNotMatch(card({ remote: true, onRetry: () => undefined }), /KST|peaket\.example|무결성/);
   assert.match(card({ sample: true }), /20:03:52 KST/);
+});
+
+test('SCR-029 그래프와 핵심 숫자의 추세선은 서버가 지난 값을 주는 칸만 그린다', () => {
+  const block = read('services/ops-svc/src/modules/live/adapters/prometheus-board-source.ts').match(/export const HISTORY_PARTS[^{]*\{([\s\S]*?)\n\};/);
+  const names = Object.fromEntries([...block[1].matchAll(/'([^']+)': \[([^\]]*)\]/g)].map(([, key, list]) => [key, list.match(/[a-zA-Z0-9]+/g)]));
+  // 입장 자리는 원격 위젯과 같은 원천이 준다
+  names['queue-admission-rate.summary'] = read('services/ops-svc/src/modules/live/adapters/prometheus-widget-source.ts').match(/const names = \[([^\]]*)\] as const/)[1].match(/[a-zA-Z0-9]+/g);
+  for (const [key, charts] of Object.entries(WIDGET_CHARTS)) for (const { lines } of charts) for (const { name } of lines) assert.ok(names[key]?.includes(name), `${key} ${name}`);
+  for (const { key, tiles } of Object.values(KPI_GROUPS).flat()) for (const { line } of tiles) if (line) assert.ok(names[key]?.includes(line), `${key} ${line}`);
+});
+
+test('SCR-029 포화도 막대의 주의 자리와 끝은 서버가 단계를 정하는 기준과 같다', () => {
+  const block = read('services/ops-svc/src/modules/live/adapters/prometheus-judgement-sources.ts').match(/SATURATION_THRESHOLDS[^=]*= \{([\s\S]*?)\n\};/);
+  const limits = Object.fromEntries([...block[1].matchAll(/(\w+): \{ warn: ([\d._]+), danger: ([\d._]+) \}/g)].map(([, key, warn, danger]) => [key, { warn: Number(warn.replaceAll('_', '')), danger: Number(danger.replaceAll('_', '')) }]));
+  assert.equal(Object.keys(limits).length, ROWS.length);
+  for (const { key, warn, full } of ROWS) {
+    assert.equal(warn, limits[key].warn, key);
+    // 비율인 값은 100%가 끝이고, 나머지는 위험이 시작되는 값이 끝이다
+    assert.equal(full, key === 'cpu' || key === 'redisMemory' ? 1 : limits[key].danger, key);
+  }
 });

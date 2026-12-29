@@ -1,6 +1,8 @@
 // 여정별 남은 허용 실패·소진 배수(F-03-3 OPS-380, 위젯 키 ops-budget.journeys, docs/features/control-tower.md §2·§6의 3, d5 §7.2, ADR-0049·0126).
 // "결제 확정 12건 중 3건 사용" 꼴로 그리고, 기록 규칙 시계열이 없는 여정은 0이 아니라 '받지 못함'이다. 입장 목표에 묶인 네 여정은 배지로 보인다.
 import type { TimeRange } from '@/shared/lib/links';
+import type { MetricTone } from '../../model/metric-values';
+import { Meter } from './Meter';
 import { fmt, FreshnessBadge, isUnavailable, LiveFrame, NotReceived } from './frame';
 
 /** 여정 일곱의 글(asyncapi OpsAlert.journey) */
@@ -35,6 +37,15 @@ export interface BudgetValue {
 
 const TITLE = '여정별 남은 허용 실패·소진 배수';
 
+const SLO_CLASS: Record<MetricTone, string> = { ok: 'slo slo-ok', warn: 'slo slo-burning', danger: 'slo slo-breached' };
+
+/** 다 썼거나 10배로 줄면 위험, 절반을 썼거나 3배로 줄면 주의다. 막대와 남은 건수가 같은 단계를 쓴다 */
+function toneOf(usedRatio: number, burn: number | null): MetricTone {
+  if (usedRatio >= 1 || (burn ?? 0) >= 10) return 'danger';
+  if (usedRatio >= 0.5 || (burn ?? 0) >= 3) return 'warn';
+  return 'ok';
+}
+
 function Row({ j }: { j: BudgetJourney }) {
   const label = JOURNEY_LABEL[j.journey] ?? '기타 여정';
   if (j.allowed === null || j.used === null) {
@@ -53,10 +64,10 @@ function Row({ j }: { j: BudgetJourney }) {
       </li>
     );
   }
-  const pct = j.allowed > 0 ? Math.min(100, Math.round((j.used / j.allowed) * 100)) : 100;
+  const usedRatio = j.allowed > 0 ? j.used / j.allowed : 1;
   const remaining = j.remaining ?? Math.max(0, j.allowed - j.used);
   const burn = typeof j.burnShort === 'number' ? j.burnShort : null;
-  const tone = burn !== null && burn >= 10 ? 'slo slo-breached' : burn !== null && burn >= 3 ? 'slo slo-burning' : 'slo slo-ok';
+  const tone = toneOf(usedRatio, burn);
   return (
     <li className="col" style={{ gap: 4 }}>
       <div className="row between t-xs" style={{ gap: 8 }}>
@@ -71,12 +82,10 @@ function Row({ j }: { j: BudgetJourney }) {
         </span>
         <span className="row" style={{ gap: 8 }}>
           {burn !== null ? <span className="num">{`소진 ${fmt(burn, 1)}배`}</span> : null}
-          <span className={tone}>{`남음 ${fmt(remaining)}건`}</span>
+          <span className={SLO_CLASS[tone]}>{`남음 ${fmt(remaining)}건`}</span>
         </span>
       </div>
-      <div className="progress" role="progressbar" aria-label={`${label} 허용 실패 ${pct}% 사용`} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-        <span style={{ width: `${pct}%` }} />
-      </div>
+      <Meter label={`${label} 허용 실패 사용`} ratio={usedRatio} tone={tone} />
     </li>
   );
 }

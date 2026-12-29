@@ -1,6 +1,7 @@
 // 입장 탭의 현장 입장 현황(GET /v1/ops/events/{eventId}/gate-status, openapi GateStatus)을 화면 값으로 바꾼다.
 // 건수 묶음(구역·사유)에 이름이 없는 것은 서버가 0건을 싣지 않은 것이다. 계약의 칸이 통째로 없으면 null로 두어 화면이 '세지 못함'을 보인다.
 import type { GateStatus, GateStatusInsights } from '@peaket/api-client/model';
+import { kstClock } from '@/shared/lib/kst';
 import { ageText } from './entry-live';
 import { fmt } from './number-text';
 
@@ -51,12 +52,16 @@ export interface GateZoneRow {
   percent: number | null;
   /** 최근 몇 분의 평균 분당 입장. 모르면 null */
   pace: string | null;
+  /** 최근 30분의 1분마다 입장 수. 모르면 null */
+  trend: readonly number[] | null;
 }
 export interface GateReasonRow {
   code: string;
   label: string;
   count: string;
   share: string;
+  /** 전체 가운데 몫(0~1) */
+  ratio: number;
 }
 export interface GateDeviceRow {
   key: string;
@@ -71,9 +76,18 @@ export interface GateDeviceRow {
   missed: string;
   isLate: boolean;
 }
+/** 모든 구역을 합친 1분마다의 입장 수 */
+export interface GateTrend {
+  /** 저마다의 1분이 시작하는 시각('HH:mm') */
+  labels: string[];
+  counts: number[];
+  summary: string;
+}
 export interface GateStatusView {
   tiles: GateTile[];
   zones: GateZoneRow[] | null;
+  /** 추이를 모르면 null */
+  trend: GateTrend | null;
   rejects: GateReasonRow[] | null;
   checks: GateReasonRow[] | null;
   flags: GateReasonRow[] | null;
@@ -92,7 +106,7 @@ function zoneRows(entered: Record<string, number> | undefined, tickets: Record<s
   return zones.map((zone) => {
     const count = entered[zone] ?? 0;
     const total = tickets?.[zone] ?? 0;
-    return { zone, entered: total > 0 ? `${fmt(count)}명 / ${fmt(total)}장` : `${fmt(count)}명`, percent: total > 0 ? Math.min(100, Math.round((count / total) * 100)) : null, pace: paceOf(zone) };
+    return { zone, entered: total > 0 ? `${fmt(count)}명 / ${fmt(total)}장` : `${fmt(count)}명`, percent: total > 0 ? Math.min(100, Math.round((count / total) * 100)) : null, pace: paceOf(zone), trend: insights?.entryTrend ? (insights.entryTrend.zones[zone] ?? []) : null };
   });
 }
 
@@ -101,7 +115,18 @@ function reasonRows(counts: Record<string, number> | undefined, labels: Record<s
   const total = sum(counts);
   return Object.entries(counts)
     .sort(([, a], [, b]) => b - a)
-    .map(([code, n]) => ({ code, label: labels[code] ?? other, count: `${fmt(n)}건`, share: `${fmt((n / total) * 100, 1)}%` }));
+    .map(([code, n]) => ({ code, label: labels[code] ?? other, count: `${fmt(n)}건`, share: `${fmt((n / total) * 100, 1)}%`, ratio: n / total }));
+}
+
+function trendOf(insights: Insights): GateTrend | null {
+  if (!insights?.entryTrend) return null;
+  const { from, stepSeconds, zones } = insights.entryTrend;
+  const lines = Object.values(zones);
+  const length = Math.max(0, ...lines.map((line) => line.length));
+  const counts = Array.from({ length }, (_, i) => lines.reduce((total, line) => total + (line[i] ?? 0), 0));
+  const labels = counts.map((_, i) => kstClock(new Date(Date.parse(from) + i * stepSeconds * 1_000).toISOString()));
+  const peak = Math.max(0, ...counts);
+  return { labels, counts, summary: `최근 30분 1분마다 입장한 사람. 모두 ${fmt(counts.reduce((a, b) => a + b, 0))}명, 가장 많은 1분은 ${labels[counts.indexOf(peak)] ?? '—'}의 ${fmt(peak)}명` };
 }
 
 const leadsText = (passes: readonly number[]): string => passes.map((n, i) => `책임자 ${i + 1}: ${fmt(n)}건`).join(' · ');
@@ -163,6 +188,7 @@ export function gateStatusViewOf(status: GateStatus, { nowMs, isEntryOpen }: { n
       unreportedTile(insights, entryClosedAt),
     ],
     zones: zoneRows(status.entriesByZone, status.ticketsByZone, insights),
+    trend: trendOf(insights),
     rejects: reasonRows(rejectsByReason, REASON_LABEL, '기타 사유'),
     checks: reasonRows(checksByReason, REASON_LABEL, '기타 사유'),
     flags: reasonRows(insights?.openFlagsByKind, FLAG_LABEL, '기타 표시'),

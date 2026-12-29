@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { GateStatusInsightsEntryTrend } from './gateStatusInsightsEntryTrend';
 import type { GateStatusInsightsLateFirstKeys } from './gateStatusInsightsLateFirstKeys';
 import type { GateStatusInsightsMissedChangesByDevice } from './gateStatusInsightsMissedChangesByDevice';
 import type { GateStatusInsightsOpenFlagsByKind } from './gateStatusInsightsOpenFlagsByKind';
@@ -30,6 +31,8 @@ export interface GateStatusInsights {
   overridesByLead: number[];
   /** 입장 시작 뒤 입장 키를 처음 등록한 티켓 수와 입장할 수 있는 티켓 수. 입장 시작 시각을 모르면 없다 */
   lateFirstKeys?: GateStatusInsightsLateFirstKeys;
+  /** 최근 30분 [가정]의 게이트 구역별 1분 입장 통과 수. 끝 점은 지금 지나는 1분이라 아직 차는 중이다 */
+  entryTrend?: GateStatusInsightsEntryTrend;
   /** 마감 때 남은 기록이 없다고 보고하지 않았고 그 뒤에도 보고가 없는 기기 수. 마감 전에는 0 */
   unreportedDevices: number;
   /** 기기 ID별로 마지막 동기화 뒤에 생겨 아직 받지 못한 변경 수(1,000에서 멈춘다) */

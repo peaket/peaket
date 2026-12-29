@@ -26,6 +26,63 @@
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
     gap: 12px;
   }
+  /* 핵심 숫자 줄과 그래프 */
+  .dash-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+  }
+  .dash-spark {
+    display: block;
+    width: 100%;
+    height: 28px;
+  }
+  .dash-spark path {
+    fill: none;
+    stroke: var(--link);
+    stroke-width: 2;
+    stroke-linejoin: round;
+  }
+  .dash-charts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+    gap: 12px 20px;
+  }
+  /* 넓은 카드에서는 숫자 줄을 두 칸으로 나눠 그래프 아래가 길어지지 않게 한다 */
+  .dash-rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+    gap: 8px 24px;
+  }
+  .dash-meter {
+    position: relative;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--fill-weak);
+  }
+  .dash-meter-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--link);
+  }
+  .dash-meter.is-ok .dash-meter-fill {
+    background: var(--success);
+  }
+  .dash-meter.is-warn .dash-meter-fill {
+    background: var(--warning);
+  }
+  .dash-meter.is-danger .dash-meter-fill {
+    background: var(--danger);
+  }
+  .dash-meter-limit {
+    position: absolute;
+    top: -3px;
+    width: 2px;
+    height: 14px;
+    margin-left: -1px;
+    background: var(--text);
+  }
   .dash-form {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));

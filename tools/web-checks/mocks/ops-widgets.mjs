@@ -4,12 +4,17 @@ import { EVENT_ID } from '../console-baseline/lib.mjs';
 
 export const AT = '2026-11-25T07:00:00.000Z';
 
+/** 최근 15분의 15초 간격 점. 물결 모양이라 그래프가 납작하지 않다 */
+const wave = (base, swing) => Array.from({ length: 61 }, (_, i) => Number((base + swing * Math.sin(i / 6)).toFixed(4)));
+const history = (lines) => ({ from: '2026-11-25T06:45:00.000Z', stepSeconds: 15, lines });
+
 export const widgetValues = {
   'queue-admission-rate.summary': {
     widgetKey: 'queue-admission-rate.summary',
     source: 'prometheus',
     at: AT,
     eventId: EVENT_ID,
+    history: history({ target: wave(1200, 0), slotsUsed: wave(940, 40), soonWaiting: wave(1400, 120) }),
     ratio: 0.82,
     target: 1200,
     slotsUsed: 980,
@@ -121,6 +126,7 @@ export const widgetValues = {
     source: 'prometheus',
     at: AT,
     eventId: EVENT_ID,
+    history: history({ perSecond: wave(170, 40), p99Seconds: wave(0.12, 0.03), admittedPerMinute: wave(620, 60) }),
     perSecond: 180,
     p99Seconds: 0.12,
     errorRatio: 0,
@@ -131,6 +137,7 @@ export const widgetValues = {
     source: 'prometheus',
     at: AT,
     eventId: EVENT_ID,
+    history: history({ perSecond: wave(40, 9), p99Seconds: wave(0.034, 0.02) }),
     perSecond: 42,
     p99Seconds: 0.031,
     errorRatio: 0,
@@ -140,6 +147,7 @@ export const widgetValues = {
     source: 'prometheus',
     at: AT,
     eventId: EVENT_ID,
+    history: history({ confirmedCount: wave(300, 25), confirmP99Seconds: wave(1.8, 0.3) }),
     confirmedCount: 310,
     confirmP99Seconds: 1.8,
     allowed: 12,
@@ -150,6 +158,7 @@ export const widgetValues = {
     source: 'prometheus',
     at: AT,
     eventId: EVENT_ID,
+    history: history({ verdictCount: wave(4100, 260), challengeCount: wave(130, 20) }),
     verdictCount: 4200,
     challengeCount: 130,
     blockListHits: 9,
@@ -205,6 +214,7 @@ export const widgetValues = {
     source: 'prometheus',
     at: AT,
     eventId: EVENT_ID,
+    history: history({ originPerSecond: wave(180, 24) }),
     hasCdn: true,
     cdnPerSecond: 42_000,
     hitRatio: 0.97,

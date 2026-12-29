@@ -8,6 +8,7 @@ import { useWidgetFold } from '../../model/widget-fold';
 import { RemoteWidget } from '../RemoteWidget';
 import { isUnavailable } from './frame';
 import { HostWidget } from './HostWidget';
+import { KpiRow } from './KpiRow';
 import { useWidgetResult } from './use-widget-result';
 
 /** 탭 머리의 실시간 표 신선도(d5 §7.2 '실시간 표 2.4초 전', ADR-0071). 심장 박동으로 재므로 판매가 없어도 간다 */
@@ -43,6 +44,7 @@ export function WidgetBoard({ tab, eventId }: { tab: WidgetTab; eventId: string 
   const columns = layout === 'phone' ? 1 : layout === 'tablet' ? 2 : isXl ? 4 : 3;
   return (
     <>
+      <KpiRow tab={tab} eventId={eventId} />
       <div className="row between wrap" style={{ gap: 12 }}>
         <RtTableFreshness eventId={eventId} />
         <UnfoldAll names={shown.map((w) => w.name)} />

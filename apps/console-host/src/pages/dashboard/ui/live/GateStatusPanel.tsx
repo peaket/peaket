@@ -1,10 +1,13 @@
 // 입장 탭의 현장 입장 현황: 기기 준비·동기화, 구역별 입장, 거부·확인 필요 사유. 30초마다 다시 읽는다.
+import { TimeSeriesChart } from '@peaket/ds/TimeSeriesChart';
 import { FRESHNESS, pollEvery } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { readOps } from '@/shared/api/ops-read';
-import { gateStatusViewOf, type GateDeviceRow, type GateReasonRow, type GateTile, type GateZoneRow } from '../../model/gate-status';
+import { gateStatusViewOf, type GateDeviceRow, type GateReasonRow, type GateTile, type GateTrend, type GateZoneRow } from '../../model/gate-status';
 import { ageText } from '../../model/entry-live';
+import { Meter } from './Meter';
+import { Sparkline } from './Sparkline';
 
 export const gateStatusQuery = (eventId: string) =>
   queryOptions({
@@ -32,20 +35,36 @@ function Zones({ zones }: { zones: readonly GateZoneRow[] | null }) {
   if (zones.length === 0) return <p className="t-xs muted">게이트 구역이 정해진 티켓이 없습니다.</p>;
   return (
     <ul className="col" style={{ gap: 9 }}>
-      {zones.map(({ zone, entered, percent, pace }) => (
+      {zones.map(({ zone, entered, percent, pace, trend }) => (
         <li key={zone} className="col" style={{ gap: 4 }}>
           <div className="row between t-xs" style={{ gap: 8 }}>
             <span className="fw-b">{zone}</span>
             <span className="num">{[entered, percent === null ? null : `${percent}%`, pace].filter(Boolean).join(' · ')}</span>
           </div>
-          {percent === null ? null : (
-            <div className="progress" role="progressbar" aria-label={`${zone} 입장`} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
-              <span style={{ width: `${percent}%` }} />
-            </div>
-          )}
+          {percent === null ? null : <Meter label={`${zone} 입장`} ratio={percent / 100} />}
+          {trend && trend.length > 0 ? <Sparkline values={trend} /> : null}
         </li>
       ))}
     </ul>
+  );
+}
+
+/** 최근 30분의 1분마다 입장한 사람(모든 구역 합) */
+function EntryTrend({ trend }: { trend: GateTrend }) {
+  const isEmpty = trend.counts.every((n) => n === 0);
+  return (
+    <TimeSeriesChart
+      title="1분마다 입장한 사람"
+      description="최근 30분 · 모든 구역 합 · 끝 막대는 아직 차는 중"
+      kind="bar"
+      height={180}
+      labels={trend.labels}
+      series={[{ id: 'entries', label: '입장', data: trend.counts }]}
+      unit="명"
+      summary={trend.summary}
+      state={isEmpty ? 'empty' : 'ready'}
+      emptyText="최근 30분에 입장한 사람이 없습니다"
+    />
   );
 }
 
@@ -56,10 +75,13 @@ function Reasons({ title, rows }: { title: string; rows: readonly GateReasonRow[
       {rows === null ? <p className="t-xs muted">세지 못했습니다.</p> : null}
       {rows?.length === 0 ? <p className="t-xs muted">아직 없습니다.</p> : null}
       <ul className="col t-xs" style={{ gap: 6 }}>
-        {(rows ?? []).map(({ code, label, count, share }) => (
-          <li key={code} className="row between" style={{ gap: 8 }}>
-            <span>{label}</span>
-            <span className="num">{`${count} · ${share}`}</span>
+        {(rows ?? []).map(({ code, label, count, share, ratio }) => (
+          <li key={code} className="col" style={{ gap: 4 }}>
+            <div className="row between" style={{ gap: 8 }}>
+              <span>{label}</span>
+              <span className="num">{`${count} · ${share}`}</span>
+            </div>
+            <Meter label={`${label} 비율`} ratio={ratio} />
           </li>
         ))}
       </ul>
@@ -146,7 +168,7 @@ export function GateStatusPanel({ eventId, refreshMs, nowMs, isEntryOpen }: Gate
     );
   }
   const now = Math.max(nowMs, dataUpdatedAt);
-  const { tiles, zones, rejects, checks, flags, devices } = gateStatusViewOf(data, { nowMs: now, isEntryOpen });
+  const { tiles, zones, trend, rejects, checks, flags, devices } = gateStatusViewOf(data, { nowMs: now, isEntryOpen });
   return (
     <>
       {error ? (
@@ -159,6 +181,7 @@ export function GateStatusPanel({ eventId, refreshMs, nowMs, isEntryOpen }: Gate
           {retry}
         </div>
       ) : null}
+      {trend ? <EntryTrend trend={trend} /> : null}
       <Tiles tiles={tiles} />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))', gap: 12 }}>
         <section className="widget" aria-labelledby="w-gate-zone">

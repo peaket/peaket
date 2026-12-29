@@ -155,18 +155,22 @@ test('FE-T27 ⑧-6 모르는 위젯 키는 흐름에서 422, 조회에서 404이
   assert.equal(ops.stats.widgetEvents, 0);
 });
 
-test('FE-T27 ⑧-7 위젯 조회는 흐름과 같은 칸을 주고(그래프 창만 더할 수 있다) 시각은 지금이다', LIMIT, async (t) => {
+test('FE-T27 ⑧-7 위젯 조회는 흐름과 같은 칸을 주고(그래프의 지난 값만 더할 수 있다) 시각은 지금이다', LIMIT, async (t) => {
   const clock = steppingClock();
   const ops = await stage(t, { intervalMs: 20, now: clock.now });
   const stream = await openSse(widgetUrl(ops, EVENT_A, KEYS));
   await until(() => KEYS.every((key) => stream.of('widget').some((w) => w.widgetKey === key)), '키마다 첫 사건');
-  const columns = (value) => Object.keys(value).filter((k) => k !== 'series').sort();
+  const columns = (value) => Object.keys(value).filter((k) => !['series', 'history'].includes(k)).sort();
   for (const key of KEYS) {
     const before = clock.read();
     const { status, body } = await json(`${ops.origin}/v1/ops/widgets/${encodeURIComponent(key)}?eventId=${EVENT_A}`);
     assert.equal(status, 200, key);
     assert.ok(Date.parse(body.at) > before, `${key} 시각 ${body.at}`);
     assert.deepEqual(columns(body), columns(stream.of('widget').find((w) => w.widgetKey === key).value), key);
+    if (!body.history) continue;
+    const { from, stepSeconds, lines } = body.history;
+    // 지난 값의 끝 점이 지금이어야 흐름의 값이 그 뒤에 이어진다
+    for (const [name, points] of Object.entries(lines)) assert.equal(Date.parse(from) + (points.length - 1) * stepSeconds * 1_000, Date.parse(body.at), `${key} ${name}`);
   }
 });
 

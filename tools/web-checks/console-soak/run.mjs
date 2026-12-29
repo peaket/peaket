@@ -32,8 +32,8 @@ const EVENT_A = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
 const EVENT_B = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e02';
 const livePath = (eventId) => `/dashboard?tab=live&event=${eventId}`;
 const SALES = '[data-widget="rt-sales.summary"]';
-/** 판매 중 탭이 구독하는 위젯 키 수(단계별 전환·버짓·입장 비율·결제사·실시간 표·포화도·대기 순서·진단) */
-const LIVE_TAB_KEYS = 8;
+/** 판매 중 탭이 구독하는 위젯 키 수(apps/console-host의 LIVE_WIDGETS. 입장 자리와 입장 비율은 같은 키다) */
+const LIVE_TAB_KEYS = 12;
 const POLL_MS = 60_000;
 
 function readArgs() {
@@ -190,15 +190,16 @@ const readScreen = (page, target) =>
     ({ isConsole, sales }) => {
       const visibleText = (selector) => [...document.querySelectorAll(selector)].filter((el) => el.offsetParent !== null).map((el) => el.innerText).join('\n');
       const lines = [...document.querySelectorAll('svg.chart polyline.line')];
+      const maxOf = (counts) => (counts.length > 0 ? Math.max(...counts) : null);
       const problems = isConsole
         ? document.querySelectorAll('[data-slot-state="loading"], [data-slot-state="fallback"]:not([data-source="unavailable"])').length + (document.querySelectorAll('[data-remote]').length < 2 ? 1 : 0)
         : document.querySelectorAll('main .banner-warning, main [role="alert"]').length;
       return {
         path: location.pathname + location.search,
         text: visibleText(isConsole ? sales : 'section[aria-labelledby="live-h"] .stat'),
-        // 관제의 시계열 그래프 부품은 canvas로, 파트너의 분당 판매는 svg 선으로 그린다
+        // 관제의 시계열 그래프는 canvas로 그리고 점 수를 data-points로 알린다. 파트너의 분당 판매는 svg 선이다
         canvases: isConsole ? document.querySelectorAll('canvas').length : lines.length,
-        maxPoints: isConsole || lines.length === 0 ? null : Math.max(...lines.map((l) => l.points.numberOfItems)),
+        maxPoints: maxOf(isConsole ? [...document.querySelectorAll('canvas[data-points]')].map((c) => Number(c.dataset.points)) : lines.map((l) => l.points.numberOfItems)),
         problems,
       };
     },

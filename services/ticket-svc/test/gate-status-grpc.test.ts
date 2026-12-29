@@ -70,6 +70,7 @@ test('SCR-029 판매자를 묻지 않고 배치한 기기와 집계를 계약 �
       late_first_keys: null,
       unreported_devices: 0,
       missed_changes_by_device: { [PLACED]: 0 },
+      entry_trend: { from_ms: NOW - 29 * 60_000, step_seconds: 60, zones: [] },
     },
   });
   expect(JSON.stringify(body)).not.toContain(STAFF);
@@ -98,5 +99,10 @@ test('SCR-029 관제 집계는 최근 5분 입장만 분당 입장으로 세고,
   await accept([scan(5, 7 * MIN, { ticketId: id(42), method: 'OVERRIDE', reason: 'OVERRIDE_PHONE_DEAD' })], lead);
   const { body } = await read(EVENT, { token: TOKEN, caller: 'ops-svc' });
   expect(body!.insights).toMatchObject({ recent_entries_by_zone: { 동문: 1 }, false_reject_candidates: 1, overrides_by_lead: [1], open_flags_by_kind: { OVERRIDE_REVIEW: 1 } });
+  // 끝 점은 지금 지나는 1분이다. 7분·6분·4분 앞의 입장이 저마다의 분에 든다
+  const { zones } = (body!.insights as { entry_trend: { zones: { gate_zone: string; counts: number[] }[] } }).entry_trend;
+  expect(zones).toHaveLength(1);
+  expect(zones[0]!.counts).toHaveLength(30);
+  expect(zones[0]!.counts.flatMap((n, i) => (n > 0 ? [[29 - i, n]] : []))).toEqual([[7, 1], [6, 1], [4, 1]]);
   expect(JSON.stringify(body)).not.toContain(lead);
 });

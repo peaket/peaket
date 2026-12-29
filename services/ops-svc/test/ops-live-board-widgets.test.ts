@@ -6,6 +6,8 @@ import {
   BOARD_PARTS,
   DIAGNOSTICS_PARTS,
   FUNNEL_WIDGET_STAGES,
+  HISTORY_PARTS,
+  HISTORY_STEP_SECONDS,
   PrometheusBoardSource,
   PrometheusDiagnosticsSource,
   WidgetSourceUnavailable,
@@ -19,7 +21,7 @@ const q = { eventId: EVENT, nowMs: NOW };
 const KEYS = Object.keys(BOARD_PARTS) as (keyof typeof BOARD_PARTS)[];
 
 /** 칸 이름 → 값으로 답하는 Prometheus. 없는 칸은 시계열이 없는 것이다 */
-const promOf = (values: Record<string, string>) => ({ instant: async () => Object.entries(values).map(([part, v]) => ({ metric: { part }, value: [NOW / 1000, v] as [number, string] })) });
+const promOf = (values: Record<string, string>) => ({ range: async () => [], instant: async () => Object.entries(values).map(([part, v]) => ({ metric: { part }, value: [NOW / 1000, v] as [number, string] })) });
 const read = async (key: WidgetKey, values: Record<string, string>) => {
   const v = await new PrometheusBoardSource(promOf(values)).read(key, q);
   // 계약 모양이 아니면 흐름·조회가 칸을 버린다
@@ -60,9 +62,47 @@ test('SCR-029 CDN이 없는 환경은 지표가 있어도 CDN 칸을 싣지 않�
   });
 });
 
+test('SCR-029 그래프의 지난 값은 위젯 조회에만 싣고, 값이 없던 때는 0이 아니라 null이며, 읽지 못해도 지금 값은 준다', async () => {
+  const range = { fromMs: NOW - 4 * HISTORY_STEP_SECONDS * 1_000, toMs: NOW };
+  const at = (step: number) => range.fromMs / 1_000 + step * HISTORY_STEP_SECONDS;
+  const asked: string[] = [];
+  const prom = (answer: () => Promise<{ metric: Record<string, string>; values: [number, string][] }[]>) => ({
+    ...promOf({ perSecond: '3' }),
+    range: async (query: string) => {
+      asked.push(query);
+      return answer();
+    },
+  });
+  const drawn = prom(async () => [
+    { metric: { part: 'perSecond' }, values: [[at(0), '1'], [at(1), '2'], [at(4), '3']] },
+    { metric: { part: 'p99Seconds' }, values: [[at(1), 'NaN'], [at(2), '0.04']] },
+  ]);
+  const v = WidgetValue.parse(await new PrometheusBoardSource(drawn).read('purchase-seat-hold.summary', { ...q, range }));
+  expect(v).toMatchObject({ history: { from: new Date(range.fromMs).toISOString(), stepSeconds: 15, lines: { perSecond: [1, 2, null, null, 3], p99Seconds: [null, null, 0.04, null, null] } } });
+  expect(await new PrometheusBoardSource(drawn).read('purchase-seat-hold.summary', q)).not.toHaveProperty('history');
+  expect(asked).toHaveLength(1);
+  const broken = prom(async () => {
+    throw new WidgetSourceUnavailable('range');
+  });
+  const now = await new PrometheusBoardSource(broken).read('purchase-seat-hold.summary', { ...q, range });
+  expect(now).toMatchObject({ perSecond: 3 });
+  expect(now).not.toHaveProperty('history');
+});
+
+test('SCR-029 그래프로 그리는 칸은 모두 그 위젯의 식과 값에 있다(화면이 흐름의 값으로 선을 잇는다)', async () => {
+  for (const [key, names] of Object.entries(HISTORY_PARTS) as [keyof typeof BOARD_PARTS, string[]][]) {
+    const value = await read(key, {});
+    for (const name of names) {
+      expect(BOARD_PARTS[key](EVENT), `${key} ${name}`).toHaveProperty(name);
+      expect(value, `${key} ${name}`).toHaveProperty(name);
+    }
+  }
+});
+
 test('SCR-029 회차가 없거나 UUID가 아니면 묻지 않고 원천 실패다(회차 ID는 식 안에 들어간다)', async () => {
   let asked = 0;
   const source = new PrometheusBoardSource({
+    range: async () => [],
     instant: async () => {
       asked += 1;
       return [];

@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { TicketEventOutbox, type EntryScannedRecord, type TransferEventCodec } from '../../../ticket/index.js';
 import type { ScannerGateStore } from '../../domain/ports.js';
 import { GATE_FLAG_REVIEW_SCANS_MAX, GATE_FLAG_REVIEW_TRANSFERS_MAX, reviewHistoryOf, type GateFlagReview, type OverridePassReview, type OverrideReviewOutcome, type OverrideReviewResult, type PendingGateFlagCase } from '../../domain/gate-flag-review.js';
-import { ENTERABLE_TICKET_STATUSES, FALSE_REJECT_WINDOW_MS, MISSED_CHANGES_MAX, RECENT_ENTRY_WINDOW_MS, type GateInsightCounts, type PartnerGateSummary } from '../../domain/partner-gate.js';
+import { ENTERABLE_TICKET_STATUSES, FALSE_REJECT_WINDOW_MS, MISSED_CHANGES_MAX, RECENT_ENTRY_WINDOW_MS, entryTrendFromMs, entryTrendOf, type GateInsightCounts, type PartnerGateSummary } from '../../domain/partner-gate.js';
 import type {
   GateFlagAwareness,
   GateFlagKind,
@@ -752,6 +752,12 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
         and scanned_at_device > ${new Date(nowMs - RECENT_ENTRY_WINDOW_MS)} and scanned_at_device <= ${new Date(nowMs)}
       group by gate_zone
     `);
+    const trend = await rowsOf<{ gate_zone: string; minute: Date | string; n: number }>(sql`
+      select gate_zone, date_trunc('minute', scanned_at_device) as minute, count(*)::int n from scan_event
+      where event_id = ${eventId} and direction = 'IN' and result = 'PASS' and method <> 'VERIFY'
+        and scanned_at_device >= ${new Date(entryTrendFromMs(nowMs))} and scanned_at_device <= ${new Date(nowMs)}
+      group by gate_zone, minute
+    `);
     const falseRejects = await rowsOf<{ n: number }>(sql`
       select count(*)::int n from scan_event r
       where r.event_id = ${eventId} and r.result = 'REJECT' and r.method <> 'VERIFY' and exists (
@@ -774,6 +780,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
     const lateFirstKeys = entryOpensAtMs === undefined ? undefined : await this.#lateFirstKeys(eventId, entryOpensAtMs);
     return {
       recentEntriesByZone: Object.fromEntries(recent.filter((r) => r.gate_zone !== '').map((r) => [r.gate_zone, r.n])),
+      entryTrend: entryTrendOf(trend.map((t) => ({ zone: t.gate_zone, atMs: msOf(t.minute), count: t.n })), nowMs),
       falseRejectCandidates: falseRejects[0]?.n ?? 0,
       openFlagsByKind: Object.fromEntries(flags.map((f) => [f.kind, f.n])),
       overridesByLead: leads.map((l) => l.n),

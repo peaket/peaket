@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { OpsWidgetHistory } from './opsWidgetHistory';
 import type { OpsWidgetQueueEntryThroughputSummarySource } from './opsWidgetQueueEntryThroughputSummarySource';
 import type { OpsWidgetQueueEntryThroughputSummaryWidgetKey } from './opsWidgetQueueEntryThroughputSummaryWidgetKey';
 
@@ -21,6 +22,7 @@ export interface OpsWidgetQueueEntryThroughputSummary {
   at: string;
   /** @nullable */
   eventId: string | null;
+  history?: OpsWidgetHistory;
   /**
      * 초당 요청 수
      * @nullable

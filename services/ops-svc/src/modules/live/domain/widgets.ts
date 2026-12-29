@@ -70,6 +70,10 @@ export function isWidgetKey(v: string): v is WidgetKey {
 
 const nullableNumber = z.number().nullable();
 
+/** 그래프의 지난 값. 위젯 조회(REST)만 싣는다. 선 이름은 그 위젯 값의 칸 이름이고, 점은 from부터 stepSeconds 간격이다 */
+export const WidgetHistory = z.object({ from: z.string(), stepSeconds: z.number().int(), lines: z.record(z.string(), z.array(nullableNumber)) });
+export type WidgetHistory = z.output<typeof WidgetHistory>;
+
 /** 원천을 못 읽은 값(두 키 같은 모양) */
 export const WidgetUnavailable = z.object({
   widgetKey: z.enum(WIDGET_KEYS),
@@ -92,6 +96,7 @@ export const QueueAdmissionRateSummary = z.object({
   soonWaiting: nullableNumber,
   /** 곧 입장 대기 p99(초). 회차 이름표가 없어 모든 회차를 합친 값이다 */
   soonWaitP99Seconds: nullableNumber.optional(),
+  history: WidgetHistory.optional(),
   /** 위젯 조회(REST)만 싣는다: 최근 창의 입장 비율 점 */
   series: z.array(z.object({ at: z.string(), ratio: z.number() })).optional(),
 });
@@ -231,10 +236,10 @@ const boardWidget = <K extends WidgetKey>(key: K) => ({
 const requestFields = { perSecond: nullableNumber, p99Seconds: nullableNumber, errorRatio: nullableNumber };
 
 /** T=0 '대기열 진입·입장 처리량'. 요청 칸은 모든 회차 합이고 admittedPerMinute만 이 회차 값이다 */
-export const QueueEntryThroughputSummary = z.object({ ...boardWidget('queue-entry-throughput.summary'), ...requestFields, admittedPerMinute: nullableNumber });
+export const QueueEntryThroughputSummary = z.object({ ...boardWidget('queue-entry-throughput.summary'), ...requestFields, admittedPerMinute: nullableNumber, history: WidgetHistory.optional() });
 
 /** T=0 '좌석 홀드 p99'(모든 회차 합) */
-export const PurchaseSeatHoldSummary = z.object({ ...boardWidget('purchase-seat-hold.summary'), ...requestFields });
+export const PurchaseSeatHoldSummary = z.object({ ...boardWidget('purchase-seat-hold.summary'), ...requestFields, history: WidgetHistory.optional() });
 
 /** T=0 '결제 확정·남은 허용 실패'(모든 회차 합, 최근 5분과 온세일 70분 예산) */
 export const PurchasePaymentBudgetSummary = z.object({
@@ -243,6 +248,7 @@ export const PurchasePaymentBudgetSummary = z.object({
   confirmP99Seconds: nullableNumber,
   allowed: nullableNumber,
   used: nullableNumber,
+  history: WidgetHistory.optional(),
 });
 
 /** T=0 '봇 차단'(모든 회차 합, 최근 5분). 판정은 통과와 추가 검증 둘뿐이다(bot-defense §15) */
@@ -252,6 +258,7 @@ export const BotBlockSummary = z.object({
   challengeCount: nullableNumber,
   blockListHits: nullableNumber,
   honeypotHits: nullableNumber,
+  history: WidgetHistory.optional(),
 });
 
 /** T=0 '추가 검증 유입·통과율·이의'(모든 회차 합, 최근 5분). judgedCount는 통과·실패가 갈린 제출(제출 한도·무응답 제외)이다 */
@@ -303,6 +310,7 @@ export const QueueCdnEdgeSummary = z.object({
   originPerSecond: nullableNumber,
   originErrorRatio: nullableNumber,
   mirrorFailedCount: nullableNumber,
+  history: WidgetHistory.optional(),
 });
 
 /** T=0 '본인확인·사람 확인 성공률'에 싣는 제공자(platform MeasuredDependency와 같은 이름) */

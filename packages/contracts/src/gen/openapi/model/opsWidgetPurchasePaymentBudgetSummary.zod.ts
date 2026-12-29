@@ -16,6 +16,11 @@ export const OpsWidgetPurchasePaymentBudgetSummary = zod.object({
   "source": zod.enum(['prometheus']),
   "at": zod.iso.datetime({"offset":true}),
   "eventId": zod.string().nullable(),
+  "history": zod.object({
+  "from": zod.iso.datetime({"offset":true}).describe('첫 점의 시각'),
+  "stepSeconds": zod.int().describe('점 간격(초)'),
+  "lines": zod.record(zod.string(), zod.array(zod.number().nullable())).describe('선마다의 점. 이름은 그 위젯 값의 칸 이름이고, 값이 없던 때는 null이다')
+}).optional().describe('위젯 그래프의 지난 값(ADR-0655). 위젯 조회만 싣고 위젯 흐름에는 없다. 화면은 이 뒤의 점을 흐름의 값으로 잇는다. 읽지 못하면 이 칸이 없다'),
   "confirmedCount": zod.number().nullable().describe('최근 5분에 결과가 정해진 결제 수'),
   "confirmP99Seconds": zod.number().nullable().describe('최근 5분 결제 확정 소요 p99(초, 재시도 포함)'),
   "allowed": zod.number().nullable().describe('온세일 70분 예산의 허용 실패 건수'),

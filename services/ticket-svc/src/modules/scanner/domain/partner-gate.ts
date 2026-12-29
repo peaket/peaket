@@ -25,6 +25,33 @@ export interface PartnerGateSummary {
 
 /** 분당 입장을 세는 창 [가정] */
 export const RECENT_ENTRY_WINDOW_MS = 5 * 60_000;
+/** 구역별 입장 추이의 길이 [가정]와 간격 */
+export const ENTRY_TREND_MINUTES = 30;
+const MINUTE_MS = 60_000;
+
+/** 구역마다의 1분 입장 통과 수. 끝 점은 지금 지나는 1분이다 */
+export interface EntryTrend {
+  fromMs: number;
+  stepSeconds: number;
+  zones: Record<string, number[]>;
+}
+
+/** 추이의 첫 1분이 시작하는 시각 */
+export const entryTrendFromMs = (nowMs: number): number => (Math.floor(nowMs / MINUTE_MS) - ENTRY_TREND_MINUTES + 1) * MINUTE_MS;
+
+/** 구역·1분마다 센 수를 빈 분은 0으로 채운 추이로 편다. 구역 이름이 없는 것은 뺀다 */
+export function entryTrendOf(counts: readonly { zone: string; atMs: number; count: number }[], nowMs: number): EntryTrend {
+  const fromMs = entryTrendFromMs(nowMs);
+  const zones: EntryTrend['zones'] = {};
+  for (const { zone, atMs, count } of counts) {
+    const minute = Math.floor((atMs - fromMs) / MINUTE_MS);
+    if (zone === '' || minute < 0 || minute >= ENTRY_TREND_MINUTES) continue;
+    const line = (zones[zone] ??= new Array<number>(ENTRY_TREND_MINUTES).fill(0));
+    line[minute] = (line[minute] ?? 0) + count;
+  }
+  return { fromMs, stepSeconds: MINUTE_MS / 1_000, zones };
+}
+
 /** 거부 뒤 이 안에 같은 티켓이 QR로 통과하면 잘못 거부했을 수 있다(offline-gate §5) [가정] */
 export const FALSE_REJECT_WINDOW_MS = 10 * 60_000;
 /** 받지 못한 변경 수를 세는 상한. 넘으면 이 값에서 멈춘다 */
@@ -34,6 +61,7 @@ export const MISSED_CHANGES_MAX = 1_000;
 export interface GateInsightCounts {
   /** 구역별 최근 RECENT_ENTRY_WINDOW_MS의 입장 통과 수. 빈 구역은 넣지 않는다 */
   recentEntriesByZone: Record<string, number>;
+  entryTrend: EntryTrend;
   /** 거부 뒤 FALSE_REJECT_WINDOW_MS 안에 같은 티켓이 QR로 통과한 거부 수 */
   falseRejectCandidates: number;
   /** 종류별 OPEN 이상 표시 수 */

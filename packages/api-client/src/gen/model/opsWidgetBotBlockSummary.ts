@@ -11,6 +11,7 @@
  */
 import type { OpsWidgetBotBlockSummarySource } from './opsWidgetBotBlockSummarySource';
 import type { OpsWidgetBotBlockSummaryWidgetKey } from './opsWidgetBotBlockSummaryWidgetKey';
+import type { OpsWidgetHistory } from './opsWidgetHistory';
 
 /**
  * bot-block.summary(T=0 탭 봇 차단. 최근 5분, 모든 회차를 합친 값. 받지 못한 칸은 null)
@@ -21,6 +22,7 @@ export interface OpsWidgetBotBlockSummary {
   at: string;
   /** @nullable */
   eventId: string | null;
+  history?: OpsWidgetHistory;
   /**
      * 봇 판정 수
      * @nullable

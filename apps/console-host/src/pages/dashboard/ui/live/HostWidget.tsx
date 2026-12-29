@@ -3,10 +3,12 @@
 import type { ComponentType, CSSProperties } from 'react';
 import type { DashboardWidgetKey, HostLiveWidget } from '../../model/live-widgets';
 import type { RtSalesValue } from '../../model/rt-sales-value';
+import type { LinePoints } from '../../model/widget-lines';
 import { FailCard, Skeleton } from '../WidgetSlot';
 import { BudgetWidget, type BudgetValue } from './BudgetWidget';
 import { ControlWidget } from './ControlWidget';
 import {
+  admissionSeatsView,
   botBlockView,
   cdnEdgeView,
   entryThroughputView,
@@ -31,6 +33,7 @@ interface BodyProps<T> {
   title: string;
   foldName: string;
   style: CSSProperties | undefined;
+  lines: LinePoints | null;
 }
 
 interface HostBody {
@@ -42,7 +45,7 @@ interface HostBody {
 /** 값 모양은 위젯 키마다 다르고(openapi OpsWidget*), 그 짝은 이 표만 안다 */
 const body = <T,>(Body: ComponentType<BodyProps<T>>, drawsUnavailable: boolean): HostBody => ({ Body: Body as ComponentType<BodyProps<unknown>>, drawsUnavailable });
 
-/** 이름·값 줄로 그리는 지표 위젯 */
+/** 그래프와 이름·값 줄로 그리는 지표 위젯 */
 const metric = <V,>(viewOf: (value: V) => MetricView): HostBody =>
   body<V & { widgetKey: string; at: string; eventId: string | null }>((props) => <MetricWidget {...props} viewOf={viewOf} />, true);
 
@@ -50,6 +53,7 @@ const BODIES: Partial<Record<DashboardWidgetKey, HostBody>> = {
   'ops-budget.journeys': body<BudgetValue>(({ value, foldName }) => <BudgetWidget value={value} foldName={foldName} />, true),
   'ops-saturation.summary': body<SaturationValue>(({ value, foldName }) => <SaturationWidget value={value} foldName={foldName} />, true),
   'ops-diagnostics.summary': body<DiagnosticsValue>(({ value, foldName }) => <DiagnosticsRow value={value} foldName={foldName} />, true),
+  'queue-admission-rate.summary': metric(admissionSeatsView),
   'queue-entry-throughput.summary': metric(entryThroughputView),
   'purchase-seat-hold.summary': metric(seatHoldView),
   'purchase-payment-budget.summary': metric(paymentBudgetView),
@@ -71,11 +75,11 @@ interface HostWidgetProps {
 }
 
 function KeyedWidget({ widget, widgetKey, eventId, style }: HostWidgetProps & { widgetKey: DashboardWidgetKey }) {
-  const { value, state, reload } = useWidgetResult<unknown>(widgetKey, eventId);
+  const { value, state, lines, reload } = useWidgetResult<unknown>(widgetKey, eventId);
   const host = BODIES[widgetKey];
   if (state === 'loading') return <Skeleton title={widget.title} style={style} />;
   if (!host || state === 'error' || (state === 'unavailable' && !host.drawsUnavailable)) return <FailCard title={widget.title} style={style} eventId={eventId} onRetry={reload} />;
-  return <host.Body value={value} title={widget.title} foldName={widget.name} style={style} />;
+  return <host.Body value={value} title={widget.title} foldName={widget.name} style={style} lines={lines} />;
 }
 
 export function HostWidget(props: HostWidgetProps) {

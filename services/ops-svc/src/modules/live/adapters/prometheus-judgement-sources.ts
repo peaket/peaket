@@ -12,6 +12,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 interface PromSample {
   metric: Record<string, string>;
   value?: [number, string];
+  values?: [number, string][];
 }
 
 const num = (v: string | undefined): number | null => {
@@ -28,10 +29,19 @@ export class PrometheusQuery {
     return new PrometheusQuery(createExternalHttpClient({ provider: 'prometheus', baseUrl, timeoutCapMs: PROMETHEUS_TIMEOUT_MS }));
   }
 
-  async instant(query: string, nowMs: number): Promise<PromSample[]> {
+  instant(query: string, nowMs: number): Promise<PromSample[]> {
+    return this.#ask('/api/v1/query', { query, time: nowMs / 1000 });
+  }
+
+  /** 범위 쿼리(그래프의 지난 값) */
+  range(query: string, r: { fromMs: number; toMs: number; stepSeconds: number }): Promise<PromSample[]> {
+    return this.#ask('/api/v1/query_range', { query, start: r.fromMs / 1000, end: r.toMs / 1000, step: r.stepSeconds });
+  }
+
+  async #ask(path: '/api/v1/query' | '/api/v1/query_range', query: Record<string, string | number>): Promise<PromSample[]> {
     let res: Response;
     try {
-      res = await this.http.request({ method: 'GET', path: '/api/v1/query', query: { query, time: nowMs / 1000 } });
+      res = await this.http.request({ method: 'GET', path, query });
     } catch (err) {
       throw new WidgetSourceUnavailable(err instanceof Error ? err.name : 'request');
     }

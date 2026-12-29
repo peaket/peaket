@@ -1,6 +1,10 @@
-// 이름·값 줄로 그리는 지표 위젯. 어떤 줄을 보일지는 model/metric-values.ts가 정하고, 이 부품은 받지 못함·색·접기만 안다.
+// 지표 위젯: 위에 최근 15분 그래프(있으면), 아래에 이름·값 줄. 어떤 줄을 보일지는 model/metric-values.ts가 정하고, 이 부품은 받지 못함·색·접기만 안다.
 import type { CSSProperties } from 'react';
 import type { MetricRow, MetricTone, MetricView } from '../../model/metric-values';
+import type { DashboardWidgetKey } from '../../model/live-widgets';
+import type { LinePoints } from '../../model/widget-lines';
+import { Meter } from './Meter';
+import { WidgetCharts } from './WidgetCharts';
 import { FreshnessBadge, isUnavailable, LiveFrame, NotReceived, type WidgetUnavailableValue } from './frame';
 
 const TONE: Record<MetricTone, { className: string; word: string }> = {
@@ -19,15 +23,32 @@ function Value({ text, tone }: Pick<MetricRow, 'text' | 'tone'>) {
   );
 }
 
+function Row({ row: { label, text, tone, note, meter } }: { row: MetricRow }) {
+  return (
+    <li className="col" style={{ gap: 4 }}>
+      <div className="row between" style={{ gap: 8, alignItems: 'flex-start' }}>
+        <span className="col" style={{ gap: 2 }}>
+          {label}
+          {note ? <span className="muted">{note}</span> : null}
+        </span>
+        <Value text={text} {...(tone ? { tone } : {})} />
+      </div>
+      {meter ? <Meter label={label} ratio={meter.ratio} limit={meter.limit} tone={tone} /> : null}
+    </li>
+  );
+}
+
 export interface MetricWidgetProps<T> {
   value: T | WidgetUnavailableValue;
   viewOf: (value: T) => MetricView;
+  /** 그래프로 그릴 선. 지난 값을 주지 않는 위젯이면 null */
+  lines: LinePoints | null;
   title: string;
   foldName: string;
   style?: CSSProperties | undefined;
 }
 
-export function MetricWidget<T extends { widgetKey: string; at: string; eventId: string | null }>({ value, viewOf, title, foldName, style }: MetricWidgetProps<T>) {
+export function MetricWidget<T extends { widgetKey: string; at: string; eventId: string | null }>({ value, viewOf, lines, title, foldName, style }: MetricWidgetProps<T>) {
   const view = isUnavailable(value) ? null : viewOf(value);
   const [first] = view?.rows ?? [];
   return (
@@ -45,15 +66,10 @@ export function MetricWidget<T extends { widgetKey: string; at: string; eventId:
       {view ? (
         <>
           <p className="t-xs muted">{view.scope}</p>
-          <ul className="col t-xs" style={{ gap: 8 }}>
-            {view.rows.map(({ label, text, tone, note }) => (
-              <li key={label} className="row between" style={{ gap: 8, alignItems: 'flex-start' }}>
-                <span className="col" style={{ gap: 2 }}>
-                  {label}
-                  {note ? <span className="muted">{note}</span> : null}
-                </span>
-                <Value text={text} {...(tone ? { tone } : {})} />
-              </li>
+          {lines ? <WidgetCharts widgetKey={value.widgetKey as DashboardWidgetKey} lines={lines} /> : null}
+          <ul className="dash-rows t-xs">
+            {view.rows.map((row) => (
+              <Row key={row.label} row={row} />
             ))}
           </ul>
         </>
