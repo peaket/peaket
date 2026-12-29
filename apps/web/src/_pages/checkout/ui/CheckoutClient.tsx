@@ -128,13 +128,13 @@ export function PayAction({ layout, mode, amountText, holdText, holdAria, sessio
       verify
     ) : mode === 'no-id' ? (
       // 본인확인 정보를 잃은 경우: 이 화면 위에 기관 창(SCR-006)을 연다. 창은 데이터 연결 단계에서 붙인다
-      <button className={`btn btn-primary btn-lg ${layout === 'panel' ? 'btn-block' : 'grow md:grow-0'}`} type="button">
+      <button className={`btn btn-primary btn-lg ${layout === 'panel' ? 'btn-block' : 'grow min-w-fit md:flex-none'}`} type="button">
         <i className="ic ic-phone" aria-hidden="true" />
         휴대폰 본인확인
       </button>
     ) : (
       <button
-        className={`btn btn-primary btn-lg ${layout === 'panel' ? 'btn-block' : 'grow md:grow-0'}`}
+        className={`btn btn-primary btn-lg ${layout === 'panel' ? 'btn-block' : 'grow min-w-fit md:flex-none'}`}
         type="button"
         aria-disabled={reason || busy ? true : undefined}
         aria-busy={busy || undefined}
@@ -172,10 +172,11 @@ export function PayAction({ layout, mode, amountText, holdText, holdAria, sessio
   return (
     <div ref={barRef} className="bottom-bar sticky bottom-0 z-10 short-screen:static md:px-6 md:pt-3.5 md:pb-[22px] lg:hidden">
       <div className="flex w-full flex-col gap-2 md:mx-auto md:max-w-[600px] md:flex-row md:flex-wrap md:items-center md:gap-4">
-        <div className="col gap-2 md:grow md:gap-1">
+        <div className="col gap-2 md:min-w-0 md:flex-1 md:gap-1">
           <p className="t-xs muted">{PAY_NOTE}</p>
         </div>
-        <div className="row gap-2 md:gap-4">
+        {/* 휴대폰에서 타이머 둘과 버튼이 한 줄에 못 들어가면 버튼이 다음 줄을 다 쓴다 */}
+        <div className="row gap-2 max-md:flex-wrap md:gap-4">
           {sessionTimer}
           {timer}
           {button}

@@ -422,8 +422,8 @@ export function BookingBar({ data: given }: { data?: BookingData }) {
           <strong className="t-md fw-b ellipsis">{data.title}</strong>
           <span className="t-sm muted">{m.meta}</span>
         </div>
-        <div className="row grow gap-3 md:grow-0">
-          <CancelAlertToggle title={data.title} className="btn-lg grow md:grow-0" />
+        <div className="row grow gap-3 md:flex-none">
+          <CancelAlertToggle title={data.title} className="btn-lg grow md:flex-none" />
         </div>
       </div>
     );
@@ -443,7 +443,7 @@ export function BookingBar({ data: given }: { data?: BookingData }) {
           </div>
         ) : null}
         <div className="row gap-2 md:gap-3">
-          {m.alert ? <AlertToggle title={data.title} iconOnlyBelowMd={m.alert.iconOnlyBelowMd} className={cx('btn-lg', !m.primary && 'grow md:grow-0')} /> : null}
+          {m.alert ? <AlertToggle title={data.title} iconOnlyBelowMd={m.alert.iconOnlyBelowMd} className={cx('btn-lg', !m.primary && 'grow md:flex-none')} /> : null}
           {m.primary ? (
             <PrimaryButton
               p={m.primary}

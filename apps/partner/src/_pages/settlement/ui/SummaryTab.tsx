@@ -13,7 +13,7 @@ export function SummaryTab({ pending, rounds, eventId }: { pending: boolean; rou
     return (
       <div className="col" style={{ gap: 16 }}>
         <div className="row between wrap" style={{ gap: 12, alignItems: 'flex-end' }}>
-          <RoundSelect id="sm-round" rounds={rounds} className="grow md:grow-0 md:w-[240px] lg:w-[280px]" />
+          <RoundSelect id="sm-round" rounds={rounds} className="grow md:flex-none md:w-[240px] lg:w-[280px]" />
           <span className="badge badge-lg max-md:mb-2.5">확정 전</span>
         </div>
         <StateCard icon="ic-clock" title="확정 전입니다(예정 10/26(월) 10:00 KST)" status={false} titleClass="t-lg">

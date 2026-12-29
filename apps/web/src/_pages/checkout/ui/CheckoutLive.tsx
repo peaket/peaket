@@ -863,12 +863,12 @@ function Ready({ eventId, hold, event, seatsHref, queueHref, canRetrySeats, expi
   const verify = (
     <Suspense
       fallback={
-        <button className="btn btn-primary btn-lg grow md:grow-0" type="button" aria-disabled="true">
+        <button className="btn btn-primary btn-lg grow min-w-fit md:flex-none" type="button" aria-disabled="true">
           휴대폰 본인확인
         </button>
       }
     >
-      <VerifyIdentityButton className="btn btn-primary btn-lg grow md:grow-0">
+      <VerifyIdentityButton className="btn btn-primary btn-lg grow min-w-fit md:flex-none">
         <i className="ic ic-phone" aria-hidden="true" />
         휴대폰 본인확인
       </VerifyIdentityButton>

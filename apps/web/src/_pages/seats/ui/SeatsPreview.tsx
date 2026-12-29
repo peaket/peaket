@@ -294,7 +294,7 @@ export async function SeatsPreview({ params, searchParams }: Props) {
                   <h1 className="t-xl max-lg:sr-only" id="h-seat">
                     좌석 선택
                   </h1>
-                  <div className="row wrap grow gap-1.5 md:gap-2 lg:grow-0">
+                  <div className="row wrap grow gap-1.5 md:gap-2 lg:flex-none">
                     <GradeChips grades={SEAT_TIERS.map((t) => t.name)} />
                     {/* 운영 명령 9(비핵심 기능 끄기 '좌석 추천')로 꺼지면 이 버튼만 사라진다(d5 §5.10) */}
                     <button className="btn btn-secondary btn-sm ml-auto md:ml-0" type="button">
@@ -338,17 +338,17 @@ export async function SeatsPreview({ params, searchParams }: Props) {
 
                 <div className="row gap-2 px-4 md:px-0">
                   {v.list ? (
-                    <NavButton href={toState('확대 — 좌석')} className="btn btn-outline grow md:grow-0">
+                    <NavButton href={toState('확대 — 좌석')} className="btn btn-outline grow md:flex-none">
                       <i className="ic ic-map" aria-hidden="true" />
                       지도로 보기
                     </NavButton>
                   ) : (
-                    <NavButton href={toState('목록으로 보기')} className="btn btn-outline grow md:grow-0">
+                    <NavButton href={toState('목록으로 보기')} className="btn btn-outline grow md:flex-none">
                       <i className="ic ic-list" aria-hidden="true" />
                       목록으로 보기
                     </NavButton>
                   )}
-                  <NavButton href={toState('배정 중(자동 배정)')} className="btn btn-outline grow md:grow-0">
+                  <NavButton href={toState('배정 중(자동 배정)')} className="btn btn-outline grow md:flex-none">
                     <i className="ic ic-bolt" aria-hidden="true" />
                     자동 좌석 배정
                   </NavButton>
