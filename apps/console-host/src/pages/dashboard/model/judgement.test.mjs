@@ -32,6 +32,10 @@ test('F-03-3 T16 ② 판단 줄 표본은 d5 연결 판단 표 그 줄의 명령
     ['bot-block.summary', 'T=0', '봇 차단·추가 검증'],
     ['purchase-funnel.summary', '판매 중', '퍼널·전환'],
     ['queue-order.summary', '판매 중', '대기 순서'],
+    ['queue-file.summary', 'T=0', '셔플·결과 파일 게시'],
+    ['queue-cdn-edge.summary', 'T=0', '상태 조회량·CDN 적중률·배포별 한도'],
+    ['providers.summary', 'T=0', '제공자 성공률·p99'],
+    ['errors.summary', '판매 중', '오류(Sentry)'],
   ];
   const missing = samples.map(([key, tab, widget]) => {
     const line = judgementOf(key);

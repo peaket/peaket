@@ -663,7 +663,7 @@ architecture §6.4의 원칙('앱 × 상태 종류'마다 도구 하나)을 그�
 | `session` | 계정·역할·유휴 시각·재인증 상태 | REST |
 | `scope` | 고른 회차, 단계 탭, 시간대 | 주소 |
 | `control` | 자동 제어의 5가지 값(정상·일시정지·자동 증액 멈춤·입력 없음·긴급 정지)과 우선순위(docs/design/d5 §3.3). 칸은 `control` 사건 본문 그대로(`eventId`·`kind`·`since`·`inputStaleKinds`·`targetNow`·`budgetHoldAt`·`lastDecrease`·`updatedAt`, 모르면 `kind` unknown, 추천 적용 2026-11-23, ADR-0371 결정 6) | SSE 늘 여는 흐름 `control` |
-| `autoActions` | 걸려 있는 자동 조치(이름·대상·묶음·상태·시작 시각·왜·풀림 조건·지금 값·조건을 채운 시간), 최근 10분 [가정] 사이에 풀린 조치, 상태 바의 수(docs/design/d5 §3.3·§7.2, ADR-0078 결정 2) | SSE 늘 여는 흐름 `autoAction` |
+| `autoActions` | 걸려 있는 자동 조치(이름·대상·묶음·상태·시작 시각·왜·풀림 조건·지금 값·조건을 채운 시간), 최근 10분 [가정] 사이에 풀린 조치, 상태 바의 수(docs/design/d5 §3.3·§7.2, ADR-0078 결정 2) | 셸이 15초 [가정]마다 위젯 조회 `ops-auto-actions.list`(ADR-0653). 읽지 못하면 `autoActionsKnown`이 거짓이다 |
 | `alerts` | 경보 목록, 접힌 경보, SEV별 수(위 상태 바 SEV 수는 펼친 걸린 경보만 센다) | 처음 열 때와 `reset` 뒤 경보 목록 REST `GET /v1/ops/alerts`, 그 뒤 SSE 늘 여는 흐름 `alert`(ADR-0371 결정 9) |
 | `commands` | 명령 상태, 내 승인 대기, 잠금 | REST + SSE 늘 여는 흐름 `command`·`approval` |
 | `presence` | 접속한 운영자 | SSE 늘 여는 흐름 `presence` |
@@ -1357,7 +1357,7 @@ sequenceDiagram
 - **위젯 격자**: xl 4열·lg 3열·md 2열·sm 접힌 목록(docs/design/d5 §3.3). 위젯마다 오류 경계와 스켈레톤이 따로 있어, 하나가 실패해도 나머지는 그린다(CMP-035).
 - **신선도**: 위젯 머리에 'n초 전'을 두고, 5초를 넘으면 경고 색으로 바꾼다. 실시간 표가 3분 넘게 늦으면 Prometheus 대체 표시와 <대체 표시> 배지를 보인다(정본). 실시간 숫자의 화면 갱신은 위젯마다 250ms [가정] 단위로 묶어(호스트 스트림 어댑터의 `latestEvery`, §3.1), 그리기가 몰리는 것을 막는다.
 - **원격 실패**: §4.5의 대체 카드를 보인다. 실패는 `remote_load_failed_total{remote, reason}`로 센다(§5.16). 한 적재가 마지막에 실패했을 때 한 번 세고(처음 실패 뒤 다시 받아 성공하면 세지 않는다), `reason`은 `list`(목록을 못 읽음·항목 거절)·`contract`(계약 판이 다름)·`policy`(정책 거절)·`integrity`(무결성 불일치)·`network`·`timeout`·`container`(컨테이너·노출 모듈 없음)다. 같은 출처 `/_t/rum`의 브라우저 지표 묶음 `counters`로 첫 실패 뒤 1초 [가정] 묶어 보낸다(ADR-0361 결정 5).
-- **아직 준비 중인 지표**: 실제 값 화면(`?state=` 없음)에서 서버가 아직 값을 주지 않는 위젯은 카드로 그리지 않고, 탭 맨 아래의 접힌 묶음 '아직 준비 중인 지표'에 이름과 그동안 볼 곳만 모은다(2026-12-28. 그 전에는 위젯마다 '원천 연결 전' 카드를 두어 값이 있는 위젯이 묻혔다). 고정 자료는 그리지 않는다. 위젯의 목록과 차례는 `apps/console-host/src/pages/dashboard/model/live-widgets.ts` 하나가 정한다. 위 상태 바도 서버 값만 쓴다(d5 §3.3 '모르는 값', ADR-0360 결정 9).
+- **준비 중 자리를 두지 않는다**: 실제 값 화면(`?state=` 없음)에는 값을 줄 서버가 있는 위젯만 둔다. 없는 지표는 이름도 적지 않는다(2026-12-29, ADR-0653. 그 전에는 '아직 준비 중인 지표' 묶음에 이름을 모았다). 원천은 있는데 지금 읽지 못한 값은 '받지 못함'이고, 그 환경에 아예 없는 것(예: 로컬의 CDN)은 '이 환경에 없음'이다. 고정 자료는 그리지 않는다. 위젯의 목록과 차례는 `apps/console-host/src/pages/dashboard/model/live-widgets.ts` 하나가 정한다. 위 상태 바도 서버 값만 쓴다(d5 §3.3 '모르는 값', ADR-0360 결정 9).
 - **명령 수명주기 화면**: CMP-036 상태(disabled·pending-approval·rejected·propagating·acked·failed·revert-pending·reverted·auto-expired)를 REST 상태와 늘 여는 SSE 흐름의 `command`로 갱신한다(ADR-0100). ack는 받는 쪽에서 집행하는 모든 곳이 판 N 이상을 적용했다는 뜻이다(ADR-0103). ack가 3초를 넘으면 '전파 지연'을 보인다. 10초 [가정]를 넘으면 실패로 보고 수동 재시도와 비상 런북(장애가 났을 때 따라 하는 절차서) CLI를 안내한다(docs/design/d5 §7.3). 2인 승인 요청은 승인 권한자에게 푸시 팝업으로 온다.
 - **재인증과 유휴**: 위험 명령은 비밀번호·인증 앱 코드로 5분짜리 재인증 토큰을 받는다. 토큰은 지난 갱신 뒤 사람 입력이 있을 때만 갱신하고, 58분 [가정]에 '2분 뒤 자동으로 잠깁니다'를 띄운다(ADR-0079 결정 12, docs/design/d5 §3.5).
 - **휴대폰**: 휴대폰 범위 밖의 일은 버튼을 숨기지 않고 안내 카드로 바꾼다. 서버는 화면 크기를 믿지 않는다(ADR-0061).

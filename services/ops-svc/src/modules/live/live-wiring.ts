@@ -5,11 +5,17 @@
 //   이름과 뜻은 admission-ctrl과 같다.
 // - PEAKET_CORE_HTTP_URL: core-svc 내부 판매 설정(회차 단계). 없으면 readiness가 503이다.
 // - PEAKET_TICKET_GRPC_URL: ticket-svc 업무 gRPC(회차 입장 현황). 없으면 입장 현황 조회가 503이다.
+// - PEAKET_IDENTITY_GRPC_URL: identity-svc(기기에 스태프가 로그인했는가). 없으면 입장 현황에서 그 칸만 빈다.
+// - PEAKET_SENTRY_API_URL·PEAKET_SENTRY_API_TOKEN·PEAKET_SENTRY_ORG: 오류 도구의 읽기 API. 하나라도 없으면 '새로 생긴 오류'가 늘 source-unavailable이다.
 // staging·prod(그 밖의 환경 이름 포함)는 앞의 셋 가운데 하나라도 없으면 시작하지 않는다(local·ci·demo만 닫힌 대역, 계획 6-3·6-7).
-import { internalGrpcTokenFromEnv, loadLogPseudonymizer, type LogPseudonymizer } from '@peaket/platform';
+import { internalGrpcTokenFromEnv, loadLogPseudonymizer, type LogPseudonymizer, type PlatformLogger } from '@peaket/platform';
 import { NOT_IN_ENV_ENVS } from '../readiness/index.js';
 import type { GateStatusReader, WidgetSource } from './domain/ports.js';
+import { GateStatusBoard } from './application/gate-status-board.js';
+import { GrpcSignedInDevices } from './adapters/grpc-signed-in-devices.js';
 import { GrpcTicketGateStatus } from './adapters/grpc-ticket-gate-status.js';
+import { PrometheusQuery } from './adapters/prometheus-judgement-sources.js';
+import { PrometheusScanJudgeTime } from './adapters/prometheus-scan-judge-time.js';
 import { PrometheusWidgetSource, UnavailableWidgetSource } from './adapters/prometheus-widget-source.js';
 
 export const PROMETHEUS_URL_ENV = 'PEAKET_PROMETHEUS_URL';
@@ -17,6 +23,7 @@ export const QUEUE_REDIS_URL_ENV = 'PEAKET_QUEUE_REDIS_URL';
 export const QUEUE_REDIS_CLUSTER_URLS_ENV = 'PEAKET_QUEUE_REDIS_CLUSTER_URLS';
 export const CORE_HTTP_URL_ENV = 'PEAKET_CORE_HTTP_URL';
 export const TICKET_GRPC_URL_ENV = 'PEAKET_TICKET_GRPC_URL';
+export const IDENTITY_GRPC_URL_ENV = 'PEAKET_IDENTITY_GRPC_URL';
 /** 원천이 없어도 뜨는 환경(닫힌 대역) */
 export const LIVE_OPEN_ENVS = ['local', 'ci', 'demo'] as const;
 
@@ -79,12 +86,24 @@ export function judgeAccountRefOf(env: Record<string, string | undefined>, w: Li
   };
 }
 
-/** 회차 입장 현황의 원천. 주소가 없으면 undefined다(조회가 503) */
-export function gateStatusReaderFromEnv(env: Record<string, string | undefined>): GateStatusReader | undefined {
+/** 회차 입장 현황의 원천. ticket-svc 주소가 없으면 undefined다(조회가 503). identity-svc나 지표 창고가 없으면 그쪽 칸만 비운다 */
+export function gateStatusReaderFromEnv(env: Record<string, string | undefined>, w: Pick<LiveWiring, 'prometheusUrl'>, logger?: PlatformLogger): GateStatusReader | undefined {
   const address = trimmed(env[TICKET_GRPC_URL_ENV]);
   if (!address) return undefined;
   const internalToken = internalGrpcTokenFromEnv(env);
-  return new GrpcTicketGateStatus({ address, ...(internalToken ? { internalToken } : {}) });
+  const ticket = new GrpcTicketGateStatus({ address, ...(internalToken ? { internalToken } : {}) });
+  const identityAddress = trimmed(env[IDENTITY_GRPC_URL_ENV]);
+  const signedIn = identityAddress ? new GrpcSignedInDevices(identityAddress) : undefined;
+  return new GateStatusBoard({
+    ticket,
+    ...(signedIn ? { signedIn } : {}),
+    ...(w.prometheusUrl ? { judgeTime: new PrometheusScanJudgeTime(PrometheusQuery.fromUrl(w.prometheusUrl)) } : {}),
+    onError: (what, err) => logger?.warn({ what, err: err instanceof Error ? err.message : String(err) }, '입장 현황의 한 칸을 읽지 못했다'),
+    onClose: () => {
+      ticket.close();
+      signedIn?.close();
+    },
+  });
 }
 
 /** 환경 값으로 원격 위젯 둘의 원천을 고른다 */

@@ -29,6 +29,11 @@ const WIDGETS = {
   'verification.summary': 'OpsWidgetVerificationSummary',
   'purchase-funnel.summary': 'OpsWidgetPurchaseFunnelSummary',
   'queue-order.summary': 'OpsWidgetQueueOrderSummary',
+  'queue-file.summary': 'OpsWidgetQueueFileSummary',
+  'queue-cdn-edge.summary': 'OpsWidgetQueueCdnEdgeSummary',
+  'providers.summary': 'OpsWidgetProvidersSummary',
+  'errors.summary': 'OpsWidgetErrorsSummary',
+  'ops-auto-actions.list': 'OpsWidgetOpsAutoActionsList',
 };
 const KEYS = Object.keys(WIDGETS);
 

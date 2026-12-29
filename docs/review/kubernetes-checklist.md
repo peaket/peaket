@@ -26,3 +26,5 @@
 | 2026-12-29 | 매표소 단말기 값(ADR-0648) | payment-svc 서비스 파드와 릴레이 파드가 같은 `PEAKET_PG_ONSITE_*` 값을 받는지. 릴레이에 빠지면 대사가 단말기 거래를 보지 못한다. 흉내 단말기만 내렸을 때 온라인 결제의 서킷이 열리지 않고 새 결제 정지가 서지 않는지 | 데모에서 흉내 서버의 단말기 경로만 멈추고 `payment_pg_circuit_open`을 본다 | 열림 | |
 | 2026-12-29 | 스캐너 게이트웨이의 요청 수 제한(ADR-0648, ASVS 2.4.1) | gw-scanner에 기기마다 요청 수 제한이 없다. 매표소를 운영에 올리기 전에 더한다 | 제한을 넘는 요청이 429인지 본다 | 열림 | |
 | 2026-12-29 | 게이트웨이와 매표소 사이 네트워크 정책(D-T36 ①, ADR-0648) | `MK-01`의 기대 표에 gw-partner·gw-scanner → purchase-svc REST를 더했다. gw-queue·gw-ops는 여전히 거부되는지. 메시 정책은 purchase-svc에 스캐너 세션 확인(`CheckScannerSession`)만 열고 세션 끝내기(`TerminateScannerSessions`)는 막는다 | `tools/local/cluster.mjs mesh-netpol`을 올린 뒤 `node --test tools/local/e2e/mesh-netpol.e2e.mjs`(CI kind 잡) | 열림 | |
+| 2026-12-29 | 오류 도구로 나가는 길(ADR-0653) | ops-svc 파드가 `sentry.io` 443으로 나갈 수 있는지(네트워크 정책), 읽기 토큰이 비밀 저장소에서 오는지. 막혀 있으면 '새로 생긴 오류'가 늘 '받지 못함'이다 | 정책을 켠 채 판매 중 탭을 연다 | 열림 | |
+| 2026-12-29 | 관제 입장 현황의 배포 차례(ADR-0653) | ops-svc를 먼저 올려도 옛 ticket-svc·identity-svc의 답을 '세지 못함'·'모름'으로 보이는지. 메시 정책이 ops-svc의 `ListActiveScannerSessions` 호출을 여는지 | 배포 차례대로 올리며 입장 탭을 연다 | 열림 | |

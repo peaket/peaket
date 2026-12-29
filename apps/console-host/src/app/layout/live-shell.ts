@@ -3,12 +3,16 @@ import { useEffect, useState } from 'react';
 import { FRESHNESS, pollEvery } from '@peaket/api-client/query';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { opsApiAvailable } from '@/shared/api';
+import { liveAutoActionsOf } from '@/entities/auto-action';
 import { approvalsQuery } from '@/shared/api/approvals-query';
+import { autoActionsQuery } from '@/shared/api/auto-actions-query';
 import { readinessQuery } from '@/shared/api/readiness-query';
 import { hostActions, useLiveHost } from '@/shared/model/live-host';
 
 /** 회차 단계·승인 수를 다시 읽는 간격 60초 [가정] */
 const REFRESH_MS = 60_000;
+/** 걸린 자동 조치를 다시 읽는 간격 15초 [가정](서버가 다시 계산하는 간격과 같다) */
+const AUTO_ACTIONS_REFRESH_MS = 15_000;
 /** 이보다 오래 끊겨 있으면 '갱신 멈춤'을 보인다 [가정](처음 여는 순간·짧은 재연결에는 보이지 않게) */
 const LOST_AFTER_MS = 5_000;
 
@@ -22,6 +26,17 @@ export function useEventInfo(enabled: boolean): void {
     const known = error ? undefined : data;
     hostActions.eventInfo(known?.stage ? { eventId, stage: known.stage, ...(known.schedule ? { schedule: known.schedule } : {}) } : null);
   }, [isOn, eventId, data, error]);
+}
+
+/** 걸린 자동 조치를 읽어 호스트 저장소에 둔다. 읽지 못하면 모르는 것으로 둔다(앞 값을 지금인 것처럼 남기지 않는다) */
+export function useAutoActions(enabled: boolean): void {
+  const eventId = useLiveHost((s) => s.scope.eventId);
+  const isOn = enabled && opsApiAvailable();
+  const { data, error } = useQuery({ ...autoActionsQuery(eventId), enabled: isOn, refetchInterval: pollEvery(AUTO_ACTIONS_REFRESH_MS) });
+  useEffect(() => {
+    if (!isOn) return;
+    hostActions.replaceAutoActions(data && !error ? liveAutoActionsOf(data) : null);
+  }, [isOn, data, error]);
 }
 
 const MY_APPROVALS = approvalsQuery({ awaitingMyApproval: true, limit: 100 });

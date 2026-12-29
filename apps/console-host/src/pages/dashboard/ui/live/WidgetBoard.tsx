@@ -8,7 +8,6 @@ import { useWidgetFold } from '../../model/widget-fold';
 import { RemoteWidget } from '../RemoteWidget';
 import { isUnavailable } from './frame';
 import { HostWidget } from './HostWidget';
-import { PendingWidgets } from './PendingWidgets';
 import { useWidgetResult } from './use-widget-result';
 
 /** 탭 머리의 실시간 표 신선도(d5 §7.2 '실시간 표 2.4초 전', ADR-0071). 심장 박동으로 재므로 판매가 없어도 간다 */
@@ -40,7 +39,7 @@ const WIDE: CSSProperties = { gridColumn: 'span 2' };
 export function WidgetBoard({ tab, eventId }: { tab: WidgetTab; eventId: string }) {
   const layout = useLayout();
   const isXl = useIsXl();
-  const { shown, pending } = widgetsOf(tab);
+  const shown = widgetsOf(tab);
   const columns = layout === 'phone' ? 1 : layout === 'tablet' ? 2 : isXl ? 4 : 3;
   return (
     <>
@@ -58,7 +57,6 @@ export function WidgetBoard({ tab, eventId }: { tab: WidgetTab; eventId: string 
           );
         })}
       </div>
-      <PendingWidgets items={pending} />
     </>
   );
 }

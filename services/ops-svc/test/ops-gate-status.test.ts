@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { Module } from '@nestjs/common';
-import { ticketV1Gatestatus } from '@peaket/contracts/proto';
+import { identityV1Identity, ticketV1Gatestatus } from '@peaket/contracts/proto';
 import { createService, fakeClock } from '@peaket/platform';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { AuditCheckpointService, MemoryAuditChain, MemoryAuditCheckpointStore } from '../src/modules/audit/index.js';
@@ -25,9 +25,14 @@ class Root {}
 
 const seen: { eventId: unknown; caller: unknown; token: unknown }[] = [];
 let isDown = false;
+/** 관제 집계를 모르는 옛 ticket-svc가 답하는가 */
+let hasInsights = false;
+let isIdentityDown = false;
+let identityServer: grpc.Server;
 let ticket: grpc.Server;
 let svc: Awaited<ReturnType<typeof createService>>;
 let bare: Awaited<ReturnType<typeof createService>>;
+let withIdentity: Awaited<ReturnType<typeof createService>>;
 
 const start = (env: Record<string, string>) =>
   createService({
@@ -69,16 +74,31 @@ beforeAll(async () => {
         rejects_by_reason: { ALREADY_IN: 2 },
         open_flags: 1,
         override_count: 4,
+        ...(hasInsights ? { insights: { recent_entries_by_zone: { 동문: 12 }, false_reject_candidates: 1, open_flags_by_kind: { DUPLICATE: 1 }, overrides_by_lead: [3, 1], unreported_devices: 0, missed_changes_by_device: { [DEVICE]: 2 } } } : {}),
       });
     },
   });
   const port = await new Promise<number>((resolve, reject) => ticket.bindAsync('127.0.0.1:0', grpc.ServerCredentials.createInsecure(), (e, p) => (e ? reject(e) : resolve(p))));
+  const identityDef = protoLoader.fromJSON(identityV1Identity as Parameters<typeof protoLoader.fromJSON>[0], { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true });
+  // type-escape: grpc.loadPackageDefinition의 반환은 중첩 이름공간이라 타입이 없다(contracts 생성물 형식) SCR-029
+  const sessions = (grpc.loadPackageDefinition(identityDef) as unknown as { peaket: { identity: { v1: { ScannerSessionQueryService: grpc.ServiceClientConstructor } } } }).peaket.identity.v1.ScannerSessionQueryService.service;
+  identityServer = new grpc.Server();
+  identityServer.addService(sessions, {
+    ListActiveScannerSessions: (call: grpc.ServerUnaryCall<{ device_ids: string[] }, object>, cb: grpc.sendUnaryData<object>) => {
+      if (isIdentityDown) cb({ code: grpc.status.INTERNAL });
+      else cb(null, { sessions: call.request.device_ids.map((device_id) => ({ device_id, nickname: '별명', signed_in: true })) });
+    },
+  });
+  const identityPort = await new Promise<number>((resolve, reject) => identityServer.bindAsync('127.0.0.1:0', grpc.ServerCredentials.createInsecure(), (e, p) => (e ? reject(e) : resolve(p))));
+  withIdentity = await start({ PEAKET_TICKET_GRPC_URL: `127.0.0.1:${port}`, PEAKET_IDENTITY_GRPC_URL: `127.0.0.1:${identityPort}`, PEAKET_INTERNAL_GRPC_TOKEN: TOKEN });
   svc = await start({ PEAKET_TICKET_GRPC_URL: `127.0.0.1:${port}`, PEAKET_INTERNAL_GRPC_TOKEN: TOKEN });
   bare = await start({});
 });
 afterAll(async () => {
   await svc?.close();
   await bare?.close();
+  await withIdentity?.close();
+  identityServer?.forceShutdown();
   ticket?.forceShutdown();
 });
 
@@ -102,6 +122,22 @@ test('SCR-029 입장 현황은 모든 관제 역할이 읽고, 모르는 칸(준
     overrideCount: 4,
   });
   expect(seen.at(-1)).toEqual({ eventId: EVENT, caller: 'ops-svc', token: TOKEN });
+});
+
+test('SCR-029 관제 집계와 기기의 로그인 여부를 더하되, 로그인 여부를 읽지 못하면 그 칸만 비우고 별명은 싣지 않는다', async () => {
+  hasInsights = true;
+  const full = await get(withIdentity, EVENT, identity.ops('viewer'));
+  isIdentityDown = true;
+  const partial = await get(withIdentity, EVENT, identity.ops('viewer'));
+  hasInsights = false;
+  isIdentityDown = false;
+  expect(full.payload).not.toContain('별명');
+  const body = JSON.parse(full.payload);
+  expect(body.insights).toEqual({ recentEntriesByZone: { 동문: 12 }, recentMinutes: 5, falseRejectCandidates: 1, openFlagsByKind: { DUPLICATE: 1 }, overridesByLead: [3, 1], unreportedDevices: 0, missedChangesByDevice: { [DEVICE]: 2 } });
+  expect(body.devices.map((d: { staffLoggedIn?: boolean }) => d.staffLoggedIn)).toEqual([true, true]);
+  expect(partial.statusCode).toBe(200);
+  expect(JSON.parse(partial.payload).devices[0]).not.toHaveProperty('staffLoggedIn');
+  expect(JSON.parse(partial.payload).entriesByZone).toEqual({ 동문: 40 });
 });
 
 test('SCR-029 원천이 실패하거나 주소가 없으면 빈 현황이 아니라 503이고, 회차 ID가 아니면 원천을 부르지 않고 404다', async () => {

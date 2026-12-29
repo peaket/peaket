@@ -8,14 +8,18 @@ import { BudgetWidget, type BudgetValue } from './BudgetWidget';
 import { ControlWidget } from './ControlWidget';
 import {
   botBlockView,
+  cdnEdgeView,
   entryThroughputView,
   paymentBudgetView,
+  providersView,
+  queueFileView,
   queueOrderView,
   seatHoldView,
   verificationView,
   type MetricView,
 } from '../../model/metric-values';
 import { DiagnosticsRow, type DiagnosticsValue } from './DiagnosticsRow';
+import { ErrorsWidget, type ErrorsWidgetProps } from './ErrorsWidget';
 import { FunnelWidget, type FunnelWidgetProps } from './FunnelWidget';
 import { MetricWidget } from './MetricWidget';
 import { RtSalesWidget } from './RtSalesWidget';
@@ -52,6 +56,10 @@ const BODIES: Partial<Record<DashboardWidgetKey, HostBody>> = {
   'bot-block.summary': metric(botBlockView),
   'verification.summary': metric(verificationView),
   'queue-order.summary': metric(queueOrderView),
+  'queue-file.summary': metric(queueFileView),
+  'queue-cdn-edge.summary': metric(cdnEdgeView),
+  'providers.summary': metric(providersView),
+  'errors.summary': body<ErrorsWidgetProps['value']>(ErrorsWidget, true),
   'purchase-funnel.summary': body<FunnelWidgetProps['value']>(FunnelWidget, true),
   'rt-sales.summary': body<RtSalesValue>(RtSalesWidget, false),
 };

@@ -13,6 +13,7 @@ import { useLiveHost } from '@/shared/model/live-host';
 import { useMainStyle } from '@/shared/model/shell';
 import { isTabKey, tabOfStage, type TabKey } from '../../model/live-stage';
 import { ReadPending } from '../ReadState';
+import { AutoActionPanel } from './AutoActionPanel';
 import { ControlBanner } from './ControlBanner';
 import { DashboardReadySignal } from './DashboardReadySignal';
 import { EntryLive } from './EntryLive';
@@ -92,6 +93,9 @@ function tabContent(tab: TabKey, eventId: string, role: string): ReactNode {
   }
 }
 
+/** 걸린 자동 조치를 맨 위에 보이는 탭(d5 §7.2) */
+const AUTO_ACTION_TABS: readonly TabKey[] = ['t30', 't0', 'live'];
+
 function EventBoard({ eventId, role }: { eventId: string; role: string }) {
   const [params] = useSearchParams();
   const { data, isPending } = useQuery(readinessQuery(eventId));
@@ -109,6 +113,7 @@ function EventBoard({ eventId, role }: { eventId: string; role: string }) {
       {!isDeciding && tab === null ? <IdleNotice /> : null}
       {!isDeciding && tab !== null ? (
         <div className="col" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} data-live-board={tab} style={{ gap: 12 }}>
+          {AUTO_ACTION_TABS.includes(tab) ? <AutoActionPanel /> : null}
           {tabContent(tab, eventId, role)}
         </div>
       ) : null}

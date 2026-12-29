@@ -56,6 +56,7 @@ import { MemoryNicknameCheckLimits } from './adapters/memory-nickname-check-limi
 import { NICKNAME_CHECK_LIMITS, type NicknameCheckLimits, STAFF_ASSIGNMENTS, type StaffAssignments } from './domain/ports.js';
 import { CORE_EVENT_OWNERS, type CoreEventOwners, DEFAULT_STAFF_INVITATION_URL, STAFF_ASSIGNMENT_STORE, STAFF_INVITE_MAILER, type StaffAssignmentStore, type StaffInviteMailer } from './domain/staff.js';
 import { CheckScannerSession } from './application/check-scanner-session.js';
+import { ListSignedInDevices } from './application/list-signed-in-devices.js';
 import { TerminateScannerSessions } from './application/terminate-scanner-sessions.js';
 import { StaffInvitations } from './application/staff-invitations.js';
 import { StaffInvitationController } from './inbound/staff-invitation.controller.js';
@@ -177,6 +178,7 @@ export class SessionModule {
         { provide: STAFF_ASSIGNMENTS, useFactory: (store: StaffAssignmentStore) => o.staffAssignments ?? store, inject: [STAFF_ASSIGNMENT_STORE] },
         CheckScannerSession,
         TerminateScannerSessions,
+        ListSignedInDevices,
         StaffInvitations,
         PartnerStaffInvitations,
         ...(o.coreEventOwners ? [{ provide: CORE_EVENT_OWNERS, useValue: o.coreEventOwners }] : []),
@@ -246,7 +248,7 @@ export class SessionModule {
         { provide: PUBLIC_KEYS, useValue: o.keys },
         { provide: COOKIE_DOMAIN, useValue: o.cookieDomain },
       ],
-      exports: [CreateSession, GetLinkProposal, SeparateAccount, AddProvider, UnlinkProvider, SetAccountHold, ComputeContactRef, GetInvestigationRefs, BackfillContactRefs, EndSession, IssueReauthToken, GetVerificationStatus, GetRecipients, WithdrawAdConsent, RefreshSession, WithdrawAccount, RetryPendingWithdrawals, FinishWithdrawals, CheckScannerSession, TerminateScannerSessions, ACCOUNT_CLOSURE],
+      exports: [CreateSession, GetLinkProposal, SeparateAccount, AddProvider, UnlinkProvider, SetAccountHold, ComputeContactRef, GetInvestigationRefs, BackfillContactRefs, EndSession, IssueReauthToken, GetVerificationStatus, GetRecipients, WithdrawAdConsent, RefreshSession, WithdrawAccount, RetryPendingWithdrawals, FinishWithdrawals, CheckScannerSession, TerminateScannerSessions, ListSignedInDevices, ACCOUNT_CLOSURE],
     };
   }
 }

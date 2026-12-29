@@ -2,7 +2,7 @@
 // 아래 '판단:' 한 줄(d5 §7.2 '위젯의 연결 판단', ADR-0069). 화면 글자는 여기서 만들고 서버 값은 숫자·상태만 받는다.
 import type { CSSProperties, ReactNode } from 'react';
 import { detailConfigured, detailHref, NEW_TAB, recentRange, type TimeRange } from '@/shared/lib/links';
-import { useNow } from '../../model/elapsed';
+import { agoText, useNow } from '../../model/elapsed';
 import { freshnessOf } from '../../model/live-widgets';
 import { judgementOf } from '../../model/judgement';
 import { useWidgetFold } from '../../model/widget-fold';
@@ -62,6 +62,13 @@ export function FreshnessBadge({ at, nowMs }: { at: string | null | undefined; n
   return <span className={freshness.stale ? 'slo slo-burning' : 'slo slo-ok'}>{freshness.text}</span>;
 }
 
+/** 1분마다 갱신하는 값의 시각. 위젯 흐름의 5초 기준으로 '오래된 값'이라고 하지 않는다 */
+export function FreshnessText({ at }: { at: string }) {
+  const now = useNow(1_000);
+  const text = now === 0 ? null : agoText(at, now);
+  return text ? <span className="t-xs muted">{text}</span> : null;
+}
+
 /** 접은 위젯의 한 줄(제목·핵심 숫자). 원격 위젯의 접힌 줄과 같은 꼴이다 */
 export function FoldedWidget({ title, keyValue, onOpen }: { title: string; keyValue: ReactNode; onOpen(): void }) {
   return (
@@ -90,6 +97,8 @@ export interface LiveFrameProps {
   /** '판단:' 줄을 찾는 이름(위젯 키) */
   widgetKey: string;
   panel: string;
+  /** '자세히 보기'가 여는 도구 */
+  detailKind?: 'grafana' | 'sentry';
   eventId: string | null | undefined;
   range?: TimeRange | undefined;
   /** 제목 바로 뒤의 배지 */
@@ -104,7 +113,7 @@ export interface LiveFrameProps {
   children: ReactNode;
 }
 
-export function LiveFrame({ id, title, widgetKey, panel, eventId, range, badges, status, style, fold, state = 'value', children }: LiveFrameProps) {
+export function LiveFrame({ id, title, widgetKey, panel, detailKind = 'grafana', eventId, range, badges, status, style, fold, state = 'value', children }: LiveFrameProps) {
   const { isFolded, setFolded } = useWidgetFold();
   if (fold && isFolded(fold.name)) return <FoldedWidget title={title} keyValue={fold.keyValue} onOpen={() => setFolded(fold.name, false)} />;
   return (
@@ -122,7 +131,7 @@ export function LiveFrame({ id, title, widgetKey, panel, eventId, range, badges,
               접기
             </button>
           ) : null}
-          <DetailAnchor title={title} panel={panel} eventId={eventId} {...(range ? { range } : {})} />
+          <DetailAnchor title={title} kind={detailKind} panel={panel} eventId={eventId} {...(range ? { range } : {})} />
         </div>
       </div>
       <div className="widget-body grow" style={{ gap: 8 }}>

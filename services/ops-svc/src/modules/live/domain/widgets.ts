@@ -20,8 +20,17 @@ export const WIDGET_KEYS = [
   'verification.summary',
   'purchase-funnel.summary',
   'queue-order.summary',
+  'queue-file.summary',
+  'queue-cdn-edge.summary',
+  'providers.summary',
+  'errors.summary',
+  // 탭 맨 위와 위 상태 바의 걸린 자동 조치(d5 §7.2, ADR-0653). 위젯 흐름이 아니라 조회로 읽는다
+  'ops-auto-actions.list',
 ] as const;
 export type WidgetKey = (typeof WIDGET_KEYS)[number];
+
+export const WIDGET_SOURCE_NAMES = ['prometheus', 'clickhouse', 'sentry'] as const;
+export type WidgetSourceName = (typeof WIDGET_SOURCE_NAMES)[number];
 
 /** 키마다 값의 원천(openapi OpsWidgetValue.source). rt-sales.summary는 관제 실시간 표(ClickHouse rt 뷰, F-04-1) */
 export const WIDGET_SOURCE_OF = {
@@ -39,7 +48,12 @@ export const WIDGET_SOURCE_OF = {
   'verification.summary': 'prometheus',
   'purchase-funnel.summary': 'prometheus',
   'queue-order.summary': 'prometheus',
-} as const satisfies Record<WidgetKey, 'prometheus' | 'clickhouse'>;
+  'queue-file.summary': 'prometheus',
+  'queue-cdn-edge.summary': 'prometheus',
+  'providers.summary': 'prometheus',
+  'errors.summary': 'sentry',
+  'ops-auto-actions.list': 'prometheus',
+} as const satisfies Record<WidgetKey, WidgetSourceName>;
 
 /** 그래프 창 15분 [가정](frontend §3.10 '들고 있는 양의 상한') */
 export const WIDGET_RANGE_MS = 15 * 60_000;
@@ -59,7 +73,7 @@ const nullableNumber = z.number().nullable();
 /** 원천을 못 읽은 값(두 키 같은 모양) */
 export const WidgetUnavailable = z.object({
   widgetKey: z.enum(WIDGET_KEYS),
-  source: z.enum(['prometheus', 'clickhouse']),
+  source: z.enum(WIDGET_SOURCE_NAMES),
   at: z.string(),
   eventId: z.string().nullable(),
   error: z.literal('source-unavailable'),
@@ -268,7 +282,76 @@ export const QueueOrderSummary = z.object({
   etaRatioP90: nullableNumber,
 });
 
+/** T=0 '대기 순번 섞기·결과 게시'(모든 회차 합). waitingCount는 최근 1분에 난수·복제를 기다린 횟수라 0보다 크면 지금 기다리는 중이다 */
+export const QueueFileSummary = z.object({
+  ...boardWidget('queue-file.summary'),
+  publishedCount: nullableNumber,
+  waitingCount: nullableNumber,
+  stoppedCount: nullableNumber,
+  rootDiscloseP99Seconds: nullableNumber,
+  revealFailedCount: nullableNumber,
+});
+
+/** T=0 '상태 조회량·CDN 적중률'(모든 회차 합). hasCdn이 거짓이면 CDN이 없는 환경(local·ci·demo)이라 CDN 칸은 늘 null이다 */
+export const QueueCdnEdgeSummary = z.object({
+  ...boardWidget('queue-cdn-edge.summary'),
+  hasCdn: z.boolean(),
+  cdnPerSecond: nullableNumber,
+  hitRatio: nullableNumber,
+  edgeErrorRatio: nullableNumber,
+  quotaRatio: nullableNumber,
+  originPerSecond: nullableNumber,
+  originErrorRatio: nullableNumber,
+  mirrorFailedCount: nullableNumber,
+});
+
+/** T=0 '본인확인·사람 확인 성공률'에 싣는 제공자(platform MeasuredDependency와 같은 이름) */
+export const WIDGET_PROVIDERS = ['identity-provider', 'human-check'] as const;
+
+/** T=0 '본인확인·사람 확인 성공률'(모든 회차 합, 최근 5분). failedCount는 제공자 오류와 시간 초과다 */
+export const ProvidersSummary = z.object({
+  ...boardWidget('providers.summary'),
+  providers: z.array(z.object({ provider: z.enum(WIDGET_PROVIDERS), callCount: nullableNumber, failedCount: nullableNumber, p99Seconds: nullableNumber })),
+});
+
+/** 판매 중 '새로 생긴 오류'(모든 앱·서버 합). newCount는 마지막 배포 판에서 처음 난 오류 종류 수이고 hasMore면 그보다 많다 */
+export const ErrorsSummary = z.object({
+  widgetKey: z.literal('errors.summary'),
+  source: z.literal('sentry'),
+  at: z.string(),
+  eventId: z.string().nullable(),
+  newCount: z.number().int(),
+  hasMore: z.boolean(),
+  top: z.array(z.object({ id: z.string(), title: z.string(), count: z.number() })),
+});
+
+/** 상태가 남는 자동 조치(docs/architecture.md §5 표). 상태 지표가 있는 것만 모은다(ADR-0653) */
+export const AUTO_ACTION_NAMES = ['budget-hold', 'payment-entry-pause', 'pg-circuit-open', 'pg-limit-lowered', 'dependency-circuit-open', 'rt-fallback', 'held-events'] as const;
+export type AutoActionName = (typeof AUTO_ACTION_NAMES)[number];
+
+/** '걸린 자동 조치'. level의 뜻은 조치마다 다르다(결제 진입 정지는 단계, 채널 상한은 낮춘 폭 %, 보류 사건은 건수) */
+export const OpsAutoActionsList = z.object({
+  ...boardWidget('ops-auto-actions.list'),
+  actions: z.array(
+    z.object({
+      action: z.enum(AUTO_ACTION_NAMES),
+      /** 결제사·의존 서비스·토픽 이름. 대상이 하나뿐인 조치는 null */
+      target: z.string().nullable(),
+      state: z.enum(['active', 'cleared']),
+      /** 걸린 시각. 되돌아보는 창보다 오래됐거나 모르면 null */
+      since: z.string().nullable(),
+      clearedAt: z.string().nullable(),
+      level: nullableNumber,
+    }),
+  ),
+});
+
 export const WidgetValue = z.union([
+  QueueFileSummary,
+  QueueCdnEdgeSummary,
+  ProvidersSummary,
+  ErrorsSummary,
+  OpsAutoActionsList,
   QueueAdmissionRateSummary,
   PurchasePgStatusSummary,
   RtSalesSummary,

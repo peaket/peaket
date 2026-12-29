@@ -405,6 +405,13 @@ export class MemoryStaffAssignmentStore implements StaffAssignmentStore {
     if (s && s.terminatedAt === null) this.sessions.set(scannerSessionId, { ...s, terminatedAt: atMs });
   }
 
+  /** 이 대역은 계정 별명을 갖지 않아 nickname은 늘 빈 글이다 */
+  async signedInDevices(i: { deviceIds: readonly string[]; nowMs: number }): Promise<{ deviceId: string; nickname: string }[]> {
+    return [...this.sessions.values()]
+      .filter((s) => i.deviceIds.includes(s.deviceId) && s.terminatedAt === null && s.expiresAt > i.nowMs)
+      .map((s) => ({ deviceId: s.deviceId, nickname: '' }));
+  }
+
   async terminateScannerSessionsByDevice(i: { deviceId: string; reason: 'DEVICE_REVOKED'; nowMs: number }): Promise<number> {
     let terminated = 0;
     for (const [id, s] of this.sessions) {

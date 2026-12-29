@@ -25,7 +25,9 @@ import {
   GetVerificationStatus,
   GetRecipients,
   investigationRefHandlers,
+  ListSignedInDevices,
   scannerSessionCheckHandlers,
+  scannerSessionQueryHandlers,
   recipientQueryHandlers,
   adConsentHandlers,
   WithdrawAdConsent,
@@ -84,6 +86,7 @@ import {
   VerifyBoothReverification,
   SetRestrictedCiHold,
   TestVerificationProvider,
+  measuredVerificationProvider,
   unavailableHashers,
   unavailableProvider,
   VERIFICATION_PROVIDER_ENV,
@@ -147,7 +150,7 @@ const devices = deviceRefsOf(invRefs.ring);
 // 미성년 확인은 purchase-svc의 /internal/v1/orders/{orderId}/minor-contract-basis를 읽는다(IR-04).
 const verification = process.env[VERIFICATION_PROVIDER_ENV]
   ? // 연계정보·pid 키: KMS 키 목록이 있으면 KMS, 없으면 설정값 키(local·ci·demo만, identity §5 '키 판·만 14세…')
-    { provider: TestVerificationProvider.fromEnv(process.env), hashers: KmsIdentityHashers.fromEnv(process.env) ?? HmacIdentityHashers.fromEnv(process.env), phoneRefs: phoneContactRefs(invRefs.ring), ...(process.env.PEAKET_PURCHASE_HTTP_URL ? { minorContractOrders: new HttpMinorContractOrders(process.env.PEAKET_PURCHASE_HTTP_URL, process.env.PEAKET_INTERNAL_TOKEN) } : {}) }
+    { provider: measuredVerificationProvider(TestVerificationProvider.fromEnv(process.env)), hashers: KmsIdentityHashers.fromEnv(process.env) ?? HmacIdentityHashers.fromEnv(process.env), phoneRefs: phoneContactRefs(invRefs.ring), ...(process.env.PEAKET_PURCHASE_HTTP_URL ? { minorContractOrders: new HttpMinorContractOrders(process.env.PEAKET_PURCHASE_HTTP_URL, process.env.PEAKET_INTERNAL_TOKEN) } : {}) }
   : { provider: unavailableProvider, hashers: unavailableHashers, ...(process.env.PEAKET_PURCHASE_HTTP_URL ? { minorContractOrders: new HttpMinorContractOrders(process.env.PEAKET_PURCHASE_HTTP_URL, process.env.PEAKET_INTERNAL_TOKEN) } : {}) };
 /** 부스 대조 지표(identity_booth_reverifications_total{result}). 계정·티켓·토큰·연계정보는 싣지 않는다 */
 const boothReverificationCounter = new Counter({ name: 'identity_booth_reverifications_total', help: '부스 재발급 본인확인 대조 결과(result)', labelNames: ['result'] as const, registers: [] });
@@ -387,6 +390,11 @@ const grpc = await startGrpcServer({
         { check: service.app.get(CheckScannerSession), terminate: service.app.get(TerminateScannerSessions) },
         (method, err) => service.logger.error({ err, method }, 'ScannerSessionCheckService 처리 실패'),
       ),
+    },
+    // 관제 입장 탭의 '기기에 스태프가 로그인했는가'(ops-svc만, ADR-0148 결정 1, ADR-0653)
+    {
+      definition: identityPackage().ScannerSessionQueryService.service,
+      handlers: scannerSessionQueryHandlers(service.app.get(ListSignedInDevices), (method, err) => service.logger.error({ err, method }, 'ScannerSessionQueryService 처리 실패')),
     },
     // 알림 받는 사람 묶음(core-svc 팬 알림 발송 워커만, notify §2.1 E6, BAT-455 N-T24)
     {

@@ -6,7 +6,7 @@ import * as protoLoader from '@grpc/proto-loader';
 import { ticketV1Gatestatus } from '@peaket/contracts/proto';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { PartnerGate } from '../application/partner-gate.js';
-import type { PartnerGateStatusView } from '../domain/partner-gate.js';
+import type { GateInsights, OpsGateStatusView } from '../domain/partner-gate.js';
 
 const ALLOWED_CALLER = 'ops-svc';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,7 +34,17 @@ type Message = Record<string, unknown>;
 const digest = (v: string): Buffer => createHash('sha256').update(v, 'utf8').digest();
 const sameSecret = (got: unknown, want: string): boolean => typeof got === 'string' && timingSafeEqual(digest(got), digest(want));
 
-const toMessage = (s: PartnerGateStatusView): Message => ({
+const insightsMessage = (i: GateInsights): Message => ({
+  recent_entries_by_zone: i.recentEntriesByZone,
+  false_reject_candidates: i.falseRejectCandidates,
+  open_flags_by_kind: i.openFlagsByKind,
+  overrides_by_lead: i.overridesByLead,
+  ...(i.lateFirstKeys ? { late_first_keys: i.lateFirstKeys } : {}),
+  unreported_devices: i.unreportedDevices,
+  missed_changes_by_device: i.missedChangesByDevice,
+});
+
+const toMessage = (s: OpsGateStatusView): Message => ({
   devices: s.devices.map((d) => ({
     device_id: d.deviceId,
     name: d.name,
@@ -54,6 +64,7 @@ const toMessage = (s: PartnerGateStatusView): Message => ({
   booth_count: s.boothCount,
   override_count: s.overrideCount,
   entry_closed_at_ms: s.entryClosedAt ? Date.parse(s.entryClosedAt) : 0,
+  insights: insightsMessage(s.insights),
 });
 
 /** onError는 저장소 실패 때 메서드 이름과 오류를 받는다 */

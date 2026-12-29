@@ -87,7 +87,7 @@ test('GAT-360 ① 실제 값 입장 탭은 readiness 일정과 alerts 경보를 
   assert.match(html, /중복 입장 이상 표시가 10분에 12건입니다/);
   assert.match(html, /마지막 갱신/);
   assert.match(html, /새로고침/);
-  assert.match(html, /아직 준비 중인 지표/);
+  assert.doesNotMatch(html, /준비 중/);
   assert.doesNotMatch(html, /7 \/ 7대|1,388명|30\.4%|2분 47초/);
 });
 

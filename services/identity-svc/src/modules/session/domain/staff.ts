@@ -265,6 +265,8 @@ export interface StaffAssignmentStore {
   signOutScannerSession(i: { deviceId: string; scannerSessionId: string; nowMs: number }): Promise<boolean>;
   /** 세션의 마지막 연락 시각. 끝난 세션이면 아무것도 하지 않는다 */
   touchScannerSession(scannerSessionId: string, atMs: number): Promise<void>;
+  /** 받은 기기 가운데 지금 스태프가 로그인해 있는 기기(terminated_at 없음, expires_at > nowMs). 별명을 정하지 않은 스태프면 nickname이 빈 글이다 */
+  signedInDevices(i: { deviceIds: readonly string[]; nowMs: number }): Promise<{ deviceId: string; nickname: string }[]>;
   /** 승인 저장소가 승인을 거절했을 때 만든 세션을 되돌린다(끝난 시각을 남긴다) */
   endScannerSession(scannerSessionId: string, atMs: number): Promise<void>;
   /**

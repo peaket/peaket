@@ -48,6 +48,18 @@ test('SCR-029 창 끝을 늘려 셈한 소수 건수는 올림해, 차례 전 �
   expect(await read('queue-order.summary', { beforeTurnCount: '0.4', systemFailedCount: '0', userExpiredCount: '12.0000000001' })).toMatchObject({ beforeTurnCount: 1, systemFailedCount: 0, userExpiredCount: 12, etaRatioP90: null });
 });
 
+test('SCR-029 CDN이 없는 환경은 지표가 있어도 CDN 칸을 싣지 않고, 제공자마다 부른 수와 실패를 따로 싣는다', async () => {
+  const source = new PrometheusBoardSource(promOf({ hitRatio: '0.9', cdnPerSecond: '10', originPerSecond: '3', mirrorFailedCount: '0' }), { hasCdn: false });
+  expect(WidgetValue.parse(await source.read('queue-cdn-edge.summary', q))).toMatchObject({ hasCdn: false, hitRatio: null, cdnPerSecond: null, originPerSecond: 3, mirrorFailedCount: 0 });
+  expect(await read('queue-cdn-edge.summary', { hitRatio: '0.9' })).toMatchObject({ hasCdn: true, hitRatio: 0.9, cdnPerSecond: null });
+  expect(await read('providers.summary', { 'calls_human-check': '20', 'failed_human-check': '0.3', 'p99_human-check': '0.2', 'calls_identity-provider': '0', 'failed_identity-provider': '0', 'p99_identity-provider': 'NaN' })).toMatchObject({
+    providers: [
+      { provider: 'identity-provider', callCount: 0, failedCount: 0, p99Seconds: null },
+      { provider: 'human-check', callCount: 20, failedCount: 1, p99Seconds: 0.2 },
+    ],
+  });
+});
+
 test('SCR-029 회차가 없거나 UUID가 아니면 묻지 않고 원천 실패다(회차 ID는 식 안에 들어간다)', async () => {
   let asked = 0;
   const source = new PrometheusBoardSource({
@@ -92,6 +104,8 @@ test('SCR-029 식이 읽는 지표와 퍼널 단계는 그 지표를 내는 코�
     'packages/platform/src/funnel.ts',
     'services/queue-svc/src/modules/admission/adapters/prom-admission-signals.ts',
     'services/queue-svc/src/modules/verification/adapters/prom-verification-signals.ts',
+    'services/queue-svc/src/modules/state/adapters/prom-state-mirror-signals.ts',
+    'services/admission-ctrl/src/modules/leader/application/leader-metrics.ts',
     'services/trust-svc/src/modules/scoring/adapters/prom-trust-signals.ts',
     'services/payment-svc/src/modules/payment/adapters/prom-payment-resolution-signals.ts',
     'services/ops-svc/src/modules/funnel-baseline/adapters/prom-baseline-gauge.ts',
@@ -100,7 +114,8 @@ test('SCR-029 식이 읽는 지표와 퍼널 단계는 그 지표를 내는 코�
   const exprs = KEYS.flatMap((key) => Object.values(BOARD_PARTS[key](EVENT)));
   const names = new Set(exprs.flatMap((expr) => expr.match(/\b(?:[a-z]+_[a-z0-9_]+|peaket:[a-z0-9_:]+)(?=[[{])/g) ?? []));
   expect(names.size).toBeGreaterThan(8);
-  for (const name of names) {
+  // CDN 지표는 CloudWatch 내보내기가 만들어 저장소에 이름이 없다(exporters/yace.yaml, INF-020)
+  for (const name of [...names].filter((n) => !n.startsWith('aws_cloudfront_') && n !== 'cdn_quota_utilization_ratio')) {
     const base = name.replace(/_(bucket|count)$/, '');
     if (name.startsWith('peaket:')) expect(rules, name).toContain(`record: ${name}\n`);
     else expect(emitters, name).toMatch(new RegExp(`name: '${base}'`));

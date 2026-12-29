@@ -2,7 +2,6 @@
 // - 회차 단계·입장 시작·마감: ops-svc GET /v1/ops/events/{eventId}/readiness.
 // - 스캐너 신선도(SEV2)·중복 입장 급증(SEV3): ops-svc GET /v1/ops/alerts?eventId=의 기존 경보 원천.
 // - 현장 입장 현황(기기·구역·사유): ops-svc GET /v1/ops/events/{eventId}/gate-status(GateStatusPanel이 따로 읽는다).
-// 아직 값이 오지 않는 지표는 맨 아래 '아직 준비 중인 지표'에 이름만 모은다.
 // 30초마다 다시 읽고, 60초가 넘거나 새로 읽지 못하면 '오래된 값'과 까닭을 보인다. 관제는 감시만 한다.
 import { useEffect, useState, type ReactNode } from 'react';
 import { FRESHNESS, pollEvery } from '@peaket/api-client/query';
@@ -13,7 +12,6 @@ import { readinessQuery } from '@/shared/api/readiness-query';
 import { kstDateTime } from '@/shared/lib/kst';
 import { kst } from './frame';
 import { GateStatusPanel, gateStatusQuery } from './GateStatusPanel';
-import { PendingWidgets } from './PendingWidgets';
 import {
   ageText,
   elapsedText,
@@ -35,18 +33,6 @@ const TICK_MS = 10_000;
 
 const STAGE_TEXT: Record<string, string> = { before: '입장 전', open: '입장 중', closed: '입장 마감', unknown: '세지 못함' };
 const timeText = (iso: string | null): string => (iso && Number.isFinite(Date.parse(iso)) ? kstDateTime(iso) : '세지 못함');
-
-/** 서버가 아직 세지 않는 것 */
-const PENDING = [
-  { title: '게이트 구역별 분당 입장', instead: '구역별 누적 입장은 위에서 봅니다' },
-  { title: '잘못 거부했을 수 있는 스캔' },
-  { title: '이상 표시 종류별 건수', instead: '처리하지 않은 표시의 합계는 위에서 봅니다' },
-  { title: '책임자별 예외 통과', instead: '합계는 위에서 봅니다' },
-  { title: '입장 시작 뒤 첫 입장 키 등록 비율' },
-  { title: '스캔 판정 시간, 폐기 목록 판 차이' },
-  { title: '기기에 스태프가 로그인했는지' },
-  { title: '입장 마감 뒤 보고하지 않은 기기', instead: '올리지 못한 기록이 남은 기기는 위 표에서 봅니다' },
-];
 
 export interface EntryLiveViewProps {
   snapshot: EntryLiveSnapshot | null;
@@ -212,7 +198,6 @@ export function EntryLiveView({ snapshot, failure, held, refreshing, nowMs, onRe
       ) : null}
 
       {children}
-      <PendingWidgets items={PENDING} />
     </div>
   );
 }

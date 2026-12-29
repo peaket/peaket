@@ -54,6 +54,12 @@ export interface LiveAutoAction {
   state: string;
   startedAt?: string;
   endedAt?: string;
+  /** 사람이 풀어야 끝나는 조치인가 */
+  needsHuman?: boolean;
+  /** 지금 단계나 크기(예: '보류 3건') */
+  detail?: string;
+  /** 풀리는 조건 */
+  endCondition?: string;
 }
 
 /** 고른 회차의 서버 단계와 판매 시각(openapi OpsReadiness의 stage·schedule) */
@@ -66,6 +72,9 @@ export interface LiveEventInfo {
 export interface LiveHostState extends HostState {
   control: LiveControl;
   alerts: readonly LiveAlert[];
+  autoActions: readonly LiveAutoAction[];
+  /** 걸린 자동 조치를 읽었는가(false면 없는 것이 아니라 모르는 것이다) */
+  autoActionsKnown: boolean;
   /** 늘 여는 흐름이 열려 있는가 */
   connected: boolean;
   /** 경보 목록을 한 번이라도 받았는가(false면 0건이 아니라 모르는 것이다) */
@@ -82,6 +91,7 @@ export const INITIAL_HOST: LiveHostState = {
   scope: { eventId: null },
   control: { kind: 'unknown' },
   autoActions: [],
+  autoActionsKnown: false,
   alerts: [],
   presence: [],
   connected: false,
@@ -178,6 +188,10 @@ export const hostActions = {
   /** autoAction 사건(걸린 자동 조치·풀림)을 넣는다. 같은 이름·대상은 바꾸고, 풀린 지 10분이 지나면 버린다 */
   autoAction(a: LiveAutoAction, nowMs = Date.now()): void {
     hostStore.setState((s) => ({ autoActions: mergeAutoAction(s.autoActions as readonly LiveAutoAction[], a, nowMs) }));
+  },
+  /** 조회로 읽은 자동 조치 전체로 바꾼다. null이면 읽지 못한 것이다 */
+  replaceAutoActions(list: readonly LiveAutoAction[] | null): void {
+    hostStore.setState({ autoActions: list ?? [], autoActionsKnown: list !== null });
   },
   /** 사람이 바뀌었다. 고른 회차만 두고 앞 사람이 받은 값(내 승인 대기·경보 등)을 버린다. 다음 연결이 처음 값부터 다시 읽는다 */
   forgetPerson(): void {

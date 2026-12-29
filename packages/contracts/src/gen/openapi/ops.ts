@@ -7981,7 +7981,21 @@ export const GetOpsEventGateStatusResponse = zod.object({
   "openFlags": zod.int().optional(),
   "boothCount": zod.int().optional(),
   "overrideCount": zod.int().optional(),
-  "entryClosedAt": zod.iso.datetime({"offset":true}).optional()
+  "entryClosedAt": zod.iso.datetime({"offset":true}).optional(),
+  "insights": zod.object({
+  "recentEntriesByZone": zod.record(zod.string(), zod.int()).describe('게이트 구역별 최근 recentMinutes분의 입장 통과 수(기기가 찍은 시각 기준)'),
+  "recentMinutes": zod.int().describe('recentEntriesByZone을 센 시간(분)'),
+  "falseRejectCandidates": zod.int().describe('거부 뒤 10분 [가정] 안에 같은 티켓이 QR로 통과한 거부 수'),
+  "openFlagsByKind": zod.record(zod.string(), zod.int()).describe('이상 표시 종류(GateFlag.kind)별 처리하지 않은 건수. 0건은 싣지 않는다'),
+  "overridesByLead": zod.array(zod.int()).describe('현장 책임자마다의 예외 통과 수(처음 올린 차례). 계정은 싣지 않는다'),
+  "lateFirstKeys": zod.object({
+  "count": zod.int(),
+  "tickets": zod.int()
+}).optional().describe('입장 시작 뒤 입장 키를 처음 등록한 티켓 수와 입장할 수 있는 티켓 수. 입장 시작 시각을 모르면 없다'),
+  "unreportedDevices": zod.int().describe('마감 때 남은 기록이 없다고 보고하지 않았고 그 뒤에도 보고가 없는 기기 수. 마감 전에는 0'),
+  "missedChangesByDevice": zod.record(zod.string(), zod.int()).describe('기기 ID별로 마지막 동기화 뒤에 생겨 아직 받지 못한 변경 수(1,000에서 멈춘다)')
+}).optional().describe('관제 입장 탭만 싣는 집계(ADR-0653). 읽지 못하면 이 칸이 통째로 없다. 사람을 가리키는 값은 싣지 않는다'),
+  "judgeP95Seconds": zod.number().optional().describe('최근 15분 스캔 판정 시간의 p95(초). 모든 회차를 합친 값이고 관제 응답만 싣는다. 스캔이 없거나 지표를 받지 못하면 없다')
 }).describe('파트너 현장 운영 탭(SCR-037)·관제 입장 탭(SCR-029)용 집계. 개인정보 없음. devices에는 그 회차에 배치한 기기 뒤에, 아직 배치하지 않은 같은 파트너의 쓸 수 있는 기기가 placement 없이 온다(관제 응답은 배치한 기기만)')
 
 /**
@@ -8021,7 +8035,7 @@ export const CreateOpsGoNoGoJudgementResponse = zod.object({
 }).describe('기록한 Go/No-Go 판정(같은 트랜잭션에서 감사 체인 GO_NO_GO_JUDGED에도 남는다)')
 
 /**
- * FR-029, ADR-0100, ADR-0360. 위젯 키는 '위젯이름.대상'이고 지금 키는 queue-admission-rate.summary(대기열 팀 입장 비율·빈자리)·purchase-pg-status.summary(구매 팀 결제사)·rt-sales.summary(관제 실시간 표 판매 누적·구역별 잔여석, F-04-1)와 관제 판단 위젯 넷 ops-readiness.checklist·ops-budget.journeys·ops-saturation.summary·ops-diagnostics.summary(F-03-3, 모양은 OpsWidgetOps* 스키마)다. 응답은 OpsWidgetValue(공통 네 칸)이고 나머지 칸은 위젯 키마다 OpsWidgetQueueAdmissionRateSummary·OpsWidgetPurchasePgStatusSummary·OpsWidgetRtSalesSummary 모양이며, 원천(Prometheus·ClickHouse)을 읽지 못하면 OpsWidgetUnavailable(error source-unavailable, 200)이다. 모르는 키는 404다. from·to가 없으면 지금부터 15분 [가정] 앞까지이고 창은 1시간 [가정]을 넘지 않는다. 임의 쿼리를 받지 않는다. Cache-Control: no-store
+ * FR-029, ADR-0100, ADR-0360. 위젯 키는 '위젯이름.대상'이고 지금 키는 queue-admission-rate.summary(대기열 팀 입장 비율·빈자리)·purchase-pg-status.summary(구매 팀 결제사)·rt-sales.summary(관제 실시간 표 판매 누적·구역별 잔여석, F-04-1)·T=0·판매 중 탭의 지표 위젯(OpsWidget*Summary)·ops-auto-actions.list(걸린 자동 조치)와 관제 판단 위젯 넷 ops-readiness.checklist·ops-budget.journeys·ops-saturation.summary·ops-diagnostics.summary(F-03-3, 모양은 OpsWidgetOps* 스키마)다. 응답은 OpsWidgetValue(공통 네 칸)이고 나머지 칸은 위젯 키마다 OpsWidgetQueueAdmissionRateSummary·OpsWidgetPurchasePgStatusSummary·OpsWidgetRtSalesSummary 모양이며, 원천(Prometheus·ClickHouse)을 읽지 못하면 OpsWidgetUnavailable(error source-unavailable, 200)이다. 모르는 키는 404다. from·to가 없으면 지금부터 15분 [가정] 앞까지이고 창은 1시간 [가정]을 넘지 않는다. 임의 쿼리를 받지 않는다. Cache-Control: no-store
  * @summary 관제 위젯 조회(처음 그릴 때와 다시 보일 때의 지난 값, 그래프 최근 15분 창)
  */
 export const GetOpsWidgetParams = zod.object({
@@ -8036,7 +8050,7 @@ export const GetOpsWidgetQueryParams = zod.object({
 
 export const GetOpsWidgetResponse = zod.looseObject({
   "widgetKey": zod.string().describe('위젯 키(queue-admission-rate.summary·purchase-pg-status.summary·rt-sales.summary)'),
-  "source": zod.enum(['prometheus', 'clickhouse']).describe('값의 원천. clickhouse는 관제 실시간 표(rt 뷰, 잠정값)'),
+  "source": zod.string().describe('값의 원천. 앞으로 늘 수 있다. clickhouse는 관제 실시간 표(rt 뷰, 잠정값), sentry는 오류 도구의 읽기 API'),
   "at": zod.iso.datetime({"offset":true}).describe('값을 계산한 시각'),
   "eventId": zod.string().nullable(),
   "error": zod.enum(['source-unavailable']).optional().describe('원천을 읽지 못했을 때만')

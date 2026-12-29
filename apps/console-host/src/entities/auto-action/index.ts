@@ -1,22 +1,56 @@
-// 걸린 자동 조치(목업, d5 §7.2 '걸린 자동 조치', ADR-0078 결정 2). 위 상태 바의 '자동 조치 n'이 이 수를 센다.
-export type AutoActionBadge = '사람이 풂' | '자동 해제 대기' | '회차 끝까지 유지' | '최근 풀림';
+// 서버가 준 '걸린 자동 조치'(위젯 키 ops-auto-actions.list)를 화면 글로 바꾼다. 풀리는 조건은 docs/architecture.md §5 '상태가 남는 자동 조치와 끝내는 조건' 표를 따른다.
+import type { OpsWidgetOpsAutoActionsList, OpsWidgetOpsAutoActionsListActionsItem } from '@peaket/api-client/model';
+import type { LiveAutoAction } from '@/shared/model/live-host';
 
-export interface AutoAction {
-  id: string;
-  group: '이 회차' | '플랫폼';
-  badge: AutoActionBadge;
+type ServerAction = OpsWidgetOpsAutoActionsListActionsItem;
+
+interface ActionText {
   name: string;
-  since: string;
+  endCondition: string;
+  /** 사람이 풀어야 끝나는가 */
+  needsHuman?: boolean;
+  detail?: (level: number) => string;
 }
 
-export const AUTO_ACTIONS: readonly AutoAction[] = [
-  { id: 'aa-pg-stop', group: '이 회차', badge: '자동 해제 대기', name: '결제 신규 진입 정지 · 토스페이먼츠', since: '20:02:51 KST' },
-  { id: 'aa-held', group: '플랫폼', badge: '사람이 풂', name: '보류 사건(서비스 DB 보류 표 held_event) · 알림 3건', since: '19:41 KST' },
-  { id: 'aa-deploy-lock', group: '플랫폼', badge: '자동 해제 대기', name: '배포 잠금 · 28일 에러 버짓 전량 소진(공연 상세)', since: '10/14(수) 09:40 KST' },
-];
+const TEXTS: Record<ServerAction['action'], ActionText> = {
+  'budget-hold': { name: '입장 목표 자동 증액 멈춤', endCondition: '운영자가 명령 1로 목표를 정하면 풀립니다', needsHuman: true },
+  'payment-entry-pause': {
+    name: '결제 신규 진입 정지',
+    endCondition: '확인 호출이 3분 정상이면 새 결제의 5%만 받아 보고, 그 결제 20건이 정상이면 모두 엽니다. 명령 6 해제로 바로 열 수도 있습니다',
+    detail: (stage) => (stage >= 2 ? '시험 재개 단계' : '확인 호출 단계'),
+  },
+  'pg-circuit-open': { name: '결제사 호출 차단', endCondition: '잠시 뒤 몇 건을 시험 삼아 보내 성공하면 저절로 풀립니다' },
+  'pg-limit-lowered': { name: '결제사 요청 상한 낮춤', endCondition: '이 회차 동안 유지합니다', detail: (percent) => `처음 상한보다 ${Math.round(percent)}% 낮음` },
+  'dependency-circuit-open': { name: '의존 서비스 호출 차단', endCondition: '잠시 뒤 몇 건을 시험 삼아 보내 성공하면 저절로 풀립니다' },
+  'rt-fallback': { name: '실시간 표 대신 전체 숫자만 표시', endCondition: '실시간 표가 5초 안에 갱신되는 상태가 5분 이어지면 저절로 돌아옵니다' },
+  'held-events': { name: '처리하지 못한 사건 보류', endCondition: '원인을 고친 뒤 엔지니어가 다시 넣습니다(RB-11)', needsHuman: true, detail: (count) => `${count.toLocaleString('ko-KR')}건` },
+};
 
-/** 위 상태 바 표시: 걸린 수(최근 풀림 제외)와 사람이 풀 것이 있는지 */
-export function autoActionSummary(list: readonly AutoAction[]) {
-  const active = list.filter((a) => a.badge !== '최근 풀림');
-  return { count: active.length, needsHuman: active.some((a) => a.badge === '사람이 풂') };
+const TARGET_NAMES: Record<string, string> = { TOSS: '토스페이먼츠', PORTONE: '포트원' };
+
+function toLive({ action, target, state, since, clearedAt, level }: ServerAction): LiveAutoAction {
+  const { name, endCondition, needsHuman = false, detail } = TEXTS[action];
+  return {
+    name,
+    endCondition,
+    needsHuman,
+    state: state === 'cleared' ? 'CLEARED' : 'ACTIVE',
+    ...(target ? { target: TARGET_NAMES[target.toUpperCase()] ?? target } : {}),
+    ...(since ? { startedAt: since } : {}),
+    ...(clearedAt ? { endedAt: clearedAt } : {}),
+    ...(detail && level !== null ? { detail: detail(level) } : {}),
+  };
+}
+
+const RANK = (a: LiveAutoAction): number => (a.state === 'CLEARED' ? 2 : a.needsHuman ? 0 : 1);
+/** 시작을 모르는 조치는 오래된 것으로 본다 */
+const startOf = (a: LiveAutoAction): number => (a.startedAt ? Date.parse(a.startedAt) : 0);
+
+/** 사람이 풀 것 → 저절로 풀리는 것 → 최근 풀린 것, 같은 칸에서는 오래된 것부터(d5 §7.2 '순서') */
+export function liveAutoActionsOf({ actions }: Pick<OpsWidgetOpsAutoActionsList, 'actions'>): LiveAutoAction[] {
+  // 이 화면보다 새 서버가 모르는 조치를 주면 이름을 지어내지 않고 뺀다
+  return actions
+    .filter(({ action }) => action in TEXTS)
+    .map(toLive)
+    .sort((a, b) => RANK(a) - RANK(b) || startOf(a) - startOf(b));
 }

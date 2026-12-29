@@ -65,6 +65,11 @@ const MOVING = {
   'verification.summary': (turn) => ({ challengeCount: 100 + wave(turn, 71), appealCount: wave(turn, 43) }),
   'purchase-funnel.summary': (turn, { fixed }) => ({ stages: fixed.stages.map((s) => ({ ...s, count: s.count + wave(turn, 113) })) }),
   'queue-order.summary': (turn) => ({ userExpiredCount: 10 + wave(turn, 73) }),
+  'queue-file.summary': (turn) => ({ publishedCount: 1 + wave(turn, 7) }),
+  'queue-cdn-edge.summary': (turn) => ({ cdnPerSecond: 40_000 + wave(turn, 997), originPerSecond: 150 + wave(turn, 47) }),
+  'providers.summary': (turn, { fixed }) => ({ providers: fixed.providers.map((p) => ({ ...p, callCount: p.callCount + wave(turn, 61) })) }),
+  'errors.summary': (turn) => ({ newCount: wave(turn, 5) }),
+  'ops-auto-actions.list': (turn, { fixed }) => ({ actions: fixed.actions.map((a) => ({ ...a, level: 1 + wave(turn, 2) })) }),
 };
 
 /** 위젯 값 하나. 그래프 창(series)은 조회에만 싣는다 */

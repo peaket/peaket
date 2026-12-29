@@ -13,7 +13,7 @@ import * as zod from 'zod';
 
 export const OpsWidgetValue = zod.looseObject({
   "widgetKey": zod.string().describe('위젯 키(queue-admission-rate.summary·purchase-pg-status.summary·rt-sales.summary)'),
-  "source": zod.enum(['prometheus', 'clickhouse']).describe('값의 원천. clickhouse는 관제 실시간 표(rt 뷰, 잠정값)'),
+  "source": zod.string().describe('값의 원천. 앞으로 늘 수 있다. clickhouse는 관제 실시간 표(rt 뷰, 잠정값), sentry는 오류 도구의 읽기 API'),
   "at": zod.iso.datetime({"offset":true}).describe('값을 계산한 시각'),
   "eventId": zod.string().nullable(),
   "error": zod.enum(['source-unavailable']).optional().describe('원천을 읽지 못했을 때만')

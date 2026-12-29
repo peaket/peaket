@@ -54,6 +54,7 @@ export const rtSales = (over = {}) => ({
 const UNAVAILABLE_KEYS = [
   'ops-budget.journeys', 'ops-saturation.summary', 'ops-readiness.checklist', 'ops-diagnostics.summary', 'queue-entry-throughput.summary', 'purchase-seat-hold.summary',
   'purchase-payment-budget.summary', 'bot-block.summary', 'verification.summary', 'purchase-funnel.summary', 'queue-order.summary',
+  'queue-file.summary', 'queue-cdn-edge.summary', 'providers.summary', 'errors.summary', 'ops-auto-actions.list',
 ];
 
 /** 화면 하나를 연다. role은 로그인한 사람의 역할이다 */

@@ -32,11 +32,11 @@ function Zones({ zones }: { zones: readonly GateZoneRow[] | null }) {
   if (zones.length === 0) return <p className="t-xs muted">게이트 구역이 정해진 티켓이 없습니다.</p>;
   return (
     <ul className="col" style={{ gap: 9 }}>
-      {zones.map(({ zone, entered, percent }) => (
+      {zones.map(({ zone, entered, percent, pace }) => (
         <li key={zone} className="col" style={{ gap: 4 }}>
           <div className="row between t-xs" style={{ gap: 8 }}>
             <span className="fw-b">{zone}</span>
-            <span className="num">{percent === null ? entered : `${entered} · ${percent}%`}</span>
+            <span className="num">{[entered, percent === null ? null : `${percent}%`, pace].filter(Boolean).join(' · ')}</span>
           </div>
           {percent === null ? null : (
             <div className="progress" role="progressbar" aria-label={`${zone} 입장`} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
@@ -79,7 +79,9 @@ function Devices({ devices }: { devices: readonly GateDeviceRow[] }) {
             <th scope="col">구역</th>
             <th scope="col">방향</th>
             <th scope="col">준비</th>
+            <th scope="col">스태프</th>
             <th scope="col">마지막 동기화</th>
+            <th scope="col">받지 못한 변경</th>
             <th scope="col">올리지 못한 기록</th>
           </tr>
         </thead>
@@ -90,10 +92,12 @@ function Devices({ devices }: { devices: readonly GateDeviceRow[] }) {
               <td>{d.zone}</td>
               <td>{d.mode}</td>
               <td>{d.ready}</td>
+              <td>{d.signedIn}</td>
               <td>
                 {d.sync}
                 {d.isLate ? <span className="badge badge-danger">동기화 지연</span> : null}
               </td>
+              <td className="num">{d.missed}</td>
               <td className="num">{d.pending}</td>
             </tr>
           ))}
@@ -142,7 +146,7 @@ export function GateStatusPanel({ eventId, refreshMs, nowMs, isEntryOpen }: Gate
     );
   }
   const now = Math.max(nowMs, dataUpdatedAt);
-  const { tiles, zones, rejects, checks, devices } = gateStatusViewOf(data, { nowMs: now, isEntryOpen });
+  const { tiles, zones, rejects, checks, flags, devices } = gateStatusViewOf(data, { nowMs: now, isEntryOpen });
   return (
     <>
       {error ? (
@@ -170,12 +174,13 @@ export function GateStatusPanel({ eventId, refreshMs, nowMs, isEntryOpen }: Gate
         <section className="widget" aria-labelledby="w-gate-reason">
           <div className="widget-head">
             <h2 className="t-sm fw-b" id="w-gate-reason">
-              거부와 확인 필요
+              거부·확인 필요·이상 표시
             </h2>
           </div>
           <div className="widget-body" style={{ gap: 12 }}>
             <Reasons title="거부 사유" rows={rejects} />
             <Reasons title="확인 필요 사유" rows={checks} />
+            <Reasons title="처리하지 않은 이상 표시" rows={flags} />
           </div>
         </section>
       </div>

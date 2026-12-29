@@ -5,13 +5,14 @@
 // - 카운터 시계열은 처음 셀 때 생긴다. 그래서 '시계열 없음'은 원천 서비스가 긁히고 있을 때만 0이고, 아니면 받지 못한 값(null)이다(ADR-0069 결정 1, 온세일 SLO 규칙과 같은 꼴).
 import type { WidgetReadQuery, WidgetSource } from '../domain/ports.js';
 import { WidgetSourceUnavailable } from '../domain/ports.js';
-import { FUNNEL_WIDGET_STAGES, type WidgetKey, type WidgetValue } from '../domain/widgets.js';
+import { FUNNEL_WIDGET_STAGES, WIDGET_PROVIDERS, type WidgetKey, type WidgetValue } from '../domain/widgets.js';
+import { CDN_RULES } from '../../readiness/index.js';
 import { BUDGET_RULES, type PrometheusQuery } from './prometheus-judgement-sources.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** 지표를 내는 서비스(up의 app 이름표, prometheus/scrape-*.yaml) */
-type App = 'queue-svc' | 'purchase-svc' | 'payment-svc' | 'ticket-svc' | 'trust-svc';
+type App = 'admission-ctrl' | 'identity-svc' | 'queue-svc' | 'purchase-svc' | 'payment-svc' | 'ticket-svc' | 'trust-svc';
 type Stage = (typeof FUNNEL_WIDGET_STAGES)[number];
 
 /** 칸 이름 → 식. 식의 결과는 이름표 없는 값 하나다 */
@@ -22,9 +23,9 @@ const countOf = (app: App, selector: string, window: string): string => `((sum(i
 const quantileOf = (q: number, metric: string, matchers: string, window: string): string => `histogram_quantile(${q}, sum by (le) (rate(${metric}_bucket${matchers}[${window}])))`;
 
 /** 서비스 HTTP 경로 하나의 초당 요청·p99·5xx 비율(최근 1분). 원천 이름은 온세일 SLO 기록 규칙(rules/slo-onsale.yaml)과 같다 */
-function requestParts(app: App, route: string): Parts {
+function requestParts(app: App, route: string, method: 'GET' | 'POST' = 'POST'): Parts {
   const METRIC = 'http_server_request_duration_seconds';
-  const all = `service="${app}",route="${route}",method="POST"`;
+  const all = `service="${app}",route="${route}",method="${method}"`;
   const perSecond = `sum(rate(${METRIC}_count{${all}}[1m]))`;
   return {
     perSecond: `((${perSecond} or vector(0)) and on() ${isScraped(app)})`,
@@ -41,6 +42,18 @@ const stageCount = (eventId: string, stage: Stage, window: string): string => co
 const verdicts = (matchers: string): string => countOf('trust-svc', `trust_verdicts_total${matchers}`, '5m');
 const submissions = (results: string): string => countOf('queue-svc', `queue_verification_submissions_total{result=~"${results}"}`, '5m');
 
+const PROVIDER_APP: Record<(typeof WIDGET_PROVIDERS)[number], App> = { 'identity-provider': 'identity-svc', 'human-check': 'trust-svc' };
+const providerParts = (provider: (typeof WIDGET_PROVIDERS)[number]): Parts => ({
+  [`calls_${provider}`]: countOf(PROVIDER_APP[provider], `dependency_requests_total{dependency="${provider}"}`, '5m'),
+  [`failed_${provider}`]: countOf(PROVIDER_APP[provider], `dependency_requests_total{dependency="${provider}",outcome=~"error|timeout"}`, '5m'),
+  [`p99_${provider}`]: quantileOf(0.99, 'dependency_request_duration_seconds', `{dependency="${provider}"}`, '5m'),
+});
+
+/** 대기 순번 결과를 게시한 결과(admission_batch_publish_total의 status) */
+const publishes = (statuses: string, window: string): string => countOf('admission-ctrl', `admission_batch_publish_total{status=~"${statuses}"}`, window);
+
+const stateFileParts = requestParts('queue-svc', '/v1/queues/{eventId}/segment-states/{file}', 'GET');
+
 const PASSED = 'passed|passed_without_human_check';
 
 type BoardKey = Extract<
@@ -52,6 +65,9 @@ type BoardKey = Extract<
   | 'verification.summary'
   | 'purchase-funnel.summary'
   | 'queue-order.summary'
+  | 'queue-file.summary'
+  | 'queue-cdn-edge.summary'
+  | 'providers.summary'
 >;
 
 /** 위젯 키 → 칸 이름별 식 */
@@ -87,6 +103,24 @@ export const BOARD_PARTS: Record<BoardKey, (eventId: string) => Parts> = {
     userExpiredCount: countOf('queue-svc', 'queue_turn_entry_failed_total{cause="user"}', '1h'),
     etaRatioP90: quantileOf(0.9, 'queue_eta_error_ratio', '', '5m'),
   }),
+  'queue-file.summary': () => ({
+    publishedCount: publishes('PUBLISHED|REPAIRED', '1h'),
+    waitingCount: publishes('WAITING_BEACON|WAITING_REPLICA', '1m'),
+    stoppedCount: countOf('admission-ctrl', 'queue_shuffle_beacon_stopped_total', '1h'),
+    rootDiscloseP99Seconds: quantileOf(0.99, 'queue_shuffle_root_disclose_seconds', '', '1h'),
+    revealFailedCount: countOf('admission-ctrl', 'queue_shuffle_seed_reveal_total{status="ERROR"}', '1h'),
+  }),
+  // CloudFront 값은 1분 합계·평균이고 늦게 온다(exporters/yace.yaml). 같은 배포를 두 작업이 가져와 max로 하나만 쓴다
+  'queue-cdn-edge.summary': () => ({
+    cdnPerSecond: 'max(aws_cloudfront_requests_sum{distribution="queue"}) / 60',
+    hitRatio: `max(${CDN_RULES.ratio})`,
+    edgeErrorRatio: 'max(aws_cloudfront_502_error_rate_average{distribution="queue"} + aws_cloudfront_504_error_rate_average{distribution="queue"}) / 100',
+    quotaRatio: 'max(cdn_quota_utilization_ratio{distribution="queue"})',
+    originPerSecond: stateFileParts.perSecond!,
+    originErrorRatio: stateFileParts.errorRatio!,
+    mirrorFailedCount: countOf('queue-svc', 'queue_state_mirror_failures_total', '5m'),
+  }),
+  'providers.summary': () => Object.assign({}, ...WIDGET_PROVIDERS.map(providerParts)) as Parts,
 };
 
 const BOARD_KEYS = Object.keys(BOARD_PARTS) as BoardKey[];
@@ -118,7 +152,10 @@ function funnelStages(part: ReadPart) {
 
 export class PrometheusBoardSource implements WidgetSource {
   readonly keys: readonly WidgetKey[] = BOARD_KEYS;
-  constructor(private readonly prom: Pick<PrometheusQuery, 'instant'>) {}
+  constructor(
+    private readonly prom: Pick<PrometheusQuery, 'instant'>,
+    private readonly o: { readonly hasCdn: boolean } = { hasCdn: true },
+  ) {}
 
   async read(key: WidgetKey, q: WidgetReadQuery): Promise<WidgetValue> {
     if (!isBoardKey(key)) throw new WidgetSourceUnavailable(`이 원천의 키가 아니다: ${key}`);
@@ -161,6 +198,37 @@ export class PrometheusBoardSource implements WidgetSource {
           systemFailedCount: count('systemFailedCount'),
           userExpiredCount: count('userExpiredCount'),
           etaRatioP90: part('etaRatioP90'),
+        };
+      case 'queue-file.summary':
+        return {
+          ...base,
+          widgetKey: key,
+          publishedCount: count('publishedCount'),
+          waitingCount: count('waitingCount'),
+          stoppedCount: count('stoppedCount'),
+          rootDiscloseP99Seconds: part('rootDiscloseP99Seconds'),
+          revealFailedCount: count('revealFailedCount'),
+        };
+      case 'queue-cdn-edge.summary': {
+        const cdn: ReadPart = (name) => (this.o.hasCdn ? part(name) : null);
+        return {
+          ...base,
+          widgetKey: key,
+          hasCdn: this.o.hasCdn,
+          cdnPerSecond: cdn('cdnPerSecond'),
+          hitRatio: cdn('hitRatio'),
+          edgeErrorRatio: cdn('edgeErrorRatio'),
+          quotaRatio: cdn('quotaRatio'),
+          originPerSecond: part('originPerSecond'),
+          originErrorRatio: part('originErrorRatio'),
+          mirrorFailedCount: count('mirrorFailedCount'),
+        };
+      }
+      case 'providers.summary':
+        return {
+          ...base,
+          widgetKey: key,
+          providers: WIDGET_PROVIDERS.map((provider) => ({ provider, callCount: count(`calls_${provider}`), failedCount: count(`failed_${provider}`), p99Seconds: part(`p99_${provider}`) })),
         };
     }
   }
@@ -222,8 +290,16 @@ export class PrometheusDiagnosticsSource implements WidgetSource {
 
 /** 지표 창고 주소가 없을 때(local·시험): 이 파일의 위젯은 늘 원천 실패 값 */
 export class UnavailableBoardSource implements WidgetSource {
-  readonly keys: readonly WidgetKey[] = [...BOARD_KEYS, 'ops-diagnostics.summary'];
+  readonly keys: readonly WidgetKey[] = [...BOARD_KEYS, 'ops-diagnostics.summary', 'ops-auto-actions.list'];
   async read(): Promise<WidgetValue> {
     throw new WidgetSourceUnavailable('PEAKET_PROMETHEUS_URL이 없다');
+  }
+}
+
+/** 오류 도구를 잇지 않은 환경: '새로 생긴 오류'는 늘 원천 실패 값 */
+export class UnavailableErrorsSource implements WidgetSource {
+  readonly keys: readonly WidgetKey[] = ['errors.summary'];
+  async read(): Promise<WidgetValue> {
+    throw new WidgetSourceUnavailable('오류 도구의 주소·토큰·조직 이름이 없다');
   }
 }

@@ -12,7 +12,7 @@ import type {
   ScannerVersionVector,
 } from './scanner-gate.js';
 import type { EntryCloseReason } from './entry-close.js';
-import type { PartnerGateSummary } from './partner-gate.js';
+import type { GateInsightCounts, PartnerGateSummary } from './partner-gate.js';
 import type { ScannerDeviceRecord } from './scanner-device.js';
 import type { ScannerPlacementMode, ScannerPlacementRecord, ScannerReadinessRecord } from './scanner-shift.js';
 
@@ -131,6 +131,8 @@ export interface ScannerGateStore {
    * 개인정보는 싣지 않는다. 회차가 커서 집계가 비싸므로 부르는 쪽이 짧게 캐시한다.
    */
   gateSummary(eventId: string): Promise<PartnerGateSummary>;
+  /** 관제 입장 탭만 보는 집계(ADR-0653). 부르는 쪽이 짧게 캐시한다. entryOpensAtMs를 모르면 lateFirstKeys를 싣지 않는다 */
+  gateInsights(i: { eventId: string; nowMs: number; entryOpensAtMs?: number }): Promise<GateInsightCounts>;
   /**
    * 파트너 홈 할 일 카드의 미처리 이상 표시 개수(F-07-12-todo, ADR-0506 결정 2). 받은 회차들의 OPEN 표시만 센다.
    * gate_flag에는 파트너 칸이 없어 core-svc가 그 파트너의 회차 목록(1~500개)을 정해 넘긴다. 같은 회차가 두 번 들어와도 한 번만 센다

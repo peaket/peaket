@@ -578,6 +578,16 @@ export class DrizzleStaffAssignmentStore implements StaffAssignmentStore {
       .where(and(eq(scannerSession.id, scannerSessionId), isNull(scannerSession.terminatedAt)));
   }
 
+  async signedInDevices(i: { deviceIds: readonly string[]; nowMs: number }): Promise<{ deviceId: string; nickname: string }[]> {
+    if (i.deviceIds.length === 0) return [];
+    const rows = await this.database.db
+      .select({ deviceId: scannerSession.scannerDeviceId, nickname: account.nickname })
+      .from(scannerSession)
+      .leftJoin(account, eq(account.id, scannerSession.staffAccountId))
+      .where(and(inArray(scannerSession.scannerDeviceId, [...i.deviceIds]), isNull(scannerSession.terminatedAt), gt(scannerSession.expiresAt, new Date(i.nowMs))));
+    return rows.map((r) => ({ deviceId: r.deviceId, nickname: r.nickname ?? '' }));
+  }
+
   async terminateScannerSessionsByDevice(i: { deviceId: string; reason: 'DEVICE_REVOKED'; nowMs: number }): Promise<number> {
     return this.database.transaction(async (tx) => {
       const sessions = await tx

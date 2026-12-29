@@ -1,0 +1,40 @@
+# '걸린 자동 조치'의 식이 실제 Prometheus에서 걸림·걸린 시각·풀린 시각을 내는지(SCR-029, ADR-0653).
+# 식은 services/ops-svc/src/modules/live/adapters/prometheus-auto-actions.ts의 AUTO_ACTION_QUERY 그대로다(ops-live-auto-actions.test.ts가 견준다).
+# 20분에 읽는다. TOSS 진입 정지는 18분 15초에 걸려 마지막으로 쉬던 때가 18분(1080초)이고, 실시간 표 대체는 15분까지 걸렸다 풀려 마지막으로 걸려 있던 때가 15분(900초)이다.
+# 줄마다의 값: now는 상태, last_idle은 마지막으로 0이던 시각(초), last_active는 마지막으로 0보다 컸던 시각(초)이다.
+rule_files:
+  - deploy/platform/observability/rules/edge-failures.yaml
+evaluation_interval: 1m
+tests:
+  - name: 'SCR-029 걸린 자동 조치의 상태·걸린 시각·풀린 시각'
+    interval: 15s
+    input_series:
+      - series: 'payment_new_entry_pause_stage{pg="TOSS",pod="a"}'
+        values: '0x72 1x20'
+      - series: 'rt_degraded{pod="ops-rt-0"}'
+        values: '0x40 1x19 0x40'
+      - series: 'payment_pg_limit_ratio{pg="TOSS",pod="a"}'
+        values: '100x100'
+      - series: 'payment_pg_limit_ratio{pg="TOSS",pod="b"}'
+        values: '60x100'
+    promql_expr_test:
+      - expr: >-
+          label_replace(label_replace(label_replace(max by (pg) (payment_new_entry_pause_stage), "target", "$1", "pg", "(.*)"), "action", "payment-entry-pause", "", ""), "part", "now", "", "") or label_replace(label_replace(label_replace(max_over_time(timestamp((max by (pg) (payment_new_entry_pause_stage)) <= 0)[6h:15s]), "target", "$1", "pg", "(.*)"), "action", "payment-entry-pause", "", ""), "part", "last_idle", "", "") or label_replace(label_replace(label_replace(max_over_time(timestamp((max by (pg) (payment_new_entry_pause_stage)) > 0)[10m:15s]), "target", "$1", "pg", "(.*)"), "action", "payment-entry-pause", "", ""), "part", "last_active", "", "") or label_replace(label_replace(label_replace(max by (pg) (payment_pg_circuit_open), "target", "$1", "pg", "(.*)"), "action", "pg-circuit-open", "", ""), "part", "now", "", "") or label_replace(label_replace(label_replace(max_over_time(timestamp((max by (pg) (payment_pg_circuit_open)) <= 0)[6h:15s]), "target", "$1", "pg", "(.*)"), "action", "pg-circuit-open", "", ""), "part", "last_idle", "", "") or label_replace(label_replace(label_replace(max_over_time(timestamp((max by (pg) (payment_pg_circuit_open)) > 0)[10m:15s]), "target", "$1", "pg", "(.*)"), "action", "pg-circuit-open", "", ""), "part", "last_active", "", "") or label_replace(label_replace(label_replace(100 - min by (pg) (payment_pg_limit_ratio), "target", "$1", "pg", "(.*)"), "action", "pg-limit-lowered", "", ""), "part", "now", "", "") or label_replace(label_replace(label_replace(max_over_time(timestamp((100 - min by (pg) (payment_pg_limit_ratio)) <= 0)[6h:15s]), "target", "$1", "pg", "(.*)"), "action", "pg-limit-lowered", "", ""), "part", "last_idle", "", "") or label_replace(label_replace(label_replace(max_over_time(timestamp((100 - min by (pg) (payment_pg_limit_ratio)) > 0)[10m:15s]), "target", "$1", "pg", "(.*)"), "action", "pg-limit-lowered", "", ""), "part", "last_active", "", "") or label_replace(label_replace(label_replace(max by (dependency) (circuit_breaker_state), "target", "$1", "dependency", "(.*)"), "action", "dependency-circuit-open", "", ""), "part", "now", "", "") or label_replace(label_replace(label_replace(max_over_time(timestamp((max by (dependency) (circuit_breaker_state)) <= 0)[6h:15s]), "target", "$1", "dependency", "(.*)"), "action", "dependency-circuit-open", "", ""), "part", "last_idle", "", "") or label_replace(label_replace(label_replace(max_over_time(timestamp((max by (dependency) (circuit_breaker_state)) > 0)[10m:15s]), "target", "$1", "dependency", "(.*)"), "action", "dependency-circuit-open", "", ""), "part", "last_active", "", "") or label_replace(label_replace(max(rt_degraded), "action", "rt-fallback", "", ""), "part", "now", "", "") or label_replace(label_replace(max_over_time(timestamp((max(rt_degraded)) <= 0)[6h:15s]), "action", "rt-fallback", "", ""), "part", "last_idle", "", "") or label_replace(label_replace(max_over_time(timestamp((max(rt_degraded)) > 0)[10m:15s]), "action", "rt-fallback", "", ""), "part", "last_active", "", "") or label_replace(label_replace(label_replace(sum by (topic) (max by (service, topic) (consumer_held_events)), "target", "$1", "topic", "(.*)"), "action", "held-events", "", ""), "part", "now", "", "") or label_replace(label_replace(label_replace(max_over_time(timestamp((sum by (topic) (max by (service, topic) (consumer_held_events))) <= 0)[6h:15s]), "target", "$1", "topic", "(.*)"), "action", "held-events", "", ""), "part", "last_idle", "", "") or label_replace(label_replace(label_replace(max_over_time(timestamp((sum by (topic) (max by (service, topic) (consumer_held_events))) > 0)[10m:15s]), "target", "$1", "topic", "(.*)"), "action", "held-events", "", ""), "part", "last_active", "", "")
+        eval_time: 20m
+        exp_samples:
+          - labels: '{action="payment-entry-pause",part="now",pg="TOSS",target="TOSS"}'
+            value: 1
+          - labels: '{action="payment-entry-pause",part="last_idle",pg="TOSS",target="TOSS"}'
+            value: 1080
+          - labels: '{action="payment-entry-pause",part="last_active",pg="TOSS",target="TOSS"}'
+            value: 1200
+          - labels: '{action="pg-limit-lowered",part="now",pg="TOSS",target="TOSS"}'
+            value: 40
+          - labels: '{action="pg-limit-lowered",part="last_active",pg="TOSS",target="TOSS"}'
+            value: 1200
+          - labels: '{action="rt-fallback",part="now"}'
+            value: 0
+          - labels: '{action="rt-fallback",part="last_idle"}'
+            value: 1200
+          - labels: '{action="rt-fallback",part="last_active"}'
+            value: 900

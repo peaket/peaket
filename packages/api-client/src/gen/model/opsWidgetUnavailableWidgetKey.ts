@@ -28,4 +28,9 @@ export const OpsWidgetUnavailableWidgetKey = {
   verificationsummary: 'verification.summary',
   'purchase-funnelsummary': 'purchase-funnel.summary',
   'queue-ordersummary': 'queue-order.summary',
+  'queue-filesummary': 'queue-file.summary',
+  'queue-cdn-edgesummary': 'queue-cdn-edge.summary',
+  providerssummary: 'providers.summary',
+  errorssummary: 'errors.summary',
+  'ops-auto-actionslist': 'ops-auto-actions.list',
 } as const;

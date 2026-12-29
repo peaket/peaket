@@ -105,6 +105,58 @@ export const ticketV1Gatestatus: Record<string, unknown> = {
                     "entry_closed_at_ms": {
                       "type": "int64",
                       "id": 9
+                    },
+                    "insights": {
+                      "type": "GateStatusInsights",
+                      "id": 10
+                    }
+                  }
+                },
+                "GateStatusInsights": {
+                  "fields": {
+                    "recent_entries_by_zone": {
+                      "keyType": "string",
+                      "type": "int32",
+                      "id": 1
+                    },
+                    "false_reject_candidates": {
+                      "type": "int32",
+                      "id": 2
+                    },
+                    "open_flags_by_kind": {
+                      "keyType": "string",
+                      "type": "int32",
+                      "id": 3
+                    },
+                    "overrides_by_lead": {
+                      "rule": "repeated",
+                      "type": "int32",
+                      "id": 4
+                    },
+                    "late_first_keys": {
+                      "type": "GateStatusLateFirstKeys",
+                      "id": 5
+                    },
+                    "unreported_devices": {
+                      "type": "int32",
+                      "id": 6
+                    },
+                    "missed_changes_by_device": {
+                      "keyType": "string",
+                      "type": "int32",
+                      "id": 7
+                    }
+                  }
+                },
+                "GateStatusLateFirstKeys": {
+                  "fields": {
+                    "count": {
+                      "type": "int32",
+                      "id": 1
+                    },
+                    "tickets": {
+                      "type": "int32",
+                      "id": 2
                     }
                   }
                 }

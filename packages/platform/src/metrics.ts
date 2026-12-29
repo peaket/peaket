@@ -51,6 +51,15 @@ export const TIMEOUT_METRICS = Object.freeze({
   redisCommandTimeouts: new Counter({ name: 'redis_command_timeout_total', help: 'Redis 명령 시간 초과·호출 마감을 넘긴 호출 수(ADR-0070·0176)', labelNames: ['cluster'] as const, registers: [] }),
 });
 
+/**
+ * 외부 제공자 호출(docs/observability.md §5 '외부 의존 신호'). measureDependency만 센다.
+ * TIMEOUT_METRICS처럼 프로세스 하나에 하나를 두고 서비스 레지스트리마다 싣는다
+ */
+export const DEPENDENCY_METRICS = Object.freeze({
+  requests: new Counter({ name: 'dependency_requests_total', help: '외부 제공자 호출 수(outcome: ok·error 제공자 오류·timeout 시간 초과)', labelNames: ['dependency', 'outcome'] as const, registers: [] }),
+  duration: new Histogram({ name: 'dependency_request_duration_seconds', help: '외부 제공자 호출 하나의 소요(초)', labelNames: ['dependency'] as const, buckets: [...LATENCY_BUCKETS_SECONDS], registers: [] }),
+});
+
 /** DB 풀 게이지가 읽는 풀의 값(pg.Pool의 일부). metrics.ts가 pg를 가져오지 않게 꼴만 둔다 */
 export interface DbPoolStats {
   readonly totalCount: number;
@@ -187,6 +196,8 @@ export class PlatformMetrics {
     });
     for (const m of Object.values(TIMEOUT_METRICS) as Counter<string>[]) this.registry.registerMetric(m);
     for (const m of Object.values(DB_POOL_METRICS) as Gauge<string>[]) this.registry.registerMetric(m);
+    this.registry.registerMetric(DEPENDENCY_METRICS.requests);
+    this.registry.registerMetric(DEPENDENCY_METRICS.duration);
     // 포화도: 이벤트 루프 지연 등 Node 기본 지표
     collectDefaultMetrics({ register: this.registry });
   }

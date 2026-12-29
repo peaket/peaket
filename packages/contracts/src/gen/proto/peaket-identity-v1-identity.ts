@@ -530,6 +530,10 @@ export const identityV1Identity: Record<string, unknown> = {
                     "nickname": {
                       "type": "string",
                       "id": 2
+                    },
+                    "signed_in": {
+                      "type": "bool",
+                      "id": 3
                     }
                   }
                 },

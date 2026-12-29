@@ -56,6 +56,28 @@ export interface QueueOrderValue {
   etaRatioP90: Num;
 }
 
+export interface QueueFileValue {
+  publishedCount: Num;
+  waitingCount: Num;
+  stoppedCount: Num;
+  rootDiscloseP99Seconds: Num;
+  revealFailedCount: Num;
+}
+export interface CdnEdgeValue {
+  /** 거짓이면 CDN이 없는 환경이다 */
+  hasCdn: boolean;
+  cdnPerSecond: Num;
+  hitRatio: Num;
+  edgeErrorRatio: Num;
+  quotaRatio: Num;
+  originPerSecond: Num;
+  originErrorRatio: Num;
+  mirrorFailedCount: Num;
+}
+export interface ProvidersValue {
+  providers: readonly { provider: string; callCount: Num; failedCount: Num; p99Seconds: Num }[];
+}
+
 interface RequestLimit {
   p99Seconds: number;
   /** 허용 실패 비율(1 − 가용성 목표) */
@@ -69,6 +91,17 @@ const HOLD_LIMIT: RequestLimit = { p99Seconds: 0.05, errorRatio: 0.0005 };
 const CONFIRM_P99_LIMIT_SECONDS = 3;
 /** 실제 대기가 처음 안내의 이 배수를 넘으면 안내가 틀린 것이다(queue-admission '예상 대기') */
 const ETA_RATIO_LIMIT = 1.5;
+
+/** 명단을 고정한 뒤 이 안에 검증 값을 공시해야 한다(공개 난수까지의 가장 짧은 시간, ADR-0459) */
+const ROOT_DISCLOSE_LIMIT_SECONDS = 3;
+/** CDN 적중률 하한(T-30분 점검과 같은 기준) */
+const CDN_HIT_MIN = 0.9;
+/** 이 비율을 넘으면 RB-04 */
+const CDN_ERROR_LIMIT = 0.01;
+/** 이 비율을 넘으면 SEV3 */
+const CDN_QUOTA_LIMIT = 0.8;
+/** 제공자 오류가 이 비율을 넘은 채 5분 이어지면 SEV2 */
+const PROVIDER_FAILURE_LIMIT = 0.01;
 
 const ALL_EVENTS = '모든 회차를 합친 값';
 
@@ -158,3 +191,64 @@ export function queueOrderView({ beforeTurnCount, systemFailedCount, userExpired
     ],
   };
 }
+
+/** 0건이어야 하는 줄. 한 건이라도 있으면 tone을 단다 */
+const zeroRow = (label: string, count: Num, note: string, tone: MetricTone): MetricRow => ({ label, text: unit(count, '건'), note, ...(count === null ? {} : { tone: count > 0 ? tone : 'ok' }) });
+
+export function queueFileView({ publishedCount, waitingCount, stoppedCount, rootDiscloseP99Seconds, revealFailedCount }: QueueFileValue): MetricView {
+  return {
+    scope: `${ALL_EVENTS} · 최근 1시간`,
+    rows: [
+      { label: '대기 순번 결과를 게시한 묶음', text: unit(publishedCount, '건') },
+      { label: '지금 게시를 기다리는가', text: waitingCount === null ? null : waitingCount > 0 ? '기다리는 중' : '아니요', note: '공개 난수나 저장소 복제를 기다립니다. 60초를 넘으면 멈춥니다' },
+      zeroRow('순번 섞기가 멈춤', stoppedCount, '0건이어야 합니다', 'danger'),
+      limitRow('명단 고정부터 검증 값 공시까지 p99', publishedCount, rootDiscloseP99Seconds, ROOT_DISCLOSE_LIMIT_SECONDS, '게시 없음'),
+      zeroRow('난수 씨앗 공개 실패', revealFailedCount, '이어지면 순번을 검증할 수 없습니다', 'warn'),
+    ],
+  };
+}
+
+interface RatioRow {
+  label: string;
+  ratio: Num;
+  note: string;
+  isBad: (ratio: number) => boolean;
+  tone: MetricTone;
+}
+const ratioRow = ({ label, ratio, note, isBad, tone }: RatioRow): MetricRow => (ratio === null ? { label, text: null, note } : { label, text: `${fmt(ratio * 100, 2)}%`, note, tone: isBad(ratio) ? tone : 'ok' });
+
+function cdnRows(v: CdnEdgeValue): MetricRow[] {
+  if (!v.hasCdn) return [{ label: 'CDN', text: '이 환경에 없음', note: '운영 환경에서만 CDN을 지납니다' }];
+  return [
+    { label: 'CDN이 받은 초당 요청', text: unit(v.cdnPerSecond, '건', 1), note: '1분 평균' },
+    ratioRow({ label: 'CDN 적중률', ratio: v.hitRatio, note: '최근 15분 · 기준 90% 이상', isBad: (r) => r < CDN_HIT_MIN, tone: 'warn' }),
+    ratioRow({ label: 'CDN 오류(502·504)', ratio: v.edgeErrorRatio, note: '5분 늦은 값 · 기준 1%', isBad: (r) => r > CDN_ERROR_LIMIT, tone: 'danger' }),
+    ratioRow({ label: '승인 한도 사용률', ratio: v.quotaRatio, note: '기준 80%', isBad: (r) => r > CDN_QUOTA_LIMIT, tone: 'warn' }),
+  ];
+}
+
+export const cdnEdgeView = (v: CdnEdgeValue): MetricView => ({
+  scope: ALL_EVENTS,
+  rows: [
+    ...cdnRows(v),
+    { label: '서버까지 온 초당 상태 조회', text: unit(v.originPerSecond, '건', 1), note: '최근 1분' },
+    { label: '상태 조회 서버 오류', text: whenBusy(v.originPerSecond, v.originErrorRatio, errorText, '요청 없음'), note: '최근 1분' },
+    zeroRow('대체 사본 쓰기 실패', v.mirrorFailedCount, '최근 5분 · 사본은 서버가 멈췄을 때 대신 보입니다', 'warn'),
+  ],
+});
+
+const PROVIDER_NAMES: Record<string, string> = { 'identity-provider': '본인확인', 'human-check': '사람 확인' };
+
+export const providersView = ({ providers }: ProvidersValue): MetricView => ({
+  scope: `${ALL_EVENTS} · 최근 5분`,
+  rows: providers.flatMap(({ provider, callCount, failedCount, p99Seconds }): MetricRow[] => {
+    const name = PROVIDER_NAMES[provider] ?? provider;
+    const failure = callCount && failedCount !== null ? failedCount / callCount : null;
+    const success: MetricRow = {
+      label: `${name} 성공률`,
+      text: whenBusy(callCount, failure, (f) => `${fmt((1 - f) * 100, 1)}%`, '요청 없음'),
+      ...(callCount ? { note: `${fmt(callCount)}건 중 실패 ${failedCount === null ? '모름' : `${fmt(failedCount)}건`}` } : {}),
+    };
+    return [failure === null ? success : { ...success, tone: failure > PROVIDER_FAILURE_LIMIT ? 'danger' : 'ok' }, { label: `${name} 응답 p99`, text: whenBusy(callCount, p99Seconds, secondsText, '요청 없음') }];
+  }),
+});

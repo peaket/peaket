@@ -374,7 +374,21 @@ export const GetScannerEventDevicesResponse = zod.object({
   "openFlags": zod.int().optional(),
   "boothCount": zod.int().optional(),
   "overrideCount": zod.int().optional(),
-  "entryClosedAt": zod.iso.datetime({"offset":true}).optional()
+  "entryClosedAt": zod.iso.datetime({"offset":true}).optional(),
+  "insights": zod.object({
+  "recentEntriesByZone": zod.record(zod.string(), zod.int()).describe('게이트 구역별 최근 recentMinutes분의 입장 통과 수(기기가 찍은 시각 기준)'),
+  "recentMinutes": zod.int().describe('recentEntriesByZone을 센 시간(분)'),
+  "falseRejectCandidates": zod.int().describe('거부 뒤 10분 [가정] 안에 같은 티켓이 QR로 통과한 거부 수'),
+  "openFlagsByKind": zod.record(zod.string(), zod.int()).describe('이상 표시 종류(GateFlag.kind)별 처리하지 않은 건수. 0건은 싣지 않는다'),
+  "overridesByLead": zod.array(zod.int()).describe('현장 책임자마다의 예외 통과 수(처음 올린 차례). 계정은 싣지 않는다'),
+  "lateFirstKeys": zod.object({
+  "count": zod.int(),
+  "tickets": zod.int()
+}).optional().describe('입장 시작 뒤 입장 키를 처음 등록한 티켓 수와 입장할 수 있는 티켓 수. 입장 시작 시각을 모르면 없다'),
+  "unreportedDevices": zod.int().describe('마감 때 남은 기록이 없다고 보고하지 않았고 그 뒤에도 보고가 없는 기기 수. 마감 전에는 0'),
+  "missedChangesByDevice": zod.record(zod.string(), zod.int()).describe('기기 ID별로 마지막 동기화 뒤에 생겨 아직 받지 못한 변경 수(1,000에서 멈춘다)')
+}).optional().describe('관제 입장 탭만 싣는 집계(ADR-0653). 읽지 못하면 이 칸이 통째로 없다. 사람을 가리키는 값은 싣지 않는다'),
+  "judgeP95Seconds": zod.number().optional().describe('최근 15분 스캔 판정 시간의 p95(초). 모든 회차를 합친 값이고 관제 응답만 싣는다. 스캔이 없거나 지표를 받지 못하면 없다')
 }).describe('파트너 현장 운영 탭(SCR-037)·관제 입장 탭(SCR-029)용 집계. 개인정보 없음. devices에는 그 회차에 배치한 기기 뒤에, 아직 배치하지 않은 같은 파트너의 쓸 수 있는 기기가 placement 없이 온다(관제 응답은 배치한 기기만)')
 
 /**

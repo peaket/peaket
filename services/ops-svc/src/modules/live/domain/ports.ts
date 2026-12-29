@@ -72,6 +72,20 @@ export interface GateStatusDevice {
   readonly packageSeq?: number;
   readonly lastSyncAt?: string;
   readonly pendingUploads: number;
+  /** 지금 스태프가 로그인해 있는가. 모르면 없다 */
+  readonly staffLoggedIn?: boolean;
+}
+
+/** 관제만 보는 집계(openapi GateStatusInsights) */
+export interface GateStatusInsights {
+  readonly recentEntriesByZone: Readonly<Record<string, number>>;
+  readonly recentMinutes: number;
+  readonly falseRejectCandidates: number;
+  readonly openFlagsByKind: Readonly<Record<string, number>>;
+  readonly overridesByLead: readonly number[];
+  readonly lateFirstKeys?: { readonly count: number; readonly tickets: number };
+  readonly unreportedDevices: number;
+  readonly missedChangesByDevice: Readonly<Record<string, number>>;
 }
 
 /** 회차 입장 현황(openapi GateStatus). 계산은 ticket-svc가 한다 */
@@ -85,11 +99,24 @@ export interface GateStatus {
   readonly boothCount: number;
   readonly overrideCount: number;
   readonly entryClosedAt?: string;
+  readonly insights?: GateStatusInsights;
+  /** 최근 15분 스캔 판정 시간 p95(초, 모든 회차 합) */
+  readonly judgeP95Seconds?: number;
 }
 
 /** 회차 입장 현황 읽기 포트(ticket-svc). 읽지 못하면 던진다 */
 export interface GateStatusReader {
   read(eventId: string): Promise<GateStatus>;
+}
+
+/** 기기에 지금 스태프가 로그인해 있는가(identity-svc). 받은 기기마다 답한다 */
+export interface SignedInDevices {
+  read(deviceIds: readonly string[]): Promise<ReadonlyMap<string, boolean>>;
+}
+
+/** 스캔 판정 시간. 스캔이 없으면 null */
+export interface ScanJudgeTime {
+  p95Seconds(): Promise<number | null>;
 }
 
 /** 대기열 Redis 자동 제어 상태 읽기 포트(F-03-3, 시험이 바꿔 끼운다). 읽기만 한다 */

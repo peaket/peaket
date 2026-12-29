@@ -52,4 +52,30 @@ message GetGateStatusResponse {
   int32 override_count = 8;
   // 입장 기록 마감 시각(밀리초). 마감 전이면 0
   int64 entry_closed_at_ms = 9;
+  // 관제만 보는 집계(ADR-0653). 이 칸을 모르는 옛 ticket-svc의 응답에는 없고, 없으면 화면은 0이 아니라 '세지 못함'이다
+  GateStatusInsights insights = 10;
+}
+
+message GateStatusInsights {
+  // 게이트 구역 → 최근 5분 [가정]에 입장 방향으로 통과한 스캔 수(기기가 찍은 시각 기준. 아직 올라오지 않은 기록은 없다)
+  map<string, int32> recent_entries_by_zone = 1;
+  // 거부 뒤 10분 [가정] 안에 같은 티켓이 QR로 통과한 거부 수(offline-gate §5 '오거부 후보')
+  int32 false_reject_candidates = 2;
+  // 이상 표시 종류(openapi GateFlag.kind) → 아직 처리하지 않은 건수
+  map<string, int32> open_flags_by_kind = 3;
+  // 현장 책임자마다의 예외 통과 수. 그 회차에서 처음 예외 통과를 올린 차례이고 계정은 싣지 않는다
+  repeated int32 overrides_by_lead = 4;
+  // 입장 시작 시각을 모르면 없다
+  GateStatusLateFirstKeys late_first_keys = 5;
+  // 마감 때 큐를 비웠다고 보고하지 않았고 그 뒤에도 보고가 없는 기기 수
+  int32 unreported_devices = 6;
+  // 기기 ID → 마지막 동기화 뒤에 생겨 아직 받지 못한 변경 수(폐기한 입장 키 포함, 1,000에서 멈춘다). 준비를 보고한 기기만
+  map<string, int32> missed_changes_by_device = 7;
+}
+
+message GateStatusLateFirstKeys {
+  // 입장 시작 뒤에 입장 키를 처음 등록한 티켓 수
+  int32 count = 1;
+  // 입장할 수 있는 티켓 수(비율의 분모)
+  int32 tickets = 2;
 }

@@ -2,6 +2,7 @@
 // 본인확인 시작·확인, pid 키 전환, 부스 재확인, 이용 제한 중 대조값 보관, 미성년 계약 근거 조회를 내보낸다.
 // 본인확인기관 연동이 없을 때 쓰는 대역(늘 ProviderUnavailable을 던진다, 503 PROVIDER_DOWN)도 여기서 내보낸다.
 export { VerificationModule, type VerificationModuleOptions } from './verification.module.js';
+export { measuredVerificationProvider } from './adapters/measured-verification-provider.js';
 export { TestVerificationProvider } from './adapters/test-verification-provider.js';
 export { HmacIdentityHashers } from './adapters/hmac-identity-hashers.js';
 export { KmsIdentityHashers, kmsMacClient } from './adapters/kms-identity-hashers.js';

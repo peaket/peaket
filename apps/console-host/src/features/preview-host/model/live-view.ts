@@ -58,12 +58,13 @@ export interface LiveHostInput {
 export function liveHostOf(i: LiveHostInput): HostState {
   const session = { ...UNKNOWN_OPERATOR, ...i.session, designations: i.session?.designations ?? [] };
   const stage = i.eventInfo && i.eventInfo.eventId === i.eventId ? stageLabelOf(i.eventInfo.stage) : undefined;
+  const held = i.autoActions.filter((a) => !ENDED.has(a.state) && !a.endedAt);
   return {
     env: i.env,
     session,
     scope: { eventId: i.eventId, event: eventChipOf(i.eventId), ...(stage ? { stage } : {}) },
     control: i.eventId ? controlStatusOf(i.control) : null,
-    autoActions: { count: i.autoActions.filter((a) => !ENDED.has(a.state) && !a.endedAt).length, needsHuman: false },
+    autoActions: { count: held.length, needsHuman: held.some((a) => a.needsHuman) },
     alerts: { ...i.alerts },
     commands: { myApprovals: session.role === 'viewer' ? 0 : i.myApprovals },
     presence: { operators: i.operators > 0 ? i.operators : null },

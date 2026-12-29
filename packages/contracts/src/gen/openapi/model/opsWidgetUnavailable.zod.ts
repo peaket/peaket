@@ -12,8 +12,8 @@
 import * as zod from 'zod';
 
 export const OpsWidgetUnavailable = zod.object({
-  "widgetKey": zod.enum(['queue-admission-rate.summary', 'purchase-pg-status.summary', 'rt-sales.summary', 'ops-readiness.checklist', 'ops-budget.journeys', 'ops-saturation.summary', 'ops-diagnostics.summary', 'queue-entry-throughput.summary', 'purchase-seat-hold.summary', 'purchase-payment-budget.summary', 'bot-block.summary', 'verification.summary', 'purchase-funnel.summary', 'queue-order.summary']),
-  "source": zod.enum(['prometheus', 'clickhouse']),
+  "widgetKey": zod.enum(['queue-admission-rate.summary', 'purchase-pg-status.summary', 'rt-sales.summary', 'ops-readiness.checklist', 'ops-budget.journeys', 'ops-saturation.summary', 'ops-diagnostics.summary', 'queue-entry-throughput.summary', 'purchase-seat-hold.summary', 'purchase-payment-budget.summary', 'bot-block.summary', 'verification.summary', 'purchase-funnel.summary', 'queue-order.summary', 'queue-file.summary', 'queue-cdn-edge.summary', 'providers.summary', 'errors.summary', 'ops-auto-actions.list']),
+  "source": zod.enum(['prometheus', 'clickhouse', 'sentry']),
   "at": zod.iso.datetime({"offset":true}),
   "eventId": zod.string().nullable(),
   "error": zod.enum(['source-unavailable'])

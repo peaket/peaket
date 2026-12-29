@@ -91,6 +91,7 @@ service:
     # 월간 경보 위생 읽기 경로의 전용 Bearer 토큰(PEAKET_ALERT_HYGIENE_TOKEN)도 Secret(ops-svc-secrets)에서 온다(F-01-11-close).
     PEAKET_ALERT_WEBHOOK_PORT: "8081"
     PEAKET_ALERTMANAGER_URL: http://alertmanager.observability.svc.cluster.local:9093
+    # 관제 대시보드 '새로 생긴 오류'의 오류 도구 읽기 API(ADR-0653). 토큰(PEAKET_SENTRY_API_TOKEN)은 Secret(ops-svc-secrets)에서 오고, 주소(PEAKET_SENTRY_API_URL)와 조직 이름(PEAKET_SENTRY_ORG)은 환경 값이 넣는다. 하나라도 없으면 그 위젯만 '받지 못함'이다
     # 알림톡 템플릿 버튼의 팬 웹 출처 PEAKET_PUBLIC_ORIGIN은 환경 값(deploy/envs/<환경>/ops-svc.yaml)이 넣는다. 없으면 템플릿 제출이 503이다(notify §4.10.2)
     PEAKET_OPS_ALERT_LINK_HOSTS: github.com,grafana.peaket.example
     PEAKET_OPS_GRAFANA_URL: https://grafana.peaket.example

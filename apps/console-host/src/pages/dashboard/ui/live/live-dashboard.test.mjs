@@ -65,21 +65,25 @@ test("SCR-029 경보 목록을 받지 못했으면 '울리는 경보 없음'이�
   assert.doesNotMatch(s.text(), /경보 목록을 받지 못했습니다/);
 });
 
-test('SCR-029 값이 오지 않는 지표는 카드로 늘어놓지 않고 접힌 묶음 하나에 이름만 모은다', async (t) => {
+test("SCR-029 정한 위젯은 모두 카드로 보이고 '준비 중'이라고 적은 자리가 없다", async (t) => {
   const { widgetsOf } = await import('../../model/live-widgets.ts');
-  for (const tab of ['t0', 'live']) {
+  for (const tab of ['t0', 'live', 'entry']) {
     const s = await openPage(t, { url: tabHref(tab) });
     await s.until(() => link(s, `panel-${tab}`), tab);
-    const bundles = s.all((n) => n.tag === 'details' && n.getAttribute('data-source') === 'unavailable');
-    assert.equal(bundles.length, 1, `${tab} 탭의 준비 중 묶음이 하나가 아니다`);
-    const outside = s.all((n) => n.tag === 'h2').map((n) => n.children.join(''));
-    const { pending } = widgetsOf(tab);
-    assert.ok(pending.length > 0);
-    for (const { title } of pending) {
-      assert.ok(bundles[0].querySelectorAll('li').some((li) => li.children[0] === title), `${tab}: ${title}이 묶음에 없다`);
-      assert.equal(outside.includes(title), false, `${tab}: ${title}이 카드로도 있다`);
+    if (tab === 'entry') {
+      await s.until(() => s.text().includes('동문-01'), '입장 현황');
+    } else {
+      for (const { title, view } of widgetsOf(tab)) if (view === 'host') await s.until(() => s.text().includes(title), title);
     }
+    assert.doesNotMatch(s.text(), /준비 중/, tab);
   }
+});
+
+test('SCR-029 새로 생긴 오류는 종류 수와 많이 난 오류를 보이고, 다 세지 못했으면 이상이라고 적는다', async (t) => {
+  const errors = { widgetKey: 'errors.summary', source: 'sentry', at: OPENS, eventId: E, newCount: 100, hasMore: true, top: [{ id: 'WEB-1', title: 'TypeError: x is undefined', count: 1500 }] };
+  const s = await openPage(t, { url: tabHref('live'), 'GET /v1/ops/widgets/errors.summary': ok(errors) });
+  await s.until(() => card(s, 'errors.summary') && s.text(card(s, 'errors.summary')).includes('100종 이상'), '오류 값');
+  assert.match(s.text(card(s, 'errors.summary')), /TypeError: x is undefined.*1,500건/);
 });
 
 test('SCR-029 탭 머리에 실시간 표가 얼마나 늦었는지 보이고, 구역별 잔여석을 표로도 볼 수 있다', async (t) => {

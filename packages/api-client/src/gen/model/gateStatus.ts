@@ -12,6 +12,7 @@
 import type { GateStatusChecksByReason } from './gateStatusChecksByReason';
 import type { GateStatusDevicesItem } from './gateStatusDevicesItem';
 import type { GateStatusEntriesByZone } from './gateStatusEntriesByZone';
+import type { GateStatusInsights } from './gateStatusInsights';
 import type { GateStatusRejectsByReason } from './gateStatusRejectsByReason';
 import type { GateStatusTicketsByZone } from './gateStatusTicketsByZone';
 
@@ -32,4 +33,7 @@ export interface GateStatus {
   boothCount?: number;
   overrideCount?: number;
   entryClosedAt?: string;
+  insights?: GateStatusInsights;
+  /** 최근 15분 스캔 판정 시간의 p95(초). 모든 회차를 합친 값이고 관제 응답만 싣는다. 스캔이 없거나 지표를 받지 못하면 없다 */
+  judgeP95Seconds?: number;
 }

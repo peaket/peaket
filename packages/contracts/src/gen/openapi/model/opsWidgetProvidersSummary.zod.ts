@@ -9,14 +9,20 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import * as zod from 'zod';
 
-/**
- * 값의 원천. clickhouse는 관제 실시간 표(rt 뷰, 잠정값)
- */
-export type OpsWidgetValueSource = typeof OpsWidgetValueSource[keyof typeof OpsWidgetValueSource];
+export const OpsWidgetProvidersSummary = zod.object({
+  "widgetKey": zod.enum(['providers.summary']),
+  "source": zod.enum(['prometheus']),
+  "at": zod.iso.datetime({"offset":true}),
+  "eventId": zod.string().nullable(),
+  "providers": zod.array(zod.object({
+  "provider": zod.enum(['identity-provider', 'human-check']).describe('identity-provider는 본인확인기관, human-check는 사람 확인'),
+  "callCount": zod.number().nullable().describe('부른 수'),
+  "failedCount": zod.number().nullable().describe('제공자 오류와 시간 초과 수. 이용자가 취소했거나 틀린 것은 세지 않는다'),
+  "p99Seconds": zod.number().nullable().describe('호출 소요 p99(초)')
+}))
+}).describe('providers.summary(T=0 탭 본인확인·사람 확인 성공률. 모든 회차를 합친 최근 5분 값. 받지 못한 칸은 null)')
 
-
-export const OpsWidgetValueSource = {
-  prometheus: 'prometheus',
-  clickhouse: 'clickhouse',
-} as const;
+export type OpsWidgetProvidersSummary = zod.input<typeof OpsWidgetProvidersSummary>;
+export type OpsWidgetProvidersSummaryOutput = zod.output<typeof OpsWidgetProvidersSummary>;

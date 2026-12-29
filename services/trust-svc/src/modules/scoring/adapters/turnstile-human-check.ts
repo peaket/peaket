@@ -3,7 +3,7 @@
 // 답이 없거나 서버 오류면 '검증 보류'(PENDING)이고, 토큰이 틀렸거나 만료·재사용이면 보통의 실패다. Cloudflare 쪽 내부 오류와 우리 비밀 키 오류는 이용자 탓이 아니어서 보류다.
 // 부르는 것은 플랫폼 바깥 호출 클라이언트다(추적 머리 없음, 리디렉트 안 따름, 응답 본문 상한). 토큰·비밀은 로그·오류에 싣지 않는다.
 import { randomUUID } from 'node:crypto';
-import { type CircuitBreaker, type CircuitBreakerOptions, createExternalHttpClient, type ExternalHttpClient, ProblemError, publicHostFromEnv } from '@peaket/platform';
+import { type CircuitBreaker, type CircuitBreakerOptions, createExternalHttpClient, type ExternalHttpClient, measureDependency, ProblemError, publicHostFromEnv } from '@peaket/platform';
 import type { HumanCheckPort, HumanCheckRequest } from '../domain/ports.js';
 import type { HumanCheckResult } from '../domain/types.js';
 
@@ -86,7 +86,7 @@ export class TurnstileHumanCheck implements HumanCheckPort {
   async #once(req: HumanCheckRequest, idempotencyKey: string, timeoutMs: number): Promise<'PASSED' | 'FAILED' | 'RETRY' | 'STOP'> {
     let json: SiteverifyBody;
     try {
-      const call = () => this.#call(req, idempotencyKey, timeoutMs);
+      const call = () => measureDependency('human-check', () => this.#call(req, idempotencyKey, timeoutMs));
       json = await (this.#o.breaker ? this.#o.breaker.run(call) : call());
     } catch (e) {
       return notCalled(e) ? 'STOP' : 'RETRY';

@@ -18,9 +18,10 @@ type Message = Record<string, unknown>;
 type Unary = (call: { request: Message; metadata: grpc.Metadata }, cb: (e: grpc.ServiceError | null, v?: Message) => void) => void;
 
 let gate: PartnerGate;
+let store: MemoryScannerGateStore;
 beforeEach(async () => {
   const devices = new MemoryScannerDeviceStore();
-  const store = new MemoryScannerGateStore();
+  store = new MemoryScannerGateStore();
   const shifts = new MemoryScannerShiftStore(store);
   await devices.register({ deviceId: PLACED, name: '동문-01', promoterId: PROMOTER, enrolledBy: STAFF, atMs: NOW - 86_400_000 });
   await devices.register({ deviceId: SPARE, name: '예비-01', promoterId: PROMOTER, enrolledBy: STAFF, atMs: NOW - 86_400_000 });
@@ -61,6 +62,15 @@ test('SCR-029 판매자를 묻지 않고 배치한 기기와 집계를 계약 �
     booth_count: 0,
     override_count: 0,
     entry_closed_at_ms: NOW - 1_000,
+    insights: {
+      recent_entries_by_zone: {},
+      false_reject_candidates: 0,
+      open_flags_by_kind: {},
+      overrides_by_lead: [],
+      late_first_keys: null,
+      unreported_devices: 0,
+      missed_changes_by_device: { [PLACED]: 0 },
+    },
   });
   expect(JSON.stringify(body)).not.toContain(STAFF);
 });
@@ -68,4 +78,25 @@ test('SCR-029 판매자를 묻지 않고 배치한 기기와 집계를 계약 �
 test('SCR-029 배치도 기록도 없는 회차는 빈 현황이다', async () => {
   const { body } = await read(id(99), { token: TOKEN, caller: 'ops-svc' });
   expect(body).toMatchObject({ devices: [], entries_by_zone: {}, open_flags: 0, entry_closed_at_ms: 0 });
+});
+
+test('SCR-029 관제 집계는 최근 5분 입장만 분당 입장으로 세고, 거부 10분 안에 QR로 통과한 거부를 후보로 세며, 책임자 계정을 싣지 않는다', async () => {
+  const MIN = 60_000;
+  const lead = id(20);
+  let seq = 0;
+  const scan = (n: number, agoMs: number, over: object = {}) => ({ id: id(100 + n), eventId: EVENT, ticketId: id(6), scannerSessionId: id(30), direction: 'IN' as const, method: 'QR' as const, result: 'PASS' as const, gateZone: '동문', scannedAtDevice: new Date(NOW - agoMs).toISOString(), knownSeq: 0, deviceSeq: ++seq, ...over });
+  for (const n of [40, 41, 42]) store.seedTicket({ ticketId: id(n), eventId: EVENT, seatId: `S-${n}`, gateZone: '동문', status: 'ACTIVE' });
+  const accept = (scans: ReturnType<typeof scan>[], staffAccountId?: string) => store.acceptScans({ eventId: EVENT, deviceId: PLACED, sessionId: id(30), scans, nowMs: NOW, ...(staffAccountId ? { staffAccountId } : {}) });
+  await accept([
+    // 창 밖의 입장과 창 안의 입장
+    scan(1, 6 * MIN, { ticketId: id(40) }),
+    scan(2, 14 * MIN, { ticketId: id(41), result: 'REJECT', reason: 'QR_EXPIRED' }),
+    scan(3, 4 * MIN, { ticketId: id(41) }),
+    // 10분을 1초 넘겨 통과했다
+    scan(4, 14 * MIN + 1_000, { ticketId: id(41), result: 'REJECT', reason: 'QR_EXPIRED' }),
+  ]);
+  await accept([scan(5, 7 * MIN, { ticketId: id(42), method: 'OVERRIDE', reason: 'OVERRIDE_PHONE_DEAD' })], lead);
+  const { body } = await read(EVENT, { token: TOKEN, caller: 'ops-svc' });
+  expect(body!.insights).toMatchObject({ recent_entries_by_zone: { 동문: 1 }, false_reject_candidates: 1, overrides_by_lead: [1], open_flags_by_kind: { OVERRIDE_REVIEW: 1 } });
+  expect(JSON.stringify(body)).not.toContain(lead);
 });

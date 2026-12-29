@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { TicketEventOutbox, type EntryScannedRecord, type TransferEventCodec } from '../../../ticket/index.js';
 import type { ScannerGateStore } from '../../domain/ports.js';
 import { GATE_FLAG_REVIEW_SCANS_MAX, GATE_FLAG_REVIEW_TRANSFERS_MAX, reviewHistoryOf, type GateFlagReview, type OverridePassReview, type OverrideReviewOutcome, type OverrideReviewResult, type PendingGateFlagCase } from '../../domain/gate-flag-review.js';
-import { ENTERABLE_TICKET_STATUSES, type PartnerGateSummary } from '../../domain/partner-gate.js';
+import { ENTERABLE_TICKET_STATUSES, FALSE_REJECT_WINDOW_MS, MISSED_CHANGES_MAX, RECENT_ENTRY_WINDOW_MS, type GateInsightCounts, type PartnerGateSummary } from '../../domain/partner-gate.js';
 import type {
   GateFlagAwareness,
   GateFlagKind,
@@ -742,6 +742,57 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
       overrideCount: overrides[0]?.n ?? 0,
       ...(close[0] ? { entryClosedAtMs: new Date(close[0].closed_at).getTime() } : {}),
     };
+  }
+
+  async gateInsights({ eventId, nowMs, entryOpensAtMs }: { eventId: string; nowMs: number; entryOpensAtMs?: number }): Promise<GateInsightCounts> {
+    const rowsOf = async <T>(q: SQL): Promise<T[]> => (await this.database.db.execute(q)).rows as unknown as T[];
+    const recent = await rowsOf<{ gate_zone: string; n: number }>(sql`
+      select gate_zone, count(*)::int n from scan_event
+      where event_id = ${eventId} and direction = 'IN' and result = 'PASS' and method <> 'VERIFY'
+        and scanned_at_device > ${new Date(nowMs - RECENT_ENTRY_WINDOW_MS)} and scanned_at_device <= ${new Date(nowMs)}
+      group by gate_zone
+    `);
+    const falseRejects = await rowsOf<{ n: number }>(sql`
+      select count(*)::int n from scan_event r
+      where r.event_id = ${eventId} and r.result = 'REJECT' and r.method <> 'VERIFY' and exists (
+        select 1 from scan_event p
+        where p.event_id = r.event_id and p.ticket_id = r.ticket_id and p.direction = r.direction and p.method = 'QR' and p.result = 'PASS'
+          and p.scanned_at_device > r.scanned_at_device and p.scanned_at_device <= r.scanned_at_device + ${FALSE_REJECT_WINDOW_MS / 1_000} * interval '1 second'
+      )
+    `);
+    const flags = await rowsOf<{ kind: string; n: number }>(sql`select kind, count(*)::int n from gate_flag where event_id = ${eventId} and status = 'OPEN' group by kind`);
+    const leads = await rowsOf<{ n: number }>(sql`
+      select count(*)::int n from scan_event where event_id = ${eventId} and method = 'OVERRIDE' and staff_account_id is not null
+      group by staff_account_id order by min(received_at), staff_account_id
+    `);
+    const unreported = await rowsOf<{ n: number }>(sql`
+      select count(*)::int n from scanner_unreported_case c
+      left join scanner_queue_report q on q.event_id = c.event_id and q.scanner_device_id = c.scanner_device_id
+      where c.event_id = ${eventId} and (q.reported_at is null or q.reported_at < c.created_at or q.pending_uploads > 0)
+    `);
+    const changes = await rowsOf<{ created_at: Date | string }>(sql`select created_at from scanner_change where event_id = ${eventId} order by seq desc limit ${MISSED_CHANGES_MAX}`);
+    const lateFirstKeys = entryOpensAtMs === undefined ? undefined : await this.#lateFirstKeys(eventId, entryOpensAtMs);
+    return {
+      recentEntriesByZone: Object.fromEntries(recent.filter((r) => r.gate_zone !== '').map((r) => [r.gate_zone, r.n])),
+      falseRejectCandidates: falseRejects[0]?.n ?? 0,
+      openFlagsByKind: Object.fromEntries(flags.map((f) => [f.kind, f.n])),
+      overridesByLead: leads.map((l) => l.n),
+      ...(lateFirstKeys ? { lateFirstKeys } : {}),
+      unreportedDevices: unreported[0]?.n ?? 0,
+      recentChangeTimesMs: changes.map((c) => msOf(c.created_at)),
+    };
+  }
+
+  async #lateFirstKeys(eventId: string, entryOpensAtMs: number): Promise<{ count: number; tickets: number }> {
+    const statuses = sql.join(ENTERABLE_TICKET_STATUSES.map((s) => sql`${s}`), sql`, `);
+    const rows = (
+      await this.database.db.execute(sql`
+        select count(*)::int tickets, count(*) filter (where k.first_at >= ${new Date(entryOpensAtMs)})::int late
+        from ticket t left join lateral (select min(registered_at) first_at from device_key where ticket_id = t.id) k on true
+        where t.event_id = ${eventId} and t.status in (${statuses})
+      `)
+    ).rows as unknown as { tickets: number; late: number }[];
+    return { count: rows[0]?.late ?? 0, tickets: rows[0]?.tickets ?? 0 };
   }
 
   async resolveFlag(i: { eventId: string; flagId: string; status: GateFlagStatus; note?: string; resolvedBy: string; nowMs: number }): Promise<GateFlagView | undefined> {

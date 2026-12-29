@@ -4,6 +4,8 @@ import * as grpc from '@grpc/grpc-js';
 import { describe, expect, test } from 'vitest';
 import { fakeClock } from '@peaket/platform';
 import { MemoryStaffAssignmentStore } from '../src/modules/session/adapters/memory-staff-assignment-store.js';
+import { ListSignedInDevices } from '../src/modules/session/application/list-signed-in-devices.js';
+import { scannerSessionQueryHandlers } from '../src/modules/session/inbound/scanner-session-query.grpc.js';
 import { TerminateScannerSessions } from '../src/modules/session/application/terminate-scanner-sessions.js';
 import { scannerSessionCheckHandlers } from '../src/modules/session/inbound/scanner-session-check.grpc.js';
 import type { ScannerSessionRecord } from '../src/modules/session/domain/staff.js';
@@ -66,5 +68,34 @@ describe('TerminateScannerSessions(GAT-170)', () => {
       (handlers.TerminateScannerSessions as (c: typeof call, cb: (err: unknown, value: Record<string, unknown>) => void) => void)(call, (err, value) => (err ? reject(err) : resolve(value)));
     });
     expect(answer).toEqual({ terminated: 2 });
+  });
+});
+
+describe('ListActiveScannerSessions(SCR-029, ADR-0148 결정 1)', () => {
+  const ask = (w: ReturnType<typeof world>, deviceIds: string[]) => {
+    const handlers = scannerSessionQueryHandlers(new ListSignedInDevices(w.store, w.clock), () => {});
+    return new Promise<{ code?: number; sessions?: unknown }>((resolve) =>
+      (handlers.ListActiveScannerSessions as (c: unknown, cb: (err: { code: number } | null, v?: object) => void) => void)({ request: { device_ids: deviceIds } }, (err, v) => resolve(err ? { code: err.code } : (v as object))),
+    );
+  };
+
+  test('물은 기기마다 물은 차례로 답하고, 끝났거나 만료된 세션은 로그인한 것이 아니다', async () => {
+    const w = world();
+    const NONE = '0190f3a1-7c2e-7a00-8000-000000000009';
+    expect(await ask(w, [OTHER, NONE, DEVICE])).toEqual({
+      sessions: [
+        { device_id: OTHER, nickname: '', signed_in: true },
+        { device_id: NONE, nickname: '', signed_in: false },
+        { device_id: DEVICE, nickname: '', signed_in: true },
+      ],
+    });
+    await w.uc.run({ deviceId: DEVICE, reason: 'DEVICE_REVOKED' });
+    w.store.sessions.set('s-3', { ...session('s-3', OTHER, 'a-1'), expiresAt: NOW });
+    expect(await ask(w, [OTHER, DEVICE])).toMatchObject({ sessions: [{ signed_in: false }, { signed_in: false }] });
+  });
+
+  test('UUID가 아니거나 100개를 넘으면 받지 않는다', async () => {
+    expect(await ask(world(), ['x'])).toEqual({ code: grpc.status.INVALID_ARGUMENT });
+    expect(await ask(world(), Array.from({ length: 101 }, () => DEVICE))).toEqual({ code: grpc.status.INVALID_ARGUMENT });
   });
 });

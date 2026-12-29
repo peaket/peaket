@@ -35,7 +35,9 @@ import {
   ReadinessWidgetSource,
   UnavailableJudgementSource,
 } from './adapters/prometheus-judgement-sources.js';
-import { PrometheusBoardSource, PrometheusDiagnosticsSource, UnavailableBoardSource } from './adapters/prometheus-board-source.js';
+import { AutoActionSource } from './adapters/prometheus-auto-actions.js';
+import { SentryErrorsSource } from './adapters/sentry-errors-source.js';
+import { PrometheusBoardSource, PrometheusDiagnosticsSource, UnavailableBoardSource, UnavailableErrorsSource } from './adapters/prometheus-board-source.js';
 import { RedisControlReader } from './adapters/redis-control-reader.js';
 import type { ControlReader, GateStatusReader, PresenceStore, PushEventSource, WidgetSource } from './domain/ports.js';
 import { OpsAlertsController } from './inbound/ops-alerts.controller.js';
@@ -129,20 +131,27 @@ export class LiveModule {
       {
         provide: WIDGET_SOURCES,
         // 넘긴 원천이 맡지 않은 키만 기본 원천으로 채운다(F-03-1 시험이 원격 위젯 둘의 원천을 바꿔 끼운다)
-        useFactory: (w: LiveWiring, service: ReadinessService): readonly WidgetSource[] => {
+        useFactory: (w: LiveWiring, service: ReadinessService, control: ControlReader | undefined): readonly WidgetSource[] => {
           const given = extras.widgetSources ?? widgetSourcesFromEnv(env);
           const covered = new Set(given.flatMap((s) => [...s.keys]));
           const prom = w.prometheusUrl ? PrometheusQuery.fromUrl(w.prometheusUrl) : undefined;
           const defaults: WidgetSource[] = [
             ...(prom
-              ? [new PrometheusBudgetSource(prom), new PrometheusSaturationSource(prom), new PrometheusBoardSource(prom), new PrometheusDiagnosticsSource(prom)]
+              ? [
+                  new PrometheusBudgetSource(prom),
+                  new PrometheusSaturationSource(prom),
+                  new PrometheusBoardSource(prom, { hasCdn: !w.cloudLocal }),
+                  new PrometheusDiagnosticsSource(prom),
+                  new AutoActionSource(prom, control),
+                ]
               : [new UnavailableJudgementSource(), new UnavailableBoardSource()]),
             new ReadinessWidgetSource(service),
+            SentryErrorsSource.fromEnv(env, w.envName) ?? new UnavailableErrorsSource(),
           ];
           // 지표 창고가 없으면 UnavailableJudgementSource가 버짓·포화도 둘을 함께 맡는다
           return [...given, ...defaults.filter((s) => s.keys.every((k) => !covered.has(k)))];
         },
-        inject: [LIVE_WIRING, ReadinessService],
+        inject: [LIVE_WIRING, ReadinessService, { token: CONTROL_READER, optional: true }],
       },
       {
         provide: WidgetFeed,
@@ -169,7 +178,11 @@ export class LiveModule {
         },
         inject: [LIVE_WIRING],
       },
-      { provide: GATE_STATUS_READER, useFactory: (): GateStatusReader | undefined => extras.gateStatus ?? gateStatusReaderFromEnv(env) },
+      {
+        provide: GATE_STATUS_READER,
+        useFactory: (w: LiveWiring, logger: PlatformLogger | undefined): GateStatusReader | undefined => extras.gateStatus ?? gateStatusReaderFromEnv(env, w, logger),
+        inject: [LIVE_WIRING, { token: PLATFORM_LOGGER, optional: true }],
+      },
       {
         provide: ControlWatch,
         useFactory: (reader: ControlReader | undefined, alerts: OpsAlertStore, clock: Clock, logger: PlatformLogger | undefined) =>

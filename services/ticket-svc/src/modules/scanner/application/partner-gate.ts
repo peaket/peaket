@@ -3,7 +3,8 @@
 // 없는 회차와 다른 파트너의 회차는 같은 404다. 응답에는 사람을 가리키는 값(계정·세션·IP·이메일)을 싣지 않는다.
 import type { Clock } from '@peaket/platform';
 import { assertFlagCursor, assertFlagLimit, ScannerGateInputError } from '../domain/scanner-gate.js';
-import type { PartnerGateFlagPage, PartnerGateStatusView, PartnerGateSummary } from '../domain/partner-gate.js';
+import { EventCache } from './event-cache.js';
+import type { GateInsightCounts, GateInsights, OpsGateStatusView, PartnerGateFlagPage, PartnerGateStatusView, PartnerGateSummary } from '../domain/partner-gate.js';
 import { PartnerGateNotFound } from '../domain/partner-gate.js';
 import type { EntryCloseStore, ScannerDeviceStore, ScannerEventPolicy, ScannerEventPolicyProvider, ScannerGateStore, ScannerShiftStore } from '../domain/ports.js';
 import { assertShiftEventId } from '../domain/scanner-shift.js';
@@ -38,12 +39,13 @@ export interface PartnerGateDeps {
 }
 
 export class PartnerGate {
-  readonly #summaryTtlMs: number;
-  readonly #summaryCache = new Map<string, { until: number; value: PartnerGateSummary }>();
-  readonly #loading = new Map<string, Promise<PartnerGateSummary>>();
+  readonly #summaries: EventCache<PartnerGateSummary>;
+  readonly #insights: EventCache<GateInsightCounts>;
 
   constructor(private readonly d: PartnerGateDeps) {
-    this.#summaryTtlMs = d.summaryTtlMs ?? PARTNER_GATE_SUMMARY_TTL_MS;
+    const ttlMs = d.summaryTtlMs ?? PARTNER_GATE_SUMMARY_TTL_MS;
+    this.#summaries = new EventCache(d.clock, ttlMs);
+    this.#insights = new EventCache(d.clock, ttlMs);
   }
 
   /** GET /v1/partner/events/{eventId}/gate-status. 기기·배치·준비, 구역별 입장, 거부 사유, 이상 표시 수, 마감 상태 */
@@ -61,8 +63,23 @@ export class PartnerGate {
    * 관제 입장 탭의 현황(gRPC GateStatusService, ops-svc만 부른다). 관제는 모든 회차를 보므로 소유를 확인하지 않는다.
    * 배치한 기기만 싣는다. 없는 회차는 빈 현황이다
    */
-  async statusForOps(eventIdRaw: unknown): Promise<PartnerGateStatusView> {
-    return this.#statusOf(assertShiftEventId(eventIdRaw));
+  async statusForOps(eventIdRaw: unknown): Promise<OpsGateStatusView> {
+    const eventId = assertShiftEventId(eventIdRaw);
+    const [status, insights] = await Promise.all([this.#statusOf(eventId), this.#insights.read(eventId, () => this.#readInsights(eventId))]);
+    const { recentChangeTimesMs, ...counts } = insights;
+    const missedChangesByDevice: GateInsights['missedChangesByDevice'] = {};
+    for (const { deviceId, lastSyncAt } of status.devices) {
+      if (lastSyncAt === undefined) continue;
+      const syncedAtMs = Date.parse(lastSyncAt);
+      missedChangesByDevice[deviceId] = recentChangeTimesMs.filter((atMs) => atMs > syncedAtMs).length;
+    }
+    return { ...status, insights: { ...counts, missedChangesByDevice } };
+  }
+
+  async #readInsights(eventId: string) {
+    // 입장 시작 시각을 모르면 그 칸만 비운다
+    const policy = await this.d.policy?.get(eventId).catch(() => undefined);
+    return this.d.gate.gateInsights({ eventId, nowMs: this.d.clock.now(), ...(policy?.entryOpensAtMs !== undefined ? { entryOpensAtMs: policy.entryOpensAtMs } : {}) });
   }
 
   async #statusOf(eventId: string): Promise<PartnerGateStatusView> {
@@ -90,7 +107,7 @@ export class PartnerGate {
           : { pendingUploads: 0 }),
       });
     }
-    const summary = await this.#summaryOf(eventId);
+    const summary = await this.#summaries.read(eventId, () => this.d.gate.gateSummary(eventId));
     // staffLoggedIn(스캐너 세션)은 identity 데이터이고 ticket-svc에 세션 조회 포트가 아직 없다.
     // 계약에서 선택 칸 [가정]이라, 모르는 값을 false로 단정하지 않고 싣지 않는다.
     return {
@@ -129,30 +146,5 @@ export class PartnerGate {
       policy = undefined;
     }
     if (!policy || policy.promoterId !== tenantId) throw new PartnerGateNotFound();
-  }
-
-  /** 집계는 회차가 크면 비싸므로 5초 [가정] 캐시한다(같은 회차의 동시 요청은 한 번만 읽는다) */
-  async #summaryOf(eventId: string): Promise<PartnerGateSummary> {
-    const now = this.d.clock.now();
-    const hit = this.#summaryCache.get(eventId);
-    if (hit && now < hit.until) return hit.value;
-    let loading = this.#loading.get(eventId);
-    if (!loading) {
-      loading = this.d.gate
-        .gateSummary(eventId)
-        .then((value) => {
-          this.#summaryCache.delete(eventId);
-          this.#summaryCache.set(eventId, { until: this.d.clock.now() + this.#summaryTtlMs, value });
-          while (this.#summaryCache.size > 4096) {
-            const oldest = this.#summaryCache.keys().next().value;
-            if (oldest === undefined) break;
-            this.#summaryCache.delete(oldest);
-          }
-          return value;
-        })
-        .finally(() => this.#loading.delete(eventId));
-      this.#loading.set(eventId, loading);
-    }
-    return loading;
   }
 }

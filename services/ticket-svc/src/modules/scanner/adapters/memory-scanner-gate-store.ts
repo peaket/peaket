@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { TicketEventOutbox, type DeviceKeyStore, type EntryScannedRecord, type TransferEventCodec, type TransferOutboxMessage } from '../../ticket/index.js';
 import type { ScannerGateStore } from '../domain/ports.js';
 import { reviewHistoryOf, type GateFlagReview, type OverridePassReview, type OverrideReviewOutcome, type OverrideReviewResult, type PendingGateFlagCase } from '../domain/gate-flag-review.js';
-import { ENTERABLE_TICKET_STATUSES, type PartnerGateSummary } from '../domain/partner-gate.js';
+import { ENTERABLE_TICKET_STATUSES, FALSE_REJECT_WINDOW_MS, RECENT_ENTRY_WINDOW_MS, type GateInsightCounts, type PartnerGateSummary } from '../domain/partner-gate.js';
 import type {
   GateFlagAwareness,
   GateFlagKind,
@@ -550,6 +550,33 @@ export class MemoryScannerGateStore implements ScannerGateStore {
       boothCount: this.boothCounts.get(eventId) ?? 0,
       overrideCount,
       ...(closedAtMs !== undefined ? { entryClosedAtMs: closedAtMs } : {}),
+    };
+  }
+
+  /** 시험·로컬 대역은 입장 키 등록·미보고 건·변경 시각을 갖지 않아 그 칸은 비거나 0이다(운영은 DrizzleScannerGateStore가 표에서 읽는다) */
+  async gateInsights({ eventId, nowMs }: { eventId: string; nowMs: number }): Promise<GateInsightCounts> {
+    const scans = [...this.scans.values()].filter((s) => s.eventId === eventId);
+    const passes = scans.filter((s) => s.result === 'PASS' && s.method !== 'VERIFY');
+    const recentEntriesByZone: Record<string, number> = {};
+    for (const s of passes) {
+      const agoMs = nowMs - correctedMs(s);
+      if (s.direction !== 'IN' || !s.gateZone || agoMs < 0 || agoMs >= RECENT_ENTRY_WINDOW_MS) continue;
+      recentEntriesByZone[s.gateZone] = (recentEntriesByZone[s.gateZone] ?? 0) + 1;
+    }
+    const passedAfter = (r: StoredScan): boolean =>
+      passes.some((p) => p.method === 'QR' && p.ticketId === r.ticketId && p.direction === r.direction && correctedMs(p) > correctedMs(r) && correctedMs(p) - correctedMs(r) <= FALSE_REJECT_WINDOW_MS);
+    const openFlagsByKind: Record<string, number> = {};
+    for (const f of this.flags.values()) if (f.eventId === eventId && f.status === 'OPEN') openFlagsByKind[f.kind] = (openFlagsByKind[f.kind] ?? 0) + 1;
+    // Map은 받은 차례를 지킨다
+    const byLead = new Map<string, number>();
+    for (const s of scans) if (s.method === 'OVERRIDE' && s.staffAccountId !== undefined) byLead.set(s.staffAccountId, (byLead.get(s.staffAccountId) ?? 0) + 1);
+    return {
+      recentEntriesByZone,
+      falseRejectCandidates: scans.filter((s) => s.result === 'REJECT' && s.method !== 'VERIFY' && passedAfter(s)).length,
+      openFlagsByKind,
+      overridesByLead: [...byLead.values()],
+      unreportedDevices: 0,
+      recentChangeTimesMs: [],
     };
   }
 

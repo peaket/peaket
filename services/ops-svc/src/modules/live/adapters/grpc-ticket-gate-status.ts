@@ -3,7 +3,7 @@ import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { ticketV1Gatestatus } from '@peaket/contracts/proto';
 import { createGrpcClient, type GrpcLbProfile } from '@peaket/platform';
-import type { GateStatus, GateStatusReader } from '../domain/ports.js';
+import type { GateStatus, GateStatusInsights, GateStatusReader } from '../domain/ports.js';
 
 const OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
 /** 호출 한 번의 데드라인 [가정](gate_status.proto) */
@@ -30,11 +30,35 @@ interface GateStatusMessage {
   readonly booth_count: number;
   readonly override_count: number;
   readonly entry_closed_at_ms: number;
+  readonly insights: InsightsMessage | null;
+}
+interface InsightsMessage {
+  readonly recent_entries_by_zone: Record<string, number>;
+  readonly false_reject_candidates: number;
+  readonly open_flags_by_kind: Record<string, number>;
+  readonly overrides_by_lead: readonly number[];
+  readonly late_first_keys: { readonly count: number; readonly tickets: number } | null;
+  readonly unreported_devices: number;
+  readonly missed_changes_by_device: Record<string, number>;
 }
 interface GateStatusClient {
   GetGateStatus(req: { event_id: string }, md: grpc.Metadata, opts: grpc.CallOptions, cb: (e: grpc.ServiceError | null, v?: GateStatusMessage) => void): grpc.ClientUnaryCall;
   close(): void;
 }
+
+/** recent_entries_by_zone을 세는 창(분, gate_status.proto) */
+const RECENT_MINUTES = 5;
+
+const toInsights = (m: InsightsMessage): GateStatusInsights => ({
+  recentEntriesByZone: { ...m.recent_entries_by_zone },
+  recentMinutes: RECENT_MINUTES,
+  falseRejectCandidates: m.false_reject_candidates,
+  openFlagsByKind: { ...m.open_flags_by_kind },
+  overridesByLead: [...m.overrides_by_lead],
+  ...(m.late_first_keys ? { lateFirstKeys: { count: m.late_first_keys.count, tickets: m.late_first_keys.tickets } } : {}),
+  unreportedDevices: m.unreported_devices,
+  missedChangesByDevice: { ...m.missed_changes_by_device },
+});
 
 const toGateStatus = (m: GateStatusMessage): GateStatus => ({
   devices: m.devices.map((d) => ({
@@ -54,6 +78,7 @@ const toGateStatus = (m: GateStatusMessage): GateStatus => ({
   boothCount: m.booth_count,
   overrideCount: m.override_count,
   ...(m.entry_closed_at_ms > 0 ? { entryClosedAt: new Date(m.entry_closed_at_ms).toISOString() } : {}),
+  ...(m.insights ? { insights: toInsights(m.insights) } : {}),
 });
 
 export class GrpcTicketGateStatus implements GateStatusReader {
@@ -86,8 +111,7 @@ export class GrpcTicketGateStatus implements GateStatusReader {
     });
   }
 
-  /** Nest가 모듈을 내릴 때 부른다 */
-  onModuleDestroy(): void {
+  close(): void {
     this.#client.close();
   }
 }
