@@ -184,6 +184,24 @@ test('F-03-3 T16 ① 진단 힌트 줄은 운영 명령 없음으로 판단 위�
   for (const w of ['진단 힌트', '운영 명령 없음', '받지 못함']) assert.ok(text.includes(w), `${w}가 없다: ${text}`);
 });
 
+// ---------- 값을 받지 못한 위젯의 신선도 ----------
+test('SCR-029 ① 원천을 읽지 못한 위젯은 방금 받은 값처럼 보이는 "n초 전"을 달지 않는다', async () => {
+  const at = new Date().toISOString();
+  const missing = (widgetKey) => ({ widgetKey, source: 'prometheus', at, eventId: E, error: 'source-unavailable' });
+  const cases = [
+    ['FunnelWidget.tsx', 'FunnelWidget', { value: missing('ops-funnel.stages'), title: '단계별 전환', foldName: 'funnel' }],
+    ['MetricWidget.tsx', 'MetricWidget', { value: missing('ops-queue-order.summary'), viewOf: () => assert.fail('받지 못한 값을 줄로 바꿨다'), title: '대기 순서', foldName: 'queue-order' }],
+    ['BudgetWidget.tsx', 'BudgetWidget', { value: missing('ops-budget.journeys'), range: RANGE }],
+    ['SaturationWidget.tsx', 'SaturationWidget', { value: missing('ops-saturation.summary'), range: RANGE }],
+    ['DiagnosticsRow.tsx', 'DiagnosticsRow', { value: missing('ops-diagnostics.summary'), range: RANGE }],
+  ];
+  for (const [file, name, props] of cases) {
+    const html = await render(file, name, props);
+    assert.match(textOf(html), /받지 못함/, name);
+    assert.doesNotMatch(html, /slo-ok|초 전|오래된 값/, name);
+  }
+});
+
 // ---------- T10 체크리스트·판정 대화상자 ----------
 test('F-03-3 T10 C-T25 ①-15 체크리스트는 항목마다 상태를 글자(실패·통과·이 환경에 없음·확인할 수 없음·판정 보류)로 보이고, Go/No-Go 판정 버튼은 operator·commander에만 있다', async () => {
   const op = await render('ReadinessChecklist.tsx', 'ReadinessChecklist', { readiness: readiness(), role: 'operator' });

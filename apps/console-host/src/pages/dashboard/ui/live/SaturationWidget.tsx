@@ -55,7 +55,7 @@ export function SaturationWidget({ value, range, id = 'w-live-sat', foldName }: 
       state={v ? 'value' : 'fallback'}
       status={
         <>
-          {'at' in value ? <FreshnessBadge at={value.at} /> : null}
+          {v ? <FreshnessBadge at={v.at} /> : null}
           {level}
         </>
       }

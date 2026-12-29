@@ -93,7 +93,7 @@ export function DiagnosticsRow({ value, range, id = 'w-live-diag', foldName }: D
       style={{ gridColumn: '1 / -1' }}
       state={v ? 'value' : 'fallback'}
       badges={<span className="t-xs muted">엔지니어 호출만</span>}
-      status={<FreshnessBadge at={value.at} />}
+      status={v ? <FreshnessBadge at={v.at} /> : null}
       fold={foldName ? { name: foldName, keyValue: <Network state={v?.network ?? 'unknown'} /> } : undefined}
     >
       {v ? (

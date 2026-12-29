@@ -80,7 +80,7 @@ export function ReauthDialog({ open, act = 'APPROVAL', title = '다시 인증해
           </h2>
           <span className="badge badge-primary">
             <i className="ic ic-shield" aria-hidden="true" />
-            admin
+            관제 계정
           </span>
         </div>
         <p className="t-sm" id="reauth-d">

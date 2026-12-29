@@ -165,7 +165,7 @@ export function ConsoleShell(props: ConsoleShellProps) {
     </button>
   );
   const eventChip = (
-    <button className="chip chip-sm cs-event" type="button" aria-haspopup="dialog" onClick={props.event?.onSelect}>
+    <button className="chip chip-sm cs-event" type="button" aria-haspopup="dialog" title={props.event?.label} onClick={props.event?.onSelect}>
       <span className="cs-event-name">{props.event ? (layout === 'phone' ? props.event.short : props.event.label) : '활성 회차 없음'}</span>
       <i className="ic ic-chevron-down" aria-hidden="true" />
     </button>
@@ -212,24 +212,27 @@ export function ConsoleShell(props: ConsoleShellProps) {
         <span className="sep" aria-hidden="true" />
         {alertBadges}
         <span className="grow" />
-        {props.myApprovals
-          ? link(
-              props.myApprovals.href,
-              <>
-                <i className="ic ic-stamp ic-16" aria-hidden="true" />
-                내 승인 대기 {props.myApprovals.count ?? '—'}
-              </>,
-              { className: 'row gap-1.5 text-inherit' },
-            )
-          : null}
-        <span className="row" style={{ gap: 6 }}>
-          <i className="ic ic-users ic-16" aria-hidden="true" />
-          접속 운영자 {props.operators ?? '—'}
+        <span className="cs-bar-end">
+          {props.myApprovals
+            ? link(
+                props.myApprovals.href,
+                <>
+                  <i className="ic ic-stamp ic-16" aria-hidden="true" />
+                  내 승인 대기 {props.myApprovals.count ?? '—'}
+                </>,
+                { className: 'row gap-1.5 text-inherit' },
+              )
+            : null}
+          <span className="row" style={{ gap: 6 }} title="접속 운영자">
+            <i className="ic ic-users ic-16" aria-hidden="true" />
+            <span className="cs-bar-label">접속 운영자 </span>
+            {props.operators ?? '—'}
+          </span>
+          <span className="mono">{props.clock}</span>
+          {themeToggle}
+          <span className="badge badge-outline">{props.user.role}</span>
+          <AccountMenu user={props.user} items={props.accountMenu} onNavigate={props.onNavigate} />
         </span>
-        <span className="mono">{props.clock}</span>
-        {themeToggle}
-        <span className="badge badge-outline">{props.user.role}</span>
-        <AccountMenu user={props.user} items={props.accountMenu} onNavigate={props.onNavigate} />
       </header>
     );
 

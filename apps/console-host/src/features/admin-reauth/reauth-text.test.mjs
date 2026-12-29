@@ -12,3 +12,9 @@ test('SCR-047 회차 연기를 확정할 때 재인증 글이 요청 종류를 �
 test('SCR-046 계약 조건 변경 승인의 재인증 글이 계약 조건 변경을 말한다', () => {
   assert.match(read('../../pages/cs-approvals/ui/ContractApprovalCard.tsx'), /description=\{approvalReauthText\('CONTRACT_TERMS_CHANGE'\)\}/);
 });
+
+test('CMP-064 관제 재인증 창은 누구의 재인증인지 개발자 말(admin)이 아니라 관제 계정이라고 적는다', () => {
+  const badge = read('./ReauthDialog.tsx').match(/<span className="badge badge-primary">([\s\S]*?)<\/span>/)?.[1] ?? '';
+  assert.match(badge, /관제 계정/);
+  assert.doesNotMatch(badge, /admin/);
+});

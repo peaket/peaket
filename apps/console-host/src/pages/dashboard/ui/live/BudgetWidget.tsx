@@ -107,7 +107,7 @@ export function BudgetWidget({ value, range, id = 'w-live-budget', foldName }: B
       eventId={value.eventId}
       range={range}
       state={journeys ? 'value' : 'fallback'}
-      status={'at' in value ? <FreshnessBadge at={value.at} /> : null}
+      status={journeys && 'at' in value ? <FreshnessBadge at={value.at} /> : null}
       fold={foldName ? { name: foldName, keyValue: journeys ? mostUsed(journeys) : '받지 못함' } : undefined}
     >
       {journeys ? (

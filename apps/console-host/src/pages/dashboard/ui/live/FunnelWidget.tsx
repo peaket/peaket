@@ -48,7 +48,7 @@ export function FunnelWidget({ value, title, foldName, style }: FunnelWidgetProp
       style={style}
       badges={<span className="badge badge-outline">잠정</span>}
       state={rows ? 'value' : 'fallback'}
-      status={<FreshnessBadge at={value.at} />}
+      status={rows ? <FreshnessBadge at={value.at} /> : null}
       fold={{ name: foldName, keyValue: last ? `${last.label} ${last.count ?? '받지 못함'}` : '받지 못함' }}
     >
       {rows ? (

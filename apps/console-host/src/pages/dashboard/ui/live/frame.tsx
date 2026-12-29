@@ -53,7 +53,7 @@ export function JudgementLine({ widgetKey }: { widgetKey: string }) {
 /** 값을 받지 못한 칸 */
 export const NotReceived = () => <span className="slo slo-stale">받지 못함</span>;
 
-/** 위젯 값의 신선도('n초 전', 5초를 넘으면 '오래된 값' 경고). nowMs는 시험용 */
+/** 위젯 값의 신선도('n초 전', 5초를 넘으면 '오래된 값' 경고). 값을 받았을 때만 단다: 받지 못한 답의 시각을 적으면 방금 받은 값처럼 읽힌다. nowMs는 시험용 */
 export function FreshnessBadge({ at, nowMs }: { at: string | null | undefined; nowMs?: number }) {
   const ticking = useNow(1_000);
   const now = nowMs ?? ticking;

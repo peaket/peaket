@@ -39,7 +39,7 @@ export function MetricWidget<T extends { widgetKey: string; at: string; eventId:
       eventId={value.eventId}
       style={style}
       state={view ? 'value' : 'fallback'}
-      status={<FreshnessBadge at={value.at} />}
+      status={view ? <FreshnessBadge at={value.at} /> : null}
       fold={{ name: foldName, keyValue: first ? `${first.label} ${first.text ?? '받지 못함'}` : '받지 못함' }}
     >
       {view ? (
