@@ -533,7 +533,15 @@ spec:
       to:
         - operation:
             paths:
-              - /peaket.identity.v1.ScannerSessionCheckService/*
+              - /peaket.identity.v1.ScannerSessionCheckService/CheckScannerSession
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/ticket/sa/ticket-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.identity.v1.ScannerSessionCheckService/TerminateScannerSessions
     - from:
         - source:
             principals:

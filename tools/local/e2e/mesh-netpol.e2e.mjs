@@ -63,7 +63,8 @@ const PORT = {
 };
 const GRPC_RECEIVERS = ['core-svc', 'identity-svc', 'image-worker', 'payment-svc', 'purchase-svc', 'queue-svc', 'seatmap-worker', 'ticket-svc', 'trust-svc'];
 const CONTROL_RECEIVERS = ['admission-ctrl', 'payment-svc', 'purchase-svc', 'queue-svc'];
-/** 게이트웨이 → REST 포트(라우트 backendRefs, 2026-11-26 대조. trust-svc는 ADR-0285 결정 9 끝의 gw-fan 예외라 MK-06이 본다.
+/** 게이트웨이 → REST 포트(라우트 backendRefs, 2026-12-29 대조, docs/infra.md §1 게이트웨이 표. trust-svc는 ADR-0285 결정 9 끝의 gw-fan 예외라 MK-06이 본다.
+ * purchase-svc REST는 팬 구매(gw-fan)와 매표소(gw-partner는 켜기·현황, gw-scanner는 열기·판매, ADR-0648)가 부른다.
  * payment-svc REST는 gw-partner만 본다. gw-fan의 결제 입력은 purchase-svc가 받고 payment-svc는 내부 호출이다(gw-fan.yaml 원천 주석). */
 const REST_GATEWAYS = {
   'core-svc': ['gw-fan', 'gw-ops', 'gw-partner'],
@@ -71,7 +72,7 @@ const REST_GATEWAYS = {
   'ops-svc': ['gw-ops', 'gw-partner'],
   partner: ['gw-partner'],
   'payment-svc': ['gw-partner'],
-  'purchase-svc': ['gw-fan'],
+  'purchase-svc': ['gw-fan', 'gw-partner', 'gw-scanner'],
   'queue-svc': ['gw-queue'],
   'ticket-svc': ['gw-fan', 'gw-partner', 'gw-scanner'],
   web: ['gw-fan'],

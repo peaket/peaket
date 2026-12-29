@@ -222,8 +222,11 @@ workloads:
             methods:
               CheckReverification: [queue-svc]
               VerifyBoothReverification: [ticket-svc]
-          # purchase-svc는 매표소 경로에서 매표 담당·현장 책임자의 세션을 확인한다(ADR-0648)
-          peaket.identity.v1.ScannerSessionCheckService: [purchase-svc, ticket-svc]
+          # purchase-svc는 매표소 경로에서 매표 담당·현장 책임자의 세션을 확인만 한다(ADR-0648). 세션 끝내기는 기기를 폐기하는 ticket-svc만 부른다
+          peaket.identity.v1.ScannerSessionCheckService:
+            methods:
+              CheckScannerSession: [purchase-svc, ticket-svc]
+              TerminateScannerSessions: [ticket-svc]
           peaket.identity.v1.ScannerSessionQueryService: [ops-svc]
           # 소비자 웹 앱 서버만(proto 서비스 머리 주석, 메서드 모두)
           peaket.identity.v1.SessionService: [web]

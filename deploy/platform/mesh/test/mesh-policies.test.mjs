@@ -158,8 +158,8 @@ const REST_JOB_CALLERS = { 'core-svc': ['inv-partition-purge'], 'ops-svc': ['ale
 /**
  * 업무 gRPC 부르는 쪽(받는 워크로드 → proto 서비스 → 부르는 쪽, 메서드마다 다르면 { 메서드: 부르는 쪽 }).
  * docs/api/proto/README.md:39 '부르는 쪽 확인', §3 '호출 목록'(:65-122) 첫 칸, docs/architecture.md:743·:290, docs/features/payment.md:720.
- * 배상 송금(CompensationTransferService)은 메서드 단위다: RequestCompensationTransfer는 purchase-svc만 부르고 GetCompensationTransfer는 부르는 쪽이 없다
- * (ADR-0317 결정 1, docs/api/proto/README.md §3 '호출 목록' purchase-svc → payment-svc 행 :75, docs/features/transfer-refund.md §5 '배상 계좌 입력').
+ * 배상 송금(CompensationTransferService)은 메서드 단위다: RequestCompensationTransfer는 purchase-svc만, GetCompensationTransfer는 purchase-svc 릴레이만 부른다
+ * (ADR-0317 결정 1, ADR-0560, docs/api/proto/README.md §3 '호출 목록' purchase-svc → payment-svc 행 :75, docs/features/transfer-refund.md §5 '배상 계좌 입력').
  * 2026-12-03 메시 원천 맞추기(계획 docs/review/plans/W12-mesh.md '잔여 2026-12-03' T1~T12): proto 서비스·메서드 머리 주석과 §3에서 부르는 쪽을 더했다.
  */
 const GRPC = {
@@ -211,7 +211,8 @@ const GRPC = {
     'peaket.identity.v1.RestrictedCiHoldService': ['ops-svc'],
     // 추가 검증 재통과는 queue-svc, 부스 재발급 대조 토큰은 ticket-svc(identity.proto rpc 주석, docs/features/identity.md §6.1, docs/features/offline-gate.md §9.1, F-05-12)
     'peaket.identity.v1.ReverificationCheckService': { CheckReverification: ['queue-svc'], VerifyBoothReverification: ['ticket-svc'] },
-    'peaket.identity.v1.ScannerSessionCheckService': ['ticket-svc'],
+    // 세션 확인은 스캐너 경로 가드를 단 ticket-svc와 매표소의 purchase-svc(ADR-0648), 세션 끝내기는 기기를 폐기하는 ticket-svc만(identity.proto rpc 주석)
+    'peaket.identity.v1.ScannerSessionCheckService': { CheckScannerSession: ['ticket-svc', 'purchase-svc'], TerminateScannerSessions: ['ticket-svc'] },
     'peaket.identity.v1.ScannerSessionQueryService': ['ops-svc'],
     'peaket.identity.v1.SessionService': ['web'],
   },
@@ -241,6 +242,10 @@ const GRPC = {
       CheckEventPgAssignment: ['ops-svc'],
       // 명령 6 대체 결제사 전환의 갈 곳 묻기: ops-svc만 부른다(docs/api/proto/README.md §3 'ops-svc → payment-svc ResolvePgSwitch', ADR-0366 결정 5)
       ResolvePgSwitch: ['ops-svc'],
+      // 매표소 단말기 결제 셋: purchase-svc만(payment.proto rpc 주석, docs/architecture.md §3.2, ADR-0648)
+      StartOnsitePayment: ['purchase-svc'],
+      StopOnsitePayment: ['purchase-svc'],
+      GetOnsitePaymentAvailability: ['purchase-svc'],
     },
   },
   'purchase-svc': {
@@ -280,7 +285,8 @@ const GRPC = {
     'peaket.ticket.v1.RetentionHoldService': ['ops-svc'],
     // 파트너 홈 할 일 카드의 미처리 이상 표시 수: core-svc만(ticket/v1/partner_todo.proto 머리 주석, ADR-0506 결정 1, F-07-12-todo)
     'peaket.ticket.v1.PartnerTodoQueryService': ['core-svc'],
-    'peaket.ticket.v1.ScannerDeviceLookupService': ['identity-svc'],
+    // 기기 승인 로그인(identity-svc)과 매표소 경로 가드(purchase-svc, ADR-0648)의 기기 찾기
+    'peaket.ticket.v1.ScannerDeviceLookupService': ['identity-svc', 'purchase-svc'],
     'peaket.ticket.v1.ScannerDeviceService': ['ops-svc'],
     'peaket.ticket.v1.TicketReclaimService': ['ops-svc'],
     // 연기 확정 시작의 양도 요청 철회: purchase-svc만(ticket.proto 머리 주석, F-05-11, docs/features/transfer-refund.md §5)

@@ -83,9 +83,9 @@ flowchart TB
 | --- | --- |
 | gw-queue | queue-svc |
 | gw-fan | purchase-svc, realtime-gw, identity-svc, ticket-svc, core-svc, trust-svc(허니팟 경로 하나, docs/features/bot-defense.md §7) |
-| gw-partner | core-svc, payment-svc, identity-svc, ticket-svc(기기 배치·현장 현황), ops-svc(실시간 판매 현황, 회차 취소 요청·상태) |
+| gw-partner | core-svc, payment-svc, identity-svc, ticket-svc(기기 배치·현장 현황), ops-svc(실시간 판매 현황, 회차 취소 요청·상태), purchase-svc(매표소 켜기와 현황, ADR-0648) |
 | gw-ops | ops-svc, identity-svc |
-| gw-scanner | ticket-svc, identity-svc(스캐너 기기 승인 로그인과 토큰) |
+| gw-scanner | ticket-svc, identity-svc(스캐너 기기 승인 로그인과 토큰), purchase-svc(매표소 열기와 판매, ADR-0648) |
 | gw-staff | identity-svc, core-svc(회차 공개 요약), 소비자 웹 앱 서버(스태프 화면). 정의만 있고 배포 전이다(ADR-0573) |
 
 위 표는 2026-10-30에 docs/architecture.md §3 ② 그림과 §4 표에 맞췄다(gw-fan의 trust-svc, gw-partner의 ticket-svc·ops-svc, gw-scanner의 identity-svc를 더함).

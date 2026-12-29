@@ -373,7 +373,7 @@ message ListActiveScannerSessionsResponse {
   repeated ActiveScannerSession sessions = 1;
 }
 
-// 부르는 쪽: ticket-svc만(스캐너 경로 가드). 스태프 토큰을 붙인 스캐너 요청마다 그 스캐너 세션이 지금 유효한지 묻는다.
+// 부르는 쪽: CheckScannerSession은 스캐너 경로 가드를 단 ticket-svc와 purchase-svc(매표소, ADR-0648)만, TerminateScannerSessions는 ticket-svc만. 스태프 토큰을 붙인 스캐너 요청마다 그 스캐너 세션이 지금 유효한지 묻는다.
 // 스캐너 세션(scanner_session)과 배정(staff_assignment)은 identity 데이터이고, 기기 상태(scanner_device ACTIVE)는 ticket 데이터라 가드가 직접 보고 여기 넣지 않는다.
 // 가드는 결과를 5초 [가정] 캐시한다(ADR-0051 결정 4). 그래서 배정을 해제하면 늦어도 5초 뒤 요청부터 401(invalid_token)이다(O-T21).
 // 기기 인증만으로 받는 스캔 업로드(POST /v1/scanner/scans)는 이 확인 없이 받고, 서버가 그 기록 시각에 세션이 유효했는지 따로 본다(offline-gate §6.5).
