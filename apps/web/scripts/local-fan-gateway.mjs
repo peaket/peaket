@@ -6,7 +6,7 @@
 // - 소비자 웹 출처 하나에만 자격 증명 포함 CORS를 열고, 쓰기 요청은 Origin이 그 출처가 아니면 403
 // - 쿠키는 토큰 갱신 경로(/v1/identity/access-tokens)에만 넘기고, identity가 준 Set-Cookie는 그대로 돌려준다
 // - 기본은 /v1/identity/ 경로와 현장 스태프 경로 여섯(초대 조회·수락·거절, 내 현장 배정, 기기 승인 조회·승인)을 identity로 넘긴다
-//   (gw-fan-identity 라우트의 같은 경로, BUILD_ORDER F-05-7, ADR-0362). gw-fan 라우트보다 넓히지 않는다(local-fan-gateway-parity.test.mjs). purchaseUrl을 주면 구매 경로(홀드·주문·결제·스냅샷·구매 세션)를 purchase-svc로 넘긴다(BUILD_ORDER HOT-358 리뷰 V2)
+//   (gw-fan-identity 라우트의 같은 경로, BUILD_ORDER F-05-7, ADR-0362). gw-fan 라우트보다 넓히지 않는다(local-fan-gateway-parity.test.mjs). purchaseUrl을 주면 구매 경로(홀드·주문·결제·스냅샷·구매 세션)와 표 취소를 purchase-svc로 넘긴다(BUILD_ORDER HOT-358 리뷰 V2)
 //   fallbackUrl을 주면 나머지는 가짜 API로 넘기고, localAdmissionUrl을 주면 POST /v1/local-dev/admission을 그리로 넘긴다(local·ci 전용, 대기실을 거치지 않고 입장 토큰을 받는다)
 //   devIdentity를 주면 쿠키가 없는 요청에 그 신원 머리를 싣는다(local·ci 전용, identity-svc 없이 구매 경로를 볼 때)
 // - queueUrl을 주면 대기열 API 출처의 /v1/queues/ 경로(진입·입장 확정·추가 검증 등, 로컬에서는 앱 포트가 내는 대기 상태 파일도)를 같은 신원 머리·
@@ -33,12 +33,14 @@ const STAFF_ROUTE = /^\/v1\/(?:staff-invitation-lookups|staff-invitation-accepta
 /** 대기열 API(openapi 호스트 queue). 로컬은 queue-svc 앱 포트가 대기 상태 파일(queue-files)도 낸다 */
 const QUEUE_ROUTE = /^\/v1\/queues\/[^/]+\//;
 const PURCHASE_ROUTE = /^\/v1\/(holds(\/|$)|orders(\/|$)|events\/[^/]+\/(holds|purchase-session|seatmap-snapshot)(\/|$))/;
+/** 표 취소 견적·취소(purchase-svc). 운영에서는 gw-fan-api 라우트라 ticket:buy를 게이트웨이가 아니라 서비스가 본다 */
+const TICKET_CANCELLATION_ROUTE = /^\/v1\/tickets\/[^/]+\/cancellation(?:-quote)?$/;
 /** 좌석 실시간 연결(realtime-gw, gw-fan-seats-stream의 경로 하나) */
 const STREAM_ROUTE = /^\/v1\/events\/[^/]+\/seats\/stream$/;
 const LOCAL_ADMISSION = '/v1/local-dev/admission';
 /**
  * ticket-svc 팬 경로(F-05-2): 월렛 목록·티켓 상세·기기 키·양도 요청·돌려주기, 받은 요청 목록, 받는 사람 조회.
- * 취소(`/v1/tickets/{id}/cancellation`)는 purchase-svc 경로라 여기 넣지 않는다.
+ * 취소(`/v1/tickets/{id}/cancellation`)는 purchase-svc 경로라 여기 넣지 않는다(TICKET_CANCELLATION_ROUTE).
  */
 // - admission-devices = 계정 입장 기기 관리(GET/POST/PUT/DELETE, 승인 설계 2026-12-19)
 const TICKET_ROUTE = /^\/v1\/(?:admission-devices(?:\/|$)|tickets(?:\/[^/]+\/(?:transfers|returns|device-keys)|\/?$|\/[^/]+$)|transfers(?:\/|$)|transfer-recipient-lookups(?:\/|$))/;
@@ -184,7 +186,7 @@ export async function startLocalFanGateway(o) {
       ? new URL(o.localAdmissionUrl)
       : pathname.startsWith(ROUTE) || STAFF_ROUTE.test(pathname)
         ? identity
-        : o.purchaseUrl && PURCHASE_ROUTE.test(pathname)
+        : o.purchaseUrl && (PURCHASE_ROUTE.test(pathname) || TICKET_CANCELLATION_ROUTE.test(pathname))
           ? new URL(o.purchaseUrl)
           : o.queueUrl && QUEUE_ROUTE.test(pathname)
             ? new URL(o.queueUrl)
@@ -284,7 +286,7 @@ export async function startLocalFanGateway(o) {
     // 신원 머리는 위에서 지웠다. 쿠키가 없고 대역 신원을 켰으면 그 값을 싣는다(local·ci 전용)
     const verified = await identityOf(cookieOf(req.headers.cookie, ACCESS_COOKIE));
     // 구매 경로는 gw-fan-buy처럼 스코프 ticket:buy를 요구한다(검증한 토큰에 없으면 403, 넘기지 않는다. 대역 신원은 개발 편의라 보지 않는다, W7-WIR-06)
-    if (verified && upstream.href === (o.purchaseUrl ? new URL(o.purchaseUrl).href : undefined) && !canBuy(verified)) return problem(403, 'Forbidden', cors);
+    if (verified && o.purchaseUrl && PURCHASE_ROUTE.test(url.pathname) && !canBuy(verified)) return problem(403, 'Forbidden', cors);
     Object.assign(headers, verified ?? o.devIdentity ?? {});
     let res;
     try {
