@@ -1,4 +1,4 @@
-// 로딩 표시와 선택 조작(스위치·체크·라디오·세그먼트·칩)의 움직임, 집중 머리 hover 공통화를 소스로 확인한다.
+// 로딩 표시와 선택 조작(스위치·체크·라디오·세그먼트·칩)의 움직임, 예매 줄 hover 공통화를 소스로 확인한다.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -27,10 +27,10 @@ test('스위치 손잡이는 위치가 움직이고, 체크·라디오·세그�
   assert.match(kit, /\.tab\{[^}]*transition:color/);
 });
 
-test('집중 머리(.fh)도 기본 머리(.wh)와 같은 hover·색 전환 반응을 쓴다', () => {
+test('예매 줄(.booking-bar)도 기본 머리(.wh)와 같은 hover·색 전환 반응을 쓴다', () => {
   const css = flat(ds);
-  assert.match(css, /\.pk :is\(\.wh, \.fh\) :is\(\.btn, \.icon-btn, \.acct, \.logo\)/);
-  assert.match(css, /\.pk :is\(\.wh, \.fh\) \.icon-btn:hover:not\(:disabled, \[aria-disabled="true"\]\), \.pk :is\(\.wh, \.fh\) \.btn:hover/);
-  assert.match(css, /\.pk :is\(\.wh, \.fh\) \.acct:hover/);
-  assert.match(css, /\.pk :is\(\.wh, \.fh\) \.icon-btn:hover \.ic/);
+  assert.match(css, /\.pk :is\(\.wh, \.booking-bar\) :is\(\.btn, \.icon-btn, \.acct, \.logo\)/);
+  assert.match(css, /\.pk :is\(\.wh, \.booking-bar\) \.icon-btn:hover:not\(:disabled, \[aria-disabled="true"\]\), \.pk :is\(\.wh, \.booking-bar\) \.btn:hover/);
+  assert.match(css, /\.pk :is\(\.wh, \.booking-bar\) \.acct:hover/);
+  assert.match(css, /\.pk :is\(\.wh, \.booking-bar\) \.icon-btn:hover \.ic/);
 });

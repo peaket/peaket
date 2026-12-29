@@ -5,6 +5,7 @@
 // - 서버 값에서 온 글(사유 범주·보낸 이의)은 글 노드로만 그린다(ASVS 3.2.2). 옮겨 가는 곳은 고정 경로뿐이다(ASVS 3.7.2, view.ts fixedPaths)
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { buttonClass } from '@peaket/ds/Button';
+import { ErrorState } from '@peaket/ds/ErrorState';
 import { TextArea } from '@peaket/ds/TextArea';
 import { deviceId } from '@/shared/lib/device-id';
 import { dateTimeText, parseTime } from '@/shared/lib/kst';
@@ -149,7 +150,7 @@ export function QueueVerifyLive({ eventId }: { eventId: string }) {
 
   const flow = () => flowRef.current;
   return (
-    <AppShell variant="focus" focus={{ title: head?.title ?? '추가 검증', subtitle: head?.line ?? '', closeHref: paths.event }}>
+    <AppShell booking={{ title: head?.title ?? '추가 검증', subtitle: head?.line ?? '', closeHref: paths.event }}>
       <VerifyFrame>
         <Body view={view} slotRef={slot.current.ref} flow={flow} />
       </VerifyFrame>
@@ -188,15 +189,7 @@ function Body({ view, slotRef, flow }: { view: VerifyView | null; slotRef: (e: H
     return (
       <>
         <h1 className="t-xl">추가 검증</h1>
-        <section className="state" role="alert" style={{ padding: '48px 8px 16px' }}>
-          <span className="state-icon">
-            <i className="ic ic-alert" aria-hidden="true" />
-          </span>
-          <h2 className="t-lg">{COPY.loadFailed}</h2>
-          <button className="btn btn-primary" type="button" onClick={() => flow()?.retryLoad()}>
-            다시 시도
-          </button>
-        </section>
+        <ErrorState headingLevel={2} title={COPY.loadFailed} onRetry={() => flow()?.retryLoad()} />
       </>
     );
   }

@@ -241,12 +241,12 @@ export async function SeatsPreview({ params, searchParams }: Props) {
 
   const autoBorrow = v.auto && production.seatMode !== 'AUTO' ? load(AUTO_DEMO_EVENT_ID) : null;
   const head = autoBorrow ?? d;
-  const focus = {
+  const booking = {
     title: head.production.title,
     subtitle: `${head.perf.label} · ${head.venue.name}`,
     closeHref: `/events/${head.perf.id}`,
     hold: v.hold,
-    // 데스크톱 직접 선택은 오른쪽 요약 카드에 같은 타이머가 있어 머리에는 보이지 않는다(보드 SCR-010-d hdPick). 자동 배정은 머리에 둔다
+    // 데스크톱 직접 선택은 오른쪽 요약 카드에 같은 타이머가 있어 예매 줄에는 보이지 않는다(보드 SCR-010-d hdPick). 자동 배정은 예매 줄에 둔다
     holdOnDesktop: Boolean(v.auto),
   };
   const links: SummaryLinks = {
@@ -273,7 +273,7 @@ export async function SeatsPreview({ params, searchParams }: Props) {
     ) : null;
 
   return (
-    <AppShell variant="focus" dark={dark} focus={focus} bottomBar={bottomBar}>
+    <AppShell dark={dark} booking={booking} bottomBar={bottomBar}>
       <main className="page-main" id="main" tabIndex={-1}>
         <div className="col gap-3 pt-3 pb-4 md:gap-3.5 md:px-6 md:pt-4 md:pb-6 lg:mx-auto lg:w-full lg:max-w-[1280px] lg:gap-4 lg:px-8 lg:pt-6 lg:pb-8">
           {v.oneMinute ? (
@@ -355,7 +355,7 @@ export async function SeatsPreview({ params, searchParams }: Props) {
                 </div>
               </section>
 
-              <aside className="hidden lg:sticky lg:top-6 lg:col-span-4 lg:flex lg:flex-col lg:gap-4" aria-label="범례와 선택 요약">
+              <aside className="hidden lg:sticky lg:top-19 lg:col-span-4 lg:flex lg:flex-col lg:gap-4" aria-label="범례와 선택 요약">
                 <LegendCard recent={v.recent} />
                 <SummaryCard view={v} hold={DEMO_HOLD} links={links} />
               </aside>

@@ -1016,7 +1016,7 @@ export function SeatsLive({ eventId }: { eventId: string }) {
 
   return (
     <>
-    <AppShell variant="focus" bottomBar={bottomBar} focus={{ title: head?.title ?? '좌석 선택', subtitle: head?.subtitle ?? '', closeHref: `/events/${encodeURIComponent(eventId)}`, onClose: leaveSeats, hold: holdTimer, holdOnDesktop: false }}>
+    <AppShell bottomBar={bottomBar} booking={{ title: head?.title ?? '좌석 선택', subtitle: head?.subtitle ?? '', closeHref: `/events/${encodeURIComponent(eventId)}`, onClose: leaveSeats, confirmLeave: summaryPhase !== 'selecting', hold: holdTimer, holdOnDesktop: false }}>
       <main ref={mainRef} className="page-main" id="main" tabIndex={-1}>
         {gone ? (
           <GoneState kind={phase} {...(phase === 'ended' && staleStart ? { title: staleStart === 'expired' ? '지난 예매 시간이 끝나 대기열로 다시 안내합니다' : '대기열로 안내합니다' } : {})} />

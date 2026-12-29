@@ -56,9 +56,8 @@ export async function QueueVerifyPreview({ params, searchParams }: Props) {
 
   return (
     <AppShell
-      variant="focus"
       dark={dark}
-      focus={{ title: production.title, subtitle: `${perf.label} · ${venue.name}`, closeHref: `/events/${perf.id}` }}
+      booking={{ title: production.title, subtitle: `${perf.label} · ${venue.name}`, closeHref: `/events/${perf.id}` }}
     >
       <VerifyFrame>
         <div className="col" style={{ gap: 14 }}>

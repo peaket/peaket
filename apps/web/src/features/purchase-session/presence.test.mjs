@@ -139,7 +139,7 @@ test('프레즌스 ② 이름 없는 401은 토큰을 한 번 갱신해 다시 �
   assert.equal(ended, 1);
 });
 
-test('프레즌스 ③ 좌석·결제 화면은 명시적 닫기에서만 leave를 부르고, 좌석 → 결제 이동·결제창 이동은 이탈로 보내지 않는다', () => {
+test('프레즌스 ③ 좌석·결제 화면은 명시적 닫기와 머리로 나가기에서만 leave를 부르고, 좌석 → 결제 이동·결제창 이동은 이탈로 보내지 않는다', () => {
   const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
   const seats = read('../../_pages/seats/ui/SeatsLive.tsx');
   const checkout = read('../../_pages/checkout/ui/CheckoutLive.tsx');
@@ -153,8 +153,9 @@ test('프레즌스 ③ 좌석·결제 화면은 명시적 닫기에서만 leave�
   assert.match(checkout, /onClose: leaveCheckout/);
   assert.match(checkout, /backHref: seatsHref/);
   assert.match(shell, /onClose\?: \(\) => void \| Promise<void>/);
-  assert.match(shell, /focusClose\(/);
-  assert.match(shell, /disabled=\{focusClosing\}/);
+  // 좌석을 잡았거나 결제하는 중에 머리로 나가려 하면 먼저 묻는다(ADR-0635). 묻고 옮기는 동작은 widgets/app-shell/booking-bar.test.mjs가 본다
+  assert.match(seats, /confirmLeave: summaryPhase !== 'selecting'/);
+  assert.match(checkout, /confirmLeave: phase === 'ready' && !expired/);
   assert.match(runtime, /if \(leaving\) return leaving;/);
 });
 

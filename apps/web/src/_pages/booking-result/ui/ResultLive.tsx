@@ -427,7 +427,7 @@ export function ResultLive({ eventId }: { eventId: string }) {
   }, [value, orderId, eventId]);
 
   return (
-    <AppShell variant="focus" focus={{ title: head?.title ?? '결제 결과', subtitle: head?.subtitle ?? '', closeHref: `/events/${encodeURIComponent(eventId)}`, closeLabel: '닫고 공연 상세로 가기' }}>
+    <AppShell booking={{ title: head?.title ?? '결제 결과', subtitle: head?.subtitle ?? '', closeHref: `/events/${encodeURIComponent(eventId)}`, closeLabel: '닫고 공연 상세로 가기' }}>
       <main className="page-main" id="main" tabIndex={-1}>
         <div className="w-full px-4 pt-6 pb-10 md:px-6 md:pt-8 md:pb-12 lg:px-8">
           <div className="col mx-auto w-full max-w-[560px]" style={{ gap: 20 }}>

@@ -17,9 +17,8 @@ export async function OpenInBrowserPage({ searchParams }: PageProps) {
   const target = resolveTarget(firstParam(sp, 'next'));
   return (
     <AppShell
-      variant="focus"
       dark={dark}
-      focus={{ title: target.title, subtitle: target.subtitle, closeHref: target.closeHref, closeLabel: target.closeLabel }}
+      booking={{ title: target.title, subtitle: target.subtitle, closeHref: target.closeHref, closeLabel: target.closeLabel }}
     >
       <main className="page-main px-4 pt-6 pb-10 md:px-6 md:py-12 lg:px-8 lg:pt-14 lg:pb-20" id="main" tabIndex={-1}>
         <OpenInBrowserCard key={state ?? 'auto'} state={state} href={target.href} />

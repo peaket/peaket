@@ -24,7 +24,7 @@ const classesOf = (part) =>
       .flatMap((sel) => (/^\s*(?:[a-z]+)?((?:\.[a-zA-Z][\w-]*)+)/.exec(sel)?.[1] ?? '').split('.').filter(Boolean)),
   );
 /** 공용 kit·ds에도 규칙이 있는 이름(.btn·.badge 등)은 나눈 것이 아니다 */
-const shared = new Set([...`${read('packages/ds/src/styles/kit.css')}${read('packages/ds/src/styles/ds.css')}`.replace(/url\("[^"]*"\)|\/\*[\s\S]*?\*\//g, ' ').matchAll(/\.([a-zA-Z][\w-]*)/g)].map((m) => m[1]).filter((c) => !/^(wh|fh|ps|cs|ss)(-|$)/.test(c)));
+const shared = new Set([...`${read('packages/ds/src/styles/kit.css')}${read('packages/ds/src/styles/ds.css')}`.replace(/url\("[^"]*"\)|\/\*[\s\S]*?\*\//g, ' ').matchAll(/\.([a-zA-Z][\w-]*)/g)].map((m) => m[1]).filter((c) => !/^(wh|ps|cs|ss)(-|$)/.test(c)));
 const sources = (dir) =>
   readdirSync(join(root, dir)).flatMap((n) => {
     const p = `${dir}/${n}`;
@@ -35,13 +35,14 @@ const sources = (dir) =>
 test('index.css는 나눈 넷을 모두, 앱 판은 자기 몫 하나를 kit 뒤·ds 앞에 싣는다', () => {
   const imports = (f) => [...read(`packages/ds/src/styles/${f}.css`).matchAll(/^@import "([^"]+)";/gm)].map((m) => m[1]);
   const all = imports('index');
-  assert.deepEqual(all.slice(-6), ['./kit.css', ...PARTS.map((p) => `./kit-${p}.css`), './ds.css']);
-  for (const p of PARTS) assert.deepEqual(imports(p), [...all.slice(0, -5), `./kit-${p}.css`, './ds.css'], p);
+  assert.deepEqual(all.slice(-7), ['./kit.css', ...PARTS.map((p) => `./kit-${p}.css`), './booking-bar.css', './ds.css']);
+  // 예매 줄은 소비자 웹에만 있다(ADR-0635)
+  for (const p of PARTS) assert.deepEqual(imports(p), [...all.slice(0, -6), `./kit-${p}.css`, ...(p === 'web' ? ['./booking-bar.css'] : []), './ds.css'], p);
 });
 
 test('앱은 싣지 않은 몫의 클래스를 쓰지 않는다(가져온 ds 부품까지)', () => {
   let looked = 0;
-  for (const [p, some] of Object.entries({ web: ['wh', 'fh', 'prov', 'btn-kakao'], partner: ['ps', 'ps-top'], console: ['cs', 'cs-nav'], scanner: ['ss', 'scan-result', 'viewfinder'] }))
+  for (const [p, some] of Object.entries({ web: ['wh', 'prov', 'btn-kakao'], partner: ['ps', 'ps-top'], console: ['cs', 'cs-nav'], scanner: ['ss', 'scan-result', 'viewfinder'] }))
     for (const c of some) assert.ok(classesOf(p).has(c), `${p} 몫에 ${c}가 없다`);
   for (const [app, [css, dirs]] of Object.entries(APPS)) {
     const mine = /@import "@peaket\/ds\/(\w+)\.css"/.exec(read(css))?.[1];

@@ -1,5 +1,5 @@
 'use client';
-// 소비자 웹 셸 감싸개: ds WebShell(CMP-065 web-default·web-focus·web-staff·로고만)에 Next.js Link·라우터, 로그인 상태,
+// 소비자 웹 셸 감싸개: ds WebShell(CMP-065 web-default·web-staff·로고만)에 Next.js Link·라우터, 로그인 상태,
 // 장르 목록, 자동완성 출처·최근 검색어(search-source, HOT-313), 토스트를 넣는다. 서버 페이지는 직렬화되는 값(문자열·불리언·객체·ReactNode)만 넘긴다.
 // 로그인 상태(ADR-0202 결정 2, HOT-321): guest·user를 넘기지 않으면 화면 스크립트가 팬 계정 요약(GET /v1/identity/me)을 받아 고른다.
 // 받기 전에는 머리의 계정 자리가 빈자리다. guest(로그인 화면처럼 늘 로그인 전 모양)와 user(아직 데이터에 잇지 않은 화면의 목업)는 그대로 따른다.
@@ -15,7 +15,7 @@ import {
   WebShellOfflineBanner,
   type WebNavKey,
   type WebSearchPopup,
-  type WebShellFocusInfo,
+  type WebShellBookingInfo,
   type WebShellNotifications,
   type WebShellOverlay,
   type WebShellStaffInfo,
@@ -64,8 +64,8 @@ const sessionWiring = () => import('./model/session-wiring');
 export const enableWebPush = (toast?: (message: string, icon?: string) => void) => sessionWiring().then((m) => m.enable(toast));
 
 export interface AppShellProps {
-  /** default 일반 · focus 예매 흐름 · staff 현장 스태프 · minimal 로고만(잠깐 거쳐 가는 화면) */
-  variant?: 'default' | 'focus' | 'staff' | 'minimal';
+  /** default 일반 · staff 현장 스태프 · minimal 로고만(잠깐 거쳐 가는 화면) */
+  variant?: 'default' | 'staff' | 'minimal';
   /** ?theme=dark */
   dark?: boolean;
   /** 늘 로그인 전 모양(로그인 화면, 상태 미리보기 '비로그인' 등) */
@@ -75,7 +75,8 @@ export interface AppShellProps {
   current?: WebNavKey | null;
   /** 위쪽 오프라인 띠(띠의 id는 'off-msg') */
   offline?: { lastSync: string } | null;
-  focus?: WebShellFocusInfo;
+  /** 예매 흐름이면 준다: 머리 아래에 예매 줄을 두고 바닥글을 뺀다(ADR-0635) */
+  booking?: WebShellBookingInfo;
   staff?: WebShellStaffInfo;
   /** 머리 검색창의 처음 모양 */
   search?: AppShellSearch;
@@ -94,7 +95,7 @@ export function AppShell({
   user,
   current = null,
   offline = null,
-  focus,
+  booking,
   staff,
   search,
   footer,
@@ -182,7 +183,7 @@ export function AppShell({
           queryFromUrl: search?.queryFromUrl,
         }}
         onSearchCancel={search?.barOpen ? backOrHome : undefined}
-        focus={focus}
+        booking={booking}
         staff={staff}
         footer={footer}
         banner={offline ? <WebShellOfflineBanner lastSync={offline.lastSync} /> : null}

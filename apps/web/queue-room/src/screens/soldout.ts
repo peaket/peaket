@@ -4,7 +4,7 @@ import { links } from '../config';
 import type { EventCtx, LiveCtx } from '../ctx';
 import type { CancelAlertResult } from '../live/cancel-alert.ts';
 import { append, h, ic } from '../dom';
-import { focusHeader } from './shell';
+import { bookingHeader } from './shell';
 
 export function soldOutScreen(c: EventCtx): HTMLElement[] {
   const st = c.state.name;
@@ -65,7 +65,7 @@ export function soldOutScreen(c: EventCtx): HTMLElement[] {
   );
 
   const toast = failed ? h('div', { class: 'toast q-toast', role: 'status' }, ic('alert-circle'), '알림을 신청하지 못했습니다') : null;
-  return [focusHeader(c, '닫고 공연 상세로 가기'), main, toast].filter((x): x is HTMLElement => x !== null);
+  return [...bookingHeader(c, '닫고 공연 상세로 가기'), main, toast].filter((x): x is HTMLElement => x !== null);
 }
 
 /**
@@ -194,5 +194,5 @@ export function liveSoldOutScreen(c: LiveCtx): HTMLElement[] {
     ));
   }
   frame.append(h('a', { class: 'link-more q-self-center', href: links.shop() }, ic('bag'), '공식 굿즈 스토어', ic('chevron-right')));
-  return [focusHeader(c, '닫고 공연 상세로 가기'), main, toast];
+  return [...bookingHeader(c, '닫고 공연 상세로 가기'), main, toast];
 }

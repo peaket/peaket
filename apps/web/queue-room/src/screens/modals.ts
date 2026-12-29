@@ -5,7 +5,9 @@ import type { AlertApi, AlertResult, ModalKey, PrefApi } from '../ctx';
 import { defaultPreference } from '../live/preference.ts';
 import { prefEditor } from './preference';
 import { cx, h, ic, type Child } from '../dom';
-import { ACCOUNT, type EventFixture, type Ordering } from '../fixtures';
+import type { AccountDisplay } from '../live/account.ts';
+import { mainNav, myPages } from './shell';
+import { type EventFixture, type Ordering } from '../fixtures';
 import type { ModalBuild, ModalCtx } from '../ui/modal';
 
 /** 시트·대화상자 겉모양. 제목 id로 이름을 잇는다 */
@@ -98,6 +100,8 @@ export interface ModalDeps {
   cancelTo: string;
   /** 다른 기기 참가: 이 기기에서 다시 참가를 고른 뒤(시연은 참가 확인 중으로) */
   onRejoin?: () => void;
+  /** 메뉴 시트에 보일 로그인한 팬. 시트를 열 때 읽는다(계정 요약이 늦게 올 수 있다). 모르면 null */
+  account(): AccountDisplay | null;
   /** 메뉴 시트에서 로그아웃을 고르면 로그아웃 확인으로 바꾼다 */
   openLogout?: () => void;
   /** 희망 조건(자동 배정 공연, ADR-0212). 있으면 'pref' 시트가 실제 값을 고치고 저장한 뒤 onSaved를 부른다 */
@@ -243,8 +247,9 @@ export function modalBuild(key: ModalKey, d: ModalDeps): ModalBuild {
         );
       };
     case 'menu':
-      // 일반 셸 메뉴 시트(d5 §3.1 sm 메뉴 시트, 로그인 뒤). 보드가 없어 d5 그림의 항목만 옮겼다
+      // 메뉴 시트(d5 §3.1 sm 메뉴 시트). 소비자 웹의 MenuSheet와 같은 묶음이다
       return (m) => {
+        const acct = d.account();
         const item = (href: string, text: string): HTMLElement =>
           h('li', null, h('a', { class: 'q-menu-link', href }, h('span', { class: 'grow' }, text), ic('chevron-right', 'muted')));
         return box(m, 'mn-t', { wideClass: 'q-dlg-480' },
@@ -252,20 +257,9 @@ export function modalBuild(key: ModalKey, d: ModalDeps): ModalBuild {
             title(m, 'mn-t', '메뉴'),
             h('button', { class: 'icon-btn', type: 'button', 'aria-label': '메뉴 닫기', onclick: m.close }, ic('close')),
           ),
-          h('div', { class: 'row q-g10' },
-            h('span', { class: 'avatar' }, ACCOUNT.initial),
-            h('span', { class: 't-md fw-b' }, ACCOUNT.name),
-            h('span', { class: 'badge badge-success' }, '본인확인 완료'),
-          ),
-          h('nav', { 'aria-label': '주 메뉴' },
-            h('ul', { class: 'col' },
-              item(links.tickets(), '마이 티켓'),
-              item(links.orders(), '예매·주문 내역'),
-              item(links.likes(), '관심 공연·알림'),
-              item(links.settings(), '계정 설정'),
-              item(links.help(), '고객센터'),
-            ),
-          ),
+          acct && h('div', { class: 'row q-g10' }, h('span', { class: 'avatar' }, acct.initial), h('span', { class: 't-md fw-b' }, acct.name)),
+          h('nav', { 'aria-label': '주 메뉴' }, h('ul', { class: 'col' }, mainNav().map(([label, href]) => item(href, label)), item(links.search(), '전체 장르'))),
+          h('nav', { 'aria-label': '내 메뉴' }, h('ul', { class: 'col' }, myPages().map(([label, href]) => item(href, label)))),
           h('button', { class: 'btn btn-outline btn-block', type: 'button', 'aria-haspopup': 'dialog', onclick: () => d.openLogout?.() }, '로그아웃'),
         );
       };

@@ -830,8 +830,9 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
       await s.settle();
     },
     /** 사람이 누른 것처럼 부모까지 올려 보낸다. disabled면 브라우저처럼 아무 일도 없다. 링크를 눌러 막히지 않았으면 그 주소를 돌려준다 */
-    async click(node) {
-      const event = clickEvent(node);
+    /** init으로 누를 때의 키를 준다(예: 새 탭으로 여는 { ctrlKey: true }) */
+    async click(node, init = {}) {
+      const event = Object.assign(clickEvent(node), init);
       win.fire('pointerdown', event);
       doc.fire('pointerdown', event);
       const focusable = node.closest('button,a[href],input,textarea,select');

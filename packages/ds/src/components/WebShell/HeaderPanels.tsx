@@ -9,15 +9,13 @@ import type { WebShellGenre, WebShellHrefs, WebShellNotifications, WebShellUser 
 
 export interface AccountMenuProps {
   user: WebShellUser;
-  /** 메뉴에 둘 화면들의 주소. 없으면 로그아웃만 둔다(집중 셸) */
-  hrefs?: WebShellHrefs;
+  /** 메뉴에 둘 화면들의 주소 */
+  hrefs: WebShellHrefs;
   /** 메뉴 조각을 받지 못했을 때 갈 곳 */
   settingsHref: string;
   onNavigate: (href: string) => void;
   onLogout: () => void;
   defaultOpen: boolean;
-  trigger: "acct" | "icon";
-  label?: string;
 }
 
 interface AccountItem {
@@ -37,17 +35,15 @@ function accountItems(h: WebShellHrefs): AccountItem[] {
   ];
 }
 
-/** 계정 메뉴(lg 머리·집중 셸). 버튼은 aria-haspopup="menu", 항목은 role="menuitem"(↑↓·Home·End·Esc) */
+/** 계정 메뉴(lg 머리). 버튼은 aria-haspopup="menu", 항목은 role="menuitem"(↑↓·Home·End·Esc) */
 export function AccountMenu({
   user,
   hrefs,
   onNavigate,
   onLogout,
   defaultOpen,
-  trigger,
-  label,
 }: AccountMenuProps) {
-  const items = hrefs ? accountItems(hrefs) : [];
+  const items = accountItems(hrefs);
   const [open, setOpen] = useState(defaultOpen);
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -70,40 +66,24 @@ export function AccountMenu({
     else if (e.key === "Tab") setOpen(false);
   }
 
-  const name = label ?? `계정 메뉴 ${user.name}`;
+  const name = `계정 메뉴 ${user.name}`;
   return (
     <div className="relative">
-      {trigger === "acct" ? (
-        <button
-          ref={btnRef}
-          className="acct"
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-controls={open ? menuId : undefined}
-          aria-label={label}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <span className="avatar" aria-hidden="true">{avatar}</span>
-          {user.name}
-          {/* 이름은 보이는 글(사용자 이름)에서 나오고, 무엇을 여는지는 화면 낭독기만 읽는다(WCAG 2.5.3) */}
-          {label ? null : <span className="sr-only"> 계정 메뉴</span>}
-          <i className="ic ic-chevron-down" aria-hidden="true" />
-        </button>
-      ) : (
-        <button
-          ref={btnRef}
-          className="icon-btn"
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-controls={open ? menuId : undefined}
-          aria-label={label ?? "계정 메뉴(로그아웃)"}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <i className="ic ic-user" aria-hidden="true" />
-        </button>
-      )}
+      <button
+        ref={btnRef}
+        className="acct"
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="avatar" aria-hidden="true">{avatar}</span>
+        {user.name}
+        {/* 이름은 보이는 글(사용자 이름)에서 나오고, 무엇을 여는지는 화면 낭독기만 읽는다(WCAG 2.5.3) */}
+        <span className="sr-only"> 계정 메뉴</span>
+        <i className="ic ic-chevron-down" aria-hidden="true" />
+      </button>
       {open && (
         <div ref={menuRef} id={menuId} role="menu" aria-label={name} className="menu absolute right-0 top-[calc(100%+6px)] z-40" onKeyDown={onMenuKey}>
           <div className="row" role="none" style={{ gap: 10, padding: "8px 10px 10px" }}>
@@ -129,7 +109,7 @@ export function AccountMenu({
               {it.label}
             </button>
           ))}
-          {items.length > 0 && <div className="menu-sep" role="separator" />}
+          <div className="menu-sep" role="separator" />
           <button
             className="menu-item"
             type="button"

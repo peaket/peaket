@@ -82,7 +82,7 @@ export function CheckoutReturnLive() {
   const checkoutHref = eventId ? `/booking/${encodeURIComponent(eventId)}/checkout` : '/';
   const card = { retryHref: checkoutHref, appealHref: '/my/appeals' };
   return (
-    <AppShell variant="focus" focus={{ title: '결제', subtitle: '', closeHref: eventId ? `/events/${encodeURIComponent(eventId)}` : '/' }}>
+    <AppShell booking={{ title: '결제', subtitle: '', closeHref: eventId ? `/events/${encodeURIComponent(eventId)}` : '/' }}>
       <main className="page-main" id="main" tabIndex={-1}>
         <div className="w-full px-4 pt-5 pb-8 md:px-6 md:pt-6 md:pb-10 lg:px-8 lg:pt-8 lg:pb-12">
           {/* 상태가 바뀌면 낭독되게 자리를 미리 둔다(카드와 함께 새로 끼우면 읽히지 않을 수 있다) */}

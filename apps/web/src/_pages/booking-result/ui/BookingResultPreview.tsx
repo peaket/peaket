@@ -53,7 +53,7 @@ export async function BookingResultPreview({ params, searchParams }: Props) {
     : { title: d.production.title, subtitle: `${d.perf.label} · ${d.venue.name}`, closeHref: `/events/${d.perf.id}` };
 
   return (
-    <AppShell variant="focus" dark={dark} focus={{ ...head, closeLabel: '닫고 공연 상세로 가기' }}>
+    <AppShell dark={dark} booking={{ ...head, closeLabel: '닫고 공연 상세로 가기' }}>
       <main className="page-main" id="main" tabIndex={-1}>
         <div className="w-full px-4 pt-6 pb-10 md:px-6 md:pt-8 md:pb-12 lg:px-8">
           <div className="col mx-auto w-full max-w-[560px]" style={{ gap: 20 }}>

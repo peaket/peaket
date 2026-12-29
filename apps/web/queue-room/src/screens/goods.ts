@@ -1,10 +1,10 @@
 // SCR-015의 인기 MD 대기열(/shop/[productId]/queue). 캔버스 SCR-015-m 보드의 '인기 MD 대기열' 상태를 옮겼다(d5 §5.15).
-// 보드는 휴대폰 하나뿐이라 태블릿·데스크톱은 같은 열을 가운데 480px로 모은다(추천안). 셸은 보드대로 일반 셸 머리·바닥글이다.
+// 보드는 휴대폰 하나뿐이라 태블릿·데스크톱은 같은 열을 가운데 480px로 모은다(추천안). 머리와 바닥글은 소비자 웹과 같다(ADR-0635).
 import { links } from '../config';
 import type { GoodsCtx } from '../ctx';
 import { h, ic, setVars } from '../dom';
 import { aheadCount, etaText, fmt, progressPercent, queueSentence } from '../queue-math';
-import { defaultFooter, defaultHeader } from './shell';
+import { defaultFooter, siteHeader } from './shell';
 
 export function goodsQueueScreen(c: GoodsCtx): HTMLElement[] {
   const p = c.product;
@@ -47,5 +47,5 @@ export function goodsQueueScreen(c: GoodsCtx): HTMLElement[] {
       cancel,
     ),
   );
-  return [defaultHeader(c), main, defaultFooter()];
+  return [siteHeader(c), main, defaultFooter()];
 }

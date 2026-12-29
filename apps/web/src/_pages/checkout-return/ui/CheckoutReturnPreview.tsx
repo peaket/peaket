@@ -36,14 +36,13 @@ export async function CheckoutReturnPreview({ params, searchParams }: Props) {
 
   return (
     <AppShell
-      variant="focus"
       dark={dark}
-      focus={{
+      booking={{
         title: production.title,
         subtitle: `${perf.label} · ${venue.name}`,
         closeHref: `/events/${perf.id}`,
         hold: { text: hold.text, ariaLabel: hold.aria },
-        // 데스크톱 머리에는 홀드 타이머가 없다(보드 SCR-011-d)
+        // 데스크톱 예매 줄에는 홀드 타이머가 없다(보드 SCR-011-d)
         holdOnDesktop: false,
       }}
     >

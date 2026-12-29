@@ -26,10 +26,6 @@
 .wh-nav a[aria-current]{color:var(--link)}
 .wh-search{flex:1;max-width:440px;height:40px}
 .wh-actions{display:flex;align-items:center;gap:4px;margin-left:auto}
-.fh{display:flex;align-items:center;gap:6px;height:56px;padding:0 8px 0 4px;background:var(--surface);border-bottom:1px solid var(--border);flex:none}
-.fh-title{flex:1;min-width:0;display:flex;flex-direction:column}
-.fh-title strong{font-size:15px;line-height:20px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fh-title span{font-size:12px;line-height:16px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sh{display:flex;align-items:center;gap:8px;height:56px;padding:0 12px 0 16px;background:var(--surface);border-bottom:1px solid var(--border);flex:none}
 .wf{display:flex;flex-direction:column;gap:14px;background:var(--surface-muted);padding:28px 16px 40px;font-size:12px;line-height:18px;color:var(--text-muted);border-top:1px solid var(--border)}
 .wf a{color:var(--text);font-weight:700}

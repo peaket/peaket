@@ -14,6 +14,7 @@
     "./console.css": "./src/styles/console.css",
     "./scanner.css": "./src/styles/scanner.css",
     "./queue-room.css": "./src/styles/queue-room.css",
+    "./booking-bar.css": "./src/styles/booking-bar.css",
     "./queue-room-screens.css": "./src/styles/queue-room-screens.css",
     "./tokens": "./src/gen/tokens.ts",
     "./icons": "./src/icons/index.tsx",

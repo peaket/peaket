@@ -393,15 +393,15 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
 
   const shell = (children: React.ReactNode, bottomBar?: React.ReactNode) => (
     <AppShell
-      variant="focus"
       bottomBar={bottomBar ?? null}
-      focus={{
+      booking={{
         title: event?.title ?? '주문·결제',
         subtitle: event?.line ?? '',
         backHref: seatsHref,
         backLabel: '좌석 선택으로 돌아가기',
         closeHref: eventHref,
         onClose: leaveCheckout,
+        confirmLeave: phase === 'ready' && !expired,
         hold: phase !== 'ready' ? null : expired ? { text: '만료', ariaLabel: '홀드 시간 끝남', tone: 'expired' } : clock ? { text: clock.text.replace('홀드 ', ''), ariaLabel: clock.ariaLabel, tone: clock.tone } : null,
         holdOnDesktop: false,
       }}

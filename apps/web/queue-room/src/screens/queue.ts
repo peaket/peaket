@@ -10,7 +10,7 @@ import { announceEveryMinute, countdown } from '../ui/timers';
 import { rollDigits } from '../ui/roll.ts';
 import { steadyNow } from '../live/steady.ts';
 import { clock } from '../queue-math';
-import { focusHeader, offlineStrip } from './shell';
+import { bookingHeader, offlineStrip } from './shell';
 import { prefSummary } from './preference';
 import { defaultPreference } from '../live/preference.ts';
 
@@ -128,7 +128,7 @@ export function queueScreen(c: LiveCtx): HTMLElement[] {
   if (st === 'duplicate') frame.append(statePage('', 'device', '이미 다른 기기나 탭의 대기표로 입장했습니다', '처음 입장한 곳에서 계속하세요', null));
 
   const offline = st === 'offline' ? offlineStrip(v.lastSyncAt !== undefined ? `인터넷 연결이 없습니다 · 마지막 동기화 ${hhmm(v.lastSyncAt)}` : '인터넷 연결이 없습니다') : null;
-  return [offline, focusHeader(c), main].filter((x): x is HTMLElement => x !== null);
+  return [offline, ...bookingHeader(c), main].filter((x): x is HTMLElement => x !== null);
 }
 
 function restrictedLink(v: QueueView, eventId: string): HTMLElement {

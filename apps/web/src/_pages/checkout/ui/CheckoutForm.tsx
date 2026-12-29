@@ -205,7 +205,7 @@ export function CheckoutForm({ data, payPanel, top, buyer, lockNote, payment }: 
         </div>
 
         {/* 데스크톱 오른쪽 고정 주문 요약(①⑦ + 결제 버튼) */}
-        <aside className="hidden lg:sticky lg:top-6 lg:col-span-4 lg:block" aria-label="주문 요약">
+        <aside className="hidden lg:sticky lg:top-19 lg:col-span-4 lg:block" aria-label="주문 요약">
           <section className="card pad-lg col" style={{ gap: 14 }} aria-labelledby="co-sum-h2">
             <div className="row between">
               <h2 className="t-md fw-b" id="co-sum-h2">

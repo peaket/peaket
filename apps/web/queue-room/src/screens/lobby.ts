@@ -11,7 +11,7 @@ import { cx, h, ic } from '../dom';
 import { clock } from '../queue-math';
 import { countdown, milestoneAnnouncer } from '../ui/timers';
 import { steadyNow } from '../live/steady.ts';
-import { focusHeader, offlineStrip } from './shell';
+import { bookingHeader, offlineStrip } from './shell';
 import { prefEditor } from './preference';
 import { defaultPreference } from '../live/preference.ts';
 import { hiddenLinkHref } from '../live/hidden-link.ts';
@@ -47,7 +47,7 @@ export function lobbyScreen(c: LiveCtx): HTMLElement[] {
         h('a', { class: 'btn btn-outline btn-lg btn-block q-mt8 q-cta', href: links.event(ev.id) }, '공연 상세', ic('chevron-right')),
       ),
     );
-    return [focusHeader(c), main];
+    return [...bookingHeader(c), main];
   }
 
   // ① 카운트다운(이정표형 낭독) 또는 오픈 뒤 자리. 참가 전에도 오픈까지의 시간은 보인다(오픈 시각을 받았을 때)
@@ -192,7 +192,7 @@ export function lobbyScreen(c: LiveCtx): HTMLElement[] {
   const offline = v.offline
     ? offlineStrip(`인터넷 연결이 없습니다${v.lastSyncAt !== undefined ? ` · 마지막 동기화 ${hhmm(v.lastSyncAt)}` : ''} · 카운트다운은 이 기기 시계로 계속합니다`)
     : null;
-  return [offline, focusHeader(c), main].filter((x): x is HTMLElement => x !== null);
+  return [offline, ...bookingHeader(c), main].filter((x): x is HTMLElement => x !== null);
 }
 
 /** ① 오픈까지 카운트다운(CMP-014 large). role="timer"는 바뀔 때마다 읽지 않고, 따로 둔 live 영역이 5분·1분·10초에만 읽는다 */

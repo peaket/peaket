@@ -1,57 +1,72 @@
-// 셸(CMP-065). 대기실은 집중 셸(web-focus)과 같은 모양을 React 없이 그린다(docs/frontend.md §2.7, d5 §3.1).
-// 굿즈 대기(/shop/[productId]/queue)는 캔버스 SCR-015 보드대로 일반 셸(web-default) 머리·바닥글을 쓴다.
+// 셸(CMP-065). 소비자 웹과 같은 머리(web-default)와 예매 줄을 React 없이 그린다(docs/frontend.md §2.7, d5 §3.1, ADR-0635).
+// 로비·대기열·매진·굿즈 대기가 이 머리 하나를 함께 쓴다. 용량 예산을 지키려고 자동완성·장르 창·알림 창·수 배지는 두지 않고 그 화면으로 가는 링크로 둔다.
+// 이름과 차례는 packages/ds의 WebShell과 같게 둔다(test/site-header.test.mjs가 견준다).
 import { links, WEB } from '../config';
-import type { BaseCtx, Ctx, HeaderEvent } from '../ctx';
-import { h, ic } from '../dom';
+import type { BaseCtx, HeaderEvent } from '../ctx';
+import { type Child, h, ic } from '../dom';
 import type { AccountDisplay } from '../live/account.ts';
 import { ACCOUNT } from '../fixtures';
 
-function logoMark(): HTMLElement {
-  return h('i', { class: 'logo-mark', 'aria-hidden': 'true' });
+const SEARCH_LABEL = '공연, 아티스트, 공연장 검색';
+
+/** 주 메뉴. 머리와 메뉴 시트가 같은 목록을 쓴다 */
+export const mainNav = (): readonly (readonly [label: string, href: string])[] => [
+  ['홈', links.home()],
+  ['공연', links.search()],
+  ['오픈 예정', links.upcoming()],
+  ['굿즈 스토어', links.shop()],
+];
+
+/** 로그인한 팬의 화면들. 계정 메뉴와 메뉴 시트가 같은 목록을 쓴다 */
+export const myPages = (): readonly (readonly [label: string, href: string])[] => [
+  ['마이 티켓', links.tickets()],
+  ['예매·주문 내역', links.orders()],
+  ['관심 공연·알림', links.likes()],
+  ['알림함', links.notifications()],
+  ['계정 설정', links.settings()],
+  ['고객센터', links.help()],
+];
+
+type HeaderCtx = BaseCtx & { account?: AccountDisplay | null };
+
+function logo(): HTMLElement {
+  return h('a', { class: 'logo', href: links.home(), 'aria-label': 'PEAKET 홈' }, h('i', { class: 'logo-mark', 'aria-hidden': 'true' }), 'PEAKET');
+}
+
+function iconLink(name: string, label: string, href: string, extra = ''): HTMLElement {
+  return h('a', { class: `icon-btn${extra}`, href, 'aria-label': label }, ic(name));
 }
 
 /** 계정 버튼과 아바타를 계정 요약 값(또는 이름 없는 기본값)으로 칠한다 */
-function paintAccount(avatar: HTMLElement, name: HTMLElement, hint: HTMLElement, acct: AccountDisplay | null): void {
+function paintAccount(avatar: HTMLElement, name: HTMLElement, acct: AccountDisplay | null): void {
   avatar.replaceChildren(acct ? acct.initial : ic('user'));
   name.textContent = acct ? acct.name : '계정';
-  hint.textContent = acct ? ' 계정 메뉴(로그아웃)' : ' 메뉴(로그아웃)';
 }
 
 /** 계정 요약이 늦게 왔을 때 머리만 그 자리에서 바꾼다(화면 전체를 다시 그리면 초점이 흔들린다) */
 export function updateAccount(root: HTMLElement, acct: AccountDisplay | null): void {
-  const toggle = root.querySelector<HTMLElement>('[data-q="account-toggle"]');
-  if (!toggle) return;
-  const avatar = toggle.querySelector<HTMLElement>('[data-q="account-avatar"]');
-  const name = toggle.querySelector<HTMLElement>('[data-q="account-name"]');
-  const hint = toggle.querySelector<HTMLElement>('[data-q="account-hint"]');
-  if (avatar && name && hint) paintAccount(avatar, name, hint, acct);
+  const site = root.querySelector<HTMLElement>('[data-q="site-header"]');
+  const avatar = site?.querySelector<HTMLElement>('[data-q="account-avatar"]');
+  const name = site?.querySelector<HTMLElement>('[data-q="account-name"]');
+  if (!site || !avatar || !name) return;
+  site.classList.toggle('q-guest', !acct);
+  paintAccount(avatar, name, acct);
 }
 
-/** 계정 메뉴. 휴대폰·태블릿은 아이콘 버튼이 로그아웃 확인을 바로 열고, 데스크톱(lg)은 이름 버튼이 작은 메뉴를 연다(보드 SCR-007·008-d) */
-function accountControls(c: BaseCtx & { account?: AccountDisplay | null }): HTMLElement {
-  // 퍼블리싱 화면(?state=)은 목업 이름을, 데이터 연결 화면은 계정 요약의 닉네임을 보인다(받기 전·실패면 '계정', ADR-0481)
-  const acct = 'state' in c ? ACCOUNT : (c.account ?? null);
-  const small = h('button', {
-    class: 'icon-btn q-lt-lg',
-    type: 'button',
-    'aria-label': '계정 메뉴(로그아웃)',
-    'aria-haspopup': 'dialog',
-    onclick: () => c.open('logout', small),
-  }, ic('user'));
-
+/** 데스크톱 계정 메뉴 */
+function accountMenu(c: BaseCtx, acct: AccountDisplay | null): HTMLElement {
   const menu = h('div', { class: 'menu q-acct-menu', role: 'menu', 'aria-label': '계정 메뉴', hidden: true });
-  // 버튼의 접근 이름은 보이는 이름과 숨긴 글(account-hint)이다. 보이는 이름으로 시작해야 음성 명령으로 누를 수 있다(WCAG 2.5.3, 팬 웹 셸과 같다)
+  // 버튼의 접근 이름은 보이는 이름과 숨긴 글이다. 보이는 이름으로 시작해야 음성 명령으로 누를 수 있다(WCAG 2.5.3)
   const avatar = h('span', { class: 'avatar', 'data-q': 'account-avatar', 'aria-hidden': 'true' });
   const name = h('span', { 'data-q': 'account-name' });
-  const hint = h('span', { class: 'sr-only', 'data-q': 'account-hint' });
   const toggle = h('button', {
     class: 'acct',
     type: 'button',
     'aria-haspopup': 'menu',
     'aria-expanded': 'false',
     'data-q': 'account-toggle',
-  }, avatar, name, hint, ic('chevron-down'));
-  paintAccount(avatar, name, hint, acct);
+  }, avatar, name, h('span', { class: 'sr-only' }, ' 메뉴'), ic('chevron-down'));
+  paintAccount(avatar, name, acct);
   const hide = (focusToggle: boolean): void => {
     menu.hidden = true;
     toggle.setAttribute('aria-expanded', 'false');
@@ -61,56 +76,46 @@ function accountControls(c: BaseCtx & { account?: AccountDisplay | null }): HTML
   const outside = (e: Event): void => {
     if (!wrap.contains(e.target as Node)) hide(false);
   };
-  const item = h('button', {
-    class: 'menu-item',
-    type: 'button',
-    role: 'menuitem',
-    'aria-haspopup': 'dialog',
-    onclick: () => {
-      hide(false);
-      c.open('logout', toggle);
-    },
-  }, ic('logout'), '로그아웃');
-  menu.append(item);
+  const items: HTMLElement[] = [
+    ...myPages().map(([label, href]) => h('a', { class: 'menu-item', role: 'menuitem', href }, label)),
+    h('button', {
+      class: 'menu-item',
+      type: 'button',
+      role: 'menuitem',
+      'aria-haspopup': 'dialog',
+      onclick: () => {
+        hide(false);
+        c.open('logout', toggle);
+      },
+    }, '로그아웃'),
+  ];
+  menu.append(...items);
   toggle.addEventListener('click', () => {
     if (!menu.hidden) return hide(false);
     menu.hidden = false;
     toggle.setAttribute('aria-expanded', 'true');
     document.addEventListener('click', outside, true);
-    item.focus();
+    items[0]?.focus();
   });
   menu.addEventListener('keydown', (e) => {
+    const at = items.indexOf(document.activeElement as HTMLElement);
     if (e.key === 'Escape') {
       e.stopPropagation();
       hide(true);
-    }
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+    } else if (e.key === 'Tab') hide(false);
   });
-  const wrap = h('span', { class: 'q-acct q-lg' }, toggle, menu);
+  const wrap = h('span', { class: 'q-acct' }, toggle, menu);
   c.onCleanup(() => document.removeEventListener('click', outside, true));
-  return h('span', { class: 'q-acct-slot' }, small, wrap);
+  return wrap;
 }
 
-/** 집중 셸 머리: ( 닫기 › ) 공연명 · 회차 · 계정 메뉴(로그아웃). lg에서는 로고와 이름 버튼이 더해진다 */
-export function focusHeader(c: BaseCtx & { ev: HeaderEvent; account?: AccountDisplay | null }, closeLabel = '닫고 공연 상세로 가기(대기는 유지됩니다)'): HTMLElement {
-  return h('header', { class: 'fh q-fh' },
-    h('div', { class: 'q-fh-in' },
-      h('a', { class: 'icon-btn', href: links.event(c.ev.id), 'aria-label': closeLabel }, ic('close')),
-      h('span', { class: 'logo logo-sm q-lg' }, logoMark(), 'PEAKET'),
-      h('span', { class: 'vdivider q-lg q-fh-div', 'aria-hidden': 'true' }),
-      h('div', { class: 'fh-title' }, h('strong', null, c.ev.title), h('span', null, c.ev.when)),
-      // 로그아웃은 같은 출처 fetch POST /logout이다(대기실 CSP의 form-action을 바꾸지 않는다, ADR-0208 결정 7)
-      accountControls(c),
-    ),
-  );
-}
-
-/** 오프라인 띠 배너(CMP-017 offline). 머리 위에 붙는다 */
-export function offlineStrip(text: string): HTMLElement {
-  return h('div', { class: 'banner banner-offline banner-strip', role: 'status' }, ic('wifi-off'), h('div', { class: 'banner-body' }, text));
-}
-
-/** 일반 셸 머리(휴대폰 모양: 로고 · 검색 · 마이 티켓 · 메뉴). 굿즈 대기에서만 쓴다 */
-export function defaultHeader(c: Ctx): HTMLElement {
+/** 소비자 웹과 같은 머리. 휴대폰·태블릿 한 줄과 데스크톱 두 줄 가운데 폭에 맞는 하나만 보인다. 알림·찜·마이 티켓은 로그인을 안 뒤에 보인다 */
+export function siteHeader(c: HeaderCtx): HTMLElement {
+  // 퍼블리싱 화면(?state=)은 목업 이름을, 데이터 연결 화면은 계정 요약의 닉네임을 보인다(받기 전·실패면 '계정', ADR-0481)
+  const acct = 'state' in c ? ACCOUNT : (c.account ?? null);
   const menuBtn = h('button', {
     class: 'icon-btn',
     type: 'button',
@@ -118,18 +123,59 @@ export function defaultHeader(c: Ctx): HTMLElement {
     'aria-haspopup': 'dialog',
     onclick: () => c.open('menu', menuBtn),
   }, ic('menu'));
-  return h('header', { class: 'wh q-wh' },
-    h('a', { class: 'logo', href: links.home(), 'aria-label': 'PEAKET 홈' }, logoMark(), 'PEAKET'),
-    h('a', { class: 'icon-btn', href: links.search(), 'aria-label': '검색' }, ic('search')),
-    h('a', { class: 'icon-btn', href: links.tickets(), 'aria-label': '마이 티켓' }, ic('ticket')),
-    menuBtn,
+  const textLink = (icon: string, label: string, href: string, cls: string): HTMLElement => h('a', { class: `btn btn-ghost ${cls}`, href }, ic(icon), label);
+  return h('div', { class: acct ? 'q-site' : 'q-site q-guest', 'data-q': 'site-header' },
+    h('header', { class: 'wh q-lt-lg' },
+      logo(),
+      iconLink('search', '검색', links.search()),
+      iconLink('cart', '장바구니', links.cart()),
+      iconLink('bell', '알림', links.notifications(), ' q-member'),
+      iconLink('ticket', '마이 티켓', links.tickets(), ' q-member q-narrow-off'),
+      menuBtn,
+    ),
+    h('header', { class: 'wh wh-lg q-lg' },
+      h('div', { class: 'wh-inner q-site-top' },
+        logo(),
+        h('a', { class: 'input-group input-group-sm q-site-search', href: links.search() }, ic('search'), h('span', { class: 'muted' }, SEARCH_LABEL)),
+        h('div', { class: 'wh-actions' },
+          iconLink('cart', '장바구니', links.cart()),
+          iconLink('bell', '알림', links.notifications(), ' q-member'),
+          textLink('heart', '찜', links.likes(), 'q-member'),
+          textLink('ticket', '마이 티켓', links.tickets(), 'q-member'),
+          accountMenu(c, acct),
+        ),
+      ),
+      h('div', { class: 'wh-inner q-site-nav' },
+        textLink('menu', '전체 장르', links.search(), 'btn-sm q-site-genres'),
+        h('span', { class: 'vdivider', 'aria-hidden': 'true' }),
+        h('nav', { class: 'wh-nav', 'aria-label': '주 메뉴' }, mainNav().map(([label, href]): Child => h('a', { href }, label))),
+      ),
+    ),
   );
+}
+
+/** 예매 흐름의 머리: 소비자 웹과 같은 머리와 그 아래 예매 줄(공연명 · 회차 · 닫기). 닫아도 대기는 취소하지 않는다(POL-007) */
+export function bookingHeader(c: HeaderCtx & { ev: HeaderEvent }, closeLabel = '닫고 공연 상세로 가기(대기는 유지됩니다)'): HTMLElement[] {
+  return [
+    siteHeader(c),
+    h('section', { class: 'booking-bar', 'aria-label': '예매 정보' },
+      h('div', { class: 'booking-bar-in' },
+        h('div', { class: 'booking-bar-title' }, h('strong', null, c.ev.title), h('span', null, c.ev.when)),
+        iconLink('close', closeLabel, links.event(c.ev.id)),
+      ),
+    ),
+  ];
+}
+
+/** 오프라인 띠 배너(CMP-017 offline). 머리 위에 붙는다 */
+export function offlineStrip(text: string): HTMLElement {
+  return h('div', { class: 'banner banner-offline banner-strip', role: 'status' }, ic('wifi-off'), h('div', { class: 'banner-body' }, text));
 }
 
 /** 일반 셸 바닥글(CMP-058 footer). 중개자 고지와 구매안전서비스 줄은 d5 §3.1 문구 그대로 */
 export function defaultFooter(): HTMLElement {
   return h('footer', { class: 'wf' },
-    h('span', { class: 'logo logo-sm' }, logoMark(), 'PEAKET'),
+    h('span', { class: 'logo logo-sm' }, h('i', { class: 'logo-mark', 'aria-hidden': 'true' }), 'PEAKET'),
     h('section', { 'aria-label': '통신판매중개자 고지' },
       h('p', { class: 'wf-notice' }, 'PEAKET은 통신판매중개자로서 공연과 상품 거래의 당사자가 아닙니다. 공연의 개최·변경·취소와 상품의 제공·품질에 따른 책임은 각 판매자에게 있고, 예매·주문 취소와 환불은 PEAKET이 처리합니다. 판매자 정보는 각 공연·상품 상세에 있습니다.'),
     ),

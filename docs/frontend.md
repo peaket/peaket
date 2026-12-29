@@ -52,7 +52,7 @@ RADIO는 서버를 검은 상자로 두라고 한다. 이 문서도 게이트웨
 
 | 앱 | 주 사용자 | 기기 | 규모(설계 목표) | 셸(CMP-065) | 테마 | 인증 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 소비자 웹 | 팬(현장 스태프의 휴대폰 화면 SCR-050·051·061 포함) | 휴대폰 우선, 태블릿, 데스크톱. iOS·iPadOS 16.4 이상(NFR-019) | 동시 대기 100만, T=0 진입 초당 20만, 공연 페이지 초당 30만, 좌석 단계 동시 5,000(architecture §9.1) | web-default, web-focus(대기실·좌석·결제), web-staff | 시스템 따라 | 소셜 로그인 + 휴대폰 본인확인, 팬 쿠키(브라우저가 사이트별로 저장했다가 요청마다 함께 보내는 작은 값) |
+| 소비자 웹 | 팬(현장 스태프의 휴대폰 화면 SCR-050·051·061 포함) | 휴대폰 우선, 태블릿, 데스크톱. iOS·iPadOS 16.4 이상(NFR-019) | 동시 대기 100만, T=0 진입 초당 20만, 공연 페이지 초당 30만, 좌석 단계 동시 5,000(architecture §9.1) | web-default(대기실·좌석·결제는 예매 줄을 더한다, ADR-0635), web-staff | 시스템 따라 | 소셜 로그인 + 휴대폰 본인확인, 팬 쿠키(브라우저가 사이트별로 저장했다가 요청마다 함께 보내는 작은 값) |
 | 파트너 콘솔 | `partner_admin`·`partner_member` | 데스크톱·태블릿, 휴대폰은 보기와 일부 일(docs/design/d5 §3.9) | 운영자 수십 명 [가정] | partner | 시스템 따라 | 비밀번호 + 인증 앱이 시간에 따라 새로 만드는 일회용 코드(TOTP), 파트너 쿠키 |
 | 관제 콘솔 | viewer·operator·commander·`cs_agent`·`cs_lead` | 데스크톱 1280×800 기본, 태블릿·휴대폰(360px부터) | 운영자 10명 동시, 설계 50명(NFR-008) | console | 화면 폭과 상관없이 다크가 처음 값(`/me`의 [화면 테마]로 자동(기기 설정)·다크·라이트, ADR-0384, docs/design/d1 §4, 기술 검토 낮음-104) | 비밀번호 + 인증 앱, 허용 IP·VPN, 운영자 쿠키 |
 | 게이트 스캐너 | `gate_staff`·`gate_lead` | 관리형 Android 휴대폰·태블릿, Chrome 설치형 PWA | 게이트당 분당 60명(NFR-010) | scanner | 라이트 고정 | 기기 키 DPoP(요청마다 기기 안의 키로 서명한 증명, RFC 9449. mTLS는 운영 선택지) + 기기 승인 로그인(RFC 8628) |
@@ -357,7 +357,7 @@ RADIO가 말하는 뷰 층·저장소 층·데이터 접근 층을 앱마다 이
 
 ### 2.7 앱 셸과 탐색
 
-- **셸**: 화면마다 CMP-065의 변형 하나를 쓴다(docs/design/d5 §3). 소비자 웹은 일반·집중·스태프 셸을 쓰고, 대기실 경량 페이지는 집중 셸과 같은 모양을 React 없이 직접 그린다. 대기실도 페이지마다 팬 계정 요약을 한 번 받아 데스크톱 머리의 계정 메뉴에 닉네임과 아바타 첫 글자를 보이고, 받기 전·실패·비로그인이면 이름 없이 '계정'을 보인다(ADR-0481).
+- **셸**: 화면마다 CMP-065의 변형 하나를 쓴다(docs/design/d5 §3). 소비자 웹은 일반·스태프 셸을 쓰고, 예매 흐름은 일반 셸의 머리 아래에 예매 줄을 더한다(ADR-0635). 대기실 경량 페이지는 같은 머리와 예매 줄을 React 없이 직접 그린다. 대기실도 페이지마다 팬 계정 요약을 한 번 받아 데스크톱 머리의 계정 메뉴에 닉네임과 아바타 첫 글자를 보이고, 받기 전·실패·비로그인이면 이름 없이 '계정'을 보인다(ADR-0481).
 - **전체 이동과 클라이언트 이동**: 대기실 경량 페이지 → 좌석 → 결제 → 결과는 전체 이동이다. 그 밖의 소비자 웹 화면 사이는 Next.js 클라이언트 이동이다. 파트너·관제·스캐너는 SPA 이동이다.
   - **권한이 더 필요한 화면은 전체 이동(2026-12-14, ADR-0455)**: 브라우저는 문서를 처음 연 주소의 CSP(어디서 스크립트를 싣고 어디로 양식을 보낼 수 있는지 적은 응답 머리)를 그 문서가 끝날 때까지 쓴다. 그래서 가려는 화면의 변형(§5.14.1 글 상자의 '+' 줄: 사람 확인·본인확인·소셜 로그인)에 처음 연 화면에 없던 것이 하나라도 있으면 문서를 새로 연다(예: 홈 → 공연 상세). 이미 다 있으면 클라이언트 이동 그대로다(예: 공연 상세 → 홈, 공연 상세 → 다른 공연 상세).
   - 판정은 경로 표(`apps/web/src/_app/security/page-headers.ts`)의 변형 목록에서 만든다. 두 루트 레이아웃의 `DocumentNavigation`이 링크 클릭을 먼저 보고 가르고, 링크가 아닌 이동(검색 자동완성, 알림함)은 `openHref`(`apps/web/src/shared/lib/document-navigator.ts`)를 거친다. 변형 있는 화면으로 가는 `router.push`·`replace`를 새로 쓸 때도 `openHref`를 쓴다. 누를 때 다른 일을 먼저 하고 스스로 옮기는 링크는 `data-self-navigate` 속성을 달고 `openHref`로 옮긴다(알림함의 읽음 처리).
@@ -845,7 +845,7 @@ architecture §6.4의 원칙('앱 × 상태 종류'마다 도구 하나)을 그�
   - 마이페이지 > 계정 설정 > 입장 기기(`AdmissionDevicesPanel`)는 목록·현재 기기 등록·활성 전환·삭제(확인 모달)·새 기기 추가 안내를 제공한다. 플랫폼(모바일·태블릿·데스크톱)은 아이콘과 브라우저·OS 이름으로만 표시하고 인증 판정에 쓰지 않는다. 공용 기기 설정(`peaket.admissionDevice.clearOnLogout`)을 켜면 로그아웃 직전 서버 기기 등록과 로컬 키를 함께 해제한다.
   - 기존 티켓별 등록 흐름(`wallet-device-key/enrollment`)은 미리보기·부스 재발급·이전 호환으로 남긴다.
   - **입장 기기 지원 게이트와 Safari 보강(ADR-0497)**: `features/admission-device/support.ts`가 인앱 브라우저와 지원 브라우저 계열(Safari·iOS는 16.4 이상, 목표 밖 Chromium 파생·알 수 없는 UA 차단)을 먼저 거르고, `capability.ts`가 `crypto.subtle` P-256 생성·서명과 IndexedDB 추출 불가 `CryptoKey` 저장·재조회(`__probe__` 임시 레코드, 실제 `browser` 키 유지)를 점검한다. 실패하면 `ensureAdmissionDevice`·`registerCurrentDeviceReplacing`·`activateCurrentDevice`가 키 생성·서버 호출 없이 `{phase:'unsupported', unsupported:{reason, canOpenInApp}}`를 돌려주고, 마이티켓·마이페이지는 `AdmissionDeviceUnsupportedDialog`로 사유·지원 브라우저·기능 제한 범위를 알린다. 인앱은 `/open-in-browser?next=…`(SCR-058) 링크, 그 밖은 주소 복사·닫기다. 목록 조회·다른 기기 삭제·탐색·예매·티켓 조회는 계속 허용한다. 등록 성공 뒤 `navigator.storage.persist()`를 best-effort로 요청하고, Safari의 7일 저장소 정리·홈 화면 앱 분리는 안내 문구로 다룬다. 서버는 UA로 막지 않는다.
-  - **구매 세션 프레즌스(ADR-0496)**: 좌석·결제 화면은 `features/purchase-session/presence.ts`로 서명된 `PUT /v1/events/{eventId}/purchase-session`을 보낸다. 보이면 20초 [가정] 하트비트, 숨김·`pagehide`에는 `keepalive`로 `visible:false`, `pageshow(persisted)`에는 `visible:true`다. 언마운트 정리는 타이머·듣기만 정리하고 숨김 신호를 보내지 않는다. 명시적 닫기는 `WebShellFocusInfo.onClose`가 `DELETE /purchase-session`을 먼저 보낸 뒤 이동하고, 좌석 → 결제·뒤로 가기·결제창 이동은 이탈로 보내지 않는다. 서버 시계의 유예 60초·임대 90초 [가정]와 정리 반복이 최종 세션 종료를 정한다.
+  - **구매 세션 프레즌스(ADR-0496)**: 좌석·결제 화면은 `features/purchase-session/presence.ts`로 서명된 `PUT /v1/events/{eventId}/purchase-session`을 보낸다. 보이면 20초 [가정] 하트비트, 숨김·`pagehide`에는 `keepalive`로 `visible:false`, `pageshow(persisted)`에는 `visible:true`다. 언마운트 정리는 타이머·듣기만 정리하고 숨김 신호를 보내지 않는다. 명시적 닫기와 머리로 나가기(ADR-0635)는 `WebShellBookingInfo.onClose`가 `DELETE /purchase-session`을 먼저 보낸 뒤 이동하고, 좌석 → 결제·뒤로 가기·결제창 이동은 이탈로 보내지 않는다. 서버 시계의 유예 60초·임대 90초 [가정]와 정리 반복이 최종 세션 종료를 정한다.
 - **월렛 목록 세부(감독 결정 2026-11-23, FIX-wallet-tickets)**: 판정 시험은 docs/features/offline-gate.md O-T52이고, 서버 쪽 규칙은 같은 문서 §2 '월렛 목록 서버'다.
   - 받기: 팬 API 주소(`ORIGINS.api`)가 있으면 화면이 열릴 때와 `online` 사건이 올 때 `GET /v1/tickets?limit=100`을 쿠키와 함께 부르고, 응답의 `nextCursor`를 다음 요청에 그대로 실어 null이 될 때까지 받는다(ADR-0081). 사용자가 누르는 수동 동기화 버튼은 두지 않는다(오프라인→온라인 복귀와 화면 열림으로 자동 갱신). 앞 쪽과 같은 커서가 다시 오면 더 부르지 않고 실패로 본다. 401이면 토큰을 한 번 갱신하고 다시 보낸다(§4.1 '401'). 읽기 시간 한도는 §4.1 'api-client 밖의 호출'의 읽기 값이다.
   - 표시 값: 공연명·장소·회차 시작·입장 시작은 회차 공개 요약(`GET /v1/events/{eventId}`, 인증 없음)으로 채운다. 한 번 동기화에서 같은 회차는 한 번만 묻는다. 요약이 404·410·실패면 그 표도 그대로 보이고 공연명 자리에 "공연 정보를 불러오지 못했습니다"를 쓴다. 좌석 이름은 ticket 데이터에 없어 이 판에서는 그리지 않는다.
@@ -1133,7 +1133,7 @@ RADIO의 컴포넌트 API 분류(데이터·이벤트·설정·스타일·렌더
 | `CameraView`(CMP-042) | — | `onFrame(bitmap)`, `onPermission(state)` | `fps: 15`, `facing: "environment"` | — |
 | `Widget`(CMP-035) | `manifest`, `props` | `onOpenDetail` | — | `.Header`·`.Body`·`.Actions`, 오류 경계 |
 | `CommandCard`(CMP-036) | `command`, `state`, `disabledReason`(권한이 모자랄 때 카드에 늘 보이는 이유 글, docs/design/d2 §3.6) | `onRequest`, `onApprove`, `onRevert` | `approval: "one-person" \| "two-person"` | — |
-| `AppShell`(CMP-065) | 세션·셸 상태 | `onLogout` | `variant` 여섯 가지 | 머리·내비·본문 슬롯 |
+| `AppShell`(CMP-065) | 세션·셸 상태 | `onLogout` | `variant` 다섯 가지, `booking`(예매 줄) | 머리·내비·본문 슬롯 |
 
 - 스타일은 모든 컴포넌트가 `className`(Tailwind v4 유틸)과 토큰 변수만 받는다. 원시 색을 코드에 직접 적는 것은 린트가 막는다(docs/design/d2 §1).
 - 표 칸 안의 `\|`는 '또는'이다.
@@ -1160,7 +1160,7 @@ React 런타임만으로도 JS 예산을 넘고, SEED CSS 전체는 CSS 예산�
 
 | 산출물 | 내용 | 크기 목표 |
 | --- | --- | --- |
-| `shell.{ko,en,ja,zh}.html` | 집중 셸 머리, 문구가 들어간 화면 뼈대, CSS·JS 링크(인라인 스크립트·스타일은 없다) | 각 3KB 이하 [가정] |
+| `shell.{ko,en,ja,zh}.html` | 화면 이름, 문구가 들어간 화면 뼈대, CSS·JS 링크(인라인 스크립트·스타일은 없다) | 각 3KB 이하 [가정] |
 | `queue-room.{해시}.js` | 상태표, 폴러, 시계, 저장소, 탭 조정, 대기열 API 부분, 계정 요약 조회(머리), 텔레메트리 lite | gzip 15KB 이하 [가정](예산 50KB) |
 | `queue-room.{해시}.css` | `@peaket/ds`의 토큰 부분집합(색·간격·글자·움직임) + 버튼·진행 막대·배너 몇 개 | gzip 8KB 이하 [가정](예산 10KB) |
 | 사람 확인 위젯 | Cloudflare Turnstile `api.js` | 제3자 것이라 예산 밖이다. 추가 검증 화면과 관리 로그인에서 동의한 뒤에만 늦게 싣는다(ADR-0590) |

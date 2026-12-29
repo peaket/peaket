@@ -1,0 +1,27 @@
+/*
+ * 예매 줄(CMP-065, ADR-0635): 예매 흐름에서 머리 바로 아래에 붙는 한 줄. 스크롤하면 머리는 올라가고 이 줄만 위에 남는다.
+ * 소비자 웹(ds.css)과 React 없이 그리는 대기실(queue-room-screens.css 앞)이 이 파일 하나를 함께 싣는다.
+ * 머리에서 내려오는 창(z-index 20 이상)보다 아래에 둔다.
+ */
+@layer components {
+  .booking-bar { position: sticky; top: 0; z-index: 10; flex: none; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .booking-bar-in { display: flex; align-items: center; gap: 6px; height: 52px; padding: 0 6px 0 16px; }
+  .booking-bar-in > .icon-btn:first-child { margin-left: -12px; }
+  .booking-bar-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .booking-bar-title strong, .booking-bar-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .booking-bar-title strong { font-size: 15px; line-height: 20px; font-weight: 700; }
+  .booking-bar-title span { font-size: 12px; line-height: 16px; color: var(--text-muted); }
+  @media (min-width: 768px) {
+    .booking-bar-in { padding: 0 16px 0 24px; }
+  }
+  @media (min-width: 1280px) {
+    .booking-bar-in { max-width: 1280px; margin: 0 auto; padding: 0 32px; }
+    .booking-bar-in > .icon-btn:last-child { margin-right: -12px; }
+    .booking-bar-title { flex-direction: row; align-items: baseline; gap: 10px; }
+    .booking-bar-title span { font-size: 13px; line-height: 20px; }
+  }
+  /* 400% 확대처럼 화면이 낮으면 붙이지 않는다(WCAG 1.4.10, docs/frontend.md §5.11) */
+  @media (max-height: 320px) {
+    .booking-bar { position: static; }
+  }
+}

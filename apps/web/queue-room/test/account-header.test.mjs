@@ -176,8 +176,13 @@ globalThis.document = {
   hidden: false,
 };
 
-const { focusHeader, updateAccount } = await import('../src/screens/shell.ts');
+const { bookingHeader, siteHeader, updateAccount } = await import('../src/screens/shell.ts');
 const EV = { id: 'e1', title: '시험 공연', when: '12/24(목) 19:00 · 시험 공연장' };
+const header = (extra) => {
+  const root = new FakeElement('div');
+  root.append(...bookingHeader(ctx(extra)));
+  return root;
+};
 const ctx = (extra = {}) => ({ path: '/queue/e1', open: () => undefined, onCleanup: () => undefined, ev: EV, ...extra });
 
 /** aria-label이 없는 버튼의 접근 이름: 낭독에서 뺀 조각을 뺀 글 */
@@ -187,22 +192,21 @@ const accessibleName = (el) => {
 };
 
 test('SCR-008 머리: 계정 요약이 있으면 닉네임·아바타 첫 글자를 보이고, 없으면 이름 없이 계정이다', () => {
-  const member = focusHeader(ctx({ account: { name: '지민', initial: '지' } }));
+  const member = header({ account: { name: '지민', initial: '지' } });
   const toggle = member.querySelector('[data-q="account-toggle"]');
   assert.ok(toggle, '계정 버튼이 있다');
   assert.equal(toggle.querySelector('[data-q="account-name"]').textContent, '지민');
   assert.equal(toggle.querySelector('[data-q="account-avatar"]').textContent, '지');
-  assert.equal(accessibleName(toggle), '지민 계정 메뉴(로그아웃)');
+  assert.equal(accessibleName(toggle), '지민 메뉴');
 
-  const guest = focusHeader(ctx({ account: null }));
+  const guest = header({ account: null });
   const none = guest.querySelector('[data-q="account-toggle"]');
   assert.equal(none.querySelector('[data-q="account-name"]').textContent, '계정');
-  assert.equal(accessibleName(none), '계정 메뉴(로그아웃)');
+  assert.equal(accessibleName(none), '계정 메뉴');
 });
 
 test('SCR-007 머리: 계정 요약이 늦게 도착해도 머리의 그 자리만 바꾸고 나머지 화면은 다시 그리지 않는다', () => {
-  const root = new FakeElement('div');
-  root.append(focusHeader(ctx({ account: null })));
+  const root = header({ account: null });
   const toggleBefore = root.querySelector('[data-q="account-toggle"]');
   htmlWrites = 0;
   updateAccount(root, { name: '지민', initial: '지' });
@@ -210,7 +214,34 @@ test('SCR-007 머리: 계정 요약이 늦게 도착해도 머리의 그 자리�
   assert.equal(toggle, toggleBefore, '계정 버튼 자리를 그대로 쓴다');
   assert.equal(toggle.querySelector('[data-q="account-name"]').textContent, '지민');
   assert.equal(toggle.querySelector('[data-q="account-avatar"]').textContent, '지');
-  assert.equal(accessibleName(toggle), '지민 계정 메뉴(로그아웃)');
+  assert.equal(accessibleName(toggle), '지민 메뉴');
   assert.ok(root.textContent.includes('시험 공연'), '머리의 다른 내용은 그대로 둔다');
   assert.equal(htmlWrites, 0, 'innerHTML을 쓰지 않는다');
+});
+
+const all = (node, pick) => node.childNodes.flatMap((n) => (n instanceof FakeElement ? [...(pick(n) ? [n] : []), ...all(n, pick)] : []));
+const nameOf = (el) => el.getAttribute('aria-label') ?? el.textContent;
+
+test('CMP-065 대기실 머리는 소비자 웹 머리와 같은 주 메뉴를 같은 차례로 두고, 예매 줄에 공연과 닫기를 둔다(ADR-0635)', () => {
+  const web = readFileSync(new URL('../../../../packages/ds/src/components/WebShell/WebShell.tsx', import.meta.url), 'utf8');
+  const webNav = [...web.slice(web.indexOf('function mainNav')).matchAll(/key: "\w+", label: "([^"]+)"/g)].map((m) => m[1]);
+  const root = header({ account: null });
+  const nav = all(root, (n) => n.getAttribute('aria-label') === '주 메뉴')[0];
+  assert.ok(webNav.length > 0);
+  assert.deepEqual(all(nav, (n) => n.tagName === 'A').map(nameOf), webNav);
+  const bar = all(root, (n) => n.getAttribute('aria-label') === '예매 정보')[0];
+  assert.ok(bar.textContent.includes(EV.title) && bar.textContent.includes(EV.when));
+  assert.deepEqual(all(bar, (n) => n.tagName === 'A').map(nameOf), ['닫고 공연 상세로 가기(대기는 유지됩니다)']);
+});
+
+test('CMP-065 알림·찜·마이 티켓은 로그인을 안 뒤에만 보이고, 굿즈 대기도 같은 머리를 쓴다', () => {
+  const root = header({ account: null });
+  const site = root.querySelector('[data-q="site-header"]');
+  const memberOnly = all(site, (n) => n.classList.contains('q-member')).map(nameOf);
+  assert.deepEqual([...new Set(memberOnly)].sort(), ['마이 티켓', '알림', '찜']);
+  assert.equal(site.classList.contains('q-guest'), true);
+  updateAccount(root, { name: '지민', initial: '지' });
+  assert.equal(site.classList.contains('q-guest'), false);
+  const labels = (el) => all(el, (n) => n.tagName === 'A' || n.tagName === 'BUTTON').map(nameOf);
+  assert.deepEqual(labels(siteHeader(ctx({ account: { name: '지민', initial: '지' } }))), labels(site));
 });

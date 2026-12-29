@@ -6,7 +6,7 @@ import type { AlertApi, AlertResult, BaseCtx, Ctx, LiveCtx, ModalKey, PrefApi } 
 import { alertDue, titlePrefix } from './live/alert.ts';
 import { readPreference, writePreference } from './live/preference.ts';
 import { cx } from './dom';
-import { findProduct } from './fixtures';
+import { ACCOUNT, findProduct } from './fixtures';
 import { browserEnv, refresh } from './live/browser';
 import { createCancelAlert } from './live/cancel-alert.ts';
 import { loadAccount, type AccountDisplay } from './live/account.ts';
@@ -83,7 +83,7 @@ function renderPublishing(state: BoardState, opts: { focusHeading: boolean }): v
     },
   };
   const product = findProduct(route.id);
-  deps = { cancelTo: links.product(product.id), openLogout: () => openModal(modalBuild('logout', deps), b.menuOpener) };
+  deps = { account: () => ACCOUNT, cancelTo: links.product(product.id), openLogout: () => openModal(modalBuild('logout', deps), b.menuOpener) };
   document.title = `인기 MD 대기열 · ${product.name} · PEAKET`;
   document.body.className = cx('pk', dark && 'dark');
   root.replaceChildren(...goodsQueueScreen({ ...ctx, product }));
@@ -294,6 +294,7 @@ function startLive(eventId: string): void {
     };
     deps = {
       ev: meta,
+      account: () => account,
       cancelTo: links.event(eventId),
       alerts,
       ...(pref

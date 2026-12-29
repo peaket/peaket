@@ -20,12 +20,19 @@
   .spinner.q-spin-lg { width: 32px; height: 32px; }
   .q-center-block { align-items: center; text-align: center; padding: 8px; }
 
-  /* 집중 셸 머리(휴대폰 → 태블릿 → 데스크톱 보드) */
-  .q-fh-in { display: flex; align-items: center; gap: 6px; width: 100%; height: 100%; }
+  /* 머리(소비자 웹 WebShell과 같은 크기, ADR-0635). 폭에 맞는 하나만 보인다. 감싼 상자는 예매 줄이 위에 붙는 데 끼지 않게 자리만 잡는다 */
+  .q-site { flex: none; }
+  .q-guest .q-member { display: none; }
+  /* 다섯 아이콘이 들어가지 않는 폭에서는 마이 티켓을 뺀다(메뉴 시트에 있다) */
+  @media (max-width: 359px) { .q-site .wh > .q-narrow-off { display: none; } }
+  .q-site-top { height: 64px; gap: 16px; }
+  .q-site-search { flex: 1; max-width: 520px; margin-left: 12px; font-size: 16px; text-decoration: none; }
+  .q-site-nav { height: 48px; gap: 4px; }
+  .q-site-nav .vdivider { height: 16px; align-self: center; margin: 0 10px; }
+  .q-site-genres { padding-left: 6px; }
   .q-lg { display: none; }
   .q-acct { position: relative; }
   .q-acct-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; }
-  .q-fh-div { height: 24px; align-self: center; }
 
   /* 시트·대화상자: 화면에 고정하고 넘치면 상자 안에서 스크롤 */
   .q-scrim { position: fixed; }
@@ -96,7 +103,7 @@
 
   /* 태블릿(md 768) */
   @media (min-width: 768px) {
-    .q-fh { padding: 0 16px 0 12px; }
+    .q-site .wh { padding: 0 16px 0 24px; }
     .q-cta { max-width: 360px; }
     .q-state-page { padding: 120px 8px 24px; }
     .q-lobby { align-items: center; padding: 40px 24px 48px; }
@@ -116,12 +123,11 @@
     .q-goods { max-width: 480px; margin: 0 auto; padding-top: 24px; }
   }
 
-  /* 데스크톱(lg 1280): 로고·이름 버튼이 있는 머리, 바탕 위 가운데 480px 카드 */
+  /* 데스크톱(lg 1280): 두 줄 머리, 바탕 위 가운데 480px 카드 */
   @media (min-width: 1280px) {
-    .q-lg { display: inline-flex; }
+    .q-lg { display: block; }
+    .q-site .wh-lg { height: auto; padding: 0; }
     .q-lt-lg { display: none; }
-    .q-fh { height: 64px; padding: 0; }
-    .q-fh-in { max-width: 1280px; margin: 0 auto; padding: 0 32px; gap: 12px; }
     .q-state-page { padding: 56px 8px 16px; }
     .q-lobby, .q-queue, .q-soldout { padding: 48px 32px 64px; background: var(--surface-basement); }
     .q-queue { padding: 40px 32px 56px; }

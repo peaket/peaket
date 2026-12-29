@@ -1,31 +1,18 @@
 // SCR-009 추가 검증의 그림 조각(d5 §5.9, 캔버스 보드 SCR-009-m·t·d). 퍼블리싱 미리보기(QueueVerifyPreview)와 데이터에 잇는 화면(QueueVerifyLive)이 함께 쓴다.
 // 서버 값에서 온 글(사유 범주·보낸 이의 내용)은 React 글자 자식(글 노드)으로만 그린다. HTML로 넣지 않는다(ASVS 3.2.2).
 import Link from 'next/link';
-import { Fragment, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { NoticeBanner } from '@peaket/ds/NoticeBanner';
+import { Stepper } from '@peaket/ds/Stepper';
 import { cx } from '@/shared/lib/cx';
 import { COPY } from '../model/view';
 
-/** 단계 표시: 휴대폰은 간격을 4px로 줄이고, 폭 320에서는 상자 안에서만 가로로 민다. current는 0 안내 · 1 사람 확인 · 2 본인확인 · 3 완료 */
+/** 휴대폰에서 네 단계가 한 줄에 들어가게 간격을 줄인다 */
+const TIGHT_STEPS = 'max-md:gap-1 max-md:[&_.step]:gap-1 max-md:[&_.step-line]:min-w-2 max-md:[&_.step-line]:basis-2';
+
+/** 단계 표시. current는 0 안내 · 1 사람 확인 · 2 본인확인 · 3 완료 */
 export function VerifySteps({ current }: { current: number }) {
-  const steps = ['안내', '사람 확인', '본인확인', '완료'];
-  return (
-    <nav className="stepper relative gap-1 overflow-x-auto md:gap-2" aria-label="검증 단계">
-      {steps.map((label, i) => {
-        const done = i < current;
-        const now = i === current;
-        return (
-          <Fragment key={label}>
-            {i > 0 ? <span className={cx('step-line min-w-2 basis-2 md:min-w-3 md:basis-4', (done || now) && 'is-done')} aria-hidden="true" /> : null}
-            <span className={cx('step gap-1 md:gap-2', done && 'is-done', now && 'is-current')} aria-current={now ? 'step' : undefined}>
-              <span className="step-num">{done ? <i className="ic ic-check" aria-hidden="true" /> : i + 1}</span>
-              {label}
-              {done ? <span className="sr-only"> 완료</span> : null}
-            </span>
-          </Fragment>
-        );
-      })}
-    </nav>
-  );
+  return <Stepper label="검증 단계" steps={['안내', '사람 확인', '본인확인', '완료']} current={current} className={TIGHT_STEPS} />;
 }
 
 /** 확인된 사항의 범주(세부 기준은 공개하지 않는다, d5 §5.9 ①). label은 글 노드로만 */
@@ -41,28 +28,25 @@ export function CategoryRow({ label, center = false }: { label: string; center?:
 /** ① 안내 배너 */
 export function IntroBanner({ reason }: { reason: string | null }) {
   return (
-    <section className="banner banner-info" role="region" aria-label="추가 검증 안내">
-      <i className="ic ic-shield" aria-hidden="true" />
-      <div className="banner-body col" style={{ gap: 10 }}>
-        <p className="t-md fw-b">{COPY.intro}</p>
+    <NoticeBanner tone="info" icon="shield" role={null} title={COPY.intro}>
+      <div className="col" style={{ gap: 8, marginTop: 6 }}>
         {reason ? <CategoryRow label={reason} /> : null}
         <p>{COPY.appealHint}</p>
       </div>
-    </section>
+    </NoticeBanner>
   );
 }
 
-/** 위험 색 안내 띠(위젯 실패·다른 분 등). 버튼·링크는 action으로 */
+/** 위험 색 안내 띠(위젯 실패·다른 분 등). 버튼은 글 아래에 둔다(휴대폰에서 글이 좁아지지 않게) */
 export function DangerBanner({ text, action, sub }: { text: string; action?: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="banner banner-danger" role="alert">
-      <i className="ic ic-alert-circle" aria-hidden="true" />
-      <div className="banner-body col" style={{ gap: 8 }}>
+    <NoticeBanner tone="danger" role="alert">
+      <div className="col" style={{ gap: 8 }}>
         <span>{text}</span>
         {sub}
         {action}
       </div>
-    </div>
+    </NoticeBanner>
   );
 }
 
@@ -136,22 +120,7 @@ export function AppealReceived({ text }: { text?: string | undefined }) {
           </p>
         </div>
       ) : null}
-      <ol className="stepper relative gap-1 overflow-x-auto md:gap-2" aria-label="재검토 진행">
-        <li className="step is-current gap-1 md:gap-2" aria-current="step">
-          <span className="step-num">
-            <i className="ic ic-check" aria-hidden="true" />
-          </span>
-          접수됨
-        </li>
-        <li className="step-line min-w-2 basis-2 md:min-w-3 md:basis-4" aria-hidden="true" />
-        <li className="step gap-1 md:gap-2">
-          <span className="step-num">2</span>검토 중
-        </li>
-        <li className="step-line min-w-2 basis-2 md:min-w-3 md:basis-4" aria-hidden="true" />
-        <li className="step gap-1 md:gap-2">
-          <span className="step-num">3</span>결과 통지
-        </li>
-      </ol>
+      <Stepper label="재검토 진행" steps={['접수됨', '검토 중', '결과 통지']} current={0} className={TIGHT_STEPS} />
       <p className="hint" role="status">
         {COPY.received}
       </p>

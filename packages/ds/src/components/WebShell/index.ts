@@ -9,7 +9,7 @@ export {
   type WebShellHrefs,
   type WebShellGenre,
   type WebShellHold,
-  type WebShellFocusInfo,
+  type WebShellBookingInfo,
   type WebShellStaffInfo,
   type WebShellOverlay,
   type WebShellSearch,

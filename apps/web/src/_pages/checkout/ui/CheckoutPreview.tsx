@@ -82,16 +82,15 @@ export async function CheckoutPreview({ params, searchParams }: Props) {
   return (
     <CheckoutConsentProvider initialAgreed={v.agreed}>
       <AppShell
-        variant="focus"
         dark={dark}
-        focus={{
+        booking={{
           title: production.title,
           subtitle: `${perf.label} · ${venue.name}`,
           backHref: hrefs.seats,
           backLabel: '좌석 선택으로 돌아가기',
           closeHref: hrefs.event,
           hold: shellHold(v),
-          // 데스크톱은 오른쪽 결제 패널에 같은 타이머가 있어 머리에는 보이지 않는다(보드 SCR-011-d)
+          // 데스크톱은 오른쪽 결제 패널에 같은 타이머가 있어 예매 줄에는 보이지 않는다(보드 SCR-011-d)
           holdOnDesktop: false,
         }}
         bottomBar={v.returnKind ? null : <PayAction layout="bar" {...payProps} />}

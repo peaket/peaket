@@ -1,19 +1,22 @@
 'use client';
-// CMP-065 AppShell 소비자 웹 변형 셋(d5 §3.1, docs/frontend.md §2.7, 캔버스 키트 18절 .wh·.fh·.sh·.wf).
+// CMP-065 AppShell 소비자 웹 셸(d5 §3.1, docs/frontend.md §2.7, 캔버스 키트 18절 .wh·.sh·.wf). 팬이 보는 화면의 머리는 default 하나다(ADR-0635).
 // - default(web-default): lg 1280 미만 머리 = 로고 · 검색 아이콘 · 마이 티켓 · 메뉴(메뉴 시트),
 //   lg 머리 = 로고 · 통합 검색창(콤보박스) · 찜 · 마이 티켓 · 계정 메뉴, 아래 줄 '전체 장르'와 주 메뉴(홈 · 공연 · 오픈 예정 · 굿즈 스토어). 바닥글.
-// - focus(web-focus): ( 닫기 ) 공연명 · 회차 · (홀드 남은 시간) · 계정 메뉴(로그아웃). 바닥글 없음.
+//   booking을 주면(예매 흐름) 같은 머리 아래에 예매 줄(BookingBar)을 두고 바닥글을 뺀다. confirmLeave면 머리로 나가기 전에 묻는다(leave-guard).
 // - staff(web-staff): <현장 스태프> 배지 · 닫기 · [ 로그아웃 ]. 바닥글 없음. 폭 360 미만에서는 로고 글자를 숨겨(낭독은 남김) 머리가 넘치지 않게 한다.
 // - minimal: 로고만 있는 머리(본인확인 복귀 화면 /verify/return 등 잠깐 거쳐 가는 화면, 보드 SCR-006 '복귀 화면'). 바닥글 없음.
 // 일반 셸의 검색: lg 미만 머리의 검색 아이콘을 누르면 머리 자체가 { 검색창 } [취소]로 바뀐다(d5 §3.1·§5.3). search.barOpen이면 처음부터 그 모양이다(SCR-003).
 //   lg 머리 통합 검색창과 검색 모드 머리는 같은 WebSearchBox이고, search로 처음 검색어·자동완성 창 상태(미리보기)를 넣는다.
-// 세 변형 모두 로그인한 화면이면 로그아웃에 닿고, 같은 확인 대화상자를 쓴다(ASVS 7.4.4).
+// 어느 변형이든 로그인한 화면이면 로그아웃에 닿고, 같은 확인 대화상자를 쓴다(ASVS 7.4.4).
 // 화면 본문은 그리지 않는다: children에 <main id="main" tabIndex={-1}>을 넣는다. 링크는 renderLink로 앱 라우터의 Link를 넣는다.
 // renderLink·onNavigate는 함수라서 서버 컴포넌트가 바로 넘길 수 없다 — 앱의 'use client' 감싸개에서 넘긴다(README).
 import { type ComponentType, Fragment, lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cx } from "../../lib/cx";
 import { renderLinkOrAnchor, type RenderLink, type RenderLinkProps } from "../../lib/link";
 import { SkipLink } from "../SkipLink";
+import { BookingBar } from "./BookingBar";
+import { useLeaveGuard } from "./leave-guard";
+import type { LeaveBookingDialogProps } from "./LeaveBookingDialog";
 import { LocaleLinks, WebFooter, type WebFooterHrefs, type WebShellLocale } from "./WebFooter";
 import type { AccountMenuProps } from "./HeaderPanels";
 import { loadSearchPopup, WebSearchBox, type WebSearchPopup, type WebSearchSuggestion } from "./WebSearchBox";
@@ -22,6 +25,20 @@ const loadMenuSheet = () => import("./MenuSheet");
 const loadLogoutDialog = () => import("./LogoutDialog");
 const MenuSheet = lazy(() => loadMenuSheet().then((m) => ({ default: m.MenuSheet })));
 const LogoutDialog = lazy(() => loadLogoutDialog().then((m) => ({ default: m.LogoutDialog })));
+const loadLeaveDialog = () => import("./LeaveBookingDialog");
+const LeaveBookingDialog = lazy<ComponentType<LeaveBookingDialogProps>>(() => loadLeaveDialog().then((m) => ({ default: m.LeaveBookingDialog }), () => ({ default: NativeLeaveDialog })));
+
+/** 묻는 창의 조각을 받지 못했을 때(연결 끊김). 묻지 않고 좌석을 잃게 하지 않도록 브라우저의 창으로 묻는다 */
+function NativeLeaveDialog({ open, onStay, onLeave }: LeaveBookingDialogProps) {
+  const answer = useRef({ onStay, onLeave });
+  answer.current = { onStay, onLeave };
+  useEffect(() => {
+    if (!open) return;
+    if (window.confirm("예매를 그만하고 나갈까요?")) answer.current.onLeave();
+    else answer.current.onStay();
+  }, [open]);
+  return null;
+}
 
 /**
  * 눌러야 보이는 머리 창(알림·전체 장르)과 로그인한 뒤에만 보이는 계정 메뉴는 첫 JS에 넣지 않는다(docs/frontend.md §5.8).
@@ -48,7 +65,7 @@ function AccountLink({ user, settingsHref }: AccountMenuProps) {
 }
 function AccountMenu(p: AccountMenuProps) {
   return (
-    <Suspense fallback={<span className={p.trigger === "acct" ? "skel ml-1 h-8 w-[76px] rounded-full" : "icon-btn"} aria-hidden="true" />}>
+    <Suspense fallback={<span className="skel ml-1 h-8 w-[76px] rounded-full" aria-hidden="true" />}>
       <AccountMenuPart {...p} />
     </Suspense>
   );
@@ -61,7 +78,7 @@ function useOpenedOnce(open: boolean): boolean {
   return opened || open;
 }
 
-export type WebShellVariant = "default" | "focus" | "staff" | "minimal";
+export type WebShellVariant = "default" | "staff" | "minimal";
 export type WebNavKey = "home" | "events" | "upcoming" | "shop";
 
 export interface WebShellUser {
@@ -132,7 +149,8 @@ export interface WebShellHold {
   tone?: "normal" | "warning" | "expired" | "paused";
 }
 
-export interface WebShellFocusInfo {
+/** 예매 줄에 보일 것(예매 흐름) */
+export interface WebShellBookingInfo {
   /** 공연명 */
   title: string;
   /** 회차·공연장(예: '10/25(일) 18:00 · 피켓 아레나') */
@@ -143,10 +161,12 @@ export interface WebShellFocusInfo {
   /** 닫기 → 공연 상세(대기는 취소하지 않는다) */
   closeHref: string;
   closeLabel?: string;
-  /** 명시적 닫기 전에 할 일(구매 세션 LEFT 등). 주면 닫기 단추가 이를 끝까지 기다린 뒤 이동한다 */
+  /** 떠나기 전에 할 일(구매 세션 LEFT 등). 주면 닫기와 머리로 나가기가 이를 끝까지 기다린 뒤 이동한다 */
   onClose?: () => void | Promise<void>;
+  /** 떠나면 잃을 것이 있다(잡은 좌석·결제 중). 참이면 머리로 나가기 전에 한 번 묻는다 */
+  confirmLeave?: boolean;
   hold?: WebShellHold | null;
-  /** 데스크톱(lg) 머리에도 홀드 타이머를 보일지(기본 true). 오른쪽 패널에 같은 타이머가 있는 화면(보드 SCR-010-d 직접 선택·SCR-011-d)은 false */
+  /** 데스크톱(lg)에도 홀드 타이머를 보일지(기본 true). 오른쪽 패널에 같은 타이머가 있는 화면(보드 SCR-010-d 직접 선택·SCR-011-d)은 false */
   holdOnDesktop?: boolean;
 }
 
@@ -247,13 +267,14 @@ export interface WebShellProps {
   search?: WebShellSearch;
   /** 검색 모드 머리의 [취소]. 없으면 일반 머리로 돌아간다 */
   onSearchCancel?: () => void;
-  focus?: WebShellFocusInfo;
+  /** 예매 흐름이면 준다. 머리 아래에 예매 줄을 그리고 바닥글을 뺀다 */
+  booking?: WebShellBookingInfo;
   staff?: WebShellStaffInfo;
   /** 위쪽 배너 자리(오프라인 띠 등, WebShellOfflineBanner) */
   banner?: ReactNode;
   /** 새 버전 안내 토스트(대기실·좌석·결제·티켓 화면에서는 주지 않는다) */
   updateAvailable?: boolean;
-  /** 바닥글을 그릴지(기본: default 변형만). false면 일반 셸에서도 끈다 */
+  /** 바닥글을 그릴지(기본: 예매 흐름이 아닌 default 변형만). false면 일반 셸에서도 끈다 */
   footer?: boolean;
   /** 바닥글 사업자 정보 줄 */
   businessInfo?: ReactNode;
@@ -297,7 +318,7 @@ export function WebShell({
   onSearchActivate,
   search,
   onSearchCancel,
-  focus,
+  booking,
   staff,
   banner,
   updateAvailable = false,
@@ -328,15 +349,15 @@ export function WebShell({
   const bellLabel = unreadCount > 0 ? `알림, 읽지 않음 ${unreadCount}개` : "알림";
   const menuOpened = useOpenedOnce(menuOpen);
   const logoutOpened = useOpenedOnce(logoutOpen);
+  const confirmLeave = booking?.confirmLeave === true;
   // 누르면 바로 열리게, 첫 화면이 자리 잡은 뒤(2초 [가정]) 미리 받아 둔다
   useEffect(() => {
-    const warm = () => void Promise.all([loadMenuSheet(), loadLogoutDialog(), loadPanels(), loadSearchPopup()]).catch(() => undefined);
+    const warm = () => void Promise.all([loadMenuSheet(), loadLogoutDialog(), loadPanels(), loadSearchPopup(), ...(confirmLeave ? [loadLeaveDialog()] : [])]).catch(() => undefined);
     const timer = setTimeout(warm, 2000);
     return () => clearTimeout(timer);
-  }, []);
+  }, [confirmLeave]);
   /** 로그아웃을 보내는 중(true)·실패 글(문자열)·없음(null) */
   const [logoutState, setLogoutState] = useState<true | string | null>(null);
-  const [focusClosing, setFocusClosing] = useState(false);
   const logoutBusy = useRef(false);
   // 휴대폰·태블릿 검색 모드 머리. 아이콘으로 열었으면 입력에 초점, [취소]로 닫으면 아이콘으로 초점을 돌려준다
   const [barOpen, setBarOpen] = useState(Boolean(search?.barOpen));
@@ -349,33 +370,14 @@ export function WebShell({
       searchBtnRef.current?.focus();
     }
   }, [barOpen]);
-  const link = (p: RenderLinkProps) => renderLinkOrAnchor(renderLink, p);
   const navigate = (href: string) => (onNavigate ? onNavigate(href) : window.location.assign(href));
-  const closeFocus = () => {
-    if (!focus) return;
-    if (!focus.onClose) {
-      navigate(focus.closeHref);
-      return;
-    }
-    if (focusClosing) return;
-    setFocusClosing(true);
-    void Promise.resolve()
-      .then(() => focus.onClose?.())
-      .catch(() => undefined)
-      .finally(() => navigate(focus.closeHref));
-  };
-  const focusClose = (label: string) =>
-    focus?.onClose ? (
-      <button className="icon-btn" type="button" aria-label={label} disabled={focusClosing} onClick={closeFocus}>
-        <i className="ic ic-close" aria-hidden="true" />
-      </button>
-    ) : link({
-        href: focus?.closeHref ?? hrefs.home,
-        className: "icon-btn",
-        "aria-label": label,
-        children: <i className="ic ic-close" aria-hidden="true" />,
-      });
-  const showFooter = footer ?? variant === "default";
+  const leaving = useLeaveGuard(booking, navigate);
+  const leaveOpened = useOpenedOnce(leaving.isAsking);
+  /** 머리에서 옮기는 길(링크·검색·계정 메뉴·알림)은 모두 이 둘을 거친다 */
+  const headerLink = booking?.confirmLeave ? leaving.guardedLink : renderLink;
+  const headerNavigate = (href: string) => leaving.guard(() => navigate(href));
+  const link = (p: RenderLinkProps) => renderLinkOrAnchor(headerLink, p);
+  const showFooter = footer ?? (variant === "default" && !booking);
   const searchBox = (layout: "desktop" | "bar") => (
     <WebSearchBox
       layout={layout}
@@ -392,7 +394,7 @@ export function WebShell({
       popupSuggestions={search?.popupSuggestions}
       defaultActiveIndex={search?.activeIndex}
       recent={search?.recent}
-      onNavigate={onNavigate}
+      onNavigate={headerNavigate}
       autoFocus={layout === "bar" && barFocus}
     />
   );
@@ -436,6 +438,8 @@ export function WebShell({
         {count > 99 ? "99+" : count}
       </span>
     ) : null;
+  const openItem = notifications?.onOpenItem;
+  const guardedNotifications = notifications && openItem ? { ...notifications, onOpenItem: (item: WebShellNotificationItem) => leaving.guard(() => openItem(item)) } : null;
   const cartButton = () =>
     link({
       href: hrefs.cart,
@@ -512,7 +516,8 @@ export function WebShell({
               {cartButton()}
               {/* 알림·마이 티켓은 로그인해야 쓰는 기능이라 로그인했을 때만 둔다(소유자 피드백 2026-12-21) */}
               {user ? notificationButton(notifBtnMobileRef) : null}
-              {user ? link({ href: hrefs.myTickets, className: "icon-btn", "aria-label": "마이 티켓", children: <i className="ic ic-ticket" aria-hidden="true" /> }) : null}
+              {/* 폭 360 미만에서는 다섯 아이콘이 들어가지 않아 마이 티켓을 뺀다(메뉴 시트에 있다, NFR-020) */}
+              {user ? link({ href: hrefs.myTickets, className: "icon-btn max-[359px]:hidden", "aria-label": "마이 티켓", children: <i className="ic ic-ticket" aria-hidden="true" /> }) : null}
               <button
                 className="icon-btn"
                 type="button"
@@ -562,10 +567,9 @@ export function WebShell({
                     user={user}
                     hrefs={hrefs}
                     settingsHref={hrefs.settings}
-                    onNavigate={navigate}
+                    onNavigate={headerNavigate}
                     onLogout={askLogout}
                     defaultOpen={defaultOpen === "account"}
-                    trigger="acct"
                   />
                 ) : userPending ? (
                   <span className="skel ml-1 h-8 w-[76px] rounded-full" data-testid="account-pending" aria-hidden="true" />
@@ -575,7 +579,7 @@ export function WebShell({
               </div>
             </div>
             <div className="wh-inner" style={{ height: 48, gap: 4 }}>
-              <GenrePopover genres={genres} allHref={hrefs.allGenres} renderLink={renderLink} defaultOpen={defaultOpen === "genres"} />
+              <GenrePopover genres={genres} allHref={hrefs.allGenres} renderLink={headerLink} defaultOpen={defaultOpen === "genres"} />
               <span className="vdivider" aria-hidden="true" style={{ height: 16, alignSelf: "center", margin: "0 10px" }} />
               <nav className="wh-nav" aria-label="주 메뉴">
                 {mainNav(hrefs).map((n) => (
@@ -597,7 +601,7 @@ export function WebShell({
                 locale={locale}
                 current={current}
                 onLogout={askLogout}
-                renderLink={renderLink}
+                renderLink={headerLink}
               />
             </Suspense>
           ) : null}
@@ -608,72 +612,17 @@ export function WebShell({
         <Suspense fallback={null}>
           <NotificationPanel
             id={notifPanelId}
-            notifications={notifications}
+            notifications={guardedNotifications ?? notifications}
             unreadCount={unreadCount}
             openers={[notifBtnMobileRef, notifBtnDesktopRef]}
             onClose={() => setNotifOpen(false)}
-            renderLink={renderLink}
+            renderLink={headerLink}
             fallbackHref={notifications.href}
           />
         </Suspense>
       ) : null}
 
-      {variant === "focus" && focus && (
-        <>
-          <header className="fh lg:hidden">
-            {focus.backHref
-              ? link({
-                  href: focus.backHref,
-                  className: "icon-btn",
-                  "aria-label": focus.backLabel ?? "이전 단계로 가기",
-                  children: <i className="ic ic-arrow-left" aria-hidden="true" />,
-                })
-              : null}
-            {focusClose(focus.closeLabel ?? "닫고 공연 상세로 가기(대기는 유지됩니다)")}
-            <div className="fh-title">
-              <strong>{focus.title}</strong>
-              <span>{focus.subtitle}</span>
-            </div>
-            {focus.hold ? <HoldTimer hold={focus.hold} /> : null}
-            {user ? (
-              <AccountMenu user={user} settingsHref={hrefs.settings} onNavigate={navigate} onLogout={askLogout} defaultOpen={false} trigger="icon" />
-            ) : null}
-          </header>
-          <header className="fh hidden h-16 p-0 lg:block">
-            <div className="wh-inner" style={{ gap: 12 }}>
-              {focus.backHref
-                ? link({
-                    href: focus.backHref,
-                    className: "icon-btn",
-                    "aria-label": focus.backLabel ?? "이전 단계로 가기",
-                    children: <i className="ic ic-arrow-left" aria-hidden="true" />,
-                  })
-                : null}
-              {focusClose(focus.closeLabel ?? "닫고 공연 상세로 가기(대기는 유지됩니다)")}
-              <span className="logo logo-sm">
-                <Logo />
-              </span>
-              <span className="vdivider" aria-hidden="true" style={{ alignSelf: "center", height: 24 }} />
-              <div className="fh-title">
-                <strong>{focus.title}</strong>
-                <span>{focus.subtitle}</span>
-              </div>
-              {focus.hold && focus.holdOnDesktop !== false ? <HoldTimer hold={focus.hold} /> : null}
-              {user ? (
-                <AccountMenu
-                  user={user}
-                  settingsHref={hrefs.settings}
-                  onNavigate={navigate}
-                  onLogout={askLogout}
-                  defaultOpen={defaultOpen === "account"}
-                  trigger="acct"
-                  label="계정 메뉴(로그아웃)"
-                />
-              ) : null}
-            </div>
-          </header>
-        </>
-      )}
+      {booking ? <BookingBar booking={booking} isLeaving={leaving.isLeaving} onClose={() => leaving.leave(() => navigate(booking.closeHref))} renderLink={renderLink} /> : null}
 
       {variant === "staff" && (
         <header className="sh md:pr-4 md:pl-6 lg:h-16 lg:pr-6 lg:pl-8">
@@ -734,6 +683,12 @@ export function WebShell({
         </div>
       )}
 
+      {leaveOpened ? (
+        <Suspense fallback={null}>
+          <LeaveBookingDialog open={leaving.isAsking} busy={leaving.isLeaving} onStay={leaving.stay} onLeave={leaving.confirm} />
+        </Suspense>
+      ) : null}
+
       {logoutOpened ? (
         <Suspense fallback={null}>
           <LogoutDialog
@@ -769,17 +724,6 @@ function Logo() {
       <i className="logo-mark" aria-hidden="true" />
       PEAKET
     </>
-  );
-}
-
-function HoldTimer({ hold }: { hold: WebShellHold }) {
-  const tone = hold.tone && hold.tone !== "normal" ? `is-${hold.tone}` : undefined;
-  return (
-    <span className={cx("timer", tone)} role="timer" aria-label={hold.ariaLabel}>
-      {/* 새 결제 일시 정지 동안은 멈춤 모양(d2 CMP-014 paused, 보드 SCR-011 '결제 일시 정지') */}
-      <i className={cx("ic", hold.tone === "paused" ? "ic-pause" : "ic-clock")} aria-hidden="true" />
-      {hold.text}
-    </span>
   );
 }
 
