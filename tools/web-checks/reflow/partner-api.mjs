@@ -195,6 +195,11 @@ export const PARTNER_SHOWS = {
   '/settings/webhooks': 'order.confirmed',
 };
 
+/** 좌석맵 편집기는 내 계정에 임시저장한 초안부터 찾는다(ADR-0607). 이 공연에는 없으므로 서버처럼 404로 답한다(openapi getPartnerDraft) */
+const noDraft = http.get(`${PARTNER_API}/v1/partner/drafts/${LIVE_PRODUCTION}`, () =>
+  HttpResponse.json({ type: 'https://peaket.example/problems/not-found', title: '찾을 수 없습니다', status: 404 }, { status: 404, headers: { 'content-type': 'application/problem+json' } }),
+);
+
 /** 이미 대역을 건 화면. openReflowPage가 시험의 대역을 덮지 않게 한다 */
 const stubbed = new WeakSet();
 export const hasPartnerApi = (page) => stubbed.has(page);
@@ -203,14 +208,14 @@ const unanswered = new WeakMap();
 export const unansweredReads = (page) => unanswered.get(page) ?? [];
 
 /**
- * partner-api 대역. 시험이 정한 경로만 답하고 나머지는 503으로 닫는다.
+ * partner-api 대역. 시험이 정한 경로와 '초안 없음'만 답하고 나머지는 503으로 닫는다.
  * @param {Record<string, object | ((request: Request) => object)>} routes 경로 → 200 본문. 메서드를 가리지 않는다
  */
 export async function stubPartnerApi(page, routes = {}) {
   stubbed.add(page);
   unanswered.set(page, []);
   const handlers = Object.entries(routes).map(([path, body]) => http.all(`${PARTNER_API}${path}`, ({ request }) => HttpResponse.json(typeof body === 'function' ? body(request) : body)));
-  await mockPartnerApi(page, handlers, {
+  await mockPartnerApi(page, [...handlers, noDraft], {
     unhandled(request) {
       if (request.method === 'GET') unanswered.get(page).push(new URL(request.url).pathname);
       return unavailable();
