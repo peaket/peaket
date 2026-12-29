@@ -176,6 +176,41 @@ test('LCH-150 로컬 gw-fan 대역이 표 취소 견적과 취소를 purchase-sv
   }
 });
 
+test('FR-056 로컬 gw-fan 대역이 배상 목록·상세·계좌 입력과 취소 상세·환급 계좌 입력을 정의처럼 purchase-svc로 넘기고 ticket:buy를 여기서 보지 않는다', async () => {
+  const toPurchase = [];
+  const purchase = createServer((req, res) => {
+    toPurchase.push({ method: req.method, url: req.url, user: req.headers['x-user-id'], reauth: req.headers['x-reauth-token'] });
+    req.resume();
+    res.end('{}');
+  });
+  await new Promise((r) => purchase.listen(0, '127.0.0.1', r));
+  const other = `http://127.0.0.1:${upstream.address().port}`;
+  const g = await startLocalFanGateway({ port: 0, identityUrl: other, ticketUrl: other, coreUrl: other, fallbackUrl: other, purchaseUrl: `http://127.0.0.1:${purchase.address().port}`, webOrigin: WEB, jwks: keys.jwks, issuer: ISSUER, env: { PEAKET_ENV: 'ci' } });
+  try {
+    const headers = { origin: WEB, cookie: `__Secure-peaket_at=${await token('profile')}`, 'content-type': 'application/json', 'x-reauth-token': 'reauth-1' };
+    const calls = [
+      ['GET', '/v1/compensations?limit=20'],
+      ['GET', '/v1/compensations/cp-1'],
+      ['POST', '/v1/compensations/cp-1/account'],
+      ['GET', '/v1/cancellations/cc-1'],
+      ['POST', '/v1/cancellations/cc-1/account'],
+    ];
+    for (const [method, path] of calls) {
+      const name = routeNameFor(method, path.split('?')[0]);
+      assert.doesNotMatch(JSON.stringify(security(name)?.spec?.authorization ?? {}), /ticket:buy/, `${method} ${path}: 정의가 ticket:buy를 요구한다`);
+      const r = await fetch(`${g.url}${path}`, { method, headers, ...(method === 'GET' ? {} : { body: '{}' }) });
+      assert.equal(r.status, 200, `${method} ${path}`);
+    }
+    assert.deepEqual(toPurchase, calls.map(([method, url]) => ({ method, url, user: 'acc-1', reauth: 'reauth-1' })));
+    // 이름만 비슷한 경로는 purchase-svc로 가지 않는다
+    for (const path of ['/v1/compensations-x', '/v1/cancellationsx/cc-1']) await fetch(`${g.url}${path}`, { headers });
+    assert.equal(toPurchase.length, calls.length);
+  } finally {
+    await g.close();
+    await new Promise((r) => purchase.close(r));
+  }
+});
+
 test('W7-WIR-06 가짜 API는 사전 요청의 요청 머리를 그대로 허용하지 않는다', async () => {
   const server = await startMockApi({ port: 0 });
   try {

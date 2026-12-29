@@ -6,7 +6,7 @@
 // - 소비자 웹 출처 하나에만 자격 증명 포함 CORS를 열고, 쓰기 요청은 Origin이 그 출처가 아니면 403
 // - 쿠키는 토큰 갱신 경로(/v1/identity/access-tokens)에만 넘기고, identity가 준 Set-Cookie는 그대로 돌려준다
 // - 기본은 /v1/identity/ 경로와 현장 스태프 경로 여섯(초대 조회·수락·거절, 내 현장 배정, 기기 승인 조회·승인)을 identity로 넘긴다
-//   (gw-fan-identity 라우트의 같은 경로, BUILD_ORDER F-05-7, ADR-0362). gw-fan 라우트보다 넓히지 않는다(local-fan-gateway-parity.test.mjs). purchaseUrl을 주면 구매 경로(홀드·주문·결제·스냅샷·구매 세션)와 표 취소를 purchase-svc로 넘긴다(BUILD_ORDER HOT-358 리뷰 V2)
+//   (gw-fan-identity 라우트의 같은 경로, BUILD_ORDER F-05-7, ADR-0362). gw-fan 라우트보다 넓히지 않는다(local-fan-gateway-parity.test.mjs). purchaseUrl을 주면 구매 경로(홀드·주문·결제·스냅샷·구매 세션)와 표 취소, 환급·배상 계좌 경로를 purchase-svc로 넘긴다(BUILD_ORDER HOT-358 리뷰 V2)
 //   fallbackUrl을 주면 나머지는 가짜 API로 넘기고, localAdmissionUrl을 주면 POST /v1/local-dev/admission을 그리로 넘긴다(local·ci 전용, 대기실을 거치지 않고 입장 토큰을 받는다)
 //   devIdentity를 주면 쿠키가 없는 요청에 그 신원 머리를 싣는다(local·ci 전용, identity-svc 없이 구매 경로를 볼 때)
 // - queueUrl을 주면 대기열 API 출처의 /v1/queues/ 경로(진입·입장 확정·추가 검증 등, 로컬에서는 앱 포트가 내는 대기 상태 파일도)를 같은 신원 머리·
@@ -35,6 +35,8 @@ const QUEUE_ROUTE = /^\/v1\/queues\/[^/]+\//;
 const PURCHASE_ROUTE = /^\/v1\/(holds(\/|$)|orders(\/|$)|events\/[^/]+\/(holds|purchase-session|seatmap-snapshot)(\/|$))/;
 /** 표 취소 견적·취소(purchase-svc). 운영에서는 gw-fan-api 라우트라 ticket:buy를 게이트웨이가 아니라 서비스가 본다 */
 const TICKET_CANCELLATION_ROUTE = /^\/v1\/tickets\/[^/]+\/cancellation(?:-quote)?$/;
+/** 취소 상세·환급 계좌와 배상 목록·상세·계좌(purchase-svc, gw-fan-api의 PathPrefix 둘). 권한은 표 취소처럼 서비스가 본다 */
+const REFUND_ROUTE = /^\/v1\/(?:cancellations|compensations)(?:\/|$)/;
 /** 좌석 실시간 연결(realtime-gw, gw-fan-seats-stream의 경로 하나) */
 const STREAM_ROUTE = /^\/v1\/events\/[^/]+\/seats\/stream$/;
 const LOCAL_ADMISSION = '/v1/local-dev/admission';
@@ -186,7 +188,7 @@ export async function startLocalFanGateway(o) {
       ? new URL(o.localAdmissionUrl)
       : pathname.startsWith(ROUTE) || STAFF_ROUTE.test(pathname)
         ? identity
-        : o.purchaseUrl && (PURCHASE_ROUTE.test(pathname) || TICKET_CANCELLATION_ROUTE.test(pathname))
+        : o.purchaseUrl && (PURCHASE_ROUTE.test(pathname) || TICKET_CANCELLATION_ROUTE.test(pathname) || REFUND_ROUTE.test(pathname))
           ? new URL(o.purchaseUrl)
           : o.queueUrl && QUEUE_ROUTE.test(pathname)
             ? new URL(o.queueUrl)
