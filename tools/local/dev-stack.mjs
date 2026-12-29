@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 호스트 개발 스택(2026-12-18): Docker는 PostgreSQL·Valkey·Kafka·ClickHouse만 띄우고, 서비스는 호스트 Node로 실행해
+// 호스트 개발 스택(2026-12-18): Docker는 PostgreSQL·Valkey·Kafka·ClickHouse·Prometheus만 띄우고, 서비스는 호스트 Node로 실행해
 // 서비스 src/를 고치면 감지해서 그 서비스만 tsc로 다시 굽고 재시작한다. kind/데모 이미지 재빌드는 쓰지 않는다.
 // 데이터는 `.cache/peaket-dev/snapshot/`에 한 번 떠 둔 시드 스냅샷을 쓴다. 없으면 로컬 kind 데모 무대에서 `snapshot`으로 만든다.
 // 쓰는 법(저장소 뿌리): node tools/local/dev-stack.mjs up [--no-frontends] | down [--all] | reset | snapshot | status
@@ -11,6 +11,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { CLICKHOUSE_VOLUME, clickhouseClient, clickhouseRunArgs, migrateClickhouse, syncSeatMapRefs } from './dev-clickhouse.mjs';
+import { preparePrometheus, PROMETHEUS_VOLUME } from './dev-prometheus.mjs';
 import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, parsePgSecrets, PORTONE_KEYS, PORTONE_PROVIDERS_KEY, portoneTestKeys } from './local-pg.mjs';
 import { notYetOpenEventIds, staleQueueKeys } from './queue-state.mjs';
 import { prepareSnapshotSql } from './snapshot-sql.mjs';
@@ -30,6 +31,7 @@ const P = Object.freeze({
   valkey: 56379,
   kafka: 59092,
   clickhouse: 58123,
+  prometheus: 29090,
   identityHttp: 28080,
   identityGrpc: 25051,
   identityMgmt: 29460,
@@ -94,6 +96,7 @@ const C = Object.freeze({
   valkey: 'peaket-dev-valkey',
   kafka: 'peaket-dev-kafka',
   clickhouse: 'peaket-dev-clickhouse',
+  prometheus: 'peaket-dev-prometheus',
 });
 
 const BIN = Object.freeze({
@@ -432,6 +435,32 @@ function ensureKafka(topics) {
     if (t === 'control.settings') args.push('--config', 'cleanup.policy=compact', '--config', 'min.compaction.lag.ms=86400000', '--config', 'delete.retention.ms=604800000');
     docker(args);
   }
+}
+
+const PROMETHEUS_URL = `http://127.0.0.1:${P.prometheus}`;
+
+/** 지표를 긁을 서비스. 이름은 운영의 app 이름표와 같다 */
+const METRIC_TARGETS = Object.freeze({
+  'identity-svc': P.identityMgmt,
+  'core-svc': P.coreMgmt,
+  'queue-svc': P.queueMgmt,
+  'admission-ctrl': P.admissionMgmt,
+  'purchase-svc': P.purchaseMgmt,
+  'purchase-svc-outbox-relay': P.relayMgmt,
+  'payment-svc': P.paymentMgmt,
+  'payment-svc-outbox-relay': P.paymentRelayMgmt,
+  'ticket-svc': P.ticketMgmt,
+  'ops-svc': P.opsMgmt,
+  'ops-rt': P.opsRtMgmt,
+  'trust-svc': P.trustMgmt,
+  'realtime-gw': P.realtimeMgmt,
+});
+
+/** 관제 그래프의 지표 저장소를 띄운다. 긁을 대상과 규칙이 바뀌었을 수 있어 컨테이너는 늘 새로 만들고, 쌓은 값은 볼륨에 남는다 */
+function startPrometheus() {
+  const runArgs = preparePrometheus({ root: ROOT, dir: join(DEV, 'prometheus'), port: P.prometheus, targets: METRIC_TARGETS });
+  dockerQuiet(['rm', '-f', C.prometheus]);
+  docker(['run', '-d', '--name', C.prometheus, ...runArgs]);
 }
 
 const CLICKHOUSE_URL = `http://127.0.0.1:${P.clickhouse}`;
@@ -929,6 +958,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       OTEL_SERVICE_NAME: 'ops-svc',
       PORT: String(P.opsHttp),
       PEAKET_MANAGEMENT_PORT: String(P.opsMgmt),
+      PEAKET_PROMETHEUS_URL: PROMETHEUS_URL,
       PEAKET_IDENTITY_GRPC_URL: `127.0.0.1:${P.identityGrpc}`,
       PEAKET_IDENTITY_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/admin.json`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
@@ -1492,7 +1522,8 @@ async function up(argv) {
   ensureSnapshot();
   ensureDirs(secretsMod);
 
-  console.log('Docker 인프라(PostgreSQL·Valkey·Kafka·ClickHouse)를 준비한다');
+  console.log('Docker 인프라(PostgreSQL·Valkey·Kafka·ClickHouse·Prometheus)를 준비한다');
+  startPrometheus();
   ensurePostgresWithPassword(secretsMod.keys.dbPassword);
   const { demoTopics } = await import('./demo-objects.mjs');
   ensureValkey();
@@ -1599,6 +1630,7 @@ async function up(argv) {
   console.log(`  스캐너      http://localhost:${P.scanner}/login`);
   console.log(`  대기실      http://localhost:${P.queueRoom}/preview`);
   console.log(`  게이트웨이  http://localhost:${P.gatewayWeb} · http://localhost:${P.gatewayQueue} · 파트너 http://localhost:${P.partnerGateway} · 스캐너 http://localhost:${P.scannerGateway}`);
+  console.log(`  지표        ${PROMETHEUS_URL}`);
   console.log(`  백엔드      identity :${P.identityHttp}  core :${P.coreHttp}  queue :${P.queueHttp}  purchase :${P.purchaseHttp}  payment :${P.paymentHttp}  ticket :${P.ticketHttp}  ops :${P.opsHttp}  trust :${P.trustHttp}  realtime :${P.realtimeHttp}  pg-sim :${P.pgSim}`);
   console.log('서비스 코드를 고치면 감지해서 그 서비스만 다시 빌드·재시작한다. 끄려면 Ctrl+C 또는 `down`.');
   setInterval(() => {}, 1 << 30);
@@ -1617,7 +1649,7 @@ async function up(argv) {
 /** 컨테이너와 자료를 모두 지운다. 이름 붙은 볼륨은 `rm -v`로 지워지지 않아 따로 지운다(남으면 새 DB와 어긋난 옛 판매가 보인다) */
 function removeContainers() {
   for (const c of Object.values(C)) dockerQuiet(['rm', '-f', '-v', c]);
-  dockerQuiet(['volume', 'rm', '-f', CLICKHOUSE_VOLUME]);
+  dockerQuiet(['volume', 'rm', '-f', CLICKHOUSE_VOLUME, PROMETHEUS_VOLUME]);
 }
 
 function down(argv) {
