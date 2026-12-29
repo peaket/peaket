@@ -30,7 +30,7 @@ import { erasureCopiesFromEnv } from './modules/erasure/index.js';
 import { kafkaConsumersFromEnv, type OpsConsumers, startOpsConsumers } from './consumers/index.js';
 import { AuditSignals, DrizzleAdminDataAccessStore, DrizzleAuditChain, auditEnvName } from './modules/audit/index.js';
 import { CORE_APPLY_RETRY_MS, EventCancellations, PromEventCancellationSignals } from './modules/event-cancellations/index.js';
-import { AwsWafIpSets, ControlFanout, ControlPreviewDryRunSource, DrizzleApplyChecks, DrizzleControlDeliveries, GrpcPgAssignmentCheck, GrpcPgSwitchResolver, HttpCoreSaleStart, HttpOnsaleScheduleSource, MemoryCdnEdgeSettings, MemoryEntryMode, MemoryWafBlocks, PromCommandSignals, settingsProbeFromEnv, wafIpSetsConfigFromEnv, type HandleCommandEvent } from './modules/commands/index.js';
+import { AwsWafIpSets, entryModeFromEnv, ControlFanout, ControlPreviewDryRunSource, DrizzleApplyChecks, DrizzleControlDeliveries, GrpcPgAssignmentCheck, GrpcPgSwitchResolver, HttpCoreSaleStart, HttpOnsaleScheduleSource, MemoryCdnEdgeSettings, MemoryEntryMode, MemoryWafBlocks, PromCommandSignals, settingsProbeFromEnv, wafIpSetsConfigFromEnv, type HandleCommandEvent } from './modules/commands/index.js';
 import { ALERT_SYNC_INTERVAL_MS, DrizzleAlertRecordStore, DrizzleOpsAlertStore, PromAlertSignals, ReceiveAlertmanagerWebhook, alertmanagerFromEnv, startAlertWebhookListener } from './modules/alerts/index.js';
 import { NotificationTemplates, PromNotificationTemplateSignals } from './modules/notice-templates/index.js';
 import { NotificationTemplateReconcileJob } from './jobs/notification-template-reconcile.js';
@@ -188,10 +188,14 @@ if (!saleReopen) console.warn(JSON.stringify({ level: 'warn', kind: 'sale-reopen
 const wafConfig = wafIpSetsConfigFromEnv(process.env, { envName: auditEnvName(process.env) });
 const wafIpSets = wafConfig ? new AwsWafIpSets(wafConfig) : undefined;
 // F-02-6(동결 로컬): 명령 4 WAF 전송과 명령 6 엣지 저장소(mode:entry)·CloudFront 설정(S3 사본 고정·매진 정적)을
-// local·ci에서 가짜로 잇는다. 실제 AWS 어댑터는 F-09-4 `미실행`이라 그 밖 환경은 이 포트가 없어 target-not-wired다.
+// local·ci에서 가짜로 잇는다. 진입 모드(mode:entry)는 쓰기 함수 ARN(PEAKET_ENTRY_MODE_WRITER_FUNCTION)이 있으면 어느 환경에서나 그 함수로 쓴다(ADR-0659).
+// WAF 전송과 CloudFront 설정의 실제 어댑터는 F-09-4 `미실행`이라 local·ci 밖에서는 target-not-wired다.
+const entryMode = entryModeFromEnv(process.env);
 const edgePorts = ['local', 'ci'].includes(auditEnvName(process.env))
-  ? { waf: new MemoryWafBlocks(), entryMode: new MemoryEntryMode(), cdn: new MemoryCdnEdgeSettings() }
-  : undefined;
+  ? { waf: new MemoryWafBlocks(), entryMode: entryMode ?? new MemoryEntryMode(), cdn: new MemoryCdnEdgeSettings() }
+  : entryMode
+    ? { entryMode }
+    : undefined;
 const purchasePriority = purchaseGrpcAddr ? new GrpcPurchasePriorityGrants(purchaseGrpcAddr) : undefined;
 const priority =
   (purchasePriority || purchaseUrl) && queueClient
@@ -585,7 +589,8 @@ if (!coreUrl) service.logger.warn({}, 'PEAKET_CORE_HTTP_URL이 없어 SCALE_CHAN
 if (!coreGrpcUrl) service.logger.warn({}, 'PEAKET_CORE_GRPC_URL이 없어 core 화면용 사본(sup:rst·sup:far)을 보내지 않는다');
 if (complianceExtraction.missing.length > 0) service.logger.warn({ missing: complianceExtraction.missing }, '수사기관 자료 추출 원천·제출 파일 저장소 설정이 없어 그 항목의 셈·뽑기가 실패하고 승인은 APPROVED에 남는다(local·ci만 허락한다)');
 if (!wafIpSets) service.logger.warn({}, 'PEAKET_WAF_IPSET_V4·PEAKET_WAF_IPSET_V6이 없어 만료가 지난 명령 4를 AUTO_EXPIRED로 적지 않는다(ACKED 그대로)');
-if (!edgePorts) service.logger.warn({}, 'local·ci가 아니라서 명령 4 WAF 전송과 명령 6 엣지 저장소·CloudFront 설정 포트를 잇지 않았다(실제 어댑터는 F-09-4 미실행, 실행은 target-not-wired)');
+if (!entryMode) service.logger.warn({}, 'PEAKET_ENTRY_MODE_WRITER_FUNCTION이 없어 명령 6 ENTRY_DEGRADED가 엣지에 닿지 않는다(local·ci는 메모리에만 적고, 그 밖은 target-not-wired)');
+if (!edgePorts || !('waf' in edgePorts)) service.logger.warn({}, 'local·ci가 아니라서 명령 4 WAF 전송과 명령 6 CloudFront 설정 포트를 잇지 않았다(실제 어댑터는 F-09-4 미실행, 실행은 target-not-wired)');
 if (!coreUrl || !pgAssignmentCheck) service.logger.warn({}, 'PEAKET_CORE_HTTP_URL·PEAKET_PAYMENT_GRPC_ADDR이 없어 명령 12(PG_ASSIGN) 미리보기·접수·실행이 503이다');
 if (!purchaseUrl || !queueUrl) service.logger.warn({}, 'PEAKET_PURCHASE_HTTP_URL·PEAKET_QUEUE_HTTP_URL이 없어 SALE_STOP·SALE_RESUME 실행을 하지 않는다');
 if (!priority) service.logger.warn({}, 'PEAKET_PURCHASE_HTTP_URL·PEAKET_QUEUE_HTTP_URL이 없어 우선 구매 권리 발급·회수를 열지 않는다');

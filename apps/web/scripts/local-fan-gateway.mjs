@@ -15,6 +15,8 @@
 //   /v1/push-subscriptions/{subscriptionKey}와 찜 /v1/wishes·/v1/productions/{productionId}/wish를 core-svc로 넘긴다(ADR-0363, F-05-1·F-05-8 연결 시험). gw-fan 라우트보다 넓히지 않는다(local-fan-gateway-parity.test.mjs)
 // - realtimeUrl을 주면 좌석 실시간 연결(WebSocket) /v1/events/{eventId}/seats/stream을 realtime-gw로 넘긴다. gw-fan-seats-stream과 같은 차례로
 //   출처(403)·팬 토큰(401)·ticket:buy(403)를 보고, 하위 프로토콜의 입장 토큰은 realtime-gw가 확인한다(ADR-0429)
+// - edgeUrl을 주면 대기열 진입(POST …/entries)을 넘기기 전에 엣지 대역(tools/local/local-edge.mjs)에 묻는다. 엣지가 바로 답하면(순번 나눠 주기의 503·매진 410)
+//   그대로 돌려주고, 아니면 도착 시각 쿠키를 실어 queue-svc로 넘긴다. 엣지 대역이 없거나 답하지 않으면 그냥 넘긴다(ADR-0659)
 // 실행: PEAKET_ENV=local PEAKET_IDENTITY_HTTP=http://127.0.0.1:<identity 앱 포트> PEAKET_WEB_ORIGIN=http://localhost:3000 \
 //       PEAKET_FAN_TOKEN_JWKS_URL=http://127.0.0.1:<identity 앱 포트>/internal/jwks/fan.json PEAKET_TOKEN_ISSUER=… node scripts/local-fan-gateway.mjs [포트]
 //       (대기열까지: PEAKET_QUEUE_HTTP=http://127.0.0.1:<queue-svc 앱 포트>)
@@ -32,6 +34,10 @@ const ROUTE = '/v1/identity/';
 const STAFF_ROUTE = /^\/v1\/(?:staff-invitation-lookups|staff-invitation-acceptances|staff-invitation-rejections|staff-assignments|device-approval-lookups|device-approvals)(?:\/|$)/;
 /** 대기열 API(openapi 호스트 queue). 로컬은 queue-svc 앱 포트가 대기 상태 파일(queue-files)도 낸다 */
 const QUEUE_ROUTE = /^\/v1\/queues\/[^/]+\//;
+const QUEUE_ENTRY_ROUTE = /^\/v1\/queues\/[^/]+\/entries$/;
+/** 엣지가 준 도착 시각 쿠키(services/queue-svc/edge/entry-viewer-request.js) */
+const ARRIVAL_COOKIE = '__Host-peaket_arr';
+const EDGE_TIMEOUT_MS = 1_000;
 const PURCHASE_ROUTE = /^\/v1\/(holds(\/|$)|orders(\/|$)|events\/[^/]+\/(holds|purchase-session|seatmap-snapshot)(\/|$))/;
 /** 표 취소 견적·취소(purchase-svc). 운영에서는 gw-fan-api 라우트라 ticket:buy를 게이트웨이가 아니라 서비스가 본다 */
 const TICKET_CANCELLATION_ROUTE = /^\/v1\/tickets\/[^/]+\/cancellation(?:-quote)?$/;
@@ -173,7 +179,7 @@ function tunnelUpgrade(upstream, path, headers, socket, head) {
 
 /**
  * 게이트웨이 대역을 띄운다
- * @param {{ port?: number, identityUrl: string, webOrigin: string, jwks?: import('jose').JSONWebKeySet, jwksUrl?: string, issuer: string, env?: Record<string, string | undefined>, purchaseUrl?: string, queueUrl?: string, ticketUrl?: string, coreUrl?: string, realtimeUrl?: string, fallbackUrl?: string, localAdmissionUrl?: string, devIdentity?: Record<string, string> }} o
+ * @param {{ port?: number, identityUrl: string, webOrigin: string, jwks?: import('jose').JSONWebKeySet, jwksUrl?: string, issuer: string, env?: Record<string, string | undefined>, purchaseUrl?: string, edgeUrl?: string, queueUrl?: string, ticketUrl?: string, coreUrl?: string, realtimeUrl?: string, fallbackUrl?: string, localAdmissionUrl?: string, devIdentity?: Record<string, string> }} o
  * @returns {Promise<{ url: string, close: () => Promise<void> }>}
  */
 export async function startLocalFanGateway(o) {
@@ -230,6 +236,30 @@ export async function startLocalFanGateway(o) {
       headers[k] = Array.isArray(v) ? v.join(', ') : v;
     }
     return headers;
+  }
+
+  /**
+   * 진입 요청을 엣지 대역에 묻는다. 답이 없으면 undefined(그냥 넘긴다)
+   * @param {import('node:http').IncomingMessage} req @param {string} uri
+   */
+  async function askEdge(req, uri) {
+    /** @type {Record<string, string>} */
+    const cookies = {};
+    for (const name of [ACCESS_COOKIE, ARRIVAL_COOKIE]) {
+      const value = cookieOf(req.headers.cookie, name);
+      if (value) cookies[name] = value;
+    }
+    try {
+      const r = await fetch(new URL('/viewer-request', o.edgeUrl), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ method: req.method, uri, cookies, authorization: req.headers.authorization }),
+        signal: AbortSignal.timeout(EDGE_TIMEOUT_MS),
+      });
+      return r.ok ? await r.json() : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /** @param {import('node:http').IncomingMessage} req @param {import('node:stream').Duplex} socket @param {Buffer} head */
@@ -290,6 +320,15 @@ export async function startLocalFanGateway(o) {
     // 구매 경로는 gw-fan-buy처럼 스코프 ticket:buy를 요구한다(검증한 토큰에 없으면 403, 넘기지 않는다. 대역 신원은 개발 편의라 보지 않는다, W7-WIR-06)
     if (verified && o.purchaseUrl && PURCHASE_ROUTE.test(url.pathname) && !canBuy(verified)) return problem(403, 'Forbidden', cors);
     Object.assign(headers, verified ?? o.devIdentity ?? {});
+    if (o.edgeUrl && method === 'POST' && QUEUE_ENTRY_ROUTE.test(url.pathname)) {
+      const edge = await askEdge(req, url.pathname);
+      if (edge?.forward === false) {
+        return { status: edge.status, headers: { ...edge.headers, ...cors, ...(edge.setCookies.length > 0 ? { 'set-cookie': edge.setCookies } : {}) }, body: Buffer.from(edge.body) };
+      }
+      if (edge?.unsigned) headers['x-peaket-arrival'] = 'unsigned';
+      const arrival = cookieOf(req.headers.cookie, ARRIVAL_COOKIE);
+      if (arrival) headers.cookie = `${ARRIVAL_COOKIE}=${arrival}`;
+    }
     let res;
     try {
       // 넘길 곳의 hostname·port는 설정(upstream)에서만 온다. 요청 URL은 path에만 쓴다(CodeQL js/request-forgery)
@@ -362,6 +401,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     env: process.env,
     ...(process.env.PEAKET_PURCHASE_HTTP ? { purchaseUrl: process.env.PEAKET_PURCHASE_HTTP } : {}),
     ...(process.env.PEAKET_QUEUE_HTTP ? { queueUrl: process.env.PEAKET_QUEUE_HTTP } : {}),
+    ...(process.env.PEAKET_LOCAL_EDGE_HTTP ? { edgeUrl: process.env.PEAKET_LOCAL_EDGE_HTTP } : {}),
     ...(process.env.PEAKET_TICKET_HTTP ? { ticketUrl: process.env.PEAKET_TICKET_HTTP } : {}),
     ...(process.env.PEAKET_CORE_HTTP ? { coreUrl: process.env.PEAKET_CORE_HTTP } : {}),
     ...(process.env.PEAKET_REALTIME_HTTP ? { realtimeUrl: process.env.PEAKET_REALTIME_HTTP } : {}),

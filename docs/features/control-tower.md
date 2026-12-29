@@ -177,7 +177,7 @@ stateDiagram-v2
 | 릴리스 플래그 파일(GitOps) | 관제 명령이 아니다 | 새 기능을 공개하는 릴리스 플래그(배포한 코드의 공개 여부를 코드 변경 없이 켜고 끄는 설정)는 저장소 파일로 바꾸고, 끄기만 긴급 변경으로 한다. 운영 중에 바꿔야 하는 값은 관제 명령으로 바꾸는 운영 매개변수(비핵심 기능 끄기는 명령 9)로 두고, 릴리스 플래그를 운영 스위치로 쓰지 않는다. 바꾸는 길이 둘이 되면 감사와 승인이 갈라지기 때문이다(docs/devops.md §5.4). |
 | core-svc review API | 명령 10 | 신고기관·수사기관 공문 통보 문서 ID와 대상 게시물 식별자를 원자적으로 연결해 숨긴다. |
 
-- **진입 Degraded의 집행 지점(2026-11-28 확정, F-02-6 RV026-12)**: 명령 6의 진입 Degraded는 제어 gRPC가 아니라 엣지 저장소 키 `mode:entry`다. ops-svc `EdgeCommandExecutor`가 ADR-0234의 쓰기 전용 작은 함수를 통해 `{"on", "expireAtMs"}`를 쓰고, admission-ctrl은 이 값을 쓰지 않는다. 상태 조회 Degraded만 제어 gRPC로 queue-svc에 간다.
+- **진입 Degraded의 집행 지점(2026-11-28 확정, F-02-6 RV026-12)**: 명령 6의 진입 Degraded는 제어 gRPC가 아니라 엣지 저장소 키 `mode:entry`다. ops-svc `EdgeCommandExecutor`가 ADR-0234의 쓰기 전용 작은 함수를 통해(`LambdaEntryMode`, 환경 값·권한·로컬 대역은 ADR-0659) `{"on", "expireAtMs"}`를 쓰고, admission-ctrl은 이 값을 쓰지 않는다. 상태 조회 Degraded만 제어 gRPC로 queue-svc에 간다.
 
 **제어 상태(추천 적용 2026-10-28, ADR-0103)**: 제어는 메시지가 아니라 상태다. 명령마다 범위(전체·회차)와 종류의 현재 값에 판 번호(그 범위·종류에서 늘어나기만 하는 수)를 붙인다. 바라는 상태의 원천은 ops-svc 명령 원장이고, 적용한 상태는 받는 쪽이 자기 저장소에 둔다.
 

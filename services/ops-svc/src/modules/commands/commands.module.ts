@@ -66,9 +66,9 @@ export interface CommandsModuleExtras {
   readonly blockIpSets?: BlockIpSetReader;
   /**
    * 명령 4 WAF 전송·명령 6 엣지/CloudFront 설정 포트(F-02-6). 주면 EdgeCommandExecutor가 그 유형을 맡고,
-   * 정비는 같은 WAF 포트로 ASN 만료를 뺀다. 실제 AWS 어댑터 배선은 F-09-4(미실행)다
+   * 정비는 같은 WAF 포트로 ASN 만료를 뺀다. 진입 모드만 실제 어댑터(LambdaEntryMode)가 있고 나머지 둘은 F-09-4(미실행)다
    */
-  readonly edge?: { readonly waf: WafBlocks; readonly entryMode: EntryModeStore; readonly cdn: CdnEdgeSettings };
+  readonly edge?: { readonly waf?: WafBlocks; readonly entryMode?: EntryModeStore; readonly cdn?: CdnEdgeSettings };
   /** 운영 사건 줄 ops_event(ADR-0349 결정 8). 없으면 서비스 로거로 낸다(시험이 받는 쪽을 넣는다) */
   readonly opsEvents?: OpsEventLog;
   /**
@@ -157,7 +157,7 @@ export class CommandsModule {
     const dispatcher = extras.control ? new ControlDispatcher({ store, fanout: extras.control.fanout, clock, pgSwitch }) : undefined;
     // 명령 4 WAF·명령 6 엣지/CloudFront 설정은 EdgeCommandExecutor가 맡고 그 밖의 유형은 기존 실행기에 넘긴다(F-02-6)
     const edgeExecutor: CommandExecutor | undefined = extras.edge
-      ? new EdgeCommandExecutor({ waf: extras.edge.waf, entryMode: extras.edge.entryMode, cdn: extras.edge.cdn, ...(executor ? { next: executor } : {}) })
+      ? new EdgeCommandExecutor({ ...extras.edge, ...(executor ? { next: executor } : {}) })
       : executor;
     const sender: CommandExecutor | undefined = dispatcher ? new ControlAwareExecutor(edgeExecutor, dispatcher) : edgeExecutor;
     const execution = new ExecuteCommand(store, sender, checkpoints, guard, { pgGate, pgSwitch, ...(extras.pgAssignment?.target ? { pgTarget: extras.pgAssignment.target } : {}), ...(dispatcher ? { control: dispatcher } : {}) });
@@ -169,7 +169,7 @@ export class CommandsModule {
     const applyCheckStore = applyCheckStoreOf(extras, rawStore);
     const checkSettings = settingsApplyOf(extras, applyCheckStore, clock);
     const logSampling = logSamplingOf(extras, rawStore, clock);
-    const maintain = new MaintainCommands(store, dryRun, extras.maintenance ?? {}, { postReviews, ...(extras.blockIpSets ? { blockIpSets: extras.blockIpSets } : {}), ...(extras.edge ? { waf: extras.edge.waf } : {}), ...(dispatcher ? { control: dispatcher } : {}) });
+    const maintain = new MaintainCommands(store, dryRun, extras.maintenance ?? {}, { postReviews, ...(extras.blockIpSets ? { blockIpSets: extras.blockIpSets } : {}), ...(extras.edge?.waf ? { waf: extras.edge.waf } : {}), ...(dispatcher ? { control: dispatcher } : {}) });
     const maintenance: CommandMaintenanceOptions = {
       enabled: extras.maintenance?.enabled ?? false,
       intervalMs: extras.maintenance?.intervalMs ?? COMMAND_MAINTENANCE_INTERVAL_MS,

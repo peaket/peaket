@@ -677,7 +677,10 @@ const EDGE_WRITER_FUNCTIONS = {
 };
 const EDGE_WRITER_STORE_ACTIONS = ['DeleteKey', 'DescribeKeyValueStore', 'GetKey', 'PutKey'].map((name) => `cloudfront-keyvaluestore:${name}`);
 const EDGE_WRITER_LITERAL_ACTIONS = ['logs:CreateLogStream', 'logs:PutLogEvents', 'sts:AssumeRole'];
-const EDGE_WRITER_CALLERS = [{ workload: 'queue-svc', function: 'peaket-edge-flag-writer-sale', actions: ['lambda:InvokeFunction'] }];
+const EDGE_WRITER_CALLERS = [
+  { workload: 'queue-svc', function: 'peaket-edge-flag-writer-sale', actions: ['lambda:InvokeFunction'] },
+  { workload: 'ops-svc', function: 'peaket-edge-flag-writer-mode', actions: ['lambda:InvokeFunction'] },
+];
 const QUEUE_FILE_KEYS = 'queue/fallback/v1/queues/*';
 const QUEUE_FILE_WRITERS = [
   { workload: 'admission-ctrl', actions: ['s3:PutObject'], keyPatterns: [`${QUEUE_FILE_KEYS}/batch-results/*.json`, `${QUEUE_FILE_KEYS}/shuffle-results/*.json`] },
@@ -720,7 +723,7 @@ export function checkEdgeWriter() {
     else if (want && concurrency !== want.reservedConcurrency) fail(planPath, '결정 7', `${f.name}의 예약 동시성이 ${want.reservedConcurrency}가 아니다`);
   }
   if (!same(sorted(plan.iam?.writer), EDGE_WRITER_STORE_ACTIONS)) fail(planPath, '결정 6', '함수 역할의 저장소 동작이 정한 넷이 아니다');
-  if (!same(plan.iam?.callers, EDGE_WRITER_CALLERS)) fail(planPath, '결정 6', '부르는 권한이 queue-svc의 sale 함수 부르기 하나가 아니다');
+  if (!same(plan.iam?.callers, EDGE_WRITER_CALLERS)) fail(planPath, '결정 6', '부르는 권한이 queue-svc의 sale 함수, ops-svc의 mode 함수 부르기 둘이 아니다');
   const writers = (Array.isArray(plan.iam?.queueFiles) ? plan.iam.queueFiles : [])
     .map((r) => ({ workload: r.workload, actions: r.actions, keyPatterns: sorted(r.keyPatterns) }))
     .sort((a, b) => String(a.workload).localeCompare(String(b.workload)));

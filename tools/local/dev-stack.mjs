@@ -3,6 +3,7 @@
 // 서비스 src/를 고치면 감지해서 그 서비스만 tsc로 다시 굽고 재시작한다. kind/데모 이미지 재빌드는 쓰지 않는다.
 // 데이터는 `.cache/peaket-dev/snapshot/`에 한 번 떠 둔 시드 스냅샷을 쓴다. 없으면 로컬 kind 데모 무대에서 `snapshot`으로 만든다.
 // 쓰는 법(저장소 뿌리): node tools/local/dev-stack.mjs up [--no-frontends] | down [--all] | reset | snapshot | status
+import { randomBytes } from 'node:crypto';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -81,6 +82,7 @@ const P = Object.freeze({
   mockIdv: 28920,
   mockSiteverify: 28921,
   imageHttp: 28922,
+  localEdge: 28923,
   web: 3000,
   partner: 3001,
   consoleHost: 3002,
@@ -952,9 +954,14 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_INTERNAL_TOKEN: internalToken,
     };
     const opsSecret = adaptEnv(secret('demo-ops'));
+    // 명령 6 '몰릴 때 순번 나눠 주기': ops-svc가 엣지 대역의 쓰기 함수를 부르고, 엣지 대역과 queue-svc가 도착 시각 서명 키를 나눠 갖는다(ADR-0659)
+    const arrivalKey = `dev:${randomBytes(32).toString('base64url')}`;
+    const localEdge = { PEAKET_ENV: 'local', PEAKET_WEB_ORIGIN: 'http://localhost:3000', PEAKET_ARRIVAL_COOKIE_KEY: arrivalKey };
     const ops = {
       ...common,
       ...opsSecret,
+      PEAKET_ENTRY_MODE_WRITER_FUNCTION: 'arn:aws:lambda:ap-northeast-2:000000000000:function:peaket-edge-flag-writer-mode:live',
+      PEAKET_LAMBDA_ENDPOINT: `http://127.0.0.1:${P.localEdge}`,
       OTEL_SERVICE_NAME: 'ops-svc',
       PORT: String(P.opsHttp),
       PEAKET_MANAGEMENT_PORT: String(P.opsMgmt),
@@ -1018,6 +1025,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       ...withOtel('queue-svc'),
       ...adaptEnv(parseEnvText(bundleSecret['queue-svc.env'])),
       PORT: String(P.queueHttp),
+      PEAKET_ARRIVAL_COOKIE_KEY: arrivalKey,
       PEAKET_MANAGEMENT_PORT: String(P.queueMgmt),
       PEAKET_GRPC_HOST: '127.0.0.1',
       PEAKET_GRPC_PORT: String(P.queueGrpc),
@@ -1139,6 +1147,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_TOKEN_ISSUER: 'https://identity.peaket.example',
       PEAKET_PURCHASE_HTTP: `http://127.0.0.1:${P.purchaseHttp}`,
       PEAKET_QUEUE_HTTP: `http://127.0.0.1:${P.queueHttp}`,
+      PEAKET_LOCAL_EDGE_HTTP: `http://127.0.0.1:${P.localEdge}`,
       PEAKET_TICKET_HTTP: `http://127.0.0.1:${P.ticketHttp}`,
       PEAKET_CORE_HTTP: `http://127.0.0.1:${P.coreHttp}`,
       PEAKET_REALTIME_HTTP: `http://127.0.0.1:${P.realtimeHttp}`,
@@ -1253,7 +1262,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_PURCHASE_HTTP: `http://127.0.0.1:${P.purchaseHttp}`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
     };
-    return { identity, core, payment, purchase, ticket, ops, opsRt, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, coreRelay, opsRelay, pgSimulator, mockIdv, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
+    return { identity, core, payment, purchase, ticket, ops, opsRt, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, coreRelay, opsRelay, pgSimulator, mockIdv, localEdge, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
   });
 }
 
@@ -1476,6 +1485,8 @@ function buildServices(envs) {
     ['ops-relay', 'services/ops-svc', envs.opsRelay, { entry: 'relay', noWatch: true }],
     ['pg-simulator', 'services/pg-simulator', envs.pgSimulator, { plain: true }],
   ];
+  // 엣지 대역(tools/local/local-edge.mjs)이 쓰기 함수의 dist를 읽는다
+  if (!has(join(ROOT, 'services/edge-flag-writer/dist/domain/rules.js'))) throw new Error('edge-flag-writer의 dist가 없다. 먼저 `pnpm build`를 한 번 돌려라');
   for (const [name, dir, env, opts] of specs) {
     if (!has(join(ROOT, dir, 'dist', opts.entry === 'relay' ? 'relay.js' : 'main.js'))) {
       throw new Error(`${name}의 dist가 없다. 먼저 \`pnpm build\`(또는 해당 서비스 build)를 한 번 돌려라`);
@@ -1488,6 +1499,7 @@ function startEdge(envs, withFrontends) {
   start('mock-oidc', process.execPath, [join(ROOT, 'apps/web/scripts/mock-oidc.mjs'), String(P.oidc)], { env: envs.mockOidc });
   start('mock-idv', process.execPath, [join(ROOT, 'services/identity-svc/scripts/mock-idv.mjs'), String(P.mockIdv)], { env: envs.mockIdv });
   start('mock-siteverify', process.execPath, [join(ROOT, 'tools/local/mock-siteverify.mjs'), String(P.mockSiteverify)], { env: { PEAKET_ENV: 'local' } });
+  start('local-edge', process.execPath, [join(ROOT, 'tools/local/local-edge.mjs'), String(P.localEdge)], { env: envs.localEdge });
   start('gateway-web', process.execPath, [join(ROOT, 'apps/web/scripts/local-fan-gateway.mjs'), String(P.gatewayWeb)], { env: envs.gatewayWeb });
   start('gateway-queue', process.execPath, [join(ROOT, 'apps/web/scripts/local-fan-gateway.mjs'), String(P.gatewayQueue)], { env: envs.gatewayQueue });
   start('partner-gateway', process.execPath, [join(ROOT, 'tools/local/partner-gateway.mjs'), String(P.partnerGateway)], { env: envs.partnerGateway });
@@ -1594,7 +1606,7 @@ async function up(argv) {
         throw e;
       }
     }
-    for (const port of [P.queueMgmt, P.admissionMgmt, P.purchaseHttp, P.purchaseMgmt, P.paymentMgmt, P.ticketMgmt, P.opsMgmt, P.opsRtMgmt, P.trustMgmt, P.trustGrpc, P.realtimeMgmt, P.queueControl, P.admissionControl, P.purchaseControl, P.paymentControl, P.pgSim, P.imageGrpc, P.imageHttp]) await waitPort(port, 120_000, `포트 ${port}`);
+    for (const port of [P.queueMgmt, P.admissionMgmt, P.purchaseHttp, P.purchaseMgmt, P.paymentMgmt, P.ticketMgmt, P.opsMgmt, P.opsRtMgmt, P.trustMgmt, P.trustGrpc, P.realtimeMgmt, P.queueControl, P.admissionControl, P.purchaseControl, P.paymentControl, P.pgSim, P.imageGrpc, P.imageHttp, P.localEdge]) await waitPort(port, 120_000, `포트 ${port}`);
     await registerLocalPayoutHolder(envs.pgSimulator.PG_SIMULATOR_SECRET_KEY);
     await registerLocalPayoutPartner({ simulatorKey: envs.pgSimulator.PG_SIMULATOR_SECRET_KEY, contractId: envs.payment.PEAKET_PAYOUT_PORTONE_CONTRACT_ID });
     // 새로 시드한 회차는 판매 열기를 불러 좌석 비트맵·세대 키를 만든다(없으면 스냅샷이 503이다).

@@ -89,9 +89,12 @@ test('Q-T71 ⑧ [ASVS v5.0.0-13.3.2] 함수 역할의 저장소 동작은 정확
   assert.deepEqual(sorted(plan().iam.writer), STORE_ACTIONS);
 });
 
-test('Q-T71 ⑧ [ASVS v5.0.0-13.3.2] 부르는 권한은 queue-svc가 sale 함수의 별칭 live 하나를 부르는 것뿐이고 저장소 권한은 없다', () => {
+test('Q-T71 ⑧ [ASVS v5.0.0-13.3.2] 부르는 권한은 queue-svc가 sale 함수, ops-svc가 mode 함수의 별칭 live를 부르는 것뿐이고 저장소 권한은 없다', () => {
   const p = plan();
-  assert.deepEqual(p.iam.callers, [{ workload: 'queue-svc', function: SALE, actions: ['lambda:InvokeFunction'] }]);
+  assert.deepEqual(p.iam.callers, [
+    { workload: 'queue-svc', function: SALE, actions: ['lambda:InvokeFunction'] },
+    { workload: 'ops-svc', function: MODE, actions: ['lambda:InvokeFunction'] },
+  ]);
   const alias = p.functions.find((f) => f.name === p.iam.callers[0].function).alias;
   assert.match(`${p.iam.callers[0].function}:${alias}`, /-sale:live$/);
 });
@@ -240,12 +243,12 @@ test('Q-T71 ⑧ AWS 패키지 셋은 정본의 정확한 판으로 정한 자리
   const where = {
     '@aws-sdk/client-cloudfront-keyvaluestore': { at: WRITER, version: '3.1159.0' },
     '@aws-sdk/signature-v4a': { at: WRITER, version: '3.1138.0' },
-    '@aws-sdk/client-lambda': { at: 'services/queue-svc', version: '3.1159.0' },
+    '@aws-sdk/client-lambda': { at: ['services/ops-svc', 'services/queue-svc'], version: '3.1159.0' },
   };
   const all = workspaces();
   for (const [name, { at, version }] of Object.entries(where)) {
     const holders = [...all].flatMap(([dir, p]) => ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].filter((k) => p[k]?.[name]).map((k) => `${dir} ${k} ${p[k][name]}`));
-    assert.deepEqual(holders, [`${at} dependencies ${version}`], name);
+    assert.deepEqual(holders.sort(), [at].flat().map((dir) => `${dir} dependencies ${version}`), name);
   }
 });
 
@@ -306,6 +309,7 @@ const BROKEN = [
   ['함수 역할에서 판 표시 읽기를 뺌', editPlan((p) => (p.iam.writer = p.iam.writer.filter((a) => !a.endsWith('DescribeKeyValueStore'))))],
   ['queue-svc에 함수 바꾸기를 더함', editPlan((p) => p.iam.callers[0].actions.push('lambda:UpdateFunctionCode'))],
   ['queue-svc가 mode 함수를 부름', editPlan((p) => (p.iam.callers[0].function = MODE))],
+  ['ops-svc가 sale 함수를 부름', editPlan((p) => (p.iam.callers[1].function = SALE))],
   ['부르는 워크로드가 하나 더 있음', editPlan((p) => p.iam.callers.push({ workload: 'core-svc', function: SALE, actions: ['lambda:InvokeFunction'] }))],
   ['파일 버킷에 읽기를 더함', editPlan((p) => files(p, 'queue-svc').actions.push('s3:GetObject'))],
   ['파일 버킷에 지우기를 더함', editPlan((p) => files(p, 'admission-ctrl').actions.push('s3:DeleteObject'))],

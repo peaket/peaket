@@ -95,6 +95,7 @@ export {
   type WafBlocks,
 } from './domain/edge-ports.js';
 export { MemoryCdnEdgeSettings } from './adapters/memory-cdn-edge-settings.js';
+export { EntryModeUnavailable, entryModeFromEnv, LambdaEntryMode } from './adapters/lambda-entry-mode.js';
 export { MemoryEntryMode } from './adapters/memory-entry-mode.js';
 export { MemoryWafBlocks } from './adapters/memory-waf-blocks.js';
 export { WafAsnWriteOnly, type WafAsnFunction } from './adapters/waf-asn-write-only.js';

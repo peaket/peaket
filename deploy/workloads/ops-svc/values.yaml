@@ -52,6 +52,8 @@ service:
     # 관제 역할(operator·commander·viewer)은 요청마다 identity AdminAuthzService.GetAdminAuthz로 본다(ADR-0172).
     # 업무 gRPC는 웨이포인트를 붙인 전용 Service <워크로드>-grpc로 부른다(ADR-0285 결정 5, deploy/platform/mesh/policies.yaml)
     PEAKET_IDENTITY_GRPC_URL: identity-svc-grpc:50051
+    # 배포할 때 값이 정해지는 것(T4, ADR-0659). 없으면 명령 6 진입 Degraded('몰릴 때 순번 나눠 주기')가 target-not-wired로 실패한다:
+    # PEAKET_ENTRY_MODE_WRITER_FUNCTION(mode 쓰기 함수의 별칭 live ARN, infra/modules/edge-flag-writer 출력 function_alias_arns)
     # 허가서 없이 온 긴급 통신사실확인 요청. 전기통신사업자 지위를 확인한 기록이 있을 때만 open으로 바꾼다(ADR-0549)
     PEAKET_EMERGENCY_CDR: closed
     # 예매 제한 화면용 사본(sup:rst)을 팬 화면에 보이게 core-svc support로 보낸다(2026-12-01, F-04-15)

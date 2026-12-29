@@ -18,7 +18,7 @@
 1. **함수는 새 작업 공간 `services/edge-flag-writer` 하나이고, 배포는 둘로 나눈다.**
    - `peaket-edge-flag-writer-sale`은 `sale:` 키만, `peaket-edge-flag-writer-mode`는 `mode:entry` 키만 쓴다. 환경 값 `PEAKET_EDGE_WRITER_SCOPE`(`sale`·`mode`)가 가르고, 없거나 다른 값이면 함수가 뜨지 않는다.
    - ADR-0234 결정 2는 한 함수가 두 접두사를 받는다고 적었다. 하나로 두면 queue-svc를 부르는 자격만 새도 진입 Degraded(`mode:entry`)까지 켤 수 있어, 코드는 하나로 두고 부르는 권한을 나눈다.
-   - `mode` 함수를 부르는 ops-svc 쪽 어댑터는 이 결정의 범위가 아니다(명령 6, docs/features/control-tower.md §5).
+   - `mode` 함수를 부르는 ops-svc 쪽 어댑터는 이 결정의 범위가 아니다(명령 6, docs/features/control-tower.md §5). 2026-12-30에 [ADR-0659](0659-entry-mode-writer-from-ops-and-local-edge.md)가 더했다(부르는 권한과 결정 8의 `@aws-sdk/client-lambda` 자리도).
 
 2. **호출의 모양.** 함수는 결과를 돌려주는 호출(`RequestResponse`)로만 부르고, 본문은 JSON이다.
    - 요청: `{"schema": 1, "key": "sale:{회차 ID}", "value": "<저장할 JSON 글>"}`. 판 번호는 값 안에만 있다(두 곳에 두면 어긋날 수 있다).

@@ -6,9 +6,10 @@ import type { CdnEdgeSettings, EntryModeStore, WafBlockApplyError, WafBlocks } f
 import type { CommandExecutor, CommandSendResult } from '../domain/ports.js';
 
 export interface EdgeCommandExecutorDeps {
-  readonly waf: WafBlocks;
-  readonly entryMode: EntryModeStore;
-  readonly cdn: CdnEdgeSettings;
+  /** 셋 다 없을 수 있다. 없는 포트의 명령은 target-not-wired로 실패한다(운영은 이어진 것만 준다, ADR-0659) */
+  readonly waf?: WafBlocks;
+  readonly entryMode?: EntryModeStore;
+  readonly cdn?: CdnEdgeSettings;
   /** 그 밖의 명령을 맡길 실행기(없으면 target-not-wired) */
   readonly next?: CommandExecutor;
   readonly nowMs?: () => number;
@@ -20,6 +21,8 @@ export type EdgeCommandResult = CommandExecutionResult;
 type EdgeSendResult =
   | { readonly status: 'ACKED'; readonly ackedAtMs?: number; readonly detail?: Record<string, unknown> }
   | { readonly status: 'FAILED'; readonly error: string };
+
+const NOT_WIRED = { status: 'FAILED', error: 'target-not-wired' } as const;
 
 /** 명령 4·6의 엣지/외부 설정 실행기 */
 export class EdgeCommandExecutor implements CommandExecutor {
@@ -41,6 +44,7 @@ export class EdgeCommandExecutor implements CommandExecutor {
 
   async revert(command: Command, actor: CommandExecutionActor): Promise<CommandSendResult> {
     if (command.type === 'BLOCK_ASN_IP') {
+      if (!this.deps.waf) return NOT_WIRED;
       try {
         await this.deps.waf.release(command.commandId);
         return { status: 'ACKED', ackedAtMs: this.#nowMs() };
@@ -57,6 +61,7 @@ export class EdgeCommandExecutor implements CommandExecutor {
   }
 
   async #block(command: Command): Promise<EdgeCommandResult> {
+    if (!this.deps.waf) return NOT_WIRED;
     const cidrs = Array.isArray(command.params.cidrs) ? command.params.cidrs.filter((v): v is string => typeof v === 'string') : [];
     const asns = Array.isArray(command.params.asns) ? command.params.asns.filter((v): v is number => typeof v === 'number') : [];
     const expiresAt = command.params.expiresAt;
@@ -72,9 +77,14 @@ export class EdgeCommandExecutor implements CommandExecutor {
   }
 
   async #entry(command: Command, on: boolean): Promise<EdgeSendResult> {
+    if (!this.deps.entryMode) return NOT_WIRED;
     if (!on) {
-      await this.deps.entryMode.write({ on: false, expireAtMs: this.#nowMs() });
-      return { status: 'ACKED', ackedAtMs: this.#nowMs(), detail: { transport: 'edge-store', on: false } };
+      try {
+        await this.deps.entryMode.write({ on: false, expireAtMs: this.#nowMs() });
+        return { status: 'ACKED', ackedAtMs: this.#nowMs(), detail: { transport: 'edge-store', on: false } };
+      } catch {
+        return { status: 'FAILED', error: 'edge-mode-unavailable' };
+      }
     }
     const expiresAt = command.params.expiresAt;
     const expireAtMs = typeof expiresAt === 'string' ? Date.parse(expiresAt) : Number.NaN;
@@ -88,6 +98,7 @@ export class EdgeCommandExecutor implements CommandExecutor {
   }
 
   async #cdn(command: Command, on: boolean): Promise<EdgeSendResult> {
+    if (!this.deps.cdn) return NOT_WIRED;
     const mode = command.params.mode;
     const change = mode === 'STATE_MIRROR_FIXED' ? { stateMirrorFixed: on } : { soldOutStatic: on };
     try {

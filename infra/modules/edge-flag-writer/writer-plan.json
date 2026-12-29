@@ -30,7 +30,8 @@
       "cloudfront-keyvaluestore:DeleteKey"
     ],
     "callers": [
-      { "workload": "queue-svc", "function": "peaket-edge-flag-writer-sale", "actions": ["lambda:InvokeFunction"] }
+      { "workload": "queue-svc", "function": "peaket-edge-flag-writer-sale", "actions": ["lambda:InvokeFunction"] },
+      { "workload": "ops-svc", "function": "peaket-edge-flag-writer-mode", "actions": ["lambda:InvokeFunction"] }
     ],
     "queueFiles": [
       {

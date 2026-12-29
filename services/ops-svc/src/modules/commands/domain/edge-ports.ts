@@ -57,7 +57,6 @@ export interface EntryModeValue {
 /** 엣지 저장소 쓰기 포트(ADR-0234의 쓰기 전용 작은 함수 자리) */
 export interface EntryModeStore {
   write(value: EntryModeValue): Promise<void>;
-  read(): Promise<EntryModeValue | undefined>;
 }
 
 /** CloudFront 설정 가짜·실제 어댑터가 함께 쓰는 상태. 실제 CloudFront는 미실행 */

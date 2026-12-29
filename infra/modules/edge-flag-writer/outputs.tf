@@ -1,5 +1,5 @@
 output "function_alias_arns" {
-  description = "함수 이름 → 별칭 live의 ARN. queue-svc의 PEAKET_EDGE_WRITER_FUNCTION에 sale 함수의 것을 넣는다. 함수 묶음을 올리지 않았으면 비어 있다."
+  description = "함수 이름 → 별칭 live의 ARN. queue-svc의 PEAKET_EDGE_WRITER_FUNCTION에 sale 함수의 것을, ops-svc의 PEAKET_ENTRY_MODE_WRITER_FUNCTION에 mode 함수의 것을 넣는다. 함수 묶음을 올리지 않았으면 비어 있다."
   value       = { for name, alias in aws_lambda_alias.writer : name => alias.arn }
 }
 
