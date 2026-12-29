@@ -5,6 +5,7 @@
 // 휴대폰은 대화상자 대신 아래 시트로 연다(보드 SCR-020-m·062-m).
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { renderLinkOrAnchor, type RenderLink } from "../../lib/link";
+import { OTPInput } from "../OTPField";
 import { SkipLink } from "../SkipLink";
 import { useFocusTrap } from "./focus-trap";
 import { LiveInbox, PreviewInbox, unreadLabel, type PartnerShellInbox, type PartnerShellNotification } from "./Inbox";
@@ -525,15 +526,7 @@ function IdleReloginForm({
         <label className="label" htmlFor={`${idPrefix}-ie-otp`}>
           인증 앱의 6자리 코드
         </label>
-        <input
-          className="otp-input"
-          id={`${idPrefix}-ie-otp`}
-          type="text"
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          maxLength={6}
-          pattern="[0-9]*"
-        />
+        <OTPInput id={`${idPrefix}-ie-otp`} />
       </div>
       <div className="dialog-actions max-md:flex-col-reverse max-md:[&>*]:w-full">
         {renderLinkOrAnchor(renderLink, { href: logoutHref, className: "btn btn-outline", children: "로그아웃" })}

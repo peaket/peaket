@@ -40,7 +40,8 @@ test('kit.css의 다크 규칙(변수 밖)도 모두 운영체제 다크에 함�
   const kitCss = ['kit', 'kit-web', 'kit-partner', 'kit-console', 'kit-scanner'].map((f) => readFileSync(new URL(`../src/styles/${f}.css`, import.meta.url), 'utf8')).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
   const sels = [...kitCss.matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim()).filter((s) => s.includes('.pk.dark'));
   // 판매된·판매 안 함 좌석의 다크 규칙 둘은 라이트와 같은 값이라 없앴다(.seat가 테마 변수로 섞는다, 2026-12-25)
-  assert.ok(sels.length >= 5, `다크 규칙 ${sels.length}개`);
+  // 옛 인증번호 칸(.otp-input)의 다크 규칙 둘도 없앴다(새 칸은 테마 변수로 그린다, 2026-12-29)
+  assert.ok(sels.length >= 3, `다크 규칙 ${sels.length}개`);
   for (const s of sels) {
     for (const part of s.split(/,(?![^()]*\))/)) {
       if (!part.includes('.pk.dark')) continue;
