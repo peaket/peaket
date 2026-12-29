@@ -5,10 +5,13 @@ import { randomUUID } from 'node:crypto';
 import { idempotencyKeyReused, type IdempotencyRequest } from '@peaket/platform';
 import { MemoryPartnerInboxStore, sellerChangeDecidedEntry } from '../../notify/index.js';
 import { currentPeriod, isSameApproval, sellerInfoOf, type ContractTerms, type PromoterContractPage, type PromoterDetail, type PromoterPage, type PromoterSummary } from '../domain/promoter-contract.js';
+import { assertSeenBusiness, hasVerifiedInfoChanged } from '../domain/business-verification.js';
 import { planSellerChangeDecision } from '../domain/seller-profile.js';
 import { nextSellerChangeAuditRefusal, type DecidedSellerChange } from '../domain/seller-change-audit.js';
 import type { SellerRow } from '../domain/event-detail.js';
 import type {
+  BusinessVerificationDone,
+  BusinessVerificationWrite,
   OpsPromoterActor,
   PromoterCreateInput,
   PromoterStore,
@@ -111,6 +114,7 @@ export class MemoryPromoterStore implements PromoterStore {
       seller: sellerInfoOf(p),
       pendingSellerChange: pending ? { id: pending.id, changes: pending.changes, status: pending.status, requestedAt: pending.requestedAt, decidedAt: pending.decidedAt } : null,
       verifiedAt: p.verifiedAt,
+      verifiedBy: p.verifiedBy ?? null,
       payoutAccount: null,
       pgRegistration: { tossSellers: [], portonePartnerRegistered: false },
     };
@@ -161,6 +165,7 @@ export class MemoryPromoterStore implements PromoterStore {
       mailOrderReportNo: business.mailOrderReportNo ?? null,
       exemptionBasis: null,
       verifiedAt: business.isVerified ? now : null,
+      verifiedBy: business.isVerified ? actor.accountId : null,
       commissionRateBp: input.commissionRateBp,
       pendingContractApprovalId: null,
     };
@@ -256,6 +261,7 @@ export class MemoryPromoterStore implements PromoterStore {
       decidedReason: change.decisionReason ?? null,
       decidedReasonCategory: change.decisionReasonCategory ?? null,
     });
+    const verificationCleared = result.kind === 'decided' && p.verifiedAt !== null && hasVerifiedInfoChanged(before, result.seller);
     if (result.kind === 'decided') {
       change.status = result.status;
       change.decidedAt = result.decidedAt;
@@ -263,7 +269,7 @@ export class MemoryPromoterStore implements PromoterStore {
       change.decisionReason = result.reason;
       change.decisionReasonCategory = result.reasonCategory;
       if (result.status === 'APPLIED') {
-        const next = { ...p, ...result.patch };
+        const next = { ...p, ...result.patch, ...(verificationCleared ? { verifiedAt: null, verifiedBy: null } : {}) };
         this.repo.promoters.set(q.promoterId, next);
         this.repo.sellerNames.set(q.promoterId, next.legalName);
       }
@@ -280,7 +286,18 @@ export class MemoryPromoterStore implements PromoterStore {
       fields: result.fields,
       before,
       seller: result.seller,
+      verificationCleared,
     };
+  }
+
+  async verifyBusiness(q: BusinessVerificationWrite): Promise<BusinessVerificationDone | 'not-found'> {
+    const p = this.repo.promoters.get(q.promoterId);
+    if (!p) return 'not-found';
+    assertSeenBusiness(sellerRowOf(p), q.seen);
+    if (p.verifiedAt !== null) return { kind: 'already', verifiedAt: p.verifiedAt, verifiedBy: p.verifiedBy ?? null };
+    const recorded = { verifiedAt: q.now, verifiedBy: q.actor.accountId };
+    this.repo.promoters.set(q.promoterId, { ...p, ...recorded });
+    return { kind: 'recorded', ...recorded };
   }
 
   #allSellerChanges(): MemorySellerChange[] {

@@ -177,10 +177,10 @@ export function sellerChangeBody(draft: SellerChangeDraft): SellerChangeRequestB
   return { changes, ...(evidenceRef ? { evidenceRef } : {}) };
 }
 
-/** POST가 202로 돌려준 뒤의 안내. 상호·대표자면 판매자 정보 재확인(POL-039)을 덧붙인다 */
+/** POST가 202로 돌려준 뒤의 안내. 상호·대표자·사업자등록번호면 판매자 정보 재확인(POL-039)을 덧붙인다 */
 export function sellerChangeSuccessText(state: SellerChangeState): string {
   const base = '변경 요청을 접수했습니다. 확인이 끝날 때까지 지금 정보가 공연 상세와 결제 화면에 보입니다.';
-  return state.identityReviewRequired ? `${base} 상호나 대표자를 바꾸면 PEAKET 운영자가 판매자 정보를 다시 확인합니다(POL-039).` : base;
+  return state.identityReviewRequired ? `${base} 상호·대표자·사업자등록번호를 바꾸면 PEAKET 운영자가 판매자 정보를 다시 확인합니다(POL-039).` : base;
 }
 
 /** POST /v1/partner/seller-profile/change-requests 오류 → 화면 안내 글. 서버 title·detail 원문은 싣지 않는다 */

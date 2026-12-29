@@ -101,8 +101,9 @@ describe('F-07-9 T2 실제 PostgreSQL(0068)', () => {
     // 값은 바꾸지 않고 같은 값으로 UPDATE해 칸 권한만 본다. 권한이 없으면 42501이다.
     await expect(ops.db.execute(sql`update promoter set address = address where id = ${A}::uuid`)).resolves.toBeDefined();
     await expect(ops.db.execute(sql`update promoter set commission_rate_bp = commission_rate_bp where id = ${A}::uuid`)).resolves.toBeDefined();
-    // 계좌·다른 칸으로 넓히지 않았다: verified_at은 0068에 없어 core_ops가 고칠 수 없다.
-    await expect(ops.db.execute(sql`update promoter set verified_at = verified_at where id = ${A}::uuid`)).rejects.toMatchObject({ cause: { code: '42501' } });
+    // 사업자 확인 두 칸은 0166이 더했다(ADR-0665). 신고 면제 사유로는 넓히지 않았다.
+    await expect(ops.db.execute(sql`update promoter set verified_at = verified_at, verified_by = verified_by where id = ${A}::uuid`)).resolves.toBeDefined();
+    await expect(ops.db.execute(sql`update promoter set exemption_basis = exemption_basis where id = ${A}::uuid`)).rejects.toMatchObject({ cause: { code: '42501' } });
   });
 
   test('F-07-9 T2-10 승인은 7항목을 실제 행에 반영하고 결정자·사유·시각을 남긴다', async () => {
@@ -140,6 +141,8 @@ describe('F-07-9 T2 실제 PostgreSQL(0068)', () => {
       email: 'new-seller@example.test',
       businessRegNo: '111-22-33333',
       mailOrderReportNo: '2026-서울-9999',
+      // 확인한 세 값이 바뀌어 사업자 확인이 풀렸다(J-T54 ③)
+      verifiedAt: null,
     });
     const [change] = await admin.db.select().from(sellerProfileChange).where(eq(sellerProfileChange.id, requestId));
     expect(change).toMatchObject({ status: 'APPLIED', decidedBy: reviewer['x-user-id'], decisionReason: '사업자등록증과 대조했습니다' });

@@ -5,6 +5,7 @@ import type { SellerRow } from './event-detail.js';
 import type { SellerChangeDecision, SellerProfileField, SellerRejectionCategory } from './seller-profile.js';
 import type { ScaleChangeAuditRecord } from './scale-change-audit.js';
 import type { DecidedSellerChange, SellerChangeAuditRecord } from './seller-change-audit.js';
+import type { BusinessVerification, SeenBusiness } from './business-verification.js';
 
 /** 멱등 요청 값(플랫폼 IdempotencyRequest와 모양이 같다). 도메인 층이 바깥 의존을 모르게 구조로 받는다 */
 export interface Once {
@@ -81,6 +82,21 @@ export interface SellerChangeDecisionDone {
   fields: SellerProfileField[];
   before: SellerRow;
   seller: SellerRow;
+  /** 이번 승인으로 사업자 확인이 풀렸다(ADR-0665 결정 3) */
+  verificationCleared: boolean;
+}
+
+/** 사업자 확인 저장 입력(ADR-0665) */
+export interface BusinessVerificationWrite {
+  promoterId: string;
+  seen: SeenBusiness;
+  actor: OpsPromoterActor;
+  now: Date;
+}
+
+/** recorded: 이번에 남겼다. already: 이미 확인해 처음 기록을 그대로 답한다 */
+export interface BusinessVerificationDone extends BusinessVerification {
+  kind: 'recorded' | 'already';
 }
 
 export type SellerChangeDecisionOutcome = SellerChangeDecisionDone | 'not-found';
@@ -128,6 +144,8 @@ export interface PromoterStore {
    * 없는 파트너·요청이거나 다른 파트너의 요청이면 'not-found'다.
    */
   decideSellerChange(q: SellerChangeDecisionWrite): Promise<SellerChangeDecisionOutcome>;
+  /** 사업자 확인을 남긴다. 파트너사 행을 잠그고 본 값과 저장된 값을 견준다(도메인 assertSeenBusiness). 없는 파트너면 'not-found'다 */
+  verifyBusiness(q: BusinessVerificationWrite): Promise<BusinessVerificationDone | 'not-found'>;
   /**
    * ops 감사로 아직 보내지 못한 결정(결정 시각이 있고 보낸 시각·영구 실패 시각이 빈 행)을 결정 시각·요청 ID 차례로 limit개(F-07-9-audit).
    * 검토 중 요청은 없다

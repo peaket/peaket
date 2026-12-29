@@ -16,7 +16,7 @@ export const SellerChangeRequestState = zod.object({
   "status": zod.enum(['IN_REVIEW', 'APPLIED', 'REJECTED']).optional(),
   "fields": zod.array(zod.string()).optional(),
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
-  "identityReviewRequired": zod.boolean().optional().describe('상호(legalName)나 대표자(representative)를 바꾸면 true. PEAKET 운영자가 판매자 정보를 다시 확인한다(판매자 정보 재승인, POL-039, docs/planning/03 §2.14). 공연의 판매 재승인은 아니며 확인이 끝날 때까지 지금 정보가 보인다(ADR-0066 결정 12)')
+  "identityReviewRequired": zod.boolean().optional().describe('상호(legalName)·대표자(representative)·사업자등록번호(businessRegNo) 가운데 하나라도 바꾸면 true(ADR-0665). PEAKET 운영자가 판매자 정보를 다시 확인한다(판매자 정보 재승인, POL-039, docs/planning/03 §2.14). 공연의 판매 재승인은 아니며 확인이 끝날 때까지 지금 정보가 보인다(ADR-0066 결정 12)')
 })
 
 export type SellerChangeRequestState = zod.input<typeof SellerChangeRequestState>;

@@ -47,7 +47,8 @@ export const OpsPromoterDetail = zod.object({
 })).optional(),
   "evidenceRef": zod.string().optional().describe('근거 서류 참조(파일은 받지 않는다)')
 }).describe('판매자 정보 변경 요청의 요약(SCR-020 [판매자 정보]·SCR-065 판매자 정보 탭, F-07-9). 바꿀 7항목 가운데 바뀌는 값과 근거 서류 참조를 함께 싣는다. 계좌번호는 이 요청에 없다.'),zod.null()]).optional().describe('검토 중인 판매자 정보 변경 요청(바꿀 값·근거 서류 참조). 없으면 null(F-07-9, SCR-065 판매자 정보 탭)'),
-  "verifiedAt": zod.iso.datetime({"offset":true}).nullish().describe('사업자 진위 확인 시각'),
+  "verifiedAt": zod.iso.datetime({"offset":true}).nullish().describe('사업자 확인 시각. 사업자등록번호·상호·대표자가 바뀌면 다시 null이다(ADR-0665)'),
+  "verifiedBy": zod.uuid().nullish().describe('사업자 확인을 누른 관리 계정. 확인 전이거나 누가 했는지 남기기 전의 확인이면 null(ADR-0665)'),
   "payoutAccount": zod.object({
   "bankCode": zod.string().optional(),
   "last4": zod.string().optional(),

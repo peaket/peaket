@@ -1,6 +1,7 @@
 // 유스케이스 층: 이 모듈이 내는 이름 붙은 오류(openapi x-peaket-problem-types와 같은 status·title).
 import { ProblemError } from '@peaket/platform';
 import { SaleReviewProblem } from '../domain/sale-review.js';
+import { SellerProfileProblem } from '../domain/seller-profile.js';
 
 export const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
 /** 공연은 있는데 좌석맵을 아직 만들지 않았다. 없는 공연과 이름으로 가른다(ADR-0617) */
@@ -54,8 +55,10 @@ export const seatmapGeometryLocked = () => new ProblemError({ type: 'seatmap-geo
 export const seatmapReplaceRequired = (existingSeatCount: number) =>
   new ProblemError({ type: 'seatmap-replace-required', status: 409, title: '좌석이 있는 좌석맵은 바꾸기로만 가져올 수 있습니다', extensions: { existingSeatCount } });
 /** 도메인의 판매 승인 오류를 openapi problem type으로 바꾼다(도메인 층은 플랫폼 형을 모른다). 다른 오류는 그대로 돌려준다 */
-export const saleReviewProblem = (err: unknown): unknown =>
-  err instanceof SaleReviewProblem ? new ProblemError({ type: err.type, status: err.status, title: err.title, ...(err.extensions !== undefined ? { extensions: err.extensions } : {}) }) : err;
+export const saleReviewProblem = (err: unknown): unknown => {
+  if (err instanceof SellerProfileProblem) return new ProblemError({ type: err.type, status: err.status, title: err.title, ...(err.detail !== undefined ? { detail: err.detail } : {}) });
+  return err instanceof SaleReviewProblem ? new ProblemError({ type: err.type, status: err.status, title: err.title, ...(err.extensions !== undefined ? { extensions: err.extensions } : {}) }) : err;
+};
 /** 회차 입장 정책을 바꾸지 못하는 까닭: 구매자에게 불리한 변경, 입장이 시작된 뒤(ADR-0536) */
 export type EntryPolicyLock = 'UNFAVORABLE' | 'ENTRY_STARTED';
 export const entryPolicyLocked = (reason: EntryPolicyLock) => new ProblemError({ type: 'sale-setting-locked', status: 409, title: '지금은 바꿀 수 없는 항목입니다', extensions: { reason } });

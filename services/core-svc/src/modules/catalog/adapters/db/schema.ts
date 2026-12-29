@@ -45,6 +45,16 @@ export const promoterContractState = pgTable('promoter', {
 });
 
 /**
+ * 사업자 확인(SCR-065, ADR-0665). `promoterContractState`와 같은 까닭으로 0166이 더한 칸을 이 객체에만 둔다. 이 객체로 INSERT하지 않는다.
+ */
+export const promoterVerification = pgTable('promoter', {
+  id: uuid('id').primaryKey(),
+  verifiedAt: at('verified_at'),
+  /** 확인한 관리 계정. 0166 전에 확인한 행은 NULL이다 */
+  verifiedBy: uuid('verified_by'),
+});
+
+/**
  * 파트너사 계약 조건 한 기간(BAT-615 LCH-070, ADR-0320, docs/data.md promoter_contract).
  * 기간은 겹치지 않는다(UNIQUE (promoter_id, valid_during WITHOUT OVERLAPS), 마이그레이션이 만든다).
  * 지금 계약은 상한이 없는 기간 하나이고, 변경 승인은 옛 기간의 끝과 새 기간의 시작을 같은 시각으로 맞춘다.

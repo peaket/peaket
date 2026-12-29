@@ -17,13 +17,14 @@ import type { ImageKind } from '../../domain/production-image.js';
 import type { PendingEvent } from '../../domain/registration.js';
 import { destroyTime, listEventIds, MEMBER_CHUNK } from '../../domain/sale-eligibility.js';
 import type { ApprovalLayout, EventEditable, ListWrite, MaintenanceList, PendingDrop, SaleEventRow, SaleMaintenanceStore, SaleOwnerView, SaleState, SaleStore, SaleTx, StoredList } from '../../domain/sale-ports.js';
+import type { SaleReviewSeller } from '../../domain/sale-review-seller.js';
 import { applyApproval, type SaleApprovalInput } from '../../domain/sale-approval.js';
 import type { ShowScale } from '../../domain/show-scale.js';
 import { layoutVenueId } from '../../domain/seatmap-layout.js';
 import { SEARCH_READ_MODEL_SYNC, type SearchReadModelSync } from '../../domain/search.js';
 import { PARTNER_DATABASE } from './drizzle-catalog-repository.js';
 import { pendingOf, readRowLayout, writeRowLayout } from './layout-rows.js';
-import { artist, event, eventContractState, eventScaleChange, priceTier, production, productionArtist, productionImage, promoter, promoterContract, saleEligibilityDrop, saleEligibilityList, saleEligibilityMember, saleEligibilityUpload, searchAlias, venue } from './schema.js';
+import { artist, event, eventContractState, eventScaleChange, priceTier, production, productionArtist, productionImage, promoter, promoterContract, saleEligibilityDrop, saleEligibilityList, saleEligibilityMember, saleEligibilityUpload, searchAlias, venue, sellerProfileChange } from './schema.js';
 import { sellerInfoOf } from '../../domain/promoter-contract.js';
 import { decodeSaleReviewCursor, encodeSaleReviewCursor, opsReviewEventsOf, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView } from '../../domain/sale-review.js';
 
@@ -173,6 +174,35 @@ async function readApprovalLayout(tx: Tx, productionId: string, tenantId: string
   return v && { publishedVersion: v.publishedVersion, pending: pendingOf(v) };
 }
 
+/**
+ * 판매자 정보와 검토 중인 변경 요청. isLocked면 판매자 행을 잠가 관제의 결정(decideSellerChange)과 겹치지 않는다.
+ * 변경 요청 넣기의 외래키 검사도 기다리게 하려고 no key update가 아니라 update로 잠근다. 동시에 넣던 요청이 끝난 뒤에 본다.
+ */
+async function readReviewSeller(tx: Tx, tenantId: string, { isLocked }: { isLocked: boolean }): Promise<SaleReviewSeller | undefined> {
+  const query = tx
+    .select({
+      legalName: promoter.legalName,
+      representative: promoter.representative,
+      address: promoter.address,
+      phone: promoter.phone,
+      email: promoter.email,
+      businessRegNo: promoter.businessRegNo,
+      mailOrderReportNo: promoter.mailOrderReportNo,
+      exemptionBasis: promoter.exemptionBasis,
+    })
+    .from(promoter)
+    .where(eq(promoter.id, tenantId));
+  const [seller] = isLocked ? await query.for('update') : await query;
+  if (!seller) return undefined;
+  // core_partner는 이 칸들만 읽을 수 있다(0081)
+  const [open] = await tx
+    .select({ changes: sellerProfileChange.changes })
+    .from(sellerProfileChange)
+    .where(and(eq(sellerProfileChange.promoterId, tenantId), eq(sellerProfileChange.status, 'IN_REVIEW')))
+    .limit(1);
+  return { seller, openChange: open?.changes ?? null };
+}
+
 /** 잠근(또는 읽기 전용 트랜잭션의) 공연에서 판매 상태를 읽는다. 그림은 imageKinds·takenDownImageKinds로 따로 읽는다 */
 async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<SaleState> {
   const events = await tx
@@ -294,6 +324,10 @@ export class DrizzleSaleStore implements SaleStore {
 
   async wasSent(once: RequestOnce, tenantId: string): Promise<boolean> {
     return (await this.db.transaction((tx) => this.#idempotency.find(tx, once), { tenantId, accessMode: 'read only' })) !== undefined;
+  }
+
+  async reviewSeller(tenantId: string): Promise<SaleReviewSeller | undefined> {
+    return this.db.transaction((tx) => readReviewSeller(tx, tenantId, { isLocked: false }), { tenantId, accessMode: 'read only' });
   }
 
   async promoterOf(productionId: string): Promise<string | undefined> {
@@ -777,21 +811,11 @@ export class DrizzleSaleStore implements SaleStore {
       notifyPartner: async (entry) => {
         if (await insertPartnerInbox(tx, entry)) noticed.push(entry.kind);
       },
-      requestReview: async (body, now, accessible) => {
-        // 판매자 정보는 promoter의 마지막 값으로 덮는다. verified_at(운영자 확인 시각)은 바꾸지 않는다(settlement §3)
-        await tx
-          .update(promoter)
-          .set({
-            legalName: body.seller.legalName,
-            representative: body.seller.representative,
-            address: body.seller.address,
-            phone: body.seller.phone,
-            email: body.seller.email,
-            businessRegNo: body.seller.businessRegNo,
-            mailOrderReportNo: body.seller.mailOrderReportNo ?? null,
-            exemptionBasis: body.seller.exemptionBasis ?? null,
-          })
-          .where(eq(promoter.id, tenantId));
+      reviewSeller: () => readReviewSeller(tx, tenantId, { isLocked: true }),
+      requestReview: async ({ fill, sellerChange, accessible, now }) => {
+        // 확인한 세 값은 여기서 바뀌지 않는다. 비어 있던 칸만 채우고 다른 값은 관제 검토로 보낸다(ADR-0665 결정 4)
+        if (Object.keys(fill).length > 0) await tx.update(promoter).set(fill).where(eq(promoter.id, tenantId));
+        if (sellerChange) await tx.insert(sellerProfileChange).values({ id: sellerChange.requestId, promoterId: tenantId, changes: sellerChange.stored, status: 'IN_REVIEW', requestedAt: now });
         await tx.update(production).set({ saleReview: 'SUBMITTED', saleSubmittedAt: now, rejectionReason: null, accessibleSeatingCheck: accessible }).where(mineProduction);
       },
       releaseSuspensionLeftovers: async (eventIds) => {

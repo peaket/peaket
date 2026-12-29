@@ -135,6 +135,36 @@ for (const [n, type, words] of [
   });
 }
 
+test('SCR-021 5단계 ⑲ J-T54 ⑦ 저장된 판매자 정보와 다르게 적으면 검토로 갈 항목을 보내기 전에 알리고, 되돌리면 거둔다', async (t) => {
+  const s = await openReview(t);
+  const notice = () => /저장된 판매자 정보와 다른 항목: ([^.]*)\./.exec(s.text())?.[1];
+  assert.equal(notice(), undefined);
+  await s.change(byId(s, 'f-seller-businessRegNo'), '0000000000');
+  assert.equal(notice(), undefined, '하이픈만 다른 번호');
+  await s.change(byId(s, 'f-seller-businessRegNo'), '111-22-33333');
+  await s.change(byId(s, 'f-seller-legalName'), '새오름컴퍼니');
+  assert.equal(notice(), '상호 · 사업자등록번호');
+  await s.change(byId(s, 'f-seller-businessRegNo'), SELLER.businessRegNo);
+  await s.change(byId(s, 'f-seller-legalName'), SELLER.legalName);
+  assert.equal(notice(), undefined);
+});
+
+test('SCR-021 5단계 ⑳ J-T54 ⑦ 비어 있던 판매자 정보를 채우는 것은 검토한다고 알리지 않는다', async (t) => {
+  const s = await openReview(t, { review: { seller: { ...SELLER, representative: null, mailOrderReportNo: null, exemptionBasis: null } } });
+  await s.change(byId(s, 'f-seller-representative'), '한하늘');
+  await s.change(byId(s, 'f-report-value'), '제2026-서울마포-0000호');
+  assert.doesNotMatch(s.text(), /저장된 판매자 정보와 다른 항목/);
+});
+
+test('SCR-021 5단계 ㉑ J-T54 ⑦ 다른 변경 요청이 검토 중이라 거절되면(409) 까닭을 알리고 적은 값을 둔다', async (t) => {
+  const s = await openReview(t, { routes: () => ({ [SEND]: status(409, 'seller-change-pending') }) });
+  await fill(s);
+  await s.change(byId(s, 'f-seller-legalName'), '새오름컴퍼니');
+  await send(s);
+  await s.until(() => /이미 검토 중/.test(s.alerts()), '거절 알림');
+  assert.equal(byId(s, 'f-seller-legalName').value, '새오름컴퍼니');
+});
+
 test('SCR-021 5단계 ④ S-T41 ⑫ 빈 칸이 있으면 창을 열지 않고 고칠 칸을 모아 알리며 첫 칸으로 초점을 옮긴다', async (t) => {
   const s = await openReview(t);
   await s.change(byId(s, 'f-seller-email'), 'help');

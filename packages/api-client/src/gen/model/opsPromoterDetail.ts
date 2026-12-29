@@ -32,10 +32,15 @@ export interface OpsPromoterDetail {
   /** 검토 중인 판매자 정보 변경 요청(바꿀 값·근거 서류 참조). 없으면 null(F-07-9, SCR-065 판매자 정보 탭) */
   pendingSellerChange?: SellerChangeSummary | null;
   /**
-     * 사업자 진위 확인 시각
+     * 사업자 확인 시각. 사업자등록번호·상호·대표자가 바뀌면 다시 null이다(ADR-0665)
      * @nullable
      */
   verifiedAt?: string | null;
+  /**
+     * 사업자 확인을 누른 관리 계정. 확인 전이거나 누가 했는지 남기기 전의 확인이면 null(ADR-0665)
+     * @nullable
+     */
+  verifiedBy?: string | null;
   payoutAccount?: OpsPayoutAccountSummary | null;
   pgRegistration?: OpsPgRegistration;
 }

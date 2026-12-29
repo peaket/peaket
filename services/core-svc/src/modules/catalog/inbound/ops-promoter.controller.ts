@@ -50,6 +50,15 @@ export const SellerChangeDecisionBodySchema = z
   })
   .strict();
 
+/** 운영자가 화면에서 본 세 값(openapi OpsBusinessVerificationCreate, ADR-0665) */
+export const BusinessVerificationBodySchema = z
+  .object({
+    businessRegNo: z.string().trim().min(1).max(20),
+    legalName: z.string().trim().min(1).max(200),
+    representative: z.string().trim().min(1).max(100),
+  })
+  .strict();
+
 const ContractView = z
   .object({
     commissionRateBp: z.number(),
@@ -68,6 +77,7 @@ const PromoterDetailView = z
     pendingContractApprovalId: z.string().nullable(),
     seller: z.record(z.string(), z.unknown()).nullable(),
     verifiedAt: z.string().nullable(),
+    verifiedBy: z.string().nullable(),
     payoutAccount: z.object({ bankCode: z.string(), last4: z.string(), holdUntil: z.string().nullable(), holderVerified: z.boolean() }).strict().nullable(),
     pgRegistration: z
       .object({
@@ -100,6 +110,7 @@ const SellerChangeDecisionView = z
     seller: z.record(z.string(), z.unknown()).nullable(),
   })
   .passthrough();
+const BusinessVerificationView = z.object({ promoterId: z.string(), verifiedAt: z.string(), verifiedBy: z.string().nullable() }).strict();
 const ApprovalView = z.record(z.string(), z.unknown());
 
 const actorOf = (me: Principal) => ({ accountId: me.accountId, role: me.role ?? 'operator' });
@@ -160,6 +171,20 @@ export class OpsPromoterController {
     @IdempotencyRequest() once: IdempotencyRequestValue,
   ) {
     return this.promoters.requestChange(params.promoterId, body, actorOf(me), once);
+  }
+
+  /** 사업자 확인(SCR-065, ADR-0665). 다시 눌러도 처음 기록을 답하므로 Idempotency-Key를 받지 않는다 */
+  @Post(':promoterId/business-verification')
+  @HttpCode(200)
+  @Roles(['operator', 'commander'])
+  @Header('Cache-Control', 'no-store')
+  @ContractRouteSchema({ params: PromoterParams, body: BusinessVerificationBodySchema, responses: { 200: BusinessVerificationView } })
+  async verifyBusiness(
+    @ContractParams(PromoterParams) params: z.output<typeof PromoterParams>,
+    @ContractBody(BusinessVerificationBodySchema) body: z.output<typeof BusinessVerificationBodySchema>,
+    @CurrentPrincipal() me: Principal,
+  ) {
+    return this.promoters.verifyBusiness(params.promoterId, body, actorOf(me));
   }
 
   /**

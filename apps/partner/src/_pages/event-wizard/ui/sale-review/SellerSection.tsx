@@ -14,7 +14,7 @@ const SELLER_FIELDS = [
 ] as const;
 
 export function SellerSection({ editor, disabled }: { editor: SaleReviewFormState; disabled: boolean }) {
-  const { form, change, hasIssue } = editor;
+  const { form, change, hasIssue, fieldsToReview } = editor;
   const changeSeller = (key: keyof SellerForm, value: string) => change((f) => ({ ...f, seller: { ...f.seller, [key]: value } }));
   const hasReportNumber = form.report.kind === 'NUMBER';
   return (
@@ -75,6 +75,14 @@ export function SellerSection({ editor, disabled }: { editor: SaleReviewFormStat
             onChange={(value) => change((f) => ({ ...f, report: { ...f.report, value } }))}
           />
         </div>
+        {fieldsToReview.length > 0 ? (
+          <div className="banner banner-info" role="status">
+            <i className="ic ic-info" aria-hidden="true" />
+            <div className="banner-body">
+              저장된 판매자 정보와 다른 항목: {fieldsToReview.join(' · ')}. 판매 승인을 요청하면 변경 요청도 함께 접수됩니다. PEAKET이 확인할 때까지는 지금 저장된 정보가 공연 상세와 결제 화면에 보입니다.
+            </div>
+          </div>
+        ) : null}
       </section>
     </>
   );

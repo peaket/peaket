@@ -708,7 +708,7 @@ erDiagram
         int sort_order
     }
     promoter {
-        uuid id PK "테넌트 값 자체(행 보안: 파트너 DB 역할은 이 값이 요청 테넌트인 자기 행만 읽고 판매자 정보 칸만 고친다, ADR-0327 결정 13). 관제(core_ops)는 판매자 정보 변경 검토 승인 때 7항목을 고친다(0068, F-07-9)"
+        uuid id PK "테넌트 값 자체(행 보안: 파트너 DB 역할은 이 값이 요청 테넌트인 자기 행만 읽고 판매자 정보 칸만 고친다, ADR-0327 결정 13). 파트너는 판매 승인 요청으로 비어 있던 칸을 채우고, 저장된 값과 다른 항목은 seller_profile_change로 보낸다(ADR-0665). 관제(core_ops)는 판매자 정보 변경 검토 승인 때 7항목을(0068, F-07-9), 사업자 확인 때 확인 두 칸을 고친다(0166)"
         text legal_name "상호(판매자 신원정보, POL-037)"
         text representative "대표자"
         text address
@@ -717,7 +717,8 @@ erDiagram
         text business_reg_no "사업자등록번호"
         text mail_order_report_no "통신판매업 신고번호"
         text exemption_basis "신고 면제 사유(신고번호가 없을 때, openapi SellerInfo.exemptionBasis, 2026-11-09 HOT-306)"
-        timestamptz verified_at "판매 승인 때 사업자 진위 확인"
+        timestamptz verified_at "관제가 사업자등록증과 등록 정보를 대조한 시각(ADR-0656·0665). 사업자등록번호·상호·대표자 가운데 하나라도 바뀌면 다시 비운다. 비어 있어도 판매 승인과 지급은 막지 않는다"
+        uuid verified_by "확인한 관리 계정(0166, ADR-0665). 확인 전이거나 0166 전에 확인한 행이면 NULL"
         int commission_rate_bp "계약 중개수수료율(만분율). 지금 계약값의 사본이고, 판매 승인 때 event.commission_rate_bp로 복사한다(ADR-0060·0320)"
         uuid pending_contract_approval_id "승인 대기 중인 CONTRACT_TERMS_CHANGE 업무. 한 파트너에 열린 변경은 하나다(ADR-0320, 두 겹 가드의 한쪽)"
     }

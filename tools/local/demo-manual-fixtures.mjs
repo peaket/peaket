@@ -450,12 +450,13 @@ export async function applyManualFixtures(o = {}) {
   const saleReviewPayload = () => ({
     seller: {
       legalName: promoter.legalName,
-      representative: '박시온',
-      address: '서울특별시 강남구 테헤란로 1',
+      // demo-seed.mjs가 채운 값과 같게 둔다. 다르면 판매자 정보 변경 요청이 생긴다(ADR-0665)
+      representative: '예시 대표',
+      address: '서울특별시 예시구 예시로 1',
       phone: '02-0000-0000',
       email: 'stella@example.test',
       businessRegNo: '000-00-00000',
-      mailOrderReportNo: '제000-서울',
+      mailOrderReportNo: '제0000-예시호',
     },
     payoutAccount: { bankCode: '88', accountNumber: '000000000000', holderName: promoter.legalName },
     accessibleSeating: { confirmed: true },

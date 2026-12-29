@@ -24,7 +24,7 @@ export function ContractBusiness({ detail }: { detail: PromoterDetail }) {
         <dt>대표자</dt>
         <dd>{seller?.representative ?? '받지 않음'}</dd>
         <dt>사업자 확인</dt>
-        <dd>{verifiedAt ? formatKst(verifiedAt) : '확인 전'}</dd>
+        <dd>{verifiedAt ? formatKst(verifiedAt) : '확인 전(판매자 정보 탭에서 확인합니다)'}</dd>
       </dl>
     </section>
   );

@@ -8535,7 +8535,8 @@ export const CreateOpsPromoterResponse = zod.object({
 })).optional(),
   "evidenceRef": zod.string().optional().describe('근거 서류 참조(파일은 받지 않는다)')
 }).describe('판매자 정보 변경 요청의 요약(SCR-020 [판매자 정보]·SCR-065 판매자 정보 탭, F-07-9). 바꿀 7항목 가운데 바뀌는 값과 근거 서류 참조를 함께 싣는다. 계좌번호는 이 요청에 없다.'),zod.null()]).optional().describe('검토 중인 판매자 정보 변경 요청(바꿀 값·근거 서류 참조). 없으면 null(F-07-9, SCR-065 판매자 정보 탭)'),
-  "verifiedAt": zod.iso.datetime({"offset":true}).nullish().describe('사업자 진위 확인 시각'),
+  "verifiedAt": zod.iso.datetime({"offset":true}).nullish().describe('사업자 확인 시각. 사업자등록번호·상호·대표자가 바뀌면 다시 null이다(ADR-0665)'),
+  "verifiedBy": zod.uuid().nullish().describe('사업자 확인을 누른 관리 계정. 확인 전이거나 누가 했는지 남기기 전의 확인이면 null(ADR-0665)'),
   "payoutAccount": zod.object({
   "bankCode": zod.string().optional(),
   "last4": zod.string().optional(),
@@ -8599,7 +8600,8 @@ export const GetOpsPromoterResponse = zod.object({
 })).optional(),
   "evidenceRef": zod.string().optional().describe('근거 서류 참조(파일은 받지 않는다)')
 }).describe('판매자 정보 변경 요청의 요약(SCR-020 [판매자 정보]·SCR-065 판매자 정보 탭, F-07-9). 바꿀 7항목 가운데 바뀌는 값과 근거 서류 참조를 함께 싣는다. 계좌번호는 이 요청에 없다.'),zod.null()]).optional().describe('검토 중인 판매자 정보 변경 요청(바꿀 값·근거 서류 참조). 없으면 null(F-07-9, SCR-065 판매자 정보 탭)'),
-  "verifiedAt": zod.iso.datetime({"offset":true}).nullish().describe('사업자 진위 확인 시각'),
+  "verifiedAt": zod.iso.datetime({"offset":true}).nullish().describe('사업자 확인 시각. 사업자등록번호·상호·대표자가 바뀌면 다시 null이다(ADR-0665)'),
+  "verifiedBy": zod.uuid().nullish().describe('사업자 확인을 누른 관리 계정. 확인 전이거나 누가 했는지 남기기 전의 확인이면 null(ADR-0665)'),
   "payoutAccount": zod.object({
   "bankCode": zod.string().optional(),
   "last4": zod.string().optional(),
@@ -8838,6 +8840,34 @@ export const CreateOpsPromoterContractTermChangeResponse = zod.object({
   "requestedGuaranteeKind": zod.union([zod.literal('DEPOSIT'),zod.literal('PERFORMANCE_BOND'),zod.literal(null)]).nullish()
 }).nullish().describe('CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다')
 }).describe('승인 업무(POL-038)')
+
+/**
+ * SCR-065, ADR-0665. 화면에서 본 사업자등록번호·상호·대표자를 보내고, 저장된 값과 같으면 누가 언제 확인했는지 남긴다. 번호는 하이픈을 빼고, 세 값 모두 앞뒤 공백을 빼고 견준다. 이미 확인했으면 처음 기록을 그대로 답하므로 Idempotency-Key를 받지 않는다. 세 값 가운데 하나라도 바뀌면(판매자 정보 변경 승인) 확인이 풀린다. 확인 전이어도 판매 승인과 지급은 막지 않는다
+ * @summary 사업자 확인(사업자등록증과 등록 정보를 대조한 사실을 남김)
+ */
+export const CreateOpsPromoterBusinessVerificationParams = zod.object({
+  "promoterId": zod.string()
+})
+
+export const createOpsPromoterBusinessVerificationBodyBusinessRegNoMax = 20;
+
+export const createOpsPromoterBusinessVerificationBodyLegalNameMax = 200;
+
+export const createOpsPromoterBusinessVerificationBodyRepresentativeMax = 100;
+
+
+
+export const CreateOpsPromoterBusinessVerificationBody = zod.object({
+  "businessRegNo": zod.string().min(1).max(createOpsPromoterBusinessVerificationBodyBusinessRegNoMax),
+  "legalName": zod.string().min(1).max(createOpsPromoterBusinessVerificationBodyLegalNameMax),
+  "representative": zod.string().min(1).max(createOpsPromoterBusinessVerificationBodyRepresentativeMax)
+}).strict().describe('운영자가 화면에서 보고 사업자등록증과 대조한 세 값(ADR-0665). 저장된 값과 다르면 409 business-info-changed')
+
+export const CreateOpsPromoterBusinessVerificationResponse = zod.object({
+  "promoterId": zod.string(),
+  "verifiedAt": zod.iso.datetime({"offset":true}),
+  "verifiedBy": zod.uuid().nullable().describe('누가 했는지 남기기 전의 확인이면 null')
+}).describe('사업자 확인 기록. 이미 확인했으면 처음 기록이다')
 
 /**
  * SCR-065 [판매자 정보] 검토 구획, d5 §1.6 38번(해소), settlement §6, POL-037·POL-039, ADR-0066 결정 12, F-07-9. 운영자가 판매자 정보 변경 요청(SCR-020 [변경 요청], POST /v1/partner/seller-profile/change-requests)을 승인(APPLIED)하면 promoter의 7항목(legal_name·representative·address·phone·email·business_reg_no·mail_order_report_no)을 저장된 새 값으로 덮고, 반려(REJECTED)하면 값을 바꾸지 않는다. 사유는 필수(1~500자)이고 seller_profile_change.decided_by·decision_reason에 남긴다. 반려에는 파트너에게 보이는 사유 범주 reasonCategory도 있어야 하고 승인에는 없어야 한다(ADR-0460). 결정은 operator·commander가 한다(CS 두 역할과 viewer는 403). 판매자 정보는 계약 조건이 아니므로 재인증과 2인 승인을 받지 않는다(POL-038 ⑨는 계약 조건 변경에만 적용하고 d5 §7.13·§3.3도 판매자 정보는 operator·commander가 입력·조회한다고 적는다). 같은 결정을 다시 보내면 처음 결정 시각·결과를 그대로 200으로 답하고(자연 멱등, guidelines §4), 다른 결정이면 409 seller-change-decided다. 요청이 없거나 다른 파트너사의 요청이면 같은 404다. 계좌번호 전체는 응답·감사에 싣지 않는다(정산 계좌는 payment-svc 몫, ASVS 8.2.3·14.2.6). Cache-Control: no-store

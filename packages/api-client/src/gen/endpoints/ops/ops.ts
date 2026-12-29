@@ -212,6 +212,8 @@ import type {
   OpsBotReviewJudgement,
   OpsBotReviewJudgementCreate,
   OpsBotReviewSamplePage,
+  OpsBusinessVerification,
+  OpsBusinessVerificationCreate,
   OpsDownloadRecordPage,
   OpsEventList,
   OpsFanDetail,
@@ -11105,6 +11107,87 @@ return orvalFetch<createOpsPromoterContractTermChangeResponseSuccess>(getCreateO
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(promoterContractTermChangeCreate)
+  }
+);}
+
+
+export type createOpsPromoterBusinessVerificationResponse200 = {
+  data: OpsBusinessVerification
+  status: 200
+}
+
+export type createOpsPromoterBusinessVerificationResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsPromoterBusinessVerificationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsPromoterBusinessVerificationResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsPromoterBusinessVerificationResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsPromoterBusinessVerificationResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsPromoterBusinessVerificationResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createOpsPromoterBusinessVerificationResponseSuccess = (createOpsPromoterBusinessVerificationResponse200) & {
+  headers: Headers;
+};
+export type createOpsPromoterBusinessVerificationResponseError = (createOpsPromoterBusinessVerificationResponse400 | createOpsPromoterBusinessVerificationResponse401 | createOpsPromoterBusinessVerificationResponse403 | createOpsPromoterBusinessVerificationResponse404 | createOpsPromoterBusinessVerificationResponse409 | createOpsPromoterBusinessVerificationResponse422) & {
+  headers: Headers;
+};
+
+export const getCreateOpsPromoterBusinessVerificationUrl = (promoterId: string,) => {
+
+
+
+
+  return `/v1/ops/promoters/${encodeURIComponent(String(promoterId))}/business-verification`
+}
+
+/**
+ * SCR-065, ADR-0665. 화면에서 본 사업자등록번호·상호·대표자를 보내고, 저장된 값과 같으면 누가 언제 확인했는지 남긴다. 번호는 하이픈을 빼고, 세 값 모두 앞뒤 공백을 빼고 견준다. 이미 확인했으면 처음 기록을 그대로 답하므로 Idempotency-Key를 받지 않는다. 세 값 가운데 하나라도 바뀌면(판매자 정보 변경 승인) 확인이 풀린다. 확인 전이어도 판매 승인과 지급은 막지 않는다
+ * @summary 사업자 확인(사업자등록증과 등록 정보를 대조한 사실을 남김)
+ */
+export const createOpsPromoterBusinessVerification = async (promoterId: string,
+    opsBusinessVerificationCreate: OpsBusinessVerificationCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsPromoterBusinessVerificationResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsPromoterBusinessVerificationResponseSuccess>(getCreateOpsPromoterBusinessVerificationUrl(promoterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(opsBusinessVerificationCreate)
   }
 );}
 

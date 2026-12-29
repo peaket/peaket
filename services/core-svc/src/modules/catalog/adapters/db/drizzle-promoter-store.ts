@@ -17,10 +17,13 @@ import {
   type PromoterSummary,
 } from '../../domain/promoter-contract.js';
 import { insertPartnerInbox, type PartnerInboxSignals, sellerChangeDecidedEntry } from '../../../notify/index.js';
+import { assertSeenBusiness, hasVerifiedInfoChanged } from '../../domain/business-verification.js';
 import { planSellerChangeDecision } from '../../domain/seller-profile.js';
 import { nextSellerChangeAuditRefusal, type DecidedSellerChange } from '../../domain/seller-change-audit.js';
 import type { SellerRow } from '../../domain/event-detail.js';
 import type {
+  BusinessVerificationDone,
+  BusinessVerificationWrite,
   OpsPromoterActor,
   PromoterCreateInput,
   PromoterStore,
@@ -33,7 +36,7 @@ import type {
   SellerChangeDecisionWrite,
 } from '../../domain/promoter-ports.js';
 import { CONTRACT_CHANGE_IDEMPOTENCY_SCOPE } from '../../domain/promoter-ports.js';
-import { promoter, promoterContract, promoterContractState, sellerProfileChange } from './schema.js';
+import { promoter, promoterContract, promoterContractState, promoterVerification, sellerProfileChange } from './schema.js';
 
 /** 예약이 도중에 거절됐다(멱등 트랜잭션을 되돌리고 앱에 그 뜻을 돌려준다) */
 class ReservationRejected extends Error {
@@ -200,7 +203,8 @@ export class DrizzlePromoterStore implements PromoterStore {
         businessRegNo: promoter.businessRegNo,
         mailOrderReportNo: promoter.mailOrderReportNo,
         exemptionBasis: promoter.exemptionBasis,
-        verifiedAt: promoter.verifiedAt,
+        verifiedAt: promoterVerification.verifiedAt,
+        verifiedBy: promoterVerification.verifiedBy,
         pending: promoterContractState.pendingContractApprovalId,
         ...contractFields,
       })
@@ -223,6 +227,7 @@ export class DrizzlePromoterStore implements PromoterStore {
       seller: sellerInfoOf({ legalName: r.legalName, representative: r.representative, address: r.address, phone: r.phone, email: r.email, businessRegNo: r.businessRegNo, mailOrderReportNo: r.mailOrderReportNo, exemptionBasis: r.exemptionBasis }),
       pendingSellerChange: pendingChange ? { id: pendingChange.id, changes: pendingChange.changes, status: pendingChange.status, requestedAt: pendingChange.requestedAt, decidedAt: pendingChange.decidedAt } : null,
       verifiedAt: r.verifiedAt,
+      verifiedBy: r.verifiedBy,
       payoutAccount: null,
       pgRegistration: { tossSellers: [], portonePartnerRegistered: false },
     };
@@ -256,8 +261,8 @@ export class DrizzlePromoterStore implements PromoterStore {
         email: business.email,
         businessRegNo: business.businessRegNo,
         mailOrderReportNo: business.mailOrderReportNo ?? null,
-        verifiedAt: business.isVerified ? now : null,
       });
+      if (business.isVerified) await tx.update(promoterVerification).set({ verifiedAt: now, verifiedBy: actor.accountId }).where(eq(promoterVerification.id, promoterId));
       await tx.update(promoterContractState).set({ commissionRateBp: input.commissionRateBp }).where(eq(promoterContractState.id, promoterId));
       await tx.insert(promoterContract).values({
         id: uuidv7(this.clock),
@@ -390,9 +395,9 @@ export class DrizzlePromoterStore implements PromoterStore {
     let noticed = false;
     const out = await this.db.transaction(async (tx): Promise<SellerChangeDecisionOutcome> => {
       const locked = await tx.execute(sql`
-        select legal_name, representative, address, phone, email, business_reg_no, mail_order_report_no, exemption_basis
+        select legal_name, representative, address, phone, email, business_reg_no, mail_order_report_no, exemption_basis, verified_at
         from promoter where id = ${q.promoterId}::uuid for update`);
-      const p = (locked.rows as Parameters<typeof sellerRowOf>[0][])[0];
+      const p = (locked.rows as (Parameters<typeof sellerRowOf>[0] & { verified_at: Date | string | null })[])[0];
       if (!p) return 'not-found';
       const changes = await tx.execute(sql`
         select id, changes, status, requested_at, decided_at, decision_reason, decision_reason_category
@@ -416,6 +421,7 @@ export class DrizzlePromoterStore implements PromoterStore {
         decidedReason: c.decision_reason,
         decidedReasonCategory: c.decision_reason_category,
       });
+      const verificationCleared = result.kind === 'decided' && p.verified_at !== null && hasVerifiedInfoChanged(before, result.seller);
       if (result.kind === 'decided') {
         await tx
           .update(sellerProfileChange)
@@ -423,6 +429,7 @@ export class DrizzlePromoterStore implements PromoterStore {
           .where(eq(sellerProfileChange.id, q.requestId));
         if (result.status === 'APPLIED') {
           await tx.update(promoter).set(result.patch).where(eq(promoter.id, q.promoterId));
+          if (verificationCleared) await tx.update(promoterVerification).set({ verifiedAt: null, verifiedBy: null }).where(eq(promoterVerification.id, q.promoterId));
         }
         noticed = await insertPartnerInbox(
           tx,
@@ -440,11 +447,28 @@ export class DrizzlePromoterStore implements PromoterStore {
         fields: result.fields,
         before,
         seller: result.seller,
+        verificationCleared,
       };
     });
     // 커밋된 뒤에만 센다
     if (noticed) this.inboxSignals?.created('SELLER_CHANGE_DECIDED');
     return out;
+  }
+
+  async verifyBusiness(q: BusinessVerificationWrite): Promise<BusinessVerificationDone | 'not-found'> {
+    if (!UUID.test(q.promoterId)) return 'not-found';
+    return this.db.transaction(async (tx) => {
+      const locked = await tx.execute(sql`
+        select legal_name, representative, address, phone, email, business_reg_no, mail_order_report_no, exemption_basis, verified_at, verified_by
+        from promoter where id = ${q.promoterId}::uuid for update`);
+      const p = (locked.rows as (Parameters<typeof sellerRowOf>[0] & { verified_at: Date | string | null; verified_by: string | null })[])[0];
+      if (!p) return 'not-found';
+      assertSeenBusiness(sellerRowOf(p), q.seen);
+      if (p.verified_at !== null) return { kind: 'already', verifiedAt: toDate(p.verified_at), verifiedBy: p.verified_by };
+      const recorded = { verifiedAt: q.now, verifiedBy: q.actor.accountId };
+      await tx.update(promoterVerification).set(recorded).where(eq(promoterVerification.id, q.promoterId));
+      return { kind: 'recorded', ...recorded };
+    });
   }
 
   async listUnsentSellerChangeAudits(limit: number): Promise<DecidedSellerChange[]> {

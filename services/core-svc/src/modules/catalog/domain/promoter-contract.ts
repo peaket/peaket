@@ -78,7 +78,10 @@ export interface PromoterDetail {
   seller: SellerInfo | null;
   /** 검토 중인 판매자 정보 변경 요청. 없으면 null(F-07-9) */
   pendingSellerChange: PendingSellerChange | null;
+  /** 사업자 확인 시각. 확인한 값이 바뀌면 다시 null이다(ADR-0665) */
   verifiedAt: Date | null;
+  /** 확인한 관리 계정. 확인 전이거나 누가 했는지 남기기 전의 확인이면 null */
+  verifiedBy: string | null;
   /** 저장소는 늘 null이다. 응답 값은 유스케이스가 payment 등록 읽기로 채운다(F-07-7, ADR-0370 결정 4) */
   payoutAccount: null;
   /** 저장소는 빈 값이다. 응답 값은 payment 등록 읽기에서 온다(가짜 상태를 채우지 않는다) */

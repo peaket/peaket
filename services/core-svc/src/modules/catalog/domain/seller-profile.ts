@@ -49,8 +49,9 @@ export interface SellerChangeSummaryState extends SellerChangeState {
   evidenceRef?: string;
 }
 
-/** 상호·대표자를 바꾸면 PEAKET 운영자가 판매자 정보를 다시 확인한다(ADR-0066 결정 12). */
-export const IDENTITY_REVIEW_FIELDS: readonly SellerProfileField[] = ['legalName', 'representative'];
+/** 이 가운데 하나라도 바꾸면 PEAKET 운영자가 판매자 정보를 다시 확인한다(ADR-0066 결정 12). 사업자 확인도 이 세 값을 본 것이다(ADR-0665 결정 3·5). */
+export const IDENTITY_REVIEW_FIELDS = ['legalName', 'representative', 'businessRegNo'] as const satisfies readonly SellerProfileField[];
+export const needsIdentityReview = (field: SellerProfileField): boolean => (IDENTITY_REVIEW_FIELDS as readonly SellerProfileField[]).includes(field);
 
 // ---- 운영자 검토(APPLIED/REJECTED, F-07-9 남은 T2) ----
 // 공개 계약(openapi)에 운영자 검토 경로가 아직 없어 받는 층은 두지 않는다. 규칙만 순수 함수로 두어
@@ -249,7 +250,7 @@ const isSellerField = (value: string): value is SellerProfileField => (SELLER_PR
 const emailLooksValid = (value: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
 /** 사업자등록번호는 하이픈을 뺀 숫자 10자리다(예 123-45-67890). */
-const businessNoLooksValid = (value: string): boolean => /^\d{3}-?\d{2}-?\d{5}$/.test(value);
+export const businessNoLooksValid = (value: string): boolean => /^\d{3}-?\d{2}-?\d{5}$/.test(value);
 
 /** 숫자 10자리인 사업자등록번호를 저장 꼴(000-00-00000)로 맞춘다. 자릿수는 받는 층이 먼저 본다(ADR-0656) */
 export function formatBusinessRegNo(value: string): string {
@@ -260,10 +261,11 @@ export function formatBusinessRegNo(value: string): string {
 /** 전화번호는 숫자·하이픈·괄호·더하기·공백만 받는다. 형식은 통신사마다 달라 길이만 본다. */
 const phoneLooksValid = (value: string): boolean => /^[0-9+()\-\s]+$/.test(value);
 
-const sameValue = (current: SellerRow, field: SellerProfileField, next: string): boolean => {
-  const before = current[field];
-  return (before ?? '') === next;
-};
+/** 같은 값인가. 앞뒤 공백은 빼고, 사업자등록번호는 숫자만 견준다(하이픈을 넣고 뺀 것은 같은 번호다) */
+export function isSameSellerValue(field: SellerProfileField, a: string | null, b: string | null): boolean {
+  const comparable = (value: string | null): string => (field === 'businessRegNo' ? (value ?? '').replaceAll(/\D/g, '') : (value ?? '').trim());
+  return comparable(a) === comparable(b);
+}
 
 /**
  * 본문을 검사해 저장할 값과 응답에 실을 상태를 만든다. `current`는 지금 promoter 행이다.
@@ -286,15 +288,15 @@ export function validateSellerChange(input: SellerChangeRequestInput, current: S
     if (item.field === 'email' && !emailLooksValid(value)) throw sellerChangeInvalid('이메일 형식이 맞지 않습니다');
     if (item.field === 'businessRegNo' && !businessNoLooksValid(value)) throw sellerChangeInvalid('사업자등록번호는 숫자 10자리여야 합니다');
     if (item.field === 'phone' && !phoneLooksValid(value)) throw sellerChangeInvalid('전화번호 형식이 맞지 않습니다');
-    items.push({ field: item.field, newValue: value });
+    items.push({ field: item.field, newValue: item.field === 'businessRegNo' ? formatBusinessRegNo(value) : value });
   }
-  if (items.every((item) => sameValue(current, item.field, item.newValue))) throw sellerChangeInvalid('지금 값과 같은 값만 있습니다');
+  if (items.every((item) => isSameSellerValue(item.field, current[item.field], item.newValue))) throw sellerChangeInvalid('지금 값과 같은 값만 있습니다');
   const evidenceRef = input.evidenceRef?.trim();
   if (evidenceRef !== undefined && (evidenceRef.length < 1 || evidenceRef.length > SELLER_EVIDENCE_MAX)) throw sellerChangeInvalid(`근거 서류 참조는 1~${SELLER_EVIDENCE_MAX}자여야 합니다`);
   return {
     stored: { items, ...(evidenceRef ? { evidenceRef } : {}) },
     fields: items.map((item) => item.field),
-    identityReviewRequired: items.some((item) => IDENTITY_REVIEW_FIELDS.includes(item.field)),
+    identityReviewRequired: items.some((item) => needsIdentityReview(item.field)),
   };
 }
 
@@ -306,7 +308,7 @@ export function sellerChangeState(id: string, changes: unknown, status: string, 
     status: status === 'APPLIED' || status === 'REJECTED' ? status : 'IN_REVIEW',
     fields: items.map((item) => item.field),
     requestedAt: requestedAt.toISOString(),
-    identityReviewRequired: items.some((item) => IDENTITY_REVIEW_FIELDS.includes(item.field)),
+    identityReviewRequired: items.some((item) => needsIdentityReview(item.field)),
   };
 }
 

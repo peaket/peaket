@@ -1,9 +1,12 @@
 // SCR-065 판매자 정보 탭: 받은 신원정보와, 파트너가 낸 변경 요청의 검토(F-07-9).
+import { StaffName } from '@/features/staff-name';
 import { useLayout } from '@/shared/lib/layout';
 import { formatKst } from '../model/contracts';
 import type { PromoterDetail } from '../model/promoter-queries';
 import { sellerChangeRows } from '../model/seller-review';
+import type { BusinessVerification } from '../model/use-business-verification';
 import type { SellerReview } from '../model/use-seller-review';
+import { BusinessVerificationPanel } from './BusinessVerificationPanel';
 import { SellerReviewForm } from './SellerReviewForm';
 
 export interface SellerTabProps {
@@ -11,15 +14,17 @@ export interface SellerTabProps {
   /** operator·commander인가. CS는 읽기만 한다 */
   canDecide: boolean;
   review: SellerReview;
+  verification: BusinessVerification;
 }
 
-export function SellerTab({ detail, canDecide, review }: SellerTabProps) {
+export function SellerTab({ detail, canDecide, review, verification }: SellerTabProps) {
   return (
     <>
       <SellerIdentity detail={detail} />
+      {canDecide && detail.seller && !detail.verifiedAt ? <BusinessVerificationPanel verification={verification} /> : null}
       <section className="col" style={{ gap: 10 }} aria-labelledby="h-seller-review">
         <h3 className="t-sm fw-b" id="h-seller-review">판매자 정보 변경 검토</h3>
-        <SellerChangeReview seller={detail.seller} request={detail.pendingSellerChange} canDecide={canDecide} review={review} />
+        <SellerChangeReview seller={detail.seller} request={detail.pendingSellerChange} isVerified={detail.verifiedAt !== null} canDecide={canDecide} review={review} />
       </section>
     </>
   );
@@ -37,17 +42,23 @@ function SellerIdentity({ detail }: Pick<SellerTabProps, 'detail'>) {
       <dt>주소</dt><dd>{detail.seller.address ?? '받지 않음'}</dd>
       <dt>전화</dt><dd>{detail.seller.phone ?? '받지 않음'}</dd>
       <dt>이메일</dt><dd>{detail.seller.email ?? '받지 않음'}</dd>
-      <dt>사업자 확인</dt><dd>{detail.verifiedAt ? formatKst(detail.verifiedAt) : '확인 전(사업자등록증과 국세청 상태를 대조하지 않음)'}</dd>
+      <dt>사업자 확인</dt>
+      <dd>
+        {detail.verifiedAt ? formatKst(detail.verifiedAt) : '확인 전'}
+        {detail.verifiedAt && detail.verifiedBy ? <> · <StaffName accountId={detail.verifiedBy} /></> : null}
+      </dd>
     </dl>
   );
 }
 
-interface SellerChangeReviewProps extends Omit<SellerTabProps, 'detail'> {
+interface SellerChangeReviewProps extends Omit<SellerTabProps, 'detail' | 'verification'> {
   seller: PromoterDetail['seller'];
   request: PromoterDetail['pendingSellerChange'];
+  /** 지금 사업자 확인이 되어 있는가 */
+  isVerified: boolean;
 }
 
-function SellerChangeReview({ seller, request, canDecide, review }: SellerChangeReviewProps) {
+function SellerChangeReview({ seller, request, isVerified, canDecide, review }: SellerChangeReviewProps) {
   const isPhone = useLayout() === 'phone';
   if (!request) return <p className="t-sm muted">검토할 판매자 정보 변경 요청이 없습니다.</p>;
   const isLocked = !canDecide || review.draft.busy;
@@ -57,7 +68,7 @@ function SellerChangeReview({ seller, request, canDecide, review }: SellerChange
         <div className="banner-body">
           <span className="banner-title">검토 중인 변경 요청</span>
           {formatKst(request.requestedAt)} 접수
-          {request.identityReviewRequired ? ' · 상호·대표자 변경이라 판매자 정보를 다시 확인합니다' : ''}
+          {request.identityReviewRequired ? ` · 상호·대표자·사업자등록번호 변경이라 판매자 정보를 다시 확인합니다${isVerified ? '. 승인하면 사업자 확인이 풀립니다' : ''}` : ''}
           {request.evidenceRef ? ` · 근거 서류: ${request.evidenceRef}` : ' · 근거 서류 참조 없음'}
         </div>
       </div>

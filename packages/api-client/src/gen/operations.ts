@@ -140,6 +140,7 @@ export type OperationId =
   | 'createOpsProductionImageTakedown'
   | 'createOpsProductionImageView'
   | 'createOpsPromoter'
+  | 'createOpsPromoterBusinessVerification'
   | 'createOpsPromoterContractTermChange'
   | 'createOpsPromoterSellerProfileChangeDecision'
   | 'createOpsReceivableBilling'
@@ -665,6 +666,7 @@ export const OPERATIONS = {
   createOpsProductionImageTakedown: {operationId: "createOpsProductionImageTakedown",method: "POST",path: "/v1/ops/production-images/{imageId}/takedown",host: "ops-api",kind: "write",cookie: true},
   createOpsProductionImageView: {operationId: "createOpsProductionImageView",method: "POST",path: "/v1/ops/production-images/{imageId}/views",host: "ops-api",kind: "write",cookie: true,cache: "no-store"},
   createOpsPromoter: {operationId: "createOpsPromoter",method: "POST",path: "/v1/ops/promoters",host: "ops-api",kind: "write",idempotent: true,cookie: true},
+  createOpsPromoterBusinessVerification: {operationId: "createOpsPromoterBusinessVerification",method: "POST",path: "/v1/ops/promoters/{promoterId}/business-verification",host: "ops-api",kind: "write",cookie: true},
   createOpsPromoterContractTermChange: {operationId: "createOpsPromoterContractTermChange",method: "POST",path: "/v1/ops/promoters/{promoterId}/contract-term-changes",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsPromoterSellerProfileChangeDecision: {operationId: "createOpsPromoterSellerProfileChangeDecision",method: "POST",path: "/v1/ops/promoters/{promoterId}/seller-profile-change-decisions/{requestId}",host: "ops-api",kind: "write",cookie: true},
   createOpsReceivableBilling: {operationId: "createOpsReceivableBilling",method: "POST",path: "/v1/ops/receivables/{receivableId}/billing",host: "ops-api",kind: "write",idempotent: true,cookie: true},

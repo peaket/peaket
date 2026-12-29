@@ -10,7 +10,7 @@ export interface SellerChangeState {
   status: 'IN_REVIEW' | 'APPLIED' | 'REJECTED';
   fields: SellerProfileField[];
   requestedAt: string;
-  /** 상호·대표자를 바꾸면 PEAKET 운영자가 판매자 정보를 다시 확인한다(POL-039, ADR-0066 결정 12) */
+  /** 상호·대표자·사업자등록번호를 바꾸면 PEAKET 운영자가 판매자 정보를 다시 확인한다(POL-039, ADR-0665 결정 5) */
   identityReviewRequired: boolean;
 }
 

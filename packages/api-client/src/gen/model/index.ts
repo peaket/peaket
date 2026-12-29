@@ -966,6 +966,8 @@ export * from './opsBotReviewSamplePage';
 export * from './opsBotReviewSampleStatus';
 export * from './opsBotReviewSampleTimelineItem';
 export * from './opsBotReviewSampleTimelineItemStep';
+export * from './opsBusinessVerification';
+export * from './opsBusinessVerificationCreate';
 export * from './opsDownloadRecordPage';
 export * from './opsDownloadRecordPageItemsItem';
 export * from './opsEventItem';

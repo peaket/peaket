@@ -102,6 +102,27 @@ export function formFromStatus(status: SaleReviewStatusLike): SaleReviewForm {
   return form;
 }
 
+const SELLER_LABELS = { legalName: '상호', representative: '대표자', businessRegNo: '사업자등록번호', phone: '전화', email: '전자우편', address: '주소' } as const satisfies Record<keyof SellerForm, string>;
+const digitsOf = (value: string): string => value.replace(/\D/g, '');
+
+/**
+ * 저장된 판매자 정보와 달라 PEAKET 검토로 갈 항목의 이름(ADR-0665 결정 4). 비어 있던 칸은 요청하면 바로 채워지므로 넣지 않는다.
+ * 신고번호는 저장된 신고번호나 면제 근거가 있을 때만 검토한다. 면제로 바꾸는 일은 바로 저장된다.
+ */
+export function sellerFieldsToReview(form: SaleReviewForm, stored: SaleReviewStatusLike['seller']): string[] {
+  if (!stored) return [];
+  const differs = (field: keyof SellerForm): boolean => {
+    const [before, after] = [stored[field]?.trim() ?? '', form.seller[field].trim()];
+    if (before === '' || after === '') return false;
+    return field === 'businessRegNo' ? digitsOf(before) !== digitsOf(after) : before !== after;
+  };
+  const fields: string[] = (Object.keys(SELLER_LABELS) as (keyof SellerForm)[]).filter(differs).map((field) => SELLER_LABELS[field]);
+  const report = form.report.kind === 'NUMBER' ? form.report.value.trim() : '';
+  const storedReport = stored.mailOrderReportNo?.trim() ?? '';
+  const hasStoredReport = storedReport !== '' || Boolean(stored.exemptionBasis?.trim());
+  return report !== '' && hasStoredReport && report !== storedReport ? [...fields, '통신판매업 신고번호'] : fields;
+}
+
 const issue = (field: string, message: string): SaleReviewIssue => ({ field, message });
 const text = (v: string, field: string, label: string, max: number): SaleReviewIssue | null => {
   const value = v.trim();
@@ -222,6 +243,9 @@ function requestBlockedText(p: Partial<ProblemShape>): string {
   if (p.type === 'payout-account-holder-mismatch') {
     return '예금주가 판매자 상호나 대표자와 달라 판매 승인을 요청할 수 없습니다. 판매자 상호나 대표자와 같은 예금주의 계좌로 고친 뒤 다시 요청해 주세요.';
   }
+  if (p.type === 'seller-change-invalid') {
+    return '판매자 정보의 형식이 맞지 않아 판매 승인을 요청할 수 없습니다. 사업자등록번호는 숫자 10자리, 전화는 숫자와 -, 주소는 200자까지 적어 주세요.';
+  }
   return '입력한 값을 다시 확인해 주세요.';
 }
 
@@ -260,6 +284,9 @@ export function problemOf(e: unknown): SaleReviewProblem {
   if (p.status === 409) {
     if (p.type === 'production-suspended' || p.type === 'sale-review-suspended') return { kind: 'conflict', message: '판매 중지된 공연은 판매 승인을 요청할 수 없습니다.', reload: true };
     if (p.type === 'sale-review-already-submitted') return { kind: 'conflict', message: '이미 심사 중인 공연이라 이번에 보낸 내용은 반영되지 않았습니다. 지금 심사 중인 내용을 확인해 주세요.', reload: true };
+    if (p.type === 'seller-change-pending') {
+      return { kind: 'validation', message: '다른 판매자 정보 변경 요청이 이미 검토 중이라 판매 승인을 요청하지 못했습니다. 판매자 정보를 저장된 값으로 되돌리거나, 검토가 끝난 뒤 다시 요청해 주세요.', reload: false };
+    }
     if (p.type === 'idempotent-result-superseded') return { kind: 'conflict', message: '앞서 보낸 요청은 이미 접수됐고 그 뒤 심사 상태가 바뀌었습니다. 지금 상태를 확인해 주세요.', reload: true };
     return { kind: 'conflict', message: '지금 상태에서는 할 수 없습니다. 새로 고친 뒤 다시 시도해 주세요.', reload: true };
   }

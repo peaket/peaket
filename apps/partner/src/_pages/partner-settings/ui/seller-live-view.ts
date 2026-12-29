@@ -49,7 +49,7 @@ function PendingBanner({ profile }: { profile: PartnerSellerProfile }): ReactNod
       { className: 'banner-body' },
       h('span', { className: 'banner-title' }, `검토 중 · ${pv.requestedAtText} 요청`),
       `바꿀 항목: ${pv.fieldsText}. 확인이 끝날 때까지 지금 정보가 공연 상세와 결제 화면에 보입니다.`,
-      pv.identityReviewRequired ? ' 상호나 대표자를 바꾸면 PEAKET 운영자가 판매자 정보를 다시 확인합니다(POL-039).' : '',
+      pv.identityReviewRequired ? ' 상호·대표자·사업자등록번호를 바꾸면 PEAKET 운영자가 판매자 정보를 다시 확인합니다(POL-039).' : '',
     ),
   );
 }
@@ -169,7 +169,7 @@ function Head({ isMember, profile, onChangeRequest }: { isMember: boolean; profi
       h(InfoTip, {
         id: 'sl-req-h',
         label: '판매자 정보',
-        description: '상호·대표자 변경은 변경 요청 뒤 PEAKET 운영자가 판매자 정보를 다시 확인합니다.',
+        description: '상호·대표자·사업자등록번호 변경은 변경 요청 뒤 PEAKET 운영자가 판매자 정보를 다시 확인합니다.',
       }),
     ),
     h(

@@ -24,7 +24,10 @@ export interface PromoterDetail {
   pendingContractApprovalId: string | null;
   seller: Record<string, string | null> | null;
   pendingSellerChange: SellerChangeSummary | null;
+  /** 사업자 확인 시각. 확인한 값이 바뀌면 다시 null이다(ADR-0665) */
   verifiedAt: string | null;
+  /** 확인한 관리 계정. 누가 했는지 남기기 전의 확인이면 null */
+  verifiedBy: string | null;
   /** CS 역할이거나, 계좌가 없거나, 등록을 읽지 못했으면 null */
   payoutAccount: OpsPayoutAccountSummary;
   pgRegistration: OpsPgRegistration;

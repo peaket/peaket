@@ -1,7 +1,7 @@
 'use client';
 // SCR-021 5단계의 입력: 적은 값과 칸의 오류. 적기 전에는 서버의 판매자 정보를 보인다. 계좌번호는 이 상태에만 두고 저장소에 두지 않는다.
 import { useEffect, useMemo, useState } from 'react';
-import { emptySaleReviewForm, formFromStatus, saleReviewFieldId, saleReviewView, validateSaleReview, type SaleReviewForm, type SaleReviewIssue, type SaleReviewStatusLike } from './sale-review-live';
+import { emptySaleReviewForm, formFromStatus, saleReviewFieldId, saleReviewView, sellerFieldsToReview, validateSaleReview, type SaleReviewForm, type SaleReviewIssue, type SaleReviewStatusLike } from './sale-review-live';
 
 const EMPTY_FORM = emptySaleReviewForm();
 
@@ -26,6 +26,8 @@ export function useSaleReviewForm(served: SaleReviewStatusLike | undefined) {
   return {
     form,
     issues,
+    /** 저장된 값과 달라 PEAKET 검토로 갈 판매자 정보의 항목 이름 */
+    fieldsToReview: sellerFieldsToReview(form, served?.seller ?? null),
     hasIssue: (field: string) => issues.some((i) => i.field === field),
     change: (next: (now: SaleReviewForm) => SaleReviewForm) => setEdited((now) => next(now ?? initialForm)),
     discard,

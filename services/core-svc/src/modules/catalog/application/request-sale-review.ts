@@ -1,5 +1,5 @@
 // 유스케이스: 파트너 판매 승인 요청·변경 취소(BAT-616 LCH-080, openapi POST/DELETE /v1/partner/productions/{productionId}/sale-review, ADR-0327).
-// 공연 행 잠금 안에서 판매자 정보를 promoter에 쓰고 production을 SUBMITTED로 바꾼다. 같은 요청(같은 멱등 키)을 다시 보내면 같은 202다.
+// 공연 행 잠금 안에서 production을 SUBMITTED로 바꾼다. 판매자 정보는 비어 있던 칸만 채우고, 저장된 값과 다르면 변경 요청으로 만들어 관제 검토로 보낸다(ADR-0665). 같은 요청(같은 멱등 키)을 다시 보내면 같은 202다.
 // 이미 심사 중인 공연에 온 다른 요청은 읽지 않고 버리는 대신 409 sale-review-already-submitted로 답한다(ADR-0616 결정 4).
 // 변경 취소는 승인 이력이 있으면서 SUBMITTED·REJECTED일 때만 허용하고 마지막 승인 내용(APPROVED)으로 돌아간다.
 // 포스터·상세 이미지가 없거나(422 sale-review-images-missing) 아직 공개되지 않은 오픈 시각이 지났으면(422 sale-review-open-passed) 받지 않는다.
@@ -8,13 +8,15 @@
 // 공연은 SUBMITTED가 되지 않는다. 계좌번호 원문은 이 요청 안에서 payment로만 넘기고 core의 저장 행·감사·로그·Outbox에 넣지 않는다.
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { CLOCK, type Clock, idempotentResultSuperseded, PLATFORM_LOGGER, type PlatformLogger, ProblemError } from '@peaket/platform';
+import { CLOCK, type Clock, idempotentResultSuperseded, PLATFORM_LOGGER, type PlatformLogger, ProblemError, uuidv7 } from '@peaket/platform';
 import { wheelchairSummaryOf } from '@peaket/validation/seatmap-checks';
 import { OPS_SALE_STORE, SALE_STORE, type SaleStore } from '../domain/sale-ports.js';
 import { SEATMAP_LAYOUT_STORE, type SeatmapLayoutStore } from '../domain/seatmap-ports.js';
 import { SALE_SUSPENSION_PENDING, type SaleSuspensionPendingLookup } from '../domain/sale-suspension-port.js';
 import type { RequestOnce } from '../domain/ports.js';
 import type { AccessibleSeatingRecord, SaleReview } from '../domain/production.js';
+import type { SellerRow } from '../domain/event-detail.js';
+import { planSaleReviewSeller, type SaleReviewSeller, type SaleReviewSellerPlan } from '../domain/sale-review-seller.js';
 import { businessTypeOf, PAYOUT_REGISTRATION, type PayoutRegistrationPort } from '../domain/payout-registration-port.js';
 import { payoutRegistrationOf } from './payout-registration-view.js';
 import { assertGateZones, assertOpensAhead, assertSaleReviewImages, decodeSaleReviewCursor, isSaleReviewFilterStatus, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView, SaleReviewProblem, validateSaleReviewRequest } from '../domain/sale-review.js';
@@ -60,6 +62,12 @@ export class RequestSaleReview {
     if (!st.events.some((e) => e.status !== 'CANCELLED')) throw new SaleReviewProblem('sale-review-request-invalid', 422, '판매 승인을 요청하려면 회차가 하나 이상 필요합니다');
   }
 
+  /** 저장된 판매자 정보에 무엇을 채우고 무엇을 검토로 보낼지. 공연에는 판매자 행이 늘 있다(외래키) */
+  private static sellerPlan(stored: SaleReviewSeller | undefined, q: RequestSaleReviewInput): SaleReviewSellerPlan {
+    if (!stored) throw notFound();
+    return planSaleReviewSeller(stored, q.body.seller);
+  }
+
   /** 앞에서 접수한 같은 요청의 답. 그 뒤 승인·반려·취소됐으면 아직 심사 중인 것처럼 답하지 않는다 */
   private static firstAnswer(saleReview: SaleReview): { status: 'SUBMITTED' } {
     if (saleReview !== 'SUBMITTED') throw idempotentResultSuperseded();
@@ -93,13 +101,13 @@ export class RequestSaleReview {
   }
 
   /** 지급대행 등록(payment). 포트원 플랫폼이 꺼져 있으면 payment가 모양만 보고 holderChecked false를 답한다 */
-  private async register(q: RequestSaleReviewInput): Promise<void> {
-    const seller = q.body.seller;
-    const businessRegistrationNumber = digitsOf(seller.businessRegNo);
+  private async register(q: RequestSaleReviewInput, seller: SellerRow): Promise<void> {
+    // 요청에는 신고번호 말고 모든 칸이 있고 빈칸은 그 값으로 채웠으므로 여기서 비어 있는 칸은 없다
+    const businessRegistrationNumber = digitsOf(seller.businessRegNo ?? '');
     await this.payout.register({
       promoterId: q.tenantId,
       businessType: businessTypeOf(businessRegistrationNumber),
-      company: { name: seller.legalName, representativeName: seller.representative, businessRegistrationNumber, email: seller.email, phone: digitsOf(seller.phone) },
+      company: { name: seller.legalName, representativeName: seller.representative ?? '', businessRegistrationNumber, email: seller.email ?? '', phone: digitsOf(seller.phone ?? '') },
       account: { bankCode: q.body.payoutAccount.bankCode, accountNumber: digitsOf(q.body.payoutAccount.accountNumber), holderName: q.body.payoutAccount.holderName },
     });
   }
@@ -117,8 +125,10 @@ export class RequestSaleReview {
       assertSaleReviewImages(await this.store.imageKinds(q.productionId, q.tenantId));
       assertOpensAhead(before, new Date(this.clock.now()));
       assertGateZones(await this.store.gateZoneGaps(q.productionId, q.tenantId));
+      const { effective } = RequestSaleReview.sellerPlan(await this.store.reviewSeller(q.tenantId), q);
       const accessible = await this.seating(q);
-      await this.register(q);
+      await this.register(q, effective);
+      let sellerChangeFields: string[] = [];
       const out = await this.store.withLockedProduction(q.productionId, q.tenantId, async (tx) => {
         const st = await tx.state();
         return tx.once<{ status: 'SUBMITTED' }>(once, {
@@ -129,14 +139,16 @@ export class RequestSaleReview {
             const now = new Date(this.clock.now());
             assertOpensAhead(st, now);
             assertGateZones(await tx.gateZoneGaps());
-            await tx.requestReview(q.body, now, accessible);
+            const { fill, change } = RequestSaleReview.sellerPlan(await tx.reviewSeller(), q);
+            await tx.requestReview({ fill, sellerChange: change && { requestId: uuidv7(this.clock), stored: change }, accessible, now });
+            if (change) sellerChangeFields = change.items.map((item) => item.field);
             return { resultRef: q.productionId, value: { status: 'SUBMITTED' } };
           },
           replay: async () => RequestSaleReview.firstAnswer(st.production.saleReview),
         });
       });
       if (out === 'not-found') throw notFound();
-      this.logger?.info({ event: 'sale_review_requested', productionId: q.productionId }, '파트너가 판매 승인을 요청했다');
+      this.logger?.info({ event: 'sale_review_requested', productionId: q.productionId, sellerChangeFields }, '파트너가 판매 승인을 요청했다');
       return out;
     } catch (err) {
       throw saleReviewProblem(err);

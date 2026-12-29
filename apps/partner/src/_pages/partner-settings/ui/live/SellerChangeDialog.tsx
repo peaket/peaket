@@ -95,7 +95,7 @@ export function SellerChangeDialog({ change, seller }: SellerChangeDialogProps) 
         <div className="banner banner-warning" id="sr-live-w">
           <i className="ic ic-alert" aria-hidden="true" />
           <div className="banner-body">
-            상호나 대표자를 바꾸면 PEAKET 운영자가 판매자 정보를 다시 확인합니다(POL-039). 확인이 끝날 때까지 지금 정보가 공연 상세와 결제 화면에 보입니다.
+            상호·대표자·사업자등록번호를 바꾸면 PEAKET 운영자가 판매자 정보를 다시 확인합니다(POL-039). 확인이 끝날 때까지 지금 정보가 공연 상세와 결제 화면에 보입니다.
           </div>
         </div>
         <div className="dialog-actions">

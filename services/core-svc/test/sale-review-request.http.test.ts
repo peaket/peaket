@@ -287,7 +287,9 @@ describe('J-T39 ② 판매 승인 요청의 지급대행 등록(F-07-7)', () => 
     expect(payout.registers).toHaveLength(1);
     const call = payout.registers[0]!;
     expect(call.promoterId).toBe(T2);
-    expect(call.company).toMatchObject({ name: '(주)피켓공연', representativeName: '대표자', email: 'seller@example.test' });
+    // 요청에 적힌 새 상호가 아니라 검토를 거친 저장된 값으로 등록한다(ADR-0665 결정 4)
+    expect(call.company).toMatchObject({ name: '(주)옛상호', representativeName: '옛대표', email: 'old@example.test' });
+    expect(repo2.sellerChanges.get(T2)).toBeUndefined();
     expect(call.company.businessRegistrationNumber.replaceAll(/\D/g, '')).toBe('1234567890');
     // 받은 두 자리 값 그대로 payment에 넘긴다(포트원 열거값으로 바꾸는 일은 payment 어댑터 몫)
     expect(call.account).toMatchObject({ bankCode: '88', holderName: '홍길동' });
@@ -321,7 +323,7 @@ describe('J-T39 ② 판매 승인 요청의 지급대행 등록(F-07-7)', () => 
     expect(leaks(sink.text())).toEqual([]);
   });
 
-  test('J-T39 ② S-T41 ① 등록이 성공(holderChecked true)하거나 포트원 플랫폼이 꺼져 모양만 본 답(holderChecked false)이면 202 SUBMITTED이고 판매자 정보가 서며 계좌 원문은 없다', async () => {
+  test('J-T39 ② S-T41 ① 등록이 성공(holderChecked true)하거나 포트원 플랫폼이 꺼져 모양만 본 답(holderChecked false)이면 202 SUBMITTED이고 저장된 값과 다른 판매자 정보는 변경 검토로 가며 계좌 원문은 없다', async () => {
     for (const holderChecked of [true, false]) {
       payout.reset();
       payout.registerAnswer = { holderChecked };
@@ -333,7 +335,21 @@ describe('J-T39 ② 판매 승인 요청의 지급대행 등록(F-07-7)', () => 
       expect(payout.registers).toHaveLength(1);
       expect(leaks(r.payload + JSON.stringify([...repo2.promoters.values()]))).toEqual([]);
     }
-    expect(repo2.promoters.get(T2)).toMatchObject({ legalName: '(주)피켓공연', representative: '대표자' });
+    expect(repo2.promoters.get(T2)).toMatchObject({ legalName: '(주)옛상호', representative: '옛대표', email: 'old@example.test' });
+    // 두 번째 요청은 같은 값이 이미 검토 중이라 새 요청을 만들지 않는다
+    expect(repo2.sellerChanges.get(T2)).toMatchObject([
+      {
+        status: 'IN_REVIEW',
+        requestedAt: new Date(NOW_MS),
+        changes: {
+          items: [
+            { field: 'legalName', newValue: '(주)피켓공연' },
+            { field: 'representative', newValue: '대표자' },
+            { field: 'email', newValue: 'seller@example.test' },
+          ],
+        },
+      },
+    ]);
     expect(leaks(sink.text())).toEqual([]);
   });
 

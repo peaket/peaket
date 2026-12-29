@@ -1,8 +1,9 @@
 // 메모리 판매 정책·회차 고치기·판매 자격 명단 저장소(시험·로컬). 메모리 카탈로그의 지도를 함께 쓴다.
 // 공연마다 한 줄로 세워 잠금을 흉내 내고, 쓰기는 fn이 끝난 뒤에만 반영한다(던지면 버린다, DB 트랜잭션과 같게 답한다). 운영은 Drizzle 저장소다.
 import { type GateZoneGap, gateZoneGapsOf } from '@peaket/validation/seatmap-checks';
-import type { ApprovalLayout, EventEditable, ListWrite, SaleEventRow, SaleOwnerView, SaleState, SaleStore, SaleTx } from '../domain/sale-ports.js';
+import type { ApprovalLayout, EventEditable, ListWrite, ReviewRequestWrite, SaleEventRow, SaleOwnerView, SaleState, SaleStore, SaleTx } from '../domain/sale-ports.js';
 import { MemoryPartnerInboxStore } from '../../notify/index.js';
+import type { SaleReviewSeller } from '../domain/sale-review-seller.js';
 import { applyApproval, type SaleApprovalInput } from '../domain/sale-approval.js';
 import { type AccessibleSeatingRecord, accessibleSeatingOf, withOpsSeatingCheck } from '../domain/production.js';
 import { sellerInfoOf } from '../domain/promoter-contract.js';
@@ -27,6 +28,11 @@ export class MemorySaleStore implements SaleStore {
 
   async wasSent(once: RequestOnce): Promise<boolean> {
     return this.#idempotency.find(once) !== undefined;
+  }
+
+  async reviewSeller(tenantId: string): Promise<SaleReviewSeller | undefined> {
+    const found = await this.repo.partnerSeller(tenantId);
+    return found && { seller: found.seller, openChange: found.pendingChange?.changes ?? null };
   }
 
   async promoterOf(productionId: string): Promise<string | undefined> {
@@ -180,8 +186,9 @@ export class MemorySaleStore implements SaleStore {
         });
       },
       notifyPartner: async (entry) => void writes.push(() => void this.inbox.insert(entry)),
-      requestReview: async (body, now, accessible) => {
-        writes.push(() => this.#writeReviewRequest(productionId, tenantId, body, now, accessible));
+      reviewSeller: () => this.reviewSeller(tenantId),
+      requestReview: async (input) => {
+        writes.push(() => this.#writeReviewRequest(productionId, tenantId, input));
       },
       releaseSuspensionLeftovers: async (eventIds) => {
         writes.push(() => {
@@ -288,23 +295,16 @@ export class MemorySaleStore implements SaleStore {
     this.repo.eventVersions.set(e.eventId, e.version);
   }
 
-  #writeReviewRequest(productionId: string, tenantId: string, body: SaleReviewRequestBody, now: Date, accessible: AccessibleSeatingRecord): void {
-    const prev = this.repo.promoters.get(tenantId);
-    this.repo.promoters.set(tenantId, {
-      promoterId: tenantId,
-      legalName: body.seller.legalName,
-      representative: body.seller.representative,
-      address: body.seller.address,
-      phone: body.seller.phone,
-      email: body.seller.email,
-      businessRegNo: body.seller.businessRegNo,
-      mailOrderReportNo: body.seller.mailOrderReportNo ?? null,
-      exemptionBasis: body.seller.exemptionBasis ?? null,
-      verifiedAt: prev?.verifiedAt ?? null,
-      commissionRateBp: prev?.commissionRateBp ?? 0,
-      pendingContractApprovalId: prev?.pendingContractApprovalId ?? null,
-    });
-    this.repo.sellerNames.set(tenantId, body.seller.legalName);
+  #writeReviewRequest(productionId: string, tenantId: string, { fill, sellerChange, accessible, now }: ReviewRequestWrite): void {
+    const seller = this.repo.promoters.get(tenantId);
+    if (seller) {
+      this.repo.promoters.set(tenantId, { ...seller, ...fill });
+      if (fill.legalName !== undefined) this.repo.sellerNames.set(tenantId, fill.legalName);
+    }
+    if (sellerChange) {
+      const change = { id: sellerChange.requestId, promoterId: tenantId, changes: sellerChange.stored, status: 'IN_REVIEW' as const, requestedAt: now, decidedAt: null };
+      this.repo.sellerChanges.set(tenantId, [...(this.repo.sellerChanges.get(tenantId) ?? []), change]);
+    }
     this.#patchProduction(productionId, { saleReview: 'SUBMITTED', saleSubmittedAt: now, rejectionReason: null, accessibleSeatingCheck: true, accessibleSeating: accessible });
   }
 

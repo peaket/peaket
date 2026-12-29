@@ -15,6 +15,7 @@ import {
   type PromoterDetail,
   type PromoterPage,
 } from '../domain/promoter-contract.js';
+import type { SeenBusiness } from '../domain/business-verification.js';
 import { formatBusinessRegNo, sellerChangeSummary, SellerProfileProblem, type SellerChangeDecision, type SellerRejectionCategory } from '../domain/seller-profile.js';
 import { PAYOUT_REGISTRATION, type PayoutRegistrationPort } from '../domain/payout-registration-port.js';
 import { payoutRegistrationOf } from './payout-registration-view.js';
@@ -118,6 +119,7 @@ const detailView = (d: PromoterDetail, registration: Awaited<ReturnType<typeof p
   seller: d.seller,
   pendingSellerChange: d.pendingSellerChange ? sellerChangeSummary(d.pendingSellerChange.id, d.pendingSellerChange.changes, d.pendingSellerChange.status, d.pendingSellerChange.requestedAt) : null,
   verifiedAt: d.verifiedAt ? d.verifiedAt.toISOString() : null,
+  verifiedBy: d.verifiedBy,
   payoutAccount: registration.payoutAccount,
   pgRegistration: registration.pgRegistration,
 });
@@ -243,6 +245,7 @@ export class Promoters {
             reasonCategory: result.reasonCategory,
             decidedAt: result.decidedAt.toISOString(),
             changes: result.fields.map((field) => ({ field, from: result.before[field], to: result.seller[field] })),
+            verificationCleared: result.verificationCleared,
           },
           '판매자 정보 변경 요청을 결정했다',
         );
@@ -259,6 +262,18 @@ export class Promoters {
         fields: result.fields,
         seller: sellerView(result.seller),
       };
+    });
+  }
+
+  /** 사업자 확인(ADR-0665). 운영자가 본 세 값이 저장된 값과 같을 때만 남기고, 이미 확인했으면 처음 기록을 답한다 */
+  async verifyBusiness(promoterId: string, seen: SeenBusiness, actor: OpsPromoterActor) {
+    return guard(async () => {
+      const result = await this.store.verifyBusiness({ promoterId, seen, actor, now: new Date(this.clock.now()) });
+      if (result === 'not-found') throw notFound();
+      if (result.kind === 'recorded') {
+        this.logger?.info({ event: 'ops_promoter_business_verified', promoterId, actorAccountId: actor.accountId, actorRole: actor.role, verifiedAt: result.verifiedAt.toISOString() }, '파트너사의 사업자 확인을 남겼다');
+      }
+      return { promoterId, verifiedAt: result.verifiedAt.toISOString(), verifiedBy: result.verifiedBy };
     });
   }
 }

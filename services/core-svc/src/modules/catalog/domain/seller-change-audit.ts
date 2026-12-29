@@ -2,7 +2,7 @@
 // 정본: docs/features/settlement.md §8 '판매자 정보 변경 결정' 행(남기는 칸·남기지 않는 칸)·§12, docs/api/guidelines.md §8.1
 // 'ops-svc 감사 기록 받기(core-svc 판매자 정보 변경 결정 …)' 행. 순수 함수만 둔다(바깥 의존은 node:crypto의 createHash뿐).
 import { createHash } from 'node:crypto';
-import { IDENTITY_REVIEW_FIELDS, sellerChangeInvalid, storedItems, type SellerChangeDecision, type SellerProfileField } from './seller-profile.js';
+import { needsIdentityReview, sellerChangeInvalid, storedItems, type SellerChangeDecision, type SellerProfileField } from './seller-profile.js';
 
 /** ops 감사 받기의 기록 종류(ops-svc AUDIT_INTAKE_PAYLOADS의 키) */
 export const SELLER_CHANGE_AUDIT_RECORD_TYPE = 'SELLER_PROFILE_CHANGE_DECIDED';
@@ -65,7 +65,7 @@ export function sellerChangeAuditRecord(row: DecidedSellerChange): SellerChangeA
       actorAccountId: row.decidedBy,
       decision: row.status,
       fields,
-      identityReviewRequired: fields.some((field) => IDENTITY_REVIEW_FIELDS.includes(field)),
+      identityReviewRequired: fields.some(needsIdentityReview),
       reasonSha256: createHash('sha256').update(row.decisionReason.trim(), 'utf8').digest('hex'),
     },
   };

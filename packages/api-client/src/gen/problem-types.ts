@@ -80,6 +80,8 @@ export type ProblemType =
   | 'box-office-disabled'
   | 'box-office-not-ready'
   | 'box-office-unsettled'
+  | 'business-info-changed'
+  | 'business-info-incomplete'
   | 'cancel-deadline-passed'
   | 'cancellation-conflict'
   | 'cancellation-not-account-pending'
@@ -724,6 +726,8 @@ export const PROBLEM_TYPES = {
   'box-office-disabled': { status: 409, title: "이 회차는 매표소 판매를 켜지 않았습니다" },
   'box-office-not-ready': { status: 409, title: "온라인 판매가 아직 끝나지 않아 매표소를 열 수 없습니다" },
   'box-office-unsettled': { status: 409, title: "결과를 확인하지 못한 판매가 남아 있습니다" },
+  'business-info-changed': { status: 409, title: "그 사이 사업자 정보가 바뀌었습니다" },
+  'business-info-incomplete': { status: 422, title: "사업자등록번호·상호·대표자가 모두 있어야 확인할 수 있습니다" },
   'cancel-deadline-passed': { status: 409, title: "취소할 수 있는 시각이 지났습니다" },
   'cancellation-conflict': { status: 409, title: "지금은 취소할 수 없습니다" },
   'cancellation-not-account-pending': { status: 409, title: "환급 계좌를 기다리는 취소가 아닙니다" },

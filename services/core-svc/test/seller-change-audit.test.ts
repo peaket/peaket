@@ -89,8 +89,9 @@ describe('J-T43 ② 감사 본문(sellerChangeAuditRecord)', () => {
     ['대표자만', ['representative'], true],
     ['주소와 상호', ['address', 'legalName'], true],
     ['전화·이메일', ['phone', 'email'], false],
-    ['사업자번호·신고번호', ['businessRegNo', 'mailOrderReportNo'], false],
-  ] as const)('J-T43 ② identityReviewRequired는 상호·대표자를 바꾸는 요청에서만 참이다(%s)', (_label, fields, expected) => {
+    ['사업자번호·신고번호', ['businessRegNo', 'mailOrderReportNo'], true],
+    ['주소·신고번호', ['address', 'mailOrderReportNo'], false],
+  ] as const)('J-T43 ② identityReviewRequired는 상호·대표자·사업자등록번호를 바꾸는 요청에서만 참이다(ADR-0665)(%s)', (_label, fields, expected) => {
     const record = sellerChangeAuditRecord(row({ changes: { items: fields.map((field) => ({ field, newValue: `새 ${field}` })) } }));
     expect(record.payload.fields).toEqual([...fields]);
     expect(record.payload.identityReviewRequired).toBe(expected);

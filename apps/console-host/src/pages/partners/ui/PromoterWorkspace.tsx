@@ -2,6 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { contractTermsQuery, promoterDetailQuery } from '../model/promoter-queries';
 import { failureOf } from '@/shared/api/ops-read';
+import { useBusinessVerification } from '../model/use-business-verification';
 import { useContractChange } from '../model/use-contract-change';
 import type { PromoterDesk } from '../model/use-promoter-desk';
 import { useSellerReview } from '../model/use-seller-review';
@@ -36,6 +37,7 @@ export function PromoterWorkspace({ promoterId, listedName, tab, onTab, canWrite
   const detail = detailRead.data;
   const change = useContractChange(promoterId, desk);
   const review = useSellerReview({ promoterId, requestId: detail?.pendingSellerChange?.requestId ?? null, desk });
+  const verification = useBusinessVerification(detail, desk);
 
   return (
     <section className="widget" role="region" aria-labelledby="h-detail">
@@ -58,7 +60,7 @@ export function PromoterWorkspace({ promoterId, listedName, tab, onTab, canWrite
         ) : null}
         {detailRead.isPending ? <p className="t-sm muted" role="status">파트너사 정보를 불러오는 중…</p> : null}
         {detail && tab === 'contract' ? <ContractTab detail={detail} terms={terms} canWrite={canWrite} change={change} /> : null}
-        {detail && tab === 'seller' ? <SellerTab detail={detail} canDecide={canDecide} review={review} /> : null}
+        {detail && tab === 'seller' ? <SellerTab detail={detail} canDecide={canDecide} review={review} verification={verification} /> : null}
         {detail && tab === 'pg' ? <PgRegistrationTab detail={detail} isCs={isCs} onRetry={() => void detailRead.refetch()} /> : null}
       </div>
     </section>

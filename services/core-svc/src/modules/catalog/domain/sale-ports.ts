@@ -12,7 +12,10 @@ import type { ShowScale } from './show-scale.js';
 import type { ImageKind } from './production-image.js';
 import type { OnceSteps, RequestOnce } from './ports.js';
 import type { PendingEvent } from './registration.js';
-import type { OpsSaleReviewDetail, OpsSaleReviewPage, OpsSaleReviewQuery, PartnerSaleReviewView, SaleReviewRequestBody } from './sale-review.js';
+import type { OpsSaleReviewDetail, OpsSaleReviewPage, OpsSaleReviewQuery, PartnerSaleReviewView } from './sale-review.js';
+import type { SaleReviewSeller } from './sale-review-seller.js';
+import type { SellerRow } from './event-detail.js';
+import type { StoredSellerChange } from './seller-profile.js';
 
 /** 회차 고치기로 바꿀 수 있는 칸(openapi PartnerEventUpdate) */
 export interface EventEditable {
@@ -174,10 +177,13 @@ export interface SaleTx {
   /** 그 파트너의 지금 계약 수수료율(만분율). 계약이 없으면 undefined(임의 1000bp를 만들지 않는다) */
   currentCommissionRateBp(promoterId: string): Promise<number | undefined>;
   /**
-   * 판매 승인 요청(BAT-616, ADR-0327): 판매자 정보를 promoter에 쓰고 production을 SUBMITTED로, sale_submitted_at을 지금으로 쓴다.
+   * 판매 승인 요청(BAT-616, ADR-0327): production을 SUBMITTED로, sale_submitted_at을 지금으로 쓴다.
+   * 판매자 정보는 비어 있던 칸만 채우고, 저장된 값과 다른 항목은 변경 요청으로 넣는다(ADR-0665 결정 4).
    * 반려 사유는 지우고 휠체어석 확인을 남긴다. 같은 상태에서 다시 불러도 행·시각을 새로 만들지 않는다(부르는 쪽이 먼저 가른다).
    */
-  requestReview(body: SaleReviewRequestBody, now: Date, accessible: AccessibleSeatingRecord): Promise<void>;
+  requestReview(input: ReviewRequestWrite): Promise<void>;
+  /** 이 공연의 판매자 정보와 검토 중인 변경 요청. 판매자 행을 잠가 관제의 결정과 겹치지 않는다. 판매자 행이 없으면 undefined */
+  reviewSeller(): Promise<SaleReviewSeller | undefined>;
   /**
    * 변경 취소(승인 이력이 있는 공연): pending_revision과 대기 좌석맵을 비우고 APPROVED로 돌아간다. sale_submitted_at·rejection_reason도 비운다.
    * 부를 수 있는 상태인지는 유스케이스가 먼저 본다.
@@ -201,6 +207,16 @@ export interface SaleOwnerView {
   suspended: boolean;
 }
 
+/** 판매 승인 요청이 한 트랜잭션에 쓰는 것 */
+export interface ReviewRequestWrite {
+  /** 바로 채울 판매자 칸(planSaleReviewSeller의 fill) */
+  fill: Partial<SellerRow>;
+  /** 관제가 검토할 새 변경 요청. 없으면 undefined */
+  sellerChange: { requestId: string; stored: StoredSellerChange } | undefined;
+  accessible: AccessibleSeatingRecord;
+  now: Date;
+}
+
 export interface SaleStore {
   /** 공연의 판매자(테넌트). 관제 판매 승인은 요청에 테넌트가 없어 이 값으로 잠금 범위를 정한다. 없으면 undefined */
   promoterOf(productionId: string): Promise<string | undefined>;
@@ -210,6 +226,8 @@ export interface SaleStore {
   read(productionId: string, tenantId: string): Promise<SaleState | undefined>;
   /** 앞에서 끝난 같은 요청인가(처리 중인 것은 보이지 않는다. 쓸 때 SaleTx.once로 다시 본다) */
   wasSent(once: RequestOnce, tenantId: string): Promise<boolean>;
+  /** 잠금 없이 읽는 SaleTx.reviewSeller와 같은 값 */
+  reviewSeller(tenantId: string): Promise<SaleReviewSeller | undefined>;
   /** 잠금 없이 읽는, 그 테넌트 공연에 올라간 이미지의 종류(SaleTx.imageKinds와 같은 값·같은 제한). 없는 공연이면 빈 집합 */
   imageKinds(productionId: string, tenantId: string): Promise<ReadonlySet<ImageKind>>;
   /** 잠금 없이 읽는 SaleTx.approvalLayout과 같은 값 */

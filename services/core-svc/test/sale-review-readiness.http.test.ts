@@ -48,6 +48,21 @@ let svc: Awaited<ReturnType<typeof createService>>;
 beforeAll(async () => {
   repo.places.add(PLACE);
   repo.sellerNames.set(TENANT, '(주)피켓공연');
+  // 사업자 정보를 받기 전에 등록한 파트너. 판매 승인 요청이 빈칸을 채운다(ADR-0665)
+  repo.promoters.set(TENANT, {
+    promoterId: TENANT,
+    legalName: '(주)피켓공연',
+    representative: null,
+    address: null,
+    phone: null,
+    email: null,
+    businessRegNo: null,
+    mailOrderReportNo: null,
+    exemptionBasis: null,
+    verifiedAt: null,
+    commissionRateBp: 1000,
+    pendingContractApprovalId: null,
+  });
   svc = await createService({
     name: 'core-svc',
     module: AppModule.register({ memory: true, catalog: repo, payoutRegistration: payout }),

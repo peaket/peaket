@@ -61,6 +61,8 @@ export interface MemoryPromoter {
   mailOrderReportNo: string | null;
   exemptionBasis: string | null;
   verifiedAt: Date | null;
+  /** 확인한 관리 계정(ADR-0665). 비어 있으면 남기기 전의 확인이다 */
+  verifiedBy?: string | null;
   commissionRateBp: number;
   pendingContractApprovalId: string | null;
 }
