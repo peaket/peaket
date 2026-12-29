@@ -329,23 +329,6 @@
 .sw:disabled{opacity:.5}
 .check-row{display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:22px;cursor:pointer}
 .check-row>.cb,.check-row>.rd{margin-top:0}
-.otp-slots{position:relative;display:block;width:100%;max-width:376px}
-.otp-slots-row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
-.otp-slot{display:grid;place-items:center;height:56px;border:1px solid var(--border-input);border-radius:var(--r-lg);background:var(--surface);color:var(--text);font-family:var(--mono);font-size:24px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums;transition:border-color .15s,box-shadow .15s,background-color .15s}
-.otp-slot.is-filled{border-color:var(--text-muted)}
-.otp-slot.is-current{border-color:var(--focus-ring);box-shadow:0 0 0 1px var(--focus-ring),0 0 0 4px color-mix(in srgb,var(--focus-ring) 20%,transparent)}
-.otp-slots.is-error .otp-slot{border-color:var(--danger)}
-.otp-slots.is-error .otp-slot.is-current{box-shadow:0 0 0 1px var(--danger),0 0 0 4px color-mix(in srgb,var(--danger) 20%,transparent)}
-.otp-slots.is-disabled .otp-slot{background:var(--fill-weak);color:var(--text-disabled)}
-.otp-caret{width:2px;height:24px;border-radius:1px;background:var(--primary);animation:otp-blink 1.1s steps(1) infinite}
-@keyframes otp-blink{50%{opacity:0}}
-@media (prefers-reduced-motion:reduce){.otp-caret{animation:none}.otp-slot{transition:none}}
-/* 진짜 입력 칸. 여섯 칸을 덮고 글자와 커서만 투명하다. 16px보다 작으면 iOS가 화면을 확대한다 */
-.otp-slots-input{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;background:transparent;color:transparent;caret-color:transparent;font-size:16px;cursor:text}
-/* 초점은 지금 칸의 테두리가 보인다. 묶음 전체의 초점 링까지 겹치지 않게 한다 */
-.otp-slots .otp-slots-input:focus-visible{outline:0;box-shadow:none}
-.otp-slots-input::selection{background:transparent;color:transparent}
-@media (forced-colors:active){.otp-slots.is-active .otp-slot.is-current{outline:2px solid Highlight}}
 .stepper-num{display:inline-flex;align-items:center;border:1px solid var(--border-input);border-radius:var(--r-md);height:40px;overflow:hidden}
 .stepper-num button{width:40px;height:100%;border:0;background:transparent;display:grid;place-items:center;cursor:pointer}
 .stepper-num output,.stepper-num span{min-width:40px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}

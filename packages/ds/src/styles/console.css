@@ -5,4 +5,5 @@
 @import "../gen/kit-tokens.css";
 @import "./kit.css";
 @import "./kit-console.css";
+@import "./kit-otp.css";
 @import "./ds.css";

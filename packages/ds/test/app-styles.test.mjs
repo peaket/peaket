@@ -35,9 +35,10 @@ const sources = (dir) =>
 test('index.css는 나눈 넷을 모두, 앱 판은 자기 몫 하나를 kit 뒤·ds 앞에 싣는다', () => {
   const imports = (f) => [...read(`packages/ds/src/styles/${f}.css`).matchAll(/^@import "([^"]+)";/gm)].map((m) => m[1]);
   const all = imports('index');
-  assert.deepEqual(all.slice(-7), ['./kit.css', ...PARTS.map((p) => `./kit-${p}.css`), './booking-bar.css', './ds.css']);
-  // 예매 줄은 소비자 웹에만 있다(ADR-0635)
-  for (const p of PARTS) assert.deepEqual(imports(p), [...all.slice(0, -6), `./kit-${p}.css`, ...(p === 'web' ? ['./booking-bar.css'] : []), './ds.css'], p);
+  assert.deepEqual(all.slice(-8), ['./kit.css', ...PARTS.map((p) => `./kit-${p}.css`), './kit-otp.css', './booking-bar.css', './ds.css']);
+  // 예매 줄은 소비자 웹에만 있다(ADR-0635). 인증번호 칸은 파트너와 관제만 쓴다(CMP-007)
+  const extra = { web: ['./booking-bar.css'], partner: ['./kit-otp.css'], console: ['./kit-otp.css'], scanner: [] };
+  for (const p of PARTS) assert.deepEqual(imports(p), [...all.slice(0, -7), `./kit-${p}.css`, ...extra[p], './ds.css'], p);
 });
 
 test('앱은 싣지 않은 몫의 클래스를 쓰지 않는다(가져온 ds 부품까지)', () => {
@@ -64,4 +65,15 @@ test('앱은 싣지 않은 몫의 클래스를 쓰지 않는다(가져온 ds 부
     }
   }
   assert.ok(looked > 300, `원문을 ${looked}개만 봤다`);
+});
+
+test('인증번호 칸의 스타일을 싣지 않은 앱은 그 부품을 쓰지 않는다(CMP-007)', () => {
+  const users = [];
+  for (const [app, [css, dirs]] of Object.entries(APPS)) {
+    const hasStyles = ['partner', 'console'].includes(/@import "@peaket\/ds\/(\w+)\.css"/.exec(read(css))?.[1]);
+    const uses = dirs.flatMap(sources).some((f) => /@peaket\/ds\/OTPField['"]|\botp-slot/.test(read(f)));
+    if (uses) users.push(app);
+    assert.ok(hasStyles || !uses, `${app}이 인증번호 칸을 쓴다(그 앱의 판에 kit-otp.css가 필요하다)`);
+  }
+  assert.ok(users.length >= 2, `쓰는 앱을 ${users.length}개만 찾았다`);
 });
