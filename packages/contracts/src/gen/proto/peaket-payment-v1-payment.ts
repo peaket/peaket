@@ -1211,6 +1211,10 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "failure_reason": {
                       "type": "string",
                       "id": 5
+                    },
+                    "receivable_id": {
+                      "type": "string",
+                      "id": 6
                     }
                   }
                 },

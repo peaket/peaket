@@ -66,3 +66,10 @@ test('SCR043_계좌_오류와_이미_지급_409를_화면이_가른다', () => {
   assert.match(live, /3회|고객센터/);
   assert.equal(count(live, /OPERATIONS\.createCompensationAccount/g), 1);
 });
+
+test('SCR043_송금을_요청한_배상을_다시_열어도_요청했다는_안내가_보인다', () => {
+  const live = read('./CompensationLive.tsx');
+  // 방금 보낸 때(done)만이 아니라 서버가 준 상태(REQUESTED)로도 결과 카드를 그린다
+  assert.match(live, /\{view\?\.paid \|\| view\?\.requested \|\| done \? \(/);
+  assert.match(live, /view\?\.paid \? '이미 지급된 배상금입니다' : '송금을 요청했습니다'/);
+});

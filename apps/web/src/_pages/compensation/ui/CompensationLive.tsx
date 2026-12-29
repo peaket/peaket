@@ -263,7 +263,7 @@ function Compensation({ compensationId }: CompensationProps) {
             )
           ) : null}
 
-          {view?.paid || done ? (
+          {view?.paid || view?.requested || done ? (
             <section className="card col items-start px-5 py-6" style={{ gap: 14 }} role="status">
               <span className="state-icon is-success" style={{ width: 56, height: 56 }}>
                 <i className="ic ic-check-circle" aria-hidden="true" />

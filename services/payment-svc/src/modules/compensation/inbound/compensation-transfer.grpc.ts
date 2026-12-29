@@ -82,7 +82,14 @@ export function compensationTransferHandlers(useCases: Pick<CompensationTransfer
     }),
     GetCompensationTransfer: unary(async (r) => {
       const out = await useCases.get(text(r.transfer_id));
-      return { transfer_id: out.transferId, compensation_id: out.compensationId, amount: out.amount, status: STATUS[out.status], ...(out.failureReason !== undefined ? { failure_reason: out.failureReason } : {}) };
+      return {
+        transfer_id: out.transferId,
+        compensation_id: out.compensationId,
+        amount: out.amount,
+        status: STATUS[out.status],
+        ...(out.failureReason !== undefined ? { failure_reason: out.failureReason } : {}),
+        ...(out.receivableId !== undefined ? { receivable_id: out.receivableId } : {}),
+      };
     }),
   };
 }

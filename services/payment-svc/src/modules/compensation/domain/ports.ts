@@ -36,8 +36,15 @@ export interface CompensationTransferRecord {
 }
 
 /**
+ * 지급대행에 보내지 못한 것이 확실한 기록인가(ADR-0652). 이 기록만 다시 선점해 새로 보낸다.
+ * 송금 ID가 있으면 지급대행에 닿았을 수 있어 해당하지 않는다.
+ */
+export const isUnsentTransfer = (r: Pick<CompensationTransferRecord, 'status' | 'transferId'>): boolean => r.status === 'UNAVAILABLE' && r.transferId === '';
+
+/**
  * 배상 송금 기록의 저장소(payment DB compensation_transfer, ADR-0317).
  * compensation_id가 유일하고, 같은 compensation_id의 다시 부름은 저장한 상태·transfer_id를 그대로 준다.
+ * 보내지 못한 것이 확실한 기록(isUnsentTransfer)만 다시 선점할 수 있다(ADR-0652).
  */
 export interface CompensationTransferStore {
   /** compensation_id로 한 행. 없으면 undefined */
@@ -47,7 +54,8 @@ export interface CompensationTransferStore {
   /**
    * 송금 전에 compensation_id 행을 선점한다(BAT-425 RV-23). 유일 인덱스로 한 쪽만 claimed=true를 받으므로
    * 같은 저장소를 보는 두 파드가 겹쳐도 결제사 포트를 부르는 쪽은 하나다.
-   * 이미 행이 있으면 그 행을, 선점했으면 아직 답이 없는 REQUESTED 행(transfer_id가 `claim:`로 시작)을 돌려준다.
+   * 보내지 못한 것이 확실한 행(isUnsentTransfer)은 한 쪽만 다시 선점한다(ADR-0652).
+   * 그 밖에 이미 행이 있으면 그 행을, 선점했으면 아직 답이 없는 REQUESTED 행(transfer_id가 `claim:`로 시작)을 돌려준다.
    * accountLast4는 필수이고 계좌 원문은 받지 않는다.
    */
   claim(record: {
@@ -60,10 +68,10 @@ export interface CompensationTransferStore {
     readonly eventId?: string;
   }): Promise<{ readonly record: CompensationTransferRecord; readonly claimed: boolean }>;
   /**
-   * 선점한 행에 포트 답을 쓴다. 그사이 다른 파드가 먼저 썼으면 그 행을 그대로 돌려준다(같은 멱등 키 = 같은 답).
-   * 이미 답이 있는 행은 덮지 않는다.
+   * 자기가 선점한 행(claimTransferId = claim이 준 transferId)에만 포트 답을 쓴다. 다른 파드가 넘겨받았거나 먼저 썼으면
+   * 덮지 않고 지금 행을 그대로 돌려준다. 늦게 온 옛 답이 새로 보낸 송금의 기록을 지우지 않게 한다(ADR-0652).
    */
-  settle(compensationId: string, record: CompensationTransferRecord & { readonly accountLast4: string; readonly promoterId: string; readonly eventId?: string }): Promise<CompensationTransferRecord>;
+  settle(claimTransferId: string, record: CompensationTransferRecord & { readonly accountLast4: string; readonly promoterId: string; readonly eventId?: string }): Promise<CompensationTransferRecord>;
   /** PAID 뒤 미수금 ID를 한 번만 적는다(이미 있으면 그대로). 바뀐 행을 돌려준다 */
   attachReceivable(compensationId: string, receivableId: string): Promise<CompensationTransferRecord>;
   // ---- F-07-8 송금 결과 확정(transfer-refund §6 '송금 결과 확정', R-T47 ③) ----
@@ -88,6 +96,11 @@ export interface CompensationReceivables {
 }
 
 export interface CompensationTransferPort {
+  /**
+   * 송금을 요청한다. compensationId로 멱등해야 한다(선점을 넘겨받은 파드가 같은 건을 다시 부를 수 있다).
+   * UNAVAILABLE과 빈 송금 ID는 '보내지 않은 것이 확실하다'는 뜻이라 뒤에 새로 보낸다(ADR-0652).
+   * 시간 초과처럼 보냈는지 모르면 UNAVAILABLE로 답하지 않고 던진다.
+   */
   request(input: CompensationTransferRequest): Promise<CompensationTransferRecord>;
   get(transferId: string): Promise<CompensationTransferRecord | undefined>;
 }

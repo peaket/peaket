@@ -25,6 +25,26 @@ class CountingPort implements CompensationTransferPort {
   }
 }
 
+type Answer = Pick<CompensationTransferRecord, 'transferId' | 'status' | 'failureReason'>;
+const UNAVAILABLE: Answer = { transferId: '', status: 'UNAVAILABLE', failureReason: 'compensation-transfer-not-configured' };
+
+/** 부른 차례대로 정한 답을 주는 포트 대역 */
+class ScriptedPort implements CompensationTransferPort {
+  readonly requests: CompensationTransferRequest[] = [];
+  delayMs = 0;
+  constructor(private readonly answers: readonly Answer[]) {}
+  async request(i: CompensationTransferRequest): Promise<CompensationTransferRecord> {
+    const answer = this.answers[this.requests.length];
+    this.requests.push(i);
+    if (answer === undefined) throw new Error('정하지 않은 포트 호출');
+    if (this.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
+    return { ...answer, compensationId: i.compensationId, orderId: i.orderId, accountId: i.accountId, amount: i.amount };
+  }
+  async get(): Promise<undefined> {
+    return undefined;
+  }
+}
+
 describe('배상 송금 [BAT-425]', () => {
   test('fake 모드는 compensation_id로 멱등하게 REQUESTED를 만들고 같은 건을 돌려준다', async () => {
     const app = new CompensationTransfers(new FakeCompensationTransfer({ PEAKET_COMPENSATION_TRANSFER_MODE: 'fake' }));
@@ -85,5 +105,57 @@ describe('배상 송금 [BAT-425]', () => {
     const [a, b] = await Promise.all([first.request(input), second.request(input)]);
     expect(port.requests).toHaveLength(1);
     expect(a).toEqual(b);
+  });
+
+  // ADR-0652: 지급대행이 없어 보내지 못한 건(UNAVAILABLE, 송금 ID 없음)은 저장돼 있어도 다시 부르면 새로 보낸다.
+  test('R-T47 ④_보내지_못한_건은_다시_부르면_새로_보내고_새_계좌의_끝_4자리를_남긴다', async () => {
+    const port = new ScriptedPort([UNAVAILABLE, { transferId: 'tr_retry', status: 'REQUESTED' }]);
+    const app = new CompensationTransfers(port);
+    expect(await app.request(input)).toMatchObject({ status: 'UNAVAILABLE' });
+    const again = await app.request({ ...input, accountNumber: '110-987-654321' });
+    expect(again).toMatchObject({ status: 'REQUESTED', transferId: 'tr_retry', accountLast4: '4321' });
+    expect(again.failureReason).toBeUndefined();
+    expect(port.requests).toHaveLength(2);
+    // 접수된 뒤에는 다시 보내지 않는다
+    expect(await app.request(input)).toEqual(again);
+    expect(port.requests).toHaveLength(2);
+    expect(await app.get('tr_retry')).toEqual(again);
+  });
+
+  test.each([
+    { transferId: 'tr_req', status: 'REQUESTED' },
+    { transferId: 'tr_fail', status: 'FAILED', failureReason: 'bank-rejected' },
+    // 송금 ID가 있으면 지급대행에 닿았을 수 있으므로 보내지 못한 건으로 보지 않는다
+    { transferId: 'tr_unsure', status: 'UNAVAILABLE' },
+  ] as const)('R-T47 ④_지급대행에_닿은_건은_다시_보내지_않는다: $status $transferId', async (answer) => {
+    const port = new ScriptedPort([answer, { transferId: 'tr_second', status: 'REQUESTED' }]);
+    const app = new CompensationTransfers(port);
+    const first = await app.request(input);
+    expect(await app.request(input)).toEqual(first);
+    expect(port.requests).toHaveLength(1);
+  });
+
+  test('R-T47 ④_보내지_못한_건을_겹쳐_다시_불러도_새_송금은_한_번이다', async () => {
+    const port = new ScriptedPort([UNAVAILABLE, { transferId: 'tr_retry', status: 'REQUESTED' }, { transferId: 'tr_twice', status: 'REQUESTED' }]);
+    const app = new CompensationTransfers(port);
+    await app.request(input);
+    port.delayMs = 20;
+    const [a, b] = await Promise.all([app.request(input), app.request(input)]);
+    expect(port.requests).toHaveLength(2);
+    expect(a).toEqual(b);
+  });
+
+  // 답이 늦은 옛 선점이 넘겨받은 쪽의 기록을 UNAVAILABLE로 덮으면, 보낸 돈을 보내지 않은 것으로 알고 또 보낸다
+  test('R-T47 ④_넘겨준_옛_선점의_늦은_답은_새_선점의_기록을_덮지_못한다', async () => {
+    const app = new CompensationTransfers(new ScriptedPort([UNAVAILABLE]));
+    const store = (app as unknown as { store: CompensationTransferStore }).store;
+    const row = { compensationId: COMP, orderId: ORDER, accountId: ACCOUNT, amount: 11_000, accountLast4: '7890', promoterId: ACCOUNT };
+    const first = await store.claim(row);
+    await store.settle(first.record.transferId, { ...row, transferId: '', status: 'UNAVAILABLE' });
+    const second = await store.claim(row);
+    expect(second.claimed).toBe(true);
+    await store.settle(first.record.transferId, { ...row, transferId: '', status: 'UNAVAILABLE' });
+    await store.settle(second.record.transferId, { ...row, transferId: 'tr_sent', status: 'REQUESTED' });
+    expect(await store.findByCompensationId(COMP)).toMatchObject({ transferId: 'tr_sent', status: 'REQUESTED' });
   });
 });

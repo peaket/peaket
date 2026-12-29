@@ -1,8 +1,8 @@
 // 배상 송금 기록 저장소(payment DB compensation_transfer, BAT-425, ADR-0317).
 // compensation_id 유일이라 같은 멱등 키의 다시 부름은 첫 행을 그대로 준다. 계좌는 끝 4자리만 저장한다(POL-014).
 // 송금 전에 선점 행(transfer_id = `claim:`…, status REQUESTED)을 유일 인덱스로 잡는다(RV-23): 같은 DB를 보는 두 파드가 겹쳐도
-// 한 쪽만 선점하고 포트를 부른다. 포트가 오래 걸려 죽은 선점(포트 호출 전에 프로세스가 죽음)은 30초 [가정] 뒤 넘겨받는다.
-import { and, eq, isNull, lt, sql } from 'drizzle-orm';
+// 한 쪽만 선점하고 포트를 부른다. 보내지 못한 것이 확실한 행(UNAVAILABLE·빈 transfer_id)은 바로 다시 선점한다(ADR-0652). 포트가 오래 걸려 죽은 선점(포트 호출 전에 프로세스가 죽음)은 30초 [가정] 뒤 넘겨받는다.
+import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { type Clock, type Database, uuidv7 } from '@peaket/platform';
 import type { CompensationTransferRecord, CompensationTransferStatus, CompensationTransferStore, RequestedCompensationTransfer } from '../../domain/ports.js';
 import { compensationTransfer } from './schema.js';
@@ -46,7 +46,7 @@ export class DrizzleCompensationTransfers implements CompensationTransferStore {
 
   /**
    * 송금 전 선점(RV-23). compensation_id 유일 인덱스에 먼저 넣은 쪽만 claimed=true다.
-   * 이미 있으면 그 행을 준다(진 쪽은 부르는 쪽이 답을 기다린다). 오래된 선점 행만 넘겨받는다.
+   * 이미 있으면 그 행을 준다(진 쪽은 부르는 쪽이 답을 기다린다). 오래된 선점 행과 보내지 못한 것이 확실한 행(isUnsentTransfer)만 넘겨받는다.
    */
   async claim(record: {
     readonly compensationId: string;
@@ -83,7 +83,8 @@ export class DrizzleCompensationTransfers implements CompensationTransferStore {
       const row = await this.#required(record.compensationId);
       return { record: row, claimed: true };
     }
-    // 포트를 부르기 전에 죽은 선점은 30초 [가정] 뒤 넘겨받는다(실제 지급대행도 compensation_id로 멱등해야 한다, 포트 계약)
+    // 포트를 부르기 전에 죽은 선점은 30초 [가정] 뒤 넘겨받는다(실제 지급대행도 compensation_id로 멱등해야 한다, 포트 계약).
+    // 보내지 못한 행은 기다리지 않고 넘겨받는다. 겹친 두 요청은 행 잠금 뒤 조건을 다시 봐 하나만 이긴다(ADR-0652)
     const takenOver = await this.o.database.db
       .update(compensationTransfer)
       .set({
@@ -102,8 +103,10 @@ export class DrizzleCompensationTransfers implements CompensationTransferStore {
       .where(
         and(
           eq(compensationTransfer.compensationId, record.compensationId),
-          sql`${compensationTransfer.transferId} like ${`${CLAIM_PREFIX}%`}`,
-          lt(compensationTransfer.updatedAt, new Date(now.getTime() - COMPENSATION_CLAIM_TAKEOVER_MS)),
+          or(
+            and(sql`${compensationTransfer.transferId} like ${`${CLAIM_PREFIX}%`}`, lt(compensationTransfer.updatedAt, new Date(now.getTime() - COMPENSATION_CLAIM_TAKEOVER_MS))),
+            and(eq(compensationTransfer.status, 'UNAVAILABLE'), eq(compensationTransfer.transferId, '')),
+          ),
         ),
       )
       .returning({ id: compensationTransfer.id });
@@ -111,8 +114,8 @@ export class DrizzleCompensationTransfers implements CompensationTransferStore {
     return { record: row, claimed: takenOver.length > 0 };
   }
 
-  /** 선점 행에 포트 답을 쓴다. 그사이 다른 쪽이 먼저 썼으면 그 행을 그대로 준다 */
-  async settle(compensationId: string, record: CompensationTransferRecord & { readonly accountLast4: string; readonly promoterId: string; readonly eventId?: string }): Promise<CompensationTransferRecord> {
+  /** 자기가 선점한 행에 포트 답을 쓴다. 다른 쪽이 넘겨받았거나 먼저 썼으면 덮지 않고 그 행을 그대로 준다(ADR-0652) */
+  async settle(claimTransferId: string, record: CompensationTransferRecord & { readonly accountLast4: string; readonly promoterId: string; readonly eventId?: string }): Promise<CompensationTransferRecord> {
     const now = new Date(this.o.clock.now());
     await this.o.database.db
       .update(compensationTransfer)
@@ -128,11 +131,9 @@ export class DrizzleCompensationTransfers implements CompensationTransferStore {
         failureReason: record.failureReason ?? null,
         updatedAt: now,
       })
-      // 답을 받기 전 선점 행에만 쓴다. 이미 답이 있는 행은 덮지 않는다
-      .where(and(eq(compensationTransfer.compensationId, compensationId), sql`${compensationTransfer.transferId} like ${`${CLAIM_PREFIX}%`}`));
-    const saved = await this.#required(compensationId);
-    // 다른 파드의 답이 먼저 들어갔으면 그 행을 그대로 준다(같은 멱등 키 = 같은 답)
-    return saved;
+      // 이미 답이 있거나 다른 쪽이 넘겨받은 행은 선점 표시가 달라 덮지 않는다
+      .where(and(eq(compensationTransfer.compensationId, record.compensationId), eq(compensationTransfer.transferId, claimTransferId)));
+    return this.#required(record.compensationId);
   }
 
   async attachReceivable(compensationId: string, receivableId: string): Promise<CompensationTransferRecord> {

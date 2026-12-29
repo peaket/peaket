@@ -96,7 +96,7 @@ export class GrpcCompensationTransfer implements CompensationTransferLookup {
 
   /**
    * 송금 결과 다시 보기(F-07-8 I-06, GetCompensationTransfer). NOT_FOUND면 undefined, 그 밖 실패는 던진다(부른 쪽이 다음 바퀴에 다시 본다).
-   * 응답에 receivable_id 칸이 없어(payment.proto GetCompensationTransferResponse) PAID의 미수금 ID는 싣지 않는다
+   * PAID면 미수금 ID(receivable_id)를 함께 준다(ADR-0652)
    */
   async get(transferId: string): Promise<CompensationTransferResult | undefined> {
     let answer: Record<string, unknown>;
@@ -114,6 +114,7 @@ export class GrpcCompensationTransfer implements CompensationTransferLookup {
     return {
       transferId: text(answer.transfer_id) || transferId,
       status,
+      ...(text(answer.receivable_id) !== '' ? { receivableId: text(answer.receivable_id) } : {}),
       ...(text(answer.failure_reason) !== '' ? { failureReason: text(answer.failure_reason) } : {}),
     };
   }

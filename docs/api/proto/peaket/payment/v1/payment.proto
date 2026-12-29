@@ -725,6 +725,8 @@ message GetCompensationTransferResponse {
   int64 amount = 3;
   CompensationTransferStatus status = 4;
   string failure_reason = 5;
+  // PAID일 때 만든 partner_receivable(COMPENSATION_ADVANCE)의 ID. 그 밖에는 비운다(ADR-0652).
+  string receivable_id = 6;
 }
 
 // 공연예술통합전산망 1일 전송의 원장 읽기(F-07-16 G-1, ADR-0434). report_date는 KST YYYY-MM-DD다.

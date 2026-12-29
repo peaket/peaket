@@ -198,6 +198,56 @@ describe('J-T28 ① PAID 미수금·source_ref 유일', () => {
   });
 });
 
+// ADR-0652: 보내지 못한 건(UNAVAILABLE·송금 ID 없음)만 조건부 갱신으로 다시 선점해 새로 보낸다.
+describe('R-T47 ④ 보내지 못한 송금 다시 보내기 [실제 PostgreSQL]', () => {
+  const unavailable: Answer = { transferId: '', status: 'UNAVAILABLE', failureReason: 'compensation-transfer-not-configured' };
+
+  test('R-T47 ④_UNAVAILABLE_뒤_두_인스턴스가_겹쳐_다시_불러도_새_송금은_1회·행_1·미수금_1이고_새_계좌_끝_4자리다 [ASVS v5.0.0-2.3.4]', async () => {
+    const other = new CompensationTransfers(port, new DrizzleCompensationTransfers({ database, clock }), { recordCompensationAdvance: async (i) => ({ receivableId: (await settlements.recordCompensationAdvance(i)).receivableId }) });
+    const i = input();
+    port.answer = unavailable;
+    expect(await service.request(i)).toMatchObject({ status: 'UNAVAILABLE' });
+    port.answer = { transferId: 'tr_retry', status: 'PAID' };
+    port.delayMs = 30;
+    const next = { ...i, accountNumber: '220-111-222333' };
+    const [a, b] = await Promise.all([service.request(next), other.request(next)]);
+    expect(a).toEqual(b);
+    expect(port.requests).toHaveLength(2);
+    const rows = await transferRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ transfer_id: 'tr_retry', status: 'PAID', account_last4: '2333', failure_reason: null });
+    expect((await receivableRows()).map((r) => r.id)).toEqual([rows[0]!.receivable_id]);
+  });
+
+  test('R-T47 ④_REQUESTED·FAILED·송금_ID가_있는_UNAVAILABLE은_다시_보내지_않는다', async () => {
+    for (const answer of [
+      { transferId: 'tr_req', status: 'REQUESTED' as const },
+      { transferId: 'tr_fail', status: 'FAILED' as const, failureReason: 'bank-rejected' },
+      { transferId: 'tr_unsure', status: 'UNAVAILABLE' as const },
+    ]) {
+      await database.pool.query(RESET_SQL);
+      port.requests.length = 0;
+      port.answer = answer;
+      const i = input();
+      const first = await service.request(i);
+      port.answer = { transferId: 'tr_second', status: 'REQUESTED' };
+      expect(await service.request(i), answer.transferId).toEqual(first);
+      expect(port.requests, answer.transferId).toHaveLength(1);
+    }
+  });
+
+  test('R-T47 ④_넘겨준_옛_선점의_늦은_답은_새_선점의_기록을_덮지_못한다', async () => {
+    const row = { compensationId: randomUUID(), orderId: ORDER, accountId: ACCOUNT, amount: AMOUNT, accountLast4: '4321', promoterId: PROMOTER, eventId: EVENT };
+    const first = await transfers.claim(row);
+    await transfers.settle(first.record.transferId, { ...row, transferId: '', status: 'UNAVAILABLE' });
+    const second = await transfers.claim(row);
+    expect([first.claimed, second.claimed]).toEqual([true, true]);
+    await transfers.settle(first.record.transferId, { ...row, transferId: '', status: 'UNAVAILABLE' });
+    await transfers.settle(second.record.transferId, { ...row, transferId: 'tr_sent', status: 'REQUESTED' });
+    expect(await transferRows()).toEqual([expect.objectContaining({ transfer_id: 'tr_sent', status: 'REQUESTED' })]);
+  });
+});
+
 describe('J-T28 ② 계좌 미저장·유일', () => {
   test('R-T11 J-T28 ②_account_last4만_저장하고_계좌번호_원문·예금주는_DB_어디에도_없다 [ASVS v5.0.0-8.2.3] [ASVS v5.0.0-16.2.5]', async () => {
     await service.request(input());

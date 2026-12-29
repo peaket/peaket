@@ -1,11 +1,19 @@
 // 배상 송금 유스케이스(BAT-425 GAT-130 잔여, ADR-0317). 모양을 보고 포트로 넘기고, 기록·멱등·PAID 미수금을 맡는다.
-// 차례: 저장한 행이 있으면 그대로 답한다(compensation_id = 멱등 키) → 없으면 저장소에서 compensation_id 행을 선점한다 →
+// 차례: 저장한 행이 있으면 그대로 답한다(compensation_id = 멱등 키, 보내지 못한 것이 확실한 행만 새로 보낸다, ADR-0652) → 없으면 저장소에서 compensation_id 행을 선점한다 →
 // 선점한 쪽만 포트에 송금 요청(계좌는 이 호출 안에서만) → compensation_transfer 한 행에 답 저장(계좌 끝 4자리만) →
 // PAID면 partner_receivable(COMPENSATION_ADVANCE) 한 행과 receivable_id. UNAVAILABLE은 저장한 뒤 UNAVAILABLE로 답하고 받는 쪽이 503으로 드러낸다.
 // 선점은 DB 유일 인덱스라 같은 저장소를 보는 두 파드가 겹쳐도 포트를 부르는 쪽은 하나다(RV-23). 진 쪽은 그 행의 답을 기다린다.
 // 계좌 원문은 저장·응답에 싣지 않는다(POL-014).
 import { randomUUID } from 'node:crypto';
-import type { CompensationReceivables, CompensationTransferPort, CompensationTransferRecord, CompensationTransferRequest, CompensationTransferStore, RequestedCompensationTransfer } from '../domain/ports.js';
+import {
+  isUnsentTransfer,
+  type CompensationReceivables,
+  type CompensationTransferPort,
+  type CompensationTransferRecord,
+  type CompensationTransferRequest,
+  type CompensationTransferStore,
+  type RequestedCompensationTransfer,
+} from '../domain/ports.js';
 
 export class CompensationTransferProblem extends Error {
   constructor(
@@ -52,7 +60,8 @@ class MemoryCompensationTransferStore implements CompensationTransferStore {
     // 이벤트 루프 안에서 확인과 쓰기 사이에 await가 없어 두 호출이 겹쳐도 한 번만 선점한다(운영은 유일 인덱스)
     const claimedTransferId = this.#byCompensation.get(record.compensationId);
     const existing = claimedTransferId === undefined ? undefined : this.#rows.get(claimedTransferId);
-    if (existing !== undefined) return { record: existing, claimed: false };
+    if (existing !== undefined && !isUnsentTransfer(existing)) return { record: existing, claimed: false };
+    if (existing !== undefined) this.#rows.delete(existing.transferId);
     const row: CompensationTransferRecord = {
       transferId: `${CLAIM_PREFIX}${randomUUID()}`,
       compensationId: record.compensationId,
@@ -68,10 +77,11 @@ class MemoryCompensationTransferStore implements CompensationTransferStore {
     return { record: row, claimed: true };
   }
 
-  async settle(compensationId: string, record: CompensationTransferRecord & { readonly accountLast4: string; readonly promoterId: string; readonly eventId?: string }): Promise<CompensationTransferRecord> {
-    const existing = await this.findByCompensationId(compensationId);
+  async settle(claimTransferId: string, record: CompensationTransferRecord & { readonly accountLast4: string; readonly promoterId: string; readonly eventId?: string }): Promise<CompensationTransferRecord> {
+    const { compensationId } = record;
+    const existing = this.#rowOf(compensationId);
     if (existing === undefined) throw new Error('배상 송금 기록을 찾지 못했습니다');
-    if (!isPendingClaim(existing)) return existing;
+    if (existing.transferId !== claimTransferId) return existing;
     // 선점 행을 답으로 바꾼다. transfer_id 색인도 함께 옮긴다(옛 선점 키는 지운다)
     this.#rows.delete(existing.transferId);
     const saved: CompensationTransferRecord = {
@@ -190,9 +200,9 @@ export class CompensationTransfers {
     if (!Number.isSafeInteger(input.amount) || input.amount < 1) throw new CompensationTransferProblem('INVALID', '금액이 올바르지 않습니다');
     if (!input.bankCode || !input.accountNumber || !input.holderName) throw new CompensationTransferProblem('INVALID', '계좌 정보가 필요합니다');
     // 같은 compensation_id의 다시 부름은 저장한 상태·transfer_id를 그대로 준다(계좌가 달라도 새 송금을 만들지 않는다).
-    // 아직 답이 없는 선점 행이면 아래 선점·대기로 내려가 그 답을 기다린다
+    // 아직 답이 없는 선점 행이면 아래 선점·대기로 내려가 그 답을 기다리고, 보내지 못한 것이 확실한 행이면 다시 선점해 새로 보낸다(ADR-0652)
     const existing = await this.store.findByCompensationId(input.compensationId);
-    if (existing !== undefined && !isPendingClaim(existing)) return existing;
+    if (existing !== undefined && !isPendingClaim(existing) && !isUnsentTransfer(existing)) return existing;
     // 송금 전에 DB 유일 행을 잡는다(RV-23): 두 파드가 겹쳐도 이긴 쪽만 포트를 부른다. 계좌 끝 4자리는 하이픈을 뺀 숫자다(123-456-789 → 6789, RV-05)
     const accountLast4 = input.accountNumber.replace(/-/g, '').slice(-4);
     const claim = await this.store.claim({
@@ -205,7 +215,7 @@ export class CompensationTransfers {
       ...(input.eventId === undefined ? {} : { eventId: input.eventId }),
     });
     if (!claim.claimed) return this.#awaitSettled(input.compensationId);
-    return this.#send(input, promoterId, accountLast4);
+    return this.#send(input, claim.record.transferId, promoterId, accountLast4);
   }
 
   /** 다른 파드가 선점한 송금의 답을 기다린다. 포트를 부르지 않는다 */
@@ -221,9 +231,9 @@ export class CompensationTransfers {
     }
   }
 
-  async #send(input: CompensationTransferRequest, promoterId: string | undefined, accountLast4: string): Promise<CompensationTransferRecord> {
+  async #send(input: CompensationTransferRequest, claimTransferId: string, promoterId: string | undefined, accountLast4: string): Promise<CompensationTransferRecord> {
     const sent = await this.port.request(input);
-    const saved = await this.store.settle(input.compensationId, {
+    const saved = await this.store.settle(claimTransferId, {
       ...sent,
       compensationId: input.compensationId,
       orderId: input.orderId,
@@ -233,6 +243,8 @@ export class CompensationTransfers {
       ...(input.eventId === undefined ? {} : { eventId: input.eventId }),
       accountLast4,
     });
+    // 답이 늦어 다른 파드가 선점을 넘겨받았으면 그쪽의 답을 기다린다(선점 표시를 송금 ID로 내보내지 않는다)
+    if (isPendingClaim(saved)) return this.#awaitSettled(input.compensationId);
     if (saved.status !== 'PAID' || saved.receivableId !== undefined) return saved;
     // PAID일 때만 미수금 한 행(REQUESTED·FAILED·UNAVAILABLE은 0행). 같은 PAID를 다시 받아도 source_ref 유일로 1행이다
     if (this.receivables === undefined || promoterId === undefined) throw new CompensationTransferProblem('UNAVAILABLE', '배상 미수금 기록을 조립하지 못했습니다');

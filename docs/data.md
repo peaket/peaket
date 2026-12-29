@@ -1448,7 +1448,7 @@ erDiagram
     compensation_transfer {
         uuid id PK
         uuid compensation_id "UNIQUE. purchase compensation.id. 멱등 키이고 한 행이다(추천 적용 2026-11-20, BAT-425, ADR-0317, payment 0024)"
-        text transfer_id "지급대행이 준 송금 ID. UNAVAILABLE이면 빈 글자다"
+        text transfer_id "지급대행이 준 송금 ID. UNAVAILABLE이면 빈 글자다. 이 행만 계좌를 다시 넣을 때 새로 보낸다(ADR-0652)"
         uuid order_id
         uuid account_id "결제자 계정"
         uuid promoter_id "상계할 파트너(주최 측). PAID일 때 partner_receivable.promoter_id"
