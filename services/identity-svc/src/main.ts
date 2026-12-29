@@ -5,7 +5,7 @@
 // 종료 세션 목록(ADR-0333 결정 2): 듣기 전에 제어 토픽(설정·종료 세션) 소비를 켜고, 서비스를 닫은 뒤 끈다. identity 자신의 경로는 DB로도 끝난 세션을 막는다(identity §8)
 import 'reflect-metadata';
 import { disabledStaffMail, SesStaffMail, sesStaffMailConfigFromEnv } from './ses-staff-mail.js';
-import { type AdminAuthzPort, CircuitBreaker, type CircuitBreakerOptions, Counter, createDatabase, createExternalHttpClient, createHotRedis, createService, internalGrpcTokenFromEnv, invRefKeyInfoGauge, loadPlatformConfig, publicOriginFromEnv, systemClock, publicAddressFromEnv, scannerPwaOriginFromEnv } from '@peaket/platform';
+import { type AdminAuthzPort, CircuitBreaker, type CircuitBreakerOptions, Counter, createDatabase, createExternalHttpClient, createHotRedis, createService, internalGrpcTokenFromEnv, invRefKeyInfoGauge, loadPlatformConfig, publicOriginFromEnv, REDIS_GENERAL_DEADLINE_MS, systemClock, publicAddressFromEnv, scannerPwaOriginFromEnv } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { KMSClient } from '@aws-sdk/client-kms';
 import { adminAccountHandlers, adminAuthConfigFromEnv, adminDesignationHandlers, adminAuthzHandlers, adminMailerFromEnv, adminPepperFromEnv, adminSessionHandlers, CheckPasswordOnlyLogins, DispatchAdminNotices, GetAdminAuthz, hibpBreachListFromEnv, JoseAdminReauthVerifier, ManageAdminAccounts, JoseAdminTokenSigner, kmsPepperClient, loadPolicyLists, PromAdminLoginSignals, RedisLoginCounters, RedisPasskeyChallenges, relyingPartiesOf, TerminateAdminSessions, totpSeedCipherFromEnv, TURNSTILE_BREAKER, turnstileFromEnv } from './modules/admin/index.js';
@@ -184,7 +184,8 @@ scannerApprovalUrlFromEnv(process.env);
 scannerPwaOriginFromEnv(process.env);
 const internalGrpcToken = internalGrpcTokenFromEnv(process.env);
 if (!cacheUrl && env !== 'local' && env !== 'ci') throw new Error('PEAKET_IDENTITY_REDIS_URL이 없다(세션·캐시 Redis, 비밀 관리에서 넣는다)');
-const cache = cacheUrl ? await createHotRedis({ url: cacheUrl }) : undefined;
+// 로그인·가입·기기 승인은 핫패스가 아니라 일반 API다(architecture §5 '시간 초과 기본값' 일반 500ms). 핫패스 100ms면 비밀번호 확인 뒤처럼 잠깐 바쁠 때 로그인이 503이 되고, 끝내지 못한 단계 때문에 비밀번호 바꾸기까지 걸린다
+const cache = cacheUrl ? await createHotRedis({ url: cacheUrl, deadlineMs: REDIS_GENERAL_DEADLINE_MS }) : undefined;
 // 기기 승인 로그인(GAT-220): ticket-svc 기기 원장(gRPC)과 기기 승인 요청·한도·DPoP jti 저장소.
 // ticket 주소가 없으면 기기 승인 로그인이 503이고, local·CI만 메모리로 대신한다.
 const ticketGrpc = process.env.PEAKET_TICKET_GRPC_URL;
