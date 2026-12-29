@@ -383,3 +383,15 @@ test("ADR-0607 PD-60 앞 초안을 지운 늦은 답이 그사이 연 다른 초
   await s.until(() => !/초안 1/.test(s.text()), '첫 초안 지움');
   assert.match(s.shownText(), /'초안 2'의 임시저장을 지웁니다/);
 });
+
+test('CIFIX-WB ⑤ 첫 화면이 읽는 주소는 모두 문서가 미리 받는다(스크립트가 붙은 뒤에야 나가는 읽기가 없다)', async (t) => {
+  const s = await openHome(t);
+  await s.until(() => says(s, '공연 1호'), '목록');
+  const preloaded = s.all((n) => n.tag === 'link' && n.getAttribute('rel') === 'preload' && n.getAttribute('as') === 'fetch').map((n) => `GET ${new URL(n.getAttribute('href')).pathname}`);
+  const read = new Set(s.server.calls.map((c) => `${c.method} ${c.path}`));
+  for (const path of [LIST, TODO, DRAFTS]) {
+    assert.ok(read.has(path), `${path}를 읽지 않았다`);
+    assert.ok(preloaded.includes(path), `${path}를 미리 받지 않는다(받는 것: ${preloaded.join(', ')})`);
+  }
+  assert.equal(s.server.calls.filter((c) => `${c.method} ${c.path}` === DRAFTS).length, 1, '임시저장 목록을 두 번 읽었다');
+});

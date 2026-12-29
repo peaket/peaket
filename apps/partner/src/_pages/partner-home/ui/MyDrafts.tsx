@@ -3,11 +3,12 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { accountDraftsQuery, deleteAccountDraft, type AccountDraftHead } from '@/features/partner-draft';
+import { deleteAccountDraft, type AccountDraftHead } from '@/features/partner-draft/browser';
 import { problemMessage } from '@/shared/api/problem';
 import { routes } from '@/shared/config/routes';
 import { kstDate, kstStamp } from '@/shared/lib/kst';
 import { Modal } from '@/shared/ui/Modal';
+import { myDraftsQuery } from '../model/queries';
 
 const STEP_NAMES = ['기본 정보', '회차·가격·입장 정책', '좌석맵', '판매 정책', '판매자 정보·승인 요청'];
 
@@ -24,14 +25,14 @@ function progressOf(d: AccountDraftHead): string {
 
 export function MyDrafts() {
   const queryClient = useQueryClient();
-  const drafts = useQuery(accountDraftsQuery);
+  const drafts = useQuery(myDraftsQuery);
   const [asked, setAsked] = useState<AccountDraftHead | null>(null);
   const remove = useMutation({
     mutationFn: deleteAccountDraft,
     onSuccess: async (_, draftId) => {
       // 답을 기다리다 닫고 다른 초안의 창을 열었을 수 있다
       setAsked((now) => (now?.draftId === draftId ? null : now));
-      await queryClient.invalidateQueries({ queryKey: accountDraftsQuery.queryKey });
+      await queryClient.invalidateQueries({ queryKey: myDraftsQuery.queryKey });
     },
   });
   const close = () => {
