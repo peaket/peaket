@@ -10,4 +10,3 @@ ALTER TABLE appeal_account
 ALTER TABLE appeal_account
   ADD CONSTRAINT appeal_account_source_check CHECK ((source IS NULL) = (source_ref IS NULL) AND (source IS NULL OR source IN ('RESTRICTION_APPROVAL', 'FRAUD_CASE'))) NOT VALID,
   ADD CONSTRAINT appeal_account_result_check CHECK (result IS NULL OR (decided_at IS NOT NULL AND result IN ('LIFTED', 'KEPT', 'ACCEPTED', 'REJECTED'))) NOT VALID;
-CREATE INDEX IF NOT EXISTS appeal_account_unreported_idx ON appeal_account (created_at) WHERE source IS NOT NULL AND reported_at IS NULL;

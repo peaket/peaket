@@ -9,5 +9,3 @@ ALTER TABLE approval_request
 ALTER TABLE approval_request
   ADD CONSTRAINT approval_request_reclaim_notice_state_check CHECK (reclaim_notice_state IS NULL OR reclaim_notice_state IN ('NONE', 'SENDING', 'OPEN', 'CLOSED')) NOT VALID,
   ADD CONSTRAINT approval_request_reclaim_appeal_check CHECK ((reclaim_appeal_id IS NULL) = (reclaim_appeal_submitted_at IS NULL)) NOT VALID;
--- 5분 작업이 아직 끝나지 않은 예고만 훑는다
-CREATE INDEX IF NOT EXISTS approval_request_reclaim_notice_idx ON approval_request (created_at) WHERE reclaim_notice_state IN ('NONE', 'SENDING', 'OPEN');
