@@ -1,5 +1,6 @@
 // 디자인 캔버스 보드 SCR-028-m.dc.html를 옮긴 것(dc2tsx 생성 뒤 손질)
 /* eslint-disable */
+import { OTPInput } from '@peaket/ds/OTPField';
 import { ConnectedSecurity } from './ConnectedSecurity';
 import { Fragment, type FormEvent } from 'react';
 import { Link } from 'react-router';
@@ -201,7 +202,7 @@ export function AuthM({ v, close }: { v: V; close?: () => void }) {
                     <div className="field">
                       <label className="label" id="tp-l" htmlFor="tp-otp">인증 앱의 6자리 코드</label>
                       {' '}
-                      <input className="otp-input is-focus" id="tp-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]*" aria-describedby="tp-h" defaultValue="4819" />
+                      <OTPInput id="tp-otp" showFocus aria-describedby="tp-h" defaultValue="4819" />
                       {' '}
                       <span className="hint" id="tp-h">휴대폰을 쓸 수 없으면 계정을 만들 때 받은 복구 코드로 로그인합니다.</span>
                     </div>
@@ -308,7 +309,7 @@ export function AuthM({ v, close }: { v: V; close?: () => void }) {
                     </div>
                     <div className="field">
                       <label className="label" htmlFor="ex-otp">인증 앱의 6자리 코드</label>
-                      <input className="input" id="ex-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]*" defaultValue="" aria-describedby="ex-otp-h" />
+                      <OTPInput id="ex-otp" aria-describedby="ex-otp-h" />
                       <span className="hint" id="ex-otp-h">휴대폰을 잃을 때 로그인과 인증 앱 코드를 함께 잃지 않도록, 인증 앱은 이 휴대폰이 아닌 다른 기기에 두기를 권합니다.</span>
                     </div>
                     <button className="btn btn-primary btn-lg btn-block" type="submit">다시 로그인하고 돌아가기</button>
@@ -407,7 +408,7 @@ export function AuthM({ v, close }: { v: V; close?: () => void }) {
                         <div className="field">
                           <label className="label" id="iv-otp-l" htmlFor="iv-otp">인증 앱의 6자리 코드</label>
                           {' '}
-                          <input className="otp-input is-focus" id="iv-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]*" aria-describedby="iv-otp-h" defaultValue="" />
+                          <OTPInput id="iv-otp" showFocus aria-describedby="iv-otp-h" />
                           {' '}
                           <span className="hint" id="iv-otp-h">등록한 인증 앱에 보이는 코드로 확인합니다</span>
                         </div>
@@ -514,7 +515,7 @@ export function AuthM({ v, close }: { v: V; close?: () => void }) {
                     <div className="field">
                       <label className="label" id="rf-l" htmlFor="rf-otp1">인증 앱의 6자리 코드</label>
                       {' '}
-                      <input className="otp-input is-focus" id="rf-otp1" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]*" aria-invalid="true" defaultValue="" />
+                      <OTPInput id="rf-otp1" showFocus aria-invalid="true" />
                     </div>
                     <div className="row" style={{ gap: "8px" }}>
                       <button className="btn btn-secondary btn-lg" type="button">이전 단계</button>
@@ -603,13 +604,13 @@ export function AuthM({ v, close }: { v: V; close?: () => void }) {
                       {' '}
                       {v.ulOk ? (
                         <>
-                          <input className="otp-input is-focus" id="ul-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]*" aria-describedby="ul-h" defaultValue="4819" />
+                          <OTPInput id="ul-otp" showFocus aria-describedby="ul-h" defaultValue="4819" />
                         </>
                       ) : null}
                       {' '}
                       {v.ulBad ? (
                         <>
-                          <input className="otp-input is-focus" id="ul-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]*" aria-invalid="true" aria-describedby="ul-e ul-h" defaultValue="207315" />
+                          <OTPInput id="ul-otp" showFocus aria-invalid="true" aria-describedby="ul-e ul-h" defaultValue="207315" />
                           <p className="error-msg" id="ul-e" role="alert">
                             <i className="ic ic-alert-circle" aria-hidden="true" />
                             코드가 맞지 않습니다. 이 링크로 2번 더 시도할 수 있습니다
@@ -989,7 +990,7 @@ export function MeM({ v, close, prefs, me = BOARD_ME }: { v: V; close?: () => vo
             </div>
             <div className="field">
               <label className="label" htmlFor="ra-otp">인증 앱의 6자리 코드</label>
-              <input className="input" id="ra-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} defaultValue="" aria-describedby="ra-otp-h" />
+              <OTPInput id="ra-otp" aria-describedby="ra-otp-h" />
               <span className="hint" id="ra-otp-h">휴대폰을 잃을 때 로그인과 인증 앱 코드를 함께 잃지 않도록, 인증 앱은 이 휴대폰이 아닌 다른 기기에 두기를 권합니다.</span>
             </div>
             <button className="btn btn-primary btn-lg btn-block" type="button">인증하고 비밀번호 바꾸기</button>
@@ -1043,7 +1044,7 @@ export function MeM({ v, close, prefs, me = BOARD_ME }: { v: V; close?: () => vo
             <div className="field">
               <label className="label" id="tr-l" htmlFor="tr-otp">인증 앱의 6자리 코드</label>
               {' '}
-              <input className="otp-input is-focus" id="tr-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]*" defaultValue="" />
+              <OTPInput id="tr-otp" showFocus />
             </div>
             <button className="btn btn-primary btn-lg btn-block" type="button">새 설정으로 등록합니다</button>
             {' '}

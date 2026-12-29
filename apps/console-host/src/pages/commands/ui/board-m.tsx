@@ -2,6 +2,7 @@
 /* eslint-disable */
 import { Fragment, type FormEvent } from 'react';
 import { Link } from 'react-router';
+import { OTPInput } from '@peaket/ds/OTPField';
 import { Overlay } from '@/shared/ui/Overlay';
 
 const prevent = (e: FormEvent) => e.preventDefault();
@@ -1257,7 +1258,7 @@ export function OverlaysM({ v, close }: { v: V; close?: () => void }) {
                 <div className="field">
                   <label className="label" htmlFor="ra-otp">인증 앱 코드 6자리</label>
                   {' '}
-                  <input className="otp-input" id="ra-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]*" defaultValue="48190" aria-describedby="ra-otp-h" />
+                  <OTPInput id="ra-otp" defaultValue="48190" aria-describedby="ra-otp-h" />
                   {' '}
                   <span className="hint" id="ra-otp-h">휴대폰을 잃을 때 로그인과 인증 앱 코드를 함께 잃지 않도록, 인증 앱은 이 휴대폰이 아닌 다른 기기에 두기를 권합니다.</span>
                 </div>

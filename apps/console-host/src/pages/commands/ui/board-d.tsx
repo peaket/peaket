@@ -2,6 +2,7 @@
 /* eslint-disable */
 import { Fragment, type FormEvent } from 'react';
 import { Link } from 'react-router';
+import { OTPInput } from '@peaket/ds/OTPField';
 import { Overlay } from '@/shared/ui/Overlay';
 
 const prevent = (e: FormEvent) => e.preventDefault();
@@ -1260,7 +1261,7 @@ export function MainD({ v, close }: { v: V; close?: () => void }) {
                           <div className="field">
                             <label className="label" htmlFor="ra-otp">인증 앱 코드 6자리</label>
                             {' '}
-                            <input className="otp-input" id="ra-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]*" defaultValue="48190" />
+                            <OTPInput id="ra-otp" defaultValue="48190" />
                           </div>
                           <p className="row t-sm" style={{ gap: "8px", alignItems: "center" }}>
                             <i className="ic ic-key ic-16" aria-hidden="true" />

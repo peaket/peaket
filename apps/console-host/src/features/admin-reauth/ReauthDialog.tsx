@@ -5,6 +5,7 @@
 // 토큰·비밀번호·인증 코드는 저장하지 않고, 창을 닫거나 성공하면 화면 상태에서도 지운다.
 import { useState, type FormEvent } from 'react';
 import { Button } from '@peaket/ds/Button';
+import { OTPInput } from '@peaket/ds/OTPField';
 import { useLayout } from '@/shared/lib/layout';
 import { Overlay } from '@/shared/ui/Overlay';
 import { requestAccountSecurityReauth, requestApprovalReauth, requestReauth, reauthErrorMessage, type ReauthAct } from './api';
@@ -99,13 +100,8 @@ export function ReauthDialog({ open, act = 'APPROVAL', title = '다시 인증해
         </label>
         <label className="field">
           <span className="label">인증 앱의 6자리 코드</span>
-          <input
-            className="input"
-            inputMode="numeric"
-            autoComplete="one-time-code"
+          <OTPInput
             value={code}
-            maxLength={7}
-            placeholder="123456"
             aria-describedby={isPhone ? 'reauth-phone' : undefined}
             onChange={(e) => setCode(e.target.value)}
           />

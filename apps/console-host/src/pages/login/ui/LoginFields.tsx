@@ -1,5 +1,6 @@
 // 로그인 단계마다의 입력 칸. 적은 값은 단계 전환이 지우므로 model/use-login-flow.ts가 갖는다.
 import { useState } from 'react';
+import { OTPInput } from '@peaket/ds/OTPField';
 import type { LoginEntry } from '../model/use-login-flow';
 
 type OnChange = (name: keyof LoginEntry, value: string) => void;
@@ -57,18 +58,22 @@ export function CodeField({ code, required, onChange }: CodeFieldProps) {
   return (
     <div className="field">
       <label className="label" htmlFor="tp-otp">{isRecovery ? '복구 코드' : '인증 앱의 6자리 코드'}</label>
-      <input
-        className={isRecovery ? 'input' : 'otp-input is-focus'}
-        id="tp-otp"
-        type="text"
-        inputMode={isRecovery ? 'text' : 'numeric'}
-        autoComplete={isRecovery ? 'off' : 'one-time-code'}
-        maxLength={32}
-        required={required}
-        aria-describedby="tp-h"
-        value={code}
-        onChange={(e) => onChange('code', e.target.value)}
-      />
+      {isRecovery ? (
+        <input
+          className="input"
+          id="tp-otp"
+          type="text"
+          inputMode="text"
+          autoComplete="off"
+          maxLength={32}
+          required={required}
+          aria-describedby="tp-h"
+          value={code}
+          onChange={(e) => onChange('code', e.target.value)}
+        />
+      ) : (
+        <OTPInput id="tp-otp" required={required} aria-describedby="tp-h" value={code} onChange={(e) => onChange('code', e.target.value)} />
+      )}
       <span className="hint" id="tp-h">
         {isRecovery ? '계정을 만들 때 받은 복구 코드 하나를 적습니다. 코드마다 한 번만 쓸 수 있습니다.' : '휴대폰을 쓸 수 없으면 계정을 만들 때 받은 복구 코드로 로그인합니다.'}
       </span>

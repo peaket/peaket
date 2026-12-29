@@ -1,6 +1,7 @@
 // 내 계정(/me)의 비밀번호 바꾸기, 인증 앱 다시 등록, 새 복구 코드 대화상자(SCR-028, ADR-0602). 비밀 값은 부른 쪽이 주고, 닫으면 함께 사라진다.
 import { useState, type FormEvent } from 'react';
 import { Button } from '@peaket/ds/Button';
+import { OTPInput } from '@peaket/ds/OTPField';
 import { copyText } from '@/shared/lib/clipboard';
 import { Overlay } from '@/shared/ui/Overlay';
 import { confirmFailureOf, confirmTotp } from '../model/account-security';
@@ -82,13 +83,8 @@ export function TotpDialog({ enrollment, onConfirmed, onOver, onClose }: { enrol
           <label className="label" htmlFor="me-totp-code">
             새 인증 앱의 6자리 코드
           </label>
-          <input
-            className="otp-input"
+          <OTPInput
             id="me-totp-code"
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={7}
             value={code}
             readOnly={busy}
             aria-invalid={error ? 'true' : undefined}

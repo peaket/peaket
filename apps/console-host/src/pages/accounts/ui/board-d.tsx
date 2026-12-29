@@ -2,6 +2,7 @@
 /* eslint-disable */
 import { Fragment, type FormEvent } from 'react';
 import { Link } from 'react-router';
+import { OTPInput } from '@peaket/ds/OTPField';
 import { Overlay } from '@/shared/ui/Overlay';
 import { useRo } from '@/features/screen-access';
 
@@ -1125,7 +1126,7 @@ export function OverlaysD({ v, close, go }: { v: V; close?: () => void; go?: (st
             <div className="field">
               <label className="label" id="ra-otp-l" htmlFor="ra-otp">인증 앱 코드 6자리</label>
               {' '}
-              <input className="otp-input is-focus" id="ra-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]*" defaultValue="481" />
+              <OTPInput id="ra-otp" showFocus defaultValue="481" />
             </div>
             <p className="row t-sm" style={{ gap: "8px", alignItems: "center" }}>
               <i className="ic ic-key ic-16" aria-hidden="true" />

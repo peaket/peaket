@@ -10,6 +10,7 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { CaseStatusBadge, type AppealResultValue } from '@peaket/ds/CaseStatusBadge';
+import { OTPInput } from '@peaket/ds/OTPField';
 import { useHost } from '@/features/preview-host';
 import { useRo } from '@/features/screen-access';
 import {
@@ -560,7 +561,7 @@ function Panel({ variant, mode, go }: { variant: FraudVariant; mode: FraudMode; 
                   <label className="label" htmlFor="fa-ra-otp">
                     인증 앱 코드 6자리
                   </label>
-                  <input className="otp-input" id="fa-ra-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]*" />
+                  <OTPInput id="fa-ra-otp" />
                 </div>
                 <div className="dialog-actions">
                   <button onClick={() => setReauth(false)} className="btn btn-outline" type="button">

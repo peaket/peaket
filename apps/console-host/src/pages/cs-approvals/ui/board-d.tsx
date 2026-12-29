@@ -2,6 +2,7 @@
 /* eslint-disable */
 import { Fragment, type FormEvent } from 'react';
 import { Link } from 'react-router';
+import { OTPInput } from '@peaket/ds/OTPField';
 import { Overlay } from '@/shared/ui/Overlay';
 import { useRo } from '@/features/screen-access';
 import { fraudVariant } from '../states';
@@ -893,7 +894,7 @@ export function OverlaysD({ v, close, go }: { v: V; close?: () => void; go?: (st
             <div className="field">
               <label className="label" id="ra-otp-l" htmlFor="ra-otp">인증 앱 코드 6자리</label>
               {' '}
-              <input className="otp-input" id="ra-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]*" aria-describedby="ra-otp-h" defaultValue="" />
+              <OTPInput id="ra-otp" aria-describedby="ra-otp-h" />
               {' '}
               <span className="hint" id="ra-otp-h">인증 앱에 보이는 6자리 숫자입니다.</span>
             </div>

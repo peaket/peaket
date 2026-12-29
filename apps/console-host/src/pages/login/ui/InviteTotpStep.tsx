@@ -1,5 +1,6 @@
 // 초대 수락 2단계: 인증 앱 등록. 설정 키와 QR은 확인 코드가 맞으면 지운다(model/use-invite-steps.ts).
 import type { FormEvent } from 'react';
+import { OTPInput } from '@peaket/ds/OTPField';
 import type { TotpStep } from '../model/use-invite-steps';
 import { FieldError } from './AuthCard';
 import { StepHeading, StepSubmit, type InviteStepProps } from './InviteStepParts';
@@ -38,7 +39,7 @@ export function InviteTotpStep({ step, error, busy }: InviteTotpStepProps) {
         <label className="label" htmlFor="iv-otp">
           인증 앱의 6자리 코드
         </label>
-        <input className="otp-input" id="iv-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={step.code} onChange={(e) => step.setCode(e.target.value)} aria-invalid={error ? 'true' : undefined} aria-describedby={error ? 'iv-e' : undefined} />
+        <OTPInput id="iv-otp" value={step.code} onChange={(e) => step.setCode(e.target.value)} aria-invalid={error ? 'true' : undefined} aria-describedby={error ? 'iv-e' : undefined} />
       </div>
       <FieldError id="iv-e" text={error} />
       <StepSubmit busy={busy || !enrollment}>인증 앱 등록하기</StepSubmit>

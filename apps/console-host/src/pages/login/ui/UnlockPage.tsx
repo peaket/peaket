@@ -1,7 +1,8 @@
 // SCR-028 시간 잠금 해제(/unlock#token=, d5 §7.1 '잠금 해제 화면', openapi createOpsAuthUnlock). 셸 없이 가운데 카드.
 // 토큰은 열자마자 주소에서 지우고 메모리에만 둔다. 풀어도 세션은 생기지 않아 로그인 화면으로 보낸다.
-import { useState, type FormEvent } from 'react';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router';
+import { OTPInput } from '@peaket/ds/OTPField';
 import { ensureConsoleApi } from '@/shared/api';
 import { useDocumentTitle } from '@/shared/lib/title';
 import { useLinkToken } from '../model/link-token';
@@ -47,6 +48,15 @@ export function UnlockPage() {
     }
   };
 
+  const field = {
+    id: 'ul-code',
+    autoFocus: true,
+    value: code,
+    onChange: (e: ChangeEvent<HTMLInputElement>) => setCode(e.target.value),
+    'aria-invalid': error ? ('true' as const) : undefined,
+    'aria-describedby': error ? 'ul-e' : undefined,
+  };
+
   if (view.kind === 'done') {
     return (
       <AuthCard titleId="ul-t">
@@ -82,19 +92,7 @@ export function UnlockPage() {
           <label className="label" htmlFor="ul-code">
             {recovery ? '복구 코드' : '인증 앱의 6자리 코드'}
           </label>
-          <input
-            className={recovery ? 'input' : 'otp-input'}
-            id="ul-code"
-            type="text"
-            inputMode={recovery ? 'text' : 'numeric'}
-            autoComplete={recovery ? 'off' : 'one-time-code'}
-            maxLength={recovery ? 32 : 7}
-            autoFocus
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            aria-invalid={error ? 'true' : undefined}
-            aria-describedby={error ? 'ul-e' : undefined}
-          />
+          {recovery ? <input key="recovery" className="input" type="text" inputMode="text" autoComplete="off" maxLength={32} {...field} /> : <OTPInput key="totp" {...field} />}
           <FieldError id="ul-e" text={error} />
         </div>
         <button
