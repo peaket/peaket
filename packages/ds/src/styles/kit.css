@@ -341,9 +341,8 @@
 :is(.pk.dark, :root[data-seed-color-mode="system"][data-seed-user-color-scheme="dark"] .pk) .otp-input[aria-invalid="true"],:is(.pk.dark, :root[data-seed-color-mode="system"][data-seed-user-color-scheme="dark"] .pk) .otp-input.is-error{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='316' height='56' viewBox='0 0 316 56'%3E%3Cg fill='%2316171b' stroke='%23ff6e60'%3E%3Crect x='0.5' y='.5' width='45' height='55' rx='7.5'/%3E%3Crect x='54.5' y='.5' width='45' height='55' rx='7.5'/%3E%3Crect x='108.5' y='.5' width='45' height='55' rx='7.5'/%3E%3Crect x='162.5' y='.5' width='45' height='55' rx='7.5'/%3E%3Crect x='216.5' y='.5' width='45' height='55' rx='7.5'/%3E%3Crect x='270.5' y='.5' width='45' height='55' rx='7.5'/%3E%3C/g%3E%3C/svg%3E")}
 .otp-input::placeholder{color:var(--text-disabled);letter-spacing:39.6px}
 .otp-slots{position:relative;display:block;width:100%;max-width:376px}
-.otp-slots-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 8px repeat(3,minmax(0,1fr));gap:8px}
+.otp-slots-row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
 .otp-slot{display:grid;place-items:center;height:56px;border:1px solid var(--border-input);border-radius:var(--r-lg);background:var(--surface);color:var(--text);font-family:var(--mono);font-size:24px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums;transition:border-color .15s,box-shadow .15s,background-color .15s}
-.otp-slot:nth-child(4){grid-column:5}
 .otp-slot.is-filled{border-color:var(--text-muted)}
 .otp-slot.is-current{border-color:var(--focus-ring);box-shadow:0 0 0 1px var(--focus-ring),0 0 0 4px color-mix(in srgb,var(--focus-ring) 20%,transparent)}
 .otp-slots.is-error .otp-slot{border-color:var(--danger)}
