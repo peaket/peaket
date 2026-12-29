@@ -14,6 +14,8 @@
 .cs.cs-compact.is-tab{grid-template-rows:auto 1fr}
 .cs-compact .cs-bar{gap:4px 6px;padding:6px 8px 6px 4px;min-height:52px;flex-wrap:wrap}
 .cs-compact:not(.is-tab) .cs-bar>.chip{order:10;max-width:100%}
+/* 휴대폰은 회차 칩을 처음부터 둘째 줄에 둔다. 계정을 읽은 뒤에야 줄이 바뀌면 화면 전체가 밀린다 */
+.cs-compact:not(.is-tab) .cs-bar::after{content:"";order:9;flex:0 0 100%}
 .cs-compact:not(.is-tab) .cs-bar>.badge-primary{order:11}
 .cs-compact:not(.is-tab) .cs-bar>.grow{min-width:8px}
 .cs-compact.is-tab .cs-bar{flex-wrap:wrap;padding:6px 12px 6px 4px}
