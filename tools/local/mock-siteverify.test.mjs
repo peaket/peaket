@@ -27,6 +27,8 @@ for (const [n, name] of [['⑤', 'local'], ['⑥', 'ci']]) {
     assert.partialDeepStrictEqual(await post(url, { secret: 's', response: token }), { success: true, action: 'login', hostname: 'partner.peaket.example' });
     // 관제 콘솔의 흉내 창(토큰 끝 .console, ADR-0590)은 관제의 hostname으로 답한다
     assert.partialDeepStrictEqual(await post(url, { secret: 's', response: `sim.login.${randomUUID()}.console` }), { success: true, action: 'login', hostname: 'console.peaket.example' });
+    // 팬 웹 추가 검증의 흉내 창(action verify)은 팬 웹의 hostname으로 답한다
+    assert.partialDeepStrictEqual(await post(url, { secret: 's', response: `sim.verify.${randomUUID()}` }), { success: true, action: 'verify', hostname: 'www.peaket.example' });
     const again = await post(url, { secret: 's', response: token });
     assert.deepEqual([again.success, again['error-codes']], [false, ['timeout-or-duplicate']]);
   });
@@ -71,4 +73,11 @@ test('AS-19 ⑫ 로컬 dev 스택이 흉내 검증 서버를 띄우고 identity-
   const identity = stack.slice(stack.indexOf('const identity = {'), stack.indexOf('const coreSecret'));
   assert.match(identity, /PEAKET_TURNSTILE_URL: `http:\/\/127\.0\.0\.1:\$\{P\.\w+\}\/[^`]*siteverify`/);
   assert.match(identity, /PEAKET_TURNSTILE_SECRET: '[^']+'/);
+});
+
+test('B-T5 로컬 dev 스택이 trust-svc에도 흉내 검증 서버의 주소와 비밀을 준다(없으면 팬 웹의 사람 확인이 늘 보류다)', () => {
+  const stack = readFileSync(new URL('./dev-stack.mjs', import.meta.url), 'utf8');
+  const trust = stack.slice(stack.indexOf('const trust = {'), stack.indexOf('const realtime = {'));
+  assert.match(trust, /PEAKET_TURNSTILE_URL: `http:\/\/127\.0\.0\.1:\$\{P\.\w+\}\/[^`]*siteverify`/);
+  assert.match(trust, /PEAKET_TURNSTILE_SECRET: '[^']+'/);
 });

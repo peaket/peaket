@@ -1,17 +1,24 @@
 #!/usr/bin/env node
 // 로컬 개발의 사람 확인 흉내 검증 서버(ADR-0519, 계획 FEAT-partner-account-security-2026-12-23 AS-19, docs/security/auth-controls.md §2.3).
-// 개발 서버의 흉내 창이 준 토큰(sim.<action>.<UUID>, apps/partner/src/features/human-check/dev-simulator.ts)에 Cloudflare siteverify의 꼴로 답한다.
+// 개발 서버의 흉내 창이 준 토큰(sim.<action>.<UUID>, apps/partner/src/features/human-check/dev-simulator.ts, apps/web/src/features/human-check/load.ts)에 Cloudflare siteverify의 꼴로 답한다.
 // 진짜처럼 토큰은 한 번만 받고, 답이 늦어 같은 멱등 키로 다시 물으면 같은 답을 준다. local·ci에서만 켜지고 루프백에만 뜬다.
 // 쓰는 법: PEAKET_ENV=local node tools/local/mock-siteverify.mjs <포트>
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
 const PATH = '/turnstile/v0/siteverify';
-/** identity-svc가 로그인마다 요구하는 hostname(PEAKET_TURNSTILE_HOSTNAME_*의 기본값). 관제 흉내 창의 토큰은 끝에 .console이 붙는다 */
+/** 검증하는 서비스가 요구하는 hostname(PEAKET_TURNSTILE_HOSTNAME_*의 기본값). login은 파트너·관제 로그인(identity-svc)이고, 그 밖의 action은 팬 웹(trust-svc)이다 */
+const WEB_HOSTNAME = 'www.peaket.example';
 const PARTNER_HOSTNAME = 'partner.peaket.example';
 const CONSOLE_HOSTNAME = 'console.peaket.example';
 const TOKEN = /^sim\.([a-z_-]{1,32})\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(\.console)?$/;
 const MAX_BODY_BYTES = 16 * 1024;
+
+/** 토큰을 만든 화면의 hostname. 관제 흉내 창의 토큰은 끝에 .console이 붙는다 */
+function hostnameOf(action, isConsole) {
+  if (isConsole) return CONSOLE_HOSTNAME;
+  return action === 'login' ? PARTNER_HOSTNAME : WEB_HOSTNAME;
+}
 
 const refuse = (code) => ({ success: false, 'error-codes': [code] });
 
@@ -25,7 +32,7 @@ function verdictOf(form, usedBy) {
   const key = form.get('idempotency_key');
   if (usedBy.has(token) && (key === null || usedBy.get(token) !== key)) return refuse('timeout-or-duplicate');
   usedBy.set(token, key);
-  return { success: true, 'error-codes': [], challenge_ts: new Date().toISOString(), hostname: isConsole ? CONSOLE_HOSTNAME : PARTNER_HOSTNAME, action };
+  return { success: true, 'error-codes': [], challenge_ts: new Date().toISOString(), hostname: hostnameOf(action, Boolean(isConsole)), action };
 }
 
 async function readForm(req) {

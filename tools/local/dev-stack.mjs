@@ -1003,7 +1003,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
     };
     const trustRules = join(DEV, 'trust-rules.json');
     writeFileSync(trustRules, JSON.stringify(secretsMod.DEMO_TRUST_RULES));
-    // 봇 위험 판정. 사람 확인 비밀을 두지 않아 그 점수만 '검증 보류'이고, 판정 규칙은 데모용 합성 값이다(kind 데모와 같다)
+    // 봇 위험 판정. 판정 규칙은 데모용 합성 값이다(kind 데모와 같다)
     const trust = {
       ...common,
       ...adaptEnv(secret('demo-trust')),
@@ -1013,6 +1013,9 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_GRPC_HOST: '127.0.0.1',
       PEAKET_GRPC_PORT: String(P.trustGrpc),
       PEAKET_TRUST_RULES_FILE: trustRules,
+      // 팬 웹 추가 검증의 사람 확인도 흉내 창의 토큰을 흉내 검증 서버로 확인한다. 비밀이 없으면 늘 '검증 보류'라 제출이 503이다
+      PEAKET_TURNSTILE_URL: `http://127.0.0.1:${P.mockSiteverify}/turnstile/v0/siteverify`,
+      PEAKET_TURNSTILE_SECRET: 'local-simulator',
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
       PEAKET_KAFKA_AUTH: 'plaintext',
     };
