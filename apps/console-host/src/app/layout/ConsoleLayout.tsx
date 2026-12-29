@@ -314,7 +314,7 @@ export function ConsoleLayout() {
           tabs={tabsFor(role, role === 'viewer' ? 0 : (myApprovals ?? 0))}
           currentTabKey={tabKeyFor(location.pathname, location.hash)}
           accountMenu={[
-            { key: 'me', label: '내 계정', icon: 'user', href: '/me' },
+            { key: 'me', label: '내 계정', icon: 'user', href: '/me', isCurrent: location.pathname === '/me' },
             { key: 'shortcuts', label: '단축키 안내', icon: 'help', onSelect: () => setShortcuts(true) },
             { key: 'logout', label: '로그아웃', icon: 'logout', onSelect: logout },
           ]}

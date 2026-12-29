@@ -45,6 +45,8 @@ export interface ConsoleAccountMenuItem {
   label: string;
   icon: string;
   href?: string;
+  /** 지금 보고 있는 화면의 항목인가 */
+  isCurrent?: boolean;
   onSelect?: () => void;
 }
 
@@ -491,6 +493,7 @@ function AccountMenu({
                 role="menuitem"
                 tabIndex={-1}
                 href={m.href}
+                aria-current={m.isCurrent ? 'page' : undefined}
                 onClick={(e) => {
                   setOpen(false);
                   if (onNavigate) {
