@@ -17,7 +17,7 @@ export const paymentOpsDetailsAttemptMax = 3;
 
 export const PaymentOpsDetails = zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
-  "domain": zod.enum(['TICKET', 'GOODS', 'WALKUP']).optional().describe('TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다'),
+  "domain": zod.string().optional().describe('TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다'),
   "targetId": zod.string().optional(),
   "orderId": zod.string().optional(),
   "cancellationId": zod.string().optional(),

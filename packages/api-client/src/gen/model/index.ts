@@ -1404,7 +1404,6 @@ export * from './paymentLedgerCorrectionRequest';
 export * from './paymentLedgerCorrectionRequestDomain';
 export * from './paymentOpsDetails';
 export * from './paymentOpsDetailsAction';
-export * from './paymentOpsDetailsDomain';
 export * from './paymentOpsDetailsPg';
 export * from './paymentOpsPrecheck';
 export * from './paymentOpsPrecheckDomain';

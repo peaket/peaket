@@ -10,7 +10,6 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 import type { PaymentOpsDetailsAction } from './paymentOpsDetailsAction';
-import type { PaymentOpsDetailsDomain } from './paymentOpsDetailsDomain';
 import type { PaymentOpsDetailsPg } from './paymentOpsDetailsPg';
 import type { PaymentOpsPrecheck } from './paymentOpsPrecheck';
 import type { PaymentOpsResult } from './paymentOpsResult';
@@ -21,7 +20,7 @@ import type { PaymentOpsResult } from './paymentOpsResult';
 export interface PaymentOpsDetails {
   action?: PaymentOpsDetailsAction;
   /** TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다 */
-  domain?: PaymentOpsDetailsDomain;
+  domain?: string;
   targetId?: string;
   orderId?: string;
   cancellationId?: string;

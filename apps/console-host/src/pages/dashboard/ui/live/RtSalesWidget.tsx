@@ -4,13 +4,13 @@ import { useState, type CSSProperties } from 'react';
 import { rtSalesViewOf, type RtSalesValue, type SeatRow } from '../../model/rt-sales-value';
 import { LiveFrame } from './frame';
 
-interface SeatRowsProps {
+interface SeatHeatProps {
   /** '구역'이나 '등급' */
   unit: string;
   rows: SeatRow[];
 }
 
-function SeatHeat({ unit, rows }: SeatRowsProps) {
+function SeatHeat({ unit, rows }: SeatHeatProps) {
   return (
     <>
       <div className="row between wrap" style={{ gap: 8 }}>
@@ -32,7 +32,8 @@ function SeatHeat({ unit, rows }: SeatRowsProps) {
   );
 }
 
-function SeatTable({ unit, rows }: SeatRowsProps) {
+type SeatTableProps = SeatHeatProps;
+function SeatTable({ unit, rows }: SeatTableProps) {
   return (
     <div className="table-wrap">
       <table className="table">
