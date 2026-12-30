@@ -167,14 +167,22 @@ export interface EventRefundOutboxMessage {
   readonly payload: Uint8Array;
 }
 
+/** 확정 안내에 함께 싣는 값 */
+export interface ConfirmedNoticeFacts {
+  /** 주문별 배상금(배상 대상 주문만) */
+  readonly compensationByOrder?: ReadonlyMap<string, number>;
+  /** 연기하기 전의 시작 시각(연기에만, 알 때만) */
+  readonly originalStartsAtMs?: number;
+}
+
 /** 환불 완료·실패·연기 안내를 팬 알림 경로(Outbox)로 남기는 포트 */
 export interface EventRefundFanNotifier {
-  /** 회차 취소·연기 확정. 대상 주문마다 한 줄 */
-  confirmed(request: EventCancellationRequest, targets: readonly EventRefundTarget[], nowMs: number): readonly EventRefundOutboxMessage[];
+  /** 회차 취소·연기 확정. 대상 주문마다 한 줄이고, 그 주문의 대상 표를 모두 싣는다 */
+  confirmed(request: EventCancellationRequest, targets: readonly EventRefundTarget[], nowMs: number, facts?: ConfirmedNoticeFacts): readonly EventRefundOutboxMessage[];
   /** 한 장의 환급 완료 */
   refunded(request: EventCancellationRequest, item: EventRefundItem, target: EventRefundTarget | undefined, nowMs: number): EventRefundOutboxMessage;
-  /** 한 장의 환급 실패(CS REFUND_FAILED와 별개로 팬에게도 알린다) */
-  failed(request: EventCancellationRequest, item: EventRefundItem, target: EventRefundTarget | undefined, nowMs: number): EventRefundOutboxMessage;
+  /** 한 장의 환급 실패(CS REFUND_FAILED와 별개로 팬에게도 알린다). 대상에서 사라진 표는 다른 길이 이미 끝냈으므로 알리지 않는다(undefined) */
+  failed(request: EventCancellationRequest, item: EventRefundItem, target: EventRefundTarget | undefined, nowMs: number): EventRefundOutboxMessage | undefined;
 }
 
 /** ticket-svc TicketTransferService.WithdrawTransfersForEvent(F-05-11, R-T25 ③). 실패·시간 초과는 던진다 */

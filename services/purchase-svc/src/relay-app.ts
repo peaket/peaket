@@ -418,7 +418,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
           buckets: eventRefundBuckets,
           ...(eventRefundOnsaleCalendar ? { onsaleCalendar: eventRefundOnsaleCalendar } : {}),
           compensationRefresh: new RefreshCompensationTransfers({
-            store: new DrizzleCompensations(o.serviceDatabase),
+            store: new DrizzleCompensations(o.serviceDatabase, new DrizzleOrderStore(orderStoreOptions)),
             transfer: compensationLookup,
             ...(opsClient ? { cases: new HttpCompensationCaseNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN) } : {}),
             clock,

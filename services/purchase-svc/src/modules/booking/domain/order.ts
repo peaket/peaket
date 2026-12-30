@@ -99,7 +99,10 @@ export type OrderEventType =
   | 'COMPENSATION_PAID'
   | 'EXPIRED'
   | 'ISSUE_DELAYED'
-  | 'REFUND_COMPLETED';
+  | 'REFUND_COMPLETED'
+  | 'CANCELLATION_REQUESTED'
+  | 'CANCELLATION_VOIDED'
+  | 'COMPENSATION_FAILED';
 
 /** firstInStage를 셀 수 있는 도착 상태(관제 퍼널 단계, ADR-0099) */
 export const FIRST_IN_STAGE_STATUSES: ReadonlySet<OrderStatus> = new Set<OrderStatus>(['ACCEPTED', 'APPROVED', 'CONFIRMED']);
@@ -170,6 +173,12 @@ export interface OrderEventMessage {
   postponedTo?: string;
   /** 연기 회차의 환급 신청 창 닫힘(EVENT_POSTPONED에만) */
   refundWindowClosesAt?: string;
+  /** 실패 바로 앞의 상태(FAILED에만) */
+  failedFrom?: OrderStatus;
+  /** 입금 기한. 결제사가 주었을 때만(AWAITING_DEPOSIT·DEPOSIT_REVERSED에만) */
+  depositDueAt?: string;
+  /** 배상금(COMPENSATION_PAID·COMPENSATION_FAILED에만) */
+  compensationAmount?: number;
   seatIds: string[];
   purchaseSessionId?: string;
   journeyId?: string;
@@ -235,6 +244,8 @@ export interface BuildOrderEventInput {
    * 계약 OrderEvent.refundAmount(x-present-when type REFUNDED)에 싣는다. 없으면 칸을 비우고, 계약 판 인코더가 그 사건을 거절한다(F-04-2)
    */
   readonly refundAmount?: number;
+  /** 입금 대기로 가는 전이(T10·T14·T21)에서 입금 기한을 알 때만 준다 */
+  readonly depositDueAtMs?: number;
 }
 
 /**
@@ -252,6 +263,7 @@ export function buildOrderEvent(input: BuildOrderEventInput): OrderEventMessage 
   const { refundAmount } = input;
   if (refundAmount !== undefined && transition.to !== 'REFUNDED') throw new RangeError(`refundAmount 칸은 도착이 REFUNDED인 전이에만 준다: ${transition.id}`);
   if (refundAmount !== undefined && (!Number.isSafeInteger(refundAmount) || refundAmount < 0)) throw new RangeError('refundAmount는 0 이상 정수다');
+  if (input.depositDueAtMs !== undefined && transition.to !== 'AWAITING_DEPOSIT') throw new RangeError(`depositDueAtMs 칸은 입금 대기로 가는 전이에만 준다: ${transition.id}`);
   const type = orderEventType(transition);
   if (type === undefined) return undefined;
   // 칸 차례는 계약(asyncapi OrderEvent)과 같게 둔다(JSON 대역의 바이트가 늘 같은 모양이 되게)
@@ -263,6 +275,8 @@ export function buildOrderEvent(input: BuildOrderEventInput): OrderEventMessage 
     amount: order.amount,
     // 그 전이의 환급액(REFUNDED에만, asyncapi OrderEvent.refundAmount)
     ...(refundAmount !== undefined ? { refundAmount } : {}),
+    ...(type === 'FAILED' && transition.from !== null ? { failedFrom: transition.from } : {}),
+    ...(input.depositDueAtMs !== undefined ? { depositDueAt: new Date(input.depositDueAtMs).toISOString() } : {}),
     seatIds: items.map((i) => i.seatId),
     // CREATED에만 싣는 칸은 값이 있을 때만 넣는다. refMissing은 늘 넣는다(CREATED 밖은 false)
     ...(created?.purchaseSessionId !== undefined ? { purchaseSessionId: created.purchaseSessionId } : {}),
@@ -278,40 +292,51 @@ export function buildOrderEvent(input: BuildOrderEventInput): OrderEventMessage 
   };
 }
 
-export interface BuildRefundCompletedEventInput {
+/** 주문 상태를 바꾸지 않고 알리기만 하는 사건(ADR-0670·0680) */
+export type OrderNotice =
+  /** 표 한 장의 환급이 끝났다. refundAmount는 이 취소 한 건의 금액, refundReason은 order_cancellation.reason */
+  | { readonly type: 'REFUND_COMPLETED'; readonly refundAmount: number; readonly refundReason: string }
+  /** 환급을 마치지 못해 고객센터가 이어받았다. fanNoticeReason은 실패 코드다(문안은 core-svc가 정한다) */
+  | { readonly type: 'REFUND_FAILED'; readonly fanNoticeReason: string }
+  /** 입장 시작 뒤 취소를 접수해 입장 기록을 기다린다 / 그 취소가 무효로 끝났다 */
+  | { readonly type: 'CANCELLATION_REQUESTED' | 'CANCELLATION_VOIDED' }
+  /** 배상금 송금의 결과 */
+  | { readonly type: 'COMPENSATION_PAID' | 'COMPENSATION_FAILED'; readonly compensationAmount: number };
+
+export interface BuildOrderNoticeEventInput {
   readonly order: OrderRow;
-  /** 환급한 표의 주문 항목. 찾지 못하면 좌석 없이 금액만 싣는다 */
+  /** 그 표의 주문 항목. 주문 전체의 일이거나 찾지 못하면 좌석 없이 싣는다 */
   readonly item: OrderItem | undefined;
-  readonly cancellationId: string;
-  /** 이 취소 한 건의 환급액(원, order_cancellation.refund_amount) */
-  readonly refundAmount: number;
-  /** order_cancellation.reason */
-  readonly reason: string;
+  readonly notice: OrderNotice;
+  /** 취소나 배상 ID. 사건 키를 만들어 같은 일이 두 번 세어지지 않는다 */
+  readonly subjectId: string;
   readonly occurredAtMs: number;
 }
 
 /**
- * 표 한 장의 환급이 끝났다는 REFUND_COMPLETED 사건(ADR-0670). 주문 상태와 상관없이 취소마다 한 번 내서, 주문의 일부만 취소한 금액도 남긴다.
- * 사건 키는 취소 ID로 만들어 같은 환급이 두 번 세어지지 않는다.
- * @throws RangeError 환급액이 0 이상 정수가 아님
+ * 상태를 바꾸지 않는 알림 사건. 표 한 장의 환급(REFUND_COMPLETED)은 주문의 일부만 취소한 금액도 남긴다(ADR-0670)
+ * @throws RangeError 금액이 0 이상 정수가 아님
  */
-export function buildRefundCompletedEvent(input: BuildRefundCompletedEventInput): OrderEventMessage {
-  const { order, item, refundAmount } = input;
-  if (!Number.isSafeInteger(refundAmount) || refundAmount < 0) throw new RangeError('refundAmount는 0 이상 정수다');
+export function buildOrderNoticeEvent(input: BuildOrderNoticeEventInput): OrderEventMessage {
+  const { order, item, notice } = input;
+  if (notice.type === 'REFUND_COMPLETED') assertWon(notice.refundAmount, 'refundAmount');
+  if (notice.type === 'COMPENSATION_PAID' || notice.type === 'COMPENSATION_FAILED') assertWon(notice.compensationAmount, 'compensationAmount');
   return {
     eventId: order.eventId,
     orderId: order.id,
     accountId: order.accountId,
-    type: 'REFUND_COMPLETED',
+    ...notice,
     amount: order.amount,
-    refundAmount,
-    refundReason: input.reason,
     seatIds: item ? [item.seatId] : [],
     refMissing: false,
     items: item ? [{ seatId: item.seatId, tierId: item.tierId, sectionId: item.sectionId, price: item.unitPrice }] : [],
     seatAssignment: order.seatAssignment,
     firstInStage: false,
     occurredAt: new Date(input.occurredAtMs).toISOString(),
-    eventKey: uuid8(`OrderEvent:REFUND_COMPLETED:${input.cancellationId}`),
+    eventKey: uuid8(`OrderEvent:${notice.type}:${input.subjectId}`),
   };
+}
+
+function assertWon(amount: number, field: string): void {
+  if (!Number.isSafeInteger(amount) || amount < 0) throw new RangeError(`${field}는 0 이상 정수다`);
 }

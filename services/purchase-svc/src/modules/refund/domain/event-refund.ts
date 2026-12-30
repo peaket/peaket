@@ -80,6 +80,8 @@ export interface EventRefundTarget {
    * 회차 취소가 환급한다(소유자 결정 2026-12-24, transfer-refund §5 '입장 상태와 대상')
    */
   readonly voidedAfterEntry?: boolean;
+  /** 가상계좌로 결제했다. 환급받을 계좌를 받아야 한다 */
+  readonly virtualAccount?: boolean;
 }
 
 /** 미리보기 예상 시간의 결제사 처리 한도 초당 300건 [가정](BAT-420 GAT-110 W) */

@@ -87,6 +87,8 @@ export interface TransitionInput {
   readonly paymentEventSeq?: number;
   /** 도착이 REFUNDED인 전이(T23·T24·T26)에만 준다: 그 전이를 일으킨 취소·예외 환불에서 돌려주는 금액(원). 사건의 refundAmount가 된다(F-04-2) */
   readonly refundAmount?: number;
+  /** 입금 대기로 가는 전이(T10·T14·T21)에서 입금 기한을 알 때만 준다. 사건의 depositDueAt이 된다(ADR-0680) */
+  readonly depositDueAtMs?: number;
   /**
    * 같은 트랜잭션에서 판매 행이 함께 바뀐 좌석(그 주문의 항목이어야 한다). 좌석마다 trade.seats 사건을 주문 사건과 한 문장으로 쓴다(ADR-0645).
    * 주문 사건이 있는 전이에만 준다

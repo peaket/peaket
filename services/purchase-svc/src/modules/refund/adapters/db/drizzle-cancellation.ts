@@ -8,7 +8,7 @@ import type { CancellationOrderView, CancellationReason, CancellationRecord, Can
 import { orderItemRefundKey, REFUND_ACCOUNT_MAX_ATTEMPTS } from '../../domain/cancellation.js';
 import type { ApprovalRefundWrites, ApprovalWriteLost, CancellationClaims, CancellationConfigs, CancellationOrders, CancellationWrites, EntryRecords, RefundAccountWrites, RefundOpsStore, SeatReturnNotices, SeatReturns } from '../../domain/ports.js';
 import { evaluateTicketRefundOp, type RefundOpConfirmResult, type RefundOpRearmResult, type RefundOpWriteResult, type RefundOpsCancellationRow, type RefundOpsCheckQuery, type RefundOpsCheckView } from '../../domain/refund-ops.js';
-import { DrizzleOrderStore, orderCancellation, orderEvent, orderItem, purchaseOrder } from '../../../booking/index.js';
+import { DrizzleOrderStore, type OrderNotice, orderCancellation, orderEvent, orderItem, purchaseOrder } from '../../../booking/index.js';
 import { eventRefundItem } from './schema.js';
 
 /** 같은 트랜잭션의 시도 올리기가 0행일 때 멱등 키 행까지 되돌리는 표지 */
@@ -304,6 +304,8 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
             status = excluded.status`);
       }
       await this.#insertCancellation(tx, order.status, q);
+      // 입장 시작 뒤의 취소는 입장 기록이 모일 때까지 환급을 기다린다. 바로 환급되지 않으므로 접수했다고 알린다(ADR-0680)
+      if (q.status === 'REQUESTED' && q.reason === 'USER') await this.orders.announce(tx, { orderId: q.orderId, ticketId: q.ticketId, subjectId: q.cancellationId, notice: { type: 'CANCELLATION_REQUESTED' }, nowMs: q.nowMs });
       return { status: 'CREATED' } as const;
     });
   }
@@ -520,11 +522,13 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
            where cancellation_id = ${q.cancellationId}::uuid
              and status = 'ACCOUNT_PENDING'`);
       }
+      const announce = (notice: OrderNotice): Promise<void> => this.orders.announce(tx, { orderId: row.orderId, ticketId: row.ticketId, subjectId: q.cancellationId, notice, nowMs: q.nowMs });
+      if (q.status === 'VOIDED') await announce({ type: 'CANCELLATION_VOIDED' });
       if (q.status !== 'REFUNDED') return true;
-      const refund = { orderId: row.orderId, ticketId: row.ticketId, cancellationId: q.cancellationId, refundAmount: row.refundAmount, reason: row.reason, nowMs: q.nowMs };
+      const refundCompleted: OrderNotice = { type: 'REFUND_COMPLETED', refundAmount: row.refundAmount, refundReason: row.reason };
       // 재량 면제 행의 환급 완료는 주문 상태를 옮기지 않는다(티켓을 취소하지 않는다, ADR-0423 결정 8)
       if (row.approvalKind === WAIVER_KIND) {
-        await this.orders.announceRefund(tx, refund);
+        await announce(refundCompleted);
         return true;
       }
       // 모든 항목의 취소가 환급으로 끝났으면 주문을 REFUNDED(T23·T24)로 마무리한다(재량 면제 행은 셈에서 뺀다)
@@ -538,7 +542,7 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
         const applied = await this.orders.transition(tx, { orderId: row.orderId, transition, actor: 'system:cancellation-refund', ...(endsRefunded(transition) ? { refundAmount: row.refundAmount } : {}) });
         if (applied.status !== 'APPLIED') throw new Error(`주문 상태 전이에 실패했다: ${transition} ${applied.reason}`);
       }
-      await this.orders.announceRefund(tx, refund);
+      await announce(refundCompleted);
       return true;
     });
   }
@@ -579,8 +583,9 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
           ...(q.answer === undefined ? {} : { refundAccountAnswer: q.answer.answer }),
         })
         .where(and(eq(orderCancellation.id, q.cancellationId), eq(orderCancellation.status, 'REFUND_PENDING')))
-        .returning({ id: orderCancellation.id });
-      if (updated.length === 0) return false;
+        .returning({ orderId: orderCancellation.orderId, ticketId: orderCancellation.ticketId });
+      const [failed] = updated;
+      if (!failed) return false;
       await tx.execute(sql`
         update event_refund_item
            set status = 'FAILED',
@@ -591,6 +596,7 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
                updated_at = now()
          where cancellation_id = ${q.cancellationId}::uuid
            and status = 'ACCOUNT_PENDING'`);
+      await this.orders.announce(tx, { ...failed, subjectId: q.cancellationId, notice: { type: 'REFUND_FAILED', fanNoticeReason: q.lastError }, nowMs: q.nowMs });
       return true;
     });
   }
@@ -1174,7 +1180,7 @@ export class DrizzleRefundOps implements RefundOpsStore {
           });
           if (applied.status !== 'APPLIED') throw new Error(`주문 상태 전이에 실패했다: ${transition} ${applied.reason}`);
         }
-        await this.orders.announceRefund(tx, { ...row, nowMs: q.nowMs });
+        await this.orders.announce(tx, { orderId: row.orderId, ticketId: row.ticketId, subjectId: row.cancellationId, notice: { type: 'REFUND_COMPLETED', refundAmount: row.refundAmount, refundReason: row.reason }, nowMs: q.nowMs });
         return { status: 'OK', result } as const;
       });
     } catch (e) {

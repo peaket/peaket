@@ -12,7 +12,7 @@ import {
   avroOrderEventCodec,
   buildIssueDelayedEvent,
   buildOrderEvent,
-  buildRefundCompletedEvent,
+  buildOrderNoticeEvent,
   type CreatedExtras,
   ORDER_EVENT_RECORD,
   ORDER_TRANSITIONS,
@@ -139,8 +139,8 @@ describe('A-T26 ① 주문 사건(trade.orders)', () => {
   test('A-T26 ① 표 한 장의 환급이 끝나면 REFUND_COMPLETED가 그 좌석·금액·까닭만 싣는다(주문의 일부만 취소해도 난다, ADR-0670)', () => {
     const c = codec();
     const CANCELLATION = '0190f3a1-7c2e-7a00-8000-0000000000c1';
-    const refund = { order: row(T('T22')), item: items[1]!, cancellationId: CANCELLATION, refundAmount: 49_500, reason: 'USER' as const, occurredAtMs: AT };
-    const v = judged(c.encode(buildRefundCompletedEvent(refund)));
+    const refund = { order: row(T('T22')), item: items[1]!, subjectId: CANCELLATION, notice: { type: 'REFUND_COMPLETED', refundAmount: 49_500, refundReason: 'USER' }, occurredAtMs: AT } as const;
+    const v = judged(c.encode(buildOrderNoticeEvent(refund)));
     expect(v).toMatchObject({
       type: 'REFUND_COMPLETED',
       orderId: ORDER,
@@ -154,8 +154,34 @@ describe('A-T26 ① 주문 사건(trade.orders)', () => {
       eventKey: uuid8Of(`OrderEvent:REFUND_COMPLETED:${CANCELLATION}`),
     });
     // 좌석 줄을 찾지 못해도 돌려준 금액은 남긴다
-    expect(judged(c.encode(buildRefundCompletedEvent({ ...refund, item: undefined })))).toMatchObject({ refundAmount: 49_500, seatIds: [], items: [] });
-    expect(() => buildRefundCompletedEvent({ ...refund, refundAmount: -1 })).toThrow(RangeError);
+    expect(judged(c.encode(buildOrderNoticeEvent({ ...refund, item: undefined })))).toMatchObject({ refundAmount: 49_500, seatIds: [], items: [] });
+    expect(() => buildOrderNoticeEvent({ ...refund, notice: { ...refund.notice, refundAmount: -1 } })).toThrow(RangeError);
+  });
+
+  test('N-T46 ① 취소 접수·무효·환급 실패·배상 송금 결과는 주문 상태를 바꾸지 않는 사건으로 나가고 같은 일은 같은 사건 키다', () => {
+    const c = codec();
+    const SUBJECT = '0190f3a1-7c2e-7a00-8000-0000000000c2';
+    const base = { order: row(T('T22')), item: items[0]!, subjectId: SUBJECT, occurredAtMs: AT };
+    const requested = judged(c.encode(buildOrderNoticeEvent({ ...base, notice: { type: 'CANCELLATION_REQUESTED' } })));
+    expect(requested).toMatchObject({ type: 'CANCELLATION_REQUESTED', accountId: ACCOUNT, seatIds: [SEAT_B], refundAmount: null, eventKey: uuid8Of(`OrderEvent:CANCELLATION_REQUESTED:${SUBJECT}`) });
+    expect(judged(c.encode(buildOrderNoticeEvent({ ...base, notice: { type: 'CANCELLATION_VOIDED' } })))).toMatchObject({ type: 'CANCELLATION_VOIDED', eventKey: uuid8Of(`OrderEvent:CANCELLATION_VOIDED:${SUBJECT}`) });
+    expect(judged(c.encode(buildOrderNoticeEvent({ ...base, notice: { type: 'REFUND_FAILED', fanNoticeReason: 'REJECTED' } })))).toMatchObject({ type: 'REFUND_FAILED', fanNoticeReason: 'REJECTED' });
+    for (const type of ['COMPENSATION_PAID', 'COMPENSATION_FAILED'] as const) {
+      expect(judged(c.encode(buildOrderNoticeEvent({ ...base, item: undefined, notice: { type, compensationAmount: 15_400 } }))), type).toMatchObject({ type, compensationAmount: 15_400, seatIds: [] });
+    }
+    expect(() => buildOrderNoticeEvent({ ...base, notice: { type: 'COMPENSATION_PAID', compensationAmount: 0.5 } })).toThrow(RangeError);
+  });
+
+  test('N-T46 ② 실패 사건은 바로 앞 상태를, 입금 대기 사건은 입금 기한을 싣는다', () => {
+    const c = codec();
+    const DUE = AT + 86_400_000;
+    const event = (id: Parameters<typeof T>[0], extra: { depositDueAtMs?: number } = {}) => judged(c.encode(buildOrderEvent({ order: row(T(id)), items, transition: T(id), seq: 4, occurredAtMs: AT, reachedBefore: false, ...extra })!));
+    expect([event('T11').failedFrom, event('T15').failedFrom, event('T17').failedFrom]).toEqual(['RESERVED', 'UNKNOWN', 'AWAITING_DEPOSIT']);
+    expect(event('T10', { depositDueAtMs: DUE })).toMatchObject({ type: 'AWAITING_DEPOSIT', depositDueAt: DUE, failedFrom: null });
+    expect(event('T21', { depositDueAtMs: DUE })).toMatchObject({ type: 'DEPOSIT_REVERSED', depositDueAt: DUE });
+    // 결제사가 기한을 주지 않은 입금 대기도 나간다
+    expect(event('T10').depositDueAt).toBeNull();
+    expect(() => event('T17', { depositDueAtMs: DUE })).toThrow(RangeError);
   });
 
   test('A-T26 ⑤ 필수 칸을 비운 주문 사건은 코덱이 AvroEncodeError로 던진다(삼키지 않고 JSON으로 내지 않는다)', () => {
@@ -199,8 +225,8 @@ describe('A-T26 ① 회차 환급 팬 알림(trade.orders, ADR-0357 결정 9)', 
     const cancelled = n.confirmed(request(), [target], AT);
     const postponed = n.confirmed(request({ kind: 'POSTPONE', fanNoticeReason: '출연자 건강 문제로 연기합니다', postponedToMs: POSTPONED_TO, refundWindowClosesAtMs: WINDOW_CLOSES }), [target], AT);
     const refunded = n.refunded(request(), item({ status: 'REFUNDED' }), target, AT);
-    const failed = n.failed(request(), item({ lastError: 'PG_TIMEOUT' }), target, AT);
-    const failedNoReason = n.failed(request(), item(), target, AT);
+    const failed = n.failed(request(), item({ lastError: 'PG_TIMEOUT' }), target, AT)!;
+    const failedNoReason = n.failed(request(), item(), target, AT)!;
     const all = [...cancelled, ...postponed, refunded, failed, failedNoReason];
     expect(all).toHaveLength(5);
     const values = all.map((m) => {
@@ -223,6 +249,34 @@ describe('A-T26 ① 회차 환급 팬 알림(trade.orders, ADR-0357 결정 9)', 
     // 같은 요청·티켓·종류의 재시도는 같은 eventKey, 종류가 다르면 다르다
     expect(new Set(values.slice(0, 4).map((v) => v.eventKey)).size).toBe(4);
     expect(values[4]!.eventKey).toBe(values[3]!.eventKey);
+  });
+
+  test('N-T46 ③ 회차 취소 확정은 주문마다 한 줄에 그 주문의 표를 모두 싣고, 환급 마감일·계좌 필요·배상금을 함께 싣는다', () => {
+    const n = new OutboxEventRefundFanNotifier(codec());
+    const second: EventRefundTarget = { ...target, ticketId: '0190f3a1-7c2e-7a00-8000-0000000071c2', seatId: SEAT_B, ticketPrice: 55_000, virtualAccount: true };
+    const other: EventRefundTarget = { ...target, orderId: '0190f3a1-7c2e-7a00-8000-0000000000d2', ticketId: '0190f3a1-7c2e-7a00-8000-0000000071c3', seatId: 'C-1' };
+    // 2026-11-27(금) 저녁 7시(KST)에 확정하면 3영업일째는 12월 2일(수)이다
+    const friday = Date.parse('2026-11-27T10:00:00.000Z');
+    const messages = n.confirmed(request(), [target, other, second], friday, { compensationByOrder: new Map([[ORDER, 15_400]]) });
+    const [mine, theirs] = messages.map((m) => judged(m.payload));
+    expect(messages).toHaveLength(2);
+    expect(mine).toMatchObject({
+      orderId: ORDER,
+      seatIds: [SEAT_A, SEAT_B],
+      items: [{ price: 99_000 }, { price: 55_000 }],
+      refundDueAt: Date.parse('2026-12-02T14:59:59.999Z'),
+      refundAccountRequired: true,
+      compensationAmount: 15_400,
+    });
+    expect(theirs).toMatchObject({ orderId: other.orderId, refundAccountRequired: false, compensationAmount: null });
+    expect(mine!.eventKey).not.toBe(theirs!.eventKey);
+  });
+
+  test('N-T46 ④ 연기는 원래 일시를 싣고 환급 마감일은 싣지 않는다. 대상에서 사라진 표의 실패는 알리지 않는다', () => {
+    const n = new OutboxEventRefundFanNotifier(codec());
+    const [m] = n.confirmed(request({ kind: 'POSTPONE', postponedToMs: POSTPONED_TO, refundWindowClosesAtMs: WINDOW_CLOSES }), [target], AT, { originalStartsAtMs: AT + 5_000 });
+    expect(judged(m!.payload)).toMatchObject({ type: 'EVENT_POSTPONED', originalStartsAt: AT + 5_000, refundDueAt: null });
+    expect(n.failed(request(), item({ lastError: 'target-not-found' }), undefined, AT)).toBeUndefined();
   });
 
   test('A-T26 ⑤ 회차 취소·연기 확정에 fanNoticeReason이 없으면(연기는 새 시각이 없어도) 인코딩 오류로 던진다', () => {

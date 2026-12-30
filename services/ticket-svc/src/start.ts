@@ -24,7 +24,7 @@ import { DrizzleTransferStore } from './modules/ticket/adapters/db/drizzle-trans
 import { EntryTimes } from './modules/ticket/application/entry-times.js';
 import { GrpcMemberCodeDirectory } from './modules/ticket/adapters/identity-member-codes.js';
 import { DrizzleFanTicketReads } from './modules/ticket/adapters/db/drizzle-fan-ticket-reads.js';
-import { AccountMergeCheck, accountMergeCheckHandlers, DrizzleAccountMergeReads, DrizzleWalletReminderCandidateRepository, FanTicketQuery, fanTicketQueryHandlers, ListWalletReminderCandidates } from './modules/ticket/index.js';
+import { AccountMergeCheck, accountMergeCheckHandlers, DrizzleAccountMergeReads, DrizzleOrderTransferReads, DrizzleWalletReminderCandidateRepository, FanTicketQuery, fanTicketQueryHandlers, GetOrderTransfers, ListWalletReminderCandidates } from './modules/ticket/index.js';
 import { JwksFanReauthGate } from './modules/ticket/adapters/jwks-fan-reauth-gate.js';
 import { Transfers, type TransferReauthGate } from './modules/ticket/application/transfers.js';
 import { TransferWithdrawal } from './modules/ticket/application/account-withdrawal.js';
@@ -527,6 +527,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         ...(internalGrpcToken ? { internalGrpcToken } : {}),
         ticket,
         walletReminderCandidates,
+        orderTransfers: new GetOrderTransfers(new DrizzleOrderTransferReads(database)),
         scannerStore,
         scannerDevices: service.app.get(ScannerDevices),
         transfers,
@@ -838,6 +839,7 @@ function ticketGrpcServices(d: {
   internalGrpcToken?: string;
   ticket: TicketService;
   walletReminderCandidates: ListWalletReminderCandidates;
+  orderTransfers: GetOrderTransfers;
   scannerStore: DrizzleScannerDeviceStore;
   scannerDevices: ScannerDevices;
   transfers: Transfers;
@@ -847,12 +849,12 @@ function ticketGrpcServices(d: {
   partnerGate: PartnerGate;
   accountMergeCheck: AccountMergeCheck;
 }): GrpcServiceBinding[] {
-  const { database, logger, internalGrpcToken, ticket, walletReminderCandidates, scannerStore, scannerDevices, transfers, transferWithdrawal, fanTickets, gateStore, partnerGate, accountMergeCheck } = d;
+  const { database, logger, internalGrpcToken, ticket, walletReminderCandidates, orderTransfers, scannerStore, scannerDevices, transfers, transferWithdrawal, fanTickets, gateStore, partnerGate, accountMergeCheck } = d;
   return [
     {
       definition: ticketPackage().TicketService.service,
       handlers: ticketServiceHandlers(
-        { ticket, walletReminderCandidates, nowMs: () => systemClock.now() },
+        { ticket, walletReminderCandidates, orderTransfers, nowMs: () => systemClock.now() },
         (method, err, orderId) => {
           logger.error({ method, ...(orderId ? { orderId } : {}), err }, 'TicketService 처리 실패');
         },

@@ -9,13 +9,14 @@ import { sql } from 'drizzle-orm';
 import {
   ACTOR_PATTERN,
   buildOrderEvent,
-  buildRefundCompletedEvent,
+  buildOrderNoticeEvent,
   FIRST_IN_STAGE_STATUSES,
   ORDER_HISTORY_BATCH,
   orderEventType,
   PAYMENT_RESULT_TRANSITIONS,
   transitionById,
   type OrderItem,
+  type OrderNotice,
   type OrderRow,
   type OrderStatus,
   type OrderTransition,
@@ -292,7 +293,7 @@ export class DrizzleOrderStore {
     if (orderEventType(t) === undefined) return { status: 'APPLIED', seq, order };
     const reachedBefore = FIRST_IN_STAGE_STATUSES.has(t.to) ? await reachedBeforeOf(tx, order.id, t.to, seq) : false;
     const items = await itemsOf(tx, order.id);
-    const message = buildOrderEvent({ order, items, transition: t, seq, occurredAtMs: now, reachedBefore, ...(input.refundAmount !== undefined ? { refundAmount: input.refundAmount } : {}) });
+    const message = buildOrderEvent({ order, items, transition: t, seq, occurredAtMs: now, reachedBefore, ...(input.refundAmount !== undefined ? { refundAmount: input.refundAmount } : {}), ...(input.depositDueAtMs !== undefined ? { depositDueAtMs: input.depositDueAtMs } : {}) });
     if (!message) throw new Error(`사건 종류가 있는 전이인데 사건이 없다: ${t.id}`);
     // ③ 마지막 문장: 함께 바뀐 좌석의 판매 사건과 주문 사건을 한 번에 넣는다
     const seatMessages = this.#seatSaleMessages(input.seatSale, order.eventId, items, now);
@@ -300,12 +301,12 @@ export class DrizzleOrderStore {
     return { status: 'APPLIED', seq, order, outboxId: outboxIds.at(-1)! };
   }
 
-  /** 표 한 장의 환급이 끝났음을 알린다(REFUND_COMPLETED). 취소 행을 REFUNDED로 바꾼 트랜잭션의 마지막에 한 번 부른다 */
-  async announceRefund(tx: DbTransaction, refund: { orderId: string; ticketId: string; cancellationId: string; refundAmount: number; reason: string; nowMs: number }): Promise<void> {
-    const found = await tx.execute(sql`select ${ORDER_COLUMNS} from purchase_order where id = ${refund.orderId}::uuid`);
+  /** 주문 상태를 바꾸지 않는 일(취소·환급·배상의 진행)을 알린다. 그 일을 적은 트랜잭션의 마지막에 한 번 부른다 */
+  async announce(tx: DbTransaction, i: { readonly orderId: string; readonly ticketId?: string; readonly subjectId: string; readonly notice: OrderNotice; readonly nowMs: number }): Promise<void> {
+    const found = await tx.execute(sql`select ${ORDER_COLUMNS} from purchase_order where id = ${i.orderId}::uuid`);
     const order = orderRowOf(found.rows[0] as OrderDbRow);
-    const [item] = await itemsOf(tx, refund.orderId, refund.ticketId);
-    const message = buildRefundCompletedEvent({ order, item, cancellationId: refund.cancellationId, refundAmount: refund.refundAmount, reason: refund.reason, occurredAtMs: refund.nowMs });
+    const [item] = i.ticketId === undefined ? [] : await itemsOf(tx, i.orderId, i.ticketId);
+    const message = buildOrderNoticeEvent({ order, item, notice: i.notice, subjectId: i.subjectId, occurredAtMs: i.nowMs });
     await writeOutbox(tx, this.o.clock, [{ topic: TRADE_ORDERS_TOPIC, key: order.eventId, payload: this.codec.encode(message) }]);
   }
 

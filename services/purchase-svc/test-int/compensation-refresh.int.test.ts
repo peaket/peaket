@@ -6,10 +6,11 @@
 // 진짜 DrizzleCompensations의 조건부 갱신을 이 통합 시험이 본다(계획 §7 '인터페이스 빈칸'). payment-svc 송금 조회·ops CS는 포트 대역이다.
 // 기준 트리: application/refresh-compensation-transfers.ts가 없어 가져오기부터 실패한다.
 import { randomUUID } from 'node:crypto';
-import { createDatabase, fakeClock, type Database } from '@peaket/platform';
+import { createDatabase, ensureOutboxPartitions, fakeClock, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { migratePurchase } from '../scripts/migrate.mjs';
 import { compensationCaseEventKey, DrizzleCompensations, RequestCompensationAccount } from '../src/modules/refund/index.js';
+import { DrizzleOrderStore } from '../src/modules/booking/index.js';
 import { RefreshCompensationTransfers } from '../src/modules/refund/application/refresh-compensation-transfers.js';
 import { CompensationNotAccountPending } from '../src/modules/refund/domain/compensation.js';
 import type { CompensationCaseNotice } from '../src/modules/refund/domain/ports.js';
@@ -51,6 +52,7 @@ class RecordingCases implements CompensationCaseNotice {
 let pgc: PostgresContainer | undefined;
 let db1: Database;
 let db2: Database;
+let admin: Database;
 const clock = fakeClock({ now: NOW });
 
 beforeAll(async () => {
@@ -58,10 +60,12 @@ beforeAll(async () => {
   await migratePurchase(pgc.url);
   db1 = createDatabase({ url: pgc.url, profile: 'general', max: 4, applicationName: 'compensation-refresh-it-1' });
   db2 = createDatabase({ url: pgc.url, profile: 'general', max: 4, applicationName: 'compensation-refresh-it-2' });
+  admin = createDatabase({ url: pgc.url, profile: 'general', max: 2, applicationName: 'compensation-refresh-it-admin' });
+  await ensureOutboxPartitions(admin, clock);
 }, 180_000);
 
 afterAll(async () => {
-  await Promise.allSettled([db1?.close(), db2?.close()]);
+  await Promise.allSettled([db1?.close(), db2?.close(), admin?.close()]);
   pgc?.stop();
 });
 
@@ -107,7 +111,14 @@ async function seed(o: { status: 'REQUESTED' | 'ACCOUNT_PENDING'; transferId?: s
 const row = async (id: string) =>
   (await db1.pool.query<{ status: string; transfer_id: string | null; receivable_id: string | null; account_last4: string | null }>('select status, transfer_id, receivable_id, account_last4 from compensation where id = $1', [id])).rows[0]!;
 
-const refresher = (database: Database, transfer: TransferDouble, cases: RecordingCases) => new RefreshCompensationTransfers({ store: new DrizzleCompensations(database), transfer, cases, clock });
+/** 그 주문으로 나간 배상 알림 사건(시험 조립의 값은 JSON이다) */
+const noticesOf = async (orderId: string) =>
+  (await admin.pool.query<{ payload: Buffer }>(`select payload from outbox where topic = 'trade.orders' order by id`)).rows
+    .map((r) => JSON.parse(r.payload.toString('utf8')) as { orderId: string; type: string; accountId: string; compensationAmount: number })
+    .filter((e) => e.orderId === orderId)
+    .map(({ type, accountId, compensationAmount }) => ({ type, accountId, compensationAmount }));
+
+const refresher = (database: Database, transfer: TransferDouble, cases: RecordingCases) => new RefreshCompensationTransfers({ store: new DrizzleCompensations(database, new DrizzleOrderStore({ clock })), transfer, cases, clock });
 
 describe('R-T47 ③ 배상 송금 결과 확정(purchase) [실제 PostgreSQL]', () => {
   test('R-T47 ③ REQUESTED → 조회 PAID면 PAID·receivable_id를 저장하고, 다시 돌려도 쓰기·조회가 늘지 않는다', async () => {
@@ -120,6 +131,8 @@ describe('R-T47 ③ 배상 송금 결과 확정(purchase) [실제 PostgreSQL]', 
     expect(await row(c.id)).toEqual({ status: 'PAID', transfer_id: 'tr-f078-1', receivable_id: receivableId, account_last4: '4321' });
     expect(cases.opened).toEqual([]);
     await expect(refresher(db1, transfer, cases).run()).resolves.toEqual({ paid: 0, failed: 0, pending: 0 });
+    // N-T46 ⑤ 결과를 쓴 트랜잭션이 팬 알림 사건을 한 번만 낸다
+    expect(await noticesOf(c.orderId)).toEqual([{ type: 'COMPENSATION_PAID', accountId: c.accountId, compensationAmount: 4_750 }]);
     expect(transfer.gets).toEqual(['tr-f078-1']);
   });
 
@@ -131,6 +144,7 @@ describe('R-T47 ③ 배상 송금 결과 확정(purchase) [실제 PostgreSQL]', 
     await expect(refresher(db1, transfer, cases).run()).resolves.toEqual({ paid: 0, failed: 1, pending: 0 });
     expect(await row(c.id)).toMatchObject({ status: 'FAILED', receivable_id: null });
     expect(cases.opened).toEqual([{ compensationId: c.id, orderId: c.orderId, nowMs: NOW }]);
+    expect(await noticesOf(c.orderId)).toEqual([{ type: 'COMPENSATION_FAILED', accountId: c.accountId, compensationAmount: 4_750 }]);
     // 같은 배상의 CS 건은 계좌 입력 실패와 같은 사건 키(compensation:{id})라 ops가 한 건으로 모은다(TR-14 (라): 계좌 입력 실패 건의 키와 대조)
     const entryFailCases = new RecordingCases();
     const failing = new TransferDouble();

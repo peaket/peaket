@@ -30,7 +30,7 @@ import type { Clock, Database, DbTransaction } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { ACTOR_PATTERN, transitionById, type OrderStatus } from '../../domain/order.js';
 import { PAYMENT_PULL_AFTER_DEPOSIT_MS, PAYMENT_PULL_AFTER_UNKNOWN_MS } from '../../domain/payment-pull.js';
-import { PAYMENT_FAILURE_CATEGORIES } from '../../domain/payment-result.js';
+import { DEPOSIT_PENDING_GRACE_MS, PAYMENT_FAILURE_CATEGORIES } from '../../domain/payment-result.js';
 import type {
   PaymentApproveInput,
   PaymentFailInput,
@@ -80,6 +80,9 @@ const FAIL_TRANSITIONS: ReadonlySet<string> = new Set(['T11', 'T15', 'T17']);
 const MARK_TRANSITIONS: ReadonlySet<string> = new Set(['T10', 'T12', 'T14']);
 const REVERSE_TRANSITIONS: ReadonlySet<string> = new Set(['T21']);
 const FAILURE_CATEGORIES: ReadonlySet<string> = new Set(PAYMENT_FAILURE_CATEGORIES);
+
+/** 판매 행을 잡아 두는 끝(입금 기한 + 여유)에서 입금 기한을 되돌린다. 사건에 싣는다(ADR-0680) */
+const depositDueOf = (pendingUntilMs: number | undefined): { depositDueAtMs?: number } => (pendingUntilMs === undefined ? {} : { depositDueAtMs: pendingUntilMs - DEPOSIT_PENDING_GRACE_MS });
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
@@ -328,7 +331,7 @@ export class DrizzlePaymentResults implements PaymentResultReads, PaymentResultW
       // 입금 대기면 판매 행에 입금 기한 + 10분 [가정]을 쓴다(사건에 기한이 없으면 칸 없이 온다, BUILD_ORDER HOT-151)
       if (input.depositPending) await this.o.sales.setPendingUntilIn(tx, { eventId: input.depositPending.eventId, orderId: input.orderId, seatIds: input.depositPending.seatIds, pendingUntilMs: input.depositPending.pendingUntilMs });
       // T10·T14(AWAITING_DEPOSIT 사건)·T12(사건 없이 이력만)
-      const t = await this.o.store.transition(tx, { orderId: input.orderId, transition: input.transition, actor: input.actor, paymentEventSeq: input.paymentEventSeq });
+      const t = await this.o.store.transition(tx, { orderId: input.orderId, transition: input.transition, actor: input.actor, paymentEventSeq: input.paymentEventSeq, ...depositDueOf(input.depositPending?.pendingUntilMs) });
       if (t.status !== 'APPLIED') throw new PaymentResultRollback(staleOf(t));
       return { status: 'APPLIED' } as const;
     });
@@ -364,6 +367,7 @@ export class DrizzlePaymentResults implements PaymentResultReads, PaymentResultW
         actor: input.actor,
         paymentEventSeq: input.paymentEventSeq,
         seatSale: { type: 'PENDING', seatIds: input.seatIds },
+        ...depositDueOf(input.pendingUntilMs),
       });
       if (t.status !== 'APPLIED') throw new PaymentResultRollback(staleOf(t));
       return { status: 'APPLIED' } as const;

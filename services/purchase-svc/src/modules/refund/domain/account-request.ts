@@ -36,6 +36,13 @@ const nextBusinessDay = (key: string, calendar: AccountNoticeCalendar): string =
   throw new RangeError('다음 영업일을 찾지 못했습니다');
 };
 
+/** 확정한 날부터 3영업일째가 끝나는 때(KST). 회차 취소의 환급을 마치는 기한이다(전자상거래법 §15②, docs/design/d5 §9.3) */
+export function eventRefundDueAtMs(confirmedAtMs: number, calendar: AccountNoticeCalendar): number {
+  let key = seoulDateKey(confirmedAtMs);
+  for (let i = 0; i < 3; i++) key = nextBusinessDay(key, calendar);
+  return dayStartMs(key) + DAY_MS - 1;
+}
+
 /**
  * 계좌 요청을 보낼 시각. sentCount는 지금까지 보낸 횟수다.
  * 0: 계좌 대기가 된 즉시, 1: 다음 영업일 10:00, 2: 그다음 영업일 10:00, 3+: 2번째 + 7일 × (n−2).

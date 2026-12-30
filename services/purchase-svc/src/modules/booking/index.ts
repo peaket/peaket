@@ -606,7 +606,8 @@ export { BOOKING_NO_MAX, BOOKING_NO_PATTERN, formatBookingNo, isBookingNo, kstDa
 export {
   ACTOR_PATTERN,
   buildOrderEvent,
-  buildRefundCompletedEvent,
+  buildOrderNoticeEvent,
+  type OrderNotice,
   FIRST_IN_STAGE_STATUSES,
   ORDER_HISTORY_BATCH,
   ORDER_STATUSES,

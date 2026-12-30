@@ -502,7 +502,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       paymentMethods: refundPayments,
       // BAT-425: 지연 환급 계좌 다시 받기·배상 목록·계좌 입력(ADR-0316·0317). 송금 기록은 purchase compensation 표에 남긴다
       refundAccountWrites: cancellationWrites,
-      compensationStore: new DrizzleCompensations(database),
+      compensationStore: new DrizzleCompensations(database, new DrizzleOrderStore(orderStoreOptions)),
       compensationTransfer: compensationTransfers,
       ...(refundOpsClient ? { compensationNotice: new HttpCompensationCaseNotice(refundOpsClient, env.PEAKET_INTERNAL_TOKEN) } : {}),
       refundAccountSignals: { inc: (result) => refundSignals.refundAccount(result) },
@@ -589,7 +589,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       ...(opsClient ? { csOutbox: new DrizzleCsCaseOutbox(database) } : {}),
       csCaseOpenFailures: csCaseSignals,
       attempts: new DrizzleEventRefundAttempts(database),
-      fanNotifier: new OutboxEventRefundFanNotifier(orderCodec),
+      fanNotifier: new OutboxEventRefundFanNotifier(orderCodec, refund.calendar),
       // 회차 취소 요청 중 보류 취소의 환급 미룸(gRPC SetEventRefundHold)과 확정 때 남는 공제 차액 CS 건(BAT-420 몫 D, OPEN[45])
       holds: new DrizzleEventRefundHolds(database),
       gaps: new DrizzleDeductionGapCancellations(database),

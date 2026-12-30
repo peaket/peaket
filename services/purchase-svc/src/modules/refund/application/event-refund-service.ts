@@ -34,7 +34,7 @@ import {
   type RefundPauseReason,
 } from '../domain/event-refund.js';
 import { CsCaseReopenTick } from './cs-case-reopen.js';
-import { compensationRowsOf } from '../domain/compensation.js';
+import { type CompensationRow, compensationRowsOf } from '../domain/compensation.js';
 import {
   EVENT_REFUND_CLAIM_EXTEND_BELOW_MS,
   type EventRefundApplyInput,
@@ -103,6 +103,9 @@ const PAUSE_REMINDER_MS = 3_600_000;
 const RECENT_CALLS_MS = 300_000;
 
 /** 끝난 요청(COMPLETED·REJECTED)은 진행률을 다시 쓰지 않는다 */
+/** 확정 안내에 싣는 주문별 배상금 */
+const compensationByOrder = (rows: readonly CompensationRow[]): ReadonlyMap<string, number> => new Map(rows.map((r) => [r.orderId, r.amount]));
+
 const ended = (request: EventCancellationRequest): boolean => request.status === 'COMPLETED' || request.status === 'REJECTED';
 
 /** 잡은 주문의 잡기 값과 그 작업자가 아는 기한(늘리면 바뀐다, W9-fix1 N3) */
@@ -304,7 +307,10 @@ export class EventRefundService {
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
     };
-    const confirmed = this.o.fanNotifier?.confirmed(request, targets, nowMs) ?? [];
+    const confirmed = this.o.fanNotifier?.confirmed(request, targets, nowMs, {
+      compensationByOrder: compensationByOrder(compensationRows),
+      ...(kind === 'POSTPONE' ? await this.#originalStart(i.eventId, window?.postponedToMs) : {}),
+    }) ?? [];
     // 처음 만들 때만(다시 부르기는 위에서 돌아갔다) 남는 공제 차액 대상을 찾아 요청 행과 같은 트랜잭션에서 표시한다(BAT-420 몫 D, R-T38 ④, 웨이브 끝 리뷰 C2·S1)
     const gapRows = kind === 'CANCEL' ? await this.#findDeductionGaps(request) : [];
     const created = await this.#createRequest(request, items, confirmed, {
@@ -324,6 +330,12 @@ export class EventRefundService {
     // 연기는 보류 열기만, 취소는 처리 뒤 COMPLETED면 완료도 같은 자리에서 알린다
     await this.#settlementNotice(await this.get(i.requestId));
     return this.get(i.requestId);
+  }
+
+  /** 연기하기 전의 시작 시각(안내에만 쓴다). 읽지 못하거나 이미 새 일정이면 싣지 않는다 */
+  async #originalStart(eventId: string, postponedToMs: number | undefined): Promise<{ originalStartsAtMs?: number }> {
+    const startsAtMs = (await this.o.configs?.config(eventId).catch(() => undefined))?.eventStartsAtMs;
+    return startsAtMs === undefined || startsAtMs === postponedToMs ? {} : { originalStartsAtMs: startsAtMs };
   }
 
   /** 연기 확정: ticket-svc의 진행 중 양도 요청을 철회한다(포트가 없는 조립은 하지 않는다). @throws EventRefundError UNAVAILABLE */
@@ -766,12 +778,12 @@ export class EventRefundService {
     const nowMs = this.o.nowMs();
     const knownOrders = new Set(existing.map((i) => i.orderId));
     const newOrderTargets = fresh.filter((t) => !knownOrders.has(t.orderId));
-    const outbox = newOrderTargets.length > 0 ? (this.o.fanNotifier?.confirmed(request, newOrderTargets, nowMs) ?? []) : [];
     // 확정 뒤에 결제가 끝난 새 주문의 배상 행(F-07-8 RV-18, R-T46 ④): 확정 때와 같은 함수로 주문마다 한 행을 항목과 같은 트랜잭션에. 불가항력·0원 주문은 0행이고 아는 주문은 고치지 않는다
     const compensations =
       request.fault !== undefined && newOrderTargets.length > 0
         ? compensationRowsOf({ requestId: request.requestId, eventId: request.eventId, fault: request.fault, targets: newOrderTargets, nowMs, idOf: () => randomUUID() })
         : [];
+    const outbox = newOrderTargets.length > 0 ? (this.o.fanNotifier?.confirmed(request, newOrderTargets, nowMs, { compensationByOrder: compensationByOrder(compensations) }) ?? []) : [];
     await this.o.items.addItems(
       request.requestId,
       fresh.map((t) => itemOf(request.requestId, t, 'CANCEL', nowMs)),
@@ -1111,15 +1123,10 @@ export class EventRefundService {
       ...(error !== undefined ? { lastError: error } : {}),
       nextAttemptAtMs: undefined,
     };
-    const outbox: EventRefundOutboxMessage[] =
-      status === 'REFUNDED' && this.o.fanNotifier
-        ? [this.o.fanNotifier.refunded(request, next, target, this.o.nowMs())]
-        : status === 'FAILED' && this.o.fanNotifier
-          ? [this.o.fanNotifier.failed(request, next, target, this.o.nowMs())]
-          : [];
+    const notice = this.#finishNotice(request, next, target);
     const failureCase = status === 'FAILED' && (o.failureNotice ?? true);
     const written = await this.#write(request, next, o.claimToken, {
-      outbox,
+      outbox: notice ? [notice] : [],
       ...(status === 'FAILED' ? { cancellationFailure: { lastError: error ?? 'failed' } } : {}),
       ...(o.deductionGap ? { deductionGap: o.deductionGap } : {}),
       ...(failureCase ? { failureCase: true as const } : {}),
@@ -1131,6 +1138,13 @@ export class EventRefundService {
     }
     if (failureCase) await this.#openFailureNow(request, next);
     return true;
+  }
+
+  /** 항목이 환급이나 실패로 끝났을 때 팬에게 알릴 사건 */
+  #finishNotice(request: EventCancellationRequest, item: EventRefundItem, target: EventRefundTarget | undefined): EventRefundOutboxMessage | undefined {
+    if (item.status === 'REFUNDED') return this.o.fanNotifier?.refunded(request, item, target, this.o.nowMs());
+    if (item.status === 'FAILED') return this.o.fanNotifier?.failed(request, item, target, this.o.nowMs());
+    return undefined;
   }
 
   /**

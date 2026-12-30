@@ -20,6 +20,7 @@ interface Row {
   pg: string | null;
   pending_cancellation_id: string | null;
   voided_after_entry: boolean;
+  virtual_account: boolean;
 }
 
 @Injectable()
@@ -44,7 +45,9 @@ export class DrizzleEventRefundTargets implements EventRefundTargets {
                where c.order_id = o.id and c.ticket_id = i.ticket_id and c.status = 'REQUESTED' limit 1) as pending_cancellation_id,
              -- 입장 기록이 적힌 보류 취소는 결제사로 보내지 않는다. 무효가 된 행이 모두 그런 것일 때만 돈이 나가지 않았다고 본다
              coalesce((select bool_and(c.entry_recorded_at is not null and c.event_cancellation_request_id is null) from order_cancellation c
-               where c.order_id = o.id and c.ticket_id = i.ticket_id and c.status = 'VOIDED'), false) as voided_after_entry
+               where c.order_id = o.id and c.ticket_id = i.ticket_id and c.status = 'VOIDED'), false) as voided_after_entry,
+             -- 입금을 기다린 적이 있으면 가상계좌로 결제한 주문이다. 환급받을 계좌가 필요하다
+             exists (select 1 from order_event e where e.order_id = o.id and e.to_status = 'AWAITING_DEPOSIT') as virtual_account
         from purchase_order o
         join order_item i on i.order_id = o.id
        where o.event_id = ${eventId}::uuid
@@ -71,6 +74,7 @@ export class DrizzleEventRefundTargets implements EventRefundTargets {
       pg: (row.pg ?? 'SIMULATOR') as RefundPgProvider,
       ...(row.pending_cancellation_id !== null ? { pendingCancellationId: row.pending_cancellation_id } : {}),
       ...(row.voided_after_entry ? { voidedAfterEntry: true } : {}),
+      ...(row.virtual_account ? { virtualAccount: true } : {}),
     }));
   }
 }

@@ -2,8 +2,9 @@
 // 목록·상세는 그 주문의 결제자(purchase_order.account_id)가 같은 건만 준다. 같은 목록에서 남의 건과 없는 건은 둘 다 없다(404).
 // 계좌는 끝 4자리만 저장하고(계좌번호 원문은 받지 않는다, POL-014), 송금 결과는 ACCOUNT_PENDING일 때만 쓴다.
 import { Inject, Injectable } from '@nestjs/common';
-import { DATABASE, type Database } from '@peaket/platform';
+import { DATABASE, type Database, type DbTransaction } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
+import type { DrizzleOrderStore } from '../../../booking/index.js';
 import type { CompensationPage, CompensationRecord, CompensationStatus, CompensationView } from '../../domain/compensation.js';
 import type { CompensationRefreshStore, CompensationStore } from '../../domain/ports.js';
 
@@ -74,7 +75,11 @@ const viewOf = (r: Row): CompensationView => ({
 
 @Injectable()
 export class DrizzleCompensations implements CompensationStore, CompensationRefreshStore {
-  constructor(@Inject(DATABASE) private readonly database: Database) {}
+  constructor(
+    @Inject(DATABASE) private readonly database: Database,
+    /** 송금 결과를 같은 트랜잭션에서 팬에게 알리는 길(trade.orders). 없으면 알리지 않는다 */
+    private readonly orders?: Pick<DrizzleOrderStore, 'announce'>,
+  ) {}
 
   async list(accountId: string, q: { readonly cursor?: string; readonly limit?: number } = {}): Promise<CompensationPage> {
     if (!UUID.test(accountId)) return { items: [], nextCursor: null };
@@ -114,7 +119,8 @@ export class DrizzleCompensations implements CompensationStore, CompensationRefr
     readonly failureReason?: string;
     readonly nowMs: number;
   }): Promise<CompensationRecord | undefined> {
-    const updated = await this.database.db.execute(sql`
+    const saved = await this.database.transaction(async (tx) => {
+      const updated = await tx.execute(sql`
       update compensation
          set status = ${q.status},
              account_last4 = ${q.accountLast4},
@@ -124,7 +130,12 @@ export class DrizzleCompensations implements CompensationStore, CompensationRefr
              updated_at = ${new Date(q.nowMs)}::timestamptz
        where id = ${q.compensationId}::uuid and status = 'ACCOUNT_PENDING'
        returning *`);
-    const row = (updated.rows[0] as unknown as Row | undefined) ?? (await this.database.db.execute(sql`select * from compensation where id = ${q.compensationId}::uuid`)).rows[0];
+      const row = updated.rows[0] as unknown as Row | undefined;
+      // 바로 실패한 송금은 화면이 그 자리에서 알리므로 끝난 송금만 알린다
+      if (row && q.status === 'PAID') await this.#announce(tx, row, 'COMPENSATION_PAID', q.nowMs);
+      return row;
+    });
+    const row = saved ?? (await this.database.db.execute(sql`select * from compensation where id = ${q.compensationId}::uuid`)).rows[0];
     return row === undefined ? undefined : recordOf(row as unknown as Row);
   }
 
@@ -140,15 +151,24 @@ export class DrizzleCompensations implements CompensationStore, CompensationRefr
 
   /** REQUESTED 행만 PAID·FAILED로 쓴다(조건부 갱신). 겹친 두 바퀴·늦게 온 계좌 입력 답은 한 쪽만 쓴다 */
   async settleRequested(compensationId: string, q: { readonly status: 'PAID' | 'FAILED'; readonly receivableId?: string; readonly failureReason?: string; readonly nowMs: number }): Promise<boolean> {
-    const updated = await this.database.db.execute(sql`
+    return this.database.transaction(async (tx) => {
+      const updated = await tx.execute(sql`
       update compensation
          set status = ${q.status},
              receivable_id = ${q.status === 'PAID' ? (q.receivableId ?? null) : null}::uuid,
              failure_reason = ${q.status === 'FAILED' ? (q.failureReason ?? null) : null},
              updated_at = ${new Date(q.nowMs)}::timestamptz
        where id = ${compensationId}::uuid and status = 'REQUESTED'
-       returning id`);
-    return updated.rows.length > 0;
+       returning *`);
+      const row = updated.rows[0] as unknown as Row | undefined;
+      if (!row) return false;
+      await this.#announce(tx, row, q.status === 'PAID' ? 'COMPENSATION_PAID' : 'COMPENSATION_FAILED', q.nowMs);
+      return true;
+    });
+  }
+
+  async #announce(tx: DbTransaction, row: Row, type: 'COMPENSATION_PAID' | 'COMPENSATION_FAILED', nowMs: number): Promise<void> {
+    await this.orders?.announce(tx, { orderId: row.order_id, subjectId: row.id, notice: { type, compensationAmount: Number(row.amount) }, nowMs });
   }
 
   async #find(accountId: string, compensationId: string): Promise<Row | undefined> {

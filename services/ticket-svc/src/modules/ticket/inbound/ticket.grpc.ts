@@ -7,6 +7,7 @@ import * as protoLoader from '@grpc/proto-loader';
 import { ticketV1Ticket } from '@peaket/contracts/proto';
 import { INTERNAL_GRPC_CALLER_HEADER, verifyInternalGrpcActor } from '@peaket/platform';
 import type { TicketService } from '../application/ticket-service.js';
+import type { GetOrderTransfers } from '../application/order-transfers.js';
 import type { ListWalletReminderCandidates } from '../application/wallet-reminder-candidates.js';
 import { TransferError } from '../application/transfers.js';
 import { PaperTicketKeyMissingError, TicketConflictError, TicketInputError, TicketIssueBlockedError, TicketReclaimError } from '../domain/ticket.js';
@@ -47,11 +48,14 @@ const msOf = (v: unknown): number | undefined => {
 };
 const timestampOf = (ms: number): { seconds: number; nanos: number } => ({ seconds: Math.floor(ms / 1000), nanos: (ms % 1000) * 1_000_000 });
 const statusOf = (s: string): string => `TICKET_STATUS_${s}`;
+const EVENT_CHANGE: Readonly<Record<string, 'CANCELLED' | 'POSTPONED'>> = { EVENT_CHANGE_CANCELLED: 'CANCELLED', EVENT_CHANGE_POSTPONED: 'POSTPONED' };
 
 export interface TicketGrpcUseCases {
   readonly ticket: TicketService;
   /** 월렛 열기 안내 예약 생산자의 후보 조회(core-svc만, ADR-0438). 없으면 UNIMPLEMENTED다 */
   readonly walletReminderCandidates?: ListWalletReminderCandidates;
+  /** 회차 취소·연기 알림의 양도 상황 읽기(core-svc만, ADR-0680). 없으면 UNIMPLEMENTED다 */
+  readonly orderTransfers?: GetOrderTransfers;
   /** 취소 시각. 없으면 Date.now(). 시험은 고정 시계를 넣는다. */
   readonly nowMs?: () => number;
 }
@@ -298,6 +302,19 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
           });
         })
         .catch((err: unknown) => fail('ListWalletReminderCandidates', err, undefined, cb, onError));
+    },
+
+    GetOrderTransfers: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
+      if (!allowOnly('core-svc', call, cb)) return;
+      if (!useCases.orderTransfers) {
+        cb({ code: grpc.status.UNIMPLEMENTED, details: '양도 상황 읽기가 조립되지 않았다' });
+        return;
+      }
+      const req = call.request;
+      useCases.orderTransfers
+        .run({ orderId: text(req.order_id), seatIds: textsOf(req.seat_ids), change: EVENT_CHANGE[text(req.change)] })
+        .then((r) => cb(null, { holder_account_ids: r.holderAccountIds, withdrawn_offers: r.withdrawnOffers }))
+        .catch((err: unknown) => fail('GetOrderTransfers', err, undefined, cb, onError));
     },
 
     ListFraudTickets: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {

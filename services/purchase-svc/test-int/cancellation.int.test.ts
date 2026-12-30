@@ -52,7 +52,7 @@ import {
 } from '../src/modules/refund/index.js';
 import { migratePurchase } from '../scripts/migrate.mjs';
 // 다시 보기 2 N1·N2(시험 담당 l3w8-420-n-test)
-import { DrizzleCsCaseOutbox, HttpEntryFlagNotice, HttpRefundFailureNotice } from '../src/modules/refund/index.js';
+import { DrizzleCsCaseOutbox, DrizzleEventRefundTargets, HttpEntryFlagNotice, HttpRefundFailureNotice } from '../src/modules/refund/index.js';
 // BAT-420-rest P-T72(시험 담당 l3-b420-test)
 import { HttpRefundAccountNotice } from '../src/modules/refund/index.js';
 import { startOpsCsDouble } from './ops-cs-double.js';
@@ -379,6 +379,45 @@ describe('IR-30 취소 행 무효 상태 전이', () => {
     );
     expect(await writes.updateStatus({ cancellationId, status: 'VOIDED', nowMs: NOW })).toBe(false);
     expect((await cancellationRow(cancellationId))?.status).toBe('REFUNDED');
+  });
+});
+
+describe('N-T46 취소의 진행을 알리는 사건', () => {
+  const noticeTypes = async (w: World): Promise<string[]> =>
+    (await admin.pool.query<{ payload: Buffer }>('select payload from outbox where msg_key = $1', [w.eventId])).rows
+      .map((r) => JSON.parse(r.payload.toString('utf8')) as { type: string; orderId: string; accountId: string })
+      .filter((e) => e.orderId === w.orderId && e.accountId === w.accountId)
+      .map((e) => e.type)
+      .filter((type) => ['CANCELLATION_REQUESTED', 'CANCELLATION_VOIDED', 'REFUND_FAILED', 'REFUND_COMPLETED'].includes(type));
+  const requested = (w: World, cancellationId: string) =>
+    writes.create({ cancellationId, orderId: w.orderId, ticketId: w.ticketId, reason: 'USER', daysBefore: 0, within24h: false, deductionBp: 9_000, deductionAmount: 9_000, refundAmount: 1_000, status: 'REQUESTED', actor: `account:${w.accountId}`, nowMs: NOW } as Parameters<typeof writes.create>[0]);
+
+  test('N-T46 ⑥ 입장 시작 뒤의 취소는 접수를 한 번 알리고, 무효로 끝나면 무효를 한 번 알린다', async () => {
+    const w = await world();
+    const cancellationId = randomUUID();
+    expect(await requested(w, cancellationId)).toEqual({ status: 'CREATED' });
+    await requested(w, cancellationId);
+    expect(await noticeTypes(w)).toEqual(['CANCELLATION_REQUESTED']);
+    expect(await writes.updateStatus({ cancellationId, status: 'VOIDED', nowMs: NOW + 1_000 })).toBe(true);
+    expect(await writes.updateStatus({ cancellationId, status: 'VOIDED', nowMs: NOW + 2_000 })).toBe(false);
+    expect((await noticeTypes(w)).sort()).toEqual(['CANCELLATION_REQUESTED', 'CANCELLATION_VOIDED']);
+  });
+
+  test('N-T46 ⑦ 환급을 마치지 못해 고객센터로 넘긴 취소는 환급 실패를 알린다', async () => {
+    const w = await world();
+    const cancellationId = randomUUID();
+    await requested(w, cancellationId);
+    await writes.updateStatus({ cancellationId, status: 'REFUND_PENDING', nowMs: NOW });
+    expect(await writes.markRefundFailed({ cancellationId, attempts: 5, lastError: 'REJECTED', nowMs: NOW })).toBe(true);
+    expect((await noticeTypes(w)).sort()).toEqual(['CANCELLATION_REQUESTED', 'REFUND_FAILED']);
+  });
+
+  test('N-T46 ⑧ 회차 취소 대상은 입금을 기다린 적이 있는 주문만 가상계좌로 표시한다', async () => {
+    const card = await world();
+    const targets = new DrizzleEventRefundTargets(purchaseDb, new SeatMapSaleConfigs(seatMap));
+    expect((await targets.list(card.eventId)).map((t) => t.virtualAccount)).toEqual([undefined]);
+    await admin.pool.query(`insert into order_event (order_id, seq, from_status, to_status, cause, actor, occurred_at) values ($1, 99, 'RESERVED', 'AWAITING_DEPOSIT', 'T10', 'system:test', now())`, [card.orderId]);
+    expect((await targets.list(card.eventId)).map((t) => t.virtualAccount)).toEqual([true]);
   });
 });
 
