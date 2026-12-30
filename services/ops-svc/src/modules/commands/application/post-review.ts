@@ -4,7 +4,8 @@
 // - 검토: 실행자가 아닌 commander만(아니면 403 post-review-self-confirm). 활성 commander가 실행자 한 명뿐인 1인 기간에만 실행자의 검토를 받고 감사 기록에 남긴다.
 //   활성 commander 목록을 읽지 못하면 503 admin-account-unavailable이고 자기 검토를 받지 않는다. 제출 전·두 번이면 409. 늦은 검토도 받고 late.
 // - 기한: 작성 48시간·검토 7일, 정각이면 넘김. 넘기면 SEV3 ops 경보(post-review-overdue·post-review-confirm-overdue, 명령마다 하나)를 정비가 한 번 낸다.
-// - 조회: 보고서와 ★ 칸(실행 기록, 정지부터 재개까지 같은 범위의 명령, 재개 시각과 승인자)을 ops DB로 채우고, 지표 칸은 원천이 생길 때까지 unavailable이다.
+// - 조회: 보고서와 ★ 칸(실행 기록, 정지부터 재개까지 같은 범위의 명령, 재개 시각과 승인자)을 ops DB로, 영향 칸은 정지 구간의 지표로 채운다(ADR-0678 결정 3).
+//   채우지 못한 칸은 0으로 적지 않고 까닭과 함께 unavailable에 둔다.
 import { randomUUID } from 'node:crypto';
 import { ProblemError } from '@peaket/platform';
 import type { OpsAlertStore } from '../../alerts/index.js';
@@ -24,7 +25,8 @@ import {
   type PostReviewReport,
   type PostReviewRow,
 } from '../domain/post-review.js';
-import { ActiveCommandersUnavailable, type ActiveCommanders, type CommandStore, type CommandTimelineEntry } from '../domain/ports.js';
+import { ActiveCommandersUnavailable, type ActiveCommanders, type CommandMetrics, type CommandStore, type CommandTimelineEntry } from '../domain/ports.js';
+import { STOP_IMPACT_KEYS, type StopCommandType, type StopImpact, type StopRange } from '../domain/stop-impact.js';
 
 /** 원천이 아직 없는 칸의 까닭(dry-run unavailable과 같은 말) */
 const SOURCE_NOT_WIRED = 'source-not-wired';
@@ -42,11 +44,14 @@ const selfConfirm = (): ProblemError =>
 const commandersUnavailable = (): ProblemError => new ProblemError({ type: 'admin-account-unavailable', status: 503, title: '관리 계정 서비스에 닿지 못했습니다', retryAfterSeconds: 5 });
 const roleForbidden = (): ProblemError => new ProblemError({ type: 'command-role-forbidden', status: 403, title: '이 명령을 할 수 있는 역할이 아닙니다' });
 
-/** 원천이 없어 비워 둔 ★ 지표 칸(명령마다) */
-const UNAVAILABLE_KEYS: Readonly<Record<'KILL_SWITCH' | 'AUTOMATION_STOP', readonly string[]>> = {
-  KILL_SWITCH: ['impact.blockedHolds', 'impact.blockedPaymentAttempts', 'impact.completedPayments', 'impact.waitingDuringStop'],
-  AUTOMATION_STOP: ['impact.admissionTargetChange', 'impact.errorBudgetChange', 'impact.preTurnAdmissions', 'impact.etaError'],
-};
+/** 지표 창고가 값을 들고 있는 기간(로컬 보존 15일, docs/observability.md §8). 하루를 빼고 본다 */
+const METRICS_KEPT_MS = 14 * 24 * 60 * 60_000;
+
+interface UnavailableField {
+  readonly key: string;
+  readonly source: string;
+  readonly reason: string;
+}
 
 export interface PostReviewActor {
   readonly accountId: string;
@@ -69,16 +74,16 @@ export interface PostReviewView {
   readonly assessment: PostReviewAssessment | null;
   readonly comment: string | null;
   readonly soloSelfReview: boolean;
-  readonly execution: { readonly dispatchedAt: string | null; readonly ackedAt: string | null; readonly attempts: number };
+  readonly execution: { readonly reauthAt: string | null; readonly dispatchedAt: string | null; readonly ackedAt: string | null; readonly attempts: number };
   readonly actionsDuringStop: readonly { readonly commandId: string; readonly type: string; readonly state: string; readonly createdAt: string }[];
-  readonly impact: { readonly stopped: boolean; readonly stopDurationSec: number | null };
+  readonly impact: { readonly stopped: boolean; readonly stopDurationSec: number | null } & StopImpact;
   readonly resumption: {
     readonly revertRequestedAt: string | null;
     readonly revertedAt: string | null;
     readonly requestedBy: { readonly adminAccountId?: string; readonly displayName: null; readonly role: string } | null;
     readonly approvedBy: { readonly adminAccountId?: string; readonly displayName: null; readonly role: string } | null;
   };
-  readonly unavailable: readonly { readonly key: string; readonly source: string; readonly reason: string }[];
+  readonly unavailable: readonly UnavailableField[];
 }
 
 export interface PostReviewsDeps {
@@ -87,6 +92,8 @@ export interface PostReviewsDeps {
   readonly commanders?: ActiveCommanders;
   /** 기한 넘김 SEV3(ops 경보). 없으면 정비가 경보 없이 표시만 한다 */
   readonly alerts?: OpsAlertStore;
+  /** 정지 구간의 영향을 세는 지표. 없으면 그 칸은 원천 없음이다 */
+  readonly metrics?: CommandMetrics;
 }
 
 const actorOf = (accountId: string | undefined, role: string) => ({ ...(accountId ? { adminAccountId: accountId } : {}), displayName: null, role });
@@ -144,7 +151,7 @@ export class PostReviews {
     if (out === 'ALREADY') throw conflict('already-submitted');
     // 늦게 낸 제출이면 작성 기한 경보를 푼다(검토 기한은 따로 센다)
     if (out === 'LATE') await this.#resolve(q.commandId, POST_REVIEW_OVERDUE_ALERT, 'submitted', q.nowMs);
-    return this.get(q.commandId);
+    return this.get(q.commandId, q.nowMs);
   }
 
   /**
@@ -204,20 +211,20 @@ export class PostReviews {
     if (out === 'SELF') throw selfConfirm();
     if (out === 'ALREADY') throw conflict('already-confirmed');
     if (out === 'LATE') await this.#resolve(q.commandId, POST_REVIEW_CONFIRM_OVERDUE_ALERT, 'confirmed', q.nowMs);
-    return this.get(q.commandId);
+    return this.get(q.commandId, q.nowMs);
   }
 
   /** 조회(viewer 이상). 없는 명령은 404 not-found, 할 일이 없으면 404 post-review-not-open */
-  async get(commandId: string): Promise<PostReviewView> {
+  async get(commandId: string, nowMs: number): Promise<PostReviewView> {
     const command = await this.deps.store.find(commandId);
     if (!command) throw notFound();
     const row = isPostReviewType(command.type) ? await this.deps.store.postReviewOf?.(commandId) : undefined;
     if (!row) throw notOpen();
     const timeline = (await this.deps.store.timelineOf?.(commandId)) ?? [];
-    return this.#view(command, row, timeline);
+    return this.#view(command, row, timeline, nowMs);
   }
 
-  async #view(c: Command, row: PostReviewRow, timeline: readonly CommandTimelineEntry[]): Promise<PostReviewView> {
+  async #view(c: Command, row: PostReviewRow, timeline: readonly CommandTimelineEntry[], nowMs: number): Promise<PostReviewView> {
     const first = (type: string) => timeline.find((e) => e.type === type);
     const last = (type: string) => [...timeline].reverse().find((e) => e.type === type);
     const dispatched = first('DISPATCHED');
@@ -230,7 +237,8 @@ export class PostReviews {
     const endMs = reverted?.createdAtMs;
     const actions = startMs === undefined ? [] : await this.#actionsDuring(c, startMs, endMs);
     const reviewerAccount = confirmed?.actorRef === row.reviewerRef ? confirmed?.actorAccountId : undefined;
-    const type = c.type as 'KILL_SWITCH' | 'AUTOMATION_STOP';
+    const reauthAtMs = first('CREATED')?.reauthAtMs;
+    const impact = await this.#stopImpact(c, { startMs, endMs, nowMs });
     return {
       commandId: c.commandId,
       type: c.type,
@@ -247,20 +255,36 @@ export class PostReviews {
       assessment: row.assessment ?? null,
       comment: row.confirmedAtMs !== undefined ? (confirmed?.reason ?? null) : null,
       soloSelfReview: row.soloSelfReview,
-      execution: { dispatchedAt: iso(startMs), ackedAt: iso(acked?.createdAtMs), attempts: c.attempts },
+      execution: { reauthAt: iso(reauthAtMs), dispatchedAt: iso(startMs), ackedAt: iso(acked?.createdAtMs), attempts: c.attempts },
       actionsDuringStop: actions,
-      impact: { stopped: c.state !== 'REVERTED', stopDurationSec: startMs !== undefined && endMs !== undefined ? Math.round((endMs - startMs) / 1000) : null },
+      impact: { stopped: c.state !== 'REVERTED', stopDurationSec: startMs !== undefined && endMs !== undefined ? Math.round((endMs - startMs) / 1000) : null, ...impact.values },
       resumption: {
         revertRequestedAt: iso(revertRequested?.createdAtMs),
         revertedAt: iso(endMs),
         requestedBy: revertRequested ? actorOf(revertRequested.actorAccountId, revertRequested.actorRole) : null,
         approvedBy: revertApproved ? actorOf(revertApproved.actorAccountId, revertApproved.actorRole) : null,
       },
-      unavailable: [
-        { key: 'execution.reauthAt', source: 'ops-db', reason: 'not-recorded' },
-        ...UNAVAILABLE_KEYS[type].map((key) => ({ key, source: 'not-wired', reason: SOURCE_NOT_WIRED })),
-      ],
+      unavailable: [...(reauthAtMs === undefined ? [{ key: 'execution.reauthAt', source: 'ops-db', reason: 'not-recorded' }] : []), ...impact.unavailable],
     };
+  }
+
+  /** 정지 구간의 영향. 읽지 못했거나 표본이 없는 칸은 까닭과 함께 unavailable로 준다 */
+  async #stopImpact(c: Command, { startMs, endMs, nowMs }: { startMs: number | undefined; endMs: number | undefined; nowMs: number }): Promise<{ values: StopImpact; unavailable: UnavailableField[] }> {
+    const type = c.type as StopCommandType;
+    const { measured, notCounted } = STOP_IMPACT_KEYS[type];
+    const missing = (keys: readonly string[], source: string, reason: string): UnavailableField[] => keys.map((key) => ({ key: `impact.${key}`, source, reason }));
+    const notWired = missing(notCounted, 'not-wired', SOURCE_NOT_WIRED);
+    if (!this.deps.metrics) return { values: {}, unavailable: [...missing(measured, 'not-wired', SOURCE_NOT_WIRED), ...notWired] };
+    if (startMs === undefined) return { values: {}, unavailable: [...missing(measured, 'prometheus', 'not-stopped'), ...notWired] };
+    if (nowMs - startMs > METRICS_KEPT_MS) return { values: {}, unavailable: [...missing(measured, 'prometheus', 'expired'), ...notWired] };
+    const range: StopRange = { type, eventIds: c.params.scope === 'PLATFORM' ? [] : eventIdsOf(c), fromMs: startMs, toMs: endMs ?? nowMs };
+    try {
+      const all = await this.deps.metrics.stopImpact(range);
+      const values = Object.fromEntries(measured.flatMap((key) => (all[key] === undefined ? [] : [[key, all[key]]]))) as StopImpact;
+      return { values, unavailable: [...missing(measured.filter((key) => all[key] === undefined), 'prometheus', 'no-sample'), ...notWired] };
+    } catch {
+      return { values: {}, unavailable: [...missing(measured, 'prometheus', 'source-unavailable'), ...notWired] };
+    }
   }
 
   /** 정지부터 재개(아직이면 지금)까지 같은 범위(전체면 모든 명령, 회차면 회차가 겹치는 명령)에서 만든 다른 명령 */

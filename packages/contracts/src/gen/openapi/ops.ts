@@ -843,6 +843,22 @@ export const CreateOpsCommandBody = zod.object({
 }).optional().describe('명령 유형별 값. 유형마다 oneOf 스키마로 칸과 범위를 정한다(구현 전에 더한다, 추천 적용 2026-10-30): 설정 사건으로 퍼지는 명령(5·8·9·12, 6의 설정 갈래, 7의 purchase-svc 쪽)은 SettingChanged.avsc의 value 갈래와 같은 칸, 제어 gRPC 명령(1·2·3·6 진입·6 대체 결제사 전환·7·11)은 control.proto desired_state_json과 같은 칸, 명령 4는 대역·ASN 목록과 만료 시각(24시간 이하), 명령 10은 통보 ID다(control-tower §3 안전 허용 범위). KILL_SWITCH는 {scope: EVENT|PLATFORM, eventIds: [...]}이고 EVENT면 회차 1개 이상(추천 적용 2026-10-14, ADR-0062). BOT_LEVEL은 {level: RELAXED|STANDARD|AGGRESSIVE, reassessMode: OFF|SHADOW|ENFORCE}이고 강도와 대기 중 재평가 모드를 따로 고른다(asyncapi SettingChanged, 추천 적용 2026-10-20, ADR-0073). 명령 1·2·3·4·5·8·9는 ops-svc가 아래 칸만 받고 모르는 칸은 422 invalid-command로 거른다(추천 적용 2026-11-21, BUILD_ORDER BAT-355, ADR-0340 결정 9): ADMISSION_TARGET {eventId, target(정수, 1,000 이상 8,000 이하. 밖이면 422 command-out-of-range), fromTarget(선택, 자동 조치가 본 지금 목표)}, ADMISSION_PAUSE {eventId}(만료는 첫 ack + 10분이라 받지 않는다), KILL_SWITCH {scope, eventIds}(EVENT면 회차 1개 이상·겹침 없음, PLATFORM이면 회차 없음), BLOCK_ASN_IP {cidrs: [CIDR 글자], asns: [1~4294967295], expiresAt(필수, 지금보다 늦고 지금 + 24시간 이하)}(호스트 비트·/0·빈 목록 둘·같은 항목 두 번은 invalid-command, 항목 합계 100개 [가정] 초과·만료 없음·범위 밖은 command-out-of-range, ADR-0339 결정 2), BOT_LEVEL {level, reassessMode(선택)}, LOG_LEVEL {service, level}(service는 core-svc·identity-svc·ops-svc·payment-svc·purchase-svc·queue-svc·ticket-svc 중 하나, level은 DEBUG·TRACE만. 어긋나면 422 invalid-command detail service·level), FEATURE_OFF {flag}(지금 reviews·kopis-report. 어긋나면 422 invalid-command detail flag). 명령 12와 명령 6의 결제 갈래도 칸을 닫는다(추천 적용 2026-11-22, BUILD_ORDER BAT-360, ADR-0349 결정 1·6): PG_ASSIGN {eventId(소문자 UUID), primaryPg(TOSS|PORTONE), fallbackPg(선택, TOSS|PORTONE, 기본과 같으면 invalid-command)}(온세일 윈도우 안이면 command-out-of-range, 하위 결제사 규칙에 걸리면 pg-fallback-same-provider, 확인하지 못하면 503. 실행하면 control.settings 사건 PG_ASSIGNMENT 하나를 내고 ACKED다), DEGRADED_MODE의 결제 갈래 {mode: PAYMENT_PG_FALLBACK, scope: EVENT|PLATFORM, eventIds(EVENT면 소문자 UUID 1~100개 [가정]·겹침 없음, 101개 이상은 command-out-of-range, PLATFORM이면 없음), toPg(선택, TOSS|PORTONE)}(승인은 요청자 아닌 operator 이상, 둘 다 재인증. 실행하면 제어 gRPC로 payment-svc 준비된 모든 파드와 admission-ctrl 리더가 ack해야 ACKED이고, 보내기 전에 회차마다 갈 결제사·승인 상한을 확인하지 못하면 503 pg-check-unavailable이다. 되돌리기는 commander만·재인증이고 전환을 끈 뒤 TOSS·PORTONE의 새 결제 진입 정지를 함께 연다, ADR-0366 결정 1·5·7), DEGRADED_MODE의 해제 갈래 {mode: PAYMENT_ENTRY_RELEASE, pg: TOSS|PORTONE|SIMULATOR(local·ci만)}(결제사 장애로 payment-svc가 스스로 건 새 결제 진입 정지를 연다. commander만 요청하고 승인 대기 없이 재인증 뒤 바로 보낸다. 모르는 칸은 invalid-command, operator는 403, 되돌리기는 409 command-not-revertible, ADR-0366 결정 8). 명령 6의 다른 모드는 F-02-6이 네 갈래를 닫는다(추천 적용 2026-11-28, ADR-0340 결정 6 보충): ENTRY_DEGRADED {mode: ENTRY_DEGRADED, expiresAt(필수 ISO-8601, 지금보다 늦고 지금 + 24시간 [가정] 이하. 없거나 밖이면 command-out-of-range detail degradedExpiresAt)}, STATE_DEGRADED {mode: STATE_DEGRADED, scope: EVENT|PLATFORM, eventIds(EVENT면 소문자 UUID 1~100개 [가정]·겹침 없음, 101개 이상은 command-out-of-range detail stateDegradedMaxEvents, PLATFORM이면 없음)}(제어 gRPC CONTROL_KIND_STATE_DEGRADED로 queue-svc notice의 stateDegraded를 1·0으로 쓴다), STATE_MIRROR_FIXED {mode}·SOLD_OUT_STATIC {mode}(CloudFront 설정으로 queue-files 원본을 S3 사본으로 고정하거나 queue 진입을 매진 정적 응답으로 바꾼다. 두 스위치는 독립). 네 갈래 모두 commander가 요청하고 2인 승인·재인증이며, 모르는 칸은 invalid-command다')
 }).strict()
 
+export const createOpsCommandResponseEffectOneBeforeBlockedRatioMin = 0;
+export const createOpsCommandResponseEffectOneBeforeBlockedRatioMax = 1;
+
+export const createOpsCommandResponseEffectOneBeforePassRateMin = 0;
+export const createOpsCommandResponseEffectOneBeforePassRateMax = 1;
+
+export const createOpsCommandResponseEffectOneBeforeObjectionsMin = 0;
+
+export const createOpsCommandResponseEffectOneAfterBlockedRatioMin = 0;
+export const createOpsCommandResponseEffectOneAfterBlockedRatioMax = 1;
+
+export const createOpsCommandResponseEffectOneAfterPassRateMin = 0;
+export const createOpsCommandResponseEffectOneAfterPassRateMax = 1;
+
+export const createOpsCommandResponseEffectOneAfterObjectionsMin = 0;
+
 
 
 
@@ -912,6 +928,21 @@ export const CreateOpsCommandResponse = zod.object({
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
 }).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "effect": zod.union([zod.object({
+  "appliedAt": zod.iso.datetime({"offset":true}).describe('걸린 시각(ackedAt)'),
+  "measuredAt": zod.iso.datetime({"offset":true}),
+  "before": zod.object({
+  "blockedRatio": zod.number().min(createOpsCommandResponseEffectOneBeforeBlockedRatioMin).max(createOpsCommandResponseEffectOneBeforeBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(createOpsCommandResponseEffectOneBeforePassRateMin).max(createOpsCommandResponseEffectOneBeforePassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(createOpsCommandResponseEffectOneBeforeObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('걸기 전 5분'),
+  "after": zod.object({
+  "blockedRatio": zod.number().min(createOpsCommandResponseEffectOneAfterBlockedRatioMin).max(createOpsCommandResponseEffectOneAfterBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(createOpsCommandResponseEffectOneAfterPassRateMin).max(createOpsCommandResponseEffectOneAfterPassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(createOpsCommandResponseEffectOneAfterObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('건 뒤 지금까지'),
+  "isBlockingPeople": zod.boolean().describe('차단이 사람을 막고 있을 수 있는가: 통과율이 10%p [가정] 넘게 떨어졌거나 이의 제기가 5건 [가정]을 넘었다. 참이면 SEV2 경보가 함께 열린다')
+}).describe('명령 4(대역 차단)·5(봇 판정 강도)를 건 뒤 10분 동안의 효과(ADR-0678 결정 2, control-tower §3 \'명령 4·5 효과 줄\'). 두 명령 모두 전체에 걸리므로 값은 모든 회차의 합이다'),zod.null()]).optional().describe('명령 4·5 상세에만: 건 뒤 10분 동안의 효과. 볼 때가 아니면 칸이 없고, 지표를 읽지 못하면 null'),
   "auditRecords": zod.array(zod.object({
   "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
   "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
@@ -942,6 +973,22 @@ export const ListOpsCommandsQueryParams = zod.object({
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
   "limit": zod.int().min(1).max(listOpsCommandsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
+
+export const listOpsCommandsResponseItemsItemEffectOneBeforeBlockedRatioMin = 0;
+export const listOpsCommandsResponseItemsItemEffectOneBeforeBlockedRatioMax = 1;
+
+export const listOpsCommandsResponseItemsItemEffectOneBeforePassRateMin = 0;
+export const listOpsCommandsResponseItemsItemEffectOneBeforePassRateMax = 1;
+
+export const listOpsCommandsResponseItemsItemEffectOneBeforeObjectionsMin = 0;
+
+export const listOpsCommandsResponseItemsItemEffectOneAfterBlockedRatioMin = 0;
+export const listOpsCommandsResponseItemsItemEffectOneAfterBlockedRatioMax = 1;
+
+export const listOpsCommandsResponseItemsItemEffectOneAfterPassRateMin = 0;
+export const listOpsCommandsResponseItemsItemEffectOneAfterPassRateMax = 1;
+
+export const listOpsCommandsResponseItemsItemEffectOneAfterObjectionsMin = 0;
 
 
 
@@ -1013,6 +1060,21 @@ export const ListOpsCommandsResponse = zod.object({
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
 }).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "effect": zod.union([zod.object({
+  "appliedAt": zod.iso.datetime({"offset":true}).describe('걸린 시각(ackedAt)'),
+  "measuredAt": zod.iso.datetime({"offset":true}),
+  "before": zod.object({
+  "blockedRatio": zod.number().min(listOpsCommandsResponseItemsItemEffectOneBeforeBlockedRatioMin).max(listOpsCommandsResponseItemsItemEffectOneBeforeBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(listOpsCommandsResponseItemsItemEffectOneBeforePassRateMin).max(listOpsCommandsResponseItemsItemEffectOneBeforePassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(listOpsCommandsResponseItemsItemEffectOneBeforeObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('걸기 전 5분'),
+  "after": zod.object({
+  "blockedRatio": zod.number().min(listOpsCommandsResponseItemsItemEffectOneAfterBlockedRatioMin).max(listOpsCommandsResponseItemsItemEffectOneAfterBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(listOpsCommandsResponseItemsItemEffectOneAfterPassRateMin).max(listOpsCommandsResponseItemsItemEffectOneAfterPassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(listOpsCommandsResponseItemsItemEffectOneAfterObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('건 뒤 지금까지'),
+  "isBlockingPeople": zod.boolean().describe('차단이 사람을 막고 있을 수 있는가: 통과율이 10%p [가정] 넘게 떨어졌거나 이의 제기가 5건 [가정]을 넘었다. 참이면 SEV2 경보가 함께 열린다')
+}).describe('명령 4(대역 차단)·5(봇 판정 강도)를 건 뒤 10분 동안의 효과(ADR-0678 결정 2, control-tower §3 \'명령 4·5 효과 줄\'). 두 명령 모두 전체에 걸리므로 값은 모든 회차의 합이다'),zod.null()]).optional().describe('명령 4·5 상세에만: 건 뒤 10분 동안의 효과. 볼 때가 아니면 칸이 없고, 지표를 읽지 못하면 null'),
   "auditRecords": zod.array(zod.object({
   "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
   "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
@@ -1089,6 +1151,22 @@ export const CreateOpsCommandApprovalHeader = zod.object({
   "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
 
+export const createOpsCommandApprovalResponseEffectOneBeforeBlockedRatioMin = 0;
+export const createOpsCommandApprovalResponseEffectOneBeforeBlockedRatioMax = 1;
+
+export const createOpsCommandApprovalResponseEffectOneBeforePassRateMin = 0;
+export const createOpsCommandApprovalResponseEffectOneBeforePassRateMax = 1;
+
+export const createOpsCommandApprovalResponseEffectOneBeforeObjectionsMin = 0;
+
+export const createOpsCommandApprovalResponseEffectOneAfterBlockedRatioMin = 0;
+export const createOpsCommandApprovalResponseEffectOneAfterBlockedRatioMax = 1;
+
+export const createOpsCommandApprovalResponseEffectOneAfterPassRateMin = 0;
+export const createOpsCommandApprovalResponseEffectOneAfterPassRateMax = 1;
+
+export const createOpsCommandApprovalResponseEffectOneAfterObjectionsMin = 0;
+
 
 
 
@@ -1158,6 +1236,21 @@ export const CreateOpsCommandApprovalResponse = zod.object({
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
 }).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "effect": zod.union([zod.object({
+  "appliedAt": zod.iso.datetime({"offset":true}).describe('걸린 시각(ackedAt)'),
+  "measuredAt": zod.iso.datetime({"offset":true}),
+  "before": zod.object({
+  "blockedRatio": zod.number().min(createOpsCommandApprovalResponseEffectOneBeforeBlockedRatioMin).max(createOpsCommandApprovalResponseEffectOneBeforeBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(createOpsCommandApprovalResponseEffectOneBeforePassRateMin).max(createOpsCommandApprovalResponseEffectOneBeforePassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(createOpsCommandApprovalResponseEffectOneBeforeObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('걸기 전 5분'),
+  "after": zod.object({
+  "blockedRatio": zod.number().min(createOpsCommandApprovalResponseEffectOneAfterBlockedRatioMin).max(createOpsCommandApprovalResponseEffectOneAfterBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(createOpsCommandApprovalResponseEffectOneAfterPassRateMin).max(createOpsCommandApprovalResponseEffectOneAfterPassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(createOpsCommandApprovalResponseEffectOneAfterObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('건 뒤 지금까지'),
+  "isBlockingPeople": zod.boolean().describe('차단이 사람을 막고 있을 수 있는가: 통과율이 10%p [가정] 넘게 떨어졌거나 이의 제기가 5건 [가정]을 넘었다. 참이면 SEV2 경보가 함께 열린다')
+}).describe('명령 4(대역 차단)·5(봇 판정 강도)를 건 뒤 10분 동안의 효과(ADR-0678 결정 2, control-tower §3 \'명령 4·5 효과 줄\'). 두 명령 모두 전체에 걸리므로 값은 모든 회차의 합이다'),zod.null()]).optional().describe('명령 4·5 상세에만: 건 뒤 10분 동안의 효과. 볼 때가 아니면 칸이 없고, 지표를 읽지 못하면 null'),
   "auditRecords": zod.array(zod.object({
   "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
   "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
@@ -1183,6 +1276,22 @@ export const CreateOpsCommandRejectionParams = zod.object({
 export const CreateOpsCommandRejectionBody = zod.object({
   "reason": zod.string()
 }).strict()
+
+export const createOpsCommandRejectionResponseEffectOneBeforeBlockedRatioMin = 0;
+export const createOpsCommandRejectionResponseEffectOneBeforeBlockedRatioMax = 1;
+
+export const createOpsCommandRejectionResponseEffectOneBeforePassRateMin = 0;
+export const createOpsCommandRejectionResponseEffectOneBeforePassRateMax = 1;
+
+export const createOpsCommandRejectionResponseEffectOneBeforeObjectionsMin = 0;
+
+export const createOpsCommandRejectionResponseEffectOneAfterBlockedRatioMin = 0;
+export const createOpsCommandRejectionResponseEffectOneAfterBlockedRatioMax = 1;
+
+export const createOpsCommandRejectionResponseEffectOneAfterPassRateMin = 0;
+export const createOpsCommandRejectionResponseEffectOneAfterPassRateMax = 1;
+
+export const createOpsCommandRejectionResponseEffectOneAfterObjectionsMin = 0;
 
 
 
@@ -1253,6 +1362,21 @@ export const CreateOpsCommandRejectionResponse = zod.object({
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
 }).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "effect": zod.union([zod.object({
+  "appliedAt": zod.iso.datetime({"offset":true}).describe('걸린 시각(ackedAt)'),
+  "measuredAt": zod.iso.datetime({"offset":true}),
+  "before": zod.object({
+  "blockedRatio": zod.number().min(createOpsCommandRejectionResponseEffectOneBeforeBlockedRatioMin).max(createOpsCommandRejectionResponseEffectOneBeforeBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(createOpsCommandRejectionResponseEffectOneBeforePassRateMin).max(createOpsCommandRejectionResponseEffectOneBeforePassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(createOpsCommandRejectionResponseEffectOneBeforeObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('걸기 전 5분'),
+  "after": zod.object({
+  "blockedRatio": zod.number().min(createOpsCommandRejectionResponseEffectOneAfterBlockedRatioMin).max(createOpsCommandRejectionResponseEffectOneAfterBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(createOpsCommandRejectionResponseEffectOneAfterPassRateMin).max(createOpsCommandRejectionResponseEffectOneAfterPassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(createOpsCommandRejectionResponseEffectOneAfterObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('건 뒤 지금까지'),
+  "isBlockingPeople": zod.boolean().describe('차단이 사람을 막고 있을 수 있는가: 통과율이 10%p [가정] 넘게 떨어졌거나 이의 제기가 5건 [가정]을 넘었다. 참이면 SEV2 경보가 함께 열린다')
+}).describe('명령 4(대역 차단)·5(봇 판정 강도)를 건 뒤 10분 동안의 효과(ADR-0678 결정 2, control-tower §3 \'명령 4·5 효과 줄\'). 두 명령 모두 전체에 걸리므로 값은 모든 회차의 합이다'),zod.null()]).optional().describe('명령 4·5 상세에만: 건 뒤 10분 동안의 효과. 볼 때가 아니면 칸이 없고, 지표를 읽지 못하면 null'),
   "auditRecords": zod.array(zod.object({
   "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
   "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
@@ -1278,6 +1402,22 @@ export const CreateOpsCommandRetryParams = zod.object({
 export const CreateOpsCommandRetryHeader = zod.object({
   "X-Reauth-Token": zod.string().optional().describe('재인증이 필요한 명령(dry-run reauthRequired가 참인 명령)의 다시 시도일 때 필수(guidelines §7, control-tower §3). 그 밖의 명령은 보내지 않는다')
 })
+
+export const createOpsCommandRetryResponseEffectOneBeforeBlockedRatioMin = 0;
+export const createOpsCommandRetryResponseEffectOneBeforeBlockedRatioMax = 1;
+
+export const createOpsCommandRetryResponseEffectOneBeforePassRateMin = 0;
+export const createOpsCommandRetryResponseEffectOneBeforePassRateMax = 1;
+
+export const createOpsCommandRetryResponseEffectOneBeforeObjectionsMin = 0;
+
+export const createOpsCommandRetryResponseEffectOneAfterBlockedRatioMin = 0;
+export const createOpsCommandRetryResponseEffectOneAfterBlockedRatioMax = 1;
+
+export const createOpsCommandRetryResponseEffectOneAfterPassRateMin = 0;
+export const createOpsCommandRetryResponseEffectOneAfterPassRateMax = 1;
+
+export const createOpsCommandRetryResponseEffectOneAfterObjectionsMin = 0;
 
 
 
@@ -1348,6 +1488,21 @@ export const CreateOpsCommandRetryResponse = zod.object({
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
 }).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "effect": zod.union([zod.object({
+  "appliedAt": zod.iso.datetime({"offset":true}).describe('걸린 시각(ackedAt)'),
+  "measuredAt": zod.iso.datetime({"offset":true}),
+  "before": zod.object({
+  "blockedRatio": zod.number().min(createOpsCommandRetryResponseEffectOneBeforeBlockedRatioMin).max(createOpsCommandRetryResponseEffectOneBeforeBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(createOpsCommandRetryResponseEffectOneBeforePassRateMin).max(createOpsCommandRetryResponseEffectOneBeforePassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(createOpsCommandRetryResponseEffectOneBeforeObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('걸기 전 5분'),
+  "after": zod.object({
+  "blockedRatio": zod.number().min(createOpsCommandRetryResponseEffectOneAfterBlockedRatioMin).max(createOpsCommandRetryResponseEffectOneAfterBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(createOpsCommandRetryResponseEffectOneAfterPassRateMin).max(createOpsCommandRetryResponseEffectOneAfterPassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(createOpsCommandRetryResponseEffectOneAfterObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('건 뒤 지금까지'),
+  "isBlockingPeople": zod.boolean().describe('차단이 사람을 막고 있을 수 있는가: 통과율이 10%p [가정] 넘게 떨어졌거나 이의 제기가 5건 [가정]을 넘었다. 참이면 SEV2 경보가 함께 열린다')
+}).describe('명령 4(대역 차단)·5(봇 판정 강도)를 건 뒤 10분 동안의 효과(ADR-0678 결정 2, control-tower §3 \'명령 4·5 효과 줄\'). 두 명령 모두 전체에 걸리므로 값은 모든 회차의 합이다'),zod.null()]).optional().describe('명령 4·5 상세에만: 건 뒤 10분 동안의 효과. 볼 때가 아니면 칸이 없고, 지표를 읽지 못하면 null'),
   "auditRecords": zod.array(zod.object({
   "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
   "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
@@ -1380,6 +1535,22 @@ export const CreateOpsCommandReversionHeader = zod.object({
 export const CreateOpsCommandReversionBody = zod.object({
   "reason": zod.string().min(1).describe('되돌리는 사유(감사 로그). 서버가 2,000자를 넘으면 400으로 거르고, 앞뒤 공백을 지우고 NFC로 정규화한 뒤 비었거나 제어 문자·양방향 제어 문자가 있으면 422다(ADR-0340 결정 10)')
 }).strict()
+
+export const createOpsCommandReversionResponseEffectOneBeforeBlockedRatioMin = 0;
+export const createOpsCommandReversionResponseEffectOneBeforeBlockedRatioMax = 1;
+
+export const createOpsCommandReversionResponseEffectOneBeforePassRateMin = 0;
+export const createOpsCommandReversionResponseEffectOneBeforePassRateMax = 1;
+
+export const createOpsCommandReversionResponseEffectOneBeforeObjectionsMin = 0;
+
+export const createOpsCommandReversionResponseEffectOneAfterBlockedRatioMin = 0;
+export const createOpsCommandReversionResponseEffectOneAfterBlockedRatioMax = 1;
+
+export const createOpsCommandReversionResponseEffectOneAfterPassRateMin = 0;
+export const createOpsCommandReversionResponseEffectOneAfterPassRateMax = 1;
+
+export const createOpsCommandReversionResponseEffectOneAfterObjectionsMin = 0;
 
 
 
@@ -1450,6 +1621,21 @@ export const CreateOpsCommandReversionResponse = zod.object({
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
 }).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "effect": zod.union([zod.object({
+  "appliedAt": zod.iso.datetime({"offset":true}).describe('걸린 시각(ackedAt)'),
+  "measuredAt": zod.iso.datetime({"offset":true}),
+  "before": zod.object({
+  "blockedRatio": zod.number().min(createOpsCommandReversionResponseEffectOneBeforeBlockedRatioMin).max(createOpsCommandReversionResponseEffectOneBeforeBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(createOpsCommandReversionResponseEffectOneBeforePassRateMin).max(createOpsCommandReversionResponseEffectOneBeforePassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(createOpsCommandReversionResponseEffectOneBeforeObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('걸기 전 5분'),
+  "after": zod.object({
+  "blockedRatio": zod.number().min(createOpsCommandReversionResponseEffectOneAfterBlockedRatioMin).max(createOpsCommandReversionResponseEffectOneAfterBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(createOpsCommandReversionResponseEffectOneAfterPassRateMin).max(createOpsCommandReversionResponseEffectOneAfterPassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(createOpsCommandReversionResponseEffectOneAfterObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('건 뒤 지금까지'),
+  "isBlockingPeople": zod.boolean().describe('차단이 사람을 막고 있을 수 있는가: 통과율이 10%p [가정] 넘게 떨어졌거나 이의 제기가 5건 [가정]을 넘었다. 참이면 SEV2 경보가 함께 열린다')
+}).describe('명령 4(대역 차단)·5(봇 판정 강도)를 건 뒤 10분 동안의 효과(ADR-0678 결정 2, control-tower §3 \'명령 4·5 효과 줄\'). 두 명령 모두 전체에 걸리므로 값은 모든 회차의 합이다'),zod.null()]).optional().describe('명령 4·5 상세에만: 건 뒤 10분 동안의 효과. 볼 때가 아니면 칸이 없고, 지표를 읽지 못하면 null'),
   "auditRecords": zod.array(zod.object({
   "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
   "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
@@ -1478,6 +1664,22 @@ export const CreateOpsCommandExtensionParams = zod.object({
 export const CreateOpsCommandExtensionBody = zod.object({
   "reason": zod.string().min(1).describe('연장 사유. 서버가 2,000자를 넘으면 400으로 거르고, 앞뒤 공백을 지우고 NFC로 정규화한 뒤 비었거나 제어 문자·양방향 제어 문자가 있으면 422다(ADR-0340 결정 10)')
 }).strict()
+
+export const createOpsCommandExtensionResponseEffectOneBeforeBlockedRatioMin = 0;
+export const createOpsCommandExtensionResponseEffectOneBeforeBlockedRatioMax = 1;
+
+export const createOpsCommandExtensionResponseEffectOneBeforePassRateMin = 0;
+export const createOpsCommandExtensionResponseEffectOneBeforePassRateMax = 1;
+
+export const createOpsCommandExtensionResponseEffectOneBeforeObjectionsMin = 0;
+
+export const createOpsCommandExtensionResponseEffectOneAfterBlockedRatioMin = 0;
+export const createOpsCommandExtensionResponseEffectOneAfterBlockedRatioMax = 1;
+
+export const createOpsCommandExtensionResponseEffectOneAfterPassRateMin = 0;
+export const createOpsCommandExtensionResponseEffectOneAfterPassRateMax = 1;
+
+export const createOpsCommandExtensionResponseEffectOneAfterObjectionsMin = 0;
 
 
 
@@ -1548,6 +1750,21 @@ export const CreateOpsCommandExtensionResponse = zod.object({
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
 }).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "effect": zod.union([zod.object({
+  "appliedAt": zod.iso.datetime({"offset":true}).describe('걸린 시각(ackedAt)'),
+  "measuredAt": zod.iso.datetime({"offset":true}),
+  "before": zod.object({
+  "blockedRatio": zod.number().min(createOpsCommandExtensionResponseEffectOneBeforeBlockedRatioMin).max(createOpsCommandExtensionResponseEffectOneBeforeBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(createOpsCommandExtensionResponseEffectOneBeforePassRateMin).max(createOpsCommandExtensionResponseEffectOneBeforePassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(createOpsCommandExtensionResponseEffectOneBeforeObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('걸기 전 5분'),
+  "after": zod.object({
+  "blockedRatio": zod.number().min(createOpsCommandExtensionResponseEffectOneAfterBlockedRatioMin).max(createOpsCommandExtensionResponseEffectOneAfterBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(createOpsCommandExtensionResponseEffectOneAfterPassRateMin).max(createOpsCommandExtensionResponseEffectOneAfterPassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(createOpsCommandExtensionResponseEffectOneAfterObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('건 뒤 지금까지'),
+  "isBlockingPeople": zod.boolean().describe('차단이 사람을 막고 있을 수 있는가: 통과율이 10%p [가정] 넘게 떨어졌거나 이의 제기가 5건 [가정]을 넘었다. 참이면 SEV2 경보가 함께 열린다')
+}).describe('명령 4(대역 차단)·5(봇 판정 강도)를 건 뒤 10분 동안의 효과(ADR-0678 결정 2, control-tower §3 \'명령 4·5 효과 줄\'). 두 명령 모두 전체에 걸리므로 값은 모든 회차의 합이다'),zod.null()]).optional().describe('명령 4·5 상세에만: 건 뒤 10분 동안의 효과. 볼 때가 아니면 칸이 없고, 지표를 읽지 못하면 null'),
   "auditRecords": zod.array(zod.object({
   "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
   "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
@@ -1594,6 +1811,12 @@ export const CreateOpsCommandPostReviewBody = zod.object({
 }).strict()).optional().describe('후속 조치(0개 이상). 자동 제어 규칙이나 임계값을 바꿔야 하면 결정 기록이나 ADR로 잇는다')
 }).strict()
 
+export const createOpsCommandPostReviewResponseImpactCompletedPaymentsMin = 0;
+
+export const createOpsCommandPostReviewResponseImpactPreTurnAdmissionsMin = 0;
+
+
+
 export const CreateOpsCommandPostReviewResponse = zod.object({
   "commandId": zod.uuid(),
   "type": zod.enum(['KILL_SWITCH', 'AUTOMATION_STOP']),
@@ -1631,6 +1854,7 @@ export const CreateOpsCommandPostReviewResponse = zod.object({
   "comment": zod.string().nullable().describe('검토 의견'),
   "soloSelfReview": zod.boolean().describe('1인 기간 자기 검토(활성 commander가 실행자 한 명뿐일 때)'),
   "execution": zod.object({
+  "reauthAt": zod.iso.datetime({"offset":true}).nullish().describe('접수 때 재인증을 확인한 시각. 2026-12-31 전에 낸 명령은 null'),
   "dispatchedAt": zod.iso.datetime({"offset":true}).nullish(),
   "ackedAt": zod.iso.datetime({"offset":true}).nullish(),
   "attempts": zod.int().optional()
@@ -1643,8 +1867,22 @@ export const CreateOpsCommandPostReviewResponse = zod.object({
 })).describe('★ 정지부터 재개(아직이면 지금)까지 같은 범위에서 만든 명령'),
   "impact": zod.object({
   "stopped": zod.boolean().optional().describe('아직 정지 중(재개 전)'),
-  "stopDurationSec": zod.int().nullish().describe('정지부터 재개까지(재개 전이면 null)')
-}).describe('★ 영향 가운데 ops DB로 셀 수 있는 것(정지 시간). 나머지 지표는 unavailable'),
+  "stopDurationSec": zod.int().nullish().describe('정지부터 재개까지(재개 전이면 null)'),
+  "completedPayments": zod.int().min(createOpsCommandPostReviewResponseImpactCompletedPaymentsMin).optional().describe('정지 동안 승인된 결제 수'),
+  "admissionTargets": zod.array(zod.object({
+  "eventId": zod.uuid(),
+  "before": zod.number(),
+  "after": zod.number()
+})).optional().describe('동시 입장 목표가 달라진 회차. 달라진 회차가 없으면 빈 목록'),
+  "errorBudget": zod.array(zod.object({
+  "journey": zod.string().describe('OpsAlert.journey의 값'),
+  "allowed": zod.number(),
+  "usedBefore": zod.number(),
+  "usedAfter": zod.number()
+})).optional().describe('여정마다 최근 70분에 허용한 실패 건수와 쓴 건수(정지할 때 → 끝). 모든 회차의 합이다'),
+  "preTurnAdmissions": zod.int().min(createOpsCommandPostReviewResponseImpactPreTurnAdmissionsMin).optional().describe('차례 전에 입장한 수(늘 0이어야 한다)'),
+  "etaRatioP90": zod.number().optional().describe('실제 대기 ÷ 처음 보인 예상 대기의 90번째 백분위(1이면 꼭 맞다)')
+}).describe('★ 영향. 정지 시간은 ops DB, 나머지는 정지부터 재개(재개 전이면 지금)까지의 지표다. 명령 3은 completedPayments, 명령 11은 admissionTargets·errorBudget·preTurnAdmissions·etaRatioP90을 싣고, 세지 못한 칸은 빼고 unavailable에 까닭을 둔다'),
   "resumption": zod.object({
   "revertRequestedAt": zod.iso.datetime({"offset":true}).nullish(),
   "revertedAt": zod.iso.datetime({"offset":true}).nullish(),
@@ -1664,7 +1902,7 @@ export const CreateOpsCommandPostReviewResponse = zod.object({
   "source": zod.string(),
   "reason": zod.string()
 })).describe('원천이 없어 채우지 못한 ★ 칸과 까닭(0으로 적지 않는다)')
-}).describe('명령 3·11 사후 검토 보고서(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7, docs/features/control-tower.md §6 \'사후 검토 보고서의 항목\'). 사람 칸은 대응 표(command_actor)로 푼 관리 계정이고 대응을 지웠으면 adminAccountId가 없다. ★ 지표 칸은 unavailable에만 있다')
+}).describe('명령 3·11 사후 검토 보고서(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7, docs/features/control-tower.md §6 \'사후 검토 보고서의 항목\'). 사람 칸은 대응 표(command_actor)로 푼 관리 계정이고 대응을 지웠으면 adminAccountId가 없다. ★ 지표 칸은 정지 구간의 지표로 채우고(ADR-0678 결정 3), 채우지 못한 칸은 unavailable에만 있다')
 
 /**
  * 추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7. 보고서(제출 전이면 비어 있음)·기한·검토와 ★ 칸을 준다. ★ 칸은 ops DB로 채운다: 실행 기록(처음 전달·ack 시각, 시도 수, 실행 사유), 정지부터 재개까지 같은 범위(전체 정지면 모든 명령, 회차 정지면 회차가 겹치는 명령)에서 만든 명령, 재개 시각과 되돌리기를 요청·승인한 사람. 지표 칸(영향)은 원천이 생길 때까지 unavailable에 칸 이름과 까닭으로만 싣는다(0으로 적지 않는다). 할 일이 없는 명령(명령 3·11 밖, 처음 전달 전)은 404다. Cache-Control: no-store
@@ -1673,6 +1911,12 @@ export const CreateOpsCommandPostReviewResponse = zod.object({
 export const GetOpsCommandPostReviewParams = zod.object({
   "commandId": zod.string()
 })
+
+export const getOpsCommandPostReviewResponseImpactCompletedPaymentsMin = 0;
+
+export const getOpsCommandPostReviewResponseImpactPreTurnAdmissionsMin = 0;
+
+
 
 export const GetOpsCommandPostReviewResponse = zod.object({
   "commandId": zod.uuid(),
@@ -1711,6 +1955,7 @@ export const GetOpsCommandPostReviewResponse = zod.object({
   "comment": zod.string().nullable().describe('검토 의견'),
   "soloSelfReview": zod.boolean().describe('1인 기간 자기 검토(활성 commander가 실행자 한 명뿐일 때)'),
   "execution": zod.object({
+  "reauthAt": zod.iso.datetime({"offset":true}).nullish().describe('접수 때 재인증을 확인한 시각. 2026-12-31 전에 낸 명령은 null'),
   "dispatchedAt": zod.iso.datetime({"offset":true}).nullish(),
   "ackedAt": zod.iso.datetime({"offset":true}).nullish(),
   "attempts": zod.int().optional()
@@ -1723,8 +1968,22 @@ export const GetOpsCommandPostReviewResponse = zod.object({
 })).describe('★ 정지부터 재개(아직이면 지금)까지 같은 범위에서 만든 명령'),
   "impact": zod.object({
   "stopped": zod.boolean().optional().describe('아직 정지 중(재개 전)'),
-  "stopDurationSec": zod.int().nullish().describe('정지부터 재개까지(재개 전이면 null)')
-}).describe('★ 영향 가운데 ops DB로 셀 수 있는 것(정지 시간). 나머지 지표는 unavailable'),
+  "stopDurationSec": zod.int().nullish().describe('정지부터 재개까지(재개 전이면 null)'),
+  "completedPayments": zod.int().min(getOpsCommandPostReviewResponseImpactCompletedPaymentsMin).optional().describe('정지 동안 승인된 결제 수'),
+  "admissionTargets": zod.array(zod.object({
+  "eventId": zod.uuid(),
+  "before": zod.number(),
+  "after": zod.number()
+})).optional().describe('동시 입장 목표가 달라진 회차. 달라진 회차가 없으면 빈 목록'),
+  "errorBudget": zod.array(zod.object({
+  "journey": zod.string().describe('OpsAlert.journey의 값'),
+  "allowed": zod.number(),
+  "usedBefore": zod.number(),
+  "usedAfter": zod.number()
+})).optional().describe('여정마다 최근 70분에 허용한 실패 건수와 쓴 건수(정지할 때 → 끝). 모든 회차의 합이다'),
+  "preTurnAdmissions": zod.int().min(getOpsCommandPostReviewResponseImpactPreTurnAdmissionsMin).optional().describe('차례 전에 입장한 수(늘 0이어야 한다)'),
+  "etaRatioP90": zod.number().optional().describe('실제 대기 ÷ 처음 보인 예상 대기의 90번째 백분위(1이면 꼭 맞다)')
+}).describe('★ 영향. 정지 시간은 ops DB, 나머지는 정지부터 재개(재개 전이면 지금)까지의 지표다. 명령 3은 completedPayments, 명령 11은 admissionTargets·errorBudget·preTurnAdmissions·etaRatioP90을 싣고, 세지 못한 칸은 빼고 unavailable에 까닭을 둔다'),
   "resumption": zod.object({
   "revertRequestedAt": zod.iso.datetime({"offset":true}).nullish(),
   "revertedAt": zod.iso.datetime({"offset":true}).nullish(),
@@ -1744,7 +2003,7 @@ export const GetOpsCommandPostReviewResponse = zod.object({
   "source": zod.string(),
   "reason": zod.string()
 })).describe('원천이 없어 채우지 못한 ★ 칸과 까닭(0으로 적지 않는다)')
-}).describe('명령 3·11 사후 검토 보고서(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7, docs/features/control-tower.md §6 \'사후 검토 보고서의 항목\'). 사람 칸은 대응 표(command_actor)로 푼 관리 계정이고 대응을 지웠으면 adminAccountId가 없다. ★ 지표 칸은 unavailable에만 있다')
+}).describe('명령 3·11 사후 검토 보고서(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7, docs/features/control-tower.md §6 \'사후 검토 보고서의 항목\'). 사람 칸은 대응 표(command_actor)로 푼 관리 계정이고 대응을 지웠으면 adminAccountId가 없다. ★ 지표 칸은 정지 구간의 지표로 채우고(ADR-0678 결정 3), 채우지 못한 칸은 unavailable에만 있다')
 
 /**
  * FR-030, POL-021 C(4), 추천 적용 2026-10-14, ADR-0062. 실행한 commander가 부르면 403('실행한 분은 검토할 수 없습니다. 다른 commander가 검토합니다', 1인 기간 예외는 403 설명). 기한을 넘기면 SEV3. 첫 구현(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7): 검토 기한은 제출 + 7일(정각이면 넘김)이고 늦은 검토도 받아 late로 적는다. 1인 기간은 identity ListAdminAccounts의 활성 commander가 실행자 한 명뿐인 때이고, 확인하지 못하면 503이며 자기 검토를 받지 않는다. comment는 제출 글과 같은 규칙(NFC 한 번, 2,000자, 제어 문자)이다
@@ -1762,6 +2021,12 @@ export const CreateOpsCommandPostReviewConfirmationBody = zod.object({
   "assessment": zod.enum(['APPROPRIATE', 'INAPPROPRIATE', 'INCONCLUSIVE']).describe('정지가 적절했는가: 적절했다, 적절하지 않았다, 판단 보류'),
   "comment": zod.string().min(1).max(createOpsCommandPostReviewConfirmationBodyCommentMax)
 }).strict()
+
+export const createOpsCommandPostReviewConfirmationResponseImpactCompletedPaymentsMin = 0;
+
+export const createOpsCommandPostReviewConfirmationResponseImpactPreTurnAdmissionsMin = 0;
+
+
 
 export const CreateOpsCommandPostReviewConfirmationResponse = zod.object({
   "commandId": zod.uuid(),
@@ -1800,6 +2065,7 @@ export const CreateOpsCommandPostReviewConfirmationResponse = zod.object({
   "comment": zod.string().nullable().describe('검토 의견'),
   "soloSelfReview": zod.boolean().describe('1인 기간 자기 검토(활성 commander가 실행자 한 명뿐일 때)'),
   "execution": zod.object({
+  "reauthAt": zod.iso.datetime({"offset":true}).nullish().describe('접수 때 재인증을 확인한 시각. 2026-12-31 전에 낸 명령은 null'),
   "dispatchedAt": zod.iso.datetime({"offset":true}).nullish(),
   "ackedAt": zod.iso.datetime({"offset":true}).nullish(),
   "attempts": zod.int().optional()
@@ -1812,8 +2078,22 @@ export const CreateOpsCommandPostReviewConfirmationResponse = zod.object({
 })).describe('★ 정지부터 재개(아직이면 지금)까지 같은 범위에서 만든 명령'),
   "impact": zod.object({
   "stopped": zod.boolean().optional().describe('아직 정지 중(재개 전)'),
-  "stopDurationSec": zod.int().nullish().describe('정지부터 재개까지(재개 전이면 null)')
-}).describe('★ 영향 가운데 ops DB로 셀 수 있는 것(정지 시간). 나머지 지표는 unavailable'),
+  "stopDurationSec": zod.int().nullish().describe('정지부터 재개까지(재개 전이면 null)'),
+  "completedPayments": zod.int().min(createOpsCommandPostReviewConfirmationResponseImpactCompletedPaymentsMin).optional().describe('정지 동안 승인된 결제 수'),
+  "admissionTargets": zod.array(zod.object({
+  "eventId": zod.uuid(),
+  "before": zod.number(),
+  "after": zod.number()
+})).optional().describe('동시 입장 목표가 달라진 회차. 달라진 회차가 없으면 빈 목록'),
+  "errorBudget": zod.array(zod.object({
+  "journey": zod.string().describe('OpsAlert.journey의 값'),
+  "allowed": zod.number(),
+  "usedBefore": zod.number(),
+  "usedAfter": zod.number()
+})).optional().describe('여정마다 최근 70분에 허용한 실패 건수와 쓴 건수(정지할 때 → 끝). 모든 회차의 합이다'),
+  "preTurnAdmissions": zod.int().min(createOpsCommandPostReviewConfirmationResponseImpactPreTurnAdmissionsMin).optional().describe('차례 전에 입장한 수(늘 0이어야 한다)'),
+  "etaRatioP90": zod.number().optional().describe('실제 대기 ÷ 처음 보인 예상 대기의 90번째 백분위(1이면 꼭 맞다)')
+}).describe('★ 영향. 정지 시간은 ops DB, 나머지는 정지부터 재개(재개 전이면 지금)까지의 지표다. 명령 3은 completedPayments, 명령 11은 admissionTargets·errorBudget·preTurnAdmissions·etaRatioP90을 싣고, 세지 못한 칸은 빼고 unavailable에 까닭을 둔다'),
   "resumption": zod.object({
   "revertRequestedAt": zod.iso.datetime({"offset":true}).nullish(),
   "revertedAt": zod.iso.datetime({"offset":true}).nullish(),
@@ -1833,7 +2113,7 @@ export const CreateOpsCommandPostReviewConfirmationResponse = zod.object({
   "source": zod.string(),
   "reason": zod.string()
 })).describe('원천이 없어 채우지 못한 ★ 칸과 까닭(0으로 적지 않는다)')
-}).describe('명령 3·11 사후 검토 보고서(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7, docs/features/control-tower.md §6 \'사후 검토 보고서의 항목\'). 사람 칸은 대응 표(command_actor)로 푼 관리 계정이고 대응을 지웠으면 adminAccountId가 없다. ★ 지표 칸은 unavailable에만 있다')
+}).describe('명령 3·11 사후 검토 보고서(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7, docs/features/control-tower.md §6 \'사후 검토 보고서의 항목\'). 사람 칸은 대응 표(command_actor)로 푼 관리 계정이고 대응을 지웠으면 adminAccountId가 없다. ★ 지표 칸은 정지 구간의 지표로 채우고(ADR-0678 결정 3), 채우지 못한 칸은 unavailable에만 있다')
 
 /**
  * SCR-068 [홈 구성] 탭(추천 적용 2026-10-14, ADR-0063). viewer 이상
@@ -8330,6 +8610,22 @@ export const GetOpsCommandParams = zod.object({
   "commandId": zod.string()
 })
 
+export const getOpsCommandResponseEffectOneBeforeBlockedRatioMin = 0;
+export const getOpsCommandResponseEffectOneBeforeBlockedRatioMax = 1;
+
+export const getOpsCommandResponseEffectOneBeforePassRateMin = 0;
+export const getOpsCommandResponseEffectOneBeforePassRateMax = 1;
+
+export const getOpsCommandResponseEffectOneBeforeObjectionsMin = 0;
+
+export const getOpsCommandResponseEffectOneAfterBlockedRatioMin = 0;
+export const getOpsCommandResponseEffectOneAfterBlockedRatioMax = 1;
+
+export const getOpsCommandResponseEffectOneAfterPassRateMin = 0;
+export const getOpsCommandResponseEffectOneAfterPassRateMax = 1;
+
+export const getOpsCommandResponseEffectOneAfterObjectionsMin = 0;
+
 
 
 
@@ -8399,6 +8695,21 @@ export const GetOpsCommandResponse = zod.object({
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
 }).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "effect": zod.union([zod.object({
+  "appliedAt": zod.iso.datetime({"offset":true}).describe('걸린 시각(ackedAt)'),
+  "measuredAt": zod.iso.datetime({"offset":true}),
+  "before": zod.object({
+  "blockedRatio": zod.number().min(getOpsCommandResponseEffectOneBeforeBlockedRatioMin).max(getOpsCommandResponseEffectOneBeforeBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(getOpsCommandResponseEffectOneBeforePassRateMin).max(getOpsCommandResponseEffectOneBeforePassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(getOpsCommandResponseEffectOneBeforeObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('걸기 전 5분'),
+  "after": zod.object({
+  "blockedRatio": zod.number().min(getOpsCommandResponseEffectOneAfterBlockedRatioMin).max(getOpsCommandResponseEffectOneAfterBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(getOpsCommandResponseEffectOneAfterPassRateMin).max(getOpsCommandResponseEffectOneAfterPassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(getOpsCommandResponseEffectOneAfterObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('건 뒤 지금까지'),
+  "isBlockingPeople": zod.boolean().describe('차단이 사람을 막고 있을 수 있는가: 통과율이 10%p [가정] 넘게 떨어졌거나 이의 제기가 5건 [가정]을 넘었다. 참이면 SEV2 경보가 함께 열린다')
+}).describe('명령 4(대역 차단)·5(봇 판정 강도)를 건 뒤 10분 동안의 효과(ADR-0678 결정 2, control-tower §3 \'명령 4·5 효과 줄\'). 두 명령 모두 전체에 걸리므로 값은 모든 회차의 합이다'),zod.null()]).optional().describe('명령 4·5 상세에만: 건 뒤 10분 동안의 효과. 볼 때가 아니면 칸이 없고, 지표를 읽지 못하면 null'),
   "auditRecords": zod.array(zod.object({
   "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
   "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),

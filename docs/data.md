@@ -2785,7 +2785,7 @@ erDiagram
         text actor_role "viewer|operator|commander|system(그때의 역할)"
         text reason
         jsonb dry_run "DRY_RUN 사건(시스템 자동 조치는 DISPATCHED 사건)의 dry-run 기록(openapi CommandDryRun)"
-        jsonb detail "사건마다 다른 값: EXTENDED·EXTEND_ACKED의 새 만료, DRY_RUN_COMPARED의 예측·실제·센 시각·차이(추천 적용 2026-11-21, BAT-355, 마이그레이션 ops 0021)"
+        jsonb detail "사건마다 다른 값: CREATED의 재인증 확인 시각 reauthAt(위험 명령만, 2026-12-31, ADR-0678 결정 3), EXTENDED·EXTEND_ACKED의 새 만료, DRY_RUN_COMPARED의 예측·실제·센 시각·차이(추천 적용 2026-11-21, BAT-355, 마이그레이션 ops 0021)"
         timestamptz acked_at
     }
     ops_command {

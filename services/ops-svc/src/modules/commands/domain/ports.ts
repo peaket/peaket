@@ -1,6 +1,8 @@
 // 운영 명령 포트(저장소·실행·dry-run 원천·신호). 도메인은 DB·HTTP를 모른다.
 // 상태를 바꾸는 쓰기는 모두 CommandWriter(잠근 명령 행 하나의 트랜잭션) 위에서 command-writes.ts의 함수가 한다.
 import type { Command, CommandDeliveryView, CommandExecutionActor, CommandExecutionResult, CommandIdempotency, CommandState, CommandType, NewCommand } from './command.js';
+import type { EffectMeasurement, TimeRange } from './command-effect.js';
+import type { StopImpact, StopRange } from './stop-impact.js';
 import type { PostReviewAlertKind, PostReviewRow, PostReviewWriter } from './post-review.js';
 
 export interface CommandListQuery {
@@ -203,6 +205,16 @@ export interface CommandTimelineEntry {
   readonly actorAccountId?: string;
   readonly reason: string;
   readonly createdAtMs: number;
+  /** 위험 명령을 접수할 때 재인증을 확인한 시각(CREATED 사건에만) */
+  readonly reauthAtMs?: number;
+}
+
+/** 명령이 한 일을 지표로 세는 원천(ADR-0678 결정 2·3). 읽지 못하면 던진다 */
+export interface CommandMetrics {
+  /** 한 구간의 진입 판정·추가 검증·이의 제기 */
+  effect(range: TimeRange): Promise<EffectMeasurement>;
+  /** 명령 3·11 정지 구간의 영향 */
+  stopImpact(range: StopRange): Promise<StopImpact>;
 }
 
 /** 활성 commander 목록(identity ListAdminAccounts, 1인 기간 판정). 닿지 못하면 던진다(받는 층 503, 자기 검토를 받지 않는다) */

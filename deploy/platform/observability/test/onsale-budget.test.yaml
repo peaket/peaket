@@ -1,0 +1,22 @@
+# 예산을 다 쓴 경보(C-T52 ①, ADR-0678 결정 1)
+rule_files:
+  - deploy/platform/observability/alerts/onsale-budget.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'C-T52 ① 쓴 실패가 허용과 같아지면 그 회차·여정만 SEV2이고, 못 미치거나 요청이 없어 허용이 0이면 울리지 않는다'
+    interval: 5s
+    input_series:
+      - { series: 'peaket:slo:onsale_allowed{event_id="ev-1",journey="payment_confirm"}', values: '12x120' }
+      - { series: 'peaket:slo:onsale_used{event_id="ev-1",journey="payment_confirm"}', values: '11.9x59 12x60' }
+      - { series: 'peaket:slo:onsale_allowed{event_id="ev-1",journey="hold"}', values: '40x120' }
+      - { series: 'peaket:slo:onsale_used{event_id="ev-1",journey="hold"}', values: '3x120' }
+      - { series: 'peaket:slo:onsale_allowed{event_id="ev-1",journey="queue_entry"}', values: '0x120' }
+      - { series: 'peaket:slo:onsale_used{event_id="ev-1",journey="queue_entry"}', values: '0x120' }
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="slo_onsale_budget_exhausted",alertstate="firing"}'
+        eval_time: 4m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="slo_onsale_budget_exhausted",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - { labels: 'ALERTS{alertname="slo_onsale_budget_exhausted",alertstate="firing",event_id="ev-1",journey="payment_confirm",kind="slo",severity="sev2"}', value: 1 }

@@ -11,6 +11,11 @@
  */
 import * as zod from 'zod';
 
+export const commandPostReviewImpactCompletedPaymentsMin = 0;
+
+export const commandPostReviewImpactPreTurnAdmissionsMin = 0;
+
+
 export const CommandPostReview = zod.object({
   "commandId": zod.uuid(),
   "type": zod.enum(['KILL_SWITCH', 'AUTOMATION_STOP']),
@@ -48,6 +53,7 @@ export const CommandPostReview = zod.object({
   "comment": zod.string().nullable().describe('검토 의견'),
   "soloSelfReview": zod.boolean().describe('1인 기간 자기 검토(활성 commander가 실행자 한 명뿐일 때)'),
   "execution": zod.object({
+  "reauthAt": zod.iso.datetime({"offset":true}).nullish().describe('접수 때 재인증을 확인한 시각. 2026-12-31 전에 낸 명령은 null'),
   "dispatchedAt": zod.iso.datetime({"offset":true}).nullish(),
   "ackedAt": zod.iso.datetime({"offset":true}).nullish(),
   "attempts": zod.int().optional()
@@ -60,8 +66,22 @@ export const CommandPostReview = zod.object({
 })).describe('★ 정지부터 재개(아직이면 지금)까지 같은 범위에서 만든 명령'),
   "impact": zod.object({
   "stopped": zod.boolean().optional().describe('아직 정지 중(재개 전)'),
-  "stopDurationSec": zod.int().nullish().describe('정지부터 재개까지(재개 전이면 null)')
-}).describe('★ 영향 가운데 ops DB로 셀 수 있는 것(정지 시간). 나머지 지표는 unavailable'),
+  "stopDurationSec": zod.int().nullish().describe('정지부터 재개까지(재개 전이면 null)'),
+  "completedPayments": zod.int().min(commandPostReviewImpactCompletedPaymentsMin).optional().describe('정지 동안 승인된 결제 수'),
+  "admissionTargets": zod.array(zod.object({
+  "eventId": zod.uuid(),
+  "before": zod.number(),
+  "after": zod.number()
+})).optional().describe('동시 입장 목표가 달라진 회차. 달라진 회차가 없으면 빈 목록'),
+  "errorBudget": zod.array(zod.object({
+  "journey": zod.string().describe('OpsAlert.journey의 값'),
+  "allowed": zod.number(),
+  "usedBefore": zod.number(),
+  "usedAfter": zod.number()
+})).optional().describe('여정마다 최근 70분에 허용한 실패 건수와 쓴 건수(정지할 때 → 끝). 모든 회차의 합이다'),
+  "preTurnAdmissions": zod.int().min(commandPostReviewImpactPreTurnAdmissionsMin).optional().describe('차례 전에 입장한 수(늘 0이어야 한다)'),
+  "etaRatioP90": zod.number().optional().describe('실제 대기 ÷ 처음 보인 예상 대기의 90번째 백분위(1이면 꼭 맞다)')
+}).describe('★ 영향. 정지 시간은 ops DB, 나머지는 정지부터 재개(재개 전이면 지금)까지의 지표다. 명령 3은 completedPayments, 명령 11은 admissionTargets·errorBudget·preTurnAdmissions·etaRatioP90을 싣고, 세지 못한 칸은 빼고 unavailable에 까닭을 둔다'),
   "resumption": zod.object({
   "revertRequestedAt": zod.iso.datetime({"offset":true}).nullish(),
   "revertedAt": zod.iso.datetime({"offset":true}).nullish(),
@@ -81,7 +101,7 @@ export const CommandPostReview = zod.object({
   "source": zod.string(),
   "reason": zod.string()
 })).describe('원천이 없어 채우지 못한 ★ 칸과 까닭(0으로 적지 않는다)')
-}).describe('명령 3·11 사후 검토 보고서(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7, docs/features/control-tower.md §6 \'사후 검토 보고서의 항목\'). 사람 칸은 대응 표(command_actor)로 푼 관리 계정이고 대응을 지웠으면 adminAccountId가 없다. ★ 지표 칸은 unavailable에만 있다')
+}).describe('명령 3·11 사후 검토 보고서(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7, docs/features/control-tower.md §6 \'사후 검토 보고서의 항목\'). 사람 칸은 대응 표(command_actor)로 푼 관리 계정이고 대응을 지웠으면 adminAccountId가 없다. ★ 지표 칸은 정지 구간의 지표로 채우고(ADR-0678 결정 3), 채우지 못한 칸은 unavailable에만 있다')
 
 export type CommandPostReview = zod.input<typeof CommandPostReview>;
 export type CommandPostReviewOutput = zod.output<typeof CommandPostReview>;

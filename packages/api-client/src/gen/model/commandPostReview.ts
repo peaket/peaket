@@ -20,7 +20,7 @@ import type { CommandPostReviewUnavailableItem } from './commandPostReviewUnavai
 import type { OpsActor } from './opsActor';
 
 /**
- * 명령 3·11 사후 검토 보고서(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7, docs/features/control-tower.md §6 '사후 검토 보고서의 항목'). 사람 칸은 대응 표(command_actor)로 푼 관리 계정이고 대응을 지웠으면 adminAccountId가 없다. ★ 지표 칸은 unavailable에만 있다
+ * 명령 3·11 사후 검토 보고서(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7, docs/features/control-tower.md §6 '사후 검토 보고서의 항목'). 사람 칸은 대응 표(command_actor)로 푼 관리 계정이고 대응을 지웠으면 adminAccountId가 없다. ★ 지표 칸은 정지 구간의 지표로 채우고(ADR-0678 결정 3), 채우지 못한 칸은 unavailable에만 있다
  */
 export interface CommandPostReview {
   commandId: string;
@@ -64,7 +64,7 @@ export interface CommandPostReview {
   execution: CommandPostReviewExecution;
   /** ★ 정지부터 재개(아직이면 지금)까지 같은 범위에서 만든 명령 */
   actionsDuringStop: CommandPostReviewActionsDuringStopItem[];
-  /** ★ 영향 가운데 ops DB로 셀 수 있는 것(정지 시간). 나머지 지표는 unavailable */
+  /** ★ 영향. 정지 시간은 ops DB, 나머지는 정지부터 재개(재개 전이면 지금)까지의 지표다. 명령 3은 completedPayments, 명령 11은 admissionTargets·errorBudget·preTurnAdmissions·etaRatioP90을 싣고, 세지 못한 칸은 빼고 unavailable에 까닭을 둔다 */
   impact: CommandPostReviewImpact;
   /** ★ 재개: 되돌리기 요청·완료 시각과 요청자·승인자(아직이면 null) */
   resumption: CommandPostReviewResumption;

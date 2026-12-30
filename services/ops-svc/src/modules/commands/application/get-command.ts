@@ -4,6 +4,8 @@ import type { Command } from '../domain/command.js';
 import { applyCheckViewOf } from '../domain/apply-check.js';
 import { isSettingCommand } from '../domain/setting-commands.js';
 import type { AuditCheckpointService, AuditRecordRef } from '../../audit/index.js';
+import type { CommandEffect } from '../domain/command-effect.js';
+import type { MeasureCommandEffect } from './watch-command-effects.js';
 import type { ApplyCheckStore, CommandStore, ControlDeliveries } from '../domain/ports.js';
 
 export class GetCommand {
@@ -15,7 +17,14 @@ export class GetCommand {
     private readonly applyChecks?: Pick<ApplyCheckStore, 'latestOf'>,
     /** 감사 체인 읽기. 없으면 상세에 감사 기록 칸이 없다 */
     private readonly audit?: Pick<AuditCheckpointService, 'recordsOf'>,
+    /** 명령 4·5를 건 뒤의 효과. 없으면 상세에 효과 칸이 없다 */
+    private readonly effect?: MeasureCommandEffect,
   ) {}
+
+  /** 명령 4·5의 효과(건 뒤 10분 동안). 볼 때가 아니면 undefined, 지표를 읽지 못하면 'unavailable' */
+  async effectOf(command: Command, nowMs: number): Promise<CommandEffect | 'unavailable' | undefined> {
+    return this.effect?.of(command, nowMs).catch(() => 'unavailable' as const);
+  }
 
   /** 이 명령이 남긴 감사 기록(요청·승인·실행 등, 차례대로). 검증 묶음으로 낼 하나를 화면이 고른다(ADR-0612) */
   async auditRecords(commandId: string): Promise<readonly AuditRecordRef[] | undefined> {

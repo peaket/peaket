@@ -1,0 +1,48 @@
+# 명령 4·5의 효과와 명령 3·11 정지 구간을 세는 식(C-T33, C-T10 ②, ADR-0678 결정 2·3).
+# 식은 services/ops-svc/src/modules/commands/adapters/prometheus-command-metrics.ts가 10분 구간에 보내는 것 그대로다(test/command-metrics.test.ts가 견준다).
+rule_files:
+  - deploy/platform/observability/rules/edge-failures.yaml
+evaluation_interval: 1m
+tests:
+  - name: 'C-T33 진입 판정·추가 검증 제출·이의를 10분 구간으로 세고, 다른 자리의 판정과 거절된 이의는 세지 않는다'
+    interval: 15s
+    input_series:
+      - { series: 'up{app="trust-svc",pod="a"}', values: '1x60' }
+      - { series: 'up{app="queue-svc",pod="a"}', values: '1x60' }
+      - { series: 'trust_verdicts_total{context="LOBBY_ENTRY",verdict="ALLOW"}', values: '0+8x60' }
+      - { series: 'trust_verdicts_total{context="LOBBY_ENTRY",verdict="CHALLENGE"}', values: '0+2x60' }
+      - { series: 'trust_verdicts_total{context="LOGIN",verdict="CHALLENGE"}', values: '0+100x60' }
+      - { series: 'queue_verification_submissions_total{result="passed"}', values: '0+4x60' }
+      - { series: 'queue_verification_submissions_total{result="challenge_failed"}', values: '0+1x60' }
+      - { series: 'queue_verification_submissions_total{result="rate_limited"}', values: '0+50x60' }
+      - { series: 'queue_verification_appeals_total{result="duplicate"}', values: '0+1x60' }
+    promql_expr_test:
+      - expr: >-
+          label_replace(((sum(increase(trust_verdicts_total{context="LOBBY_ENTRY"}[600s])) or vector(0)) and on() (max(up{app="trust-svc"}) == 1)), "part", "entries", "", "") or label_replace(((sum(increase(trust_verdicts_total{context="LOBBY_ENTRY",verdict="CHALLENGE"}[600s])) or vector(0)) and on() (max(up{app="trust-svc"}) == 1)), "part", "challenged", "", "") or label_replace(((sum(increase(queue_verification_submissions_total{result=~"passed|passed_without_human_check|challenge_failed|reverify_required|person_mismatch"}[600s])) or vector(0)) and on() (max(up{app="queue-svc"}) == 1)), "part", "judged", "", "") or label_replace(((sum(increase(queue_verification_submissions_total{result=~"passed|passed_without_human_check"}[600s])) or vector(0)) and on() (max(up{app="queue-svc"}) == 1)), "part", "passed", "", "") or label_replace(((sum(increase(queue_verification_appeals_total{result="accepted"}[600s])) or vector(0)) and on() (max(up{app="queue-svc"}) == 1)), "part", "objections", "", "")
+        eval_time: 12m
+        exp_samples:
+          - { labels: '{part="entries"}', value: 400 }
+          - { labels: '{part="challenged"}', value: 80 }
+          - { labels: '{part="judged"}', value: 200 }
+          - { labels: '{part="passed"}', value: 160 }
+          - { labels: '{part="objections"}', value: 0 }
+      # 서비스가 긁히지 않으면 0이 아니라 값이 없다
+      - expr: >-
+          label_replace(((sum(increase(trust_verdicts_total{context="LOBBY_ENTRY"}[600s])) or vector(0)) and on() (max(up{app="trust-svc"}) == 1)), "part", "entries", "", "") or label_replace(((sum(increase(trust_verdicts_total{context="LOBBY_ENTRY",verdict="CHALLENGE"}[600s])) or vector(0)) and on() (max(up{app="trust-svc"}) == 1)), "part", "challenged", "", "") or label_replace(((sum(increase(queue_verification_submissions_total{result=~"passed|passed_without_human_check|challenge_failed|reverify_required|person_mismatch"}[600s])) or vector(0)) and on() (max(up{app="queue-svc"}) == 1)), "part", "judged", "", "") or label_replace(((sum(increase(queue_verification_submissions_total{result=~"passed|passed_without_human_check"}[600s])) or vector(0)) and on() (max(up{app="queue-svc"}) == 1)), "part", "passed", "", "") or label_replace(((sum(increase(queue_verification_appeals_total{result="accepted"}[600s])) or vector(0)) and on() (max(up{app="queue-svc"}) == 1)), "part", "objections", "", "")
+        eval_time: 40m
+        exp_samples: []
+  - name: 'C-T10 ② 정지 구간에 승인된 결제와 차례 전 입장을 센다'
+    interval: 15s
+    input_series:
+      - { series: 'up{app="payment-svc",pod="a"}', values: '1x60' }
+      - { series: 'up{app="queue-svc",pod="a"}', values: '1x60' }
+      - { series: 'funnel_stage_total{event_id="e1",stage="approved"}', values: '0+1x60' }
+      - { series: 'funnel_stage_total{event_id="e1",stage="issued"}', values: '0+5x60' }
+      - { series: 'queue_admit_before_turn_total', values: '0x60' }
+    promql_expr_test:
+      - expr: >-
+          label_replace(((sum(increase(funnel_stage_total{stage="approved"}[600s])) or vector(0)) and on() (max(up{app="payment-svc"}) == 1)), "part", "completedPayments", "", "") or label_replace(((sum(increase(queue_admit_before_turn_total[600s])) or vector(0)) and on() (max(up{app="queue-svc"}) == 1)), "part", "preTurnAdmissions", "", "") or label_replace(histogram_quantile(0.9, sum by (le) (rate(queue_eta_error_ratio_bucket[600s]))), "part", "etaRatioP90", "", "")
+        eval_time: 12m
+        exp_samples:
+          - { labels: '{part="completedPayments"}', value: 40 }
+          - { labels: '{part="preTurnAdmissions"}', value: 0 }

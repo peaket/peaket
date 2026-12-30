@@ -18,6 +18,7 @@ import { CheckSettingsApply } from './application/check-settings-apply.js';
 import { PublishOnsaleLogSampling, type OnsaleScheduleSource } from './domain/log-sampling.js';
 import { PostReviews } from './application/post-review.js';
 import { RetryCommand } from './application/retry-command.js';
+import { MeasureCommandEffect, WatchCommandEffects } from './application/watch-command-effects.js';
 import { ExtendCommand, RevertCommand } from './application/revert-command.js';
 import { COMMAND_MAINTENANCE_INTERVAL_MS, type CommandType } from './domain/command.js';
 import type { DryRunSource } from './domain/dry-run.js';
@@ -29,7 +30,7 @@ import type { ProtectedRangeList } from './domain/protected-ranges.js';
 import { LogCommandSecurityEvents, PromCommandSignals } from './adapters/command-signals.js';
 import { UnavailableDryRunSource } from './adapters/unavailable-dry-run-source.js';
 import { OpsEventLog, OpsEventStore } from './adapters/ops-event-log.js';
-import type { ActiveCommanders, BlockIpSetReader } from './domain/ports.js';
+import type { ActiveCommanders, BlockIpSetReader, CommandMetrics } from './domain/ports.js';
 import type { OpsAlertStore } from '../alerts/index.js';
 import { RecordOpsAlert } from '../alerts/index.js';
 import type { ApprovalReauthVerifier } from '../payouts/index.js';
@@ -62,6 +63,8 @@ export interface CommandsModuleExtras {
   readonly saleReopen?: SaleReopenPort;
   /** 명령 3·11 사후 검토(ADR-0349 결정 7): 1인 기간 판정(identity 활성 commander)과 기한 넘김 SEV3 경보 저장소. commanders가 없으면 실행자의 검토는 503이다 */
   readonly postReviews?: { readonly commanders?: ActiveCommanders; readonly alerts?: OpsAlertStore };
+  /** 명령 4·5의 효과와 명령 3·11 정지 구간의 영향을 세는 지표(ADR-0678). 없으면 그 칸은 비어 있고 차단 효과 경보도 돌지 않는다 */
+  readonly metrics?: CommandMetrics;
   /** 명령 4 만료 확인이 읽는 WAF IP 집합 둘(ADR-0349 결정 10). 없으면 명령 4는 정비가 AUTO_EXPIRED로 적지 않는다 */
   readonly blockIpSets?: BlockIpSetReader;
   /**
@@ -165,10 +168,13 @@ export class CommandsModule {
     const wired = sender || extras.pgAssignment || storeSettingsWritable ? execution : undefined;
     const settingsOnly = !sender && !extras.pgAssignment && storeSettingsWritable;
     const createCommand = new CreateCommand(store, wired, guard, { dryRun, security, pgGate, settingsOnly, ...(extras.bannerTemplates ? { bannerTemplates: extras.bannerTemplates } : {}), ...(extras.control?.simulatorPg ? { simulatorPg: true } : {}) });
-    const postReviews = new PostReviews({ store, ...(extras.postReviews?.commanders ? { commanders: extras.postReviews.commanders } : {}), ...(extras.postReviews?.alerts ? { alerts: extras.postReviews.alerts } : {}) });
+    const postReviews = new PostReviews({ store, ...(extras.postReviews?.commanders ? { commanders: extras.postReviews.commanders } : {}), ...(extras.postReviews?.alerts ? { alerts: extras.postReviews.alerts } : {}), ...(extras.metrics ? { metrics: extras.metrics } : {}) });
     const applyCheckStore = applyCheckStoreOf(extras, rawStore);
     const checkSettings = settingsApplyOf(extras, applyCheckStore, clock);
     const logSampling = logSamplingOf(extras, rawStore, clock);
+    const effect = extras.metrics ? new MeasureCommandEffect(extras.metrics) : undefined;
+    const effectAlerts = extras.postReviews?.alerts;
+    const effectWatch = effect && effectAlerts ? new WatchCommandEffects({ store, effect, alerts: effectAlerts, ...(applyCheckStore ? { applyChecks: applyCheckStore } : {}) }) : undefined;
     const maintain = new MaintainCommands(store, dryRun, extras.maintenance ?? {}, { postReviews, ...(extras.blockIpSets ? { blockIpSets: extras.blockIpSets } : {}), ...(extras.edge?.waf ? { waf: extras.edge.waf } : {}), ...(dispatcher ? { control: dispatcher } : {}) });
     const maintenance: CommandMaintenanceOptions = {
       enabled: extras.maintenance?.enabled ?? false,
@@ -188,13 +194,13 @@ export class CommandsModule {
       { provide: COMMAND_SIGNALS, useValue: signals },
       { provide: COMMAND_SECURITY_EVENTS, useFactory: (logger?: PlatformLogger) => security.attach(logger), inject: [{ token: PLATFORM_LOGGER, optional: true }] },
       { provide: COMMAND_MAINTENANCE_OPTIONS, useValue: maintenance },
-      { provide: COMMAND_MAINTENANCE_EXTRAS, useValue: { ...(checkSettings ? { settingsApply: checkSettings } : {}), ...(logSampling ? { logSampling } : {}) } },
+      { provide: COMMAND_MAINTENANCE_EXTRAS, useValue: { ...(checkSettings ? { settingsApply: checkSettings } : {}), ...(logSampling ? { logSampling } : {}), ...(effectWatch ? { effectWatch } : {}) } },
       { provide: ExecuteCommand, useValue: execution },
       { provide: CreateCommand, useValue: createCommand },
       { provide: PreviewCommand, useValue: new PreviewCommand(createCommand) },
       { provide: MaintainCommands, useValue: maintain },
       { provide: ListCommands, useFactory: () => new ListCommands(store) },
-      { provide: GetCommand, useFactory: () => new GetCommand(store, extras.control?.deliveries, applyCheckStore, checkpoints) },
+      { provide: GetCommand, useFactory: () => new GetCommand(store, extras.control?.deliveries, applyCheckStore, checkpoints, effect) },
       // 승인 뒤 실행과 되돌리기 승인 뒤 되돌림 보내기에 실행기를 쓴다(실행기가 없으면 실행 없이 상태만 바뀐다)
       { provide: DecideCommand, useFactory: () => new DecideCommand(store, wired, settingsOnly) },
       { provide: RetryCommand, useFactory: () => new RetryCommand(store, execution) },

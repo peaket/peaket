@@ -3,6 +3,7 @@
 import type { Principal } from '@peaket/platform';
 import { z } from 'zod';
 import type { AuditRecordRef } from '../../audit/index.js';
+import type { CommandEffect } from '../domain/command-effect.js';
 import { COMMAND_STATES, COMMAND_TYPES, REVERT_APPROVER_ROLES, approverRolesOf, type Command } from '../domain/command.js';
 import { runbookCommandLine } from '../domain/runbook-command-line.js';
 
@@ -22,6 +23,7 @@ export const OpsActorView = z.object({ adminAccountId: z.string().optional(), di
 const DryRunCountView = z.object({ key: z.string(), value: z.number(), source: z.string(), measuredAt: z.string() });
 const DryRunPredictionView = z.object({ key: z.string(), value: z.number(), formula: z.string(), inputs: z.record(z.string(), z.number()), assumptions: z.array(z.string()) });
 const DryRunUnavailableView = z.object({ key: z.string(), source: z.string(), reason: z.string() });
+const EffectMeasurementView = z.object({ blockedRatio: z.number().nullable(), passRate: z.number().nullable(), objections: z.number().nullable() });
 const ProtectedRangeHitView = z.object({ kind: z.enum(['ASN', 'CIDR']), value: z.string(), category: z.string(), label: z.string() });
 export const CommandDryRunView = z.object({
   version: z.number(),
@@ -64,6 +66,8 @@ export const CommandView = z.object({
     .optional(),
   /** ack 시간 초과 FAILED 명령의 런북 CLI 한 줄(C-T7 ③, 상세에만) */
   runbookCommand: z.string().optional(),
+  /** 명령 4·5를 건 뒤 10분 동안의 효과(openapi CommandEffect, 상세에만). 지표를 읽지 못하면 null */
+  effect: z.object({ appliedAt: z.string(), measuredAt: z.string(), before: EffectMeasurementView, after: EffectMeasurementView, isBlockingPeople: z.boolean() }).nullable().optional(),
   /** 이 명령이 남긴 감사 기록과 저마다 덮는 공개 체크포인트(openapi CommandAuditRecord, 상세 조회에만, ADR-0612) */
   auditRecords: z
     .array(
@@ -76,7 +80,7 @@ export const CommandView = z.object({
     )
     .optional(),
 });
-export const CommandBaseView = CommandView.omit({ params: true, dryRun: true, delivery: true, runbookCommand: true, auditRecords: true });
+export const CommandBaseView = CommandView.omit({ params: true, dryRun: true, delivery: true, runbookCommand: true, effect: true, auditRecords: true });
 export const CommandPageView = z.object({ items: z.array(CommandBaseView), nextCursor: z.string().nullable() });
 
 /** 부른 계정이 지금 승인·거부할 수 있는가(요청자·이미 결정한 사람 제외, 서버 판정) */
@@ -110,6 +114,12 @@ export const baseViewOf = (c: Command, me?: Principal): z.output<typeof CommandB
 });
 export const auditRecordsViewOf = (records: readonly AuditRecordRef[] | undefined): Pick<z.output<typeof CommandView>, 'auditRecords'> =>
   records === undefined ? {} : { auditRecords: records.map(({ createdAtMs, ...r }) => ({ ...r, createdAt: new Date(createdAtMs).toISOString() })) };
+export const effectViewOf = (effect: CommandEffect | 'unavailable' | undefined): Pick<z.output<typeof CommandView>, 'effect'> => {
+  if (effect === undefined) return {};
+  if (effect === 'unavailable') return { effect: null };
+  const { appliedAtMs, measuredAtMs, ...values } = effect;
+  return { effect: { appliedAt: new Date(appliedAtMs).toISOString(), measuredAt: new Date(measuredAtMs).toISOString(), ...values } };
+};
 export const viewOf = (c: Command, me?: Principal): z.output<typeof CommandView> => {
   const runbookCommand = runbookCommandLine(c);
   return {

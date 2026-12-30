@@ -14,6 +14,11 @@
  * ★ 실행 기록
  */
 export type CommandPostReviewExecution = {
+  /**
+     * 접수 때 재인증을 확인한 시각. 2026-12-31 전에 낸 명령은 null
+     * @nullable
+     */
+  reauthAt?: string | null;
   /** @nullable */
   dispatchedAt?: string | null;
   /** @nullable */

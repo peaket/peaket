@@ -9,9 +9,11 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { CommandPostReviewImpactAdmissionTargetsItem } from './commandPostReviewImpactAdmissionTargetsItem';
+import type { CommandPostReviewImpactErrorBudgetItem } from './commandPostReviewImpactErrorBudgetItem';
 
 /**
- * ★ 영향 가운데 ops DB로 셀 수 있는 것(정지 시간). 나머지 지표는 unavailable
+ * ★ 영향. 정지 시간은 ops DB, 나머지는 정지부터 재개(재개 전이면 지금)까지의 지표다. 명령 3은 completedPayments, 명령 11은 admissionTargets·errorBudget·preTurnAdmissions·etaRatioP90을 싣고, 세지 못한 칸은 빼고 unavailable에 까닭을 둔다
  */
 export type CommandPostReviewImpact = {
   /** 아직 정지 중(재개 전) */
@@ -21,4 +23,20 @@ export type CommandPostReviewImpact = {
      * @nullable
      */
   stopDurationSec?: number | null;
+  /**
+     * 정지 동안 승인된 결제 수
+     * @minimum 0
+     */
+  completedPayments?: number;
+  /** 동시 입장 목표가 달라진 회차. 달라진 회차가 없으면 빈 목록 */
+  admissionTargets?: CommandPostReviewImpactAdmissionTargetsItem[];
+  /** 여정마다 최근 70분에 허용한 실패 건수와 쓴 건수(정지할 때 → 끝). 모든 회차의 합이다 */
+  errorBudget?: CommandPostReviewImpactErrorBudgetItem[];
+  /**
+     * 차례 전에 입장한 수(늘 0이어야 한다)
+     * @minimum 0
+     */
+  preTurnAdmissions?: number;
+  /** 실제 대기 ÷ 처음 보인 예상 대기의 90번째 백분위(1이면 꼭 맞다) */
+  etaRatioP90?: number;
 };

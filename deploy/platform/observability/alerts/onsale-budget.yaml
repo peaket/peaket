@@ -1,0 +1,30 @@
+# 온세일 예산(목표가 허용하는 실패 건수)을 다 썼을 때의 경보(C-T52, FR-032, POL-022, ADR-0678 결정 1).
+# 정본: docs/observability.md §4 '에러 버짓 소진 정책', docs/features/control-tower.md §6 '에러 버짓 소진에 따른 통제'.
+# 아무것도 저절로 바꾸지 않는다. 관제 화면이 켤 수 있는 모드를 보이고, 켜는 것은 commander가 명령 6으로 한다(2인 승인).
+# 빠르게 쓰는 때는 slo_onsale_fast_burn(SEV1)이 먼저 부르고 이 경보를 누른다(alertmanager.yaml 억제). 이 경보는 천천히 다 쓴 때를 알린다.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: onsale-budget
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: onsale-budget
+      interval: 30s
+      rules:
+        - alert: slo_onsale_budget_exhausted
+          expr: |
+            max by (event_id, journey) (peaket:slo:onsale_used)
+              >= max by (event_id, journey) (peaket:slo:onsale_allowed > 0)
+          for: 0m
+          labels:
+            severity: sev2
+            kind: slo
+          annotations:
+            summary: '온세일 동안 허용한 실패 건수를 다 썼다({{ if eq $labels.journey "hold" }}좌석 홀드{{ else if eq $labels.journey "payment_accept" }}결제 접수{{ else if eq $labels.journey "payment_confirm" }}결제 확정{{ else if eq $labels.journey "seat_status" }}좌석 상태 전파{{ else if eq $labels.journey "queue_entry" }}대기열 진입{{ else }}{{ $labels.journey }}{{ end }})'
+            runbook_url: 'https://github.com/peaket/peaket/blob/develop/docs/infra.md#10-런북-목차-예정-runbooks-작성-대상'
+            dashboard_url: '/d/peaket-observability-pipeline'
+            explore_url: '/explore?orgId=1&left=%7B%22datasource%22%3A%22prometheus%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22expr%22%3A%22peaket%3Aslo%3Aonsale_used%20%2F%20peaket%3Aslo%3Aonsale_allowed%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D'
+            description: '이 회차의 온세일 70분 예산을 모두 썼다. 관제 대시보드의 안내를 보고 명령 6(감내 모드)을 켤지 정한다. 켜려면 다른 운영자의 승인이 필요하다. 끝난 뒤 사후 분석을 쓴다(POL-022).'

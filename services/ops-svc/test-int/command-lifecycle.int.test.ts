@@ -374,4 +374,14 @@ describe('C-T6 ③·멱등 실제 DB', () => {
     expect([reused.statusCode, slug(reused)]).toEqual([422, expect.stringMatching(/idempotency-key-reused$/)]);
     expect(await tables()).toEqual(before);
   });
+
+  test('C-T10 ② 재인증을 확인한 시각은 접수 사건에 남아 사건 차례에서 읽히고, 재인증 없는 명령에는 없다(실제 DB)', async () => {
+    const accountId = identity.ops('commander')['x-user-id']!;
+    const createdBy = async (reauthAtMs?: number) => {
+      const command = await store.create({ commandId: randomUUID(), type: 'AUTOMATION_STOP', reason: '정지', params: {}, requestedBy: accountId, requestedRole: 'commander', nowMs: clock.now(), ...(reauthAtMs !== undefined ? { reauthAtMs } : {}) });
+      return (await store.timelineOf(command.commandId)).map((e) => [e.type, e.reauthAtMs]);
+    };
+    expect(await createdBy(NOW)).toEqual([['CREATED', NOW], ['DRY_RUN', undefined], ['APPROVED', undefined]]);
+    expect(await createdBy()).toEqual([['CREATED', undefined], ['DRY_RUN', undefined], ['APPROVED', undefined]]);
+  });
 });

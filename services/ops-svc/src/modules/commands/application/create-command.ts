@@ -24,6 +24,8 @@ export interface CreateCommandInput {
   readonly nowMs: number;
   /** 1인 명령을 접수 뒤 바로 실행할 때 넘길 관리 계정 신원 */
   readonly actor?: CommandExecutionActor;
+  /** 받는 층이 재인증을 확인한 시각(위험 명령만) */
+  readonly reauthAtMs?: number;
   /** Kafka 사건의 eventKey처럼 외부에서 정한 멱등 키로 명령 ID를 고정할 때 */
   readonly commandId?: string;
   /** POST /v1/ops/commands의 Idempotency-Key 기록(같은 트랜잭션의 첫 쓰기) */
@@ -177,6 +179,7 @@ export class CreateCommand {
       nowMs: input.nowMs,
       dryRun: prepared.dryRun as unknown as Record<string, unknown>,
       approvalMode: prepared.approvalMode,
+      ...(input.reauthAtMs !== undefined ? { reauthAtMs: input.reauthAtMs } : {}),
       ...(input.idempotency ? { idempotency: input.idempotency } : {}),
     });
     // 같은 멱등 키로 겹쳐 온 요청은 처음 명령을 그대로 돌려준다(새 일·실행 없음)

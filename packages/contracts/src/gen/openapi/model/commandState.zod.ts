@@ -11,6 +11,22 @@
  */
 import * as zod from 'zod';
 
+export const commandStateEffectOneBeforeBlockedRatioMin = 0;
+export const commandStateEffectOneBeforeBlockedRatioMax = 1;
+
+export const commandStateEffectOneBeforePassRateMin = 0;
+export const commandStateEffectOneBeforePassRateMax = 1;
+
+export const commandStateEffectOneBeforeObjectionsMin = 0;
+
+export const commandStateEffectOneAfterBlockedRatioMin = 0;
+export const commandStateEffectOneAfterBlockedRatioMax = 1;
+
+export const commandStateEffectOneAfterPassRateMin = 0;
+export const commandStateEffectOneAfterPassRateMax = 1;
+
+export const commandStateEffectOneAfterObjectionsMin = 0;
+
 
 
 export const CommandState = zod.object({
@@ -79,6 +95,21 @@ export const CommandState = zod.object({
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
 }).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "effect": zod.union([zod.object({
+  "appliedAt": zod.iso.datetime({"offset":true}).describe('걸린 시각(ackedAt)'),
+  "measuredAt": zod.iso.datetime({"offset":true}),
+  "before": zod.object({
+  "blockedRatio": zod.number().min(commandStateEffectOneBeforeBlockedRatioMin).max(commandStateEffectOneBeforeBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(commandStateEffectOneBeforePassRateMin).max(commandStateEffectOneBeforePassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(commandStateEffectOneBeforeObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('걸기 전 5분'),
+  "after": zod.object({
+  "blockedRatio": zod.number().min(commandStateEffectOneAfterBlockedRatioMin).max(commandStateEffectOneAfterBlockedRatioMax).nullable().describe('대기열 진입 판정 가운데 추가 검증으로 보낸 비율. 엣지에서 막은 요청은 서버에 오지 않아 들어 있지 않다. 판정이 없으면 null'),
+  "passRate": zod.number().min(commandStateEffectOneAfterPassRateMin).max(commandStateEffectOneAfterPassRateMax).nullable().describe('추가 검증을 낸 사람 가운데 통과한 비율. 낸 사람이 없으면 null'),
+  "objections": zod.int().min(commandStateEffectOneAfterObjectionsMin).nullable().describe('받은 이의 제기 수')
+}).describe('건 뒤 지금까지'),
+  "isBlockingPeople": zod.boolean().describe('차단이 사람을 막고 있을 수 있는가: 통과율이 10%p [가정] 넘게 떨어졌거나 이의 제기가 5건 [가정]을 넘었다. 참이면 SEV2 경보가 함께 열린다')
+}).describe('명령 4(대역 차단)·5(봇 판정 강도)를 건 뒤 10분 동안의 효과(ADR-0678 결정 2, control-tower §3 \'명령 4·5 효과 줄\'). 두 명령 모두 전체에 걸리므로 값은 모든 회차의 합이다'),zod.null()]).optional().describe('명령 4·5 상세에만: 건 뒤 10분 동안의 효과. 볼 때가 아니면 칸이 없고, 지표를 읽지 못하면 null'),
   "auditRecords": zod.array(zod.object({
   "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
   "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),

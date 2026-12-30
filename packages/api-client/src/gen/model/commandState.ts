@@ -11,6 +11,7 @@
  */
 import type { CommandAuditRecord } from './commandAuditRecord';
 import type { CommandDryRun } from './commandDryRun';
+import type { CommandEffect } from './commandEffect';
 import type { CommandStateDelivery } from './commandStateDelivery';
 import type { CommandStateParams } from './commandStateParams';
 import type { CommandStateResult } from './commandStateResult';
@@ -78,6 +79,8 @@ export interface CommandState {
      * @nullable
      */
   delivery?: CommandStateDelivery;
+  /** 명령 4·5 상세에만: 건 뒤 10분 동안의 효과. 볼 때가 아니면 칸이 없고, 지표를 읽지 못하면 null */
+  effect?: CommandEffect | null;
   /** 이 명령이 감사 체인에 남긴 기록(접수·승인·실행 등, seq 차례). 명령 하나가 여러 줄을 남기므로 검증 묶음으로 낼 한 줄을 여기서 고른다(ADR-0612). 상세 조회(getOpsCommand)에만 싣는다 */
   auditRecords?: CommandAuditRecord[];
 }

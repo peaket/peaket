@@ -4,6 +4,7 @@ import { Inject, Injectable, type OnApplicationBootstrap, type OnModuleDestroy, 
 import { CLOCK, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
 import { MaintainCommands } from '../application/maintain-commands.js';
 import { CheckSettingsApply } from '../application/check-settings-apply.js';
+import type { WatchCommandEffects } from '../application/watch-command-effects.js';
 import { PublishOnsaleLogSampling } from '../domain/log-sampling.js';
 import { APPLY_CHECK_ROUND_MS } from '../domain/apply-check.js';
 import { COMMAND_MAINTENANCE_EXTRAS, COMMAND_MAINTENANCE_OPTIONS } from '../tokens.js';
@@ -28,7 +29,7 @@ export class CommandMaintenanceJob implements OnApplicationBootstrap, OnModuleDe
     @Inject(CLOCK) private readonly clock: { now(): number },
     @Inject(COMMAND_MAINTENANCE_OPTIONS) private readonly options: CommandMaintenanceOptions,
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: PlatformLogger,
-    @Optional() @Inject(COMMAND_MAINTENANCE_EXTRAS) private readonly extras: { readonly settingsApply?: CheckSettingsApply; readonly logSampling?: PublishOnsaleLogSampling } = {},
+    @Optional() @Inject(COMMAND_MAINTENANCE_EXTRAS) private readonly extras: { readonly settingsApply?: CheckSettingsApply; readonly logSampling?: PublishOnsaleLogSampling; readonly effectWatch?: WatchCommandEffects } = {},
   ) {}
 
   onApplicationBootstrap(): void {
@@ -49,13 +50,14 @@ export class CommandMaintenanceJob implements OnApplicationBootstrap, OnModuleDe
     this.#applyTimer = undefined;
   }
 
-  /** 한 바퀴(겹치지 않게 한 번에 하나). 정비 + 온세일 표본 생산 */
+  /** 한 바퀴(겹치지 않게 한 번에 하나). 정비 + 온세일 표본 생산 + 명령 4·5의 효과 보기 */
   async tick(): Promise<void> {
     if (this.#running) return;
     this.#running = true;
     try {
       await this.maintain.runOnce(this.clock.now());
       await this.extras.logSampling?.runOnce().catch(() => undefined);
+      await this.extras.effectWatch?.runOnce(this.clock.now()).catch((err: unknown) => this.logger?.warn({ event: 'ops-command-effect-watch-failed', err: err instanceof Error ? err.name : 'unknown' }, '명령 4·5의 효과를 보지 못했다(다음 바퀴에 다시)'));
     } catch (err) {
       this.logger?.warn({ event: 'ops-command-maintenance-failed', err: err instanceof Error ? err.name : 'unknown' }, '명령 정비 한 바퀴가 실패했다(다음 바퀴에 다시)');
     } finally {

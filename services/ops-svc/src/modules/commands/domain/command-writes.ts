@@ -118,7 +118,7 @@ export function planCreation(input: NewCommand, requesterRef: string): CreationP
     requesterRef,
     actor: { side: 'REQUESTER', round: 0, accountId: input.requestedBy },
     events: [
-      { type: 'CREATED', ...by },
+      { type: 'CREATED', ...by, ...(input.reauthAtMs !== undefined ? { detail: { reauthAt: new Date(input.reauthAtMs).toISOString() } } : {}) },
       { type: 'DRY_RUN', ...by, dryRun },
       { type: state, ...by },
     ],

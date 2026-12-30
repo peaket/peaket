@@ -54,9 +54,17 @@ export const PostReviewView = z.object({
   assessment: z.enum(POST_REVIEW_ASSESSMENTS).nullable(),
   comment: z.string().nullable(),
   soloSelfReview: z.boolean(),
-  execution: z.object({ dispatchedAt: z.string().nullable(), ackedAt: z.string().nullable(), attempts: z.number() }),
+  execution: z.object({ reauthAt: z.string().nullable(), dispatchedAt: z.string().nullable(), ackedAt: z.string().nullable(), attempts: z.number() }),
   actionsDuringStop: z.array(z.object({ commandId: z.string(), type: z.string(), state: z.string(), createdAt: z.string() })),
-  impact: z.object({ stopped: z.boolean(), stopDurationSec: z.number().nullable() }),
+  impact: z.object({
+    stopped: z.boolean(),
+    stopDurationSec: z.number().nullable(),
+    completedPayments: z.number().optional(),
+    admissionTargets: z.array(z.object({ eventId: z.string(), before: z.number(), after: z.number() })).optional(),
+    errorBudget: z.array(z.object({ journey: z.string(), allowed: z.number(), usedBefore: z.number(), usedAfter: z.number() })).optional(),
+    preTurnAdmissions: z.number().optional(),
+    etaRatioP90: z.number().optional(),
+  }),
   resumption: z.object({ revertRequestedAt: z.string().nullable(), revertedAt: z.string().nullable(), requestedBy: ActorView.nullable(), approvedBy: ActorView.nullable() }),
   unavailable: z.array(z.object({ key: z.string(), source: z.string(), reason: z.string() })),
 });
@@ -115,6 +123,6 @@ export class PostReviewController {
   @Roles(['viewer', 'operator', 'commander'])
   @ContractRouteSchema({ params: CommandIdParams, responses: { 200: PostReviewView } })
   async get(@ContractParams(CommandIdParams) params: z.output<typeof CommandIdParams>): Promise<z.output<typeof PostReviewView>> {
-    return (await this.reviews.get(params.commandId)) as z.output<typeof PostReviewView>;
+    return (await this.reviews.get(params.commandId, this.clock.now())) as z.output<typeof PostReviewView>;
   }
 }

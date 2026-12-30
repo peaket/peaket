@@ -14,7 +14,7 @@ export const DRY_RUN_KEYS: Readonly<Partial<Record<CommandType, readonly string[
   ADMISSION_TARGET: ['currentTarget', 'slotsUsed', 'soonAdmitted', 'inFlight', 'admitRatio', 'avgDwellSeconds', 'servingRateCap', 'servingRate'],
   // 명령 3: 진행 중 결제 세션, 입장해 있는 구매 세션, 최근 5분 새 홀드·결제 접수 속도(초당), 대기 인원
   KILL_SWITCH: ['paymentSessions', 'purchaseSessions', 'holdsPerSecond5m', 'paymentAcceptsPerSecond5m', 'waiting'],
-  // 명령 4: 그 대역의 최근 5분 요청 수·진입 시도 수(원천은 OPS-310에서 정한다)
+  // 명령 4: 그 대역의 최근 5분 요청 수·진입 시도 수. 명령에 쓸 수 있는 원천이 없어 늘 세지 못한 값이고, 화면이 승인자가 볼 것을 대신 적는다(ADR-0678 결정 4)
   BLOCK_ASN_IP: ['requests5m', 'entryAttempts5m'],
 });
 

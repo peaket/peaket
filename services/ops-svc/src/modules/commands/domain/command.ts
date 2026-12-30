@@ -367,6 +367,8 @@ export interface NewCommand {
   readonly requestedRole: string;
   readonly eventId?: string;
   readonly nowMs: number;
+  /** 위험 명령의 재인증을 확인한 시각. CREATED 사건에 남아 사후 검토 보고서가 읽는다 */
+  readonly reauthAtMs?: number;
   /** 접수 때 계산한 dry-run(없으면 빈 기록) */
   readonly dryRun?: Record<string, unknown>;
   /** 승인 방식(없으면 approvalModeOf(type, params)) */

@@ -176,6 +176,8 @@ export {
 export { CheckSettingsApply, type ApplyCheckRound, type CheckSettingsApplyDeps } from './application/check-settings-apply.js';
 export { ControlPreviewDryRunSource, PREVIEW_TIMEOUT_MS } from './adapters/control-preview-dry-run-source.js';
 export { PROMETHEUS_URL_ENV, PROM_LABEL_VALUE, PrometheusSettingsProbe, settingsProbeFromEnv } from './adapters/prometheus-settings-probe.js';
+export { PrometheusCommandMetrics } from './adapters/prometheus-command-metrics.js';
+export type { CommandMetrics } from './domain/ports.js';
 export { HttpOnsaleScheduleSource } from './adapters/http-onsale-schedule-source.js';
 export { DrizzleApplyChecks } from './adapters/db/drizzle-apply-checks.js';
 export {

@@ -146,11 +146,11 @@ export async function postReviewsToOpenOf(q: Exec, limit: number): Promise<strin
 export async function timelineOfDb(q: Exec, commandId: string): Promise<CommandTimelineEntry[]> {
   const rows = (
     await q.execute(sql`
-      select e.seq, e.type, e.actor_ref, e.actor_role, e.reason, e.created_at, a.admin_account_id::text as account
+      select e.seq, e.type, e.actor_ref, e.actor_role, e.reason, e.created_at, e.detail->>'reauthAt' as reauth_at, a.admin_account_id::text as account
         from command_event e
         left join command_actor a on a.actor_ref = (case when e.actor_ref ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then e.actor_ref::uuid end)
        where e.command_id = ${commandId}::uuid order by e.seq`)
-  ).rows as { seq: number | string; type: string; actor_ref: string; actor_role: string; reason: string; created_at: Date | string; account: string | null }[];
+  ).rows as { seq: number | string; type: string; actor_ref: string; actor_role: string; reason: string; created_at: Date | string; reauth_at: string | null; account: string | null }[];
   return rows.map((r) => ({
     seq: Number(r.seq),
     type: r.type,
@@ -159,5 +159,6 @@ export async function timelineOfDb(q: Exec, commandId: string): Promise<CommandT
     ...(r.account !== null ? { actorAccountId: r.account } : {}),
     reason: r.reason,
     createdAtMs: ms(r.created_at)!,
+    ...(r.reauth_at !== null ? { reauthAtMs: Date.parse(r.reauth_at) } : {}),
   }));
 }

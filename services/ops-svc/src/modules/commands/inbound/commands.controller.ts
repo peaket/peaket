@@ -29,7 +29,7 @@ import { COMMAND_STATES, COMMAND_TYPES, CREATE_OPS_COMMAND, REVERT_NEEDS_REAUTH,
 import { noCommandSecurityEvents, type CommandListQuery, type CommandSecurityEvents } from '../domain/ports.js';
 import { COMMAND_REAUTH, COMMAND_SECURITY_EVENTS } from '../tokens.js';
 import { ReauthUnavailable, type ApprovalReauthVerifier } from '../../payouts/index.js';
-import { CommandBody, CommandIdParams, CommandPageView, CommandView, ReasonBody, RejectBody, auditRecordsViewOf, baseViewOf, viewOf } from './command-view.js';
+import { CommandBody, CommandIdParams, CommandPageView, CommandView, ReasonBody, RejectBody, auditRecordsViewOf, baseViewOf, effectViewOf, viewOf } from './command-view.js';
 
 const badQuery = (): never => {
   throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
@@ -121,6 +121,7 @@ export class CommandsController {
         requestedRole: role,
         nowMs,
         actor: { accountId: me.accountId, sessionId: me.sessionId, role },
+        ...(prepared.reauthRequired ? { reauthAtMs: nowMs } : {}),
         idempotency,
       });
       return viewOf(command, me);
@@ -143,7 +144,8 @@ export class CommandsController {
   @ContractRouteSchema({ params: CommandIdParams, responses: { 200: CommandView } })
   async detail(@ContractParams(CommandIdParams) params: z.output<typeof CommandIdParams>, @CurrentPrincipal() me: Principal): Promise<z.output<typeof CommandView>> {
     const command = await this.getCommand.execute(params.commandId);
-    return { ...viewOf(command, me), ...auditRecordsViewOf(await this.getCommand.auditRecords(command.commandId)) };
+    const [auditRecords, effect] = await Promise.all([this.getCommand.auditRecords(command.commandId), this.getCommand.effectOf(command, this.clock.now())]);
+    return { ...viewOf(command, me), ...auditRecordsViewOf(auditRecords), ...effectViewOf(effect) };
   }
 
   @Post(':commandId/approvals')

@@ -539,7 +539,8 @@ export class MemoryCommandStore extends CommandStoreBase {
   async timelineOf(commandId: string): Promise<readonly CommandTimelineEntry[]> {
     return (this.#events.get(commandId) ?? []).map((e) => {
       const account = this.#actors.get(e.actorRef)?.adminAccountId;
-      return { seq: e.seq, type: e.type, actorRef: e.actorRef, actorRole: e.actorRole, ...(account !== undefined ? { actorAccountId: account } : {}), reason: e.reason, createdAtMs: e.createdAtMs };
+      const reauthAt = e.detail?.reauthAt;
+      return { seq: e.seq, type: e.type, actorRef: e.actorRef, actorRole: e.actorRole, ...(account !== undefined ? { actorAccountId: account } : {}), reason: e.reason, createdAtMs: e.createdAtMs, ...(typeof reauthAt === 'string' ? { reauthAtMs: Date.parse(reauthAt) } : {}) };
     });
   }
 
