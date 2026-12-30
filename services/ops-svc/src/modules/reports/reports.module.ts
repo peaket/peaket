@@ -7,7 +7,7 @@ import { PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
 import { GenerateEventReports, NO_DECISIONS, generatingSourceOf } from './application/generate-event-reports.js';
 import { GetEventReport } from './application/get-event-report.js';
 import { ListEventReports } from './application/list-event-reports.js';
-import type { DecisionLookup, ReportLog, ReportSource, ReportStore } from './domain/ports.js';
+import type { DecisionLookup, MissedBotLookup, ReportLog, TimelineLookup, ReportSource, ReportStore } from './domain/ports.js';
 import { OpsReportsController } from './inbound/ops-reports.controller.js';
 import type { SaleScheduleSource } from '../readiness/index.js';
 
@@ -17,6 +17,8 @@ export interface ReportsModuleDeps {
   /** core-svc 판매 설정. 리포트가 없을 때 회차가 있는지 본다(ADR-0617) */
   readonly events?: SaleScheduleSource;
   readonly decisions?: DecisionLookup;
+  readonly missedBots?: MissedBotLookup;
+  readonly timeline?: TimelineLookup;
 }
 
 const SILENT: ReportLog = { warn: () => undefined };
@@ -33,7 +35,7 @@ export class ReportsModule {
         {
           provide: GenerateEventReports,
           useFactory: (logger?: PlatformLogger) =>
-            new GenerateEventReports({ source: generatingSourceOf(deps.source), store: deps.store, decisions: deps.decisions ?? NO_DECISIONS, log: logger ?? SILENT }),
+            new GenerateEventReports({ source: generatingSourceOf(deps.source), store: deps.store, decisions: deps.decisions ?? NO_DECISIONS, log: logger ?? SILENT, ...(deps.events ? { events: deps.events } : {}), ...(deps.missedBots ? { missedBots: deps.missedBots } : {}), ...(deps.timeline ? { timeline: deps.timeline } : {}) }),
           inject: [{ token: PLATFORM_LOGGER, optional: true }],
         },
       ],

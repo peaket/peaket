@@ -7765,13 +7765,106 @@ export const GetOpsEventReportResponse = zod.object({
   "ciLow": zod.number().optional().describe('비율 규칙의 95% 구간 아래 끝'),
   "ciHigh": zod.number().optional()
 })).optional(),
+  "stageFlow": zod.array(zod.object({
+  "kind": zod.string().describe('STAGE는 남은 수, FILTERED는 걸러낸 수'),
+  "line": zod.string(),
+  "count": zod.int().optional().describe('isCounted가 거짓이면 없다'),
+  "isCounted": zod.boolean().describe('거짓이면 원천이 이어지지 않아 셀 수 없다(0과 다르다)'),
+  "averageSeconds": zod.number().optional().describe('앞 단계에서 여기까지 걸린 평균 초. FIRST_HOLD는 입장부터, APPROVED는 첫 좌석 잡기부터')
+}).describe('단계 하나 또는 걸러낸 까닭 하나')).optional().describe('단계별로 남은 수와 걸러낸 수(열두 줄, A-T28)'),
+  "minuteFlow": zod.array(zod.object({
+  "minute": zod.int().describe('판매 시작 기준 분. -61은 60분보다 앞선 때 전부, 61은 60분 뒤 전부'),
+  "entries": zod.int(),
+  "admissions": zod.int(),
+  "approvals": zod.int().describe('결제 승인'),
+  "challenges": zod.int().optional().describe('추가 검증으로 보낸 수'),
+  "isChallengeHidden": zod.boolean().describe('참이면 1~4건이라 수를 가렸다(analytics §11)')
+})).optional().describe('판매 시작 기준 분마다의 흐름. 줄의 합은 회차 전체와 같다'),
+  "salesCurve": zod.array(zod.object({
+  "tier": zod.string(),
+  "tierName": zod.string().optional(),
+  "seats": zod.int().describe('판매 대상 좌석'),
+  "soldOutMinute": zod.int().optional(),
+  "points": zod.array(zod.object({
+  "minute": zod.int(),
+  "soldSeats": zod.int().describe('그 분까지 누적')
+}))
+})).optional().describe('등급별 누적 판매(오픈 60분까지)'),
+  "seatContention": zod.array(zod.object({
+  "tier": zod.string().describe('빈 글이면 등급이 정해지지 않은 자동 배정 시도'),
+  "tierName": zod.string().optional(),
+  "minuteFrom": zod.int(),
+  "attempts": zod.int(),
+  "conflicts": zod.int()
+})).optional().describe('등급 × 오픈 뒤 10분 칸의 좌석 잡기 시도와 경합 패배. minuteFrom 60은 60분 뒤 전부'),
+  "autoAssignments": zod.array(zod.object({
+  "name": zod.string().describe('결과나 범주의 이름(모르는 값은 그 밖으로 보인다)'),
+  "count": zod.int(),
+  "share": zod.number().optional()
+})).optional().describe('자동 배정 결과마다의 수. 자동 배정을 쓰지 않은 회차는 비어 있다'),
+  "paymentFailures": zod.array(zod.object({
+  "name": zod.string().describe('결과나 범주의 이름(모르는 값은 그 밖으로 보인다)'),
+  "count": zod.int(),
+  "share": zod.number().optional()
+})).optional().describe('결제 실패 범주마다의 수'),
+  "paymentProviders": zod.array(zod.object({
+  "pg": zod.string(),
+  "approvalRate": zod.number().optional(),
+  "approvedCount": zod.int().optional(),
+  "attemptCount": zod.int().optional(),
+  "p99Ms": zod.int().optional().describe('응답 시간 버킷의 위 끝. 5초를 넘으면 없다')
+})).optional(),
+  "refunds": zod.array(zod.object({
+  "route": zod.string(),
+  "count": zod.int(),
+  "amount": zod.int().describe('환불 금액(원)')
+})).optional(),
+  "botReview": zod.object({
+  "reviewedCount": zod.int().optional().describe('확인한 표본(판단 못 함 포함)'),
+  "targetCount": zod.int().optional(),
+  "missedBotRate": zod.number().optional(),
+  "ci95Low": zod.number().optional(),
+  "ci95High": zod.number().optional(),
+  "postLabelBotSessions": zod.int().optional().describe('사후 라벨로 봇이 된 세션'),
+  "postLabelHumanSessions": zod.int().optional(),
+  "shadowComparedSessions": zod.int().optional().describe('그림자 판(집행하지 않고 기록만 하는 규칙)과 견준 세션'),
+  "shadowDisagreedSessions": zod.int().optional(),
+  "unlinkedSessions": zod.int().optional().describe('봇 판정과 이어지지 않은 구매 세션'),
+  "totalSessions": zod.int().optional()
+}).optional().describe('봇 회고(FR-049). 사람이 확인한 표본으로 놓친 봇의 비율을 추정한다. 원천이 없는 칸은 없다'),
+  "appeals": zod.object({
+  "openedCount": zod.int().optional(),
+  "decidedCount": zod.int().optional(),
+  "upheldCount": zod.int().optional()
+}).optional().describe('추가 검증 이의. 회차를 아는 이의만 센다'),
+  "fraudActions": zod.object({
+  "caseCount": zod.int().optional(),
+  "appealRequestedAccounts": zod.int().optional(),
+  "appealAcceptedAccounts": zod.int().optional(),
+  "objectionAcceptedAccounts": zod.int().optional(),
+  "actionedAccounts": zod.int().optional(),
+  "actionedTickets": zod.int().optional()
+}).optional().describe('부정 예매 사후 조치 집계. 집계가 없으면 칸이 없다(ADR-0171)'),
+  "timeline": zod.array(zod.object({
+  "kind": zod.string(),
+  "at": zod.iso.datetime({"offset":true}).describe('명령 사건의 시각, 경보가 시작한 시각'),
+  "commandId": zod.uuid().optional(),
+  "commandType": zod.string().optional(),
+  "stage": zod.string().optional().describe('명령 사건 이름(CREATED·APPROVED·ACKED·FAILED·REVERTED 등)'),
+  "actorRole": zod.string().optional(),
+  "severity": zod.string().optional(),
+  "title": zod.string().optional(),
+  "endedAt": zod.iso.datetime({"offset":true}).optional()
+}).describe('운영 명령이나 경보 한 줄. 사유 글과 계정은 싣지 않는다')).optional().describe('운영 명령과 경보의 시간순 기록(200줄 [가정]까지). 회차에 걸지 않은 명령과 경보도 그 시간대 것이면 든다'),
+  "timelineTruncated": zod.boolean().optional(),
   "quality": zod.object({
+  "notes": zod.array(zod.string()).optional().describe('판정을 막지는 않는 품질 경고(봇 판정과 이어지지 않은 세션 수 등)'),
   "coverageOk": zod.boolean().optional(),
   "coverageDetail": zod.string().optional().describe('다시 채울 수 없어 빠진 채 마감한 구간(토픽·파티션·위치만, ADR-0576). 없으면 빠진 구간이 없다'),
-  "realtimeDiffSeats": zod.int().optional(),
+  "realtimeDiffSeats": zod.int().optional().describe('실시간 표 − 확정 집계(석). 견주지 못했으면 칸이 없다. 아래 셋도 같다'),
   "realtimeDiffSalesWon": zod.int().optional(),
-  "realtimeDiffFunnelRatio": zod.number().optional(),
-  "settlementDiffWon": zod.int().optional()
+  "realtimeDiffFunnelRatio": zod.number().optional().describe('구매 단계 가운데 가장 크게 어긋난 비율. 오픈 7일 뒤 얼린 다음에는 견주지 않는다'),
+  "settlementDiffWon": zod.int().optional().describe('정산서와 다른 금액의 합(원, R3만)')
 }).optional(),
   "decisionChecks": zod.array(zod.object({
   "decisionId": zod.string().optional(),
@@ -7780,7 +7873,77 @@ export const GetOpsEventReportResponse = zod.object({
   "observed": zod.number().optional(),
   "suggestedResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional().describe('시스템 제안(확정은 commander가 결정 고치기로 한다, docs/features/analytics.md §10.3 \'확인 줄 규칙\')')
 })).optional()
-}).describe('공연 리포트(지표 뷰와 회차 요약·규칙 판정만 읽어 만든다, ADR-0052). 가명 값·개인 단위 행 없음')
+}).describe('공연 리포트(지표 뷰와 회차 요약·규칙 판정만 읽어 만든다, ADR-0052). 가명 값·개인 단위 행 없음. 절마다의 뜻은 docs/features/analytics.md §8.2다. 그 절을 만들기 전에 저장한 판에는 칸이 없다(ADR-0703)')
+
+/**
+ * POL-022, C-T34, ADR-0704. 선언 기준에 든 운영 명령(입장 일시정지·판매 일시정지·비상 운영)을 실행했는데 선언하지 않았으면 TODO 줄로 나온다. eventId를 주면 그 회차의 줄과 회차 하나에 걸리지 않은 줄을 준다. 최근 30일 [가정]이다
+ * @summary 인시던트와 선언할 일(최신순)
+ */
+export const ListOpsIncidentsQueryParams = zod.object({
+  "eventId": zod.uuid().optional()
+})
+
+export const ListOpsIncidentsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "incidentId": zod.uuid().optional(),
+  "status": zod.string(),
+  "origin": zod.string(),
+  "eventId": zod.uuid().nullish().describe('null이면 회차 하나에 걸리지 않은 일이다'),
+  "commandId": zod.uuid().optional(),
+  "commandType": zod.string().optional(),
+  "occurredAt": zod.iso.datetime({"offset":true}).describe('명령을 낸 시각, 또는 사람이 이상을 안 시각'),
+  "noticedAt": zod.iso.datetime({"offset":true}).optional().describe('사람이 이상을 안 시각'),
+  "firstAlertAt": zod.iso.datetime({"offset":true}).optional().describe('그 앞뒤로 처음 울린 SEV1·SEV2 경보'),
+  "detectionPath": zod.string().optional(),
+  "summary": zod.string().optional(),
+  "declaredAt": zod.iso.datetime({"offset":true}).optional()
+}).describe('인시던트 하나(ADR-0704). 선언할 일(TODO)은 선언 기준에 든 운영 명령마다 하나 있고 incidentId가 없다'))
+})
+
+/**
+ * POL-022, C-T34, ADR-0704. commander만. 선언하면 증거 수집기로 가는 경보 IncidentDeclared를 보낸다. 탐지 경로는 첫 경보가 사람이 안 시각보다 앞이면 ALERT, 아니면 HUMAN이고, 밖에서 먼저 알렸다고 적으면 EXTERNAL이다
+ * @summary 인시던트 선언
+ */
+export const CreateOpsIncidentHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsIncidentBodySummaryMax = 500;
+
+
+
+export const CreateOpsIncidentBody = zod.object({
+  "commandId": zod.uuid().optional(),
+  "eventId": zod.uuid().optional().describe('commandId가 없을 때만 받는다'),
+  "summary": zod.string().min(1).max(createOpsIncidentBodySummaryMax).describe('무슨 일인지 한 줄. 이름·연락처는 적지 않는다'),
+  "noticedAt": zod.iso.datetime({"offset":true}).optional().describe('사람이 이상을 안 시각. 없으면 명령을 낸 시각이나 지금'),
+  "isReportedFromOutside": zod.boolean().optional().describe('참이면 고객·SNS·파트너가 먼저 알렸다')
+}).strict().describe('인시던트 선언. commandId를 주면 그 명령의 할 일을 선언하고, 없으면 사람이 알아챈 일을 선언한다')
+
+export const CreateOpsIncidentResponse = zod.object({
+  "incidentId": zod.uuid().optional(),
+  "status": zod.string(),
+  "origin": zod.string(),
+  "eventId": zod.uuid().nullish().describe('null이면 회차 하나에 걸리지 않은 일이다'),
+  "commandId": zod.uuid().optional(),
+  "commandType": zod.string().optional(),
+  "occurredAt": zod.iso.datetime({"offset":true}).describe('명령을 낸 시각, 또는 사람이 이상을 안 시각'),
+  "noticedAt": zod.iso.datetime({"offset":true}).optional().describe('사람이 이상을 안 시각'),
+  "firstAlertAt": zod.iso.datetime({"offset":true}).optional().describe('그 앞뒤로 처음 울린 SEV1·SEV2 경보'),
+  "detectionPath": zod.string().optional(),
+  "summary": zod.string().optional(),
+  "declaredAt": zod.iso.datetime({"offset":true}).optional()
+}).describe('인시던트 하나(ADR-0704). 선언할 일(TODO)은 선언 기준에 든 운영 명령마다 하나 있고 incidentId가 없다')
+
+/**
+ * POL-022, C-T34, ADR-0078 결정 4, ADR-0704. 읽을 때마다 명령과 경보에서 새로 채운다. 첫 경보 시각, 탐지 경로, 쓴 명령, 시간순 기록은 채워져 있고 원인·영향·후속 조치 칸은 지휘관이 쓴다. 저장하지 않는다
+ * @summary 포스트모템 초안(Markdown)
+ */
+export const GetOpsIncidentPostmortemParams = zod.object({
+  "incidentId": zod.uuid()
+})
+
+export const GetOpsIncidentPostmortemResponse = zod.unknown()
 
 /**
  * FR-068, POL-040. viewer 이상
@@ -7804,6 +7967,8 @@ export const listOpsDecisionsResponseItemsItemDecisionMax = 4000;
 
 export const listOpsDecisionsResponseItemsItemRevertConditionMax = 4000;
 
+export const listOpsDecisionsResponseItemsItemPartnerNoteMax = 500;
+
 
 
 export const ListOpsDecisionsResponse = zod.object({
@@ -7824,6 +7989,7 @@ export const ListOpsDecisionsResponse = zod.object({
   "revertCondition": zod.string().max(listOpsDecisionsResponseItemsItemRevertConditionMax).optional(),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
   "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
+  "partnerNote": zod.string().max(listOpsDecisionsResponseItemsItemPartnerNoteMax).optional().describe('파트너에게 보일 글(PARTNER_RECOMMENDATION만). 없으면 파트너에게 보이지 않는다(ADR-0705)'),
   "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
   "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
   "decidedBy": zod.string().optional(),
@@ -7846,6 +8012,8 @@ export const createOpsDecisionBodyDecisionMax = 4000;
 
 export const createOpsDecisionBodyRevertConditionMax = 4000;
 
+export const createOpsDecisionBodyPartnerNoteMax = 500;
+
 
 
 export const CreateOpsDecisionBody = zod.object({
@@ -7862,7 +8030,8 @@ export const CreateOpsDecisionBody = zod.object({
   "checkAfterEvents": zod.int().optional()
 }).strict().optional(),
   "revertCondition": zod.string().max(createOpsDecisionBodyRevertConditionMax).optional(),
-  "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID')
+  "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
+  "partnerNote": zod.string().max(createOpsDecisionBodyPartnerNoteMax).optional().describe('파트너에게 보일 글(kind PARTNER_RECOMMENDATION만, 비우면 파트너에게 보이지 않는다, ADR-0705)')
 }).strict().describe('DecisionRecord의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(DecisionRecord)와 같고 응답은 DecisionRecord(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040). 서버가 채우는 칸(decisionId·status·decidedBy·decidedAt)과 나중에 PATCH로 고치는 칸(checkResult·partnerResponse)은 받지 않는다.')
 
 export const createOpsDecisionResponseSummaryMax = 4000;
@@ -7870,6 +8039,8 @@ export const createOpsDecisionResponseSummaryMax = 4000;
 export const createOpsDecisionResponseDecisionMax = 4000;
 
 export const createOpsDecisionResponseRevertConditionMax = 4000;
+
+export const createOpsDecisionResponsePartnerNoteMax = 500;
 
 
 
@@ -7890,6 +8061,7 @@ export const CreateOpsDecisionResponse = zod.object({
   "revertCondition": zod.string().max(createOpsDecisionResponseRevertConditionMax).optional(),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
   "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
+  "partnerNote": zod.string().max(createOpsDecisionResponsePartnerNoteMax).optional().describe('파트너에게 보일 글(PARTNER_RECOMMENDATION만). 없으면 파트너에게 보이지 않는다(ADR-0705)'),
   "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
   "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
   "decidedBy": zod.string().optional(),
@@ -7910,6 +8082,8 @@ export const getOpsDecisionResponseDecisionMax = 4000;
 
 export const getOpsDecisionResponseRevertConditionMax = 4000;
 
+export const getOpsDecisionResponsePartnerNoteMax = 500;
+
 
 
 export const GetOpsDecisionResponse = zod.object({
@@ -7929,6 +8103,7 @@ export const GetOpsDecisionResponse = zod.object({
   "revertCondition": zod.string().max(getOpsDecisionResponseRevertConditionMax).optional(),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
   "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
+  "partnerNote": zod.string().max(getOpsDecisionResponsePartnerNoteMax).optional().describe('파트너에게 보일 글(PARTNER_RECOMMENDATION만). 없으면 파트너에게 보이지 않는다(ADR-0705)'),
   "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
   "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
   "decidedBy": zod.string().optional(),
@@ -7959,6 +8134,8 @@ export const updateOpsDecisionResponseDecisionMax = 4000;
 
 export const updateOpsDecisionResponseRevertConditionMax = 4000;
 
+export const updateOpsDecisionResponsePartnerNoteMax = 500;
+
 
 
 export const UpdateOpsDecisionResponse = zod.object({
@@ -7978,6 +8155,7 @@ export const UpdateOpsDecisionResponse = zod.object({
   "revertCondition": zod.string().max(updateOpsDecisionResponseRevertConditionMax).optional(),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
   "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
+  "partnerNote": zod.string().max(updateOpsDecisionResponsePartnerNoteMax).optional().describe('파트너에게 보일 글(PARTNER_RECOMMENDATION만). 없으면 파트너에게 보이지 않는다(ADR-0705)'),
   "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
   "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
   "decidedBy": zod.string().optional(),

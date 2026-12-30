@@ -127,6 +127,16 @@ WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지�
 - **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) Secrets Manager 토큰 채우기 (3) platform → GitHub(443)·observability(Pushgateway 9091) 아웃바운드 허용 (4) 첫 실행 뒤 `ci_signal_last_success_timestamp_seconds`와 `job=ci-signal` 그룹을 확인한다.
 - 정적 시험: `node --test tools/ci/ci-signal.test.mjs`.
 
+# ops-record-export — 운영 명령과 추가 검증 이의 내보내기(ADR-0703)
+
+회차마다 운영 명령의 사건과 추가 검증 이의를 분석 수집 버킷에 쓰는 CronJob이다. 정본은 [docs/features/analytics.md](../../docs/features/analytics.md) §3.2다.
+
+- 파일: `ops-record-export.yaml`(ServiceAccount와 CronJob `ops-record-export`, 30분마다 [가정]). R0 마감(판매 시작 90분 뒤) 전에 한 번은 돈다.
+- 명령: `node --import @peaket/platform/telemetry/register dist/jobs/ops-record-export.js`(package.json `ops-record:export`). 끝 코드 0 성공, 1 실패한 회차가 있음, 2 설정 오류.
+- 결과: `ops-command/<회차 ID>-<내용 해시>.jsonl`, `ops-case/<회차 ID>-<내용 해시>.jsonl`. 사유 글, 계정, 대상 번호는 없다.
+- **T4 전에는 `suspend: true`다.** 푸는 조건은 아래 fraud-summary-export와 같고, 쓰기 역할은 `ops-command/*`·`ops-case/*`의 `s3:PutObject`만 준다.
+- 정적 시험: `node --test tools/ci/ops-record-export-cronjob.test.mjs`. 끝에서 끝까지: `services/ops-svc/test-int/incidents.int.test.ts`.
+
 # fraud-summary-export — 부정 예매 요약 내보내기(LCH-330)
 
 부정 예매 사건을 회차 × 사유 범주의 수로 줄여 분석 수집 버킷에 쓰는 CronJob이다. 정본은 [docs/features/analytics.md](../../docs/features/analytics.md) §3.2, 결정은 [ADR-0526](../../docs/adr/0526-research-export-silver-mapping-and-fraud-summary-producer.md)이다.
@@ -153,7 +163,7 @@ WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지�
 | `PEAKET_CLOSE_INTAKE_CLICKHOUSE_USER`·`_PASSWORD` | 브론즈에 싣는 사용자 `an_intake` |
 | `PEAKET_OPS_HTTP_URL`·`PEAKET_INTERNAL_TOKEN` | ops-svc 가명정보 처리 기록 경로. 메시 허용은 `deploy/platform/mesh/port-allow.yaml`의 `close-runner`다 |
 | `PEAKET_HOLIDAY_CALENDAR_FILE` | 공휴일 달력. ConfigMap `peaket-holiday-calendar`의 `holidays.json`(ops-svc·purchase-svc와 같은 꼴) |
-| Pod Identity 역할 | 읽기만: `ref-event/*`·`ref-seat-map/*`·`ops-forecast/*`·`ops-fraud-summary/*`의 `s3:GetObject`와, 같은 접두사 조건을 건 `s3:ListBucket`. 쓰기·지우기는 주지 않는다 |
+| Pod Identity 역할 | 읽기만: `ref-event/*`·`ref-seat-map/*`·`ops-forecast/*`·`ops-fraud-summary/*`·`ops-command/*`·`ops-case/*`의 `s3:GetObject`와, 같은 접두사 조건을 건 `s3:ListBucket`. 쓰기·지우기는 주지 않는다 |
 
 - **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 close-runner 이미지 다이제스트 고정 (2) 위 표의 Pod Identity 역할 (3) Secrets Manager `peaket/close-runner/an-transform-password`·`an-intake-password`·`internal-token` 채우기 (4) `data` 네임스페이스에 ConfigMap `peaket-holiday-calendar` 만들기 (5) ClickHouse에 `data/clickhouse/`의 표와 사용자 적용 (6) ClickHouse·S3 네트워크 허용 (7) 첫 실행 뒤 `gold.close_run_log`와 끝 코드 확인.
 - 정적 시험: `node --test tools/ci/close-runner-deploy.test.mjs`. 끝에서 끝까지: `data/tests_int/test_close_runner.py`(이미지로 돌리려면 `PEAKET_CLOSE_RUNNER_IMAGE`에 이미지 이름을 준다).

@@ -1287,8 +1287,8 @@ export const ListPartnerProductSettlementsResponse = zod.object({
 })
 
 /**
- * FR-068, POL-040, ADR-0052. 소속 테넌트 회차만. R3 전이면 404
- * @summary 파트너 판매 요약(SCR-027, R3 뒤)
+ * FR-068, POL-040, ADR-0052. 소속 테넌트 회차만. R1이 끝나기 전이거나 품질 검사에 걸렸으면 404 sales-report-not-ready(ADR-0705)
+ * @summary 파트너 공연 결과(SCR-027)
  */
 export const GetPartnerEventReportParams = zod.object({
   "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
@@ -1300,6 +1300,8 @@ export const GetPartnerEventReportResponse = zod.object({
   "soldOutAt": zod.iso.datetime({"offset":true}).optional(),
   "byTier": zod.array(zod.object({
   "tier": zod.string().optional(),
+  "tierName": zod.string().optional(),
+  "seatCount": zod.int().optional(),
   "soldSeats": zod.int().optional().describe('판매 매수(환불 전)'),
   "refundedSeats": zod.int().optional().describe('환불 매수. 순 판매 = soldSeats − refundedSeats'),
   "salesAmount": zod.int().optional().describe('등급의 판매 금액 합계(원, 여러 건을 모은 금액이라 int64, guidelines §1)'),
@@ -1316,8 +1318,76 @@ export const GetPartnerEventReportResponse = zod.object({
   "count": zod.int().optional(),
   "amount": zod.int().optional().describe('환불 금액 합계(원)')
 }).optional(),
-  "recommendations": zod.array(zod.string()).optional()
-}).describe('파트너 판매 요약(R3 뒤, FR-068, POL-040). 판매 5건 [가정] 미만 칸은 합치고 봇 범주·가명·내부 규칙 수치는 없다')
+  "recommendations": zod.array(zod.string()).optional().describe('늘 비어 있다. partnerRecommendations를 쓴다(ADR-0705)'),
+  "edition": zod.string().optional().describe('OPEN 오픈 결과, FINAL 최종 결과. 환불은 FINAL에서 확정이다'),
+  "closedAt": zod.iso.datetime({"offset":true}).optional().describe('이 숫자를 마감한 시각'),
+  "seatCount": zod.int().optional().describe('판매 대상 좌석'),
+  "wantedPeople": zod.int().optional().describe('원한 사람 수(같은 사람은 한 번). 셀 수 없으면 없다'),
+  "stages": zod.array(zod.object({
+  "stage": zod.string().describe('원한 사람, 입장, 좌석 잡기, 결제, 구매 완료'),
+  "count": zod.int().optional().describe('셀 수 없으면 없다')
+})).optional(),
+  "tierPace": zod.array(zod.object({
+  "tier": zod.string(),
+  "tierName": zod.string().optional(),
+  "seatCount": zod.int().optional(),
+  "points": zod.array(zod.object({
+  "minuteTo": zod.int().describe('그 칸이 끝나는 때(오픈 뒤 분)'),
+  "soldSeats": zod.int().describe('그때까지 누적')
+}))
+})).optional().describe('등급별 누적 판매. 5석 미만씩 는 칸은 옆 칸과 합쳤다'),
+  "partnerRecommendations": zod.array(zod.object({
+  "recommendationId": zod.uuid(),
+  "note": zod.string(),
+  "recommendedAt": zod.iso.datetime({"offset":true}),
+  "response": zod.string().optional().describe('답하지 않았으면 없다'),
+  "respondedAt": zod.iso.datetime({"offset":true}).optional()
+}).describe('PEAKET의 권고. 결정 본문과 내부 수치는 싣지 않는다(ADR-0705)')).optional()
+}).describe('파트너 공연 결과(FR-068, POL-040, ADR-0667·0705). 판매 시작 다음 영업일부터 오픈 결과, 회차가 끝난 다음 영업일부터 최종 결과다. 판매 5건 [가정] 미만 칸은 합치고 봇 범주·가명·내부 규칙 수치는 없다')
+
+/**
+ * FR-068, POL-040, ADR-0667 결정 5, ADR-0705. eventId는 견줄 회차다. 소속 테넌트의 회차만 준다
+ * @summary 겹쳐 볼 지난 회차의 판매 속도(SCR-027)
+ */
+export const GetPartnerEventSalesPaceParams = zod.object({
+  "eventId": zod.string()
+})
+
+export const GetPartnerEventSalesPaceResponse = zod.object({
+  "eventId": zod.uuid(),
+  "seatCount": zod.int().optional(),
+  "closedAt": zod.iso.datetime({"offset":true}).optional(),
+  "tierPace": zod.array(zod.object({
+  "tier": zod.string(),
+  "tierName": zod.string().optional(),
+  "seatCount": zod.int().optional(),
+  "points": zod.array(zod.object({
+  "minuteTo": zod.int().describe('그 칸이 끝나는 때(오픈 뒤 분)'),
+  "soldSeats": zod.int().describe('그때까지 누적')
+}))
+}))
+}).describe('겹쳐 볼 지난 회차의 판매 속도(같은 파트너만)')
+
+/**
+ * FR-068, POL-040, A-T29, ADR-0705. 결정 기록의 파트너 응답에 남는다. 확인이 끝났거나 철회된 권고에는 답할 수 없다. 같은 답을 다시 보내면 그대로 200이다. 두 답 가운데 하나로 보내기만 해 If-Match를 받지 않는다(guidelines §12 예외)
+ * @summary PEAKET의 권고에 답하기(파트너 관리자만)
+ */
+export const PutPartnerRecommendationResponseParams = zod.object({
+  "eventId": zod.uuid(),
+  "recommendationId": zod.uuid()
+})
+
+export const PutPartnerRecommendationResponseBody = zod.object({
+  "response": zod.enum(['ACCEPTED', 'DECLINED'])
+}).strict()
+
+export const PutPartnerRecommendationResponseResponse = zod.object({
+  "recommendationId": zod.uuid(),
+  "note": zod.string(),
+  "recommendedAt": zod.iso.datetime({"offset":true}),
+  "response": zod.string().optional().describe('답하지 않았으면 없다'),
+  "respondedAt": zod.iso.datetime({"offset":true}).optional()
+}).describe('PEAKET의 권고. 결정 본문과 내부 수치는 싣지 않는다(ADR-0705)')
 
 /**
  * FR-062, POL-039. 그 정산서만 지급을 멈추고 CS 처리함 건이 됨. 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)

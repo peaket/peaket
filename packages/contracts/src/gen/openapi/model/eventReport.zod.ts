@@ -43,13 +43,106 @@ export const EventReport = zod.object({
   "ciLow": zod.number().optional().describe('비율 규칙의 95% 구간 아래 끝'),
   "ciHigh": zod.number().optional()
 })).optional(),
+  "stageFlow": zod.array(zod.object({
+  "kind": zod.string().describe('STAGE는 남은 수, FILTERED는 걸러낸 수'),
+  "line": zod.string(),
+  "count": zod.int().optional().describe('isCounted가 거짓이면 없다'),
+  "isCounted": zod.boolean().describe('거짓이면 원천이 이어지지 않아 셀 수 없다(0과 다르다)'),
+  "averageSeconds": zod.number().optional().describe('앞 단계에서 여기까지 걸린 평균 초. FIRST_HOLD는 입장부터, APPROVED는 첫 좌석 잡기부터')
+}).describe('단계 하나 또는 걸러낸 까닭 하나')).optional().describe('단계별로 남은 수와 걸러낸 수(열두 줄, A-T28)'),
+  "minuteFlow": zod.array(zod.object({
+  "minute": zod.int().describe('판매 시작 기준 분. -61은 60분보다 앞선 때 전부, 61은 60분 뒤 전부'),
+  "entries": zod.int(),
+  "admissions": zod.int(),
+  "approvals": zod.int().describe('결제 승인'),
+  "challenges": zod.int().optional().describe('추가 검증으로 보낸 수'),
+  "isChallengeHidden": zod.boolean().describe('참이면 1~4건이라 수를 가렸다(analytics §11)')
+})).optional().describe('판매 시작 기준 분마다의 흐름. 줄의 합은 회차 전체와 같다'),
+  "salesCurve": zod.array(zod.object({
+  "tier": zod.string(),
+  "tierName": zod.string().optional(),
+  "seats": zod.int().describe('판매 대상 좌석'),
+  "soldOutMinute": zod.int().optional(),
+  "points": zod.array(zod.object({
+  "minute": zod.int(),
+  "soldSeats": zod.int().describe('그 분까지 누적')
+}))
+})).optional().describe('등급별 누적 판매(오픈 60분까지)'),
+  "seatContention": zod.array(zod.object({
+  "tier": zod.string().describe('빈 글이면 등급이 정해지지 않은 자동 배정 시도'),
+  "tierName": zod.string().optional(),
+  "minuteFrom": zod.int(),
+  "attempts": zod.int(),
+  "conflicts": zod.int()
+})).optional().describe('등급 × 오픈 뒤 10분 칸의 좌석 잡기 시도와 경합 패배. minuteFrom 60은 60분 뒤 전부'),
+  "autoAssignments": zod.array(zod.object({
+  "name": zod.string().describe('결과나 범주의 이름(모르는 값은 그 밖으로 보인다)'),
+  "count": zod.int(),
+  "share": zod.number().optional()
+})).optional().describe('자동 배정 결과마다의 수. 자동 배정을 쓰지 않은 회차는 비어 있다'),
+  "paymentFailures": zod.array(zod.object({
+  "name": zod.string().describe('결과나 범주의 이름(모르는 값은 그 밖으로 보인다)'),
+  "count": zod.int(),
+  "share": zod.number().optional()
+})).optional().describe('결제 실패 범주마다의 수'),
+  "paymentProviders": zod.array(zod.object({
+  "pg": zod.string(),
+  "approvalRate": zod.number().optional(),
+  "approvedCount": zod.int().optional(),
+  "attemptCount": zod.int().optional(),
+  "p99Ms": zod.int().optional().describe('응답 시간 버킷의 위 끝. 5초를 넘으면 없다')
+})).optional(),
+  "refunds": zod.array(zod.object({
+  "route": zod.string(),
+  "count": zod.int(),
+  "amount": zod.int().describe('환불 금액(원)')
+})).optional(),
+  "botReview": zod.object({
+  "reviewedCount": zod.int().optional().describe('확인한 표본(판단 못 함 포함)'),
+  "targetCount": zod.int().optional(),
+  "missedBotRate": zod.number().optional(),
+  "ci95Low": zod.number().optional(),
+  "ci95High": zod.number().optional(),
+  "postLabelBotSessions": zod.int().optional().describe('사후 라벨로 봇이 된 세션'),
+  "postLabelHumanSessions": zod.int().optional(),
+  "shadowComparedSessions": zod.int().optional().describe('그림자 판(집행하지 않고 기록만 하는 규칙)과 견준 세션'),
+  "shadowDisagreedSessions": zod.int().optional(),
+  "unlinkedSessions": zod.int().optional().describe('봇 판정과 이어지지 않은 구매 세션'),
+  "totalSessions": zod.int().optional()
+}).optional().describe('봇 회고(FR-049). 사람이 확인한 표본으로 놓친 봇의 비율을 추정한다. 원천이 없는 칸은 없다'),
+  "appeals": zod.object({
+  "openedCount": zod.int().optional(),
+  "decidedCount": zod.int().optional(),
+  "upheldCount": zod.int().optional()
+}).optional().describe('추가 검증 이의. 회차를 아는 이의만 센다'),
+  "fraudActions": zod.object({
+  "caseCount": zod.int().optional(),
+  "appealRequestedAccounts": zod.int().optional(),
+  "appealAcceptedAccounts": zod.int().optional(),
+  "objectionAcceptedAccounts": zod.int().optional(),
+  "actionedAccounts": zod.int().optional(),
+  "actionedTickets": zod.int().optional()
+}).optional().describe('부정 예매 사후 조치 집계. 집계가 없으면 칸이 없다(ADR-0171)'),
+  "timeline": zod.array(zod.object({
+  "kind": zod.string(),
+  "at": zod.iso.datetime({"offset":true}).describe('명령 사건의 시각, 경보가 시작한 시각'),
+  "commandId": zod.uuid().optional(),
+  "commandType": zod.string().optional(),
+  "stage": zod.string().optional().describe('명령 사건 이름(CREATED·APPROVED·ACKED·FAILED·REVERTED 등)'),
+  "actorRole": zod.string().optional(),
+  "severity": zod.string().optional(),
+  "title": zod.string().optional(),
+  "endedAt": zod.iso.datetime({"offset":true}).optional()
+}).describe('운영 명령이나 경보 한 줄. 사유 글과 계정은 싣지 않는다')).optional().describe('운영 명령과 경보의 시간순 기록(200줄 [가정]까지). 회차에 걸지 않은 명령과 경보도 그 시간대 것이면 든다'),
+  "timelineTruncated": zod.boolean().optional(),
   "quality": zod.object({
+  "notes": zod.array(zod.string()).optional().describe('판정을 막지는 않는 품질 경고(봇 판정과 이어지지 않은 세션 수 등)'),
   "coverageOk": zod.boolean().optional(),
   "coverageDetail": zod.string().optional().describe('다시 채울 수 없어 빠진 채 마감한 구간(토픽·파티션·위치만, ADR-0576). 없으면 빠진 구간이 없다'),
-  "realtimeDiffSeats": zod.int().optional(),
+  "realtimeDiffSeats": zod.int().optional().describe('실시간 표 − 확정 집계(석). 견주지 못했으면 칸이 없다. 아래 셋도 같다'),
   "realtimeDiffSalesWon": zod.int().optional(),
-  "realtimeDiffFunnelRatio": zod.number().optional(),
-  "settlementDiffWon": zod.int().optional()
+  "realtimeDiffFunnelRatio": zod.number().optional().describe('구매 단계 가운데 가장 크게 어긋난 비율. 오픈 7일 뒤 얼린 다음에는 견주지 않는다'),
+  "settlementDiffWon": zod.int().optional().describe('정산서와 다른 금액의 합(원, R3만)')
 }).optional(),
   "decisionChecks": zod.array(zod.object({
   "decisionId": zod.string().optional(),
@@ -58,7 +151,7 @@ export const EventReport = zod.object({
   "observed": zod.number().optional(),
   "suggestedResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional().describe('시스템 제안(확정은 commander가 결정 고치기로 한다, docs/features/analytics.md §10.3 \'확인 줄 규칙\')')
 })).optional()
-}).describe('공연 리포트(지표 뷰와 회차 요약·규칙 판정만 읽어 만든다, ADR-0052). 가명 값·개인 단위 행 없음')
+}).describe('공연 리포트(지표 뷰와 회차 요약·규칙 판정만 읽어 만든다, ADR-0052). 가명 값·개인 단위 행 없음. 절마다의 뜻은 docs/features/analytics.md §8.2다. 그 절을 만들기 전에 저장한 판에는 칸이 없다(ADR-0703)')
 
 export type EventReport = zod.input<typeof EventReport>;
 export type EventReportOutput = zod.output<typeof EventReport>;

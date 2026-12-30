@@ -1,0 +1,86 @@
+# 운영 명령·추가 검증 이의 내보내기 CronJob(ADR-0703, docs/features/analytics.md §3.2 brz_ops_command·brz_ops_case).
+# 30분마다 회차별 줄을 분석 수집 버킷 ops-command/·ops-case/에 쓴다. 마감 실행기(close-runner)가 브론즈로 옮긴다.
+# R0 마감은 판매 시작 90분 뒤다. 그 앞 30분 안에 한 번은 돌아야 그 회차의 명령이 첫 리포트에 든다.
+# 파일 이름이 내용에서 나와, 바뀌지 않은 회차를 다시 써도 마감 실행기는 다시 싣지 않는다.
+# T4 전에는 suspend: true다. 이미지 다이제스트, 수집 버킷과 쓰기 역할, 네트워크 허용이 준비되면 푼다(deploy/jobs/README.md).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ops-record-export
+  labels:
+    app.kubernetes.io/name: ops-record-export
+    app.kubernetes.io/part-of: peaket
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ops-record-export
+  labels:
+    app.kubernetes.io/name: ops-record-export
+    app.kubernetes.io/part-of: peaket
+spec:
+  schedule: "*/30 * * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: ops-record-export
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: OnFailure
+          # S3 쓰기 역할은 이 서비스 계정에 Pod Identity로 붙인다. Kubernetes API는 쓰지 않는다.
+          serviceAccountName: ops-record-export
+          automountServiceAccountToken: false
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: export
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288).
+              image: ghcr.io/peaket/ops-svc:0.1.0
+              imagePullPolicy: IfNotPresent
+              command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/jobs/ops-record-export.js"]
+              env:
+                # Kyverno peaket-pod-baseline은 PEAKET_ENV를 env에 직접 둔 값으로 본다.
+                - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                - { name: AWS_REGION, value: ap-northeast-2 }
+                - { name: PEAKET_ANALYTICS_INTAKE_BUCKET, value: peaket-analytics-intake }
+                - name: PEAKET_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef: { name: ops-svc-secrets, key: PEAKET_DATABASE_URL, optional: false }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: {}

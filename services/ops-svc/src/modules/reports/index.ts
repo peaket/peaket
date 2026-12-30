@@ -3,13 +3,16 @@
 export type { ReportsModuleDeps } from './reports.module.js';
 export { ListEventReports } from './application/list-event-reports.js';
 export { GetEventReport } from './application/get-event-report.js';
-export { GenerateEventReports, NO_DECISIONS, REPORT_LOOKBACK_MS, generatingSourceOf, type GenerateEventReportsDeps, type GenerateRound } from './application/generate-event-reports.js';
+export { GenerateEventReports, NO_DECISIONS, REPORT_LOOKBACK_MS, TIMELINE_LIMIT, generatingSourceOf, type GenerateEventReportsDeps, type GenerateRound } from './application/generate-event-reports.js';
 export { reportsFromEnv, type ReportsWiring } from './wiring.js';
 export { ClickHouseReportSource, ReportSourceFailure, type ClickHouseReportSourceOptions } from './adapters/clickhouse-report-source.js';
 export { S3ReportStore, type S3ReportStoreOptions } from './adapters/s3-report-store.js';
 export { ReportNotConfiguredError, UnavailableReportSource, UnavailableReportStore } from './adapters/unavailable-report.js';
 export { DECISION_CHECK_LIMIT, decisionChecksOf, suggestedResultOf, withRuleDecisions, type DecisionCheckSeed, type SuggestedResult } from './domain/decision-checks.js';
 export { MemoryReportSource, type MemoryReportSourceSeed } from './adapters/memory-report-source.js';
+export { cell, kstText, table } from './domain/markdown.js';
+export { commandLabel, timelineTable } from './domain/report-section-markdown.js';
+export { sectionsOf, type MissedBots, type ReportExtras, type ReportSections, type SectionSource, type TimelineLine } from './domain/report-sections.js';
 export { MemoryReportStore } from './adapters/memory-report-store.js';
 export {
   REPORT_STAGES,
@@ -45,5 +48,8 @@ export {
   type ReportProblemType,
   type ReportSource,
   type ReportStore,
+  type MissedBotLookup,
   type StageRunFeed,
+  type TimelineLookup,
+  type TimelineQuery,
 } from './domain/ports.js';

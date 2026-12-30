@@ -62,14 +62,14 @@ import {
   type HomeLayoutPublisher,
   type HomeLayoutStore,
 } from './modules/home-layout/index.js';
-import { AlertsModule, DrizzleAlertHygieneSource, DrizzleOpsAlertStore, MemoryOpsAlertStore, RecordOpsAlert, type OpsAlertStore } from './modules/alerts/index.js';
+import { AlertsModule, DrizzleAlertHygieneSource, DrizzleAlertRecordStore, DrizzleOpsAlertStore, MemoryAlertRecordStore, MemoryOpsAlertStore, RecordOpsAlert, type AlertRecordHistory, type OpsAlertStore } from './modules/alerts/index.js';
 import { CsUndeliveredCases, NotificationDeliveriesModule, type NotificationDeliveryCore, type NotificationUndeliveredCases } from './modules/notification-deliveries/index.js';
 import { LiveModule, OpsLiveFeed, widgetSourcesFromEnv, type LiveModuleExtras } from './modules/live/index.js';
 import { PriorityModule, type PriorityModuleDeps } from './modules/priority/index.js';
 import { ScannerDevicesModule, type TicketScannerDevices } from './modules/scanner-devices/index.js';
 import { PayoutsModule, UnavailableApprovalVerifier, type ApprovalReauthVerifier, type PayoutsModuleDeps } from './modules/payouts/index.js';
 import { ApprovalsModule, type ApprovalsModuleDeps } from './modules/approvals/index.js';
-import { BotReviewModule, type BotReviewSignals, type BotReviewSource, type TrustLabels } from './modules/bot-review/index.js';
+import { BotReviewModule, DrizzleBotReviewStore, MemoryBotReviewStore, ReportMissedBots, type BotReviewStore, type BotReviewSignals, type BotReviewSource, type TrustLabels } from './modules/bot-review/index.js';
 import { RealtimeTableModule, RtWidgetSource, type RealtimeTableModuleDeps } from './modules/realtime-table/index.js';
 import {
   AbuseRestrictions,
@@ -120,10 +120,11 @@ import {
 } from './modules/partner-reports/index.js';
 import { DemandForecastModule, demandForecastWiringFromEnv, type DemandForecastWiring } from './modules/demand-forecast/index.js';
 import { MemoryReportSource, MemoryReportStore, type ReportSource, type ReportStore } from './modules/reports/index.js';
+import { DrizzleIncidentCommands, DrizzleIncidentStore, Incidents, IncidentsModule, MemoryIncidentStore, RecordedAlerts, StoredIncidentCommands, type EventNames, type IncidentsModuleDeps } from './modules/incidents/index.js';
 import type { SaleScheduleSource } from './modules/readiness/index.js';
 import { type BoxOfficeClaims, PaperTicketsModule, UnavailableBoxOfficeClaims } from './modules/paper-tickets/index.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
-import { DecisionsModule, DrizzleDecisionStore, MemoryDecisionStore, ReportTriggerSource, reportDecisionLookup, type DecisionStore } from './modules/decisions/index.js';
+import { DecisionsModule, PartnerRecommendations, DrizzleDecisionStore, MemoryDecisionStore, ReportTriggerSource, reportDecisionLookup, type DecisionStore } from './modules/decisions/index.js';
 import type { AdminIdentity, AdminReauth, PromoterDirectory } from './modules/admin-accounts/domain/ports.js';
 import {
   CsCaseEventCancellationCases,
@@ -309,7 +310,7 @@ interface CommonWiring {
    */
   readonly demandForecast?: DemandForecastWiring;
   /**
-   * SCR-027 파트너 판매 요약·부정 예매 조치(FR-068·FR-074). gold 원천은 시작 조립이 고르고,
+   * SCR-027 파트너 공연 결과·부정 예매 조치(FR-068·FR-074). gold 원천은 시작 조립이 고르고,
    * 소속 확인은 eventCancellations.owners, 끝난 사건은 investigations.store를 기본으로 쓴다.
    * 시험은 source·owners·cases·now를 직접 넘긴다.
    */
@@ -325,6 +326,8 @@ interface CommonWiring {
    * 같은 저장소를 결정 기록 작성의 계기 판정이 읽는다.
    */
   readonly reports?: { readonly source?: ReportSource; readonly store?: ReportStore; readonly events?: SaleScheduleSource };
+  /** 인시던트(C-T34, ADR-0704): 지난 경보와 회차 이름의 원천. 없으면 조립의 기본 저장소를 쓰고 이름 대신 회차 ID를 적는다 */
+  readonly incidents?: { readonly alertHistory?: AlertRecordHistory; readonly events?: EventNames };
   /**
    * 회차 취소 요청(BAT-425 GAT-130 잔여, BAT-420 GAT-110). refunds·reauth가 없으면 요청·확정이 503이다.
    * reader(미리보기·진행률)·stopper(판매 멈춤)·owners(파트너 소속)는 시작 조립(event-cancellation-wiring)이 고른다. 없으면 그 경로가 503이다.
@@ -627,21 +630,31 @@ function fanLookupModule(o: CommonWiring, accessStore: AdminDataAccessStore): Dy
  * F-04-21 관제 공연 리포트와 결정 기록(F-04-21-close): 넘긴 원천·저장소가 먼저이고, 없으면 메모리 기본값이다.
  * 결정 기록 작성은 리포트 저장소의 계기 판정을 읽고, 리포트 생성 작업은 결정 저장소에서 확인 줄·결정 ID를 읽는다.
  */
-function reportsAndDecisionsModules(o: CommonWiring, decisions: DecisionStore): DynamicModule[] {
+function reportsAndDecisionsModules(o: CommonWiring, d: { readonly decisions: DecisionStore; readonly incidents: IncidentsModuleDeps; readonly botReviews: BotReviewStore }): DynamicModule[] {
   const store = o.reports?.store ?? new MemoryReportStore();
   return [
-    ReportsModule.register({ source: o.reports?.source ?? new MemoryReportSource(), store, ...(o.reports?.events ? { events: o.reports.events } : {}), decisions: reportDecisionLookup(decisions) }),
-    DecisionsModule.register({ store: decisions, triggers: new ReportTriggerSource(store) }),
+    ReportsModule.register({
+      source: o.reports?.source ?? new MemoryReportSource(),
+      store,
+      ...(o.reports?.events ? { events: o.reports.events } : {}),
+      decisions: reportDecisionLookup(d.decisions),
+      missedBots: new ReportMissedBots(d.botReviews),
+      timeline: new Incidents({ ...d.incidents, clock: systemClock }),
+    }),
+    DecisionsModule.register({ store: d.decisions, triggers: new ReportTriggerSource(store) }),
+    IncidentsModule.register(d.incidents),
+    partnerReportsModule(o, d.decisions),
   ];
 }
 
 /** SCR-027 파트너 리포트: gold 원천은 환경 값, 소속은 회차 취소의 core 판매 설정, 사건은 조사 저장소를 기본으로 쓴다 */
-function partnerReportsModule(o: CommonWiring): DynamicModule {
+function partnerReportsModule(o: CommonWiring, decisions: DecisionStore): DynamicModule {
   const source = o.partnerReports?.source ?? partnerReportsSourceFromEnv(process.env).source;
   const owners = o.partnerReports?.owners ?? o.eventCancellations?.owners;
   const cases = o.partnerReports?.cases ?? (o.investigations ? closedCasesOf(o.investigations.store) : undefined);
   return PartnerReportsModule.register({
     source,
+    recommendations: new PartnerRecommendations(decisions, { now: clockOf(o) }),
     ...(owners ? { owners } : {}),
     ...(cases ? { cases } : {}),
     now: o.partnerReports?.now ?? (() => o.nowMs ?? Date.now()),
@@ -771,8 +784,16 @@ function databaseImports(input: DatabaseWiring): NonNullable<DynamicModule['impo
       alerts: new RecordOpsAlert(alerts, now),
       reauth: sharedReauthOf(o) ?? new UnavailableApprovalVerifier(),
     }),
-    partnerReportsModule(o),
-    ...reportsAndDecisionsModules(o, new DrizzleDecisionStore(o.database)),
+    ...reportsAndDecisionsModules(o, {
+      decisions: new DrizzleDecisionStore(o.database),
+      incidents: {
+        store: new DrizzleIncidentStore(o.database, systemClock),
+        commands: new DrizzleIncidentCommands(o.database),
+        alerts: new RecordedAlerts(o.incidents?.alertHistory ?? new DrizzleAlertRecordStore(o.database)),
+        ...(o.incidents?.events ? { events: o.incidents.events } : {}),
+      },
+      botReviews: new DrizzleBotReviewStore(o.database, systemClock),
+    }),
     DemandForecastModule.register({ storage: 'database', database: o.database, ...demandForecastWiringFromEnv(process.env).wiring, ...(o.demandForecast ?? {}) }),
     AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new DrizzleAccessReviewStore(o.database) }),
     EventCancellationsModule.register(
@@ -826,6 +847,7 @@ function memoryImports(input: CommonWiring): NonNullable<DynamicModule['imports'
   const now = clockOf(o);
   const checkpoints = new AuditCheckpointService(o.auditCheckpoints ?? new MemoryAuditCheckpointStore(), chain, now);
   const store = new MemoryCommandStore(chain);
+  const botReviews = new MemoryBotReviewStore();
   const cancellations = new MemoryEventCancellationStore(chain);
   const memoryAlerts = new MemoryOpsAlertStore();
   const cases = caseKitOf(o, new MemoryCsCaseStore(chain), memoryAlerts, chain);
@@ -870,7 +892,7 @@ function memoryImports(input: CommonWiring): NonNullable<DynamicModule['imports'
         ...(restriction.abuse ? { abuse: restriction.abuse } : {}),
       },
     }),
-    BotReviewModule.register({ ...(o.botReview ?? {}) }),
+    BotReviewModule.register({ ...(o.botReview ?? {}), store: botReviews }),
     ...investigationsModules(o, chain, fraudActions, evidenceServices),
     ...(restriction.abuse && restriction.rows ? [BookingRestrictionsModule.register({ restrictions: restriction.rows, abuse: restriction.abuse })] : []),
     ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
@@ -878,8 +900,16 @@ function memoryImports(input: CommonWiring): NonNullable<DynamicModule['imports'
     fanLookupModule(o, dataAccess),
     OrderTrailsModule.register(o.orderTrails ?? new UnavailableOrderTrails()),
     RetentionHoldsModule.register({ store: new MemoryRetentionHoldStore(chain), targets: o.retentionTargets ?? new UnavailableRetentionTargets(), access: dataAccess, alerts: new RecordOpsAlert(memoryAlerts, now), reauth: sharedReauthOf(o) ?? new UnavailableApprovalVerifier() }),
-    partnerReportsModule(o),
-    ...reportsAndDecisionsModules(o, new MemoryDecisionStore(chain)),
+    ...reportsAndDecisionsModules(o, {
+      decisions: new MemoryDecisionStore(chain),
+      incidents: {
+        store: new MemoryIncidentStore(chain),
+        commands: new StoredIncidentCommands(store),
+        alerts: new RecordedAlerts(o.incidents?.alertHistory ?? new MemoryAlertRecordStore()),
+        ...(o.incidents?.events ? { events: o.incidents.events } : {}),
+      },
+      botReviews,
+    }),
     DemandForecastModule.register({ storage: 'memory', ...(o.demandForecast ?? {}) }),
     AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new MemoryAccessReviewStore() }),
     EventCancellationsModule.register(eventCancellationDeps(o, cancellations, { suspension: new MemorySaleSuspensionLookup(store), cases: new CsCaseEventCancellationCases(cases.receive, { store: cases.store, cases: cases.system }) }, chain)),

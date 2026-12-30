@@ -1,11 +1,17 @@
 // 파트너 리포트 모듈의 포트와 오류. 도메인은 ClickHouse·core·조사 저장소를 모르고 이 계약만 안다.
 import type { FraudCaseRecord } from '../../investigations/index.js';
-import type { PartnerSalesGoldRow } from './partner-reports.js';
+import type { PartnerRecommendation, PartnerSalesGoldRow } from './partner-reports.js';
 
-/** gold.partner_sales_gold 읽기(파트너 판매 요약) */
+/** gold.partner_sales_gold 읽기(파트너 공연 결과) */
 export interface PartnerSalesGoldSource {
-  /** R3 현재 판의 회차 한 줄. 없으면 null(R3 전·모르는 회차) */
+  /** R1 뒤 현재 판의 회차 한 줄. 없으면 null(R1 전·모르는 회차) */
   salesReport(eventId: string): Promise<PartnerSalesGoldRow | null>;
+}
+
+/** 파트너에게 보이는 권고와 그 답(decisions 모듈). 회차의 소속은 부르기 전에 확인한다 */
+export interface PartnerRecommendationBook {
+  list(eventId: string): Promise<PartnerRecommendation[]>;
+  answer(i: { readonly eventId: string; readonly recommendationId: string; readonly response: 'ACCEPTED' | 'DECLINED' }, actor: { readonly accountId: string; readonly role: string }): Promise<PartnerRecommendation>;
 }
 
 /** core 판매 설정에서 읽는 회차 판매자와 판매 시작 시각 */

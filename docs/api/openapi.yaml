@@ -214,7 +214,7 @@ x-peaket-problem-types:
     # 대상은 있고 물은 하나가 아직 없음(ADR-0617). 대상이 없으면 not-found다
     seatmap-not-created: { status: 404, title: "아직 만든 좌석맵이 없습니다" }
     event-cancellation-not-requested: { status: 404, title: "취소·연기 요청이 아직 없습니다" }
-    sales-report-not-ready: { status: 404, title: "판매 요약이 아직 없습니다" }
+    sales-report-not-ready: { status: 404, title: "공연 결과가 아직 없습니다" }
     event-report-not-ready: { status: 404, title: "이 단계의 리포트가 아직 없습니다" }
     bot-review-not-ready: { status: 404, title: "이 회차의 검토 표본이 아직 없습니다" }
     post-review-not-open: { status: 404, title: "이 명령에는 사후 검토 할 일이 없습니다" }
@@ -250,6 +250,7 @@ x-peaket-problem-types:
     invalid-admission-device: { status: 422, title: "입장 기기 정보가 올바르지 않습니다" }
     invalid-device-key: { status: 422, title: "기기 공개키가 P-256 곡선 위의 점이 아닙니다" }
     invalid-query: { status: 400, title: "목록 조건이 올바르지 않습니다" }
+    incident-already-declared: { status: 409, title: "이미 선언한 인시던트입니다" }
     invalid-body: { status: 400, title: "요청 본문이 올바르지 않습니다" }
     invalid-notify-event: { status: 422, title: "알림 사건이 올바르지 않습니다" }
     judgement-not-allowed: { status: 409, title: "지금은 판정할 수 없습니다" }
@@ -1190,8 +1191,131 @@ components:
     ReportStage: { type: string, enum: [R0, R1, R2, R3, FROZEN], description: "마감 단계(POL-040, docs/features/analytics.md §4.2)" }
     DemandForecast: { type: object, description: "수요 예측(POL-030, ADR-0078 결정 1). 개인정보 없음", properties: { eventId: { type: string }, computedAt: { type: string, format: date-time }, trigger: { type: string, enum: [SALE_REVIEW, DAILY, T_MINUS_30] }, subscribers: { type: integer, description: "그 회차의 오픈 알림 구독 수" }, ratioMedian: { type: number }, ratioUpper: { type: number, description: "75번째 백분위" }, sampleCount: { type: integer, description: "비율에 쓴 지난 회차 수(구독 수 0.5~2배)" }, defaultRatioUsed: { type: boolean, description: "sampleCount가 10 미만이라 기본 비율을 씀" }, expectedMedian: { type: integer }, expectedUpper: { type: integer }, suggestedScale: { type: string, enum: [LARGE, MEDIUM, SMALL] }, currentScale: { type: [string, 'null'], enum: [LARGE, MEDIUM, SMALL, null], description: "판매 승인 전이면 null" }, raiseSuggested: { type: boolean, description: "상단이 지금 등급의 상한을 넘음('규모 올리기 검토' 경보)" } } }
     EventReportSummary: { type: object, description: "공연 리포트 판 목록의 한 줄(FR-068)", properties: { eventId: { type: string }, stage: { $ref: '#/components/schemas/ReportStage' }, status: { type: string, enum: [DONE, DELAYED, PENDING] }, closedAt: { type: string, format: date-time }, qualityPassed: { type: boolean }, rulesTriggered: { type: integer }, rulesDeferred: { type: integer } } }
-    EventReport: { type: object, description: "공연 리포트(지표 뷰와 회차 요약·규칙 판정만 읽어 만든다, ADR-0052). 가명 값·개인 단위 행 없음", properties: { eventId: { type: string }, stage: { $ref: '#/components/schemas/ReportStage' }, generatedAt: { type: string, format: date-time }, metrics: { type: array, items: { type: object, properties: { name: { type: string }, numerator: { type: number }, denominator: { type: number }, value: { type: number }, target: { type: string }, baselineMedian: { type: number }, baselineQ1: { type: number }, baselineQ3: { type: number }, sampleSize: { type: integer }, final: { type: boolean, description: "false면 잠정" }, baselineCount: { type: integer, description: "기준선에 든 같은 규모 확정 회차 수. 3 미만이면 기준선이 없고 3~9면 범위(최소~최대), 10 이상이면 중앙값·사분위로 본다(analytics §6.4)" }, baselineMin: { type: number }, baselineMax: { type: number } } } }, ruleChecks: { type: array, items: { type: object, properties: { rule: { type: string }, verdict: { type: string, enum: [TRIGGERED, NOT_TRIGGERED, DEFERRED] }, deferReason: { type: string, enum: [SAMPLE_TOO_SMALL, QUALITY_FAILED, NOT_FINAL], description: "DEFERRED인데 이 칸이 없으면 견줄 기준선이 없다" }, decisionId: { type: string }, borderline: { type: boolean, description: "경계: 95% 구간이 기준을 품는다. verdict는 NOT_TRIGGERED이고 결정 검토를 열지 않는다(analytics §6.4)" }, metric: { type: string, description: "재는 지표 이름" }, dimension: { type: string, description: "지표를 나눈 칸(예: CARD_DECLINED). 회차 전체면 없다" }, value: { type: number }, threshold: { type: string, description: "걸리는 쪽 기준(예: < 0.83)" }, ciLow: { type: number, description: "비율 규칙의 95% 구간 아래 끝" }, ciHigh: { type: number } } } }, quality: { type: object, properties: { coverageOk: { type: boolean }, coverageDetail: { type: string, description: "다시 채울 수 없어 빠진 채 마감한 구간(토픽·파티션·위치만, ADR-0576). 없으면 빠진 구간이 없다" }, realtimeDiffSeats: { type: integer }, realtimeDiffSalesWon: { type: integer }, realtimeDiffFunnelRatio: { type: number }, settlementDiffWon: { type: integer } } }, decisionChecks: { type: array, items: { type: object, properties: { decisionId: { type: string }, metric: { type: string }, target: { type: string }, observed: { type: number }, suggestedResult: { type: string, enum: [MET, NOT_MET, INCONCLUSIVE], description: "시스템 제안(확정은 commander가 결정 고치기로 한다, docs/features/analytics.md §10.3 '확인 줄 규칙')" } } } } } }
-    DecisionRecord: { type: object, description: "결정 기록(POL-040, docs/data.md decision_record)", properties: { decisionId: { type: string }, eventId: { type: string }, triggerRule: { type: string }, triggerStage: { type: string, enum: [R0, R1, R2, R3], description: "결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)" }, kind: { type: string, enum: [OPERATING_DEFAULT, PRODUCT, SALES_POLICY, BOT_POLICY, PARTNER_RECOMMENDATION, TARGET] }, summary: { type: string, maxLength: 4000 }, decision: { type: string, maxLength: 4000 }, evidenceStrength: { type: string, enum: [WEAK, MEDIUM, STRONG] }, expectedEffect: { type: object, properties: { metric: { type: string }, target: { type: string }, checkAfterEvents: { type: integer } } }, revertCondition: { type: string, maxLength: 4000 }, ref: { type: string, description: "ADR·POL 번호나 설정 변경 ID" }, partnerResponse: { type: string, enum: [ACCEPTED, DECLINED, NONE] }, status: { type: string, enum: [AWAITING_CHECK, CHECKED, WITHDRAWN] }, checkResult: { type: string, enum: [MET, NOT_MET, INCONCLUSIVE] }, decidedBy: { type: string }, decidedAt: { type: string, format: date-time } } }
+    EventReport: { type: object, description: "공연 리포트(지표 뷰와 회차 요약·규칙 판정만 읽어 만든다, ADR-0052). 가명 값·개인 단위 행 없음. 절마다의 뜻은 docs/features/analytics.md §8.2다. 그 절을 만들기 전에 저장한 판에는 칸이 없다(ADR-0703)", properties: { eventId: { type: string }, stage: { $ref: '#/components/schemas/ReportStage' }, generatedAt: { type: string, format: date-time }, metrics: { type: array, items: { type: object, properties: { name: { type: string }, numerator: { type: number }, denominator: { type: number }, value: { type: number }, target: { type: string }, baselineMedian: { type: number }, baselineQ1: { type: number }, baselineQ3: { type: number }, sampleSize: { type: integer }, final: { type: boolean, description: "false면 잠정" }, baselineCount: { type: integer, description: "기준선에 든 같은 규모 확정 회차 수. 3 미만이면 기준선이 없고 3~9면 범위(최소~최대), 10 이상이면 중앙값·사분위로 본다(analytics §6.4)" }, baselineMin: { type: number }, baselineMax: { type: number } } } }, ruleChecks: { type: array, items: { type: object, properties: { rule: { type: string }, verdict: { type: string, enum: [TRIGGERED, NOT_TRIGGERED, DEFERRED] }, deferReason: { type: string, enum: [SAMPLE_TOO_SMALL, QUALITY_FAILED, NOT_FINAL], description: "DEFERRED인데 이 칸이 없으면 견줄 기준선이 없다" }, decisionId: { type: string }, borderline: { type: boolean, description: "경계: 95% 구간이 기준을 품는다. verdict는 NOT_TRIGGERED이고 결정 검토를 열지 않는다(analytics §6.4)" }, metric: { type: string, description: "재는 지표 이름" }, dimension: { type: string, description: "지표를 나눈 칸(예: CARD_DECLINED). 회차 전체면 없다" }, value: { type: number }, threshold: { type: string, description: "걸리는 쪽 기준(예: < 0.83)" }, ciLow: { type: number, description: "비율 규칙의 95% 구간 아래 끝" }, ciHigh: { type: number } } } }, stageFlow: { type: array, description: "단계별로 남은 수와 걸러낸 수(열두 줄, A-T28)", items: { $ref: '#/components/schemas/EventReportStageLine' } }, minuteFlow: { type: array, description: "판매 시작 기준 분마다의 흐름. 줄의 합은 회차 전체와 같다", items: { $ref: '#/components/schemas/EventReportMinute' } }, salesCurve: { type: array, description: "등급별 누적 판매(오픈 60분까지)", items: { $ref: '#/components/schemas/EventReportTierCurve' } }, seatContention: { type: array, description: "등급 × 오픈 뒤 10분 칸의 좌석 잡기 시도와 경합 패배. minuteFrom 60은 60분 뒤 전부", items: { $ref: '#/components/schemas/EventReportContention' } }, autoAssignments: { type: array, description: "자동 배정 결과마다의 수. 자동 배정을 쓰지 않은 회차는 비어 있다", items: { $ref: '#/components/schemas/EventReportShare' } }, paymentFailures: { type: array, description: "결제 실패 범주마다의 수", items: { $ref: '#/components/schemas/EventReportShare' } }, paymentProviders: { type: array, items: { $ref: '#/components/schemas/EventReportProvider' } }, refunds: { type: array, items: { $ref: '#/components/schemas/EventReportRefund' } }, botReview: { $ref: '#/components/schemas/EventReportBotReview' }, appeals: { type: object, description: "추가 검증 이의. 회차를 아는 이의만 센다", properties: { openedCount: { type: integer }, decidedCount: { type: integer }, upheldCount: { type: integer } } }, fraudActions: { type: object, description: "부정 예매 사후 조치 집계. 집계가 없으면 칸이 없다(ADR-0171)", properties: { caseCount: { type: integer }, appealRequestedAccounts: { type: integer }, appealAcceptedAccounts: { type: integer }, objectionAcceptedAccounts: { type: integer }, actionedAccounts: { type: integer }, actionedTickets: { type: integer } } }, timeline: { type: array, description: "운영 명령과 경보의 시간순 기록(200줄 [가정]까지). 회차에 걸지 않은 명령과 경보도 그 시간대 것이면 든다", items: { $ref: '#/components/schemas/OpsTimelineEntry' } }, timelineTruncated: { type: boolean }, quality: { type: object, properties: { notes: { type: array, items: { type: string }, description: "판정을 막지는 않는 품질 경고(봇 판정과 이어지지 않은 세션 수 등)" }, coverageOk: { type: boolean }, coverageDetail: { type: string, description: "다시 채울 수 없어 빠진 채 마감한 구간(토픽·파티션·위치만, ADR-0576). 없으면 빠진 구간이 없다" }, realtimeDiffSeats: { type: integer, description: "실시간 표 − 확정 집계(석). 견주지 못했으면 칸이 없다. 아래 셋도 같다" }, realtimeDiffSalesWon: { type: integer }, realtimeDiffFunnelRatio: { type: number, description: "구매 단계 가운데 가장 크게 어긋난 비율. 오픈 7일 뒤 얼린 다음에는 견주지 않는다" }, settlementDiffWon: { type: integer, description: "정산서와 다른 금액의 합(원, R3만)" } } }, decisionChecks: { type: array, items: { type: object, properties: { decisionId: { type: string }, metric: { type: string }, target: { type: string }, observed: { type: number }, suggestedResult: { type: string, enum: [MET, NOT_MET, INCONCLUSIVE], description: "시스템 제안(확정은 commander가 결정 고치기로 한다, docs/features/analytics.md §10.3 '확인 줄 규칙')" } } } } } }
+    EventReportStageLine:
+      type: object
+      description: "단계 하나 또는 걸러낸 까닭 하나"
+      required: [kind, line, isCounted]
+      properties:
+        kind: { type: string, x-extensible-enum: [STAGE, FILTERED], description: "STAGE는 남은 수, FILTERED는 걸러낸 수" }
+        line: { type: string, x-extensible-enum: [ENTERED, ADMITTED, FIRST_HOLD, PAYMENT_ACCEPTED, APPROVED, ISSUED, CHALLENGE_FAILED, TURN_MISSED, SEAT_CONFLICT, LIMIT_REJECTED, PAYMENT_FAILED, BOT_ORDER] }
+        count: { type: integer, description: "isCounted가 거짓이면 없다" }
+        isCounted: { type: boolean, description: "거짓이면 원천이 이어지지 않아 셀 수 없다(0과 다르다)" }
+        averageSeconds: { type: number, description: "앞 단계에서 여기까지 걸린 평균 초. FIRST_HOLD는 입장부터, APPROVED는 첫 좌석 잡기부터" }
+    EventReportMinute:
+      type: object
+      required: [minute, entries, admissions, approvals, isChallengeHidden]
+      properties:
+        minute: { type: integer, description: "판매 시작 기준 분. -61은 60분보다 앞선 때 전부, 61은 60분 뒤 전부" }
+        entries: { type: integer }
+        admissions: { type: integer }
+        approvals: { type: integer, description: "결제 승인" }
+        challenges: { type: integer, description: "추가 검증으로 보낸 수" }
+        isChallengeHidden: { type: boolean, description: "참이면 1~4건이라 수를 가렸다(analytics §11)" }
+    EventReportTierCurve:
+      type: object
+      required: [tier, seats, points]
+      properties:
+        tier: { type: string }
+        tierName: { type: string }
+        seats: { type: integer, description: "판매 대상 좌석" }
+        soldOutMinute: { type: integer }
+        points: { type: array, items: { type: object, required: [minute, soldSeats], properties: { minute: { type: integer }, soldSeats: { type: integer, description: "그 분까지 누적" } } } }
+    EventReportContention:
+      type: object
+      required: [tier, minuteFrom, attempts, conflicts]
+      properties:
+        tier: { type: string, description: "빈 글이면 등급이 정해지지 않은 자동 배정 시도" }
+        tierName: { type: string }
+        minuteFrom: { type: integer }
+        attempts: { type: integer }
+        conflicts: { type: integer }
+    EventReportShare:
+      type: object
+      required: [name, count]
+      properties:
+        name: { type: string, description: "결과나 범주의 이름(모르는 값은 그 밖으로 보인다)" }
+        count: { type: integer }
+        share: { type: number }
+    EventReportProvider:
+      type: object
+      required: [pg]
+      properties:
+        pg: { type: string }
+        approvalRate: { type: number }
+        approvedCount: { type: integer }
+        attemptCount: { type: integer }
+        p99Ms: { type: integer, description: "응답 시간 버킷의 위 끝. 5초를 넘으면 없다" }
+    EventReportRefund:
+      type: object
+      required: [route, count, amount]
+      properties:
+        route: { type: string, x-extensible-enum: [SELF, EVENT_CANCELLATION, EXCEPTION, COMPENSATED, BOX_OFFICE] }
+        count: { type: integer }
+        amount: { type: integer, format: int64, description: "환불 금액(원)" }
+    EventReportBotReview:
+      type: object
+      description: "봇 회고(FR-049). 사람이 확인한 표본으로 놓친 봇의 비율을 추정한다. 원천이 없는 칸은 없다"
+      properties:
+        reviewedCount: { type: integer, description: "확인한 표본(판단 못 함 포함)" }
+        targetCount: { type: integer }
+        missedBotRate: { type: number }
+        ci95Low: { type: number }
+        ci95High: { type: number }
+        postLabelBotSessions: { type: integer, description: "사후 라벨로 봇이 된 세션" }
+        postLabelHumanSessions: { type: integer }
+        shadowComparedSessions: { type: integer, description: "그림자 판(집행하지 않고 기록만 하는 규칙)과 견준 세션" }
+        shadowDisagreedSessions: { type: integer }
+        unlinkedSessions: { type: integer, description: "봇 판정과 이어지지 않은 구매 세션" }
+        totalSessions: { type: integer }
+    OpsTimelineEntry:
+      type: object
+      description: "운영 명령이나 경보 한 줄. 사유 글과 계정은 싣지 않는다"
+      required: [kind, at]
+      properties:
+        kind: { type: string, x-extensible-enum: [COMMAND, ALERT] }
+        at: { type: string, format: date-time, description: "명령 사건의 시각, 경보가 시작한 시각" }
+        commandId: { type: string, format: uuid }
+        commandType: { type: string }
+        stage: { type: string, description: "명령 사건 이름(CREATED·APPROVED·ACKED·FAILED·REVERTED 등)" }
+        actorRole: { type: string }
+        severity: { type: string, x-extensible-enum: [SEV1, SEV2, SEV3] }
+        title: { type: string }
+        endedAt: { type: string, format: date-time }
+    OpsIncident:
+      type: object
+      description: "인시던트 하나(ADR-0704). 선언할 일(TODO)은 선언 기준에 든 운영 명령마다 하나 있고 incidentId가 없다"
+      required: [status, origin, occurredAt]
+      properties:
+        incidentId: { type: string, format: uuid }
+        status: { type: string, x-extensible-enum: [TODO, DECLARED] }
+        origin: { type: string, x-extensible-enum: [COMMAND, MANUAL] }
+        eventId: { type: [string, 'null'], format: uuid, description: "null이면 회차 하나에 걸리지 않은 일이다" }
+        commandId: { type: string, format: uuid }
+        commandType: { type: string }
+        occurredAt: { type: string, format: date-time, description: "명령을 낸 시각, 또는 사람이 이상을 안 시각" }
+        noticedAt: { type: string, format: date-time, description: "사람이 이상을 안 시각" }
+        firstAlertAt: { type: string, format: date-time, description: "그 앞뒤로 처음 울린 SEV1·SEV2 경보" }
+        detectionPath: { type: string, x-extensible-enum: [ALERT, HUMAN, EXTERNAL] }
+        summary: { type: string }
+        declaredAt: { type: string, format: date-time }
+    OpsIncidentList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/OpsIncident' } }
+    OpsIncidentCreate:
+      type: object
+      additionalProperties: false
+      description: "인시던트 선언. commandId를 주면 그 명령의 할 일을 선언하고, 없으면 사람이 알아챈 일을 선언한다"
+      required: [summary]
+      properties:
+        commandId: { type: string, format: uuid }
+        eventId: { type: string, format: uuid, description: "commandId가 없을 때만 받는다" }
+        summary: { type: string, minLength: 1, maxLength: 500, description: "무슨 일인지 한 줄. 이름·연락처는 적지 않는다" }
+        noticedAt: { type: string, format: date-time, description: "사람이 이상을 안 시각. 없으면 명령을 낸 시각이나 지금" }
+        isReportedFromOutside: { type: boolean, description: "참이면 고객·SNS·파트너가 먼저 알렸다" }
+    DecisionRecord: { type: object, description: "결정 기록(POL-040, docs/data.md decision_record)", properties: { decisionId: { type: string }, eventId: { type: string }, triggerRule: { type: string }, triggerStage: { type: string, enum: [R0, R1, R2, R3], description: "결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)" }, kind: { type: string, enum: [OPERATING_DEFAULT, PRODUCT, SALES_POLICY, BOT_POLICY, PARTNER_RECOMMENDATION, TARGET] }, summary: { type: string, maxLength: 4000 }, decision: { type: string, maxLength: 4000 }, evidenceStrength: { type: string, enum: [WEAK, MEDIUM, STRONG] }, expectedEffect: { type: object, properties: { metric: { type: string }, target: { type: string }, checkAfterEvents: { type: integer } } }, revertCondition: { type: string, maxLength: 4000 }, ref: { type: string, description: "ADR·POL 번호나 설정 변경 ID" }, partnerResponse: { type: string, enum: [ACCEPTED, DECLINED, NONE] }, partnerNote: { type: string, maxLength: 500, description: "파트너에게 보일 글(PARTNER_RECOMMENDATION만). 없으면 파트너에게 보이지 않는다(ADR-0705)" }, status: { type: string, enum: [AWAITING_CHECK, CHECKED, WITHDRAWN] }, checkResult: { type: string, enum: [MET, NOT_MET, INCONCLUSIVE] }, decidedBy: { type: string }, decidedAt: { type: string, format: date-time } } }
     DecisionRecordInput:
       type: object
       additionalProperties: false
@@ -1220,6 +1344,7 @@ components:
             checkAfterEvents: {type: integer}
         revertCondition: {type: string, maxLength: 4000}
         ref: {type: string, description: ADR·POL 번호나 설정 변경 ID}
+        partnerNote: {type: string, maxLength: 500, description: "파트너에게 보일 글(kind PARTNER_RECOMMENDATION만, 비우면 파트너에게 보이지 않는다, ADR-0705)"}
     AdminUnlockCreate:
       type: object
       additionalProperties: false
@@ -2553,7 +2678,40 @@ components:
         duties: { type: array, description: "FULL만. 의무별 기한과 수행 시각", items: { type: object, properties: { duty: { type: string, enum: [KISA_REPORT_24H, ADDITIONAL_24H, USER_NOTICE, RELIEF_14D, SUBJECT_NOTICE_72H, PIPC_REPORT_72H, POSSIBILITY_NOTICE_72H, NOT_LEAKED_NOTICE] }, dueAt: { type: [string, 'null'], format: date-time }, doneAt: { type: [string, 'null'], format: date-time } } } }
         filings: { type: array, description: "FULL만. 신고·통지 수행 기록(IncidentFilingCreate의 칸)", items: { type: object, properties: { duty: { type: string }, channel: { type: string }, doneAt: { type: string, format: date-time }, summary: { type: string } } } }
     SecurityIncidentPage: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/SecurityIncident' } }, nextCursor: { type: [string, 'null'] } } }
-    PartnerSalesReport: { type: object, description: "파트너 판매 요약(R3 뒤, FR-068, POL-040). 판매 5건 [가정] 미만 칸은 합치고 봇 범주·가명·내부 규칙 수치는 없다", properties: { eventId: { type: string }, soldSeats: { type: integer }, soldOutAt: { type: string, format: date-time }, byTier: { type: array, items: { type: object, properties: { tier: { type: string }, soldSeats: { type: integer, description: "판매 매수(환불 전)" }, refundedSeats: { type: integer, description: "환불 매수. 순 판매 = soldSeats − refundedSeats" }, salesAmount: { type: integer, format: int64, description: "등급의 판매 금액 합계(원, 여러 건을 모은 금액이라 int64, guidelines §1)" }, soldOutAt: { type: string, format: date-time } } } }, salesCurve: { type: array, description: "구역·시간대 칸. 작은 칸은 합쳐져 merged=true", items: { type: object, properties: { section: { type: string }, minuteFrom: { type: integer }, minuteTo: { type: integer }, soldSeats: { type: integer }, merged: { type: boolean } } } }, refunds: { type: object, properties: { count: { type: integer }, amount: { type: integer, format: int64, description: "환불 금액 합계(원)" } } }, recommendations: { type: array, items: { type: string } } } }
+    PartnerSalesReport: { type: object, description: "파트너 공연 결과(FR-068, POL-040, ADR-0667·0705). 판매 시작 다음 영업일부터 오픈 결과, 회차가 끝난 다음 영업일부터 최종 결과다. 판매 5건 [가정] 미만 칸은 합치고 봇 범주·가명·내부 규칙 수치는 없다", properties: { eventId: { type: string }, soldSeats: { type: integer }, soldOutAt: { type: string, format: date-time }, byTier: { type: array, items: { type: object, properties: { tier: { type: string }, tierName: { type: string }, seatCount: { type: integer }, soldSeats: { type: integer, description: "판매 매수(환불 전)" }, refundedSeats: { type: integer, description: "환불 매수. 순 판매 = soldSeats − refundedSeats" }, salesAmount: { type: integer, format: int64, description: "등급의 판매 금액 합계(원, 여러 건을 모은 금액이라 int64, guidelines §1)" }, soldOutAt: { type: string, format: date-time } } } }, salesCurve: { type: array, description: "구역·시간대 칸. 작은 칸은 합쳐져 merged=true", items: { type: object, properties: { section: { type: string }, minuteFrom: { type: integer }, minuteTo: { type: integer }, soldSeats: { type: integer }, merged: { type: boolean } } } }, refunds: { type: object, properties: { count: { type: integer }, amount: { type: integer, format: int64, description: "환불 금액 합계(원)" } } }, recommendations: { type: array, deprecated: true, items: { type: string }, description: "늘 비어 있다. partnerRecommendations를 쓴다(ADR-0705)" }, edition: { type: string, x-extensible-enum: [OPEN, FINAL], description: "OPEN 오픈 결과, FINAL 최종 결과. 환불은 FINAL에서 확정이다" }, closedAt: { type: string, format: date-time, description: "이 숫자를 마감한 시각" }, seatCount: { type: integer, description: "판매 대상 좌석" }, wantedPeople: { type: integer, description: "원한 사람 수(같은 사람은 한 번). 셀 수 없으면 없다" }, stages: { type: array, items: { $ref: '#/components/schemas/PartnerSalesStage' } }, tierPace: { type: array, description: "등급별 누적 판매. 5석 미만씩 는 칸은 옆 칸과 합쳤다", items: { $ref: '#/components/schemas/PartnerTierPace' } }, partnerRecommendations: { type: array, items: { $ref: '#/components/schemas/PartnerRecommendation' } } } }
+    PartnerSalesStage:
+      type: object
+      required: [stage]
+      properties:
+        stage: { type: string, x-extensible-enum: [WANTED, ADMITTED, FIRST_HOLD, PAYMENT_ACCEPTED, ISSUED], description: "원한 사람, 입장, 좌석 잡기, 결제, 구매 완료" }
+        count: { type: integer, description: "셀 수 없으면 없다" }
+    PartnerTierPace:
+      type: object
+      required: [tier, points]
+      properties:
+        tier: { type: string }
+        tierName: { type: string }
+        seatCount: { type: integer }
+        points: { type: array, items: { type: object, required: [minuteTo, soldSeats], properties: { minuteTo: { type: integer, description: "그 칸이 끝나는 때(오픈 뒤 분)" }, soldSeats: { type: integer, description: "그때까지 누적" } } } }
+    PartnerRecommendation:
+      type: object
+      description: "PEAKET의 권고. 결정 본문과 내부 수치는 싣지 않는다(ADR-0705)"
+      required: [recommendationId, note, recommendedAt]
+      properties:
+        recommendationId: { type: string, format: uuid }
+        note: { type: string }
+        recommendedAt: { type: string, format: date-time }
+        response: { type: string, x-extensible-enum: [ACCEPTED, DECLINED], description: "답하지 않았으면 없다" }
+        respondedAt: { type: string, format: date-time }
+    PartnerSalesPace:
+      type: object
+      description: "겹쳐 볼 지난 회차의 판매 속도(같은 파트너만)"
+      required: [eventId, tierPace]
+      properties:
+        eventId: { type: string, format: uuid }
+        seatCount: { type: integer }
+        closedAt: { type: string, format: date-time }
+        tierPace: { type: array, items: { $ref: '#/components/schemas/PartnerTierPace' } }
     PayoutAccountChange: { additionalProperties: false, type: object, required: [bankCode, accountNumber, holderName], description: "정산 계좌 변경. 계좌번호는 저장하지 않고 예금주 조회와 결제사 등록·수정 요청에 바로 넘긴다(POL-039, ADR-0370 결정 1·5)", properties: { bankCode: { type: string, pattern: '^[0-9]{2}$', description: "두 자리 은행 코드. 받는 값의 목록은 packages/validation의 두 자리 은행 코드 표(REFUND_BANK_CODES)이고, 표 밖이면 400이다(ADR-0370, settlement §6)" }, accountNumber: { type: string, pattern: '^[0-9]{6,20}$', description: "숫자 6~20자리(하이픈 없음)" }, holderName: { type: string, minLength: 1, maxLength: 100 } } }
     SaleReviewPayoutAccount: { additionalProperties: false, type: object, required: [bankCode, accountNumber, holderName], description: "판매 승인 요청의 정산 계좌(SCR-021). 칸은 PayoutAccountChange와 같고 계좌번호는 숫자와 하이픈을 받는다(하이픈을 뺀 숫자 6~20자리). core는 하이픈을 지운 숫자만 payment 지급대행 등록에 넘기고 저장하지 않는다(ADR-0370 결정 1, F-07-7 계획 §5.1 (하) 2)", properties: { bankCode: { type: string, pattern: '^[0-9]{2}$', description: "두 자리 은행 코드. 받는 값의 목록은 packages/validation의 두 자리 은행 코드 표(REFUND_BANK_CODES)이고, 표 밖이면 400이다" }, accountNumber: { type: string, pattern: '^(?:\d-?){5,19}\d$', description: "숫자와 하이픈. 하이픈을 뺀 숫자가 6~20자리" }, holderName: { type: string, minLength: 1, maxLength: 100 } } }
     PartnerPayoutAccount: { type: object, required: [bankCode, payoutAccountLast4, holderVerified, holdUntil, agencySyncPending, version], description: "파트너의 지금 정산 계좌(SCR-020). 계좌번호 전체는 없다(ADR-0370 결정 5)", properties: { bankCode: { type: [string, 'null'], description: "두 자리 은행 코드. 계좌가 없으면 null" }, payoutAccountLast4: { type: [string, 'null'], description: "계좌 끝 4자리. 계좌가 없으면 null" }, holderVerified: { type: boolean, description: "예금주가 판매자 상호·대표자와 같다고 확인됨" }, holdUntil: { type: [string, 'null'], format: date-time, description: "변경 뒤 3영업일 지급 보류의 끝. 보류가 없으면 null" }, agencySyncPending: { type: boolean, description: "결제사 수정 대기(한 곳 이상 반영 실패). 참이면 지급을 막는다" }, version: { type: integer, description: "판. 계좌가 없으면 0. ETag와 같다" } } }
@@ -7734,7 +7892,61 @@ paths:
   /v1/partner/product-settlements:
     get: { operationId: listPartnerProductSettlements, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "상품 정산서 목록(굿즈·티켓 연동 부가 상품, 주·결제 상점별)과 정산 대기 금액", description: "FR-062, POL-039 ②, 추천 적용 2026-10-14, ADR-0062. 소속 파트너만, 계좌는 끝 4자리만. 이의 제기는 /v1/partner/settlements/{statementId}/disputes를 쓴다", security: [{ partnerCookie: [] }], parameters: [{ name: from, in: query, description: "주 시작(KST) 이후", schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }, { name: pgStore, in: query, schema: { type: string, enum: [STANDARD, ESCROW] } }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }], responses: { '200': { description: 상품 정산서 목록, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/SettlementStatement' } }, nextCursor: { type: [string, 'null'] }, awaitingSettlementAmount: { type: [integer, 'null'], format: int64, description: "아직 어떤 정산서에도 들지 않은 결제된 주문의 금액 합계('정산 대기', 여러 건을 모은 금액이라 int64, guidelines §1). 수수료를 빼기 전이고, 환급한 금액과 반품 처리 중인 주문은 뺀다. 세지 못하면 0이 아니라 null이다. cursor로 이어 읽는 쪽은 세지 않아 늘 null이니 첫 쪽의 값을 쓴다(settlement §4.5, ADR-0525)" } } } } } } } }
   /v1/partner/events/{eventId}/report:
-    get: { operationId: getPartnerEventReport, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "파트너 판매 요약(SCR-027, R3 뒤)", description: "FR-068, POL-040, ADR-0052. 소속 테넌트 회차만. R3 전이면 404", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }], responses: { '200': { description: 판매 요약, headers: { Cache-Control: { schema: { type: string, enum: [no-store] } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PartnerSalesReport' } } } }, '403': { $ref: '#/components/responses/Problem', description: 다른 테넌트 회차 }, '404': { $ref: '#/components/responses/Problem', description: "sales-report-not-ready: 아직 R3 전. not-found: 없는 회차" } } }
+    get: { operationId: getPartnerEventReport, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "파트너 공연 결과(SCR-027)", description: "FR-068, POL-040, ADR-0052. 소속 테넌트 회차만. R1이 끝나기 전이거나 품질 검사에 걸렸으면 404 sales-report-not-ready(ADR-0705)", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }], responses: { '200': { description: 판매 요약, headers: { Cache-Control: { schema: { type: string, enum: [no-store] } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PartnerSalesReport' } } } }, '403': { $ref: '#/components/responses/Problem', description: 다른 테넌트 회차 }, '404': { $ref: '#/components/responses/Problem', description: "sales-report-not-ready: 아직 R3 전. not-found: 없는 회차" } } }
+  /v1/partner/events/{eventId}/report-pace:
+    get:
+      operationId: getPartnerEventSalesPace
+      tags: [partner]
+      x-peaket-roles: [partner_admin, partner_member]
+      summary: "겹쳐 볼 지난 회차의 판매 속도(SCR-027)"
+      description: "FR-068, POL-040, ADR-0667 결정 5, ADR-0705. eventId는 견줄 회차다. 소속 테넌트의 회차만 준다"
+      security:
+        - partnerCookie: []
+      parameters:
+        - { name: eventId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: "판매 속도"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartnerSalesPace' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "다른 파트너의 회차" }
+        '404': { $ref: '#/components/responses/Problem', description: "sales-report-not-ready: 아직 마감 전이거나 확인 중. not-found: 없는 회차" }
+        '503': { $ref: '#/components/responses/ServiceUnavailable', description: "dependency-unavailable·authz-unavailable" }
+  /v1/partner/events/{eventId}/recommendations/{recommendationId}:
+    put:
+      operationId: putPartnerRecommendationResponse
+      tags: [partner]
+      x-peaket-roles: [partner_admin]
+      summary: "PEAKET의 권고에 답하기(파트너 관리자만)"
+      description: "FR-068, POL-040, A-T29, ADR-0705. 결정 기록의 파트너 응답에 남는다. 확인이 끝났거나 철회된 권고에는 답할 수 없다. 같은 답을 다시 보내면 그대로 200이다. 두 답 가운데 하나로 보내기만 해 If-Match를 받지 않는다(guidelines §12 예외)"
+      security:
+        - partnerCookie: []
+      parameters:
+        - { name: eventId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: recommendationId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [response]
+              properties:
+                response: { type: string, enum: [ACCEPTED, DECLINED] }
+      responses:
+        '200':
+          description: "답이 남음"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartnerRecommendation' }
+        '400': { $ref: '#/components/responses/Problem', description: "본문 모양이 계약과 다름" }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아니거나 다른 파트너의 회차" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 보이는 권고가 아님(철회 포함)" }
+        '409': { $ref: '#/components/responses/Problem', description: "decision-state-conflict: 이미 확인이 끝난 권고" }
+        '503': { $ref: '#/components/responses/ServiceUnavailable', description: "authz-unavailable" }
   /v1/partner/settlements/{statementId}/disputes:
     post: { operationId: createPartnerSettlementDispute, tags: [partner], x-peaket-roles: [partner_admin], summary: "정산서 이의 제기(통지 뒤 2영업일 안)", description: "FR-062, POL-039. 그 정산서만 지급을 멈추고 CS 처리함 건이 됨. 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)", security: [{ partnerCookie: [] }], parameters: [{ name: statementId, in: path, required: true, schema: { type: string } }, { $ref: '#/components/parameters/IdempotencyKey' }], requestBody: { content: { application/json: { schema: { additionalProperties: false, type: object, required: [reasonCode], properties: { reasonCode: { type: string, enum: [GROSS_AMOUNT, REFUND_AMOUNT, COMMISSION, OFFSET, OTHER], description: "정산서 항목에 맞춘 사유 코드(settlement §4.2, 추천 적용 2026-10-14, ADR-0062)" }, detail: { type: string, maxLength: 2000, description: "OTHER면 필수" } } } } } }, responses: { '202': { description: 접수 }, '400': { $ref: '#/components/responses/Problem', description: "invalid-query: 사유 코드 밖, 설명 2,000자 초과" }, '422': { $ref: '#/components/responses/Problem', description: "settlement-dispute-detail-required: OTHER인데 설명 없음(guidelines §12), idempotency-key-reused: 같은 키를 다른 정산서나 다른 내용에 씀" }, '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님(partner_member)" }, '404': { $ref: '#/components/responses/Problem', description: 없음(다른 테넌트 포함) }, '409': { $ref: '#/components/responses/Problem', description: "settlement-dispute-window-closed: 이의 기간 끝, settlement-not-disputable: 이의를 낼 수 없는 상태(다른 키로 이미 이의를 냈을 때도 같다)" } } }
   /v1/partner/settlements/{statementId}/exports:
@@ -9240,6 +9452,72 @@ paths:
     get: { operationId: getOpsEventReports, tags: [ops], x-peaket-roles: [viewer, operator, commander], summary: "공연 리포트 판 목록과 마감 상태(SCR-029 ④)", description: "FR-068, POL-040, ADR-0052. viewer 이상", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }], responses: { '200': { description: 마감 단계별 판, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/EventReportSummary' } } } } } } }
   /v1/ops/events/{eventId}/reports/{stage}:
     get: { operationId: getOpsEventReport, tags: [ops], x-peaket-roles: [viewer, operator, commander], summary: "공연 리포트 한 판(JSON 또는 Markdown)", description: "FR-068, ADR-0052. Accept가 text/markdown이면 첨부 파일(Content-Disposition, 서버가 정한 이름)로 준다. 마감 상태가 '완료'인 판만", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }, { name: stage, in: path, required: true, schema: { $ref: '#/components/schemas/ReportStage' } }], responses: { '200': { description: 리포트, headers: { Cache-Control: { schema: { type: string, enum: [no-store] } } }, content: { application/json: { schema: { $ref: '#/components/schemas/EventReport' } }, text/markdown: { schema: { type: string } } } }, '404': { $ref: '#/components/responses/Problem', description: "event-report-not-ready: 아직 마감되지 않은 단계. not-found: 없는 회차" } } }
+  /v1/ops/incidents:
+    get:
+      operationId: listOpsIncidents
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "인시던트와 선언할 일(최신순)"
+      description: "POL-022, C-T34, ADR-0704. 선언 기준에 든 운영 명령(입장 일시정지·판매 일시정지·비상 운영)을 실행했는데 선언하지 않았으면 TODO 줄로 나온다. eventId를 주면 그 회차의 줄과 회차 하나에 걸리지 않은 줄을 준다. 최근 30일 [가정]이다"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: eventId, in: query, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: "인시던트 목록"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpsIncidentList' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+    post:
+      operationId: createOpsIncident
+      tags: [ops]
+      x-peaket-roles: [commander]
+      summary: "인시던트 선언"
+      description: "POL-022, C-T34, ADR-0704. commander만. 선언하면 증거 수집기로 가는 경보 IncidentDeclared를 보낸다. 탐지 경로는 첫 경보가 사람이 안 시각보다 앞이면 ALERT, 아니면 HUMAN이고, 밖에서 먼저 알렸다고 적으면 EXTERNAL이다"
+      security:
+        - opsCookie: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OpsIncidentCreate' }
+      responses:
+        '201':
+          description: "선언됨"
+          headers: { Location: { $ref: '#/components/headers/Location' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpsIncident' }
+        '400': { $ref: '#/components/responses/Problem', description: "invalid-body: 명령과 회차를 함께 보냄, 아는 시각이 앞날. idempotency-key-invalid" }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "commander가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 선언할 일이 아닌 명령" }
+        '409': { $ref: '#/components/responses/Problem', description: "incident-already-declared: 이미 선언한 명령" }
+        '422': { $ref: '#/components/responses/Problem', description: "idempotency-key-reused" }
+  /v1/ops/incidents/{incidentId}/postmortem:
+    get:
+      operationId: getOpsIncidentPostmortem
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "포스트모템 초안(Markdown)"
+      description: "POL-022, C-T34, ADR-0078 결정 4, ADR-0704. 읽을 때마다 명령과 경보에서 새로 채운다. 첫 경보 시각, 탐지 경로, 쓴 명령, 시간순 기록은 채워져 있고 원인·영향·후속 조치 칸은 지휘관이 쓴다. 저장하지 않는다"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: incidentId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: "초안"
+          content:
+            text/markdown:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 인시던트" }
   /v1/ops/decisions:
     get: { operationId: listOpsDecisions, tags: [ops], x-peaket-roles: [viewer, operator, commander], summary: "결정 기록 목록(회차·상태 필터)", description: "FR-068, POL-040. viewer 이상", security: [{ opsCookie: [] }], parameters: [{ name: eventId, in: query, schema: { type: string } }, { name: status, in: query, schema: { type: string, enum: [AWAITING_CHECK, CHECKED, WITHDRAWN] } }, { name: checkResult, in: query, schema: { type: string, enum: [MET, NOT_MET, INCONCLUSIVE] } }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }], responses: { '200': { description: 결정 기록, content: { application/json: { schema: { $ref: '#/components/schemas/DecisionRecordPage' } } } } } }
     post: { operationId: createOpsDecision, tags: [ops], x-peaket-roles: [commander], summary: "결정 기록 작성", description: "FR-068, POL-040. commander만. 계기 지표가 '판정 보류'면 409 TRIGGER_DEFERRED", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }], requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/DecisionRecordInput' } } } }, responses: { '201': { description: "작성됨(Location: /v1/ops/decisions/{decisionId}, ETag는 판 \"1\")", headers: { Location: { $ref: '#/components/headers/Location' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { $ref: '#/components/schemas/DecisionRecord' } } } }, '400': { $ref: '#/components/responses/Problem', description: "idempotency-key-invalid: 멱등 키가 없거나 형식이 맞지 않음. invalid-body: 서버가 요구하는 칸(eventId UUID·triggerRule·triggerStage·kind·summary·decision·evidenceStrength·expectedEffect.metric·expectedEffect.target)이 빠짐(docs/features/analytics.md §10.3)" }, '403': { $ref: '#/components/responses/Problem', description: 권한 없음 }, '409': { $ref: '#/components/responses/Problem', description: "trigger-deferred: 계기 규칙이 판정 보류" }, '422': { $ref: '#/components/responses/Problem', description: "decision-input-invalid: 계기 판이 없거나 그 규칙이 없거나 안 걸림. idempotency-key-reused: 같은 멱등 키를 다른 본문에 씀" }, '503': { $ref: '#/components/responses/ServiceUnavailable', description: "dependency-unavailable: 계기 리포트 판을 읽지 못함(Retry-After)" } } }

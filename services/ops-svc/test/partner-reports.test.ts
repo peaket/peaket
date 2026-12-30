@@ -69,15 +69,23 @@ const REPORT: PartnerSalesGoldRow = {
   soldSeats: 2_400,
   soldOutAtMs: Date.parse('2026-10-24T12:09:00.000Z'),
   byTier: [
-    { tier: 'R', soldSeats: 600, refundedSeats: 24, salesAmount: 66_000_000, soldOutAtMs: Date.parse('2026-10-24T12:00:00.000Z') },
-    { tier: 'S', soldSeats: 900, refundedSeats: 41, salesAmount: 72_000_000, soldOutAtMs: null },
+    { tier: 'R', tierName: 'R석', seatCount: 600, rank: 1, soldSeats: 600, refundedSeats: 24, salesAmount: 66_000_000, soldOutAtMs: Date.parse('2026-10-24T12:00:00.000Z') },
+    { tier: 'S', tierName: 'S석', seatCount: 1_800, rank: 2, soldSeats: 900, refundedSeats: 41, salesAmount: 72_000_000, soldOutAtMs: null },
   ],
   salesCurve: [
     { section: 'R1', minuteFrom: 0, minuteTo: 9, soldSeats: 35, merged: false },
     { section: 'S1', minuteFrom: 10, minuteTo: 19, soldSeats: 4, merged: true },
   ],
   refunds: { count: 112, amount: 2_684_000 },
-  recommendations: ['다음 회차는 오픈 10분 전에 공지를 더 일찍 올리세요'],
+  edition: 'FINAL',
+  closedAtMs: Date.parse('2026-10-26T01:00:00.000Z'),
+  isQualityOk: true,
+  seatCount: 2_400,
+  stages: [{ stage: 'WANTED', count: 11_482 }, { stage: 'ADMITTED', count: 8_960 }, { stage: 'FIRST_HOLD' }],
+  tierPace: [
+    { tier: 'S', points: [{ minuteTo: 20, soldSeats: 410 }] },
+    { tier: 'R', points: [{ minuteTo: 10, soldSeats: 210 }, { minuteTo: 30, soldSeats: 600 }] },
+  ],
 };
 
 function member(accountId: string, appealResult: 'ACCEPTED' | 'REJECTED' | 'NOT_REQUESTED'): FraudCaseRecord['members'][number] {
@@ -199,15 +207,25 @@ describe('SCR-027 파트너 판매 요약(GET /v1/partner/events/{eventId}/repor
         soldSeats: 2_400,
         soldOutAt: '2026-10-24T12:09:00.000Z',
         byTier: [
-          { tier: 'R', soldSeats: 600, refundedSeats: 24, salesAmount: 66_000_000, soldOutAt: '2026-10-24T12:00:00.000Z' },
-          { tier: 'S', soldSeats: 900, refundedSeats: 41, salesAmount: 72_000_000 },
+          { tier: 'R', tierName: 'R석', seatCount: 600, soldSeats: 600, refundedSeats: 24, salesAmount: 66_000_000, soldOutAt: '2026-10-24T12:00:00.000Z' },
+          { tier: 'S', tierName: 'S석', seatCount: 1_800, soldSeats: 900, refundedSeats: 41, salesAmount: 72_000_000 },
         ],
         salesCurve: [
           { section: 'R1', minuteFrom: 0, minuteTo: 9, soldSeats: 35, merged: false },
           { section: 'S1', minuteFrom: 10, minuteTo: 19, soldSeats: 4, merged: true },
         ],
         refunds: { count: 112, amount: 2_684_000 },
-        recommendations: REPORT.recommendations,
+        recommendations: [],
+        edition: 'FINAL',
+        closedAt: '2026-10-26T01:00:00.000Z',
+        seatCount: 2_400,
+        wantedPeople: 11_482,
+        stages: [{ stage: 'WANTED', count: 11_482 }, { stage: 'ADMITTED', count: 8_960 }, { stage: 'FIRST_HOLD' }],
+        tierPace: [
+          { tier: 'R', tierName: 'R석', seatCount: 600, points: [{ minuteTo: 10, soldSeats: 210 }, { minuteTo: 30, soldSeats: 600 }] },
+          { tier: 'S', tierName: 'S석', seatCount: 1_800, points: [{ minuteTo: 20, soldSeats: 410 }] },
+        ],
+        partnerRecommendations: [],
       });
     }
     expect(gold.reads).toBe(2);
@@ -223,11 +241,11 @@ describe('SCR-027 파트너 판매 요약(GET /v1/partner/events/{eventId}/repor
     expect(gold.reads).toBe(0);
   });
 
-  test('FR-068 R3 전(파트너 골드에 행이 없음)은 404이고, gold를 읽지 못하면 503 dependency-unavailable·Retry-After 60이다', async () => {
+  test('FR-068 A-T12 ③ 마감(R1) 전(파트너 골드에 행이 없음)은 404이고, gold를 읽지 못하면 503 dependency-unavailable·Retry-After 60이다', async () => {
     gold.reports.clear();
-    const beforeR3 = await get(`${E}/report`, identity.partner(TENANT));
-    expect(beforeR3.statusCode).toBe(404);
-    expect(json(beforeR3).type).toBe('https://peaket.example/problems/sales-report-not-ready');
+    const beforeClose = await get(`${E}/report`, identity.partner(TENANT));
+    expect(beforeClose.statusCode).toBe(404);
+    expect(json(beforeClose).type).toBe('https://peaket.example/problems/sales-report-not-ready');
 
     gold.failing = true;
     const down = await get(`${E}/report`, identity.partner(TENANT));
@@ -344,11 +362,16 @@ describe('SCR-027 계산·원천 단위', () => {
           event_id: E,
           sold_seats: '2400',
           sold_out_ms: '1793002140000',
-          by_tier: [['R', '600', '24', '66000000', null]],
+          by_tier: [['R', '600', '24', '66000000', null, 'R석', '600', 1]],
           sales_curve: [['R1', '0', '9', '35', '0']],
           refund_count: '112',
           refund_amount: '2684000',
-          recommendations: ['권고'],
+          edition: 'OPEN',
+          closed_ms: '1793005740000',
+          quality_ok: 1,
+          seat_count: '2400',
+          stages: [[1, 'WANTED', '11482'], [3, 'FIRST_HOLD', null]],
+          tier_pace: [['R', [[10, '210'], [30, '600']]]],
         },
       ];
       return new Response(JSON.stringify({ data }), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -359,10 +382,15 @@ describe('SCR-027 계산·원천 단위', () => {
       eventId: E,
       soldSeats: 2_400,
       soldOutAtMs: 1_793_002_140_000,
-      byTier: [{ tier: 'R', soldSeats: 600, refundedSeats: 24, salesAmount: 66_000_000, soldOutAtMs: null }],
+      byTier: [{ tier: 'R', soldSeats: 600, refundedSeats: 24, salesAmount: 66_000_000, soldOutAtMs: null, tierName: 'R석', seatCount: 600, rank: 1 }],
       salesCurve: [{ section: 'R1', minuteFrom: 0, minuteTo: 9, soldSeats: 35, merged: false }],
       refunds: { count: 112, amount: 2_684_000 },
-      recommendations: ['권고'],
+      edition: 'OPEN',
+      closedAtMs: 1_793_005_740_000,
+      isQualityOk: true,
+      seatCount: 2_400,
+      stages: [{ stage: 'WANTED', count: 11_482 }, { stage: 'FIRST_HOLD' }],
+      tierPace: [{ tier: 'R', points: [{ minuteTo: 10, soldSeats: 210 }, { minuteTo: 30, soldSeats: 600 }] }],
     });
     expect(seen).toHaveLength(1);
     for (const call of seen) {

@@ -17,6 +17,8 @@ export const createOpsDecisionBodyDecisionMax = 4000;
 
 export const createOpsDecisionBodyRevertConditionMax = 4000;
 
+export const createOpsDecisionBodyPartnerNoteMax = 500;
+
 
 export const CreateOpsDecisionBody = zod.object({
   "eventId": zod.string().optional(),
@@ -32,7 +34,8 @@ export const CreateOpsDecisionBody = zod.object({
   "checkAfterEvents": zod.int().optional()
 }).strict().optional(),
   "revertCondition": zod.string().max(createOpsDecisionBodyRevertConditionMax).optional(),
-  "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID')
+  "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
+  "partnerNote": zod.string().max(createOpsDecisionBodyPartnerNoteMax).optional().describe('파트너에게 보일 글(kind PARTNER_RECOMMENDATION만, 비우면 파트너에게 보이지 않는다, ADR-0705)')
 }).strict().describe('DecisionRecord의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(DecisionRecord)와 같고 응답은 DecisionRecord(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040). 서버가 채우는 칸(decisionId·status·decidedBy·decidedAt)과 나중에 PATCH로 고치는 칸(checkResult·partnerResponse)은 받지 않는다.')
 
 export type CreateOpsDecisionBody = zod.input<typeof CreateOpsDecisionBody>;

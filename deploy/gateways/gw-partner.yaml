@@ -468,6 +468,9 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: gw-partner-api-2
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-partner-api-3
   cors:
     allowOrigins:
       - https://partner.peaket.example
@@ -559,6 +562,9 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: gw-partner-api-2
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-partner-api-3
   lua:
     - type: ValueRef
       valueRef:
@@ -693,6 +699,9 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: gw-partner-api-2
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-partner-api-3
   mergeType: StrategicMerge
   rateLimit:
     global:

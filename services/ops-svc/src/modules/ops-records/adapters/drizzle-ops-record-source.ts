@@ -1,0 +1,44 @@
+// 운영 명령(ops_command·command_event)과 추가 검증 이의(cs_case·verification_case)를 회차마다 읽는다(ADR-0703).
+// CS 건은 회차를 아는 이의만 읽는다. 결제 문의와 게이트 건은 처리함이 회차를 모른다.
+import type { Database } from '@peaket/platform';
+import { sql } from 'drizzle-orm';
+import type { CaseRecordRow, CommandRecordRow, OpsRecordSource } from '../domain/ops-record.js';
+
+const isoOf = (v: Date | string): string => new Date(v).toISOString();
+const isoOrNull = (v: Date | string | null): string | null => (v === null ? null : isoOf(v));
+
+export class DrizzleOpsRecordSource implements OpsRecordSource {
+  constructor(private readonly database: Database) {}
+
+  async changedEvents(sinceMs: number): Promise<readonly string[]> {
+    const since = new Date(sinceMs);
+    const rows = await this.#rows<{ event_id: string }>(sql`
+      select event_id::text as event_id from ops_command where event_id is not null and created_at >= ${since}::timestamptz
+      union
+      select event_id::text from verification_case where event_id is not null and updated_at >= ${since}::timestamptz
+      order by event_id`);
+    return rows.map((r) => r.event_id);
+  }
+
+  async commands(eventId: string): Promise<readonly CommandRecordRow[]> {
+    const rows = await this.#rows<{ command_id: string; seq: number; kind: string; type: string; actor_role: string; at: Date | string; state: string }>(sql`
+      select c.id::text as command_id, e.seq, c.type as kind, e.type, e.actor_role, e.created_at as at, c.state
+      from ops_command c join command_event e on e.command_id = c.id
+      where c.event_id = ${eventId}::uuid
+      order by c.created_at, c.id, e.seq`);
+    return rows.map((r) => ({ command_id: r.command_id, seq: Number(r.seq), command_kind: r.kind, type: r.type, actor_role: r.actor_role, event_id: eventId, reason_code: '', occurred_at: isoOf(r.at), result: r.state, dry_run: 0 }));
+  }
+
+  async cases(eventId: string): Promise<readonly CaseRecordRow[]> {
+    const rows = await this.#rows<{ case_id: string; kind: string; status: string; category: string; opened_at: Date | string; due_at: Date | string | null; closed_at: Date | string | null; outcome: string | null }>(sql`
+      select c.id::text as case_id, c.kind, c.status, c.category, c.created_at as opened_at, c.result_due_at as due_at, c.resolved_at as closed_at, v.appeal_result as outcome
+      from verification_case v join cs_case c on c.id = v.case_id
+      where v.event_id = ${eventId}::uuid
+      order by c.created_at, c.id`);
+    return rows.map((r) => ({ case_id: r.case_id, kind: r.kind, status: r.status, event_id: eventId, reason_code: r.category, opened_at: isoOf(r.opened_at), due_at: isoOrNull(r.due_at), closed_at: isoOrNull(r.closed_at), outcome: r.outcome ?? '' }));
+  }
+
+  async #rows<T>(query: ReturnType<typeof sql>): Promise<T[]> {
+    return (await this.database.db.execute(query)).rows as unknown as T[];
+  }
+}

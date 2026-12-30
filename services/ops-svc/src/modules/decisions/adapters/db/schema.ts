@@ -14,6 +14,8 @@ export const decisionRecord = pgTable('decision_record', {
   revertCondition: text('revert_condition'),
   ref: text('ref'),
   partnerResponse: text('partner_response'),
+  partnerNote: text('partner_note'),
+  partnerRespondedAt: timestamp('partner_responded_at', { withTimezone: true, mode: 'date' }),
   status: text('status').notNull(),
   checkResult: text('check_result'),
   decidedBy: uuid('decided_by').notNull(),

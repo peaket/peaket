@@ -5,17 +5,28 @@
 // 파드 여럿이 함께 돌아도 같은 입력에서 같은 본문을 쓰므로 판은 하나다(마지막 쓰기가 같은 값을 덮는다).
 // 한 회차의 실패는 회차 ID·단계·오류 종류만 남기고 다음 회차로 간다. 결정 글 원문은 로그에 싣지 않는다.
 import { DECISION_CHECK_LIMIT, decisionChecksOf, withRuleDecisions } from '../domain/decision-checks.js';
-import type { DecisionLookup, GeneratingReportSource, RecentStageRun, ReportLog, ReportSource, ReportStore } from '../domain/ports.js';
+import type { SaleScheduleSource } from '../../readiness/index.js';
+import type { ReportExtras } from '../domain/report-sections.js';
+import type { DecisionLookup, GeneratingReportSource, MissedBotLookup, TimelineLookup, RecentStageRun, ReportLog, ReportSource, ReportStore } from '../domain/ports.js';
 import { REPORT_STAGES, eventReportOf, storedReportOf, type ReportStage } from '../domain/report.js';
 
 /** 생성 작업이 훑는 마감 실행의 범위(analytics §8.2 [가정] 7일) */
 export const REPORT_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** 시간순 기록의 범위: 오픈 1시간 앞부터 판을 만든 때까지, 길어도 오픈 7일 뒤(R2)까지 [가정] */
+const TIMELINE_BEFORE_OPEN_MS = 60 * 60 * 1000;
+const TIMELINE_AFTER_OPEN_MS = 7 * 24 * 60 * 60 * 1000;
+export const TIMELINE_LIMIT = 200;
 
 export interface GenerateEventReportsDeps {
   readonly source: GeneratingReportSource;
   readonly store: ReportStore;
   readonly decisions: DecisionLookup;
   readonly log: ReportLog;
+  readonly missedBots?: MissedBotLookup;
+  readonly timeline?: TimelineLookup;
+  /** 오픈 시각의 원천. 없으면 시간순 기록을 싣지 않는다 */
+  readonly events?: SaleScheduleSource;
 }
 
 export interface GenerateRound {
@@ -51,14 +62,28 @@ export class GenerateEventReports {
     const payload = await this.d.source.current(run.eventId);
     // 지금 판이 이미 다음 단계로 넘어갔으면 놓친 단계는 만들지 않는다(목록에 DELAYED로 남는다)
     if (!payload || payload.stage !== stage) return false;
-    const [seeds, latestByRule] = await Promise.all([
+    const [seeds, latestByRule, extras] = await Promise.all([
       this.d.decisions.awaitingBefore(payload.generatedAtMs, run.eventId, DECISION_CHECK_LIMIT),
       this.d.decisions.latestPerRule(run.eventId, stage),
+      this.#extrasOf(run.eventId, payload.generatedAtMs),
     ]);
     const withDecisions = withRuleDecisions(payload, latestByRule);
     const checks = decisionChecksOf(eventReportOf(withDecisions), seeds);
-    await this.d.store.put(storedReportOf(withDecisions, checks));
+    await this.d.store.put(storedReportOf(withDecisions, checks, extras));
     return true;
+  }
+
+  /** ops-svc의 자기 기록에서 더하는 것. 읽지 못하면 던져 이 판을 다음 바퀴에 만든다(한 번 만든 판은 고치지 않으므로 빈 채로 굳히지 않는다) */
+  async #extrasOf(eventId: string, generatedAtMs: number): Promise<ReportExtras> {
+    const [missedBots, schedule] = await Promise.all([this.d.missedBots?.missedBots(eventId), this.d.timeline ? this.d.events?.get(eventId) : undefined]);
+    if (!this.d.timeline || !schedule) return missedBots ? { missedBots } : {};
+    const lines = await this.d.timeline.between({
+      eventId,
+      fromMs: schedule.opensAtMs - TIMELINE_BEFORE_OPEN_MS,
+      toMs: Math.min(generatedAtMs, schedule.opensAtMs + TIMELINE_AFTER_OPEN_MS),
+      limit: TIMELINE_LIMIT + 1,
+    });
+    return { ...(missedBots ? { missedBots } : {}), timeline: { lines: lines.slice(0, TIMELINE_LIMIT), isTruncated: lines.length > TIMELINE_LIMIT } };
   }
 }
 

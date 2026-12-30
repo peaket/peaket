@@ -17,6 +17,8 @@ export const PartnerSalesReport = zod.object({
   "soldOutAt": zod.iso.datetime({"offset":true}).optional(),
   "byTier": zod.array(zod.object({
   "tier": zod.string().optional(),
+  "tierName": zod.string().optional(),
+  "seatCount": zod.int().optional(),
   "soldSeats": zod.int().optional().describe('판매 매수(환불 전)'),
   "refundedSeats": zod.int().optional().describe('환불 매수. 순 판매 = soldSeats − refundedSeats'),
   "salesAmount": zod.int().optional().describe('등급의 판매 금액 합계(원, 여러 건을 모은 금액이라 int64, guidelines §1)'),
@@ -33,8 +35,32 @@ export const PartnerSalesReport = zod.object({
   "count": zod.int().optional(),
   "amount": zod.int().optional().describe('환불 금액 합계(원)')
 }).optional(),
-  "recommendations": zod.array(zod.string()).optional()
-}).describe('파트너 판매 요약(R3 뒤, FR-068, POL-040). 판매 5건 [가정] 미만 칸은 합치고 봇 범주·가명·내부 규칙 수치는 없다')
+  "recommendations": zod.array(zod.string()).optional().describe('늘 비어 있다. partnerRecommendations를 쓴다(ADR-0705)'),
+  "edition": zod.string().optional().describe('OPEN 오픈 결과, FINAL 최종 결과. 환불은 FINAL에서 확정이다'),
+  "closedAt": zod.iso.datetime({"offset":true}).optional().describe('이 숫자를 마감한 시각'),
+  "seatCount": zod.int().optional().describe('판매 대상 좌석'),
+  "wantedPeople": zod.int().optional().describe('원한 사람 수(같은 사람은 한 번). 셀 수 없으면 없다'),
+  "stages": zod.array(zod.object({
+  "stage": zod.string().describe('원한 사람, 입장, 좌석 잡기, 결제, 구매 완료'),
+  "count": zod.int().optional().describe('셀 수 없으면 없다')
+})).optional(),
+  "tierPace": zod.array(zod.object({
+  "tier": zod.string(),
+  "tierName": zod.string().optional(),
+  "seatCount": zod.int().optional(),
+  "points": zod.array(zod.object({
+  "minuteTo": zod.int().describe('그 칸이 끝나는 때(오픈 뒤 분)'),
+  "soldSeats": zod.int().describe('그때까지 누적')
+}))
+})).optional().describe('등급별 누적 판매. 5석 미만씩 는 칸은 옆 칸과 합쳤다'),
+  "partnerRecommendations": zod.array(zod.object({
+  "recommendationId": zod.uuid(),
+  "note": zod.string(),
+  "recommendedAt": zod.iso.datetime({"offset":true}),
+  "response": zod.string().optional().describe('답하지 않았으면 없다'),
+  "respondedAt": zod.iso.datetime({"offset":true}).optional()
+}).describe('PEAKET의 권고. 결정 본문과 내부 수치는 싣지 않는다(ADR-0705)')).optional()
+}).describe('파트너 공연 결과(FR-068, POL-040, ADR-0667·0705). 판매 시작 다음 영업일부터 오픈 결과, 회차가 끝난 다음 영업일부터 최종 결과다. 판매 5건 [가정] 미만 칸은 합치고 봇 범주·가명·내부 규칙 수치는 없다')
 
 export type PartnerSalesReport = zod.input<typeof PartnerSalesReport>;
 export type PartnerSalesReportOutput = zod.output<typeof PartnerSalesReport>;

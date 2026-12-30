@@ -9,12 +9,15 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { PartnerRecommendation } from './partnerRecommendation';
 import type { PartnerSalesReportByTierItem } from './partnerSalesReportByTierItem';
 import type { PartnerSalesReportRefunds } from './partnerSalesReportRefunds';
 import type { PartnerSalesReportSalesCurveItem } from './partnerSalesReportSalesCurveItem';
+import type { PartnerSalesStage } from './partnerSalesStage';
+import type { PartnerTierPace } from './partnerTierPace';
 
 /**
- * 파트너 판매 요약(R3 뒤, FR-068, POL-040). 판매 5건 [가정] 미만 칸은 합치고 봇 범주·가명·내부 규칙 수치는 없다
+ * 파트너 공연 결과(FR-068, POL-040, ADR-0667·0705). 판매 시작 다음 영업일부터 오픈 결과, 회차가 끝난 다음 영업일부터 최종 결과다. 판매 5건 [가정] 미만 칸은 합치고 봇 범주·가명·내부 규칙 수치는 없다
  */
 export interface PartnerSalesReport {
   eventId?: string;
@@ -24,5 +27,21 @@ export interface PartnerSalesReport {
   /** 구역·시간대 칸. 작은 칸은 합쳐져 merged=true */
   salesCurve?: PartnerSalesReportSalesCurveItem[];
   refunds?: PartnerSalesReportRefunds;
+  /**
+     * 늘 비어 있다. partnerRecommendations를 쓴다(ADR-0705)
+     * @deprecated
+     */
   recommendations?: string[];
+  /** OPEN 오픈 결과, FINAL 최종 결과. 환불은 FINAL에서 확정이다 */
+  edition?: string;
+  /** 이 숫자를 마감한 시각 */
+  closedAt?: string;
+  /** 판매 대상 좌석 */
+  seatCount?: number;
+  /** 원한 사람 수(같은 사람은 한 번). 셀 수 없으면 없다 */
+  wantedPeople?: number;
+  stages?: PartnerSalesStage[];
+  /** 등급별 누적 판매. 5석 미만씩 는 칸은 옆 칸과 합쳤다 */
+  tierPace?: PartnerTierPace[];
+  partnerRecommendations?: PartnerRecommendation[];
 }

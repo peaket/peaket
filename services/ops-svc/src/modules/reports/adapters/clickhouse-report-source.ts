@@ -3,9 +3,11 @@
 // services/close-runner/src/runner.ts CLOSE_RUN_LOG_DDL. clickhouse-partner-gold.ts와 같은 꼴이다.
 // - SQL은 고정 문장이고 회차 ID·시각만 매개변수(param_*)로 넘긴다.
 // - 64비트 정수·시각은 FORMAT JSON에서 글자로 오므로 숫자로 바꾼다. 튜플은 배열로 온다.
-// - 지표는 차원이 빈 줄만 옮긴다(analytics §10.3 'observed는 차원이 빈 같은 이름 지표의 값'). 개인 단위 값은 gold에 없다.
+// - 지표 카드는 차원이 빈 줄만 옮긴다(analytics §10.3 'observed는 차원이 빈 같은 이름 지표의 값'). 차원이 있는 줄은 절(결제사별·환불 경로별 등)로 간다. 개인 단위 값은 gold에 없다.
 // - 읽지 못하면 ReportSourceFailure를 던지고, 응용이 503 dependency-unavailable로 바꾼다(오류 글은 응답에 싣지 않는다).
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
+import { sectionSourceOf } from './report-section-rows.js';
+import { num, optionalNum, rowsOf, strings, text } from './clickhouse-values.js';
 import type { GeneratingReportSource, RecentStageRun } from '../domain/ports.js';
 import { REPORT_STAGES, type DeferReason, type ReportMetric, type ReportPayload, type ReportRuleCheck, type ReportStage, type RuleGoldVerdict, type StageResult, type StageRun } from '../domain/report.js';
 
@@ -33,7 +35,9 @@ LIMIT 1000
 FORMAT JSON`,
   current: `SELECT event_id, stage, toString(toUnixTimestamp64Milli(generated_at)) AS generated_ms,
        arrayFilter(m -> tupleElement(m, 2) = '', metrics) AS metrics,
-       rule_checks, quality_coverage_ok, quality_coverage_detail
+       arrayFilter(m -> tupleElement(m, 2) != '', metrics) AS breakdowns,
+       rule_checks, quality_coverage_ok, quality_coverage_detail,
+       stage_flow, minute_flow, sales_curve, contention, fraud, diffs, bot, arrayMap(w -> tupleElement(w, 2), quality_warnings) AS quality_notes
 FROM gold.mtr_event_report
 WHERE event_id = {event_id:String}
 LIMIT 1
@@ -54,16 +58,6 @@ export class ReportSourceFailure extends Error {
   }
 }
 
-const text = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
-const num = (v: unknown): number => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : Number.NaN);
-const optionalNum = (v: unknown): number | undefined => {
-  if (v === null || v === undefined) return undefined;
-  const n = num(v);
-  return Number.isFinite(n) ? n : undefined;
-};
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-const rowsOf = (v: unknown): Record<string, unknown>[] =>
-  Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null) : [];
 const isStage = (v: string): v is ReportStage => (REPORT_STAGES as readonly string[]).includes(v);
 
 const RESULTS: readonly StageResult[] = ['DONE', 'FAILED', 'TIMEOUT'];
@@ -160,6 +154,7 @@ export class ClickHouseReportSource implements GeneratingReportSource {
       metrics: metricsOf(row.metrics),
       ruleChecks: ruleChecksOf(row.rule_checks),
       quality: { coverageOk: num(row.quality_coverage_ok) === 1, ...(text(row.quality_coverage_detail) ? { coverageDetail: text(row.quality_coverage_detail) } : {}) },
+      sections: sectionSourceOf(row),
     };
   }
 

@@ -57,6 +57,13 @@ export class MemoryDecisionStore implements DecisionStore {
       .map(copy);
   }
 
+  async partnerVisible(eventId: string): Promise<readonly DecisionRecord[]> {
+    return [...this.#rows.values()]
+      .filter((r) => r.eventId === eventId && r.kind === 'PARTNER_RECOMMENDATION' && r.partnerNote !== undefined && r.status !== 'WITHDRAWN')
+      .sort(newestFirst)
+      .map(copy);
+  }
+
   async latestPerRule(eventId: string, stage: DecisionStage): Promise<readonly DecisionRecord[]> {
     const latest = new Map<string, DecisionRecord>();
     for (const r of [...this.#rows.values()].sort(newestFirst)) {

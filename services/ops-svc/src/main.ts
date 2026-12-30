@@ -54,6 +54,8 @@ import { DemandForecastJob } from './jobs/demand-forecast.js';
 import { EventReportGenerateJob } from './jobs/event-report-generate.js';
 import { DemandForecasts, demandForecastWiringFromEnv } from './modules/demand-forecast/index.js';
 import { GenerateEventReports, reportsFromEnv } from './modules/reports/index.js';
+import { AlertmanagerIncidentAlarm, DrizzleIncidentStore, SendIncidentAlarms } from './modules/incidents/index.js';
+import { IncidentAlarmJob } from './jobs/incident-alarm.js';
 import { FUNNEL_BASELINE_TICK_MS, ONSALE_WINDOW_TICK_MS, PromOnsaleWindowGauge, funnelBaselineFromEnv, onsaleWindowFromEnv, PromBaselineGauge } from './modules/funnel-baseline/index.js';
 import { PromBotReviewSignals } from './modules/bot-review/index.js';
 import { botReviewLabelsFromEnv, botReviewSourceFromEnv } from './bot-review-wiring.js';
@@ -459,6 +461,8 @@ const dataRequestSignals = new PromDataRequestSignals(new DrizzleComplianceRecor
 const payoutExpirySignals = new PromPayoutExpirySignals(new DrizzleExpiryLedger(database), { onError: (err: unknown) => service.logger.warn({ err }, '지급 만료 밀림 지표를 읽지 못했다') });
 // 관제 공연 리포트(F-04-21-close, analytics §8.2): 분석 ClickHouse dbt gold 원천·리포트 버킷 S3 저장소. 없으면 local·ci는 메모리, 그 밖은 503·작업 끔
 const eventReports = reportsFromEnv(process.env);
+/** 포스트모템 초안의 회차 이름 */
+const eventInfo = coreUrl ? new CoreFraudEventInfo(createExternalHttpClient({ provider: 'core-svc', baseUrl: coreUrl, timeoutCapMs: 5_000 }), internalToken) : undefined;
 const service = await createService({
   name: SERVICE,
   adminAuthz,
@@ -486,6 +490,7 @@ const service = await createService({
       extractSignals: dataRequestSignals,
     },
     realtimeTable: realtimeTable.deps,
+    ...(eventInfo ? { incidents: { events: { nameOf: async (eventId: string) => (await eventInfo.get(eventId))?.eventName } } } : {}),
     reports: { source: eventReports.source, store: eventReports.store, ...(coreUrl ? { events: saleSchedule } : {}) },
     fanLookup: {
       accounts: fanLookup.accounts,
@@ -682,6 +687,10 @@ demandForecastJob?.start();
 for (const w of eventReports.warnings) service.logger.warn({ event: 'event-report-wiring' }, w);
 const eventReportJob = eventReports.generate && service.app ? new EventReportGenerateJob(service.app.get(GenerateEventReports), service.logger) : undefined;
 eventReportJob?.start();
+// 인시던트 선언 경보(15초 [가정], ADR-0704): 증거 수집기가 받는 IncidentDeclared를 Alertmanager에 보낸다. 주소가 없으면(local) 보내지 않고 선언만 남는다
+const alertmanagerUrl = process.env.PEAKET_ALERTMANAGER_URL?.trim();
+const incidentAlarmJob = alertmanagerUrl ? new IncidentAlarmJob(new SendIncidentAlarms(new DrizzleIncidentStore(database, systemClock), new AlertmanagerIncidentAlarm({ baseUrl: alertmanagerUrl }), () => Date.now()), service.logger) : undefined;
+incidentAlarmJob?.start();
 // 퍼널 기준선 게이지(60초 [가정], OPS-140): 오픈 창 안 회차마다 같은 규모 골드 중앙값을 funnel_baseline_ratio로 낸다. 처리량 급감 경보가 읽는다
 const funnelBaselineGauge = new PromBaselineGauge();
 funnelBaselineGauge.register(service.metrics.registry);
@@ -836,6 +845,7 @@ process.once('SIGTERM', () => {
   retentionTargets.close();
   orderTrails?.close();
   alertmanager.sync?.stop();
+  incidentAlarmJob?.stop();
   void alertWebhook?.close();
   void (async () => {
     try {

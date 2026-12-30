@@ -122,8 +122,10 @@ import type {
   PartnerProductionPage,
   PartnerProductionUpdate,
   PartnerReauthPasswordStep,
+  PartnerRecommendation,
   PartnerRecoveryCodes,
   PartnerSaleReviewStatus,
+  PartnerSalesPace,
   PartnerSalesReport,
   PartnerSecuritySettings,
   PartnerSessionSelf,
@@ -143,6 +145,7 @@ import type {
   PutPartnerPayoutAccount200,
   PutPartnerProductImageBody,
   PutPartnerProductionSeatmap422,
+  PutPartnerRecommendationResponseBody,
   PutPartnerSalePolicy422,
   SaleEligibilityListPage,
   SaleEligibilityUploadResult,
@@ -2159,8 +2162,8 @@ export const getGetPartnerEventReportUrl = (eventId: string,) => {
 }
 
 /**
- * FR-068, POL-040, ADR-0052. 소속 테넌트 회차만. R3 전이면 404
- * @summary 파트너 판매 요약(SCR-027, R3 뒤)
+ * FR-068, POL-040, ADR-0052. 소속 테넌트 회차만. R1이 끝나기 전이거나 품질 검사에 걸렸으면 404 sales-report-not-ready(ADR-0705)
+ * @summary 파트너 공연 결과(SCR-027)
  */
 export const getPartnerEventReport = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getPartnerEventReportResponseSuccess> => {
 
@@ -2170,6 +2173,145 @@ export const getPartnerEventReport = async (eventId: string, options?: Parameter
     method: 'GET'
 
 
+  }
+);}
+
+
+export type getPartnerEventSalesPaceResponse200 = {
+  data: PartnerSalesPace
+  status: 200
+}
+
+export type getPartnerEventSalesPaceResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getPartnerEventSalesPaceResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getPartnerEventSalesPaceResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getPartnerEventSalesPaceResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type getPartnerEventSalesPaceResponseSuccess = (getPartnerEventSalesPaceResponse200) & {
+  headers: Headers;
+};
+export type getPartnerEventSalesPaceResponseError = (getPartnerEventSalesPaceResponse401 | getPartnerEventSalesPaceResponse403 | getPartnerEventSalesPaceResponse404 | getPartnerEventSalesPaceResponse503) & {
+  headers: Headers;
+};
+
+export const getGetPartnerEventSalesPaceUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/report-pace`
+}
+
+/**
+ * FR-068, POL-040, ADR-0667 결정 5, ADR-0705. eventId는 견줄 회차다. 소속 테넌트의 회차만 준다
+ * @summary 겹쳐 볼 지난 회차의 판매 속도(SCR-027)
+ */
+export const getPartnerEventSalesPace = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getPartnerEventSalesPaceResponseSuccess> => {
+
+  return orvalFetch<getPartnerEventSalesPaceResponseSuccess>(getGetPartnerEventSalesPaceUrl(eventId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type putPartnerRecommendationResponseResponse200 = {
+  data: PartnerRecommendation
+  status: 200
+}
+
+export type putPartnerRecommendationResponseResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type putPartnerRecommendationResponseResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putPartnerRecommendationResponseResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type putPartnerRecommendationResponseResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putPartnerRecommendationResponseResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type putPartnerRecommendationResponseResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type putPartnerRecommendationResponseResponseSuccess = (putPartnerRecommendationResponseResponse200) & {
+  headers: Headers;
+};
+export type putPartnerRecommendationResponseResponseError = (putPartnerRecommendationResponseResponse400 | putPartnerRecommendationResponseResponse401 | putPartnerRecommendationResponseResponse403 | putPartnerRecommendationResponseResponse404 | putPartnerRecommendationResponseResponse409 | putPartnerRecommendationResponseResponse503) & {
+  headers: Headers;
+};
+
+export const getPutPartnerRecommendationResponseUrl = (eventId: string,
+    recommendationId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/recommendations/${encodeURIComponent(String(recommendationId))}`
+}
+
+/**
+ * FR-068, POL-040, A-T29, ADR-0705. 결정 기록의 파트너 응답에 남는다. 확인이 끝났거나 철회된 권고에는 답할 수 없다. 같은 답을 다시 보내면 그대로 200이다. 두 답 가운데 하나로 보내기만 해 If-Match를 받지 않는다(guidelines §12 예외)
+ * @summary PEAKET의 권고에 답하기(파트너 관리자만)
+ */
+export const putPartnerRecommendationResponse = async (eventId: string,
+    recommendationId: string,
+    putPartnerRecommendationResponseBody?: PutPartnerRecommendationResponseBody, options?: Parameters<typeof orvalFetch>[1]): Promise<putPartnerRecommendationResponseResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<putPartnerRecommendationResponseResponseSuccess>(getPutPartnerRecommendationResponseUrl(eventId,recommendationId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(putPartnerRecommendationResponseBody)
   }
 );}
 

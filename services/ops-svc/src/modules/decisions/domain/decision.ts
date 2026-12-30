@@ -35,6 +35,9 @@ export interface DecisionRecord {
   readonly revertCondition?: string;
   readonly ref?: string;
   readonly partnerResponse?: PartnerResponse;
+  /** 파트너에게 보일 글(파트너 권고만). 없으면 파트너에게 보이지 않는다(ADR-0705) */
+  readonly partnerNote?: string;
+  readonly partnerRespondedAtMs?: number;
   readonly status: DecisionStatus;
   readonly checkResult?: CheckResult;
   readonly decidedBy: string;
@@ -54,6 +57,7 @@ export interface DecisionDraft {
   readonly expectedEffect: ExpectedEffect;
   readonly revertCondition?: string;
   readonly ref?: string;
+  readonly partnerNote?: string;
 }
 
 /** 고치기 한 번의 뜻. 계약 본문(checkResult·partnerResponse·status WITHDRAWN)을 옮긴 값 */
@@ -72,25 +76,30 @@ const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => type
 
 /** 결정 기록 글 한 칸의 상한 4,000자 [가정](docs/security/asvs/analytics.md 1.3.3) */
 export const DECISION_TEXT_MAX = 4_000;
+/** 파트너에게 보일 글의 상한 500자 [가정](docs/features/analytics.md §8.4 '권고') */
+export const PARTNER_NOTE_MAX = 500;
 /** 줄바꿈과 탭은 남기고 다른 제어 문자와 글 방향을 바꾸는 문자를 지운다 */
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
 /** 저장할 글. 지운 뒤 비었거나 상한을 넘으면 undefined */
-const textOf = (v: unknown): string | undefined => {
+const textOf = (v: unknown, max: number = DECISION_TEXT_MAX): string | undefined => {
   if (typeof v !== 'string') return undefined;
   const clean = v.replace(/\r\n/g, '\n').replace(CONTROL, '');
-  return clean.trim().length > 0 && clean.length <= DECISION_TEXT_MAX ? clean : undefined;
+  return clean.trim().length > 0 && clean.length <= max ? clean : undefined;
 };
 
 /** 작성 입력(계약 검사를 지난 값)에서 서버가 요구하는 칸을 확인한다. 빠졌거나 글이 상한을 넘거나 회차가 UUID가 아니면 undefined(400) */
 export function draftOf(input: Readonly<Record<string, unknown>>): DecisionDraft | undefined {
   const effect = input.expectedEffect as Record<string, unknown> | undefined;
   if (!nonEmpty(input.eventId) || !isUuid(input.eventId)) return undefined;
-  const [triggerRule, summary, decision, metric, target] = [input.triggerRule, input.summary, input.decision, effect?.metric, effect?.target].map(textOf);
+  const [triggerRule, summary, decision, metric, target] = [input.triggerRule, input.summary, input.decision, effect?.metric, effect?.target].map((v) => textOf(v));
   if (triggerRule === undefined || summary === undefined || decision === undefined || metric === undefined || target === undefined) return undefined;
   // 선택 칸은 비어 있어도 되지만, 글이 있으면 같은 규칙이다
   const [revertCondition, ref] = [input.revertCondition, input.ref].map((v) => (nonEmpty(v) ? textOf(v) : null));
   if (revertCondition === undefined || ref === undefined) return undefined;
   if (!oneOf(DECISION_STAGES, input.triggerStage) || !oneOf(DECISION_KINDS, input.kind) || !oneOf(EVIDENCE_STRENGTHS, input.evidenceStrength)) return undefined;
+  const partnerNote = nonEmpty(input.partnerNote) ? textOf(input.partnerNote, PARTNER_NOTE_MAX) : null;
+  // 파트너에게 보일 글은 파트너 권고에만 붙는다
+  if (partnerNote === undefined || (partnerNote !== null && input.kind !== 'PARTNER_RECOMMENDATION')) return undefined;
   const checkAfterEvents = typeof effect?.checkAfterEvents === 'number' ? effect.checkAfterEvents : undefined;
   return {
     eventId: input.eventId.toLowerCase(),
@@ -103,6 +112,7 @@ export function draftOf(input: Readonly<Record<string, unknown>>): DecisionDraft
     expectedEffect: { metric, target, ...(checkAfterEvents !== undefined ? { checkAfterEvents } : {}) },
     ...(revertCondition !== null ? { revertCondition } : {}),
     ...(ref !== null ? { ref } : {}),
+    ...(partnerNote !== null ? { partnerNote } : {}),
   };
 }
 
@@ -127,14 +137,14 @@ export function changedFieldsOf(patch: DecisionPatch): string[] {
  * 상태 전이. 확인 대기에서만 간다: checkResult → 확인 완료, 철회 → 철회, partnerResponse만 → 확인 대기 그대로.
  * 끝난 기록(확인 완료·철회)이면 undefined(409 decision-state-conflict). 판은 1 오른다
  */
-export function applyPatch(record: DecisionRecord, patch: DecisionPatch): DecisionRecord | undefined {
+export function applyPatch(record: DecisionRecord, patch: DecisionPatch, nowMs: number): DecisionRecord | undefined {
   if (record.status !== 'AWAITING_CHECK') return undefined;
   const status: DecisionStatus = patch.checkResult !== undefined ? 'CHECKED' : patch.withdraw ? 'WITHDRAWN' : 'AWAITING_CHECK';
   return {
     ...record,
     status,
     ...(patch.checkResult !== undefined ? { checkResult: patch.checkResult } : {}),
-    ...(patch.partnerResponse !== undefined ? { partnerResponse: patch.partnerResponse } : {}),
+    ...(patch.partnerResponse !== undefined ? { partnerResponse: patch.partnerResponse, partnerRespondedAtMs: nowMs } : {}),
     version: record.version + 1,
   };
 }
@@ -166,6 +176,7 @@ export interface DecisionRecordView {
   readonly revertCondition?: string;
   readonly ref?: string;
   readonly partnerResponse?: PartnerResponse;
+  readonly partnerNote?: string;
   readonly status: DecisionStatus;
   readonly checkResult?: CheckResult;
   readonly decidedBy: string;
@@ -186,6 +197,7 @@ export function decisionView(r: DecisionRecord): DecisionRecordView {
     ...(r.revertCondition !== undefined ? { revertCondition: r.revertCondition } : {}),
     ...(r.ref !== undefined ? { ref: r.ref } : {}),
     ...(r.partnerResponse !== undefined ? { partnerResponse: r.partnerResponse } : {}),
+    ...(r.partnerNote !== undefined ? { partnerNote: r.partnerNote } : {}),
     status: r.status,
     ...(r.checkResult !== undefined ? { checkResult: r.checkResult } : {}),
     decidedBy: r.decidedBy,

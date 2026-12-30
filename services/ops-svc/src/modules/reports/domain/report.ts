@@ -1,7 +1,11 @@
 // F-04-21 관제 공연 리포트 도메인(docs/features/analytics.md §8.1~§8.3, docs/review/plans/F-04-21.md §4.2).
 // 마감 실행 결과(gold.close_run_log)와 저장된 리포트 스냅샷을 계약 EventReport·EventReportSummary 모양으로 옮긴다.
-// 지표를 다시 계산하지 않고, 원천에 없는 칸(target·diff 숫자·dim)은 비운다. 개인 단위 값은 싣지 않는다.
+// 지표를 다시 계산하지 않고, 원천에 없는 칸은 비운다. 개인 단위 값은 싣지 않는다.
 // 도메인은 계약 생성물을 직접 가져오지 않는다(린트 규칙). 아래 모양은 openapi EventReport·EventReportSummary와 같다.
+
+import { cell } from './markdown.js';
+import { differenceLines, sectionMarkdown } from './report-section-markdown.js';
+import { sectionsOf, type ReportExtras, type ReportSections, type SectionSource } from './report-sections.js';
 
 /** 이번 슬라이스가 내는 마감 단계. 동결(FROZEN)은 계약 enum에만 두고 리포트 목록에는 내지 않는다(계획 §3 #9) */
 export const REPORT_STAGES = ['R0', 'R1', 'R2', 'R3'] as const;
@@ -70,6 +74,8 @@ export interface ReportPayload {
   readonly metrics: readonly ReportMetric[];
   readonly ruleChecks: readonly ReportRuleCheck[];
   readonly quality: ReportQuality;
+  /** 절의 원천(ADR-0703). 시험과 옛 원천에는 없다 */
+  readonly sections?: SectionSource;
 }
 
 /** openapi EventReportSummary와 같은 모양(판 목록 한 줄) */
@@ -123,10 +129,11 @@ export interface ReportQualityView {
   realtimeDiffSalesWon?: number;
   realtimeDiffFunnelRatio?: number;
   settlementDiffWon?: number;
+  notes?: string[];
 }
 
-/** openapi EventReport와 같은 모양(이번 슬라이스는 metrics·ruleChecks·quality만 채운다) */
-export interface ReportView {
+/** openapi EventReport와 같은 모양 */
+export interface ReportView extends ReportSections {
   eventId?: string;
   stage?: ReportStage;
   generatedAt?: string;
@@ -260,11 +267,24 @@ function targetsByMetric(checks: readonly ReportRuleCheck[]): ReadonlyMap<string
   return out;
 }
 
+function qualityOf({ quality, sections }: ReportPayload): ReportQualityView {
+  const d = sections?.differences;
+  return {
+    coverageOk: quality.coverageOk,
+    ...(quality.coverageDetail ? { coverageDetail: quality.coverageDetail } : {}),
+    ...(d?.seats !== undefined ? { realtimeDiffSeats: d.seats } : {}),
+    ...(d?.salesWon !== undefined ? { realtimeDiffSalesWon: d.salesWon } : {}),
+    ...(d?.funnelRatio !== undefined ? { realtimeDiffFunnelRatio: d.funnelRatio } : {}),
+    ...(d?.settlementWon !== undefined ? { settlementDiffWon: d.settlementWon } : {}),
+    ...(sections && sections.qualityNotes.length > 0 ? { notes: [...sections.qualityNotes] } : {}),
+  };
+}
+
 /**
- * 현재 판의 지표·규칙 판정·품질을 계약 EventReport로 옮긴다.
- * R0는 모든 지표가 잠정(final=false)이고, 원천에 없는 차이 숫자·dim은 넣지 않는다. 목표(target)는 그 지표를 재는 규칙의 기준에서 온다.
+ * 현재 판의 지표·규칙 판정·품질·절을 계약 EventReport로 옮긴다.
+ * R0는 모든 지표가 잠정(final=false)이고, 견주지 못한 차이 숫자와 원천에 없는 칸은 넣지 않는다. 목표(target)는 그 지표를 재는 규칙의 기준에서 온다.
  */
-export function eventReportOf(payload: ReportPayload): ReportView {
+export function eventReportOf(payload: ReportPayload, extras?: ReportExtras): ReportView {
   const targets = targetsByMetric(payload.ruleChecks);
   return {
     eventId: payload.eventId,
@@ -286,21 +306,9 @@ export function eventReportOf(payload: ReportPayload): ReportView {
       final: payload.stage === 'R0' ? false : m.final === true,
     })),
     ruleChecks: payload.ruleChecks.map(ruleCheckOf),
-    quality: { coverageOk: payload.quality.coverageOk, ...(payload.quality.coverageDetail ? { coverageDetail: payload.quality.coverageDetail } : {}) },
+    quality: qualityOf(payload),
+    ...(payload.sections ? sectionsOf(payload.sections, extras) : {}),
   };
-}
-
-/** Markdown 셀에 원시 HTML이 들어가지 않게 막고 표 구분자를 깬다(ASVS 1.1.2·1.3.5) */
-function cell(value: unknown): string {
-  return String(value ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
-    .replaceAll('=', '&#61;')
-    .replaceAll('|', '\\|')
-    .replaceAll(/\r?\n/g, ' ');
 }
 
 function numberCell(value: number | undefined): string {
@@ -337,8 +345,11 @@ export function markdownOf(report: ReportView): string {
   }
   lines.push('');
 
+  lines.push(...sectionMarkdown(report));
+
   lines.push('## 데이터 품질', '');
   lines.push(`- 커버리지: ${report.quality?.coverageOk === true ? '통과' : '실패'}${report.quality?.coverageDetail ? ` (${cell(report.quality.coverageDetail)})` : ''}`);
+  if (report.stageFlow) lines.push(...differenceLines(report.quality));
   lines.push('');
 
   if (report.decisionChecks && report.decisionChecks.length > 0) {
@@ -359,8 +370,8 @@ export function markdownOf(report: ReportView): string {
  * 원천 payload에서 저장용 JSON·Markdown 한 벌을 만든다. 리포트 생성 작업은 확인 줄(decisionChecks)을 붙여 부른다.
  * 확인 줄을 주지 않으면 그 칸을 싣지 않는다(시험·기본값).
  */
-export function storedReportOf(payload: ReportPayload, decisionChecks?: readonly ReportDecisionCheckView[]): StoredReport {
-  const report: ReportView = { ...eventReportOf(payload), ...(decisionChecks ? { decisionChecks: decisionChecks.map((d) => ({ ...d })) } : {}) };
+export function storedReportOf(payload: ReportPayload, decisionChecks?: readonly ReportDecisionCheckView[], extras?: ReportExtras): StoredReport {
+  const report: ReportView = { ...eventReportOf(payload, extras), ...(decisionChecks ? { decisionChecks: decisionChecks.map((d) => ({ ...d })) } : {}) };
   return {
     eventId: payload.eventId,
     stage: payload.stage,

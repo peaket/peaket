@@ -115,10 +115,10 @@ export class DecisionRecords {
 
     const current = await this.get(id);
     if (current.version !== expected) throw preconditionFailed();
-    const next = applyPatch(current, patch);
+    const now = this.d.clock.now();
+    const next = applyPatch(current, patch, now);
     if (!next) throw stateConflict();
 
-    const now = this.d.clock.now();
     const audit: DecisionAudit = {
       recordType: DECISION_UPDATED,
       payload: { eventId: next.eventId, changed: changedFieldsOf(patch), status: next.status, version: next.version, actorId: actor.accountId, role: actor.role },

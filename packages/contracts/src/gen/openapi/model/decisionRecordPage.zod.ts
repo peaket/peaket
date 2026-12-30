@@ -17,6 +17,8 @@ export const decisionRecordPageItemsItemDecisionMax = 4000;
 
 export const decisionRecordPageItemsItemRevertConditionMax = 4000;
 
+export const decisionRecordPageItemsItemPartnerNoteMax = 500;
+
 
 export const DecisionRecordPage = zod.object({
   "items": zod.array(zod.object({
@@ -36,6 +38,7 @@ export const DecisionRecordPage = zod.object({
   "revertCondition": zod.string().max(decisionRecordPageItemsItemRevertConditionMax).optional(),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
   "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
+  "partnerNote": zod.string().max(decisionRecordPageItemsItemPartnerNoteMax).optional().describe('파트너에게 보일 글(PARTNER_RECOMMENDATION만). 없으면 파트너에게 보이지 않는다(ADR-0705)'),
   "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
   "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
   "decidedBy": zod.string().optional(),

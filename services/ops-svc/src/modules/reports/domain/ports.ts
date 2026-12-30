@@ -1,6 +1,7 @@
 // F-04-21 관제 리포트 모듈의 포트와 오류(계획 §4.3). 도메인·응용은 ClickHouse·S3를 모르고 이 계약만 안다.
 import type { DecisionCheckSeed } from './decision-checks.js';
 import type { ReportPayload, ReportStage, StageRun, StoredReport } from './report.js';
+import type { MissedBots, TimelineLine } from './report-sections.js';
 
 /** 회차 ID가 붙은 STAGE 실행 한 줄(생성 작업이 훑는다) */
 export interface RecentStageRun extends StageRun {
@@ -33,6 +34,24 @@ export interface DecisionLookup {
   awaitingBefore(beforeMs: number, excludeEventId: string, limit: number): Promise<readonly DecisionCheckSeed[]>;
   /** 같은 회차·계기 단계의 규칙마다 철회되지 않은 가장 늦은 결정 ID */
   latestPerRule(eventId: string, stage: ReportStage): Promise<ReadonlyMap<string, string>>;
+}
+
+/** 봇 표본 검토의 지금 결과(bot-review 모듈). 표본을 나눠 주지 않은 회차면 undefined, 읽지 못하면 던진다 */
+export interface MissedBotLookup {
+  missedBots(eventId: string): Promise<MissedBots | undefined>;
+}
+
+export interface TimelineQuery {
+  /** 없으면 회차를 가리지 않는다 */
+  readonly eventId?: string;
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly limit: number;
+}
+
+/** 운영 명령과 경보의 시간순 기록(incidents 모듈). 회차에 걸지 않은 것도 그 시간대 것이면 준다. 읽지 못하면 던진다 */
+export interface TimelineLookup {
+  between(q: TimelineQuery): Promise<readonly TimelineLine[]>;
 }
 
 /** 생성 작업의 실패 기록(플랫폼 로거가 맞는다). 회차 ID·단계·오류 종류만 싣는다 */

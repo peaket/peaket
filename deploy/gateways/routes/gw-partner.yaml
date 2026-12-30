@@ -293,7 +293,7 @@ spec:
           port: 8080
     # 회차 취소 요청·상태: BAT-420 처리기가 ops-svc에 있다(docs/features/transfer-refund.md, infra §4.1 '백엔드 대조')
     # 실시간 판매 현황: F-04-1 처리기가 ops-svc에 있다(docs/streaming.md §4.3 'ops-svc는 회차마다 1분에 한 번', control-tower §11)
-    # 판매 요약(R3 뒤)·부정 예매 조치 집계: F-04-7·F-04-14 처리기가 ops-svc에 있고, fraud-report는 계약이 ops-svc로 못박았다
+    # 공연 결과와 권고의 답·부정 예매 조치 집계: 처리기가 ops-svc에 있고(ADR-0705), fraud-report는 계약이 ops-svc로 못박았다
     # (openapi getPartnerEventReport·getPartnerEventFraudReport, docs/features/analytics.md §8.4, forensic-replay.md §6.7.7)
     - matches:
         - path:
@@ -308,6 +308,12 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/partner/events/{eventId}/report
+        - path:
+            type: PathPrefix
+            value: /v1/partner/events/{eventId}/report-pace
+        - path:
+            type: PathPrefix
+            value: /v1/partner/events/{eventId}/recommendations
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:

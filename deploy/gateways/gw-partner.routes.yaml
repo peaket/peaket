@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-partner.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 aa52c2778dc54538da63dea360900fe2a721aae3cccd211cafb17760cf052a53
+# openapi info.version 1.0.0-draft · 계약 sha256 2220c5c0d456c85399599d45eee25ef5cf378ad75e361e57848cf5f7677f5d4b
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -162,7 +162,15 @@ spec:
           method: TRACE
         - path:
             type: RegularExpression
+            value: /v1/partner/events/[^/]+/recommendations(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
             value: /v1/partner/events/[^/]+/report(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/report-pace(/.*)?
           method: TRACE
         - path:
             type: RegularExpression
@@ -264,14 +272,6 @@ spec:
             type: RegularExpression
             value: /v1/partner/staff(/.*)?
           method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/partner/team-accounts(/.*)?
-          method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/partner/todo-summary(/.*)?
-          method: TRACE
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -284,6 +284,14 @@ spec:
             kind: HTTPRouteFilter
             name: peaket-trace-not-allowed
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/partner/team-accounts(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/todo-summary(/.*)?
+          method: TRACE
         - path:
             type: RegularExpression
             value: /v1/partner/webhook-deliveries(/.*)?
@@ -868,11 +876,27 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
+            value: /v1/partner/events/[^/]+/recommendations/[^/]+
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/recommendations/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/partner/events/[^/]+/report
           method: GET
         - path:
             type: RegularExpression
             value: /v1/partner/events/[^/]+/report
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/report-pace
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/report-pace
           method: OPTIONS
       filters:
         - type: RequestHeaderModifier
@@ -895,6 +919,22 @@ spec:
           name: ops-svc
           namespace: core
           port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: gw-partner-api-2
+  namespace: envoy-gateway-system
+  labels:
+    peaket.io/auth: token
+    peaket.io/route: gw-partner-api
+spec:
+  parentRefs:
+    - name: gw-partner
+      sectionName: partner-api
+  hostnames:
+    - partner-api.peaket.example
+  rules:
     - matches:
         - path:
             type: Exact
@@ -1151,6 +1191,272 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/partner/productions/[^/]+
+          method: OPTIONS
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: partner
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - x-peaket-browser-traceparent
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Trace-Id
+                value: "%TRACE_ID%"
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: core-svc
+          namespace: core
+          port: 8080
+    - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/draft-images
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/draft-images
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/events
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/events
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/images
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/images
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/images/[^/]+
+          method: PATCH
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/images/[^/]+
+          method: DELETE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/images/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-eligibility-lists
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-eligibility-lists
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-eligibility-lists
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-eligibility-lists/[^/]+
+          method: DELETE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-eligibility-lists/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-policy
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-policy
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-policy
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-review
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-review
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-review
+          method: DELETE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-review
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap-imports
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap-imports
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/partner/products
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/partner/products
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/partner/products
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/products/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/products/[^/]+
+          method: PATCH
+        - path:
+            type: RegularExpression
+            value: /v1/partner/products/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/products/[^/]+/image
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/partner/products/[^/]+/image
+          method: DELETE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/products/[^/]+/image
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/partner/seatmap-imports
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/partner/seatmap-imports
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/partner/seatmap-templates
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/partner/seatmap-templates
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/seatmap-templates/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/seatmap-templates/[^/]+
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/partner/seller-profile
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/partner/seller-profile
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/partner/seller-profile/change-requests
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/partner/seller-profile/change-requests
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/partner/todo-summary
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/partner/todo-summary
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/webhook-deliveries/[^/]+/redeliveries
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/webhook-deliveries/[^/]+/redeliveries
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/partner/webhooks
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/partner/webhooks
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/partner/webhooks
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/webhooks/[^/]+
+          method: PATCH
+        - path:
+            type: RegularExpression
+            value: /v1/partner/webhooks/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/webhooks/[^/]+/deliveries
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/webhooks/[^/]+/deliveries
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/webhooks/[^/]+/secret-rotations
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/webhooks/[^/]+/secret-rotations
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/webhooks/[^/]+/test-deliveries
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/webhooks/[^/]+/test-deliveries
           method: OPTIONS
       filters:
         - type: RequestHeaderModifier
@@ -1177,7 +1483,7 @@ spec:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: gw-partner-api-2
+  name: gw-partner-api-3
   namespace: envoy-gateway-system
   labels:
     peaket.io/auth: token
@@ -1189,272 +1495,6 @@ spec:
   hostnames:
     - partner-api.peaket.example
   rules:
-    - matches:
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/draft-images
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/draft-images
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/events
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/events
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/images
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/images
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/images/[^/]+
-          method: PATCH
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/images/[^/]+
-          method: DELETE
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/images/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-eligibility-lists
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-eligibility-lists
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-eligibility-lists
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-eligibility-lists/[^/]+
-          method: DELETE
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-eligibility-lists/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-policy
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-policy
-          method: PUT
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-policy
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-review
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-review
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-review
-          method: DELETE
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-review
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap
-          method: PUT
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap-imports
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap-imports
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/partner/products
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/partner/products
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/partner/products
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/products/[^/]+
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/partner/products/[^/]+
-          method: PATCH
-        - path:
-            type: RegularExpression
-            value: /v1/partner/products/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/products/[^/]+/image
-          method: PUT
-        - path:
-            type: RegularExpression
-            value: /v1/partner/products/[^/]+/image
-          method: DELETE
-        - path:
-            type: RegularExpression
-            value: /v1/partner/products/[^/]+/image
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/partner/seatmap-imports
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/partner/seatmap-imports
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/partner/seatmap-templates
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/partner/seatmap-templates
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/seatmap-templates/[^/]+
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/partner/seatmap-templates/[^/]+
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/partner/seller-profile
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/partner/seller-profile
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/partner/seller-profile/change-requests
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/partner/seller-profile/change-requests
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/partner/todo-summary
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/partner/todo-summary
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/webhook-deliveries/[^/]+/redeliveries
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/partner/webhook-deliveries/[^/]+/redeliveries
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/partner/webhooks
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/partner/webhooks
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/partner/webhooks
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/webhooks/[^/]+
-          method: PATCH
-        - path:
-            type: RegularExpression
-            value: /v1/partner/webhooks/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/webhooks/[^/]+/deliveries
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/partner/webhooks/[^/]+/deliveries
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/webhooks/[^/]+/secret-rotations
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/partner/webhooks/[^/]+/secret-rotations
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/webhooks/[^/]+/test-deliveries
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/partner/webhooks/[^/]+/test-deliveries
-          method: OPTIONS
-      filters:
-        - type: RequestHeaderModifier
-          requestHeaderModifier:
-            set:
-              - name: x-peaket-app
-                value: partner
-              - name: x-forwarded-for
-                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
-            remove:
-              - x-peaket-browser-traceparent
-        - type: ResponseHeaderModifier
-          responseHeaderModifier:
-            set:
-              - name: X-Trace-Id
-                value: "%TRACE_ID%"
-      backendRefs:
-        - group: ""
-          kind: Service
-          name: core-svc
-          namespace: core
-          port: 8080
     - matches:
         - path:
             type: RegularExpression

@@ -38,6 +38,11 @@ export interface DecisionRecord {
   /** ADR·POL 번호나 설정 변경 ID */
   ref?: string;
   partnerResponse?: DecisionRecordPartnerResponse;
+  /**
+     * 파트너에게 보일 글(PARTNER_RECOMMENDATION만). 없으면 파트너에게 보이지 않는다(ADR-0705)
+     * @maxLength 500
+     */
+  partnerNote?: string;
   status?: DecisionRecordStatus;
   checkResult?: DecisionRecordCheckResult;
   decidedBy?: string;

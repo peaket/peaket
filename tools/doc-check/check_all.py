@@ -876,7 +876,9 @@ IF_MATCH_EXEMPT = {('PUT', '/v1/productions/{productionId}/wish'): '내 찜',
                    ('PUT', '/v1/partner/events/{eventId}/box-office'): '매표소 판매 켜기·끄기',
                    ('PUT', '/v1/scanner/walkup-sales/{saleId}/payment'): '매표소 결제 시작',
                    ('PUT', '/v1/scanner/walkup-sales/{saleId}/print-confirmation'): '매표소 표 인쇄 확인',
-                   ('PUT', '/v1/scanner/walkup-sales/{saleId}/cancellation'): '매표소 판매 취소'}
+                   ('PUT', '/v1/scanner/walkup-sales/{saleId}/cancellation'): '매표소 판매 취소',
+                   # 두 답 가운데 하나로 보내기만 한다. 확인이 끝난 권고는 409다(ADR-0705)
+                   ('PUT', '/v1/partner/events/{eventId}/recommendations/{recommendationId}'): '권고에 대한 파트너의 답'}
 
 
 def check_api_contract(spec, rep):

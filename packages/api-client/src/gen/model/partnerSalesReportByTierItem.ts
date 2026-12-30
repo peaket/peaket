@@ -12,6 +12,8 @@
 
 export type PartnerSalesReportByTierItem = {
   tier?: string;
+  tierName?: string;
+  seatCount?: number;
   /** 판매 매수(환불 전) */
   soldSeats?: number;
   /** 환불 매수. 순 판매 = soldSeats − refundedSeats */

@@ -3,7 +3,7 @@
 // - 고치기: UPDATE … WHERE id AND version AND status = 'AWAITING_CHECK' 한 문장과 감사 덧붙임을 한 트랜잭션에. 0행이면 null.
 // - 목록: (decided_at, id) 키셋, 회차를 주면 (event_id, decided_at DESC, id DESC) 색인, 아니면 (decided_at DESC, id DESC) 색인.
 import { IdempotencyStore, systemClock, type Clock, type Database, type DbTransaction } from '@peaket/platform';
-import { and, desc, eq, lt, ne, or, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, lt, ne, or, type SQL } from 'drizzle-orm';
 import { appendAuditIn } from '../../../audit/index.js';
 import type { CheckResult, DecisionKind, DecisionRecord, DecisionStage, DecisionStatus, EvidenceStrength, PartnerResponse } from '../../domain/decision.js';
 import type { DecisionAudit, DecisionIdempotency, DecisionListQuery, DecisionStore } from '../../domain/ports.js';
@@ -24,6 +24,8 @@ const recordOf = (r: Row): DecisionRecord => ({
   ...(r.revertCondition !== null ? { revertCondition: r.revertCondition } : {}),
   ...(r.ref !== null ? { ref: r.ref } : {}),
   ...(r.partnerResponse !== null ? { partnerResponse: r.partnerResponse as PartnerResponse } : {}),
+  ...(r.partnerNote !== null ? { partnerNote: r.partnerNote } : {}),
+  ...(r.partnerRespondedAt !== null ? { partnerRespondedAtMs: r.partnerRespondedAt.getTime() } : {}),
   status: r.status as DecisionStatus,
   ...(r.checkResult !== null ? { checkResult: r.checkResult as CheckResult } : {}),
   decidedBy: r.decidedBy,
@@ -58,6 +60,7 @@ export class DrizzleDecisionStore implements DecisionStore {
             revertCondition: record.revertCondition ?? null,
             ref: record.ref ?? null,
             partnerResponse: record.partnerResponse ?? null,
+            partnerNote: record.partnerNote ?? null,
             status: record.status,
             checkResult: record.checkResult ?? null,
             decidedBy: record.decidedBy,
@@ -89,6 +92,7 @@ export class DrizzleDecisionStore implements DecisionStore {
           status: next.status,
           checkResult: next.checkResult ?? null,
           partnerResponse: next.partnerResponse ?? null,
+          partnerRespondedAt: next.partnerRespondedAtMs === undefined ? null : new Date(next.partnerRespondedAtMs),
           version: next.version,
         })
         .where(and(eq(decisionRecord.id, next.decisionId), eq(decisionRecord.version, expectedVersion), eq(decisionRecord.status, 'AWAITING_CHECK')))
@@ -126,6 +130,15 @@ export class DrizzleDecisionStore implements DecisionStore {
       .where(and(eq(decisionRecord.status, 'AWAITING_CHECK'), ne(decisionRecord.eventId, excludeEventId), lt(decisionRecord.decidedAt, new Date(beforeMs))))
       .orderBy(desc(decisionRecord.decidedAt), desc(decisionRecord.id))
       .limit(limit);
+    return rows.map(recordOf);
+  }
+
+  async partnerVisible(eventId: string): Promise<readonly DecisionRecord[]> {
+    const rows = await this.database.db
+      .select()
+      .from(decisionRecord)
+      .where(and(eq(decisionRecord.eventId, eventId), eq(decisionRecord.kind, 'PARTNER_RECOMMENDATION'), isNotNull(decisionRecord.partnerNote), ne(decisionRecord.status, 'WITHDRAWN')))
+      .orderBy(desc(decisionRecord.decidedAt), desc(decisionRecord.id));
     return rows.map(recordOf);
   }
 

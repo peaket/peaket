@@ -1,4 +1,4 @@
-// 파트너 판매 요약(SCR-027)과 부정 예매 조치 집계의 도메인 값·계산(FR-068·FR-074, POL-040·POL-046 ⑧, ADR-0171).
+// 파트너 공연 결과(SCR-027, ADR-0667·0705)와 부정 예매 조치 집계의 도메인 값·계산(FR-068·FR-074, POL-040·POL-046 ⑧, ADR-0171).
 // 정본: docs/api/openapi.yaml PartnerSalesReport·PromoterFraudReport, docs/features/forensic-replay.md §6.7.7,
 // data/models/metrics/partner_sales_gold.sql. 사람 단위 행·계정·주문·표 ID·점수는 만들지 않는다.
 import { promoterCsv, type FraudCaseRecord } from '../../investigations/index.js';
@@ -9,6 +9,40 @@ export interface PartnerSalesTier {
   refundedSeats: number;
   salesAmount: number;
   soldOutAtMs: number | null;
+  tierName?: string;
+  seatCount?: number;
+  /** 비싼 등급이 1 */
+  rank?: number;
+}
+
+/** 단계 하나의 수. 셀 수 없으면 count가 없다 */
+export interface PartnerStage {
+  stage: string;
+  count?: number;
+}
+
+export interface PartnerPacePoint {
+  minuteTo: number;
+  soldSeats: number;
+}
+
+export interface PartnerTierPace {
+  tier: string;
+  tierName?: string;
+  seatCount?: number;
+  points: PartnerPacePoint[];
+}
+
+/** 오픈 결과는 R1 뒤, 최종 결과는 R3 뒤에 나온다(ADR-0667 결정 2) */
+export type PartnerReportEdition = 'OPEN' | 'FINAL';
+
+/** PEAKET의 권고(decisions 모듈이 준다) */
+export interface PartnerRecommendation {
+  recommendationId: string;
+  note: string;
+  recommendedAt: string;
+  response?: 'ACCEPTED' | 'DECLINED';
+  respondedAt?: string;
 }
 
 export interface PartnerSalesCurveCell {
@@ -27,11 +61,19 @@ export interface PartnerSalesGoldRow {
   byTier: readonly PartnerSalesTier[];
   salesCurve: readonly PartnerSalesCurveCell[];
   refunds: { count: number; amount: number };
-  recommendations: readonly string[];
+  edition: PartnerReportEdition;
+  closedAtMs: number;
+  /** 데이터 품질 검사를 모두 지났는가. 아니면 파트너에게 열지 않는다 */
+  isQualityOk: boolean;
+  seatCount: number;
+  stages: readonly PartnerStage[];
+  tierPace: readonly PartnerTierPace[];
 }
 
 export interface PartnerSalesReportTier {
   tier: string;
+  tierName?: string;
+  seatCount?: number;
   soldSeats: number;
   refundedSeats: number;
   salesAmount: number;
@@ -54,7 +96,23 @@ export interface PartnerSalesReport {
   byTier: PartnerSalesReportTier[];
   salesCurve: PartnerSalesReportCurveCell[];
   refunds: { count: number; amount: number };
+  /** 옛 칸. 늘 비어 있다(ADR-0705) */
   recommendations: string[];
+  edition: PartnerReportEdition;
+  closedAt: string;
+  seatCount: number;
+  wantedPeople?: number;
+  stages: PartnerStage[];
+  tierPace: PartnerTierPace[];
+  partnerRecommendations: PartnerRecommendation[];
+}
+
+/** openapi PartnerSalesPace */
+export interface PartnerSalesPace {
+  eventId: string;
+  seatCount: number;
+  closedAt: string;
+  tierPace: PartnerTierPace[];
 }
 
 export interface FraudCountCell {
@@ -97,14 +155,28 @@ export function lastFraudReportAsOfMs(nowMs: number): number {
   return boundary <= nowMs ? boundary : boundary - DAY_MS;
 }
 
+const byRank = (tiers: readonly PartnerSalesTier[]): PartnerSalesTier[] => [...tiers].sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+
+/** 등급의 이름·좌석 수를 붙이고 비싼 등급부터 늘어놓는다 */
+function paceOf(row: PartnerSalesGoldRow): PartnerTierPace[] {
+  const pace = new Map(row.tierPace.map((p) => [p.tier, p.points]));
+  return byRank(row.byTier).flatMap((t) => {
+    const points = pace.get(t.tier);
+    return points ? [{ tier: t.tier, ...(t.tierName ? { tierName: t.tierName } : {}), ...(t.seatCount !== undefined ? { seatCount: t.seatCount } : {}), points: points.map((p) => ({ ...p })) }] : [];
+  });
+}
+
 /** gold.partner_sales_gold 한 줄을 계약 모양으로. 값이 없는 시각 칸은 넣지 않는다(계약 칸은 선택) */
-export function salesReportOf(row: PartnerSalesGoldRow): PartnerSalesReport {
+export function salesReportOf(row: PartnerSalesGoldRow, partnerRecommendations: readonly PartnerRecommendation[] = []): PartnerSalesReport {
+  const wantedPeople = row.stages.find((s) => s.stage === 'WANTED')?.count;
   return {
     eventId: row.eventId,
     soldSeats: row.soldSeats,
     ...(row.soldOutAtMs !== null ? { soldOutAt: iso(row.soldOutAtMs) } : {}),
-    byTier: row.byTier.map((t) => ({
+    byTier: byRank(row.byTier).map((t) => ({
       tier: t.tier,
+      ...(t.tierName ? { tierName: t.tierName } : {}),
+      ...(t.seatCount !== undefined ? { seatCount: t.seatCount } : {}),
       soldSeats: t.soldSeats,
       refundedSeats: t.refundedSeats,
       salesAmount: t.salesAmount,
@@ -112,9 +184,19 @@ export function salesReportOf(row: PartnerSalesGoldRow): PartnerSalesReport {
     })),
     salesCurve: row.salesCurve.map((c) => ({ section: c.section, minuteFrom: c.minuteFrom, minuteTo: c.minuteTo, soldSeats: c.soldSeats, merged: c.merged })),
     refunds: { count: row.refunds.count, amount: row.refunds.amount },
-    recommendations: [...row.recommendations],
+    recommendations: [],
+    edition: row.edition,
+    closedAt: iso(row.closedAtMs),
+    seatCount: row.seatCount,
+    ...(wantedPeople !== undefined ? { wantedPeople } : {}),
+    stages: row.stages.map((s) => ({ ...s })),
+    tierPace: paceOf(row),
+    partnerRecommendations: [...partnerRecommendations],
   };
 }
+
+/** 겹쳐 볼 회차의 판매 속도만 */
+export const salesPaceOf = (row: PartnerSalesGoldRow): PartnerSalesPace => ({ eventId: row.eventId, seatCount: row.seatCount, closedAt: iso(row.closedAtMs), tierPace: paceOf(row) });
 
 const CATEGORY_ORDER: readonly FraudReportCategory[] = ['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION', 'OTHER'];
 const BASE_CATEGORIES = CATEGORY_ORDER.filter((c): c is Exclude<FraudReportCategory, 'OTHER'> => c !== 'OTHER');

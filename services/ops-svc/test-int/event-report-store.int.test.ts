@@ -72,7 +72,15 @@ const MTR_EVENT_REPORT_DDL = `CREATE TABLE gold.mtr_event_report (
   event_id String, stage String, generated_at DateTime64(3),
   metrics Array(Tuple(String, String, Nullable(Float64), Nullable(Float64), Nullable(Float64), Nullable(UInt64), Nullable(Float64), Nullable(Float64), Nullable(Float64), UInt8)),
   rule_checks Array(Tuple(String, String, String, Nullable(String))),
-  quality_coverage_ok UInt8, quality_failed_metrics Array(String), quality_checks UInt64, quality_coverage_detail String DEFAULT ''
+  quality_coverage_ok UInt8, quality_failed_metrics Array(String), quality_checks UInt64, quality_coverage_detail String DEFAULT '',
+  stage_flow Array(Tuple(String, String, UInt8, Nullable(UInt64), UInt8, Float64, UInt64)) DEFAULT [('STAGE', 'ENTERED', 1, 200, 1, 0, 0), ('STAGE', 'ADMITTED', 2, NULL, 0, 0, 0)],
+  minute_flow Array(Tuple(Int32, UInt64, UInt64, UInt64, Nullable(UInt64), UInt8)) DEFAULT [(0, 200, 90, 40, NULL, 1)],
+  sales_curve Array(Tuple(String, String, UInt8, UInt32, Nullable(Int32), Array(Tuple(Int32, UInt64)))) DEFAULT [('R', 'R석', 1, 40, NULL, [(1, 10), (3, 30)])],
+  contention Array(Tuple(String, String, UInt8, Int32, UInt64, UInt64)) DEFAULT [('R', 'R석', 1, 0, 20, 5)],
+  fraud Tuple(Nullable(UInt32), Nullable(UInt32), Nullable(UInt32), Nullable(UInt32), Nullable(UInt32), Nullable(UInt32)) DEFAULT tuple(NULL, NULL, NULL, NULL, NULL, NULL),
+  diffs Tuple(Nullable(Int64), Nullable(Int64), Nullable(Float64), Nullable(Int64)) DEFAULT tuple(0, -1500, 0.02, NULL),
+  bot Array(Tuple(String, UInt64, UInt8)) DEFAULT [('SESSION', 100, 1), ('POST_LABEL_BOT', 3, 1)],
+  quality_warnings Array(Tuple(String, String)) DEFAULT [('bot_link', '이어지지 않은 구매 세션 3 / 100')]
 ) ENGINE = MergeTree ORDER BY event_id`;
 
 async function runLog(eventId: string, stage: string, kind: string, result: string, finishedMs: number): Promise<void> {
@@ -199,7 +207,7 @@ describe('OPS-250-C ⑩ 실제 ClickHouse·흉내 S3 리포트', () => {
     const { decisionChecks, ...body } = JSON.parse(one.payload);
     // 결정 기록이 없으니 확인 줄은 없다(빈 배열이든 빠짐이든)
     expect(decisionChecks ?? []).toEqual([]);
-    expect(body).toEqual({
+    expect(body).toMatchObject({
       eventId: E,
       stage: 'R1',
       generatedAt: new Date(NOW - HOUR - 120_000).toISOString(),
@@ -212,8 +220,15 @@ describe('OPS-250-C ⑩ 실제 ClickHouse·흉내 S3 리포트', () => {
         { rule: 'admission_to_purchase_rate', verdict: 'DEFERRED', deferReason: 'QUALITY_FAILED' },
         { rule: 'first_hold_success_rate', verdict: 'NOT_TRIGGERED' },
       ],
-      quality: { coverageOk: true },
+      quality: { coverageOk: true, realtimeDiffSeats: 0, realtimeDiffSalesWon: -1500, realtimeDiffFunnelRatio: 0.02, notes: ['이어지지 않은 구매 세션 3 / 100'] },
     });
+    // F-04-25: 실제 ClickHouse가 준 튜플과 NULL에서 절을 읽는다. 셀 수 없는 단계에는 수가 없고, 정산서와 견주지 않았으면 그 칸이 없다
+    expect(body.quality).not.toHaveProperty('settlementDiffWon');
+    expect(body.stageFlow).toEqual([{ kind: 'STAGE', line: 'ENTERED', count: 200, isCounted: true }, { kind: 'STAGE', line: 'ADMITTED', isCounted: false }]);
+    expect(body.minuteFlow).toEqual([{ minute: 0, entries: 200, admissions: 90, approvals: 40, isChallengeHidden: true }]);
+    expect(body.salesCurve).toEqual([{ tier: 'R', tierName: 'R석', seats: 40, points: [{ minute: 1, soldSeats: 10 }, { minute: 3, soldSeats: 30 }] }]);
+    expect(body.seatContention).toEqual([{ tier: 'R', tierName: 'R석', minuteFrom: 0, attempts: 20, conflicts: 5 }]);
+    expect(body).not.toHaveProperty('fraudActions');
     // FR-1: 차원이 있는 줄(grade=VIP)은 옮기지 않는다(analytics §10.3 'observed는 차원이 빈 같은 이름 지표의 값', F-04-21 계획 §4.2). 위 R1 toEqual도 dim 빈 두 줄만 본다
     const r0 = JSON.parse((await api('/R0')).payload);
     expect(r0.metrics).toHaveLength(2);

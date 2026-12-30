@@ -4,6 +4,7 @@ export { GetBotReview, type GetBotReviewInput } from './application/get-review.j
 export { ListBotReviewSamples, type ListSamplesInput } from './application/list-samples.js';
 export { RecordBotReviewJudgement, type RecordJudgementInput } from './application/record-judgement.js';
 export { AssignBotReviewSamples, type AssignBotReviewInput, type AssignBotReviewResult } from './application/assign-samples.js';
+export { ReportMissedBots, type MissedBotEstimate } from './adapters/report-missed-bots.js';
 export { MemoryBotReviewStore } from './adapters/memory-bot-review-store.js';
 export { DrizzleBotReviewStore } from './adapters/db/drizzle-bot-review-store.js';
 export { ClickHouseBotReviewSource } from './adapters/clickhouse-bot-review-source.js';

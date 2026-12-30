@@ -33,4 +33,9 @@ export interface DecisionRecordInput {
   revertCondition?: string;
   /** ADR·POL 번호나 설정 변경 ID */
   ref?: string;
+  /**
+     * 파트너에게 보일 글(kind PARTNER_RECOMMENDATION만, 비우면 파트너에게 보이지 않는다, ADR-0705)
+     * @maxLength 500
+     */
+  partnerNote?: string;
 }

@@ -20,6 +20,7 @@
     "security-audit:scan": "node --import @peaket/platform/telemetry/register dist/jobs/security-log-scan.js",
     "alert-hygiene:report": "node --import @peaket/platform/telemetry/register dist/jobs/alert-hygiene-report.js",
     "fraud-summary:export": "node --import @peaket/platform/telemetry/register dist/jobs/fraud-summary-export.js",
+    "ops-record:export": "node --import @peaket/platform/telemetry/register dist/jobs/ops-record-export.js",
     "ci-signal:scan": "node --import @peaket/platform/telemetry/register dist/jobs/ci-signal-scan.js",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.mjs",

@@ -246,6 +246,7 @@ export type ProblemType =
   | 'image-spec-invalid'
   | 'image-too-large'
   | 'image-type-unsupported'
+  | 'incident-already-declared'
   | 'incident-duty-invalid'
   | 'inquiry-body-invalid'
   | 'inquiry-closed'
@@ -906,6 +907,7 @@ export const PROBLEM_TYPES = {
   'image-spec-invalid': { status: 422, title: "이미지 기준에 맞지 않습니다" },
   'image-too-large': { status: 413, title: "한 장에 10MB까지 올릴 수 있습니다" },
   'image-type-unsupported': { status: 415, title: "JPEG, PNG, WebP 이미지만 올릴 수 있습니다" },
+  'incident-already-declared': { status: 409, title: "이미 선언한 인시던트입니다" },
   'incident-duty-invalid': { status: 422, title: "이 사고의 의무가 아닙니다" },
   'inquiry-body-invalid': { status: 422, title: "문의 내용은 10자 이상 2,000자까지 쓸 수 있습니다" },
   'inquiry-closed': { status: 409, title: "닫힌 문의입니다" },
@@ -1216,7 +1218,7 @@ export const PROBLEM_TYPES = {
   'sale-setting-locked': { status: 409, title: "지금은 바꿀 수 없는 항목입니다" },
   'sale-stop-unavailable': { status: 503, title: "판매를 멈추지 못해 확정하지 않았습니다" },
   'sale-suspension-conflict': { status: 409, title: "판매 승인 상태와 맞지 않습니다" },
-  'sales-report-not-ready': { status: 404, title: "판매 요약이 아직 없습니다" },
+  'sales-report-not-ready': { status: 404, title: "공연 결과가 아직 없습니다" },
   'scale-change-closed': { status: 409, title: "규모를 바꿀 수 있는 시각이 지났습니다" },
   'scale-change-not-approved': { status: 422, title: "판매 승인된 공연만 규모를 올릴 수 있습니다" },
   'scale-change-not-up': { status: 422, title: "지금보다 큰 규모로만 올릴 수 있습니다" },

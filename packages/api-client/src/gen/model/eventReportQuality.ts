@@ -11,11 +11,16 @@
  */
 
 export type EventReportQuality = {
+  /** 판정을 막지는 않는 품질 경고(봇 판정과 이어지지 않은 세션 수 등) */
+  notes?: string[];
   coverageOk?: boolean;
   /** 다시 채울 수 없어 빠진 채 마감한 구간(토픽·파티션·위치만, ADR-0576). 없으면 빠진 구간이 없다 */
   coverageDetail?: string;
+  /** 실시간 표 − 확정 집계(석). 견주지 못했으면 칸이 없다. 아래 셋도 같다 */
   realtimeDiffSeats?: number;
   realtimeDiffSalesWon?: number;
+  /** 구매 단계 가운데 가장 크게 어긋난 비율. 오픈 7일 뒤 얼린 다음에는 견주지 않는다 */
   realtimeDiffFunnelRatio?: number;
+  /** 정산서와 다른 금액의 합(원, R3만) */
   settlementDiffWon?: number;
 };

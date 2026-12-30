@@ -9,14 +9,25 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { EventReportAppeals } from './eventReportAppeals';
+import type { EventReportBotReview } from './eventReportBotReview';
+import type { EventReportContention } from './eventReportContention';
 import type { EventReportDecisionChecksItem } from './eventReportDecisionChecksItem';
+import type { EventReportFraudActions } from './eventReportFraudActions';
 import type { EventReportMetricsItem } from './eventReportMetricsItem';
+import type { EventReportMinute } from './eventReportMinute';
+import type { EventReportProvider } from './eventReportProvider';
 import type { EventReportQuality } from './eventReportQuality';
+import type { EventReportRefund } from './eventReportRefund';
 import type { EventReportRuleChecksItem } from './eventReportRuleChecksItem';
+import type { EventReportShare } from './eventReportShare';
+import type { EventReportStageLine } from './eventReportStageLine';
+import type { EventReportTierCurve } from './eventReportTierCurve';
+import type { OpsTimelineEntry } from './opsTimelineEntry';
 import type { ReportStage } from './reportStage';
 
 /**
- * 공연 리포트(지표 뷰와 회차 요약·규칙 판정만 읽어 만든다, ADR-0052). 가명 값·개인 단위 행 없음
+ * 공연 리포트(지표 뷰와 회차 요약·규칙 판정만 읽어 만든다, ADR-0052). 가명 값·개인 단위 행 없음. 절마다의 뜻은 docs/features/analytics.md §8.2다. 그 절을 만들기 전에 저장한 판에는 칸이 없다(ADR-0703)
  */
 export interface EventReport {
   eventId?: string;
@@ -24,6 +35,28 @@ export interface EventReport {
   generatedAt?: string;
   metrics?: EventReportMetricsItem[];
   ruleChecks?: EventReportRuleChecksItem[];
+  /** 단계별로 남은 수와 걸러낸 수(열두 줄, A-T28) */
+  stageFlow?: EventReportStageLine[];
+  /** 판매 시작 기준 분마다의 흐름. 줄의 합은 회차 전체와 같다 */
+  minuteFlow?: EventReportMinute[];
+  /** 등급별 누적 판매(오픈 60분까지) */
+  salesCurve?: EventReportTierCurve[];
+  /** 등급 × 오픈 뒤 10분 칸의 좌석 잡기 시도와 경합 패배. minuteFrom 60은 60분 뒤 전부 */
+  seatContention?: EventReportContention[];
+  /** 자동 배정 결과마다의 수. 자동 배정을 쓰지 않은 회차는 비어 있다 */
+  autoAssignments?: EventReportShare[];
+  /** 결제 실패 범주마다의 수 */
+  paymentFailures?: EventReportShare[];
+  paymentProviders?: EventReportProvider[];
+  refunds?: EventReportRefund[];
+  botReview?: EventReportBotReview;
+  /** 추가 검증 이의. 회차를 아는 이의만 센다 */
+  appeals?: EventReportAppeals;
+  /** 부정 예매 사후 조치 집계. 집계가 없으면 칸이 없다(ADR-0171) */
+  fraudActions?: EventReportFraudActions;
+  /** 운영 명령과 경보의 시간순 기록(200줄 [가정]까지). 회차에 걸지 않은 명령과 경보도 그 시간대 것이면 든다 */
+  timeline?: OpsTimelineEntry[];
+  timelineTruncated?: boolean;
   quality?: EventReportQuality;
   decisionChecks?: EventReportDecisionChecksItem[];
 }

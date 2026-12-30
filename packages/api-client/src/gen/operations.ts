@@ -122,6 +122,7 @@ export type OperationId =
   | 'createOpsFraudCaseIpReveal'
   | 'createOpsGoNoGoJudgement'
   | 'createOpsHomeLayoutBannerImage'
+  | 'createOpsIncident'
   | 'createOpsNoticeTemplate'
   | 'createOpsNoticeTemplateApproval'
   | 'createOpsNotificationCsCaseRetry'
@@ -351,6 +352,7 @@ export type OperationId =
   | 'getOpsFraudCaseReplayExport'
   | 'getOpsFraudCluster'
   | 'getOpsHomeLayout'
+  | 'getOpsIncidentPostmortem'
   | 'getOpsLive'
   | 'getOpsNotificationTemplate'
   | 'getOpsOrderTrail'
@@ -379,6 +381,7 @@ export type OperationId =
   | 'getPartnerEventGateStatus'
   | 'getPartnerEventLiveSnapshot'
   | 'getPartnerEventReport'
+  | 'getPartnerEventSalesPace'
   | 'getPartnerEventSettlements'
   | 'getPartnerMerchOrderDelivery'
   | 'getPartnerNotificationUnreadCount'
@@ -449,6 +452,7 @@ export type OperationId =
   | 'listOpsFraudCaseAppeals'
   | 'listOpsFraudCases'
   | 'listOpsFraudClusters'
+  | 'listOpsIncidents'
   | 'listOpsNoticeTemplates'
   | 'listOpsNotificationDeliveries'
   | 'listOpsNotificationTemplates'
@@ -521,6 +525,7 @@ export type OperationId =
   | 'putPartnerPayoutAccount'
   | 'putPartnerProductImage'
   | 'putPartnerProductionSeatmap'
+  | 'putPartnerRecommendationResponse'
   | 'putPartnerSalePolicy'
   | 'putProductionWish'
   | 'putScannerBoxOffice'
@@ -668,6 +673,7 @@ export const OPERATIONS = {
   createOpsFraudCaseIpReveal: {operationId: "createOpsFraudCaseIpReveal",method: "POST",path: "/v1/ops/fraud-cases/{caseId}/ip-reveals",host: "ops-api",kind: "write",cookie: true},
   createOpsGoNoGoJudgement: {operationId: "createOpsGoNoGoJudgement",method: "POST",path: "/v1/ops/events/{eventId}/go-no-go-judgements",host: "ops-api",kind: "write",cookie: true},
   createOpsHomeLayoutBannerImage: {operationId: "createOpsHomeLayoutBannerImage",method: "POST",path: "/v1/ops/home-layout/banner-images",host: "ops-api",kind: "upload",cookie: true},
+  createOpsIncident: {operationId: "createOpsIncident",method: "POST",path: "/v1/ops/incidents",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsNoticeTemplate: {operationId: "createOpsNoticeTemplate",method: "POST",path: "/v1/ops/notice-templates",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsNoticeTemplateApproval: {operationId: "createOpsNoticeTemplateApproval",method: "POST",path: "/v1/ops/notice-templates/{templateId}/approvals",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   createOpsNotificationCsCaseRetry: {operationId: "createOpsNotificationCsCaseRetry",method: "POST",path: "/v1/ops/notification-deliveries/{deliveryId}/cs-case-retries",host: "ops-api",kind: "write",cookie: true},
@@ -897,6 +903,7 @@ export const OPERATIONS = {
   getOpsFraudCaseReplayExport: {operationId: "getOpsFraudCaseReplayExport",method: "GET",path: "/v1/ops/fraud-cases/{caseId}/replay-export",host: "ops-api",kind: "read",cookie: true,query: ["fromMs","toMs"]},
   getOpsFraudCluster: {operationId: "getOpsFraudCluster",method: "GET",path: "/v1/ops/fraud-clusters/{clusterId}",host: "ops-api",kind: "read",cookie: true},
   getOpsHomeLayout: {operationId: "getOpsHomeLayout",method: "GET",path: "/v1/ops/home-layout",host: "ops-api",kind: "read",cookie: true},
+  getOpsIncidentPostmortem: {operationId: "getOpsIncidentPostmortem",method: "GET",path: "/v1/ops/incidents/{incidentId}/postmortem",host: "ops-api",kind: "read",cookie: true},
   getOpsLive: {operationId: "getOpsLive",method: "GET",path: "/v1/ops/live",host: "ops-api",kind: "read",cookie: true,sse: true,query: ["eventId","screen"]},
   getOpsNotificationTemplate: {operationId: "getOpsNotificationTemplate",method: "GET",path: "/v1/ops/notification-templates/{templateId}",host: "ops-api",kind: "read",cookie: true},
   getOpsOrderTrail: {operationId: "getOpsOrderTrail",method: "GET",path: "/v1/ops/order-trails/{orderRef}",host: "ops-api",kind: "read",cookie: true},
@@ -925,6 +932,7 @@ export const OPERATIONS = {
   getPartnerEventGateStatus: {operationId: "getPartnerEventGateStatus",method: "GET",path: "/v1/partner/events/{eventId}/gate-status",host: "partner-api",kind: "read",cookie: true},
   getPartnerEventLiveSnapshot: {operationId: "getPartnerEventLiveSnapshot",method: "GET",path: "/v1/partner/events/{eventId}/live-snapshot",host: "partner-api",kind: "read",cookie: true},
   getPartnerEventReport: {operationId: "getPartnerEventReport",method: "GET",path: "/v1/partner/events/{eventId}/report",host: "partner-api",kind: "read",cookie: true},
+  getPartnerEventSalesPace: {operationId: "getPartnerEventSalesPace",method: "GET",path: "/v1/partner/events/{eventId}/report-pace",host: "partner-api",kind: "read",cookie: true},
   getPartnerEventSettlements: {operationId: "getPartnerEventSettlements",method: "GET",path: "/v1/partner/events/{eventId}/settlements",host: "partner-api",kind: "read",cookie: true},
   getPartnerMerchOrderDelivery: {operationId: "getPartnerMerchOrderDelivery",method: "GET",path: "/v1/partner/merch-orders/{orderId}/delivery",host: "partner-api",kind: "read",cookie: true},
   getPartnerNotificationUnreadCount: {operationId: "getPartnerNotificationUnreadCount",method: "GET",path: "/v1/partner/notification-unread-count",host: "partner-api",kind: "read",cookie: true},
@@ -995,6 +1003,7 @@ export const OPERATIONS = {
   listOpsFraudCaseAppeals: {operationId: "listOpsFraudCaseAppeals",method: "GET",path: "/v1/ops/fraud-cases/{caseId}/appeals",host: "ops-api",kind: "read",cookie: true},
   listOpsFraudCases: {operationId: "listOpsFraudCases",method: "GET",path: "/v1/ops/fraud-cases",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit","status"]},
   listOpsFraudClusters: {operationId: "listOpsFraudClusters",method: "GET",path: "/v1/ops/fraud-clusters",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit","sort"]},
+  listOpsIncidents: {operationId: "listOpsIncidents",method: "GET",path: "/v1/ops/incidents",host: "ops-api",kind: "read",cookie: true,query: ["eventId"]},
   listOpsNoticeTemplates: {operationId: "listOpsNoticeTemplates",method: "GET",path: "/v1/ops/notice-templates",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","status"]},
   listOpsNotificationDeliveries: {operationId: "listOpsNotificationDeliveries",method: "GET",path: "/v1/ops/notification-deliveries",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","status"]},
   listOpsNotificationTemplates: {operationId: "listOpsNotificationTemplates",method: "GET",path: "/v1/ops/notification-templates",host: "ops-api",kind: "read",cookie: true,query: ["cursor","kind","limit","locale","status"]},
@@ -1067,6 +1076,7 @@ export const OPERATIONS = {
   putPartnerPayoutAccount: {operationId: "putPartnerPayoutAccount",method: "PUT",path: "/v1/partner/payout-account",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   putPartnerProductImage: {operationId: "putPartnerProductImage",method: "PUT",path: "/v1/partner/products/{productId}/image",host: "partner-api",kind: "upload",cookie: true,ifMatch: true},
   putPartnerProductionSeatmap: {operationId: "putPartnerProductionSeatmap",method: "PUT",path: "/v1/partner/productions/{productionId}/seatmap",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
+  putPartnerRecommendationResponse: {operationId: "putPartnerRecommendationResponse",method: "PUT",path: "/v1/partner/events/{eventId}/recommendations/{recommendationId}",host: "partner-api",kind: "write",cookie: true},
   putPartnerSalePolicy: {operationId: "putPartnerSalePolicy",method: "PUT",path: "/v1/partner/productions/{productionId}/sale-policy",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   putProductionWish: {operationId: "putProductionWish",method: "PUT",path: "/v1/productions/{productionId}/wish",host: "api",kind: "write",cookie: true},
   putScannerBoxOffice: {operationId: "putScannerBoxOffice",method: "PUT",path: "/v1/scanner/box-offices/{eventId}",host: "scanner-api",kind: "write",cookie: false},

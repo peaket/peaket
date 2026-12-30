@@ -44,6 +44,8 @@ export interface DecisionStore {
   list(query: DecisionListQuery): Promise<readonly DecisionRecord[]>;
   /** excludeEventId가 아닌 회차에서 beforeMs 전에 만든 확인 대기 결정, 결정 시각이 늦은 차례로 limit건 */
   awaitingBefore(beforeMs: number, excludeEventId: string, limit: number): Promise<readonly DecisionRecord[]>;
+  /** 파트너에게 보일 글이 있고 철회하지 않은 권고, 최신순 */
+  partnerVisible(eventId: string): Promise<readonly DecisionRecord[]>;
   /** 같은 회차·계기 단계의 철회되지 않은 결정, 규칙마다 가장 늦은 것 */
   latestPerRule(eventId: string, stage: DecisionStage): Promise<readonly DecisionRecord[]>;
 }

@@ -1,11 +1,11 @@
-// gold.partner_sales_gold(파트너 판매 요약) 읽기 어댑터.
+// gold.partner_sales_gold(파트너 공연 결과) 읽기 어댑터.
 // 정본: data/models/metrics/partner_sales_gold.sql, docs/features/analytics.md §8.4·§11, docs/streaming.md §4.3 '읽기 상한'.
 // - SQL은 고정 문장이고 회차 ID만 매개변수(param_event_id)로 넘긴다. 사용자가 SQL·열 이름을 넘기지 못한다.
 // - 읽기 사용자는 deploy/workloads/ops-svc/values.yaml의 analytics ClickHouse 값을 따른다(기본 an_ops_reader).
 // - 64비트 정수·시각은 FORMAT JSON에서 글자로 오므로 숫자로 바꾼다. 배열 원소(tuple)도 같은 규칙이다.
 // - 읽지 못하면 PartnerGoldFailure다(받는 층이 503 dependency-unavailable + Retry-After 60으로 답한다).
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
-import type { PartnerSalesCurveCell, PartnerSalesGoldRow, PartnerSalesTier } from '../domain/partner-reports.js';
+import type { PartnerPacePoint, PartnerSalesCurveCell, PartnerSalesGoldRow, PartnerSalesTier, PartnerStage, PartnerTierPace } from '../domain/partner-reports.js';
 import { PartnerGoldFailure, type PartnerSalesGoldSource } from '../domain/ports.js';
 
 /** ops-svc 분석 ClickHouse 읽기 사용자(docs/features/analytics.md §11). 비밀은 Secret에서 온다 */
@@ -27,11 +27,11 @@ const SQL = {
   report: `SELECT event_id,
        toUInt64(sold_seats) AS sold_seats,
        if(isNull(sold_out_at), NULL, toUnixTimestamp64Milli(assumeNotNull(sold_out_at))) AS sold_out_ms,
-       arrayMap(t -> (toString(t.1), toUInt64(t.2), toUInt64(t.3), toInt64(t.4), if(isNull(t.5), NULL, toUnixTimestamp64Milli(assumeNotNull(t.5)))), by_tier) AS by_tier,
+       arrayMap(t -> (toString(t.1), toUInt64(t.2), toUInt64(t.3), toInt64(t.4), if(isNull(t.5), NULL, toUnixTimestamp64Milli(assumeNotNull(t.5))), toString(t.6), toUInt64(t.7), toUInt32(t.8)), by_tier) AS by_tier,
        arrayMap(c -> (toString(c.1), toInt32(c.2), toInt32(c.3), toUInt64(c.4), toUInt8(c.5)), sales_curve) AS sales_curve,
        toUInt64(tupleElement(refunds, 1)) AS refund_count,
        toInt64(tupleElement(refunds, 2)) AS refund_amount,
-       recommendations
+       edition, toUnixTimestamp64Milli(closed_at) AS closed_ms, quality_ok, toUInt64(seat_count) AS seat_count, stages, tier_pace
 FROM gold.partner_sales_gold
 WHERE event_id = {event_id:String}
 LIMIT 1
@@ -47,6 +47,7 @@ const nullableNum = (v: unknown): number | null => {
 };
 const rowsOf = (v: unknown): Record<string, unknown>[] =>
   Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null) : [];
+const tuplesOf = (v: unknown): unknown[][] => (Array.isArray(v) ? v.filter((x): x is unknown[] => Array.isArray(x)) : []);
 const tupleOf = (v: unknown): unknown[] | null => (Array.isArray(v) ? v : null);
 
 function tiersOf(v: unknown): PartnerSalesTier[] {
@@ -59,10 +60,21 @@ function tiersOf(v: unknown): PartnerSalesTier[] {
     const refundedSeats = num(t[2]);
     const salesAmount = num(t[3]);
     if (!Number.isFinite(soldSeats) || !Number.isFinite(refundedSeats) || !Number.isFinite(salesAmount)) continue;
-    out.push({ tier: text(t[0]), soldSeats, refundedSeats, salesAmount, soldOutAtMs: nullableNum(t[4]) });
+    out.push({ tier: text(t[0]), soldSeats, refundedSeats, salesAmount, soldOutAtMs: nullableNum(t[4]), ...(text(t[5]) ? { tierName: text(t[5]) } : {}), seatCount: num(t[6]), rank: num(t[7]) });
   }
   return out;
 }
+
+/** (차례, 단계, 수). 셀 수 없는 단계는 수가 NULL이다 */
+function stagesOf(v: unknown): PartnerStage[] {
+  return tuplesOf(v).map(([, stage, count]) => {
+    const n = nullableNum(count);
+    return { stage: text(stage), ...(n !== null ? { count: n } : {}) };
+  });
+}
+
+const pointOf = ([minuteTo, soldSeats]: unknown[]): PartnerPacePoint => ({ minuteTo: num(minuteTo), soldSeats: num(soldSeats) });
+const paceOf = (v: unknown): PartnerTierPace[] => tuplesOf(v).map(([tier, points]) => ({ tier: text(tier), points: tuplesOf(points).map(pointOf) }));
 
 function curveOf(v: unknown): PartnerSalesCurveCell[] {
   if (!Array.isArray(v)) return [];
@@ -102,6 +114,8 @@ export class ClickHousePartnerGold implements PartnerSalesGoldSource {
     const refundCount = num(row.refund_count);
     const refundAmount = num(row.refund_amount);
     if (!Number.isFinite(refundCount) || !Number.isFinite(refundAmount)) throw new PartnerGoldFailure('partner_sales_gold.refunds 모양이 다르다');
+    const closedAtMs = num(row.closed_ms);
+    if (!Number.isFinite(closedAtMs)) throw new PartnerGoldFailure('partner_sales_gold.closed_at 모양이 다르다');
     return {
       eventId: text(row.event_id),
       soldSeats,
@@ -109,7 +123,12 @@ export class ClickHousePartnerGold implements PartnerSalesGoldSource {
       byTier: tiersOf(row.by_tier),
       salesCurve: curveOf(row.sales_curve),
       refunds: { count: refundCount, amount: refundAmount },
-      recommendations: Array.isArray(row.recommendations) ? row.recommendations.filter((x): x is string => typeof x === 'string') : [],
+      edition: text(row.edition) === 'FINAL' ? 'FINAL' : 'OPEN',
+      closedAtMs,
+      isQualityOk: num(row.quality_ok) === 1,
+      seatCount: num(row.seat_count),
+      stages: stagesOf(row.stages),
+      tierPace: paceOf(row.tier_pace),
     };
   }
 

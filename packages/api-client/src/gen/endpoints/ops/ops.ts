@@ -185,6 +185,7 @@ import type {
   ListOpsFanQueueEntriesParams,
   ListOpsFanTicketsParams,
   ListOpsFanTransfersParams,
+  ListOpsIncidentsParams,
   ListOpsNoticeTemplatesParams,
   ListOpsNotificationDeliveries200,
   ListOpsNotificationDeliveriesParams,
@@ -242,7 +243,9 @@ import type {
   OpsFanUnmaskingCreate,
   OpsGoNoGoJudgement,
   OpsGoNoGoJudgementRequest,
-  OpsKopisReportPage,
+  OpsIncident,
+  OpsIncidentCreate,
+  OpsIncidentList,
   OpsNotificationTemplate,
   OpsNotificationTemplateDetail,
   OpsOrderTrail,
@@ -9607,6 +9610,190 @@ export const getOpsEventReport = async (eventId: string,
     stage: ReportStage, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsEventReportResponseSuccess> => {
 
   return orvalFetch<getOpsEventReportResponseSuccess>(getGetOpsEventReportUrl(eventId,stage),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type listOpsIncidentsResponse200 = {
+  data: OpsIncidentList
+  status: 200
+}
+
+export type listOpsIncidentsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listOpsIncidentsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsIncidentsResponseSuccess = (listOpsIncidentsResponse200) & {
+  headers: Headers;
+};
+export type listOpsIncidentsResponseError = (listOpsIncidentsResponse401 | listOpsIncidentsResponse403) & {
+  headers: Headers;
+};
+
+export const getListOpsIncidentsUrl = (params?: ListOpsIncidentsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/ops/incidents?${stringifiedParams}` : `/v1/ops/incidents`
+}
+
+/**
+ * POL-022, C-T34, ADR-0704. 선언 기준에 든 운영 명령(입장 일시정지·판매 일시정지·비상 운영)을 실행했는데 선언하지 않았으면 TODO 줄로 나온다. eventId를 주면 그 회차의 줄과 회차 하나에 걸리지 않은 줄을 준다. 최근 30일 [가정]이다
+ * @summary 인시던트와 선언할 일(최신순)
+ */
+export const listOpsIncidents = async (params?: ListOpsIncidentsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsIncidentsResponseSuccess> => {
+
+  return orvalFetch<listOpsIncidentsResponseSuccess>(getListOpsIncidentsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createOpsIncidentResponse201 = {
+  data: OpsIncident
+  status: 201
+}
+
+export type createOpsIncidentResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsIncidentResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsIncidentResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsIncidentResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsIncidentResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsIncidentResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createOpsIncidentResponseSuccess = (createOpsIncidentResponse201) & {
+  headers: Headers;
+};
+export type createOpsIncidentResponseError = (createOpsIncidentResponse400 | createOpsIncidentResponse401 | createOpsIncidentResponse403 | createOpsIncidentResponse404 | createOpsIncidentResponse409 | createOpsIncidentResponse422) & {
+  headers: Headers;
+};
+
+export const getCreateOpsIncidentUrl = () => {
+
+
+
+
+  return `/v1/ops/incidents`
+}
+
+/**
+ * POL-022, C-T34, ADR-0704. commander만. 선언하면 증거 수집기로 가는 경보 IncidentDeclared를 보낸다. 탐지 경로는 첫 경보가 사람이 안 시각보다 앞이면 ALERT, 아니면 HUMAN이고, 밖에서 먼저 알렸다고 적으면 EXTERNAL이다
+ * @summary 인시던트 선언
+ */
+export const createOpsIncident = async (opsIncidentCreate?: OpsIncidentCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsIncidentResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsIncidentResponseSuccess>(getCreateOpsIncidentUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(opsIncidentCreate)
+  }
+);}
+
+
+export type getOpsIncidentPostmortemResponse200 = {
+  data: string
+  status: 200
+}
+
+export type getOpsIncidentPostmortemResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsIncidentPostmortemResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsIncidentPostmortemResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsIncidentPostmortemResponseSuccess = (getOpsIncidentPostmortemResponse200) & {
+  headers: Headers;
+};
+export type getOpsIncidentPostmortemResponseError = (getOpsIncidentPostmortemResponse401 | getOpsIncidentPostmortemResponse403 | getOpsIncidentPostmortemResponse404) & {
+  headers: Headers;
+};
+
+export const getGetOpsIncidentPostmortemUrl = (incidentId: string,) => {
+
+
+
+
+  return `/v1/ops/incidents/${encodeURIComponent(String(incidentId))}/postmortem`
+}
+
+/**
+ * POL-022, C-T34, ADR-0078 결정 4, ADR-0704. 읽을 때마다 명령과 경보에서 새로 채운다. 첫 경보 시각, 탐지 경로, 쓴 명령, 시간순 기록은 채워져 있고 원인·영향·후속 조치 칸은 지휘관이 쓴다. 저장하지 않는다
+ * @summary 포스트모템 초안(Markdown)
+ */
+export const getOpsIncidentPostmortem = async (incidentId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsIncidentPostmortemResponseSuccess> => {
+
+  return orvalFetch<getOpsIncidentPostmortemResponseSuccess>(getGetOpsIncidentPostmortemUrl(incidentId),
   {
     ...options,
     method: 'GET'
