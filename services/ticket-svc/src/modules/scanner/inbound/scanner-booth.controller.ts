@@ -13,6 +13,7 @@ import { ScannerPlacementMissing } from '../domain/scanner-shift.js';
 const BoothBody = z.object({ boothCode: z.string() }).strict();
 const BoothResult = z.object({ ticketId: z.string(), seatLabel: z.string(), allowUntil: z.string() });
 const GateStatusResult = z.object({
+  selfDeviceId: z.string(),
   devices: z.array(z.object({ deviceId: z.string(), name: z.string(), placement: z.object({ gateZone: z.string(), mode: z.enum(['IN', 'OUT']), version: z.number().optional() }).optional(), ready: z.boolean(), packageSeq: z.number().optional(), lastSyncAt: z.string().optional(), pendingUploads: z.number(), staffLoggedIn: z.boolean().optional() })),
   ticketsByZone: z.record(z.string(), z.number()),
   entriesByZone: z.record(z.string(), z.number()),
@@ -73,11 +74,12 @@ export class ScannerBoothController {
   @ContractRouteSchema({ responses: { 200: GateStatusResult } })
   @Roles(['gate_lead'])
   @ScannerAuth()
-  async devices(@Param('eventId') eventId: string, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply): Promise<GateStatusView> {
+  async devices(@Param('eventId') eventId: string, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply): Promise<GateStatusView & { selfDeviceId: string }> {
     void reply.header('cache-control', 'no-store');
     try {
       if (me.eventId !== undefined && me.eventId !== eventId) throw new ScannerGateForbidden();
-      return await this.booth.gateStatus({ eventId, deviceId: me.deviceId ?? '' });
+      const selfDeviceId = me.deviceId ?? '';
+      return { selfDeviceId, ...(await this.booth.gateStatus({ eventId, deviceId: selfDeviceId })) };
     } catch (e) {
       reject(e);
     }

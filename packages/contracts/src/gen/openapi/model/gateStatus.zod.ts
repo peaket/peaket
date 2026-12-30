@@ -15,6 +15,7 @@ export const gateStatusDevicesItemPlacementVersionMin = 0;
 
 
 export const GateStatus = zod.object({
+  "selfDeviceId": zod.uuid().optional().describe('요청한 스캐너의 기기 ID. 스캐너 경로(SCR-052)만 싣는다. 배치가 없어 근무 준비를 받지 못한 책임자가 목록에서 자기 기기를 찾는다(ADR-0687)'),
   "ticketsByZone": zod.record(zod.string(), zod.int()).optional().describe('게이트 구역별 입장할 수 있는 티켓 수(취소 접수·환불·무효 제외). 구역이 비어 있는 티켓은 빼고, 기기 배치가 고를 구역 목록으로도 쓴다. 파트너·관제·현장 책임자 현황이 모두 싣는다(ADR-0536)'),
   "devices": zod.array(zod.object({
   "deviceId": zod.string().optional(),

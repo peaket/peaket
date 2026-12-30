@@ -100,6 +100,8 @@ export interface GateStatusDeviceView {
   staffLoggedIn?: boolean;
 }
 export interface GateStatusView {
+  /** 요청한 이 스캐너. 옛 서버의 답에는 없다 */
+  selfDeviceId?: string;
   devices: GateStatusDeviceView[];
   /** 게이트 구역마다 입장할 수 있는 티켓 수. 옛 서버의 답에는 없다 */
   ticketsByZone?: Record<string, number>;

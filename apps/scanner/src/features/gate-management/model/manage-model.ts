@@ -167,7 +167,9 @@ export class ManageController {
     this.#placementVersions = new Map(status.devices.map((d) => [d.deviceId, d.placement?.version]));
     let flags: GateFlagView[] = [];
     let overrides: OverridePassView[] = [];
-    const isUnplaced = !status.devices.some((d) => d.deviceId === this.#d.deviceId && d.placement);
+    // 배치가 없으면 근무 준비를 받지 못해 앱이 자기 기기 ID를 모른다. 서버가 알려 준 것을 먼저 쓴다
+    const selfDeviceId = status.selfDeviceId ?? this.#d.deviceId;
+    const isUnplaced = !status.devices.some((d) => d.deviceId === selfDeviceId && d.placement);
     if (this.#d.role === 'gate_lead' && !isUnplaced) {
       try {
         [flags, { items: overrides }] = await Promise.all([this.#d.api.flags(this.#d.eventId), this.#d.api.overridePasses(this.#d.eventId)]);
@@ -181,7 +183,7 @@ export class ManageController {
     return {
       tabs,
       state: 'ready',
-      devices: devicesViewOf({ devices: status.devices, selfDeviceId: this.#d.deviceId }),
+      devices: devicesViewOf({ devices: status.devices, selfDeviceId }),
       flags: flagsViewOf(flags),
       overrides: overridesViewOf(overrides),
       isUnplaced,

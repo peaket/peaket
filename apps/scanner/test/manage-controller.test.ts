@@ -11,6 +11,7 @@ import { test } from 'node:test';
 type Tab = 'devices' | 'flags' | 'booth' | 'mine';
 interface GateStatusView {
   devices: { deviceId: string; name: string; placement?: { gateZone: string; mode: 'IN' | 'OUT' }; ready: boolean; packageSeq?: number; lastSyncAt?: string; pendingUploads: number; staffLoggedIn?: boolean }[];
+  selfDeviceId?: string;
   ticketsByZone?: Record<string, number>;
   entriesByZone: Record<string, number>;
   rejectsByReason: Record<string, number>;
@@ -185,11 +186,13 @@ test('SCR-052 403(일반 스태프가 책임자 경로를 부른 경우)은 forb
 });
 
 test('O-T58 ⑥ 배치가 없는 책임자 기기는 기기 목록과 고를 구역을 받고, 구역마다 나눠 주는 이상 표시·내 예외 통과는 부르지 않는다', async () => {
-  const unplaced = status({ devices: [{ deviceId: 'dev-2', name: '서문-01', placement: { gateZone: '서문', mode: 'IN' }, ready: true, pendingUploads: 0 }, { deviceId: DEVICE, name: '책임자-01', ready: false, pendingUploads: 0 }], ticketsByZone: { 서문: 3, 동문: 5 } });
+  const unplaced = status({ selfDeviceId: DEVICE, devices: [{ deviceId: 'dev-2', name: '서문-01', placement: { gateZone: '서문', mode: 'IN' }, ready: true, pendingUploads: 0 }, { deviceId: DEVICE, name: '책임자-01', ready: false, pendingUploads: 0 }], ticketsByZone: { 서문: 3, 동문: 5 } });
   const { api, calls } = fakeApi({ devices: async () => unplaced });
-  const snap = await controller('gate_lead', api).load();
+  // 배치가 없으면 근무 준비를 받지 못해 앱은 자기 기기 ID를 모른 채 연다
+  const snap = await new (model().ManageController)({ api, eventId: EVENT, role: 'gate_lead', deviceId: '' }).load();
   assert.equal(snap.state, 'ready');
   assert.equal(snap.isUnplaced, true);
+  assert.deepEqual(snap.devices.filter((d) => d.self).map((d) => d.name), ['책임자-01']);
   assert.deepEqual(snap.zones, ['동문', '서문']);
   assert.deepEqual(snap.devices.map((d) => [d.name, d.placement]), [['서문-01', '서문 · 입장'], ['책임자-01', '배치 없음']]);
   assert.equal(calls.flags.length + calls.overrides.length, 0);

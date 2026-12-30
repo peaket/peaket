@@ -180,8 +180,10 @@ describe('SCR-052 기기 현황·내 예외 통과', () => {
   test('SCR-052 배치가 없는 책임자 기기도 기기 목록과 고를 구역을 받는다. 내 예외 통과는 409 no-placement다', async () => {
     const devices = await scannerGet(`/v1/scanner/events/${EVENT}/devices`, UNPLACED_SESSION, LEAD, key2);
     expect(devices.statusCode, devices.payload).toBe(200);
-    const status = JSON.parse(devices.payload) as { devices: { deviceId: string; placement?: unknown }[]; ticketsByZone: Record<string, number> };
+    const status = JSON.parse(devices.payload) as { selfDeviceId: string; devices: { deviceId: string; placement?: unknown }[]; ticketsByZone: Record<string, number> };
     expect(status.devices.find((d) => d.deviceId === DEVICE_UNPLACED)).toEqual({ deviceId: DEVICE_UNPLACED, name: '예비-01', ready: false, pendingUploads: 0 });
+    // 배치가 없으면 근무 준비를 받지 못해, 앱은 이 칸으로 자기 기기를 찾는다
+    expect(status.selfDeviceId).toBe(DEVICE_UNPLACED);
     expect(Object.keys(status.ticketsByZone)).toEqual(['동문']);
     const passes = await scannerGet(`/v1/scanner/events/${EVENT}/override-passes`, UNPLACED_SESSION, LEAD, key2);
     expect(passes.statusCode).toBe(409);
