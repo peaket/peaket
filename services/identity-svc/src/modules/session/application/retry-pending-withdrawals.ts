@@ -10,11 +10,13 @@ import { ACCOUNT_ERASER, type AccountEraser, SESSION_STORE, type SessionStore } 
 import { STAFF_ASSIGNMENT_STORE, type StaffAssignmentStore } from '../domain/staff.js';
 import {
   WITHDRAWAL_NEXT_CHECK_MS,
+  WITHDRAWAL_NOTICE,
   WITHDRAWAL_PARTICIPANTS,
   WITHDRAWAL_RETRY_BATCH,
   WITHDRAWAL_RETRY_DEADLINE_MS,
   WITHDRAWAL_RETRY_ROUND_MS,
   WITHDRAWAL_SIGNALS,
+  type WithdrawalNotice,
   type WithdrawalParticipant,
   type WithdrawalSignals,
 } from '../domain/withdrawal.js';
@@ -38,6 +40,7 @@ export class RetryPendingWithdrawals {
     @Optional() @Inject(STAFF_ASSIGNMENT_STORE) private readonly staff?: StaffAssignmentStore,
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: PlatformLogger,
     @Optional() @Inject(WITHDRAWAL_SIGNALS) private readonly signals?: WithdrawalSignals,
+    @Optional() @Inject(WITHDRAWAL_NOTICE) private readonly notice?: WithdrawalNotice,
   ) {}
 
   /** 잡기가 실패하면 던진다(고리가 경고 로그를 남기고 다음 바퀴에서 다시 한다). 잡은 뒤의 실패는 계정마다 세고 던지지 않는다 */
@@ -48,7 +51,7 @@ export class RetryPendingWithdrawals {
     const roundEndsAt = now + WITHDRAWAL_RETRY_ROUND_MS;
     const report: RetryPendingWithdrawalsReport = { claimed: ids.length, withdrawn: 0, deferred: 0, failed: 0 };
     const participants = this.participants ?? [];
-    const deps: WithdrawalFinishDeps = { store: this.store, eraser: this.eraser, ...(this.staff ? { staff: this.staff } : {}), ...(this.logger ? { logger: this.logger } : {}) };
+    const deps: WithdrawalFinishDeps = { store: this.store, eraser: this.eraser, ...(this.staff ? { staff: this.staff } : {}), ...(this.notice ? { notice: this.notice } : {}), ...(this.signals ? { signals: this.signals } : {}), ...(this.logger ? { logger: this.logger } : {}) };
     for (const accountId of ids) {
       // 멈추거나 바퀴 마감에 닿으면 남은 계정은 부르지 않는다(어디에도 세지 않고, 다음 확인 시각이 지나면 다시 잡힌다)
       if (signal?.aborted || this.clock.now() >= roundEndsAt) break;

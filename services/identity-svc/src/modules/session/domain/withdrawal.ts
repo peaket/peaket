@@ -85,4 +85,12 @@ export interface WithdrawalSignals {
   pendingOldest(seconds: number): void;
   /** identity_withdrawal_ticket_quote_total{result}: 탈퇴 전 미사용 티켓 견적의 결과(ok 409로 안내, none 0장, error 견적 실패). 옛 대역을 깨지 않게 선택이다 */
   ticketQuote?(result: 'ok' | 'none' | 'error'): void;
+  /** withdrawal_notice_failed_total: 탈퇴는 끝났지만 완료를 알리지 못한 수 */
+  noticeFailed?(): void;
 }
+
+/** 탈퇴 완료를 그 사람의 이메일로 알리는 길(core-svc notify, docs/planning/03 §1.5 ⑧, ADR-0681). 못 넘기면 던진다 */
+export interface WithdrawalNotice {
+  withdrawn(i: { readonly accountId: string; readonly email: string }): Promise<void>;
+}
+export const WITHDRAWAL_NOTICE = Symbol('identity.WithdrawalNotice');

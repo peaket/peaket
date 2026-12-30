@@ -35,6 +35,7 @@ export { RedisNicknameCheckLimits } from './adapters/redis-nickname-check-limits
 export { PurgeIncompleteSignups } from './application/purge-incomplete-signups.js';
 export { ReconfirmAdConsents } from './application/reconfirm-ad-consents.js';
 export { MERGE_CHECK_BREAKER, mergeCheckersFromEnv } from './adapters/grpc-merge-checkers.js';
+export { GrpcWithdrawalNotice } from './adapters/grpc-withdrawal-notice.js';
 export { GrpcMergeNotice } from './adapters/grpc-merge-notice.js';
 export { MergeNoticeSignals } from './adapters/prom-merge-notice-signals.js';
 export type { MergeNoticeSender } from './domain/ports.js';

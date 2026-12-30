@@ -73,6 +73,7 @@ import {
   STAFF_ASSIGNMENT_STORE,
   type StaffAssignmentStore,
   GrpcMergeNotice,
+  GrpcWithdrawalNotice,
   MergeNoticeSignals,
 } from './modules/session/index.js';
 import {
@@ -201,7 +202,7 @@ const deviceApprovalLimits = cache ? new RedisDeviceApprovalLimits(cache) : unde
 const scannerDpopReplay = cache ? new RedisScannerDpopReplayStore(cache) : undefined;
 // 계정 병합의 세 서비스 확인(identity §2.1 '계정 병합의 첫 구현'). 주소가 없으면 로컬·CI만 대역, 운영·데모는 병합하지 않는다
 const merge = mergeCheckersFromEnv(process.env, loadPlatformConfig(process.env).grpcLbProfile, (dependency) => lateBreaker(dependency, MERGE_CHECK_BREAKER));
-// POL-034 흡수 계정 완료 통지(2026-11-28 소유자 결정): core-svc MergeNoticeService. 주소는 요청에만 있고 저장하지 않는다.
+// POL-034 흡수 계정 완료 통지(2026-11-28 소유자 결정): core-svc MergeNoticeService. identity는 주소를 저장하지 않는다(core-svc는 보낼 때까지 하루 안에만 암호로 둔다, ADR-0681).
 // 주소가 없으면 로컬·시험은 보내지 않는 대역이고, 실패는 merge_notice_failed 지표로만 남긴다.
 const mergeNoticeSignals = new MergeNoticeSignals();
 const coreGrpcUrl = process.env.PEAKET_CORE_GRPC_URL;
@@ -211,6 +212,8 @@ const mergeNotice = coreGrpcUrl
       return { send: (i: { mergeId: string; absorbedAccountId: string; absorbedEmail: string }) => client.send(i), failed: (reason: string) => mergeNoticeSignals.failed(reason) };
     })()
   : undefined;
+// 탈퇴 완료 통지(ADR-0681). 주소가 없으면 로컬·시험은 알리지 않는다
+const withdrawalNotice = coreGrpcUrl ? new GrpcWithdrawalNotice(coreGrpcUrl, loadPlatformConfig(process.env).grpcLbProfile) : undefined;
 // 탈퇴 참여자(identity §8 '탈퇴 참여자와 탈퇴 미룸의 첫 구현', ADR-0284, PRF-169): purchase-svc WithdrawalParticipantService. 병합 확인과 같은 purchase-svc 차단기다.
 // 주소가 없으면 local·ci만 '늘 DONE' 대역, 그 밖은 '늘 답하지 않음'(탈퇴가 늘 202)
 const withdrawal = withdrawalParticipantsFromEnv(process.env, loadPlatformConfig(process.env).grpcLbProfile, (dependency) => lateBreaker(dependency, MERGE_CHECK_BREAKER));
@@ -227,7 +230,7 @@ const service = await createService({
   ...(cache ? { tenantRateLimit: { redis: cache } } : {}),
   ...(adminPepper ? { adminAuthz } : {}),
   disabledFeatures: env === 'local' || env === 'ci' ? [] : disabledStaffMail({ admin: adminMailer !== null, staff: staffInviteMailer !== null }),
-  module: AppModule.register({ database, session: { signer, keys, deviceRefs: devices, signals, cookieDomain: process.env.PEAKET_COOKIE_DOMAIN || undefined, ...(cache ? { linkProposals: new RedisLinkProposals(cache, Date.now), mergeProposals: new RedisMergeProposals(cache, Date.now), nicknameCheckLimits: new RedisNicknameCheckLimits(cache) } : {}), mergeCheckers: merge.checkers, ...(mergeNotice ? { mergeNotice } : {}), withdrawalParticipants: withdrawal.participants, withdrawalSignals: signals, invRefs: invRefs.ring, ...(loginRisk ? { loginRisk } : {}), ...(contactRefRps ? { contactRefRps } : {}), ...(deviceAuthorizations ? { deviceAuthorizations } : {}), ...(deviceApprovalLimits ? { deviceApprovalLimits } : {}), ...(scannerDevices ? { scannerDevices, staffScanCounts: scannerDevices } : {}), ...(scannerDpopReplay ? { scannerDpopReplay } : {}), ...(coreEventOwners ? { coreEventOwners } : {}), ...(staffInviteMailer ? { staffInviteMailer } : {}), staffInvitationUrl, partnerStaff: Boolean(adminPepper) }, verification: { ...verification, boothSignals: { result: (r: 'started' | 'verified' | 'mismatch' | 'consent' | 'not_verified') => boothReverificationCounter.inc({ result: r }) } }, ...(adminPepper ? { admin: { config: adminAuth, lists: adminLists, pepper: adminPepper, breaches: adminBreaches, humanCheck: adminHumanCheck, signals: adminSignals, totpCipher: adminTotpCipher, signer: keys.has('admin') ? new JoseAdminTokenSigner(keys, tokenIssuerFromEnv(process.env)) : null, reauthVerifier: keys.has('admin') ? new JoseAdminReauthVerifier(keys, tokenIssuerFromEnv(process.env), systemClock) : null, relyingParties, cookieDomain: process.env.PEAKET_COOKIE_DOMAIN || undefined, mailer: adminMailer, consoleOrigins, ...(cache ? { counters: new RedisLoginCounters(cache), passkeyChallenges: new RedisPasskeyChallenges(cache) } : {}) } } : {}) }) });
+  module: AppModule.register({ database, session: { signer, keys, deviceRefs: devices, signals, cookieDomain: process.env.PEAKET_COOKIE_DOMAIN || undefined, ...(cache ? { linkProposals: new RedisLinkProposals(cache, Date.now), mergeProposals: new RedisMergeProposals(cache, Date.now), nicknameCheckLimits: new RedisNicknameCheckLimits(cache) } : {}), mergeCheckers: merge.checkers, ...(mergeNotice ? { mergeNotice } : {}), withdrawalParticipants: withdrawal.participants, withdrawalSignals: signals, ...(withdrawalNotice ? { withdrawalNotice } : {}), invRefs: invRefs.ring, ...(loginRisk ? { loginRisk } : {}), ...(contactRefRps ? { contactRefRps } : {}), ...(deviceAuthorizations ? { deviceAuthorizations } : {}), ...(deviceApprovalLimits ? { deviceApprovalLimits } : {}), ...(scannerDevices ? { scannerDevices, staffScanCounts: scannerDevices } : {}), ...(scannerDpopReplay ? { scannerDpopReplay } : {}), ...(coreEventOwners ? { coreEventOwners } : {}), ...(staffInviteMailer ? { staffInviteMailer } : {}), staffInvitationUrl, partnerStaff: Boolean(adminPepper) }, verification: { ...verification, boothSignals: { result: (r: 'started' | 'verified' | 'mismatch' | 'consent' | 'not_verified') => boothReverificationCounter.inc({ result: r }) } }, ...(adminPepper ? { admin: { config: adminAuth, lists: adminLists, pepper: adminPepper, breaches: adminBreaches, humanCheck: adminHumanCheck, signals: adminSignals, totpCipher: adminTotpCipher, signer: keys.has('admin') ? new JoseAdminTokenSigner(keys, tokenIssuerFromEnv(process.env)) : null, reauthVerifier: keys.has('admin') ? new JoseAdminReauthVerifier(keys, tokenIssuerFromEnv(process.env), systemClock) : null, relyingParties, cookieDomain: process.env.PEAKET_COOKIE_DOMAIN || undefined, mailer: adminMailer, consoleOrigins, ...(cache ? { counters: new RedisLoginCounters(cache), passkeyChallenges: new RedisPasskeyChallenges(cache) } : {}) } } : {}) }) });
 signals.register(service.metrics.registry);
 service.metrics.registry.registerMetric(boothReverificationCounter);
 mergeNoticeSignals.register(service.metrics.registry);

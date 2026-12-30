@@ -14,11 +14,13 @@ import { STAFF_ASSIGNMENT_STORE, type StaffAssignmentStore } from '../domain/sta
 import { WITHDRAWAL_REAUTH_ACT } from '../domain/session.js';
 import {
   WITHDRAWAL_NEXT_CHECK_MS,
+  WITHDRAWAL_NOTICE,
   WITHDRAWAL_PARTICIPANTS,
   WITHDRAWAL_QUOTE_DEADLINE_MS,
   WITHDRAWAL_REQUEST_DEADLINE_MS,
   WITHDRAWAL_SIGNALS,
   type UnusedTicketsQuote,
+  type WithdrawalNotice,
   type WithdrawalParticipant,
   type WithdrawalPath,
   type WithdrawalSignals,
@@ -42,15 +44,18 @@ export interface WithdrawResult {
 
 /**
  * 계정 트랜잭션 안의 탈퇴 끝내기(재인증 탈퇴와 만 14세 미만 정리 마무리가 함께 쓴다).
+ * 완료를 알릴 이메일을 돌려준다. 이 트랜잭션이 계정에서 지우므로 뒤에서는 읽을 수 없다.
  * pids가 있으면(본인확인한 계정) 마지막에 탈퇴 사건을 적는다. 본인확인 기록을 지우는 둘째 트랜잭션이 실패해도 사건은 늘 탈퇴 시각에 나간다(BOT-037)
  */
-export async function completeWithdrawal(tx: SessionTx, accountId: string, now: number, pids: readonly string[] = []): Promise<void> {
+export async function completeWithdrawal(tx: SessionTx, accountId: string, now: number, pids: readonly string[] = []): Promise<string | null> {
   await tx.lockAccount(accountId);
+  const email = (await tx.emailOf?.(accountId)) ?? null;
   // 만료와 상관없이 끝나지 않은 세션을 모두 잠그고 끝낸다: 만료 경계에서 갱신이 더 이른 시각으로 출발해 겹쳐도 세션이 남지 않는다(다시 보기 낮음)
   const open = await tx.unterminatedSessions(accountId);
   await tx.eraseAccount(accountId, now);
   await tx.terminateSessions(open, 'DELETE', now);
   if (pids.length > 0) await tx.recordWithdrawn({ accountId, pids, withdrawnAt: now });
+  return email;
 }
 
 /** 탈퇴 끝내기 뒤의 일(요청 경로와 다시 하기 고리가 함께 쓴다) */
@@ -58,14 +63,25 @@ export interface WithdrawalFinishDeps {
   store: SessionStore;
   eraser: AccountEraser;
   staff?: StaffAssignmentStore;
+  /** 탈퇴 완료 통지. 없으면(시험·주소 없는 로컬) 알리지 않는다 */
+  notice?: WithdrawalNotice;
+  signals?: Pick<WithdrawalSignals, 'noticeFailed'>;
   logger?: PlatformLogger;
 }
 
 /**
- * 계정이 이미 DELETED가 된 뒤의 정리: 스태프 배정·스캐너 세션 정리와 본인확인 기록 파기. 둘 다 실패해도 탈퇴는 끝난 것이다.
+ * 계정이 이미 DELETED가 된 뒤의 일: 완료 알리기, 스태프 배정·스캐너 세션 정리, 본인확인 기록 파기. 무엇이 실패해도 탈퇴는 끝난 것이다.
  * 계정은 이미 DELETED라 스캐너 세션 확인은 바로 false가 된다. 정리가 실패해도 계정 상태 확인이 안전을 지킨다
  */
-export async function afterWithdrawal(d: WithdrawalFinishDeps, accountId: string, now: number): Promise<void> {
+export async function afterWithdrawal(d: WithdrawalFinishDeps, accountId: string, email: string | null, now: number): Promise<void> {
+  if (d.notice && email) {
+    try {
+      await d.notice.withdrawn({ accountId, email });
+    } catch (err) {
+      d.signals?.noticeFailed?.();
+      d.logger?.warn({ err, accountId }, '탈퇴 완료를 알리지 못했다(탈퇴는 끝났다)');
+    }
+  }
   if (d.staff) {
     try {
       await d.staff.terminateByAccount({ accountId, reason: 'STAFF_REVOKED', nowMs: now });
@@ -94,11 +110,11 @@ export async function finishPendingWithdrawal(d: WithdrawalFinishDeps, accountId
     const status = await tx.accountStatusOf(accountId);
     if (status === 'DELETED') return 'ALREADY' as const;
     if (status !== 'WITHDRAWAL_PENDING') return 'NOT_PENDING' as const;
-    await completeWithdrawal(tx, accountId, now, pids);
-    return 'WITHDRAWN' as const;
+    return { email: await completeWithdrawal(tx, accountId, now, pids) };
   });
-  if (r === 'WITHDRAWN') await afterWithdrawal(d, accountId, now);
-  return r;
+  if (typeof r === 'string') return r;
+  await afterWithdrawal(d, accountId, r.email, now);
+  return 'WITHDRAWN';
 }
 
 /** 참여자 호출의 모은 결과: 모두 DONE, 하나라도 PENDING(실패 없음), 하나라도 실패 */
@@ -149,6 +165,7 @@ export class WithdrawAccount {
     /** 탈퇴 참여자(없거나 비면 참여자 없이 한 트랜잭션에서 바로 끝낸다: 참여자가 생기기 전의 시험) */
     @Optional() @Inject(WITHDRAWAL_PARTICIPANTS) private readonly participants?: readonly WithdrawalParticipant[],
     @Optional() @Inject(WITHDRAWAL_SIGNALS) private readonly signals?: WithdrawalSignals,
+    @Optional() @Inject(WITHDRAWAL_NOTICE) private readonly notice?: WithdrawalNotice,
   ) {}
 
   async run(i: WithdrawInput): Promise<WithdrawResult> {
@@ -192,16 +209,15 @@ export class WithdrawAccount {
       // 만 14세 미만 정리 중인 계정은 본인확인을 통과하지 못해 결제할 수 없으므로 참여자를 부르지 않고 바로 끝낸다(identity §8 '미룸 표시').
       // 참여자가 없으면(참여자가 생기기 전의 조립) 지금처럼 한 트랜잭션에서 끝낸다
       if (participants.length === 0 || (status === 'WITHDRAWAL_PENDING' && (await tx.closureReasonOf(accountId)) === 'UNDER_14')) {
-        await completeWithdrawal(tx, accountId, now, pids);
-        return 'WITHDRAWN' as const;
+        return { email: await completeWithdrawal(tx, accountId, now, pids) };
       }
       // 미룸 표시를 먼저 커밋한 뒤 트랜잭션 밖에서 참여자를 부른다: 되돌릴 수 없는 결제사 취소가 탈퇴 의사가 기록되기 전에 나가지 않게(ADR-0284 결정 2)
       await tx.markWithdrawalPending(accountId, now, now + WITHDRAWAL_NEXT_CHECK_MS);
       return 'MARKED' as const;
     });
-    const deps: WithdrawalFinishDeps = { store: this.store, eraser: this.eraser, ...(this.staff ? { staff: this.staff } : {}), ...(this.logger ? { logger: this.logger } : {}) };
-    if (step === 'WITHDRAWN') {
-      await afterWithdrawal(deps, accountId, now);
+    const deps: WithdrawalFinishDeps = { store: this.store, eraser: this.eraser, ...(this.staff ? { staff: this.staff } : {}), ...(this.notice ? { notice: this.notice } : {}), ...(this.signals ? { signals: this.signals } : {}), ...(this.logger ? { logger: this.logger } : {}) };
+    if (step !== 'MARKED') {
+      await afterWithdrawal(deps, accountId, step.email, now);
       return { outcome: 'WITHDRAWN' };
     }
     const verdict = await askParticipants(participants, accountId, { path: 'request', deadlineMs: WITHDRAWAL_REQUEST_DEADLINE_MS, pids, ...(this.signals ? { signals: this.signals } : {}), ...(this.logger ? { logger: this.logger } : {}) });

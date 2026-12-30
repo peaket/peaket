@@ -37,9 +37,12 @@ export class PromSessionSignals implements SessionSignals, WithdrawalSignals {
     registers: [],
   });
 
+  /** 탈퇴는 끝났지만 완료를 알리지 못한 수(ADR-0681) */
+  readonly #withdrawalNoticeFailed = new Counter({ name: 'withdrawal_notice_failed_total', help: '탈퇴 완료를 이메일로 알리도록 core-svc에 넘기지 못한 횟수. 탈퇴는 되돌리지 않는다', registers: [] });
+
   /** 서비스의 지표 모음(/metrics)에 단다 */
   register(registry: Registry): this {
-    const all: Array<Parameters<Registry['registerMetric']>[0]> = [this.#loginVerdict, this.#signup, this.#nickLimited, this.#created, this.#replayed, this.#deviceLimit, this.#reauth, this.#mismatch, this.#reverify, this.#refresh, this.#retry, this.#reuse, this.#mergeInvariant, this.#invRefMissing, this.#othersEnded, this.#scannerEnded, this.#withdrawalParticipant, this.#withdrawalOldest, this.#withdrawalTicketQuote];
+    const all: Array<Parameters<Registry['registerMetric']>[0]> = [this.#loginVerdict, this.#signup, this.#nickLimited, this.#created, this.#replayed, this.#deviceLimit, this.#reauth, this.#mismatch, this.#reverify, this.#refresh, this.#retry, this.#reuse, this.#mergeInvariant, this.#invRefMissing, this.#othersEnded, this.#scannerEnded, this.#withdrawalParticipant, this.#withdrawalOldest, this.#withdrawalTicketQuote, this.#withdrawalNoticeFailed];
     for (const m of all) registry.registerMetric(m);
     return this;
   }
@@ -50,6 +53,10 @@ export class PromSessionSignals implements SessionSignals, WithdrawalSignals {
 
   ticketQuote(result: 'ok' | 'none' | 'error'): void {
     this.#withdrawalTicketQuote.inc({ result });
+  }
+
+  noticeFailed(): void {
+    this.#withdrawalNoticeFailed.inc();
   }
 
   pendingOldest(seconds: number): void {

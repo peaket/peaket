@@ -19,7 +19,7 @@ import { IssueReauthToken } from './application/issue-reauth-token.js';
 import { RefreshSession } from './application/refresh-session.js';
 import { WithdrawAccount } from './application/withdraw-account.js';
 import { RetryPendingWithdrawals } from './application/retry-pending-withdrawals.js';
-import { WITHDRAWAL_PARTICIPANTS, WITHDRAWAL_SIGNALS, type WithdrawalParticipant, type WithdrawalSignals } from './domain/withdrawal.js';
+import { WITHDRAWAL_NOTICE, WITHDRAWAL_PARTICIPANTS, WITHDRAWAL_SIGNALS, type WithdrawalNotice, type WithdrawalParticipant, type WithdrawalSignals } from './domain/withdrawal.js';
 import { LOGIN_RISK, type LoginRisk, ACCOUNT_CLOSURE, DEVICE_REFS, type DeviceRefs, INV_REFS, type InvRefs, LINK_PROPOSALS, type LinkProposals, MERGE_CHECKERS, MERGE_NOTICE, MERGE_PROPOSALS, type MergeChecker, type MergeNoticeSender, type MergeProposals, PUBLIC_KEYS, type PublicKeys, REAUTH_VERIFIER, SESSION_SIGNALS, SESSION_STORE, type SessionSignals, TOKEN_SIGNER, type TokenSigner, noMergeNotice } from './domain/ports.js';
 import { AccountController, ProvidersController } from './inbound/account.controller.js';
 import { ListProviders } from './application/list-providers.js';
@@ -117,6 +117,8 @@ export interface SessionModuleOptions {
   withdrawalParticipants?: WithdrawalParticipant[];
   /** 탈퇴 미룸 지표. 없으면 내지 않는다(시험) */
   withdrawalSignals?: WithdrawalSignals;
+  /** 탈퇴 완료 통지(core-svc). 없으면 알리지 않는다 */
+  withdrawalNotice?: WithdrawalNotice;
   /** core-svc 회차 판매자·시각 조회(파트너 초대, ADR-0353). 없으면 초대 만들기·명단·해제·재발송이 503이다 */
   coreEventOwners?: CoreEventOwners;
   /** 파트너 스태프 명단의 스캔·예외 통과 건수(ticket-svc). 없으면 건수 없이 준다 */
@@ -219,6 +221,7 @@ export class SessionModule {
         WithdrawAccount,
         RetryPendingWithdrawals,
         { provide: WITHDRAWAL_PARTICIPANTS, useValue: o.withdrawalParticipants ?? [] },
+        ...(o.withdrawalNotice ? [{ provide: WITHDRAWAL_NOTICE, useValue: o.withdrawalNotice }] : []),
         ...(o.withdrawalSignals ? [{ provide: WITHDRAWAL_SIGNALS, useValue: o.withdrawalSignals }] : []),
         ListProviders,
         ListSessions,
