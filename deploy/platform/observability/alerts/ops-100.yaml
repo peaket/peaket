@@ -130,33 +130,58 @@ spec:
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#10-런북-목록-작성-중-runbooks-작성-예정
             dashboard_url: /d/peaket-observability-pipeline
             description: '갱신 예정 시각을 넘긴 채 남은 수명이 그때의 절반 아래다(남은 수명 1/3에 갱신하면 1/6) [가정]. 오프셋·인증서·교차 리전 백업은 오픈 30분 전 점검의 필수 항목이다.'
+    # 스캐너 동기화 지연과 중복 입장 급증은 여기 두지 않는다. ticket-svc가 회차와 기기를 적어 관제 경보로 바로 보낸다(offline-gate §6.6, ADR-0051).
     - name: ops-100-field
       interval: 30s
       rules:
-        - alert: scanner_sync_stale
-          # 입장 시간대에 마지막 동기화가 2분 [가정]을 넘은 스캐너
-          expr: time() - scanner_last_sync_timestamp_seconds > 120
-          for: 1m
-          labels:
-            severity: sev2
-            kind: field
-          annotations:
-            summary: 스캐너의 마지막 동기화가 2분을 넘었다
-            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/offline-gate.md
-            dashboard_url: /d/peaket-observability-pipeline
-            description: '입장 시간대에 마지막 동기화가 2분 [가정]을 넘었다. 양도·취소 뒤 옛 QR이 통하는 시간을 최대 1분으로 잡은 설계는 스캐너가 계속 동기화할 때만 성립한다(docs/features/offline-gate.md §5). 판정은 오프라인으로 계속한다.'
-        - alert: scanner_duplicate_entry_high
-          # 같은 회차의 중복 입장 이상 표시가 10분에 10건 [가정]을 넘으면 SEV3
-          expr: sum by (event_id) (increase(scanner_duplicate_entry_total[10m])) > 10
+        - alert: ticket_entry_close_unsynced
+          # core-svc에 알리지 못한 마감 행이 30분 [가정] 넘게 남음
+          expr: max by (service) (ticket_entry_close_unsynced_oldest_seconds) > 1800
           for: 0m
           labels:
             severity: sev3
-            kind: field
+            kind: hygiene
           annotations:
-            summary: 회차 {{ $labels.event_id }}의 중복 입장 이상 표시가 10분에 10건을 넘었다
+            summary: 입장 기록 마감을 30분 넘게 회차 정보에 알리지 못했다
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/offline-gate.md
             dashboard_url: /d/peaket-observability-pipeline
-            description: '같은 회차의 중복 입장 이상 표시가 10분에 10건 [가정]을 넘었다. 현장 대응은 현장 책임자가 하고 관제는 감시만 한다. 조사해 위조로 확인되면 불변식 위반으로 다룬다(RB-36, ADR-0051 결정 8).'
+            description: '마감을 core-svc에 알리지 못한 지 30분 [가정]을 넘었다. 그동안 보류한 취소의 환급이 늦어진다. 로그 entry-close.core-sync-failed의 상태 코드를 본다(docs/features/offline-gate.md §7.4).'
+        - alert: ticket_scanner_unreported_case_unsent
+          # CS 처리함에 보내지 못한 미보고 스캐너 건이 30분 [가정] 넘게 남음
+          expr: max by (service) (ticket_scanner_unreported_case_oldest_seconds) > 1800
+          for: 0m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 보고하지 않은 스캐너 건을 30분 넘게 CS 처리함에 보내지 못했다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/offline-gate.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: '기록을 올리지 않은 스캐너가 있는데 CS 처리함이 모른다. 로그 scanner-unreported.case-failed를 본다(docs/features/offline-gate.md §7.4).'
+        - alert: ticket_entry_close_ends_unknown
+          # 5분 창마다 줄곧 오르는 것이 1시간 [가정] 이어짐
+          expr: sum by (service) (increase(ticket_entry_close_skipped_total{reason="ends_unknown"}[5m])) > 0
+          for: 1h
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 회차 끝 시각을 몰라 한 시간째 입장 기록을 마감하지 못한다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/offline-gate.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: '마감 판단이 5분마다 줄곧 회차를 건너뛴다 [가정]. 그 회차의 보류 취소 환급이 공연 시작 뒤 50시간까지 밀린다. 로그 entry-close.ends-unknown의 회차 ID로 판매 설정을 확인한다(docs/features/offline-gate.md §7.4).'
+        - alert: ticket_device_key_notice_stale
+          # 가장 오래된 보내지 않은 알림 행이 5분 [가정] 넘음
+          expr: max by (service) (ticket_device_key_notice_oldest_seconds) > 300
+          for: 0m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 입장 키가 바뀌었다는 알림이 5분 넘게 밀렸다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/offline-gate.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: '본인이 바꾸지 않은 입장 키 교체를 계정 주인이 늦게 안다. core-svc 내부 입구와 PEAKET_INTERNAL_TOKEN을 확인한다(docs/features/offline-gate.md §10.1).'
     - name: ops-100-queue-budget
       interval: 30s
       rules:

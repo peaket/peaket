@@ -121,33 +121,41 @@ tests:
           - labels: 'ALERTS{alertname="clickhouse_backup_stale",alertstate="firing",kind="hygiene",severity="sev3"}'
             value: 1
 
-  # V-T52 ③ 스캐너 마지막 동기화 2분, 같은 회차 중복 입장 10분 10건.
-  - name: 'V-T52 ③ 현장 신호는 동기화 2분과 같은 회차 중복 10분 10건의 경계에서만 울린다'
+  # V-T52 ③ 입장 마감 알림·미보고 스캐너 건 30분, 회차 끝 시각 모름 1시간, 입장 키 알림 5분.
+  - name: 'V-T52 ③ 입장 마감과 입장 키 알림은 밀린 시간의 경계를 넘어야 울린다'
     interval: 15s
     input_series:
-      # s1은 시각 0에서 마지막 동기화: 2분이 지나면 낡는다. s2는 미래 시각이라 낡지 않는다
-      - series: 'scanner_last_sync_timestamp_seconds{scanner="s1"}'
-        values: '0x48'
-      - series: 'scanner_last_sync_timestamp_seconds{scanner="s2"}'
-        values: '600x48'
-      # 5분부터 11건/9건이 쌓인다(10분 창 안)
-      - series: 'scanner_duplicate_entry_total{event_id="E1"}'
-        values: '0x20 0+1x11 11x16'
-      - series: 'scanner_duplicate_entry_total{event_id="E2"}'
-        values: '0x20 0+1x9 9x18'
+      # 파드 b의 값이 파드 a보다 크다: 서비스마다 가장 오래된 값 하나로 울린다
+      - series: 'ticket_entry_close_unsynced_oldest_seconds{service="ticket-svc",pod="a"}'
+        values: '0x280'
+      - series: 'ticket_entry_close_unsynced_oldest_seconds{service="ticket-svc",pod="b"}'
+        values: '1800x40 1815x240'
+      - series: 'ticket_scanner_unreported_case_oldest_seconds{service="ticket-svc"}'
+        values: '1800x40 1815x240'
+      - series: 'ticket_device_key_notice_oldest_seconds{service="ticket-svc"}'
+        values: '300x40 315x240'
+      - series: 'ticket_entry_close_skipped_total{service="ticket-svc",reason="ends_unknown"}'
+        values: '0+1x280'
     promql_expr_test:
-      - expr: 'ALERTS{alertname="scanner_sync_stale",alertstate="firing"}'
-        eval_time: 1m
+      - expr: 'ALERTS{alertname=~"ticket_.*",alertstate="firing"}'
+        eval_time: 9m
         exp_samples: []
-      - expr: 'ALERTS{alertname="scanner_sync_stale",alertstate="firing"}'
-        eval_time: 4m
+      - expr: 'ALERTS{alertname=~"ticket_.*",alertstate="firing"}'
+        eval_time: 12m
         exp_samples:
-          - labels: 'ALERTS{alertname="scanner_sync_stale",alertstate="firing",kind="field",scanner="s1",severity="sev2"}'
+          - labels: 'ALERTS{alertname="ticket_entry_close_unsynced",alertstate="firing",kind="hygiene",service="ticket-svc",severity="sev3"}'
             value: 1
-      - expr: 'ALERTS{alertname="scanner_duplicate_entry_high",alertstate="firing"}'
-        eval_time: 11m
+          - labels: 'ALERTS{alertname="ticket_scanner_unreported_case_unsent",alertstate="firing",kind="hygiene",service="ticket-svc",severity="sev3"}'
+            value: 1
+          - labels: 'ALERTS{alertname="ticket_device_key_notice_stale",alertstate="firing",kind="hygiene",service="ticket-svc",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="ticket_entry_close_ends_unknown",alertstate="firing"}'
+        eval_time: 55m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="ticket_entry_close_ends_unknown",alertstate="firing"}'
+        eval_time: 65m
         exp_samples:
-          - labels: 'ALERTS{alertname="scanner_duplicate_entry_high",alertstate="firing",event_id="E1",kind="field",severity="sev3"}'
+          - labels: 'ALERTS{alertname="ticket_entry_close_ends_unknown",alertstate="firing",kind="hygiene",service="ticket-svc",severity="sev3"}'
             value: 1
 
   # V-T52 ④ 차례 전 입장 1건 SEV1, 예산 50% 감축 실행 SEV2.

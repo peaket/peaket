@@ -136,8 +136,11 @@ const OPS_ALERTS = [
   ['clickhouse_backup_stale', 'sev3', 'hygiene', '5m', ['backup_last_success_timestamp_seconds{store="clickhouse"}', '> 26 * 3600']],
   ['certificate_renewal_overdue', 'sev3', 'hygiene', '5m', ['certificate_renewal_overdue == 1', '(certificate_expiry_timestamp_seconds - time())', '>= ']],
   ['certificate_expiry_urgent', 'sev2', 'hygiene', '5m', ['certificate_renewal_overdue == 1', '(certificate_expiry_timestamp_seconds - time())', '< ']],
-  ['scanner_sync_stale', 'sev2', 'field', '1m', ['scanner_last_sync_timestamp_seconds', '> 120']],
-  ['scanner_duplicate_entry_high', 'sev3', 'field', '0m', ['scanner_duplicate_entry_total', 'increase(', '> 10']],
+  // 스캐너 동기화 지연·중복 입장 급증은 ticket-svc가 관제 경보로 바로 보낸다. 여기는 입장 마감과 입장 키 알림의 밀림이다(offline-gate §7.4·§10.1)
+  ['ticket_entry_close_unsynced', 'sev3', 'hygiene', '0m', ['ticket_entry_close_unsynced_oldest_seconds', '> 1800']],
+  ['ticket_scanner_unreported_case_unsent', 'sev3', 'hygiene', '0m', ['ticket_scanner_unreported_case_oldest_seconds', '> 1800']],
+  ['ticket_entry_close_ends_unknown', 'sev3', 'hygiene', '1h', ['ticket_entry_close_skipped_total{reason="ends_unknown"}', 'increase(', '> 0']],
+  ['ticket_device_key_notice_stale', 'sev3', 'hygiene', '0m', ['ticket_device_key_notice_oldest_seconds', '> 300']],
   ['queue_admit_before_turn', 'sev1', 'invariant', '0m', ['queue_admit_before_turn_total', '> 0']],
   ['admission_budget_reduction_executed', 'sev2', 'control', '0m', ['admission_target_decrease_total{reason="budget_50"}', '> 0']],
   ['security_incident_duty_due_soon', 'sev2', 'legal', '1m', ['security_incident_duty_due_seconds{duty=~"breach_report|additional_facts_report"}', '< 7200', 'personal_data_subject_notice|leak_report|leak_possible_notice', '< 43200']],
@@ -304,7 +307,7 @@ test('OPS-140-S3-A4 정비 stale·실패·absent 경보 다섯은 계획의 이�
     'ops-100-maintenance: 경보 이름·차례(S2 셋, F011C 새 규칙 하나, S3 다섯)',
   );
   const alerts = groups.flatMap((g) => g.rules ?? []).filter((r) => r.alert);
-  assert.equal(alerts.length, 49, '경보 수');
+  assert.equal(alerts.length, 51, '경보 수');
   const by = (name) => {
     const hits = alerts.filter((r) => r.alert === name);
     assert.equal(hits.length, 1, `${name}이 하나가 아니다(${hits.length})`);
