@@ -155,6 +155,8 @@ const KNOWN_MIGRATIONS: [number, string][] = [
   [70, '0070_onsite_pg_store'],
   [71, '0071_onsite_pg_store_validate'],
   [72, '0072_payment_card_declined'],
+  // ADR-0690·0691: 매표소 환불의 원장 정리와, 결제자 계정이 없는 배상 송금
+  [74, '0074_walkup_followup'],
 ];
 const ADDED_COLUMN_0012 = 'virtual_account_allowed';
 const ADDED_COLUMN_0014 = 'cancelled_amount';
@@ -697,6 +699,7 @@ describe('마이그레이션 기록(migrations/meta)', () => {
   const latest24 = snapshotOf('0024_snapshot.json');
   const snap0022 = snapshotOf('0022_snapshot.json');
   const latest72 = snapshotOf('0072_snapshot.json');
+  const latest74 = snapshotOf('0074_snapshot.json');
 
   test('P-T43_리뷰 고침 H4: 0011 스냅샷의 앞은 0010 스냅샷이고, SQL은 reopened_at과 first_call_at 칸만 더한다', () => {
     expect(twelfth.prevId).toBe(eleventh.id);
@@ -1062,7 +1065,9 @@ describe('마이그레이션 기록(migrations/meta)', () => {
     // compensation_transfer: compensation_id 유일, 계좌는 끝 4자리만
     const transfer = latest24.tables['public.compensation_transfer']!;
     expect(transfer).toBeDefined();
-    expect(Object.entries(transfer.columns).map(([n, c]) => [n, c.type, c.notNull])).toEqual(cols(compensationShape));
+    // 결제자 계정은 0074부터 비울 수 있다(매표소에서 산 표의 배상, ADR-0691)
+    expect(transfer.columns['account_id']).toMatchObject({ notNull: true });
+    expect(Object.entries(latest74.tables['public.compensation_transfer']!.columns).map(([n, c]) => [n, c.type, c.notNull])).toEqual(cols(compensationShape));
     expect(Object.entries(transfer.columns).filter(([, c]) => c.primaryKey).map(([n]) => n)).toEqual(['id']);
     expect(Object.keys(transfer.checkConstraints)).toEqual(compensationShape.checks.map((k) => k.name));
     expect(Object.entries(transfer.indexes).map(([n, x]) => [n, x.isUnique])).toEqual(compensationShape.indexes.map((x) => [x.name, x.unique]));

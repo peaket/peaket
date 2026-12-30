@@ -98,7 +98,7 @@ export function walkupSaleStoreContract(open: () => Promise<{ store: WalkupSaleS
     expect(await o.store.markSold({ saleId: sale.saleId, nowMs: NOW })).toBe(false);
     const cancel = { saleId: sale.saleId, cancellationId: randomUUID(), reason: 'MISTAKE' as const, refunds: new Map(sale.seats.map((s) => [s.seatId, 50_000])), actor: ACTOR, nowMs: NOW + 2_000 };
     expect([await o.store.cancel(cancel), await o.store.cancel({ ...cancel, cancellationId: randomUUID() })]).toEqual([true, false]);
-    expect((await o.store.find(sale.saleId))?.cancellation).toEqual({ cancellationId: cancel.cancellationId, reason: 'MISTAKE', refundAmount: 100_000, refundStatus: 'PENDING' });
+    expect((await o.store.find(sale.saleId))?.cancellation).toEqual({ cancellationId: cancel.cancellationId, reason: 'MISTAKE', refundAmount: 100_000, refundStatus: 'PENDING', refundAttempt: 0, canceledAtMs: NOW + 2_000 });
     expect((await o.store.blockedSeatIds({ eventId: o.eventId, entryOpensAtMs: NOW })).size).toBe(0);
     await o.store.setRefundStatus({ saleId: sale.saleId, status: 'DONE', nowMs: NOW });
     expect(await o.store.totals(o.eventId)).toEqual({ soldCount: 0, soldAmount: 0, canceledCount: 2 });
@@ -128,6 +128,97 @@ export function walkupSaleStoreContract(open: () => Promise<{ store: WalkupSaleS
     expect(await mine(HOLD_END + 15_000)).toEqual([2]);
     await o.store.scheduleCheck({ saleId: sale.saleId, atMs: undefined });
     expect(await mine(HOLD_END + 60_000)).toEqual([]);
+  });
+
+  const canceledSale = async (o: Awaited<ReturnType<typeof office>>, numbers: readonly number[], nowMs = NOW + 2_000) => {
+    const sale = await o.sold(numbers);
+    const cancellationId = randomUUID();
+    await o.store.cancel({ saleId: sale.saleId, cancellationId, reason: 'MISTAKE', refunds: new Map(sale.seats.map((s) => [s.seatId, 50_000])), actor: ACTOR, nowMs });
+    return { saleId: sale.saleId, cancellationId };
+  };
+  const cancellationOf = async (store: WalkupSaleStore, saleId: string) => (await store.find(saleId))?.cancellation;
+
+  test('BX-T16 ① 거절된 환불은 알릴 때까지 목록에 있고, 다시 보내면 시도 번호가 오르며 또 거절되면 다시 알린다', async () => {
+    const o = await office();
+    const { saleId, cancellationId } = await canceledSale(o, [1]);
+    const mine = async () => (await o.store.refusedRefundsToReport(100)).filter((r) => r.saleId === saleId);
+    await o.store.setRefundStatus({ saleId, status: 'FAILED', nowMs: NOW + 3_000 });
+    expect(await mine()).toEqual([{ saleId, cancellationId, refundAttempt: 0, amount: 50_000 }]);
+    await o.store.markRefusalReported({ saleId, refundAttempt: 0, nowMs: NOW + 4_000 });
+    expect(await mine()).toEqual([]);
+
+    const approvalId = randomUUID();
+    expect(await o.store.resendRefund({ approvalId, cancellationId, nowMs: NOW + 5_000 })).toBe(true);
+    expect(await cancellationOf(o.store, saleId)).toMatchObject({ refundStatus: 'PENDING', refundAttempt: 1 });
+    // 같은 승인을 다시 실행해도 한 번 더 보내지 않는다. 다른 승인은 진행 중이라 받지 않는다
+    expect(await o.store.resendRefund({ approvalId, cancellationId, nowMs: NOW + 6_000 })).toBe(true);
+    expect(await o.store.resendRefund({ approvalId: randomUUID(), cancellationId, nowMs: NOW + 6_000 })).toBe(false);
+    expect((await cancellationOf(o.store, saleId))?.refundAttempt).toBe(1);
+    expect((await o.store.claimDue({ nowMs: NOW + 5_000, holdMs: 1, limit: 1_000 })).map((s) => s.saleId)).toContain(saleId);
+
+    await o.store.setRefundStatus({ saleId, status: 'FAILED', nowMs: NOW + 7_000 });
+    expect(await mine()).toEqual([{ saleId, cancellationId, refundAttempt: 1, amount: 50_000 }]);
+  });
+
+  test('BX-T16 ② 세 번 다시 보낸 뒤에는 더 보내지 않고, 결제사가 돌려준 것을 사람이 확인하면 끝난다', async () => {
+    const o = await office();
+    const { saleId, cancellationId } = await canceledSale(o, [1]);
+    const refuse = () => o.store.setRefundStatus({ saleId, status: 'FAILED', nowMs: NOW + 3_000 });
+    expect(await o.store.confirmRefund({ approvalId: randomUUID(), cancellationId, nowMs: NOW })).toBe(false);
+    await refuse();
+    for (const attempt of [1, 2, 3]) {
+      expect(await o.store.resendRefund({ approvalId: randomUUID(), cancellationId, nowMs: NOW }), `시도 ${attempt}`).toBe(true);
+      await refuse();
+    }
+    expect(await o.store.resendRefund({ approvalId: randomUUID(), cancellationId, nowMs: NOW })).toBe(false);
+    expect(await o.store.confirmRefund({ approvalId: randomUUID(), cancellationId, nowMs: NOW })).toBe(true);
+    expect(await cancellationOf(o.store, saleId)).toMatchObject({ refundStatus: 'DONE', refundAttempt: 3 });
+    expect((await o.store.refusedRefundsToReport(100)).filter((r) => r.saleId === saleId)).toEqual([]);
+  });
+
+  test('BX-T17 ① 결제나 발권이 남은 회차만 알릴 목록에 있고, 알린 뒤에는 다시 나오지 않는다', async () => {
+    const o = await office();
+    const collecting = o.draft([1]);
+    await o.store.create(collecting);
+    await o.sold([2]);
+    const mine = async () => (await o.store.unsettledEventsToReport(1_000)).filter((e) => e.eventId === o.eventId);
+    // 아직 잡아 둔 판매와 표까지 나온 판매는 세지 않는다
+    expect(await mine()).toEqual([]);
+    await o.store.startCollecting({ saleId: collecting.saleId, actor: ACTOR, nowMs: NOW });
+    expect(await mine()).toEqual([{ eventId: o.eventId, saleCount: 1 }]);
+    await o.store.markSold({ saleId: collecting.saleId, nowMs: NOW });
+    expect(await mine()).toEqual([{ eventId: o.eventId, saleCount: 1 }]);
+    await o.store.markUnsettledReported({ eventId: o.eventId, nowMs: NOW });
+    expect(await mine()).toEqual([]);
+  });
+
+  test('BX-T20 ① 담당자마다 판 건수·취소·다시 뽑기를 세고, 회차 취소로 돌려준 것은 취소에 넣지 않는다', async () => {
+    const o = await office();
+    const kept = await o.sold([1]);
+    await o.store.nextGeneration({ saleId: kept.saleId, from: 1, detail: 'LOST', actor: ACTOR, nowMs: NOW });
+    await canceledSale(o, [2]);
+    const refunded = await o.sold([3]);
+    await o.store.cancel({ saleId: refunded.saleId, cancellationId: randomUUID(), reason: 'EVENT_CANCELLED', refunds: new Map([[seat(3).seatId, 50_000]]), actor: {}, nowMs: NOW });
+    expect(await o.store.sellerTallies(o.eventId)).toEqual([{ sellerAccountId: ACTOR.accountId, saleCount: 3, canceledCount: 1, reissueCount: 1 }]);
+  });
+
+  test('BX-T20 ② 판매 기록은 팔렸거나 취소한 것만 오래된 것부터 끊김 없이 나눠 준다', async () => {
+    const o = await office();
+    const sales = [await o.sold([1]), await o.sold([2]), await o.sold([3])].map((s) => s.saleId).sort();
+    await o.store.create(o.draft([4]));
+    const first = await o.store.soldSales({ eventId: o.eventId, limit: 2 });
+    const last = first[1]!;
+    const rest = await o.store.soldSales({ eventId: o.eventId, limit: 2, after: { createdAtMs: last.createdAtMs, saleId: last.saleId } });
+    expect([...first, ...rest].map((s) => s.saleId)).toEqual(sales);
+  });
+
+  test('BX-T18 ① 지금 유효한 표 번호로만 판매를 찾는다', async () => {
+    const o = await office();
+    const sale = await o.sold([1, 2]);
+    const ticketId = sale.tickets.get(seat(2).seatId)!;
+    expect((await o.store.findByTicket(ticketId))?.saleId).toBe(sale.saleId);
+    await o.store.nextGeneration({ saleId: sale.saleId, from: 1, detail: 'LOST', actor: ACTOR, nowMs: NOW });
+    expect(await o.store.findByTicket(ticketId)).toBeUndefined();
   });
 
   test('BX-T6 ⑮ 카드가 거절된 시각은 마지막 것을 두고, 거절 소식이 없는 확인은 지우지 않는다', async () => {

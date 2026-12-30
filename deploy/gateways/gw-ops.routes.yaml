@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 e183ec2476d86379888b4a845f0cbc1ac43093cdcf42cf455be20986861139dd
+# openapi info.version 1.0.0-draft · 계약 sha256 c384c8c72d08623fbacb3f125f1b2957190b901095c91f21720f25fb55b23a40
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -270,7 +270,7 @@ spec:
           method: TRACE
         - path:
             type: RegularExpression
-            value: /v1/ops/partner-notices(/.*)?
+            value: /v1/ops/paper-ticket-compensations(/.*)?
           method: TRACE
       filters:
         - type: RequestHeaderModifier
@@ -284,6 +284,14 @@ spec:
             kind: HTTPRouteFilter
             name: peaket-trace-not-allowed
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/paper-tickets(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/ops/partner-notices(/.*)?
+          method: TRACE
         - path:
             type: RegularExpression
             value: /v1/ops/payment-tools(/.*)?
@@ -2388,6 +2396,38 @@ spec:
             value: /v1/ops/order-trails/[^/]+
           method: OPTIONS
         - path:
+            type: RegularExpression
+            value: /v1/ops/paper-ticket-compensations/[^/]+/account
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/paper-ticket-compensations/[^/]+/account
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/paper-tickets/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/paper-tickets/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/paper-tickets/[^/]+/compensation-claims
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/paper-tickets/[^/]+/compensation-claims
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/paper-tickets/[^/]+/postponement-refunds
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/paper-tickets/[^/]+/postponement-refunds
+          method: OPTIONS
+        - path:
             type: Exact
             value: /v1/ops/partner-notices
           method: GET
@@ -2547,38 +2587,6 @@ spec:
             type: Exact
             value: /v1/ops/scanner-devices
           method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/scanner-devices
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/scanner-devices
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/scanner-devices/[^/]+/enrollment-code
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/scanner-devices/[^/]+/enrollment-code
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/scanner-devices/[^/]+/revocation
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/scanner-devices/[^/]+/revocation
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/settlements
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/settlements
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2601,6 +2609,38 @@ spec:
           namespace: core
           port: 8080
     - matches:
+        - path:
+            type: Exact
+            value: /v1/ops/scanner-devices
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/scanner-devices
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/scanner-devices/[^/]+/enrollment-code
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/scanner-devices/[^/]+/enrollment-code
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/scanner-devices/[^/]+/revocation
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/scanner-devices/[^/]+/revocation
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/settlements
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/settlements
+          method: OPTIONS
         - path:
             type: RegularExpression
             value: /v1/ops/settlements/[^/]+/adjustments

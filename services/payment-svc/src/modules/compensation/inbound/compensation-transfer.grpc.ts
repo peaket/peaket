@@ -63,7 +63,7 @@ export function compensationTransferHandlers(useCases: Pick<CompensationTransfer
       const out = await useCases.request({
         compensationId: text(r.compensation_id),
         orderId: text(r.order_id),
-        accountId: text(r.account_id),
+        ...(text(r.account_id) === '' ? {} : { accountId: text(r.account_id) }),
         amount: Number(r.amount),
         bankCode: text(r.bank_code),
         accountNumber: text(r.account_number),

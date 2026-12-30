@@ -16,7 +16,7 @@ import type { PartnerNotificationVars } from './partnerNotificationVars';
  */
 export interface PartnerNotification {
   notificationId: string;
-  /** 알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청) 열여섯이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다 */
+  /** 알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청), BOX_OFFICE_UNSETTLED(매표소 판매가 끝나지 않은 채 남음) 열일곱이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682·ADR-0690). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다 */
   kind: string;
   /** 그 종류의 글에 넣을 값. 그 종류가 쓰는 칸만 있다 */
   vars: PartnerNotificationVars;

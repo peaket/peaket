@@ -5,7 +5,7 @@ import { kstText } from './notice-text.js';
 import type { PartnerInboxEntry, PayoutHoldReason } from './partner-inbox.js';
 import { type UrgentNoticeMailVars, urgentNoticeMessage } from './partner-urgent-notice.js';
 
-export type PartnerNoticeKind = 'PAYOUT_POSTPONED' | 'URGENT_NOTICE' | 'PAYOUT_ACCOUNT_CHANGED' | 'PAYOUT_FAILED' | 'PAYOUT_HELD' | 'MERCH_RETURN_REQUESTED';
+export type PartnerNoticeKind = 'PAYOUT_POSTPONED' | 'URGENT_NOTICE' | 'PAYOUT_ACCOUNT_CHANGED' | 'PAYOUT_FAILED' | 'PAYOUT_HELD' | 'MERCH_RETURN_REQUESTED' | 'BOX_OFFICE_UNSETTLED';
 export interface PayoutPostponedMailVars {
   readonly payoutDate: string;
 }
@@ -21,14 +21,18 @@ export interface PayoutTroubleMailVars {
 export interface MerchReturnMailVars {
   readonly orderNumber: string;
 }
+export interface BoxOfficeUnsettledMailVars {
+  /** 판매 설정에 제목이 없으면 빈 글 */
+  readonly eventTitle: string;
+}
 export type PartnerNoticeStatus = 'PENDING' | 'RETRYING' | 'SENT' | 'DEAD' | 'EXPIRED';
 
 export interface PartnerNoticeInput {
-  /** `payout-postponed:{묶음 ID}:{판매자 ID}`·`urgent-notice:{공지 ID}:{판매자 ID}`. 기본 키라 같은 알림은 한 행이다 */
+  /** `payout-postponed:{묶음 ID}:{판매자 ID}`·`urgent-notice:{공지 ID}:{판매자 ID}`·`box-office-unsettled:{회차 ID}:{판매자 ID}`. 기본 키라 같은 알림은 한 행이다 */
   readonly dedupKey: string;
   readonly kind: PartnerNoticeKind;
   /** 메일의 글을 만드는 값. 종류와의 짝은 넣는 쪽이 지킨다 */
-  readonly vars: PayoutPostponedMailVars | UrgentNoticeMailVars | PayoutAccountChangedMailVars | PayoutTroubleMailVars | MerchReturnMailVars;
+  readonly vars: PayoutPostponedMailVars | UrgentNoticeMailVars | PayoutAccountChangedMailVars | PayoutTroubleMailVars | MerchReturnMailVars | BoxOfficeUnsettledMailVars;
   readonly promoterId: string;
   /** 쓸모 기한. 지급 연기는 미룬 지급일의 KST 자정 끝, 긴급 공지는 보낸 지 24시간 [가정] */
   readonly expiresAt: Date;
@@ -75,6 +79,9 @@ export interface PartnerNoticeStore {
 }
 
 export const PARTNER_NOTICE_KEY_PREFIX = 'payout-postponed:';
+export const boxOfficeNoticeKeyOf = (eventId: string, promoterId: string): string => `box-office-unsettled:${eventId}:${promoterId}`;
+/** 끝나지 않은 매표소 판매 알림의 쓸모 기한 24시간 [가정]. 그 뒤에는 알림함으로 본다 */
+export const BOX_OFFICE_NOTICE_TTL_MS = 86_400_000;
 export const partnerNoticeKeyOf = (batchId: string, promoterId: string): string => `${PARTNER_NOTICE_KEY_PREFIX}${batchId}:${promoterId}`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -157,6 +164,14 @@ function merchReturnMessage(v: MerchReturnMailVars): { subject: string; body: st
   };
 }
 
+export function boxOfficeUnsettledMessage({ eventTitle }: BoxOfficeUnsettledMailVars): { subject: string; body: string } {
+  const event = eventTitle === '' ? '공연' : `'${eventTitle}'`;
+  return {
+    subject: '[PEAKET] 매표소에 끝나지 않은 판매가 있습니다',
+    body: `${event}의 매표소 판매 가운데 결제나 표 만들기가 끝나지 않은 것이 있습니다. PEAKET이 결제사에 확인해 마무리합니다. 그때까지 매표소는 마감되지 않고, 그 좌석은 다시 팔지 않습니다. 따로 하실 일은 없습니다. 자세한 내용은 파트너 콘솔의 현장 운영 화면에서 확인해 주세요.`,
+  };
+}
+
 export function partnerNoticeMessage({ kind, vars }: Pick<PartnerNoticeInput, 'kind' | 'vars'>): { subject: string; body: string } {
   switch (kind) {
     case 'PAYOUT_POSTPONED':
@@ -170,6 +185,8 @@ export function partnerNoticeMessage({ kind, vars }: Pick<PartnerNoticeInput, 'k
       return payoutTroubleMessage(vars as PayoutTroubleMailVars);
     case 'MERCH_RETURN_REQUESTED':
       return merchReturnMessage(vars as MerchReturnMailVars);
+    case 'BOX_OFFICE_UNSETTLED':
+      return boxOfficeUnsettledMessage(vars as BoxOfficeUnsettledMailVars);
     default:
       // 이 판보다 새 코드가 넣은 종류다. 엉뚱한 글을 보내지 않고 새 판의 워커에 맡긴다
       throw new Error('모르는 파트너 알림 종류다');

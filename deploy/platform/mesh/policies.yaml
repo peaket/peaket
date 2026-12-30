@@ -1220,6 +1220,14 @@ spec:
       to:
         - operation:
             paths:
+              - /peaket.purchase.v1.WalkupStaffService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/identity-svc
+      to:
+        - operation:
+            paths:
               - /peaket.purchase.v1.WithdrawalParticipantService/*
 ---
 apiVersion: security.istio.io/v1

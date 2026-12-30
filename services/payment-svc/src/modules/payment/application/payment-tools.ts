@@ -14,6 +14,7 @@ import {
   PAYMENT_TOOL_DOMAINS,
   paymentToolIdemKey,
   redactPgRaw,
+  resendBlockOf,
   successfulAmountTotal,
   unknownCancelSummary,
   type PaymentLedgerCorrectionInput,
@@ -269,13 +270,13 @@ export class PaymentTools implements PaymentToolsPort {
     const rows = await this.deps.store.listCancelRows(payment.paymentId);
     const target = rows.find((row) => row.idemKey === paymentToolIdemKey(input.cancellationId, input.attempt));
     if (target === undefined) return this.#ineligible(input, 'CANCEL_ROW_MISSING', payment);
-    if (target.status !== 'REQUESTED') return this.#ineligible(input, 'CANCEL_STATUS', payment);
     if (target.amount !== input.amount) return this.#ineligible(input, 'CANCEL_AMOUNT_MISMATCH', payment);
     const others = rows.filter((row) => row !== target);
-    if (others.some((row) => isRowInCancellation(row, input.cancellationId))) return this.#ineligible(input, 'CANCEL_CHAIN_BUSY', payment);
+    const sameCancellation = others.filter((row) => isRowInCancellation(row, input.cancellationId));
+    const blocked = resendBlockOf(input.domain, target, sameCancellation, this.deps.clock.now() - target.createdAtMs, REFUND_RESEND_MIN_AGE_MS);
+    if (blocked !== undefined) return this.#ineligible(input, blocked, payment);
     if (others.some((row) => row.status === 'REQUESTED' || row.status === 'CANCEL_PENDING')) return this.#ineligible(input, 'CANCEL_IN_PROGRESS', payment);
     if (payment.amount - payment.cancelledAmount !== target.expectedBalance) return this.#ineligible(input, 'EXPECTED_BALANCE_MISMATCH', payment);
-    if (this.deps.clock.now() - target.createdAtMs < REFUND_RESEND_MIN_AGE_MS) return this.#ineligible(input, 'CANCEL_TOO_RECENT', payment);
 
     const looked = await this.#precheckLookup(payment);
     if (!looked.ok) return this.#ineligible(input, looked.code, payment, looked.summary);

@@ -67,10 +67,10 @@ export class DrizzleAccountNoticeSource implements AccountNoticeSource {
       .from(compensation)
       .where(and(eq(compensation.status, 'ACCOUNT_PENDING'), lte(compensation.accountNoticeNextAt, now)))
       .limit(limit);
-    return rows.map((r) => {
-      const { nextAtMs, ...rest } = r;
-      return { ...rest, requiredAtMs: new Date(r.requiredAtMs).getTime(), ...(nextAtMs ? { nextAtMs: new Date(nextAtMs).getTime() } : {}) };
-    });
+    return rows.flatMap(({ nextAtMs, accountId, ...rest }) =>
+      // 매표소 표의 배상은 구매자 계정이 없어 알릴 곳이 없다(ADR-0691). 보낼 시각도 비어 있어 여기까지 오지 않는다
+      accountId === null ? [] : [{ ...rest, accountId, requiredAtMs: new Date(rest.requiredAtMs).getTime(), ...(nextAtMs ? { nextAtMs: new Date(nextAtMs).getTime() } : {}) }],
+    );
   }
 
   /**

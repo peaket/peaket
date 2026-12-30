@@ -15,6 +15,7 @@
     "@peaket/console-contract": "workspace:*",
     "@peaket/ds": "workspace:*",
     "@peaket/telemetry": "workspace:*",
+    "@peaket/validation": "workspace:*",
     "@peaket/widget-purchase": "workspace:*",
     "@peaket/widget-queue": "workspace:*",
     "@tanstack/react-query": "5.105.0",

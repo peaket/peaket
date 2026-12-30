@@ -66,6 +66,14 @@ export function ApproveAction({ detail, label, isDisabled, desk }: ApproveAction
                   <dd>{won(detail.dryRun.refundTotal)}</dd>
                   <dt>배상 총액</dt>
                   <dd>{won(detail.dryRun.compensationTotal)}</dd>
+                  {detail.dryRun.walkup ? (
+                    <>
+                      <dt>매표소 환급</dt>
+                      <dd>
+                        {countOf(detail.dryRun.walkup.sales)} · {won(detail.dryRun.walkup.refundTotal)}
+                      </dd>
+                    </>
+                  ) : null}
                 </>
               ) : null}
             </dl>

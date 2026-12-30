@@ -99,6 +99,16 @@ export const ACCEPTED_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>([
   'RETURN_DELAYED',
 ]);
 
+/** 거절된 매표소 환불(ADR-0690). 건 글에 운영 결제 도구가 물을 번호와 금액이 있다 */
+export const WALKUP_REFUND_CATEGORY = 'WALKUP_REFUND';
+/** 권한 시간이 끝났는데 끝나지 않은 매표소 판매(ADR-0690). 대상 = 회차 ID */
+export const WALKUP_UNSETTLED_CATEGORY = 'WALKUP_UNSETTLED';
+/** 종이 표로 접수한 회차 취소 배상(ADR-0691). 대상 = 배상 ID */
+export const WALKUP_COMPENSATION_CATEGORY = 'WALKUP_COMPENSATION';
+
+/** 받는 건인가. 결제 상태 불명은 매표소만 보낸다. 온라인 결제의 원천은 아직 없다 */
+export const acceptsCase = (kind: CsCaseKind, category: string): boolean => ACCEPTED_KINDS.has(kind) || (kind === 'UNKNOWN_PAYMENT' && category === WALKUP_UNSETTLED_CATEGORY);
+
 /**
  * 문의가 이어진 건(openapi createOpsCaseReply). 답변·진행 경과는 이 세 종류만 받는다.
  * DISPUTE는 문의 유형 SELLER_DISPUTE(category MERCH_RETURN은 굿즈 반품이라 문의가 없다. 판정은 isInquiryCase), MINOR_CONTRACT_CANCEL은 문의 유형 MINOR_CONTRACT_CANCEL로 접수된 건이다.
@@ -129,16 +139,19 @@ export const OPS_APPROVAL_FAILURE_CATEGORIES: ReadonlySet<string> = new Set(['PA
 export const COMMANDER_APPROVAL_FAILURE_CATEGORIES: ReadonlySet<string> = new Set(['COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'FRAUD_ACTION']);
 
 /** 건을 볼 수 있는 역할이면 누구에게나 본문 글(detail)을 싣는 종류. 글을 적는 곳을 하나씩 보고 개인정보·계좌·금액이 없는 것만 넣었다(소유자 결정 D25-8 라6) */
-const DETAIL_SHOWN_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>(['REFUND_ACCOUNT_PENDING', 'NOTIFICATION_UNDELIVERED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'PORTONE_LEDGER_MISMATCH']);
+const DETAIL_SHOWN_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>(['UNKNOWN_PAYMENT', 'REFUND_ACCOUNT_PENDING', 'NOTIFICATION_UNDELIVERED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'PORTONE_LEDGER_MISMATCH']);
 /** 정산 조정 제안의 근거 금액(판매 대금·환급액·순액)을 보는 역할(소유자 결정 D25-31). cs_agent도 이 건을 열지만 금액은 받지 않는다 */
 const ADJUSTMENT_AMOUNT_ROLES: ReadonlySet<string> = new Set(['cs_lead', 'operator', 'commander']);
+
+/** 거절된 매표소 환불의 번호와 금액을 보는 역할. 운영 결제 도구로 넘기는 사람들이다 */
+const WALKUP_REFUND_DETAIL_ROLES: ReadonlySet<string> = new Set(['cs_lead', 'operator', 'commander']);
 
 /** 부정 예매 이의 보상은 사건 번호가 든 글을 처리자에게만 보인다 */
 const COMPENSATION_DETAIL_ROLES: ReadonlySet<string> = new Set(['cs_lead', 'commander']);
 
 /** 그 역할의 상세에 싣는 본문 글(openapi CsCaseDetail.detail). 모르는 종류와 모르는 역할에는 싣지 않는다 */
-export function detailFor(c: Pick<CsCase, 'kind' | 'detail'>, role: string): { readonly detail?: string } {
-  const roles = c.kind === 'SETTLEMENT_ADJUSTMENT_SUGGESTED' ? ADJUSTMENT_AMOUNT_ROLES : c.kind === 'FRAUD_OBJECTION_COMPENSATION' ? COMPENSATION_DETAIL_ROLES : undefined;
+export function detailFor(c: Pick<CsCase, 'kind' | 'detail'> & Partial<Pick<CsCase, 'category'>>, role: string): { readonly detail?: string } {
+  const roles = c.category === WALKUP_REFUND_CATEGORY ? WALKUP_REFUND_DETAIL_ROLES : c.kind === 'SETTLEMENT_ADJUSTMENT_SUGGESTED' ? ADJUSTMENT_AMOUNT_ROLES : c.kind === 'FRAUD_OBJECTION_COMPENSATION' ? COMPENSATION_DETAIL_ROLES : undefined;
   const shown = roles ? roles.has(role) : DETAIL_SHOWN_KINDS.has(c.kind);
   return shown && c.detail !== null ? { detail: c.detail } : {};
 }

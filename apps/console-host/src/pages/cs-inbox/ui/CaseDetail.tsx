@@ -17,6 +17,7 @@ import { AssignmentControls } from './AssignmentControls';
 import { CancellationDecisionPanel } from './CancellationDecisionPanel';
 import { CaseFacts } from './CaseFacts';
 import { DeskNoticeBanner } from './DeskNoticeBanner';
+import { PaperCompensationPanel } from './PaperCompensationPanel';
 import { ReloadBanner } from './ReloadBanner';
 import { ResolveForm } from './ResolveForm';
 import { SettlementOpsForm } from './SettlementOpsForm';
@@ -92,6 +93,8 @@ export function CaseDetail({ c, appeal, statementDispute, read, role, myId, isPh
       ) : null}
       {appealPanel ? <AppealReview panel={appealPanel} /> : null}
       {refund ? <SystemRefundPanel caseId={c.caseId} refund={isPhone ? { ...refund, canReissue: false, canRefund: false } : refund} desk={desk} /> : null}
+
+      {c.category === 'WALKUP_COMPENSATION' && canHandle ? <PaperCompensationPanel compensationId={c.targetRef} canSend={act && role === 'cs_lead'} desk={desk} /> : null}
 
       {!canHandle && !abusePanel && c.status !== 'RESOLVED' ? (
         <p className="t-sm muted" role="note">

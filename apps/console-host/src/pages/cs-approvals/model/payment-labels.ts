@@ -4,7 +4,7 @@ const labelOf =
   (code: string | undefined): string =>
     code !== undefined && Object.hasOwn(labels, code) ? labels[code]! : '확인 필요';
 
-export const domainLabel = labelOf({ TICKET: '티켓', GOODS: '굿즈' });
+export const domainLabel = labelOf({ TICKET: '티켓', GOODS: '굿즈', WALKUP: '매표소 판매' });
 export const pgLabel = labelOf({ TOSS: '토스페이먼츠', PORTONE: '포트원', SIMULATOR: '시험용 결제사' });
 
 /** 우리 원장의 결제 상태(payment-svc PAYMENT_LEDGER_STATUSES) */

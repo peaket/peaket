@@ -1,6 +1,7 @@
 // 매표소 판매 실행기(ADR-0648, docs/features/box-office.md §5). 모든 파드가 1초 [가정]마다 살필 때가 된 판매를 짧게 잡아 한 걸음씩 옮긴다.
 // 잡을 때 다음 시각을 미리 밀므로 두 파드가 같은 판매를 함께 부르지 않는다. 겹쳐도 상태는 조건부 쓰기로 한 번만 바뀐다.
 // 회차 취소가 확정된 회차는 매표소를 닫고 판매를 모두 끝낸다: 잡은 것은 풀고, 결제 중인 것은 닫고, 판 것은 전액 돌려준다.
+// 연기가 확정된 회차는 매표소를 닫고 끝나지 않은 판매만 끝낸다. 판 표는 바뀐 날짜에 그대로 쓴다(ADR-0691).
 import { type Clock, errorSummary, uuidv7 } from '@peaket/platform';
 import { type BoxOfficeLogger, type PaperTickets, PaperTicketsUnavailable, type WalkupSaleStore } from '../domain/ports.js';
 import { fullRefundOf, ticketsReady, type WalkupSale } from '../domain/walkup-sale.js';
@@ -12,8 +13,8 @@ export const WALKUP_TICK_MS = 1_000;
 const BATCH = 20;
 /** 잡은 판매를 다른 파드가 다시 잡지 않는 시간 [가정]. 바깥 호출 한 번의 상한(5초)보다 길다 */
 const CLAIM_HOLD_MS = 15_000;
-/** 취소된 회차를 살피는 주기: 틱 10번마다(약 10초) [가정] */
-const CANCELLED_EVERY_TICKS = 10;
+/** 취소·연기된 회차를 살피는 주기: 틱 10번마다(약 10초) [가정] */
+const EVENT_CHANGES_EVERY_TICKS = 10;
 
 export interface WalkupSaleRunnerDeps {
   readonly store: WalkupSaleStore;
@@ -52,7 +53,10 @@ export class WalkupSaleRunner {
   }
 
   async tick(): Promise<void> {
-    if (this.#ticks++ % CANCELLED_EVERY_TICKS === 0) await this.#endCancelledEvents();
+    if (this.#ticks++ % EVENT_CHANGES_EVERY_TICKS === 0) {
+      await this.#endCancelledEvents();
+      await this.#closePostponedEvents();
+    }
     const due = await this.d.store.claimDue({ nowMs: this.d.clock.now(), holdMs: CLAIM_HOLD_MS, limit: BATCH });
     await this.#each(due, (sale) => this.d.settle.step(sale));
   }
@@ -61,10 +65,24 @@ export class WalkupSaleRunner {
     await this.#each(await this.d.store.salesOfCancelledEvents(BATCH), async (sale) => {
       const nowMs = this.d.clock.now();
       await this.d.store.close({ eventId: sale.eventId, actor: {}, nowMs, force: true });
-      if (sale.status === 'HELD') await this.d.settle.release(sale, 'EVENT_CANCELLED');
-      else if (sale.status === 'COLLECTING' && sale.stopRequestedAtMs === undefined) await this.d.store.requestStop({ saleId: sale.saleId, actor: {}, nowMs });
-      else if (sale.status === 'SOLD' && ticketsReady(sale)) await this.#refundAll(sale, nowMs);
+      if (sale.status === 'SOLD') {
+        if (ticketsReady(sale)) await this.#refundAll(sale, nowMs);
+      } else await this.#stopUnfinished(sale, 'EVENT_CANCELLED', nowMs);
     });
+  }
+
+  async #closePostponedEvents(): Promise<void> {
+    for (const eventId of await this.d.store.windowsOpenThroughPostponement(BATCH)) {
+      const nowMs = this.d.clock.now();
+      await this.d.store.close({ eventId, actor: {}, nowMs, force: true });
+      await this.#each(await this.d.store.unfinishedSales(eventId), (sale) => this.#stopUnfinished(sale, 'EVENT_POSTPONED', nowMs));
+    }
+  }
+
+  /** 잡은 좌석은 풀고, 결제 중인 것은 단말기 요청을 닫게 한다. 이미 승인됐으면 팔린 것으로 끝난다 */
+  async #stopUnfinished(sale: WalkupSale, detail: string, nowMs: number): Promise<void> {
+    if (sale.status === 'HELD') await this.d.settle.release(sale, detail);
+    else if (sale.stopRequestedAtMs === undefined) await this.d.store.requestStop({ saleId: sale.saleId, actor: {}, nowMs });
   }
 
   /** 회차 취소는 입장 여부와 관계없이 전액 돌려준다(온라인과 같다, docs/features/transfer-refund.md §5). 입장한 표는 그대로 두고 판매만 끝낸다 */

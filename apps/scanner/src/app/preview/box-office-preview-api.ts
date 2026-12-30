@@ -46,6 +46,7 @@ export function previewBoxOffice(state: BoxOfficePreviewState): BoxOfficeApi {
     eventId: "preview",
     status,
     eventTitle: "LUMEN 콘서트 2026 서울",
+    sellerName: "주식회사 루멘라이브",
     opensAt: new Date(Date.now() - HOUR_MS).toISOString(),
     closesAt: new Date(Date.now() + 2 * HOUR_MS).toISOString(),
     maxSeatsPerSale: 4,

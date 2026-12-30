@@ -12,13 +12,15 @@ export interface BoxOfficePanelProps {
   isSending?: boolean;
   onToggle?: (enabled: boolean) => void;
   refreshButton?: ReactNode;
+  /** 판매 기록 내려받기 */
+  salesDownload?: ReactNode;
   /** 읽기와 쓰기의 결과 알림 */
   children?: ReactNode;
 }
 
 const seats = (count: number): string => `${count.toLocaleString('ko-KR')}석`;
 
-export function BoxOfficePanel({ value, lockText, isSending = false, onToggle, refreshButton, children }: BoxOfficePanelProps) {
+export function BoxOfficePanel({ value, lockText, isSending = false, onToggle, refreshButton, salesDownload, children }: BoxOfficePanelProps) {
   const view = BOX_OFFICE_VIEW[value.status];
   return (
     <section className="card col gap-4 p-4 md:p-6" aria-labelledby="bx-h">
@@ -61,6 +63,7 @@ export function BoxOfficePanel({ value, lockText, isSending = false, onToggle, r
         <StatTile label="팔린 금액" value={formatWon(value.soldAmount)} meta="돌려준 금액은 뺐습니다" />
         <StatTile label="취소한 좌석" value={seats(value.canceledCount)} />
       </div>
+      {salesDownload}
     </section>
   );
 }

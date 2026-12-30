@@ -242,11 +242,29 @@ export interface EventCancellationRequest {
   readonly onsaleDeferral?: OnsaleDeferral;
 }
 
+/** 회차 취소로 돌려줄 매표소 판매. 환불은 매표소 실행기가 한다 */
+export interface WalkupRefundEstimate {
+  readonly sales: number;
+  readonly tickets: number;
+  readonly refundTotal: number;
+  /** 산 사람이 모두 종이 표로 배상을 접수했을 때의 합 */
+  readonly compensationMax: number;
+}
+
+/** @param sales 지금 팔려 있는 매표소 판매마다의 장수와 금액 */
+export function walkupRefundEstimateOf(sales: readonly { readonly tickets: number; readonly amount: number }[], fault: EventRefundFault): WalkupRefundEstimate | undefined {
+  if (sales.length === 0) return undefined;
+  const sum = (valueOf: (sale: { readonly tickets: number; readonly amount: number }) => number): number => sales.reduce((total, sale) => total + valueOf(sale), 0);
+  return { sales: sales.length, tickets: sum((s) => s.tickets), refundTotal: sum((s) => s.amount), compensationMax: sum((s) => compensationAmount(s.amount, fault)) };
+}
+
 export interface EventRefundPreview {
   readonly targetOrders: number;
   readonly refundTotal: number;
   readonly compensationTargets: number;
   readonly compensationTotal: number;
+  /** 함께 돌려줄 매표소 판매(ADR-0692). 위의 값에 들지 않는다. 매표소 판매가 없으면 칸이 없다 */
+  readonly walkup?: WalkupRefundEstimate;
   /** 주문별 배상 목록(BAT-425, ADR-0317). 배상 행이 있을 때만 있다(dry_run.compensationOrders) */
   readonly compensationOrders?: readonly CompensationOrder[];
   readonly perPg: readonly { readonly pg: RefundPgProvider; readonly orders: number; readonly estimatedSeconds: number }[];

@@ -75,7 +75,7 @@ export class RequestCompensationAccount {
     const result = await this.o.transfer.request({
       compensationId: record.compensationId,
       orderId: record.orderId,
-      accountId: record.accountId,
+      accountId: i.accountId,
       ...(record.promoterId !== undefined ? { promoterId: record.promoterId } : {}),
       eventId: record.eventId,
       amount: record.amount,

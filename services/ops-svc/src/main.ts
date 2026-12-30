@@ -106,6 +106,7 @@ import {
   startSnapshotVerificationSweep, ClickHouseEvidenceInventory, ComplianceEvidenceRequests, CoreFraudEventInfo, CsFraudCompensationCases, CsFraudInquiryReports, EvidenceSubmissionCsv, evidenceReaderFromEnv, TicketFraudSeats } from './modules/investigations/index.js';
 import { GrantPriority, ResolveFraudObjection, WithdrawPriority } from './modules/priority/index.js';
 import { HttpCoreSaleSchedule, UnavailableSaleSchedule } from './modules/readiness/index.js';
+import { HttpBoxOfficeClaims } from './modules/paper-tickets/index.js';
 import { DrizzleCsCaseStore, GrpcGateFlagReviews, GrpcMerchReturns, HttpStatementDisputes, HttpTicketIssueRequeue, PromCsCaseSignals, PromCsDispatchSignals, ReceiveCaseRequested, loadBusinessCalendar } from './modules/cases/index.js';
 import { csAppealPortsFromEnv } from './cs-appeal-wiring.js';
 import { PromFanLookupSignals, RedisUnmaskDailyCounter, fanLookupWiringFromEnv } from './modules/fan-lookup/index.js';
@@ -523,6 +524,7 @@ const service = await createService({
     ...(merchReturns ? { merchReturns } : {}),
     ...(paymentUrl ? { statementDisputes: new HttpStatementDisputes(createExternalHttpClient({ provider: 'payment-svc', baseUrl: paymentUrl, timeoutCapMs: 3_000 }), internalToken) } : {}),
     ...(gateFlagReviews ? { gateFlagReviews, overrideReviews: gateFlagReviews } : {}),
+    ...(purchaseUrl ? { boxOfficeClaims: new HttpBoxOfficeClaims(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseUrl, timeoutCapMs: 8_000 }), internalToken) } : {}),
     ...(purchaseUrl ? { ticketReissue: new HttpTicketIssueRequeue(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseUrl, timeoutCapMs: 3_000 }), internalToken) } : {}),
   }),
 });

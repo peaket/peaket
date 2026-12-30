@@ -146,3 +146,25 @@ test('BX-T9 ⑫ 읽지 못하면 까닭과 [다시 시도]를 보이고, 회차�
   await says(s, '1,204석');
   assert.equal(asked(s, other), 1);
 });
+
+test('BX-T20 ⑦ 판매 기록을 끝까지 읽어 파일 하나로 내려받고, 실패하면 알린다', async (t) => {
+  const SALES = `GET ${PATH}-sales`;
+  const sale = (saleId, over = {}) => ({ saleId, soldAt: '2026-10-25T07:00:00.000Z', seats: [{ label: '=R구역 1열 1번', tierName: 'R석', price: 132_000 }], amount: 132_000, reissueCount: 0, ...over });
+  const s = await openBoxOffice(t, { [READ]: ok(SELLING), [SALES]: offline });
+  await press(s, '판매 기록 내려받기');
+  await s.until(() => alertsShown(s) !== '', '실패 글');
+  assert.match(alertsShown(s), /서버에 연결하지 못했습니다/);
+
+  const files = [];
+  t.mock.method(URL, 'createObjectURL', (blob) => {
+    files.push(blob);
+    return 'blob:sales';
+  });
+  s.server.routes[SALES] = (call) => ok(call.query.includes('cursor=next') ? { items: [sale('s2', { cancellation: { canceledAt: '2026-10-25T07:05:00.000Z', reason: 'MISTAKE', refundAmount: 132_000, refundStatus: 'FAILED' } })], nextCursor: null } : { items: [sale('s1')], nextCursor: 'next' })(call);
+  await press(s, '판매 기록 내려받기');
+  await s.until(() => files.length === 1, '파일');
+  const lines = (await files[0].text()).replace('\uFEFF', '').trimEnd().split('\r\n');
+  assert.equal(lines[0], '판매 시각,판매 번호,좌석,장수,판매 금액,다시 뽑은 횟수,상태,취소 시각,취소 까닭,환불 금액,환불 상태');
+  assert.match(lines[1], /,s1,'=R구역 1열 1번\(R석\),1,132000,0,판매,,,,$/);
+  assert.match(lines[2], /,s2,.*,취소,.*,담당자 실수,132000,결제사 거절\(PEAKET 처리 중\)$/);
+});

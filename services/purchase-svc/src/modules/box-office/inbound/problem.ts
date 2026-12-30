@@ -17,6 +17,12 @@ const PROBLEMS: Readonly<Record<BoxOfficeProblemType, { status: number; title: s
   'walkup-sale-in-progress': { status: 409, title: '진행 중인 판매를 먼저 끝내 주세요' },
   'walkup-sale-not-cancellable': { status: 409, title: '취소할 수 없는 판매입니다' },
   'walkup-sale-state-conflict': { status: 409, title: '지금 상태에서는 할 수 없습니다' },
+  'paper-receipt-mismatch': { status: 422, title: '영수증의 금액이나 결제 시각이 판매 기록과 다릅니다' },
+  'paper-claim-not-available': { status: 409, title: '이 표로 접수할 수 있는 일이 아닙니다' },
+  'approval-self-not-allowed': { status: 403, title: '접수한 사람은 계좌를 넣을 수 없습니다' },
+  'compensation-not-account-pending': { status: 409, title: '배상 계좌를 기다리는 건이 아닙니다' },
+  'compensation-transfer-failed': { status: 422, title: '배상금 송금이 실패했습니다' },
+  'compensation-transfer-unavailable': { status: 503, title: '지금은 배상금을 보낼 수 없습니다' },
   'walkup-seat-unavailable': { status: 409, title: '다른 창구에서 고른 좌석이거나 팔 수 없는 좌석입니다' },
 };
 

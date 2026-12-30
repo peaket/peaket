@@ -1,0 +1,1 @@
+export { BoxOfficeShare } from './BoxOfficeShare';

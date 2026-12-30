@@ -20,6 +20,7 @@ export const PARTNER_INBOX_KINDS = [
   'PAYOUT_FAILED',
   'PAYOUT_HELD',
   'MERCH_RETURN_REQUESTED',
+  'BOX_OFFICE_UNSETTLED',
 ] as const;
 export type PartnerInboxKind = (typeof PARTNER_INBOX_KINDS)[number];
 export type PartnerInboxVars = Readonly<Record<string, string | boolean>>;
@@ -134,6 +135,16 @@ export const saleReviewRejectedEntry = (d: SaleReviewDecision & { readonly reaso
   vars: { productionTitle: d.productionTitle, reason: cut(d.reason, REASON_MAX), reapproval: d.reapproval },
   targetId: d.productionId,
   createdAt: d.decidedAt,
+});
+
+/** 권한 시간이 끝났는데 매표소 판매가 끝나지 않았다(ADR-0690, docs/features/box-office.md §8.2). 회차마다 한 번이다 */
+export const boxOfficeUnsettledEntry = (d: { readonly noticeId: string; readonly round: PartnerInboxRound; readonly receivedAt: Date }): PartnerInboxEntry => ({
+  promoterId: d.round.promoterId,
+  logicalKey: d.noticeId,
+  kind: 'BOX_OFFICE_UNSETTLED',
+  vars: roundVars(d.round),
+  targetId: d.round.productionId,
+  createdAt: d.receivedAt,
 });
 
 /** 관제가 공연 그림 한 장을 내렸거나 되돌렸다(ADR-0582 결정 6). 까닭은 운영자가 쓴 글이다 */

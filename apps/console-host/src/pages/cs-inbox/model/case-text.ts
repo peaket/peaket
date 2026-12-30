@@ -14,6 +14,10 @@ const CATEGORY_LABELS: Readonly<Record<string, string>> = {
   REFUND: '취소 환급',
   DEDUCTION_GAP: '공제한 뒤 회차 취소로 생긴 차액',
   MERCH_RETURN: '굿즈 반품',
+  // 매표소(당일 현장 판매)
+  WALKUP_REFUND: '결제사가 거절한 매표소 환불',
+  WALKUP_UNSETTLED: '끝나지 않은 매표소 판매',
+  WALKUP_COMPENSATION: '종이 표로 접수한 회차 취소 배상',
   // 미발권·닫힌 주문 과금
   DEADLINE_EXCEEDED: '발권 기한 지남',
   AUTO_RETRY_STOPPED: '같은 오류로 자동 재시도 멈춤',
@@ -126,6 +130,7 @@ const TARGET_NOUNS: Readonly<Record<string, string>> = {
 };
 
 function targetNounOf({ kind, category }: CaseKind): string {
+  if (category === 'WALKUP_UNSETTLED') return '회차';
   if (category === 'MERCH_RETURN') return '반품 상품';
   if (kind === 'REFUND_FAILED' && category === 'COMPENSATION') return '주문';
   if (kind === 'FLAGGED') return category === 'ENTRY_AFTER_CANCEL' ? '취소' : '이상 표시';
@@ -166,7 +171,8 @@ export interface CaseLink {
 const isCsRole = (role: string): boolean => role === 'cs_agent' || role === 'cs_lead';
 
 /** 이 건을 처리하는 다른 화면. 이 역할이 열 수 없거나 그런 화면이 없으면 null이다 */
-export function caseLinkOf({ kind, targetRef }: Pick<CaseView, 'kind' | 'targetRef'>, role: string): CaseLink | null {
+export function caseLinkOf({ kind, category, targetRef }: Pick<CaseView, 'kind' | 'category' | 'targetRef'>, role: string): CaseLink | null {
+  if (category === 'WALKUP_REFUND') return isCsRole(role) ? null : { to: '/cs/approvals', label: '결제 도구에서 확인하고 다시 보내기' };
   if (kind === 'JUDGEMENT_PENDING') return { to: `/cancellations/${targetRef}`, label: '회차 취소 판정 열기' };
   if (kind === 'APPROVAL_EXECUTION_FAILED') return { to: `/cs/approvals/${targetRef}`, label: '승인 업무 열기' };
   if (kind === 'SETTLEMENT_ADJUSTMENT_SUGGESTED' && role === 'cs_lead') return { to: '/cs/approvals', label: '승인 업무에서 수기 조정 요청하기' };

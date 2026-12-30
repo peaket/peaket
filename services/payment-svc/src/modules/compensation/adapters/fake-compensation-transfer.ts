@@ -27,12 +27,12 @@ export class FakeCompensationTransfer implements CompensationTransferPort {
   }
 
   async request(input: CompensationTransferRequest): Promise<CompensationTransferRecord> {
-    if (!this.#enabled) return { transferId: '', compensationId: input.compensationId, orderId: input.orderId, accountId: input.accountId, amount: input.amount, status: 'UNAVAILABLE', failureReason: 'compensation-transfer-not-configured' };
+    if (!this.#enabled) return { transferId: '', compensationId: input.compensationId, orderId: input.orderId, ...(input.accountId === undefined ? {} : { accountId: input.accountId }), amount: input.amount, status: 'UNAVAILABLE', failureReason: 'compensation-transfer-not-configured' };
     const existing = this.#byCompensation.get(input.compensationId);
     if (existing) return this.#rows.get(existing)!;
     const willFail = input.accountNumber.replace(/-/g, '').endsWith('0000');
     const transferId = `fake-${randomUUID()}-${willFail ? 'f' : 'p'}`;
-    const record: CompensationTransferRecord = { transferId, compensationId: input.compensationId, orderId: input.orderId, accountId: input.accountId, amount: input.amount, status: 'REQUESTED' };
+    const record: CompensationTransferRecord = { transferId, compensationId: input.compensationId, orderId: input.orderId, ...(input.accountId === undefined ? {} : { accountId: input.accountId }), amount: input.amount, status: 'REQUESTED' };
     this.#rows.set(transferId, record);
     this.#byCompensation.set(input.compensationId, transferId);
     return record;
@@ -48,7 +48,7 @@ export class FakeCompensationTransfer implements CompensationTransferPort {
       transferId,
       compensationId: known?.compensationId ?? '',
       orderId: known?.orderId ?? '',
-      accountId: known?.accountId ?? '',
+      ...(known?.accountId === undefined ? {} : { accountId: known.accountId }),
       amount: known?.amount ?? 0,
       status,
       ...(status === 'FAILED' ? { failureReason: 'fake-transfer-failed' } : {}),

@@ -54,7 +54,7 @@ import { CheckNickname } from './application/check-nickname.js';
 import { CancelSignup } from './application/cancel-signup.js';
 import { MemoryNicknameCheckLimits } from './adapters/memory-nickname-check-limits.js';
 import { NICKNAME_CHECK_LIMITS, type NicknameCheckLimits, STAFF_ASSIGNMENTS, type StaffAssignments } from './domain/ports.js';
-import { CORE_EVENT_OWNERS, type CoreEventOwners, DEFAULT_STAFF_INVITATION_URL, STAFF_ASSIGNMENT_STORE, STAFF_INVITE_MAILER, STAFF_SCAN_COUNTS, type StaffAssignmentStore, type StaffInviteMailer, type StaffScanCounts } from './domain/staff.js';
+import { CORE_EVENT_OWNERS, type CoreEventOwners, DEFAULT_STAFF_INVITATION_URL, STAFF_ASSIGNMENT_STORE, STAFF_INVITE_MAILER, STAFF_SCAN_COUNTS, STAFF_WALKUP_RECORDS, type StaffWalkupRecords, type StaffAssignmentStore, type StaffInviteMailer, type StaffScanCounts } from './domain/staff.js';
 import { CheckScannerSession } from './application/check-scanner-session.js';
 import { ListSignedInDevices } from './application/list-signed-in-devices.js';
 import { TerminateScannerSessions } from './application/terminate-scanner-sessions.js';
@@ -123,6 +123,7 @@ export interface SessionModuleOptions {
   coreEventOwners?: CoreEventOwners;
   /** 파트너 스태프 명단의 스캔·예외 통과 건수(ticket-svc). 없으면 건수 없이 준다 */
   staffScanCounts?: StaffScanCounts;
+  staffWalkupRecords?: StaffWalkupRecords;
   /** 현장 스태프 초대 메일 포트. 없으면 만들기·재발송이 503 staff-invite-mail-unavailable이다 */
   staffInviteMailer?: StaffInviteMailer;
   /** 초대 링크 앞부분(조각은 서비스가 붙인다). 없으면 기본값 */
@@ -187,6 +188,7 @@ export class SessionModule {
         PartnerStaffInvitations,
         ...(o.coreEventOwners ? [{ provide: CORE_EVENT_OWNERS, useValue: o.coreEventOwners }] : []),
         ...(o.staffScanCounts ? [{ provide: STAFF_SCAN_COUNTS, useValue: o.staffScanCounts }] : []),
+        ...(o.staffWalkupRecords ? [{ provide: STAFF_WALKUP_RECORDS, useValue: o.staffWalkupRecords }] : []),
         ...(o.staffInviteMailer ? [{ provide: STAFF_INVITE_MAILER, useValue: o.staffInviteMailer }] : []),
         { provide: STAFF_INVITATION_URL, useValue: o.staffInvitationUrl ?? DEFAULT_STAFF_INVITATION_URL },
         { provide: NEW_STAFF_INVITE_TOKEN, useValue: o.newStaffInviteToken ?? newStaffInviteToken },

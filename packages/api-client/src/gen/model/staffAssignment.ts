@@ -11,6 +11,7 @@
  */
 import type { StaffAssignmentRole } from './staffAssignmentRole';
 import type { StaffAssignmentStatus } from './staffAssignmentStatus';
+import type { StaffAssignmentWalkupSales } from './staffAssignmentWalkupSales';
 
 /**
  * 파트너용 명단에는 이메일·계정 ID를 넣지 않는다
@@ -35,4 +36,6 @@ export interface StaffAssignment {
      * @minimum 0
      */
   overrideCount?: number;
+  /** 매표 담당(box_office)이 그 회차에서 판 기록(ADR-0692). 명단 응답에만, 수락한 배정에만 있다. purchase-svc가 답하지 않으면 없다 */
+  walkupSales?: StaffAssignmentWalkupSales;
 }

@@ -82,6 +82,7 @@ test('R-T55 ① 요청 초안은 domain enum·UUID·시도 0~3·양의 정수 �
   const ok = paymentToolDraftOf(base);
   assert.deepEqual(ok, { ok: true, domain: 'TICKET', targetId: TARGET, orderId: ORDER, cancellationId: CANCEL, attempt: 1, amount: 8_000, reason: '재전송 사유' });
   assert.equal(paymentToolDraftOf({ ...base, domain: 'GOODS' }).ok, true);
+  assert.equal(paymentToolDraftOf({ ...base, domain: 'WALKUP' }).ok, true);
   assert.equal(paymentToolDraftOf({ ...base, reason: '가'.repeat(2_000) }).ok, true);
 
   const cases = [

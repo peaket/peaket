@@ -171,6 +171,7 @@ export function eventRefundServiceHandlers(useCases: EventRefundGrpcUseCases, o?
         compensation_total: { krw: p.compensationTotal },
         per_pg: p.perPg.map((x) => ({ pg: `PG_PROVIDER_${x.pg}`, orders: x.orders, estimated_seconds: x.estimatedSeconds })),
         compensation_orders: compensationOrdersView(p.compensationOrders),
+        ...(p.walkup ? { walkup: { sales: p.walkup.sales, tickets: p.walkup.tickets, refund_total: { krw: p.walkup.refundTotal }, compensation_max: { krw: p.walkup.compensationMax } } } : {}),
       };
     }),
     StartEventRefund: unary(async (r) => {

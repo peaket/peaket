@@ -10,10 +10,14 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 
+/**
+ * TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다
+ */
 export type PaymentRefundResendRequestDomain = typeof PaymentRefundResendRequestDomain[keyof typeof PaymentRefundResendRequestDomain];
 
 
 export const PaymentRefundResendRequestDomain = {
   TICKET: 'TICKET',
   GOODS: 'GOODS',
+  WALKUP: 'WALKUP',
 } as const;

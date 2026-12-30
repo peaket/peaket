@@ -293,6 +293,8 @@ REST(JSON/HTTP 1.1)·gRPC·Nest TCP를 같은 페이로드로 견주는 프로�
 
 **ADR-0648이 더한 호출(매표소 판매, 2026-12-29)**: `gw-scanner` → `purchase-svc` REST(`/v1/scanner/box-offices`·`/v1/scanner/walkup-sales`), `gw-partner` → `purchase-svc` REST(`/v1/partner/events/{eventId}/box-office`). `purchase-svc` → `payment-svc` gRPC `StartOnsitePayment`·`StopOnsitePayment`·`GetOnsitePaymentAvailability`, `purchase-svc` → `identity-svc` `ScannerSessionCheckService.CheckScannerSession`, `purchase-svc` → `ticket-svc` `ScannerDeviceLookupService`(매표 기기와 스태프 세션 확인). 같은 서비스의 `TerminateScannerSessions`(스캐너 세션 끝내기)는 기기를 폐기하는 ticket-svc만 부른다.
 
+**ADR-0690~0692가 더한 호출(매표소 뒤처리, 2026-12-31)**: `gw-ops` → `ops-svc` REST(`/v1/ops/paper-tickets`·`/v1/ops/paper-ticket-compensations`). `ops-svc` → `purchase-svc` 내부 HTTP(종이 표 접수, 매표소 환불 도구), `purchase-svc` → `ops-svc` 내부 HTTP(CS 건), `purchase-svc` → `core-svc` 내부 HTTP(파트너 알림), `identity-svc` → `purchase-svc` gRPC `WalkupStaffService`(담당자별 판매 기록).
+
 ### 3.3 서비스 안 구성 요소(C4 3단계)
 
 서비스 하나의 안쪽을 모듈 단위로 확대한 그림이다. §1의 1단계(시스템 맥락)와 §3의 2단계(컨테이너)에 이어지며, §3.1 서비스 맵의 모듈과 책임, §3.2 통신 표, 기능 설계서의 흐름을 그대로 그렸고 새 결정은 없다. 그림의 구성 요소 이름은 추천 적용이다(예매 핵심 경로의 세 묶음은 2026-10-22, ADR-0084. ops-svc·identity-svc·ticket-svc·trust-svc는 추천 적용 2026-10-30). 서비스 사이 호출의 모양은 docs/api/proto/README.md에 있다. 예매 핵심 경로의 세 묶음(purchase-svc, payment-svc, queue-svc와 admission-ctrl)에 이어, 상세 설계가 있는 ops-svc(docs/features/control-tower.md), identity-svc(docs/features/identity.md), ticket-svc(docs/features/offline-gate.md, docs/features/transfer-refund.md), trust-svc(docs/features/bot-defense.md)를 그렸다. core-svc는 굿즈·후기·문의 기능 설계를 쓸 때 그린다(docs/review/open-items.md 29번, ADR-0090).

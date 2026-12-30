@@ -25,23 +25,25 @@ function RequestForm() {
         </h3>
       </div>
       <div className="widget-body">
-        <p className="t-sm muted">환불 재전송은 결제사에 닿지 못한 환불을 다시 보냅니다. 원장 정리는 결제사에서는 끝났는데 우리 원장에 없는 환불을 적습니다.</p>
+        <p className="t-sm muted">환불 재전송은 결제사에 닿지 못한 환불과, 결제사가 거절한 매표소 환불을 다시 보냅니다. 원장 정리는 결제사에서는 끝났는데 우리 원장에 없는 환불을 적습니다.</p>
         <div className="cs-payment-tool-fields">
           <label className="field">
             <span className="label">대상 종류</span>
             <select className="input" value={input.domain} onChange={(e) => changeDraft('domain', e.target.value)}>
               <option value="TICKET">티켓</option>
               <option value="GOODS">굿즈</option>
+              <option value="WALKUP">매표소 판매</option>
             </select>
           </label>
           <label className="field">
             <span className="label">대상</span>
             <input className="input" value={input.targetId} maxLength={ID_INPUT_MAX} autoComplete="off" onChange={(e) => changeDraft('targetId', e.target.value)} />
-            <span className="hint">티켓은 취소 ID, 굿즈는 환불 ID입니다</span>
+            <span className="hint">티켓과 매표소 판매는 취소 ID, 굿즈는 환불 ID입니다</span>
           </label>
           <label className="field">
             <span className="label">주문 ID</span>
             <input className="input" value={input.orderId} maxLength={ID_INPUT_MAX} autoComplete="off" onChange={(e) => changeDraft('orderId', e.target.value)} />
+            <span className="hint">매표소 판매는 판매 번호입니다</span>
           </label>
           <label className="field">
             <span className="label">취소 ID</span>

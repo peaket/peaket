@@ -26,7 +26,7 @@ const LookupQuery = z
 const RefundResendBody = z
   .object({
     action: z.literal('REFUND_RESEND'),
-    domain: z.enum(['TICKET', 'GOODS']),
+    domain: z.enum(['TICKET', 'GOODS', 'WALKUP']),
     targetId: z.string().min(1),
     orderId: z.string().min(1),
     cancellationId: z.string().min(1),
@@ -38,7 +38,7 @@ const RefundResendBody = z
 const LedgerCorrectionCheckBody = z
   .object({
     action: z.literal('RECORD_PG_REFUND'),
-    domain: z.enum(['TICKET', 'GOODS']),
+    domain: z.enum(['TICKET', 'GOODS', 'WALKUP']),
     targetId: z.string().min(1),
     orderId: z.string().min(1),
     cancellationId: z.string().min(1),
@@ -50,7 +50,7 @@ const LedgerCorrectionCheckBody = z
 const LedgerCorrectionBody = z
   .object({
     approvalId: z.string().min(1),
-    domain: z.enum(['TICKET', 'GOODS']),
+    domain: z.enum(['TICKET', 'GOODS', 'WALKUP']),
     targetId: z.string().min(1),
     orderId: z.string().min(1),
     cancellationId: z.string().min(1),

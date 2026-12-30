@@ -15,6 +15,12 @@ export const staffAssignmentPageItemsItemScanCountMin = 0;
 
 export const staffAssignmentPageItemsItemOverrideCountMin = 0;
 
+export const staffAssignmentPageItemsItemWalkupSalesSaleCountMin = 0;
+
+export const staffAssignmentPageItemsItemWalkupSalesCanceledCountMin = 0;
+
+export const staffAssignmentPageItemsItemWalkupSalesReissueCountMin = 0;
+
 
 export const StaffAssignmentPage = zod.object({
   "items": zod.array(zod.object({
@@ -27,7 +33,13 @@ export const StaffAssignmentPage = zod.object({
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
   "validUntil": zod.iso.datetime({"offset":true}).optional(),
   "scanCount": zod.int().min(staffAssignmentPageItemsItemScanCountMin).optional().describe('그 회차에서 QR을 찍어 판정한 건수(통과·거부·확인 필요). 명단 응답에만, 수락한 배정에만 있다. 같은 사람을 다시 초대했으면 가장 새 배정에만 싣는다. ticket-svc가 답하지 않으면 없다(ADR-0688)'),
-  "overrideCount": zod.int().min(staffAssignmentPageItemsItemOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다')
+  "overrideCount": zod.int().min(staffAssignmentPageItemsItemOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다'),
+  "walkupSales": zod.object({
+  "saleCount": zod.int().min(staffAssignmentPageItemsItemWalkupSalesSaleCountMin).describe('판 건수(취소한 것 포함)'),
+  "canceledCount": zod.int().min(staffAssignmentPageItemsItemWalkupSalesCanceledCountMin).describe('실수나 고객 사정으로 취소한 건수. 회차 취소·연기는 빼고 센다'),
+  "reissueCount": zod.int().min(staffAssignmentPageItemsItemWalkupSalesReissueCountMin).describe('표를 다시 뽑은 횟수'),
+  "needsReview": zod.boolean().describe('취소 비율이 높거나 다시 뽑기가 잦아 살펴볼 만하다')
+}).optional().describe('매표 담당(box_office)이 그 회차에서 판 기록(ADR-0692). 명단 응답에만, 수락한 배정에만 있다. purchase-svc가 답하지 않으면 없다')
 }).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')),
   "nextCursor": zod.string().nullish()
 })

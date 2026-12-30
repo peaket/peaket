@@ -5,8 +5,9 @@
 import { type Clock, type Database, type DbTransaction, uuidv7 } from '@peaket/platform';
 import { sql, type SQL } from 'drizzle-orm';
 import type { OutboxSeatSaleEvents } from '../../../inventory/index.js';
-import type { AuditActor, CreateSaleResult, NewWalkupSale, WalkupSaleStore, WalkupTotals, WalkupWindow } from '../../domain/ports.js';
-import { refundTotalOf, type SeatRefunds, type WalkupCancelReason, type WalkupRefundStatus, type WalkupSale, type WalkupSaleStatus, type WalkupSeat, type WindowStatus } from '../../domain/walkup-sale.js';
+import type { AuditActor, CreateSaleResult, NewWalkupSale, RefundOpRequest, RefusedRefund, SalesPageKey, UnsettledEvent, WalkupBacklog, WalkupSaleStore, WalkupTotals, WalkupWindow } from '../../domain/ports.js';
+import type { SellerTally } from '../../domain/seller-tally.js';
+import { type EventPostponement, REFUND_MAX_ATTEMPT, refundTotalOf, type SeatRefunds, type WalkupCancelReason, type WalkupRefundStatus, type WalkupSale, type WalkupSaleStatus, type WalkupSeat, type WindowStatus } from '../../domain/walkup-sale.js';
 
 const TX = { isolationLevel: 'read committed' } as const;
 const UNIQUE_VIOLATION = '23505';
@@ -14,7 +15,7 @@ const UNIQUE_VIOLATION = '23505';
 type Exec = Pick<DbTransaction, 'execute'>;
 type AuditKind =
   | 'ENABLED' | 'DISABLED' | 'OPENED' | 'CLOSED' | 'HELD' | 'COLLECTING' | 'STOP_REQUESTED' | 'SOLD' | 'RELEASED'
-  | 'TICKETS_ISSUED' | 'PRINTED' | 'REISSUED' | 'CANCELED' | 'REFUND_DONE' | 'REFUND_FAILED';
+  | 'TICKETS_ISSUED' | 'PRINTED' | 'REISSUED' | 'CANCELED' | 'REFUND_DONE' | 'REFUND_FAILED' | 'REFUND_RESENT' | 'REFUND_CONFIRMED';
 
 /** 결과를 돌려주며 트랜잭션을 되돌리는 표지(오류가 아니다) */
 class Rollback<T> extends Error {
@@ -43,6 +44,8 @@ interface SaleRow {
   cancel_reason: WalkupCancelReason | null;
   refund_amount: number | null;
   refund_status: WalkupRefundStatus | null;
+  refund_attempt: number;
+  canceled_at: Date | string | null;
   seats: SeatJson[];
 }
 interface SeatJson {
@@ -62,7 +65,7 @@ interface SeatJson {
 /** 판매와 좌석을 한 문장으로 읽는다(판매마다 좌석을 따로 묻지 않는다) */
 const SALE = sql`
   s.id, s.event_id, s.seller_account_id, s.device_id, s.status, s.amount, s.hold_expires_at, s.created_at, s.collecting_at, s.stop_requested_at, s.card_declined_at, s.sold_at, s.printed_at,
-  s.issue_generation, s.check_attempts, s.cancellation_id, s.cancel_reason, s.refund_amount, s.refund_status,
+  s.issue_generation, s.check_attempts, s.cancellation_id, s.cancel_reason, s.refund_amount, s.refund_status, s.refund_attempt, s.canceled_at,
   (select json_agg(json_build_object('seatId', i.seat_id, 'index', i.seat_index, 'sectionId', i.section_id, 'sectionIndex', i.section_index, 'seatOffset', i.seat_offset,
       'tierId', i.tier_id, 'tierName', i.tier_name, 'label', i.seat_label, 'gateZone', i.gate_zone, 'price', i.unit_price, 'ticketId', i.ticket_id) order by i.seat_id)
      from walkup_sale_item i where i.sale_id = s.id) as seats`;
@@ -77,7 +80,7 @@ const seatOf = (s: SeatJson): WalkupSeat => {
 };
 
 function saleOf(r: SaleRow): WalkupSale {
-  const { cancellation_id: cancellationId, cancel_reason: reason, refund_amount: refundAmount, refund_status: refundStatus } = r;
+  const { cancellation_id: cancellationId, cancel_reason: reason, refund_amount: refundAmount, refund_status: refundStatus, canceled_at: canceledAt } = r;
   return {
     saleId: r.id,
     eventId: r.event_id,
@@ -95,7 +98,9 @@ function saleOf(r: SaleRow): WalkupSale {
     ...(r.printed_at !== null ? { printedAtMs: ms(r.printed_at) } : {}),
     issueGeneration: r.issue_generation,
     checkAttempts: r.check_attempts,
-    ...(cancellationId !== null && reason !== null && refundAmount !== null && refundStatus !== null ? { cancellation: { cancellationId, reason, refundAmount, refundStatus } } : {}),
+    ...(cancellationId !== null && reason !== null && refundAmount !== null && refundStatus !== null && canceledAt !== null
+      ? { cancellation: { cancellationId, reason, refundAmount, refundStatus, refundAttempt: r.refund_attempt, canceledAtMs: ms(canceledAt) } }
+      : {}),
   };
 }
 
@@ -185,6 +190,15 @@ export class DrizzleWalkupSaleStore implements WalkupSaleStore {
   async eventCancelled(eventId: string): Promise<boolean> {
     const r = await this.#db.execute(sql`select 1 from event_cancellation_request where event_id = ${eventId}::uuid and kind = 'CANCEL' and status in ('RUNNING', 'PAUSED', 'COMPLETED') limit 1`);
     return r.rows.length > 0;
+  }
+
+  async postponement(eventId: string): Promise<EventPostponement | undefined> {
+    const r = await this.#db.execute(sql`
+      select id, created_at, postponed_to, refund_window_closes_at from event_cancellation_request
+       where event_id = ${eventId}::uuid and kind = 'POSTPONE' and status in ('APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW') and postponed_to is not null and refund_window_closes_at is not null
+       order by created_at desc limit 1`);
+    const row = r.rows[0] as { id: string; created_at: Date | string; postponed_to: Date | string; refund_window_closes_at: Date | string } | undefined;
+    return row && { requestId: row.id, confirmedAtMs: ms(row.created_at), postponedToMs: ms(row.postponed_to), refundWindowClosesAtMs: ms(row.refund_window_closes_at) };
   }
 
   async blockedSeatIds(q: { eventId: string; entryOpensAtMs: number }): Promise<ReadonlySet<string>> {
@@ -358,9 +372,42 @@ export class DrizzleWalkupSaleStore implements WalkupSaleStore {
 
   async setRefundStatus(q: { saleId: string; status: Exclude<WalkupRefundStatus, 'PENDING'>; nowMs: number }): Promise<void> {
     await this.#inTx(async (tx) => {
-      const sale = await this.#change(tx, q.saleId, sql`refund_status = ${q.status}, next_check_at = null`, sql`refund_status = 'PENDING'`);
+      const failedAt = q.status === 'FAILED' ? time(q.nowMs) : sql`null`;
+      const sale = await this.#change(tx, q.saleId, sql`refund_status = ${q.status}, refund_failed_at = ${failedAt}, refund_case_opened_at = null, next_check_at = null`, sql`refund_status = 'PENDING'`);
       if (!sale) return false;
       await this.#audit(tx, { eventId: sale.eventId, saleId: q.saleId, kind: q.status === 'DONE' ? 'REFUND_DONE' : 'REFUND_FAILED', actor: {}, nowMs: q.nowMs, ...(sale.cancellation ? { amount: sale.cancellation.refundAmount } : {}) });
+      return true;
+    });
+  }
+
+  async findByCancellation(cancellationId: string): Promise<WalkupSale | undefined> {
+    return (await this.#sales(sql`where s.cancellation_id = ${cancellationId}::uuid`))[0];
+  }
+
+  async findByTicket(ticketId: string): Promise<WalkupSale | undefined> {
+    return (await this.#sales(sql`where s.id = (select i.sale_id from walkup_sale_item i where i.ticket_id = ${ticketId}::uuid)`))[0];
+  }
+
+  async resendRefund(q: RefundOpRequest): Promise<boolean> {
+    const set = sql`refund_status = 'PENDING', refund_attempt = refund_attempt + 1, next_check_at = ${time(q.nowMs)}, check_attempts = 0`;
+    return this.#runRefundOp(q, 'REFUND_RESENT', set, sql`refund_attempt < ${REFUND_MAX_ATTEMPT}`);
+  }
+
+  async confirmRefund(q: RefundOpRequest): Promise<boolean> {
+    return this.#runRefundOp(q, 'REFUND_CONFIRMED', sql`refund_status = 'DONE'`, sql`true`);
+  }
+
+  /** 거절된 환불에만 하고, 승인 번호를 함께 적어 같은 승인의 되풀이를 알아본다 */
+  async #runRefundOp(q: RefundOpRequest, kind: 'REFUND_RESENT' | 'REFUND_CONFIRMED', set: SQL, when: SQL): Promise<boolean> {
+    const found = await this.findByCancellation(q.cancellationId);
+    if (!found) return false;
+    return this.#inTx(async (tx) => {
+      const sale = await this.#change(tx, found.saleId, sql`${set}, refund_failed_at = null, refund_case_opened_at = null, refund_op_approval_id = ${q.approvalId}::uuid`, sql`refund_status = 'FAILED' and ${when}`);
+      if (!sale) {
+        const already = await tx.execute(sql`select 1 from walkup_sale where id = ${found.saleId}::uuid and refund_op_approval_id = ${q.approvalId}::uuid`);
+        return already.rows.length > 0;
+      }
+      await this.#audit(tx, { eventId: sale.eventId, saleId: sale.saleId, kind, actor: {}, detail: q.approvalId, nowMs: q.nowMs, ...(sale.cancellation ? { amount: sale.cancellation.refundAmount } : {}) });
       return true;
     });
   }
@@ -383,6 +430,75 @@ export class DrizzleWalkupSaleStore implements WalkupSaleStore {
       where s.status in ('HELD', 'COLLECTING', 'SOLD')
         and exists (select 1 from event_cancellation_request c where c.event_id = s.event_id and c.kind = 'CANCEL' and c.status in ('RUNNING', 'PAUSED', 'COMPLETED'))
       order by s.id limit ${limit}`);
+  }
+
+  async windowsOpenThroughPostponement(limit: number): Promise<string[]> {
+    // 바뀐 일시에 다시 연 매표소는 연 시각(updated_at)이 연기 확정보다 늦어 걸리지 않는다
+    const r = await this.#db.execute(sql`
+      select w.event_id from walkup_window w
+       where w.status = 'OPEN' and exists (select 1 from event_cancellation_request c where c.event_id = w.event_id and c.kind = 'POSTPONE' and c.created_at > w.updated_at)
+       order by w.event_id limit ${limit}`);
+    return (r.rows as { event_id: string }[]).map((x) => x.event_id);
+  }
+
+  async unfinishedSales(eventId: string): Promise<WalkupSale[]> {
+    return this.#sales(sql`where s.event_id = ${eventId}::uuid and s.status in ('HELD', 'COLLECTING') order by s.id`);
+  }
+
+  async refusedRefundsToReport(limit: number): Promise<RefusedRefund[]> {
+    const r = await this.#db.execute(sql`
+      select id, cancellation_id, refund_attempt, refund_amount from walkup_sale
+       where refund_failed_at is not null and refund_case_opened_at is null order by refund_failed_at, id limit ${limit}`);
+    return (r.rows as { id: string; cancellation_id: string; refund_attempt: number; refund_amount: number }[]).map((x) => ({ saleId: x.id, cancellationId: x.cancellation_id, refundAttempt: x.refund_attempt, amount: x.refund_amount }));
+  }
+
+  async markRefusalReported(q: { saleId: string; refundAttempt: number; nowMs: number }): Promise<void> {
+    await this.#db.execute(sql`update walkup_sale set refund_case_opened_at = ${time(q.nowMs)} where id = ${q.saleId}::uuid and refund_attempt = ${q.refundAttempt} and refund_failed_at is not null`);
+  }
+
+  async unsettledEventsToReport(limit: number): Promise<UnsettledEvent[]> {
+    // 결제나 발권이 남은 판매는 다음에 볼 시각이 꼭 있다(부분 색인 walkup_sale_due_idx로 읽는다)
+    const r = await this.#db.execute(sql`
+      select s.event_id, count(*)::int as n from walkup_sale s join walkup_window w on w.event_id = s.event_id
+       where s.next_check_at is not null and s.status in ('COLLECTING', 'SOLD') and w.unsettled_reported_at is null
+       group by s.event_id order by s.event_id limit ${limit}`);
+    return (r.rows as { event_id: string; n: number }[]).map((x) => ({ eventId: x.event_id, saleCount: x.n }));
+  }
+
+  async markUnsettledReported(q: { eventId: string; nowMs: number }): Promise<void> {
+    await this.#db.execute(sql`update walkup_window set unsettled_reported_at = ${time(q.nowMs)} where event_id = ${q.eventId}::uuid`);
+  }
+
+  async backlog(): Promise<WalkupBacklog> {
+    const r = await this.#db.execute(sql`
+      select (select min(collecting_at) from walkup_sale where next_check_at is not null and status = 'COLLECTING') as collecting,
+             (select min(canceled_at) from walkup_sale where next_check_at is not null and refund_status = 'PENDING') as refund,
+             (select count(*)::int from walkup_sale where refund_failed_at is not null) as refused`);
+    const row = r.rows[0] as { collecting: Date | string | null; refund: Date | string | null; refused: number };
+    return {
+      ...(row.collecting !== null ? { oldestCollectingAtMs: ms(row.collecting) } : {}),
+      ...(row.refund !== null ? { oldestRefundAtMs: ms(row.refund) } : {}),
+      refusedRefunds: row.refused,
+    };
+  }
+
+  async enabledUnopenedEvents(limit: number): Promise<string[]> {
+    const r = await this.#db.execute(sql`select event_id from walkup_window where enabled and status = 'READY' order by updated_at desc, event_id limit ${limit}`);
+    return (r.rows as { event_id: string }[]).map((x) => x.event_id);
+  }
+
+  async sellerTallies(eventId: string): Promise<SellerTally[]> {
+    const r = await this.#db.execute(sql`
+      select seller_account_id, count(*)::int as sales, count(*) filter (where cancel_reason in ('MISTAKE', 'CUSTOMER'))::int as canceled, sum(issue_generation - 1)::int as reissues
+        from walkup_sale where event_id = ${eventId}::uuid and status in ('SOLD', 'CANCELED') group by seller_account_id order by seller_account_id`);
+    return (r.rows as { seller_account_id: string; sales: number; canceled: number; reissues: number }[]).map((x) => ({ sellerAccountId: x.seller_account_id, saleCount: x.sales, canceledCount: x.canceled, reissueCount: x.reissues }));
+  }
+
+  async soldSales(q: { eventId: string; after?: SalesPageKey; limit: number }): Promise<WalkupSale[]> {
+    return this.#sales(sql`
+      where s.event_id = ${q.eventId}::uuid and s.status in ('SOLD', 'CANCELED')
+        ${q.after === undefined ? sql`` : sql`and (s.created_at, s.id) > (${time(q.after.createdAtMs)}, ${q.after.saleId}::uuid)`}
+      order by s.created_at, s.id limit ${q.limit}`);
   }
 
   get #db(): Exec {

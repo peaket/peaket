@@ -15,6 +15,7 @@ const DryRun = z.object({
   compensationTargets: z.number().int(),
   compensationTotal: z.number().int(),
   perPg: z.array(z.object({ pg: z.enum(PGS), orders: z.number().int(), estimatedSeconds: z.number().int() })),
+  walkup: z.object({ sales: z.number().int(), tickets: z.number().int(), refundTotal: z.number().int(), compensationMax: z.number().int() }).optional(),
 });
 const Progress = z.object({
   state: z.string(),

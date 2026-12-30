@@ -6,7 +6,7 @@ import { type AdminAuthz, type AdminAuthzPort, athOf, createService, MemoryDpopR
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryPurchaseSessions } from '../src/modules/inventory/index.js';
-import { boxOfficeWorld, EVENT, LEAD, OTHER_SELLER, PROMOTER, seatId, SELLER } from './box-office-world.js';
+import { boxOfficeWorld, ENTRY_OPENS_AT, EVENT, LEAD, OTHER_SELLER, PROMOTER, seatId, SELLER } from './box-office-world.js';
 
 const HOST = 'scanner-api.peaket.example';
 const TOKEN = 'staff-token';
@@ -108,17 +108,22 @@ async function stage() {
     });
     return { status: r.statusCode, body: r.payload ? (JSON.parse(r.payload) as Record<string, unknown>) : {}, headers: r.headers };
   }
-  const partner = async (method: 'GET' | 'PUT', body?: object, session = 'p1') => {
+  const partner = async (method: 'GET' | 'PUT', body?: object, session = 'p1', path = '') => {
     const r = await svc.http.inject({
       method,
-      url: PARTNER,
+      url: `${PARTNER}${path}`,
       headers: { 'x-user-id': LEAD.accountId, 'x-session-id': session, 'x-user-aud': 'partner', ...(body ? { 'content-type': 'application/json' } : {}) },
       ...(body ? { payload: JSON.stringify(body) } : {}),
     });
     return { status: r.statusCode, body: JSON.parse(r.payload) as Record<string, unknown> };
   };
+  /** 운영 콘솔의 서버(ops-svc)가 부르는 내부 경로 */
+  const ops = async (method: 'GET' | 'POST', path: string, body?: object, caller = 'ops-svc') => {
+    const r = await svc.http.inject({ method, url: `/internal/v1${path}`, headers: { 'x-peaket-caller': caller, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { payload: JSON.stringify(body) } : {}) });
+    return { status: r.statusCode, body: JSON.parse(r.payload) as Record<string, unknown> };
+  };
   const hold = (staff: Staff, numbers: readonly number[], extra: object = {}) => call(staff, 'POST', SALES, { seatIds: numbers.map(seatId), ...extra }, { 'idempotency-key': randomUUID() });
-  return { world, sessions, devices, admins, call, partner, hold, close: () => svc.close() };
+  return { world, sessions, devices, admins, call, partner, ops, hold, close: () => svc.close() };
 }
 
 let s: Awaited<ReturnType<typeof stage>>;
@@ -201,6 +206,76 @@ describe('매표소 경로', () => {
     expect((await s.partner('GET', undefined, 'p2')).status).toBe(200);
     s.admins.answer = { valid: true, role: 'partner_admin', tenantId: 'other-promoter' };
     expect((await s.partner('GET', undefined, 'p3')).status).toBe(404);
+  });
+
+  test('BX-T24 ① 매표소 화면은 종이 표에 찍을 판매자 상호를 받는다', async () => {
+    await s.world.openOffice();
+    expect((await s.call(lead, 'GET', OFFICE)).body.sellerName).toBe('주식회사 겨울기획');
+  });
+
+  test('BX-T20 ④ [ASVS v5.0.0-8.4.1] 파트너는 자기 회차의 판매 기록을 끝까지 나눠 받는다. 담당자 계정은 없다', async () => {
+    await s.world.openOffice();
+    const [first, second] = [await s.world.sell([1]), await s.world.sell([2, 3])];
+    await s.world.sales.cancel({ saleId: second.saleId, actor: LEAD, reason: 'MISTAKE' });
+    const page1 = await s.partner('GET', undefined, 'p1', '-sales?limit=1');
+    expect(page1.body.items).toEqual([{ saleId: first.saleId, soldAt: new Date(first.soldAtMs!).toISOString(), seats: [{ label: 'R구역 1열 1번', tierName: 'R석', price: 50_000 }], amount: 50_000, reissueCount: 0 }]);
+    const page2 = await s.partner('GET', undefined, 'p1', `-sales?limit=2&cursor=${String(page1.body.nextCursor)}`);
+    expect(page2.body).toMatchObject({ items: [{ saleId: second.saleId, amount: 100_000, cancellation: { reason: 'MISTAKE', refundAmount: 100_000, refundStatus: 'DONE' } }], nextCursor: null });
+    expect((await s.partner('GET', undefined, 'p1', '-sales?cursor=abc')).status).toBe(400);
+    s.admins.answer = { valid: true, role: 'partner_admin', tenantId: 'other-promoter' };
+    expect((await s.partner('GET', undefined, 'p3', '-sales')).status).toBe(404);
+  });
+
+  test('BX-T16 ⑥ [ASVS v5.0.0-8.2.1] 거절된 환불의 운영 도구는 ops-svc만 부르고, 같은 승인을 다시 실행해도 한 번만 나간다', async () => {
+    await s.world.openOffice();
+    const sale = await s.world.sell([1]);
+    s.world.refunds.answer = 'REJECTED';
+    const { cancellation } = await s.world.sales.cancel({ saleId: sale.saleId, actor: SELLER, reason: 'MISTAKE' });
+    const path = `/refund-ops/walkup-sales/${cancellation!.cancellationId}`;
+    const target = { orderId: sale.saleId, cancellationId: cancellation!.cancellationId, attempt: 0, amount: 50_000 };
+    const check = { ...target, action: 'REFUND_RESEND', domain: 'WALKUP', targetId: target.cancellationId };
+    expect((await s.ops('POST', `${path}/refund-checks`, check, 'core-svc')).status).toBe(403);
+    expect((await s.ops('POST', `${path}/refund-checks`, check)).body).toMatchObject({ eligible: true });
+    expect((await s.ops('POST', `${path}/refund-checks`, { ...check, amount: 1 })).body).toMatchObject({ eligible: false, code: 'AMOUNT_MISMATCH' });
+    s.world.refunds.answer = 'CANCELLED';
+    const approvalId = randomUUID();
+    for (let i = 0; i < 2; i += 1) expect((await s.ops('POST', `${path}/refund-resends`, { ...target, approvalId })).body).toMatchObject({ outcome: 'REARMED', paymentAttempt: 0, refundAttempt: 1 });
+    await s.world.advance(1_000);
+    expect(s.world.refunds.calls.map((c) => c.refundAttempt)).toEqual([0, 1]);
+    const again = await s.ops('POST', `${path}/refund-resends`, { ...target, approvalId: randomUUID() });
+    expect([again.status, typeOf(again), again.body.detail]).toEqual([409, 'refund-ops-conflict', 'REFUND_STATE']);
+  });
+
+  test('BX-T18 ④ 표 번호로 찾은 답에는 판매 금액과 결제 시각이 없고, 없는 표는 404, 영수증이 다르면 422다', async () => {
+    await s.world.openOffice();
+    const sale = await s.world.sell([1, 2]);
+    const path = `/box-office/paper-tickets/${sale.seats[0]!.ticketId}`;
+    s.world.clock.advance(1);
+    s.world.postpone(7 * 86_400_000);
+    expect((await s.ops('GET', path)).body).toEqual({
+      eventId: EVENT,
+      seatLabel: 'R구역 1열 1번',
+      tierName: 'R석',
+      ticketsInSale: 2,
+      saleStatus: 'SOLD',
+      refundWindowClosesAt: new Date(ENTRY_OPENS_AT + 3_600_000 + 7 * 86_400_000).toISOString(),
+      claims: ['POSTPONEMENT_REFUND'],
+    });
+    expect((await s.ops('GET', `/box-office/paper-tickets/${randomUUID()}`)).status).toBe(404);
+    const claim = (amount: number) => s.ops('POST', `${path}/postponement-refunds`, { receipt: { amount, paidAt: new Date(sale.soldAtMs!).toISOString() }, receivedBy: randomUUID() });
+    const wrong = await claim(50_000);
+    expect([wrong.status, typeOf(wrong)]).toEqual([422, 'paper-receipt-mismatch']);
+    // 돌려준 금액도 싣지 않는다. 회차 취소 배상을 접수할 때 영수증과 견줄 값이다
+    expect((await claim(100_000)).body).toMatchObject({ saleStatus: 'CANCELED', cancellation: { reason: 'EVENT_POSTPONED', refundStatus: 'DONE' }, claims: [] });
+    expect(JSON.stringify((await s.ops('GET', path)).body)).not.toContain('100000');
+  });
+
+  test('BX-T19 ⑪ [ASVS v5.0.0-14.2.4] 배상 계좌의 모양이 틀리면 송금하지 않고, 답에는 끝 4자리만 있다', async () => {
+    const compensation = await s.world.compensations.create({ requestId: randomUUID(), saleId: randomUUID(), eventId: EVENT, baseAmount: 100_000, amount: 10_000, receivedBy: randomUUID(), nowMs: 0 });
+    const send = (accountNumber: string) => s.ops('POST', `/box-office/compensations/${compensation.compensationId}/account`, { account: { bankCode: '06', accountNumber, holderName: '김관객' }, sentBy: randomUUID() });
+    expect((await send('계좌')).status).toBe(400);
+    expect(s.world.sender.sent).toEqual([]);
+    expect((await send('110123454321')).body).toEqual({ compensationId: compensation.compensationId, amount: 10_000, status: 'REQUESTED', accountLast4: '4321' });
   });
 
   test('BX-T1 ⑥ 단말기 결제가 준비되지 않은 환경에서는 켤 수 없다', async () => {

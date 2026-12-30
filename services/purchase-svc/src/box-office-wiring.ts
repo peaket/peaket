@@ -1,12 +1,13 @@
 // 매표소(ADR-0648) 조립: 저장소·클라이언트를 만들고 모듈 인자, 스캐너·파트너 권한 확인, 실행기, 닫기를 한 묶음으로 준다. start.ts가 부른다.
 // PEAKET_SCANNER_API_ORIGIN(스캐너 API의 바깥 출처)이 있으면 기기 증명의 주소를 그 값으로 견준다. 없으면 게이트웨이가 넘긴 머리로 만든다(ticket-svc의 PEAKET_PUBLIC_ORIGIN과 같은 뜻).
 // payment-svc·ticket-svc·identity-svc·core-svc 주소가 모두 있을 때만 연다. 하나라도 없으면 매표 경로를 열지 않는다(온라인 판매는 그대로다).
-import { type AdminAuthzPort, type Clock, createExternalHttpClient, type Database, type HotRedis, needsRealAddress, publicAddressFromEnv, type ScannerAuthWiring } from '@peaket/platform';
+import { type AdminAuthzPort, type Clock, createExternalHttpClient, type Database, type HotRedis, needsRealAddress, publicAddressFromEnv, type Registry, type ScannerAuthWiring } from '@peaket/platform';
 import {
   type BoxOfficeLogger,
   type BoxOfficeParts,
   createBoxOffice,
   type CustomerRefund,
+  DrizzlePaperCompensations,
   DrizzleWalkupSaleStore,
   GrpcAdminAuthz,
   GrpcOnsitePayments,
@@ -14,14 +15,19 @@ import {
   GrpcScannerDevices,
   GrpcScannerSessions,
   HttpEventOwners,
+  HttpWalkupCaseNotices,
+  HttpWalkupPartnerNotices,
   LayoutBoxOfficeCatalog,
+  PaperCompensationSender,
+  PromWalkupSignals,
   RedisDpopReplay,
 } from './modules/box-office/index.js';
 import { type LayoutSeatMap, type OutboxSeatSaleEvents, RedisSaleCounts, RedisWalkupSeats } from './modules/inventory/index.js';
-import { type BusinessCalendar, eventStartsAtOf, GrpcPaymentCancellations, quoteRefund } from './modules/refund/index.js';
+import { type BusinessCalendar, eventStartsAtOf, GrpcCompensationTransfer, GrpcPaymentCancellations, quoteRefund } from './modules/refund/index.js';
 
-/** 회차 판매자를 읽는 시간 한도 [가정] */
-const OWNER_READ_CAP_MS = 500;
+/** core-svc와 ops-svc를 부르는 시간 상한 [가정]. 읽기는 어댑터가 더 짧게 끊는다 */
+const CORE_CALL_CAP_MS = 5_000;
+const CASE_CALL_CAP_MS = 5_000;
 
 export interface BoxOfficeWiringOptions {
   readonly env: Record<string, string | undefined>;
@@ -39,6 +45,7 @@ export interface BoxOfficeWiring {
   readonly parts: BoxOfficeParts;
   readonly scanner: ScannerAuthWiring;
   readonly adminAuthz: AdminAuthzPort;
+  registerMetrics(registry: Registry): void;
   close(): void;
 }
 
@@ -53,6 +60,11 @@ export function wireBoxOffice(o: BoxOfficeWiringOptions): BoxOfficeWiring | unde
   const devices = new GrpcScannerDevices({ address: ticket });
   const sessions = new GrpcScannerSessions({ address: identity });
   const adminAuthz = new GrpcAdminAuthz({ address: identity });
+  const transfers = new GrpcCompensationTransfer({ address: payment });
+  const coreClient = createExternalHttpClient({ provider: 'core-svc', baseUrl: core, timeoutCapMs: CORE_CALL_CAP_MS, clock: o.clock });
+  const internalToken = env.PEAKET_INTERNAL_TOKEN;
+  const owners = new HttpEventOwners({ client: coreClient, clock: o.clock, ...(internalToken ? { internalToken } : {}) });
+  const signals = new PromWalkupSignals();
   const parts = createBoxOffice({
     store: new DrizzleWalkupSaleStore({ database: o.database, clock: o.clock, ...(o.seatEvents ? { seatEvents: o.seatEvents } : {}) }),
     catalog: new LayoutBoxOfficeCatalog({ seatMap: o.seatMap, counts: new RedisSaleCounts(o.redis), startsAtOf: eventStartsAtOf }),
@@ -60,10 +72,12 @@ export function wireBoxOffice(o: BoxOfficeWiringOptions): BoxOfficeWiring | unde
     payments,
     tickets,
     refunds,
-    owners: new HttpEventOwners({
-      client: createExternalHttpClient({ provider: 'core-svc', baseUrl: core, timeoutCapMs: OWNER_READ_CAP_MS, clock: o.clock }),
-      ...(env.PEAKET_INTERNAL_TOKEN ? { internalToken: env.PEAKET_INTERNAL_TOKEN } : {}),
-    }),
+    owners,
+    compensations: new DrizzlePaperCompensations({ database: o.database, clock: o.clock }),
+    compensationSender: new PaperCompensationSender(transfers, owners),
+    ...(env.PEAKET_OPS_HTTP_URL ? { cases: new HttpWalkupCaseNotices(createExternalHttpClient({ provider: 'ops-svc', baseUrl: env.PEAKET_OPS_HTTP_URL, timeoutCapMs: CASE_CALL_CAP_MS, clock: o.clock }), internalToken) } : {}),
+    partners: new HttpWalkupPartnerNotices(coreClient, internalToken),
+    signals,
     customerRefund: customerRefundOf(o.calendar),
     saleStopped: o.saleStopped,
     clock: o.clock,
@@ -73,8 +87,9 @@ export function wireBoxOffice(o: BoxOfficeWiringOptions): BoxOfficeWiring | unde
     parts,
     scanner: { devices, sessions, replay: new RedisDpopReplay(o.redis), ...scannerApiOriginOf(env) },
     adminAuthz,
+    registerMetrics: (registry) => void signals.register(registry),
     close: () => {
-      for (const c of [payments, refunds, tickets, devices, sessions, adminAuthz]) c.close();
+      for (const c of [payments, refunds, transfers, tickets, devices, sessions, adminAuthz]) c.close();
     },
   };
 }

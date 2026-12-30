@@ -14,8 +14,8 @@ export const compensationTransfer = pgTable(
     // 지급대행이 준 송금 ID. UNAVAILABLE이면 빈 글자다
     transferId: text('transfer_id').notNull(),
     orderId: uuid('order_id').notNull(),
-    // 결제자 계정
-    accountId: uuid('account_id').notNull(),
+    // 결제자 계정. 매표소 표의 배상은 구매자를 몰라 비운다(ADR-0691)
+    accountId: uuid('account_id'),
     // 상계할 파트너(주최 측). PAID일 때 partner_receivable.promoter_id가 된다
     promoterId: uuid('promoter_id').notNull(),
     // 원래 회차. 상품 배상은 null

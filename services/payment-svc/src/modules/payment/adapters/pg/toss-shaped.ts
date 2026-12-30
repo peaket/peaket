@@ -130,11 +130,12 @@ function lastDeclinedAtMsOf(json: Record<string, unknown> | undefined): number |
 
 /**
  * 토스 모양 취소 요약(ADR-0477 결정 2). cancels 배열이 있으면 각 항목의 cancelAmount가 유한 수이고 cancelStatus가 글이어야 한다.
- * DONE만 성공 합에 세고 DONE이 아닌 항목이 있으면 pending이다. cancels가 없으면 DONE이고 totalAmount === balanceAmount일 때만 빈 성공 목록이다
+ * DONE만 성공 합에 세고 DONE이 아닌 항목이 있으면 pending이다. cancels가 없거나 null이면 DONE이고 totalAmount === balanceAmount일 때만 빈 성공 목록이다
  */
 function tossCancelSummaryOf(raw: Record<string, unknown>): PgRawCancelSummary {
   const unknown: PgRawCancelSummary = { known: false, successfulAmounts: [], pending: true };
-  if (raw.cancels !== undefined) {
+  // 취소한 적이 없는 결제의 cancels는 null로 온다
+  if (raw.cancels !== undefined && raw.cancels !== null) {
     if (!Array.isArray(raw.cancels)) return unknown;
     const successfulAmounts: number[] = [];
     let pending = false;

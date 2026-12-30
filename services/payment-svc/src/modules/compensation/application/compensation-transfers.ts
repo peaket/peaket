@@ -56,7 +56,7 @@ class MemoryCompensationTransferStore implements CompensationTransferStore {
     return this.#rows.get(transferId);
   }
 
-  async claim(record: { readonly compensationId: string; readonly orderId: string; readonly accountId: string; readonly amount: number; readonly accountLast4: string; readonly promoterId: string; readonly eventId?: string }): Promise<{ readonly record: CompensationTransferRecord; readonly claimed: boolean }> {
+  async claim(record: { readonly compensationId: string; readonly orderId: string; readonly accountId?: string; readonly amount: number; readonly accountLast4: string; readonly promoterId: string; readonly eventId?: string }): Promise<{ readonly record: CompensationTransferRecord; readonly claimed: boolean }> {
     // 이벤트 루프 안에서 확인과 쓰기 사이에 await가 없어 두 호출이 겹쳐도 한 번만 선점한다(운영은 유일 인덱스)
     const claimedTransferId = this.#byCompensation.get(record.compensationId);
     const existing = claimedTransferId === undefined ? undefined : this.#rows.get(claimedTransferId);
@@ -66,7 +66,7 @@ class MemoryCompensationTransferStore implements CompensationTransferStore {
       transferId: `${CLAIM_PREFIX}${randomUUID()}`,
       compensationId: record.compensationId,
       orderId: record.orderId,
-      accountId: record.accountId,
+      ...(record.accountId === undefined ? {} : { accountId: record.accountId }),
       amount: record.amount,
       status: 'REQUESTED',
       accountLast4: record.accountLast4,
@@ -88,7 +88,7 @@ class MemoryCompensationTransferStore implements CompensationTransferStore {
       transferId: record.transferId,
       compensationId,
       orderId: record.orderId,
-      accountId: record.accountId,
+      ...(record.accountId === undefined ? {} : { accountId: record.accountId }),
       amount: record.amount,
       status: record.status,
       ...(record.failureReason === undefined ? {} : { failureReason: record.failureReason }),
@@ -192,7 +192,7 @@ export class CompensationTransfers {
   }
 
   async request(input: CompensationTransferRequest): Promise<CompensationTransferRecord> {
-    if (!UUID.test(input.compensationId) || !UUID.test(input.orderId) || !UUID.test(input.accountId)) throw new CompensationTransferProblem('INVALID', 'ID 모양이 올바르지 않습니다');
+    if (!UUID.test(input.compensationId) || !UUID.test(input.orderId) || (input.accountId !== undefined && !UUID.test(input.accountId))) throw new CompensationTransferProblem('INVALID', 'ID 모양이 올바르지 않습니다');
     // promoter_id는 proto에서 필수 글자지만, 옛 gRPC 시험 대역은 빈 값으로 부른다. PAID가 아니면 쓰지 않고, PAID인데 없으면 UNAVAILABLE이다
     const promoterId = input.promoterId === undefined || input.promoterId === '' ? undefined : input.promoterId;
     if (promoterId !== undefined && !UUID.test(promoterId)) throw new CompensationTransferProblem('INVALID', 'ID 모양이 올바르지 않습니다');
@@ -208,7 +208,7 @@ export class CompensationTransfers {
     const claim = await this.store.claim({
       compensationId: input.compensationId,
       orderId: input.orderId,
-      accountId: input.accountId,
+      ...(input.accountId === undefined ? {} : { accountId: input.accountId }),
       amount: input.amount,
       accountLast4,
       promoterId: promoterId ?? UNKNOWN_PROMOTER,
@@ -237,7 +237,7 @@ export class CompensationTransfers {
       ...sent,
       compensationId: input.compensationId,
       orderId: input.orderId,
-      accountId: input.accountId,
+      ...(input.accountId === undefined ? {} : { accountId: input.accountId }),
       amount: input.amount,
       promoterId: promoterId ?? UNKNOWN_PROMOTER,
       ...(input.eventId === undefined ? {} : { eventId: input.eventId }),

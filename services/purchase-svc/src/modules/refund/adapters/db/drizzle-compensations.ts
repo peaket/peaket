@@ -27,7 +27,7 @@ interface Row {
   readonly event_cancellation_request_id: string;
   readonly order_id: string;
   readonly event_id: string;
-  readonly account_id: string;
+  readonly account_id: string | null;
   readonly promoter_id: string | null;
   readonly base_amount: number | string;
   readonly amount: number | string;
@@ -49,7 +49,7 @@ const recordOf = (r: Row): CompensationRecord => ({
   eventCancellationRequestId: r.event_cancellation_request_id,
   orderId: r.order_id,
   eventId: r.event_id,
-  accountId: r.account_id,
+  ...(r.account_id !== null ? { accountId: r.account_id } : {}),
   ...(r.promoter_id !== null ? { promoterId: r.promoter_id } : {}),
   baseAmount: Number(r.base_amount),
   amount: Number(r.amount),

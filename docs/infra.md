@@ -640,13 +640,14 @@ flowchart LR
 | [RB-42](runbooks/RB-42.md) | WAF 로그·CloudTrail 보안 경보 대응(2026-12-05, F-09-6 T1): ① 어느 경보인지 `severity`·`kind`·`webacl`·`rule`로 가른다 ② SEV1이면 인시던트를 선언하고 증거(WAF 로그 오브젝트·CloudTrail 이벤트 JSON)를 먼저 보존한다 ③ 경보별로 root·추적·KMS·비상 접근은 RB-37, 비밀 유출은 RB-26, 게이트웨이·NLB는 RB-13과 함께 본다 ④ WAF 차단은 콘솔 손편집 대신 명령 4와 `waf-block-expirer`를 쓴다 ⑤ 스캔이 멈춘 것과 실제 공격이 없는 것을 구분한다 | WAF 로그 차단·세기 급증, CloudTrail root·추적 변경·비상 접근·보호 키·IAM/버킷/보안 그룹 변경·MFA 없는 로그인, 스캔 stale/실패(SEV1~SEV3, docs/observability.md §5) | ADR-0441·0139·0171·0321, docs/observability.md §5·§9 |
 | [RB-43](runbooks/RB-43.md) | CI 가지 깨짐·CI 신호 끊김 대응(F-01-11-pipeline, 2026-12-12): ① 경보의 `repo`·`branch` 라벨을 본다 ② GitHub 상태와 Actions 실행을 확인해 GitHub 장애와 우리 실패를 가른다 ③ 가지 실패는 고치거나 되돌리고 흔들림이면 다시 돌린다 ④ 수집기 `stale`은 CronJob `suspend`·Job 로그 끝 코드(2 설정, 1 호출)·토큰·Pushgateway·네트워크를 본다 ⑤ 하루를 넘기거나 `release/*`가 출시 직전에 깨지면 소유자에게 알린다 | `ci_branch_broken_30m`·`ci_signal_stale`(SEV3, docs/observability.md §5) | ADR-0441, docs/devops.md §13, docs/review/plans/F-01-11-pipeline.md |
 | [RB-44](runbooks/RB-44.md) | 총괄 관리 계정이 모두 잠겼을 때(ADR-0571, 2026-12-25): ① 쓸 수 있는 총괄이 정말 한 명도 없는지 본다 ② 인시던트를 열고 돌릴 사람과 허락할 사람을 나눈다 ③ 비상 접근으로 `admin-break-glass`를 돌려 잠긴 총괄의 해제 링크를 만들거나(인증 앱 코드가 있어야 풀린다) 새 총괄을 초대한다 ④ 들어온 총괄이 나머지를 재초대한다 | 총괄 모두가 로그인하지 못한다는 신고 | docs/security/auth-controls.md §3.2 |
+| [RB-45](runbooks/RB-45.md) | 매표소가 열리지 않거나 결제·환불이 끝나지 않을 때(ADR-0690, 2026-12-31): ① 열리지 않으면 현장 화면의 까닭을 보고 온라인에 남은 홀드·주문부터 끝낸다 ② 결제의 결과를 모르면 결제사 화면에서 판매 번호로 승인을 확인한다. 확인 없이 좌석을 풀지 않는다 ③ 결제사가 거절한 환불은 CS 처리함의 건에서 확인하고 결제 도구로 다시 보낸다 ④ 현금으로 받거나 돌려주지 않는다 | `walkup_late_to_open`·`walkup_collecting_overdue`·`walkup_refund_overdue`·`walkup_refund_refused`(SEV3) | docs/features/box-office.md §8.2·§10 |
 
 원인 유형별 런북 색인(추천 적용 2026-10-21, ADR-0078 결정 4): 원인 유형 9가지는 docs/planning/03-policies-glossary.md §4 '원인 유형'에 있으며, 포스트모템의 주 원인 유형과 이름이 같다. 한 런북이 여러 유형에 들 수 있다.
 
 | 원인 유형 | 먼저 볼 런북 |
 | --- | --- |
 | 변경 | RB-23(되돌리기·동결 중 긴급 변경), RB-24(DB 마이그레이션), RB-25(배포 경로), RB-27(입장 정책 검증), RB-28(동결 달력), RB-29(관리형 유지보수·버전 올리기) |
-| 외부 의존 | RB-07(결제사 승인), RB-19(결제사 취소·환불 지연), RB-35(셔플 비콘), RB-04(대기 상태 파일 CDN·원본), RB-40(CloudFront·DNS 전체 장애) |
+| 외부 의존 | RB-07(결제사 승인), RB-19(결제사 취소·환불 지연), RB-35(셔플 비콘), RB-04(대기 상태 파일 CDN·원본), RB-40(CloudFront·DNS 전체 장애), RB-45(매표소 결제·환불) |
 | 내부 저장소·메시징 | RB-05·RB-06(대기열·좌석 Redis), RB-10(Aurora), RB-11(Kafka·보류 사건), RB-32(느린 쿼리·긴 트랜잭션), RB-34(스트림 작업자), RB-39(Outbox 릴레이 밀림) |
 | 용량·포화 | RB-02(프리워밍), RB-03(진입 Degraded), RB-30(오토스케일 정지·수동 고정) |
 | 코드 결함 | RB-23(되돌리기), RB-31(진단 증거), RB-36(불변식 위반 의심) |

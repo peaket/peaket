@@ -5,6 +5,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { createService, fakeClock } from '@peaket/platform';
 import { AppModule } from '../src/app.module.js';
+import type { MemoryCatalogRepository } from '../src/modules/catalog/index.js';
 import { FakeMailTransport, MemoryPartnerNoticeStore, PartnerNotificationWorker, type FanNotifyWiring } from '../src/modules/notify/index.js';
 import { FakeIdentity, quiet } from './support.js';
 import { OPTOUT_KEY } from './fan-notify-support.js';
@@ -35,13 +36,13 @@ export const BODY =
 export const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 /** 시험마다 새 서비스. mail에 null을 주면 조립이 만든 기본 전송기를 쓴다 */
-export async function partnerNoticeStage(o: { mail?: FakeMailTransport | null } = {}) {
+export async function partnerNoticeStage(o: { mail?: FakeMailTransport | null; catalog?: MemoryCatalogRepository } = {}) {
   const store = new MemoryPartnerNoticeStore();
   const mail = o.mail === undefined ? new FakeMailTransport() : o.mail;
   const clock = fakeClock({ now: NOW });
   const wiring: FanNotifyWiring = { partnerNotices: store, optOutKey: OPTOUT_KEY, ...(mail ? { mail } : {}) };
   const env = { PEAKET_ENV: 'ci', PEAKET_INTERNAL_TOKEN: INTERNAL_TOKEN };
-  const svc = await createService({ name: 'core-svc', module: AppModule.register({ memory: true, notify: { fanNotify: wiring, env } }), env, clock, logDestination: quiet(), adminAuthz: new FakeIdentity() });
+  const svc = await createService({ name: 'core-svc', module: AppModule.register({ memory: true, ...(o.catalog ? { catalog: o.catalog } : {}), notify: { fanNotify: wiring, env } }), env, clock, logDestination: quiet(), adminAuthz: new FakeIdentity() });
   const worker = svc.app.get(PartnerNotificationWorker);
   return {
     svc,

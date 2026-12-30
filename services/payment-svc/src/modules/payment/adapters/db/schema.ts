@@ -417,7 +417,7 @@ export const paymentOpsCorrection = pgTable(
   },
   (t) => [
     unique('payment_ops_correction_attempt_key').on(t.paymentId, t.cancellationId, t.attempt),
-    check('payment_ops_correction_domain_check', sql`${t.domain} IN ('TICKET', 'GOODS')`),
+    check('payment_ops_correction_domain_check', sql`${t.domain} IN ('TICKET', 'GOODS', 'WALKUP')`),
     check('payment_ops_correction_pg_check', sql`${t.pg} IN (${PG_LIST})`),
     check('payment_ops_correction_attempt_check', sql`${t.attempt} >= 0 AND ${t.attempt} <= 3`),
     check('payment_ops_correction_amount_check', sql`${t.amount} > 0`),

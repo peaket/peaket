@@ -127,6 +127,21 @@ describe('R-T46 ②·RV-25 Preview→Start의 compensation_orders 왕복', () =>
   });
 });
 
+test('BX-T23 ④ 미리보기의 매표소 판매를 원으로 읽고, 판매가 없으면 싣지 않는다', async () => {
+  const a = new GrpcEventRefunds({ address });
+  const walkupOf = async (walkup: object | undefined) => {
+    previewAnswer = { target_orders: 0, compensation_orders: [], per_pg: [], ...(walkup ? { walkup } : {}) };
+    return (await a.preview({ eventId: EVENT, requestId: REQUEST, fault: 'ORGANIZER' })).walkup;
+  };
+  try {
+    expect(await walkupOf({ sales: 2, tickets: 3, refund_total: { krw: 133_333 }, compensation_max: { krw: 13_334 } })).toEqual({ sales: 2, tickets: 3, refundTotal: 133_333, compensationMax: 13_334 });
+    expect(await walkupOf({ sales: 0, tickets: 0, refund_total: { krw: 0 }, compensation_max: { krw: 0 } })).toBeUndefined();
+    expect(await walkupOf(undefined)).toBeUndefined();
+  } finally {
+    a.close();
+  }
+});
+
 // R-T53 ⑫ 온세일 미룸 두 칸을 관제 진행률로 읽는다(F-07-15-defer, 계획 docs/review/plans/F-07-15-defer.md §3.2 O1·O2).
 // 정본: docs/features/transfer-refund.md §5 '관제 진행률에 싣기'·§11 R-T53 ⑫. 구현이 맞출 이름: EventRefundJobProgress.onsaleDeferral{since, until}(ISO 8601).
 // 시험 gRPC 서버는 @peaket/contracts/proto 설명자로 직렬화하므로, 구현 커밋의 contracts gen이 GetEventRefundJobResponse에

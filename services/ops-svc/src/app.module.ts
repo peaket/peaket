@@ -1,7 +1,7 @@
 ﻿// 뿌리 모듈: 운영 명령·CS 처리함의 저장소를 DB/메모리로 골라 싣는다.
 // DB 조립은 감사 체인 작업자·5분 앵커와 명령 정비 작업을 모듈 수명주기로 켠다(BAT-355). 지표 묶음은 COMMAND_SIGNALS·AUDIT_SIGNALS로 내놓는다.
 import { type DynamicModule, Module } from '@nestjs/common';
-import { type Database, databaseModule } from '@peaket/platform';
+import { type Database, databaseModule, systemClock } from '@peaket/platform';
 import {
   AuditCheckpointService,
   AuditModule,
@@ -120,6 +120,7 @@ import {
 import { DemandForecastModule, demandForecastWiringFromEnv, type DemandForecastWiring } from './modules/demand-forecast/index.js';
 import { MemoryReportSource, MemoryReportStore, type ReportSource, type ReportStore } from './modules/reports/index.js';
 import type { SaleScheduleSource } from './modules/readiness/index.js';
+import { type BoxOfficeClaims, PaperTicketsModule, UnavailableBoxOfficeClaims } from './modules/paper-tickets/index.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { DecisionsModule, DrizzleDecisionStore, MemoryDecisionStore, ReportTriggerSource, reportDecisionLookup, type DecisionStore } from './modules/decisions/index.js';
 import type { AdminIdentity, AdminReauth, PromoterDirectory } from './modules/admin-accounts/domain/ports.js';
@@ -161,6 +162,8 @@ interface CommonWiring {
   readonly calendar?: BusinessCalendar;
   /** CS '다시 발권'(F-06-3 T2) purchase 내부 HTTP. 없으면 그 경로가 503이다 */
   readonly ticketReissue?: TicketIssueRequeue;
+  /** 종이 표 접수(purchase-svc 매표소 내부 HTTP, ADR-0691). 없으면 그 경로가 503이다 */
+  readonly boxOfficeClaims?: BoxOfficeClaims;
   /** 현장 확인 건의 대조 자료(ticket-svc gRPC, GAT-310). 없으면 상세는 '읽지 못함'이고 남용 표시로 넘기기가 503이다 */
   readonly gateFlagReviews?: import('./modules/cases/index.js').GateFlagReviews;
   /** 예외 통과의 사후 검토 결과를 적는 곳(ticket-svc gRPC). 없으면 그 건의 해결이 503이다 */
@@ -437,6 +440,11 @@ function notificationDeliveriesModule(o: CommonWiring, cases: CsCaseKit, chain: 
     cases: o.notificationDeliveries?.cases ?? new CsUndeliveredCases(cases.store, o.calendar),
     audit: chain,
   });
+}
+
+/** 종이 표 접수(ADR-0691). 재인증은 승인 업무와 같은 검증기를 쓴다 */
+function paperTicketsModule(o: CommonWiring, cases: CsCaseKit, audit: AuditChain): DynamicModule {
+  return PaperTicketsModule.register({ claims: o.boxOfficeClaims ?? new UnavailableBoxOfficeClaims(), cases: cases.receive, audit, reauth: sharedReauthOf(o) ?? new UnavailableApprovalVerifier(), clock: { ...systemClock, now: clockOf(o) } });
 }
 
 /** CS 처리함 부품 한 벌(건 요청 처리기·기한 알림·실패한 승인 업무의 건·이의 보낼 호출·답변 감사) */
@@ -720,6 +728,7 @@ function databaseImports(input: DatabaseWiring): NonNullable<DynamicModule['impo
     }),
     LiveModule.register(new OpsLiveFeed({ commands: store, checkpoints }), liveExtrasOf(o)),
     casesModule(o, cases, background, background),
+    paperTicketsModule(o, cases, chain),
     notificationDeliveriesModule(o, cases, chain),
     AlertsModule.register(alerts, new DrizzleAlertHygieneSource(o.database)),
     StatisticsLogModule.register(
@@ -834,6 +843,7 @@ function memoryImports(input: CommonWiring): NonNullable<DynamicModule['imports'
     AuditModule.register(checkpoints, { intake: new MemoryAuditIntakeStore(chain), downloads: dataAccess, ...(chain instanceof MemoryAuditChain ? { ledger: { reader: new MemoryAuditLedger(chain), access: dataAccess } } : {}), ...(o.auditSignals ? { signals: o.auditSignals } : {}) }),
     LiveModule.register(new OpsLiveFeed({ commands: store, checkpoints }), liveExtrasOf(o)),
     casesModule(o, cases, undefined, o.background === false ? undefined : o.background),
+    paperTicketsModule(o, cases, chain),
     notificationDeliveriesModule(o, cases, chain),
     AlertsModule.register(memoryAlerts),
     StatisticsLogModule.register(

@@ -61,7 +61,7 @@ export class GrpcCompensationTransfer implements CompensationTransferLookup {
         {
           compensation_id: q.compensationId,
           order_id: q.orderId,
-          account_id: q.accountId,
+          account_id: q.accountId ?? '',
           amount: q.amount,
           bank_code: q.account.bankCode,
           account_number: q.account.accountNumber,

@@ -1,0 +1,101 @@
+# 매표소 경보의 합성 시계열 시험(ADR-0690, BX-T21). rule_files는 저장소 뿌리 기준이다. 파드 둘이 같은 값을 내도 경보는 하나다.
+rule_files:
+  - deploy/platform/observability/alerts/box-office.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'BX-T21 ⑥ walkup_late_to_open: 울린다'
+    interval: 15s
+    input_series:
+      - series: 'walkup_late_to_open_events{instance="a"}'
+        values: '1x60'
+      - series: 'walkup_late_to_open_events{instance="b"}'
+        values: '1x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="walkup_late_to_open",alertstate="firing",kind="cause",severity="sev3"}'
+            value: 1
+  - name: 'BX-T21 ⑥ walkup_late_to_open: 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'walkup_late_to_open_events{instance="a"}'
+        values: '1x16 0x60'
+      - series: 'walkup_late_to_open_events{instance="b"}'
+        values: '1x16 0x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+  - name: 'BX-T21 ⑦ walkup_collecting_overdue: 울린다'
+    interval: 15s
+    input_series:
+      - series: 'walkup_collecting_oldest_seconds{instance="a"}'
+        values: '1801x60'
+      - series: 'walkup_collecting_oldest_seconds{instance="b"}'
+        values: '1801x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="walkup_collecting_overdue",alertstate="firing",kind="cause",severity="sev3"}'
+            value: 1
+  - name: 'BX-T21 ⑦ walkup_collecting_overdue: 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'walkup_collecting_oldest_seconds{instance="a"}'
+        values: '1800x60'
+      - series: 'walkup_collecting_oldest_seconds{instance="b"}'
+        values: '1800x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+  - name: 'BX-T21 ⑧ walkup_refund_overdue: 울린다'
+    interval: 15s
+    input_series:
+      - series: 'walkup_refund_oldest_seconds{instance="a"}'
+        values: '3601x60'
+      - series: 'walkup_refund_oldest_seconds{instance="b"}'
+        values: '3601x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="walkup_refund_overdue",alertstate="firing",kind="cause",severity="sev3"}'
+            value: 1
+  - name: 'BX-T21 ⑧ walkup_refund_overdue: 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'walkup_refund_oldest_seconds{instance="a"}'
+        values: '3600x60'
+      - series: 'walkup_refund_oldest_seconds{instance="b"}'
+        values: '3600x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+  - name: 'BX-T21 ⑨ walkup_refund_refused: 울린다'
+    interval: 15s
+    input_series:
+      - series: 'walkup_refund_refused{instance="a"}'
+        values: '1x5900'
+      - series: 'walkup_refund_refused{instance="b"}'
+        values: '1x5900'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 1445m
+        exp_samples:
+          - labels: 'ALERTS{alertname="walkup_refund_refused",alertstate="firing",kind="cause",severity="sev3"}'
+            value: 1
+  - name: 'BX-T21 ⑨ walkup_refund_refused: 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'walkup_refund_refused{instance="a"}'
+        values: '1x5520 0x400'
+      - series: 'walkup_refund_refused{instance="b"}'
+        values: '1x5520 0x400'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 1445m
+        exp_samples: []

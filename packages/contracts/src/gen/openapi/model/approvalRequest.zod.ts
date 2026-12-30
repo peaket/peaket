@@ -58,7 +58,7 @@ export const ApprovalRequest = zod.object({
 }).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
-  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS', 'WALKUP']).optional().describe('TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다'),
   "targetId": zod.string().optional(),
   "orderId": zod.string().optional(),
   "cancellationId": zod.string().optional(),

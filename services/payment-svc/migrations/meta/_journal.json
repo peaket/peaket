@@ -400,6 +400,13 @@
       "when": 1798300000072,
       "tag": "0072_payment_card_declined",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798300000074,
+      "tag": "0074_walkup_followup",
+      "breakpoints": true
     }
   ]
 }

@@ -67,8 +67,8 @@ export function caseViewOf(raw: unknown): CaseView | null {
   };
 }
 
-/** 서버가 근거 금액을 싣지 않는 건인가(소유자 결정 D25-31). 화면은 까닭만 알린다. 금액을 가리는 것은 서버다 */
-export const isAmountHidden = (c: Pick<CaseView, 'kind'>, role: string): boolean => c.kind === 'SETTLEMENT_ADJUSTMENT_SUGGESTED' && role === 'cs_agent';
+/** 서버가 근거 금액을 싣지 않는 건인가(소유자 결정 D25-31, ADR-0690). 화면은 까닭만 알린다. 금액을 가리는 것은 서버다 */
+export const isAmountHidden = (c: Pick<CaseView, 'kind' | 'category'>, role: string): boolean => (c.kind === 'SETTLEMENT_ADJUSTMENT_SUGGESTED' || c.category === 'WALKUP_REFUND') && role === 'cs_agent';
 
 /** 목록 응답. 모양 틀린 행은 버린다 */
 export function casePageOf(raw: unknown): CasePage {
@@ -94,6 +94,8 @@ export const FILTER_KINDS: readonly string[] = [
   'JUDGEMENT_PENDING',
   'DISPUTE',
   'REFUND_FAILED',
+  // 끝나지 않은 매표소 판매만 들어온다(ADR-0690)
+  'UNKNOWN_PAYMENT',
   'FLAGGED',
   'REFUND_ACCOUNT_PENDING',
   'COMPENSATION_PENDING',
@@ -152,7 +154,7 @@ export const filterKindsFor = (role: string): readonly string[] => (role === 'op
 /** 종류별 기한(d5 §7.6 건 종류 표의 '기한' 칸) */
 const DUE_GUIDE: readonly { due: string; kinds: string }[] = [
   { due: '확인 4시간', kinds: '결제 뒤 미발권, 닫힌 주문에 과금' },
-  { due: '1영업일', kinds: '판정 대기, 이상 표시(취소 뒤 입장), 남용 표시, 권리 침해 삭제 요청, 불법 촬영물 신고, 알림 미도달' },
+  { due: '1영업일', kinds: '판정 대기, 이상 표시(취소 뒤 입장), 남용 표시, 끝나지 않은 매표소 판매, 권리 침해 삭제 요청, 불법 촬영물 신고, 알림 미도달' },
   { due: '3영업일', kinds: '문의, 환급 실패, 환불 대기, 소명(양도 회수 소명은 입장 시작 전), 게시물 신고, 미성년자 계약 취소, 반품 처리 지연, 현장 확인·예외 통과 사후 검토, 부정 예매 이의 보상' },
   { due: '진행 1영업일, 결과 3영업일', kinds: '미보고 스캐너' },
   { due: '진행 3영업일, 결과 10영업일', kinds: '분쟁 접수, 정산 이의' },

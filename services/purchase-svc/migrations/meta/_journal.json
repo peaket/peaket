@@ -381,6 +381,27 @@
       "breakpoints": true
     },
     {
+      "idx": 60,
+      "version": "7",
+      "when": 1798200000060,
+      "tag": "0060_walkup_followup",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798200000061,
+      "tag": "0061_walkup_followup_validate",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798200000062,
+      "tag": "0062_walkup_followup_idx",
+      "breakpoints": true
+    },
+    {
       "idx": 65,
       "version": "7",
       "when": 1798200000065,

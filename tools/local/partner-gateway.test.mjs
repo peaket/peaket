@@ -27,7 +27,7 @@ async function listen(t, handler) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 async function stage(t) {
-  const seen = { identity: [], core: [] };
+  const seen = { identity: [], core: [], purchase: [] };
   const backend = (name) => (req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.url === '/internal/jwks/admin.json') return res.end(JSON.stringify({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'admin-sa13' }] }));
@@ -36,7 +36,8 @@ async function stage(t) {
   };
   const identity = await listen(t, backend('identity'));
   const core = await listen(t, backend('core'));
-  const gateway = await listen(t, partnerGateway({ PEAKET_IDENTITY_HTTP: identity, PEAKET_CORE_HTTP: core, PEAKET_PARTNER_APP_ORIGIN: ORIGIN, PEAKET_IDENTITY_ISSUER: ISSUER }));
+  const purchase = await listen(t, backend('purchase'));
+  const gateway = await listen(t, partnerGateway({ PEAKET_IDENTITY_HTTP: identity, PEAKET_CORE_HTTP: core, PEAKET_PURCHASE_HTTP: purchase, PEAKET_PARTNER_APP_ORIGIN: ORIGIN, PEAKET_IDENTITY_ISSUER: ISSUER }));
   return { seen, gateway };
 }
 
@@ -48,12 +49,21 @@ test('SA-13 ② 로컬 게이트웨이는 로그인한 GET을 identity-svc에만
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { displayName: null, emailMasked: 'ha***@haeoreum.example', role: 'partner_admin' });
   assert.equal(r.headers.get('access-control-allow-origin'), ORIGIN);
-  assert.deepEqual(seen, { identity: [{ method: 'GET', url: PATH, user: sub, session: sid, aud: 'partner' }], core: [] });
+  assert.deepEqual(seen, { identity: [{ method: 'GET', url: PATH, user: sub, session: sid, aud: 'partner' }], core: [], purchase: [] });
 });
 
 test('SA-13 ③ 로컬 게이트웨이는 토큰 없는 GET을 뒤로 넘기지 않고 401로 막는다', async (t) => {
   const { seen, gateway } = await stage(t);
   const r = await fetch(gateway + PATH, { headers: { origin: ORIGIN } });
   assert.equal(r.status, 401);
-  assert.deepEqual(seen, { identity: [], core: [] });
+  assert.deepEqual(seen, { identity: [], core: [], purchase: [] });
+});
+
+test('BX-T20 ⑩ 로컬 게이트웨이는 매표소의 현황과 판매 기록을 purchase-svc에 보낸다', async (t) => {
+  const { seen, gateway } = await stage(t);
+  const cookie = `__Secure-peaket_partner_at=${accessToken({ sub: randomUUID(), sid: randomUUID() })}`;
+  const paths = ['box-office', 'box-office-sales?cursor=a'].map((path) => `/v1/partner/events/${randomUUID()}/${path}`);
+  for (const path of paths) await (await fetch(gateway + path, { headers: { origin: ORIGIN, cookie } })).json();
+  assert.deepEqual(seen.purchase.map((r) => r.url), paths);
+  assert.deepEqual(seen.core, []);
 });

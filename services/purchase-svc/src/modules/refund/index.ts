@@ -223,6 +223,9 @@ export { EventRefundError, EventRefundService, type EventRefundErrorCode } from 
 export { MemoryEventRefundAttemptStore, MemoryEventRefundStore } from './adapters/memory-event-refund-store.js';
 export { DrizzleEventRefundStore } from './adapters/db/drizzle-event-refund-store.js';
 export { DrizzleEventRefundAttempts } from './adapters/db/drizzle-event-refund-attempts.js';
+export { DrizzleWalkupSalesInEvent } from './adapters/db/drizzle-walkup-sales-in-event.js';
+export { walkupRefundEstimateOf, type WalkupRefundEstimate } from './domain/event-refund.js';
+export type { WalkupSalesInEvent } from './domain/event-refund-ports.js';
 export { DrizzleEventRefundTargets } from './adapters/db/drizzle-event-refund-targets.js';
 export { CancelTicketEventRefund } from './application/cancel-ticket-event-refund.js';
 export { HttpRefundFailureNotice } from './adapters/http-refund-failure-notice.js';
@@ -275,6 +278,6 @@ export {
 export type { AbuseFlagCrossing, AbuseFlagNotice, AbuseFlagSignals, UserCancellationCounts } from './domain/ports.js';
 export { HttpAbuseFlagNotice } from './adapters/http-abuse-flag-notice.js';
 export { DrizzleUserCancellationCounts } from './adapters/db/drizzle-user-cancellation-counts.js';
-export { CsCaseRejected } from './adapters/cs-case-response.js';
+export { CsCaseRejected, requireAccepted } from './adapters/cs-case-response.js';
 export { HttpDeductionGapNotice } from './adapters/http-deduction-gap-notice.js';
 export type { EventRefundGrpcOptions } from './inbound/event-refund.grpc.js';

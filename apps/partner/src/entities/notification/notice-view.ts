@@ -22,7 +22,7 @@ const STATEMENT_TITLES: Readonly<Record<string, string>> = {
 /** 알림이 가리키는 회차. 뒤에 붙는 알림 시각과 헷갈리지 않게 '회차'를 붙인다 */
 const roundDetails = (vars: Vars) => [vars.productionTitle, vars.startsAt && `회차 ${kstStamp(vars.startsAt)}`];
 
-function roundHref(tab: 'settlement' | 'cancellation', { vars, targetId }: PartnerNotification): Pick<NoticeText, 'href'> {
+function roundHref(tab: 'settlement' | 'cancellation' | 'staff', { vars, targetId }: PartnerNotification): Pick<NoticeText, 'href'> {
   if (targetId === null || vars.eventId === undefined) return {};
   return { href: routes.eventRound(encodeURIComponent(targetId), tab, encodeURIComponent(vars.eventId)) };
 }
@@ -136,6 +136,8 @@ function textOf(n: PartnerNotification): NoticeText {
     case 'PRODUCTION_IMAGE_TAKEN_DOWN':
     case 'PRODUCTION_IMAGE_RESTORED':
       return imageText(n);
+    case 'BOX_OFFICE_UNSETTLED':
+      return { title: '매표소에 끝나지 않은 판매가 있습니다', details: [...roundDetails(vars), 'PEAKET이 결제사에 확인해 마무리합니다'], ...roundHref('staff', n) };
     case 'URGENT_NOTICE':
       return { title: urgentTitle(vars), details: [vars.body] };
     default:

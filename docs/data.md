@@ -984,6 +984,7 @@ erDiagram
         boolean enabled "파트너가 켰는가"
         text status "READY|OPEN|CLOSED"
         timestamptz updated_at
+        timestamptz unsettled_reported_at "끝나지 않은 판매를 CS와 파트너에게 알린 때(0060, ADR-0690). 회차마다 한 번이다"
     }
     walkup_sale {
         uuid id PK "매표소 판매 한 건. seat_sale.order_id, 결제 원장의 order_id, 티켓의 order_id가 이 값이다"
@@ -1004,10 +1005,14 @@ erDiagram
         timestamptz next_check_at "실행기가 다음에 볼 때(부분 색인 walkup_sale_due_idx). 볼 것이 없으면 비운다"
         int check_attempts
         timestamptz canceled_at
-        uuid cancellation_id "결제 취소의 멱등 키"
-        text cancel_reason "MISTAKE|CUSTOMER|EVENT_CANCELLED"
+        uuid cancellation_id "결제 취소의 멱등 키(부분 유일 색인 walkup_sale_cancellation_key, 0062)"
+        text cancel_reason "MISTAKE|CUSTOMER|EVENT_CANCELLED|EVENT_POSTPONED(0060, ADR-0691)"
         int refund_amount
         text refund_status "PENDING|DONE|FAILED"
+        int refund_attempt "결제사에 보낸 시도 번호(0~3). 거절된 환불을 운영자가 다시 보낼 때 1 올린다(0060, ADR-0690)"
+        timestamptz refund_failed_at "결제사가 거절한 때(부분 색인 walkup_sale_refund_failed_idx). 다시 보내면 비운다"
+        timestamptz refund_case_opened_at "거절을 CS 처리함이 받은 때. 비어 있으면 1분마다 다시 알린다"
+        uuid refund_op_approval_id "마지막으로 실행한 결제 도구 승인. 같은 승인을 다시 실행해도 한 번이다"
     }
     walkup_sale_item {
         uuid sale_id PK
@@ -1021,7 +1026,7 @@ erDiagram
         uuid id PK "바뀐 기록. 앱 역할은 더하기만 한다"
         uuid event_id
         uuid sale_id "켜기·열기·닫기면 비움"
-        text kind "ENABLED|DISABLED|OPENED|CLOSED|HELD|COLLECTING|STOP_REQUESTED|SOLD|RELEASED|TICKETS_ISSUED|PRINTED|REISSUED|CANCELED|REFUND_DONE|REFUND_FAILED"
+        text kind "ENABLED|DISABLED|OPENED|CLOSED|HELD|COLLECTING|STOP_REQUESTED|SOLD|RELEASED|TICKETS_ISSUED|PRINTED|REISSUED|CANCELED|REFUND_DONE|REFUND_FAILED|REFUND_RESENT|REFUND_CONFIRMED(끝의 둘은 결제 도구, 0060)"
         uuid actor_account_id "서버가 스스로 한 것이면 비움"
         text device_id
         int amount
@@ -1284,7 +1289,8 @@ erDiagram
         uuid event_cancellation_request_id "회차 취소 확정 요청(외래 키 없이 둔다). (event_cancellation_request_id, order_id) 유일이라 다시 확정해도 한 행이다(추천 적용 2026-11-20, BAT-425, ADR-0317, purchase 0030)"
         uuid order_id
         uuid event_id "원래 회차"
-        uuid account_id "그 주문의 결제자. 목록·상세는 이 계정의 건만 준다"
+        uuid account_id "그 주문의 결제자. 목록·상세는 이 계정의 건만 준다. 매표소 표의 배상은 비운다(0060, ADR-0691)"
+        uuid received_by "매표소 표의 배상을 접수한 관리 계정. account_id와 received_by 가운데 꼭 하나만 있다(compensation_payee_check). 이 계정은 배상 계좌를 넣지 못한다. 매표소면 order_id는 walkup_sale.id다"
         uuid promoter_id "배상금을 상계할 주최 측. purchase-svc가 파트너 ID를 읽는 길이 생기기 전에는 빈 값 허용"
         int base_amount "그 주문의 대상 표 권면 합"
         int amount "base_amount의 10%, 원 미만 올림(한 번만 계산해 저장). 0원 주문은 행 0"
@@ -1452,7 +1458,7 @@ erDiagram
         uuid compensation_id "UNIQUE. purchase compensation.id. 멱등 키이고 한 행이다(추천 적용 2026-11-20, BAT-425, ADR-0317, payment 0024)"
         text transfer_id "지급대행이 준 송금 ID. UNAVAILABLE이면 빈 글자다. 이 행만 계좌를 다시 넣을 때 새로 보낸다(ADR-0652)"
         uuid order_id
-        uuid account_id "결제자 계정"
+        uuid account_id "결제자 계정. 매표소 표의 배상은 비운다(0074, ADR-0691)"
         uuid promoter_id "상계할 파트너(주최 측). PAID일 때 partner_receivable.promoter_id"
         uuid event_id "원래 회차. 상품 배상은 null"
         bigint amount "CHECK > 0. 배상금(10%·원 미만 올림, purchase가 계산해 저장한 값)"
@@ -2452,9 +2458,9 @@ erDiagram
     }
     partner_notification {
         text dedup_key PK "중복 열쇠, 1~200자. 이루는 값은 notify §4.16·§4.17(추천 적용 2026-12-14, F-06-3-notice, ADR-0468)"
-        text kind "PAYOUT_POSTPONED|URGENT_NOTICE|PAYOUT_ACCOUNT_CHANGED|PAYOUT_FAILED|PAYOUT_HELD|MERCH_RETURN_REQUESTED(CHECK, core 0168, ADR-0682)"
+        text kind "PAYOUT_POSTPONED|URGENT_NOTICE|PAYOUT_ACCOUNT_CHANGED|PAYOUT_FAILED|PAYOUT_HELD|MERCH_RETURN_REQUESTED|BOX_OFFICE_UNSETTLED(CHECK, core 0168·0174, ADR-0682·0690)"
         uuid promoter_id FK "promoter.id. 받는 주소는 보낼 때 promoter.email에서 읽는다"
-        jsonb vars "문구 변수. PAYOUT_POSTPONED는 payoutDate(YYYY-MM-DD), URGENT_NOTICE는 phase·title·body·sentAt, 계좌 변경은 changedAt·holdUntil, 지급 실패·보류는 what(공연 이름·회차 일시나 상품 정산의 한 주)·reason, 반품 요청은 orderNumber"
+        jsonb vars "문구 변수. PAYOUT_POSTPONED는 payoutDate(YYYY-MM-DD), URGENT_NOTICE는 phase·title·body·sentAt, 계좌 변경은 changedAt·holdUntil, 지급 실패·보류는 what(공연 이름·회차 일시나 상품 정산의 한 주)·reason, 반품 요청은 orderNumber, BOX_OFFICE_UNSETTLED는 eventTitle"
         text status "PENDING|RETRYING|SENT|DEAD|EXPIRED"
         int attempts "대행을 부르거나 이메일이 없어 실패한 횟수, 0 이상"
         timestamptz next_attempt_at
@@ -3325,8 +3331,8 @@ erDiagram
 
 **운영 결제 도구 원장(2026-12-18, 소유자 결정 D18-2, ADR-0477, FEAT-payment-ops-tools-2026-12-18)**: 새 표 네 개다. 권한은 각 서비스 앱 역할에 표마다 필요한 만큼만 주고(운영 결제 도구 승인 표 `payment_ops_action`은 읽기·넣기·고치기, 이력 표 셋은 읽기·넣기) 지우는 권한은 주지 않는다. 어느 표에도 결제사 원문·계좌번호·카드·연락처·요청 사유 글은 넣지 않는다(사유 글은 ops `approval_request.reason_text`에만 둔다).
 
-- `payment_ops_action`(ops DB, 마이그레이션 0070, `approval_request` 자식): `approval_id uuid PK`(FK `approval_request.id`), `action text`(`REFUND_RESEND|RECORD_PG_REFUND`), `domain text`(`TICKET|GOODS`), `target_id uuid`(티켓 `order_cancellation.id`, 굿즈 사슬 끝 `merch_refund.id`), `order_id uuid`, `cancellation_id text`(payment-svc 취소 ID), `attempt smallint`(0~3), `amount int`(>0), `pg text`(`TOSS|PORTONE|SIMULATOR`), `status text`(`PENDING_APPROVAL|EXECUTING|DONE|FAILED|REJECTED`), `precheck jsonb NOT NULL`(정규화한 결제·취소 행·결제사 취소 요약·도메인 요약), `result jsonb`, `result_code text`, `created_at`·`updated_at`·`executed_at timestamptz`. 부분 유일 인덱스 `payment_ops_action_open_uq (domain, target_id, cancellation_id, attempt) WHERE status IN ('PENDING_APPROVAL','EXECUTING','FAILED')`가 같은 취소 행에 열린 도구 승인 요청을 하나로 제한한다. `approval_request`의 두 새 종류는 `required_approvals=2`, `due_at=NULL`이고 `reason_code`가 `REFUND_RESEND|RECORD_PG_REFUND`다. `ops_app`에 `SELECT, INSERT, UPDATE`만 준다.
-- `payment_ops_correction`(payment DB, 마이그레이션 0044): `approval_id uuid PK`, `domain text`(`TICKET|GOODS`), `target_id uuid`, `order_id uuid`, `payment_id uuid`(FK 없음), `cancellation_id text`, `attempt int`(0~3), `amount int`(>0), `pg text`, `result jsonb NOT NULL`, `created_at`·`corrected_at timestamptz`. `UNIQUE (payment_id, cancellation_id, attempt)`로 같은 결제 취소 행을 두 승인이 보정하지 못하게 한다. `payment_app`에 `SELECT, INSERT`만 준다. `payment_cancel` 행은 이 표와 같은 트랜잭션에서 `CANCELED`·`fail_reason` 빔·`canceled_at=now`로 바뀌고 `payment.cancelled_amount`가 한 번 는다.
+- `payment_ops_action`(ops DB, 마이그레이션 0070, `approval_request` 자식): `approval_id uuid PK`(FK `approval_request.id`), `action text`(`REFUND_RESEND|RECORD_PG_REFUND`), `domain text`(`TICKET|GOODS|WALKUP`, `WALKUP`은 0138), `target_id uuid`(티켓 `order_cancellation.id`, 굿즈 사슬 끝 `merch_refund.id`, 매표소 `walkup_sale.cancellation_id`), `order_id uuid`, `cancellation_id text`(payment-svc 취소 ID), `attempt smallint`(0~3), `amount int`(>0), `pg text`(`TOSS|PORTONE|SIMULATOR`), `status text`(`PENDING_APPROVAL|EXECUTING|DONE|FAILED|REJECTED`), `precheck jsonb NOT NULL`(정규화한 결제·취소 행·결제사 취소 요약·도메인 요약), `result jsonb`, `result_code text`, `created_at`·`updated_at`·`executed_at timestamptz`. 부분 유일 인덱스 `payment_ops_action_open_uq (domain, target_id, cancellation_id, attempt) WHERE status IN ('PENDING_APPROVAL','EXECUTING','FAILED')`가 같은 취소 행에 열린 도구 승인 요청을 하나로 제한한다. `approval_request`의 두 새 종류는 `required_approvals=2`, `due_at=NULL`이고 `reason_code`가 `REFUND_RESEND|RECORD_PG_REFUND`다. `ops_app`에 `SELECT, INSERT, UPDATE`만 준다.
+- `payment_ops_correction`(payment DB, 마이그레이션 0044): `approval_id uuid PK`, `domain text`(`TICKET|GOODS|WALKUP`, `WALKUP`은 0074), `target_id uuid`, `order_id uuid`, `payment_id uuid`(FK 없음), `cancellation_id text`, `attempt int`(0~3), `amount int`(>0), `pg text`, `result jsonb NOT NULL`, `created_at`·`corrected_at timestamptz`. `UNIQUE (payment_id, cancellation_id, attempt)`로 같은 결제 취소 행을 두 승인이 보정하지 못하게 한다. `payment_app`에 `SELECT, INSERT`만 준다. `payment_cancel` 행은 이 표와 같은 트랜잭션에서 `CANCELED`·`fail_reason` 빔·`canceled_at=now`로 바뀌고 `payment.cancelled_amount`가 한 번 는다.
 - `order_cancellation_refund_op`(purchase DB, 마이그레이션 0051): `approval_id uuid PK`, `kind text`(`REFUND_RESEND|REFUND_CONFIRM`), `cancellation_id uuid`, `order_id uuid`, `amount int`(>0), `attempt int`(0~3), `requested_by text`, `approved_by text`, `result jsonb NOT NULL`, `created_at timestamptz`. 승인 ID 재실행이 같은 결과를 돌려주게 하는 기록이다. `purchase_app`에 `SELECT, INSERT`만 준다.
 - `merch_refund_op`(core DB, 마이그레이션 0085): `approval_id uuid PK`, `kind text`(`REFUND_RESEND|REFUND_CONFIRM`), `refund_id uuid`, `order_id uuid`, `cancellation_id uuid`(사슬 첫 환급 ID), `amount int`(>0), `attempt int`(0~3), `requested_by text`, `approved_by text`, `result jsonb NOT NULL`, `created_at timestamptz`. `core_app`에 `SELECT, INSERT`만 주고 기존 `merch_refund` 표처럼 행 보안 정책을 둔다. `core_partner`·`core_ops`에는 권한을 주지 않는다.
 

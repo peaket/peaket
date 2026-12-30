@@ -464,6 +464,13 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/ops/notification-templates
+        # 매표소 종이 표의 접수(ADR-0691). ops-svc가 받고 purchase-svc를 내부로 부른다
+        - path:
+            type: PathPrefix
+            value: /v1/ops/paper-ticket-compensations
+        - path:
+            type: PathPrefix
+            value: /v1/ops/paper-tickets
         - path:
             type: PathPrefix
             value: /v1/ops/order-trails

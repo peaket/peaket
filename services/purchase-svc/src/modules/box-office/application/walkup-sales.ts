@@ -2,8 +2,8 @@
 import { type Clock, uuidv7 } from '@peaket/platform';
 import type { WalkupSeats } from '../../inventory/index.js';
 import { BoxOfficeProblem } from '../domain/problems.js';
-import { OnsitePaymentUnavailable, type OnsitePayments, type PaperTicket, type PaperTickets, PaperTicketsUnavailable, toSeatRef, type WalkupSaleStore } from '../domain/ports.js';
-import { canCancel, canSee, fullRefundOf, maxSeatsOf, resalableAfterCancel, type SeatRefunds, ticketsReady, WALKUP_HOLD_MS, type WalkupActor, type WalkupSale, type WalkupSaleStatus, type WalkupSeat } from '../domain/walkup-sale.js';
+import { type AuditActor, OnsitePaymentUnavailable, type OnsitePayments, type PaperTicket, type PaperTickets, PaperTicketsUnavailable, toSeatRef, type WalkupSaleStore, type WalkupSignals } from '../domain/ports.js';
+import { canCancel, canRefundForPostponement, canSee, fullRefundOf, maxSeatsOf, resalableAfterCancel, type SeatRefunds, ticketsReady, WALKUP_HOLD_MS, type WalkupCancelReason, type WalkupActor, type WalkupSale, type WalkupSaleStatus, type WalkupSeat } from '../domain/walkup-sale.js';
 import type { BoxOffice } from './box-office.js';
 import type { SettleWalkupSale } from './settle-walkup-sale.js';
 
@@ -22,6 +22,7 @@ export interface WalkupSalesDeps {
   readonly payments: Pick<OnsitePayments, 'start'>;
   readonly tickets: PaperTickets;
   readonly customerRefund: CustomerRefund;
+  readonly signals: Pick<WalkupSignals, 'seatConflict'>;
   readonly clock: Clock;
 }
 
@@ -50,7 +51,10 @@ export class WalkupSales {
     // 공연이 시작되면 좌석 저장소의 키도 사라진다. 그 뒤까지 잡아 두지 않는다
     const holdExpiresAtMs = Math.min(nowMs + WALKUP_HOLD_MS, event.eventStartsAtMs);
     const held = await this.d.seats.hold({ eventId, saleId, sellerAccountId: actor.accountId, seats: seats.map(toSeatRef), expiresAtMs: holdExpiresAtMs, keepUntilMs: event.eventStartsAtMs });
-    if (held === 'CONFLICT') throw new BoxOfficeProblem('walkup-seat-unavailable');
+    if (held === 'CONFLICT') {
+      this.d.signals.seatConflict('hold');
+      throw new BoxOfficeProblem('walkup-seat-unavailable');
+    }
     if (held === 'PAUSED' || held === 'EXPIRED') throw new BoxOfficeProblem('box-office-closed');
     if (held === 'NOT_READY') throw new BoxOfficeProblem('seat-store-unavailable');
 
@@ -77,6 +81,7 @@ export class WalkupSales {
     if (sale.status === 'HELD') {
       const started = await this.d.store.startCollecting({ saleId, actor, nowMs: this.d.clock.now() });
       if (started === 'SEAT_TAKEN') {
+        this.d.signals.seatConflict('payment');
         await this.d.settle.release(sale, 'SEAT_TAKEN', actor);
         throw new BoxOfficeProblem('walkup-seat-unavailable');
       }
@@ -148,21 +153,35 @@ export class WalkupSales {
 
   /** 판 표 취소. 표를 무효로 한 뒤 판매를 끝내고, 환불은 실행기가 산 카드로 한다 */
   async cancel(q: { saleId: string; actor: WalkupActor; reason: 'MISTAKE' | 'CUSTOMER'; note?: string }): Promise<WalkupSale> {
-    const { saleId, actor, reason } = q;
-    const sale = await this.get(saleId, actor);
+    const { actor } = q;
+    const sale = await this.get(q.saleId, actor);
     if (sale.status === 'CANCELED') return sale;
     const event = await this.d.boxOffice.event(sale.eventId);
     const nowMs = this.d.clock.now();
-    if (!canCancel(sale, actor, reason, nowMs, event.eventStartsAtMs)) throw new BoxOfficeProblem('walkup-sale-not-cancellable');
-    const refunds = reason === 'MISTAKE' ? fullRefundOf(sale) : this.d.customerRefund({ seats: sale.seats, soldAtMs: sale.soldAtMs ?? nowMs, eventStartsAtMs: event.eventStartsAtMs, nowMs });
+    if (!canCancel(sale, actor, q.reason, nowMs, event.eventStartsAtMs)) throw new BoxOfficeProblem('walkup-sale-not-cancellable');
+    // 바뀐 날짜의 매표소로 온 관객도 신청 기간 안이면 공제하지 않는다
+    const isForPostponement = q.reason === 'CUSTOMER' && canRefundForPostponement(sale, await this.d.store.postponement(sale.eventId), nowMs);
+    const reason = isForPostponement ? 'EVENT_POSTPONED' : q.reason;
+    const refunds = reason === 'CUSTOMER' ? this.d.customerRefund({ seats: sale.seats, soldAtMs: sale.soldAtMs ?? nowMs, eventStartsAtMs: event.eventStartsAtMs, nowMs }) : fullRefundOf(sale);
+    return this.#endSale({ sale, reason, refunds, actor, nowMs, entryOpensAtMs: event.entryOpensAtMs, ...(q.note ? { note: q.note } : {}) });
+  }
+
+  /** 연기된 회차의 표를 산 카드로 전액 돌려준다(CS 접수, ADR-0691). 부르는 쪽이 신청 기간과 영수증을 확인했다 */
+  async refundPostponed(sale: WalkupSale, receivedBy: string): Promise<WalkupSale> {
+    const event = await this.d.boxOffice.event(sale.eventId);
+    return this.#endSale({ sale, reason: 'EVENT_POSTPONED', refunds: fullRefundOf(sale), actor: { accountId: receivedBy }, nowMs: this.d.clock.now(), entryOpensAtMs: event.entryOpensAtMs, note: 'CS 접수' });
+  }
+
+  async #endSale(q: { sale: WalkupSale; reason: WalkupCancelReason; refunds: SeatRefunds; actor: AuditActor; nowMs: number; entryOpensAtMs: number; note?: string }): Promise<WalkupSale> {
+    const { sale, reason, nowMs } = q;
     // 표를 먼저 무효로 한다. 여기서 멈추면 판매는 SOLD로 남고, 다시 취소하면 이어진다(무효는 되풀이해도 같다)
     await this.#voidTickets(sale, 'walkup-sale-not-cancellable');
-    const canceled = await this.d.store.cancel({ saleId, cancellationId: uuidv7(this.d.clock), reason, refunds, actor, nowMs, ...(q.note ? { note: q.note } : {}) });
+    const canceled = await this.d.store.cancel({ saleId: sale.saleId, cancellationId: uuidv7(this.d.clock), reason, refunds: q.refunds, actor: q.actor, nowMs, ...(q.note ? { note: q.note } : {}) });
     if (canceled) {
-      if (resalableAfterCancel(sale, reason, nowMs, event.entryOpensAtMs)) await this.d.settle.freeSeats(sale, true);
-      await this.d.settle.step(await this.#mustFind(saleId));
+      if (resalableAfterCancel(sale, reason, nowMs, q.entryOpensAtMs)) await this.d.settle.freeSeats(sale, true);
+      await this.d.settle.step(await this.#mustFind(sale.saleId));
     }
-    return this.#mustFind(saleId);
+    return this.#mustFind(sale.saleId);
   }
 
   async #voidTickets(sale: WalkupSale, ifEntered: 'walkup-sale-not-cancellable' | 'walkup-sale-state-conflict'): Promise<void> {

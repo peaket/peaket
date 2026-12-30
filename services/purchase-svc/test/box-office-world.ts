@@ -3,7 +3,11 @@ import { fakeClock } from '@peaket/platform';
 import {
   type BoxOfficeCatalog,
   type BoxOfficeEvent,
+  type CompensationSender,
   createBoxOffice,
+  type EventInfo,
+  type EventOwners,
+  MemoryPaperCompensations,
   MemoryWalkupSaleStore,
   type OnsitePaymentReading,
   type OnsitePayments,
@@ -13,8 +17,11 @@ import {
   type PaperTickets,
   PaperTicketsUnavailable,
   type WalkupActor,
+  type WalkupCaseNotices,
+  type WalkupPartnerNotices,
   type WalkupRefunds,
   type WalkupSeat,
+  type WalkupSignals,
 } from '../src/modules/box-office/index.js';
 import { MemoryWalkupSeats } from '../src/modules/inventory/index.js';
 import { WeekendBusinessCalendar } from '../src/modules/refund/index.js';
@@ -26,6 +33,7 @@ export const PROMOTER = '0194f065-0000-7000-8000-0000000000f1';
 /** 공연 시작 2026-12-31(목) 19:00 KST, 입장 시작 18:00, 온라인 판매 종료 전날 19:00 */
 export const STARTS_AT = Date.parse('2026-12-31T10:00:00.000Z');
 export const ENTRY_OPENS_AT = STARTS_AT - HOUR;
+export const ENDS_AT = STARTS_AT + 2 * HOUR;
 export const SALE_ENDS_AT = STARTS_AT - 24 * HOUR;
 /** 기본 '지금': 입장 시작 1시간 전(매표소를 열 수 있다) */
 export const BEFORE_ENTRY = ENTRY_OPENS_AT - HOUR;
@@ -99,11 +107,79 @@ export class TicketDouble implements PaperTickets {
 }
 
 export class RefundDouble implements WalkupRefunds {
-  readonly calls: { orderId: string; amount: number; cancellationId: string }[] = [];
+  readonly calls: { orderId: string; amount: number; cancellationId: string; refundAttempt: number }[] = [];
   answer: Awaited<ReturnType<WalkupRefunds['cancel']>> = 'CANCELLED';
   async cancel(q: Parameters<WalkupRefunds['cancel']>[0]): ReturnType<WalkupRefunds['cancel']> {
-    this.calls.push({ orderId: q.orderId, amount: q.amount, cancellationId: q.cancellationId });
+    this.calls.push({ orderId: q.orderId, amount: q.amount, cancellationId: q.cancellationId, refundAttempt: q.refundAttempt ?? 0 });
     return this.answer;
+  }
+}
+
+/** core-svc의 대역 */
+export class OwnersDouble implements EventOwners {
+  info: EventInfo = { promoterId: PROMOTER, endsAtMs: ENDS_AT };
+  async promoterOf(eventId: string): Promise<string | undefined> {
+    return eventId === EVENT ? this.info.promoterId : undefined;
+  }
+  async eventInfo(eventId: string): Promise<EventInfo | undefined> {
+    return eventId === EVENT ? this.info : undefined;
+  }
+  async sellerNameOf(): Promise<string | undefined> {
+    return '주식회사 겨울기획';
+  }
+}
+
+/** CS 처리함과 파트너 알림의 대역: 받은 것을 적는다. down이면 받지 못한다 */
+export class NoticesDouble {
+  readonly refusals: { cancellationId: string; refundAttempt: number }[] = [];
+  readonly unsettledCases: { eventId: string; saleCount: number }[] = [];
+  readonly partnerNotices: { eventId: string; promoterId: string }[] = [];
+  down = false;
+
+  readonly cases: WalkupCaseNotices = {
+    refundRefused: async ({ cancellationId, refundAttempt }) => {
+      this.#reachable();
+      this.refusals.push({ cancellationId, refundAttempt });
+    },
+    salesUnsettled: async ({ eventId, saleCount }) => {
+      this.#reachable();
+      this.unsettledCases.push({ eventId, saleCount });
+    },
+  };
+  readonly partners: WalkupPartnerNotices = {
+    salesUnsettled: async ({ eventId, promoterId }) => {
+      this.#reachable();
+      this.partnerNotices.push({ eventId, promoterId });
+    },
+  };
+  #reachable(): void {
+    if (this.down) throw new Error('답하지 않는다');
+  }
+}
+
+export class SignalsDouble implements WalkupSignals {
+  readonly opens: string[] = [];
+  readonly conflicts: string[] = [];
+  latest: Parameters<WalkupSignals['backlog']>[0] | undefined;
+  opened(result: 'opened' | 'blocked'): void {
+    this.opens.push(result);
+  }
+  seatConflict(stage: 'hold' | 'payment'): void {
+    this.conflicts.push(stage);
+  }
+  backlog(q: Parameters<WalkupSignals['backlog']>[0]): void {
+    this.latest = q;
+  }
+}
+
+/** payment-svc 배상 송금의 대역. 계좌는 끝 4자리만 남긴다 */
+export class SenderDouble implements CompensationSender {
+  readonly sent: { compensationId: string; amount: number; accountLast4: string }[] = [];
+  status: 'REQUESTED' | 'FAILED' = 'REQUESTED';
+  async send({ compensation, account }: Parameters<CompensationSender['send']>[0]): ReturnType<CompensationSender['send']> {
+    const accountLast4 = account.accountNumber.slice(-4);
+    this.sent.push({ compensationId: compensation.compensationId, amount: compensation.amount, accountLast4 });
+    return { status: this.status, accountLast4, transferId: `tr-${this.sent.length}` };
   }
 }
 
@@ -115,7 +191,12 @@ export function boxOfficeWorld() {
   const tickets = new TicketDouble();
   const refunds = new RefundDouble();
   const all = [1, 2, 3, 4, 5, 6].map(seat);
-  const event: BoxOfficeEvent = { eventId: EVENT, title: '겨울 콘서트', perAccountLimit: 6, saleEndsAtMs: SALE_ENDS_AT, entryOpensAtMs: ENTRY_OPENS_AT, eventStartsAtMs: STARTS_AT };
+  const owners = new OwnersDouble();
+  const notices = new NoticesDouble();
+  const signals = new SignalsDouble();
+  const compensations = new MemoryPaperCompensations();
+  const sender = new SenderDouble();
+  let event: BoxOfficeEvent = { eventId: EVENT, title: '겨울 콘서트', perAccountLimit: 6, saleEndsAtMs: SALE_ENDS_AT, entryOpensAtMs: ENTRY_OPENS_AT, eventStartsAtMs: STARTS_AT };
   const catalog: BoxOfficeCatalog = {
     event: async (id) => (id === EVENT ? event : undefined),
     freeSeats: async () => all.filter((s) => !seats.taken.has(`${EVENT}/${s.index}`)),
@@ -134,7 +215,12 @@ export function boxOfficeWorld() {
     payments,
     tickets,
     refunds,
-    owners: { promoterOf: async (id) => (id === EVENT ? PROMOTER : undefined) },
+    owners,
+    compensations,
+    compensationSender: sender,
+    cases: notices.cases,
+    partners: notices.partners,
+    signals,
     customerRefund: customerRefundOf(new WeekendBusinessCalendar()),
     saleStopped: () => stopped,
     clock,
@@ -149,7 +235,21 @@ export function boxOfficeWorld() {
     payments,
     tickets,
     refunds,
+    owners,
+    notices,
+    signals,
+    compensations,
+    sender,
     logs,
+    /** 관제가 회차를 미룬다. 판매 설정(core-svc 사본)은 조금 뒤에 바뀌므로 따로 옮긴다 */
+    postpone(byMs: number, o: { isConfigUpdated?: boolean } = {}): void {
+      const postponedToMs = event.eventStartsAtMs + byMs;
+      store.postponements.set(EVENT, { requestId: uuid('9001'), confirmedAtMs: clock.now(), postponedToMs, refundWindowClosesAtMs: postponedToMs });
+      if (o.isConfigUpdated !== false) world.moveEvent(byMs);
+    },
+    moveEvent(byMs: number): void {
+      event = { ...event, saleEndsAtMs: event.saleEndsAtMs + byMs, entryOpensAtMs: event.entryOpensAtMs + byMs, eventStartsAtMs: event.eventStartsAtMs + byMs };
+    },
     stopSale: () => {
       stopped = true;
     },

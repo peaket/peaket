@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Dialog } from "@peaket/ds/Dialog";
-import { won } from "../../../features/box-office";
+import { paperTicketNotices, won } from "../../../features/box-office";
 import type { BoxOfficeInfo, PaperTicket } from "../../../shared/api/client";
 import { qrDataUrlOf } from "../../../shared/api/device-login";
 import { kstDateTime } from "../../../shared/lib/time";
@@ -103,10 +103,9 @@ function PaperSheet({ office, tickets, onReady }: { office: BoxOfficeInfo; ticke
           <img src={t.qrImage} alt="" />
           <p>표 번호 {t.ticketId}</p>
           <ul>
-            <li>이 종이가 입장권입니다. 복사한 표는 먼저 들어간 한 장만 입장합니다.</li>
-            <li>잃어버리면 카드 영수증을 들고 매표소로 오세요.</li>
-            <li>산 값보다 비싸게 되팔 수 없습니다.</li>
-            <li>영수증이 아닙니다. 판매자와 결제 내용은 카드 영수증에 있습니다.</li>
+            {paperTicketNotices(office.sellerName).map((notice) => (
+              <li key={notice}>{notice}</li>
+            ))}
           </ul>
         </article>
       ))}

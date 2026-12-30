@@ -128,6 +128,8 @@ export interface BoxOfficeInfo {
   eventId: string;
   status: 'DISABLED' | 'READY' | 'OPEN' | 'CLOSED';
   eventTitle?: string;
+  /** 종이 표에 찍을 판매자 상호 */
+  sellerName?: string;
   opensAt: string;
   /** 공연 시작 */
   closesAt: string;

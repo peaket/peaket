@@ -133,6 +133,30 @@ export const purchaseV1Refund: Record<string, unknown> = {
                       "rule": "repeated",
                       "type": "CompensationOrder",
                       "id": 6
+                    },
+                    "walkup": {
+                      "type": "WalkupRefundEstimate",
+                      "id": 7
+                    }
+                  }
+                },
+                "WalkupRefundEstimate": {
+                  "fields": {
+                    "sales": {
+                      "type": "int32",
+                      "id": 1
+                    },
+                    "tickets": {
+                      "type": "int32",
+                      "id": 2
+                    },
+                    "refund_total": {
+                      "type": "peaket.common.v1.Money",
+                      "id": 3
+                    },
+                    "compensation_max": {
+                      "type": "peaket.common.v1.Money",
+                      "id": 4
                     }
                   }
                 },

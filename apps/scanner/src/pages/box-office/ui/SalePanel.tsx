@@ -141,6 +141,6 @@ type CanceledStepProps = Pick<SalePanelProps, "sale">;
 function CanceledStep({ sale }: CanceledStepProps) {
   const refund = won(sale.refundAmount ?? 0);
   if (sale.refundStatus === "DONE") return <p className="t-md">결제한 카드로 {refund}을 돌려줬습니다. 카드사에 따라 며칠 걸릴 수 있습니다.</p>;
-  if (sale.refundStatus === "FAILED") return <p className="t-md">{refund}을 아직 돌려주지 못했습니다. 현금으로 주지 말고 PEAKET 운영팀에 알려 주세요.</p>;
+  if (sale.refundStatus === "FAILED") return <p className="t-md">결제사가 {refund} 환불을 거절했습니다. PEAKET 운영팀에 접수됐고 산 카드로 다시 보냅니다. 현금으로 주지 마세요.</p>;
   return <p className="t-md">결제한 카드로 {refund}을 돌려주는 중입니다. 현금으로 주지 마세요.</p>;
 }

@@ -9,8 +9,11 @@ export const WALKUP_MAX_SEATS = 4;
 /** 매표 담당이 본인 실수를 스스로 취소할 수 있는 시간 10분 [가정] */
 export const SELLER_CANCEL_MS = 10 * 60_000;
 
+/** 거절된 환불을 다시 보낼 수 있는 마지막 시도 번호 [가정]. 결제 원장의 상한과 같다(docs/features/payment.md §4.1) */
+export const REFUND_MAX_ATTEMPT = 3;
+
 export type WalkupSaleStatus = 'HELD' | 'COLLECTING' | 'SOLD' | 'RELEASED' | 'CANCELED';
-export type WalkupCancelReason = 'MISTAKE' | 'CUSTOMER' | 'EVENT_CANCELLED';
+export type WalkupCancelReason = 'MISTAKE' | 'CUSTOMER' | 'EVENT_CANCELLED' | 'EVENT_POSTPONED';
 export type WalkupRefundStatus = 'PENDING' | 'DONE' | 'FAILED';
 export type WindowStatus = 'READY' | 'OPEN' | 'CLOSED';
 export type BoxOfficeStatus = 'DISABLED' | WindowStatus;
@@ -58,6 +61,9 @@ export interface WalkupSale {
     readonly reason: WalkupCancelReason;
     readonly refundAmount: number;
     readonly refundStatus: WalkupRefundStatus;
+    /** 결제사에 보내는 시도 번호. 거절된 환불을 운영자가 다시 보내면 1 오른다(ADR-0690) */
+    readonly refundAttempt: number;
+    readonly canceledAtMs: number;
   };
 }
 
@@ -121,10 +127,23 @@ export function resalableAfterCancel(sale: Pick<WalkupSale, 'soldAtMs'>, reason:
   return reason === 'MISTAKE' && sale.soldAtMs !== undefined && nowMs - sale.soldAtMs < SELLER_CANCEL_MS;
 }
 
+/** 그 회차에 확정된 가장 최근 연기. 환급 신청 기간은 온라인 표와 같다(ADR-0671·0691) */
+export interface EventPostponement {
+  readonly requestId: string;
+  readonly confirmedAtMs: number;
+  readonly postponedToMs: number;
+  readonly refundWindowClosesAtMs: number;
+}
+
+/** 연기 때문에 전액을 돌려받을 수 있는가: 연기 전에 산 표이고 신청 기간 안이다. 바뀐 일시를 알고 산 표는 보통의 취소를 따른다 */
+export function canRefundForPostponement(sale: Pick<WalkupSale, 'soldAtMs'>, postponement: EventPostponement | undefined, nowMs: number): boolean {
+  return postponement !== undefined && sale.soldAtMs !== undefined && sale.soldAtMs < postponement.confirmedAtMs && nowMs < postponement.refundWindowClosesAtMs;
+}
+
 /** 좌석 ID → 돌려줄 금액(원). 좌석마다 두어야 웨어하우스가 등급으로 나눠 센다(ADR-0670) */
 export type SeatRefunds = ReadonlyMap<string, number>;
 
-/** 좌석값을 모두 돌려준다(담당자의 실수, 회차 취소) */
+/** 좌석값을 모두 돌려준다(담당자의 실수, 회차 취소·연기) */
 export const fullRefundOf = (sale: Pick<WalkupSale, 'seats'>): SeatRefunds => new Map(sale.seats.map((s) => [s.seatId, s.price]));
 
 export const refundTotalOf = (refunds: SeatRefunds): number => [...refunds.values()].reduce((sum, amount) => sum + amount, 0);

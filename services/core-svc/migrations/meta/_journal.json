@@ -1016,6 +1016,20 @@
       "when": 1796000000173,
       "tag": "0173_product_image_hold",
       "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "7",
+      "when": 1796000000174,
+      "tag": "0174_partner_box_office_notice_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 175,
+      "version": "7",
+      "when": 1796000000175,
+      "tag": "0175_partner_box_office_notice_kind_validate",
+      "breakpoints": true
     }
   ]
 }

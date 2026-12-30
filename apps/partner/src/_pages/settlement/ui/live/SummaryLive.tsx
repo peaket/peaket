@@ -5,6 +5,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { salesReportQuery } from '@/shared/api/queries/events';
 import { kstLong } from '@/shared/lib/kst';
+import { BoxOfficeShare } from '@/widgets/box-office-share';
 import { asyncReadOf, EmptyCard, ErrorCard, LoadingCard } from '@/shared/ui/Async';
 import { summaryReportErrorKind, summaryView } from '../../model/report-live';
 import type { SettlementRound } from '../../model/rounds';
@@ -79,6 +80,7 @@ export function LiveSummaryPanel({ rounds, startRound }: { rounds: readonly Sett
       {kind === 'error' ? <ErrorCard error={page.error} onRetry={page.reload} fallback="판매 요약을 불러오지 못했습니다" /> : null}
 
       {view ? <SummaryReport view={view} roundLabel={round.label} /> : null}
+      {view ? <BoxOfficeShare eventId={round.eventId} /> : null}
     </div>
   );
 }

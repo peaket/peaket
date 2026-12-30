@@ -203,8 +203,10 @@ export const compensation = pgTable(
     eventCancellationRequestId: uuid('event_cancellation_request_id').notNull(),
     orderId: uuid('order_id').notNull(),
     eventId: uuid('event_id').notNull(),
-    /** 그 주문의 결제자 계정. 목록·상세의 소유 확인에 쓴다 */
-    accountId: uuid('account_id').notNull(),
+    /** 그 주문의 결제자 계정. 목록·상세의 소유 확인에 쓴다. 매표소 판매(order_id = walkup_sale.id)는 구매자를 몰라 비운다(ADR-0691) */
+    accountId: uuid('account_id'),
+    /** 매표소 표만: 표 번호와 카드 영수증을 확인한 관리 계정. 계좌는 다른 사람이 넣는다(ADR-0691) */
+    receivedBy: uuid('received_by'),
     /** 배상금을 상계할 파트너(주최 측). purchase-svc가 파트너 ID를 읽는 길이 생기기 전에는 빈 값 허용 */
     promoterId: uuid('promoter_id'),
     baseAmount: integer('base_amount').notNull(),
@@ -226,6 +228,8 @@ export const compensation = pgTable(
   (t) => [
     uniqueIndex('compensation_request_order_key').on(t.eventCancellationRequestId, t.orderId),
     index('compensation_account_created_idx').on(t.accountId, t.createdAt, t.id),
+    // 팬 주문은 계정이, 매표소 표는 접수한 사람이 꼭 있다
+    check('compensation_payee_check', sql`(${t.accountId} is null) <> (${t.receivedBy} is null)`),
     check('compensation_status_check', sql`${t.status} in ('ACCOUNT_PENDING', 'REQUESTED', 'PAID', 'FAILED')`),
     check('compensation_amounts_check', sql`${t.baseAmount} >= 0 and ${t.amount} >= 0`),
     check('compensation_account_last4_check', sql`${t.accountLast4} is null or ${t.accountLast4} ~ '^[0-9]{1,4}$'`),

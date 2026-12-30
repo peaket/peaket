@@ -97,7 +97,8 @@ export function paymentLookupOf(raw: unknown): PaymentLookup | null {
   return { payment, cancellations, lookup };
 }
 
-export type PaymentToolDomain = 'TICKET' | 'GOODS';
+const PAYMENT_TOOL_DOMAINS = ['TICKET', 'GOODS', 'WALKUP'] as const;
+export type PaymentToolDomain = (typeof PAYMENT_TOOL_DOMAINS)[number];
 
 export interface PaymentToolDraft {
   domain: PaymentToolDomain;
@@ -118,8 +119,8 @@ const textOf = (v: unknown): string => (typeof v === 'string' ? v.trim() : typeo
 /** 요청 초안을 검사해 보낼 값으로 바꾼다. 틀린 첫 칸 이름과 화면 문구를 돌려준다 */
 export function paymentToolDraftOf(input: unknown): PaymentToolDraftResult {
   const raw = rec(input);
-  const domainText = textOf(raw.domain);
-  if (domainText !== 'TICKET' && domainText !== 'GOODS') return { ok: false, field: 'domain', text: '대상 종류는 TICKET 또는 GOODS를 골라 주세요' };
+  const domain = PAYMENT_TOOL_DOMAINS.find((d) => d === textOf(raw.domain));
+  if (!domain) return { ok: false, field: 'domain', text: '대상 종류를 골라 주세요' };
   const targetId = textOf(raw.targetId);
   if (!LOWER_UUID.test(targetId)) return { ok: false, field: 'targetId', text: '대상 ID는 소문자 UUID로 넣어 주세요' };
   const orderId = textOf(raw.orderId);
@@ -136,7 +137,7 @@ export function paymentToolDraftOf(input: unknown): PaymentToolDraftResult {
   if (!Number.isSafeInteger(amount) || amount <= 0) return { ok: false, field: 'amount', text: '금액은 양의 정수로 넣어 주세요' };
   const reason = textOf(raw.reason);
   if (reason.length < 1 || reason.length > 2_000) return { ok: false, field: 'reason', text: '사유를 1~2,000자로 적어 주세요' };
-  return { ok: true, domain: domainText, targetId, orderId, cancellationId, attempt, amount, reason };
+  return { ok: true, domain, targetId, orderId, cancellationId, attempt, amount, reason };
 }
 
 /** 같은 초안인지 가르는 키. 전송 본문을 정해진 차례로 직렬화한다 */

@@ -102,10 +102,10 @@ export class SettleWalkupSale {
   async #refund(sale: WalkupSale): Promise<void> {
     const c = sale.cancellation;
     if (!c) return;
-    const outcome = await this.d.refunds.cancel({ orderId: sale.saleId, cancellationId: c.cancellationId, amount: c.refundAmount, reason: `매표소 ${c.reason}`, deadlineMs: 5_000 });
+    const outcome = await this.d.refunds.cancel({ orderId: sale.saleId, cancellationId: c.cancellationId, amount: c.refundAmount, reason: `매표소 ${c.reason}`, refundAttempt: c.refundAttempt, deadlineMs: 5_000 });
     if (outcome === 'CANCELLED') return this.d.store.setRefundStatus({ saleId: sale.saleId, status: 'DONE', nowMs: this.d.clock.now() });
     if (outcome === 'REJECTED' || outcome === 'REFUND_ACCOUNT_REQUIRED') {
-      this.d.logger.error({ kind: 'walkup-refund-failed', saleId: sale.saleId, cancellationId: c.cancellationId, outcome }, '매표소 환불을 결제사가 거절했다. 사람이 본다');
+      this.d.logger.error({ kind: 'walkup-refund-failed', saleId: sale.saleId, cancellationId: c.cancellationId, refundAttempt: c.refundAttempt, outcome }, '매표소 환불을 결제사가 거절했다. CS 처리함에 올린다');
       return this.d.store.setRefundStatus({ saleId: sale.saleId, status: 'FAILED', nowMs: this.d.clock.now() });
     }
     if (sale.checkAttempts === REFUND_ALERT_ATTEMPTS) this.d.logger.error({ kind: 'walkup-refund-overdue', saleId: sale.saleId, cancellationId: c.cancellationId }, '매표소 환불의 결과를 오래 모른다. 계속 다시 한다');

@@ -17,6 +17,15 @@ export interface EventCancellationCompensationOrder {
   readonly amount: number;
 }
 
+/** 함께 돌려줄 매표소 판매(ADR-0692). 온라인 주문의 값과 따로 센다 */
+export interface EventCancellationWalkupDryRun {
+  readonly sales: number;
+  readonly tickets: number;
+  readonly refundTotal: number;
+  /** 산 사람이 모두 종이 표로 배상을 접수했을 때의 합 */
+  readonly compensationMax: number;
+}
+
 // 판정 때 purchase-svc PreviewEventRefund로 계산한 미리보기(주문 단위, transfer-refund §5 '판정·미리보기·확정의 차례')
 export interface EventCancellationDryRun {
   readonly targetOrders: number;
@@ -26,6 +35,8 @@ export interface EventCancellationDryRun {
   /** 주문별 배상 목록. 배상 행이 있을 때만 있다 */
   readonly compensationOrders?: readonly EventCancellationCompensationOrder[];
   readonly perPg: readonly { readonly pg: EventCancellationPg; readonly orders: number; readonly estimatedSeconds: number }[];
+  /** 매표소를 쓰지 않은 회차와 이 칸이 생기기 전의 미리보기에는 없다 */
+  readonly walkup?: EventCancellationWalkupDryRun;
 }
 
 /** 관제 상세의 일괄 환불 진행률. 읽기가 실패하면 state만 싣는다 */

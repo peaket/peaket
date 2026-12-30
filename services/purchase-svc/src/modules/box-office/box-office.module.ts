@@ -6,7 +6,11 @@ import { BoxOffice } from './application/box-office.js';
 import { SettleWalkupSale } from './application/settle-walkup-sale.js';
 import { WalkupSaleRunner } from './application/walkup-sale-runner.js';
 import { type CustomerRefund, WalkupSales } from './application/walkup-sales.js';
-import type { BoxOfficeCatalog, BoxOfficeLogger, EventOwners, OnsitePayments, PaperTickets, WalkupRefunds, WalkupSaleStore } from './domain/ports.js';
+import { PaperTicketClaims } from './application/paper-ticket-claims.js';
+import { WalkupRefundOps } from './application/walkup-refund-ops.js';
+import { WalkupWatch } from './application/walkup-watch.js';
+import type { BoxOfficeCatalog, BoxOfficeLogger, CompensationSender, EventOwners, OnsitePayments, PaperCompensations, PaperTickets, WalkupCaseNotices, WalkupPartnerNotices, WalkupRefunds, WalkupSaleStore, WalkupSignals } from './domain/ports.js';
+import { InternalPaperTicketsController, InternalWalkupRefundOpsController } from './inbound/internal-box-office.controller.js';
 import { PartnerBoxOfficeController } from './inbound/partner-box-office.controller.js';
 import { ScannerBoxOfficeController, ScannerWalkupSalesController } from './inbound/scanner-box-office.controller.js';
 
@@ -19,6 +23,12 @@ export interface BoxOfficeModuleDeps {
   readonly refunds: WalkupRefunds;
   readonly owners: EventOwners;
   readonly customerRefund: CustomerRefund;
+  readonly compensations: PaperCompensations;
+  readonly compensationSender: CompensationSender;
+  /** CS 처리함. 주소가 없는 로컬에서는 알리지 않는다 */
+  readonly cases?: WalkupCaseNotices;
+  readonly partners: WalkupPartnerNotices;
+  readonly signals: WalkupSignals;
   readonly saleStopped: (eventId: string) => boolean;
   readonly clock: Clock;
   readonly logger: BoxOfficeLogger;
@@ -27,26 +37,38 @@ export interface BoxOfficeModuleDeps {
 export interface BoxOfficeParts {
   readonly office: BoxOffice;
   readonly sales: WalkupSales;
+  readonly claims: PaperTicketClaims;
+  readonly refundOps: WalkupRefundOps;
   readonly runner: WalkupSaleRunner;
+  readonly watch: WalkupWatch;
 }
 
-/** 쓰임새를 만든다. 실행기는 조립하는 쪽이 듣기 시작한 뒤 켜고 종료 때 끈다 */
+/** 쓰임새를 만든다. 실행기와 살피기는 조립하는 쪽이 듣기 시작한 뒤 켜고 종료 때 끈다 */
 export function createBoxOffice(d: BoxOfficeModuleDeps): BoxOfficeParts {
   const office = new BoxOffice(d);
   const settle = new SettleWalkupSale(d);
   const sales = new WalkupSales({ ...d, boxOffice: office, settle, seatsOf: (eventId, seatIds) => d.catalog.seats(eventId, seatIds) });
-  return { office, sales, runner: new WalkupSaleRunner({ ...d, settle }) };
+  return {
+    office,
+    sales,
+    claims: new PaperTicketClaims({ ...d, sales, sender: d.compensationSender }),
+    refundOps: new WalkupRefundOps(d),
+    runner: new WalkupSaleRunner({ ...d, settle }),
+    watch: new WalkupWatch(d),
+  };
 }
 
 @Module({})
 export class BoxOfficeModule {
-  static register(parts: Pick<BoxOfficeParts, 'office' | 'sales'>): DynamicModule {
+  static register(parts: Pick<BoxOfficeParts, 'office' | 'sales' | 'claims' | 'refundOps'>): DynamicModule {
     return {
       module: BoxOfficeModule,
-      controllers: [ScannerBoxOfficeController, ScannerWalkupSalesController, PartnerBoxOfficeController],
+      controllers: [ScannerBoxOfficeController, ScannerWalkupSalesController, PartnerBoxOfficeController, InternalWalkupRefundOpsController, InternalPaperTicketsController],
       providers: [
         { provide: BoxOffice, useValue: parts.office },
         { provide: WalkupSales, useValue: parts.sales },
+        { provide: PaperTicketClaims, useValue: parts.claims },
+        { provide: WalkupRefundOps, useValue: parts.refundOps },
       ],
     };
   }

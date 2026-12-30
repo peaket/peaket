@@ -81,7 +81,7 @@ import { DrizzlePartnerInboxSubjects, DrizzlePartnerInboxWriter } from './adapte
 import { SettlementNoticeHandler } from './inbound/settlement-notice.handler.js';
 import { InternalNotifyEventCancellationController } from './inbound/internal-notify-event-cancellation.controller.js';
 import { PartnerNotificationController } from './inbound/partner-notification.controller.js';
-import type { PartnerInboxSignals, PartnerInboxStore } from './domain/partner-inbox.js';
+import type { PartnerInboxSignals, PartnerInboxStore, PartnerInboxSubjects } from './domain/partner-inbox.js';
 import { GrpcWalletReminderSource, emptyWalletReminderSource } from './adapters/grpc-wallet-reminder-source.js';
 import type { SolapiTemplateTransport } from './domain/template-submission.js';
 import type { BookingNoticeReader, DirectAddresses, FanNotifyStore, MailTransport, NoticeCatalogView, NotifyCsCaseSink, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, OrderTransferReader, PushLookup, PushTransport, AdConsentDirectory, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
@@ -108,6 +108,7 @@ export const BROADCAST_STORE = Symbol.for('peaket.notify.broadcast-store');
 export const BROADCAST_EVENTS = Symbol.for('peaket.notify.broadcast-events');
 export const PARTNER_NOTICE_STORE = Symbol.for('peaket.notify.partner-notice-store');
 export const PARTNER_INBOX_STORE = Symbol.for('peaket.notify.partner-inbox-store');
+const PARTNER_INBOX_SUBJECTS = Symbol.for('peaket.notify.partner-inbox-subjects');
 
 /** 보안 사건은 다른 알림 줄과 같이 표준 출력의 JSON 한 줄이다 */
 const securityLog: SecurityLog = (line) => console.log(JSON.stringify({ level: 'warn', ...line }));
@@ -315,8 +316,8 @@ export function fanNotifyProviders(o: FanNotifyOptions): { providers: Provider[]
     { provide: PARTNER_NOTICE_STORE, useValue: partnerStore },
     {
       provide: PartnerNotices,
-      useFactory: (s: PartnerNoticeStore, c: Clock) => new PartnerNotices(s, c),
-      inject: [PARTNER_NOTICE_STORE, CLOCK],
+      useFactory: (s: PartnerNoticeStore, c: Clock, subjects: PartnerInboxSubjects) => new PartnerNotices(s, c, subjects),
+      inject: [PARTNER_NOTICE_STORE, CLOCK, PARTNER_INBOX_SUBJECTS],
     },
     {
       provide: PartnerNotificationWorker,
@@ -525,6 +526,7 @@ function databaseStorageProviders(o: DatabaseNotifyOptions): Provider[] {
     { provide: NOTIFY_APP_STORE, useFactory: () => new DrizzleWebhookStore(o.notifyDatabase, o.partnerInboxSignals) },
     // 알림함 읽기·읽음은 파트너 역할(core_partner)의 행 보안을 거친다
     { provide: PARTNER_INBOX_STORE, useFactory: (db: Database) => new DrizzlePartnerInboxStore(db), inject: [NOTIFY_PARTNER_DATABASE] },
+    { provide: PARTNER_INBOX_SUBJECTS, useValue: new DrizzlePartnerInboxSubjects(o.database) },
     {
       provide: PartnerInboxSources,
       useFactory: (clock: Clock) => new PartnerInboxSources({ subjects: new DrizzlePartnerInboxSubjects(o.database), writer: new DrizzlePartnerInboxWriter(o.notifyDatabase, o.partnerInboxSignals), mails: new DrizzlePartnerNoticeStore(o.notifyDatabase, o.partnerInboxSignals), clock }),
@@ -559,6 +561,7 @@ function memoryStorageProviders(o: MemoryNotifyOptions, partnerStore: PartnerNot
     { provide: WEBHOOK_STORE, useValue: store },
     { provide: NOTIFY_APP_STORE, useValue: store },
     { provide: PARTNER_INBOX_STORE, useValue: partnerInbox },
+    { provide: PARTNER_INBOX_SUBJECTS, useValue: subjects },
     {
       provide: PartnerInboxSources,
       useFactory: (clock: Clock) => new PartnerInboxSources({ subjects, writer: { insert: async (entry) => partnerInbox.insert(entry) }, mails: partnerStore, clock }),

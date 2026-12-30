@@ -77,6 +77,7 @@ import {
   DrizzleEventRefundHolds,
   DrizzleEventRefundStore,
   DrizzleEventRefundTargets,
+  DrizzleWalkupSalesInEvent,
   DrizzleFraudCancellationStore,
   DrizzlePendingCancellationConversions,
   DrizzleRefundOps,
@@ -118,6 +119,7 @@ import {
 } from './modules/refund/index.js';
 import { fanReauthGateFromEnv, fanReauthResultLogger, requireOpsInternalToken } from './refund-wiring.js';
 import { wireBoxOffice } from './box-office-wiring.js';
+import { DrizzleWalkupSaleStore, walkupStaffHandlers, walkupStaffServiceDefinition } from './modules/box-office/index.js';
 import { startPurchaseGrpcServer } from './grpc-server.js';
 import { AuthorityDataReads, authorityDataHandlers, DrizzleAuthorityOrders, purchaseAuthorityPackage } from './modules/authority-data/index.js';
 import { consumerDatabaseOptions, kafkaConsumersFromEnv, paymentConsumerDatabaseOptions, paymentResultApply, type PurchaseConsumersOptions, startPurchaseConsumers } from './consumers.js';
@@ -573,6 +575,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       isBatchPaused: () => isBackgroundWorkPaused(controlSettings, 'refund-batches'),
       store: new DrizzleEventRefundStore(database),
       targets: new DrizzleEventRefundTargets(database, new SeatMapSaleConfigs(seatMap)),
+      walkups: new DrizzleWalkupSalesInEvent(database),
       canceller: new EventRefundCancellerRouter({
         cancel: new EventTicketCanceller({
           tickets: refundTickets,
@@ -874,6 +877,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     }
   }
   csCaseSignals.register(service.metrics.registry);
+  boxOffice?.registerMetrics(service.metrics.registry);
   refundSignals.register(service.metrics.registry);
   // 첫 환급 판정 전에 서킷 상태를 한 번 읽는다(기다리지 않는다). 읽기 실패는 모든 몫을 거짓으로 두고 경고만 남긴다
   if (pgCircuits) void pgCircuits.refresh();
@@ -1321,6 +1325,11 @@ export async function start(o: StartOptions): Promise<StartedService> {
       definition: orderTrailPackage().OrderTrailService.service,
       handlers: orderTrailHandlers({ reader: new DrizzleOrderTrail(database), labels: new LayoutOrderSeatLabels(soldSeatMap) }, (method, err) => service.logger.error({ err: errorSummary(err), method }, 'OrderTrailService 처리 실패')),
     });
+    // 매표 담당의 판매 기록(파트너 스태프 명단, identity-svc만, ADR-0692)
+    grpcServices.push({
+      definition: walkupStaffServiceDefinition(),
+      handlers: walkupStaffHandlers(new DrizzleWalkupSaleStore({ database, clock: systemClock }), (err) => service.logger.error({ err: errorSummary(err) }, 'WalkupStaffService 처리 실패')),
+    });
     const quotaSales = new DrizzleSeatSales(database);
     const checkPurchaseQuota = new CheckPurchaseQuota({
       config: (eventId) => seatMap.config(eventId),
@@ -1352,7 +1361,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       profile: service.config.grpcLbProfile,
       metrics: service.metrics,
       services: grpcServices,
-      internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.purchase.v1.EventRefundService', 'peaket.purchase.v1.FraudCancellationService', 'peaket.purchase.v1.WithdrawalParticipantService', 'peaket.purchase.v1.AccountMergeCheckService', 'peaket.purchase.v1.TicketStatsService', 'peaket.purchase.v1.RetentionHoldService', 'peaket.purchase.v1.OrderTrailService'] },
+      internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.purchase.v1.EventRefundService', 'peaket.purchase.v1.FraudCancellationService', 'peaket.purchase.v1.WithdrawalParticipantService', 'peaket.purchase.v1.AccountMergeCheckService', 'peaket.purchase.v1.TicketStatsService', 'peaket.purchase.v1.RetentionHoldService', 'peaket.purchase.v1.OrderTrailService', 'peaket.purchase.v1.WalkupStaffService'] },
     });
     service.logger.info({ port: refundGrpc.port }, 'purchase-svc gRPC 포트를 열었다');
   } else if (grpcServices.length > 0) {
@@ -1368,6 +1377,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // 우선 구매 권리 상태 대조(ADR-0385). 만료 반복과 따로 도는 30초 반복이다
   prioritySync?.start();
   boxOffice?.parts.runner.start();
+  boxOffice?.parts.watch.start();
   saleStateJudge?.start();
   sagaRunner?.start();
   ticketRunner?.start();
@@ -1426,7 +1436,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       // 제어 gRPC 서버는 새 제어를 받지 않고 돌던 호출을 기다린다(ADR-0102의 우아한 종료)
       (controlServer?.close() ?? Promise.resolve()).catch((err: unknown) => service.logger.error({ err: errorSummary(err) }, '제어 gRPC 서버 닫기 실패')),
     ])
-      .then(() => Promise.all([admissionLoader?.stop(), saleReconciler?.stop(), sweeper.stop(), seatAvailability.stop(), sessionSweeper.stop(), prioritySync?.stop(), boxOffice?.parts.runner.stop(), saleStateJudge?.stop(), sagaRunner?.stop(), ticketRunner?.stop(), ticketVoidRunner?.stop(), compensationRunner?.stop(), paymentStatusWaiters?.stop(), refundGrpc?.close()]))
+      .then(() => Promise.all([admissionLoader?.stop(), saleReconciler?.stop(), sweeper.stop(), seatAvailability.stop(), sessionSweeper.stop(), prioritySync?.stop(), boxOffice?.parts.runner.stop(), boxOffice?.parts.watch.stop(), saleStateJudge?.stop(), sagaRunner?.stop(), ticketRunner?.stop(), ticketVoidRunner?.stop(), compensationRunner?.stop(), paymentStatusWaiters?.stop(), refundGrpc?.close()]))
       .then(() => {
         priorityCopies?.close();
       })

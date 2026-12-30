@@ -70,7 +70,8 @@ export interface CompensationRecord {
   readonly eventCancellationRequestId: string;
   readonly orderId: string;
   readonly eventId: string;
-  readonly accountId: string;
+  /** 결제자 계정. 매표소 표의 배상에는 없다(ADR-0691) */
+  readonly accountId?: string;
   /** 상계할 파트너(주최 측). 지금 purchase-svc가 파트너 ID를 읽는 길이 없어 비어 있을 수 있다(배상 송금이 PAID면 payment-svc가 UNAVAILABLE로 답한다) */
   readonly promoterId?: string;
   readonly baseAmount: number;

@@ -21,6 +21,7 @@ test('GAT-360 명단 응답을 닉네임·역할·상태·유효 시간 행으�
     status: '수락',
     validity: '2026.10.25(일) 15:30 ~ 2026.10.25(일) 22:00 KST',
     counts: { scans: 1280, overrides: 3 },
+    sales: null,
     canResend: false,
     canRevoke: true,
   });

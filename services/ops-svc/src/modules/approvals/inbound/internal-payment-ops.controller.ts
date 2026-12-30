@@ -13,7 +13,7 @@ const PaymentOpsFacts = z
     approvalId: z.string(),
     kind: z.enum(['PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']),
     action: z.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']),
-    domain: z.enum(['TICKET', 'GOODS']),
+    domain: z.enum(['TICKET', 'GOODS', 'WALKUP']),
     targetId: z.string(),
     orderId: z.string(),
     cancellationId: z.string(),

@@ -2,7 +2,7 @@
 import { pgLabel, won } from '../model/labels';
 import type { Preview } from '../model/live';
 
-export function PreviewPanel({ preview }: { preview: Preview | null }) {
+export function PreviewPanel({ preview, isPostponed }: { preview: Preview | null; isPostponed: boolean }) {
   return (
     <section className="widget" aria-labelledby="h-preview">
       <div className="widget-head">
@@ -11,13 +11,41 @@ export function PreviewPanel({ preview }: { preview: Preview | null }) {
         </h2>
       </div>
       <div className="widget-body" style={{ gap: 10 }}>
-        {preview ? <PreviewBlock preview={preview} /> : <p className="t-sm muted">미리보기가 없습니다. 판정을 저장하면, 확정했을 때 몇 건에 얼마를 돌려주게 되는지 미리 계산합니다.</p>}
+        {preview ? <PreviewBlock preview={preview} isPostponed={isPostponed} /> : <p className="t-sm muted">미리보기가 없습니다. 판정을 저장하면, 확정했을 때 몇 건에 얼마를 돌려주게 되는지 미리 계산합니다.</p>}
       </div>
     </section>
   );
 }
 
-function PreviewBlock({ preview }: { preview: Preview }) {
+/** 공연 당일 매표소에서 판 표. 위의 온라인 주문 값에 들어 있지 않다 */
+function WalkupPreview({ walkup, isPostponed }: { walkup: NonNullable<Preview['walkup']>; isPostponed: boolean }) {
+  const hasCompensation = !isPostponed && walkup.compensationMax > 0;
+  return (
+    <>
+      <h3 className="t-sm fw-b">매표소에서 판 표(위 값에 더해집니다)</h3>
+      <dl className="kv">
+        <dt>판매</dt>
+        <dd className="num">
+          {walkup.sales.toLocaleString('ko-KR')}건 · {walkup.tickets.toLocaleString('ko-KR')}장
+        </dd>
+        <dt>{isPostponed ? '환급(모두 신청할 때)' : '환급'}</dt>
+        <dd className="num">{won(walkup.refundTotal)}</dd>
+        {hasCompensation ? (
+          <>
+            <dt>배상(최대)</dt>
+            <dd className="num">{won(walkup.compensationMax)}</dd>
+          </>
+        ) : null}
+      </dl>
+      <p className="hint">
+        {isPostponed ? '종이 표는 바뀐 날짜에 그대로 씁니다. 환불을 원하는 사람만 매표소나 CS에서 신청합니다.' : '산 카드로 저절로 돌려줍니다.'} 구매자 연락처가 없어 알릴 수 없습니다.
+        {hasCompensation ? ' 배상은 산 사람이 종이 표와 카드 영수증으로 접수할 때 나갑니다.' : ''}
+      </p>
+    </>
+  );
+}
+
+function PreviewBlock({ preview, isPostponed }: { preview: Preview; isPostponed: boolean }) {
   return (
     <>
       <p className="t-sm muted">확정하면 이만큼 환불합니다. 숫자가 예상과 다르면 확정하지 말고 판정을 다시 보세요.</p>
@@ -31,6 +59,7 @@ function PreviewBlock({ preview }: { preview: Preview }) {
         <dt>배상 총액</dt>
         <dd className="num">{won(preview.compensationTotal)}</dd>
       </dl>
+      {preview.walkup ? <WalkupPreview walkup={preview.walkup} isPostponed={isPostponed} /> : null}
       {preview.perPg.length > 0 ? (
         <div className="table-wrap">
           <table className="table dense">

@@ -244,3 +244,11 @@ test('SCR-047 계좌 대기와 실패까지 더해 모두 끝나야 끝난 작�
   assert.equal(isJobFinished({ status: 'COMPLETED', progress: null }), true);
   assert.equal(isJobFinished({ status: 'RUNNING', progress: null }), false);
 });
+
+test('BX-T23 ③ 매표소 판매는 온라인 주문과 따로 읽고, 모양이 틀리면 그 칸만 뺀다', () => {
+  const walkup = { sales: 2, tickets: 3, refundTotal: 133_333, compensationMax: 13_334 };
+  assert.deepEqual(previewOf({ ...DRY_RUN, walkup }).walkup, walkup);
+  const broken = previewOf({ ...DRY_RUN, walkup: { ...walkup, sales: '2' } });
+  assert.equal(broken.targetOrders, DRY_RUN.targetOrders);
+  assert.equal('walkup' in broken, false);
+});

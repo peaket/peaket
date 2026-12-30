@@ -66,6 +66,7 @@ import type {
   ListPartnerDrafts200,
   ListPartnerEventAttendeeExportsParams,
   ListPartnerEventAttendeesParams,
+  ListPartnerEventBoxOfficeSalesParams,
   ListPartnerEventFlagsParams,
   ListPartnerEventStaffParams,
   ListPartnerMerchOrderItemsParams,
@@ -131,6 +132,7 @@ import type {
   PartnerTodoSummary,
   PartnerTotpConfirmation,
   PartnerTotpEnrollment,
+  PartnerWalkupSalePage,
   PayoutAccountChange,
   ProblemResponse,
   ProductionImage,
@@ -3078,6 +3080,56 @@ return orvalFetch<putPartnerEventBoxOfficeResponseSuccess>(getPutPartnerEventBox
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(putPartnerEventBoxOfficeBody)
+  }
+);}
+
+
+export type listPartnerEventBoxOfficeSalesResponse200 = {
+  data: PartnerWalkupSalePage
+  status: 200
+}
+
+export type listPartnerEventBoxOfficeSalesResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type listPartnerEventBoxOfficeSalesResponseSuccess = (listPartnerEventBoxOfficeSalesResponse200) & {
+  headers: Headers;
+};
+export type listPartnerEventBoxOfficeSalesResponseError = (listPartnerEventBoxOfficeSalesResponse404) & {
+  headers: Headers;
+};
+
+export const getListPartnerEventBoxOfficeSalesUrl = (eventId: string,
+    params?: ListPartnerEventBoxOfficeSalesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/partner/events/${encodeURIComponent(String(eventId))}/box-office-sales?${stringifiedParams}` : `/v1/partner/events/${encodeURIComponent(String(eventId))}/box-office-sales`
+}
+
+/**
+ * ADR-0692. 팔렸거나 판 뒤 취소한 판매를 오래된 것부터 준다. 화면이 끝까지 읽어 CSV로 만든다. Cache-Control: no-store
+ * @summary 매표소 판매 기록(SCR-037 내려받기)
+ */
+export const listPartnerEventBoxOfficeSales = async (eventId: string,
+    params?: ListPartnerEventBoxOfficeSalesParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listPartnerEventBoxOfficeSalesResponseSuccess> => {
+
+  return orvalFetch<listPartnerEventBoxOfficeSalesResponseSuccess>(getListPartnerEventBoxOfficeSalesUrl(eventId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 

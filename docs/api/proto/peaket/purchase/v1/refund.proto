@@ -92,6 +92,17 @@ message PreviewEventRefundResponse {
   repeated PgRefundEstimate per_pg = 5;
   // 판정 미리보기의 주문별 배상 목록. 확정(StartEventRefund)이 그대로 쓴다(BAT-425 RV-02)
   repeated CompensationOrder compensation_orders = 6;
+  // 매표소 판매(ADR-0692). 위의 값에 들지 않는다. 확정하면 매표소 실행기가 산 카드로 전액 돌려준다.
+  WalkupRefundEstimate walkup = 7;
+}
+
+// 회차 취소로 돌려줄 매표소 판매
+message WalkupRefundEstimate {
+  int32 sales = 1;
+  int32 tickets = 2;
+  peaket.common.v1.Money refund_total = 3;
+  // 모든 구매자가 종이 표로 배상을 접수했을 때의 합. 배상 대상이 아닌 판정이면 0이다.
+  peaket.common.v1.Money compensation_max = 4;
 }
 
 message StartEventRefundRequest {

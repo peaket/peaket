@@ -140,6 +140,13 @@ describe('P-T80 ① 결제사 원문 조회 어댑터', () => {
     }
   });
 
+  test('BX-T16 ⑬ 취소한 적이 없는 토스 결제는 cancels를 null로 답한다. 취소가 없는 것으로 읽고, 잔액이 다르면 모른다고 한다', async () => {
+    const clean = { paymentKey: TOSS_REF, orderId: ORDER_ID, status: 'DONE', totalAmount: 30_000, balanceAmount: 30_000, cancels: null };
+    const summaryOf = async (body: object) => (await toss([{ status: 200, body }]).gateway.rawQuery!(TOSS_REF)).cancelSummary;
+    expect(await summaryOf(clean)).toEqual({ known: true, successfulAmounts: [], pending: false });
+    expect(await summaryOf({ ...clean, balanceAmount: 29_000 })).toEqual({ known: false, successfulAmounts: [], pending: true });
+  });
+
   test('P-T80 ① 포트원은 SUCCEEDED만 성공 합으로 세고 SUCCEEDED·FAILED가 아닌 항목이 있으면 pending 참이며, 없으면 PAID·cancelled=0만 known이다', async () => {
     const paid = {
       id: PORTONE_REF,

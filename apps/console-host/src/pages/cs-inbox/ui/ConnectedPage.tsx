@@ -20,6 +20,7 @@ import { CaseFilter, NO_FILTER, type CaseFilterValue } from './CaseFilter';
 import { CaseList } from './CaseList';
 import { CaseWorkspace } from './CaseWorkspace';
 import { NotificationDeliveriesPanel } from './NotificationDeliveriesPanel';
+import { PaperTicketPanel } from './PaperTicketPanel';
 import { ViewerNotice } from './ViewerNotice';
 
 const TITLE = 'CS 처리함';
@@ -158,6 +159,7 @@ export function ConnectedPage() {
         </section>
       </div>
 
+      <PaperTicketPanel role={role} />
       <NotificationDeliveriesPanel role={role} />
     </>
   );

@@ -223,6 +223,7 @@ const KINDS = [
   { n: 'N-T52 ⑧', kind: 'PAYOUT_HELD', vars: { statementKind: 'PRODUCT', periodStart: '2026-12-14', periodEnd: '2026-12-20', reason: 'KYC' }, targetId: null, title: '정산금 지급을 보류했습니다', also: ['판매자 확인이 필요합니다', '12월 14일(월)~12월 20일(일)'], to: '/settings/payout' },
   { n: 'N-T52 ⑨', kind: 'PAYOUT_FAILED', vars: { statementKind: 'PRODUCT', periodStart: '2026-12-14', periodEnd: '2026-12-20' }, targetId: null, title: '정산금을 보내지 못했습니다', to: '/products?tab=settle' },
   { n: 'N-T52 ⑩', kind: 'MERCH_RETURN_REQUESTED', vars: { orderNumber: 'M261221000001' }, targetId: '0b8f1f2e-4a1d-4c1e-9b5a-0000000000e1', title: '반품 요청이 들어왔습니다', also: ['M261221000001'], to: '/products/orders' },
+  { n: '⑮ BX-T17 ⑩', kind: 'BOX_OFFICE_UNSETTLED', vars: { productionTitle: '겨울 콘서트', eventId: ENDPOINT, startsAt: '2026-12-31T10:00:00.000Z' }, targetId: PRODUCTION, title: '매표소에 끝나지 않은 판매가 있습니다', also: ['겨울 콘서트', 'PEAKET이 결제사에 확인해 마무리합니다'], to: `/events/${PRODUCTION}/staff?round=${ENDPOINT}` },
 ];
 for (const { n, kind, vars, targetId, title, also = [], to } of KINDS) {
   test(`PI-14 ${n} PI-15 ${kind}은 "${title}"로 보이고, 누르면 읽음을 보내고 ${to}로 간다`, async (t) => {

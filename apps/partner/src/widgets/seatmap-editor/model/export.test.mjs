@@ -1,7 +1,8 @@
 // 내보내기 칸 규칙 시험(ADR-0264 결정 10, docs/api/guidelines.md §9). CSV 수식 방지(=·+·-·@·탭·CR), RFC 4180 따옴표, SVG 속성 엔터티.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { csvCell, exportCsv, exportSvg, xmlAttr } from './export.ts';
+import { csvCell } from '../../../shared/lib/csv.ts';
+import { exportCsv, exportSvg, xmlAttr } from './export.ts';
 
 const doc = (name, extra = {}) => ({
   canvas: { width: 100, height: 100 },

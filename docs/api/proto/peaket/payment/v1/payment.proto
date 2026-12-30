@@ -690,7 +690,7 @@ message RequestCompensationTransferRequest {
   // compensation.id. 멱등 키다.
   string compensation_id = 1;
   string order_id = 2;
-  // 결제자 계정
+  // 결제자 계정. 매표소 표의 배상은 구매자를 몰라 비운다(ADR-0691)
   string account_id = 3;
   int64 amount = 4;
   // 계좌 원문은 저장하지 않는다(POL-014)

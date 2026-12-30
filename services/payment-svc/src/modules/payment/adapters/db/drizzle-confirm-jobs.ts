@@ -54,6 +54,7 @@ import type { CallBudget, FinishConfirmResult, MarkConfirmSentResult, PaymentCon
 import { buildResolvedEvent, RESOLVED_EVENT_TYPE, type ResolvedFinish, UNKNOWN_OVERDUE_MS, UNKNOWN_QUERY_BASE_MS, unknownQueryClaimHoldMs, type UnknownQueryJob } from '../../domain/unknown-resolver.js';
 import {
   cancellationIdOfIdemKey,
+  PAYMENT_TOOL_DOMAINS,
   type PaymentToolCancelRow,
   type PaymentToolCorrection,
   type PaymentToolCorrectionRecordInput,
@@ -1195,7 +1196,7 @@ function correctionOfRow(row: CorrectionRowDb): PaymentToolCorrection {
   const result = typeof row.result === 'object' && row.result !== null && !Array.isArray(row.result) ? (row.result as Record<string, unknown>) : {};
   return {
     approvalId: row.approval_id,
-    domain: row.domain === 'GOODS' ? 'GOODS' : 'TICKET',
+    domain: PAYMENT_TOOL_DOMAINS.find((d) => d === row.domain) ?? 'TICKET',
     targetId: row.target_id,
     orderId: row.order_id,
     paymentId: row.payment_id,

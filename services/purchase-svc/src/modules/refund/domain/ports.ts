@@ -419,7 +419,8 @@ export interface CompensationTransfer {
   request(q: {
     readonly compensationId: string;
     readonly orderId: string;
-    readonly accountId: string;
+    /** 결제자 계정. 매표소 표는 구매자를 몰라 비운다(ADR-0691) */
+    readonly accountId?: string;
     readonly promoterId?: string;
     readonly eventId?: string;
     readonly amount: number;

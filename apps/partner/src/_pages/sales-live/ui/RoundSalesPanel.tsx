@@ -4,6 +4,7 @@
 // 오픈 전·판매 중·종료는 회차의 saleStatus로 가른다. 응답에 없는 매출·구역 판매 대상 좌석 수는 만들지 않는다.
 // 판매를 시작하지 않은 회차는 집계를 묻지 않고 언제부터 볼 수 있는지만 알린다.
 import { saleNotStartedText, type SaleNotStarted } from '@/shared/lib/sale-start';
+import { BoxOfficeShare } from '@/widgets/box-office-share';
 import { freshnessOf, LIVE_STALE_FAILURES } from '../model/live-poll';
 import { liveValuesOf, type SaleRound } from '../model/live';
 import { MinuteSalesCard } from './MinuteSalesCard';
@@ -83,6 +84,7 @@ function RoundTally({ productionId, rounds, selected, keep }: RoundTallyProps) {
       {fresh.stale && state.snapshot !== null ? <StaleNotice reason={state.error?.message ?? null} fetching={state.fetching} onRetry={refresh} /> : null}
 
       {firstLoading ? <TileSkeletons /> : <TileGroups tiles={values.tiles} tilesXl={values.tilesXl} stale={fresh.stale} asOf={values.asOfText} />}
+      {state.snapshot ? <BoxOfficeShare eventId={selected.eventId} soldSeats={state.snapshot.sold} /> : null}
 
       {errorOnly ? (
         <TallyFailure message={state.error?.message ?? null} fetching={state.fetching} onRetry={refresh} />

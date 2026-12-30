@@ -94,6 +94,7 @@ export const PARTNER_OPERATIONS = {
   listPartnerDrafts: {operationId: "listPartnerDrafts",method: "GET",path: "/v1/partner/drafts",host: "partner-api",kind: "read",cookie: true},
   listPartnerEventAttendeeExports: {operationId: "listPartnerEventAttendeeExports",method: "GET",path: "/v1/partner/events/{eventId}/attendee-exports",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerEventAttendees: {operationId: "listPartnerEventAttendees",method: "GET",path: "/v1/partner/events/{eventId}/attendees",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit","orderId","tier"]},
+  listPartnerEventBoxOfficeSales: {operationId: "listPartnerEventBoxOfficeSales",method: "GET",path: "/v1/partner/events/{eventId}/box-office-sales",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerEventFlags: {operationId: "listPartnerEventFlags",method: "GET",path: "/v1/partner/events/{eventId}/flags",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerEventStaff: {operationId: "listPartnerEventStaff",method: "GET",path: "/v1/partner/events/{eventId}/staff",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerMerchOrderItems: {operationId: "listPartnerMerchOrderItems",method: "GET",path: "/v1/partner/merch-order-items",host: "partner-api",kind: "read",cookie: true,query: ["cursor","from","fulfillment","limit","orderNumber","productId","status","to"]},

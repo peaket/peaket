@@ -189,6 +189,8 @@ export interface StaffAssignmentPartnerView {
   /** 그 회차에서 QR로 판정한 건수와 예외로 통과시킨 건수. 모르면 없다 */
   scanCount?: number;
   overrideCount?: number;
+  /** 매표 담당이 그 회차에서 판 기록(ADR-0692). 모르면 없다 */
+  walkupSales?: StaffWalkupSales;
 }
 
 /** 저장소가 주는 명단 한 줄. 계정 ID는 건수를 묻는 데만 쓰고 응답에 싣지 않는다 */
@@ -198,6 +200,20 @@ export type StaffAssignmentPartnerRow = StaffAssignmentPartnerView & { accountId
 export interface StaffScanCounts {
   staffScanCounts(i: { eventId: string; accountIds: readonly string[] }): Promise<ReadonlyMap<string, { scans: number; overrides: number }>>;
 }
+
+export interface StaffWalkupSales {
+  readonly saleCount: number;
+  readonly canceledCount: number;
+  readonly reissueCount: number;
+  readonly needsReview: boolean;
+}
+
+/** purchase-svc WalkupStaffService.CountStaffWalkupSales(ADR-0692). 판 적이 없는 계정은 답에 없다 */
+export interface StaffWalkupRecords {
+  staffWalkupSales(eventId: string): Promise<ReadonlyMap<string, StaffWalkupSales>>;
+}
+export const STAFF_WALKUP_RECORDS = Symbol('identity.StaffWalkupRecords');
+
 export const STAFF_SCAN_COUNTS = Symbol('identity.StaffScanCounts');
 
 export type ReissueInvitationResult =

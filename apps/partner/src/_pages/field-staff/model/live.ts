@@ -22,6 +22,8 @@ export interface StaffRow {
   validity: string;
   /** 그 회차에서 QR로 판정한 건수와 예외로 통과시킨 건수. 수락 전이거나 서버가 세지 못하면 null */
   counts: { scans: number; overrides: number } | null;
+  /** 매표 담당이 그 회차에서 판 기록. 다른 역할이거나 서버가 세지 못하면 null */
+  sales: { text: string; needsReview: boolean } | null;
   canResend: boolean;
   canRevoke: boolean;
 }
@@ -50,12 +52,21 @@ export function staffRowsOf(raw: unknown): StaffRow[] {
       role: STAFF_ROLE_LABEL[item.role as StaffRole] ?? '현장 스태프',
       status: STATUS[status] ?? status,
       validity: from && until ? `${from.replace(' KST', '')} ~ ${until}` : '',
+      sales: walkupSalesOf(item.walkupSales),
       counts: typeof item.scanCount === 'number' && typeof item.overrideCount === 'number' ? { scans: item.scanCount, overrides: item.overrideCount } : null,
       canResend: status === 'INVITED',
       canRevoke: status === 'INVITED' || status === 'ASSIGNED',
     });
   }
   return rows;
+}
+
+/** 매표 담당의 판매 기록. 그 밖의 역할과 옛 응답에는 없다 */
+function walkupSalesOf(raw: unknown): StaffRow['sales'] {
+  if (!isRecord(raw)) return null;
+  const { saleCount, canceledCount, reissueCount, needsReview } = raw;
+  if (typeof saleCount !== 'number' || typeof canceledCount !== 'number' || typeof reissueCount !== 'number') return null;
+  return { text: `판매 ${saleCount.toLocaleString('ko-KR')}건 · 취소 ${canceledCount.toLocaleString('ko-KR')}건 · 다시 뽑기 ${reissueCount.toLocaleString('ko-KR')}번`, needsReview: needsReview === true };
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

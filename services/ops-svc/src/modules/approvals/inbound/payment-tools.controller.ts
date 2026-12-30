@@ -7,6 +7,7 @@ import { ContractBody, ContractRouteSchema, CurrentPrincipal, idempotencyKeyInva
 import { z } from 'zod';
 import type { OpsActor } from '../../payouts/index.js';
 import { PaymentOpsApprovals } from '../application/payment-ops-approvals.js';
+import { PAYMENT_OPS_DOMAINS } from '../domain/payment-ops.js';
 
 const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -17,7 +18,7 @@ const LookupQuery = z
 
 const PaymentToolBody = z
   .object({
-    domain: z.enum(['TICKET', 'GOODS']),
+    domain: z.enum(PAYMENT_OPS_DOMAINS),
     targetId: z.string().regex(LOWER_UUID),
     orderId: z.string().regex(LOWER_UUID),
     cancellationId: z.string().regex(LOWER_UUID),

@@ -3,6 +3,7 @@
 // 모든 호출에 내부 토큰과 x-peaket-caller: ops-svc를 싣고(조회 GET 포함), 연결 실패·시간 초과·5xx는 503 dependency-unavailable로 닫는다.
 // 응답 원문을 로그에 남기지 않고, 4xx는 상대가 준 오류 이름표를 그대로 돌려준다.
 import { createExternalHttpClient, ProblemError, type ExternalHttpClient } from '@peaket/platform';
+import type { PaymentOpsDomain } from '../domain/payment-ops.js';
 import type {
   PaymentLedgerCorrectionInput,
   PaymentToolCheckInput,
@@ -137,12 +138,21 @@ export class HttpRefundOpsClient implements RefundOpsClient {
     this.#core = createExternalHttpClient({ provider: 'core-svc', baseUrl: coreBaseUrl, timeoutCapMs: 10_000 });
   }
 
-  #clientOf(domain: 'TICKET' | 'GOODS'): Pick<ExternalHttpClient, 'request'> {
-    return domain === 'TICKET' ? this.#purchase : this.#core;
+  /** 굿즈는 core-svc, 표(온라인·매표소)는 purchase-svc가 판매 기록의 주인이다 */
+  #clientOf(domain: PaymentOpsDomain): Pick<ExternalHttpClient, 'request'> {
+    return domain === 'GOODS' ? this.#core : this.#purchase;
   }
 
-  #pathOf(domain: 'TICKET' | 'GOODS', targetId: string, suffix: string): string {
-    return domain === 'TICKET' ? `/internal/v1/refund-ops/cancellations/${encodeURIComponent(targetId)}/${suffix}` : `/internal/v1/shop/refund-ops/merch-refunds/${encodeURIComponent(targetId)}/${suffix}`;
+  /** 굿즈는 환급 번호로, 표는 취소 번호로 찾는다 */
+  #pathOf({ domain, targetId, cancellationId }: Pick<RefundOpsCheckInput, 'domain' | 'targetId' | 'cancellationId'>, suffix: string): string {
+    switch (domain) {
+      case 'TICKET':
+        return `/internal/v1/refund-ops/cancellations/${encodeURIComponent(cancellationId)}/${suffix}`;
+      case 'WALKUP':
+        return `/internal/v1/refund-ops/walkup-sales/${encodeURIComponent(cancellationId)}/${suffix}`;
+      case 'GOODS':
+        return `/internal/v1/shop/refund-ops/merch-refunds/${encodeURIComponent(targetId)}/${suffix}`;
+    }
   }
 
   async check(input: RefundOpsCheckInput): Promise<unknown> {
@@ -156,12 +166,12 @@ export class HttpRefundOpsClient implements RefundOpsClient {
       amount: input.amount,
     };
     // 경로 값은 경로 틀 대신 완성 경로로 보낸다(값 검증은 도메인이 하고, 여기서는 encodeURIComponent로 고정한다)
-    return this.#post(input.domain, this.#pathOf(input.domain, input.domain === 'TICKET' ? input.cancellationId : input.targetId, 'refund-checks'), body);
+    return this.#post(input.domain, this.#pathOf(input, 'refund-checks'), body);
   }
 
   async resend(input: RefundOpsResendInput): Promise<unknown> {
     const body = { approvalId: input.approvalId, orderId: input.orderId, cancellationId: input.cancellationId, attempt: input.attempt, amount: input.amount };
-    return this.#post(input.domain, this.#pathOf(input.domain, input.domain === 'TICKET' ? input.cancellationId : input.targetId, 'refund-resends'), body);
+    return this.#post(input.domain, this.#pathOf(input, 'refund-resends'), body);
   }
 
   async confirm(input: RefundOpsConfirmInput): Promise<unknown> {
@@ -174,10 +184,10 @@ export class HttpRefundOpsClient implements RefundOpsClient {
       amount: input.amount,
       attempt: input.attempt,
     };
-    return this.#post(input.domain, this.#pathOf(input.domain, input.domain === 'TICKET' ? input.cancellationId : input.targetId, 'refund-confirmations'), body);
+    return this.#post(input.domain, this.#pathOf(input, 'refund-confirmations'), body);
   }
 
-  async #post(domain: 'TICKET' | 'GOODS', path: string, body: Record<string, unknown>): Promise<unknown> {
+  async #post(domain: PaymentOpsDomain, path: string, body: Record<string, unknown>): Promise<unknown> {
     let res: Response;
     try {
       res = await this.#clientOf(domain).request({

@@ -93,6 +93,9 @@ function ruleOf(kind: CsCaseKind, category: string): Rule | undefined {
       return { result: { sameDayKstHour: 15 } };
     case 'PORTONE_LEDGER_MISMATCH':
       return { result: { sameDayKstHour: 24 } };
+    // 끝나지 않은 매표소 판매(ADR-0690). 관객이 돈을 냈는데 표가 없을 수 있어 1영업일 [가정]이다
+    case 'UNKNOWN_PAYMENT':
+      return { result: bd(1) };
     default:
       return undefined;
   }

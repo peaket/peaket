@@ -35,6 +35,16 @@ function RowActions({ row, actions, gap, size }: { row: StaffRow; actions: RowWr
   );
 }
 
+/** 매표 담당이 판 기록. 취소나 다시 뽑기가 잦으면 살펴보라고 알린다. 까닭이 있을 수 있어 잘못이라고 적지 않는다 */
+function WalkupSales({ sales }: { sales: NonNullable<StaffRow['sales']> }) {
+  return (
+    <span className="col t-sm muted" style={{ gap: 4 }}>
+      {sales.text}
+      {sales.needsReview ? <span className="badge badge-warning" style={{ alignSelf: 'flex-start' }}>취소·다시 뽑기 확인 필요</span> : null}
+    </span>
+  );
+}
+
 export function StaffRoster({ rows, actions }: { rows: readonly StaffRow[]; actions: RowWrites }) {
   return (
     <>
@@ -60,7 +70,10 @@ export function StaffRoster({ rows, actions }: { rows: readonly StaffRow[]; acti
             {rows.map((r) => (
               <tr key={r.id}>
                 <td className={r.nickname ? 'fw-b' : 'muted'}>{r.nickname ?? '수락 전'}</td>
-                <td>{r.role}</td>
+                <td>
+                  {r.role}
+                  {r.sales ? <WalkupSales sales={r.sales} /> : null}
+                </td>
                 <td>
                   <Badge status={r.status} />
                 </td>
@@ -90,6 +103,7 @@ export function StaffRoster({ rows, actions }: { rows: readonly StaffRow[]; acti
                 스캔 {r.counts.scans.toLocaleString('ko-KR')}건 · 예외 통과 {r.counts.overrides.toLocaleString('ko-KR')}건
               </p>
             ) : null}
+            {r.sales ? <WalkupSales sales={r.sales} /> : null}
             <RowActions row={r} actions={actions} gap={8} size="grow" />
           </li>
         ))}

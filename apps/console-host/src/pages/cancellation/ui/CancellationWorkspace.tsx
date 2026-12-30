@@ -30,7 +30,7 @@ export function CancellationWorkspace({ detail, status, role, canWrite, desk }: 
       {hasProgress ? <ProgressPanel detail={detail} role={role} canWrite={canWrite} isJudge={isJudge} isPhone={isPhone} desk={desk} /> : null}
       <div className="cs-cancel-layout">
         <JudgementPanel key={desk.refreshCount} detail={detail} status={status} role={role} isPhone={isPhone} desk={desk} />
-        <PreviewPanel preview={detail.dryRun} />
+        <PreviewPanel preview={detail.dryRun} isPostponed={detail.kind === 'POSTPONE'} />
       </div>
       {hasProgress ? null : <ApprovalPanel detail={detail} status={status} canWrite={canWrite} isJudge={isJudge} desk={desk} />}
     </>

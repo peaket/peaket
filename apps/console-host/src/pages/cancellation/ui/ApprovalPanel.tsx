@@ -45,6 +45,7 @@ export function ApprovalPanel({ detail, status, canWrite, isJudge, desk }: Appro
         {isPending && detail.dryRun ? (
           <p className="t-sm fw-b">
             회차 {kindLabel(detail.kind)} 확정 · 대상 {countOf(detail.dryRun.targetOrders)} · 환급 {won(detail.dryRun.refundTotal)} · 배상 {won(detail.dryRun.compensationTotal)}
+            {detail.dryRun.walkup ? ` · 매표소 환급 ${won(detail.dryRun.walkup.refundTotal)}` : ''}
           </p>
         ) : null}
         {blocked ? <p className="hint">{blocked}</p> : <p className="hint">확정하면 실행된 환불은 되돌릴 수 없습니다. 확정 직전에 비밀번호·인증 앱 코드·패스키로 다시 인증합니다.</p>}

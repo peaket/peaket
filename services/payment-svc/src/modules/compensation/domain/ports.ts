@@ -5,7 +5,8 @@ export type CompensationTransferStatus = 'REQUESTED' | 'PAID' | 'FAILED' | 'UNAV
 export interface CompensationTransferRequest {
   readonly compensationId: string;
   readonly orderId: string;
-  readonly accountId: string;
+  /** 결제자 계정. 매표소 표의 배상에는 없다(ADR-0691) */
+  readonly accountId?: string;
   readonly amount: number;
   readonly bankCode: string;
   readonly accountNumber: string;
@@ -25,7 +26,7 @@ export interface CompensationTransferRecord {
   readonly transferId: string;
   readonly compensationId: string;
   readonly orderId: string;
-  readonly accountId: string;
+  readonly accountId?: string;
   readonly amount: number;
   readonly status: CompensationTransferStatus;
   readonly failureReason?: string;
@@ -61,7 +62,7 @@ export interface CompensationTransferStore {
   claim(record: {
     readonly compensationId: string;
     readonly orderId: string;
-    readonly accountId: string;
+    readonly accountId?: string;
     readonly amount: number;
     readonly accountLast4: string;
     readonly promoterId: string;

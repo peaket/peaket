@@ -92,6 +92,12 @@ export const createStaffInvitationAcceptanceResponseScanCountMin = 0;
 
 export const createStaffInvitationAcceptanceResponseOverrideCountMin = 0;
 
+export const createStaffInvitationAcceptanceResponseWalkupSalesSaleCountMin = 0;
+
+export const createStaffInvitationAcceptanceResponseWalkupSalesCanceledCountMin = 0;
+
+export const createStaffInvitationAcceptanceResponseWalkupSalesReissueCountMin = 0;
+
 
 
 export const CreateStaffInvitationAcceptanceResponse = zod.object({
@@ -104,7 +110,13 @@ export const CreateStaffInvitationAcceptanceResponse = zod.object({
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
   "validUntil": zod.iso.datetime({"offset":true}).optional(),
   "scanCount": zod.int().min(createStaffInvitationAcceptanceResponseScanCountMin).optional().describe('그 회차에서 QR을 찍어 판정한 건수(통과·거부·확인 필요). 명단 응답에만, 수락한 배정에만 있다. 같은 사람을 다시 초대했으면 가장 새 배정에만 싣는다. ticket-svc가 답하지 않으면 없다(ADR-0688)'),
-  "overrideCount": zod.int().min(createStaffInvitationAcceptanceResponseOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다')
+  "overrideCount": zod.int().min(createStaffInvitationAcceptanceResponseOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다'),
+  "walkupSales": zod.object({
+  "saleCount": zod.int().min(createStaffInvitationAcceptanceResponseWalkupSalesSaleCountMin).describe('판 건수(취소한 것 포함)'),
+  "canceledCount": zod.int().min(createStaffInvitationAcceptanceResponseWalkupSalesCanceledCountMin).describe('실수나 고객 사정으로 취소한 건수. 회차 취소·연기는 빼고 센다'),
+  "reissueCount": zod.int().min(createStaffInvitationAcceptanceResponseWalkupSalesReissueCountMin).describe('표를 다시 뽑은 횟수'),
+  "needsReview": zod.boolean().describe('취소 비율이 높거나 다시 뽑기가 잦아 살펴볼 만하다')
+}).optional().describe('매표 담당(box_office)이 그 회차에서 판 기록(ADR-0692). 명단 응답에만, 수락한 배정에만 있다. purchase-svc가 답하지 않으면 없다')
 }).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')
 
 /**
@@ -118,6 +130,12 @@ export const CreateDeviceApprovalLookupBody = zod.object({
 export const createDeviceApprovalLookupResponseAssignmentsItemScanCountMin = 0;
 
 export const createDeviceApprovalLookupResponseAssignmentsItemOverrideCountMin = 0;
+
+export const createDeviceApprovalLookupResponseAssignmentsItemWalkupSalesSaleCountMin = 0;
+
+export const createDeviceApprovalLookupResponseAssignmentsItemWalkupSalesCanceledCountMin = 0;
+
+export const createDeviceApprovalLookupResponseAssignmentsItemWalkupSalesReissueCountMin = 0;
 
 
 
@@ -134,7 +152,13 @@ export const CreateDeviceApprovalLookupResponse = zod.object({
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
   "validUntil": zod.iso.datetime({"offset":true}).optional(),
   "scanCount": zod.int().min(createDeviceApprovalLookupResponseAssignmentsItemScanCountMin).optional().describe('그 회차에서 QR을 찍어 판정한 건수(통과·거부·확인 필요). 명단 응답에만, 수락한 배정에만 있다. 같은 사람을 다시 초대했으면 가장 새 배정에만 싣는다. ticket-svc가 답하지 않으면 없다(ADR-0688)'),
-  "overrideCount": zod.int().min(createDeviceApprovalLookupResponseAssignmentsItemOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다')
+  "overrideCount": zod.int().min(createDeviceApprovalLookupResponseAssignmentsItemOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다'),
+  "walkupSales": zod.object({
+  "saleCount": zod.int().min(createDeviceApprovalLookupResponseAssignmentsItemWalkupSalesSaleCountMin).describe('판 건수(취소한 것 포함)'),
+  "canceledCount": zod.int().min(createDeviceApprovalLookupResponseAssignmentsItemWalkupSalesCanceledCountMin).describe('실수나 고객 사정으로 취소한 건수. 회차 취소·연기는 빼고 센다'),
+  "reissueCount": zod.int().min(createDeviceApprovalLookupResponseAssignmentsItemWalkupSalesReissueCountMin).describe('표를 다시 뽑은 횟수'),
+  "needsReview": zod.boolean().describe('취소 비율이 높거나 다시 뽑기가 잦아 살펴볼 만하다')
+}).optional().describe('매표 담당(box_office)이 그 회차에서 판 기록(ADR-0692). 명단 응답에만, 수락한 배정에만 있다. purchase-svc가 답하지 않으면 없다')
 }).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')).optional().describe('지금 유효한 내 배정 가운데 이 기기의 배정 파트너 회차의 것만(POST /v1/device-approvals와 같은 조건). 하나도 없으면 이 응답 대신 403이다(staff-assignment-missing·other-partner-device·outside-staff-hours). 그래서 200이면 하나 이상 있다'),
   "canProxy": zod.boolean().optional().describe('책임자만 true')
 }).describe('스캐너 승인 화면(SCR-051)용. 배정 파트너의 이름(상호)은 싣지 않는다. identity-svc가 기기 원장에서 받는 것은 배정 파트너 ID뿐이고, 상호는 공개 정보라 새 내부 호출을 두지 않는다. 화면은 assignments[].eventId로 회차 공개 요약(GET /v1/events/{eventId})을 읽어 그 sellerName을 \'배정 파트너\'로, title·startsAt을 \'내 배정\' 이름으로 보인다(소유자 결정 2026-10-30, open-items 78번. 화면 규칙은 추천 적용 2026-10-30, docs/features/identity.md §6.1)')

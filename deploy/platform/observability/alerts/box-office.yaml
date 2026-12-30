@@ -1,0 +1,58 @@
+# 매표소 경보(ADR-0690). 정본: docs/features/box-office.md §10, 런북 RB-45.
+# 밀린 일의 값은 purchase-svc 파드마다 같은 데이터베이스에서 읽으므로 max로 묶는다. 규칙 시험: deploy/platform/observability/test/box-office.test.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: box-office
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: box-office
+      interval: 30s
+      rules:
+        - alert: walkup_late_to_open
+          expr: max(walkup_late_to_open_events) > 0
+          for: 5m
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 매표소를 켠 회차가 입장 시작 1시간 전까지 열리지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-45.md
+            dashboard_url: /d/peaket-svc-purchase-svc
+            description: '현장 책임자의 매표소 화면에 막힌 까닭이 보인다. 온라인에서 끝나지 않은 홀드나 주문이 남았으면 그것부터 끝낸다(RB-45).'
+        - alert: walkup_collecting_overdue
+          expr: max(walkup_collecting_oldest_seconds) > 1800
+          for: 1m
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 매표소 결제의 결과를 30분 넘게 모른다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-45.md
+            dashboard_url: /d/peaket-svc-purchase-svc
+            description: '좌석은 묶어 둔다. 결제사 화면에서 그 판매 번호의 승인을 확인한다. 결제사 확인 없이 좌석을 풀지 않는다(RB-45).'
+        - alert: walkup_refund_overdue
+          expr: max(walkup_refund_oldest_seconds) > 3600
+          for: 1m
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 매표소 환불의 결과를 1시간 넘게 모른다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-45.md
+            dashboard_url: /d/peaket-svc-purchase-svc
+            description: '서버가 같은 번호로 계속 다시 묻는다. 결제사가 느린지 먼저 보고, 현금으로 돌려주지 않는다(RB-45).'
+        - alert: walkup_refund_refused
+          expr: max(walkup_refund_refused) > 0
+          for: 24h
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 결제사가 거절한 매표소 환불이 하루 넘게 남아 있다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-45.md
+            dashboard_url: /d/peaket-svc-purchase-svc
+            description: 'CS 처리함의 환급 실패 건을 보고 결제 도구로 다시 보낸다(RB-45).'

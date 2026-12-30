@@ -20,6 +20,8 @@ export interface BoxOffice {
   /** DISABLED: 파트너가 켜지 않음. READY: 켰지만 열지 않음. OPEN: 판매 중. CLOSED: 닫음 */
   status: BoxOfficeStatus;
   eventTitle?: string;
+  /** 종이 표에 찍을 판매자 상호(회차 공개 요약의 sellerName과 같다). 읽지 못하면 없다 */
+  sellerName?: string;
   /** 열 수 있는 가장 이른 시각(입장 시작 3시간 전 [가정]) */
   opensAt: string;
   /** 새 좌석을 잡을 수 없게 되는 시각(공연 시작) */

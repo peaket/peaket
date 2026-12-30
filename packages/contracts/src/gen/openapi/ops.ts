@@ -4045,7 +4045,7 @@ export const CreateOpsCaseSystemRefundResponse = zod.object({
 }).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
-  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS', 'WALKUP']).optional().describe('TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다'),
   "targetId": zod.string().optional(),
   "orderId": zod.string().optional(),
   "cancellationId": zod.string().optional(),
@@ -4509,7 +4509,7 @@ export const CreateOpsApprovalRequestResponse = zod.object({
 }).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
-  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS', 'WALKUP']).optional().describe('TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다'),
   "targetId": zod.string().optional(),
   "orderId": zod.string().optional(),
   "cancellationId": zod.string().optional(),
@@ -4690,7 +4690,7 @@ export const ListOpsApprovalRequestsResponse = zod.object({
 }).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
-  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS', 'WALKUP']).optional().describe('TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다'),
   "targetId": zod.string().optional(),
   "orderId": zod.string().optional(),
   "cancellationId": zod.string().optional(),
@@ -4863,7 +4863,7 @@ export const GetOpsApprovalRequestResponse = zod.object({
 }).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
-  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS', 'WALKUP']).optional().describe('TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다'),
   "targetId": zod.string().optional(),
   "orderId": zod.string().optional(),
   "cancellationId": zod.string().optional(),
@@ -5057,7 +5057,7 @@ export const CreateOpsApprovalRequestApprovalResponse = zod.object({
 }).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
-  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS', 'WALKUP']).optional().describe('TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다'),
   "targetId": zod.string().optional(),
   "orderId": zod.string().optional(),
   "cancellationId": zod.string().optional(),
@@ -5254,7 +5254,7 @@ export const CreateOpsApprovalRequestWithdrawalResponse = zod.object({
 }).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
-  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS', 'WALKUP']).optional().describe('TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다'),
   "targetId": zod.string().optional(),
   "orderId": zod.string().optional(),
   "cancellationId": zod.string().optional(),
@@ -5408,6 +5408,148 @@ export const GetOpsResearchExportParams = zod.object({
 })
 
 export const GetOpsResearchExportResponse = zod.unknown()
+
+/**
+ * ADR-0691, docs/features/box-office.md §6.5. 매표소에서 산 종이 표의 표 번호로 찾는다. 다시 뽑아 무효가 된 옛 표 번호는 없는 표와 같다. Cache-Control: no-store
+ * @summary 종이 표 찾기(CS 담당자)
+ */
+export const GetOpsPaperTicketParams = zod.object({
+  "ticketId": zod.uuid()
+})
+
+
+export const getOpsPaperTicketResponseCompensationAmountMin = 0;
+
+
+
+export const GetOpsPaperTicketResponse = zod.object({
+  "eventId": zod.string(),
+  "seatLabel": zod.string(),
+  "tierName": zod.string(),
+  "ticketsInSale": zod.int().min(1).describe('한 번에 산 표의 수. 환불하면 이 표들이 모두 무효가 된다'),
+  "saleStatus": zod.enum(['SOLD', 'CANCELED']),
+  "cancellation": zod.object({
+  "reason": zod.enum(['MISTAKE', 'CUSTOMER', 'EVENT_CANCELLED', 'EVENT_POSTPONED']),
+  "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED'])
+}).optional(),
+  "refundWindowClosesAt": zod.iso.datetime({"offset":true}).optional().describe('연기된 회차의 환급 신청이 끝나는 때. 온라인 표와 같다'),
+  "compensation": zod.object({
+  "compensationId": zod.string(),
+  "amount": zod.int().min(getOpsPaperTicketResponseCompensationAmountMin).describe('배상금(원)'),
+  "status": zod.enum(['ACCOUNT_PENDING', 'REQUESTED', 'PAID', 'FAILED']).describe('ACCOUNT_PENDING 계좌를 기다림, REQUESTED 송금을 맡김, PAID 보냄, FAILED 실패'),
+  "accountLast4": zod.string().optional()
+}).optional().describe('종이 표로 접수한 회차 취소 배상(ADR-0691). 계좌번호 원문은 없다'),
+  "claims": zod.array(zod.enum(['POSTPONEMENT_REFUND', 'CANCELLATION_COMPENSATION'])).describe('지금 접수할 수 있는 일')
+}).describe('CS가 표 번호로 찾은 종이 표(ADR-0691). 판매·환불 금액과 결제 시각은 싣지 않는다. 영수증에서 읽은 값을 보내면 서버가 견준다')
+
+/**
+ * ADR-0691. 연기 전에 산 표이고 환급 신청 기간(온라인 표와 같다) 안일 때만 된다. 한 번에 산 표를 모두 무효로 한다. 다시 보내도 환불은 한 번이다
+ * @summary 연기된 회차의 종이 표를 산 카드로 전액 환불(CS 담당자)
+ */
+export const CreateOpsPaperTicketPostponementRefundParams = zod.object({
+  "ticketId": zod.uuid()
+})
+
+
+
+
+export const CreateOpsPaperTicketPostponementRefundBody = zod.object({
+  "receipt": zod.object({
+  "amount": zod.int().min(1).describe('결제 금액(원)'),
+  "paidAt": zod.iso.datetime({"offset":true}).describe('결제 시각. 판매 기록과 10분 [가정]까지 달라도 된다')
+}).strict().describe('관객이 든 카드 영수증에서 CS가 옮겨 적은 값')
+}).strict()
+
+
+export const createOpsPaperTicketPostponementRefundResponseCompensationAmountMin = 0;
+
+
+
+export const CreateOpsPaperTicketPostponementRefundResponse = zod.object({
+  "eventId": zod.string(),
+  "seatLabel": zod.string(),
+  "tierName": zod.string(),
+  "ticketsInSale": zod.int().min(1).describe('한 번에 산 표의 수. 환불하면 이 표들이 모두 무효가 된다'),
+  "saleStatus": zod.enum(['SOLD', 'CANCELED']),
+  "cancellation": zod.object({
+  "reason": zod.enum(['MISTAKE', 'CUSTOMER', 'EVENT_CANCELLED', 'EVENT_POSTPONED']),
+  "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED'])
+}).optional(),
+  "refundWindowClosesAt": zod.iso.datetime({"offset":true}).optional().describe('연기된 회차의 환급 신청이 끝나는 때. 온라인 표와 같다'),
+  "compensation": zod.object({
+  "compensationId": zod.string(),
+  "amount": zod.int().min(createOpsPaperTicketPostponementRefundResponseCompensationAmountMin).describe('배상금(원)'),
+  "status": zod.enum(['ACCOUNT_PENDING', 'REQUESTED', 'PAID', 'FAILED']).describe('ACCOUNT_PENDING 계좌를 기다림, REQUESTED 송금을 맡김, PAID 보냄, FAILED 실패'),
+  "accountLast4": zod.string().optional()
+}).optional().describe('종이 표로 접수한 회차 취소 배상(ADR-0691). 계좌번호 원문은 없다'),
+  "claims": zod.array(zod.enum(['POSTPONEMENT_REFUND', 'CANCELLATION_COMPENSATION'])).describe('지금 접수할 수 있는 일')
+}).describe('CS가 표 번호로 찾은 종이 표(ADR-0691). 판매·환불 금액과 결제 시각은 싣지 않는다. 영수증에서 읽은 값을 보내면 서버가 견준다')
+
+/**
+ * ADR-0691. 표 번호와 카드 영수증을 확인해 배상 건을 만들고 CS 처리함에 '배상 대기' 건을 연다. 돈은 접수하지 않은 CS 책임자가 계좌를 넣을 때 나간다. 한 번에 산 표는 배상도 하나다
+ * @summary 회차 취소 배상을 종이 표로 접수(CS 담당자)
+ */
+export const CreateOpsPaperTicketCompensationClaimParams = zod.object({
+  "ticketId": zod.uuid()
+})
+
+
+
+
+export const CreateOpsPaperTicketCompensationClaimBody = zod.object({
+  "receipt": zod.object({
+  "amount": zod.int().min(1).describe('결제 금액(원)'),
+  "paidAt": zod.iso.datetime({"offset":true}).describe('결제 시각. 판매 기록과 10분 [가정]까지 달라도 된다')
+}).strict().describe('관객이 든 카드 영수증에서 CS가 옮겨 적은 값')
+}).strict()
+
+export const createOpsPaperTicketCompensationClaimResponseAmountMin = 0;
+
+
+
+export const CreateOpsPaperTicketCompensationClaimResponse = zod.object({
+  "compensationId": zod.string(),
+  "amount": zod.int().min(createOpsPaperTicketCompensationClaimResponseAmountMin).describe('배상금(원)'),
+  "status": zod.enum(['ACCOUNT_PENDING', 'REQUESTED', 'PAID', 'FAILED']).describe('ACCOUNT_PENDING 계좌를 기다림, REQUESTED 송금을 맡김, PAID 보냄, FAILED 실패'),
+  "accountLast4": zod.string().optional()
+}).describe('종이 표로 접수한 회차 취소 배상(ADR-0691). 계좌번호 원문은 없다')
+
+/**
+ * ADR-0691. 접수한 사람은 넣을 수 없다(두 사람). 송금은 온라인 표의 배상과 같은 길로 나간다. 계좌는 저장하지 않고 끝 4자리만 남긴다(POL-014)
+ * @summary 종이 표 배상의 계좌를 넣고 송금을 맡김(CS 책임자)
+ */
+export const CreateOpsPaperTicketCompensationAccountParams = zod.object({
+  "compensationId": zod.uuid()
+})
+
+export const CreateOpsPaperTicketCompensationAccountHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
+})
+
+export const createOpsPaperTicketCompensationAccountBodyBankCodeMax = 20;
+
+export const createOpsPaperTicketCompensationAccountBodyAccountNumberMax = 64;
+
+export const createOpsPaperTicketCompensationAccountBodyHolderNameMax = 200;
+
+
+
+export const CreateOpsPaperTicketCompensationAccountBody = zod.object({
+  "bankCode": zod.string().max(createOpsPaperTicketCompensationAccountBodyBankCodeMax),
+  "accountNumber": zod.string().max(createOpsPaperTicketCompensationAccountBodyAccountNumberMax),
+  "holderName": zod.string().max(createOpsPaperTicketCompensationAccountBodyHolderNameMax)
+}).strict()
+
+export const createOpsPaperTicketCompensationAccountResponseAmountMin = 0;
+
+
+
+export const CreateOpsPaperTicketCompensationAccountResponse = zod.object({
+  "compensationId": zod.string(),
+  "amount": zod.int().min(createOpsPaperTicketCompensationAccountResponseAmountMin).describe('배상금(원)'),
+  "status": zod.enum(['ACCOUNT_PENDING', 'REQUESTED', 'PAID', 'FAILED']).describe('ACCOUNT_PENDING 계좌를 기다림, REQUESTED 송금을 맡김, PAID 보냄, FAILED 실패'),
+  "accountLast4": zod.string().optional()
+}).describe('종이 표로 접수한 회차 취소 배상(ADR-0691). 계좌번호 원문은 없다')
 
 /**
  * FR-055, POL-038. 파트너 요청을 기다리지 않고 commander가 회차 취소를 요청한다. 판매 중지(docs/planning/03 §2.14)된 공연의 회차만 받는다. 그 뒤 판정·판정자 외 1인 승인·일괄 환불은 파트너 요청과 같다(docs/planning/03 §2.11, 추천 적용 2026-10-28, ADR-0123). 재인증 토큰은 act APPROVAL·패스키이고 회차 취소 확정과 같은 검증기로 본다. 판매 중지 여부는 core-svc 공연의 판매 중지(LCH-090) 전까지 ops-svc 명령 기록(그 회차의 마지막 SUCCEEDED SALE_STOP·SALE_RESUME)으로 본다. 접수하면 CS 처리함 '판정 대기' 건이 생긴다(추천 적용 2026-11-16, BUILD_ORDER GAT-110, docs/features/transfer-refund.md §5 '요청 두 길')
@@ -6416,7 +6558,7 @@ export const createOpsPaymentRefundResendBodyReasonMax = 2000;
 
 
 export const CreateOpsPaymentRefundResendBody = zod.object({
-  "domain": zod.enum(['TICKET', 'GOODS']),
+  "domain": zod.enum(['TICKET', 'GOODS', 'WALKUP']).describe('TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다'),
   "targetId": zod.uuid(),
   "orderId": zod.uuid(),
   "cancellationId": zod.uuid(),
@@ -6473,7 +6615,7 @@ export const CreateOpsPaymentRefundResendResponse = zod.object({
 }).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
-  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS', 'WALKUP']).optional().describe('TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다'),
   "targetId": zod.string().optional(),
   "orderId": zod.string().optional(),
   "cancellationId": zod.string().optional(),
@@ -6605,7 +6747,7 @@ export const createOpsPaymentLedgerCorrectionBodyReasonMax = 2000;
 
 
 export const CreateOpsPaymentLedgerCorrectionBody = zod.object({
-  "domain": zod.enum(['TICKET', 'GOODS']),
+  "domain": zod.enum(['TICKET', 'GOODS', 'WALKUP']).describe('TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다'),
   "targetId": zod.uuid(),
   "orderId": zod.uuid(),
   "cancellationId": zod.uuid(),
@@ -6662,7 +6804,7 @@ export const CreateOpsPaymentLedgerCorrectionResponse = zod.object({
 }).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
-  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS', 'WALKUP']).optional().describe('TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다'),
   "targetId": zod.string().optional(),
   "orderId": zod.string().optional(),
   "cancellationId": zod.string().optional(),
@@ -6969,7 +7111,7 @@ export const CreateOpsSettlementAdjustmentResponse = zod.object({
 }).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
-  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS', 'WALKUP']).optional().describe('TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다'),
   "targetId": zod.string().optional(),
   "orderId": zod.string().optional(),
   "cancellationId": zod.string().optional(),
@@ -9230,7 +9372,7 @@ export const CreateOpsPromoterContractTermChangeResponse = zod.object({
 }).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
-  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS', 'WALKUP']).optional().describe('TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다'),
   "targetId": zod.string().optional(),
   "orderId": zod.string().optional(),
   "cancellationId": zod.string().optional(),

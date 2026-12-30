@@ -641,6 +641,25 @@ describe('P-T80 ⑦ 환불 재전송 payment 사전 확인', () => {
   });
 });
 
+describe('BX-T16 매표소 환불 재전송 사전 확인(ADR-0690)', () => {
+  const check = (cancels: CancelRow[], attempt = 0) => harness({ cancels }).tools.refundResendCheck(resendInput({ domain: 'WALKUP', attempt }));
+  const refused = (over: Partial<CancelRow> = {}) => cancelRow({ status: 'FAILED', createdAtMs: NOW, ...over });
+
+  test('BX-T16 ⑨ 결제사가 거절한 취소는 기다리지 않고 다시 보낼 수 있다. 앞 시도도 모두 거절이어야 한다', async () => {
+    expect(await check([refused()])).toMatchObject({ eligible: true, attempt: 0 });
+    expect(await check([refused(), refused({ attempt: 1 })], 1)).toMatchObject({ eligible: true, attempt: 1 });
+  });
+
+  test.each([
+    { name: '아직 결과를 모르는 취소', cancels: [cancelRow()], code: 'CANCEL_STATUS' },
+    { name: '나간 취소', cancels: [cancelRow({ status: 'CANCELED' })], code: 'CANCEL_STATUS' },
+    { name: '다른 환급이 닫은 취소', cancels: [refused({ failReason: 'SUPERSEDED' })], code: 'CANCEL_STATUS' },
+    { name: '더 뒤 시도가 있는 취소', cancels: [refused(), refused({ attempt: 1 })], code: 'CANCEL_CHAIN_BUSY' },
+  ])('BX-T16 ⑩ 다시 보내지 않는다($code): $name', async ({ cancels, code }) => {
+    expect(await check(cancels)).toMatchObject({ eligible: false, code });
+  });
+});
+
 describe('P-T80 ⑩ 원장 정리 payment 사전 확인', () => {
   const ledgerBase = (over: { payment?: Partial<PaymentRow>; cancels?: CancelRow[]; raw?: Parameters<typeof rawFound>[0]; guardClosed?: boolean } = {}) =>
     harness({

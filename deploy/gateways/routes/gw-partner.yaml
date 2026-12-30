@@ -441,11 +441,14 @@ spec:
           name: ticket-svc
           namespace: ticket
           port: 8080
-    # 매표소 판매 켜기와 현황(SCR-037, ADR-0648)은 purchase-svc가 받는다
+    # 매표소 판매 켜기, 현황, 판매 기록(SCR-037, ADR-0648·0692)은 purchase-svc가 받는다
     - matches:
         - path:
             type: PathPrefix
             value: /v1/partner/events/{eventId}/box-office
+        - path:
+            type: PathPrefix
+            value: /v1/partner/events/{eventId}/box-office-sales
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:

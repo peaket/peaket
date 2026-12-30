@@ -37,6 +37,9 @@ afterAll(async () => {
   pg?.stop();
 });
 
+/** 매표소 알림만 회차를 찾는다 */
+const NO_ROUNDS = { findRound: async () => undefined };
+
 describe('N-T53 넘겨받은 주소', () => {
   const now = new Date();
   const later = new Date(now.getTime() + HOUR);
@@ -153,7 +156,7 @@ describe('N-T53 굿즈 주문 소식', () => {
     await order({ status: 'PAID', items: [{ returnAt: at(1), ticketLinked: true }] });
     const requests = await news.returnsRequestedSince(NOW - 24 * HOUR, 100);
     expect(requests).toEqual([{ orderId: returned.id, orderNumber: `M${returned.id.slice(0, 12)}`, promoterId: SELLER, requestedAt: at(1) }]);
-    const notices = new PartnerNotices(new DrizzlePartnerNoticeStore(notify), fakeClock({ now: NOW }));
+    const notices = new PartnerNotices(new DrizzlePartnerNoticeStore(notify), fakeClock({ now: NOW }), NO_ROUNDS);
     await notices.merchReturnRequested(requests[0]!);
     await notices.merchReturnRequested(requests[0]!);
     expect((await admin.pool.query("select kind, count(*)::int as n from partner_notification where kind = 'MERCH_RETURN_REQUESTED' group by kind")).rows).toEqual([{ kind: 'MERCH_RETURN_REQUESTED', n: 1 }]);
@@ -161,7 +164,7 @@ describe('N-T53 굿즈 주문 소식', () => {
   });
 
   test('N-T53 ⑥ 정산 계좌 변경 알림도 0168의 종류 검사를 지나 두 곳에 남는다', async () => {
-    const notices = new PartnerNotices(new DrizzlePartnerNoticeStore(notify), fakeClock({ now: NOW }));
+    const notices = new PartnerNotices(new DrizzlePartnerNoticeStore(notify), fakeClock({ now: NOW }), NO_ROUNDS);
     const change = { noticeId: `payout-account-changed:${randomUUID()}`, promoterId: SELLER, changedAt: at(0), holdUntil: at(-72) };
     expect(await notices.payoutAccountChanged(change)).toEqual({ created: 1, duplicate: 0 });
     expect((await admin.pool.query('select kind from partner_inbox where logical_key = $1', [change.noticeId])).rows).toEqual([{ kind: 'PAYOUT_ACCOUNT_CHANGED' }]);

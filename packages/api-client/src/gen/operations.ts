@@ -131,6 +131,9 @@ export type OperationId =
   | 'createOpsNotificationTemplateRetirement'
   | 'createOpsNotificationTemplateReview'
   | 'createOpsNotificationTemplateSubmission'
+  | 'createOpsPaperTicketCompensationAccount'
+  | 'createOpsPaperTicketCompensationClaim'
+  | 'createOpsPaperTicketPostponementRefund'
   | 'createOpsPartnerNotice'
   | 'createOpsPaymentLedgerCorrection'
   | 'createOpsPaymentRefundResend'
@@ -348,6 +351,7 @@ export type OperationId =
   | 'getOpsLive'
   | 'getOpsNotificationTemplate'
   | 'getOpsOrderTrail'
+  | 'getOpsPaperTicket'
   | 'getOpsPaymentToolPgLookup'
   | 'getOpsPayoutBatch'
   | 'getOpsPromoter'
@@ -461,6 +465,7 @@ export type OperationId =
   | 'listPartnerDrafts'
   | 'listPartnerEventAttendeeExports'
   | 'listPartnerEventAttendees'
+  | 'listPartnerEventBoxOfficeSales'
   | 'listPartnerEventFlags'
   | 'listPartnerEventStaff'
   | 'listPartnerMerchOrderItems'
@@ -665,6 +670,9 @@ export const OPERATIONS = {
   createOpsNotificationTemplateRetirement: {operationId: "createOpsNotificationTemplateRetirement",method: "POST",path: "/v1/ops/notification-templates/{templateId}/retirement",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsNotificationTemplateReview: {operationId: "createOpsNotificationTemplateReview",method: "POST",path: "/v1/ops/notification-templates/{templateId}/internal-review",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsNotificationTemplateSubmission: {operationId: "createOpsNotificationTemplateSubmission",method: "POST",path: "/v1/ops/notification-templates/{templateId}/submissions",host: "ops-api",kind: "write",idempotent: true,cookie: true},
+  createOpsPaperTicketCompensationAccount: {operationId: "createOpsPaperTicketCompensationAccount",method: "POST",path: "/v1/ops/paper-ticket-compensations/{compensationId}/account",host: "ops-api",kind: "write",cookie: true},
+  createOpsPaperTicketCompensationClaim: {operationId: "createOpsPaperTicketCompensationClaim",method: "POST",path: "/v1/ops/paper-tickets/{ticketId}/compensation-claims",host: "ops-api",kind: "write",cookie: true},
+  createOpsPaperTicketPostponementRefund: {operationId: "createOpsPaperTicketPostponementRefund",method: "POST",path: "/v1/ops/paper-tickets/{ticketId}/postponement-refunds",host: "ops-api",kind: "write",cookie: true},
   createOpsPartnerNotice: {operationId: "createOpsPartnerNotice",method: "POST",path: "/v1/ops/partner-notices",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsPaymentLedgerCorrection: {operationId: "createOpsPaymentLedgerCorrection",method: "POST",path: "/v1/ops/payment-tools/ledger-corrections",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsPaymentRefundResend: {operationId: "createOpsPaymentRefundResend",method: "POST",path: "/v1/ops/payment-tools/refund-resends",host: "ops-api",kind: "write",idempotent: true,cookie: true},
@@ -882,6 +890,7 @@ export const OPERATIONS = {
   getOpsLive: {operationId: "getOpsLive",method: "GET",path: "/v1/ops/live",host: "ops-api",kind: "read",cookie: true,sse: true,query: ["eventId","screen"]},
   getOpsNotificationTemplate: {operationId: "getOpsNotificationTemplate",method: "GET",path: "/v1/ops/notification-templates/{templateId}",host: "ops-api",kind: "read",cookie: true},
   getOpsOrderTrail: {operationId: "getOpsOrderTrail",method: "GET",path: "/v1/ops/order-trails/{orderRef}",host: "ops-api",kind: "read",cookie: true},
+  getOpsPaperTicket: {operationId: "getOpsPaperTicket",method: "GET",path: "/v1/ops/paper-tickets/{ticketId}",host: "ops-api",kind: "read",cookie: true},
   getOpsPaymentToolPgLookup: {operationId: "getOpsPaymentToolPgLookup",method: "GET",path: "/v1/ops/payment-tools/pg-lookups",host: "ops-api",kind: "read",cookie: true,cache: "no-store",query: ["orderId","paymentId"]},
   getOpsPayoutBatch: {operationId: "getOpsPayoutBatch",method: "GET",path: "/v1/ops/payout-batches/{batchId}",host: "ops-api",kind: "read",cookie: true},
   getOpsPromoter: {operationId: "getOpsPromoter",method: "GET",path: "/v1/ops/promoters/{promoterId}",host: "ops-api",kind: "read",cookie: true},
@@ -995,6 +1004,7 @@ export const OPERATIONS = {
   listPartnerDrafts: {operationId: "listPartnerDrafts",method: "GET",path: "/v1/partner/drafts",host: "partner-api",kind: "read",cookie: true},
   listPartnerEventAttendeeExports: {operationId: "listPartnerEventAttendeeExports",method: "GET",path: "/v1/partner/events/{eventId}/attendee-exports",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerEventAttendees: {operationId: "listPartnerEventAttendees",method: "GET",path: "/v1/partner/events/{eventId}/attendees",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit","orderId","tier"]},
+  listPartnerEventBoxOfficeSales: {operationId: "listPartnerEventBoxOfficeSales",method: "GET",path: "/v1/partner/events/{eventId}/box-office-sales",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerEventFlags: {operationId: "listPartnerEventFlags",method: "GET",path: "/v1/partner/events/{eventId}/flags",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerEventStaff: {operationId: "listPartnerEventStaff",method: "GET",path: "/v1/partner/events/{eventId}/staff",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerMerchOrderItems: {operationId: "listPartnerMerchOrderItems",method: "GET",path: "/v1/partner/merch-order-items",host: "partner-api",kind: "read",cookie: true,query: ["cursor","from","fulfillment","limit","orderNumber","productId","status","to"]},

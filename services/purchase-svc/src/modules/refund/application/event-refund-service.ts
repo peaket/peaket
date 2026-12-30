@@ -15,6 +15,7 @@ import {
   EventRefundActiveConflict,
   eventRefundCancellationId,
   eventRefundPreviewOf,
+  walkupRefundEstimateOf,
   eventRefundRetryDelayMs,
   EVENT_REFUND_AUTO_STOP,
   mergePauses,
@@ -234,8 +235,9 @@ export class EventRefundService {
   }
 
   async preview(i: EventRefundPreviewInput): Promise<EventRefundPreview> {
-    const targets = await this.#targets(i.eventId);
-    const preview = eventRefundPreviewOf(targets, i.fault);
+    const [targets, walkupSales] = await Promise.all([this.#targets(i.eventId), this.o.walkups?.soldIn(i.eventId) ?? []]);
+    const walkup = walkupRefundEstimateOf(walkupSales, i.fault);
+    const preview = { ...eventRefundPreviewOf(targets, i.fault), ...(walkup ? { walkup } : {}) };
     this.#rememberPreview(i.eventId, i.fault, preview.compensationOrders, this.o.nowMs());
     return preview;
   }

@@ -8,7 +8,7 @@ import { Writable } from 'node:stream';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { STAFF_ASSIGNMENT_STORE } from '../src/modules/session/domain/staff.js';
-import type { StaffAssignmentStore, StaffScanCounts } from '../src/modules/session/domain/staff.js';
+import type { StaffAssignmentStore, StaffScanCounts, StaffWalkupRecords, StaffWalkupSales } from '../src/modules/session/domain/staff.js';
 import { CheckScannerSession } from '../src/modules/session/application/check-scanner-session.js';
 import { JoseTokenSigner, TokenKeyRing } from '../src/modules/session/index.js';
 import type { MemoryStaffAssignmentStore } from '../src/modules/session/adapters/memory-staff-assignment-store.js';
@@ -66,6 +66,19 @@ class CountsStub implements StaffScanCounts {
 }
 const counts = new CountsStub();
 
+/** purchase-svc 매표 담당 판매 기록 대역 */
+class WalkupStub implements StaffWalkupRecords {
+  readonly byAccount = new Map<string, StaffWalkupSales>();
+  asked: string[] = [];
+  isDown = false;
+  async staffWalkupSales(eventId: string) {
+    this.asked.push(eventId);
+    if (this.isDown) throw new Error('purchase-svc UNAVAILABLE');
+    return this.byAccount;
+  }
+}
+const walkups = new WalkupStub();
+
 let svc: Awaited<ReturnType<typeof createService>>;
 let store: MemoryStaffAssignmentStore;
 let owners: Owners;
@@ -101,6 +114,7 @@ beforeAll(async () => {
     coreEventOwners: owners,
     staffInviteMailer: mail,
     staffScanCounts: counts,
+    staffWalkupRecords: walkups,
     staffInvitationUrl: INVITE_URL,
     partnerStaff: true,
   } as never;
@@ -138,6 +152,9 @@ beforeEach(() => {
   counts.byAccount.clear();
   counts.asked = [];
   counts.isDown = false;
+  walkups.byAccount.clear();
+  walkups.asked = [];
+  walkups.isDown = false;
   owners.map.set(EVENT, { promoterId: TENANT, startsAtMs: STARTS, endsAtMs: ENDS, entryOpensAtMs: ENTRY });
   owners.map.set(EVENT_2, { promoterId: OTHER_TENANT, startsAtMs: STARTS, endsAtMs: ENDS, entryOpensAtMs: ENTRY });
 });
@@ -377,6 +394,29 @@ describe('파트너 현장 스태프 초대 서버 [GAT-210, BAT-450B]', () => {
     const { items } = json(await list()) as { items: Record<string, unknown>[] };
     expect(Object.fromEntries(items.map((r) => [r.assignmentId, [r.scanCount, r.overrideCount]]))).toEqual({ 'a-0': [undefined, undefined], 'a-1': [undefined, undefined], 'a-2': [0, 0], 'a-3': [128, 3] });
     expect(counts.asked).toEqual([{ eventId: EVENT, accountIds: [STAFF, quietStaff] }]);
+  });
+
+  test('BX-T20 ⑥ 매표 담당에게만 판매 기록을 싣고, 판 적이 없으면 0이며, purchase-svc가 답하지 않으면 빼고 명단을 준다', async () => {
+    const newSeller = '0190f3a1-7c2e-7a00-8000-00000000b305';
+    const scanner = '0190f3a1-7c2e-7a00-8000-00000000b306';
+    const row = (id: string, accountId: string, role: 'box_office' | 'gate_staff') => store.assignments.set(id, { id, accountId, role, status: 'ASSIGNED', eventId: EVENT, promoterId: TENANT, invitedBy: PA, validFromMs: NOW, validUntilMs: NOW + HOUR });
+    row('a-3', scanner, 'gate_staff');
+    const listed = async () => Object.fromEntries((json(await list()) as { items: Record<string, unknown>[] }).items.map((r) => [r.assignmentId, r.walkupSales]));
+    // 매표 담당이 없으면 묻지 않는다
+    expect(await listed()).toEqual({ 'a-3': undefined });
+    expect(walkups.asked).toEqual([]);
+
+    row('a-1', STAFF, 'box_office');
+    row('a-2', newSeller, 'box_office');
+    walkups.byAccount.set(STAFF, { saleCount: 15, canceledCount: 3, reissueCount: 1, needsReview: true });
+    expect(await listed()).toEqual({
+      'a-1': { saleCount: 15, canceledCount: 3, reissueCount: 1, needsReview: true },
+      'a-2': { saleCount: 0, canceledCount: 0, reissueCount: 0, needsReview: false },
+      'a-3': undefined,
+    });
+    expect(walkups.asked).toEqual([EVENT]);
+    walkups.isDown = true;
+    expect(await listed()).toEqual({ 'a-1': undefined, 'a-2': undefined, 'a-3': undefined });
   });
 
   test('I-T102 ② ticket-svc가 답하지 않으면 건수 없이 명단을 준다', async () => {

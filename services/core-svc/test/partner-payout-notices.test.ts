@@ -24,7 +24,7 @@ function setup() {
   };
   const worker = new PartnerNotificationWorker({ store, mail, clock });
   const inbox = async () => (await store.inbox.list({ promoterId, accountId: randomUUID() }, { cursor: null, limit: 50 })).map((r) => [r.kind, r.vars]);
-  return { store, mail, promoterId, deliver, inbox, notices: new PartnerNotices(store, clock), send: () => worker.processRound(new Date(NOW)) };
+  return { store, mail, promoterId, deliver, inbox, notices: new PartnerNotices(store, clock, { findRound: async () => undefined }), send: () => worker.processRound(new Date(NOW)) };
 }
 
 describe('N-T52 지급 문제', () => {

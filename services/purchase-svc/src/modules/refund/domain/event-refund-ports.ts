@@ -190,9 +190,16 @@ export interface EventTransferWithdrawals {
   withdrawForEvent(q: { readonly eventId: string; readonly postponedToMs?: number; readonly nowMs: number }): Promise<{ readonly withdrawn: readonly string[] }>;
 }
 
+/** 그 회차에서 지금 팔려 있는 매표소 판매(미리보기가 센다, ADR-0692) */
+export interface WalkupSalesInEvent {
+  soldIn(eventId: string): Promise<readonly { readonly tickets: number; readonly amount: number }[]>;
+}
+
 export interface EventRefundServiceDeps {
   readonly store: EventRefundStore;
   readonly targets: EventRefundTargets;
+  /** 없으면 미리보기에 매표소 판매가 없다 */
+  readonly walkups?: WalkupSalesInEvent;
   readonly canceller: EventRefundCanceller;
   readonly notice?: EventRefundFailureNotice;
   /** 자동 정지·창 닫힘을 ops-svc에 남긴다. 없으면 로그만 남긴다 */

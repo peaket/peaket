@@ -175,6 +175,20 @@ describe('F-06-3 NOTICE N-T38 파트너 알림 원장(실제 PostgreSQL)', () =>
     expect(await run(admin, 'select 1 from partner_notification')).toBe(1);
   });
 
+  test('BX-T17 ⑨ 끝나지 않은 매표소 판매 알림은 알림함과 메일 원장에 한 줄씩 들어간다', async () => {
+    const { post } = await service({ mail: new FakeMailTransport() });
+    const promoterId = await seller();
+    const [placeId, productionId, eventId] = [randomUUID(), randomUUID(), randomUUID()];
+    await admin.pool.query("insert into place (id, name, address, region, created_by) values ($1, '피켓홀', '서울 어딘가 1', '서울', $2)", [placeId, randomUUID()]);
+    await admin.pool.query("insert into production (id, promoter_id, place_id, title, genre) values ($1, $2, $3, '겨울 콘서트', '콘서트')", [productionId, promoterId, placeId]);
+    await admin.pool.query("insert into event (id, production_id, promoter_id, open_at, starts_at, ends_at) values ($1, $2, $3, '2027-01-20T11:00:00Z', '2027-02-24T10:00:00Z', '2027-02-24T12:00:00Z')", [eventId, productionId, promoterId]);
+    const body = { noticeId: `box-office-unsettled:${eventId}:${promoterId}`, type: 'BOX_OFFICE_UNSETTLED', promoterId, eventId };
+    for (const _ of [1, 2]) expect((await post(body)).statusCode).toBe(202);
+    const rows = async (columns: string, table: string) => (await admin.pool.query(`select ${columns} from ${table} where promoter_id = $1`, [promoterId])).rows;
+    expect(await rows('kind, target_id', 'partner_inbox')).toEqual([{ kind: 'BOX_OFFICE_UNSETTLED', target_id: productionId }]);
+    expect(await rows('kind, vars', 'partner_notification')).toEqual([{ kind: 'BOX_OFFICE_UNSETTLED', vars: { eventTitle: '겨울 콘서트' } }]);
+  });
+
   test('F-06-3 NOTICE N-T38 ②④ C-23 입구에서 메일 파일까지 한 줄이 가고, 원장의 어느 칸에도 주소가 없다 [ASVS v5.0.0-14.2.4]', async () => {
     const mailDir = mkdtempSync(join(tmpdir(), 'notice-mail-'));
     try {

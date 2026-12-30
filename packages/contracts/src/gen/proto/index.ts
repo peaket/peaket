@@ -19,6 +19,7 @@ export { purchaseV1Quota } from './peaket-purchase-v1-quota.js';
 export { purchaseV1Refund } from './peaket-purchase-v1-refund.js';
 export { purchaseV1Retentionhold } from './peaket-purchase-v1-retention_hold.js';
 export { purchaseV1Ticketstats } from './peaket-purchase-v1-ticket_stats.js';
+export { purchaseV1Walkupstaff } from './peaket-purchase-v1-walkup_staff.js';
 export { queueV1Queue } from './peaket-queue-v1-queue.js';
 export { seatmapV1Seatmap } from './peaket-seatmap-v1-seatmap.js';
 export { ticketV1Gateflagreview } from './peaket-ticket-v1-gate_flag_review.js';

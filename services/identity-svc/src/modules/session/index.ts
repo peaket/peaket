@@ -85,6 +85,7 @@ export { PollScannerToken, ScannerTokenError, type ScannerTokenGrant } from './a
 export { MemoryDeviceAuthorizations, MemoryDeviceApprovalLimits } from './adapters/memory-device-authorizations.js';
 export { RedisDeviceAuthorizations, RedisDeviceApprovalLimits } from './adapters/redis-device-authorizations.js';
 export { GrpcScannerDeviceRegistry } from './adapters/grpc-scanner-device-registry.js';
+export { GrpcStaffWalkupRecords } from './adapters/grpc-staff-walkup-records.js';
 export { RedisScannerDpopReplayStore } from './adapters/redis-scanner-dpop-replay.js';
 export { scannerSessionCheckHandlers } from './inbound/scanner-session-check.grpc.js';
 export { scannerSessionQueryHandlers } from './inbound/scanner-session-query.grpc.js';

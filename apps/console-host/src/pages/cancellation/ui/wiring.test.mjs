@@ -67,7 +67,7 @@ test('SCR047_요청_고르기와_상세를_실제_API로_읽고_dryRun을_디코
   assert.match(queries, /getOpsEventCancellation\(requestId/);
   assert.match(queries, /select: detailView/);
   assert.match(connected, /useQuery\(\{ \.\.\.cancellationQuery\(requestId\)/);
-  assert.match(connected, /<PreviewPanel preview=\{detail\.dryRun\} \/>/);
+  assert.match(connected, /<PreviewPanel preview=\{detail\.dryRun\} isPostponed=\{detail\.kind === 'POSTPONE'\} \/>/);
   // 미리보기는 해석한 다섯 값과 결제사별 몫만 그린다(원본 JSON을 찍지 않는다)
   for (const label of ['대상 주문', '환급 총액', '배상 대상', '배상 총액', '결제사', '예상 소요']) {
     assert.ok(connected.includes(label), `미리보기에 '${label}'가 없다`);

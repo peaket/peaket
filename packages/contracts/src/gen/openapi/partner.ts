@@ -1496,6 +1496,12 @@ export const createPartnerEventStaffInvitationResponseScanCountMin = 0;
 
 export const createPartnerEventStaffInvitationResponseOverrideCountMin = 0;
 
+export const createPartnerEventStaffInvitationResponseWalkupSalesSaleCountMin = 0;
+
+export const createPartnerEventStaffInvitationResponseWalkupSalesCanceledCountMin = 0;
+
+export const createPartnerEventStaffInvitationResponseWalkupSalesReissueCountMin = 0;
+
 
 
 export const CreatePartnerEventStaffInvitationResponseItem = zod.object({
@@ -1508,7 +1514,13 @@ export const CreatePartnerEventStaffInvitationResponseItem = zod.object({
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
   "validUntil": zod.iso.datetime({"offset":true}).optional(),
   "scanCount": zod.int().min(createPartnerEventStaffInvitationResponseScanCountMin).optional().describe('그 회차에서 QR을 찍어 판정한 건수(통과·거부·확인 필요). 명단 응답에만, 수락한 배정에만 있다. 같은 사람을 다시 초대했으면 가장 새 배정에만 싣는다. ticket-svc가 답하지 않으면 없다(ADR-0688)'),
-  "overrideCount": zod.int().min(createPartnerEventStaffInvitationResponseOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다')
+  "overrideCount": zod.int().min(createPartnerEventStaffInvitationResponseOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다'),
+  "walkupSales": zod.object({
+  "saleCount": zod.int().min(createPartnerEventStaffInvitationResponseWalkupSalesSaleCountMin).describe('판 건수(취소한 것 포함)'),
+  "canceledCount": zod.int().min(createPartnerEventStaffInvitationResponseWalkupSalesCanceledCountMin).describe('실수나 고객 사정으로 취소한 건수. 회차 취소·연기는 빼고 센다'),
+  "reissueCount": zod.int().min(createPartnerEventStaffInvitationResponseWalkupSalesReissueCountMin).describe('표를 다시 뽑은 횟수'),
+  "needsReview": zod.boolean().describe('취소 비율이 높거나 다시 뽑기가 잦아 살펴볼 만하다')
+}).optional().describe('매표 담당(box_office)이 그 회차에서 판 기록(ADR-0692). 명단 응답에만, 수락한 배정에만 있다. purchase-svc가 답하지 않으면 없다')
 }).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')
 export const CreatePartnerEventStaffInvitationResponse = zod.array(CreatePartnerEventStaffInvitationResponseItem)
 
@@ -1533,6 +1545,12 @@ export const listPartnerEventStaffResponseItemsItemScanCountMin = 0;
 
 export const listPartnerEventStaffResponseItemsItemOverrideCountMin = 0;
 
+export const listPartnerEventStaffResponseItemsItemWalkupSalesSaleCountMin = 0;
+
+export const listPartnerEventStaffResponseItemsItemWalkupSalesCanceledCountMin = 0;
+
+export const listPartnerEventStaffResponseItemsItemWalkupSalesReissueCountMin = 0;
+
 
 
 export const ListPartnerEventStaffResponse = zod.object({
@@ -1546,7 +1564,13 @@ export const ListPartnerEventStaffResponse = zod.object({
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
   "validUntil": zod.iso.datetime({"offset":true}).optional(),
   "scanCount": zod.int().min(listPartnerEventStaffResponseItemsItemScanCountMin).optional().describe('그 회차에서 QR을 찍어 판정한 건수(통과·거부·확인 필요). 명단 응답에만, 수락한 배정에만 있다. 같은 사람을 다시 초대했으면 가장 새 배정에만 싣는다. ticket-svc가 답하지 않으면 없다(ADR-0688)'),
-  "overrideCount": zod.int().min(listPartnerEventStaffResponseItemsItemOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다')
+  "overrideCount": zod.int().min(listPartnerEventStaffResponseItemsItemOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다'),
+  "walkupSales": zod.object({
+  "saleCount": zod.int().min(listPartnerEventStaffResponseItemsItemWalkupSalesSaleCountMin).describe('판 건수(취소한 것 포함)'),
+  "canceledCount": zod.int().min(listPartnerEventStaffResponseItemsItemWalkupSalesCanceledCountMin).describe('실수나 고객 사정으로 취소한 건수. 회차 취소·연기는 빼고 센다'),
+  "reissueCount": zod.int().min(listPartnerEventStaffResponseItemsItemWalkupSalesReissueCountMin).describe('표를 다시 뽑은 횟수'),
+  "needsReview": zod.boolean().describe('취소 비율이 높거나 다시 뽑기가 잦아 살펴볼 만하다')
+}).optional().describe('매표 담당(box_office)이 그 회차에서 판 기록(ADR-0692). 명단 응답에만, 수락한 배정에만 있다. purchase-svc가 답하지 않으면 없다')
 }).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')),
   "nextCursor": zod.string().nullish()
 })
@@ -1573,6 +1597,12 @@ export const createPartnerStaffInvitationResponseScanCountMin = 0;
 
 export const createPartnerStaffInvitationResponseOverrideCountMin = 0;
 
+export const createPartnerStaffInvitationResponseWalkupSalesSaleCountMin = 0;
+
+export const createPartnerStaffInvitationResponseWalkupSalesCanceledCountMin = 0;
+
+export const createPartnerStaffInvitationResponseWalkupSalesReissueCountMin = 0;
+
 
 
 export const CreatePartnerStaffInvitationResponse = zod.object({
@@ -1585,7 +1615,13 @@ export const CreatePartnerStaffInvitationResponse = zod.object({
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
   "validUntil": zod.iso.datetime({"offset":true}).optional(),
   "scanCount": zod.int().min(createPartnerStaffInvitationResponseScanCountMin).optional().describe('그 회차에서 QR을 찍어 판정한 건수(통과·거부·확인 필요). 명단 응답에만, 수락한 배정에만 있다. 같은 사람을 다시 초대했으면 가장 새 배정에만 싣는다. ticket-svc가 답하지 않으면 없다(ADR-0688)'),
-  "overrideCount": zod.int().min(createPartnerStaffInvitationResponseOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다')
+  "overrideCount": zod.int().min(createPartnerStaffInvitationResponseOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다'),
+  "walkupSales": zod.object({
+  "saleCount": zod.int().min(createPartnerStaffInvitationResponseWalkupSalesSaleCountMin).describe('판 건수(취소한 것 포함)'),
+  "canceledCount": zod.int().min(createPartnerStaffInvitationResponseWalkupSalesCanceledCountMin).describe('실수나 고객 사정으로 취소한 건수. 회차 취소·연기는 빼고 센다'),
+  "reissueCount": zod.int().min(createPartnerStaffInvitationResponseWalkupSalesReissueCountMin).describe('표를 다시 뽑은 횟수'),
+  "needsReview": zod.boolean().describe('취소 비율이 높거나 다시 뽑기가 잦아 살펴볼 만하다')
+}).optional().describe('매표 담당(box_office)이 그 회차에서 판 기록(ADR-0692). 명단 응답에만, 수락한 배정에만 있다. purchase-svc가 답하지 않으면 없다')
 }).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')
 
 /**
@@ -1672,6 +1708,58 @@ export const PutPartnerEventBoxOfficeResponse = zod.object({
   "soldAmount": zod.int().describe('팔린 금액에서 돌려준 금액을 뺀 값(원)'),
   "canceledCount": zod.int().min(putPartnerEventBoxOfficeResponseCanceledCountMin).describe('판 뒤 취소한 좌석 수')
 }).describe('파트너가 보는 회차의 매표소 판매(SCR-037)')
+
+/**
+ * ADR-0692. 팔렸거나 판 뒤 취소한 판매를 오래된 것부터 준다. 화면이 끝까지 읽어 CSV로 만든다. Cache-Control: no-store
+ * @summary 매표소 판매 기록(SCR-037 내려받기)
+ */
+export const ListPartnerEventBoxOfficeSalesParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const listPartnerEventBoxOfficeSalesQueryCursorMax = 200;
+
+export const listPartnerEventBoxOfficeSalesQueryLimitMax = 200;
+
+
+
+export const ListPartnerEventBoxOfficeSalesQueryParams = zod.object({
+  "cursor": zod.string().min(1).max(listPartnerEventBoxOfficeSalesQueryCursorMax).optional(),
+  "limit": zod.int().min(1).max(listPartnerEventBoxOfficeSalesQueryLimitMax).optional()
+})
+
+export const listPartnerEventBoxOfficeSalesResponseItemsItemSeatsItemPriceMin = 0;
+
+export const listPartnerEventBoxOfficeSalesResponseItemsItemSeatsMax = 10;
+
+export const listPartnerEventBoxOfficeSalesResponseItemsItemAmountMin = 0;
+
+export const listPartnerEventBoxOfficeSalesResponseItemsItemReissueCountMin = 0;
+
+export const listPartnerEventBoxOfficeSalesResponseItemsItemCancellationRefundAmountMin = 0;
+
+
+
+export const ListPartnerEventBoxOfficeSalesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "saleId": zod.string(),
+  "soldAt": zod.iso.datetime({"offset":true}),
+  "seats": zod.array(zod.object({
+  "label": zod.string(),
+  "tierName": zod.string(),
+  "price": zod.int().min(listPartnerEventBoxOfficeSalesResponseItemsItemSeatsItemPriceMin).describe('원')
+})).min(1).max(listPartnerEventBoxOfficeSalesResponseItemsItemSeatsMax),
+  "amount": zod.int().min(listPartnerEventBoxOfficeSalesResponseItemsItemAmountMin).describe('판 금액(원)'),
+  "reissueCount": zod.int().min(listPartnerEventBoxOfficeSalesResponseItemsItemReissueCountMin).describe('표를 다시 뽑은 횟수'),
+  "cancellation": zod.object({
+  "canceledAt": zod.iso.datetime({"offset":true}),
+  "reason": zod.enum(['MISTAKE', 'CUSTOMER', 'EVENT_CANCELLED', 'EVENT_POSTPONED']).describe('MISTAKE 담당자의 실수, CUSTOMER 고객 사정, EVENT_CANCELLED 회차 취소, EVENT_POSTPONED 연기 환급'),
+  "refundAmount": zod.int().min(listPartnerEventBoxOfficeSalesResponseItemsItemCancellationRefundAmountMin).describe('원'),
+  "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).describe('FAILED는 결제사가 거절해 PEAKET이 처리하는 중이다')
+}).optional().describe('취소한 판매에만 있다')
+}).describe('파트너가 내려받는 매표소 판매 한 건(SCR-037, ADR-0692). 구매자는 모르고, 담당자 계정은 싣지 않는다')),
+  "nextCursor": zod.string().nullable()
+})
 
 /**
  * FR-066, FR-067, SCR-037
@@ -4491,9 +4579,9 @@ export const ListPartnerNotificationsQueryParams = zod.object({
 export const ListPartnerNotificationsResponse = zod.object({
   "items": zod.array(zod.object({
   "notificationId": zod.uuid(),
-  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청) 열여섯이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
+  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청), BOX_OFFICE_UNSETTLED(매표소 판매가 끝나지 않은 채 남음) 열일곱이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682·ADR-0690). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
   "vars": zod.object({
-  "productionTitle": zod.string().optional().describe('공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)'),
+  "productionTitle": zod.string().optional().describe('공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED)'),
   "reason": zod.string().optional().describe('SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED에서도 운영자가 쓴 까닭이다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다. PAYOUT_HELD에서는 보류한 까닭이고 KYC(판매자 확인)·ACCOUNT_MISMATCH(예금주 다름)·BALANCE(지급 준비)·SALE_SUSPENDED(판매 중지)·RECALCULATION(다시 계산) 가운데 하나다'),
   "changedAt": zod.iso.datetime({"offset":true}).optional().describe('정산 계좌를 바꾼 시각(PAYOUT_ACCOUNT_CHANGED)'),
   "holdUntil": zod.iso.datetime({"offset":true}).optional().describe('새 계좌로 지급하지 않는 기간의 끝(PAYOUT_ACCOUNT_CHANGED)'),
@@ -4538,9 +4626,9 @@ export const GetPartnerNotificationUnreadCountResponse = zod.object({
   "capped": zod.boolean().describe('100 이상이면 true. 화면은 99+로 보인다'),
   "urgent": zod.union([zod.object({
   "notificationId": zod.uuid(),
-  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청) 열여섯이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
+  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청), BOX_OFFICE_UNSETTLED(매표소 판매가 끝나지 않은 채 남음) 열일곱이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682·ADR-0690). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
   "vars": zod.object({
-  "productionTitle": zod.string().optional().describe('공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)'),
+  "productionTitle": zod.string().optional().describe('공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED)'),
   "reason": zod.string().optional().describe('SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED에서도 운영자가 쓴 까닭이다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다. PAYOUT_HELD에서는 보류한 까닭이고 KYC(판매자 확인)·ACCOUNT_MISMATCH(예금주 다름)·BALANCE(지급 준비)·SALE_SUSPENDED(판매 중지)·RECALCULATION(다시 계산) 가운데 하나다'),
   "changedAt": zod.iso.datetime({"offset":true}).optional().describe('정산 계좌를 바꾼 시각(PAYOUT_ACCOUNT_CHANGED)'),
   "holdUntil": zod.iso.datetime({"offset":true}).optional().describe('새 계좌로 지급하지 않는 기간의 끝(PAYOUT_ACCOUNT_CHANGED)'),

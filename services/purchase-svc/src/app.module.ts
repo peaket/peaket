@@ -91,7 +91,7 @@ export class AppModule implements NestModule {
       /** 팬 조회(SCR-066, F-06-5) purchase 내부 HTTP. purchase DB가 있을 때만 연다 */
       fanRead?: { database: Database };
       /** 매표소 판매(ADR-0648). purchase DB와 이웃 서비스 주소가 모두 있을 때만 연다 */
-      boxOffice?: Pick<BoxOfficeParts, 'office' | 'sales'>;
+      boxOffice?: Pick<BoxOfficeParts, 'office' | 'sales' | 'claims' | 'refundOps'>;
       /** 핫패스 구간 진단(BAT-027). 없으면 계측하지 않는다 */
       hotPath?: HotPathMetrics;
       /**

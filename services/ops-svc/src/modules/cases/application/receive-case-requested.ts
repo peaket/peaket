@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { weekendOnlyCalendar, type BusinessCalendar } from '../domain/business-calendar.js';
 import { deadlinesOf } from '../domain/case-deadlines.js';
-import { ACCEPTED_KINDS, type CaseRequested, type CsCase, type CsCaseKind, type CsCaseSignals, type CsCaseStore } from '../domain/cs-case.js';
+import { acceptsCase, type CaseRequested, type CsCase, type CsCaseKind, type CsCaseSignals, type CsCaseStore } from '../domain/cs-case.js';
 
 export type CaseRequestResult = 'opened' | 'existing' | 'duplicate' | 'ignored';
 
@@ -47,7 +47,7 @@ export class ReceiveCaseRequested {
 
   /** inheritedDueMs: 승인 업무 실행 실패 건이 이어받는 원래 기한(ADR-0364 결정 6) */
   async handle(payload: CaseRequested, nowMs: number, o: { inheritedDueMs?: number | null } = {}): Promise<{ accepted: boolean; result: CaseRequestResult; case?: CsCase }> {
-    if (!ACCEPTED_KINDS.has(payload.kind)) {
+    if (!acceptsCase(payload.kind, payload.category)) {
       this.ignored(payload.kind);
       return { accepted: false, result: 'ignored' };
     }

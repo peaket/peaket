@@ -135,7 +135,7 @@ export class CancelConfirmedPayment {
     const { hasOwnRow, finished } = await this.#lookupOwnAttempt(target, request, budget);
     if (finished !== undefined) return { result: 'CANCELLED', cancelledAmount: finished.cancelledAmount };
     // 계좌 없이 온 새 시도(그 시도의 행도 없다)만 계좌가 필요하다. 계좌를 다시 받는 시도이므로 거절한다(ADR-0316)
-    if (attempt > 0 && account === undefined && !hasOwnRow) throw new PaymentInputError('refund_account');
+    if (attempt > 0 && account === undefined && !hasOwnRow && !(await this.#followsRefusal(target, request, budget))) throw new PaymentInputError('refund_account');
 
     // 새 계좌 시도 전 앞 진행 중 행 정리(B1~B5, P-T76 ①③④). 가상계좌가 아니거나 계좌가 없거나 이미 있는 행의 재시도면 지금 그대로다
     const newVirtualAccountAttempt = target.virtualAccount === true && account !== undefined && !hasOwnRow;
@@ -192,6 +192,16 @@ export class CancelConfirmedPayment {
     const own = await store.findCancelStatus?.(target.paymentId, request.idemKey, budget);
     if (own !== undefined) return { hasOwnRow: true };
     return { hasOwnRow: false, finished: await store.readFinishedRefund?.(target.paymentId, request.cancellationId, budget) };
+  }
+
+  /**
+   * 카드 환불을 결제사가 거절한 뒤 운영자가 다시 보내는 시도인가(ADR-0690). 거절은 돈이 나가지 않았다는 확정된 답이라 새 멱등키로 보내도 두 번 나가지 않는다.
+   * 같은 멱등키로는 결제사가 처음의 거절을 그대로 돌려줄 수 있어 시도 번호를 올린다
+   */
+  async #followsRefusal(target: ConfirmedCancelTarget, request: CancelRequest, budget: CallBudget | undefined): Promise<boolean> {
+    if (target.virtualAccount === true) return false;
+    const previous = await this.deps.store.findCancelStatus?.(target.paymentId, confirmedCancelIdemKey(request.cancellationId, request.attempt - 1), budget);
+    return previous === 'FAILED';
   }
 
   /** 새 계좌 시도의 행을 만들기 전에 앞 진행 중 행을 끝내고, 닫은 시도가 있으면 결제사 잔액과 원장을 맞춘다 */

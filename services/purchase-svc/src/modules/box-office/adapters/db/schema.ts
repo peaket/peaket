@@ -13,6 +13,8 @@ export const walkupWindow = pgTable(
     enabled: boolean('enabled').notNull(),
     status: text('status').notNull(),
     updatedAt: at('updated_at').notNull(),
+    // 끝나지 않은 판매가 남았다고 파트너와 CS에 알린 시각(ADR-0690)
+    unsettledReportedAt: at('unsettled_reported_at'),
   },
   (t) => [check('walkup_window_status_check', sql`${t.status} in ('READY', 'OPEN', 'CLOSED')`)],
 );
@@ -45,6 +47,13 @@ export const walkupSale = pgTable(
     cancelReason: text('cancel_reason'),
     refundAmount: integer('refund_amount'),
     refundStatus: text('refund_status'),
+    // 결제사에 보내는 시도 번호. 거절된 환불을 운영자가 다시 보내면 1 오른다(ADR-0690)
+    refundAttempt: integer('refund_attempt').notNull().default(0),
+    // 결제사가 거절한 시각(환불 상태가 FAILED인 동안만)과 CS 처리함이 그 건을 받은 시각
+    refundFailedAt: at('refund_failed_at'),
+    refundCaseOpenedAt: at('refund_case_opened_at'),
+    // 마지막으로 쓴 운영 결제 도구의 승인 번호. 같은 승인을 두 번 하지 않는다
+    refundOpApprovalId: uuid('refund_op_approval_id'),
   },
   (t) => [
     uniqueIndex('walkup_sale_idempotency_key').on(t.eventId, t.sellerAccountId, t.idempotencyKey),
@@ -52,11 +61,13 @@ export const walkupSale = pgTable(
     uniqueIndex('walkup_sale_held_key').on(t.eventId, t.sellerAccountId).where(sql`${t.status} = 'HELD'`),
     index('walkup_sale_event_idx').on(t.eventId, t.createdAt),
     index('walkup_sale_due_idx').on(t.nextCheckAt).where(sql`${t.nextCheckAt} is not null`),
+    uniqueIndex('walkup_sale_cancellation_key').on(t.cancellationId).where(sql`${t.cancellationId} is not null`),
+    index('walkup_sale_refund_failed_idx').on(t.refundFailedAt).where(sql`${t.refundFailedAt} is not null`),
     check('walkup_sale_status_check', sql`${t.status} in ('HELD', 'COLLECTING', 'SOLD', 'RELEASED', 'CANCELED')`),
     check('walkup_sale_amount_check', sql`${t.amount} > 0`),
     check('walkup_sale_sold_check', sql`${t.status} not in ('SOLD', 'CANCELED') or ${t.soldAt} is not null`),
     check('walkup_sale_cancel_check', sql`(${t.status} = 'CANCELED') = (${t.cancellationId} is not null and ${t.cancelReason} is not null and ${t.refundAmount} is not null and ${t.refundStatus} is not null)`),
-    check('walkup_sale_cancel_reason_check', sql`${t.cancelReason} in ('MISTAKE', 'CUSTOMER', 'EVENT_CANCELLED')`),
+    check('walkup_sale_cancel_reason_check', sql`${t.cancelReason} in ('MISTAKE', 'CUSTOMER', 'EVENT_CANCELLED', 'EVENT_POSTPONED')`),
     check('walkup_sale_refund_check', sql`${t.refundStatus} in ('PENDING', 'DONE', 'FAILED') and ${t.refundAmount} between 0 and ${t.amount}`),
   ],
 );
@@ -106,7 +117,7 @@ export const walkupSaleEvent = pgTable(
   },
   (t) => [
     index('walkup_sale_event_event_idx').on(t.eventId, t.occurredAt),
-    check('walkup_sale_event_kind_check', sql`${t.kind} in ('ENABLED', 'DISABLED', 'OPENED', 'CLOSED', 'HELD', 'COLLECTING', 'STOP_REQUESTED', 'SOLD', 'RELEASED', 'TICKETS_ISSUED', 'PRINTED', 'REISSUED', 'CANCELED', 'REFUND_DONE', 'REFUND_FAILED')`),
+    check('walkup_sale_event_kind_check', sql`${t.kind} in ('ENABLED', 'DISABLED', 'OPENED', 'CLOSED', 'HELD', 'COLLECTING', 'STOP_REQUESTED', 'SOLD', 'RELEASED', 'TICKETS_ISSUED', 'PRINTED', 'REISSUED', 'CANCELED', 'REFUND_DONE', 'REFUND_FAILED', 'REFUND_RESENT', 'REFUND_CONFIRMED')`),
     check('walkup_sale_event_detail_check', sql`char_length(${t.detail}) <= 200`),
   ],
 );

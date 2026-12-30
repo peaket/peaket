@@ -1838,6 +1838,31 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "refund_attempt": {
+          "name": "refund_attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "refund_failed_at": {
+          "name": "refund_failed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refund_case_opened_at": {
+          "name": "refund_case_opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refund_op_approval_id": {
+          "name": "refund_op_approval_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -1926,6 +1951,38 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "walkup_sale_refund_failed_idx": {
+          "name": "walkup_sale_refund_failed_idx",
+          "columns": [
+            {
+              "expression": "refund_failed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"walkup_sale\".\"refund_failed_at\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "walkup_sale_cancellation_key": {
+          "name": "walkup_sale_cancellation_key",
+          "columns": [
+            {
+              "expression": "cancellation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"walkup_sale\".\"cancellation_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -1951,7 +2008,7 @@
         },
         "walkup_sale_cancel_reason_check": {
           "name": "walkup_sale_cancel_reason_check",
-          "value": "\"walkup_sale\".\"cancel_reason\" in ('MISTAKE', 'CUSTOMER', 'EVENT_CANCELLED')"
+          "value": "\"walkup_sale\".\"cancel_reason\" in ('MISTAKE', 'CUSTOMER', 'EVENT_CANCELLED', 'EVENT_POSTPONED')"
         },
         "walkup_sale_refund_check": {
           "name": "walkup_sale_refund_check",
@@ -2049,7 +2106,7 @@
       "checkConstraints": {
         "walkup_sale_event_kind_check": {
           "name": "walkup_sale_event_kind_check",
-          "value": "\"walkup_sale_event\".\"kind\" in ('ENABLED', 'DISABLED', 'OPENED', 'CLOSED', 'HELD', 'COLLECTING', 'STOP_REQUESTED', 'SOLD', 'RELEASED', 'TICKETS_ISSUED', 'PRINTED', 'REISSUED', 'CANCELED', 'REFUND_DONE', 'REFUND_FAILED')"
+          "value": "\"walkup_sale_event\".\"kind\" in ('ENABLED', 'DISABLED', 'OPENED', 'CLOSED', 'HELD', 'COLLECTING', 'STOP_REQUESTED', 'SOLD', 'RELEASED', 'TICKETS_ISSUED', 'PRINTED', 'REISSUED', 'CANCELED', 'REFUND_DONE', 'REFUND_FAILED', 'REFUND_RESENT', 'REFUND_CONFIRMED')"
         },
         "walkup_sale_event_detail_check": {
           "name": "walkup_sale_event_detail_check",
@@ -2214,6 +2271,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "unsettled_reported_at": {
+          "name": "unsettled_reported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -3024,7 +3087,13 @@
           "name": "account_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "received_by": {
+          "name": "received_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "promoter_id": {
           "name": "promoter_id",
@@ -3187,6 +3256,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "compensation_payee_check": {
+          "name": "compensation_payee_check",
+          "value": "(\"compensation\".\"account_id\" is null) <> (\"compensation\".\"received_by\" is null)"
+        },
         "compensation_status_check": {
           "name": "compensation_status_check",
           "value": "\"compensation\".\"status\" in ('ACCOUNT_PENDING', 'REQUESTED', 'PAID', 'FAILED')"

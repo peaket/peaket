@@ -5,6 +5,15 @@ export type Tone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger';
 
 export const won = (amount: number): string => `${amount.toLocaleString('ko-KR')}원`;
 
+/** 종이 표에 적는 안내(docs/features/box-office.md §7.1). 구매자에게 연락할 수 없으므로 미뤄지거나 취소됐을 때 할 일도 적는다 */
+export const paperTicketNotices = (sellerName: string | undefined): string[] => [
+  '이 종이가 입장권입니다. 복사한 표는 먼저 들어간 한 장만 입장합니다.',
+  '잃어버리면 카드 영수증을 들고 매표소로 오세요.',
+  '공연이 미뤄지면 바뀐 날짜에 이 표를 그대로 씁니다. 환불이나 취소 배상은 이 표와 카드 영수증을 준비해 PEAKET 고객센터로 문의해 주세요.',
+  '산 값보다 비싸게 되팔 수 없습니다.',
+  sellerName === undefined ? '영수증이 아닙니다. 판매자와 결제 내용은 카드 영수증에 있습니다.' : `판매자 ${sellerName}. 영수증이 아닙니다. 결제 내용은 카드 영수증에 있습니다.`,
+];
+
 export const OFFICE_STATUS: Record<BoxOfficeInfo['status'], { label: string; tone: Tone }> = {
   DISABLED: { label: '쓰지 않음', tone: 'neutral' },
   READY: { label: '열기 전', tone: 'warning' },

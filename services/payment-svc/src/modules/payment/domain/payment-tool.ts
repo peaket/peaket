@@ -34,9 +34,10 @@ export function redactPgRaw(raw: Record<string, unknown>): { raw?: Record<string
   return { raw: redacted, rawTruncated: false };
 }
 
-export type PaymentToolDomain = 'TICKET' | 'GOODS';
+/** TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690) */
+export type PaymentToolDomain = 'TICKET' | 'GOODS' | 'WALKUP';
 export type PaymentToolAction = 'REFUND_RESEND' | 'RECORD_PG_REFUND';
-export const PAYMENT_TOOL_DOMAINS: readonly PaymentToolDomain[] = ['TICKET', 'GOODS'] as const;
+export const PAYMENT_TOOL_DOMAINS: readonly PaymentToolDomain[] = ['TICKET', 'GOODS', 'WALKUP'] as const;
 export type PaymentToolCancelStatus = 'REQUESTED' | 'CANCEL_PENDING' | 'CANCELED' | 'FAILED';
 export type PaymentToolJobStatus = 'PENDING_APPROVAL' | 'EXECUTING' | 'DONE' | 'FAILED' | 'REJECTED';
 
@@ -218,6 +219,21 @@ export function cancellationIdOfIdemKey(idemKey: string, attempt: number): strin
   if (attempt === 0) return base;
   const suffix = `-a${attempt}`;
   return base.endsWith(suffix) ? base.slice(0, -suffix.length) : base;
+}
+
+/**
+ * 다시 보낼 수 있는 취소 행인가. 할 수 없으면 까닭의 이름표를 준다.
+ * 티켓·굿즈는 답을 잃은 채 멈춘 취소(REQUESTED)를 같은 시도로 다시 보내므로 결제사가 늦게 처리할 시간을 기다린다.
+ * 매표소는 결과를 모르면 스스로 계속 다시 하므로, 결제사가 거절한 것(FAILED)만 새 시도로 보낸다(ADR-0690)
+ */
+export function resendBlockOf(domain: PaymentToolDomain, target: PaymentToolCancelRow, sameCancellation: readonly PaymentToolCancelRow[], ageMs: number, minAgeMs: number): string | undefined {
+  if (domain === 'WALKUP') {
+    if (target.status !== 'FAILED' || target.failReason !== null) return 'CANCEL_STATUS';
+    return sameCancellation.every((row) => row.status === 'FAILED' && row.attempt < target.attempt) ? undefined : 'CANCEL_CHAIN_BUSY';
+  }
+  if (target.status !== 'REQUESTED') return 'CANCEL_STATUS';
+  if (sameCancellation.length > 0) return 'CANCEL_CHAIN_BUSY';
+  return ageMs < minAgeMs ? 'CANCEL_TOO_RECENT' : undefined;
 }
 
 /** 그 행이 이 취소 ID의 사슬(시도)에 속하는가 */

@@ -53,6 +53,7 @@ import {
   TokenKeyRing,
   tokenIssuerFromEnv,
   GrpcScannerDeviceRegistry,
+  GrpcStaffWalkupRecords,
   FOLLOW_EVENT_SCHEDULE_EVERY_MS,
   DrizzleStaffAssignmentStore,
   FollowEventSchedule,
@@ -197,6 +198,10 @@ const cache = cacheUrl ? await createHotRedis({ url: cacheUrl, deadlineMs: REDIS
 // ticket 주소가 없으면 기기 승인 로그인이 503이고, local·CI만 메모리로 대신한다.
 const ticketGrpc = process.env.PEAKET_TICKET_GRPC_URL;
 const scannerDevices = ticketGrpc ? new GrpcScannerDeviceRegistry(ticketGrpc, loadPlatformConfig(process.env).grpcLbProfile) : undefined;
+// 파트너 스태프 명단에 붙이는 매표 담당의 판매 기록(purchase-svc, ADR-0692)
+const staffWalkupRecords = process.env.PEAKET_PURCHASE_GRPC_URL
+  ? new GrpcStaffWalkupRecords(process.env.PEAKET_PURCHASE_GRPC_URL, { profile: loadPlatformConfig(process.env).grpcLbProfile, ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) })
+  : undefined;
 const deviceAuthorizations = cache ? new RedisDeviceAuthorizations(cache, () => systemClock.now()) : undefined;
 const deviceApprovalLimits = cache ? new RedisDeviceApprovalLimits(cache) : undefined;
 const scannerDpopReplay = cache ? new RedisScannerDpopReplayStore(cache) : undefined;
@@ -230,7 +235,7 @@ const service = await createService({
   ...(cache ? { tenantRateLimit: { redis: cache } } : {}),
   ...(adminPepper ? { adminAuthz } : {}),
   disabledFeatures: env === 'local' || env === 'ci' ? [] : disabledStaffMail({ admin: adminMailer !== null, staff: staffInviteMailer !== null }),
-  module: AppModule.register({ database, session: { signer, keys, deviceRefs: devices, signals, cookieDomain: process.env.PEAKET_COOKIE_DOMAIN || undefined, ...(cache ? { linkProposals: new RedisLinkProposals(cache, Date.now), mergeProposals: new RedisMergeProposals(cache, Date.now), nicknameCheckLimits: new RedisNicknameCheckLimits(cache) } : {}), mergeCheckers: merge.checkers, ...(mergeNotice ? { mergeNotice } : {}), withdrawalParticipants: withdrawal.participants, withdrawalSignals: signals, ...(withdrawalNotice ? { withdrawalNotice } : {}), invRefs: invRefs.ring, ...(loginRisk ? { loginRisk } : {}), ...(contactRefRps ? { contactRefRps } : {}), ...(deviceAuthorizations ? { deviceAuthorizations } : {}), ...(deviceApprovalLimits ? { deviceApprovalLimits } : {}), ...(scannerDevices ? { scannerDevices, staffScanCounts: scannerDevices } : {}), ...(scannerDpopReplay ? { scannerDpopReplay } : {}), ...(coreEventOwners ? { coreEventOwners } : {}), ...(staffInviteMailer ? { staffInviteMailer } : {}), staffInvitationUrl, partnerStaff: Boolean(adminPepper) }, verification: { ...verification, boothSignals: { result: (r: 'started' | 'verified' | 'mismatch' | 'consent' | 'not_verified') => boothReverificationCounter.inc({ result: r }) } }, ...(adminPepper ? { admin: { config: adminAuth, lists: adminLists, pepper: adminPepper, breaches: adminBreaches, humanCheck: adminHumanCheck, signals: adminSignals, totpCipher: adminTotpCipher, signer: keys.has('admin') ? new JoseAdminTokenSigner(keys, tokenIssuerFromEnv(process.env)) : null, reauthVerifier: keys.has('admin') ? new JoseAdminReauthVerifier(keys, tokenIssuerFromEnv(process.env), systemClock) : null, relyingParties, cookieDomain: process.env.PEAKET_COOKIE_DOMAIN || undefined, mailer: adminMailer, consoleOrigins, ...(cache ? { counters: new RedisLoginCounters(cache), passkeyChallenges: new RedisPasskeyChallenges(cache) } : {}) } } : {}) }) });
+  module: AppModule.register({ database, session: { signer, keys, deviceRefs: devices, signals, cookieDomain: process.env.PEAKET_COOKIE_DOMAIN || undefined, ...(cache ? { linkProposals: new RedisLinkProposals(cache, Date.now), mergeProposals: new RedisMergeProposals(cache, Date.now), nicknameCheckLimits: new RedisNicknameCheckLimits(cache) } : {}), mergeCheckers: merge.checkers, ...(mergeNotice ? { mergeNotice } : {}), withdrawalParticipants: withdrawal.participants, withdrawalSignals: signals, ...(withdrawalNotice ? { withdrawalNotice } : {}), invRefs: invRefs.ring, ...(loginRisk ? { loginRisk } : {}), ...(contactRefRps ? { contactRefRps } : {}), ...(deviceAuthorizations ? { deviceAuthorizations } : {}), ...(deviceApprovalLimits ? { deviceApprovalLimits } : {}), ...(scannerDevices ? { scannerDevices, staffScanCounts: scannerDevices } : {}), ...(staffWalkupRecords ? { staffWalkupRecords } : {}), ...(scannerDpopReplay ? { scannerDpopReplay } : {}), ...(coreEventOwners ? { coreEventOwners } : {}), ...(staffInviteMailer ? { staffInviteMailer } : {}), staffInvitationUrl, partnerStaff: Boolean(adminPepper) }, verification: { ...verification, boothSignals: { result: (r: 'started' | 'verified' | 'mismatch' | 'consent' | 'not_verified') => boothReverificationCounter.inc({ result: r }) } }, ...(adminPepper ? { admin: { config: adminAuth, lists: adminLists, pepper: adminPepper, breaches: adminBreaches, humanCheck: adminHumanCheck, signals: adminSignals, totpCipher: adminTotpCipher, signer: keys.has('admin') ? new JoseAdminTokenSigner(keys, tokenIssuerFromEnv(process.env)) : null, reauthVerifier: keys.has('admin') ? new JoseAdminReauthVerifier(keys, tokenIssuerFromEnv(process.env), systemClock) : null, relyingParties, cookieDomain: process.env.PEAKET_COOKIE_DOMAIN || undefined, mailer: adminMailer, consoleOrigins, ...(cache ? { counters: new RedisLoginCounters(cache), passkeyChallenges: new RedisPasskeyChallenges(cache) } : {}) } } : {}) }) });
 signals.register(service.metrics.registry);
 service.metrics.registry.registerMetric(boothReverificationCounter);
 mergeNoticeSignals.register(service.metrics.registry);
@@ -505,6 +510,7 @@ process.once('SIGTERM', () => {
     .finally(() => {
       stopInvRefs();
       scannerDevices?.close();
+      staffWalkupRecords?.close();
       // 종료 세션 목록 소비는 서비스를 닫은 뒤(처리 중인 요청이 끝난 뒤) 끈다
       return Promise.all([controlSync?.close(), database.close(), cache?.close()]);
     });

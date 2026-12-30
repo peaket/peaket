@@ -180,6 +180,25 @@ test('SCR-047 진행률을 읽지 못하면 확정 전이라고 적지 않고, �
   await s.until(() => s.alerts().includes('이미 확정된 요청입니다'), '두 번 시작하지 않는다');
 });
 
+test('BX-T23 ⑤ 매표소에서 판 표는 온라인 값과 나눠 보이고, 확정 창에도 돌려줄 금액을 적는다', async (t) => {
+  const dryRun = { targetOrders: 10, refundTotal: 1_000_000, compensationTargets: 10, compensationTotal: 100_000, perPg: [], walkup: { sales: 2, tickets: 3, refundTotal: 133_333, compensationMax: 13_334 } };
+  const s = await openCancellation(t, cancellationServer(judged({ dryRun })));
+  assert.match(s.text(), /대상 주문\s*10건/);
+  assert.match(s.text(), /매표소에서 판 표\(위 값에 더해집니다\)\s*판매\s*2건 · 3장\s*환급\s*₩133,333\s*배상\(최대\)\s*₩13,334/);
+  assert.match(s.text(), /배상 ₩100,000 · 매표소 환급 ₩133,333/);
+  assert.match(s.text(), /산 카드로 저절로 돌려줍니다/);
+  await s.click(s.button(APPROVE));
+  assert.match(textOf(s.all((n) => n.getAttribute('role') === 'dialog' || n.getAttribute('role') === 'alertdialog')[0]), /매표소 환급\s*2건 · ₩133,333/);
+});
+
+test('BX-T23 ⑥ 연기의 미리보기는 매표소 표를 저절로 돌려준다고 하지 않고, 배상도 적지 않는다', async (t) => {
+  const dryRun = { targetOrders: 0, refundTotal: 0, compensationTargets: 0, compensationTotal: 0, perPg: [], walkup: { sales: 2, tickets: 3, refundTotal: 133_333, compensationMax: 13_334 } };
+  const s = await openCancellation(t, cancellationServer(judged({ kind: 'POSTPONE', newStartsAt: '2027-01-20T10:00:00.000Z', dryRun })));
+  assert.match(s.text(), /환급\(모두 신청할 때\)\s*₩133,333/);
+  assert.match(s.text(), /종이 표는 바뀐 날짜에 그대로 씁니다/);
+  assert.doesNotMatch(s.text(), /저절로 돌려줍니다|배상\(최대\)/);
+});
+
 test('SCR-047 판정한 사람에게는 확정과 반려를 끄고 까닭을 보인다', async (t) => {
   const session = { adminAccountId: 'admin-2', displayName: '수진', email: '', role: 'commander', designations: [], sessionId: 's-1' };
   const s = await openCancellation(t, cancellationServer(judged(), { [`GET ${ME}`]: ok(session) }));

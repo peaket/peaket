@@ -155,6 +155,7 @@ export class GrpcEventRefunds implements EventRefundStarter, EventRefundReader, 
   /** PreviewEventRefund(BAT-420 GAT-110 W): 판정 미리보기. 금액(Money)은 원으로, 결제사별 주문 수·예상 시간(초)을 읽는다 */
   async preview(q: { eventId: string; requestId: string; fault: EventCancellationFault }): Promise<EventCancellationDryRun> {
     const a = await this.#call('PreviewEventRefund', { event_id: q.eventId, cancellation_request_id: q.requestId, ruling: FAULT[q.fault] });
+    const walkup = a.walkup as Record<string, unknown> | null | undefined;
     const compensationOrders = rows(a.compensation_orders).map((o) => ({
       orderId: typeof o.order_id === 'string' ? o.order_id : '',
       baseAmount: krwOf(o.base_amount),
@@ -170,6 +171,9 @@ export class GrpcEventRefunds implements EventRefundStarter, EventRefundReader, 
         const pg = typeof p.pg === 'string' ? PG_OF[p.pg] : undefined;
         return pg ? [{ pg, orders: intOf(p.orders), estimatedSeconds: intOf(p.estimated_seconds) }] : [];
       }),
+      ...(walkup && intOf(walkup.sales) > 0
+        ? { walkup: { sales: intOf(walkup.sales), tickets: intOf(walkup.tickets), refundTotal: krwOf(walkup.refund_total), compensationMax: krwOf(walkup.compensation_max) } }
+        : {}),
     };
   }
 

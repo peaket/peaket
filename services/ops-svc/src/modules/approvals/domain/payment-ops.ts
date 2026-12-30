@@ -6,7 +6,9 @@ import { createHash } from 'node:crypto';
 export type PaymentOpsTool = 'refund-resends' | 'ledger-corrections';
 export type PaymentOpsKind = 'PAYMENT_REFUND_RESEND' | 'PAYMENT_LEDGER_CORRECTION';
 export type PaymentOpsAction = 'REFUND_RESEND' | 'RECORD_PG_REFUND';
-export type PaymentOpsDomain = 'TICKET' | 'GOODS';
+/** TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690) */
+export const PAYMENT_OPS_DOMAINS = ['TICKET', 'GOODS', 'WALKUP'] as const;
+export type PaymentOpsDomain = (typeof PAYMENT_OPS_DOMAINS)[number];
 export type PaymentOpsPg = 'TOSS' | 'PORTONE' | 'SIMULATOR';
 export type PaymentOpsStatus = 'PENDING_APPROVAL' | 'EXECUTING' | 'DONE' | 'FAILED' | 'REJECTED';
 
@@ -285,4 +287,4 @@ export function normalizeConfirmResult(raw: unknown): Record<string, unknown> | 
 }
 
 export const isPaymentOpsPg = (v: unknown): v is PaymentOpsPg => v === 'TOSS' || v === 'PORTONE' || v === 'SIMULATOR';
-export const isPaymentOpsDomain = (v: unknown): v is PaymentOpsDomain => v === 'TICKET' || v === 'GOODS';
+export const isPaymentOpsDomain = (v: unknown): v is PaymentOpsDomain => (PAYMENT_OPS_DOMAINS as readonly unknown[]).includes(v);

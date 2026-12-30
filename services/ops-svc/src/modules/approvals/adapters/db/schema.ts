@@ -94,7 +94,7 @@ export const paymentOpsAction = pgTable(
   },
   (t) => [
     check('payment_ops_action_action_check', sql`${t.action} in ('REFUND_RESEND', 'RECORD_PG_REFUND')`),
-    check('payment_ops_action_domain_check', sql`${t.domain} in ('TICKET', 'GOODS')`),
+    check('payment_ops_action_domain_check', sql`${t.domain} in ('TICKET', 'GOODS', 'WALKUP')`),
     check('payment_ops_action_attempt_check', sql`${t.attempt} between 0 and 3`),
     check('payment_ops_action_amount_check', sql`${t.amount} > 0`),
     check('payment_ops_action_pg_check', sql`${t.pg} in ('TOSS', 'PORTONE', 'SIMULATOR')`),

@@ -105,6 +105,9 @@ import type {
   CreateOpsNotificationTemplateBody,
   CreateOpsNotificationTemplateRetirementBody,
   CreateOpsNotificationTemplateReviewBody,
+  CreateOpsPaperTicketCompensationAccountBody,
+  CreateOpsPaperTicketCompensationClaimBody,
+  CreateOpsPaperTicketPostponementRefundBody,
   CreateOpsPayoutBatchBody,
   CreateOpsPayoutBatchPortoneExecutionBody,
   CreateOpsPlace201,
@@ -251,6 +254,8 @@ import type {
   OpsSaleReviewDetail,
   OpsSaleReviewPage,
   OpsWidgetValue,
+  PaperTicketClaimView,
+  PaperTicketCompensation,
   PartnerDeviceSessionList,
   PartnerNotice,
   PartnerNoticeCreate,
@@ -6556,6 +6561,290 @@ export const getOpsResearchExport = async (exportId: string, options?: Parameter
     method: 'GET'
 
 
+  }
+);}
+
+
+export type getOpsPaperTicketResponse200 = {
+  data: PaperTicketClaimView
+  status: 200
+}
+
+export type getOpsPaperTicketResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsPaperTicketResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsPaperTicketResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type getOpsPaperTicketResponseSuccess = (getOpsPaperTicketResponse200) & {
+  headers: Headers;
+};
+export type getOpsPaperTicketResponseError = (getOpsPaperTicketResponse403 | getOpsPaperTicketResponse404 | getOpsPaperTicketResponse503) & {
+  headers: Headers;
+};
+
+export const getGetOpsPaperTicketUrl = (ticketId: string,) => {
+
+
+
+
+  return `/v1/ops/paper-tickets/${encodeURIComponent(String(ticketId))}`
+}
+
+/**
+ * ADR-0691, docs/features/box-office.md §6.5. 매표소에서 산 종이 표의 표 번호로 찾는다. 다시 뽑아 무효가 된 옛 표 번호는 없는 표와 같다. Cache-Control: no-store
+ * @summary 종이 표 찾기(CS 담당자)
+ */
+export const getOpsPaperTicket = async (ticketId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsPaperTicketResponseSuccess> => {
+
+  return orvalFetch<getOpsPaperTicketResponseSuccess>(getGetOpsPaperTicketUrl(ticketId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createOpsPaperTicketPostponementRefundResponse200 = {
+  data: PaperTicketClaimView
+  status: 200
+}
+
+export type createOpsPaperTicketPostponementRefundResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsPaperTicketPostponementRefundResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsPaperTicketPostponementRefundResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsPaperTicketPostponementRefundResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createOpsPaperTicketPostponementRefundResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type createOpsPaperTicketPostponementRefundResponseSuccess = (createOpsPaperTicketPostponementRefundResponse200) & {
+  headers: Headers;
+};
+export type createOpsPaperTicketPostponementRefundResponseError = (createOpsPaperTicketPostponementRefundResponse403 | createOpsPaperTicketPostponementRefundResponse404 | createOpsPaperTicketPostponementRefundResponse409 | createOpsPaperTicketPostponementRefundResponse422 | createOpsPaperTicketPostponementRefundResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsPaperTicketPostponementRefundUrl = (ticketId: string,) => {
+
+
+
+
+  return `/v1/ops/paper-tickets/${encodeURIComponent(String(ticketId))}/postponement-refunds`
+}
+
+/**
+ * ADR-0691. 연기 전에 산 표이고 환급 신청 기간(온라인 표와 같다) 안일 때만 된다. 한 번에 산 표를 모두 무효로 한다. 다시 보내도 환불은 한 번이다
+ * @summary 연기된 회차의 종이 표를 산 카드로 전액 환불(CS 담당자)
+ */
+export const createOpsPaperTicketPostponementRefund = async (ticketId: string,
+    createOpsPaperTicketPostponementRefundBody: CreateOpsPaperTicketPostponementRefundBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsPaperTicketPostponementRefundResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsPaperTicketPostponementRefundResponseSuccess>(getCreateOpsPaperTicketPostponementRefundUrl(ticketId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createOpsPaperTicketPostponementRefundBody)
+  }
+);}
+
+
+export type createOpsPaperTicketCompensationClaimResponse200 = {
+  data: PaperTicketCompensation
+  status: 200
+}
+
+export type createOpsPaperTicketCompensationClaimResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsPaperTicketCompensationClaimResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsPaperTicketCompensationClaimResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsPaperTicketCompensationClaimResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createOpsPaperTicketCompensationClaimResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type createOpsPaperTicketCompensationClaimResponseSuccess = (createOpsPaperTicketCompensationClaimResponse200) & {
+  headers: Headers;
+};
+export type createOpsPaperTicketCompensationClaimResponseError = (createOpsPaperTicketCompensationClaimResponse403 | createOpsPaperTicketCompensationClaimResponse404 | createOpsPaperTicketCompensationClaimResponse409 | createOpsPaperTicketCompensationClaimResponse422 | createOpsPaperTicketCompensationClaimResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsPaperTicketCompensationClaimUrl = (ticketId: string,) => {
+
+
+
+
+  return `/v1/ops/paper-tickets/${encodeURIComponent(String(ticketId))}/compensation-claims`
+}
+
+/**
+ * ADR-0691. 표 번호와 카드 영수증을 확인해 배상 건을 만들고 CS 처리함에 '배상 대기' 건을 연다. 돈은 접수하지 않은 CS 책임자가 계좌를 넣을 때 나간다. 한 번에 산 표는 배상도 하나다
+ * @summary 회차 취소 배상을 종이 표로 접수(CS 담당자)
+ */
+export const createOpsPaperTicketCompensationClaim = async (ticketId: string,
+    createOpsPaperTicketCompensationClaimBody: CreateOpsPaperTicketCompensationClaimBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsPaperTicketCompensationClaimResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsPaperTicketCompensationClaimResponseSuccess>(getCreateOpsPaperTicketCompensationClaimUrl(ticketId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createOpsPaperTicketCompensationClaimBody)
+  }
+);}
+
+
+export type createOpsPaperTicketCompensationAccountResponse200 = {
+  data: PaperTicketCompensation
+  status: 200
+}
+
+export type createOpsPaperTicketCompensationAccountResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsPaperTicketCompensationAccountResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsPaperTicketCompensationAccountResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsPaperTicketCompensationAccountResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsPaperTicketCompensationAccountResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createOpsPaperTicketCompensationAccountResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type createOpsPaperTicketCompensationAccountResponseSuccess = (createOpsPaperTicketCompensationAccountResponse200) & {
+  headers: Headers;
+};
+export type createOpsPaperTicketCompensationAccountResponseError = (createOpsPaperTicketCompensationAccountResponse400 | createOpsPaperTicketCompensationAccountResponse403 | createOpsPaperTicketCompensationAccountResponse404 | createOpsPaperTicketCompensationAccountResponse409 | createOpsPaperTicketCompensationAccountResponse422 | createOpsPaperTicketCompensationAccountResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsPaperTicketCompensationAccountUrl = (compensationId: string,) => {
+
+
+
+
+  return `/v1/ops/paper-ticket-compensations/${encodeURIComponent(String(compensationId))}/account`
+}
+
+/**
+ * ADR-0691. 접수한 사람은 넣을 수 없다(두 사람). 송금은 온라인 표의 배상과 같은 길로 나간다. 계좌는 저장하지 않고 끝 4자리만 남긴다(POL-014)
+ * @summary 종이 표 배상의 계좌를 넣고 송금을 맡김(CS 책임자)
+ */
+export const createOpsPaperTicketCompensationAccount = async (compensationId: string,
+    createOpsPaperTicketCompensationAccountBody: CreateOpsPaperTicketCompensationAccountBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsPaperTicketCompensationAccountResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsPaperTicketCompensationAccountResponseSuccess>(getCreateOpsPaperTicketCompensationAccountUrl(compensationId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createOpsPaperTicketCompensationAccountBody)
   }
 );}
 

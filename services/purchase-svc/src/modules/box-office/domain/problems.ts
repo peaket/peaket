@@ -13,7 +13,13 @@ export type BoxOfficeProblemType =
   | 'walkup-sale-in-progress'
   | 'walkup-sale-not-cancellable'
   | 'walkup-sale-state-conflict'
-  | 'walkup-seat-unavailable';
+  | 'walkup-seat-unavailable'
+  | 'paper-receipt-mismatch'
+  | 'paper-claim-not-available'
+  | 'approval-self-not-allowed'
+  | 'compensation-not-account-pending'
+  | 'compensation-transfer-failed'
+  | 'compensation-transfer-unavailable';
 
 export class BoxOfficeProblem extends Error {
   constructor(

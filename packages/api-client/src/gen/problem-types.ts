@@ -348,6 +348,8 @@ export type ProblemType =
   | 'order-trail-unavailable'
   | 'other-partner-device'
   | 'outside-staff-hours'
+  | 'paper-claim-not-available'
+  | 'paper-receipt-mismatch'
   | 'partner-admin-required'
   | 'partner-draft-limit'
   | 'passkey-assertion-invalid'
@@ -1001,6 +1003,8 @@ export const PROBLEM_TYPES = {
   'order-trail-unavailable': { status: 503, title: "주문 이력을 지금 읽지 못했습니다" },
   'other-partner-device': { status: 403, title: "다른 파트너사의 기기입니다" },
   'outside-staff-hours': { status: 403, title: "근무 시간이 아닙니다" },
+  'paper-claim-not-available': { status: 409, title: "이 표로 접수할 수 있는 일이 아닙니다" },
+  'paper-receipt-mismatch': { status: 422, title: "영수증의 금액이나 결제 시각이 판매 기록과 다릅니다" },
   'partner-admin-required': { status: 403, title: "파트너 관리자만 할 수 있습니다" },
   'partner-draft-limit': { status: 409, title: "임시저장은 20개까지 둘 수 있습니다" },
   'passkey-assertion-invalid': { status: 422, title: "패스키를 확인하지 못했습니다" },

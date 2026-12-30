@@ -1,10 +1,10 @@
-// F-06-3-notice 내부 입구의 파트너 알림 접수. ops-svc가 넘긴 지급 연기를 한 행으로 적는다.
+// 내부 입구의 파트너 알림 접수. ops-svc가 넘긴 지급 연기(F-06-3-notice)와 purchase-svc가 넘긴 끝나지 않은 매표소 판매(ADR-0690)를 한 행으로 적는다.
 // 받는 주소는 여기서 읽지 않는다. 보내는 순간에 워커가 promoter.email에서 읽는다(ADR-0468).
 import type { Clock } from '@peaket/platform';
-import { merchReturnRequestedEntry, payoutAccountChangedEntry, payoutPostponedEntry } from '../domain/partner-inbox.js';
+import { boxOfficeUnsettledEntry, merchReturnRequestedEntry, payoutAccountChangedEntry, type PartnerInboxSubjects, payoutPostponedEntry } from '../domain/partner-inbox.js';
 import {
+  BOX_OFFICE_NOTICE_TTL_MS,
   partnerNoticeExpiresAt,
-  type PartnerNoticeKind,
   type PartnerNoticeStore,
 } from '../domain/partner-notice.js';
 
@@ -15,12 +15,9 @@ export class PartnerNoticeProblem extends Error {
   }
 }
 
-export interface PartnerNoticeEvent {
-  readonly noticeId: string;
-  readonly type: string;
-  readonly promoterId: string;
-  readonly payoutDate: string;
-}
+export type PartnerNoticeEvent =
+  | { readonly type: 'PAYOUT_POSTPONED'; readonly noticeId: string; readonly promoterId: string; readonly payoutDate: string }
+  | { readonly type: 'BOX_OFFICE_UNSETTLED'; readonly noticeId: string; readonly promoterId: string; readonly eventId: string };
 
 /** 메일을 보낼 수 있는 기간 [가정]. 지나면 알림함에만 남는다 */
 const MAIL_WITHIN_MS = 3 * 24 * 60 * 60 * 1000;
@@ -29,24 +26,13 @@ export class PartnerNotices {
   constructor(
     private readonly store: PartnerNoticeStore,
     private readonly clock: Clock,
+    private readonly subjects: Pick<PartnerInboxSubjects, 'findRound'>,
   ) {}
 
   async receive(i: PartnerNoticeEvent): Promise<{ created: number; duplicate: number }> {
-    if (i.type !== 'PAYOUT_POSTPONED') throw new PartnerNoticeProblem('INVALID');
     const seller = await this.store.promoterEmail(i.promoterId);
     if (!seller) throw new PartnerNoticeProblem('INVALID');
-    const now = new Date(this.clock.now());
-    const created = await this.store.insert(
-      {
-        dedupKey: i.noticeId,
-        kind: i.type as PartnerNoticeKind,
-        promoterId: i.promoterId,
-        vars: { payoutDate: i.payoutDate },
-        expiresAt: partnerNoticeExpiresAt(i.payoutDate),
-      },
-      now,
-      payoutPostponedEntry({ promoterId: i.promoterId, noticeId: i.noticeId, payoutDate: i.payoutDate, receivedAt: now }),
-    );
+    const created = await this.#insert(i, new Date(this.clock.now()));
     return created ? { created: 1, duplicate: 0 } : { created: 0, duplicate: 1 };
   }
 
@@ -71,5 +57,19 @@ export class PartnerNotices {
       now,
       merchReturnRequestedEntry({ ...r, noticeId }),
     );
+  }
+
+  async #insert(i: PartnerNoticeEvent, now: Date): Promise<boolean> {
+    const row = { dedupKey: i.noticeId, kind: i.type, promoterId: i.promoterId };
+    switch (i.type) {
+      case 'PAYOUT_POSTPONED':
+        return this.store.insert({ ...row, vars: { payoutDate: i.payoutDate }, expiresAt: partnerNoticeExpiresAt(i.payoutDate) }, now, payoutPostponedEntry({ ...i, receivedAt: now }));
+      case 'BOX_OFFICE_UNSETTLED': {
+        // 공연 이름과 주인은 보내는 쪽의 값을 믿지 않고 제 표에서 읽는다(ADR-0517 결정 4)
+        const round = await this.subjects.findRound(i.eventId);
+        if (round?.promoterId !== i.promoterId) throw new PartnerNoticeProblem('INVALID');
+        return this.store.insert({ ...row, vars: { eventTitle: round.productionTitle }, expiresAt: new Date(now.getTime() + BOX_OFFICE_NOTICE_TTL_MS) }, now, boxOfficeUnsettledEntry({ noticeId: i.noticeId, round, receivedAt: now }));
+      }
+    }
   }
 }

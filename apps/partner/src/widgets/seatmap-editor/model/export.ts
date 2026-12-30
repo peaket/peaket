@@ -7,6 +7,7 @@
 // 파일 이름은 seatmap-{공연 ID 앞 8자}-v{판}.{json|csv|svg}이고 사용자 글자를 넣지 않는다(seat-hold ASVS 5.4.1).
 import { fileStem, saveBody, sectionsInOrder, seatTier } from './doc.ts';
 import type { EditorDoc } from '../../../entities/seatmap/index.ts';
+import { csvCell } from '../../../shared/lib/csv.ts';
 
 export type ExportFormat = 'JSON' | 'CSV' | 'SVG';
 
@@ -19,12 +20,6 @@ export interface ExportedFile {
 }
 
 export const CSV_HEADER = ['section', 'row', 'number', 'x', 'y', 'tier', 'wheelchair', 'gate', 'shape'] as const;
-
-/** CSV 칸 하나: 수식으로 읽힐 첫 글자는 앞에 작은따옴표, 쉼표·따옴표·줄바꿈이 있으면 따옴표로 감싼다 */
-export function csvCell(v: string): string {
-  const guarded = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
-  return /[",\r\n]/.test(guarded) ? `"${guarded.replaceAll('"', '""')}"` : guarded;
-}
 
 export function exportCsv(doc: EditorDoc): { text: string; skippedSections: number } {
   const lines: string[] = [CSV_HEADER.join(',')];

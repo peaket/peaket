@@ -60,6 +60,16 @@ test('I-T102 ⑥ SCR-037 명단에 스태프마다 스캔 수와 예외 통과 �
   assert.match(cellsOf('수락 전'), /——|—\s+—/);
 });
 
+test('BX-T20 ⑪ 매표 담당의 이름 옆에 판매·취소·다시 뽑기 수를 적고, 서버가 살펴보라고 한 사람에게만 확인 필요를 붙인다', async (t) => {
+  const seller = (n, nickname, walkupSales) => ({ ...accepted, assignmentId: `0190f3a1-7c2e-7a00-8000-0000000a001${n}`, role: 'box_office', nickname, walkupSales });
+  const s = await openRoster(t, { [STAFF]: listOf(accepted, seller(1, '서윤', { saleCount: 1_015, canceledCount: 3, reissueCount: 1, needsReview: false }), seller(2, '지호', { saleCount: 10, canceledCount: 4, reissueCount: 0, needsReview: true })) });
+  const rowOf = (name) => textOf(s.shown((n) => n.tag === 'tr' && textOf(n).includes(name))[0]);
+  assert.match(rowOf('서윤'), /판매 1,015건 · 취소 3건 · 다시 뽑기 1번/);
+  assert.match(rowOf('지호'), /판매 10건 · 취소 4건 · 다시 뽑기 0번\s*취소·다시 뽑기 확인 필요/);
+  assert.doesNotMatch(rowOf('서윤') + rowOf('도윤'), /확인 필요/);
+  assert.doesNotMatch(rowOf('도윤'), /판매/);
+});
+
 test('BX-T9 ① 매표 담당을 고르면 무엇을 하는 역할인지 보이고 box_office로 초대한다. 명단에도 그 역할이 보인다', async (t) => {
   const s = await openRoster(t, { [INVITE]: done(201, []) });
   const seller = radio(s, '매표 담당');

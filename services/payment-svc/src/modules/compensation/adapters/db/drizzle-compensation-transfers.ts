@@ -22,7 +22,7 @@ const recordOf = (r: typeof compensationTransfer.$inferSelect): CompensationTran
   transferId: r.transferId,
   compensationId: r.compensationId,
   orderId: r.orderId,
-  accountId: r.accountId,
+  ...(r.accountId === null ? {} : { accountId: r.accountId }),
   amount: r.amount,
   status: r.status as CompensationTransferStatus,
   ...(r.failureReason === null ? {} : { failureReason: r.failureReason }),
@@ -51,7 +51,7 @@ export class DrizzleCompensationTransfers implements CompensationTransferStore {
   async claim(record: {
     readonly compensationId: string;
     readonly orderId: string;
-    readonly accountId: string;
+    readonly accountId?: string;
     readonly amount: number;
     readonly accountLast4: string;
     readonly promoterId: string;
@@ -66,7 +66,7 @@ export class DrizzleCompensationTransfers implements CompensationTransferStore {
         compensationId: record.compensationId,
         transferId: claimTransferId,
         orderId: record.orderId,
-        accountId: record.accountId,
+        accountId: record.accountId ?? null,
         promoterId: record.promoterId,
         eventId: record.eventId ?? null,
         amount: record.amount,
@@ -90,7 +90,7 @@ export class DrizzleCompensationTransfers implements CompensationTransferStore {
       .set({
         transferId: claimTransferId,
         orderId: record.orderId,
-        accountId: record.accountId,
+        accountId: record.accountId ?? null,
         promoterId: record.promoterId,
         eventId: record.eventId ?? null,
         amount: record.amount,
@@ -122,7 +122,7 @@ export class DrizzleCompensationTransfers implements CompensationTransferStore {
       .set({
         transferId: record.transferId,
         orderId: record.orderId,
-        accountId: record.accountId,
+        accountId: record.accountId ?? null,
         promoterId: record.promoterId,
         eventId: record.eventId ?? null,
         amount: record.amount,

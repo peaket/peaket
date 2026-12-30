@@ -11,7 +11,7 @@ const ApprovalFacts = z
     approvalId: z.string().min(1),
     kind: z.literal('PAYMENT_LEDGER_CORRECTION'),
     action: z.literal('RECORD_PG_REFUND'),
-    domain: z.enum(['TICKET', 'GOODS']),
+    domain: z.enum(['TICKET', 'GOODS', 'WALKUP']),
     targetId: z.string().min(1),
     orderId: z.string().min(1),
     cancellationId: z.string().min(1),

@@ -20,6 +20,9 @@ import {
   type StaffAssignmentStore,
   type StaffInviteMailer,
   type StaffScanCounts,
+  STAFF_WALKUP_RECORDS,
+  type StaffWalkupRecords,
+  type StaffWalkupSales,
   staffHoursOf,
   type StaffRole,
 } from '../domain/staff.js';
@@ -69,6 +72,8 @@ const viewOf = (a: StaffAssignmentRecord): PartnerStaffInvitationView => ({
 
 const normalizeEmail = (email: string): string => email.trim().toLowerCase();
 
+const NO_WALKUP_SALES: StaffWalkupSales = { saleCount: 0, canceledCount: 0, reissueCount: 0, needsReview: false };
+
 @Injectable()
 export class PartnerStaffInvitations {
   constructor(
@@ -79,6 +84,7 @@ export class PartnerStaffInvitations {
     @Optional() @Inject(STAFF_INVITATION_URL) private readonly invitationUrl: string = DEFAULT_STAFF_INVITATION_URL,
     @Optional() @Inject(NEW_STAFF_INVITE_TOKEN) private readonly tokenOf: NewStaffInviteToken = newStaffInviteToken,
     @Optional() @Inject(STAFF_SCAN_COUNTS) private readonly scanCounts?: StaffScanCounts,
+    @Optional() @Inject(STAFF_WALKUP_RECORDS) private readonly walkupRecords?: StaffWalkupRecords,
   ) {}
 
   /**
@@ -167,20 +173,28 @@ export class PartnerStaffInvitations {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new PartnerStaffInvitationError('LIMIT');
     await this.#ownerOf(i.eventId, i.tenantId);
     const page = await this.store.listByEvent({ eventId: i.eventId, ...(i.cursor !== undefined && i.cursor !== '' ? { cursor: i.cursor } : {}), limit, nowMs: this.clock.now() });
-    return { ...page, items: await this.#withScanCounts(i.eventId, page.items) };
+    return { ...page, items: await this.#withRecords(i.eventId, page.items) };
   }
 
-  /** 스캔·예외 통과 건수를 붙이고 계정 ID를 뗀다. 건수를 받지 못하면 건수 없이 명단을 준다 */
-  async #withScanCounts(eventId: string, rows: readonly StaffAssignmentPartnerRow[]): Promise<StaffAssignmentPartnerView[]> {
+  /** 스캔·예외 통과 건수와 매표 담당의 판매 기록을 붙이고 계정 ID를 뗀다. 받지 못한 것은 빼고 명단을 준다 */
+  async #withRecords(eventId: string, rows: readonly StaffAssignmentPartnerRow[]): Promise<StaffAssignmentPartnerView[]> {
     const accountIds = [...new Set(rows.flatMap((r) => (r.accountId === null ? [] : [r.accountId])))];
-    const counts = accountIds.length === 0 ? undefined : await this.scanCounts?.staffScanCounts({ eventId, accountIds }).catch(() => undefined);
+    const hasSeller = rows.some((r) => r.role === 'box_office' && r.accountId !== null);
+    const [counts, walkups] = await Promise.all([
+      accountIds.length === 0 ? undefined : this.scanCounts?.staffScanCounts({ eventId, accountIds }).catch(() => undefined),
+      hasSeller ? this.walkupRecords?.staffWalkupSales(eventId).catch(() => undefined) : undefined,
+    ]);
     // 건수는 회차와 계정으로 센 값이다. 다시 초대한 사람은 가장 새 배정(명단의 앞줄)에만 적어 두 번 세어 보이지 않게 한다
     const counted = new Set<string>();
     return rows.map(({ accountId, ...view }) => {
-      if (!counts || accountId === null || counted.has(accountId)) return view;
+      if (accountId === null || counted.has(accountId)) return view;
       counted.add(accountId);
-      const { scans, overrides } = counts.get(accountId) ?? { scans: 0, overrides: 0 };
-      return { ...view, scanCount: scans, overrideCount: overrides };
+      const { scans, overrides } = counts?.get(accountId) ?? { scans: 0, overrides: 0 };
+      return {
+        ...view,
+        ...(counts ? { scanCount: scans, overrideCount: overrides } : {}),
+        ...(walkups && view.role === 'box_office' ? { walkupSales: walkups.get(accountId) ?? NO_WALKUP_SALES } : {}),
+      };
     });
   }
 

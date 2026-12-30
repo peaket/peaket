@@ -9,6 +9,8 @@ export interface Preview {
   compensationTargets: number;
   compensationTotal: number;
   perPg: { pg: string; orders: number; estimatedSeconds: number }[];
+  /** 매표소에서 판 표. 위의 온라인 주문 값과 따로 센다 */
+  walkup?: { sales: number; tickets: number; refundTotal: number; compensationMax: number } | undefined;
 }
 
 export interface ProgressPerPg {
@@ -157,7 +159,16 @@ export function previewOf(raw: unknown): Preview | null {
     if (!pg || orders === null || estimatedSeconds === null) return null;
     perPg.push({ pg, orders, estimatedSeconds });
   }
-  return { targetOrders, refundTotal, compensationTargets, compensationTotal, perPg };
+  const walkup = walkupPreviewOf(raw.walkup);
+  return { targetOrders, refundTotal, compensationTargets, compensationTotal, perPg, ...(walkup ? { walkup } : {}) };
+}
+
+/** 매표소 판매가 없거나 모양이 틀리면 없는 것으로 본다. 온라인 주문의 값은 그대로 보인다 */
+function walkupPreviewOf(raw: unknown): Preview['walkup'] {
+  if (!isRecord(raw)) return undefined;
+  const [sales, tickets, refundTotal, compensationMax] = [raw.sales, raw.tickets, raw.refundTotal, raw.compensationMax].map(intAtLeast0);
+  if (sales == null || tickets == null || refundTotal == null || compensationMax == null) return undefined;
+  return { sales, tickets, refundTotal, compensationMax };
 }
 
 /** 진행률. total·done·failed가 없거나 틀리면 null, accountPending이 없으면 0, 모양 틀린 결제사 몫은 버린다 */

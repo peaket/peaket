@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BoxOfficeDesk, IDLE_POLL_MS, WAITING_POLL_MS, type BoxOfficeApi } from '../src/features/box-office/model/box-office-desk.ts';
-import { saleStatusOf } from '../src/features/box-office/model/box-office-text.ts';
+import { paperTicketNotices, saleStatusOf } from '../src/features/box-office/model/box-office-text.ts';
 import { ScannerApiError, type BoxOfficeInfo, type BoxOfficeSeat, type WalkupSale } from '../src/shared/api/client.ts';
 import { isBoxOfficeStaff, isLeadStaff, scannerStaffOf } from '../src/shared/api/staff.ts';
 
@@ -93,6 +93,13 @@ function stage(o: { isSeller?: boolean; endIfRefused?: (error: unknown) => boole
   };
   return { server, desk, timers, pick, hold };
 }
+
+test('BX-T24 ③ 종이 표에 판매자 상호와, 미뤄지거나 취소됐을 때 할 일을 적는다. 상호를 모르면 영수증을 보게 한다', () => {
+  const notices = paperTicketNotices('주식회사 겨울기획');
+  assert.equal(notices.at(-1), '판매자 주식회사 겨울기획. 영수증이 아닙니다. 결제 내용은 카드 영수증에 있습니다.');
+  assert.ok(notices.some((n) => n.includes('바뀐 날짜에 이 표를 그대로 씁니다') && n.includes('카드 영수증')));
+  assert.equal(paperTicketNotices(undefined).at(-1), '영수증이 아닙니다. 판매자와 결제 내용은 카드 영수증에 있습니다.');
+});
 
 test('BX-T4 ④ 좌석을 잡고 결제가 확인되고 표를 뽑을 때까지 창구가 서버의 상태를 그대로 따라간다', async () => {
   const s = stage();

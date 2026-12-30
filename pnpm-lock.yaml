@@ -205,6 +205,9 @@ importers:
       '@peaket/telemetry':
         specifier: workspace:*
         version: link:../../packages/telemetry
+      '@peaket/validation':
+        specifier: workspace:*
+        version: link:../../packages/validation
       '@peaket/widget-purchase':
         specifier: workspace:*
         version: link:../widgets/purchase

@@ -6,7 +6,7 @@ import { buildSimulatorApp, type SimulatorApp } from '@peaket/pg-simulator';
 import { createDatabase, type Database, ensureOutboxPartitions, type FakeClock, fakeClock } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { migratePayment } from '../scripts/migrate.mjs';
-import { DrizzleConfirmJobs, DrizzleOnsitePayments, OnsitePaymentConflictError, OnsitePayments, type PaymentUnknownLog, type PaymentUnknownSignals, SimulatorOnsiteGateway } from '../src/modules/payment/server.js';
+import { CancelConfirmedPayment, DrizzleConfirmJobs, DrizzleOnsitePayments, DrizzlePaymentToolsStore, OnsitePaymentConflictError, OnsitePayments, PaymentTools, type PaymentUnknownLog, type PaymentUnknownSignals, SimulatorOnsiteGateway } from '../src/modules/payment/server.js';
 import { DrizzleSettlementPaymentSource } from '../src/modules/settlement/index.js';
 import { onsiteResolver } from '../src/onsite-assembly.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -197,6 +197,43 @@ describe('조회 실행기 나누기', () => {
     expect((await s.onlineJobs.claimDueQueries('TOSS', 10)).map((j) => j.orderId)).toEqual([online]);
     expect((await s.onsiteJobs.claimDueQueries('TOSS', 10)).map((j) => j.orderId)).toEqual([input.orderId]);
     expect(await s.onlineJobs.hasDueQueries('TOSS')).toBe(false);
+  });
+});
+
+describe('거절된 환불 다시 보내기(ADR-0690)', () => {
+  test('BX-T16 ⑪ 결제사가 거절한 환불을 새 시도로 다시 보내면 한 번만 나가고, 거절되지 않은 취소에는 새 시도를 열지 않는다', async () => {
+    const s = stage();
+    const input = sale();
+    const { paymentId } = await s.payments.start(input);
+    await tap(input.orderId, { result: 'APPROVE' });
+    await s.queryAfter(1_000);
+
+    const gateway = new SimulatorOnsiteGateway('TOSS', { baseUrl: url, secretKey: key });
+    const guard = { circuitClosed: () => true, admitsQuery: () => true, tryTakeToken: () => true, run: <T>(action: () => Promise<T>) => action() };
+    const cancels = new CancelConfirmedPayment({ store: new DrizzleConfirmJobs({ database: db, clock: s.clock }), gateways: { of: () => gateway }, guards: { of: () => guard as never }, clock: s.clock });
+    const tools = new PaymentTools({ store: new DrizzlePaymentToolsStore({ database: db }), gateways: { of: () => gateway }, guards: { of: () => guard as never }, clock: s.clock });
+    const cancellationId = newId();
+    const cancel = (refundAttempt: number) => cancels.execute({ paymentId, cancellationId, amount: AMOUNT, reason: '매표소 MISTAKE', refundAttempt });
+    const check = () => tools.refundResendCheck({ action: 'REFUND_RESEND', domain: 'WALKUP', targetId: cancellationId, orderId: input.orderId, cancellationId, attempt: 0, amount: AMOUNT });
+
+    // 앞 시도가 거절된 적이 없으면 새 시도 번호를 받지 않는다
+    await expect(cancel(1)).rejects.toMatchObject({ field: 'refund_account' });
+    const fault = await fetch(`${url}/sim/faults`, { method: 'POST', headers: { authorization: `Basic ${Buffer.from(`${key}:`).toString('base64')}`, 'content-type': 'application/json' }, body: JSON.stringify({ op: 'cancel', kind: 'decline', code: 'NOT_CANCELABLE_PAYMENT', orderId: input.orderId, times: 1 }) });
+    expect(fault.ok).toBe(true);
+    expect(await cancel(0)).toMatchObject({ result: 'REJECTED' });
+    // 같은 시도는 결제사를 다시 부르지 않고 처음 답을 준다
+    expect(await cancel(0)).toMatchObject({ result: 'REJECTED' });
+    expect(await check()).toMatchObject({ eligible: true, attempt: 0 });
+
+    expect(await cancel(1)).toEqual({ result: 'CANCELLED', cancelledAmount: AMOUNT });
+    expect(await cancel(1)).toEqual({ result: 'CANCELLED', cancelledAmount: AMOUNT });
+    expect(await check()).toMatchObject({ eligible: false, code: 'PAYMENT_STATE' });
+    expect(await rowOf(input.orderId)).toEqual([expect.objectContaining({ status: 'CANCELED', cancelled_amount: AMOUNT })]);
+    const rows = await db.pool.query<{ idempotency_key: string; status: string }>('select idempotency_key, status from payment_cancel where payment_id = $1 order by attempt', [paymentId]);
+    expect(rows.rows).toEqual([
+      { idempotency_key: `cancel-${cancellationId}`, status: 'FAILED' },
+      { idempotency_key: `cancel-${cancellationId}-a1`, status: 'CANCELED' },
+    ]);
   });
 });
 

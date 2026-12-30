@@ -10,6 +10,7 @@ import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 import { openedLockText } from '../model/box-office';
 import { useBoxOfficeSwitch } from '../model/use-box-office-switch';
 import { BoxOfficePanel } from './BoxOfficePanel';
+import { BoxOfficeSalesDownload } from './BoxOfficeSalesDownload';
 
 export interface LiveBoxOfficePanelProps {
   eventId: string;
@@ -46,6 +47,7 @@ export function LiveBoxOfficePanel({ eventId, roundText }: LiveBoxOfficePanelPro
         isSending={boxSwitch.isSending}
         onToggle={boxSwitch.toggle}
         refreshButton={refreshButton('새로 고침')}
+        salesDownload={box.data.soldCount + box.data.canceledCount > 0 ? <BoxOfficeSalesDownload eventId={eventId} /> : null}
       >
         {box.isError ? (
           <p className="t-sm" role="alert">

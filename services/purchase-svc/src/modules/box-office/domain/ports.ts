@@ -1,6 +1,8 @@
 // 매표소 모듈의 포트(ADR-0648). 구현은 adapters에 있다.
 import type { SeatRef } from '../../inventory/index.js';
-import type { SeatRefunds, WalkupCancelReason, WalkupRefundStatus, WalkupSale, WalkupSaleStatus, WalkupSeat, WindowStatus } from './walkup-sale.js';
+import type { CompensableCancellation, PaperCompensation } from './paper-claim.js';
+import type { SellerTally } from './seller-tally.js';
+import type { EventPostponement, SeatRefunds, WalkupCancelReason, WalkupRefundStatus, WalkupSale, WalkupSaleStatus, WalkupSeat, WindowStatus } from './walkup-sale.js';
 
 /** 회차의 매표소 설정과 상태(walkup_window) */
 export interface WalkupWindow {
@@ -24,6 +26,43 @@ export interface NewWalkupSale {
   readonly amount: number;
   readonly idempotencyKey: string;
   readonly holdExpiresAtMs: number;
+  readonly nowMs: number;
+}
+
+/** 결제사가 거절해 돌려주지 못한 판매(CS 처리함에 아직 알리지 않은 것) */
+export interface RefusedRefund {
+  readonly saleId: string;
+  readonly cancellationId: string;
+  readonly refundAttempt: number;
+  readonly amount: number;
+}
+
+/** 결제나 발권이 끝나지 않은 판매가 남은 회차(아직 알리지 않은 것) */
+export interface UnsettledEvent {
+  readonly eventId: string;
+  readonly saleCount: number;
+}
+
+/** 지표로 내보내는 지금의 밀린 일 */
+export interface WalkupBacklog {
+  /** 결제 결과를 가장 오래 모르는 판매의 결제 시작 시각 */
+  readonly oldestCollectingAtMs?: number;
+  /** 환불 결과를 가장 오래 모르는 판매의 취소 시각 */
+  readonly oldestRefundAtMs?: number;
+  /** 결제사가 거절한 채 남은 환불 */
+  readonly refusedRefunds: number;
+}
+
+/** 파트너가 내려받는 판매 기록의 자리(만든 시각, 판매 번호) */
+export interface SalesPageKey {
+  readonly createdAtMs: number;
+  readonly saleId: string;
+}
+
+/** 운영자가 거절된 환불을 다루는 요청(운영 결제 도구, ADR-0477·0690) */
+export interface RefundOpRequest {
+  readonly approvalId: string;
+  readonly cancellationId: string;
   readonly nowMs: number;
 }
 
@@ -54,6 +93,8 @@ export interface WalkupSaleStore {
   onlineOrdersInProgress(eventId: string): Promise<number>;
   /** 회차 취소가 확정됐는가 */
   eventCancelled(eventId: string): Promise<boolean>;
+  /** 확정된 가장 최근 연기. 신청 기간이 끝나 처리도 끝났으면 없다 */
+  postponement(eventId: string): Promise<EventPostponement | undefined>;
   /** 활성 판매 행이 있거나 입장 시작 뒤 취소돼 팔면 안 되는 좌석 ID */
   blockedSeatIds(q: { eventId: string; entryOpensAtMs: number }): Promise<ReadonlySet<string>>;
 
@@ -77,6 +118,13 @@ export interface WalkupSaleStore {
   /** SOLD → CANCELED, 좌석 판매 행 RETURNED */
   cancel(q: { saleId: string; cancellationId: string; reason: WalkupCancelReason; refunds: SeatRefunds; note?: string; actor: AuditActor; nowMs: number }): Promise<boolean>;
   setRefundStatus(q: { saleId: string; status: Exclude<WalkupRefundStatus, 'PENDING'>; nowMs: number }): Promise<void>;
+  findByCancellation(cancellationId: string): Promise<WalkupSale | undefined>;
+  /** 지금 유효한 표 번호의 판매. 다시 뽑아 무효가 된 옛 표 번호는 찾지 못한다 */
+  findByTicket(ticketId: string): Promise<WalkupSale | undefined>;
+  /** FAILED → PENDING, 시도 번호 +1. 실행기가 새 시도로 결제사를 부른다. 같은 승인으로 이미 했으면 true, 지금 상태에서 할 수 없으면 false */
+  resendRefund(q: RefundOpRequest): Promise<boolean>;
+  /** FAILED → DONE. 결제사가 이미 돌려준 것을 사람이 확인했다. 되풀이는 resendRefund와 같다 */
+  confirmRefund(q: RefundOpRequest): Promise<boolean>;
 
   /** 살필 때가 된 판매를 잡는다(다음 시각을 미리 밀어 다른 파드가 같은 것을 잡지 않게 한다) */
   claimDue(q: { nowMs: number; holdMs: number; limit: number }): Promise<WalkupSale[]>;
@@ -84,6 +132,22 @@ export interface WalkupSaleStore {
   scheduleCheck(q: { saleId: string; atMs: number | undefined; cardDeclinedAtMs?: number }): Promise<void>;
   /** 회차 취소가 확정됐는데 팔렸거나 끝나지 않은 판매가 남은 것 */
   salesOfCancelledEvents(limit: number): Promise<WalkupSale[]>;
+  /** 연기가 확정됐는데 그 전에 연 채 남은 매표소의 회차 ID */
+  windowsOpenThroughPostponement(limit: number): Promise<string[]>;
+  /** 결제 전이거나 결제 중인 판매 */
+  unfinishedSales(eventId: string): Promise<WalkupSale[]>;
+
+  refusedRefundsToReport(limit: number): Promise<RefusedRefund[]>;
+  markRefusalReported(q: { saleId: string; refundAttempt: number; nowMs: number }): Promise<void>;
+  unsettledEventsToReport(limit: number): Promise<UnsettledEvent[]>;
+  markUnsettledReported(q: { eventId: string; nowMs: number }): Promise<void>;
+  backlog(): Promise<WalkupBacklog>;
+  /** 파트너가 켰는데 아직 열지 않은 회차. 최근에 켠 것부터 */
+  enabledUnopenedEvents(limit: number): Promise<string[]>;
+
+  sellerTallies(eventId: string): Promise<SellerTally[]>;
+  /** 팔렸거나 취소된 판매를 오래된 것부터 */
+  soldSales(q: { eventId: string; after?: SalesPageKey; limit: number }): Promise<WalkupSale[]>;
 }
 
 export type OnsitePaymentState = 'APPROVED' | 'NOT_CHARGED' | 'WAITING' | 'NONE';
@@ -115,7 +179,7 @@ export class OnsitePaymentUnavailable extends Error {
 
 export type PaperRefundOutcome = 'CANCELLED' | 'PENDING' | 'REJECTED' | 'UNKNOWN' | 'REFUND_ACCOUNT_REQUIRED';
 export interface WalkupRefunds {
-  cancel(q: { orderId: string; cancellationId: string; amount: number; reason: string; deadlineMs: number }): Promise<PaperRefundOutcome>;
+  cancel(q: { orderId: string; cancellationId: string; amount: number; reason: string; refundAttempt?: number; deadlineMs: number }): Promise<PaperRefundOutcome>;
 }
 
 export interface PaperTicket {
@@ -160,9 +224,59 @@ export interface BoxOfficeCatalog {
   seats(eventId: string, seatIds: readonly string[]): Promise<WalkupSeat[] | undefined>;
 }
 
-/** 회차를 올린 파트너(core-svc). 읽지 못하면 던진다 */
+/** 회차를 올린 파트너와 일정(core-svc) */
+export interface EventInfo {
+  readonly promoterId?: string;
+  readonly endsAtMs?: number;
+}
+
 export interface EventOwners {
+  /** 없는 회차면 undefined. 읽지 못하면 던진다 */
   promoterOf(eventId: string): Promise<string | undefined>;
+  /** 없는 회차면 undefined. 읽지 못하면 던진다 */
+  eventInfo(eventId: string): Promise<EventInfo | undefined>;
+  /** 종이 표에 찍을 판매자 상호. 읽지 못하면 undefined다(표는 상호 없이도 뽑는다) */
+  sellerNameOf(eventId: string): Promise<string | undefined>;
+}
+
+/** 종이 표의 회차 취소 배상(purchase DB compensation). 판매 하나에 하나다 */
+export interface PaperCompensations {
+  compensableCancellation(eventId: string): Promise<CompensableCancellation | undefined>;
+  ofSale(saleId: string): Promise<PaperCompensation | undefined>;
+  find(compensationId: string): Promise<PaperCompensation | undefined>;
+  /** 이미 있으면 있는 것을 준다 */
+  create(q: { requestId: string; saleId: string; eventId: string; baseAmount: number; amount: number; receivedBy: string; nowMs: number }): Promise<PaperCompensation>;
+  /** 계좌를 기다리는 배상에만 송금 결과를 적는다 */
+  saveTransfer(q: { compensationId: string; status: 'REQUESTED' | 'PAID' | 'FAILED'; accountLast4: string; transferId?: string; receivableId?: string; failureReason?: string; nowMs: number }): Promise<void>;
+}
+
+/** 구매자가 불러 준 계좌. 송금 요청에만 싣고 저장하거나 로그에 남기지 않는다(POL-014) */
+export interface PayoutAccount {
+  readonly bankCode: string;
+  readonly accountNumber: string;
+  readonly holderName: string;
+}
+
+export interface CompensationSender {
+  /** @throws CompensationTransferUnavailable 지금은 보낼 수 없다. 다시 하면 된다 */
+  send(q: { compensation: PaperCompensation; account: PayoutAccount }): Promise<{ status: 'REQUESTED' | 'PAID' | 'FAILED'; transferId?: string; receivableId?: string; accountLast4: string; failureReason?: string }>;
+}
+
+/** CS 처리함(ops-svc). 받았다는 답을 받지 못하면 던진다. 같은 일을 다시 알려도 건은 하나다 */
+export interface WalkupCaseNotices {
+  refundRefused(q: RefusedRefund & { readonly nowMs: number }): Promise<void>;
+  salesUnsettled(q: UnsettledEvent & { readonly nowMs: number }): Promise<void>;
+}
+
+/** 파트너 알림함과 메일(core-svc). 받았다는 답을 받지 못하면 던진다. 같은 회차는 한 번만 나간다 */
+export interface WalkupPartnerNotices {
+  salesUnsettled(q: { readonly eventId: string; readonly promoterId: string }): Promise<void>;
+}
+
+export interface WalkupSignals {
+  opened(result: 'opened' | 'blocked'): void;
+  seatConflict(stage: 'hold' | 'payment'): void;
+  backlog(q: { readonly collectingOldestSeconds: number; readonly refundOldestSeconds: number; readonly refusedRefunds: number; readonly lateToOpenEvents: number }): void;
 }
 
 export interface BoxOfficeLogger {

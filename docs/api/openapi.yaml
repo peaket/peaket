@@ -539,6 +539,8 @@ x-peaket-problem-types:
     walkup-sale-not-cancellable: { status: 409, title: "취소할 수 없는 판매입니다" }
     walkup-sale-state-conflict: { status: 409, title: "지금 상태에서는 할 수 없습니다" }
     walkup-seat-unavailable: { status: 409, title: "다른 창구에서 고른 좌석이거나 팔 수 없는 좌석입니다" }
+    paper-claim-not-available: { status: 409, title: "이 표로 접수할 수 있는 일이 아닙니다" }
+    paper-receipt-mismatch: { status: 422, title: "영수증의 금액이나 결제 시각이 판매 기록과 다릅니다" }
     seat-already-held: { status: 409, title: "좌석이 이미 선택되었습니다" }
     seat-recently-released: { status: 409, title: "방금 놓은 좌석은 잠시 뒤에 다시 고를 수 있습니다" }
     seat-store-unavailable: { status: 503, title: "좌석 정보를 잠시 쓸 수 없습니다" }
@@ -1048,11 +1050,11 @@ components:
     PaymentPgCancelRow: { type: object, description: "payment_cancel 한 행의 정규화 값(운영 결제 도구 1). 멱등키·시도·금액·상태·기대 잔액·실패 까닭만 싣는다", properties: { idemKey: { type: string }, cancellationId: { type: string }, attempt: { type: integer, minimum: 0, maximum: 3 }, amount: { type: integer, format: int64 }, status: { type: string, enum: [REQUESTED, CANCEL_PENDING, CANCELED, FAILED] }, expectedBalance: { type: integer, format: int64 }, failReason: { type: [string, "null"] }, createdAt: { type: string, format: date-time }, canceledAt: { type: [string, "null"], format: date-time } } }
     PaymentPgLookupPayment: { type: object, description: "결제 한 행의 정규화 값(운영 결제 도구 1). 카드·계좌·연락처는 없다", properties: { paymentId: { type: string }, orderId: { type: string }, pg: { type: string, enum: [TOSS, PORTONE, SIMULATOR] }, paymentRef: { type: string }, amount: { type: integer, format: int64 }, cancelledAmount: { type: integer, format: int64 }, status: { type: string } } }
     PaymentPgLookup: { type: object, description: "결제사 단건 조회 결과(운영 결제 도구 1, ADR-0477 결정 2). 원문은 가린 JSON이고 32KiB를 넘으면 raw를 빼고 rawTruncated만 참이다", properties: { payment: { $ref: "#/components/schemas/PaymentPgLookupPayment" }, cancellations: { type: array, items: { $ref: "#/components/schemas/PaymentPgCancelRow" } }, lookup: { type: object, properties: { outcome: { type: string, enum: [FOUND, NOT_FOUND, UNAVAILABLE, CIRCUIT_OPEN] }, statusNormalized: { type: string }, totalAmount: { type: integer, format: int64 }, balanceAmount: { type: integer, format: int64 }, cancelSummary: { $ref: "#/components/schemas/PaymentPgCancelSummary" }, raw: { type: object, additionalProperties: true, description: "가린 결제사 원문. 민감 키는 [REDACTED]이고 32KiB 상한을 넘으면 없다" }, rawTruncated: { type: boolean } } } } }
-    PaymentRefundResendRequest: { type: object, additionalProperties: false, description: "환불 재전송 요청 본문(운영 결제 도구 2). 서버가 사전 확인을 통과한 경우에만 승인 업무를 만든다", required: [domain, targetId, orderId, cancellationId, attempt, amount, reason], properties: { domain: { type: string, enum: [TICKET, GOODS] }, targetId: { type: string, format: uuid }, orderId: { type: string, format: uuid }, cancellationId: { type: string, format: uuid }, attempt: { type: integer, minimum: 0, maximum: 3 }, amount: { type: integer, format: int64, minimum: 1 }, reason: { type: string, minLength: 1, maxLength: 2000 } } }
-    PaymentLedgerCorrectionRequest: { type: object, additionalProperties: false, description: "원장 정리 요청 본문(운영 결제 도구 3). 행위자가 결제사 원문에서 고른 시도 번호를 명시한다", required: [domain, targetId, orderId, cancellationId, attempt, amount, reason], properties: { domain: { type: string, enum: [TICKET, GOODS] }, targetId: { type: string, format: uuid }, orderId: { type: string, format: uuid }, cancellationId: { type: string, format: uuid }, attempt: { type: integer, minimum: 0, maximum: 3 }, amount: { type: integer, format: int64, minimum: 1 }, reason: { type: string, minLength: 1, maxLength: 2000 } } }
+    PaymentRefundResendRequest: { type: object, additionalProperties: false, description: "환불 재전송 요청 본문(운영 결제 도구 2). 서버가 사전 확인을 통과한 경우에만 승인 업무를 만든다", required: [domain, targetId, orderId, cancellationId, attempt, amount, reason], properties: { domain: { type: string, enum: [TICKET, GOODS, WALKUP], description: "TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다" }, targetId: { type: string, format: uuid }, orderId: { type: string, format: uuid }, cancellationId: { type: string, format: uuid }, attempt: { type: integer, minimum: 0, maximum: 3 }, amount: { type: integer, format: int64, minimum: 1 }, reason: { type: string, minLength: 1, maxLength: 2000 } } }
+    PaymentLedgerCorrectionRequest: { type: object, additionalProperties: false, description: "원장 정리 요청 본문(운영 결제 도구 3). 행위자가 결제사 원문에서 고른 시도 번호를 명시한다", required: [domain, targetId, orderId, cancellationId, attempt, amount, reason], properties: { domain: { type: string, enum: [TICKET, GOODS, WALKUP], description: "TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다" }, targetId: { type: string, format: uuid }, orderId: { type: string, format: uuid }, cancellationId: { type: string, format: uuid }, attempt: { type: integer, minimum: 0, maximum: 3 }, amount: { type: integer, format: int64, minimum: 1 }, reason: { type: string, minLength: 1, maxLength: 2000 } } }
     PaymentOpsPrecheck: { type: object, description: "요청 때 payment·도메인 사전 확인의 정규화 요약(운영 결제 도구 2·3). 원문·개인정보는 없다", properties: { payment: { type: object, properties: { eligible: { type: boolean }, code: { type: string }, paymentId: { type: string }, orderId: { type: string }, pg: { type: string, enum: [TOSS, PORTONE, SIMULATOR] }, status: { type: string }, cancelledAmount: { type: integer, format: int64 }, cancellationId: { type: string }, attempt: { type: integer }, amount: { type: integer, format: int64 }, cancelSummary: { $ref: "#/components/schemas/PaymentPgCancelSummary" } } }, domain: { type: object, properties: { eligible: { type: boolean }, code: { type: string }, targetId: { type: string }, orderId: { type: string }, amount: { type: integer, format: int64 }, cancellationId: { type: string }, attempt: { type: integer } } } } }
     PaymentOpsResult: { type: object, description: "승인 실행 결과(운영 결제 도구 2·3). 두 서비스의 정규화 결과만 싣고 원문·개인정보는 없다", properties: { outcome: { type: string, enum: [DONE, FAILED] }, payment: { type: [object, "null"], description: "payment 사전 확인 또는 원장 보정 결과" }, domain: { type: [object, "null"], description: "도메인 사전 확인·재전송·확인 결과" }, code: { type: string, description: "실패 이름표(FAILED일 때)" } } }
-    PaymentOpsDetails: { type: object, description: "운영 결제 도구 승인 업무의 도구 값·사전 확인·결과(PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만). 원문·사유 글은 paymentOps가 아니라 reasonText에만 있다", properties: { action: { type: string, enum: [REFUND_RESEND, RECORD_PG_REFUND] }, domain: { type: string, enum: [TICKET, GOODS] }, targetId: { type: string }, orderId: { type: string }, cancellationId: { type: string }, attempt: { type: integer, minimum: 0, maximum: 3 }, amount: { type: integer, format: int64 }, pg: { type: string, enum: [TOSS, PORTONE, SIMULATOR] }, precheck: { $ref: "#/components/schemas/PaymentOpsPrecheck" }, result: { oneOf: [{ $ref: "#/components/schemas/PaymentOpsResult" }, { type: "null" }] }, resultCode: { type: [string, "null"] }, executedAt: { type: [string, "null"], format: date-time } } }
+    PaymentOpsDetails: { type: object, description: "운영 결제 도구 승인 업무의 도구 값·사전 확인·결과(PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만). 원문·사유 글은 paymentOps가 아니라 reasonText에만 있다", properties: { action: { type: string, enum: [REFUND_RESEND, RECORD_PG_REFUND] }, domain: { type: string, enum: [TICKET, GOODS, WALKUP], description: "TICKET 온라인 예매, GOODS 굿즈, WALKUP 매표소 판매(ADR-0690). WALKUP의 주문 ID는 판매 번호, 대상 ID는 취소 ID다" }, targetId: { type: string }, orderId: { type: string }, cancellationId: { type: string }, attempt: { type: integer, minimum: 0, maximum: 3 }, amount: { type: integer, format: int64 }, pg: { type: string, enum: [TOSS, PORTONE, SIMULATOR] }, precheck: { $ref: "#/components/schemas/PaymentOpsPrecheck" }, result: { oneOf: [{ $ref: "#/components/schemas/PaymentOpsResult" }, { type: "null" }] }, resultCode: { type: [string, "null"] }, executedAt: { type: [string, "null"], format: date-time } } }
     ApprovalRequest: { type: object, description: "승인 업무(POL-038)", properties: { approvalId: { type: string }, reclaimAppeal: { oneOf: [{ $ref: "#/components/schemas/ReclaimAppealBrief" }, { type: "null" }], description: "TRANSFER_RECLAIM에만, 읽기 전용. 다른 종류와 예고가 생기기 전에 만든 업무는 null이거나 없다(ADR-0623)" }, restrictionAppeal: { oneOf: [{ $ref: "#/components/schemas/AppealTextBrief" }, { type: "null" }], description: "BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)" }, paymentOps: { oneOf: [{ $ref: "#/components/schemas/PaymentOpsDetails" }, { type: "null" }], description: "PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만. 사전 확인 요약·결과·결과 코드·실행 시각. 다른 종류는 null이다" }, kind: { type: string, enum: [SYSTEM_FAULT_REFUND, DISCRETIONARY_WAIVER, TRANSFER_RECLAIM, BOOKING_RESTRICTION, PAYOUT_BATCH, SETTLEMENT_ADJUSTMENT, COMMANDER_ROLE_CHANGE, CONTRACT_TERMS_CHANGE, MINOR_CONTRACT_CANCEL, SALE_SUSPENSION, SALE_RESUMPTION, FRAUD_ACTION, PAYMENT_REFUND_RESEND, PAYMENT_LEDGER_CORRECTION], description: "FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)" }, targetRef: { type: string }, requestedRole: { type: [string, "null"], enum: [commander, viewer, operator, cs_agent, cs_lead, null], description: "COMMANDER_ROLE_CHANGE에만. 승인되면 대상 관리 계정(targetRef)에 줄 역할이다. commander로 올리면 commander, commander에서 내리면 나머지 관제 역할 가운데 하나다. 그 밖의 종류는 null이다. 요청은 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202가 만들고, 승인 뒤 ops-svc가 이 값으로 identity-svc ChangeAdminRole을 부른다(docs/data.md approval_request.requested_role, 소유자 결정 2026-10-30, open-items 73번, 칸은 추천 적용 2026-10-30)" }, amount: { type: integer, format: int64, description: "원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)" }, reasonCode: { type: string }, reasonText: { type: string }, evidenceChecked: { type: string, description: "확인한 증빙 종류만. 파일과 내용은 받지 않는다" }, requiredApprovals: { type: integer, enum: [1, 2, 3], description: "서버가 정한다" }, approvals: { type: array, items: { type: string } }, status: { type: string, enum: [REQUESTED, PENDING_APPROVAL, APPROVED, REJECTED, ESCALATED, EXECUTING, DONE, FAILED, WITHDRAWN, EXPIRED], description: "승인 대기 저장 값은 PENDING_APPROVAL. FAILED는 원인을 고친 뒤 승인자가 approve를 다시 부르면 다시 실행한다(docs/planning/03 §2.10, 추천 적용 2026-10-20, ADR-0073). WITHDRAWN은 승인 전 요청자 철회, EXPIRED는 대상 상태가 바뀌었거나 처리 기한이 지나 시스템이 끝낸 것이다(POL-038 공통, 추천 적용 2026-10-28, 기술 검토 낮음-087)" }, dueAt: { type: string, format: date-time }, fraudAction: { type: [string, "null"], enum: [CANCEL_TICKETS, RESTRICT, LIFT_RESTRICTION, null], description: "FRAUD_ACTION에만. 그 밖의 종류는 null(docs/data.md approval_request.fraud_action)" }, summaryViewedAt: { type: [string, "null"], format: date-time, readOnly: true, description: "FRAUD_ACTION에만, 읽기 전용. 지금 부른 관리 계정 자신이 이 상세(fraudCaseSummary가 붙은 GET)를 처음 연 시각이다(docs/data.md approval_summary_view.first_viewed_at, 승인자마다 따로). 처음 여는 이번 응답에는 이번 시각이 실린다. 다른 종류면 null이다. 자기 열람 기록이 없는 승인자가 승인하면 409 fraud-summary-not-viewed다(POL-038 ⑪, 자동화된 결정 안내서 pp.7–8의 개입 과정 기록(추천 적용 2026-10-31, ADR-0173)" }, fraudCaseSummary: { oneOf: [{ $ref: "#/components/schemas/FraudCaseSummary" }, { type: "null" }], description: "FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)" }, requestedBy: { $ref: "#/components/schemas/OpsActor" }, requestedAt: { type: string, format: date-time }, closeReason: { type: [string, "null"], description: "WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)" }, canApprove: { type: boolean, description: "부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다" }, payeeDigest: { type: [string, "null"], pattern: '^[0-9a-f]{64}$', description: "PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다." }, contractTerms: { type: [object, "null"], description: "CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다", properties: { current: { $ref: "#/components/schemas/PromoterContractTerms" }, requestedCommissionRateBp: { type: [integer, "null"] }, requestedGuaranteeRateBp: { type: [integer, "null"] }, requestedGuaranteeKind: { type: [string, "null"], enum: [DEPOSIT, PERFORMANCE_BOND, null] } } } } }
     ApprovalRequestInput:
       type: object
@@ -1242,12 +1244,12 @@ components:
       required: [notificationId, kind, vars, targetId, createdAt, readAt]
       properties:
         notificationId: { type: string, format: uuid }
-        kind: { type: string, description: "알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청) 열여섯이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다" }
+        kind: { type: string, description: "알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청), BOX_OFFICE_UNSETTLED(매표소 판매가 끝나지 않은 채 남음) 열일곱이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682·ADR-0690). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다" }
         vars:
           type: object
           description: "그 종류의 글에 넣을 값. 그 종류가 쓰는 칸만 있다"
           properties:
-            productionTitle: { type: string, description: "공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)" }
+            productionTitle: { type: string, description: "공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED)" }
             reason: { type: string, description: "SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED에서도 운영자가 쓴 까닭이다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다. PAYOUT_HELD에서는 보류한 까닭이고 KYC(판매자 확인)·ACCOUNT_MISMATCH(예금주 다름)·BALANCE(지급 준비)·SALE_SUSPENDED(판매 중지)·RECALCULATION(다시 계산) 가운데 하나다" }
             changedAt: { type: string, format: date-time, description: "정산 계좌를 바꾼 시각(PAYOUT_ACCOUNT_CHANGED)" }
             holdUntil: { type: string, format: date-time, description: "새 계좌로 지급하지 않는 기간의 끝(PAYOUT_ACCOUNT_CHANGED)" }
@@ -2555,7 +2557,7 @@ components:
         verificationUriComplete: { type: string, format: uri, description: "QR로 보여 줌. 확인 코드는 URL 조각(#code=)에만 담는다" }
         expiresIn: { type: integer, description: "300초" }
         interval: { type: integer, description: "폴링 최소 간격(초), 기본 5" }
-    StaffAssignment: { type: object, description: "파트너용 명단에는 이메일·계정 ID를 넣지 않는다", properties: { assignmentId: { type: string }, eventId: { type: string }, nickname: { type: string, description: "수락한 계정의 닉네임. 초대 중에는 없다" }, role: { type: string, enum: [gate_staff, gate_lead, box_office] }, status: { type: string, enum: [INVITED, ASSIGNED, REVOKED, ENDED, EXPIRED] }, inviteExpiresAt: { type: string, format: date-time }, validFrom: { type: string, format: date-time }, validUntil: { type: string, format: date-time }, scanCount: { type: integer, minimum: 0, description: "그 회차에서 QR을 찍어 판정한 건수(통과·거부·확인 필요). 명단 응답에만, 수락한 배정에만 있다. 같은 사람을 다시 초대했으면 가장 새 배정에만 싣는다. ticket-svc가 답하지 않으면 없다(ADR-0688)" }, overrideCount: { type: integer, minimum: 0, description: "그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다" } } }
+    StaffAssignment: { type: object, description: "파트너용 명단에는 이메일·계정 ID를 넣지 않는다", properties: { assignmentId: { type: string }, eventId: { type: string }, nickname: { type: string, description: "수락한 계정의 닉네임. 초대 중에는 없다" }, role: { type: string, enum: [gate_staff, gate_lead, box_office] }, status: { type: string, enum: [INVITED, ASSIGNED, REVOKED, ENDED, EXPIRED] }, inviteExpiresAt: { type: string, format: date-time }, validFrom: { type: string, format: date-time }, validUntil: { type: string, format: date-time }, scanCount: { type: integer, minimum: 0, description: "그 회차에서 QR을 찍어 판정한 건수(통과·거부·확인 필요). 명단 응답에만, 수락한 배정에만 있다. 같은 사람을 다시 초대했으면 가장 새 배정에만 싣는다. ticket-svc가 답하지 않으면 없다(ADR-0688)" }, overrideCount: { type: integer, minimum: 0, description: "그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다" }, walkupSales: { type: object, description: "매표 담당(box_office)이 그 회차에서 판 기록(ADR-0692). 명단 응답에만, 수락한 배정에만 있다. purchase-svc가 답하지 않으면 없다", required: [saleCount, canceledCount, reissueCount, needsReview], properties: { saleCount: { type: integer, minimum: 0, description: "판 건수(취소한 것 포함)" }, canceledCount: { type: integer, minimum: 0, description: "실수나 고객 사정으로 취소한 건수. 회차 취소·연기는 빼고 센다" }, reissueCount: { type: integer, minimum: 0, description: "표를 다시 뽑은 횟수" }, needsReview: { type: boolean, description: "취소 비율이 높거나 다시 뽑기가 잦아 살펴볼 만하다" } } } } }
     StaffInvitationView: { type: object, description: "초대 수락 화면(SCR-050)용", required: [eventId], properties: { eventId: { type: string, description: "초대 회차 ID. 늘 싣는다. 화면이 이 ID로 회차 공개 요약(GET /v1/events/{eventId})을 읽어 판매자 상호·공연명·회차 시작을 보인다(추천 적용 2026-11-23, ADR-0362 결정 1)" }, partnerName: { type: string, description: "identity-svc는 채우지 않는다(회차·판매자 데이터를 갖지 않는다, ADR-0007). 화면은 eventId로 회차 공개 요약을 읽는다(ADR-0362 결정 1)" }, eventTitle: { type: string, description: "identity-svc는 채우지 않는다(ADR-0362 결정 1)" }, eventStartsAt: { type: string, format: date-time, description: "identity-svc는 채우지 않는다(ADR-0362 결정 1)" }, role: { type: string, enum: [gate_staff, gate_lead, box_office] }, validFrom: { type: string, format: date-time }, validUntil: { type: string, format: date-time }, invitedEmailMasked: { type: string }, consents: { type: object, properties: { collection: { type: string, description: "수집·이용 고지(목적, 항목, 보유 기간, 거부권과 불이익). 줄마다 `이름: 내용`이고 줄바꿈 문자(LF)로 나눈다. 줄의 이름과 내용은 docs/planning/04-ia-flows-screens.md §3 SCR-050 ③이다. 화면은 줄 그대로 글자로만 보인다(ADR-0362 결정 2)" }, provision: { type: string, description: "파트너 제공 고지(받는 자, 목적, 항목, 보유 기간, 거부권과 불이익). 줄마다 `이름: 내용`이고 줄바꿈 문자(LF)로 나눈다. 줄의 이름과 내용은 docs/planning/04-ia-flows-screens.md §3 SCR-050 ④이다. 화면은 줄 그대로 글자로만 보인다(ADR-0362 결정 2)" }, consentVersion: { type: string, description: "두 고지 문안의 판. 수락 요청의 consentVersion으로 그대로 보낸다(추천 적용 2026-10-30, ADR-0089)" } } } } }
     DeviceApprovalView: { type: object, description: "스캐너 승인 화면(SCR-051)용. 배정 파트너의 이름(상호)은 싣지 않는다. identity-svc가 기기 원장에서 받는 것은 배정 파트너 ID뿐이고, 상호는 공개 정보라 새 내부 호출을 두지 않는다. 화면은 assignments[].eventId로 회차 공개 요약(GET /v1/events/{eventId})을 읽어 그 sellerName을 '배정 파트너'로, title·startsAt을 '내 배정' 이름으로 보인다(소유자 결정 2026-10-30, open-items 78번. 화면 규칙은 추천 적용 2026-10-30, docs/features/identity.md §6.1)", properties: { deviceName: { type: string }, userCode: { type: string }, assignments: { type: array, items: { $ref: '#/components/schemas/StaffAssignment' }, description: "지금 유효한 내 배정 가운데 이 기기의 배정 파트너 회차의 것만(POST /v1/device-approvals와 같은 조건). 하나도 없으면 이 응답 대신 403이다(staff-assignment-missing·other-partner-device·outside-staff-hours). 그래서 200이면 하나 이상 있다" }, canProxy: { type: boolean, description: "책임자만 true" } } }
     ScannerTokenGrant: { type: object, description: "현장 스태프 세션 토큰(RFC 8628 §3.5). staff는 상태 띠와 승인 화면이 보일 값이다(ADR-0521 결정 6)", required: [access_token, token_type, expires_in], properties: { access_token: { type: string }, token_type: { type: string, enum: [DPoP] }, expires_in: { type: integer, minimum: 0, description: "역할 유효 끝까지의 초" }, staff: { $ref: '#/components/schemas/ScannerTokenStaff' } } }
@@ -2589,6 +2591,7 @@ components:
         eventId: { type: string }
         status: { type: string, enum: [DISABLED, READY, OPEN, CLOSED], description: "DISABLED: 파트너가 켜지 않음. READY: 켰지만 열지 않음. OPEN: 판매 중. CLOSED: 닫음" }
         eventTitle: { type: string }
+        sellerName: { type: string, description: "종이 표에 찍을 판매자 상호(회차 공개 요약의 sellerName과 같다). 읽지 못하면 없다" }
         opensAt: { type: string, format: date-time, description: "열 수 있는 가장 이른 시각(입장 시작 3시간 전 [가정])" }
         closesAt: { type: string, format: date-time, description: "새 좌석을 잡을 수 없게 되는 시각(공연 시작)" }
         maxSeatsPerSale: { type: integer, minimum: 1, description: "한 번에 살 수 있는 좌석 수(1인 한도와 4장 [가정] 중 작은 쪽)" }
@@ -2649,6 +2652,71 @@ components:
         soldCount: { type: integer, minimum: 0, description: "지금 팔린 좌석 수(취소를 뺀다)" }
         soldAmount: { type: integer, description: "팔린 금액에서 돌려준 금액을 뺀 값(원)" }
         canceledCount: { type: integer, minimum: 0, description: "판 뒤 취소한 좌석 수" }
+    PartnerWalkupSale:
+      type: object
+      description: "파트너가 내려받는 매표소 판매 한 건(SCR-037, ADR-0692). 구매자는 모르고, 담당자 계정은 싣지 않는다"
+      required: [saleId, soldAt, seats, amount, reissueCount]
+      properties:
+        saleId: { type: string }
+        soldAt: { type: string, format: date-time }
+        seats:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { type: object, required: [label, tierName, price], properties: { label: { type: string }, tierName: { type: string }, price: { type: integer, minimum: 0, description: "원" } } }
+        amount: { type: integer, minimum: 0, description: "판 금액(원)" }
+        reissueCount: { type: integer, minimum: 0, description: "표를 다시 뽑은 횟수" }
+        cancellation:
+          type: object
+          description: "취소한 판매에만 있다"
+          required: [canceledAt, reason, refundAmount, refundStatus]
+          properties:
+            canceledAt: { type: string, format: date-time }
+            reason: { type: string, enum: [MISTAKE, CUSTOMER, EVENT_CANCELLED, EVENT_POSTPONED], description: "MISTAKE 담당자의 실수, CUSTOMER 고객 사정, EVENT_CANCELLED 회차 취소, EVENT_POSTPONED 연기 환급" }
+            refundAmount: { type: integer, minimum: 0, description: "원" }
+            refundStatus: { type: string, enum: [PENDING, DONE, FAILED], description: "FAILED는 결제사가 거절해 PEAKET이 처리하는 중이다" }
+    PartnerWalkupSalePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/PartnerWalkupSale' } }
+        nextCursor: { type: [string, 'null'] }
+    PaperTicketCompensation:
+      type: object
+      description: "종이 표로 접수한 회차 취소 배상(ADR-0691). 계좌번호 원문은 없다"
+      required: [compensationId, amount, status]
+      properties:
+        compensationId: { type: string }
+        amount: { type: integer, minimum: 0, description: "배상금(원)" }
+        status: { type: string, enum: [ACCOUNT_PENDING, REQUESTED, PAID, FAILED], description: "ACCOUNT_PENDING 계좌를 기다림, REQUESTED 송금을 맡김, PAID 보냄, FAILED 실패" }
+        accountLast4: { type: string }
+    PaperTicketClaimView:
+      type: object
+      description: "CS가 표 번호로 찾은 종이 표(ADR-0691). 판매·환불 금액과 결제 시각은 싣지 않는다. 영수증에서 읽은 값을 보내면 서버가 견준다"
+      required: [eventId, seatLabel, tierName, ticketsInSale, saleStatus, claims]
+      properties:
+        eventId: { type: string }
+        seatLabel: { type: string }
+        tierName: { type: string }
+        ticketsInSale: { type: integer, minimum: 1, description: "한 번에 산 표의 수. 환불하면 이 표들이 모두 무효가 된다" }
+        saleStatus: { type: string, enum: [SOLD, CANCELED] }
+        cancellation:
+          type: object
+          required: [reason, refundStatus]
+          properties:
+            reason: { type: string, enum: [MISTAKE, CUSTOMER, EVENT_CANCELLED, EVENT_POSTPONED] }
+            refundStatus: { type: string, enum: [PENDING, DONE, FAILED] }
+        refundWindowClosesAt: { type: string, format: date-time, description: "연기된 회차의 환급 신청이 끝나는 때. 온라인 표와 같다" }
+        compensation: { $ref: '#/components/schemas/PaperTicketCompensation' }
+        claims: { type: array, items: { type: string, enum: [POSTPONEMENT_REFUND, CANCELLATION_COMPENSATION] }, description: "지금 접수할 수 있는 일" }
+    PaperTicketReceipt:
+      type: object
+      additionalProperties: false
+      description: "관객이 든 카드 영수증에서 CS가 옮겨 적은 값"
+      required: [amount, paidAt]
+      properties:
+        amount: { type: integer, minimum: 1, description: "결제 금액(원)" }
+        paidAt: { type: string, format: date-time, description: "결제 시각. 판매 기록과 10분 [가정]까지 달라도 된다" }
     ScannerPackage: { type: object, description: "회차 목록 전체(offline-gate §6.3)", properties: { eventId: { type: string }, reentryAllowed: { type: boolean }, gateZones: { type: array, items: { type: string } }, serverTime: { type: string, format: date-time }, tickets: { type: array, items: { $ref: '#/components/schemas/ScannerPackageTicket' } }, paperKeys: { type: array, description: "종이 표 QR(v2)의 서명을 확인할 공개키(ADR-0648). 비면 종이 표를 읽지 않는다", items: { type: object, required: [keyId, publicKey], properties: { keyId: { type: string, description: "base64url 8바이트" }, publicKey: { type: string, description: "압축 공개키 base64url(tickets[].keys[].publicKey와 같은 모양)" } } } }, revokedKeyIds: { type: array, items: { type: string } }, lastSeq: { type: integer }, versionVector: { $ref: '#/components/schemas/ScannerVersionVector' }, minAppVersion: { type: string, description: "서버가 지원하는 가장 낮은 스캐너 앱 판(SemVer, 예 1.4.0). 스캐너 API는 최근 앱 판 2개와 호환한다. 새 판은 근무 준비 때만 적용하고, 입장 시간 중에는 서버가 판이 낮다고 거부하지 않는다(guidelines §1, docs/devops.md §6.6, 추천 적용 2026-10-29, ADR-0145 결정 4)" } } }
     ScannerChange: { type: object, properties: { seq: { type: integer }, kind: { type: string, enum: [KEY_REGISTERED, KEY_REVOKED, TICKET_ISSUED, TICKET_STATUS, SCAN_STATE, POLICY, PLACEMENT, FLAG, SESSION_TERMINATED] }, payload: { type: object, description: "개인정보 없음" } } }
     ScannerFreshnessDevice: { type: object, description: "현장 책임자(gate_lead) 변경분에만 싣는 같은 구역 지연 기기(offline-gate §7.2, F-05-10). 기기 이름·구역·시각·경과·기준만 있고 관람객 개인정보는 없다", properties: { deviceId: { type: string }, deviceName: { type: string }, gateZone: { type: string }, lastChangesAt: { type: string, format: date-time }, ageMs: { type: integer }, thresholdMs: { type: integer } }, required: [deviceId, deviceName, gateZone, lastChangesAt, ageMs, thresholdMs] }
@@ -7583,6 +7651,21 @@ paths:
         '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
         '409': { $ref: '#/components/responses/Problem', description: "walkup-sale-state-conflict: 이미 매표소를 열었음" }
         '503': { $ref: '#/components/responses/Problem', description: "onsite-payment-unavailable: 단말기 결제가 준비되지 않음" }
+  /v1/partner/events/{eventId}/box-office-sales:
+    get:
+      operationId: listPartnerEventBoxOfficeSales
+      tags: [partner]
+      x-peaket-roles: [partner_admin, partner_member]
+      summary: "매표소 판매 기록(SCR-037 내려받기)"
+      description: "ADR-0692. 팔렸거나 판 뒤 취소한 판매를 오래된 것부터 준다. 화면이 끝까지 읽어 CSV로 만든다. Cache-Control: no-store"
+      security: [{ partnerCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+        - { name: cursor, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 200 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses:
+        '200': { description: "판매 기록 한 쪽", content: { application/json: { schema: { $ref: '#/components/schemas/PartnerWalkupSalePage' } } } }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
   /v1/partner/events/{eventId}/gate-status:
     get: { operationId: getPartnerEventGateStatus, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "현장 운영 현황(기기 준비·배치·동기화, 구역별 입장 수, 거부 사유, 이상 표시 수, 마감 상태). 개인정보 없음", description: "FR-066, FR-067, SCR-037", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }], responses: { '200': { description: 현황, content: { application/json: { schema: { $ref: '#/components/schemas/GateStatus' } } } }, '400': { $ref: '#/components/responses/Problem', description: "형식 오류(about:blank): eventId가 UUID 모양이 아닐 때" }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차·남의 회차이거나 core-svc에서 회차를 못 읽을 때" } } }
   /v1/partner/events/{eventId}/flags:
@@ -8503,6 +8586,72 @@ paths:
     post: { operationId: createOpsResearchExport, tags: [ops], x-peaket-roles: [commander], summary: "연구 갈래 리플레이 내보내기 만들기(회차 가명 사건, 가명정보 취급자만)", description: "FR-071, docs/features/forensic-replay.md. 예전 초안 이름 /v1/forensics/exports를 이 이름으로 바꿔 넣었다(추천 적용 2026-10-31, ADR-0171 결정 2). 개인정보 보호책임자가 가명정보 취급자(PSEUDONYM_HANDLER)로 지정한 commander만 부른다(서버가 요청마다 지정 확인, 없으면 403 pseudonym-handler-required). 분석 실버의 회차 가명 사건만 읽고(an_forensic_reader) 조사 저장소 inv는 읽지 못한다. 결과는 다음 회차 봇 판정 규칙 개선에만 쓰고 개인에게 조치하는 데 쓰지 않는다(개인정보 보호법 §28의5). 시간창은 오픈 뒤 30분 [가정] 안, 회차는 실버 보존 기간(90일) 안, 계정당 하루 5회 [가정]이다. 이 갈래는 과학적 연구로, 가명 사건으로 가설을 세우고 다시 재생하며 분석하는 데까지다. 그림자 실행(trust-svc가 실명 세션에 다른 판의 판정을 함께 남기는 운영 처리, POL-006)은 이 갈래가 아니다. 결과는 규칙 값만 내고 세션·기기 목록을 차단 목록으로 넘기지 않는다. 가명처리 적정성 검토 결과서가 승인되기 전이거나, 열 허용 목록·행동 요약·외부 제공이 바뀌어 다시 검토하는 동안에는 403 pseudonymization-review-pending이다. 내보낼 때마다 pseudonymization_log에 목적 SCIENTIFIC_RESEARCH로 남는다(법률 확인 31번(추천 적용 2026-10-31, ADR-0173))", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }], requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ResearchExportCreate' } } } }, responses: { '202': { description: "만드는 중", content: { application/json: { schema: { $ref: '#/components/schemas/ResearchExport' } } } }, '400': { $ref: '#/components/responses/Problem', description: "본문 형식 오류" }, '403': { $ref: '#/components/responses/Problem', description: "pseudonym-handler-required, pseudonymization-review-pending(가명처리 적정성 검토 결과서 승인 전(추천 적용 2026-10-31, ADR-0173))" }, '422': { $ref: '#/components/responses/Problem', description: "시간창 초과, 실버 보존 기간 밖, 사유 없음" }, '429': { $ref: '#/components/responses/TooManyRequests', description: "하루 한도 초과" } } }
   /v1/ops/research-exports/{exportId}:
     get: { operationId: getOpsResearchExport, tags: [ops], x-peaket-roles: [commander], summary: "연구 갈래 리플레이 파일 받기(만든 계정의 세션만)", description: "FR-071. READY이면 200 Apache Arrow IPC 파일을 흘려보내고 서버에 남기지 않는다. Cache-Control no-store, Content-Disposition 없음, Sec-Fetch-Mode navigate면 403, 관제 콘솔 화면의 fetch만 받는다(Sec-Fetch-Site same-origin, 또는 same-site이면서 Origin이 정해 둔 콘솔 출처, ADR-0544)(가명정보 파일이 디스크에 저장되지 않게, 추천 적용 2026-10-28 기술 검토 낮음-051을 이어받음). 아직 만드는 중이면 409 research-export-not-ready와 Retry-After다(추천 적용 2026-10-31, ADR-0171)", security: [{ opsCookie: [] }], parameters: [{ name: exportId, in: path, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: "리플레이 파일", headers: { Cache-Control: { schema: { type: string, enum: [no-store] } } }, content: { application/vnd.apache.arrow.file: { schema: { type: string, format: binary } } } }, '403': { $ref: '#/components/responses/Problem', description: "pseudonym-handler-required, 만든 계정이 아님, 주소창으로 연 요청" }, '404': { $ref: '#/components/responses/Problem', description: "없는 내보내기" }, '409': { $ref: '#/components/responses/Problem', description: "research-export-not-ready" } } }
+  /v1/ops/paper-tickets/{ticketId}:
+    get:
+      operationId: getOpsPaperTicket
+      tags: [ops]
+      x-peaket-roles: [cs_agent, cs_lead]
+      summary: "종이 표 찾기(CS 담당자)"
+      description: "ADR-0691, docs/features/box-office.md §6.5. 매표소에서 산 종이 표의 표 번호로 찾는다. 다시 뽑아 무효가 된 옛 표 번호는 없는 표와 같다. Cache-Control: no-store"
+      security: [{ opsCookie: [] }]
+      parameters: [{ name: ticketId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: "종이 표", content: { application/json: { schema: { $ref: '#/components/schemas/PaperTicketClaimView' } } } }
+        '403': { $ref: '#/components/responses/Problem', description: "CS 담당자가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 표 번호이거나 온라인에서 산 표" }
+        '503': { $ref: '#/components/responses/ServiceUnavailable', description: "dependency-unavailable: 판매 기록을 읽지 못함" }
+  /v1/ops/paper-tickets/{ticketId}/postponement-refunds:
+    post:
+      operationId: createOpsPaperTicketPostponementRefund
+      tags: [ops]
+      x-peaket-roles: [cs_agent, cs_lead]
+      summary: "연기된 회차의 종이 표를 산 카드로 전액 환불(CS 담당자)"
+      description: "ADR-0691. 연기 전에 산 표이고 환급 신청 기간(온라인 표와 같다) 안일 때만 된다. 한 번에 산 표를 모두 무효로 한다. 다시 보내도 환불은 한 번이다"
+      security: [{ opsCookie: [] }]
+      parameters: [{ name: ticketId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [receipt], properties: { receipt: { $ref: '#/components/schemas/PaperTicketReceipt' } } } } } }
+      responses:
+        '200': { description: "환불을 시작한 표", content: { application/json: { schema: { $ref: '#/components/schemas/PaperTicketClaimView' } } } }
+        '403': { $ref: '#/components/responses/Problem', description: "CS 담당자가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found" }
+        '409': { $ref: '#/components/responses/Problem', description: "paper-claim-not-available: 연기된 회차가 아니거나 신청 기간이 지났거나 연기 뒤에 산 표. walkup-sale-not-cancellable: 이미 입장한 표" }
+        '422': { $ref: '#/components/responses/Problem', description: "paper-receipt-mismatch" }
+        '503': { $ref: '#/components/responses/ServiceUnavailable', description: "dependency-unavailable" }
+  /v1/ops/paper-tickets/{ticketId}/compensation-claims:
+    post:
+      operationId: createOpsPaperTicketCompensationClaim
+      tags: [ops]
+      x-peaket-roles: [cs_agent, cs_lead]
+      summary: "회차 취소 배상을 종이 표로 접수(CS 담당자)"
+      description: "ADR-0691. 표 번호와 카드 영수증을 확인해 배상 건을 만들고 CS 처리함에 '배상 대기' 건을 연다. 돈은 접수하지 않은 CS 책임자가 계좌를 넣을 때 나간다. 한 번에 산 표는 배상도 하나다"
+      security: [{ opsCookie: [] }]
+      parameters: [{ name: ticketId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [receipt], properties: { receipt: { $ref: '#/components/schemas/PaperTicketReceipt' } } } } } }
+      responses:
+        '200': { description: "접수한 배상(이미 접수했으면 그 배상)", content: { application/json: { schema: { $ref: '#/components/schemas/PaperTicketCompensation' } } } }
+        '403': { $ref: '#/components/responses/Problem', description: "CS 담당자가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found" }
+        '409': { $ref: '#/components/responses/Problem', description: "paper-claim-not-available: 배상 대상으로 취소된 회차가 아니거나, 취소 전에 스스로 환불받은 표" }
+        '422': { $ref: '#/components/responses/Problem', description: "paper-receipt-mismatch" }
+        '503': { $ref: '#/components/responses/ServiceUnavailable', description: "dependency-unavailable" }
+  /v1/ops/paper-ticket-compensations/{compensationId}/account:
+    post:
+      operationId: createOpsPaperTicketCompensationAccount
+      tags: [ops]
+      x-peaket-roles: [cs_lead]
+      summary: "종이 표 배상의 계좌를 넣고 송금을 맡김(CS 책임자)"
+      description: "ADR-0691. 접수한 사람은 넣을 수 없다(두 사람). 송금은 온라인 표의 배상과 같은 길로 나간다. 계좌는 저장하지 않고 끝 4자리만 남긴다(POL-014)"
+      security: [{ opsCookie: [] }]
+      parameters: [{ name: compensationId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: '#/components/parameters/ReauthToken' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [bankCode, accountNumber, holderName], properties: { bankCode: { type: string, maxLength: 20 }, accountNumber: { type: string, maxLength: 64 }, holderName: { type: string, maxLength: 200 } } } } } }
+      responses:
+        '200': { description: "송금을 맡긴 배상", content: { application/json: { schema: { $ref: '#/components/schemas/PaperTicketCompensation' } } } }
+        '400': { $ref: '#/components/responses/Problem', description: "invalid-body: 계좌 모양이 틀림" }
+        '403': { $ref: '#/components/responses/Problem', description: "cs_lead가 아님, 접수한 본인(approval-self-not-allowed), 재인증 토큰 불일치(reauth-required)" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found" }
+        '409': { $ref: '#/components/responses/Problem', description: "compensation-not-account-pending: 이미 송금을 맡긴 배상" }
+        '422': { $ref: '#/components/responses/Problem', description: "compensation-transfer-failed: 송금이 실패함" }
+        '503': { $ref: '#/components/responses/ServiceUnavailable', description: "compensation-transfer-unavailable·reauth-unavailable·dependency-unavailable" }
   /v1/ops/event-cancellations:
     post: { operationId: createOpsEventCancellation, tags: [ops], x-peaket-roles: [commander], summary: "판매 중지된 공연의 회차 취소 요청(commander)", description: "FR-055, POL-038. 파트너 요청을 기다리지 않고 commander가 회차 취소를 요청한다. 판매 중지(docs/planning/03 §2.14)된 공연의 회차만 받는다. 그 뒤 판정·판정자 외 1인 승인·일괄 환불은 파트너 요청과 같다(docs/planning/03 §2.11, 추천 적용 2026-10-28, ADR-0123). 재인증 토큰은 act APPROVAL·패스키이고 회차 취소 확정과 같은 검증기로 본다. 판매 중지 여부는 core-svc 공연의 판매 중지(LCH-090) 전까지 ops-svc 명령 기록(그 회차의 마지막 SUCCEEDED SALE_STOP·SALE_RESUME)으로 본다. 접수하면 CS 처리함 '판정 대기' 건이 생긴다(추천 적용 2026-11-16, BUILD_ORDER GAT-110, docs/features/transfer-refund.md §5 '요청 두 길')", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/ReauthToken' }], requestBody: { required: true, content: { application/json: { schema: { additionalProperties: false, type: object, required: [eventId, reason], properties: { eventId: { type: string }, kind: { type: string, enum: [CANCEL], description: "취소만 받는다. 연기는 파트너가 요청한다" }, reason: { type: string } } } } } }, responses: { '201': { description: "요청됨(REQUESTED)", content: { application/json: { schema: { $ref: '#/components/schemas/EventCancellationRequest' } } } }, '400': { $ref: '#/components/responses/Problem', description: "invalid-body: 본문 형식 오류·연기 요청. idempotency-key-invalid" }, '403': { $ref: '#/components/responses/Problem', description: "commander가 아님. reauth-required: 재인증 토큰이 없거나 계정·동작·요소가 다름" }, '409': { $ref: '#/components/responses/Problem', description: "sale-not-suspended: 그 회차의 공연이 판매 중지가 아님. event-cancellation-active: 이미 진행 중인 회차 취소 요청이 있음(확장 칸 requestId). event-cancelled: 취소가 끝난 회차(ADR-0651)" }, '422': { $ref: '#/components/responses/Problem', description: "idempotency-key-reused" }, '503': { $ref: '#/components/responses/Problem', description: "reauth-unavailable: 재인증 검증기를 조립하지 못함. event-refund-unavailable: purchase-svc에 환급 미룸을 걸지 못함(아무것도 쓰지 않음, 소유자 결정 2026-11-16 OPEN[45])" } } }
     get:
