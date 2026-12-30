@@ -20,6 +20,8 @@ export interface ScannerPackageTicket {
   ticketId?: string;
   gateZone?: string;
   seatLabel?: string;
+  /** 초대권이면 참(ADR-0712). 유료 표에는 칸이 없다 */
+  invitation?: boolean;
   /** VOIDED는 가상계좌 입금 오류로 무효(ADR-0062) */
   status?: ScannerPackageTicketStatus;
   keys?: ScannerPackageTicketKeysItem[];

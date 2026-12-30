@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-partner.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 acc58c0c091d099886c88e588f3b2578e0d7f931a222f74f34240467d3196435
+# openapi info.version 1.0.0-draft · 계약 sha256 85ff8e743bc5740836ce31c47b3ea24299288302b59c768b467926e6fd942a2d
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -158,6 +158,14 @@ spec:
           method: TRACE
         - path:
             type: RegularExpression
+            value: /v1/partner/events/[^/]+/invitation-cancellations(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/invitations(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
             value: /v1/partner/events/[^/]+/live-snapshot(/.*)?
           method: TRACE
         - path:
@@ -171,6 +179,22 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/partner/events/[^/]+/report-pace(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/reservable-seats(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/reserved-seat-releases(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/reserved-seat-schedule(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/reserved-seats(/.*)?
           method: TRACE
         - path:
             type: RegularExpression
@@ -248,6 +272,18 @@ spec:
             type: RegularExpression
             value: /v1/partner/productions(/.*)?
           method: TRACE
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: partner
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: peaket-trace-not-allowed
+    - matches:
         - path:
             type: RegularExpression
             value: /v1/partner/products(/.*)?
@@ -272,18 +308,6 @@ spec:
             type: RegularExpression
             value: /v1/partner/staff(/.*)?
           method: TRACE
-      filters:
-        - type: RequestHeaderModifier
-          requestHeaderModifier:
-            set:
-              - name: x-peaket-app
-                value: partner
-        - type: ExtensionRef
-          extensionRef:
-            group: gateway.envoyproxy.io
-            kind: HTTPRouteFilter
-            name: peaket-trace-not-allowed
-    - matches:
         - path:
             type: RegularExpression
             value: /v1/partner/team-accounts(/.*)?
@@ -1553,6 +1577,62 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/partner/events/[^/]+/box-office-sales
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/invitation-cancellations
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/invitation-cancellations
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/invitations
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/invitations
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/invitations
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/reservable-seats
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/reservable-seats
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/reserved-seat-releases
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/reserved-seat-releases
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/reserved-seat-schedule
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/reserved-seat-schedule
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/reserved-seats
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/reserved-seats
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/reserved-seats
           method: OPTIONS
       filters:
         - type: RequestHeaderModifier

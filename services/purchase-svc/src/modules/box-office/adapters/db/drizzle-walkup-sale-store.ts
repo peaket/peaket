@@ -1,7 +1,7 @@
 // 매표소 판매 저장소의 purchase DB 구현(ADR-0648, docs/features/box-office.md §5).
 // - 상태를 바꾸는 트랜잭션은 모두 READ COMMITTED이고 차례가 같다: walkup_sale 조건부 UPDATE(행 잠금) → seat_sale(좌석 ID 순) → 감사 기록 → 좌석 사건(마지막 문장, ADR-0645).
 //   같은 판매를 두 쪽이 함께 바꾸면 뒤 쪽은 앞 쪽의 커밋을 기다린 뒤 조건이 맞지 않아 0행으로 끝난다.
-// - 좌석의 이중 판매는 seat_sale_active_key가 막는다. 겹치면 표지를 던져 트랜잭션째 되돌린다.
+// - 좌석의 이중 판매는 seat_sale_taken_key가 막는다. 겹치면 표지를 던져 트랜잭션째 되돌린다.
 import { type Clock, type Database, type DbTransaction, uuidv7 } from '@peaket/platform';
 import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import { sql, type SQL } from 'drizzle-orm';
@@ -207,7 +207,7 @@ export class DrizzleWalkupSaleStore implements WalkupSaleStore {
   async blockedSeatIds(q: { eventId: string; entryOpensAtMs: number }): Promise<ReadonlySet<string>> {
     // 입장 시작 뒤 취소된 표의 좌석은 비트가 바로 꺼지지만, 끊긴 스캐너를 지나 이미 앉은 사람이 있을 수 있다(docs/features/box-office.md §3)
     const r = await this.#db.execute(sql`
-      select seat_id from seat_sale where event_id = ${q.eventId}::uuid and status in ('PENDING', 'SOLD')
+      select seat_id from seat_sale where event_id = ${q.eventId}::uuid and status in ('PENDING', 'SOLD', 'RESERVED')
       union
       select i.seat_id from order_cancellation c
         join purchase_order o on o.id = c.order_id

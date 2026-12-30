@@ -19,7 +19,8 @@ export const TicketEvent = zod.object({
   "direction": zod.enum(['IN', 'OUT']).optional(),
   "scannedAt": zod.iso.datetime({"offset":true}).optional().describe('보정한 스캔 시각'),
   "occurredAt": zod.iso.datetime({"offset":true}),
-  "eventKey": zod.uuid().describe('중복 제거 키(ADR-0052). 같은 사건을 다시 보내면 같은 값')
+  "eventKey": zod.uuid().describe('중복 제거 키(ADR-0052). 같은 사건을 다시 보내면 같은 값'),
+  "admission": zod.enum(['INVITATION']).optional().describe('초대권의 사건에만 싣는다(ADR-0713, 2026-12-31). 비어 있으면 유료 표다')
 })
 
 export type TicketEvent = zod.input<typeof TicketEvent>;

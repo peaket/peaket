@@ -149,9 +149,9 @@ test('SL-01 ① 실제 공연의 정산·명단이 열린다: 공연 이름, 공
   assert.equal(textOf(one(s.all((n) => n.tag === 'h1'), '제목')).trim(), TITLE);
   const nav = one(s.all((n) => n.tag === 'nav' && n.getAttribute('aria-label') === '공연 메뉴'), '공연 탭');
   const links = flat(nav).filter((n) => n.tag === 'a');
-  assert.deepEqual(links.map(nameOf), ['개요', '등록 정보', '좌석맵', '판매 정책', '판매 현황', '현장', '정산·명단', '회차 취소']);
+  assert.deepEqual(links.map(nameOf), ['개요', '등록 정보', '좌석맵', '판매 정책', '유보석·초대권', '판매 현황', '현장', '정산·명단', '회차 취소']);
   assert.deepEqual(links.filter((n) => n.getAttribute('aria-current') === 'page').map(nameOf), ['정산·명단']);
-  assert.deepEqual(links.map((a) => a.getAttribute('href')), ['', '/edit', '/seatmap', '/policy', '/live', '/staff', '/settlement', '/cancellation'].map((x) => `/events/${PRODUCTION}${x}`));
+  assert.deepEqual(links.map((a) => a.getAttribute('href')), ['', '/edit', '/seatmap', '/policy', '/reserved-seats', '/live', '/staff', '/settlement', '/cancellation'].map((x) => `/events/${PRODUCTION}${x}`));
   assert.deepEqual(subTabs(s), TABS.map((x) => x.tab));
   assert.equal(selectedTab(s), '정산서');
   for (const x of TABS) await openTab(s, x.tab);

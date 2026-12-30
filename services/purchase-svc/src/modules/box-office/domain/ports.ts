@@ -194,8 +194,8 @@ export interface PaperTicket {
 
 /** ticket-svc의 종이 표 */
 export interface PaperTickets {
-  /** 판매·세대로 멱등하다. @throws PaperTicketsUnavailable */
-  issue(q: { saleId: string; eventId: string; generation: number; seats: readonly WalkupSeat[]; eventStartsAtMs: number }): Promise<PaperTicket[]>;
+  /** 판매(초대권이면 초대권 번호)와 세대로 멱등하다. invitation은 유보석에서 발행한 0원 표다(ADR-0712). @throws PaperTicketsUnavailable */
+  issue(q: { saleId: string; eventId: string; generation: number; seats: readonly Pick<WalkupSeat, 'seatId' | 'label' | 'gateZone'>[]; eventStartsAtMs: number; invitation?: boolean }): Promise<PaperTicket[]>;
   /** 입장 기록이 하나라도 있으면 아무것도 바꾸지 않고 ENTERED다. 다시 불러도 같다. @throws PaperTicketsUnavailable */
   voidUnlessEntered(q: { saleId: string; eventId: string; generation: number }): Promise<'VOIDED' | 'ENTERED'>;
 }

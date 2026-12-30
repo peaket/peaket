@@ -38,6 +38,8 @@ export interface TicketLifecycleRecord {
   readonly orderId: string;
   /** 종이 표는 주인 계정이 없다(ADR-0648) */
   readonly accountId: string | null;
+  /** 초대권이면 참. 분석이 유료 표와 나눠 센다(ADR-0713) */
+  readonly invitation?: boolean;
 }
 
 export interface EntryClosedRecord {
@@ -84,6 +86,7 @@ export class TicketEventOutbox {
         scannedAt: null,
         occurredAt: occurredAtMs,
         eventKey: ticketEventKeyOf(type, t.ticketId),
+        ...(t.invitation ? { admission: 'INVITATION' } : {}),
       }),
     );
   }

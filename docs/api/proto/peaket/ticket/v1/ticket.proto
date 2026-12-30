@@ -120,6 +120,8 @@ message IssueTicketsRequest {
   // 주문의 예매번호(purchase_order.booking_no, 13자리). 결제자의 월렛에만 보인다. 번호가 없는 옛 주문은 비운다.
   // 비었거나 모양이 틀리면 번호 없이 발권한다. 멱등 지문에는 넣지 않는다.
   string booking_no = 10;
+  // 유보석에서 발행한 초대권이다(ADR-0712). paper가 참일 때만 참일 수 있고 아니면 INVALID_ARGUMENT다. 스캐너 목록과 티켓 사건에 '초대'로 남는다.
+  bool invitation = 11;
 }
 
 message VoidTicketsRequest {

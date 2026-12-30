@@ -4,7 +4,7 @@
 import * as grpc from '@grpc/grpc-js';
 import { describe, expect, test } from 'vitest';
 import { GetDailyTicketCounts } from '../src/modules/booking/application/ticket-stats.js';
-import type { TicketStatsReader } from '../src/modules/booking/domain/ticket-stats.js';
+import type { InvitationCount, TicketStatsReader } from '../src/modules/booking/domain/ticket-stats.js';
 import { ticketStatsHandlers } from '../src/modules/booking/inbound/ticket-stats.grpc.js';
 
 const E1 = '0193a5f0-0000-7000-8000-0000000000e1';
@@ -14,6 +14,7 @@ const E3 = '0193a5f0-0000-7000-8000-0000000000e3';
 class FakeReader implements TicketStatsReader {
   soldRows = new Map<string, number>();
   refundedRows = new Map<string, number>();
+  invitationRows = new Map<string, InvitationCount>();
   asked: string[] = [];
 
   async sold(reportDate: string): Promise<ReadonlyMap<string, number>> {
@@ -24,6 +25,10 @@ class FakeReader implements TicketStatsReader {
   async refunded(reportDate: string): Promise<ReadonlyMap<string, number>> {
     this.asked.push(`refunded:${reportDate}`);
     return this.refundedRows;
+  }
+
+  async invitations(): Promise<ReadonlyMap<string, InvitationCount>> {
+    return this.invitationRows;
   }
 }
 
@@ -51,6 +56,19 @@ describe('R-T16 ⑮ 표 수 조회의 purchase 쪽', () => {
       { eventId: E3, soldCount: 0, refundedCount: 2 },
     ]);
     expect(reader.asked).toEqual(['sold:2026-12-01', 'refunded:2026-12-01']);
+  });
+
+  test('RS-T17 ② 초대권은 유료 표와 따로 싣고, 초대권만 나간 회차도 빠뜨리지 않는다', async () => {
+    const { reader, uc } = make();
+    reader.soldRows = new Map([[E1, 3]]);
+    reader.invitationRows = new Map([
+      [E1, { issued: 2, ended: 0 }],
+      [E2, { issued: 0, ended: 1 }],
+    ]);
+    expect(await uc.execute({ reportDate: '2026-12-01' })).toEqual([
+      { eventId: E1, soldCount: 3, refundedCount: 0, invitations: { issued: 2, ended: 0 } },
+      { eventId: E2, soldCount: 0, refundedCount: 0, invitations: { issued: 0, ended: 1 } },
+    ]);
   });
 
   test('R-T16 ⑮ 판매가 없던 날은 빈 목록이다', async () => {

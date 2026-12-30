@@ -136,7 +136,7 @@ const listRoutes = {
   [`/v1/partner/webhooks/${WEBHOOK}/deliveries`]: { items: [{ deliveryId: id(940), webhookId: 'evt_order_confirmed_0001', eventType: 'order.confirmed', status: 'RETRYING', attemptCount: 3, lastHttpStatus: 500, lastError: null, nextAttemptAt: '2026-10-20T02:00:00.000Z', createdAt: '2026-10-20T01:00:00.000Z', finishedAt: null }], nextCursor: null },
 };
 
-/** 파트너 스무 화면(과 상품의 두 탭)이 읽는 답. 표에 없는 경로는 503이고, 그런 읽기가 있으면 openReflowPage가 실패한다 */
+/** 파트너 스물한 화면(과 상품의 두 탭)이 읽는 답. 표에 없는 경로는 503이고, 그런 읽기가 있으면 openReflowPage가 실패한다 */
 export const partnerRoutes = {
   ...listRoutes,
   '/v1/partner/auth/sessions/me': { displayName: '한하늘', emailMasked: 'ha***@example.test', role: 'partner_admin', accountKey: 'W'.repeat(22) },
@@ -154,6 +154,19 @@ export const partnerRoutes = {
     ],
   },
   [`${PRODUCTION_PATH}/sale-eligibility-lists`]: { items: [{ key: 'fanclub', name: 'LUMEN 팬클럽 2026', memberCount: 12_345, lockedAt: '2026-10-13T11:00:00.000Z', destroyDueAt: '2026-10-25T09:00:00.000Z', uploadedAt: '2026-10-10T01:00:00.000Z', version: 1 }] },
+  [`${EVENT_PATH}/reserved-seats`]: {
+    eventId: LIVE_EVENT.eventId,
+    items: [
+      { reservationId: id('d01'), seatId: id('d11'), seatLabel: 'R구역 1열 1번', tierId: 'R', tierName: 'R석', reason: 'PROMOTER', note: '협찬사 자리. 공연 전날까지 답이 없으면 푼다', releaseAt: '2026-10-24T03:00:00.000Z', invited: false, createdAt: '2026-10-08T01:00:00.000Z' },
+      { reservationId: id('d02'), seatId: id('d12'), seatLabel: 'R구역 1열 2번', tierId: 'R', tierName: 'R석', reason: 'GUEST', invited: true, createdAt: '2026-10-08T01:00:00.000Z' },
+    ],
+    tiers: [{ tierId: 'R', tierName: 'R석', totalSeats: 1200, reservedSeats: 900, salePercent: 25, belowGuide: true }, { tierId: 'S', tierName: 'S석', totalSeats: 1200, reservedSeats: 0, salePercent: 100, belowGuide: false }],
+    sections: [{ sectionId: 'R1', name: 'R구역' }],
+    invitationCount: 1,
+    invitationLimit: 240,
+    onlineSaleEndsAt: '2026-10-25T08:00:00.000Z',
+    startsAt: LIVE_EVENT.startsAt,
+  },
   [`${EVENT_PATH}/live-snapshot`]: () => ({ asOf: new Date().toISOString(), nextUpdateAt: new Date(Date.now() + 60_000).toISOString(), sold: 1204, remaining: 1196, projectedSoldOutAt: null, waiting: 9214, queueEntries: 48_000, sections: [{ sectionId: 'R1', remaining: 700 }, { sectionId: 'S1', remaining: 496 }], soldPerMinute: [{ minute: '2026-10-14T11:00:00.000Z', sold: 120 }, { minute: '2026-10-14T11:01:00.000Z', sold: 84 }] }),
   [`${EVENT_PATH}/staff`]: { items: [{ assignmentId: '0190f3a1-7c2e-7a00-8000-000000000501', eventId: LIVE_EVENT.eventId, nickname: '도윤', role: 'gate_lead', status: 'ASSIGNED' }], nextCursor: null },
   [`${EVENT_PATH}/gate-status`]: { devices: [{ deviceId: '0190f3a1-7c2e-7a00-8000-000000000801', name: '동문-04', placement: { gateZone: '동문', mode: 'IN', version: 1 }, ready: true, packageSeq: 3, lastSyncAt: '2026-10-25T08:59:00.000Z', pendingUploads: 0, staffLoggedIn: true }, { deviceId: '0190f3a1-7c2e-7a00-8000-000000000802', name: '예비-01', ready: false, pendingUploads: 0 }], ticketsByZone: { 동문: 1200, 서문: 1088 }, entriesByZone: { 동문: 812 }, rejectsByReason: {}, openFlags: 0, boothCount: 2, overrideCount: 1 },
@@ -173,6 +186,7 @@ export const PARTNER_SHOWS = {
       ['/sale-review', /판매 승인이 끝났습니다/],
       ['/seatmap', '예상 매출'],
       ['/policy', '팬클럽 선예매'],
+      ['/reserved-seats', '일반 판매 25%'],
       ['/live', '1,204석'],
       ['/staff', '동문'],
       ['/settlement', '토스페이먼츠'],

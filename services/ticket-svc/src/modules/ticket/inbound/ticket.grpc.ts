@@ -98,6 +98,7 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
           eventId: text(req.event_id),
           payerAccountId: text(req.payer_account_id),
           ...(paper ? { paper: true } : {}),
+          ...(req.invitation === true ? { invitation: true } : {}),
           seatIds: textsOf(req.seat_ids),
           ...(Array.isArray(req.seat_labels) && req.seat_labels.length > 0 ? { seatLabels: req.seat_labels.map(text) } : {}),
           ...(Array.isArray(req.gate_zones) && req.gate_zones.length > 0 ? { gateZones: req.gate_zones.map(text) } : {}),

@@ -23,6 +23,13 @@
             ]
           },
           {
+            "topic": "audit.data-accessed",
+            "actions": [
+              "DescribeTopic",
+              "WriteData"
+            ]
+          },
+          {
             "topic": "audit.data-erased",
             "actions": [
               "DescribeTopic",

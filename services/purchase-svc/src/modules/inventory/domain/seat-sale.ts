@@ -3,8 +3,8 @@
 import { MAX_SEATS } from './hold.js';
 import type { SeatPlace } from './seat-event.js';
 
-/** seat_sale.status(CHECK 제약과 같다) */
-export const SEAT_SALE_STATUSES = ['PENDING', 'SOLD', 'RETURNED'] as const;
+/** seat_sale.status(CHECK 제약과 같다). RESERVED는 유보석이다(ADR-0710) */
+export const SEAT_SALE_STATUSES = ['PENDING', 'SOLD', 'RETURNED', 'RESERVED'] as const;
 export type SeatSaleStatus = (typeof SEAT_SALE_STATUSES)[number];
 
 /** 주문 하나의 좌석 수 상한. 홀드 요청의 상한과 같다(openapi HoldRequest.seatIds maxItems) */

@@ -23,6 +23,7 @@ GRANT SELECT, INSERT, UPDATE ON "event_sale" TO "purchase_app";
 GRANT SELECT, INSERT ON "fraud_cancellation_request" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "fraud_cancellation_ticket" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "held_event" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "invitation" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "merged_account" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "order_cancellation" TO "purchase_app";
 GRANT SELECT, INSERT ON "order_cancellation_refund_op" TO "purchase_app";
@@ -39,6 +40,8 @@ GRANT SELECT, INSERT, UPDATE ON "purchase_quota" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "sale_control" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "seat_hold" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "seat_rebuild" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "seat_reservation" TO "purchase_app";
+GRANT INSERT ON "seat_reservation_event" TO "purchase_app"; -- 바뀐 기록이라 앱은 넣기만 한다(ADR-0711)
 GRANT SELECT, INSERT, UPDATE, DELETE ON "seat_sale" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "ticket_issue_job" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "ticket_void_job" TO "purchase_app";

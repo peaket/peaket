@@ -2,6 +2,7 @@
 import { PreviewCatalog, type PreviewScreen as Screen } from "@peaket/ds/Preview";
 import { renderLink } from "../../shared/lib/router";
 import { BOX_OFFICE_STATES } from "./BoxOfficePreview";
+import { INVITATION_STATES } from "./InvitationsPreview";
 import { ENROLL_STATES, LOGIN_STATES } from "./LoginPreview";
 import { MANAGE_STATES } from "./ManagePreview";
 import { SCAN_STATES } from "./ScanPreview";
@@ -31,6 +32,7 @@ const SCREENS: Screen[] = [
   { id: "SCR-035", name: "동기화 상태와 이상 표시", path: "/sync", states: SYNC_STATES },
   { id: "SCR-052", name: "현장 관리(현장 책임자)", path: "/manage", states: MANAGE_STATES },
   { id: "SCR-074", name: "매표소(매표 담당·현장 책임자)", path: "/box-office", states: BOX_OFFICE_STATES, note: "ADR-0648. 버튼이 실제로 움직이는 흉내 창구다. 결제는 2초 뒤 확인된다" },
+  { id: "SCR-074", name: "초대권(매표 담당·현장 책임자)", path: "/invitations", states: INVITATION_STATES, note: "ADR-0712. 버튼이 실제로 움직이는 흉내 창구다" },
   { id: "SCR-059", name: "시스템 안내(스캐너 셸)", path: "/error", states: SYSTEM_STATES, note: "없는 주소는 404 상태로 보인다" },
 ];
 

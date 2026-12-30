@@ -33,6 +33,7 @@ interface TicketRow {
   seat_id: string;
   seat_label?: string | null;
   gate_zone: string;
+  invitation?: boolean;
   status: ScannerTicketStatus;
   cancelled_at?: Date | string | null;
 }
@@ -369,7 +370,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
   async package(i: { eventId: string; nowMs: number }): Promise<ScannerPackageSnapshot> {
     return this.database.transaction(
       async (tx) => {
-        const tickets = (await tx.execute(sql`select id, seat_id, seat_label, gate_zone, status from ticket where event_id = ${i.eventId} order by id`)).rows as unknown as TicketRow[];
+        const tickets = (await tx.execute(sql`select id, seat_id, seat_label, gate_zone, invitation, status from ticket where event_id = ${i.eventId} order by id`)).rows as unknown as TicketRow[];
         const seqRows = (await tx.execute(sql`select last_seq from scanner_seq where event_id = ${i.eventId}`)).rows as { last_seq: string | number }[];
         const kindRows = (await tx.execute(sql`select kind, max(seq) as seq from scanner_change where event_id = ${i.eventId} group by kind`)).rows as { kind: string; seq: string | number }[];
         const scans = (
@@ -415,6 +416,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
               ticketId: t.id,
               gateZone: t.gate_zone,
               seatLabel: t.seat_label ?? t.seat_id,
+              ...(t.invitation ? { invitation: true } : {}),
               status: t.status,
               keys: keysByTicket.get(t.id) ?? [],
               ...(scan

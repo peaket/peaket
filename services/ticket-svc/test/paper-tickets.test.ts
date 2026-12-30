@@ -54,6 +54,8 @@ describe('종이 표와 스캐너', () => {
       kind: 'TICKET_ISSUED',
       payload: { v: 1, ticketId: paper!.ticketId, gateZone: '동문', seatLabel: 'R구역 1열 1번', status: 'ISSUED', version: 0, paper: true },
     });
+    const [invitation] = (await service.issue(paperOrder({ invitation: true }))).tickets;
+    expect(issuedScannerChangeOf(invitation!).payload).toMatchObject({ paper: true, invitation: true });
     const [online] = (await service.issue(paperOrder({ paper: false, payerAccountId: randomUUID() }))).tickets;
     expect(issuedScannerChangeOf(online!)).toStrictEqual({ kind: 'TICKET_STATUS', payload: { v: 1, ticketId: online!.ticketId, status: 'ISSUED', version: 0 } });
   });
@@ -92,6 +94,22 @@ describe('종이 표와 스캐너', () => {
     expect(p.paperKeys).toEqual(publicKeys);
     expect(p.tickets.map((t) => t.keys)).toEqual([[]]);
     expect((await new ScannerGate({ store: new MemoryScannerGateStore(), clock }).package(eventId, eventId)).paperKeys).toEqual([]);
+  });
+
+  test('RS-T12 ① 회차 목록은 초대권에만 초대 표시를 싣는다', async () => {
+    const store = new MemoryScannerGateStore(new MemoryDeviceKeyStore());
+    const [eventId, paid, invited] = [randomUUID(), randomUUID(), randomUUID()];
+    for (const ticketId of [paid, invited]) store.seedTicket({ ticketId, eventId, seatId: randomUUID(), gateZone: '동문', status: 'ISSUED', paper: true, ...(ticketId === invited ? { invitation: true } : {}) });
+    const { tickets } = await new ScannerGate({ store, clock }).package(eventId, eventId);
+    expect(Object.fromEntries(tickets.map((t) => [t.ticketId, 'invitation' in t ? t.invitation : 'none']))).toEqual({ [paid]: 'none', [invited]: true });
+  });
+
+  test('RS-T12 ② 초대권은 종이 표로만 발권하고, 같은 번호로 유료 표를 다시 발권하지 못한다', async () => {
+    const service = new TicketService({ store: new MemoryTicketStore(), clock, paperSigner: newPaperKeys().signer });
+    await expect(service.issue(paperOrder({ paper: false, payerAccountId: randomUUID(), invitation: true }))).rejects.toThrow('초대권은 종이 표로만');
+    const order = paperOrder({ invitation: true });
+    expect((await service.issue(order)).tickets[0]).toMatchObject({ paper: true, invitation: true });
+    await expect(service.issue({ ...order, invitation: false })).rejects.toThrow('다른 내용');
   });
 
   test('BX-T7 ⑧ 끊긴 스캐너가 통과시킨 종이 표의 기록을 모르는 키로 되돌리지 않고 입장으로 센다', async () => {

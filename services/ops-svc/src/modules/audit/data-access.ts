@@ -15,7 +15,7 @@ import { appendAuditIn, type AuditChain, type AuditRecord } from './audit.js';
 export const ADMIN_DATA_ACCESS_RECORD_TYPE = 'ADMIN_DATA_ACCESS_RECORDED';
 
 export type AdminDataAccessAction = 'LIST' | 'DOWNLOAD' | 'VIEW_UNMASKED' | 'DATA_EXPORT';
-export type AdminDataAccessTargetKind = 'ATTENDEE_LIST' | 'SHIPPING_LIST' | 'FAN_PROFILE' | 'DATA_REQUEST' | 'FRAUD_CASE' | 'RETENTION_HOLD' | 'AUDIT_RECORDS';
+export type AdminDataAccessTargetKind = 'ATTENDEE_LIST' | 'SHIPPING_LIST' | 'FAN_PROFILE' | 'DATA_REQUEST' | 'FRAUD_CASE' | 'RETENTION_HOLD' | 'AUDIT_RECORDS' | 'INVITATION_LIST';
 
 export interface AdminDataAccessRow {
   readonly id: string;
@@ -135,12 +135,13 @@ function assertDownloadFields(e: DataAccessed): void {
 
 /** 그때 본 것을 다시 찾는 조건. 대상 종류와 행동의 짝이 맞지 않거나 다른 종류의 칸이 섞이면 던진다 */
 function filterOfEvent(e: DataAccessed): Record<string, unknown> {
+  if (e.targetKind === 'INVITATION_LIST') return invitationFilterOf(e);
   return e.targetKind === 'ATTENDEE_LIST' ? attendeeFilterOf(e) : shippingFilterOf(e);
 }
 
 function attendeeFilterOf(e: DataAccessed): Record<string, unknown> {
   if (!nonEmpty(e.eventId)) throw new RangeError('접속기록 사건의 파트너·회차 칸이 비었다');
-  if ([e.orderId, e.itemStatuses, e.productId, e.orderedFrom, e.orderedTo].some((v) => v !== undefined)) throw new RangeError('접속기록 사건의 예매자 명단에 배송지 칸이 있다');
+  if ([e.orderId, e.itemStatuses, e.productId, e.orderedFrom, e.orderedTo].some((v) => v !== undefined)) throw new RangeError('접속기록 사건의 회차 명단에 배송지 칸이 있다');
   if (e.action === 'LIST') {
     if (e.pageLimit === undefined || !Number.isInteger(e.pageLimit) || e.pageLimit < 1) throw new RangeError('접속기록 사건의 보기 limit이 없다');
     if (e.cursor !== undefined && !nonEmpty(e.cursor)) throw new RangeError('접속기록 사건의 커서가 비었다');
@@ -149,6 +150,12 @@ function attendeeFilterOf(e: DataAccessed): Record<string, unknown> {
   if (e.action !== 'DOWNLOAD') throw new RangeError('접속기록 사건의 예매자 명단에 맞지 않는 행동이다');
   if (e.pageLimit !== undefined || e.cursor !== undefined) throw new RangeError('접속기록 사건의 내려받기 모양에 보기 칸이 있다');
   return {};
+}
+
+/** 초대권 목록은 한 회차를 나누지 않고 보기만 한다(ADR-0712) */
+function invitationFilterOf(e: DataAccessed): Record<string, unknown> {
+  if (e.action !== 'LIST') throw new RangeError('접속기록 사건의 초대권 목록에 맞지 않는 행동이다');
+  return attendeeFilterOf(e);
 }
 
 function shippingFilterOf(e: DataAccessed): Record<string, unknown> {

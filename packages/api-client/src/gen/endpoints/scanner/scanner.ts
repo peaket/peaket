@@ -17,6 +17,8 @@ import type {
   CreateScannerDeviceEnrollment201,
   CreateScannerDeviceEnrollmentBody,
   CreateScannerFlagResolutionBody,
+  CreateScannerInvitationTicketReissue200,
+  CreateScannerInvitationTicketReissueBody,
   CreateScannerScan200,
   CreateScannerTokenBody,
   CreateScannerWalkupSaleBody,
@@ -31,6 +33,8 @@ import type {
   GetScannerEventOverridePassesParams,
   ListScannerBoxOfficeSeats200,
   ListScannerEventFlagsParams,
+  ListScannerInvitationTickets200,
+  ListScannerInvitations200,
   ListScannerWalkupSaleTickets200,
   ListScannerWalkupSales200,
   ListScannerWalkupSalesParams,
@@ -42,6 +46,7 @@ import type {
   PutScannerWalkupSaleCancellationBody,
   ScanEvent,
   ScannerChanges,
+  ScannerInvitation,
   ScannerPackage,
   ScannerPlacementInput,
   ScannerShift,
@@ -1715,6 +1720,245 @@ return orvalFetch<putScannerWalkupSaleCancellationResponseSuccess>(getPutScanner
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(putScannerWalkupSaleCancellationBody)
+  }
+);}
+
+
+export type listScannerInvitationsResponse200 = {
+  data: ListScannerInvitations200
+  status: 200
+}
+
+export type listScannerInvitationsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listScannerInvitationsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listScannerInvitationsResponseSuccess = (listScannerInvitationsResponse200) & {
+  headers: Headers;
+};
+export type listScannerInvitationsResponseError = (listScannerInvitationsResponse401 | listScannerInvitationsResponse403) & {
+  headers: Headers;
+};
+
+export const getListScannerInvitationsUrl = () => {
+
+
+
+
+  return `/v1/scanner/invitations`
+}
+
+/**
+ * ADR-0712, docs/features/reserved-seats.md §5.2. 스태프 토큰의 회차만 준다. 이름은 가린 값이다. Cache-Control: no-store
+ * @summary 현장에서 종이 표로 줄 초대권(SCR-074)
+ */
+export const listScannerInvitations = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<listScannerInvitationsResponseSuccess> => {
+
+  return orvalFetch<listScannerInvitationsResponseSuccess>(getListScannerInvitationsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type listScannerInvitationTicketsResponse200 = {
+  data: ListScannerInvitationTickets200
+  status: 200
+}
+
+export type listScannerInvitationTicketsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listScannerInvitationTicketsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listScannerInvitationTicketsResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type listScannerInvitationTicketsResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type listScannerInvitationTicketsResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type listScannerInvitationTicketsResponseSuccess = (listScannerInvitationTicketsResponse200) & {
+  headers: Headers;
+};
+export type listScannerInvitationTicketsResponseError = (listScannerInvitationTicketsResponse401 | listScannerInvitationTicketsResponse403 | listScannerInvitationTicketsResponse404 | listScannerInvitationTicketsResponse409 | listScannerInvitationTicketsResponse503) & {
+  headers: Headers;
+};
+
+export const getListScannerInvitationTicketsUrl = (invitationId: string,) => {
+
+
+
+
+  return `/v1/scanner/invitations/${encodeURIComponent(String(invitationId))}/tickets`
+}
+
+/**
+ * ADR-0712, docs/features/reserved-seats.md §5.2. 가격은 0원이다. Cache-Control: no-store
+ * @summary 초대권의 종이 표에 찍을 값(처음 인쇄를 마치기 전까지)
+ */
+export const listScannerInvitationTickets = async (invitationId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listScannerInvitationTicketsResponseSuccess> => {
+
+  return orvalFetch<listScannerInvitationTicketsResponseSuccess>(getListScannerInvitationTicketsUrl(invitationId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type putScannerInvitationPrintConfirmationResponse200 = {
+  data: ScannerInvitation
+  status: 200
+}
+
+export type putScannerInvitationPrintConfirmationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putScannerInvitationPrintConfirmationResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type putScannerInvitationPrintConfirmationResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putScannerInvitationPrintConfirmationResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type putScannerInvitationPrintConfirmationResponseSuccess = (putScannerInvitationPrintConfirmationResponse200) & {
+  headers: Headers;
+};
+export type putScannerInvitationPrintConfirmationResponseError = (putScannerInvitationPrintConfirmationResponse401 | putScannerInvitationPrintConfirmationResponse403 | putScannerInvitationPrintConfirmationResponse404 | putScannerInvitationPrintConfirmationResponse409) & {
+  headers: Headers;
+};
+
+export const getPutScannerInvitationPrintConfirmationUrl = (invitationId: string,) => {
+
+
+
+
+  return `/v1/scanner/invitations/${encodeURIComponent(String(invitationId))}/print-confirmation`
+}
+
+/**
+ * ADR-0712. 같은 요청을 다시 보내도 처음 시각을 둔다
+ * @summary 초대권 인쇄를 마쳤다고 기록
+ */
+export const putScannerInvitationPrintConfirmation = async (invitationId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<putScannerInvitationPrintConfirmationResponseSuccess> => {
+
+  return orvalFetch<putScannerInvitationPrintConfirmationResponseSuccess>(getPutScannerInvitationPrintConfirmationUrl(invitationId),
+  {
+    ...options,
+    method: 'PUT'
+
+
+  }
+);}
+
+
+export type createScannerInvitationTicketReissueResponse200 = {
+  data: CreateScannerInvitationTicketReissue200
+  status: 200
+}
+
+export type createScannerInvitationTicketReissueResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createScannerInvitationTicketReissueResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createScannerInvitationTicketReissueResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createScannerInvitationTicketReissueResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createScannerInvitationTicketReissueResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createScannerInvitationTicketReissueResponseSuccess = (createScannerInvitationTicketReissueResponse200) & {
+  headers: Headers;
+};
+export type createScannerInvitationTicketReissueResponseError = (createScannerInvitationTicketReissueResponse401 | createScannerInvitationTicketReissueResponse403 | createScannerInvitationTicketReissueResponse404 | createScannerInvitationTicketReissueResponse409 | createScannerInvitationTicketReissueResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateScannerInvitationTicketReissueUrl = (invitationId: string,) => {
+
+
+
+
+  return `/v1/scanner/invitations/${encodeURIComponent(String(invitationId))}/ticket-reissues`
+}
+
+/**
+ * ADR-0712, docs/features/reserved-seats.md §5.2. 입장 기록이 있으면 하지 않는다
+ * @summary 초대권 다시 뽑기(현장 책임자). 앞 표를 무효로 하고 새 표를 만든다
+ */
+export const createScannerInvitationTicketReissue = async (invitationId: string,
+    createScannerInvitationTicketReissueBody: CreateScannerInvitationTicketReissueBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createScannerInvitationTicketReissueResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createScannerInvitationTicketReissueResponseSuccess>(getCreateScannerInvitationTicketReissueUrl(invitationId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createScannerInvitationTicketReissueBody)
   }
 );}
 

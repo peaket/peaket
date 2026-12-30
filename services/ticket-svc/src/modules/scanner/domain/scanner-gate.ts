@@ -38,6 +38,8 @@ export interface ScannerPackageTicket {
   gateZone: string;
   /** 사람이 읽는 좌석 이름. 발권 때 저장한 seat_label을 쓰고, 없으면 seatId로 물러난다 */
   seatLabel: string;
+  /** 초대권이면 참(ADR-0712). 유료 표에는 칸이 없다 */
+  invitation?: boolean;
   status: ScannerTicketStatus;
   /** 그 표의 지금 유효한 기기 키(keyId와 압축 공개키). 등록된 키가 없으면 빈 배열이다 */
   keys: ScannerKeyView[];

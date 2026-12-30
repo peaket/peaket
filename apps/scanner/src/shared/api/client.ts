@@ -40,6 +40,8 @@ export interface ScannerPackageTicket {
   ticketId: string;
   gateZone: string;
   seatLabel: string;
+  /** 초대권이면 참(ADR-0712) */
+  invitation?: boolean;
   status: string;
   keys: { keyId: string; publicKey: string }[];
   scanState?: { lastDirection: 'IN' | 'OUT'; lastAt: string; lastDeviceName?: string; lastGateZone?: string };
@@ -170,6 +172,19 @@ export interface PaperTicket {
   price: number;
   gateZone: string;
   qr: string;
+}
+/** 현장에서 종이 표로 줄 초대권(ADR-0712). 이름은 서버가 가려서 준다 */
+export interface ScannerInvitation {
+  invitationId: string;
+  /** '홍*동' */
+  recipientMasked: string;
+  recipientPhoneLast4?: string;
+  seatLabel: string;
+  tierName: string;
+  /** 표가 만들어져 뽑을 수 있는가 */
+  ready: boolean;
+  /** 처음 인쇄를 마친 시각. 그 뒤에는 현장 책임자만 다시 뽑는다 */
+  printedAt?: string;
 }
 export type WalkupCancelReason = 'MISTAKE' | 'CUSTOMER';
 export type TicketReissueReason = 'LOST' | 'DAMAGED' | 'PRINT_FAILED';
@@ -387,6 +402,22 @@ export class ScannerApi {
     return this.#walkupSale('PUT', saleId, '/cancellation', { reason, paperReturned: true });
   }
 
+  // ---- 초대권(ADR-0712). 매표소 판매를 켜지 않은 회차에서도 준다 ----
+
+  async invitations(): Promise<ScannerInvitation[]> {
+    return (await this.#json<{ items: ScannerInvitation[] }>('GET', '/v1/scanner/invitations')).items;
+  }
+  /** 처음 인쇄를 마쳤다고 확인하기 전까지만 준다 */
+  async invitationTickets(invitationId: string): Promise<PaperTicket[]> {
+    return (await this.#json<{ items: PaperTicket[] }>('GET', `/v1/scanner/invitations/${encodeURIComponent(invitationId)}/tickets`)).items;
+  }
+  confirmInvitationPrint(invitationId: string): Promise<ScannerInvitation> {
+    return this.#json('PUT', `/v1/scanner/invitations/${encodeURIComponent(invitationId)}/print-confirmation`);
+  }
+  /** 옛 표를 무효로 하고 새 표를 받는다. 인쇄를 확인하기 전에 다시 부르면 같은 새 표가 온다 */
+  async reissueInvitation(invitationId: string, reason: TicketReissueReason): Promise<PaperTicket[]> {
+    return (await this.#json<{ items: PaperTicket[] }>('POST', `/v1/scanner/invitations/${encodeURIComponent(invitationId)}/ticket-reissues`, { reason })).items;
+  }
   #walkupSale(method: string, saleId: string, action = '', body?: unknown): Promise<WalkupSale> {
     return this.#json(method, `/v1/scanner/walkup-sales/${encodeURIComponent(saleId)}${action}`, body);
   }

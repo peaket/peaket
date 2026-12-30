@@ -19,14 +19,14 @@
 //   다시 만들기(RB-06)가 비트만 되살린 것이고, 비트가 켜진 동안 다른 쪽은 잡지 못하므로 남의 좌석일 수 없다. 돌려주는 값 {'OK', 푼 수} 또는 {'NOT_READY'}
 import { ENSURE_EPOCH } from './hold-lua.js';
 
-const INT_TEXT = `
+export const INT_TEXT = `
 local function int(x)
   return string.format('%.0f', x)
 end
 `;
 
 /** 바뀐 구역마다 일련번호를 올리고 델타를 보낸다(온라인 홀드 델타와 같은 모양: '1 {세대} {구역} {번호} {시각} {거리}:{상태} …') */
-const PUBLISH = `
+export const PUBLISH = `
 local function publish(secverKey, prefix, epoch, now, order, offsets, state)
   for _, sec in ipairs(order) do
     local version = redis.call('HINCRBY', secverKey, sec, 1)

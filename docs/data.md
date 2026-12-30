@@ -922,12 +922,16 @@ erDiagram
     purchase_order ||--o{ order_item : contains
     purchase_order ||--o{ order_event : "상태 이력(같은 트랜잭션에서 덧붙임, ADR-0113)"
     purchase_order ||--o{ order_idempotency : "멱등키(주문 생성·결제 시도·결제 접수, 멱등 기록 표, 기술 검토 중간-046)"
-    event ||--o{ seat_sale : "부분 UNIQUE(event_id, seat_id), 활성 PENDING·SOLD만"
+    event ||--o{ seat_sale : "부분 UNIQUE(event_id, seat_id), 활성 PENDING·SOLD·RESERVED만"
     event ||--o{ seat_hold : "홀드 원장(릴레이가 비동기 적재, 전체 장애 뒤 다시 만들기의 입력, ADR-0121)"
     event ||--o{ priority_grant : "우선 구매 권리(추천 적용 2026-10-31, ADR-0171)"
     purchase_order ||--o{ seat_sale : reserves
     walkup_sale ||--o{ seat_sale : "매표소 판매(ADR-0648)"
     walkup_sale ||--|{ walkup_sale_item : has
+    event ||--o{ seat_reservation : "유보석(ADR-0710)"
+    seat_reservation ||--o| seat_sale : "유보 중이면 RESERVED 한 줄"
+    seat_reservation ||--o{ invitation : "초대권(ADR-0712). 살아 있는 것은 하나"
+    event ||--o{ seat_reservation_event : "유보·초대권의 바뀐 기록"
     walkup_sale ||--o{ walkup_sale_event : logs
     account ||--o{ purchase_quota : "per event"
     purchase_order ||--o{ payment_attempt : "결제 시도(활성 1건)"
@@ -991,11 +995,57 @@ erDiagram
         uuid event_id PK
         uuid seat_id PK
         uuid order_id PK "기본 키 (event_id, seat_id, order_id)(ADR-0086)"
-        uuid account_id "주문한 계정. 한도를 되돌릴 때 넘겨받은 계정과 대조한다(추천 적용 2026-11-04, BUILD_ORDER PRF-140 ① 리뷰). 매표소 판매(channel WALKUP)만 비운다(0055, ADR-0648)"
-        text status "PENDING|SOLD|RETURNED"
+        uuid account_id "주문한 계정. 한도를 되돌릴 때 넘겨받은 계정과 대조한다(추천 적용 2026-11-04, BUILD_ORDER PRF-140 ① 리뷰). 매표소 판매(channel WALKUP)와 유보석(RESERVED)만 비운다(0055, ADR-0648. 0070, ADR-0710)"
+        text status "PENDING|SOLD|RETURNED|RESERVED. 한 좌석의 활성 줄(RETURNED가 아닌 것)은 하나다(부분 유일 색인 seat_sale_taken_key, 0071. 앞의 seat_sale_active_key를 대신한다). RESERVED는 유보석이고 풀면 줄을 지운다"
         timestamptz reserved_at
         timestamptz pending_until "가상계좌 PENDING 기한(입금 기한 + 10분 [가정]), 쓸기 작업의 안전망(ADR-0086)"
-        text channel "ONLINE|WALKUP. 기본 ONLINE. 온라인은 계정이 꼭 있고 매표소는 없다(seat_sale_channel_account_check, 0055, ADR-0648). 매표소면 order_id는 walkup_sale.id다"
+        text channel "ONLINE|WALKUP|RESERVED. 기본 ONLINE. 온라인은 계정이 꼭 있고 매표소와 유보석은 없다(seat_sale_channel_account_check, 0055, ADR-0648). 매표소면 order_id는 walkup_sale.id, 유보석이면 seat_reservation.id다. RESERVED는 상태와 늘 짝이다(seat_sale_reserved_check, 0070)"
+    }
+    seat_reservation {
+        uuid id PK "유보 한 줄(purchase 0070, ADR-0710, docs/features/reserved-seats.md). seat_sale.order_id와 좌석 저장소의 홀드 번호가 이 값이다"
+        uuid event_id "살아 있는(RELEASED가 아닌) 줄은 회차·좌석마다 하나(부분 유일 색인 seat_reservation_active_key)"
+        uuid seat_id
+        int seat_index "좌석 저장소의 자리 번호와 구역 칸(section_id·section_index·seat_offset). 놓을 때 쓴다"
+        text tier_id "등급. tier_name·seat_label·gate_zone도 유보한 때의 값으로 둔다"
+        text reason "PROMOTER|ON_SITE|GUEST|GROUP|OBSTRUCTED_VIEW|EQUIPMENT|OTHER_OUTLET|OTHER"
+        text note "파트너가 적은 메모(200자). 이름과 연락처를 적지 않게 안내한다"
+        timestamptz release_at "자동으로 풀 시각. 비면 직접 푼다"
+        text status "PLACING(적었지만 아직 확정하지 않음)|HELD|RELEASED"
+        timestamptz unsynced_since "좌석 저장소와 다르면 그때부터의 시각. 실행기가 맞추면 비운다"
+        timestamptz sync_at "실행기가 다음에 맞춰 볼 때"
+        uuid created_by "유보한 관리 계정"
+        timestamptz created_at
+        timestamptz released_at
+        text release_cause "PARTNER|SCHEDULED|BOX_OFFICE|NOT_PLACED(확정하지 못해 되돌림)"
+    }
+    invitation {
+        uuid id PK "초대권 한 장(purchase 0070, ADR-0712). 티켓의 order_id가 이 값이다"
+        uuid event_id
+        uuid reservation_id FK "살아 있는(ISSUING·ISSUED) 초대권은 유보 줄마다 하나(부분 유일 색인 invitation_active_key)"
+        text recipient_name "받는 사람. 회차가 끝나고 1개월 뒤 비운다(POL-023과 같다, §6)"
+        text recipient_phone_last4 "전화번호 뒤 네 자리(선택). 이름과 함께 비운다"
+        text status "ISSUING|ISSUED|RECLAIMED|EVENT_CANCELLED"
+        uuid ticket_id "발권한 종이 표"
+        int issue_generation "발권 세대. 다시 뽑기마다 1 올린다"
+        uuid issued_by "발행한 관리 계정"
+        timestamptz created_at
+        timestamptz issued_at "처음 표가 만들어진 때. 전산망의 하루 발행 수를 이 값으로 센다(색인 invitation_issued_idx)"
+        timestamptz printed_at "현장에서 처음 인쇄를 마친 때. 다시 뽑으면 비운다"
+        timestamptz ended_at
+        timestamptz next_check_at "표를 만들지 못했을 때 실행기가 다시 볼 때"
+        int check_attempts
+        timestamptz personal_data_until "이름과 번호를 지울 때. 회차가 연기되면 다시 센다"
+    }
+    seat_reservation_event {
+        uuid id PK "바뀐 기록. 앱 역할은 더하기만 한다. 이름과 번호를 싣지 않는다"
+        uuid event_id
+        text kind "RESERVED|RELEASED|RESCHEDULED|INVITED|TICKET_ISSUED|PRINTED|REISSUED|RECLAIMED|EVENT_CANCELLED|PERSONAL_DATA_CLEARED"
+        uuid_array reservation_ids
+        uuid invitation_id
+        uuid actor_account_id "서버가 스스로 한 것이면 비움"
+        text device_id
+        text detail "까닭 코드"
+        timestamptz occurred_at
     }
     walkup_window {
         uuid event_id PK "회차. 매표소 판매(purchase 0055, ADR-0648, docs/features/box-office.md §5.1)"
@@ -1865,6 +1915,7 @@ erDiagram
         uuid account_id "보유자. 종이 표면 비운다"
         uuid payer_account_id "결제자(주문에서 복사, 바뀌지 않음). 종이 표면 비운다. 인덱스 ticket_payer_account_idx (payer_account_id, event_id)로 계정 병합 확인이 흡수 계정이 결제한 표를 찾고(첫 칸), 후기 자격이 결제자의 그 회차 표를 찾는다(마이그레이션 0025, §5.1, F-05-11-merge)"
         boolean paper "매표소에서 판 종이 표인가(기본 거짓, 마이그레이션 0045, ADR-0648). ticket_paper_account_check가 참이면 두 계정이 모두 비고 거짓이면 모두 있게 막는다. 월렛·양도·재발급·탈퇴·병합·후기 자격처럼 계정으로 찾는 길에는 나오지 않는다"
+        boolean invitation "유보석에서 0원으로 발행한 초대권인가(기본 거짓, 마이그레이션 0052, ADR-0712). 종이 표만 참일 수 있다(ticket_invitation_check)"
         uuid order_id "발권한 주문(purchase 논리 DB라 외래키 없음). 종이 표면 매표소 판매다. ticket-svc가 발권 때 쓰고 CheckReviewEligibility가 이 칸으로 근거 주문을 찾는다(소유자 결정 2026-11-11, open-items 92번)"
         uuid event_id
         uuid seat_id
@@ -3070,7 +3121,7 @@ erDiagram
         text actor_role "그때의 역할"
         uuid promoter_id "파트너 계정이면 그 파트너(ATTENDEE_LIST는 필수, 추천 적용 2026-11-16, W8-audit2b)"
         text action "LIST|DOWNLOAD|VIEW_UNMASKED|DATA_EXPORT(명단 보기 한 페이지·명단 내려받기·가린 값 열기·법정 자료 추출. LIST는 소유자 결정 2026-11-16 OPEN[43](ADR-0278)으로 더함)"
-        text target_kind "ATTENDEE_LIST|SHIPPING_LIST|FAN_PROFILE|DATA_REQUEST|FRAUD_CASE|RETENTION_HOLD(보전 표시를 보고 걸고 푼 일, ADR-0586)|AUDIT_RECORDS(감사 원장 내보내기, ADR-0679)"
+        text target_kind "ATTENDEE_LIST|SHIPPING_LIST|FAN_PROFILE|DATA_REQUEST|FRAUD_CASE|RETENTION_HOLD(보전 표시를 보고 걸고 푼 일, ADR-0586)|AUDIT_RECORDS(감사 원장 내보내기, ADR-0679)|INVITATION_LIST(초대권 받는 사람 보기, ADR-0712)"
         uuid event_id "명단 재현 조건 ①: 회차(명단일 때)"
         jsonb filter "명단 재현 조건 ②: 거른 조건(상태·구역·등급 등, 파트너 명단 보기는 limit·cursor, 굿즈 배송지 보기는 orderId, 배송 명단은 statuses·productId·from·to). 개인정보 원문은 넣지 않는다"
         timestamptz occurred_at "명단 재현 조건 ③: 시각. 세 조건과 주문 상태 이력으로 그때의 명단을 다시 만든다(계획 §4.5)"
@@ -3813,7 +3864,7 @@ erDiagram
 
 - 들어오는 길: 다른 서비스의 기록은 사건 `audit.data-accessed`로 받는다(core-svc의 파트너 예매자 명단 보기·내려받기와 굿즈 배송지 보기·배송 명단 내려받기, ADR-0531). ops-svc 안에서 생기는 기록(가린 값 열기 등)은 그 트랜잭션에서 같은 함수로 쓴다. `id`는 사건의 `eventKey`라 같은 사건을 다시 받아도 한 행이다. 같은 `id`에 내용이 다른 사건이 오면 쓰지 않고 보류한다(docs/streaming.md §2.6 'ops-svc 소비자').
 - 같은 트랜잭션: 행 넣기와 감사 체인 기록(`audit_chain`, `record_type` `ADMIN_DATA_ACCESS_RECORDED`, `record_id` = 행 ID)을 한 트랜잭션에 쓴다. 체인 기록의 내용(`record_json`의 payload)은 행의 정규화 JSON SHA-256 하나뿐이고, 접속지·커서 원문을 체인에 복사하지 않는다. 체인 검증의 원본 대조가 지금 행으로 해시를 다시 계산해 고친 행을 찾는다(docs/features/control-tower.md §7).
-- 모양: `action`은 `LIST`·`DOWNLOAD`·`VIEW_UNMASKED`·`DATA_EXPORT`, `target_kind`는 `ATTENDEE_LIST`·`SHIPPING_LIST`·`FAN_PROFILE`·`DATA_REQUEST`·`FRAUD_CASE`(ops 0105)·`RETENTION_HOLD`(ops 0111)·`AUDIT_RECORDS`(ops 0140)다. `AUDIT_RECORDS`는 감사 원장을 기간으로 내보낸 일이라 늘 `DOWNLOAD`·`JSON`이고, `filter`에 기간과 거른 조건을, 건수에 기록 수를 적는다(ADR-0679). `RETENTION_HOLD`는 늘 `LIST`이고 `filter.work`에 한 일을 적는다(ADR-0586). `FAN_PROFILE`의 `LIST`는 이름·전화·이메일로 팬을 찾은 일이고, `filter.searchedBy`에 찾은 칸 이름만 적는다(찾은 값은 적지 않는다, ADR-0657). `LIST`는 사유·형식이 NULL이고 `DOWNLOAD`는 둘 다 있다. `ATTENDEE_LIST`는 회차와 파트너가 있다. `SHIPPING_LIST`는 파트너가 있고 회차가 없으며, `VIEW_UNMASKED`(주문 하나의 배송지 보기, 사유 없음, 건수 1)와 `DOWNLOAD`(배송 명단)로 온다(2026-12-24, ADR-0531. 사건을 받는 코드가 본다). `FRAUD_CASE`는 부정 거래 조사 화면의 조회·내려받기와 승인자의 사건 요약 열람이다. `filter`에 한 일 `work`와 사건·묶음·증거·승인 업무 ID를 두고, 막힌 시도는 `denied`(`FORBIDDEN`·`RATE_LIMITED`)를 더한다. 건수는 응답에 든 계정 수(목록은 줄 수)이고, 사유는 IP 원문 열기와 증거 내보내기에만 있다. 계정 ID·IP 원문은 넣지 않는다(ADR-0578). `source_ip`는 `inet`이고 NOT NULL이다. 이 넷과 건수(0 이상)·형식 목록을 CHECK로 강제한다. 색인은 `(occurred_at, id)`(점검 기간 읽기)와 `(admin_account_id, occurred_at)`(같은 계정의 반복 내려받기)이다.
+- 모양: `action`은 `LIST`·`DOWNLOAD`·`VIEW_UNMASKED`·`DATA_EXPORT`, `target_kind`는 `ATTENDEE_LIST`·`SHIPPING_LIST`·`FAN_PROFILE`·`DATA_REQUEST`·`FRAUD_CASE`(ops 0105)·`RETENTION_HOLD`(ops 0111)·`AUDIT_RECORDS`(ops 0140)·`INVITATION_LIST`(ops 0157)다. `INVITATION_LIST`는 파트너 관리자가 초대권 목록에서 받는 사람의 이름을 본 일이라 늘 `LIST`이고 회차와 파트너가 있다(ADR-0712). `AUDIT_RECORDS`는 감사 원장을 기간으로 내보낸 일이라 늘 `DOWNLOAD`·`JSON`이고, `filter`에 기간과 거른 조건을, 건수에 기록 수를 적는다(ADR-0679). `RETENTION_HOLD`는 늘 `LIST`이고 `filter.work`에 한 일을 적는다(ADR-0586). `FAN_PROFILE`의 `LIST`는 이름·전화·이메일로 팬을 찾은 일이고, `filter.searchedBy`에 찾은 칸 이름만 적는다(찾은 값은 적지 않는다, ADR-0657). `LIST`는 사유·형식이 NULL이고 `DOWNLOAD`는 둘 다 있다. `ATTENDEE_LIST`는 회차와 파트너가 있다. `SHIPPING_LIST`는 파트너가 있고 회차가 없으며, `VIEW_UNMASKED`(주문 하나의 배송지 보기, 사유 없음, 건수 1)와 `DOWNLOAD`(배송 명단)로 온다(2026-12-24, ADR-0531. 사건을 받는 코드가 본다). `FRAUD_CASE`는 부정 거래 조사 화면의 조회·내려받기와 승인자의 사건 요약 열람이다. `filter`에 한 일 `work`와 사건·묶음·증거·승인 업무 ID를 두고, 막힌 시도는 `denied`(`FORBIDDEN`·`RATE_LIMITED`)를 더한다. 건수는 응답에 든 계정 수(목록은 줄 수)이고, 사유는 IP 원문 열기와 증거 내보내기에만 있다. 계정 ID·IP 원문은 넣지 않는다(ADR-0578). `source_ip`는 `inet`이고 NOT NULL이다. 이 넷과 건수(0 이상)·형식 목록을 CHECK로 강제한다. 색인은 `(occurred_at, id)`(점검 기간 읽기)와 `(admin_account_id, occurred_at)`(같은 계정의 반복 내려받기)이다.
 - 보존: `retain_until` = `occurred_at` + 2년(UTC 달력, 2월 29일이면 3월 1일. 730일로 세지 않는다)이다.
 - 파기(ops 0056, 추천 적용 2026-12-03, W8-audit2b 계획 §6): 하루 한 번 CronJob `access-log-purge`(`deploy/jobs/access-log-purge.yaml`)가 `retain_until`이 지금보다 앞선 행(같으면 남긴다)을 `retain_until`·`id` 순으로 1,000행씩 잠그고, 한 트랜잭션에서 ① 감사 체인에 `ADMIN_DATA_ACCESS_PURGED`(`record_id` = 행 ID, payload는 행 해시·배치 ID·파기 시각·보존 끝뿐)를 남기고 ② `admin_data_access_purge`에 행 ID·행 해시를 넣고 ③ 행을 지운다. 체인 검증의 원본 대조는 행이 없으면 이 파기 기록의 같은 행 해시로 맞추고, 파기 기록 없이 사라진 행은 변조로 본다. 지우는 권한은 전용 역할 `ops_audit_purge`(로그인 역할 `ops_audit_purge_login`이 트랜잭션마다 바꿔 쓴다)만 갖고, `ops_app`은 이 표를 넣고 읽기만 한다(고치기·지우기 없음). 첫 배포는 대상 수만 세는 드라이런이고, 실행마다 `admin_data_access_purge_run`에 남는다.
 - 점검이 읽는 면: FR-064 매일 이상 탐지와 월 정기 점검은 기간 [시작, 끝)의 행을 `occurred_at`·`id` 순으로 읽는다(빈틈 없는 대상 기간, docs/security/internal-management-plan.md §4.1).
@@ -4315,7 +4366,7 @@ erDiagram
 | 알림 발송 워커(core, 추천 적용 2026-10-30, docs/features/notify.md §4) | 낱건: `WHERE status IN ('PENDING','RETRYING') AND next_attempt_at <= now() AND (lease_until IS NULL OR lease_until < now()) ORDER BY next_attempt_at LIMIT 50 FOR UPDATE SKIP LOCKED`(ADR-0109). 대량 발송: 같은 꼴로 `notification_broadcast_chunk`의 `slot_at`을 `LIMIT 1`, 조각 범위의 신청은 `WHERE event_id = $1 AND kind = $2 AND status = 'ACTIVE' AND id > $sent_upto AND id < $id_to ORDER BY id LIMIT 100`(읽기 전용 복제본), 그 계정들의 구독은 `push_subscription WHERE account_id = ANY($1)` | 새로 `notification_job (next_attempt_at) WHERE status IN ('PENDING','RETRYING')`, `notification_broadcast_chunk (slot_at) WHERE status IN ('PENDING','RUNNING')`, `notification_subscription (event_id, kind, id)`, `push_subscription (account_id)`. `webhook_delivery`의 부분 인덱스는 정본(§2) | `LockRows → Limit → Index Scan`(끝난 행은 인덱스에 없다), 신청 범위는 `Limit → Index Scan`(범위 조건) | 한 번에 고른 행 수, 잠금 대기, 조각 하나의 처리 시간(N-T6) |
 | 주문 만료 안전망(purchase) | 10분 [가정]마다 `WHERE id >= $1 AND id < $2 AND status IN ('CREATED','AUTHENTICATED') ORDER BY id LIMIT 500`($1·$2는 '만든 지 1일~90분 [가정]'을 UUIDv7 경계로 바꾼 값). 고른 주문마다 `OrderExpiry.check`를 부른다. 하루가 넘은 열린 주문은 읽지 않고 경고와 지표로 남긴다(추천 적용 2026-11-09, BUILD_ORDER PRF-172) | 새 인덱스 없음(정본 기본 키). 이 훑기를 위해 쓰기가 많은 `purchase_order`에 인덱스를 더하지 않는다 | `Limit → Index Scan using purchase_order_pkey`, 상태는 Filter | `Rows Removed by Filter`, 한 번에 끝낸 수(ADR-0107), `purchase_order_open_stale` |
 | 결제 시도 READY 만료(purchase) | 10분 [가정]마다 `payment_attempt WHERE id >= $1 AND id < $2 AND status = 'READY' ORDER BY id LIMIT 500`인 행을 `EXPIRED`로 바꾼다($1·$2는 '만든 지 1일~40분 [가정]'을 UUIDv7 경계로 바꾼 값, 조건부 UPDATE, 결제 시도 행만). 바뀐 시도의 주문마다 `OrderExpiry.check`를 부른다(추천 적용 2026-11-09, BUILD_ORDER PRF-172) | 새 인덱스 없음(기본 키). `payment_attempt.id`가 UUIDv7이어야 범위가 맞는다(결제 시도를 만드는 PRF-191이 그렇게 넣는다) | `Limit → Index Scan using payment_attempt_pkey`, 상태는 Filter | `Rows Removed by Filter`, 한 번에 바꾼 수 |
-| 회차 판매 상태 판정(purchase, 추천 적용 2026-11-09, BUILD_ORDER PRF-144) | 회차마다 1초 [가정]: 행 읽기 `event_sale WHERE event_id = $1`. 결제 중 `seat_sale s JOIN purchase_order o ON o.id = s.order_id JOIN order_item i ON i.order_id = s.order_id AND i.seat_id = s.seat_id WHERE s.event_id = $1 AND s.status = 'PENDING' AND o.status = 'RESERVED' AND s.reserved_at > $2 GROUP BY i.tier`. 가용·홀드·결제 중이 모두 0인 틱만 활성 행 수 `seat_sale WHERE event_id = $1 AND status IN ('PENDING','SOLD')`. 평균은 1분 [가정]에 한 번 `seat_sale WHERE event_id = $1 AND status = 'SOLD'`의 좌석 수·주문 수 | 새로 `seat_sale_pending_idx ON seat_sale (event_id, reserved_at) WHERE status = 'PENDING'`(마이그레이션 0012. `reserved_at`까지 두어 승인 기한 조건을 인덱스로 거르고 입금 대기·결과 모름으로 오래 남은 PENDING을 틱마다 읽지 않는다, 추천 적용 2026-11-09, BUILD_ORDER PRF-144, 코드 리뷰). 활성 행 수와 평균은 `seat_sale_active_key`, 행 읽기는 `event_sale` 기본 키. `seat_sale`의 `status` UPDATE는 이미 활성 유일 부분 인덱스 때문에 HOT 갱신(인덱스를 고치지 않는 갱신)이 아니라 이 인덱스로 HOT을 더 잃지 않는다 | 결제 중은 `Nested Loop`의 바깥이 `Index Scan using seat_sale_pending_idx`(`Index Cond`에 `reserved_at`), 활성 행 수는 `Aggregate → Index Only Scan using seat_sale_active_key` | 틱 안에 끝나는 실행 시간, 인덱스 크기 추이 |
+| 회차 판매 상태 판정(purchase, 추천 적용 2026-11-09, BUILD_ORDER PRF-144) | 회차마다 1초 [가정]: 행 읽기 `event_sale WHERE event_id = $1`. 결제 중 `seat_sale s JOIN purchase_order o ON o.id = s.order_id JOIN order_item i ON i.order_id = s.order_id AND i.seat_id = s.seat_id WHERE s.event_id = $1 AND s.status = 'PENDING' AND o.status = 'RESERVED' AND s.reserved_at > $2 GROUP BY i.tier`. 가용·홀드·결제 중이 모두 0인 틱만 활성 행 수 `seat_sale WHERE event_id = $1 AND status IN ('PENDING','SOLD')`. 평균은 1분 [가정]에 한 번 `seat_sale WHERE event_id = $1 AND status = 'SOLD'`의 좌석 수·주문 수 | 새로 `seat_sale_pending_idx ON seat_sale (event_id, reserved_at) WHERE status = 'PENDING'`(마이그레이션 0012. `reserved_at`까지 두어 승인 기한 조건을 인덱스로 거르고 입금 대기·결과 모름으로 오래 남은 PENDING을 틱마다 읽지 않는다, 추천 적용 2026-11-09, BUILD_ORDER PRF-144, 코드 리뷰). 활성 행 수와 평균은 `seat_sale_taken_key`(2026-12-31, purchase 0071. 앞의 이름은 `seat_sale_active_key`), 행 읽기는 `event_sale` 기본 키. `seat_sale`의 `status` UPDATE는 이미 활성 유일 부분 인덱스 때문에 HOT 갱신(인덱스를 고치지 않는 갱신)이 아니라 이 인덱스로 HOT을 더 잃지 않는다 | 결제 중은 `Nested Loop`의 바깥이 `Index Scan using seat_sale_pending_idx`(`Index Cond`에 `reserved_at`), 활성 행 수는 `Aggregate → Index Only Scan using seat_sale_active_key` | 틱 안에 끝나는 실행 시간, 인덱스 크기 추이 |
 | 만료 고리의 열린 주문 찾기(purchase) | 구매 세션 종료: `purchase_order WHERE purchase_session_id = $1 AND status IN ('CREATED','AUTHENTICATED')`. 홀드 만료: 고리 한 번에 `purchase_order WHERE hold_id = ANY($1) AND status IN ('CREATED','AUTHENTICATED')` 한 문장(추천 적용 2026-11-09, BUILD_ORDER PRF-172) | 새로 `purchase_order_session_idx ON purchase_order (purchase_session_id)`(마이그레이션 0011). 홀드 쪽은 `purchase_order_hold_key`. 주문 표에 인덱스를 두지 않는 원칙의 예외다. 구매 세션으로 주문을 찾을 길이 달리 없다. 조건 없는 인덱스로 둔 까닭: `status`를 조건에 넣은 부분 인덱스는 주문의 상태를 바꾸는 UPDATE를 모두 HOT 갱신에서 빼므로(결제 완료까지 전이 약 5번, 2026-11-09 코드 리뷰) 쓰기 비용이 더 크다. `purchase_session_id`는 바뀌지 않아 주문을 넣을 때 항목이 하나 늘 뿐이다 | 둘 다 `Index Scan` | 실행 시간, 인덱스 크기 추이 |
 | 탈퇴 참여자의 계정 주문 찾기(purchase, 추천 적용 2026-11-18, BAT-010 계획, ADR-0284) | 호출마다 한 문장 `purchase_order WHERE account_id = $1 AND status IN ('CREATED','AUTHENTICATED','ACCEPTED','RESERVED','UNKNOWN','AWAITING_DEPOSIT') ORDER BY id`(문장 시간 한도 min(400ms [가정], 남은 시간)) | 새로 `purchase_order_account_idx ON purchase_order (account_id, id)`. 주문 표에 인덱스를 두지 않는 원칙의 0011 다음 예외다. 계정으로 주문을 찾을 길이 달리 없고, 같은 인덱스를 '내 주문' 목록(`GET /v1/orders`, 계정·최근 순 커서)도 쓸 수 있다. 0011과 같은 까닭으로 조건을 두지 않는다(`account_id`·`id`는 바뀌지 않아 HOT 갱신을 막지 않고, 주문을 넣을 때 항목이 하나 는다) | `Index Scan`(한 계정의 주문은 많아야 수백 건) | 실행 시간, 인덱스 크기 추이, 판매 확정 쓰기 지연(S-T8 측정 때 함께 본다) |
 | 계정 병합 확인의 원장 좌석 홀드 찾기(purchase, 추천 적용 2026-12-05, F-05-11-merge-purchase, I-T31) | identity가 부를 때마다(기한 1초 [가정]) `select account_id, event_id, max(expires_at) from seat_hold where account_id = any($1::uuid[]) and held_at > $2 and status = 'HELD' and kind = 'FAN' group by account_id, event_id order by account_id, event_id`($1은 두 계정, $2는 지금 − 2시간 [가정], `services/purchase-svc/src/modules/booking/adapters/db/drizzle-account-merge-reads.ts`). 만료·연장 여유는 SQL에 두지 않고 도메인 `mergeBlocksOf`가 맡는다. 읽기마다 읽기 전용 트랜잭션 하나·문장 시간 한도 400ms [가정] | 새로 `seat_hold_account_held_idx ON seat_hold (account_id, held_at)`(마이그레이션 0049, 부모에 걸어 있는 파티션마다 만들고 새 파티션은 붙일 때 만들어진다). 아래 '인덱스를 아낀다'의 예외다: 좌석 Redis에는 계정 색인이 없어 계정으로 홀드를 찾을 길이 달리 없다. 쓰는 쪽은 홀드 Lua가 아니라 비동기 원장 적재 소비자이고 홀드 하나에 인덱스 항목이 둘(넣기, 끝 사건의 상태 갱신) 는다(`status`가 부분 유일 인덱스 조건에 있어 갱신은 이미 HOT이 아니다) | `GroupAggregate → Sort → Append`, 파티션마다 `Index Scan using seat_hold_pYYYYMM_account_id_held_at_idx`(`Index Cond: account_id = ANY AND held_at > …`, `Filter: status·kind`, `Index Searches: 2`). 회차 조건이 없어 파티션 가지치기는 없다. `EXPLAIN (ANALYZE, BUFFERS)`(로컬 PostgreSQL 18 합성 데이터(원장 20만 행·파티션 넷·계정 2만, 주문 20만 행, 2026-12-05, F-05-11-merge-purchase): 실행 0.21ms, 버퍼 12)과 `EXPLAIN (GENERIC_PLAN)`(바인드 변수 그대로, 같은 인덱스의 `Bitmap Index Scan → Bitmap Heap Scan`) 모두 이 인덱스를 탄다. 행이 없는 미래 달 파티션은 `Seq Scan`(빈 표)이다 | 실행 시간, 원장 파티션 수, 원장 적재 지연(인덱스 쓰기 비용은 K1·K7 측정 창에서 본다) |

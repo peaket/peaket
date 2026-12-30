@@ -17,13 +17,13 @@ export const dataAccessedSourceIpMax = 45;
 
 export const DataAccessed = zod.object({
   "eventKey": zod.uuid().describe('중복 제거 키이자 ops admin_data_access.id. 명단·배송지 보기와 배송 명단 내려받기는 새 UUIDv7, 예매자 명단 내려받기는 그 내보내기 ID(core attendee_export.id)'),
-  "sourceService": zod.string().describe('기록을 낸 서비스 이름(지금은 core-svc)'),
+  "sourceService": zod.string().describe('기록을 낸 서비스 이름(core-svc, 초대권 목록은 purchase-svc)'),
   "actorAccountId": zod.uuid().describe('접근한 관리 계정(파트너 계정 포함). 표시 이름은 싣지 않는다'),
   "actorRole": zod.string().describe('그때의 역할(예 partner_admin)'),
   "action": zod.enum(['LIST', 'DOWNLOAD', 'VIEW_UNMASKED']).describe('LIST는 명단 보기 한 페이지, DOWNLOAD는 명단 내려받기 한 번, VIEW_UNMASKED는 가리지 않은 값을 한 건 열기(2026-12-24, ADR-0531)'),
-  "targetKind": zod.enum(['ATTENDEE_LIST', 'SHIPPING_LIST']).describe('접근한 개인정보의 종류. ATTENDEE_LIST는 파트너 예매자 명단(LIST·DOWNLOAD), SHIPPING_LIST는 파트너 굿즈 배송지(VIEW_UNMASKED·DOWNLOAD, 2026-12-24, ADR-0531)'),
+  "targetKind": zod.enum(['ATTENDEE_LIST', 'SHIPPING_LIST', 'INVITATION_LIST']).describe('접근한 개인정보의 종류. ATTENDEE_LIST는 파트너 예매자 명단(LIST·DOWNLOAD), SHIPPING_LIST는 파트너 굿즈 배송지(VIEW_UNMASKED·DOWNLOAD, 2026-12-24, ADR-0531), INVITATION_LIST는 파트너 초대권 목록(LIST, 2026-12-31, ADR-0712)'),
   "promoterId": zod.uuid().optional().describe('명단의 파트너'),
-  "eventId": zod.uuid().optional().describe('예매자 명단의 회차(명단 재현 조건 ①). 굿즈 배송지에는 회차가 없다'),
+  "eventId": zod.uuid().optional().describe('예매자 명단과 초대권 목록의 회차(명단 재현 조건 ①). 굿즈 배송지에는 회차가 없다'),
   "pageLimit": zod.int().min(1).optional().describe('명단 보기 요청의 limit(명단 재현 조건 ②)'),
   "cursor": zod.string().optional().describe('명단 보기 요청이 받은 cursor 원문. 받은 커서가 있을 때만 싣는다(명단 재현 조건 ②)'),
   "reason": zod.string().min(1).optional().describe('내려받기 사유(먼저 적어야 내려받는다)'),

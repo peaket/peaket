@@ -154,7 +154,7 @@ spec:
           name: ticket-svc
           namespace: ticket
           port: 8080
-    # 매표소 판매(ADR-0648)는 purchase-svc가 받는다
+    # 매표소 판매(ADR-0648)와 초대권(ADR-0712)은 purchase-svc가 받는다
     - matches:
         - path:
             type: PathPrefix
@@ -162,6 +162,9 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/scanner/walkup-sales
+        - path:
+            type: PathPrefix
+            value: /v1/scanner/invitations
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:

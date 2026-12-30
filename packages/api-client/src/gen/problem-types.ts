@@ -278,6 +278,10 @@ export type ProblemType =
   | 'investigation-source-expired'
   | 'investigator-required'
   | 'invitation-invalid'
+  | 'invitation-limit-exceeded'
+  | 'invitation-not-allowed'
+  | 'invitation-not-reclaimable'
+  | 'invitation-state-conflict'
   | 'invitation-step-invalid'
   | 'invitation-step-out-of-order'
   | 'judgement-not-allowed'
@@ -501,6 +505,10 @@ export type ProblemType =
   | 'reoffer-not-allowed'
   | 'report-limited'
   | 'research-export-not-ready'
+  | 'reserved-seat-invited'
+  | 'reserved-seat-schedule-invalid'
+  | 'reserved-seat-state-conflict'
+  | 'reserved-seats-closed'
   | 'restriction-too-long'
   | 'retention-ended'
   | 'retention-hold-access-log-unavailable'
@@ -579,6 +587,7 @@ export type ProblemType =
   | 'scanner-placement-in-use'
   | 'scanner-placement-reentry-not-allowed'
   | 'seat-already-held'
+  | 'seat-not-reservable'
   | 'seat-recently-released'
   | 'seat-store-unavailable'
   | 'seatmap-geometry-locked'
@@ -944,6 +953,10 @@ export const PROBLEM_TYPES = {
   'investigation-source-expired': { status: 410, title: "조사 원천 보존 기간이 끝났습니다" },
   'investigator-required': { status: 403, title: "부정 거래 조사관만 할 수 있습니다" },
   'invitation-invalid': { status: 410, title: "초대가 만료되었습니다" },
+  'invitation-limit-exceeded': { status: 422, title: "이 회차에 발행할 수 있는 초대권 수를 넘었습니다" },
+  'invitation-not-allowed': { status: 409, title: "초대권으로 쓸 수 없는 좌석입니다" },
+  'invitation-not-reclaimable': { status: 409, title: "거둘 수 없는 초대권입니다" },
+  'invitation-state-conflict': { status: 409, title: "지금 상태에서는 표를 뽑을 수 없습니다" },
   'invitation-step-invalid': { status: 410, title: "처음부터 다시 진행해 주세요" },
   'invitation-step-out-of-order': { status: 409, title: "앞 단계를 먼저 마쳐 주세요" },
   'judgement-not-allowed': { status: 409, title: "지금은 판정할 수 없습니다" },
@@ -1167,6 +1180,10 @@ export const PROBLEM_TYPES = {
   'reoffer-not-allowed': { status: 409, title: "받은 티켓은 다시 양도할 수 없습니다. 결제자에게 돌려주세요" },
   'report-limited': { status: 429, title: "오늘은 더 신고할 수 없습니다" },
   'research-export-not-ready': { status: 409, title: "연구용 내보내기를 아직 만드는 중입니다" },
+  'reserved-seat-invited': { status: 409, title: "초대권이 나간 좌석입니다" },
+  'reserved-seat-schedule-invalid': { status: 422, title: "자동으로 풀 시각이 올바르지 않습니다" },
+  'reserved-seat-state-conflict': { status: 409, title: "이미 풀렸거나 이 회차의 유보석이 아닙니다" },
+  'reserved-seats-closed': { status: 409, title: "이 회차는 좌석을 유보할 수 없습니다" },
   'restriction-too-long': { status: 422, title: "이용 제한은 1년을 넘길 수 없습니다" },
   'retention-ended': { status: 410, title: "보관 기간이 끝났습니다" },
   'retention-hold-access-log-unavailable': { status: 503, title: "접속기록을 남기지 못해 보전 표시를 다루지 못했습니다" },
@@ -1245,6 +1262,7 @@ export const PROBLEM_TYPES = {
   'scanner-placement-in-use': { status: 409, title: "이 회차에 로그인한 적이 있는 기기라 배치를 뺄 수 없습니다" },
   'scanner-placement-reentry-not-allowed': { status: 422, title: "재입장을 허용하지 않는 회차에는 퇴장 모드를 배치할 수 없습니다" },
   'seat-already-held': { status: 409, title: "좌석이 이미 선택되었습니다" },
+  'seat-not-reservable': { status: 409, title: "유보할 수 없는 좌석이 있습니다" },
   'seat-recently-released': { status: 409, title: "방금 놓은 좌석은 잠시 뒤에 다시 고를 수 있습니다" },
   'seat-store-unavailable': { status: 503, title: "좌석 정보를 잠시 쓸 수 없습니다" },
   'seatmap-geometry-locked': { status: 409, title: "판매가 시작되어 좌석 배치는 바꿀 수 없습니다" },

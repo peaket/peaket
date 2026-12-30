@@ -4,9 +4,10 @@
 // - 환급 표 수: 그날 order_cancellation.status_changed_at이 든 status=REFUNDED 행 수(한 행이 표 하나).
 // - 매표소 표(ADR-0648): 온라인 주문이 없으므로 판 시각(walkup_sale.sold_at)과 취소 시각(canceled_at, 환불이 끝난 것만)으로 따로 센다.
 //   금액은 결제사와 맞춘 원장에서 오므로 여기서 빠지면 금액과 장수가 어긋난 채 나간다(docs/features/box-office.md §6.3).
-// 두 쿼리 모두 KST 하루 [00:00, 다음 날 00:00)을 UTC Date 두 값으로 넘긴다.
+// - 초대권(ADR-0713): 첫 표를 만든 시각(issued_at)과 끝난 시각(ended_at)으로 센다. 표를 만들기 전에 끝나는 일은 없다. 다시 뽑아도 한 장이다.
+// 모든 쿼리는 KST 하루 [00:00, 다음 날 00:00)을 UTC Date 두 값으로 넘긴다.
 import type { Database } from '@peaket/platform';
-import { kstDayRange } from '../../domain/ticket-stats.js';
+import { type InvitationCount, kstDayRange } from '../../domain/ticket-stats.js';
 
 interface Row {
   event_id: string;
@@ -64,5 +65,19 @@ export class DrizzleTicketStats {
       [from, to],
     );
     return new Map(r.rows.map((row) => [row.event_id, count(row)]));
+  }
+
+  async invitations(reportDate: string): Promise<ReadonlyMap<string, InvitationCount>> {
+    const { from, to } = kstDayRange(reportDate);
+    const r = await this.o.database.pool.query<{ event_id: string; issued: string; ended: string }>(
+      `select event_id::text as event_id,
+              count(*) filter (where issued_at >= $1 and issued_at < $2) as issued,
+              count(*) filter (where ended_at >= $1 and ended_at < $2) as ended
+         from invitation
+        where (issued_at >= $1 and issued_at < $2) or (ended_at >= $1 and ended_at < $2)
+        group by event_id`,
+      [from, to],
+    );
+    return new Map(r.rows.map(({ event_id, issued, ended }) => [event_id, { issued: count({ event_id, n: issued }), ended: count({ event_id, n: ended }) }]));
   }
 }

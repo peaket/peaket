@@ -46,6 +46,7 @@ describe('R-T16 ② buildDailyReport 본문 10개 항목', () => {
         refundedAmount: 286_000,
         // 5 관람자 수 = 표 수 − 환급 표 수
         audienceCount: 7,
+        freeAudienceCount: 0,
         // 6 관람 가능 연령
         ageRating: '만 7세 이상',
         // 7 출연진·제작진·기획사·제작사
@@ -63,6 +64,14 @@ describe('R-T16 ② buildDailyReport 본문 10개 항목', () => {
         notice: '공연 시작 뒤 입장이 제한됩니다.',
       },
     });
+  });
+
+  test('RS-T17 ③ 초대권은 관람자 수에 들고 무료 관람자 수로 따로 나오며, 금액과 원장 대조 해시는 그대로다', () => {
+    const paid = totals(EVENT_A, { ticketCount: 12, refundedTicketCount: 2 });
+    const report = buildDailyReport(DAY, { ...paid, invitations: { issued: 5, ended: 1 } }, facts(EVENT_A));
+    expect([report.items.audienceCount, report.items.freeAudienceCount]).toEqual([14, 4]);
+    expect(report.ledgerHash).toBe(independentLedgerHash(DAY, EVENT_A, paid));
+    expect(report.ledger).not.toHaveProperty('invitations');
   });
 
   test('R-T16 ② 관람자 수는 표 수에서 환급 표 수를 뺀 값이다(환급이 없으면 표 수 그대로)', () => {

@@ -332,3 +332,11 @@ test('BX-T7 ⑩ 목록의 종이 표 공개키를 상태에 옮긴다. 이 칸�
   assert.deepEqual(m().packageStateOf(packageOf({ tickets: [], paperKeys }), IN_PLACEMENT).paperKeys, paperKeys);
   assert.deepEqual(m().packageStateOf(pkg(), IN_PLACEMENT).paperKeys, []);
 });
+
+test('RS-T12 ④ 초대권은 목록으로 받든 변경분으로 받든 초대 표시가 남고, 유료 표에는 없다', () => {
+  const listed = m().packageStateOf(packageOf({ tickets: [{ ticketId: T, gateZone: '동문', seatLabel: 'R구역 1열 1번', invitation: true, status: 'ISSUED', keys: [] }] }), IN_PLACEMENT);
+  const both = m().applyChangePage(listed, pageOf([issuedChange(41, { invitation: true })]), DEVICE);
+  assert.deepEqual([both.tickets.get(T)!.invitation, both.tickets.get(SOLD)!.invitation], [true, true]);
+  const paid = m().applyChangePage(m().packageStateOf(pkg(), IN_PLACEMENT), pageOf([issuedChange(41)]), DEVICE);
+  assert.equal('invitation' in paid.tickets.get(SOLD)!, false);
+});

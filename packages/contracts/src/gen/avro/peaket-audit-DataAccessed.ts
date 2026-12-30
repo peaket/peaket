@@ -15,7 +15,7 @@ export const auditDataAccessed: Readonly<Record<string, unknown>> = {
     },
     {
       "name": "sourceService",
-      "doc": "기록을 낸 서비스 이름(지금은 core-svc)",
+      "doc": "기록을 낸 서비스 이름(core-svc, 초대권 목록은 purchase-svc)",
       "type": "string"
     },
     {
@@ -48,7 +48,7 @@ export const auditDataAccessed: Readonly<Record<string, unknown>> = {
     },
     {
       "name": "targetKind",
-      "doc": "접근한 개인정보의 종류. ATTENDEE_LIST는 파트너 예매자 명단(LIST·DOWNLOAD), SHIPPING_LIST는 파트너 굿즈 배송지(VIEW_UNMASKED·DOWNLOAD, 2026-12-24, ADR-0531)",
+      "doc": "접근한 개인정보의 종류. ATTENDEE_LIST는 파트너 예매자 명단(LIST·DOWNLOAD), SHIPPING_LIST는 파트너 굿즈 배송지(VIEW_UNMASKED·DOWNLOAD, 2026-12-24, ADR-0531), INVITATION_LIST는 파트너 초대권 목록(LIST, 2026-12-31, ADR-0712)",
       "type": {
         "type": "enum",
         "name": "DataAccessedTargetKind",
@@ -56,7 +56,8 @@ export const auditDataAccessed: Readonly<Record<string, unknown>> = {
         "symbols": [
           "UNRECOGNIZED",
           "ATTENDEE_LIST",
-          "SHIPPING_LIST"
+          "SHIPPING_LIST",
+          "INVITATION_LIST"
         ]
       }
     },
@@ -75,14 +76,15 @@ export const auditDataAccessed: Readonly<Record<string, unknown>> = {
         {
           "targetKind": [
             "ATTENDEE_LIST",
-            "SHIPPING_LIST"
+            "SHIPPING_LIST",
+            "INVITATION_LIST"
           ]
         }
       ]
     },
     {
       "name": "eventId",
-      "doc": "예매자 명단의 회차(명단 재현 조건 ①). 굿즈 배송지에는 회차가 없다",
+      "doc": "예매자 명단과 초대권 목록의 회차(명단 재현 조건 ①). 굿즈 배송지에는 회차가 없다",
       "type": [
         "null",
         {
@@ -94,7 +96,8 @@ export const auditDataAccessed: Readonly<Record<string, unknown>> = {
       "x-present-when": [
         {
           "targetKind": [
-            "ATTENDEE_LIST"
+            "ATTENDEE_LIST",
+            "INVITATION_LIST"
           ]
         }
       ]

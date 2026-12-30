@@ -7,6 +7,8 @@ export interface StoredTicket {
   ticketId: string;
   gateZone: string;
   seatLabel: string;
+  /** 초대권이면 참(ADR-0712). 유료 표에는 칸이 없다 */
+  invitation?: true;
   status: string;
   statusVersion: number;
   keys: { keyId: string; publicKey?: string }[];
@@ -72,6 +74,7 @@ export function packageStateOf(pkg: ScannerPackageResponse, placement: Placement
       ticketId: t.ticketId,
       gateZone: t.gateZone,
       seatLabel: t.seatLabel,
+      ...(t.invitation ? { invitation: true } : {}),
       status: t.status,
       statusVersion: 0,
       keys: t.keys.map((k) => ({ keyId: k.keyId, ...(k.publicKey !== undefined ? { publicKey: k.publicKey } : {}) })),
@@ -179,7 +182,7 @@ export function applyChangePage(state: PackageState, page: ScannerChangesRespons
         const known = tickets.get(ticketId);
         if (known && version <= known.statusVersion) break;
         tickets = new Map(tickets);
-        tickets.set(ticketId, { ticketId, gateZone, seatLabel, status, statusVersion: version, keys: [] });
+        tickets.set(ticketId, { ticketId, gateZone, seatLabel, ...(payload.invitation === true ? { invitation: true } : {}), status, statusVersion: version, keys: [] });
         break;
       }
       case 'TICKET_STATUS': {

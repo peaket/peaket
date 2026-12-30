@@ -83,6 +83,17 @@ describe('R-T16 ⑰ 실제 원장 어댑터', () => {
     expect(clients.calls).toEqual(['payment:2026-12-01', 'purchase:2026-12-01']);
   });
 
+  test('RS-T17 ⑤ 초대권은 발행한 수와 거둔 수를 따로 싣고 유료 장수와 금액에는 더하지 않는다. 초대권만 있는 회차도 나온다', async () => {
+    const clients = new FakeClients();
+    clients.paymentState = { reconciled: true, events: [paymentEvent(E1, 1, 10_000)] };
+    clients.purchaseState = { events: [{ ...ticketEvent(E1, 1), invitation_issued_count: 3, invitation_ended_count: 1 }, { ...ticketEvent(E2, 0), invitation_issued_count: 2 }] };
+    const day = await ledgerOf(clients).day('2026-12-01');
+    expect(day.status === 'RECONCILED' && day.events.map((e) => [e.eventId, e.ticketCount, e.approvedAmount, e.invitations])).toEqual([
+      [E1, 1, 10_000, { issued: 3, ended: 1 }],
+      [E2, 0, 0, { issued: 2, ended: 0 }],
+    ]);
+  });
+
   test('R-T16 ⑰ payment가 PENDING이면 purchase를 부르지 않고 PENDING이다', async () => {
     const clients = new FakeClients();
     clients.paymentState = { reconciled: false, events: [] };

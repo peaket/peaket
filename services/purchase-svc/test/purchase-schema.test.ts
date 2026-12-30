@@ -32,6 +32,7 @@ import { chargedClosedOrderCase, mergedAccount, orderCancellation, orderCompensa
 import { walkupSale, walkupSaleEvent, walkupSaleItem, walkupWindow } from '../src/modules/box-office/adapters/db/schema.js';
 import { SAGA_STEPS } from '../src/modules/booking/domain/saga.js';
 import { eventSale, purchaseQuota, seatHold, seatRebuild, seatSale, withdrawnBuyer } from '../src/modules/inventory/adapters/db/schema.js';
+import { invitation, seatReservation, seatReservationEvent } from '../src/modules/reserved-seats/adapters/db/schema.js';
 import { priorityGrant } from '../src/modules/priority/adapters/db/schema.js';
 import { compensation, eventCancellationRequest, eventRefundAttempt, eventRefundItem, fraudCancellationRequest, fraudCancellationTicket, orderCancellationRefundOp } from '../src/modules/refund/adapters/db/schema.js';
 import { saleControl } from '../src/modules/sale-control/adapters/db/schema.js';
@@ -256,8 +257,8 @@ describe('표 정의(schema.ts)', () => {
     for (const s of [sale, quota, hold]) expect(s.columns.filter((c) => c.primary), s.name).toEqual([]);
   });
 
-  test('활성 판매 유일 부분 인덱스: seat_sale_active_key는 (event_id, seat_id) WHERE status IN (PENDING, SOLD)이고 0011까지 seat_sale의 인덱스는 이것 하나다 [ASVS v5.0.0-2.3.4]', () => {
-    expect(sale.indexes.find((i) => i.name === 'seat_sale_active_key')).toEqual({ name: 'seat_sale_active_key', unique: true, columns: ['event_id', 'seat_id'], where: canon("status IN ('PENDING','SOLD')") });
+  test('쓰이는 좌석의 유일 부분 인덱스: seat_sale_taken_key는 (event_id, seat_id) WHERE status IN (PENDING, SOLD, RESERVED)이고(0071이 유보석을 더해 넓혔다, ADR-0710), 0011까지는 PENDING·SOLD만 보는 seat_sale_active_key 하나였다 [ASVS v5.0.0-2.3.4]', () => {
+    expect(sale.indexes.find((i) => i.name === 'seat_sale_taken_key')).toEqual({ name: 'seat_sale_taken_key', unique: true, columns: ['event_id', 'seat_id'], where: canon("status IN ('PENDING','SOLD','RESERVED')") });
     expect(indexesAt('0011', 'seat_sale')).toEqual(['seat_sale_active_key']);
   });
 
@@ -270,7 +271,7 @@ describe('표 정의(schema.ts)', () => {
   });
 
   test('인덱스는 활성 유일 둘과 0012의 결제 중 셈 인덱스, 0049의 원장 계정 인덱스뿐이다: 주문 ID만으로 찾는 인덱스 같은 것을 더 두지 않는다(쓰기가 많은 표는 인덱스를 아낀다. 원장의 hold_id·seat_rebuild에도 두지 않는다) (ADR0122) [ASVS v5.0.0-2.3.4]', () => {
-    expect(sale.indexes.map((i) => i.name)).toEqual(['seat_sale_active_key', PENDING_INDEX]);
+    expect(sale.indexes.map((i) => i.name)).toEqual(['seat_sale_taken_key', PENDING_INDEX]);
     expect(quota.indexes).toEqual([]);
     expect(hold.indexes.map((i) => i.name)).toEqual(['seat_hold_active_key', 'seat_hold_account_held_idx']);
     expect(rebuild.indexes).toEqual([]);
@@ -283,9 +284,10 @@ describe('표 정의(schema.ts)', () => {
 
   test('check 제약의 이름과 식이 정본과 같다: 상태·종류 목록, 한도(used >= 0, limit_count >= 0, used <= limit_count), 판 번호(gen >= 1) [ASVS v5.0.0-2.3.2]', () => {
     expect(sale.checks).toEqual([
-      { name: 'seat_sale_status_check', expr: canon("status IN ('PENDING','SOLD','RETURNED')") },
-      // 0055(ADR-0648): 온라인 판매는 계정이 꼭 있고, 매표소 판매는 계정이 없다
-      { name: 'seat_sale_channel_account_check', expr: canon("(channel = 'ONLINE' and account_id is not null) or (channel = 'WALKUP' and account_id is null)") },
+      { name: 'seat_sale_status_check', expr: canon("status IN ('PENDING','SOLD','RETURNED','RESERVED')") },
+      // 0055·0070(ADR-0648·0710): 온라인 판매는 계정이 꼭 있고, 매표소 판매와 유보석은 계정이 없다
+      { name: 'seat_sale_channel_account_check', expr: canon("(channel = 'ONLINE' and account_id is not null) or (channel in ('WALKUP', 'RESERVED') and account_id is null)") },
+      { name: 'seat_sale_reserved_check', expr: canon("(channel = 'RESERVED') = (status = 'RESERVED')") },
     ]);
     expect(quota.checks).toEqual([{ name: 'purchase_quota_used_within_limit', expr: canon('used >= 0 AND limit_count >= 0 AND used <= limit_count') }]);
     expect(hold.checks).toEqual([
@@ -299,7 +301,7 @@ describe('표 정의(schema.ts)', () => {
 
   test('seat_sale의 status check는 도메인 상수 SEAT_SALE_STATUSES와 같은 목록이다 [ASVS v5.0.0-2.3.2]', () => {
     expect(literalsOf(sale.checks[0]!.expr)).toEqual([...SEAT_SALE_STATUSES]);
-    expect(literalsOf(sale.indexes[0]!.where!)).toEqual(['PENDING', 'SOLD']);
+    expect(literalsOf(sale.indexes[0]!.where!)).toEqual(['PENDING', 'SOLD', 'RESERVED']);
   });
 });
 
@@ -401,10 +403,10 @@ describe('마이그레이션 SQL 파일(0000_purchase_seat_tables.sql)', () => {
   test('schema.ts의 인덱스가 같은 이름·같은 표·같은 열·같은 WHERE 조건으로 SQL에 있다(유일 인덱스는 UNIQUE로, 0012의 seat_sale_pending_idx는 일반 인덱스로) [ASVS v5.0.0-2.3.4]', () => {
     for (const s of SHAPES) {
       for (const i of s.indexes) {
-        const stmt = seatStatements.find((x) => x.includes(`INDEX "${i.name}"`) || x.includes(`INDEX IF NOT EXISTS "${i.name}"`));
+        const stmt = allStatements.find((x) => /^CREATE /.test(x) && (x.includes(`INDEX "${i.name}"`) || x.includes(`IF NOT EXISTS "${i.name}"`)));
         expect(stmt, `인덱스 ${i.name}`).toBeDefined();
-        // 0049는 다시 돌려도 되게 IF NOT EXISTS를 쓴다(F-05-11-merge-purchase). 이름·표·열·조건 비교에는 영향이 없어 떼고 견준다
-        const c = canon(stmt!).replace(/^create (unique )?index if not exists /, 'create $1index ');
+        // 0049와 0071은 다시 돌려도 되게 IF NOT EXISTS를, 0071은 판매를 막지 않게 CONCURRENTLY를 쓴다(F-05-11-merge-purchase). 이름·표·열·조건 비교에는 영향이 없어 떼고 견준다
+        const c = canon(stmt!).replace(/^create (unique )?index (concurrently )?if not exists /, 'create $1index ');
         expect(c.startsWith(`create ${i.unique ? 'unique ' : ''}index ${i.name} on ${s.name} using btree(${i.columns.join(',')})`), `${i.name}: ${c}`).toBe(true);
         if (i.where === undefined) expect(c, `${i.name}는 부분 인덱스가 아니다: ${c}`).not.toMatch(/ where /);
         else expect(c.replace(/;$/, '').endsWith(`where ${i.where}`), `${i.name} WHERE: ${c}`).toBe(true);
@@ -695,13 +697,15 @@ describe('마이그레이션 기록(migrations/meta)', () => {
 
   /** 매표소 판매 표 넷(purchase 0055, ADR-0648, docs/data.md walkup_window·walkup_sale·walkup_sale_item·walkup_sale_event) */
   const walkupShapes = [walkupWindow, walkupSale, walkupSaleItem, walkupSaleEvent].map(shapeOf);
+  /** 유보석·초대권 표 셋(0070, ADR-0710·0712) */
+  const reservedShapes = [seatReservation, invitation, seatReservationEvent].map(shapeOf);
 
   // 마지막 스냅샷은 기록의 마지막 마이그레이션 것이다(수를 고정하지 않는다, W9-fix2 시험 이의 4)
   test('마지막 스냅샷(기록의 마지막, 지금 0030_snapshot.json)의 표·열·열 기본 키·check 이름이 schema.ts(좌석 표 넷, 회차 판매 상태 표, 주문 표 아홉, 회차 취소·환불 시도 표 셋, 우선 구매 권리 표 하나, 판매 정지 사본 표, 부정 예매 운영자 취소 표 둘, 환급 미룸 표 하나, 배상금 표 하나)와 같다(표 정의만 고치고 마이그레이션을 안 만든 어긋남을 막는다)', () => {
     expect(snapshotFiles.at(-1)).toBe(`${String(journal.entries.at(-1)!.idx).padStart(4, '0')}_snapshot.json`);
     expect(Number(snapshotFiles.at(-1)!.slice(0, 4))).toBeGreaterThanOrEqual(30);
     const snap = snapshotOf(snapshotFiles.at(-1)!);
-    const all = [...SHAPES, eventSaleShape, ...ORDER_SHAPES, ...EVENT_REFUND_SHAPES, priorityShape, saleControlShape, ...fraudShapes, holdShape(), compensationShape, orderCompensationShape, mergedAccountShape, chargedClosedOrderCaseShape, refundOpShape, withdrawnBuyerShape, ...walkupShapes];
+    const all = [...SHAPES, eventSaleShape, ...ORDER_SHAPES, ...EVENT_REFUND_SHAPES, priorityShape, saleControlShape, ...fraudShapes, holdShape(), compensationShape, orderCompensationShape, mergedAccountShape, chargedClosedOrderCaseShape, refundOpShape, withdrawnBuyerShape, ...walkupShapes, ...reservedShapes];
     expect(Object.keys(snap.tables).sort()).toEqual(all.map((s) => `public.${s.name}`).sort());
     for (const s of all) {
       const t = snap.tables[`public.${s.name}`]!;

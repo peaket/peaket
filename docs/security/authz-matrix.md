@@ -97,6 +97,7 @@ ASVS(웹 보안 기준을 만드는 비영리 단체 OWASP가 만든 웹 앱 보
 | 배정 상태 | 서버가 요청마다 `scanner_session`·`scanner_device` 상태를 본다(캐시 5초 [가정]). 해제·만료 뒤의 요청은 거절한다 | ADR-0051 결정 4, I-T24 |
 | 책임자 작업 | 기기 배치·예외 통과·이상 표시 처리·부스 재발급 허용·확인 스캔은 `gate_lead` 토큰만 | POL-031, I-T25 |
 | 매표소 판매(ADR-0648) | 팔기(잡기·결제 시작)는 `box_office`만, 매표소 열기·닫기와 다시 뽑기는 `gate_lead`만 한다. 판 표의 취소는 `box_office`가 본인이 판 지 10분 [가정] 안의 실수만, 그 뒤는 `gate_lead`가 한다. `gate_staff`와 대리 승인 세션은 매표 경로 모두 403이다. `box_office`는 검표·목록 경로가 모두 403이다. 판매의 회차 = 토큰의 회차이고, 다른 담당자의 판매는 없는 판매와 같은 404다. 매표소 켜기는 `partner_admin`만이고 회차 판매자 = 세션의 테넌트다 | docs/features/box-office.md §8.1 |
+| 유보석·초대권(ADR-0710~0712) | 유보석과 비율 보기는 `partner_admin`·`partner_member`, 유보·풀기·시각 바꾸기와 초대권 보기·발행·거두기는 `partner_admin`만이다. 회차 판매자 = 세션의 테넌트이고 남의 회차와 없는 회차는 같은 404다. 현장의 초대권 목록·표·인쇄 확인은 `gate_lead`·`box_office`, 다시 뽑기는 `gate_lead`만이다. 회차는 세션에서 읽고, 이름은 가려서 준다. `gate_staff`는 모두 403이다 | docs/features/reserved-seats.md §8 |
 | 종이 표 접수(ADR-0691) | 표 찾기, 연기 환불, 배상 접수는 `cs_agent`·`cs_lead`만 한다. 배상 계좌는 `cs_lead`만, 비밀번호·TOTP·패스키로 다시 인증하고(act `APPROVAL`) 넣는다. 그 배상을 접수한 계정이면 403 `approval-self-not-allowed`다. `viewer`·`operator`·`commander`는 모두 403이다. purchase-svc의 내부 경로는 ops-svc만 부른다 | docs/features/box-office.md §6.5 |
 | 초대 만들기·명단·해제·재발송 | 배정의 회차 판매자(core-svc 판매 설정의 `promoterId`) = 요청 세션의 테넌트. 없는 회차·판매 승인 전·다른 파트너 회차는 같은 404다. `partner_admin`·`partner_member`가 할 수 있고, 테넌트는 경로·본문이 아니라 `GetAdminAuthz`가 준 세션 값만 쓴다 | FR-046, ADR-0353, AZ-T2·AZ-T3 |
 

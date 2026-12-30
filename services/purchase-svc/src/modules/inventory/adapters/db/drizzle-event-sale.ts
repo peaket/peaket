@@ -92,7 +92,7 @@ export class DrizzleEventSale implements EventSaleStore {
   }
 
   async activeSaleCount(eventId: string): Promise<number> {
-    const r = await this.o.database.db.execute(sql`select count(*)::int as n from seat_sale where event_id = ${eventId}::uuid and status in ('PENDING', 'SOLD')`);
+    const r = await this.o.database.db.execute(sql`select count(*)::int as n from seat_sale where event_id = ${eventId}::uuid and status in ('PENDING', 'SOLD', 'RESERVED')`);
     return (r.rows[0] as { n: number }).n;
   }
 

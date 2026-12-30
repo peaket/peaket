@@ -1,69 +1,22 @@
 // 매표소 HTTP 경로의 권한과 응답(ADR-0648, docs/security/asvs/box-office.md V2·V8·V14·V15, docs/security/authz-matrix.md §3.4). 기기 증명과 역할 가드는 진짜를 지난다.
 import 'reflect-metadata';
-import { createHash, generateKeyPairSync, type KeyObject, randomUUID, sign } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
-import { type AdminAuthz, type AdminAuthzPort, athOf, createService, MemoryDpopReplayStore, type ScannerDeviceLookup, type ScannerDeviceRecord, type ScannerSessionAnswer, type ScannerSessionCheck } from '@peaket/platform';
+import { createService, MemoryDpopReplayStore } from '@peaket/platform';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryPurchaseSessions } from '../src/modules/inventory/index.js';
 import { boxOfficeWorld, ENTRY_OPENS_AT, EVENT, LEAD, OTHER_SELLER, PROMOTER, seatId, SELLER } from './box-office-world.js';
+import { Admins, Devices, scannerCaller, Sessions, type Staff } from './scanner-http.js';
 
-const HOST = 'scanner-api.peaket.example';
-const TOKEN = 'staff-token';
-const SESSION = '0194f065-0000-7000-8000-0000000000a9';
 const OFFICE = `/v1/scanner/box-offices/${EVENT}`;
 const SALES = '/v1/scanner/walkup-sales';
 const PARTNER = `/v1/partner/events/${EVENT}/box-office`;
 
-type Role = 'gate_lead' | 'gate_staff' | 'box_office';
-interface Staff {
-  accountId: string;
-  role: Role;
-}
 const lead: Staff = { accountId: LEAD.accountId, role: 'gate_lead' };
 const seller: Staff = { accountId: SELLER.accountId, role: 'box_office' };
 const otherSeller: Staff = { accountId: OTHER_SELLER.accountId, role: 'box_office' };
 const scanner: Staff = { accountId: '0194f065-0000-7000-8000-00000000e001', role: 'gate_staff' };
-
-/** 스태프 세션 확인의 대역: 지금 로그인한 사람의 역할과 회차를 준다 */
-class Sessions implements ScannerSessionCheck {
-  staff: Staff = lead;
-  eventId = EVENT;
-  valid = true;
-  async check(): Promise<ScannerSessionAnswer> {
-    return { valid: this.valid, role: this.staff.role, eventId: this.eventId, assignmentId: SESSION, accountId: this.staff.accountId, validFromMs: 1, validUntilMs: Number.MAX_SAFE_INTEGER, proxy: false };
-  }
-}
-class Devices implements ScannerDeviceLookup {
-  record: ScannerDeviceRecord = { deviceId: 'device-1', status: 'ACTIVE', promoterId: PROMOTER, credentialType: 'DEVICE_KEY' };
-  async byThumbprint(): Promise<ScannerDeviceRecord | null> {
-    return this.record;
-  }
-}
-class Admins implements AdminAuthzPort {
-  answer: AdminAuthz = { valid: true, role: 'partner_admin', tenantId: PROMOTER };
-  async getAdminAuthz(): Promise<AdminAuthz> {
-    return this.answer;
-  }
-}
-
-interface DeviceKey {
-  readonly privateKey: KeyObject;
-  readonly jwk: object;
-  readonly jkt: string;
-}
-/** 기기 키 한 쌍과 그 지문(RFC 7638) */
-function deviceKey(): DeviceKey {
-  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  const { crv, kty, x, y } = publicKey.export({ format: 'jwk' });
-  return { privateKey, jwk: { crv, kty, x, y }, jkt: createHash('sha256').update(JSON.stringify({ crv, kty, x, y })).digest('base64url') };
-}
-/** 요청 하나의 기기 증명(RFC 9449) */
-function dpopProof(key: DeviceKey, claims: object): string {
-  const part = (v: object): string => Buffer.from(JSON.stringify(v)).toString('base64url');
-  const signed = `${part({ typ: 'dpop+jwt', alg: 'ES256', jwk: key.jwk })}.${part(claims)}`;
-  return `${signed}.${sign('sha256', Buffer.from(signed), { key: key.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
-}
 
 async function stage() {
   const world = boxOfficeWorld();
@@ -81,33 +34,7 @@ async function stage() {
     adminAuthz: admins,
     scanner: { devices, sessions, replay: new MemoryDpopReplayStore(world.clock) },
   });
-  const device = deviceKey();
-
-  async function call(staff: Staff, method: 'GET' | 'PUT' | 'POST' | 'DELETE', url: string, body?: object, headers: Record<string, string> = {}) {
-    // 세션 판정은 5초 캐시라 사람마다 세션을 나눈다
-    sessions.staff = staff;
-    const path = url.split('?')[0] ?? url;
-    const proof = dpopProof(device, { jti: randomUUID(), htm: method, htu: `https://${HOST}${path}`, iat: Math.floor(world.clock.now() / 1000), ath: athOf(TOKEN) });
-    const r = await svc.http.inject({
-      method,
-      url,
-      headers: {
-        dpop: proof,
-        authorization: `DPoP ${TOKEN}`,
-        'x-user-id': staff.accountId,
-        'x-session-id': `${SESSION.slice(0, -4)}${staff.accountId.slice(-4)}`,
-        'x-user-aud': 'scanner',
-        'x-user-jkt': device.jkt,
-        'x-user-ath': athOf(TOKEN),
-        'x-forwarded-proto': 'https',
-        'x-forwarded-host': HOST,
-        ...(body ? { 'content-type': 'application/json' } : {}),
-        ...headers,
-      },
-      ...(body ? { payload: JSON.stringify(body) } : {}),
-    });
-    return { status: r.statusCode, body: r.payload ? (JSON.parse(r.payload) as Record<string, unknown>) : {}, headers: r.headers };
-  }
+  const call = scannerCaller({ svc, sessions, clock: world.clock });
   const partner = async (method: 'GET' | 'PUT', body?: object, session = 'p1', path = '') => {
     const r = await svc.http.inject({
       method,

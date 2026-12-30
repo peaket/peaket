@@ -1,4 +1,4 @@
-// 화면 목록(/preview) 등록 파일 B: 다음 파트너 담당 화면(SCR-024·025·026·027·037·044·059). 상태 목록은 shared/config/states/의 상수를 그대로 쓴다.
+// 화면 목록(/preview) 등록 파일 B: 다음 파트너 담당 화면(SCR-024·025·026·027·037·044·059·075). 상태 목록은 shared/config/states/의 상수를 그대로 쓴다.
 import type { PreviewScreen } from '@peaket/ds/Preview';
 import { PRIMARY_PRODUCTION_ID } from '@/entities/production';
 import { routes } from '@/shared/config/routes';
@@ -25,5 +25,6 @@ export const screensB: readonly PreviewScreen[] = [
   },
   { id: 'SCR-037', name: '현장 스태프·현장 운영', path: routes.eventTab(EVT, 'staff'), states: STAFF_STATES, note: '상태가 하위 탭(스태프·현장 운영·매표소)도 고른다' },
   { id: 'SCR-044', name: '회차 취소·연기 요청', path: routes.eventTab(EVT, 'cancellation'), states: CANCELLATION_STATES },
+  { id: 'SCR-075', name: '유보석·초대권', path: routes.eventTab(EVT, 'reserved-seats'), states: ['기본'], note: '보드 없이 만든 화면. 창과 버튼은 실제 공연에서만 나온다' },
   { id: 'SCR-059', name: '시스템 안내(파트너)', path: '/system-notice-preview', states: NOTICE_STATES, note: '일부러 없는 주소 — 404 화면에서 ?state=로 고른다' },
 ];

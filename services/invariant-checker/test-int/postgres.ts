@@ -65,6 +65,7 @@ export const SCHEMA: Record<'purchase' | 'payment' | 'ticket', string> = {
     CREATE TABLE seat_sale (event_id uuid, seat_id uuid, order_id uuid, status text NOT NULL, reserved_at timestamptz, pending_until timestamptz, PRIMARY KEY (event_id, seat_id, order_id));
     CREATE TABLE walkup_sale (id uuid PRIMARY KEY, event_id uuid NOT NULL, seller_account_id uuid NOT NULL, status text NOT NULL, amount int NOT NULL, refund_amount int, refund_status text);
     CREATE TABLE walkup_sale_item (sale_id uuid, seat_id uuid, unit_price int, ticket_id uuid, PRIMARY KEY (sale_id, seat_id));
+    CREATE TABLE invitation (id uuid PRIMARY KEY, reservation_id uuid NOT NULL, recipient_name text, status text NOT NULL, ticket_id uuid);
     CREATE TABLE purchase_quota (account_id uuid, event_id uuid, used int NOT NULL, limit_count int NOT NULL, PRIMARY KEY (account_id, event_id));
     CREATE TABLE event_sale (event_id uuid PRIMARY KEY, status text NOT NULL DEFAULT 'ON_SALE', version bigint NOT NULL DEFAULT 1, sellable_seats int NOT NULL);
     CREATE TABLE ticket_issue_job (order_id uuid PRIMARY KEY, event_id uuid NOT NULL, attempts int NOT NULL DEFAULT 0, next_attempt_at timestamptz, issue_due_at timestamptz NOT NULL, last_error text, created_at timestamptz NOT NULL);
@@ -89,7 +90,7 @@ export const SCHEMA: Record<'purchase' | 'payment' | 'ticket', string> = {
 };
 
 export const TABLES: Record<'purchase' | 'payment' | 'ticket', string[]> = {
-  purchase: ['purchase_order', 'order_event', 'order_item', 'order_cancellation', 'seat_sale', 'purchase_quota', 'event_sale', 'ticket_issue_job', 'walkup_sale', 'walkup_sale_item'],
+  purchase: ['purchase_order', 'order_event', 'order_item', 'order_cancellation', 'seat_sale', 'purchase_quota', 'event_sale', 'ticket_issue_job', 'walkup_sale', 'walkup_sale_item', 'invitation'],
   payment: ['payment', 'payment_event', 'payment_cancel', 'settlement_statement', 'statement_source', 'payout', 'partner_receivable', 'receivable_movement', 'reconciliation_run'],
   ticket: ['ticket'],
 };

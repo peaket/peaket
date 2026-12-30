@@ -44,6 +44,8 @@ export const ticket = pgTable(
     payerAccountId: uuid('payer_account_id'),
     /** 매표소에서 판 종이 표인가(0045, ADR-0648). 참이면 두 계정이 모두 비고, 거짓이면 모두 있다 */
     paper: boolean('paper').notNull().default(false),
+    /** 유보석에서 0원으로 발행한 초대권인가(0052, ADR-0712). 종이 표만 참일 수 있다 */
+    invitation: boolean('invitation').notNull().default(false),
     orderId: uuid('order_id').notNull(),
     eventId: uuid('event_id').notNull(),
     seatId: uuid('seat_id').notNull(),
@@ -84,6 +86,7 @@ export const ticket = pgTable(
       'ticket_paper_account_check',
       sql`(${t.paper} AND ${t.accountId} IS NULL AND ${t.payerAccountId} IS NULL) OR (NOT ${t.paper} AND ${t.accountId} IS NOT NULL AND ${t.payerAccountId} IS NOT NULL)`,
     ),
+    check('ticket_invitation_check', sql`NOT ${t.invitation} OR ${t.paper}`),
   ],
 );
 

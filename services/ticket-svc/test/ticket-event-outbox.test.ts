@@ -141,6 +141,14 @@ describe('F-04-23 발권과 무효를 분석이 셀 수 있게 알린다(ADR-067
     expect(s.events()).toEqual([]);
   });
 
+  test('RS-T17 ④ 초대권의 발권과 무효에는 초대 표시가 있고, 유료 표에는 없다', () => {
+    const outbox = new TicketEventOutbox({ codec });
+    const admissionOf = (type: 'ISSUED' | 'VOIDED', invitation: boolean) =>
+      decodeProduced(outbox.lifecycle(type, [{ ticketId: ticketId(1), eventId: EVENT, orderId: ORDER, accountId: null, invitation }], AT)[0]!.payload, 'peaket.trade.TicketEvent').value.admission;
+    expect([admissionOf('ISSUED', true), admissionOf('VOIDED', true)]).toEqual(['INVITATION', 'INVITATION']);
+    expect(admissionOf('ISSUED', false)).toBeNull();
+  });
+
   test('F-04-23 무효 ③ 발권과 무효의 사건 키는 다르고, 같은 표의 같은 사건은 늘 같다', () => {
     const outbox = new TicketEventOutbox({ codec });
     const one = { ticketId: ticketId(1), eventId: EVENT, orderId: ORDER, accountId: null };

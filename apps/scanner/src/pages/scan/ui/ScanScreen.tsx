@@ -173,7 +173,7 @@ function verdictViewOf({ outcome: o, mode }: LiveVerdict): VerdictView {
   if (o.result === "RETRY") return { tone: "check", verdict: "다시 찍어 주세요", icon: "refresh" };
   const verify = mode === "VERIFY";
   const seat = { seat: o.seatLabel, verify };
-  if (o.result === "PASS") return { ...seat, tone: verify ? "verify" : "pass", verdict: "통과" };
+  if (o.result === "PASS") return { ...seat, tone: verify ? "verify" : "pass", verdict: o.invitation ? "통과 · 초대" : "통과" };
   if (o.result === "CHECK") return { ...seat, tone: "check", verdict: "확인 필요", reason: messageOf(o), note: "현장 책임자 확인 전에는 들여보내지 마세요" };
   return { ...seat, tone: "reject", verdict: "거부", reason: messageOf(o) };
 }

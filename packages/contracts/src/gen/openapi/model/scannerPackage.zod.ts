@@ -20,6 +20,7 @@ export const ScannerPackage = zod.object({
   "ticketId": zod.string().optional(),
   "gateZone": zod.string().optional(),
   "seatLabel": zod.string().optional(),
+  "invitation": zod.boolean().optional().describe('초대권이면 참(ADR-0712). 유료 표에는 칸이 없다'),
   "status": zod.enum(['ISSUED', 'ACTIVE', 'TRANSFER_PENDING', 'CANCEL_REQUESTED', 'REFUNDED', 'FLAGGED', 'VOIDED']).optional().describe('VOIDED는 가상계좌 입금 오류로 무효(ADR-0062)'),
   "keys": zod.array(zod.object({
   "keyId": zod.string().optional().describe('base64url 8바이트'),

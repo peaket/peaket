@@ -56,6 +56,7 @@ resource "aws_iam_policy" "purchase_svc_outbox_relay_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:WriteData"]
         Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/audit.data-accessed",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/audit.data-erased",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.orders",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.seats",

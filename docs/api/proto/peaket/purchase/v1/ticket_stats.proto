@@ -20,6 +20,10 @@ message DailyTicketCount {
   int64 sold_count = 2;
   // 그날 order_cancellation이 REFUNDED로 바뀐 행 수(한 행이 표 하나).
   int64 refunded_count = 3;
+  // 그날 만든 초대권 수(ADR-0713). sold_count에는 들지 않는다.
+  int64 invitation_issued_count = 4;
+  // 그날 거뒀거나 회차 취소로 끝난 초대권 수. 표를 만들기 전에 끝난 것은 세지 않는다.
+  int64 invitation_ended_count = 5;
 }
 
 message GetDailyTicketCountsResponse {

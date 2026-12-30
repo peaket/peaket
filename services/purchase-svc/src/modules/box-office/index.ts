@@ -1,7 +1,7 @@
 // 매표소 모듈의 공개 면(ADR-0648, docs/features/box-office.md). 다른 모듈·시작 파일은 이 파일로만 들어온다.
 export { BoxOfficeModule, type BoxOfficeModuleDeps, type BoxOfficeParts, createBoxOffice } from './box-office.module.js';
 export { BoxOffice } from './application/box-office.js';
-export { type CustomerRefund, WalkupSales } from './application/walkup-sales.js';
+export { type CustomerRefund, type PaperTicketPrint, WalkupSales } from './application/walkup-sales.js';
 export { WalkupSaleRunner } from './application/walkup-sale-runner.js';
 export { SettleWalkupSale } from './application/settle-walkup-sale.js';
 export { DrizzleWalkupSaleStore, walkupSalePresence } from './adapters/db/drizzle-walkup-sale-store.js';
@@ -23,6 +23,7 @@ export { LayoutBoxOfficeCatalog } from './adapters/layout-box-office-catalog.js'
 export * from './domain/walkup-sale.js';
 export * from './domain/paper-claim.js';
 export * from './domain/seller-tally.js';
+export { printView as paperTicketPrintView } from './inbound/views.js';
 export { walkupStaffHandlers, walkupStaffServiceDefinition } from './inbound/walkup-staff.grpc.js';
 export { BoxOfficeProblem, type BoxOfficeProblemType } from './domain/problems.js';
 export { OnsitePaymentUnavailable, PaperTicketsUnavailable } from './domain/ports.js';

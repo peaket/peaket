@@ -188,6 +188,7 @@ export const GetScannerEventPackageResponse = zod.object({
   "ticketId": zod.string().optional(),
   "gateZone": zod.string().optional(),
   "seatLabel": zod.string().optional(),
+  "invitation": zod.boolean().optional().describe('초대권이면 참(ADR-0712). 유료 표에는 칸이 없다'),
   "status": zod.enum(['ISSUED', 'ACTIVE', 'TRANSFER_PENDING', 'CANCEL_REQUESTED', 'REFUNDED', 'FLAGGED', 'VOIDED']).optional().describe('VOIDED는 가상계좌 입금 오류로 무효(ADR-0062)'),
   "keys": zod.array(zod.object({
   "keyId": zod.string().optional().describe('base64url 8바이트'),
@@ -951,6 +952,90 @@ export const PutScannerWalkupSaleCancellationResponse = zod.object({
   "refundAmount": zod.int().min(putScannerWalkupSaleCancellationResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
 }).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다')
+
+/**
+ * ADR-0712, docs/features/reserved-seats.md §5.2. 스태프 토큰의 회차만 준다. 이름은 가린 값이다. Cache-Control: no-store
+ * @summary 현장에서 종이 표로 줄 초대권(SCR-074)
+ */
+export const ListScannerInvitationsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "invitationId": zod.string(),
+  "recipientMasked": zod.string().describe('가린 이름(예 \'홍*동\')'),
+  "recipientPhoneLast4": zod.string().optional(),
+  "seatLabel": zod.string(),
+  "tierName": zod.string(),
+  "ready": zod.boolean().describe('표가 만들어져 뽑을 수 있는가'),
+  "printedAt": zod.iso.datetime({"offset":true}).optional().describe('처음 인쇄를 마친 시각. 그 뒤 다시 뽑기는 현장 책임자만 한다')
+}).describe('현장에서 종이 표로 줄 초대권(SCR-074). 이름은 가린 값이다'))
+})
+
+/**
+ * ADR-0712, docs/features/reserved-seats.md §5.2. 가격은 0원이다. Cache-Control: no-store
+ * @summary 초대권의 종이 표에 찍을 값(처음 인쇄를 마치기 전까지)
+ */
+export const ListScannerInvitationTicketsParams = zod.object({
+  "invitationId": zod.uuid()
+})
+
+export const listScannerInvitationTicketsResponseItemsItemPriceMin = 0;
+
+
+
+export const ListScannerInvitationTicketsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "ticketId": zod.string(),
+  "seatLabel": zod.string(),
+  "tierName": zod.string(),
+  "price": zod.int().min(listScannerInvitationTicketsResponseItemsItemPriceMin),
+  "gateZone": zod.string(),
+  "qr": zod.string().describe('QR v2 글자(base45, docs/features/offline-gate.md §3 \'종이 표 QR\')')
+}).describe('종이 표 한 장에 찍을 값. QR 글자는 이 응답에만 싣는다'))
+})
+
+/**
+ * ADR-0712. 같은 요청을 다시 보내도 처음 시각을 둔다
+ * @summary 초대권 인쇄를 마쳤다고 기록
+ */
+export const PutScannerInvitationPrintConfirmationParams = zod.object({
+  "invitationId": zod.uuid()
+})
+
+export const PutScannerInvitationPrintConfirmationResponse = zod.object({
+  "invitationId": zod.string(),
+  "recipientMasked": zod.string().describe('가린 이름(예 \'홍*동\')'),
+  "recipientPhoneLast4": zod.string().optional(),
+  "seatLabel": zod.string(),
+  "tierName": zod.string(),
+  "ready": zod.boolean().describe('표가 만들어져 뽑을 수 있는가'),
+  "printedAt": zod.iso.datetime({"offset":true}).optional().describe('처음 인쇄를 마친 시각. 그 뒤 다시 뽑기는 현장 책임자만 한다')
+}).describe('현장에서 종이 표로 줄 초대권(SCR-074). 이름은 가린 값이다')
+
+/**
+ * ADR-0712, docs/features/reserved-seats.md §5.2. 입장 기록이 있으면 하지 않는다
+ * @summary 초대권 다시 뽑기(현장 책임자). 앞 표를 무효로 하고 새 표를 만든다
+ */
+export const CreateScannerInvitationTicketReissueParams = zod.object({
+  "invitationId": zod.uuid()
+})
+
+export const CreateScannerInvitationTicketReissueBody = zod.object({
+  "reason": zod.enum(['LOST', 'DAMAGED', 'PRINT_FAILED'])
+}).strict()
+
+export const createScannerInvitationTicketReissueResponseItemsItemPriceMin = 0;
+
+
+
+export const CreateScannerInvitationTicketReissueResponse = zod.object({
+  "items": zod.array(zod.object({
+  "ticketId": zod.string(),
+  "seatLabel": zod.string(),
+  "tierName": zod.string(),
+  "price": zod.int().min(createScannerInvitationTicketReissueResponseItemsItemPriceMin),
+  "gateZone": zod.string(),
+  "qr": zod.string().describe('QR v2 글자(base45, docs/features/offline-gate.md §3 \'종이 표 QR\')')
+}).describe('종이 표 한 장에 찍을 값. QR 글자는 이 응답에만 싣는다'))
+})
 
 /**
  * FR-066, ADR-0050 결정 2, ADR-0051 결정 11. 코드는 8자·10분·한 번. 책임자당 10분 5회 실패 제한 [가정]

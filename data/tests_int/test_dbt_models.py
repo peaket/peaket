@@ -144,6 +144,9 @@ class DbtModels(unittest.TestCase):
                 cls.row('brz_ticket_event', 'TicketEvent', show, {'ticketId': f't-{s}', 'orderId': sale, 'accountId': '', 'type': 'ISSUED'})
         cls.row('brz_seat_event', 'SeatEvent', show + timedelta(minutes=5), {'seatId': 'B-12', 'tierId': 'S', 'sectionId': 'B', 'type': 'RETURNED', 'saleChannel': 'WALKUP', 'orderId': 'w2', 'price': 100_000, 'refundAmount': 100_000})
         cls.row('brz_ticket_event', 'TicketEvent', show + timedelta(minutes=5), {'ticketId': 't-B-12', 'orderId': 'w2', 'accountId': '', 'type': 'VOIDED'})
+        # 같은 날 초대권(ADR-0713): 두 장을 만들고 한 장을 거뒀다. 돈과 좌석 사건은 없다
+        for n, kind in [(1, 'ISSUED'), (2, 'ISSUED'), (2, 'VOIDED')]:
+            cls.row('brz_ticket_event', 'TicketEvent', show, {'ticketId': f't-inv-{n}', 'orderId': f'inv-{n}', 'accountId': '', 'type': kind, 'admission': 'INVITATION'})
         # 홀드 시도 셋, 판정 둘(그림자 하나는 빠진다)
         for res, retry in [('HELD', 0), ('CONFLICT', 0), ('HELD', 1)]:
             cls.row('brz_hold_attempt', 'HoldAttempt', d1, {'purchaseSessionId': 'ps-1', 'mode': 'PICK', 'tierId': 'R', 'sectionId': 'A', 'seatIds': ['A-1'], 'result': res, 'heldAt': ms(d1), 'firstHeldInSession': retry == 0 and res == 'HELD', 'retryNo': retry, 'latencyMs': 120})
@@ -187,7 +190,8 @@ class DbtModels(unittest.TestCase):
         self.assertEqual(f11[1], 800_000)
         # 판매 좌석(좌석마다 마지막 판매 상태 SOLD): A-1·A-2 반환, B-1 되돌림, B-2와 매표소 B-10·B-11만 SOLD
         self.assertEqual(f11[0], 3)
-        self.assertEqual(self.q(f"SELECT tickets_issued FROM gold.fct_event_summary WHERE event_id = '{E}' AND run_id = '{RUN1}'")[0][0], 2)
+        # 발권은 유효한 표 모두다: 매표소 두 장과 초대권 한 장. 초대권은 따로도 세고 판매 좌석·금액에는 들지 않는다(RS-T17, ADR-0713)
+        self.assertEqual(self.q(f"SELECT tickets_issued, invitations_issued FROM gold.fct_event_summary WHERE event_id = '{E}' AND run_id = '{RUN1}'")[0], (3, 1))
         self.assertEqual(f11[2:], (True, 1, 'R3'))
         # 공연 전날 판매율 분자(지표 7) = 판매 − 되돌림 − 반환 좌석
         sold, rev, ret = self.q(f"SELECT sum(sold_seats), sum(reversed_seats), sum(returned_seats) FROM gold.fct_sales_daily WHERE event_id = '{E}' AND run_id = '{RUN1}'")[0]

@@ -97,7 +97,7 @@ export class TicketService {
       const ticketKey = newTicketKey();
       return {
         ticketId,
-        ...(n.paper ? { paper: true, accountId: null, payerAccountId: null } : { accountId: n.payerAccountId, payerAccountId: n.payerAccountId, ticketKey }),
+        ...(n.paper ? { paper: true, ...(n.invitation ? { invitation: true } : {}), accountId: null, payerAccountId: null } : { accountId: n.payerAccountId, payerAccountId: n.payerAccountId, ticketKey }),
         orderId: n.orderId,
         eventId: n.eventId,
         seatId,

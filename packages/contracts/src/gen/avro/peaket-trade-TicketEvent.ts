@@ -188,6 +188,23 @@ export const tradeTicketEvent: Readonly<Record<string, unknown>> = {
         "type": "string",
         "logicalType": "uuid"
       }
+    },
+    {
+      "name": "admission",
+      "doc": "초대권의 사건에만 싣는다(ADR-0713, 2026-12-31). 비어 있으면 유료 표다",
+      "type": [
+        "null",
+        {
+          "type": "enum",
+          "name": "TicketEventAdmission",
+          "default": "UNRECOGNIZED",
+          "symbols": [
+            "UNRECOGNIZED",
+            "INVITATION"
+          ]
+        }
+      ],
+      "default": null
     }
   ]
 };

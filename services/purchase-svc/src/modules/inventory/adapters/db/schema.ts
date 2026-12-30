@@ -19,22 +19,23 @@ export const seatSale = pgTable(
     reservedAt: at('reserved_at').notNull().defaultNow(),
     // 가상계좌 PENDING 기한(입금 기한 + 10분 [가정]). 쓸기 작업의 안전망이다(ADR-0086)
     pendingUntil: at('pending_until'),
-    // 판매 경로. 온라인 주문과 매표소가 같은 활성 유일 인덱스를 쓰므로 한 좌석을 두 번 팔 수 없다
+    // 판매 경로. 온라인 주문, 매표소, 유보석이 같은 활성 유일 인덱스를 쓰므로 한 좌석이 두 곳에 쓰이지 않는다. 유보석(RESERVED)의 order_id는 seat_reservation.id다(ADR-0710)
     channel: text('channel').notNull().default('ONLINE'),
   },
   (t) => [
     primaryKey({ name: 'seat_sale_pkey', columns: [t.eventId, t.seatId, t.orderId] }),
-    // 활성 판매(PENDING·SOLD)만 좌석마다 하나. RETURNED는 이력으로 남고 재판매를 허용한다
-    uniqueIndex('seat_sale_active_key')
+    // 쓰이는 좌석(PENDING·SOLD·RESERVED)만 좌석마다 하나. RETURNED는 이력으로 남고 재판매를 허용한다
+    uniqueIndex('seat_sale_taken_key')
       .on(t.eventId, t.seatId)
-      .where(sql`${t.status} in ('PENDING', 'SOLD')`),
+      .where(sql`${t.status} in ('PENDING', 'SOLD', 'RESERVED')`),
     // 결제 중 셈(회차의 PENDING, ADR-0122 결정 3, BUILD_ORDER PRF-144). status UPDATE는 이미 위 활성 유일 부분 인덱스 때문에 HOT 갱신이 아니라 HOT을 더 잃지 않는다
     // reserved_at까지 두어 승인 기한 조건을 인덱스로 거른다(입금 대기·결과 모름으로 오래 남은 PENDING을 틱마다 읽지 않게, 리뷰 고침 L11)
     index('seat_sale_pending_idx')
       .on(t.eventId, t.reservedAt)
       .where(sql`${t.status} = 'PENDING'`),
-    check('seat_sale_status_check', sql`${t.status} in ('PENDING', 'SOLD', 'RETURNED')`),
-    check('seat_sale_channel_account_check', sql`(${t.channel} = 'ONLINE' and ${t.accountId} is not null) or (${t.channel} = 'WALKUP' and ${t.accountId} is null)`),
+    check('seat_sale_status_check', sql`${t.status} in ('PENDING', 'SOLD', 'RETURNED', 'RESERVED')`),
+    check('seat_sale_channel_account_check', sql`(${t.channel} = 'ONLINE' and ${t.accountId} is not null) or (${t.channel} in ('WALKUP', 'RESERVED') and ${t.accountId} is null)`),
+    check('seat_sale_reserved_check', sql`(${t.channel} = 'RESERVED') = (${t.status} = 'RESERVED')`),
   ],
 );
 

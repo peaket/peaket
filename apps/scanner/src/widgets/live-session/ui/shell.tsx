@@ -45,6 +45,16 @@ export function BoxOfficeLink() {
   );
 }
 
+/** [초대권]. 매표 담당과 현장 책임자가 쓴다(ADR-0712) */
+export function InvitationsLink() {
+  const { search } = useLocation();
+  return (
+    <Link className="btn btn-outline" href={withLive("/invitations", search)} style={{ height: 44 }}>
+      초대권
+    </Link>
+  );
+}
+
 /** 실제 연결의 상태 띠. 모르는 값은 자리를 비운다 */
 export function LiveStrip({ view, badges, queueCurrent }: { view: LiveView; badges?: ReactNode; queueCurrent?: boolean }) {
   const { search } = useLocation();

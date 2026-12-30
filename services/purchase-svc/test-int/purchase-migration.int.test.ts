@@ -347,12 +347,13 @@ describe('마이그레이션과 표 모양', () => {
       'seat_hold.seat_hold_active_key',
       'seat_hold.seat_hold_pkey',
       'seat_rebuild.seat_rebuild_pkey',
-      'seat_sale.seat_sale_active_key',
       'seat_sale.seat_sale_pending_idx',
       'seat_sale.seat_sale_pkey',
+      // 0071(ADR-0710): 유보석까지 보게 넓힌 유일 인덱스. 옛 seat_sale_active_key를 대신한다
+      'seat_sale.seat_sale_taken_key',
     ]);
     const def = (name: string) => r.rows.find((x) => x.indexname === name)!.indexdef;
-    expect(def('seat_sale_active_key')).toMatch(/^CREATE UNIQUE INDEX seat_sale_active_key ON public\.seat_sale USING btree \(event_id, seat_id\) WHERE /);
+    expect(def('seat_sale_taken_key')).toMatch(/^CREATE UNIQUE INDEX seat_sale_taken_key ON public\.seat_sale USING btree \(event_id, seat_id\) WHERE /);
     expect(def('seat_hold_active_key')).toMatch(/^CREATE UNIQUE INDEX seat_hold_active_key ON (ONLY )?public\.seat_hold USING btree \(event_id, seat_id\) WHERE /);
     expect(def('seat_hold_account_held_idx')).toMatch(/^CREATE INDEX seat_hold_account_held_idx ON (ONLY )?public\.seat_hold USING btree \(account_id, held_at\)$/);
   });
@@ -364,8 +365,8 @@ describe('마이그레이션과 표 모양', () => {
     const expected = [seatSale, purchaseQuota, seatHold, seatRebuild].flatMap((t) => getTableConfig(t).checks.map((k) => k.name)).sort();
     expect(r.rows.map((x) => x.conname)).toEqual(expected);
     // seat_hold_hold_limit_check는 0027(W9-fix2 HOT-252)이 더한다
-    // seat_sale_channel_account_check는 0055(매표소, ADR-0648)가 더한다
-    expect(expected).toEqual(['purchase_quota_used_within_limit', 'seat_hold_hold_limit_check', 'seat_hold_kind_check', 'seat_hold_status_check', 'seat_rebuild_gen_check', 'seat_sale_channel_account_check', 'seat_sale_status_check']);
+    // seat_sale_channel_account_check는 0055(매표소, ADR-0648), seat_sale_reserved_check는 0070(유보석, ADR-0710)이 더한다
+    expect(expected).toEqual(['purchase_quota_used_within_limit', 'seat_hold_hold_limit_check', 'seat_hold_kind_check', 'seat_hold_status_check', 'seat_rebuild_gen_check', 'seat_sale_channel_account_check', 'seat_sale_reserved_check', 'seat_sale_status_check']);
   });
 
   test('HOT-252 마이그레이션: 0027 seat_hold.hold_limit과 CHECK(docs/data.md seat_hold.hold_limit) [ASVS v5.0.0-2.3.2]', async () => {
@@ -600,7 +601,7 @@ describe('seat_rebuild 제약', () => {
 });
 
 describe('seat_sale 활성 상태 유일성', () => {
-  const conflictActive = { code: '23505', constraint: 'seat_sale_active_key' };
+  const conflictActive = { code: '23505', constraint: 'seat_sale_taken_key' };
 
   test('같은 (회차, 좌석)에 다른 주문이 PENDING을 두 번 넣으면 23505이고 첫 행만 남는다 [ASVS v5.0.0-2.3.4]', async () => {
     const [e, s, o1, o2] = [id(), id(), id(), id()];

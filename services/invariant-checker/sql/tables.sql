@@ -14,6 +14,8 @@ CREATE TEMP TABLE ticket_issue_job (order_id uuid, event_id uuid, issue_due_at t
 -- 매표소 판매(ADR-0648). 표가 없는 무대(v0)에서는 빈 채라 P3·P5의 매표소 조건이 아무 행도 바꾸지 않는다
 CREATE TEMP TABLE walkup_sale (id uuid, status text, amount bigint, refund_amount bigint, refund_status text);
 CREATE TEMP TABLE walkup_sale_item (sale_id uuid, seat_id uuid, ticket_id uuid);
+-- 초대권(ADR-0712). 표가 없는 무대에서는 빈 채라 P5가 달라지지 않는다
+CREATE TEMP TABLE invitation (id uuid, reservation_id uuid, status text, ticket_id uuid);
 
 -- order_kind: 결제 원장의 주문 종류(TICKET·MERCH, payment-svc 0022). 칸 없이 넣은 행은 TICKET이다(P3·P4는 TICKET만, ADR-0299 결정 1)
 -- P7은 TICKET만, P8은 DEPOSIT_CANCELED를 뺀 모든 order_kind를 본다. cancelled_amount는 결제 원장 누적 취소액, failure_category는 입금 전 취소 제외에 쓴다

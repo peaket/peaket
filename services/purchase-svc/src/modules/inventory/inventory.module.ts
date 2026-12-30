@@ -119,7 +119,7 @@ export type InventoryModuleOptions = (
    * 판매 열기(BAT-616 LCH-080, ADR-0327): core-svc 판매 승인이 부르는 내부 경로. 넘기면 컨트롤러와 유스케이스를 연다.
    * 운영은 purchase DB가 있을 때만 넘긴다(start.ts). 없으면 경로 자체를 열지 않는다
    */
-  saleOpen?: { events: EventSaleStore; marks: SeatRebuildMarks };
+  saleOpen?: { events: EventSaleStore; marks: SeatRebuildMarks; holdReservedSeats?: (eventId: string) => Promise<void> };
   /** 핫패스 구간 진단(BAT-027). 없으면 계측하지 않는다 */
   hotPath?: HotPathMetrics;
   /** 퍼널 단계 first_hold 셈(OPS-140). 없으면 세지 않는다 */
@@ -253,7 +253,7 @@ function saleOpenProvidersOf(saleOpen: NonNullable<InventoryModuleOptions['saleO
   return [
     {
       provide: OpenSale,
-      useFactory: (store: SeatStore, seatMap: SeatMap & SeatMapTiers, clock: Clock) => new OpenSale({ events: saleOpen.events, marks: saleOpen.marks, seats: store, seatMap, clock }),
+      useFactory: (store: SeatStore, seatMap: SeatMap & SeatMapTiers, clock: Clock) => new OpenSale({ events: saleOpen.events, marks: saleOpen.marks, seats: store, seatMap, clock, holdReservedSeats: saleOpen.holdReservedSeats }),
       inject: [SEAT_STORE, SEAT_MAP, CLOCK],
     },
     { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },

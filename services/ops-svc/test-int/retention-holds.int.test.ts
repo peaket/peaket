@@ -97,5 +97,5 @@ test('V-T32 보전 원장 ④ 한 사람이 푼 행은 DB가 받지 않고, 앱�
   const { rows } = await admin.pool.query<{ def: string; ok: boolean }>("select pg_get_constraintdef(oid) as def, convalidated as ok from pg_constraint where conname = 'admin_data_access_target_kind_check'");
   expect(rows).toHaveLength(1);
   expect(rows[0]!.ok).toBe(true);
-  for (const kind of ['ATTENDEE_LIST', 'SHIPPING_LIST', 'FAN_PROFILE', 'DATA_REQUEST', 'FRAUD_CASE', 'RETENTION_HOLD']) expect(rows[0]!.def).toContain(`'${kind}'`);
+  for (const kind of ['ATTENDEE_LIST', 'SHIPPING_LIST', 'FAN_PROFILE', 'DATA_REQUEST', 'FRAUD_CASE', 'RETENTION_HOLD', 'INVITATION_LIST']) expect(rows[0]!.def).toContain(`'${kind}'`);
 });

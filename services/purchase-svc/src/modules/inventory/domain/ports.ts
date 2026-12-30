@@ -562,7 +562,7 @@ export interface EventSaleStore {
    */
   read(eventId: string): Promise<EventSaleRow | undefined>;
   /**
-   * 활성 판매 행(`seat_sale` status PENDING·SOLD) 수(인덱스 seat_sale_active_key). 거짓 매진 막기가 켜진 비트 수와 견준다.
+   * 활성 판매 행(`seat_sale` status PENDING·SOLD·RESERVED) 수(인덱스 seat_sale_taken_key). 거짓 매진 막기가 켜진 비트 수와 견준다.
    * @throws purchase DB 오류
    */
   activeSaleCount(eventId: string): Promise<number>;
@@ -1203,6 +1203,23 @@ export interface SeatRebuildTarget {
    */
   bumpEpoch(eventId: string): Promise<{ result: 'BUMPED' | 'SAME'; epoch: number; bumps: number } | { result: 'NOT_READY' }>;
 }
+
+/** 유보석 한 자리(ADR-0710). holdId는 seat_reservation.id다 */
+export interface ReservedSeatHold {
+  readonly holdId: string;
+  readonly seat: Pick<SeatRef, 'index' | 'sectionIndex' | 'seatOffset'>;
+}
+export type ReservedSeatHoldResult = { readonly result: 'OK' | 'EXPIRED' | 'NOT_READY' } | { readonly result: 'CONFLICT'; readonly holdIds: readonly string[] };
+
+/** 유보석의 좌석 저장소 포트. 온라인 홀드와 같은 비트맵을 쓴다. 한 번에 RESERVED_SEATS_MAX석까지 */
+export interface ReservedSeatBits {
+  /** 모두 비었을 때만 한꺼번에 켠다. 이미 그 유보가 켠 좌석은 성공으로 본다. CONFLICT는 남이 쥔 자리의 holdId들이다. @throws SeatStoreUnavailable */
+  hold(q: { eventId: string; seats: readonly ReservedSeatHold[]; keepUntilMs: number }): Promise<ReservedSeatHoldResult>;
+  /** 그 유보가 켠 좌석만 끄고 좌석 변경을 알린다. 되풀이해도 같다. NOT_READY는 좌석 저장소가 없거나 다시 만드는 중이다. @throws SeatStoreUnavailable */
+  release(q: { eventId: string; seats: readonly ReservedSeatHold[] }): Promise<'OK' | 'NOT_READY'>;
+}
+/** 좌석 Redis를 한 번에 붙잡는 시간을 묶는 상한 [가정] */
+export const RESERVED_SEATS_MAX = 200;
 
 /** 매표소가 좌석을 잡는 요청(ADR-0648). 만료는 매표 실행기가 walkup_sale의 시각으로 푼다 */
 export interface WalkupSeatHold {

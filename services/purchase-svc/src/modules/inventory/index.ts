@@ -100,6 +100,8 @@ export { avroTradeEventCodec, EVENT_SALE_RECORD, KafkaTradeEventPublisher, jsonT
 export { OutboxSeatSaleEvents } from './adapters/seat-sale-events.js';
 export { RedisWalkupSeats } from './adapters/redis-walkup-seats.js';
 export { MemoryWalkupSeats } from './adapters/memory-walkup-seats.js';
+export { RedisReservedSeatBits } from './adapters/redis-reserved-seat-bits.js';
+export { MemoryReservedSeatBits } from './adapters/memory-reserved-seat-bits.js';
 export { seatEventsReaderFromEnv } from './adapters/seat-events-reader.js';
 export {
   SeatStreamRelay,
@@ -429,6 +431,7 @@ export {
   SESSION_STARTED_LOG,
   SWEEP_LEASES,
   SEAT_MAP_AUTO,
+  RESERVED_SEATS_MAX,
   noSaleStateSignals,
   noSeatSignals,
   type EventSaleChange,
@@ -464,6 +467,9 @@ export {
   type WalkupSeatHold,
   type WalkupSeatHoldResult,
   type WalkupSeats,
+  type ReservedSeatBits,
+  type ReservedSeatHold,
+  type ReservedSeatHoldResult,
   type SeatMapAuto,
   type SeatMapIndex,
   type SeatMapSections,

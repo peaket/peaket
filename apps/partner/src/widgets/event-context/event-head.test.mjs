@@ -1,4 +1,4 @@
-// 실제 공연 화면의 머리: 공연 이름·판매 승인 상태·여덟 탭(d5 §3.2·§6.3, ADR-0520 결정 2). 계획 FEAT-partner-event-truth-2026-12-23 ET-11.
+// 실제 공연 화면의 머리: 공연 이름·판매 승인 상태·아홉 탭(d5 §3.2·§6.3, ADR-0520 결정 2). 계획 FEAT-partner-event-truth-2026-12-23 ET-11.
 // 공연 개요·판매 정책·좌석맵(휴대폰 폭)·회차 취소의 경로 페이지를 콘솔 안에서 실제로 연다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -28,7 +28,7 @@ const h1s = (s) => inMain(s, (n) => n.tag === 'h1').map((n) => squash(textOf(n))
 const badge = (s, words) => inMain(s, (n) => words.test(squash(textOf(n)))).length > 0;
 
 for (const [n, tab, name, body] of SCREENS) {
-  test(`ET-11 ${n} ${name}: 공연 이름이 제목이고, 판매 승인 상태와 여덟 탭이 있으며 지금 탭이 표시된다. 공연은 한 번만 읽는다`, async (t) => {
+  test(`ET-11 ${n} ${name}: 공연 이름이 제목이고, 판매 승인 상태와 아홉 탭이 있으며 지금 탭이 표시된다. 공연은 한 번만 읽는다`, async (t) => {
     const s = await openAt(t, tab, ok(detailOf()));
     await says(s, TITLE);
     await says(s, body);

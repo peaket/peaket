@@ -19,13 +19,13 @@ export type RejectReason =
   | 'ALREADY_IN';
 export type CheckReason = 'NO_EXIT_RECORD' | 'NO_ENTRY_RECORD';
 export type JudgeOutcome =
-  /** 예외 통과는 QR 없이 통과하므로 keyId·qrTimestampMs가 없다. seatLabel은 목록에 있는 티켓일 때만 */
-  | { result: 'PASS'; direction: 'IN' | 'OUT'; ticketId: string; keyId?: string; qrTimestampMs?: number; seatLabel?: string }
+  /** 예외 통과는 QR 없이 통과하므로 keyId·qrTimestampMs가 없다. seatLabel과 초대권 표시는 목록에 있는 티켓일 때만 */
+  | { result: 'PASS'; direction: 'IN' | 'OUT'; ticketId: string; keyId?: string; qrTimestampMs?: number; seatLabel?: string; invitation?: true }
   | { result: 'REJECT'; reason: RejectReason; direction: 'IN' | 'OUT'; ticketId?: string; keyId?: string; qrTimestampMs?: number; seatLabel?: string; ticketGateZone?: string; lastEntry?: EntryState }
   | { result: 'CHECK'; reason: CheckReason; direction: 'IN' | 'OUT'; ticketId: string; keyId: string; qrTimestampMs: number; seatLabel?: string; lastEntry?: EntryState }
   | { result: 'RETRY' };
 
-type ScannedTicket = { direction: 'IN' | 'OUT'; ticketId: string; keyId: string; seatLabel?: string };
+type ScannedTicket = { direction: 'IN' | 'OUT'; ticketId: string; keyId: string; seatLabel?: string; invitation?: true };
 /** 서명을 확인한 표. qrTimestampMs는 휴대폰 QR의 서명 시각이나 종이 표의 발권 시각이다 */
 type SignedTicket = ScannedTicket & { qrTimestampMs: number };
 
@@ -120,7 +120,7 @@ async function judgePaperQr(i: JudgeScanInput, qr: PaperQr): Promise<JudgeOutcom
     return { result: 'RETRY' };
   }
   if (!ok) return { result: 'REJECT', reason: 'BAD_SIGNATURE', ...scanned };
-  const signed = { ...scanned, ...(ticket ? { seatLabel: ticket.seatLabel } : {}), qrTimestampMs: qr.issuedAtSec * 1000 };
+  const signed = { ...scanned, ...(ticket ? { seatLabel: ticket.seatLabel } : {}), ...(ticket?.invitation ? { invitation: true as const } : {}), qrTimestampMs: qr.issuedAtSec * 1000 };
   // 인쇄한 시각은 바뀌지 않아 ±30초로 보지 않는다. 아직 오지 않은 시각에 발권한 표만 거절한다
   if (signed.qrTimestampMs - correctedMsOf(i) > PAPER_ISSUED_AHEAD_MS) return { result: 'REJECT', reason: 'QR_EXPIRED', ...signed };
   const ended = ticket && endedOutcomeOf(ticket, signed);

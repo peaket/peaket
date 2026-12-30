@@ -82,8 +82,8 @@ describe('상수', () => {
     expect(MAX_SALE_SEATS).toBe(10);
   });
 
-  test('SEAT_SALE_STATUSES는 표의 CHECK 제약과 같은 PENDING·SOLD·RETURNED 셋이다(차례도 같다)', () => {
-    expect([...SEAT_SALE_STATUSES]).toEqual(['PENDING', 'SOLD', 'RETURNED']);
+  test('SEAT_SALE_STATUSES는 표의 CHECK 제약과 같은 PENDING·SOLD·RETURNED와 유보석 RESERVED 넷이다(차례도 같다)', () => {
+    expect([...SEAT_SALE_STATUSES]).toEqual(['PENDING', 'SOLD', 'RETURNED', 'RESERVED']);
   });
 
   test('SALE_UUID_PATTERN은 소문자 UUID 36자만 받는다', () => {

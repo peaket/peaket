@@ -1,6 +1,6 @@
 {{ config(order_by='(event_id, run_id)', partition_by='toYYYYMM(open_date)', ttl='open_date + INTERVAL 2 YEAR') }}
 -- F11 회차 요약(analytics §5.2, 회차 1행). 매진 시각은 판매 상태가 처음 SOLD_OUT이 된 때(지표 5), 매진 풀림 횟수, 판매 좌석(좌석마다 마지막 판매 상태가
--- SOLD, streaming §4.3과 같은 규칙), 판매 금액(승인 − 입금 되돌림, 지표 26), 발권. SLO·불변식·비용·수수료·결제사 한도 칸은 원천 파일(brz_slo_snapshot·brz_cost)이
+-- SOLD, streaming §4.3과 같은 규칙), 판매 금액(승인 − 입금 되돌림, 지표 26), 발권과 그 가운데 초대권(ADR-0713). SLO·불변식·비용·수수료·결제사 한도 칸은 원천 파일(brz_slo_snapshot·brz_cost)이
 -- 아직 없어 NULL이다(F-04-6 몫). 마감 단계는 실행 변수 stage
 -- R3(F-04-6, analytics §4.4 'R3 대조의 골드 쪽 판매 좌석·판매 금액은 날짜별 판매 사실 F15의 합'): 판매 좌석 = F15 판매 − 되돌림 − 반환, 판매 금액 = F15 판매 − 되돌림.
 -- R2 동결 뒤(onsale_run)에는 매진 시각·풀림 횟수를 그 판에서 잇는다(판매 상태 사건이 실버 90일 지움으로 사라져도 남게)
@@ -41,7 +41,8 @@ frozen as (
     {%- endif %}
 ),
 tk as (
-    select event_id, toInt64(countIf(type = 'ISSUED')) - toInt64(countIf(type = 'VOIDED')) as tickets_issued
+    select event_id, toInt64(countIf(type = 'ISSUED')) - toInt64(countIf(type = 'VOIDED')) as tickets_issued,
+           toInt64(countIf(type = 'ISSUED' and admission = 'INVITATION')) - toInt64(countIf(type = 'VOIDED' and admission = 'INVITATION')) as invitations_issued
     from {{ ref('slv_ticket') }} where {{ event_filter() }} group by event_id
 ),
 fraud as (
@@ -63,6 +64,7 @@ select e.event_id as event_id,
        ifNull(seat.sold_seats, 0) as sold_seats,
        ifNull(pay.sales_amount, 0) as sales_amount,
        ifNull(tk.tickets_issued, 0) as tickets_issued,
+       ifNull(tk.invitations_issued, 0) as invitations_issued,
        CAST(NULL AS Nullable(UInt64)) as slo_good, CAST(NULL AS Nullable(UInt64)) as slo_total,
        CAST(NULL AS Nullable(UInt64)) as invariant_violations, CAST(NULL AS Nullable(Int64)) as cost_amount, CAST(NULL AS Nullable(Int64)) as fee_amount,
        if(frd.event_id = '', CAST(NULL AS Nullable(UInt64)), toUInt64(frd.fraud_case_count)) as fraud_case_count,

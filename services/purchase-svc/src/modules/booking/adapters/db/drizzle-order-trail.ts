@@ -60,7 +60,7 @@ export class DrizzleOrderTrail implements OrderTrailReader {
         from seat_hold where event_id = ${eventId}::uuid and seat_id = any(${ids})
         union all
         select seat_id::text, 'SALE', status, account_id::text, order_id::text, reserved_at, null
-        from seat_sale where event_id = ${eventId}::uuid and seat_id = any(${ids})
+        from seat_sale where event_id = ${eventId}::uuid and seat_id = any(${ids}) and status <> 'RESERVED'
       ) u order by at desc limit ${SEAT_USE_MAX}`)).rows as { seat_id: string; kind: 'HOLD' | 'SALE'; status: string; account_id: string | null; order_id: string | null; at: Time; expires_at: Time | null }[];
     return rows.reverse().map((r) => ({ seatId: r.seat_id, kind: r.kind, status: r.status, accountId: r.account_id, orderId: r.order_id, at: dateOf(r.at), expiresAt: maybeDate(r.expires_at) }));
   }

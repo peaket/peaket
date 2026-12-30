@@ -187,6 +187,7 @@ export const REFLOW_PAGES = [
   { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/sale-review' },
   { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/seatmap' },
   { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/policy' },
+  { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/reserved-seats' },
   { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/live' },
   { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/staff' },
   { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/settlement' },

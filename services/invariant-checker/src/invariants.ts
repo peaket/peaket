@@ -43,6 +43,7 @@ export const INVARIANTS: readonly InvariantDef[] = [
   { id: 'P7', name: '환불 불일치(취소 행과 결제 원장)', file: 'p7_refund_mismatch.sql', requires: ['payment', 'purchase_order', 'order_cancellation'] },
   { id: 'P8', name: '환불 불일치(결제사 취소와 결제 원장)', file: 'p8_pg_cancel_vs_ledger.sql', requires: ['payment'], records: true },
   { id: 'P9', name: '매표소 판매 불일치(결제·환불·좌석)', file: 'p9_walkup_sale_mismatch.sql', requires: ['walkup_sale', 'walkup_sale_item', 'payment', 'payment_event', 'seat_sale'] },
+  { id: 'P10', name: '초대권 불일치(유보 줄이 없는 초대권)', file: 'p10_invitation_mismatch.sql', requires: ['invitation', 'seat_sale'] },
   { id: 'M1', name: '정산: 완료 지급 합 = 지급액(PAID)', file: 'm1_paid_payout_sum.sql', requires: ['settlement_statement', 'payout'] },
   { id: 'M2', name: '정산: 한 정산서의 지급 건 합 ≤ 지급액', file: 'm2_payout_over_statement.sql', requires: ['settlement_statement', 'payout'] },
   { id: 'M3', name: '정산: 미수금 남은 금액 = 금액 − 이동 기록 합 ≥ 0', file: 'm3_receivable_remaining.sql', requires: ['partner_receivable', 'receivable_movement'] },

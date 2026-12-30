@@ -62,7 +62,7 @@ test('SA-13 ③ 로컬 게이트웨이는 토큰 없는 GET을 뒤로 넘기지 
 test('BX-T20 ⑩ 로컬 게이트웨이는 매표소의 현황과 판매 기록을 purchase-svc에 보낸다', async (t) => {
   const { seen, gateway } = await stage(t);
   const cookie = `__Secure-peaket_partner_at=${accessToken({ sub: randomUUID(), sid: randomUUID() })}`;
-  const paths = ['box-office', 'box-office-sales?cursor=a'].map((path) => `/v1/partner/events/${randomUUID()}/${path}`);
+  const paths = ['box-office', 'box-office-sales?cursor=a', 'reserved-seats', 'reservable-seats?sectionId=a', 'reserved-seat-releases', 'reserved-seat-schedule', 'invitations', 'invitation-cancellations'].map((path) => `/v1/partner/events/${randomUUID()}/${path}`);
   for (const path of paths) await (await fetch(gateway + path, { headers: { origin: ORIGIN, cookie } })).json();
   assert.deepEqual(seen.purchase.map((r) => r.url), paths);
   assert.deepEqual(seen.core, []);

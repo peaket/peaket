@@ -40,6 +40,8 @@ export const BEFORE_ENTRY = ENTRY_OPENS_AT - HOUR;
 
 const uuid = (tail: string): string => `0194f065-0000-7000-8000-${tail.padStart(12, '0')}`;
 export const seatId = (n: number): string => uuid(String(n));
+/** 시험 좌석 ID의 번호 */
+const numberOf = (id: string): number => Number(id.slice(-12));
 export const seat = (n: number): WalkupSeat => ({ seatId: seatId(n), index: n, sectionId: 'S1', sectionIndex: 0, seatOffset: n, tierId: 'R', label: `R구역 1열 ${n}번`, tierName: 'R석', gateZone: '서문', price: 50_000 });
 
 const staff = (tail: string, role: WalkupActor['role']): WalkupActor => ({ accountId: uuid(tail), role, eventId: EVENT, deviceId: `device-${tail}` });
@@ -93,7 +95,7 @@ export class TicketDouble implements PaperTickets {
   async issue(q: Parameters<PaperTickets['issue']>[0]): Promise<PaperTicket[]> {
     if (this.down) throw new PaperTicketsUnavailable();
     const key = `${q.saleId}/${q.generation}`;
-    const tickets = this.issued.get(key) ?? q.seats.map((s) => ({ seatId: s.seatId, ticketId: `${q.saleId.slice(0, 24)}${String(q.generation * 1000 + s.index).padStart(12, '0')}`, qr: `QR:${key}:${s.index}` }));
+    const tickets = this.issued.get(key) ?? q.seats.map((s) => ({ seatId: s.seatId, ticketId: `${q.saleId.slice(0, 24)}${String(q.generation * 1000 + numberOf(s.seatId)).padStart(12, '0')}`, qr: `QR:${key}:${numberOf(s.seatId)}` }));
     this.issued.set(key, tickets);
     return tickets;
   }

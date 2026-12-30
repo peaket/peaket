@@ -533,6 +533,7 @@ v1 월렛·ticket-svc의 기기 키 쪽 표다. 지표 라벨에 계정·티켓�
 | O-T61 | 파트너 현장 현황의 로그인 여부(2026-12-31, ADR-0688): ① identity-svc가 답하지 않는다 ② 기기 101대를 묻는다 | ① 로그인 칸 없이 현황을 준다 ② 100대씩 나눠 묻고 로그인한 기기만 표시한다 | FR-066 |
 
 매표소 종이 표의 시험은 docs/features/box-office.md §11의 BX-T6~BX-T8이다.
+초대권(ADR-0712)도 같은 종이 표다. 목록과 `TICKET_ISSUED`에 `invitation`이 있으면 통과 화면에 '초대'를 보인다. 시험은 docs/features/reserved-seats.md §11의 RS-T12다.
 
 ## 12. 미결정·[가정]
 

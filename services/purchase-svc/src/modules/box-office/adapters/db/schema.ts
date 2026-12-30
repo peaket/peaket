@@ -1,5 +1,5 @@
 // 매표소 판매 표(ADR-0648, docs/features/box-office.md §5.1, docs/data.md walkup_*). 온라인 주문 표(purchase_order)는 계정·구매 세션·동의가 꼭 있어야 해서 따로 둔다.
-// 좌석의 이중 판매는 seat_sale의 활성 유일 인덱스(seat_sale_active_key)가 온라인과 함께 막는다.
+// 좌석의 이중 판매는 seat_sale의 활성 유일 인덱스(seat_sale_taken_key)가 온라인과 함께 막는다.
 import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import { sql } from 'drizzle-orm';
 import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';

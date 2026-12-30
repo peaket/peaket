@@ -28,6 +28,8 @@ export interface ScannerGateTicketSeed {
   accountId?: string;
   /** 매표소에서 판 종이 표인가(ticket.paper) */
   paper?: boolean;
+  /** 초대권인가(ticket.invitation) */
+  invitation?: boolean;
   seatId: string;
   /** 사람이 읽는 좌석 이름(없으면 seatId로 물러난다, F-05-12 O-T2 ②) */
   seatLabel?: string;
@@ -355,6 +357,7 @@ export class MemoryScannerGateStore implements ScannerGateStore {
         ticketId: t.ticketId,
         gateZone: t.gateZone,
         seatLabel: t.seatLabel ?? t.seatId,
+        ...(t.invitation ? { invitation: true } : {}),
         status: t.status,
         keys: keysByTicket.get(t.ticketId) ?? [],
         ...(last && last.method !== 'VERIFY'

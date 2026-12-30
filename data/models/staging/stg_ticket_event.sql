@@ -14,6 +14,8 @@ select
     JSONExtractString(payload, 'reason') as reason,
     JSONExtractString(payload, 'gateZone') as gate_zone,
     JSONExtractString(payload, 'direction') as direction,
-    {{ ms('scannedAt') }} as scanned_at
+    {{ ms('scannedAt') }} as scanned_at,
+    -- 초대권이면 INVITATION, 비어 있으면 유료 표(ADR-0713)
+    JSONExtractString(payload, 'admission') as admission
 from {{ source('bronze', 'brz_ticket_event') }}
 where {{ event_filter() }}

@@ -4,6 +4,7 @@
 import { type DynamicModule, type MiddlewareConsumer, Module, type NestModule, RequestMethod } from '@nestjs/common';
 import type { Database, HotPathMetrics, HotRedis } from '@peaket/platform';
 import { BoxOfficeModule, type BoxOfficeParts } from './modules/box-office/index.js';
+import { ReservedSeatsModule, type ReservedSeatsParts } from './modules/reserved-seats/index.js';
 import { AttendeeExportModule } from './modules/booking/attendee-export.module.js';
 import { FanReadModule } from './modules/fan-read/index.js';
 import { type AcceptFunnel, BookingModule, type BookingModuleDeps } from './modules/booking/index.js';
@@ -74,7 +75,7 @@ export class AppModule implements NestModule {
       /** 판매 확정(Hard Sale) 저장소(BUILD_ORDER PRF-140 ①). 운영은 purchase DB가 있을 때만 넘긴다 */
       seatSales?: SeatSales;
       /** 판매 열기 내부 경로(BAT-616). 넘기면 InternalSaleOpenController를 연다 */
-      saleOpen?: { events: EventSaleStore; marks: SeatRebuildMarks };
+      saleOpen?: { events: EventSaleStore; marks: SeatRebuildMarks; holdReservedSeats?: (eventId: string) => Promise<void> };
       /**
        * 주문 생성(booking, BUILD_ORDER PRF-161). 넘기면 BookingModule.register(booking)을 함께 넣고, 없으면 주문 경로를 열지 않는다.
        * 운영은 purchase DB가 있을 때만 넘긴다(main.ts)
@@ -92,6 +93,8 @@ export class AppModule implements NestModule {
       fanRead?: { database: Database };
       /** 매표소 판매(ADR-0648). purchase DB와 이웃 서비스 주소가 모두 있을 때만 연다 */
       boxOffice?: Pick<BoxOfficeParts, 'office' | 'sales' | 'claims' | 'refundOps'>;
+      /** 유보석과 초대권(ADR-0710~0712). 매표소와 같은 조건에서 연다 */
+      reservedSeats?: Pick<ReservedSeatsParts, 'board' | 'reserve' | 'manage' | 'invitations' | 'tickets'>;
       /** 핫패스 구간 진단(BAT-027). 없으면 계측하지 않는다 */
       hotPath?: HotPathMetrics;
       /**
@@ -149,6 +152,7 @@ export class AppModule implements NestModule {
         ...(o.attendeeExport ? [AttendeeExportModule.register(o.attendeeExport)] : []),
         ...(o.fanRead ? [FanReadModule.register(o.fanRead)] : []),
         ...(o.boxOffice ? [BoxOfficeModule.register(o.boxOffice)] : []),
+        ...(o.reservedSeats ? [ReservedSeatsModule.register(o.reservedSeats)] : []),
       ],
     };
   }

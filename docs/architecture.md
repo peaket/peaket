@@ -176,12 +176,12 @@ flowchart LR
     gwp -->|"기기 배치·현장 현황(REST)"| tkt
     gwp -->|"결제사 웹훅(REST)"| pay
     gwp -->|"실시간 판매 현황 조회(1분 주기)"| ops
-    gwp -->|"매표소 켜기·현황(REST)"| pur
+    gwp -->|"매표소 켜기·현황, 유보석·초대권(REST)"| pur
     gwo -->|"관제 API(REST)·SSE 흐름"| ops
     gwo -->|"운영자 로그인(REST)"| idn
     gws -->|"근무 준비·변경분·스캔 업로드(REST)"| tkt
     gws -->|"기기 승인 로그인(REST)"| idn
-    gws -->|"매표소 열기·판매(REST)"| pur
+    gws -->|"매표소 열기·판매, 초대권 주기(REST)"| pur
     web -->|"세션 생성·로그아웃(gRPC SessionService)"| idn
     rls -->|"카운터"| rc
     classDef container fill:#438dd5,stroke:#2e6295,color:#ffffff
@@ -294,6 +294,8 @@ REST(JSON/HTTP 1.1)·gRPC·Nest TCP를 같은 페이로드로 견주는 프로�
 **ADR-0648이 더한 호출(매표소 판매, 2026-12-29)**: `gw-scanner` → `purchase-svc` REST(`/v1/scanner/box-offices`·`/v1/scanner/walkup-sales`), `gw-partner` → `purchase-svc` REST(`/v1/partner/events/{eventId}/box-office`). `purchase-svc` → `payment-svc` gRPC `StartOnsitePayment`·`StopOnsitePayment`·`GetOnsitePaymentAvailability`, `purchase-svc` → `identity-svc` `ScannerSessionCheckService.CheckScannerSession`, `purchase-svc` → `ticket-svc` `ScannerDeviceLookupService`(매표 기기와 스태프 세션 확인). 같은 서비스의 `TerminateScannerSessions`(스캐너 세션 끝내기)는 기기를 폐기하는 ticket-svc만 부른다.
 
 **ADR-0690~0692가 더한 호출(매표소 뒤처리, 2026-12-31)**: `gw-ops` → `ops-svc` REST(`/v1/ops/paper-tickets`·`/v1/ops/paper-ticket-compensations`). `ops-svc` → `purchase-svc` 내부 HTTP(종이 표 접수, 매표소 환불 도구), `purchase-svc` → `ops-svc` 내부 HTTP(CS 건), `purchase-svc` → `core-svc` 내부 HTTP(파트너 알림), `identity-svc` → `purchase-svc` gRPC `WalkupStaffService`(담당자별 판매 기록).
+
+**ADR-0710~0712가 더한 호출(유보석·초대권, 2026-12-31)**: `gw-partner` → `purchase-svc` REST(`/v1/partner/events/{eventId}/reserved-seats`·`reservable-seats`·`reserved-seat-releases`·`reserved-seat-schedule`·`invitations`·`invitation-cancellations`), `gw-scanner` → `purchase-svc` REST(`/v1/scanner/invitations`). `purchase-svc` → `ticket-svc` gRPC `IssueTickets`에 초대 표시(`invitation`)를 더했다. `purchase-svc`가 `audit.data-accessed`(초대권 목록을 본 접속기록)를 낸다. 새 서비스 사이 길은 없다.
 
 ### 3.3 서비스 안 구성 요소(C4 3단계)
 
@@ -692,9 +694,9 @@ flowchart LR
 | --- | --- | --- | --- |
 | gw-queue | 소비자 웹: 로비 입장(참가 토큰), 사전 검증 토큰 발급, 대기열 진입, 입장 확정, 대기 상태 파일과 셔플 결과 파일의 Origin(CDN 뒤에서 원본 파일을 주는 서버) | 팬 액세스 토큰 (httpOnly 쿠키) + 구매 권한 검증. 단, 정적 대기 상태 파일 경로는 인증 없이 열어 두고 쿠키를 넘기지 않아, CDN이 모든 사용자에게 같은 캐시로 응답한다 | 티켓 오픈 때 초당 20만 건(200,000 RPS)으로 몰리는 요청을 받는다. 대기열 인프라를 따로 늘리고 줄여 구매 계층을 보호한다 |
 | gw-fan | 소비자 웹: 좌석 예매(스냅샷 조회, 홀드, 주문 생성, 결제 접수), 좌석 델타 WebSocket, 티켓 월렛과 양도, 굿즈 스토어, 관람 후기(사진 올리기·신고 포함), 고객 문의(ADR-0066), 본인확인(시작·결과), 홈 피드·검색·자동완성(인증 없음, CDN 캐시, ADR-0063·0094), 토큰 갱신, Next.js 앱 서버 프록시 호출, 허니팟 경로 `/_t/*` → `trust-svc`(소비자 웹 배포의 같은 출처 경로, 응답은 늘 204, 추천 적용 2026-10-30, docs/features/bot-defense.md §7) | 팬 액세스 토큰 (httpOnly 쿠키). 구매와 좌석 델타 라우트는 입장 토큰(admission_token)을 필수로 검증한다. 토큰 갱신은 리프레시 토큰 쿠키 전용이다 | 구매 경로는 입장이 허용된 5,000명 규모의 걸러진 트래픽이고, 그 밖의 경로는 평시 트래픽이므로 진입 폭주에서 물리적으로 떼어 놓는다 |
-| gw-partner | 파트너 콘솔 UI 호출(공연 등록 같은 파트너 콘솔 API → `core-svc`, 파트너 로그인과 현장 스태프 초대 → `identity-svc`, 기기 배치·현장 현황(`device-placements`·`gate-status`) → `ticket-svc`, 매표소 켜기·현황(`box-office`) → `purchase-svc`, 실시간 판매 현황 → `ops-svc`. 경로별 서비스는 §3 ② 그림, identity·ticket 경로는 추천 적용 2026-10-30), 외부 PG사 웹훅 수신 (토스페이먼츠·포트원 웹훅 → `payment-svc`) | 파트너 관리 계정 세션 (MFA 다중 인증 필수). 웹훅 경로는 인증 없이 받되, `payment-svc`가 PG 결제 조회 API로 무결성을 다시 확인한다 | 멀티 테넌트 격리와 보수적인 레이트 리밋(일정 시간에 받는 요청 수의 상한) 정책 적용 |
+| gw-partner | 파트너 콘솔 UI 호출(공연 등록 같은 파트너 콘솔 API → `core-svc`, 파트너 로그인과 현장 스태프 초대 → `identity-svc`, 기기 배치·현장 현황(`device-placements`·`gate-status`) → `ticket-svc`, 매표소 켜기·현황(`box-office`)과 유보석·초대권(`reserved-seats`·`reservable-seats`·`reserved-seat-releases`·`reserved-seat-schedule`·`invitations`·`invitation-cancellations`) → `purchase-svc`, 실시간 판매 현황 → `ops-svc`. 경로별 서비스는 §3 ② 그림, identity·ticket 경로는 추천 적용 2026-10-30), 외부 PG사 웹훅 수신 (토스페이먼츠·포트원 웹훅 → `payment-svc`) | 파트너 관리 계정 세션 (MFA 다중 인증 필수). 웹훅 경로는 인증 없이 받되, `payment-svc`가 PG 결제 조회 API로 무결성을 다시 확인한다 | 멀티 테넌트 격리와 보수적인 레이트 리밋(일정 시간에 받는 요청 수의 상한) 정책 적용 |
 | gw-ops | 중앙 관제 콘솔 (운영 명령·조회 REST, SSE 흐름 둘(`/v1/ops/live`, `/v1/ops/events/{eventId}/live`. 시간 초과를 끄고 응답을 모으지 않는다), 운영자 로그인 → `identity-svc`, ADR-0100) | 운영자 세션 (MFA 다중 인증) + 사내 허용 IP 대역. 경로는 CloudFront 관제 배포 → 관제 원본 NLB → gw-ops이고, 관제 배포에 연결한 웹 ACL의 맨 앞 규칙이 시청자 IP로 허용 목록을 거른 뒤 gw-ops가 원본 확인 머리와 `CloudFront-Viewer-Address`로 허용 IP를 한 번 더 본다(ADR-0144 결정 2). VPN으로만 닿는 내부 로드 밸런서는 관리 도구(Grafana·ArgoCD·Alertmanager)용이다 | 관제 입구를 사용자 경로와 나눈다. 원본 NLB도 팬 쪽과 따로 둔다(ADR-0144). 프록시 파드는 관제 전용 노드 풀에서 돌아 핫패스 노드의 포화와 떨어진다(ADR-0102) |
-| gw-scanner | 현장 게이트 스캐너 PWA 기기 승인 로그인, 근무 준비, 회차 목록·변경분, 스캔 업로드, 현장 관리, 매표소 판매(`box-offices`·`walkup-sales`) → `purchase-svc`(ADR-0648)(CloudFront를 거치지 않는 직접 연결) | 기기 키 DPoP(운영자가 등록한 기기 키로 요청마다 서명한 증명, RFC 9449. 하드웨어 키가 필요한 운영 환경의 선택지는 기기 인증서 mTLS). 게이트웨이에서 TLS를 종단하고 현장 스태프 토큰(현장 스태프 토큰 키만 신뢰)의 서명·`aud`를 확인한다. DPoP 증명·`cnf.jkt`(기기 키 지문)와 세션·기기 상태는 스캐너 경로 공통 가드와 서비스가 요청마다 확인한다(ADR-0051, 추천 적용 2026-10-28, 기술 검토 중간-057) | 공연 당일 현장 입장 트래픽의 안정적 처리 |
+| gw-scanner | 현장 게이트 스캐너 PWA 기기 승인 로그인, 근무 준비, 회차 목록·변경분, 스캔 업로드, 현장 관리, 매표소 판매(`box-offices`·`walkup-sales`)와 초대권(`invitations`) → `purchase-svc`(ADR-0648·0712)(CloudFront를 거치지 않는 직접 연결) | 기기 키 DPoP(운영자가 등록한 기기 키로 요청마다 서명한 증명, RFC 9449. 하드웨어 키가 필요한 운영 환경의 선택지는 기기 인증서 mTLS). 게이트웨이에서 TLS를 종단하고 현장 스태프 토큰(현장 스태프 토큰 키만 신뢰)의 서명·`aud`를 확인한다. DPoP 증명·`cnf.jkt`(기기 키 지문)와 세션·기기 상태는 스캐너 경로 공통 가드와 서비스가 요청마다 확인한다(ADR-0051, 추천 적용 2026-10-28, 기술 검토 중간-057) | 공연 당일 현장 입장 트래픽의 안정적 처리 |
 | gw-staff | 현장 스태프의 휴대폰 웹: 초대 수락, 스캐너 로그인 승인, 내 배정, 스캐너 로그아웃. 화면과 API가 한 호스트다. 정의만 있고 배포 전이다(ADR-0573) | 스태프 액세스 토큰(Domain 없는 쿠키, `aud` staff) | 스태프 계정과 팬 계정의 권한을 입구에서 나눈다 |
 
 - **클라이언트별 게이트웨이(격벽)를 둔 이유**: 범용 API 게이트웨이 하나 대신 클라이언트 경험별 전용 게이트웨이를 두었다. 이유는 격벽(배의 칸막이처럼 장애가 번지는 범위를 칸마다 가두는 것)이다. 게이트웨이는 응답을 조합하지 않으므로(아래 '4대 안티패턴') 샘 뉴먼(Sam Newman)의 BFF(Backends For Frontends, 화면마다 응답을 모아 조합하는 백엔드)가 아니다. 이 문서에서 BFF는 조합을 맡는 앱 서버(소비자 웹·파트너 콘솔의 Next.js 서버)만 가리킨다(추천 적용 2026-10-28, 기술 검토 낮음-005). Envoy Gateway는 Gateway 리소스별로 독립된 Envoy 프록시 파드 풀을 배포한다. 그래서 대기열 게이트웨이에 20만 RPS가 몰려 포화돼도 예매나 관제 게이트웨이의 프록시 파드는 그 부하를 받지 않는다. 같은 클러스터와 네트워크 경로를 함께 쓰는 부분의 간섭은 K1에서 진입 폭주 중 결제 접수 p99와 오류율로 잰다(docs/planning/01 §3.1).

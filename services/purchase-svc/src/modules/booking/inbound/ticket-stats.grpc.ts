@@ -34,7 +34,12 @@ export function ticketStatsHandlers(uc: TicketStatsUseCases, onError: (method: s
       uc.getDaily.execute({ reportDate: text(call.request.report_date) }).then(
         (events) =>
           cb(null, {
-            events: events.map((e) => ({ event_id: e.eventId, sold_count: e.soldCount, refunded_count: e.refundedCount })),
+            events: events.map((e) => ({
+              event_id: e.eventId,
+              sold_count: e.soldCount,
+              refunded_count: e.refundedCount,
+              ...(e.invitations ? { invitation_issued_count: e.invitations.issued, invitation_ended_count: e.invitations.ended } : {}),
+            })),
           }),
         (err: unknown) => {
           if (err instanceof RangeError) {

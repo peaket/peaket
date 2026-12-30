@@ -38,6 +38,13 @@ import type {
   CreatePartnerAuthTotpConfirmationBody,
   CreatePartnerEventAttendeeExportBody,
   CreatePartnerEventCancellationBody,
+  CreatePartnerEventInvitationCancellationBody,
+  CreatePartnerEventInvitations201,
+  CreatePartnerEventInvitationsBody,
+  CreatePartnerEventReservedSeatRelease200,
+  CreatePartnerEventReservedSeatReleaseBody,
+  CreatePartnerEventReservedSeats201,
+  CreatePartnerEventReservedSeatsBody,
   CreatePartnerEventStaffInvitationBody,
   CreatePartnerMerchOrderCancellation200,
   CreatePartnerMerchOrderCancellationBody,
@@ -61,6 +68,7 @@ import type {
   GateStatus,
   GetPartnerProductionSeatmapParams,
   GetPartnerSeatmapTemplates200,
+  Invitation,
   ListPartnerArtists200,
   ListPartnerArtistsParams,
   ListPartnerDrafts200,
@@ -68,6 +76,9 @@ import type {
   ListPartnerEventAttendeesParams,
   ListPartnerEventBoxOfficeSalesParams,
   ListPartnerEventFlagsParams,
+  ListPartnerEventInvitations200,
+  ListPartnerEventReservableSeats200,
+  ListPartnerEventReservableSeatsParams,
   ListPartnerEventStaffParams,
   ListPartnerMerchOrderItemsParams,
   ListPartnerMerchOrderStatsParams,
@@ -142,11 +153,14 @@ import type {
   PutPartnerDraftImageBody,
   PutPartnerEventBoxOfficeBody,
   PutPartnerEventEntryPolicyBody,
+  PutPartnerEventReservedSeatSchedule200,
+  PutPartnerEventReservedSeatScheduleBody,
   PutPartnerPayoutAccount200,
   PutPartnerProductImageBody,
   PutPartnerProductionSeatmap422,
   PutPartnerRecommendationResponseBody,
   PutPartnerSalePolicy422,
+  ReservedSeatBoard,
   SaleEligibilityListPage,
   SaleEligibilityUploadResult,
   SalePolicyDocument,
@@ -3272,6 +3286,528 @@ export const listPartnerEventBoxOfficeSales = async (eventId: string,
     method: 'GET'
 
 
+  }
+);}
+
+
+export type getPartnerEventReservedSeatsResponse200 = {
+  data: ReservedSeatBoard
+  status: 200
+}
+
+export type getPartnerEventReservedSeatsResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getPartnerEventReservedSeatsResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type getPartnerEventReservedSeatsResponseSuccess = (getPartnerEventReservedSeatsResponse200) & {
+  headers: Headers;
+};
+export type getPartnerEventReservedSeatsResponseError = (getPartnerEventReservedSeatsResponse404 | getPartnerEventReservedSeatsResponse503) & {
+  headers: Headers;
+};
+
+export const getGetPartnerEventReservedSeatsUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/reserved-seats`
+}
+
+/**
+ * ADR-0710, docs/features/reserved-seats.md §3. Cache-Control: no-store
+ * @summary 유보석과 등급별 일반 판매 비율(SCR-075)
+ */
+export const getPartnerEventReservedSeats = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getPartnerEventReservedSeatsResponseSuccess> => {
+
+  return orvalFetch<getPartnerEventReservedSeatsResponseSuccess>(getGetPartnerEventReservedSeatsUrl(eventId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createPartnerEventReservedSeatsResponse201 = {
+  data: CreatePartnerEventReservedSeats201
+  status: 201
+}
+
+export type createPartnerEventReservedSeatsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createPartnerEventReservedSeatsResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createPartnerEventReservedSeatsResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createPartnerEventReservedSeatsResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createPartnerEventReservedSeatsResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createPartnerEventReservedSeatsResponseSuccess = (createPartnerEventReservedSeatsResponse201) & {
+  headers: Headers;
+};
+export type createPartnerEventReservedSeatsResponseError = (createPartnerEventReservedSeatsResponse403 | createPartnerEventReservedSeatsResponse404 | createPartnerEventReservedSeatsResponse409 | createPartnerEventReservedSeatsResponse422 | createPartnerEventReservedSeatsResponse503) & {
+  headers: Headers;
+};
+
+export const getCreatePartnerEventReservedSeatsUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/reserved-seats`
+}
+
+/**
+ * ADR-0710, docs/features/reserved-seats.md §3. 모두 되거나 하나도 안 된다. 팬이 잡았거나 팔린 좌석은 유보하지 못한다
+ * @summary 좌석 유보하기(파트너 관리자)
+ */
+export const createPartnerEventReservedSeats = async (eventId: string,
+    createPartnerEventReservedSeatsBody: CreatePartnerEventReservedSeatsBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerEventReservedSeatsResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createPartnerEventReservedSeatsResponseSuccess>(getCreatePartnerEventReservedSeatsUrl(eventId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createPartnerEventReservedSeatsBody)
+  }
+);}
+
+
+export type createPartnerEventReservedSeatReleaseResponse200 = {
+  data: CreatePartnerEventReservedSeatRelease200
+  status: 200
+}
+
+export type createPartnerEventReservedSeatReleaseResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createPartnerEventReservedSeatReleaseResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createPartnerEventReservedSeatReleaseResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createPartnerEventReservedSeatReleaseResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createPartnerEventReservedSeatReleaseResponseSuccess = (createPartnerEventReservedSeatReleaseResponse200) & {
+  headers: Headers;
+};
+export type createPartnerEventReservedSeatReleaseResponseError = (createPartnerEventReservedSeatReleaseResponse403 | createPartnerEventReservedSeatReleaseResponse404 | createPartnerEventReservedSeatReleaseResponse409 | createPartnerEventReservedSeatReleaseResponse503) & {
+  headers: Headers;
+};
+
+export const getCreatePartnerEventReservedSeatReleaseUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/reserved-seat-releases`
+}
+
+/**
+ * ADR-0711, docs/features/reserved-seats.md §4. 다시 승인받지 않는다. 초대권이 나간 좌석이 하나라도 있으면 아무것도 풀지 않는다
+ * @summary 유보석 풀기(파트너 관리자). 바로 판매로 돌아간다
+ */
+export const createPartnerEventReservedSeatRelease = async (eventId: string,
+    createPartnerEventReservedSeatReleaseBody: CreatePartnerEventReservedSeatReleaseBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerEventReservedSeatReleaseResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createPartnerEventReservedSeatReleaseResponseSuccess>(getCreatePartnerEventReservedSeatReleaseUrl(eventId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createPartnerEventReservedSeatReleaseBody)
+  }
+);}
+
+
+export type putPartnerEventReservedSeatScheduleResponse200 = {
+  data: PutPartnerEventReservedSeatSchedule200
+  status: 200
+}
+
+export type putPartnerEventReservedSeatScheduleResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type putPartnerEventReservedSeatScheduleResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putPartnerEventReservedSeatScheduleResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type putPartnerEventReservedSeatScheduleResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type putPartnerEventReservedSeatScheduleResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type putPartnerEventReservedSeatScheduleResponseSuccess = (putPartnerEventReservedSeatScheduleResponse200) & {
+  headers: Headers;
+};
+export type putPartnerEventReservedSeatScheduleResponseError = (putPartnerEventReservedSeatScheduleResponse403 | putPartnerEventReservedSeatScheduleResponse404 | putPartnerEventReservedSeatScheduleResponse409 | putPartnerEventReservedSeatScheduleResponse422 | putPartnerEventReservedSeatScheduleResponse503) & {
+  headers: Headers;
+};
+
+export const getPutPartnerEventReservedSeatScheduleUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/reserved-seat-schedule`
+}
+
+/**
+ * ADR-0711, docs/features/reserved-seats.md §4. releaseAt이 null이면 자동으로 풀지 않는다
+ * @summary 자동으로 풀 시각 바꾸기(파트너 관리자)
+ */
+export const putPartnerEventReservedSeatSchedule = async (eventId: string,
+    putPartnerEventReservedSeatScheduleBody: PutPartnerEventReservedSeatScheduleBody, options?: Parameters<typeof orvalFetch>[1]): Promise<putPartnerEventReservedSeatScheduleResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<putPartnerEventReservedSeatScheduleResponseSuccess>(getPutPartnerEventReservedSeatScheduleUrl(eventId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(putPartnerEventReservedSeatScheduleBody)
+  }
+);}
+
+
+export type listPartnerEventReservableSeatsResponse200 = {
+  data: ListPartnerEventReservableSeats200
+  status: 200
+}
+
+export type listPartnerEventReservableSeatsResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type listPartnerEventReservableSeatsResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type listPartnerEventReservableSeatsResponseSuccess = (listPartnerEventReservableSeatsResponse200) & {
+  headers: Headers;
+};
+export type listPartnerEventReservableSeatsResponseError = (listPartnerEventReservableSeatsResponse404 | listPartnerEventReservableSeatsResponse503) & {
+  headers: Headers;
+};
+
+export const getListPartnerEventReservableSeatsUrl = (eventId: string,
+    params: ListPartnerEventReservableSeatsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/partner/events/${encodeURIComponent(String(eventId))}/reservable-seats?${stringifiedParams}` : `/v1/partner/events/${encodeURIComponent(String(eventId))}/reservable-seats`
+}
+
+/**
+ * ADR-0710, docs/features/reserved-seats.md §8. Cache-Control: no-store
+ * @summary 구역의 좌석과 지금 상태(유보할 좌석 고르기)
+ */
+export const listPartnerEventReservableSeats = async (eventId: string,
+    params: ListPartnerEventReservableSeatsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listPartnerEventReservableSeatsResponseSuccess> => {
+
+  return orvalFetch<listPartnerEventReservableSeatsResponseSuccess>(getListPartnerEventReservableSeatsUrl(eventId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type listPartnerEventInvitationsResponse200 = {
+  data: ListPartnerEventInvitations200
+  status: 200
+}
+
+export type listPartnerEventInvitationsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listPartnerEventInvitationsResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type listPartnerEventInvitationsResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type listPartnerEventInvitationsResponseSuccess = (listPartnerEventInvitationsResponse200) & {
+  headers: Headers;
+};
+export type listPartnerEventInvitationsResponseError = (listPartnerEventInvitationsResponse403 | listPartnerEventInvitationsResponse404 | listPartnerEventInvitationsResponse503) & {
+  headers: Headers;
+};
+
+export const getListPartnerEventInvitationsUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/invitations`
+}
+
+/**
+ * ADR-0712, docs/features/reserved-seats.md §6. 한 회차의 초대권을 모두 준다(상한이 있어 나누지 않는다). Cache-Control: no-store
+ * @summary 초대권 목록(파트너 관리자). 볼 때마다 접속기록을 남긴다
+ */
+export const listPartnerEventInvitations = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listPartnerEventInvitationsResponseSuccess> => {
+
+  return orvalFetch<listPartnerEventInvitationsResponseSuccess>(getListPartnerEventInvitationsUrl(eventId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createPartnerEventInvitationsResponse201 = {
+  data: CreatePartnerEventInvitations201
+  status: 201
+}
+
+export type createPartnerEventInvitationsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createPartnerEventInvitationsResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createPartnerEventInvitationsResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createPartnerEventInvitationsResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createPartnerEventInvitationsResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createPartnerEventInvitationsResponseSuccess = (createPartnerEventInvitationsResponse201) & {
+  headers: Headers;
+};
+export type createPartnerEventInvitationsResponseError = (createPartnerEventInvitationsResponse403 | createPartnerEventInvitationsResponse404 | createPartnerEventInvitationsResponse409 | createPartnerEventInvitationsResponse422 | createPartnerEventInvitationsResponse503) & {
+  headers: Headers;
+};
+
+export const getCreatePartnerEventInvitationsUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/invitations`
+}
+
+/**
+ * ADR-0712, docs/features/reserved-seats.md §5. 0원 종이 표다. 양도와 환불이 없다. 표는 현장 매표소에서 뽑는다
+ * @summary 초대권 발행(파트너 관리자). 고른 유보석마다 한 장
+ */
+export const createPartnerEventInvitations = async (eventId: string,
+    createPartnerEventInvitationsBody: CreatePartnerEventInvitationsBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerEventInvitationsResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createPartnerEventInvitationsResponseSuccess>(getCreatePartnerEventInvitationsUrl(eventId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createPartnerEventInvitationsBody)
+  }
+);}
+
+
+export type createPartnerEventInvitationCancellationResponse200 = {
+  data: Invitation
+  status: 200
+}
+
+export type createPartnerEventInvitationCancellationResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createPartnerEventInvitationCancellationResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createPartnerEventInvitationCancellationResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createPartnerEventInvitationCancellationResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createPartnerEventInvitationCancellationResponseSuccess = (createPartnerEventInvitationCancellationResponse200) & {
+  headers: Headers;
+};
+export type createPartnerEventInvitationCancellationResponseError = (createPartnerEventInvitationCancellationResponse403 | createPartnerEventInvitationCancellationResponse404 | createPartnerEventInvitationCancellationResponse409 | createPartnerEventInvitationCancellationResponse503) & {
+  headers: Headers;
+};
+
+export const getCreatePartnerEventInvitationCancellationUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/invitation-cancellations`
+}
+
+/**
+ * ADR-0712, docs/features/reserved-seats.md §5.4. 입장 시작 전까지만 한다. 다시 보내도 같다
+ * @summary 초대권 거두기(파트너 관리자). 표를 무효로 하고 좌석은 유보석으로 남는다
+ */
+export const createPartnerEventInvitationCancellation = async (eventId: string,
+    createPartnerEventInvitationCancellationBody: CreatePartnerEventInvitationCancellationBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerEventInvitationCancellationResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createPartnerEventInvitationCancellationResponseSuccess>(getCreatePartnerEventInvitationCancellationUrl(eventId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createPartnerEventInvitationCancellationBody)
   }
 );}
 

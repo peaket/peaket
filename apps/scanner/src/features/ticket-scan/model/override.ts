@@ -58,7 +58,7 @@ export async function runOverride(
 ): Promise<{ recorded: true; outcome: JudgeOutcome; state: PackageState } | { recorded: false }> {
   const ticket: StoredTicket | undefined = d.state.tickets.get(d.ticketId);
   if (!ticket || CANCELLED_STATUSES.has(ticket.status)) return { recorded: false };
-  const outcome = { result: 'PASS', direction: d.state.placement.mode, ticketId: ticket.ticketId, seatLabel: ticket.seatLabel } as const;
+  const outcome = { result: 'PASS', direction: d.state.placement.mode, ticketId: ticket.ticketId, seatLabel: ticket.seatLabel, ...(ticket.invitation ? { invitation: true as const } : {}) } as const;
   const note = d.note?.slice(0, OVERRIDE_NOTE_MAX);
   const written = await recordScan(d, {
     ...(d.id ? { id: d.id } : {}),

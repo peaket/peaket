@@ -2,7 +2,6 @@
 import { ticketV1Ticket } from '@peaket/contracts/proto';
 import type { GrpcLbProfile } from '@peaket/platform';
 import { type PaperTicket, type PaperTickets, PaperTicketsUnavailable } from '../domain/ports.js';
-import type { WalkupSeat } from '../domain/walkup-sale.js';
 import { ServiceClient } from './grpc-client.js';
 
 const DEADLINE_MS = 2_000;
@@ -14,7 +13,7 @@ export class GrpcPaperTickets implements PaperTickets {
     this.#client = new ServiceClient({ ...o, descriptor: ticketV1Ticket, service: 'peaket.ticket.v1.TicketService', dependency: 'ticket-svc', timeoutCapMs: DEADLINE_MS });
   }
 
-  async issue(q: { saleId: string; eventId: string; generation: number; seats: readonly WalkupSeat[]; eventStartsAtMs: number }): Promise<PaperTicket[]> {
+  async issue(q: Parameters<PaperTickets['issue']>[0]): Promise<PaperTicket[]> {
     const r = await this.#call('IssueTickets', {
       order_id: q.saleId,
       event_id: q.eventId,
@@ -25,6 +24,7 @@ export class GrpcPaperTickets implements PaperTickets {
       seat_labels: q.seats.map((s) => s.label),
       gate_zones: q.seats.map((s) => s.gateZone),
       paper: true,
+      ...(q.invitation ? { invitation: true } : {}),
     });
     const rows = Array.isArray(r.tickets) ? (r.tickets as { seat_id?: unknown; ticket_id?: unknown; status?: unknown; paper_qr?: unknown }[]) : [];
     const tickets = rows.flatMap((t) =>

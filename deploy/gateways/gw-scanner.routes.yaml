@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-scanner.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 acc58c0c091d099886c88e588f3b2578e0d7f931a222f74f34240467d3196435
+# openapi info.version 1.0.0-draft · 계약 sha256 85ff8e743bc5740836ce31c47b3ea24299288302b59c768b467926e6fd942a2d
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -39,6 +39,10 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/scanner/flags(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/invitations(/.*)?
           method: TRACE
         - path:
             type: RegularExpression
@@ -367,6 +371,38 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/scanner/box-offices/[^/]+/seats
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/scanner/invitations
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/scanner/invitations
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/invitations/[^/]+/print-confirmation
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/invitations/[^/]+/print-confirmation
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/invitations/[^/]+/ticket-reissues
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/invitations/[^/]+/ticket-reissues
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/invitations/[^/]+/tickets
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/invitations/[^/]+/tickets
           method: OPTIONS
         - path:
             type: Exact

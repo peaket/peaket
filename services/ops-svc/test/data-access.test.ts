@@ -120,6 +120,16 @@ const shippingBase = { eventKey: '0194f065-0000-7000-8000-0000000000a3', sourceS
 const addressView = (o: Partial<DataAccessed> = {}): DataAccessed => ({ ...shippingBase, action: 'VIEW_UNMASKED', orderId: ORDER, targetCount: 1, ...o });
 const shippingDownload = (o: Partial<DataAccessed> = {}): DataAccessed => ({ ...shippingBase, action: 'DOWNLOAD', reason: '발송 준비', format: 'CSV', targetCount: 3, itemStatuses: ['READY', 'SHIPPED'], ...o });
 
+describe('FR-064 초대권 목록 접근(ADR-0712)', () => {
+  test('RS-T15 ④ 초대권 목록을 본 일은 회차와 함께 남고, 내려받기나 배송지 칸은 거절한다', () => {
+    const seen = list({ targetKind: 'INVITATION_LIST', sourceService: 'purchase-svc', pageLimit: 3, targetCount: 3 });
+    expect(adminDataAccessRowOf(seen, NOW)).toMatchObject({ action: 'LIST', targetKind: 'INVITATION_LIST', eventId: EVENT, promoterId: PROMOTER, sourceService: 'purchase-svc', filter: { limit: 3 }, targetCount: 3 });
+    for (const wrong of [download({ targetKind: 'INVITATION_LIST' }), list({ targetKind: 'INVITATION_LIST', eventId: undefined }), list({ targetKind: 'INVITATION_LIST', orderId: ORDER })]) {
+      expect(() => adminDataAccessRowOf(wrong, NOW)).toThrow(RangeError);
+    }
+  });
+});
+
 describe('FR-064 굿즈 배송지 접근(ADR-0531)', () => {
   test('FR-064 ③ 배송지 보기는 본 주문을, 배송 명단은 거른 조건을 filter에 남긴다', () => {
     expect(adminDataAccessRowOf(addressView(), NOW)).toMatchObject({ action: 'VIEW_UNMASKED', targetKind: 'SHIPPING_LIST', promoterId: PROMOTER, eventId: null, filter: { orderId: ORDER }, reason: null, format: null, targetCount: 1 });

@@ -309,6 +309,13 @@ test('BX-T7 ⑥ 목록에 있는 종이 표는 목록의 상태와 구역을 따
   expectOutcome(await run(await paperQr(), listedPaper()), { result: 'PASS', seatLabel: 'R구역 12열 8번' });
 });
 
+test('RS-T12 ⑤ 목록에 있는 초대권은 초대라고 알리며 통과하고, 거둔 초대권은 거절하고, 목록에 없으면 표시 없이 통과한다', async () => {
+  const invited = await run(await paperQr(), listedPaper({ invitation: true }));
+  expectOutcome(invited, { result: 'PASS', invitation: true, seatLabel: 'R구역 12열 8번' });
+  expectOutcome(await run(await paperQr(), listedPaper({ invitation: true, status: 'VOIDED' })), { result: 'REJECT', reason: 'TICKET_CANCELLED' });
+  assert.equal('invitation' in (await run(await paperQr(), disconnected())), false);
+});
+
 test('BX-T7 ⑦ 종이 표는 휴대폰 QR로 들어갈 수 없고, 휴대폰 표의 키로 종이 표를 만들 수 없다', async () => {
   expectOutcome(await run(await qrOf(SOLD), listedPaper()), { result: 'REJECT', reason: 'KEY_UNKNOWN' });
   // otherKey는 목록의 표 T에 등록된 기기 키다

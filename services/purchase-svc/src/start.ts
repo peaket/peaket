@@ -119,6 +119,7 @@ import {
 } from './modules/refund/index.js';
 import { fanReauthGateFromEnv, fanReauthResultLogger, requireOpsInternalToken } from './refund-wiring.js';
 import { wireBoxOffice } from './box-office-wiring.js';
+import { wireReservedSeats } from './reserved-seats-wiring.js';
 import { DrizzleWalkupSaleStore, walkupStaffHandlers, walkupStaffServiceDefinition } from './modules/box-office/index.js';
 import { startPurchaseGrpcServer } from './grpc-server.js';
 import { AuthorityDataReads, authorityDataHandlers, DrizzleAuthorityOrders, purchaseAuthorityPackage } from './modules/authority-data/index.js';
@@ -796,6 +797,11 @@ export async function start(o: StartOptions): Promise<StartedService> {
         logger: { info: (obj, msg) => log?.info(obj, msg), warn: (obj, msg) => log?.warn(obj, msg), error: (obj, msg) => log?.error(obj, msg) },
       })
     : undefined;
+  // 유보석과 초대권(ADR-0710~0712)
+  const reservedSeats =
+    database && boxOffice
+      ? wireReservedSeats({ database, redis, seatMap, owners: boxOffice.owners, tickets: boxOffice.tickets, clock: systemClock, logger: { info: (obj, msg) => log?.info(obj, msg), warn: (obj, msg) => log?.warn(obj, msg), error: (obj, msg) => log?.error(obj, msg) } })
+      : undefined;
   const service = await createService({
     name: SERVICE,
     env,
@@ -814,7 +820,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       holdFreeze: { pauseView: holdPauseView, lifecycle: holdLifecycle },
       ...(database ? { seatSales: new DrizzleSeatSales(database, seatEvents) } : {}),
       // 판매 열기 내부 경로(BAT-616): core-svc 승인이 부르면 event_sale UPCOMING·seat_rebuild 판 1·좌석 Redis를 차례로 연다
-      ...(database ? { saleOpen: { events: new DrizzleEventSale({ database, clock: systemClock, ...(tradeCodec ? { codec: tradeCodec } : {}) }), marks: new DrizzleSeatRebuildSource(database) } } : {}),
+      ...(database ? { saleOpen: { events: new DrizzleEventSale({ database, clock: systemClock, ...(tradeCodec ? { codec: tradeCodec } : {}) }), marks: new DrizzleSeatRebuildSource(database), ...(reservedSeats ? { holdReservedSeats: (eventId: string) => reservedSeats.parts.sync.holdBeforeSale(eventId) } : {}) } } : {}),
       ...(booking ? { booking } : {}),
       ...(refund ? { refund } : {}),
       ...(priority ? { priority } : {}),
@@ -830,6 +836,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       ...(database ? { attendeeExport: { database, labels: { resolve: async (eventId: string, seatIds: readonly string[]) => (await soldSeatMap.resolve(eventId, [...seatIds])).map((s) => s?.label) } } } : {}),
       ...(database ? { fanRead: { database } } : {}),
       ...(boxOffice ? { boxOffice: boxOffice.parts } : {}),
+      ...(reservedSeats ? { reservedSeats: reservedSeats.parts } : {}),
       hotPath,
       funnel,
       admission: {
@@ -878,6 +885,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   }
   csCaseSignals.register(service.metrics.registry);
   boxOffice?.registerMetrics(service.metrics.registry);
+  reservedSeats?.registerMetrics(service.metrics.registry);
   refundSignals.register(service.metrics.registry);
   // 첫 환급 판정 전에 서킷 상태를 한 번 읽는다(기다리지 않는다). 읽기 실패는 모든 몫을 거짓으로 두고 경고만 남긴다
   if (pgCircuits) void pgCircuits.refresh();
@@ -1378,6 +1386,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   prioritySync?.start();
   boxOffice?.parts.runner.start();
   boxOffice?.parts.watch.start();
+  reservedSeats?.parts.runner.start();
   saleStateJudge?.start();
   sagaRunner?.start();
   ticketRunner?.start();
@@ -1436,7 +1445,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       // 제어 gRPC 서버는 새 제어를 받지 않고 돌던 호출을 기다린다(ADR-0102의 우아한 종료)
       (controlServer?.close() ?? Promise.resolve()).catch((err: unknown) => service.logger.error({ err: errorSummary(err) }, '제어 gRPC 서버 닫기 실패')),
     ])
-      .then(() => Promise.all([admissionLoader?.stop(), saleReconciler?.stop(), sweeper.stop(), seatAvailability.stop(), sessionSweeper.stop(), prioritySync?.stop(), boxOffice?.parts.runner.stop(), boxOffice?.parts.watch.stop(), saleStateJudge?.stop(), sagaRunner?.stop(), ticketRunner?.stop(), ticketVoidRunner?.stop(), compensationRunner?.stop(), paymentStatusWaiters?.stop(), refundGrpc?.close()]))
+      .then(() => Promise.all([admissionLoader?.stop(), saleReconciler?.stop(), sweeper.stop(), seatAvailability.stop(), sessionSweeper.stop(), prioritySync?.stop(), boxOffice?.parts.runner.stop(), boxOffice?.parts.watch.stop(), reservedSeats?.parts.runner.stop(), saleStateJudge?.stop(), sagaRunner?.stop(), ticketRunner?.stop(), ticketVoidRunner?.stop(), compensationRunner?.stop(), paymentStatusWaiters?.stop(), refundGrpc?.close()]))
       .then(() => {
         priorityCopies?.close();
       })

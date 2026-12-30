@@ -13,6 +13,8 @@
     {'schema': 'silver', 'table': 'slv_purchase_session', 'column': 'queue_entry_ref', 'type': 'String', 'after': 'tickets'},
     {'schema': 'silver', 'table': 'slv_purchase_session', 'column': 'bot_class', 'type': 'String', 'after': 'queue_entry_ref'},
     {'schema': 'gold', 'table': 'fct_hold_attempt', 'column': 'auto_result', 'type': 'String', 'after': 'result'},
+    {'schema': 'silver', 'table': 'slv_ticket', 'column': 'admission', 'type': 'String', 'after': 'scanned_at'},
+    {'schema': 'gold', 'table': 'fct_event_summary', 'column': 'invitations_issued', 'type': 'Int64', 'after': 'tickets_issued'},
     {'schema': 'gold', 'table': 'dim_tier', 'column': 'tier_name', 'type': 'String', 'after': 'tier_rank'},
   ] -%}
   {%- if execute -%}

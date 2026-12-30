@@ -7,6 +7,8 @@ import {
   type BoxOfficeParts,
   createBoxOffice,
   type CustomerRefund,
+  type EventOwners,
+  type PaperTickets,
   DrizzlePaperCompensations,
   DrizzleWalkupSaleStore,
   GrpcAdminAuthz,
@@ -45,6 +47,9 @@ export interface BoxOfficeWiring {
   readonly parts: BoxOfficeParts;
   readonly scanner: ScannerAuthWiring;
   readonly adminAuthz: AdminAuthzPort;
+  /** 유보석·초대권이 함께 쓰는 클라이언트(reserved-seats-wiring.ts) */
+  readonly owners: EventOwners;
+  readonly tickets: PaperTickets;
   registerMetrics(registry: Registry): void;
   close(): void;
 }
@@ -87,6 +92,8 @@ export function wireBoxOffice(o: BoxOfficeWiringOptions): BoxOfficeWiring | unde
     parts,
     scanner: { devices, sessions, replay: new RedisDpopReplay(o.redis), ...scannerApiOriginOf(env) },
     adminAuthz,
+    owners,
+    tickets,
     registerMetrics: (registry) => void signals.register(registry),
     close: () => {
       for (const c of [payments, refunds, transfers, tickets, devices, sessions, adminAuthz]) c.close();

@@ -46,7 +46,7 @@ export function feedbackOf(outcome: unknown): ScanFeedback {
       icon: ICONS.pass,
       sound: SOUNDS.pass,
       vibrationMs: VIBRATIONS.pass,
-      announcement: sentence(seat ? `통과. ${seat}` : '통과'),
+      announcement: sentence(['통과', ...(o.invitation ? ['초대'] : []), ...(seat ? [seat] : [])].join('. ')),
     };
   }
   if (o.result === 'RETRY') {

@@ -108,9 +108,9 @@ const pgCharge = (o: { orderRef: string; pg?: 'TOSS' | 'PORTONE' | 'SIMULATOR'; 
 });
 
 describe('원본·기록이 없을 때', () => {
-  it('비어 있으면 20개가 모두 PASS다', async () => {
+  it('비어 있으면 21개가 모두 PASS다', async () => {
     const { run } = await check();
-    expect(run.results.map((r) => r.id)).toEqual(['Q1', 'Q2', 'S1', 'S2', 'S3', 'S4', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9', 'M1', 'M2', 'M3', 'M4', 'M5']);
+    expect(run.results.map((r) => r.id)).toEqual(['Q1', 'Q2', 'S1', 'S2', 'S3', 'S4', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9', 'P10', 'M1', 'M2', 'M3', 'M4', 'M5']);
     expect(run.results.every((r) => r.result === 'PASS')).toBe(true);
   });
 
@@ -814,6 +814,34 @@ describe('환불(K7, D18-3, P7·P8)', () => {
     run = (await check({ records })).run;
     expect(res(run, 'P8')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
     expect(res(run, 'P7')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+  });
+});
+
+describe('유보석과 초대권(ADR-0710·0712, docs/features/reserved-seats.md §10)', () => {
+  const invite = async (o: { status?: string; seatStatus?: string | null; ticketStatus: string }) => {
+    const [id, reservationId, ticketId, seatId] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    await ins('purchase', 'invitation', { id, reservation_id: reservationId, recipient_name: '홍길동', status: o.status ?? 'ISSUED', ticket_id: ticketId });
+    if (o.seatStatus !== null) await ins('purchase', 'seat_sale', { event_id: EVENT, seat_id: seatId, order_id: reservationId, status: o.seatStatus ?? 'RESERVED' });
+    await ins('ticket', 'ticket', { id: ticketId, event_id: EVENT, seat_id: seatId, status: o.ticketStatus });
+    return { id, seatId, ticketId };
+  };
+
+  it('RS-T19 ② 유보 줄이 있는 초대권과 거둬서 무효가 된 초대권은 어느 불변식도 어기지 않는다', async () => {
+    await invite({ ticketStatus: 'ISSUED' });
+    await invite({ status: 'RECLAIMED', ticketStatus: 'VOIDED' });
+    await ins('purchase', 'event_sale', { event_id: EVENT, sellable_seats: 10 });
+    expect(failed((await check()).run)).toEqual([]);
+  });
+
+  it('RS-T19 ③ 유보석과 판매가 한 좌석에 함께 있으면 S1, 유보 줄이 없는 초대권은 P10, 끝난 초대권의 살아 있는 표는 P5 위반이다', async () => {
+    const { seatId } = await invite({ ticketStatus: 'ISSUED' });
+    await ins('purchase', 'seat_sale', { event_id: EVENT, seat_id: seatId, order_id: randomUUID(), status: 'PENDING' });
+    const loose = await invite({ seatStatus: null, ticketStatus: 'ISSUED' });
+    const ended = await invite({ status: 'RECLAIMED', ticketStatus: 'ISSUED' });
+    const { run } = await check();
+    expect(res(run, 'S1').details.map((d) => d.subject)).toEqual([`${EVENT}:${seatId}`]);
+    expect(res(run, 'P10').details.map((d) => d.subject)).toEqual([loose.id]);
+    expect(res(run, 'P5').details.map((d) => d.subject)).toEqual([ended.ticketId]);
   });
 });
 

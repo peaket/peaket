@@ -189,6 +189,10 @@ export type OperationId =
   | 'createPartnerAuthUnlockLink'
   | 'createPartnerEventAttendeeExport'
   | 'createPartnerEventCancellation'
+  | 'createPartnerEventInvitationCancellation'
+  | 'createPartnerEventInvitations'
+  | 'createPartnerEventReservedSeatRelease'
+  | 'createPartnerEventReservedSeats'
   | 'createPartnerEventSettlementExport'
   | 'createPartnerEventStaffInvitation'
   | 'createPartnerMerchDeliveryExport'
@@ -231,6 +235,7 @@ export type OperationId =
   | 'createScannerDeviceAuthorization'
   | 'createScannerDeviceEnrollment'
   | 'createScannerFlagResolution'
+  | 'createScannerInvitationTicketReissue'
   | 'createScannerScan'
   | 'createScannerToken'
   | 'createScannerWalkupSale'
@@ -382,6 +387,7 @@ export type OperationId =
   | 'getPartnerEventGateStatus'
   | 'getPartnerEventLiveSnapshot'
   | 'getPartnerEventReport'
+  | 'getPartnerEventReservedSeats'
   | 'getPartnerEventSalesPace'
   | 'getPartnerEventSettlements'
   | 'getPartnerMerchOrderDelivery'
@@ -479,6 +485,8 @@ export type OperationId =
   | 'listPartnerEventAttendees'
   | 'listPartnerEventBoxOfficeSales'
   | 'listPartnerEventFlags'
+  | 'listPartnerEventInvitations'
+  | 'listPartnerEventReservableSeats'
   | 'listPartnerEventStaff'
   | 'listPartnerMerchOrderItems'
   | 'listPartnerMerchOrderStats'
@@ -495,6 +503,8 @@ export type OperationId =
   | 'listReviews'
   | 'listScannerBoxOfficeSeats'
   | 'listScannerEventFlags'
+  | 'listScannerInvitationTickets'
+  | 'listScannerInvitations'
   | 'listScannerWalkupSaleTickets'
   | 'listScannerWalkupSales'
   | 'listSearchResults'
@@ -520,6 +530,7 @@ export type OperationId =
   | 'putPartnerEventBoxOffice'
   | 'putPartnerEventDevicePlacement'
   | 'putPartnerEventEntryPolicy'
+  | 'putPartnerEventReservedSeatSchedule'
   | 'putPartnerMerchOrderItemReturnShipment'
   | 'putPartnerMerchOrderItemShipment'
   | 'putPartnerMerchOrderShipment'
@@ -532,6 +543,7 @@ export type OperationId =
   | 'putScannerBoxOffice'
   | 'putScannerEventDevicePlacement'
   | 'putScannerEventQueueReport'
+  | 'putScannerInvitationPrintConfirmation'
   | 'putScannerShiftReadiness'
   | 'putScannerWalkupSaleCancellation'
   | 'putScannerWalkupSalePayment'
@@ -741,6 +753,10 @@ export const OPERATIONS = {
   createPartnerAuthUnlockLink: {operationId: "createPartnerAuthUnlockLink",method: "POST",path: "/v1/partner/auth/unlock-links",host: "partner-api",kind: "write",cookie: false},
   createPartnerEventAttendeeExport: {operationId: "createPartnerEventAttendeeExport",method: "POST",path: "/v1/partner/events/{eventId}/attendee-exports",host: "partner-api",kind: "write",cookie: true},
   createPartnerEventCancellation: {operationId: "createPartnerEventCancellation",method: "POST",path: "/v1/partner/events/{eventId}/cancellation",host: "partner-api",kind: "write",idempotent: true,cookie: true},
+  createPartnerEventInvitationCancellation: {operationId: "createPartnerEventInvitationCancellation",method: "POST",path: "/v1/partner/events/{eventId}/invitation-cancellations",host: "partner-api",kind: "write",cookie: true},
+  createPartnerEventInvitations: {operationId: "createPartnerEventInvitations",method: "POST",path: "/v1/partner/events/{eventId}/invitations",host: "partner-api",kind: "write",cookie: true},
+  createPartnerEventReservedSeatRelease: {operationId: "createPartnerEventReservedSeatRelease",method: "POST",path: "/v1/partner/events/{eventId}/reserved-seat-releases",host: "partner-api",kind: "write",cookie: true},
+  createPartnerEventReservedSeats: {operationId: "createPartnerEventReservedSeats",method: "POST",path: "/v1/partner/events/{eventId}/reserved-seats",host: "partner-api",kind: "write",cookie: true},
   createPartnerEventSettlementExport: {operationId: "createPartnerEventSettlementExport",method: "POST",path: "/v1/partner/events/{eventId}/settlement-exports",host: "partner-api",kind: "write",cookie: true},
   createPartnerEventStaffInvitation: {operationId: "createPartnerEventStaffInvitation",method: "POST",path: "/v1/partner/events/{eventId}/staff-invitations",host: "partner-api",kind: "write",cookie: true},
   createPartnerMerchDeliveryExport: {operationId: "createPartnerMerchDeliveryExport",method: "POST",path: "/v1/partner/merch-delivery-exports",host: "partner-api",kind: "write",cookie: true},
@@ -783,6 +799,7 @@ export const OPERATIONS = {
   createScannerDeviceAuthorization: {operationId: "createScannerDeviceAuthorization",method: "POST",path: "/v1/scanner/device-authorizations",host: "scanner-api",kind: "write",cookie: false},
   createScannerDeviceEnrollment: {operationId: "createScannerDeviceEnrollment",method: "POST",path: "/v1/scanner/device-enrollments",host: "scanner-api",kind: "write",cookie: false},
   createScannerFlagResolution: {operationId: "createScannerFlagResolution",method: "POST",path: "/v1/scanner/flags/{flagId}/resolution",host: "scanner-api",kind: "write",cookie: false},
+  createScannerInvitationTicketReissue: {operationId: "createScannerInvitationTicketReissue",method: "POST",path: "/v1/scanner/invitations/{invitationId}/ticket-reissues",host: "scanner-api",kind: "write",cookie: false},
   createScannerScan: {operationId: "createScannerScan",method: "POST",path: "/v1/scanner/scans",host: "scanner-api",kind: "write",cookie: false},
   createScannerToken: {operationId: "createScannerToken",method: "POST",path: "/v1/scanner/token",host: "scanner-api",kind: "write",cookie: false},
   createScannerWalkupSale: {operationId: "createScannerWalkupSale",method: "POST",path: "/v1/scanner/walkup-sales",host: "scanner-api",kind: "write",idempotent: true,cookie: false},
@@ -934,6 +951,7 @@ export const OPERATIONS = {
   getPartnerEventGateStatus: {operationId: "getPartnerEventGateStatus",method: "GET",path: "/v1/partner/events/{eventId}/gate-status",host: "partner-api",kind: "read",cookie: true},
   getPartnerEventLiveSnapshot: {operationId: "getPartnerEventLiveSnapshot",method: "GET",path: "/v1/partner/events/{eventId}/live-snapshot",host: "partner-api",kind: "read",cookie: true},
   getPartnerEventReport: {operationId: "getPartnerEventReport",method: "GET",path: "/v1/partner/events/{eventId}/report",host: "partner-api",kind: "read",cookie: true},
+  getPartnerEventReservedSeats: {operationId: "getPartnerEventReservedSeats",method: "GET",path: "/v1/partner/events/{eventId}/reserved-seats",host: "partner-api",kind: "read",cookie: true},
   getPartnerEventSalesPace: {operationId: "getPartnerEventSalesPace",method: "GET",path: "/v1/partner/events/{eventId}/report-pace",host: "partner-api",kind: "read",cookie: true},
   getPartnerEventSettlements: {operationId: "getPartnerEventSettlements",method: "GET",path: "/v1/partner/events/{eventId}/settlements",host: "partner-api",kind: "read",cookie: true},
   getPartnerMerchOrderDelivery: {operationId: "getPartnerMerchOrderDelivery",method: "GET",path: "/v1/partner/merch-orders/{orderId}/delivery",host: "partner-api",kind: "read",cookie: true},
@@ -1031,6 +1049,8 @@ export const OPERATIONS = {
   listPartnerEventAttendees: {operationId: "listPartnerEventAttendees",method: "GET",path: "/v1/partner/events/{eventId}/attendees",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit","orderId","tier"]},
   listPartnerEventBoxOfficeSales: {operationId: "listPartnerEventBoxOfficeSales",method: "GET",path: "/v1/partner/events/{eventId}/box-office-sales",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerEventFlags: {operationId: "listPartnerEventFlags",method: "GET",path: "/v1/partner/events/{eventId}/flags",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
+  listPartnerEventInvitations: {operationId: "listPartnerEventInvitations",method: "GET",path: "/v1/partner/events/{eventId}/invitations",host: "partner-api",kind: "read",cookie: true},
+  listPartnerEventReservableSeats: {operationId: "listPartnerEventReservableSeats",method: "GET",path: "/v1/partner/events/{eventId}/reservable-seats",host: "partner-api",kind: "read",cookie: true,query: ["sectionId"]},
   listPartnerEventStaff: {operationId: "listPartnerEventStaff",method: "GET",path: "/v1/partner/events/{eventId}/staff",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerMerchOrderItems: {operationId: "listPartnerMerchOrderItems",method: "GET",path: "/v1/partner/merch-order-items",host: "partner-api",kind: "read",cookie: true,query: ["cursor","from","fulfillment","limit","orderNumber","productId","status","to"]},
   listPartnerMerchOrderStats: {operationId: "listPartnerMerchOrderStats",method: "GET",path: "/v1/partner/merch-order-stats",host: "partner-api",kind: "read",cookie: true,query: ["cursor","from","limit","linkedProductionId","to"]},
@@ -1047,6 +1067,8 @@ export const OPERATIONS = {
   listReviews: {operationId: "listReviews",method: "GET",path: "/v1/reviews",host: "api",kind: "read",cookie: true,query: ["cursor","limit","status"]},
   listScannerBoxOfficeSeats: {operationId: "listScannerBoxOfficeSeats",method: "GET",path: "/v1/scanner/box-offices/{eventId}/seats",host: "scanner-api",kind: "read",cookie: false},
   listScannerEventFlags: {operationId: "listScannerEventFlags",method: "GET",path: "/v1/scanner/events/{eventId}/flags",host: "scanner-api",kind: "read",cookie: false,query: ["cursor","limit"]},
+  listScannerInvitationTickets: {operationId: "listScannerInvitationTickets",method: "GET",path: "/v1/scanner/invitations/{invitationId}/tickets",host: "scanner-api",kind: "read",cookie: false},
+  listScannerInvitations: {operationId: "listScannerInvitations",method: "GET",path: "/v1/scanner/invitations",host: "scanner-api",kind: "read",cookie: false},
   listScannerWalkupSaleTickets: {operationId: "listScannerWalkupSaleTickets",method: "GET",path: "/v1/scanner/walkup-sales/{saleId}/tickets",host: "scanner-api",kind: "read",cookie: false},
   listScannerWalkupSales: {operationId: "listScannerWalkupSales",method: "GET",path: "/v1/scanner/walkup-sales",host: "scanner-api",kind: "read",cookie: false,query: ["status"]},
   listSearchResults: {operationId: "listSearchResults",method: "GET",path: "/v1/search",host: "api",kind: "read",cookie: false,query: ["artistId","dateFrom","dateTo","genre","includePast","limit","noConvert","page","placeId","q","sort","status"]},
@@ -1072,6 +1094,7 @@ export const OPERATIONS = {
   putPartnerEventBoxOffice: {operationId: "putPartnerEventBoxOffice",method: "PUT",path: "/v1/partner/events/{eventId}/box-office",host: "partner-api",kind: "write",cookie: true},
   putPartnerEventDevicePlacement: {operationId: "putPartnerEventDevicePlacement",method: "PUT",path: "/v1/partner/events/{eventId}/device-placements/{deviceId}",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   putPartnerEventEntryPolicy: {operationId: "putPartnerEventEntryPolicy",method: "PUT",path: "/v1/partner/events/{eventId}/entry-policy",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
+  putPartnerEventReservedSeatSchedule: {operationId: "putPartnerEventReservedSeatSchedule",method: "PUT",path: "/v1/partner/events/{eventId}/reserved-seat-schedule",host: "partner-api",kind: "write",cookie: true},
   putPartnerMerchOrderItemReturnShipment: {operationId: "putPartnerMerchOrderItemReturnShipment",method: "PUT",path: "/v1/partner/merch-order-items/{itemId}/inbound-shipment",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   putPartnerMerchOrderItemShipment: {operationId: "putPartnerMerchOrderItemShipment",method: "PUT",path: "/v1/partner/merch-order-items/{itemId}/shipment",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   putPartnerMerchOrderShipment: {operationId: "putPartnerMerchOrderShipment",method: "PUT",path: "/v1/partner/merch-orders/{orderId}/shipment",host: "partner-api",kind: "write",cookie: true},
@@ -1084,6 +1107,7 @@ export const OPERATIONS = {
   putScannerBoxOffice: {operationId: "putScannerBoxOffice",method: "PUT",path: "/v1/scanner/box-offices/{eventId}",host: "scanner-api",kind: "write",cookie: false},
   putScannerEventDevicePlacement: {operationId: "putScannerEventDevicePlacement",method: "PUT",path: "/v1/scanner/events/{eventId}/device-placements/{deviceId}",host: "scanner-api",kind: "write",cookie: false,ifMatch: true},
   putScannerEventQueueReport: {operationId: "putScannerEventQueueReport",method: "PUT",path: "/v1/scanner/queue-reports/{eventId}",host: "scanner-api",kind: "write",cookie: false},
+  putScannerInvitationPrintConfirmation: {operationId: "putScannerInvitationPrintConfirmation",method: "PUT",path: "/v1/scanner/invitations/{invitationId}/print-confirmation",host: "scanner-api",kind: "write",cookie: false},
   putScannerShiftReadiness: {operationId: "putScannerShiftReadiness",method: "PUT",path: "/v1/scanner/shift/readiness",host: "scanner-api",kind: "write",cookie: false},
   putScannerWalkupSaleCancellation: {operationId: "putScannerWalkupSaleCancellation",method: "PUT",path: "/v1/scanner/walkup-sales/{saleId}/cancellation",host: "scanner-api",kind: "write",cookie: false},
   putScannerWalkupSalePayment: {operationId: "putScannerWalkupSalePayment",method: "PUT",path: "/v1/scanner/walkup-sales/{saleId}/payment",host: "scanner-api",kind: "write",cookie: false},

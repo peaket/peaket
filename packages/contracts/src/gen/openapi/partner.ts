@@ -1835,6 +1835,269 @@ export const ListPartnerEventBoxOfficeSalesResponse = zod.object({
 })
 
 /**
+ * ADR-0710, docs/features/reserved-seats.md §3. Cache-Control: no-store
+ * @summary 유보석과 등급별 일반 판매 비율(SCR-075)
+ */
+export const GetPartnerEventReservedSeatsParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const getPartnerEventReservedSeatsResponseTiersItemTotalSeatsMin = 0;
+
+export const getPartnerEventReservedSeatsResponseTiersItemReservedSeatsMin = 0;
+
+export const getPartnerEventReservedSeatsResponseTiersItemSalePercentMin = 0;
+export const getPartnerEventReservedSeatsResponseTiersItemSalePercentMax = 100;
+
+export const getPartnerEventReservedSeatsResponseInvitationCountMin = 0;
+
+export const getPartnerEventReservedSeatsResponseInvitationLimitMin = 0;
+
+
+
+export const GetPartnerEventReservedSeatsResponse = zod.object({
+  "eventId": zod.string(),
+  "items": zod.array(zod.object({
+  "reservationId": zod.string(),
+  "seatId": zod.string(),
+  "seatLabel": zod.string().describe('사람이 읽는 좌석 이름'),
+  "tierId": zod.string(),
+  "tierName": zod.string(),
+  "reason": zod.string().describe('PROMOTER 기획사 보유, ON_SITE 현장 판매용, GUEST 관계자·초대, GROUP 단체 협의, OBSTRUCTED_VIEW 시야 제한, EQUIPMENT 장비·무대, OTHER_OUTLET 다른 예매처 몫, OTHER 기타. 앞으로 늘 수 있다'),
+  "note": zod.string().optional().describe('파트너가 적은 메모'),
+  "releaseAt": zod.iso.datetime({"offset":true}).optional().describe('자동으로 풀 시각. 없으면 손으로 푼다'),
+  "invited": zod.boolean().describe('살아 있는 초대권이 있는가'),
+  "createdAt": zod.iso.datetime({"offset":true})
+}).describe('유보석 한 자리(ADR-0710). 받는 사람의 이름은 싣지 않는다')),
+  "tiers": zod.array(zod.object({
+  "tierId": zod.string(),
+  "tierName": zod.string(),
+  "totalSeats": zod.int().min(getPartnerEventReservedSeatsResponseTiersItemTotalSeatsMin).describe('배치에서 파는 좌석 수'),
+  "reservedSeats": zod.int().min(getPartnerEventReservedSeatsResponseTiersItemReservedSeatsMin),
+  "salePercent": zod.int().min(getPartnerEventReservedSeatsResponseTiersItemSalePercentMin).max(getPartnerEventReservedSeatsResponseTiersItemSalePercentMax).describe('일반 판매 좌석의 비율(%, 버림)'),
+  "belowGuide": zod.boolean().describe('30% [가정]보다 낮은가')
+}).describe('등급의 일반 판매 비율(docs/features/reserved-seats.md §3.4)')),
+  "sections": zod.array(zod.object({
+  "sectionId": zod.string(),
+  "name": zod.string().describe('구역 이름. 배치에 좌석 이름이 없으면 구역 ID')
+})).describe('좌석을 고를 때 쓰는 구역'),
+  "invitationCount": zod.int().min(getPartnerEventReservedSeatsResponseInvitationCountMin).describe('살아 있는 초대권 수'),
+  "invitationLimit": zod.int().min(getPartnerEventReservedSeatsResponseInvitationLimitMin).describe('이 회차에 발행할 수 있는 초대권 수(배치에서 파는 좌석의 10% [가정])'),
+  "onlineSaleEndsAt": zod.iso.datetime({"offset":true}).describe('지나면 푼 좌석을 매표소에서만 팔 수 있다'),
+  "startsAt": zod.iso.datetime({"offset":true}).describe('공연 시작')
+}).describe('회차의 유보석(SCR-075)')
+
+/**
+ * ADR-0710, docs/features/reserved-seats.md §3. 모두 되거나 하나도 안 된다. 팬이 잡았거나 팔린 좌석은 유보하지 못한다
+ * @summary 좌석 유보하기(파트너 관리자)
+ */
+export const CreatePartnerEventReservedSeatsParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const createPartnerEventReservedSeatsBodySeatIdsMax = 200;
+
+export const createPartnerEventReservedSeatsBodyNoteMax = 200;
+
+
+
+export const CreatePartnerEventReservedSeatsBody = zod.object({
+  "seatIds": zod.array(zod.uuid()).min(1).max(createPartnerEventReservedSeatsBodySeatIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : val)))).size === v.length)).meta({ "uniqueItems": true }),
+  "reason": zod.enum(['PROMOTER', 'ON_SITE', 'GUEST', 'GROUP', 'OBSTRUCTED_VIEW', 'EQUIPMENT', 'OTHER_OUTLET', 'OTHER']),
+  "note": zod.string().min(1).max(createPartnerEventReservedSeatsBodyNoteMax).optional().describe('개인정보 금지'),
+  "releaseAt": zod.iso.datetime({"offset":true}).optional().describe('자동으로 풀 시각')
+}).strict()
+
+export const CreatePartnerEventReservedSeatsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "reservationId": zod.string(),
+  "seatId": zod.string(),
+  "seatLabel": zod.string().describe('사람이 읽는 좌석 이름'),
+  "tierId": zod.string(),
+  "tierName": zod.string(),
+  "reason": zod.string().describe('PROMOTER 기획사 보유, ON_SITE 현장 판매용, GUEST 관계자·초대, GROUP 단체 협의, OBSTRUCTED_VIEW 시야 제한, EQUIPMENT 장비·무대, OTHER_OUTLET 다른 예매처 몫, OTHER 기타. 앞으로 늘 수 있다'),
+  "note": zod.string().optional().describe('파트너가 적은 메모'),
+  "releaseAt": zod.iso.datetime({"offset":true}).optional().describe('자동으로 풀 시각. 없으면 손으로 푼다'),
+  "invited": zod.boolean().describe('살아 있는 초대권이 있는가'),
+  "createdAt": zod.iso.datetime({"offset":true})
+}).describe('유보석 한 자리(ADR-0710). 받는 사람의 이름은 싣지 않는다'))
+})
+
+/**
+ * ADR-0711, docs/features/reserved-seats.md §4. 다시 승인받지 않는다. 초대권이 나간 좌석이 하나라도 있으면 아무것도 풀지 않는다
+ * @summary 유보석 풀기(파트너 관리자). 바로 판매로 돌아간다
+ */
+export const CreatePartnerEventReservedSeatReleaseParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const createPartnerEventReservedSeatReleaseBodyReservationIdsMax = 200;
+
+
+
+export const CreatePartnerEventReservedSeatReleaseBody = zod.object({
+  "reservationIds": zod.array(zod.uuid()).min(1).max(createPartnerEventReservedSeatReleaseBodyReservationIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : val)))).size === v.length)).meta({ "uniqueItems": true })
+}).strict()
+
+export const createPartnerEventReservedSeatReleaseResponseReleasedCountMin = 0;
+
+
+
+export const CreatePartnerEventReservedSeatReleaseResponse = zod.object({
+  "releasedCount": zod.int().min(createPartnerEventReservedSeatReleaseResponseReleasedCountMin)
+})
+
+/**
+ * ADR-0711, docs/features/reserved-seats.md §4. releaseAt이 null이면 자동으로 풀지 않는다
+ * @summary 자동으로 풀 시각 바꾸기(파트너 관리자)
+ */
+export const PutPartnerEventReservedSeatScheduleParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const putPartnerEventReservedSeatScheduleBodyReservationIdsMax = 200;
+
+
+
+export const PutPartnerEventReservedSeatScheduleBody = zod.object({
+  "reservationIds": zod.array(zod.uuid()).min(1).max(putPartnerEventReservedSeatScheduleBodyReservationIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : val)))).size === v.length)).meta({ "uniqueItems": true }),
+  "releaseAt": zod.iso.datetime({"offset":true}).nullable()
+}).strict()
+
+export const PutPartnerEventReservedSeatScheduleResponse = zod.object({
+  "items": zod.array(zod.object({
+  "reservationId": zod.string(),
+  "seatId": zod.string(),
+  "seatLabel": zod.string().describe('사람이 읽는 좌석 이름'),
+  "tierId": zod.string(),
+  "tierName": zod.string(),
+  "reason": zod.string().describe('PROMOTER 기획사 보유, ON_SITE 현장 판매용, GUEST 관계자·초대, GROUP 단체 협의, OBSTRUCTED_VIEW 시야 제한, EQUIPMENT 장비·무대, OTHER_OUTLET 다른 예매처 몫, OTHER 기타. 앞으로 늘 수 있다'),
+  "note": zod.string().optional().describe('파트너가 적은 메모'),
+  "releaseAt": zod.iso.datetime({"offset":true}).optional().describe('자동으로 풀 시각. 없으면 손으로 푼다'),
+  "invited": zod.boolean().describe('살아 있는 초대권이 있는가'),
+  "createdAt": zod.iso.datetime({"offset":true})
+}).describe('유보석 한 자리(ADR-0710). 받는 사람의 이름은 싣지 않는다'))
+})
+
+/**
+ * ADR-0710, docs/features/reserved-seats.md §8. Cache-Control: no-store
+ * @summary 구역의 좌석과 지금 상태(유보할 좌석 고르기)
+ */
+export const ListPartnerEventReservableSeatsParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const listPartnerEventReservableSeatsQuerySectionIdMax = 64;
+
+
+
+export const ListPartnerEventReservableSeatsQueryParams = zod.object({
+  "sectionId": zod.string().min(1).max(listPartnerEventReservableSeatsQuerySectionIdMax)
+})
+
+export const ListPartnerEventReservableSeatsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "seatId": zod.string(),
+  "seatLabel": zod.string(),
+  "tierId": zod.string(),
+  "tierName": zod.string(),
+  "state": zod.string().describe('TAKEN은 팔렸거나 누가 잡고 있다. 누구인지는 알리지 않는다')
+}).describe('유보할 좌석을 고르는 화면의 한 자리. 보여 주기용이고 유보할 때 다시 본다'))
+})
+
+/**
+ * ADR-0712, docs/features/reserved-seats.md §6. 한 회차의 초대권을 모두 준다(상한이 있어 나누지 않는다). Cache-Control: no-store
+ * @summary 초대권 목록(파트너 관리자). 볼 때마다 접속기록을 남긴다
+ */
+export const ListPartnerEventInvitationsParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const ListPartnerEventInvitationsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "invitationId": zod.string(),
+  "reservationId": zod.string(),
+  "seatLabel": zod.string(),
+  "tierName": zod.string(),
+  "recipientName": zod.string().optional().describe('받는 사람. 회차가 끝나고 1개월 뒤 지워져 없다'),
+  "recipientPhoneLast4": zod.string().optional(),
+  "status": zod.string().describe('ISSUING 표를 만드는 중, ISSUED 발행됨, RECLAIMED 거둠, EVENT_CANCELLED 회차 취소'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "printedAt": zod.iso.datetime({"offset":true}).optional().describe('현장에서 종이 표를 준 시각'),
+  "endedAt": zod.iso.datetime({"offset":true}).optional()
+}).describe('초대권 한 장(ADR-0712). 파트너 관리자만 본다. 볼 때마다 접속기록을 남긴다'))
+})
+
+/**
+ * ADR-0712, docs/features/reserved-seats.md §5. 0원 종이 표다. 양도와 환불이 없다. 표는 현장 매표소에서 뽑는다
+ * @summary 초대권 발행(파트너 관리자). 고른 유보석마다 한 장
+ */
+export const CreatePartnerEventInvitationsParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const createPartnerEventInvitationsBodyReservationIdsMax = 20;
+
+export const createPartnerEventInvitationsBodyRecipientNameMax = 40;
+
+export const createPartnerEventInvitationsBodyRecipientPhoneLast4RegExp = new RegExp('^[0-9]{4}$');
+
+
+export const CreatePartnerEventInvitationsBody = zod.object({
+  "reservationIds": zod.array(zod.uuid()).min(1).max(createPartnerEventInvitationsBodyReservationIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : val)))).size === v.length)).meta({ "uniqueItems": true }),
+  "recipientName": zod.string().min(1).max(createPartnerEventInvitationsBodyRecipientNameMax),
+  "recipientPhoneLast4": zod.string().regex(createPartnerEventInvitationsBodyRecipientPhoneLast4RegExp).optional()
+}).strict()
+
+export const CreatePartnerEventInvitationsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "invitationId": zod.string(),
+  "reservationId": zod.string(),
+  "seatLabel": zod.string(),
+  "tierName": zod.string(),
+  "recipientName": zod.string().optional().describe('받는 사람. 회차가 끝나고 1개월 뒤 지워져 없다'),
+  "recipientPhoneLast4": zod.string().optional(),
+  "status": zod.string().describe('ISSUING 표를 만드는 중, ISSUED 발행됨, RECLAIMED 거둠, EVENT_CANCELLED 회차 취소'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "printedAt": zod.iso.datetime({"offset":true}).optional().describe('현장에서 종이 표를 준 시각'),
+  "endedAt": zod.iso.datetime({"offset":true}).optional()
+}).describe('초대권 한 장(ADR-0712). 파트너 관리자만 본다. 볼 때마다 접속기록을 남긴다'))
+})
+
+/**
+ * ADR-0712, docs/features/reserved-seats.md §5.4. 입장 시작 전까지만 한다. 다시 보내도 같다
+ * @summary 초대권 거두기(파트너 관리자). 표를 무효로 하고 좌석은 유보석으로 남는다
+ */
+export const CreatePartnerEventInvitationCancellationParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const CreatePartnerEventInvitationCancellationBody = zod.object({
+  "invitationId": zod.uuid()
+}).strict()
+
+export const CreatePartnerEventInvitationCancellationResponse = zod.object({
+  "invitationId": zod.string(),
+  "reservationId": zod.string(),
+  "seatLabel": zod.string(),
+  "tierName": zod.string(),
+  "recipientName": zod.string().optional().describe('받는 사람. 회차가 끝나고 1개월 뒤 지워져 없다'),
+  "recipientPhoneLast4": zod.string().optional(),
+  "status": zod.string().describe('ISSUING 표를 만드는 중, ISSUED 발행됨, RECLAIMED 거둠, EVENT_CANCELLED 회차 취소'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "printedAt": zod.iso.datetime({"offset":true}).optional().describe('현장에서 종이 표를 준 시각'),
+  "endedAt": zod.iso.datetime({"offset":true}).optional()
+}).describe('초대권 한 장(ADR-0712). 파트너 관리자만 본다. 볼 때마다 접속기록을 남긴다')
+
+/**
  * FR-066, FR-067, SCR-037
  * @summary 현장 운영 현황(기기 준비·배치·동기화, 구역별 입장 수, 거부 사유, 이상 표시 수, 마감 상태). 개인정보 없음
  */

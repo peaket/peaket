@@ -23,6 +23,8 @@ export interface OpenSaleDeps {
   seats: Pick<SeatStore, 'openSale'>;
   seatMap: Pick<SeatMap, 'config'> & Pick<SeatMapTiers, 'saleLayout'> & Partial<SeatMapReload>;
   clock: Clock;
+  /** 판매를 열기 전에 유보한 좌석을 방금 만든 좌석 저장소에 켠다(ADR-0710). 던지면 여는 쪽이 다시 부른다 */
+  holdReservedSeats?: ((eventId: string) => Promise<void>) | undefined;
 }
 
 export interface OpenSaleResult {
@@ -61,6 +63,7 @@ export class OpenSale {
     await this.deps.marks.markOpened(q.eventId);
     try {
       const opened = await this.deps.seats.openSale({ eventId: q.eventId, seatCount: config.seatCount, keepUntilMs: Math.max(q.startsAtMs, config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS) });
+      await this.deps.holdReservedSeats?.(q.eventId);
       return { opened: opened.created, upcomingCreated: created?.version === 1, seatEpoch: opened.seatEpoch };
     } catch (err) {
       if (err instanceof SeatStoreUnavailable) throw new OpenSaleError(SEAT_STORE_UNAVAILABLE);

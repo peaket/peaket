@@ -89,7 +89,7 @@ const statusOf = (v: string): TicketStatus => {
 type Row = TicketRow;
 
 const recordOf = (r: Row): TicketRecord =>
-  hasAccount(r) ? { ...factsOf(r), accountId: r.accountId, payerAccountId: r.payerAccountId } : { ...factsOf(r), paper: true, accountId: null, payerAccountId: null };
+  hasAccount(r) ? { ...factsOf(r), accountId: r.accountId, payerAccountId: r.payerAccountId } : { ...factsOf(r), paper: true, ...(r.invitation ? { invitation: true } : {}), accountId: null, payerAccountId: null };
 
 /** 주인이 누구든 같은 칸 */
 const factsOf = (r: Row) => ({
@@ -118,6 +118,7 @@ const valuesOf = (t: TicketRecord) => ({
   accountId: t.accountId,
   payerAccountId: t.payerAccountId,
   paper: t.paper === true,
+  invitation: t.paper === true && t.invitation === true,
   orderId: t.orderId,
   eventId: t.eventId,
   seatId: t.seatId,
@@ -136,7 +137,7 @@ const valuesOf = (t: TicketRecord) => ({
   createdAt: new Date(t.issuedAtMs),
 });
 
-const lifecycleOf = (r: Row): TicketLifecycleRecord => ({ ticketId: r.id, eventId: r.eventId, orderId: r.orderId, accountId: r.accountId });
+const lifecycleOf = (r: Row): TicketLifecycleRecord => ({ ticketId: r.id, eventId: r.eventId, orderId: r.orderId, accountId: r.accountId, invitation: r.invitation });
 
 /** 조사용 표를 결제자로 찾는다 */
 const FRAUD_TICKETS_BY_PAYER_SQL = `select t.id, t.payer_account_id, t.account_id, t.status, t.seat_label,

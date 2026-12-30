@@ -8,10 +8,14 @@ export const REBUILD_BATCH = 200;
 /** 되살릴 1인 한도(Hash lim)의 상한: 좌석 Lua 열째 칸이 받는 10진 15자리(^[1-9][0-9]{0,14}$) 이하. 원장 hold_limit(int4)은 늘 이 안이다 */
 export const REBUILD_HOLD_LIMIT_MAX = 999_999_999_999_999;
 
-/** 회차의 활성 판매 행 하나(seat_sale PENDING·SOLD) */
+/** 되살린 좌석에 계정이 없다는 표시(매표소 판매와 유보석). 보유 수를 세지 않는다 */
+export const NO_REBUILD_ACCOUNT = 'none';
+
+/** 회차의 활성 판매 행 하나(seat_sale PENDING·SOLD·RESERVED) */
 export interface RebuildSale {
   seatId: string;
-  accountId: string;
+  /** 매표소 판매와 유보석은 계정이 없다 */
+  accountId: string | null;
   orderId: string;
 }
 
@@ -153,7 +157,7 @@ function soldSeatOf(s: RebuildSale, seat: SeatRef, ledger: RebuildHold | undefin
   return {
     mode: 'SOLD',
     seat,
-    accountId: s.accountId,
+    accountId: s.accountId ?? NO_REBUILD_ACCOUNT,
     holdId: order !== undefined ? order.holdId : (known?.holdId ?? s.orderId),
     purchaseSessionId: order !== undefined ? order.purchaseSessionId : (known?.row.purchaseSessionId ?? ''),
     ...(known !== undefined ? { fencingToken: known.row.fencingToken, heldAtMs: heldAtOf(known.row), expiresAtMs: known.row.expiresAtMs, ...fanLimitOf(known.row) } : {}),
@@ -299,7 +303,7 @@ export function maxTokenOf(seats: readonly RebuildSeat[]): number {
 /** 계정마다 보유 수(판매 좌석 + 되살린 홀드). 키는 계정 ID */
 export function quotasOf(seats: readonly RebuildSeat[]): Map<string, number> {
   const q = new Map<string, number>();
-  for (const s of seats) q.set(s.accountId, (q.get(s.accountId) ?? 0) + 1);
+  for (const s of seats) if (s.accountId !== NO_REBUILD_ACCOUNT) q.set(s.accountId, (q.get(s.accountId) ?? 0) + 1);
   return q;
 }
 

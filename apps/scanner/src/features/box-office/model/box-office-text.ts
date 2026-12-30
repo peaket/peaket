@@ -14,6 +14,14 @@ export const paperTicketNotices = (sellerName: string | undefined): string[] => 
   sellerName === undefined ? '영수증이 아닙니다. 판매자와 결제 내용은 카드 영수증에 있습니다.' : `판매자 ${sellerName}. 영수증이 아닙니다. 결제 내용은 카드 영수증에 있습니다.`,
 ];
 
+/** 초대권에 적는 안내(ADR-0712). 돈을 받지 않아 영수증과 환불 이야기가 없다 */
+export const invitationTicketNotices = (): string[] => [
+  '이 종이가 입장권입니다. 복사한 표는 먼저 들어간 한 장만 입장합니다.',
+  '초대받은 분께 드린 표입니다. 팔거나 환불할 수 없습니다.',
+  '잃어버리면 매표소에 이름을 말해 주세요.',
+  '공연이 미뤄지면 바뀐 날짜에 이 표를 그대로 씁니다.',
+];
+
 export const OFFICE_STATUS: Record<BoxOfficeInfo['status'], { label: string; tone: Tone }> = {
   DISABLED: { label: '쓰지 않음', tone: 'neutral' },
   READY: { label: '열기 전', tone: 'warning' },

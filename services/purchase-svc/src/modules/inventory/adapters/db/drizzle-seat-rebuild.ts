@@ -6,7 +6,7 @@
 // - acquire: INSERT … VALUES (회차, 2, holder, now() + 임대) ON CONFLICT (event_id) DO UPDATE SET gen = gen + 1, holder, lease_until
 //   WHERE lease_until이 비었거나 지남 RETURNING gen. 임대 중이면(같은 holder여도) 0행이라 null. 두 파드가 한꺼번에 불러도 행 잠금으로 하나만 받는다.
 // - release: 그 holder일 때만 holder·lease_until을 비운다. setGen이면 같은 문장에서 gen = setGen(세대 키의 gen에 맞춘다, 코드 리뷰로 revertGen 대신).
-// - sales: seat_sale PENDING·SOLD, holds: seat_hold HELD이고 expires_at > now(), saleHolds: seat_hold HELD이고 같은 회차·좌석·계정의 활성 판매(PENDING·SOLD)가 있는 행
+// - sales: seat_sale PENDING·SOLD와 유보석 RESERVED(ADR-0710), holds: seat_hold HELD이고 expires_at > now(), saleHolds: seat_hold HELD이고 같은 회차·좌석·계정의 활성 판매(PENDING·SOLD)가 있는 행
 //   (만료 조건 없음). 토큰(bigint)은 안전한 정수로 바꾸고, 아니면 Error. 차례는 좌석 ID(와 토큰) 순.
 // - ledgerRows(BUILD_ORDER PRF-167 리뷰 고침 M2): 그 회차·그 좌석들의 seat_hold 행 전부(상태·holdId 상관없이 좌석·holdId·상태·토큰). 묶인 주문 좌석의 원장 대조용.
 // - holds·saleHolds·ledgerRows는 hold_limit(홀드 때 쓴 1인 한도, W9-fix2 HOT-252)도 읽는다. 빈 값이면 null(다시 만들기가 lim을 쓰지 않는다).
@@ -75,10 +75,10 @@ export class DrizzleSeatRebuildSource implements SeatRebuildSource, SeatRebuildM
     const r = await this.database.db.execute(sql`
       select seat_id::text as seat_id, account_id::text as account_id, order_id::text as order_id
         from seat_sale
-       where event_id = ${eventId}::uuid and status in ('PENDING', 'SOLD')
+       where event_id = ${eventId}::uuid and status in ('PENDING', 'SOLD', 'RESERVED')
        order by seat_id`);
     return r.rows.map((x) => {
-      const row = x as { seat_id: string; account_id: string; order_id: string };
+      const row = x as { seat_id: string; account_id: string | null; order_id: string };
       return { seatId: row.seat_id, accountId: row.account_id, orderId: row.order_id };
     });
   }

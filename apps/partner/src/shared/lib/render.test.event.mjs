@@ -166,10 +166,10 @@ export const cancelDialog = (s) => press(s, /취소|닫기|그대로|돌아가/,
 
 /* ---------- 공연 머리 ---------- */
 
-export const TAB_NAMES = ['개요', '등록 정보', '좌석맵', '판매 정책', '판매 현황', '현장', '정산·명단', '회차 취소'];
-const TAB_PATHS = ['', '/edit', '/seatmap', '/policy', '/live', '/staff', '/settlement', '/cancellation'];
+export const TAB_NAMES = ['개요', '등록 정보', '좌석맵', '판매 정책', '유보석·초대권', '판매 현황', '현장', '정산·명단', '회차 취소'];
+const TAB_PATHS = ['', '/edit', '/seatmap', '/policy', '/reserved-seats', '/live', '/staff', '/settlement', '/cancellation'];
 export const eventTabs = (s) => s.shown((n) => n.tag === 'a' && n.closest('nav[aria-label="공연 메뉴"]') !== null);
-/** 여덟 탭이 있고 지금 탭 하나만 표시됐다 */
+/** 아홉 탭이 있고 지금 탭 하나만 표시됐다 */
 export function sameTabs(s, current) {
   const found = eventTabs(s);
   assert.deepEqual(found.map((n) => [nameOf(n), n.getAttribute('href').split('?')[0]]), TAB_NAMES.map((name, i) => [name, `/events/${PRODUCTION}${TAB_PATHS[i]}`]));

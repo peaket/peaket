@@ -7,6 +7,14 @@ export interface DailyTicketCount {
   eventId: string;
   soldCount: number;
   refundedCount: number;
+  /** 초대권이 만들어지거나 끝난 날에만 있다(ADR-0713). 유료 표 수에는 들지 않는다 */
+  invitations?: InvitationCount;
+}
+
+/** 그날 만든 초대권 수와 거뒀거나 회차 취소로 끝난 초대권 수 */
+export interface InvitationCount {
+  readonly issued: number;
+  readonly ended: number;
 }
 
 /** purchase DB 읽기 포트. 날짜는 KST YYYY-MM-DD다 */
@@ -15,6 +23,8 @@ export interface TicketStatsReader {
   sold(reportDate: string): Promise<ReadonlyMap<string, number>>;
   /** 그날 order_cancellation이 REFUNDED가 된 행 수(eventId → 수) */
   refunded(reportDate: string): Promise<ReadonlyMap<string, number>>;
+  /** 그날 만들었거나 끝난 초대권이 있는 회차(eventId → 수) */
+  invitations(reportDate: string): Promise<ReadonlyMap<string, InvitationCount>>;
 }
 
 /** KST 날짜 모양(YYYY-MM-DD)이고 실제 달력에 있는 날인가. 시각·시간대가 붙은 값은 받지 않는다 */

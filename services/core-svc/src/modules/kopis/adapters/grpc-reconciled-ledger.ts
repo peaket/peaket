@@ -21,7 +21,7 @@ type PaymentClient = grpc.Client & { GetReconciledLedgerDay: Unary };
 type PurchaseClient = grpc.Client & { GetDailyTicketCounts: Unary };
 
 type PaymentDayRow = { event_id?: unknown; approved_count?: unknown; approved_amount?: unknown; refunded_count?: unknown; refunded_amount?: unknown };
-type TicketDayRow = { event_id?: unknown; sold_count?: unknown; refunded_count?: unknown };
+type TicketDayRow = { event_id?: unknown; sold_count?: unknown; refunded_count?: unknown; invitation_issued_count?: unknown; invitation_ended_count?: unknown };
 
 /** 테스트가 갈아 끼울 수 있는 최소 클라이언트 면. 실제 조립은 아래 createClients가 만든다 */
 export interface ReconciledLedgerPaymentClient {
@@ -156,6 +156,9 @@ function merge(paymentEvents: readonly unknown[], ticketEvents: readonly unknown
     const current = byId.get(eventId) ?? { eventId, approvedCount: 0, ticketCount: 0, approvedAmount: 0, refundedCount: 0, refundedTicketCount: 0, refundedAmount: 0 };
     current.ticketCount = num(row.sold_count, 'sold_count');
     current.refundedTicketCount = num(row.refunded_count, 'refunded_ticket_count');
+    const issued = num(row.invitation_issued_count, 'invitation_issued_count');
+    const ended = num(row.invitation_ended_count, 'invitation_ended_count');
+    if (issued + ended > 0) current.invitations = { issued, ended };
     byId.set(eventId, current);
   }
   return [...byId.values()].sort((a, b) => a.eventId.localeCompare(b.eventId));

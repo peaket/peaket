@@ -22,6 +22,8 @@ export interface IssueTicketsInput {
   readonly payerAccountId: string;
   /** 매표소에서 판 종이 표인가(ADR-0648). 계정이 없는 표를 만든다 */
   readonly paper?: boolean;
+  /** 유보석에서 발행한 초대권인가(ADR-0712). 종이 표일 때만 참일 수 있다 */
+  readonly invitation?: boolean;
   readonly seatIds: readonly string[];
   /** seatIds와 같은 차례의 사람이 읽는 좌석 이름(발권 때 좌석맵 판에서 읽는다). 없으면 seatId로 물러난다 */
   readonly seatLabels?: readonly string[];
@@ -75,11 +77,13 @@ export interface AccountTicketRecord extends TicketRecordBase {
 }
 
 /**
- * 매표소에서 판 종이 표(ADR-0648, docs/features/box-office.md §7). 주인은 종이를 가진 사람이라 계정이 없다.
+ * 매표소에서 판 종이 표(ADR-0648, docs/features/box-office.md §7)와 초대권(ADR-0712). 주인은 종이를 가진 사람이라 계정이 없다.
  * 월렛·양도·재발급·탈퇴·병합·후기 자격처럼 계정으로 찾는 길에는 나오지 않는다
  */
 export interface PaperTicketRecord extends TicketRecordBase {
   readonly paper: true;
+  /** 0원으로 발행한 초대권이면 참 */
+  readonly invitation?: boolean;
   readonly accountId: null;
   readonly payerAccountId: null;
   /** 발권 응답에만 붙는 QR v2 글자. 저장하지 않고 로그에 남기지 않는다. 무효가 된 표에는 붙이지 않는다 */
@@ -652,6 +656,7 @@ export function normalizeIssueInput(i: IssueTicketsInput): IssueTicketsInput & {
   const orderId = requireUuid('orderId', i.orderId);
   const eventId = requireUuid('eventId', i.eventId);
   const payerAccountId = i.paper === true ? requireNoAccount(i.payerAccountId) : requireUuid('payerAccountId', i.payerAccountId);
+  if (i.invitation === true && i.paper !== true) throw new TicketInputError('초대권은 종이 표로만 발권한다');
   if (!Number.isSafeInteger(i.issueGeneration) || i.issueGeneration < 0) throw new TicketInputError('issueGeneration은 0 이상의 정수여야 한다');
   const rawSeatIds = i.seatIds.map((s) => requireUuid('seatId', s));
   const labelBySeat = i.seatLabels === undefined ? undefined : seatLabelsBySeat(rawSeatIds, i.seatLabels);
@@ -665,6 +670,7 @@ export function normalizeIssueInput(i: IssueTicketsInput): IssueTicketsInput & {
     eventId,
     payerAccountId,
     ...(i.paper === true ? { paper: true } : {}),
+    ...(i.invitation === true ? { invitation: true } : {}),
     seatIds,
     ...(labelBySeat ? { seatLabels: seatIds.map((id) => labelBySeat.get(id)!) } : {}),
     ...(zoneBySeat ? { gateZones: seatIds.map((id) => zoneBySeat.get(id)!) } : {}),
@@ -677,7 +683,7 @@ export function normalizeIssueInput(i: IssueTicketsInput): IssueTicketsInput & {
 /** 같은 주문·세대의 재요청인지 가리는 지문. 좌석 차례가 달라도 같은 값이고, 회차 시작 시각 같은 표시 값은 넣지 않는다. */
 export function issueFingerprint(i: IssueTicketsInput): string {
   const n = normalizeIssueInput(i);
-  return createHash('sha256').update(JSON.stringify([n.orderId, n.eventId, n.payerAccountId, n.seatIds, n.issueGeneration]), 'utf8').digest('hex');
+  return createHash('sha256').update(JSON.stringify([n.orderId, n.eventId, n.payerAccountId, n.seatIds, n.issueGeneration, ...(n.invitation ? ['INVITATION'] : [])]), 'utf8').digest('hex');
 }
 
 /** 티켓 소지 증명 키(32바이트 base64url). 발권 응답에만 싣는다. */
@@ -773,7 +779,7 @@ export function replayOnlyResultOf(t: Pick<TicketRecord, 'orderId' | 'payerAccou
 export function issuedScannerChangeOf(t: TicketRecord): { readonly kind: 'TICKET_ISSUED' | 'TICKET_STATUS'; readonly payload: Record<string, unknown> } {
   const status = { v: 1, ticketId: t.ticketId, status: t.status, version: t.version };
   if (isAccountTicket(t)) return { kind: 'TICKET_STATUS', payload: status };
-  return { kind: 'TICKET_ISSUED', payload: { ...status, gateZone: t.gateZone, seatLabel: t.seatLabel ?? t.seatId, paper: true } };
+  return { kind: 'TICKET_ISSUED', payload: { ...status, gateZone: t.gateZone, seatLabel: t.seatLabel ?? t.seatId, paper: true, ...(t.invitation ? { invitation: true } : {}) } };
 }
 
 /** 월렛 목록에 싣는 값만 고른다(키 원문·해시는 싣지 않는다). pendingOffer와 gate는 저장소가 붙인다 */

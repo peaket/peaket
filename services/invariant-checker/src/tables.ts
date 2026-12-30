@@ -24,6 +24,8 @@ export const SOURCE_TABLES: readonly SourceTable[] = [
   // 매표소 판매(ADR-0648): P5는 종이 표를, P9는 판매와 결제·좌석을 잇는다. 판 사람 계정과 기기는 읽지 않는다
   { name: 'walkup_sale', source: 'purchase', columns: ['id', 'status', 'amount', 'refund_amount', 'refund_status'] },
   { name: 'walkup_sale_item', source: 'purchase', columns: ['sale_id', 'seat_id', 'ticket_id'] },
+  // 초대권(ADR-0712): P5는 결제 없는 표를 가르고, P10은 유보 줄과 견준다. 받는 사람의 이름과 번호는 읽지 않는다
+  { name: 'invitation', source: 'purchase', columns: ['id', 'reservation_id', 'status', 'ticket_id'] },
   // order_kind: P3·P4는 TICKET 결제만 본다(굿즈·부가 상품 MERCH는 purchase 주문·발권이 없다). P1·P2·P6은 모든 결제(docs/verification.md §2.5, ADR-0299 결정 1)
   // P7은 TICKET만 보고(P8은 DEPOSIT_CANCELED를 뺀 모든 order_kind를 본다). cancelled_amount는 결제 원장 누적 취소액, failure_category는 입금 전 취소(DEPOSIT_CANCELED) 제외에 쓴다(개인정보 칸 없음)
   { name: 'payment', source: 'payment', columns: ['id', 'order_id', 'event_id', 'pg', 'amount', 'status', 'approved_at', 'order_kind', 'cancelled_amount', 'failure_category'] },

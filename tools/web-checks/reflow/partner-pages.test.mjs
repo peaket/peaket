@@ -13,6 +13,7 @@ const PARTNER = [
   '/events/0190f3a1-7c2e-7a00-8000-000000000401/sale-review',
   '/events/0190f3a1-7c2e-7a00-8000-000000000401/seatmap',
   '/events/0190f3a1-7c2e-7a00-8000-000000000401/policy',
+  '/events/0190f3a1-7c2e-7a00-8000-000000000401/reserved-seats',
   '/events/0190f3a1-7c2e-7a00-8000-000000000401/live',
   '/events/0190f3a1-7c2e-7a00-8000-000000000401/staff',
   '/events/0190f3a1-7c2e-7a00-8000-000000000401/settlement',
@@ -30,7 +31,7 @@ const PARTNER = [
   '/settings/webhooks',
 ];
 
-test('FE-T31 파트너 콘솔 전 화면 20개와 상품의 배송·정산 탭이 reflow 목록에 있다', () => {
+test('FE-T31 파트너 콘솔 전 화면 21개와 상품의 배송·정산 탭이 reflow 목록에 있다', () => {
   const paths = REFLOW_PAGES.filter((p) => p.app === 'partner').map((p) => p.path);
   assert.deepEqual([...paths].sort(), [...PARTNER].sort());
 });
@@ -42,7 +43,7 @@ test('FE-T31 파트너 목록은 ko이고 ?state= 미리보기를 쓰지 않는�
   }
 });
 
-test('FE-T31 파트너 스무 화면과 두 탭은 시안 ID가 아니라 실제 ID로 열고, 화면마다 떴는지 볼 글이 있다(ET-19, MS-19)', () => {
+test('FE-T31 파트너 스물한 화면과 두 탭은 시안 ID가 아니라 실제 ID로 열고, 화면마다 떴는지 볼 글이 있다(ET-19, MS-19)', () => {
   const paths = REFLOW_PAGES.filter((p) => p.app === 'partner').map((p) => p.path);
   for (const path of paths) assert.doesNotMatch(path, /\/(evt|prd)-/, path);
   assert.deepEqual(Object.keys(PARTNER_SHOWS).toSorted(), paths.toSorted());
@@ -70,6 +71,7 @@ const SCHEMAS = {
   '/v1/partner/productions/{id}/seatmap': 'GetPartnerProductionSeatmapResponse',
   '/v1/partner/productions/{id}/sale-policy': 'GetPartnerSalePolicyResponse',
   '/v1/partner/productions/{id}/sale-eligibility-lists': 'ListPartnerSaleEligibilityListsResponse',
+  '/v1/partner/events/{id}/reserved-seats': 'GetPartnerEventReservedSeatsResponse',
   '/v1/partner/events/{id}/live-snapshot': 'GetPartnerEventLiveSnapshotResponse',
   '/v1/partner/events/{id}/staff': 'ListPartnerEventStaffResponse',
   '/v1/partner/events/{id}/gate-status': 'GetPartnerEventGateStatusResponse',

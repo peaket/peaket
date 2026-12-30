@@ -550,6 +550,15 @@ x-peaket-problem-types:
     walkup-sale-not-cancellable: { status: 409, title: "취소할 수 없는 판매입니다" }
     walkup-sale-state-conflict: { status: 409, title: "지금 상태에서는 할 수 없습니다" }
     walkup-seat-unavailable: { status: 409, title: "다른 창구에서 고른 좌석이거나 팔 수 없는 좌석입니다" }
+    reserved-seats-closed: { status: 409, title: "이 회차는 좌석을 유보할 수 없습니다" }
+    seat-not-reservable: { status: 409, title: "유보할 수 없는 좌석이 있습니다" }
+    reserved-seat-invited: { status: 409, title: "초대권이 나간 좌석입니다" }
+    reserved-seat-state-conflict: { status: 409, title: "이미 풀렸거나 이 회차의 유보석이 아닙니다" }
+    reserved-seat-schedule-invalid: { status: 422, title: "자동으로 풀 시각이 올바르지 않습니다" }
+    invitation-not-allowed: { status: 409, title: "초대권으로 쓸 수 없는 좌석입니다" }
+    invitation-limit-exceeded: { status: 422, title: "이 회차에 발행할 수 있는 초대권 수를 넘었습니다" }
+    invitation-not-reclaimable: { status: 409, title: "거둘 수 없는 초대권입니다" }
+    invitation-state-conflict: { status: 409, title: "지금 상태에서는 표를 뽑을 수 없습니다" }
     paper-claim-not-available: { status: 409, title: "이 표로 접수할 수 있는 일이 아닙니다" }
     paper-receipt-mismatch: { status: 422, title: "영수증의 금액이나 결제 시각이 판매 기록과 다릅니다" }
     seat-already-held: { status: 409, title: "좌석이 이미 선택되었습니다" }
@@ -2755,7 +2764,7 @@ components:
           type: string
           enum: [IN, OUT]
           description: OUT은 재입장 허용 회차만(그 밖 422)
-    ScannerPackageTicket: { type: object, description: "개인정보 없음", properties: { ticketId: { type: string }, gateZone: { type: string }, seatLabel: { type: string }, status: { type: string, enum: [ISSUED, ACTIVE, TRANSFER_PENDING, CANCEL_REQUESTED, REFUNDED, FLAGGED, VOIDED], description: "VOIDED는 가상계좌 입금 오류로 무효(ADR-0062)" }, keys: { type: array, items: { type: object, properties: { keyId: { type: string, description: "base64url 8바이트" }, publicKey: { type: string, description: "압축 P-256 공개키 base64url" } } } }, scanState: { type: object, properties: { lastDirection: { type: string, enum: [IN, OUT] }, lastAt: { type: string, format: date-time }, lastDeviceName: { type: string }, lastGateZone: { type: string } } } } }
+    ScannerPackageTicket: { type: object, description: "개인정보 없음", properties: { ticketId: { type: string }, gateZone: { type: string }, seatLabel: { type: string }, invitation: { type: boolean, description: "초대권이면 참(ADR-0712). 유료 표에는 칸이 없다" }, status: { type: string, enum: [ISSUED, ACTIVE, TRANSFER_PENDING, CANCEL_REQUESTED, REFUNDED, FLAGGED, VOIDED], description: "VOIDED는 가상계좌 입금 오류로 무효(ADR-0062)" }, keys: { type: array, items: { type: object, properties: { keyId: { type: string, description: "base64url 8바이트" }, publicKey: { type: string, description: "압축 P-256 공개키 base64url" } } } }, scanState: { type: object, properties: { lastDirection: { type: string, enum: [IN, OUT] }, lastAt: { type: string, format: date-time }, lastDeviceName: { type: string }, lastGateZone: { type: string } } } } }
     ScannerVersionVector: { type: object, description: "오프라인 스냅샷 버전 벡터(offline-gate §6.3, GAT-160). 각 값은 그 종류 변경의 마지막 일련번호다", required: [eventId, seq, ticketSeq, keySeq, policySeq, placementSeq, flagSeq, issuedAt, maxOfflineMs], properties: { eventId: { type: string }, seq: { type: integer }, ticketSeq: { type: integer, description: "TICKET_STATUS의 마지막 일련번호" }, keySeq: { type: integer, description: "KEY_REGISTERED·KEY_REVOKED의 마지막 일련번호" }, policySeq: { type: integer, description: "POLICY의 마지막 일련번호" }, placementSeq: { type: integer, description: "PLACEMENT의 마지막 일련번호" }, flagSeq: { type: integer, description: "FLAG의 마지막 일련번호" }, issuedAt: { type: string, format: date-time, description: "이 벡터를 만든 서버 시각" }, maxOfflineMs: { type: integer, description: "오프라인 허용 최대 시간(ms). 이보다 오래된 스냅샷은 재동기화가 필요하다(24시간 [가정])" } } }
     ScannerVersionVectorInput: { type: object, additionalProperties: false, description: "스캔 기록이 싣는 클라이언트 스냅샷 버전 벡터(GAT-160). 응답 ScannerVersionVector와 같은 칸이다", required: [eventId, seq, ticketSeq, keySeq, policySeq, placementSeq, flagSeq, issuedAt, maxOfflineMs], properties: { eventId: { type: string }, seq: { type: integer }, ticketSeq: { type: integer }, keySeq: { type: integer }, policySeq: { type: integer }, placementSeq: { type: integer }, flagSeq: { type: integer }, issuedAt: { type: string, format: date-time }, maxOfflineMs: { type: integer } } }
     BoxOffice:
@@ -2856,6 +2865,82 @@ components:
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/PartnerWalkupSale' } }
         nextCursor: { type: [string, 'null'] }
+    ReservedSeat:
+      type: object
+      description: "유보석 한 자리(ADR-0710). 받는 사람의 이름은 싣지 않는다"
+      required: [reservationId, seatId, seatLabel, tierId, tierName, reason, invited, createdAt]
+      properties:
+        reservationId: { type: string }
+        seatId: { type: string }
+        seatLabel: { type: string, description: "사람이 읽는 좌석 이름" }
+        tierId: { type: string }
+        tierName: { type: string }
+        reason: { type: string, x-extensible-enum: [PROMOTER, ON_SITE, GUEST, GROUP, OBSTRUCTED_VIEW, EQUIPMENT, OTHER_OUTLET, OTHER], description: "PROMOTER 기획사 보유, ON_SITE 현장 판매용, GUEST 관계자·초대, GROUP 단체 협의, OBSTRUCTED_VIEW 시야 제한, EQUIPMENT 장비·무대, OTHER_OUTLET 다른 예매처 몫, OTHER 기타. 앞으로 늘 수 있다" }
+        note: { type: string, description: "파트너가 적은 메모" }
+        releaseAt: { type: string, format: date-time, description: "자동으로 풀 시각. 없으면 손으로 푼다" }
+        invited: { type: boolean, description: "살아 있는 초대권이 있는가" }
+        createdAt: { type: string, format: date-time }
+    ReservedSeatTier:
+      type: object
+      description: "등급의 일반 판매 비율(docs/features/reserved-seats.md §3.4)"
+      required: [tierId, tierName, totalSeats, reservedSeats, salePercent, belowGuide]
+      properties:
+        tierId: { type: string }
+        tierName: { type: string }
+        totalSeats: { type: integer, minimum: 0, description: "배치에서 파는 좌석 수" }
+        reservedSeats: { type: integer, minimum: 0 }
+        salePercent: { type: integer, minimum: 0, maximum: 100, description: "일반 판매 좌석의 비율(%, 버림)" }
+        belowGuide: { type: boolean, description: "30% [가정]보다 낮은가" }
+    ReservedSeatBoard:
+      type: object
+      description: "회차의 유보석(SCR-075)"
+      required: [eventId, items, tiers, sections, invitationCount, invitationLimit, onlineSaleEndsAt, startsAt]
+      properties:
+        eventId: { type: string }
+        items: { type: array, items: { $ref: '#/components/schemas/ReservedSeat' } }
+        tiers: { type: array, items: { $ref: '#/components/schemas/ReservedSeatTier' } }
+        sections: { type: array, description: "좌석을 고를 때 쓰는 구역", items: { type: object, required: [sectionId, name], properties: { sectionId: { type: string }, name: { type: string, description: "구역 이름. 배치에 좌석 이름이 없으면 구역 ID" } } } }
+        invitationCount: { type: integer, minimum: 0, description: "살아 있는 초대권 수" }
+        invitationLimit: { type: integer, minimum: 0, description: "이 회차에 발행할 수 있는 초대권 수(배치에서 파는 좌석의 10% [가정])" }
+        onlineSaleEndsAt: { type: string, format: date-time, description: "지나면 푼 좌석을 매표소에서만 팔 수 있다" }
+        startsAt: { type: string, format: date-time, description: "공연 시작" }
+    ReservableSeat:
+      type: object
+      description: "유보할 좌석을 고르는 화면의 한 자리. 보여 주기용이고 유보할 때 다시 본다"
+      required: [seatId, seatLabel, tierId, tierName, state]
+      properties:
+        seatId: { type: string }
+        seatLabel: { type: string }
+        tierId: { type: string }
+        tierName: { type: string }
+        state: { type: string, x-extensible-enum: [FREE, TAKEN, RESERVED], description: "TAKEN은 팔렸거나 누가 잡고 있다. 누구인지는 알리지 않는다" }
+    Invitation:
+      type: object
+      description: "초대권 한 장(ADR-0712). 파트너 관리자만 본다. 볼 때마다 접속기록을 남긴다"
+      required: [invitationId, reservationId, seatLabel, tierName, status, createdAt]
+      properties:
+        invitationId: { type: string }
+        reservationId: { type: string }
+        seatLabel: { type: string }
+        tierName: { type: string }
+        recipientName: { type: string, description: "받는 사람. 회차가 끝나고 1개월 뒤 지워져 없다" }
+        recipientPhoneLast4: { type: string }
+        status: { type: string, x-extensible-enum: [ISSUING, ISSUED, RECLAIMED, EVENT_CANCELLED], description: "ISSUING 표를 만드는 중, ISSUED 발행됨, RECLAIMED 거둠, EVENT_CANCELLED 회차 취소" }
+        createdAt: { type: string, format: date-time }
+        printedAt: { type: string, format: date-time, description: "현장에서 종이 표를 준 시각" }
+        endedAt: { type: string, format: date-time }
+    ScannerInvitation:
+      type: object
+      description: "현장에서 종이 표로 줄 초대권(SCR-074). 이름은 가린 값이다"
+      required: [invitationId, recipientMasked, seatLabel, tierName, ready]
+      properties:
+        invitationId: { type: string }
+        recipientMasked: { type: string, description: "가린 이름(예 '홍*동')" }
+        recipientPhoneLast4: { type: string }
+        seatLabel: { type: string }
+        tierName: { type: string }
+        ready: { type: boolean, description: "표가 만들어져 뽑을 수 있는가" }
+        printedAt: { type: string, format: date-time, description: "처음 인쇄를 마친 시각. 그 뒤 다시 뽑기는 현장 책임자만 한다" }
     PaperTicketCompensation:
       type: object
       description: "종이 표로 접수한 회차 취소 배상(ADR-0691). 계좌번호 원문은 없다"
@@ -8021,6 +8106,136 @@ paths:
       responses:
         '200': { description: "판매 기록 한 쪽", content: { application/json: { schema: { $ref: '#/components/schemas/PartnerWalkupSalePage' } } } }
         '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
+  /v1/partner/events/{eventId}/reserved-seats:
+    get:
+      operationId: getPartnerEventReservedSeats
+      tags: [partner]
+      x-peaket-roles: [partner_admin, partner_member]
+      summary: "유보석과 등급별 일반 판매 비율(SCR-075)"
+      description: "ADR-0710, docs/features/reserved-seats.md §3. Cache-Control: no-store"
+      security: [{ partnerCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      responses:
+        '200': { description: "유보석", content: { application/json: { schema: { $ref: '#/components/schemas/ReservedSeatBoard' } } } }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
+        '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable·seat-store-unavailable. 확인하지 못하면 바꾸지 않는다" }
+    post:
+      operationId: createPartnerEventReservedSeats
+      tags: [partner]
+      x-peaket-roles: [partner_admin]
+      summary: "좌석 유보하기(파트너 관리자)"
+      description: "ADR-0710, docs/features/reserved-seats.md §3. 모두 되거나 하나도 안 된다. 팬이 잡았거나 팔린 좌석은 유보하지 못한다"
+      security: [{ partnerCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [seatIds, reason], properties: { seatIds: { type: array, minItems: 1, maxItems: 200, uniqueItems: true, items: { type: string, format: uuid } }, reason: { type: string, enum: [PROMOTER, ON_SITE, GUEST, GROUP, OBSTRUCTED_VIEW, EQUIPMENT, OTHER_OUTLET, OTHER] }, note: { type: string, minLength: 1, maxLength: 200, description: "개인정보 금지" }, releaseAt: { type: string, format: date-time, description: "자동으로 풀 시각" } } } } } }
+      responses:
+        '201': { description: "유보한 좌석", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/ReservedSeat' } } } } } } }
+        '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
+        '409': { $ref: '#/components/responses/Problem', description: "seat-not-reservable: 팔렸거나 잡힌 좌석(detail에 이름). reserved-seats-closed: 공연이 시작됐거나 취소된 회차" }
+        '422': { $ref: '#/components/responses/Problem', description: "reserved-seat-schedule-invalid" }
+        '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable·seat-store-unavailable. 확인하지 못하면 바꾸지 않는다" }
+  /v1/partner/events/{eventId}/reserved-seat-releases:
+    post:
+      operationId: createPartnerEventReservedSeatRelease
+      tags: [partner]
+      x-peaket-roles: [partner_admin]
+      summary: "유보석 풀기(파트너 관리자). 바로 판매로 돌아간다"
+      description: "ADR-0711, docs/features/reserved-seats.md §4. 다시 승인받지 않는다. 초대권이 나간 좌석이 하나라도 있으면 아무것도 풀지 않는다"
+      security: [{ partnerCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [reservationIds], properties: { reservationIds: { type: array, minItems: 1, maxItems: 200, uniqueItems: true, items: { type: string, format: uuid } } } } } } }
+      responses:
+        '200': { description: "푼 좌석 수", content: { application/json: { schema: { type: object, required: [releasedCount], properties: { releasedCount: { type: integer, minimum: 0 } } } } } }
+        '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
+        '409': { $ref: '#/components/responses/Problem', description: "reserved-seat-invited·reserved-seat-state-conflict" }
+        '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable·seat-store-unavailable. 확인하지 못하면 바꾸지 않는다" }
+  /v1/partner/events/{eventId}/reserved-seat-schedule:
+    put:
+      operationId: putPartnerEventReservedSeatSchedule
+      tags: [partner]
+      x-peaket-roles: [partner_admin]
+      summary: "자동으로 풀 시각 바꾸기(파트너 관리자)"
+      description: "ADR-0711, docs/features/reserved-seats.md §4. releaseAt이 null이면 자동으로 풀지 않는다"
+      security: [{ partnerCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [reservationIds, releaseAt], properties: { reservationIds: { type: array, minItems: 1, maxItems: 200, uniqueItems: true, items: { type: string, format: uuid } }, releaseAt: { type: [string, 'null'], format: date-time } } } } } }
+      responses:
+        '200': { description: "바꾼 좌석", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/ReservedSeat' } } } } } } }
+        '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
+        '409': { $ref: '#/components/responses/Problem', description: "reserved-seat-invited·reserved-seat-state-conflict" }
+        '422': { $ref: '#/components/responses/Problem', description: "reserved-seat-schedule-invalid: 지났거나 공연 시작 뒤의 시각" }
+        '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable·seat-store-unavailable. 확인하지 못하면 바꾸지 않는다" }
+  /v1/partner/events/{eventId}/reservable-seats:
+    get:
+      operationId: listPartnerEventReservableSeats
+      tags: [partner]
+      x-peaket-roles: [partner_admin, partner_member]
+      summary: "구역의 좌석과 지금 상태(유보할 좌석 고르기)"
+      description: "ADR-0710, docs/features/reserved-seats.md §8. Cache-Control: no-store"
+      security: [{ partnerCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+        - { name: sectionId, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 64 } }
+      responses:
+        '200': { description: "좌석", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/ReservableSeat' } } } } } } }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
+        '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable·seat-store-unavailable. 확인하지 못하면 바꾸지 않는다" }
+  /v1/partner/events/{eventId}/invitations:
+    get:
+      operationId: listPartnerEventInvitations
+      tags: [partner]
+      x-peaket-roles: [partner_admin]
+      summary: "초대권 목록(파트너 관리자). 볼 때마다 접속기록을 남긴다"
+      description: "ADR-0712, docs/features/reserved-seats.md §6. 한 회차의 초대권을 모두 준다(상한이 있어 나누지 않는다). Cache-Control: no-store"
+      security: [{ partnerCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      responses:
+        '200': { description: "초대권", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/Invitation' } } } } } } }
+        '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
+        '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable·seat-store-unavailable. 확인하지 못하면 바꾸지 않는다" }
+    post:
+      operationId: createPartnerEventInvitations
+      tags: [partner]
+      x-peaket-roles: [partner_admin]
+      summary: "초대권 발행(파트너 관리자). 고른 유보석마다 한 장"
+      description: "ADR-0712, docs/features/reserved-seats.md §5. 0원 종이 표다. 양도와 환불이 없다. 표는 현장 매표소에서 뽑는다"
+      security: [{ partnerCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [reservationIds, recipientName], properties: { reservationIds: { type: array, minItems: 1, maxItems: 20, uniqueItems: true, items: { type: string, format: uuid } }, recipientName: { type: string, minLength: 1, maxLength: 40 }, recipientPhoneLast4: { type: string, pattern: '^[0-9]{4}$' } } } } } }
+      responses:
+        '201': { description: "발행한 초대권. 표를 만드는 중이면 ISSUING이다", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/Invitation' } } } } } } }
+        '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
+        '409': { $ref: '#/components/responses/Problem', description: "invitation-not-allowed: 초대로 쓸 수 없는 까닭. reserved-seat-invited·reserved-seat-state-conflict·reserved-seats-closed" }
+        '422': { $ref: '#/components/responses/Problem', description: "invitation-limit-exceeded" }
+        '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable·seat-store-unavailable. 확인하지 못하면 바꾸지 않는다" }
+  /v1/partner/events/{eventId}/invitation-cancellations:
+    post:
+      operationId: createPartnerEventInvitationCancellation
+      tags: [partner]
+      x-peaket-roles: [partner_admin]
+      summary: "초대권 거두기(파트너 관리자). 표를 무효로 하고 좌석은 유보석으로 남는다"
+      description: "ADR-0712, docs/features/reserved-seats.md §5.4. 입장 시작 전까지만 한다. 다시 보내도 같다"
+      security: [{ partnerCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [invitationId], properties: { invitationId: { type: string, format: uuid } } } } } }
+      responses:
+        '200': { description: "거둔 초대권", content: { application/json: { schema: { $ref: '#/components/schemas/Invitation' } } } }
+        '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차·초대권이거나 남의 회차" }
+        '409': { $ref: '#/components/responses/Problem', description: "invitation-not-reclaimable: 입장이 시작됐거나 이미 입장했거나 표를 만드는 중" }
+        '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable·seat-store-unavailable. 확인하지 못하면 바꾸지 않는다" }
   /v1/partner/events/{eventId}/gate-status:
     get: { operationId: getPartnerEventGateStatus, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "현장 운영 현황(기기 준비·배치·동기화, 구역별 입장 수, 거부 사유, 이상 표시 수, 마감 상태). 개인정보 없음", description: "FR-066, FR-067, SCR-037", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }], responses: { '200': { description: 현황, content: { application/json: { schema: { $ref: '#/components/schemas/GateStatus' } } } }, '400': { $ref: '#/components/responses/Problem', description: "형식 오류(about:blank): eventId가 UUID 모양이 아닐 때" }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차·남의 회차이거나 core-svc에서 회차를 못 읽을 때" } } }
   /v1/partner/events/{eventId}/flags:
@@ -10055,6 +10270,69 @@ paths:
         '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 판매이거나 볼 수 없는 판매" }
         '409': { $ref: '#/components/responses/Problem', description: "walkup-sale-not-cancellable: 이미 입장했거나 시간이 지남" }
         '503': { $ref: '#/components/responses/Problem', description: "seat-store-unavailable·onsite-payment-unavailable·dependency-unavailable. 확인하지 못하면 팔지 않는다" }
+  /v1/scanner/invitations:
+    get:
+      operationId: listScannerInvitations
+      tags: [scanner]
+      x-peaket-roles: [gate_lead, box_office]
+      summary: "현장에서 종이 표로 줄 초대권(SCR-074)"
+      description: "ADR-0712, docs/features/reserved-seats.md §5.2. 스태프 토큰의 회차만 준다. 이름은 가린 값이다. Cache-Control: no-store"
+      security: [{ deviceDpop: [], staffToken: [] }, { deviceMtls: [], staffToken: [] }]
+      responses:
+        '200': { description: "초대권", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/ScannerInvitation' } } } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized', description: 세션 종료·만료·기기 폐기 }
+        '403': { $ref: '#/components/responses/Problem', description: "역할이 아니거나 다른 회차·다른 파트너의 기기" }
+  /v1/scanner/invitations/{invitationId}/tickets:
+    get:
+      operationId: listScannerInvitationTickets
+      tags: [scanner]
+      x-peaket-roles: [gate_lead, box_office]
+      summary: "초대권의 종이 표에 찍을 값(처음 인쇄를 마치기 전까지)"
+      description: "ADR-0712, docs/features/reserved-seats.md §5.2. 가격은 0원이다. Cache-Control: no-store"
+      security: [{ deviceDpop: [], staffToken: [] }, { deviceMtls: [], staffToken: [] }]
+      parameters:
+        - { name: invitationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: "표", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/WalkupTicketPrint' } } } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized', description: 세션 종료·만료·기기 폐기 }
+        '403': { $ref: '#/components/responses/Problem', description: "역할이 아니거나 다른 회차·다른 파트너의 기기" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 초대권이거나 다른 회차" }
+        '409': { $ref: '#/components/responses/Problem', description: "invitation-state-conflict: 표를 만드는 중이거나 이미 인쇄를 마쳤거나 거둔 초대권" }
+        '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable. 확인하지 못하면 뽑지 않는다" }
+  /v1/scanner/invitations/{invitationId}/print-confirmation:
+    put:
+      operationId: putScannerInvitationPrintConfirmation
+      tags: [scanner]
+      x-peaket-roles: [gate_lead, box_office]
+      summary: "초대권 인쇄를 마쳤다고 기록"
+      description: "ADR-0712. 같은 요청을 다시 보내도 처음 시각을 둔다"
+      security: [{ deviceDpop: [], staffToken: [] }, { deviceMtls: [], staffToken: [] }]
+      parameters:
+        - { name: invitationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: "초대권", content: { application/json: { schema: { $ref: '#/components/schemas/ScannerInvitation' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized', description: 세션 종료·만료·기기 폐기 }
+        '403': { $ref: '#/components/responses/Problem', description: "역할이 아니거나 다른 회차·다른 파트너의 기기" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 초대권이거나 다른 회차" }
+        '409': { $ref: '#/components/responses/Problem', description: "invitation-state-conflict" }
+  /v1/scanner/invitations/{invitationId}/ticket-reissues:
+    post:
+      operationId: createScannerInvitationTicketReissue
+      tags: [scanner]
+      x-peaket-roles: [gate_lead]
+      summary: "초대권 다시 뽑기(현장 책임자). 앞 표를 무효로 하고 새 표를 만든다"
+      description: "ADR-0712, docs/features/reserved-seats.md §5.2. 입장 기록이 있으면 하지 않는다"
+      security: [{ deviceDpop: [], staffToken: [] }, { deviceMtls: [], staffToken: [] }]
+      parameters:
+        - { name: invitationId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [reason], properties: { reason: { type: string, enum: [LOST, DAMAGED, PRINT_FAILED] } } } } } }
+      responses:
+        '200': { description: "새 표", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/WalkupTicketPrint' } } } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized', description: 세션 종료·만료·기기 폐기 }
+        '403': { $ref: '#/components/responses/Problem', description: "역할이 아니거나 다른 회차·다른 파트너의 기기" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 초대권이거나 다른 회차" }
+        '409': { $ref: '#/components/responses/Problem', description: "invitation-state-conflict: 발행된 초대권이 아니거나 이미 입장함" }
+        '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable. 확인하지 못하면 뽑지 않는다" }
   /v1/scanner/booth-authorizations:
     post: { operationId: createScannerBoothAuthorization, tags: [scanner], x-peaket-roles: [gate_lead], summary: "부스 재발급 허용(현장 책임자가 관객 화면의 부스 코드를 찍음). 그 티켓의 BOOTH 등록을 10분 허용", description: "FR-066, ADR-0050 결정 2, ADR-0051 결정 11. 코드는 8자·10분·한 번. 책임자당 10분 5회 실패 제한 [가정]", security: [{ deviceDpop: [], staffToken: [] }, { deviceMtls: [], staffToken: [] }],requestBody: { content: { application/json: { schema: { additionalProperties: false, type: object, required: [boothCode], properties: { boothCode: { type: string } } } } } }, responses: { '200': { description: "허용(티켓의 좌석 표시, 허용 끝 시각)", content: { application/json: { schema: { type: object, required: [ticketId, seatLabel, allowUntil], properties: { ticketId: { type: string }, seatLabel: { type: string, description: "사람이 읽는 좌석 이름(없으면 seatId, O-T2 ②)" }, allowUntil: { type: string, format: date-time } } } } } }, '400': { $ref: '#/components/responses/Problem', description: "부스 코드 형식 오류" }, '403': { $ref: '#/components/responses/Problem', description: "책임자 아님·다른 회차, 스캐너 화면이 아닌 출처(Origin 없음·다름)" }, '409': { $ref: '#/components/responses/Problem', description: "배치되지 않은 기기(no-placement)" }, '410': { $ref: '#/components/responses/Problem', description: "코드 만료·사용됨" }, '415': { $ref: '#/components/responses/Problem', description: "application/json이 아닌 본문" }, '429': { $ref: '#/components/responses/TooManyRequests', description: "책임자·기기별 10분 5회 실패 제한" } } }
   # ── 1. 굿즈 결제 ─────────────────────────────────────────────

@@ -36,6 +36,14 @@ export const purchaseV1Ticketstats: Record<string, unknown> = {
                     "refunded_count": {
                       "type": "int64",
                       "id": 3
+                    },
+                    "invitation_issued_count": {
+                      "type": "int64",
+                      "id": 4
+                    },
+                    "invitation_ended_count": {
+                      "type": "int64",
+                      "id": 5
                     }
                   }
                 },

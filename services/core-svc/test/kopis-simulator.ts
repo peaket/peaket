@@ -72,7 +72,7 @@ export interface KopisSimulator {
 const HEX64 = /^[0-9a-f]{64}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const LEDGER_KEYS = ['approvedCount', 'ticketCount', 'approvedAmount', 'refundedCount', 'refundedTicketCount', 'refundedAmount'] as const;
-const ITEM_KEYS = ['title', 'genre', 'periodStart', 'periodEnd', 'placeName', 'startsAt', 'approvedAmount', 'refundedAmount', 'audienceCount', 'ageRating', 'cast', 'producer', 'promoterName', 'tiers', 'ticketSeller', 'notice'] as const;
+const ITEM_KEYS = ['title', 'genre', 'periodStart', 'periodEnd', 'placeName', 'startsAt', 'approvedAmount', 'refundedAmount', 'audienceCount', 'freeAudienceCount', 'ageRating', 'cast', 'producer', 'promoterName', 'tiers', 'ticketSeller', 'notice'] as const;
 
 const readBody = (req: IncomingMessage): Promise<string> =>
   new Promise((resolve, reject) => {

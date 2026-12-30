@@ -74,6 +74,7 @@ test('O-T14 판정 결과를 색·아이콘·글자와 함께 화면 낭독기 �
 
   assert.match(pass.announcement, /통과/);
   assert.match(pass.announcement, /R구역 12열 8번/);
+  assert.equal(f.feedbackOf({ ...PASS, invitation: true }).announcement, '통과. 초대. R구역 12열 8번.', '초대권(RS-T12)');
   assert.match(reject.announcement, /거부/);
   assert.match(reject.announcement, /서문/);
   assert.match(check.announcement, /확인 필요/);

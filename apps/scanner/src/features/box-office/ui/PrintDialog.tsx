@@ -1,9 +1,10 @@
 // 종이 표 인쇄(docs/features/box-office.md §7.1). 브라우저의 인쇄 창으로 이 창구의 프린터에 보낸다.
+// 초대권(ADR-0712)도 같은 종이에 뽑는다. 가격 대신 초대권이라고 적고, 안내에서 영수증과 환불을 뺀다.
 // 다 나왔다고 확인하기 전에는 같은 표를 몇 번이든 다시 뽑을 수 있다. 확인한 뒤에는 현장 책임자만 새 표로 바꿔 뽑는다.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Dialog } from "@peaket/ds/Dialog";
-import { paperTicketNotices, won } from "../../../features/box-office";
+import { invitationTicketNotices, paperTicketNotices, won } from "../model/box-office-text.ts";
 import type { BoxOfficeInfo, PaperTicket } from "../../../shared/api/client";
 import { qrDataUrlOf } from "../../../shared/api/device-login";
 import { kstDateTime } from "../../../shared/lib/time";
@@ -14,6 +15,8 @@ interface PrintableTicket extends PaperTicket {
 
 export interface PrintDialogProps {
   office: BoxOfficeInfo;
+  /** 돈을 받지 않은 초대권인가 */
+  isInvitation?: boolean;
   tickets: readonly PaperTicket[];
   isLocked: boolean;
   /** 표가 모두 나왔다 */
@@ -21,7 +24,7 @@ export interface PrintDialogProps {
   onClose(): void;
 }
 
-export function PrintDialog({ office, tickets, isLocked, onPrinted, onClose }: PrintDialogProps) {
+export function PrintDialog({ office, isInvitation = false, tickets, isLocked, onPrinted, onClose }: PrintDialogProps) {
   const [printable, setPrintable] = useState<readonly PrintableTicket[] | "failed">();
 
   useEffect(() => {
@@ -63,7 +66,7 @@ export function PrintDialog({ office, tickets, isLocked, onPrinted, onClose }: P
           나중에 인쇄
         </button>
       </Dialog>
-      {isReady ? <PaperSheet office={office} tickets={printable} onReady={() => window.print()} /> : null}
+      {isReady ? <PaperSheet office={office} isInvitation={isInvitation} tickets={printable} onReady={() => window.print()} /> : null}
     </>
   );
 }
@@ -75,7 +78,8 @@ async function withQrImages(tickets: readonly PaperTicket[]): Promise<PrintableT
 }
 
 /** 화면에는 보이지 않고 인쇄할 때만 나온다(app/styles의 .paper-sheet) */
-function PaperSheet({ office, tickets, onReady }: { office: BoxOfficeInfo; tickets: readonly PrintableTicket[]; onReady(): void }) {
+function PaperSheet({ office, isInvitation, tickets, onReady }: { office: BoxOfficeInfo; isInvitation: boolean; tickets: readonly PrintableTicket[]; onReady(): void }) {
+  const notices = isInvitation ? invitationTicketNotices() : paperTicketNotices(office.sellerName);
   const sheet = useRef<HTMLDivElement>(null);
   const ready = useRef(onReady);
 
@@ -98,12 +102,12 @@ function PaperSheet({ office, tickets, onReady }: { office: BoxOfficeInfo; ticke
           <p className="paper-seat">{t.seatLabel}</p>
           <p>
             {t.gateZone ? `입장 게이트 ${t.gateZone} · ` : ""}
-            {t.tierName} {won(t.price)}
+            {t.tierName} {isInvitation ? "초대권 0원" : won(t.price)}
           </p>
           <img src={t.qrImage} alt="" />
           <p>표 번호 {t.ticketId}</p>
           <ul>
-            {paperTicketNotices(office.sellerName).map((notice) => (
+            {notices.map((notice) => (
               <li key={notice}>{notice}</li>
             ))}
           </ul>

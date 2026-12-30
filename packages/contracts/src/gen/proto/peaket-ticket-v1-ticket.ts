@@ -115,6 +115,10 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "booking_no": {
                       "type": "string",
                       "id": 10
+                    },
+                    "invitation": {
+                      "type": "bool",
+                      "id": 11
                     }
                   }
                 },

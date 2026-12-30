@@ -1,10 +1,9 @@
 // 매표소 본문. 실제 연결 화면과 퍼블리싱 화면이 함께 그린다.
 import type { CSSProperties } from "react";
-import type { BoxOfficeDesk } from "../../../features/box-office";
+import { type BoxOfficeDesk, PrintDialog } from "../../../features/box-office";
 import type { ScannerLayout } from "../../../shared/lib/layout";
 import { useDeskView } from "../model/use-box-office-desk";
 import { OfficeCard } from "./OfficeCard";
-import { PrintDialog } from "./PrintDialog";
 import { SalePanel } from "./SalePanel";
 import { SalesList } from "./SalesList";
 import { SeatPicker } from "./SeatPicker";

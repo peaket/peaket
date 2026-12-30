@@ -11,9 +11,11 @@ export interface LedgerDayTotals {
   refundedCount: number;
   refundedTicketCount: number;
   refundedAmount: number;
+  /** 그날 만든 초대권과 끝난 초대권(ADR-0713). 돈이 없어 원장 숫자와 대조 해시에 넣지 않는다 */
+  invitations?: { readonly issued: number; readonly ended: number };
 }
 
-export type LedgerNumbers = Omit<LedgerDayTotals, 'eventId'>;
+export type LedgerNumbers = Omit<LedgerDayTotals, 'eventId' | 'invitations'>;
 
 /** 10개 항목 가운데 공연 쪽 칸(core DB 공연 표, 계획 §3.5) */
 export interface KopisEventFacts {
@@ -49,7 +51,10 @@ export interface KopisDailyReport {
     startsAt: string;
     approvedAmount: number;
     refundedAmount: number;
+    /** 무료 관객을 넣은 수 */
     audienceCount: number;
+    /** 그 가운데 초대권 */
+    freeAudienceCount: number;
     ageRating: string | null;
     cast: string[];
     producer: string | null;
@@ -98,6 +103,7 @@ export function buildDailyReport(reportDate: string, t: LedgerDayTotals, f: Kopi
     refundedAmount: t.refundedAmount,
   };
   for (const [field, n] of Object.entries(ledger)) if (!(Number.isSafeInteger(n) && n >= 0)) throw new KopisReportRejected(`ledger.${field}`);
+  const freeAudienceCount = (t.invitations?.issued ?? 0) - (t.invitations?.ended ?? 0);
   return {
     reportDate,
     eventId: t.eventId,
@@ -112,8 +118,9 @@ export function buildDailyReport(reportDate: string, t: LedgerDayTotals, f: Kopi
       startsAt: f.startsAt,
       approvedAmount: t.approvedAmount,
       refundedAmount: t.refundedAmount,
-      // 그날 표 수에서 그날 환급한 표 수를 뺀 값(계획 §3.3)
-      audienceCount: t.ticketCount - t.refundedTicketCount,
+      // 그날 표 수에서 그날 환급한 표 수를 뺀 값(계획 §3.3)에 초대권을 더한다
+      audienceCount: t.ticketCount - t.refundedTicketCount + freeAudienceCount,
+      freeAudienceCount,
       ageRating: optional('ageRating', f.ageRating, KOPIS_NAME_MAX),
       cast: f.cast.map((name, i) => bounded(`cast[${i}]`, name, KOPIS_NAME_MAX)),
       producer: optional('producer', f.producer, KOPIS_NAME_MAX),

@@ -98,6 +98,16 @@ describe('매표소 종이 표(PostgreSQL)', () => {
     await insert(false, randomUUID(), randomUUID());
   });
 
+  test('RS-T12 ③ 초대권은 목록과 변경분에 초대로 남고, 계정이 있는 표는 초대로 저장하지 못한다', async () => {
+    const t = await sell({ invitation: true });
+    const { eventId } = t;
+    const paid = await sell({ eventId });
+    const { tickets } = await gate.package({ eventId, nowMs: PAPER_NOW });
+    expect(new Map(tickets.map((x) => [x.ticketId, x.invitation]))).toEqual(new Map([[t.ticketId, true], [paid.ticketId, undefined]]));
+    expect((await gate.changes({ eventId, after: 0, limit: 10 })).changes.map((c) => c.payload.invitation)).toEqual([true, undefined]);
+    await expect(database.pool.query('update ticket set paper = false, account_id = $2, payer_account_id = $2 where id = $1', [t.ticketId, randomUUID()])).rejects.toMatchObject({ code: '23514', constraint: 'ticket_invitation_check' });
+  });
+
   test('BX-T7 ⑨ 발권과 같은 트랜잭션에 TICKET_ISSUED가 남고 목록에도 든다. 달 파티션과 DEFAULT 파티션 모두 새 종류를 받는다', async () => {
     // UUIDv7이 아닌 회차는 DEFAULT 파티션, 이번 달에 만든 회차는 달 파티션에 든다
     const month = `${Date.now().toString(16).padStart(12, '0')}`;

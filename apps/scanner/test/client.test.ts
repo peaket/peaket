@@ -331,3 +331,16 @@ test('BX-T7 ⑬ 표 다시 뽑기는 계약대로 멱등 키를 싣고, 답의 �
   assert.deepEqual([c.init.method, c.url, c.headers.get('idempotency-key')], ['POST', `${API}/v1/scanner/walkup-sales/sale%2F1/ticket-reissues`, 'key-1']);
   assert.deepEqual([JSON.parse(String(c.init.body)), tickets], [{ reason: 'LOST' }, [item]]);
 });
+
+// ---- 초대권(ADR-0712) ----
+test('RS-T11 ⑮ 초대권의 목록·표·인쇄 확인·다시 뽑기를 계약의 경로와 본문으로 부른다', async () => {
+  const r = recording(200, { items: [] });
+  const api = apiWithout(r.fetch);
+  await api.invitations();
+  await api.invitationTickets('inv/1');
+  await api.confirmInvitationPrint('inv/1');
+  await api.reissueInvitation('inv/1', 'DAMAGED');
+  const base = `${API}/v1/scanner/invitations`;
+  assert.deepEqual(r.calls.map((c) => [c.init.method, c.url]), [['GET', base], ['GET', `${base}/inv%2F1/tickets`], ['PUT', `${base}/inv%2F1/print-confirmation`], ['POST', `${base}/inv%2F1/ticket-reissues`]]);
+  assert.deepEqual(JSON.parse(String(r.calls[3]!.init.body)), { reason: 'DAMAGED' });
+});

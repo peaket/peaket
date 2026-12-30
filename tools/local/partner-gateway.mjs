@@ -35,7 +35,7 @@ const IDENTITY_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:staff|staff-invitation
 const TICKET_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:device-placements|flags|gate-status)(?:\/|$)/;
 const OPS_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:cancellation|live-snapshot|fraud-report|report)(?:\/|$)/;
 /** 매표소 판매 켜기와 판매 기록(ADR-0648·0692) */
-const PURCHASE_EVENT = /^\/v1\/partner\/events\/[^/]+\/box-office(?:-sales)?$/;
+const PURCHASE_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:box-office(?:-sales)?|reserved-seats|reservable-seats|reserved-seat-releases|reserved-seat-schedule|invitations|invitation-cancellations)$/;
 const PAYMENT_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:settlements|settlement-exports)(?:\/|$)/;
 const PAYMENT_PREFIXES = ['/v1/partner/payout-account', '/v1/partner/product-settlements', '/v1/partner/settlements'];
 
