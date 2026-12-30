@@ -73,6 +73,7 @@ import { BotReviewModule, type BotReviewSignals, type BotReviewSource, type Trus
 import { RealtimeTableModule, RtWidgetSource, type RealtimeTableModuleDeps } from './modules/realtime-table/index.js';
 import {
   AbuseRestrictions,
+  BookingRestrictionsModule,
   AppealResults,
   DrizzleBookingRestrictionApprovals,
   DrizzleFraudApprovalStore,
@@ -459,7 +460,8 @@ function liveExtrasOf(o: { readonly realtimeTable?: RealtimeTableModuleDeps }): 
 
 type RestrictionRowsStore = import('./modules/investigations/index.js').FraudRestrictionRows &
   import('./modules/investigations/index.js').FraudRestrictionOutbox &
-  import('./modules/investigations/index.js').AbuseRestrictionRows;
+  import('./modules/investigations/index.js').AbuseRestrictionRows &
+  import('./modules/investigations/index.js').ActiveRestrictionReader;
 
 /** 예매 제한 집행 부품 한 벌(부정 예매 조치와 남용 제한이 같은 행 저장소·보낼 사본·지표를 쓴다) */
 interface RestrictionWiring {
@@ -757,6 +759,7 @@ function databaseImports(input: DatabaseWiring): NonNullable<DynamicModule['impo
     }),
     BotReviewModule.register({ database: o.database, ...(o.botReview ?? {}) }),
     ...investigationsModules(o, chain, fraudActions, evidenceServices),
+    ...(restriction.abuse && restriction.rows ? [BookingRestrictionsModule.register({ restrictions: restriction.rows, abuse: restriction.abuse })] : []),
     ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
     ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
     fanLookupModule(o, dataAccess),
@@ -869,6 +872,7 @@ function memoryImports(input: CommonWiring): NonNullable<DynamicModule['imports'
     }),
     BotReviewModule.register({ ...(o.botReview ?? {}) }),
     ...investigationsModules(o, chain, fraudActions, evidenceServices),
+    ...(restriction.abuse && restriction.rows ? [BookingRestrictionsModule.register({ restrictions: restriction.rows, abuse: restriction.abuse })] : []),
     ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
     ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
     fanLookupModule(o, dataAccess),

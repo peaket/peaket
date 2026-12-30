@@ -259,7 +259,15 @@ const harness = async () => {
     expect([r.status, r.body.status], JSON.stringify(r.body)).toEqual([200, 'DONE']);
     return queue.copies.get(accountId)!.restrictionId;
   };
-  return { clock, kit, as, withReauth, flag, appealCase, appeal, casesOf, notesOf, fraudRestrict, restrictionApprovals, getApproval, decide, approve, reject, confirmed, queue, purchase, ciHold, views };
+  const activeList = async (role: Role = 'cs_agent', query = '') => {
+    const r = await s.http.inject({ method: 'GET', url: `/v1/ops/booking-restrictions${query}`, headers: as(role) });
+    return { status: r.statusCode, body: json(r) as { items: Record<string, unknown>[]; nextCursor: string | null }, text: r.payload };
+  };
+  const lift = async (restrictionId: string, h: Record<string, string>, reason = '본인이 산 표를 가족에게 나눠 준 것이 확인됨') => {
+    const r = await s.http.inject({ method: 'POST', url: `/v1/ops/booking-restrictions/${restrictionId}/lifts`, headers: { ...h, 'content-type': 'application/json' }, payload: JSON.stringify({ reason }) });
+    return { status: r.statusCode, body: json(r) };
+  };
+  return { activeList, lift, clock, kit, as, withReauth, flag, appealCase, appeal, casesOf, notesOf, fraudRestrict, restrictionApprovals, getApproval, decide, approve, reject, confirmed, queue, purchase, ciHold, views };
 };
 
 describe('R-T13 취소 남용 표시는 표시만 하고 cs_lead 확인 뒤에 제한한다(ADR-0422 결정 4)', () => {
@@ -538,5 +546,73 @@ describe('R-T13 시험 리뷰 뒤 보탬: 이미 제한 중인 계정·만료·�
     const r = await h.appeal(restrictionId, { appealId, accountId: acc, submittedAt: ENDS });
     expect([r.status, r.body]).toEqual([200, { result: 'INVALID' }]);
     expect((await h.restrictionApprovals()).filter((a) => a.targetRef === appealId)).toEqual([]);
+  });
+});
+
+describe('SCR-045 ⑦ 예매 제한 목록과 CS 책임자의 풀기(ADR-0679)', () => {
+  test('R-T13 ⑦-1 끝나지 않은 제한을 최근에 건 것부터 까닭과 기한만 보인다. 조사 사건은 싣지 않고, viewer는 403이다', async () => {
+    const h = await harness();
+    const abuser = randomUUID();
+    const fraudster = randomUUID();
+    const abuse = await h.confirmed(abuser);
+    h.clock.set(CONFIRMED + HOUR);
+    const fraud = await h.fraudRestrict(fraudster);
+    const { status, body, text } = await h.activeList();
+    expect(status).toBe(200);
+    expect(body.items).toEqual([
+      expect.objectContaining({ restrictionId: fraud.restrictionId, accountId: fraudster, reason: 'FRAUD' }),
+      { restrictionId: abuse, accountId: abuser, reason: 'ABUSE', startsAt: iso(CONFIRMED), endsAt: iso(ENDS), appealDueAt: iso(APPEAL_DUE) },
+    ]);
+    expect(text).not.toContain('case');
+    const first = (await h.activeList('commander', '?limit=1')).body;
+    expect((await h.activeList('commander', `?limit=1&cursor=${first.nextCursor}`)).body).toEqual({ items: [body.items[1]], nextCursor: null });
+    expect((await h.activeList('viewer')).status).toBe(403);
+    h.clock.set(ENDS);
+    expect((await h.activeList()).body.items.map((r) => r.accountId)).toEqual([fraudster]);
+  });
+
+  test('R-T13 ⑦-2 CS 책임자가 사유와 재인증으로 풀면 두 곳과 팬 화면에서 풀리고, 승인 업무 한 줄로 남는다. 다시 풀면 409다', async () => {
+    const h = await harness();
+    const acc = randomUUID();
+    const restrictionId = await h.confirmed(acc);
+    const lead = h.withReauth(h.as('cs_lead'));
+    expect(await h.lift(restrictionId, lead)).toEqual({ status: 200, body: { restrictionId, state: 'LIFTED' } });
+    expect([h.queue.copies.get(acc)?.state, h.purchase.copies.get(acc)?.state, h.views.sent.at(-1)?.state]).toEqual(['LIFTED', 'LIFTED', 'LIFTED']);
+    expect((await h.activeList()).body.items).toEqual([]);
+    const [approval] = (await h.restrictionApprovals()).filter((a) => a.reasonCode === 'DIRECT_LIFT');
+    expect(approval).toMatchObject({ targetRef: restrictionId, status: 'DONE', reasonText: '본인이 산 표를 가족에게 나눠 준 것이 확인됨' });
+    const again = await h.lift(restrictionId, lead);
+    expect([again.status, typeOf(again.body)]).toEqual([409, 'booking-restriction-ended']);
+  });
+
+  test('R-T13 ⑦-3 ASVS-8.2.1 CS 담당자·총괄은 403, 재인증이 없으면 403, 빈 사유는 400, 부정 예매 제한은 409이고 제한은 그대로다', async () => {
+    const h = await harness();
+    const acc = randomUUID();
+    const restrictionId = await h.confirmed(acc);
+    for (const role of ['cs_agent', 'commander', 'operator'] as const) expect((await h.lift(restrictionId, h.withReauth(h.as(role)))).status, role).toBe(403);
+    const noReauth = await h.lift(restrictionId, h.as('cs_lead'));
+    expect([noReauth.status, typeOf(noReauth.body)]).toEqual([403, 'reauth-required']);
+    expect((await h.lift(restrictionId, h.withReauth(h.as('cs_lead')), '  ')).status).toBe(400);
+    expect((await h.lift(randomUUID(), h.withReauth(h.as('cs_lead')))).status).toBe(404);
+    const fraud = await h.fraudRestrict(randomUUID());
+    const refused = await h.lift(fraud.restrictionId, h.withReauth(h.as('cs_lead')));
+    expect([refused.status, typeOf(refused.body)]).toEqual([409, 'booking-restriction-needs-case']);
+    expect(h.queue.copies.get(acc)?.state).toBe('ACTIVE');
+    expect((await h.activeList()).body.items).toHaveLength(2);
+  });
+
+  test('R-T13 ⑦-4 소명이 들어와 있어도 먼저 풀 수 있고, 뒤에 그 소명을 받아들이면 새로 풀 것 없이 소명 건만 닫힌다', async () => {
+    const h = await harness();
+    const acc = randomUUID();
+    const restrictionId = await h.confirmed(acc);
+    const appealId = randomUUID();
+    expect((await h.appeal(restrictionId, { appealId, accountId: acc, submittedAt: CONFIRMED + HOUR })).body).toEqual({ result: 'SUBMITTED' });
+    await h.appealCase(appealId);
+    expect((await h.lift(restrictionId, h.withReauth(h.as('cs_lead')))).status).toBe(200);
+    const calls = h.queue.calls;
+    const [appeal] = (await h.restrictionApprovals()).filter((a) => a.reasonCode === 'APPEAL');
+    expect((await h.approve(String(appeal!.approvalId), h.withReauth(h.as('cs_lead')))).body.status).toBe('DONE');
+    expect(h.queue.calls).toBe(calls);
+    expect((await h.casesOf('APPEAL')).map((c) => c.status)).toEqual(['RESOLVED']);
   });
 });

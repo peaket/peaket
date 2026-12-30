@@ -53,6 +53,7 @@ const OPEN_STATUSES: ReadonlySet<string> = new Set(['PENDING_APPROVAL', 'FAILED'
 const NOTES: Record<BookingRestrictionReason, { done: string; rejected: string }> = {
   ABUSE_FLAG: { done: '남용 기준을 확인해 예매 제한을 걸었음(시스템이 닫음)', rejected: '남용 표시 확인을 반려해 예매 제한을 걸지 않음(시스템이 닫음)' },
   APPEAL: { done: '소명을 받아들여 예매 제한을 풀었음(시스템이 닫음)', rejected: '소명을 받아들이지 않아 예매 제한을 유지함(시스템이 닫음)' },
+  DIRECT_LIFT: { done: 'CS 책임자가 예매 제한을 풀었음', rejected: '예매 제한 풀기를 거둠' },
 };
 
 export interface AbuseRestrictionsDeps {
@@ -241,14 +242,48 @@ export class AbuseRestrictions {
     await this.#assertOpen(r, ifMatch, nowMs);
     if (actor.role !== APPROVER_ROLE) throw bareProblem('approval-role-required', 403, 'cs_lead만 예매 제한을 확인할 수 있습니다');
     this.#assertNotRequester(r, actor);
-    if (!this.d.reauth || !reauthToken) throw bareProblem('reauth-required', 403, '재인증이 필요합니다');
+    await this.#assertReauthenticated(actor, reauthToken);
+    await this.#run(r, actor.accountId, reason?.trim() || null, nowMs);
+    return this.view((await this.d.approvals.get(approvalId))!, actor);
+  }
+
+  /**
+   * CS 책임자가 소명을 기다리지 않고 남용 제한을 스스로 푼다(SCR-045 ⑦, ADR-0679). 재인증과 사유가 있어야 한다.
+   * 승인 업무 한 줄로 남겨, 두 곳 반영을 기다리거나 다시 보내는 일을 소명 풀기와 같은 길로 한다. 부정 예매 제한은 사건에서 두 사람이 푼다
+   */
+  async liftDirectly(i: { restrictionId: string; reason: string; actor: OpsActor; reauthToken: string | undefined }): Promise<'LIFTED' | 'APPLYING'> {
+    const { restrictionId, actor } = i;
+    if (actor.role !== APPROVER_ROLE) throw bareProblem('approval-role-required', 403, 'cs_lead만 예매 제한을 풀 수 있습니다');
+    await this.#assertReauthenticated(actor, i.reauthToken);
+    const nowMs = this.d.now();
+    const row = await this.d.rows.restrictionOf(restrictionId);
+    if (!row) throw bareProblem('not-found', 404, '예매 제한을 찾을 수 없습니다');
+    if (row.reasonCode !== ABUSE_RESTRICTION_REASON_CODE) throw bareProblem('booking-restriction-needs-case', 409, '부정 예매로 건 제한은 조사 사건에서 풉니다');
+    const approvalId = bookingRestrictionApprovalId('DIRECT_LIFT', restrictionId);
+    // 앞서 풀다 실패한 업무가 있으면 그것을 이어서 한다(제한은 이미 풀림으로 적혔을 수 있다)
+    const isRetry = (await this.d.approvals.get(approvalId))?.status === 'FAILED';
+    if (!isRetry && (row.status !== 'ACTIVE' || row.untilMs <= nowMs)) throw bareProblem('booking-restriction-ended', 409, '이미 끝난 예매 제한입니다');
+    await this.#request('DIRECT_LIFT', restrictionId, row.accountId, i.reason.trim(), nowMs, { requestedBy: actor.accountId, requesterRole: APPROVER_ROLE });
+    await this.#run((await this.d.approvals.get(approvalId))!, actor.accountId, i.reason.trim(), nowMs);
+    const status = (await this.d.approvals.get(approvalId))!.status;
+    if (status === 'FAILED') throw bareProblem('dependency-unavailable', 503, '예매 제한을 지금 풀지 못했습니다');
+    return status === 'DONE' ? 'LIFTED' : 'APPLYING';
+  }
+
+  async #assertReauthenticated(actor: OpsActor, token: string | undefined): Promise<void> {
+    if (!this.d.reauth || !token) throw bareProblem('reauth-required', 403, '재인증이 필요합니다');
     let verified: { accountId: string };
     try {
-      verified = await this.d.reauth.verify(reauthToken, { sessionId: actor.sessionId ?? '', act: 'APPROVAL' });
+      verified = await this.d.reauth.verify(token, { sessionId: actor.sessionId ?? '', act: 'APPROVAL' });
     } catch {
       throw bareProblem('reauth-required', 403, '재인증이 필요합니다');
     }
     if (verified.accountId !== actor.accountId) throw bareProblem('reauth-required', 403, '재인증이 필요합니다');
+  }
+
+  /** 업무를 잡아 실행하고 결과를 상태로 적는다 */
+  async #run(r: BookingRestrictionApproval, approverId: string, decision: string | null, nowMs: number): Promise<void> {
+    const { approvalId } = r;
     const claimed = await this.d.approvals.setStatus({
       approvalId,
       status: 'EXECUTING',
@@ -257,19 +292,17 @@ export class AbuseRestrictions {
       nowMs,
     });
     if (!claimed) throw bareProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
-    const decision = reason?.trim() || null;
-    const outcome = await this.#execute(r, actor.accountId, nowMs);
+    const outcome = await this.#execute(r, approverId, nowMs);
     if (outcome.kind === 'noop') {
-      await this.#finish(r, { approverId: actor.accountId, reason: decision, nowMs, applied: undefined, note: outcome.note });
+      await this.#finish(r, { approverId, reason: decision, nowMs, applied: undefined, note: outcome.note });
     } else if (outcome.kind === 'done') {
-      await this.#finish(r, { approverId: actor.accountId, reason: decision, nowMs, applied: outcome.row });
+      await this.#finish(r, { approverId, reason: decision, nowMs, applied: outcome.row });
     } else if (outcome.kind === 'waiting') {
       // 승인 사실(승인자·사유)만 남기고 EXECUTING으로 기다린다. 마무리가 Done으로 끝낸다
-      if (await this.d.approvals.setStatus({ approvalId, status: 'EXECUTING', from: ['EXECUTING'], approverId: actor.accountId, reason: decision, nowMs })) this.d.executionSignals?.execution('BOOKING_RESTRICTION', 'waiting');
+      if (await this.d.approvals.setStatus({ approvalId, status: 'EXECUTING', from: ['EXECUTING'], approverId, reason: decision, nowMs })) this.d.executionSignals?.execution('BOOKING_RESTRICTION', 'waiting');
     } else {
-      if (await this.d.approvals.setStatus({ approvalId, status: 'FAILED', from: ['EXECUTING'], approverId: actor.accountId, reason: decision, closeReason: 'FAILED', nowMs })) await this.#executionFailed(approvalId, nowMs);
+      if (await this.d.approvals.setStatus({ approvalId, status: 'FAILED', from: ['EXECUTING'], approverId, reason: decision, closeReason: 'FAILED', nowMs })) await this.#executionFailed(approvalId, nowMs);
     }
-    return this.view((await this.d.approvals.get(approvalId))!, actor);
   }
 
   async reject(approvalId: string, actor: OpsActor, reason: string, ifMatch: string | undefined): Promise<Record<string, unknown>> {
@@ -321,9 +354,9 @@ export class AbuseRestrictions {
       } else {
         const active = (await this.d.rows.activeOfAccount(r.targetAccountId, nowMs)).find((x) => x.reasonCode === ABUSE_RESTRICTION_REASON_CODE);
         // 풀 남용 제한이 없다(끝났거나 이미 풀림): 소명 건만 닫는다
-        if (!active) return { kind: 'noop', note: NOTES.APPEAL.done };
+        if (!active) return { kind: 'noop', note: NOTES[r.reasonCode].done };
         row = await this.d.rows.liftRestriction({ restrictionId: active.restrictionId, approvalId: r.approvalId, nowMs });
-        if (!row) return { kind: 'noop', note: NOTES.APPEAL.done };
+        if (!row) return { kind: 'noop', note: NOTES[r.reasonCode].done };
       }
     } catch (err) {
       this.d.log?.warn({ event: 'abuse-restriction-execute-failed', err: err instanceof Error ? err.name : 'unknown' }, '남용 제한 승인 실행이 실패했다');
@@ -383,6 +416,8 @@ export class AbuseRestrictions {
       await this.d.cases.resolveAsSystem(r.targetRef, note, nowMs);
       return;
     }
+    // 스스로 푼 제한에는 닫을 건이 없다. 이어진 소명 건은 책임자가 그 건에서 닫는다
+    if (r.reasonCode === 'DIRECT_LIFT') return;
     const open = await this.d.cases.findOpen('APPEAL', r.targetRef);
     if (open) await this.d.cases.resolveAsSystem(open.caseId, note, nowMs);
   }

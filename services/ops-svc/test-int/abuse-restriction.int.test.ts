@@ -158,8 +158,17 @@ const boot = async () => {
     expect(r.statusCode, r.payload).toBe(200);
     return (json(r).items as Array<{ caseId: string }>).map((i) => i.caseId);
   };
+  /** 지금 막힌 계정 목록(SCR-045 ⑦) */
+  const restricted = async (accountId: string) => {
+    const r = await svc.http.inject({ method: 'GET', url: '/v1/ops/booking-restrictions?limit=100', headers: identity.ops('cs_agent') });
+    expect(r.statusCode, r.payload).toBe(200);
+    return (json(r).items as Array<{ accountId: string }>).filter((i) => i.accountId === accountId);
+  };
+  const lift = (restrictionId: string, h: Record<string, string>) => post(`/v1/ops/booking-restrictions/${restrictionId}/lifts`, { reason: '정상 취소로 확인' }, h);
   return {
     job,
+    restricted,
+    lift,
     caseIds,
     lead,
     flag,
@@ -337,6 +346,28 @@ describe('R-T13 남용 표시 → cs_lead 확인 → 두 곳 반영 → 소명 �
       expect((await confirm(acc)).status).toBe('ADMITTED');
       expect(await caseStatus('APPEAL', appealId)).toEqual(['RESOLVED']);
       expect(ciHoldCalls).toBe(0);
+    } finally {
+      await ops.close();
+    }
+  });
+
+  test('R-T13 ⑦-5 CS 책임자가 소명 없이 풀면 LIFTED(판 + 1)로 두 곳에서 풀려 입장 확정이 되고, 목록에서 사라진다(ADR-0679)', async () => {
+    const acc = randomUUID();
+    const ops = await boot();
+    try {
+      setClock(FLAGGED);
+      const flagged = await ops.flag(acc);
+      const [pending] = await ops.approvals(String(flagged.body.caseId));
+      setClock(CONFIRMED);
+      expect((await ops.approve(String(pending!.approvalId), ops.lead())).body.status).toBe('DONE');
+      const [row] = await restrictionRows(acc);
+      expect(await ops.restricted(acc)).toEqual([expect.objectContaining({ restrictionId: row!.id, reason: 'ABUSE' })]);
+      await expect(confirm(acc)).rejects.toMatchObject({ code: 'BOOKING_RESTRICTED' });
+      setClock(CONFIRMED + HOUR);
+      expect(await ops.lift(row!.id, ops.lead())).toEqual({ status: 200, body: { restrictionId: row!.id, state: 'LIFTED' } });
+      expect((await restrictionRows(acc)).map((x) => [x.id, x.status, x.version])).toEqual([[row!.id, 'LIFTED', '2']]);
+      expect((await confirm(acc)).status).toBe('ADMITTED');
+      expect(await ops.restricted(acc)).toEqual([]);
     } finally {
       await ops.close();
     }

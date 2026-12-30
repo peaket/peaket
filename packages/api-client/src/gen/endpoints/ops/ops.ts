@@ -168,6 +168,7 @@ import type {
   ListOpsArtistsParams,
   ListOpsAuditCheckpointsParams,
   ListOpsAuditRecordsParams,
+  ListOpsBookingRestrictionsParams,
   ListOpsCasesParams,
   ListOpsCommandsParams,
   ListOpsComplianceAccessReviewsParams,
@@ -215,6 +216,9 @@ import type {
   OpsAuditRecordExport,
   OpsAuditRecordExportRequest,
   OpsAuditRecordPage,
+  OpsBookingRestrictionLift,
+  OpsBookingRestrictionLiftRequest,
+  OpsBookingRestrictionPage,
   OpsBotReview,
   OpsBotReviewJudgement,
   OpsBotReviewJudgementCreate,
@@ -10635,6 +10639,145 @@ export const getOpsOrderTrail = async (orderRef: string, options?: Parameters<ty
     method: 'GET'
 
 
+  }
+);}
+
+
+export type listOpsBookingRestrictionsResponse200 = {
+  data: OpsBookingRestrictionPage
+  status: 200
+}
+
+export type listOpsBookingRestrictionsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type listOpsBookingRestrictionsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listOpsBookingRestrictionsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsBookingRestrictionsResponseSuccess = (listOpsBookingRestrictionsResponse200) & {
+  headers: Headers;
+};
+export type listOpsBookingRestrictionsResponseError = (listOpsBookingRestrictionsResponse400 | listOpsBookingRestrictionsResponse401 | listOpsBookingRestrictionsResponse403) & {
+  headers: Headers;
+};
+
+export const getListOpsBookingRestrictionsUrl = (params?: ListOpsBookingRestrictionsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/ops/booking-restrictions?${stringifiedParams}` : `/v1/ops/booking-restrictions`
+}
+
+/**
+ * SCR-045 ⑦, POL-038 ⑤, ADR-0679. 아직 끝나지 않은 제한만 준다. 계정은 ID만 싣는다. 조사 사건 번호는 싣지 않는다(조사관만 본다). Cache-Control: no-store
+ * @summary 예매 제한 중인 계정 목록(최근에 건 것부터)
+ */
+export const listOpsBookingRestrictions = async (params?: ListOpsBookingRestrictionsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsBookingRestrictionsResponseSuccess> => {
+
+  return orvalFetch<listOpsBookingRestrictionsResponseSuccess>(getListOpsBookingRestrictionsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createOpsBookingRestrictionLiftResponse200 = {
+  data: OpsBookingRestrictionLift
+  status: 200
+}
+
+export type createOpsBookingRestrictionLiftResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsBookingRestrictionLiftResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsBookingRestrictionLiftResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsBookingRestrictionLiftResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsBookingRestrictionLiftResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsBookingRestrictionLiftResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsBookingRestrictionLiftResponseSuccess = (createOpsBookingRestrictionLiftResponse200) & {
+  headers: Headers;
+};
+export type createOpsBookingRestrictionLiftResponseError = (createOpsBookingRestrictionLiftResponse400 | createOpsBookingRestrictionLiftResponse401 | createOpsBookingRestrictionLiftResponse403 | createOpsBookingRestrictionLiftResponse404 | createOpsBookingRestrictionLiftResponse409 | createOpsBookingRestrictionLiftResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsBookingRestrictionLiftUrl = (restrictionId: string,) => {
+
+
+
+
+  return `/v1/ops/booking-restrictions/${encodeURIComponent(String(restrictionId))}/lifts`
+}
+
+/**
+ * SCR-045 ⑦, POL-038 ⑤, ADR-0679. 소명을 기다리지 않고 푼다. 재인증(act=APPROVAL)과 사유가 있어야 하고, 승인 업무(BOOKING_RESTRICTION, 사유 코드 DIRECT_LIFT) 한 줄로 남는다. 대기열과 예매 두 곳에 아직 반영되지 않았으면 APPLYING이고 서버가 이어서 보낸다. 부정 예매로 건 제한은 조사 사건에서 두 사람이 푼다
+ * @summary 취소·양도 남용 제한을 CS 책임자가 풀기
+ */
+export const createOpsBookingRestrictionLift = async (restrictionId: string,
+    opsBookingRestrictionLiftRequest: OpsBookingRestrictionLiftRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsBookingRestrictionLiftResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsBookingRestrictionLiftResponseSuccess>(getCreateOpsBookingRestrictionLiftUrl(restrictionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(opsBookingRestrictionLiftRequest)
   }
 );}
 

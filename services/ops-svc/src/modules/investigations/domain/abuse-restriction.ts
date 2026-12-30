@@ -19,8 +19,8 @@ export const SYSTEM_REQUESTER = '00000000-0000-0000-0000-000000000000';
 /** 이미 제한 중인 계정의 표시를 시스템이 닫을 때의 결과 메모(ADR-0422 결정 4) */
 export const ALREADY_RESTRICTED_NOTE = '이미 예매 제한 중이라 확인 요청을 만들지 않음';
 
-/** BOOKING_RESTRICTION 승인 업무의 두 갈래: ABUSE_FLAG 걸기 확인(대상 = 남용 표시 건 ID), APPEAL 소명 풀기(대상 = 소명 ID) */
-export type BookingRestrictionReason = 'ABUSE_FLAG' | 'APPEAL';
+/** BOOKING_RESTRICTION 승인 업무의 세 갈래: ABUSE_FLAG 걸기 확인(대상 = 남용 표시 건 ID), APPEAL 소명 풀기(대상 = 소명 ID), DIRECT_LIFT CS 책임자가 스스로 풀기(대상 = 제한 ID, ADR-0679) */
+export type BookingRestrictionReason = 'ABUSE_FLAG' | 'APPEAL' | 'DIRECT_LIFT';
 
 /** approval_request kind BOOKING_RESTRICTION 한 행(docs/data.md approval_request) */
 export interface BookingRestrictionApproval {
@@ -84,6 +84,23 @@ export interface AbuseRestrictionRows {
   restrictionOf(restrictionId: string): Promise<RestrictionRowOfApproval | undefined>;
   /** 그 계정의 끝나지 않은 ACTIVE 제한(사유 무관) */
   activeOfAccount(accountId: string, nowMs: number): Promise<readonly RestrictionRowOfApproval[]>;
+}
+
+/** 제한 중인 계정 목록의 한 줄(SCR-045 [예매 제한], ADR-0679) */
+export interface ActiveRestrictionRow {
+  readonly restrictionId: string;
+  readonly accountId: string;
+  readonly reasonCode: string;
+  readonly startsAtMs: number;
+  readonly endsAtMs: number;
+  readonly appealDueAtMs: number;
+}
+
+export type ActiveRestrictionPosition = Pick<ActiveRestrictionRow, 'startsAtMs' | 'restrictionId'>;
+
+export interface ActiveRestrictionReader {
+  /** 끝나지 않은 ACTIVE 제한. 최근에 건 것부터 after 뒤의 것을 limit줄까지 */
+  activeRestrictions(q: { nowMs: number; after?: ActiveRestrictionPosition; limit: number }): Promise<readonly ActiveRestrictionRow[]>;
 }
 
 /** 갈래·대상이 정하는 승인 ID(`booking-restriction:{갈래}:{대상}`의 SHA-256 앞 16바이트). 같은 건·같은 소명에 승인 업무가 둘 생기지 않는다 */

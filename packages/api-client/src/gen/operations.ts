@@ -61,6 +61,7 @@ export type OperationId =
   | 'createOpsAuthTotpEnrollment'
   | 'createOpsAuthUnlock'
   | 'createOpsAuthUnlockLink'
+  | 'createOpsBookingRestrictionLift'
   | 'createOpsBotReviewSampleJudgement'
   | 'createOpsCaseAbuseFlagHandover'
   | 'createOpsCaseCancellationDecision'
@@ -424,6 +425,7 @@ export type OperationId =
   | 'listOpsArtists'
   | 'listOpsAuditCheckpoints'
   | 'listOpsAuditRecords'
+  | 'listOpsBookingRestrictions'
   | 'listOpsCases'
   | 'listOpsCommands'
   | 'listOpsComplianceAccessReviews'
@@ -602,6 +604,7 @@ export const OPERATIONS = {
   createOpsAuthTotpEnrollment: {operationId: "createOpsAuthTotpEnrollment",method: "POST",path: "/v1/ops/auth/totp-enrollments",host: "ops-api",kind: "write",cookie: true},
   createOpsAuthUnlock: {operationId: "createOpsAuthUnlock",method: "POST",path: "/v1/ops/auth/unlocks",host: "ops-api",kind: "write",cookie: false},
   createOpsAuthUnlockLink: {operationId: "createOpsAuthUnlockLink",method: "POST",path: "/v1/ops/auth/unlock-links",host: "ops-api",kind: "write",cookie: false},
+  createOpsBookingRestrictionLift: {operationId: "createOpsBookingRestrictionLift",method: "POST",path: "/v1/ops/booking-restrictions/{restrictionId}/lifts",host: "ops-api",kind: "write",cookie: true},
   createOpsBotReviewSampleJudgement: {operationId: "createOpsBotReviewSampleJudgement",method: "POST",path: "/v1/ops/bot-review-samples/{sampleId}/judgement",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsCaseAbuseFlagHandover: {operationId: "createOpsCaseAbuseFlagHandover",method: "POST",path: "/v1/ops/cases/{caseId}/abuse-flag-handover",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   createOpsCaseCancellationDecision: {operationId: "createOpsCaseCancellationDecision",method: "POST",path: "/v1/ops/cases/{caseId}/cancellation-decision",host: "ops-api",kind: "write",cookie: true},
@@ -965,6 +968,7 @@ export const OPERATIONS = {
   listOpsArtists: {operationId: "listOpsArtists",method: "GET",path: "/v1/ops/artists",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","q"]},
   listOpsAuditCheckpoints: {operationId: "listOpsAuditCheckpoints",method: "GET",path: "/v1/ops/audit-checkpoints",host: "ops-api",kind: "read",cookie: true,query: ["limit","publicOnly"]},
   listOpsAuditRecords: {operationId: "listOpsAuditRecords",method: "GET",path: "/v1/ops/audit-records",host: "ops-api",kind: "read",cookie: true,query: ["actorId","actorKind","category","cursor","from","limit","to"]},
+  listOpsBookingRestrictions: {operationId: "listOpsBookingRestrictions",method: "GET",path: "/v1/ops/booking-restrictions",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listOpsCases: {operationId: "listOpsCases",method: "GET",path: "/v1/ops/cases",host: "ops-api",kind: "read",cookie: true,query: ["cursor","dueWithinDays","kind","limit","status"]},
   listOpsCommands: {operationId: "listOpsCommands",method: "GET",path: "/v1/ops/commands",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit","state","type","updatedAfter"]},
   listOpsComplianceAccessReviews: {operationId: "listOpsComplianceAccessReviews",method: "GET",path: "/v1/ops/compliance/access-reviews",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","period"]},

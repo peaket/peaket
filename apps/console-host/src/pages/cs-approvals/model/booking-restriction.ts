@@ -1,13 +1,13 @@
 // SCR-046 예매 제한(BOOKING_RESTRICTION) 승인 카드의 값 해석(F-06-4-console, R-T13 ②③④, GAT-310).
 // 정본: docs/design/d5-screen-blueprint.md §7.7, docs/features/transfer-refund.md §11 R-T13,
 // docs/adr/0422-restriction-execution-wait-dispatch-alert-abuse-flag.md 결정 3·4, docs/api/openapi.yaml ApprovalRequest.
-// 두 갈래는 reasonCode로 가른다: ABUSE_FLAG는 남용 표시 건 확인(걸기), APPEAL은 예매 제한 소명 확인(풀기).
+// 세 갈래는 reasonCode로 가른다: ABUSE_FLAG는 남용 표시 건 확인(걸기), APPEAL은 예매 제한 소명 확인(풀기), DIRECT_LIFT는 CS 책임자가 스스로 풂(ADR-0679).
 // 승인 화면에는 팬 계정 ID·이름·전화·계좌·CI/DI·결제수단·증빙 파일을 싣지 않는다(서버 ApprovalRequest에 targetRef만 온다).
 // 승인·반려 판정은 cs_lead이면서 서버 canApprove가 참일 때만 열고, 철회는 두지 않는다(요청자가 시스템이라 철회할 사람이 없다).
 // node --test가 이 파일만 읽으므로 런타임 의존을 두지 않는다(ApprovalView·Actor는 타입만 가져온다).
 import type { Actor, ApprovalView } from './live';
 
-export type RestrictionBranch = 'ABUSE_FLAG' | 'APPEAL';
+export type RestrictionBranch = 'ABUSE_FLAG' | 'APPEAL' | 'DIRECT_LIFT';
 
 export interface RestrictionSummary {
   branch: RestrictionBranch;
@@ -41,16 +41,19 @@ function kstText(iso: string | null | undefined): string {
 const HEADINGS: Readonly<Record<RestrictionBranch, string>> = {
   ABUSE_FLAG: '남용 표시 확인',
   APPEAL: '예매 제한 소명 확인',
+  DIRECT_LIFT: '예매 제한 풀기',
 };
 
 const REASON_CATEGORIES: Readonly<Record<RestrictionBranch, string>> = {
   ABUSE_FLAG: '고객 취소 수',
   APPEAL: '소명 인정',
+  DIRECT_LIFT: 'CS 책임자 판단',
 };
 
 const POLICY_NOTES: Readonly<Record<RestrictionBranch, string>> = {
   ABUSE_FLAG: '승인하면 30일 제한과 소명 기한 3일이 적용됩니다. 실제 값은 승인 뒤 팬 화면의 제한 상태에서 확인합니다.',
   APPEAL: '소명을 받아들이면 30일 제한이 풀립니다. 소명 기한 3일은 제한을 걸 때 정해지고, 실제 값은 승인 뒤 팬 화면의 제한 상태에서 확인합니다.',
+  DIRECT_LIFT: 'CS 책임자가 소명을 기다리지 않고 풀었습니다. 실제 상태는 팬 화면의 제한 상태에서 확인합니다.',
 };
 
 const EXECUTING_TEXT = '대기열과 예매 두 곳에 반영을 기다리는 중입니다. 반영되면 저절로 완료로 바뀝니다.';
@@ -75,6 +78,19 @@ const RESULT_TEXTS: Readonly<Record<RestrictionBranch, Readonly<Record<string, s
     REJECTED: '소명을 반려했습니다. 예매 제한은 유지됩니다.',
     EXPIRED: '승인 기한이 지나 만료되었습니다. 소명 건은 열린 채 남습니다.',
   },
+  DIRECT_LIFT: {
+    EXECUTING: EXECUTING_TEXT,
+    DONE: '예매 제한을 풀었습니다.',
+    FAILED: FAILED_TEXT,
+  },
+};
+
+const isBranch = (v: unknown): v is RestrictionBranch => typeof v === 'string' && Object.hasOwn(HEADINGS, v);
+
+const TARGET_LINKS: Readonly<Record<RestrictionBranch, (ref: string) => Pick<RestrictionSummary, 'targetHref' | 'targetLinkLabel'>>> = {
+  ABUSE_FLAG: (ref) => ({ targetHref: `/cs/inbox/${ref}`, targetLinkLabel: '남용 표시 건 열기' }),
+  APPEAL: () => ({ targetHref: '/cs/inbox?kind=APPEAL', targetLinkLabel: '소명 건 목록 열기' }),
+  DIRECT_LIFT: () => ({ targetHref: '/cs/inbox', targetLinkLabel: '예매 제한 목록 열기' }),
 };
 
 function resultTextOf(branch: RestrictionBranch, status: string, closeReason: string | null): string {
@@ -83,21 +99,20 @@ function resultTextOf(branch: RestrictionBranch, status: string, closeReason: st
 }
 
 /**
- * 예매 제한 승인 카드의 값. 이 종류·두 갈래(reasonCode ABUSE_FLAG·APPEAL)가 아니면 null(카드를 그리지 않는다).
+ * 예매 제한 승인 카드의 값. 이 종류·세 갈래(reasonCode)가 아니면 null(카드를 그리지 않는다).
  * 금액(amount)은 이 종류에서 뜻이 없어 옮기지 않는다.
  */
 export function restrictionSummaryOf(view: ApprovalView | null | undefined): RestrictionSummary | null {
   if (!view || view.kind !== 'BOOKING_RESTRICTION') return null;
-  const branch = view.reasonCode === 'ABUSE_FLAG' ? 'ABUSE_FLAG' : view.reasonCode === 'APPEAL' ? 'APPEAL' : null;
-  if (!branch) return null;
+  if (!isBranch(view.reasonCode)) return null;
+  const branch = view.reasonCode;
   const requester = view.requestedBy?.role === 'system' ? '시스템' : (view.requestedBy?.displayName ?? view.requestedBy?.adminAccountId ?? '—');
   const approvals = Array.isArray(view.approvals) ? view.approvals.filter((v): v is string => typeof v === 'string' && v !== '') : [];
   return {
     branch,
     heading: HEADINGS[branch],
     targetRef: view.targetRef,
-    targetHref: branch === 'ABUSE_FLAG' ? `/cs/inbox/${view.targetRef}` : '/cs/inbox?kind=APPEAL',
-    targetLinkLabel: branch === 'ABUSE_FLAG' ? '남용 표시 건 열기' : '소명 건 목록 열기',
+    ...TARGET_LINKS[branch](view.targetRef),
     // 사람이 넘긴 남용 표시는 현장 확인 건에서 왔다(ADR-0532). 시스템 표시는 고객 취소 수다
     reasonCategory: branch === 'ABUSE_FLAG' && requester !== '시스템' ? '현장 확인 부정 의심' : REASON_CATEGORIES[branch],
     reasonText: view.reasonText,

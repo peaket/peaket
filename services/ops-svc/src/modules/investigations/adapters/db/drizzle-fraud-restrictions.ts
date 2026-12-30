@@ -22,7 +22,7 @@ import {
   type RestrictionDispatchState,
   type RestrictionRowOfApproval,
 } from '../../domain/ports.js';
-import { ABUSE_RESTRICTION_REASON_CODE, type AbuseRestrictionRows } from '../../domain/abuse-restriction.js';
+import { ABUSE_RESTRICTION_REASON_CODE, type AbuseRestrictionRows, type ActiveRestrictionReader, type ActiveRestrictionRow } from '../../domain/abuse-restriction.js';
 
 /** booking_restriction 행 → 사본에 실을 값. 시각 칸은 timestamptz라 Date로 온다. */
 const stateOf = (r: any): FraudRestrictionState => ({
@@ -135,8 +135,27 @@ async function enqueueAccountCopy(ex: Executor, v: { accountId: string; restrict
   );
 }
 
-export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRestrictionOutbox, AbuseRestrictionRows {
+export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRestrictionOutbox, AbuseRestrictionRows, ActiveRestrictionReader {
   constructor(private readonly database: Database) {}
+
+  // 차례는 booking_restriction_active_idx(ops 0154)를 거꾸로 읽는다
+  async activeRestrictions({ nowMs, after, limit }: Parameters<ActiveRestrictionReader['activeRestrictions']>[0]): Promise<readonly ActiveRestrictionRow[]> {
+    const older = after === undefined ? sql`` : sql`and (starts_at, id) < (${new Date(after.startsAtMs)}::timestamptz, ${after.restrictionId}::uuid)`;
+    const { rows } = await this.database.db.execute(sql`
+      select id::text as id, account_id::text as account_id, reason_code, starts_at, ends_at, appeal_due_at
+      from booking_restriction
+      where status = 'ACTIVE' and ends_at > ${new Date(nowMs)}::timestamptz ${older}
+      order by starts_at desc, id desc
+      limit ${limit}`);
+    return (rows as { id: string; account_id: string; reason_code: string; starts_at: Date | string; ends_at: Date | string; appeal_due_at: Date | string }[]).map((r) => ({
+      restrictionId: r.id,
+      accountId: r.account_id,
+      reasonCode: r.reason_code,
+      startsAtMs: new Date(r.starts_at).getTime(),
+      endsAtMs: new Date(r.ends_at).getTime(),
+      appealDueAtMs: new Date(r.appeal_due_at).getTime(),
+    }));
+  }
 
   /** restrict가 줄 판(쓰지 않는다). identity를 행보다 먼저 부를 때 같은 판을 싣는다(ADR-0422 결정 1) */
   async previewVersion(i: { accountId: string; caseId: string; restrictionId: string; version: number }): Promise<number> {

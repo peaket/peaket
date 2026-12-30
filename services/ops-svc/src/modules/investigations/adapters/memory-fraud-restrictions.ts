@@ -18,7 +18,7 @@ import {
   type RestrictionDispatchRow,
   type RestrictionRowOfApproval,
 } from '../domain/ports.js';
-import { ABUSE_RESTRICTION_REASON_CODE, type AbuseRestrictionRows } from '../domain/abuse-restriction.js';
+import { ABUSE_RESTRICTION_REASON_CODE, type AbuseRestrictionRows, type ActiveRestrictionPosition, type ActiveRestrictionReader, type ActiveRestrictionRow } from '../domain/abuse-restriction.js';
 
 const DAY = 86_400_000;
 
@@ -43,7 +43,9 @@ const ofApproval = (r: RestrictionRow): RestrictionRowOfApproval => ({ accountId
 const keyOf = (accountId: string, target: RestrictionCopyTarget): string => `${accountId}|${target}`;
 const targetOrder = (t: RestrictionCopyTarget): number => RESTRICTION_COPY_TARGETS.indexOf(t);
 
-export class MemoryFraudRestrictions implements FraudRestrictionRows, FraudRestrictionOutbox, AbuseRestrictionRows {
+const latestFirst = (a: ActiveRestrictionPosition, b: ActiveRestrictionPosition): number => b.startsAtMs - a.startsAtMs || (a.restrictionId < b.restrictionId ? 1 : a.restrictionId > b.restrictionId ? -1 : 0);
+
+export class MemoryFraudRestrictions implements FraudRestrictionRows, FraudRestrictionOutbox, AbuseRestrictionRows, ActiveRestrictionReader {
   /** booking_restriction: 제한 ID → 행 */
   readonly rows = new Map<string, RestrictionRow>();
   /** booking_restriction_dispatch: `${계정}|${받는 곳}` → 행 */
@@ -52,6 +54,15 @@ export class MemoryFraudRestrictions implements FraudRestrictionRows, FraudRestr
   readonly #locks = new Map<string, Promise<void>>();
 
   constructor(private readonly clock: () => number = () => Date.now()) {}
+
+  async activeRestrictions({ nowMs, after, limit }: Parameters<ActiveRestrictionReader['activeRestrictions']>[0]): Promise<readonly ActiveRestrictionRow[]> {
+    return [...this.rows.values()]
+      .filter((r) => r.status === 'ACTIVE' && r.endsAtMs > nowMs)
+      .map(({ id, accountId, reasonCode, startsAtMs, endsAtMs, appealDueAtMs }) => ({ restrictionId: id, accountId, reasonCode, startsAtMs, endsAtMs, appealDueAtMs }))
+      .sort(latestFirst)
+      .filter((r) => after === undefined || latestFirst(after, r) < 0)
+      .slice(0, limit);
+  }
 
   /**
    * 그 계정 잠금을 잡고 놓기 함수를 돌려준다(ADR-0422 결정 7 '잠금 열쇠'). 앞선 쓰기가 끝나야 잡히고, 놓기 전에는 그 계정의 다음 쓰기가 시작하지 않는다.

@@ -64,6 +64,8 @@ export type ProblemType =
   | 'batching'
   | 'booking-number-exhausted'
   | 'booking-restricted'
+  | 'booking-restriction-ended'
+  | 'booking-restriction-needs-case'
   | 'booth-before-entry'
   | 'booth-code-expired'
   | 'booth-consent-required'
@@ -722,6 +724,8 @@ export const PROBLEM_TYPES = {
   'batching': { status: 503, title: "순서를 정하는 중입니다. 잠시 뒤 다시 시도해 주세요" },
   'booking-number-exhausted': { status: 503, title: "오늘 예매번호가 모두 소진되어 주문을 받을 수 없습니다" },
   'booking-restricted': { status: 403, title: "예매가 제한된 계정입니다" },
+  'booking-restriction-ended': { status: 409, title: "이미 끝난 예매 제한입니다" },
+  'booking-restriction-needs-case': { status: 409, title: "부정 예매로 건 제한은 조사 사건에서 풉니다" },
   'booth-before-entry': { status: 409, title: "입장 시작 전에는 온라인으로 다시 받아야 합니다" },
   'booth-code-expired': { status: 410, title: "부스 코드가 만료되었거나 이미 사용되었습니다" },
   'booth-consent-required': { status: 422, title: "부스 대조 목적 동의가 필요합니다" },

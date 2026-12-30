@@ -16,6 +16,7 @@ import { ScreenGuide } from '@/shared/ui/ScreenGuide';
 import { caseChanged, caseListChanged, casesQuery } from '../model/case-queries';
 import { errorOf, filterKindsFor, hasUrgent, kindFilterOf } from '../model/live';
 import { type CaseRead, useCaseRead } from '../model/use-case-read';
+import { BookingRestrictionsPanel } from './BookingRestrictionsPanel';
 import { CaseFilter, NO_FILTER, type CaseFilterValue } from './CaseFilter';
 import { CaseList } from './CaseList';
 import { CaseWorkspace } from './CaseWorkspace';
@@ -159,6 +160,7 @@ export function ConnectedPage() {
         </section>
       </div>
 
+      <BookingRestrictionsPanel role={role} />
       <PaperTicketPanel role={role} />
       <NotificationDeliveriesPanel role={role} />
     </>

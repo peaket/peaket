@@ -8476,6 +8476,62 @@ export const GetOpsOrderTrailResponse = zod.object({
 }).describe('주문 하나가 겪은 일. 목록은 모두 오래된 것부터다')
 
 /**
+ * SCR-045 ⑦, POL-038 ⑤, ADR-0679. 아직 끝나지 않은 제한만 준다. 계정은 ID만 싣는다. 조사 사건 번호는 싣지 않는다(조사관만 본다). Cache-Control: no-store
+ * @summary 예매 제한 중인 계정 목록(최근에 건 것부터)
+ */
+export const listOpsBookingRestrictionsQueryLimitMax = 100;
+
+
+
+export const ListOpsBookingRestrictionsQueryParams = zod.object({
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsBookingRestrictionsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const listOpsBookingRestrictionsResponseItemsMax = 100;
+
+
+
+export const ListOpsBookingRestrictionsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "restrictionId": zod.uuid(),
+  "accountId": zod.uuid(),
+  "reason": zod.string().describe('ABUSE 취소·양도 남용(CS 책임자가 푼다), FRAUD 부정 예매(조사 사건에서 두 사람이 푼다)'),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}),
+  "appealDueAt": zod.iso.datetime({"offset":true}).describe('소명을 낼 수 있는 때의 끝')
+})).max(listOpsBookingRestrictionsResponseItemsMax),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * SCR-045 ⑦, POL-038 ⑤, ADR-0679. 소명을 기다리지 않고 푼다. 재인증(act=APPROVAL)과 사유가 있어야 하고, 승인 업무(BOOKING_RESTRICTION, 사유 코드 DIRECT_LIFT) 한 줄로 남는다. 대기열과 예매 두 곳에 아직 반영되지 않았으면 APPLYING이고 서버가 이어서 보낸다. 부정 예매로 건 제한은 조사 사건에서 두 사람이 푼다
+ * @summary 취소·양도 남용 제한을 CS 책임자가 풀기
+ */
+export const CreateOpsBookingRestrictionLiftParams = zod.object({
+  "restrictionId": zod.uuid()
+})
+
+export const CreateOpsBookingRestrictionLiftHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
+})
+
+export const createOpsBookingRestrictionLiftBodyReasonMax = 1000;
+
+
+export const createOpsBookingRestrictionLiftBodyReasonRegExp = new RegExp('\\S');
+
+
+export const CreateOpsBookingRestrictionLiftBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsBookingRestrictionLiftBodyReasonMax).regex(createOpsBookingRestrictionLiftBodyReasonRegExp).describe('푸는 까닭. 감사 기록과 승인 업무에 남는다')
+}).strict()
+
+export const CreateOpsBookingRestrictionLiftResponse = zod.object({
+  "restrictionId": zod.uuid(),
+  "state": zod.enum(['LIFTED', 'APPLYING']).describe('LIFTED 두 곳에 반영됨, APPLYING 반영을 기다림')
+})
+
+/**
  * SCR-031 '명단 다운로드 기록', FR-064, control-tower §7. 파트너와 관리 계정이 명단 같은 개인정보 자료를 언제 왜 몇 명분 내려받았는지 본다. 사유에 개인정보가 섞일 수 있어 operator·commander만 읽는다. Cache-Control: no-store
  * @summary 개인정보 자료 내려받기 기록(최신순)
  */

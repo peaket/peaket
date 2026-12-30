@@ -215,6 +215,8 @@ export type {
 } from './domain/ports.js';
 export { FraudActions, type FraudActionsDeps, type FraudActionActor } from './application/fraud-actions.js';
 export { AbuseRestrictions, type AbuseRestrictionsDeps } from './application/abuse-restrictions.js';
+export { BookingRestrictionsModule } from './booking-restrictions.module.js';
+export type { ActiveRestrictionReader, ActiveRestrictionRow } from './domain/abuse-restriction.js';
 export {
   ABUSE_APPEAL_DAYS,
   ABUSE_APPROVAL_BUSINESS_DAYS,

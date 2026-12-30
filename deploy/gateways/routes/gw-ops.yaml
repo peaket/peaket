@@ -398,6 +398,9 @@ spec:
             value: /v1/ops/audit-records
         - path:
             type: PathPrefix
+            value: /v1/ops/booking-restrictions
+        - path:
+            type: PathPrefix
             value: /v1/ops/audit-record-exports
         - path:
             type: PathPrefix

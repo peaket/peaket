@@ -120,6 +120,8 @@ x-peaket-problem-types:
     command-not-revertible: { status: 409, title: "되돌릴 수 있는 명령이 아닙니다" }
     command-dispatch-failed: { status: 502, title: "명령을 대상에 보내지 못했습니다. 다시 시도해 주세요" }
     checkpoint-empty: { status: 409, title: "묶을 감사 기록이 없습니다" }
+    booking-restriction-ended: { status: 409, title: "이미 끝난 예매 제한입니다" }
+    booking-restriction-needs-case: { status: 409, title: "부정 예매로 건 제한은 조사 사건에서 풉니다" }
     audit-chain-broken: { status: 409, title: "감사 체인 구간이 비었습니다" }
     audit-export-unavailable: { status: 503, title: "접속기록을 남기지 못해 내보내지 않았습니다" }
     order-trail-unavailable: { status: 503, title: "주문 이력을 지금 읽지 못했습니다" }
@@ -3260,6 +3262,36 @@ components:
               orderId: { type: [string, 'null'], format: uuid, description: "SALE의 주문. HOLD는 null" }
               occurredAt: { type: string, format: date-time }
               expiresAt: { type: [string, 'null'], format: date-time, description: "HOLD가 끝나는 시각" }
+    OpsBookingRestrictionPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [restrictionId, accountId, reason, startsAt, endsAt, appealDueAt]
+            properties:
+              restrictionId: { type: string, format: uuid }
+              accountId: { type: string, format: uuid }
+              reason: { type: string, x-extensible-enum: [ABUSE, FRAUD], description: "ABUSE 취소·양도 남용(CS 책임자가 푼다), FRAUD 부정 예매(조사 사건에서 두 사람이 푼다)" }
+              startsAt: { type: string, format: date-time }
+              endsAt: { type: string, format: date-time }
+              appealDueAt: { type: string, format: date-time, description: "소명을 낼 수 있는 때의 끝" }
+        nextCursor: { type: [string, 'null'] }
+    OpsBookingRestrictionLiftRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 1000, pattern: '\S', description: "푸는 까닭. 감사 기록과 승인 업무에 남는다" }
+    OpsBookingRestrictionLift:
+      type: object
+      required: [restrictionId, state]
+      properties:
+        restrictionId: { type: string, format: uuid }
+        state: { type: string, enum: [LIFTED, APPLYING], description: "LIFTED 두 곳에 반영됨, APPLYING 반영을 기다림" }
     OpsDownloadRecordPage:
       type: object
       description: "개인정보가 든 자료를 내려받은 기록 한 쪽(관리 계정 접속기록 admin_data_access의 DOWNLOAD). 접속지 IP는 싣지 않는다"
@@ -9214,6 +9246,56 @@ paths:
         '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
         '404': { $ref: '#/components/responses/Problem', description: "not-found: 그런 주문이 없음" }
         '503': { $ref: '#/components/responses/Problem', description: "order-trail-unavailable: 지금 읽지 못함" }
+  /v1/ops/booking-restrictions:
+    get:
+      operationId: listOpsBookingRestrictions
+      tags: [ops]
+      x-peaket-roles: [operator, commander, cs_agent, cs_lead]
+      summary: "예매 제한 중인 계정 목록(최근에 건 것부터)"
+      description: "SCR-045 ⑦, POL-038 ⑤, ADR-0679. 아직 끝나지 않은 제한만 준다. 계정은 ID만 싣는다. 조사 사건 번호는 싣지 않는다(조사관만 본다). Cache-Control: no-store"
+      security:
+        - opsCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: "제한 중인 계정 한 쪽"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpsBookingRestrictionPage' }
+        '400': { $ref: '#/components/responses/Problem', description: "커서·limit 형식 오류" }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+  /v1/ops/booking-restrictions/{restrictionId}/lifts:
+    post:
+      operationId: createOpsBookingRestrictionLift
+      tags: [ops]
+      x-peaket-roles: [cs_lead]
+      summary: "취소·양도 남용 제한을 CS 책임자가 풀기"
+      description: "SCR-045 ⑦, POL-038 ⑤, ADR-0679. 소명을 기다리지 않고 푼다. 재인증(act=APPROVAL)과 사유가 있어야 하고, 승인 업무(BOOKING_RESTRICTION, 사유 코드 DIRECT_LIFT) 한 줄로 남는다. 대기열과 예매 두 곳에 아직 반영되지 않았으면 APPLYING이고 서버가 이어서 보낸다. 부정 예매로 건 제한은 조사 사건에서 두 사람이 푼다"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: restrictionId, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: '#/components/parameters/ReauthToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OpsBookingRestrictionLiftRequest' }
+      responses:
+        '200':
+          description: "풀었거나 반영을 기다림"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpsBookingRestrictionLift' }
+        '400': { $ref: '#/components/responses/Problem', description: "사유 없음" }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아니거나 재인증 필요(reauth-required)" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found" }
+        '409': { $ref: '#/components/responses/Problem', description: "이미 끝난 제한(booking-restriction-ended), 부정 예매 제한(booking-restriction-needs-case)" }
+        '503': { $ref: '#/components/responses/Problem', description: "두 곳에 보내지 못함(dependency-unavailable). 다시 누르면 이어서 한다" }
   /v1/ops/download-records:
     get:
       operationId: listOpsDownloadRecords
