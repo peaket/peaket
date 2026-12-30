@@ -44,6 +44,16 @@ const HOLD_REASONS: Readonly<Record<string, string>> = {
   RECALCULATION: '정산서를 다시 계산하고 있습니다',
 };
 
+/** 첫 계좌 등록에는 지급 보류가 없다(ADR-0674) */
+function payoutAccountText(vars: Vars): NoticeText {
+  const isFirstAccount = vars.holdUntil !== undefined && vars.changedAt !== undefined && Date.parse(vars.holdUntil) <= Date.parse(vars.changedAt);
+  return {
+    title: isFirstAccount ? '정산 계좌가 등록되었습니다' : '정산 계좌가 바뀌었습니다',
+    details: isFirstAccount ? ['직접 등록하지 않았다면 바로 알려 주세요'] : ['직접 바꾸지 않았다면 바로 알려 주세요', vars.holdUntil && `${kstStamp(vars.holdUntil)}까지 지급 보류`],
+    href: routes.settingsPayout(),
+  };
+}
+
 function payoutHeldText(n: PartnerNotification): NoticeText {
   const text = statementText('정산금 지급을 보류했습니다', n);
   const isAccountIssue = n.vars.reason === 'KYC' || n.vars.reason === 'ACCOUNT_MISMATCH';
@@ -118,11 +128,7 @@ function textOf(n: PartnerNotification): NoticeText {
     case 'PAYOUT_HELD':
       return payoutHeldText(n);
     case 'PAYOUT_ACCOUNT_CHANGED':
-      return {
-        title: '정산 계좌가 바뀌었습니다',
-        details: ['직접 바꾸지 않았다면 바로 알려 주세요', vars.holdUntil && `${kstStamp(vars.holdUntil)}까지 지급 보류`],
-        href: routes.settingsPayout(),
-      };
+      return payoutAccountText(vars);
     case 'MERCH_RETURN_REQUESTED':
       return { title: '반품 요청이 들어왔습니다', details: [vars.orderNumber && `주문 ${vars.orderNumber}`], href: routes.productOrders() };
     case 'EVENT_CANCELLATION_DECIDED':

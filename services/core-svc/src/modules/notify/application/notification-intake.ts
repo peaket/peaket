@@ -419,10 +419,10 @@ export class NotificationIntake {
     });
   }
 
-  /** 굿즈 주문 소식. 같은 주문의 같은 소식(발송은 송장마다)은 한 번이다 */
-  async merchOrderUpdated(i: { orderId: string; accountId: string; result: MerchOrderNews; amount?: number; dueAt?: string; trackingNo?: string; sellerName?: string }): Promise<void> {
-    const { orderId, accountId, result, ...facts } = i;
-    await this.notices({ kind: 'MERCH_ORDER_UPDATED', targetId: orderId, accountId, discriminator: [result, i.trackingNo ?? ''].filter(Boolean).join('-'), vars: { result, url: `/my/orders/${orderId}`, ...facts } });
+  /** 굿즈 주문 소식. 같은 주문의 같은 소식(발송은 송장마다, 취소는 환급마다)은 한 번이다 */
+  async merchOrderUpdated(i: { orderId: string; accountId: string; result: MerchOrderNews; refundId?: string; reason?: string; amount?: number; dueAt?: string; trackingNo?: string; sellerName?: string }): Promise<void> {
+    const { orderId, accountId, result, refundId, ...facts } = i;
+    await this.notices({ kind: 'MERCH_ORDER_UPDATED', targetId: orderId, accountId, discriminator: [result, i.trackingNo ?? refundId ?? ''].filter(Boolean).join('-'), vars: { result, url: `/my/orders/${orderId}`, ...facts } });
   }
 
   /** 같은 소식을 채널마다 한 번씩 적는다. 알림함에는 첫 작업이 한 줄로 남는다 */

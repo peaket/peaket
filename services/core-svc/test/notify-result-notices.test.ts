@@ -144,6 +144,23 @@ describe('N-T51 굿즈 주문 소식', () => {
     expect(deposit).not.toContain('판매자:');
   });
 
+  test('N-T51 ⑫ 사는 사람이 하지 않은 취소는 까닭과 돌려줄 금액을 알리고, 환불 계좌가 필요하면 따로 알린다(ADR-0674)', async () => {
+    const t = setup();
+    const cancelled = (reason: string): MerchOrderNews => ({ orderId, accountId: t.accountId, result: 'CANCELLED', refundId: randomUUID(), reason, amount: 32_500, sellerName: '하늘기획' });
+    const news: MerchOrderNews[] = [cancelled('SELLER_UNAVAILABLE'), cancelled('TICKET_CANCELLED'), cancelled('EVENT_CANCELLED'), cancelled('UNCLAIMED'), { orderId, accountId: t.accountId, result: 'REFUND_ACCOUNT_REQUIRED', refundId: randomUUID(), amount: 32_500 }];
+    const { notices, warnings } = run(t, news);
+    await notices.run(t.intake, noSeller);
+    expect(warnings).toEqual([]);
+    await t.send();
+    const bodies = t.mail.sent.map((m) => m.body);
+    // 한 주문에서 여러 번 취소돼도 저마다 알린다
+    expect(bodies).toHaveLength(5);
+    for (const [i, said] of ['판매자가 상품을 보낼 수 없어', '티켓이 취소되어', '공연이 취소되어', '찾아가지 않으셔서'].entries()) expect(bodies[i]).toContain(said);
+    for (const body of bodies.slice(0, 4)) expect(body).toContain('₩32,500을 결제하신 수단으로 돌려 드립니다');
+    expect(bodies[4]).toContain('주문 상세에서 계좌를 입력하면');
+    expect(bodies.join()).not.toMatch(/SELLER_|EVENT_|TICKET_|UNCLAIMED/);
+  });
+
   test('N-T51 ⑦ 같은 소식을 다시 봐도 알림이 늘지 않고, 하나를 알리지 못하면 그것만 다음에 다시 한다', async () => {
     const t = setup();
     const { notices, warnings } = run(t, newsOf(t.accountId));

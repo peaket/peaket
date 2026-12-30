@@ -892,7 +892,7 @@ d5 §9.1 '회차 취소·연기' 줄을 결제자와 티켓을 양도받은 사�
 | --- | --- | --- | --- |
 | `VERIFICATION_APPEAL_DECIDED` | 추가 확인 이의의 결정을 대기열에 반영한 뒤(docs/features/bot-defense.md §12). ops-svc가 내부 `POST /internal/v1/notify/verification-appeal-results`에 `{appealId, accountId, eventId, result}`를 보낸다. `result`는 `PASSED`(이어 감)·`PASSED_LATE`(바로잡았지만 대기는 끝남)·`BLOCKED`(처음 판단 유지) | 이메일·웹 푸시·알림함 | 이의 ID |
 | `REVIEW_REPORT_DECIDED` | 후기 신고나 권리 침해 삭제 요청의 결과가 정해지거나 바뀔 때. 신고한 사람에게 | 신고는 이메일·웹 푸시. 권리 침해 삭제 요청은 신청인이 고른 하나(앱 알림이면 웹 푸시). 둘 다 알림함에 남는다 | 신고 ID, 정한 시각 |
-| `MERCH_ORDER_UPDATED` | 굿즈 주문의 입금 안내·주문 확인·발송. core-svc가 1분 [가정]마다 하루 안에 바뀐 주문을 읽는다 | 이메일·웹 푸시·알림함 | 주문 ID, 소식(발송은 송장 번호) |
+| `MERCH_ORDER_UPDATED` | 굿즈 주문의 입금 안내·주문 확인·발송과, 산 사람이 하지 않은 취소(공연 취소, 티켓 취소, 판매자가 보낼 수 없음, 미수령, ADR-0674)·환불 계좌 요청. core-svc가 1분 [가정]마다 하루 안에 바뀐 주문을 읽는다 | 이메일·웹 푸시·알림함 | 주문 ID, 소식(발송은 송장 번호, 취소와 계좌 요청은 환급 ID) |
 | `SECURITY_SIGNED_OUT` | `control.sessions-terminated` 가운데 까닭이 `REFRESH_REUSE`인 것(docs/features/identity.md §3) | 이메일·웹 푸시·알림함 | 세션 ID |
 | `ACCOUNT_WITHDRAWN` | 탈퇴가 끝난 뒤 identity-svc가 `WithdrawalNoticeService.SendWithdrawalNotice`로 주소를 넘긴다 | 이메일만. 계정이 없어져 알림함에는 남기지 않는다 | 계정 ID |
 

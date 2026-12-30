@@ -8,14 +8,14 @@ export type ResultNoticeKind = (typeof RESULT_NOTICE_KINDS)[number];
 export const RESULT_NOTICE_VARS: Record<ResultNoticeKind, readonly string[]> = {
   VERIFICATION_APPEAL_DECIDED: ['result', 'url'],
   REVIEW_REPORT_DECIDED: ['outcome', 'rightsHolder', 'url'],
-  MERCH_ORDER_UPDATED: ['result', 'url', 'amount', 'dueAt', 'trackingNo', 'sellerName'],
+  MERCH_ORDER_UPDATED: ['result', 'url', 'amount', 'dueAt', 'trackingNo', 'sellerName', 'reason'],
   SECURITY_SIGNED_OUT: ['occurredAt'],
   ACCOUNT_WITHDRAWN: [],
 };
 
 /** PASSED: 대기를 이어 감, PASSED_LATE: 사람으로 확인했지만 그 대기는 이미 끝남, BLOCKED: 처음 판단을 유지 */
 export type VerificationAppealResult = 'PASSED' | 'PASSED_LATE' | 'BLOCKED';
-export type MerchOrderNews = 'DEPOSIT_REQUESTED' | 'PAID' | 'SHIPPED';
+export type MerchOrderNews = 'DEPOSIT_REQUESTED' | 'PAID' | 'SHIPPED' | 'CANCELLED' | 'REFUND_ACCOUNT_REQUIRED';
 export type ReportDecision = 'NO_ACTION' | 'TEMP_BLOCKED' | 'BLOCKED';
 
 export function resultNoticeMessageOf(kind: ResultNoticeKind, text: TextVar, vars: Vars): NoticeMessage {
@@ -63,6 +63,13 @@ function reportMessage(outcome: string | undefined, rightsHolder: boolean, url: 
   }
 }
 
+const MERCH_CANCEL_REASONS: Readonly<Record<string, string>> = {
+  EVENT_CANCELLED: '공연이 취소되어 함께 주문하신 상품도 취소했습니다.',
+  TICKET_CANCELLED: '티켓이 취소되어 그 티켓에 딸린 상품도 취소했습니다.',
+  SELLER_UNAVAILABLE: '판매자가 상품을 보낼 수 없어 주문을 취소했습니다.',
+  UNCLAIMED: '받는 시간이 끝날 때까지 찾아가지 않으셔서 주문을 취소했습니다.',
+};
+
 function merchMessage(text: TextVar, amount: string | undefined): NoticeMessage {
   const url = text('url');
   switch (text('result') as MerchOrderNews | undefined) {
@@ -70,6 +77,10 @@ function merchMessage(text: TextVar, amount: string | undefined): NoticeMessage 
       return withLink('상품 주문의 입금을 기다리고 있습니다', `${kstText(text('dueAt')) ? `${kstText(text('dueAt'))}까지 ` : ''}${amount ?? '결제 금액'}을 입금하시면 주문이 확정됩니다. 기한이 지나면 주문이 취소됩니다. 입금하실 계좌는 주문 상세에서 확인해 주세요.`, url);
     case 'SHIPPED':
       return withLink('주문하신 상품을 보냈습니다', `${text('trackingNo') ? `송장 번호는 ${text('trackingNo')}입니다. ` : ''}받으신 날부터 7일 안에 반품을 신청할 수 있습니다.`, url);
+    case 'CANCELLED':
+      return withLink('상품 주문이 취소되었습니다', `${MERCH_CANCEL_REASONS[text('reason') ?? ''] ?? '주문하신 상품을 취소했습니다.'} ${amount ?? '결제하신 금액'}을 결제하신 수단으로 돌려 드립니다. 결제 수단에 따라 며칠 뒤에 보일 수 있습니다.`, url);
+    case 'REFUND_ACCOUNT_REQUIRED':
+      return withLink('환불받을 계좌를 알려 주세요', `취소한 상품의 ${amount ?? '결제 금액'}을 돌려 드리려면 계좌가 필요합니다. 주문 상세에서 계좌를 입력하면 바로 환불합니다.`, url);
     default:
       return withLink('상품 주문이 확정되었습니다', `${amount ? `${amount}의 ` : ''}결제를 확인했습니다. 주문 상세에서 받는 방법과 진행 상황을 볼 수 있습니다.`, url);
   }

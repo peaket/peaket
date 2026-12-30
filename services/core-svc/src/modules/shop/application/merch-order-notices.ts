@@ -16,7 +16,7 @@ export interface MerchReturnNotifier {
   merchReturnRequested(r: MerchReturnRequest): Promise<void>;
 }
 
-const keyOf = (n: MerchOrderNews): string => `${n.result}:${n.orderId}:${n.trackingNo ?? ''}`;
+const keyOf = (n: MerchOrderNews): string => `${n.result}:${n.orderId}:${n.trackingNo ?? n.refundId ?? ''}`;
 
 export class MerchOrderNotices {
   /** 이 파드가 이미 알린 소식. 바퀴마다 같은 주문을 다시 적으려 하지 않게 하고, 하루가 지난 것은 함께 버린다 */

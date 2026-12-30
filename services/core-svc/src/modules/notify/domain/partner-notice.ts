@@ -121,6 +121,14 @@ export function partnerPostponedMessage(vars: PayoutPostponedMailVars): { subjec
 const SEE_CONSOLE = '자세한 내용은 파트너 콘솔에서 확인해 주세요. 궁금한 점은 파트너 지원으로 문의해 주세요.';
 
 function payoutAccountChangedMessage(v: PayoutAccountChangedMailVars): { subject: string; body: string } {
+  // 첫 계좌 등록에는 지급 보류가 없다(ADR-0674 결정 3)
+  const isFirstAccount = Date.parse(v.holdUntil) <= Date.parse(v.changedAt);
+  if (isFirstAccount) {
+    return {
+      subject: '[PEAKET] 정산 계좌가 등록되었습니다',
+      body: `${kstText(v.changedAt)}에 정산금을 받을 계좌가 등록되었습니다. 다음 정산부터 이 계좌로 보냅니다.\n\n직접 등록하지 않으셨다면 다른 사람이 파트너 계정을 쓰고 있을 수 있습니다. 바로 비밀번호를 바꾸고 파트너 지원으로 알려 주세요.`,
+    };
+  }
   return {
     subject: '[PEAKET] 정산 계좌가 바뀌었습니다',
     body: `${kstText(v.changedAt)}에 정산금을 받는 계좌가 바뀌었습니다. 안전을 위해 ${kstText(v.holdUntil)}까지는 새 계좌로 지급하지 않습니다.\n\n직접 바꾸지 않으셨다면 다른 사람이 파트너 계정을 쓰고 있을 수 있습니다. 바로 비밀번호를 바꾸고 파트너 지원으로 알려 주세요. 보류가 끝나기 전에 알려 주시면 지급을 막을 수 있습니다.`,

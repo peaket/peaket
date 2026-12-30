@@ -79,6 +79,15 @@ describe('N-T52 정산 계좌 변경과 반품 요청', () => {
     expect(t.mail.sent[0]!.body).toContain('직접 바꾸지 않으셨다면');
   });
 
+  test('N-T52 ⑪ 처음 등록한 계좌는 보류가 없으므로 바뀌었다고도, 지급을 멈춘다고도 하지 않는다(ADR-0674)', async () => {
+    const t = setup();
+    await t.notices.payoutAccountChanged({ noticeId: `payout-account-changed:${randomUUID()}`, promoterId: t.promoterId, changedAt: new Date(NOW), holdUntil: new Date(NOW) });
+    await t.send();
+    expect(t.mail.sent[0]!.subject).toBe('[PEAKET] 정산 계좌가 등록되었습니다');
+    expect(t.mail.sent[0]!.body).toContain('직접 등록하지 않으셨다면');
+    expect(t.mail.sent[0]!.body).not.toMatch(/바뀌|지급하지 않습니다/);
+  });
+
   test('N-T52 ⑥ 반품 요청은 주문번호와 확인 기한만 싣는다', async () => {
     const t = setup();
     const request = { orderId: randomUUID(), orderNumber: 'M261230000001', promoterId: t.promoterId, requestedAt: new Date(NOW) };

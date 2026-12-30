@@ -20,6 +20,12 @@ export class MemoryMerchOrderNews implements MerchOrderNewsStore {
         if (i.orderId === o.orderId && i.trackingNo && at >= sinceMs) shipped.set(i.trackingNo, Math.min(at, shipped.get(i.trackingNo) ?? at));
       }
       for (const [trackingNo, at] of shipped) out.push({ at, news: { ...base, result: 'SHIPPED', trackingNo } });
+      for (const r of this.orders.refunds.values()) {
+        if (r.orderId !== o.orderId) continue;
+        const refund = { ...base, amount: r.amount, refundId: r.refundId };
+        if ((r.kind === 'SYSTEM' || r.kind === 'UNCLAIMED') && !r.replacesRefundId && r.createdAtMs >= sinceMs) out.push({ at: r.createdAtMs, news: { ...refund, result: 'CANCELLED', reason: r.reason } });
+        if (r.kind !== 'RETURN' && r.failReason === 'REFUND_ACCOUNT_REQUIRED' && (r.accountRequiredAtMs ?? 0) >= sinceMs) out.push({ at: r.accountRequiredAtMs!, news: { ...refund, result: 'REFUND_ACCOUNT_REQUIRED' } });
+      }
     }
     return out.sort((a, b) => a.at - b.at).slice(0, limit).map((x) => x.news);
   }

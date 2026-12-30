@@ -121,6 +121,32 @@ describe('N-T53 굿즈 주문 소식', () => {
     expect(await news.since(NOW - 24 * HOUR, 2)).toHaveLength(2);
   });
 
+  test('N-T53 ⑫ 우리나 판매자가 한 취소와 환불 계좌 요청을 주고, 산 사람의 취소·반품과 이어 만든 환급은 주지 않는다(ADR-0674)', async () => {
+    const news = new DrizzleMerchOrderNews(app);
+    const { id, accountId } = await order({ status: 'PAID', paidAt: at(48), items: [{}] });
+    const refund = async (o: { kind: string; reason: string; hoursAgo: number; needsAccount?: boolean; replaces?: string }) => {
+      const refundId = randomUUID();
+      await admin.pool.query(
+        `insert into merch_refund (id, order_id, item_ids, amount, reason, status, kind, fail_reason, account_required_at, replaces_refund_id, created_at, updated_at)
+         values ($1, $2, array[$3]::uuid[], 30000, $4, $5, $6, $7, $8, $9, $10, $10)`,
+        [refundId, id, randomUUID(), o.reason, o.needsAccount ? 'REJECTED' : 'CANCELLED', o.kind, o.needsAccount ? 'REFUND_ACCOUNT_REQUIRED' : null, o.needsAccount ? at(o.hoursAgo - 0.1) : null, o.replaces ?? null, at(o.hoursAgo)],
+      );
+      return refundId;
+    };
+    const seller = await refund({ kind: 'SYSTEM', reason: 'SELLER_UNAVAILABLE', hoursAgo: 3 });
+    const unclaimed = await refund({ kind: 'UNCLAIMED', reason: 'UNCLAIMED', hoursAgo: 2, needsAccount: true });
+    await refund({ kind: 'UNCLAIMED', reason: 'UNCLAIMED', hoursAgo: 1, replaces: unclaimed });
+    await refund({ kind: 'USER_CANCEL', reason: 'USER_CANCEL', hoursAgo: 1 });
+    await refund({ kind: 'RETURN', reason: 'RETURN', hoursAgo: 1, needsAccount: true });
+    await refund({ kind: 'SYSTEM', reason: 'EVENT_CANCELLED', hoursAgo: 30 });
+    const base = { orderId: id, accountId, amount: 30_000, sellerName: '하늘기획' };
+    expect(await news.since(NOW - 24 * HOUR, 100)).toEqual([
+      { ...base, result: 'CANCELLED', refundId: seller, reason: 'SELLER_UNAVAILABLE' },
+      { ...base, result: 'CANCELLED', refundId: unclaimed, reason: 'UNCLAIMED' },
+      { ...base, result: 'REFUND_ACCOUNT_REQUIRED', refundId: unclaimed },
+    ]);
+  });
+
   test('N-T53 ⑤ 함께 요청한 반품은 하나로 주고 티켓에 딸린 상품은 뺀다. 판매자에게 이메일과 알림함으로 한 번 알린다', async () => {
     const news = new DrizzleMerchOrderNews(app);
     const returned = await order({ status: 'PAID', items: [{ returnAt: at(1) }, { returnAt: at(1) }] });
