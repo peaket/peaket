@@ -259,6 +259,8 @@ export interface EventRefundServiceDeps {
    * 창 안이면 미룸을 남기고 묶음을 시작하지 않는다. 이미 시작한 묶음은 끝낸다. 없으면 미루지 않는다
    */
   readonly onsaleCalendar?: EventRefundOnsaleCalendar;
+  /** 관제가 일괄 환불의 새 묶음을 멈췄는가(명령 9). 이미 보낸 환급은 끝까지 본다 */
+  readonly isBatchPaused?: () => boolean;
 }
 
 // ---- GAT-120 잔여: 온세일 윈도우 미루기(ADR-0404, docs/devops.md §8.2 '배경 작업 미루기') ----

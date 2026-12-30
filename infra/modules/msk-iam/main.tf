@@ -62,6 +62,20 @@ resource "aws_iam_policy" "purchase_svc_outbox_relay_msk" {
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.purchase-sessions",
         ]
       },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/purchase-svc-*.control.settings",
+        ]
+      },
     ]
   })
 }

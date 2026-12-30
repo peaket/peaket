@@ -319,7 +319,7 @@ export class EventRefundService {
       // 정산 보류 열기는 요청을 커밋한 뒤 처리 전에 한 번 부른다(ADR-0380 결정 1). 실패는 확정·환급을 막지 않는다
       await this.#settlementNotice(created, 'hold-only');
       // 첫 묶음도 새 묶음이다: 온세일 윈도우 안이면 미루고 실행기 틱이 창 끝에 이어 간다(R-T53 ④)
-      if (items.length === 0 || !(await this.#deferredForOnsale(created))) await this.#run(created, targets, this.o.firstBatch ?? 200);
+      if (items.length === 0 || !(await this.#isNewBatchHeld(created))) await this.#run(created, targets, this.o.firstBatch ?? 200);
     }
     // 연기는 보류 열기만, 취소는 처리 뒤 COMPLETED면 완료도 같은 자리에서 알린다
     await this.#settlementNotice(await this.get(i.requestId));
@@ -614,7 +614,7 @@ export class EventRefundService {
     });
     if (!running) throw new EventRefundError('CONFLICT', '끝난 작업은 다시 시작할 수 없습니다');
     // 재개 뒤의 묶음도 온세일 윈도우 안이면 미룬다(상태는 RUNNING, R-T53 ⑥)
-    if (await this.#deferredForOnsale(running)) return this.get(i.requestId);
+    if (await this.#isNewBatchHeld(running)) return this.get(i.requestId);
     const targets = await this.#targets(request.eventId);
     await this.#run(running, targets, this.o.firstBatch ?? 200);
     return this.get(i.requestId);
@@ -637,7 +637,7 @@ export class EventRefundService {
       }
     }
     const current = await this.get(i.requestId);
-    if (await this.#deferredForOnsale(current)) return this.get(i.requestId);
+    if (await this.#isNewBatchHeld(current)) return this.get(i.requestId);
     const targets = await this.#targets(request.eventId);
     await this.#run(current, targets, this.o.firstBatch ?? 200);
     return this.get(i.requestId);
@@ -652,7 +652,7 @@ export class EventRefundService {
     if (reason.length === 0) throw new EventRefundError('INVALID', '창을 닫는 사유가 필요합니다');
     await this.#closeWindowNow(request, i.closedBy);
     const current = await this.get(i.requestId);
-    if (await this.#deferredForOnsale(current)) return this.get(i.requestId);
+    if (await this.#isNewBatchHeld(current)) return this.get(i.requestId);
     const targets = await this.#targets(request.eventId);
     await this.#run(current, targets, this.o.firstBatch ?? 200);
     return this.get(i.requestId);
@@ -713,7 +713,7 @@ export class EventRefundService {
     const items = await this.o.store.dueItems(request.requestId, nowMs, this.o.batchSize ?? 200);
     if (items.length === 0 && !sweeping) return 0;
     // 보낼 항목이 있는 새 묶음만 온세일 윈도우를 본다(할 항목이 없는 완료 다시 보기는 결제사를 부르지 않는다, R-T53 ④)
-    if (items.length > 0 && (await this.#deferredForOnsale(request))) return 0;
+    if (items.length > 0 && (await this.#isNewBatchHeld(request))) return 0;
     targets ??= await this.#targets(request.eventId);
     await this.#run(request, targets, items.length);
     return items.length;
@@ -1224,12 +1224,13 @@ export class EventRefundService {
   }
 
   /**
-   * 새 묶음을 시작하기 전의 온세일 윈도우 판정(GAT-120 잔여, ADR-0404, ADR-0069 결정 10, R-T53). 미루면 true다.
+   * 새 묶음을 미루는가. 관제가 멈췄으면(명령 9, ADR-0676) 미루고, 아니면 온세일 윈도우를 본다(GAT-120 잔여, ADR-0404, ADR-0069 결정 10, R-T53). 미루면 true다.
    * 저장한 미룸 끝 전이면 달력을 다시 읽지 않고 미룬다. 창 안이면 미룸(시작·끝)을 쓰고, 창 밖이면 지난 미룸을 지운다.
    * 70분 상한에 닿으면 미룸을 지우지 않고(이어진 창 동안 다시 세지 않게) 보낸다. 달력을 읽지 못하면 SEV3를 실패가 이어지는 동안 한 번 낸다.
    * 미룸 쓰기가 실패해도 이번 묶음은 미룬다(다음 틱이 다시 본다)
    */
-  async #deferredForOnsale(request: EventCancellationRequest): Promise<boolean> {
+  async #isNewBatchHeld(request: EventCancellationRequest): Promise<boolean> {
+    if (this.o.isBatchPaused?.()) return true;
     const calendar = this.o.onsaleCalendar;
     if (!calendar) return false;
     const nowMs = this.o.nowMs();

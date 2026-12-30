@@ -54,7 +54,7 @@ class RecordingAlert implements EventRefundAlert {
   }
 }
 
-function world(o: { targets: EventRefundTarget[]; nowMs: number; firstBatch?: number; onCall?: () => void }) {
+function world(o: { isBatchPaused?: () => boolean; targets: EventRefundTarget[]; nowMs: number; firstBatch?: number; onCall?: () => void }) {
   let now = o.nowMs;
   const store = new MemoryEventRefundStore();
   const attempts = new MemoryEventRefundAttemptStore();
@@ -75,6 +75,7 @@ function world(o: { targets: EventRefundTarget[]; nowMs: number; firstBatch?: nu
     attempts,
     alert,
     onsaleCalendar: new CachedOnsaleCalendar({ source }),
+    ...(o.isBatchPaused ? { isBatchPaused: o.isBatchPaused } : {}),
     nowMs: () => now,
     deadlineMs: () => now + 5_000,
     concurrency: 1,
@@ -136,6 +137,20 @@ describe('R-T53 ④ 창 안의 새 묶음은 미루고 창 끝에 보낸다', ()
     expect(w.calls).toHaveLength(2);
     expect(started.status).toBe('COMPLETED');
     expect(started.onsaleDeferral).toBeUndefined();
+  });
+});
+
+describe('관제가 일괄 환불의 새 묶음을 멈춤(명령 9, ADR-0676)', () => {
+  test('C-T51 ADR-0676 멈춘 동안 새 묶음을 보내지 않고 요청은 남으며, 다시 켜면 이어 보낸다', async () => {
+    let paused = true;
+    const w = world({ targets: [target(1), target(2)], nowMs: T, isBatchPaused: () => paused });
+    expect((await w.start()).status).toBe('RUNNING');
+    await w.service.runDue();
+    expect(w.calls).toEqual([]);
+    paused = false;
+    await w.service.runDue();
+    expect(w.calls).toHaveLength(2);
+    expect((await w.service.get(REQUEST)).status).toBe('COMPLETED');
   });
 });
 

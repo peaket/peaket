@@ -6,7 +6,7 @@
 //          node tools/ci/kafka-acl.mjs --usage    (코드에서 뽑은 것을 찍는다)
 //          node tools/ci/kafka-acl.mjs --write    (infra/modules/msk-iam 세 파일을 다시 만든다)
 // 뽑는 법(글자로 읽는다. 형을 풀지 않는다):
-//   읽기  runKeyedConsumer·runBatchWorker를 부르는 파일의 `topics:` 식에 든 상수(갈림 식은 둘 다)와 startServiceControlSync·kafkaBroadcastSource
+//   읽기  runKeyedConsumer·runBatchWorker를 부르는 파일의 `topics:` 식에 든 상수(갈림 식은 둘 다)와 startServiceControlSync·startRelayControlSync·kafkaBroadcastSource
 //   그룹  `peaket.….${env}` 꼴의 그룹 이름 함수와, 방송형 소비의 `<서비스>-<pod>.<토픽>`
 //   쓰기  `{ topic: X, key|messages|message|record: … }` 꼴의 메시지와 WRITES에 적은 것
 //   클러스터  Kafka에 붙는 자리의 브로커 식을 환경 값 이름까지 거슬러 올라가 토픽의 클러스터와 견준다(clusterProblems)
@@ -171,6 +171,8 @@ export function kafkaUsage(root = ROOT, services = SERVICES) {
       };
       const sync = /(?<!function )\bstartServiceControlSync\(/.exec(f.text);
       if (sync) broadcast(/sessions: false/.test(expressionAt(f.text, sync.index + sync[0].length - 1)) ? ['control.settings'] : ['control.settings', 'control.sessions-terminated']);
+      // 릴레이는 공용 도우미로 설정 토픽만 읽는다(packages/platform/src/relay-control-sync.ts)
+      if (/\bstartRelayControlSync\(/.test(f.text)) broadcast(['control.settings']);
       if (/\bkafkaBroadcastSource\(/.test(f.text)) {
         if (!/sessions: false/.test(f.text)) problems.push(`${service}/${f.path}: 방송형 소비가 읽는 토픽을 모른다`);
         broadcast(['control.settings']);
@@ -302,7 +304,7 @@ export function unlistedServices(root = ROOT) {
     .map((d) => d.name)
     .filter((name) => {
       try {
-        return filesOf(root, name).some((f) => /stream-worker'|createKafka(?:Producer|Consumer)|kafka-javascript|startServiceControlSync/.test(f.text));
+        return filesOf(root, name).some((f) => /stream-worker'|createKafka(?:Producer|Consumer)|kafka-javascript|start(?:Service|Relay)ControlSync/.test(f.text));
       } catch {
         return false;
       }

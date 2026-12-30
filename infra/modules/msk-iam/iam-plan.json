@@ -49,6 +49,20 @@
               "DescribeTopic",
               "WriteData"
             ]
+          },
+          {
+            "topic": "control.settings",
+            "actions": [
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "purchase-svc-<pod>.control.settings",
+            "actions": [
+              "DescribeGroup",
+              "AlterGroup"
+            ]
           }
         ]
       }

@@ -8,6 +8,9 @@
 // - Kafka 생산자 하나를 Outbox 보내기와 좌석 Stream 릴레이(거래 토픽)가 함께 쓴다(MSK IAM 세션 이름 purchase-svc-outbox-relay-<환경>)
 // 구현에서 정한 것: 좌석맵 판의 경고(판 파일을 읽지 못함)는 이 파일이 만든 로거(service·pod가 붙은 같은 모양)로 남긴다(프로세스 로거는 startPurchaseRelay 안에 있다).
 import {
+  isBackgroundWorkPaused,
+  type RelayControlSync,
+  startRelayControlSync,
   createDatabase,
   createExternalHttpClient,
   createHotRedis,
@@ -79,7 +82,10 @@ await producer.connect();
 const avroEncoder = createAvroEncoder({ schemaIds: readSchemaIdsFile(process.env), schemas: avroSchemas, produces: [{ topic: TRADE_ORDERS_TOPIC, record: ORDER_EVENT_RECORD }, ...SEAT_TOPIC_PRODUCES] });
 
 const saleMarks = new DrizzleSeatRebuildSource(serviceDatabase);
+/** 관제 설정은 프로세스의 지표 등록부가 생긴 뒤에 읽기 시작한다. 그 전에는 멈추지 않는다 */
+let control: RelayControlSync | undefined;
 const relay = await startPurchaseRelay({
+  isRefundBatchPaused: () => isBackgroundWorkPaused(control?.settings, 'refund-batches'),
   database,
   maintenanceDatabase,
   serviceDatabase,
@@ -100,6 +106,7 @@ const relay = await startPurchaseRelay({
   orderEventCodec: avroOrderEventCodec(avroEncoder),
   tradeEventCodec: avroTradeEventCodec(avroEncoder),
 });
+control = await startRelayControlSync(process.env, { service: SERVICE, registry: relay.registry, logger: log, clock: systemClock });
 
 // 종료: 반복을 멈추고 Lease를 놓은 뒤 연결을 닫는다(종료 대기 30초 안, docs/devops.md §6.4).
 // 처리기는 시작 바로 뒤에 붙인다(관리 포트를 여는 중에 SIGTERM이 와도 Lease를 놓고 끝나게, 코드 리뷰 2026-11-01)
@@ -109,6 +116,7 @@ const shutdown = async (why: string, code: number) => {
   closing = true;
   try {
     await relay.stop();
+    await control?.close();
     await producer.disconnect();
     // 풀·좌석 Redis 닫기는 쓰이는 연결이 돌아오기를 기다린다. 한도를 넘겨 아직 도는 문장이 있어도 3초 [가정] 뒤에는 끝낸다(코드 리뷰 2026-11-01)
     await Promise.race([

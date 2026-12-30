@@ -156,6 +156,8 @@ export function relayServiceDatabaseOptions(url: string): DatabaseOptions {
 }
 
 export interface PurchaseRelayOptions {
+  /** 관제가 일괄 환불의 새 묶음을 멈췄는가(명령 9) */
+  isRefundBatchPaused?: () => boolean;
   /** 환경 값(기본 process.env). loadOutboxRelayProcessConfig·loadPlatformConfig가 읽는다(PEAKET_POD 등) */
   env?: Record<string, string | undefined>;
   /** 프로세스·반복·정비의 시계(기본 systemClock) */
@@ -364,6 +366,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
   const eventRefund =
     refundTicketCancels && paymentCancels && compensationLookup
       ? new EventRefundService({
+          ...(o.isRefundBatchPaused ? { isBatchPaused: o.isRefundBatchPaused } : {}),
           store: new DrizzleEventRefundStore(o.serviceDatabase, clock),
           targets: new DrizzleEventRefundTargets(o.serviceDatabase, new SeatMapSaleConfigs(o.seatMap)),
           items: new DrizzleEventRefundStore(o.serviceDatabase, clock),

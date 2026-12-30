@@ -1,11 +1,18 @@
-// core-svc relay 프로세스의 제어 설정 읽기(ADR-0445 결정 5·6, ADR-0103 결정 3, 계획 docs/review/plans/F-07-16-g3.md §3.3).
+// 릴레이 프로세스의 제어 설정 읽기(ADR-0445 결정 5·6, ADR-0103 결정 3). core-svc와 purchase-svc 릴레이가 쓴다.
 // relay에는 PlatformService가 없어 startServiceControlSync를 쓰지 못한다. 대신 platform의 startControlSync를 직접 부르고
-// control.settings만(sessions:false) 파드마다 읽는다. 명령 9 멈춤(PLATFORM:FEATURE_FLAG:kopis-report)을 kopis-report 일이 보게 하려는 것이다.
+// control.settings만(sessions:false) 파드마다 읽는다. 명령 9 '배경 작업 멈춤'을 릴레이에서 도는 일이 보게 하려는 것이다.
 // - 지표 control_settings_applied_version{service,key}는 relay 등록부에 service=<서비스>로 낸다(ops 적용 확인이 relay 파드도 센다)
 // - 준비 표시는 이 읽기만 쓰는 것을 따로 둔다. relay /ready에 걸지 않는다(ADR-0070, ADR-0445 결정 5)
 // - 브로커 주소가 없는 local·ci는 Kafka 모듈을 싣기 전에 판정해 경고 한 줄 뒤 undefined다
 // - Kafka 인증은 relay 역할(세션 `<서비스>-outbox-relay-<환경>`, docs/streaming.md §2.6)이다
-import { type BroadcastSource, type Clock, controlEventCodec, controlSyncRequired, kafkaAuthFromEnv, type PlatformLogger, Readiness, type Registry, type SettingsStore, startControlSync } from '@peaket/platform';
+import type { Registry } from '@prometheus-io/client';
+import type { Clock } from './clock.js';
+import { controlSyncRequired } from './config.js';
+import { controlEventCodec } from './control-codec.js';
+import { type BroadcastSource, type SettingsStore, startControlSync } from './control.js';
+import type { PlatformLogger } from './log.js';
+import { kafkaAuthFromEnv } from './msk-iam.js';
+import { Readiness } from './readiness.js';
 
 export interface RelayControlSync {
   readonly settings: SettingsStore;
@@ -55,7 +62,7 @@ export async function startRelayControlSync(env: Record<string, string | undefin
       );
       return undefined;
     }
-    const { controlSyncConfigFromEnv, kafkaBroadcastSource } = await import('@peaket/platform/stream-worker');
+    const { controlSyncConfigFromEnv, kafkaBroadcastSource } = await import('./stream-worker.js');
     const cfg = controlSyncConfigFromEnv(o.service, env, { sessions: false });
     if (!cfg.enabled) {
       o.logger.warn({ dep: 'kafka', kind: 'control-sync' }, cfg.warning);

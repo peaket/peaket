@@ -7,10 +7,9 @@
 // 가짜 경계: Kafka 방송형 읽기 포트(BroadcastSource)만 메모리 대역이다(packages/platform/test/control.test.ts의 FakeBroker 꼴).
 // 그 위의 platform startControlSync·SettingsStore·controlEventCodec, kopis SettingsKopisPause는 진짜다. Docker·Kafka 없음.
 // 기다림은 약속(firstRead, 설정 저장소 onChange)을 직접 기다린다. 고정 대기 없음.
-import { createPlatformLogger, fakeClock, PlatformMetrics, type BroadcastRecord, type BroadcastSource, type SettingEntry, type SettingsStore } from '@peaket/platform';
+import { createPlatformLogger, fakeClock, PlatformMetrics, startRelayControlSync, type BroadcastRecord, type BroadcastSource, type RelayControlSync, type SettingEntry, type SettingsStore } from '@peaket/platform';
 import { afterEach, describe, expect, test } from 'vitest';
 import { SettingsKopisPause } from '../src/modules/kopis/index.js';
-import { startRelayControlSync, type RelayControlSync } from '../src/relay-control-sync.js';
 import { kst, RecordingLog } from './kopis-doubles.js';
 
 const SETTINGS_TOPIC = 'control.settings';

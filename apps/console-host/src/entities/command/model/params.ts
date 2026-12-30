@@ -22,7 +22,7 @@ export const LOG_SERVICE_LABELS: Record<string, string> = {
   'ticket-svc': '티켓·입장',
 };
 /** 명령 9가 끌 수 있는 기능(openapi Command.params FEATURE_OFF) */
-export const FEATURE_LABELS: Record<string, string> = { reviews: '관람 후기', 'kopis-report': '공연예술통합전산망 일일 전송' };
+export const FEATURE_LABELS: Record<string, string> = { reviews: '관람 후기', 'kopis-report': '공연예술통합전산망 일일 전송', 'refund-batches': '일괄 환불의 새 묶음', 'webhook-retry': '파트너 웹훅 다시 보내기', 'bulk-notifications': '오픈·취소표 알림 대량 발송' };
 const SCALE_LABELS: Record<string, string> = { SMALL: '소형', MEDIUM: '중형', LARGE: '대형' };
 const SUSPENSION_LABELS: Record<string, string> = { SELLER_IDENTITY: '판매자 신원', LEGAL_REQUEST: '법적 요청', FRAUD_SUSPECTED: '사기 의심', OTHER: '기타' };
 

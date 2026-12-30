@@ -84,14 +84,15 @@ const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 /**
  * 메시지 키가 가리키는 받는 서비스(ADR-0365 결정 10 표). 표 밖은 undefined.
- * LOG_LEVEL:<서비스>, FEATURE_FLAG:reviews·kopis-report→core-svc(ADR-0445 결정 2), BOT_LEVEL→trust-svc, <회차>:PG_ASSIGNMENT:→payment-svc
+ * LOG_LEVEL:<서비스>, FEATURE_FLAG:refund-batches→purchase-svc, 나머지 FEATURE_FLAG→core-svc(ADR-0445 결정 2, ADR-0676), BOT_LEVEL→trust-svc, <회차>:PG_ASSIGNMENT:→payment-svc
  */
 export function settingReceiverOf(messageKey: string): string | undefined {
   if (messageKey.startsWith('PLATFORM:LOG_LEVEL:')) {
     const service = messageKey.slice('PLATFORM:LOG_LEVEL:'.length);
     return (LOG_LEVEL_SERVICES as readonly string[]).includes(service) ? service : undefined;
   }
-  if (messageKey === 'PLATFORM:FEATURE_FLAG:reviews' || messageKey === 'PLATFORM:FEATURE_FLAG:kopis-report') return 'core-svc';
+  if (messageKey === 'PLATFORM:FEATURE_FLAG:refund-batches') return 'purchase-svc';
+  if (FEATURE_FLAGS.some((flag) => messageKey === `PLATFORM:FEATURE_FLAG:${flag}`)) return 'core-svc';
   if (messageKey === 'PLATFORM:BOT_LEVEL:') return 'trust-svc';
   const m = /^(.+):PG_ASSIGNMENT:$/.exec(messageKey);
   if (m && LOWER_UUID.test(m[1]!)) return 'payment-svc';

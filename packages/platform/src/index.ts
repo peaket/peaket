@@ -195,6 +195,8 @@ export {
   type DiagnoseResult,
   type StartDiagnoseOptions,
 } from './diagnose.js';
+export { isBackgroundWorkPaused } from './background-pause.js';
+export { startRelayControlSync, type RelayControlSync, type RelayControlSyncOptions } from './relay-control-sync.js';
 export { EVIDENCE_RETENTION_TAG, EVIDENCE_S3_RETRY, s3EvidenceStore, type EvidenceBytesStore, type EvidenceStore, type S3EvidenceStoreOptions } from './evidence-store.js';
 export {
   CONTROL_SYNC_DEFAULTS,

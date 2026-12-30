@@ -27,6 +27,8 @@ export const WEBHOOK_ENDPOINT_CONCURRENCY = 4;
 export const WEBHOOK_DUE_BATCH = 40;
 
 export interface DispatcherDeps {
+  /** 관제가 다시 보내기를 멈췄는가(명령 9). 처음 보내는 것은 계속한다 */
+  isRetryPaused?: () => boolean;
   readonly store: WebhookStore;
   readonly transport: WebhookTransport;
   readonly clock: Clock;
@@ -90,7 +92,7 @@ export class WebhookDispatcher {
    * 차례로 보내면 10초씩 걸리는 끝점 때문에 임대가 끝난 행을 다른 복제가 다시 보낸다
    */
   async processDue(now: Date, limit = WEBHOOK_DUE_BATCH): Promise<{ attempted: number; succeeded: number; retrying: number; dead: number; disabled: string[] }> {
-    const due = await this.d.store.listDueDeliveries(now, limit);
+    const due = await this.d.store.listDueDeliveries(now, limit, { isRetryPaused: this.d.isRetryPaused?.() ?? false });
     let succeeded = 0;
     let retrying = 0;
     let dead = 0;

@@ -161,6 +161,25 @@ describe('N-T5·N-T15 웹훅 발송기', () => {
     expect(receiver.calls[1]!.body).toBe(receiver.calls[0]!.body);
   });
 
+  test('C-T51 ADR-0676 관제가 다시 보내기를 멈춘 동안 실패한 것은 기다리고 처음 보내는 것은 나간다', async () => {
+    const store = new MemoryWebhookStore();
+    await store.insertEndpoint(endpoint(), onceOf('CREATE_PARTNER_WEBHOOK'));
+    const receiver = new Receiver([500, 200, 200]);
+    let paused = false;
+    const d = new WebhookDispatcher({ store, transport: receiver, clock: fakeClock({ now: NOW.getTime() }), isRetryPaused: () => paused });
+    const send = (orderId: string) => d.enqueue({ promoterId: PROMOTER, eventType: 'order.confirmed', data: { orderId }, occurredAt: NOW });
+    await send('failed-once');
+    await d.processDue(NOW);
+    paused = true;
+    await send('first-time');
+    const later = new Date(NOW.getTime() + 3_600_000);
+    await d.processDue(later);
+    expect(receiver.calls.map((c) => JSON.parse(c.body).data.orderId)).toEqual(['failed-once', 'first-time']);
+    paused = false;
+    await d.processDue(later);
+    expect(receiver.calls.map((c) => JSON.parse(c.body).data.orderId)).toEqual(['failed-once', 'first-time', 'failed-once']);
+  });
+
   test('N-T5 3xx는 성공이 아니라 재시도다', async () => {
     const store = new MemoryWebhookStore();
     await store.insertEndpoint(endpoint(), onceOf('CREATE_PARTNER_WEBHOOK'));

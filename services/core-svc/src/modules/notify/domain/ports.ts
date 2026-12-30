@@ -33,7 +33,8 @@ export interface WebhookStore {
   listActiveEndpoints(promoterId: string): Promise<WebhookEndpointRecord[]>;
   findEndpointById(endpointId: string): Promise<WebhookEndpointRecord | undefined>;
   insertDeliveries(records: readonly WebhookDeliveryRecord[]): Promise<void>;
-  listDueDeliveries(now: Date, limit: number): Promise<WebhookDeliveryRecord[]>;
+  /** isRetryPaused면 한 번도 보내지 않은 것만 준다 */
+  listDueDeliveries(now: Date, limit: number, o?: { isRetryPaused: boolean }): Promise<WebhookDeliveryRecord[]>;
   /** 끝나지 않은 배달의 결과를 적는다. notice가 있으면 배달이 실제로 바뀔 때만 같은 트랜잭션에서 파트너 알림함에 넣는다(ADR-0509 결정 2) */
   saveDelivery(record: WebhookDeliveryRecord, notice?: PartnerInboxEntry): Promise<void>;
   /** 시험 발송은 세지 않는다 */

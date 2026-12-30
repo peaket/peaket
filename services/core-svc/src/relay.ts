@@ -13,7 +13,7 @@ import {
   memoryLeaseApi,
   platformMaintenanceTasks,
   startOutboxRelayProcess,
-  systemClock,
+  startRelayControlSync, systemClock,
 } from '@peaket/platform';
 import { createKafkaProducer, kafkaOutboxPublisher } from '@peaket/platform/stream-worker';
 import {
@@ -41,7 +41,6 @@ import {
 } from './modules/catalog/index.js';
 import { coreMaintenanceTasks } from './maintenance-tasks.js';
 import { assembleKopisWiring, SettingsKopisPause } from './modules/kopis/index.js';
-import { startRelayControlSync } from './relay-control-sync.js';
 import {
   DrizzleShopOrderStore,
   GrpcMerchPayments,

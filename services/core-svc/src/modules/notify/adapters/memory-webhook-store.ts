@@ -88,9 +88,9 @@ export class MemoryWebhookStore implements WebhookStore {
       this.deliveries.set(r.deliveryId, { ...r });
     }
   }
-  async listDueDeliveries(now: Date, limit: number) {
+  async listDueDeliveries(now: Date, limit: number, o?: { isRetryPaused: boolean }) {
     return [...this.deliveries.values()]
-      .filter((d) => (d.status === 'PENDING' || d.status === 'RETRYING') && d.nextAttemptAt !== null && d.nextAttemptAt.getTime() <= now.getTime())
+      .filter((d) => (d.status === 'PENDING' || (d.status === 'RETRYING' && !o?.isRetryPaused)) && d.nextAttemptAt !== null && d.nextAttemptAt.getTime() <= now.getTime())
       .sort((a, b) => a.nextAttemptAt!.getTime() - b.nextAttemptAt!.getTime())
       .slice(0, limit);
   }

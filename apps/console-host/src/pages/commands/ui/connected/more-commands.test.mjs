@@ -64,7 +64,7 @@ test('SCR-030 ⑦ 로그 레벨·기능 끄기는 서버가 받는 값만 고르
   assert.deepEqual(optionsOf(log, '서비스').filter(Boolean).sort(), ['core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'queue-svc', 'ticket-svc']);
   assert.deepEqual(optionsOf(log, '기록 수준\\(30분 뒤 자동으로 돌아옴\\)'), ['DEBUG', 'TRACE']);
   const off = await form({ kind: 'FEATURE_OFF', flag: '' });
-  assert.deepEqual(optionsOf(off, '끌 기능').filter(Boolean), ['reviews', 'kopis-report']);
+  assert.deepEqual(optionsOf(off, '끌 기능').filter(Boolean), ['reviews', 'kopis-report', 'refund-batches', 'webhook-retry', 'bulk-notifications']);
   for (const html of [log, off]) assert.equal(/<input/.test(html), false);
 });
 

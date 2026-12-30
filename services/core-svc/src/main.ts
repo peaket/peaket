@@ -5,7 +5,7 @@
 import { fileURLToPath } from 'node:url';
 import { DrizzleRecordHolds, RETENTION_TARGET_KINDS } from './retention-holds.js';
 import { WithdrawalRetention } from './withdrawal-retention.js';
-import { assertInternalGrpcToken, createDatabase, createExternalHttpClient, createHotRedis, createService, errorSummary, loadLogPseudonymizer, loadPlatformConfig, reauthJtiStoreFromEnv, type StartedGrpcServer, type SettingsStore, retentionHoldHandlers, systemClock } from '@peaket/platform';
+import { isBackgroundWorkPaused, assertInternalGrpcToken, createDatabase, createExternalHttpClient, createHotRedis, createService, errorSummary, loadLogPseudonymizer, loadPlatformConfig, reauthJtiStoreFromEnv, type StartedGrpcServer, type SettingsStore, retentionHoldHandlers, systemClock } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { type GrpcServiceBinding, startGrpcServer } from './grpc-server.js';
 import { assertCoreGrpcServices, CORE_INTERNAL_TOKEN_GRPC_SERVICES, grpcServiceNameOf } from './grpc-services.js';
@@ -689,7 +689,7 @@ zeroQueries.start();
 const webhookWorker =
   process.env.PEAKET_WEBHOOK_WORKER === 'off'
     ? undefined
-    : new WebhookWorker(new WebhookDispatcher({ store: new DrizzleWebhookStore(notifyDatabase, partnerInboxSignals), transport: new HttpsWebhookTransport(), clock: systemClock, onDead: () => notifySignals.webhookDead() }), systemClock);
+    : new WebhookWorker(new WebhookDispatcher({ store: new DrizzleWebhookStore(notifyDatabase, partnerInboxSignals), transport: new HttpsWebhookTransport(), clock: systemClock, isRetryPaused: () => isBackgroundWorkPaused(controlSync?.sync.settings, 'webhook-retry'), onDead: () => notifySignals.webhookDead() }), systemClock);
 webhookWorker?.start();
 
 // BAT-455 팬 알림 발송기(GAT-250). PEAKET_NOTIFY_WORKER=off면 켜지 않는다. 원장 저장소는 core_notify 연결이다
@@ -704,6 +704,7 @@ notifyUsagePoller.start();
 fanNotifyWorker?.start();
 // 오픈 알림·취소표 알림의 대량 발송(ADR-0557). 낱건 발송기와 함께 켜고, PEAKET_NOTIFY_BROADCAST=off면 이것만 끈다
 const broadcastLoop = !fanNotifyWorker || process.env.PEAKET_NOTIFY_BROADCAST === 'off' ? undefined : service.app.get(BroadcastLoop);
+broadcastLoop?.pauseWhile(() => isBackgroundWorkPaused(controlSync?.sync.settings, 'bulk-notifications'));
 broadcastLoop?.start();
 partnerNotificationWorker?.start();
 

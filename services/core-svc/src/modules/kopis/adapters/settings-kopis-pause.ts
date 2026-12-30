@@ -1,5 +1,5 @@
 // 명령 9 멈춤 포트의 설정 저장소 어댑터(ADR-0445 결정 3·5, 계획 docs/review/plans/F-07-16-g3.md §3.2).
-// relay 프로세스가 control.settings를 읽어 채운 설정 저장소(src/relay-control-sync.ts)를 붙인다. 정비 실행기는 붙기 전에 깨어날 수 있어
+// relay 프로세스가 control.settings를 읽어 채운 설정 저장소(@peaket/platform startRelayControlSync)를 붙인다. 정비 실행기는 붙기 전에 깨어날 수 있어
 // 붙기 전이나 첫 읽기 전이면 한도까지 기다린다. 넘기면 멈추지 않고(false) 경고 한 줄이다. 첫 읽기가 늦게 끝나면 그 뒤 물음부터 저장소 값대로 답한다.
 // 브로커가 없는 local·ci는 attach(null)이고, 그 뒤로는 기다리지 않고 false다.
 // 한도 타이머는 전역 setTimeout·clearTimeout으로 건다(시험의 가짜 타이머가 미는 자리). Kafka 모듈(@peaket/platform/stream-worker)은 싣지 않는다.

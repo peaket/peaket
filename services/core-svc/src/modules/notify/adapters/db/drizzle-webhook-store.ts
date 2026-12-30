@@ -246,7 +246,7 @@ export class DrizzleWebhookStore implements WebhookStore {
     return result.rowCount ?? 0;
   }
 
-  async listDueDeliveries(now: Date, limit: number) {
+  async listDueDeliveries(now: Date, limit: number, o?: { isRetryPaused: boolean }) {
     // docs/data.md §5: 보낼 때가 된 행을 짧은 트랜잭션에서 FOR UPDATE SKIP LOCKED로 집고 lease_until을 건다.
     // 여러 복제가 같은 행을 집지 않으며, 임대가 끝난 행은 다른 복제가 다시 집는다.
     const leaseUntil = new Date(now.getTime() + 2 * 60_000);
@@ -256,7 +256,7 @@ export class DrizzleWebhookStore implements WebhookStore {
         .from(webhookDelivery)
         .where(
           and(
-            inArray(webhookDelivery.status, ['PENDING', 'RETRYING']),
+            inArray(webhookDelivery.status, o?.isRetryPaused ? ['PENDING'] : ['PENDING', 'RETRYING']),
             lte(webhookDelivery.nextAttemptAt, now),
             or(isNull(webhookDelivery.leaseUntil), lt(webhookDelivery.leaseUntil, now)),
           ),

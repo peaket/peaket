@@ -218,8 +218,14 @@ export class BroadcastLoop {
   #running = false;
   #stopped = false;
   #nextPlanMs = 0;
+  #isPaused: () => boolean = () => false;
 
   constructor(private readonly d: { planner: BroadcastPlanner; sender: BroadcastSender; clock: Clock; log?: (line: Record<string, unknown>) => void }) {}
+
+  /** 관제가 멈춘 동안 새 묶음을 맡지 않는다(명령 9). 보낼 수 있는 시간이 지난 묶음은 다시 켠 뒤에도 보내지 않는다 */
+  pauseWhile(isPaused: () => boolean): void {
+    this.#isPaused = isPaused;
+  }
 
   start(): void {
     if (this.#timer) return;
@@ -234,7 +240,7 @@ export class BroadcastLoop {
   }
 
   async tick(): Promise<void> {
-    if (this.#running) return;
+    if (this.#running || this.#isPaused()) return;
     this.#running = true;
     try {
       const now = this.d.clock.now();
@@ -244,7 +250,7 @@ export class BroadcastLoop {
       }
       const lane = async (): Promise<void> => {
         // 멈추면 새 조각을 맡지 않는다. 긴 발송 중에도 계획 바퀴를 거르지 않게 간격마다 돌아 나온다
-        while (!this.#stopped && this.d.clock.now() < this.#nextPlanMs && (await this.d.sender.runChunk()));
+        while (!this.#stopped && !this.#isPaused() && this.d.clock.now() < this.#nextPlanMs && (await this.d.sender.runChunk()));
       };
       await Promise.all(Array.from({ length: CHUNK_LANES }, lane)).catch((e) => this.#error('send', e));
     } finally {

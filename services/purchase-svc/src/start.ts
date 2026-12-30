@@ -38,7 +38,7 @@ import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import type { Writable } from 'node:stream';
-import { CircuitBreaker, createDatabase, createExternalHttpClient, createHotRedis, createService, type Database, errorSummary, FunnelStageSignals, HotPathMetrics, internalGrpcTokenFromEnv, kafkaTelemetrySend, type KafkaTelemetrySender, RedisReauthJtiStore, runbookGateConfigFromProcess, retentionHoldHandlers, systemClock, telemetryDroppedCounter, telemetryKafkaFromEnv, TelemetrySink } from '@peaket/platform';
+import { isBackgroundWorkPaused, type SettingsStore, CircuitBreaker, createDatabase, createExternalHttpClient, createHotRedis, createService, type Database, errorSummary, FunnelStageSignals, HotPathMetrics, internalGrpcTokenFromEnv, kafkaTelemetrySend, type KafkaTelemetrySender, RedisReauthJtiStore, runbookGateConfigFromProcess, retentionHoldHandlers, systemClock, telemetryDroppedCounter, telemetryKafkaFromEnv, TelemetrySink } from '@peaket/platform';
 import { startServiceControlSync } from '@peaket/platform/stream-worker';
 import { checkProducerSchemas, createAvroEncoder, readSchemaIdsFile, type AvroEncoder } from '@peaket/platform/avro';
 import { avroSchemas } from '@peaket/contracts/avro';
@@ -557,6 +557,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
   let eventRefundService: EventRefundService | undefined;
   // CS 건 열기 실패·다시 열기 멈춤 지표(purchase_cs_case_open_failures_total{kind}·purchase_cs_case_reopen_cut_total{reason}, 웨이브 끝 리뷰 C2·다시 보기 2 N1).
   // 서비스를 만든 뒤 레지스트리에 붙인다
+  /** 제어 설정은 서비스를 만든 뒤에 읽기 시작한다 */
+  let controlSettings: SettingsStore | undefined;
   const csCaseSignals = new PromCsCaseSignals();
   if (database && refund && refundTickets) {
     const opsUrl = env.PEAKET_OPS_HTTP_URL;
@@ -565,6 +567,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     // 회차 취소(CANCEL)는 전용 취소기(견적·좌석 되돌림 없음, 보류 취소 전환), 연기(POSTPONE) 신청 환급은 예매 취소 Saga로 간다(BAT-420 GAT-110, ADR-0280 결정 3).
     // 확정 뒤 끝난 주문은 쓸어 담고, 끝나지 않은 주문이 있으면 COMPLETED로 가지 않는다(결정 4·5)
     eventRefundService = new EventRefundService({
+      isBatchPaused: () => isBackgroundWorkPaused(controlSettings, 'refund-batches'),
       store: new DrizzleEventRefundStore(database),
       targets: new DrizzleEventRefundTargets(database, new SeatMapSaleConfigs(seatMap)),
       canceller: new EventRefundCancellerRouter({
@@ -1194,6 +1197,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   };
   // 종료 세션 목록(ADR-0333 결정 2): 듣기 전에 두 제어 토픽을 읽기 시작한다(다 읽어야 /ready 200). 브로커가 없으면 local·ci만 경고로 끄고 그 밖은 여기서 시작에 실패한다
   const controlSync = startServiceControlSync(service, env);
+  controlSettings = controlSync?.sync.settings;
   // purchase-svc 제어 상태 시작 작업(ADR-0365 결정 7, C-T50): sale_control을 읽어야 /ready가 200이고, 그 뒤 2초 [가정]마다 메모리와 좌석 Redis 사본을 원본대로 맞춘다
   const saleReconciler = saleControl && saleMemory ? new SaleControlReconciler({ store: saleControl.store, memory: saleMemory, ...(saleControl.copies ? { copies: saleControl.copies } : {}), logger: service.logger }) : undefined;
   saleReconciler?.start(service.readiness);
