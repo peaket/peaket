@@ -3441,12 +3441,12 @@ export const GetOpsCaseResponse = zod.object({
 }).nullable().describe('결정했으면 그 값, 아니면 null'),
   "reflectState": zod.enum(['NONE', 'PENDING', 'APPLIED', 'FAILED']).describe('보낼 호출의 요약. NONE 보낼 호출 없음. PENDING 보내는 중(다시 보내기 포함). APPLIED 모두 반영. FAILED 하나라도 반영 실패(화면 \'반영 실패\', SEV3 경보 CS_CASE_DISPATCH_FAILED. 다시 보낼 수 있는 실패면 배경 작업이 계속 보낸다)'),
   "dispatch": zod.array(zod.object({
-  "call": zod.enum(['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE']),
+  "call": zod.enum(['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE', 'FAN_NOTICE']),
   "state": zod.enum(['PENDING', 'APPLIED', 'FAILED']),
   "attempts": zod.int().describe('보낸 횟수'),
   "lastError": zod.string().nullable().describe('마지막 실패의 gRPC 상태 이름(UNAVAILABLE 등)이나 APPEAL_CONTENT_MISSING·NOT_CONFIGURED. 받은 값·오류 원문은 싣지 않는다'),
   "updatedAt": zod.iso.datetime({"offset":true})
-})).describe('보낼 호출마다 한 줄(docs/data.md cs_case_dispatch). 차례는 APPEAL_COPY, ACCOUNT_HOLD_OPEN, QUEUE_RESOLVE, TRUST_LABEL, ACCOUNT_HOLD_CLOSE이고 없는 호출은 빠진다')
+})).describe('보낼 호출마다 한 줄(docs/data.md cs_case_dispatch). 차례는 APPEAL_COPY, ACCOUNT_HOLD_OPEN, QUEUE_RESOLVE, TRUST_LABEL, ACCOUNT_HOLD_CLOSE, FAN_NOTICE(이의를 낸 사람에게 결과 알리기, ADR-0681)이고 없는 호출은 빠진다')
 }).nullish().describe('VERIFICATION_APPEAL만(그 밖 종류에는 칸이 없다). 이의 글·사유 범주·판정 근거의 범주 값·대기 참여 상태·결정·반영 상태다. pid·계정 ID·기기 가명·점수 원값·가중치·기준값·프로필 판은 싣지 않는다(docs/features/bot-defense.md §12 \'판정에 쓰는 자료\'·\'CS 처리 첫 구현\', 추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9, B-T28 ①)'),
   "statementDispute": zod.object({
   "statementId": zod.string().optional(),

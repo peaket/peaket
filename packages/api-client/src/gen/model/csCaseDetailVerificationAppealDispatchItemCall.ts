@@ -19,4 +19,5 @@ export const CsCaseDetailVerificationAppealDispatchItemCall = {
   QUEUE_RESOLVE: 'QUEUE_RESOLVE',
   TRUST_LABEL: 'TRUST_LABEL',
   ACCOUNT_HOLD_CLOSE: 'ACCOUNT_HOLD_CLOSE',
+  FAN_NOTICE: 'FAN_NOTICE',
 } as const;

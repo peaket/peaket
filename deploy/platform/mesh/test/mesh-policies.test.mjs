@@ -186,6 +186,8 @@ const GRPC = {
     'peaket.core.v1.SupportCaseService': ['ops-svc'],
     // 차례 임박 웹 푸시: queue-svc만(ADR-0533)
     'peaket.core.v1.TurnAlertService': ['queue-svc'],
+    // 탈퇴 완료 통지(proto README §3, ADR-0681)
+    'peaket.core.v1.WithdrawalNoticeService': ['identity-svc'],
   },
   'identity-svc': {
     'peaket.identity.v1.AccountHoldService': ['ops-svc'],
@@ -307,6 +309,8 @@ const GRPC = {
       ListHeldTickets: ['core-svc'],
       // 월렛 열기 안내 예약 생산자(core-svc)만(proto README §3 'core-svc → ticket-svc ListWalletReminderCandidates', ADR-0438 결정 8, F-06-1-wallet)
       ListWalletReminderCandidates: ['core-svc'],
+      // 회차 취소·연기를 양도받은 사람에게도 알리는 조회(proto README §3, ADR-0680)
+      GetOrderTransfers: ['core-svc'],
       // 월렛 목록은 ticket-svc HTTP가 받는다(offline-gate §2 '월렛 목록 서버', proto README §3 '(부르는 쪽 없음)', FIX-wallet-tickets)
       ListTickets: [],
       // 부정 예매 사건의 결제자별 표 나열(F-04-13)과 양도 회수 승인 전 대상 확인·실행(F-06-3): ops-svc만(ticket.proto rpc 주석)

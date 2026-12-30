@@ -20,7 +20,7 @@ export const tradeOrderEvent: Readonly<Record<string, unknown>> = {
     },
     {
       "name": "type",
-      "doc": "EVENT_CANCELLATION_CONFIRMED·COMPENSATION_PAID는 회차 취소 확정과 배상 지급(ADR-0046). AWAITING_DEPOSIT은 가상계좌 발급(입금 대기), DEPOSIT_REVERSED는 입금 오류로 결제사가 입금을 되돌려 확정된 주문이 입금 대기로 돌아감(docs/planning/03 §2.4, 추천 적용 2026-10-14, ADR-0062). EXPIRED는 결제를 접수하지 않고 끝난 주문(ADR-0107), ISSUE_DELAYED는 승인 뒤 발권이 60초 [가정] 넘게 끝나지 않아 다시 발권하는 중인 주문(ADR-0106). 두 기호는 2026-10-28에 끝에 더했고 소비자를 먼저 배포한다. REFUND_COMPLETED는 표 한 장의 환급이 끝날 때마다 한 번 내는 기록이고 환불 금액은 이 사건만 센다(ADR-0670)",
+      "doc": "EVENT_CANCELLATION_CONFIRMED·COMPENSATION_PAID는 회차 취소 확정과 배상 지급(ADR-0046). AWAITING_DEPOSIT은 가상계좌 발급(입금 대기), DEPOSIT_REVERSED는 입금 오류로 결제사가 입금을 되돌려 확정된 주문이 입금 대기로 돌아감(docs/planning/03 §2.4, 추천 적용 2026-10-14, ADR-0062). EXPIRED는 결제를 접수하지 않고 끝난 주문(ADR-0107), ISSUE_DELAYED는 승인 뒤 발권이 60초 [가정] 넘게 끝나지 않아 다시 발권하는 중인 주문(ADR-0106). 두 기호는 2026-10-28에 끝에 더했고 소비자를 먼저 배포한다. REFUND_COMPLETED는 표 한 장의 환급이 끝날 때마다 한 번 내는 기록이고 환불 금액은 이 사건만 센다(ADR-0670) CANCELLATION_REQUESTED는 입장 시작 뒤 취소를 접수해 입장 기록을 확인할 때까지 환급을 기다림, CANCELLATION_VOIDED는 그 취소가 무효로 끝남, COMPENSATION_FAILED는 배상금 송금 실패(ADR-0680)",
       "type": {
         "type": "enum",
         "name": "OrderEventType",
@@ -46,7 +46,10 @@ export const tradeOrderEvent: Readonly<Record<string, unknown>> = {
           "REFUND_FAILED",
           "REFUND_ACCOUNT_REQUESTED",
           "COMPENSATION_ACCOUNT_REQUESTED",
-          "REFUND_COMPLETED"
+          "REFUND_COMPLETED",
+          "CANCELLATION_REQUESTED",
+          "CANCELLATION_VOIDED",
+          "COMPENSATION_FAILED"
         ]
       }
     },
@@ -193,6 +196,88 @@ export const tradeOrderEvent: Readonly<Record<string, unknown>> = {
       ]
     },
     {
+      "name": "failedFrom",
+      "doc": "실패하기 바로 앞의 주문 상태. 결과를 모르던 결제와 입금을 기다리던 주문의 실패를 가려 알린다. FAILED에만 싣는다(ADR-0680)",
+      "type": [
+        "null",
+        {
+          "type": "enum",
+          "name": "OrderEventFailedFrom",
+          "default": "UNRECOGNIZED",
+          "symbols": [
+            "UNRECOGNIZED",
+            "ACCEPTED",
+            "RESERVED",
+            "UNKNOWN",
+            "AWAITING_DEPOSIT"
+          ]
+        }
+      ],
+      "default": null
+    },
+    {
+      "name": "depositDueAt",
+      "doc": "입금 기한. AWAITING_DEPOSIT·DEPOSIT_REVERSED에 결제사가 기한을 주었을 때만 싣는다. 은행·계좌번호는 싣지 않는다(ADR-0680)",
+      "type": [
+        "null",
+        {
+          "type": "long",
+          "logicalType": "timestamp-millis"
+        }
+      ],
+      "default": null
+    },
+    {
+      "name": "originalStartsAt",
+      "doc": "연기하기 전의 시작 시각. EVENT_POSTPONED에 알 때만 싣는다(ADR-0680)",
+      "type": [
+        "null",
+        {
+          "type": "long",
+          "logicalType": "timestamp-millis"
+        }
+      ],
+      "default": null
+    },
+    {
+      "name": "refundDueAt",
+      "doc": "환급을 마치는 기한(확정일부터 3영업일). EVENT_CANCELLATION_CONFIRMED에만 싣는다(ADR-0680)",
+      "type": [
+        "null",
+        {
+          "type": "long",
+          "logicalType": "timestamp-millis"
+        }
+      ],
+      "default": null
+    },
+    {
+      "name": "refundAccountRequired",
+      "doc": "가상계좌로 결제해 환급받을 계좌를 입력해야 하면 true. EVENT_CANCELLATION_CONFIRMED·EVENT_POSTPONED에만 싣는다(ADR-0680)",
+      "type": [
+        "null",
+        "boolean"
+      ],
+      "default": null
+    },
+    {
+      "name": "compensationAmount",
+      "doc": "배상금(원). COMPENSATION_PAID·COMPENSATION_FAILED에는 늘 있고, EVENT_CANCELLATION_CONFIRMED에는 그 주문이 배상 대상일 때만 싣는다(ADR-0680)",
+      "type": [
+        "null",
+        "long"
+      ],
+      "default": null,
+      "x-present-when": [
+        {
+          "type": [
+            "COMPENSATION_PAID",
+            "COMPENSATION_FAILED"
+          ]
+        }
+      ]
+    },
+    {
       "name": "seatIds",
       "type": {
         "type": "array",
@@ -261,7 +346,7 @@ export const tradeOrderEvent: Readonly<Record<string, unknown>> = {
     },
     {
       "name": "items",
-      "doc": "좌석별 등급·구역·가격(ADR-0052). REFUND_COMPLETED는 환급한 좌석 하나만 싣는다(ADR-0670)",
+      "doc": "좌석별 등급·구역·가격(ADR-0052). REFUND_COMPLETED는 환급한 좌석 하나만 싣는다(ADR-0670). EVENT_CANCELLATION_CONFIRMED·EVENT_POSTPONED는 그 주문에서 환급 대상인 좌석을 모두 싣는다(ADR-0680)",
       "type": {
         "type": "array",
         "items": {

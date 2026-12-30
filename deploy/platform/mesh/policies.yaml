@@ -258,6 +258,14 @@ spec:
         - operation:
             paths:
               - /peaket.core.v1.TurnAlertService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/identity-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.core.v1.WithdrawalNoticeService/*
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
@@ -1752,6 +1760,14 @@ spec:
         - operation:
             paths:
               - /peaket.ticket.v1.TicketService/GetEntryRecords
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/core-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.ticket.v1.TicketService/GetOrderTransfers
     - from:
         - source:
             principals:

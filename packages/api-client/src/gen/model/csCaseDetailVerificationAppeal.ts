@@ -61,6 +61,6 @@ export type CsCaseDetailVerificationAppeal = {
   decision: CsCaseDetailVerificationAppealDecision;
   /** 보낼 호출의 요약. NONE 보낼 호출 없음. PENDING 보내는 중(다시 보내기 포함). APPLIED 모두 반영. FAILED 하나라도 반영 실패(화면 '반영 실패', SEV3 경보 CS_CASE_DISPATCH_FAILED. 다시 보낼 수 있는 실패면 배경 작업이 계속 보낸다) */
   reflectState: CsCaseDetailVerificationAppealReflectState;
-  /** 보낼 호출마다 한 줄(docs/data.md cs_case_dispatch). 차례는 APPEAL_COPY, ACCOUNT_HOLD_OPEN, QUEUE_RESOLVE, TRUST_LABEL, ACCOUNT_HOLD_CLOSE이고 없는 호출은 빠진다 */
+  /** 보낼 호출마다 한 줄(docs/data.md cs_case_dispatch). 차례는 APPEAL_COPY, ACCOUNT_HOLD_OPEN, QUEUE_RESOLVE, TRUST_LABEL, ACCOUNT_HOLD_CLOSE, FAN_NOTICE(이의를 낸 사람에게 결과 알리기, ADR-0681)이고 없는 호출은 빠진다 */
   dispatch: CsCaseDetailVerificationAppealDispatchItem[];
 } | null;

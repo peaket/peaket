@@ -72,6 +72,12 @@ service TicketService {
   // event_id가 비었거나 limit이 1~1,000 밖이면 INVALID_ARGUMENT다. 내부 토큰이 설정된 환경에서 호출자 머리가 core-svc가 아니면 PERMISSION_DENIED다.
   rpc ListWalletReminderCandidates(ListWalletReminderCandidatesRequest) returns (ListWalletReminderCandidatesResponse);
 
+  // 회차 취소·연기 알림에 쓰는 한 주문의 양도 상황(ADR-0680). 부르는 쪽은 core-svc만이다. 읽기만 한다.
+  // 그 주문에서 seat_ids 좌석의 표 가운데 결제자가 아닌 사람이 지금 가진 표의 보유자와, 이번 취소·연기로 거둔(또는 거둘) 양도 요청 수를 준다.
+  // order_id가 소문자 UUID가 아니거나 seat_ids가 비었거나 100개를 넘거나 change가 없으면 INVALID_ARGUMENT다.
+  // 내부 토큰이 설정된 환경에서 호출자 머리가 core-svc가 아니면 PERMISSION_DENIED다.
+  rpc GetOrderTransfers(GetOrderTransfersRequest) returns (GetOrderTransfersResponse);
+
   // 팬 월렛의 내 티켓 목록(FR-012, openapi GET /v1/tickets). 계정의 티켓을 최근 발권 순으로 커서 페이지로 준다.
   // 티켓 키는 발권 응답에만 싣고 목록에는 싣지 않는다. QR 페이로드는 공개 포인터(PEAKET1:<ticket_id>)라 목록에도 싣는다.
   rpc ListTickets(ListTicketsRequest) returns (ListTicketsResponse);
@@ -387,6 +393,26 @@ message WalletReminderCandidate {
 message ListWalletReminderCandidatesResponse {
   repeated WalletReminderCandidate candidates = 1;
   string next_cursor = 2;
+}
+
+enum EventChange {
+  EVENT_CHANGE_UNSPECIFIED = 0;
+  EVENT_CHANGE_CANCELLED = 1;
+  EVENT_CHANGE_POSTPONED = 2;
+}
+
+message GetOrderTransfersRequest {
+  string order_id = 1;
+  // 취소·연기 사건에 실린 좌석.
+  repeated string seat_ids = 2;
+  EventChange change = 3;
+}
+
+message GetOrderTransfersResponse {
+  // 양도받아 가지고 있는 사람. 같은 사람이 여러 장이면 한 번만 싣는다.
+  repeated string holder_account_ids = 1;
+  // 수락 전에 이번 취소·연기로 거둔(또는 거둘) 양도 요청 수.
+  int32 withdrawn_offers = 2;
 }
 
 message ListTicketsRequest {

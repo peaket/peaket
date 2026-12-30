@@ -26,7 +26,9 @@ export const SettlementEvent = zod.object({
   "eventKey": zod.uuid().describe('중복 제거 키(ADR-0052). 같은 사건을 다시 보내면 같은 값'),
   "noticeReason": zod.enum(['FIRST', 'REVISED', 'DISPUTE_DISMISSED']).optional().describe('STATEMENT_NOTIFIED 때 알린 까닭(ADR-0517 결정 2, 추천 적용 2026-12-22). FIRST는 첫 통지, REVISED는 조정이나 다시 계산으로 바뀐 정산서, DISPUTE_DISMISSED는 이의를 기각하고 같은 정산서를 다시 알린 것이다. 이 칸이 없는 옛 사건은 revision이 2 이상이면 REVISED, 아니면 FIRST로 읽는다'),
   "payoutAmount": zod.int().optional().describe('STATEMENT_NOTIFIED 때 지급액(원, 0 아래면 미수금). 파트너 웹훅 statement.notified에 싣는다(ADR-0564, 2026-12-25). 이 칸이 없는 옛 사건은 웹훅을 만들지 않는다'),
-  "disputeDueAt": zod.iso.datetime({"offset":true}).optional().describe('STATEMENT_NOTIFIED 때 이의 기한(ADR-0564, 2026-12-25). payoutAmount와 함께 싣는다')
+  "disputeDueAt": zod.iso.datetime({"offset":true}).optional().describe('STATEMENT_NOTIFIED 때 이의 기한(ADR-0564, 2026-12-25). payoutAmount와 함께 싣는다'),
+  "holdReason": zod.enum(['KYC', 'ACCOUNT_CHANGE', 'BALANCE', 'ACCOUNT_MISMATCH', 'SALE_SUSPENDED', 'RECALCULATION']).optional().describe('지급을 보류한 까닭. 보류 상태(HELD)로 간 PAYOUT_HELD에만 싣는다(ADR-0682)'),
+  "postponedTo": zod.iso.date().optional().describe('자동 전송 마감을 넘겨 지급일을 미룬 PAYOUT_HELD의 새 지급일(KST). 사람의 승인이 늦어 미룬 것에는 싣지 않는다(그 알림은 ops-svc가 보낸다, ADR-0682)')
 })
 
 export type SettlementEvent = zod.input<typeof SettlementEvent>;

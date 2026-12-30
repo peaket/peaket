@@ -181,6 +181,8 @@ workloads:
           peaket.core.v1.SupportCaseService: [ops-svc]
           # 차례 임박 웹 푸시(core.proto 머리 주석 '부르는 쪽: queue-svc만', ADR-0533, 2026-12-24)
           peaket.core.v1.TurnAlertService: [queue-svc]
+          # 탈퇴 완료 통지(core.proto 머리 주석 '부르는 쪽: identity-svc만', ADR-0681)
+          peaket.core.v1.WithdrawalNoticeService: [identity-svc]
       metrics: { port: 9464, callers: [prometheus] }
 
   identity-svc:
@@ -442,6 +444,8 @@ workloads:
               ListTickets: []
               # 월렛 열기 안내 예약 생산자의 후보 조회(core-svc만, ADR-0438 결정 8, 2026-12-05)
               ListWalletReminderCandidates: [core-svc]
+              # 회차 취소·연기를 양도받은 사람에게도 알리는 조회(ADR-0680)
+              GetOrderTransfers: [core-svc]
               OperatorCancelTickets: [purchase-svc]
               ReclaimTransfer: [ops-svc]
               # 입금 오류 되돌림의 티켓 무효(purchase-svc, docs/features/payment.md §6 '티켓 무효·재발권')와 FLAGGED 취소 무효(ops-svc, F-06-3 IR-30,

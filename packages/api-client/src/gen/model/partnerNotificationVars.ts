@@ -14,10 +14,16 @@
  * 그 종류의 글에 넣을 값. 그 종류가 쓰는 칸만 있다
  */
 export type PartnerNotificationVars = {
-  /** 공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED) */
+  /** 공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD) */
   productionTitle?: string;
-  /** SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED에서도 운영자가 쓴 까닭이다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다 */
+  /** SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED에서도 운영자가 쓴 까닭이다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다. PAYOUT_HELD에서는 보류한 까닭이고 KYC(판매자 확인)·ACCOUNT_MISMATCH(예금주 다름)·BALANCE(지급 준비)·SALE_SUSPENDED(판매 중지)·RECALCULATION(다시 계산) 가운데 하나다 */
   reason?: string;
+  /** 정산 계좌를 바꾼 시각(PAYOUT_ACCOUNT_CHANGED) */
+  changedAt?: string;
+  /** 새 계좌로 지급하지 않는 기간의 끝(PAYOUT_ACCOUNT_CHANGED) */
+  holdUntil?: string;
+  /** 상품 주문번호(MERCH_RETURN_REQUESTED) */
+  orderNumber?: string;
   /** POSTER(포스터) 또는 DETAIL(상세 이미지)(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED) */
   imageKind?: string;
   /** 내린 근거. LEGAL_REPORT·RIGHTS·POLICY 가운데 하나다(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED) */
@@ -30,15 +36,15 @@ export type PartnerNotificationVars = {
   date?: string;
   /** 바뀐 지급일(PAYOUT_POSTPONED) */
   payoutDate?: string;
-  /** EVENT(회차 정산서) 또는 PRODUCT(상품 정산서)(SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED) */
+  /** EVENT(회차 정산서) 또는 PRODUCT(상품 정산서)(SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD) */
   statementKind?: string;
-  /** 회차 ID(EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED) */
+  /** 회차 ID(EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD) */
   eventId?: string;
   /** 알림을 만들 때 core-svc가 가진 그 회차의 시작 시각(eventId와 같은 종류). 연기 확정은 회차에 새 시각이 먼저 반영되면 newStartsAt과 같을 수 있다 */
   startsAt?: string;
-  /** 상품 정산서의 주 시작(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED) */
+  /** 상품 정산서의 주 시작(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD) */
   periodStart?: string;
-  /** 상품 정산서의 주 끝(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED) */
+  /** 상품 정산서의 주 끝(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD) */
   periodEnd?: string;
   /** CANCEL(취소) 또는 POSTPONE(연기)(EVENT_CANCELLATION_DECIDED) */
   requestKind?: string;

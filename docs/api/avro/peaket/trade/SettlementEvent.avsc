@@ -309,6 +309,40 @@
           ]
         }
       ]
+    },
+    {
+      "name": "holdReason",
+      "doc": "지급을 보류한 까닭. 보류 상태(HELD)로 간 PAYOUT_HELD에만 싣는다(ADR-0682)",
+      "type": [
+        "null",
+        {
+          "type": "enum",
+          "name": "SettlementEventHoldReason",
+          "default": "UNRECOGNIZED",
+          "symbols": [
+            "UNRECOGNIZED",
+            "KYC",
+            "ACCOUNT_CHANGE",
+            "BALANCE",
+            "ACCOUNT_MISMATCH",
+            "SALE_SUSPENDED",
+            "RECALCULATION"
+          ]
+        }
+      ],
+      "default": null
+    },
+    {
+      "name": "postponedTo",
+      "doc": "자동 전송 마감을 넘겨 지급일을 미룬 PAYOUT_HELD의 새 지급일(KST). 사람의 승인이 늦어 미룬 것에는 싣지 않는다(그 알림은 ops-svc가 보낸다, ADR-0682)",
+      "type": [
+        "null",
+        {
+          "type": "int",
+          "logicalType": "date"
+        }
+      ],
+      "default": null
     }
   ]
 }

@@ -49,6 +49,10 @@ export const ticketV1Ticket: Record<string, unknown> = {
                       "requestType": "ListWalletReminderCandidatesRequest",
                       "responseType": "ListWalletReminderCandidatesResponse"
                     },
+                    "GetOrderTransfers": {
+                      "requestType": "GetOrderTransfersRequest",
+                      "responseType": "GetOrderTransfersResponse"
+                    },
                     "ListTickets": {
                       "requestType": "ListTicketsRequest",
                       "responseType": "ListTicketsResponse"
@@ -605,6 +609,43 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     },
                     "next_cursor": {
                       "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "EventChange": {
+                  "values": {
+                    "EVENT_CHANGE_UNSPECIFIED": 0,
+                    "EVENT_CHANGE_CANCELLED": 1,
+                    "EVENT_CHANGE_POSTPONED": 2
+                  }
+                },
+                "GetOrderTransfersRequest": {
+                  "fields": {
+                    "order_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "seat_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 2
+                    },
+                    "change": {
+                      "type": "EventChange",
+                      "id": 3
+                    }
+                  }
+                },
+                "GetOrderTransfersResponse": {
+                  "fields": {
+                    "holder_account_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 1
+                    },
+                    "withdrawn_offers": {
+                      "type": "int32",
                       "id": 2
                     }
                   }

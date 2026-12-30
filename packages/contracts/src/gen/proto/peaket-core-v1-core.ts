@@ -384,6 +384,34 @@ export const coreV1Core: Record<string, unknown> = {
                     }
                   }
                 },
+                "WithdrawalNoticeService": {
+                  "methods": {
+                    "SendWithdrawalNotice": {
+                      "requestType": "SendWithdrawalNoticeRequest",
+                      "responseType": "SendWithdrawalNoticeResponse"
+                    }
+                  }
+                },
+                "SendWithdrawalNoticeRequest": {
+                  "fields": {
+                    "account_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "email": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "SendWithdrawalNoticeResponse": {
+                  "fields": {
+                    "accepted": {
+                      "type": "bool",
+                      "id": 1
+                    }
+                  }
+                },
                 "TurnAlertService": {
                   "methods": {
                     "SendTurnAlerts": {
