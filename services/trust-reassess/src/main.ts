@@ -4,7 +4,7 @@
 import { Registry } from '@prometheus-io/client';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { fileURLToPath } from 'node:url';
-import { createHotRedis, createPlatformLogger, kafkaAuthFromEnv, onSigterm, systemClock } from '@peaket/platform';
+import { createHotRedis, createReportingLogger, kafkaAuthFromEnv, onSigterm, systemClock } from '@peaket/platform';
 import { checkProducerSchemas, createAvroEncoder, readSchemaIdsFile } from '@peaket/platform/avro';
 import { createKafkaProducer, schemaRegistrySource, UnknownSchemaError, type SchemaSource } from '@peaket/platform/stream-worker';
 import { avroSchemas } from '@peaket/contracts/avro';
@@ -100,7 +100,7 @@ export function createAdminApp(o: { registry: Registry; isReady(): boolean }): F
 
 async function main(argv: string[], env: Env): Promise<void> {
   const c = loadTrustReassessConfig(env);
-  const logger = createPlatformLogger({ service: TRUST_REASSESS_WORKER, env: c.env, version: env.PEAKET_VERSION ?? '0.0.0', pod: c.pod, clock: systemClock, level: 'info' });
+  const { logger, errorReporting } = createReportingLogger({ service: TRUST_REASSESS_WORKER, env: c.env, version: env.PEAKET_VERSION ?? '0.0.0', pod: c.pod, clock: systemClock, level: 'info' }, env);
   const ch = new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword, topology: c.topology });
   if (argv[0] === 'migrate') {
     const n = await migrateTrust((sql) => ch.exec(sql), c.migrationsDir, c.topology);
@@ -153,6 +153,7 @@ async function main(argv: string[], env: Env): Promise<void> {
     await producer.disconnect().catch(() => undefined);
     await redis.close().catch(() => undefined);
     await app.close();
+    await errorReporting.close();
   });
 }
 

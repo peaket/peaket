@@ -301,6 +301,41 @@ describe('V-T39 ① 서버 오류 수집 잠금', () => {
     expect(recv.answered()).toBe(0);
   });
 
+  test('V-T39 ④ 배경 작업이 잡아 error로 남긴 실패를 종류 이름만 달아 보내고, ID 칸과 경고 줄은 보내지 않는다(ADR-0663)', async () => {
+    const recv = await receiver();
+    const s = await start({ ...BASE, PEAKET_SENTRY_DSN: recv.dsn });
+    const orderId = '3f1c9a52-7a54-4c1b-9d59-0a7a6f1f2b11';
+    s.svc.logger.warn({ kind: 'payment-reconciliation-retry' }, '대사를 다시 한다');
+    s.svc.logger.error({ kind: 'payment-reconciliation-failed', severity: 'SEV2', orderId, stage: orderId, accountId: app.RAW_ACCOUNT_ID }, '대사가 실패했다');
+    s.svc.logger.error({ kind: 'close-tick', err: new Error(`마감 실패: ${app.PII_IN_MESSAGE.email}`) }, '입장 기록 마감 판단이 실패했다');
+    await recv.waitFor(2);
+    await s.svc.errorReporting.flush(5_000);
+
+    const [line, thrown] = recv.events();
+    expect(recv.events()).toHaveLength(2);
+    expect(line).toMatchObject({ message: '대사가 실패했다', level: 'error' });
+    expect(line.tags).toEqual({ service: 'demo-svc', kind: 'payment-reconciliation-failed', severity: 'SEV2' });
+    expect((thrown.exception as { values: { value: string }[] }).values[0].value).toBe('마감 실패: [REDACTED]');
+    expect(thrown.tags).toEqual({ service: 'demo-svc', kind: 'close-tick' });
+    const everything = recv.envelopes.map((e) => e.raw.toString('utf8')).join('\n');
+    for (const value of [orderId, app.RAW_ACCOUNT_ID, app.PII_IN_MESSAGE.email]) expect(everything).not.toContain(value);
+    // 우리 로그 줄은 그대로 남는다
+    expect(s.lines.filter((l) => l.level === 'error').map((l) => l.msg)).toEqual(['대사가 실패했다', '입장 기록 마감 판단이 실패했다']);
+  });
+
+  test('V-T39 ④ 같은 실패가 되풀이되면 10분에 한 번만 보내고, 종류가 다르면 따로 보낸다(ADR-0663)', async () => {
+    const recv = await receiver();
+    let nowMs = 0;
+    const reporting = platform.startErrorReporting({ PEAKET_SENTRY_DSN: recv.dsn }, { service: 'demo-svc', version: '1.4.2', environment: 'ci', now: () => nowMs });
+    const fail = (kind: string) => reporting.captureLine({ level: 'error', msg: '한 바퀴가 실패했다', fields: { kind } });
+    for (let i = 0; i < 100; i += 1) fail('sweep');
+    fail('dispatch');
+    nowMs = platform.ERROR_LINE_REPEAT_MS;
+    fail('sweep');
+    await reporting.close(5_000);
+    expect(recv.events().map((e) => (e.tags as Record<string, string>).kind)).toEqual(['sweep', 'dispatch', 'sweep']);
+  });
+
   test('V-T39 ① beforeSend는 요청·이동 기록·추가 칸을 지우고 사용자는 id만 두며 남은 칸은 로그와 같이 가린다', () => {
     // Sentry 서버 SDK가 요청 자료 통합을 켰을 때 사건에 싣는 칸들(Sentry 사건 형식 'request'·'user'·'breadcrumbs'·'extra')
     const event: ErrorEvent = {

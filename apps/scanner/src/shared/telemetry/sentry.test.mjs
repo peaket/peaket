@@ -94,5 +94,5 @@ test('F0112L ⑤ 스캐너 시작 조각은 공개 DSN이 있을 때만 걸리�
   const { routes, queued, ...rest } = await starter.startWith(take);
   assert.deepEqual(rest, { app: 'scanner', dsn: FAKE_DSN, environment: 'staging', release: 'dpl-42' });
   assert.equal(queued, take, '대기열을 넘기지 않는다');
-  assert.ok(routes.includes('/scan/[eventId]'), `경로 틀: ${routes}`);
+  assert.ok(routes.includes('/scan'), `경로 틀: ${routes}`);
 });

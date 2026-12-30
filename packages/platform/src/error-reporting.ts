@@ -23,9 +23,9 @@ import {
 } from '@sentry/core';
 import { ServerRuntimeClient, nodeStackLineParser } from '@sentry/core/server';
 import { DrizzleQueryError } from 'drizzle-orm';
-import { redactDeep } from './log.js';
+import { createPlatformLogger, redactDeep, type ErrorLine, type PlatformLogger, type PlatformLoggerOptions } from './log.js';
 import { maskLongPiiText } from './pii-text.js';
-import { queryErrorInfo } from './request-log.js';
+import { REQUEST_ABORTED_MSG, REQUEST_MSG, queryErrorInfo } from './request-log.js';
 import { isSentryDsn } from './sentry-dsn.js';
 import { withoutTracePropagation } from './trace-boundary.js';
 
@@ -37,6 +37,10 @@ export const ERROR_REPORTING_FLUSH_MS = 2_000;
 const SEND_TIMEOUT_MS = 5_000;
 /** 보내지 못하고 쌓아 두는 사건의 상한. 넘으면 버린다(Sentry 기본 64) */
 const BUFFER_SIZE = 64;
+/** 같은 실패를 다시 보내기까지의 간격(ms) [가정](ADR-0663). 1초마다 도는 작업이 계속 실패해도 월 사건 한도를 태우지 않게 한다 */
+export const ERROR_LINE_REPEAT_MS = 10 * 60_000;
+/** 간격을 재려고 기억하는 실패 종류의 상한. 넘으면 가장 오래된 것부터 잊는다 */
+const ERROR_LINE_MEMORY = 500;
 
 export interface ErrorReportContext {
   /** 경로 틀(예: /v1/orders/:orderId). 값이 든 경로는 넣지 않는다 */
@@ -49,6 +53,11 @@ export interface ErrorReporting {
   readonly reason: 'enabled' | 'no-dsn' | 'invalid-dsn';
   /** 예상하지 못한 오류 하나를 보내고 사건 ID를 준다(부르는 쪽이 자기 로그 줄에 적는다). 던지지 않는다. 꺼져 있으면 아무것도 하지 않는다 */
   capture(error: unknown, ctx: ErrorReportContext): string | undefined;
+  /**
+   * error·fatal 로그 한 줄을 사건으로 보낸다(배경 작업·소비자처럼 요청 밖에서 잡힌 실패, ADR-0663). 던지지 않는다.
+   * 로그의 글과 종류를 나타내는 칸만 보내고, 주문·회차 같은 ID 칸은 보내지 않는다
+   */
+  captureLine(line: ErrorLine): void;
   /** 남은 사건을 timeoutMs까지 보낸다(넘으면 버린다). 던지지 않는다 */
   flush(timeoutMs: number): Promise<void>;
   /** 남은 사건을 timeoutMs까지 보내고 끈다(createService의 close가 부른다) */
@@ -78,6 +87,31 @@ const LOCKED = {
   maxBreadcrumbs: 0,
   attachStacktrace: false,
 } as const;
+
+/** 로그 줄에서 태그로 옮기는 칸. 무엇이 실패했는지를 나타내는 이름만 둔다 */
+const LINE_TAGS = ['kind', 'severity', 'event', 'method', 'stage', 'step', 'code', 'dep', 'loop', 'pg'] as const;
+/** 태그로 옮겨도 되는 값의 꼴: 짧은 이름. 문장과 UUID는 옮기지 않는다 */
+const TAG_VALUE = /^(?![0-9a-f]{8}-[0-9a-f]{4}-)[A-Za-z][\w.:/-]{0,63}$/;
+
+const lineTags = (fields: ErrorLine['fields']): [string, string][] =>
+  LINE_TAGS.flatMap((key) => {
+    const value = fields[key];
+    return typeof value === 'string' && TAG_VALUE.test(value) ? [[key, value] as [string, string]] : [];
+  });
+
+/** 같은 실패를 간격 안에 한 번만 통과시킨다 */
+function onceEvery(intervalMs: number, now: () => number): (key: string) => boolean {
+  const last = new Map<string, number>();
+  return (key) => {
+    const at = now();
+    const seen = last.get(key);
+    if (seen !== undefined && at - seen < intervalMs) return false;
+    last.delete(key);
+    last.set(key, at);
+    if (last.size > ERROR_LINE_MEMORY) last.delete(last.keys().next().value!);
+    return true;
+  };
+}
 
 /** 우리 로그·추적과 이어지는 태그. 나라 밖으로 보내지 않는다(ADR-0552) */
 const LINK_TAGS: ReadonlySet<string> = new Set(['traceId', 'browserTraceId', 'accountRef', 'pidRef', 'sidRef']);
@@ -215,6 +249,7 @@ const disabled = (reason: 'no-dsn' | 'invalid-dsn'): ErrorReporting => ({
   enabled: false,
   reason,
   capture: DISABLED_CAPTURE,
+  captureLine: () => {},
   flush: async () => {},
   close: async () => {},
 });
@@ -223,7 +258,7 @@ const disabled = (reason: 'no-dsn' | 'invalid-dsn'): ErrorReporting => ({
  * 오류 수집을 켠다. PEAKET_SENTRY_DSN이 비면 끈 수집기(네트워크 호출 없음)를 돌려준다. 형식이 틀린 DSN과 local·ci 밖의 http:// DSN도 끈다(reason invalid-dsn).
  * 잠금 설정은 인자로 받지 않는다
  */
-export function startErrorReporting(env: Record<string, string | undefined>, o: { service: string; version: string; environment: string }): ErrorReporting {
+export function startErrorReporting(env: Record<string, string | undefined>, o: { service: string; version: string; environment: string; now?: () => number }): ErrorReporting {
   const dsn = env[SENTRY_DSN_ENV]?.trim();
   if (!dsn) return disabled('no-dsn');
   if (!isSentryDsn(dsn, o.environment)) return disabled('invalid-dsn');
@@ -245,6 +280,7 @@ export function startErrorReporting(env: Record<string, string | undefined>, o: 
   });
   client.init();
   let open = true;
+  const isDue = onceEvery(ERROR_LINE_REPEAT_MS, o.now ?? Date.now);
 
   const send = (error: unknown, scope: Scope, mechanism: string): string | undefined => {
     if (!open) return undefined;
@@ -265,6 +301,29 @@ export function startErrorReporting(env: Record<string, string | undefined>, o: 
       scope.setTag('service', o.service);
       if (ctx.route) scope.setTag('route', ctx.route);
       return send(error, scope, 'peaket.problem-filter');
+    },
+    captureLine(line: ErrorLine): void {
+      if (!open || line.msg === REQUEST_MSG || line.msg === REQUEST_ABORTED_MSG) return;
+      const { err } = line.fields;
+      const tags = lineTags(line.fields);
+      const errorName = err instanceof Error ? err.name : undefined;
+      if (!isDue(JSON.stringify([line.msg, tags, errorName]))) return;
+      const scope = new Scope();
+      scope.setTag('service', o.service);
+      for (const [key, value] of tags) scope.setTag(key, value);
+      scope.setLevel(line.level);
+      if (err instanceof Error) {
+        // 글이 같은 오류라도 어느 작업의 실패인지로 나눠 묶는다
+        scope.setFingerprint(['{{ default }}', line.msg]);
+        scope.setTransactionName(line.msg);
+        send(err, scope, 'peaket.log-line');
+        return;
+      }
+      try {
+        client.captureEvent({ message: line.msg, level: line.level, fingerprint: [o.service, line.msg, ...tags.map(([, value]) => value)] }, undefined, scope);
+      } catch {
+        // 수집 실패로 작업이 바뀌지 않게 삼킨다
+      }
     },
     captureFatal(error: unknown, origin: string): void {
       const scope = new Scope();
@@ -294,4 +353,17 @@ export function startErrorReporting(env: Record<string, string | undefined>, o: 
   active.add(reporting);
   installFatalHook();
   return reporting;
+}
+
+/**
+ * 오류 수집이 이어진 서비스 로거. error·fatal 줄이 오류 도구에도 간다(ADR-0663).
+ * 시작 로그 한 줄에 켬·끔과 까닭만 남긴다(DSN은 남기지 않는다). 끝낼 때 errorReporting.close()를 부른다
+ */
+export function createReportingLogger(o: Omit<PlatformLoggerOptions, 'onErrorLine'>, env: Record<string, string | undefined>): { logger: PlatformLogger; errorReporting: ErrorReporting } {
+  const errorReporting = startErrorReporting(env, { service: o.service, version: o.version, environment: o.env, now: () => o.clock.now() });
+  const logger = createPlatformLogger({ ...o, onErrorLine: (line) => errorReporting.captureLine(line) });
+  const line = { kind: 'error-reporting', enabled: errorReporting.enabled, reason: errorReporting.reason };
+  if (errorReporting.reason === 'invalid-dsn') logger.warn(line, `오류 수집을 끈다(PEAKET_SENTRY_DSN 꼴이 틀렸거나 ${o.env}에서 https가 아니다)`);
+  else logger.info(line, errorReporting.enabled ? '오류 수집을 켰다' : '오류 수집을 끈다(PEAKET_SENTRY_DSN이 비었다)');
+  return { logger, errorReporting };
 }

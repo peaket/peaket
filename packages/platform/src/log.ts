@@ -4,7 +4,7 @@
 // - 가림 규칙(2단계 마스킹의 1차): 연락처·인증값·결제 값·원문 식별값 칸.
 import { hostname } from 'node:os';
 import type { LoggerService, LogLevel as NestLogLevel } from '@nestjs/common';
-import { pino, type DestinationStream, type Logger } from 'pino';
+import { pino, type DestinationStream, type Logger, type LoggerOptions } from 'pino';
 import type { Clock } from './clock.js';
 import type { LogLevelName } from './config.js';
 import { requestContext } from './context.js';
@@ -107,6 +107,28 @@ export interface PlatformLoggerOptions {
   level: LogLevelName;
   /** 기본 표준 출력 */
   destination?: DestinationStream | NodeJS.WritableStream;
+  /** error·fatal 줄을 함께 받는 곳(오류 수집, ADR-0663). 받는 쪽이 던져도 로그는 그대로 남는다 */
+  onErrorLine?: ErrorLineSink;
+}
+
+/** error·fatal 로그 한 줄. fields는 가리기 전 값이라 받는 쪽이 보낼 칸을 골라야 한다 */
+export interface ErrorLine {
+  readonly level: 'error' | 'fatal';
+  readonly msg: string;
+  readonly fields: Readonly<Record<string, unknown>>;
+}
+export type ErrorLineSink = (line: ErrorLine) => void;
+
+const PINO_ERROR = 50;
+const PINO_FATAL = 60;
+
+/** Pino 호출 인자(객체·글 또는 글 하나)를 한 줄로 옮긴다 */
+function errorLineOf(args: readonly unknown[], level: number): ErrorLine {
+  const [first, second] = args;
+  const label = level >= PINO_FATAL ? 'fatal' : 'error';
+  if (typeof first === 'string') return { level: label, msg: first, fields: {} };
+  const fields = first instanceof Error ? { err: first } : ((first ?? {}) as Record<string, unknown>);
+  return { level: label, msg: typeof second === 'string' ? second : first instanceof Error ? first.message : '', fields };
 }
 
 /**
@@ -117,6 +139,7 @@ export function createPlatformLogger(o: PlatformLoggerOptions): PlatformLogger {
   const base: Record<string, string> = { service: o.service, env: o.env, version: o.version };
   if (o.az) base.az = o.az;
   base.pod = o.pod || hostname();
+  const sink = o.onErrorLine;
   // 기본 목적지는 Pino 기본값(표준 출력, 동기 쓰기)이다. 죽기 직전의 오류 줄을 잃지 않게 비동기 쓰기는 쓰지 않는다
   const root = pino(
     {
@@ -130,6 +153,22 @@ export function createPlatformLogger(o: PlatformLoggerOptions): PlatformLogger {
       },
       // Pino 기본 err 직렬화는 객체의 type을 생성자 이름으로 덮는다. 정규 로그 줄의 err({type, message, stack})는 그대로 두고,
       // Error 객체만 같은 모양으로 바꾼다
+      ...(sink
+        ? {
+            hooks: {
+              logMethod(args, method, level) {
+                if (level >= PINO_ERROR) {
+                  try {
+                    sink(errorLineOf(args, level));
+                  } catch {
+                    // 오류 수집이 실패해도 로그 줄은 남긴다
+                  }
+                }
+                method.apply(this, args);
+              },
+            } satisfies LoggerOptions['hooks'],
+          }
+        : {}),
       serializers: { err: (e: unknown) => (e instanceof Error ? { type: e.name, message: e.message, stack: e.stack } : e) },
       mixin: () => {
         const ctx = requestContext();

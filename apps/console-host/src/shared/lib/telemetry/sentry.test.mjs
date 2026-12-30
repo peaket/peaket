@@ -100,5 +100,5 @@ test('F0112L ⑤ 관제 콘솔 시작 조각은 공개 DSN이 있을 때만 걸�
   const { routes, queued, ...rest } = await starter.startWith(take);
   assert.deepEqual(rest, { app: 'console', dsn: FAKE_DSN, environment: 'staging', release: 'dpl-42' });
   assert.equal(queued, take, '대기열을 넘기지 않는다');
-  assert.ok(routes.includes('/events/[id]'), `경로 틀: ${routes}`);
+  assert.ok(routes.includes('/cs/inbox/[caseId]'), `경로 틀: ${routes}`);
 });

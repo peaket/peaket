@@ -12,7 +12,8 @@ import { router } from './app/router';
 
 rememberOpenedPath();
 
-createRoot(document.getElementById('root')!).render(
+// 오류 경계가 잡은 오류는 창의 error 사건이 되지 않아 오류 수집이 보지 못한다. reportError로 다시 올린다(콘솔에도 그대로 남는다, ADR-0663)
+createRoot(document.getElementById('root')!, { onCaughtError: (error) => reportError(error) }).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />

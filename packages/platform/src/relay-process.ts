@@ -12,7 +12,8 @@ import { loadPlatformConfig, PlatformConfigError } from './config.js';
 import type { Database } from './database.js';
 import { errorSummary } from './keyed-consumer.js';
 import { LeaseElector, type LeaseApi, type LeaseElectorOptions } from './lease.js';
-import { createPlatformLogger, type PlatformLogger } from './log.js';
+import { createReportingLogger } from './error-reporting.js';
+import type { PlatformLogger } from './log.js';
 import { MaintenanceRunner, maintenanceMetrics, platformMaintenanceTasks, type MaintenanceMetrics, type MaintenanceTask } from './maintenance.js';
 import { OutboxRelay, OutboxRelayMetrics, type LeaderState, type OutboxPublisher } from './outbox-relay.js';
 
@@ -74,7 +75,7 @@ export interface LeaderLoopContext {
   leader: LeaderState;
   /** 프로세스의 지표 레지스트리(관리 포트 /metrics가 내는 것). 반복의 지표를 여기에 붙인다 */
   registry: Registry;
-  /** 프로세스의 로거(createPlatformLogger, service·pod가 붙어 있다) */
+  /** 프로세스의 로거(createReportingLogger, service·pod가 붙어 있다) */
   logger: PlatformLogger;
   /** 프로세스의 시계(OutboxRelayProcessOptions.clock, 없으면 systemClock) */
   clock: Clock;
@@ -130,16 +131,19 @@ export async function startOutboxRelayProcess(o: OutboxRelayProcessOptions): Pro
   const platform = loadPlatformConfig(env);
   const config = loadOutboxRelayProcessConfig(o.service, env);
   const clock = o.clock ?? systemClock;
-  const logger = createPlatformLogger({
-    service: o.service,
-    env: platform.env,
-    version: platform.version,
-    az: env.PEAKET_AZ,
-    pod: config.pod,
-    clock,
-    level: platform.logLevel,
-    destination: o.logDestination,
-  });
+  const { logger, errorReporting } = createReportingLogger(
+    {
+      service: o.service,
+      env: platform.env,
+      version: platform.version,
+      az: env.PEAKET_AZ,
+      pod: config.pod,
+      clock,
+      level: platform.logLevel,
+      destination: o.logDestination,
+    },
+    env,
+  );
   const registry = new Registry();
   const relayMetrics = new OutboxRelayMetrics(registry, o.service);
   const label = { service: o.service };
@@ -210,6 +214,7 @@ export async function startOutboxRelayProcess(o: OutboxRelayProcessOptions): Pro
       await elector.stop();
       await management.close();
       logger.info({ kind: 'outbox-relay', lease: config.leaseName }, 'Outbox 릴레이 프로세스 끝');
+      await errorReporting.close();
     })();
     return stopping;
   };

@@ -4,14 +4,30 @@ import type { BrowserApp } from '@peaket/telemetry/sentry';
 
 /** 경로 템플릿. 실제 주소·쿼리·조각은 싣지 않는다 */
 export const PARTNER_ROUTES: readonly string[] = [
-  '/',
   '/events',
   '/events/[id]',
-  '/events/new',
-  '/events/[id]/seats',
+  '/events/[id]/cancellation',
+  '/events/[id]/edit',
+  '/events/[id]/live',
+  '/events/[id]/policy',
+  '/events/[id]/sale-review',
+  '/events/[id]/seatmap',
   '/events/[id]/settlement',
-  '/orders/[orderId]',
+  '/events/[id]/staff',
+  '/events/new',
+  '/invite',
   '/login',
+  '/preview',
+  '/products',
+  '/products/[id]',
+  '/products/new',
+  '/products/orders',
+  '/settings/account',
+  '/settings/payout',
+  '/settings/seller',
+  '/settings/team',
+  '/settings/webhooks',
+  '/unlock',
 ];
 
 // 공개 DSN 환경 변수 이름. 이 파일에 서버 DSN 이름이 그대로 보이지 않게 조각으로 만든다

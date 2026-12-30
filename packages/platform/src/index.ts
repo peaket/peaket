@@ -56,7 +56,7 @@ export { contractSchema, emitOpenApi, type EmitOpenApiOptions } from './openapi.
 export { PROBLEM_CONTENT_TYPE, PROBLEM_TYPE_BASE, ProblemError, deadlineExceeded, serverBusy, type ProblemInit } from './problem.js';
 export { DATABASE, POOL_DEFAULTS, createDatabase, databaseModule, type Database, type DatabaseOptions, type DatabaseProfile, type DbTransaction, type TransactionOptions } from './database.js';
 export { ProblemFilter } from './problem-filter.js';
-export { ERROR_REPORTING_FLUSH_MS, SENTRY_DSN_ENV, flushErrorReporting, lockEvent, startErrorReporting, type ErrorReportContext, type ErrorReporting } from './error-reporting.js';
+export { ERROR_LINE_REPEAT_MS, ERROR_REPORTING_FLUSH_MS, SENTRY_DSN_ENV, createReportingLogger, flushErrorReporting, lockEvent, startErrorReporting, type ErrorReportContext, type ErrorReporting } from './error-reporting.js';
 export { isSentryDsn } from './sentry-dsn.js';
 export { PII_TEXT_LIMIT, PII_TEXT_PASSES, PII_TEXT_PATTERNS, maskLongPiiText, maskPiiText, type PiiTextPattern } from './pii-text.js';
 export { rebuildBrowserEvent, type BrowserEventRules } from './browser-event.js';

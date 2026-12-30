@@ -16,11 +16,11 @@ import { type PlatformConfig, PlatformConfigError, loadPlatformConfig } from './
 import { activeTrace } from './context.js';
 import { announceDisabledFeatures, type DisabledFeature } from './disabled-features.js';
 import { diagnoseConfigFromEnv, startDiagnose, type StartDiagnoseOptions } from './diagnose.js';
-import { type ErrorReporting, startErrorReporting } from './error-reporting.js';
+import { type ErrorReporting, createReportingLogger } from './error-reporting.js';
 import { type EvidenceStore, s3EvidenceStore } from './evidence-store.js';
 import type { HotPathMetrics } from './hot-path.js';
 import { installHttpHooks, markServerSpan, requestSideFields } from './http-hooks.js';
-import { NestPinoLogger, PLATFORM_LOGGER, type PlatformLogger, createPlatformLogger } from './log.js';
+import { NestPinoLogger, PLATFORM_LOGGER, type PlatformLogger } from './log.js';
 import { describeMetricViolations, validateMetricRegistry } from './metric-rules.js';
 import { METRICS_REGISTRY, PlatformMetrics, observeRequestDuration, statusClass } from './metrics.js';
 import { PROBLEM_CONTENT_TYPE } from './problem.js';
@@ -199,16 +199,6 @@ const portOf = (f: FastifyInstance): number => {
   return typeof a === 'object' && a ? a.port : 0;
 };
 
-/** 오류 수집의 켬·끔과 까닭을 시작 로그 한 줄로 남긴다. 틀린 DSN(꼴, local·ci 밖의 http://)은 설정 실수라 경고로 남긴다. 비어 있는 것은 조직이 없는 동안의 정상 상태다 */
-function logErrorReporting(logger: PlatformLogger, errorReporting: ErrorReporting, peaketEnv: PlatformConfig['env']): void {
-  const reportingLine = { kind: 'error-reporting', enabled: errorReporting.enabled, reason: errorReporting.reason };
-  if (errorReporting.reason === 'invalid-dsn') {
-    logger.warn(reportingLine, `오류 수집을 끈다(PEAKET_SENTRY_DSN 꼴이 틀렸거나 ${peaketEnv}에서 https가 아니다)`);
-  } else {
-    logger.info(reportingLine, errorReporting.enabled ? '오류 수집을 켰다' : '오류 수집을 끈다(PEAKET_SENTRY_DSN이 비었다)');
-  }
-}
-
 /** 라우터 앞에서 끝난 요청(Fastify 프레임워크 오류)의 지표·오류 수집·정규 로그 줄과 Problem 응답을 맡는 처리기를 만든다 */
 function frameworkErrorHandler({
   service,
@@ -339,20 +329,21 @@ export async function createService(o: CreateServiceOptions): Promise<PlatformSe
     tenantRateLimit,
     internalTokenRequired,
   );
-  const logger = createPlatformLogger({
-    service: o.name,
-    env: config.env,
-    version: config.version,
-    az: env.PEAKET_AZ,
-    pod: env.PEAKET_POD,
-    clock,
-    level: config.logLevel,
-    destination: o.logDestination,
-  });
+  // 오류 수집은 앱을 만들기 전에 켠다(시작 중 처리되지 않은 예외도 보낸다)
+  const { logger, errorReporting } = createReportingLogger(
+    {
+      service: o.name,
+      env: config.env,
+      version: config.version,
+      az: env.PEAKET_AZ,
+      pod: env.PEAKET_POD,
+      clock,
+      level: config.logLevel,
+      destination: o.logDestination,
+    },
+    env,
+  );
   if (warning) logger.warn(warning);
-  // 오류 수집은 앱을 만들기 전에 켠다(시작 중 처리되지 않은 예외도 보낸다). 시작 로그 한 줄에 켬·끔과 까닭만 남긴다(DSN은 남기지 않는다)
-  const errorReporting = startErrorReporting(env, { service: o.name, version: config.version, environment: config.env });
-  logErrorReporting(logger, errorReporting, config.env);
   const disabledFeatures = o.disabledFeatures ?? [];
   announceDisabledFeatures({ service: o.name, features: disabledFeatures, registry: metrics.registry, logger });
   const diagnose = o.diagnose === false ? undefined : diagnoseSetup(o.name, config.env, env, o.diagnose ?? {}, logger);

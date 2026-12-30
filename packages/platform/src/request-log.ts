@@ -175,6 +175,10 @@ export interface LineInput {
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
+/** 정규 로그 줄의 글. 예상하지 못한 5xx는 예외 필터가 이미 오류 도구로 보내므로, 오류 수집은 이 글의 줄을 건너뛴다(ADR-0663) */
+export const REQUEST_MSG = 'request';
+export const REQUEST_ABORTED_MSG = 'request aborted';
+
 /** 서비스마다 하나. 정규 로그 줄의 표본과 모양을 정하고 쓴다 */
 export class CanonicalLog {
   #oneIn: number;
@@ -252,6 +256,6 @@ export class CanonicalLog {
 
     const status = i.status ?? 0;
     const level = status >= 500 ? 'error' : status >= 400 && !i.normalBranch ? 'warn' : 'info';
-    this.logger[level](line, i.aborted ? 'request aborted' : 'request');
+    this.logger[level](line, i.aborted ? REQUEST_ABORTED_MSG : REQUEST_MSG);
   }
 }

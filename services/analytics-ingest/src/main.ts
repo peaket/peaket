@@ -4,7 +4,7 @@
 import { Counter, Registry } from '@prometheus-io/client';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { fileURLToPath } from 'node:url';
-import { createPlatformLogger, kafkaAuthFromEnv, onSigterm, systemClock } from '@peaket/platform';
+import { createReportingLogger, kafkaAuthFromEnv, onSigterm, systemClock } from '@peaket/platform';
 import { schemaRegistrySource } from '@peaket/platform/stream-worker';
 import { CLICKHOUSE_WRITER, ClickHouseHttp } from './clickhouse.js';
 import { coverageOf } from './coverage.js';
@@ -57,7 +57,7 @@ export function createAdminApp(o: { registry: Registry; isReady(): boolean }): F
 
 async function main(argv: string[], env: Env): Promise<void> {
   const c = loadIngestConfig(env);
-  const logger = createPlatformLogger({ service: ANALYTICS_INGEST_WORKER, env: c.env, version: env.PEAKET_VERSION ?? '0.0.0', pod: c.pod, clock: systemClock, level: 'info' });
+  const { logger, errorReporting } = createReportingLogger({ service: ANALYTICS_INGEST_WORKER, env: c.env, version: env.PEAKET_VERSION ?? '0.0.0', pod: c.pod, clock: systemClock, level: 'info' }, env);
   const ch = new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword, topology: c.topology });
   if (argv[0] === 'migrate') {
     const n = await migrateRt((sql) => ch.exec(sql), c.migrationsDir, c.topology);
@@ -113,6 +113,7 @@ async function main(argv: string[], env: Env): Promise<void> {
     ready = false;
     await run.stop();
     await app.close();
+    await errorReporting.close();
   });
 }
 

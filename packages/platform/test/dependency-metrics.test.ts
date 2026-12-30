@@ -7,7 +7,13 @@ beforeEach(() => {
   DEPENDENCY_METRICS.duration.reset();
 });
 
-const counts = async () => Object.fromEntries((await DEPENDENCY_METRICS.requests.get()).values.map((v) => [`${v.labels.dependency}:${v.labels.outcome}`, v.value]));
+const counts = async () =>
+  Object.fromEntries(
+    (await DEPENDENCY_METRICS.requests.get()).values.map(({ labels, value }) => {
+      const { dependency, outcome }: Partial<Record<string, string | number>> = labels;
+      return [`${dependency}:${outcome}`, value];
+    }),
+  );
 const failWith = (err: unknown) => async () => {
   throw err;
 };
