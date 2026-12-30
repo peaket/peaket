@@ -4,24 +4,6 @@ const labelOf =
   (code: string): string =>
     Object.hasOwn(labels, code) ? labels[code]! : unknown;
 
-/** 티켓 주문(purchase-svc ORDER_STATUSES)과 굿즈 주문(core-svc ShopOrderStatus)의 상태 */
-export const orderStatusLabel = labelOf({
-  CREATED: '결제 전',
-  AUTHENTICATED: '결제 인증 마침',
-  ACCEPTED: '결제 확인 중',
-  RESERVED: '좌석 확보',
-  AWAITING_DEPOSIT: '입금 대기',
-  APPROVED: '결제됨·발권 중',
-  UNKNOWN: '결제 상태 불명',
-  CONFIRMED: '예매 확정',
-  PAID: '결제 완료',
-  FAILED: '결제 실패',
-  COMPENSATED: '결제 되돌림',
-  PARTIALLY_REFUNDED: '일부 환급',
-  REFUNDED: '전액 환급',
-  EXPIRED: '시간 초과',
-});
-
 /** 티켓 상태(ticket-svc TicketStatus) */
 export const ticketStatusLabel = labelOf({
   ISSUED: '발권됨',

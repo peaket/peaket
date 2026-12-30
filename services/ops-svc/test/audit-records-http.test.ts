@@ -42,7 +42,7 @@ const get = (query: Record<string, string> = {}, role: Role = 'operator') =>
 const listed = async (query: Record<string, string> = {}) => (await get(query)).json<Page>();
 const typesOf = (page: Page) => page.items.map((r) => r.recordType);
 const exportWith = (body: Record<string, unknown> = {}, role: Role = 'commander') =>
-  svc.http.inject({ method: 'POST', url: '/v1/ops/audit-records/exports', headers: identity.ops(role), payload: { ...PERIOD, reason: '공정거래위원회 제출', ...body } });
+  svc.http.inject({ method: 'POST', url: '/v1/ops/audit-record-exports', headers: identity.ops(role), payload: { ...PERIOD, reason: '공정거래위원회 제출', ...body } });
 
 beforeAll(async () => {
   svc = await createService({

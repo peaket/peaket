@@ -178,7 +178,7 @@ describe('V-T32 ⑪ 탈퇴 회원 예매자 정보의 분리 보관', () => {
     const authority = new DrizzleAuthorityOrders(app);
     const scope = { item: 'BUYER_INFO' as const, accountIds: [gone] };
     expect(await authority.countOrders(scope, { statementTimeoutMs: 5_000 })).toBe(1);
-    expect(await authority.ordersAfter(scope, undefined, 10, { statementTimeoutMs: 5_000 })).toMatchObject([{ id: mine, buyerName: '홍길동', buyerPhone: '+821000000000' }]);
+    expect(await authority.ordersAfter(scope, undefined, 10, { statementTimeoutMs: 5_000 })).toMatchObject([{ id: mine, buyerName: '홍길동', buyerPhone: '+821000000000', retained: true }]);
     // 같은 연결을 다음 질의가 써도 역할은 돌아와 있다
     await expect(app.pool.query('select buyer_name from retention.order_buyer')).rejects.toThrow(/permission denied/);
   });

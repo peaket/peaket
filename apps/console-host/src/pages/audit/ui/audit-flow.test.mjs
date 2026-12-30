@@ -454,14 +454,14 @@ test('SCR-031 ⑤-4 한 사람을 누르면 그 사람의 기록만 다시 묻�
 });
 
 test('SCR-031 ④-4 총괄 책임자는 사유를 적어 고른 조건으로 내보내고 파일을 받는다', async (t) => {
-  const s = await openLedger(t, 'commander', { [`POST ${LEDGER}/exports`]: done(201, { version: 1, exportId: CP, exportedAt: ago(0), from: ago(HOUR), to: ago(0), records: [{ seq: 41, recordJson: '{}', prevHash: '', recordSha256: 'ab' }] }) });
+  const s = await openLedger(t, 'commander', { 'POST /v1/ops/audit-record-exports': done(201, { version: 1, exportId: CP, exportedAt: ago(0), from: ago(HOUR), to: ago(0), records: [{ seq: 41, recordJson: '{}', prevHash: '', recordSha256: 'ab' }] }) });
   await s.change(field(s, '종류'), 'APPROVAL');
   await s.click(s.button('이 조건으로 내보내기'));
   assert.ok(isOff(inDialog(s, '원장 내보내기')), '사유가 비면 낼 수 없다');
   await s.change(s.all((n) => n.id === 'ledger-export-reason')[0], ' 감독기관 제출 ');
   await s.click(inDialog(s, '원장 내보내기'));
   await s.until(() => s.text().includes('감사 기록 1건을 내보냈습니다'), '내보내기');
-  assert.deepEqual(JSON.parse(lastCall(s, 'POST', `${LEDGER}/exports`).body), { from: '2026-12-20T15:00:00.000Z', to: '2026-12-27T15:00:00.000Z', category: 'APPROVAL', reason: '감독기관 제출' });
+  assert.deepEqual(JSON.parse(lastCall(s, 'POST', '/v1/ops/audit-record-exports').body), { from: '2026-12-20T15:00:00.000Z', to: '2026-12-27T15:00:00.000Z', category: 'APPROVAL', reason: '감독기관 제출' });
   assert.deepEqual(s.downloads.map((d) => d.name), ['peaket-audit-records-2026-12-21-2026-12-27.json']);
 });
 
@@ -476,4 +476,52 @@ test('SCR-031 ①-7 운영자는 목록을 보고, 내보내기는 까닭만 보
   assert.equal(rows(s).length, 2);
   assert.equal(s.buttons('이 조건으로 내보내기').length, 0);
   assert.ok(s.text().includes('감사 원장은 총괄 책임자만 내보낼 수 있습니다'));
+});
+
+const ORDER = '00000000-0000-4000-8000-00000000aaaa';
+const TRAIL = {
+  order: { orderId: ORDER, bookingNo: '2026122700001', accountId: 'fan-1', eventId: 'event-1', status: 'CONFIRMED', amount: 150_000, createdAt: ago(8 * SECOND), failureReason: null, seats: [{ seatId: 'seat-000001', seatLabel: 'A구역 3열 16번', tierName: 'R석', unitPrice: 150_000, ticketId: null }] },
+  statusChanges: [
+    { seq: 1, fromStatus: null, toStatus: 'CREATED', cause: 'T1', actorKind: 'FAN', actorId: 'fan-1', occurredAt: ago(8 * SECOND) },
+    { seq: 2, fromStatus: 'APPROVED', toStatus: 'CONFIRMED', cause: 'T18', actorKind: 'SYSTEM', actorId: null, occurredAt: ago(5 * SECOND) },
+  ],
+  paymentAttempts: [{ pg: 'TOSS', status: 'ACCEPTED', createdAt: ago(7 * SECOND), acceptedAt: ago(6 * SECOND) }],
+  cancellations: [],
+  seatUses: [
+    { seatId: 'seat-000001', seatLabel: 'A구역 3열 16번', kind: 'HOLD', status: 'EXPIRED', accountId: 'rival-9', orderId: null, occurredAt: ago(60 * SECOND), expiresAt: ago(30 * SECOND) },
+    { seatId: 'seat-000001', seatLabel: 'A구역 3열 16번', kind: 'HOLD', status: 'RELEASED', accountId: 'fan-1', orderId: null, occurredAt: ago(20 * SECOND), expiresAt: ago(0) },
+  ],
+};
+async function openOrderTab(t, routes) {
+  const s = await openAudit(t, auditServer('viewer', routes));
+  await s.click(s.button('주문 이력'));
+  return s;
+}
+const findOrder = async (s, typed) => {
+  await s.change(field(s, '예매번호나 주문 ID'), typed);
+  await s.click(s.button('이력 찾기'));
+};
+
+test('SCR-031 ③-7 예매번호를 붙여 넣으면 먼저 잡았던 다른 사람부터 예매 확정까지 시각 차례로 보인다', async (t) => {
+  const s = await openOrderTab(t, { 'GET /v1/ops/order-trails/2026122700001': ok(TRAIL) });
+  await findOrder(s, ' 20261227-00001 ');
+  await s.until(() => rows(s).length > 0, '주문 이력');
+  const lines = rows(s).map(textOf);
+  assert.equal(lines.length, 5);
+  assert.ok(lines[0].includes('A구역 3열 16번 좌석을 잡음') && lines[0].includes('시간이 지나 풀림') && lines[0].includes('다른 사람'));
+  assert.ok(lines[1].includes('놓음') && lines[1].includes('예매한 사람'));
+  assert.ok(lines[2].includes('주문을 만듦'));
+  assert.ok(lines[3].includes('토스페이먼츠') && lines[3].includes('결제를 접수함'));
+  assert.ok(lines[4].includes('주문 상태: 예매 확정') && lines[4].includes('시스템'));
+});
+
+test('SCR-031 ③-8 번호 모양이 아니면 묻지 않고 알리며, 없는 주문과 읽지 못한 것을 다르게 말한다', async (t) => {
+  const s = await openOrderTab(t, { 'GET /v1/ops/order-trails/2026122799999': status(503, 'order-trail-unavailable') });
+  await findOrder(s, '12345');
+  assert.ok(s.alerts().includes('예매번호는 숫자 13자리입니다'));
+  assert.equal(s.server.calls.filter((c) => c.path.startsWith('/v1/ops/order-trails')).length, 0);
+  await findOrder(s, '2026122700002');
+  await s.until(() => s.text().includes('그 번호의 주문이 없습니다'), '없는 주문');
+  await findOrder(s, '2026122799999');
+  await s.until(() => s.alerts().includes('주문 이력을 읽지 못했습니다'), '읽지 못함');
 });

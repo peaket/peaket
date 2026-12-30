@@ -28,12 +28,14 @@ import { ChainBanner } from './connected/ChainBanner';
 import { DownloadRecordsPanel } from './connected/DownloadRecordsPanel';
 import { ExportBundleDialog } from './connected/ExportBundleDialog';
 import { LedgerPanel } from './connected/LedgerPanel';
+import { OrderTrailPanel } from './connected/OrderTrailPanel';
 import { ReplayNotice } from './connected/ReplayNotice';
 import { ReplayPlayer } from './connected/ReplayPlayer';
 
 const TABS = [
   { key: 'log', label: '감사 로그' },
   { key: 'ledger', label: '모든 기록' },
+  { key: 'order', label: '주문 이력' },
   { key: 'downloads', label: '명단 다운로드 기록' },
 ] as const;
 
@@ -48,6 +50,7 @@ export function ConnectedPage() {
   /** 모든 기록의 거르기. 탭을 다녀와도 남는다 */
   const [ledgerFilter, setLedgerFilter] = useState(() => initialLedgerFilter(Date.now()));
   const canReadAlerts = session === null ? null : canDetail || signedRole === 'viewer';
+  const [orderRef, setOrderRef] = useState<string | null>(null);
   const eventId = useSelectedEvent('audit');
   /** 고른 회차의 기록만 볼지. 전체에 건 명령(자동화 정지 등)은 회차가 없어 모두 보기에서만 나온다 */
   const [isEventOnly, setEventOnly] = useState(true);
@@ -161,6 +164,7 @@ export function ConnectedPage() {
           isPhone={layout === 'phone'}
         />
       ) : null}
+      {tab === 'order' ? <OrderTrailPanel orderRef={orderRef} onOrderRef={setOrderRef} /> : null}
       {tab === 'downloads' ? (
         <DownloadRecordsPanel canRead={canReadDownloads} eventId={eventId} isEventOnly={isEventOnly} onEventOnly={setEventOnly} isPhone={layout === 'phone'} />
       ) : null}

@@ -212,6 +212,9 @@ import {
   DrizzleRetentionHolds,
   RETENTION_TARGET_KINDS,
   retentionHoldServiceDefinition,
+  DrizzleOrderTrail,
+  orderTrailHandlers,
+  orderTrailPackage,
   ticketStatsHandlers,
   ticketStatsPackage,
   ProcessAccountWithdrawal,
@@ -1313,6 +1316,11 @@ export async function start(o: StartOptions): Promise<StartedService> {
       definition: retentionHoldServiceDefinition(),
       handlers: retentionHoldHandlers(RETENTION_TARGET_KINDS, new DrizzleRetentionHolds(database, systemClock), (method, err) => service.logger.error({ err: errorSummary(err), method }, 'RetentionHoldService 처리 실패')),
     });
+    // 관제가 주문 하나가 겪은 일을 다시 본다(ops-svc만, SCR-031 ③, ADR-0679)
+    grpcServices.push({
+      definition: orderTrailPackage().OrderTrailService.service,
+      handlers: orderTrailHandlers({ reader: new DrizzleOrderTrail(database), labels: new LayoutOrderSeatLabels(soldSeatMap) }, (method, err) => service.logger.error({ err: errorSummary(err), method }, 'OrderTrailService 처리 실패')),
+    });
     const quotaSales = new DrizzleSeatSales(database);
     const checkPurchaseQuota = new CheckPurchaseQuota({
       config: (eventId) => seatMap.config(eventId),
@@ -1344,7 +1352,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       profile: service.config.grpcLbProfile,
       metrics: service.metrics,
       services: grpcServices,
-      internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.purchase.v1.EventRefundService', 'peaket.purchase.v1.FraudCancellationService', 'peaket.purchase.v1.WithdrawalParticipantService', 'peaket.purchase.v1.AccountMergeCheckService', 'peaket.purchase.v1.TicketStatsService', 'peaket.purchase.v1.RetentionHoldService'] },
+      internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.purchase.v1.EventRefundService', 'peaket.purchase.v1.FraudCancellationService', 'peaket.purchase.v1.WithdrawalParticipantService', 'peaket.purchase.v1.AccountMergeCheckService', 'peaket.purchase.v1.TicketStatsService', 'peaket.purchase.v1.RetentionHoldService', 'peaket.purchase.v1.OrderTrailService'] },
     });
     service.logger.info({ port: refundGrpc.port }, 'purchase-svc gRPC 포트를 열었다');
   } else if (grpcServices.length > 0) {

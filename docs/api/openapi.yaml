@@ -121,6 +121,9 @@ x-peaket-problem-types:
     command-dispatch-failed: { status: 502, title: "명령을 대상에 보내지 못했습니다. 다시 시도해 주세요" }
     checkpoint-empty: { status: 409, title: "묶을 감사 기록이 없습니다" }
     audit-chain-broken: { status: 409, title: "감사 체인 구간이 비었습니다" }
+    audit-export-unavailable: { status: 503, title: "접속기록을 남기지 못해 내보내지 않았습니다" }
+    order-trail-unavailable: { status: 503, title: "주문 이력을 지금 읽지 못했습니다" }
+    too-many-audit-records: { status: 422, title: "한 번에 내보낼 수 있는 수를 넘었습니다" }
     checkpoint-not-ready: { status: 409, title: "아직 서명하지 않았거나 옛 체크포인트입니다" }
     seller-change-category-invalid: { status: 422, title: "반려에는 사유 범주를 하나 고르고, 승인에는 고르지 않습니다" }
     seller-change-decided: { status: 409, title: "이미 결정된 판매자 정보 변경 요청입니다" }
@@ -3076,6 +3079,86 @@ components:
               recordJson: { type: [string, 'null'], description: "해시를 계산한 정규화 원문. 원문을 함께 적기 전의 옛 기록이면 null" }
               prevHash: { type: string }
               recordSha256: { type: string }
+    OpsOrderTrail:
+      type: object
+      description: "주문 하나가 겪은 일. 목록은 모두 오래된 것부터다"
+      required: [order, statusChanges, paymentAttempts, cancellations, seatUses]
+      properties:
+        order:
+          type: object
+          required: [orderId, bookingNo, accountId, eventId, status, amount, createdAt, failureReason, seats]
+          properties:
+            orderId: { type: string, format: uuid }
+            bookingNo: { type: [string, 'null'], description: "번호를 만들기 전의 옛 주문이면 null" }
+            accountId: { type: string, format: uuid }
+            eventId: { type: string, format: uuid }
+            status: { type: string, description: "주문 상태(docs/planning/03 §2.4)" }
+            amount: { type: integer, minimum: 0 }
+            createdAt: { type: string, format: date-time }
+            failureReason: { type: [string, 'null'], description: "실패한 주문의 까닭" }
+            seats:
+              type: array
+              items:
+                type: object
+                required: [seatId, seatLabel, tierName, unitPrice, ticketId]
+                properties:
+                  seatId: { type: string, format: uuid }
+                  seatLabel: { type: [string, 'null'], description: "좌석표의 이름. 좌석표를 읽지 못했으면 null" }
+                  tierName: { type: [string, 'null'] }
+                  unitPrice: { type: integer, minimum: 0 }
+                  ticketId: { type: [string, 'null'], format: uuid, description: "발권 전이면 null" }
+        statusChanges:
+          type: array
+          items:
+            type: object
+            required: [seq, fromStatus, toStatus, cause, actorKind, actorId, occurredAt]
+            properties:
+              seq: { type: integer, minimum: 1 }
+              fromStatus: { type: [string, 'null'], description: "첫 줄은 null" }
+              toStatus: { type: string }
+              cause: { type: string, description: "전이 번호(docs/planning/03 §2.4의 T1~T26)" }
+              actorKind: { type: string, enum: [FAN, ADMIN, SYSTEM], description: "FAN 예매한 사람, ADMIN 관리 계정, SYSTEM 자동" }
+              actorId: { type: [string, 'null'], format: uuid }
+              occurredAt: { type: string, format: date-time }
+        paymentAttempts:
+          type: array
+          items:
+            type: object
+            required: [pg, status, createdAt, acceptedAt]
+            properties:
+              pg: { type: string }
+              status: { type: string }
+              createdAt: { type: string, format: date-time }
+              acceptedAt: { type: [string, 'null'], format: date-time, description: "결제를 접수한 시각. 접수하지 않았으면 null" }
+        cancellations:
+          type: array
+          items:
+            type: object
+            required: [ticketId, status, reason, deductionAmount, refundAmount, requestedAt, statusChangedAt]
+            properties:
+              ticketId: { type: string, format: uuid }
+              status: { type: string }
+              reason: { type: string }
+              deductionAmount: { type: integer, minimum: 0 }
+              refundAmount: { type: integer, minimum: 0 }
+              requestedAt: { type: string, format: date-time }
+              statusChangedAt: { type: string, format: date-time }
+        seatUses:
+          type: array
+          maxItems: 200
+          description: "이 주문의 좌석을 누가 언제 잡고 샀는지. 다른 주문의 것도 든다"
+          items:
+            type: object
+            required: [seatId, seatLabel, kind, status, accountId, orderId, occurredAt, expiresAt]
+            properties:
+              seatId: { type: string, format: uuid }
+              seatLabel: { type: [string, 'null'] }
+              kind: { type: string, enum: [HOLD, SALE], description: "HOLD 좌석을 잡음, SALE 판매 자리를 차지함" }
+              status: { type: string }
+              accountId: { type: [string, 'null'], format: uuid, description: "매표소 판매면 null" }
+              orderId: { type: [string, 'null'], format: uuid, description: "SALE의 주문. HOLD는 null" }
+              occurredAt: { type: string, format: date-time }
+              expiresAt: { type: [string, 'null'], format: date-time, description: "HOLD가 끝나는 시각" }
     OpsDownloadRecordPage:
       type: object
       description: "개인정보가 든 자료를 내려받은 기록 한 쪽(관리 계정 접속기록 admin_data_access의 DOWNLOAD). 접속지 IP는 싣지 않는다"
@@ -8883,6 +8966,28 @@ paths:
         '400': { $ref: '#/components/responses/Problem', description: "기간이 거꾸로거나 31일을 넘음(invalid-period)" }
         '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
         '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+  /v1/ops/order-trails/{orderRef}:
+    get:
+      operationId: getOpsOrderTrail
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander, cs_agent, cs_lead]
+      summary: "주문 하나가 겪은 일(상태 변화·결제 시도·취소·좌석을 잡고 산 기록)"
+      description: "SCR-031 ③, FR-031, control-tower §7, ADR-0679. 예매번호(13자리)나 주문 ID로 찾는다. 원천은 purchase-svc다. 이름·연락처·결제 참조·계좌는 싣지 않고 계정은 ID만 준다. 좌석 기록에는 같은 좌석을 잡거나 산 다른 주문도 든다(200줄 [가정]). Cache-Control: no-store"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: orderRef, in: path, required: true, schema: { type: string, pattern: '^(\d{13}|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$' }, description: "예매번호나 주문 ID" }
+      responses:
+        '200':
+          description: "주문 이력"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpsOrderTrail' }
+        '400': { $ref: '#/components/responses/Problem', description: "예매번호도 주문 ID도 아님" }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 그런 주문이 없음" }
+        '503': { $ref: '#/components/responses/Problem', description: "order-trail-unavailable: 지금 읽지 못함" }
   /v1/ops/download-records:
     get:
       operationId: listOpsDownloadRecords
@@ -8931,7 +9036,7 @@ paths:
         '400': { $ref: '#/components/responses/Problem', description: "기간이 거꾸로거나 31일을 넘음(invalid-period), 커서·limit·ID 형식 오류" }
         '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
         '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
-  /v1/ops/audit-records/exports:
+  /v1/ops/audit-record-exports:
     post:
       operationId: createOpsAuditRecordExport
       tags: [ops]

@@ -738,6 +738,7 @@ export * from './opsNotificationDelivery.zod.js';
 export * from './opsNotificationTemplate.zod.js';
 export * from './opsNotificationTemplateDetail.zod.js';
 export * from './opsNotificationTemplateEvent.zod.js';
+export * from './opsOrderTrail.zod.js';
 export * from './opsPayout.zod.js';
 export * from './opsPayoutAccountSummary.zod.js';
 export * from './opsPayoutBatchDetail.zod.js';

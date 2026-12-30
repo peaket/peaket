@@ -398,6 +398,9 @@ spec:
             value: /v1/ops/audit-records
         - path:
             type: PathPrefix
+            value: /v1/ops/audit-record-exports
+        - path:
+            type: PathPrefix
             value: /v1/ops/bot-review-samples
         - path:
             type: PathPrefix
@@ -461,6 +464,9 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/ops/notification-templates
+        - path:
+            type: PathPrefix
+            value: /v1/ops/order-trails
         - path:
             type: PathPrefix
             value: /v1/ops/partner-notices

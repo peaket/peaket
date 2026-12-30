@@ -67,6 +67,8 @@ export interface OrderRecord extends OrderKey {
   readonly amount: number;
   readonly buyerName: string | null;
   readonly buyerPhone: string | null;
+  /** 탈퇴한 회원의 정보를 옮겨 둔 보존 표에서 읽었는가(예매자 칸만) */
+  readonly retained: boolean;
 }
 
 /** 저장소 호출 한 번의 선택지. statementTimeoutMs는 그 호출의 DB 문장 시간 상한이다 */

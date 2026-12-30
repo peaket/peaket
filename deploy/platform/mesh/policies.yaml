@@ -1180,6 +1180,14 @@ spec:
       to:
         - operation:
             paths:
+              - /peaket.purchase.v1.OrderTrailService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
               - /peaket.purchase.v1.PriorityPurchaseService/*
     - from:
         - source:

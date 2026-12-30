@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 aedac0df188c21f73e30968d90587657119bbdb9de0251da850c79e618329fed
+# openapi info.version 1.0.0-draft · 계약 sha256 697196af94d74afef5987d59f3f1b1bfe7c2231c1a63ea42746373bfd644cdb2
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -43,6 +43,10 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/audit-checkpoints(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/ops/audit-record-exports(/.*)?
           method: TRACE
         - path:
             type: RegularExpression
@@ -262,15 +266,11 @@ spec:
           method: TRACE
         - path:
             type: RegularExpression
+            value: /v1/ops/order-trails(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
             value: /v1/ops/partner-notices(/.*)?
-          method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/ops/payment-tools(/.*)?
-          method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/ops/payout-batches(/.*)?
           method: TRACE
       filters:
         - type: RequestHeaderModifier
@@ -284,6 +284,14 @@ spec:
             kind: HTTPRouteFilter
             name: peaket-trace-not-allowed
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/payment-tools(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/ops/payout-batches(/.*)?
+          method: TRACE
         - path:
             type: RegularExpression
             value: /v1/ops/pg-circuits(/.*)?
@@ -1353,19 +1361,19 @@ spec:
           method: OPTIONS
         - path:
             type: Exact
+            value: /v1/ops/audit-record-exports
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/audit-record-exports
+          method: OPTIONS
+        - path:
+            type: Exact
             value: /v1/ops/audit-records
           method: GET
         - path:
             type: Exact
             value: /v1/ops/audit-records
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/audit-records/exports
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/audit-records/exports
           method: OPTIONS
         - path:
             type: RegularExpression
@@ -2372,6 +2380,14 @@ spec:
             value: /v1/ops/notification-templates/[^/]+/submissions
           method: OPTIONS
         - path:
+            type: RegularExpression
+            value: /v1/ops/order-trails/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/order-trails/[^/]+
+          method: OPTIONS
+        - path:
             type: Exact
             value: /v1/ops/partner-notices
           method: GET
@@ -2562,14 +2578,6 @@ spec:
         - path:
             type: Exact
             value: /v1/ops/settlements
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/settlements/[^/]+/adjustments
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/settlements/[^/]+/adjustments
           method: OPTIONS
       filters:
         - type: RequestHeaderModifier
@@ -2593,6 +2601,14 @@ spec:
           namespace: core
           port: 8080
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/settlements/[^/]+/adjustments
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/settlements/[^/]+/adjustments
+          method: OPTIONS
         - path:
             type: RegularExpression
             value: /v1/ops/settlements/[^/]+/approval-brief

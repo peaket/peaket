@@ -7976,6 +7976,84 @@ export const ListOpsAlertRecordsResponse = zod.object({
 }).describe('지난 경보(GET /v1/ops/alert-records). 시작한 때의 오래된 것부터')
 
 /**
+ * SCR-031 ③, FR-031, control-tower §7, ADR-0679. 예매번호(13자리)나 주문 ID로 찾는다. 원천은 purchase-svc다. 이름·연락처·결제 참조·계좌는 싣지 않고 계정은 ID만 준다. 좌석 기록에는 같은 좌석을 잡거나 산 다른 주문도 든다(200줄 [가정]). Cache-Control: no-store
+ * @summary 주문 하나가 겪은 일(상태 변화·결제 시도·취소·좌석을 잡고 산 기록)
+ */
+export const getOpsOrderTrailPathOrderRefRegExp = new RegExp('^(\\d{13}|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$');
+
+
+export const GetOpsOrderTrailParams = zod.object({
+  "orderRef": zod.string().regex(getOpsOrderTrailPathOrderRefRegExp).describe('예매번호나 주문 ID')
+})
+
+export const getOpsOrderTrailResponseOrderAmountMin = 0;
+
+export const getOpsOrderTrailResponseOrderSeatsItemUnitPriceMin = 0;
+
+
+export const getOpsOrderTrailResponseCancellationsItemDeductionAmountMin = 0;
+
+export const getOpsOrderTrailResponseCancellationsItemRefundAmountMin = 0;
+
+export const getOpsOrderTrailResponseSeatUsesMax = 200;
+
+
+
+export const GetOpsOrderTrailResponse = zod.object({
+  "order": zod.object({
+  "orderId": zod.uuid(),
+  "bookingNo": zod.string().nullable().describe('번호를 만들기 전의 옛 주문이면 null'),
+  "accountId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "status": zod.string().describe('주문 상태(docs/planning/03 §2.4)'),
+  "amount": zod.int().min(getOpsOrderTrailResponseOrderAmountMin),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "failureReason": zod.string().nullable().describe('실패한 주문의 까닭'),
+  "seats": zod.array(zod.object({
+  "seatId": zod.uuid(),
+  "seatLabel": zod.string().nullable().describe('좌석표의 이름. 좌석표를 읽지 못했으면 null'),
+  "tierName": zod.string().nullable(),
+  "unitPrice": zod.int().min(getOpsOrderTrailResponseOrderSeatsItemUnitPriceMin),
+  "ticketId": zod.uuid().nullable().describe('발권 전이면 null')
+}))
+}),
+  "statusChanges": zod.array(zod.object({
+  "seq": zod.int().min(1),
+  "fromStatus": zod.string().nullable().describe('첫 줄은 null'),
+  "toStatus": zod.string(),
+  "cause": zod.string().describe('전이 번호(docs/planning/03 §2.4의 T1~T26)'),
+  "actorKind": zod.enum(['FAN', 'ADMIN', 'SYSTEM']).describe('FAN 예매한 사람, ADMIN 관리 계정, SYSTEM 자동'),
+  "actorId": zod.uuid().nullable(),
+  "occurredAt": zod.iso.datetime({"offset":true})
+})),
+  "paymentAttempts": zod.array(zod.object({
+  "pg": zod.string(),
+  "status": zod.string(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "acceptedAt": zod.iso.datetime({"offset":true}).nullable().describe('결제를 접수한 시각. 접수하지 않았으면 null')
+})),
+  "cancellations": zod.array(zod.object({
+  "ticketId": zod.uuid(),
+  "status": zod.string(),
+  "reason": zod.string(),
+  "deductionAmount": zod.int().min(getOpsOrderTrailResponseCancellationsItemDeductionAmountMin),
+  "refundAmount": zod.int().min(getOpsOrderTrailResponseCancellationsItemRefundAmountMin),
+  "requestedAt": zod.iso.datetime({"offset":true}),
+  "statusChangedAt": zod.iso.datetime({"offset":true})
+})),
+  "seatUses": zod.array(zod.object({
+  "seatId": zod.uuid(),
+  "seatLabel": zod.string().nullable(),
+  "kind": zod.enum(['HOLD', 'SALE']).describe('HOLD 좌석을 잡음, SALE 판매 자리를 차지함'),
+  "status": zod.string(),
+  "accountId": zod.uuid().nullable().describe('매표소 판매면 null'),
+  "orderId": zod.uuid().nullable().describe('SALE의 주문. HOLD는 null'),
+  "occurredAt": zod.iso.datetime({"offset":true}),
+  "expiresAt": zod.iso.datetime({"offset":true}).nullable().describe('HOLD가 끝나는 시각')
+})).max(getOpsOrderTrailResponseSeatUsesMax).describe('이 주문의 좌석을 누가 언제 잡고 샀는지. 다른 주문의 것도 든다')
+}).describe('주문 하나가 겪은 일. 목록은 모두 오래된 것부터다')
+
+/**
  * SCR-031 '명단 다운로드 기록', FR-064, control-tower §7. 파트너와 관리 계정이 명단 같은 개인정보 자료를 언제 왜 몇 명분 내려받았는지 본다. 사유에 개인정보가 섞일 수 있어 operator·commander만 읽는다. Cache-Control: no-store
  * @summary 개인정보 자료 내려받기 기록(최신순)
  */

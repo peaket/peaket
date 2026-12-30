@@ -91,6 +91,7 @@ import {
   type InvestigationsModuleDeps,
 } from './modules/investigations/index.js';
 import { ResearchExportsModule, type ResearchExportsModuleDeps } from './modules/research-exports/index.js';
+import { OrderTrailsModule, UnavailableOrderTrails, type OrderTrails } from './modules/order-trails/index.js';
 import { DrizzleRetentionHoldStore, MemoryRetentionHoldStore, RetentionHoldsModule, RoutedRetentionTargets, UnavailableRetentionTargets, type RetentionTargets } from './modules/retention-holds/index.js';
 import { DrizzleStatisticsLogStore, MemoryStatisticsLogStore, StatisticsLogModule, type StatisticsLogStore } from './modules/statistics-log/index.js';
 import { AccessReviewModule, DrizzleAccessReviewStore, MemoryAccessReviewStore, type AccessFindingEvidenceStore } from './modules/access-review/index.js';
@@ -271,6 +272,8 @@ interface CommonWiring {
   readonly realtimeTable?: RealtimeTableModuleDeps;
   /** 보전 표시를 보낼 서비스(ADR-0586). 없으면 걸기·풀기가 503이다 */
   readonly retentionTargets?: RetentionTargets;
+  /** 주문 하나가 겪은 일을 읽는 곳(purchase-svc). 없으면 503이다 */
+  readonly orderTrails?: OrderTrails;
   /** F-04-12 부정 예매 조사 모듈. identity·audit은 AppModule이 채운다 */
   readonly investigations?: Omit<InvestigationsModuleDeps, 'identity' | 'audit'>;
   /** F-04-19 연구 내보내기 모듈. identity는 AppModule이 채운다. 없으면 그 경로를 열지 않는다(404) */
@@ -748,6 +751,7 @@ function databaseImports(input: DatabaseWiring): NonNullable<DynamicModule['impo
     ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
     ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
     fanLookupModule(o, dataAccess),
+    OrderTrailsModule.register(o.orderTrails ?? new UnavailableOrderTrails()),
     RetentionHoldsModule.register({
       store: new DrizzleRetentionHoldStore(o.database),
       targets: new RoutedRetentionTargets(new DrizzleLegalRecordTargets(o.database, now), o.retentionTargets ?? new UnavailableRetentionTargets()),
@@ -858,6 +862,7 @@ function memoryImports(input: CommonWiring): NonNullable<DynamicModule['imports'
     ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
     ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
     fanLookupModule(o, dataAccess),
+    OrderTrailsModule.register(o.orderTrails ?? new UnavailableOrderTrails()),
     RetentionHoldsModule.register({ store: new MemoryRetentionHoldStore(chain), targets: o.retentionTargets ?? new UnavailableRetentionTargets(), access: dataAccess, alerts: new RecordOpsAlert(memoryAlerts, now), reauth: sharedReauthOf(o) ?? new UnavailableApprovalVerifier() }),
     partnerReportsModule(o),
     ...reportsAndDecisionsModules(o, new MemoryDecisionStore(chain)),

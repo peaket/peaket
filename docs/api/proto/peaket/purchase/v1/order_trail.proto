@@ -1,0 +1,98 @@
+// 주문 하나가 겪은 일을 시간 차례로 다시 보는 조회(docs/features/control-tower.md §7 '주문 이벤트 이력 역추적', SCR-031 ③, ADR-0679).
+// 부르는 쪽은 ops-svc만이다. 읽기만 하고, 이름·연락처·결제 참조·계좌는 싣지 않는다(계정은 ID만).
+syntax = "proto3";
+
+package peaket.purchase.v1;
+
+service OrderTrailService {
+  // 예매번호(13자리)나 주문 ID(UUID)로 찾는다. 없는 주문도 오류가 아니라 order를 비워 답한다
+  rpc GetOrderTrail(GetOrderTrailRequest) returns (GetOrderTrailResponse);
+}
+
+message GetOrderTrailRequest {
+  string ref = 1;
+}
+
+message GetOrderTrailResponse {
+  TrailOrder order = 1;
+  // 상태가 바뀐 차례(seq 순)
+  repeated TrailStatusChange status_changes = 2;
+  // 결제 시도(만든 순)
+  repeated TrailPaymentAttempt payment_attempts = 3;
+  // 표 취소·환급(요청한 순)
+  repeated TrailCancellation cancellations = 4;
+  // 이 주문의 좌석을 누가 언제 잡고 샀는지(시각 순, 다른 주문의 것도 든다). 200줄 [가정]까지이고 넘으면 오래된 것을 뺀다
+  repeated TrailSeatUse seat_uses = 5;
+}
+
+message TrailOrder {
+  string order_id = 1;
+  // 번호를 만들기 전의 옛 주문이면 빈다
+  string booking_no = 2;
+  string account_id = 3;
+  string event_id = 4;
+  string status = 5;
+  int64 amount = 6;
+  int64 created_at_ms = 7;
+  // 실패한 주문의 까닭. 없으면 빈다
+  string failure_reason = 8;
+  repeated TrailSeat seats = 9;
+}
+
+message TrailSeat {
+  string seat_id = 1;
+  string section_id = 2;
+  string tier_id = 3;
+  int64 unit_price = 4;
+  // 발권 전이면 빈다
+  string ticket_id = 5;
+  // 좌석표에 적힌 이름(예 'A구역 3열 16번'). 좌석표를 읽지 못했으면 빈다
+  string label = 6;
+  string tier_name = 7;
+}
+
+message TrailStatusChange {
+  int32 seq = 1;
+  // 첫 줄은 빈다
+  string from_status = 2;
+  string to_status = 3;
+  // 전이 번호(docs/planning/03 §2.4의 T1~T26)
+  string cause = 4;
+  // FAN(예매한 사람), ADMIN(관리 계정), SYSTEM
+  string actor_kind = 5;
+  // SYSTEM이면 빈다
+  string actor_id = 6;
+  int64 occurred_at_ms = 7;
+}
+
+message TrailPaymentAttempt {
+  string pg = 1;
+  string status = 2;
+  int64 created_at_ms = 3;
+  // 결제를 접수하지 않았으면 0
+  int64 accepted_at_ms = 4;
+}
+
+message TrailCancellation {
+  string ticket_id = 1;
+  string status = 2;
+  string reason = 3;
+  int64 deduction_amount = 4;
+  int64 refund_amount = 5;
+  int64 requested_at_ms = 6;
+  int64 status_changed_at_ms = 7;
+}
+
+message TrailSeatUse {
+  string seat_id = 1;
+  // HOLD(좌석을 잡음), SALE(판매 자리를 차지함)
+  string kind = 2;
+  string status = 3;
+  // 그 좌석을 잡거나 산 계정. 매표소 판매면 빈다
+  string account_id = 4;
+  // SALE만: 그 주문. HOLD는 빈다
+  string order_id = 5;
+  int64 at_ms = 6;
+  // HOLD만: 잡아 두기가 끝나는 시각. SALE은 0
+  int64 expires_at_ms = 7;
+}

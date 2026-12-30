@@ -35,6 +35,7 @@ export class MemoryAuthorityOrders implements AuthorityOrderStore {
       createdAtUs: o.createdAt.getTime() * 1000,
       buyerName: o.buyerName,
       buyerPhone: o.buyerPhone,
+      retained: false,
     }));
   }
 

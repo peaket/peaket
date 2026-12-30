@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { orderStatusLabel, queueStatusLabel, ticketStatusLabel, transferabilityLabel, transferStatusLabel } from './labels.ts';
+import { orderStatusLabel } from '../../../entities/order/labels.ts';
+import { queueStatusLabel, ticketStatusLabel, transferabilityLabel, transferStatusLabel } from './labels.ts';
 
 const server = (rel) => readFileSync(new URL(`../../../../../../services/${rel}`, import.meta.url), 'utf8');
 /** `이름 = [ … ]`나 `이름 = 'A' | 'B'`에서 대문자 코드만 꺼낸다 */

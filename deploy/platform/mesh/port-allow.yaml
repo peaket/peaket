@@ -328,6 +328,8 @@ workloads:
           peaket.purchase.v1.BookingRestrictionService: [ops-svc]
           peaket.purchase.v1.EventRefundService: [ops-svc]
           peaket.purchase.v1.FraudCancellationService: [ops-svc]
+          # 주문 하나가 겪은 일 찾기(SCR-031 ③, ADR-0679)
+          peaket.purchase.v1.OrderTrailService: [ops-svc]
           peaket.purchase.v1.PriorityPurchaseService: [ops-svc]
           # 입장 확정 전 1인 구매 한도 확인(ADR-0498, quota.proto 머리 주석 '부르는 쪽: queue-svc만', 호출 queue-svc GrpcPurchaseQuotas)
           peaket.purchase.v1.PurchaseQuotaService: [queue-svc]

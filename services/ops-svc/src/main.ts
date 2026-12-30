@@ -39,6 +39,7 @@ import { GrpcTicketScannerDevices } from './modules/scanner-devices/index.js';
 import { complianceExtractionFromEnv, ComplianceDocuments, complianceScannerFromEnv, evidenceCaptureScannerFromEnv, DataRequests, DrizzleComplianceRecords, HttpCoreCompliance, PromDataRequestSignals, PromIncidentSignals } from './modules/compliance/index.js';
 import { ComplianceDocumentScanJob } from './jobs/compliance-document-scan.js';
 import { RetentionHoldSyncJob } from './jobs/retention-hold-sync.js';
+import { GrpcOrderTrails } from './modules/order-trails/index.js';
 import { GrpcRetentionTargets, RetentionHolds } from './modules/retention-holds/index.js';
 import { DataRequestExtractRetryJob } from './jobs/data-request-extract-retry.js';
 import { DrizzleExpiryLedger, HttpPayoutPaymentClient, JwksApprovalVerifier, PromPayoutExpirySignals } from './modules/payouts/index.js';
@@ -438,6 +439,7 @@ const research = researchSilver
 const commandSignals = new PromCommandSignals();
 // 보전 표시를 가진 세 서비스(ADR-0586). 주소가 없는 쪽의 걸기·풀기는 503이다
 const retentionTargets = new GrpcRetentionTargets({ ...(purchaseGrpcAddr ? { purchaseAddress: purchaseGrpcAddr } : {}), ...(coreGrpcUrl ? { coreAddress: coreGrpcUrl } : {}), ...(ticketGrpcUrl ? { ticketAddress: ticketGrpcUrl } : {}), ...(internalGrpcToken ? { token: internalGrpcToken } : {}) });
+const orderTrails = purchaseGrpcAddr ? new GrpcOrderTrails({ address: purchaseGrpcAddr, ...(internalGrpcToken ? { token: internalGrpcToken } : {}) }) : undefined;
 const auditSignals = new AuditSignals();
 const notificationTemplateSignals = new PromNotificationTemplateSignals();
 // 수사기관 자료 추출(F-03-8-ops): 자료 주인 넷 gRPC·접속기록 ClickHouse·제출 파일 S3. local·ci 밖에서 설정이 하나라도 없으면 여기서 시작하지 않는다
@@ -468,6 +470,7 @@ const service = await createService({
     ...(scannerDevices ? { scannerDevices } : {}),
     ...(payouts ? { payouts } : {}),
     retentionTargets,
+    ...(orderTrails ? { orderTrails } : {}),
     approvals,
     adminAccounts: { identity: adminIdentity, ...(reauth ? { reauth } : {}), promoters: promoterDirectory },
     eventCancellations,
@@ -828,6 +831,7 @@ process.once('SIGTERM', () => {
   dataRequestExtractRetry?.stop();
   retentionHoldSync.stop();
   retentionTargets.close();
+  orderTrails?.close();
   alertmanager.sync?.stop();
   void alertWebhook?.close();
   void (async () => {

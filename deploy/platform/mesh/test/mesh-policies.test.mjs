@@ -260,6 +260,8 @@ const GRPC = {
     'peaket.purchase.v1.FraudCancellationService': ['ops-svc'],
     'peaket.purchase.v1.PriorityPurchaseService': ['ops-svc'],
     // 입장 확정 전 1인 구매 한도 확인: queue-svc만(purchase/v1/quota.proto 머리 주석, ADR-0498 결정 1, F-02-1)
+    // 주문 하나가 겪은 일 찾기: ops-svc만(order_trail.proto 머리 주석, ADR-0679)
+    'peaket.purchase.v1.OrderTrailService': ['ops-svc'],
     'peaket.purchase.v1.PurchaseQuotaService': ['queue-svc'],
     'peaket.purchase.v1.RetentionHoldService': ['ops-svc'],
     // 공연예술통합전산망 1일 전송의 표 수: 그 일을 도는 core-svc 릴레이만(ADR-0560, F-07-16 G-1, ADR-0434 결정 2·8)

@@ -511,6 +511,8 @@ export { AccountMergeCheck, type AccountMergeCheckDeps, type AccountMergeCheckRe
 export { accountMergeCheckHandlers, accountMergeCheckPackage, type AccountMergeCheckPackage, type AccountMergeCheckUseCases } from './inbound/account-merge-check.grpc.js';
 export { GetDailyTicketCounts } from './application/ticket-stats.js';
 export { DrizzleTicketStats } from './adapters/db/drizzle-ticket-stats.js';
+export { DrizzleOrderTrail } from './adapters/db/drizzle-order-trail.js';
+export { orderTrailHandlers, orderTrailPackage } from './inbound/order-trail.grpc.js';
 export { DrizzleRetentionHolds, RETENTION_TARGET_KINDS } from './adapters/db/drizzle-retention-holds.js';
 export { retentionHoldServiceDefinition } from './inbound/retention-hold.grpc.js';
 export { ticketStatsHandlers, ticketStatsPackage, type TicketStatsPackage, type TicketStatsUseCases } from './inbound/ticket-stats.grpc.js';

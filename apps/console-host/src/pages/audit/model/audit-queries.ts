@@ -75,3 +75,11 @@ export function auditLedgerQuery(filter: LedgerFilter) {
     ...FRESHNESS.decision,
   });
 }
+
+/** 주문 하나가 겪은 일. 찾은 번호가 없으면 부르는 쪽이 enabled로 막는다 */
+export const orderTrailQuery = (orderRef: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/ops/order-trails/{orderRef}', { params: { orderRef } }),
+    queryFn: ({ signal }) => readOps((ops) => ops.getOpsOrderTrail(orderRef, { signal })),
+    ...FRESHNESS.decision,
+  });

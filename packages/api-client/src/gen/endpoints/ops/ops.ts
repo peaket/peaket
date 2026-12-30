@@ -236,6 +236,7 @@ import type {
   OpsGoNoGoJudgementRequest,
   OpsNotificationTemplate,
   OpsNotificationTemplateDetail,
+  OpsOrderTrail,
   OpsPayoutBatchDetail,
   OpsProductionImageModerated,
   OpsProductionImageOpened,
@@ -10288,6 +10289,67 @@ export const listOpsAlertRecords = async (params: ListOpsAlertRecordsParams, opt
 );}
 
 
+export type getOpsOrderTrailResponse200 = {
+  data: OpsOrderTrail
+  status: 200
+}
+
+export type getOpsOrderTrailResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type getOpsOrderTrailResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsOrderTrailResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsOrderTrailResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsOrderTrailResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type getOpsOrderTrailResponseSuccess = (getOpsOrderTrailResponse200) & {
+  headers: Headers;
+};
+export type getOpsOrderTrailResponseError = (getOpsOrderTrailResponse400 | getOpsOrderTrailResponse401 | getOpsOrderTrailResponse403 | getOpsOrderTrailResponse404 | getOpsOrderTrailResponse503) & {
+  headers: Headers;
+};
+
+export const getGetOpsOrderTrailUrl = (orderRef: string,) => {
+
+
+
+
+  return `/v1/ops/order-trails/${encodeURIComponent(String(orderRef))}`
+}
+
+/**
+ * SCR-031 ③, FR-031, control-tower §7, ADR-0679. 예매번호(13자리)나 주문 ID로 찾는다. 원천은 purchase-svc다. 이름·연락처·결제 참조·계좌는 싣지 않고 계정은 ID만 준다. 좌석 기록에는 같은 좌석을 잡거나 산 다른 주문도 든다(200줄 [가정]). Cache-Control: no-store
+ * @summary 주문 하나가 겪은 일(상태 변화·결제 시도·취소·좌석을 잡고 산 기록)
+ */
+export const getOpsOrderTrail = async (orderRef: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsOrderTrailResponseSuccess> => {
+
+  return orvalFetch<getOpsOrderTrailResponseSuccess>(getGetOpsOrderTrailUrl(orderRef),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
 export type listOpsDownloadRecordsResponse200 = {
   data: OpsDownloadRecordPage
   status: 200
@@ -10446,7 +10508,7 @@ export const getCreateOpsAuditRecordExportUrl = () => {
 
 
 
-  return `/v1/ops/audit-records/exports`
+  return `/v1/ops/audit-record-exports`
 }
 
 /**

@@ -147,8 +147,8 @@ export class MemoryAuditLedger implements AuditLedgerReader {
   }
 }
 
-const PAYLOAD = sql.raw(`c.record_json->'payload'`);
-const ACTOR = sql`coalesce(${sql.join(ACTOR_KEYS.map((k) => sql`nullif(${PAYLOAD}->>${sql.raw(`'${k}'`)}, '')`), sql`, `)}, a.admin_account_id::text)`;
+const PAYLOAD = sql`c.record_json->'payload'`;
+const ACTOR = sql`coalesce(${sql.join(ACTOR_KEYS.map((k) => sql`nullif(${PAYLOAD}->>${k}::text, '')`), sql`, `)}, a.admin_account_id::text)`;
 const startsWithAny = (prefixes: readonly string[]): SQL => sql`(${sql.join(prefixes.map((p) => sql`starts_with(c.record_type, ${p})`), sql` or `)})`;
 
 /** 한 기록은 앞에 적힌 종류 하나에만 든다. auditCategoryOf와 같게, 앞 종류에 맞는 것은 뺀다 */

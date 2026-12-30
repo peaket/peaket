@@ -57,6 +57,7 @@ export type ProblemType =
   | 'artist-exists'
   | 'assignment-required'
   | 'audit-chain-broken'
+  | 'audit-export-unavailable'
   | 'authz-unavailable'
   | 'auto-assign-not-supported'
   | 'auto-condition-invalid'
@@ -344,6 +345,7 @@ export type ProblemType =
   | 'order-item-not-found'
   | 'order-lookup-unavailable'
   | 'order-not-found'
+  | 'order-trail-unavailable'
   | 'other-partner-device'
   | 'outside-staff-hours'
   | 'partner-admin-required'
@@ -613,6 +615,7 @@ export type ProblemType =
   | 'support-unavailable'
   | 'ticket-ended'
   | 'ticket-issue-not-approved'
+  | 'too-many-audit-records'
   | 'too-many-requests'
   | 'toss-seller-registration-failed'
   | 'totp-enrollment-invalid'
@@ -707,6 +710,7 @@ export const PROBLEM_TYPES = {
   'artist-exists': { status: 409, title: "같은 이름의 아티스트가 있습니다" },
   'assignment-required': { status: 422, title: "승인할 배정을 하나 골라 주세요" },
   'audit-chain-broken': { status: 409, title: "감사 체인 구간이 비었습니다" },
+  'audit-export-unavailable': { status: 503, title: "접속기록을 남기지 못해 내보내지 않았습니다" },
   'authz-unavailable': { status: 503, title: "권한을 확인하지 못했습니다" },
   'auto-assign-not-supported': { status: 400, title: "좌석 자동 배정은 아직 받지 않습니다" },
   'auto-condition-invalid': { status: 400, title: "희망 조건이 올바르지 않습니다" },
@@ -994,6 +998,7 @@ export const PROBLEM_TYPES = {
   'order-item-not-found': { status: 404, title: "주문 항목을 찾지 못했습니다" },
   'order-lookup-unavailable': { status: 503, title: "관련 주문을 확인할 수 없습니다" },
   'order-not-found': { status: 404, title: "주문을 찾지 못했습니다" },
+  'order-trail-unavailable': { status: 503, title: "주문 이력을 지금 읽지 못했습니다" },
   'other-partner-device': { status: 403, title: "다른 파트너사의 기기입니다" },
   'outside-staff-hours': { status: 403, title: "근무 시간이 아닙니다" },
   'partner-admin-required': { status: 403, title: "파트너 관리자만 할 수 있습니다" },
@@ -1263,6 +1268,7 @@ export const PROBLEM_TYPES = {
   'support-unavailable': { status: 503, title: "문의 연결을 사용할 수 없습니다" },
   'ticket-ended': { status: 409, title: "이미 끝난 티켓입니다" },
   'ticket-issue-not-approved': { status: 409, title: "발권할 수 있는 주문 상태가 아닙니다" },
+  'too-many-audit-records': { status: 422, title: "한 번에 내보낼 수 있는 수를 넘었습니다" },
   'too-many-requests': { status: 429, title: "24시간 안에 이미 다시 받았습니다" },
   'toss-seller-registration-failed': { status: 502, title: "결제사 셀러 등록에 실패했습니다" },
   'totp-enrollment-invalid': { status: 410, title: "인증 앱 다시 등록을 처음부터 해 주세요" },

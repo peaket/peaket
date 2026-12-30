@@ -9,7 +9,7 @@ import { CATEGORIES, periodProblemOf, type LedgerFilter, type LedgerRow } from '
 import { useLedgerExport } from '../../model/use-ledger-export';
 import { LedgerExportDialog } from './LedgerExportDialog';
 
-interface RowsProps {
+interface LedgerTableProps {
   rows: readonly LedgerRow[];
   /** 이 사람의 기록만 보기 */
   onActor(actorId: string): void;
@@ -28,7 +28,7 @@ function Actor({ row, onActor }: { row: LedgerRow; onActor(actorId: string): voi
   );
 }
 
-const LedgerTable = ({ rows, onActor }: RowsProps) => (
+const LedgerTable = ({ rows, onActor }: LedgerTableProps) => (
   <div className="table-wrap table-scroll">
     <table className="table dense" style={{ minWidth: 960 }}>
       <caption className="sr-only">감사 원장의 모든 기록. 최근 것부터 보입니다</caption>
@@ -66,7 +66,8 @@ const LedgerTable = ({ rows, onActor }: RowsProps) => (
   </div>
 );
 
-const LedgerCards = ({ rows, onActor }: RowsProps) => (
+type LedgerCardsProps = LedgerTableProps;
+const LedgerCards = ({ rows, onActor }: LedgerCardsProps) => (
   <ul className="cmd-rows" aria-label="감사 원장의 모든 기록">
     {rows.map((row) => (
       <li key={row.seq}>
@@ -83,12 +84,12 @@ const LedgerCards = ({ rows, onActor }: RowsProps) => (
   </ul>
 );
 
-interface FilterProps {
+interface LedgerFilterBarProps {
   filter: LedgerFilter;
   onFilter(filter: LedgerFilter): void;
 }
 
-function LedgerFilterBar({ filter, onFilter }: FilterProps) {
+function LedgerFilterBar({ filter, onFilter }: LedgerFilterBarProps) {
   const set = (changed: Partial<LedgerFilter>) => onFilter({ ...filter, ...changed });
   return (
     <div className="cmd-filter" role="group" aria-label="모든 기록 거르기">
@@ -135,7 +136,7 @@ function scopeOf({ fromDate, toDate, category, actorKind, actorId }: LedgerFilte
   return `${fromDate} ~ ${toDate} · ${kind} · ${who}`;
 }
 
-export interface LedgerPanelProps extends FilterProps {
+export interface LedgerPanelProps extends LedgerFilterBarProps {
   /** 이 기록을 읽을 수 있는 역할인가. 세션을 아직 모르면 null */
   canRead: boolean | null;
   /** 원문을 내보낼 수 없는 까닭. 낼 수 있으면 null */

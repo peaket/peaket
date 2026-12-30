@@ -99,8 +99,7 @@ function orderRowOf(item: AuthorityItem, r: OrderRecord): Record<string, unknown
       booking_no: r.bookingNo ?? '',
       buyer_name: r.buyerName ?? '',
       buyer_phone: r.buyerPhone ?? '',
-      // 탈퇴 회원 보존 표가 아직 없어 늘 거짓이다(docs/data.md §6, ADR-0430 결정 2, F-03-8-canon 감독 결정 C-2 (가))
-      retained: false,
+      retained: r.retained,
     },
   };
 }

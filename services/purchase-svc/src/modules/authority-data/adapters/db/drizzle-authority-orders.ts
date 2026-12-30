@@ -32,8 +32,8 @@ function scopeWhere(scope: OrderScope): SQL {
 /** 항목에 필요한 칸만(읽지 않는 칸은 빈 값으로 채운다) */
 const columnsOf = (scope: OrderScope): SQL =>
   scope.item === 'BOOKINGS'
-    ? sql`event_id::text as event_id, status, amount, null::text as buyer_name, null::text as buyer_phone`
-    : sql`''::text as event_id, ''::text as status, 0 as amount, buyer_name, buyer_phone`;
+    ? sql`event_id::text as event_id, status, amount, null::text as buyer_name, null::text as buyer_phone, false as retained`
+    : sql`''::text as event_id, ''::text as status, 0 as amount, buyer_name, buyer_phone, retained`;
 
 /** 오류와 그 원인에서 SQLSTATE 57014(statement_timeout으로 끊김)를 찾는다 */
 function statementTimedOut(err: unknown): boolean {
@@ -51,7 +51,7 @@ function statementTimedOut(err: unknown): boolean {
  */
 const sourceOf = (scope: OrderScope): SQL =>
   scope.item === 'BUYER_INFO'
-    ? sql`(select o.id, o.account_id, o.booking_no, o.created_at, coalesce(o.buyer_name, r.buyer_name) as buyer_name, coalesce(o.buyer_phone, r.buyer_phone) as buyer_phone
+    ? sql`(select o.id, o.account_id, o.booking_no, o.created_at, coalesce(o.buyer_name, r.buyer_name) as buyer_name, coalesce(o.buyer_phone, r.buyer_phone) as buyer_phone, r.order_id is not null as retained
             from purchase_order o left join retention.order_buyer r on r.order_id = o.id) as orders`
     : sql`purchase_order`;
 
@@ -65,6 +65,7 @@ interface OrderRow {
   created_us: string | number;
   buyer_name: string | null;
   buyer_phone: string | null;
+  retained: boolean;
 }
 
 export class DrizzleAuthorityOrders implements AuthorityOrderStore {
@@ -107,6 +108,7 @@ export class DrizzleAuthorityOrders implements AuthorityOrderStore {
         createdAtUs: Number(r.created_us),
         buyerName: r.buyer_name,
         buyerPhone: r.buyer_phone,
+        retained: r.retained,
       }));
     }, scope);
   }

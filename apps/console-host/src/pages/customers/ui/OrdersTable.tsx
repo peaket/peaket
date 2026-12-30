@@ -1,10 +1,10 @@
 // SCR-066 주문 탭. 줄마다 예매자의 가린 값을 열고, 분쟁 대비 보전 표시를 건다.
 import { useState } from 'react';
+import { orderStatusLabel } from '@/entities/order';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { RetentionHoldPanel } from '@/features/retention-hold';
 import { wonText, type FanOrder } from '../model/fans';
 import { canRefundOrder } from '../model/approval-request';
-import { orderStatusLabel } from '../model/labels';
 import { shown } from '../model/shown';
 import type { FanList } from '../model/use-fan-history';
 import type { Revealed } from '../model/use-fan-reveal';

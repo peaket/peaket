@@ -127,6 +127,6 @@ message BuyerRow {
   string booking_no = 3;
   string buyer_name = 4;
   string buyer_phone = 5;
-  // 탈퇴 회원 보존 표에서 읽었는지. 보존 표가 아직 없어 지금은 늘 false다(docs/data.md §6, ADR-0430 결정 2)
+  // 탈퇴한 회원의 정보를 따로 옮겨 둔 보존 표에서 읽었는지(docs/data.md §6, ADR-0430 결정 2)
   bool retained = 6;
 }

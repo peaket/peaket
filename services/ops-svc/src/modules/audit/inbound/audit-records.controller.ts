@@ -50,11 +50,11 @@ function filterOf({ from, to, category, actorKind, actorId }: Conditions): Audit
 
 const viewOf = ({ recordedAtMs, ...rest }: AuditLedgerRow) => ({ ...rest, recordedAt: new Date(recordedAtMs).toISOString() });
 
-@Controller('v1/ops/audit-records')
+@Controller('v1/ops')
 export class AuditRecordsController {
   constructor(@Inject(AUDIT_LEDGER) private readonly exports: AuditLedgerExports) {}
 
-  @Get()
+  @Get('audit-records')
   @Header('Cache-Control', 'no-store')
   @Roles(['operator', 'commander'])
   @ContractRouteSchema({ query: ListOpsAuditRecordsQueryParams, responses: { 200: ListOpsAuditRecordsResponse } })
@@ -66,7 +66,7 @@ export class AuditRecordsController {
     return { items: page.map(viewOf), nextCursor: found.length > limit && last ? encodeCursor(last) : null };
   }
 
-  @Post('exports')
+  @Post('audit-record-exports')
   @HttpCode(201)
   @Header('Cache-Control', 'no-store')
   @Roles(['commander'])
