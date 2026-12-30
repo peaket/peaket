@@ -123,6 +123,12 @@ export function TicketCard({ card, qrFallback, admission, offline }: TicketCardP
         />
       ) : null}
       <TicketActionRow card={card} offline={offline} />
+      {card.received || offline ? null : (
+        <Link className="link-more" href="/my/orders" prefetch={false}>
+          예매 내역에서 예매 확인서 보기
+          <i className="ic ic-chevron-right" aria-hidden="true" />
+        </Link>
+      )}
       {card.received &&
       card.badge === '받은 티켓' &&
       canReturn({ ticketId: card.ticketId, status: card.status, received: card.received, eventStartsAt: card.startsAt ?? undefined, entryOpensAt: card.entryOpensAt ?? undefined }, Date.now()) ? (
