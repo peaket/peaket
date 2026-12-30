@@ -358,10 +358,12 @@ export type OperationId =
   | 'getOpsPaymentToolPgLookup'
   | 'getOpsPayoutBatch'
   | 'getOpsPromoter'
+  | 'getOpsProvisionStatistics'
   | 'getOpsResearchExport'
   | 'getOpsReview'
   | 'getOpsSaleReview'
   | 'getOpsSettlementApprovalBrief'
+  | 'getOpsSettlementCaseCounts'
   | 'getOpsWidget'
   | 'getOrder'
   | 'getOrderPaymentStatus'
@@ -901,10 +903,12 @@ export const OPERATIONS = {
   getOpsPaymentToolPgLookup: {operationId: "getOpsPaymentToolPgLookup",method: "GET",path: "/v1/ops/payment-tools/pg-lookups",host: "ops-api",kind: "read",cookie: true,cache: "no-store",query: ["orderId","paymentId"]},
   getOpsPayoutBatch: {operationId: "getOpsPayoutBatch",method: "GET",path: "/v1/ops/payout-batches/{batchId}",host: "ops-api",kind: "read",cookie: true},
   getOpsPromoter: {operationId: "getOpsPromoter",method: "GET",path: "/v1/ops/promoters/{promoterId}",host: "ops-api",kind: "read",cookie: true},
+  getOpsProvisionStatistics: {operationId: "getOpsProvisionStatistics",method: "GET",path: "/v1/ops/compliance/provision-statistics/{halfYear}",host: "ops-api",kind: "read",cookie: true},
   getOpsResearchExport: {operationId: "getOpsResearchExport",method: "GET",path: "/v1/ops/research-exports/{exportId}",host: "ops-api",kind: "read",cookie: true},
   getOpsReview: {operationId: "getOpsReview",method: "GET",path: "/v1/ops/reviews/{reviewId}",host: "ops-api",kind: "read",cookie: true},
   getOpsSaleReview: {operationId: "getOpsSaleReview",method: "GET",path: "/v1/ops/sale-reviews/{productionId}",host: "ops-api",kind: "read",cookie: true},
   getOpsSettlementApprovalBrief: {operationId: "getOpsSettlementApprovalBrief",method: "GET",path: "/v1/ops/settlements/{statementId}/approval-brief",host: "ops-api",kind: "read",cookie: true,cache: "no-store"},
+  getOpsSettlementCaseCounts: {operationId: "getOpsSettlementCaseCounts",method: "GET",path: "/v1/ops/settlement-case-counts",host: "ops-api",kind: "read",cookie: true},
   getOpsWidget: {operationId: "getOpsWidget",method: "GET",path: "/v1/ops/widgets/{widgetKey}",host: "ops-api",kind: "read",cookie: true,query: ["eventId","from","to"]},
   getOrder: {operationId: "getOrder",method: "GET",path: "/v1/orders/{orderId}",host: "api",kind: "read",cookie: true},
   getOrderPaymentStatus: {operationId: "getOrderPaymentStatus",method: "GET",path: "/v1/orders/{orderId}/payment-status",host: "api",kind: "longpoll",cookie: true},

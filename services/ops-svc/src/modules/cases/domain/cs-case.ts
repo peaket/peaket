@@ -309,6 +309,8 @@ export interface CsCaseStore {
   /** 같은 (종류, 대상)의 열린 건 */
   findOpen(kind: CsCaseKind, targetRef: string): Promise<CsCase | undefined>;
   list(q: CsCaseListQuery): Promise<CsCase[]>;
+  /** 끝나지 않은 건을 종류마다 센다(그 종류의 열린 건이 없으면 싣지 않는다) */
+  countOpen(kinds: readonly CsCaseKind[]): Promise<ReadonlyMap<CsCaseKind, number>>;
   /** 판 조건부 갱신(next.version = expectedVersion + 1). 감사 기록은 같은 트랜잭션에 쓴다. 판이 다르면 false */
   update(next: CsCase, expectedVersion: number, audit?: AuditRecord): Promise<boolean>;
   /** 경보를 연 기한 값을 적는다(판은 바꾸지 않는다) */

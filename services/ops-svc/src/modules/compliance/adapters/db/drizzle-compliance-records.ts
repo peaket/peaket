@@ -4,6 +4,7 @@ import type { Database } from '@peaket/platform';
 import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { ComplianceDocumentOwnerKind, ComplianceDocumentRecord, ComplianceScanStatus } from '../../domain/compliance-document.js';
 import type { AccessFindingRecord, AccessReviewRecord } from '../../domain/access-review.js';
+import type { ProvisionCount } from '../../domain/provision-statistics.js';
 import type { DataRequestDecisionRecord, DataRequestExtraction, DataRequestRecord, ProvisionLedgerRecord } from '../../domain/data-request.js';
 import type { IncidentFilingRecord, IncidentRecord } from '../../domain/incident.js';
 import type {
@@ -353,6 +354,17 @@ export class DrizzleComplianceRecords implements ComplianceRecordsStore, DataReq
   async findProvisionLedger(requestId: string): Promise<ProvisionLedgerRecord | undefined> {
     const rows = await this.database.db.select().from(provisionLedger).where(eq(provisionLedger.requestId, requestId)).limit(1);
     return rows[0] ? ledgerOf(rows[0]) : undefined;
+  }
+
+  async provisionCounts({ fromMs, toMs }: { readonly fromMs: number; readonly toMs: number }): Promise<readonly ProvisionCount[]> {
+    const { rows } = await this.database.db.execute(sql`
+      select r.kind, r.agency_name, count(*)::int as documents,
+        case when bool_or(r.subjects_erased_at is not null) then null else sum(jsonb_array_length(r.subjects))::int end as subjects
+      from provision_ledger l join data_request r on r.id = l.request_id
+      where l.submitted_at >= ${new Date(fromMs)}::timestamptz and l.submitted_at < ${new Date(toMs)}::timestamptz
+      group by r.kind, r.agency_name
+      order by r.kind, r.agency_name collate "C"`);
+    return (rows as { kind: ProvisionCount['kind']; agency_name: string; documents: number; subjects: number | null }[]).map((r) => ({ kind: r.kind, agencyName: r.agency_name, documents: r.documents, subjects: r.subjects }));
   }
 
   async findProvisionLedgers(requestIds: readonly string[]): Promise<readonly ProvisionLedgerRecord[]> {

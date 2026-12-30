@@ -50,6 +50,14 @@ export function statementsQuery(params: ListOpsSettlementsParams) {
   });
 }
 
+/** CS 처리함에 쌓인 정산 건의 종류별 수. 건이 있는 종류만 보인다 */
+export const settlementCaseCountsQuery = queryOptions({
+  queryKey: apiKey('/v1/ops/settlement-case-counts'),
+  queryFn: ({ signal }) => readOps((ops) => ops.getOpsSettlementCaseCounts({ signal })),
+  select: ({ items }) => items.filter((i) => i.openCount > 0),
+  ...FRESHNESS.decision,
+});
+
 /** 끝난 승인까지 묻는다. 승인하자마자 '승인 업무 없음'으로 보이지 않게 한다 */
 export const payoutApprovalsQuery = queryOptions({
   ...approvalsQuery({ status: ['PENDING_APPROVAL', 'APPROVED', 'EXECUTING', 'FAILED', 'DONE', 'REJECTED', 'EXPIRED'], limit: 100 }),

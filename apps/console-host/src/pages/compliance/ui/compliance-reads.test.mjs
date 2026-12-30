@@ -92,3 +92,21 @@ test('OPS-275 근거는 펼칠 때마다 1번 읽고, 접어 둔 근거나 점�
   await s.settle();
   assert.equal(evidence(), opened, '접었는데 다시 읽었다');
 });
+
+test('SCR-032 ⑥-5 반기 제공 현황은 펼칠 때만 앞 반기를 읽고, 열람만 하는 CS에게는 보이지 않는다', async (t) => {
+  await t.test('운영자', async (t1) => {
+    const answer = ({ path }) => ok({ halfYear: path.split('/').at(-1), from: '', to: '', items: [{ kind: 'CDR', agencyName: '가짜 경찰서', documents: 2, subjects: null }] })();
+    const server = complianceServer('operator');
+    const s = await openCompliance(t1, server, 'requests');
+    for (let year = 2020; year < 2100; year += 1) for (const half of ['H1', 'H2']) server.routes[`GET ${BASE}/provision-statistics/${year}-${half}`] = answer;
+    assert.ok(!reads(s).some((r) => r.startsWith('/provision')));
+    await s.click(s.button('현황 보기'));
+    await s.until(() => s.text().includes('통신사실확인자료'), '현황');
+    assert.ok(s.text().includes('대상자를 지워 셀 수 없음'));
+    assert.equal(reads(s).filter((r) => r.startsWith('/provision')).length, 1);
+  });
+  await t.test('CS 담당자', async (t1) => {
+    const s = await openCompliance(t1, complianceServer('cs_agent'), 'requests');
+    assert.equal(s.buttons('현황 보기').length, 0);
+  });
+});

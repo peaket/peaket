@@ -252,11 +252,13 @@ import type {
   OpsPromoterCreate,
   OpsPromoterDetail,
   OpsPromoterPage,
+  OpsProvisionStatistics,
   OpsReadiness,
   OpsReauthPasswordStep,
   OpsReviewDetail,
   OpsSaleReviewDetail,
   OpsSaleReviewPage,
+  OpsSettlementCaseCounts,
   OpsWidgetValue,
   PaperTicketClaimView,
   PaperTicketCompensation,
@@ -8658,6 +8660,52 @@ export const listOpsSettlements = async (params?: ListOpsSettlementsParams, opti
 );}
 
 
+export type getOpsSettlementCaseCountsResponse200 = {
+  data: OpsSettlementCaseCounts
+  status: 200
+}
+
+export type getOpsSettlementCaseCountsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsSettlementCaseCountsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsSettlementCaseCountsResponseSuccess = (getOpsSettlementCaseCountsResponse200) & {
+  headers: Headers;
+};
+export type getOpsSettlementCaseCountsResponseError = (getOpsSettlementCaseCountsResponse401 | getOpsSettlementCaseCountsResponse403) & {
+  headers: Headers;
+};
+
+export const getGetOpsSettlementCaseCountsUrl = () => {
+
+
+
+
+  return `/v1/ops/settlement-case-counts`
+}
+
+/**
+ * SCR-049, FR-062, d5 §7.10, ADR-0679. CS 처리함에 쌓인 지급·대사·판매자 확인 건 가운데 끝나지 않은 것을 종류마다 센다. 건의 내용과 대상은 싣지 않는다. 0건인 종류도 준다. Cache-Control: no-store
+ * @summary 정산 건의 종류별 열린 수
+ */
+export const getOpsSettlementCaseCounts = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsSettlementCaseCountsResponseSuccess> => {
+
+  return orvalFetch<getOpsSettlementCaseCountsResponseSuccess>(getGetOpsSettlementCaseCountsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
 export type createOpsSettlementDisputeDismissalResponse200 = {
   data: void
   status: 200
@@ -10778,6 +10826,57 @@ return orvalFetch<createOpsBookingRestrictionLiftResponseSuccess>(getCreateOpsBo
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(opsBookingRestrictionLiftRequest)
+  }
+);}
+
+
+export type getOpsProvisionStatisticsResponse200 = {
+  data: OpsProvisionStatistics
+  status: 200
+}
+
+export type getOpsProvisionStatisticsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type getOpsProvisionStatisticsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsProvisionStatisticsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsProvisionStatisticsResponseSuccess = (getOpsProvisionStatisticsResponse200) & {
+  headers: Headers;
+};
+export type getOpsProvisionStatisticsResponseError = (getOpsProvisionStatisticsResponse400 | getOpsProvisionStatisticsResponse401 | getOpsProvisionStatisticsResponse403) & {
+  headers: Headers;
+};
+
+export const getGetOpsProvisionStatisticsUrl = (halfYear: string,) => {
+
+
+
+
+  return `/v1/ops/compliance/provision-statistics/${encodeURIComponent(String(halfYear))}`
+}
+
+/**
+ * SCR-032 ⑥, FR-034, control-tower §9, ADR-0679. 반기가 끝난 뒤 30일 안에 하는 보고와 통보에 쓸 수를 제공 대장에서 센다. 반기는 한국 시각이고 제출한 날로 센다. 대상자 값은 싣지 않는다. Cache-Control: no-store
+ * @summary 기관에 제공한 자료의 반기 현황(종류·기관별 수)
+ */
+export const getOpsProvisionStatistics = async (halfYear: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsProvisionStatisticsResponseSuccess> => {
+
+  return orvalFetch<getOpsProvisionStatisticsResponseSuccess>(getGetOpsProvisionStatisticsUrl(halfYear),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 

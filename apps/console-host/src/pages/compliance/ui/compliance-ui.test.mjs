@@ -412,3 +412,11 @@ test('OPS-275 ㉓ 연결 화면은 근거를 생성 함수로 읽고 모델로 �
   assert.match(page, /onEvidence=\{/);
   assert.doesNotMatch(page, /\bfetch\s*\(/);
 });
+
+test('C-T22 ③ 같은 내용이라 저절로 숨긴 글의 수를 보이고, 읽지 못했으면 0이라고 적지 않는다', async () => {
+  const { NoticePanel } = await import('./connected/NoticePanel.tsx');
+  const show = (sameContentHidden) => textOf(render({ NoticePanel }, 'NoticePanel', { role: 'operator', layout: 'desktop', notice: notice({ status: 'TAKEN_DOWN', sameContentHidden }), nowMs: AT_MS, busy: false }));
+  assert.ok(show(3).includes('같은 내용이라 저절로 숨긴 글 3개'));
+  assert.ok(show(0).includes('저절로 숨긴 글 0개'));
+  assert.ok(!show(null).includes('저절로 숨긴 글'));
+});

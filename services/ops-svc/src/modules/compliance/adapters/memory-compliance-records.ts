@@ -1,5 +1,6 @@
 // 메모리 법정 기록 저장소(F-07-11). 단위 시험과 local 메모리 조립이 쓴다.
 // 자료 요청·사고·접속기록 점검·문서 메타데이터를 한 객체에 둔다. 바이트는 여기에 두지 않는다(Blob 포트가 맡는다).
+import type { ProvisionCount } from '../domain/provision-statistics.js';
 import type { ComplianceDocumentOwnerKind, ComplianceDocumentRecord, ComplianceScanStatus } from '../domain/compliance-document.js';
 import type { AccessFindingRecord, AccessReviewRecord } from '../domain/access-review.js';
 import { awaitsEvidenceBundle, type DataRequestDecisionRecord, type DataRequestRecord, type ProvisionLedgerRecord } from '../domain/data-request.js';
@@ -103,6 +104,18 @@ export class MemoryComplianceRecords implements ComplianceRecordsStore, DataRequ
   async findProvisionLedger(requestId: string): Promise<ProvisionLedgerRecord | undefined> {
     const l = this.ledgers.get(requestId);
     return l ? cloneLedger(l) : undefined;
+  }
+
+  async provisionCounts({ fromMs, toMs }: { readonly fromMs: number; readonly toMs: number }): Promise<readonly ProvisionCount[]> {
+    const counts = new Map<string, ProvisionCount>();
+    for (const l of this.ledgers.values()) {
+      const r = this.dataRequests.get(l.requestId);
+      if (!r || l.submittedAtMs < fromMs || l.submittedAtMs >= toMs) continue;
+      const key = `${r.kind} ${r.agencyName}`;
+      const prior = counts.get(key) ?? { kind: r.kind, agencyName: r.agencyName, documents: 0, subjects: 0 };
+      counts.set(key, { ...prior, documents: prior.documents + 1, subjects: prior.subjects === null || r.subjects.length === 0 ? null : prior.subjects + r.subjects.length });
+    }
+    return [...counts.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, c]) => c);
   }
 
   async findProvisionLedgers(requestIds: readonly string[]): Promise<readonly ProvisionLedgerRecord[]> {

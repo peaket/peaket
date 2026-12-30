@@ -6,7 +6,7 @@ import { Outlet, useLocation, useNavigate, useNavigation, useSearchParams } from
 import { ConsoleShell } from '@peaket/ds/ConsoleShell';
 import { MY_APPROVALS_HREF } from '@/entities/command';
 import { isDesignationChoice, isRole, operatorOfSession } from '@/entities/operator';
-import { BOARD_BADGES, navFor, navKeyFor, tabKeyFor, tabsFor } from '@/shared/config/nav';
+import { BOARD_BADGES, liveBadges, navFor, navKeyFor, tabKeyFor, tabsFor } from '@/shared/config/nav';
 import { useLayout } from '@/shared/lib/layout';
 import { clearUiPrefs, useBodyTheme, useResolvedTheme, useUiPrefs } from '@/shared/lib/theme';
 import { EventPickerDialog, useChooseEvent, useEventLabel } from '@/features/event-picker';
@@ -28,7 +28,7 @@ import { startLive, stopLive } from '@/shared/api/live';
 import { preloadScreen, scheduleDashboardPreload } from '@/shared/lib/preload';
 import { IdleWarning, LogoutFailed, RestNotice } from './SessionNotices';
 import { ShortcutsDialog } from './ShortcutsDialog';
-import { useAutoActions, useCsApprovals, useEventInfo, useLost } from './live-shell';
+import { useAutoActions, useCsApprovals, useEventInfo, useLost, useWaitingSaleReviews } from './live-shell';
 import { useIdleGuard } from './use-idle-guard';
 import { usePasswordGate } from './use-password-gate';
 
@@ -222,6 +222,9 @@ export function ConsoleLayout() {
   // CS 역할의 승인은 명령이 아니라 승인 업무(SCR-046)라 그 수를 따로 센다
   const csApprovals = useCsApprovals(!board && sessionChecked && isCs, location.pathname);
   const myApprovals = !board && isCs ? csApprovals : host.commands.myApprovals;
+  // 판매 승인은 운영자와 총괄 책임자의 일이라 그 두 역할의 메뉴에만 수를 단다
+  const canReviewSales = host.session.role === 'operator' || host.session.role === 'commander';
+  const waitingReviews = useWaitingSaleReviews(!board && sessionChecked && canReviewSales);
   // 흐름이 끊긴 채면 경보 수는 마지막으로 받은 값이다
   const lost = useLost(!board && !useLiveHost((s) => s.connected));
   const mainStyle = useShellUi((s) => s.mainStyle);
@@ -310,7 +313,7 @@ export function ConsoleLayout() {
           operators={host.presence.operators}
           clock={host.clock ?? <KstClock />}
           user={{ name: host.session.name, initial: host.session.initial, role }}
-          nav={navFor(role, host.session.designations, board ? BOARD_BADGES : {})}
+          nav={navFor(role, host.session.designations, board ? BOARD_BADGES : liveBadges(waitingReviews))}
           currentKey={navKeyFor(location.pathname)}
           tabs={tabsFor(role, role === 'viewer' ? 0 : (myApprovals ?? 0))}
           currentTabKey={tabKeyFor(location.pathname, location.hash)}

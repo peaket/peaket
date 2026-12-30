@@ -41,6 +41,7 @@ import { ComplianceAccessReviewController } from './inbound/compliance-access-re
 import { ComplianceDataRequestController } from './inbound/compliance-data-request.controller.js';
 import { ComplianceDocumentController } from './inbound/compliance-document.controller.js';
 import { ComplianceIncidentController } from './inbound/compliance-incident.controller.js';
+import { PROVISION_STATISTICS, ProvisionStatisticsController } from './inbound/provision-statistics.controller.js';
 import { ComplianceNoticeController } from './inbound/compliance-notice.controller.js';
 
 export const COMPLIANCE_STORE = Symbol('peaket.ops.compliance-store');
@@ -107,6 +108,7 @@ export class ComplianceModule {
       { provide: COMPLIANCE_CORE, useValue: core },
       { provide: COMPLIANCE_AUDIT, useValue: audit },
       { provide: COMPLIANCE_RECORDS, useValue: records },
+      { provide: PROVISION_STATISTICS, useValue: records },
       { provide: COMPLIANCE_REAUTH, useValue: reauth },
       { provide: COMPLIANCE_DOCUMENT_BLOBS, useValue: documentBlobs },
       { provide: COMPLIANCE_DOCUMENT_SCANNER, useValue: documentScanner },
@@ -194,7 +196,7 @@ export class ComplianceModule {
     ];
     return {
       module: ComplianceModule,
-      controllers: [ComplianceNoticeController, ComplianceDataRequestController, ComplianceIncidentController, ComplianceAccessReviewController, ComplianceDocumentController],
+      controllers: [ComplianceNoticeController, ComplianceDataRequestController, ComplianceIncidentController, ComplianceAccessReviewController, ComplianceDocumentController, ProvisionStatisticsController],
       providers,
     };
   }

@@ -36,6 +36,7 @@ export interface ComplianceNoticeView {
   readonly summary?: string;
   readonly documents?: readonly unknown[];
   readonly takenDownAt?: string | null;
+  readonly sameContentHidden?: number | null;
   readonly withdrawnAt?: string | null;
 }
 
@@ -196,7 +197,17 @@ export class ComplianceNotices {
     await this.d.audit.record({ action: 'NOTICE_VIEWED', noticeId, actorId: actor.accountId, role: actor.role, atMs: this.d.clock.now() });
     if (!isFullView(actor.role)) return summaryView(n);
     const documents = this.d.documents ? await this.d.documents.documentsOfOwner('NOTICE', noticeId) : [];
-    return fullView(n, documents);
+    return { ...fullView(n, documents), sameContentHidden: await this.#sameContentHidden(n) };
+  }
+
+  /** 이 통보와 같은 내용이라 올리자마자 저절로 숨긴 글 가운데 지금도 숨어 있는 수. 차단 전이거나 core를 읽지 못하면 null이다(0으로 적지 않는다) */
+  async #sameContentHidden(n: ComplianceNoticeRecord): Promise<number | null> {
+    if (n.status === 'OPEN' || !this.d.core.noticeReport) return null;
+    try {
+      return (await this.d.core.noticeReport(n.noticeId))?.counts.activeSameContent ?? 0;
+    } catch {
+      return null;
+    }
   }
 
   async takedown(noticeId: string, rawReason: string, actor: ComplianceActor, rawKey: string | undefined): Promise<{ noticeId: string; status: 'TAKEN_DOWN'; takenDownAt: string; reason: string }> {

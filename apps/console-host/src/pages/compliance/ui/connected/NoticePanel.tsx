@@ -95,6 +95,11 @@ export function NoticePanel({ role, layout, notice, nowMs, busy, downloadingId, 
                 <li key={id}>{id}</li>
               ))}
             </ul>
+            {typeof notice.sameContentHidden === 'number' ? (
+              <p className="t-sm">
+                같은 내용이라 저절로 숨긴 글 <strong>{notice.sameContentHidden.toLocaleString('ko-KR')}개</strong>
+              </p>
+            ) : null}
             <p className="hint">통보가 정식으로 철회되면 통보 단위로 되살립니다. 이 통보로 가린 게시물과 같은 내용으로 자동 숨긴 글을 함께 되살립니다.</p>
             {isPhone ? null : (
               <div className="row wrap" style={{ gap: 8 }}>

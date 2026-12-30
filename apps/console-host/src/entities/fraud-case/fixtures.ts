@@ -156,7 +156,7 @@ export function getCluster(clusterId: string): Cluster | undefined {
   return CLUSTERS.find((c) => c.clusterId === clusterId);
 }
 
-/** 회차 요약(SCR-070 ⑤). 경로가 아직 없어(d5 §1.6 39번) 목업에서 센다 */
+/** 회차 요약(SCR-070 ⑤)의 보드용 값. 실제 화면은 서버의 회차 요약을 읽는다 */
 export const ROUND_SUMMARY = {
   clusters: CLUSTERS.length,
   cases: CASES.length,

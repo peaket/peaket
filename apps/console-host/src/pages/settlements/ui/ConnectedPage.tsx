@@ -36,6 +36,7 @@ import { PgBalancePanel } from './PgBalancePanel';
 import { PortoneExecutionDialog } from './PortoneExecutionDialog';
 import { ReceivableActionDialog } from './ReceivableActionDialog';
 import { ReceivablePanel } from './ReceivablePanel';
+import { SettlementCaseCounts } from './SettlementCaseCounts';
 import { StatementTable } from './StatementTable';
 
 const TITLE = '정산 지급';
@@ -126,6 +127,7 @@ export function ConnectedPage() {
           <div className="banner-body"><span className="banner-title">{a.title}</span>{a.text}</div>
         </div>
       ))}
+      <SettlementCaseCounts canAsk={canAsk} canHandle={write || approve} />
       <PgBalancePanel batches={payouts.batches} />
 
       <div className="grid-12" style={{ rowGap: 16, alignItems: 'start' }}>

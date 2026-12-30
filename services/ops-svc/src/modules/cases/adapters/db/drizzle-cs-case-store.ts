@@ -265,6 +265,13 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHand
     return rows[0] ? toCase(rows[0]) : undefined;
   }
 
+  async countOpen(kinds: readonly CsCaseKind[]): Promise<ReadonlyMap<CsCaseKind, number>> {
+    if (kinds.length === 0) return new Map();
+    const { rows } = await this.database.db.execute(sql`
+      select kind, count(*)::int as n from cs_case where status in ('OPEN', 'IN_PROGRESS') and kind in (${inList(kinds)}) group by kind`);
+    return new Map((rows as { kind: CsCaseKind; n: number }[]).map((r) => [r.kind, r.n]));
+  }
+
   async list(q: CsCaseListQuery): Promise<CsCase[]> {
     if (q.statuses.length === 0 || (q.kinds && q.kinds.length === 0)) return [];
     let where = sql`status in (${inList(q.statuses)})`;

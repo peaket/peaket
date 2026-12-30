@@ -98,3 +98,25 @@ test('FE-T50 셸의 내 승인 수는 승인 업무가 바뀌면 다시 읽고, 
   await s.settle();
   assert.equal(s.seen.approvals, null);
 });
+
+test('SCR-048 메뉴 숫자 ① 판매 승인을 기다리는 공연 수를 메뉴에 달고, 0건이거나 읽지 못하면 달지 않는다', async (t) => {
+  const { liveBadges, navFor } = await import('../../shared/config/nav.ts');
+  const { useWaitingSaleReviews } = await import('./live-shell.ts');
+  const REVIEWS = '/v1/ops/sale-reviews';
+  const badgeWith = async (t1, answer) => {
+    const seen = {};
+    const Shell = () => {
+      seen.waiting = useWaitingSaleReviews(true);
+      return null;
+    };
+    const server = serverOf({ [`GET ${REVIEWS}`]: answer });
+    const s = await open(t1, { pathname: '/dashboard', server, screen: async () => createElement(QueryClientProvider, { client: await freshQueryClient() }, createElement(Shell)) });
+    await s.until(() => server.count('GET', REVIEWS) === 1, '목록');
+    await s.settle();
+    return navFor('operator', [], liveBadges(seen.waiting)).flatMap((g) => g.items).find((i) => i.key === 'sale-reviews').badge?.text;
+  };
+  await t.test('둘', async (t1) => assert.equal(await badgeWith(t1, ok({ items: [{}, {}], nextCursor: null })), '2'));
+  await t.test('한 쪽을 넘음', async (t1) => assert.equal(await badgeWith(t1, ok({ items: [{}, {}], nextCursor: 'c' })), '2+'));
+  await t.test('없음', async (t1) => assert.equal(await badgeWith(t1, ok({ items: [], nextCursor: null })), undefined));
+  await t.test('실패', async (t1) => assert.equal(await badgeWith(t1, status(403, 'role-not-allowed')), undefined));
+});

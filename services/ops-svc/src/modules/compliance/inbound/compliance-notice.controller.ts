@@ -41,6 +41,7 @@ const NoticeView = z
     summary: z.string().optional(),
     documents: z.array(z.unknown()).optional(),
     takenDownAt: z.iso.datetime({ offset: true }).nullable().optional(),
+    sameContentHidden: z.int().min(0).nullable().optional(),
     withdrawnAt: z.iso.datetime({ offset: true }).nullable().optional(),
   })
   .strict();

@@ -137,6 +137,13 @@ describe('법정 조치 저장소(PostgreSQL)', () => {
     expect(ledger.recipient).toBe('서울경찰청');
     expect(Buffer.isBuffer(ledger.file_sha256)).toBe(true);
     expect((await adminDb.query('select count(*)::int as n from compliance_document where owner_kind = $1 and owner_id = $2', ['DATA_REQUEST', requestId])).rows[0].n).toBe(1);
+    // 반기 제공 현황(ADR-0679): 제출한 이 요청 하나가 그 반기에 잡힌다. 대상자를 지운 뒤에는 수를 0이 아니라 모름으로 준다
+    const kst = new Date(new Date(requestRow.submitted_at as Date).getTime() + 9 * 60 * 60_000);
+    const half = `${kst.getUTCFullYear()}-H${kst.getUTCMonth() < 6 ? 1 : 2}`;
+    const counted = async () => json(await svc.http.inject({ method: 'GET', url: `/v1/ops/compliance/provision-statistics/${half}`, headers: operator })).items;
+    expect(await counted()).toEqual([{ kind: requestBody.kind, agencyName: requestBody.agencyName, documents: 1, subjects: requestBody.subjects.length }]);
+    await adminDb.query("update data_request set subjects = '[]'::jsonb, subjects_erased_at = now() where id = $1", [requestId]);
+    expect(await counted()).toEqual([{ kind: requestBody.kind, agencyName: requestBody.agencyName, documents: 1, subjects: null }]);
   });
 
   test('FR-063-S6 사고의 판단·신고 기록·종결과 의무 기한이 security_incident·incident_filing에 남는다', async () => {

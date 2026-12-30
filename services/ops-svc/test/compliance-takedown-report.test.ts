@@ -167,6 +167,21 @@ describe('LCH-160 통보 조치 결과서', () => {
     expect(await h.reports(noticeId, operator)).toHaveLength(2);
   });
 
+  test('C-T22 ⑧ 통보 상세에 같은 내용으로 저절로 숨긴 글의 수가 있고, 차단 전이거나 core를 읽지 못하면 null이다', async () => {
+    const h = await harness();
+    const operator = identity.ops('operator');
+    const noticeId = await h.notice(operator, [randomUUID()]);
+    const hidden = async (headers = operator) => h.json(await h.get(`/v1/ops/compliance/notices/${noticeId}`, headers)).sameContentHidden;
+    expect(await hidden()).toBeNull();
+    await h.post(`/v1/ops/compliance/notices/${noticeId}/takedown`, operator, { reason: '차단' });
+    expect(await hidden()).toBe(0);
+    h.core.sameContent(noticeId, randomUUID());
+    expect(await hidden()).toBe(1);
+    expect(await hidden(identity.ops('cs_agent'))).toBeUndefined();
+    h.core.reportDown = true;
+    expect(await hidden()).toBeNull();
+  });
+
   test('C-T16 ③ 철회 뒤 자동 결과서에 WITHDRAWAL 조치와 게시물의 복원 시각이 있다', async () => {
     const h = await harness();
     const operator = identity.ops('commander');

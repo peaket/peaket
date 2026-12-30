@@ -506,6 +506,9 @@ spec:
             value: /v1/ops/settlements
         - path:
             type: PathPrefix
+            value: /v1/ops/settlement-case-counts
+        - path:
+            type: PathPrefix
             value: /v1/ops/widgets
       filters:
         - type: RequestHeaderModifier

@@ -43,6 +43,12 @@ export interface ComplianceNotice {
      */
   takenDownAt?: string | null;
   /**
+     * FULL이고 한 건을 볼 때만. 이 통보와 같은 내용이라 저절로 숨긴 글 가운데 지금도 숨어 있는 수(control-tower §9). 차단 전이거나 읽지 못했으면 null
+     * @minimum 0
+     * @nullable
+     */
+  sameContentHidden?: number | null;
+  /**
      * FULL만
      * @nullable
      */

@@ -7,6 +7,7 @@ import { liveAutoActionsOf } from '@/entities/auto-action';
 import { approvalsQuery } from '@/shared/api/approvals-query';
 import { autoActionsQuery } from '@/shared/api/auto-actions-query';
 import { readinessQuery } from '@/shared/api/readiness-query';
+import { saleReviewsQuery } from '@/shared/api/sale-reviews-query';
 import { hostActions, useLiveHost } from '@/shared/model/live-host';
 
 /** 회차 단계·승인 수를 다시 읽는 간격 60초 [가정] */
@@ -51,6 +52,15 @@ export function useCsApprovals(enabled: boolean, pathname: string): number | nul
     if (isOn) void client.refetchQueries({ queryKey: MY_APPROVALS.queryKey, stale: true, predicate: ({ state }) => state.status === 'success' }, { cancelRefetch: false });
   }, [client, isOn, pathname]);
   return isOn && !error && data?.items ? data.items.length : null;
+}
+
+const WAITING_REVIEWS = saleReviewsQuery('SUBMITTED');
+
+/** 판매 승인을 기다리는 공연 수(메뉴의 숫자). 아직 모르거나 읽지 못하면 null. 60초마다 다시 읽는다 */
+export function useWaitingSaleReviews(enabled: boolean): string | null {
+  const { data, error } = useQuery({ ...WAITING_REVIEWS, enabled: enabled && opsApiAvailable(), refetchInterval: pollEvery(REFRESH_MS), staleTime: FRESHNESS.session.staleTime });
+  if (error || !data) return null;
+  return data.nextCursor ? `${data.items.length}+` : String(data.items.length);
 }
 
 /** 끊김이 5초 넘게 이어졌는가 */

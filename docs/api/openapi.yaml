@@ -2472,6 +2472,7 @@ components:
         summary: { type: string, description: "FULL만" }
         documents: { type: array, items: { $ref: '#/components/schemas/ComplianceDocument' }, description: "FULL만. 공문 원본(OFFICIAL_LETTER)과 조치 결과서(TAKEDOWN_REPORT)" }
         takenDownAt: { type: [string, 'null'], format: date-time, description: "FULL만" }
+        sameContentHidden: { type: [integer, 'null'], minimum: 0, description: "FULL이고 한 건을 볼 때만. 이 통보와 같은 내용이라 저절로 숨긴 글 가운데 지금도 숨어 있는 수(control-tower §9). 차단 전이거나 읽지 못했으면 null" }
         withdrawnAt: { type: [string, 'null'], format: date-time, description: "FULL만" }
     ComplianceNoticePage: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/ComplianceNotice' } }, nextCursor: { type: [string, 'null'] } } }
     DataRequest:
@@ -3292,6 +3293,35 @@ components:
       properties:
         restrictionId: { type: string, format: uuid }
         state: { type: string, enum: [LIFTED, APPLYING], description: "LIFTED 두 곳에 반영됨, APPLYING 반영을 기다림" }
+    OpsSettlementCaseCounts:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [kind, openCount]
+            properties:
+              kind: { type: string, x-extensible-enum: [SELLER_KYC_REQUIRED, PAYOUT_ERROR, PAYOUT_FAILED, PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH, PG_BALANCE_MISMATCH], description: "건 종류(OpsCase.kind와 같은 값)" }
+              openCount: { type: integer, minimum: 0 }
+    OpsProvisionStatistics:
+      type: object
+      required: [halfYear, from, to, items]
+      properties:
+        halfYear: { type: string }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time, description: "이 시각은 넣지 않는다" }
+        items:
+          type: array
+          items:
+            type: object
+            required: [kind, agencyName, documents, subjects]
+            properties:
+              kind: { type: string, enum: [REPORT, CDR, SUBSCRIBER], description: "REPORT 신고기관 사실 확인, CDR 통신사실확인자료, SUBSCRIBER 통신이용자정보" }
+              agencyName: { type: string }
+              documents: { type: integer, minimum: 1, description: "제공한 문서(요청서) 수" }
+              subjects: { type: [integer, 'null'], minimum: 0, description: "대상자 수. 보존 끝으로 대상자를 지운 요청이 섞였으면 null" }
     OpsDownloadRecordPage:
       type: object
       description: "개인정보가 든 자료를 내려받은 기록 한 쪽(관리 계정 접속기록 admin_data_access의 DOWNLOAD). 접속지 IP는 싣지 않는다"
@@ -8913,6 +8943,23 @@ paths:
         '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable: payment-svc·도메인 서비스에 닿지 못함" }
   /v1/ops/settlements:
     get: { operationId: listOpsSettlements, tags: [ops], x-peaket-roles: [viewer, operator, commander], summary: "정산서 목록(종류·상태·결제사·결제 상점·지급일 필터)", description: "FR-062, POL-039. 관제 역할(viewer·operator·commander)만. CS 담당자는 정산 화면(SCR-049)을 쓰지 않아 403이고, 정산 이의는 CS 처리함 '정산 이의' 건으로만 본다. 응답의 정산 계좌는 은행과 끝 4자리뿐이다(소유자 결정 2026-10-30, open-items 72번, docs/features/settlement.md §9)", security: [{ opsCookie: [] }], parameters: [{ name: kind, in: query, description: "회차(EVENT)·상품(PRODUCT) 정산서(추천 적용 2026-10-14, ADR-0062)", schema: { type: string, enum: [EVENT, PRODUCT] } }, { name: status, in: query, schema: { type: string } }, { name: pg, in: query, schema: { type: string } }, { name: pgStore, in: query, schema: { type: string, enum: [STANDARD, ESCROW, ONSITE] } }, { name: payoutDate, in: query, schema: { type: string, format: date } }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }], responses: { '200': { description: 정산서 목록, content: { application/json: { schema: { $ref: '#/components/schemas/SettlementStatementPage' } } } } } }
+  /v1/ops/settlement-case-counts:
+    get:
+      operationId: getOpsSettlementCaseCounts
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "정산 건의 종류별 열린 수"
+      description: "SCR-049, FR-062, d5 §7.10, ADR-0679. CS 처리함에 쌓인 지급·대사·판매자 확인 건 가운데 끝나지 않은 것을 종류마다 센다. 건의 내용과 대상은 싣지 않는다. 0건인 종류도 준다. Cache-Control: no-store"
+      security:
+        - opsCookie: []
+      responses:
+        '200':
+          description: "종류별 열린 수"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpsSettlementCaseCounts' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
   /v1/ops/settlements/{statementId}/dispute-dismissal:
     post: { operationId: createOpsSettlementDisputeDismissal, tags: [ops], x-peaket-roles: [cs_lead], summary: "정산 이의 기각(사유 필수, 파트너에게 다시 알림)", description: "FR-062, POL-038, POL-039. DISPUTED → NOTIFIED. 조정이 필요하면 adjustments를 쓴다. cs_lead가 CS 처리함 '정산 이의' 건 상세에서 부른다(정산 화면에서 부르지 않는다, open-items 72번, docs/features/settlement.md §9)", security: [{ opsCookie: [] }], parameters: [{ name: statementId, in: path, required: true, schema: { type: string } }], requestBody: { content: { application/json: { schema: { additionalProperties: false, type: object, required: [reason], properties: { reason: { type: string } } } } } }, responses: { '200': { description: 기각·재통지 }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 정산서일 때(payment-svc 404를 그대로 넘김)" }, '409': { $ref: '#/components/responses/Problem', description: 이의 상태가 아님 } } }
   /v1/ops/settlements/{statementId}/approval-brief:
@@ -9296,6 +9343,26 @@ paths:
         '404': { $ref: '#/components/responses/Problem', description: "not-found" }
         '409': { $ref: '#/components/responses/Problem', description: "이미 끝난 제한(booking-restriction-ended), 부정 예매 제한(booking-restriction-needs-case)" }
         '503': { $ref: '#/components/responses/Problem', description: "두 곳에 보내지 못함(dependency-unavailable). 다시 누르면 이어서 한다" }
+  /v1/ops/compliance/provision-statistics/{halfYear}:
+    get:
+      operationId: getOpsProvisionStatistics
+      tags: [ops]
+      x-peaket-roles: [operator, commander]
+      summary: "기관에 제공한 자료의 반기 현황(종류·기관별 수)"
+      description: "SCR-032 ⑥, FR-034, control-tower §9, ADR-0679. 반기가 끝난 뒤 30일 안에 하는 보고와 통보에 쓸 수를 제공 대장에서 센다. 반기는 한국 시각이고 제출한 날로 센다. 대상자 값은 싣지 않는다. Cache-Control: no-store"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: halfYear, in: path, required: true, schema: { type: string, pattern: '^\d{4}-H[12]$' }, description: "예 2026-H2" }
+      responses:
+        '200':
+          description: "반기 현황"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpsProvisionStatistics' }
+        '400': { $ref: '#/components/responses/Problem', description: "반기 모양이 틀림" }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
   /v1/ops/download-records:
     get:
       operationId: listOpsDownloadRecords

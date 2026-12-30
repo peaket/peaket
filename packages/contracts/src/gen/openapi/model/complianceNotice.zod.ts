@@ -12,6 +12,8 @@
 import * as zod from 'zod';
 
 export const complianceNoticeDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+export const complianceNoticeSameContentHiddenMin = 0;
+
 
 export const ComplianceNotice = zod.object({
   "view": zod.enum(['SUMMARY', 'FULL']),
@@ -34,6 +36,7 @@ export const ComplianceNotice = zod.object({
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 공문 원본(OFFICIAL_LETTER)과 조치 결과서(TAKEDOWN_REPORT)'),
   "takenDownAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
+  "sameContentHidden": zod.int().min(complianceNoticeSameContentHiddenMin).nullish().describe('FULL이고 한 건을 볼 때만. 이 통보와 같은 내용이라 저절로 숨긴 글 가운데 지금도 숨어 있는 수(control-tower §9). 차단 전이거나 읽지 못했으면 null'),
   "withdrawnAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만')
 }).describe('신고기관·수사기관 통보 한 건(GET /v1/ops/compliance/notices·/v1/ops/compliance/notices/{noticeId}). 칸 가림은 docs/security/authz-matrix.md §4.1 \'기관 요청\' 행이다. CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고, operator·commander는 view FULL로 나머지 칸도 받는다. 상태는 OPEN(처리 기한 진행 중, 아직 차단하지 않음), TAKEN_DOWN(명령 10으로 차단함), WITHDRAWN(통보 철회로 복원함)이다(추천 적용 2026-10-30, open-items 74번)')
 

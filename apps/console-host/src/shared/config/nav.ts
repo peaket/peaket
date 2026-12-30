@@ -62,7 +62,11 @@ const ITEMS: Record<Key, { label: string; href: string; icon: string }> = {
 
 type NavBadge = { text: string; tone?: 'warning' };
 
-/** 보드(?state=)의 메뉴 숫자. 실제 화면에는 넣지 않는다(세어 주는 서버 값이 붙으면 그 값을 넘긴다) */
+/** 실제 화면의 메뉴 숫자. 0건과 아직 모르는 값은 달지 않는다 */
+export const liveBadges = (waitingSaleReviews: string | null): Partial<Record<Key, NavBadge>> =>
+  waitingSaleReviews === null || waitingSaleReviews === '0' ? {} : { 'sale-reviews': { text: waitingSaleReviews } };
+
+/** 보드(?state=)의 메뉴 숫자. 실제 화면은 liveBadges를 쓴다 */
 export const BOARD_BADGES: Partial<Record<Key, NavBadge>> = {
   'cs-inbox': { text: '7', tone: 'warning' },
   'cs-approvals': { text: '1' },

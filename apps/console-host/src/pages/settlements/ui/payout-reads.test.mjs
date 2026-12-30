@@ -98,3 +98,28 @@ test("BX-T11 ⑭ 화면이 모르는 결제 상점은 '일반'이 아니라 알 
   assert.ok(s.text().includes('토스 알 수 없는 상점'));
   assert.doesNotMatch(s.text(), /토스페이먼츠 일반 상점|토스 일반|NEW_STORE/);
 });
+
+const COUNTS = '/v1/ops/settlement-case-counts';
+const counts = ok({ items: [{ kind: 'PAYOUT_FAILED', openCount: 2 }, { kind: 'PAYOUT_ERROR', openCount: 0 }, { kind: 'SELLER_KYC_REQUIRED', openCount: 1 }] });
+const caseLinks = (s) => s.all((n) => n.tag === 'a' && (n.getAttribute('href') ?? '').startsWith('/cs/inbox')).map((n) => n.getAttribute('href'));
+
+test('SCR-049 정산 건 수 ① 건이 있는 종류만 수를 보이고, 운영자에게는 그 종류로 거른 처리함 링크를 준다', async (t) => {
+  await signIn(t, 'operator');
+  const s = await openPayouts(t, payoutServer({ [`GET ${COUNTS}`]: counts }));
+  assert.ok(s.text().includes('지급 요청 실패 2건'));
+  assert.ok(!s.text().includes('지급 요청 오류 0건'));
+  assert.deepEqual(caseLinks(s), ['/cs/inbox?kind=PAYOUT_FAILED', '/cs/inbox?kind=SELLER_KYC_REQUIRED']);
+});
+
+test('SCR-049 정산 건 수 ② 처리함을 못 여는 열람자에게는 링크 없이 수만 보인다', async (t) => {
+  await signIn(t, 'viewer');
+  const s = await openPayouts(t, payoutServer({ [`GET ${COUNTS}`]: counts }));
+  assert.ok(s.text().includes('지급 요청 실패 2건'));
+  assert.deepEqual(caseLinks(s), []);
+});
+
+test('SCR-049 정산 건 수 ③ 읽지 못하면 없다고 적지 않는다', async (t) => {
+  const s = await openPayouts(t, payoutServer({ [`GET ${COUNTS}`]: status(503, 'dependency-unavailable') }));
+  assert.ok(s.text().includes('정산 건 수를 읽지 못했습니다'));
+  assert.ok(!s.text().includes('사람이 볼 정산 건이 없습니다'));
+});

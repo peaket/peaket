@@ -1,6 +1,9 @@
 // SCR-048 판매 중지·재개의 지금 상태 알림(ADR-0123, d5 §7.9 ④): 보낸 요청, 승인 대기, 판매 중지됨.
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
+import { opsApiAvailable } from '@/shared/api';
 import { kstDateTime } from '@/shared/lib/kst';
+import { heldStatementsQuery, heldStatementsText } from '../model/held-statements';
 import { suspensionText } from '../model/labels';
 import type { SaleReviewDetail } from '../model/sale-review';
 import type { SentSuspension, suspensionPendingOf } from '../model/use-suspension-request';
@@ -9,6 +12,13 @@ export interface SuspensionBannersProps {
   suspendResult: SentSuspension | null;
   pending: ReturnType<typeof suspensionPendingOf>;
   detail: SaleReviewDetail;
+}
+
+/** 이 공연의 판매 중지로 지급을 멈춘 정산서 수. 정산서를 읽지 못하면 아무것도 적지 않는다 */
+function HeldStatements({ detail }: { detail: SaleReviewDetail }) {
+  const { data } = useQuery({ ...heldStatementsQuery, enabled: opsApiAvailable() });
+  const text = heldStatementsText(data, detail.events.map((e) => e.eventId));
+  return text ? <strong>{text}</strong> : null;
 }
 
 export function SuspensionBanners({ suspendResult, pending, detail }: SuspensionBannersProps) {
@@ -54,7 +64,7 @@ export function SuspensionBanners({ suspendResult, pending, detail }: Suspension
         <div className="banner banner-danger" role="alert">
           <div className="banner-body">
             <span className="banner-title">판매 중지{detail.suspension ? `: ${suspensionText(detail.suspension)}` : ''}</span>
-            {detail.suspension ? `${kstDateTime(detail.suspension.suspendedAt)}부터 ` : ''}공개와 검색에서 빠졌고 새 판매가 막혔습니다. 이미 판매한 티켓은 유효하고, 정산 지급은 보류됩니다.
+            {detail.suspension ? `${kstDateTime(detail.suspension.suspendedAt)}부터 ` : ''}공개와 검색에서 빠졌고 새 판매가 막혔습니다. 이미 판매한 티켓은 유효하고, 정산 지급은 보류됩니다. <HeldStatements detail={detail} />
           </div>
         </div>
       ) : null}

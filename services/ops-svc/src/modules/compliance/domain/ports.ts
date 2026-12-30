@@ -1,4 +1,5 @@
 // compliance 모듈의 포트(F-07-11). 저장소·core-svc 내부 호출·감사·재인증·파일 저장을 바깥으로 분리한다.
+import type { ProvisionStatisticsReader } from './provision-statistics.js';
 import type { ComplianceDocumentKind, ComplianceDocumentMediaType, ComplianceDocumentOwnerKind, ComplianceDocumentRecord, ComplianceScanStatus } from './compliance-document.js';
 import type { ComplianceAction, ComplianceActionRecord, ComplianceNoticeRecord, ComplianceStatus } from './compliance-notice.js';
 import type { AccessFindingRecord, AccessReviewRecord } from './access-review.js';
@@ -151,7 +152,7 @@ export interface ComplianceDocumentStore {
 }
 
 /** 한 저장소가 자료 요청·사고·접속기록 점검·문서 메타데이터를 모두 맡는다(메모리 시험과 Drizzle 운영) */
-export interface ComplianceRecordsStore extends DataRequestStore, IncidentStore, AccessReviewStore, ComplianceDocumentStore {}
+export interface ComplianceRecordsStore extends DataRequestStore, IncidentStore, AccessReviewStore, ComplianceDocumentStore, ProvisionStatisticsReader {}
 
 export interface ComplianceApplyInput {
   readonly noticeId: string;

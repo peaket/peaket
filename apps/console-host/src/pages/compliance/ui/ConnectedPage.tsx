@@ -35,6 +35,7 @@ import { AccessReviewSummary } from './connected/AccessReviewSummary';
 import { DataRequestPanel } from './connected/DataRequestPanel';
 import { IncidentPanel } from './connected/IncidentPanel';
 import { NoticePanel } from './connected/NoticePanel';
+import { ProvisionStatistics } from './connected/ProvisionStatistics';
 import { RegisterDialog } from './RegisterDialog';
 
 const ROLES = ['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'];
@@ -236,6 +237,8 @@ export function ConnectedPage() {
           </div>
         </section>
       ) : null}
+
+      {isTabReady && tab === 'requests' && isWriter ? <ProvisionStatistics nowMs={nowMs} /> : null}
 
       {isTabReady && tab === 'holds' ? (
         <section className="widget">

@@ -34,6 +34,7 @@ import { TICKET_ISSUE_REQUEUE, type TicketIssueRequeue } from './domain/ticket-r
 import type { SupportCaseReplyPort, SupportInquiryLifecyclePort, SupportInquiryRecordPort } from './domain/support-case.js';
 import { CS_CASE_DISPATCH_TICK_MS, type CsAppealPorts, type CsAppealStore } from './domain/verification-appeal.js';
 import { CasesController } from './inbound/cases.controller.js';
+import { SETTLEMENT_CASE_COUNTS, SettlementCaseCountsController } from './inbound/settlement-case-counts.controller.js';
 import { OpsCasesController } from './inbound/ops-cases.controller.js';
 
 export interface CsCaseKitOptions {
@@ -215,8 +216,9 @@ export class CasesModule {
     const inquiries = inquiryLifecycleOf(o.supportCases);
     return {
       module: CasesModule,
-      controllers: [CasesController, OpsCasesController],
+      controllers: [CasesController, OpsCasesController, SettlementCaseCountsController],
       providers: [
+        { provide: SETTLEMENT_CASE_COUNTS, useValue: kit.store },
         { provide: CS_CASE_KIT, useValue: kit },
         { provide: ReceiveCaseRequested, useValue: kit.receive },
         { provide: CsCaseDeadlineTick, useValue: kit.tick },

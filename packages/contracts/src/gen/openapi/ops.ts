@@ -2276,6 +2276,8 @@ export const ListOpsComplianceNoticesQueryParams = zod.object({
 })
 
 export const listOpsComplianceNoticesResponseItemsItemDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+export const listOpsComplianceNoticesResponseItemsItemSameContentHiddenMin = 0;
+
 
 
 export const ListOpsComplianceNoticesResponse = zod.object({
@@ -2300,6 +2302,7 @@ export const ListOpsComplianceNoticesResponse = zod.object({
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 공문 원본(OFFICIAL_LETTER)과 조치 결과서(TAKEDOWN_REPORT)'),
   "takenDownAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
+  "sameContentHidden": zod.int().min(listOpsComplianceNoticesResponseItemsItemSameContentHiddenMin).nullish().describe('FULL이고 한 건을 볼 때만. 이 통보와 같은 내용이라 저절로 숨긴 글 가운데 지금도 숨어 있는 수(control-tower §9). 차단 전이거나 읽지 못했으면 null'),
   "withdrawnAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만')
 }).describe('신고기관·수사기관 통보 한 건(GET /v1/ops/compliance/notices·/v1/ops/compliance/notices/{noticeId}). 칸 가림은 docs/security/authz-matrix.md §4.1 \'기관 요청\' 행이다. CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고, operator·commander는 view FULL로 나머지 칸도 받는다. 상태는 OPEN(처리 기한 진행 중, 아직 차단하지 않음), TAKEN_DOWN(명령 10으로 차단함), WITHDRAWN(통보 철회로 복원함)이다(추천 적용 2026-10-30, open-items 74번)')),
   "nextCursor": zod.string().nullish()
@@ -2346,6 +2349,8 @@ export const GetOpsComplianceNoticeParams = zod.object({
 })
 
 export const getOpsComplianceNoticeResponseDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+export const getOpsComplianceNoticeResponseSameContentHiddenMin = 0;
+
 
 
 export const GetOpsComplianceNoticeResponse = zod.object({
@@ -2369,6 +2374,7 @@ export const GetOpsComplianceNoticeResponse = zod.object({
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 공문 원본(OFFICIAL_LETTER)과 조치 결과서(TAKEDOWN_REPORT)'),
   "takenDownAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
+  "sameContentHidden": zod.int().min(getOpsComplianceNoticeResponseSameContentHiddenMin).nullish().describe('FULL이고 한 건을 볼 때만. 이 통보와 같은 내용이라 저절로 숨긴 글 가운데 지금도 숨어 있는 수(control-tower §9). 차단 전이거나 읽지 못했으면 null'),
   "withdrawnAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만')
 }).describe('신고기관·수사기관 통보 한 건(GET /v1/ops/compliance/notices·/v1/ops/compliance/notices/{noticeId}). 칸 가림은 docs/security/authz-matrix.md §4.1 \'기관 요청\' 행이다. CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고, operator·commander는 view FULL로 나머지 칸도 받는다. 상태는 OPEN(처리 기한 진행 중, 아직 차단하지 않음), TAKEN_DOWN(명령 10으로 차단함), WITHDRAWN(통보 철회로 복원함)이다(추천 적용 2026-10-30, open-items 74번)')
 
@@ -6982,6 +6988,21 @@ export const ListOpsSettlementsResponse = zod.object({
 })
 
 /**
+ * SCR-049, FR-062, d5 §7.10, ADR-0679. CS 처리함에 쌓인 지급·대사·판매자 확인 건 가운데 끝나지 않은 것을 종류마다 센다. 건의 내용과 대상은 싣지 않는다. 0건인 종류도 준다. Cache-Control: no-store
+ * @summary 정산 건의 종류별 열린 수
+ */
+export const getOpsSettlementCaseCountsResponseItemsItemOpenCountMin = 0;
+
+
+
+export const GetOpsSettlementCaseCountsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "kind": zod.string().describe('건 종류(OpsCase.kind와 같은 값)'),
+  "openCount": zod.int().min(getOpsSettlementCaseCountsResponseItemsItemOpenCountMin)
+}))
+})
+
+/**
  * FR-062, POL-038, POL-039. DISPUTED → NOTIFIED. 조정이 필요하면 adjustments를 쓴다. cs_lead가 CS 처리함 '정산 이의' 건 상세에서 부른다(정산 화면에서 부르지 않는다, open-items 72번, docs/features/settlement.md §9)
  * @summary 정산 이의 기각(사유 필수, 파트너에게 다시 알림)
  */
@@ -8529,6 +8550,34 @@ export const CreateOpsBookingRestrictionLiftBody = zod.object({
 export const CreateOpsBookingRestrictionLiftResponse = zod.object({
   "restrictionId": zod.uuid(),
   "state": zod.enum(['LIFTED', 'APPLYING']).describe('LIFTED 두 곳에 반영됨, APPLYING 반영을 기다림')
+})
+
+/**
+ * SCR-032 ⑥, FR-034, control-tower §9, ADR-0679. 반기가 끝난 뒤 30일 안에 하는 보고와 통보에 쓸 수를 제공 대장에서 센다. 반기는 한국 시각이고 제출한 날로 센다. 대상자 값은 싣지 않는다. Cache-Control: no-store
+ * @summary 기관에 제공한 자료의 반기 현황(종류·기관별 수)
+ */
+export const getOpsProvisionStatisticsPathHalfYearRegExp = new RegExp('^\\d{4}-H[12]$');
+
+
+export const GetOpsProvisionStatisticsParams = zod.object({
+  "halfYear": zod.string().regex(getOpsProvisionStatisticsPathHalfYearRegExp).describe('예 2026-H2')
+})
+
+
+export const getOpsProvisionStatisticsResponseItemsItemSubjectsMin = 0;
+
+
+
+export const GetOpsProvisionStatisticsResponse = zod.object({
+  "halfYear": zod.string(),
+  "from": zod.iso.datetime({"offset":true}),
+  "to": zod.iso.datetime({"offset":true}).describe('이 시각은 넣지 않는다'),
+  "items": zod.array(zod.object({
+  "kind": zod.enum(['REPORT', 'CDR', 'SUBSCRIBER']).describe('REPORT 신고기관 사실 확인, CDR 통신사실확인자료, SUBSCRIBER 통신이용자정보'),
+  "agencyName": zod.string(),
+  "documents": zod.int().min(1).describe('제공한 문서(요청서) 수'),
+  "subjects": zod.int().min(getOpsProvisionStatisticsResponseItemsItemSubjectsMin).nullable().describe('대상자 수. 보존 끝으로 대상자를 지운 요청이 섞였으면 null')
+}))
 })
 
 /**
