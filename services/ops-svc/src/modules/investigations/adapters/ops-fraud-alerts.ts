@@ -2,10 +2,16 @@
 // 정본: docs/features/control-tower.md §9.2 '취소 마감 알림'(ops-svc가 직접 띄운다. 회차와 사건 수만), docs/features/forensic-replay.md §6(기록 불일치 SEV2, 후보 계산 실패 SEV3).
 // 계정·사건 ID·사유는 싣지 않는다. 같은 회차·판·종류는 한 건이다(OpsAlertStore.open의 멱등).
 import { RecordOpsAlert, type OpsAlertStore } from '../../alerts/index.js';
+import type { FraudAction } from '../domain/fraud-action.js';
 import type { CancelDeadlineAlert, FraudAlerts } from '../domain/ports.js';
 
 const DEADLINE_KINDS = { SEV3: 'fraud-cancel-deadline-12h', SEV2: 'fraud-cancel-deadline-2h' } as const;
 const SOURCE = 'investigations';
+const EXPIRED_REASONS: Readonly<Record<FraudAction, string>> = {
+  CANCEL_TICKETS: '표 취소 요청이 승인되지 않은 채 취소 마감이 지나 만료됐습니다. 이제 표는 취소할 수 없고 이용 제한만 요청할 수 있습니다',
+  RESTRICT: '이용 제한 요청이 기한 안에 승인되지 않아 만료됐습니다. 필요하면 다시 요청하세요',
+  LIFT_RESTRICTION: '이용 제한 풀기 요청이 기한 안에 승인되지 않아 만료됐습니다. 필요하면 다시 요청하세요',
+};
 
 export class OpsFraudAlerts implements FraudAlerts {
   readonly #record: RecordOpsAlert;
@@ -28,6 +34,18 @@ export class OpsFraudAlerts implements FraudAlerts {
       source: SOURCE,
       reason: '부정 예매 조사 작업에 확인할 일이 생겼습니다',
       detail: { eventId: i.eventId, version: i.version },
+    });
+  }
+
+  /** 누가 요청했고 무슨 사건인지는 싣지 않는다. 사건 기록(ACTION_EXPIRED)이 가진다 */
+  async approvalExpired(i: Parameters<NonNullable<FraudAlerts['approvalExpired']>>[0]): Promise<void> {
+    await this.#record.handle({
+      eventKey: i.approvalId,
+      kind: 'fraud-approval-expired',
+      severity: 'SEV3',
+      source: SOURCE,
+      reason: EXPIRED_REASONS[i.action],
+      detail: { eventId: i.eventId, category: 'legal' },
     });
   }
 

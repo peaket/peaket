@@ -150,7 +150,7 @@ const waiting = (): ProblemError => new ProblemError({ type: 'cs-case-waiting', 
 class StaleDecision extends Error {}
 
 /** 한 건의 호출 차례(domain DISPATCH_CALLS와 같다, bot-defense §12 '기다림과 이어 보내기') */
-const CALL_ORDER = sql`array['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE']::text[]`;
+const CALL_ORDER = sql`array['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE', 'FAN_NOTICE']::text[]`;
 
 @Injectable()
 export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHandoverStore, AppealResultStore {

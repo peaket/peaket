@@ -513,6 +513,7 @@ const service = await createService({
       ...(csAppealPorts.labels ? { labels: csAppealPorts.labels } : {}),
       ...(csAppealPorts.evidence ? { evidence: csAppealPorts.evidence } : {}),
       ...(csAppealPorts.holds ? { holds: csAppealPorts.holds } : {}),
+      ...(csAppealPorts.notices ? { notices: csAppealPorts.notices } : {}),
       signals: csDispatchSignals,
     },
     ...(merchReturns ? { merchReturns } : {}),

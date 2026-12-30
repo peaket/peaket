@@ -65,6 +65,7 @@ describe('B-T28 ③ B-T10 ③ 인정', () => {
       ['QUEUE_RESOLVE', 'APPLIED', 1, null],
       ['TRUST_LABEL', 'APPLIED', 1, null],
       ['ACCOUNT_HOLD_CLOSE', 'APPLIED', 1, null],
+      ['FAN_NOTICE', 'APPLIED', 1, null],
     ]);
   });
 
@@ -157,13 +158,13 @@ describe('B-T28 ④ B-T10 ④ 기각', () => {
     ]);
   });
 
-  test('B-T28 ④ 기각 건의 보낼 호출은 정확히 QUEUE_RESOLVE·ACCOUNT_HOLD_CLOSE이고 차단 목록 변화는 null이다', async () => {
+  test('B-T28 ④ 기각 건의 보낼 호출은 정확히 QUEUE_RESOLVE·ACCOUNT_HOLD_CLOSE·FAN_NOTICE이고 차단 목록 변화는 null이다', async () => {
     const { h, caseId } = await ready();
     const lead = h.as('cs_lead');
     expect((await h.decide(lead, caseId, { outcome: 'REJECTED', resultNote: '판정을 유지한다' }, { ifMatch: '"1"' })).status).toBe(202);
     await untilAttempted(h, caseId, REJECT_CALLS);
     const va = await h.appealOf(caseId);
-    expect((va.dispatch as Array<{ call: string }>).map((d) => d.call)).toEqual(['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'ACCOUNT_HOLD_CLOSE']);
+    expect((va.dispatch as Array<{ call: string }>).map((d) => d.call)).toEqual(['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'ACCOUNT_HOLD_CLOSE', 'FAN_NOTICE']);
     expect(va.decision).toEqual({ outcome: 'REJECTED', decidedBy: lead['x-user-id'], decidedAt: new Date(h.clock.now()).toISOString(), blockListChange: null });
     expect(va.reflectState).toBe('APPLIED');
     const audit = h.audit.entries.filter((e) => e.recordType === 'CS_CASE_UPDATED' && e.recordId === caseId).map((e) => e.record.payload);

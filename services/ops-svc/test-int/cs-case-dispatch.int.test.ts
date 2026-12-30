@@ -39,7 +39,7 @@ async function opsService(name: string): Promise<Svc> {
       database: db,
       calendar: testCalendar(),
       background: false,
-      ...(made ? { csAppeals: { ...(made.appeals ? { appeals: made.appeals } : {}), ...(made.labels ? { labels: made.labels } : {}), ...(made.evidence ? { evidence: made.evidence } : {}), ...(made.holds ? { holds: made.holds } : {}) } } : {}),
+      ...(made ? { csAppeals: { ...(made.appeals ? { appeals: made.appeals } : {}), ...(made.labels ? { labels: made.labels } : {}), ...(made.evidence ? { evidence: made.evidence } : {}), ...(made.holds ? { holds: made.holds } : {}), ...(made.notices ? { notices: made.notices } : {}) } } : {}),
     }),
     env: { PEAKET_ENV: 'ci', OTEL_SERVICE_NAME: name },
     clock,
@@ -117,6 +117,7 @@ describe('B-T28 ② 결정 한 트랜잭션', () => {
         ['ACCOUNT_HOLD_CLOSE', '2'],
         ['ACCOUNT_HOLD_OPEN', '1'],
         ['APPEAL_COPY', '1'],
+        ['FAN_NOTICE', '2'],
         ['QUEUE_RESOLVE', '2'],
         ['TRUST_LABEL', '2'],
       ]);
@@ -194,7 +195,7 @@ describe('B-T28 ② 결정 한 트랜잭션', () => {
     const won = a.status === 202 ? 'ACCEPTED' : 'REJECTED';
     expect((await q<{ appeal_result: string }>('select appeal_result from verification_case where case_id = $1', [caseId]))[0]!.appeal_result).toBe(won);
     expect((await q<{ n: string }>("select count(*)::text as n from audit_chain where record_type = 'CS_CASE_UPDATED' and record_id = $1", [caseId]))[0]!.n).toBe('1');
-    expect((await dispatchRows(caseId)).map((d) => d.call)).toEqual(won === 'ACCEPTED' ? ['ACCOUNT_HOLD_CLOSE', 'ACCOUNT_HOLD_OPEN', 'APPEAL_COPY', 'QUEUE_RESOLVE', 'TRUST_LABEL'] : ['ACCOUNT_HOLD_CLOSE', 'ACCOUNT_HOLD_OPEN', 'APPEAL_COPY', 'QUEUE_RESOLVE']);
+    expect((await dispatchRows(caseId)).map((d) => d.call)).toEqual(won === 'ACCEPTED' ? ['ACCOUNT_HOLD_CLOSE', 'ACCOUNT_HOLD_OPEN', 'APPEAL_COPY', 'FAN_NOTICE', 'QUEUE_RESOLVE', 'TRUST_LABEL'] : ['ACCOUNT_HOLD_CLOSE', 'ACCOUNT_HOLD_OPEN', 'APPEAL_COPY', 'FAN_NOTICE', 'QUEUE_RESOLVE']);
   });
 
   test('B-T28 ② 같은 Idempotency-Key·같은 본문을 다른 인스턴스로 다시 보내도 같은 202이고, 다른 본문은 422 idempotency-key-reused다', async () => {

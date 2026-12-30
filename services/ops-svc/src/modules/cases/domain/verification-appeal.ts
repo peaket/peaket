@@ -1,7 +1,7 @@
 // 추가 검증 이의(VERIFICATION_APPEAL) 처리 계약(F-06-7 GAT-280, ADR-0364 결정 8·9, 시험 B-T28).
 // 동작의 정본은 docs/features/bot-defense.md §12 'CS 처리 첫 구현', 표는 docs/data.md verification_case·cs_case_dispatch(ops 0031)다.
 // - 건이 열릴 때: 같은 트랜잭션에 verification_case(내용 없음, PENDING)와 보낼 호출 APPEAL_COPY·ACCOUNT_HOLD_OPEN(연 때의 판)
-// - 결정: 인정 QUEUE_RESOLVE·TRUST_LABEL·ACCOUNT_HOLD_CLOSE, 기각 QUEUE_RESOLVE·ACCOUNT_HOLD_CLOSE(해결한 새 판)
+// - 결정: 인정 QUEUE_RESOLVE·TRUST_LABEL·ACCOUNT_HOLD_CLOSE·FAN_NOTICE, 기각 QUEUE_RESOLVE·ACCOUNT_HOLD_CLOSE·FAN_NOTICE(해결한 새 판)
 // - 다시 보내기: n번째 실패의 다음 시각 = 실패 시각 + min(10초 × 2^(n−1), 10분), 8번째 실패에서 반영 실패(FAILED)와 SEV3 경보, 그 뒤에도 10분마다
 // pid·계정 ID는 받는 쪽 호출에만 싣고 응답·운영 로그·감사 기록에는 싣지 않는다.
 import type { AppealSource } from './appeal-result.js';
@@ -9,8 +9,8 @@ import type { AuditRecord } from '../../audit/index.js';
 import type { CsCase } from './cs-case.js';
 
 export type AppealOutcome = 'ACCEPTED' | 'REJECTED';
-/** 이의 건 하나를 처리하면서 받는 쪽에 보내는 호출 다섯(열 때·결정할 때 필요한 것만 골라 보낸다) */
-export const DISPATCH_CALLS = ['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE'] as const;
+/** 이의 건 하나를 처리하면서 받는 쪽에 보내는 호출 여섯(열 때·결정할 때 필요한 것만 골라 보낸다) */
+export const DISPATCH_CALLS = ['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE', 'FAN_NOTICE'] as const;
 /** 한 건의 호출을 보내는 차례(bot-defense §12 '기다림과 이어 보내기') */
 export type DispatchCall = (typeof DISPATCH_CALLS)[number];
 export type DispatchState = 'PENDING' | 'APPLIED' | 'FAILED';
@@ -62,11 +62,11 @@ export function retryWaitMs(failures: number): number {
 
 /** 결정이 더하는 보낼 호출 */
 export function decisionCallsOf(outcome: AppealOutcome): DispatchCall[] {
-  return outcome === 'ACCEPTED' ? ['QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE'] : ['QUEUE_RESOLVE', 'ACCOUNT_HOLD_CLOSE'];
+  return outcome === 'ACCEPTED' ? ['QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE', 'FAN_NOTICE'] : ['QUEUE_RESOLVE', 'ACCOUNT_HOLD_CLOSE', 'FAN_NOTICE'];
 }
 
 /** 이의 내용을 기다리는 호출(회차·pid·계정을 쓴다). QUEUE_RESOLVE는 이의 ID만 써서 기다리지 않는다 */
-export const NEEDS_CONTENT: ReadonlySet<DispatchCall> = new Set<DispatchCall>(['ACCOUNT_HOLD_OPEN', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE']);
+export const NEEDS_CONTENT: ReadonlySet<DispatchCall> = new Set<DispatchCall>(['ACCOUNT_HOLD_OPEN', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE', 'FAN_NOTICE']);
 
 /** queue-svc GetVerificationAppeal의 내용 */
 export interface AppealContent {
@@ -120,6 +120,32 @@ export interface AccountHolds {
   set(i: { accountId: string; caseId: string; state: 'OPEN' | 'CLOSED'; version: number; kind?: 'VERIFICATION_APPEAL' | 'APPEAL' }, o?: CallOptions): Promise<{ changed: boolean }>;
 }
 
+/**
+ * 그 사람에게 알리는 재검토 결과. 인정했어도 대기가 이미 끝나 되돌릴 자리가 없으면 PASSED_LATE다
+ */
+export interface AppealResultNotice {
+  readonly appealId: string;
+  readonly accountId: string;
+  readonly eventId: string;
+  readonly result: 'PASSED' | 'PASSED_LATE' | 'BLOCKED';
+}
+
+/** core-svc notify의 재검토 결과 입구. 같은 이의는 몇 번 보내도 알림이 한 번이다 */
+export interface AppealResultNotices {
+  send(notice: AppealResultNotice, o?: CallOptions): Promise<void>;
+}
+
+/**
+ * 대기열 반영이 끝났을 때 알릴 결과. 아직 다시 보내는 중이면 undefined다(대기를 이어 간다고 먼저 말하면 안 된다).
+ * 다시 보내지 않는 실패는 되돌릴 대기가 없는 것과 같다
+ */
+export function noticeResultOf(outcome: AppealOutcome, queue: Pick<CsCaseDispatchRow, 'state' | 'nextAttemptAtMs' | 'result'>): AppealResultNotice['result'] | undefined {
+  const gaveUp = queue.state === 'FAILED' && queue.nextAttemptAtMs === null;
+  if (queue.state !== 'APPLIED' && !gaveUp) return undefined;
+  if (outcome === 'REJECTED') return 'BLOCKED';
+  return gaveUp || queue.result === 'NOT_ISOLATED' ? 'PASSED_LATE' : 'PASSED';
+}
+
 /** 받는 쪽 호출의 실패. code는 gRPC 상태 이름(UNAVAILABLE 등)이고, 주소 설정이 없으면 NOT_CONFIGURED다 */
 export class CsDispatchCallError extends Error {
   constructor(readonly code: string) {
@@ -139,6 +165,7 @@ export interface CsAppealPorts {
   readonly labels?: AppealLabels;
   readonly evidence?: VerdictEvidence;
   readonly holds?: AccountHolds;
+  readonly notices?: AppealResultNotices;
   readonly signals?: CsDispatchSignals;
 }
 

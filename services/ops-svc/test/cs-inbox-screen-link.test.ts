@@ -125,7 +125,7 @@ describe('B-T28 ⑦ 이의 심사 패널 ↔ ops-svc', () => {
     const r = await screen.createOpsCaseVerificationAppealDecision(caseId, { outcome: 'ACCEPTED', resultNote: NOTE }, { headers: { 'If-Match': ifMatchOf(version), 'Idempotency-Key': key } });
     expect([r.status, versionOfEtag(r.headers.get('etag')), caseViewOf(r.data)?.status]).toEqual([202, 2, 'RESOLVED']);
     expect(screen.sent.filter((s) => s.method === 'POST')).toEqual([{ method: 'POST', path: `/v1/ops/cases/${caseId}/verification-appeal-decision`, ifMatch: '"1"', idempotencyKey: key }]);
-    await untilAttempted(ah, caseId, ['QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE']);
+    await untilAttempted(ah, caseId, ['QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE', 'FAN_NOTICE']);
     const after = appealOfView((await screen.getOpsCase(caseId)).data);
     expect(after).toMatchObject({ decision: { outcome: 'ACCEPTED', decidedBy: who['x-user-id'], blockListChange: 'REMOVED' }, reflectState: 'APPLIED' });
     // 시험 리뷰 1 TR-01 반영: 패널이 결과로 바뀐다(실제 서버 응답 → 화면 패널 값, 계획 §4 appealPanelOf)
@@ -138,6 +138,7 @@ describe('B-T28 ⑦ 이의 심사 패널 ↔ ops-svc', () => {
       ['QUEUE_RESOLVE', '반영됨'],
       ['TRUST_LABEL', '반영됨'],
       ['ACCOUNT_HOLD_CLOSE', '반영됨'],
+      ['FAN_NOTICE', '반영됨'],
     ]);
     expect(ah.stubs.queue.count('ResolveVerificationAppeal')).toBe(1);
   });

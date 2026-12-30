@@ -351,7 +351,7 @@ export const RESULT_NOTE_MAX = 2000;
 
 export type AppealContentState = 'AVAILABLE' | 'PENDING' | 'GONE';
 export type AppealReflectState = 'NONE' | 'PENDING' | 'APPLIED' | 'FAILED';
-export type AppealDispatchCall = 'APPEAL_COPY' | 'ACCOUNT_HOLD_OPEN' | 'QUEUE_RESOLVE' | 'TRUST_LABEL' | 'ACCOUNT_HOLD_CLOSE';
+export type AppealDispatchCall = 'APPEAL_COPY' | 'ACCOUNT_HOLD_OPEN' | 'QUEUE_RESOLVE' | 'TRUST_LABEL' | 'ACCOUNT_HOLD_CLOSE' | 'FAN_NOTICE';
 
 // 객체 형 별칭(interface가 아니다): 응답 값(Record<string, unknown>)과 맞대어 볼 수 있게 한다
 export type VerificationAppealView = {
@@ -374,7 +374,7 @@ export type VerificationAppealView = {
   dispatch: { call: AppealDispatchCall; state: 'PENDING' | 'APPLIED' | 'FAILED'; attempts: number; lastError: string | null; updatedAt: string }[];
 };
 
-const DISPATCH_CALLS: readonly AppealDispatchCall[] = ['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE'];
+const DISPATCH_CALLS: readonly AppealDispatchCall[] = ['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE', 'FAN_NOTICE'];
 const REASON_CATEGORIES: readonly string[] = ['RAPID_REQUESTS', 'DEVICE_HISTORY', 'NETWORK', 'INTERACTION', 'HUMAN_CHECK', 'SHARED_PATTERN'];
 const oneOf = <T extends string>(v: unknown, values: readonly T[]): T | null => (typeof v === 'string' && (values as readonly string[]).includes(v) ? (v as T) : null);
 const strOrNull = (v: unknown): string | null => (typeof v === 'string' ? v : null);
@@ -478,6 +478,7 @@ const CALL_LABELS: Readonly<Record<AppealDispatchCall, string>> = {
   QUEUE_RESOLVE: '대기 참여 반영',
   TRUST_LABEL: '봇 라벨·차단 목록 반영',
   ACCOUNT_HOLD_CLOSE: '계정 병합 막기 풀기',
+  FAN_NOTICE: '이의를 낸 사람에게 결과 알리기',
 };
 
 export function dispatchCallLabel(call: string): string {

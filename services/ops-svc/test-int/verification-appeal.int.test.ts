@@ -18,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
 import * as casesModule from '../src/modules/cases/index.js';
-import { NOTE, appealEnv, loadWiring } from '../test/cs-appeal-support.js';
+import { NOTE, appealEnv, type CoreNoticeStub, loadWiring, startCoreNoticeStub } from '../test/cs-appeal-support.js';
 import { logSink, testCalendar } from '../test/cs-support.js';
 import { FakeIdentity } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -112,6 +112,7 @@ function realServer(name: string, bindings: () => Array<{ definition: grpc.Servi
 let queueSrv: RealServer;
 let trustSrv: RealServer;
 let identitySrv: RealServer;
+let core: CoreNoticeStub;
 
 beforeAll(async () => {
   container = await startPostgres();
@@ -140,7 +141,8 @@ beforeAll(async () => {
   identitySrv = realServer('identity', () => [{ definition: identityPackage().AccountHoldService.service, handlers: accountHoldHandlers({ hold: new SetAccountHold(sessions, systemClock) }, () => undefined) }]);
   await Promise.all([queueSrv.start(), trustSrv.start(), identitySrv.start()]);
 
-  const env = appealEnv({ addresses: { queue: `127.0.0.1:${queueSrv.port}`, trust: `127.0.0.1:${trustSrv.port}`, identity: `127.0.0.1:${identitySrv.port}` } }, { env: 'ci' });
+  core = await startCoreNoticeStub();
+  const env = appealEnv({ addresses: { queue: `127.0.0.1:${queueSrv.port}`, trust: `127.0.0.1:${trustSrv.port}`, identity: `127.0.0.1:${identitySrv.port}`, core: core.address } }, { env: 'ci' });
   const wiring = await loadWiring();
   wiringMissing = !wiring;
   const made = wiring?.csAppealPortsFromEnv(env);
@@ -151,7 +153,7 @@ beforeAll(async () => {
       database: opsDb,
       calendar: testCalendar(),
       background: false,
-      ...(made ? { csAppeals: { ...(made.appeals ? { appeals: made.appeals } : {}), ...(made.labels ? { labels: made.labels } : {}), ...(made.evidence ? { evidence: made.evidence } : {}), ...(made.holds ? { holds: made.holds } : {}) } } : {}),
+      ...(made ? { csAppeals: { ...(made.appeals ? { appeals: made.appeals } : {}), ...(made.labels ? { labels: made.labels } : {}), ...(made.evidence ? { evidence: made.evidence } : {}), ...(made.holds ? { holds: made.holds } : {}), ...(made.notices ? { notices: made.notices } : {}) } } : {}),
     }),
     env: { PEAKET_ENV: 'ci' },
     clock,
@@ -163,7 +165,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await svc?.close();
   ports?.close();
-  await Promise.all([queueSrv?.stop(), trustSrv?.stop(), identitySrv?.stop()]);
+  await Promise.all([queueSrv?.stop(), trustSrv?.stop(), identitySrv?.stop(), core?.close()]);
   await w?.close();
   await qRedis?.close();
   await opsDb?.close();

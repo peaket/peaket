@@ -551,6 +551,8 @@ export interface FraudAlerts {
   raise(i: { eventId: string; version: number; severity: 'SEV2' | 'SEV3'; kind: string }): Promise<void>;
   /** 지금 걸려 있어야 할 취소 마감 경보 전부. 구현하지 않으면 띄우지 않는다 */
   syncCancelDeadlines?(alerts: readonly CancelDeadlineAlert[]): Promise<void>;
+  /** 승인 없이 기한이 지나 조치 요청이 만료됐다(C-T68 ③). 요청한 사람과 승인할 사람이 함께 보는 관제 경보다 */
+  approvalExpired?(i: { eventId: string; approvalId: string; action: import('./fraud-action.js').FraudAction }): Promise<void>;
 }
 
 /** 민감한 조사 자료를 누가 열었는지 남기는 접근 기록. 거절(DENIED)도 남겨 반복 시도를 볼 수 있게 한다 */

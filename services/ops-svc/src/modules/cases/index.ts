@@ -64,6 +64,7 @@ export { CsCaseDispatch, csCaseDispatchAlertKey } from './application/cs-case-di
 export { DECIDE_VERIFICATION_APPEAL, VerificationAppealDecision } from './application/verification-appeal-decision.js';
 export { VerificationAppealDetail } from './application/verification-appeal-detail.js';
 export { GrpcAccountHolds, GrpcAppealLabels, GrpcVerdictEvidence, GrpcVerificationAppeals } from './adapters/grpc-appeal-ports.js';
+export { HttpAppealResultNotices } from './adapters/http-appeal-result-notices.js';
 export { GrpcSupportCases, type GrpcSupportCasesOptions } from './adapters/grpc-support-cases.js';
 export {
   SupportCaseCallError,

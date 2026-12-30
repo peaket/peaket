@@ -210,6 +210,55 @@ describe('B-T28 ⑥ 다시 보내지 않는 상태와 다시 보내는 상태(�
   });
 });
 
+describe('N-T55 이의를 낸 사람에게 재검토 결과를 알린다(ADR-0681)', () => {
+  const REJECT = { ...ACCEPT, outcome: 'REJECTED' };
+  test.each([
+    ['인정', ACCEPT, 'RESOLVE_APPEAL_RESULT_APPLIED', 'PASSED'],
+    ['인정했지만 대기가 이미 끝남', ACCEPT, 'RESOLVE_APPEAL_RESULT_NOT_ISOLATED', 'PASSED_LATE'],
+    ['기각', REJECT, 'RESOLVE_APPEAL_RESULT_APPLIED', 'BLOCKED'],
+  ])('N-T55 ① %s이면 대기열에 반영한 뒤 결과를 한 번 알리고, 메모와 까닭은 싣지 않는다', async (_, decision, queueResult, result) => {
+    h = await appealHarness();
+    const { caseId, fx } = await h.openAppeal();
+    await h.runDispatch();
+    h.stubs.queue.set('ResolveVerificationAppeal', { value: { result: queueResult } });
+    expect((await h.decide(h.as('cs_agent'), caseId, decision, { ifMatch: '"1"' })).status).toBe(202);
+    await untilAttempted(h, caseId, ['FAN_NOTICE']);
+    await h.advanceAndRun(3_600_000);
+    expect(h.stubs.core.notices.map((n) => n.body)).toEqual([{ appealId: fx.appealId, accountId: fx.accountId, eventId: fx.eventId, result }]);
+    expect(await h.dispatchOf(caseId, 'FAN_NOTICE')).toMatchObject({ state: 'APPLIED', attempts: 1 });
+  });
+
+  test('N-T55 ② 대기열에 반영하지 못하는 동안은 알리지 않고 시도 수도 늘지 않으며, 반영된 바퀴에 바로 알린다', async () => {
+    h = await appealHarness();
+    const { caseId } = await h.openAppeal();
+    await h.runDispatch();
+    h.stubs.queue.fail(grpc.status.UNAVAILABLE, 'ResolveVerificationAppeal');
+    await h.decide(h.as('cs_agent'), caseId, ACCEPT, { ifMatch: '"1"' });
+    await untilAttempted(h, caseId, ['QUEUE_RESOLVE']);
+    await h.advanceAndRun(RETRY.firstMs);
+    expect(await h.dispatchOf(caseId, 'FAN_NOTICE')).toMatchObject({ state: 'PENDING', attempts: 0 });
+    expect(h.stubs.core.notices).toEqual([]);
+    h.stubs.queue.restore('ResolveVerificationAppeal');
+    await h.advanceAndRun(RETRY.capMs);
+    expect(h.stubs.core.notices.map((n) => n.body.result)).toEqual(['PASSED']);
+  });
+
+  test('N-T55 ③ 대기열 반영이 영영 안 되면 되돌릴 대기가 없는 것으로 알리고, core-svc가 받지 못하면 다시 보낸다', async () => {
+    h = await appealHarness();
+    const { caseId } = await h.openAppeal();
+    await h.runDispatch();
+    h.stubs.queue.fail(grpc.status.NOT_FOUND, 'ResolveVerificationAppeal');
+    h.stubs.core.status = 503;
+    await h.decide(h.as('cs_agent'), caseId, ACCEPT, { ifMatch: '"1"' });
+    await untilAttempted(h, caseId, ['FAN_NOTICE']);
+    expect(await h.dispatchOf(caseId, 'FAN_NOTICE')).toMatchObject({ state: 'PENDING', attempts: 1, lastError: 'UNAVAILABLE' });
+    h.stubs.core.status = 202;
+    await h.advanceAndRun(RETRY.firstMs);
+    expect(await h.dispatchOf(caseId, 'FAN_NOTICE')).toMatchObject({ state: 'APPLIED', attempts: 2 });
+    expect(h.stubs.core.notices.map((n) => n.body.result)).toEqual(['PASSED_LATE', 'PASSED_LATE']);
+  });
+});
+
 describe('B-T28 ⑥ 답이 오면 changed 참·거짓 모두 반영됨', () => {
   test('B-T28 ⑥ 처음 보낸 것이 받는 쪽에서 반영됐는데 답을 잃으면, 다시 보낸 같은 판의 UNCHANGED·changed false도 APPLIED다', async () => {
     h = await appealHarness();
@@ -226,6 +275,8 @@ describe('B-T28 ⑥ 답이 오면 changed 참·거짓 모두 반영됨', () => {
       ['QUEUE_RESOLVE', 'APPLIED', 2],
       ['TRUST_LABEL', 'APPLIED', 2],
       ['ACCOUNT_HOLD_CLOSE', 'APPLIED', 2],
+      // 처음에는 대기열 반영을 기다려 보내지 않았다
+      ['FAN_NOTICE', 'APPLIED', 1],
     ]);
     expect([va.reflectState, (va.decision as Record<string, unknown>).blockListChange]).toEqual(['APPLIED', 'REMOVED']);
     // 다시 보내기는 판을 올리지 않는다

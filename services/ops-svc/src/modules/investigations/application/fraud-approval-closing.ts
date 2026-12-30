@@ -36,7 +36,7 @@ function closedCase(c: FraudCaseRecord, status: FraudCaseRecord['status'], reaso
 
 export class FraudApprovalClosing {
   constructor(
-    private readonly d: Pick<FraudActionsDeps, 'store' | 'approvals' | 'locks' | 'now'>,
+    private readonly d: Pick<FraudActionsDeps, 'store' | 'approvals' | 'locks' | 'alerts' | 'now'>,
     private readonly approvers: FraudApproverChecks,
     private readonly views: FraudCaseViews,
   ) {}
@@ -127,6 +127,11 @@ export class FraudApprovalClosing {
         await releaseLocks(this.d, r.caseId, r.eventId, r.accountIds, c.assigneeId, 'ACTION_CLOSED');
       } catch {
         await noteCase(this.d, c.caseId, 'LOCK_RELEASE_FAILED');
+      }
+      try {
+        await this.d.alerts?.approvalExpired?.({ eventId: r.eventId, approvalId: r.approvalId, action: r.action });
+      } catch {
+        await noteCase(this.d, c.caseId, 'NOTICE_FAILED');
       }
     }
     return out.ok;

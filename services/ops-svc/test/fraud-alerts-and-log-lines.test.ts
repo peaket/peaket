@@ -67,6 +67,14 @@ describe('취소 마감 경보', () => {
     expect(await store.list({ resolvedSinceMs: 0, limit: 10 })).toHaveLength(2);
   });
 
+  test('N-T56 ② 만료 경보는 이제 할 수 있는 일을 말하고 요청한 사람과 사건은 싣지 않는다', async () => {
+    const store = new MemoryOpsAlertStore();
+    await new OpsFraudAlerts(store, () => NOW).approvalExpired({ eventId: EVENT, approvalId: 'approval-1', action: 'CANCEL_TICKETS' });
+    const [alert] = await store.list({ resolvedSinceMs: 0, limit: 10 });
+    expect(alert).toMatchObject({ severity: 'SEV3', kind: 'fraud-approval-expired', detail: { eventId: EVENT, category: 'legal' } });
+    expect(alert!.reason).toContain('이용 제한만 요청할 수 있습니다');
+  });
+
   test('FX-T14 조사 작업의 SEV2·SEV3도 표준 출력 줄에 그치지 않고 관제 경보 표에 남는다 [ASVS v5.0.0-16.3.4]', async () => {
     const lines = captureStdout();
     const store = new MemoryOpsAlertStore();

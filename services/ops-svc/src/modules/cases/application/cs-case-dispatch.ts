@@ -1,7 +1,8 @@
 // 추가 검증 이의의 보낼 호출(F-06-7 GAT-280, B-T28 ⑤⑥, B-T10 ⑥, bot-defense §12 'CS 처리 첫 구현'의 '다시 보내기'·'시계와 시도 수'·'기다림과 이어 보내기'·'지표').
 // - run(nowMs): 배경 작업 한 바퀴. 보낼 때가 된 호출을 50개 [가정]씩 30초 [가정] 동안 잡고(겹쳐 보내지 않게) 같은 판으로 보낸다.
 // - sendCase(caseId, nowMs): 결정 직후 보내기. 그 건의 반영되지 않았고 다시 보내지 않는 실패도 아닌 호출을 다음 시각과 상관없이 잡아 보낸다.
-// - 한 건의 호출은 APPEAL_COPY → ACCOUNT_HOLD_OPEN → QUEUE_RESOLVE → TRUST_LABEL → ACCOUNT_HOLD_CLOSE 차례로 하나씩 보낸다(건끼리는 함께).
+// - 한 건의 호출은 APPEAL_COPY → ACCOUNT_HOLD_OPEN → QUEUE_RESOLVE → TRUST_LABEL → ACCOUNT_HOLD_CLOSE → FAN_NOTICE 차례로 하나씩 보낸다(건끼리는 함께).
+//   FAN_NOTICE(그 사람에게 결과 알리기)는 대기열 반영이 끝난 뒤에 보낸다. 반영을 다시 보내는 동안은 시도 수를 그대로 두고 같은 때까지 미룬다.
 //   내용(APPEAL_COPY)이 아직 없으면 병합 막기·라벨은 보내지 않고 시도 0·다음 시각 그대로 기다리고, 내용을 옮긴 그 바퀴에 이어 보낸다.
 //   보관이 끝나 내용이 없으면(NOT_FOUND, 이의 행 SKIPPED) 그 호출들은 APPEAL_CONTENT_MISSING 반영 실패다.
 // - 실패: 다시 보내지 않는 상태 다섯은 바로 반영 실패. 그 밖(주소 없음 NOT_CONFIGURED 포함)은 n번째 실패 시각 + min(10초 × 2^(n−1), 10분) 뒤에 다시 보내고,
@@ -31,6 +32,7 @@ import {
   VERIFICATION_APPEAL_KIND,
   appealStatusOf,
   hasContent,
+  noticeResultOf,
   retryWaitMs,
   type AppealContent,
   type CsAppealPorts,
@@ -123,7 +125,12 @@ export class CsCaseDispatch {
           else await this.d.store.saveDispatch(row);
           continue;
         }
-        const out = await this.#send(row, appeal, nowMs);
+        const queue = row.call === 'FAN_NOTICE' ? await this.#queueRowOf(caseId) : undefined;
+        if (queue && appeal.appealResult && noticeResultOf(appeal.appealResult, queue) === undefined) {
+          await this.d.store.saveDispatch({ ...row, nextAttemptAtMs: queue.nextAttemptAtMs });
+          continue;
+        }
+        const out = await this.#send(row, appeal, nowMs, queue);
         // 반영·실패를 적다가 던져도 다음 호출은 바뀐 이의 행을 봐야 하므로 먼저 바꿔 둔다
         appeal = await this.#saveAppealAfterSend(caseId, row, out, appeal, nowMs);
         if (out.ok) await this.#applied(row, out.result, nowMs, tally);
@@ -181,8 +188,12 @@ export class CsCaseDispatch {
     }
   }
 
-  /** 한 호출을 보낸다. 받는 쪽 실패는 gRPC 상태 이름으로 돌려준다 */
-  async #send(row: CsCaseDispatchRow, a: VerificationCase, nowMs: number): Promise<Outcome> {
+  async #queueRowOf(caseId: string): Promise<CsCaseDispatchRow | undefined> {
+    return (await this.d.store.dispatchRowsOf(caseId)).find((r) => r.call === 'QUEUE_RESOLVE');
+  }
+
+  /** 한 호출을 보낸다. 받는 쪽 실패는 gRPC 상태 이름으로 돌려준다. queue는 FAN_NOTICE가 보는 대기열 반영 행이다 */
+  async #send(row: CsCaseDispatchRow, a: VerificationCase, nowMs: number, queue?: CsCaseDispatchRow): Promise<Outcome> {
     const p = this.d.ports;
     const o = { deadlineMs: DISPATCH_CALL_DEADLINE_MS };
     try {
@@ -208,6 +219,13 @@ export class CsCaseDispatch {
           const r = await p.labels.apply({ caseId: a.caseId, version: row.sourceVersion, eventId: a.eventId, pid: a.pid, actedBy: a.decidedBy }, o);
           await this.d.store.updateAppeal(a.caseId, { blockListChange: r.blockList }, nowMs);
           return { ok: true, result: r.changed ? 'CHANGED' : 'UNCHANGED' };
+        }
+        case 'FAN_NOTICE': {
+          if (!p.notices) throw new CsDispatchCallError(NOT_CONFIGURED);
+          const result = queue && a.appealResult ? noticeResultOf(a.appealResult, queue) : undefined;
+          if (result === undefined || a.accountId === null || a.eventId === null) return { ok: false, code: 'FAILED_PRECONDITION', counted: false };
+          await p.notices.send({ appealId: a.appealId, accountId: a.accountId, eventId: a.eventId, result }, o);
+          return { ok: true, result };
         }
       }
     } catch (err) {

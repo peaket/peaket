@@ -99,7 +99,7 @@ describe('B-T10 ⑥ B-T28 ⑤ 처리함에 건이 하나', () => {
     expect([again.status, again.body.caseId]).toEqual([202, caseId]);
     expect(await h.requests('VERIFICATION_APPEAL', 'duplicate')).toBe(1);
     await h.advanceAndRun(600_000);
-    expect(((await h.appealOf(caseId)).dispatch as Array<{ call: string }>).map((d) => d.call)).toEqual(['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'ACCOUNT_HOLD_CLOSE']);
+    expect(((await h.appealOf(caseId)).dispatch as Array<{ call: string }>).map((d) => d.call)).toEqual(['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'ACCOUNT_HOLD_CLOSE', 'FAN_NOTICE']);
     expect(holds()).toHaveLength(2);
   });
 

@@ -7,6 +7,8 @@
 //   시험이 행동(경로 404·호출 0번·칸 없음)으로 실패한다(계획 §8 '세는 실패는 행동 실패다').
 // 정본: docs/features/bot-defense.md §12 'CS 처리 첫 구현', docs/api/proto/peaket/{queue,trust,identity}/v1/*.proto, openapi CsCaseDetail.verificationAppeal.
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { identityV1Identity, queueV1Queue, trustV1Trust } from '@peaket/contracts/proto';
@@ -177,8 +179,42 @@ export interface AppealStubs {
   readonly evidence: Map<string, Record<string, unknown>>;
   /** trust-svc 대역의 ApplyLabel block_list(pid → BlockListChange 이름). 없으면 BLOCK_LIST_CHANGE_REMOVED */
   readonly blockList: Map<string, string>;
-  readonly addresses: { readonly queue: string; readonly trust: string; readonly identity: string };
+  /** core-svc 알림 입구 대역이 받은 재검토 결과와, 줄 답(기본 202) */
+  readonly core: CoreNoticeStub;
+  readonly addresses: { readonly queue: string; readonly trust: string; readonly identity: string; readonly core: string };
   close(): Promise<void>;
+}
+
+/** core-svc 알림 입구 대역. 받은 요청을 적고 status로 답한다 */
+export interface CoreNoticeStub {
+  readonly address: string;
+  readonly notices: { body: Record<string, unknown>; token: string | undefined }[];
+  status: number;
+  close(): Promise<void>;
+}
+
+export async function startCoreNoticeStub(): Promise<CoreNoticeStub> {
+  const notices: CoreNoticeStub['notices'] = [];
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => {
+      const known = req.method === 'POST' && req.url === '/internal/v1/notify/verification-appeal-results';
+      if (known) notices.push({ body: JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>, token: req.headers['x-peaket-internal-token'] as string | undefined });
+      res.writeHead(known ? stub.status : 404, { 'content-type': 'application/json' }).end('{}');
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const stub: CoreNoticeStub = {
+    address: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    notices,
+    status: 202,
+    close: () => {
+      server.closeAllConnections();
+      return new Promise<void>((r) => server.close(() => r()));
+    },
+  };
+  return stub;
 }
 
 export async function startAppealStubs(): Promise<AppealStubs> {
@@ -214,6 +250,7 @@ export async function startAppealStubs(): Promise<AppealStubs> {
     GetVerdictEvidence: (req) => (!filled(req.pid) || !filled(req.event_id) ? { code: grpc.status.INVALID_ARGUMENT } : { value: evidence.get(String(req.pid)) ?? evidenceAnswer() }),
   });
   const identity = new StubService({ SetAccountHold: (req) => (!uuid(req.account_id) || !uuid(req.source_ref) ? { code: grpc.status.INVALID_ARGUMENT } : { value: { changed: true } }) });
+  const core = await startCoreNoticeStub();
   const servers: StartedGrpcServer[] = [];
   const start = async (services: Array<{ definition: grpc.ServiceDefinition; handlers: grpc.UntypedServiceImplementation }>) => {
     const s = await startGrpcServer({ host: '127.0.0.1', port: 0, profile: 'service', drainMs: 0, services });
@@ -227,17 +264,20 @@ export async function startAppealStubs(): Promise<AppealStubs> {
       { definition: trustPkg.TrustEvidenceService.service, handlers: trust.handlers(['GetVerdictEvidence']) },
     ]),
     identity: await start([{ definition: identityPkg.AccountHoldService.service, handlers: identity.handlers(['SetAccountHold']) }]),
+    core: core.address,
   };
   return {
     queue,
     trust,
     identity,
+    core,
     appeals,
     evidence,
     blockList,
     addresses,
     close: async () => {
       await Promise.all(servers.map((s) => s.close()));
+      await core.close();
     },
   };
 }
@@ -255,6 +295,7 @@ export interface AppealEnvOptions {
   readonly queue?: boolean | string;
   readonly trust?: boolean | string;
   readonly identity?: boolean | string;
+  readonly core?: boolean | string;
   readonly token?: string;
 }
 
@@ -267,6 +308,8 @@ export function appealEnv(stubs: Pick<AppealStubs, 'addresses'>, o: AppealEnvOpt
   if (q) env.PEAKET_QUEUE_GRPC_URL = q;
   if (t) env.PEAKET_TRUST_GRPC_URL = t;
   if (i) env.PEAKET_IDENTITY_GRPC_URL = i;
+  const c = pick(o.core, stubs.addresses.core);
+  if (c) env.PEAKET_CORE_HTTP_URL = c;
   if (o.token) env.PEAKET_INTERNAL_GRPC_TOKEN = o.token;
   return env;
 }
@@ -317,6 +360,7 @@ export async function appealHarness(o: { nowIso?: string; env?: AppealEnvOptions
         ...(ports.labels ? { labels: ports.labels } : {}),
         ...(ports.evidence ? { evidence: ports.evidence } : {}),
         ...(ports.holds ? { holds: ports.holds } : {}),
+        ...(ports.notices ? { notices: ports.notices } : {}),
         ...(signals ? { signals } : {}),
       }
     : undefined;

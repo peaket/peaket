@@ -231,12 +231,13 @@ test('B-T28 ⑦ 확정 신호·대기 참여·차단 목록 변화·호출·반�
   assert.deepEqual(['NONE', 'BLOCK_LIST', 'HONEYPOT'].map(need('hardSignalLabel')), ['없음', '차단 기기 목록', '허니팟']);
   assert.deepEqual(['VERIFYING', 'PASSED', 'ENDED'].map(need('entryStateLabel')), ['추가 검증 중', '통과', '끝남']);
   assert.deepEqual(['REMOVED', 'NONE', 'DEVICE_NOT_FOUND'].map(need('blockListChangeLabel')), ['지움', '바뀐 것 없음', '기기를 찾지 못해 바꾸지 못함']);
-  assert.deepEqual(['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE'].map(need('dispatchCallLabel')), [
+  assert.deepEqual(['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE', 'FAN_NOTICE'].map(need('dispatchCallLabel')), [
     '이의 내용 옮기기',
     '계정 병합 막기',
     '대기 참여 반영',
     '봇 라벨·차단 목록 반영',
     '계정 병합 막기 풀기',
+    '이의를 낸 사람에게 결과 알리기',
   ]);
   const badge = need('reflectBadge');
   assert.deepEqual(['PENDING', 'APPLIED', 'FAILED'].map((s) => badge(s).label), ['보내는 중', '반영됨', '반영 실패']);

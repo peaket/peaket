@@ -61,8 +61,8 @@ export interface FraudActionsDeps {
   readonly locks: TransferLocks;
   readonly labels: FraudLabels;
   readonly notifier: FraudCaseNotifier;
-  /** 취소 마감 경보(control-tower §9.2). 없으면 띄우지 않는다 */
-  readonly alerts?: Pick<FraudAlerts, 'syncCancelDeadlines'>;
+  /** 취소 마감·만료 경보(control-tower §9.2). 없으면 띄우지 않는다 */
+  readonly alerts?: Pick<FraudAlerts, 'syncCancelDeadlines' | 'approvalExpired'>;
   readonly copies?: FraudAppealCopies;
   readonly priority?: { run(i: { caseId: string; accountId: string; eventId: string; cancelledTicketIds: readonly string[]; cancelledTicketId?: string; decision: 'ACCEPTED' | 'REJECTED'; actedBy: string }): Promise<{ decision: 'ACCEPTED' | 'REJECTED'; grants: readonly Record<string, unknown>[] }> };
   readonly evidence?: { autoCreate(i: { caseId: string; actorId: string | null }): Promise<void> };

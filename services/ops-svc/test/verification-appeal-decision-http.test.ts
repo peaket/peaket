@@ -226,7 +226,7 @@ describe('B-T28 ② 동시 결정', () => {
     expect(h.stubs.queue.of('ResolveVerificationAppeal').map((r) => [r.outcome, r.case_version])).toEqual([[won, 2]]);
     const va = await h.appealOf(caseId);
     expect((va.dispatch as Array<{ call: string }>).map((d) => d.call)).toEqual(
-      won === 'APPEAL_OUTCOME_ACCEPTED' ? ['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE'] : ['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'ACCOUNT_HOLD_CLOSE'],
+      won === 'APPEAL_OUTCOME_ACCEPTED' ? ['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE', 'FAN_NOTICE'] : ['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'ACCOUNT_HOLD_CLOSE', 'FAN_NOTICE'],
     );
   });
 });

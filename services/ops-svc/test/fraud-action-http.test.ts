@@ -226,6 +226,8 @@ const restrictionClient = {
   },
 };
 
+/** 만료 경보로 연 것 */
+const expiredAlerts: { eventId: string; approvalId: string; action: string }[] = [];
 const noticeCalls: any[] = [];
 const caseNotifier = {
   async actionNotice(i: any) {
@@ -279,7 +281,7 @@ const investigationDeps: any = {
   notifier: caseNotifier,
   fraudApproverDirectory: { listEligible: async () => eligibleApproverIds },
   labels,
-  alerts: { raise: async () => undefined },
+  alerts: { raise: async () => undefined, approvalExpired: async (i: (typeof expiredAlerts)[number]) => void expiredAlerts.push(i) },
   access,
   events: { emit: () => undefined },
   verifier: { verify: async () => ({ ok: true, mismatchedTables: [] }) },
@@ -1420,6 +1422,22 @@ describe('F-04-13 표 취소·환급·마감', () => {
     expect(noticeCalls.filter((n) => n.kind === 'deadlineNotice' && n.approvalId === approvalId).length).toBe(before);
     clock.advance(NOW - clock.now());
     eligibleApproverIds = [];
+  });
+
+  test('N-T56 ① C-T68 ③ 승인하지 않은 표 취소 요청이 취소 마감에 만료되면 관제 경보로 한 번 알린다', async () => {
+    const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(216), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
+    seedTicket({ ticketId: T(216), payerAccountId: A(216) });
+    const created = await actionRequest(c.caseId, investigator(), { fraudAction: 'CANCEL_TICKETS', accountIds: [A(216)], reason: '봇' });
+    const approvalId = String(json(created).approvalId);
+    const mine = () => expiredAlerts.filter((a) => a.approvalId === approvalId);
+    clock.advance(CANCEL - 1 - clock.now());
+    await tick('expireDue');
+    expect(mine()).toEqual([]);
+    clock.advance(1);
+    await tick('expireDue');
+    await tick('expireDue');
+    expect(mine()).toEqual([{ eventId: c.eventId, approvalId, action: 'CANCEL_TICKETS' }]);
+    clock.advance(NOW - clock.now());
   });
 
   test('FX-T18 ⑩ C-T68 ⑤ 취소 마감 뒤 표 취소 요청은 409 cancel-deadline-passed이고 이용 제한은 된다', async () => {
