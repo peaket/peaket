@@ -27,12 +27,27 @@ function roundHref(tab: 'settlement' | 'cancellation', { vars, targetId }: Partn
   return { href: routes.eventRound(encodeURIComponent(targetId), tab, encodeURIComponent(vars.eventId)) };
 }
 
-/** 정산서 하나를 가리키는 알림(통지·지급). 상품 정산서는 회차 대신 한 주를 가리킨다 */
+/** 정산서 하나를 가리키는 알림(통지·지급·지급 실패·보류). 상품 정산서는 회차 대신 한 주를 가리킨다 */
 function statementText(title: string, n: PartnerNotification): NoticeText {
   const { vars } = n;
   if (vars.statementKind !== 'PRODUCT') return { title, details: roundDetails(vars), ...roundHref('settlement', n) };
   const week = vars.periodStart && vars.periodEnd && `${kstDayLong(vars.periodStart)}~${kstDayLong(vars.periodEnd)}`;
   return { title, details: [week], href: routes.productSettlement() };
+}
+
+/** 보류한 까닭과 파트너가 할 일. 우리가 처리하는 까닭이면 기다리면 된다고 말한다 */
+const HOLD_REASONS: Readonly<Record<string, string>> = {
+  KYC: '결제사의 판매자 확인이 필요합니다',
+  ACCOUNT_MISMATCH: '정산 계좌의 예금주를 확인해 주세요',
+  BALANCE: '지급 준비 중이라 따로 하실 일은 없습니다',
+  SALE_SUSPENDED: '판매가 중지된 공연이라 확인 중입니다',
+  RECALCULATION: '정산서를 다시 계산하고 있습니다',
+};
+
+function payoutHeldText(n: PartnerNotification): NoticeText {
+  const text = statementText('정산금 지급을 보류했습니다', n);
+  const isAccountIssue = n.vars.reason === 'KYC' || n.vars.reason === 'ACCOUNT_MISMATCH';
+  return { ...text, details: [HOLD_REASONS[n.vars.reason ?? ''], ...text.details], ...(isAccountIssue ? { href: routes.settingsPayout() } : {}) };
 }
 
 function cancellationText(n: PartnerNotification): NoticeText {
@@ -98,6 +113,18 @@ function textOf(n: PartnerNotification): NoticeText {
       return statementText(STATEMENT_TITLES[vars.reason ?? ''] ?? '정산서가 나왔습니다', n);
     case 'PAYOUT_COMPLETED':
       return statementText('정산금이 지급되었습니다', n);
+    case 'PAYOUT_FAILED':
+      return statementText('정산금을 보내지 못했습니다', n);
+    case 'PAYOUT_HELD':
+      return payoutHeldText(n);
+    case 'PAYOUT_ACCOUNT_CHANGED':
+      return {
+        title: '정산 계좌가 바뀌었습니다',
+        details: ['직접 바꾸지 않았다면 바로 알려 주세요', vars.holdUntil && `${kstStamp(vars.holdUntil)}까지 지급 보류`],
+        href: routes.settingsPayout(),
+      };
+    case 'MERCH_RETURN_REQUESTED':
+      return { title: '반품 요청이 들어왔습니다', details: [vars.orderNumber && `주문 ${vars.orderNumber}`], href: routes.productOrders() };
     case 'EVENT_CANCELLATION_DECIDED':
       return cancellationText(n);
     case 'PRODUCTION_IMAGE_TAKEN_DOWN':
