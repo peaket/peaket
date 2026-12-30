@@ -2419,6 +2419,11 @@ erDiagram
         text dedup_key PK "종류:대상:사건·버전:계정:채널"
         timestamptz created_at "7일 [가정] 뒤 지움(ADR-0086)"
     }
+    notification_direct_address {
+        text dedup_key PK "그 주소로 보낼 알림의 중복 키(core 0167, ADR-0681)"
+        bytea sealed_address "넘겨받은 이메일의 암호문(AES-256-GCM, 중복 키를 함께 묶음). 탈퇴·병합으로 계정에서 지워진 주소만"
+        timestamptz expires_at "이때가 지나면 정비 일이 지운다. 보내면 바로 지운다"
+    }
     notification_provider_event {
         text provider PK "SES|SOLAPI"
         text provider_event_id PK "제공자 사건 ID(SNS MessageId·Solapi report ID). (provider, provider_event_id) 유일"
@@ -2447,14 +2452,14 @@ erDiagram
     }
     partner_notification {
         text dedup_key PK "중복 열쇠, 1~200자. 이루는 값은 notify §4.16·§4.17(추천 적용 2026-12-14, F-06-3-notice, ADR-0468)"
-        text kind "PAYOUT_POSTPONED|URGENT_NOTICE(CHECK, core 0091, ADR-0518)"
+        text kind "PAYOUT_POSTPONED|URGENT_NOTICE|PAYOUT_ACCOUNT_CHANGED|PAYOUT_FAILED|PAYOUT_HELD|MERCH_RETURN_REQUESTED(CHECK, core 0168, ADR-0682)"
         uuid promoter_id FK "promoter.id. 받는 주소는 보낼 때 promoter.email에서 읽는다"
-        jsonb vars "문구 변수. PAYOUT_POSTPONED는 payoutDate(YYYY-MM-DD), URGENT_NOTICE는 phase·title·body·sentAt"
+        jsonb vars "문구 변수. PAYOUT_POSTPONED는 payoutDate(YYYY-MM-DD), URGENT_NOTICE는 phase·title·body·sentAt, 계좌 변경은 changedAt·holdUntil, 지급 실패·보류는 what(공연 이름·회차 일시나 상품 정산의 한 주)·reason, 반품 요청은 orderNumber"
         text status "PENDING|RETRYING|SENT|DEAD|EXPIRED"
         int attempts "대행을 부르거나 이메일이 없어 실패한 횟수, 0 이상"
         timestamptz next_attempt_at
         timestamptz lease_until "지나야 다른 워커가 집는다"
-        timestamptz expires_at "쓸모 기한. 지급 연기는 미룬 지급일의 KST 자정 끝, 긴급 공지는 notify §4.17"
+        timestamptz expires_at "쓸모 기한. 지급 연기는 미룬 지급일의 KST 자정 끝, 긴급 공지는 notify §4.17, 나머지는 만든 때 + 3일 [가정]"
         text last_error "분류한 이름만, 64자 이하. 주소·오류 원문 없음"
         text provider_message_id
         timestamptz created_at
@@ -2492,7 +2497,7 @@ erDiagram
         text logical_key "UNIQUE(promoter_id, logical_key), 1~200자. 같은 일은 한 줄이다. 이루는 값은 notify §4.17"
         text kind "종류(CHECK, notify §4.17). 종류를 더할 때 CHECK도 바꾼다"
         jsonb vars "글에 넣을 값만(긴급 공지는 제목·본문도). 이메일·전화·계좌·금액·웹훅 주소 없음"
-        uuid target_id "화면이 가는 곳을 정하는 공연·웹훅 주소 ID, 없으면 null"
+        uuid target_id "화면이 가는 곳을 정하는 공연·웹훅 주소·상품 주문 ID, 없으면 null"
         timestamptz created_at "일이 바뀐 시각(회차 취소 판정은 core-svc가 받은 시각, 긴급 공지는 관제가 보낸 시각). 지우기 인덱스 (created_at)"
     }
     partner_inbox_read {
@@ -3384,14 +3389,14 @@ erDiagram
     }
     cs_case_dispatch {
         uuid case_id PK "보낼 호출의 건(cs_case, 외래키). 기본 키 (case_id, call)"
-        text call PK "APPEAL_COPY|ACCOUNT_HOLD_OPEN|QUEUE_RESOLVE|TRUST_LABEL|ACCOUNT_HOLD_CLOSE. 앞 둘은 VERIFICATION_APPEAL 건을 처음 열 때, 뒤 셋(기각은 TRUST_LABEL 없이 둘)은 결정할 때 건 갱신과 같은 트랜잭션에 넣는다(추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9, docs/features/bot-defense.md §12 'CS 처리 첫 구현', ops 0031)"
-        bigint source_version "보낼 판 번호(cs_case.version). ACCOUNT_HOLD_OPEN·APPEAL_COPY는 연 때의 판, 결정 셋은 해결한 새 판. 다시 보내도 같은 값이다"
+        text call PK "APPEAL_COPY|ACCOUNT_HOLD_OPEN|QUEUE_RESOLVE|TRUST_LABEL|ACCOUNT_HOLD_CLOSE|FAN_NOTICE(ops 0136, ADR-0681). 앞 둘은 VERIFICATION_APPEAL 건을 처음 열 때, 뒤 넷(기각은 TRUST_LABEL 없이 셋)은 결정할 때 건 갱신과 같은 트랜잭션에 넣는다(추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9, docs/features/bot-defense.md §12 'CS 처리 첫 구현', ops 0031)"
+        bigint source_version "보낼 판 번호(cs_case.version). ACCOUNT_HOLD_OPEN·APPEAL_COPY는 연 때의 판, 결정 넷은 해결한 새 판. 다시 보내도 같은 값이다"
         text state "PENDING|APPLIED|FAILED. FAILED도 다시 보낼 수 있는 실패면 배경 작업이 계속 보낸다"
         int attempts "보낸 횟수(0 이상)"
         timestamptz next_attempt_at "다음에 보낼 시각. APPLIED면 NULL"
         timestamptz claimed_until "보내는 쪽이 잡아 둔 끝 시각(겹쳐 보내지 않게, 30초 [가정]). 지나면 다른 쪽이 다시 잡는다"
         text last_error "마지막 실패의 gRPC 상태 이름이나 APPEAL_CONTENT_MISSING·NOT_CONFIGURED. 받은 값·오류 원문은 두지 않는다"
-        text result "반영했을 때의 답(QUEUE_RESOLVE: APPLIED|UNCHANGED|NOT_ISOLATED, TRUST_LABEL·ACCOUNT_HOLD_*: CHANGED|UNCHANGED, APPEAL_COPY: COPIED)"
+        text result "반영했을 때의 답(QUEUE_RESOLVE: APPLIED|UNCHANGED|NOT_ISOLATED, TRUST_LABEL·ACCOUNT_HOLD_*: CHANGED|UNCHANGED, APPEAL_COPY: COPIED, FAN_NOTICE: PASSED|PASSED_LATE|BLOCKED)"
         timestamptz failed_alerted_at "반영 실패 경보 CS_CASE_DISPATCH_FAILED를 연 시각. 반영되면 경보를 풀고 지운다"
         timestamptz created_at
         timestamptz updated_at
@@ -4343,7 +4348,8 @@ erDiagram
 | 알림 발송 기록 (`notification_delivery`) | 스토리지 레벨 암호화(P2). 중복 키·종류·대상 ID·계정 ID·채널·요청 채널·상태·시각·발송 대행 메시지 ID·제공자 상태·결과 코드·제공자 사건 ID·문안 판만 둔다. 받는 주소·전화번호·본문은 넣지 않는다 | 90일 [가정] 뒤 파기한다. 법정 통지를 보낸 사실은 그 건의 처리 기록에 따로 남는다(추천 적용 2026-10-14, ADR-0062). 발송 시각으로 달마다 나눠 파티션째 지우고, 중복 막기는 7일 [가정] 보존하는 `notification_dedup`이 맡는다(추천 적용 2026-10-22, ADR-0086) |
 | 알림 제공자 이벤트 (`notification_provider_event`) | 스토리지 레벨 암호화(P2). 제공자·사건 ID·메시지 ID·사건 종류·결과 코드·시각만 둔다. 본문·이메일·전화번호·본문 해시는 넣지 않는다 | 90일 [가정] 뒤 지운다. 같은 사건의 재전송을 멱등하게 막고 CS가 제공자 결과를 확인하는 데 쓴다(추천 적용 2026-11-26, ADR-0388) |
 | 알림 실패 CS 건 열기 대기열 (`notification_cs_case_job`) | 스토리지 레벨 암호화(P2). 원래 배송 ID·까닭·제공자 결과 코드·시각·상태·시도·임대·오류 분류만 둔다. 주소·전화번호·본문·주문 ID는 넣지 않는다 | 끝난(`DONE`·`DEAD`) 행은 완료 시각 + 30일 [가정] 뒤 정비 일 `notification-cs-case-purge`가 지운다. 처리 중(`PENDING`·`RETRYING`) 행은 남긴다(2026-12-06, F-06-9 GAT-252-cs). 관제의 [CS 건 다시 열기]가 `DEAD` 행을 `PENDING`으로 되돌리면 완료 시각을 비워 다시 처리 중 행이 된다(추천 적용 2026-12-08, F-06-9-queue, notify §4.10.1) |
-| 파트너 알림 원장 (`partner_notification`) | 스토리지 레벨 암호화(P2). 중복 열쇠·종류·판매자 ID·미룬 지급일·상태·시각·오류 이름·대행 메시지 ID와, 긴급 공지의 말머리·제목·본문만 둔다. 이메일 주소·상호·금액은 넣지 않는다 | 끝난(`SENT`·`DEAD`·`EXPIRED`) 시각 + 90일 [가정] 뒤 정비 일 `partner-notification-purge`가 지운다. 처리 중인 행은 남긴다(추천 적용 2026-12-14, ADR-0468) |
+| 넘겨받은 주소 (`notification_direct_address`) | 응용 암호화(P1). 탈퇴하거나 병합돼 계정에서 지워진 이메일의 암호문과 지울 때만 둔다. 발송기 역할(`core_notify`)만 읽고, 정비 역할은 지울 때만 보고 지운다(core 0167) | 보내면 바로 지운다. 보내지 못해도 넘겨받은 때 + 1일 [가정] 뒤 정비 일 `notification-direct-address-purge`가 지운다(ADR-0681) |
+| 파트너 알림 원장 (`partner_notification`) | 스토리지 레벨 암호화(P2). 중복 열쇠·종류·판매자 ID·미룬 지급일·정산서를 가리키는 한 줄·보류 까닭·상품 주문번호·상태·시각·오류 이름·대행 메시지 ID와, 긴급 공지의 말머리·제목·본문만 둔다. 이메일 주소·상호·금액은 넣지 않는다 | 끝난(`SENT`·`DEAD`·`EXPIRED`) 시각 + 90일 [가정] 뒤 정비 일 `partner-notification-purge`가 지운다. 처리 중인 행은 남긴다(추천 적용 2026-12-14, ADR-0468) |
 | 파트너 임시저장 (`partner_draft`·`partner_draft_image`) | 스토리지 레벨 암호화(P2). 공개 전 공연 정보와 이미지, 계정 ID·판매자 ID만 둔다. 이미지 파일은 비공개 자리 `hidden/draft/`에 있고 API로만 읽는다 | 사용자가 지우거나 등록을 마치면 바로 지운다. 그 밖은 마지막 저장 뒤 90일 [가정]에 정비 일 `partner-draft-purge`가 지우고, 남은 이미지 파일은 `partner-draft-image-sweep`이 지운다(ADR-0607) |
 | 파트너 콘솔 알림함 (`partner_inbox`·`partner_inbox_read`) | 스토리지 레벨 암호화(P2). 판매자 ID·논리 열쇠·종류·공연 이름·반려 사유·날짜·대상 ID·긴급 공지의 제목과 본문, 읽은 계정 ID·시각만 둔다. 이메일·전화·계좌·금액·웹훅 주소는 넣지 않는다 | 만든 시각 + 90일 [가정] 뒤 정비 일 `partner-inbox-purge`가 1만 건 [가정]씩 지운다. 읽음은 외래 키로 함께 지워진다(추천 적용 2026-12-22, ADR-0509) |
 | 알림함 (`notification_inbox`) | 스토리지 레벨 암호화(P2). 계정 ID·논리 키·종류·분류·대상·문구 변수·문안 판·읽은 시각만 둔다. 주소·전화번호·본문·판매자 정보는 넣지 않는다 | 1년 [가정] 뒤 `created_at` 기준 묶음 삭제(정비 일 `notification-inbox-retention`). 탈퇴하면 바로 지우고, 계정 병합 때 대표 계정으로 옮기며 `logical_key`가 겹치면 하나만 남긴다(추천 적용 2026-11-26, ADR-0390) |

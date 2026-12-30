@@ -8,7 +8,7 @@
   - 구현하는 쪽은 core-svc notify 모듈, 발송 워커 배포 둘(`core-notify-sender`, `core-webhook-dispatcher`), identity-svc(받는 사람 조회), gw-fan·gw-partner, 소비자 웹(알림 토글·SCR-054·서비스 워커), 파트너 콘솔(SCR-025)이다.
 - **원문 출처**: 원문에 없다. 전체가 [보완]이다.
 - **기준 기획 버전**: v1.0.
-- **관련 ID**: FR-004 · FR-018 · FR-019 · FR-025 · FR-040 · NFR-018, 019, 021, 023 · POL-004, 008, 022, 028, 030, 034 · SCR-001, 002, 007, 013, 017, 018, 025, 054 · CMP-068 · API(프로그램끼리 요청과 응답을 주고받는 창구) `/v1/events/{eventId}/subscriptions`, `/v1/subscriptions`, `/v1/wishes`, `/v1/productions/{productionId}/wish`, `/v1/push-subscriptions`, `/v1/subscription-opt-outs/{optOutToken}`, `/v1/partner/webhooks` · ADR-0053, 0060, 0062, 0063, 0064, 0078, 0089, 0093, 0109, 0122, 0139, 0154, 0387, 0388 · 보안 추적 표 [docs/security/asvs/notify.md](../security/asvs/notify.md)
+- **관련 ID**: FR-004 · FR-018 · FR-019 · FR-025 · FR-040 · NFR-018, 019, 021, 023 · POL-004, 008, 022, 028, 030, 034 · SCR-001, 002, 007, 013, 017, 018, 025, 054 · CMP-068 · API(프로그램끼리 요청과 응답을 주고받는 창구) `/v1/events/{eventId}/subscriptions`, `/v1/subscriptions`, `/v1/wishes`, `/v1/productions/{productionId}/wish`, `/v1/push-subscriptions`, `/v1/subscription-opt-outs/{optOutToken}`, `/v1/partner/webhooks` · ADR-0053, 0060, 0062, 0063, 0064, 0078, 0089, 0093, 0109, 0122, 0139, 0154, 0387, 0388, 0680, 0681, 0682 · 보안 추적 표 [docs/security/asvs/notify.md](../security/asvs/notify.md)
 - **이 문서가 새로 정한 것**: '(추천 적용 2026-10-30)'을 붙였다. 대량 발송(§5·§6)과 웹 푸시 구독 경로(§3.4), 한 번 누름 수신 거부(§7.4)가 이번에 새로 정한 설계다. 결정 기록은 ADR-0155다. 2026-11-26에는 예매 확정(발권) 알림의 트리거·문안·중복 키·실패 규칙을 정했고(§4.8, ADR-0392), 발송 업체를 Amazon SES·Solapi로 정했으며(§4.4, ADR-0387), 예매번호·데이터 조립·이메일 템플릿·제공자 웹훅 상세를 정했다(§4.9, ADR-0388).
 
 ## 1. 기능과 이름
@@ -301,10 +301,10 @@ stateDiagram-v2
 - **API**: `POST`·`DELETE /v1/events/{eventId}/subscriptions`(OPEN·CANCELLATION, 200/201/410/422), `GET /v1/subscriptions`(회차 50개·커서), `POST`·`DELETE /v1/push-subscriptions`(허용 호스트·공인 IP·키 검사·계정당 10개·SHA-256 해시), `POST /v1/subscription-opt-outs/{optOutToken}`(RFC 8058 한 번 누름). 구현은 `services/core-svc/src/modules/notify/application/fan-notify.ts`와 `inbound/fan-notify.controller.ts`다.
 - **워커**: `FanNotificationWorker`가 `notification_job`을 임대 2분으로 집어 이메일·웹 푸시로 보낸다. 이메일은 `MailTransport` 포트(운영 대행 어댑터 자리)와 local·ci 파일 대역(`PEAKET_NOTIFY_MAIL_DIR`)이고, 웹 푸시는 RFC 8291 `aes128gcm` 암호화·RFC 8292 VAPID ES256 JWT를 만들고 local·ci 파일 대역(`PEAKET_NOTIFY_PUSH_DIR`) 또는 HTTPS로 보낸다. 404·410·403 구독은 지우고, 429·5xx는 남은 TTL 안에서 1분·5분·30분·2시간·6시간·12시간 [가정]으로 다시 보낸다. 결과를 모르는 신청 알림·광고는 다시 보내지 않고 돈·보안·법정 통지만 같은 키로 한 번 더 본다.
 - **받는 사람**: identity-svc `RecipientQueryService.BatchGetRecipients`를 구현했다(계정 500개, `includeEmail`, MERGED·DELETED·없는 계정 한 줄). core-svc 워커는 `RecipientDirectory` 포트로 부른다.
-- **I-T34·POL-034**: 내부 입구 `POST /internal/v1/notify/identity-events`가 `LOGIN_METHOD_CHANGED`를 받아 이메일·웹 푸시 작업을 한 번 적고, `ACCOUNT_MERGED`를 받아 흡수 계정의 신청·구독을 대표 계정으로 옮긴다(겹치면 하나, 보낸 횟수는 큰 쪽). 대표 계정에 완료 통지를 적는다. 흡수 계정 이메일은 identity가 병합 트랜잭션 안에서 core.proto `MergeNoticeService.SendAbsorbedNotice`로 한 번 넘기고, notify는 `ACCOUNT_MERGED_ABSORBED` 작업과 프로세스 메모리 inbox로 보낸다(2026-11-28 소유자 결정, §16).
+- **I-T34·POL-034**: 내부 입구 `POST /internal/v1/notify/identity-events`가 `LOGIN_METHOD_CHANGED`를 받아 이메일·웹 푸시 작업을 한 번 적고, `ACCOUNT_MERGED`를 받아 흡수 계정의 신청·구독을 대표 계정으로 옮긴다(겹치면 하나, 보낸 횟수는 큰 쪽). 대표 계정에 완료 통지를 적는다. 흡수 계정 이메일은 identity가 병합 트랜잭션 안에서 core.proto `MergeNoticeService.SendAbsorbedNotice`로 한 번 넘기고, notify는 `ACCOUNT_MERGED_ABSORBED` 작업으로 보낸다. 넘겨받은 주소는 보낼 때까지만 암호로 둔다(§4.21, ADR-0681).
 - **F-06-1 동결 로컬 구현(2026-11-28)**: notify Kafka 소비자 그룹이 `identity.accounts-withdrawn`에 더해 `identity.accounts-merged`·`identity.login-methods-changed`·`trade.orders`를 읽고, `orderId`/`mergeId`/`accountId` 업무 키로 인테이크를 부른다. 문자는 d5 §9.1의 `WALLET_OPEN_REMINDER`(월렛·키 미등록)와 웹 푸시 실패 뒤 `smsFallback` 대체만 `[피켓]` 머리로 보내며, 429·5xx 재시도·400 DEAD·결과 모름·2,000자 상한을 따른다. identity `BatchGetRecipients`는 `include_phone`일 때만 전화번호를 준다.
 - **F-06-1 RECLASS 남은 몫(2026-12-04, 계획 `docs/review/plans/F-06-1.md` §12.5·§12.13, ADR-0421)**: 웹 푸시 대체 문자를 부르는 자리는 발송 워커다. 웹 푸시가 주 채널인 종류(로그인 수단 연결·해제, 병합 통지, 양도 도착·수락·거절·철회·만료·돌려주기, 코드 `WEB_PUSH_PRIMARY_KINDS`)의 웹 푸시 작업이 보내는 순간 살아 있는 구독이 없거나(§8 '쓸 수 없음') `FAILED`(모든 구독 404·410·403)·`DEAD`·`EXPIRED`로 끝나면, 워커가 결과를 적기 전에 `NotificationIntake.smsFallback`을 원래 작업의 vars로 불러 `:SMS:fallback` 작업 하나를 만든다. 넣기가 실패하면 결과를 적지 않아 그 작업이 다음 바퀴에 다시 돌고, 중복 키가 둘째 대체를 막는다. 대체 문자는 알림톡 템플릿 없이 문자(SMS·LMS)로 나간다. 흡수 계정 통지 `MergeNoticeService`는 identity가 부르는 업무 gRPC 포트(`PEAKET_GRPC_PORT`)에도 실리고, 그 포트의 서비스 목록은 `services/core-svc/src/grpc-services.ts`가 정해 시작 때 견준다. `WALLET_OPEN_REMINDER` 예약 생산자의 규칙은 §4.15가 정본이고, F-06-1 T1이 만들었다(2026-12-05, R-912).
-- **남은 것**: Amazon SES·Solapi 계정·키·발신 도메인(`notify.peaket.example`)·발신번호·카카오 채널·알림톡 템플릿 심사, SES 샌드박스 해제, Solapi 공인 IP 허용 목록, `PEAKET_VAPID_PRIVATE_KEY`·`PEAKET_VAPID_PUBLIC_KEY`(OPEN[10]), 대량 발송 조각 원장(§4.2). 흡수 계정 주소는 프로세스 메모리에만 있어 gRPC를 받은 파드와 워커 파드가 다르면 `FAILED`다(운영 전 대책은 F-06-6·소유자).
+- **남은 것**: Amazon SES·Solapi 계정·키·발신 도메인(`notify.peaket.example`)·발신번호·카카오 채널·알림톡 템플릿 심사, SES 샌드박스 해제, Solapi 공인 IP 허용 목록, `PEAKET_VAPID_PRIVATE_KEY`·`PEAKET_VAPID_PUBLIC_KEY`(OPEN[10]), 대량 발송 조각 원장(§4.2). 흡수 계정 주소를 파드 메모리에만 두던 문제는 2026-12-30에 풀었다(§4.21, ADR-0681).
 - **F-06-6 동결 로컬 구현(2026-11-28)**: `SesMailTransport`·`SolapiSmsTransport`·`ProviderEventsController`/`ProviderEvents`·`domain/provider-webhook.ts`·`redactProviderText`·설정 fail-closed·`Retry-After`·광고 밤 경계를 넣었다. staging·prod는 `PEAKET_NOTIFY_MAIL_PROVIDER`·`PEAKET_NOTIFY_SMS_PROVIDER`·`PEAKET_NOTIFY_ALIMTALK_PROVIDER`와 SES·Solapi·VAPID 필수 값이 없으면 `listen()` 전에 실패한다. `NODE_ENV=production`도 운영이다. 대행사 웹훅은 `POST /internal/v1/notify/provider-events/ses`(SNS 서명·토픽·인증서·timestamp)와 `/sms`(base64url 바이트 키 HMAC)이고, 받으면 202, 서명 불일치 401, 그 밖 거절 403이다. 지표는 `notify_provider_events_total{provider,kind,result}`·`notify_provider_webhook_rejected_total{provider,reason}`·`notify_suppressed_total{reason}`이다. **실제 SES·Solapi·VAPID 운영 키와 대행사 발송은 미실행**이고, 알림톡 worker 연결도 템플릿 심사 전이라 미실행이다.
 
 ### 4.7 입장 키 알림(추천 적용 2026-11-23, ADR-0363 결정 4, BUILD_ORDER GAT-020)
@@ -743,6 +743,7 @@ docs/design/d5 §9.1의 '문의 답변·진행 경과'(거래·안전, 문의한
 
 - 후기를 가리거나 다시 보이게 하면 글쓴이에게 `REVIEW_MODERATED`를 이메일·웹 푸시로 한 번씩 보낸다(POL-044 ④). 거래·안전 알림이고 알림함에는 `SUPPORT`로 남는다.
 - 싣는 것은 가림인지 되돌림인지와 이의를 내는 곳(`/help/inquiries/new`)뿐이다. 후기 본문, 신고자, 통보 기관, 담당자가 적은 사유는 싣지 않는다.
+- 신고한 사람에게 가는 결과 알림은 §4.21이다.
 - 중복 키는 `REVIEW_MODERATED:{reviewId}:{HIDDEN|RESTORED}:{후기 갱신 시각}:{채널}`이다. 알림이 실패해도 조치는 그대로 두고 경고 줄을 남긴다.
 
 ### 4.15 월렛 열기 안내 예약 생산자(추천 적용 2026-12-05, F-06-1 T1, GAT-250)
@@ -763,7 +764,7 @@ docs/design/d5 §9.1의 '공연 전날·당일 아침 월렛 열기, 입장 24�
 
 ### 4.16 파트너 알림: 지급 연기(추천 적용 2026-12-14, F-06-3-notice, GAT-290, ADR-0468)
 
-파트너(판매자)에게 이메일로 가는 첫 알림이다. 팬 알림과 받는 사람이 달라 원장을 따로 둔다. 이 절은 지급 연기(`PAYOUT_POSTPONED`)의 규칙이다. 긴급 공지(`URGENT_NOTICE`)의 메일도 같은 원장·받는 사람·보내기를 쓰고, 다른 점은 §4.17 '긴급 공지'에 있다.
+파트너(판매자)에게 이메일로 가는 첫 알림이다. 팬 알림과 받는 사람이 달라 원장을 따로 둔다. 이 절은 지급 연기(`PAYOUT_POSTPONED`)의 규칙이다. 정산 계좌 변경·지급 문제·반품 요청은 이 절 끝 '다른 종류'에 있다. 긴급 공지(`URGENT_NOTICE`)의 메일도 같은 원장·받는 사람·보내기를 쓰고, 다른 점은 §4.17 '긴급 공지'에 있다.
 
 - **입구**: ops-svc만 부르는 core-svc 내부 `POST /internal/v1/notify/partner-events`(내부 토큰). 본문은 `{noticeId, type, promoterId, payoutDate}`이고 정의 밖 칸은 받지 않는다. 성공은 202 `{created, duplicate}`, 모양이 틀리거나 없는 판매자면 422 `invalid-notify-event`다.
 - **중복 열쇠**: `noticeId`는 `payout-postponed:{묶음 ID}:{판매자 ID}`다. 원장 `partner_notification`의 기본 키라 같은 알림은 한 행이고, 다시 와도 처음 값이 남는다.
@@ -772,7 +773,18 @@ docs/design/d5 §9.1의 '공연 전날·당일 아침 월렛 열기, 입장 24�
 - **문안**: 코드에 고정한다. 정본은 docs/design/d5 §6.10 '지급 연기 알림'이다.
 - **알림함**: 원장에 새 행이 생기면 같은 트랜잭션에서 파트너 콘솔 알림함에도 한 줄 넣는다(§4.17). 메일 발송 결과와 상관없이 남는다.
 - **긴 바퀴**: 긴급 공지는 한 번에 판매자 수만큼 행이 쌓여 워커의 한 바퀴가 임대보다 길어질 수 있다. 그래서 묶음을 집을 때마다 흐른 시간을 더해 임대와 기한을 잰다.
-- **남는 것**: 파트너용 발신 이름, 반송 사건을 이 원장에 잇기.
+- **다른 종류(2026-12-30, ADR-0682)**: 같은 원장·받는 사람·보내기를 쓰고 알림함에도 함께 남긴다. 쓸모 기한은 만든 때부터 3일 [가정]이다.
+
+  | 종류 | 언제 | 길 | 중복 열쇠 |
+  | --- | --- | --- | --- |
+  | `PAYOUT_ACCOUNT_CHANGED` | 정산 계좌를 바꾼 직후(POL-039) | payment-svc가 위 입구를 부른다. 본문은 `{noticeId, type, promoterId, changedAt, holdUntil}`. 못 부르면 정산 일꾼이 30분마다 다시 부른다 | `payout-account-changed:{변경 기록 ID}` |
+  | `PAYOUT_FAILED` | 정산금 지급이 실패했을 때 | `trade.settlements`의 `PAYOUT_FAILED` | 정산 사건의 `eventKey` |
+  | `PAYOUT_HELD` | 지급을 보류했을 때. 메일은 판매자 확인(KYC)과 예금주 다름만 보내고, 잔액·판매 중지·다시 계산은 알림함에만 남긴다. 계좌를 바꿔 생긴 보류는 알리지 않는다 | `trade.settlements`의 `PAYOUT_HELD`에 `holdReason`이 있을 때 | 정산 사건의 `eventKey` |
+  | `PAYOUT_POSTPONED` | 자동 전송 마감을 넘겨 지급일을 미뤘을 때 | `trade.settlements`의 `PAYOUT_HELD`에 `postponedTo`가 있을 때 | `payout-postponed:auto:{판매자 ID}:{새 지급일}` |
+  | `MERCH_RETURN_REQUESTED` | 구매자가 상품 반품을 요청했을 때. 티켓에 딸린 상품은 뺀다 | core-svc의 1분 [가정] 바퀴(§4.21) | `merch-return:{주문 ID}:{요청 시각}` |
+
+  은행·계좌번호·금액·구매자의 이름과 연락처·반품 사유는 싣지 않는다. 문안의 정본은 d5 §6.10 '정산 알림 메일'이다.
+- **남는 것**: 파트너용 발신 이름, 반송 사건을 이 원장에 잇기, 정산 계좌 변경의 문자(대행 계약 뒤).
 
 ### 4.17 파트너 콘솔 알림함(추천 적용 2026-12-22, FEAT-partner-inbox-2026-12-22, SCR-062, ADR-0509)
 
@@ -790,13 +802,17 @@ docs/design/d5 §9.1의 '공연 전날·당일 아침 월렛 열기, 입장 24�
 | `PAYOUT_POSTPONED` | 지급 연기 접수(§4.16) | §4.16의 중복 열쇠 | 바뀐 지급일 |
 | `SETTLEMENT_NOTIFIED` | 정산서 통지(첫 통지, 정정, 이의 기각 뒤 다시 통지) | 정산 사건의 `eventKey` | 정산서 종류, 알린 까닭. 회차 정산서면 공연 이름·회차 ID·시작 시각, 상품 정산서면 그 주의 시작·끝 |
 | `PAYOUT_COMPLETED` | 정산금 지급 완료 | 정산 사건의 `eventKey` | 위와 같고 까닭은 없다 |
+| `PAYOUT_FAILED` | 정산금 지급 실패(§4.16 '다른 종류') | 정산 사건의 `eventKey` | 위와 같다 |
+| `PAYOUT_HELD` | 정산금 지급 보류(§4.16 '다른 종류') | 정산 사건의 `eventKey` | 위와 같고 보류한 까닭 |
+| `PAYOUT_ACCOUNT_CHANGED` | 정산 계좌가 바뀜(§4.16 '다른 종류') | §4.16의 중복 열쇠 | 바꾼 시각, 지급을 보류하는 끝 시각 |
+| `MERCH_RETURN_REQUESTED` | 상품 반품 요청(§4.16 '다른 종류') | 주문 ID, 요청 시각 | 주문번호 |
 | `EVENT_CANCELLATION_DECIDED` | 회차 취소·연기 요청의 확정(일괄 환불이 시작된 뒤)과 판정 전 반려 | 요청 ID, 결과 | 취소인지 연기인지, 결과, 공연 이름, 회차 ID·시작 시각. 반려면 사유(200자까지), 연기 확정이면 새 시작 시각 |
 | `PRODUCTION_IMAGE_TAKEN_DOWN` | 관제가 공연 그림 한 장을 내림(ADR-0582 결정 6) | 조치 ID | 공연 이름, 그림 종류, 근거, 까닭(200자까지) |
 | `PRODUCTION_IMAGE_RESTORED` | 내린 그림을 되돌림 | 조치 ID | 위와 같다 |
 | `URGENT_NOTICE` | 관제가 보낸 긴급 공지(아래 '긴급 공지') | 공지 ID | 말머리, 제목, 본문, 팝업 여부, 이메일 여부 |
 
 - **다른 서비스에서 오는 알림(추천 적용 2026-12-22, ADR-0517)**:
-  - 정산은 core-svc 소비자가 `trade.settlements`를 읽어 적는다. 알림이 되는 사건은 `STATEMENT_NOTIFIED`와 `PAYOUT_COMPLETED` 둘이고, 나머지와 모르는 종류는 읽고 지나간다. 까닭은 사건의 `noticeReason`을 따르고, 없거나 모르는 값이면 판본(`revision`)이 2 이상일 때 정정, 아니면 첫 통지로 본다. 값은 JSON이다. 토픽을 Avro로 옮길 때 이 처리기도 함께 바꾼다.
+  - 정산은 core-svc 소비자가 `trade.settlements`를 읽어 적는다. 알림이 되는 사건은 `STATEMENT_NOTIFIED`·`PAYOUT_COMPLETED`·`PAYOUT_FAILED`·`PAYOUT_HELD` 넷이고(뒤 둘은 ADR-0682), 나머지와 모르는 종류, 까닭도 새 지급일도 없는 보류는 읽고 지나간다. 까닭은 사건의 `noticeReason`을 따르고, 없거나 모르는 값이면 판본(`revision`)이 2 이상일 때 정정, 아니면 첫 통지로 본다. 값은 JSON이다. 토픽을 Avro로 옮길 때 이 처리기도 함께 바꾼다.
   - 회차 취소 판정은 ops-svc만 부르는 내부 `POST /internal/v1/notify/event-cancellation-decisions`(내부 토큰)로 받는다. 본문은 `{requestId, eventId, promoterId, kind, result}`에 반려면 `reason`, 확정이면 `fault`·`confirmedAt`(파트너 웹훅에만 쓴다, ADR-0564), 연기 확정이면 `newStartsAt`이다. 다른 칸은 받지 않는다. 성공은 202 `{created, duplicate}`, 토큰이 없거나 틀리면 401, 꼴이 틀리면 422 `invalid-notify-event`다. 보내는 쪽의 다시 보내기는 docs/features/transfer-refund.md §5 '판정을 파트너에게 알리기'다.
   - 공연 이름·회차 시각·공연 ID는 보낸 값을 믿지 않고 core-svc가 제 표에서 읽는다. 없는 회차, 없는 판매자, 회차의 판매자가 다른 것은 넣지 않는다. 정산 사건은 보류 표로 가고(docs/streaming.md §2.6), 내부 입구는 422다.
   - 보류는 업무 키 단위라, 정산 사건의 업무 키는 `eventKey`다. 판매자나 정산서로 두면 틀린 사건 하나가 바른 사건까지 막는다.
@@ -818,7 +834,7 @@ docs/design/d5 §9.1의 '공연 전날·당일 아침 월렛 열기, 입장 24�
 - **화면의 조회**: 화면이 보일 때만 1분마다 수를 묻고, 목록은 열 때 읽는다. 자동 조회는 유휴 시간을 늘리지 않는다(ADR-0505). 수 조회가 실패하면 직전 수를 두고, 한 번도 읽지 못했으면 버튼만 보인다.
 - **지우기**: 90일 [가정]이 지나면 정비 일 `partner-inbox-purge`가 묶음으로 지운다. 읽음도 함께 지워진다.
 - **시험**: PI-01~PI-18([계획](../review/plans/FEAT-partner-inbox-2026-12-22.md) §2)이다. core-svc `test/partner-inbox-contract.ts`를 메모리와 실제 PostgreSQL이 함께 돌고, 화면은 `apps/partner/src/widgets/partner-shell/inbox.test.mjs`가 본다. 정산·회차 취소 판정은 PS-01~PS-18([계획](../review/plans/FEAT-partner-inbox-settle-2026-12-22.md) §2)이다. 긴급 공지는 UN-01~UN-18([계획](../review/plans/FEAT-partner-urgent-notice-2026-12-22.md) §2)이다.
-- **남는 것**: KYC 필요. 같은 표에 종류를 더한다(ADR-0509 결정 4, ADR-0517 '결과').
+- 정산 계좌 변경·지급 문제·반품 요청은 N-T52·N-T53이다.
 
 ### 4.18 차례 임박 웹 푸시(추천 적용, 2026-12-24, GAT-250, ADR-0533)
 
@@ -830,18 +846,60 @@ docs/design/d5 §9.1의 '공연 전날·당일 아침 월렛 열기, 입장 24�
 - **늦으면 버린다**: 쓸모 있는 끝이 지난 항목은 적지 않는다. 적은 뒤 60초 [가정] 안에 보내지 못하거나 첫 시도가 실패하면 `EXPIRED`로 끝낸다. 푸시 서비스의 보관 시간(`TTL`)은 쓸모 있는 끝까지 남은 초이고 900초를 넘지 않는다.
 - **문안**: "차례가 가까워졌습니다" / "대기실로 돌아와 주세요. 차례가 온 뒤 15분 안에 입장해야 합니다." 누르면 `/queue/{eventId}`를 연다. 순번과 공연명은 싣지 않는다.
 
-### 4.19 회차 취소 확정 알림(추천 적용 2026-12-30, ADR-0661)
+### 4.19 회차 취소·연기 알림(추천 적용 2026-12-30, ADR-0661·ADR-0680)
 
-d5 §9.1 '회차 취소·연기' 줄 가운데 회차 취소를 결제자에게 보내는 길이다. 연기·환급·환급 실패는 이메일만 보낸다.
+d5 §9.1 '회차 취소·연기' 줄을 결제자와 티켓을 양도받은 사람에게 보내는 길이다. 연기는 이메일만 보낸다.
 
-- **트리거**: `trade.orders`의 `EVENT_CANCELLATION_CONFIRMED`. 주문마다 한 번 온다(§4.1).
-- **채널**: 이메일 하나와 알림톡 하나. 중복 키는 `EVENT_CANCELLATION_CONFIRMED:{orderId}:{accountId}:{EMAIL 또는 ALIMTALK}`이다. 이메일을 먼저 적고, catalog에서 공연명과 회차 일시를 읽어 알림톡을 적는다. 읽다 실패하면 사건을 다시 받아 알림톡만 더한다. 회차가 없으면 이메일만 보낸다.
+- **트리거**: `trade.orders`의 `EVENT_CANCELLATION_CONFIRMED`·`EVENT_POSTPONED`. 주문마다 한 번 오고 그 주문의 표를 모두 싣는다(ADR-0680 결정 4).
+- **받는 사람과 종류**: 결제자는 `EVENT_CANCELLATION_CONFIRMED`·`EVENT_POSTPONED`, 양도받아 티켓을 가진 사람은 `EVENT_CANCELLED_HOLDER`·`EVENT_POSTPONED_HOLDER`다. 누가 가졌는지와 철회된 양도 요청 수는 ticket-svc `TicketService.GetOrderTransfers`로 읽는다. 읽지 못하면 사건을 다시 받는다. 주소(`PEAKET_TICKET_GRPC_URL`)가 없는 로컬은 결제자에게만 보내고 시작할 때 경고를 남긴다.
+- **이메일**: d5 §9.3 ①~④ 전문이다(`templates/event-change`). 공연명·원래 일시·장소, 취소 사유, 환급할 표 수와 금액, 환급 마감일(확정부터 3영업일), 배상금, 연기면 바뀐 일정과 환급 신청 기한, 판매자 고지가 든다. 장소와 판매자는 보낼 때 읽는다. 환급 계좌와 배상 계좌를 넣는 주소는 따로 보낸다(§4.20).
+- **채널**: 결제자의 회차 취소만 이메일과 알림톡이고 나머지는 이메일이다. 중복 키는 `{종류}:{orderId}:{accountId}:{EMAIL 또는 ALIMTALK}`이고, 연기와 양도받은 사람의 알림은 사건 키를 더한다. 공연명과 회차 일시를 catalog에서 읽지 못하면 아무것도 적지 않고 사건을 다시 받는다. 회차가 없으면 이메일만 보낸다.
 - **받는 번호**: 주문의 예매자 번호(§4.8과 같다). 보낼 때 읽고 기록에 남기지 않는다. 번호가 없거나 해외 번호면 알림톡만 건너뛰고 `notify_text_skipped_total{reason}`으로 센다.
 - **문안**: 관제에서 사용 중인 `EVENT_CANCELLATION_CONFIRMED` 템플릿(§4.12)이고 변수는 `#{공연명}`·`#{회차일시}` 둘이다. 취소 사유·금액·좌석·예매번호는 싣지 않는다. 사유는 이메일에 있다.
 - **문자 대체**: 대행사가 같은 요청에서 문자로 바꾸면 그것으로 끝난다. 쓸 템플릿이 없거나 영구 실패면 `...:ALIMTALK:SMS` 작업을 하나 만들어 "피켓: {공연명} {회차 일시} 회차 취소. 환불은 결제 수단으로 처리됩니다."를 보낸다. 월 예산이 바닥나면 문자 대체만 멈춘다(§4.10.4).
 - **문자 대행이 꺼져 있을 때**: 알림톡 작업을 건너뛰고 `notify_text_skipped_total{reason="no_provider"}`로 센다. 예매 확정(§4.8)도 같다.
 - 쓸모 기한 24시간 [가정], 실패와 재시도는 §10을 따른다. 밤에도 바로 보낸다(§7.2).
-- **운영 확인**: 관제 명령으로 회차 취소를 확정한 뒤 발송 원장(`notification_delivery`)에서 그 종류의 `EMAIL`과 `ALIMTALK` 수가 주문 수와 맞는지 본다. 모자라면 `notify_text_skipped_total`의 까닭과 `held_event`의 `trade.orders`를 본다. 시험은 N-T45다.
+- **운영 확인**: 관제 명령으로 회차 취소를 확정한 뒤 발송 원장(`notification_delivery`)에서 그 종류의 `EMAIL`과 `ALIMTALK` 수가 주문 수와 맞는지, `EVENT_CANCELLED_HOLDER` 수가 양도된 표의 보유자 수와 맞는지 본다. 모자라면 `notify_text_skipped_total`의 까닭과 `held_event`의 `trade.orders`를 본다. 시험은 N-T45·N-T47·N-T49다.
+
+### 4.20 주문·환급·배상 알림(추천 적용 2026-12-30, ADR-0680)
+
+`trade.orders` 사건 하나가 결제자의 알림 하나가 된다. 채널은 모두 이메일과 웹 푸시이고 알림함에도 남는다. 거래·안전 알림이라 밤에도 보낸다.
+
+| 종류 | 사건 | 싣는 값 |
+| --- | --- | --- |
+| `DEPOSIT_REQUESTED` 입금 안내 | `AWAITING_DEPOSIT` | 주문 금액, 입금 기한 |
+| `DEPOSIT_DUE_SOON` 기한 임박 | 위 사건을 받을 때 기한 6시간 [가정] 전으로 예약한다. 기한이 7시간보다 짧게 남았으면 예약하지 않는다. 보내기 바로 앞에 아직 입금을 기다리는 주문인지 다시 보고 아니면 보내지 않는다 | 같다 |
+| `DEPOSIT_EXPIRED` 입금 기한 지남 | `DEPOSIT_EXPIRED` | 없음 |
+| `DEPOSIT_REVERSED` 입금 취소 | `DEPOSIT_REVERSED` | 주문 금액, 새 기한 |
+| `PAYMENT_FAILED` 결제가 안 됨 | `FAILED` 가운데 결과를 모르던 결제나 입금을 기다리던 주문이 끝난 것(`failedFrom`). 화면에서 바로 실패한 결제는 보내지 않는다 | 없음 |
+| `ISSUE_DELAYED` 발급 지연 | `ISSUE_DELAYED` | 없음 |
+| `ORDER_COMPENSATED` 발급하지 못해 결제 취소 | `COMPENSATED` | 주문 금액 |
+| `CANCELLATION_REQUESTED` 취소 접수 | `CANCELLATION_REQUESTED`(입장 시작 뒤 취소처럼 확인이 남은 것) | 없음 |
+| `CANCELLATION_VOIDED` 취소 무효 | `CANCELLATION_VOIDED` | 없음 |
+| `REFUNDED` 환급 완료 | `REFUND_COMPLETED`. 표마다 한 번이고 금액도 표 한 장의 것이다. 주문 전체의 `REFUNDED` 사건은 알림을 만들지 않는다 | 환급 금액 |
+| `REFUND_FAILED` 환급 지연 | `REFUND_FAILED`. 결제사의 오류 이름은 보이지 않고, 계좌가 필요한 까닭만 따로 말한다 | 까닭 코드 |
+| `REFUND_ACCOUNT_REQUESTED` 환급 계좌 요청 | `REFUND_ACCOUNT_REQUESTED` | 금액, 계좌를 넣는 화면 |
+| `COMPENSATION_ACCOUNT_REQUESTED` 배상 계좌 요청 | `COMPENSATION_ACCOUNT_REQUESTED` | 같다 |
+| `COMPENSATION_PAID`·`COMPENSATION_FAILED` 배상금 송금 결과 | 같은 이름 | 배상금 |
+
+- **중복 키**: `{종류}:{orderId}:{사건 키}:{accountId}:{채널}`. 같은 주문에서 표를 두 번 나눠 취소하면 저마다 한 번이다.
+- 계좌번호, 좌석 번호, 결제 수단은 싣지 않는다. 문안의 정본은 d5 §9.1 '주문 알림 문안'이다.
+- **운영 확인**: `notification_delivery`에서 `REFUNDED`의 `EMAIL` 수가 그날 끝난 취소(`ticket_cancellation` `REFUNDED`) 수와 맞는지 본다. 시험은 N-T46·N-T48이다.
+
+### 4.21 맡긴 일의 결과 알림(추천 적용 2026-12-30, ADR-0681)
+
+| 종류 | 언제·누가 | 채널 | 중복 키를 이루는 값 |
+| --- | --- | --- | --- |
+| `VERIFICATION_APPEAL_DECIDED` | 추가 확인 이의의 결정을 대기열에 반영한 뒤(docs/features/bot-defense.md §12). ops-svc가 내부 `POST /internal/v1/notify/verification-appeal-results`에 `{appealId, accountId, eventId, result}`를 보낸다. `result`는 `PASSED`(이어 감)·`PASSED_LATE`(바로잡았지만 대기는 끝남)·`BLOCKED`(처음 판단 유지) | 이메일·웹 푸시·알림함 | 이의 ID |
+| `REVIEW_REPORT_DECIDED` | 후기 신고나 권리 침해 삭제 요청의 결과가 정해지거나 바뀔 때. 신고한 사람에게 | 신고는 이메일·웹 푸시. 권리 침해 삭제 요청은 신청인이 고른 하나(앱 알림이면 웹 푸시). 둘 다 알림함에 남는다 | 신고 ID, 정한 시각 |
+| `MERCH_ORDER_UPDATED` | 굿즈 주문의 입금 안내·주문 확인·발송. core-svc가 1분 [가정]마다 하루 안에 바뀐 주문을 읽는다 | 이메일·웹 푸시·알림함 | 주문 ID, 소식(발송은 송장 번호) |
+| `SECURITY_SIGNED_OUT` | `control.sessions-terminated` 가운데 까닭이 `REFRESH_REUSE`인 것(docs/features/identity.md §3) | 이메일·웹 푸시·알림함 | 세션 ID |
+| `ACCOUNT_WITHDRAWN` | 탈퇴가 끝난 뒤 identity-svc가 `WithdrawalNoticeService.SendWithdrawalNotice`로 주소를 넘긴다 | 이메일만. 계정이 없어져 알림함에는 남기지 않는다 | 계정 ID |
+
+- 담당자가 적은 사유, 신고한 글과 신고 내용, 글쓴이, 상품 이름은 싣지 않는다.
+- 주문 확인 메일에는 판매자와 중개자 고지, 미성년자 계약 취소 고지를 붙인다(전자상거래법 §13②·③·§20, transfer-refund §2.2).
+- **넘겨받은 주소**: `ACCOUNT_WITHDRAWN`과 병합된 계정의 완료 메일은 계정에서 주소를 읽을 수 없다. 넘겨받은 주소를 `notification_direct_address`에 암호로 두고(AES-256-GCM, 수신 거부 키에서 용도를 나눈 키, 중복 키를 함께 묶음), 보내면 바로 지운다. 보내지 못해도 하루 [가정] 뒤 정비 일 `notification-direct-address-purge`가 지운다.
+- **운영 확인**: `withdrawal_notice_failed_total`(identity-svc)이 늘면 탈퇴 완료 메일을 넘기지 못한 것이다. 탈퇴는 끝났으므로 되돌리지 않는다. 이의 결과가 가지 않으면 CS 처리함의 '이의를 낸 사람에게 결과 알리기' 줄과 경보 `CS_CASE_DISPATCH_FAILED`를 본다. 시험은 N-T51·N-T53·N-T54·N-T55다.
 
 ## 5. 대기실 오픈 안내 대량 발송(추천 적용 2026-10-30)
 
@@ -1121,10 +1179,11 @@ docs/architecture.md §8.4의 운영 확인 계측 표다. SLI는 실제로 재�
 | 템플릿 판·심사 기록 | 종류·언어·판·상태·본문 해시·git SHA·제출 본문 스냅숏·제공자 ID·사유 코드·행위자·시각. 실제 개인정보·판매자 정보는 없다 | 판은 쓰는 작업이 끝나고 1년 [가정], 사건 기록은 3년 [가정] | ADR-0391 |
 | 대량 발송·조각 | 회차, 단계, 판, 창, 신청 ID 범위, 합계(사람 식별값 없음) | 끝난 뒤 30일 [가정] 정비 묶음으로 지운다(추천 적용 2026-10-30) | docs/data.md §6 |
 | 파트너 웹훅 원장 | thin 본문, 상태, 응답 코드 | 끝난 뒤 30일 [가정] | ADR-0109 |
-| 파트너 알림 원장(`partner_notification`) | 중복 열쇠, 종류, 판매자 ID, 미룬 지급일, 상태, 오류 이름, 대행 메시지 ID. 주소·상호·금액·본문은 없다 | 끝난 뒤 90일 [가정] | ADR-0468 |
+| 넘겨받은 주소(`notification_direct_address`) | 중복 키, 암호로 바꾼 이메일, 지울 때 | 보내면 바로, 못 보내도 하루 [가정] | ADR-0681 |
+| 파트너 알림 원장(`partner_notification`) | 중복 열쇠, 종류, 판매자 ID, 미룬 지급일, 정산서를 가리키는 한 줄(공연 이름·회차 일시), 보류 까닭, 주문번호, 상태, 오류 이름, 대행 메시지 ID. 주소·상호·금액·본문은 없다 | 끝난 뒤 90일 [가정] | ADR-0468 |
 | 파트너 콘솔 알림함(`partner_inbox`·`partner_inbox_read`) | 판매자 ID, 논리 열쇠, 종류, 값(공연 이름·반려 사유·날짜·회차 ID와 시각, 긴급 공지의 제목·본문), 대상 ID, 읽은 계정 ID와 시각. 이메일·전화·계좌·금액·웹훅 주소는 없다 | 만든 뒤 90일 [가정] | ADR-0509, ADR-0517, ADR-0518 |
 
-- **알림 문구 변수 규칙**(추천 적용 2026-10-30): `notification_job.vars`에는 그 알림 종류의 허용 목록 스키마에 있는 값만 넣는다. 넣을 수 있는 것은 대상 ID와 화면에 보일 공개 값(공연명, 회차 일시, 좌석 등급, 금액, 예매번호 끝 4자리, 기한)이다. 판매자 정보 7항목은 변수에 넣지 않고 이메일을 보낼 때 catalog에서 읽는다(§4.9.2). 이름·이메일·전화번호·주소·계좌번호·연계정보·pid·예매번호 전체·좌석 번호·문의 본문은 넣지 않는다. 작업을 만들 때 스키마 검사(Zod)가 모르는 키를 거부하고, 값 안의 이메일·전화번호 꼴(docs/features/search.md §11과 같은 패턴)을 찾으면 그 작업을 만들지 않고 오류로 센다. 받는 주소·전화번호는 보낼 때 identity에서 읽는다. 변수는 1KB [가정]까지다. 대량 발송은 변수를 조각에 두지 않고 보낼 때 카탈로그에서 읽는다.
+- **알림 문구 변수 규칙**(추천 적용 2026-10-30): `notification_job.vars`에는 그 알림 종류의 허용 목록 스키마에 있는 값만 넣는다. 넣을 수 있는 것은 대상 ID와 화면에 보일 공개 값(공연명, 회차 일시, 좌석 등급, 금액, 예매번호 끝 4자리, 기한)이다. 판매자 정보 7항목은 변수에 넣지 않고 이메일을 보낼 때 catalog에서 읽는다(§4.9.2). 이름·이메일·전화번호·주소·계좌번호·연계정보·pid·예매번호 전체·좌석 번호·문의 본문은 넣지 않는다. 작업을 만들 때 스키마 검사(Zod)가 모르는 키를 거부하고, 값 안의 이메일·전화번호 꼴(docs/features/search.md §11과 같은 패턴)을 찾으면 그 작업을 만들지 않고 오류로 센다. 받는 주소·전화번호는 보낼 때 identity에서 읽는다. 변수는 2KB [가정]까지다. 대량 발송은 변수를 조각에 두지 않고 보낼 때 카탈로그에서 읽는다.
 - **웹 푸시와 국외 이전**: 구독 주소·암호화한 본문·TTL·긴급도·Topic 머리·보낸 시각과 길이가 이용자 브라우저 회사의 푸시 서비스(주로 미국)로 간다(data-classification 국외 이전 목록 국-09). 국외 이전인지는 법률 확인 필요이고, 그 전까지 처리방침에 보수적으로 공개한다(ADR-0139 결정 6). Topic은 HMAC 값, 본문은 RFC 8291 암호화, VAPID `sub`는 팀 메일이다.
 - **이메일 대행**: 대행사를 정하면 처리 위탁 수탁자 목록과 국외 재이전 여부를 처리방침에 적는다(ADR-0139 결정 9·10). F-06-6은 SES를 `ap-northeast-2`(서울)로 고정했고, 다른 리전은 staging·prod 시작 실패다. Solapi는 국내 사업자로 계약하되 재위탁·보관 위치를 계약 때 확인해 목록에 적는다([확인 필요]). 실제 계약 전에는 처리방침에 확정 수탁자로 적지 않는다.
 - **수요 예측**: 회차별 구독 수만 넘기고 계정은 넘기지 않는다(ADR-0078).
@@ -1192,6 +1251,17 @@ docs/verification.md의 V-T36(알림 규칙)을 여기 N-T1~N-T5로 옮겼다. �
 | N-T43 | 2년마다 하는 동의 확인 알림(2026-12-27, ADR-0621): `RECONFIRM_DUE` 사건을 두 번 넣는다. 동의한 날이 없는 사건, 밤에 온 사건도 본다 | 한 번만 가고 동의한 한국 날짜와 끄는 방법이 있다. 이메일에 로그인 없는 수신 거부 머리가 있다. 동의한 날이 없으면 거절하고, 밤이면 아침 8시로 미룬다 | HTTP·단위 시험(`notify-identity-events.test.ts`) |
 | N-T44 | 본인확인 유효기간 안내(2026-12-28, ADR-0631): 같은 `identity.verifications-expiring` 사건을 두 번 넣는다. 이미 끝난 사건, 시각이 틀린 사건도 본다 | 이메일과 웹 푸시로 한 번만 가고 문자는 없다. 끝나는 한국 날짜가 있고, 끝났으면 지났다고 쓴다. 알림함의 보안 칸이고 수신 거부 머리가 없다. 틀린 사건은 거절한다 | HTTP·단위 시험(`notify-identity-events.test.ts`, `notify-kafka-wiring.test.ts`) |
 | N-T45 | 회차 취소 확정 알림톡(2026-12-30, ADR-0661, §4.19): 같은 사건을 두 번 넣고, 쓸 템플릿을 없애고, 번호를 비우거나 해외 번호로 두고, 예산을 바닥내고, 문자 대행을 끄고, 공연 정보 읽기를 끊는다 | 이메일과 알림톡이 한 번씩 가고 알림함은 한 줄이다. 번호는 계정이 아니라 주문의 예매자 번호다. 템플릿이 없으면 정한 문자(90바이트 목표)가 한 번 간다. 번호가 없거나 해외 번호거나 대행이 꺼져 있으면 알림톡만 건너뛰고 DEAD가 없다. 예산이 바닥나면 문자 대체만 없다. 공연 정보를 읽지 못해도 이메일은 적히고, 사건을 다시 받으면 알림톡이 더해진다. 연기·환급은 이메일만 간다. 연결: FR-055 | 단위 시험(`notify-cancellation-alimtalk.test.ts`) |
+| N-T46 | 주문 사건의 새 종류와 칸(2026-12-30, ADR-0680): 새 종류 셋과 입금 기한·실패 앞 상태·환급 마감·배상금 칸을 계약으로 만들고 되읽는다. 실제 PostgreSQL에서 배상 송금을 확정·실패시키고, 입장 시작 뒤 취소·무효·환급 실패를 만든다 | 상태를 바꾼 트랜잭션에서 사건이 한 번 나가고 금액·계정이 맞다. 상태가 바뀌지 않으면 사건도 없다 | 단위·통합 |
+| N-T47 | 양도받은 사람 읽기(2026-12-30, ADR-0680 결정 5): 양도한 표, 요청 중인 표, 돌려준 표, 다른 주문의 표를 두고 `GetOrderTransfers`를 부른다 | 지금 가진 사람(결제자 제외)과 이 변경으로 철회된 요청 수만 준다 | 통합 |
+| N-T48 | 주문·환급·배상 알림(2026-12-30, §4.20): 사건마다 알림을 만들고 다시 넣는다. 표 둘을 나눠 취소하고, 화면에서 실패한 결제와 기다리던 결제의 실패를 넣고, 입금 기한을 짧게·길게 둔다 | 결제자에게 이메일과 웹 푸시가 한 번씩 가고 환급 금액은 표 한 장의 것이다. 화면에서 실패한 결제와 `REFUNDED`는 알리지 않는다. 기한 임박은 아직 입금을 기다릴 때만 간다 | 단위 |
+| N-T49 | 회차 취소·연기 메일(2026-12-30, §4.19, d5 §9.3): 표가 여럿인 주문, 가상계좌, 배상, 양도한 표, 철회된 요청, 읽지 못한 공연 정보로 만든다 | 공연명·원래 일시·장소·사유·금액·환급 마감일과 해당할 때만 넣는 문단이 정본과 같다. 양도받은 사람은 제 문안을 받는다. 공연명 속 HTML은 글자로만 보인다 | 단위 |
+| N-T50 | 정산 사건의 까닭과 계좌 변경 알림(2026-12-30, ADR-0682): 보류와 마감을 넘긴 지급을 만들고, 정산 계좌를 바꾸며 core-svc를 멈춘다 | 보류에는 까닭이, 미룬 지급에는 새 지급일이 있다. 계좌를 바꾸면 한 번 알리고, 못 알리면 정산 일꾼이 다시 보낸다. 바뀌지 않은 시도는 알리지 않는다 | HTTP·단위 |
+| N-T51 | 맡긴 일의 결과 알림(2026-12-30, §4.21): 신고·권리 침해 삭제 요청의 결과, 이의 결과 셋, 굿즈 소식 셋, 보안 로그아웃, 탈퇴를 넣고 다시 넣는다 | 한 번씩 가고 권리 침해는 고른 곳으로만 간다. 신고 내용과 사유가 없다. 스스로 한 로그아웃은 알리지 않는다. 탈퇴 메일을 보내면 주소가 지워진다 | 단위 |
+| N-T52 | 파트너 정산·반품 알림(2026-12-30, §4.16 '다른 종류'): 지급 실패, 까닭마다의 보류, 미룬 지급일, 계좌 변경, 반품 요청을 넣는다 | 손을 써야 하는 것만 이메일로도 간다. 미룬 지급일은 정산서가 여럿이어도 한 번이다. 금액·계좌가 없다. 콘솔 알림을 누르면 정한 화면으로 간다 | 단위·화면 |
+| N-T53 | 빠진 알림의 PostgreSQL 쪽(2026-12-30, 마이그레이션 core 0167~0169): 주소를 넣고 다른 연결로 읽고, 암호문을 옮겨 붙이고, 팬 경로 역할로 읽는다. 굿즈 소식과 반품 요청을 읽는다 | 표에는 암호문만 있고 옮겨 붙이면 열리지 않으며 팬 경로 역할은 읽지 못한다. 한 송장의 상품과 함께 요청한 반품은 하나다 | 통합 |
+| N-T54 | 탈퇴 완료 통지(2026-12-30, ADR-0681): 바로 끝난 탈퇴, 미룬 탈퇴, 이메일 없는 계정, core-svc가 멈춘 때 | 지운 것이 확정된 뒤 한 번 알린다. 미룬 탈퇴는 끝났을 때 알린다. 알리지 못해도 탈퇴는 끝나고 실패를 센다 | 단위·gRPC |
+| N-T55 | 추가 확인 이의의 결과 알리기(2026-12-30, ADR-0681): 인정·늦은 인정·기각, 대기열 반영이 늦거나 끝내 안 될 때, core-svc가 받지 못할 때 | 대기열에 반영한 뒤에만 알리고 결과가 맞다. 받지 못하면 다시 보낸다 | HTTP·통합 |
+| N-T56 | 부정 예매 조치 요청의 만료 경보(2026-12-30, C-T68 ③): 승인하지 않은 표 취소 요청을 취소 마감까지 둔다 | 관제 경보가 한 번 열리고 이제 할 수 있는 일을 말한다. 요청한 사람과 사건 ID는 없다 | HTTP·단위 |
 
 ## 15. 검토한 다른 안
 
@@ -1221,10 +1291,11 @@ docs/verification.md의 V-T36(알림 규칙)을 여기 N-T1~N-T5로 옮겼다. �
 - 알림톡·문자는 대행사 계약과 알림톡 템플릿 심사가 끝나야 켜진다. 예매자 번호를 잘못 입력하면 다른 사람이 짧은 안내를 받는다(좌석·금액·예매번호는 싣지 않는다). 번호 조회가 실패하면 문자만 건너뛴다. 문자 단가는 계약 때 정하며 대형 온세일마다 비용이 든다. 예매자 번호를 예매 확정 안내와 회차 취소 안내(§4.19)에 쓰는 것이 계약 이행 범위인지는 법률 검토 목록에 올린다(POL-027).
 - CS 다시 보내기·발신번호·카카오 템플릿·관측/예산 설계는 §4.10에, 알림함은 §4.11에, 템플릿 제작·심사·활성은 §4.12에 있다. 실제 계정·계약·발신번호 등록·템플릿 심사·법정 고지 번역 검토·2.5만 건 부하 시험은 뒤 몫이다. 예매번호 일련번호는 하루 단위라 날짜가 바뀌면 1부터 다시 시작하고, 판매자 정보는 구매 시점 스냅샷이 아니라 보낼 때 값이다.
 - 템플릿 심사의 제공자 쪽 값은 2026-11-26 Solapi·카카오 문서로 확인했다(§18): `POST /kakao/v2/templates`, `channelId`·`categoryCode`·`messageType`·`emphasizeType`, `PENDING`·`INSPECTING`·`APPROVED`·`REJECTED`, 등록과 검수 요청의 분리, 카카오 2영업일·Solapi 1~3영업일, 변수 40개·예시 text·버튼명 변수 금지. 남은 것은 **정보성 `categoryCode`의 실제 값**(종류별 카테고리 조회로 정한다), **반려 `comments`의 실제 문구와 우리 코드 매핑**, 채널 ID·계약·계정·심사다. 템플릿 관리 화면(SCR-073)은 설계만 했고 구현은 뒤 몫이다. 카카오가 알림톡 템플릿의 다국어·수정 재심사 규칙을 바꾸면 §4.12를 다시 본다.
-- POL-034 흡수 계정 이메일은 identity가 병합 트랜잭션 안에서 core.proto `MergeNoticeService.SendAbsorbedNotice` 요청에만 실어 한 번 넘긴다. identity는 주소를 저장하지 않고, notify는 프로세스 메모리 inbox에 둔 주소로 `ACCOUNT_MERGED_ABSORBED`를 보낸다. gRPC를 받은 파드와 워커 파드가 다르거나 프로세스가 다시 뜨면 주소가 없어 `FAILED`다(운영 전 대책은 F-06-6·소유자).
+- 흡수 계정과 탈퇴한 계정의 완료 메일은 수신 거부 키를 바꾸면 그때 남아 있던 것(많아야 하루치)을 보내지 못한다(§4.21, ADR-0681 결과). 만 14세 미만 정리와 가입을 끝내지 않은 계정의 정리는 알리지 않는다.
+- 결제 결과를 1시간 넘게 모를 때의 중간 알림(d5 §9.1)은 만들지 않았다. 결과가 정해지면 알린다(§4.20).
 - 신청 알림의 대량 발송(§4.2·§5·§6)은 2026-12-24에 구현했다(ADR-0557, `application/broadcast-planner.ts`·`broadcast-sender.ts`, 표 0097). 속도 시험 N-T6과 푸시 서비스별 속도 조절(§4.4의 AIMD)은 아직이다. 그때까지 429를 받은 사람은 낱건 발송으로 넘겨 `Retry-After` 뒤에 다시 보낸다. Kafka 소비자 그룹은 `identity.accounts-withdrawn`·`identity.accounts-merged`·`identity.login-methods-changed`·`trade.orders`를 읽고, local·ci는 내부 입구 `POST /internal/v1/notify/identity-events`·`POST /internal/v1/notify/trade-events`도 남긴다.
 - 수치(창, 비율, 조각 크기, 체크포인트, 한도, 경보 기준)는 재지 않은 가정이다.
-- F-06-6 T3(2026-12-04, [ADR-0420](../adr/0420-notify-demo-allowlist-and-ses-terraform-design.md))은 운영 밖 실발송의 허용 목록 필수화, SES·SNS·발송 IAM Terraform(`infra/modules/notify-ses`, 스테이징 `var.enable_notify` 기본 꺼짐), `core-notify-sender` 배포 값·ExternalSecret, 켜기·키 교체 런북([F-06-6-notify-providers.md](../runbooks/F-06-6-notify-providers.md)), 데모 알림 비용 칸까지 했고 실제 `apply`·발송·구독 확인은 미실행(T4, OPEN[58])이다. 실서비스 배포 전에 넘길 일: ① `core-notify-sender`만 발송하고 core-svc API 파드는 발송 설정 없이 웹훅만 받게 하는 발송 전용 시작점·설정 범위(지금 `dist/main.js`는 API와 워커를 함께 띄운다) ② 흡수 계정 주소 inbox가 프로세스 메모리라 파드가 나뉘면 POL-034 통지가 실패하는 문제(소유자 결정) ③ 수신 거부 토큰 키의 옛 키 확인(교체하면 옛 메일의 수신 거부 링크가 끊긴다) ④ `ses:GetSendQuota`와 쿼터 지표(§4.10.3) ⑤ 데모 D가 EKS가 아니면 SES 자격을 어떻게 줄지와 D 이미지의 `NODE_ENV=production` 때문에 메일이 `ses`로 강제되는 문제(F-09-12).
+- F-06-6 T3(2026-12-04, [ADR-0420](../adr/0420-notify-demo-allowlist-and-ses-terraform-design.md))은 운영 밖 실발송의 허용 목록 필수화, SES·SNS·발송 IAM Terraform(`infra/modules/notify-ses`, 스테이징 `var.enable_notify` 기본 꺼짐), `core-notify-sender` 배포 값·ExternalSecret, 켜기·키 교체 런북([F-06-6-notify-providers.md](../runbooks/F-06-6-notify-providers.md)), 데모 알림 비용 칸까지 했고 실제 `apply`·발송·구독 확인은 미실행(T4, OPEN[58])이다. 실서비스 배포 전에 넘길 일: ① `core-notify-sender`만 발송하고 core-svc API 파드는 발송 설정 없이 웹훅만 받게 하는 발송 전용 시작점·설정 범위(지금 `dist/main.js`는 API와 워커를 함께 띄운다) ② (2026-12-30에 풀림, ADR-0681) 흡수 계정 주소를 파드 메모리에만 두어 POL-034 통지가 실패하던 문제 ③ 수신 거부 토큰 키의 옛 키 확인(교체하면 옛 메일의 수신 거부 링크가 끊긴다) ④ `ses:GetSendQuota`와 쿼터 지표(§4.10.3) ⑤ 데모 D가 EKS가 아니면 SES 자격을 어떻게 줄지와 D 이미지의 `NODE_ENV=production` 때문에 메일이 `ses`로 강제되는 문제(F-09-12).
 
 **다른 문서·통합 담당이 고칠 것**(이 문서가 고치지 않은 파일. 처음 적은 목록이며, 대부분 2026-10-30 2차 반영 등으로 이미 고쳐졌다. 끝난 것은 이 목록 끝 줄에 적었다)
 
@@ -1263,7 +1334,7 @@ docs/verification.md의 V-T36(알림 규칙)을 여기 N-T1~N-T5로 옮겼다. �
 | 취소표 간격 10분, 5번, 창 `max(60초, 수 ÷ 초당 2,000)`, 이메일 30분 | §6 | 운영 데이터 |
 | 웹훅 동시 4개, 계속 실패 5일·DEAD 50건, 다시 보내기 분당 10건 | §9 | 파트너 연동 뒤 |
 | 경보 기준(밀림 60초, 429·5xx 5%, 오래된 행 5분, 스팸 신고 0.1%), SLI(창 끝 + 30초에 99%) | §11 | 관측 구축(wbs 4.2.1) |
-| 대량 발송 표 보존 30일, 알림 문구 변수 1KB | §12 | 구현 |
+| 대량 발송 표 보존 30일, 알림 문구 변수 2KB | §12 | 구현 |
 | 서비스 워커의 '풀지 못한 푸시' 문구, 알림 누름 허용 경로 | §3.5 | 화면 구현 |
 | 예매 확정 알림 쓸모 기한 24시간, 확정 뒤 5분 안에 보낸 비율 99% | §4.13·§11 | 운영 데이터 |
 | 알림톡 템플릿·문자 대체, 번호 조회 300ms, 문자 본문 90바이트(SMS) 목표·넘으면 LMS, 실패율 5%·번호 없음 1% | §4.13·§11 | 대행사 계약·운영 데이터 |
