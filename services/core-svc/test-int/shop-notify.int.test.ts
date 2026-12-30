@@ -12,6 +12,7 @@ import { merchOrder as merchOrderTable, product as productTable } from '../src/m
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 import { loginFor } from './roles.js';
+import { payoutAgenciesOff, READY_SELLER } from './seller-ready.js';
 
 let pg: PostgresContainer;
 let admin: Database;
@@ -40,8 +41,8 @@ beforeAll(async () => {
   appDb = await loginFor(admin, pg, 'core_app_login', 'core_app', 2);
   partnerDb = await loginFor(admin, pg, 'core_partner_login', 'core_partner', 4);
   await admin.db.insert(promoter).values([
-    { id: A, legalName: '(주)에이' },
-    { id: B, legalName: '(주)비' },
+    { id: A, legalName: '(주)에이', ...READY_SELLER },
+    { id: B, legalName: '(주)비', ...READY_SELLER },
   ]);
   await admin.db.insert(place).values({ id: PLACE, name: '피켓홀', address: '서울 어딘가 1', region: '서울', createdBy: A });
   await admin.db.insert(production).values({ id: PROD_A, promoterId: A, placeId: PLACE, title: 'LUMEN 콘서트', genre: '콘서트', saleReview: 'DRAFT' });
@@ -55,7 +56,7 @@ beforeAll(async () => {
   process.env.PEAKET_INTERNAL_TOKEN = 'int-test-token';
   svc = await createService({
     name: 'core-svc',
-    module: AppModule.register({ database: appDb, notifyDatabase: appDb, partnerDatabase: partnerDb, media: testMedia(), notify: { fanNotify: { lookup: async () => [{ address: '93.184.216.34', family: 4 }] } } }),
+    module: AppModule.register({ database: appDb, notifyDatabase: appDb, partnerDatabase: partnerDb, media: testMedia(), payoutRegistration: payoutAgenciesOff, notify: { fanNotify: { lookup: async () => [{ address: '93.184.216.34', family: 4 }] } } }),
     env: { PEAKET_ENV: 'ci' },
     clock: systemClock,
     logDestination: quiet(),

@@ -75,6 +75,7 @@ const SCHEMAS = {
   '/v1/partner/events/{id}/gate-status': 'GetPartnerEventGateStatusResponse',
   '/v1/partner/events/{id}/flags': 'ListPartnerEventFlagsResponse',
   '/v1/partner/events/{id}/settlements': 'GetPartnerEventSettlementsResponse',
+  '/v1/partner/events/{id}/settlement-compensation': 'GetPartnerEventCompensationSummaryResponse',
   '/v1/partner/events/{id}/cancellation': 'GetPartnerEventCancellationResponse',
   '/v1/partner/drafts': 'ListPartnerDraftsResponse',
   '/v1/partner/todo-summary': 'GetPartnerTodoSummaryResponse',

@@ -70,7 +70,7 @@ beforeAll(async () => {
   expect(statements).toBeGreaterThanOrEqual(9);
   await ch.exec('CREATE DATABASE IF NOT EXISTS bronze');
   await ch.exec(`CREATE TABLE bronze.brz_ref_seat_map (
-      event_id String, layout_version UInt32, section_id String, section_name String, tier_id String,
+      event_id String, layout_version UInt32, section_id String, section_name String, tier_id String, tier_name String DEFAULT '',
       price Int64, seat_count UInt32, seat_index_from UInt32, seat_index_to UInt32
     ) ENGINE = MergeTree ORDER BY (event_id, layout_version, section_id)`);
   await insert('bronze.brz_ref_seat_map', [

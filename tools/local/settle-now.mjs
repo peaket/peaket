@@ -66,6 +66,9 @@ function goodsBlocker(shop, item, order) {
   return shop.settlementBasisDate(item, order) === null ? '아직 발송·수령·구매 확정 전' : null;
 }
 
+/** 로컬 payment-svc에는 공휴일 파일(PEAKET_HOLIDAY_CALENDAR_FILE)이 없어 주말과 근로자의 날만 쉰다. 미리 보기도 같게 센다 */
+const LOCAL_HOLIDAYS = new Set();
+
 /**
  * 상품 정산서 미리 보기. shop은 core-svc의 merch 도메인, settlement는 payment-svc의 정산 도메인이다(지은 dist를 그대로 부른다).
  * 기간은 정산할 수 있는 항목의 가장 늦은 정산 기준일이 든 주다. 서비스는 그 주 끝까지의 항목을 모두 싣는다(ADR-0538).
@@ -98,7 +101,7 @@ export function goodsPreview({ shop, settlement }, { orders, returnFees, carried
   for (const fee of fees) groupOf(fee).returnFees.push(fee);
   const statements = [...groups.values()].map((g) => {
     const items = settlement.productLinesToSettle(g.items, settled);
-    return settlement.calculateProductStatement({ ...period, items, returnFees: g.returnFees, kyc: undefined, account: undefined, now, statementId: 'preview' }).record;
+    return settlement.calculateProductStatement({ ...period, items, returnFees: g.returnFees, kyc: undefined, account: undefined, holidays: LOCAL_HOLIDAYS, now, statementId: 'preview' }).record;
   });
   return { period, statements, blocked };
 }
@@ -111,7 +114,7 @@ export function eventPreview(settlement, event, groups, now) {
     if (!SETTLED_PGS.has(pg)) blocked.push(`결제사 흉내(${pg})로 낸 결제라 정산서에 들 수 없음`);
     else if (typeof event.commissionRateBp !== 'number') blocked.push('회차 수수료율이 정해지지 않음(판매 승인 전)');
     else {
-      const input = { promoterId: event.promoterId, eventId: event.eventId, pg, pgStore, commissionRateBp: event.commissionRateBp, payments, kyc: undefined, account: undefined, now, eventEndsAt: event.endsAt, statementId: 'preview' };
+      const input = { promoterId: event.promoterId, eventId: event.eventId, pg, pgStore, commissionRateBp: event.commissionRateBp, payments, kyc: undefined, account: undefined, holidays: LOCAL_HOLIDAYS, now, eventEndsAt: event.endsAt, statementId: 'preview' };
       statements.push(settlement.calculateEventStatement(input).record);
     }
   }

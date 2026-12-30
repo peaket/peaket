@@ -24,7 +24,7 @@ async function domain(dir, main, ...siblings) {
   return import(pathToFileURL(join(out, basename(main, '.ts') + '.js')).href);
 }
 const shop = await domain('services/core-svc/src/modules/shop/domain', 'merch.ts', 'merch-escrow.ts');
-const settlement = await domain('services/payment-svc/src/modules/settlement/domain', 'settlement.ts', 'payee-digest.ts');
+const settlement = await domain('services/payment-svc/src/modules/settlement/domain', 'settlement.ts', 'payee-digest.ts', 'bank-calendar.ts', 'business-calendar.ts');
 const DOMAINS = { shop, settlement };
 
 const NOW = new Date('2026-12-28T13:00:00Z');

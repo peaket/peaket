@@ -26,8 +26,9 @@ async function order() {
   const orderId = randomUUID();
   const seatIds = [randomUUID(), randomUUID(), randomUUID()];
   const payerAccountId = randomUUID();
+  // 발권은 좌석 차례를 지키지 않으므로 좌석마다의 표를 좌석 ID로 찾는다
   const { tickets } = await service.issue({ orderId, eventId: randomUUID(), payerAccountId, seatIds, issueGeneration: 0 });
-  return { orderId, seatIds, payerAccountId, ticketIds: tickets.map((t) => t.ticketId) };
+  return { orderId, seatIds, payerAccountId, ticketIds: seatIds.map((seatId) => tickets.find((t) => t.seatId === seatId)!.ticketId) };
 }
 const give = (ticketId: string, accountId: string) => database.pool.query('update ticket set account_id = $2 where id = $1', [ticketId, accountId]);
 const offer = (ticketId: string, from: string, status: string, reason: string | null) =>

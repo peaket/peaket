@@ -116,7 +116,7 @@ describe('상품 속성 검증 잡(실제 PostgreSQL)', () => {
 
   test('V-T46 ③ 모르는 유형과 모르는 판(판 10)도 틀린 상품으로 세고, 1,000건을 넘는 둘째·셋째 쪽까지 모두 본다', async () => {
     const firstId = '00000000-0000-4000-8000-000000000001';
-    await insertRaw(firstId, 'VIP', 1, {});
+    await insertRaw(firstId, 'TICKET_CASE', 1, {});
     // 판 10: 글자로 견주면 판 1과 헷갈리는 두 자리 판
     await insertRaw(LAST_ID, 'MERCH', 10, {});
     const { check, signals, lines } = job();
@@ -124,7 +124,7 @@ describe('상품 속성 검증 잡(실제 PostgreSQL)', () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]!.o).toMatchObject({ kind: 'hygiene', severity: 'SEV3' });
     expect(lines[0]!.o.products).toEqual([
-      { productId: firstId, type: 'VIP', schemaVersion: 1 },
+      { productId: firstId, type: 'TICKET_CASE', schemaVersion: 1 },
       { productId: LAST_ID, type: 'MERCH', schemaVersion: 10 },
     ]);
     expect(await gauge(signals)).toBe(2);
