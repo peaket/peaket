@@ -89,7 +89,10 @@ class MetricsRules(unittest.TestCase):
             ps = f'{e[:8]}-ps-{i}'
             starts.append((e, start, {'purchaseSessionId': ps, 'admissionJti': f'adm-{i}', 'startedAt': ms(start)}))
             if i < approved:
-                orders.append((e, start + timedelta(minutes=3), {'orderId': f'{e[:8]}-o-{i}', 'purchaseSessionId': ps, 'type': 'APPROVED', 'amount': 100_000, 'items': [], 'firstInStage': True}))
+                # 구매 세션 번호는 계약대로 CREATED에만 싣는다(ADR-0150)
+                order = {'orderId': f'{e[:8]}-o-{i}', 'amount': 100_000, 'items': []}
+                orders.append((e, start + timedelta(minutes=2), {**order, 'purchaseSessionId': ps, 'type': 'CREATED', 'firstInStage': False}))
+                orders.append((e, start + timedelta(minutes=3), {**order, 'type': 'APPROVED', 'firstInStage': True}))
             if i < bad_order:
                 holds.append((e, start - timedelta(seconds=1), {'purchaseSessionId': ps, 'mode': 'PICK', 'tierId': 'S', 'sectionId': 'S', 'seatIds': [f'S-{i}'], 'result': 'HELD', 'heldAt': ms(start - timedelta(seconds=1)), 'firstHeldInSession': True, 'retryNo': 0, 'latencyMs': 80}))
         cls.rows('brz_purchase_session', 'PurchaseSessionStarted', starts)
@@ -134,7 +137,7 @@ class MetricsRules(unittest.TestCase):
             (E1, OPEN + timedelta(minutes=5), {'orderId': 'p1', 'pg': 'TOSS', 'type': 'APPROVED', 'amount': 100_000, 'payMethodCategory': 'CARD', 'latencyMs': 300}),
             (E1, OPEN + timedelta(minutes=6), {'orderId': 'p2', 'pg': 'PORTONE', 'type': 'FAILED', 'amount': 100_000, 'payMethodCategory': 'CARD', 'failureCategory': 'CARD_DECLINED', 'latencyMs': 700}),
         ])
-        cls.rows('brz_order_event', 'OrderEvent', [(E1, OPEN + timedelta(days=2), {'orderId': 'c2', 'type': 'REFUNDED', 'amount': 100_000, 'refundAmount': 100_000, 'items': [S('S-1')], 'firstInStage': False})])
+        cls.rows('brz_order_event', 'OrderEvent', [(E1, OPEN + timedelta(days=2), {'orderId': 'c2', 'type': 'REFUND_COMPLETED', 'amount': 100_000, 'refundAmount': 100_000, 'refundReason': 'USER', 'items': [S('S-1')], 'firstInStage': False})])
         # E2(중형, 매진): 입장 900 → 전환율 규칙은 표본 부족(A-T11)
         cls.event(E2, 'MEDIUM', {'S': 10})
         cls.sessions(E2, 900, 800)

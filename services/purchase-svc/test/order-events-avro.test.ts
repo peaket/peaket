@@ -12,6 +12,7 @@ import {
   avroOrderEventCodec,
   buildIssueDelayedEvent,
   buildOrderEvent,
+  buildRefundCompletedEvent,
   type CreatedExtras,
   ORDER_EVENT_RECORD,
   ORDER_TRANSITIONS,
@@ -133,6 +134,28 @@ describe('A-T26 ① 주문 사건(trade.orders)', () => {
     }
     // 전액 환급 0원(공제가 전부)도 싣는다
     expect(judged(c.encode(buildOrderEvent({ order: row(T('T24')), items, transition: T('T24'), seq: 8, occurredAtMs: AT, reachedBefore: false, refundAmount: 0 })!))).toMatchObject({ type: 'REFUNDED', refundAmount: 0 });
+  });
+
+  test('A-T26 ① 표 한 장의 환급이 끝나면 REFUND_COMPLETED가 그 좌석·금액·까닭만 싣는다(주문의 일부만 취소해도 난다, ADR-0670)', () => {
+    const c = codec();
+    const CANCELLATION = '0190f3a1-7c2e-7a00-8000-0000000000c1';
+    const refund = { order: row(T('T22')), item: items[1]!, cancellationId: CANCELLATION, refundAmount: 49_500, reason: 'USER' as const, occurredAtMs: AT };
+    const v = judged(c.encode(buildRefundCompletedEvent(refund)));
+    expect(v).toMatchObject({
+      type: 'REFUND_COMPLETED',
+      orderId: ORDER,
+      amount: 154_000,
+      refundAmount: 49_500,
+      refundReason: 'USER',
+      seatIds: [SEAT_A],
+      items: [{ seatId: SEAT_A, tierId: 'tier-s', sectionId: 'sec-a', price: 55_000 }],
+      firstInStage: false,
+      occurredAt: AT,
+      eventKey: uuid8Of(`OrderEvent:REFUND_COMPLETED:${CANCELLATION}`),
+    });
+    // 좌석 줄을 찾지 못해도 돌려준 금액은 남긴다
+    expect(judged(c.encode(buildRefundCompletedEvent({ ...refund, item: undefined })))).toMatchObject({ refundAmount: 49_500, seatIds: [], items: [] });
+    expect(() => buildRefundCompletedEvent({ ...refund, refundAmount: -1 })).toThrow(RangeError);
   });
 
   test('A-T26 ⑤ 필수 칸을 비운 주문 사건은 코덱이 AvroEncodeError로 던진다(삼키지 않고 JSON으로 내지 않는다)', () => {

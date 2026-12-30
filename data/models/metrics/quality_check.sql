@@ -69,6 +69,6 @@ checks as (
     {%- endif %}
 )
 select c.event_id as event_id, c.check_name as check_name, c.status as status, c.failed_count as failed_count, c.affects as affects, c.detail as detail,
-       if(ev.event_id = '', today(), ev.open_date) as open_date,
+       if(ev.event_id = '', {{ kst_today() }}, ev.open_date) as open_date,
        {{ gold_cols() }}
 from checks as c left join ev on ev.event_id = c.event_id

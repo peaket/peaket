@@ -20,7 +20,7 @@ export const tradeOrderEvent: Readonly<Record<string, unknown>> = {
     },
     {
       "name": "type",
-      "doc": "EVENT_CANCELLATION_CONFIRMED·COMPENSATION_PAID는 회차 취소 확정과 배상 지급(ADR-0046). AWAITING_DEPOSIT은 가상계좌 발급(입금 대기), DEPOSIT_REVERSED는 입금 오류로 결제사가 입금을 되돌려 확정된 주문이 입금 대기로 돌아감(docs/planning/03 §2.4, 추천 적용 2026-10-14, ADR-0062). EXPIRED는 결제를 접수하지 않고 끝난 주문(ADR-0107), ISSUE_DELAYED는 승인 뒤 발권이 60초 [가정] 넘게 끝나지 않아 다시 발권하는 중인 주문(ADR-0106). 두 기호는 2026-10-28에 끝에 더했고 소비자를 먼저 배포한다",
+      "doc": "EVENT_CANCELLATION_CONFIRMED·COMPENSATION_PAID는 회차 취소 확정과 배상 지급(ADR-0046). AWAITING_DEPOSIT은 가상계좌 발급(입금 대기), DEPOSIT_REVERSED는 입금 오류로 결제사가 입금을 되돌려 확정된 주문이 입금 대기로 돌아감(docs/planning/03 §2.4, 추천 적용 2026-10-14, ADR-0062). EXPIRED는 결제를 접수하지 않고 끝난 주문(ADR-0107), ISSUE_DELAYED는 승인 뒤 발권이 60초 [가정] 넘게 끝나지 않아 다시 발권하는 중인 주문(ADR-0106). 두 기호는 2026-10-28에 끝에 더했고 소비자를 먼저 배포한다. REFUND_COMPLETED는 표 한 장의 환급이 끝날 때마다 한 번 내는 기록이고 환불 금액은 이 사건만 센다(ADR-0670)",
       "type": {
         "type": "enum",
         "name": "OrderEventType",
@@ -45,7 +45,8 @@ export const tradeOrderEvent: Readonly<Record<string, unknown>> = {
           "EVENT_POSTPONED",
           "REFUND_FAILED",
           "REFUND_ACCOUNT_REQUESTED",
-          "COMPENSATION_ACCOUNT_REQUESTED"
+          "COMPENSATION_ACCOUNT_REQUESTED",
+          "REFUND_COMPLETED"
         ]
       }
     },
@@ -56,7 +57,7 @@ export const tradeOrderEvent: Readonly<Record<string, unknown>> = {
     },
     {
       "name": "refundAmount",
-      "doc": "그 환급에서 돌려준 금액(원). 고객 취소로 끝난 주문은 그 전이를 일으킨 취소의 환급액, 회차 취소·연기는 그 표의 환급액이다. REFUNDED와 계좌 입력 요청 두 사건에만 싣는다(2026-11-15 R-583, F-07-15)",
+      "doc": "그 환급에서 돌려준 금액(원). 고객 취소로 끝난 주문의 REFUNDED는 그 전이를 일으킨 취소의 환급액, 회차 취소·연기는 그 표의 환급액, REFUND_COMPLETED는 그 취소 한 건의 환급액이다(2026-11-15 R-583, F-07-15, ADR-0670)",
       "type": [
         "null",
         "long"
@@ -67,7 +68,38 @@ export const tradeOrderEvent: Readonly<Record<string, unknown>> = {
           "type": [
             "REFUNDED",
             "REFUND_ACCOUNT_REQUESTED",
-            "COMPENSATION_ACCOUNT_REQUESTED"
+            "COMPENSATION_ACCOUNT_REQUESTED",
+            "REFUND_COMPLETED"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "refundReason",
+      "doc": "취소한 까닭(purchase DB order_cancellation.reason과 같은 값). REFUND_COMPLETED에만 싣는다(ADR-0670)",
+      "type": [
+        "null",
+        {
+          "type": "enum",
+          "name": "OrderEventRefundReason",
+          "default": "UNRECOGNIZED",
+          "symbols": [
+            "UNRECOGNIZED",
+            "USER",
+            "EVENT_CANCELLED",
+            "EVENT_POSTPONED",
+            "ACCOUNT_WITHDRAWAL",
+            "EXCEPTION",
+            "MINOR_CONTRACT_CANCEL",
+            "FRAUD"
+          ]
+        }
+      ],
+      "default": null,
+      "x-present-when": [
+        {
+          "type": [
+            "REFUND_COMPLETED"
           ]
         }
       ]
@@ -229,7 +261,7 @@ export const tradeOrderEvent: Readonly<Record<string, unknown>> = {
     },
     {
       "name": "items",
-      "doc": "좌석별 등급·구역·가격(ADR-0052)",
+      "doc": "좌석별 등급·구역·가격(ADR-0052). REFUND_COMPLETED는 환급한 좌석 하나만 싣는다(ADR-0670)",
       "type": {
         "type": "array",
         "items": {

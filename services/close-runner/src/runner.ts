@@ -141,9 +141,7 @@ export async function runOnce(deps: RunnerDeps): Promise<TaskOutcome[]> {
 }
 
 /** 실행 하나의 dbt 공통 변수(대조 결과는 지표 빌드 때 덧붙인다) */
-function baseVars(holidays: ReadonlySet<string>, task: Task, runId: string, startedAt: Date, carryRun: string | null, r2Run: string | null): DbtVars {
-  // R2 동결: R2 판이 있고 이번 실행이 R2 뒤(R3·매일)면 온세일 사실을 그 판에서 옮긴다
-  const onsale = r2Run && (task.stage === 'R3' || task.kind === 'DAILY') ? r2Run : null;
+function baseVars(holidays: ReadonlySet<string>, task: Task, runId: string, startedAt: Date, carryRun: string | null, onsale: string | null): DbtVars {
   return {
     event_id: task.eventId,
     run_id: runId,
@@ -156,7 +154,7 @@ function baseVars(holidays: ReadonlySet<string>, task: Task, runId: string, star
 }
 
 /** 실시간 대비 대조(A-T8)는 모든 단계에서, 정산 대조는 R3에서만. 실패 코드는 정산 → 실시간 순으로 중복 없이 이어 붙인다(한쪽이 다른 쪽을 덮어쓰지 않는다) */
-async function reconcile(ch: ClickHouse, task: Task, runId: string, lost: CoverageFailure | null): Promise<{ failedCodes: string[]; detail: string }> {
+async function reconcile(ch: ClickHouse, task: Task, runId: string, lost: CoverageFailure | null, onsaleRun: string | null): Promise<{ failedCodes: string[]; detail: string }> {
   const notes: string[] = [];
   const failedCodes: string[] = [];
   if (lost) notes.push(`채울 수 없는 빈 구간 ${lost.count}개(${lost.ranges})`);
@@ -165,7 +163,7 @@ async function reconcile(ch: ClickHouse, task: Task, runId: string, lost: Covera
     failedCodes.push(...r.failed);
     notes.push(r.detail);
   }
-  const rt = await realtimeRun(ch, task.eventId, runId);
+  const rt = await realtimeRun(ch, task.eventId, runId, onsaleRun);
   failedCodes.push(...rt.failed);
   notes.push(rt.detail);
   return { failedCodes: [...new Set(failedCodes)], detail: notes.join('; ') };
@@ -183,7 +181,9 @@ export async function runTask(deps: RunnerDeps, task: Task, carryRun: string | n
   const deadline = Date.now() + timeout;
   // dbt에는 남은 시간을 주되 0 이하로 주지 않는다(최소 1초)
   const left = () => Math.max(deadline - Date.now(), 1_000);
-  const base = baseVars(deps.holidays, task, runId, startedAt, carryRun, r2Run);
+  // R2 동결: R2 판이 있고 이번 실행이 R2 뒤(R3·매일)면 온세일 사실을 그 판에서 옮긴다
+  const onsaleRun = r2Run && (task.stage === 'R3' || task.kind === 'DAILY') ? r2Run : null;
+  const base = baseVars(deps.holidays, task, runId, startedAt, carryRun, onsaleRun);
   let qualityFailed: string[] = [];
   const finish = async (result: TaskOutcome['result'], detail: string): Promise<TaskOutcome> => {
     await ch.insertJsonEachRow(
@@ -212,7 +212,7 @@ export async function runTask(deps: RunnerDeps, task: Task, carryRun: string | n
   const lost = gaps.length > 0 ? coverageFailure(gaps) : null;
   const facts = await dbt(factsArgs(base), left());
   if (facts.code !== 0) return finishFailedDbt('사실·차원 빌드', facts);
-  const reconciled = await reconcile(ch, task, runId, lost);
+  const reconciled = await reconcile(ch, task, runId, lost, onsaleRun);
   qualityFailed = [...new Set([...(lost?.affects ?? []), ...reconciled.failedCodes])];
   const metrics = await dbt(metricsArgs({ ...base, quality_failed: reconciled.failedCodes, ...(lost ? { coverage_failed: lost } : {}) }), left());
   if (metrics.code !== 0) return finishFailedDbt('지표·판정 빌드', metrics);

@@ -148,6 +148,9 @@ export {
   type PayoutRegistrationView,
   type PayoutTossSellerStatus,
 } from './domain/payout-registration-port.js';
+export { analyticsIntakeFromEnv } from './adapters/analytics-intake.js';
+export { DrizzleEventReferenceSource } from './adapters/db/drizzle-event-reference-source.js';
+export { EVENT_REFERENCE_EXPORT_EVERY_MS, ExportEventReferences } from './application/export-event-references.js';
 export { NoopSaleConfigFacts } from './adapters/noop-sale-config-facts.js';
 export { DrizzleSaleConfigFacts } from './adapters/db/drizzle-sale-config-facts.js';
 export { DrizzleSaleConfigReader, DrizzleSaleConfigStore } from './adapters/db/drizzle-sale-config-store.js';

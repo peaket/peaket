@@ -6,7 +6,7 @@ import { type Clock, type Database, type DbTransaction, uuidv7 } from '@peaket/p
 import { sql, type SQL } from 'drizzle-orm';
 import type { OutboxSeatSaleEvents } from '../../../inventory/index.js';
 import type { AuditActor, CreateSaleResult, NewWalkupSale, WalkupSaleStore, WalkupTotals, WalkupWindow } from '../../domain/ports.js';
-import type { WalkupCancelReason, WalkupRefundStatus, WalkupSale, WalkupSaleStatus, WalkupSeat, WindowStatus } from '../../domain/walkup-sale.js';
+import { refundTotalOf, type SeatRefunds, type WalkupCancelReason, type WalkupRefundStatus, type WalkupSale, type WalkupSaleStatus, type WalkupSeat, type WindowStatus } from '../../domain/walkup-sale.js';
 
 const TX = { isolationLevel: 'read committed' } as const;
 const UNIQUE_VIOLATION = '23505';
@@ -335,22 +335,23 @@ export class DrizzleWalkupSaleStore implements WalkupSaleStore {
     });
   }
 
-  async cancel(q: { saleId: string; cancellationId: string; reason: WalkupCancelReason; refundAmount: number; note?: string; actor: AuditActor; nowMs: number }): Promise<boolean> {
+  async cancel(q: { saleId: string; cancellationId: string; reason: WalkupCancelReason; refunds: SeatRefunds; note?: string; actor: AuditActor; nowMs: number }): Promise<boolean> {
+    const refundAmount = refundTotalOf(q.refunds);
     // 돌려줄 돈이 없으면 결제사를 부르지 않는다
-    const refundStatus: WalkupRefundStatus = q.refundAmount === 0 ? 'DONE' : 'PENDING';
+    const refundStatus: WalkupRefundStatus = refundAmount === 0 ? 'DONE' : 'PENDING';
     return this.#inTx(async (tx) => {
       const sale = await this.#change(
         tx,
         q.saleId,
-        sql`status = 'CANCELED', canceled_at = ${time(q.nowMs)}, cancellation_id = ${q.cancellationId}::uuid, cancel_reason = ${q.reason}, refund_amount = ${q.refundAmount}, refund_status = ${refundStatus},
+        sql`status = 'CANCELED', canceled_at = ${time(q.nowMs)}, cancellation_id = ${q.cancellationId}::uuid, cancel_reason = ${q.reason}, refund_amount = ${refundAmount}, refund_status = ${refundStatus},
             next_check_at = ${refundStatus === 'PENDING' ? time(q.nowMs) : sql`null`}, check_attempts = 0`,
         sql`status = 'SOLD'`,
       );
       if (!sale) return false;
       await tx.execute(sql`
         update seat_sale set status = 'RETURNED' where event_id = ${sale.eventId}::uuid and order_id = ${q.saleId}::uuid and seat_id = any(${uuids(sale.seats.map((s) => s.seatId))}) and status = 'SOLD'`);
-      await this.#audit(tx, { eventId: sale.eventId, saleId: q.saleId, kind: 'CANCELED', actor: q.actor, amount: q.refundAmount, detail: q.note ? `${q.reason}: ${q.note}` : q.reason, nowMs: q.nowMs });
-      await this.#publish(tx, sale, 'RETURNED');
+      await this.#audit(tx, { eventId: sale.eventId, saleId: q.saleId, kind: 'CANCELED', actor: q.actor, amount: refundAmount, detail: q.note ? `${q.reason}: ${q.note}` : q.reason, nowMs: q.nowMs });
+      await this.#publish(tx, sale, 'RETURNED', q.refunds);
       return true;
     });
   }
@@ -409,8 +410,14 @@ export class DrizzleWalkupSaleStore implements WalkupSaleStore {
       values (${uuidv7(this.o.clock)}::uuid, ${e.eventId}::uuid, ${e.saleId ?? null}::uuid, ${e.kind}, ${e.actor.accountId ?? null}::uuid, ${e.actor.deviceId ?? null}, ${e.amount ?? null}::int, ${e.detail ?? null}, ${time(e.nowMs)})`);
   }
 
-  async #publish(tx: DbTransaction, sale: WalkupSale, type: 'PENDING' | 'SOLD' | 'AVAILABLE' | 'RETURNED'): Promise<void> {
-    await this.o.seatEvents?.publish(tx, { type, eventId: sale.eventId, seats: sale.seats.map((s) => ({ seatId: s.seatId, tierId: s.tierId, sectionId: s.sectionId })) });
+  async #publish(tx: DbTransaction, sale: WalkupSale, type: 'PENDING' | 'SOLD' | 'AVAILABLE' | 'RETURNED', refunds?: SeatRefunds): Promise<void> {
+    const seats = sale.seats.map(({ seatId, tierId, sectionId, price }) => ({
+      seatId,
+      tierId,
+      sectionId,
+      walkup: { orderId: sale.saleId, price, ...(refunds ? { refundAmount: refunds.get(seatId) ?? 0 } : {}) },
+    }));
+    await this.o.seatEvents?.publish(tx, { type, eventId: sale.eventId, seats });
   }
 }
 

@@ -85,12 +85,12 @@ function scannerApiOriginOf(env: Record<string, string | undefined>): { publicOr
   return { publicOrigin: publicAddressFromEnv(env, 'PEAKET_SCANNER_API_ORIGIN', '') };
 }
 
-/** 온라인과 같은 공제(POL-032)를 좌석마다 계산해 더한다 */
+/** 온라인과 같은 공제(POL-032)를 좌석마다 계산한다 */
 export function customerRefundOf(calendar: BusinessCalendar): CustomerRefund {
   return ({ seats, soldAtMs, eventStartsAtMs, nowMs }) =>
-    seats.reduce((sum, seat) => {
+    new Map(seats.map((seat) => {
       const quoted = quoteRefund({ ticketPrice: seat.price, bookedAtMs: soldAtMs, eventStartsAtMs, nowMs, calendar });
       if (quoted.status !== 'OK') throw new Error(`매표소 표의 환불액을 계산하지 못했다: ${quoted.status}`);
-      return sum + quoted.quote.refundAmount;
-    }, 0);
+      return [seat.seatId, quoted.quote.refundAmount];
+    }));
 }

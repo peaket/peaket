@@ -22,6 +22,7 @@ import { KEYED_CONSUMER_DEFAULTS, KeyedConsumerMetrics, KeyedPartition, PauseGat
 import { BATCH_WORKER_DEFAULTS, BatchPartition, BatchWorkerMetrics, retryDelayMs, type BatchRecord, type BatchSink, type ClosedBatch, type RejectedPosition } from './batch-consumer.js';
 import type { DecodeOutcome } from './avro-reader.js';
 
+export { withJsonTopics } from './json-topics.js';
 export {
   SchemaUnavailableError,
   UnknownSchemaError,

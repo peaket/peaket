@@ -96,7 +96,7 @@ export function walkupSaleStoreContract(open: () => Promise<{ store: WalkupSaleS
     expect([await o.store.releaseSale(release), await o.store.releaseSale(release), await o.store.markSold({ saleId: released.saleId, nowMs: NOW })]).toEqual([true, false, false]);
     const sale = await o.sold([1, 2]);
     expect(await o.store.markSold({ saleId: sale.saleId, nowMs: NOW })).toBe(false);
-    const cancel = { saleId: sale.saleId, cancellationId: randomUUID(), reason: 'MISTAKE' as const, refundAmount: 100_000, actor: ACTOR, nowMs: NOW + 2_000 };
+    const cancel = { saleId: sale.saleId, cancellationId: randomUUID(), reason: 'MISTAKE' as const, refunds: new Map(sale.seats.map((s) => [s.seatId, 50_000])), actor: ACTOR, nowMs: NOW + 2_000 };
     expect([await o.store.cancel(cancel), await o.store.cancel({ ...cancel, cancellationId: randomUUID() })]).toEqual([true, false]);
     expect((await o.store.find(sale.saleId))?.cancellation).toEqual({ cancellationId: cancel.cancellationId, reason: 'MISTAKE', refundAmount: 100_000, refundStatus: 'PENDING' });
     expect((await o.store.blockedSeatIds({ eventId: o.eventId, entryOpensAtMs: NOW })).size).toBe(0);

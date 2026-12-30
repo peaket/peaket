@@ -20,9 +20,12 @@ import {
   assertDatabaseRole,
   assembleSaleReopen,
   CompositeSaleConfigStore,
+  DrizzleEventReferenceSource,
   DrizzlePromoterStore,
   DrizzleSaleConfigStore,
   ELIGIBILITY_COPY_EVERY_MS,
+  EVENT_REFERENCE_EXPORT_EVERY_MS,
+  ExportEventReferences,
   HttpPurchaseSaleOpen,
   QueueSaleConfigStore,
   QueueSaleEligibilityCopy,
@@ -34,6 +37,7 @@ import {
   sellerChangeAuditSinkFromEnv,
   UnwiredSaleEligibilityCopy,
   UnwiredSaleOpen,
+  analyticsIntakeFromEnv,
 } from './modules/catalog/index.js';
 import { coreMaintenanceTasks } from './maintenance-tasks.js';
 import { assembleKopisWiring, SettingsKopisPause } from './modules/kopis/index.js';
@@ -123,6 +127,10 @@ const sellerChangeAudits = opsDatabase ? new SellerChangeAudits(new DrizzlePromo
 const scaleChangeAudits = opsDatabase ? new ScaleChangeAudits(new DrizzleScaleChangeAuditStore(opsDatabase), sellerChangeAuditSinkFromEnv(process.env), systemClock, shopLogger) : undefined;
 if (!sellerChangeAudits) shopLogger.warn({ kind: 'seller-change-audit-relay' }, 'PEAKET_OPS_DATABASE_URL이 없어 판매자 정보 결정 감사 재전송 고리를 돌리지 않는다');
 else if (!process.env.PEAKET_OPS_HTTP_URL || !process.env.PEAKET_INTERNAL_TOKEN) shopLogger.warn({ kind: 'seller-change-audit-relay' }, 'PEAKET_OPS_HTTP_URL·PEAKET_INTERNAL_TOKEN이 없어 판매자 정보 결정 감사 기록이 미전송으로 남는다');
+// 회차 기준 자료를 분석 수집 자리에 넘긴다(ADR-0664). 수집 자리나 core_ops 주소가 없으면 돌리지 않는다. 그러면 확정 집계가 만들어지지 않으므로 경고를 남긴다
+const analyticsIntake = analyticsIntakeFromEnv(process.env);
+const eventReferences = analyticsIntake && opsDatabase ? new ExportEventReferences(new DrizzleEventReferenceSource(opsDatabase), analyticsIntake, systemClock) : undefined;
+if (!eventReferences) shopLogger.warn({ kind: 'event-reference-export' }, 'PEAKET_ANALYTICS_INTAKE_BUCKET·_DIR이나 PEAKET_OPS_DATABASE_URL이 없어 회차 기준 자료를 분석 저장소에 넘기지 않는다');
 // 공용 정비 일과 core-svc의 일(판매 자격 명단 파기·사본 다시 넘기기·회차 판매 설정 다시 쓰기, ADR-0261 결정 7·9, LCH-080).
 // F-01-11-s2 OPS-140: notification-delivery-partitions가 partitions_ahead를 적으려면 릴레이가 만든 MaintenanceMetrics가 필요해
 // 목록 대신 공장으로 넘긴다. 공장은 startOutboxRelayProcess가 leaderLoops보다 먼저 한 번 부르므로 core는 반드시 채워진다
@@ -157,7 +165,8 @@ const relay = await startOutboxRelayProcess({
     // 하루 한 번 도는 정비 일만으로는 잃은 사본이 하루까지 남아 명단에 든 팬도 막힌다. 같은 일을 10분마다 부른다(ADR-0265 결정 4)
     const copyTask = core?.tasks.find((t) => t.name === 'sale-eligibility-copy');
     const eligibilityLoops = copyTask && eligibilityCopy.connected ? [intervalLoop({ name: 'sale-eligibility-copy', everyMs: ELIGIBILITY_COPY_EVERY_MS, leader, logger, tick: () => copyTask.run() })] : [];
-    if (!shopDatabase) return [...auditLoops, ...eligibilityLoops];
+    const referenceLoops = eventReferences ? [intervalLoop({ name: 'event-reference-export', everyMs: EVENT_REFERENCE_EXPORT_EVERY_MS, leader, logger, tick: async () => void (await eventReferences.run()) })] : [];
+    if (!shopDatabase) return [...auditLoops, ...eligibilityLoops, ...referenceLoops];
     const store = new DrizzleShopOrderStore(shopDatabase, systemClock);
     const deps = { store, stock: merchStock, payments: merchPayments, clock: systemClock, signals: shopSignals, logger };
     const expiry = new MerchStockExpiry(deps);
@@ -167,6 +176,7 @@ const relay = await startOutboxRelayProcess({
     const returns = new MerchReturns({ store: new DrizzleMerchReturnStore(shopDatabase, systemClock), clock: systemClock, logger });
     const escrow = grpcEscrow ? new MerchEscrow({ store: new DrizzleMerchEscrowStore(shopDatabase), escrow: grpcEscrow, clock: systemClock, logger }) : undefined;
     return [
+      ...referenceLoops,
       ...(escrow ? [intervalLoop({ name: 'merch-escrow', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => escrow.tick() })] : []),
       intervalLoop({ name: 'merch-stock-expiry', everyMs: MERCH_LOOP_INTERVAL_MS, leader, logger, tick: () => expiry.tick() }),
       intervalLoop({ name: 'merch-payment-results', everyMs: MERCH_LOOP_INTERVAL_MS, leader, logger, tick: () => results.tick() }),

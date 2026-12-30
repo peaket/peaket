@@ -92,7 +92,7 @@ select j.event_id as event_id, rule_id, '{{ stage_var() }}' as close_stage, metr
        hold_reason, provisional,
        baseline_n, baseline_shape, baseline_strength, baseline_min, baseline_max, baseline_median, baseline_q1, baseline_q3,
        CAST(NULL AS Nullable(String)) as decision_record_id,
-       if(e.ev_id = '', today(), e.ev_open_date) as open_date,
+       if(e.ev_id = '', {{ kst_today() }}, e.ev_open_date) as open_date,
        {{ gold_cols() }}
 from judged as j
 left join (select event_id as ev_id, open_date as ev_open_date from {{ ref('dim_event') }} where {{ this_run() }}) as e on e.ev_id = j.event_id

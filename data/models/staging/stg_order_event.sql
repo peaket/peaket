@@ -11,6 +11,7 @@ select
     JSONExtractString(payload, 'type') as type,
     JSONExtractInt(payload, 'amount') as amount,
     JSONExtractInt(payload, 'refundAmount') as refund_amount,
+    JSONExtractString(payload, 'refundReason') as refund_reason,
     JSONExtractString(payload, 'purchaseSessionId') as purchase_session_ref,
     JSONExtract(payload, 'items', 'Array(Tuple(seatId String, tierId String, sectionId String, price Int64))') as items,
     JSONExtractString(payload, 'seatAssignment') as seat_assignment,

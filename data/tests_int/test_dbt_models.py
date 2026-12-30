@@ -104,8 +104,8 @@ class DbtModels(unittest.TestCase):
         d1, d8, d30 = OPEN + timedelta(minutes=5), OPEN + timedelta(days=7, hours=2), OPEN + timedelta(days=29)
         cls.ch.insert('bronze.brz_ref_event', [[E, 'prod-1', '합성 공연', 'CONCERT', 'v-1', '피켓 아레나', OPEN + timedelta(days=120), OPEN, None, 30, '{}', '피켓 기획', 'MEDIUM']],
                       column_names=['event_id', 'production_id', 'production_name', 'genre', 'venue_id', 'venue_name', 'starts_at', 'open_at', 'sale_end_at', 'seat_count', 'sale_policy', 'promoter_name', 'size_grade'])
-        cls.ch.insert('bronze.brz_ref_seat_map', [[E, 1, 'A', 'A구역', 'R', 150_000, 10, 1, 10], [E, 1, 'B', 'B구역', 'S', 100_000, 20, 1, 20]],
-                      column_names=['event_id', 'layout_version', 'section_id', 'section_name', 'tier_id', 'price', 'seat_count', 'seat_index_from', 'seat_index_to'])
+        cls.ch.insert('bronze.brz_ref_seat_map', [[E, 1, 'A', 'A구역', 'R', 'R석', 150_000, 10, 1, 10], [E, 1, 'B', 'B구역', 'S', 'S석', 100_000, 20, 1, 20]],
+                      column_names=['event_id', 'layout_version', 'section_id', 'section_name', 'tier_id', 'tier_name', 'price', 'seat_count', 'seat_index_from', 'seat_index_to'])
         R = lambda s: {'seatId': s, 'tierId': 'R', 'sectionId': 'A', 'price': 150_000}
         S = lambda s: {'seatId': s, 'tierId': 'S', 'sectionId': 'B', 'price': 100_000}
         # 1일째: o1(R 두 장, 토스), o2(S 한 장, 포트원)
@@ -126,10 +126,24 @@ class DbtModels(unittest.TestCase):
         cls.row('brz_order_event', 'OrderEvent', d8, {'orderId': 'o2', 'type': 'DEPOSIT_REVERSED', 'amount': 100_000, 'items': [S('B-1')], 'firstInStage': False})
         cls.row('brz_payment_event', 'PaymentEvent', d8, {'orderId': 'o2', 'pg': 'PORTONE', 'type': 'DEPOSIT_REVERSED', 'amount': 100_000})
         cls.row('brz_seat_event', 'SeatEvent', d8, {'seatId': 'B-1', 'tierId': 'S', 'sectionId': 'B', 'type': 'PENDING'})
-        # 30일째: o1 고객 취소 환불, 좌석 둘 반환
-        cls.row('brz_order_event', 'OrderEvent', d30, {'orderId': 'o1', 'type': 'REFUNDED', 'amount': 300_000, 'refundAmount': 300_000, 'items': [R('A-1'), R('A-2')], 'firstInStage': False})
+        # 8일째: o9는 결제됐지만 발권하지 못해 전액 돌려줬다. 팔린 좌석은 아니고 판매 금액과 환불에 모두 든다(ADR-0670)
+        cls.row('brz_payment_event', 'PaymentEvent', d8, {'orderId': 'o9', 'pg': 'PORTONE', 'type': 'APPROVED', 'amount': 100_000, 'payMethodCategory': 'CARD', 'latencyMs': 500})
+        cls.row('brz_order_event', 'OrderEvent', d8, {'orderId': 'o9', 'type': 'COMPENSATED', 'amount': 100_000, 'items': [S('B-9')], 'firstInStage': False})
+        # 30일째: o1의 두 장을 한 장씩 취소하고 좌석 둘 반환. 주문이 끝날 때의 REFUNDED에는 마지막 한 장의 금액만 있다
+        for seat in ['A-1', 'A-2']:
+            cls.row('brz_order_event', 'OrderEvent', d30, {'orderId': 'o1', 'type': 'REFUND_COMPLETED', 'amount': 300_000, 'refundAmount': 135_000, 'refundReason': 'USER', 'items': [R(seat)], 'firstInStage': False})
+        cls.row('brz_order_event', 'OrderEvent', d30, {'orderId': 'o1', 'type': 'REFUNDED', 'amount': 300_000, 'refundAmount': 135_000, 'items': [R('A-1'), R('A-2')], 'firstInStage': False})
         for s in ['A-1', 'A-2']:
             cls.row('brz_seat_event', 'SeatEvent', d30, {'seatId': s, 'tierId': 'R', 'sectionId': 'A', 'type': 'RETURNED'})
+        # 공연 당일(한국 시각 0시 30분, UTC로는 전날) 매표소 판매(ADR-0670): w1 S 두 장, w2 S 한 장은 바로 취소. 주문 사건은 없다
+        show = datetime(2026, 10, 27, 15, 30, tzinfo=timezone.utc)
+        for sale, seats in [('w1', ['B-10', 'B-11']), ('w2', ['B-12'])]:
+            cls.row('brz_payment_event', 'PaymentEvent', show, {'orderId': sale, 'pg': 'TOSS', 'type': 'APPROVED', 'amount': 100_000 * len(seats), 'payMethodCategory': 'CARD', 'latencyMs': 600})
+            for s in seats:
+                cls.row('brz_seat_event', 'SeatEvent', show, {'seatId': s, 'tierId': 'S', 'sectionId': 'B', 'type': 'SOLD', 'saleChannel': 'WALKUP', 'orderId': sale, 'price': 100_000})
+                cls.row('brz_ticket_event', 'TicketEvent', show, {'ticketId': f't-{s}', 'orderId': sale, 'accountId': '', 'type': 'ISSUED'})
+        cls.row('brz_seat_event', 'SeatEvent', show + timedelta(minutes=5), {'seatId': 'B-12', 'tierId': 'S', 'sectionId': 'B', 'type': 'RETURNED', 'saleChannel': 'WALKUP', 'orderId': 'w2', 'price': 100_000, 'refundAmount': 100_000})
+        cls.row('brz_ticket_event', 'TicketEvent', show + timedelta(minutes=5), {'ticketId': 't-B-12', 'orderId': 'w2', 'accountId': '', 'type': 'VOIDED'})
         # 홀드 시도 셋, 판정 둘(그림자 하나는 빠진다)
         for res, retry in [('HELD', 0), ('CONFLICT', 0), ('HELD', 1)]:
             cls.row('brz_hold_attempt', 'HoldAttempt', d1, {'purchaseSessionId': 'ps-1', 'mode': 'PICK', 'tierId': 'R', 'sectionId': 'A', 'seatIds': ['A-1'], 'result': res, 'heldAt': ms(d1), 'firstHeldInSession': retry == 0 and res == 'HELD', 'retryNo': retry, 'latencyMs': 120})
@@ -161,34 +175,38 @@ class DbtModels(unittest.TestCase):
         self.assertEqual(f15[('2026-07-01', 'R', 'TOSS')][:2], (2, 300_000))
         self.assertEqual(f15[('2026-07-01', 'S', 'PORTONE')][:2], (1, 100_000))
         self.assertEqual(f15[('2026-07-08', 'S', 'TOSS')][:2], (1, 100_000))
-        self.assertEqual(f15[('2026-07-08', 'S', 'PORTONE')][2:4], (1, 100_000))
+        self.assertEqual(f15[('2026-07-08', 'S', 'PORTONE')][:4], (0, 100_000, 1, 100_000))
         self.assertEqual(f15[('2026-07-30', 'R', '')][4], 2)
+        # 매표소 세 석은 한국 날짜 10월 28일에 들고, 취소한 한 석은 반환으로 센다(A-T32, ADR-0670)
+        self.assertEqual(f15[('2026-10-28', 'S', 'TOSS')][:2], (3, 300_000))
+        self.assertEqual(f15[('2026-10-28', 'S', '')][4], 1)
         sales, reversed_ = self.q(f"SELECT sum(sales_amount), sum(reversed_amount) FROM gold.fct_sales_daily WHERE event_id = '{E}' AND run_id = '{RUN1}'")[0]
         # R3 판매 대금 = 판매 금액 합 − 되돌림 금액 합 = 결제 승인 − 입금 되돌림(F11, 지표 26)
         f11 = self.q(f"SELECT sold_seats, sales_amount, sold_out_at IS NOT NULL, sold_out_releases, close_stage FROM gold.fct_event_summary WHERE event_id = '{E}' AND run_id = '{RUN1}'")[0]
-        self.assertEqual(sales - reversed_, 400_000)
-        self.assertEqual(f11[1], 400_000)
-        # 판매 좌석(좌석마다 마지막 판매 상태 SOLD): A-1·A-2 반환, B-1 되돌림, B-2만 SOLD
-        self.assertEqual(f11[0], 1)
+        self.assertEqual(sales - reversed_, 800_000)
+        self.assertEqual(f11[1], 800_000)
+        # 판매 좌석(좌석마다 마지막 판매 상태 SOLD): A-1·A-2 반환, B-1 되돌림, B-2와 매표소 B-10·B-11만 SOLD
+        self.assertEqual(f11[0], 3)
+        self.assertEqual(self.q(f"SELECT tickets_issued FROM gold.fct_event_summary WHERE event_id = '{E}' AND run_id = '{RUN1}'")[0][0], 2)
         self.assertEqual(f11[2:], (True, 1, 'R3'))
         # 공연 전날 판매율 분자(지표 7) = 판매 − 되돌림 − 반환 좌석
         sold, rev, ret = self.q(f"SELECT sum(sold_seats), sum(reversed_seats), sum(returned_seats) FROM gold.fct_sales_daily WHERE event_id = '{E}' AND run_id = '{RUN1}'")[0]
-        self.assertEqual(sold - rev - ret, 1)
-        # F8 환불: 셀프 300,000
-        self.assertEqual(self.q(f"SELECT route, refunds, refund_amount FROM gold.fct_refund_daily WHERE event_id = '{E}' AND run_id = '{RUN1}'"), [('SELF', 1, 300_000)])
+        self.assertEqual(sold - rev - ret, 3)
+        # F8 환불: 셀프 두 건 270,000, 발권하지 못한 주문 100,000, 매표소 100,000
+        self.assertEqual(self.q(f"SELECT route, refunds, refund_amount FROM gold.fct_refund_daily WHERE event_id = '{E}' AND run_id = '{RUN1}' ORDER BY route DESC"), [('SELF', 2, 270_000), ('COMPENSATED', 1, 100_000), ('BOX_OFFICE', 1, 100_000)])
         # F2 오픈 기준 분: 1일째 5분째 칸에 R 2석·S 1석
         self.assertEqual(self.q(f"SELECT sum(sold_seats) FROM gold.fct_sales_minute WHERE event_id = '{E}' AND run_id = '{RUN1}' AND open_minute = 5")[0][0], 3)
         # F4 홀드: 시도 3, 첫 시도 2
         self.assertEqual(self.q(f"SELECT sum(attempts), sum(first_attempts) FROM gold.fct_hold_attempt WHERE event_id = '{E}' AND run_id = '{RUN1}'")[0], (3, 2))
         # 차원: 구역 둘·등급 둘(R이 1순위)
-        self.assertEqual(self.q(f"SELECT tier_id, tier_rank FROM gold.dim_tier WHERE event_id = '{E}' ORDER BY tier_rank"), [('R', 1), ('S', 2)])
+        self.assertEqual(self.q(f"SELECT tier_id, tier_rank, tier_name FROM gold.dim_tier WHERE event_id = '{E}' ORDER BY tier_rank"), [('R', 1, 'R석'), ('S', 2, 'S석')])
         print(f'[F-04-4] F15 판매 {sales:,} − 되돌림 {reversed_:,} = {sales - reversed_:,} = F11 판매 금액 {f11[1]:,}, 판매 좌석 {f11[0]}, 공연 전날 판매 좌석 {sold - rev - ret}/30')
 
     def test_2_rerun_is_idempotent_and_current_run(self):
         """A-T6 같은 회차 마감을 두 번 돌려도 판마다 행 수와 합계가 같고 현재 판만 바뀐다."""
         # 실버는 회차 단위 delete+insert라 다시 돌려도 같은 수, 골드는 새 판(run_id)으로 더해지고 현재 판 표가 고른다
         self.dbt('build', run_id=RUN2)
-        self.assertEqual(self.q(f"SELECT count() FROM silver.slv_order WHERE event_id = '{E}'")[0][0], 5)
+        self.assertEqual(self.q(f"SELECT count() FROM silver.slv_order WHERE event_id = '{E}'")[0][0], 8)
         self.assertEqual(self.q(f"SELECT uniqExact(run_id) FROM gold.fct_sales_daily WHERE event_id = '{E}'")[0][0], 2)
         totals = lambda run: self.q(f"SELECT count(), sum(sold_seats), sum(sales_amount), sum(reversed_amount), sum(returned_seats) FROM gold.fct_sales_daily WHERE event_id = '{E}' AND run_id = '{run}'")[0]
         self.assertGreater(totals(RUN1)[0], 0)
@@ -197,7 +215,7 @@ class DbtModels(unittest.TestCase):
         cur = self.q(f"SELECT run_id FROM gold.current_run FINAL WHERE event_id = '{E}'")
         self.assertEqual(cur, [(RUN2,)])
         n = self.q(f"SELECT sum(sold_seats) FROM gold.fct_sales_daily WHERE event_id = '{E}' AND run_id = (SELECT run_id FROM gold.current_run FINAL WHERE event_id = '{E}')")[0][0]
-        self.assertEqual(n, 4)
+        self.assertEqual(n, 7)
         print(f'[F-04-4] 다시 실행: 실버 주문 5행 그대로, 골드 판 2개, 현재 판 {RUN2[:8]}… 판매 좌석 합 {n}')
 
 

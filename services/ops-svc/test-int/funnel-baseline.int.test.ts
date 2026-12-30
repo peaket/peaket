@@ -34,7 +34,7 @@ beforeAll(async () => {
     denominator Nullable(Float64), sample UInt64, source_ok UInt8, built_at DateTime64(3)) ENGINE = MergeTree ORDER BY (event_id, run_id)`);
   // data/models/gold/fct_event_summary.sql의 판·마감 단계 칸
   await ch.exec('CREATE TABLE gold.fct_event_summary (event_id String, run_id String, close_stage String, built_at DateTime64(3)) ENGINE = MergeTree ORDER BY (event_id, run_id)');
-  // data/models/gold/dim_event.sql(size_grade는 brz_ref_event와 같은 LowCardinality(String), open_date = toDate(open_at))
+  // data/models/gold/dim_event.sql(size_grade는 brz_ref_event와 같은 LowCardinality(String), open_date는 한국 날짜)
   await ch.exec(`CREATE TABLE gold.dim_event (event_id String, open_at DateTime64(3), size_grade LowCardinality(String), open_date Date, run_id String, built_at DateTime64(3))
     ENGINE = MergeTree ORDER BY (event_id, run_id)`);
   // data/models/metrics/mtr_event_metric.sql을 펼친 뷰

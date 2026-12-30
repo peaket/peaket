@@ -55,7 +55,7 @@ describe('매표소 판매 저장소(PostgreSQL)', () => {
     const stats = new DrizzleTicketStats({ database });
     expect((await stats.sold('2026-12-31')).get(eventId)).toBe(2);
     expect((await stats.refunded('2026-12-31')).get(eventId)).toBeUndefined();
-    await store.cancel({ saleId, cancellationId: randomUUID(), reason: 'MISTAKE', refundAmount: 100_000, actor: {}, nowMs: soldAt + 60_000 });
+    await store.cancel({ saleId, cancellationId: randomUUID(), reason: 'MISTAKE', refunds: new Map([1, 2].map((n) => [seat(n).seatId, 50_000])), actor: {}, nowMs: soldAt + 60_000 });
     await store.setRefundStatus({ saleId, status: 'DONE', nowMs: soldAt + 61_000 });
     expect((await stats.sold('2026-12-31')).get(eventId)).toBe(2);
     expect((await stats.refunded('2026-12-31')).get(eventId)).toBe(2);

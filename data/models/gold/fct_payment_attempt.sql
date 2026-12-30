@@ -11,7 +11,7 @@ select p.event_id as event_id,
        toUInt64(countIf(p.latency_ms <= 1000)) as latency_le_1000,
        toUInt64(countIf(p.latency_ms <= 2000)) as latency_le_2000,
        toUInt64(countIf(p.latency_ms <= 5000)) as latency_le_5000,
-       any(if(o.event_id = '', toDate(p.occurred_at), o.open_day)) as open_date,
+       any(if(o.event_id = '', {{ kst_date('p.occurred_at') }}, o.open_day)) as open_date,
        {{ gold_cols() }}
 from {{ ref('slv_payment_attempt') }} as p left join o on o.event_id = p.event_id
 where {{ event_filter('p.event_id') }} and p.type in ('APPROVED', 'FAILED', 'UNKNOWN', 'AWAITING_DEPOSIT')

@@ -188,6 +188,7 @@ export class MemoryRefundOpsStore implements RefundOpsStore {
       this.orders.set(order.orderId, { ...order, status: nextOrderStatus });
       this.outbox.push(endsRefunded(transition) ? { type: 'REFUNDED', orderId: row.orderId, refundAmount: row.refundAmount } : { type: 'PARTIALLY_REFUNDED', orderId: row.orderId });
     }
+    this.outbox.push({ type: 'REFUND_COMPLETED', orderId: row.orderId, refundAmount: row.refundAmount });
     return { status: 'OK', result };
   }
 

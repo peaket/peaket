@@ -8,7 +8,8 @@ analytics:
       port: "{{ env_var('PEAKET_ANALYTICS_CLICKHOUSE_PORT', '8123') | int }}"
       user: "{{ env_var('PEAKET_ANALYTICS_CLICKHOUSE_USER', 'an_transform') }}"
       password: "{{ env_var('PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD', '') }}"
-      schema: default
+      # 접속할 때 어댑터가 이 데이터베이스를 만들려 하므로, an_transform이 만들 수 있는 이름을 준다. 모델은 저마다 자기 층의 이름을 쓴다(macros/schema.sql)
+      schema: staging
       secure: "{{ (env_var('PEAKET_ANALYTICS_CLICKHOUSE_SECURE', 'false') == 'true') | as_bool }}"
       threads: 1
       connect_timeout: 10

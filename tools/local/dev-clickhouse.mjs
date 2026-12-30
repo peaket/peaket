@@ -1,7 +1,6 @@
 // 호스트 개발 스택의 실시간 집계 저장소(ClickHouse). dev-stack.mjs가 컨테이너를 띄운 뒤 부른다.
 // - 표·뷰·사용자는 운영과 같은 원본 SQL(data/clickhouse)을 한 대짜리로 바꿔 넣는다. 여러 번 돌려도 같다
-// - 회차별 판매 대상 좌석 수(bronze.brz_ref_seat_map)는 운영에서는 core-svc가 수집 버킷에 쓰는 파일로 들어온다(analytics §3.2).
-//   그 파일을 쓰는 코드가 아직 없어 로컬만 core DB의 좌석 표를 읽어 같은 모양의 행으로 싣는다
+// - 회차별 판매 대상 좌석 수(bronze.brz_ref_seat_map)도 운영과 같이 core-svc가 쓴 파일에서 싣는다(dev-warehouse.mjs, ADR-0664)
 // - 판매 좌석과 결제 금액은 운영과 같이 ops-rt가 Kafka의 사건에서 싣는다(ADR-0645)
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -80,30 +79,12 @@ export async function migrateClickhouse({ root, exec, password }) {
   for (const s of statements) await exec(s);
 }
 
-/** 판매 승인된 회차의 구역·등급마다 판매 대상 좌석 수(판매 제외석은 뺀다). core DB에서 읽는다 */
-export const SEAT_MAP_SQL = `
-  select e.id::text as event_id, v.layout_version, s.section_key as section_id, x.name as section_name, s.tier_id, t.price,
-         count(*)::int as seat_count, x.seat_index_from, x.seat_index_to
-    from event e
-    join production p on p.id = e.production_id and p.sale_review in ('APPROVED', 'SUSPENDED')
-    join venue v on v.id = e.venue_id
-    join seat s on s.venue_id = v.id and not s.unavailable
-    join section x on x.venue_id = v.id and x.section_key = s.section_key
-    join price_tier t on t.venue_id = v.id and t.tier_id = s.tier_id
-   where not ((e.id::text || ':' || v.layout_version) = any($1::text[]))
-   group by e.id, v.layout_version, s.section_key, x.name, s.tier_id, t.price, x.seat_index_from, x.seat_index_to
-   order by e.id, s.section_key, s.tier_id`;
-
 /**
- * 아직 싣지 않은 (회차, 좌석맵 판)의 판매 대상 좌석 수를 싣는다. 판은 한번 정해지면 좌석이 바뀌지 않아 다시 싣지 않는다
- * (같은 판을 두 번 실으면 좌석 수가 두 배로 세어진다).
- * @param {{ exec: (sql: string, rows?: object[]) => Promise<string>, queryCore: (sql: string, params: unknown[]) => Promise<object[]> }} o
- * @returns {Promise<number>} 새로 실은 (회차, 판) 수
+ * 예전 dev-stack이 core DB에서 바로 옮겨 둔 좌석 수를 한 번 비운다. 지금은 운영처럼 마감 실행기가 파일에서 싣는데(ADR-0664),
+ * 남겨 두면 같은 좌석맵 판이 두 번 실려 좌석 수가 두 배로 세어진다
  */
-export async function syncSeatMapRefs({ exec, queryCore }) {
-  const loaded = await exec("SELECT DISTINCT concat(event_id, ':', toString(layout_version)) FROM bronze.brz_ref_seat_map FORMAT TabSeparated");
-  const rows = await queryCore(SEAT_MAP_SQL, [loaded === '' ? [] : loaded.split('\n')]);
-  if (rows.length === 0) return 0;
-  await exec('INSERT INTO bronze.brz_ref_seat_map (event_id, layout_version, section_id, section_name, tier_id, price, seat_count, seat_index_from, seat_index_to)', rows);
-  return new Set(rows.map((r) => `${r.event_id}:${r.layout_version}`)).size;
+export async function dropSyncedSeatMaps(exec) {
+  const hasLog = await exec("SELECT count() FROM system.tables WHERE database = 'bronze' AND name = 'brz_intake_log' FORMAT TabSeparated");
+  const loaded = hasLog === '1' ? await exec("SELECT count() FROM bronze.brz_intake_log WHERE target = 'bronze.brz_ref_seat_map' AND result = 'LOADED' FORMAT TabSeparated") : '0';
+  if (loaded === '0') await exec('TRUNCATE TABLE bronze.brz_ref_seat_map');
 }

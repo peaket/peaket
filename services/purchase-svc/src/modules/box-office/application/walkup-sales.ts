@@ -3,7 +3,7 @@ import { type Clock, uuidv7 } from '@peaket/platform';
 import type { WalkupSeats } from '../../inventory/index.js';
 import { BoxOfficeProblem } from '../domain/problems.js';
 import { OnsitePaymentUnavailable, type OnsitePayments, type PaperTicket, type PaperTickets, PaperTicketsUnavailable, toSeatRef, type WalkupSaleStore } from '../domain/ports.js';
-import { canCancel, canSee, maxSeatsOf, resalableAfterCancel, ticketsReady, WALKUP_HOLD_MS, type WalkupActor, type WalkupSale, type WalkupSaleStatus, type WalkupSeat } from '../domain/walkup-sale.js';
+import { canCancel, canSee, fullRefundOf, maxSeatsOf, resalableAfterCancel, type SeatRefunds, ticketsReady, WALKUP_HOLD_MS, type WalkupActor, type WalkupSale, type WalkupSaleStatus, type WalkupSeat } from '../domain/walkup-sale.js';
 import type { BoxOffice } from './box-office.js';
 import type { SettleWalkupSale } from './settle-walkup-sale.js';
 
@@ -11,7 +11,7 @@ import type { SettleWalkupSale } from './settle-walkup-sale.js';
 const LIST_LIMIT = 200;
 
 /** 고객 사정 취소의 환불액(POL-032와 같은 공제). 공연 시작 전에만 부른다 */
-export type CustomerRefund = (q: { seats: readonly WalkupSeat[]; soldAtMs: number; eventStartsAtMs: number; nowMs: number }) => number;
+export type CustomerRefund = (q: { seats: readonly WalkupSeat[]; soldAtMs: number; eventStartsAtMs: number; nowMs: number }) => SeatRefunds;
 
 export interface WalkupSalesDeps {
   readonly boxOffice: BoxOffice;
@@ -154,10 +154,10 @@ export class WalkupSales {
     const event = await this.d.boxOffice.event(sale.eventId);
     const nowMs = this.d.clock.now();
     if (!canCancel(sale, actor, reason, nowMs, event.eventStartsAtMs)) throw new BoxOfficeProblem('walkup-sale-not-cancellable');
-    const refundAmount = reason === 'MISTAKE' ? sale.amount : this.d.customerRefund({ seats: sale.seats, soldAtMs: sale.soldAtMs ?? nowMs, eventStartsAtMs: event.eventStartsAtMs, nowMs });
+    const refunds = reason === 'MISTAKE' ? fullRefundOf(sale) : this.d.customerRefund({ seats: sale.seats, soldAtMs: sale.soldAtMs ?? nowMs, eventStartsAtMs: event.eventStartsAtMs, nowMs });
     // 표를 먼저 무효로 한다. 여기서 멈추면 판매는 SOLD로 남고, 다시 취소하면 이어진다(무효는 되풀이해도 같다)
     await this.#voidTickets(sale, 'walkup-sale-not-cancellable');
-    const canceled = await this.d.store.cancel({ saleId, cancellationId: uuidv7(this.d.clock), reason, refundAmount, actor, nowMs, ...(q.note ? { note: q.note } : {}) });
+    const canceled = await this.d.store.cancel({ saleId, cancellationId: uuidv7(this.d.clock), reason, refunds, actor, nowMs, ...(q.note ? { note: q.note } : {}) });
     if (canceled) {
       if (resalableAfterCancel(sale, reason, nowMs, event.entryOpensAtMs)) await this.d.settle.freeSeats(sale, true);
       await this.d.settle.step(await this.#mustFind(saleId));

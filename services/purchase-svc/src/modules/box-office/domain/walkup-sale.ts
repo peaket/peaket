@@ -121,6 +121,14 @@ export function resalableAfterCancel(sale: Pick<WalkupSale, 'soldAtMs'>, reason:
   return reason === 'MISTAKE' && sale.soldAtMs !== undefined && nowMs - sale.soldAtMs < SELLER_CANCEL_MS;
 }
 
+/** 좌석 ID → 돌려줄 금액(원). 좌석마다 두어야 웨어하우스가 등급으로 나눠 센다(ADR-0670) */
+export type SeatRefunds = ReadonlyMap<string, number>;
+
+/** 좌석값을 모두 돌려준다(담당자의 실수, 회차 취소) */
+export const fullRefundOf = (sale: Pick<WalkupSale, 'seats'>): SeatRefunds => new Map(sale.seats.map((s) => [s.seatId, s.price]));
+
+export const refundTotalOf = (refunds: SeatRefunds): number => [...refunds.values()].reduce((sum, amount) => sum + amount, 0);
+
 export const ticketsReady = (sale: Pick<WalkupSale, 'seats'>): boolean => sale.seats.every((s) => s.ticketId !== undefined);
 
 /** 결제를 기다리는 동안 다시 보는 간격: 첫 2분은 1초, 그 뒤 10분까지 5초, 그 뒤 30초 [가정] */

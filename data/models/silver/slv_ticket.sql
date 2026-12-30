@@ -7,8 +7,8 @@ with src as (
     limit 1 by event_key
 ),
 open_of as (
-    select event_id, toDate(open_at) as open_day from {{ ref('stg_ref_event') }} where {{ event_filter() }}
+    select event_id, {{ kst_date('open_at') }} as open_day from {{ ref('stg_ref_event') }} where {{ event_filter() }}
 )
-select src.*, if(o.event_id = '', toDate(src.occurred_at), o.open_day) as open_date
+select src.*, if(o.event_id = '', {{ kst_date('src.occurred_at') }}, o.open_day) as open_date
 from src
 left join open_of as o on o.event_id = src.event_id

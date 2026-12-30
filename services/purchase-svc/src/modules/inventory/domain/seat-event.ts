@@ -32,11 +32,21 @@ export interface SeatPlace {
   readonly sectionId: string;
 }
 
-/** 판매 행이 한꺼번에 바뀐 좌석들 */
+/** 매표소에서 판 좌석에만 싣는 칸(ADR-0670). 매표소 판매는 주문 사건이 없어 웨어하우스가 이 칸으로 판매와 매출을 센다 */
+export interface WalkupSeatSale {
+  /** 매표소 판매 번호(walkup_sale.id) */
+  readonly orderId: string;
+  /** 원 */
+  readonly price: number;
+  /** RETURNED일 때 그 좌석에서 돌려주기로 한 금액(원) */
+  readonly refundAmount?: number;
+}
+
+/** 판매 행이 한꺼번에 바뀐 좌석들. walkup이 없으면 온라인 판매다 */
 export interface SeatSaleChange {
   readonly type: SaleEventType;
   readonly eventId: string;
-  readonly seats: readonly SeatPlace[];
+  readonly seats: readonly (SeatPlace & { readonly walkup?: WalkupSeatSale })[];
   readonly occurredAtMs: number;
 }
 
@@ -47,6 +57,10 @@ export interface SeatSaleEventMessage extends SeatPlace {
   /** ISO 8601 */
   readonly occurredAt: string;
   readonly eventKey: string;
+  readonly saleChannel?: 'WALKUP';
+  readonly orderId?: string;
+  readonly price?: number;
+  readonly refundAmount?: number;
 }
 
 /** 릴레이 한 틱에 회차마다 읽는 항목 수 100 [가정] */

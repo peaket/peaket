@@ -11,6 +11,18 @@
 - 마감 실행기(F-04-6, analytics §3.2·§4·§7): `services/close-runner`가 R0~R3 예정을 찾아 `--vars`로 회차·판·단계를 넘기고, 마감마다 실시간 표(`rt.v_cumulative`)와 골드를 대조하고(어긋난 퍼널 지표는 판정 보류, 못 읽으면 대상 전부 보류, A-T8) R3이면 정산서와 F15·F8도 대조한 뒤 현재 판을 바꾼다. `macros/close.sql`은 R2 판의 온세일 사실(`onsale_run`)과 앞 판의 오래된 날짜별 사실·차원(`carry_run`·`carry_before`)을 잇는다. 기준 자료 파일은 `ref-event/`·`ref-seat-map/`에서 실어 `bronze.brz_intake_log`에 남긴다
 - 공연 리포트·파트너 판매 요약(F-04-7, analytics §8): `models/metrics/mtr_event_report.sql`(현재 판의 지표 카드·결정 규칙 판정·품질)과 `models/metrics/partner_sales_gold.sql`(R3 현재 판의 판매량·매진 시각·등급별 판매·환불·판매 곡선, 작은 칸 합치기). ops-svc 리포트 생성기와 파트너 API가 읽는다
 
+로컬 서버(`tools/local/dev-stack.mjs`)는 적재기와 마감 실행기를 함께 돌린다. dbt만 `cd data; uv sync --locked`로 한 번 설치해 두면, 기준 자료 쓰기 → 적재 → 마감 → 리포트가 1분마다 이어지고 관제 대시보드 [종료 후] 탭과 파트너 판매 요약에 나온다(ADR-0664).
+
+### 답을 아는 시험 회차
+
+매진, 비매진, 자동 배정, 매표소 판매, 취소가 많은 회차, 회차 전체가 취소된 공연, 같은 공연의 앞 회차까지 일곱을 로컬 분석 저장소에 싣고, 운영과 같은 마감을 돌려 숫자가 답과 같은지 본다. 모델을 고치면 다시 돌린다. 로컬 ClickHouse 컨테이너와 dbt, 서비스 빌드(`pnpm build`)가 있어야 한다. 다른 회차의 자료는 건드리지 않는다.
+
+```bash
+node tools/local/warehouse-fixtures.mjs load     # 싣고 마감하고 견준다(20분 안팎)
+node tools/local/warehouse-fixtures.mjs check    # 견주기만
+node tools/local/warehouse-fixtures.mjs remove   # 시험 회차만 지우기
+```
+
 ## dbt 실행
 
 의존성은 해시가 든 잠금 파일로만 설치한다(docs/devops.md §4.4).

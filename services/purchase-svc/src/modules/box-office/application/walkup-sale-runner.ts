@@ -3,7 +3,7 @@
 // 회차 취소가 확정된 회차는 매표소를 닫고 판매를 모두 끝낸다: 잡은 것은 풀고, 결제 중인 것은 닫고, 판 것은 전액 돌려준다.
 import { type Clock, errorSummary, uuidv7 } from '@peaket/platform';
 import { type BoxOfficeLogger, type PaperTickets, PaperTicketsUnavailable, type WalkupSaleStore } from '../domain/ports.js';
-import { ticketsReady, type WalkupSale } from '../domain/walkup-sale.js';
+import { fullRefundOf, ticketsReady, type WalkupSale } from '../domain/walkup-sale.js';
 import type { SettleWalkupSale } from './settle-walkup-sale.js';
 
 /** 살피는 주기 [가정] */
@@ -75,7 +75,7 @@ export class WalkupSaleRunner {
       if (err instanceof PaperTicketsUnavailable) return;
       throw err;
     }
-    await this.d.store.cancel({ saleId: sale.saleId, cancellationId: uuidv7(this.d.clock), reason: 'EVENT_CANCELLED', refundAmount: sale.amount, actor: {}, nowMs });
+    await this.d.store.cancel({ saleId: sale.saleId, cancellationId: uuidv7(this.d.clock), reason: 'EVENT_CANCELLED', refunds: fullRefundOf(sale), actor: {}, nowMs });
   }
 
   /** 하나가 실패해도 나머지를 이어 간다 */

@@ -45,7 +45,7 @@ f11 as (
 f15 as (
     select s.event_id as event_id,
            sum(s.sales_amount) - sum(s.reversed_amount) as amt,
-           sumIf(toInt64(s.sold_seats) - toInt64(s.reversed_seats) - toInt64(s.returned_seats), s.day < toDate(ev.starts_at)) as sold_eve
+           sumIf(toInt64(s.sold_seats) - toInt64(s.reversed_seats) - toInt64(s.returned_seats), s.day < {{ kst_date('ev.starts_at') }}) as sold_eve
     from {{ ref('fct_sales_daily') }} as s left join ev on ev.event_id = s.event_id
     where {{ this_run('s') }} group by event_id
 ),
@@ -159,6 +159,6 @@ metric_rows as (
 )
 select r.event_id as event_id, r.metric as metric, r.dim as dim, r.value as value, r.numerator as numerator, r.denominator as denominator,
        r.sample as sample, r.source_ok as source_ok,
-       if(ev.event_id = '', today(), ev.open_date) as open_date,
+       if(ev.event_id = '', {{ kst_today() }}, ev.open_date) as open_date,
        {{ gold_cols() }}
 from metric_rows as r left join ev on ev.event_id = r.event_id

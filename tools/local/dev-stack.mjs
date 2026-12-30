@@ -11,8 +11,9 @@ import { connect as netConnect } from 'node:net';
 import { dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { CLICKHOUSE_VOLUME, clickhouseClient, clickhouseRunArgs, migrateClickhouse, syncSeatMapRefs } from './dev-clickhouse.mjs';
+import { CLICKHOUSE_VOLUME, clickhouseClient, clickhouseRunArgs, dropSyncedSeatMaps, migrateClickhouse } from './dev-clickhouse.mjs';
 import { preparePrometheus, PROMETHEUS_VOLUME } from './dev-prometheus.mjs';
+import { closeEnv, DBT_INSTALL, dbtBin, grantReaders, ingestEnv, keepClosing } from './dev-warehouse.mjs';
 import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, localTossPayoutEnv, parsePgSecrets, PORTONE_KEYS, PORTONE_PROVIDERS_KEY, portoneTestKeys } from './local-pg.mjs';
 import { notYetOpenEventIds, staleQueueKeys } from './queue-state.mjs';
 import { prepareSnapshotSql } from './snapshot-sql.mjs';
@@ -61,7 +62,9 @@ const P = Object.freeze({
   paymentRelayMgmt: 29469,
   coreRelayMgmt: 29473,
   opsRelayMgmt: 29480,
+  ticketRelayMgmt: 29481,
   opsRtMgmt: 29474,
+  analyticsIngestMgmt: 29475,
   trustHttp: 28089,
   trustGrpc: 25059,
   trustMgmt: 29470,
@@ -511,25 +514,39 @@ async function clearQueueTotals(clickhouse, { restored, notYetOpen }) {
   await clickhouse('TRUNCATE TABLE rt.queue_aggregate');
 }
 
-/** 판매 대상 좌석 수를 core DB에서 옮긴다(까닭은 dev-clickhouse.mjs 머리). 부를 때마다 아직 없는 회차만 싣는다 */
-async function syncSellableSeats(clickhouse) {
-  await syncSeatMapRefs({ exec: clickhouse, queryCore: async (sql, params) => (await pgPool('peaket_demo_core').query(sql, params)).rows });
+/** 회차 기준 자료가 놓이는 폴더(운영의 분석 수집 버킷 자리)와 공연 리포트 폴더 */
+const INTAKE_DIR = join(DEV, 'analytics-intake');
+const REPORT_DIR = join(DEV, 'analytics-reports');
+
+/** 마감 실행기를 한 번 부르고 끝 코드를 돌려준다. dbt가 없으면 기준 자료만 싣는다(파트너 판매 현황의 좌석 수가 여기서 온다) */
+function runCloseRunner(password, dbt) {
+  const env = closeEnv({ root: ROOT, dbt, clickhousePort: P.clickhouse, password, intakeDir: INTAKE_DIR, outputDir: join(DEV, 'dbt') });
+  const args = dbt ? ['run-once'] : ['load-ref', '--dir', INTAKE_DIR];
+  if (!dbt) env.PEAKET_ANALYTICS_CLICKHOUSE_USER = 'an_intake';
+  const fd = openSync(join(LOGS, 'close-runner.log'), 'a');
+  const child = spawn(process.execPath, [join(ROOT, 'services/close-runner/dist/main.js'), ...args], { cwd: ROOT, env: { ...osEnv(), ...env }, stdio: ['ignore', fd, fd], windowsHide: true });
+  closeSync(fd);
+  const entry = { name: 'close-runner', pid: child.pid };
+  children.push(entry);
+  return new Promise((done) => {
+    child.once('error', () => done(1));
+    child.once('exit', (code) => {
+      children.splice(children.indexOf(entry), 1);
+      done(code ?? 1);
+    });
+  });
 }
 
-/** 새로 승인된 공연을 위해 20초마다 옮긴다. 앞 차례가 끝나야 다음을 잡고(같은 좌석 수를 두 번 싣지 않게), 실패하면 처음 한 번만 알리고 다시 시도한다 */
-function keepSyncingSellableSeats(clickhouse) {
-  let failed = false;
-  const next = () => setTimeout(async () => {
-    try {
-      await syncSellableSeats(clickhouse);
-      failed = false;
-    } catch (e) {
-      if (!failed) console.warn(`[dev-stack] 판매 대상 좌석 수 갱신 실패(다시 시도한다): ${e instanceof Error ? e.message : String(e)}`);
-      failed = true;
-    }
-    next();
-  }, 20_000).unref();
-  next();
+function startWarehouse(clickhouse, password) {
+  const dbt = dbtBin(ROOT);
+  if (!dbt) console.warn(`[dev-stack] dbt가 없어 공연 리포트와 판매 요약을 만들지 않는다. 설치: ${DBT_INSTALL}`);
+  keepClosing({
+    runClose: () => runCloseRunner(password, dbt),
+    afterFirstSuccess: async () => {
+      if (dbt) await grantReaders({ root: ROOT, exec: clickhouse });
+    },
+    log: (message) => console.warn(`[dev-stack] ${message}`),
+  });
 }
 
 // ---------- DB·Valkey 초기화와 스냅샷 복원 ----------
@@ -807,7 +824,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
   const schemaIds = join(DEV, 'schema-ids.json');
   return import('../../packages/contracts/dist/avro/index.js').then(({ localSchemaIds }) => {
     writeFileSync(schemaIds, JSON.stringify(localSchemaIds));
-    const common = { PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_SCHEMA_IDS_FILE: schemaIds, PEAKET_LOG_LEVEL: 'info' };
+    const common = { PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_SCHEMA_IDS_FILE: schemaIds, PEAKET_LOG_LEVEL: 'info', ...(process.env.PEAKET_SENTRY_DSN ? { PEAKET_SENTRY_DSN: process.env.PEAKET_SENTRY_DSN } : {}) };
     const withOtel = (name) => ({ OTEL_SERVICE_NAME: name });
     const opsLink = { PEAKET_OPS_HTTP_URL: `http://127.0.0.1:${P.opsHttp}` };
     const trustLink = { PEAKET_TRUST_GRPC_URL: `127.0.0.1:${P.trustGrpc}` };
@@ -950,6 +967,8 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_QUEUE_GRPC_ADDR: `127.0.0.1:${P.queueGrpc}`,
       PEAKET_SEATMAP_DIR: join(DEV, 'seatmaps'),
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      // 홀드 시도 기록(telemetry.purchase). 없으면 좌석 경합과 첫 홀드가 모두 0으로 집계된다
+      PEAKET_TELEMETRY_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
       PEAKET_INTERNAL_TOKEN: internalToken,
     };
     // 매표소 요청의 기기 증명은 스캐너 앱이 부른 주소로 견준다(ADR-0648)
@@ -1010,11 +1029,16 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_TENANT_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
       PEAKET_KAFKA_AUTH: 'plaintext',
-      // 파트너 판매 현황(판매·대기 누적)과 관제 위젯. 판매 요약과 부정 예매 조치는 야간 집계 표(PEAKET_ANALYTICS_CLICKHOUSE_URL)가 있어야 해 아직 503이다
+      // 파트너 판매 현황(판매·대기 누적)과 관제 위젯
       PEAKET_RT_CLICKHOUSE_URL: CLICKHOUSE_URL,
       PEAKET_RT_CLICKHOUSE_USER: 'an_rt_reader',
       PEAKET_RT_CLICKHOUSE_PASSWORD: keys.clickhousePassword,
+      // 확정 집계: 공연 리포트(대시보드 [종료 후])와 파트너 판매 요약. 계정은 모듈마다 자기 읽기 사용자를 쓴다
+      PEAKET_ANALYTICS_CLICKHOUSE_URL: CLICKHOUSE_URL,
+      PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD: keys.clickhousePassword,
+      PEAKET_ANALYTICS_REPORT_DIR: REPORT_DIR,
     };
+    const analyticsIngest = ingestEnv({ common, kafka: `127.0.0.1:${P.kafka}`, clickhouse: CLICKHOUSE_URL, password: keys.clickhousePassword, adminPort: P.analyticsIngestMgmt });
     // 좌석 판매·결제·주문·대기열 사건을 Kafka에서 읽어 실시간 표에 싣는다. 없으면 파트너 판매 현황이 늘 0이다
     const opsRt = {
       ...common,
@@ -1081,6 +1105,8 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_TURNSTILE_URL: `http://127.0.0.1:${P.mockSiteverify}/turnstile/v0/siteverify`,
       PEAKET_TURNSTILE_SECRET: 'local-simulator',
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      // 봇 판정 기록(telemetry.trust-verdicts)
+      PEAKET_TELEMETRY_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
       PEAKET_KAFKA_AUTH: 'plaintext',
     };
     // 좌석 변경을 브라우저로 보내는 실시간 서버. 입장 토큰 발급자와 좌석맵 폴더는 purchase-svc와 같아야 한다
@@ -1129,6 +1155,16 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
     };
     delete paymentRelay.PEAKET_GRPC_PORT;
     delete paymentRelay.PEAKET_PAYMENT_CONTROL_GRPC_PORT;
+    // 발권·무효·입장 스캔 사건을 Outbox 표에서 Kafka로 낸다. 없으면 관제와 웨어하우스의 발권 수가 0이고, 앞으로 쓸 Outbox 칸도 만들어지지 않는다(ADR-0670)
+    const ticketRelay = {
+      ...ticket,
+      OTEL_SERVICE_NAME: 'ticket-relay',
+      PEAKET_POD: 'ticket-relay',
+      PEAKET_OUTBOX_DATABASE_URL: ticket.PEAKET_DATABASE_URL,
+      PEAKET_MAINTENANCE_DATABASE_URL: ticket.PEAKET_DATABASE_URL,
+      PEAKET_MANAGEMENT_PORT: String(P.ticketRelayMgmt),
+    };
+    delete ticketRelay.PEAKET_GRPC_PORT;
     // 굿즈 환급·반품의 뒷일과 CS 접수 사건을 돌린다. 없으면 확인한 반품이 환급되지 않고 문의·분쟁이 CS 처리함에 오지 않는다(ADR-0628)
     const coreRelay = {
       ...core,
@@ -1137,6 +1173,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_OUTBOX_DATABASE_URL: pgUrl('core_outbox_relay_login', 'peaket_demo_core', keys.dbPassword),
       PEAKET_MAINTENANCE_DATABASE_URL: pgUrl('core_maintenance_login', 'peaket_demo_core', keys.dbPassword),
       PEAKET_MANAGEMENT_PORT: String(P.coreRelayMgmt),
+      PEAKET_ANALYTICS_INTAKE_DIR: INTAKE_DIR,
     };
     delete coreRelay.PEAKET_GRPC_PORT;
     // 설정형 관제 명령(로그 레벨·비핵심 기능 끄기 등)을 Outbox 표에서 Kafka로 낸다. 없으면 명령이 '보냄 · 전파 대기'에 머문다(F-02-5)
@@ -1161,7 +1198,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
     const mockIdv = {
       ...common,
       PEAKET_TEST_VERIFICATION_SECRET: secret('demo-idv').PEAKET_TEST_VERIFICATION_SECRET,
-      PEAKET_TEST_VERIFICATION_RETURN_URL: 'http://localhost:3000/verify/return',
+      PEAKET_TEST_VERIFICATION_RETURN_URL: 'http://localhost:3000/verify/return,http://staff.localhost:3000/verify/return',
     };
     const gatewayBase = {
       PEAKET_ENV: 'local',
@@ -1285,7 +1322,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_PURCHASE_HTTP: `http://127.0.0.1:${P.purchaseHttp}`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
     };
-    return { identity, core, payment, purchase, ticket, ops, opsRt, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, coreRelay, opsRelay, pgSimulator, mockIdv, localEdge, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
+    return { identity, core, payment, purchase, ticket, ops, opsRt, analyticsIngest, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, ticketRelay, coreRelay, opsRelay, pgSimulator, mockIdv, localEdge, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
   });
 }
 
@@ -1500,10 +1537,12 @@ function buildServices(envs) {
     ['ticket-svc', 'services/ticket-svc', envs.ticket, {}],
     ['ops-svc', 'services/ops-svc', envs.ops, {}],
     ['ops-rt', 'services/ops-rt', envs.opsRt, { plain: true }],
+    ['analytics-ingest', 'services/analytics-ingest', envs.analyticsIngest, { plain: true }],
     ['realtime-gw', 'services/realtime-gw', envs.realtime, {}],
     ['purchase-relay', 'services/purchase-svc', envs.relay, { entry: 'relay', noWatch: true }],
     ['identity-relay', 'services/identity-svc', envs.identityRelay, { entry: 'relay', noWatch: true }],
     ['payment-relay', 'services/payment-svc', envs.paymentRelay, { entry: 'relay', noWatch: true }],
+    ['ticket-relay', 'services/ticket-svc', envs.ticketRelay, { entry: 'relay', noWatch: true }],
     ['core-relay', 'services/core-svc', envs.coreRelay, { entry: 'relay', noWatch: true }],
     ['ops-relay', 'services/ops-svc', envs.opsRelay, { entry: 'relay', noWatch: true }],
     ['pg-simulator', 'services/pg-simulator', envs.pgSimulator, { plain: true }],
@@ -1595,8 +1634,7 @@ async function up(argv) {
   };
   const devContent = await applyDevContent({ root: ROOT, dev: DEV, psql, psqlValue, valkey });
   await syncSeatMapTierPrices();
-  await syncSellableSeats(clickhouse);
-  keepSyncingSellableSeats(clickhouse);
+  await dropSyncedSeatMaps(clickhouse);
   const pgSecrets = loadPgSecrets();
   await syncLocalPaymentPg(pgSecrets);
 
@@ -1659,6 +1697,7 @@ async function up(argv) {
     throw e;
   }
   savePids(children);
+  startWarehouse(clickhouse, secretsMod.keys.clickhousePassword);
   console.log(`\n호스트 dev 스택 준비 완료 (로그: ${LOGS})`);
   console.log(`  웹          http://localhost:${P.web}/preview`);
   console.log(`  파트너      http://localhost:${P.partner}/login`);

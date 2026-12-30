@@ -10,6 +10,7 @@ select
     JSONExtractString(payload, 'statementId') as statement_id,
     JSONExtractString(payload, 'kind') as kind,
     JSONExtractString(payload, 'pg') as pg,
+    JSONExtractString(payload, 'pgStore') as pg_store,
     JSONExtractString(payload, 'type') as type,
     JSONExtractInt(payload, 'salesAmount') as sales_amount,
     JSONExtractInt(payload, 'refundAmount') as refund_amount,

@@ -16,6 +16,8 @@ export interface RefundOpsCancellationRow {
   readonly cancellationId: string;
   readonly orderId: string;
   readonly ticketId: string;
+  /** 취소한 까닭(order_cancellation.reason) */
+  readonly reason: string;
   readonly refundAmount: number;
   readonly status: 'REQUESTED' | 'REFUND_PENDING' | 'REFUNDED' | 'VOIDED';
   readonly refundAttempt: number;

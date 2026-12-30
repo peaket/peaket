@@ -31,6 +31,7 @@ import {
   type BaselineSource,
   type OnsaleOpensSource,
 } from '../src/modules/funnel-baseline/index.js';
+import { openDateOf } from '../src/modules/funnel-baseline/domain/funnel-baseline.js';
 
 const MIN = 60_000;
 // 12:00 KST. 창 [지금 − 90분, 지금 + 30분]의 모든 오픈 시각이 UTC·KST 모두 2026-12-08이라 오픈 날 계산의 시간대에 기대지 않는다
@@ -153,6 +154,12 @@ describe('OPS-140-S4-B1 기준선 고르기 chooseBaseline', () => {
       first_hold_to_payment_accepted: 0.55,
     });
     expect(chooseBaseline([])).toEqual({ admitted_to_first_hold: DEFAULT_RATIO, first_hold_to_payment_accepted: DEFAULT_RATIO });
+  });
+});
+
+describe('A-T32 오픈 날은 골드와 같이 한국 날짜다', () => {
+  test('A-T32 ① 한국 시각 0시부터 9시 전까지 연 회차도 그날로 묻는다', () => {
+    expect(['2026-12-29T14:59:59.999Z', '2026-12-29T15:00:00.000Z', '2026-12-29T23:59:59.999Z', '2026-12-30T00:00:00.000Z', '2026-12-30T14:59:59.999Z'].map((at) => openDateOf(Date.parse(at)))).toEqual(['2026-12-29', '2026-12-30', '2026-12-30', '2026-12-30', '2026-12-30']);
   });
 });
 

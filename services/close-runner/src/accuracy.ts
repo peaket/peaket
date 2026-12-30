@@ -1,8 +1,10 @@
 // R3 정산 대조(docs/features/analytics.md §7 '정확성(돈)', A-T9, F-04-6).
+// 정산서는 결제사 상점(일반·에스크로·현장 단말기)마다 따로 나오므로 상점마다 마지막 판본을 고른 뒤 결제사로 더한다(ADR-0670).
 // 회차·결제사별 티켓 판매 대금(F15 판매 금액 − 되돌림 금액 합)과 환급(F8 환불 금액 합)이 회차 정산서(STATEMENT_NOTIFIED, 판본이 가장 큰 것)와 원 단위로 같은지 본다.
 // 상품 정산서(kind PRODUCT)는 대조 대상이 아니다. F8에는 결제사 칸이 없어(§5.2 그레인) 환급은 회차 합으로 견준다.
 import type { ClickHouse } from './clickhouse.js';
 
+/** 상점 하나의 마지막 정산서 */
 export interface StatementTotals {
   pg: string;
   sales: number;
@@ -22,11 +24,12 @@ export function reconcile(goldSalesByPg: ReadonlyMap<string, number>, goldRefund
   if (statements.length === 0) return { failed: ['sales_amount', 'refunds'], detail: '정산서 없음' };
   const failed = new Set<string>();
   const parts: string[] = [];
-  const stmt = new Map(statements.map((s) => [s.pg, s]));
+  const stmt = new Map<string, number>();
+  for (const s of statements) stmt.set(s.pg, (stmt.get(s.pg) ?? 0) + s.sales);
   const pgs = new Set([...stmt.keys(), ...[...goldSalesByPg].filter(([, v]) => v !== 0).map(([k]) => k)]);
   for (const pg of [...pgs].sort()) {
     const g = goldSalesByPg.get(pg) ?? 0;
-    const s = stmt.get(pg)?.sales ?? 0;
+    const s = stmt.get(pg) ?? 0;
     if (g !== s) {
       failed.add('sales_amount');
       parts.push(`${pg || '결제사 없음'} 판매 대금 골드 ${g} ≠ 정산서 ${s}`);
@@ -48,7 +51,7 @@ export async function reconcileRun(ch: ClickHouse, eventId: string, runId: strin
   );
   const refund = await ch.query<{ amount: string }>('SELECT toString(sum(refund_amount)) AS amount FROM gold.fct_refund_daily WHERE event_id = {e:String} AND run_id = {r:String}', { e: eventId, r: runId });
   const statements = await ch.query<{ pg: string; sales: string; refund: string }>(
-    "SELECT pg, toString(argMax(sales_amount, revision)) AS sales, toString(argMax(refund_amount, revision)) AS refund FROM staging.stg_settlement_event WHERE event_id = {e:String} AND type = 'STATEMENT_NOTIFIED' AND kind = 'EVENT' GROUP BY pg",
+    "SELECT pg, toString(argMax(sales_amount, revision)) AS sales, toString(argMax(refund_amount, revision)) AS refund FROM staging.stg_settlement_event WHERE event_id = {e:String} AND type = 'STATEMENT_NOTIFIED' AND kind = 'EVENT' GROUP BY pg, pg_store",
     { e: eventId },
   );
   return reconcile(

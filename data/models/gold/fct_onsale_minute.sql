@@ -25,7 +25,7 @@ select q.event_id as event_id,
        toUInt64(countIf(k = 'approved')) as payments_approved, toUInt64(countIf(k = 'failed')) as payments_failed,
        toUInt64(countIf(k = 'issued')) as tickets_issued,
        -- TTL 기준 칸은 Nullable이면 안 된다(대기 기록 시각은 Nullable)
-       any(if(o.event_id = '', toDate(ifNull(q.at, now64(3))), o.open_day)) as open_date,
+       any(if(o.event_id = '', {{ kst_date('ifNull(q.at, now64(3))') }}, o.open_day)) as open_date,
        {{ gold_cols() }}
 from q left join o on o.event_id = q.event_id
 where q.at is not null

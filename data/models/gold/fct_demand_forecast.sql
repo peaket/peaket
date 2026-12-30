@@ -21,7 +21,7 @@ select f.event_id as event_id,
        toUInt64(f.exp_median) as forecast_median,
        toUInt64(f.exp_upper) as forecast_upper,
        toUInt64(q.people) as entrants,
-       if(o.event_id = '', toDate(f.t30_at), o.open_day) as open_date,
+       if(o.event_id = '', {{ kst_date('f.t30_at') }}, o.open_day) as open_date,
        {{ gold_cols() }}
 from f
 left join q on q.event_id = f.event_id

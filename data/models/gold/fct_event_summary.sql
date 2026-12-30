@@ -72,7 +72,7 @@ select e.event_id as event_id,
        if(frd.event_id = '', CAST(NULL AS Nullable(UInt64)), toUInt64(frd.fraud_actioned_accounts)) as fraud_actioned_accounts,
        if(frd.event_id = '', CAST(NULL AS Nullable(UInt64)), toUInt64(frd.fraud_actioned_tickets)) as fraud_actioned_tickets,
        '{{ stage_var() }}' as close_stage,
-       if(o.event_id = '', today(), o.open_day) as open_date,
+       if(o.event_id = '', {{ kst_today() }}, o.open_day) as open_date,
        {{ gold_cols() }}
 from events as e
 left join sale on sale.event_id = e.event_id

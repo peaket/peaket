@@ -89,7 +89,7 @@ class ReportViews(unittest.TestCase):
         cls.row('brz_payment_event', 'PaymentEvent', OPEN + timedelta(days=8), {'orderId': 'o3', 'pg': 'TOSS', 'type': 'APPROVED', 'amount': 100_000, 'payMethodCategory': 'EASY_PAY', 'latencyMs': 300})
         cls.row('brz_seat_event', 'SeatEvent', OPEN + timedelta(days=8), {'seatId': 'B-2', 'tierId': 'S', 'sectionId': 'B', 'type': 'SOLD'})
         # 30일째 o2 고객 취소 환불 100,000·좌석 반환
-        cls.row('brz_order_event', 'OrderEvent', OPEN + timedelta(days=30), {'orderId': 'o2', 'type': 'REFUNDED', 'amount': 100_000, 'refundAmount': 100_000, 'items': [S('B-1')], 'firstInStage': False})
+        cls.row('brz_order_event', 'OrderEvent', OPEN + timedelta(days=30), {'orderId': 'o2', 'type': 'REFUND_COMPLETED', 'amount': 100_000, 'refundAmount': 100_000, 'refundReason': 'USER', 'items': [S('B-1')], 'firstInStage': False})
         cls.row('brz_seat_event', 'SeatEvent', OPEN + timedelta(days=30), {'seatId': 'B-1', 'tierId': 'S', 'sectionId': 'B', 'type': 'RETURNED'})
 
     @classmethod

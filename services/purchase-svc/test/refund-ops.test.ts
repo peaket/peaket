@@ -374,6 +374,7 @@ describe('P-T80 ⑫ 티켓 원장 확인은 한 트랜잭션에서 행·주문·
     const refundedEvents = f.store.outbox.filter((e: any) => e.orderId === ORDER_ID && e.type === 'REFUNDED');
     expect(refundedEvents).toHaveLength(1);
     expect(refundedEvents[0]).toMatchObject({ type: 'REFUNDED', orderId: ORDER_ID, refundAmount: 8_000 });
+    expect(f.store.outbox.filter((e: any) => e.type === 'REFUND_COMPLETED')).toEqual([{ type: 'REFUND_COMPLETED', orderId: ORDER_ID, refundAmount: 8_000 }]);
     expect(f.store.eventRefundItems.get(CANCELLATION)).toMatchObject({ status: 'REFUNDED', nextAttemptAt: null });
     // 다른 상태의 항목은 건드리지 않는다
     expect(f.store.eventRefundItems.get(SIBLING)).toMatchObject({ status: 'PENDING' });
@@ -421,6 +422,8 @@ describe('P-T80 ⑫ 티켓 원장 확인은 한 트랜잭션에서 행·주문·
     expect(json(resPartial).orderStatus).toBe('PARTIALLY_REFUNDED');
     expect(partial.store.orders.get(ORDER_ID)).toMatchObject({ status: 'PARTIALLY_REFUNDED' });
     expect(partial.store.outbox.some((e: any) => e.orderId === ORDER_ID && e.type === 'PARTIALLY_REFUNDED')).toBe(true);
+    // 주문이 끝나지 않아도 돌려준 금액은 남는다(ADR-0670)
+    expect(partial.store.outbox.filter((e: any) => e.type === 'REFUND_COMPLETED')).toEqual([{ type: 'REFUND_COMPLETED', orderId: ORDER_ID, refundAmount: 8_000 }]);
     await partial.close();
 
     const single = await openFlow();

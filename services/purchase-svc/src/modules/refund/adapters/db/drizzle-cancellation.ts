@@ -467,7 +467,13 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
   async updateStatus(q: { readonly cancellationId: string; readonly status: 'REQUESTED' | 'REFUND_PENDING' | 'REFUNDED' | 'VOIDED'; readonly nowMs: number; readonly answer?: { readonly idempotencyKey: string; readonly answer: RefundAccountAnswer }; readonly refundDueAtMs?: number }): Promise<boolean> {
     return this.database.transaction(async (tx) => {
       const [row] = await tx
-        .select({ orderId: orderCancellation.orderId, refundAmount: orderCancellation.refundAmount, approvalKind: orderCancellation.approvalKind })
+        .select({
+          orderId: orderCancellation.orderId,
+          ticketId: orderCancellation.ticketId,
+          reason: orderCancellation.reason,
+          refundAmount: orderCancellation.refundAmount,
+          approvalKind: orderCancellation.approvalKind,
+        })
         .from(orderCancellation)
         .where(eq(orderCancellation.id, q.cancellationId))
         .limit(1);
@@ -505,8 +511,13 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
            where cancellation_id = ${q.cancellationId}::uuid
              and status = 'ACCOUNT_PENDING'`);
       }
+      if (q.status !== 'REFUNDED') return true;
+      const refund = { orderId: row.orderId, ticketId: row.ticketId, cancellationId: q.cancellationId, refundAmount: row.refundAmount, reason: row.reason, nowMs: q.nowMs };
       // 재량 면제 행의 환급 완료는 주문 상태를 옮기지 않는다(티켓을 취소하지 않는다, ADR-0423 결정 8)
-      if (q.status !== 'REFUNDED' || row.approvalKind === WAIVER_KIND) return true;
+      if (row.approvalKind === WAIVER_KIND) {
+        await this.orders.announceRefund(tx, refund);
+        return true;
+      }
       // 모든 항목의 취소가 환급으로 끝났으면 주문을 REFUNDED(T23·T24)로 마무리한다(재량 면제 행은 셈에서 뺀다)
       const counts = await tx.execute(cancelCountsOf(row.orderId));
       const total = Number((counts.rows[0] as { total: number | string }).total);
@@ -518,6 +529,7 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
         const applied = await this.orders.transition(tx, { orderId: row.orderId, transition, actor: 'system:cancellation-refund', ...(endsRefunded(transition) ? { refundAmount: row.refundAmount } : {}) });
         if (applied.status !== 'APPLIED') throw new Error(`주문 상태 전이에 실패했다: ${transition} ${applied.reason}`);
       }
+      await this.orders.announceRefund(tx, refund);
       return true;
     });
   }
@@ -999,6 +1011,7 @@ function refundOpsRowOf(r: Record<string, unknown>): RefundOpsCancellationRow {
     cancellationId: String(r.id),
     orderId: String(r.order_id),
     ticketId: String(r.ticket_id),
+    reason: String(r.reason),
     refundAmount: Number(r.refund_amount),
     status: r.status as RefundOpsCancellationRow['status'],
     refundAttempt: Number(r.refund_attempt),
@@ -1152,6 +1165,7 @@ export class DrizzleRefundOps implements RefundOpsStore {
           });
           if (applied.status !== 'APPLIED') throw new Error(`주문 상태 전이에 실패했다: ${transition} ${applied.reason}`);
         }
+        await this.orders.announceRefund(tx, { ...row, nowMs: q.nowMs });
         return { status: 'OK', result } as const;
       });
     } catch (e) {
@@ -1183,7 +1197,7 @@ export class DrizzleRefundOps implements RefundOpsStore {
 
   async #readRow(db: Database['db'] | DbTransaction, cancellationId: string, lock = false): Promise<RefundOpsCancellationRow | undefined> {
     const res = await db.execute(sql`
-      select id, order_id, ticket_id, refund_amount, status, refund_attempt, refund_attempts, refund_failed_at, refund_failed_opened_at,
+      select id, order_id, ticket_id, reason, refund_amount, status, refund_attempt, refund_attempts, refund_failed_at, refund_failed_opened_at,
              refund_account_required_at, entry_recorded_at, event_cancellation_request_id, next_refund_at, refund_last_error, approval_id, approval_kind
         from order_cancellation where id = ${cancellationId}::uuid limit 1 ${lock ? sql`for update` : sql``}`);
     const row = res.rows[0] as Record<string, unknown> | undefined;

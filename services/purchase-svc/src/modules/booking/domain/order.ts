@@ -98,7 +98,8 @@ export type OrderEventType =
   | 'REFUND_FAILED'
   | 'COMPENSATION_PAID'
   | 'EXPIRED'
-  | 'ISSUE_DELAYED';
+  | 'ISSUE_DELAYED'
+  | 'REFUND_COMPLETED';
 
 /** firstInStage를 셀 수 있는 도착 상태(관제 퍼널 단계, ADR-0099) */
 export const FIRST_IN_STAGE_STATUSES: ReadonlySet<OrderStatus> = new Set<OrderStatus>(['ACCEPTED', 'APPROVED', 'CONFIRMED']);
@@ -159,8 +160,10 @@ export interface OrderEventMessage {
   accountId: string;
   type: OrderEventType;
   amount: number;
-  /** 회차 취소·연기로 돌려준 금액(REFUNDED에만) */
+  /** 돌려준 금액(REFUNDED·REFUND_COMPLETED에만) */
   refundAmount?: number;
+  /** 취소한 까닭(REFUND_COMPLETED에만) */
+  refundReason?: string;
   /** 팬 통지 사유 요약(EVENT_CANCELLATION_CONFIRMED·EVENT_POSTPONED·REFUND_FAILED에만) */
   fanNoticeReason?: string;
   /** 연기된 회차의 새 시작 시각(EVENT_POSTPONED에만) */
@@ -272,5 +275,43 @@ export function buildOrderEvent(input: BuildOrderEventInput): OrderEventMessage 
     // 밀리초가 날짜 범위 밖이면 toISOString이 RangeError를 던진다
     occurredAt: new Date(input.occurredAtMs).toISOString(),
     eventKey: orderEventKey(order.id, seq),
+  };
+}
+
+export interface BuildRefundCompletedEventInput {
+  readonly order: OrderRow;
+  /** 환급한 표의 주문 항목. 찾지 못하면 좌석 없이 금액만 싣는다 */
+  readonly item: OrderItem | undefined;
+  readonly cancellationId: string;
+  /** 이 취소 한 건의 환급액(원, order_cancellation.refund_amount) */
+  readonly refundAmount: number;
+  /** order_cancellation.reason */
+  readonly reason: string;
+  readonly occurredAtMs: number;
+}
+
+/**
+ * 표 한 장의 환급이 끝났다는 REFUND_COMPLETED 사건(ADR-0670). 주문 상태와 상관없이 취소마다 한 번 내서, 주문의 일부만 취소한 금액도 남긴다.
+ * 사건 키는 취소 ID로 만들어 같은 환급이 두 번 세어지지 않는다.
+ * @throws RangeError 환급액이 0 이상 정수가 아님
+ */
+export function buildRefundCompletedEvent(input: BuildRefundCompletedEventInput): OrderEventMessage {
+  const { order, item, refundAmount } = input;
+  if (!Number.isSafeInteger(refundAmount) || refundAmount < 0) throw new RangeError('refundAmount는 0 이상 정수다');
+  return {
+    eventId: order.eventId,
+    orderId: order.id,
+    accountId: order.accountId,
+    type: 'REFUND_COMPLETED',
+    amount: order.amount,
+    refundAmount,
+    refundReason: input.reason,
+    seatIds: item ? [item.seatId] : [],
+    refMissing: false,
+    items: item ? [{ seatId: item.seatId, tierId: item.tierId, sectionId: item.sectionId, price: item.unitPrice }] : [],
+    seatAssignment: order.seatAssignment,
+    firstInStage: false,
+    occurredAt: new Date(input.occurredAtMs).toISOString(),
+    eventKey: uuid8(`OrderEvent:REFUND_COMPLETED:${input.cancellationId}`),
   };
 }

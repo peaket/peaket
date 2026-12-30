@@ -70,5 +70,7 @@ export function chooseBaseline(rows: readonly BaselineMedian[]): BaselineRatios 
   return out;
 }
 
-/** 오픈 시각의 날(UTC, 골드 dim_event.open_date = toDate(open_at)와 같은 뜻. 분석 서버 기본 시간대가 UTC다) */
-export const openDateOf = (opensAtMs: number): string => new Date(opensAtMs).toISOString().slice(0, 10);
+const KST_OFFSET_MS = 9 * 60 * 60_000;
+
+/** 오픈 시각의 한국 날짜. 골드 dim_event.open_date와 같은 뜻이어야 한다(analytics §5.2 '날짜는 한국 시각으로 끊는다') */
+export const openDateOf = (opensAtMs: number): string => new Date(opensAtMs + KST_OFFSET_MS).toISOString().slice(0, 10);

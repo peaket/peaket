@@ -19,4 +19,4 @@ models:
   - name: fct_refund_daily
     columns:
       - name: route
-        data_tests: [{ accepted_values: { arguments: { values: [SELF, EVENT_CANCELLATION, EXCEPTION] } } }]
+        data_tests: [{ accepted_values: { arguments: { values: [SELF, EVENT_CANCELLATION, EXCEPTION, COMPENSATED, BOX_OFFICE] } } }]

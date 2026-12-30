@@ -8,6 +8,9 @@
 // 구현 전 기준 트리에서는 reportsFromEnv가 없어 member() 단언이 실패한다.
 import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createService, fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
@@ -50,6 +53,22 @@ describe('OPS-250-C ⑦ 리포트 원천·저장소 조립', () => {
       expect(w.store, env).toBeInstanceOf(MemoryReportStore);
       expect(w.generate, env).toBe(true);
       expect(await w.source.stageRuns(EVENT_A)).toEqual([]);
+    }
+  });
+
+  test('OPS-250-C ⑦ local은 폴더 저장소로 판을 다시 띄워도 읽고, 운영은 폴더 값을 무시한다(ADR-0664)', async () => {
+    const { reportsFromEnv } = await api();
+    const dir = await mkdtemp(join(tmpdir(), 'reports-'));
+    try {
+      const local = { PEAKET_ENV: 'local', ...CH, PEAKET_ANALYTICS_REPORT_DIR: dir };
+      const stored = { eventId: EVENT_A, stage: 'R1', generatedAtMs: T0, report: { generatedAt: new Date(T0).toISOString() }, markdown: '# 리포트' } as Parameters<ReportStore['put']>[0];
+      expect(await reportsFromEnv(local).store.get(EVENT_A, 'R1')).toBeNull();
+      await reportsFromEnv(local).store.put(stored);
+      expect(await reportsFromEnv(local).store.get(EVENT_A, 'R1')).toEqual(stored);
+      await expect(reportsFromEnv(local).store.get('../../etc', 'R1')).rejects.toThrow(RangeError);
+      expect(reportsFromEnv({ ...local, PEAKET_ENV: 'prod' }).generate).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 

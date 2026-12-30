@@ -3,12 +3,12 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { reconcile } from '../src/accuracy.js';
+import { reconcile, reconcileRun } from '../src/accuracy.js';
 import { ClickHouseError, type ClickHouse } from '../src/clickhouse.js';
 import { checkVars, type DbtExec, factsArgs, metricsArgs, swapArgs } from '../src/dbt.js';
 import { loadIntakeDir, REF_MAX_BYTES } from '../src/intake.js';
 import { SALES_METRICS, TELEMETRY_METRICS } from '../src/coverage.js';
-import { compareRealtime } from '../src/realtime-diff.js';
+import { compareRealtime, realtimeRun } from '../src/realtime-diff.js';
 import { runTask } from '../src/runner.js';
 import { nextBusinessDay10Kst, parseHolidayCalendar, planTasks, stageTimes } from '../src/schedule.js';
 import { statisticsFromEnv, type CloseStatistics } from '../src/statistics.js';
@@ -172,6 +172,17 @@ describe('한 회차 처리(analytics §4.1·§4.2)', () => {
     for (const bad of [{ ...ok, ranges: "x' OR 1=1" }, { ...ok, ranges: '' }, { ...ok, affects: ["a'b"] }, { ...ok, count: 0 }]) expect(() => checkVars({ ...v, coverage_failed: bad })).toThrow();
   });
 
+  it('A-T9 F-04-23 상점마다 따로 나온 정산서를 결제사로 더해 견준다(일반·에스크로·현장 단말기)', async () => {
+    const stores = [{ pg: 'TOSS', sales: 300_000, refund: 0 }, { pg: 'TOSS', sales: 50_000, refund: 5_000 }, { pg: 'PORTONE', sales: 100_000, refund: 0 }];
+    expect(reconcile(new Map([['TOSS', 350_000], ['PORTONE', 100_000]]), 5_000, stores)).toEqual({ failed: [], detail: '정산서와 0원 차이' });
+    // 매표소 매출이 골드에 빠지면 1원까지 드러난다
+    expect(reconcile(new Map([['TOSS', 300_000], ['PORTONE', 100_000]]), 5_000, stores).failed).toEqual(['sales_amount']);
+    // 마지막 판본은 상점마다 고른다. 결제사로만 묶으면 한 상점의 정산서가 통째로 빠진다
+    const { ch, queries } = fakeCh(() => []);
+    await reconcileRun(ch, E, R);
+    expect(queries.find((q) => q.includes('stg_settlement_event'))).toMatch(/GROUP BY pg, pg_store$/);
+  });
+
   it('A-T9 ③ R3는 사실 빌드 뒤 정산 대조를 하고 어긋난 지표 코드를 지표 빌드의 quality_failed로 넘긴 뒤 판을 바꾼다, R2 판이 있으면 온세일을 옮기고 앞 판에서 80일 앞의 날을 잇는다', async () => {
     const { ch } = fakeCh((sql) => {
       if (sql.includes('FROM gold.fct_sales_daily')) return [{ pg: 'TOSS', amount: '300001' }];
@@ -189,6 +200,8 @@ describe('한 회차 처리(analytics §4.1·§4.2)', () => {
           { metric: 'funnel_issued', dim: '', value: '80000' },
         ];
       }
+      // R2 판이 있는 마감은 구매 단계를 다시 견주지 않고 R2의 기록을 읽는다
+      if (sql.includes('close_run_log')) return [{ quality_failed: [] }];
       if (/FROM\s+gold\.fct_event_summary/.test(sql)) return [{ sold_seats: '2', sales_amount: '200000' }];
       if (/FROM\s+gold\.fct_funnel_cohort/.test(sql)) return [{ admitted: '100000', first_hold: '90000', payment_accepted: '81000', approved: '80000', issued: '80000' }];
       return [];
@@ -381,6 +394,24 @@ const counts = (o: Record<string, number>) => new Map(Object.entries(o));
 
 describe('실시간 대비 대조(analytics §4.4, A-T8)', () => {
   const same = { sold_seats: 2, sales_amount: 200_000, funnel_admitted: 100_000, funnel_first_hold: 90_000, funnel_payment_accepted: 81_000, funnel_approved: 80_000, funnel_issued: 80_000 };
+
+  it('A-T8 A-T18 R2 판을 옮긴 마감은 얼린 구매 단계를 실시간 표와 견주지 않고 R2의 결과를 잇는다. 판매 좌석과 금액은 계속 견준다', async () => {
+    const ask = async (logs: unknown[], rtSold = '9') => {
+      const { ch, queries } = fakeCh((sql) => {
+        if (sql.includes('rt.v_cumulative')) return [{ metric: 'sold_seats', dim: '', value: rtSold }, { metric: 'sales_amount', dim: '', value: '90' }, { metric: 'funnel_admitted', dim: '', value: '500' }];
+        if (sql.includes('fct_event_summary')) return [{ sold_seats: '9', sales_amount: '90' }];
+        return sql.includes('close_run_log') ? logs : [];
+      });
+      return { out: await realtimeRun(ch, E, R, 'r2-run'), queries };
+    };
+    const clean = await ask([{ quality_failed: ['refunds'] }]);
+    expect(clean.out.failed).toEqual([]);
+    expect(clean.queries.some((q) => q.includes('fct_funnel_cohort'))).toBe(false);
+    expect((await ask([{ quality_failed: ['stage_conversion'] }])).out.failed).toEqual(['stage_conversion']);
+    expect((await ask([{ quality_failed: [] }], '8')).out.failed).toEqual(['sold_seats']);
+    // R2의 기록이 없으면 견준 적이 없는 것이다
+    expect((await ask([])).out.failed).toEqual(['admission_to_purchase_rate', 'stage_conversion']);
+  });
 
   it('A-T8 ① 실시간 표의 입장이 골드보다 0.2% 적으면 그 퍼널 지표가 판정 보류 목록에 오르고, 0.1% 이내면 비어 있다', async () => {
         const miss = compareRealtime(counts({ ...same, funnel_admitted: 99_800 }), counts(same));

@@ -5,7 +5,7 @@
 import type { Registry } from '@prometheus-io/client';
 import { avroSchemas, localSchemaIds } from '@peaket/contracts/avro';
 import type { ConsumedMessage, KafkaAuth } from '@peaket/platform';
-import { UnknownSchemaError, createAvroReader, runBatchWorker, type BatchWorkerRun, type DecodeOutcome, type SchemaSource } from '@peaket/platform/stream-worker';
+import { UnknownSchemaError, createAvroReader, withJsonTopics, runBatchWorker, type BatchWorkerRun, type DecodeOutcome, type SchemaSource } from '@peaket/platform/stream-worker';
 import { BronzeSink, type BronzeSignals, type DecodedEvent } from './bronze-sink.js';
 import type { ClickHouseHttp } from './clickhouse.js';
 import type { EventPseudonymizer } from './pseudonym.js';
@@ -69,7 +69,7 @@ export const analyticsGroupId = (env: string, backfillTag?: string) => (backfill
  */
 export function startAnalyticsIngest(o: AnalyticsIngestOptions): { started: Promise<void>; stop(): Promise<void> } {
   // 모르는 열거 기호는 원래 기호 그대로 싣는다(브론즈는 원문 보관, §2.6)
-  const reader = createAvroReader({ source: o.schemas, readerSchemas: READER_SCHEMAS, keepUnknownSymbols: true });
+  const reader = withJsonTopics(createAvroReader({ source: o.schemas, readerSchemas: READER_SCHEMAS, keepUnknownSymbols: true }), avroSchemas);
   const decode = async (m: ConsumedMessage): Promise<DecodeOutcome> => {
     const out = await reader.decode(m.topic, m.value ?? new Uint8Array());
     if (out.kind !== 'record') return out;

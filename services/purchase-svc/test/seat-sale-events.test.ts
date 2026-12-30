@@ -11,6 +11,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { describe, expect, test } from 'vitest';
 import { decodeProduced } from '../../../packages/platform/test/produced-avro.js';
 import { DrizzleOrderStore } from '../src/modules/booking/index.js';
+import { DrizzleWalkupSaleStore } from '../src/modules/box-office/index.js';
 import { avroTradeEventCodec, DrizzleSeatSales, EVENT_SALE_RECORD, OutboxSeatSaleEvents, SEAT_EVENT_RECORD, SEAT_TOPIC_PRODUCES, seatEventsReaderFromEnv, SeatHoldLedgerHandler, toSeatEvent } from '../src/modules/inventory/index.js';
 
 const EVENT = '0190f3a1-7c2e-7a00-8000-0000000000e1';
@@ -176,5 +177,49 @@ describe('F-04-2 운영 조립', () => {
     expect(sales).toHaveLength(2);
     for (const s of sales) expect(s).toContain('codec: tradeCodec');
     expect(source('relay.ts')).toContain('tradeEventCodec: avroTradeEventCodec(avroEncoder)');
+  });
+});
+
+describe('F-04-23 매표소 판매를 웨어하우스가 셀 수 있게 알린다(ADR-0670)', () => {
+  const SALE = '0190f3a1-7c2e-7a00-8000-0000000000b1';
+  const seats = PLACES.map((p, i) => ({ ...p, index: i, sectionIndex: 0, seatOffset: i, tierName: `${p.tierId}석`, label: `${i + 1}번`, gateZone: '동문', price: 50_000 + i * 10_000, ticketId: null }));
+  const saleRow = { id: SALE, event_id: EVENT, seller_account_id: ACCOUNT, device_id: 'device-1', status: 'SOLD', amount: 110_000, hold_expires_at: new Date(AT), created_at: new Date(AT), collecting_at: null, stop_requested_at: null, card_declined_at: null, sold_at: new Date(AT), printed_at: null, issue_generation: 1, check_attempts: 0, cancellation_id: null, cancel_reason: null, refund_amount: null, refund_status: null, seats };
+  const storeOver = () => {
+    const rec = recordingTx((text) => {
+      if (text.includes('from walkup_sale s')) return [saleRow];
+      if (text.includes('update walkup_sale')) return [{ id: SALE }];
+      if (text.includes('update seat_sale')) return PLACES.map((p) => ({ seat_id: p.seatId }));
+      return [];
+    });
+    const database = { transaction: (fn: (tx: DbTransaction) => Promise<unknown>) => fn(rec.tx) } as unknown as Database;
+    return { ...rec, store: new DrizzleWalkupSaleStore({ database, clock, seatEvents }) };
+  };
+
+  test('F-04-23 매표소 ① 팔리면 좌석마다 판매 경로·판매 번호·가격을 싣고, 매표 담당과 기기는 싣지 않는다', async () => {
+    const { store, sent, outbox } = storeOver();
+    expect(await store.markSold({ saleId: SALE, nowMs: AT })).toBe(true);
+    expect(sent.at(-1)!.text).toMatch(/^insert into "outbox"/);
+    const values = outbox().map((x) => seatEventOf(x.payload));
+    expect(values).toMatchObject([
+      { seatId: SEAT_A, type: 'SOLD', saleChannel: 'WALKUP', orderId: SALE, price: 50_000, refundAmount: null, accountId: null },
+      { seatId: SEAT_B, type: 'SOLD', saleChannel: 'WALKUP', orderId: SALE, price: 60_000, refundAmount: null, accountId: null },
+    ]);
+    expect(JSON.stringify(values)).not.toMatch(new RegExp(`${ACCOUNT}|device-1`));
+  });
+
+  test('F-04-23 매표소 ② 취소하면 좌석마다 돌려줄 금액을 싣고, 더하면 저장한 환불액과 같다', async () => {
+    const { store, sent, outbox } = storeOver();
+    const refunds = new Map([[SEAT_A, 5_000], [SEAT_B, 6_000]]);
+    expect(await store.cancel({ saleId: SALE, cancellationId: ORDER, reason: 'CUSTOMER', refunds, actor: {}, nowMs: AT })).toBe(true);
+    expect(outbox().map((x) => seatEventOf(x.payload))).toMatchObject([
+      { seatId: SEAT_A, type: 'RETURNED', saleChannel: 'WALKUP', orderId: SALE, price: 50_000, refundAmount: 5_000 },
+      { seatId: SEAT_B, type: 'RETURNED', saleChannel: 'WALKUP', orderId: SALE, price: 60_000, refundAmount: 6_000 },
+    ]);
+    expect(sent.find((s) => s.text.startsWith('update walkup_sale'))!.params).toContain(11_000);
+  });
+
+  test('F-04-23 매표소 ③ 온라인 판매 사건은 네 칸을 비운다(비어 있으면 온라인이다)', () => {
+    const [message] = seatEvents.messages({ type: 'RETURNED', eventId: EVENT, seats: [PLACES[0]!], occurredAtMs: AT });
+    expect(seatEventOf(message!.payload)).toMatchObject({ saleChannel: null, orderId: null, price: null, refundAmount: null });
   });
 });

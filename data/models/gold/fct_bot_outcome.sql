@@ -10,7 +10,7 @@ v as (
 )
 select v.event_id as event_id, {{ small_cell('v.category', 'v.sessions') }} as bot_class, v.verdict_source as basis,
        sum(v.sessions) as sessions, toUInt64(0) as orders, toUInt64(0) as seats,
-       any(if(o.event_id = '', today(), o.open_day)) as open_date,
+       any(if(o.event_id = '', {{ kst_today() }}, o.open_day)) as open_date,
        {{ gold_cols() }}
 from v left join o on o.event_id = v.event_id
 group by event_id, bot_class, basis

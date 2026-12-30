@@ -1,6 +1,6 @@
 // 매표소 판매 저장소의 메모리 구현(시험용). Drizzle 구현과 같은 계약을 따르고, 같은 시험 묶음(test/walkup-sale-store-contract.ts)이 둘을 본다.
 import type { AuditActor, CreateSaleResult, NewWalkupSale, WalkupSaleStore, WalkupTotals, WalkupWindow } from '../domain/ports.js';
-import type { WalkupCancelReason, WalkupRefundStatus, WalkupSale, WalkupSaleStatus, WindowStatus } from '../domain/walkup-sale.js';
+import { refundTotalOf, type SeatRefunds, type WalkupCancelReason, type WalkupRefundStatus, type WalkupSale, type WalkupSaleStatus, type WindowStatus } from '../domain/walkup-sale.js';
 
 type Entry = { sale: WalkupSale; idempotencyKey: string; nextCheckAtMs?: number };
 export interface MemoryAudit {
@@ -168,12 +168,13 @@ export class MemoryWalkupSaleStore implements WalkupSaleStore {
     return true;
   }
 
-  async cancel(q: { saleId: string; cancellationId: string; reason: WalkupCancelReason; refundAmount: number; note?: string; actor: AuditActor; nowMs: number }): Promise<boolean> {
+  async cancel(q: { saleId: string; cancellationId: string; reason: WalkupCancelReason; refunds: SeatRefunds; note?: string; actor: AuditActor; nowMs: number }): Promise<boolean> {
     const s = this.#sales.get(q.saleId)?.sale;
     if (s?.status !== 'SOLD') return false;
-    const refundStatus: WalkupRefundStatus = q.refundAmount === 0 ? 'DONE' : 'PENDING';
+    const refundAmount = refundTotalOf(q.refunds);
+    const refundStatus: WalkupRefundStatus = refundAmount === 0 ? 'DONE' : 'PENDING';
     this.#dropSeats(s);
-    this.#change(q.saleId, { status: 'CANCELED', checkAttempts: 0, cancellation: { cancellationId: q.cancellationId, reason: q.reason, refundAmount: q.refundAmount, refundStatus } }, refundStatus === 'PENDING' ? q.nowMs : undefined);
+    this.#change(q.saleId, { status: 'CANCELED', checkAttempts: 0, cancellation: { cancellationId: q.cancellationId, reason: q.reason, refundAmount, refundStatus } }, refundStatus === 'PENDING' ? q.nowMs : undefined);
     this.#audit(q.saleId, 'CANCELED', q.actor, q.note ? `${q.reason}: ${q.note}` : q.reason);
     return true;
   }

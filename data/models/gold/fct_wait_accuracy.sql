@@ -12,7 +12,7 @@ select w.event_id as event_id,
        multiIf(w.first_eta_sec < 60, '<1m', w.first_eta_sec < 300, '1-5m', w.first_eta_sec < 900, '5-15m', '>=15m') as eta_bucket,
        multiIf(w.actual_sec / w.first_eta_sec < 0.5, '<0.5', w.actual_sec / w.first_eta_sec < 1.0, '0.5-1', w.actual_sec / w.first_eta_sec < 1.5, '1-1.5', w.actual_sec / w.first_eta_sec < 2, '1.5-2', '>=2') as ratio_bucket,
        toUInt64(count()) as people,
-       any(if(o.event_id = '', today(), o.open_day)) as open_date,
+       any(if(o.event_id = '', {{ kst_today() }}, o.open_day)) as open_date,
        {{ gold_cols() }}
 from w left join o on o.event_id = w.event_id
 group by event_id, eta_bucket, ratio_bucket

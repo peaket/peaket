@@ -9,6 +9,7 @@ import { sql } from 'drizzle-orm';
 import {
   ACTOR_PATTERN,
   buildOrderEvent,
+  buildRefundCompletedEvent,
   FIRST_IN_STAGE_STATUSES,
   ORDER_HISTORY_BATCH,
   orderEventType,
@@ -299,6 +300,15 @@ export class DrizzleOrderStore {
     return { status: 'APPLIED', seq, order, outboxId: outboxIds.at(-1)! };
   }
 
+  /** 표 한 장의 환급이 끝났음을 알린다(REFUND_COMPLETED). 취소 행을 REFUNDED로 바꾼 트랜잭션의 마지막에 한 번 부른다 */
+  async announceRefund(tx: DbTransaction, refund: { orderId: string; ticketId: string; cancellationId: string; refundAmount: number; reason: string; nowMs: number }): Promise<void> {
+    const found = await tx.execute(sql`select ${ORDER_COLUMNS} from purchase_order where id = ${refund.orderId}::uuid`);
+    const order = orderRowOf(found.rows[0] as OrderDbRow);
+    const [item] = await itemsOf(tx, refund.orderId, refund.ticketId);
+    const message = buildRefundCompletedEvent({ order, item, cancellationId: refund.cancellationId, refundAmount: refund.refundAmount, reason: refund.reason, occurredAtMs: refund.nowMs });
+    await writeOutbox(tx, this.o.clock, [{ topic: TRADE_ORDERS_TOPIC, key: order.eventId, payload: this.codec.encode(message) }]);
+  }
+
   /** 판매 행이 바뀐 좌석의 사건. 등급·구역은 주문 항목의 값이다 */
   #seatSaleMessages(seatSale: TransitionInput['seatSale'], eventId: string, items: readonly OrderItem[], occurredAtMs: number): OutboxMessage[] {
     if (!seatSale || !this.o.seatEvents) return [];
@@ -379,8 +389,9 @@ async function reachedBeforeOf(tx: Executor, orderId: string, to: OrderStatus, s
 }
 
 /** 주문 항목(줄 번호 차례) */
-async function itemsOf(tx: Executor, orderId: string): Promise<OrderItem[]> {
-  const r = await tx.execute(sql`select seat_id, tier, section_id, unit_price from order_item where order_id = ${orderId}::uuid order by line_no`);
+async function itemsOf(tx: Executor, orderId: string, ticketId?: string): Promise<OrderItem[]> {
+  const ofTicket = ticketId === undefined ? sql`` : sql` and ticket_id = ${ticketId}::uuid`;
+  const r = await tx.execute(sql`select seat_id, tier, section_id, unit_price from order_item where order_id = ${orderId}::uuid${ofTicket} order by line_no`);
   return (r.rows as { seat_id: string; tier: string; section_id: string; unit_price: number }[]).map((x) => ({
     seatId: x.seat_id,
     tierId: x.tier,

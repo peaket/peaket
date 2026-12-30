@@ -13,7 +13,7 @@ select h.event_id as event_id,
        toUInt64(countIf(h.latency_ms <= 500)) as latency_le_500,
        toUInt64(countIf(h.latency_ms <= 1000)) as latency_le_1000,
        toUInt64(countIf(h.latency_ms <= 2000)) as latency_le_2000,
-       any(if(o.event_id = '', toDate(h.occurred_at), o.open_day)) as open_date,
+       any(if(o.event_id = '', {{ kst_date('h.occurred_at') }}, o.open_day)) as open_date,
        {{ gold_cols() }}
 from {{ ref('slv_hold_attempt') }} as h left join o on o.event_id = h.event_id
 where {{ event_filter('h.event_id') }}

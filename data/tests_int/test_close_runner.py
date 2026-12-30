@@ -217,7 +217,7 @@ class CloseRunner(unittest.TestCase):
         # ⑥ 6월 14일: 판매 하나(토스), l3 예매 취소 환불 100,000·좌석 반환. 정산서(토스 300,000·포트원 100,000, 환급 100,000)
         d100 = datetime(2026, 6, 14, 15, 0, tzinfo=KST)
         self.sale(L, d100, 'l4', 'S-4', 'TOSS')
-        self.rows('brz_order_event', 'OrderEvent', [(L, d100 + timedelta(hours=1), {'orderId': 'l3', 'type': 'REFUNDED', 'amount': 100_000, 'refundAmount': 100_000,
+        self.rows('brz_order_event', 'OrderEvent', [(L, d100 + timedelta(hours=1), {'orderId': 'l3', 'type': 'REFUND_COMPLETED', 'amount': 100_000, 'refundAmount': 100_000, 'refundReason': 'USER',
                                                                                     'items': [{'seatId': 'S-3', 'tierId': 'S', 'sectionId': 'S', 'price': 100_000}], 'firstInStage': False})])
         self.rows('brz_seat_event', 'SeatEvent', [(L, d100 + timedelta(hours=1), {'seatId': 'S-3', 'tierId': 'S', 'sectionId': 'S', 'type': 'RETURNED'})])
         self.rt_sale(L, d100 + timedelta(hours=1), 'SEAT', 'RETURNED', seat='S-3')

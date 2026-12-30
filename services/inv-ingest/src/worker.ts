@@ -4,7 +4,7 @@
 import type { Registry } from '@prometheus-io/client';
 import { avroSchemas, localSchemaIds } from '@peaket/contracts/avro';
 import type { ConsumedMessage, KafkaAuth } from '@peaket/platform';
-import { UnknownSchemaError, createAvroReader, runBatchWorker, type BatchWorkerRun, type DecodeOutcome, type SchemaSource } from '@peaket/platform/stream-worker';
+import { UnknownSchemaError, createAvroReader, withJsonTopics, runBatchWorker, type BatchWorkerRun, type DecodeOutcome, type SchemaSource } from '@peaket/platform/stream-worker';
 import type { ClickHouseHttp } from './clickhouse.js';
 import type { EventDates } from './events.js';
 import { isObj, type AsnTable } from './records.js';
@@ -68,7 +68,7 @@ export const invGroupId = (env: string) => `peaket.inv-ingest.${env}`;
  * 시작은 둘 다 준비됐을 때 풀리고, stop은 둘 다 처리 중 묶음을 기다린 뒤 멈춘다.
  */
 export function startInvIngest(o: InvIngestOptions): { started: Promise<void>; stop(): Promise<void> } {
-  const reader = createAvroReader({ source: o.schemas, readerSchemas: READER_SCHEMAS, keepUnknownSymbols: true });
+  const reader = withJsonTopics(createAvroReader({ source: o.schemas, readerSchemas: READER_SCHEMAS, keepUnknownSymbols: true }), avroSchemas);
   const decode = async (m: ConsumedMessage): Promise<DecodeOutcome> => {
     const bytes = m.value ?? new Uint8Array();
     if (m.topic === 'investigation.requests') {

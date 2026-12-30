@@ -22,6 +22,7 @@ clean-targets: [target, dbt_packages]
 on-run-start:
   - "CREATE DATABASE IF NOT EXISTS gold"
   - "{{ ensure_current_run() }}"
+  - "{{ add_new_columns() }}"
 
 vars:
   event_id: null

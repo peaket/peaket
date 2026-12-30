@@ -75,9 +75,11 @@ class RealtimeGold(DbtModels):
         session = {'purchaseSessionId': f'ps-{order}'}
         if first:
             cls.row('brz_purchase_session', 'PurchaseSessionStarted', at - timedelta(minutes=2), {**session, 'admissionJti': f'jti-{order}', 'startedAt': ms(at - timedelta(minutes=2))})
-            cls.event('brz_order_event', 'OrderEvent', at, {'orderId': order, 'type': 'ACCEPTED', 'amount': amount, 'items': items, 'firstInStage': True, **session})
-            cls.event('brz_order_event', 'OrderEvent', at, {'orderId': order, 'type': 'APPROVED', 'amount': amount, 'items': items, 'firstInStage': True, **session})
-        cls.event('brz_order_event', 'OrderEvent', at, {'orderId': order, 'type': 'CONFIRMED', 'amount': amount, 'items': items, 'firstInStage': first, **session}, times)
+            # 구매 세션 번호는 계약대로 CREATED에만 싣는다(ADR-0150). 뒤 단계에도 실으면 주문 번호로 잇는 길을 보지 못한다
+            cls.event('brz_order_event', 'OrderEvent', at, {'orderId': order, 'type': 'CREATED', 'amount': amount, 'items': items, 'firstInStage': False, **session})
+            cls.event('brz_order_event', 'OrderEvent', at, {'orderId': order, 'type': 'ACCEPTED', 'amount': amount, 'items': items, 'firstInStage': True})
+            cls.event('brz_order_event', 'OrderEvent', at, {'orderId': order, 'type': 'APPROVED', 'amount': amount, 'items': items, 'firstInStage': True})
+        cls.event('brz_order_event', 'OrderEvent', at, {'orderId': order, 'type': 'CONFIRMED', 'amount': amount, 'items': items, 'firstInStage': first}, times)
         cls.event('brz_payment_event', 'PaymentEvent', at, {'orderId': order, 'pg': 'TOSS', 'type': 'APPROVED', 'amount': amount, 'payMethodCategory': 'VIRTUAL_ACCOUNT', 'latencyMs': 400}, times)
         for i in items:
             cls.event('brz_seat_event', 'SeatEvent', at, {'seatId': i['seatId'], 'tierId': i['tierId'], 'sectionId': i['sectionId'], 'type': 'SOLD'}, times)
@@ -87,7 +89,7 @@ class RealtimeGold(DbtModels):
     def reverse(cls, order: str, at: datetime, items: list[dict]):
         """입금 되돌림: 주문·결제가 되돌아가고 좌석은 PENDING, 티켓은 무효"""
         amount = sum(i['price'] for i in items)
-        cls.event('brz_order_event', 'OrderEvent', at, {'orderId': order, 'type': 'DEPOSIT_REVERSED', 'amount': amount, 'items': items, 'firstInStage': False, 'purchaseSessionId': f'ps-{order}'})
+        cls.event('brz_order_event', 'OrderEvent', at, {'orderId': order, 'type': 'DEPOSIT_REVERSED', 'amount': amount, 'items': items, 'firstInStage': False})
         cls.event('brz_payment_event', 'PaymentEvent', at, {'orderId': order, 'pg': 'TOSS', 'type': 'DEPOSIT_REVERSED', 'amount': amount})
         for i in items:
             cls.event('brz_seat_event', 'SeatEvent', at, {'seatId': i['seatId'], 'tierId': i['tierId'], 'sectionId': i['sectionId'], 'type': 'PENDING'})
@@ -124,7 +126,7 @@ class RealtimeGold(DbtModels):
         # o2만 다시 입금되어 다시 확정된다. 사건은 모두 두 번씩 온다
         cls.buy('o2', d2 + timedelta(hours=1), s1, first=False, times=2)
         # o3의 두 장 가운데 A-3만 취소한다(판매 금액 정의는 환불을 빼지 않는다)
-        cls.event('brz_order_event', 'OrderEvent', d2 + timedelta(hours=2), {'orderId': 'o3', 'type': 'REFUNDED', 'amount': 300_000, 'refundAmount': 150_000, 'items': [item('A-3', 'R')], 'firstInStage': False, 'purchaseSessionId': 'ps-o3'})
+        cls.event('brz_order_event', 'OrderEvent', d2 + timedelta(hours=2), {'orderId': 'o3', 'type': 'REFUND_COMPLETED', 'amount': 300_000, 'refundAmount': 150_000, 'refundReason': 'USER', 'items': [item('A-3', 'R')], 'firstInStage': False})
         cls.event('brz_seat_event', 'SeatEvent', d2 + timedelta(hours=2), {'seatId': 'A-3', 'tierId': 'R', 'sectionId': 'A', 'type': 'RETURNED'})
         cls.event('brz_ticket_event', 'TicketEvent', d2 + timedelta(hours=2), {'ticketId': 't-o3-A-3', 'orderId': 'o3', 'type': 'VOIDED'})
         cls.flush()

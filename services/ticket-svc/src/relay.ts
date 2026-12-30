@@ -9,6 +9,7 @@ import {
   createPlatformLogger,
   loadOutboxRelayProcessConfig,
   loadPlatformConfig,
+  memoryLeaseApi,
   systemClock,
 } from '@peaket/platform';
 import { startTicketRelay, ticketRelayEventCodec, ticketRelayPublisher } from './relay-app.js';
@@ -32,7 +33,8 @@ void ticketRelayEventCodec(env);
 
 const database = createDatabase({ url: config.outboxDatabaseUrl, applicationName: `${SERVICE}-outbox-relay`, max: 2 });
 const maintenanceDatabase = createDatabase({ url: config.maintenanceDatabaseUrl, applicationName: `${SERVICE}-maintenance`, max: 2 });
-const kafka = ticketRelayPublisher(env);
+// 이 PC의 개발 서버는 쿠버네티스 밖이라 Lease를 메모리에 둔다
+const kafka = ticketRelayPublisher(env, (env.PEAKET_ENV === 'local' || env.PEAKET_ENV === 'ci') && !process.env.KUBERNETES_SERVICE_HOST ? memoryLeaseApi() : undefined);
 const relay = await startTicketRelay({ database, maintenanceDatabase, publisher: kafka.publisher, leaseApi: kafka.leaseApi, env });
 const ports = await relay.listen();
 log.info({ managementPort: ports.managementPort, lease: config.leaseName }, 'ticket Outbox 릴레이 프로세스를 열었다');

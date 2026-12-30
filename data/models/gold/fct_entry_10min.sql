@@ -5,7 +5,7 @@ select t.event_id as event_id, t.gate_zone as gate_zone, toStartOfInterval(ifNul
        toUInt64(countIf(t.type = 'ENTRY_SCANNED' and t.scan_result = 'PASS')) as entries,
        toUInt64(countIf(t.type = 'ENTRY_SCANNED' and t.scan_result = 'REJECT')) as rejects,
        toUInt64(countIf(t.type = 'SCAN_FLAGGED')) as flags,
-       any(if(o.event_id = '', toDate(t.occurred_at), o.open_day)) as open_date,
+       any(if(o.event_id = '', {{ kst_date('t.occurred_at') }}, o.open_day)) as open_date,
        {{ gold_cols() }}
 from {{ ref('slv_ticket') }} as t left join o on o.event_id = t.event_id
 where {{ event_filter('t.event_id') }} and t.type in ('ENTRY_SCANNED', 'SCAN_FLAGGED')

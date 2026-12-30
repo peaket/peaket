@@ -2,7 +2,11 @@
 // 같은 사건은 같은 eventKey를 쓰고, ENTRY_SCANNED 거부만 reason을 싣는다. ENTRY_CLOSED는 회차 사건이라 티켓 칸을 빈 값으로 둔다.
 import { createAvroEncoder } from '@peaket/platform/avro';
 import { avroSchemas, localSchemaIds } from '@peaket/contracts/avro';
+import type { Database, DbTransaction } from '@peaket/platform';
+import { drizzle } from 'drizzle-orm/pg-proxy';
 import { describe, expect, test } from 'vitest';
+import { decodeProduced } from '../../../packages/platform/test/produced-avro.js';
+import { DrizzleTicketStore } from '../src/modules/ticket/adapters/db/drizzle-ticket-store.js';
 import { ticketEventCodec } from '../src/modules/ticket/adapters/ticket-event-codec.js';
 import { TicketEventOutbox, ticketEventKeyOf } from '../src/modules/ticket/index.js';
 
@@ -87,5 +91,61 @@ describe('GAT-180 TicketEvent Outbox 값', () => {
       expect(message.payload[0]).toBe(0);
       expect(message.payload.length).toBeGreaterThan(5);
     }
+  });
+});
+
+describe('F-04-23 발권과 무효를 분석이 셀 수 있게 알린다(ADR-0670)', () => {
+  const EVENT = '0190f3a1-7c2e-7a00-8000-000000000201';
+  const ORDER = '0190f3a1-7c2e-7a00-8000-000000000202';
+  const ACCOUNT = '0190f3a1-7c2e-7a00-8000-000000000203';
+  const AT = Date.parse('2026-12-30T01:00:00.000Z');
+  const ticketId = (n: number) => `0190f3a1-7c2e-7a00-8000-00000000030${n}`;
+  const codec = ticketEventCodec(createAvroEncoder({ schemaIds: localSchemaIds, schemas: avroSchemas, produces: [{ topic: 'trade.tickets', record: 'peaket.trade.TicketEvent' }] }));
+
+  const candidate = (n: number, paper: boolean) => ({
+    ticketId: ticketId(n), orderId: ORDER, eventId: EVENT, seatId: ticketId(n + 4), gateZone: '동문', status: 'ISSUED' as const, issueGeneration: 1, qrPayload: 'q', keyHash: 'k', transferPending: false, version: 1, issuedAtMs: AT,
+    ...(paper ? { paper: true as const, accountId: null, payerAccountId: null } : { accountId: ACCOUNT, payerAccountId: ACCOUNT }),
+  });
+
+  /** 보낸 문장을 적는 대역. 표를 읽는 문장에는 rows를, 나머지에는 answer의 줄을 준다 */
+  function store(answer: (text: string) => unknown[][]) {
+    const sent: { text: string; params: unknown[] }[] = [];
+    const tx = drizzle(async (text, params) => {
+      sent.push({ text, params });
+      return { rows: answer(text) };
+    });
+    const database = { transaction: (fn: (t: DbTransaction) => Promise<unknown>) => fn(tx as unknown as DbTransaction) } as unknown as Database;
+    /** Outbox INSERT의 행(칸 다섯: id·topic·msg_key·payload·headers) */
+    const events = () =>
+      sent
+        .filter((s) => s.text.startsWith('insert into "outbox"'))
+        .flatMap((s) => Array.from({ length: s.params.length / 5 }, (_, i) => decodeProduced(s.params[i * 5 + 3] as Buffer, 'peaket.trade.TicketEvent')));
+    return { sent, events, tickets: new DrizzleTicketStore({ database, outboxCodec: codec }) };
+  }
+  const issueInput = { orderId: ORDER, eventId: EVENT, issueGeneration: 1, fingerprint: 'f', eventStartsAtMs: AT + 1, nowMs: AT };
+
+  test.each([['앱 표', false, ACCOUNT], ['종이 표(주인 계정이 없어 빈 글)', true, '']] as const)('F-04-23 발권 ① %s: 표마다 ISSUED 하나를 마지막 문장으로 낸다', async (_name, paper, accountId) => {
+    const s = store((text) => (text.startsWith('insert into "ticket_issue" ') ? [[ORDER]] : text.includes('from "ticket_issue_guard"') ? [[null]] : []));
+    const input = paper ? { ...issueInput, paper: true as const } : { ...issueInput, payerAccountId: ACCOUNT };
+    const issued = await s.tickets.issue(input as never, [candidate(1, paper), candidate(2, paper)] as never);
+    expect(issued.replayed).toBe(false);
+    expect(s.sent.at(-1)!.text).toMatch(/^insert into "outbox"/);
+    expect(s.events().map((e) => e.violations)).toEqual([[], []]);
+    expect(s.events().map((e) => e.value)).toMatchObject([1, 2].map((n) => ({ type: 'ISSUED', ticketId: ticketId(n), eventId: EVENT, orderId: ORDER, accountId, occurredAt: AT, eventKey: ticketEventKeyOf('ISSUED', ticketId(n)) })));
+  });
+
+  test('F-04-23 발권 ② 같은 발권을 다시 부르면 사건을 또 내지 않는다', async () => {
+    const s = store((text) => (text.includes('from "ticket_issue_guard"') ? [[null]] : text.includes('from "ticket_issue"') ? [[ORDER, 1, EVENT, ACCOUNT, 'f', new Date(AT)]] : []));
+    // 견줄 지문이 다르면 던지고, 어느 쪽이든 Outbox에 쓰지 않는다
+    await s.tickets.issue({ ...issueInput, payerAccountId: ACCOUNT } as never, [candidate(1, false)] as never).catch(() => undefined);
+    expect(s.events()).toEqual([]);
+  });
+
+  test('F-04-23 무효 ③ 발권과 무효의 사건 키는 다르고, 같은 표의 같은 사건은 늘 같다', () => {
+    const outbox = new TicketEventOutbox({ codec });
+    const one = { ticketId: ticketId(1), eventId: EVENT, orderId: ORDER, accountId: null };
+    const keyOf = (type: 'ISSUED' | 'VOIDED', atMs: number) => decodeProduced(outbox.lifecycle(type, [one], atMs)[0]!.payload, 'peaket.trade.TicketEvent').value.eventKey;
+    expect(keyOf('VOIDED', AT)).toBe(keyOf('VOIDED', AT + 1));
+    expect(keyOf('VOIDED', AT)).not.toBe(keyOf('ISSUED', AT));
   });
 });

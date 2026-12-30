@@ -1,6 +1,6 @@
 // 매표소 모듈의 포트(ADR-0648). 구현은 adapters에 있다.
 import type { SeatRef } from '../../inventory/index.js';
-import type { WalkupCancelReason, WalkupRefundStatus, WalkupSale, WalkupSaleStatus, WalkupSeat, WindowStatus } from './walkup-sale.js';
+import type { SeatRefunds, WalkupCancelReason, WalkupRefundStatus, WalkupSale, WalkupSaleStatus, WalkupSeat, WindowStatus } from './walkup-sale.js';
 
 /** 회차의 매표소 설정과 상태(walkup_window) */
 export interface WalkupWindow {
@@ -75,7 +75,7 @@ export interface WalkupSaleStore {
   nextGeneration(q: { saleId: string; from: number; detail: string; actor: AuditActor; nowMs: number }): Promise<boolean>;
   confirmPrint(q: { saleId: string; actor: AuditActor; nowMs: number }): Promise<boolean>;
   /** SOLD → CANCELED, 좌석 판매 행 RETURNED */
-  cancel(q: { saleId: string; cancellationId: string; reason: WalkupCancelReason; refundAmount: number; note?: string; actor: AuditActor; nowMs: number }): Promise<boolean>;
+  cancel(q: { saleId: string; cancellationId: string; reason: WalkupCancelReason; refunds: SeatRefunds; note?: string; actor: AuditActor; nowMs: number }): Promise<boolean>;
   setRefundStatus(q: { saleId: string; status: Exclude<WalkupRefundStatus, 'PENDING'>; nowMs: number }): Promise<void>;
 
   /** 살필 때가 된 판매를 잡는다(다음 시각을 미리 밀어 다른 파드가 같은 것을 잡지 않게 한다) */

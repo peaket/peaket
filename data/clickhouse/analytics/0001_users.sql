@@ -67,6 +67,10 @@ GRANT S3 ON *.* TO an_intake;
 
 -- 마감 실행기: staging·silver·gold를 만들고 고치고, 브론즈를 읽고, 아카이브를 쓰고 읽는다.
 GRANT SELECT ON bronze.* TO an_transform;
+-- 데이터베이스는 이 파일이 이미 만들지만, dbt와 마감 실행기가 시작할 때 CREATE DATABASE IF NOT EXISTS를 부르고 ClickHouse는 있어도 권한을 본다(ADR-0664)
+GRANT CREATE DATABASE ON staging.* TO an_transform;
+GRANT CREATE DATABASE ON silver.* TO an_transform;
+GRANT CREATE DATABASE ON gold.* TO an_transform;
 GRANT SELECT, INSERT, CREATE TABLE, CREATE VIEW, DROP TABLE, ALTER, TRUNCATE, OPTIMIZE ON staging.* TO an_transform;
 GRANT SELECT, INSERT, CREATE TABLE, CREATE VIEW, DROP TABLE, ALTER, TRUNCATE, OPTIMIZE ON silver.* TO an_transform;
 GRANT SELECT, INSERT, CREATE TABLE, CREATE VIEW, DROP TABLE, ALTER, TRUNCATE, OPTIMIZE ON gold.* TO an_transform;

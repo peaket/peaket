@@ -533,6 +533,13 @@ describe('견적·취소 Saga', () => {
     expect((await admin.pool.query('select status from purchase_order where id = $1', [w.orderId])).rows[0].status).toBe('REFUNDED');
     const causes = (await admin.pool.query<{ cause: string }>('select cause from order_event where order_id = $1 order by seq', [w.orderId])).rows.map((r) => r.cause);
     expect(causes).toEqual(expect.arrayContaining(['T22', 'T25', 'T23']));
+    // 환급이 끝날 때마다 한 번: 첫 취소(주문은 아직 PARTIALLY_REFUNDED)의 금액도 빠지지 않고, 합이 결제 원장의 취소액과 같다(ADR-0670)
+    const events = (await admin.pool.query<{ payload: Buffer }>('select payload from outbox where msg_key = $1 order by id', [w.eventId])).rows.map(
+      (r) => JSON.parse(Buffer.from(r.payload).toString('utf8')) as { type: string; orderId: string; refundAmount?: number; refundReason?: string; seatIds: string[] },
+    );
+    const completed = events.filter((e) => e.type === 'REFUND_COMPLETED' && e.orderId === w.orderId);
+    expect(completed.map((e) => [e.seatIds, e.refundReason])).toEqual([[[w.seatId], 'USER'], [[seat2], 'USER']]);
+    expect(completed.reduce((sum, e) => sum + e.refundAmount!, 0)).toBe((await paymentRow(w.paymentId))!.cancelled_amount);
   });
 
   test('GAT080_부정예매_FRAUD는_공제0원으로_전액환급한다', async () => {

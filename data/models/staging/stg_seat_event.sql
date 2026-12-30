@@ -13,6 +13,11 @@ select
     JSONExtractString(payload, 'holdId') as hold_ref,
     JSONExtractString(payload, 'purchaseSessionId') as purchase_session_ref,
     JSONExtractString(payload, 'accountId') as account_ref,
-    {{ ms('expiresAt') }} as expires_at
+    {{ ms('expiresAt') }} as expires_at,
+    -- 매표소 판매(ADR-0670). 비어 있으면 온라인이고, 온라인의 가격과 주문은 주문 사건에 있다
+    JSONExtractString(payload, 'saleChannel') as sale_channel,
+    JSONExtractString(payload, 'orderId') as order_ref,
+    JSONExtractInt(payload, 'price') as price,
+    JSONExtractInt(payload, 'refundAmount') as refund_amount
 from {{ source('bronze', 'brz_seat_event') }}
 where {{ event_filter() }}
