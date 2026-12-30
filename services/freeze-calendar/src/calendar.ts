@@ -4,6 +4,7 @@
 // 실제 S3·ArgoCD·Karpenter 연결은 포트 뒤에 두고, 이 파일은 계산과 파일 쓰기만 한다(구간 5, INF-020).
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, posix } from 'node:path';
+import { seconds, type FreezeMetric, type FreezeMetrics } from './metrics.js';
 
 export const SCALES = ['large', 'medium', 'small'] as const;
 export type Scale = (typeof SCALES)[number];
@@ -295,6 +296,8 @@ export interface CalendarDeps {
   readonly writer: CalendarWriter;
   readonly applier?: CalendarApplier;
   readonly budgetApplier?: NodePoolBudgetApplier;
+  /** 그린 뒤의 지표(동결 창 적용 여부 등). 없으면 내지 않는다 */
+  readonly metrics?: FreezeMetrics;
   readonly now: () => number;
   /** main.ts가 넘기는 저장소 루트. 지금은 runCalendarOnce가 읽지 않는다(경로는 calendarFile·renderDir로 받는다) */
   readonly root?: string;
@@ -344,7 +347,25 @@ export async function runCalendarOnce(deps: CalendarDeps): Promise<CalendarRun> 
     windows: render.calendar.windows.length,
     deployableHoursNext7d: render.calendar.deployableHoursNext7d,
   });
+  try {
+    await deps.metrics?.push(calendarMetrics(render.calendar, nowMs));
+  } catch (err) {
+    // 달력은 이미 적용했다. 값이 낡으면 FreezeCalendarStale 경보와 T-30분 점검이 알린다
+    log({ kind: 'deploy', event: 'freeze_metrics_push_failed', message: err instanceof Error ? err.message : String(err) });
+  }
   return { result: 'rendered', render };
+}
+
+const SCOPES: readonly Scope[] = ['all', 'hotpath'];
+
+/** 달력을 새로 그린 뒤의 지표 */
+function calendarMetrics(calendar: FreezeCalendar, nowMs: number): FreezeMetric[] {
+  const active = new Set(activeWindowsAt(calendar, nowMs).map((w) => w.scope));
+  return [
+    { name: 'freeze_calendar_last_render_timestamp', value: seconds(nowMs) },
+    ...SCOPES.map((scope) => ({ name: 'freeze_window_active', scope, value: active.has(scope) ? 1 : 0 })),
+    ...SCOPES.map((scope) => ({ name: 'deployable_hours_next_7d', scope, value: calendar.deployableHoursNext7d[scope] })),
+  ];
 }
 
 /** 파일 하나를 루트 아래에 쓰는 writer(로컬·시험). 운영은 Git PR writer가 된다 */

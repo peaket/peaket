@@ -10,6 +10,9 @@ image:
   repository: docker.io/prom/alertmanager
   tag: v0.35.0@sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c
 replicaCount: 3
+# 보내기 지표에 받는 곳 이름(receiver_name)을 붙인다. T-30분 점검의 온콜 시험이 온콜로 간 것만 세는 데 쓴다(rules/readiness.yaml)
+extraArgs:
+  enable-feature: receiver-name-in-metrics
 podAntiAffinity: hard
 podAntiAffinityTopologyKey: topology.kubernetes.io/zone
 priorityClassName: peaket-addon
@@ -61,6 +64,12 @@ config:
       group_by:
       - kind
       - severity
+    - matchers:
+      - alertname="OncallChannelTest"
+      receiver: irm-oncall
+      group_by:
+      - alertname
+      group_wait: 0s
     - matchers:
       - severity="sev1"
       receiver: evidence-collector

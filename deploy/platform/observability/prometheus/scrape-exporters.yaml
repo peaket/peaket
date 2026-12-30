@@ -3,6 +3,8 @@
 # - postgres-exporter·yace: exporters/k8s/exporters.yaml의 Service(ports 이름 metrics)
 # - kube-state-metrics·node-exporter: 공식 차트 서비스(포트 이름 http·metrics, 차트 기본 셀렉터 라벨)
 # kube-state-metrics의 kube_cronjob_status_last_successful_time(waf-block-expirer 경보)과 node_exporter의 node_timex_offset_seconds·node_netstat_*가 여기로 들어온다.
+# T-30분 점검의 원천(ADR-0677 결정 1): 저장소(redis-targets), 화면 합성 점검(onsale-pages), 인증서(cert-manager), 온콜 시험 발송(alertmanager).
+# redis-targets·onsale-pages의 대상은 환경마다 달라 자리 표시자로 두고 환경 오버레이가 실제 값으로 덮는다.
 # 적용은 prometheus/application.yaml이 이 파일을 싣는다. 실제 긁기 확인은 T4다.
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -73,5 +75,94 @@ spec:
       app.kubernetes.io/name: prometheus-node-exporter
   endpoints:
     - port: metrics
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: redis-targets
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  metricsPath: /scrape
+  scrapeInterval: 15s
+  staticConfigs:
+    - targets:
+        - rediss://<seat-redis-endpoint>:6379
+        - rediss://<queue-redis-endpoint>:6379
+        - rediss://<general-redis-endpoint>:6379
+  relabelings:
+    - sourceLabels: [__address__]
+      targetLabel: __param_target
+    - sourceLabels: [__param_target]
+      targetLabel: instance
+    - targetLabel: __address__
+      replacement: redis-exporter.otel.svc:9121
+---
+# 대기실·공연 상세·결제 화면. 회차마다 주소가 달라 점검용 회차 하나로 본다 [가정]
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: onsale-pages
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  metricsPath: /probe
+  params:
+    module: [page_opens]
+  scrapeInterval: 30s
+  scrapeTimeout: 10s
+  staticConfigs:
+    - targets:
+        - https://<queue-host>/queue/<probe-event-id>
+        - https://<web-host>/events/<probe-production-id>
+        - https://<web-host>/booking/<probe-event-id>/checkout
+      labels:
+        probe_group: onsale
+  relabelings:
+    - sourceLabels: [__address__]
+      targetLabel: __param_target
+    - sourceLabels: [__param_target]
+      targetLabel: instance
+    - targetLabel: __address__
+      replacement: blackbox-exporter.otel.svc:9115
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: cert-manager
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  namespaceSelector:
+    matchNames: [cert-manager]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cert-manager
+      app.kubernetes.io/component: controller
+  endpoints:
+    - targetPort: 9402
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: alertmanager
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  namespaceSelector:
+    matchNames: [observability]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alertmanager
+  endpoints:
+    - port: http
       path: /metrics
       interval: 15s

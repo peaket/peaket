@@ -13,6 +13,7 @@ import { FileCalendarSource } from './adapters/file-calendar-source.js';
 import { FileRolloutSource } from './adapters/file-rollout-source.js';
 import { FileScheduleSource } from './adapters/file-schedule-source.js';
 import { LoggingAborter } from './adapters/logging-aborter.js';
+import { PushgatewayMetrics } from './adapters/pushgateway.js';
 import { S3ScheduleSource } from './adapters/s3-schedule-source.js';
 
 const log = (line: Record<string, unknown>) => process.stdout.write(`${JSON.stringify({ service: 'freeze-calendar', at: new Date().toISOString(), ...line })}\n`);
@@ -31,6 +32,7 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<nu
     return 2;
   }
   const root = rootOf(env);
+  const pushgateway = env.PEAKET_PUSHGATEWAY_URL;
   if (mode === 'calendar') {
     const file = env.PEAKET_FREEZE_SCHEDULE_FILE;
     const source = file
@@ -46,6 +48,7 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<nu
       writer: fsCalendarWriter(root),
       calendarFile: env.PEAKET_FREEZE_CALENDAR_FILE ?? join(root, CALENDAR_FILE),
       renderDir: env.PEAKET_FREEZE_RENDER_DIR ?? join(root, RENDER_DIR),
+      ...(pushgateway ? { metrics: PushgatewayMetrics.fromUrl(pushgateway, 'freeze-calendar') } : {}),
       now: () => nowMs,
       log,
     });
@@ -59,6 +62,7 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<nu
       calendar: new FileCalendarSource(calendarFile),
       rollouts: new FileRolloutSource(rolloutsFile),
       aborter: new LoggingAborter(log),
+      ...(pushgateway ? { metrics: PushgatewayMetrics.fromUrl(pushgateway, 'freeze-guard') } : {}),
       log,
     });
     return run.result === 'failed' ? 1 : 0;

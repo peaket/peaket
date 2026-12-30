@@ -13,6 +13,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { CLICKHOUSE_VOLUME, clickhouseClient, clickhouseRunArgs, dropSyncedSeatMaps, migrateClickhouse } from './dev-clickhouse.mjs';
 import { preparePrometheus, PROMETHEUS_VOLUME } from './dev-prometheus.mjs';
+import { readinessMeasures, startReadinessExporter } from './dev-readiness.mjs';
 import { closeEnv, DBT_INSTALL, dbtBin, grantReaders, ingestEnv, keepClosing } from './dev-warehouse.mjs';
 import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, localTossPayoutEnv, parsePgSecrets, PORTONE_KEYS, PORTONE_PROVIDERS_KEY, portoneTestKeys } from './local-pg.mjs';
 import { notYetOpenEventIds, staleQueueKeys } from './queue-state.mjs';
@@ -59,6 +60,8 @@ const P = Object.freeze({
   ticketMgmt: 29467,
   opsHttp: 28088,
   opsMgmt: 29468,
+  opsAlertInbox: 28091,
+  readinessMetrics: 29482,
   paymentRelayMgmt: 29469,
   coreRelayMgmt: 29473,
   opsRelayMgmt: 29480,
@@ -479,6 +482,7 @@ const METRIC_TARGETS = Object.freeze({
   'ops-rt': P.opsRtMgmt,
   'trust-svc': P.trustMgmt,
   'realtime-gw': P.realtimeMgmt,
+  'dev-readiness': P.readinessMetrics,
 });
 
 /** 관제 그래프의 지표 저장소를 띄운다. 긁을 대상과 규칙이 바뀌었을 수 있어 컨테이너는 늘 새로 만들고, 쌓은 값은 볼륨에 남는다 */
@@ -1007,6 +1011,9 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PORT: String(P.opsHttp),
       PEAKET_MANAGEMENT_PORT: String(P.opsMgmt),
       PEAKET_PROMETHEUS_URL: PROMETHEUS_URL,
+      // 경보 받는 곳. T-30분 점검의 온콜 시험이 여기로 시험 경보를 보낸다(dev-readiness.mjs)
+      PEAKET_ALERT_WEBHOOK_PORT: String(P.opsAlertInbox),
+      PEAKET_ALERT_WEBHOOK_TOKEN: randomBytes(32).toString('base64url'),
       PEAKET_IDENTITY_GRPC_URL: `127.0.0.1:${P.identityGrpc}`,
       PEAKET_IDENTITY_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/admin.json`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
@@ -1453,6 +1460,9 @@ function stopAll() {
 
 /** 소스 폴더를 감시하다 파일이 정말 바뀌면(읽기만 한 것은 뺀다, source-watch.mjs) 그 서비스만 tsc로 다시 굽고 프로세스를 재시작한다(서비스별 tsc --watch를 여러 개 띄우지 않는다). */
 const watchers = [];
+/** 지금 다시 굽고 있는 서비스 수(T-30분 점검의 '진행 중 배포') */
+let rebuildingCount = 0;
+
 function startWatch(name, dir, env, opts = {}) {
   const cwd = join(ROOT, dir);
   const main = opts.entry === 'relay' ? 'dist/relay.js' : (opts.main ?? 'dist/main.js');
@@ -1492,11 +1502,13 @@ function startWatch(name, dir, env, opts = {}) {
       return;
     }
     building = true;
+    rebuildingCount += 1;
     const out = openSync(join(LOGS, `${name}-build.log`), 'w');
     const b = spawn(process.execPath, [tsc, '-p', 'tsconfig.build.json', '--pretty', 'false'], { cwd, env: { ...osEnv(), FORCE_COLOR: '0' }, stdio: ['ignore', out, out], windowsHide: true });
     closeSync(out);
     b.once('exit', (code) => {
       building = false;
+      rebuildingCount -= 1;
       if (code === 0) {
         if (stopping) return;
         drop(current);
@@ -1573,6 +1585,27 @@ function startEdge(envs, withFrontends) {
   if (has(BIN.consoleWebpack)) start('console-host-dev', process.execPath, [BIN.consoleWebpack, 'serve', '--mode', 'development'], { cwd: join(ROOT, 'apps/console-host'), env: envs.consoleHost });
   if (has(BIN.scannerVite)) start('scanner-dev', process.execPath, [BIN.scannerVite, '--port', String(P.scanner)], { cwd: join(ROOT, 'apps/scanner'), env: envs.scanner });
   if (has(BIN.queueRoomVite)) start('queue-room-dev', process.execPath, [BIN.queueRoomVite, '--port', String(P.queueRoom)], { cwd: join(ROOT, 'apps/web/queue-room'), env: envs.queueRoom });
+}
+
+/** T-30분 점검이 읽는 값 가운데 서비스가 내지 않는 것을 재서 낸다 */
+async function startReadiness(envs) {
+  // 동결 창 길이는 달력 작업의 계산을 그대로 쓴다. dist가 없으면 그 항목만 '확인할 수 없음'이다
+  const freezeCalendar = await import('../../services/freeze-calendar/dist/calendar.js').catch(() => undefined);
+  if (!freezeCalendar) console.warn('[dev-stack] freeze-calendar의 dist가 없어 T-30분 점검의 동결 창을 확인하지 못한다. `pnpm build`를 한 번 돌려라');
+  const { freezeWindow, ...rest } = readinessMeasures({
+    ports: { valkey: P.valkey, kafka: P.kafka },
+    urls: {
+      web: `http://localhost:${P.web}`,
+      core: `http://127.0.0.1:${P.coreHttp}`,
+      identity: `http://127.0.0.1:${P.identityHttp}`,
+      alertInbox: `http://127.0.0.1:${P.opsAlertInbox}/internal/v1/alertmanager/webhook`,
+    },
+    tokens: { internal: envs.purchase.PEAKET_INTERNAL_TOKEN, alertInbox: envs.ops.PEAKET_ALERT_WEBHOOK_TOKEN },
+    pingPostgres: () => psql('peaket_demo_ops', 'select 1'),
+    rebuildingCount: () => rebuildingCount,
+    freezeCalendar,
+  });
+  startReadinessExporter({ port: P.readinessMetrics, measures: freezeCalendar ? { ...rest, freezeWindow } : rest });
 }
 
 async function up(argv) {
@@ -1697,6 +1730,7 @@ async function up(argv) {
     throw e;
   }
   savePids(children);
+  await startReadiness(envs);
   startWarehouse(clickhouse, secretsMod.keys.clickhousePassword);
   console.log(`\n호스트 dev 스택 준비 완료 (로그: ${LOGS})`);
   console.log(`  웹          http://localhost:${P.web}/preview`);

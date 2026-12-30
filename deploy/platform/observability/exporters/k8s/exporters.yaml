@@ -4,6 +4,9 @@
 #   접속 주소(DATA_SOURCE_NAME)는 Secret peaket-postgres-exporter의 data-source-name 키 참조로만 받는다(값을 저장소에 적지 않는다).
 # - YACE: CloudWatch CloudFront 두 작업만 담은 exporters/yace.yaml을 ConfigMap yace-config/config.yml로 그대로 싣는다(시험 ⑥).
 #   AWS 자격은 Pod Identity 연결(T4)로 받고, 지역은 us-east-1(CloudFront 지표가 있는 곳)이다.
+# - redis_exporter: 대상마다 `/scrape?target=`으로 묻는 꼴이라 배포 하나가 ElastiCache 셋을 본다. 비밀번호는 Secret peaket-redis-exporter의 passwords.json으로만 받는다.
+#   대상 주소는 prometheus/scrape-exporters.yaml의 자리 표시자이고, T-30분 점검의 저장소 항목(redis_up)과 포화도 요약(redis_memory_*)이 읽는다(ADR-0677 결정 1).
+# - blackbox_exporter: 대기실·공연 상세·결제 화면을 밖에서 보는 것처럼 열어 본다(probe_success). 확인하는 방법은 ConfigMap blackbox-config에 있다.
 # 실제 AWS·클러스터 적용은 T4다.
 ---
 apiVersion: v1
@@ -219,4 +222,176 @@ spec:
     - name: metrics
       port: 5000
       targetPort: 5000
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-exporter
+  namespace: otel
+  labels:
+    app.kubernetes.io/name: redis-exporter
+    app.kubernetes.io/part-of: peaket
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redis-exporter
+        peaket.io/pool: observability
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        peaket.io/pool: observability
+      tolerations:
+        - key: peaket.io/pool
+          operator: Equal
+          value: observability
+          effect: NoSchedule
+      priorityClassName: peaket-addon
+      containers:
+        - name: redis-exporter
+          image: oliver006/redis_exporter:v1.100.0@sha256:726d1dfe7f19aba7118541081a4991e367f6e6fda012756ab3cea3a3a9852ea9
+          args:
+            - --redis.addr=
+            - --redis.password-file=/etc/redis-exporter/passwords.json
+          ports:
+            - name: metrics
+              containerPort: 9121
+              protocol: TCP
+          volumeMounts:
+            - name: passwords
+              mountPath: /etc/redis-exporter
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      volumes:
+        - name: passwords
+          secret:
+            secretName: peaket-redis-exporter
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-exporter
+  namespace: otel
+  labels:
+    app.kubernetes.io/name: redis-exporter
+    app.kubernetes.io/part-of: peaket
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: redis-exporter
+  ports:
+    - name: metrics
+      port: 9121
+      targetPort: 9121
+      protocol: TCP
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: blackbox-config
+  namespace: otel
+  labels:
+    app.kubernetes.io/name: blackbox-exporter
+    app.kubernetes.io/part-of: peaket
+data:
+  config.yml: |
+    modules:
+      # 화면이 5초 안에 2xx로 열리는가. 로그인으로 넘기는 화면은 넘어간 화면까지 본다
+      page_opens:
+        prober: http
+        timeout: 5s
+        http:
+          method: GET
+          follow_redirects: true
+          fail_if_not_ssl: true
+          preferred_ip_protocol: ip4
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blackbox-exporter
+  namespace: otel
+  labels:
+    app.kubernetes.io/name: blackbox-exporter
+    app.kubernetes.io/part-of: peaket
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: blackbox-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: blackbox-exporter
+        peaket.io/pool: observability
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        peaket.io/pool: observability
+      tolerations:
+        - key: peaket.io/pool
+          operator: Equal
+          value: observability
+          effect: NoSchedule
+      priorityClassName: peaket-addon
+      containers:
+        - name: blackbox-exporter
+          image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
+          args:
+            - --config.file=/config/config.yml
+          ports:
+            - name: metrics
+              containerPort: 9115
+              protocol: TCP
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      volumes:
+        - name: config
+          configMap:
+            name: blackbox-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: blackbox-exporter
+  namespace: otel
+  labels:
+    app.kubernetes.io/name: blackbox-exporter
+    app.kubernetes.io/part-of: peaket
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: blackbox-exporter
+  ports:
+    - name: metrics
+      port: 9115
+      targetPort: 9115
       protocol: TCP

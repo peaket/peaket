@@ -1,6 +1,7 @@
 // 변경 동결 자동 중단(freeze-guard, F-02-3, docs/devops.md §8.1·§8.2, D-T3).
 // 대형·중형은 T-45분, 소형은 T-15분에 아직 도는 롤아웃을 중단한다. 권한은 롤아웃 읽기와 중단뿐이다(구간 5에서 RBAC).
-import type { FreezeCalendar, FreezeWindow } from './calendar.js';
+import { activeWindowsAt, type FreezeCalendar, type FreezeWindow } from './calendar.js';
+import { guardMetrics, type FreezeMetrics } from './metrics.js';
 
 export const ROLLOUT_PHASES = ['Progressing', 'Paused', 'Healthy', 'Degraded', 'Aborted'] as const;
 export type RolloutPhase = (typeof ROLLOUT_PHASES)[number];
@@ -42,7 +43,11 @@ const windowRef = (w: FreezeWindow) => ({ eventId: w.eventId, scope: w.scope, ab
  */
 export function guardPlan(calendar: FreezeCalendar, rollouts: readonly RolloutView[], nowMs: number): RolloutView[] {
   const windows = calendar.windows.filter((w) => inAbortWindow(w, nowMs));
-  if (windows.length === 0) return [];
+  return inScope(rollouts, windows);
+}
+
+/** 그 창들이 막는 범위 안에서 진행 중인 롤아웃(같은 롤아웃은 한 번) */
+function inScope(rollouts: readonly RolloutView[], windows: readonly FreezeWindow[]): RolloutView[] {
   const all = windows.some((w) => w.scope === 'all');
   const hotpath = windows.some((w) => w.scope === 'hotpath');
   const seen = new Set<string>();
@@ -74,6 +79,8 @@ export interface GuardDeps {
   readonly calendar: FreezeCalendarSource;
   readonly rollouts: RolloutSource;
   readonly aborter: RolloutAborter;
+  /** T-30분 점검이 읽는 '진행 중 배포' 수를 낸다. 없으면 내지 않는다 */
+  readonly metrics?: FreezeMetrics;
   readonly now: () => number;
   readonly log?: (line: Record<string, unknown>) => void;
 }
@@ -90,7 +97,8 @@ export interface GuardRun {
 
 /**
  * 가드 한 번 실행(1분 주기 CronJob이 부른다, devops §8.2).
- * 창 밖이면 롤아웃 목록을 부르지 않는다. 목록·중단 실패는 실패로 남기고 다른 롤아웃을 대신 건드리지 않는다.
+ * 동결 창 밖이면 롤아웃 목록을 부르지 않는다. 창은 열렸지만 자동 중단 시각 전이면 세기만 한다.
+ * 목록·중단 실패는 실패로 남기고 다른 롤아웃을 대신 건드리지 않는다. 지표를 내지 못해도 중단 결과는 그대로다(점검은 오래된 값을 쓰지 않는다).
  */
 export async function runGuardOnce(deps: GuardDeps): Promise<GuardRun> {
   const log = deps.log ?? (() => {});
@@ -102,12 +110,14 @@ export async function runGuardOnce(deps: GuardDeps): Promise<GuardRun> {
     log({ kind: 'deploy', event: 'freeze_guard_failed', reason: 'calendar-unreadable', message: err instanceof Error ? err.message : String(err) });
     return { result: 'failed', aborted: [], errors: ['calendar-unreadable'] };
   }
-  const windows = calendar.windows.filter((w) => inAbortWindow(w, nowMs));
-  if (windows.length === 0) {
+  const frozen = activeWindowsAt(calendar, nowMs);
+  const windows = frozen.filter((w) => inAbortWindow(w, nowMs));
+  const skipOutside = (): GuardRun => {
     // 창 밖에서도 1분 주기 실행이 조용히 끝나지 않게 이유를 남긴다(계획 §8 로그 목록, IR-11)
     log({ kind: 'deploy', event: 'freeze_guard_skipped', reason: 'outside-abort-window', windows: 0 });
     return { result: 'no-window', aborted: [] };
-  }
+  };
+  if (frozen.length === 0) return skipOutside();
 
   let rollouts: readonly RolloutView[];
   try {
@@ -115,6 +125,18 @@ export async function runGuardOnce(deps: GuardDeps): Promise<GuardRun> {
   } catch (err) {
     log({ kind: 'deploy', event: 'freeze_guard_failed', reason: 'rollouts-unavailable', message: err instanceof Error ? err.message : String(err) });
     return { result: 'failed', aborted: [], errors: ['rollouts-unavailable'] };
+  }
+  const report = async (abortedCount: number): Promise<void> => {
+    const inProgress = inScope(rollouts, frozen).length - abortedCount;
+    try {
+      await deps.metrics?.push(guardMetrics(inProgress, nowMs));
+    } catch (err) {
+      log({ kind: 'deploy', event: 'freeze_metrics_push_failed', message: err instanceof Error ? err.message : String(err) });
+    }
+  };
+  if (windows.length === 0) {
+    await report(0);
+    return skipOutside();
   }
   const plan = guardPlan(calendar, rollouts, nowMs);
   if (plan.length === 0) {
@@ -126,6 +148,7 @@ export async function runGuardOnce(deps: GuardDeps): Promise<GuardRun> {
       windows: windows.map(windowRef),
       rollouts: rollouts.length,
     });
+    await report(0);
     return { result: 'idle', aborted: [] };
   }
 
@@ -147,5 +170,6 @@ export async function runGuardOnce(deps: GuardDeps): Promise<GuardRun> {
       });
     }
   }
+  await report(aborted.length);
   return errors.length > 0 ? { result: 'failed', aborted, errors } : { result: 'aborted', aborted };
 }

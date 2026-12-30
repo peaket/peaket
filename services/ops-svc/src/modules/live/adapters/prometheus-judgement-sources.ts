@@ -156,7 +156,7 @@ export class ReadinessWidgetSource implements WidgetSource {
 
   async read(key: WidgetKey, q: WidgetReadQuery): Promise<WidgetValue> {
     if (q.eventId === null || !UUID.test(q.eventId)) throw new WidgetSourceUnavailable('회차가 없다');
-    const { items, preview } = await this.readiness.checklist(q.nowMs);
+    const { items, preview } = await this.readiness.checklist(q.eventId, q.nowMs);
     return { widgetKey: 'ops-readiness.checklist', source: 'prometheus', at: new Date(q.nowMs).toISOString(), eventId: q.eventId, items, preview };
   }
 }

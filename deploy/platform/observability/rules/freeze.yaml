@@ -3,7 +3,9 @@
 # docs/observability.md §5 경보 규칙 검사, §8 T-30분 점검 원천. G-19(동결 창 위반·달력 장애), RB-28.
 # - freeze_window_active{scope}: 달력 봇이 활성 창이면 1, 아니면 0을 낸다(scope=all·hotpath).
 # - freeze_rollouts_in_progress: 가드가 창 안에서 센 진행 중 롤아웃 수.
+# - freeze_guard_last_check_timestamp_seconds: 가드가 마지막으로 센 시각(초).
 # - freeze_calendar_last_render_timestamp: 마지막 렌더 시각(초). 30분 넘게 낡으면 SEV2, 2시간이면 승격 게이트가 막는다.
+# 넷 모두 끝나면 사라지는 작업이 Pushgateway에 민 값이라, 작업이 멈춰도 마지막 값이 남는다. 그래서 점검 규칙은 언제 민 값인지도 함께 본다(ADR-0677 결정 1).
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -19,11 +21,17 @@ spec:
         # T-30분 점검의 '그 회차의 동결 창 적용'. scope(all·hotpath)를 합쳐 하나라도 1이면 1이고,
         # 달력이 아직 지표를 내지 않으면 0(실패)으로 본다(fail-closed). `or`는 0을 빈 벡터로 보지 않으므로
         # scope별 `or`를 쓰지 않는다(IR-04). 오른쪽 `vector(0)`은 지표가 없을 때만 쓰인다.
+        # 달력이 멈춰도 이미 걸린 창은 유지되므로(G-19) 2시간(승격 게이트가 막는 때와 같다)까지는 마지막 값을 믿는다.
         - record: peaket:readiness:freeze_window
-          expr: max(max_over_time(freeze_window_active[10m])) or vector(0)
-        # T-30분 점검의 '진행 중 배포 0건'. 가드가 지표를 내기 전에는 빈 값(확인할 수 없음)이다.
+          expr: |
+            (max(max_over_time(freeze_window_active[10m])) or vector(0))
+            * ((time() - (max(freeze_calendar_last_render_timestamp) or vector(0))) <= bool 7200)
+        # T-30분 점검의 '진행 중 배포 0건'. 가드가 5분(1분 주기의 다섯 배 [가정]) 안에 센 값만 쓰고, 없으면 빈 값(확인할 수 없음)이다.
         - record: peaket:readiness:deployments
-          expr: (max(freeze_rollouts_in_progress) == bool 0)
+          expr: |
+            (max(freeze_rollouts_in_progress) == bool 0)
+            and on()
+            (time() - max(freeze_guard_last_check_timestamp_seconds) < 300)
     - name: freeze-calendar-stale
       interval: 1m
       rules:

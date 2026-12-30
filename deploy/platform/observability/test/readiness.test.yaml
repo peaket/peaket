@@ -1,0 +1,102 @@
+# T-30분 점검 기록 규칙(SCR-029, C-T25 ①, ADR-0677 결정 1). 원천이 있으면 통과·실패를 가르고, 원천이 없으면 값을 내지 않는다.
+rule_files:
+  - deploy/platform/observability/rules/readiness.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'C-T25 ① 두 서비스가 긁히고 최근 5분에 실패가 1% 이하면 제공자 항목이 통과다'
+    interval: 15s
+    input_series:
+      - { series: 'up{app="identity-svc"}', values: '1x60' }
+      - { series: 'up{app="trust-svc"}', values: '1x60' }
+      - { series: 'dependency_requests_total{dependency="identity-provider",outcome="ok"}', values: '0+100x60' }
+      - { series: 'dependency_requests_total{dependency="identity-provider",outcome="error"}', values: '0+1x60' }
+    promql_expr_test:
+      - expr: peaket:readiness:identity_providers
+        eval_time: 10m
+        exp_samples: [{ labels: 'peaket:readiness:identity_providers', value: 1 }]
+  - name: 'C-T25 ① 사람 확인 하나만 실패가 1%를 넘어도 제공자 항목이 실패다'
+    interval: 15s
+    input_series:
+      - { series: 'up{app="identity-svc"}', values: '1x60' }
+      - { series: 'up{app="trust-svc"}', values: '1x60' }
+      - { series: 'dependency_requests_total{dependency="identity-provider",outcome="ok"}', values: '0+100x60' }
+      - { series: 'dependency_requests_total{dependency="human-check",outcome="ok"}', values: '0+10x60' }
+      - { series: 'dependency_requests_total{dependency="human-check",outcome="timeout"}', values: '0+1x60' }
+    promql_expr_test:
+      - expr: peaket:readiness:identity_providers
+        eval_time: 10m
+        exp_samples: [{ labels: 'peaket:readiness:identity_providers', value: 0 }]
+  - name: 'C-T25 ① 부르는 서비스 하나가 긁히지 않으면 제공자 항목이 실패이고, 둘 다 없으면 값이 없다'
+    interval: 15s
+    input_series:
+      - { series: 'up{app="identity-svc"}', values: '1x40' }
+    promql_expr_test:
+      - expr: peaket:readiness:identity_providers
+        eval_time: 8m
+        exp_samples: [{ labels: 'peaket:readiness:identity_providers', value: 0 }]
+      - expr: peaket:readiness:identity_providers
+        eval_time: 25m
+        exp_samples: []
+  - name: 'C-T25 ① 온콜 시험이 닿았으면 통과, 그 뒤 실패하면 실패, 기록이 없으면 값이 없다'
+    interval: 15s
+    input_series:
+      - { series: 'alertmanager_notifications_total{receiver_name="irm-oncall",integration="webhook"}', values: '0x20 1x59 2x40' }
+      - { series: 'alertmanager_notifications_failed_total{receiver_name="irm-oncall",integration="webhook"}', values: '0x80 1x40' }
+      - { series: 'alertmanager_notifications_total{receiver_name="slack-ops",integration="slack"}', values: '0+1x120' }
+    promql_expr_test:
+      - expr: peaket:readiness:oncall_test
+        eval_time: 4m
+        exp_samples: [{ labels: 'peaket:readiness:oncall_test', value: 0 }]
+      - expr: peaket:readiness:oncall_test
+        eval_time: 15m
+        exp_samples: [{ labels: 'peaket:readiness:oncall_test', value: 1 }]
+      - expr: peaket:readiness:oncall_test
+        eval_time: 25m
+        exp_samples: [{ labels: 'peaket:readiness:oncall_test', value: 0 }]
+  - name: 'C-T25 ① 인증서 만료가 급하면 실패, 갱신 전이면 통과, 읽은 인증서가 없으면 값이 없다'
+    interval: 15s
+    input_series:
+      # 갱신 예정 10분(600초), 만료 20분(1200초). 15분이 넘으면 남은 수명이 갱신 예정 때의 절반(300초) 아래다
+      - { series: 'certmanager_certificate_expiration_timestamp_seconds{name="gw-fan-tls",namespace="gw",issuer_name="acme"}', values: '1200x120' }
+      - { series: 'certmanager_certificate_renewal_timestamp_seconds{name="gw-fan-tls",namespace="gw",issuer_name="acme"}', values: '600x120' }
+    promql_expr_test:
+      - expr: peaket:readiness:credentials
+        eval_time: 5m
+        exp_samples: [{ labels: 'peaket:readiness:credentials', value: 1 }]
+      - expr: peaket:readiness:credentials
+        eval_time: 17m
+        exp_samples: [{ labels: 'peaket:readiness:credentials', value: 0 }]
+  - name: 'C-T25 ① 원천이 하나도 없으면 점검 규칙 셋이 값을 내지 않는다(통과로 보지 않는다)'
+    interval: 15s
+    input_series:
+      - { series: 'unrelated_metric', values: '1x40' }
+    promql_expr_test:
+      - expr: '{__name__=~"peaket:readiness:(identity_providers|oncall_test|credentials)"}'
+        eval_time: 5m
+        exp_samples: []
+  - name: 'C-T25 ① Kafka 최소 동기 복제본 미달을 점검이 읽는 이름으로 옮기고 가장 큰 수를 낸다'
+    interval: 15s
+    input_series:
+      - { series: 'kafka_server_ReplicaManager_Value{name="UnderMinIsrPartitionCount",cluster="trade-control",instance="b1"}', values: '0x40' }
+      - { series: 'kafka_server_ReplicaManager_Value{name="UnderMinIsrPartitionCount",cluster="trade-control",instance="b2"}', values: '2x40' }
+      - { series: 'kafka_server_ReplicaManager_Value{name="LeaderCount",cluster="trade-control",instance="b1"}', values: '9x40' }
+    promql_expr_test:
+      - expr: kafka_server_replicamanager_underminisrpartitioncount
+        eval_time: 5m
+        exp_samples: [{ labels: 'kafka_server_replicamanager_underminisrpartitioncount', value: 2 }]
+  - name: '온콜 시험 경보는 KST 09시 첫 10분에만 운다(시험 시계 0분이 1970-01-01 09:00 KST다)'
+    interval: 15s
+    input_series:
+      - { series: 'unrelated_metric', values: '1x200' }
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: OncallChannelTest
+        exp_alerts:
+          - exp_labels: { severity: none, kind: control }
+            exp_annotations:
+              summary: '온콜 채널 시험 발송입니다. 대응할 일은 없습니다'
+              runbook_url: 'https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-02.md'
+              dashboard_url: '/d/peaket-observability-pipeline'
+      - eval_time: 12m
+        alertname: OncallChannelTest
+        exp_alerts: []

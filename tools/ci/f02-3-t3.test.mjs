@@ -210,8 +210,9 @@ test('F023-DEPLOY ⑥ T-30 기록 규칙과 30분 SEV2 경보는 정본 식·런
   const rule = one(docs(RULES), 'PrometheusRule', 'freeze');
   const entries = (rule.spec.groups ?? []).flatMap((g) => g.rules ?? []);
   const byName = Object.fromEntries(entries.map((r) => [r.record ?? r.alert, r]));
-  assert.equal(byName['peaket:readiness:freeze_window']?.expr, 'max(max_over_time(freeze_window_active[10m])) or vector(0)');
-  assert.equal(byName['peaket:readiness:deployments']?.expr, '(max(freeze_rollouts_in_progress) == bool 0)');
+  const oneLine = (name) => byName[name]?.expr.replace(/\s+/g, ' ').trim();
+  assert.equal(oneLine('peaket:readiness:freeze_window'), '(max(max_over_time(freeze_window_active[10m])) or vector(0)) * ((time() - (max(freeze_calendar_last_render_timestamp) or vector(0))) <= bool 7200)');
+  assert.equal(oneLine('peaket:readiness:deployments'), '(max(freeze_rollouts_in_progress) == bool 0) and on() (time() - max(freeze_guard_last_check_timestamp_seconds) < 300)');
   const alert = byName.FreezeCalendarStale;
   assert.ok(alert, 'FreezeCalendarStale 경보');
   assert.equal(alert.expr, 'time() - freeze_calendar_last_render_timestamp > 1800');

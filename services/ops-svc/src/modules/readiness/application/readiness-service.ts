@@ -2,6 +2,7 @@
 // 판정은 요청 본문의 판정·항목을 받지 않고 서버가 항목을 다시 계산한 값으로 정한다(ASVS 8.2.3). 판정 창 밖·판매 설정 없음·실패 권고 사유 없음은 거절한다.
 import { randomUUID } from 'node:crypto';
 import {
+  itemsForScale,
   judgementWindowOf,
   previewOf,
   ReadinessSourceUnavailable,
@@ -46,24 +47,29 @@ export interface ReadinessServiceDeps {
   readonly accountRef: (accountId: string) => string;
 }
 
+function checklistOf(checked: readonly ReadinessItem[], schedule: SaleSchedule | undefined): { items: ReadinessItem[]; preview: ReadinessPreview } {
+  const items = itemsForScale(checked, schedule?.scale);
+  return { items, preview: previewOf(items) };
+}
+
 export class ReadinessService {
   constructor(private readonly deps: ReadinessServiceDeps) {}
 
-  /** 점검 항목과 판정 미리 보기(회차와 무관한 항목들이라 위젯 흐름도 이것을 쓴다) */
-  async checklist(nowMs = this.deps.now()): Promise<{ items: ReadinessItem[]; preview: ReadinessPreview }> {
-    const items = await this.deps.probe.check(nowMs);
-    return { items, preview: previewOf(items) };
+  /** 위젯 흐름의 점검 항목. 판매 설정을 못 읽으면 규모를 모르는 회차로 본다(항목을 빼 주지 않는다) */
+  async checklist(eventId: string, nowMs: number): Promise<{ items: ReadinessItem[]; preview: ReadinessPreview }> {
+    const [items, schedule] = await Promise.all([this.deps.probe.check(nowMs), this.deps.schedules.get(eventId).catch(() => undefined)]);
+    return checklistOf(items, schedule);
   }
 
   /** 조회: 판매 설정을 못 읽으면 ReadinessSourceUnavailable을 던진다 */
   async view(eventId: string): Promise<ReadinessView> {
     const nowMs = this.deps.now();
-    const [schedule, check, lastJudgement] = await Promise.all([this.deps.schedules.get(eventId), this.checklist(nowMs), this.deps.judgements.last(eventId)]);
+    const [schedule, items, lastJudgement] = await Promise.all([this.deps.schedules.get(eventId), this.deps.probe.check(nowMs), this.deps.judgements.last(eventId)]);
     return {
       eventId,
       stage: schedule ? stageOf(schedule, nowMs) : 'none',
       ...(schedule ? { schedule, window: judgementWindowOf(schedule) } : {}),
-      ...check,
+      ...checklistOf(items, schedule),
       ...(lastJudgement ? { lastJudgement } : {}),
     };
   }
@@ -78,7 +84,7 @@ export class ReadinessService {
     if (!schedule) throw new JudgementRejected('not-found', '판매 설정이 없는 회차입니다');
     const w = judgementWindowOf(schedule);
     if (nowMs < w.fromMs || nowMs > w.untilMs) throw new JudgementRejected('judgement-window-closed', '판정은 판매 시작 30분 전부터 20분 전까지 받습니다');
-    const { items, preview } = await this.checklist(nowMs);
+    const { items, preview } = checklistOf(await this.deps.probe.check(nowMs), schedule);
     const reasons: Record<string, string> = {};
     for (const key of preview.failedRecommended) {
       const r = input.recommendedReasons[key]?.trim();

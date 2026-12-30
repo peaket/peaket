@@ -61,6 +61,7 @@ spec:
                 - { name: PEAKET_ENV, value: prod }
                 - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
                 - { name: PEAKET_FREEZE_ROOT, value: /workspace }
+                - { name: PEAKET_PUSHGATEWAY_URL, value: "http://prometheus-pushgateway.observability.svc:9091" }
                 - { name: PEAKET_FREEZE_CALENDAR_FILE, value: /etc/peaket/freeze/freeze.json }
                 # T4에서 Argo Rollouts 목록 원천으로 바뀐다. 지금은 파일이 없어, 풀면 종료 1로 실패한다(fail-closed).
                 - { name: PEAKET_FREEZE_ROLLOUTS_FILE, value: /etc/peaket/freeze/rollouts.json }

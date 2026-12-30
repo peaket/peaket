@@ -18,6 +18,8 @@ export interface SaleSchedule {
   readonly saleEndsAtMs: number;
   readonly entryOpensAtMs: number | null;
   readonly entryClosedAtMs: number | null;
+  /** 규모 등급. 원천이 주지 않으면 없다 */
+  readonly scale?: 'LARGE' | 'MEDIUM' | 'SMALL';
   /** 회차별 1인 구매 한도. 원천이 주지 않으면 없다(부르는 쪽 기본값) */
   readonly perPersonLimit?: number;
 }
@@ -101,6 +103,14 @@ export const CDN_HIT_MIN_REQUESTS = 1_000;
 
 /** '이 환경에 없음'을 쓰는 환경(저장소의 'local·ci만 닫힌 대역' 규칙에 데모를 더한 것, ADR-0371 결정 3) */
 export const NOT_IN_ENV_ENVS = ['local', 'ci', 'demo'] as const;
+
+/**
+ * 그 회차의 점검 항목. 소형 회차의 '진행 중 배포'는 판매 시작 15분 전 자동 중단이 대신하므로 보이기만 하고 판정에서 뺀다(control-tower §2, ADR-0054 결정 10)
+ */
+export function itemsForScale(items: readonly ReadinessItem[], scale: SaleSchedule['scale']): ReadinessItem[] {
+  if (scale !== 'SMALL') return [...items];
+  return items.map((i) => (i.key === 'deployments' ? { ...i, status: 'display-only' } : i));
+}
 
 export interface ReadinessPreview {
   readonly verdict: 'go' | 'no-go';

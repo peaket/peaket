@@ -393,6 +393,26 @@ test('INF020-OBS ⑥ 16.2.2 node_exporter 시계 오프셋·exporter 배포·Cli
   const exApp = appSpec(`${OBS}/exporters/application.yaml`).a;
   assert.equal(exApp.spec.source.path, `${OBS}/exporters/k8s`);
 
+  // T-30분 점검의 저장소·합성 점검 원천(ADR-0677 결정 1): 비밀번호·주소를 박지 않고, 점검 이름표가 ops-svc 질의와 같다
+  for (const [name, port, volume] of [
+    ['redis-exporter', 9121, { secret: { secretName: 'peaket-redis-exporter' } }],
+    ['blackbox-exporter', 9115, { configMap: { name: 'blackbox-config' } }],
+  ]) {
+    const { spec } = docsOf(ex, 'Deployment', name).spec.template;
+    assertPodSecurity(spec, name, 65534);
+    assert.match(spec.containers[0].image, /@sha256:[0-9a-f]{64}$/, `${name} 이미지 고정`);
+    assert.partialDeepStrictEqual(spec.volumes[0], volume);
+    assert.deepEqual(docsOf(ex, 'Service', name).spec.ports.map((p) => p.port), [port]);
+  }
+  const jobs = yamlDocs(`${OBS}/prometheus/scrape-exporters.yaml`).filter((o) => o.kind === 'ScrapeConfig');
+  const jobOf = (name) => jobs.find((o) => o.metadata?.name === name).spec;
+  const pages = jobOf('onsale-pages');
+  assert.deepEqual(pages.staticConfigs[0].labels, { probe_group: 'onsale' });
+  assert.equal(pages.staticConfigs[0].targets.length, 3, '대기실·공연 상세·결제');
+  assert.ok(parse(docsOf(ex, 'ConfigMap', 'blackbox-config').data['config.yml']).modules[pages.params.module[0]], '긁기가 부르는 확인 방법이 있다');
+  assert.equal(jobOf('redis-targets').staticConfigs[0].targets.length, 3, 'ElastiCache 셋');
+  for (const job of [pages, jobOf('redis-targets')]) assert.ok(job.staticConfigs[0].targets.every((t) => t.includes('<')), '주소는 자리 표시자');
+
   const ch = yaml(`${OBS}/exporters/clickhouse-prometheus.yaml`);
   assert.match(String(ch.prometheus?.endpoint), /:9363$/);
   assert.equal(ch.prometheus?.metrics, true);

@@ -38,6 +38,12 @@ route:
         - alertname="OpsApprovalPending"
       receiver: irm-oncall
       group_by: [kind, severity]
+    # 3-2. 온콜 채널 시험(ADR-0677 결정 1): 날마다 한 번 온콜로만 보내고 여기서 멈춘다. 닿았는지는 T-30분 점검이 본다.
+    - matchers:
+        - alertname="OncallChannelTest"
+      receiver: irm-oncall
+      group_by: [alertname]
+      group_wait: 0s
     # 4. 증거 수집기: SEV1, kind cause인 SEV2, 인시던트 선언 셋. 아래 경로로도 이어 간다(continue).
     - matchers:
         - severity="sev1"

@@ -63,6 +63,7 @@ spec:
                 - { name: PEAKET_ENV, value: prod }
                 - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
                 - { name: PEAKET_FREEZE_ROOT, value: /workspace }
+                - { name: PEAKET_PUSHGATEWAY_URL, value: "http://prometheus-pushgateway.observability.svc:9091" }
                 # T4에서 Terraform이 만드는 ops 버킷 이름으로 확인한다.
                 - { name: PEAKET_FREEZE_SCHEDULE_BUCKET, value: peaket-ops }
                 - { name: PEAKET_FREEZE_SCHEDULE_KEY, value: ops-calendar/upcoming-onsales.json }

@@ -1,0 +1,83 @@
+# T-30분 점검이 읽는 기록 규칙(SCR-029, ADR-0677 결정 1). 변경 동결 둘(진행 중 배포·동결 창)은 freeze.yaml에 있다.
+# 정본: docs/features/control-tower.md §2 T-30분 점검, docs/observability.md §8 'T-30분 점검', ADR-0371 결정 2(1 통과·0 실패, 값이 없으면 확인할 수 없음).
+# 원천이 없으면 값을 내지 않는다. 없는 값을 0이나 1로 채우면 원천이 끊긴 것을 통과나 실패로 잘못 본다.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: readiness
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: readiness
+      interval: 30s
+      rules:
+        # MSK 열린 모니터링이 내는 이름을 ops-svc가 읽는 이름으로 옮긴다 [가정, 실제 MSK에서 이름을 대조한다]
+        - record: kafka_server_replicamanager_underminisrpartitioncount
+          expr: max(kafka_server_ReplicaManager_Value{name="UnderMinIsrPartitionCount"})
+        # 본인확인·사람 확인: 부르는 두 서비스가 긁히고, 최근 5분 실패(오류·시간 초과)가 1% 이하다(external_dependency_error_ratio_high와 같은 기준 [가정]).
+        # 그 5분에 부른 적이 없으면 실패도 없는 것으로 본다
+        - record: peaket:readiness:identity_providers
+          expr: |
+            (count(max by (app) (up{app=~"identity-svc|trust-svc"}) == 1) == bool 2)
+            *
+            (
+              (
+                max(
+                  sum by (dependency) (increase(dependency_requests_total{dependency=~"identity-provider|human-check",outcome=~"error|timeout"}[5m]))
+                  /
+                  (sum by (dependency) (increase(dependency_requests_total{dependency=~"identity-provider|human-check"}[5m])) > 0)
+                )
+                or vector(0)
+              ) <= bool 0.01
+            )
+        # 온콜 시험 발송: 아래 OncallChannelTest가 날마다 가는 길(irm-oncall)로 25시간 안에 한 번 넘게 닿았고, 최근 1시간에 실패가 없다 [가정]
+        - record: peaket:readiness:oncall_test
+          expr: |
+            (
+              sum(increase(alertmanager_notifications_total{receiver_name="irm-oncall"}[25h]))
+              - (sum(increase(alertmanager_notifications_failed_total{receiver_name="irm-oncall"}[25h])) or vector(0))
+              > bool 0
+            )
+            * ((sum(increase(alertmanager_notifications_failed_total{receiver_name="irm-oncall"}[1h])) or vector(0)) == bool 0)
+        # 인증서: 만료 시각을 하나라도 읽었고, 만료가 급한 것(certificate_expiry_urgent와 같은 조건)이 없다.
+        - record: peaket:readiness:credentials
+          expr: |
+            (count(certificate_expiry_timestamp_seconds) > bool 0)
+            *
+            (
+              (
+                count(
+                  (certificate_renewal_overdue == 1)
+                  and
+                  ((certificate_expiry_timestamp_seconds - time())
+                    < (certificate_expiry_timestamp_seconds - certificate_renewal_due_timestamp_seconds) / 2)
+                )
+                or vector(0)
+              ) == bool 0
+            )
+    # 인증서 지표 셋을 cert-manager가 내는 값에서 만든다. ops-100.yaml의 인증서 경보 둘도 이 이름을 읽는다
+    - name: certificates
+      # 원천을 긁는 간격과 같다(인증서 경보가 읽는 값을 늦추지 않게)
+      interval: 15s
+      rules:
+        - record: certificate_expiry_timestamp_seconds
+          expr: certmanager_certificate_expiration_timestamp_seconds
+        - record: certificate_renewal_due_timestamp_seconds
+          expr: certmanager_certificate_renewal_timestamp_seconds
+        - record: certificate_renewal_overdue
+          expr: certmanager_certificate_renewal_timestamp_seconds < bool time()
+    - name: oncall-channel-test
+      interval: 30s
+      rules:
+        # 날마다 09:00~09:10(KST) [가정]에 온콜로만 가는 시험 경보다(alertmanager.yaml 경로 3). 심각도가 없어 콘솔 경보 기록과 Slack에는 가지 않는다
+        - alert: OncallChannelTest
+          expr: (hour() == 0) and on() (minute() < 10)
+          labels:
+            severity: none
+            kind: control
+          annotations:
+            summary: '온콜 채널 시험 발송입니다. 대응할 일은 없습니다'
+            runbook_url: 'https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-02.md'
+            dashboard_url: '/d/peaket-observability-pipeline'

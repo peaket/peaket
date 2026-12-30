@@ -27,6 +27,7 @@ export function scheduleOf(body: unknown): SaleSchedule | undefined {
     saleEndsAtMs: b.saleEndsAtMs,
     entryOpensAtMs,
     entryClosedAtMs,
+    ...(b.scale === 'LARGE' || b.scale === 'MEDIUM' || b.scale === 'SMALL' ? { scale: b.scale } : {}),
     ...(typeof limit === 'number' ? { perPersonLimit: limit } : {}),
   };
 }

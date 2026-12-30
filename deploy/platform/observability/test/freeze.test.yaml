@@ -1,0 +1,23 @@
+# T-30분 점검의 동결 창·진행 중 배포(D-T3, C-T25 ①, G-19, ADR-0677 결정 1). 달력과 가드가 Pushgateway에 민 값은 작업이 멈춰도 남는다.
+rule_files:
+  - deploy/platform/observability/rules/freeze.yaml
+evaluation_interval: 1m
+tests:
+  - name: 'G-19 달력이 멈춰도 2시간까지는 걸린 창이 통과이고, 그 뒤에는 실패다'
+    interval: 15s
+    input_series:
+      - { series: 'freeze_window_active{scope="all"}', values: '1x520' }
+      - { series: 'freeze_window_active{scope="hotpath"}', values: '0x520' }
+      - { series: 'freeze_calendar_last_render_timestamp', values: '0x520' }
+    promql_expr_test:
+      - { expr: 'peaket:readiness:freeze_window', eval_time: 120m, exp_samples: [{ labels: 'peaket:readiness:freeze_window', value: 1 }] }
+      - { expr: 'peaket:readiness:freeze_window', eval_time: 121m, exp_samples: [{ labels: 'peaket:readiness:freeze_window', value: 0 }] }
+  - name: 'D-T3 가드가 방금 센 수가 0이면 통과, 1이면 실패, 5분 넘게 세지 못하면 값이 없다'
+    interval: 15s
+    input_series:
+      - { series: 'freeze_rollouts_in_progress', values: '1x19 0x80' }
+      - { series: 'freeze_guard_last_check_timestamp_seconds', values: '0+15x40 600x60' }
+    promql_expr_test:
+      - { expr: 'peaket:readiness:deployments', eval_time: 3m, exp_samples: [{ labels: 'peaket:readiness:deployments', value: 0 }] }
+      - { expr: 'peaket:readiness:deployments', eval_time: 14m, exp_samples: [{ labels: 'peaket:readiness:deployments', value: 1 }] }
+      - { expr: 'peaket:readiness:deployments', eval_time: 20m, exp_samples: [] }

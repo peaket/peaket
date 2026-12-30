@@ -15,10 +15,19 @@ test('SCR-029 서비스마다 운영과 같은 app 이름표로 호스트의 관
 });
 
 test('SCR-029 운영 규칙에서 기록 규칙만 싣고, 관제가 읽는 남은 허용 실패 규칙이 들어 있다', () => {
-  const rules = recordingRules(read('deploy/platform/observability/rules/slo-onsale.yaml')).groups.flatMap((g) => g.rules);
+  const rules = recordingRules([read('deploy/platform/observability/rules/slo-onsale.yaml')]).groups.flatMap((g) => g.rules);
   assert.equal(rules.some((r) => r.alert), false);
   const names = new Set(rules.map((r) => r.record));
   for (const name of ['peaket:slo:onsale_allowed', 'peaket:slo:onsale_used', 'peaket:slo:onsale_burn_short', 'peaket:slo:onsale_burn_long']) assert.ok(names.has(name), name);
+});
+
+test('C-T25 T-30분 점검 규칙을 함께 싣고, 로컬에 없는 온콜과 인증서만 로컬에서 잰 값으로 바꾼다', () => {
+  const { groups } = recordingRules(['readiness.yaml', 'freeze.yaml'].map((name) => read(`deploy/platform/observability/rules/${name}`)));
+  const exprs = Object.fromEntries(groups.flatMap((g) => g.rules).map((r) => [r.record, r.expr]));
+  assert.equal(exprs['peaket:readiness:oncall_test'], 'min(peaket_local_alert_inbox_ready)');
+  assert.equal(exprs['peaket:readiness:credentials'], 'min(peaket_local_signing_keys_ready)');
+  assert.match(exprs['peaket:readiness:identity_providers'], /dependency_requests_total/);
+  for (const name of ['deployments', 'freeze_window']) assert.match(exprs[`peaket:readiness:${name}`], /freeze_/);
 });
 
 test('SCR-029 로컬 Prometheus는 이 PC에만 열고 메모리 상한과 이름 붙은 볼륨을 두며, kind와 같은 고정 이미지를 쓴다', () => {
