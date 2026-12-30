@@ -18,7 +18,7 @@ import type { OrderSummaryVirtualAccount } from './orderSummaryVirtualAccount';
  */
 export interface OrderSummary {
   orderId: string;
-  /** 예매번호. 한국 시각 날짜 8자리 + 5자리 일련번호(화면 예 2026101400123). purchase_order.booking_no(UNIQUE)이고 고객 문의의 orderRef와 같은 값이다(추천 적용 2026-11-26, ADR-0388) */
+  /** 예매번호. 한국 시각 날짜 8자리 + 5자리 일련번호(화면 예 2026101400123). purchase_order.booking_no(UNIQUE)이고 고객 문의의 orderRef와 같은 값이다(추천 적용 2026-11-26, ADR-0388). 번호를 만들기 전의 옛 주문은 주문 ID를 준다 */
   bookingNumber: string;
   eventId: string;
   /** 공연명 */

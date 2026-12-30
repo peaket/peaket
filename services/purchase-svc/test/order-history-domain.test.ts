@@ -3,10 +3,8 @@
 // 계획: docs/review/plans/F-07-2.md. 판정 항목 J-T30 ①②(주문 내역 목록·상세).
 import { describe, expect, test } from 'vitest';
 import {
-  BOOKING_NUMBER_PATTERN,
   HISTORY_LIMIT_DEFAULT,
   HISTORY_LIMIT_MAX,
-  bookingNumberOf,
   decodeOrderHistoryCursor,
   encodeOrderHistoryCursor,
   historyIssueDelayed,
@@ -15,15 +13,16 @@ import {
   orderHistoryPageOf,
   orderHistorySummaryOf,
   tiersOf,
-  type OrderHistoryOrder,
+  type OrderHistoryOrderDetail,
 } from '../src/modules/booking/index.js';
 
 // UUIDv7 시각이 2026-10-14T03:00:00Z(12:00 KST)인 주문 ID
 const ORDER_A = '01a1385a-3b80-7000-8000-000000000001';
 const ORDER_B = '01a13d80-9780-7000-8000-000000000002';
 
-const orderOf = (over: Partial<OrderHistoryOrder> = {}): OrderHistoryOrder => ({
+const orderOf = (over: Partial<OrderHistoryOrderDetail> = {}): OrderHistoryOrderDetail => ({
   orderId: ORDER_A,
+  bookingNo: '2026101400123',
   accountId: 'acc-1',
   eventId: 'evt-1',
   status: 'CONFIRMED',
@@ -35,18 +34,20 @@ const orderOf = (over: Partial<OrderHistoryOrder> = {}): OrderHistoryOrder => ({
     { lineNo: 2, seatId: 'seat-2', tierId: 'R', unitPrice: 66_000, ticketId: 'tkt-2' },
   ],
   cancellations: [],
+  compensation: null,
   ...over,
 });
 
 describe('F-07-2 주문 내역 순수 규칙', () => {
-  test('ORD-HIST ① 표시 번호는 주문 ID에서 결정적으로 만든 13자리이고 주문마다 다르다', () => {
-    const a = bookingNumberOf(ORDER_A);
-    expect(a).toMatch(BOOKING_NUMBER_PATTERN);
-    expect(a).toHaveLength(13);
-    expect(bookingNumberOf(ORDER_A)).toBe(a);
-    expect(bookingNumberOf(ORDER_B)).not.toBe(a);
-    // UUIDv7 앞 48비트의 시각(2026-10-14 KST)이 앞 8자리에 온다 [가정]
-    expect(a.slice(0, 8)).toBe('20261014');
+  test('ORD-HIST ① 예매번호는 주문에 저장한 값이고, 번호가 없는 옛 주문은 주문 ID를 보인다(ADR-0388)', () => {
+    expect(orderHistorySummaryOf(orderOf(), { nowMs: 0 }).bookingNumber).toBe('2026101400123');
+    expect(orderHistorySummaryOf(orderOf({ bookingNo: null }), { nowMs: 0 }).bookingNumber).toBe(ORDER_A);
+  });
+
+  test('R-T46 상세는 배상 건을 싣고, 없으면 null이다', () => {
+    const compensation = { compensationId: 'cmp-1', orderId: ORDER_A, amount: 13_200, status: 'ACCOUNT_PENDING' as const };
+    expect(orderHistoryDetailOf(orderOf({ compensation }), { nowMs: 0 }).compensation).toEqual(compensation);
+    expect(orderHistoryDetailOf(orderOf(), { nowMs: 0 }).compensation).toBeNull();
   });
 
   test('ORD-HIST ① 결제를 접수하지 않아 만료된 EXPIRED만 목록에서 뺀다', () => {

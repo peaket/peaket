@@ -55,12 +55,12 @@ describe('O-T2 ② 실제 PostgreSQL 좌석 이름 스냅샷', () => {
   test('O-T2 ② IssueTickets의 seat_labels를 ticket.seat_label에 저장하고 package·flags가 그 이름을 주며, 없으면 seat_id로 물러난다', async () => {
     const orderA = randomUUID();
     const first = await call<{ tickets: { ticket_id: string; seat_id: string }[] }>((cb) =>
-      client.IssueTickets({ order_id: orderA, event_id: EVENT, payer_account_id: ACCOUNT, seat_ids: [SEAT_A], seat_labels: [LABEL_A], issue_generation: 0 }, cb),
+      client.IssueTickets({ order_id: orderA, event_id: EVENT, payer_account_id: ACCOUNT, seat_ids: [SEAT_A], seat_labels: [LABEL_A], booking_no: '2026101400123', issue_generation: 0 }, cb),
     );
     expect(first.tickets).toHaveLength(1);
     const ticketA = first.tickets[0]!.ticket_id;
-    const rowA = await database.pool.query<{ seat_label: string | null }>('select seat_label from ticket where id = $1', [ticketA]);
-    expect(rowA.rows[0]!.seat_label).toBe(LABEL_A);
+    const rowA = await database.pool.query<{ seat_label: string | null; booking_no: string | null }>('select seat_label, booking_no from ticket where id = $1', [ticketA]);
+    expect(rowA.rows[0]).toEqual({ seat_label: LABEL_A, booking_no: '2026101400123' });
 
     // 이름을 주지 않은 발권(옛 클라이언트·좌석맵 읽기 실패)은 NULL로 두고 읽을 때 seat_id로 물러난다
     const second = await call<{ tickets: { ticket_id: string; seat_id: string }[] }>((cb) =>

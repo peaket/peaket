@@ -107,6 +107,10 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "paper": {
                       "type": "bool",
                       "id": 9
+                    },
+                    "booking_no": {
+                      "type": "string",
+                      "id": 10
                     }
                   }
                 },

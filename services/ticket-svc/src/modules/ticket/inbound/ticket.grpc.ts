@@ -97,6 +97,7 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
           seatIds: textsOf(req.seat_ids),
           ...(Array.isArray(req.seat_labels) && req.seat_labels.length > 0 ? { seatLabels: req.seat_labels.map(text) } : {}),
           ...(Array.isArray(req.gate_zones) && req.gate_zones.length > 0 ? { gateZones: req.gate_zones.map(text) } : {}),
+          ...(text(req.booking_no) === '' ? {} : { bookingNo: text(req.booking_no) }),
           issueGeneration: typeof req.issue_generation === 'number' ? req.issue_generation : 0,
           ...(msOf(req.event_starts_at) === undefined ? {} : { eventStartsAtMs: msOf(req.event_starts_at)! }),
         })

@@ -7,9 +7,6 @@ import type { OrderStatus } from './order.js';
 export const HISTORY_LIMIT_DEFAULT = 20;
 export const HISTORY_LIMIT_MAX = 100;
 
-/** 예매번호 [가정: docs/data.md purchase_order에 칸이 아직 없다]. 날짜 8자리 + 일련번호 5자리 */
-export const BOOKING_NUMBER_PATTERN = /^\d{13}$/;
-
 /**
  * 주문 ID의 정확한 모양(소문자 UUID 8-4-4-4-12). 커서의 주문 ID를 이 모양으로만 받는다(IR-03).
  * 하이픈 36자·대문자·짧은 값을 SQL ::uuid 캐스트까지 보내면 500이 되므로 여기서 400으로 끊는다.
@@ -40,9 +37,20 @@ export interface OrderHistoryCancellationRow {
   readonly refundAccountRequired: boolean;
 }
 
+/** 배상 건의 화면 값(openapi Compensation). 계좌는 끝 4자리만 있다 */
+export interface OrderHistoryCompensation {
+  readonly compensationId: string;
+  readonly orderId: string;
+  readonly amount: number;
+  readonly status: 'ACCOUNT_PENDING' | 'REQUESTED' | 'PAID' | 'FAILED';
+  readonly accountLast4?: string;
+}
+
 /** 저장소가 주는 주문 하나(읽기 전용) */
 export interface OrderHistoryOrder {
   readonly orderId: string;
+  /** 저장한 예매번호(purchase_order.booking_no). 알림·고객 문의와 같은 값이다(ADR-0388). 번호를 만들기 전의 옛 주문은 null */
+  readonly bookingNo: string | null;
   readonly accountId: string;
   readonly eventId: string;
   readonly status: OrderStatus;
@@ -51,6 +59,12 @@ export interface OrderHistoryOrder {
   readonly failureReason: string | null;
   readonly items: readonly OrderHistoryItemRow[];
   readonly cancellations: readonly OrderHistoryCancellationRow[];
+}
+
+/** 상세에만 있는 값을 더한 주문 */
+export interface OrderHistoryOrderDetail extends OrderHistoryOrder {
+  /** 배상 건(회차 취소 확정이 만든다). 없으면 null */
+  readonly compensation: OrderHistoryCompensation | null;
 }
 
 /** 판매 설정에서 오는 표시 값. 없으면 공연명·회차 시작·등급 이름 없이 답한다 */
@@ -90,6 +104,7 @@ export interface OrderHistoryDetail extends OrderHistorySummary {
     status: 'REQUESTED' | 'REFUND_PENDING' | 'REFUNDED' | 'VOIDED';
     refundAccountRequired: boolean;
   }[];
+  compensation: OrderHistoryCompensation | null;
 }
 
 export interface OrderHistoryPage {
@@ -104,27 +119,6 @@ export interface OrderHistorySummaryOptions {
   readonly contextOf?: (eventId: string) => OrderHistoryContext | undefined;
   /** 좌석 ID와 같은 차례의 좌석 이름·등급 이름(상세만) */
   readonly seatLabels?: readonly ({ label?: string; tierName?: string; gateZone?: string } | undefined)[];
-}
-
-const kstDate8 = (ms: number): string => {
-  // KST는 UTC+9 고정이라 Intl 없이 계산한다(환경 시간대에 따라 값이 달라지지 않게)
-  const d = new Date(ms + 9 * 60 * 60_000);
-  const y = d.getUTCFullYear().toString().padStart(4, '0');
-  const m = (d.getUTCMonth() + 1).toString().padStart(2, '0');
-  const day = d.getUTCDate().toString().padStart(2, '0');
-  return `${y}${m}${day}`;
-};
-
-/**
- * 예매번호 표시 값 [가정]. 주문 ID(UUIDv7) 앞 48비트의 시각으로 날짜 8자리를, 뒤 32비트로 5자리를 만든다.
- * 같은 주문에는 늘 같은 값이고, 고객 문의는 이 번호가 아니라 주문 ID로 찾는다(RV-03). 정본이 칸을 정하면 그때 바꾼다.
- */
-export function bookingNumberOf(orderId: string): string {
-  const hex = orderId.replace(/-/g, '').toLowerCase();
-  if (!/^[0-9a-f]{32}$/.test(hex)) return `00000000${String(0).padStart(5, '0')}`;
-  const ms = Number.parseInt(hex.slice(0, 12), 16);
-  const tail = Number.parseInt(hex.slice(-8), 16) % 100_000;
-  return `${kstDate8(ms)}${tail.toString().padStart(5, '0')}`;
 }
 
 /** 키셋 커서: createdAt + 주문 ID. 불투명 글자(base64url)로만 나간다 */
@@ -176,7 +170,8 @@ export function orderHistorySummaryOf(order: OrderHistoryOrder, o: OrderHistoryS
   const tiers = tiersOf(order.items, ctx?.tierNames);
   const summary: OrderHistorySummary = {
     orderId: order.orderId,
-    bookingNumber: bookingNumberOf(order.orderId),
+    // 옛 주문은 번호가 없다. 지어낸 번호는 상담에서 찾을 수 없어 주문 ID를 보인다(문의는 둘 다 받는다)
+    bookingNumber: order.bookingNo ?? order.orderId,
     eventId: order.eventId,
     amount: order.amount,
     status: order.status,
@@ -194,9 +189,9 @@ export function orderHistorySummaryOf(order: OrderHistoryOrder, o: OrderHistoryS
 
 /**
  * 상세(예매 확인서). 좌석 이름·등급 이름은 판에서 오면 붙이고, 없으면 저장 값(좌석 ID·등급 ID)으로 떨어진다.
- * placeName·payment·compensation·seller는 정본에 원천이 없어 이번 범위에서 싣지 않는다(계획 RV-01).
+ * placeName·payment·seller는 정본에 원천이 없어 이번 범위에서 싣지 않는다(계획 RV-01).
  */
-export function orderHistoryDetailOf(order: OrderHistoryOrder, o: OrderHistorySummaryOptions): OrderHistoryDetail {
+export function orderHistoryDetailOf(order: OrderHistoryOrderDetail, o: OrderHistorySummaryOptions): OrderHistoryDetail {
   const ctx = o.contextOf?.(order.eventId);
   const seats = order.items.map((item, i) => {
     const label = o.seatLabels?.[i];
@@ -222,6 +217,7 @@ export function orderHistoryDetailOf(order: OrderHistoryOrder, o: OrderHistorySu
       status: c.status,
       refundAccountRequired: c.refundAccountRequired,
     })),
+    compensation: order.compensation,
   };
 }
 

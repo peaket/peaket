@@ -1,7 +1,7 @@
 // booking 모듈의 포트(바깥 저장소·지표와 닿는 면, BUILD_ORDER PRF-160·PRF-161).
 import type { ChargedClosedCaseTarget, ChargedClosedEventType } from './charged-closed-order-case.js';
 import type { OrderEventMessage, OrderItem, OrderStatus, OrderRow, CreatedExtras, SeatAssignment, TransitionId } from './order.js';
-import type { OrderHistoryOrder } from './order-history.js';
+import type { OrderHistoryOrder, OrderHistoryOrderDetail } from './order-history.js';
 import type { OrderExpiryNotYetReason, OrderExpiryStage, OrderExpiryTransition, OrderExpiryTrigger } from './order-expiry.js';
 import type { OrderPaymentState, PaymentLedgerStatus, PaymentPullFailureCode, PaymentPullIgnoreReason, PaymentPullRunStage } from './payment-pull.js';
 import type {
@@ -505,7 +505,7 @@ export interface OrderHistoryReads {
    */
   list(accountIds: readonly string[], o: { limit: number; before?: { createdAt: Date; orderId: string } }): Promise<readonly OrderHistoryOrder[]>;
   /** 주문 하나. 없거나 orderId가 소문자 UUID가 아니거나 계정 묶음 밖이면 undefined(쓰임새가 404로 가른다) */
-  find(orderId: string, accountIds: readonly string[]): Promise<OrderHistoryOrder | undefined>;
+  find(orderId: string, accountIds: readonly string[]): Promise<OrderHistoryOrderDetail | undefined>;
 }
 
 /** 좌석맵 판에서 온 좌석 이름·등급 이름·입장 게이트 구역(선택 포트). 없거나 읽지 못하면 저장 값으로 떨어진다 */
@@ -1591,6 +1591,8 @@ export interface TicketIssueJob {
   readonly eventId: string;
   /** 결제자 계정(purchase_order.account_id, IssueTickets payer_account_id. 처음에는 결제자가 보유자다) */
   readonly payerAccountId: string;
+  /** 주문의 예매번호(purchase_order.booking_no). 번호가 없는 옛 주문에는 없다 */
+  readonly bookingNo?: string;
   /** 주문 항목의 좌석 ID(줄 번호 차례, 1~10개. IssueTickets seat_ids) */
   readonly seatIds: readonly string[];
   /** 이 발권을 낳은 승인 사건의 순번(ticket_issue_job.issue_generation, IssueTickets issue_generation, BUILD_ORDER HOT-152) */
@@ -1631,6 +1633,8 @@ export interface TicketIssueCommand {
   readonly seatLabels?: readonly (string | undefined)[];
   /** seatIds와 같은 차례의 입장 게이트 구역. 판에 구역이 없는 좌석은 빈 글이다. 통째로 없으면 칸을 비운다 */
   readonly gateZones?: readonly string[];
+  /** 결제자의 월렛에 보일 예매번호. 없으면 칸을 비운다 */
+  readonly bookingNo?: string;
   /** 공연 시작(epoch ms, 판매 설정). 읽지 못하면 칸을 비운다(ticket-svc가 core에서 채운다) */
   readonly eventStartsAtMs?: number;
   /** 이 호출의 데드라인(ms, 1 이상 정수). 실행기가 TICKET_ISSUE_CALL_DEADLINE_MS(2초 [가정])로 준다 */

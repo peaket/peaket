@@ -37,7 +37,7 @@ const OTHER_EVENT = '0193f2c0-0000-7000-8000-00000000e002';
 
 /** 정본 offline-gate §2 '무엇을 싣나'의 계약 칸 가운데 ticket 데이터로 채우는 것(이 밖의 칸은 없어야 한다) */
 // F-05-2: 진행 중 양도 요청 칸 pendingTransfer(openapi Ticket.pendingTransfer, 결제자 표의 OFFERED 요청만 객체, 그 밖은 null. 계획 docs/review/plans/F-05-2.md 감독 결정 3-(가))
-const ALLOWED_KEYS = ['ticketId', 'eventId', 'status', 'transferLocked', 'gateZone', 'eventStartsAt', 'cancelDeadline', 'receivedFromNickname', 'pendingTransfer'];
+const ALLOWED_KEYS = ['ticketId', 'eventId', 'status', 'transferLocked', 'gateZone', 'eventStartsAt', 'cancelDeadline', 'receivedFromNickname', 'pendingTransfer', 'seatLabel', 'bookingNumber'];
 
 class FakeAdmin implements AdminAuthzPort {
   async getAdminAuthz(): Promise<{ valid: boolean; role: string }> {
@@ -126,13 +126,15 @@ async function harness(o: { store?: MemoryTicketStore } = {}) {
   };
 
   /** 한 주문을 발권하고 시계를 1초 민다(다음 발권은 더 늦은 발권 시각) */
-  const issue = async (account: string, o2: { seats?: number; eventId?: string; startsAtMs?: number | null } = {}): Promise<IssueTicketsResult> => {
+  const issue = async (account: string, o2: { seats?: number; eventId?: string; startsAtMs?: number | null; seatLabel?: string; bookingNo?: string } = {}): Promise<IssueTicketsResult> => {
     const seatIds = Array.from({ length: o2.seats ?? 1 }, () => randomUUID());
     const r = await tickets.issue({
       orderId: randomUUID(),
       eventId: o2.eventId ?? EVENT,
       payerAccountId: account,
       seatIds,
+      ...(o2.seatLabel === undefined ? {} : { seatLabels: seatIds.map(() => o2.seatLabel!) }),
+      ...(o2.bookingNo === undefined ? {} : { bookingNo: o2.bookingNo }),
       issueGeneration: 0,
       ...(o2.startsAtMs === null ? {} : { eventStartsAtMs: o2.startsAtMs ?? STARTS }),
     });
@@ -405,6 +407,25 @@ describe('월렛 목록 GET /v1/tickets [O-T51]', () => {
     }
   });
 
+  test('O-T51 ⑤ 발권 때 받은 좌석 이름과 예매번호를 싣는다. 예매번호는 결제자가 보유한 표에만 있고 받은 표는 null이다(POL-017)', async () => {
+    const h = await harness();
+    const [ticket] = (await h.issue(A, { seatLabel: 'R구역 12열 7번', bookingNo: '2026101400123' })).tickets;
+    expect((await h.get('')).body.items![0]).toMatchObject({ seatLabel: 'R구역 12열 7번', bookingNumber: '2026101400123' });
+
+    const offerId = randomUUID();
+    await h.transfers.createOffer({ offerId, ticketId: ticket!.ticketId, fromAccountId: A, toAccountId: B, status: 'OFFERED', expiresAtMs: NOW + 2 * DAY, createdAtMs: NOW }, h.clock.now());
+    await h.transfers.accept({ offerId, accountId: B, nowMs: h.clock.now() });
+    const received = await h.get('', { account: B });
+    expect(received.body.items![0]).toMatchObject({ seatLabel: 'R구역 12열 7번', bookingNumber: null });
+    expect(received.raw).not.toContain('2026101400123');
+  });
+
+  test('O-T51 ⑤ 모양이 틀린 예매번호는 버리고 발권한다', async () => {
+    const h = await harness();
+    await h.issue(A, { bookingNo: '예매-1' });
+    expect((await h.get('')).body.items![0]).not.toHaveProperty('bookingNumber');
+  });
+
   test('O-T51 ⑤ 받은 표는 receivedFromNickname 칸이 없고 부정 예매 양도 잠금이 걸린 표는 transferLocked가 true다', async () => {
     const h = await harness();
     const given = await h.issue(A);
@@ -419,7 +440,7 @@ describe('월렛 목록 GET /v1/tickets [O-T51]', () => {
     const received = bPage.body.items ?? [];
     expect(received.map((i) => i.ticketId)).toEqual([given.tickets[0]!.ticketId]);
     // 받은 표: 칸 집합이 정확히 이것이다(receivedFromNickname·transferLockExpiresAt 칸 없음, TR-05)
-    expect(Object.keys(received[0]!).sort()).toEqual(['cancelDeadline', 'eventId', 'eventStartsAt', 'pendingTransfer', 'status', 'ticketId', 'transferLocked']);
+    expect(Object.keys(received[0]!).sort()).toEqual(['bookingNumber', 'cancelDeadline', 'eventId', 'eventStartsAt', 'pendingTransfer', 'status', 'ticketId', 'transferLocked']);
     // B 목록 원문에 결제자 A의 계정 ID가 없다
     expect(bPage.raw.includes(A), 'B 목록에 결제자 계정 ID가 있다').toBe(false);
     expect('receivedFromNickname' in received[0]!, '받은 표에 receivedFromNickname 칸이 있다(받은 표의 닉네임은 ticket 데이터에 없다)').toBe(false);

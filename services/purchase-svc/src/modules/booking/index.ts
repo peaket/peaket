@@ -11,9 +11,7 @@ export { LayoutOrderSeatLabels, type OrderSeatMapSource } from './adapters/layou
 export { GetOrder, type GetOrderCommand, type GetOrderDeps, type GetOrderResult } from './application/get-order.js';
 export { ListOrders, type ListOrdersCommand, type ListOrdersDeps, type ListOrdersResult } from './application/list-orders.js';
 export {
-  BOOKING_NUMBER_PATTERN,
   ORDER_ID_PATTERN,
-  bookingNumberOf,
   decodeOrderHistoryCursor,
   encodeOrderHistoryCursor,
   HISTORY_ISSUE_DELAYED_MS,
@@ -26,10 +24,12 @@ export {
   orderHistorySummaryOf,
   tiersOf,
   type OrderHistoryCancellationRow,
+  type OrderHistoryCompensation,
   type OrderHistoryContext,
   type OrderHistoryDetail,
   type OrderHistoryItemRow,
   type OrderHistoryOrder,
+  type OrderHistoryOrderDetail,
   type OrderHistoryPage,
   type OrderHistorySummary,
   type OrderHistorySummaryOptions,

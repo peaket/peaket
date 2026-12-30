@@ -27,6 +27,8 @@ export interface IssueTicketsInput {
   readonly seatLabels?: readonly string[];
   /** seatIds와 같은 차례의 입장 게이트 구역. 구역이 없는 좌석은 빈 글이다 */
   readonly gateZones?: readonly string[];
+  /** 주문의 예매번호 13자리. 모양이 틀리면 버린다(번호 때문에 발권을 막지 않는다) */
+  readonly bookingNo?: string;
   readonly issueGeneration: number;
   /** 회차 시작 시각(epoch ms). 없으면 취소는 입장 전으로 본다. */
   readonly eventStartsAtMs?: number;
@@ -39,6 +41,8 @@ interface TicketRecordBase {
   readonly seatId: string;
   /** 사람이 읽는 좌석 이름(발권 때 스냅샷). 없으면 읽는 쪽이 seatId를 쓴다 */
   readonly seatLabel?: string;
+  /** 주문의 예매번호(발권 때 스냅샷). 옛 표에는 없다 */
+  readonly bookingNo?: string;
   /** 좌석 배치의 게이트 구역. 지금은 발권 때 빈 값으로 두고, 좌석 배치 연결이 붙으면 채운다. */
   readonly gateZone: string;
   readonly status: TicketStatus;
@@ -453,6 +457,9 @@ export interface WalletTicket {
   readonly status: TicketStatus;
   readonly qrPayload: string;
   readonly issuedAtMs: number;
+  /** 사람이 읽는 좌석 이름. 이름 없이 발권한 옛 표에는 없다 */
+  readonly seatLabel?: string;
+  readonly bookingNo?: string;
   /** 좌석 배치의 게이트 구역. 빈 값이면 아직 모른다 */
   readonly gateZone: string;
   /** 발권 때 받은 회차 시작(epoch ms). 없으면 모른다 */
@@ -476,6 +483,9 @@ export interface WalletListItem {
   readonly eventId: string;
   readonly status: TicketStatus;
   readonly transferLocked: boolean;
+  readonly seatLabel?: string;
+  /** 결제자가 보유한 표에만 싣는다. 받은 표는 null이다(POL-017) */
+  readonly bookingNumber?: string | null;
   readonly gateZone?: string;
   readonly eventStartsAt?: string;
   /** 취소 기한 = 회차 시작(POL-032) */
@@ -493,6 +503,8 @@ export function walletListItemOf(t: WalletTicket, receivedFromNickname?: string 
     eventId: t.eventId,
     status: t.status,
     transferLocked: t.transferLocked,
+    ...(t.seatLabel === undefined ? {} : { seatLabel: t.seatLabel }),
+    ...(t.heldByPayer ? (t.bookingNo === undefined ? {} : { bookingNumber: t.bookingNo }) : { bookingNumber: null }),
     ...(t.gateZone.trim() === '' ? {} : { gateZone: t.gateZone }),
     ...(startsAt === undefined ? {} : { eventStartsAt: startsAt, cancelDeadline: startsAt }),
     ...(t.heldByPayer ? { receivedFromNickname: null } : receivedFromNickname === undefined ? {} : { receivedFromNickname }),
@@ -600,6 +612,9 @@ function gateZonesBySeat(seatIds: readonly string[], zones: readonly string[]): 
 }
 
 /** 발권 입력을 검사하고 정규화한다. 좌석은 중복을 없애고 정렬해 멱등 지문을 안정적으로 만든다. */
+/** 예매번호 모양(한국 날짜 8자리 + 일련번호 5자리, ADR-0388) */
+const BOOKING_NO = /^\d{13}$/;
+
 export function normalizeIssueInput(i: IssueTicketsInput): IssueTicketsInput & { readonly seatIds: readonly string[]; readonly seatLabels?: readonly string[]; readonly gateZones?: readonly string[] } {
   const orderId = requireUuid('orderId', i.orderId);
   const eventId = requireUuid('eventId', i.eventId);
@@ -620,6 +635,7 @@ export function normalizeIssueInput(i: IssueTicketsInput): IssueTicketsInput & {
     seatIds,
     ...(labelBySeat ? { seatLabels: seatIds.map((id) => labelBySeat.get(id)!) } : {}),
     ...(zoneBySeat ? { gateZones: seatIds.map((id) => zoneBySeat.get(id)!) } : {}),
+    ...(i.bookingNo !== undefined && BOOKING_NO.test(i.bookingNo) ? { bookingNo: i.bookingNo } : {}),
     issueGeneration: i.issueGeneration,
     ...(i.eventStartsAtMs === undefined ? {} : { eventStartsAtMs: i.eventStartsAtMs }),
   };
@@ -737,6 +753,8 @@ export function walletTicketOf(t: AccountTicketRecord & { readonly pendingOffer?
     status: t.status,
     qrPayload: t.qrPayload,
     issuedAtMs: t.issuedAtMs,
+    ...(t.seatLabel === undefined ? {} : { seatLabel: t.seatLabel }),
+    ...(t.bookingNo === undefined ? {} : { bookingNo: t.bookingNo }),
     gateZone: t.gateZone,
     ...(t.eventStartsAtMs === undefined ? {} : { eventStartsAtMs: t.eventStartsAtMs }),
     transferLocked: t.fraudLockCaseId !== undefined,

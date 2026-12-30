@@ -6,7 +6,7 @@ import { Writable } from 'node:stream';
 import { createService, fakeClock } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import type { MergedAccounts, OrderHistoryOrder, OrderHistoryReads, OrderSeatLabels } from '../src/modules/booking/index.js';
+import type { MergedAccounts, OrderHistoryOrderDetail, OrderHistoryReads, OrderSeatLabels } from '../src/modules/booking/index.js';
 import { MemoryPurchaseSessions } from '../src/modules/inventory/index.js';
 import { AcceptFakes } from './accept-cases.js';
 import { ACCOUNT, CONSENT_VERSION, EVENT, JOURNEY, LOGIN, NOW, OrderFakes, PID, PSID } from './order-cases.js';
@@ -24,15 +24,15 @@ const ORDER_D = '0192f0aa-4444-7000-8000-000000000004';
 
 /** 가짜 읽기: 계정 묶음·커서·limit만 보고, 어댑터처럼 정렬은 이미 된 것으로 준다(도메인은 자르기·커서만 한다) */
 class FakeHistory implements OrderHistoryReads {
-  rows: OrderHistoryOrder[] = [];
+  rows: OrderHistoryOrderDetail[] = [];
   last?: { accountIds: readonly string[]; limit: number; before?: { createdAt: Date; orderId: string } };
-  async list(accountIds: readonly string[], o: { limit: number; before?: { createdAt: Date; orderId: string } }): Promise<readonly OrderHistoryOrder[]> {
+  async list(accountIds: readonly string[], o: { limit: number; before?: { createdAt: Date; orderId: string } }): Promise<readonly OrderHistoryOrderDetail[]> {
     this.last = { accountIds, ...o };
     const mine = this.rows.filter((r) => accountIds.includes(r.accountId)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.orderId < b.orderId ? 1 : -1));
     const start = o.before ? mine.findIndex((r) => r.createdAt.getTime() < o.before!.createdAt.getTime() || (r.createdAt.getTime() === o.before!.createdAt.getTime() && r.orderId < o.before!.orderId)) : 0;
     return mine.slice(Math.max(0, start), Math.max(0, start) + o.limit);
   }
-  async find(orderId: string, accountIds: readonly string[]): Promise<OrderHistoryOrder | undefined> {
+  async find(orderId: string, accountIds: readonly string[]): Promise<OrderHistoryOrderDetail | undefined> {
     return this.rows.find((r) => r.orderId === orderId && accountIds.includes(r.accountId));
   }
 }
@@ -45,8 +45,9 @@ class FakeMergedAccounts implements MergedAccounts {
   }
 }
 
-const orderOf = (over: Partial<OrderHistoryOrder> = {}): OrderHistoryOrder => ({
+const orderOf = (over: Partial<OrderHistoryOrderDetail> = {}): OrderHistoryOrderDetail => ({
   orderId: ORDER_A,
+  bookingNo: '2026101400123',
   accountId: ACCOUNT,
   eventId: EVENT,
   status: 'CONFIRMED',
@@ -60,6 +61,7 @@ const orderOf = (over: Partial<OrderHistoryOrder> = {}): OrderHistoryOrder => ({
   cancellations: [
     { cancellationId: 'can-1', ticketId: 'tkt-1', requestedAt: new Date('2026-10-15T00:00:00.000Z'), deductionAmount: 6_600, refundAmount: 59_400, refundDueAt: null, status: 'REQUESTED', refundAccountRequired: false },
   ],
+  compensation: null,
   ...over,
 });
 
@@ -162,7 +164,7 @@ describe('F-07-2 주문 내역 받는 층', () => {
       status: 'AWAITING_DEPOSIT',
       tiers: [{ tierName: 'R석', quantity: 2 }],
     });
-    expect(String(body.items[0]!.bookingNumber)).toMatch(/^\d{13}$/);
+    expect(body.items[0]!.bookingNumber).toBe('2026101400123');
     // 어댑터에는 limit+1을 요청해 다음 페이지가 있는지 싸게 본다(돌려주는 항목은 limit개까지다)
     expect(reads.last).toMatchObject({ accountIds: [ACCOUNT], limit: 21 });
   });

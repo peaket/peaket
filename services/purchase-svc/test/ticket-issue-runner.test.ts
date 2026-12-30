@@ -379,11 +379,11 @@ describe('runJob: 맞는 답이면 성공 반영(설계 4)', () => {
     notCalled('jobs.retry', 'jobs.stop', 'jobs.release', 'log.stopped', 'log.staleAnswer', 'log.runError');
   });
 
-  test('좌석맵 판의 좌석 이름과 게이트 구역을 좌석 차례대로 발권에 싣는다. 구역이 없는 좌석은 빈 글이다 (ADR0524)', async () => {
-    const job = issueJob();
+  test('좌석맵 판의 좌석 이름과 게이트 구역을 좌석 차례대로, 주문의 예매번호와 함께 발권에 싣는다. 구역이 없는 좌석은 빈 글이다 (ADR0524)', async () => {
+    const job = issueJob({ bookingNo: '2026101400123' });
     const seatInfo = { of: async (_: string, ids: readonly string[]) => ids.map((id) => (id === job.seatIds[0] ? { label: `이름 ${id}`, gateZone: '동문' } : {})) };
     expect(await runner({ seatInfo }).runJob(job)).toEqual({ kind: 'ISSUED' });
-    expect(fx.issueCommands).toMatchObject([{ seatIds: job.seatIds, seatLabels: [`이름 ${job.seatIds[0]}`, undefined], gateZones: ['동문', ''] }]);
+    expect(fx.issueCommands).toMatchObject([{ seatIds: job.seatIds, seatLabels: [`이름 ${job.seatIds[0]}`, undefined], gateZones: ['동문', ''], bookingNo: '2026101400123' }]);
   });
 
   test('좌석맵 판을 읽지 못하면 구역 없는 티켓을 만들지 않고 UNAVAILABLE로 다시 한다 (ADR0524)', async () => {

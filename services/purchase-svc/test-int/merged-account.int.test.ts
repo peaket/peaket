@@ -253,6 +253,23 @@ describe('계정 묶음과 주문 내역(IR-02)', () => {
     expect((await history.find(aOrder, bundle))?.orderId).toBe(aOrder);
   });
 
+  test('R-T46 ADR-0388 저장한 예매번호와 배상 건을 읽는다. 합치기 전 계정의 배상도 보이고, 묶음 밖 계정의 것은 싣지 않는다', async () => {
+    await merged.record({ mergeId: MERGE_ID, primaryAccountId: PRIMARY, mergedAccountId: ABSORBED, confirmedAt: CONFIRMED_AT });
+    const orderId = await insertOrder({ accountId: ABSORBED, createdAt: new Date(BASE) });
+    const plain = await insertOrder({ accountId: PRIMARY, createdAt: new Date(BASE + 1) });
+    await database.db.execute(sql`update purchase_order set booking_no = '2026101400123' where id = ${orderId}::uuid`);
+    const [compensationId, requestId] = [uuidv7(systemClock), uuidv7(systemClock)];
+    await database.db.execute(sql`
+      insert into event_cancellation_request (id, event_id, kind, status, fault, created_at, updated_at)
+      values (${requestId}::uuid, ${uuidv7(systemClock)}::uuid, 'CANCEL', 'COMPLETED', 'ORGANIZER', now(), now())`);
+    await database.db.execute(sql`
+      insert into compensation (id, event_cancellation_request_id, order_id, event_id, account_id, base_amount, amount, status, created_at, updated_at)
+      values (${compensationId}::uuid, ${requestId}::uuid, ${orderId}::uuid, ${EVENT}::uuid, ${ABSORBED}::uuid, 132000, 13200, 'ACCOUNT_PENDING', now(), now())`);
+    const bundle = await merged.accountIdsOf(PRIMARY);
+    expect(await history.find(orderId, bundle)).toMatchObject({ bookingNo: '2026101400123', compensation: { compensationId, orderId, amount: 13_200, status: 'ACCOUNT_PENDING' } });
+    expect(await history.find(plain, bundle)).toMatchObject({ bookingNo: null, compensation: null });
+  });
+
   test('AM-T8 묶인 계정의 주문이 섞여도 키셋 커서·최신순이 맞고 겹치지 않는다', async () => {
     await merged.record({ mergeId: MERGE_ID, primaryAccountId: PRIMARY, mergedAccountId: ABSORBED, confirmedAt: CONFIRMED_AT });
     const a = await insertOrder({ accountId: ABSORBED, createdAt: new Date(BASE + 60_000) });

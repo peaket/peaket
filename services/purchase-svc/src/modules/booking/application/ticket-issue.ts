@@ -409,6 +409,7 @@ export class TicketIssueRunner {
         payerAccountId: job.payerAccountId,
         seatIds: job.seatIds,
         ...(seats !== undefined ? { seatLabels: seats.map((s) => s.label), gateZones: seats.map((s) => s.gateZone ?? '') } : {}),
+        ...(job.bookingNo !== undefined ? { bookingNo: job.bookingNo } : {}),
         ...(eventStartsAtMs !== undefined ? { eventStartsAtMs } : {}),
         deadlineMs: this.deps.callDeadlineMs ?? TICKET_ISSUE_CALL_DEADLINE_MS,
         // 0은 세대를 적지 않은 옛 행이다(칸을 비운다)

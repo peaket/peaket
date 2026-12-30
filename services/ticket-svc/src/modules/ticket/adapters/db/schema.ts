@@ -49,6 +49,8 @@ export const ticket = pgTable(
     seatId: uuid('seat_id').notNull(),
     /** 발권 때 좌석맵 판에서 읽은 사람이 읽는 이름. 없으면 읽을 때 seat_id로 물러난다(F-05-12 O-T2 ②) */
     seatLabel: text('seat_label'),
+    /** 주문의 예매번호(purchase_order.booking_no, 발권 때 복사). 옛 표와 종이 표는 빈다(0047) */
+    bookingNo: text('booking_no'),
     /** 좌석 배치의 게이트 구역. 지금은 발권 때 빈 값으로 두고, 좌석 배치 연결이 붙으면 채운다. */
     gateZone: text('gate_zone').notNull().default(''),
     status: text('status').notNull(),

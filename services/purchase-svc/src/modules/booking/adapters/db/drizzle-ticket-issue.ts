@@ -138,12 +138,14 @@ type JobRow = {
   lease_until: Date | string | null;
   last_error: string | null;
   account_id: string | null;
+  booking_no: string | null;
   seat_ids: string[] | null;
 };
 
 /** RETURNING·SELECT의 큐 행 칸 + 결제자(주문 행) + 좌석(주문 항목, 줄 번호 차례). 별칭 j는 ticket_issue_job이다 */
 const JOB_COLUMNS_J = sql.raw(`j.order_id, j.event_id, j.issue_generation, j.attempts, j.next_attempt_at, j.issue_due_at, j.created_at, j.lease_until, j.last_error,
   (select o.account_id from purchase_order o where o.id = j.order_id) as account_id,
+  (select o.booking_no from purchase_order o where o.id = j.order_id) as booking_no,
   (select array_agg(i.seat_id::text order by i.line_no) from order_item i where i.order_id = j.order_id) as seat_ids`);
 
 const msOf = (v: Date | string): number => new Date(v).getTime();
@@ -154,6 +156,7 @@ function viewOf(r: JobRow): TicketIssueJobView {
     orderId: r.order_id,
     eventId: r.event_id,
     payerAccountId: r.account_id ?? '',
+    ...(r.booking_no ? { bookingNo: r.booking_no } : {}),
     seatIds: r.seat_ids ?? [],
     issueGeneration: Number(r.issue_generation),
     attempts: Number(r.attempts),

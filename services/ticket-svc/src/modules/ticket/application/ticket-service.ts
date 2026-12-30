@@ -102,6 +102,7 @@ export class TicketService {
         eventId: n.eventId,
         seatId,
         ...(n.seatLabels?.[index] !== undefined ? { seatLabel: n.seatLabels[index] } : {}),
+        ...(n.bookingNo !== undefined ? { bookingNo: n.bookingNo } : {}),
         gateZone: n.gateZones?.[index] ?? '',
         status: 'ISSUED',
         issueGeneration: n.issueGeneration,
