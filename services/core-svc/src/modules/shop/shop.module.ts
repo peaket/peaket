@@ -24,6 +24,10 @@ import { MerchReturns } from './application/merch-returns.js';
 import { DrizzleMerchReturnStore } from './adapters/db/drizzle-merch-returns.js';
 import { MemoryMerchReturnStore } from './adapters/memory-merch-returns.js';
 import { MERCH_RETURN_STORE, type MerchReturnStore } from './domain/merch-return.js';
+import { MERCH_ORDER_NEWS_STORE, type MerchOrderNewsStore } from './domain/merch-order-news.js';
+import { DrizzleMerchOrderNews } from './adapters/db/drizzle-merch-order-news.js';
+import { MemoryMerchOrderNews } from './adapters/memory-merch-order-news.js';
+import { MerchOrderNotices } from './application/merch-order-notices.js';
 import { TicketAddons } from './application/ticket-addons.js';
 import { type ShopLogger, ShopSignals, silentShopLogger } from './application/shop-signals.js';
 import { type PayoutRegistrationPort, ProductionImages } from '../catalog/index.js';
@@ -249,6 +253,11 @@ function useCaseProviders(o: ShopModuleOptions): Provider[] {
       inject: [MERCH_RETURN_STORE, CLOCK, SHOP_LOGGER],
     },
     {
+      provide: MerchOrderNotices,
+      useFactory: (store: MerchOrderNewsStore, clock: Clock, logger: ShopLogger) => new MerchOrderNotices({ store, clock, logger }),
+      inject: [MERCH_ORDER_NEWS_STORE, CLOCK, SHOP_LOGGER],
+    },
+    {
       provide: MerchRefundRetry,
       useFactory: (store: ShopOrderStore, payments: MerchPayments, clock: Clock, logger: ShopLogger) => new MerchRefundRetry({ store, payments, clock, signals, logger }),
       inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, CLOCK, SHOP_LOGGER],
@@ -276,6 +285,7 @@ function databaseProviders(o: DatabaseShopWiring): Provider[] {
     { provide: MERCH_ORDER_STORE, useFactory: (app: Database) => new DrizzleMerchOrderStore(app), inject: [DATABASE] },
     { provide: SHOP_ORDER_STORE, useFactory: (app: Database, clock: Clock) => new DrizzleShopOrderStore(app, clock), inject: [DATABASE, CLOCK] },
     { provide: MERCH_RETURN_STORE, useFactory: (app: Database, clock: Clock) => new DrizzleMerchReturnStore(app, clock), inject: [DATABASE, CLOCK] },
+    { provide: MERCH_ORDER_NEWS_STORE, useFactory: (app: Database) => new DrizzleMerchOrderNews(app), inject: [DATABASE] },
     { provide: PRODUCT_TYPE_DIRECTORY, useFactory: (app: Database) => new DrizzleProductTypeDirectory(app), inject: [DATABASE] },
     { provide: SELLER_READINESS, useFactory: (db: Database) => new DrizzleSellerReadiness(db, o.payoutRegistration), inject: [DATABASE] },
     { provide: MERCH_STOCK, useValue: o.stock },
@@ -305,6 +315,7 @@ function memoryProviders(w: MemoryShopWiring): Provider[] {
     { provide: MERCH_ORDER_STORE, useValue: w.merch ?? new MemoryMerchOrderStore() },
     { provide: SHOP_ORDER_STORE, useValue: orders },
     { provide: MERCH_RETURN_STORE, useValue: orders instanceof MemoryShopOrderStore ? new MemoryMerchReturnStore(orders) : undefined },
+    { provide: MERCH_ORDER_NEWS_STORE, useValue: orders instanceof MemoryShopOrderStore ? new MemoryMerchOrderNews(orders) : undefined },
     { provide: PRODUCT_TYPE_DIRECTORY, useValue: w.types ?? new MemoryProductTypeDirectory() },
     { provide: SELLER_READINESS, useValue: w.sellers ?? new MemorySellerReadiness() },
     { provide: MERCH_STOCK, useValue: w.stock ?? new MemoryMerchStock() },

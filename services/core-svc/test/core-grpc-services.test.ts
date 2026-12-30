@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import type { ServiceDefinition } from '@grpc/grpc-js';
 import { describe, expect, test } from 'vitest';
 import { corePackage } from '../src/modules/catalog/index.js';
-import { mergeNoticeServiceDefinition, notificationTemplateServiceDefinition, turnAlertServiceDefinition } from '../src/modules/notify/index.js';
+import { mergeNoticeServiceDefinition, notificationTemplateServiceDefinition, turnAlertServiceDefinition, withdrawalNoticeServiceDefinition } from '../src/modules/notify/index.js';
 import { appealRecordService, reclaimAppealService, retentionHoldServiceDefinition, supportCaseServiceDefinition, supportViewServices } from '../src/modules/support/index.js';
 
 /** 기준 트리에는 아직 없는 이음매(계획 §12.5). 시험마다 불러 없으면 그 시험이 그 까닭으로 실패한다 */
@@ -22,6 +22,7 @@ const loadAuthority = () => import('../src/modules/authority-data/index.js');
 const AUTHORITY_DATA = 'peaket.core.v1.AuthorityDataService';
 
 const MERGE_NOTICE = 'peaket.core.v1.MergeNoticeService';
+const WITHDRAWAL_NOTICE = 'peaket.core.v1.WithdrawalNoticeService';
 
 /** gRPC 서비스 정의의 전체 이름: 메서드 경로 '/peaket.core.v1.X/Method'의 앞부분. 메서드마다 같아야 한다 */
 function serviceNameOf(def: ServiceDefinition): string {
@@ -40,6 +41,7 @@ const businessDefinitions = async (): Promise<ServiceDefinition[]> => [
   notificationTemplateServiceDefinition(),
   mergeNoticeServiceDefinition(),
   turnAlertServiceDefinition(),
+  withdrawalNoticeServiceDefinition(),
   retentionHoldServiceDefinition(),
   (await loadAuthority()).coreAuthorityPackage().AuthorityDataService.service,
   ...supportViewServices({ views: {} as never, restrictions: {} as never }).map((s) => s.definition),
@@ -86,7 +88,7 @@ describe('N-T23 ⑧ core 업무 gRPC 서버의 병합 통지(ADR-0421 결정 4)'
     expect(m.CORE_BUSINESS_GRPC_SERVICES).toContain('peaket.core.v1.AccountMergeCheckService');
     expect(new Set(m.CORE_BUSINESS_GRPC_SERVICES).size).toBe(m.CORE_BUSINESS_GRPC_SERVICES.length);
     // 내부 토큰을 서버 가로채기가 먼저 보는 목록: 병합 통지가 더해지고 이미 있던 둘은 그대로 남는다. 모두 업무 포트에 있는 서비스다
-    expect(m.CORE_INTERNAL_TOKEN_GRPC_SERVICES).toEqual(expect.arrayContaining([MERGE_NOTICE, 'peaket.core.v1.SupportCaseService', 'peaket.core.v1.NotificationTemplateService']));
+    expect(m.CORE_INTERNAL_TOKEN_GRPC_SERVICES).toEqual(expect.arrayContaining([MERGE_NOTICE, WITHDRAWAL_NOTICE, 'peaket.core.v1.SupportCaseService', 'peaket.core.v1.NotificationTemplateService']));
     for (const name of m.CORE_INTERNAL_TOKEN_GRPC_SERVICES) expect(m.CORE_BUSINESS_GRPC_SERVICES).toContain(name);
 
     // 목록은 main이 업무 포트에 싣는 실제 정의의 이름과 같다(이름을 틀리게 적으면 무대에서 시작 실패로 처음 알게 된다)

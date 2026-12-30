@@ -394,6 +394,8 @@ export class Reviews {
       await this.#placeImages();
       const updated = (await this.d.store.findReview(reviewId))!;
       await this.d.notifier.moderationApplied(updated, input.action, input.reason);
+      // 결과가 바뀐 신고만 신고한 사람에게 알린다
+      for (const report of reports) if (report.outcome !== effect.outcome) await this.d.notifier.reportResolved({ ...report, resolvedAtMs: now }, effect.outcome);
       return { applied: true };
     });
   }

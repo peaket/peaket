@@ -206,7 +206,7 @@ describe('F-06-8 trade.orders Avro 읽기(N-T25 ③~⑦)', () => {
     const refundWindowClosesAt = '2026-12-08T10:00:00.000Z';
     await deliver(orderMessage(t, 'EVENT_CANCELLATION_CONFIRMED', { fanNoticeReason: '주최 측 사정으로 회차가 취소되었습니다' }));
     await deliver(orderMessage(t, 'EVENT_POSTPONED', { fanNoticeReason: '공연장 사정으로 일정이 바뀌었습니다', postponedTo, refundWindowClosesAt }));
-    await deliver(orderMessage(t, 'REFUNDED', { refundAmount: 308_000 }));
+    await deliver(orderMessage(t, 'REFUND_COMPLETED', { refundAmount: 308_000, refundReason: 'USER' }));
     await deliver(orderMessage(t, 'REFUND_FAILED', { fanNoticeReason: 'PG_ERROR' }));
     // 알림 대상이 아닌 주문 사건: 풀리되 인테이크를 부르지 않는다. CONFIRMED는 F-06-8 그룹(BookingConfirmedHandler)만 맡는다
     await deliver(orderMessage(t, 'CONFIRMED'));
@@ -223,8 +223,8 @@ describe('F-06-8 trade.orders Avro 읽기(N-T25 ③~⑦)', () => {
     expect(calls[2]).toMatchObject({ refundAmount: 308_000 });
     expect(calls[3]).toMatchObject({ fanNoticeReason: 'PG_ERROR' });
     expect(confirmed).not.toHaveBeenCalled();
-    // 진짜 인테이크가 네 종류의 이메일과 회차 취소 알림톡(ADR-0661) 작업만 만들었다(예매 확정 작업은 없다)
-    expect([...t.store.jobs.values()].map((j) => `${j.kind}:${j.channel}`).sort()).toEqual([...NOTICE_TYPES.map((k) => `${k}:EMAIL`), 'EVENT_CANCELLATION_CONFIRMED:ALIMTALK'].sort());
+    // 진짜 인테이크가 네 종류의 이메일, 회차 취소 알림톡(ADR-0661), 이 계정의 브라우저로 갈 환급 웹 푸시만 만들었다(예매 확정 작업은 없다)
+    expect([...t.store.jobs.values()].map((j) => `${j.kind}:${j.channel}`).sort()).toEqual([...NOTICE_TYPES.map((k) => `${k}:EMAIL`), 'EVENT_CANCELLATION_CONFIRMED:ALIMTALK', 'REFUNDED:WEB_PUSH', 'REFUND_FAILED:WEB_PUSH'].sort());
   });
 
   test('N-T25 ⑤ 머리 바이트가 0이 아니거나 모르는 스키마 ID인 trade.orders 값은 던져 보류로 가고 인테이크를 부르지 않는다', async () => {

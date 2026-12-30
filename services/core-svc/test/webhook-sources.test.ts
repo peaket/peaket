@@ -131,7 +131,7 @@ describe('N-T41 파트너 웹훅 사건을 만드는 쪽', () => {
     await run({ ...event, type: 'STATEMENT_NOTIFIED', revision: 1 });
     await run({ ...event, type: 'PAYOUT_HELD', amount: 1_000 });
     expect(f.sent().map((x) => x.type)).toEqual(['statement.notified', 'payout.completed', 'payout.failed']);
-    expect(noticed).toEqual(['STATEMENT_NOTIFIED', 'PAYOUT_COMPLETED', 'STATEMENT_NOTIFIED']);
+    expect(noticed).toEqual(['STATEMENT_NOTIFIED', 'PAYOUT_COMPLETED', 'PAYOUT_FAILED', 'STATEMENT_NOTIFIED']);
     await expect(run({ ...event, type: 'PAYOUT_FAILED' })).rejects.toThrow('지급 실패');
   });
 

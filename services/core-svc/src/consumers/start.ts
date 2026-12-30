@@ -10,7 +10,7 @@ import { runKeyedConsumer } from '@peaket/platform/stream-worker';
 import type { BroadcastEvents, NotificationIntake, NotifyEventHandler, NotifyKafkaEvent } from '../modules/notify/index.js';
 import { BookingConfirmedHandler } from './booking-confirmed.js';
 import { orderEventReaderFromEnv, type OrderEventReader } from './order-event-reader.js';
-import { CATALOG_ACCOUNTS_MERGED_TOPIC, CORE_ALL_TOPICS, CORE_GROUP, CORE_NOTIFY_GROUP, CORE_NOTIFY_TOPICS, CORE_TOPICS, pidFreeHeldEventStore } from './index.js';
+import { CATALOG_ACCOUNTS_MERGED_TOPIC, CORE_ALL_TOPICS, CORE_GROUP, CORE_INTAKE_TOPICS, CORE_NOTIFY_GROUP, CORE_NOTIFY_TOPICS, CORE_TOPICS, pidFreeHeldEventStore } from './index.js';
 import { type ReviewRecheckLoopOptions, startReviewRecheckLoop } from './review-recheck.js';
 
 export interface CoreConsumersOptions {
@@ -53,6 +53,8 @@ export interface CoreConsumers {
 const CORE_CONSUMER_MAX_KEYS = 2;
 const CORE_CONSUMER_PARTITIONS = 1;
 
+const INTAKE_TOPICS: ReadonlySet<string> = new Set(CORE_INTAKE_TOPICS);
+
 type RoutedEvent =
   | { kind: 'core'; event: unknown }
   | { kind: 'merged'; catalog: unknown; notify: NotifyKafkaEvent }
@@ -73,7 +75,7 @@ class CoreEventRouter implements KeyedHandler<RoutedEvent> {
       const [catalog, notify] = await Promise.all([this.core.decode(m), this.notify.decode(m)]);
       return { kind: 'merged', catalog, notify };
     }
-    if (m.topic === 'identity.login-methods-changed' || m.topic === 'identity.new-device-logins' || m.topic === 'identity.ad-consents-changed' || m.topic === 'identity.verifications-expiring' || m.topic === 'trade.orders') {
+    if (INTAKE_TOPICS.has(m.topic)) {
       return { kind: 'notify', event: await this.notify.decode(m) };
     }
     return { kind: 'core', event: await this.core.decode(m) };

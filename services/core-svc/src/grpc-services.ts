@@ -12,6 +12,8 @@ export const CORE_BUSINESS_GRPC_SERVICES: readonly string[] = Object.freeze([
   'peaket.core.v1.SupportCaseService',
   'peaket.core.v1.NotificationTemplateService',
   'peaket.core.v1.MergeNoticeService',
+  // 탈퇴 완료 통지(ADR-0681). identity-svc만 부른다
+  'peaket.core.v1.WithdrawalNoticeService',
   // 차례 임박 웹 푸시(ADR-0533). queue-svc만 부른다
   'peaket.core.v1.TurnAlertService',
   // 수사기관 자료 원천(F-03-8, ADR-0430). 처리기가 부르는 쪽을 PERMISSION_DENIED로 보므로 아래 토큰 가로채기 목록에는 없다
@@ -37,6 +39,7 @@ export const CORE_INTERNAL_TOKEN_GRPC_SERVICES: readonly string[] = Object.freez
   'peaket.core.v1.SupportCaseService',
   'peaket.core.v1.NotificationTemplateService',
   'peaket.core.v1.MergeNoticeService',
+  'peaket.core.v1.WithdrawalNoticeService',
   'peaket.core.v1.TurnAlertService',
   'peaket.core.v1.RetentionHoldService',
 ]);

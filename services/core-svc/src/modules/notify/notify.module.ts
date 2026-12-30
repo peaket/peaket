@@ -27,6 +27,7 @@ import { FanNotifyController } from './inbound/fan-notify.controller.js';
 import { FanNotificationInboxController } from './inbound/fan-notification-inbox.controller.js';
 import { InternalNotifyIdentityController } from './inbound/internal-notify-identity.controller.js';
 import { InternalNotifyTicketController } from './inbound/internal-notify-ticket.controller.js';
+import { InternalNotifyVerificationAppealController } from './inbound/internal-notify-verification-appeal.controller.js';
 import { InternalNotifyTransferController } from './inbound/internal-notify-transfer.controller.js';
 import { MemoryFanNotifyStore } from './adapters/memory-fan-notify-store.js';
 import { DrizzleFanNotifyStore } from './adapters/db/drizzle-fan-notify-store.js';
@@ -39,7 +40,9 @@ import { MemoryNotificationEventDirectory } from './adapters/memory-event-direct
 import { DrizzleNotificationEventDirectory } from './adapters/db/drizzle-event-directory.js';
 import { FakeMailTransport, FakePushTransport, FakeSmsTransport, unavailableMail, unavailablePush, unavailableSms } from './adapters/fake-transports.js';
 import { pushTransportFromEnv } from './adapters/file-push-transport.js';
-import { MemoryAbsorbedNoticeInbox } from './application/absorbed-notices.js';
+import { DrizzleDirectAddresses } from './adapters/db/drizzle-direct-addresses.js';
+import { GrpcOrderTransfers } from './adapters/grpc-order-transfers.js';
+import { MemoryDirectAddresses } from './adapters/memory-direct-addresses.js';
 import { HttpsPushTransport } from './adapters/https-push-transport.js';
 import { GrpcAdConsentDirectory, GrpcRecipientDirectory, unavailableRecipients } from './adapters/grpc-recipient-directory.js';
 import { assertTestAllowlistForRealProviders, fraudSmsFromEnv, mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publicApiOriginFromEnv, publicOriginFromEnv, smsProviderConfigFromEnv, smsTransportFromEnv, subscriptionSmsFromEnv, solapiTemplateRejectCodesFromEnv, solapiTemplateTransportFromEnv, topicKeyFromEnv, vapidFromEnv } from './adapters/config.js';
@@ -81,7 +84,7 @@ import { PartnerNotificationController } from './inbound/partner-notification.co
 import type { PartnerInboxSignals, PartnerInboxStore } from './domain/partner-inbox.js';
 import { GrpcWalletReminderSource, emptyWalletReminderSource } from './adapters/grpc-wallet-reminder-source.js';
 import type { SolapiTemplateTransport } from './domain/template-submission.js';
-import type { AbsorbedNoticeInbox, BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotifyCsCaseSink, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, AdConsentDirectory, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
+import type { BookingNoticeReader, DirectAddresses, FanNotifyStore, MailTransport, NoticeCatalogView, NotifyCsCaseSink, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, OrderTransferReader, PushLookup, PushTransport, AdConsentDirectory, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
 import type { WalletReminderSource } from './domain/wallet-reminder.js';
 import type { NotificationInboxReader, NotificationInboxStore, NotificationInboxWriter, NotificationIntakeWriter } from './domain/notification-inbox-ports.js';
 import { MemoryCatalogRepository } from '../catalog/index.js';
@@ -116,7 +119,9 @@ export interface FanNotifyWiring {
   push?: PushTransport;
   sms?: SmsTransport;
   recipients?: RecipientDirectory;
-  absorbedNotices?: AbsorbedNoticeInbox;
+  directAddresses?: DirectAddresses;
+  /** 회차 취소·연기를 양도받은 사람에게도 알리려고 읽는 ticket-svc 조회 */
+  orderTransfers?: OrderTransferReader;
   lookup?: PushLookup;
   optOutKey?: string;
   vapid?: VapidConfig;
@@ -225,7 +230,7 @@ function databaseFanStores(o: Pick<FanNotifyOptions, 'appDatabase' | 'senderData
 const internalGrpcAuth = (env: NotifyEnv): { internalToken?: string } => (env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {});
 
 /** 다른 서비스에서 읽고 반영하는 길: 월렛 안내 후보(ticket), 수신자와 광고 동의(identity) */
-function fanNotifyPeers(o: Pick<FanNotifyOptions, 'storage' | 'wiring' | 'env'>): { walletReminderSource: WalletReminderSource; recipients: RecipientDirectory; adConsents: AdConsentDirectory } {
+function fanNotifyPeers(o: Pick<FanNotifyOptions, 'storage' | 'wiring' | 'env'>): { walletReminderSource: WalletReminderSource; orderTransfers: OrderTransferReader | undefined; recipients: RecipientDirectory; adConsents: AdConsentDirectory } {
   const { env } = o;
   const auth = internalGrpcAuth(env);
   return {
@@ -233,6 +238,8 @@ function fanNotifyPeers(o: Pick<FanNotifyOptions, 'storage' | 'wiring' | 'env'>)
     walletReminderSource:
       o.wiring?.walletReminderSource ??
       (o.storage === 'database' && env.PEAKET_TICKET_GRPC_URL ? new GrpcWalletReminderSource(env.PEAKET_TICKET_GRPC_URL, 'service', auth) : emptyWalletReminderSource),
+    // 회차 취소·연기의 양도 상황(ADR-0680). 주소가 없으면 결제자에게만 알린다
+    orderTransfers: o.wiring?.orderTransfers ?? (o.storage === 'database' && env.PEAKET_TICKET_GRPC_URL ? new GrpcOrderTransfers(env.PEAKET_TICKET_GRPC_URL, 'service', auth) : undefined),
     recipients: o.wiring?.recipients ?? (env.PEAKET_IDENTITY_GRPC_URL ? new GrpcRecipientDirectory(env.PEAKET_IDENTITY_GRPC_URL, 'service', auth) : unavailableRecipients),
     // 광고 수신 거부는 identity의 동의를 지운다(AdConsentService). 주소가 없으면 거부를 처리했다고 답하지 않는다(notify §7.4)
     adConsents: o.wiring?.adConsents ?? (env.PEAKET_IDENTITY_GRPC_URL ? new GrpcAdConsentDirectory(env.PEAKET_IDENTITY_GRPC_URL, 'service', auth) : unavailableAdConsents),
@@ -282,9 +289,9 @@ export function fanNotifyProviders(o: FanNotifyOptions): { providers: Provider[]
     o.storage === 'memory' ? memoryFanStores(o) : databaseFanStores(o);
   const broadcastSignals = o.wiring?.notifySignals ? { signals: o.wiring.notifySignals } : {};
   const { mail, push, sms } = fanNotifyTransports(o);
-  const absorbedNotices = o.wiring?.absorbedNotices ?? new MemoryAbsorbedNoticeInbox();
-  const { walletReminderSource, recipients, adConsents } = fanNotifyPeers(o);
+  const { walletReminderSource, orderTransfers, recipients, adConsents } = fanNotifyPeers(o);
   const optOutKey = o.wiring?.optOutKey ?? optOutKeyFromEnv(env);
+  const directAddresses = o.wiring?.directAddresses ?? (o.storage === 'memory' ? new MemoryDirectAddresses() : new DrizzleDirectAddresses(o.senderDatabase!, optOutKey));
   const vapid = o.wiring?.vapid ?? vapidFromEnv(env);
   const lookup = o.wiring?.lookup ?? dnsLookup;
   const providerEventsMetrics = new ProviderEventsMetrics();
@@ -360,7 +367,8 @@ export function fanNotifyProviders(o: FanNotifyOptions): { providers: Provider[]
           jobWriter: w,
           clock: c,
           optOutKey: k,
-          absorbedNotices,
+          directAddresses,
+          ...(orderTransfers ? { orderTransfers } : {}),
           ...(o.wiring?.bookingNotice ? { noticeReader: o.wiring.bookingNotice } : {}),
           ...(o.wiring?.bookingCatalog ? { catalog: o.wiring.bookingCatalog } : {}),
           ...(o.wiring?.heldEvents ? { heldEvents: o.wiring.heldEvents } : {}),
@@ -438,7 +446,7 @@ export function fanNotifyProviders(o: FanNotifyOptions): { providers: Provider[]
           recipients: r,
           clock: c,
           optOutKey: k,
-          absorbedNotices,
+          directAddresses,
           // 웹 푸시 주 채널 알림의 문자 대체를 같은 입구가 만든다(notify §8, F-06-1 계획 §12.5)
           smsFallback: intake,
           // F-06-1-D4 예약 안내의 알림함 행을 첫 발송 시도에 만든다(core_notify 연결)
@@ -519,7 +527,7 @@ function databaseStorageProviders(o: DatabaseNotifyOptions): Provider[] {
     { provide: PARTNER_INBOX_STORE, useFactory: (db: Database) => new DrizzlePartnerInboxStore(db), inject: [NOTIFY_PARTNER_DATABASE] },
     {
       provide: PartnerInboxSources,
-      useFactory: (clock: Clock) => new PartnerInboxSources({ subjects: new DrizzlePartnerInboxSubjects(o.database), writer: new DrizzlePartnerInboxWriter(o.notifyDatabase, o.partnerInboxSignals), clock }),
+      useFactory: (clock: Clock) => new PartnerInboxSources({ subjects: new DrizzlePartnerInboxSubjects(o.database), writer: new DrizzlePartnerInboxWriter(o.notifyDatabase, o.partnerInboxSignals), mails: new DrizzlePartnerNoticeStore(o.notifyDatabase, o.partnerInboxSignals), clock }),
       inject: [CLOCK],
     },
     {
@@ -553,7 +561,7 @@ function memoryStorageProviders(o: MemoryNotifyOptions, partnerStore: PartnerNot
     { provide: PARTNER_INBOX_STORE, useValue: partnerInbox },
     {
       provide: PartnerInboxSources,
-      useFactory: (clock: Clock) => new PartnerInboxSources({ subjects, writer: { insert: async (entry) => partnerInbox.insert(entry) }, clock }),
+      useFactory: (clock: Clock) => new PartnerInboxSources({ subjects, writer: { insert: async (entry) => partnerInbox.insert(entry) }, mails: partnerStore, clock }),
       inject: [CLOCK],
     },
     { provide: WebhookSources, useFactory: (dispatcher: WebhookDispatcher, clock: Clock) => new WebhookSources({ dispatcher, owners: subjects, clock }), inject: [WebhookDispatcher, CLOCK] },
@@ -610,7 +618,7 @@ export class NotifyModule {
       { provide: SettlementNoticeHandler, useFactory: (sources: PartnerInboxSources, webhooks: WebhookSources) => new SettlementNoticeHandler(sources, webhooks), inject: [PartnerInboxSources, WebhookSources] },
       ...fan.providers,
     ];
-    const controllers = [PartnerWebhookController, PartnerNotificationController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, FanNotificationInboxController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, InternalNotifyPartnerController, InternalNotifyEventCancellationController, InternalNotifyUrgentNoticeController, ProviderEventsController, NotifyWebhookController, InternalNotifyResendController, InternalNotifyDeliveriesController];
+    const controllers = [PartnerWebhookController, PartnerNotificationController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, FanNotificationInboxController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, InternalNotifyVerificationAppealController, InternalNotifyPartnerController, InternalNotifyEventCancellationController, InternalNotifyUrgentNoticeController, ProviderEventsController, NotifyWebhookController, InternalNotifyResendController, InternalNotifyDeliveriesController];
     const storageProviders = o.storage === 'database' ? databaseStorageProviders(o) : memoryStorageProviders(o, fan.partnerStore);
     return { module: NotifyModule, controllers, providers: [...providers, ...storageProviders] };
   }

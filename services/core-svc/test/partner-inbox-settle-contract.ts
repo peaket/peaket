@@ -89,10 +89,10 @@ export const settleCases: readonly SettleCase[] = [
     },
   },
   {
-    name: 'PS-03 ② 나머지 종류와 모르는 종류는 알림 없이 지나가고 보류하지 않으며, 뒤의 통지는 그대로 생긴다',
+    name: 'PS-03 ② 나머지 종류(까닭이 없는 보류 포함)와 모르는 종류는 알림 없이 지나가고 보류하지 않으며, 뒤의 통지는 그대로 생긴다',
     async run(d) {
       const r = await d.round();
-      const types = ['STATEMENT_DISPUTED', 'STATEMENT_CONFIRMED', 'STATEMENT_CARRIED_OVER', 'PAYOUT_SCHEDULED', 'PAYOUT_FAILED', 'PAYOUT_HELD', 'RECEIVABLE_OPENED', 'RECEIVABLE_CLOSED', 'STATEMENT_REOPENED_LATER'];
+      const types = ['STATEMENT_DISPUTED', 'STATEMENT_CONFIRMED', 'STATEMENT_CARRIED_OVER', 'PAYOUT_SCHEDULED', 'PAYOUT_HELD', 'RECEIVABLE_OPENED', 'RECEIVABLE_CLOSED', 'STATEMENT_REOPENED_LATER'];
       for (const type of types) await d.lane().take(payoutCompleted(r, d.now(), { type }));
       expect(d.lane().held).toEqual([]);
       expect(await d.inbox(r.sellerId)).toEqual([]);

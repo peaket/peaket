@@ -1,12 +1,25 @@
-// F-06-3-notice 파트너 알림(지급 연기·긴급 공지)의 순수 규칙과 저장 포트.
+// F-06-3-notice 파트너 알림 메일(지급 연기·지급 문제·정산 계좌 변경·반품 요청·긴급 공지)의 순수 규칙과 저장 포트.
 // 정본: docs/features/notify.md §4.16·§14 N-T38, docs/data.md partner_notification,
 // docs/design/d5-screen-blueprint.md §6.10 '지급 연기 알림', ADR-0468, ADR-0518.
-import type { PartnerInboxEntry } from './partner-inbox.js';
+import { kstText } from './notice-text.js';
+import type { PartnerInboxEntry, PayoutHoldReason } from './partner-inbox.js';
 import { type UrgentNoticeMailVars, urgentNoticeMessage } from './partner-urgent-notice.js';
 
-export type PartnerNoticeKind = 'PAYOUT_POSTPONED' | 'URGENT_NOTICE';
+export type PartnerNoticeKind = 'PAYOUT_POSTPONED' | 'URGENT_NOTICE' | 'PAYOUT_ACCOUNT_CHANGED' | 'PAYOUT_FAILED' | 'PAYOUT_HELD' | 'MERCH_RETURN_REQUESTED';
 export interface PayoutPostponedMailVars {
   readonly payoutDate: string;
+}
+export interface PayoutAccountChangedMailVars {
+  readonly changedAt: string;
+  readonly holdUntil: string;
+}
+/** what은 어느 정산서인지 한 줄이다(공연 이름과 회차, 또는 상품 정산의 한 주) */
+export interface PayoutTroubleMailVars {
+  readonly what: string;
+  readonly reason?: PayoutHoldReason;
+}
+export interface MerchReturnMailVars {
+  readonly orderNumber: string;
 }
 export type PartnerNoticeStatus = 'PENDING' | 'RETRYING' | 'SENT' | 'DEAD' | 'EXPIRED';
 
@@ -15,7 +28,7 @@ export interface PartnerNoticeInput {
   readonly dedupKey: string;
   readonly kind: PartnerNoticeKind;
   /** 메일의 글을 만드는 값. 종류와의 짝은 넣는 쪽이 지킨다 */
-  readonly vars: PayoutPostponedMailVars | UrgentNoticeMailVars;
+  readonly vars: PayoutPostponedMailVars | UrgentNoticeMailVars | PayoutAccountChangedMailVars | PayoutTroubleMailVars | MerchReturnMailVars;
   readonly promoterId: string;
   /** 쓸모 기한. 지급 연기는 미룬 지급일의 KST 자정 끝, 긴급 공지는 보낸 지 24시간 [가정] */
   readonly expiresAt: Date;
@@ -105,12 +118,50 @@ export function partnerPostponedMessage(vars: PayoutPostponedMailVars): { subjec
   };
 }
 
+const SEE_CONSOLE = '자세한 내용은 파트너 콘솔에서 확인해 주세요. 궁금한 점은 파트너 지원으로 문의해 주세요.';
+
+function payoutAccountChangedMessage(v: PayoutAccountChangedMailVars): { subject: string; body: string } {
+  return {
+    subject: '[PEAKET] 정산 계좌가 바뀌었습니다',
+    body: `${kstText(v.changedAt)}에 정산금을 받는 계좌가 바뀌었습니다. 안전을 위해 ${kstText(v.holdUntil)}까지는 새 계좌로 지급하지 않습니다.\n\n직접 바꾸지 않으셨다면 다른 사람이 파트너 계정을 쓰고 있을 수 있습니다. 바로 비밀번호를 바꾸고 파트너 지원으로 알려 주세요. 보류가 끝나기 전에 알려 주시면 지급을 막을 수 있습니다.`,
+  };
+}
+
+/** 파트너가 해야 할 일. 우리가 처리하는 까닭이면 기다리면 된다고 말한다 */
+const HOLD_GUIDE: Readonly<Record<PayoutHoldReason, string>> = {
+  KYC: '결제사의 판매자 확인이 끝나지 않아 지급하지 못했습니다. 결제사가 요청한 서류나 정보를 내 주시면 확인이 끝난 뒤 지급합니다.',
+  ACCOUNT_MISMATCH: '결제사에 등록된 정산 계좌의 예금주가 판매자 정보와 달라 지급을 멈췄습니다. 정산 계좌를 확인해 주세요.',
+  BALANCE: '지급 준비가 끝나지 않아 지급이 늦어지고 있습니다. 따로 하실 일은 없습니다.',
+  SALE_SUSPENDED: '판매가 중지된 공연이라 확인이 끝날 때까지 지급을 멈췄습니다.',
+  RECALCULATION: '환불이나 정정이 생겨 정산서를 다시 계산하고 있습니다. 새 정산서가 나오면 알려 드립니다.',
+};
+
+function payoutTroubleMessage(v: PayoutTroubleMailVars): { subject: string; body: string } {
+  return v.reason
+    ? { subject: '[PEAKET] 정산금 지급을 보류했습니다', body: `${v.what}\n\n${HOLD_GUIDE[v.reason]}\n\n${SEE_CONSOLE}` }
+    : { subject: '[PEAKET] 정산금을 보내지 못했습니다', body: `${v.what}\n\n은행이나 결제사가 지급을 받아들이지 않았습니다. 운영팀이 까닭을 확인하고 다시 보냅니다. 정산 계좌가 바르게 등록되어 있는지 확인해 주세요.\n\n${SEE_CONSOLE}` };
+}
+
+function merchReturnMessage(v: MerchReturnMailVars): { subject: string; body: string } {
+  return {
+    subject: '[PEAKET] 반품 요청이 들어왔습니다',
+    body: `상품 주문 ${v.orderNumber}에 반품 요청이 들어왔습니다. 돌아온 상품을 받으면 파트너 콘솔의 상품 주문에서 도착을 확인해 주세요. 7일 안에 확인하지 않으면 고객센터가 이어서 처리합니다.\n\n${SEE_CONSOLE}`,
+  };
+}
+
 export function partnerNoticeMessage({ kind, vars }: Pick<PartnerNoticeInput, 'kind' | 'vars'>): { subject: string; body: string } {
   switch (kind) {
     case 'PAYOUT_POSTPONED':
       return partnerPostponedMessage(vars as PayoutPostponedMailVars);
     case 'URGENT_NOTICE':
       return urgentNoticeMessage(vars as UrgentNoticeMailVars);
+    case 'PAYOUT_ACCOUNT_CHANGED':
+      return payoutAccountChangedMessage(vars as PayoutAccountChangedMailVars);
+    case 'PAYOUT_FAILED':
+    case 'PAYOUT_HELD':
+      return payoutTroubleMessage(vars as PayoutTroubleMailVars);
+    case 'MERCH_RETURN_REQUESTED':
+      return merchReturnMessage(vars as MerchReturnMailVars);
     default:
       // 이 판보다 새 코드가 넣은 종류다. 엉뚱한 글을 보내지 않고 새 판의 워커에 맡긴다
       throw new Error('모르는 파트너 알림 종류다');

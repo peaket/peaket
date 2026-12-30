@@ -251,7 +251,7 @@ export class FanProfileUnavailable extends Error {
 
 export const FAN_PROFILE = Symbol('FAN_PROFILE');
 
-/** 신고·조치 알림. 운영 어댑터는 로그 한 줄을 남긴다(notify 모듈 연결은 뒤 단계) */
+/** 신고·조치 알림. 신고 결과는 신고한 사람에게, 조치는 글쓴이에게 간다 */
 export interface ReviewNotifier {
   reportReceived(r: ReportRecord): Promise<void>;
   reportResolved(r: ReportRecord, outcome: ReportRecord['outcome']): Promise<void>;

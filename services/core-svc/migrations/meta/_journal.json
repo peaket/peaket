@@ -976,6 +976,27 @@
       "breakpoints": true
     },
     {
+      "idx": 167,
+      "version": "7",
+      "when": 1796000000167,
+      "tag": "0167_notification_direct_address",
+      "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1796000000168,
+      "tag": "0168_partner_notice_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1796000000169,
+      "tag": "0169_notice_news_idx",
+      "breakpoints": true
+    },
+    {
       "idx": 171,
       "version": "7",
       "when": 1796000000171,

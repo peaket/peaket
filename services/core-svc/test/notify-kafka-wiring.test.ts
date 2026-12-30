@@ -62,7 +62,7 @@ const orderEvent = (type: string) => ({
   occurredAt: '2026-11-28T00:00:00.000Z',
   eventKey: '01900000-0000-7000-8000-0000000000f1',
   ...(type === 'REFUND_FAILED' ? { fanNoticeReason: 'failed' } : {}),
-  ...(type === 'REFUNDED' ? { refundAmount: 110_000 } : {}),
+  ...(type === 'REFUND_COMPLETED' ? { refundAmount: 110_000, refundReason: 'USER' } : {}),
   ...(type === 'EVENT_POSTPONED' ? { fanNoticeReason: '연기', postponedTo: '2026-12-01T10:00:00.000Z', refundWindowClosesAt: '2026-12-08T10:00:00.000Z' } : {}),
 });
 
@@ -74,8 +74,8 @@ const importHandler = async (): Promise<{ handler: Handler; intake: FakeIntake }
 };
 
 describe('N-T19 Kafka trade.orders 처리기', () => {
-  test('N-T19 ⑩ orderId를 업무 키로 쓰고 알림 네 종류만 인테이크로 넘기며 나머지는 no-op이다', async () => {
-    expect([...CORE_ALL_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements', 'trade.tickets', 'identity.login-methods-changed', 'identity.new-device-logins', 'identity.ad-consents-changed', 'identity.verifications-expiring', 'trade.orders']);
+  test('N-T19 ⑩ orderId를 업무 키로 쓰고 팬에게 알릴 사건만 인테이크로 넘기며 나머지는 no-op이다', async () => {
+    expect([...CORE_ALL_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements', 'trade.tickets', 'identity.login-methods-changed', 'identity.new-device-logins', 'identity.ad-consents-changed', 'identity.verifications-expiring', 'control.sessions-terminated', 'trade.orders']);
     expect(existsSync(handlerPath)).toBe(true);
     if (!existsSync(handlerPath)) return;
 
@@ -91,7 +91,7 @@ describe('N-T19 Kafka trade.orders 처리기', () => {
       return { order, event };
     };
 
-    for (const type of ['EVENT_CANCELLATION_CONFIRMED', 'EVENT_POSTPONED', 'REFUNDED', 'REFUND_FAILED']) {
+    for (const type of ['EVENT_CANCELLATION_CONFIRMED', 'EVENT_POSTPONED', 'REFUND_COMPLETED', 'REFUND_FAILED']) {
       const { order, event } = decodedOrder(type);
       expect(handler.keyOf(event)).toBe(order.orderId);
       await handler.handle(event);
@@ -107,7 +107,7 @@ describe('N-T19 Kafka trade.orders 처리기', () => {
 
     // 알림 대상이 아닌 주문 사건도 decode를 지나 인테이크를 부르지 않는다
     const before = intake.trade.length;
-    for (const type of ['CONFIRMED', 'APPROVED']) {
+    for (const type of ['CONFIRMED', 'APPROVED', 'PARTIALLY_REFUNDED', 'REFUNDED', 'FAILED']) {
       const { event } = decodedOrder(type);
       await handler.handle(event);
     }

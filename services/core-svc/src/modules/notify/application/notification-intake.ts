@@ -22,11 +22,15 @@ import {
   type TicketKeyNoticeKind,
   type Vars,
 } from '../domain/fan-notify.js';
-import type { AbsorbedNoticeInbox, BookingNoticeReader, BookingNoticeView, FanNotifyStore, NoticeCatalogView, NotifyHeldEvents, NotifySignals } from '../domain/fan-notify-ports.js';
+import { type EventChangeFacts, isEventChange, planOrderNotices, type PlannedNotice, TRADE_NOTICE_TYPES, type TradeNoticeEvent } from '../domain/order-notices.js';
+import type { BookingNoticeReader, BookingNoticeView, DirectAddresses, FanNotifyStore, NoticeCatalogView, NotifyHeldEvents, NotifySignals, OrderTransferReader } from '../domain/fan-notify-ports.js';
+import type { MerchOrderNews, ReportDecision, VerificationAppealResult } from '../domain/result-notices.js';
 import type { NotificationJob } from '../domain/fan-notify-records.js';
 import { notificationInboxRecordForJob } from '../domain/notification-inbox.js';
 import type { NotificationIntakeWriter } from '../domain/notification-inbox-ports.js';
 import { BOOKING_CONFIRMED_TEMPLATE_VERSION } from '../templates/booking-confirmed/index.js';
+
+export type { TradeNoticeEvent } from '../domain/order-notices.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -41,23 +45,13 @@ export interface NotificationIntakeDeps {
   readonly noticeReader?: BookingNoticeReader;
   /** F-06-8 예매 확정 알림의 catalog(공연명·장소·시각·등급 이름) */
   readonly catalog?: NoticeCatalogView;
+  /** 회차 취소·연기를 양도받은 사람에게도 알리려고 읽는 양도 상황(ADR-0680). 없으면 결제자에게만 알린다 */
+  readonly orderTransfers?: OrderTransferReader;
   /** F-06-8 반복 실패 사건 보류 표 */
   readonly heldEvents?: NotifyHeldEvents;
   readonly signals?: NotifySignals;
-  /** 흡수 계정 주소의 프로세스 메모리 inbox(디스크·DB 없음, F-06-1 POL-034) */
-  readonly absorbedNotices?: AbsorbedNoticeInbox;
-}
-
-export interface TradeNoticeEvent {
-  type: 'EVENT_CANCELLATION_CONFIRMED' | 'EVENT_POSTPONED' | 'REFUNDED' | 'REFUND_FAILED';
-  orderId: string;
-  eventId: string;
-  accountId: string;
-  occurredAtMs?: number;
-  fanNoticeReason?: string;
-  refundAmount?: number;
-  postponedTo?: string;
-  refundWindowClosesAt?: string;
+  /** 병합으로 사라졌거나 탈퇴한 계정에 한 번 보낼 주소(ADR-0681). 없으면 그 알림을 받지 않는다 */
+  readonly directAddresses?: DirectAddresses;
 }
 
 export interface NewDeviceLoginInput {
@@ -253,24 +247,47 @@ export class NotificationIntake {
     return out;
   }
 
+  /**
+   * 주문·결제·환급·배상과 회차 취소·연기 알림(notify §4.19·§4.20). 회차 취소·연기는 공연 이름과 양도 상황을 읽어 싣고,
+   * 읽지 못하면 던진다(사건을 다시 받으면 처음부터 다시 적는다. 같은 알림은 중복 키가 하나로 만든다)
+   */
   async tradeEvent(e: TradeNoticeEvent): Promise<'created' | 'duplicate'> {
     if (!isUuid(e.orderId) || !isUuid(e.eventId) || !isUuid(e.accountId)) throw new FanNotifyProblem('INVALID', 'ID 모양이 올바르지 않습니다');
-    if (!['EVENT_CANCELLATION_CONFIRMED', 'EVENT_POSTPONED', 'REFUNDED', 'REFUND_FAILED'].includes(e.type)) throw new FanNotifyProblem('INVALID', '알 수 없는 알림 종류입니다');
-    const base = { kind: e.type, targetId: e.orderId, accountId: e.accountId };
-    const key = `${e.type}:${e.orderId}:${e.accountId}`;
-    const email = await this.enqueue({ ...base, channel: 'EMAIL', vars: this.tradeVars(e), dedupKey: `${key}:EMAIL` });
-    if (e.type === 'EVENT_CANCELLATION_CONFIRMED') await this.#cancellationAlimtalk(e.eventId, { ...base, channel: 'ALIMTALK', dedupKey: `${key}:ALIMTALK` });
-    return email;
+    if (!TRADE_NOTICE_TYPES.includes(e.type)) throw new FanNotifyProblem('INVALID', '알 수 없는 알림 종류입니다');
+    const facts = isEventChange(e.type) ? await this.#eventChangeFacts(e) : {};
+    const planned = planOrderNotices(e, facts, this.d.clock.now());
+    const requests: EnqueueRequest[] = [];
+    for (const notice of planned) requests.push(...(await this.#requestsOf(e.orderId, notice)));
+    if (e.type === 'EVENT_CANCELLATION_CONFIRMED' && facts.show) requests.push(cancellationAlimtalk(e, facts.show));
+    const [first] = await this.enqueueMany(requests);
+    return first ?? 'duplicate';
   }
 
-  /**
-   * 회차 취소 확정의 알림톡 작업(notify §4.19, ADR-0661). 이메일을 적은 뒤에 부른다.
-   * 공연 정보를 읽다 실패하면 던진다. 사건을 다시 받으면 이메일은 중복 키로 걸러지고 알림톡만 더해진다
-   */
-  async #cancellationAlimtalk(eventId: string, request: Omit<EnqueueRequest, 'vars'>): Promise<void> {
-    const event = await this.d.catalog?.getBookingNotice(eventId, []);
-    if (!event) return;
-    await this.enqueue({ ...request, vars: { productionName: event.productionName, eventStartsAt: event.eventStartsAt } });
+  async #eventChangeFacts(e: TradeNoticeEvent): Promise<EventChangeFacts> {
+    const change = e.type === 'EVENT_POSTPONED' ? 'POSTPONED' : 'CANCELLED';
+    const seatIds = (e.tickets ?? []).map((t) => t.seatId);
+    const [show, transfers] = await Promise.all([
+      this.d.catalog?.getBookingNotice(e.eventId, []),
+      seatIds.length > 0 ? this.d.orderTransfers?.read({ orderId: e.orderId, seatIds, change }) : undefined,
+    ]);
+    return { ...(show ? { show } : {}), ...(transfers ? { transfers } : {}) };
+  }
+
+  /** 알림 하나를 채널마다 작업 하나로. 웹 푸시는 받을 브라우저가 있을 때만 적는다 */
+  async #requestsOf(orderId: string, n: PlannedNotice): Promise<EnqueueRequest[]> {
+    const pushable = n.channels.includes('WEB_PUSH') && (await this.d.store.listPushSubscriptions(n.accountId)).length > 0;
+    return n.channels
+      .filter((channel) => channel !== 'WEB_PUSH' || pushable)
+      .map((channel) => ({
+        kind: n.kind,
+        targetId: orderId,
+        accountId: n.accountId,
+        channel,
+        vars: n.vars,
+        dedupKey: [n.kind, orderId, ...(n.discriminator ? [n.discriminator] : []), n.accountId, channel].join(':'),
+        ...(n.sendAt ? { nextAttemptAt: n.sendAt } : {}),
+        ...(n.expiresAt ? { expiresAt: n.expiresAt } : {}),
+      }));
   }
 
   async loginMethodChanged(i: LoginMethodChangedInput): Promise<{ created: number; duplicate: number }> {
@@ -352,25 +369,69 @@ export class NotificationIntake {
     return out;
   }
 
-  /**
-   * POL-034 흡수 계정 완료 통지. identity가 병합 트랜잭션 안 gRPC로 넘긴 주소를 저장하지 않고,
-   * 프로세스 inbox에 잠깐 두었다가 워커가 보낸다(계획 §3.1). 받는 계정은 이미 MERGED라
-   * 워커는 identity 받는 사람 조회를 하지 않는다.
-   */
+  /** POL-034 병합으로 사라진 계정의 완료 통지. 그 계정은 이미 MERGED라 주소를 identity에서 다시 읽을 수 없어 identity가 넘겨준다 */
   async accountMergedAbsorbed(i: { mergeId: string; absorbedAccountId: string; absorbedEmail: string }): Promise<{ created: number; duplicate: number }> {
-    if (!isUuid(i.mergeId) || !isUuid(i.absorbedAccountId)) throw new FanNotifyProblem('INVALID', '병합 흡수 계정 통지 모양이 올바르지 않습니다');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(i.absorbedEmail)) throw new FanNotifyProblem('INVALID', '흡수 계정 이메일 모양이 올바르지 않습니다');
-    const dedupKey = `ACCOUNT_MERGED_ABSORBED:${i.mergeId}:${i.absorbedAccountId}:EMAIL`;
-    const r = await this.enqueue({
-      kind: 'ACCOUNT_MERGED_ABSORBED',
-      targetId: i.mergeId,
-      accountId: i.absorbedAccountId,
-      channel: 'EMAIL',
-      vars: {},
-      dedupKey,
-    });
-    if (r === 'created') this.d.absorbedNotices?.put(dedupKey, i.absorbedEmail);
+    if (!isUuid(i.mergeId)) throw new FanNotifyProblem('INVALID', '병합 흡수 계정 통지 모양이 올바르지 않습니다');
+    return this.#toDirectAddress('ACCOUNT_MERGED_ABSORBED', i.mergeId, i.absorbedAccountId, i.absorbedEmail);
+  }
+
+  /** 탈퇴 완료 통지(docs/planning/03 §1.5 ⑧, ADR-0681). 탈퇴한 계정에는 주소가 남지 않아 identity가 지우기 전에 넘겨준다 */
+  async accountWithdrawn(i: { accountId: string; email: string }): Promise<{ created: number; duplicate: number }> {
+    return this.#toDirectAddress('ACCOUNT_WITHDRAWN', i.accountId, i.accountId, i.email);
+  }
+
+  /** 넘겨받은 주소로 이메일 하나를 보낸다. 작업보다 주소를 먼저 적어, 작업이 있는데 주소가 없는 틈을 만들지 않는다 */
+  async #toDirectAddress(kind: 'ACCOUNT_MERGED_ABSORBED' | 'ACCOUNT_WITHDRAWN', targetId: string, accountId: string, email: string): Promise<{ created: number; duplicate: number }> {
+    if (!isUuid(accountId)) throw new FanNotifyProblem('INVALID', '계정 ID 모양이 올바르지 않습니다');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new FanNotifyProblem('INVALID', '이메일 모양이 올바르지 않습니다');
+    const dedupKey = `${kind}:${targetId}:${accountId}:EMAIL`;
+    const expiresAt = new Date(this.d.clock.now() + DAY);
+    // 이미 보낸 알림이면 주소를 다시 남기지 않는다
+    if (await this.d.store.findDelivery(dedupKey)) return { created: 0, duplicate: 1 };
+    await this.d.directAddresses?.put(dedupKey, email, expiresAt);
+    const r = await this.enqueue({ kind, targetId, accountId, channel: 'EMAIL', vars: {}, dedupKey, expiresAt });
     return { created: r === 'created' ? 1 : 0, duplicate: r === 'duplicate' ? 1 : 0 };
+  }
+
+  /** 다른 사람이 로그인 정보를 다시 써서 세션을 끊었다(d5 §9.1 '보안 로그아웃'). 세션 하나에 한 번이다 */
+  async securitySignedOut(i: { accountId: string; sessionId: string; occurredAt: string }): Promise<void> {
+    if (!isUuid(i.accountId) || !isUuid(i.sessionId)) throw new FanNotifyProblem('INVALID', '세션 종료 사건 모양이 올바르지 않습니다');
+    await this.notices({ kind: 'SECURITY_SIGNED_OUT', targetId: i.sessionId, accountId: i.accountId, vars: { occurredAt: i.occurredAt } });
+  }
+
+  /** 추가 확인 이의의 재검토 결과(d5 §9.1 '추가 검증 재검토 결과'). 이의 하나에 한 번이다 */
+  async verificationAppealDecided(i: { appealId: string; accountId: string; eventId: string; result: VerificationAppealResult }): Promise<{ created: number; duplicate: number }> {
+    if (!isUuid(i.appealId) || !isUuid(i.accountId) || !isUuid(i.eventId)) throw new FanNotifyProblem('INVALID', '재검토 결과 알림의 ID 모양이 올바르지 않습니다');
+    return this.notices({ kind: 'VERIFICATION_APPEAL_DECIDED', targetId: i.appealId, accountId: i.accountId, vars: { result: i.result, url: `/queue/${i.eventId}` } });
+  }
+
+  /** 후기 신고와 권리 침해 삭제 요청의 처리 결과(POL-044, 정보통신망법 §44의2②). 앱 알림을 고른 신청인에게는 이메일을 보내지 않는다 */
+  async reviewReportDecided(i: { reportId: string; reporterAccountId: string; outcome: ReportDecision; decidedAtMs: number; rightsHolder: boolean; notifyChannel?: 'APP' | 'EMAIL' }): Promise<{ created: number; duplicate: number }> {
+    if (!isUuid(i.reportId) || !isUuid(i.reporterAccountId)) throw new FanNotifyProblem('INVALID', '신고 결과 알림의 ID 모양이 올바르지 않습니다');
+    return this.notices({
+      kind: 'REVIEW_REPORT_DECIDED',
+      targetId: i.reportId,
+      accountId: i.reporterAccountId,
+      vars: { outcome: i.outcome, rightsHolder: i.rightsHolder, ...(i.rightsHolder ? { url: '/help/inquiries/new' } : {}) },
+      // 같은 신고라도 가렸다가 되돌리면 결과가 바뀐다
+      discriminator: `${i.outcome}-${i.decidedAtMs}`,
+      channels: i.notifyChannel === 'APP' ? ['WEB_PUSH'] : ['EMAIL', 'WEB_PUSH'],
+    });
+  }
+
+  /** 굿즈 주문 소식. 같은 주문의 같은 소식(발송은 송장마다)은 한 번이다 */
+  async merchOrderUpdated(i: { orderId: string; accountId: string; result: MerchOrderNews; amount?: number; dueAt?: string; trackingNo?: string; sellerName?: string }): Promise<void> {
+    const { orderId, accountId, result, ...facts } = i;
+    await this.notices({ kind: 'MERCH_ORDER_UPDATED', targetId: orderId, accountId, discriminator: [result, i.trackingNo ?? ''].filter(Boolean).join('-'), vars: { result, url: `/my/orders/${orderId}`, ...facts } });
+  }
+
+  /** 같은 소식을 채널마다 한 번씩 적는다. 알림함에는 첫 작업이 한 줄로 남는다 */
+  async notices(i: { kind: FanNoticeKind; targetId: string; accountId: string; vars: Vars; discriminator?: string; channels?: readonly NotificationChannel[] }): Promise<{ created: number; duplicate: number }> {
+    const { discriminator, channels = ['EMAIL', 'WEB_PUSH'], ...notice } = i;
+    const key = [i.kind, i.targetId, ...(discriminator ? [discriminator] : []), i.accountId].join(':');
+    const results = await this.enqueueMany(channels.map((channel) => ({ ...notice, channel, dedupKey: `${key}:${channel}` })));
+    const created = results.filter((r) => r === 'created').length;
+    return { created, duplicate: results.length - created };
   }
 
   /**
@@ -612,15 +673,6 @@ export class NotificationIntake {
     );
   }
 
-  private tradeVars(e: TradeNoticeEvent): Vars {
-    const raw: Vars = {};
-    if (e.fanNoticeReason !== undefined) raw.fanNoticeReason = e.fanNoticeReason;
-    if (e.refundAmount !== undefined) raw.refundAmount = e.refundAmount;
-    if (e.postponedTo !== undefined) raw.postponedTo = e.postponedTo;
-    if (e.refundWindowClosesAt !== undefined) raw.refundWindowClosesAt = e.refundWindowClosesAt;
-    return assertVars(e.type, raw);
-  }
-
   private async enqueue(o: EnqueueRequest): Promise<'created' | 'duplicate'> {
     const now = new Date(this.d.clock.now());
     const job = this.#jobOf(o, now);
@@ -689,6 +741,16 @@ interface EnqueueRequest {
   expiresAt?: Date;
   templateVersion?: string;
 }
+
+/** 회차 취소 확정의 알림톡(notify §4.19, ADR-0661). 예매자 번호로 보내고 공연 이름과 일시만 싣는다 */
+const cancellationAlimtalk = (e: TradeNoticeEvent, show: { productionName: string; eventStartsAt: string }): EnqueueRequest => ({
+  kind: 'EVENT_CANCELLATION_CONFIRMED',
+  targetId: e.orderId,
+  accountId: e.accountId,
+  channel: 'ALIMTALK',
+  vars: { productionName: show.productionName, eventStartsAt: show.eventStartsAt },
+  dedupKey: `EVENT_CANCELLATION_CONFIRMED:${e.orderId}:${e.accountId}:ALIMTALK`,
+});
 
 /** 웹 푸시만 쓰는 새 ID. 시험이 값 모양을 본다 */
 export const newJobId = newId;

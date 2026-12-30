@@ -29,8 +29,28 @@ const CATEGORY_BY_KIND: Readonly<Record<FanNoticeKind, NotificationInboxCategory
   BOOKING_CONFIRMED: 'BOOKING',
   EVENT_CANCELLATION_CONFIRMED: 'EVENT_ALERT',
   EVENT_POSTPONED: 'EVENT_ALERT',
+  EVENT_CANCELLED_HOLDER: 'EVENT_ALERT',
+  EVENT_POSTPONED_HOLDER: 'EVENT_ALERT',
+  DEPOSIT_REQUESTED: 'PAYMENT',
+  DEPOSIT_DUE_SOON: 'PAYMENT',
+  DEPOSIT_EXPIRED: 'PAYMENT',
+  DEPOSIT_REVERSED: 'PAYMENT',
+  PAYMENT_FAILED: 'PAYMENT',
+  ISSUE_DELAYED: 'PAYMENT',
+  ORDER_COMPENSATED: 'PAYMENT',
+  CANCELLATION_REQUESTED: 'CANCEL_REFUND',
+  CANCELLATION_VOIDED: 'CANCEL_REFUND',
   REFUNDED: 'CANCEL_REFUND',
   REFUND_FAILED: 'CANCEL_REFUND',
+  REFUND_ACCOUNT_REQUESTED: 'CANCEL_REFUND',
+  COMPENSATION_ACCOUNT_REQUESTED: 'CANCEL_REFUND',
+  COMPENSATION_PAID: 'CANCEL_REFUND',
+  COMPENSATION_FAILED: 'CANCEL_REFUND',
+  VERIFICATION_APPEAL_DECIDED: 'SUPPORT',
+  REVIEW_REPORT_DECIDED: 'SUPPORT',
+  MERCH_ORDER_UPDATED: 'PAYMENT',
+  SECURITY_SIGNED_OUT: 'SECURITY',
+  ACCOUNT_WITHDRAWN: 'SECURITY',
   LOGIN_METHOD_LINKED: 'SECURITY',
   LOGIN_METHOD_UNLINKED: 'SECURITY',
   NEW_DEVICE_LOGIN: 'SECURITY',
@@ -73,8 +93,8 @@ const CATEGORY_BY_KIND: Readonly<Record<FanNoticeKind, NotificationInboxCategory
 };
 const UNKNOWN_CATEGORY: NotificationInboxCategory = 'EVENT_ALERT';
 
-/** 알림함에 넣지 않는 종류: 흡수 계정 완료 통지는 로그인할 수 없는 계정의 것이고, 차례 임박은 15분이 지나면 쓸모가 없다. SMS 대체는 대표 작업의 사본이다 */
-const SKIP_INBOX_KINDS: ReadonlySet<string> = new Set(['ACCOUNT_MERGED_ABSORBED', 'QUEUE_TURN_SOON']);
+/** 알림함에 넣지 않는 종류: 흡수 계정 완료 통지와 탈퇴 완료는 로그인할 수 없는 계정의 것이고, 차례 임박은 15분이 지나면 쓸모가 없다. SMS 대체는 대표 작업의 사본이다 */
+const SKIP_INBOX_KINDS: ReadonlySet<string> = new Set(['ACCOUNT_MERGED_ABSORBED', 'ACCOUNT_WITHDRAWN', 'QUEUE_TURN_SOON']);
 
 /** 화면이 열 수 있는 같은 출처 상대 경로의 앞부분(notify §4.11). 이 밖의 링크는 대상 화면 기본 경로로 대신한다 */
 const URL_PREFIXES = ['/my/', '/events/', '/help/', '/queue/', '/productions/'] as const;
@@ -201,9 +221,10 @@ function renderableVars(vars: Vars): Vars {
     }
     if (typeof value !== 'string') continue;
     // UUID·내부 경로의 숫자 열이 전화번호 꼴로 걸리지 않게 기존 변수 검사(VARS_ALLOWED)와 같은 예외를 둔다
-    const uuidLike = (key === 'ticketId' || key === 'offerId' || key === 'orderId') && UUID_TEXT.test(value);
+    const uuidLike = (key === 'ticketId' || key === 'offerId' || key === 'orderId' || key === 'eventId') && UUID_TEXT.test(value);
     const internalPath = key === 'url' && value.startsWith('/');
-    if (!uuidLike && !internalPath && (EMAIL_LIKE.test(value) || PHONE_LIKE.test(value))) continue;
+    const trackingNo = key === 'trackingNo';
+    if (!uuidLike && !internalPath && !trackingNo && (EMAIL_LIKE.test(value) || PHONE_LIKE.test(value))) continue;
     out[key] = value;
   }
   return out;

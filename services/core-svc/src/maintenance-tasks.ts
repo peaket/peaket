@@ -59,7 +59,7 @@ export interface KopisWiring {
   pause?: KopisPause;
 }
 
-export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'partner-draft-purge', 'partner-draft-image-sweep', 'sale-config-publish', 'review-temp-block-expire', 'review-report-retention', 'review-takedown-retention', 'review-purge-legacy', 'review-image-place', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge', INQUIRY_RETENTION_TASK, 'display-revision-purge', 'production-image-record-retention', 'production-image-place', 'display-image-retention', 'fraud-appeal-notice-purge', 'webhook-delivery-purge', 'withdrawal-separate', 'notification-inbox-retention', 'merch-recipient-retention', 'appeal-body-retention'] as const;
+export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'partner-draft-purge', 'partner-draft-image-sweep', 'sale-config-publish', 'review-temp-block-expire', 'review-report-retention', 'review-takedown-retention', 'review-purge-legacy', 'review-image-place', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-direct-address-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge', INQUIRY_RETENTION_TASK, 'display-revision-purge', 'production-image-record-retention', 'production-image-place', 'display-image-retention', 'fraud-appeal-notice-purge', 'webhook-delivery-purge', 'withdrawal-separate', 'notification-inbox-retention', 'merch-recipient-retention', 'appeal-body-retention'] as const;
 
 /** 한 문장(한 트랜잭션)에 지우는 줄 수 [가정](docs/devops.md §7.2 '파티션 표'의 나눠 지우기) */
 const PARTNER_INBOX_PURGE_BATCH = 10_000;
@@ -165,6 +165,8 @@ function notificationPurgeTasks(database: Database, clock: Clock, logger: Platfo
       run: async () => void (await database.db.execute(sql`delete from notification_subscription ns using event e where e.id = ns.event_id and ((ns.kind = 'OPEN' and e.open_at <= now()) or e.ends_at <= now())`)),
     },
     { name: 'notification-dedup-purge', when: 'daily', run: async () => void (await database.db.execute(sql`delete from notification_dedup where created_at < now() - interval '7 days'`)) },
+    // 보낸 뒤 바로 지우는 주소다. 발송기가 멈춰 남은 것만 여기서 지운다(ADR-0681)
+    { name: 'notification-direct-address-purge', when: 'daily', run: async () => void (await database.db.execute(sql`delete from notification_direct_address where expires_at < now()`)) },
     // ADR-0557: 끝난 대량 발송은 30일 [가정] 뒤 지운다. 조각은 외래 키가 함께 지운다
     {
       name: 'notification-broadcast-purge',

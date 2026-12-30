@@ -30,7 +30,7 @@ describe('후기 조치 알림', () => {
   test('N-T17 REVIEW_MODERATED 알림 접수가 실패해도 이미 한 조치를 실패로 만들지 않는다', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const notifier = new IntakeReviewNotifier(() => undefined);
-    notifier.attach({ reviewModerated: async () => Promise.reject(new Error('down')) });
+    notifier.attach({ reviewModerated: async () => Promise.reject(new Error('down')), reviewReportDecided: async () => Promise.reject(new Error('down')) });
     await expect(notifier.moderationApplied(review(), 'BLOCK', '사유')).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();

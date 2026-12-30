@@ -1,11 +1,11 @@
-// F-06-1 notify Kafka 처리기: identity 두 사건과 trade.orders 가운데 팬 알림 네 종류만 NotificationIntake로 넘긴다.
+// F-06-1 notify Kafka 처리기: identity 두 사건과 trade.orders 가운데 팬에게 알릴 것만 NotificationIntake로 넘긴다(notify §4.20).
 // 업무 키는 주문 orderId, 병합 mergeId, 로그인 수단 accountId다(docs/streaming.md §2.6).
 // 계약에 맞지 않는 값은 던져 플랫폼이 5회 뒤 held_event에 보류하게 한다. 나머지 OrderEvent.type은 인테이크를 부르지 않는다.
 // trade.orders는 purchase-svc가 Confluent 꼴 Avro로 낸다. Kafka 조립(main.ts)은 주문 읽개(orderReader, consumers/order-event-reader.ts)를 주고
 // 이 처리기는 trade.orders만 그 읽개로 푼다(F-06-8 §15.3 ①·§15.4). 읽개가 없으면 JSON으로 읽는다(시험 조립 전용). identity 두 사건은 그대로 JSON이다.
-import { AccountMerged, AdConsentChanged, LoginMethodChanged, NewDeviceLogin, OrderEvent, VerificationExpiring, type AccountMergedOutput, type AdConsentChangedOutput, type LoginMethodChangedOutput, type NewDeviceLoginOutput, type OrderEventOutput, type VerificationExpiringOutput } from '@peaket/contracts/asyncapi';
+import { AccountMerged, AdConsentChanged, LoginMethodChanged, NewDeviceLogin, OrderEvent, SessionTerminated, VerificationExpiring, type AccountMergedOutput, type AdConsentChangedOutput, type LoginMethodChangedOutput, type NewDeviceLoginOutput, type OrderEventOutput, type SessionTerminatedOutput, type VerificationExpiringOutput } from '@peaket/contracts/asyncapi';
 import type { ConsumedMessage, KeyedHandler } from '@peaket/platform';
-import type { NotificationIntake } from '../application/notification-intake.js';
+import type { NotificationIntake, TradeNoticeEvent } from '../application/notification-intake.js';
 import type { WebhookSources } from '../application/webhook-sources.js';
 
 export type NotifyKafkaEvent =
@@ -14,11 +14,66 @@ export type NotifyKafkaEvent =
   | { topic: 'identity.login-methods-changed'; login: LoginMethodChangedOutput }
   | { topic: 'identity.new-device-logins'; device: NewDeviceLoginOutput }
   | { topic: 'identity.ad-consents-changed'; consent: AdConsentChangedOutput }
-  | { topic: 'identity.verifications-expiring'; verification: VerificationExpiringOutput };
+  | { topic: 'identity.verifications-expiring'; verification: VerificationExpiringOutput }
+  | { topic: 'control.sessions-terminated'; session: SessionTerminatedOutput };
 
-const NOTICE_TYPES: ReadonlySet<OrderEventOutput['type']> = new Set(['EVENT_CANCELLATION_CONFIRMED', 'EVENT_POSTPONED', 'REFUNDED', 'REFUND_FAILED']);
+/** 이름이 다른 사건 → 알림. 여기에도 아래 목록에도 없는 사건은 팬에게 알리지 않는다(REFUNDED는 표마다 나는 REFUND_COMPLETED와 겹쳐 뺀다) */
+const RENAMED: Partial<Record<OrderEventOutput['type'], TradeNoticeEvent['type']>> = {
+  AWAITING_DEPOSIT: 'DEPOSIT_REQUESTED',
+  COMPENSATED: 'ORDER_COMPENSATED',
+  REFUND_COMPLETED: 'REFUNDED',
+};
+const SAME_NAME: ReadonlySet<string> = new Set<TradeNoticeEvent['type']>([
+  'EVENT_CANCELLATION_CONFIRMED',
+  'EVENT_POSTPONED',
+  'DEPOSIT_REVERSED',
+  'ISSUE_DELAYED',
+  'CANCELLATION_REQUESTED',
+  'CANCELLATION_VOIDED',
+  'REFUND_FAILED',
+  'REFUND_ACCOUNT_REQUESTED',
+  'COMPENSATION_ACCOUNT_REQUESTED',
+  'COMPENSATION_PAID',
+  'COMPENSATION_FAILED',
+]);
 
-type Intake = Pick<NotificationIntake, 'tradeEvent' | 'loginMethodChanged' | 'newDeviceLogin' | 'adConsentChanged' | 'verificationExpiring' | 'accountMerged'>;
+/** 결제창을 보고 있던 실패는 화면이 바로 알리므로, 결과를 기다리게 했거나 입금을 기다리던 주문의 실패만 알린다 */
+function noticeTypeOf(o: OrderEventOutput): TradeNoticeEvent['type'] | undefined {
+  if (o.type === 'FAILED') return o.failedFrom === 'UNKNOWN' ? 'PAYMENT_FAILED' : o.failedFrom === 'AWAITING_DEPOSIT' ? 'DEPOSIT_EXPIRED' : undefined;
+  return RENAMED[o.type] ?? (SAME_NAME.has(o.type) ? (o.type as TradeNoticeEvent['type']) : undefined);
+}
+
+/** 계약의 빈 칸(null·없음)은 알림 사건에서 없는 칸이다 */
+function tradeNoticeOf(o: OrderEventOutput, type: TradeNoticeEvent['type']): TradeNoticeEvent {
+  const { orderId, eventId, accountId, eventKey, amount } = o;
+  const facts = {
+    fanNoticeReason: o.fanNoticeReason,
+    refundAmount: o.refundAmount,
+    compensationAmount: o.compensationAmount,
+    depositDueAt: o.depositDueAt,
+    cancellationId: o.cancellationId,
+    compensationId: o.compensationId,
+    postponedTo: o.postponedTo,
+    originalStartsAt: o.originalStartsAt,
+    refundWindowClosesAt: o.refundWindowClosesAt,
+    refundDueAt: o.refundDueAt,
+    refundAccountRequired: o.refundAccountRequired,
+  };
+  const occurredAtMs = Date.parse(o.occurredAt);
+  return {
+    type,
+    orderId,
+    eventId,
+    accountId,
+    eventKey,
+    amount,
+    ...(Number.isFinite(occurredAtMs) ? { occurredAtMs } : {}),
+    tickets: o.items.map((i) => ({ seatId: i.seatId, price: i.price })),
+    ...(Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined && value !== null)) as Partial<TradeNoticeEvent>),
+  };
+}
+
+type Intake = Pick<NotificationIntake, 'tradeEvent' | 'loginMethodChanged' | 'newDeviceLogin' | 'adConsentChanged' | 'verificationExpiring' | 'accountMerged' | 'securitySignedOut'>;
 
 /** trade.orders 값 하나를 asyncapi OrderEvent 모양으로 푸는 읽개(consumers/order-event-reader.ts의 OrderEventReader와 같은 모양) */
 export interface NotifyOrderReader {
@@ -54,6 +109,8 @@ export class NotifyEventHandler implements KeyedHandler<NotifyKafkaEvent> {
         return { topic: 'identity.ad-consents-changed', consent: AdConsentChanged.parse(raw) };
       case 'identity.verifications-expiring':
         return { topic: 'identity.verifications-expiring', verification: VerificationExpiring.parse(raw) };
+      case 'control.sessions-terminated':
+        return { topic: 'control.sessions-terminated', session: SessionTerminated.parse(raw) };
       default:
         throw new Error(`알림 처리기가 모르는 주제다: ${m.topic}`);
     }
@@ -77,28 +134,16 @@ export class NotifyEventHandler implements KeyedHandler<NotifyKafkaEvent> {
         return e.consent.accountId;
       case 'identity.verifications-expiring':
         return e.verification.accountId;
+      case 'control.sessions-terminated':
+        return e.session.accountId;
     }
   }
 
   async handle(e: NotifyKafkaEvent): Promise<void> {
     switch (e.topic) {
       case 'trade.orders': {
-        if (!NOTICE_TYPES.has(e.order.type)) {
-          await this.#webhook(e.order); // 팬 알림 대상이 아닌 주문 사건은 파트너 웹훅만 본다
-          return;
-        }
-        const occurredAtMs = Date.parse(e.order.occurredAt);
-        await this.d.intake.tradeEvent({
-          type: e.order.type as 'EVENT_CANCELLATION_CONFIRMED' | 'EVENT_POSTPONED' | 'REFUNDED' | 'REFUND_FAILED',
-          orderId: e.order.orderId,
-          eventId: e.order.eventId,
-          accountId: e.order.accountId,
-          ...(Number.isFinite(occurredAtMs) ? { occurredAtMs } : {}),
-          ...(e.order.fanNoticeReason !== undefined ? { fanNoticeReason: e.order.fanNoticeReason } : {}),
-          ...(e.order.refundAmount !== undefined ? { refundAmount: e.order.refundAmount } : {}),
-          ...(e.order.postponedTo !== undefined ? { postponedTo: e.order.postponedTo } : {}),
-          ...(e.order.refundWindowClosesAt !== undefined ? { refundWindowClosesAt: e.order.refundWindowClosesAt } : {}),
-        });
+        const type = noticeTypeOf(e.order);
+        if (type) await this.d.intake.tradeEvent(tradeNoticeOf(e.order, type));
         await this.#webhook(e.order);
         return;
       }
@@ -133,6 +178,11 @@ export class NotifyEventHandler implements KeyedHandler<NotifyKafkaEvent> {
       }
       case 'identity.verifications-expiring': {
         await this.d.intake.verificationExpiring(e.verification);
+        return;
+      }
+      case 'control.sessions-terminated': {
+        // 로그아웃·기기 한도 같은 나머지 까닭은 본인이 한 일이라 알리지 않는다
+        if (e.session.reason === 'REFRESH_REUSE') await this.d.intake.securitySignedOut({ accountId: e.session.accountId, sessionId: e.session.sessionId, occurredAt: e.session.terminatedAt });
       }
     }
   }

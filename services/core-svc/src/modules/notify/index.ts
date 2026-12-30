@@ -111,7 +111,7 @@ export type {
   SmsMessage,
   SmsSendResult,
   SmsTransport,
-  AbsorbedNoticeInbox,
+  DirectAddresses,
   SubscriptionPage,
   SubscriptionStateView,
   VapidConfig,
@@ -157,7 +157,9 @@ export { BOOKING_CONFIRMED_TEMPLATE_VERSION, renderBookingConfirmed, resolveBook
 export { FileMailTransport } from './adapters/file-mail-transport.js';
 export { FilePushTransport } from './adapters/file-push-transport.js';
 export { FileSmsTransport } from './adapters/file-sms-transport.js';
-export { MemoryAbsorbedNoticeInbox } from './application/absorbed-notices.js';
+export { MemoryDirectAddresses } from './adapters/memory-direct-addresses.js';
+export { GrpcOrderTransfers } from './adapters/grpc-order-transfers.js';
+export { DrizzleDirectAddresses } from './adapters/db/drizzle-direct-addresses.js';
 export { HttpsPushTransport } from './adapters/https-push-transport.js';
 export { GrpcRecipientDirectory } from './adapters/grpc-recipient-directory.js';
 export { ProviderEvents, ProviderEventsMetrics, NotifyWorkerMetrics, type ProviderEventsWiring, type ProviderEventSignals } from './application/provider-events.js';
@@ -320,5 +322,6 @@ export { MemoryPartnerNoticeStore } from './adapters/memory-partner-notice-store
 export { DrizzlePartnerNoticeStore } from './adapters/db/drizzle-partner-notice-store.js';
 export { PromPartnerNoticeSignals } from './adapters/prom-partner-notice-signals.js';
 export { InternalNotifyPartnerController, PartnerNoticeEventBody, PartnerNoticeEventResponse } from './inbound/internal-notify-partner.controller.js';
+export { withdrawalNoticeHandlers, withdrawalNoticeServiceDefinition } from './inbound/withdrawal-notice.grpc.js';
 export { turnAlertHandlers, turnAlertServiceDefinition } from './inbound/turn-alert.grpc.js';
 export { isPublicAddress } from './domain/public-address.js';

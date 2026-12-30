@@ -47,13 +47,14 @@ import {
   optOutTokenFor,
   type FanNoticeKind,
   type NotificationDeliveryChannel,
+  type NoticeMessage,
 } from '../domain/fan-notify.js';
 import {
   isLocalRateLimited,
   MailTransportError,
   NotifyCsCaseUnavailable,
   SmsTransportError,
-  type AbsorbedNoticeInbox,
+  type DirectAddresses,
   type BookingNoticeReader,
   type BookingNoticeView,
   type FanNotifyStore,
@@ -75,7 +76,10 @@ import { notificationInboxRecordForJob } from '../domain/notification-inbox.js';
 import type { NotificationInboxWriter } from '../domain/notification-inbox-ports.js';
 import type { WalletReminderGuard } from '../domain/wallet-reminder.js';
 import { encryptWebPush, pushTopic, pushTtlUrgency, vapidAuthorization } from '../domain/push-crypto.js';
+import { ORDER_NOTICE_KINDS } from '../domain/order-notices.js';
+import { merchOrderDisclosures, RESULT_NOTICE_KINDS } from '../domain/result-notices.js';
 import { renderBookingConfirmed, resolveBookingLocale } from '../templates/booking-confirmed/index.js';
+import { EVENT_CHANGE_KINDS, type EventChangeKind, renderEventChange } from '../templates/event-change/index.js';
 import type { BroadcastJobGuard } from './broadcast-sender.js';
 import type { NotificationIntake } from './notification-intake.js';
 
@@ -87,7 +91,8 @@ export interface FanNotificationWorkerDeps {
   readonly recipients: RecipientDirectory;
   readonly clock: Clock;
   readonly optOutKey: string;
-  readonly absorbedNotices?: AbsorbedNoticeInbox;
+  /** 병합으로 사라졌거나 탈퇴한 계정에 한 번 보낼 주소(ADR-0681) */
+  readonly directAddresses?: DirectAddresses;
   readonly vapid?: VapidConfig;
   /** 화면 링크의 공개 출처. 운영은 PEAKET_PUBLIC_ORIGIN */
   readonly publicOrigin?: string;
@@ -168,6 +173,12 @@ interface PushTally {
   /** 5xx·전송 오류로 다시 보낼 까닭(마지막 것) */
   retryable: string | null;
 }
+
+/** 받는 사람 조회 대신 넘겨받은 주소로 보내는 종류 */
+const DIRECT_ADDRESS_KINDS: ReadonlySet<string> = new Set<FanNoticeKind>(['ACCOUNT_MERGED_ABSORBED', 'ACCOUNT_WITHDRAWN']);
+/** 이메일에도 화면 주소를 싣는 종류 */
+const LINKED_KINDS: ReadonlySet<FanNoticeKind> = new Set<FanNoticeKind>([...ORDER_NOTICE_KINDS, ...RESULT_NOTICE_KINDS]);
+const isEventChangeKind = (kind: string): kind is EventChangeKind => (EVENT_CHANGE_KINDS as readonly string[]).includes(kind);
 
 const withoutTrailingSlash = (origin: string): string => origin.replace(/\/+$/, '');
 
@@ -354,6 +365,12 @@ export class FanNotificationWorker {
     if (job.kind === 'WALLET_OPEN_REMINDER' && !(await this.#passesWalletRecheck(job, now, out))) return;
     if (job.kind === 'AD' && !(await this.#passesAdRules(job, now, out))) return;
 
+    if (job.kind === 'DEPOSIT_DUE_SOON' && (await this.d.noticeReader?.get(job.targetId))?.status !== 'AWAITING_DEPOSIT') {
+      // 그사이 입금했거나 취소된 주문이다
+      await this.#suppress(job, out, 'deposit_settled');
+      return;
+    }
+
     let notice: BookingNoticeView | undefined;
     if (job.kind === 'BOOKING_CONFIRMED') {
       notice = await this.d.noticeReader?.get(job.targetId);
@@ -445,7 +462,7 @@ export class FanNotificationWorker {
   }
 
   async #email(job: NotificationJob, now: Date, subscription: NotificationSubscription | undefined, out: WorkerResult, notice?: BookingNoticeView): Promise<JobOutcome> {
-    if (job.kind === 'ACCOUNT_MERGED_ABSORBED') return this.#absorbedNoticeEmail(job, now, out);
+    if (DIRECT_ADDRESS_KINDS.has(job.kind)) return this.#directAddressEmail(job, now, out);
 
     const [r] = await this.d.recipients.getMany([job.accountId], true);
     if (!isReachable(r)) {
@@ -457,7 +474,7 @@ export class FanNotificationWorker {
       return;
     }
 
-    const content = job.kind === 'BOOKING_CONFIRMED' ? await this.#bookingEmailOf(job, r, notice) : this.#noticeEmailOf(job);
+    const content = await this.#emailContentOf(job, r, notice);
     if ('missing' in content) {
       await this.#retry(job, now, out, content.missing);
       return;
@@ -487,12 +504,12 @@ export class FanNotificationWorker {
     }
   }
 
-  /** 흡수 계정은 이미 MERGED라 identity 받는 사람 조회가 주소를 주지 않는다. gRPC로 받아 inbox에 둔 주소로만 보낸다 */
-  async #absorbedNoticeEmail(job: NotificationJob, now: Date, out: WorkerResult): Promise<JobOutcome> {
-    const email = this.d.absorbedNotices?.get(job.dedupKey);
+  /** 병합·탈퇴로 사라진 계정은 identity가 주소를 주지 않는다. 그 일을 할 때 넘겨받아 둔 주소로만 보낸다 */
+  async #directAddressEmail(job: NotificationJob, now: Date, out: WorkerResult): Promise<JobOutcome> {
+    const email = await this.d.directAddresses?.get(job.dedupKey, now);
     if (!email) {
       await this.#terminate(job, now, 'FAILED', out);
-      this.d.log?.({ kind: 'notify-absorbed-missing', dedupKey: job.dedupKey });
+      this.d.log?.({ kind: 'notify-direct-address-missing', dedupKey: job.dedupKey });
       return;
     }
     const msg = messageOf(job.kind as FanNoticeKind, job.vars);
@@ -505,6 +522,20 @@ export class FanNotificationWorker {
       if (isLocalRateLimited(e)) return this.#deferLocal(job, now);
       await this.#settleSendFailure(job, now, out, mailErrorOf(e));
     }
+  }
+
+  #emailContentOf(job: NotificationJob, r: Recipient, notice: BookingNoticeView | undefined): EmailContent | Promise<EmailContent | { missing: string }> {
+    if (job.kind === 'BOOKING_CONFIRMED') return this.#bookingEmailOf(job, r, notice);
+    if (isEventChangeKind(job.kind)) return this.#eventChangeEmailOf(job, job.kind);
+    return this.#noticeEmailOf(job);
+  }
+
+  /** 회차 취소·연기 메일. 장소와 판매자 상호는 보낼 때 읽는다. 회차가 없으면 그 둘 없이 보낸다 */
+  async #eventChangeEmailOf(job: NotificationJob, kind: EventChangeKind): Promise<EmailContent> {
+    const { eventId } = job.vars;
+    const show = typeof eventId === 'string' ? await this.d.catalog?.getBookingNotice(eventId, []) : undefined;
+    const rendered = renderEventChange(kind, { vars: job.vars, venueName: show?.venueName ?? '', sellerName: show?.sellerName ?? '', publicOrigin: this.#publicOrigin() });
+    return { subject: rendered.subject, body: rendered.text, html: rendered.html, contentType: 'multipart/alternative; charset=utf-8', templateVersion: rendered.version };
   }
 
   /** 예매 확정 메일의 제목·본문. 예매나 판매자 정보를 읽지 못했으면 다시 시도할 까닭을 돌려준다 */
@@ -533,8 +564,14 @@ export class FanNotificationWorker {
     // 입장 키 메일은 계정 보안 통지라 링크 대신 확인할 곳을 글로 적고 끝낸다(notify §4.7 '문안'). 푸시는 여는 주소가 따로 있다
     const body = (TICKET_KEY_NOTICE_KINDS as readonly string[]).includes(job.kind)
       ? `${msg.body}.\n\n피켓 앱이나 누리집의 내 티켓에서 확인하세요`
-      : (fraudEmailBodyOf(kind, job.vars, this.#publicOrigin()) ?? msg.body);
+      : (fraudEmailBodyOf(kind, job.vars, this.#publicOrigin()) ?? this.#bodyWithLink(kind, job.vars, msg));
     return { subject: msg.title, body, contentType: 'text/plain; charset=utf-8', templateVersion: job.templateVersion };
+  }
+
+  /** 확인하거나 입력할 화면이 있는 주문·결과 알림은 그 주소를 본문 끝에 보인다 */
+  #bodyWithLink(kind: FanNoticeKind, vars: NotificationJob['vars'], msg: NoticeMessage): string {
+    if (!LINKED_KINDS.has(kind) || !msg.url) return msg.body;
+    return [msg.body, `자세히 보기: ${withoutTrailingSlash(this.#publicOrigin())}${msg.url}`, ...(kind === 'MERCH_ORDER_UPDATED' ? merchOrderDisclosures(vars) : [])].join('\n\n');
   }
 
   #publicOrigin(): string {
@@ -907,7 +944,7 @@ export class FanNotificationWorker {
           }
         : undefined;
     await this.d.store.finishJob({ job, delivery, ...(csCase ? { csCase } : {}) });
-    if (job.kind === 'ACCOUNT_MERGED_ABSORBED') this.d.absorbedNotices?.delete(job.dedupKey);
+    if (DIRECT_ADDRESS_KINDS.has(job.kind)) await this.d.directAddresses?.delete(job.dedupKey);
     if (status === 'DEAD') this.d.log?.({ kind: 'notify-dead', dedupKey: job.dedupKey, channel: job.channel, attempts });
   }
 

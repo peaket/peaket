@@ -3,7 +3,12 @@
 import { createHash, createHmac, ECDH, randomUUID, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import { withoutLinks } from './notice-links.js';
+import { kstDateText, kstMinuteText, kstText, safeUrl, withLink, type NoticeMessage, type TextVar, type Vars } from './notice-text.js';
+import { ORDER_NOTICE_KINDS, ORDER_NOTICE_VARS, orderNoticeMessageOf, type OrderNoticeKind } from './order-notices.js';
+import { RESULT_NOTICE_KINDS, RESULT_NOTICE_VARS, resultNoticeMessageOf, type ResultNoticeKind } from './result-notices.js';
 import { smsText } from './sms-text.js';
+
+export type { NoticeMessage, Vars } from './notice-text.js';
 
 export type SubscriptionKind = 'OPEN' | 'CANCELLATION';
 export type SubscriptionChannel = 'WEB_PUSH' | 'INBOX' | 'PHONE';
@@ -31,10 +36,10 @@ export type NotifyCsCaseReason = 'BOUNCED' | 'COMPLAINED' | 'DEAD' | 'EXPIRED';
 export type PushService = 'FCM' | 'MOZILLA' | 'APPLE' | 'WNS';
 export type FanNoticeKind =
   | 'BOOKING_CONFIRMED'
-  | 'EVENT_CANCELLATION_CONFIRMED'
-  | 'EVENT_POSTPONED'
-  | 'REFUNDED'
-  | 'REFUND_FAILED'
+  // 주문·결제·취소·환급·배상과 회차 취소·연기(order-notices.ts)
+  | OrderNoticeKind
+  // 맡긴 일의 결과(result-notices.ts)
+  | ResultNoticeKind
   | 'LOGIN_METHOD_LINKED'
   | 'LOGIN_METHOD_UNLINKED'
   | 'NEW_DEVICE_LOGIN'
@@ -117,10 +122,8 @@ export const notifyCsCaseEventKey = (deliveryId: string): string => `notify-unde
 /** 결과를 모르는 실패를 한 번 더 보내도 되는 돈·보안·법정 통지(notify §10, d5 §9.1.1). 월렛·입장 키 미등록도 입장에 꼭 필요하다 */
 const DUBIOUS_RETRY_KINDS: ReadonlySet<FanNoticeKind> = new Set([
   'BOOKING_CONFIRMED',
-  'EVENT_CANCELLATION_CONFIRMED',
-  'EVENT_POSTPONED',
-  'REFUNDED',
-  'REFUND_FAILED',
+  ...ORDER_NOTICE_KINDS,
+  ...RESULT_NOTICE_KINDS,
   'DEVICE_KEY_REISSUED',
   'DEVICE_KEY_LATE_ISSUE',
   'WALLET_OPEN_REMINDER',
@@ -225,10 +228,8 @@ export const isSmsJobAllowed = (kind: string, dedupKey: string): boolean => {
 
 export const FAN_NOTICE_KINDS: readonly FanNoticeKind[] = [
   'BOOKING_CONFIRMED',
-  'EVENT_CANCELLATION_CONFIRMED',
-  'EVENT_POSTPONED',
-  'REFUNDED',
-  'REFUND_FAILED',
+  ...ORDER_NOTICE_KINDS,
+  ...RESULT_NOTICE_KINDS,
   'LOGIN_METHOD_LINKED',
   'LOGIN_METHOD_UNLINKED',
   'NEW_DEVICE_LOGIN',
@@ -302,10 +303,8 @@ export function webPushTargetOf(kind: string, dedupKey: string): string | undefi
 /** 문안 변수 허용 목록(notify §12). 주소·전화번호·이름은 종류를 가리지 않고 받지 않는다 */
 const VARS_ALLOWED: Record<FanNoticeKind, readonly string[]> = {
   BOOKING_CONFIRMED: ['productionName', 'eventStartsAt', 'venueName', 'seatSummary', 'amount', 'bookingNoLast4', 'orderId'],
-  EVENT_CANCELLATION_CONFIRMED: ['fanNoticeReason', 'productionName', 'eventStartsAt'],
-  EVENT_POSTPONED: ['fanNoticeReason', 'postponedTo', 'refundWindowClosesAt'],
-  REFUNDED: ['refundAmount'],
-  REFUND_FAILED: ['fanNoticeReason'],
+  ...ORDER_NOTICE_VARS,
+  ...RESULT_NOTICE_VARS,
   LOGIN_METHOD_LINKED: ['provider'],
   LOGIN_METHOD_UNLINKED: ['provider'],
   NEW_DEVICE_LOGIN: ['deviceLabel', 'loggedInAt'],
@@ -363,9 +362,8 @@ const EMAIL_LIKE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 const PHONE_LIKE = /(?:\+?82[-\s]?)?0?1[016789][-\s]?\d{3,4}[-\s]?\d{4}/;
 const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FORBIDDEN_KEYS = new Set(['email', 'phone', 'name', 'address', 'accountNumber', 'pid', 'ticketNumber', 'seatNumber']);
-export const VARS_MAX_BYTES = 1024;
-
-export type Vars = Record<string, string | number | boolean | null>;
+/** 공연 이름과 판정 사유(200자)를 함께 싣는 회차 취소·연기 알림이 들어가는 크기 [가정] */
+export const VARS_MAX_BYTES = 2_048;
 
 export class FanNotifyProblem extends Error {
   constructor(
@@ -401,11 +399,13 @@ function assertVarValue(kind: FanNoticeKind, key: string, value: Vars[string]): 
 /** 이메일·전화번호 꼴 검사를 건너뛰는 값 */
 function mayLookLikeContact(kind: FanNoticeKind, key: string, value: string): boolean {
   // 티켓 ID(UUID)는 숫자 자리가 우연히 전화번호 꼴과 겹칠 수 있어 UUID 꼴이면 그 검사를 건너뛴다(입장 키 알림의 ticketId, notify §4.7)
-  const uuidLike = (key === 'ticketId' || key === 'offerId' || key === 'orderId') && UUID_TEXT.test(value);
+  const uuidLike = (key === 'ticketId' || key === 'offerId' || key === 'orderId' || key === 'eventId') && UUID_TEXT.test(value);
   // 화면 링크는 서버가 만든 내부 경로다(예: /my/transfers/{uuid}). UUID의 숫자 열이 전화번호 꼴로 걸리지 않게 경로만 예외로 둔다
   const internalPath = key === 'url' && value.startsWith('/');
+  // 송장 번호는 숫자뿐이라 전화번호 꼴과 겹칠 수 있다
+  const trackingNo = key === 'trackingNo';
   const adContact = kind === 'AD' && AD_CONTACT_KEYS.has(key);
-  return uuidLike || internalPath || adContact;
+  return uuidLike || internalPath || trackingNo || adContact;
 }
 
 /** 정보통신망법 §50④·시행령 별표 6: 제목이 시작되는 곳의 (광고) 표시, 전송자의 명칭·전자우편주소·전화번호·주소, 수신 거부 방법. https 수신 거부만 받는다 */
@@ -426,18 +426,12 @@ export function assertVars(kind: FanNoticeKind, vars: Vars | undefined): Vars {
     if (FORBIDDEN_KEYS.has(k) || !allowed.has(k)) throw bad(`알림 문구 변수에 넣을 수 없는 키입니다: ${k}`);
     assertVarValue(kind, k, value);
   }
-  if (Buffer.byteLength(JSON.stringify(v), 'utf8') > VARS_MAX_BYTES) throw bad('알림 문구 변수가 1KB를 넘습니다');
+  if (Buffer.byteLength(JSON.stringify(v), 'utf8') > VARS_MAX_BYTES) throw bad('알림 문구 변수가 2KB를 넘습니다');
   if (kind === 'AD') assertAdVars(v);
   return v;
 }
 
 const PROVIDER: Record<string, string> = { google: '구글', kakao: '카카오', naver: '네이버', apple: '애플' };
-
-export interface NoticeMessage {
-  title: string;
-  body: string;
-  url?: string;
-}
 
 /**
  * 밖으로 보내는 광고 문안. 전송자·연락처·수신 거부 방법을 본문에 싣는다(정보통신망법 §50④, 시행령 별표 6).
@@ -461,18 +455,6 @@ export function adMessageOf(channel: 'EMAIL' | 'WEB_PUSH', vars: Vars): NoticeMe
         ].join('\n')
       : `${v.sender} ${v.contactPhone}\n${base.body}\n아래 [무료 수신 거부]를 누르면 바로 거부됩니다`;
   return { ...base, body };
-}
-
-/** 문안 변수 하나를 글자일 때만 읽는다 */
-type TextVar = (key: string) => string | undefined;
-
-/** 화면 링크는 같은 출처 상대 경로만 받는다(서비스 워커 허용 경로) */
-const safeUrl = (raw: string | undefined): string | undefined => (raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\') ? raw : undefined);
-
-/** 받을 수 있는 링크일 때만 url 칸을 싣는다 */
-function withLink(title: string, body: string, rawUrl: string | undefined): NoticeMessage {
-  const url = safeUrl(rawUrl);
-  return { title, body, ...(url ? { url } : {}) };
 }
 
 type AccountNoticeKind = Extract<FanNoticeKind, 'LOGIN_METHOD_LINKED' | 'LOGIN_METHOD_UNLINKED' | 'NEW_DEVICE_LOGIN' | 'AD_CONSENT_RESULT' | 'AD_CONSENT_RECONFIRM' | 'IDENTITY_VERIFICATION_EXPIRING' | 'ACCOUNT_MERGED' | 'ACCOUNT_MERGED_ABSORBED'>;
@@ -642,14 +624,6 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
   switch (kind) {
     case 'BOOKING_CONFIRMED':
       return bookingConfirmedMessageOf(text);
-    case 'EVENT_CANCELLATION_CONFIRMED':
-      return { title: '공연이 취소되었습니다', body: text('fanNoticeReason') ?? '회차가 취소되어 환급을 진행합니다.' };
-    case 'EVENT_POSTPONED':
-      return { title: '공연 일정이 바뀌었습니다', body: text('fanNoticeReason') ?? '새 일정과 환급 신청 기간을 확인해 주세요.' };
-    case 'REFUNDED':
-      return { title: '환급이 완료되었습니다', body: `환급 금액 ${typeof vars.refundAmount === 'number' ? vars.refundAmount : 0}원이 결제 수단으로 돌아갑니다.` };
-    case 'REFUND_FAILED':
-      return { title: '환급을 마치지 못했습니다', body: text('fanNoticeReason') ?? '고객센터에서 처리 상황을 확인해 주세요.' };
     case 'LOGIN_METHOD_LINKED':
     case 'LOGIN_METHOD_UNLINKED':
     case 'NEW_DEVICE_LOGIN':
@@ -706,6 +680,14 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
       return returnMessageOf(text('result'), text('url'));
     case 'AD':
       return withLink(text('title') ?? '피켓 소식', text('body') ?? '', text('url'));
+    case 'VERIFICATION_APPEAL_DECIDED':
+    case 'REVIEW_REPORT_DECIDED':
+    case 'MERCH_ORDER_UPDATED':
+    case 'SECURITY_SIGNED_OUT':
+    case 'ACCOUNT_WITHDRAWN':
+      return resultNoticeMessageOf(kind, text, vars);
+    default:
+      return orderNoticeMessageOf(kind, text, vars);
   }
 }
 
@@ -779,30 +761,6 @@ export function domesticPhoneOf(raw: string | null | undefined): string | null {
   else digits = compact;
   if (!/^0\d{8,10}$/.test(digits)) return null;
   return digits;
-}
-
-/** 등록 시각(ISO 8601)을 KST 'YYYY-MM-DD HH:mm'으로. 읽지 못하면 '방금' */
-function kstMinuteText(iso: string | undefined): string {
-  const ms = iso ? Date.parse(iso) : Number.NaN;
-  if (!Number.isFinite(ms)) return '방금';
-  return kstText(iso);
-}
-
-/** 한국 날짜(2026년 12월 27일). 읽지 못하면 '최근'이다(알림 작업이 던져 보내지 못하는 것보다 낫다) */
-function kstDateText(iso: string | undefined): string {
-  const ms = iso ? Date.parse(iso) : Number.NaN;
-  if (!Number.isFinite(ms)) return '최근';
-  const [y, m, d] = new Date(ms + 9 * 3_600_000).toISOString().slice(0, 10).split('-').map(Number);
-  return `${y}년 ${m}월 ${d}일`;
-}
-
-/** 알림톡 템플릿에 넣는 KST 표기. 시각을 읽지 못하면 빈 글자다 */
-function kstText(iso: string | undefined): string {
-  const ms = iso ? Date.parse(iso) : Number.NaN;
-  if (!Number.isFinite(ms)) return '';
-  const d = new Date(ms + 9 * 60 * 60 * 1000);
-  const two = (n: number) => String(n).padStart(2, '0');
-  return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
 }
 
 /** 21:00:00 이상 08:00:00 미만 KST. 한국은 서머타임이 없어 UTC+9로 계산한다 */

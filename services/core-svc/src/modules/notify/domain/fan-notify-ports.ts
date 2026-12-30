@@ -212,12 +212,27 @@ export interface BookingNoticeCatalog {
   venueName: string;
   eventStartsAt: string;
   tierNames: Readonly<Record<string, string>>;
+  /** 판매자 상호. seller가 비어도(법정 고지 값이 모자라도) 있다 */
+  sellerName?: string;
   seller: SellerNoticeInfo | null;
 }
 
 /** 예매 확정 알림의 catalog 읽기(보낼 때 판매자·등급 이름). 없으면 작업을 만들지 않고 재시도한다 */
 export interface NoticeCatalogView {
   getBookingNotice(eventId: string, tierIds: readonly string[]): Promise<BookingNoticeCatalog | undefined>;
+}
+
+/** 회차 취소·연기에 걸린 주문의 양도 상황(ticket.proto GetOrderTransfers, ADR-0680) */
+export interface OrderTransfers {
+  /** 표를 양도받아 가진 사람(결제자는 없다) */
+  readonly holderAccountIds: readonly string[];
+  /** 수락 전에 거둔 양도 요청 수 */
+  readonly withdrawnOffers: number;
+}
+
+export interface OrderTransferReader {
+  /** 읽지 못하면 던진다(사건을 다시 받는다) */
+  read(q: { readonly orderId: string; readonly seatIds: readonly string[]; readonly change: 'CANCELLED' | 'POSTPONED' }): Promise<OrderTransfers>;
 }
 
 /** 반복 실패 사건을 적는 held_event(ADR-0142). 같은 eventKey는 한 줄이다 */
@@ -249,6 +264,8 @@ export interface NotifySignals extends Partial<BroadcastSignals> {
       // 대량 발송이 만든 낱건을 보내려는데 그 사이 매진·취소·중지·일정 변경(ADR-0557)
       | 'event-changed'
       | 'quiet_ad'
+      // 입금 기한 알림을 보내려는데 그사이 입금했거나 취소된 주문(ADR-0680)
+      | 'deposit_settled'
       | 'no_ad_consent'
       | 'unsubscribed'
       | 'expired'
@@ -488,9 +505,14 @@ export class SmsLocalRateLimited extends SmsTransportError {
 /** 대행사를 부르기 전에 우리 쪽 초당 한도가 막은 거절인가. 대행사가 실제로 준 429는 false다(notify §10대로 시도를 센다) */
 export const isLocalRateLimited = (e: unknown): boolean => e instanceof MailLocalRateLimited || e instanceof SmsLocalRateLimited;
 
-/** 프로세스 안에만 두는 흡수 계정 주소(디스크·DB·로그 없음). 키 = ACCOUNT_MERGED_ABSORBED 중복 키 */
-export interface AbsorbedNoticeInbox {
-  put(dedupKey: string, email: string): void;
-  get(dedupKey: string): string | undefined;
-  delete(dedupKey: string): void;
+/**
+ * 로그인할 수 없게 된 사람(병합으로 사라진 계정, 탈퇴한 계정)에게 한 번 보낼 주소(ADR-0681). 열쇠는 그 알림 작업의 중복 키다.
+ * identity에서 주소를 다시 읽을 수 없어 보낼 때까지만 둔다. 로그에는 싣지 않는다
+ */
+export interface DirectAddresses {
+  /** 이미 있으면 그대로 둔다 */
+  put(dedupKey: string, email: string, expiresAt: Date): Promise<void>;
+  /** 기한이 지난 주소는 주지 않는다 */
+  get(dedupKey: string, now: Date): Promise<string | undefined>;
+  delete(dedupKey: string): Promise<void>;
 }

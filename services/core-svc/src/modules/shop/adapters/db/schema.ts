@@ -130,6 +130,8 @@ export const merchOrder = pgTable(
     index('merch_order_reserved_idx').on(t.stockReservedUntil).where(sql`${t.status} = 'CREATED'`),
     // 입금 기한 + 10분 만료 작업(ADR-0314)
     index('merch_order_deposit_due_idx').on(t.stockReservedUntil).where(sql`${t.status} = 'AWAITING_DEPOSIT'`),
+    // 하루 안의 결제 완료 소식(ADR-0681)
+    index('merch_order_paid_idx').on(t.paidAt).where(sql`${t.status} = 'PAID'`),
     // 구매 확정을 기다리는 주문(ADR-0632)
     index('merch_order_escrow_due_idx').on(t.escrowNextAt).where(sql`${t.pgStore} = 'ESCROW' and ${t.status} = 'PAID' and ${t.purchaseConfirmedAt} is null and (${t.escrow} or ${t.escrowCheckedAt} is null)`),
     index('merch_order_account_idx').on(t.accountId, t.orderedAt, t.id),
@@ -195,6 +197,10 @@ export const merchOrderItem = pgTable(
     index('merch_order_item_linked_ticket_idx').on(t.linkedTicketId),
     // 아직 상품 정산서에 들지 않은 항목(정산 대기 금액·주마다의 계산, 0096, ADR-0538)
     // 다른 주문에 쓴 송장인지 찾는다(0165, ADR-0649)
+    // 하루 안의 반품 요청(ADR-0682)
+    index('merch_order_item_return_requested_idx').on(t.returnRequestedAt).where(sql`${t.returnRequestedAt} is not null`),
+    // 하루 안의 발송 소식(ADR-0681)
+    index('merch_order_item_shipped_idx').on(t.shippedAt).where(sql`${t.trackingNo} is not null`),
     index('merch_order_item_tracking_idx').on(t.promoterId, t.trackingNo).where(sql`${t.trackingNo} is not null`),
     index('merch_order_item_unsettled_idx').on(t.promoterId, t.orderId).where(sql`${t.statementId} is null`),
     check('merch_order_item_cancel_reason_check', sql`${t.cancelReason} in ('UNCLAIMED', 'USER_CANCEL', 'EVENT_CANCELLED', 'TICKET_CANCELLED', 'SELLER_UNAVAILABLE')`),

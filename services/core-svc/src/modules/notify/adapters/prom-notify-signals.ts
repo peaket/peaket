@@ -174,7 +174,7 @@ export class PromNotifySignals implements NotifySignals {
     this.#latency.set({ kind, channel }, seconds);
     this.#slow.inc({ kind, channel });
   }
-  suppressed(reason: 'not_confirmed' | 'not_allowed' | 'night' | 'channel' | 'event-changed' | 'quiet_ad' | 'no_ad_consent' | 'unsubscribed' | 'expired' | 'wallet-event-changed' | 'wallet-event-cancelled' | 'wallet-ticket-changed' | 'wallet-key-registered'): void {
+  suppressed(reason: 'not_confirmed' | 'deposit_settled' | 'not_allowed' | 'night' | 'channel' | 'event-changed' | 'quiet_ad' | 'no_ad_consent' | 'unsubscribed' | 'expired' | 'wallet-event-changed' | 'wallet-event-cancelled' | 'wallet-ticket-changed' | 'wallet-key-registered'): void {
     this.#suppressed.inc({ reason });
   }
   /** 끝난 발송의 값이 남지 않게 읽을 때마다 새로 적는다. 모든 파드가 같은 표를 읽어 같은 값을 낸다(경보는 max) */

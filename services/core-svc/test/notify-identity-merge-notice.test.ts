@@ -1,5 +1,5 @@
 // F-06-1 N-T23 ③: POL-034 계정 병합의 흡수 계정 이메일 완료 통지(2026-11-28 소유자 결정).
-// identity는 주소를 저장하지 않고 병합 트랜잭션 안 gRPC 요청으로만 넘긴다. notify는 메모리 inbox에 둔 주소로
+// identity는 주소를 저장하지 않고 병합 트랜잭션 안 gRPC 요청으로만 넘긴다. notify는 보낼 때까지만 둔 주소로
 // ACCOUNT_MERGED_ABSORBED 작업 하나를 보내고, identity에 다시 묻지 않는다(재조회 없음).
 // 정본: docs/features/identity.md §2.1·§22, docs/features/notify.md §4.1·§12·§16, POL-034.
 import { fakeClock } from '@peaket/platform';
@@ -10,6 +10,7 @@ import {
   FakePushTransport,
   FanNotificationWorker,
   MailTransportError,
+  MemoryDirectAddresses,
   MemoryFanNotifyStore,
   NotificationIntake,
   type NotificationJob,
@@ -18,26 +19,6 @@ import {
 } from '../src/modules/notify/index.js';
 import { NOW_MS } from './support.js';
 import { OPTOUT_KEY, vapidKeys } from './fan-notify-support.js';
-
-/** 프로세스 안의 흡수 계정 주소 inbox(디스크·DB·로그 없음). 계획 §4 `AbsorbedNoticeInbox`와 같은 모양 */
-interface AbsorbedNoticeInboxPort {
-  put(dedupKey: string, email: string): void;
-  get(dedupKey: string): string | undefined;
-  delete(dedupKey: string): void;
-}
-
-class MemoryAbsorbedInbox implements AbsorbedNoticeInboxPort {
-  readonly rows = new Map<string, string>();
-  put(dedupKey: string, email: string) {
-    this.rows.set(dedupKey, email);
-  }
-  get(dedupKey: string) {
-    return this.rows.get(dedupKey);
-  }
-  delete(dedupKey: string) {
-    this.rows.delete(dedupKey);
-  }
-}
 
 type AbsorbedInput = { mergeId: string; absorbedAccountId: string; absorbedEmail: string };
 type AbsorbedIntake = NotificationIntake & { accountMergedAbsorbed?: (i: AbsorbedInput) => Promise<{ created: number; duplicate: number }> };
@@ -62,12 +43,11 @@ const harness = () => {
   const mail = new FakeMailTransport();
   const push = new FakePushTransport();
   const recipients = new RecordingRecipients();
-  const inbox = new MemoryAbsorbedInbox();
+  const inbox = new MemoryDirectAddresses();
   const logs: string[] = [];
-  // 새 칸(absorbedNotices)이 생겨도 기준 트리 타입 검사가 막지 않게 변수로 넘긴다
-  const intakeDeps = { store, clock, optOutKey: OPTOUT_KEY, absorbedNotices: inbox };
+  const intakeDeps = { store, clock, optOutKey: OPTOUT_KEY, directAddresses: inbox };
   const intake = new NotificationIntake(intakeDeps);
-  const workerDeps = { store, mail, push, recipients, clock, optOutKey: OPTOUT_KEY, vapid: vapidKeys(), absorbedNotices: inbox, log: (line: Record<string, unknown>) => logs.push(JSON.stringify(line)) };
+  const workerDeps = { store, mail, push, recipients, clock, optOutKey: OPTOUT_KEY, vapid: vapidKeys(), directAddresses: inbox, log: (line: Record<string, unknown>) => logs.push(JSON.stringify(line)) };
   const worker = new FanNotificationWorker(workerDeps);
   return { store, mail, push, recipients, inbox, logs, intake, worker, planned: intake as AbsorbedIntake };
 };
@@ -103,7 +83,7 @@ describe('N-T23 계정 병합 흡수 계정 이메일', () => {
 
     const key = `ACCOUNT_MERGED_ABSORBED:${mergeId}:${absorbed}:EMAIL`;
     expect(t.store.jobs.has(key)).toBe(true);
-    expect(t.inbox.rows.get(key)).toBe('absorbed@example.com');
+    expect(await t.inbox.get(key, new Date(NOW_MS))).toBe('absorbed@example.com');
     expect(JSON.stringify([...t.store.jobs.values()])).not.toContain('absorbed@example.com');
 
     expect(await t.worker.processDue(new Date(NOW_MS))).toMatchObject({ attempted: 1, sent: 1, failed: 0, dead: 0 });
@@ -111,7 +91,7 @@ describe('N-T23 계정 병합 흡수 계정 이메일', () => {
     expect(t.mail.sent[0]).toMatchObject({ to: 'absorbed@example.com', subject: '계정을 합쳤습니다' });
     expect(t.mail.sent[0]!.headers['list-unsubscribe']).toBeUndefined();
     expect(t.recipients.calls).toEqual([]); // identity 재조회 없음
-    expect(t.inbox.rows.size).toBe(0);
+    expect(await t.inbox.get(key, new Date(NOW_MS))).toBeUndefined();
     expect(t.store.deliveries[0]).toMatchObject({ channel: 'EMAIL', status: 'SENT', accountId: absorbed });
 
     for (const text of [JSON.stringify([...t.store.jobs.values()]), JSON.stringify(t.store.deliveries), t.logs.join('\n')]) {

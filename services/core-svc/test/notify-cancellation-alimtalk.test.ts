@@ -180,14 +180,15 @@ describe('N-T45 회차 취소 확정을 알림톡으로도 보낸다', () => {
     expect(t.mail.sent).toHaveLength(1);
   });
 
-  test('N-T45 ⑦ 공연 정보를 읽다 실패해도 이메일은 이미 적혀 있고, 사건을 다시 받으면 알림톡이 더해진다', async () => {
+  test('N-T45 ⑦ 공연 정보를 읽다 실패하면 아무것도 적지 않고, 사건을 다시 받으면 이메일과 알림톡을 함께 적는다', async () => {
     const t = setup();
     t.catalog.down = true;
     await expect(t.intake.tradeEvent(t.event)).rejects.toThrow('connection reset');
-    expect([...t.store.jobs.keys()]).toEqual([t.keyOf('EMAIL')]);
+    // 이메일에도 공연 이름과 일시가 들어가야 하므로 읽지 못한 채로 먼저 보내지 않는다(ADR-0680)
+    expect([...t.store.jobs.keys()]).toEqual([]);
 
     t.catalog.down = false;
-    expect(await t.intake.tradeEvent(t.event)).toBe('duplicate');
+    expect(await t.intake.tradeEvent(t.event)).toBe('created');
     expect([...t.store.jobs.keys()].sort()).toEqual([t.keyOf('ALIMTALK'), t.keyOf('EMAIL')]);
   });
 
@@ -198,7 +199,7 @@ describe('N-T45 회차 취소 확정을 알림톡으로도 보낸다', () => {
     expect([...t.store.jobs.keys()]).toEqual([t.keyOf('EMAIL')]);
   });
 
-  test('N-T45 ⑧ 연기·환급·환급 실패는 그대로 이메일만 간다', async () => {
+  test('N-T45 ⑧ 연기·환급·환급 실패에는 알림톡을 보내지 않는다(웹 푸시를 받지 않는 계정이면 이메일만 간다)', async () => {
     const t = setup();
     const { orderId, eventId, accountId } = t.event;
     for (const type of ['EVENT_POSTPONED', 'REFUNDED', 'REFUND_FAILED'] as const) await t.intake.tradeEvent({ type, orderId, eventId, accountId });

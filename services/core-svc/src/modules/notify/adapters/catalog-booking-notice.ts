@@ -38,6 +38,7 @@ export class CatalogBookingNoticeView implements NoticeCatalogView {
       venueName: row.place?.name ?? '',
       eventStartsAt: row.event.startsAt.toISOString(),
       tierNames,
+      sellerName: s.legalName,
       seller,
     };
   }

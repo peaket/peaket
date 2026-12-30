@@ -90,6 +90,7 @@ import {
   DrizzleNotifyHeldEvents,
   DrizzleNotifyUsageLedger,
   DrizzlePartnerNoticeStore,
+  PartnerNotices,
   DrizzleWebhookStore,
   DrizzlePartnerInboxSubjects,
   DrizzlePartnerInboxWriter,
@@ -98,12 +99,15 @@ import {
   SettlementNoticeHandler,
   FAN_NOTIFY_OPTOUT_KEY,
   FanNotificationWorker,
+  GrpcOrderTransfers,
   HttpBookingNoticeReader,
   HttpsWebhookTransport,
   mergeNoticeHandlers,
   mergeNoticeServiceDefinition,
   turnAlertHandlers,
   turnAlertServiceDefinition,
+  withdrawalNoticeHandlers,
+  withdrawalNoticeServiceDefinition,
   FraudAppealNotices,
   AppealNotices,
   NotificationIntake,
@@ -130,7 +134,7 @@ import {
   providerAccountConfigFromEnv,
 } from './modules/notify/index.js';
 import { AuthorityDataReads, authorityDataHandlers, coreAuthorityPackage, DrizzleAuthorityPosts } from './modules/authority-data/index.js';
-import { DrizzleShopOrderStore, GrpcAccountPhones, GrpcHeldTickets, GrpcMerchPayments, MerchLinkedCancel, MerchReturns, SystemRefunds, TicketEndedHandler, merchReturnService, RedisMerchStock, type ShopLogger, ShopSignals, closedShopReauthGate, shopReauthGateFromEnv, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock } from './modules/shop/index.js';
+import { DrizzleShopOrderStore, GrpcAccountPhones, GrpcHeldTickets, GrpcMerchPayments, MerchLinkedCancel, MerchOrderNotices, MerchReturns, SystemRefunds, TicketEndedHandler, merchReturnService, RedisMerchStock, type ShopLogger, ShopSignals, closedShopReauthGate, shopReauthGateFromEnv, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock } from './modules/shop/index.js';
 import {
   HttpAppealTargets,
   HttpCaseRequests,
@@ -520,6 +524,10 @@ appealRecords.attachNotices(appealNotices);
 const merchReturns = service.app.get(MerchReturns);
 const merchReturnNotices = setInterval(() => void merchReturns.notify(appealNotices).catch((err: unknown) => service.logger.warn({ err: errorSummary(err) }, '반품 소식을 읽지 못했다(다음 바퀴에 다시 한다)')), 60_000);
 merchReturnNotices.unref();
+// 굿즈 주문의 확인·입금 안내·발송 소식도 같은 까닭으로 여기서 1분 [가정]마다 본다(ADR-0681)
+const merchOrderNotices = service.app.get(MerchOrderNotices);
+const merchOrderNoticeTimer = setInterval(() => void merchOrderNotices.run(service.app.get(NotificationIntake), service.app.get(PartnerNotices)).catch((err: unknown) => service.logger.warn({ err: errorSummary(err) }, '굿즈 주문 소식을 읽지 못했다(다음 바퀴에 다시 한다)')), 60_000);
+merchOrderNoticeTimer.unref();
 const supportGrpcPort = process.env.PEAKET_SUPPORT_GRPC_PORT ? Number(process.env.PEAKET_SUPPORT_GRPC_PORT) : undefined;
 const supportViewOptions = { ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}), views: supportViews, restrictions: supportRestrictions, notices: fraudAppealNotices, restrictionNotices: appealNotices };
 const supportGrpc = supportGrpcPort && Number.isInteger(supportGrpcPort) ? startSupportGrpc({ port: supportGrpcPort, ...supportViewOptions }) : undefined;
@@ -606,6 +614,11 @@ const businessGrpcServices: GrpcServiceBinding[] = [
     // F-06-1 POL-034: identity가 병합 트랜잭션 안에서 흡수 계정 주소를 한 번 넘기는 병합 통지(내부 토큰은 서버 가로채기가 본다)
     definition: mergeNoticeServiceDefinition(),
     handlers: mergeNoticeHandlers(service.app.get(NotificationIntake), (method, err) => service.logger.error({ err, method }, 'MergeNoticeService 처리 실패')),
+  },
+  {
+    // 탈퇴 완료 통지(ADR-0681). identity가 이메일을 지우기 전에 읽어 넘긴다(내부 토큰은 서버 가로채기가 본다)
+    definition: withdrawalNoticeServiceDefinition(),
+    handlers: withdrawalNoticeHandlers(service.app.get(NotificationIntake), (method, err) => service.logger.error({ err, method }, 'WithdrawalNoticeService 처리 실패')),
   },
   {
     // 차례 임박 웹 푸시(ADR-0533). queue-svc만 부른다(내부 토큰은 서버 가로채기가 본다)
@@ -749,9 +762,11 @@ else {
     optOutKey: service.app.get(FAN_NOTIFY_OPTOUT_KEY),
     ...(bookingNotice ? { noticeReader: bookingNotice } : {}),
     catalog: new CatalogBookingNoticeView(new DrizzleCatalogRepository(consumerDatabase, partnerDatabase, systemClock)),
+    ...(ticketGrpc ? { orderTransfers: new GrpcOrderTransfers(ticketGrpc, lbProfile) } : {}),
     heldEvents: new DrizzleNotifyHeldEvents(consumerDatabase),
     signals: notifySignals,
   });
+  if (!ticketGrpc) service.logger.warn({ kind: 'notify-order-transfers-wiring' }, 'PEAKET_TICKET_GRPC_URL이 없어 회차 취소·연기를 양도받은 사람에게 알리지 않는다');
   // 파트너 웹훅에 넣을 사건(ADR-0564). 회차의 판매자는 소비자 풀로 읽고 발송 행은 발송기 풀(core_notify)로 넣는다. 보내는 일은 webhookWorker가 한다
   const purchaseHttp = process.env.PEAKET_PURCHASE_HTTP_URL;
   const webhookSources = new WebhookSources({
@@ -784,7 +799,7 @@ else {
       }),
       // 회차·판매자는 소비자 풀(core_app)로 읽고, 알림함에는 발송기 풀(core_notify)로 넣는다(ADR-0517)
       settlements: new SettlementNoticeHandler(
-        new PartnerInboxSources({ subjects: new DrizzlePartnerInboxSubjects(consumerDatabase), writer: new DrizzlePartnerInboxWriter(notifyDatabase, partnerInboxSignals), clock: systemClock }),
+        new PartnerInboxSources({ subjects: new DrizzlePartnerInboxSubjects(consumerDatabase), writer: new DrizzlePartnerInboxWriter(notifyDatabase, partnerInboxSignals), mails: new DrizzlePartnerNoticeStore(notifyDatabase, partnerInboxSignals), clock: systemClock }),
         webhookSources,
       ),
       tickets: new TicketEndedHandler(new MerchLinkedCancel({ store: consumerOrders, refunds: new SystemRefunds({ store: consumerOrders, payments: grpcPayments ?? unavailableMerchPayments, clock: systemClock, signals: shopSignals, logger: service.logger }) }), ticketsReader!),
@@ -813,6 +828,7 @@ function shutdown(): Promise<void> {
     fanNotifyWorker?.stop();
     broadcastLoop?.stop();
     clearInterval(merchReturnNotices);
+    clearInterval(merchOrderNoticeTimer);
     partnerNotificationWorker?.stop();
     walletReminderProducer?.stop();
     notifyBudgetGuard.stop();

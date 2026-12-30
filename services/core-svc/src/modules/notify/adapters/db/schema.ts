@@ -1,10 +1,11 @@
 // notify Drizzle 스키마(docs/data.md webhook_endpoint·webhook_delivery, BUILD_ORDER BAT-610 서버 잔여).
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, customType, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import type { FraudNoticeState } from '../../domain/fraud-notices.js';
 import type { PartnerNoticeInput } from '../../domain/partner-notice.js';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 
 export const webhookEndpoint = pgTable(
   'webhook_endpoint',
@@ -298,6 +299,17 @@ export const fraudAppealNotice = pgTable(
   ],
 );
 
+/** 로그인할 수 없게 된 사람에게 한 번 보낼 주소(0167, ADR-0681). 암호문만 두고 보낸 뒤 바로 지운다 */
+export const notificationDirectAddress = pgTable(
+  'notification_direct_address',
+  {
+    dedupKey: text('dedup_key').primaryKey(),
+    sealedAddress: bytea('sealed_address').notNull(),
+    expiresAt: at('expires_at').notNull(),
+  },
+  (t) => [check('notification_direct_address_dedup_key_check', sql`char_length(${t.dedupKey}) between 1 and 200`), index('notification_direct_address_expires_idx').on(t.expiresAt)],
+);
+
 // F-06-3-notice 파트너 알림 원장(0084, docs/data.md partner_notification, ADR-0468).
 // 받는 주소·상호·금액·본문은 두지 않는다. 주소는 보내는 순간 promoter.email에서 읽는다.
 export const partnerNotification = pgTable(
@@ -319,7 +331,7 @@ export const partnerNotification = pgTable(
   },
   (t) => [
     check('partner_notification_status_check', sql`${t.status} in ('PENDING', 'RETRYING', 'SENT', 'DEAD', 'EXPIRED')`),
-    check('partner_notification_kind_check', sql`${t.kind} in ('PAYOUT_POSTPONED', 'URGENT_NOTICE')`),
+    check('partner_notification_kind_check', sql`${t.kind} in ('PAYOUT_POSTPONED', 'URGENT_NOTICE', 'PAYOUT_ACCOUNT_CHANGED', 'PAYOUT_FAILED', 'PAYOUT_HELD', 'MERCH_RETURN_REQUESTED')`),
     check('partner_notification_attempts_check', sql`${t.attempts} >= 0`),
     check('partner_notification_dedup_key_check', sql`char_length(${t.dedupKey}) between 1 and 200`),
     check('partner_notification_error_check', sql`${t.lastError} is null or char_length(${t.lastError}) <= 64`),
@@ -349,7 +361,7 @@ export const partnerInbox = pgTable(
     unique('partner_inbox_promoter_logical_key_uq').on(t.promoterId, t.logicalKey),
     /** 읽음의 외래 키가 판매자까지 함께 가리키게 한다(남의 알림에 제 판매자로 읽음을 넣지 못한다) */
     unique('partner_inbox_id_promoter_uq').on(t.id, t.promoterId),
-    check('partner_inbox_kind_check', sql`${t.kind} in ('SALE_REVIEW_APPROVED', 'SALE_REVIEW_REJECTED', 'SELLER_CHANGE_DECIDED', 'WEBHOOK_DELIVERY_FAILED', 'WEBHOOK_DISABLED', 'PAYOUT_POSTPONED', 'SETTLEMENT_NOTIFIED', 'PAYOUT_COMPLETED', 'EVENT_CANCELLATION_DECIDED', 'URGENT_NOTICE', 'PRODUCTION_IMAGE_TAKEN_DOWN', 'PRODUCTION_IMAGE_RESTORED')`),
+    check('partner_inbox_kind_check', sql`${t.kind} in ('SALE_REVIEW_APPROVED', 'SALE_REVIEW_REJECTED', 'SELLER_CHANGE_DECIDED', 'WEBHOOK_DELIVERY_FAILED', 'WEBHOOK_DISABLED', 'PAYOUT_POSTPONED', 'SETTLEMENT_NOTIFIED', 'PAYOUT_COMPLETED', 'EVENT_CANCELLATION_DECIDED', 'URGENT_NOTICE', 'PRODUCTION_IMAGE_TAKEN_DOWN', 'PRODUCTION_IMAGE_RESTORED', 'PAYOUT_ACCOUNT_CHANGED', 'PAYOUT_FAILED', 'PAYOUT_HELD', 'MERCH_RETURN_REQUESTED')`),
     check('partner_inbox_logical_key_check', sql`char_length(${t.logicalKey}) between 1 and 200`),
     index('partner_inbox_promoter_created_idx').on(t.promoterId, t.createdAt, t.id),
     index('partner_inbox_created_idx').on(t.createdAt),

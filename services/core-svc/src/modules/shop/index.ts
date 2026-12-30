@@ -141,6 +141,10 @@ export { shopGuard, toPlatformProblem } from './application/shop-problems.js';
 // 반품의 환급·분쟁·지연(ADR-0628)
 export { MerchReturns, type ReturnNotices } from './application/merch-returns.js';
 export { decisionsFor, mayBeLateRefund, MERCH_RETURN_STORE, type MerchReturnFact, type MerchReturnStore, planReturnRefund, RETURN_ARRIVAL_DELAY_MS, returnFeeOf, type ReturnDecision, type ReturnUpdate } from './domain/merch-return.js';
+export { MerchOrderNotices, type MerchOrderNotifier, type MerchReturnNotifier } from './application/merch-order-notices.js';
+export { MERCH_ORDER_NEWS_STORE, type MerchOrderNews, type MerchOrderNewsStore, type MerchReturnRequest } from './domain/merch-order-news.js';
+export { DrizzleMerchOrderNews } from './adapters/db/drizzle-merch-order-news.js';
+export { MemoryMerchOrderNews } from './adapters/memory-merch-order-news.js';
 export { DrizzleMerchReturnStore } from './adapters/db/drizzle-merch-returns.js';
 export { MemoryMerchReturnStore } from './adapters/memory-merch-returns.js';
 export { merchReturnService } from './inbound/merch-returns.grpc.js';

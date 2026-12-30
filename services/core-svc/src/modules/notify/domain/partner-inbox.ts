@@ -16,6 +16,10 @@ export const PARTNER_INBOX_KINDS = [
   'URGENT_NOTICE',
   'PRODUCTION_IMAGE_TAKEN_DOWN',
   'PRODUCTION_IMAGE_RESTORED',
+  'PAYOUT_ACCOUNT_CHANGED',
+  'PAYOUT_FAILED',
+  'PAYOUT_HELD',
+  'MERCH_RETURN_REQUESTED',
 ] as const;
 export type PartnerInboxKind = (typeof PARTNER_INBOX_KINDS)[number];
 export type PartnerInboxVars = Readonly<Record<string, string | boolean>>;
@@ -211,7 +215,7 @@ const roundVars = (r: PartnerInboxRound) => ({ productionTitle: r.productionTitl
 const statementVars = (s: StatementSubject): PartnerInboxVars =>
   'round' in s ? { statementKind: 'EVENT', ...roundVars(s.round) } : { statementKind: 'PRODUCT', periodStart: s.periodStart, periodEnd: s.periodEnd };
 
-const settlementEntry = (kind: 'SETTLEMENT_NOTIFIED' | 'PAYOUT_COMPLETED', o: SettlementOccurrence, vars: PartnerInboxVars): PartnerInboxEntry => ({
+const settlementEntry = (kind: 'SETTLEMENT_NOTIFIED' | 'PAYOUT_COMPLETED' | 'PAYOUT_FAILED' | 'PAYOUT_HELD', o: SettlementOccurrence, vars: PartnerInboxVars): PartnerInboxEntry => ({
   promoterId: o.promoterId,
   logicalKey: `settlement:${o.eventKey}`,
   kind,
@@ -223,6 +227,33 @@ const settlementEntry = (kind: 'SETTLEMENT_NOTIFIED' | 'PAYOUT_COMPLETED', o: Se
 /** 금액·결제사·정산서 ID는 싣지 않는다. 정산 화면이 보인다(ADR-0517 결정 5) */
 export const settlementNotifiedEntry = (o: SettlementOccurrence & { readonly reason: StatementNoticeReason }): PartnerInboxEntry => settlementEntry('SETTLEMENT_NOTIFIED', o, { reason: o.reason });
 export const payoutCompletedEntry = (o: SettlementOccurrence): PartnerInboxEntry => settlementEntry('PAYOUT_COMPLETED', o, {});
+
+/** 파트너가 알아야 하는 지급 보류의 까닭(ADR-0682). 파트너가 계좌를 바꿔 생긴 보류는 그 알림이 따로 가므로 뺀다 */
+export const PAYOUT_HOLD_REASONS = ['KYC', 'BALANCE', 'ACCOUNT_MISMATCH', 'SALE_SUSPENDED', 'RECALCULATION'] as const;
+export type PayoutHoldReason = (typeof PAYOUT_HOLD_REASONS)[number];
+
+export const payoutFailedEntry = (o: SettlementOccurrence): PartnerInboxEntry => settlementEntry('PAYOUT_FAILED', o, {});
+export const payoutHeldEntry = (o: SettlementOccurrence & { readonly reason: PayoutHoldReason }): PartnerInboxEntry => settlementEntry('PAYOUT_HELD', o, { reason: o.reason });
+
+/** 은행과 계좌번호는 싣지 않는다. 정산 계좌 화면이 보인다 */
+export const payoutAccountChangedEntry = (d: { readonly promoterId: string; readonly noticeId: string; readonly changedAt: Date; readonly holdUntil: Date }): PartnerInboxEntry => ({
+  promoterId: d.promoterId,
+  logicalKey: d.noticeId,
+  kind: 'PAYOUT_ACCOUNT_CHANGED',
+  vars: { changedAt: d.changedAt.toISOString(), holdUntil: d.holdUntil.toISOString() },
+  targetId: null,
+  createdAt: d.changedAt,
+});
+
+/** 구매자의 이름·연락처와 반품 사유는 싣지 않는다. 주문 화면이 보인다 */
+export const merchReturnRequestedEntry = (d: { readonly promoterId: string; readonly noticeId: string; readonly orderId: string; readonly orderNumber: string; readonly requestedAt: Date }): PartnerInboxEntry => ({
+  promoterId: d.promoterId,
+  logicalKey: d.noticeId,
+  kind: 'MERCH_RETURN_REQUESTED',
+  vars: { orderNumber: d.orderNumber },
+  targetId: d.orderId,
+  createdAt: d.requestedAt,
+});
 
 /** ops-svc가 끝낸 회차 취소·연기 요청의 결과. 내부 판정 사유·판정자·귀책은 받지 않는다 */
 export type EventCancellationOutcome =

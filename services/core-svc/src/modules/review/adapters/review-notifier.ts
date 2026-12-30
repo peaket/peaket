@@ -1,4 +1,4 @@
-// 신고·조치 알림 어댑터. 운영은 로그 한 줄만 남긴다(notify 모듈 연결은 뒤 단계). 시험은 MemoryReviewNotifier를 쓴다.
+// 신고·조치 알림 어댑터. 로그 한 줄을 남기고, 운영은 알림 접수(notify 모듈)로도 넘긴다. 시험은 MemoryReviewNotifier를 쓴다.
 import type { ExternalHttpClient } from '@peaket/platform';
 import type { ReportRecord, ReviewRecord } from '../domain/review.js';
 import type { ReviewCaseSink, ReviewNotifier } from '../domain/ports.js';
@@ -21,9 +21,10 @@ export class LogReviewNotifier implements ReviewNotifier {
   }
 }
 
-/** 후기 조치 알림을 알림 접수(notify 모듈)로 넘기는 길. 모듈 사이는 main 조립에서만 잇는다 */
+/** 후기 조치와 신고 결과를 알림 접수(notify 모듈)로 넘기는 길. 모듈 사이는 main 조립에서만 잇는다 */
 export interface ReviewModerationIntake {
   reviewModerated(i: { reviewId: string; accountId: string; action: 'HIDDEN' | 'RESTORED'; requestId: string }): Promise<unknown>;
+  reviewReportDecided(i: { reportId: string; reporterAccountId: string; outcome: NonNullable<ReportRecord['outcome']>; decidedAtMs: number; rightsHolder: boolean; notifyChannel?: 'APP' | 'EMAIL' }): Promise<unknown>;
 }
 
 /**
@@ -39,11 +40,28 @@ export class IntakeReviewNotifier extends LogReviewNotifier {
 
   override async moderationApplied(r: ReviewRecord, action: string, reason: string): Promise<void> {
     await super.moderationApplied(r, action, reason);
-    if (action === 'NO_ACTION' || !this.#intake) return;
+    if (action === 'NO_ACTION') return;
+    await this.#tell({ kind: 'review-moderation-notice-failed', reviewId: r.reviewId }, (intake) =>
+      intake.reviewModerated({ reviewId: r.reviewId, accountId: r.accountId, action: action === 'RELEASE' || action === 'NOTICE_WITHDRAWN' ? 'RESTORED' : 'HIDDEN', requestId: String(r.updatedAtMs) }),
+    );
+  }
+
+  /** 신고한 사람과 권리 침해 삭제를 요청한 사람에게 결과를 알린다(POL-044, 정보통신망법 §44의2②). 조치 사유는 넘기지 않는다 */
+  override async reportResolved(r: ReportRecord, outcome: ReportRecord['outcome']): Promise<void> {
+    await super.reportResolved(r, outcome);
+    if (!outcome) return;
+    await this.#tell({ kind: 'review-report-notice-failed', reportId: r.reportId }, (intake) =>
+      intake.reviewReportDecided({ reportId: r.reportId, reporterAccountId: r.reporterAccountId, outcome, decidedAtMs: r.resolvedAtMs ?? r.createdAtMs, rightsHolder: r.rightsHolder, ...(r.notifyChannel ? { notifyChannel: r.notifyChannel } : {}) }),
+    );
+  }
+
+  /** 알림은 최선 노력이다. 실패해도 이미 한 조치를 되돌리지 않고 경고 줄을 남긴다 */
+  async #tell(failure: Record<string, unknown>, send: (intake: ReviewModerationIntake) => Promise<unknown>): Promise<void> {
+    if (!this.#intake) return;
     try {
-      await this.#intake.reviewModerated({ reviewId: r.reviewId, accountId: r.accountId, action: action === 'RELEASE' || action === 'NOTICE_WITHDRAWN' ? 'RESTORED' : 'HIDDEN', requestId: String(r.updatedAtMs) });
+      await send(this.#intake);
     } catch (err) {
-      console.warn(JSON.stringify({ kind: 'review-moderation-notice-failed', reviewId: r.reviewId, err: err instanceof Error ? err.name : 'unknown' }));
+      console.warn(JSON.stringify({ ...failure, err: err instanceof Error ? err.name : 'unknown' }));
     }
   }
 }

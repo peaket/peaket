@@ -22,8 +22,8 @@ export { BookingConfirmedHandler, TRADE_ORDERS_TOPIC } from './booking-confirmed
 /** core 소비자 그룹 하나가 함께 읽는 토픽(탈퇴·계정 병합·회차 판매 상태·정산 사건·표 취소). 토픽마다 그룹을 두지 않는다 */
 export const CORE_TOPICS = [ACCOUNTS_WITHDRAWN_TOPIC, CATALOG_ACCOUNTS_MERGED_TOPIC, SEATS_TOPIC, SETTLEMENTS_TOPIC, TICKETS_TOPIC] as const;
 
-/** F-06-1 알림 처리기가 읽는 토픽(로그인 수단 변경·새 기기 로그인·주문 사건). notify 처리기를 붙일 때만 core 그룹이 함께 읽는다 */
-export const CORE_INTAKE_TOPICS = ['identity.login-methods-changed', 'identity.new-device-logins', 'identity.ad-consents-changed', 'identity.verifications-expiring', 'trade.orders'] as const;
+/** F-06-1 알림 처리기가 읽는 토픽(로그인 수단 변경·새 기기 로그인·세션 종료·주문 사건). notify 처리기를 붙일 때만 core 그룹이 함께 읽는다 */
+export const CORE_INTAKE_TOPICS = ['identity.login-methods-changed', 'identity.new-device-logins', 'identity.ad-consents-changed', 'identity.verifications-expiring', 'control.sessions-terminated', 'trade.orders'] as const;
 
 /** main이 켜는 전체 소비자 토픽(F-05-8·F-06-1·F-07-12) */
 export const CORE_ALL_TOPICS = [...CORE_TOPICS, ...CORE_INTAKE_TOPICS] as const;
