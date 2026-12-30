@@ -1,7 +1,7 @@
 // 정산이 ops-svc에 보내는 일(CS 건·운영 경보·정산 계좌 변경 감사, ADR-0369 결정 10, ADR-0370 결정 5·8, F-07-7 계획 §5.1 (파) (마)).
 // 요청 행은 정산 쓰기와 같은 트랜잭션에 이미 남아 있다. 여기서는 보내고, 거절을 세고, 보낸 표시를 한다.
 import type { OpsIntakeRow, OpsIntakeTarget } from '../domain/ports.js';
-import { type OpsRefusal, SettlementProblem } from '../domain/settlement.js';
+import { type OpsRefusal, type PayoutAccountChangeRecord, SettlementProblem } from '../domain/settlement.js';
 import type { SettlementDeps } from './settlement-deps.js';
 
 /** ops에 다시 보내기의 한 번 상한 [가정] */
@@ -17,7 +17,7 @@ const refusalOf = (e: unknown): OpsRefusal | undefined => {
   return typeof r === 'string' && REFUSALS.has(r) ? (r as OpsRefusal) : undefined;
 };
 
-export type OpsIntakeDeps = Pick<SettlementDeps, 'store' | 'clock' | 'log' | 'caseNotice' | 'signals' | 'payoutAccountAudit' | 'alerts'>;
+export type OpsIntakeDeps = Pick<SettlementDeps, 'store' | 'clock' | 'log' | 'caseNotice' | 'signals' | 'payoutAccountAudit' | 'payoutAccountNotices' | 'alerts'>;
 
 export class OpsIntake {
   constructor(private readonly d: OpsIntakeDeps) {}
@@ -51,7 +51,10 @@ export class OpsIntake {
     return { sent, pending: rows.length - sent };
   }
 
-  /** 보내지 않은 정산 계좌 변경 행을 ops 감사(PAYOUT_ACCOUNT_CHANGED)로 보낸다(정산 일꾼 30분마다, ADR-0370 결정 5) */
+  /**
+   * 보내지 않은 정산 계좌 변경 행을 ops 감사(PAYOUT_ACCOUNT_CHANGED)로 보낸다(정산 일꾼 30분마다, ADR-0370 결정 5).
+   * 바뀐 직후 파트너에게 알리지 못했을 수 있어 알림도 함께 다시 보낸다(ADR-0682). 둘 다 보내야 보낸 행이 된다
+   */
   async retryPayoutAccountAudits(limit = CASE_RETRY_LIMIT): Promise<{ sent: number; pending: number }> {
     const rows = await this.d.store.listUnsentPayoutAccountChanges(limit);
     const sink = this.d.payoutAccountAudit;
@@ -77,12 +80,24 @@ export class OpsIntake {
           },
         }),
       );
-      if (ok) {
+      if (ok && (await this.#partnerTold(r))) {
         await this.d.store.markPayoutAccountChangeSent(r.id, this.#now());
         sent += 1;
       }
     }
     return { sent, pending: rows.length - sent };
+  }
+
+  /** 계좌가 바뀌지 않은 시도(예금주 불일치)는 알리지 않는다 */
+  async #partnerTold(r: PayoutAccountChangeRecord): Promise<boolean> {
+    if (r.result === 'HOLDER_MISMATCH' || !r.holdUntil || !this.d.payoutAccountNotices) return true;
+    try {
+      await this.d.payoutAccountNotices.changed({ changeId: r.id, promoterId: r.promoterId, changedAt: r.createdAt, holdUntil: r.holdUntil });
+      return true;
+    } catch (e) {
+      this.d.log?.payoutJobFailed?.({ job: 'payout-account-notice', reason: e instanceof Error ? e.name : 'unknown', at: this.#now() });
+      return false;
+    }
   }
 
   /** 보내지 않은 운영 경보 요청을 ops 운영 경보 받기로 보낸다(정산 일꾼 30분마다, ADR-0370 결정 8) */

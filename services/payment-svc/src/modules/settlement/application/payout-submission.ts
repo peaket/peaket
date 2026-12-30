@@ -569,7 +569,7 @@ export class PayoutSubmission {
       if (s.status !== 'CONFIRMED') continue;
       const audit = statementAudit(this.d.clock, s.statementId, 'CONFIRMED', 'CONFIRMED', 'payout-postponed', 'system', now);
       const next: StatementRecord = { ...s, payoutDate: newDate, updatedAt: now };
-      transitions.push({ statementId: s.statementId, from: ['CONFIRMED'], to: 'CONFIRMED', set: { payoutDate: newDate }, expect: { payoutBatchId: b.batchId }, optional: true, updatedAt: now, audits: [audit], events: [payoutEvent(next, 'PAYOUT_HELD', s.payoutAmount, now, audit.auditId)] });
+      transitions.push({ statementId: s.statementId, from: ['CONFIRMED'], to: 'CONFIRMED', set: { payoutDate: newDate }, expect: { payoutBatchId: b.batchId }, optional: true, updatedAt: now, audits: [audit], events: [{ ...payoutEvent(next, 'PAYOUT_HELD', s.payoutAmount, now, audit.auditId), postponedTo: newDate }] });
     }
     const out = await this.d.store.writePayoutChanges({
       payoutUpdates: payouts.filter((p) => !p.sendKey).map((p) => ({ payoutId: p.payoutId, from: ['REQUESTED'], expect: { sendKey: null }, set: { payoutDate: nextBankBusinessDay(p.payoutDate, holidaysOf(this.d)), updatedAt: now } })),

@@ -350,7 +350,7 @@ describe('J-T38 ⑤ 묶음 때의 사건', () => {
     const partial = await x.settlements.recordReceivable({ promoterId: c, pg: 'TOSS', cause: 'REFUND_AFTER_PAYOUT', amount: 2_000_000 });
     const batch = await x.settlements.createPayoutBatch({ pg: 'TOSS', pgStore: 'STANDARD', payoutDate: MON, actor: randomUUID() });
     expect([batch.statementCount, batch.totalAmount]).toEqual([1, 750_000]);
-    expect(x.events('PAYOUT_HELD')).toEqual([expect.objectContaining({ statementId: sb.statementId, promoterId: b, amount: 700_000 })]);
+    expect(x.events('PAYOUT_HELD')).toEqual([expect.objectContaining({ statementId: sb.statementId, promoterId: b, amount: 700_000, holdReason: x.store.statements.get(sb.statementId)!.holdReason })]);
     expect(x.events('RECEIVABLE_CLOSED')).toEqual([expect.objectContaining({ promoterId: a, statementId: sa.statementId, amount: 250_000 })]);
     expect(x.store.receivables.get(closed.receivableId)).toMatchObject({ remaining: 0, status: 'CLOSED' });
     expect(x.store.receivables.get(partial.receivableId)).toMatchObject({ remaining: 1_500_000, status: 'OPEN' });
@@ -752,6 +752,8 @@ describe('J-T5 응답 없음·처리 중·마감·두 파드', () => {
     expect(x.store.batches.get(batchId)).toMatchObject({ status: 'APPROVED', payoutDate: TUE, nextSubmitAt: null });
     expect(x.cases('PAYOUT_DELAYED')).toEqual([expect.objectContaining({ kind: 'PAYOUT_DELAYED', sourceId: batchId })]);
     expect(x.events('PAYOUT_HELD').map((e) => [e.statementId, e.amount]).sort()).toEqual(ss.map((s) => [s.statementId, s.payoutAmount]).sort());
+    // N-T50 ① 보류가 아니라 지급일만 미룬 것이라 까닭 없이 새 지급일을 싣는다(ADR-0682)
+    expect(x.events('PAYOUT_HELD').map((e) => [e.postponedTo, e.holdReason])).toEqual(ss.map(() => [TUE, undefined]));
     // E-01(ADR-0369 결정 14): 정산서는 상태 그대로(CONFIRMED·묶음에 붙음) 지급일만 바뀌고, 같은 상태의 감사 한 줄(payout-postponed·system)이 남는다
     for (const s of ss) expect(x.store.statements.get(s.statementId)).toMatchObject({ status: 'CONFIRMED', payoutBatchId: batchId, payoutDate: TUE });
     expect(x.store.statementAudits.filter((a) => a.reason === 'payout-postponed').map((a) => [a.statementId, a.fromStatus, a.toStatus, a.actor]).sort()).toEqual(ss.map((s) => [s.statementId, 'CONFIRMED', 'CONFIRMED', 'system']).sort());

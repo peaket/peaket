@@ -6,6 +6,7 @@ import type {
   DueEventSettlementSource,
   EventCommissionRateSource,
   PayoutAccountAuditSink,
+  PayoutAccountNotices,
   PayoutApprovalVerifier,
   PayoutGateway,
   PgBalanceSource,
@@ -69,6 +70,7 @@ export interface SettlementDeps {
   readonly portoneConfig?: PortonePayoutConfig;
   /** ops 감사 받기(PAYOUT_ACCOUNT_CHANGED). 없으면 변경 행은 남고 보낸 시각이 빈다 */
   readonly payoutAccountAudit?: PayoutAccountAuditSink;
+  readonly payoutAccountNotices?: PayoutAccountNotices;
   /** ops 운영 경보 받기. 없으면 경보 요청 행은 남고 보낸 시각이 빈다 */
   readonly alerts?: SettlementAlertSink;
 }

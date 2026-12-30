@@ -9,6 +9,7 @@ import type {
   EventCommissionRateSource,
   EventLabelSource,
   PayoutAccountAuditSink,
+  PayoutAccountNotices,
   PayoutApprovalVerifier,
   PayoutGateway,
   PortonePlatformTransport,
@@ -87,6 +88,8 @@ export interface SettlementModuleDeps {
   readonly portoneConfig?: PortonePayoutConfig;
   /** ops 감사 받기·운영 경보 받기(F-07-7) */
   readonly payoutAccountAudit?: PayoutAccountAuditSink;
+  /** 정산 계좌 변경을 파트너에게 알리는 길. 없으면(local·시험) 알리지 않는다 */
+  readonly payoutAccountNotices?: PayoutAccountNotices;
   readonly alerts?: SettlementAlertSink;
 }
 
@@ -155,6 +158,7 @@ export class SettlementModule {
             ...(deps.portone ? { portone: deps.portone } : {}),
             ...(deps.portoneConfig ? { portoneConfig: deps.portoneConfig } : {}),
             ...(deps.payoutAccountAudit ? { payoutAccountAudit: deps.payoutAccountAudit } : {}),
+            ...(deps.payoutAccountNotices ? { payoutAccountNotices: deps.payoutAccountNotices } : {}),
             ...(deps.alerts ? { alerts: deps.alerts } : {}),
             ...(deps.sellerCompanies ? { sellerCompanies: deps.sellerCompanies } : {}),
             ...(deps.payoutOnsale ? { payoutOnsale: deps.payoutOnsale } : {}),

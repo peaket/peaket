@@ -8,7 +8,7 @@ import { type AdminAuthz, type AdminAuthzPort, createPlatformLogger, createServi
 import type { Writable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { HttpSettlementCaseNotice, ManualPortonePayoutGateway, MemoryReauthVerifier, MemorySettlementPaymentSource, MemorySettlementStore, settlementApprovalLog, SettlementModule, Settlements, UnavailableTossPayoutGateway } from '../../src/modules/settlement/index.js';
-import type { PayoutApprovalVerifier, PayoutGateway, PgLedgerSource, PayoutOnsaleWindow, ReauthVerifier, SellerCompanySource, TossPayoutTransport, SaleSuspensionSource, SettlementPaymentSource, SettlementStore, VerifiedPayoutApproval } from '../../src/modules/settlement/domain/ports.js';
+import type { PayoutAccountNotices, PayoutApprovalVerifier, PayoutGateway, PgLedgerSource, PayoutOnsaleWindow, ReauthVerifier, SellerCompanySource, TossPayoutTransport, SaleSuspensionSource, SettlementPaymentSource, SettlementStore, VerifiedPayoutApproval } from '../../src/modules/settlement/domain/ports.js';
 import { portonePayoutConfigured, type PortonePayoutConfig } from '../../src/modules/settlement/domain/payout-adapters.js';
 import { PromSettlementSignals } from '../../src/modules/settlement/adapters/prom-settlement-signals.js';
 import { assembleOpsSettlementSinks, assemblePortonePlatform } from '../../src/start.js';
@@ -101,12 +101,23 @@ export interface BuiltSettlements<S extends SettlementStore> {
   portoneConfig: PortonePayoutConfig | undefined;
   registry: Registry;
   log: ReturnType<typeof logSink>;
+  accountNotices: RecordingAccountNotices;
   /** Settlements에 넣은 의존(HTTP 조립 시험이 SettlementModule.register에 같은 값을 넣는다) */
   deps: ConstructorParameters<typeof Settlements>[0];
 }
 
 export interface Harness extends BuiltSettlements<MemorySettlementStore> {
   payments: MemorySettlementPaymentSource;
+}
+
+/** 정산 계좌 변경 알림(core-svc) 대역. 받은 것만 남긴다 */
+export class RecordingAccountNotices implements PayoutAccountNotices {
+  readonly sent: Parameters<PayoutAccountNotices['changed']>[0][] = [];
+  down = false;
+  async changed(c: Parameters<PayoutAccountNotices['changed']>[0]): Promise<void> {
+    if (this.down) throw new Error('core-svc 503');
+    this.sent.push(c);
+  }
 }
 
 /** 저장소·결제 원장을 받아 F-07-7 의존을 끼운 Settlements를 만든다(메모리·Drizzle 공용) */
@@ -120,6 +131,7 @@ export function buildSettlements<S extends SettlementStore>(store: S, payments: 
   const sinks = assembleOpsSettlementSinks(o.ops ? { PEAKET_ENV: 'ci', PEAKET_OPS_HTTP_URL: o.ops.url, PEAKET_INTERNAL_TOKEN: INTERNAL_TOKEN } : { PEAKET_ENV: 'ci' }, { clock, log: logger });
   const toss = o.toss instanceof RecordingTossPayout ? o.toss : o.toss ? new RecordingTossPayout() : undefined;
   const registry = new PlatformMetrics('payment-svc').registry;
+  const accountNotices = new RecordingAccountNotices();
   const signals = new PromSettlementSignals();
   signals.register(registry);
   const deps: ConstructorParameters<typeof Settlements>[0] = {
@@ -141,11 +153,12 @@ export function buildSettlements<S extends SettlementStore>(store: S, payments: 
     ...(platform.transport ? { portone: platform.transport } : {}),
     ...(portoneConfig ? { portoneConfig } : {}),
     payoutAccountAudit: sinks.audit,
+    payoutAccountNotices: accountNotices,
     alerts: sinks.alerts,
     ...(o.payoutOnsale ? { payoutOnsale: o.payoutOnsale } : {}),
     signals,
   };
-  return { store, clock, settlements: new Settlements(deps), toss, portoneConfig, registry, log, deps };
+  return { store, clock, settlements: new Settlements(deps), toss, portoneConfig, registry, log, deps, accountNotices };
 }
 
 export function harness(o: HarnessOptions): Harness {

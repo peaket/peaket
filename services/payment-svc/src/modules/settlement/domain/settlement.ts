@@ -1098,6 +1098,10 @@ export interface SettlementEventValue {
   /** STATEMENT_NOTIFIED에만 있다: 지급액과 이의 기한(파트너 웹훅 statement.notified, ADR-0564) */
   payoutAmount?: number;
   disputeDueAt?: string;
+  /** 보류 상태로 간 PAYOUT_HELD에만 있다(ADR-0682) */
+  holdReason?: NonNullable<StatementRecord['holdReason']>;
+  /** 자동 전송 마감을 넘겨 지급일을 미룬 PAYOUT_HELD에만 있다. 새 지급일(YYYY-MM-DD) */
+  postponedTo?: string;
 }
 
 /** 내용에서 정한 UUID 꼴(sha256 앞 16바이트, 판 8·변형 RFC 4122). 같은 재료면 같은 값이라 다시 보내도 중복 제거된다 */
@@ -1186,6 +1190,7 @@ export function payoutEvent(s: StatementRecord, type: PayoutEventType, amount: n
     type,
     occurredAt: at.toISOString(),
     eventKey: settlementEventKey(s.statementId, type, material),
+    ...(type === 'PAYOUT_HELD' && s.status === 'HELD' && s.holdReason ? { holdReason: s.holdReason } : {}),
   };
 }
 

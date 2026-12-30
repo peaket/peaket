@@ -64,7 +64,7 @@ export interface PayoutRegistrationView {
   complete: boolean;
 }
 
-export type PayoutAccountsDeps = Pick<SettlementDeps, 'store' | 'reauth' | 'clock' | 'log' | 'tossTransport' | 'signals' | 'portone' | 'portoneConfig' | 'holidays' | 'sellerCompanies'>;
+export type PayoutAccountsDeps = Pick<SettlementDeps, 'payoutAccountNotices' | 'store' | 'reauth' | 'clock' | 'log' | 'tossTransport' | 'signals' | 'portone' | 'portoneConfig' | 'holidays' | 'sellerCompanies'>;
 
 const sellerUnverified = () => new SettlementProblem('payout-seller-unverified', 409, '판매자 확인이 끝나지 않아 정산 계좌를 받을 수 없습니다');
 
@@ -140,10 +140,12 @@ export class PayoutAccounts {
       const holdUntil = current ? addBusinessDays(now, HOLD_BUSINESS_DAYS, holidaysOf(this.d)) : now;
       const record: PayoutAccountRecord = { promoterId, bankCode: body.bankCode, accountLast4: last4, version: expected + 1, changedAt: now, holdUntil, holderVerified: true, agencySyncPending: failed.length > 0 };
       const outcome = failed.length > 0 ? 'AGENCY_FAILED' : 'ACCEPTED';
-      const written = await this.d.store.writePayoutChanges({ payoutAccount: { record, expectedVersion: expected }, payoutAccountChange: change(outcome, holdUntil) });
+      const changed = change(outcome, holdUntil);
+      const written = await this.d.store.writePayoutChanges({ payoutAccount: { record, expectedVersion: expected }, payoutAccountChange: changed });
       if (!written.ok) throw new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
       await this.#copySellerNames(promoterId, seller.company, now);
       this.d.signals?.payoutAccountChange?.(outcome);
+      await this.#tellPartner(changed, holdUntil);
       this.d.signals?.agencySyncPending?.(await this.d.store.countAgencySyncPending());
       // 보류 기간에 지급일이 오는 토스 예약지급을 취소한다(실패해도 변경은 남고, 묶음 판정·09시가 보류로 막는다)
       try {
@@ -154,6 +156,15 @@ export class PayoutAccounts {
       if (failed.length > 0) throw new ProblemError({ type: 'payout-agency-update-failed', status: 502, title: '결제사에 정산 계좌를 반영하지 못했습니다', extensions: { failedAgencies: failed } });
       return payoutAccountOut(record);
     });
+  }
+
+  /** 계정을 빼앗겨 계좌가 바뀌었으면 보류 기간 안에 알아채야 하므로 바로 알린다. 실패하면 정산 일꾼이 다시 보낸다(ops-intake.ts) */
+  async #tellPartner(change: PayoutAccountChangeRecord, holdUntil: Date): Promise<void> {
+    try {
+      await this.d.payoutAccountNotices?.changed({ changeId: change.id, promoterId: change.promoterId, changedAt: change.createdAt, holdUntil });
+    } catch (e) {
+      this.d.log?.payoutJobFailed?.({ job: 'payout-account-notice', reason: errorReason(e), at: this.#now() });
+    }
   }
 
   /** 지금 정산 계좌(파트너 GET, ETag = 판). 계좌가 없으면 null 칸과 판 0 */

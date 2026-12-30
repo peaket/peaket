@@ -126,6 +126,7 @@ import {
 import {
   DenyAllAdminAuthz,
   HttpAdjustmentApprovalVerifier,
+  HttpPayoutAccountNotices,
   HttpSettlementCaseNotice,
   parseHolidayCalendar,
   UnavailableAdjustmentApprovalVerifier,
@@ -328,6 +329,7 @@ function settlementModuleDeps(o: {
     ...(tossPayout.transport ? { tossTransport: tossPayout.transport } : {}),
     ...(portonePlatform.transport && portonePayoutConfig ? { portone: portonePlatform.transport, portoneConfig: portonePayoutConfig } : {}),
     payoutAccountAudit: opsSinks.audit,
+    ...(coreUrl ? { payoutAccountNotices: new HttpPayoutAccountNotices(coreUrl, token) } : {}),
     alerts: opsSinks.alerts,
     signals,
     tossTerms,

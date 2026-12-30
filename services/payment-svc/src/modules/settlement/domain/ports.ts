@@ -538,6 +538,11 @@ export interface PortoneAccountTransfer {
   transferredAt: Date;
 }
 
+/** 정산 계좌 변경을 파트너에게 알리는 길(POL-039, ADR-0682). 같은 변경은 몇 번 불러도 알림이 한 번이다. 받지 못하면 던진다 */
+export interface PayoutAccountNotices {
+  changed(c: { readonly changeId: string; readonly promoterId: string; readonly changedAt: Date; readonly holdUntil: Date }): Promise<void>;
+}
+
 /** ops 감사 받기(POST /internal/v1/ops/audit-records, recordType PAYOUT_ACCOUNT_CHANGED). 거절은 OpsIntakeRefused, 일시 실패는 SettlementProblem 503 */
 export interface PayoutAccountAuditSink {
   send(o: { eventKey: string; recordId: string; payload: Record<string, unknown>; occurredAt: Date }): Promise<void>;

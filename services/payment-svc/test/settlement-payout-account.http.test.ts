@@ -385,6 +385,30 @@ describe('J-T40 ⑦ 변경 기록과 ops 감사 보내기', () => {
   });
 });
 
+describe('N-T50 정산 계좌가 바뀌면 파트너에게 알린다', () => {
+  test('N-T50 ② 바뀐 직후 한 번 알리고 계좌는 싣지 않는다. 예금주가 달라 바뀌지 않았으면 알리지 않는다', async () => {
+    ctx = await setup();
+    expect((await put(ctx)).statusCode).toBe(200);
+    expect(ctx.h.accountNotices.sent).toEqual([{ changeId: ctx.h.store.payoutAccountChanges[0]!.id, promoterId: ctx.P, changedAt: new Date(FRIDAY_10_KST), holdUntil: new Date(WEDNESDAY_10_KST) }]);
+    await ctx.svc.close();
+    ctx = await setup();
+    fake.holder(BANK_ENUM, NEW_ACCOUNT, '다른사람');
+    expect((await put(ctx)).statusCode).toBe(422);
+    await ctx.h.settlements.retryPayoutAccountAudits();
+    expect(ctx.h.accountNotices.sent).toEqual([]);
+  });
+
+  test('N-T50 ③ 알리지 못해도 계좌 변경은 200이고, 정산 일꾼이 알릴 때까지 그 행을 보낸 것으로 적지 않는다', async () => {
+    ctx = await setup();
+    ctx.h.accountNotices.down = true;
+    expect((await put(ctx)).statusCode).toBe(200);
+    await expect(ctx.h.settlements.retryPayoutAccountAudits()).resolves.toEqual({ sent: 0, pending: 1 });
+    ctx.h.accountNotices.down = false;
+    await expect(ctx.h.settlements.retryPayoutAccountAudits()).resolves.toEqual({ sent: 1, pending: 0 });
+    expect(ctx.h.accountNotices.sent.map((c) => c.changeId)).toEqual([ctx.h.store.payoutAccountChanges[0]!.id]);
+  });
+});
+
 describe('J-T14 정산 계좌 변경 로그 표본', () => {
   test('J-T14 등록·계좌 변경·셀러 수정·거부·결제사 실패 시나리오의 로그 전체와 파트너 응답에 계좌번호·보안 키·JWE compact가 0건이다 [ASVS v5.0.0-16.2.5]', async () => {
     ctx = await setup();

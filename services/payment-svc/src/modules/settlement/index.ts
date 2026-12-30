@@ -12,6 +12,7 @@ export { HttpEventCommissionRateSource } from './adapters/http-commission-rate-s
 export { HttpEventLabelSource } from './adapters/http-event-label-source.js';
 export { HttpPayoutApprovalVerifier, UnavailablePayoutApprovalVerifier } from './adapters/http-payout-approval-verifier.js';
 export { HttpAdjustmentApprovalVerifier, UnavailableAdjustmentApprovalVerifier } from './adapters/http-adjustment-approval-verifier.js';
+export { HttpPayoutAccountNotices } from './adapters/http-partner-notices.js';
 export { HttpSettlementCaseNotice } from './adapters/http-cs-case-notice.js';
 export {
   addBusinessDays as addKstBusinessDays,
