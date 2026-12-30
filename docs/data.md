@@ -2701,6 +2701,7 @@ erDiagram
     cs_case |o--o{ approval_request : "건에서 생성"
     event ||--o{ decision_record : "결정 기록(ADR-0052)"
     admin_account ||--o{ decision_record : "결정자"
+    ops_command |o--o| ops_incident : "선언(ADR-0704)"
     event ||--o{ pseudonymization_log : "가명정보 처리 기록"
     event ||--o{ demand_forecast : "수요 예측(ADR-0078)"
     approval_request ||--o{ approval_vote : "승인(ADR-0086)"
@@ -3190,6 +3191,8 @@ erDiagram
         text revert_condition
         text ref "ADR·POL 번호나 설정 변경 ID"
         text partner_response "ACCEPTED|DECLINED|NONE"
+        text partner_note "파트너에게 보일 글(500자 [가정], PARTNER_RECOMMENDATION만. 없으면 파트너에게 보이지 않는다, ADR-0705, ops 0152)"
+        timestamptz partner_responded_at "답한 때(파트너가 답했거나 commander가 대신 적은 때)"
         text status "AWAITING_CHECK|CHECKED|WITHDRAWN"
         text check_result "MET|NOT_MET|INCONCLUSIVE"
         uuid decided_by "identity 논리 DB라 외래키 없음"
@@ -3279,6 +3282,19 @@ erDiagram
         text role
         text screen "보고 있는 화면"
         timestamptz last_seen_at "흐름을 든 파드가 15초 [가정]마다 고쳐 쓴다. 45초 [가정] 안의 행만 접속 중이다"
+    }
+    ops_incident {
+        uuid id PK "UUIDv7. 인시던트 선언(POL-022, ADR-0704, ops 0151). 선언할 일은 저장하지 않고 이 표에 없는 명령에서 찾는다"
+        uuid event_id "회차. 회차 하나에 걸리지 않은 일이면 NULL(core 논리 DB라 외래키 없음)"
+        uuid command_id FK "선언 기준에 든 명령(ops_command). 사람이 알아챈 일이면 NULL. 값이 있으면 유일"
+        text summary "무슨 일인지 한 줄(500자, 개인정보 금지). 감사 기록과 경보에는 싣지 않는다"
+        text detection_path "ALERT|HUMAN|EXTERNAL"
+        timestamptz occurred_at "명령을 낸 시각이나 사람이 안 시각"
+        timestamptz noticed_at
+        timestamptz first_alert_at "그 앞뒤로 처음 울린 SEV1·SEV2"
+        uuid declared_by "identity 논리 DB라 외래키 없음"
+        timestamptz declared_at
+        timestamptz alert_sent_at "IncidentDeclared 경보를 보낸 때. NULL이면 보낼 것이 남았다. 앱 역할이 고칠 수 있는 칸은 이것뿐이다"
     }
     ops_alert_record {
         uuid id PK "UUIDv7. ops-svc가 Alertmanager 웹훅(메시 신원 alertmanager만)으로 받은 경보(ADR-0145 결정 9)"
@@ -4339,6 +4355,7 @@ erDiagram
 | 봇 의심 판정 라벨 (허니팟 적중, 표본 검토, 사후 이상 탐지 라벨. ClickHouse 표 이름은 `bot_label`·`bot_sample_review`다(소유자 결정 2026-11-11, open-items 101번)) | ClickHouse 시계열 테이블에 TTL 적용 | 표본 검토 원장(세션 ID와 판정 플래그)은 30일이 지나면 세션 ID를 완전히 지우고, 봇 탐지 등급별 통계 집계치만 보존한다(FR-049). 같은 판정 사건의 사본인 관제 실시간 표 `rt.verdict`(판정 종류만 두고 세션 ID가 없다)와 분석 저장소의 실버 `slv_trust_label`(회차별 가명)은 90일이다(docs/features/bot-defense.md §14, docs/features/analytics.md §5.4, 2026-11-02 정합 점검). `bot_sample_review`는 **표본 후보 원장**이다(BUILD_ORDER BAT-197, 2026-11-21). 칸은 `event_id`·`session_ref`(가명 세션)·`verdict_event_key`·`pid`(신뢰 라벨을 부를 때만 읽고 ops DB에 저장하지 않는다)·`review_batch`(PASSED·SHADOW_CHALLENGED)·`applied_verdict`(ALLOW·CHALLENGE)·`risk_band`·`behavior_summary_band`·`timeline`(JSON)·`evidence_available`(Array(String))·`occurred_at`·`open_at`·`retain_until`이고, 읽기는 ops-svc 표본 검토 모듈의 `an_ops_reader` SELECT만이다. 보존은 `open_at` + 30일 [가정]이다. **적재(추천 적용 2026-12-03, ADR-0406)**: 표는 원문 식별값을 30일만 두는 `trust` 데이터베이스의 `trust.bot_sample_review`이고(`data/clickhouse/analytics/0004_bot_sample_review.sql`), ops-svc `bot-review` 모듈이 판정 사본 `trust.bot_sample_verdict`·대기 기록 사본 `trust.bot_sample_queue`(사건 시각 + 30일 [가정] TTL, 조사 칸 없음)를 싣고 회차마다 한 번 원장을 만든다. 쓰기 사용자는 `bot_sample_writer`(`trust`의 세 표만)다. 30일이 지나면 `TTL … GROUP BY`가 묶음 × 적용 판정마다 한 줄로 접어 세션 가명·pid·판정 키·타임라인·근거를 비우고 세션 수(`sessions`)만 남긴다(등급 = 묶음 × 적용 판정 [가정]) |
 | 분석 저장소 가명 사건 (브론즈·실버: 순번·입장·홀드·주문·결제·발권·봇 판정 사건) | ClickHouse 분석 DB 전용 TTL을 쓴다. 식별값은 적재 때 회차별 가명(HMAC, 분석 가명 키)으로 바꾸고, 이름·연락처·연계정보·IP·결제 토큰은 싣지 않는다. 가명 키는 KMS에 두고 원본 적재 작업만 쓴다(ADR-0052) | 가명정보 처리 기간 90일(개인정보 보호법 §28의4②)이 지나면 파기한다. 실버 TTL은 브론즈 `loaded_at`을 옮긴 `source_loaded_at` + 90일이고, 원본이 없으면 `open_date` + 90일이다(소유자 결정 2026-11-11, open-items 95번). 2년 보존하는 골드와 영구 보존하는 아카이브(회차별 Parquet 파일, ADR-0115)에는 사람 단위 행을 두지 않는다(ADR-0042·0052) |
 | 가명정보 처리 기록 (`pseudonymization_log`) | ops-svc 감사 저장소, 스토리지 암호화와 WORM 사본. 개인정보 원문은 넣지 않고 목적·항목·회차·키 버전·이용 내역만 남긴다. 목적은 통계작성(`STATISTICS`)과 과학적 연구(`SCIENTIFIC_RESEARCH`, 연구 갈래)를 다른 줄로 남긴다(추천 적용 2026-10-31, ADR-0173) | 가명정보를 파기한 날부터 3년 이상(개인정보 보호법 §28의4③, 시행령 §29의5②) |
+| 인시던트 선언 (`ops_incident`) | ops-svc 논리 DB, 스토리지 레벨 암호화. 요약에 개인정보를 쓰지 않는다 | 운영 명령 기록과 같이 5년 [가정] 보존한다. 앱 역할에는 지우기 권한이 없다(ADR-0704) |
 | 결정 기록 (`decision_record`) | ops-svc 논리 DB, 스토리지 레벨 암호화. 분석 요약에 개인정보를 쓰지 않는다 | 결정이 유효한 동안 유지하고, 철회·대체된 기록은 5년 [가정] 뒤 파기한다(자체 기준, POL-040) |
 | 수사기관 제공 대장 및 통신자료 요청서 | 감사 로그 전용 저장소(WORM 사본과 키 건 해시 체인으로 변조를 찾는다, ADR-0053) | 통신사실확인자료 제공 대장은 7년 보존, 통신이용자정보 제공 대장은 1년 보존. 신고기관에 낸 기록의 대장은 처리한 뒤 3년(ADR-0579 결정 14) |
 | 관리자 계정 접속 로그 및 시스템 권한 변경 이력 | 감사 로그 전용 저장소. 개인정보 열람·내려받기 기록(`admin_data_access`, §2 ⑦)에는 사유·대상 건수와 함께 명단을 다시 만들 수 있는 조건(회차 ID, 거른 조건, 시각)을 남긴다. 여러 사람이 든 명단에서 '처리한 정보주체 정보'를 사람마다 적어야 하는지 정해지기 전까지의 방법이다(고시 제2조 제3호, [확인 필요], 추천 적용 2026-10-30, docs/security/internal-management-plan.md §4.5). 접속기록 점검자·가명정보 취급자의 지정·해제(`admin_designation`)도 권한 변경 이력이다. 파트너의 예매자 명단 보기·내려받기 기록도 같은 저장소(`admin_data_access`)에 같은 조건(회차, `filter`, 시각)과 접속지와 함께 남긴다. core-svc가 Outbox 사건 `audit.data-accessed`로 보내고 ops-svc가 감사 체인과 한 트랜잭션에 쓴다(소유자 결정 2026-11-16 OPEN[43], ADR-0278, §2 '관리 계정 개인정보 열람·내려받기 기록'. 2026-11-16 W7-audit의 core `attendee_export_audit`은 더 쓰지 않는다) | 관리자 접속 기록은 최소 2년 이상, 관리자 권한 부여·회수 이력(지정·해제 포함)은 3년 이상 보존 |

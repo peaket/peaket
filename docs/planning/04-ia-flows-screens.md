@@ -63,7 +63,7 @@
    ├─ 판매 승인 요청 /events/[id]/sale-review SCR-021(5단계)
    ├─ 회차 취소·연기 요청 /events/[id]/cancellation  SCR-044
    ├─ 실시간 판매 현황 /events/[id]/live      SCR-026
-   ├─ 정산·예매자 명단 /events/[id]/settlement SCR-027(정산서·판매 요약·예매자 명단·다운로드 이력·부정 예매 조치 탭)
+   ├─ 정산·예매자 명단 /events/[id]/settlement SCR-027(정산서·공연 결과·예매자 명단·다운로드 이력·부정 예매 조치 탭)
    └─ 현장 스태프·현장 운영 /events/[id]/staff SCR-037(스태프 탭, 현장 운영 탭)
 상품 빌더 /products (상품 만들기·상품 목록·굿즈 주문 현황·배송·반품 처리·상품 정산 탭)     SCR-023
 설정 /settings/account·seller·payout·team, /settings/webhooks   SCR-020(내 계정·판매자 정보·정산 계좌·팀 계정), SCR-025
