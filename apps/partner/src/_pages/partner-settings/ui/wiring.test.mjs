@@ -53,7 +53,7 @@ test('J-T42 ① 오류는 화면 모델의 문구를 쓰고 완료는 "변경했
   assert.ok(liveFiles.length > 0, '실제 판 파일이 없어 이 검사가 빈 글을 본다');
   assert.match(live, /payoutProblemMessage\(/);
   assert.match(live, /payoutAccountView\(/);
-  assert.match(live, /변경했습니다\. \{[^}]+\}까지 지급이 보류됩니다/);
+  assert.match(live, /변경했습니다\. \$?\{[^}]+\}까지 지급이 보류됩니다/);
   // 403 reauth-required면 재인증 대화상자부터 다시 연다
   assert.match(live, /reauth-required/);
 });
