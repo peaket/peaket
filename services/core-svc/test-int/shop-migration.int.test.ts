@@ -146,11 +146,12 @@ describe('굿즈 주문 마이그레이션 0027·0028(실제 PostgreSQL)', () =>
     await rejects(q('insert into pickup_slot (id, product_id, event_id, starts_at, ends_at) values ($1, $2, $3, now(), now())', [randomUUID(), productId, EVENT]), '23514');
   });
 
-  test('V-T46 ① 0028이 상품 유형 표에 기본 유형 둘 MERCH·PARKING을 판 1로 켜 둔다', async () => {
+  test('V-T46 ① 상품 유형 표에 MERCH·PARKING(0028)과 VIP(0172)를 판 1로 켜 둔다', async () => {
     const r = await q('select code, latest_schema_version, enabled from product_type order by code');
     expect(r.rows).toEqual([
       { code: 'MERCH', latest_schema_version: 1, enabled: true },
       { code: 'PARKING', latest_schema_version: 1, enabled: true },
+      { code: 'VIP', latest_schema_version: 1, enabled: true },
     ]);
   });
 
@@ -205,7 +206,7 @@ describe('굿즈 주문 마이그레이션 0027·0028(실제 PostgreSQL)', () =>
       expect((await appDb.pool.query(`select count(*)::int as n from ${t} where order_id = $1`, [orderId])).rows[0].n, t).toBe(1);
       expect((await appDb.pool.query(`delete from ${t} where order_id = $1`, [orderId])).rowCount, t).toBe(1);
     }
-    expect((await appDb.pool.query('select count(*)::int as n from product_type')).rows[0].n).toBe(2);
+    expect((await appDb.pool.query('select count(*)::int as n from product_type')).rows[0].n).toBe(3);
     for (const t of ['merch_payment_attempt', 'merch_confirm_job', 'merch_refund', 'product_type']) await rejects(partnerDb.pool.query(`select count(*) from ${t}`), '42501');
   });
 

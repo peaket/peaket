@@ -185,6 +185,7 @@ export type OperationId =
   | 'createPartnerEventSettlementExport'
   | 'createPartnerEventStaffInvitation'
   | 'createPartnerMerchDeliveryExport'
+  | 'createPartnerMerchOrderCancellation'
   | 'createPartnerMerchOrderItemArrivalConfirmation'
   | 'createPartnerMerchOrderItemArrivalRejection'
   | 'createPartnerMerchPickup'
@@ -271,6 +272,7 @@ export type OperationId =
   | 'deletePartnerAuthSession'
   | 'deletePartnerDraft'
   | 'deletePartnerEventDevicePlacement'
+  | 'deletePartnerProductImage'
   | 'deletePartnerProductionImage'
   | 'deletePartnerProductionSaleReview'
   | 'deletePartnerSaleEligibilityList'
@@ -502,6 +504,7 @@ export type OperationId =
   | 'putPartnerMerchOrderItemShipment'
   | 'putPartnerMerchOrderShipment'
   | 'putPartnerPayoutAccount'
+  | 'putPartnerProductImage'
   | 'putPartnerProductionSeatmap'
   | 'putPartnerSalePolicy'
   | 'putProductionWish'
@@ -713,6 +716,7 @@ export const OPERATIONS = {
   createPartnerEventSettlementExport: {operationId: "createPartnerEventSettlementExport",method: "POST",path: "/v1/partner/events/{eventId}/settlement-exports",host: "partner-api",kind: "write",cookie: true},
   createPartnerEventStaffInvitation: {operationId: "createPartnerEventStaffInvitation",method: "POST",path: "/v1/partner/events/{eventId}/staff-invitations",host: "partner-api",kind: "write",cookie: true},
   createPartnerMerchDeliveryExport: {operationId: "createPartnerMerchDeliveryExport",method: "POST",path: "/v1/partner/merch-delivery-exports",host: "partner-api",kind: "write",cookie: true},
+  createPartnerMerchOrderCancellation: {operationId: "createPartnerMerchOrderCancellation",method: "POST",path: "/v1/partner/merch-orders/{orderId}/cancellations",host: "partner-api",kind: "write",cookie: true},
   createPartnerMerchOrderItemArrivalConfirmation: {operationId: "createPartnerMerchOrderItemArrivalConfirmation",method: "POST",path: "/v1/partner/merch-order-items/{itemId}/arrival-confirmation",host: "partner-api",kind: "write",idempotent: true,cookie: true},
   createPartnerMerchOrderItemArrivalRejection: {operationId: "createPartnerMerchOrderItemArrivalRejection",method: "POST",path: "/v1/partner/merch-order-items/{itemId}/arrival-rejection",host: "partner-api",kind: "write",idempotent: true,cookie: true},
   createPartnerMerchPickup: {operationId: "createPartnerMerchPickup",method: "POST",path: "/v1/partner/merch-pickups",host: "partner-api",kind: "write",idempotent: true,cookie: true},
@@ -799,6 +803,7 @@ export const OPERATIONS = {
   deletePartnerAuthSession: {operationId: "deletePartnerAuthSession",method: "DELETE",path: "/v1/partner/auth/sessions/{sessionId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerDraft: {operationId: "deletePartnerDraft",method: "DELETE",path: "/v1/partner/drafts/{draftId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerEventDevicePlacement: {operationId: "deletePartnerEventDevicePlacement",method: "DELETE",path: "/v1/partner/events/{eventId}/device-placements/{deviceId}",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
+  deletePartnerProductImage: {operationId: "deletePartnerProductImage",method: "DELETE",path: "/v1/partner/products/{productId}/image",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   deletePartnerProductionImage: {operationId: "deletePartnerProductionImage",method: "DELETE",path: "/v1/partner/productions/{productionId}/images/{imageId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerProductionSaleReview: {operationId: "deletePartnerProductionSaleReview",method: "DELETE",path: "/v1/partner/productions/{productionId}/sale-review",host: "partner-api",kind: "write",cookie: true},
   deletePartnerSaleEligibilityList: {operationId: "deletePartnerSaleEligibilityList",method: "DELETE",path: "/v1/partner/productions/{productionId}/sale-eligibility-lists/{listKey}",host: "partner-api",kind: "write",cookie: true},
@@ -1030,6 +1035,7 @@ export const OPERATIONS = {
   putPartnerMerchOrderItemShipment: {operationId: "putPartnerMerchOrderItemShipment",method: "PUT",path: "/v1/partner/merch-order-items/{itemId}/shipment",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   putPartnerMerchOrderShipment: {operationId: "putPartnerMerchOrderShipment",method: "PUT",path: "/v1/partner/merch-orders/{orderId}/shipment",host: "partner-api",kind: "write",cookie: true},
   putPartnerPayoutAccount: {operationId: "putPartnerPayoutAccount",method: "PUT",path: "/v1/partner/payout-account",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
+  putPartnerProductImage: {operationId: "putPartnerProductImage",method: "PUT",path: "/v1/partner/products/{productId}/image",host: "partner-api",kind: "upload",cookie: true,ifMatch: true},
   putPartnerProductionSeatmap: {operationId: "putPartnerProductionSeatmap",method: "PUT",path: "/v1/partner/productions/{productionId}/seatmap",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   putPartnerSalePolicy: {operationId: "putPartnerSalePolicy",method: "PUT",path: "/v1/partner/productions/{productionId}/sale-policy",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   putProductionWish: {operationId: "putProductionWish",method: "PUT",path: "/v1/productions/{productionId}/wish",host: "api",kind: "write",cookie: true},

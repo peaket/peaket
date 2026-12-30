@@ -54,7 +54,7 @@ function world(o: { lose: 'before' | 'after'; rereadFails?: boolean }) {
     { invalidate: async () => undefined, invalidatePaths: async () => ({ requestId: 'r' }) },
     'https://img.peaket.example',
     fakeClock({ now: NOW }),
-    { held: async () => false },
+    { held: async () => false, belongsToProduction: async () => true },
     { info: () => undefined, warn: (line: object) => void warnings.push(line as Record<string, unknown>) } as never,
   );
   const upload = () =>

@@ -130,7 +130,7 @@ import {
   providerAccountConfigFromEnv,
 } from './modules/notify/index.js';
 import { AuthorityDataReads, authorityDataHandlers, coreAuthorityPackage, DrizzleAuthorityPosts } from './modules/authority-data/index.js';
-import { GrpcAccountPhones, GrpcHeldTickets, GrpcMerchPayments, MerchReturns, merchReturnService, RedisMerchStock, type ShopLogger, ShopSignals, closedShopReauthGate, shopReauthGateFromEnv, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock } from './modules/shop/index.js';
+import { DrizzleShopOrderStore, GrpcAccountPhones, GrpcHeldTickets, GrpcMerchPayments, MerchLinkedCancel, MerchReturns, SystemRefunds, TicketEndedHandler, merchReturnService, RedisMerchStock, type ShopLogger, ShopSignals, closedShopReauthGate, shopReauthGateFromEnv, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock } from './modules/shop/index.js';
 import {
   HttpAppealTargets,
   HttpCaseRequests,
@@ -167,6 +167,8 @@ const kafka = kafkaConsumersFromEnv(process.env);
 // 레지스트리 주소(PEAKET_SCHEMA_REGISTRY_URL) 없이 PEAKET_ENV가 local·ci가 아니면 서비스를 만들기 전에 여기서 시작에 실패한다(고정 스키마 번호로 조용히 읽지 않는다)
 const orderReader = kafka.enabled ? (await import('./consumers/order-event-reader.js')).orderEventReaderFromEnv(process.env) : undefined;
 /** 회차 판매 상태(trade.seats) 읽개. 만드는 때와 시작 실패 규칙은 주문 읽개와 같다(ADR-0645) */
+// 표가 취소되면 그 표의 부가 상품을 환급한다(ADR-0674)
+const ticketsReader = kafka.enabled ? (await import('./consumers/tickets-event-reader.js')).ticketsEventReaderFromEnv(process.env) : undefined;
 const seatsReader = kafka.enabled ? (await import('./consumers/seats-event-reader.js')).seatsEventReaderFromEnv(process.env) : undefined;
 /** 파트너 경로의 풀 크기 [가정](핫패스가 아니다, ADR-0241) */
 const PARTNER_POOL_MAX = 4;
@@ -759,6 +761,7 @@ else {
     ...(purchaseHttp ? { cancellations: new HttpOrderCancellations(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseHttp, timeoutCapMs: 300 }), process.env.PEAKET_INTERNAL_TOKEN) } : {}),
   });
   if (!purchaseHttp) service.logger.warn({ kind: 'webhook-sources-wiring' }, 'PEAKET_PURCHASE_HTTP_URL이 없어 주문 취소 웹훅(order.cancelled)을 만들지 않는다');
+  const consumerOrders = new DrizzleShopOrderStore(consumerDatabase, systemClock);
   consumers = startCoreConsumers({
     env: kafka.env,
     brokers: kafka.brokers,
@@ -783,6 +786,7 @@ else {
         new PartnerInboxSources({ subjects: new DrizzlePartnerInboxSubjects(consumerDatabase), writer: new DrizzlePartnerInboxWriter(notifyDatabase, partnerInboxSignals), clock: systemClock }),
         webhookSources,
       ),
+      tickets: new TicketEndedHandler(new MerchLinkedCancel({ store: consumerOrders, refunds: new SystemRefunds({ store: consumerOrders, payments: grpcPayments ?? unavailableMerchPayments, clock: systemClock, signals: shopSignals, logger: service.logger }) }), ticketsReader!),
     }),
     notify: new NotifyEventHandler({ intake: bookingConsumerIntake, logger: service.logger, orderReader, webhooks: webhookSources }),
     booking: { intake: bookingConsumerIntake, reader: orderReader, alerts: new DrizzleBroadcastEvents(consumerDatabase) },

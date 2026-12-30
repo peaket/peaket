@@ -254,6 +254,24 @@ describe('팬에게 보인 뒤 지운 그림(U-01, D25-13)', () => {
     expect((await holds(a, b)).map((h) => h.image_id)).toEqual([a]);
   });
 
+  test('V-T46 ADR-0674 ⑭ 팬에게 보인 상품 사진은 바꾸거나 지울 때 보관 표에 남고, 보인 적 없는 초안의 사진은 남지 않는다', async () => {
+    const [shown, next, hidden] = [randomUUID(), randomUUID(), randomUUID()];
+    const add = async (image: string, status: string) => {
+      const id = randomUUID();
+      const attributes = { imageUrl: `https://img.peaket.test/production/${image}`, imageAlt: '사진' };
+      await admin.pool.query(`insert into product (id, promoter_id, type, name, price, fulfillments, attributes, status, published_at, updated_at) values ($1, $2, 'MERCH', '사진 상품', 5000, '{DELIVERY}', $3, $4::text, case when $4::text = 'PUBLISHED' then now() end, now())`, [id, TENANT, JSON.stringify(attributes), status]);
+      return id;
+    };
+    const swap = (id: string, image: string | null) =>
+      admin.pool.query('update product set attributes = $2 where id = $1', [id, JSON.stringify(image === null ? {} : { imageUrl: `https://img.peaket.test/production/${image}` })]);
+    const [published, draftId] = [await add(shown, 'PUBLISHED'), await add(hidden, 'DRAFT')];
+    await swap(published, next);
+    await swap(draftId, null);
+    expect((await holds(shown, next, hidden)).map((h) => h.image_id)).toEqual([shown]);
+    await swap(published, null);
+    expect((await holds(shown, next, hidden)).map((h) => h.image_id).sort()).toEqual([shown, next].sort());
+  });
+
   test('U-01 ⑩ 정비 일 목록에 그림 보관이 판본 지우기 다음에 있다', () => {
     expect(CORE_MAINTENANCE_TASK_NAMES).toContain('display-image-retention');
     const names = coreMaintenanceTasks(maintenance, systemClock, { PEAKET_IMAGE_STORE_DIR: '/nonexistent-display-image' }).tasks.map((t) => t.name);

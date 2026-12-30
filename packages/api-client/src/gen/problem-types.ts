@@ -427,6 +427,7 @@ export type ProblemType =
   | 'product-pickup-slots-required'
   | 'product-return-address-required'
   | 'product-return-shipping-fee-required'
+  | 'product-seller-not-ready'
   | 'product-settlement-source-unavailable'
   | 'product-shipping-fee-required'
   | 'product-ticket-link-invalid'
@@ -1076,6 +1077,7 @@ export const PROBLEM_TYPES = {
   'product-pickup-slots-required': { status: 422, title: "현장 수령을 받으려면 수령 시간대가 하나 이상 필요합니다" },
   'product-return-address-required': { status: 422, title: "택배 상품은 반품 받을 주소가 필요합니다" },
   'product-return-shipping-fee-required': { status: 422, title: "택배 상품은 반품 배송비가 필요합니다" },
+  'product-seller-not-ready': { status: 409, title: "판매자 정보나 정산 계좌가 갖춰지지 않아 게시할 수 없습니다" },
   'product-settlement-source-unavailable': { status: 503, title: "상품 정산 원천을 읽을 수 없습니다" },
   'product-shipping-fee-required': { status: 422, title: "택배 상품은 배송비가 필요합니다" },
   'product-ticket-link-invalid': { status: 422, title: "티켓 연동 여부와 연결 회차가 맞지 않습니다" },

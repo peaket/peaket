@@ -19,7 +19,7 @@ import {
   type ProductView,
 } from '../domain/product.js';
 import { applySlotChange, assertPickupReady, NO_SLOT_CHANGE, pickupSlotInUse, planPickupSlots, type PickupEvent, type PickupSlotChange, type PickupSlotInput, type ProductPickupSlot } from '../domain/pickup-slot.js';
-import type { CommissionRateSource, ProductEventDirectory, ProductStore, StockChange } from '../domain/ports.js';
+import type { CommissionRateSource, ProductEventDirectory, ProductStore, SellerMissing, SellerReadiness, StockChange } from '../domain/ports.js';
 import type { MerchStock, ProductTypeDirectory } from '../domain/merch-ports.js';
 import type { ShopLogger } from './shop-signals.js';
 
@@ -27,6 +27,7 @@ export interface ShopDeps {
   readonly store: ProductStore;
   readonly directory: ProductEventDirectory;
   readonly commission: CommissionRateSource;
+  readonly sellers: SellerReadiness;
   readonly clock: Clock;
   /** 상품 유형 표(product_type) */
   readonly types: ProductTypeDirectory;
@@ -37,6 +38,7 @@ export interface ShopDeps {
 
 const typeInvalid = () => new ProblemError({ type: 'product-type-invalid', status: 422, title: '쓸 수 없는 상품 유형입니다' });
 const attributesInvalid = () => new ProblemError({ type: 'product-attributes-invalid', status: 422, title: '상품 속성이 상품 유형에 맞지 않습니다' });
+const sellerNotReady = (missing: readonly SellerMissing[]) => new ProblemError({ type: 'product-seller-not-ready', status: 409, title: '판매자 정보나 정산 계좌가 갖춰지지 않아 게시할 수 없습니다', extensions: { missing } });
 const limitedQtyInvalid = () => new ProblemError({ type: 'product-limited-qty-invalid', status: 422, title: '한정 수량이 맞지 않습니다' });
 
 export interface ProductPage {
@@ -44,9 +46,9 @@ export interface ProductPage {
   nextCursor: string | null;
 }
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+export const productNotFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
 const preconditionRequired = () => new ProblemError({ type: 'precondition-required', status: 428, title: '고칠 판(If-Match)을 보내 주세요' });
-const preconditionFailed = () => new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
+export const preconditionFailed = () => new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
 const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
@@ -56,7 +58,7 @@ const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   }
 };
 
-function parseIfMatch(value: string | undefined): number {
+export function parseIfMatch(value: string | undefined): number {
   if (value === undefined) throw preconditionRequired();
   const m = /^"(\d+)"$/.exec(value.trim());
   if (!m) throw preconditionFailed();
@@ -86,6 +88,11 @@ const applyPatch = (current: ProductRecord, patch: ProductPatch, now: Date): Pro
   updatedAt: now,
 });
 
+/** 사진 주소는 올리기(ProductPicture)로만 바뀐다. 다른 곳의 그림이나 남의 그림을 가리키지 못하게 한다(ADR-0674 결정 9) */
+function assertPictureUnchanged(attributes: Record<string, unknown>, imageUrl: unknown): void {
+  if ((attributes.imageUrl ?? null) !== (imageUrl ?? null)) throw attributesInvalid();
+}
+
 export class Products {
   constructor(private readonly d: ShopDeps) {}
 
@@ -104,7 +111,7 @@ export class Products {
 
   async get(promoterId: string, productId: string): Promise<ProductView> {
     const p = await this.d.store.find(promoterId, productId);
-    if (!p) throw notFound();
+    if (!p) throw productNotFound();
     return this.#detail(p, new Date(this.d.clock.now()));
   }
 
@@ -112,9 +119,11 @@ export class Products {
   async create(promoterId: string, input: ProductInput, once?: IdempotencyRequest): Promise<ProductView> {
     return guard(async () => {
       validateInput(input);
+      assertPictureUnchanged(input.attributes ?? {}, undefined);
       const schemaVersion = await this.#checkTyped(input.type, input.attributes ?? {});
       const now = new Date(this.d.clock.now());
       const published = input.status === 'PUBLISHED';
+      if (published) await this.#assertReadyToSell(promoterId);
       const productId = uuidv7(this.d.clock);
       const { slots, events } = await this.#planSlots(promoterId, productId, [], input.pickupSlots ?? []);
       const pickupSlots = applySlotChange([], slots);
@@ -159,17 +168,19 @@ export class Products {
     return guard(async () => {
       const expected = parseIfMatch(ifMatch);
       const current = await this.d.store.find(promoterId, productId);
-      if (!current) throw notFound();
+      if (!current) throw productNotFound();
       if (current.version !== expected) throw preconditionFailed();
       const now = new Date(this.d.clock.now());
       const merged = applyPatch(current, patch, now);
       validatePatch(merged);
+      assertPictureUnchanged(merged.attributes, current.attributes.imageUrl);
       merged.schemaVersion = await this.#checkTyped(merged.type, merged.attributes);
       const { slots, events } = patch.pickupSlots === undefined ? { slots: NO_SLOT_CHANGE, events: undefined } : await this.#planSlots(promoterId, productId, current.pickupSlots ?? [], patch.pickupSlots);
       merged.pickupSlots = applySlotChange(current.pickupSlots ?? [], slots);
       assertPickupReady(merged, merged.pickupSlots.length);
       const change = stockChangeOf(current, merged.limitedQty);
       if (change.kind === 'delta' && (current.stock ?? 0) + change.delta < 0) throw limitedQtyInvalid();
+      if (merged.status === 'PUBLISHED' && merged.publishedAt === null) await this.#assertReadyToSell(promoterId);
       if (merged.status === 'PUBLISHED' && merged.commissionRateBp === null) merged.commissionRateBp = await this.d.commission.rateBp(promoterId);
       if (merged.status === 'PUBLISHED' && merged.publishedAt === null) merged.publishedAt = now;
       const saved = await this.d.store.save(promoterId, merged, expected, change, slots);
@@ -179,6 +190,12 @@ export class Products {
       if (change.kind !== 'keep') await this.#clearCounter(productId);
       return this.#detail(saved, now, events);
     });
+  }
+
+  /** 처음 게시할 때만 본다. 이미 게시한 상품은 고칠 때마다 막지 않는다(ADR-0674 결정 1) */
+  async #assertReadyToSell(promoterId: string): Promise<void> {
+    const missing = await this.d.sellers.prepareToSell(promoterId);
+    if (missing.length > 0) throw sellerNotReady(missing);
   }
 
   /** 보낸 시간대를 지금 것과 견주어 바꿀 것을 정한다. 읽은 회차는 답을 만들 때 다시 쓴다 */

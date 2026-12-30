@@ -197,7 +197,7 @@ export const merchOrderItem = pgTable(
     // 다른 주문에 쓴 송장인지 찾는다(0165, ADR-0649)
     index('merch_order_item_tracking_idx').on(t.promoterId, t.trackingNo).where(sql`${t.trackingNo} is not null`),
     index('merch_order_item_unsettled_idx').on(t.promoterId, t.orderId).where(sql`${t.statementId} is null`),
-    check('merch_order_item_cancel_reason_check', sql`${t.cancelReason} in ('UNCLAIMED', 'USER_CANCEL')`),
+    check('merch_order_item_cancel_reason_check', sql`${t.cancelReason} in ('UNCLAIMED', 'USER_CANCEL', 'EVENT_CANCELLED', 'TICKET_CANCELLED', 'SELLER_UNAVAILABLE')`),
     check('merch_order_item_return_reason_check', sql`${t.returnReason} in ('CHANGE_OF_MIND', 'DEFECT_OR_MISMATCH')`),
     check('merch_order_item_return_fee_check', sql`${t.returnFee} is null or ${t.returnFee} >= 0`),
     index('merch_order_item_return_open_idx').on(t.orderId).where(sql`${t.status} in ('RETURN_RECEIVED', 'DISPUTED')`),
@@ -265,7 +265,7 @@ export const merchRefund = pgTable(
     lateCheckedAt: at('late_checked_at'),
     reason: text('reason').notNull(),
     status: text('status').notNull(),
-    /** UNCLAIMED(미수령)·USER_CANCEL(구매자 취소)·RETURN(반품). 0030 이전 행은 UNCLAIMED다 */
+    /** UNCLAIMED(미수령)·USER_CANCEL(구매자 취소)·RETURN(반품)·SYSTEM(회차·표 취소, 판매자 공급 곤란, 0171). 0030 이전 행은 UNCLAIMED다 */
     kind: text('kind').notNull().default('UNCLAIMED'),
     /** 다시 부른 횟수(처음 요청 안의 호출은 세지 않는다) */
     attempts: integer('attempts').notNull().default(0),
@@ -282,7 +282,7 @@ export const merchRefund = pgTable(
   },
   (t) => [
     check('merch_refund_status_check', sql`${t.status} in ('REQUESTED', 'CANCEL_PENDING', 'CANCELLED', 'REJECTED')`),
-    check('merch_refund_kind_check', sql`${t.kind} in ('UNCLAIMED', 'USER_CANCEL', 'RETURN')`),
+    check('merch_refund_kind_check', sql`${t.kind} in ('UNCLAIMED', 'USER_CANCEL', 'RETURN', 'SYSTEM')`),
     check('merch_refund_amount_check', sql`${t.amount} > 0`),
     check('merch_refund_return_fee_check', sql`${t.returnFee} >= 0 and (${t.returnFee} = 0 or ${t.kind} = 'RETURN')`),
     index('merch_refund_return_idx').on(t.updatedAt).where(sql`${t.kind} = 'RETURN'`),

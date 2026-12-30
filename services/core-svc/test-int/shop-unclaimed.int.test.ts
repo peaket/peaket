@@ -7,7 +7,7 @@ import { createDatabase, ensureOutboxPartitions, fakeClock, systemClock, type Da
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
-import { DrizzleShopOrderStore, MerchUnclaimed, type CancelOutcome, type MerchPayments, type ShopLogger } from '../src/modules/shop/index.js';
+import { DrizzleShopOrderStore, MerchUnclaimed, SystemRefunds, type CancelOutcome, type MerchPayments, type ShopLogger } from '../src/modules/shop/index.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 import { loginFor } from './roles.js';
 
@@ -159,7 +159,8 @@ const pickUp = (itemId: string, at: number) => admin.pool.query(`update merch_or
 
 function job(clock: FakeClock, payments: FakePayments) {
   const { logger, lines } = capture();
-  return { unclaimed: new MerchUnclaimed({ store: new DrizzleShopOrderStore(appDb, clock), payments, clock, logger }), lines };
+  const deps = { store: new DrizzleShopOrderStore(appDb, clock), payments, clock, logger };
+  return { unclaimed: new MerchUnclaimed(deps), systemRefunds: new SystemRefunds(deps), lines };
 }
 const moveTo = (clock: FakeClock, ms: number) => clock.advance(ms - clock.now());
 
@@ -253,16 +254,16 @@ describe('현장 수령 미수령 자동 취소(실제 PostgreSQL)', () => {
     const o = await paidPickupOrder({ items: [{ quantity: 1, unitAmount: 15_000 }], lastEndsAt: FRI_2100 });
     const clock = fakeClock({ now: MON_1000 });
     const payments = new FakePayments(['CANCEL_PENDING', 'CANCELLED']);
-    const { unclaimed } = job(clock, payments);
+    const { unclaimed, systemRefunds } = job(clock, payments);
     expect(await unclaimed.run()).toEqual({ cancelled: 1, refunds: 1 });
     expect(await refunds(o.orderId)).toMatchObject([{ status: 'CANCEL_PENDING', amount: 15_000 }]);
     expect(await items(o.orderId)).toEqual([{ status: 'CANCELLED', cancelReason: 'UNCLAIMED', refundedAmount: 0 }]);
 
     clock.advance(RETRY_MS - 1);
-    expect(await unclaimed.retry()).toEqual({ retried: 0 });
+    expect(await systemRefunds.retry()).toEqual({ retried: 0 });
     expect(payments.calls).toHaveLength(1);
     clock.advance(1);
-    expect(await unclaimed.retry()).toEqual({ retried: 1 });
+    expect(await systemRefunds.retry()).toEqual({ retried: 1 });
     expect(payments.calls).toHaveLength(2);
     expect(payments.calls[1]).toMatchObject({ paymentId: o.paymentId, cancellationId: payments.calls[0]!.cancellationId, amount: 15_000, reason: 'UNCLAIMED' });
     expect(new Set(payments.calls.map((c) => c.cancellationId)).size).toBe(1);
@@ -270,7 +271,7 @@ describe('현장 수령 미수령 자동 취소(실제 PostgreSQL)', () => {
     expect(await refunds(o.orderId)).toMatchObject([{ status: 'CANCELLED' }]);
     // 끝난 환급은 다시 부르지 않는다
     clock.advance(RETRY_MS);
-    expect(await unclaimed.retry()).toEqual({ retried: 0 });
+    expect(await systemRefunds.retry()).toEqual({ retried: 0 });
     expect(payments.calls).toHaveLength(2);
   });
 
@@ -278,13 +279,13 @@ describe('현장 수령 미수령 자동 취소(실제 PostgreSQL)', () => {
     const o = await paidPickupOrder({ items: [{ quantity: 3, unitAmount: 4_000 }], lastEndsAt: FRI_2100 });
     const clock = fakeClock({ now: MON_1000 });
     const payments = new FakePayments(['UNKNOWN', 'CANCELLED']);
-    const { unclaimed } = job(clock, payments);
+    const { unclaimed, systemRefunds } = job(clock, payments);
     await unclaimed.run();
     expect(await items(o.orderId)).toEqual([{ status: 'CANCELLED', cancelReason: 'UNCLAIMED', refundedAmount: 0 }]);
     clock.advance(RETRY_MS - 1);
-    expect(await unclaimed.retry()).toEqual({ retried: 0 });
+    expect(await systemRefunds.retry()).toEqual({ retried: 0 });
     clock.advance(1);
-    expect(await unclaimed.retry()).toEqual({ retried: 1 });
+    expect(await systemRefunds.retry()).toEqual({ retried: 1 });
     expect(payments.calls.map((c) => [c.cancellationId, c.amount])).toEqual([
       [payments.calls[0]!.cancellationId, 12_000],
       [payments.calls[0]!.cancellationId, 12_000],
@@ -296,18 +297,18 @@ describe('현장 수령 미수령 자동 취소(실제 PostgreSQL)', () => {
     const o = await paidPickupOrder({ items: [{ quantity: 1, unitAmount: 15_000 }], lastEndsAt: FRI_2100 });
     const clock = fakeClock({ now: MON_1000 });
     const payments = new FakePayments(Array.from({ length: 10 }, () => 'CANCEL_PENDING' as const));
-    const { unclaimed, lines } = job(clock, payments);
+    const { unclaimed, systemRefunds, lines } = job(clock, payments);
     await unclaimed.run();
     const overdue = () => lines.filter((l) => l.o.kind === 'merch-refund-overdue');
     moveTo(clock, MON_1000 + OVERDUE_MS);
-    expect(await unclaimed.retry()).toEqual({ retried: 1 });
+    expect(await systemRefunds.retry()).toEqual({ retried: 1 });
     expect(overdue()).toHaveLength(0);
     clock.advance(RETRY_MS);
-    expect(await unclaimed.retry()).toEqual({ retried: 1 });
+    expect(await systemRefunds.retry()).toEqual({ retried: 1 });
     expect(overdue()).toHaveLength(1);
     expect(overdue()[0]).toMatchObject({ level: 'error', o: { kind: 'merch-refund-overdue', severity: 'SEV2', orderId: o.orderId } });
     clock.advance(RETRY_MS);
-    expect(await unclaimed.retry()).toEqual({ retried: 1 });
+    expect(await systemRefunds.retry()).toEqual({ retried: 1 });
     expect(overdue()).toHaveLength(1);
     expect(new Set(payments.calls.map((c) => c.cancellationId)).size).toBe(1);
   });
@@ -316,7 +317,7 @@ describe('현장 수령 미수령 자동 취소(실제 PostgreSQL)', () => {
     const o = await paidPickupOrder({ items: [{ quantity: 1, unitAmount: 15_000 }], lastEndsAt: FRI_2100 });
     const clock = fakeClock({ now: MON_1000 });
     const payments = new FakePayments(['REJECTED']);
-    const { unclaimed, lines } = job(clock, payments);
+    const { unclaimed, systemRefunds, lines } = job(clock, payments);
     await unclaimed.run();
     const rejected = lines.filter((l) => l.o.kind === 'merch-refund-rejected');
     expect(rejected).toEqual([{ level: 'error', o: { kind: 'merch-refund-rejected', severity: 'SEV2', orderId: o.orderId } }]);
@@ -327,7 +328,7 @@ describe('현장 수령 미수령 자동 취소(실제 PostgreSQL)', () => {
     expect(rows[0]!.status).toBe('REJECTED');
     expect(await items(o.orderId)).toEqual([{ status: 'CANCELLED', cancelReason: 'UNCLAIMED', refundedAmount: 0 }]);
     clock.advance(RETRY_MS);
-    expect(await unclaimed.retry()).toEqual({ retried: 0 });
+    expect(await systemRefunds.retry()).toEqual({ retried: 0 });
     expect(payments.calls).toHaveLength(1);
   });
 

@@ -26,7 +26,10 @@ export interface EntryScannedRecord {
   readonly occurredAtMs: number;
 }
 
-/** 만들거나 무효로 한 표 한 장 */
+/** 표를 만들었다, 입장 시작 전에 취소됐다, 무효가 됐다 */
+export type TicketLifecycleType = 'ISSUED' | 'REFUNDED' | 'VOIDED';
+
+/** 만들거나 끝낸 표 한 장 */
 export interface TicketLifecycleRecord {
   readonly ticketId: string;
   readonly eventId: string;
@@ -43,7 +46,7 @@ export interface EntryClosedRecord {
 const jsonCodec: TransferEventCodec = { encode: (message) => new TextEncoder().encode(JSON.stringify(message)) };
 
 /** '<레코드>:<사건 종류>:<업무 키>'의 SHA-256 앞 16바이트를 UUID 버전 8·변형 RFC 9562로 맞춘다 */
-export function ticketEventKeyOf(type: 'ISSUED' | 'VOIDED' | 'ENTRY_SCANNED' | 'ENTRY_CLOSED', identity: string): string {
+export function ticketEventKeyOf(type: TicketLifecycleType | 'ENTRY_SCANNED' | 'ENTRY_CLOSED', identity: string): string {
   const h = createHash('sha256').update(`TicketEvent:${type}:${identity}`, 'utf8').digest();
   h[6] = (h[6]! & 0x0f) | 0x80;
   h[8] = (h[8]! & 0x3f) | 0x80;
@@ -55,8 +58,8 @@ export function ticketEventKeyOf(type: 'ISSUED' | 'VOIDED' | 'ENTRY_SCANNED' | '
 export class TicketEventOutbox {
   constructor(private readonly d: { readonly codec?: TransferEventCodec } = {}) {}
 
-  /** 표마다 하나. 표는 한 번 만들고 한 번만 무효가 되므로 표 ID가 곧 사건의 이름이다 */
-  lifecycle(type: 'ISSUED' | 'VOIDED', tickets: readonly TicketLifecycleRecord[], occurredAtMs: number): readonly TransferOutboxMessage[] {
+  /** 표마다 하나. 표는 한 번 만들고 한 번만 환급되거나 무효가 되므로 종류와 표 ID가 곧 사건의 이름이다 */
+  lifecycle(type: TicketLifecycleType, tickets: readonly TicketLifecycleRecord[], occurredAtMs: number): readonly TransferOutboxMessage[] {
     return tickets.flatMap((t) =>
       this.#messages({
         ticketId: t.ticketId,

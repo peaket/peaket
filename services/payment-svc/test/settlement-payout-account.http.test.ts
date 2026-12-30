@@ -290,7 +290,7 @@ describe('J-T40 ②③④ 예금주 대조·세 곳 수정·결제사 수정 대
     expect(ctx.h.store.accounts.get(ctx.P)).toMatchObject({ accountLast4: '8901', agencySyncPending: true });
   });
 
-  test('J-T40 ② 판매자 확인(seller_kyc 상호)이 없으면 409 payout-seller-unverified이고 예금주 조회도 하지 않는다', async () => {
+  test('J-T40 ② core에 판매자 정보가 없으면 409 payout-seller-unverified이고 예금주 조회도 하지 않는다', async () => {
     ctx = await setup({ legalName: null });
     const res = await put(ctx);
     expect(res.statusCode).toBe(409);
@@ -438,6 +438,27 @@ describe('J-T40 ADR-0673 계좌를 바꿀 때 쓰는 판매자 정보', () => {
     fake.holder(BANK_ENUM, NEW_ACCOUNT, '(주)새이름');
     expect((await put(ctx, { payload: body({ holderName: '(주)새이름' }) })).statusCode).toBe(200);
     expect(ctx.h.store.kycs.get(ctx.P)).toMatchObject({ legalName: '(주)새이름', representative: '박새로' });
+  });
+
+  test('J-T40 ADR-0674 등록한 계좌와 판매자 확인이 아직 없는 파트너도 첫 계좌를 내고, 지급 보류 없이 확인 대기로 남는다', async () => {
+    const seller = { businessType: 'INDIVIDUAL_BUSINESS' as const, company: { name: LEGAL, representativeName: '김대표', businessRegistrationNumber: '1208112345', email: 'seller@example.test', phone: '0212345678' } };
+    ctx = await setup({ sellerCompanies: { current: async () => seller } });
+    const { store } = ctx.h;
+    store.accounts.delete(ctx.P);
+    store.kycs.delete(ctx.P);
+    store.portonePartners.delete(ctx.P);
+    store.tossSellers.clear();
+    fake.partners.delete(ctx.partnerId);
+    const res = await put(ctx, { headers: { 'if-match': '"0"' } });
+    expect(res.statusCode, res.payload).toBe(200);
+    expect(store.accounts.get(ctx.P)).toMatchObject({ version: 1, accountLast4: '8901', holderVerified: true, agencySyncPending: false });
+    expect(store.accounts.get(ctx.P)!.holdUntil.getTime()).toBeLessThanOrEqual(ctx.h.clock.now());
+    expect(store.kycs.get(ctx.P)).toMatchObject({ status: 'PENDING', legalName: LEGAL, representative: '김대표' });
+    expect(providerWrites()).toMatchObject({ partnerPosts: 1, tossRegisters: 2, partnerPatches: 0, tossUpdates: 0 });
+    // 두 번째부터는 바꾸기라 3영업일을 기다린다
+    fake.holder(BANK_ENUM, '11012345678902', LEGAL);
+    expect((await put(ctx, { headers: { 'if-match': '"1"' }, payload: body({ accountNumber: '11012345678902' }) })).statusCode).toBe(200);
+    expect(store.accounts.get(ctx.P)!.holdUntil.getTime()).toBeGreaterThan(ctx.h.clock.now());
   });
 
   test.each([

@@ -84,17 +84,17 @@ describe('상품 유형 스키마(V-T46)', () => {
   });
 
   test('V-T46 ① 모르는 유형·모르는 판(판 10 같은 두 자리 포함)은 스키마가 없고 검사는 실패로 답한다(던지지 않는다)', () => {
-    expect(productAttributeSchema('VIP', 1)).toBeUndefined();
+    expect(productAttributeSchema('FAST_LANE', 1)).toBeUndefined();
     expect(productAttributeSchema('MERCH', 10)).toBeUndefined();
     expect(productAttributeSchema('MERCH', 0)).toBeUndefined();
     expect(productAttributeSchema('MERCH', 1.5)).toBeUndefined();
     expect(productAttributeSchema('toString', 1)).toBeUndefined();
     expect(productAttributeSchema('MERCH', 1)).toBeDefined();
-    expect(checkProductAttributes('VIP', 1, {})).toMatchObject({ ok: false, reason: 'unknown-schema' });
+    expect(checkProductAttributes('FAST_LANE', 1, {})).toMatchObject({ ok: false, reason: 'unknown-schema' });
     expect(checkProductAttributes('MERCH', 10, {})).toMatchObject({ ok: false, reason: 'unknown-schema' });
     expect(latestProductSchemaVersion('MERCH')).toBe(1);
     expect(latestProductSchemaVersion('PARKING')).toBe(1);
-    expect(latestProductSchemaVersion('VIP')).toBeUndefined();
+    expect(latestProductSchemaVersion('FAST_LANE')).toBeUndefined();
   });
 
   test('V-T46 ① 틀린 속성의 실패 답은 틀린 칸의 경로만 싣고 속성 값은 싣지 않는다', () => {

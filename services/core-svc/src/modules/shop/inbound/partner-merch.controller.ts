@@ -14,6 +14,9 @@ import {
   CreatePartnerMerchOrderItemArrivalRejectionBody,
   CreatePartnerMerchOrderItemArrivalRejectionParams,
   CreatePartnerMerchOrderItemArrivalRejectionResponse,
+  CreatePartnerMerchOrderCancellationBody,
+  CreatePartnerMerchOrderCancellationParams,
+  CreatePartnerMerchOrderCancellationResponse,
   CreatePartnerMerchPickupBody,
   CreatePartnerMerchPickupResponse,
   CreatePartnerMerchShipmentImportPreviewResponse,
@@ -54,6 +57,7 @@ import {
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { MerchPartner, type MerchPartnerActor } from '../application/merch-partner.js';
+import { MerchSellerCancel } from '../application/merch-seller-cancel.js';
 import { shopGuard } from '../application/shop-problems.js';
 import { SHIPMENT_IMPORT_MAX_BYTES } from '../domain/merch-partner.js';
 import { sendExportFile } from './send-export-file.js';
@@ -107,7 +111,10 @@ function onceOf(request: FastifyRequest, me: Principal, operation: 'RETURN_MERCH
 
 @Controller('v1/partner')
 export class PartnerMerchController {
-  constructor(private readonly merch: MerchPartner) {}
+  constructor(
+    private readonly merch: MerchPartner,
+    private readonly sellerCancel: MerchSellerCancel,
+  ) {}
 
   @Get('merch-order-stats')
   @ContractRouteSchema({ query: ListPartnerMerchOrderStatsQueryParams, responses: { 200: ListPartnerMerchOrderStatsResponse } })
@@ -177,6 +184,19 @@ export class PartnerMerchController {
     @CurrentPrincipal() me: Principal,
   ) {
     return shopGuard(() => this.merch.orderShipment(tenantOf(me), p.orderId, { ...body, sharedBox: body.sharedBox ?? false }));
+  }
+
+  /** 보낼 수 없는 주문 취소(전자상거래법 제15조 제2항, ADR-0674 결정 7). 돈이 나가므로 파트너 관리자만 한다 */
+  @Post('merch-orders/:orderId/cancellations')
+  @HttpCode(200)
+  @ContractRouteSchema({ params: CreatePartnerMerchOrderCancellationParams, body: CreatePartnerMerchOrderCancellationBody, responses: { 200: CreatePartnerMerchOrderCancellationResponse } })
+  @Roles(['partner_admin'])
+  async cancelOrder(
+    @ContractParams(CreatePartnerMerchOrderCancellationParams) p: z.output<typeof CreatePartnerMerchOrderCancellationParams>,
+    @ContractBody(CreatePartnerMerchOrderCancellationBody) body: z.output<typeof CreatePartnerMerchOrderCancellationBody>,
+    @CurrentPrincipal() me: Principal,
+  ) {
+    return shopGuard(() => this.sellerCancel.run(tenantOf(me), p.orderId, body.itemIds));
   }
 
   @Put('merch-order-items/:itemId/shipment')

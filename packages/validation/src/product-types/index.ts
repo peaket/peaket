@@ -3,7 +3,7 @@
 // zod만 가져오고 계약 생성 스키마는 가져오지 않는다. 서비스는 빌드한 dist(default 조건)를, 화면은 원본을 쓴다.
 // - 모든 유형이 같이 쓰는 칸: perAccountLimit(계정당 최대 수량, 1~99 정수 또는 null), options(옵션 0~10개 [가정],
 //   옵션마다 이름 1~30자와 고를 값 1~50개, 값은 1~50자, 이름·값 겹침 없음)
-// - MERCH 판 1은 이 둘만, PARKING 판 1은 vehicleNotice(차량 안내, 선택, 1~200자 [가정])를 더한다. 모르는 칸은 거절한다(strict)
+// - MERCH·VIP 판 1은 이 둘만, PARKING 판 1은 vehicleNotice(차량 안내, 선택, 1~200자 [가정])를 더한다. 모르는 칸은 거절한다(strict)
 // - 판 번호는 정수로 견준다(문자열로 견주지 않는다)
 import { z } from 'zod';
 
@@ -69,6 +69,7 @@ export interface ProductCommonAttributes {
 const SCHEMAS: Readonly<Record<string, Readonly<Record<number, z.ZodType<Record<string, unknown>>>>>> = {
   MERCH: { 1: z.object({ ...common }).strict() },
   PARKING: { 1: z.object({ ...common, vehicleNotice: text(VEHICLE_NOTICE_MAX).optional() }).strict() },
+  VIP: { 1: z.object({ ...common }).strict() },
 };
 
 /** 스키마 묶음이 아는 유형 코드(product_type 표의 행과 함께 배포한다) */

@@ -145,7 +145,8 @@ describe('정산 HTTP·유스케이스', () => {
   const approvalRows = new Map<string, VerifiedPayoutApproval>();
   const approvals: PayoutApprovalVerifier = { verify: async (id) => approvalRows.get(id) };
   const saleSuspensions: SaleSuspensionSource = { listSuspended: async () => new Set() };
-  const sellerCompanies = { current: async () => ({ businessType: 'CORPORATE' as const, company: { name: '주식회사 에이', representativeName: '김대표', businessRegistrationNumber: '1208112345', email: 'a@example.test', phone: '0212345678' } }) };
+  let hasSellerInfo = false;
+  const sellerCompanies = { current: async () => (hasSellerInfo ? { businessType: 'CORPORATE' as const, company: { name: '주식회사 에이', representativeName: '김대표', businessRegistrationNumber: '1208112345', email: 'a@example.test', phone: '0212345678' } } : undefined) };
   const approveFor = (batch: ReturnType<typeof payoutBatchView>) => {
     const approvalId = randomUUID();
     approvalRows.set(approvalId, {
@@ -241,7 +242,7 @@ describe('정산 HTTP·유스케이스', () => {
 
   // F-07-7 시험 담당(2026-11-23): 정본 settlement §6·ADR-0370 결정 3·5로 바뀐 기대로 고친다. 본문 모양 틀림은 400(옛 422), 판매자 확인(seller_kyc 상호)이 없으면 409,
   // 포트원 플랫폼이 꺼진 이 조립은 예금주를 조회할 수 없어 503이고 계좌를 남기지 않는다(옛 기대: 200·끝 4자리 저장·3영업일 보류). 성공·보류 경로는 settlement-payout-account.http.test.ts(J-T40 ③④)가 본다.
-  test('J-T40 ① 정산 계좌 변경은 패스키 재인증이 필요하고, 판매자 확인이 없으면 409, 포트원 플랫폼이 꺼진 조립은 503이며 계좌를 남기지 않는다', async () => {
+  test('J-T40 ① 정산 계좌 변경은 패스키 재인증이 필요하고, core에 판매자 정보가 없으면 409, 포트원 플랫폼이 꺼진 조립은 503이며 계좌를 남기지 않는다', async () => {
     const body = { bankCode: '88', accountNumber: '98765432101234', holderName: '주식회사 에이' };
     const invalid = await svc.http.inject({ method: 'PUT', url: '/v1/partner/payout-account', headers: { ...headers(), 'if-match': '"0"', 'x-reauth-token': 'test-reauth' }, payload: JSON.stringify({ ...body, accountNumber: '123' }) });
     expect(invalid.statusCode).toBe(400);
@@ -251,6 +252,7 @@ describe('정산 HTTP·유스케이스', () => {
     expect(unverified.statusCode).toBe(409);
     expect(JSON.parse(unverified.payload).type).toContain('payout-seller-unverified');
     await settlements.recordKyc(A, 'VERIFIED', { legalName: '주식회사 에이', representative: '김대표' });
+    hasSellerInfo = true;
     const off = await svc.http.inject({ method: 'PUT', url: '/v1/partner/payout-account', headers: { ...headers(), 'if-match': '"0"', 'x-reauth-token': 'test-reauth' }, payload: JSON.stringify(body) });
     expect(off.statusCode).toBe(503);
     expect(JSON.parse(off.payload).type).toContain('payout-holder-lookup-unavailable');

@@ -4,7 +4,7 @@ import { createService, fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { FixedCommissionRate, MemoryMerchStock, MemoryProductEventDirectory, MemoryProductStore, MemoryProductTypeDirectory } from '../src/modules/shop/index.js';
+import { FixedCommissionRate, MemoryMerchStock, MemoryProductEventDirectory, MemoryProductStore, MemoryProductTypeDirectory, MemorySellerReadiness } from '../src/modules/shop/index.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
 
 const TENANT = randomUUID();
@@ -14,12 +14,13 @@ const directory = new MemoryProductEventDirectory();
 const identity = new FakeIdentity();
 const types = new MemoryProductTypeDirectory();
 const stock = new MemoryMerchStock();
+const sellers = new MemorySellerReadiness();
 let svc: Awaited<ReturnType<typeof createService>>;
 
 beforeAll(async () => {
   svc = await createService({
     name: 'core-svc',
-    module: AppModule.register({ memory: true, shop: { store, directory, commission: new FixedCommissionRate(1000), types, stock } }),
+    module: AppModule.register({ memory: true, shop: { store, directory, commission: new FixedCommissionRate(1000), types, stock, sellers } }),
     env: { PEAKET_ENV: 'ci' },
     clock: fakeClock({ now: NOW_MS }),
     logDestination: quiet(),
@@ -213,9 +214,9 @@ describe('상품 유형과 속성 검사(BAT-600)', () => {
   });
 
   test('V-T46 ① 표에 없는 유형과 꺼진 유형은 422 product-type-invalid이고 행이 생기지 않는다', async () => {
-    types.rows.set('VIP', { code: 'VIP', latestSchemaVersion: 1, enabled: false });
+    types.rows.set('FAST_LANE', { code: 'FAST_LANE', latestSchemaVersion: 1, enabled: false });
     const before = store.rows.size;
-    for (const type of ['VIP', 'FOOD', 'merch']) {
+    for (const type of ['FAST_LANE', 'FOOD', 'merch']) {
       const res = await create(TENANT, { name: `유형 ${type}`, type, attributes: {} });
       expect(res.statusCode, type).toBe(422);
       expect(typeOf(res), type).toContain('product-type-invalid');
@@ -369,9 +370,34 @@ describe('현장 수령 시간대(ADR-0646)', () => {
     expect(JSON.parse((await get(p.productId)).payload)).toMatchObject({ price: 1, version: 3, pickupSlots: [{ hasOrders: true }, { hasOrders: false }] });
   });
 
-  test('FR-024 팬 화면이 읽는 상품 설명과 사진 칸은 저장된다', async () => {
-    const made = await create(TENANT, { attributes: { descriptionText: '공식 응원봉입니다', imageUrl: 'https://img.peaket.test/a.png', imageAlt: '응원봉' } });
+  test('FR-024 팬 화면이 읽는 상품 설명 칸은 저장된다', async () => {
+    const made = await create(TENANT, { attributes: { descriptionText: '공식 응원봉입니다', imageAlt: '응원봉' } });
     expect(made.statusCode, made.payload).toBe(201);
     expect((await create(TENANT, { attributes: { descriptionText: '가'.repeat(2_001) } })).statusCode).toBe(422);
+  });
+});
+
+describe('처음 게시할 때의 판매자 준비(POL-037, ADR-0674 결정 1)', () => {
+  test('V-T46 ADR-0674 갖추지 못하면 게시는 409이고 없는 것을 알리며, 초안은 저장된다. 갖춘 뒤에는 게시된다', async () => {
+    sellers.missing.set(TENANT, ['BUSINESS_VERIFICATION', 'PAYOUT_ACCOUNT']);
+    const refused = await create();
+    expect(refused.statusCode).toBe(409);
+    expect(JSON.parse(refused.payload)).toMatchObject({ type: expect.stringContaining('product-seller-not-ready'), missing: ['BUSINESS_VERIFICATION', 'PAYOUT_ACCOUNT'] });
+    const draft = JSON.parse((await create(TENANT, { status: 'DRAFT' })).payload);
+    expect(draft.status).toBe('DRAFT');
+    expect((await patch(draft.productId, { status: 'PUBLISHED' }, '"1"')).statusCode).toBe(409);
+    expect(JSON.parse((await get(draft.productId)).payload)).toMatchObject({ status: 'DRAFT', version: 1 });
+
+    sellers.missing.delete(TENANT);
+    expect((await patch(draft.productId, { status: 'PUBLISHED' }, '"1"')).statusCode).toBe(200);
+    // 이미 게시한 상품은 고칠 때마다 다시 보지 않는다
+    sellers.missing.set(TENANT, ['PAYOUT_ACCOUNT']);
+    expect((await patch(draft.productId, { name: '새 이름' }, '"2"')).statusCode).toBe(200);
+    sellers.missing.delete(TENANT);
+  });
+
+  test('V-T46 ADR-0674 VIP 패키지는 표에 딸린 부가 상품으로 만든다', async () => {
+    const made = await create(TENANT, { type: 'VIP', name: 'VIP 패키지', ticketLinked: true, linkedEventId: randomUUID(), fulfillments: ['WALLET'], shippingFee: null, returnShippingFee: null, returnAddress: null, attributes: {} });
+    expect(made.statusCode, made.payload).toBe(201);
   });
 });

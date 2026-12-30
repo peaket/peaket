@@ -14,6 +14,7 @@ import {
   MemoryShopOrderStore,
   MerchRefundAccount,
   MerchUnclaimed,
+  SystemRefunds,
   nextBusinessDay,
   type ProductRecord,
   type ShopLogger,
@@ -81,6 +82,7 @@ interface Fixture {
   payments: MemoryMerchPayments;
   logs: { level: string; o: Record<string, unknown>; msg: string }[];
   job: MerchUnclaimed;
+  refunds: SystemRefunds;
   orderId: string;
   paymentId: string;
   items: ShopOrderItem[];
@@ -187,7 +189,8 @@ function fixture(o: { quantities?: number[]; unitAmount?: number; lastEndsAt?: n
     return it;
   });
   const job = new MerchUnclaimed({ store: orders, payments, clock, logger });
-  return { clock, orders, products, payments, logs, job, orderId, paymentId, items, productId };
+  const refunds = new SystemRefunds({ store: orders, payments, clock, logger });
+  return { clock, orders, products, payments, logs, job, refunds, orderId, paymentId, items, productId };
 }
 
 const at = (f: Fixture, ms: number) => f.clock.advance(ms - f.clock.now());
@@ -255,15 +258,15 @@ describe('미수령 자동 취소 정비 일(P-T58)', () => {
     expect(f.orders.refunds.get(id)!.status).toBe('CANCEL_PENDING');
     expect(itemStates(f).map((i) => i.status)).toEqual(['CANCELLED']);
     f.clock.advance(10 * MIN - 1);
-    expect(await f.job.retry()).toEqual({ retried: 0 });
+    expect(await f.refunds.retry()).toEqual({ retried: 0 });
     f.clock.advance(1);
-    expect(await f.job.retry()).toEqual({ retried: 1 });
+    expect(await f.refunds.retry()).toEqual({ retried: 1 });
     expect(f.payments.calls.cancel.map((c) => c.cancellationId)).toEqual([id, id]);
     expect(f.payments.calls.cancel[1]).toMatchObject({ paymentId: f.paymentId, amount: 24_600, reason: 'UNCLAIMED' });
     expect(f.orders.refunds.get(id)!.status).toBe('CANCELLED');
     expect(itemStates(f).map((i) => i.status)).toEqual(['REFUNDED']);
     f.clock.advance(10 * MIN);
-    expect(await f.job.retry()).toEqual({ retried: 0 });
+    expect(await f.refunds.retry()).toEqual({ retried: 0 });
   });
 
   test('P-T58 ③ UNKNOWN도 10분 뒤 같은 취소 ID로 다시 부른다', async () => {
@@ -271,7 +274,7 @@ describe('미수령 자동 취소 정비 일(P-T58)', () => {
     f.payments.cancelOutcomes = ['UNKNOWN', 'CANCELLED'];
     await f.job.run();
     f.clock.advance(10 * MIN);
-    await f.job.retry();
+    await f.refunds.retry();
     const ids = f.payments.calls.cancel.map((c) => c.cancellationId);
     expect(ids).toHaveLength(2);
     expect(new Set(ids).size).toBe(1);
@@ -306,14 +309,14 @@ describe('미수령 자동 취소 정비 일(P-T58)', () => {
     await f.job.run();
     const sev2 = () => f.logs.filter((l) => l.o.severity === 'SEV2' && l.o.kind === 'merch-refund-overdue');
     at(f, MON_1000 + 3 * DAY);
-    await f.job.retry();
+    await f.refunds.retry();
     expect(sev2()).toHaveLength(0);
     f.clock.advance(10 * MIN);
-    await f.job.retry();
+    await f.refunds.retry();
     expect(sev2()).toHaveLength(1);
     expect(sev2()[0]!.o).toEqual({ kind: 'merch-refund-overdue', severity: 'SEV2', orderId: f.orderId });
     f.clock.advance(10 * MIN);
-    await f.job.retry();
+    await f.refunds.retry();
     expect(sev2()).toHaveLength(1);
   });
 
@@ -328,7 +331,7 @@ describe('미수령 자동 취소 정비 일(P-T58)', () => {
     expect(f.orders.refunds.get(id)!.status).toBe('REJECTED');
     expect(itemStates(f).map((i) => i.status)).toEqual(['CANCELLED']);
     f.clock.advance(10 * MIN);
-    expect(await f.job.retry()).toEqual({ retried: 0 });
+    expect(await f.refunds.retry()).toEqual({ retried: 0 });
     expect(f.payments.calls.cancel).toHaveLength(1);
   });
 });
@@ -345,7 +348,7 @@ describe('미수령 환급의 계좌 다시 받기 뒤 취소 ID(P-T79 ⑥)', ()
     const again = await account.run({ accountId, orderId: f.orderId, cancellationId: first, account: { bankCode: '88', accountNumber: '110-222-333333', holderName: '김굿즈' }, reauthToken: 'good', idempotencyKey: randomUUID() });
     expect(again.cancellationId).not.toBe(first);
     f.clock.advance(10 * MIN);
-    expect(await f.job.retry()).toEqual({ retried: 1 });
+    expect(await f.refunds.retry()).toEqual({ retried: 1 });
     expect(f.payments.calls.cancel.map((c) => [c.cancellationId, c.refundAttempt ?? 0])).toEqual([
       [first, 0],
       [first, 1],

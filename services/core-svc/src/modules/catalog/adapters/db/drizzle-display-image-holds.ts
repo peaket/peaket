@@ -11,6 +11,10 @@ export class DrizzleDisplayImageHolds implements DisplayImageHolds, DisplayImage
     return (await this.db.db.execute(sql`select 1 as one from display_image_hold where image_id = ${imageId}::uuid`)).rows.length > 0;
   }
 
+  async belongsToProduction(imageId: string): Promise<boolean> {
+    return (await this.db.db.execute(sql`select 1 as one from production_image where id = ${imageId}::uuid`)).rows.length > 0;
+  }
+
   async due(after: string | undefined, limit: number): Promise<DisplayImageHoldWork[]> {
     const r = await this.db.db.execute<{ image_id: string; expired: boolean }>(sql`
       select * from (

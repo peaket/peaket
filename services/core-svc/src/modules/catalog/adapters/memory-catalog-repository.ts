@@ -775,9 +775,12 @@ export class MemoryCatalogRepository implements CatalogRepository {
 
 /** 메모리 짝: 팬에게 보인 뒤 지운 그림(ADR-0581 결정 5) */
 export class MemoryDisplayImageHolds implements DisplayImageHolds {
-  constructor(private readonly repo: Pick<MemoryCatalogRepository, 'heldImages'>) {}
+  constructor(private readonly repo: Pick<MemoryCatalogRepository, 'heldImages' | 'images'>) {}
   async held(imageId: string): Promise<boolean> {
     return this.repo.heldImages.has(imageId);
+  }
+  async belongsToProduction(imageId: string): Promise<boolean> {
+    return this.repo.images.has(imageId);
   }
 }
 

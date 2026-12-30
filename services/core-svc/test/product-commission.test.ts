@@ -20,7 +20,7 @@ import { MemorySaleStore } from '../src/modules/catalog/adapters/memory-sale-sto
 import { ApproveSaleReview } from '../src/modules/catalog/application/approve-sale-review.js';
 import { PublishSaleConfigs } from '../src/modules/catalog/application/publish-sale-configs.js';
 import { NoopSaleConfigFacts } from '../src/modules/catalog/adapters/noop-sale-config-facts.js';
-import { MemoryProductStore } from '../src/modules/shop/index.js';
+import { MemoryProductStore, MemorySellerReadiness } from '../src/modules/shop/index.js';
 import { MemoryProductTypeDirectory } from '../src/modules/shop/index.js';
 import { MemoryProductEventDirectory } from '../src/modules/shop/index.js';
 import { MemoryMerchStock } from '../src/modules/shop/index.js';
@@ -106,6 +106,7 @@ describe('J-T30 ④ 상품 게시 수수료율의 원천은 계약 표다', () =
       store,
       directory: new MemoryProductEventDirectory(),
       commission,
+      sellers: new MemorySellerReadiness(),
       clock: fakeClock({ now: NOW_MS }),
       types: new MemoryProductTypeDirectory(),
       stock: new MemoryMerchStock(),
@@ -137,6 +138,7 @@ describe('J-T30 ④ 상품 게시 수수료율의 원천은 계약 표다', () =
       store,
       directory: new MemoryProductEventDirectory(),
       commission,
+      sellers: new MemorySellerReadiness(),
       clock: fakeClock({ now: NOW_MS }),
       types: new MemoryProductTypeDirectory(),
       stock: new MemoryMerchStock(),

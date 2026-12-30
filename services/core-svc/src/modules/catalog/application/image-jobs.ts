@@ -12,7 +12,7 @@ export interface ImageJobWorkerDeps {
   readonly processing: ImageProcessing;
   readonly objects: ImageObjectStore;
   /** 표시 기록이 가리키는 그림은 지우지 않고 비공개 자리로 옮긴다(ADR-0581 결정 5) */
-  readonly holds: DisplayImageHolds;
+  readonly holds: Pick<DisplayImageHolds, 'held'>;
   readonly cdn: Pick<CdnInvalidation, 'invalidatePaths'>;
   readonly clock: Clock;
   readonly log?: (line: Record<string, unknown>) => void;

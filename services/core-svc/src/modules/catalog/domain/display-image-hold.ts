@@ -5,6 +5,8 @@ import { derivativeNames, LONG_SIDE_MAX, publicKey } from './production-image.js
 /** 표시 기록이 가리켜 지우면 안 되는 그림인가. 이미지 정리가 공개 파일을 지우기 전에 묻는다 */
 export interface DisplayImageHolds {
   held(imageId: string): Promise<boolean>;
+  /** 공연 이미지로 등록된 그림인가. 그 그림을 가리키던 상품 사진을 지워도 파일은 공연의 것이다 */
+  belongsToProduction(imageId: string): Promise<boolean>;
 }
 export const DISPLAY_IMAGE_HOLDS = Symbol('DISPLAY_IMAGE_HOLDS');
 

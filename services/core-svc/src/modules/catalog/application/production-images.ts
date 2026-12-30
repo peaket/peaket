@@ -32,6 +32,7 @@ import {
   derivativeNames,
   derivativeUrls,
   IMAGE_MAX_BYTES,
+  detachedImageIdOf,
   imageBaseUrl,
   type ImageKind,
   type ProductionImageRow,
@@ -401,6 +402,37 @@ export class ProductionImages {
     });
     this.#background(discard);
     return size;
+  }
+
+  /**
+   * 공연에 딸리지 않는 그림(상품 사진, ADR-0674 결정 9)을 공연 상세 이미지와 같은 검사와 다시 인코딩을 거쳐 공개한다. url은 파생본 묶음의 기준 주소다.
+   * 부른 쪽이 주소를 저장하지 못하면 undo로 지운다
+   */
+  async uploadDetached(q: { who: Caller; file: UploadedFile }): Promise<{ imageId: string; url: string; undo: () => Promise<void> }> {
+    const imageId = uuidv7(this.clock);
+    const at = { accountId: q.who.accountId, imageKind: 'DETAIL', imageId, where: 'product' };
+    const bytes = await this.#checkedBytes(q.file, 'DETAIL', at);
+    const target = this.#publicTarget(imageId, at);
+    const { discard } = await this.#accept(imageId, { kind: 'DETAIL', bytes }, at, target);
+    this.#background(discard);
+    return { imageId, url: imageBaseUrl(this.origin, imageId), undo: target.undo };
+  }
+
+  /** uploadDetached로 올린 그림을 치운다. 팬에게 보인 그림이면 비공개 자리로 옮겨 표시 기록과 같은 기간 남긴다(ADR-0581 결정 5) */
+  removeDetached(q: { who: Caller; imageUrl: string }): void {
+    const imageId = detachedImageIdOf(this.origin, q.imageUrl);
+    if (imageId === undefined) return;
+    const at = { accountId: q.who.accountId, imageId, where: 'product' };
+    this.#background(async () => {
+      try {
+        // 올리기가 생기기 전의 상품은 공연 이미지의 주소를 적어 두었을 수 있다. 물어보지 못했으면 지우지 않는다
+        if (await this.holds.belongsToProduction(imageId)) return;
+      } catch (err) {
+        this.#warn({ event: 'production_image_leftover', ...at, err: err instanceof Error ? err.name : 'unknown' }, '옛 상품 사진을 누가 쓰는지 읽지 못해 남긴다');
+        return;
+      }
+      await this.#enqueueCleanup(at, imageId);
+    });
   }
 
   /** 임시저장의 이미지를 공연 이미지로 단다(ADR-0607 결정 8). 같은 이미지를 다시 보내면 앞서 단 것을 돌려준다 */

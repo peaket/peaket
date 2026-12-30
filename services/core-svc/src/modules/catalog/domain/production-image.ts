@@ -158,6 +158,13 @@ export const imageBaseUrl = (origin: string, imageId: string) => `${origin.repla
 export const largestImageUrl = (origin: string, imageId: string, width: number | null): string =>
   `${imageBaseUrl(origin, imageId)}/${DERIVATIVE_WIDTHS.findLast((w) => width !== null && w <= width) ?? 640}.webp`;
 
+/** 우리 이미지 출처의 주소면 그 이미지 ID. 다른 곳의 주소면 undefined(남의 파일을 지우지 않는다) */
+export function detachedImageIdOf(origin: string, url: string): string | undefined {
+  const base = `${origin.replace(/\/+$/, '')}/production/`;
+  const id = url.startsWith(base) ? url.slice(base.length).split('/')[0] : undefined;
+  return id !== undefined && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id) ? id : undefined;
+}
+
 /** 계약 ProductionImage.derivatives: '{폭}.{형식}' → 주소 */
 export function derivativeUrls(origin: string, imageId: string, width?: number): Record<string, string> {
   const base = imageBaseUrl(origin, imageId);

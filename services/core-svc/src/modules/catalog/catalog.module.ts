@@ -373,6 +373,9 @@ export class CatalogModule implements NestModule {
     if (o.storage === 'database') {
       return {
         module: CatalogModule,
+        // 상품 사진(shop)이 공연 이미지와 같은 처리를 쓴다(ADR-0674)
+        global: true,
+        exports: [ProductionImages],
         // core 회차 상태 반영(BUILD_ORDER GAT-110)은 core_ops 쓰기와 검색 동기화가 있어야 하므로 DB 조립에서만 연다
         controllers: [...controllers, InternalEventStatusController, InternalSaleSuspensionController, OpsProductionImageController, OpsProductionImageModerationController],
         providers: [
@@ -457,6 +460,8 @@ export class CatalogModule implements NestModule {
     const partnerInbox = o.partnerInbox ?? new MemoryPartnerInboxStore();
     return {
       module: CatalogModule,
+      global: true,
+      exports: [ProductionImages],
       controllers,
       providers: [
         ...shared,

@@ -67,6 +67,19 @@ export interface CommissionRateSource {
   rateBp(promoterId: string): Promise<number>;
 }
 
+/** 굿즈를 팔기 전에 갖춰야 할 것 가운데 없는 것(openapi product-seller-not-ready의 missing) */
+export type SellerMissing = 'SELLER_INFO' | 'BUSINESS_VERIFICATION' | 'PAYOUT_ACCOUNT';
+
+/** 처음 게시할 때 보는 판매자 준비(ADR-0674 결정 1·2) */
+export interface SellerReadiness {
+  /**
+   * 없는 것의 목록. 다 갖췄으면 빈 배열이고, 그때 정산 쪽에 판매자 확인을 적는다(없으면 상품 정산이 확인 대기로 남는다).
+   * @throws ProblemError 503 payout-dependency-unavailable(payment-svc가 답하지 않음)
+   */
+  prepareToSell(promoterId: string): Promise<readonly SellerMissing[]>;
+}
+
+export const SELLER_READINESS = Symbol.for('peaket.shop.seller-readiness');
 export const PRODUCT_STORE = Symbol.for('peaket.shop.product-store');
 export const PUBLIC_PRODUCT_STORE = Symbol.for('peaket.shop.public-product-store');
 export const PRODUCT_EVENT_DIRECTORY = Symbol.for('peaket.shop.product-event-directory');

@@ -21,6 +21,7 @@ import type {
   PickupSlotRecord,
   RefundAccountRetryTarget,
   RefundKind,
+  SystemRefundReason,
   ReleasedOrder,
   ReturnReason,
   ShopOrder,
@@ -325,6 +326,14 @@ export type AcceptOutcome =
   /** 같은 멱등 키의 다시 온 요청 */
   | { kind: 'replay'; resultRef: string };
 
+export interface SystemRefundStart {
+  orderId: string;
+  itemIds: readonly string[];
+  reason: SystemRefundReason;
+  refundId: string;
+  nowMs: number;
+}
+
 export interface UnclaimedCandidate {
   orderId: string;
   paymentId: string | null;
@@ -497,12 +506,14 @@ export interface ShopOrderStore {
   // ---- 미수령(ADR-0301 결정 5) ----
   /** PAID 현장 수령 주문의 READY 항목과 그 상품·회차의 마지막 시간대 끝(끝이 nowMs 이전인 것만) */
   unclaimedCandidates(nowMs: number, limit: number): Promise<UnclaimedCandidate[]>;
+  /** 취소된 회차의 READY 항목(현장 수령 굿즈·부가 상품). 다른 환급이 진행 중인 항목은 뺀다 */
+  cancelledEventItems(limit: number): Promise<{ orderId: string; itemIds: string[] }[]>;
   /**
-   * 한 트랜잭션: 항목 READY → CANCELLED(cancel_reason UNCLAIMED, 조건부)와 환급 행 REQUESTED. 바뀐 항목이 없으면 refund가 없다.
-   * 앞 환급이 끝나지 않았거나 끝났거나 결과를 모른 항목은 뺀다(splitUnclaimed). 결과를 몰라 뺀 항목이 있으면 unresolved가 참이다
+   * 한 트랜잭션: 항목 READY → CANCELLED(cancel_reason = reason, 조건부)와 환급 행 REQUESTED. 바뀐 항목이 없으면 refund가 없다.
+   * 앞 환급이 끝나지 않았거나 끝났거나 결과를 모른 항목은 뺀다(splitByEarlierRefunds). 결과를 몰라 뺀 항목이 있으면 unresolved가 참이다
    */
-  cancelUnclaimed(orderId: string, itemIds: readonly string[], refundId: string, nowMs: number): Promise<{ refund: RefundRow | undefined; unresolved: boolean }>;
-  /** 다음 시각이 된 REQUESTED·CANCEL_PENDING 환급(미수령 자동 취소 몫) */
+  startSystemRefund(q: SystemRefundStart): Promise<{ refund: RefundRow | undefined; unresolved: boolean }>;
+  /** 다음 시각이 된 REQUESTED·CANCEL_PENDING 환급(우리가 시작한 취소 몫) */
   dueRefunds(nowMs: number, limit: number): Promise<RefundRow[]>;
   /**
    * 환급 결과 반영. 미수령은 항목이 이미 CANCELLED다. 구매자 취소·반품은 CANCELLED·CANCEL_PENDING·UNKNOWN이면 항목 READY → CANCELLED,

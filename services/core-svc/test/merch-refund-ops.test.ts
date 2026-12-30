@@ -7,6 +7,7 @@
 import 'reflect-metadata';
 import { createService, fakeClock } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { AppModule } from '../src/app.module.js';
 import {
   MemoryHeldTickets,
   MemoryMerchPayments,
@@ -14,8 +15,7 @@ import {
   MemoryProductStore,
   MemoryShopOrderStore,
   MerchRefundRetry,
-  MerchUnclaimed,
-  ShopModule,
+  SystemRefunds,
   type ShopLogger,
   type ShopOrder,
   type ShopOrderItem,
@@ -60,10 +60,8 @@ beforeAll(async () => {
   process.env.PEAKET_INTERNAL_TOKEN = TOKEN;
   svc = await createService({
     name: 'core-svc-merch-refund-ops',
-    module: ShopModule.register({
-      storage: 'memory',
-      wiring: { store: products, orders, stock, payments, held, consentVersion: '2026-12-18' },
-    }),
+    // 상품 사진이 공연 이미지 처리를 쓰므로 굿즈 모듈만 따로 켜지 않는다(ADR-0674)
+    module: AppModule.register({ memory: true, shop: { store: products, orders, stock, payments, held, consentVersion: '2026-12-18' } }),
     env: { PEAKET_ENV: 'ci', PEAKET_INTERNAL_TOKEN: TOKEN },
     clock,
     logDestination: quiet(),
@@ -377,13 +375,13 @@ describe('P-T80 ⑨ 굿즈 환불 재전송은 사슬 끝을 되살리고 두 �
     expect(payments.calls.cancel).toEqual([]);
 
     payments.cancelOutcomes = ['CANCELLED'];
-    const unclaimed = new MerchUnclaimed({ store: orders, payments, clock, logger });
-    expect(await unclaimed.retry()).toEqual({ retried: 1 });
+    const systemRefunds = new SystemRefunds({ store: orders, payments, clock, logger });
+    expect(await systemRefunds.retry()).toEqual({ retried: 1 });
     expect(payments.calls.cancel).toHaveLength(1);
     expect(payments.calls.cancel[0]).toMatchObject({ paymentId: PAYMENT_ID, cancellationId: R1, amount: AMOUNT, reason: 'UNCLAIMED', refundAttempt: 0 });
     expect(orders.refunds.get(R1)).toMatchObject({ status: 'CANCELLED', nextAtMs: null });
     expect(orders.items.get(ITEM_ID)).toMatchObject({ status: 'REFUNDED', cancelReason: 'UNCLAIMED', refundedAmount: AMOUNT });
-    expect(await unclaimed.retry()).toEqual({ retried: 0 });
+    expect(await systemRefunds.retry()).toEqual({ retried: 0 });
     expect(payments.calls.cancel).toHaveLength(1);
   });
 
@@ -560,8 +558,8 @@ describe('P-T80 ⑬ 굿즈 원장 확인은 사슬 끝과 항목을 환급 완�
       // 두 재시도 루프 모두 집지 않는다
       const retry = new MerchRefundRetry({ store: orders, payments, clock, logger });
       expect(await retry.tick(), kind).toMatchObject({ picked: 0 });
-      const unclaimed = new MerchUnclaimed({ store: orders, payments, clock, logger });
-      expect(await unclaimed.retry(), kind).toEqual({ retried: 0 });
+      const systemRefunds = new SystemRefunds({ store: orders, payments, clock, logger });
+      expect(await systemRefunds.retry(), kind).toEqual({ retried: 0 });
       expect(payments.calls.cancel, kind).toEqual([]);
     }
   });
@@ -576,7 +574,7 @@ describe('P-T80 ⑬ 굿즈 원장 확인은 사슬 끝과 항목을 환급 완�
     expect(orders.refundItems.get(`${R1}|${ITEM_ID}`)).toMatchObject({ resolvedAtMs: NOW });
     expect(orders.refundOps?.get(OPS_APPROVAL)).toMatchObject({ kind: 'REFUND_CONFIRM', refundId: R1, cancellationId: R1, amount: AMOUNT, attempt: 0, requestedBy: REQUESTER, approvedBy: APPROVER });
     expect(payments.calls.cancel).toEqual([]);
-    expect(await new MerchUnclaimed({ store: orders, payments, clock, logger }).retry()).toEqual({ retried: 0 });
+    expect(await new SystemRefunds({ store: orders, payments, clock, logger }).retry()).toEqual({ retried: 0 });
     expect(await new MerchRefundRetry({ store: orders, payments, clock, logger }).tick()).toMatchObject({ picked: 0 });
   });
 

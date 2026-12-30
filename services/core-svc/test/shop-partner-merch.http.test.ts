@@ -111,6 +111,24 @@ const statsOf = (t: ReturnType<typeof tenant>, qs: string) => svc.http.inject({ 
 const itemsOf = (t: ReturnType<typeof tenant>, qs = '') => svc.http.inject({ method: 'GET', url: `/v1/partner/merch-order-items${qs}`, headers: t.h });
 
 describe('SCR-023 파트너 굿즈 주문', () => {
+  test('[ASVS v5.0.0-8.2.1] P-T61 ADR-0674 [보낼 수 없음]은 파트너 관리자만 하고, 남의 주문은 404, 보낸 상품은 409다', async () => {
+    const t = tenant();
+    const { order, items } = seed({ promoterId: t.id, amount: 13000, shippingFee: 3000, escrow: false, pgStore: 'STANDARD', paymentId: randomUUID() });
+    const cancel = (h: Record<string, string>, orderId = order.orderId) => svc.http.inject({ method: 'POST', url: `/v1/partner/merch-orders/${orderId}/cancellations`, headers: headers(h), payload: '{}' });
+    expect((await cancel(t.member)).statusCode).toBe(403);
+    expect((await cancel(tenant().h)).statusCode).toBe(404);
+    expect(orders.items.get(items[0]!.itemId)!.status).toBe('READY');
+
+    const done = await cancel(t.h);
+    expect(done.statusCode, done.payload).toBe(200);
+    expect(JSON.parse(done.payload)).toMatchObject({ itemIds: [items[0]!.itemId], refundAmount: 13000 });
+    // 다시 눌러도 두 번 환급하지 않는다
+    expect(JSON.parse((await cancel(t.h)).payload)).toMatchObject({ itemIds: [items[0]!.itemId], refundAmount: 0 });
+
+    const shipped = seed({ promoterId: t.id }, [{ status: 'SHIPPED' }]);
+    expect((await cancel(t.h, shipped.order.orderId)).statusCode).toBe(409);
+  });
+
   test('① 통계는 기간·상품·수령 방식별 주문 수·수량·취소·반품을 개인정보 없이 센다', async () => {
     const t = tenant();
     const p1 = randomUUID();

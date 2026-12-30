@@ -17,7 +17,7 @@ import {
   MemoryHeldTickets,
   MemoryMerchStock,
   MerchRefundRetry,
-  MerchUnclaimed,
+  SystemRefunds,
   ReauthUnavailable,
   ShopSignals,
   type CancelInput,
@@ -459,8 +459,8 @@ describe('P-T79 ⑥ 사슬 첫 행의 ID로 부르기', () => {
       new Date(clock.now() - 2_000),
       new Date(clock.now() - 1_000),
     ]);
-    const unclaimed = new MerchUnclaimed({ store: new DrizzleShopOrderStore(appDb, clock), payments, clock });
-    expect(await unclaimed.retry()).toEqual({ retried: 2 });
+    const systemRefunds = new SystemRefunds({ store: new DrizzleShopOrderStore(appDb, clock), payments, clock });
+    expect(await systemRefunds.retry()).toEqual({ retried: 2 });
     expect(called()).toEqual([
       { id: first, attempt: 1 },
       { id: alone, attempt: 0 },

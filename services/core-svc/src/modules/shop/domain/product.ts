@@ -209,18 +209,21 @@ function checkFulfillments(f: readonly Fulfillment[]): void {
   if (new Set(f).size !== f.length) throw bad('product-fulfillment-invalid', '수령 방식이 겹칩니다');
 }
 
-function checkDelivery(input: { fulfillments: readonly Fulfillment[]; shippingFee: number | null; returnShippingFee: number | null; returnAddress: string | null }): void {
-  if (!input.fulfillments.includes('DELIVERY')) return;
-  if (input.shippingFee === null) throw bad('product-shipping-fee-required', '택배 상품은 배송비가 필요합니다');
-  if (input.returnShippingFee === null) throw bad('product-return-shipping-fee-required', '택배 상품은 반품 배송비가 필요합니다');
-  if (!input.returnAddress) throw bad('product-return-address-required', '택배 상품은 반품 받을 주소가 필요합니다');
+type DeliveryTerms = Pick<ProductRecord, 'ticketLinked' | 'fulfillments' | 'shippingFee' | 'returnShippingFee' | 'returnAddress'>;
+
+/** 굿즈는 현장에서 받았어도 단순 변심이면 택배로 돌려보내므로 반품 칸 둘은 수령 방식과 상관없이 받는다(docs/planning/03 §1.4) */
+function checkDelivery(input: DeliveryTerms): void {
+  if (input.fulfillments.includes('DELIVERY') && input.shippingFee === null) throw bad('product-shipping-fee-required', '택배 상품은 배송비가 필요합니다');
+  if (input.ticketLinked) return;
+  if (input.returnShippingFee === null) throw bad('product-return-shipping-fee-required', '굿즈는 반품 배송비가 필요합니다');
+  if (!input.returnAddress) throw bad('product-return-address-required', '굿즈는 반품 받을 주소가 필요합니다');
 }
 
 export function validateInput(input: ProductInput): void {
   const linkedEventId = input.linkedEventId ?? null;
   checkTicketLink(input.ticketLinked, linkedEventId);
   checkFulfillments(input.fulfillments);
-  checkDelivery({ fulfillments: input.fulfillments, shippingFee: input.shippingFee ?? null, returnShippingFee: input.returnShippingFee ?? null, returnAddress: input.returnAddress ?? null });
+  checkDelivery({ ticketLinked: input.ticketLinked, fulfillments: input.fulfillments, shippingFee: input.shippingFee ?? null, returnShippingFee: input.returnShippingFee ?? null, returnAddress: input.returnAddress ?? null });
   if (input.limitedQty !== null && input.limitedQty !== undefined && input.limitedQty < 0) throw bad('product-limited-qty-invalid', '한정 수량이 0보다 작습니다');
 }
 

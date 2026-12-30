@@ -39,7 +39,7 @@ import {
 } from '../../domain/ticket.js';
 import { hasAccount, ticket, ticketCancellation, ticketIssue, ticketIssueGuard, ticketOperatorCancellation, type TicketRow, fraudTransferLock, transferOffer, transferReclaim } from './schema.js';
 import { TransferOutbox, type TransferEventCodec } from '../../domain/transfer-events.js';
-import { TicketEventOutbox, type TicketLifecycleRecord } from '../../domain/ticket-event-outbox.js';
+import { TicketEventOutbox, type TicketLifecycleRecord, type TicketLifecycleType } from '../../domain/ticket-event-outbox.js';
 import { writeTransferEffects } from './transfer-effects.js';
 import { ownershipFreezeAtMs } from '../../domain/entry-time.js';
 import { beforeEntryStart } from '../../domain/transfer.js';
@@ -197,8 +197,8 @@ export class DrizzleTicketStore implements TicketStore {
     });
   }
 
-  /** 발권·무효 사건(분석의 발권 수, ADR-0670). 트랜잭션의 마지막 문장으로 부른다(ADR-0116 결정 3) */
-  async #announce(tx: DbTransaction, type: 'ISSUED' | 'VOIDED', tickets: readonly TicketLifecycleRecord[], atMs: number): Promise<void> {
+  /** 발권·환급·무효 사건(분석의 발권 수 ADR-0670, 딸린 부가 상품 환급 ADR-0674). 트랜잭션의 마지막 문장으로 부른다(ADR-0116 결정 3) */
+  async #announce(tx: DbTransaction, type: TicketLifecycleType, tickets: readonly TicketLifecycleRecord[], atMs: number): Promise<void> {
     if (tickets.length > 0) await writeOutbox(tx, this.o.clock ?? systemClock, this.#ticketEvents.lifecycle(type, tickets, atMs));
   }
 
@@ -342,6 +342,7 @@ export class DrizzleTicketStore implements TicketStore {
       if (input.ticketIds.length > 1) await tx.select({ id: ticket.id }).from(ticket).where(inArray(ticket.id, [...input.ticketIds])).orderBy(asc(ticket.id)).for('update');
       const out: CancelTicketOutcome[] = [];
       const voided: TicketLifecycleRecord[] = [];
+      const refunded: TicketLifecycleRecord[] = [];
       for (const ticketId of input.ticketIds) {
         const recorded = await tx
           .select({ result: ticketCancellation.result })
@@ -366,10 +367,12 @@ export class DrizzleTicketStore implements TicketStore {
         const result = await this.#cancelOne(tx, input, rows[0], ticketId);
         // 공연이 시작된 뒤의 취소만 표를 VOIDED로 끝낸다(#cancelOne)
         if (result === 'REFUND_AFTER_CLOSE' && rows[0]) voided.push(lifecycleOf(rows[0]));
+        if (result === 'REFUND_NOW' && rows[0]) refunded.push(lifecycleOf(rows[0]));
         const first = result === 'ALREADY_CANCELLED' ? await this.#firstFanCancel(tx, ticketId) : undefined;
         out.push({ ticketId, result, ...(first ? { first } : {}) });
       }
       await this.#announce(tx, 'VOIDED', voided, input.nowMs);
+      await this.#announce(tx, 'REFUNDED', refunded, input.nowMs);
       return out;
     });
   }
@@ -438,6 +441,7 @@ export class DrizzleTicketStore implements TicketStore {
         .for('update');
       const byId = new Map(locked.map((r) => [r.id, r]));
       const out: OperatorCancelOutcome[] = [];
+      const refunded: TicketLifecycleRecord[] = [];
       for (const target of input.targets) {
         const row = byId.get(target.ticketId);
         if (!row || row.eventId !== input.eventId) throw new TicketInputError('없는 표이거나 다른 회차의 표다');
@@ -453,6 +457,7 @@ export class DrizzleTicketStore implements TicketStore {
         const result = operatorCancelResultOf({ status: statusOf(row.status), accountId: row.accountId }, await this.#entryRecorded(tx, row.eventId, row.id), target.expectedHolderAccountId);
         // 표를 끝내는 같은 트랜잭션에서 진행 중 양도 요청을 FRAUD_LOCK으로 거둔다(불변식 D1, 정본 §7.4 ①)
         const withdrawnOffer = result === 'CANCELED' ? await this.#operatorCancelOne(tx, row, input.nowMs, 'FRAUD_LOCK') : undefined;
+        if (result === 'CANCELED') refunded.push(lifecycleOf(row));
         await tx.insert(ticketOperatorCancellation).values({
           approvalId: input.approvalId,
           ticketId: row.id,
@@ -464,6 +469,7 @@ export class DrizzleTicketStore implements TicketStore {
         });
         out.push({ ticketId: row.id, result, orderId: row.orderId, ...(withdrawnOffer ? { withdrawnTransferOfferId: withdrawnOffer.offerId } : {}) });
       }
+      await this.#announce(tx, 'REFUNDED', refunded, input.nowMs);
       return out;
     });
   }
@@ -600,6 +606,7 @@ export class DrizzleTicketStore implements TicketStore {
         if (!row || row.eventId !== input.eventId) throw new TicketInputError('없는 표이거나 다른 회차의 표다');
       }
       const out: EventCancelOutcome[] = [];
+      const refunded: TicketLifecycleRecord[] = [];
       for (const target of input.targets) {
         const row = byId.get(target.ticketId)!;
         const base = { ticketId: row.id, orderId: row.orderId, holderAccountId: row.accountId };
@@ -620,10 +627,12 @@ export class DrizzleTicketStore implements TicketStore {
         }
         // 회차 취소도 같은 트랜잭션에서 진행 중 요청을 EVENT_CANCELLED로 거둔다(불변식 D1, 정본 §5)
         const withdrawn = await this.#operatorCancelOne(tx, row, input.nowMs, 'EVENT_CANCELLED');
+        refunded.push(lifecycleOf(row));
         await tx.insert(ticketCancellation).values({ cancellationId: target.cancellationId, ticketId: row.id, orderId: row.orderId, result: EVENT_CANCELED, cancelledAt: new Date(input.nowMs) });
         // 옛 표시만 있고 요청 행이 없는 데이터도 '껐다'로 답한다(GAT-110 E2가 보는 지금 뜻 그대로)
         out.push({ ...base, result: 'CANCELED', transferWithdrawn: withdrawn !== undefined || row.transferPending || status === 'TRANSFER_PENDING' });
       }
+      await this.#announce(tx, 'REFUNDED', refunded, input.nowMs);
       return out;
     });
   }

@@ -3,6 +3,7 @@
 // 그 경로만 503이고 나머지는 뜬다(후기 자격과 같은 꼴).
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { type Clock, type Database, CLOCK, DATABASE, INTERNAL_TOKEN } from '@peaket/platform';
+import { ProductPicture } from './application/product-picture.js';
 import { Products } from './application/products.js';
 import { ShopProducts } from './application/shop-products.js';
 import { MerchSettlements } from './application/merch-settlements.js';
@@ -16,6 +17,8 @@ import { MerchRefundAccount } from './application/merch-refund-account.js';
 import { MerchRefundRetry } from './application/merch-refund-retry.js';
 import { ShopRefundOps } from './application/shop-refund-ops.js';
 import { DeliveryDetails } from './application/delivery-details.js';
+import { MerchSellerCancel } from './application/merch-seller-cancel.js';
+import { SystemRefunds } from './application/system-refunds.js';
 import { MerchReturn } from './application/merch-return.js';
 import { MerchReturns } from './application/merch-returns.js';
 import { DrizzleMerchReturnStore } from './adapters/db/drizzle-merch-returns.js';
@@ -23,7 +26,8 @@ import { MemoryMerchReturnStore } from './adapters/memory-merch-returns.js';
 import { MERCH_RETURN_STORE, type MerchReturnStore } from './domain/merch-return.js';
 import { TicketAddons } from './application/ticket-addons.js';
 import { type ShopLogger, ShopSignals, silentShopLogger } from './application/shop-signals.js';
-import { COMMISSION_RATE_SOURCE, PRODUCT_EVENT_DIRECTORY, PRODUCT_STORE, PUBLIC_PRODUCT_STORE, type CommissionRateSource, type ProductEventDirectory, type ProductStore, type PublicProductStore } from './domain/ports.js';
+import { type PayoutRegistrationPort, ProductionImages } from '../catalog/index.js';
+import { SELLER_READINESS, type SellerReadiness, COMMISSION_RATE_SOURCE, PRODUCT_EVENT_DIRECTORY, PRODUCT_STORE, PUBLIC_PRODUCT_STORE, type CommissionRateSource, type ProductEventDirectory, type ProductStore, type PublicProductStore } from './domain/ports.js';
 import {
   HELD_TICKETS,
   type AccountPhonesPort,
@@ -56,6 +60,8 @@ import { DrizzlePublicProductStore } from './adapters/db/drizzle-public-product-
 import { DrizzleMerchOrderStore } from './adapters/db/drizzle-merch-store.js';
 import { DrizzleMerchPartnerStore } from './adapters/db/drizzle-merch-partner.js';
 import { DrizzleProductTypeDirectory, DrizzleShopOrderStore } from './adapters/db/drizzle-merch-orders.js';
+import { DrizzleSellerReadiness } from './adapters/db/drizzle-seller-readiness.js';
+import { MemorySellerReadiness } from './adapters/memory-seller-readiness.js';
 import { FixedCommissionRate, MemoryProductEventDirectory, MemoryProductStore } from './adapters/memory-product-store.js';
 import { MemoryPublicProductStore } from './adapters/memory-public-product-store.js';
 import { MemoryMerchOrderStore } from './adapters/memory-merch-store.js';
@@ -65,6 +71,7 @@ import { MemoryMerchStock } from './adapters/memory-merch-stock.js';
 import { MemoryMerchPayments } from './adapters/grpc-payment.js';
 import { MemoryHeldTickets } from './adapters/grpc-held-tickets.js';
 import { MEMORY_MERCH_VOUCHER_KEY, merchVoucherToken } from './domain/merch-partner.js';
+import { PartnerProductImageController } from './inbound/partner-product-image.controller.js';
 import { PartnerProductController } from './inbound/partner-product.controller.js';
 import { ShopProductController } from './inbound/shop-product.controller.js';
 import { PartnerMerchController } from './inbound/partner-merch.controller.js';
@@ -87,6 +94,8 @@ export interface MemoryShopWiring {
   publicStore?: PublicProductStore;
   directory?: ProductEventDirectory;
   commission?: CommissionRateSource;
+  /** 처음 게시할 때의 판매자 준비(기본: 모두 갖춤) */
+  sellers?: SellerReadiness;
   merch?: MerchOrderStore;
   /** 굿즈 주문 저장소(기본: store가 MemoryProductStore면 그것을 쓰는 MemoryShopOrderStore) */
   orders?: ShopOrderStore;
@@ -114,6 +123,8 @@ export interface DatabaseShopWiring {
   database: Database;
   partnerDatabase: Database;
   commission?: CommissionRateSource;
+  /** 정산 계좌·판매자 확인(payment-svc). 처음 게시할 때 본다 */
+  payoutRegistration: Pick<PayoutRegistrationPort, 'read' | 'verifySeller'>;
   /** 재고 Redis(PEAKET_SHOP_REDIS_URL). main.ts가 없으면 unavailableMerchStock을 넣는다 */
   stock: MerchStock;
   /** payment-svc(PEAKET_PAYMENT_GRPC_ADDR). 없으면 unavailableMerchPayments */
@@ -146,9 +157,14 @@ function useCaseProviders(o: ShopModuleOptions): Provider[] {
   return [
     {
       provide: Products,
-      useFactory: (store: ProductStore, directory: ProductEventDirectory, commission: CommissionRateSource, clock: Clock, types: ProductTypeDirectory, stock: MerchStock, logger: ShopLogger) =>
-        new Products({ store, directory, commission, clock, types, stock, logger }),
-      inject: [PRODUCT_STORE, PRODUCT_EVENT_DIRECTORY, COMMISSION_RATE_SOURCE, CLOCK, PRODUCT_TYPE_DIRECTORY, MERCH_STOCK, SHOP_LOGGER],
+      useFactory: (store: ProductStore, directory: ProductEventDirectory, commission: CommissionRateSource, clock: Clock, types: ProductTypeDirectory, stock: MerchStock, logger: ShopLogger, sellers: SellerReadiness) =>
+        new Products({ store, directory, commission, clock, types, stock, logger, sellers }),
+      inject: [PRODUCT_STORE, PRODUCT_EVENT_DIRECTORY, COMMISSION_RATE_SOURCE, CLOCK, PRODUCT_TYPE_DIRECTORY, MERCH_STOCK, SHOP_LOGGER, SELLER_READINESS],
+    },
+    {
+      provide: ProductPicture,
+      useFactory: (store: ProductStore, products: Products, files: ProductionImages, clock: Clock) => new ProductPicture({ store, products, files, clock }),
+      inject: [PRODUCT_STORE, Products, ProductionImages, CLOCK],
     },
     {
       provide: ShopProducts,
@@ -223,6 +239,11 @@ function useCaseProviders(o: ShopModuleOptions): Provider[] {
       inject: [SHOP_ORDER_STORE, MerchOrdersRead, CLOCK, MERCH_CONSENT_VERSION, SHOP_LOGGER],
     },
     {
+      provide: MerchSellerCancel,
+      useFactory: (store: ShopOrderStore, payments: MerchPayments, clock: Clock, logger: ShopLogger) => new MerchSellerCancel({ store, refunds: new SystemRefunds({ store, payments, clock, signals, logger }), logger }),
+      inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, CLOCK, SHOP_LOGGER],
+    },
+    {
       provide: MerchReturns,
       useFactory: (store: MerchReturnStore, clock: Clock, logger: ShopLogger) => new MerchReturns({ store, clock, logger }),
       inject: [MERCH_RETURN_STORE, CLOCK, SHOP_LOGGER],
@@ -256,6 +277,7 @@ function databaseProviders(o: DatabaseShopWiring): Provider[] {
     { provide: SHOP_ORDER_STORE, useFactory: (app: Database, clock: Clock) => new DrizzleShopOrderStore(app, clock), inject: [DATABASE, CLOCK] },
     { provide: MERCH_RETURN_STORE, useFactory: (app: Database, clock: Clock) => new DrizzleMerchReturnStore(app, clock), inject: [DATABASE, CLOCK] },
     { provide: PRODUCT_TYPE_DIRECTORY, useFactory: (app: Database) => new DrizzleProductTypeDirectory(app), inject: [DATABASE] },
+    { provide: SELLER_READINESS, useFactory: (db: Database) => new DrizzleSellerReadiness(db, o.payoutRegistration), inject: [DATABASE] },
     { provide: MERCH_STOCK, useValue: o.stock },
     { provide: MERCH_PAYMENTS, useValue: o.payments },
     { provide: HELD_TICKETS, useValue: o.held },
@@ -284,6 +306,7 @@ function memoryProviders(w: MemoryShopWiring): Provider[] {
     { provide: SHOP_ORDER_STORE, useValue: orders },
     { provide: MERCH_RETURN_STORE, useValue: orders instanceof MemoryShopOrderStore ? new MemoryMerchReturnStore(orders) : undefined },
     { provide: PRODUCT_TYPE_DIRECTORY, useValue: w.types ?? new MemoryProductTypeDirectory() },
+    { provide: SELLER_READINESS, useValue: w.sellers ?? new MemorySellerReadiness() },
     { provide: MERCH_STOCK, useValue: w.stock ?? new MemoryMerchStock() },
     { provide: MERCH_PAYMENTS, useValue: w.payments ?? new MemoryMerchPayments() },
     { provide: HELD_TICKETS, useValue: w.held ?? new MemoryHeldTickets() },
@@ -300,7 +323,7 @@ function memoryProviders(w: MemoryShopWiring): Provider[] {
 export class ShopModule {
   static register(o: ShopModuleOptions): DynamicModule {
     const providers = useCaseProviders(o);
-    const controllers = [PartnerProductController, ShopProductController, PartnerMerchController, InternalMerchSettlementController, InternalMerchFansController, InternalMerchRefundOpsController, ShopOrderController, TicketAddonController];
+    const controllers = [PartnerProductController, PartnerProductImageController, ShopProductController, PartnerMerchController, InternalMerchSettlementController, InternalMerchFansController, InternalMerchRefundOpsController, ShopOrderController, TicketAddonController];
     return {
       module: ShopModule,
       controllers,

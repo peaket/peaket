@@ -77,7 +77,12 @@ describe('shop 상품 입력 검증', () => {
   });
 
   test('고치기 검증도 같은 규칙을 본다', () => {
-    expect(() => validatePatch({ ticketLinked: false, linkedEventId: null, fulfillments: ['PICKUP'], shippingFee: null, returnShippingFee: null, returnAddress: null, limitedQty: null })).not.toThrow();
+    const pickup = { ticketLinked: false, linkedEventId: null, fulfillments: ['PICKUP' as const], shippingFee: null, returnShippingFee: 3_000, returnAddress: '서울', limitedQty: null };
+    expect(() => validatePatch(pickup)).not.toThrow();
+    // 현장에서 받은 굿즈도 단순 변심이면 택배로 돌려보낸다(ADR-0674 결정 8)
+    expect(() => validatePatch({ ...pickup, returnShippingFee: null })).toThrow(/반품 배송비/);
+    expect(() => validatePatch({ ...pickup, returnAddress: null })).toThrow(/반품 받을 주소/);
+    expect(() => validatePatch({ ...pickup, ticketLinked: true, linkedEventId: 'e1', fulfillments: ['WALLET'], returnShippingFee: null, returnAddress: null })).not.toThrow();
     expect(() => validatePatch({ ticketLinked: true, linkedEventId: null, fulfillments: ['PICKUP'], shippingFee: null, returnShippingFee: null, returnAddress: null, limitedQty: null })).toThrow(ProductProblem);
   });
 });

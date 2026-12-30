@@ -21,7 +21,9 @@ import type {
   RefundRow,
   ShopOrderStore,
   UnclaimedCandidate,
+  SystemRefundStart,
 } from '../../domain/merch-ports.js';
+import type { MerchItemStatus } from '../../domain/merch.js';
 import {
   acceptBlocker,
   assertItemsStillRefundable,
@@ -44,7 +46,6 @@ import {
   planCancellation,
   refundAccountRetryTarget,
   type RefundChain,
-  splitUnclaimed,
   REFUND_RETRY_DELAYS_MIN,
   REFUND_RETRY_MAX,
   REFUND_RETRY_MS,
@@ -57,7 +58,10 @@ import {
   type ShopOrderDetail,
   type ShopOrderItem,
   type ShopPg,
-  UNCLAIMED_REASON,
+  isSystemRefund,
+  splitByEarlierRefunds,
+  systemRefundAmount,
+  systemRefundKind,
 } from '../../domain/merch-order.js';
 import { returnFeeOf } from '../../domain/merch-return.js';
 import type { Fulfillment, ProductRecord } from '../../domain/product.js';
@@ -779,44 +783,64 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
     return [...byOrder.values()];
   }
 
-  async cancelUnclaimed(orderId: string, itemIds: readonly string[], refundId: string, nowMs: number): Promise<{ refund: RefundRow | undefined; unresolved: boolean }> {
+  async cancelledEventItems(limit: number): Promise<{ orderId: string; itemIds: string[] }[]> {
+    const rows = rowsOf(
+      await this.db.db.execute(sql`
+        select i.order_id, array_agg(i.id::text order by i.id) as item_ids
+        from merch_order_item i
+        join merch_order o on o.id = i.order_id
+        join event e on e.id = o.event_id
+        where e.status = 'CANCELLED' and o.status = 'PAID' and o.fulfillment in ('PICKUP', 'WALLET') and i.status = 'READY'
+          and not exists (select 1 from merch_refund_item ri where ri.item_id = i.id and ri.resolved_at is null)
+        group by i.order_id order by i.order_id limit ${limit}`),
+    );
+    return rows.map((r) => ({ orderId: String(r.order_id), itemIds: r.item_ids as string[] }));
+  }
+
+  async startSystemRefund({ orderId, itemIds, reason, refundId, nowMs }: SystemRefundStart): Promise<{ refund: RefundRow | undefined; unresolved: boolean }> {
     return this.db.transaction(async (tx) => {
       const now = new Date(nowMs);
+      const kind = systemRefundKind(reason);
       // 구매자 취소(createCancellation)와 같은 주문 행 잠금으로 줄을 세운다(RV-29).
       // 구매자의 미커밋 환급 행·자리는 이 잠금이 풀린 뒤의 문장에서 보인다.
-      await tx.execute(sql`select id from merch_order where id = ${orderId} for update`);
-      // 앞 환급이 끝나지 않았거나 끝났거나 결과를 모른 항목은 뺀다(ADR-0474 결정 6). 이 값만으로 가르고 다시 읽지 않는다: 환급 결과 반영은 주문 행을 잠그지 않아 읽은 뒤 풀릴 수 있다
-      const { refundable, unresolved: unknown } = splitUnclaimed(await this.#refundsOf(tx, orderId), itemIds);
-      const unresolved =
-        unknown.length > 0 && rowsOf(await tx.execute(sql`select 1 from merch_order_item where id = any(${sql.param(unknown)}::uuid[]) and status = 'READY' limit 1`)).length > 0;
+      const order = rowsOf(await tx.execute(sql`select payment_id, amount, shipping_fee from merch_order where id = ${orderId} for update`))[0];
+      if (!order) return { refund: undefined, unresolved: false };
+      const before = rowsOf(await tx.execute(sql`select id, status from merch_order_item where order_id = ${orderId}`)).map((x) => ({ itemId: String(x.id), status: x.status as MerchItemStatus }));
+      // 앞 환급이 끝나지 않았거나 끝났거나 결과를 모른 항목은 뺀다(ADR-0474 결정 6). 이 값만으로 가르고 다시 읽지 않는다
+      const { refundable, unresolved: unknown } = splitByEarlierRefunds(await this.#refundsOf(tx, orderId), itemIds);
+      const unresolved = before.some((i) => i.status === 'READY' && unknown.includes(i.itemId));
       if (refundable.length === 0) return { refund: undefined, unresolved };
-      // 교환권 확인(READY → PICKED_UP)과 같은 항목에 겹쳐도 READY일 때만 바꾸므로 하나만 이긴다(docs/data.md §5).
+      // 교환권 확인·송장 등록과 같은 항목에 겹쳐도 READY일 때만 바꾸므로 하나만 이긴다(docs/data.md §5).
       // 구매자 취소가 진행 중인 항목(활성 merch_refund_item)은 건너뛴다(RV-03, 이중 환급 0)
-      const changed = rowsOf(
+      const cancelled = rowsOf(
         await tx.execute(sql`
-          update merch_order_item set status = 'CANCELLED', cancel_reason = ${UNCLAIMED_REASON}
+          update merch_order_item set status = 'CANCELLED', cancel_reason = ${reason}
           where order_id = ${orderId} and id = any(${sql.param(refundable)}::uuid[]) and status = 'READY'
             and not exists (select 1 from merch_refund_item ri where ri.item_id = merch_order_item.id and ri.resolved_at is null)
           returning id, quantity, unit_amount`),
-      );
-      if (changed.length === 0) return { refund: undefined, unresolved };
-      const amount = changed.reduce((s, x) => s + n(x.quantity) * n(x.unit_amount), 0);
-      const ids = changed.map((x) => String(x.id));
+      ).map((x) => ({ itemId: String(x.id), quantity: n(x.quantity), unitAmount: n(x.unit_amount) }));
+      if (cancelled.length === 0) return { refund: undefined, unresolved };
+      const amount = systemRefundAmount({ order: { amount: n(order.amount), shippingFee: n(order.shipping_fee ?? 0) }, items: before }, cancelled);
+      const ids = cancelled.map((i) => i.itemId);
+      // 값이 0원인 상품은 돌려줄 돈이 없다. 환급 행을 만들지 않고 끝낸다(merch_refund.amount > 0)
+      if (amount === 0) {
+        await tx.execute(sql`update merch_order_item set status = 'REFUNDED' where id = any(${sql.param(ids)}::uuid[])`);
+        return { refund: undefined, unresolved };
+      }
       await tx.execute(sql`
         insert into merch_refund (id, order_id, item_ids, amount, reason, status, kind, attempts, next_at, alerted, created_at, updated_at)
-        values (${refundId}, ${orderId}, ${sql.param(ids)}::uuid[], ${amount}, ${UNCLAIMED_REASON}, 'REQUESTED', 'UNCLAIMED', 0, ${new Date(nowMs + REFUND_RETRY_MS)}, false, ${now}, ${now})`);
-      const p = rowsOf(await tx.execute(sql`select payment_id from merch_order where id = ${orderId}`));
+        values (${refundId}, ${orderId}, ${sql.param(ids)}::uuid[], ${amount}, ${reason}, 'REQUESTED', ${kind}, 0, ${new Date(nowMs + REFUND_RETRY_MS)}, false, ${now}, ${now})`);
       const refund: RefundRow = {
         refundId,
         orderId,
-        paymentId: (p[0]?.payment_id as string | null) ?? null,
+        paymentId: (order.payment_id as string | null) ?? null,
         itemIds: ids,
         amount,
-        reason: UNCLAIMED_REASON,
+        reason,
         status: 'REQUESTED',
         createdAtMs: nowMs,
         alerted: false,
-        kind: 'UNCLAIMED',
+        kind,
         attempts: 0,
         nextAtMs: nowMs + REFUND_RETRY_MS,
         accountRequiredAtMs: null,
@@ -837,7 +861,7 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
       )
       select f.*, o.payment_id, coalesce(rc.depth, 0) as refund_depth, rc.first_id as first_refund_id from merch_refund f join merch_order o on o.id = f.order_id
       left join refund_chain rc on rc.id = f.id
-      where f.kind = 'UNCLAIMED' and f.status in ('REQUESTED', 'CANCEL_PENDING') and f.next_at <= ${new Date(nowMs)} order by f.next_at limit ${limit}`);
+      where f.kind in ('UNCLAIMED', 'SYSTEM') and f.status in ('REQUESTED', 'CANCEL_PENDING') and f.next_at <= ${new Date(nowMs)} order by f.next_at limit ${limit}`);
     return rowsOf(r).map(refundOf);
   }
 
@@ -982,7 +1006,7 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
         const now = new Date(q.nowMs);
         if (target.itemIds.length > 0) {
           if (target.kind === 'RETURN') await completeReturn(tx, target.itemIds);
-          else if (target.kind === 'UNCLAIMED') {
+          else if (isSystemRefund(target.kind)) {
             await tx.execute(sql`
               update merch_order_item set status = 'REFUNDED', refunded_amount = quantity * unit_amount
               where id = any(${sql.param(target.itemIds)}::uuid[]) and status = 'CANCELLED'`);
@@ -1091,7 +1115,7 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
       const alerted = o.alerted === undefined ? sql`` : sql`, alerted = ${o.alerted}`;
       if (outcome === 'CANCELLED') {
         if (kind === 'RETURN') await completeReturn(tx, f.item_ids as string[]);
-        else if (kind === 'UNCLAIMED') {
+        else if (isSystemRefund(kind)) {
           await tx.execute(sql`
             update merch_order_item set status = 'REFUNDED', refunded_amount = quantity * unit_amount
             where id = any(${ids}::uuid[]) and status = 'CANCELLED'`);

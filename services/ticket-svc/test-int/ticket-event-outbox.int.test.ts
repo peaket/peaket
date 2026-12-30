@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateTicket } from '../scripts/migrate.mjs';
 import { DrizzleEntryCloseStore } from '../src/modules/scanner/adapters/db/drizzle-entry-close-store.js';
 import { DrizzleScannerGateStore } from '../src/modules/scanner/adapters/db/drizzle-scanner-gate-store.js';
-import { ticketEventKeyOf, type TransferEventCodec } from '../src/modules/ticket/index.js';
+import { DrizzleTicketStore, ticketEventKeyOf, type TransferEventCodec } from '../src/modules/ticket/index.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 
 const NOW = Date.parse('2026-12-03T10:00:00.000Z');
@@ -163,6 +163,27 @@ describe('GAT-180 trade.tickets Outbox(PostgreSQL)', () => {
       { id: earlier.id, result: 'PASS', reason: null },
       { id: later.id, result: 'REJECT', reason: 'ALREADY_IN' },
     ]);
+  });
+
+  test('P-T61 ADR-0674 팬·운영자·회차 취소는 같은 트랜잭션에 REFUNDED 한 행을 쓰고, 다시 불러도 늘지 않는다', async () => {
+    const store = new DrizzleTicketStore({ database, outboxCodec: jsonCodec, clock });
+    const eventId = randomUUID();
+    const [byFan, byOperator, byEvent, untouched] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    // 한 주문의 자리는 표마다 다르다
+    for (const id of [byFan, byOperator, byEvent, untouched]) await seedTicket(eventId, id);
+    const cancelAll = async () => {
+      await store.cancel({ orderId: ORDER, ticketIds: [byFan], requestedByAccountId: ACCOUNT, cancellationId: fanCancel, nowMs: NOW, reason: 'USER' });
+      await store.operatorCancel({ ...operator, targets: [{ ticketId: byOperator, expectedHolderAccountId: ACCOUNT }] });
+      await store.eventCancel({ ...whole, targets: [{ ticketId: byEvent, cancellationId: eventCancel }] });
+    };
+    const [fanCancel, eventCancel] = [randomUUID(), randomUUID()];
+    const operator = { approvalId: randomUUID(), fraudCaseId: randomUUID(), eventId, nowMs: NOW };
+    const whole = { cancellationRequestId: randomUUID(), eventId, nowMs: NOW };
+    await cancelAll();
+    await cancelAll();
+
+    const rows = await outboxOf(eventId);
+    expect(rows.map((r) => [r.topic, r.body.type, r.body.ticketId, r.body.eventKey])).toEqual([byFan, byOperator, byEvent].map((id) => ['trade.tickets', 'REFUNDED', id, ticketEventKeyOf('REFUNDED', id)]));
   });
 
   test('GAT-180 ⑧ Outbox 쓰기가 실패하면 스캔 저장도 같은 트랜잭션에서 되돌아간다', async () => {

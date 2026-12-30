@@ -67,7 +67,14 @@ export const ESCROW_PAY_METHODS = ['CARD', 'TRANSFER', 'VIRTUAL_ACCOUNT'] as con
 export const STANDARD_PAY_METHODS = ['CARD', 'EASY_PAY', 'TRANSFER', 'MOBILE', 'VIRTUAL_ACCOUNT'] as const;
 export type CancelStatus = 'REQUESTED' | 'REFUND_PENDING' | 'REFUNDED' | 'VOIDED';
 export type ReturnReason = 'CHANGE_OF_MIND' | 'DEFECT_OR_MISMATCH';
-export type RefundKind = 'UNCLAIMED' | 'USER_CANCEL' | 'RETURN';
+/** SYSTEM은 팬이 누르지 않은 취소다(회차·표 취소, 판매자 공급 곤란, ADR-0674) */
+export type RefundKind = 'UNCLAIMED' | 'USER_CANCEL' | 'RETURN' | 'SYSTEM';
+/** 우리가 항목을 먼저 취소하고 시작하는 환급의 까닭. 항목의 cancel_reason과 환급의 reason에 그대로 적는다 */
+export const SYSTEM_REFUND_REASONS = ['UNCLAIMED', 'EVENT_CANCELLED', 'TICKET_CANCELLED', 'SELLER_UNAVAILABLE'] as const;
+export type SystemRefundReason = (typeof SYSTEM_REFUND_REASONS)[number];
+export const systemRefundKind = (reason: SystemRefundReason): RefundKind => (reason === 'UNCLAIMED' ? 'UNCLAIMED' : 'SYSTEM');
+/** 우리가 시작한 환급인가. 항목이 이미 CANCELLED이고, 거절돼도 READY로 되돌리지 않는다 */
+export const isSystemRefund = (kind: RefundKind): boolean => kind === 'UNCLAIMED' || kind === 'SYSTEM';
 
 export interface ShopOrder {
   orderId: string;
@@ -547,7 +554,7 @@ export function nextDay2359KstMs(nowMs: number): number {
 // ---- 취소 자격·금액(ADR-0315, POL-016 §1.4, P-T59 ④·P-T61) ----
 
 /** 요청한 항목 ID 목록의 모양: 1~20개·중복 없음 */
-const isValidItemIdList = (itemIds: readonly string[]): boolean => itemIds.length >= 1 && itemIds.length <= 20 && new Set(itemIds).size === itemIds.length;
+export const isValidItemIdList = (itemIds: readonly string[]): boolean => itemIds.length >= 1 && itemIds.length <= 20 && new Set(itemIds).size === itemIds.length;
 
 /** 요청한 차례대로 주문의 항목을 고른다. 그 주문의 항목이 아닌 ID가 있으면 404다 */
 function itemsById(items: readonly ShopOrderItem[], itemIds: readonly string[]): ShopOrderItem[] {
@@ -595,13 +602,13 @@ export function resolveCancelItems(d: Pick<ShopOrderDetail, 'order' | 'items'>, 
  * 주문의 남은 항목을 모두 취소할 때의 환급 금액. 처음 취소가 주문 전체면 주문 금액(처음 배송비 포함)을 쓴다.
  * 앞서 항목을 나눠 취소했으면 이미 환급한 금액을 다시 세지 않고 남은 항목 합 + 처음 배송비를 쓴다(RV-01).
  */
-export function fullCancelAmount(d: Pick<ShopOrderDetail, 'order' | 'items'>, goods: number): number {
+export function fullCancelAmount(d: { order: Pick<ShopOrder, 'amount' | 'shippingFee'>; items: readonly Pick<ShopOrderItem, 'status'>[] }, goods: number): number {
   const anyAlreadyDone = d.items.some((i) => i.status === 'CANCELLED' || i.status === 'REFUNDED');
   return anyAlreadyDone ? goods + (d.order.shippingFee ?? 0) : d.order.amount;
 }
 
 /** 이 요청이 주문의 남은 항목(이미 CANCELLED·REFUNDED가 아닌 항목)을 모두 덮는가(배송비 환급 판정, RV-01) */
-export function cancelCompletesOrder(d: Pick<ShopOrderDetail, 'items'>, selected: readonly ShopOrderItem[]): boolean {
+export function cancelCompletesOrder(d: { items: readonly Pick<ShopOrderItem, 'itemId' | 'status'>[] }, selected: readonly Pick<ShopOrderItem, 'itemId'>[]): boolean {
   const remaining = d.items.filter((i) => i.status !== 'CANCELLED' && i.status !== 'REFUNDED');
   if (remaining.length === 0) return false;
   const ids = new Set(selected.map((i) => i.itemId));
@@ -772,11 +779,13 @@ const touches = (chain: RefundChain, itemIds: readonly string[]): boolean => cha
 const sameItems = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id) => b.includes(id));
 
 /** 앞 환급과 이을 수 없는 까닭(SEV2 줄 merch-refund-unresolved의 reason) */
-export type RefundUnresolvedReason = 'overlap' | 'two-chains' | 'amount' | 'attempts' | 'unclaimed';
+export type RefundUnresolvedReason = 'overlap' | 'two-chains' | 'amount' | 'attempts' | UnstartedRefundReason;
+/** 우리가 시작하려던 환급이 막힌 까닭 */
+export type UnstartedRefundReason = 'unclaimed' | 'event-cancelled' | 'ticket-cancelled' | 'seller-unavailable';
 
 /** 결과를 모른 앞 환급이 있는데 이을 수 없어 새 취소를 받지 않는다. 답은 다른 409와 같고, 부른 쪽이 SEV2를 남긴다 */
 export class RefundUnresolved extends ShopProblem {
-  constructor(readonly reason: Exclude<RefundUnresolvedReason, 'unclaimed'>) {
+  constructor(readonly reason: Exclude<RefundUnresolvedReason, UnstartedRefundReason>) {
     super('merch-cancel-not-allowed', 409, merchCancelNotAllowed().title);
     this.name = 'RefundUnresolved';
   }
@@ -809,14 +818,26 @@ export function planCancellation(rows: readonly RefundRow[], q: { readonly itemI
 }
 
 /**
- * 미수령 자동 취소가 항목마다 앞 환급을 본 결과(ADR-0474 결정 6). refundable만 환급하고, unresolved는 계좌가 없어 이을 수 없으므로 빼고 SEV2다.
+ * 우리가 시작하는 취소가 항목마다 앞 환급을 본 결과(ADR-0474 결정 6). refundable만 환급하고, unresolved는 계좌가 없어 이을 수 없으므로 빼고 SEV2다.
  * 끝나지 않았거나 끝난 환급의 항목은 어느 쪽에도 없다(겹친 순간에만 보여 사람이 볼 일이 없다)
  */
-export function splitUnclaimed(rows: readonly RefundRow[], itemIds: readonly string[]): { readonly refundable: string[]; readonly unresolved: string[] } {
+export function splitByEarlierRefunds(rows: readonly RefundRow[], itemIds: readonly string[]): { readonly refundable: string[]; readonly unresolved: string[] } {
   const chains = refundChains(rows).map((chain) => ({ chain, state: refundChainState(chain) }));
   const statesOf = (id: string): RefundChainState[] => chains.filter((c) => touches(c.chain, [id])).map((c) => c.state);
   const settled = itemIds.map((id) => ({ id, states: statesOf(id) })).filter(({ states }) => !states.includes('IN_PROGRESS') && !states.includes('REFUNDED'));
   return { refundable: settled.filter((x) => !x.states.includes('UNKNOWN')).map((x) => x.id), unresolved: settled.filter((x) => x.states.includes('UNKNOWN')).map((x) => x.id) };
+}
+
+/**
+ * 우리가 시작한 취소의 환급액. 남은 항목을 모두 덮으면 처음 배송비까지 돌려준다(구매자 취소와 같은 규칙).
+ * @param before 취소하기 전의 주문과 항목
+ */
+export function systemRefundAmount(
+  before: { order: Pick<ShopOrder, 'amount' | 'shippingFee'>; items: readonly Pick<ShopOrderItem, 'itemId' | 'status'>[] },
+  cancelled: readonly Pick<ShopOrderItem, 'itemId' | 'quantity' | 'unitAmount'>[],
+): number {
+  const goods = cancelled.reduce((sum, i) => sum + i.quantity * i.unitAmount, 0);
+  return cancelCompletesOrder(before, cancelled) ? fullCancelAmount(before, goods) : goods;
 }
 
 /** 계좌를 다시 받을 수 없는 취소다(409 merch-cancel-not-allowed, R-T43 ①) */
@@ -867,7 +888,7 @@ export function assertRefundAccountRetryable(t: RefundAccountRetryTarget): void 
 }
 
 /** 계좌를 다시 받을 때 환급의 항목이 있어야 하는 상태 */
-const REFUNDABLE_STATUSES: Readonly<Record<RefundKind, readonly MerchItemStatus[]>> = { UNCLAIMED: ['CANCELLED'], USER_CANCEL: ['READY'], RETURN: ['RETURN_RECEIVED', 'DISPUTED'] };
+const REFUNDABLE_STATUSES: Readonly<Record<RefundKind, readonly MerchItemStatus[]>> = { UNCLAIMED: ['CANCELLED'], SYSTEM: ['CANCELLED'], USER_CANCEL: ['READY'], RETURN: ['RETURN_RECEIVED', 'DISPUTED'] };
 
 /**
  * 그 환급의 항목을 다른 환급이 돌려줬거나 돌려주고 있을 수 있으면 계좌를 다시 받지 않는다(ADR-0474 결정 7). 주문 행을 잠근 트랜잭션에서 부른다.

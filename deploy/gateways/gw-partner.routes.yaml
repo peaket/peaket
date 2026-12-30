@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-partner.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 0dba5ebe33fb453a1ee514d63f8d0479c634b7b92b91f193b1d89b9643bdb350
+# openapi info.version 1.0.0-draft · 계약 sha256 5d3ad3c8c3fca75f216a7dd4df4aaf8812ac8c7ac1d707031fcebe17c1f2aa67
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -1030,6 +1030,14 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
+            value: /v1/partner/merch-orders/[^/]+/cancellations
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/merch-orders/[^/]+/cancellations
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/partner/merch-orders/[^/]+/delivery
           method: GET
         - path:
@@ -1139,14 +1147,6 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/partner/productions/[^/]+/draft-images
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/events
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/events
           method: OPTIONS
       filters:
         - type: RequestHeaderModifier
@@ -1188,6 +1188,14 @@ spec:
     - matches:
         - path:
             type: RegularExpression
+            value: /v1/partner/productions/[^/]+/events
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/events
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/partner/productions/[^/]+/images
           method: POST
         - path:
@@ -1301,6 +1309,18 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/partner/products/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/products/[^/]+/image
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/partner/products/[^/]+/image
+          method: DELETE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/products/[^/]+/image
           method: OPTIONS
         - path:
             type: Exact

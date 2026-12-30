@@ -182,4 +182,7 @@ export {
 } from './domain/event-sale-state.js';
 export { DrizzleEventSaleStateStore } from './adapters/db/drizzle-event-sale-state.js';
 export { readUploadForm, requireXRequestedWith } from './inbound/multipart.js';
-export type { UploadForm } from './application/upload-form.js';
+export { strictFields, type UploadedFile, type UploadForm } from './application/upload-form.js';
+export { imageSpecInvalid, imageTooLarge } from './application/problems.js';
+export { ProductionImages } from './application/production-images.js';
+export { altValid, IMAGE_ENVELOPE_BYTES, IMAGE_MAX_BYTES, PARTNER_MULTIPART_BULKHEAD, UPLOAD_ROUTE_DEADLINE_MS } from './domain/production-image.js';

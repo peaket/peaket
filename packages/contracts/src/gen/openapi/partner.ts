@@ -4156,6 +4156,128 @@ export const UpdatePartnerProductResponse = zod.object({
 }))
 
 /**
+ * FR-024, SCR-023, ADR-0674. JPEG·PNG·WebP만, 10MB [가정], 가로 800px 이상 [가정]이다. 공연 상세 이미지와 같은 검사와 다시 인코딩을 거쳐 위치 정보 같은 메타데이터를 지운 파생본만 공개한다(createPartnerProductionImage와 같음). 상품의 attributes.imageUrl·imageAlt를 바꾸고 판을 올린다. 팬에게 보인 옛 사진은 표시 기록과 같은 기간 비공개로 남긴다(ADR-0581)
+ * @summary 상품 사진 올리기(한 장, 있으면 바꾼다)
+ */
+export const PutPartnerProductImageParams = zod.object({
+  "productId": zod.uuid()
+})
+
+export const PutPartnerProductImageHeader = zod.object({
+  "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)'),
+  "X-Requested-With": zod.string()
+})
+
+export const putPartnerProductImageBodyAltMax = 200;
+
+
+
+export const PutPartnerProductImageBody = zod.object({
+  "file": zod.instanceof(Blob),
+  "alt": zod.string().min(1).max(putPartnerProductImageBodyAltMax).describe('사진을 보지 못하는 사람에게 읽어 줄 설명')
+}).strict()
+
+export const putPartnerProductImageResponseTwoReturnShippingFeeMin = 0;
+
+export const putPartnerProductImageResponseTwoReturnAddressMax = 500;
+
+export const putPartnerProductImageResponseTwoLimitedQtyMin = 0;
+
+
+
+export const PutPartnerProductImageResponse = zod.object({
+  "productId": zod.uuid(),
+  "name": zod.string(),
+  "type": zod.string().describe('product_type.code(MERCH·PARKING·VIP·FAST_LANE 등)'),
+  "imageUrl": zod.url().nullish().describe('대표 사진. 파생본 묶음의 기준 주소(ShopProductSummary.imageUrl과 같은 값). 사진이 없으면 null'),
+  "ticketLinked": zod.boolean(),
+  "status": zod.enum(['DRAFT', 'NOT_STARTED', 'ON_SALE', 'SOLD_OUT', 'ENDED', 'HIDDEN']).describe('저장 값과 판매 기간·재고로 계산한 값'),
+  "price": zod.int().describe('상품가(원)'),
+  "shippingFee": zod.int().nullish().describe('편도 배송비(원). 택배를 켜지 않았으면 null'),
+  "fulfillments": zod.array(zod.enum(['DELIVERY', 'PICKUP', 'WALLET'])).describe('받을 수 있는 수령 방식(총금액 표시 규칙의 재료)'),
+  "stockRemaining": zod.int().nullish().describe('남은 재고. 한정 수량이 아니면 null'),
+  "stockTotal": zod.int().nullish().describe('전체 한정 수량. 한정 수량이 아니면 null'),
+  "saleStartsAt": zod.iso.datetime({"offset":true}).nullish(),
+  "saleEndsAt": zod.iso.datetime({"offset":true}).nullish(),
+  "linkedProductionId": zod.uuid().nullish(),
+  "linkedProductionTitle": zod.string().nullish()
+}).describe('상품 목록의 한 줄(SCR-023)').and(zod.object({
+  "version": zod.int().describe('고치기 If-Match에 쓰는 판'),
+  "linkedEventId": zod.uuid().nullable().describe('티켓 연동 부가 상품의 연결 회차'),
+  "returnShippingFee": zod.int().min(putPartnerProductImageResponseTwoReturnShippingFeeMin).nullable(),
+  "returnAddress": zod.string().max(putPartnerProductImageResponseTwoReturnAddressMax).nullable(),
+  "limitedQty": zod.int().min(putPartnerProductImageResponseTwoLimitedQtyMin).nullable(),
+  "transferable": zod.boolean(),
+  "pickupSlots": zod.array(zod.object({
+  "pickupSlotId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "productionId": zod.uuid().nullable(),
+  "productionTitle": zod.string().nullable(),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}),
+  "ticketHoldersOnly": zod.boolean(),
+  "hasOrders": zod.boolean().describe('이 시간대로 주문한 적이 있다. 참이면 지우거나 줄이지 못하고 넓힐 수만 있다')
+}).describe('상품에 저장된 현장 수령 시간대(ADR-0646)')).describe('현장 수령 시간대. 지난 것도 싣고 시작이 이른 순이다'),
+  "attributes": zod.record(zod.string(), zod.unknown())
+}))
+
+/**
+ * FR-024, SCR-023, ADR-0674. 사진이 없으면 지금 상품을 그대로 준다
+ * @summary 상품 사진 지우기
+ */
+export const DeletePartnerProductImageParams = zod.object({
+  "productId": zod.uuid()
+})
+
+export const DeletePartnerProductImageHeader = zod.object({
+  "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
+})
+
+export const deletePartnerProductImageResponseTwoReturnShippingFeeMin = 0;
+
+export const deletePartnerProductImageResponseTwoReturnAddressMax = 500;
+
+export const deletePartnerProductImageResponseTwoLimitedQtyMin = 0;
+
+
+
+export const DeletePartnerProductImageResponse = zod.object({
+  "productId": zod.uuid(),
+  "name": zod.string(),
+  "type": zod.string().describe('product_type.code(MERCH·PARKING·VIP·FAST_LANE 등)'),
+  "imageUrl": zod.url().nullish().describe('대표 사진. 파생본 묶음의 기준 주소(ShopProductSummary.imageUrl과 같은 값). 사진이 없으면 null'),
+  "ticketLinked": zod.boolean(),
+  "status": zod.enum(['DRAFT', 'NOT_STARTED', 'ON_SALE', 'SOLD_OUT', 'ENDED', 'HIDDEN']).describe('저장 값과 판매 기간·재고로 계산한 값'),
+  "price": zod.int().describe('상품가(원)'),
+  "shippingFee": zod.int().nullish().describe('편도 배송비(원). 택배를 켜지 않았으면 null'),
+  "fulfillments": zod.array(zod.enum(['DELIVERY', 'PICKUP', 'WALLET'])).describe('받을 수 있는 수령 방식(총금액 표시 규칙의 재료)'),
+  "stockRemaining": zod.int().nullish().describe('남은 재고. 한정 수량이 아니면 null'),
+  "stockTotal": zod.int().nullish().describe('전체 한정 수량. 한정 수량이 아니면 null'),
+  "saleStartsAt": zod.iso.datetime({"offset":true}).nullish(),
+  "saleEndsAt": zod.iso.datetime({"offset":true}).nullish(),
+  "linkedProductionId": zod.uuid().nullish(),
+  "linkedProductionTitle": zod.string().nullish()
+}).describe('상품 목록의 한 줄(SCR-023)').and(zod.object({
+  "version": zod.int().describe('고치기 If-Match에 쓰는 판'),
+  "linkedEventId": zod.uuid().nullable().describe('티켓 연동 부가 상품의 연결 회차'),
+  "returnShippingFee": zod.int().min(deletePartnerProductImageResponseTwoReturnShippingFeeMin).nullable(),
+  "returnAddress": zod.string().max(deletePartnerProductImageResponseTwoReturnAddressMax).nullable(),
+  "limitedQty": zod.int().min(deletePartnerProductImageResponseTwoLimitedQtyMin).nullable(),
+  "transferable": zod.boolean(),
+  "pickupSlots": zod.array(zod.object({
+  "pickupSlotId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "productionId": zod.uuid().nullable(),
+  "productionTitle": zod.string().nullable(),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}),
+  "ticketHoldersOnly": zod.boolean(),
+  "hasOrders": zod.boolean().describe('이 시간대로 주문한 적이 있다. 참이면 지우거나 줄이지 못하고 넓힐 수만 있다')
+}).describe('상품에 저장된 현장 수령 시간대(ADR-0646)')).describe('현장 수령 시간대. 지난 것도 싣고 시작이 이른 순이다'),
+  "attributes": zod.record(zod.string(), zod.unknown())
+}))
+
+/**
  * FR-025, ADR-0053. 목적: 판매·취소·매진·회차 취소·연기·정산 같은 일이 생기면 PEAKET이 파트너 회사 서버 주소로 바로 알려 파트너 시스템(매출·회계, 사내 메신저, 자사 공지, 정산 입금 확인)이 콘솔을 계속 확인하지 않게 한다. 본문에 개인정보·좌석 번호가 없어 팬 관리(CRM)에는 쓸 수 없고, 쓰지 않아도 판매·정산은 그대로다(추천 적용 2026-10-19, ADR-0066). Standard Webhooks 형식으로 보낸다. 헤더는 webhook-id(사건 키, 재전송에도 같음), webhook-timestamp(시도 시각, 유닉스 초), webhook-signature(v1, 뒤에 base64 HMAC-SHA256(키, id.timestamp.본문). 키는 비밀에서 whsec_를 뗀 나머지를 base64로 푼 32바이트라 Standard Webhooks 공개 라이브러리로 그대로 확인된다)다. 비밀(whsec_, 32바이트)은 등록 응답에 한 번만 보여 준다. 비밀을 바꾸면 24시간 동안 옛 비밀과 새 비밀의 서명을 공백으로 이어 함께 보낸다. 받는 쪽은 시각 차이 5분 초과를 거부하고 webhook-id로 중복을 거른다. 보내는 이벤트 8종과 본문은 webhooks의 partnerEvent이고, 엔드포인트마다 고른 type만 보낸다. 등록·비밀 재발급·다시 보내기는 파트너 관리자(partner_admin)만 하고 partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062). 답을 받지 못했으면 같은 키로 다시 보낸다. 새로 등록하지 않고 처음 끝점과 그 비밀을 준다(ADR-0616)
  * @summary 웹훅 등록(https만, 엔드포인트마다 서명 비밀 발급)
  */
@@ -4970,6 +5092,28 @@ export const PutPartnerMerchOrderShipmentResponse = zod.object({
   "returnReceivedAt": zod.iso.datetime({"offset":true}).nullish()
 }).describe('주문 항목 쓰기의 결과(개인정보 없음)'))
 }).describe('주문의 송장 등록 결과(개인정보 없음)')
+
+/**
+ * 전자상거래법 제15조 제2항, POL-016 §1.4 '판매자 사정', docs/planning/03 §2.13 I2, SCR-023, ADR-0674. 보내거나 건네기 전(READY)의 항목만 취소하고 바로 환급을 시작한다. itemIds가 없으면 READY 항목 전부다. 남은 항목을 모두 취소하면 처음 배송비까지 돌려준다. 재고는 되돌리지 않는다. 결제사가 답할 때까지 같은 취소 번호로 다시 부른다. 이미 판매자가 취소한 항목으로 다시 보내면 지금 상태를 준다(그래서 멱등 키를 받지 않는다). 파트너 관리자만 부른다
+ * @summary 보낼 수 없는 주문 취소(품절·공급 곤란)
+ */
+export const CreatePartnerMerchOrderCancellationParams = zod.object({
+  "orderId": zod.uuid()
+})
+
+export const createPartnerMerchOrderCancellationBodyItemIdsMax = 20;
+
+
+
+export const CreatePartnerMerchOrderCancellationBody = zod.object({
+  "itemIds": zod.array(zod.uuid()).min(1).max(createPartnerMerchOrderCancellationBodyItemIdsMax).optional().describe('취소할 주문 항목. 결제대금예치 주문은 구매 확정 전에 모든 항목을 함께 취소해야 한다')
+}).strict()
+
+export const CreatePartnerMerchOrderCancellationResponse = zod.object({
+  "itemIds": zod.array(zod.string()),
+  "refundAmount": zod.int().describe('이번에 돌려주는 금액(원). 이미 취소한 항목으로 다시 보냈으면 0'),
+  "status": zod.enum(['REFUNDED', 'REFUND_PENDING']).describe('REFUND_PENDING은 결제사가 아직 끝내지 않음')
+})
 
 /**
  * POL-016·037, SCR-023, docs/planning/03 §2.13 I3, docs/design/d5 §1.6 16번. 소속 파트너의 택배 항목만 받는다. READY면 SHIPPED로 바꾼다. 에스크로 주문의 송장 등록은 결제사 배송 정보 등록으로 이어진다(payment.md 에스크로). [가정] 잘못 넣은 송장은 SHIPPED에서 배송 완료 전까지 다시 보내 고친다(그래서 PUT이다). [가정] 결제사 배송 정보 등록은 커밋 뒤 작업으로 다시 시도하고, 그 실패로 이 응답을 실패시키지 않는다. [가정] 택배사 코드 목록은 택배 조회 연동 업체를 정할 때(wbs 7.1.1) 함께 정한다. docs/data.md tracking_no 한 칸에 택배사와 번호를 함께 담는다. 동시 수정은 If-Match이고 값은 목록의 version이다

@@ -170,9 +170,9 @@ describe('COV2-06 Kafka 소비자 설정', () => {
     expect(CORE_GROUP('prod')).toBe('peaket.core-svc.prod');
     expect(CORE_GROUP('staging')).toBe('peaket.core-svc.staging');
     // F-05-8 ?? ??? F-07-12 RV-02 trade.seats(EventSaleChanged)? core ???? ???
-    expect([...CORE_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements']);
+    expect([...CORE_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements', 'trade.tickets']);
     // F-06-1 notify ???? ???? ?? ??? ??? ?? ????? ??? ?? ???(?? ?3.2)
-    expect([...CORE_ALL_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements', 'identity.login-methods-changed', 'identity.new-device-logins', 'identity.ad-consents-changed', 'identity.verifications-expiring', 'trade.orders']);
+    expect([...CORE_ALL_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements', 'trade.tickets', 'identity.login-methods-changed', 'identity.new-device-logins', 'identity.ad-consents-changed', 'identity.verifications-expiring', 'trade.orders']);
     const handler = new CoreEventsHandler({ accountsWithdrawn: { decode: async () => ({}), keyOf: () => 'k', handle: async () => undefined }, saleChanged: { decode: async () => ({}), keyOf: () => 'k', handle: async () => undefined } });
     expect(handler).toBeInstanceOf(CoreEventsHandler);
   });
@@ -321,7 +321,7 @@ describe('COV2-06 시작 파일 조립', () => {
     const run = startCoreConsumers({ env: 'ci', brokers: ['127.0.0.1:9092'], clientId: 'core-svc-ci-test', database: pool, handler, registry, recheck });
     expect(vi.mocked(runKeyedConsumer)).toHaveBeenCalledTimes(1);
     const opts = vi.mocked(runKeyedConsumer).mock.calls[0]![0];
-    expect(opts).toMatchObject({ service: 'core-svc', groupId: 'peaket.core-svc.ci', topics: ['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements'], maxKeys: 2, partitionsConcurrently: 1 });
+    expect(opts).toMatchObject({ service: 'core-svc', groupId: 'peaket.core-svc.ci', topics: ['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements', 'trade.tickets'], maxKeys: 2, partitionsConcurrently: 1 });
     expect(opts.handler).toBe(handler);
     // 검증 3단계 P04: 받은 지표 저장소를 그대로 넘긴다(넘기지 않으면 소비자 지표·보류 수가 main.ts의 /metrics에 실리지 않는다)
     expect(opts.registry).toBe(registry);

@@ -56,7 +56,8 @@ import {
   GrpcMerchEscrow,
   MerchEscrow,
   MerchStockExpiry,
-  MerchUnclaimed,
+  MerchLinkedCancel,
+  SystemRefunds,
   RedisMerchStock,
   ShopSignals,
   unavailableMerchPayments,
@@ -171,7 +172,8 @@ const relay = await startOutboxRelayProcess({
     const deps = { store, stock: merchStock, payments: merchPayments, clock: systemClock, signals: shopSignals, logger };
     const expiry = new MerchStockExpiry(deps);
     const results = new MerchPaymentResults(deps);
-    const unclaimed = new MerchUnclaimed(deps);
+    const systemRefunds = new SystemRefunds(deps);
+    const linkedCancel = new MerchLinkedCancel({ store, refunds: systemRefunds });
     const refundRetry = new MerchRefundRetry(deps);
     const returns = new MerchReturns({ store: new DrizzleMerchReturnStore(shopDatabase, systemClock), clock: systemClock, logger });
     const escrow = grpcEscrow ? new MerchEscrow({ store: new DrizzleMerchEscrowStore(shopDatabase), escrow: grpcEscrow, clock: systemClock, logger }) : undefined;
@@ -180,7 +182,8 @@ const relay = await startOutboxRelayProcess({
       ...(escrow ? [intervalLoop({ name: 'merch-escrow', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => escrow.tick() })] : []),
       intervalLoop({ name: 'merch-stock-expiry', everyMs: MERCH_LOOP_INTERVAL_MS, leader, logger, tick: () => expiry.tick() }),
       intervalLoop({ name: 'merch-payment-results', everyMs: MERCH_LOOP_INTERVAL_MS, leader, logger, tick: () => results.tick() }),
-      intervalLoop({ name: 'merch-refund-retry', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => unclaimed.retry() }),
+      intervalLoop({ name: 'merch-refund-retry', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => systemRefunds.retry() }),
+      intervalLoop({ name: 'merch-cancelled-events', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => linkedCancel.cancelledEvents() }),
       intervalLoop({ name: 'merch-user-refund-retry', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => refundRetry.tick() }),
       intervalLoop({ name: 'merch-returns', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => returns.tick() }),
       ...auditLoops,

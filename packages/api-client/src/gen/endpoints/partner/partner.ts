@@ -39,6 +39,8 @@ import type {
   CreatePartnerEventAttendeeExportBody,
   CreatePartnerEventCancellationBody,
   CreatePartnerEventStaffInvitationBody,
+  CreatePartnerMerchOrderCancellation200,
+  CreatePartnerMerchOrderCancellationBody,
   CreatePartnerMerchOrderItemArrivalConfirmationBody,
   CreatePartnerMerchShipmentImportBody,
   CreatePartnerMerchShipmentImportPreviewBody,
@@ -137,6 +139,7 @@ import type {
   PutPartnerEventBoxOfficeBody,
   PutPartnerEventEntryPolicyBody,
   PutPartnerPayoutAccount200,
+  PutPartnerProductImageBody,
   PutPartnerProductionSeatmap422,
   PutPartnerSalePolicy422,
   SaleEligibilityListPage,
@@ -4618,10 +4621,15 @@ export type createPartnerProductResponse422 = {
   status: 422
 }
 
+export type createPartnerProductResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
 export type createPartnerProductResponseSuccess = (createPartnerProductResponse201) & {
   headers: Headers;
 };
-export type createPartnerProductResponseError = (createPartnerProductResponse400 | createPartnerProductResponse401 | createPartnerProductResponse409 | createPartnerProductResponse422) & {
+export type createPartnerProductResponseError = (createPartnerProductResponse400 | createPartnerProductResponse401 | createPartnerProductResponse409 | createPartnerProductResponse422 | createPartnerProductResponse503) & {
   headers: Headers;
 };
 
@@ -4792,10 +4800,15 @@ export type updatePartnerProductResponse428 = {
   status: 428
 }
 
+export type updatePartnerProductResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
 export type updatePartnerProductResponseSuccess = (updatePartnerProductResponse200) & {
   headers: Headers;
 };
-export type updatePartnerProductResponseError = (updatePartnerProductResponse401 | updatePartnerProductResponse404 | updatePartnerProductResponse409 | updatePartnerProductResponse412 | updatePartnerProductResponse422 | updatePartnerProductResponse428) & {
+export type updatePartnerProductResponseError = (updatePartnerProductResponse401 | updatePartnerProductResponse404 | updatePartnerProductResponse409 | updatePartnerProductResponse412 | updatePartnerProductResponse422 | updatePartnerProductResponse428 | updatePartnerProductResponse503) & {
   headers: Headers;
 };
 
@@ -4834,6 +4847,147 @@ return orvalFetch<updatePartnerProductResponseSuccess>(getUpdatePartnerProductUr
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(partnerProductUpdate)
+  }
+);}
+
+
+export type putPartnerProductImageResponse200 = {
+  data: PartnerProductDetail
+  status: 200
+}
+
+export type putPartnerProductImageResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type putPartnerProductImageResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putPartnerProductImageResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putPartnerProductImageResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
+export type putPartnerProductImageResponse413 = {
+  data: ProblemResponse
+  status: 413
+}
+
+export type putPartnerProductImageResponse415 = {
+  data: ProblemResponse
+  status: 415
+}
+
+export type putPartnerProductImageResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type putPartnerProductImageResponse428 = {
+  data: ProblemResponse
+  status: 428
+}
+
+export type putPartnerProductImageResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type putPartnerProductImageResponseSuccess = (putPartnerProductImageResponse200) & {
+  headers: Headers;
+};
+export type putPartnerProductImageResponseError = (putPartnerProductImageResponse400 | putPartnerProductImageResponse401 | putPartnerProductImageResponse404 | putPartnerProductImageResponse412 | putPartnerProductImageResponse413 | putPartnerProductImageResponse415 | putPartnerProductImageResponse422 | putPartnerProductImageResponse428 | putPartnerProductImageResponse503) & {
+  headers: Headers;
+};
+
+export const getPutPartnerProductImageUrl = (productId: string,) => {
+
+
+
+
+  return `/v1/partner/products/${encodeURIComponent(String(productId))}/image`
+}
+
+/**
+ * FR-024, SCR-023, ADR-0674. JPEG·PNG·WebP만, 10MB [가정], 가로 800px 이상 [가정]이다. 공연 상세 이미지와 같은 검사와 다시 인코딩을 거쳐 위치 정보 같은 메타데이터를 지운 파생본만 공개한다(createPartnerProductionImage와 같음). 상품의 attributes.imageUrl·imageAlt를 바꾸고 판을 올린다. 팬에게 보인 옛 사진은 표시 기록과 같은 기간 비공개로 남긴다(ADR-0581)
+ * @summary 상품 사진 올리기(한 장, 있으면 바꾼다)
+ */
+export const putPartnerProductImage = async (productId: string,
+    putPartnerProductImageBody: PutPartnerProductImageBody, options?: Parameters<typeof orvalFetch>[1]): Promise<putPartnerProductImageResponseSuccess> => {
+    const formData = new FormData();
+formData.append(`file`, putPartnerProductImageBody.file);
+formData.append(`alt`, putPartnerProductImageBody.alt);
+
+  return orvalFetch<putPartnerProductImageResponseSuccess>(getPutPartnerProductImageUrl(productId),
+  {
+    ...options,
+    method: 'PUT'
+    ,
+    body: formData
+  }
+);}
+
+
+export type deletePartnerProductImageResponse200 = {
+  data: PartnerProductDetail
+  status: 200
+}
+
+export type deletePartnerProductImageResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type deletePartnerProductImageResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type deletePartnerProductImageResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
+export type deletePartnerProductImageResponse428 = {
+  data: ProblemResponse
+  status: 428
+}
+
+export type deletePartnerProductImageResponseSuccess = (deletePartnerProductImageResponse200) & {
+  headers: Headers;
+};
+export type deletePartnerProductImageResponseError = (deletePartnerProductImageResponse401 | deletePartnerProductImageResponse404 | deletePartnerProductImageResponse412 | deletePartnerProductImageResponse428) & {
+  headers: Headers;
+};
+
+export const getDeletePartnerProductImageUrl = (productId: string,) => {
+
+
+
+
+  return `/v1/partner/products/${encodeURIComponent(String(productId))}/image`
+}
+
+/**
+ * FR-024, SCR-023, ADR-0674. 사진이 없으면 지금 상품을 그대로 준다
+ * @summary 상품 사진 지우기
+ */
+export const deletePartnerProductImage = async (productId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deletePartnerProductImageResponseSuccess> => {
+
+  return orvalFetch<deletePartnerProductImageResponseSuccess>(getDeletePartnerProductImageUrl(productId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
   }
 );}
 
@@ -6135,6 +6289,82 @@ return orvalFetch<putPartnerMerchOrderShipmentResponseSuccess>(getPutPartnerMerc
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(partnerMerchOrderShipmentInput)
+  }
+);}
+
+
+export type createPartnerMerchOrderCancellationResponse200 = {
+  data: CreatePartnerMerchOrderCancellation200
+  status: 200
+}
+
+export type createPartnerMerchOrderCancellationResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createPartnerMerchOrderCancellationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createPartnerMerchOrderCancellationResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createPartnerMerchOrderCancellationResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createPartnerMerchOrderCancellationResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createPartnerMerchOrderCancellationResponseSuccess = (createPartnerMerchOrderCancellationResponse200) & {
+  headers: Headers;
+};
+export type createPartnerMerchOrderCancellationResponseError = (createPartnerMerchOrderCancellationResponse400 | createPartnerMerchOrderCancellationResponse401 | createPartnerMerchOrderCancellationResponse403 | createPartnerMerchOrderCancellationResponse404 | createPartnerMerchOrderCancellationResponse409) & {
+  headers: Headers;
+};
+
+export const getCreatePartnerMerchOrderCancellationUrl = (orderId: string,) => {
+
+
+
+
+  return `/v1/partner/merch-orders/${encodeURIComponent(String(orderId))}/cancellations`
+}
+
+/**
+ * 전자상거래법 제15조 제2항, POL-016 §1.4 '판매자 사정', docs/planning/03 §2.13 I2, SCR-023, ADR-0674. 보내거나 건네기 전(READY)의 항목만 취소하고 바로 환급을 시작한다. itemIds가 없으면 READY 항목 전부다. 남은 항목을 모두 취소하면 처음 배송비까지 돌려준다. 재고는 되돌리지 않는다. 결제사가 답할 때까지 같은 취소 번호로 다시 부른다. 이미 판매자가 취소한 항목으로 다시 보내면 지금 상태를 준다(그래서 멱등 키를 받지 않는다). 파트너 관리자만 부른다
+ * @summary 보낼 수 없는 주문 취소(품절·공급 곤란)
+ */
+export const createPartnerMerchOrderCancellation = async (orderId: string,
+    createPartnerMerchOrderCancellationBody: CreatePartnerMerchOrderCancellationBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerMerchOrderCancellationResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createPartnerMerchOrderCancellationResponseSuccess>(getCreatePartnerMerchOrderCancellationUrl(orderId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createPartnerMerchOrderCancellationBody)
   }
 );}
 

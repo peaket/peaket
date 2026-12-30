@@ -4,7 +4,7 @@
 // 정본: docs/architecture.md §3.1(서비스 경계), docs/data.md(표), ADR-0241(DB 역할·행 보안).
 import { type DynamicModule, Module } from '@nestjs/common';
 import { type Database, databaseModule } from '@peaket/platform';
-import { CatalogModule, type EventPgAssignmentStore, type HomeMemoryWiring, JwksScaleChangeReauth, type MediaWiring, type ScaleChangeReauth, type MemoryCatalogRepository, type OpsApprovalClient, type PartnerTodoSources, type PayoutRegistrationPort, type PgAssignmentPublisher, type PgDefaults, type SaleConfigMetrics, type SaleConfigStore, type SaleOpen, type SaleReopenPort, type SaleSuspensionPendingLookup, type SellerChangeAuditSink } from './modules/catalog/index.js';
+import { CatalogModule, UnavailablePayoutRegistration, type EventPgAssignmentStore, type HomeMemoryWiring, JwksScaleChangeReauth, type MediaWiring, type ScaleChangeReauth, type MemoryCatalogRepository, type OpsApprovalClient, type PartnerTodoSources, type PayoutRegistrationPort, type PgAssignmentPublisher, type PgDefaults, type SaleConfigMetrics, type SaleConfigStore, type SaleOpen, type SaleReopenPort, type SaleSuspensionPendingLookup, type SellerChangeAuditSink } from './modules/catalog/index.js';
 import { ReviewModule, type DatabaseReviewWiring, type MemoryReviewWiring } from './modules/review/index.js';
 import { JwksMerchExportReauth, ShopModule, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock, type DatabaseShopWiring, type MemoryShopWiring } from './modules/shop/index.js';
 import { MemoryPartnerInboxStore, NotifyModule } from './modules/notify/index.js';
@@ -143,6 +143,7 @@ function databaseImports(o: DatabaseAppOptions): AppImports {
         : {}),
       stock: o.shop?.stock ?? unavailableMerchStock,
       payments: o.shop?.payments ?? unavailableMerchPayments,
+      payoutRegistration: o.shop?.payoutRegistration ?? o.payoutRegistration ?? new UnavailablePayoutRegistration(),
       held: o.shop?.held ?? unavailableHeldTickets,
     }),
     NotifyModule.register({

@@ -49,7 +49,7 @@ describe('작업 원장이 없을 때 바로 정리하는 길(U-01)', () => {
   test('U-01 ⑫ 보인 적이 없으면 남기지 않고, 보였는지 물어보지 못하면 지우지 않고 기록한다', async () => {
     const never = await world(false);
     expect([never.objects.published.size, never.objects.hidden.size]).toEqual([0, 0]);
-    const unknown = await world(true, { held: () => Promise.reject(new Error('db')) });
+    const unknown = await world(true, { held: () => Promise.reject(new Error('db')), belongsToProduction: async () => true });
     expect([...unknown.objects.published.keys()].sort()).toEqual(keysOf(unknown.id));
     expect(unknown.warnings).toContainEqual(expect.objectContaining({ event: 'production_image_leftover', imageId: unknown.id }));
   });
