@@ -475,6 +475,7 @@ export type ProblemType =
   | 'recommended-reason-required'
   | 'refresh-token-invalid'
   | 'refund-account-required'
+  | 'refund-amount-changed'
   | 'refund-ops-conflict'
   | 'refund-rejected'
   | 'reissue-at-booth'
@@ -1121,6 +1122,7 @@ export const PROBLEM_TYPES = {
   'recommended-reason-required': { status: 422, title: "실패한 권고 항목의 사유를 적어 주세요" },
   'refresh-token-invalid': { status: 401, title: "다시 로그인해 주세요" },
   'refund-account-required': { status: 422, title: "환불받을 계좌를 입력해 주세요" },
+  'refund-amount-changed': { status: 409, title: "환급액이 달라졌습니다. 다시 확인해 주세요" },
   'refund-ops-conflict': { status: 409, title: "환불 도구를 실행할 수 없습니다" },
   'refund-rejected': { status: 422, title: "결제사가 환급을 거절했습니다. 고객센터가 이어 봅니다" },
   'reissue-at-booth': { status: 403, title: "입장이 시작되어 현장 부스에서만 다시 받을 수 있습니다" },

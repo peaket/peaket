@@ -134,8 +134,14 @@ test('[ASVS v5.0.0-3.2.2] transfer-refund:v5.0.0-3.2.2 SCR038_견적·결과·�
   assert.match(live, /writePending\(tabStore, \{ ticketId, key: keyRef\.current \}\)/);
   assert.doesNotMatch(live, /sessionStorage\.setItem\([^)]*(?:account|refund)/i);
   // 결과 카드의 SCR-060 안내는 계좌가 필요한 202에만 붙는다
-  const notice = resultCard.indexOf('환급할 때 알림으로 계좌를 다시 받습니다');
+  const notice = resultCard.indexOf('환불받을 계좌를 입력하면 환급을 이어서 처리합니다');
   assert.ok(notice > 0, 'SCR-060 안내 문구가 없다');
   assert.ok(resultCard.lastIndexOf("result.kind === 'pending-account'", notice) > 0, '안내 문구가 pending-account 분기 밖에 있다');
   assert.doesNotMatch(resultCard, /dangerouslySetInnerHTML|\.innerHTML\b/);
+});
+
+test('FR-047 연기된 공연의 견적은 바뀐 일정과 신청 마감을 한국 시각으로 옮기고, 틀린 시각은 버린다', () => {
+  const quote = quoteView({ refundAmount: 154_000, postponement: { postponedTo: '2026-10-31T09:00:00.000Z', refundWindowClosesAt: '2026-10-31T09:00:00.000Z' } });
+  assert.deepEqual(quote.postponement, { postponedText: '10. 31. (토) 18:00', closesText: '10. 31. (토) 18:00' });
+  for (const postponement of [undefined, {}, { postponedTo: '내일', refundWindowClosesAt: null }]) assert.equal('postponement' in quoteView({ postponement }), false);
 });

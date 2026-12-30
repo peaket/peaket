@@ -31,11 +31,12 @@ const QuoteResponse = z
     refundAmount: z.int().min(0),
     refundAfterEntryClose: z.boolean(),
     refundAccountRequired: z.boolean(),
+    postponement: z.object({ postponedTo: z.string(), refundWindowClosesAt: z.string() }).strict().optional(),
   })
   .strict();
 // 칸 모양(글자 수·숫자)은 여기서 보지 않고 처리기의 공용 규칙(refundAccountShape)이 400 invalid-body로 본다(재인증 앞, RV-04). 여기서는 칸 이름과 글 길이 상한만 본다
 const RefundAccountBody = z.object({ bankCode: z.string().max(20), accountNumber: z.string().max(64), holderName: z.string().max(200) }).strict();
-const CancelBody = z.object({ refundAccount: RefundAccountBody.optional() }).strict();
+const CancelBody = z.object({ refundAccount: RefundAccountBody.optional(), expectedRefundAmount: z.int().min(0).optional() }).strict();
 const CancelHeaders = z.object({
   'Idempotency-Key': z.uuid(),
   'X-Reauth-Token': z.string().optional(),
@@ -47,6 +48,8 @@ const CancelResponse = z
 const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
 const notPayer = () => new ProblemError({ type: 'not-payer', status: 403, title: '결제한 분만 할 수 있습니다' });
 const conflict = () => new ProblemError({ type: 'cancellation-conflict', status: 409, title: '지금은 취소할 수 없습니다' });
+/** 견적을 본 뒤 환급액이 달라졌다(ADR-0671, openapi createTicketCancellation 409) */
+const refundAmountChanged = () => new ProblemError({ type: 'refund-amount-changed', status: 409, title: '환급액이 달라졌습니다. 다시 확인해 주세요' });
 const entryStarted = () => new ProblemError({ type: 'entry-started', status: 409, title: '입장이 시작되어 할 수 없습니다' });
 /** 양도 요청 중이거나 남이 가진 티켓(R-T3, docs/features/transfer-refund.md §9 1번, 돌려받은 뒤 취소한다) */
 const transferPending = () => new ProblemError({ type: 'transfer-pending', status: 409, title: '양도 요청을 철회한 뒤 취소할 수 있습니다' });
@@ -80,6 +83,8 @@ function problemOf(status: QuoteCancellationResult['status'] | CancelTicketResul
       return transferPending();
     case 'EVENT_CANCELLED':
       return eventCancelled();
+    case 'REFUND_AMOUNT_CHANGED':
+      return refundAmountChanged();
     default:
       return conflict();
   }
@@ -99,8 +104,10 @@ export class TicketCancellationController {
   @ContractRouteSchema({ params: TicketParams, responses: { 200: QuoteResponse } })
   async quoteOf(@ContractParams(TicketParams) params: z.output<typeof TicketParams>, @CurrentPrincipal() me: Principal): Promise<z.output<typeof QuoteResponse>> {
     const r: QuoteCancellationResult = await this.quote.execute({ accountId: me.accountId, ticketId: params.ticketId, nowMs: this.clock.now() });
-    if (r.status === 'OK') return r.quote;
-    throw problemOf(r.status);
+    if (r.status !== 'OK') throw problemOf(r.status);
+    const { postponement, orderId: _orderId, deductionBp: _deductionBp, ...quote } = r.quote;
+    if (!postponement) return quote;
+    return { ...quote, postponement: { postponedTo: new Date(postponement.postponedToMs).toISOString(), refundWindowClosesAt: new Date(postponement.refundWindowClosesAtMs).toISOString() } };
   }
 
   @Post(':ticketId/cancellation')
@@ -130,6 +137,7 @@ export class TicketCancellationController {
       nowMs: this.clock.now(),
       deadlineMs: 5_000,
       ...(refundAccount !== undefined ? { refundAccount } : {}),
+      ...(body.expectedRefundAmount !== undefined ? { expectedRefundAmount: body.expectedRefundAmount } : {}),
     });
     if (r.status === 'ACCEPTED' || r.status === 'REPLAYED') {
       return { cancellationId: r.cancellationId, status: r.refundAfterEntryClose ? 'REQUESTED' : 'REFUNDED', refundAmount: r.refundAmount };

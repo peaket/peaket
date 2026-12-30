@@ -142,6 +142,7 @@ export * from './cancellationDetail';
 export * from './cancellationDetailStatus';
 export * from './cancellationQuote';
 export * from './cancellationQuoteDeductionRate';
+export * from './cancellationQuotePostponement';
 export * from './cancellationStatus';
 export * from './caseReply';
 export * from './caseReplyKind';

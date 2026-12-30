@@ -247,6 +247,8 @@ export type { DeductionGapCancellations, DeductionGapNotice, EventRefundHolds } 
 export { DrizzleEventRefundHolds } from './adapters/db/drizzle-event-refund-holds.js';
 export { DrizzleDeductionGapCancellations } from './adapters/db/drizzle-deduction-gap-cancellations.js';
 export { DrizzleEventCancellationLookup } from './adapters/db/drizzle-event-cancellation-lookup.js';
+export type { PostponementRefund, PostponementRefunds } from './domain/ports.js';
+export { DrizzlePostponementRefunds } from './adapters/db/drizzle-postponement-refunds.js';
 export { DrizzleEventRefundClaims } from './adapters/db/drizzle-event-refund-claims.js';
 export { EVENT_REFUND_CLAIM_MS, type CsCaseOutbox, type EventRefundClaims } from './domain/event-refund-ports.js';
 // W9-fix1 N3·N8

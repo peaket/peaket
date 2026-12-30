@@ -114,6 +114,17 @@ export interface QuoteView {
   refundAmount: number;
   refundAfterEntryClose: boolean;
   refundAccountRequired: boolean;
+  /** 연기된 공연의 신청 기간이면 바뀐 시작 시각과 신청 마감(한국 시각 글). 공제가 없다(ADR-0671) */
+  postponement?: { postponedText: string; closesText: string };
+}
+
+const scheduleText = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+
+function postponementOf(v: unknown): QuoteView['postponement'] {
+  const p = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
+  const [postponedTo, closesAt] = [p.postponedTo, p.refundWindowClosesAt].map((at) => (typeof at === 'string' ? Date.parse(at) : Number.NaN));
+  if (Number.isNaN(postponedTo) || Number.isNaN(closesAt)) return undefined;
+  return { postponedText: scheduleText.format(postponedTo), closesText: scheduleText.format(closesAt) };
 }
 
 const intAtLeast0 = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
@@ -125,6 +136,7 @@ const textOf = (v: unknown): string => (typeof v === 'string' ? v : '');
  */
 export function quoteView(v: unknown): QuoteView {
   const q = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
+  const postponement = postponementOf(q.postponement);
   return {
     ticketId: textOf(q.ticketId),
     daysBefore: intAtLeast0(q.daysBefore) ?? 0,
@@ -136,6 +148,7 @@ export function quoteView(v: unknown): QuoteView {
     refundAmount: intAtLeast0(q.refundAmount) ?? 0,
     refundAfterEntryClose: q.refundAfterEntryClose === true,
     refundAccountRequired: q.refundAccountRequired === true,
+    ...(postponement ? { postponement } : {}),
   };
 }
 

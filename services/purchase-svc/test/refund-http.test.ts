@@ -8,7 +8,7 @@ import { createService, fakeClock, PROBLEM_TYPE_BASE, purchaseMac, purchaseMacIn
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryPurchaseSessions } from '../src/modules/inventory/index.js';
-import { WeekendBusinessCalendar, type CancellationOrderView, type CancellationWrites, type PaymentCancellations, type TicketCancellations } from '../src/modules/refund/index.js';
+import { WeekendBusinessCalendar, type CancellationOrderView, type CancellationWrites, type PaymentCancellations, type PostponementRefund, type TicketCancellations } from '../src/modules/refund/index.js';
 
 const NOW = Date.parse('2026-11-13T10:00:00+09:00');
 const KEY = Buffer.alloc(32, 4);
@@ -116,6 +116,7 @@ describe('예매 취소 HTTP: 재인증을 통과한 뒤의 거절(BAT-415 몫 S
   const sessions2 = new MemoryPurchaseSessions();
   sessions2.open({ sessionId: PSID2, accountId: ACCOUNT2, eventId: EVENT, journeyId: 'journey', loginSessionId: LOGIN2, key: KEY });
   let ticketAnswer: Awaited<ReturnType<TicketCancellations['cancel']>> = 'REFUND_NOW';
+  let postponement: PostponementRefund | undefined;
   const created: unknown[] = [];
   const paid: unknown[] = [];
   const mine: CancellationOrderView = { ...view, payerAccountId: ACCOUNT2 };
@@ -147,6 +148,7 @@ describe('예매 취소 HTTP: 재인증을 통과한 뒤의 거절(BAT-415 몫 S
           },
           calendar: new WeekendBusinessCalendar(),
           reauth: { verify: async () => true },
+          postponements: { find: async () => postponement },
         },
       }),
       purchaseSessions: sessions2,
@@ -159,9 +161,9 @@ describe('예매 취소 HTTP: 재인증을 통과한 뒤의 거절(BAT-415 몫 S
     await svc2?.close();
   });
 
-  const cancelHttp = async (ticketId: string) => {
+  const cancelHttp = async (ticketId: string, body: Record<string, unknown> = {}) => {
     const url = `/v1/tickets/${ticketId}/cancellation`;
-    const payload = '{}';
+    const payload = JSON.stringify(body);
     seq += 1;
     return svc2.http.inject({
       method: 'POST',
@@ -195,6 +197,22 @@ describe('예매 취소 HTTP: 재인증을 통과한 뒤의 거절(BAT-415 몫 S
       expect(created, answer).toHaveLength(0);
       expect(paid, answer).toHaveLength(0);
     }
+  });
+
+  test('FR-047 연기 신청 기간의 견적은 바뀐 일정을 싣고, 화면이 본 금액과 다르면 409 refund-amount-changed다', async () => {
+    ticketAnswer = 'REFUND_NOW';
+    created.length = 0;
+    paid.length = 0;
+    const closesAtMs = NOW + 86_400_000;
+    postponement = { requestId: IDEM, cancellationId: randomUUID(), postponedToMs: closesAtMs, refundWindowClosesAtMs: closesAtMs, applied: false };
+    const quote = await svc2.http.inject({ method: 'GET', url: `/v1/tickets/${TICKET}/cancellation-quote`, headers: { ...fanHeaders, 'x-user-id': ACCOUNT2, 'x-session-id': LOGIN2 } });
+    const at = new Date(closesAtMs).toISOString();
+    expect(JSON.parse(quote.payload)).toMatchObject({ deductionAmount: 0, refundAmount: 33_333, postponement: { postponedTo: at, refundWindowClosesAt: at } });
+    postponement = undefined;
+    const changed = await cancelHttp(TICKET, { expectedRefundAmount: 33_333 });
+    expect(changed.statusCode).toBe(409);
+    expect(JSON.parse(changed.payload).type).toBe(`${PROBLEM_TYPE_BASE}refund-amount-changed`);
+    expect([created, paid]).toEqual([[], []]);
   });
 
   test('R-T3 대조: 결제자가 아니면 403 not-payer, 공연이 시작됐으면 409 entry-started다(transfer-pending으로 바꾸지 않는다)', async () => {

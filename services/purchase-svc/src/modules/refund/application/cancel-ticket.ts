@@ -8,7 +8,7 @@
 // 행을 계좌 대기(refund_account_required_at, next_refund_at 빔, 재시도 횟수 그대로)로 두고 REFUND_PENDING·refundAccountRequired로 답한다.
 import { type AccountGroups, ownsOrder } from '../domain/order-owner.js';
 import { REFUND_RETRY_MAX_ATTEMPTS, refundRetryDelayMs, type CancellationOrderView, type CancellationReason, type CancellationRecord, type CancellationStatus, type CancelTicketResult, type PaymentCancelOutcome, type RefundAccount, type TicketCancelAnswer } from '../domain/cancellation.js';
-import { type CancellationOrders, type CancellationWrites, type EventCancellationLookup, PAYMENT_METHOD_LOOKUP_DEADLINE_MS, type PaymentCancellations, type PaymentMethodLookup, type SeatReturns, type TicketCancellations } from '../domain/ports.js';
+import { type CancellationOrders, type CancellationWrites, type EventCancellationLookup, PAYMENT_METHOD_LOOKUP_DEADLINE_MS, type PaymentCancellations, type PaymentMethodLookup, type PostponementRefunds, type SeatReturns, type TicketCancellations } from '../domain/ports.js';
 import type { BusinessCalendar, RefundQuote, RefundQuoteResult } from '../domain/refund-policy.js';
 import { ENTRY_CLOSE_SAFE_MS, quoteRefund } from '../domain/refund-policy.js';
 import { eventStartsAtOf } from './quote-cancellation.js';
@@ -22,6 +22,8 @@ export interface CancelTicketInput {
   readonly nowMs: number;
   readonly deadlineMs: number;
   readonly refundAccount?: RefundAccount;
+  /** 화면이 견적에서 보여 준 환급액. 지금 금액과 다르면 취소하지 않는다. 없으면 보지 않는다 */
+  readonly expectedRefundAmount?: number;
   /** 회차 취소 일괄 환불 요청 ID(BAT-425) */
   readonly eventCancellationRequestId?: string;
 }
@@ -52,6 +54,8 @@ export class CancelTicket {
       readonly seats?: SeatReturns;
       /** 팬 취소(USER)는 주문을 찾은 뒤·티켓 단계 앞에서 확정된 회차면 EVENT_CANCELLED(BAT-420 리뷰 D5). 없으면 확인하지 않는다 */
       readonly eventCancellations?: EventCancellationLookup;
+      /** 연기 환급 신청(ADR-0671). 있으면 신청 기간의 팬 취소를 공제 없이 처리한다 */
+      readonly postponements?: PostponementRefunds;
       /** 팬 취소의 가상계좌 판정. 없으면 판정하지 않고 본문의 계좌를 전처럼 넘긴다(시험·옛 조립) */
       readonly paymentMethods?: PaymentMethodLookup;
       /** 병합한 계정의 옛 주문도 내 주문으로 본다(ADR-0566). 없으면 같은 계정만 본다 */
@@ -66,6 +70,11 @@ export class CancelTicket {
     // 같은 취소 ID의 재요청은 견적·티켓 취소·좌석 되돌리기를 다시 하지 않는다. 주문이 이미 REFUNDED여도 처음 결과를 준다
     const existing = await this.o.orders.findCancellation(i.cancellationId);
     if (existing) return this.#replayExisting(existing, order, i);
+    // 연기된 회차의 신청 기간이면 같은 절차를 연기 사유로 돈다: 공제 0원이고, 취소 ID는 연기 확정 때 그 표에 정해 둔 것이다(ADR-0671)
+    if (i.reason === 'USER') {
+      const postponement = await this.o.postponements?.find({ eventId: order.eventId, ticketId: i.ticketId, nowMs: i.nowMs });
+      if (postponement) return this.execute({ ...i, reason: 'EVENT_POSTPONED', cancellationId: postponement.cancellationId, eventCancellationRequestId: postponement.requestId });
+    }
     // 회차 취소 일괄 환불이 확정된 회차(CANCEL RUNNING·PAUSED·COMPLETED)의 팬 취소는 키를 폐기하기 전에 막는다. 일괄 환불이 공제 없이 돌려주고,
     // 티켓을 끝낸 뒤에 거절하면 키는 폐기됐는데 환급할 행이 없는 표가 생긴다(BAT-420 리뷰 D5, transfer-refund §5 '확정 뒤 팬 취소').
     // 같은 취소 ID의 다시 보냄은 위에서 처음 결과를 준다. 연기 신청 환급 등 팬 취소가 아닌 사유는 막지 않는다
@@ -73,6 +82,8 @@ export class CancelTicket {
     if (order.orderStatus !== 'CONFIRMED' && order.orderStatus !== 'PARTIALLY_REFUNDED') return { status: 'ALREADY_ENDED' };
     const q = this.#quoteAt(order, i, i.nowMs);
     if (q.status === 'INVALID_AMOUNT') return { status: 'ALREADY_ENDED' };
+    // 견적을 본 뒤 공제가 달라졌으면(날짜가 넘어감, 연기 신청 기간이 끝남) 취소하지 않고 다시 묻게 한다
+    if (q.status === 'OK' && i.expectedRefundAmount !== undefined && q.quote.refundAmount !== i.expectedRefundAmount) return { status: 'REFUND_AMOUNT_CHANGED' };
     // 환불 계좌 규칙(Saga 앞): 이 판정이 끝나기 전에는 티켓·좌석·취소 행·결제사를 부르지 않는다
     const checked = await this.#refundAccountFor(i, order, q);
     if (checked.status !== 'OK') return checked;

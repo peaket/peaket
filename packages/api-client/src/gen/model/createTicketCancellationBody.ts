@@ -13,4 +13,9 @@ import type { RefundAccount } from './refundAccount';
 
 export type CreateTicketCancellationBody = {
   refundAccount?: RefundAccount;
+  /**
+     * 화면이 견적에서 보여 준 환급액(원). 지금 금액과 다르면 취소하지 않고 409 refund-amount-changed다. 싣지 않으면 견주지 않는다(ADR-0671)
+     * @minimum 0
+     */
+  expectedRefundAmount?: number;
 };

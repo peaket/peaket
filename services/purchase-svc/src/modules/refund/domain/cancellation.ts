@@ -266,6 +266,8 @@ export type CancelTicketResult =
   | { readonly status: 'TICKET_NOT_HELD' }
   | { readonly status: 'TRANSFER_PENDING' }
   | { readonly status: 'EVENT_STARTED' }
+  /** 화면이 보여 준 환급액과 지금 금액이 다르다(409 refund-amount-changed, 아무것도 쓰지 않는다, ADR-0671) */
+  | { readonly status: 'REFUND_AMOUNT_CHANGED' }
   /** 그 회차의 회차 취소가 확정됐다(409 event-cancelled, 티켓 단계를 부르지 않는다, BAT-420 리뷰 D5) */
   | { readonly status: 'EVENT_CANCELLED' }
   /** 가상계좌 결제이고 지금 환급할 취소인데 본문에 환불 계좌가 없다(422 refund-account-required, Saga를 돌리지 않는다, BUILD_ORDER GAT-090) */

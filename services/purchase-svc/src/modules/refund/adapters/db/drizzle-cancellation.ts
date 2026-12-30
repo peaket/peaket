@@ -22,6 +22,8 @@ class ApprovalSeenChanged extends Error {}
  * 항목 열쇠로 맞추지 않고 남은 환급액에서 따로 깎으며, 주문 상태 옮기기(T22~T25)의 셈에도 넣지 않는다(ADR-0423 결정 8)
  */
 const WAIVER_KIND = 'DISCRETIONARY_WAIVER';
+/** 팬이 신청한 연기 환급을 실행기가 이어받기까지 두는 틈 [가정]. 그동안 신청한 요청이 결제사 취소를 마친다 */
+const POSTPONED_RUNNER_DELAY_MS = 60_000;
 
 const cancellationRecordOf = (r: typeof orderCancellation.$inferSelect): CancellationRecord => ({
   cancellationId: r.id,
@@ -337,6 +339,13 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
       createdAt: now,
       statusChangedAt: now,
     });
+    // 팬이 연기 환급을 신청했다는 표시를 취소 행과 함께 쓴다. 신청 기간이 끝날 때 '신청 안 함'으로 닫히지 않고, 실행기는 1분 뒤부터 이 취소를 이어 끝낸다(ADR-0671)
+    if (q.reason === 'EVENT_POSTPONED' && q.eventCancellationRequestId !== undefined) {
+      await tx.execute(sql`
+        update event_refund_item
+           set applied_at = ${now}::timestamptz, next_attempt_at = ${new Date(q.nowMs + POSTPONED_RUNNER_DELAY_MS)}::timestamptz, updated_at = now()
+         where request_id = ${q.eventCancellationRequestId}::uuid and ticket_id = ${q.ticketId}::uuid and applied_at is null`);
+    }
     // 재량 면제는 티켓을 취소하지 않으므로 주문 상태와 주문 사건을 그대로 둔다(ADR-0423 결정 8, 시험 이의 10)
     if (q.kind === WAIVER_KIND) return orderStatus;
     // 부분 환불·전액 환불을 주문 상태(T22~T25)와 이력·Outbox에 남긴다. 아직 환급이 끝나지 않은 취소가 있으면

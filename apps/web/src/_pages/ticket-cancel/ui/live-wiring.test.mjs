@@ -157,7 +157,7 @@ test('SCR038_202_세_상태와_409_안내를_화면이_쓴다', () => {
   assert.match(resultCard, /result\.kind === 'pending-account'/);
   assert.match(resultCard, /result\.kind === 'pending'/);
   // SCR-060 안내는 pending-account에만
-  const notice = resultCard.indexOf('환급할 때 알림으로 계좌를 다시 받습니다');
+  const notice = resultCard.indexOf('환불받을 계좌를 입력하면 환급을 이어서 처리합니다');
   assert.ok(resultCard.lastIndexOf("result.kind === 'pending-account'", notice) > 0);
   // 409 안내 링크: 양도 요청 중은 양도 화면, 나머지는 예매 내역
   assert.match(live, /error\.kind === 'transfer' \?/);
@@ -193,7 +193,7 @@ test('SCR038_첫_JS를_줄이려고_실제_화면과_계좌·결과를_늦게_�
   assert.match(live, /dynamic\(\(\) => import\('\.\/ResultCard'\)\.then\(\(m\) => m\.ResultCard\)/);
   assert.equal(count(live, /function ResultCard\(/g), 0, '결과 카드를 첫 묶음에 두지 않는다');
   assert.match(resultCard, /export function ResultCard\(/);
-  assert.match(resultCard, /환급할 때 알림으로 계좌를 다시 받습니다/);
+  assert.match(resultCard, /환불받을 계좌를 입력하면 환급을 이어서 처리합니다/);
 });
 
 test('SCR038_5xx_오류는_문의용_traceId를_그린다', () => {

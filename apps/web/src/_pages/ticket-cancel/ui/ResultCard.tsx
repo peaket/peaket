@@ -33,7 +33,11 @@ export function ResultCard({ result, accountUsed }: { result: ResultView; accoun
       </dl>
       {result.kind === 'pending-account' ? (
         <NoticeBanner tone="info" role={null}>
-          환급할 때 알림으로 계좌를 다시 받습니다. 알림을 받으면 환불 계좌를 입력해 주세요
+          환불받을 계좌를 입력하면 환급을 이어서 처리합니다
+          <Link className="link-more" href={`/my/refunds/${encodeURIComponent(result.cancellationId)}/account`}>
+            환불 계좌 입력하기
+            <i className="ic ic-chevron-right" aria-hidden="true" />
+          </Link>
         </NoticeBanner>
       ) : null}
       {result.kind === 'pending' ? (
@@ -46,7 +50,7 @@ export function ResultCard({ result, accountUsed }: { result: ResultView; accoun
           입장 기록 마감 뒤 입장하지 않은 것이 확인되면 환급합니다
         </NoticeBanner>
       ) : null}
-      <Link className="link-more" href="/my/tickets">
+      <Link className="link-more" href="/my/orders">
         예매·주문 내역에서 진행 상태 보기
         <i className="ic ic-chevron-right" aria-hidden="true" />
       </Link>

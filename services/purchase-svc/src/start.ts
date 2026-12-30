@@ -70,6 +70,7 @@ import {
   DrizzleCsCaseOutbox,
   DrizzleDeductionGapCancellations,
   DrizzleEventCancellationLookup,
+  DrizzlePostponementRefunds,
   DrizzleEventOpenOrders,
   DrizzleEventRefundAttempts,
   DrizzleEventRefundClaims,
@@ -496,6 +497,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       calendar,
       // 회차 취소가 확정된 회차의 팬 취소·견적은 키 폐기 전에 409 event-cancelled(BAT-420 리뷰 D5)
       eventCancellations: new DrizzleEventCancellationLookup(database),
+      postponements: new DrizzlePostponementRefunds(database),
       // 견적·팬 취소의 가상계좌 판정은 같은 payment-svc 클라이언트의 GetPayment다(BUILD_ORDER GAT-090). 차단기 payment-svc-get은 서비스를 만든 뒤 묶는다
       paymentMethods: refundPayments,
       // BAT-425: 지연 환급 계좌 다시 받기·배상 목록·계좌 입력(ADR-0316·0317). 송금 기록은 purchase compensation 표에 남긴다

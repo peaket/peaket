@@ -110,15 +110,19 @@ function TicketCancel({ ticketId }: TicketCancelProps) {
 
   const send = useCallback(
     async (reauthToken: string) => {
-      const body: { refundAccount?: { bankCode: string; accountNumber: string; holderName: string } } = needAccount
-        ? {
-            refundAccount: {
-              bankCode: account.bankCode,
-              accountNumber: account.accountNumber,
-              holderName: account.holderName,
-            },
-          }
-        : {};
+      // 화면에 보인 환급액을 함께 보낸다. 그사이 공제가 달라졌으면 서버가 취소하지 않는다(ADR-0671)
+      const body: { refundAccount?: { bankCode: string; accountNumber: string; holderName: string }; expectedRefundAmount?: number } = {
+        ...(quote ? { expectedRefundAmount: quote.refundAmount } : {}),
+        ...(needAccount
+          ? {
+              refundAccount: {
+                bankCode: account.bankCode,
+                accountNumber: account.accountNumber,
+                holderName: account.holderName,
+              },
+            }
+          : {}),
+      };
       if (needAccount) {
         const shape = refundAccountShape(body.refundAccount);
         if (!shape.ok) {
@@ -172,6 +176,7 @@ function TicketCancel({ ticketId }: TicketCancelProps) {
           setAccountError(mapped.text);
           return;
         }
+        if (mapped.kind === 'refund-changed') void read.refetch();
         if (failed.needAccount) {
           setAccountDemanded(true);
           setAccountError(null);
@@ -180,7 +185,7 @@ function TicketCancel({ ticketId }: TicketCancelProps) {
         setBusy(false);
       }
     },
-    [account, client, needAccount, ticketId],
+    [account, client, needAccount, quote, read, ticketId],
   );
 
   /** 재인증으로 떠난다. purpose는 견적의 refundAccountRequired(또는 422 뒤 계좌 필요)로 정한다 */
@@ -281,6 +286,11 @@ function TicketCancel({ ticketId }: TicketCancelProps) {
                   {canceled ? (
                     <NoticeBanner tone="warning" role="alert">
                       이미 취소된 티켓입니다. 예매 내역에서 진행 상태를 확인해 주세요
+                    </NoticeBanner>
+                  ) : null}
+                  {quote.postponement ? (
+                    <NoticeBanner tone="info" role={null} title={`공연 일정이 ${quote.postponement.postponedText}으로 바뀌었습니다`}>
+                      원하면 공제 없이 전액 환급받을 수 있습니다. {quote.postponement.closesText}까지 신청해 주세요
                     </NoticeBanner>
                   ) : null}
                   <section className="card col gap-3.5 p-4 md:px-5 md:py-[18px]" aria-labelledby="h-quote">

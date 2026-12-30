@@ -41,6 +41,7 @@ export type CancelErrorKind =
   | 'transfer'
   | 'entry-started'
   | 'event-cancelled'
+  | 'refund-changed'
   | 'conflict'
   | 'not-payer'
   | 'not-found'
@@ -67,6 +68,7 @@ const DEPENDENCY_TEXT = '환급액을 계산하지 못했습니다. 잠시 뒤 �
 const TRANSFER_TEXT = '양도 요청을 철회한 뒤 취소할 수 있습니다';
 const ENTRY_STARTED_TEXT = '공연이 시작되어 취소할 수 없습니다';
 const EVENT_CANCELLED_TEXT = '회차 취소가 확정되어 공제 없이 일괄 환불합니다. 예매 내역에서 진행 상태를 확인해 주세요';
+const REFUND_CHANGED_TEXT = '환급액이 달라져 취소하지 않았습니다. 아래 금액을 확인한 뒤 다시 로그인해 주세요';
 const CONFLICT_TEXT = '이미 처리 중입니다. 예매 내역에서 확인해 주세요';
 const NOT_PAYER_TEXT = '결제한 분만 취소할 수 있습니다';
 const NOT_FOUND_TEXT = '찾을 수 없습니다';
@@ -96,6 +98,7 @@ export function errorOf(e: ProblemLike | null | undefined): CancelError {
   if (status === 409 && type === 'transfer-pending') return withTrace({ kind: 'transfer', text: TRANSFER_TEXT });
   if (status === 409 && type === 'entry-started') return withTrace({ kind: 'entry-started', text: ENTRY_STARTED_TEXT });
   if (status === 409 && type === 'event-cancelled') return withTrace({ kind: 'event-cancelled', text: EVENT_CANCELLED_TEXT });
+  if (status === 409 && type === 'refund-amount-changed') return withTrace({ kind: 'refund-changed', text: REFUND_CHANGED_TEXT });
   if (status === 409) return withTrace({ kind: 'conflict', text: CONFLICT_TEXT });
   if (status === 404) return withTrace({ kind: 'not-found', text: NOT_FOUND_TEXT });
   return withTrace({ kind: 'other', text: OTHER_TEXT });

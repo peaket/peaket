@@ -12,7 +12,7 @@ import { QuoteCancellation } from './application/quote-cancellation.js';
 import { RequestRefundAccount } from './application/request-refund-account.js';
 import { GetCancellationDetail } from './application/get-cancellation-detail.js';
 import { RefundOps } from './application/refund-ops.js';
-import { REAUTH_GATE, type ApprovalCompensations, type CancellationOrders, type CancellationWrites, type CompensationCaseNotice, type CompensationStore, type CompensationTransfer, type ApprovalEntryRecords, ApprovalRefundWrites, type EventCancellationLookup, type PaymentCancellations, type PaymentMethodLookup, type ReauthGate, type RefundAccountWrites, type RefundOpsStore, type SeatReturns, type TicketCancellations } from './domain/ports.js';
+import { REAUTH_GATE, type ApprovalCompensations, type CancellationOrders, type CancellationWrites, type CompensationCaseNotice, type CompensationStore, type CompensationTransfer, type ApprovalEntryRecords, ApprovalRefundWrites, type EventCancellationLookup, type PaymentCancellations, type PaymentMethodLookup, type PostponementRefunds, type ReauthGate, type RefundAccountWrites, type RefundOpsStore, type SeatReturns, type TicketCancellations } from './domain/ports.js';
 import type { BusinessCalendar } from './domain/refund-policy.js';
 import { CancellationAccountController, CompensationController } from './inbound/compensation.controller.js';
 import { EventRefundController } from './inbound/event-refund.controller.js';
@@ -33,6 +33,8 @@ export interface RefundModuleDeps {
   eventRefund?: EventRefundService;
   /** 확정된 회차의 팬 취소·견적은 409 event-cancelled(BAT-420 리뷰 D5). 없으면 확인하지 않는다 */
   eventCancellations?: EventCancellationLookup;
+  /** 연기 환급 신청(ADR-0671). 없으면 보통의 취소로만 본다 */
+  postponements?: PostponementRefunds;
   /** 견적·팬 취소의 가상계좌 판정(BUILD_ORDER GAT-090). 없으면 판정하지 않는다(시험 조립). 시작 조립은 payment-svc gRPC 어댑터를 꽂는다 */
   paymentMethods?: PaymentMethodLookup;
   /** 지연 환급 계좌 다시 받기(BAT-425, ADR-0316). 운영은 같은 DrizzleCancellationWrites다. 없으면 그 경로를 열지 않는다 */
@@ -73,6 +75,7 @@ export class RefundModule {
             orders: deps.orders,
             calendar: deps.calendar,
             ...(deps.eventCancellations ? { eventCancellations: deps.eventCancellations } : {}),
+            ...(deps.postponements ? { postponements: deps.postponements } : {}),
             ...(deps.paymentMethods ? { paymentMethods: deps.paymentMethods } : {}),
             ...(deps.accounts ? { accounts: deps.accounts } : {}),
           }),
@@ -88,6 +91,7 @@ export class RefundModule {
             writes: deps.writes,
             ...(deps.seats ? { seats: deps.seats } : {}),
             ...(deps.eventCancellations ? { eventCancellations: deps.eventCancellations } : {}),
+            ...(deps.postponements ? { postponements: deps.postponements } : {}),
             ...(deps.paymentMethods ? { paymentMethods: deps.paymentMethods } : {}),
             ...(deps.accounts ? { accounts: deps.accounts } : {}),
           }),

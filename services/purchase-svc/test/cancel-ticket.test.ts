@@ -538,3 +538,54 @@ describe('BAT-415 검증 살아남음: 팬 취소 Saga', () => {
     expect(payments.calls).toHaveLength(1);
   });
 });
+
+describe('연기된 공연의 환급(ADR-0671)', () => {
+  const REQUEST = '01900000-0000-7000-8000-0000000000e1';
+  const ITEM_CANCEL = '01900000-0000-4000-8000-0000000000c1';
+  // 새 공연 날짜의 전날: 보통의 취소라면 30%를 공제한다
+  const NOW = kst('2026-11-19T10:00:00');
+  const open = { requestId: REQUEST, cancellationId: ITEM_CANCEL, postponedToMs: EVENT, refundWindowClosesAtMs: EVENT, applied: false };
+  const postponements = (value: typeof open | undefined) => ({ find: async () => value });
+  const cancel = { accountId: ACCOUNT, ticketId: TICKET, cancellationId: CANCEL, reason: 'USER' as const, nowMs: NOW, deadlineMs: 5_000 };
+  const world = (value: typeof open | undefined, ticket: TicketCancelAnswer = 'REFUND_NOW') => {
+    const tickets = new Tickets(ticket);
+    const payments = new Payments('CANCELLED');
+    const writes = new Writes();
+    const svc = new CancelTicket({ orders: new Orders(order()), calendar, tickets, payments, writes, seats: new Seats(), postponements: postponements(value) });
+    return { svc, tickets, payments, writes };
+  };
+
+  test('FR-047 신청 기간의 견적은 공제 0원이고 바뀐 일정과 신청 마감을 알린다. 기간이 아니면 보통의 공제다', async () => {
+    const quoteWith = async (value: typeof open | undefined) => new QuoteCancellation({ orders: new Orders(order()), calendar, postponements: postponements(value) }).execute({ accountId: ACCOUNT, ticketId: TICKET, nowMs: NOW });
+    expect(await quoteWith(open)).toMatchObject({ status: 'OK', quote: { deductionAmount: 0, refundAmount: 33_333, refundAfterEntryClose: false, postponement: { postponedToMs: EVENT, refundWindowClosesAtMs: EVENT } } });
+    const usual = await quoteWith(undefined);
+    expect(usual).toMatchObject({ status: 'OK', quote: { deductionAmount: 9_999, refundAmount: 23_334 } });
+    expect(usual).not.toHaveProperty('quote.postponement');
+    // 이미 신청해 처리 중이면 다시 취소할 것이 없다
+    expect(await quoteWith({ ...open, applied: true })).toEqual({ status: 'ALREADY_ENDED' });
+  });
+
+  test('FR-047 예매 취소를 누르면 연기 항목의 취소 ID와 사유로 전액을 환급한다', async () => {
+    const w = world(open);
+    expect(await w.svc.execute(cancel)).toMatchObject({ status: 'ACCEPTED', cancellationId: ITEM_CANCEL, refundAmount: 33_333 });
+    expect(w.tickets.calls[0]).toMatchObject({ cancellationId: ITEM_CANCEL, reason: 'EVENT_POSTPONED', requestedByAccountId: ACCOUNT });
+    expect(w.writes.created[0]).toMatchObject({ cancellationId: ITEM_CANCEL, reason: 'EVENT_POSTPONED', deductionAmount: 0, eventCancellationRequestId: REQUEST });
+    expect(w.payments.calls).toMatchObject([{ cancellationId: ITEM_CANCEL, amount: 33_333 }]);
+  });
+
+  test('FR-047 남이 가진 표나 양도 요청 중인 표는 연기여도 거절하고 아무것도 쓰지 않는다', async () => {
+    for (const [answer, status] of [['NOT_PAYER_HOLDER', 'TICKET_NOT_HELD'], ['TRANSFER_PENDING', 'TRANSFER_PENDING']] as const) {
+      const w = world(open, answer);
+      expect((await w.svc.execute(cancel)).status).toBe(status);
+      expect([w.writes.created, w.payments.calls]).toEqual([[], []]);
+    }
+  });
+
+  test('FR-047 화면이 보여 준 환급액과 지금 금액이 다르면 취소하지 않는다', async () => {
+    const closed = world(undefined);
+    expect(await closed.svc.execute({ ...cancel, expectedRefundAmount: 33_333 })).toEqual({ status: 'REFUND_AMOUNT_CHANGED' });
+    expect(closed.tickets.calls).toEqual([]);
+    expect((await world(undefined).svc.execute({ ...cancel, expectedRefundAmount: 23_334 })).status).toBe('ACCEPTED');
+    expect((await world(open).svc.execute({ ...cancel, expectedRefundAmount: 33_333 })).status).toBe('ACCEPTED');
+  });
+});

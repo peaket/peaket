@@ -39,6 +39,7 @@ import {
   DrizzleCancellationOrders,
   DrizzleCancellationWrites,
   DrizzleEventRefundHolds,
+  DrizzlePostponementRefunds,
   DrizzleSeatReturns,
   GrpcPaymentCancellations,
   GrpcTicketCancellations,
@@ -566,6 +567,65 @@ describe('견적·취소 Saga', () => {
     expect(gatewayCalls).toHaveLength(1);
     expect(gatewayCalls[0]).toMatchObject({ amount: 'ALL', reason: 'EVENT_POSTPONED' });
     expect(await paymentRow(w.paymentId)).toMatchObject({ status: 'CANCELED', cancelled_amount: PRICE });
+  });
+
+  /** 승인된 연기 요청 하나와 이 표의 환급 항목 */
+  const postpone = async (w: World, closesAtMs: number): Promise<{ requestId: string; cancellationId: string }> => {
+    const [requestId, cancellationId] = [randomUUID(), randomUUID()];
+    await admin.pool.query(
+      `insert into event_cancellation_request (id, event_id, kind, status, fault, postponed_to, refund_window_closes_at, created_at, updated_at)
+       values ($1, $2, 'POSTPONE', 'REFUND_WINDOW', 'ORGANIZER', $3, $4, $5, $5)`,
+      [requestId, w.eventId, new Date(w.eventStartsAtMs), new Date(closesAtMs), new Date(NOW - DAY)],
+    );
+    await admin.pool.query(`insert into event_refund_item (request_id, ticket_id, order_id, cancellation_id, pg, status, attempts, updated_at) values ($1, $2, $3, $4, 'SIMULATOR', 'PENDING', 0, $5)`, [
+      requestId,
+      w.ticketId,
+      w.orderId,
+      cancellationId,
+      new Date(NOW - DAY),
+    ]);
+    return { requestId, cancellationId };
+  };
+  const postponedSaga = () => {
+    const o = { orders: new DrizzleCancellationOrders(purchaseDb, seatMap), calendar, postponements: new DrizzlePostponementRefunds(purchaseDb) };
+    const seats = new DrizzleSeatReturns(sales, seatMap, new RedisSeatReturnNotices(redis));
+    return { quote: new QuoteCancellation(o), cancel: new CancelTicket({ ...o, tickets: ticketCancels!, payments: paymentCancels!, writes, seats }) };
+  };
+  const appliedOf = async (requestId: string) => (await admin.pool.query<{ applied_at: Date | null; next_attempt_at: Date | null }>('select applied_at, next_attempt_at from event_refund_item where request_id = $1', [requestId])).rows[0]!;
+
+  test('FR-047 연기 신청 기간에 예매 취소를 누르면 공제 없이 환급하고 신청 표시를 취소 행과 함께 쓴다', async () => {
+    const w = await world();
+    gatewayOutcome = 'CANCELLED';
+    gatewayCalls = [];
+    const { requestId, cancellationId } = await postpone(w, w.eventStartsAtMs);
+    const { quote, cancel } = postponedSaga();
+    const fan = { accountId: w.accountId, ticketId: w.ticketId, nowMs: NOW };
+    expect(await quote.execute(fan)).toMatchObject({ status: 'OK', quote: { deductionAmount: 0, refundAmount: PRICE, postponement: { refundWindowClosesAtMs: w.eventStartsAtMs } } });
+    expect(await cancel.execute({ ...fan, cancellationId: randomUUID(), reason: 'USER', expectedRefundAmount: PRICE, deadlineMs: 5_000 })).toMatchObject({ status: 'ACCEPTED', cancellationId, refundAmount: PRICE });
+    expect(await cancellationRow(cancellationId)).toMatchObject({ status: 'REFUNDED', reason: 'EVENT_POSTPONED', deduction_amount: 0, refund_amount: PRICE });
+    // 표시가 없으면 신청 기간이 끝날 때 '신청 안 함'으로 닫힌다. 실행기는 1분 뒤부터 이 항목을 이어 끝낸다
+    expect(await appliedOf(requestId)).toEqual({ applied_at: new Date(NOW), next_attempt_at: new Date(NOW + 60_000) });
+    expect(await paymentRow(w.paymentId)).toMatchObject({ status: 'CANCELED', cancelled_amount: PRICE });
+    // 다시 눌러도 결제사를 또 부르지 않는다
+    expect((await cancel.execute({ ...fan, cancellationId: randomUUID(), reason: 'USER', deadlineMs: 5_000 })).status).not.toBe('ACCEPTED');
+    expect(gatewayCalls).toHaveLength(1);
+  });
+
+  test('FR-047 신청 기간이 지난 연기는 보통의 취소로 돌고 연기 항목을 건드리지 않는다', async () => {
+    const w = await world();
+    gatewayOutcome = 'CANCELLED';
+    gatewayCalls = [];
+    const { requestId, cancellationId } = await postpone(w, NOW - 1);
+    const { quote, cancel } = postponedSaga();
+    const fan = { accountId: w.accountId, ticketId: w.ticketId, nowMs: NOW };
+    const usual = await quote.execute(fan);
+    expect(usual).toMatchObject({ status: 'OK' });
+    expect(usual).not.toHaveProperty('quote.postponement');
+    const mine = randomUUID();
+    expect(await cancel.execute({ ...fan, cancellationId: mine, reason: 'USER', deadlineMs: 5_000 })).toMatchObject({ status: 'ACCEPTED', cancellationId: mine });
+    expect(await cancellationRow(mine)).toMatchObject({ reason: 'USER' });
+    expect(await cancellationRow(cancellationId)).toBeUndefined();
+    expect(await appliedOf(requestId)).toEqual({ applied_at: null, next_attempt_at: null });
   });
 
   /** 운영 조립의 판매 설정 읽기: 좌석맵 판 파일에는 입장 시작이 없고 core-svc 판매 설정 사본만 안다 */

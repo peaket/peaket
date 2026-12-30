@@ -210,6 +210,22 @@ export interface EventCancellationLookup {
   confirmed(eventId: string): Promise<boolean>;
 }
 
+/** 연기된 회차의 표가 가진 환급 신청(ADR-0671) */
+export interface PostponementRefund {
+  readonly requestId: string;
+  /** 연기 확정 때 그 표에 정해 둔 취소 ID. 팬 신청과 뒤에서 도는 실행기가 함께 써서 결제사 취소가 한 번이다 */
+  readonly cancellationId: string;
+  readonly postponedToMs: number;
+  readonly refundWindowClosesAtMs: number;
+  /** 이미 신청해 처리 중이거나 끝났다 */
+  readonly applied: boolean;
+}
+
+export interface PostponementRefunds {
+  /** 신청 기간이 열려 있거나 이미 신청한 표만 준다 */
+  find(q: { readonly eventId: string; readonly ticketId: string; readonly nowMs: number }): Promise<PostponementRefund | undefined>;
+}
+
 /** 취소 견적·Saga가 읽는 회차 판매 설정(좌석맵 판의 saleEndsAt·entryOpensAt) */
 export interface CancellationConfigs {
   config(eventId: string): Promise<{ readonly saleEndsAtMs: number; readonly entryOpensAtMs?: number; readonly eventStartsAtMs?: number } | undefined>;

@@ -179,3 +179,10 @@ test('SCR038_5xx_오류는_문의용_traceId만_보인다', () => {
     assert.equal(errorOf({ status: 503, type: 'dependency-unavailable', traceId }).traceId, undefined, JSON.stringify(traceId));
   }
 });
+
+test('FR-047 환급액이 달라졌다는 409는 이미 처리 중과 다른 글이고, 새 금액을 보고 다시 로그인하게 한다', () => {
+  const error = errorOf({ status: 409, type: 'refund-amount-changed' });
+  assert.equal(error.kind, 'refund-changed');
+  assert.match(error.text, /환급액이 달라져 취소하지 않았습니다/);
+  assert.deepEqual(sendFailureOf('refund-changed', 'token'), { token: null, awaitingConfirm: false, resetAttempt: false, needAccount: false });
+});
