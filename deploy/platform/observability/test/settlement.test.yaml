@@ -1,0 +1,167 @@
+# 정산·지급 경보의 합성 시계열 시험(ADR-0673). rule_files는 저장소 뿌리 기준이다. 경보마다 문턱을 넘은 때와 넘지 않은 때를 본다.
+rule_files:
+  - deploy/platform/observability/alerts/settlement.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'J-T38 ADR-0673 settlement_payout_overdue: 울린다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_payout_overdue_total{pg="TOSS",instance="a"}'
+        values: '0x5 1x15'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="settlement_payout_overdue",alertstate="firing",kind="cause",pg="TOSS",severity="sev3"}'
+            value: 1
+  - name: 'J-T38 ADR-0673 settlement_payout_overdue: 울리지 않는다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_payout_overdue_total{pg="TOSS",instance="a"}'
+        values: '3x20'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+  - name: 'J-T38 ADR-0673 settlement_payout_failed: 울린다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_payout_failed_total{pg="TOSS",reason="ACCOUNT",instance="a"}'
+        values: '0x5 1x15'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="settlement_payout_failed",alertstate="firing",kind="cause",pg="TOSS",reason="ACCOUNT",severity="sev3"}'
+            value: 1
+  - name: 'J-T38 ADR-0673 settlement_payout_failed: 울리지 않는다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_payout_failed_total{pg="TOSS",reason="ACCOUNT",instance="a"}'
+        values: '3x20'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+  - name: 'J-T38 ADR-0673 settlement_webhook_signature_invalid: 울린다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_webhook_signature_invalid_total{instance="a"}'
+        values: '0x5 3x15'
+      - series: 'settlement_webhook_signature_invalid_total{instance="b"}'
+        values: '0x5 3x15'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="settlement_webhook_signature_invalid",alertstate="firing",kind="cause",severity="sev2"}'
+            value: 1
+  - name: 'J-T38 ADR-0673 settlement_webhook_signature_invalid: 울리지 않는다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_webhook_signature_invalid_total{instance="a"}'
+        values: '0x5 3x15'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+  - name: 'J-T38 ADR-0673 settlement_pg_balance_diff: 울린다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_pg_balance_diff_krw{pg="TOSS",store="STANDARD",instance="a"}'
+        values: '-10001x20'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="settlement_pg_balance_diff",alertstate="firing",kind="cause",pg="TOSS",severity="sev3",store="STANDARD"}'
+            value: 1
+  - name: 'J-T38 ADR-0673 settlement_pg_balance_diff: 울리지 않는다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_pg_balance_diff_krw{pg="TOSS",store="STANDARD",instance="a"}'
+        values: '-10000x20'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+  - name: 'J-T38 ADR-0673 settlement_agency_sync_pending: 울린다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_payout_agency_sync_pending{instance="a"}'
+        values: '1x1500'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 1445m
+        exp_samples:
+          - labels: 'ALERTS{alertname="settlement_agency_sync_pending",alertstate="firing",kind="cause",severity="sev3"}'
+            value: 1
+  - name: 'J-T38 ADR-0673 settlement_agency_sync_pending: 울리지 않는다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_payout_agency_sync_pending{instance="a"}'
+        values: '1x1380 0x120'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 1445m
+        exp_samples: []
+  - name: 'J-T38 ADR-0673 settlement_ops_intake_failed: 울린다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_ops_intake_failed{target="cs-case",instance="a"}'
+        values: '1x20'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="settlement_ops_intake_failed",alertstate="firing",kind="cause",severity="sev3",target="cs-case"}'
+            value: 1
+  - name: 'J-T38 ADR-0673 settlement_ops_intake_failed: 울리지 않는다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_ops_intake_failed{target="cs-case",instance="a"}'
+        values: '0x20'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+  - name: 'J-T38 ADR-0673 settlement_payout_holder_mismatch_repeated: 울린다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_payout_account_change_total{result="HOLDER_MISMATCH",instance="a"}'
+        values: '0x5 4x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'ALERTS{alertname="settlement_payout_holder_mismatch_repeated",alertstate="firing",kind="cause",severity="sev3"}'
+            value: 1
+  - name: 'J-T38 ADR-0673 settlement_payout_holder_mismatch_repeated: 울리지 않는다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_payout_account_change_total{result="HOLDER_MISMATCH",instance="a"}'
+        values: '0x5 2x15'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 15m
+        exp_samples: []
+  - name: 'J-T38 ADR-0673 settlement_payout_onsale_calendar_unavailable: 울린다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_payout_onsale_calendar_unavailable_total{instance="a"}'
+        values: '0x5 1x15'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="settlement_payout_onsale_calendar_unavailable",alertstate="firing",kind="cause",severity="sev3"}'
+            value: 1
+  - name: 'J-T38 ADR-0673 settlement_payout_onsale_calendar_unavailable: 울리지 않는다'
+    interval: 1m
+    input_series:
+      - series: 'settlement_payout_onsale_calendar_unavailable_total{instance="a"}'
+        values: '3x20'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []

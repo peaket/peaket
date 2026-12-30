@@ -1,0 +1,98 @@
+# 정산·지급 경보(ADR-0673). 정본: docs/features/settlement.md §11, 런북 RB-19. 15시 미승인과 만료 밀림은 payout-expiry.yaml이 본다.
+# 세는 지표는 파드마다 다른 일을 세므로 sum으로, 원장에서 읽는 게이지는 파드 여럿이 같은 값을 내므로 max로 묶는다.
+# 포트원 대사, 지급 겹침, 답 모르는 지급은 payment-svc가 관제 경보로 바로 보내므로 여기 두지 않는다. 규칙 시험: deploy/platform/observability/test/settlement.test.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: settlement
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: settlement
+      interval: 30s
+      rules:
+        - alert: settlement_payout_overdue
+          expr: sum by (pg) (increase(settlement_payout_overdue_total[30m])) > 0
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 지급일 다음 영업일 12시까지 끝나지 않은 지급 건이 있다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-19.md
+            dashboard_url: /d/peaket-svc-payment-svc
+            description: 'CS 처리함의 지급 지연 건에서 정산서를 확인하고, 결제사 화면에서 그 지급의 상태를 본다(RB-19).'
+        - alert: settlement_payout_failed
+          expr: sum by (pg, reason) (increase(settlement_payout_failed_total[30m])) > 0
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 결제사가 지급에 실패했다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-19.md
+            dashboard_url: /d/peaket-svc-payment-svc
+            description: 'reason이 ACCOUNT면 파트너의 계좌를, LIMIT_KYC면 셀러 심사를 본다. TRANSIENT는 다음 영업일에 자동으로 한 번 다시 보낸다(settlement §12, RB-19).'
+        - alert: settlement_webhook_signature_invalid
+          expr: sum(increase(settlement_webhook_signature_invalid_total[10m])) >= 5
+          labels:
+            severity: sev2
+            kind: cause
+          annotations:
+            summary: 서명이 틀린 정산 웹훅이 10분에 5건 이상 왔다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-19.md
+            dashboard_url: /d/peaket-svc-payment-svc
+            description: '누군가 지급 결과를 꾸며 보내거나 웹훅 키가 어긋났다. 보내는 쪽 주소를 보고, 키를 바꾼 직후면 새 키가 들어갔는지 확인한다(RB-19).'
+        - alert: settlement_pg_balance_diff
+          expr: max by (pg, store) (abs(settlement_pg_balance_diff_krw)) > 10000
+          for: 1m
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 결제사 잔액이 있어야 할 금액과 1만 원 넘게 다르다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-19.md
+            dashboard_url: /d/peaket-svc-payment-svc
+            description: 'CS 처리함의 잔액 차이 건에서 상점을 확인한다. 지급이 두 번 나갔거나 원장에 빠진 거래가 있을 수 있다(settlement §5.5, RB-19).'
+        - alert: settlement_agency_sync_pending
+          expr: max(settlement_payout_agency_sync_pending) > 0
+          for: 24h
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 바꾼 정산 계좌가 하루 넘게 결제사에 반영되지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-19.md
+            dashboard_url: /d/peaket-svc-payment-svc
+            description: '이 파트너의 지급은 멈춰 있다. 파트너가 같은 계좌를 다시 저장하면 실패한 결제사만 다시 부른다. 계속 실패하면 결제사 상태를 본다(RB-19).'
+        - alert: settlement_ops_intake_failed
+          expr: max by (target) (settlement_ops_intake_failed) > 0
+          for: 1m
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 관제가 정산 건을 세 번 거절해 더 보내지 않는다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-19.md
+            dashboard_url: /d/peaket-svc-payment-svc
+            description: '상담 건, 운영 경보, 감사 기록 가운데 하나가 관제에 남지 않았다. 로그 ops_intake_refused로 까닭을 보고 failed_at이 찬 행을 고친다(settlement §11, RB-19).'
+        - alert: settlement_payout_holder_mismatch_repeated
+          expr: sum(increase(settlement_payout_account_change_total{result="HOLDER_MISMATCH"}[1h])) >= 3
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 예금주가 다른 계좌로 바꾸려는 시도가 1시간에 3번 이상 있었다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-19.md
+            dashboard_url: /d/peaket-svc-payment-svc
+            description: '지표에는 파트너가 없으므로 감사 기록에서 어느 파트너인지 찾는다. 한 파트너에 몰렸으면 계정 도용을 의심하고 세션을 끊는다(RB-19).'
+        - alert: settlement_payout_onsale_calendar_unavailable
+          expr: sum(increase(settlement_payout_onsale_calendar_unavailable_total[10m])) > 0
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 판매 오픈 일정을 읽지 못해 지급 미루기를 옛 일정으로 판정한다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-19.md
+            dashboard_url: /d/peaket-svc-payment-svc
+            description: 'core-svc의 onsale-opens가 답하는지 본다. 지급은 계속 나가므로 큰 오픈이 곧 있으면 승인을 잠시 늦춘다(settlement §5.1, RB-19).'
