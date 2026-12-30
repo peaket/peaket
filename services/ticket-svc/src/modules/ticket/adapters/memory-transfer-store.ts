@@ -580,6 +580,8 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
       status: t.status,
       transferPending: t.transferPending,
       gateZone: t.gateZone,
+      ...(t.seatLabel === undefined ? {} : { seatLabel: t.seatLabel }),
+      ...(t.bookingNo === undefined ? {} : { bookingNo: t.bookingNo }),
       ...timesOf(t),
       ...(close === undefined ? {} : { entryClosesAtMs: close }),
       ...(t.fraudLockCaseId === undefined ? {} : { fraudLockCaseId: t.fraudLockCaseId }),

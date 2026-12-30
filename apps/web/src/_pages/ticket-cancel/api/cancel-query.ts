@@ -1,23 +1,58 @@
-// 예매 취소 화면의 읽기: 티켓과 환급 견적(openapi getTicket·getTicketCancellationQuote). 환급액은 시각에 따라 달라 화면을 열 때마다 새로 묻는다.
+// 예매 취소 화면의 읽기: 주소의 표와, 같은 예매로 내가 가진 표의 환급 견적(openapi getTicket·listTickets·getTicketCancellationQuote, ADR-0672).
+// 환급액은 시각에 따라 달라 화면을 열 때마다 새로 묻는다.
 import { apiKey } from '@peaket/api-client/query/key';
 import { FRESHNESS } from '@peaket/api-client/query';
-import { getTicket, getTicketCancellationQuote } from '@peaket/api-client/endpoints/tickets';
+import { getTicket, getTicketCancellationQuote, listTickets } from '@peaket/api-client/endpoints/tickets';
+import type { Ticket } from '@peaket/api-client/model';
 import { queryOptions } from '@tanstack/react-query';
 import { readFan } from '@/shared/api';
+import { errorOf, type ProblemLike } from '../model/cancel-flow';
+import { siblingsOf, type CancelTarget } from '../model/cancel-tickets';
 import { quoteView } from '../model/view';
 
 const textOf = (v: unknown): string => (typeof v === 'string' ? v : '');
+const ENDED = new Set<string | undefined>(['REFUNDED', 'VOIDED', 'CANCEL_REQUESTED']);
+/** 이보다 많은 쪽은 보지 않는다 [가정] */
+const MAX_PAGES = 5;
+
+async function heldTickets(signal: AbortSignal): Promise<Ticket[]> {
+  const held: Ticket[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const { items, nextCursor } = await readFan(() => listTickets({ limit: 100, ...(cursor ? { cursor } : {}) }, { signal }));
+    held.push(...(items ?? []));
+    if (!nextCursor) break;
+    cursor = nextCursor;
+  }
+  return held;
+}
+
+const quoteOf = async (ticketId: string, signal: AbortSignal) => quoteView(await readFan(() => getTicketCancellationQuote(ticketId, { signal })));
+
+async function targetOf(ticket: Ticket, signal: AbortSignal): Promise<CancelTarget> {
+  const ticketId = textOf(ticket.ticketId);
+  const seatLabel = textOf(ticket.seatLabel);
+  if (ENDED.has(ticket.status)) return { ticketId, seatLabel, quote: null, blocked: '이미 취소된 티켓입니다' };
+  try {
+    return { ticketId, seatLabel, quote: await quoteOf(ticketId, signal), blocked: null };
+  } catch (e) {
+    if (signal.aborted) throw e;
+    return { ticketId, seatLabel, quote: null, blocked: errorOf(e as ProblemLike).text };
+  }
+}
 
 export const cancelQuery = (ticketId: string) =>
   queryOptions({
     queryKey: [...apiKey('/v1/tickets/{ticketId}', { params: { ticketId } }), 'cancel'],
     queryFn: async ({ signal }) => {
       const ticket = await readFan(() => getTicket(ticketId, { signal }));
-      const quote = quoteView(await readFan(() => getTicketCancellationQuote(ticketId, { signal })));
-      return {
-        ticket: { seatLabel: textOf(ticket.seatLabel), eventTitle: textOf(ticket.eventTitle), placeName: textOf(ticket.placeName), status: textOf(ticket.status) },
-        quote,
-      };
+      const siblings = ticket.bookingNumber ? siblingsOf(ticket, await heldTickets(signal)) : [];
+      const event = { eventTitle: textOf(ticket.eventTitle), placeName: textOf(ticket.placeName) };
+      // 한 장뿐이면 견적을 못 읽은 까닭이 곧 이 화면의 오류다(다시 시도를 보인다)
+      if (siblings.length === 0 && !ENDED.has(ticket.status)) {
+        return { event, targets: [{ ticketId, seatLabel: textOf(ticket.seatLabel), quote: await quoteOf(ticketId, signal), blocked: null }] satisfies CancelTarget[] };
+      }
+      return { event, targets: await Promise.all([ticket, ...siblings].map((t) => targetOf(t, signal))) };
     },
     ...FRESHNESS.decision,
   });

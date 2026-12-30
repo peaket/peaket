@@ -443,7 +443,7 @@ export const CreateTicketCancellationsResponse = zod.object({
   "refundAmount": zod.int().optional(),
   "refundAccountRequired": zod.boolean().optional().describe('REFUND_PENDING이고 환불 계좌를 기다리는 건(결제사가 계좌를 거절했거나 계좌 없이 일괄 환불에 든 가상계좌 결제). 화면은 SCR-060 안내를 보인다. 없으면 거짓으로 본다(docs/features/payment.md §6 \'계좌 대기\', 추천 적용 2026-11-19, BUILD_ORDER GAT-090)')
 }).optional(),
-  "problem": zod.string().optional().describe('취소하지 못한 까닭. createTicketCancellation이 답하는 오류 이름과 같다(예 transfer-pending·refund-amount-changed). dependency-unavailable이면 처리됐는지 모르거나 아직 시작하지 않은 표다. 다시 취소하면 이미 처리된 표는 처음 결과로 이어진다')
+  "problem": zod.string().optional().describe('취소하지 못한 까닭. createTicketCancellation이 답하는 오류 이름과 같다(예 transfer-pending·refund-amount-changed). dependency-unavailable이면 처리됐는지 모르거나 아직 시작하지 않은 표다. 다시 취소해도 두 번 환급하지 않는다')
 }))
 }).describe('표 여러 장 취소의 결과(ADR-0672). 보낸 차례 그대로이고, 표마다 cancellation이나 problem 가운데 하나가 있다')
 

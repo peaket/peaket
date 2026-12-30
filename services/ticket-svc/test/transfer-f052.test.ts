@@ -150,8 +150,8 @@ async function harness() {
   const post = (url: string, account: string, o: { body?: unknown; key?: string; reauth?: string } = {}) => send('POST', url, account, { key: randomUUID(), ...o });
 
   /** 한 장 발권(결제자 = 보유자). 시계를 1초 민다 */
-  const issue = async (o: { payer?: string; eventId?: string; startsAtMs?: number } = {}): Promise<string> => {
-    const r = await service.issue({ orderId: randomUUID(), eventId: o.eventId ?? EVENT, payerAccountId: o.payer ?? A, seatIds: [randomUUID()], issueGeneration: 0, eventStartsAtMs: o.startsAtMs ?? STARTS });
+  const issue = async (o: { payer?: string; eventId?: string; startsAtMs?: number; seatLabel?: string; bookingNo?: string } = {}): Promise<string> => {
+    const r = await service.issue({ orderId: randomUUID(), eventId: o.eventId ?? EVENT, payerAccountId: o.payer ?? A, seatIds: [randomUUID()], ...(o.seatLabel ? { seatLabels: [o.seatLabel] } : {}), ...(o.bookingNo ? { bookingNo: o.bookingNo } : {}), issueGeneration: 0, eventStartsAtMs: o.startsAtMs ?? STARTS });
     const issued = tickets.tickets.get(r.tickets[0]!.ticketId)!;
     tickets.tickets.set(issued.ticketId, { ...issued, entryOpensAtMs: issued.eventStartsAtMs! - HOUR });
     clock.advance(1_000);
@@ -373,10 +373,10 @@ describe('F-05-2 T4 [ASVS v5.0.0-8.2.2] 티켓 상세 GET /v1/tickets/{ticketId}
 
   test('F-05-2 T4 ② 결제자 표: transferable 참, transferDeadline = 공연 시작 − 2시간, receivedFromNickname null, pendingTransfer는 요청이 있을 때만', async () => {
     const h = await harness();
-    const t = await h.issue();
+    const t = await h.issue({ seatLabel: 'R구역 12열 7번', bookingNo: '2026101400123' });
     const d = await h.get(`/v1/tickets/${t}`, A);
     expect(d.status, d.raw).toBe(200);
-    expect(d.body).toMatchObject({ transferable: true, transferLocked: false, receivedFromNickname: null, pendingTransfer: null, transferLockExpiresAt: null });
+    expect(d.body).toMatchObject({ seatLabel: 'R구역 12열 7번', bookingNumber: '2026101400123', transferable: true, transferLocked: false, receivedFromNickname: null, pendingTransfer: null, transferLockExpiresAt: null });
     expect(Date.parse(String(d.body.transferDeadline))).toBe(CLOSE);
     expect(Date.parse(String(d.body.eventStartsAt))).toBe(STARTS);
     const offerId = await h.offer(t);

@@ -2,7 +2,7 @@
 // 저장소·HTTP와 떼어 시험한다. 시각은 모두 epoch ms이고, 입장 시작은 회차 시각(event_entry_time)에서 읽는다(ADR-0543).
 import { createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import { entryStarted, type EventTimes, ownershipFreezeAtMs } from './entry-time.js';
-import type { TicketStatus } from './ticket.js';
+import { ticketLabelsOf, type TicketStatus } from './ticket.js';
 
 /** 양도 요청 기한(POL-017): 요청 + 48시간과 양도 마감 가운데 이른 때 */
 export const TRANSFER_OFFER_TTL_MS = 48 * 60 * 60 * 1000;
@@ -60,9 +60,11 @@ export interface TransferTicketSnapshot {
   readonly fraudLockVersion?: number;
   /** 월렛 목록과 상세가 같은 값을 싣도록 저장소가 넘긴다 */
   readonly gateZone?: string;
+  readonly seatLabel?: string;
+  readonly bookingNo?: string;
 }
 
-/** 상세(GET /v1/tickets/{ticketId})가 싣는 칸(openapi Ticket). 좌석 이름·예매번호·주문 상세·판매자는 범위 밖이다 */
+/** 상세(GET /v1/tickets/{ticketId})가 싣는 칸(openapi Ticket). 주문 상세·판매자는 범위 밖이다 */
 export interface TicketDetailView {
   readonly ticketId: string;
   readonly eventId: string;
@@ -74,6 +76,9 @@ export interface TicketDetailView {
   readonly cancelDeadline?: string;
   readonly eventStartsAt?: string;
   readonly gateZone?: string;
+  readonly seatLabel?: string;
+  /** 받은 표는 null이다 */
+  readonly bookingNumber?: string | null;
   /** 받은 표의 보낸 분 닉네임. identity가 답하지 못하면 '회원'으로 가린다. 결제자가 보유한 표는 null이다 */
   readonly receivedFromNickname: string | null;
   readonly pendingTransfer: { readonly offerId: string; readonly expiresAt: string } | null;
@@ -125,6 +130,7 @@ export function ticketDetailOf(
     ...(close === undefined ? {} : { transferDeadline: new Date(close).toISOString() }),
     ...(starts === undefined ? {} : { cancelDeadline: new Date(starts).toISOString(), eventStartsAt: new Date(starts).toISOString() }),
     ...(t.gateZone === undefined || t.gateZone.trim() === '' ? {} : { gateZone: t.gateZone }),
+    ...ticketLabelsOf(t, payerHolds),
     receivedFromNickname: payerHolds ? null : (o.receivedFromNickname ?? RECEIVED_FROM_MASKED),
     pendingTransfer: pendingOffer === undefined ? null : { offerId: pendingOffer.offerId, expiresAt: new Date(pendingOffer.expiresAtMs).toISOString() },
   };

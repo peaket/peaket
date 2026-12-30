@@ -14,6 +14,6 @@ import type { Cancellation } from './cancellation';
 export type TicketCancellationResultsResultsItem = {
   ticketId: string;
   cancellation?: Cancellation;
-  /** 취소하지 못한 까닭. createTicketCancellation이 답하는 오류 이름과 같다(예 transfer-pending·refund-amount-changed). dependency-unavailable이면 처리됐는지 모르거나 아직 시작하지 않은 표다. 다시 취소하면 이미 처리된 표는 처음 결과로 이어진다 */
+  /** 취소하지 못한 까닭. createTicketCancellation이 답하는 오류 이름과 같다(예 transfer-pending·refund-amount-changed). dependency-unavailable이면 처리됐는지 모르거나 아직 시작하지 않은 표다. 다시 취소해도 두 번 환급하지 않는다 */
   problem?: string;
 };

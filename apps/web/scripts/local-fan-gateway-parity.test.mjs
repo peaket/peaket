@@ -161,15 +161,16 @@ test('LCH-150 로컬 gw-fan 대역이 표 취소 견적과 취소를 purchase-sv
     const headers = { origin: WEB, cookie: `__Secure-peaket_at=${await token('profile')}`, 'content-type': 'application/json', 'x-reauth-token': 'reauth-1' };
     const quote = '/v1/tickets/tk-1/cancellation-quote';
     const cancel = '/v1/tickets/tk-1/cancellation';
-    for (const [method, path] of [['GET', quote], ['POST', cancel]]) {
+    const cancelMany = '/v1/ticket-cancellations';
+    for (const [method, path] of [['GET', quote], ['POST', cancel], ['POST', cancelMany]]) {
       assert.doesNotMatch(JSON.stringify(security(routeNameFor(method, path))?.spec?.authorization ?? {}), /ticket:buy/, `${method} ${path}: 정의가 ticket:buy를 요구한다`);
       const r = await fetch(`${g.url}${path}`, { method, headers, ...(method === 'GET' ? {} : { body: '{}' }) });
       assert.equal(r.status, 200, `${method} ${path}`);
     }
-    assert.deepEqual(toPurchase, [{ method: 'GET', url: quote, user: 'acc-1', reauth: 'reauth-1' }, { method: 'POST', url: cancel, user: 'acc-1', reauth: 'reauth-1' }]);
+    assert.deepEqual(toPurchase, [{ method: 'GET', url: quote, user: 'acc-1', reauth: 'reauth-1' }, { method: 'POST', url: cancel, user: 'acc-1', reauth: 'reauth-1' }, { method: 'POST', url: cancelMany, user: 'acc-1', reauth: 'reauth-1' }]);
     // 티켓 상세와 이름만 비슷한 경로는 purchase-svc로 가지 않는다
     for (const path of ['/v1/tickets/tk-1', '/v1/tickets/tk-1/cancellations', '/v1/tickets/tk-1/cancellation/x']) await fetch(`${g.url}${path}`, { headers });
-    assert.equal(toPurchase.length, 2);
+    assert.equal(toPurchase.length, 3);
   } finally {
     await g.close();
     await new Promise((r) => purchase.close(r));

@@ -1,4 +1,4 @@
-// 시연 목록의 로그인 뒤 화면 자료(로컬 전용): 내 티켓 3장, 예매 주문 3건(굿즈 2건은 demo-shop.mjs), 문의 4건, 계정 설정.
+// 시연 목록의 로그인 뒤 화면 자료(로컬 전용): 내 티켓 4장, 예매 주문 3건(굿즈 2건은 demo-shop.mjs), 문의 4건, 계정 설정.
 // 가짜 결제를 마친 주문(purchase/)은 티켓·주문 내역에 이어 붙인다. 취소·새 문의·동의 변경은 메모리에만 남는다.
 import { randomUUID } from 'node:crypto';
 import { http } from 'msw';
@@ -43,8 +43,8 @@ function createBookings({ model, now, seller, purchased, signedIn }) {
   const jazz = roundOf('jazz-night');
   const swan = roundOf('swan');
   const seeds = [
-    { orderId: orderIds['redzone-tour'], ...redzone, at: model.at(-2, 10, 12), number: 218, seats: [seat(ticketIds['redzone-tour'], 'A구역 7열 12번', redzone.p.tiers[1], '동문')] },
-    { orderId: orderIds['jazz-night'], ...jazz, at: model.at(-12, 21, 5), number: 64, seats: [seat(uuidOf('ticket:jazz-night'), 'D구역 2열 5번', jazz.p.tiers[2], '정문')], cancelledAt: model.at(-7, 9, 40) },
+    { orderId: orderIds['redzone-tour'], ...redzone, at: model.at(-2, 10, 12), number: 218, seats: [seat(ticketIds['redzone-tour'], 'A구역 7열 12번', redzone.p.tiers[1], '동문'), seat(uuidOf('ticket:redzone-tour:2'), 'A구역 7열 13번', redzone.p.tiers[1], '동문')] },
+    { orderId: orderIds['jazz-night'], ...jazz, at: model.at(-12, 21, 5), number: 64, seats: [seat(uuidOf('ticket:jazz-night'), 'D구역 2열 5번', jazz.p.tiers[2], '정문')] },
     { orderId: orderIds.ferris, ...ferris, at: model.at(-33, 14, 3), number: 31, seats: [seat(ticketIds.ferris, 'D구역 4열 9번', ferris.p.tiers[2], '남문')], enteredAt: model.at(-19, 16, 20) },
   ];
   /** 받은 티켓(주문은 보낸 사람에게 있다) */
@@ -55,10 +55,12 @@ function createBookings({ model, now, seller, purchased, signedIn }) {
     const hit = model.find(o.eventId);
     if (!hit) return [];
     const tierName = (id) => hit.p.tiers.find((t) => t.tierId === id)?.name ?? '좌석';
-    return [{ orderId: o.orderId, ...hit, at: o.at, number: 900 + Math.floor(o.at / 1000) % 9000, cancelledAt: cancelled.get(o.orderId), seats: o.seats.map((s, i) => ({ ticketId: `${o.orderId}-${i + 1}`, seatLabel: s.label, tierName: tierName(s.tierId), unitPrice: s.price, gateZone: '동문' })) }];
+    return [{ orderId: o.orderId, ...hit, at: o.at, number: 900 + Math.floor(o.at / 1000) % 9000, seats: o.seats.map((s, i) => ({ ticketId: uuidOf(`ticket:${o.orderId}:${i + 1}`), seatLabel: s.label, tierName: tierName(s.tierId), unitPrice: s.price, gateZone: '동문' })) }];
   };
-  /** 취소한 주문 ID → 취소한 시각 */
-  const cancelled = new Map();
+  /** 취소한 티켓 ID → 취소한 시각. 처음부터 있는 재즈의 밤은 이미 취소한 예매다 */
+  const cancelled = new Map([[uuidOf('ticket:jazz-night'), model.at(-7, 9, 40)]]);
+  const isCancelled = (s) => cancelled.has(s.ticketId);
+  const statusOf = (b) => (b.seats.every(isCancelled) ? 'REFUNDED' : b.seats.some(isCancelled) ? 'PARTIALLY_REFUNDED' : 'CONFIRMED');
   const bookings = () => [...purchased().flatMap(fromPurchase), ...seeds].sort((a, b) => b.at - a.at);
   const amountOf = (b) => b.seats.reduce((n, s) => n + s.unitPrice, 0);
 
@@ -78,8 +80,8 @@ function createBookings({ model, now, seller, purchased, signedIn }) {
       eventId: b.round.eventId,
       seatLabel: s.seatLabel,
       gateZone: s.gateZone,
-      status: b.cancelledAt ? 'REFUNDED' : 'ISSUED',
-      transferable: !b.cancelledAt && !b.from && now() < entryOpensAt - HOUR,
+      status: isCancelled(s) ? 'REFUNDED' : 'ISSUED',
+      transferable: !isCancelled(s) && !b.from && now() < entryOpensAt - HOUR,
       transferLocked: false,
       transferLockExpiresAt: null,
       transferDeadline: iso(entryOpensAt - HOUR),
@@ -94,8 +96,8 @@ function createBookings({ model, now, seller, purchased, signedIn }) {
       enteredAt: b.enteredAt ? iso(b.enteredAt) : null,
     };
   }
-  /** 쓸 수 있거나 지난 티켓(취소한 예매는 주문 내역에만 남는다). 공연이 가까운 차례 */
-  const tickets = () => [received, ...bookings().filter((b) => !b.cancelledAt)].flatMap((b) => b.seats.map((s) => ({ b, s })));
+  /** 쓸 수 있거나 지난 티켓(취소한 티켓은 주문 내역에만 남는다). 공연이 가까운 차례 */
+  const tickets = () => [received, ...bookings()].flatMap((b) => b.seats.filter((s) => !isCancelled(s)).map((s) => ({ b, s })));
 
   const tiersOf = (b) => [...new Set(b.seats.map((s) => s.tierName))].map((tierName) => ({ tierName, quantity: b.seats.filter((s) => s.tierName === tierName).length }));
   /** 계약 OrderSummary */
@@ -107,14 +109,14 @@ function createBookings({ model, now, seller, purchased, signedIn }) {
     eventStartsAt: iso(b.round.startsAt),
     tiers: tiersOf(b),
     amount: amountOf(b),
-    status: b.cancelledAt ? 'REFUNDED' : 'CONFIRMED',
+    status: statusOf(b),
     issueDelayed: false,
     failureReason: null,
     refundPending: false,
     virtualAccount: null,
     createdAt: iso(b.at),
   });
-  const cancellationsOf = (b) => (b.cancelledAt ? b.seats.map((s) => ({ cancellationId: uuidOf(`cancellation:${s.ticketId}`), ticketId: s.ticketId, requestedAt: iso(b.cancelledAt), deductionAmount: 0, refundAmount: s.unitPrice, refundDueAt: iso(b.cancelledAt + REFUND_DAYS * DAY), status: 'REFUNDED', refundAccountRequired: false })) : []);
+  const cancellationsOf = (b) => b.seats.filter(isCancelled).map((s) => ({ cancellationId: uuidOf(`cancellation:${s.ticketId}`), ticketId: s.ticketId, requestedAt: iso(cancelled.get(s.ticketId)), deductionAmount: 0, refundAmount: s.unitPrice, refundDueAt: iso(cancelled.get(s.ticketId) + REFUND_DAYS * DAY), status: 'REFUNDED', refundAccountRequired: false }));
   /** 계약 OrderDetail */
   const orderDetail = (b) => ({
     ...orderSummary(b),
@@ -136,10 +138,22 @@ function createBookings({ model, now, seller, purchased, signedIn }) {
     if (b.from) reject('forbidden');
     if (b.round.startsAt <= now()) reject('cancel-deadline-passed');
     const { refundAmount } = quoteOf(b, s);
-    // 시연에서는 한 주문의 표를 함께 취소한다
-    b.cancelledAt = now();
-    cancelled.set(b.orderId, b.cancelledAt);
+    cancelled.set(s.ticketId, now());
     return { cancellationId: uuidOf(`cancellation:${s.ticketId}`), status: 'REFUNDED', refundAmount, refundAccountRequired: false };
+  }
+
+  /** 표마다 결과를 준다. 한 장이 거절돼도 나머지는 이어 간다(ADR-0672) */
+  function cancelTickets({ tickets: asked }) {
+    if (!Array.isArray(asked) || asked.length === 0) return badRequest();
+    return {
+      results: asked.map(({ ticketId }) => {
+        try {
+          return { ticketId, cancellation: cancelTicket(ticketId) };
+        } catch (e) {
+          return { ticketId, problem: e.reason };
+        }
+      }),
+    };
   }
 
   return {
@@ -155,6 +169,7 @@ function createBookings({ model, now, seller, purchased, signedIn }) {
         return quoteOf(b, s);
       }))),
       http.post('/v1/tickets/:ticketId/cancellation', signedIn(respond(({ params }) => cancelTicket(params.ticketId), 202))),
+      http.post('/v1/ticket-cancellations', signedIn(respond(async ({ request }) => cancelTickets(await readJson(request)), 202))),
       http.get('/v1/tickets/:ticketId/addons', signedIn(respond(({ params }) => {
         ticketById(params.ticketId);
         return { items: [], nextCursor: null };

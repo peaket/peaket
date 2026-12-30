@@ -25,7 +25,7 @@ const Outcome = z.object({ ticketId: z.string(), cancellation: CancellationView.
 const Response = z.object({ results: z.array(Outcome) }).strict();
 
 function outcomeOf({ ticketId, result }: TicketOutcome): z.output<typeof Outcome> {
-  // 처리됐는지 모르거나 시작하지 않은 표는 잠시 뒤 다시 하게 한다. 이미 처리됐으면 다시 할 때 처음 결과로 이어진다
+  // 처리됐는지 모르거나 시작하지 않은 표는 잠시 뒤 다시 하게 한다. 이미 처리됐어도 두 번 환급하지 않는다
   if (result.status === 'NOT_ATTEMPTED' || result.status === 'FAILED') return { ticketId, problem: 'dependency-unavailable' };
   const cancellation = acceptedCancellationOf(result);
   return cancellation ? { ticketId, cancellation } : { ticketId, problem: problemOf(result.status).slug };

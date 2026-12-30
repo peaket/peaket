@@ -40,7 +40,7 @@ const ARRIVAL_COOKIE = '__Host-peaket_arr';
 const EDGE_TIMEOUT_MS = 1_000;
 const PURCHASE_ROUTE = /^\/v1\/(holds(\/|$)|orders(\/|$)|events\/[^/]+\/(holds|purchase-session|seatmap-snapshot)(\/|$))/;
 /** 표 취소 견적·취소(purchase-svc). 운영에서는 gw-fan-api 라우트라 ticket:buy를 게이트웨이가 아니라 서비스가 본다 */
-const TICKET_CANCELLATION_ROUTE = /^\/v1\/tickets\/[^/]+\/cancellation(?:-quote)?$/;
+const TICKET_CANCELLATION_ROUTE = /^\/v1\/(?:tickets\/[^/]+\/cancellation(?:-quote)?|ticket-cancellations)$/;
 /** 취소 상세·환급 계좌와 배상 목록·상세·계좌(purchase-svc, gw-fan-api의 PathPrefix 둘). 권한은 표 취소처럼 서비스가 본다 */
 const REFUND_ROUTE = /^\/v1\/(?:cancellations|compensations)(?:\/|$)/;
 /** 좌석 실시간 연결(realtime-gw, gw-fan-seats-stream의 경로 하나) */

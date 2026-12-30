@@ -131,7 +131,7 @@ test('[ASVS v5.0.0-3.2.2] transfer-refund:v5.0.0-3.2.2 SCR038_견적·결과·�
   assert.doesNotMatch(live, /\.innerHTML\b/);
   assert.doesNotMatch(live, /\b(?:e|err|problem)\.(?:title|detail)\b/);
   // 사용자가 쓴 계좌는 화면 상태·요청 본문에만 있고 저장소로 넘기지 않는다
-  assert.match(live, /writePending\(tabStore, \{ ticketId, key: keyRef\.current \}\)/);
+  assert.match(live, /writePending\(tabStore, \{ ticketId, key: keyRef\.current, selected: /);
   assert.doesNotMatch(live, /sessionStorage\.setItem\([^)]*(?:account|refund)/i);
   // 결과 카드의 SCR-060 안내는 계좌가 필요한 202에만 붙는다
   const notice = resultCard.indexOf('환불받을 계좌를 입력하면 환급을 이어서 처리합니다');

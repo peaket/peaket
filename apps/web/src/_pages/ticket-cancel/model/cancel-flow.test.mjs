@@ -113,6 +113,11 @@ test('SCR038_재인증_왕복_표시에는_계좌가_없다', () => {
   store.set(PENDING_KEY, JSON.stringify({ ticketId: 't1', key: 'k1', accountNumber: '110-123' }));
   assert.deepEqual(takePending(session), { ticketId: 't1', key: 'k1' });
   assert.equal(store.size, 0);
+  // 떠나기 전에 고른 표는 돌아온 뒤에도 골라져 있다(ADR-0672). 글이 아닌 값은 버린다
+  writePending(session, { ticketId: 't1', key: 'k1', selected: ['t1', 't2'] });
+  assert.deepEqual(takePending(session), { ticketId: 't1', key: 'k1', selected: ['t1', 't2'] });
+  store.set(PENDING_KEY, JSON.stringify({ ticketId: 't1', key: 'k1', selected: [1, null] }));
+  assert.deepEqual(takePending(session), { ticketId: 't1', key: 'k1' });
   store.set(PENDING_KEY, JSON.stringify({ ticketId: '', key: 'k1' }));
   assert.equal(takePending(session), null);
 

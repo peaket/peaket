@@ -12,7 +12,7 @@ import { CreateEventReviewResponse, CreateReviewImageResponse, GetEventReviewEli
 import { CreateEventHoldResponse } from '@peaket/contracts/openapi/seats';
 import { CreateShopOrderPaymentResponse, CreateShopOrderResponse, GetShopOrderPaymentStatusResponse, GetShopOrderResponse, GetShopProductResponse, ListShopOrdersResponse, ListShopProductsResponse } from '@peaket/contracts/openapi/shop';
 import { CreateInquiryResponse, GetInquiryResponse, ListInquiriesResponse } from '@peaket/contracts/openapi/support';
-import { GetTicketCancellationQuoteResponse, GetTicketResponse, ListTicketsResponse } from '@peaket/contracts/openapi/tickets';
+import { CreateTicketCancellationsResponse, GetTicketCancellationQuoteResponse, GetTicketResponse, ListTicketsResponse } from '@peaket/contracts/openapi/tickets';
 import { startMockApi } from '../mock-api.mjs';
 import { BANNER_KEYS, GOODS_LIST, PRODUCTION_LIST } from './demo-catalog.mjs';
 
@@ -430,7 +430,7 @@ demoTest('DEMO-API ⑭ 로그인 뒤 화면: 찜·알림 신청·티켓·주문�
 
   const tickets = await get('/v1/tickets?limit=100');
   conforms(ListTicketsResponse, tickets);
-  assert.deepEqual(tickets.items.map((t) => t.eventTitle).sort(), ['레드존 전국 투어 - 서울', '서울 시티 발레단 백조의 호수', '회전하는 밤: 놀이공원 콘서트']);
+  assert.deepEqual(tickets.items.map((t) => t.eventTitle).sort(), ['레드존 전국 투어 - 서울', '레드존 전국 투어 - 서울', '서울 시티 발레단 백조의 호수', '회전하는 밤: 놀이공원 콘서트']);
   const own = tickets.items.find((t) => t.eventTitle.startsWith('레드존'));
   conforms(GetTicketResponse, await get(`/v1/tickets/${own.ticketId}`));
   const quote = await get(`/v1/tickets/${own.ticketId}/cancellation-quote`);
@@ -536,8 +536,13 @@ demoTest('DEMO-API ⑯ 예매: 공연 상세 → 대기열 → 좌석 → 주문
   assert.deepEqual([latest.orderId, latest.amount, latest.tiers], [order.orderId, order.amount, [{ tierName: 'R석', quantity: 1 }, { tierName: 'A석', quantity: 1 }]]);
   conforms(GetOrderResponse, await get(`/v1/orders/${order.orderId}`));
 
-  // 취소하면 티켓에서 빠지고 주문은 환불 완료로 남는다
+  // 한 장을 취소하면 그 표만 빠지고 주문은 일부 환불로, 모두 취소하면 환불 완료로 남는다. 이미 취소한 표는 그 표만 거절된다(ADR-0672)
   assert.equal((await call('POST', `/v1/tickets/${mine[0].ticketId}/cancellation`, {})).status, 202);
+  assert.deepEqual((await get('/v1/tickets')).items.filter((t) => t.eventId === eventId).map((t) => t.seatLabel), ['D구역 3열 1번']);
+  assert.equal((await get(`/v1/orders/${order.orderId}`)).status, 'PARTIALLY_REFUNDED');
+  const both = await call('POST', '/v1/ticket-cancellations', { tickets: mine.map(({ ticketId }) => ({ ticketId })) });
+  conforms(CreateTicketCancellationsResponse, both.body);
+  assert.deepEqual(both.body.results.map((r) => r.cancellation?.status ?? r.problem), ['not-found', 'REFUNDED']);
   assert.deepEqual((await get('/v1/tickets')).items.filter((t) => t.eventId === eventId), []);
   assert.equal((await get(`/v1/orders/${order.orderId}`)).status, 'REFUNDED');
 });

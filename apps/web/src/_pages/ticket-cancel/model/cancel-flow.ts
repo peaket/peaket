@@ -131,6 +131,8 @@ export function sendFailureOf(kind: CancelErrorKind, token: string | null): Send
 export interface PendingCancel {
   ticketId: string;
   key: string;
+  /** 떠나기 전에 고른 표. 없으면 주소의 표 한 장이다 */
+  selected?: readonly string[];
 }
 
 export const PENDING_KEY = 'peaket.ticket-cancel.pending';
@@ -145,7 +147,7 @@ export interface StorageLike {
 /** 재인증으로 떠나기 전에 남긴다. 같은 티켓의 표시가 있으면 덮어쓴다(한 번에 한 취소다) */
 export function writePending(session: StorageLike, p: PendingCancel): void {
   try {
-    session.setItem(PENDING_KEY, JSON.stringify({ ticketId: p.ticketId, key: p.key }));
+    session.setItem(PENDING_KEY, JSON.stringify({ ticketId: p.ticketId, key: p.key, ...(p.selected ? { selected: p.selected } : {}) }));
   } catch {
     // 저장소를 못 쓰면 돌아온 뒤 이어 가지 못하고 다시 인증해야 한다(계좌·토큰은 원래 저장하지 않는다)
   }
@@ -162,8 +164,10 @@ export function takePending(session: StorageLike): PendingCancel | null {
   }
   if (!raw) return null;
   try {
-    const v = JSON.parse(raw) as { ticketId?: unknown; key?: unknown };
-    return typeof v.ticketId === 'string' && v.ticketId && typeof v.key === 'string' && v.key ? { ticketId: v.ticketId, key: v.key } : null;
+    const v = JSON.parse(raw) as { ticketId?: unknown; key?: unknown; selected?: unknown };
+    if (typeof v.ticketId !== 'string' || !v.ticketId || typeof v.key !== 'string' || !v.key) return null;
+    const selected = Array.isArray(v.selected) ? v.selected.filter((id): id is string => typeof id === 'string') : [];
+    return { ticketId: v.ticketId, key: v.key, ...(selected.length > 0 ? { selected } : {}) };
   } catch {
     return null;
   }

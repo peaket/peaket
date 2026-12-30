@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createElement, useState } from 'react';
 import { test } from 'node:test';
-import { FAN_API, fanServer, held, ok, open } from '../../../shared/lib/test-render.mjs';
+import { FAN_API, fanServer, held, ok, open, status } from '../../../shared/lib/test-render.mjs';
 
 process.env.NEXT_PUBLIC_API_ORIGIN = FAN_API;
 globalThis.HTMLElement ??= class HTMLElement {};
@@ -50,4 +50,24 @@ test('FE-T50 웹 ㉞ 다른 탭에서 계정이 바뀌면 앞 사람의 표와 �
   await s.until(() => reads(s) === 2, '새로 묻기');
   assert.ok(!/바다의 노래|138,600/.test(s.text()));
   next.release();
+});
+
+test('FR-047 같은 예매의 표를 함께 보이고, 고른 표의 환급액을 더한다. 취소할 수 없는 표는 까닭을 보이고 고르지 못한다', async (t) => {
+  const { getGetTicketCancellationQuoteUrl } = await import('@peaket/api-client/endpoints/tickets');
+  const [SECOND, OFFERED, OTHER] = ['a2', 'a3', 'a4'].map((n) => TICKET.slice(0, -2) + n);
+  const booked = (ticketId, seatLabel, bookingNumber = '2026101400123') => ({ ticketId, seatLabel, bookingNumber, eventTitle: '바다의 노래', status: 'ACTIVE' });
+  const s = await openCancel(t, {
+    [`GET /v1/tickets/${TICKET}`]: ok(booked(TICKET, 'R구역 12열 7번')),
+    'GET /v1/tickets': ok({ items: [booked(TICKET, 'R구역 12열 7번'), booked(SECOND, 'R구역 12열 8번'), booked(OFFERED, 'R구역 12열 9번'), booked(OTHER, 'S구역 1열 1번', '2026101400999')], nextCursor: null }),
+    [`GET ${getGetTicketCancellationQuoteUrl(SECOND)}`]: ok(quote()),
+    [`GET ${getGetTicketCancellationQuoteUrl(OFFERED)}`]: status(409, 'transfer-pending'),
+  });
+  await s.until(() => s.text().includes('R구역 12열 9번'), '같은 예매의 표');
+  assert.ok(!s.text().includes('S구역 1열 1번'), '다른 예매의 표');
+  assert.match(s.text(), /양도 요청을 철회한 뒤 취소할 수 있습니다/);
+  assert.ok(!s.text().includes('277,200'));
+  const boxes = s.all((n) => n.id?.startsWith('tc-') && n.tag === 'input');
+  assert.deepEqual(boxes.map(({ props }) => [props.checked === true, props.disabled === true]), [[true, false], [false, false], [false, true]]);
+  await s.change(boxes[1], true);
+  await s.until(() => s.text().includes('277,200'), '두 장의 환급액');
 });

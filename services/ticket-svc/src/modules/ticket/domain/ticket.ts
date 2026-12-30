@@ -496,6 +496,13 @@ export interface WalletListItem {
   readonly pendingTransfer: { readonly offerId: string; readonly expiresAt: string } | null;
 }
 
+/** 목록과 상세가 함께 싣는 좌석 이름과 예매번호. 예매번호는 결제자가 보유한 표에만 있고 받은 표는 null이다(POL-017) */
+export function ticketLabelsOf(t: { readonly seatLabel?: string; readonly bookingNo?: string }, heldByPayer: boolean): { readonly seatLabel?: string; readonly bookingNumber?: string | null } {
+  const seat = t.seatLabel === undefined ? {} : { seatLabel: t.seatLabel };
+  if (!heldByPayer) return { ...seat, bookingNumber: null };
+  return { ...seat, ...(t.bookingNo === undefined ? {} : { bookingNumber: t.bookingNo }) };
+}
+
 export function walletListItemOf(t: WalletTicket, receivedFromNickname?: string | null): WalletListItem {
   const startsAt = t.eventStartsAtMs === undefined ? undefined : new Date(t.eventStartsAtMs).toISOString();
   return {
@@ -503,8 +510,7 @@ export function walletListItemOf(t: WalletTicket, receivedFromNickname?: string 
     eventId: t.eventId,
     status: t.status,
     transferLocked: t.transferLocked,
-    ...(t.seatLabel === undefined ? {} : { seatLabel: t.seatLabel }),
-    ...(t.heldByPayer ? (t.bookingNo === undefined ? {} : { bookingNumber: t.bookingNo }) : { bookingNumber: null }),
+    ...ticketLabelsOf(t, t.heldByPayer),
     ...(t.gateZone.trim() === '' ? {} : { gateZone: t.gateZone }),
     ...(startsAt === undefined ? {} : { eventStartsAt: startsAt, cancelDeadline: startsAt }),
     ...(t.heldByPayer ? { receivedFromNickname: null } : receivedFromNickname === undefined ? {} : { receivedFromNickname }),

@@ -29,7 +29,7 @@ test('SCR038_실제_경로는_생성_호출과_X-Reauth-Token을_쓴다', () => 
     assert.match(query, new RegExp(`readFan\\(\\(\\) => ${name}\\(ticketId\\b`), `${name} 호출이 없다`);
   }
   assert.match(live, /useQuery\(cancelQuery\(ticketId\)\)/);
-  assert.match(live, /sender\.send\(OPERATIONS\.createTicketCancellation/);
+  assert.match(live, /sender\.send\(OPERATIONS\.createTicketCancellations,/);
   assert.match(live, /headers: \{ 'X-Reauth-Token': reauthToken \}/);
   assert.match(live, /idempotencyKey: attempt\.key/);
   assert.match(live, /withFanRefresh\(/);
@@ -38,14 +38,13 @@ test('SCR038_실제_경로는_생성_호출과_X-Reauth-Token을_쓴다', () => 
   assert.equal(count(live, /import\('@peaket\/api-client'\)/g), 2, 'api-client 늦은 import');
   assert.equal(count(live, /import\('@\/shared\/api'\)/g), 2, 'shared/api 늦은 import');
   // 티켓·견적을 먼저 읽고, 견적의 참·거짓으로 재인증 purpose를 정한다
-  assert.ok(query.indexOf('=> getTicket(') < query.indexOf('=> getTicketCancellationQuote('), '티켓을 먼저 읽는다');
-  assert.match(live, /const needAccount = accountDemanded \|\| quote\?\.refundAccountRequired === true/);
-  assert.match(live, /needAccount \? 'ticket-cancel-refund-account' : reauthPurposeOf\(quote\)/);
+  assert.match(live, /const needAccount = accountDemanded \|\| total\.accountRequired/);
+  assert.match(live, /reauthPurposeOf\(\{ refundAccountRequired: needAccount \}\)/);
 });
 
 test('[ASVS v5.0.0-3.5.3] transfer-refund:v5.0.0-3.5.3 SCR038_취소는_POST로만_보낸다', () => {
   assert.equal(methodOf(tickets, 'getTicketCancellationQuote'), 'GET');
-  assert.equal(methodOf(tickets, 'createTicketCancellation'), 'POST');
+  assert.equal(methodOf(tickets, 'createTicketCancellations'), 'POST');
   // 화면이 직접 fetch를 만들지 않는다(재인증 왕복만 같은 출처 앱 서버의 양식·토큰 경로다)
   assert.doesNotMatch(live, /\bfetch\s*\(/);
   assert.match(reauthReturn, /form\.method = 'post'/);
@@ -53,7 +52,7 @@ test('[ASVS v5.0.0-3.5.3] transfer-refund:v5.0.0-3.5.3 SCR038_취소는_POST로�
   assert.match(live, /submitReauthForm\(provider, `\/my\/tickets\/\$\{encodeURIComponent\(ticketId\)\}\/cancel`, purpose\)/);
   assert.match(live, /pickupReauthToken\(\)/);
   // GET(티켓·견적)으로 상태를 바꾸는 호출을 하지 않는다
-  assert.equal(count(live, /OPERATIONS\.createTicketCancellation/g), 1);
+  assert.equal(count(live, /OPERATIONS\.createTicketCancellations/g), 1);
   assert.equal(methodOf(tickets, 'getTicket'), 'GET');
 });
 
@@ -74,7 +73,7 @@ test('SCR038_계좌_칸은_재인증_뒤에_견적이_필요할_때만_보이고
   // 계좌는 요청 본문에만 실리고, 저장 표시·주소·로그로 내보내지 않는다
   assert.match(live, /refundAccountShape\(body\.refundAccount\)/);
   assert.match(live, /body\.refundAccount = shape\.value/);
-  assert.match(live, /writePending\(tabStore, \{ ticketId, key: keyRef\.current \}\)/);
+  assert.match(live, /writePending\(tabStore, \{ ticketId, key: keyRef\.current, selected: chosen\.map\(\(t\) => t\.ticketId\) \}\)/);
   assert.doesNotMatch(live, /sessionStorage\.setItem\([^)]*(?:account|refund)/i);
   assert.doesNotMatch(live, /\bconsole\.(?:log|info|warn|error)\s*\(/);
   assert.doesNotMatch(live, /location\.(?:search|hash)[^\n]*account/i);
@@ -102,7 +101,7 @@ test('SCR038_재인증_뒤에만_POST하고_503은_새_재인증을_받는다', 
   assert.match(live, /mapped\.kind === 'account-invalid'/);
   // 재인증으로 떠나기 전 멱등 키를 만들고 표시를 남긴다
   assert.match(live, /keyRef\.current \?\?= crypto\.randomUUID\(\)/);
-  assert.match(live, /writePending\(tabStore, \{ ticketId, key: keyRef\.current \}\)/);
+  assert.match(live, /writePending\(tabStore, \{ ticketId, key: keyRef\.current, selected: chosen\.map\(\(t\) => t\.ticketId\) \}\)/);
 });
 
 /**
@@ -152,20 +151,14 @@ test('SCR038_202_세_상태와_409_안내를_화면이_쓴다', () => {
   for (const text of ['환급 완료', '환급 보류', '환급 대기', '환급 지연']) {
     assert.ok(resultCard.includes(text), `결과 카드에 '${text}'가 없다`);
   }
-  assert.match(resultCard, /result\.kind === 'refunded'/);
-  assert.match(resultCard, /result\.kind === 'deferred'/);
-  assert.match(resultCard, /result\.kind === 'pending-account'/);
-  assert.match(resultCard, /result\.kind === 'pending'/);
   // SCR-060 안내는 pending-account에만
   const notice = resultCard.indexOf('환불받을 계좌를 입력하면 환급을 이어서 처리합니다');
   assert.ok(resultCard.lastIndexOf("result.kind === 'pending-account'", notice) > 0);
-  // 409 안내 링크: 양도 요청 중은 양도 화면, 나머지는 예매 내역
-  assert.match(live, /error\.kind === 'transfer' \?/);
-  assert.match(live, /href=\{`\/my\/tickets\/\$\{encodeURIComponent\(ticketId\)\}\/transfer`\}/);
-  assert.match(live, /error\.kind === 'event-cancelled' \|\| error\.kind === 'conflict' \|\| error\.kind === 'entry-started' \|\| error\.kind === 'not-payer'/);
-  assert.match(live, /href="\/my\/tickets"/);
+  // 표마다의 거절: 양도 요청 중인 표는 그 표의 양도 화면으로 간다
+  assert.match(resultCard, /error\?\.kind === 'transfer' \?/);
+  assert.match(resultCard, /href=\{`\/my\/tickets\/\$\{encodeURIComponent\(ticketId\)\}\/transfer`\}/);
   // 공제율은 서버 비율(0.2)을 퍼센트(20%)로 보인다
-  assert.match(live, /Math\.round\(quote\.deductionRate \* 100\)/);
+  assert.match(live, /Math\.round\(only\.quote\.deductionRate \* 100\)/);
   // 환급 수단은 '원결제 수단'으로만 쓰고 카드 끝 4자리는 그리지 않는다
   assert.match(resultCard, /'원결제 수단'/);
   assert.doesNotMatch(resultCard, /끝 ?\d{4}|카드\(끝/);
