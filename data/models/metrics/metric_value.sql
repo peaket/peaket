@@ -28,6 +28,19 @@ f5 as (
            sum(latency_le_500) as le500, sum(latency_le_1000) as le1000, sum(latency_le_2000) as le2000, sum(latency_le_5000) as le5000
     from {{ ref('fct_payment_attempt') }} where {{ this_run() }} group by event_id, pg, result, failure_category
 ),
+-- 자동 배정 결과(F4): 잡은 것과 직접 고르기로 넘긴 것
+auto as (
+    select event_id, auto_result, sum(attempts) as att from {{ ref('fct_hold_attempt') }} where {{ this_run() }} and assignment = 'AUTO' and auto_result != '' group by event_id, auto_result
+),
+-- 회차 합계 수(F16)를 회차 한 줄로 편다
+f16 as (
+    select event_id,
+           {%- for line, col in [('ENTERED', 'people'), ('APPROVED', 'approved'), ('BOT_ORDER', 'bot_orders'), ('BOT_SAMPLED', 'sampled'), ('APPEAL_DECIDED', 'appeals'), ('APPEAL_UPHELD', 'upheld')] %}
+           sumIf(n, line = '{{ line }}') as {{ col }}, maxIf(source_ok, line = '{{ line }}') as {{ col }}_ok,
+           {%- endfor %}
+           sumIf(n, line = 'COMMAND') as commands
+    from {{ ref('fct_event_count') }} where {{ this_run() }} group by event_id
+),
 f7 as (
     select event_id, sum(people) as n,
            sumIf(people, ratio_bucket = '<0.5') as b1, sumIf(people, ratio_bucket = '0.5-1') as b2,
@@ -76,8 +89,8 @@ gap as (
     ) group by event_id
 ),
 metric_rows as (
-    -- 1·2 진입·입장 인원(F1). 1번의 '가명 중복 빼기'는 대기 기록(QueueEntryRecord)이 들어온 뒤 F1 진입 칸으로 센다
-    select event_id, {{ mrow('entries', 'e', sample='e') }} from f1
+    -- 1 진입 인원은 사람 수(F16, 여러 번 들어와도 한 번), 2 입장 인원(F1)
+    select event_id, {{ mrow('entries', 'if(people_ok = 1, people, NULL)', sample='people', ok='people_ok') }} from f16
     union all select event_id, {{ mrow('admissions', 'a', sample='a') }} from f1
     -- 3 입장 → 구매 전환율, 4 단계별 전환(F3)
     union all select event_id, {{ mrow('admission_to_purchase_rate', ratio('ap', 'adm'), 'ap', 'adm', 'adm') }} from f3
@@ -104,6 +117,11 @@ metric_rows as (
     union all select event_id, {{ mrow('hold_conflict_rate', ratio('sum(conflict)', 'sum(att)'), 'sum(conflict)', 'sum(att)', 'sum(att)') }} from f4 group by event_id
     union all select event_id, {{ mrow('hold_conflict_rate', ratio('sum(first_conflict)', 'sum(first_att)'), 'sum(first_conflict)', 'sum(first_att)', 'sum(first_att)', "'first'") }} from f4 group by event_id
     union all select event_id, {{ mrow('hold_conflict_rate', ratio('conflict', 'att'), 'conflict', 'att', 'att', "'PICK'") }} from f4 where assignment = 'PICK'
+    -- 9 자동 배정 결과 분포(F4). 차원이 빈 줄은 자리를 잡아 준 비율(직접 고르기로 넘기지 않은 몫)이고, 자동 배정을 쓰지 않은 회차는 값이 없다
+    union all select ev.event_id, {{ mrow('auto_assignment_share', ratio('t.assigned', 't.total'), 't.assigned', 't.total', 't.total') }}
+        from ev left join (select event_id, sum(att) as total, sumIf(att, auto_result != 'MANUAL_REQUIRED') as assigned from auto group by event_id) as t on t.event_id = ev.event_id
+    union all select a.event_id, {{ mrow('auto_assignment_share', ratio('a.att', 't.att'), 'a.att', 't.att', 't.att', 'a.auto_result') }}
+        from auto as a inner join (select event_id, sum(att) as att from auto group by event_id) as t on t.event_id = a.event_id
     -- 10 홀드 만료율(F2 좌석 단위: 만료 좌석 ÷ 홀드 성공 좌석)
     union all select event_id, {{ mrow('hold_expiry_rate', ratio('expired', 'held'), 'expired', 'held', 'held') }} from f2
     -- 11 결제 실패 사유 분포, 12 결제사별 승인율·응답 p99(F5)
@@ -117,6 +135,12 @@ metric_rows as (
     -- 응답 p99는 버킷 위 끝(ms). 5초 버킷을 넘으면 NULL(버킷 밖)
     union all select event_id, {{ mrow('pg_latency_p99_ms', "multiIf(sum(att) = 0, NULL, sum(le500) >= 0.99 * sum(att), 500, sum(le1000) >= 0.99 * sum(att), 1000, sum(le2000) >= 0.99 * sum(att), 2000, sum(le5000) >= 0.99 * sum(att), 5000, NULL)", sample='sum(att)', dim='pg') }}
         from f5 where pg != '' group by event_id, pg
+    -- 13 봇 점유율 하한(F16): 봇으로 판정된 주문 ÷ 승인된 주문. 표본 검토 결과가 하나도 없으면 놓친 봇을 모르므로 값을 비운다(analytics §4.2)
+    union all select event_id, {{ mrow('bot_order_share_low', 'if(sampled = 0, NULL, ' ~ ratio('bot_orders', 'approved') ~ ')', 'bot_orders', 'approved', 'approved', ok='bot_orders_ok = 1 and sampled > 0') }} from f16
+    -- 16 추가 검증 이의 인용률, 24 운영 명령 수(F16, 원천은 운영 기록 파일 ADR-0703)
+    union all select event_id, {{ mrow('appeal_upheld_rate', ratio('upheld', 'appeals'), 'upheld', 'appeals', 'appeals') }} from f16
+    union all select event_id, {{ mrow('ops_commands', 'commands', sample='commands') }} from f16
+    union all select event_id, {{ mrow('ops_commands', 'n', sample='n', dim='dim') }} from {{ ref('fct_event_count') }} where {{ this_run() }} and line = 'COMMAND'
     -- 14 봇 트래픽 비율: 차단 + 추가 검증 ÷ 진입 시도(진입 + 차단)(F1)
     union all select event_id, {{ mrow('bot_traffic_rate', ratio('bb + ch', 'e + bb'), 'bb + ch', 'e + bb', 'e + bb') }} from f1
     -- 18 예상 대기 오차 p90(F7): p90이 든 구간의 위 끝, 마지막 구간(2배 이상)은 아래 끝 2

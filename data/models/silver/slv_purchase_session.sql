@@ -1,5 +1,5 @@
 -- 구매 세션 누적 스냅샷(analytics §5.4 slv_purchase_session): 구매 세션 가명 1행. 시작·끝 사건, 홀드 시도, 주문·결제·발권 시각을 잇는다.
--- 대기 기록(QueueEntryRecord)은 queue-svc가 아직 내지 않아(F-04-20은 QueueAggregate 몫만) 대기 칸은 비어 있을 수 있다.
+-- 봇 범주는 입장 토큰(admission_ref)으로 대기 기록을, 대기 번호로 판정을 찾아 붙인다(analytics §8.2, F-04-25). 이어지지 않으면 'UNKNOWN'이다.
 {{ config(order_by='(event_id, purchase_session_ref)', partition_by='toYYYYMM(open_date)', ttl='toDateTime(source_loaded_at) + INTERVAL 90 DAY') }}
 with s as (
     select event_id, purchase_session_ref,
@@ -38,16 +38,24 @@ o as (
     where {{ event_filter('e.event_id') }}
     group by event_id, purchase_session_ref
 ),
+entry as (
+    select e.event_id as event_id, e.admission_ref as admission_ref, any(e.queue_entry_ref) as entry_ref, any(c.bot_class) as entry_class
+    from (select * from {{ ref('slv_queue_entry') }} where {{ event_filter() }} and admission_ref != '') as e
+    left join ({{ entry_class_rows() }}) as c on c.event_id = e.event_id and c.queue_entry_ref = e.queue_entry_ref
+    group by event_id, admission_ref
+),
 open_of as (
     select event_id, {{ kst_date('open_at') }} as open_day from {{ ref('stg_ref_event') }} where {{ event_filter() }}
 )
 select s.event_id as event_id, s.purchase_session_ref as purchase_session_ref, s.admission_ref, s.started_at, s.ended_at, s.end_reason,
        h.hold_attempts, h.first_hold_at, h.first_hold_result, h.assignment,
        o.order_created_at, o.payment_accepted_at, o.approved_at, o.confirmed_at, o.tickets,
+       en.entry_ref as queue_entry_ref, if(en.entry_class = '', 'UNKNOWN', en.entry_class) as bot_class,
        s.source_loaded_at,
        -- 파티션 키는 Nullable이면 안 된다(시작 사건이 없으면 끝 사건, 그것도 없으면 적재 날)
        if(op.event_id = '', {{ kst_date('coalesce(s.started_at, s.ended_at, s.source_loaded_at)') }}, op.open_day) as open_date
 from s
 left join h on h.event_id = s.event_id and h.purchase_session_ref = s.purchase_session_ref
 left join o on o.event_id = s.event_id and o.purchase_session_ref = s.purchase_session_ref
+left join entry as en on en.event_id = s.event_id and en.admission_ref = s.admission_ref
 left join open_of as op on op.event_id = s.event_id

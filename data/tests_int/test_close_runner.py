@@ -235,7 +235,7 @@ class CloseRunner(unittest.TestCase):
         code, lines = self.run_once(datetime(2026, 7, 6, 10, 5, tzinfo=KST))
         self.assertEqual((code, self.runs(lines)), (0, [(L, 'R3', 'STAGE', 'DONE')]))
         r3 = [l for l in lines if l.get('kind') == 'close-run'][0]
-        self.assertEqual((r3['qualityFailed'], r3['detail']), ([], '정산서와 0원 차이; 실시간 표와 골드가 같다'))
+        self.assertEqual((r3['qualityFailed'], r3['detail']), ([], '정산서와 0원 차이; 실시간 표와 골드가 같다; 구매 단계는 R2에서 견준 결과(같음)를 잇는다'))
         cur = self.current(L)
         self.assertEqual(self.q(f"SELECT sold_seats, sales_amount, close_stage FROM gold.fct_event_summary WHERE event_id = '{L}' AND run_id = '{cur}'"), [(3, 400_000, 'R3')])
         self.assertEqual(f2(cur), 2)

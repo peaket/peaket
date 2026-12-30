@@ -64,12 +64,13 @@ describe('dbt 부르기(ASVS 1.2.5)', () => {
 
 describe('R3 정산 대조(analytics §7 정확성(돈))', () => {
   it('A-T9 ① 결제사별 판매 대금과 환급 합이 정산서와 같으면 실패 없음', () => {
-    expect(reconcile(new Map([['TOSS', 300_000], ['PORTONE', 100_000]]), 50_000, [{ pg: 'TOSS', sales: 300_000, refund: 50_000 }, { pg: 'PORTONE', sales: 100_000, refund: 0 }])).toEqual({ failed: [], detail: '정산서와 0원 차이' });
+    expect(reconcile(new Map([['TOSS', 300_000], ['PORTONE', 100_000]]), 50_000, [{ pg: 'TOSS', sales: 300_000, refund: 50_000 }, { pg: 'PORTONE', sales: 100_000, refund: 0 }])).toEqual({ failed: [], detail: '정산서와 0원 차이', settlementWon: 0 });
   });
 
   it('A-T9 ② 1원 차이면 판매 금액 판정을 보류하고, 환급이 다르면 환불도, 정산서가 없으면 둘 다', () => {
     const r = reconcile(new Map([['TOSS', 300_001]]), 0, [{ pg: 'TOSS', sales: 300_000, refund: 0 }]);
     expect(r.failed).toEqual(['sales_amount']);
+    expect(r.settlementWon).toBe(1);
     expect(r.detail).toContain('300001');
     expect(reconcile(new Map([['TOSS', 1]]), 10, [{ pg: 'TOSS', sales: 1, refund: 0 }]).failed).toEqual(['refunds']);
     expect(reconcile(new Map(), 0, []).failed).toEqual(['sales_amount', 'refunds']);
@@ -174,7 +175,7 @@ describe('한 회차 처리(analytics §4.1·§4.2)', () => {
 
   it('A-T9 F-04-23 상점마다 따로 나온 정산서를 결제사로 더해 견준다(일반·에스크로·현장 단말기)', async () => {
     const stores = [{ pg: 'TOSS', sales: 300_000, refund: 0 }, { pg: 'TOSS', sales: 50_000, refund: 5_000 }, { pg: 'PORTONE', sales: 100_000, refund: 0 }];
-    expect(reconcile(new Map([['TOSS', 350_000], ['PORTONE', 100_000]]), 5_000, stores)).toEqual({ failed: [], detail: '정산서와 0원 차이' });
+    expect(reconcile(new Map([['TOSS', 350_000], ['PORTONE', 100_000]]), 5_000, stores)).toEqual({ failed: [], detail: '정산서와 0원 차이', settlementWon: 0 });
     // 매표소 매출이 골드에 빠지면 1원까지 드러난다
     expect(reconcile(new Map([['TOSS', 300_000], ['PORTONE', 100_000]]), 5_000, stores).failed).toEqual(['sales_amount']);
     // 마지막 판본은 상점마다 고른다. 결제사로만 묶으면 한 상점의 정산서가 통째로 빠진다
@@ -419,6 +420,8 @@ describe('실시간 대비 대조(analytics §4.4, A-T8)', () => {
     expect(miss.detail).toContain('99800');
     expect(miss.detail).toContain('100000');
     expect(compareRealtime(counts({ ...same, funnel_admitted: 99_950 }), counts(same)).failed).toEqual([]);
+    // 리포트에 싣는 차이는 기준을 넘지 않아도 그대로 넘긴다(ADR-0703)
+    expect(compareRealtime(counts({ ...same, funnel_admitted: 99_950, sold_seats: (same.sold_seats ?? 0) + 2 }), counts(same)).diffs).toEqual({ seats: 2, sales_won: 0, funnel_ratio: 50 / 99_950 });
     expect(compareRealtime(counts(same), counts(same))).toMatchObject({ failed: [] });
   });
 

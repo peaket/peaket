@@ -21,3 +21,6 @@ sources:
       - name: brz_ops_forecast
       # 부정 예매 사건 집계(analytics §3.2, ADR-0470). 마감 실행기가 수집 폴더 ops-fraud-summary/에서 싣는다
       - name: brz_ops_fraud_summary
+      # 운영 명령과 CS 건(analytics §3.2, ADR-0703). 마감 실행기가 수집 폴더 ops-command/·ops-case/에서 싣는다
+      - name: brz_ops_command
+      - name: brz_ops_case

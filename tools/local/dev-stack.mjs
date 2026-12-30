@@ -522,15 +522,12 @@ async function clearQueueTotals(clickhouse, { restored, notYetOpen }) {
 const INTAKE_DIR = join(DEV, 'analytics-intake');
 const REPORT_DIR = join(DEV, 'analytics-reports');
 
-/** 마감 실행기를 한 번 부르고 끝 코드를 돌려준다. dbt가 없으면 기준 자료만 싣는다(파트너 판매 현황의 좌석 수가 여기서 온다) */
-function runCloseRunner(password, dbt) {
-  const env = closeEnv({ root: ROOT, dbt, clickhousePort: P.clickhouse, password, intakeDir: INTAKE_DIR, outputDir: join(DEV, 'dbt') });
-  const args = dbt ? ['run-once'] : ['load-ref', '--dir', INTAKE_DIR];
-  if (!dbt) env.PEAKET_ANALYTICS_CLICKHOUSE_USER = 'an_intake';
-  const fd = openSync(join(LOGS, 'close-runner.log'), 'a');
-  const child = spawn(process.execPath, [join(ROOT, 'services/close-runner/dist/main.js'), ...args], { cwd: ROOT, env: { ...osEnv(), ...env }, stdio: ['ignore', fd, fd], windowsHide: true });
+/** 한 번 돌고 끝나는 일을 띄우고 끝 코드를 돌려준다 */
+function runOnce(name, args, env) {
+  const fd = openSync(join(LOGS, `${name}.log`), 'a');
+  const child = spawn(process.execPath, args, { cwd: ROOT, env: { ...osEnv(), ...env }, stdio: ['ignore', fd, fd], windowsHide: true });
   closeSync(fd);
-  const entry = { name: 'close-runner', pid: child.pid };
+  const entry = { name, pid: child.pid };
   children.push(entry);
   return new Promise((done) => {
     child.once('error', () => done(1));
@@ -541,11 +538,30 @@ function runCloseRunner(password, dbt) {
   });
 }
 
+/** 운영 명령과 이의를 수집 폴더에 쓴다(운영은 30분마다 도는 ops-record-export, ADR-0703). 실패해도 마감은 돈다 */
+const exportOpsRecords = () =>
+  runOnce('ops-record-export', [join(ROOT, 'services/ops-svc/dist/jobs/ops-record-export.js')], {
+    PEAKET_ENV: 'local',
+    PEAKET_DATABASE_URL: pgUrl(demoDbUsers.ops, 'ops', pgPassword),
+    PEAKET_ANALYTICS_INTAKE_DIR: INTAKE_DIR,
+  });
+
+/** 마감 실행기를 한 번 부르고 끝 코드를 돌려준다. dbt가 없으면 기준 자료만 싣는다(파트너 판매 현황의 좌석 수가 여기서 온다) */
+function runCloseRunner(password, dbt) {
+  const env = closeEnv({ root: ROOT, dbt, clickhousePort: P.clickhouse, password, intakeDir: INTAKE_DIR, outputDir: join(DEV, 'dbt') });
+  const args = dbt ? ['run-once'] : ['load-ref', '--dir', INTAKE_DIR];
+  if (!dbt) env.PEAKET_ANALYTICS_CLICKHOUSE_USER = 'an_intake';
+  return runOnce('close-runner', [join(ROOT, 'services/close-runner/dist/main.js'), ...args], env);
+}
+
 function startWarehouse(clickhouse, password) {
   const dbt = dbtBin(ROOT);
-  if (!dbt) console.warn(`[dev-stack] dbt가 없어 공연 리포트와 판매 요약을 만들지 않는다. 설치: ${DBT_INSTALL}`);
+  if (!dbt) console.warn(`[dev-stack] dbt가 없어 공연 리포트와 파트너 공연 결과를 만들지 않는다. 설치: ${DBT_INSTALL}`);
   keepClosing({
-    runClose: () => runCloseRunner(password, dbt),
+    runClose: async () => {
+      if (dbt) await exportOpsRecords();
+      return runCloseRunner(password, dbt);
+    },
     afterFirstSuccess: async () => {
       if (dbt) await grantReaders({ root: ROOT, exec: clickhouse });
     },

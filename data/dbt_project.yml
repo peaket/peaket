@@ -34,6 +34,8 @@ vars:
   quality_failed: []
   # 다시 채울 수 없는 적재 빈 구간 {affects, count, ranges}(ADR-0576)
   coverage_failed: null
+  # 마감 실행기가 견준 차이 {seats, sales_won, funnel_ratio, settlement_won}. 견주지 못한 칸은 뺀다(analytics §4.4, ADR-0703)
+  reconciliation: {}
   # 판 잇기(마감 실행기 F-04-6, macros/close.sql): R2 판 ID(온세일 동결), 앞 현재 판 ID와 그보다 앞선 날을 옮길 기준 날짜
   onsale_run: null
   carry_run: null

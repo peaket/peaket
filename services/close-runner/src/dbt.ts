@@ -10,6 +10,14 @@ const CODE = /^[a-z0-9_]{1,64}$/;
 const RANGES = /^[a-z0-9_.\-/~, …]{1,400}$/;
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
+/** 마감이 견준 차이(analytics §4.4, ADR-0703). 견주지 못한 칸은 뺀다. 0은 차이가 없다는 뜻이다 */
+export interface CloseDiffs {
+  seats?: number;
+  sales_won?: number;
+  funnel_ratio?: number;
+  settlement_won?: number;
+}
+
 export interface DbtVars {
   event_id: string;
   run_id: string;
@@ -17,6 +25,8 @@ export interface DbtVars {
   quality_failed?: readonly string[];
   /** 다시 채울 수 없는 빈 구간(ADR-0576). 데이터 품질의 coverage 검사가 FAIL로 적는다 */
   coverage_failed?: CoverageFailure | null;
+  /** 실시간 표·정산서와의 차이. 리포트의 데이터 품질 절이 읽는다 */
+  reconciliation?: CloseDiffs;
   /** R2 판(온세일 사실을 옮길 판) */
   onsale_run?: string | null;
   /** 앞 현재 판과 그 판에서 옮길 날의 기준(그보다 앞선 날) */
@@ -33,6 +43,12 @@ function checkCoverage(c: CoverageFailure): void {
   if (!RANGES.test(c.ranges)) throw new Error('coverage_failed.ranges에는 토픽·파티션·위치만 넣는다');
 }
 
+/** 차이는 유한한 수만 넣는다(정수 칸은 정수) */
+function checkDiffs(d: CloseDiffs): void {
+  for (const v of [d.seats, d.sales_won, d.settlement_won]) if (v !== undefined && !Number.isSafeInteger(v)) throw new Error('reconciliation의 좌석·금액은 정수다');
+  if (d.funnel_ratio !== undefined && !Number.isFinite(d.funnel_ratio)) throw new Error('reconciliation.funnel_ratio는 수다');
+}
+
 /** dbt에 넘기기 전에 값을 검사한다(셸 없이 고정 인자로 넘기므로 형식 검사가 곧 안전 경계다) */
 export function checkVars(v: DbtVars): DbtVars {
   for (const [name, id] of [['event_id', v.event_id], ['run_id', v.run_id], ['onsale_run', v.onsale_run], ['carry_run', v.carry_run]] as const) {
@@ -41,6 +57,7 @@ export function checkVars(v: DbtVars): DbtVars {
   if (!STAGES.includes(v.stage)) throw new Error('stage는 R0~R3이어야 한다');
   for (const c of v.quality_failed ?? []) if (!CODE.test(c)) throw new Error('quality_failed에는 지표 코드만 넣는다');
   if (v.coverage_failed) checkCoverage(v.coverage_failed);
+  if (v.reconciliation) checkDiffs(v.reconciliation);
   const carryRun = v.carry_run ?? null;
   const carryBefore = v.carry_before ?? null;
   if (carryBefore !== null && !DATE_KEY.test(carryBefore)) throw new Error('carry_before는 YYYY-MM-DD여야 한다');

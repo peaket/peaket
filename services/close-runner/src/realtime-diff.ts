@@ -4,6 +4,7 @@
 // R2 뒤의 판은 퍼널을 R2에서 얼려 옮긴 것이라(analytics §4.3) 계속 쌓이는 실시간 표와 견줄 수 없다. 그때는 R2가 견준 결과를 잇는다.
 // 읽기만 한다(an_rt_reader 권한 범위). 실시간 표를 못 읽거나 비어 있으면 '차이 없음'으로 통과시키지 않고 대상 지표 전부를 보류로 보낸다(fail-closed).
 import type { ClickHouse } from './clickhouse.js';
+import type { CloseDiffs } from './dbt.js';
 
 /** 퍼널 집계의 허용 오차: analytics §4.4·NFR-026의 0.1% [가정]. 정본 값이 바뀌면 여기만 고친다 */
 export const FUNNEL_TOLERANCE = 0.001;
@@ -13,6 +14,8 @@ export interface RealtimeComparison {
   failed: string[];
   /** 로그·품질 표에 남길 요약(숫자만, 개인정보 없음) */
   detail: string;
+  /** 리포트에 싣는 차이(analytics §8.2 10). 견주지 못한 칸은 없다 */
+  diffs: Pick<CloseDiffs, 'seats' | 'sales_won' | 'funnel_ratio'>;
 }
 
 /** 차이 0만 통과하는 칸(rt.v_cumulative의 지표 이름 = 지표 코드) */
@@ -39,9 +42,15 @@ export function compareRealtime(rt: ReadonlyMap<string, number>, gold: ReadonlyM
     failed.add(code);
     parts.push(`${key} 실시간 ${r} ≠ 골드 ${g}`);
   };
+  const ratioOf = (r: number, g: number) => Math.abs(r - g) / Math.max(r, 1);
   for (const key of EXACT) diff(key, key, (r, g) => r === g);
-  for (const [key, code] of FUNNEL) diff(key, code, (r, g) => Math.abs(r - g) / Math.max(r, 1) <= tolerance);
-  return { failed: [...failed], detail: parts.length ? parts.join('; ') : '실시간 표와 골드가 같다' };
+  for (const [key, code] of FUNNEL) diff(key, code, (r, g) => ratioOf(r, g) <= tolerance);
+  const signed = (key: string) => (rt.get(key) ?? 0) - (gold.get(key) ?? 0);
+  return {
+    failed: [...failed],
+    detail: parts.length ? parts.join('; ') : '실시간 표와 골드가 같다',
+    diffs: { seats: signed('sold_seats'), sales_won: signed('sales_amount'), funnel_ratio: Math.max(...[...FUNNEL.keys()].map((key) => ratioOf(rt.get(key) ?? 0, gold.get(key) ?? 0))) },
+  };
 }
 
 const FUNNEL_CODES: ReadonlySet<string> = new Set(FUNNEL.values());
@@ -52,7 +61,7 @@ async function frozenFunnelFailures(ch: ClickHouse, eventId: string, frozenRunId
   return log ? log.quality_failed.filter((code) => FUNNEL_CODES.has(code)) : [...FUNNEL_CODES];
 }
 
-const failClosed = (why: string): RealtimeComparison => ({ failed: [...ALL_CODES], detail: `실시간 대조 ${why}: 대상 지표 전부 판정 보류` });
+const failClosed = (why: string): RealtimeComparison => ({ failed: [...ALL_CODES], detail: `실시간 대조 ${why}: 대상 지표 전부 판정 보류`, diffs: {} });
 
 /** 실시간 표와 이번 판 골드(F11·F3)를 읽어 견준다. 읽기 실패·0줄은 대상 지표 전부 보류(fail-closed). frozenRunId는 이번 판이 온세일 사실을 옮겨 온 R2 판이다 */
 export async function realtimeRun(ch: ClickHouse, eventId: string, runId: string, frozenRunId: string | null = null): Promise<RealtimeComparison> {
@@ -73,7 +82,7 @@ export async function realtimeRun(ch: ClickHouse, eventId: string, runId: string
       for (const key of FUNNEL.keys()) gold.set(key, rt.get(key) ?? 0);
       const sales = compareRealtime(rt, gold);
       const funnelFailed = await frozenFunnelFailures(ch, eventId, frozenRunId);
-      return { failed: [...sales.failed, ...funnelFailed], detail: `${sales.detail}; 구매 단계는 R2에서 견준 결과(${funnelFailed.length === 0 ? '같음' : '보류'})를 잇는다` };
+      return { failed: [...sales.failed, ...funnelFailed], detail: `${sales.detail}; 구매 단계는 R2에서 견준 결과(${funnelFailed.length === 0 ? '같음' : '보류'})를 잇는다`, diffs: { seats: sales.diffs.seats, sales_won: sales.diffs.sales_won } };
     }
     const funnel = await ch.query<Record<string, string>>(
       'SELECT toString(sum(admitted)) AS admitted, toString(sum(first_hold)) AS first_hold, toString(sum(payment_accepted)) AS payment_accepted, toString(sum(approved)) AS approved, toString(sum(issued)) AS issued FROM gold.fct_funnel_cohort WHERE event_id = {e:String} AND run_id = {r:String}',

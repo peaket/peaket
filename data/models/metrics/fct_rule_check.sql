@@ -16,7 +16,7 @@ qa as (
 ),
 band as ({{ baseline_band("select m.event_id as event_id, m.metric as metric, m.dim as dim, e.size_grade as size_grade, e.open_date as open_date from " ~ ref('metric_value') ~ " as m inner join (select event_id, size_grade, open_date from " ~ ref('dim_event') ~ " where " ~ this_run() ~ ") as e on e.event_id = m.event_id where " ~ this_run('m')) }}),
 ctx as (
-    -- 규칙 적용 조건(rules.yml applies_when)이 읽는 회차 맥락. 원천이 없는 칸(이의 제기·수수료 구조·비교 하이브리드 회차)은 0
+    -- 규칙 적용 조건(rules.yml applies_when)이 읽는 회차 맥락. 원천이 없는 칸(수수료 구조·비교 하이브리드 회차)은 0
     select m.event_id as event_id,
            toUInt8(isNotNull(maxIf(m.value, m.metric = 'sold_out_minutes'))) as sold_out,
            ifNull(maxIf(m.denominator, m.metric = 'admission_to_purchase_rate'), 0) as admitted,
@@ -26,7 +26,7 @@ ctx as (
            ifNull(maxIf(m.value, m.metric = 'entries'), 0) as entries,
            ifNull(maxIf(m.denominator, m.metric = 'turn_no_confirm_rate'), 0) as turns,
            ifNull(maxIf(m.denominator, m.metric = 'hold_expiry_rate'), 0) as held,
-           0 as appeals, 0 as fee_defined, 0 as hybrid_peers
+           ifNull(maxIf(m.denominator, m.metric = 'appeal_upheld_rate'), 0) as appeals, 0 as fee_defined, 0 as hybrid_peers
     from mv as m group by event_id
 ),
 ctx2 as (

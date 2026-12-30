@@ -1,5 +1,5 @@
 // 회차 기준 자료 파일 싣기(docs/features/analytics.md §3.2 '싣는 방법·싣기 전 검사·형식 검사·기록과 경보', ASVS 5.2.1, F-04-6).
-// 수집 폴더의 ref-event/·ref-seat-map/·ops-forecast/·ops-fraud-summary/ 아래 JSONEachRow 파일(.json·.jsonl)을 브론즈 brz_ref_event·brz_ref_seat_map·brz_ops_forecast·brz_ops_fraud_summary에 싣는다.
+// 수집 폴더마다(INTAKE_TARGETS) JSONEachRow 파일(.json·.jsonl)을 짝이 되는 브론즈 표에 싣는다.
 // 열 구조 밖의 칸이나 맞지 않는 줄이 하나라도 있으면 그 파일 전체를 싣지 않고(input_format_skip_unknown_fields = 0), 실은 파일은
 // bronze.brz_intake_log(경로·ETag(SHA-256)·행 수·결과)에 남겨 다시 싣지 않는다. 수집 자리는 local의 폴더와 운영의 S3 수집 버킷(s3-intake.ts) 둘이다.
 import { createHash } from 'node:crypto';
@@ -11,7 +11,8 @@ import { ClickHouseError, type ClickHouse } from './clickhouse.js';
 export const REF_MAX_BYTES = 50 * 1024 * 1024;
 // ops-forecast/는 ops-svc 수요 예측 줄(T-30분 예측을 남길 때 그 회차 줄 전부, ADR-0416 결정 5). 상한은 같은 50MB다
 // ops-fraud-summary/는 ops-svc fraudSummaryJsonLines의 camelCase JSONEachRow 줄이다. snake_case 브론즈 칸으로 옮겨 싣는다(ADR-0470)
-export const INTAKE_TARGETS = { 'ref-event': 'bronze.brz_ref_event', 'ref-seat-map': 'bronze.brz_ref_seat_map', 'ops-forecast': 'bronze.brz_ops_forecast', 'ops-fraud-summary': 'bronze.brz_ops_fraud_summary' } as const;
+// ops-command/·ops-case/는 ops-svc 운영 명령과 CS 건이다(칸 이름이 브론즈와 같다, ADR-0703)
+export const INTAKE_TARGETS = { 'ref-event': 'bronze.brz_ref_event', 'ref-seat-map': 'bronze.brz_ref_seat_map', 'ops-forecast': 'bronze.brz_ops_forecast', 'ops-fraud-summary': 'bronze.brz_ops_fraud_summary', 'ops-command': 'bronze.brz_ops_command', 'ops-case': 'bronze.brz_ops_case' } as const;
 const EXT = /\.(json|jsonl)$/;
 /** S3 키에서 접두사 뒤의 이름. 하위 접두사(/)와 낯선 글자가 든 키는 싣지 않는다 */
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/;

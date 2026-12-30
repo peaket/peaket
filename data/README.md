@@ -9,9 +9,9 @@
 - dbt 프로젝트(F-04-4, wbs 4.3.5): `dbt_project.yml`, `models/`(staging·silver·gold), `macros/`, `seeds/`(고정 차원), `tests/`(A-T21 등), `tests_int/`(실제 ClickHouse 통합 시험)
 - 지표 사전·결정 규칙(F-04-5, analytics §6·§7): `models/metrics/metrics.yml`(지표 사전)·`rules.yml`(결정 규칙), 판마다 쌓는 `metric_value`·`quality_check`·`fct_rule_check`(F12)와 현재 판만 읽는 지표 뷰 `mtr_*`. 마감 실행기가 바깥 품질 검사 실패를 `--vars '{quality_failed: [<지표 코드>]}'`로 넘긴다
 - 마감 실행기(F-04-6, analytics §3.2·§4·§7): `services/close-runner`가 R0~R3 예정을 찾아 `--vars`로 회차·판·단계를 넘기고, 마감마다 실시간 표(`rt.v_cumulative`)와 골드를 대조하고(어긋난 퍼널 지표는 판정 보류, 못 읽으면 대상 전부 보류, A-T8) R3이면 정산서와 F15·F8도 대조한 뒤 현재 판을 바꾼다. `macros/close.sql`은 R2 판의 온세일 사실(`onsale_run`)과 앞 판의 오래된 날짜별 사실·차원(`carry_run`·`carry_before`)을 잇는다. 기준 자료 파일은 `ref-event/`·`ref-seat-map/`에서 실어 `bronze.brz_intake_log`에 남긴다
-- 공연 리포트·파트너 판매 요약(F-04-7, analytics §8): `models/metrics/mtr_event_report.sql`(현재 판의 지표 카드·결정 규칙 판정·품질)과 `models/metrics/partner_sales_gold.sql`(R3 현재 판의 판매량·매진 시각·등급별 판매·환불·판매 곡선, 작은 칸 합치기). ops-svc 리포트 생성기와 파트너 API가 읽는다
+- 공연 리포트·파트너 공연 결과(F-04-7·F-04-25·F-07-17~19, analytics §8): `models/metrics/mtr_event_report.sql`(현재 판의 지표 카드·결정 규칙 판정·품질과 단계·판매·결제·공정의 절)과 `models/metrics/partner_sales_gold.sql`(R1부터의 현재 판. 오픈 결과와 최종 결과를 `edition`이 가른다. 단계·판매 속도와 판매량·매진 시각·등급별 판매·환불·판매 곡선, 작은 칸 합치기). ops-svc 리포트 생성기와 파트너 API가 읽는다
 
-로컬 서버(`tools/local/dev-stack.mjs`)는 적재기와 마감 실행기를 함께 돌린다. dbt만 `cd data; uv sync --locked`로 한 번 설치해 두면, 기준 자료 쓰기 → 적재 → 마감 → 리포트가 1분마다 이어지고 관제 대시보드 [종료 후] 탭과 파트너 판매 요약에 나온다(ADR-0664).
+로컬 서버(`tools/local/dev-stack.mjs`)는 적재기와 마감 실행기를 함께 돌린다. dbt만 `cd data; uv sync --locked`로 한 번 설치해 두면, 기준 자료 쓰기 → 적재 → 마감 → 리포트가 1분마다 이어지고 관제 대시보드 [종료 후] 탭과 파트너 [공연 결과] 탭에 나온다(ADR-0664).
 
 ### 답을 아는 시험 회차
 
@@ -22,6 +22,8 @@ node tools/local/warehouse-fixtures.mjs load     # 싣고 마감하고 견준다
 node tools/local/warehouse-fixtures.mjs check    # 견주기만
 node tools/local/warehouse-fixtures.mjs remove   # 시험 회차만 지우기
 ```
+
+모델을 고치는 중에는 개발 서버의 마감이 같은 저장소의 뷰를 덮어쓴다. 따로 띄운 ClickHouse에 돌리려면 `PEAKET_FIXTURE_CLICKHOUSE=<컨테이너 이름>:<호스트 포트>`를 준다.
 
 ## dbt 실행
 

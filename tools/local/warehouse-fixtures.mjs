@@ -5,6 +5,7 @@
 // - 사건은 Kafka에 넣지 않고 운영 적재기(analytics-ingest·ops-rt)의 변환 함수를 거쳐 브론즈와 실시간 표에 바로 쓴다. 가명 처리와 칸 거르기가 운영과 같다
 // - 답(truth)은 사건이 아니라 판매 장부에서 따로 센다. 사건을 잘못 세는 모델은 답과 어긋난다
 // - 회차 ID가 정해져 있어 다른 회차의 자료는 읽지도 지우지도 않는다
+// - 개발 서버의 저장소 대신 따로 띄운 컨테이너에 돌리려면 PEAKET_FIXTURE_CLICKHOUSE=<컨테이너 이름>:<포트>를 준다. 모델을 고치는 중에는 개발 서버의 마감과 뷰를 서로 덮어쓰지 않게 이렇게 한다
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,8 +16,7 @@ import { clickhouseClient } from './dev-clickhouse.mjs';
 import { closeEnv, DBT_INSTALL, dbtBin, ingestEnv } from './dev-warehouse.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const CONTAINER = 'peaket-dev-clickhouse';
-const CLICKHOUSE_PORT = 58123;
+const [CONTAINER, CLICKHOUSE_PORT] = (process.env.PEAKET_FIXTURE_CLICKHOUSE ?? 'peaket-dev-clickhouse:58123').split(':');
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -124,6 +124,25 @@ export function buildRound(scenario, nowMs) {
     emit('trade.purchase-sessions', 'PurchaseSessionStarted', admittedAt, { purchaseSessionId: visitor.session, admissionJti: visitor.jti, startedAt: admittedAt, maxStayUntil: admittedAt + 10 * MIN });
     return visitor;
   };
+  /** 단계표의 답(A-T28). 사건을 만들 때 사람과 까닭을 바로 센다 */
+  const flow = { failedChallenge: 0, missedTurn: 0, conflicts: 0, overLimit: 0, failedPayments: 0, botOrders: 0 };
+  /** 입장하지 못하고 대기열에서 빠진 한 사람. 한 사람이 times번 들어올 수 있다 */
+  const dropOut = (at, removeReason, { times = 1, failsChallenge = false } = {}) => {
+    const n = (visitors += 1);
+    for (let i = 0; i < times; i += 1) {
+      const enteredAt = at + i * 1_000;
+      const entry = id('entry', `${n}-${i}`);
+      emit('telemetry.queue', 'QueueEntryRecord', enteredAt + 30_000, {
+        queueEntryId: entry, pid: id('person', n), number: n, entryMode: 'AFTER_OPEN', enteredAt, firstEtaSec: 30, turnAt: removeReason === 'NO_CONFIRM' ? enteredAt + 20_000 : null,
+        admittedAt: null, admissionJti: null, removedAt: enteredAt + 30_000, removeReason, verifyRoute: failsChallenge ? 'CHALLENGE_FAILED' : 'DIRECT',
+      });
+      const verdict = (category, when) => emit('telemetry.trust-verdicts', 'TrustVerdict', when, { queueEntryId: entry, refMissing: false, category, action: category === 'PASS' ? 'ALLOW' : 'CHALLENGE', source: 'REALTIME', shadow: false, occurredAt: when });
+      verdict(failsChallenge ? 'CHALLENGED' : 'PASS', enteredAt);
+      if (failsChallenge) verdict('CHALLENGE_FAILED', enteredAt + 20_000);
+    }
+  };
+  /** 산 사람을 나중에 봇으로 확인한다 */
+  const labelBot = (visitor, at, source) => emit('telemetry.trust-verdicts', 'TrustVerdict', at, { queueEntryId: visitor.entry, refMissing: false, category: 'LABELED_BOT', action: 'NONE', source, shadow: false, ...(source === 'SAMPLE_REVIEW' ? { reviewBatch: 'PASSED', appliedVerdict: 'ALLOW' } : {}), occurredAt: at });
   const leave = (visitor, at, reason) => emit('trade.purchase-sessions', 'PurchaseSessionEnded', at, { purchaseSessionId: visitor.session, admissionJti: visitor.jti, reason, endedAt: at });
   const hold = (visitor, at, seats, result, retryNo) =>
     emit('telemetry.purchase', 'HoldAttempt', at, {
@@ -137,6 +156,7 @@ export function buildRound(scenario, nowMs) {
     const visitor = enter(at);
     const lost = random() < 0.25;
     if (lost) hold(visitor, at - 6_000, seats, 'CONFLICT', 0);
+    if (lost) flow.conflicts += 1;
     hold(visitor, at, seats, 'HELD', lost ? 1 : 0);
     const holdId = id('hold', visitors);
     seatEvents('HELD', at, seats, holdFields(visitor, holdId, at));
@@ -151,11 +171,16 @@ export function buildRound(scenario, nowMs) {
     orderEvent('CONFIRMED', sale.soldAt, sale, { firstInStage: true });
     ticketEvents('ISSUED', sale.soldAt, sale);
     leave(visitor, sale.soldAt + 10_000, 'COMPLETED');
+    if (ledger.length < 2) {
+      labelBot(visitor, sale.soldAt + DAY, ledger.length === 0 ? 'SAMPLE_REVIEW' : 'POST_LABEL');
+      flow.botOrders += 1;
+    }
     ledger.push(sale);
     return sale;
   };
   /** 결제가 거절돼 좌석을 놓는다 */
   const failPayment = (at, seats) => {
+    flow.failedPayments += 1;
     const visitor = enter(at);
     hold(visitor, at, seats, 'HELD', 0);
     seatEvents('HELD', at, seats, holdFields(visitor, id('hold', visitors), at));
@@ -248,8 +273,17 @@ export function buildRound(scenario, nowMs) {
   }
   for (let i = 0; i < Math.ceil(capacity * 0.3); i += 1) {
     const at = openAt + MIN + Math.floor(random() * 15 * MIN);
-    leave(enter(at), at + 2 * MIN, 'LEFT');
+    const visitor = enter(at);
+    if (i === 0) {
+      hold(visitor, at + 5_000, [free.at(-1) ?? online[0].seats[0]], 'LIMIT', 0);
+      flow.overLimit += 1;
+    }
+    leave(visitor, at + 2 * MIN, 'LEFT');
   }
+  // 추가 검증에 떨어진 여섯, 차례를 놓친 셋, 아홉 번 들어왔다 나간 하나
+  for (; flow.failedChallenge < 6; flow.failedChallenge += 1) dropOut(openAt + 3 * MIN + flow.failedChallenge * 1_000, 'BLOCKED', { failsChallenge: true });
+  for (; flow.missedTurn < 3; flow.missedTurn += 1) dropOut(openAt + 5 * MIN, 'NO_CONFIRM');
+  dropOut(openAt + MIN, 'LEFT', { times: 9 });
   for (let i = 0; i < 12; i += 1) emit('telemetry.trust-verdicts', 'TrustVerdict', openAt + i * 1_000, { queueEntryId: id('bot', i), refMissing: false, category: 'BLOCKED', action: 'BLOCK', source: 'REALTIME', shadow: false, occurredAt: openAt + i * 1_000 });
   if (sold === capacity) saleState('SOLD_OUT', 'ON_SALE', Math.max(...online.map((x) => x.soldAt)) + 5_000, 2);
   saleState('ENDED', sold === capacity ? 'SOLD_OUT' : 'ON_SALE', saleEndAt, 3);
@@ -275,7 +309,7 @@ export function buildRound(scenario, nowMs) {
   for (let n = 0; n < s.walkups; n += 1) walkups.push(sellWalkup(n, startsAt - 150 * MIN + n * 8 * MIN, free.splice(0, 1 + (n % 3))));
   for (const sale of walkups.slice(0, s.walkupCancels)) cancelWalkup(sale, sale.soldAt + 4 * MIN);
 
-  const truth = truthOf(ledger);
+  const truth = { ...truthOf(ledger), flow: { ...flow, people: visitors } };
   // ---- 정산서: 결제사 상점마다 하나. 첫 판본이 틀린 정산서도 섞어 마지막 판본을 고르는지 본다
   const settledAt = startsAt + DAY;
   let statements = 0;
@@ -339,9 +373,12 @@ export async function goldOf(query, eventId) {
   const [funnel] = await query(`SELECT toInt64(sum(admitted)) AS admitted, toInt64(sum(first_hold)) AS first_hold, toInt64(sum(payment_accepted)) AS accepted, toInt64(sum(approved)) AS approved, toInt64(sum(issued)) AS issued FROM gold.fct_funnel_cohort WHERE ${current}`);
   const days = await query(`SELECT toString(day) AS day, toInt64(sum(sold_seats)) AS sold, toInt64(sum(sales_amount)) AS amount, toInt64(sum(returned_seats)) AS returned FROM gold.fct_sales_daily WHERE ${current} GROUP BY day`);
   const tiers = await query(`SELECT tier_id, any(tier_name) AS name FROM gold.dim_tier WHERE ${current} GROUP BY tier_id`);
+  const stages = await query(`SELECT line, toInt64(n) AS n FROM gold.fct_event_count WHERE ${current}`);
+  const [minutes] = await query(`SELECT toInt64(sum(entries)) AS entries, toInt64(sum(admissions)) AS admissions, toInt64(sum(approved)) AS approved FROM gold.mtr_minute_flow WHERE event_id = '${eventId}'`);
+  const [partner] = await query(`SELECT edition, quality_ok, stages, tier_pace FROM gold.partner_sales_gold WHERE event_id = '${eventId}'`);
   const quality = await query(`SELECT check_name, status, detail FROM gold.quality_check WHERE ${current} AND status != 'PASS'`);
   const [log] = await query(`SELECT argMax(quality_failed, started_at) AS failed, argMax(detail, started_at) AS detail FROM gold.close_run_log WHERE event_id = '${eventId}'`);
-  return { summary, refund, funnel, days, tiers, quality, log };
+  return { summary, refund, funnel, days, tiers, stages: Object.fromEntries(stages.map((s) => [s.line, Number(s.n)])), minutes, partner, quality, log };
 }
 
 /** 답과 다른 곳을 글로 적는다. 비어 있으면 모두 같다 */
@@ -369,6 +406,15 @@ export function differences({ truth, records, openAt, closeAtR2 }, gold) {
     stage('OrderEvent', 'APPROVED'),
     stage('OrderEvent', 'CONFIRMED'),
   ]);
+  // 거른 수와 분 흐름(A-T28), 파트너에게 보이는 단계(A-T12). 오픈 7일 안의 일이라 얼린 회차도 같다
+  const { flow } = truth;
+  const lines = ['ENTERED', 'CHALLENGE_FAILED', 'TURN_MISSED', 'SEAT_CONFLICT', 'LIMIT_REJECTED', 'PAYMENT_FAILED', 'BOT_ORDER', 'WANTED', 'SESSION_UNLINKED'];
+  if (!closeAtR2) {
+    same('거른 수', lines.map((l) => gold.stages[l]), [flow.people, flow.failedChallenge, flow.missedTurn, flow.conflicts, flow.overLimit, flow.failedPayments, flow.botOrders, flow.people - flow.failedChallenge, 0]);
+    const queue = counted.filter((r) => r.record === 'QueueEntryRecord');
+    same('분 흐름의 합', Object.values(gold.minutes).map(Number), [queue.length, queue.filter((r) => r.value.admittedAt).length, stage('OrderEvent', 'APPROVED')]);
+    same('파트너가 보는 판', [gold.partner?.edition, gold.partner?.quality_ok, Number(gold.partner?.stages?.[0]?.[2])], ['FINAL', 1, flow.people - flow.failedChallenge]);
+  }
   // 정산서·실시간 표와의 대조는 마감 실행기가 했다
   same('마감이 보류한 지표', gold.log.failed, []);
   same('품질 검사', gold.quality.filter((q) => q.check_name !== 'external'), []);
@@ -424,13 +470,15 @@ async function loadRecords(db, round, partition, records, offsets, stamp) {
 }
 
 async function closerOf(db) {
-  const [{ runTask }, { clickHouseHttp }, { spawnDbt }, { loadIntakeDir }] = await Promise.all([dist('services/close-runner/dist/runner.js'), dist('services/close-runner/dist/clickhouse.js'), dist('services/close-runner/dist/dbt.js'), dist('services/close-runner/dist/intake.js')]);
+  const [{ ensureRunLog, runTask }, { clickHouseHttp }, { spawnDbt }, { loadIntakeDir }] = await Promise.all([dist('services/close-runner/dist/runner.js'), dist('services/close-runner/dist/clickhouse.js'), dist('services/close-runner/dist/dbt.js'), dist('services/close-runner/dist/intake.js')]);
   const bin = dbtBin(ROOT);
   if (!bin) throw new Error(`dbt가 없다. 설치: ${DBT_INSTALL}`);
   const outputDir = join(ROOT, '.cache', 'warehouse-fixtures');
   mkdirSync(outputDir, { recursive: true });
   const env = { ...process.env, ...closeEnv({ root: ROOT, dbt: bin, clickhousePort: CLICKHOUSE_PORT, password: db.password, intakeDir: '', outputDir }) };
   const as = (user) => clickHouseHttp({ url: db.base, user, password: db.password });
+  // 새로 만든 저장소에는 마감 기록 표가 아직 없다
+  await ensureRunLog(as('an_transform'));
   return {
     loadReference: (dir) => loadIntakeDir(as('an_intake'), dir),
     close: (eventId, stage, carryRun, r2Run) =>

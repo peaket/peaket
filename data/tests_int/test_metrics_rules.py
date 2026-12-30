@@ -240,7 +240,7 @@ class MetricsRules(unittest.TestCase):
         numbered = {m['num'] for m in metrics if m['num'] > 0}
         self.assertEqual(numbered, set(range(1, 33)))
         none = {m['name'] for m in metrics if m.get('source') == 'none'}
-        self.assertEqual({r[0] for r in self.q(f"SELECT metric FROM gold.mtr_event_metric WHERE event_id = '{E1}' AND source_ok = 0")}, none | {'slo_good_rate', 'invariant_violations'})
+        self.assertEqual({r[0] for r in self.q(f"SELECT metric FROM gold.mtr_event_metric WHERE event_id = '{E1}' AND source_ok = 0")}, none | {'slo_good_rate', 'invariant_violations', 'bot_order_share_low'})  # 표본 검토가 없는 회차라 봇 점유율도 값이 없다
 
         mv = {(m, d): v for m, d, v in self.q(f"SELECT metric, dim, value FROM gold.mtr_event_metric WHERE event_id = '{E1}'")}
         self.assertEqual(mv[('wait_error_p90', '')], 1.5)

@@ -12,6 +12,7 @@ select
     JSONExtractString(payload, 'action') as action,
     JSONExtractString(payload, 'source') as verdict_source,
     JSONExtractBool(payload, 'shadow') as shadow,
-    JSONExtractString(payload, 'reviewBatch') as review_batch
+    JSONExtractString(payload, 'reviewBatch') as review_batch,
+    JSONExtractString(payload, 'pairedEventKey') as paired_event_key
 from {{ source('bronze', 'brz_trust_verdict') }}
 where {{ event_filter() }}

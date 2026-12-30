@@ -10,7 +10,7 @@
 import { reconcileRun } from './accuracy.js';
 import { type CoverageFailure, coverageFailure, coverageGaps, heldReason } from './coverage.js';
 import { ClickHouseError, type ClickHouse } from './clickhouse.js';
-import { type DbtExec, type DbtResult, type DbtVars, factsArgs, metricsArgs, swapArgs } from './dbt.js';
+import { type CloseDiffs, type DbtExec, type DbtResult, type DbtVars, factsArgs, metricsArgs, swapArgs } from './dbt.js';
 import { type EventRef, type EventState, kstDateKey, planTasks, type Stage, STAGES, type Task } from './schedule.js';
 import { realtimeRun } from './realtime-diff.js';
 import type { CloseStatistics } from './statistics.js';
@@ -154,19 +154,21 @@ function baseVars(holidays: ReadonlySet<string>, task: Task, runId: string, star
 }
 
 /** 실시간 대비 대조(A-T8)는 모든 단계에서, 정산 대조는 R3에서만. 실패 코드는 정산 → 실시간 순으로 중복 없이 이어 붙인다(한쪽이 다른 쪽을 덮어쓰지 않는다) */
-async function reconcile(ch: ClickHouse, task: Task, runId: string, lost: CoverageFailure | null, onsaleRun: string | null): Promise<{ failedCodes: string[]; detail: string }> {
+async function reconcile(ch: ClickHouse, task: Task, runId: string, lost: CoverageFailure | null, onsaleRun: string | null): Promise<{ failedCodes: string[]; detail: string; diffs: CloseDiffs }> {
   const notes: string[] = [];
   const failedCodes: string[] = [];
+  const diffs: CloseDiffs = {};
   if (lost) notes.push(`채울 수 없는 빈 구간 ${lost.count}개(${lost.ranges})`);
   if (task.stage === 'R3') {
     const r = await reconcileRun(ch, task.eventId, runId);
     failedCodes.push(...r.failed);
     notes.push(r.detail);
+    if (r.settlementWon !== undefined) diffs.settlement_won = r.settlementWon;
   }
   const rt = await realtimeRun(ch, task.eventId, runId, onsaleRun);
   failedCodes.push(...rt.failed);
   notes.push(rt.detail);
-  return { failedCodes: [...new Set(failedCodes)], detail: notes.join('; ') };
+  return { failedCodes: [...new Set(failedCodes)], detail: notes.join('; '), diffs: { ...diffs, ...rt.diffs } };
 }
 
 /**
@@ -214,7 +216,7 @@ export async function runTask(deps: RunnerDeps, task: Task, carryRun: string | n
   if (facts.code !== 0) return finishFailedDbt('사실·차원 빌드', facts);
   const reconciled = await reconcile(ch, task, runId, lost, onsaleRun);
   qualityFailed = [...new Set([...(lost?.affects ?? []), ...reconciled.failedCodes])];
-  const metrics = await dbt(metricsArgs({ ...base, quality_failed: reconciled.failedCodes, ...(lost ? { coverage_failed: lost } : {}) }), left());
+  const metrics = await dbt(metricsArgs({ ...base, quality_failed: reconciled.failedCodes, reconciliation: reconciled.diffs, ...(lost ? { coverage_failed: lost } : {}) }), left());
   if (metrics.code !== 0) return finishFailedDbt('지표·판정 빌드', metrics);
   // 가명정보 처리 기록은 단계 마감(STAGE)에서만 남긴다. 매일 쌓기(DAILY)는 같은 단계를 다시 만드는 일이라
   // 회차·단계·판이 같은 기록을 되풀이하지 않는다. 기록이 실패하면 판을 바꾸지 않고 다음 실행이 다시 시도한다.

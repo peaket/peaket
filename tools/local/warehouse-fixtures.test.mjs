@@ -57,10 +57,21 @@ test('A-T32 ④ 한국 시각 0시 30분·8시 59분·9시·23시 59분의 판�
   assert.equal(kstDateOf(Date.parse('2026-12-29T15:00:00.000Z')), '2026-12-30');
 });
 
+test('A-T28 F-04-25 단계표의 답은 사람과 까닭으로 세고, 아홉 번 들어온 사람은 한 명이다', () => {
+  for (const [key, round] of rounds) {
+    const { flow } = round.truth;
+    const people = new Set(round.records.filter((r) => r.record === 'QueueEntryRecord').map((r) => r.value.pid));
+    assert.equal(people.size, flow.people, key);
+    assert.ok(count(round, 'QueueEntryRecord', {}) >= flow.people + 8, key);
+    assert.deepEqual([flow.failedChallenge, flow.missedTurn, flow.overLimit, flow.botOrders], [6, 3, 1, 2], key);
+    assert.equal(count(round, 'TrustVerdict', { category: 'LABELED_BOT' }), 2, key);
+  }
+});
+
 test('F-04-23 견주기는 다른 숫자를 모두 적고, 마감한 판이 없으면 그렇다고 알린다', () => {
   const round = rounds.get('box-office');
   assert.deepEqual(differences(round, { summary: undefined }), ['마감한 판이 없다']);
-  const gold = { summary: { close_stage: 'R3', sold: 1, amount: 2, tickets: 3 }, refund: { amount: 4 }, funnel: {}, days: [], tiers: [], quality: [], log: { failed: ['sales_amount'] } };
+  const gold = { summary: { close_stage: 'R3', sold: 1, amount: 2, tickets: 3 }, refund: { amount: 4 }, funnel: {}, days: [], tiers: [], stages: {}, minutes: {}, quality: [], log: { failed: ['sales_amount'] } };
   const names = differences(round, gold).map((d) => d.split(':')[0]);
-  for (const n of ['판매 좌석', '판매 금액', '발권 수', '환불 금액', '한국 날짜별 판매', '등급 이름', '마감이 보류한 지표']) assert.ok(names.includes(n), n);
+  for (const n of ['판매 좌석', '판매 금액', '발권 수', '환불 금액', '한국 날짜별 판매', '등급 이름', '거른 수', '분 흐름의 합', '파트너가 보는 판', '마감이 보류한 지표']) assert.ok(names.includes(n), n);
 });

@@ -16,6 +16,8 @@ export interface Reconciliation {
   failed: string[];
   /** 로그·품질 표에 남길 요약(금액만, 개인정보 없음) */
   detail: string;
+  /** 정산서와 다른 금액의 합(원). 정산서가 없어 견주지 못했으면 없다 */
+  settlementWon?: number;
 }
 
 /** 순수 계산: 결제사별 골드 판매 대금과 회차 환급 합을 정산서와 견준다 */
@@ -24,6 +26,7 @@ export function reconcile(goldSalesByPg: ReadonlyMap<string, number>, goldRefund
   if (statements.length === 0) return { failed: ['sales_amount', 'refunds'], detail: '정산서 없음' };
   const failed = new Set<string>();
   const parts: string[] = [];
+  let settlementWon = 0;
   const stmt = new Map<string, number>();
   for (const s of statements) stmt.set(s.pg, (stmt.get(s.pg) ?? 0) + s.sales);
   const pgs = new Set([...stmt.keys(), ...[...goldSalesByPg].filter(([, v]) => v !== 0).map(([k]) => k)]);
@@ -31,16 +34,18 @@ export function reconcile(goldSalesByPg: ReadonlyMap<string, number>, goldRefund
     const g = goldSalesByPg.get(pg) ?? 0;
     const s = stmt.get(pg) ?? 0;
     if (g !== s) {
+      settlementWon += Math.abs(g - s);
       failed.add('sales_amount');
       parts.push(`${pg || '결제사 없음'} 판매 대금 골드 ${g} ≠ 정산서 ${s}`);
     }
   }
   const refundStmt = statements.reduce((a, s) => a + s.refund, 0);
   if (goldRefund !== refundStmt) {
+    settlementWon += Math.abs(goldRefund - refundStmt);
     failed.add('refunds');
     parts.push(`환급 골드 ${goldRefund} ≠ 정산서 ${refundStmt}`);
   }
-  return { failed: [...failed], detail: parts.length ? parts.join('; ') : '정산서와 0원 차이' };
+  return { failed: [...failed], detail: parts.length ? parts.join('; ') : '정산서와 0원 차이', settlementWon };
 }
 
 /** 이번 판의 골드와 정산서를 읽어 견준다 */

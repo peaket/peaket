@@ -86,3 +86,9 @@
   and (not ({{ has_at(p ~ 'payment_accepted_at') }} and {{ has_at(p ~ 'approved_at') }}) or {{ p }}approved_at >= {{ p }}payment_accepted_at)
   and (not ({{ has_at(p ~ 'approved_at') }} and {{ has_at(p ~ 'confirmed_at') }}) or {{ p }}confirmed_at >= {{ p }}approved_at - toIntervalMillisecond(40))
 {%- endmacro %}
+
+{# 마감 실행기가 견준 차이 하나(변수 reconciliation). 견주지 못한 칸은 NULL이다. 수로 바꾼 뒤에만 SQL에 넣는다 #}
+{% macro reconciled(name, type) -%}
+  {%- set v = (var('reconciliation') or {}).get(name) -%}
+  {%- if v is none -%}CAST(NULL AS Nullable({{ type }})){%- else -%}CAST({{ v | float if type == 'Float64' else v | int }} AS Nullable({{ type }})){%- endif -%}
+{%- endmacro %}
