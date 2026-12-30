@@ -830,6 +830,11 @@ sequenceDiagram
     - payment-svc 호출의 오류(`INVALID_ARGUMENT` 포함)는 업무 거절이 아니라 결과 모름으로 둔다. 거절로 적으면 늦게 나간 앞 시도를 놓친다.
   - **반품(I7~I10)**: `DELIVERY`는 `SHIPPED`(수취 거부)·`DELIVERED`, `PICKUP`은 `PICKED_UP`, 부가 상품은 `READY`·`LOCKED`(입장 시작 뒤에는 이상·다름만)일 때 받는다. 단순 변심은 받은 날부터 7일, 이상·다름은 3개월(안 날부터 30일은 서버가 알 수 없어 보지 않는다)이고 받은 날 기록이 없으면 기한 안으로 받는다. 반품은 결제사를 부르지 않고 계좌도 받지 않으며 `RETURN_REQUESTED`·사유·반품 송장(선택)·요청 시각만 쓴다. 에스크로는 구매 확정 전 주문 전체 항목만 받는다. 반품 송장은 판매자가 넣고(선택), 현장 수령 주문은 수거지와 제공 동의를 함께 받는다(ADR-0630). 판매자 도착 확인·거절·환급(I11~I15)은 순수 전이 함수(`sellerReturnTransition`)만 두고 HTTP는 BAT-610 잔여(7.2.1)가 연다.
   - **지표·로그**: `shop_escrow_payments_total{result}`·`shop_deposit_total{result}`·`shop_cancellations_total{result}`·`shop_returns_total{result}`·`shop_refund_total{result}`·`shop_reauth_total{result,reason}`. 계좌·결제 키는 싣지 않는다.
+- **우리나 판매자가 시작하는 굿즈 환급(ADR-0674)**: 회차 취소, 표 취소·무효, 판매자의 '보낼 수 없음', 미수령이 한 길(core-svc `shop/application/system-refunds.ts`)을 쓴다.
+  - **대상**: 회차 취소는 그 회차의 부가 상품과 현장 수령 굿즈, 표 취소는 그 표의 부가 상품이다. 표 취소는 입장이 시작됐으면 환급하지 않는다. 셋 다 `READY` 항목만 잡고, 진행 중인 환급이 있는 항목은 건너뛴다.
+  - **시작**: 회차 취소는 릴레이가 1분 [가정]마다 취소된 회차를 다시 본다(사건을 놓쳐도 다음 바퀴에 찾는다). 표 취소는 `trade.tickets`의 `REFUNDED`·`VOIDED`를 받는다. 판매자는 `POST /v1/partner/merch-orders/{orderId}/cancellations`로 하고 파트너 관리자만 된다.
+  - **금액**: 남은 항목을 모두 덮으면 처음 배송비까지, 일부면 항목 금액이다. 판매자 사정이면 배송비를 늘 돌려준다.
+  - **재고**: 회차·표 취소와 판매자 취소는 한정 수량을 되돌리지 않는다.
 
 ## 7. 비밀·보안(NFR-016)
 
