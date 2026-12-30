@@ -52,7 +52,7 @@ test('WEB-SHOP ① 목록은 API 응답의 이름·가격·배송·판매자·�
   assert.equal(filterKeyOf(p), 'MERCH');
   assert.deepEqual(
     SHOP_TYPE_FILTERS.map((f) => f.label),
-    ['전체', '굿즈', '주차권'],
+    ['전체', '굿즈', '주차권', 'VIP 패키지'],
   );
 });
 
