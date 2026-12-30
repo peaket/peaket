@@ -88,7 +88,7 @@ export function StepPolicy({ eventId, locked, limit }: { eventId: string; locked
               defaultValue={limit?.value ?? 4}
               after={limit?.published !== undefined ? <span className="badge badge-outline">공개 중 {limit.published}매</span> : null}
             />
-            <span className="hint">{locked ? '바꾸면 다시 판매 승인을 받습니다' : '한 공연에서 한 사람이 살 수 있는 매수입니다(POL-011)'}</span>
+            <span className="hint">{locked ? '바꾸면 다시 판매 승인을 받습니다' : '한 공연에서 한 사람이 살 수 있는 매수입니다'}</span>
           </div>
         </section>
 

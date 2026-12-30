@@ -140,7 +140,7 @@ export function TemplateGallery({ titleId, descId, templates, families, cardAttr
         }))}
       />
       <div className="row between wrap" style={{ gap: 8 }}>
-        <p className="t-xs muted">스탠딩(정리번호 입장) 구역은 아직 지원하지 않아 플로어는 지정석으로 만듭니다(ADR-0051).</p>
+        <p className="t-xs muted">스탠딩(정리번호 입장) 구역은 아직 지원하지 않아 플로어는 지정석으로 만듭니다.</p>
         <button className="btn btn-outline btn-sm" type="button" {...closeAttrs}>
           닫기
         </button>

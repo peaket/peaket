@@ -64,7 +64,7 @@ export function PaymentBudgetWidget({ data, ...base }: PaymentBudgetWidgetProps)
         ))}
       </ul>
       <Judgement>
-        결제사 원인(임박)이 울리면 결제사 상태를 보고 필요하면 명령 1을 씁니다. 결제 확정 소요 p99가 5초를 넘거나 서킷이 열리면 RB-07: 명령 6(결제사 전환, 2인).
+        결제사 원인(임박)이 울리면 결제사 상태를 보고 필요하면 [동시 예매 인원]을 낮춥니다. 결제 확정 소요 p99가 5초를 넘거나 서킷이 열리면 대응 절차 RB-07을 따라 [장애 대응 전환]에서 결제사를 바꿉니다(2인 승인).
       </Judgement>
     </WidgetFrame>
   );

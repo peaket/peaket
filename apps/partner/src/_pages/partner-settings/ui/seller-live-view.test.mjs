@@ -60,7 +60,7 @@ test('F-07-9 T1-09 LCH-170 검토 중 요청은 요청일·바꿀 항목·POL-03
   assert.match(html, /검토 중 · 10\/15 요청/);
   assert.match(html, /바꿀 항목: 상호 · 대표자/);
   assert.match(html, /확인이 끝날 때까지 지금 정보가 공연 상세와 결제 화면에 보입니다/);
-  assert.match(html, /POL-039/);
+  assert.match(html, /판매자 정보를 다시 확인합니다/);
 });
 
 test('F-07-9 T1-10 LCH-170 [ASVS v5.0.0-8.2.3] 실무자는 변경 요청을 할 수 없고 이유가 모바일·데스크톱에 모두 보인다', async () => {

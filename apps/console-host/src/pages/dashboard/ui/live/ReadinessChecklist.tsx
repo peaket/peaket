@@ -61,7 +61,7 @@ export const ITEM_LABEL: Record<string, string> = {
   'managed-maintenance': '겹치는 관리형 유지보수 없음',
   'cdn-hit-ratio': 'CDN 엣지 캐시 적중률(직전 15분 90% 이상, 요청 1,000건 미만은 판정 보류)',
   'demand-forecast': '수요 예측 상단 ≤ 규모 등급 상한',
-  'pg-assignment': '결제사 기본·대체(명령 12 지정)',
+  'pg-assignment': '기본·대체 결제사 지정',
 };
 export const itemLabel = (key: string): string => ITEM_LABEL[key] ?? '이름을 모르는 항목';
 
@@ -235,7 +235,7 @@ export function ReadinessChecklist({ readiness, role, onJudge, range, nowMs, sta
           </p>
           {noGo ? (
             <p className="t-xs">
-              No-Go로 시작하면 <Link to="/commands">운영 명령</Link>에서 대기열 들여보내기 멈춤(명령 2)과 공지(명령 7)를 보냅니다.
+              No-Go로 시작하면 <Link to="/commands">운영 명령</Link>에서 대기열 들여보내기 멈춤과 대기실 공지를 보냅니다.
             </p>
           ) : null}
           <div className="divider" />

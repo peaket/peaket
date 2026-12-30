@@ -13,6 +13,7 @@ import { webSecurityConfigs, webSecurityPlugin } from './packages/config/eslint/
 import { webBoundaryConfigs } from './packages/config/eslint/web-boundaries.mjs';
 import { serverStateConfigs } from './packages/config/eslint/server-state.mjs';
 import { mockApiBoundaryConfigs } from './packages/config/eslint/mock-api-boundaries.mjs';
+import { screenTextConfigs } from './packages/config/eslint/screen-text.mjs';
 
 /** 화면 코드(앱과 화면용 패키지의 소스). 브라우저 지원 린트를 건다(docs/frontend.md §1.5, BAS-210) */
 export const WEB_FILES = [
@@ -224,6 +225,8 @@ export default [
   ...serverStateConfigs(),
   // 가짜 API의 가져오기 방향: 기능 폴더끼리 가져오지 않고, 업무 규칙은 HTTP와 MSW를 모른다(ADR-0634)
   ...mockApiBoundaryConfigs(),
+  // 관제·파트너 화면 글에 내부 번호(명령 1·POL-032 등)를 보이지 않는다(d5 §9.2)
+  ...screenTextConfigs(),
   NO_MOCKS_IN_APPS,
   API_CLIENT_HOME,
   ...PROTOTYPE_EVERYWHERE,

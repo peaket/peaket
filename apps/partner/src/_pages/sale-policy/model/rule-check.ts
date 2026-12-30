@@ -61,7 +61,7 @@ export function issueText({ path, code }: Pick<SalePolicyIssue, 'path'> & { code
     case 'LIMIT_ABOVE_EVENT':
       return '1인 한도가 회차의 1인 한도를 넘습니다';
     case 'REFUND_RATE_ABOVE_CAP':
-      return '공제율이 그 기간의 상한(POL-032)을 넘습니다';
+      return '공제율이 그 기간의 상한을 넘습니다';
     case 'REFUND_BAND_OVERLAP':
       return '같은 회차의 다른 공제율 구간과 날짜가 겹칩니다';
     case 'TOO_MANY_REFUND_BANDS':
@@ -98,7 +98,7 @@ function fieldText(issue: SalePolicyIssue, rule: SalePolicyRule, ctx: SalePolicy
   if (issue.code === 'LIMIT_ABOVE_EVENT') return `1인 한도는 회차 가운데 가장 작은 한도인 ${Math.min(...ctx.rounds.map((r) => r.perPersonLimit))}매까지 적을 수 있습니다`;
   if (issue.code === 'REFUND_RATE_ABOVE_CAP' && rule.refundFee?.[0]) {
     const { daysLeft, rate } = rule.refundFee[0];
-    return `공제율 ${rate}%는 공연일 ${daysLeft.gte}~${daysLeft.lte}일 전 상한 ${refundCapOf(rule, ctx)}%를 넘습니다(POL-032)`;
+    return `공제율 ${rate}%는 공연일 ${daysLeft.gte}~${daysLeft.lte}일 전 상한 ${refundCapOf(rule, ctx)}%를 넘습니다`;
   }
   return issueText(issue);
 }

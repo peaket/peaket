@@ -66,7 +66,7 @@ export function SeatHoldWidget({ data, ...base }: SeatHoldWidgetProps) {
           ))}
         </svg>
       </figure>
-      <Judgement>판단 순서 ②. 소진이 이어지면 최근 변경이면 되돌리기(RB-23), 명령 1 → 2 → 6 → 3</Judgement>
+      <Judgement>소진이 이어지면 이 차례로 봅니다: 최근 변경이면 되돌리기(대응 절차 RB-23) → [동시 예매 인원] 낮추기 → [대기열 들여보내기 멈춤] → [장애 대응 전환] → [판매 일시정지]</Judgement>
     </WidgetFrame>
   );
 }

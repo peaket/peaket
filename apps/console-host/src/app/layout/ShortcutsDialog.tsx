@@ -34,7 +34,7 @@ export function ShortcutsDialog({ onClose, singleKey }: { onClose: () => void; s
                 <td>
                   <kbd className="mono">Space</kbd>
                 </td>
-                <td>감사 리플레이 재생·정지(SCR-031)</td>
+                <td>감사 리플레이 재생·정지</td>
                 <td>타임라인 플레이어에 초점이 있을 때만(스위치와 상관없다)</td>
               </tr>
             </tbody>

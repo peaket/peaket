@@ -16,7 +16,7 @@ export function ControlBanner({ control }: { control: LiveControl }) {
           <span className="banner-title">자동 제어 입력이 끊겼습니다 · {target}</span>
           {control.since ? `${kst(control.since)}부터 ` : ''}
           {kinds.length > 0 ? `${kinds.join('·')} 입력이 들어오지 않아 ` : ''}
-          자동 조절과 허용 실패 소진에 따른 감축을 멈췄습니다. 목표를 늘리지도 줄이지도 않습니다. 운영 명령(명령 1·2·3·6)은 그대로 쓸 수 있습니다.
+          자동 조절과 허용 실패 소진에 따른 감축을 멈췄습니다. 목표를 늘리지도 줄이지도 않습니다. 운영 명령은 그대로 쓸 수 있습니다.
         </div>
         <div className="row" style={{ gap: 14, alignSelf: 'center' }}>
           <Link to="/commands" className="link-more">
@@ -33,13 +33,13 @@ export function ControlBanner({ control }: { control: LiveControl }) {
       <div className="banner banner-warning" role="status">
         <i className="ic ic-alert" aria-hidden="true" />
         <div className="banner-body">
-          <span className="banner-title">자동 증액이 멈췄습니다. 명령 1로 목표를 정하세요</span>
+          <span className="banner-title">자동 증액이 멈췄습니다. [동시 예매 인원] 명령으로 목표를 정하세요</span>
           {control.budgetHoldAt ? `${kst(control.budgetHoldAt)}에 허용 실패가 빨리 줄어 목표를 낮췄습니다.` : '허용 실패가 빨리 줄어 목표를 낮췄습니다.'}
-          {cut} 운영자가 명령 1로 목표를 정할 때까지 자동 증액을 멈춥니다.
+          {cut} 운영자가 목표를 정할 때까지 자동 증액을 멈춥니다.
         </div>
         <div className="row" style={{ gap: 14, alignSelf: 'center' }}>
           <Link to="/commands" className="link-more">
-            명령 1 동시 예매 인원
+            동시 예매 인원 정하기
             <i className="ic ic-chevron-right" aria-hidden="true" />
           </Link>
         </div>

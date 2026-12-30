@@ -1,7 +1,7 @@
 // SCR-029 실제 값 화면의 새 부품(pages/dashboard/ui/live/*.tsx)을 서버 그리기로 본다(F-03-3 T5·T7·T8·T10·T11·T12·T13·T14·T15·T16, 시험 먼저 ADR-0372).
 // 구현 전 트리에는 부품 파일이 없어 시험마다 가져오기부터 실패한다(부품마다 따로 가져와 하나가 없어도 다른 시험은 돈다).
 // 정본: docs/design/d5-screen-blueprint.md §7.2(체크리스트·판정 대화상자 글, '남은 허용 실패("결제 확정 12건 중 3건 사용")', 포화도 <정상>|<주의>|<위험>, '진단 힌트 · 운영 명령 없음',
-// 제어 입력 없음 배너 "자동 제어 입력이 끊겼습니다 · 목표를 {n}명으로 유지합니다", 버짓 50% 배너 "자동 증액이 멈췄습니다. 명령 1로 목표를 정하세요",
+// 제어 입력 없음 배너 "자동 제어 입력이 끊겼습니다 · 목표를 {n}명으로 유지합니다", 버짓 50% 배너 "자동 증액이 멈췄습니다. [동시 예매 인원] 명령으로 목표를 정하세요",
 // '경보 억제' "관련 경보 N건 접힘 · 알림은 보내지 않았습니다", 'viewer'(판정 버튼 없음), '위젯의 연결 판단' 표),
 // docs/features/control-tower.md §2·§8·§12, docs/api/asyncapi.yaml OpsAlert.journey(여정 이름), docs/security/asvs/control-tower.md 1.2.2·3.7.2,
 // docs/frontend.md §5.7(경보 목록 가상 스크롤), 계획 §4·1-10~1-14.
@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { commandNamesIn } from '../../../../shared/lib/test-command-names.mjs';
 import { anchors, elements, newTabNoOpener, textOf } from './live.test.html.mjs';
 
 register('../board.test.resolve.mjs', import.meta.url);
@@ -51,8 +52,8 @@ function judgementRow(tab, widget) {
   assert.ok(row, `d5 연결 판단 표에 '${tab} | ${widget}' 줄이 없다`);
   return row.split('|')[3].trim();
 }
-/** 판단 글의 손잡이(명령 번호·런북 번호·엔지니어 호출) */
-const handlesOf = (s) => [...new Set([...(s.match(/명령 \d+/g) ?? []), ...(s.match(/RB-\d+/g) ?? []), ...(s.includes('엔지니어') ? ['엔지니어'] : [])])];
+/** 판단 글의 손잡이(명령 이름·런북 번호·엔지니어 호출) */
+const handlesOf = (s) => [...new Set([...commandNamesIn(s), ...(s.match(/RB-\d+/g) ?? []), ...(s.includes('엔지니어') ? ['엔지니어'] : [])])];
 function expectJudgementLine(html, tab, widget) {
   const text = textOf(html);
   const i = text.indexOf('판단:');
@@ -129,7 +130,7 @@ test('F-03-3 T5 C-T31 ①-5 입력 없음이면 danger 배너 "자동 제어 입
   assert.ok(textOf(noInput).includes('자동 제어 입력이 끊겼습니다 · 목표를 1,234명으로 유지합니다'), textOf(noInput));
   assert.match(noInput, /role="alert"/);
   const raise = await render('ControlBanner.tsx', 'ControlBanner', { control: { eventId: E, kind: 'raise-stopped', budgetHoldAt: AT, targetNow: 1000, updatedAt: AT } });
-  assert.ok(textOf(raise).includes('자동 증액이 멈췄습니다. 명령 1로 목표를 정하세요'), textOf(raise));
+  assert.ok(textOf(raise).includes('자동 증액이 멈췄습니다. [동시 예매 인원] 명령으로 목표를 정하세요'), textOf(raise));
   const ok = await render('ControlBanner.tsx', 'ControlBanner', { control: { eventId: E, kind: 'ok', updatedAt: AT } });
   assert.equal(textOf(ok), '');
 });
@@ -231,12 +232,12 @@ test('SCR-029 판정 단추가 꺼진 까닭(아직 이르거나 끝남)과 지�
 
 test('F-03-3 T10 C-T25 ①-16 판정 대화상자는 No-Go면 "입장 일시정지(명령 2)와 공지(명령 7)로 시작합니다"를 보이고, 실패한 권고 항목마다 사유 칸을 둔다', async () => {
   const noGo = await render('JudgementDialog.tsx', 'JudgementDialog', { readiness: readiness() });
-  assert.ok(textOf(noGo).includes('대기열 들여보내기 멈춤(명령 2)과 공지(명령 7)로 시작합니다'), textOf(noGo));
+  assert.ok(textOf(noGo).includes('대기열 들여보내기 멈춤과 대기실 공지로 시작합니다'), textOf(noGo));
   assert.ok(elements(noGo, 'textarea').length + elements(noGo, 'input').filter((i) => i.type === 'text').length >= 1, '권고 실패 사유 칸이 없다');
   const go = await render('JudgementDialog.tsx', 'JudgementDialog', {
     readiness: readiness({ items: [{ key: 'clock-offset', group: 'required', status: 'pass' }], preview: { verdict: 'go', failedRequired: [], failedRecommended: [] } }),
   });
-  assert.ok(!textOf(go).includes('대기열 들여보내기 멈춤(명령 2)과 공지(명령 7)로 시작합니다'), textOf(go));
+  assert.ok(!textOf(go).includes('대기열 들여보내기 멈춤과 대기실 공지로 시작합니다'), textOf(go));
 });
 
 // ---------- 경보 패널 ----------

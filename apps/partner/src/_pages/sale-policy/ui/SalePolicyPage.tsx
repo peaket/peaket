@@ -208,10 +208,10 @@ function RulesCards({ cap }: { cap: boolean }) {
                       <span className="banner-title">판매 승인 상한을 넘습니다</span>
                       넘은 항목: 관람일 7~9일 전 공제율 20%
                       <br />
-                      허용 범위: 10% 이하(POL-032, 소비자분쟁해결기준 공연업)
+                      허용 범위: 10% 이하(소비자분쟁해결기준 공연업)
                     </div>
                   </div>
-                  <p className="t-xs">공제율 상한(POL-032)이나 양도 규칙(POL-017)을 넘는 규칙은 승인되지 않습니다</p>
+                  <p className="t-xs">공제율 상한이나 양도 규칙을 넘는 규칙은 승인되지 않습니다</p>
                 </>
               )}
             </li>
@@ -467,10 +467,10 @@ function RuleEditor({ state }: { state: PolicyState }) {
         <div className="banner banner-warning" role="alert">
           <i className="ic ic-alert" aria-hidden="true" />
           <div className="banner-body">
-            <span className="banner-title">공제율 상한(POL-032)이나 양도 규칙(POL-017)을 넘는 규칙은 승인되지 않습니다</span>
+            <span className="banner-title">공제율 상한이나 양도 규칙을 넘는 규칙은 승인되지 않습니다</span>
             넘은 항목: 관람일 7~9일 전 공제율 20%
             <br />
-            허용 범위: 10% 이하(POL-032, 소비자분쟁해결기준 공연업)
+            허용 범위: 10% 이하(소비자분쟁해결기준 공연업)
           </div>
         </div>
       )}

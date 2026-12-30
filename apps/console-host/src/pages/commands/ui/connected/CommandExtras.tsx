@@ -60,7 +60,7 @@ export function AutoResumeDialog({ onSetTarget, onClose }: AutoResumeDialogProps
           자동 제어가 지표를 다시 읽습니다
         </h2>
         <p className="t-sm" id="auto-resume-d">
-          지표가 돌아왔지만 동시 예매 인원은 저절로 다시 오르지 않습니다. 대시보드에서 상태를 확인한 뒤, 사람을 더 들이려면 명령 1로 목표를 직접 정해 주세요.
+          지표가 돌아왔지만 동시 예매 인원은 저절로 다시 오르지 않습니다. 대시보드에서 상태를 확인한 뒤, 사람을 더 들이려면 [동시 예매 인원] 명령으로 목표를 직접 정해 주세요.
           {onSetTarget ? '' : ' 목표는 운영자 이상이 태블릿이나 데스크톱에서 정합니다.'}
         </p>
         <div className="dialog-actions">

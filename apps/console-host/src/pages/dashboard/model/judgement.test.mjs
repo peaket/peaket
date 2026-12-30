@@ -1,11 +1,12 @@
 // 위젯 아래 '판단:' 한 줄의 글(pages/dashboard/model/judgement.ts의 judgementOf(widgetKey)) 시험(F-03-3 T16, 시험 먼저 ADR-0372). 구현 전 트리에는 파일이 없어 가져오기부터 실패한다.
 // 정본: docs/design/d5-screen-blueprint.md §7.2 '위젯의 연결 판단' 표(ADR-0069), docs/features/control-tower.md §2 '연결 판단'.
-// 같은 글을 시험에 옮겨 적지 않고 d5 표를 읽어, 그 줄의 손잡이(명령 번호·런북 번호·엔지니어 호출)가 판단 글에 모두 있는지 본다(계획 §5 T16).
+// 같은 글을 시험에 옮겨 적지 않고 d5 표를 읽어, 그 줄의 손잡이(명령 이름·런북 번호·엔지니어 호출)가 판단 글에 모두 있는지 본다(계획 §5 T16).
 // 판단 글은 한 곳(model)에 두고 원격 위젯 자리(WidgetSlot)와 호스트 위젯이 함께 쓴다(계획 1-12). 표본은 셋: 버짓·결제사·포화도.
 import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { commandNamesIn } from '../../../shared/lib/test-command-names.mjs';
 
 register('../../../shared/api/live/live.test.resolve.mjs', import.meta.url);
 
@@ -20,7 +21,7 @@ function judgementRow(tab, widget) {
   assert.ok(row, `d5 연결 판단 표에 '${tab} | ${widget}' 줄이 없다`);
   return row.split('|')[3].trim();
 }
-const handlesOf = (s) => [...new Set([...(s.match(/명령 \d+/g) ?? []), ...(s.match(/RB-\d+/g) ?? []), ...(s.includes('엔지니어') ? ['엔지니어'] : [])])];
+const handlesOf = (s) => [...new Set([...commandNamesIn(s), ...(s.match(/RB-\d+/g) ?? []), ...(s.includes('엔지니어') ? ['엔지니어'] : [])])];
 
 test('F-03-3 T16 ② 판단 줄 표본은 d5 연결 판단 표 그 줄의 명령·런북·엔지니어 호출을 모두 담는다', async () => {
   const { judgementOf } = await import('./judgement.ts');

@@ -61,8 +61,8 @@ export function FunnelWidget({ data, ...base }: FunnelWidgetProps) {
         <span className="fw-b">{data.conversion.headline}</span> <span className="muted">{data.conversion.detail}</span>
       </p>
       <Judgement>
-        잠정 숫자라 운영 명령의 참고로만 씁니다. 판매 정책은 확정 숫자로 바꿉니다(POL-040). 단계 비율이 기준선의 절반 아래로 떨어지면 경보 패널 &apos;이 회차 판단&apos;에 SEV2
-        처리량 급감이 뜹니다. RB-33: 막힌 단계 찾기 → 최근 변경이면 되돌리기 → 원인을 모르면 명령 2.
+        잠정 숫자라 운영 명령의 참고로만 씁니다. 판매 정책은 확정 숫자로 바꿉니다. 단계 비율이 기준선의 절반 아래로 떨어지면 경보 패널 &apos;이 회차 판단&apos;에 SEV2
+        처리량 급감이 뜹니다. 대응 절차 RB-33: 막힌 단계 찾기 → 최근 변경이면 되돌리기 → 원인을 모르면 [대기열 들여보내기 멈춤].
       </Judgement>
     </WidgetFrame>
   );

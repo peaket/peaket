@@ -24,7 +24,7 @@ const budgetCut = (at: string): ConsoleAlert => ({
   sev: 2,
   title: '예산 50% 감축 실행(좌석 홀드 · 동시 예매 인원 1,500 → 1,000명)',
   at,
-  meta: ' · 대응: 명령 1로 목표를 정합니다',
+  meta: ' · 대응: [동시 예매 인원] 명령으로 목표를 정합니다',
   links: [
     { label: '런북', href: RUNBOOK },
     { label: 'Grafana', href: GRAFANA, external: true },
@@ -37,9 +37,9 @@ const BUDGET_100: ConsoleAlert = {
   tone: 'danger',
   title: '좌석 홀드 에러 버짓 모두 소진 · Degraded 후보 제시 · 포스트모템 소집',
   at: '20:04:09 KST · 3초 전',
-  meta: ' · 대응: Degraded 후보 검토(명령 6, 2인)',
+  meta: ' · 대응: 장애 대응 전환 후보 검토(2인 승인)',
   links: [
-    { label: '명령 6 열기', href: '/commands' },
+    { label: '장애 대응 전환 열기', href: '/commands' },
     { label: '런북', href: RUNBOOK },
   ],
 };

@@ -259,7 +259,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
                   </h2>
                 </div>
                 <div className="widget-body">
-                  <p className="t-sm muted">{PHONE_BLOCKED}. 휴대폰에서는 승인·반려와, 안전 쪽 조치인 자동화 정지(명령 11)만 할 수 있습니다.</p>
+                  <p className="t-sm muted">{PHONE_BLOCKED}. 휴대폰에서는 승인·반려와, 안전 쪽 조치인 자동화 정지만 할 수 있습니다.</p>
                   {role === 'commander' ? (
                     <button className="btn btn-danger" type="button" onClick={() => setStopOpen(true)}>
                       자동화 정지

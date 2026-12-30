@@ -154,7 +154,7 @@ export function EntryThroughputWidget({ data, ...base }: EntryThroughputWidgetPr
           {data.nowLabel}
         </span>
       </div>
-      <Judgement>진입이 기준 밖이면 진입 Degraded 자동 전환을 확인하고, 한 대역에 몰리면 명령 4. 입장 처리량이 기대와 다르면 명령 1·2</Judgement>
+      <Judgement>진입이 기준 밖이면 진입 기능을 자동으로 줄였는지 확인하고, 한 대역에 몰리면 [ASN·IP 대역 차단]을 씁니다. 입장 처리량이 기대와 다르면 [동시 예매 인원]이나 [대기열 들여보내기 멈춤]을 씁니다</Judgement>
     </WidgetFrame>
   );
 }

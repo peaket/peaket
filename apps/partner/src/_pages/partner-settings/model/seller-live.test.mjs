@@ -93,8 +93,8 @@ test('F-07-9 T1-06 LCH-170 상호·대표자를 바꾼 접수 안내에는 판�
   const nameOnly = sellerChangeSuccessText(state({ fields: ['phone'], identityReviewRequired: false }));
   assert.match(nameOnly, /변경 요청을 접수했습니다/);
   assert.match(nameOnly, /확인이 끝날 때까지 지금 정보가 공연 상세와 결제 화면에 보입니다/);
-  assert.doesNotMatch(nameOnly, /POL-039/);
-  assert.match(sellerChangeSuccessText(state()), /POL-039/);
+  assert.doesNotMatch(nameOnly, /판매자 정보를 다시 확인합니다/);
+  assert.match(sellerChangeSuccessText(state()), /판매자 정보를 다시 확인합니다/);
 });
 
 test('F-07-9 T1-07 LCH-170 [ASVS v5.0.0-14.2.6] 정산 계좌 한 줄은 은행 이름과 끝 4자리만 쓰고 전체 번호를 만들지 않는다', () => {

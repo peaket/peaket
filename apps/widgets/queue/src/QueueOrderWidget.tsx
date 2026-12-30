@@ -30,7 +30,7 @@ export function QueueOrderWidget({ data, ...base }: QueueOrderWidgetProps) {
           <span className="num">{data.etaError}</span>
         </li>
       </ul>
-      <Judgement>차례 전 입장이 1건이면 SEV1입니다(불변식, RB-36). 명령 2를 검토하고 엔지니어를 부릅니다.</Judgement>
+      <Judgement>차례 전 입장이 1건이면 SEV1입니다(대응 절차 RB-36). [대기열 들여보내기 멈춤]을 검토하고 엔지니어를 부릅니다.</Judgement>
     </WidgetFrame>
   );
 }

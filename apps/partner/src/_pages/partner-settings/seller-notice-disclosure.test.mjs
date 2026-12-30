@@ -26,7 +26,7 @@ test('F-07-9 T1-15 LCH-170 [ASVS v5.0.0-8.2.3] 관리자만 변경 요청을 보
   assert.match(live, /if \(isMember\) return;/);
   assert.match(live, /max-md:hidden/);
   assert.match(view, /변경 요청은 파트너 관리자만 할 수 있습니다/);
-  assert.match(live, /POL-039/);
+  assert.match(live, /판매자 정보를 다시 확인합니다/);
   assert.match(live, /sellerChangeProblemMessage/);
   assert.doesNotMatch(live, /X-Reauth-Token|reauthToken/);
 });

@@ -48,7 +48,7 @@ export function StepSeller({ eventId, holderMismatch, wheelchairMissing, rejecte
             </Link>
           </div>
           <p className="t-sm muted" id="n-seller-h">
-            설정의 판매자 정보를 가져왔습니다. 상호·대표자를 바꾸려면 판매자 정보에서 변경을 요청하고 판매 재승인을 먼저 받습니다(POL-039).
+            설정의 판매자 정보를 가져왔습니다. 상호·대표자를 바꾸려면 판매자 정보에서 변경을 요청하고 판매 재승인을 먼저 받습니다.
           </p>
           <div className="grid grid-cols-2 gap-x-4 gap-y-[14px]">
             <div className="field">

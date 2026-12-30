@@ -29,7 +29,7 @@ export function SuspensionBanners({ suspendResult, pending, detail }: Suspension
       {pending.stop ? (
         <div className="banner banner-warning" role="status">
           <div className="banner-body">
-            판매 중지 승인을 기다립니다. 승인 전까지 공개와 판매는 계속됩니다. 급하면 명령 3으로 판매만 먼저 멈추세요.{' '}
+            판매 중지 승인을 기다립니다. 승인 전까지 공개와 판매는 계속됩니다. 급하면 운영 명령의 [판매 일시정지]로 판매만 먼저 멈추세요.{' '}
             <Link to="/commands?state=PENDING_APPROVAL&type=SALE_STOP" className="link-more">
               운영 명령 승인 열기
               <i className="ic ic-chevron-right" aria-hidden="true" />
