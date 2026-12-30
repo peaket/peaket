@@ -2045,6 +2045,9 @@ importers:
       '@peaket/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@peaket/onsale-window':
+        specifier: workspace:*
+        version: link:../../packages/onsale-window
       '@peaket/search-normalize':
         specifier: workspace:*
         version: link:../../packages/search-normalize

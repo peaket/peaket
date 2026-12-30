@@ -392,7 +392,7 @@ describe('/v1/ops/compliance/notices', () => {
     const reviewId = randomUUID();
     const n = created(await post('/v1/ops/compliance/notices', operator, createBody({ reviewIds: [reviewId] })));
     const detail = JSON.parse((await get(`/v1/ops/compliance/notices/${n.noticeId}`, operator)).payload) as Record<string, unknown>;
-    const allowed = new Set(['view', 'noticeId', 'requester', 'agencyName', 'dueAt', 'status', 'receivedAt', 'deadline', 'reviewIds', 'summary', 'documents', 'takenDownAt', 'withdrawnAt']);
+    const allowed = new Set(['view', 'noticeId', 'requester', 'agencyName', 'dueAt', 'status', 'receivedAt', 'deadline', 'reviewIds', 'summary', 'documents', 'takenDownAt', 'withdrawnAt', 'sameContentHidden']);
     for (const k of Object.keys(detail)) expect({ k, allowed: allowed.has(k) }).toEqual({ k, allowed: true });
     for (const k of ['reporterAccountId', 'accountId', 'basisOrderId', 'payerName', 'authorDisplay', 'body']) expect(Object.hasOwn(detail, k)).toBe(false);
     // 행위자 계정과 후기 ID는 CS SUMMARY에 새지 않는다

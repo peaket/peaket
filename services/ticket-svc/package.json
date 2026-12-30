@@ -39,6 +39,7 @@
   },
   "devDependencies": {
     "@peaket/config": "workspace:*",
+    "@peaket/onsale-window": "workspace:*",
     "@peaket/search-normalize": "workspace:*",
     "@peaket/validation": "workspace:*",
     "@types/node": "^24.19.2",

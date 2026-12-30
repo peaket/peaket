@@ -98,21 +98,20 @@ describe('AZ-T5 파트너 전용 DB 사용자', () => {
     const denied = async (fn: Parameters<Database['transaction']>[0]) => expect(partner.transaction(fn, { tenantId: A })).rejects.toMatchObject({ cause: { code: '42501' } });
     await denied(async (tx) => tx.update(production).set({ saleApprovedAt: new Date() }));
     await denied(async (tx) => tx.update(production).set({ promoterId: B }));
-    // 0060이 공연명 등을 열었어도(아래) 공개본 설명·판매 중지 칸은 여전히 닫혀 있다(0060 머리 주석 '넓히지 않는다')
-    await denied(async (tx) => tx.update(production).set({ description: '바꿈' }));
+    // 0060이 공연명 등을, 0176이 공연 설명을 열었어도(아래) 판매 중지 칸은 여전히 닫혀 있다
     await denied(async (tx) => tx.update(production).set({ suspendedAt: new Date() }));
     await denied(async (tx) => tx.update(event).set({ status: 'CANCELLED' }));
     // 이미지(0006은 alt·display_order·version·updated_at만 열었다)와 좌석맵 좌석(파트너 UPDATE 권한 없음)도 0060이 넓히지 않았다
     await denied(async (tx) => tx.update(productionImage).set({ promoterId: B }));
     await denied(async (tx) => tx.update(seat).set({ x: 1 }));
     // 0060(SCR-021, openapi updatePartnerProduction, docs/planning/03 §2.14 T7, ADR-0198 결정 1): 공연명은 파트너가 바로 고친다. 자기 테넌트 행만 바뀐다
-    const [before] = await admin.db.select({ a: production.title }).from(production).where(sql`${production.id} = ${PROD_A}`);
+    const [before] = await admin.db.select({ title: production.title, description: production.description }).from(production).where(sql`${production.id} = ${PROD_A}`);
     const [otherBefore] = await admin.db.select({ b: production.title }).from(production).where(sql`${production.id} = ${PROD_B}`);
-    const renamed = await partner.transaction(async (tx) => tx.update(production).set({ title: '바꿈' }).where(sql`true`).returning({ id: production.id }), { tenantId: A });
+    const renamed = await partner.transaction(async (tx) => tx.update(production).set({ title: '바꿈', description: '바꿈' }).where(sql`true`).returning({ id: production.id }), { tenantId: A });
     expect(renamed.map((r) => r.id)).toEqual([PROD_A]);
     const [otherAfter] = await admin.db.select({ b: production.title }).from(production).where(sql`${production.id} = ${PROD_B}`);
     expect(otherAfter).toEqual(otherBefore);
-    await admin.db.update(production).set({ title: before!.a }).where(sql`${production.id} = ${PROD_A}`);
+    await admin.db.update(production).set(before!).where(sql`${production.id} = ${PROD_A}`);
   });
 
   // 판매자 표는 0034부터 파트너가 자기 행을 읽는다(ADR-0327 결정 1·11·13). 그 범위는 아래 'AZ-T5 판매자 표 ①~⑦'이 본다
@@ -140,8 +139,16 @@ describe('AZ-T5 파트너 전용 DB 사용자', () => {
   });
 
   // 판매자 표 고치기는 0034부터 자기 행의 판매자 정보 칸에 열렸다. 다른 파트너 행을 못 고치는 것은 'AZ-T5 판매자 표 ③'이 본다
-  test('[ASVS v5.0.0-8.4.1] 다른 공연을 지울 권한이 없다', async () => {
-    await expect(partner.transaction(async (tx) => tx.delete(production), { tenantId: A })).rejects.toMatchObject({ cause: { code: '42501' } });
+  test('[ASVS v5.0.0-8.4.1] 조건을 뺀 지우기도 승인된 적이 있는 공연과 다른 파트너의 공연은 지우지 못한다(0177, ADR-0696)', async () => {
+    await admin.db.update(production).set({ saleReview: 'APPROVED', saleApprovedAt: new Date() }).where(sql`${production.id} = ${PROD_A}`);
+    try {
+      expect(await partner.transaction(async (tx) => tx.delete(production).returning({ id: production.id }), { tenantId: A })).toEqual([]);
+      expect(await partner.transaction(async (tx) => tx.delete(event).returning({ id: event.id }), { tenantId: A })).toEqual([]);
+      const left = await admin.db.select({ id: production.id }).from(production).where(sql`${production.id} in (${PROD_A}, ${PROD_B})`);
+      expect(left).toHaveLength(2);
+    } finally {
+      await admin.db.update(production).set({ saleReview: 'DRAFT', saleApprovedAt: null }).where(sql`${production.id} = ${PROD_A}`);
+    }
   });
 
   test('S-T38 ⑦ 배치본·구역·좌석·가격 등급 행은 자기 테넌트로만 넣고 고치며 공개된 틀만 읽는다 [ASVS v5.0.0-8.4.1]', async () => {

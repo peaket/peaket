@@ -857,7 +857,9 @@ export class DrizzleSaleStore implements SaleStore {
         await tx.update(searchAlias).set({ removedAt: new Date(this.#clock.now()) }).where(and(eq(searchAlias.targetKind, 'PRODUCTION'), eq(searchAlias.targetId, p.id), isNull(searchAlias.removedAt)));
         // 회차가 배치본을, 배치본이 좌석·구역·가격 등급을 가리킨다. 가리키는 쪽부터 지운다
         await tx.delete(event).where(and(eq(event.productionId, p.id), eq(event.promoterId, tenantId)));
-        for (const rows of [seat, section, priceTier]) await tx.delete(rows).where(and(eq(rows.venueId, vid), eq(rows.promoterId, tenantId)));
+        await tx.delete(seat).where(and(eq(seat.venueId, vid), eq(seat.promoterId, tenantId)));
+        await tx.delete(section).where(and(eq(section.venueId, vid), eq(section.promoterId, tenantId)));
+        await tx.delete(priceTier).where(and(eq(priceTier.venueId, vid), eq(priceTier.promoterId, tenantId)));
         await tx.delete(venue).where(and(eq(venue.id, vid), eq(venue.promoterId, tenantId)));
         await tx.delete(production).where(mineProduction);
         return images.map((i) => i.id);

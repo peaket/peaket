@@ -71,7 +71,7 @@ export class ReceiveCaseRequested {
     });
     this.#signals?.request(payload.kind, r.result);
     const hook = this.#hooks.get(payload.kind);
-    if (hook) await hook(r.case, nowMs);
+    if (typeof hook === 'function') await hook(r.case, nowMs);
     return { accepted: true, result: r.result, case: r.case };
   }
 }

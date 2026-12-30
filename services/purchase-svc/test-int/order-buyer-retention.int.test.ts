@@ -83,7 +83,7 @@ describe('V-T32 ⑩ 예매자 정보 5년 뒤 파기', () => {
       ['order_compensation', { status: 'FAILED' }],
       ['approval_refund', { status: 'REQUESTED' }],
       ['event_refund_item', { status: 'UNKNOWN', request_id: cancellation }],
-      ['compensation', { status: 'ACCOUNT_PENDING', event_cancellation_request_id: cancellation }],
+      ['compensation', { status: 'ACCOUNT_PENDING', event_cancellation_request_id: cancellation, account_id: randomUUID() }],
       ['retention.order_hold', { reason: 'DISPUTE' }],
       ['retention.order_hold', { reason: 'INVESTIGATION' }],
     ];

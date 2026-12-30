@@ -66,6 +66,7 @@ async function stubOps(page, { decide = decided, after = { pendingSellerChange: 
     signedInAs({ adminAccountId: '0190f3a1-7c2e-7a00-8000-000000000653', role: 'operator' }),
     answers('/v1/ops/promoters', { items: [{ promoterId: PROMOTER_ID, legalName: SELLER.legalName, commissionRateBp: 1000, guaranteeRateBp: 1000, contractChangePending: false }], nextCursor: null }),
     answers(`${DETAIL_PATH}/contract-terms`, { items: [CONTRACT], nextCursor: null }),
+    answers('/v1/ops/sale-reviews', { items: [], nextCursor: null }),
     http.get(`*${DETAIL_PATH}`, () => {
       if (closed && after === null) return unavailable();
       return HttpResponse.json({

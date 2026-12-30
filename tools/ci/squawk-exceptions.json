@@ -970,6 +970,13 @@
     "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
     "expiresAt": "2027-06-30"
   },
+  "services/payment-svc/migrations/0074_walkup_followup.sql": {
+    "rules": [
+      "ban-drop-not-null"
+    ],
+    "reason": "ADR-0691: 매표소에서 산 사람은 계정이 없어 배상 송금의 계정 칸을 비울 수 있게 한다. 온라인 배상은 부르는 쪽(purchase-svc)의 compensation_payee_check가 계정을 꼭 있게 한다. 매표소 배상 줄은 새 판의 코드만 만든다",
+    "expiresAt": "2027-06-30"
+  },
   "services/purchase-svc/migrations/0003_order_tables.sql": {
     "rules": [
       "adding-foreign-key-constraint",
@@ -1214,6 +1221,13 @@
       "ban-drop-not-null"
     ],
     "reason": "ADR-0648: 매표소 판매에는 계정이 없어 seat_sale.account_id를 비울 수 있게 하고, 온라인 판매에 계정이 꼭 있는 것은 seat_sale_channel_account_check가 지킨다. 계정이 빈 행은 매표소를 켠 뒤에만 생겨 앞 판 앱은 읽지 않는다. 소유자 승인 2026-12-29",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0060_walkup_followup.sql": {
+    "rules": [
+      "ban-drop-not-null"
+    ],
+    "reason": "ADR-0691: 매표소에서 산 사람은 계정이 없어 배상의 계정 칸을 비울 수 있게 한다. 계정과 접수한 직원 가운데 꼭 하나가 있는 것은 compensation_payee_check가 지킨다. 매표소 배상 줄은 새 판의 코드만 만든다",
     "expiresAt": "2027-06-30"
   },
   "services/ticket-svc/migrations/0004_scanner_version_vector.sql": {

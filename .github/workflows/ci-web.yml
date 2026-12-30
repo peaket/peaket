@@ -288,6 +288,8 @@ jobs:
           case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
           npm install --global "$pm"
       - run: pnpm install --frozen-lockfile --filter "@peaket/console-host..." --filter "@peaket/partner..."
+      # 콘솔이 가져오는 환불 계좌 규칙(@peaket/validation)은 dist로 내보낸다
+      - run: pnpm --filter "@peaket/validation..." build
       - run: pnpm --filter @peaket/console-host build
       - run: node rich-text/build.mjs
         working-directory: tools/web-checks
