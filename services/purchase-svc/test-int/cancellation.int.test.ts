@@ -538,7 +538,9 @@ describe('견적·취소 Saga', () => {
       (r) => JSON.parse(Buffer.from(r.payload).toString('utf8')) as { type: string; orderId: string; refundAmount?: number; refundReason?: string; seatIds: string[] },
     );
     const completed = events.filter((e) => e.type === 'REFUND_COMPLETED' && e.orderId === w.orderId);
-    expect(completed.map((e) => [e.seatIds, e.refundReason])).toEqual([[[w.seatId], 'USER'], [[seat2], 'USER']]);
+    // Outbox ID는 무작위라 읽은 차례가 취소 차례가 아니다
+    expect(completed).toHaveLength(2);
+    expect(completed.map((e) => [e.seatIds, e.refundReason])).toEqual(expect.arrayContaining([[[w.seatId], 'USER'], [[seat2], 'USER']]));
     expect(completed.reduce((sum, e) => sum + e.refundAmount!, 0)).toBe((await paymentRow(w.paymentId))!.cancelled_amount);
   });
 

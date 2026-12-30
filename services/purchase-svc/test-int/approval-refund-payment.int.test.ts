@@ -1213,7 +1213,7 @@ describe('R-T54·R-T26 정상 경로의 금액·사건·응답', () => {
     await agree(w);
   });
 
-  test('R-T54 정상 세부 3 (R-T26 ②) 주문 둘의 재량 면제 150,000원은 첫 주문부터 채워 100,000·50,000원이고 티켓 취소·주문 상태·주문 사건·Outbox가 그대로다', async () => {
+  test('R-T54 정상 세부 3 (R-T26 ②) 주문 둘의 재량 면제 150,000원은 첫 주문부터 채워 100,000·50,000원이고 티켓 취소·주문 상태·주문 사건이 그대로이며 환급 완료만 알린다', async () => {
     const { first, second, input } = await waiverOfTwo();
     const tickets = ticketSvc();
     const approvalId = randomUUID();
@@ -1223,7 +1223,8 @@ describe('R-T54·R-T26 정상 경로의 금액·사건·응답', () => {
     expect(tickets.calls).toEqual([]);
     const written = (await admin.pool.query<{ reason: string; deduction: number; kind: string }>("select reason, deduction_amount::int as deduction, approval_kind as kind from order_cancellation where approval_id = $1", [approvalId])).rows;
     expect(written).toEqual([first, second].map(() => ({ reason: 'EXCEPTION', deduction: 0, kind: 'DISCRETIONARY_WAIVER' })));
-    for (const w of [first, second]) expect([await orderStatusOf(w), await orderEventsOf(w), await outboxOf(w)]).toEqual(['CONFIRMED', [], []]);
+    // 주문은 그대로지만 돈은 돌려줬으므로 환급 완료만 알린다(ADR-0670)
+    for (const [w, refundAmount] of [[first, 100_000], [second, 50_000]] as const) expect([await orderStatusOf(w), await orderEventsOf(w), await outboxOf(w)]).toEqual(['CONFIRMED', [], [{ type: 'REFUND_COMPLETED', refundAmount }]]);
     expect(await approvals().execute(approvalId, input)).toEqual(answer);
     expect(pgRequests(first, second)).toBe(2);
     await agree(first, second);

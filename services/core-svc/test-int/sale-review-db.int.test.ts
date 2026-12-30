@@ -22,6 +22,8 @@ const clock: Clock = { now: () => NOW, monotonicMs: () => performance.now() };
 const identity = new FakeIdentity();
 const TENANT = randomUUID();
 const PLACE = randomUUID();
+/** 등록할 때 저장된 상호. 요청에 적은 상호가 이와 다르면 바로 덮지 않는다(ADR-0665 결정 4) */
+const STORED_LEGAL_NAME = '(주)피켓공연';
 const SELLER = {
   legalName: '(주)실제디비공연',
   representative: '김대표',
@@ -57,7 +59,7 @@ beforeAll(async () => {
   appDb = await loginFor(admin, pg, 'core_app_login', 'core_app', 4);
   partnerDb = await loginFor(admin, pg, 'core_partner_login', 'core_partner', 4);
   opsDb = await loginFor(admin, pg, 'core_ops_login', 'core_ops', 4);
-  await admin.db.insert(promoter).values({ id: TENANT, legalName: '(주)피켓공연' });
+  await admin.db.insert(promoter).values({ id: TENANT, legalName: STORED_LEGAL_NAME });
   await admin.db.insert(place).values({ id: PLACE, name: '피켓홀', address: '서울 어딘가 1', region: '서울', createdBy: randomUUID() });
   svc = await createService({
     name: 'core-svc-sale-review-db',
@@ -167,7 +169,7 @@ async function productionRow(productionId: string) {
 }
 
 describe('관제 판매 승인 실제 PostgreSQL 경로(S-T41 ①③④⑤)', () => {
-  test('S-T41 ①⑤_ core_partner가 판매자 정보를 쓰고 core_ops가 목록·상세를 읽는다(목록은 연락처·사업자번호 0건, 상세는 판매자 정보)', async () => {
+  test('S-T41 ①⑤_ core_partner가 비어 있던 판매자 정보를 채우고 다른 상호는 변경 요청으로 남기며, core_ops가 목록·상세를 읽는다(목록은 연락처·사업자번호 0건, 상세는 판매자 정보)', async () => {
     const p = await makeProduction();
     const r = await request(partnerAdmin(), p.productionId);
     expect(r.statusCode).toBe(202);
@@ -180,7 +182,7 @@ describe('관제 판매 승인 실제 PostgreSQL 경로(S-T41 ①③④⑤)', ()
 
     const seller = (await admin.pool.query('select legal_name, representative, address, phone, email, business_reg_no, mail_order_report_no, exemption_basis, verified_at from promoter where id = $1', [TENANT])).rows[0] as Record<string, unknown>;
     expect(seller).toMatchObject({
-      legal_name: SELLER.legalName,
+      legal_name: STORED_LEGAL_NAME,
       representative: SELLER.representative,
       address: SELLER.address,
       phone: SELLER.phone,
@@ -190,6 +192,9 @@ describe('관제 판매 승인 실제 PostgreSQL 경로(S-T41 ①③④⑤)', ()
       exemption_basis: null,
       verified_at: null,
     });
+    const pending = (await admin.pool.query('select changes, status from seller_profile_change where promoter_id = $1', [TENANT])).rows;
+    expect(pending).toEqual([{ changes: expect.anything(), status: 'IN_REVIEW' }]);
+    expect(JSON.stringify(pending[0])).toContain(SELLER.legalName);
     // 계좌 모양만 보고 저장하지 않는다(지급대행 연동 전, LCH-110)
     const stored = JSON.stringify((await admin.pool.query('select * from promoter where id = $1', [TENANT])).rows);
     expect(stored).not.toContain('1002-345-678901');
@@ -198,14 +203,14 @@ describe('관제 판매 승인 실제 PostgreSQL 경로(S-T41 ①③④⑤)', ()
     const s = await partnerStatus(partnerAdmin(), p.productionId);
     expect(s.statusCode).toBe(200);
     expect(s.headers['cache-control']).toBe('no-store');
-    expect(JSON.parse(s.payload)).toMatchObject({ saleReview: 'SUBMITTED', rejectionReason: null, seller: { legalName: SELLER.legalName, phone: SELLER.phone } });
+    expect(JSON.parse(s.payload)).toMatchObject({ saleReview: 'SUBMITTED', rejectionReason: null, seller: { legalName: STORED_LEGAL_NAME, phone: SELLER.phone } });
 
     const l = await list(opsViewer(), '?status=SUBMITTED&limit=100');
     expect(l.statusCode).toBe(200);
     expect(l.headers['cache-control']).toBe('no-store');
     const items = JSON.parse(l.payload).items as { productionId: string; promoterName: string }[];
     const item = items.find((x) => x.productionId === p.productionId);
-    expect(item?.promoterName).toBe(SELLER.legalName);
+    expect(item?.promoterName).toBe(STORED_LEGAL_NAME);
     expect(item).not.toHaveProperty('seller');
     expect(l.payload).not.toContain(SELLER.phone);
     expect(l.payload).not.toContain(SELLER.businessRegNo);
@@ -214,7 +219,7 @@ describe('관제 판매 승인 실제 PostgreSQL 경로(S-T41 ①③④⑤)', ()
     expect(d.statusCode).toBe(200);
     expect(d.headers['cache-control']).toBe('no-store');
     const out = JSON.parse(d.payload) as { seller: Record<string, unknown>; events: { eventId: string }[]; rejectionReason: string | null };
-    expect(out.seller).toMatchObject({ legalName: SELLER.legalName, representative: SELLER.representative, phone: SELLER.phone, businessRegNo: SELLER.businessRegNo });
+    expect(out.seller).toMatchObject({ legalName: STORED_LEGAL_NAME, representative: SELLER.representative, phone: SELLER.phone, businessRegNo: SELLER.businessRegNo });
     expect(out.events.map((e) => e.eventId)).toEqual([p.eventId]);
     expect(out.rejectionReason).toBeNull();
   });

@@ -36,7 +36,7 @@ test('도구 앱 다섯(웹·파트너·관제·스캐너·포렌식)을 모두 
 test('도구 HTML에서 스타일시트 링크만 문서 차례대로 뽑는다', () => {
   const html = `<link rel="preload" href="/f.woff2"><link rel="stylesheet" href="/a.css" data-precedence="next"><link href='/b.css?x=1&amp;y=2' rel=stylesheet><link rel="icon" href="/i.ico">`;
   assert.deepEqual(stylesheetHrefs(html), ['/a.css', '/b.css?x=1&y=2']);
-  // 줄인 HTML(html-webpack-plugin)은 속성 값의 따옴표를 뺀다
+  // 따옴표를 뺀 속성 값도 HTML로 옳다
   assert.deepEqual(stylesheetHrefs('<script defer src=/a.js></script><link href=/assets/main.1.css rel=stylesheet><link rel=preload href=/x.css>'), ['/assets/main.1.css']);
   // rel은 낱말 목록이고 data-href 같은 다른 속성은 href가 아니다
   assert.deepEqual(stylesheetHrefs('<link data-href="/no.css" rel="stylesheet alternate" href="/alt.css">'), ['/alt.css']);

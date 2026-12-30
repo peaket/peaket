@@ -158,8 +158,8 @@ export default (_env, argv) => {
     },
     plugins: [
       seedCssPoc
-        ? new HtmlWebpackPlugin({ filename: 'poc-seed-css.html', template: path.join(dirname, 'src/poc-seed-css.html') })
-        : new HtmlWebpackPlugin({ template: path.join(dirname, 'src/index.html') }),
+        ? new HtmlWebpackPlugin({ minify: false, filename: 'poc-seed-css.html', template: path.join(dirname, 'src/poc-seed-css.html') })
+        : new HtmlWebpackPlugin({ minify: false, template: path.join(dirname, 'src/index.html') }),
       // 화면 목록(/preview)은 개발 서버에서만 연다(design.md 결정 7)
       new webpack.DefinePlugin({
         __PREVIEW__: JSON.stringify(dev),

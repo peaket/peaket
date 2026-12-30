@@ -180,6 +180,12 @@ test('F0112U ⑥ 토큰이 든 화면 주소에서 스크립트 주소 없는 �
   expect(page.url(), '화면이 주소를 바꿔 이 시험이 보려는 값이 없다').toContain('/scan/evt-1025?token=query-secret');
   await page.evaluate(() => void window.dispatchEvent(new ErrorEvent('error', { message: `주소 없는 오류 ${location.href}` })));
   await expect.poll(() => seen.reports.some((r) => r.body.includes('주소 없는 오류'))).toBe(true);
+  // 아는 화면이면 그 틀이 남는다. 주소만 바꾸고 같은 차례에 오류를 내 화면이 옮겨 갈 틈을 주지 않는다
+  await page.evaluate(() => {
+    window.history.replaceState(null, '', '/scan?token=query-secret');
+    window.dispatchEvent(new ErrorEvent('error', { message: `아는 화면 오류 ${location.href}` }));
+  });
+  await expect.poll(() => seen.reports.some((r) => r.body.includes('아는 화면 오류'))).toBe(true);
   await page.addScriptTag({ url: `${ORIGIN}/assets/f0112u-own-file.js?dpl=d1` });
   await expect.poll(() => seen.reports.some((r) => r.body.includes('자기 파일 오류'))).toBe(true);
 
@@ -190,7 +196,9 @@ test('F0112U ⑥ 토큰이 든 화면 주소에서 스크립트 주소 없는 �
     const line = seen.reports.find((r) => r.body.includes(text)).body.split('\n').find((l) => l.includes('"exception"'));
     return JSON.parse(line).exception.values[0].stacktrace.frames;
   };
-  expect(framesOf('주소 없는 오류').map((f) => f.filename)).toEqual(['app:///scan/[eventId]']);
+  // 스캐너에 회차 ID가 든 주소는 없다. 틀에 없는 주소는 통째로 (unknown)이 되어 ID가 남지 않는다
+  expect(framesOf('주소 없는 오류').map((f) => f.filename)).toEqual(['app:///(unknown)']);
+  expect(framesOf('아는 화면 오류').map((f) => f.filename)).toEqual(['app:///scan']);
   expect(framesOf('자기 파일 오류').at(-1)).toMatchObject({ filename: `${ORIGIN}/assets/f0112u-own-file.js`, function: 'ownFile', lineno: 3 });
   expect(seen.foreign).toEqual([]);
 });

@@ -25,3 +25,4 @@ overrides:                  # 막힌 판을 요구 범위 안의 출처 증명 �
   'ws@^8': 8.23.1           # webpack-dev-server 전이(8.22.0). GHSA-37g9-w4hg-h9qr(high) 수정 판. 직접 쓰는 realtime-gw·v0-monolith도 같은 판(CIFIX-2026-12-04 2.4)
   'http-proxy-middleware@^4': 4.2.2  # webpack-dev-server 전이(4.2.1). GHSA-hvp5-3mrg-q5hg(high) 수정 판(CIFIX-2026-12-04 2.4)
   es-toolkit: 1.53.1        # @nestjs/swagger 전이(1.52.0). GHSA-mc5p-3gj7-h877(high) 수정 판(CIFIX-2026-12-25)
+  'html-webpack-plugin>html-minifier-terser': '-'  # 관제 HTML은 줄이지 않는다(webpack.config.mjs minify: false). 수정 판이 없는 GHSA-8hjf-fpv2-qp3w·GHSA-fqqw-8w82-9whr(high) 때문에 뺀다

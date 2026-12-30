@@ -131,6 +131,8 @@ async function offerDirect(ticketId: string, from: string, to: string, expiresAt
 const ticketRow = async (id: string) => (await q<{ account_id: string; status: string; transfer_pending: boolean; version: string }>('select account_id, status, transfer_pending, version from ticket where id = $1', [id]))[0]!;
 const offerRow = async (id: string) => (await q<{ status: string; withdraw_reason: string | null }>('select status, withdraw_reason from transfer_offer where id = $1', [id]))[0]!;
 const outboxRows = async (eventId: string) => q<{ topic: string; msg_key: string; payload: Buffer }>('select topic, msg_key, payload from outbox where topic = $1 and msg_key = $2 order by seq', ['trade.tickets', eventId]);
+/** 양도 사건만. 표를 만들 때의 발권 사건도 같은 토픽으로 나간다(ADR-0664) */
+const transferRows = async (eventId: string) => (await outboxRows(eventId)).filter((r) => String(r.payload).includes('"type":"TRANSFER_'));
 const noticeRows = async (offerId?: string) => q<{ type: string; party: string; offer_id: string; account_id: string; reason: string | null; sent_at: Date | null }>('select type, party, offer_id, account_id, reason, sent_at from transfer_notice where ($1::uuid is null or offer_id = $1::uuid) order by created_at, account_id', [offerId ?? null]);
 
 describe('F-05-11 T3 R-T25 ③ 연기 철회(PostgreSQL)', () => {
@@ -180,18 +182,18 @@ describe('F-05-11 T8 Outbox 여섯 사건(PostgreSQL)', () => {
     const w = world();
     const t = (await issue(w.a, w.event, 1))[0]!;
     const r = await transfers.createOffer({ ticketId: t, accountId: w.a, sessionId: SESSION, reauthToken: 'r', recipientRef: (await transfers.lookupRecipient({ accountId: w.a, memberCode: w.codeB })).recipientRef, idempotencyKey: randomUUID() });
-    expect((await outboxRows(w.event)).map((x) => x.topic)).toEqual(['trade.tickets']);
-    const first = (await outboxRows(w.event))[0]!;
+    expect((await transferRows(w.event)).map((x) => x.topic)).toEqual(['trade.tickets']);
+    const first = (await transferRows(w.event))[0]!;
     expect(String(first.payload)).toContain('TRANSFER_OFFERED');
     expect(first.msg_key).toBe(w.event);
     const firstKey = (JSON.parse(String(first.payload)) as { eventKey: string }).eventKey;
     await transfers.reject({ offerId: r.offerId, accountId: w.b });
-    const rows = await outboxRows(w.event);
+    const rows = await transferRows(w.event);
     expect(rows).toHaveLength(2);
     expect(String(rows[1]!.payload)).toContain('TRANSFER_REJECTED');
     await transfers.reject({ offerId: r.offerId, accountId: w.b });
-    expect(await outboxRows(w.event)).toHaveLength(2);
-    expect((JSON.parse(String((await outboxRows(w.event))[0]!.payload)) as { eventKey: string }).eventKey).toBe(firstKey);
+    expect(await transferRows(w.event)).toHaveLength(2);
+    expect((JSON.parse(String((await transferRows(w.event))[0]!.payload)) as { eventKey: string }).eventKey).toBe(firstKey);
     expect(firstKey).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(typeof (JSON.parse(String(first.payload)) as { occurredAt: unknown }).occurredAt).toBe('number');
     // 철회·만료도 실제 표에 한 행씩 남고 accountId가 보낸 사람이다.
@@ -201,7 +203,7 @@ describe('F-05-11 T8 Outbox 여섯 사건(PostgreSQL)', () => {
     const t3 = (await issue(w.a, w.event, 1))[0]!;
     await offerDirect(t3, w.a, w.b, clock.now() - 1);
     expect(await transfers.expireOffers()).toBeGreaterThanOrEqual(1);
-    const all = await outboxRows(w.event);
+    const all = await transferRows(w.event);
     const payloads = all.map((x) => JSON.parse(String(x.payload)) as { type: string; accountId: string });
     expect(payloads.filter((p) => p.type === 'TRANSFER_WITHDRAWN')).toHaveLength(1);
     expect(payloads.filter((p) => p.type === 'TRANSFER_EXPIRED')).toHaveLength(1);

@@ -280,12 +280,12 @@ test.describe('FE-T31 파트너 320: 휴대폰에서 큰 화면 전용 일은 �
     expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth + 1);
   });
 
-  test('SCR-020 판매자 정보: 검토 중 요청은 요청일·바꿀 항목·POL-039를 보이고 변경 요청은 숨는다', async ({ page }) => {
+  test('SCR-020 판매자 정보: 검토 중 요청은 요청일·바꿀 항목·재확인 안내를 보이고 변경 요청은 숨는다', async ({ page }) => {
     await stubPartnerApi(page, sellerRoutes({ ...LIVE_SELLER, pendingChange: sellerChangeState({ fields: ['legalName', 'representative'] }) }));
     await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
     await expect(page.getByText('검토 중 · 10/15 요청').first()).toBeVisible();
     await expect(page.getByText(/바꿀 항목: 상호 · 대표자/)).toBeVisible();
-    await expect(page.getByText(/POL-039/)).toBeVisible();
+    await expect(page.locator('.banner').filter({ hasText: '바꿀 항목' })).toContainText('PEAKET 운영자가 판매자 정보를 다시 확인합니다');
     await expect(page.getByRole('button', { name: '변경 요청' })).toBeHidden();
   });
 

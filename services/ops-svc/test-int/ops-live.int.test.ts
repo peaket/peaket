@@ -619,7 +619,10 @@ describe('F-03-1 접속자와 위젯(실제 ops-svc·PostgreSQL·Prometheus)', (
     expect(restQ.headers['cache-control']).toBe('no-store');
     const q = OpsWidgetQueueAdmissionRateSummary.parse(JSON.parse(restQ.payload));
     const p = OpsWidgetPurchasePgStatusSummary.parse(JSON.parse(restP.payload));
-    expect({ ...q, series: undefined }).toEqual({ widgetKey: Q, source: 'prometheus', at: atIso, eventId: E7, ratio: METRICS.ratio, target: METRICS.target, slotsUsed: METRICS.slotsUsed, inFlight: METRICS.inFlight, soonWaiting: METRICS.soonWaiting, soonWaitP99Seconds: expect.closeTo(1.99, 5), series: undefined });
+    // 그래프의 지난 값은 위젯 조회만 싣는다(ADR-0655). 같은 창이라 추세와 점 수가 같다
+    expect(q.history!.lines.slotsUsed).toHaveLength(61);
+    expect(new Set(q.history!.lines.slotsUsed)).toEqual(new Set([METRICS.slotsUsed]));
+    expect({ ...q, series: undefined, history: undefined }).toEqual({ widgetKey: Q, source: 'prometheus', at: atIso, eventId: E7, ratio: METRICS.ratio, target: METRICS.target, slotsUsed: METRICS.slotsUsed, inFlight: METRICS.inFlight, soonWaiting: METRICS.soonWaiting, soonWaitP99Seconds: expect.closeTo(1.99, 5), series: undefined });
     // 15분 창, 15초 간격 = 61점
     expect(q.series).toHaveLength(61);
     expect(new Set(q.series!.map((x) => x.ratio))).toEqual(new Set([METRICS.ratio]));
@@ -651,7 +654,7 @@ describe('F-03-1 접속자와 위젯(실제 ops-svc·PostgreSQL·Prometheus)', (
     ] as const) {
       const f = s.of('widget').find((x) => (x.data as { widgetKey: string }).widgetKey === key)!;
       expect(f.id).toBe(String(nowMs));
-      const { series: _drop, ...restValue } = rest as typeof rest & { series?: unknown };
+      const { series: _series, history: _history, ...restValue } = rest as typeof rest & { series?: unknown; history?: unknown };
       expect(f.data).toEqual({ widgetKey: key, at: atIso, value: restValue });
     }
     s.close();

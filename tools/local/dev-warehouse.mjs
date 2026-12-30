@@ -2,7 +2,7 @@
 // - 회차 기준 자료는 core-svc 릴레이가 수집 폴더에 쓴다(PEAKET_ANALYTICS_INTAKE_DIR)
 // - 운영의 10분 CronJob 자리를 여기서 1분마다 부른다. 앞 실행이 끝나야 다음을 부른다
 // - dbt는 data/.venv에 따로 설치한다. 없으면 적재만 하고 마감은 돌리지 않는다
-import { createHash } from 'node:crypto';
+import { hkdfSync } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -28,7 +28,7 @@ export function ingestEnv({ common, kafka, clickhouse, password, adminPort }) {
     PEAKET_ANALYTICS_CLICKHOUSE_USER: 'bronze_writer',
     PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD: password,
     PEAKET_ANALYTICS_CLICKHOUSE_TOPOLOGY: 'single',
-    PEAKET_ANALYTICS_PSEUDONYM_KEY: createHash('sha256').update(`analytics-pseudonym:${password}`).digest('base64'),
+    PEAKET_ANALYTICS_PSEUDONYM_KEY: Buffer.from(hkdfSync('sha256', password, '', 'analytics-pseudonym', 32)).toString('base64'),
     PEAKET_ADMIN_PORT: String(adminPort),
   };
 }

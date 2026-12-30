@@ -1,5 +1,5 @@
 // 통합 시험용: 실제 브론즈 DDL(data/clickhouse/bronze)과 dbt 모델 SQL(data/models)로 실버 표를 만든다.
-// 표 모양을 시험에 옮겨 적으면 모델이 바뀌어도 시험이 통과하므로 파일을 그대로 읽는다. dbt는 띄우지 않고 이 모델들이 쓰는 Jinja 네 가지만 바꾼다
+// 표 모양을 시험에 옮겨 적으면 모델이 바뀌어도 시험이 통과하므로 파일을 그대로 읽는다. dbt는 띄우지 않고 이 모델들이 쓰는 Jinja 다섯 가지만 바꾼다
 // (모르는 Jinja가 남으면 던진다). 여러 번 고쳐 쓰는 증분 동작은 dbt 통합 시험(data/tests_int) 몫이다.
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,7 @@ function render(rel: string): string {
     .replace(/\{\{\s*config\([\s\S]*?\)\s*\}\}/g, '')
     .replace(/\{\{\s*source\('([a-z_]+)',\s*'([a-z_]+)'\)\s*\}\}/g, '$1.$2')
     .replace(/\{\{\s*ref\('(stg|slv)_([a-z_]+)'\)\s*\}\}/g, (_m, layer: string, name: string) => `${layer === 'stg' ? 'staging' : 'silver'}.${layer}_${name}`)
+    .replace(/\{\{\s*kst_date\('([^']+)'\)\s*\}\}/g, "toDate($1, 'Asia/Seoul')")
     .replace(/\{\{\s*event_filter\([^)]*\)\s*\}\}/g, '1 = 1')
     .replace(/\{\{\s*ms\('(\w+)'\)\s*\}\}/g, "if(JSONHas(payload, '$1') AND JSONType(payload, '$1') != 'Null', fromUnixTimestamp64Milli(JSONExtractInt(payload, '$1')), NULL)");
   if (/\{\{|\{%/.test(sql)) throw new Error(`${rel}에 이 시험이 모르는 Jinja가 있다`);
