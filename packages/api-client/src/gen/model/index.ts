@@ -1691,7 +1691,6 @@ export * from './serviceUnavailableResponse';
 export * from './settlementApprovalBrief';
 export * from './settlementApprovalBriefStatus';
 export * from './settlementStatement';
-export * from './settlementStatementHoldReason';
 export * from './settlementStatementKind';
 export * from './settlementStatementLastDispute';
 export * from './settlementStatementLastDisputeReasonCode';

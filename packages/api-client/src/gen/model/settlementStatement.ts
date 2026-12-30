@@ -9,7 +9,6 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
-import type { SettlementStatementHoldReason } from './settlementStatementHoldReason';
 import type { SettlementStatementKind } from './settlementStatementKind';
 import type { SettlementStatementLastDispute } from './settlementStatementLastDispute';
 import type { SettlementStatementOffsetsItem } from './settlementStatementOffsetsItem';
@@ -59,7 +58,7 @@ export interface SettlementStatement {
   /** SUPERSEDED는 다시 계산해 새 판으로 바뀐 옛 판이다. 금액은 알린 그대로 남는다(settlement §4.1·§4.4, 추천 적용 2026-10-28, 기술 검토 중간-043) */
   status?: SettlementStatementStatus;
   /** RECALCULATION은 회차 취소·연기 환급을 반영해 다시 계산하는 중이라 멈춘 것(settlement §4.4, ADR-0673). ACCOUNT_MISMATCH는 포트원 파트너의 정산 계좌가 PEAKET 기록과 달라 그 파트너의 포트원 결제분 지급을 멈춘 것(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). SALE_SUSPENDED는 그 회차의 공연이 판매 중지되어 지급을 멈춘 것(settlement §6, 추천 적용 2026-10-28, ADR-0123) */
-  holdReason?: SettlementStatementHoldReason;
+  holdReason?: string;
   disputeDueAt?: string;
   payoutDate?: string;
   /** 정산 은행 코드(docs/data.md promoter.payout_bank_code). 화면은 은행 이름으로 바꿔 끝 4자리와 함께 보인다(ADR-0162 결정 5, 추천 적용 2026-10-30) */

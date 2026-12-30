@@ -25,6 +25,7 @@ import { FakeIdentity, fan, quiet, testMedia } from '../test/support.js';
 import { startValkey, type ValkeyContainer } from '../../queue-svc/test-int/valkey.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 import { loginFor } from './roles.js';
+import { payoutAgenciesOff, READY_SELLER } from './seller-ready.js';
 import { DrizzleProductStore } from '../src/modules/shop/adapters/db/drizzle-product-store.js';
 
 type Confirm = Parameters<MerchPayments['confirm']>[0];
@@ -120,7 +121,7 @@ beforeAll(async () => {
   await ensureOutboxPartitions(admin, systemClock);
   appDb = await loginFor(admin, pg, 'core_app_login', 'core_app', 12);
   partnerDb = await loginFor(admin, pg, 'core_partner_login', 'core_partner', 4);
-  await admin.db.insert(promoter).values({ id: SELLER, legalName: '(주)루멘굿즈' });
+  await admin.db.insert(promoter).values({ id: SELLER, legalName: '(주)루멘굿즈', ...READY_SELLER });
   const [placeId, productionId] = [randomUUID(), randomUUID()];
   await admin.db.insert(place).values({ id: placeId, name: '루멘홀', address: '서울특별시 마포구', region: '서울', createdBy: SELLER });
   await admin.db.insert(production).values({ id: productionId, promoterId: SELLER, placeId, title: '루멘 콘서트', genre: '콘서트', saleReview: 'DRAFT' });
@@ -139,7 +140,7 @@ beforeAll(async () => {
   ordering = new CreateMerchOrder({ store, stock, held, clock, consentVersion: CONSENT });
   svc = await createService({
     name: 'core-svc',
-    module: AppModule.register({ database: appDb, notifyDatabase: appDb, partnerDatabase: partnerDb, media: testMedia(), shop: { stock, payments, held } }),
+    module: AppModule.register({ database: appDb, notifyDatabase: appDb, partnerDatabase: partnerDb, media: testMedia(), payoutRegistration: payoutAgenciesOff, shop: { stock, payments, held } }),
     env: { PEAKET_ENV: 'ci' },
     clock,
     logDestination: quiet(),

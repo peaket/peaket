@@ -21,6 +21,6 @@
     "apps/web/src/_pages/shop-cart/ui/ShopCartLive.tsx": 1,
     "apps/web/src/_pages/signup-consent/ui/SignupForm.tsx": 1,
     "apps/web/src/features/identity-verify/ui/VerifyFlow.tsx": 1,
-    "apps/web/src/widgets/ticket-wallet/ui/BoothReissueLive.tsx": 2
+    "apps/web/src/widgets/ticket-wallet/ui/BoothReissueLive.tsx": 1
   }
 }

@@ -292,7 +292,7 @@ test('I-T91 ⑥ I-T92 ④ I-T93 ④ I-T90 ⑤ 화면 흐름 모듈로 실제 ide
   expect((await check.run({ scannerSessionId, deviceId: DEVICE })).valid).toBe(true);
   // 스태프 화면은 같은 출처의 상대 주소로 부른다(프록시가 게이트웨이로 넘긴다)
   const scan = mods.scan.createScannerSessionApi({ fetch: (path, init) => f(new URL(path, gw.url).href, init) });
-  expect(await scan.current()).toMatchObject({ kind: 'ok', scanner: { sessionId: scannerSessionId, deviceName: DEVICE_NAME, eventId: E1 } });
+  expect(await scan.current()).toMatchObject({ kind: 'ok', scanners: [{ sessionId: scannerSessionId, deviceName: DEVICE_NAME, eventId: E1 }] });
   // 받는 쪽 작업이 다른 토큰(SESSION_END)은 거절되고 세션은 그대로다
   const wrongOp = (await signer.reauth({ accountId: me.accountId, sessionId: me.sessionId, provider: 'google', strength: 'verified', operation: 'SESSION_END' }, Date.now())).token;
   expect(await scan.end(scannerSessionId, wrongOp)).toEqual({ kind: 'reauth' });
@@ -300,7 +300,7 @@ test('I-T91 ⑥ I-T92 ④ I-T93 ④ I-T90 ⑤ 화면 흐름 모듈로 실제 ide
   const reauth = (await signer.reauth({ accountId: me.accountId, sessionId: me.sessionId, provider: 'google', strength: 'verified', operation: 'SCANNER_SESSION_END' }, Date.now())).token;
   expect(await scan.end(scannerSessionId, reauth)).toEqual({ kind: 'done' });
   expect((await check.run({ scannerSessionId, deviceId: DEVICE })).valid).toBe(false);
-  expect(await scan.current()).toEqual({ kind: 'ok', scanner: null });
+  expect(await scan.current()).toEqual({ kind: 'ok', scanners: [] });
   // 같은 트랜잭션의 세션 종료 사건(사유 LOGOUT, 키 계정 ID)
   const outbox = await database.pool.query<{ payload: Buffer }>("select payload from outbox where topic = 'control.sessions-terminated' and msg_key = $1 order by seq", [me.accountId]);
   expect(outbox.rows.map((r) => JSON.parse(r.payload.toString()) as { sessionId: string; reason: string }).filter((v) => v.sessionId === scannerSessionId).map((v) => v.reason)).toEqual(['LOGOUT']);

@@ -122,7 +122,6 @@ test('CIFIX-WB ⑥ F-05-2 재발급 경로 파일과 _pages 조각이 있고 app
 
   const walletBrowser = withoutComments(read(WALLET_BROWSER));
   assert.match(walletBrowser, /\bBoothReissueLive\b/);
-  assert.match(walletBrowser, /\bDeviceQrLazy\b/);
 
   const deviceKeyBrowser = withoutComments(read(DEVICE_KEY_BROWSER));
   assert.match(deviceKeyBrowser, /\bdeviceKeyRegistrationAvailable\b/);

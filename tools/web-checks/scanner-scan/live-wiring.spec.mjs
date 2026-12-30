@@ -664,7 +664,8 @@ for (const [name, size] of [['휴대폰', { width: 390, height: 844 }], ['태블
     await expect(startButton(page)).toBeEnabled();
     s.fail.shift = { status: 409, type: 'no-placement' };
     await page.goto('/setup?live=1');
-    await expect(page.getByText('현장 책임자에게 기기 배치를 요청하세요')).toBeVisible();
+    // 책임자는 스스로 배치할 수 있다(ADR-0687)
+    await expect(page.getByText('현장 관리에서 이 기기를 배치하세요')).toBeVisible();
     await expectNoPublished(page, '배치 없음');
   });
 }

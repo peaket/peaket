@@ -187,7 +187,7 @@ test('O-T52 ⑥⑦ 기본 폭: 상태가 섞인 목록에서 ISSUED·ACTIVE 두 
   for (const s of ['TRANSFER_PENDING', 'CANCEL_REQUESTED', 'REFUNDED', 'FLAGGED', 'VOIDED']) await expect(qrOf(page, t[s]), s).toHaveCount(0);
   // 배지·문장은 정본 글 그대로
   for (const badge of ['양도 요청 중', '취소 접수됨', '환급됨', '확인 중', '무효']) await expect(page.getByText(badge, { exact: true }), badge).toBeVisible();
-  for (const note of ['입장 기록 마감 뒤 환급됩니다', '현장에서 입장 기록을 확인하고 있습니다', '입금이 확인되지 않아 티켓이 무효가 되었습니다']) await expect(page.getByText(note), note).toBeVisible();
+  for (const note of ['입장 기록 마감 뒤 환급됩니다', '현장에서 입장 기록을 확인하고 있습니다', '쓸 수 없는 티켓입니다. 예매 내역에서 확인해 주세요']) await expect(page.getByText(note), note).toBeVisible();
   // 요약 200 회차는 공연명, 404 회차의 표는 남고 공연명 자리에 안내 글
   await expect(page.getByText('LUMEN 콘서트 2026 서울')).not.toHaveCount(0);
   await expect(page.getByText('공연 정보를 불러오지 못했습니다')).toHaveCount(1);

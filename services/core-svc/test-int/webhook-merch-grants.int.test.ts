@@ -18,6 +18,7 @@ import { DrizzleShopOrderStore } from '../src/modules/shop/index.js';
 import { FakeIdentity, quiet, testMedia, webhookSecretOf } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
+import { payoutAgenciesOff, READY_SELLER } from './seller-ready.js';
 
 const NOW = Date.parse('2026-11-20T00:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -196,9 +197,9 @@ beforeAll(async () => {
   partner = await loginFor(admin, pg, 'core_partner_login', 'core_partner', 1);
   partnerSvc = await loginFor(admin, pg, 'core_partner_svc_login', 'core_partner', 2);
   await admin.db.insert(promoter).values([
-    { id: A, legalName: '(주)에이' },
-    { id: B, legalName: '(주)비' },
-    { id: C, legalName: '(주)계약없음' },
+    { id: A, legalName: '(주)에이', ...READY_SELLER },
+    { id: B, legalName: '(주)비', ...READY_SELLER },
+    { id: C, legalName: '(주)계약없음', ...READY_SELLER },
   ]);
   await admin.db.insert(place).values({ id: PLACE, name: '피켓홀', address: '서울 어딘가 1', region: '서울', createdBy: A });
   await admin.db.insert(production).values({ id: PROD_A, promoterId: A, placeId: PLACE, title: 'LUMEN 콘서트', genre: '콘서트', saleReview: 'DRAFT' });
@@ -206,7 +207,7 @@ beforeAll(async () => {
   vi.stubEnv('PEAKET_INTERNAL_TOKEN', TOKEN);
   svc = await createService({
     name: 'core-svc',
-    module: AppModule.register({ database: app, notifyDatabase: app, partnerDatabase: partnerSvc, media: testMedia() }),
+    module: AppModule.register({ database: app, notifyDatabase: app, partnerDatabase: partnerSvc, media: testMedia(), payoutRegistration: payoutAgenciesOff }),
     env: { PEAKET_ENV: 'ci' },
     clock: systemClock,
     logDestination: quiet(),
@@ -662,7 +663,7 @@ describe('웹훅 끝점·굿즈 주문·상품 수수료율의 앱 역할 쓰기
     });
   });
 
-  test('AZ-T18 ⑧자 상품 수수료율 트리거가 호출자 권한 함수로 넣기·고치기 전 행마다 돌고, 그 밖의 트리거는 표시 판본 하나이며, 파트너의 상품 고치기 칸이 ADR-0338 결정 4의 목록이다 [ASVS v5.0.0-8.4.1] [ASVS v5.0.0-8.2.3]', async () => {
+  test('AZ-T18 ⑧자 상품 수수료율 트리거가 호출자 권한 함수로 넣기·고치기 전 행마다 돌고, 그 밖의 트리거는 표시 판본과 그림 보관이며, 파트너의 상품 고치기 칸이 ADR-0338 결정 4의 목록이다 [ASVS v5.0.0-8.4.1] [ASVS v5.0.0-8.2.3]', async () => {
     const rows = async <T extends Record<string, unknown>>(text: string, params: unknown[] = []) => (await admin.pool.query<T>(text, params)).rows;
     // tgtype 비트: 1 행마다, 2 BEFORE, 4 INSERT, 8 DELETE, 16 UPDATE(PostgreSQL pg_trigger)
     const triggers = await rows(
@@ -711,6 +712,21 @@ describe('웹훅 끝점·굿즈 주문·상품 수수료율의 앱 역할 쓰기
           of_columns: 0,
           no_when: true,
           proname: 'display_revision_changed',
+          prosecdef: true,
+          proconfig: ['search_path=pg_catalog, pg_temp'],
+        },
+        // 상품 사진을 바꾸거나 지울 때 팬에게 보인 그림을 보관 표에 적는다(0173, ADR-0674). 사진 칸이 바뀔 때만 돈다
+        {
+          tgname: 'product_image_display_hold',
+          tgenabled: 'O',
+          for_each_row: true,
+          before: false,
+          on_insert: false,
+          on_delete: false,
+          on_update: true,
+          of_columns: 1,
+          no_when: false,
+          proname: 'product_image_removed',
           prosecdef: true,
           proconfig: ['search_path=pg_catalog, pg_temp'],
         },

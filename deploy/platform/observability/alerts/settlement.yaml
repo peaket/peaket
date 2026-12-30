@@ -24,7 +24,7 @@ spec:
             dashboard_url: /d/peaket-svc-payment-svc
             description: 'CS 처리함의 지급 지연 건에서 정산서를 확인하고, 결제사 화면에서 그 지급의 상태를 본다(RB-19).'
         - alert: settlement_payout_failed
-          expr: sum by (pg, reason) (increase(settlement_payout_failed_total[30m])) > 0
+          expr: sum by (pg) (increase(settlement_payout_failed_total[30m])) > 0
           labels:
             severity: sev3
             kind: cause
@@ -32,7 +32,7 @@ spec:
             summary: 결제사가 지급에 실패했다
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-19.md
             dashboard_url: /d/peaket-svc-payment-svc
-            description: 'reason이 ACCOUNT면 파트너의 계좌를, LIMIT_KYC면 셀러 심사를 본다. TRANSIENT는 다음 영업일에 자동으로 한 번 다시 보낸다(settlement §12, RB-19).'
+            description: '대시보드에서 까닭(reason)을 본다. ACCOUNT면 파트너의 계좌를, LIMIT_KYC면 셀러 심사를 본다. TRANSIENT는 다음 영업일에 자동으로 한 번 다시 보낸다(settlement §12, RB-19).'
         - alert: settlement_webhook_signature_invalid
           expr: sum(increase(settlement_webhook_signature_invalid_total[10m])) >= 5
           labels:
@@ -44,7 +44,7 @@ spec:
             dashboard_url: /d/peaket-svc-payment-svc
             description: '누군가 지급 결과를 꾸며 보내거나 웹훅 키가 어긋났다. 보내는 쪽 주소를 보고, 키를 바꾼 직후면 새 키가 들어갔는지 확인한다(RB-19).'
         - alert: settlement_pg_balance_diff
-          expr: max by (pg, store) (abs(settlement_pg_balance_diff_krw)) > 10000
+          expr: max by (pg) (abs(settlement_pg_balance_diff_krw)) > 10000
           for: 1m
           labels:
             severity: sev3
@@ -66,7 +66,7 @@ spec:
             dashboard_url: /d/peaket-svc-payment-svc
             description: '이 파트너의 지급은 멈춰 있다. 파트너가 같은 계좌를 다시 저장하면 실패한 결제사만 다시 부른다. 계속 실패하면 결제사 상태를 본다(RB-19).'
         - alert: settlement_ops_intake_failed
-          expr: max by (target) (settlement_ops_intake_failed) > 0
+          expr: max(settlement_ops_intake_failed) > 0
           for: 1m
           labels:
             severity: sev3

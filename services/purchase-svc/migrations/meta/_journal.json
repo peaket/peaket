@@ -386,6 +386,13 @@
       "when": 1798200000065,
       "tag": "0065_compensation_seat_return",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1798200000066,
+      "tag": "0066_compensation_seat_return_idx",
+      "breakpoints": true
     }
   ]
 }

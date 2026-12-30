@@ -18,6 +18,7 @@ import { migrateCore } from '../../core-svc/scripts/migrate.mjs';
 import { AppModule as CoreAppModule } from '../../core-svc/src/app.module.js';
 import { event as eventTable, place, production, promoter } from '../../core-svc/src/modules/catalog/adapters/db/schema.js';
 import { DrizzleShopOrderStore, GrpcHeldTickets, GrpcMerchPayments, MerchPaymentResults, MerchUnclaimed, RedisMerchStock } from '../../core-svc/src/modules/shop/index.js';
+import { payoutAgenciesOff, READY_SELLER } from '../../core-svc/test-int/seller-ready.js';
 import { fan as fanHeaders, FakeIdentity, testMedia } from '../../core-svc/test/support.js';
 import { loginFor } from '../../core-svc/test-int/roles.js';
 // ticket-svc(보유 티켓 확인 서버)
@@ -194,7 +195,7 @@ beforeAll(async () => {
   closeAll.push(() => ticketGrpc.close());
 
   // core-svc: 실제 HTTP·Drizzle·재고 Lua·gRPC 클라이언트
-  await coreAdmin.db.insert(promoter).values({ id: PROMOTER, legalName: '(주)굿즈시험' });
+  await coreAdmin.db.insert(promoter).values({ id: PROMOTER, legalName: '(주)굿즈시험', ...READY_SELLER });
   // 파트너 HTTP로 게시하는 판매자의 지금 계약(기간 끝이 열림). core-svc 0042 트리거가 게시 상품 수수료율을 계약에서 정한다(ADR-0338 결정 4). 조립의 FixedCommissionRate(1000)와 같은 값
   await coreAdmin.pool.query(
     `insert into promoter_contract (id, promoter_id, commission_rate_bp, guarantee_rate_bp, guarantee_kind, valid_during) values ($1, $2, 1000, 1000, 'DEPOSIT', tstzrange('2026-01-01T00:00:00Z', NULL, '[)'))`,
@@ -213,7 +214,7 @@ beforeAll(async () => {
   });
   core = await createService({
     name: 'core-svc',
-    module: CoreAppModule.register({ database: coreApp, notifyDatabase: coreApp, partnerDatabase: corePartner, media: testMedia(), shop: { stock, payments, held, consentVersion: CONSENT } }),
+    module: CoreAppModule.register({ database: coreApp, notifyDatabase: coreApp, partnerDatabase: corePartner, media: testMedia(), payoutRegistration: payoutAgenciesOff, shop: { stock, payments, held, consentVersion: CONSENT } }),
     env: { PEAKET_ENV: 'ci' },
     clock: coreClock,
     logDestination: quiet,
