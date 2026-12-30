@@ -246,6 +246,7 @@ import type {
   OpsIncident,
   OpsIncidentCreate,
   OpsIncidentList,
+  OpsKopisReportPage,
   OpsNotificationTemplate,
   OpsNotificationTemplateDetail,
   OpsOrderTrail,
