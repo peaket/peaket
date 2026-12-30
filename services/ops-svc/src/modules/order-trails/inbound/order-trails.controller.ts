@@ -3,7 +3,7 @@ import { Controller, Get, Header, Inject } from '@nestjs/common';
 import { GetOpsOrderTrailParams, GetOpsOrderTrailResponse } from '@peaket/contracts/openapi/ops';
 import { ContractParams, ContractRouteSchema, ProblemError, Roles } from '@peaket/platform';
 import type { z } from 'zod';
-import type { OrderTrail, OrderTrails } from '../application/order-trail.js';
+import type { OrderTrail, OrderTrails } from '../domain/order-trail.js';
 import { ORDER_TRAILS } from '../tokens.js';
 
 @Controller('v1/ops/order-trails')

@@ -4,7 +4,7 @@ import * as protoLoader from '@grpc/proto-loader';
 import { GetOpsOrderTrailResponse } from '@peaket/contracts/openapi/ops';
 import { purchaseV1Ordertrail } from '@peaket/contracts/proto';
 import { createGrpcClient } from '@peaket/platform';
-import type { OrderTrail, OrderTrails } from '../application/order-trail.js';
+import type { OrderTrail, OrderTrails } from '../domain/order-trail.js';
 
 const CALL_MS = 2_000;
 const OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };

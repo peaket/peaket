@@ -1,5 +1,5 @@
 import { type DynamicModule, Module } from '@nestjs/common';
-import type { OrderTrails } from './application/order-trail.js';
+import type { OrderTrails } from './domain/order-trail.js';
 import { OrderTrailsController } from './inbound/order-trails.controller.js';
 import { ORDER_TRAILS } from './tokens.js';
 
