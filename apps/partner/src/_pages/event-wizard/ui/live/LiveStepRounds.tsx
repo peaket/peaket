@@ -1,7 +1,9 @@
 // 2단계 회차·입장 정책(실제 입력, ADR-0245). 가격 등급은 좌석맵과 함께 HOT-210~240이 잇는다.
 import { blankRound, ROUND_MAX, type RoundDraft } from '../../model/form';
-import { errorAttrs, FieldMessage, roundFieldId, roundHeadId, type StepProps } from './fields';
+import { FieldMessage, roundFieldId, roundHeadId, type StepProps } from './fields';
+import { LobbyMinutesField } from './LobbyMinutesField';
 import { RoundTimeFields } from './RoundTimeFields';
+import { VirtualAccountField } from './VirtualAccountField';
 
 export function LiveStepRounds({ draft, update, errorOf }: StepProps) {
   const rounds = draft.rounds;
@@ -36,8 +38,6 @@ export function LiveStepRounds({ draft, update, errorOf }: StepProps) {
 
         {rounds.map((r, i) => {
           const no = i + 1;
-          const lobbyId = roundFieldId(i, 'lobbyMinutes');
-          const lobbyError = errorOf(`rounds.${i}.lobbyMinutes`);
           const headError = errorOf(`rounds.${i}`);
           return (
             <div key={r.key} className="col" role="group" aria-labelledby={roundHeadId(i)} style={{ gap: 14, padding: 16, border: '1px solid var(--border)', borderRadius: 'var(--r-lg)' }}>
@@ -66,29 +66,7 @@ export function LiveStepRounds({ draft, update, errorOf }: StepProps) {
                 onChange={(field, value) => setRound(i, { [field]: value }, field)}
               />
               <div className="grid grid-cols-2 items-start gap-x-4 gap-y-[14px]">
-                <div className="field">
-                  <label className="label" htmlFor={lobbyId}>
-                    로비 개방
-                  </label>
-                  <div className={lobbyError ? 'input-group input-group-sm is-error' : 'input-group input-group-sm'}>
-                    <input
-                      id={lobbyId}
-                      type="text"
-                      inputMode="numeric"
-                      value={String(r.lobbyMinutes)}
-                      onChange={(e) => {
-                        const v = e.target.value.trim();
-                        if (v === '' || /^\d{1,3}$/.test(v)) setRound(i, { lobbyMinutes: v === '' ? '' : Number(v) }, 'lobbyMinutes');
-                      }}
-                      {...errorAttrs(lobbyId, lobbyError, `${lobbyId}-h`)}
-                    />
-                    <span className="t-sm muted nowrap">분 전</span>
-                  </div>
-                  <span className="hint" id={`${lobbyId}-h`}>
-                    기본 10분 · 하이브리드·사전 셔플 공연에서 씁니다
-                  </span>
-                  <FieldMessage id={lobbyId} error={lobbyError} />
-                </div>
+                <LobbyMinutesField id={roundFieldId(i, 'lobbyMinutes')} value={r.lobbyMinutes} error={errorOf(`rounds.${i}.lobbyMinutes`)} onChange={(lobbyMinutes) => setRound(i, { lobbyMinutes }, 'lobbyMinutes')} />
                 <div className="field">
                   <span className="label" aria-hidden="true">
                     재입장
@@ -107,12 +85,21 @@ export function LiveStepRounds({ draft, update, errorOf }: StepProps) {
         })}
       </section>
 
-      <section className="card pad-lg col lg:col-span-4 xl:col-span-1" style={{ gap: 12 }} aria-labelledby="x-h-tier">
-        <div className="section-title">
-          <h2 id="x-h-tier">가격 등급</h2>
-        </div>
-        <p className="t-sm muted">가격 등급은 다음 단계에서 좌석맵과 함께 정합니다. 공연을 등록한 뒤에 정해도 됩니다.</p>
-      </section>
+      <div className="col gap-5 lg:col-span-4 xl:col-span-1">
+        <section className="card pad-lg col" style={{ gap: 12 }} aria-labelledby="x-h-tier">
+          <div className="section-title">
+            <h2 id="x-h-tier">가격 등급</h2>
+          </div>
+          <p className="t-sm muted">가격 등급은 다음 단계에서 좌석맵과 함께 정합니다. 공연을 등록한 뒤에 정해도 됩니다.</p>
+        </section>
+        <section className="card pad-lg col" style={{ gap: 12 }} aria-labelledby="x-h-pay">
+          <div className="section-title">
+            <h2 id="x-h-pay">결제 수단</h2>
+          </div>
+          <VirtualAccountField id="x-va" checked={draft.virtualAccountAllowed} onChange={(virtualAccountAllowed) => update({ virtualAccountAllowed }, 'virtualAccountAllowed')} />
+          <p className="hint">모든 회차에 함께 적용됩니다. 회차마다 다르게 하려면 등록한 뒤 등록 정보에서 바꿉니다.</p>
+        </section>
+      </div>
     </div>
   );
 }

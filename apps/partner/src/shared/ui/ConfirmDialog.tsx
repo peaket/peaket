@@ -10,12 +10,15 @@ export interface ConfirmDialogProps {
   children: ReactNode;
   /** 결과를 적은 버튼 글 */
   confirmLabel: string;
+  cancelLabel?: string;
+  /** 확인 버튼의 빛깔. 되돌릴 수 없는 일이 아니면 primary를 쓴다 */
+  tone?: 'danger' | 'primary';
   isBusy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
-export function ConfirmDialog({ title, children, confirmLabel, isBusy = false, onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, children, confirmLabel, cancelLabel = '취소', tone = 'danger', isBusy = false, onConfirm, onCancel }: ConfirmDialogProps) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   useFocusTrap(ref, true, isBusy ? undefined : onCancel);
@@ -38,9 +41,9 @@ export function ConfirmDialog({ title, children, confirmLabel, isBusy = false, o
         </div>
         <div className="dialog-actions">
           <button className="btn btn-outline" type="button" disabled={isBusy} onClick={onCancel}>
-            취소
+            {cancelLabel}
           </button>
-          <button className="btn btn-danger" type="button" disabled={isBusy} aria-busy={isBusy || undefined} onClick={onConfirm}>
+          <button className={`btn btn-${tone}`} type="button" disabled={isBusy} aria-busy={isBusy || undefined} onClick={onConfirm}>
             {isBusy ? <span className="spinner" aria-hidden="true" /> : null}
             {confirmLabel}
           </button>

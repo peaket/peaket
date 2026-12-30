@@ -24,7 +24,7 @@ export function SectionsCard({ sections, total, phase, isLoading }: SectionsCard
       title="구역별 잔여석"
       sub={
         <>
-          구역 <span className="xl:hidden">{sections.length}곳 · </span>응답의 구역별 남은 좌석 수
+          구역 <span className="xl:hidden">{sections.length}곳 · </span>남은 비율에 따라 색이 달라집니다
         </>
       }
       chart={placeholder() ?? <SectionGrid sections={sections} total={total} />}

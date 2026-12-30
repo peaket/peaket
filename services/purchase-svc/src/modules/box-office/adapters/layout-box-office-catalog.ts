@@ -27,6 +27,7 @@ export class LayoutBoxOfficeCatalog implements BoxOfficeCatalog {
       // 입장 시작을 모르면 공연 시작으로 본다. 매표소는 그만큼 늦게 열린다
       entryOpensAtMs: c.entryOpensAtMs ?? eventStartsAtMs,
       eventStartsAtMs,
+      ...(c.refundFees !== undefined ? { refundFees: c.refundFees } : {}),
     };
   }
 

@@ -24,7 +24,6 @@ const row = (over = {}) => ({
     { href: '/events/prod-1/live', label: '판매 현황' },
     { href: '/events/prod-1/staff', label: '현장' },
   ],
-  xl: { provider: '—', settlement: '—', staff: '—' },
   ...over,
 });
 

@@ -1030,6 +1030,20 @@
       "when": 1796000000175,
       "tag": "0175_partner_box_office_notice_kind_validate",
       "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "7",
+      "when": 1796000000176,
+      "tag": "0176_event_virtual_account",
+      "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "7",
+      "when": 1796000000177,
+      "tag": "0177_partner_delete_unapproved",
+      "breakpoints": true
     }
   ]
 }

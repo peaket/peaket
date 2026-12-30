@@ -13,8 +13,8 @@ async function enabledWorld() {
   await w.office.setEnabled({ eventId: EVENT, tenantId: PROMOTER, enabled: true, accountId: LEAD.accountId });
   return w;
 }
-async function openWorld() {
-  const w = boxOfficeWorld();
+async function openWorld(event: Parameters<typeof boxOfficeWorld>[0] = {}) {
+  const w = boxOfficeWorld(event);
   await w.openOffice();
   return w;
 }
@@ -298,6 +298,13 @@ describe('표 뽑기와 취소', () => {
       [customer.saleId, 10_000],
     ]);
     expect(await w.office.partnerView(EVENT, PROMOTER)).toMatchObject({ soldCount: 0, canceledCount: 3, soldAmount: 90_000 });
+  });
+
+  test('P-T100 ⑦ 매표소 표도 팔 때 적어 둔 판매자의 공제율로 돌려준다', async () => {
+    const w = await openWorld({ refundFees: [{ daysLeft: { gte: 0, lte: 0 }, rate: 40 }] });
+    const sale = await w.sell([1]);
+    expect(sale.refundFees).toEqual([{ daysLeft: { gte: 0, lte: 0 }, rate: 40 }]);
+    expect((await w.sales.cancel({ saleId: sale.saleId, actor: LEAD, reason: 'CUSTOMER' })).cancellation?.refundAmount).toBe(30_000);
   });
 
   test('BX-T12 ② 환불 결과를 모르면 같은 취소 번호로 다시 하고, 결제사가 거절하면 실패로 남겨 알린다', async () => {

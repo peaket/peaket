@@ -146,3 +146,14 @@ test('F-07-12 AC-06 UO-05 진행 단계는 API progressStage를 d5 일곱 단계
   const unknown = progressOf(detail({ progressStage: 'NOPE' }));
   assert.equal(unknown.current, -1);
 });
+
+test('WI-21 화면 ⑧ 승인을 기다리는 변경은 바뀐 칸의 새 값만 적고, 회차 표의 값은 공개된 값이다', async () => {
+  const { eventRowsOf } = await load();
+  const [row, plain] = eventRowsOf([
+    event({ pendingChange: { endsAt: '2026-10-25T11:30:00.000Z', lobbyShuffle: false, perPersonLimit: 2, virtualAccountAllowed: false } }),
+    event({ eventId: 'e2', pendingChange: null }),
+  ]);
+  assert.deepEqual(row.pendingChanges, ['종료 예정 10/25(일) 20:30 KST', '대기열 정렬 선착순', '1인 한도 2매', '가상계좌 받지 않음']);
+  assert.match(row.endsAt, /20:00/);
+  assert.deepEqual(plain.pendingChanges, []);
+});

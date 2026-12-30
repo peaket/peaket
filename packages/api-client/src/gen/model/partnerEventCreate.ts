@@ -43,4 +43,6 @@ export interface PartnerEventCreate {
      * @maximum 10
      */
   perPersonLimit?: number;
+  /** 가상계좌로 내도 되는 회차인지(POL-014). false면 이 회차의 결제창에 가상계좌를 내지 않는다. 대형 공연으로 승인된 회차는 이 값과 상관없이 받지 않는다(ADR-0696) */
+  virtualAccountAllowed?: boolean;
 }

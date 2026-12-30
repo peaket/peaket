@@ -32,6 +32,7 @@ const email = (productionName: string) =>
     seller: SELLER as never,
     customerCenterUrl: 'https://peaket.example/help',
     publicOrigin: 'https://peaket.example',
+    refundFees: [],
   });
 
 describe('인코딩과 주입', () => {

@@ -120,6 +120,7 @@ export async function CheckoutPreview({ params, searchParams }: Props) {
                 seller: d.seller,
                 sortMode: d.production.sortMode,
                 perPerson: d.production.perPerson,
+                refundFees: [],
               }}
               payPanel={<PayAction layout="panel" {...payProps} />}
               top={<PreviewTop v={v} />}

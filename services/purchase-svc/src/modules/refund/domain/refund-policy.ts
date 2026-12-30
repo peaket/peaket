@@ -1,5 +1,6 @@
 // 예매 취소 공제율·환급액 계산(docs/features/payment.md §4.1 '공제율 계산 표준', docs/features/transfer-refund.md §3.1, POL-032, BUILD_ORDER GAT-070).
 // 화면 견적·결제사 부분 취소·정산서 환급이 모두 이 함수 하나의 결과를 쓴다(1원도 어긋나지 않게, 추천 적용 2026-10-28, 기술 검토 낮음-095).
+import { type RefundFeeBand, refundFeeRate } from '@peaket/validation/refund-fee';
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -114,20 +115,11 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
  */
 export const ENTRY_CLOSE_SAFE_MS = 50 * 60 * 60_000;
 
-export const ZERO_BP = 0;
-export const TEN_PERCENT_BP = 1000;
-export const TWENTY_PERCENT_BP = 2000;
-export const THIRTY_PERCENT_BP = 3000;
-export const NINETY_PERCENT_BP = 9000;
+const BP_PER_PERCENT = 100;
 
-/** 공제율 기준점(1% = 100, 10% = 1000). POL-032 구간 */
-export function deductionBpFor(daysBefore: number, within24h: boolean): number {
-  if (within24h) return ZERO_BP;
-  if (daysBefore >= 10) return ZERO_BP;
-  if (daysBefore >= 7) return TEN_PERCENT_BP;
-  if (daysBefore >= 3) return TWENTY_PERCENT_BP;
-  if (daysBefore >= 1) return THIRTY_PERCENT_BP;
-  return NINETY_PERCENT_BP;
+/** 공제율 기준점(1% = 100, 10% = 1000). refundFees는 살 때 적용되던 판매자의 구간이고, 없는 날은 POL-032 기본 공제율이다(ADR-0695) */
+export function deductionBpFor(daysBefore: number, within24h: boolean, refundFees: readonly RefundFeeBand[] = []): number {
+  return within24h ? 0 : refundFeeRate(refundFees, daysBefore) * BP_PER_PERCENT;
 }
 
 export interface RefundQuote {
@@ -135,7 +127,7 @@ export interface RefundQuote {
   readonly within24h: boolean;
   /** 공제율 기준점(1% = 100) */
   readonly deductionBp: number;
-  /** 화면에 보여 주는 공제율(0·0.1·0.2·0.3·0.9). 금액 계산에는 쓰지 않는다 */
+  /** 화면에 보여 주는 공제율(0~0.9). 금액 계산에는 쓰지 않는다 */
   readonly deductionRate: number;
   readonly deductionAmount: number;
   readonly refundAmount: number;
@@ -163,6 +155,8 @@ export interface RefundQuoteInput {
   readonly bookedAtMs: number;
   readonly nowMs: number;
   readonly calendar: BusinessCalendar;
+  /** 그 표를 살 때 적용되던 판매자의 공제율 구간. 없으면 기본 공제표다 */
+  readonly refundFees?: readonly RefundFeeBand[] | undefined;
   /** 회차 취소·부정 예매·미성년자 계약 취소처럼 공제하지 않는 사유 */
   readonly zeroDeduction?: boolean;
   readonly zeroDeductionBasis?: string;
@@ -179,7 +173,7 @@ export function quoteRefund(i: RefundQuoteInput): RefundQuoteResult {
   if (i.nowMs >= i.eventStartsAtMs) return { status: 'EVENT_STARTED' };
   const daysBefore = calendarDaysBefore(i.eventStartsAtMs, i.nowMs);
   const within24h = daysBefore >= 3 && businessHoursBetween(i.bookedAtMs, i.nowMs, i.calendar) <= 24;
-  const deductionBp = i.zeroDeduction ? ZERO_BP : deductionBpFor(daysBefore, within24h);
+  const deductionBp = i.zeroDeduction ? 0 : deductionBpFor(daysBefore, within24h, i.refundFees);
   const basis = i.zeroDeduction
     ? (i.zeroDeductionBasis ?? '공제 없음(회차 취소·부정 예매·미성년자 계약 취소 등)')
     : within24h

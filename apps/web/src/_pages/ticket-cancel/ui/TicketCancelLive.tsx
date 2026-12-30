@@ -17,6 +17,7 @@ import { WebQueryProvider } from '@/shared/api/query-client';
 import { reauthFailureText } from '@/shared/lib/reauth-failure';
 import { pickupReauthToken, submitReauthForm } from '@/shared/lib/reauth-return';
 import { AppShell } from '@/widgets/app-shell';
+import { CancelFeeTable } from '@/widgets/cancel-fee-table';
 import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import { errorOf, keyForBody, reauthPurposeOf, sendFailureOf, takePending, writePending, type AttemptKey, type CancelError, type CancelPurpose, type ProblemLike, type StorageLike } from '../model/cancel-flow';
 import { cancelQuery } from '../api/cancel-query';
@@ -311,6 +312,12 @@ function TicketCancel({ ticketId }: TicketCancelProps) {
                       <dd>{refundMethodText(needAccount, accountReady)}</dd>
                     </dl>
                     {chosen[0]?.quote.basis ? <p className="t-xs muted">{chosen[0].quote.basis}</p> : null}
+                    {chosen[0] && !postponement ? (
+                      <details>
+                        <summary className="t-sm mb-2">이 예매의 취소 시점별 공제율</summary>
+                        <CancelFeeTable refundFees={chosen[0].quote.refundFees} />
+                      </details>
+                    ) : null}
                     {total.afterEntryClose ? (
                       <NoticeBanner tone="warning" role={null} title="입장 기록 마감 뒤 환급">
                         입장이 시작된 뒤 취소하면 티켓은 바로 쓸 수 없게 되고, 환급은 입장 기록 마감 뒤 입장하지 않은 것이 확인되면 실행합니다

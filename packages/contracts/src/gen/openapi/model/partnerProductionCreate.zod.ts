@@ -60,6 +60,7 @@ export const partnerProductionCreateEventsItemSeatAssignmentDefault = `PICK`;
 export const partnerProductionCreateEventsItemPerPersonLimitDefault = 4;
 export const partnerProductionCreateEventsItemPerPersonLimitMax = 10;
 
+export const partnerProductionCreateEventsItemVirtualAccountAllowedDefault = true;
 export const partnerProductionCreateEventsMax = 50;
 
 export const partnerProductionCreateSeatmapPriceTiersItemTierIdMax = 30;
@@ -192,7 +193,8 @@ export const PartnerProductionCreate = zod.object({
   "lobbyShuffle": zod.boolean().default(partnerProductionCreateEventsItemLobbyShuffleDefault).describe('로비 셔플(POL-003, ADR-0118)'),
   "openBatch": zod.boolean().default(partnerProductionCreateEventsItemOpenBatchDefault).describe('오픈 직후 동시 도착 묶음(POL-003, ADR-0118). lobbyShuffle과 둘 다 false면 422'),
   "seatAssignment": zod.enum(['PICK', 'AUTO']).default(partnerProductionCreateEventsItemSeatAssignmentDefault).describe('좌석 배정 방식(POL-035)'),
-  "perPersonLimit": zod.int().min(1).max(partnerProductionCreateEventsItemPerPersonLimitMax).default(partnerProductionCreateEventsItemPerPersonLimitDefault).describe('1인 한도 [가정](POL-011). 판매 정책 DSL의 단계별 한도(HOT-250)는 이 값을 넘지 않는다')
+  "perPersonLimit": zod.int().min(1).max(partnerProductionCreateEventsItemPerPersonLimitMax).default(partnerProductionCreateEventsItemPerPersonLimitDefault).describe('1인 한도 [가정](POL-011). 판매 정책 DSL의 단계별 한도(HOT-250)는 이 값을 넘지 않는다'),
+  "virtualAccountAllowed": zod.boolean().default(partnerProductionCreateEventsItemVirtualAccountAllowedDefault).describe('가상계좌로 내도 되는 회차인지(POL-014). false면 이 회차의 결제창에 가상계좌를 내지 않는다. 대형 공연으로 승인된 회차는 이 값과 상관없이 받지 않는다(ADR-0696)')
 }).strict().describe('회차 하나(공연 등록의 events 칸과 회차 더하기 본문, ADR-0198 결정 2). 판정 순서: 일정(422 event-schedule-invalid: 지금 < 오픈 < 판매 종료(공연 시작 − 24시간) ≤ 입장 시작 ≤ 공연 시작, 공연 종료 예정 ≥ 공연 시작 + 러닝타임(러닝타임이 없으면 종료 예정 > 공연 시작). 입장 시작이 없으면 그 칸은 보지 않는다, ADR-0507 결정 1) → 정렬 설정(422 queue-order-invalid: 둘 다 false) → 정비 창(409 open-maintenance-window: 오픈이 수요일 03:00~06:30 KST) → 오픈 간격(409 open-too-close: 공개 중인 다른 공연의 취소되지 않은 회차와 5분 안, 정확히 5분은 된다. 확장 칸 suggestedOpenAt은 판매 종료 전인 가능 시각이 있을 때만). 같은 공연의 회차끼리는 오픈 간격을 보지 않는다. 승인 전 공연끼리의 간격은 판매 승인이 다시 본다(ADR-0198 결정 2)')).min(1).max(partnerProductionCreateEventsMax).describe('첫 회차들 1~50개 [가정]. 응답의 eventIds가 같은 순서다'),
   "seatmap": zod.object({
   "layoutVersion": zod.int().optional().describe('저장할 때 읽은 판. 서버 판과 다르면 412(추천 적용 2026-11-10, 리뷰). 0이면 새 배치본'),

@@ -2,6 +2,7 @@
 // 운영 어댑터: 좌석 저장소·만료 저장소는 RedisSeatStore, 만료 임대는 RedisSweepLeases, 구매 세션 저장소는 RedisPurchaseSessionStore(PRF-136),
 // 구매 세션 읽기·플랫폼 요청 인증 포트는 StoredPurchaseSessions(PRF-136). 좌석맵 판은 PRF-130 ①에서 메모리 대역뿐이고(운영 구현은 PRF-137),
 // 홀드 시도 기록의 Kafka·Avro 보내기는 BAS-030이다. 도메인 층이라 프레임워크·플랫폼 형을 가져오지 않는다.
+import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import type { HoldReleaseReason } from './hold-lifecycle.js';
 import type { DueExpiriesInput, DueExpiry, DuePriorityExpiry, ExpireInput, ExpirePriorityInput, ExpirePriorityResult, ExpireResult, SweepOutcome } from './expiry.js';
@@ -355,6 +356,8 @@ export interface EventSeatConfig {
    * 없으면 규칙이 없는 회차다(좌석맵 판 파일만 있는 로컬·CI·승인 전)
    */
   salePolicy?: readonly SalePolicyRule[];
+  /** 승인한 판매 정책이 이 회차에 정한 취소 공제율 구간(ADR-0695). 없으면 칸도 없다(기본 공제표) */
+  refundFees?: readonly RefundFeeBand[];
   /** 그 회차에 걸리는 규칙이 쓰는 명단 키 모두(입장 토큰 lst의 후보, core-svc event_sale_config의 eligLists) */
   eligLists?: readonly string[];
   /** 좌석 배정 방식(POL-035, core-svc event_sale_config의 seatAssignment). 없으면 방식을 모르는 회차라 홀드 요청의 모양을 막지 않는다 */

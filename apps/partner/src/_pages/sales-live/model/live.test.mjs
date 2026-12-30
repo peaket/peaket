@@ -19,7 +19,7 @@ const SNAPSHOT = {
   waiting: 9214,
   queueEntries: 48000,
   sections: [
-    { sectionId: 'R1', remaining: 120 },
+    { sectionId: 'R1', name: 'R1구역', total: 240, remaining: 120 },
     { sectionId: 'S1', remaining: 300 },
     { sectionId: 'A1' },
     { remaining: 10 },
@@ -32,6 +32,13 @@ const SNAPSHOT = {
     { minute: 'not-a-time', sold: 1 },
   ],
 };
+
+test('SCR-026 ⑧ 구역 색은 남은 비율 50%와 10%에서 갈리고, 판매 대상을 모르면 칠하지 않는다', async () => {
+  const { liveValuesOf } = await load();
+  const levelOf = (remaining, total) => liveValuesOf({ ...SNAPSHOT, sections: [{ sectionId: 'R1', total, remaining }] }, 'onSale', ROUND).sections[0].level;
+  assert.deepEqual([levelOf(100, 100), levelOf(50, 100), levelOf(49, 100), levelOf(10, 100), levelOf(9, 100), levelOf(0, 100)], ['h1', 'h1', 'h2', 'h2', 'h3', 'h3']);
+  assert.deepEqual([levelOf(10, undefined), levelOf(0, 0)], [null, null]);
+});
 
 test('SCR-026 ① 응답의 판매·잔여·대기·구역·분당 판매를 화면 값으로 바꾼다', async () => {
   const { liveValuesOf } = await load();
@@ -63,8 +70,8 @@ test('SCR-026 ① 응답의 판매·잔여·대기·구역·분당 판매를 화
 
   // 구역은 이름과 남은 좌석이 다 있는 줄만 쓴다
   assert.deepEqual(v.sections, [
-    { id: 'R1', remaining: 120 },
-    { id: 'S1', remaining: 300 },
+    { id: 'R1', name: 'R1구역', remaining: 120, total: 240, level: 'h1' },
+    { id: 'S1', name: 'S1', remaining: 300, total: null, level: null },
   ]);
   assert.equal(v.sectionsTotal, 420);
 

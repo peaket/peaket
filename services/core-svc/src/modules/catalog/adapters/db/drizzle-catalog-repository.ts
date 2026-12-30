@@ -5,16 +5,18 @@ import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock, DATABASE, type Database, type DbTransaction, IdempotencyStore, recordErasure, uuidv7 } from '@peaket/platform';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import { and, asc, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
-import type { DescriptionDoc } from '../../domain/description.js';
+import { type DescriptionDoc, descriptionText, type KopisFields } from '../../domain/description.js';
 import type { CatalogRepository, EventSummaryRow, LayoutPreview, MemberList, NewProduction, ProductionForUpdate, ProductionUpdateRequest, ProductionUpdateResult, RegistrationTx, RequestOnce, NameEntry, PlaceNameEntry, SaleEligibilityEvent, SellerChangeWrite, SellerChangeWriteResult, WishQuery, WishRow } from '../../domain/ports.js';
-import type { PartnerEventSource, PartnerProductionSource, PartnerProductionSummaryRow, PartnerSellerSource, PartnerTodoRow } from '../../domain/partner-home.js';
+import { type PartnerEventSource, type PartnerProductionSource, type PartnerProductionSummaryRow, type PartnerSellerSource, type PartnerTodoRow, pendingChangeOf } from '../../domain/partner-home.js';
 import { PARTNER_TODO_EVENT_IDS_MAX, PARTNER_TODO_EVENT_WINDOW_MS } from '../../domain/partner-todo-sources.js';
 import { isEventSaleState, saleStatesByProduction } from '../../domain/event-sale-state.js';
 import { MAX_ARTISTS, MAX_PUBLIC_ROUNDS } from '../../domain/event-detail.js';
 import { type EventSaleState, type EventStatus, type Genre, isPublic, SALE_END_BEFORE_START_MS, type SaleReview } from '../../domain/production.js';
+import { patchedKopisFields } from '../../domain/production-edit.js';
 import type { EventDraft, PendingEvent } from '../../domain/registration.js';
 import { destroyTime, lockTime } from '../../domain/sale-eligibility.js';
 import { insertFirstLayout, isPublishedTemplate, readLayoutFiles } from './layout-rows.js';
+import { eventChangesOf, revisionOf } from './pending-revision.js';
 import { artist, event, place, priceTier, production, productionArtist, productionImage, promoter, saleEligibilityList, saleEligibilityMember, searchAlias, sellerProfileChange, wish } from './schema.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,12 +24,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const WISH_LOCK_CLASS = 7_301_171;
 
 /** 변경분 JSON의 회차(날짜는 ISO 문자열로 둔다) */
-type StoredPendingEvent = Omit<PendingEvent, 'openAt' | 'startsAt' | 'endsAt' | 'entryOpensAt' | 'addedAt'> & {
+type StoredPendingEvent = Omit<PendingEvent, 'openAt' | 'startsAt' | 'endsAt' | 'entryOpensAt' | 'addedAt' | 'virtualAccountAllowed'> & {
   openAt: string;
   startsAt: string;
   endsAt: string;
   entryOpensAt?: string;
   addedAt: string;
+  virtualAccountAllowed?: boolean;
 };
 
 const toStored = ({ entryOpensAt, ...e }: PendingEvent): StoredPendingEvent => ({
@@ -39,7 +42,9 @@ const toStored = ({ entryOpensAt, ...e }: PendingEvent): StoredPendingEvent => (
   addedAt: e.addedAt.toISOString(),
 });
 const fromStored = ({ entryOpensAt, ...e }: StoredPendingEvent): PendingEvent => ({
+  // 가상계좌 칸이 생기기 전에 더한 회차의 변경분에는 없다
   ...e,
+  virtualAccountAllowed: e.virtualAccountAllowed ?? true,
   openAt: new Date(e.openAt),
   startsAt: new Date(e.startsAt),
   endsAt: new Date(e.endsAt),
@@ -62,6 +67,7 @@ const eventRow = (productionId: string, promoterId: string, venueId: string | nu
   openBatch: e.openBatch,
   seatAssignment: e.seatAssignment,
   perPersonLimit: e.perPersonLimit,
+  virtualAccountAllowed: e.virtualAccountAllowed,
 });
 
 /** 파트너 경로의 DB 연결(core_partner 사용자, ADR-0241) */
@@ -73,6 +79,7 @@ const patchedColumnsOf = (patch: ProductionUpdateRequest['patch']) => ({
   ...(patch.genre !== undefined ? { genre: patch.genre } : {}),
   ...(patch.ageRating !== undefined ? { ageRating: patch.ageRating } : {}),
   ...(patch.runningMinutes !== undefined ? { runningMinutes: patch.runningMinutes } : {}),
+  ...(patch.description !== undefined ? { descriptionDoc: patch.description, description: patch.description && descriptionText(patch.description) } : {}),
   ...(patch.placeId !== undefined ? { placeId: patch.placeId, requestedPlace: null } : {}),
   ...(patch.newPlace !== undefined ? { placeId: null, requestedPlace: patch.newPlace } : {}),
   ...(patch.artists !== undefined ? { requestedArtists: patch.artists.flatMap((a, i) => ('name' in a ? [{ name: a.name, sortOrder: i }] : [])) } : {}),
@@ -523,6 +530,7 @@ export class DrizzleCatalogRepository implements CatalogRepository {
       .map(({ artistId, name }) => ({ artistId, name }));
     const pending = pendingEventsOf(p.pendingRevision);
     const pendingRevisionFields = pendingRevisionFieldsOf(p.pendingRevision);
+    const changes = eventChangesOf(revisionOf(p));
     const sourceEvents: PartnerEventSource[] = [
       ...events.map((e) => ({
         eventId: e.id,
@@ -538,6 +546,8 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         openBatch: e.openBatch,
         seatAssignment: e.seatAssignment as 'PICK' | 'AUTO',
         perPersonLimit: e.perPersonLimit,
+        virtualAccountAllowed: e.virtualAccountAllowed,
+        pendingChange: pendingChangeOf({ ...e, seatAssignment: e.seatAssignment as 'PICK' | 'AUTO' }, changes[e.id]),
         status: e.status as EventStatus,
         saleStatus: null,
         soldPercent: null,
@@ -557,6 +567,8 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         openBatch: e.openBatch,
         seatAssignment: e.seatAssignment,
         perPersonLimit: e.perPersonLimit,
+        virtualAccountAllowed: e.virtualAccountAllowed ?? true,
+        pendingChange: null,
         status: 'SCHEDULED' as const,
         saleStatus: null,
         soldPercent: null,
@@ -579,6 +591,8 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         suspensionReasonCode: p.suspensionReasonCode as PartnerProductionSource['production']['suspensionReasonCode'],
         ageRating: p.ageRating,
         runningMinutes: p.runningMinutes,
+        descriptionDoc: p.descriptionDoc as DescriptionDoc | null,
+        kopisFields: p.kopisFields as KopisFields | null,
       },
       events: sourceEvents,
       images: images.map((i) => ({
@@ -639,6 +653,7 @@ export class DrizzleCatalogRepository implements CatalogRepository {
           .update(production)
           .set({
             ...patchedColumnsOf(q.patch),
+            ...(q.patch.kopisFields !== undefined ? { kopisFields: patchedKopisFields(p.kopisFields as KopisFields | null, q.patch.kopisFields) } : {}),
             version,
           })
           .where(mine);

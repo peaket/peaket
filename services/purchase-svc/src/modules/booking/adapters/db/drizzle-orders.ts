@@ -234,10 +234,10 @@ export class DrizzleOrderStore {
     await tx.execute(sql`
       with o as (
         insert into purchase_order (id, account_id, event_id, status, amount, event_seq, payment_event_seq, booking_no, buyer_name, buyer_phone, idempotency_key, consent_version, seat_assignment, created_at,
-                                    hold_id, purchase_session_id, priority_grant_id)
+                                    hold_id, purchase_session_id, priority_grant_id, refund_fees)
         values (${order.id}::uuid, ${order.accountId}::uuid, ${order.eventId}::uuid, ${T1.to}, ${order.amount}::int, 1, 0, ${order.bookingNo ?? null},
                 ${order.buyerName}, ${order.buyerPhone}, ${order.idempotencyKey}, ${order.consentVersion}, ${order.seatAssignment}, ${at}::timestamptz,
-                ${order.holdId}::uuid, ${order.purchaseSessionId}, ${order.priorityGrantId ?? null}::uuid)
+                ${order.holdId}::uuid, ${order.purchaseSessionId}, ${order.priorityGrantId ?? null}::uuid, ${order.refundFees ? JSON.stringify(order.refundFees) : null}::jsonb)
         returning id
       ), items as (
         insert into order_item (order_id, line_no, seat_id, tier, section_id, unit_price)

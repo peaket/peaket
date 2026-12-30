@@ -6,7 +6,7 @@ import { productionChanged } from '@/shared/api/queries/productions';
 import { payoutAccountQuery } from '@/shared/api/queries/account';
 import { useAttemptKeys } from '@/shared/lib/use-attempt-keys';
 import { useSending } from '@/shared/lib/use-sending';
-import { isReviewOutcomeUnknown, problemOf, saleReviewView, toSaleReviewBody } from './sale-review-live';
+import { isReviewOutcomeUnknown, problemOf, type SaleReviewProblem, saleReviewView, toSaleReviewBody } from './sale-review-live';
 import { saleReviewQuery } from './sale-review-query';
 import type { SaleReviewFormState } from './use-sale-review-form';
 
@@ -14,8 +14,8 @@ import type { SaleReviewFormState } from './use-sale-review-form';
 export interface SaleReviewNotice {
   tone: 'ok' | 'bad';
   text: string;
-  /** 등록 정보 고치기로 가는 링크를 단다 */
-  fixInEdit?: true | undefined;
+  /** 까닭을 풀 화면으로 가는 링크를 단다 */
+  fixIn?: SaleReviewProblem['fixIn'];
 }
 
 export interface SaleReviewRequestOptions {
@@ -70,7 +70,7 @@ export function useSaleReviewRequest({ productionId, editor, onRefused }: SaleRe
       const p = problemOf(e);
       onRefused(e);
       if (p.needsPayout) editor.askPayout();
-      setNotice({ tone: 'bad', text: p.message, fixInEdit: p.fixInEdit });
+      setNotice({ tone: 'bad', text: p.message, fixIn: p.fixIn });
       if (p.reload) await rereadChanged({ keepsTyped: false });
       return;
     }

@@ -28,7 +28,13 @@ export interface EventEditable {
   openBatch: boolean;
   seatAssignment: 'PICK' | 'AUTO';
   perPersonLimit: number;
+  /** 가상계좌를 받는 회차인가(POL-014). 대형으로 승인된 회차는 이 값과 상관없이 받지 않는다 */
+  virtualAccountAllowed: boolean;
 }
+
+/** 회차 칸의 두 값이 같은가(시각은 밀리초로 견준다) */
+export const sameEventValue = (a: unknown, b: unknown): boolean =>
+  a instanceof Date || b instanceof Date ? (a as Date | null)?.getTime() === (b as Date | null)?.getTime() : a === b;
 
 /** event 행 하나(공개본 값)와 판 */
 export interface SaleEventRow extends EventEditable {
@@ -86,6 +92,8 @@ export interface SaleState {
     rejectionReason?: string | null;
     /** 지금 저장된 러닝타임(분). 회차 고치기가 종료 예정과 견준다(ADR-0507 결정 1). 적지 않았거나 손으로 만든 옛 상태면 없다 */
     runningMinutes?: number | null;
+    /** 기획사·제작사(production.kopis_fields.producer). 적지 않았으면 없다 */
+    producer?: string | undefined;
     /** 등록 공연장이나 새 공연장 요청이 있는지(판매 승인 요청 422 검사). 손으로 만든 옛 상태에는 없을 수 있다 */
     hasPlace?: boolean;
     /** 파트너가 새 이름으로 요청한 아티스트(승인 때 운영자가 잇는다, LCH-080 잔여). 없으면 없음 */
@@ -189,6 +197,16 @@ export interface SaleTx {
    * 부를 수 있는 상태인지는 유스케이스가 먼저 본다.
    */
   cancelReview(): Promise<void>;
+  /** 이 회차들에 이어진 굿즈·부가 상품이 있는가 */
+  hasLinkedProducts(eventIds: readonly string[]): Promise<boolean>;
+  /** 지운 명단의 사본을 아직 다 치우지 못했는가 */
+  hasListDrops(): Promise<boolean>;
+  /** 승인된 적이 없는 공연을 회차·배치본·이미지 행과 함께 지운다. 파일을 치울 이미지 ID를 돌려준다. 명단과 이어진 상품이 없는지는 부르는 쪽이 먼저 본다 */
+  deleteProduction(): Promise<string[]>;
+  /** 승인된 적이 없는 공연의 회차 하나를 지운다 */
+  deleteEvent(eventId: string): Promise<void>;
+  /** 승인 뒤 더해 변경분에만 있는 회차를 뺀다 */
+  dropAddedEvent(eventId: string): Promise<void>;
   /** 판매 중지 표시를 푼(또는 풀 필요가 없어진) 회차를 남은 목록에서 뺀다. 목록이 비면 null로 둔다(ADR-0401 결정 2) */
   releaseSuspensionLeftovers(eventIds: readonly string[]): Promise<void>;
 }
@@ -236,6 +254,8 @@ export interface SaleStore {
   gateZoneGaps(productionId: string, tenantId: string): Promise<GateZoneGap[]>;
   /** 그 테넌트의 회차가 속한 공연 ID(없는 회차와 남의 회차는 undefined) */
   eventProduction(eventId: string, tenantId: string): Promise<string | undefined>;
+  /** eventProduction과 같지만, 승인 뒤 더해 변경분에만 있는 회차도 찾는다 */
+  productionOfRound(eventId: string, tenantId: string): Promise<string | undefined>;
   /** 관제: 회차가 속한 공연과 판매자. 공개 전(승인 대기) 회차도 본다(수요 예측 LCH-090) */
   eventOwner(eventId: string): Promise<{ productionId: string; tenantId: string } | undefined>;
   /** 공연 행을 잠근 트랜잭션에서 fn을 부른다. 없거나 남의 것이면 'not-found'이고 fn을 부르지 않는다. fn이 던지면 되돌린다 */

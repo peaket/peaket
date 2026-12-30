@@ -29,6 +29,26 @@ export const updatePartnerProductionBodyAliasesItemMax = 100;
 
 export const updatePartnerProductionBodyAliasesMax = 5;
 
+export const updatePartnerProductionBodyDescriptionOneBlocksItemOneCItemOneVMax = 20000;
+
+export const updatePartnerProductionBodyDescriptionOneBlocksItemOneCMax = 5000;
+
+export const updatePartnerProductionBodyDescriptionOneBlocksItemTwoCItemOneVMax = 20000;
+
+export const updatePartnerProductionBodyDescriptionOneBlocksItemTwoCMax = 5000;
+
+export const updatePartnerProductionBodyDescriptionOneBlocksItemThreeItemsItemItemOneVMax = 20000;
+
+export const updatePartnerProductionBodyDescriptionOneBlocksItemThreeItemsItemMax = 5000;
+
+export const updatePartnerProductionBodyDescriptionOneBlocksItemThreeItemsMax = 5000;
+
+export const updatePartnerProductionBodyDescriptionOneBlocksMax = 200;
+
+export const updatePartnerProductionBodyKopisFieldsProducerMax = 200;
+
+export const updatePartnerProductionBodyKopisFieldsNoticeMax = 1000;
+
 
 export const UpdatePartnerProductionBody = zod.object({
   "title": zod.string().min(1).max(updatePartnerProductionBodyTitleMax).optional(),
@@ -46,7 +66,43 @@ export const UpdatePartnerProductionBody = zod.object({
 }).strict()).max(updatePartnerProductionBodyArtistsMax).optional().describe('칸마다 artistId와 name 가운데 꼭 하나(아니면 400)'),
   "aliases": zod.array(zod.string().min(1).max(updatePartnerProductionBodyAliasesItemMax)).max(updatePartnerProductionBodyAliasesMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
   ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-  : val)))).size === v.length)).meta({ "uniqueItems": true }).optional()
+  : val)))).size === v.length)).meta({ "uniqueItems": true }).optional(),
+  "description": zod.union([zod.object({
+  "v": zod.literal(1),
+  "blocks": zod.array(zod.union([zod.object({
+  "t": zod.enum(['p']),
+  "c": zod.array(zod.union([zod.object({
+  "t": zod.enum(['text']),
+  "v": zod.string().max(updatePartnerProductionBodyDescriptionOneBlocksItemOneCItemOneVMax),
+  "b": zod.literal(true).optional().describe('강조. 없으면 강조 없음')
+}).strict(),zod.object({
+  "t": zod.enum(['br'])
+}).strict()]).describe('글자 또는 줄바꿈(CMP-070)')).max(updatePartnerProductionBodyDescriptionOneBlocksItemOneCMax)
+}).strict(),zod.object({
+  "t": zod.enum(['h']),
+  "level": zod.union([zod.literal(2),zod.literal(3)]),
+  "c": zod.array(zod.union([zod.object({
+  "t": zod.enum(['text']),
+  "v": zod.string().max(updatePartnerProductionBodyDescriptionOneBlocksItemTwoCItemOneVMax),
+  "b": zod.literal(true).optional().describe('강조. 없으면 강조 없음')
+}).strict(),zod.object({
+  "t": zod.enum(['br'])
+}).strict()]).describe('글자 또는 줄바꿈(CMP-070)')).max(updatePartnerProductionBodyDescriptionOneBlocksItemTwoCMax)
+}).strict(),zod.object({
+  "t": zod.enum(['ul', 'ol']),
+  "items": zod.array(zod.array(zod.union([zod.object({
+  "t": zod.enum(['text']),
+  "v": zod.string().max(updatePartnerProductionBodyDescriptionOneBlocksItemThreeItemsItemItemOneVMax),
+  "b": zod.literal(true).optional().describe('강조. 없으면 강조 없음')
+}).strict(),zod.object({
+  "t": zod.enum(['br'])
+}).strict()]).describe('글자 또는 줄바꿈(CMP-070)')).max(updatePartnerProductionBodyDescriptionOneBlocksItemThreeItemsItemMax)).max(updatePartnerProductionBodyDescriptionOneBlocksItemThreeItemsMax)
+}).strict()])).max(updatePartnerProductionBodyDescriptionOneBlocksMax)
+}).strict().describe('공연 설명 구조 문서(CMP-070). HTML이 아니라 허용 노드 다섯(문단·줄바꿈·강조·목록·제목)만 담는다(asvs/catalog-review 1.3.1, ADR-0204). 합계 상한은 글자판(블록 사이 빈 줄 포함) 20,000자, 노드 5,000개 [가정]이고 넘으면 400이다(ADR-0244)'),zod.null()]).optional().describe('공연 설명 구조 문서. null이면 지운다. 합계 상한은 PartnerProductionCreate와 같다'),
+  "kopisFields": zod.object({
+  "producer": zod.string().min(1).max(updatePartnerProductionBodyKopisFieldsProducerMax).nullish().describe('기획사·제작사'),
+  "notice": zod.string().min(1).max(updatePartnerProductionBodyKopisFieldsNoticeMax).nullish().describe('안내 사항')
+}).strict().optional().describe('공연예술통합전산망으로 보내는 칸 가운데 파트너가 적는 것. 보낸 칸만 바꾸고 null이면 지운다. 기획사·제작사는 판매 승인을 요청할 때 있어야 한다(422 sale-review-producer-missing)')
 }).strict().describe('공연 등록 정보 고치기 본문(보낸 칸만 바꾼다). 길이·개수 규칙은 PartnerProductionCreate와 같다. 공연장은 placeId와 newPlace를 함께 보내면 400이다. 판매자 칸은 없다(authz-matrix §3.3)')
 
 export type UpdatePartnerProductionBody = zod.input<typeof UpdatePartnerProductionBody>;

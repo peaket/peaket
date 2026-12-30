@@ -11,7 +11,7 @@ import type { SettleWalkupSale } from './settle-walkup-sale.js';
 const LIST_LIMIT = 200;
 
 /** 고객 사정 취소의 환불액(POL-032와 같은 공제). 공연 시작 전에만 부른다 */
-export type CustomerRefund = (q: { seats: readonly WalkupSeat[]; soldAtMs: number; eventStartsAtMs: number; nowMs: number }) => SeatRefunds;
+export type CustomerRefund = (q: { seats: readonly WalkupSeat[]; soldAtMs: number; eventStartsAtMs: number; nowMs: number; refundFees: WalkupSale['refundFees'] }) => SeatRefunds;
 
 export interface WalkupSalesDeps {
   readonly boxOffice: BoxOffice;
@@ -58,7 +58,7 @@ export class WalkupSales {
     if (held === 'PAUSED' || held === 'EXPIRED') throw new BoxOfficeProblem('box-office-closed');
     if (held === 'NOT_READY') throw new BoxOfficeProblem('seat-store-unavailable');
 
-    const sale: Parameters<WalkupSaleStore['create']>[0] = { saleId, ...byKey, deviceId: actor.deviceId, seats, amount: seats.reduce((sum, s) => sum + s.price, 0), holdExpiresAtMs, nowMs };
+    const sale: Parameters<WalkupSaleStore['create']>[0] = { saleId, ...byKey, deviceId: actor.deviceId, seats, amount: seats.reduce((sum, s) => sum + s.price, 0), refundFees: event.refundFees, holdExpiresAtMs, nowMs };
     let created: Awaited<ReturnType<WalkupSaleStore['create']>>;
     try {
       created = await this.d.store.create(sale);
@@ -162,7 +162,7 @@ export class WalkupSales {
     // 바뀐 날짜의 매표소로 온 관객도 신청 기간 안이면 공제하지 않는다
     const isForPostponement = q.reason === 'CUSTOMER' && canRefundForPostponement(sale, await this.d.store.postponement(sale.eventId), nowMs);
     const reason = isForPostponement ? 'EVENT_POSTPONED' : q.reason;
-    const refunds = reason === 'CUSTOMER' ? this.d.customerRefund({ seats: sale.seats, soldAtMs: sale.soldAtMs ?? nowMs, eventStartsAtMs: event.eventStartsAtMs, nowMs }) : fullRefundOf(sale);
+    const refunds = reason === 'CUSTOMER' ? this.d.customerRefund({ seats: sale.seats, soldAtMs: sale.soldAtMs ?? nowMs, eventStartsAtMs: event.eventStartsAtMs, nowMs, refundFees: sale.refundFees }) : fullRefundOf(sale);
     return this.#endSale({ sale, reason, refunds, actor, nowMs, entryOpensAtMs: event.entryOpensAtMs, ...(q.note ? { note: q.note } : {}) });
   }
 

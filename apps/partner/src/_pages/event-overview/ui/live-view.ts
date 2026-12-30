@@ -191,7 +191,12 @@ function Rounds(production: OverviewProductionView, rounds: EventRow[]): ReactNo
                 h(
                   'tr',
                   { key: r.eventId },
-                  h('td', { className: 'fw-b nowrap' }, r.startsAt),
+                  h(
+                    'td',
+                    null,
+                    h('span', { className: 'fw-b nowrap' }, r.startsAt),
+                    r.pendingChanges.length > 0 ? h('span', { className: 't-xs muted', style: { display: 'block', marginTop: 4 } }, `승인 대기 중인 변경: ${r.pendingChanges.join(' · ')}`) : null,
+                  ),
                   h('td', { className: 'num nowrap' }, r.doorsAt),
                   h('td', { className: 'num nowrap' }, r.endsAt),
                   h('td', null, r.isPending ? h('span', { className: 'badge badge-warning' }, '승인 전') : r.saleStatusText),

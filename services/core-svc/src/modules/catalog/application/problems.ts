@@ -21,6 +21,10 @@ export const productionYouthHarmful = () => new ProblemError({ type: 'production
 export const productionSuspended = () => new ProblemError({ type: 'production-suspended', status: 409, title: '판매 중지 중에는 바꿀 수 없습니다' });
 /** 관제가 내린 적이 없는 그림은 되돌릴 것이 없다(ADR-0582 결정 6) */
 export const productionImageNotTakenDown = () => new ProblemError({ type: 'production-image-not-taken-down', status: 409, title: '내린 적이 없는 그림은 되돌릴 수 없습니다' });
+export const productionApprovedNotDeletable = () => new ProblemError({ type: 'production-approved-not-deletable', status: 409, title: '판매 승인을 받은 적이 있어 지울 수 없습니다' });
+/** 지우기 전에 파트너가 먼저 정리할 것(ADR-0696) */
+export type DeleteBlocker = 'LAST_ROUND' | 'SALE_POLICY' | 'LINKED_PRODUCTS' | 'ELIGIBILITY_LISTS';
+export const productionDeleteBlocked = (reason: DeleteBlocker) => new ProblemError({ type: 'production-delete-blocked', status: 409, title: '먼저 정리할 것이 있어 지울 수 없습니다', extensions: { reason } });
 export const wishLimit = () => new ProblemError({ type: 'wish-limit', status: 422, title: '찜 수를 넘었습니다' });
 export const invalidWishCursor = (detail: string) => new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail });
 

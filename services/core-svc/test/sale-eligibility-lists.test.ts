@@ -15,7 +15,7 @@ const who = { tenantId: TENANT, accountId: randomUUID() };
 const list = (key: string): StoredList => ({ id: randomUUID(), key, name: key, memberCount: 1, version: 1, copySeq: 1, copiedSeq: null, uploadedAt: new Date(0), lockedAt: null, destroyDueAt: new Date('2026-12-24T10:00:00Z') });
 const state = (lists: StoredList[]): SaleState => ({
   production: { id: PROD, promoterId: TENANT, saleReview: 'DRAFT', saleApprovedAt: null, rules: [], pendingRules: undefined, salePolicyVersion: 1 },
-  events: [{ eventId: randomUUID(), status: 'SCHEDULED', version: 1, openAt: new Date('2026-11-20T11:00:00Z'), lobbyMinutes: 10, entryOpensAt: null, startsAt: new Date('2026-12-24T10:00:00Z'), endsAt: new Date('2026-12-24T12:00:00Z'), lobbyShuffle: true, openBatch: true, seatAssignment: 'PICK', perPersonLimit: 4 }],
+  events: [{ eventId: randomUUID(), status: 'SCHEDULED', version: 1, openAt: new Date('2026-11-20T11:00:00Z'), lobbyMinutes: 10, entryOpensAt: null, startsAt: new Date('2026-12-24T10:00:00Z'), endsAt: new Date('2026-12-24T12:00:00Z'), lobbyShuffle: true, openBatch: true, seatAssignment: 'PICK', perPersonLimit: 4, virtualAccountAllowed: true }],
   eventChanges: {},
   addedEvents: [],
   grades: [],

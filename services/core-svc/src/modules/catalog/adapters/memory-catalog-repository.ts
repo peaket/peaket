@@ -4,10 +4,11 @@ import { timingSafeEqual } from 'node:crypto';
 import { idempotencyKeyReused } from '@peaket/platform';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import type { CatalogRepository, NameEntry, PlaceNameEntry, EventPublicFields, EventSummaryRow, LayoutFile, LayoutPreview, MemberList, NewProduction, ProductionForUpdate, ProductionPublicFields, ProductionUpdateRequest, ProductionUpdateResult, RegistrationTx, RequestOnce, SaleEligibilityEvent, SellerChangeWrite, SellerChangeWriteResult, WishQuery, WishRow } from '../domain/ports.js';
-import type { PartnerEventSource, PartnerProductionSource, PartnerProductionSummaryRow, PartnerSellerSource, PartnerTodoRow } from '../domain/partner-home.js';
+import { type PartnerEventSource, type PartnerProductionSource, type PartnerProductionSummaryRow, type PartnerSellerSource, type PartnerTodoRow, pendingChangeOf } from '../domain/partner-home.js';
 import { PARTNER_TODO_EVENT_IDS_MAX, PARTNER_TODO_EVENT_WINDOW_MS } from '../domain/partner-todo-sources.js';
 import { type CatalogEvent, type EventSaleState, isPublic, type Production } from '../domain/production.js';
-import { type ProductionPatch } from '../domain/production-edit.js';
+import type { DescriptionDoc, KopisFields } from '../domain/description.js';
+import { patchedKopisFields, type ProductionPatch } from '../domain/production-edit.js';
 import { MemoryIdempotency } from './memory-idempotency.js';
 import type { DisplayImageHolds } from '../domain/display-image-hold.js';
 import type { PartnerProductionMedia, ProductionImageTx } from '../domain/media-ports.js';
@@ -109,7 +110,7 @@ export class MemoryCatalogRepository implements CatalogRepository {
   #sellerOnce = new Map<string, { hash: Buffer; result: string }>();
   #sellerQueue: Promise<unknown> = Promise.resolve();
   /** 회차 ID → 공연 상세의 나머지 칸(시험이 넣는다. 없으면 기본값) */
-  readonly details = new Map<string, Partial<Pick<EventSummaryRow, 'place' | 'artists'>> & { event?: Partial<EventPublicFields>; production?: Partial<ProductionPublicFields>; seller?: Partial<EventSummaryRow['seller']> }>();
+  readonly details = new Map<string, Partial<Pick<EventSummaryRow, 'place' | 'artists'>> & { event?: Partial<EventPublicFields & Pick<EventEditable, 'virtualAccountAllowed'>>; production?: Partial<ProductionPublicFields>; seller?: Partial<EventSummaryRow['seller']> }>();
   /** 찾기 목록(시험이 넣는다) */
   artistNames: NameEntry[] = [];
   placeNames: PlaceNameEntry[] = [];
@@ -153,6 +154,10 @@ export class MemoryCatalogRepository implements CatalogRepository {
   readonly productionAliases = new Map<string, string[]>();
   /** 공연 ID → 등록 정보 고치기로 바꾼 관람 연령·러닝타임(공개본). 등록 값·공연 상세 대역(details)보다 먼저 본다(publicFieldsOf) */
   readonly productionPublic = new Map<string, { ageRating: string | null; runningMinutes: number | null }>();
+  /** 공연 ID → 등록 정보 고치기로 바꾼 공연 설명·전산망 칸(공개본) */
+  readonly productionTexts = new Map<string, { descriptionDoc: DescriptionDoc | null; kopisFields: KopisFields | null }>();
+  /** 굿즈·부가 상품이 이어진 회차 ID(시험이 넣는다. 운영은 shop의 product 표를 본다) */
+  readonly linkedProductEvents = new Set<string>();
   /** 명단 ID → 판매 자격 명단 */
   readonly saleLists = new Map<string, MemorySaleList>();
   /** 지운 명단의 사본 지우기 기록(리뷰 S1) */
@@ -406,6 +411,21 @@ export class MemoryCatalogRepository implements CatalogRepository {
     };
   }
 
+  /** 공연과 거기 딸린 회차·배치본·이미지를 지운다 */
+  deleteProduction(productionId: string): void {
+    for (const e of this.#eventsOf(productionId)) this.events.delete(e.id);
+    for (const i of [...this.images.values()]) if (i.productionId === productionId) this.images.delete(i.id);
+    this.layouts.delete(productionId);
+    this.registrations.delete(productionId);
+    this.productions.delete(productionId);
+  }
+
+  /** 그 공연의 설명 문서와 전산망 칸. 고친 값이 있으면 그 값, 없으면 등록할 때 적은 값이다 */
+  textFieldsOf(productionId: string): { descriptionDoc: DescriptionDoc | null; kopisFields: KopisFields | null } {
+    const registered = this.registrations.get(productionId);
+    return this.productionTexts.get(productionId) ?? { descriptionDoc: registered?.descriptionDoc ?? null, kopisFields: registered?.kopisFields ?? null };
+  }
+
   /** 그 공연의 회차를 시작 차례로(시작이 같으면 ID 차례) */
   #eventsOf(productionId: string): CatalogEvent[] {
     return [...this.events.values()].filter((e) => e.productionId === productionId).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || (a.id < b.id ? -1 : 1));
@@ -566,6 +586,7 @@ export class MemoryCatalogRepository implements CatalogRepository {
     const place = registeredPlace ?? details?.place ?? null;
     const images = [...this.images.values()].filter((i) => i.productionId === productionId).sort((a, b) => (a.kind === b.kind ? a.order - b.order : a.kind === 'POSTER' ? -1 : 1));
     const publicFields = this.publicFieldsOf(productionId);
+    const pendingRevisionFields = [...(pending.length > 0 ? ['addedEvents'] : []), ...(this.eventChanges.has(productionId) ? ['eventChanges'] : []), ...(this.salePolicies.get(productionId)?.pending ? ['salePolicy'] : [])];
     const registered = this.productionArtists.get(productionId) ?? [];
     // 등록된 아티스트와 새 이름 요청을 보이는 순서대로(새 이름은 artistId가 null이다, 계약 PartnerProductionDetail.artists)
     const requestedArtists = (Array.isArray(p.requestedArtists) ? (p.requestedArtists as { name: string; sortOrder: number }[]) : []).map((a) => ({ artistId: null, name: a.name, sortOrder: a.sortOrder }));
@@ -579,14 +600,15 @@ export class MemoryCatalogRepository implements CatalogRepository {
         version: p.version ?? 1,
         suspensionReasonCode: p.suspensionReasonCode ?? null,
         ...publicFields,
+        ...this.textFieldsOf(productionId),
       },
       events,
       images,
       place: place ? { id: place.id, name: place.name } : null,
       artists,
       aliases: this.productionAliases.get(productionId) ?? [],
-      hasPendingRevision: pending.length > 0,
-      pendingRevisionFields: pending.length > 0 ? ['addedEvents'] : [],
+      hasPendingRevision: pendingRevisionFields.length > 0,
+      pendingRevisionFields,
     };
   }
 
@@ -615,6 +637,13 @@ export class MemoryCatalogRepository implements CatalogRepository {
       this.productionPublic.set(q.productionId, {
         ageRating: q.patch.ageRating !== undefined ? q.patch.ageRating : before.ageRating,
         runningMinutes: q.patch.runningMinutes !== undefined ? q.patch.runningMinutes : before.runningMinutes,
+      });
+    }
+    if (q.patch.description !== undefined || q.patch.kopisFields !== undefined) {
+      const before = this.textFieldsOf(q.productionId);
+      this.productionTexts.set(q.productionId, {
+        descriptionDoc: q.patch.description !== undefined ? q.patch.description : before.descriptionDoc,
+        kopisFields: q.patch.kopisFields !== undefined ? patchedKopisFields(before.kopisFields, q.patch.kopisFields) : before.kopisFields,
       });
     }
     if (q.patch.artists !== undefined) {
@@ -729,20 +758,26 @@ export class MemoryCatalogRepository implements CatalogRepository {
     const extra = e as CatalogEvent & { entryClosedAt?: Date | null };
     const event = d?.event;
     const soldPercent = (event as { soldPercent?: number } | undefined)?.soldPercent;
+    const draft = this.eventDrafts.get(e.id);
+    const published: EventEditable = {
+      openAt: e.openAt,
+      lobbyMinutes: event?.lobbyMinutes ?? draft?.lobbyMinutes ?? 10,
+      entryOpensAt: event?.entryOpensAt ?? draft?.entryOpensAt ?? null,
+      startsAt: e.startsAt,
+      endsAt: event?.endsAt ?? draft?.endsAt ?? new Date(e.startsAt.getTime() + 2 * 3_600_000),
+      lobbyShuffle: event?.lobbyShuffle ?? draft?.lobbyShuffle ?? true,
+      openBatch: event?.openBatch ?? draft?.openBatch ?? true,
+      seatAssignment: event?.seatAssignment ?? draft?.seatAssignment ?? 'PICK',
+      perPersonLimit: event?.perPersonLimit ?? draft?.perPersonLimit ?? 4,
+      virtualAccountAllowed: event?.virtualAccountAllowed ?? draft?.virtualAccountAllowed ?? true,
+    };
     return {
       eventId: e.id,
       version: this.eventVersions.get(e.id) ?? 1,
       pending,
-      openAt: e.openAt,
-      lobbyMinutes: event?.lobbyMinutes ?? 10,
-      entryOpensAt: event?.entryOpensAt ?? null,
-      startsAt: e.startsAt,
-      endsAt: event?.endsAt ?? new Date(e.startsAt.getTime() + 2 * 3_600_000),
-      reentryAllowed: event?.reentryAllowed ?? false,
-      lobbyShuffle: event?.lobbyShuffle ?? true,
-      openBatch: event?.openBatch ?? true,
-      seatAssignment: event?.seatAssignment ?? 'PICK',
-      perPersonLimit: event?.perPersonLimit ?? 4,
+      ...published,
+      reentryAllowed: event?.reentryAllowed ?? draft?.reentryAllowed ?? false,
+      pendingChange: pendingChangeOf(published, this.eventChanges.get(e.productionId)?.[e.id]),
       status: e.status,
       saleStatus: this.saleStates.get(e.id) ?? null,
       soldPercent: soldPercent ?? null,
@@ -765,6 +800,8 @@ export class MemoryCatalogRepository implements CatalogRepository {
       openBatch: e.openBatch,
       seatAssignment: e.seatAssignment,
       perPersonLimit: e.perPersonLimit,
+      virtualAccountAllowed: e.virtualAccountAllowed,
+      pendingChange: null,
       status: 'SCHEDULED',
       saleStatus: null,
       soldPercent: null,

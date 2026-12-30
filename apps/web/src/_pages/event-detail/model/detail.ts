@@ -2,6 +2,7 @@
 // 계약의 칸은 모두 선택이라, 화면에 꼭 필요한 칸(회차·공연·공연명·시작·오픈·판매 종료)이 없으면 그리지 않는다(404와 같게 본다).
 // 날짜·시각은 한국 시각으로 쓴다. 이 파일은 순수 함수만 둔다(node --test가 바로 불러 본다). 값은 서버 → 클라이언트로 넘길 수 있게 평평하다.
 import type { EventPublicSummary } from '@peaket/api-client/model';
+import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import { dateTimeText, parseTime, timeText } from '../../../shared/lib/kst.ts';
 import { toDescriptionBlocks, type DescriptionBlock } from './description.ts';
 import type { LiveSale } from './live-sale.ts';
@@ -75,6 +76,8 @@ export interface EventDetail {
   presale: boolean;
   /** 판매 단계 조각(시각 순, ADR-0272 결정 3). 공개 요약에 없으면 빈 목록 */
   salePhases: DetailSalePhase[];
+  /** 판매자가 정한 취소 공제율 구간. 빈 목록이면 기본 공제표(ADR-0695) */
+  refundFees: RefundFeeBand[];
   rounds: DetailRound[];
   tiers: { id: string; name: string; price: number }[];
   /** 판매자 상호(판매자 줄과 중개자 고지) */
@@ -202,6 +205,7 @@ export function toEventDetail(e: EventPublicSummary): EventDetail | undefined {
     reentryAllowed: e.reentryAllowed ?? false,
     presale: (e.badges ?? []).includes('PRESALE'),
     salePhases: toSalePhases(e.salePhases),
+    refundFees: e.refundFees ?? [],
     rounds: rounds.map((r) => r.round),
     tiers: (e.priceTiers ?? []).flatMap((t) => (t.tierId && t.name && typeof t.price === 'number' ? [{ id: t.tierId, name: t.name, price: t.price }] : [])),
     sellerName: s?.legalName ?? e.sellerName ?? '',

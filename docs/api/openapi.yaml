@@ -443,6 +443,8 @@ x-peaket-problem-types:
     priority-seat-only: { status: 409, title: "우선 구매 권리의 좌석만 고를 수 있습니다" }
     production-youth-harmful: { status: 422, title: "청소년 유해 공연은 등록할 수 없습니다" }
     production-image-not-taken-down: { status: 409, title: "내린 적이 없는 그림은 되돌릴 수 없습니다" }
+    production-approved-not-deletable: { status: 409, title: "판매 승인을 받은 적이 있어 지울 수 없습니다" }
+    production-delete-blocked: { status: 409, title: "먼저 정리할 것이 있어 지울 수 없습니다" }
     production-suspended: { status: 409, title: "판매 중지 중에는 바꿀 수 없습니다" }
     promoter-mismatch: { status: 422, title: "계정의 파트너사와 다릅니다" }
     provider-down: { status: 503, title: "지금은 본인확인을 할 수 없습니다" }
@@ -513,6 +515,7 @@ x-peaket-problem-types:
     sale-policy-invalid: { status: 422, title: "판매 정책 규칙에 고칠 곳이 있습니다" }
     sale-review-artists-missing: { status: 422, title: "새 이름 아티스트마다 연결할 아티스트를 골라 주세요" }
     sale-review-gate-zone-missing: { status: 422, title: "입장 게이트가 정해지지 않은 좌석이 있습니다" }
+    sale-review-producer-missing: { status: 422, title: "판매 승인을 요청하려면 기획사·제작사가 필요합니다" }
     sale-review-seatmap-missing: { status: 422, title: "판매할 좌석이 있는 좌석맵이 필요합니다" }
     sale-review-images-missing: { status: 422, title: "판매 승인을 요청하려면 포스터와 상세 이미지가 필요합니다" }
     sale-review-list-missing: { status: 422, title: "판매 정책이 쓰는 명단이 없습니다" }
@@ -881,7 +884,7 @@ components:
         projectedSoldOutAt: { type: [string, 'null'], format: date-time, description: "예상 매진 시각(잔여 ÷ 최근 5분 [가정] 판매 속도, docs/design/d5 §6.9, ADR-0062)" }
         waiting: { type: integer, description: "지금 대기 인원(진입 − 입장 − 빠진 번호, docs/streaming.md §4.1)" }
         queueEntries: { type: integer, description: "대기열 진입 누적" }
-        sections: { type: array, description: "구역별 잔여석. remaining과 같은 정의", items: { type: object, properties: { sectionId: { type: string }, remaining: { type: integer } } } }
+        sections: { type: array, description: "구역별 잔여석. remaining과 같은 정의", items: { type: object, properties: { sectionId: { type: string }, name: { type: string, description: "구역 이름. 좌석맵에 이름이 없으면 없다" }, total: { type: integer, minimum: 0, description: "그 구역의 판매 대상 좌석 수. 화면이 남은 비율로 색을 정한다(ADR-0696)" }, remaining: { type: integer } } } }
         soldPerMinute: { type: array, maxItems: 180, description: "분당 판매(최근 180분 [가정]). 판매 좌석 누적 값의 1분 차이(docs/streaming.md §4.3, ADR-0073)", items: { type: object, properties: { minute: { type: string, format: date-time }, sold: { type: integer } } } }
     PaymentAttempt:
       type: object
@@ -1002,7 +1005,8 @@ components:
         ticketId: { type: string }
         daysBefore: { type: integer, description: 공연일까지 남은 달력일(공연장 현지 날짜) }
         within24h: { type: boolean, description: 예매 후 24시간 이내(비영업일 제외)이고 공연 3일 전까지 }
-        deductionRate: { type: number, enum: [0, 0.1, 0.2, 0.3, 0.9], description: "보여 주는 공제율. 금액 계산에는 쓰지 않는다(서버가 기준점 정수로 계산, 추천 적용 2026-10-28, 기술 검토 낮음-095)" }
+        deductionRate: { type: number, minimum: 0, maximum: 0.9, description: "보여 주는 공제율(0~0.9, 0.01 단위). 판매자가 기본보다 낮게 정한 공연이면 그 값이다(ADR-0695). 금액 계산에는 쓰지 않는다(서버가 기준점 정수로 계산, 추천 적용 2026-10-28, 기술 검토 낮음-095)" }
+        refundFees: { type: array, maxItems: 20, description: "이 표를 살 때 적용되던 판매자의 취소 공제율 구간. 화면의 공제표가 쓴다. 빈 목록이면 POL-032 기본 공제표다. 산 뒤에 판매자가 공제율을 바꿔도 달라지지 않는다(ADR-0695)", items: { $ref: '#/components/schemas/SalePolicyRefundBand' } }
         basis: { type: string, description: 적용 근거 문구 }
         ticketPrice: { type: integer }
         deductionAmount: { type: integer, description: "공제액 = 티켓 금액 × 공제율의 원 미만 버림(POL-032, 기술 검토 낮음-095)" }
@@ -2227,6 +2231,7 @@ components:
         queueOrder: { type: string, enum: [HYBRID, PREQUEUE_SHUFFLE, FIFO] }
         seatAssignment: { type: string, enum: [PICK, AUTO] }
         perPersonLimit: { type: number }
+        virtualAccountAllowed: { type: boolean, description: "가상계좌를 받을지. 이 칸이 생기기 전의 임시저장에는 없다(없으면 받음)" }
     PartnerProductionCreate:
       type: object
       additionalProperties: false
@@ -2294,6 +2299,7 @@ components:
         openBatch: { type: boolean, default: true, description: "오픈 직후 동시 도착 묶음(POL-003, ADR-0118). lobbyShuffle과 둘 다 false면 422" }
         seatAssignment: { type: string, enum: [PICK, AUTO], default: PICK, description: "좌석 배정 방식(POL-035)" }
         perPersonLimit: { type: integer, minimum: 1, maximum: 10, default: 4, description: "1인 한도 [가정](POL-011). 판매 정책 DSL의 단계별 한도(HOT-250)는 이 값을 넘지 않는다" }
+        virtualAccountAllowed: { type: boolean, default: true, description: "가상계좌로 내도 되는 회차인지(POL-014). false면 이 회차의 결제창에 가상계좌를 내지 않는다. 대형 공연으로 승인된 회차는 이 값과 상관없이 받지 않는다(ADR-0696)" }
     PartnerOpenWarning:
       type: object
       description: "저장은 되었지만 알릴 것(ADR-0062). LARGE_SHOW_NEAR는 대형으로 승인된 다른 공연과 오픈이 30분 안이라는 뜻이다. 이 공연이 판매 승인에서 대형이 되면 그때 막힌다. 공연 규모 칸은 판매 승인(LCH-080)이 더하므로 그 전에는 나오지 않는다"
@@ -4954,8 +4960,8 @@ components:
         suspensionReasonCode: { type: [string, 'null'], enum: [SELLER_IDENTITY, LEGAL_REQUEST, FRAUD_SUSPECTED, OTHER, null], description: "SUSPENDED일 때 사유 코드(ADR-0123 결정 2). 사유 원문은 싣지 않는다" }
         firstOpenAt: { type: string, format: date-time, description: "회차 가운데 가장 이른 오픈 시각" }
         saleStatus: { type: [string, 'null'], enum: [UPCOMING, ON_SALE, ALL_HELD, SOLD_OUT, ENDED, null], description: "공연 하나로 모은 판매 상태 [가정]. 판매 승인 전과 판매 중지 중에는 null" }
-        pgPrimary: { type: [string, 'null'], enum: [TOSS, PORTONE, null], description: "표의 결제사 칸(xl 화면). 회차마다 다르면 첫 회차 값 [가정]" }
-        payoutHoldReason: { type: [string, 'null'], enum: [KYC, ACCOUNT_CHANGE, BALANCE, ACCOUNT_MISMATCH, SALE_SUSPENDED, null], description: "표의 정산 칸(xl 화면). 지급 보류 중일 때만(settlement §6)" }
+        pgPrimary: { type: [string, 'null'], enum: [TOSS, PORTONE, null], deprecated: true, description: "늘 null이다. 화면에서 결제사 칸을 뺐다(ADR-0696). 다음 계약 정리에서 지운다" }
+        payoutHoldReason: { type: [string, 'null'], enum: [KYC, ACCOUNT_CHANGE, BALANCE, ACCOUNT_MISMATCH, SALE_SUSPENDED, null], deprecated: true, description: "늘 null이다. 화면에서 정산 칸을 뺐고 지급 보류는 할 일 카드와 정산 화면이 알린다(ADR-0696). 다음 계약 정리에서 지운다" }
     PartnerProductionPage:
       type: object
       required: [items, nextCursor]
@@ -4991,13 +4997,33 @@ components:
         openBatch: { type: boolean }
         seatAssignment: { type: string, enum: [PICK, AUTO] }
         perPersonLimit: { type: integer }
+        virtualAccountAllowed: { type: boolean, description: "가상계좌로 내도 되는 회차인지(POL-014). false면 이 회차의 결제창에 가상계좌를 내지 않는다. 대형 공연으로 승인된 회차는 이 값과 상관없이 받지 않는다(ADR-0696)" }
+        pendingChange:
+          description: "승인 이력이 있는 공연에서 고쳤지만 아직 승인되지 않은 칸만 담은 값. 위의 칸들은 지금 공개된 값 그대로다. 기다리는 고침이 없으면 null이다(ADR-0696)"
+          oneOf:
+            - { $ref: '#/components/schemas/PartnerEventPendingChange' }
+            - { type: 'null' }
         status: { $ref: '#/components/schemas/EventStatus' }
         saleStatus: { type: [string, 'null'], enum: [UPCOMING, ON_SALE, ALL_HELD, SOLD_OUT, ENDED, null], description: "회차 판매 상태(docs/planning/03 §2.15). 판매 승인 전과 판매 중지 중에는 null" }
         soldPercent: { type: [integer, 'null'], minimum: 0, maximum: 100, description: "판매율(%). 1분 지연 집계 [가정]. 오픈 전이면 null" }
         entryClosedAt: { type: [string, 'null'], format: date-time, description: "입장 기록 마감 시각" }
+    PartnerEventPendingChange:
+      type: object
+      description: "승인을 기다리는 회차 고침(공개된 값과 다른 칸만)"
+      properties:
+        openAt: { type: string, format: date-time }
+        lobbyMinutes: { type: integer }
+        entryOpensAt: { type: [string, 'null'], format: date-time }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        lobbyShuffle: { type: boolean }
+        openBatch: { type: boolean }
+        seatAssignment: { type: string, enum: [PICK, AUTO] }
+        perPersonLimit: { type: integer }
+        virtualAccountAllowed: { type: boolean }
     PartnerProductionDetail:
       type: object
-      description: "공연 개요·등록 정보(SCR-063·021). 승인 이력이 있으면 등록 칸은 지금 고치는 내용이다"
+      description: "공연 개요·등록 정보(SCR-063·021). 재승인 대상이 아닌 등록 칸은 고치는 대로 공개되므로 지금 공개된 값이다. 회차는 공개된 값이고, 승인을 기다리는 고침은 회차마다 pendingChange에 싣는다(ADR-0696)"
       required: [productionId, version, title, genre, artists, aliases, saleReview, hasApprovalHistory, hasPendingRevision, progressStage, events, images]
       properties:
         productionId: { type: string, format: uuid }
@@ -5027,6 +5053,17 @@ components:
               artistId: { type: [string, 'null'], format: uuid, description: "새 이름 요청이면 null" }
               name: { type: string }
         aliases: { type: array, items: { type: string } }
+        description:
+          description: "공연 설명 구조 문서. 설명이 없으면 null"
+          oneOf:
+            - { $ref: '#/components/schemas/ProductionDescriptionDoc' }
+            - { type: 'null' }
+        kopisFields:
+          type: object
+          description: "공연예술통합전산망으로 보내는 칸 가운데 파트너가 적은 것. 적지 않은 칸은 null"
+          properties:
+            producer: { type: [string, 'null'], description: "기획사·제작사" }
+            notice: { type: [string, 'null'], description: "안내 사항" }
         saleReview: { type: string, enum: [DRAFT, SUBMITTED, APPROVED, REJECTED, SUSPENDED] }
         hasApprovalHistory: { type: boolean }
         saleApprovedAt: { type: [string, 'null'], format: date-time }
@@ -5070,6 +5107,18 @@ components:
           maxItems: 5
           uniqueItems: true
           items: { type: string, minLength: 1, maxLength: 100 }
+        description:
+          description: "공연 설명 구조 문서. null이면 지운다. 합계 상한은 PartnerProductionCreate와 같다"
+          oneOf:
+            - { $ref: '#/components/schemas/ProductionDescriptionDocInput' }
+            - { type: 'null' }
+        kopisFields:
+          type: object
+          additionalProperties: false
+          description: "공연예술통합전산망으로 보내는 칸 가운데 파트너가 적는 것. 보낸 칸만 바꾸고 null이면 지운다. 기획사·제작사는 판매 승인을 요청할 때 있어야 한다(422 sale-review-producer-missing)"
+          properties:
+            producer: { type: [string, 'null'], minLength: 1, maxLength: 200, description: "기획사·제작사" }
+            notice: { type: [string, 'null'], minLength: 1, maxLength: 1000, description: "안내 사항" }
     PartnerEventUpdate:
       type: object
       additionalProperties: false
@@ -5085,6 +5134,7 @@ components:
         openBatch: { type: boolean }
         seatAssignment: { type: string, enum: [PICK, AUTO] }
         perPersonLimit: { type: integer, minimum: 1, maximum: 10 }
+        virtualAccountAllowed: { type: boolean, description: "가상계좌로 내도 되는 회차인지(POL-014). false면 이 회차의 결제창에 가상계좌를 내지 않는다. 대형 공연으로 승인된 회차는 이 값과 상관없이 받지 않는다(ADR-0696)" }
     SalePolicyFactInput:
       type: object
       additionalProperties: false
@@ -7589,7 +7639,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/Problem', description: "event-cancellation-not-requested: 요청이 아직 없음. not-found: 없는 회차·다른 파트너 회차(같은 응답)" }
   /v1/partner/productions/{productionId}/sale-review:
-    post: { operationId: createPartnerProductionSaleReview, tags: [partner], x-peaket-roles: [partner_admin], summary: "판매 승인 요청(판매자 신원정보 포함). 승인 전에는 공개되지 않음", description: "FR-052, POL-037, ADR-0045. 판매 승인은 공연 단위이고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). 승인 뒤 회차를 더하거나 가격·회차·좌석 등급·좌석맵·판매 정책을 바꾸면 다시 승인 대기(마지막 승인 내용으로 공개·판매는 계속, 변경분은 승인 때 반영, docs/planning/03 §2.14, ADR-0062). 포스터 1장과 상세 이미지 1장 이상이 있어야 하고, 아직 공개되지 않은 오픈 시각이 지나지 않아야 한다. 둘은 지급대행 등록을 부르기 전과 공연을 잠근 뒤에 보고, 함께 걸리면 이미지를 먼저 알린다. 좌석맵의 판매 대상 좌석마다 입장 게이트 구역(좌석 값, 없으면 구역 값)이 있어야 한다. 빠졌으면 422 sale-review-gate-zone-missing이고 missingSeats(빠진 좌석 수)·missingSections(빠진 구역 수)·sections(GateZoneGap 50개 [가정]까지)를 싣는다(ADR-0554). 이미 승인 대기인 공연에 온 다른 요청은 반영하지 않고 409 sale-review-already-submitted다. 답을 받지 못했으면 같은 키로 다시 보낸다. 아직 승인 대기면 같은 202다. 같은 요청인지는 계좌번호를 뺀 본문으로 본다(ADR-0616). 공연 상태를 바꾸기 전에 payment에 지급대행 등록(예금주 조회·이름 비교·포트원 파트너·토스 두 상점 셀러)을 부른다. 포트원 플랫폼이 꺼져 있으면 정산 계좌는 모양만 본다. 계좌번호 원문은 core에 저장하지 않는다(ADR-0370 결정 1·3). 정산 계좌를 이미 등록했고 켜진 결제사의 등록이 모두 끝났으면 payoutAccount를 보내지 않는다. 등록한 계좌는 이 요청으로 바꾸지 않는다(ADR-0673). 판매자 정보는 비어 있던 칸만 바로 채운다. 저장된 값과 다른 항목은 판매자 정보 변경 요청으로 만들어 관제가 검토하고, 그동안 지급대행 등록과 공개 화면은 저장된 값을 쓴다(ADR-0665). 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/ProductionId' }, { $ref: '#/components/parameters/IdempotencyKey' }], requestBody: { content: { application/json: { schema: { additionalProperties: false, type: object, required: [seller, accessibleSeating], properties: { seller: { $ref: '#/components/schemas/SellerInfoInput' }, payoutAccount: { $ref: '#/components/schemas/SaleReviewPayoutAccount' }, accessibleSeating: { additionalProperties: false, type: object, description: "휠체어석 확인(FR-023). 서버는 저장된 좌석맵으로 수량·위치·온라인 판매 경고를 다시 센다(추천 적용 2026-10-14, ADR-0062)", required: [confirmed], properties: { confirmed: { type: boolean, enum: [true], description: "휠체어석의 수와 위치를 공연장 좌석 배치도와 대조함(FR-023)" }, shortfallReason: { type: string, enum: [RELAXED_STANDARD, RECOMMENDED_FACILITY, NOT_USED_THIS_SHOW, OTHER], description: "휠체어석 수가 기준 min(⌈전체 좌석÷100⌉, 20)보다 적을 때 필수" }, note: { type: string, maxLength: 500, description: "OTHER일 때 필수" } } } } } } } }, responses: { '202': { description: "승인 대기", content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [SUBMITTED] } } } } } }, '400': { $ref: '#/components/responses/Problem', description: "idempotency-key-invalid: 멱등 키가 없거나 형식이 맞지 않음. invalid-body: 본문 모양 오류·모르는 칸" }, '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님(partner_member)" }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 공연과 다른 파트너 공연(같은 응답)" }, '409': { $ref: '#/components/responses/Problem', description: "production-suspended: 판매 중지 중. sale-review-already-submitted: 이미 승인 대기라 이번 내용을 반영하지 않음. payout-account-already-registered: 이미 등록한 정산 계좌와 다른 계좌를 보냄(바꾸는 길은 putPartnerPayoutAccount). seller-change-pending: 판매자 정보가 저장된 값과 다른데 내용이 다른 변경 요청이 이미 검토 중. idempotency-request-in-progress: 같은 키의 첫 요청을 아직 처리하는 중(Retry-After). idempotent-result-superseded: 같은 요청을 접수한 뒤 승인·반려·취소됨" }, '422': { $ref: '#/components/responses/Problem', description: "sale-review-request-invalid: 신고번호와 면제 근거 가운데 하나가 아님·휠체어석 확인 거짓·회차 0개·공연장 없음. sale-review-images-missing: 필요한 이미지가 없음, 확장 칸 missing(없는 종류 POSTER·DETAIL의 배열). sale-review-open-passed: 아직 공개되지 않은 오픈 시각이 지금이거나 지남, 확장 칸 eventIds(걸린 회차 ID의 배열, 바꾼 뒤의 공연 시작 차례). 첫 승인이면 취소되지 않은 모든 회차, 재승인이면 더한 회차와 오픈 시각이 바뀐 회차만 본다. payout-account-holder-mismatch: 예금주가 판매자 상호나 대표자와 다름. payout-account-required: payoutAccount를 보내지 않았는데 등록한 정산 계좌가 없거나 결제사 등록이 덜 끝남. seller-change-invalid: 저장된 값과 다른 판매자 정보가 변경 요청의 형식에 맞지 않음. idempotency-key-reused: 같은 키를 다른 내용에 씀" }, '502': { $ref: '#/components/responses/Problem', description: "payout-agency-update-failed: 결제사 한 곳 이상에 등록하지 못함(공연은 승인 대기가 되지 않고, 다시 보내면 실패한 곳만 부른다)" }, '503': { $ref: '#/components/responses/Problem', description: "authz-unavailable: 테넌트를 확인하지 못함. payout-holder-lookup-unavailable: 예금주를 조회하지 못함. payout-dependency-unavailable·payout-gateway-unavailable: 지급대행 등록을 부르지 못함" } } }
+    post: { operationId: createPartnerProductionSaleReview, tags: [partner], x-peaket-roles: [partner_admin], summary: "판매 승인 요청(판매자 신원정보 포함). 승인 전에는 공개되지 않음", description: "FR-052, POL-037, ADR-0045. 판매 승인은 공연 단위이고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). 승인 뒤 회차를 더하거나 가격·회차·좌석 등급·좌석맵·판매 정책을 바꾸면 다시 승인 대기(마지막 승인 내용으로 공개·판매는 계속, 변경분은 승인 때 반영, docs/planning/03 §2.14, ADR-0062). 포스터 1장과 상세 이미지 1장 이상이 있어야 하고, 아직 공개되지 않은 오픈 시각이 지나지 않아야 한다. 기획사·제작사와 판매할 좌석이 있는 좌석맵도 있어야 한다(ADR-0696). 모두 지급대행 등록을 부르기 전과 공연을 잠근 뒤에 보고, 함께 걸리면 이미지, 기획사·제작사, 좌석맵, 오픈 시각, 입장 게이트 차례로 알린다. 좌석맵의 판매 대상 좌석마다 입장 게이트 구역(좌석 값, 없으면 구역 값)이 있어야 한다. 빠졌으면 422 sale-review-gate-zone-missing이고 missingSeats(빠진 좌석 수)·missingSections(빠진 구역 수)·sections(GateZoneGap 50개 [가정]까지)를 싣는다(ADR-0554). 이미 승인 대기인 공연에 온 다른 요청은 반영하지 않고 409 sale-review-already-submitted다. 답을 받지 못했으면 같은 키로 다시 보낸다. 아직 승인 대기면 같은 202다. 같은 요청인지는 계좌번호를 뺀 본문으로 본다(ADR-0616). 공연 상태를 바꾸기 전에 payment에 지급대행 등록(예금주 조회·이름 비교·포트원 파트너·토스 두 상점 셀러)을 부른다. 포트원 플랫폼이 꺼져 있으면 정산 계좌는 모양만 본다. 계좌번호 원문은 core에 저장하지 않는다(ADR-0370 결정 1·3). 정산 계좌를 이미 등록했고 켜진 결제사의 등록이 모두 끝났으면 payoutAccount를 보내지 않는다. 등록한 계좌는 이 요청으로 바꾸지 않는다(ADR-0673). 판매자 정보는 비어 있던 칸만 바로 채운다. 저장된 값과 다른 항목은 판매자 정보 변경 요청으로 만들어 관제가 검토하고, 그동안 지급대행 등록과 공개 화면은 저장된 값을 쓴다(ADR-0665). 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/ProductionId' }, { $ref: '#/components/parameters/IdempotencyKey' }], requestBody: { content: { application/json: { schema: { additionalProperties: false, type: object, required: [seller, accessibleSeating], properties: { seller: { $ref: '#/components/schemas/SellerInfoInput' }, payoutAccount: { $ref: '#/components/schemas/SaleReviewPayoutAccount' }, accessibleSeating: { additionalProperties: false, type: object, description: "휠체어석 확인(FR-023). 서버는 저장된 좌석맵으로 수량·위치·온라인 판매 경고를 다시 센다(추천 적용 2026-10-14, ADR-0062)", required: [confirmed], properties: { confirmed: { type: boolean, enum: [true], description: "휠체어석의 수와 위치를 공연장 좌석 배치도와 대조함(FR-023)" }, shortfallReason: { type: string, enum: [RELAXED_STANDARD, RECOMMENDED_FACILITY, NOT_USED_THIS_SHOW, OTHER], description: "휠체어석 수가 기준 min(⌈전체 좌석÷100⌉, 20)보다 적을 때 필수" }, note: { type: string, maxLength: 500, description: "OTHER일 때 필수" } } } } } } } }, responses: { '202': { description: "승인 대기", content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [SUBMITTED] } } } } } }, '400': { $ref: '#/components/responses/Problem', description: "idempotency-key-invalid: 멱등 키가 없거나 형식이 맞지 않음. invalid-body: 본문 모양 오류·모르는 칸" }, '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님(partner_member)" }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 공연과 다른 파트너 공연(같은 응답)" }, '409': { $ref: '#/components/responses/Problem', description: "production-suspended: 판매 중지 중. sale-review-already-submitted: 이미 승인 대기라 이번 내용을 반영하지 않음. payout-account-already-registered: 이미 등록한 정산 계좌와 다른 계좌를 보냄(바꾸는 길은 putPartnerPayoutAccount). seller-change-pending: 판매자 정보가 저장된 값과 다른데 내용이 다른 변경 요청이 이미 검토 중. idempotency-request-in-progress: 같은 키의 첫 요청을 아직 처리하는 중(Retry-After). idempotent-result-superseded: 같은 요청을 접수한 뒤 승인·반려·취소됨" }, '422': { $ref: '#/components/responses/Problem', description: "sale-review-request-invalid: 신고번호와 면제 근거 가운데 하나가 아님·휠체어석 확인 거짓·회차 0개·공연장 없음. sale-review-images-missing: 필요한 이미지가 없음, 확장 칸 missing(없는 종류 POSTER·DETAIL의 배열). sale-review-producer-missing: 기획사·제작사를 적지 않음(공연예술통합전산망 필수 칸). sale-review-seatmap-missing: 판매할 좌석이 있는 좌석맵이 없음. sale-review-open-passed: 아직 공개되지 않은 오픈 시각이 지금이거나 지남, 확장 칸 eventIds(걸린 회차 ID의 배열, 바꾼 뒤의 공연 시작 차례). 첫 승인이면 취소되지 않은 모든 회차, 재승인이면 더한 회차와 오픈 시각이 바뀐 회차만 본다. payout-account-holder-mismatch: 예금주가 판매자 상호나 대표자와 다름. payout-account-required: payoutAccount를 보내지 않았는데 등록한 정산 계좌가 없거나 결제사 등록이 덜 끝남. seller-change-invalid: 저장된 값과 다른 판매자 정보가 변경 요청의 형식에 맞지 않음. idempotency-key-reused: 같은 키를 다른 내용에 씀" }, '502': { $ref: '#/components/responses/Problem', description: "payout-agency-update-failed: 결제사 한 곳 이상에 등록하지 못함(공연은 승인 대기가 되지 않고, 다시 보내면 실패한 곳만 부른다)" }, '503': { $ref: '#/components/responses/Problem', description: "authz-unavailable: 테넌트를 확인하지 못함. payout-holder-lookup-unavailable: 예금주를 조회하지 못함. payout-dependency-unavailable·payout-gateway-unavailable: 지급대행 등록을 부르지 못함" } } }
     delete: { operationId: deletePartnerProductionSaleReview, tags: [partner], x-peaket-roles: [partner_admin], summary: "판매 승인 요청 변경 취소(승인 이력이 있을 때만, 마지막 승인 내용으로 되돌림)", description: "docs/planning/03 §2.14의 변경 취소(Submitted·Rejected → Approved), FR-052, POL-037. 승인 이력이 있는 공연에서 승인 대기 중이거나 반려된 변경 요청을 거두고 마지막 승인 내용으로 돌아간다. 파트너 관리자(partner_admin)만 부른다. partner_member는 403(추천 적용 2026-10-23)", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/ProductionId' }], responses: { '204': { description: 변경 취소됨 }, '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님(partner_member)·다른 테넌트 공연" }, '404': { $ref: '#/components/responses/Problem', description: "없는 공연" }, '409': { $ref: '#/components/responses/Problem', description: "승인 이력이 없거나 거둘 변경 요청이 없음" } } }
     get: { operationId: getPartnerProductionSaleReview, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "파트너 판매 승인 현황(SCR-021 5단계)", description: "BAT-616 LCH-080, FR-052. 판매 승인 상태·반려 사유·제출 시각·판매자 정보·회차(오픈·시작·규모)를 준다. 계좌번호 전체는 싣지 않는다. Cache-Control: no-store", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/ProductionId' }], responses: { '200': { description: "판매 승인 현황", headers: { Cache-Control: { schema: { type: string, enum: [no-store] } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PartnerSaleReviewStatus' } } } }, '401': { $ref: '#/components/responses/Unauthorized' }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 공연과 다른 파트너 공연(같은 응답)" } } }
   /v1/partner/events/{eventId}/settlements:
@@ -9950,7 +10000,7 @@ paths:
       tags: [partner]
       x-peaket-roles: [partner_admin, partner_member]
       summary: "공연 개요와 등록 정보(SCR-063 회차 허브, SCR-021 다시 열기)"
-      description: "FR-022, FR-052, FR-055, SCR-063·021, docs/design/d5 §1.6 16번. 소속 파트너의 공연만 준다(다른 파트너 공연과 없는 공연은 같은 404, ADR-0198 결정 3, authz-matrix §3.5). 승인 이력이 있으면 등록 칸은 지금 고치는 내용(마지막 승인 내용에 변경분 production.pending_revision을 얹은 값)이고, 바뀐 항목 이름을 pendingRevisionFields로 알린다. 승인 뒤 더한 회차는 pending true로 함께 싣는다(ADR-0198 결정 3). 판매자 고지 미리보기는 GET /v1/partner/seller-profile을 쓴다. 공연 설명 글과 공연예술통합전산망 항목은 HOT-180이 등록 본문에 더할 때 여기에도 함께 더한다(ADR-0198 결정 1). ETag는 공연의 판이다(guidelines §12). [가정] production·event 표에 판 칸 version을 구현 때 더한다. Cache-Control: no-store"
+      description: "FR-022, FR-052, FR-055, SCR-063·021, docs/design/d5 §1.6 16번. 소속 파트너의 공연만 준다(다른 파트너 공연과 없는 공연은 같은 404, ADR-0198 결정 3, authz-matrix §3.5). 회차는 공개된 값이고, 승인을 기다리는 고침은 회차마다 pendingChange에 바뀐 칸만 싣는다(ADR-0696). 바뀐 항목 이름은 pendingRevisionFields로 알린다. 승인 뒤 더한 회차는 pending true로 함께 싣는다(ADR-0198 결정 3). 판매자 고지 미리보기는 GET /v1/partner/seller-profile을 쓴다. ETag는 공연의 판이다(guidelines §12). [가정] production·event 표에 판 칸 version을 구현 때 더한다. Cache-Control: no-store"
       security:
         - partnerCookie: []
       parameters:
@@ -9970,7 +10020,7 @@ paths:
       tags: [partner]
       x-peaket-roles: [partner_admin, partner_member]
       summary: "공연 등록 정보 임시저장·수정(SCR-021 1단계 칸)"
-      description: "FR-022, POL-030, SCR-021, docs/design/d5 §1.6 16번. 보낸 칸만 바꾼다. 소속 파트너의 공연만 고친다(다른 파트너 공연은 404). 회차·재입장·이미지·좌석맵·판매 정책은 각자 경로로 저장한다(ADR-0198 결정 1). 공연명·장르·관람 연령·러닝타임·아티스트·다른 이름은 재승인 대상이 아니다(재승인 대상은 가격·회차·좌석 등급·좌석맵·판매 정책, FR-052, docs/planning/03 §2.14 T7). 판매 중지 중에는 409다(SCR-021 '편집 잠김'). [가정] 첫 저장은 POST /v1/partner/productions로 하고(공연명·장르·아티스트와 회차 1개 이상이 필요하다, ADR-0198 결정 1), 그 전의 입력은 서버에 두지 않고 화면이 브라우저에 둔다. [가정] 승인 이력이 있는 공연의 공연장은 바꿀 수 없다(같은 공연장·배치본, ADR-0093). 승인된 공연의 칸을 바꾸면 공연 상세 캐시와 검색 읽기 모델을 함께 고친다. 본문 판정 순서는 PartnerProductionCreate와 같다. 동시 수정은 If-Match다(guidelines §12)"
+      description: "FR-022, POL-030, SCR-021, docs/design/d5 §1.6 16번. 보낸 칸만 바꾼다. 소속 파트너의 공연만 고친다(다른 파트너 공연은 404). 회차·재입장·이미지·좌석맵·판매 정책은 각자 경로로 저장한다(ADR-0198 결정 1). 공연명·장르·관람 연령·러닝타임·아티스트·다른 이름·공연 설명·기획사·안내 사항은 재승인 대상이 아니라 바로 공개된다(재승인 대상은 가격·회차·좌석 등급·좌석맵·판매 정책, FR-052, docs/planning/03 §2.14 T7). 판매 중지 중에는 409다(SCR-021 '편집 잠김'). [가정] 첫 저장은 POST /v1/partner/productions로 하고(공연명·장르·아티스트와 회차 1개 이상이 필요하다, ADR-0198 결정 1), 그 전의 입력은 서버에 두지 않고 화면이 브라우저에 둔다. [가정] 승인 이력이 있는 공연의 공연장은 바꿀 수 없다(같은 공연장·배치본, ADR-0093). 승인된 공연의 칸을 바꾸면 공연 상세 캐시와 검색 읽기 모델을 함께 고친다. 본문 판정 순서는 PartnerProductionCreate와 같다. 동시 수정은 If-Match다(guidelines §12)"
       security:
         - partnerCookie: []
       parameters:
@@ -9994,6 +10044,22 @@ paths:
         '409': { $ref: '#/components/responses/Problem', description: "production-suspended: 판매 중지 중인 공연, sale-setting-locked: 승인 이력이 있는 공연의 공연장을 바꾸려 함" }
         '412': { $ref: '#/components/responses/Problem', description: "precondition-failed: 다른 사람이 먼저 고침" }
         '428': { $ref: '#/components/responses/Problem', description: "precondition-required: If-Match 없음" }
+    delete:
+      operationId: deletePartnerProduction
+      tags: [partner]
+      x-peaket-roles: [partner_admin]
+      summary: "공연 지우기(판매 승인을 받은 적이 없는 공연만)"
+      description: "FR-022, docs/planning/03 §2.14 T13, ADR-0696. 잘못 등록한 공연을 회차·좌석맵·이미지·판매 정책과 함께 지운다. 되돌릴 수 없다. 심사 중이어도 지울 수 있고 그러면 관제 목록에서도 사라진다. 판매 자격 명단이나 회차에 이어진 상품이 있으면 먼저 정리해야 한다. 파트너 관리자만 한다"
+      security:
+        - partnerCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/ProductionId' }
+      responses:
+        '204': { description: 지움 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님(partner_member)" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 공연과 다른 파트너 공연(같은 응답). 이미 지운 공연도 같다" }
+        '409': { $ref: '#/components/responses/Problem', description: "production-approved-not-deletable: 판매 승인을 받은 적이 있음. production-delete-blocked: 확장 칸 reason이 ELIGIBILITY_LISTS(판매 자격 명단이 있음)·LINKED_PRODUCTS(회차에 이어진 상품이 있음)" }
   /v1/partner/events/{eventId}:
     patch:
       operationId: updatePartnerEvent
@@ -10026,6 +10092,22 @@ paths:
         '412': { $ref: '#/components/responses/Problem', description: "precondition-failed: 다른 사람이 먼저 고침" }
         '422': { $ref: '#/components/responses/Problem', description: "event-schedule-invalid: 회차 일정 순서가 틀림(입장 시작 하한과 러닝타임은 공연 시작·입장 시작·종료 예정 가운데 하나라도 바꿀 때만 본다), queue-order-invalid: lobbyShuffle과 openBatch를 둘 다 끔, sale-policy-invalid: 1인 한도를 고친 뒤 그 공연 회차에 걸린 판매 정책 규칙의 한도보다 작은 1인 한도가 있음(고친 뒤 상태 전체로 본다, 확장 칸 errors의 code LIMIT_ABOVE_EVENT, ADR-0261 결정 4·13, 추천 적용, 2026-11-10, 리뷰)" }
         '428': { $ref: '#/components/responses/Problem', description: "precondition-required: If-Match 없음" }
+    delete:
+      operationId: deletePartnerEvent
+      tags: [partner]
+      x-peaket-roles: [partner_admin, partner_member]
+      summary: "회차 지우기(승인된 적이 없는 회차만)"
+      description: "FR-022, docs/planning/03 §2.14, ADR-0696. 승인 이력이 없는 공연의 회차와, 승인 뒤 더해 아직 승인을 기다리는 회차만 지운다. 공개된 회차는 지우지 않고 회차 취소를 요청한다. 공연에는 회차가 하나는 남아야 한다. 승인 이력이 있는 공연에서는 파트너 관리자만 한다"
+      security:
+        - partnerCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      responses:
+        '204': { description: 지움 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Problem', description: "partner-admin-required: 승인 이력이 있는 공연의 회차를 파트너 실무자가 지움" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차와 다른 파트너 회차(같은 응답)" }
+        '409': { $ref: '#/components/responses/Problem', description: "production-approved-not-deletable: 공개된 회차. production-suspended: 판매 중지 중인 공연. production-delete-blocked: 확장 칸 reason이 LAST_ROUND(하나 남은 회차)·SALE_POLICY(판매 정책 규칙이 이 회차를 가리킴)·LINKED_PRODUCTS(회차에 이어진 상품이 있음)" }
   /v1/partner/merch-order-stats:
     get:
       operationId: listPartnerMerchOrderStats

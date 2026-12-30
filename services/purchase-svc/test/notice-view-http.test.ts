@@ -32,6 +32,7 @@ const notice = {
   phoneE164: '+821012345678',
   eventId: EVENT,
   tierIds: ['R', 'S'],
+  refundFees: [{ daysLeft: { gte: 7, lte: 9 }, rate: 5 }],
 };
 const cancellation = { cancellationId: '0190f3a1-7c2e-7f00-8000-0000000000c1', refundAmount: 99_000, cause: 'FAN' as const, cancelledAt: '2026-12-25T03:00:00.000Z' };
 const noticeViews = {

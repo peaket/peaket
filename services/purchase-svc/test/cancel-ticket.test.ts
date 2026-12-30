@@ -136,6 +136,18 @@ describe('취소 Saga', () => {
     expect(writes.updates).toEqual([{ cancellationId: CANCEL, status: 'REFUNDED', nowMs: kst('2026-11-13T10:00:00') }]);
   });
 
+  test('P-T100 ⑧ 주문에 적어 둔 공제율로 견적·취소 기록·결제사 환급이 모두 같은 금액이고, 견적은 그 구간을 함께 준다', async () => {
+    const refundFees = [{ daysLeft: { gte: 7, lte: 9 }, rate: 5 }];
+    const sold = { ...order(), refundFees };
+    const at = kst('2026-11-13T10:00:00');
+    const quoted = await new QuoteCancellation({ orders: new Orders(sold), calendar }).execute({ accountId: ACCOUNT, ticketId: TICKET, nowMs: at });
+    expect(quoted).toMatchObject({ status: 'OK', quote: { deductionAmount: 1_666, refundAmount: 31_667, refundFees } });
+    const { svc, payments, writes } = saga({ order: sold });
+    await svc.execute({ accountId: ACCOUNT, ticketId: TICKET, cancellationId: CANCEL, reason: 'USER', nowMs: at, deadlineMs: 2000 });
+    expect(writes.created[0]).toMatchObject({ deductionBp: 500, deductionAmount: 1_666, refundAmount: 31_667 });
+    expect(payments.calls[0]).toMatchObject({ amount: 31_667 });
+  });
+
   test('R-T31 부정 예매 취소는 공제 없이 결제자에게 돌려준다', async () => {
     const { svc, payments, writes } = saga();
     const r = await svc.execute({ accountId: ACCOUNT, ticketId: TICKET, cancellationId: CANCEL, reason: 'FRAUD', nowMs: kst('2026-11-13T10:00:00'), deadlineMs: 2000 });

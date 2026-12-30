@@ -3,7 +3,8 @@
 // 이미 심사 중인 공연에 온 다른 요청은 읽지 않고 버리는 대신 409 sale-review-already-submitted로 답한다(ADR-0616 결정 4).
 // 변경 취소는 승인 이력이 있으면서 SUBMITTED·REJECTED일 때만 허용하고 마지막 승인 내용(APPROVED)으로 돌아간다.
 // 포스터·상세 이미지가 없거나(422 sale-review-images-missing) 아직 공개되지 않은 오픈 시각이 지났으면(422 sale-review-open-passed) 받지 않는다.
-// 지급대행 등록을 부르기 전과 잠금 안에서 두 번 보고, 함께 걸리면 이미지, 오픈 시각, 입장 게이트 구역(422 sale-review-gate-zone-missing, ADR-0554) 차례로 알린다(ADR-0507 결정 3·4).
+// 기획사가 없거나(422 sale-review-producer-missing) 판매할 좌석맵이 없어도(422 sale-review-seatmap-missing) 받지 않는다(ADR-0696).
+// 지급대행 등록을 부르기 전과 잠금 안에서 두 번 보고, 함께 걸리면 이미지, 기획사, 좌석맵, 오픈 시각, 입장 게이트 구역(422 sale-review-gate-zone-missing, ADR-0554) 차례로 알린다(ADR-0507 결정 3·4).
 // 공연 상태를 바꾸기 전에 payment-svc 지급대행 등록을 부른다(F-07-7, settlement §3, ADR-0370 결정 1·3). 422·502·503은 그대로 파트너에게 주고
 // 공연은 SUBMITTED가 되지 않는다. 계좌번호 원문은 이 요청 안에서 payment로만 넘기고 core의 저장 행·감사·로그·Outbox에 넣지 않는다.
 import { createHash } from 'node:crypto';
@@ -19,7 +20,7 @@ import type { SellerRow } from '../domain/event-detail.js';
 import { planSaleReviewSeller, type SaleReviewSeller, type SaleReviewSellerPlan } from '../domain/sale-review-seller.js';
 import { PAYOUT_REGISTRATION, type PayoutRegistrationPort, payoutSellerOf } from '../domain/payout-registration-port.js';
 import { payoutRegistrationOf } from './payout-registration-view.js';
-import { assertGateZones, assertOpensAhead, assertSaleReviewImages, decodeSaleReviewCursor, isSaleReviewFilterStatus, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView, SaleReviewProblem, validateSaleReviewRequest } from '../domain/sale-review.js';
+import { assertGateZones, assertOpensAhead, assertProducer, assertSaleReviewImages, assertSellableLayout, decodeSaleReviewCursor, isSaleReviewFilterStatus, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView, SaleReviewProblem, validateSaleReviewRequest } from '../domain/sale-review.js';
 import { notFound, productionSuspended, saleReviewProblem } from './problems.js';
 import { PublishApprovedLayout } from './publish-approved-layout.js';
 
@@ -123,6 +124,8 @@ export class RequestSaleReview {
       if (await this.store.wasSent(once, q.tenantId)) return RequestSaleReview.firstAnswer(before.production.saleReview);
       RequestSaleReview.check(before);
       assertSaleReviewImages(await this.store.imageKinds(q.productionId, q.tenantId));
+      assertProducer(before);
+      assertSellableLayout(await this.store.approvalLayout(q.productionId, q.tenantId));
       assertOpensAhead(before, new Date(this.clock.now()));
       assertGateZones(await this.store.gateZoneGaps(q.productionId, q.tenantId));
       const { effective } = RequestSaleReview.sellerPlan(await this.store.reviewSeller(q.tenantId), q);
@@ -136,6 +139,8 @@ export class RequestSaleReview {
             RequestSaleReview.check(st);
             // 등록을 기다리는 사이 이미지가 지워지거나 오픈 시각이 될 수 있다. 시계도 여기서 다시 읽는다
             assertSaleReviewImages(await tx.imageKinds());
+            assertProducer(st);
+            assertSellableLayout(await tx.approvalLayout());
             const now = new Date(this.clock.now());
             assertOpensAhead(st, now);
             assertGateZones(await tx.gateZoneGaps());

@@ -7,7 +7,7 @@
 import { createContext, useContext, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { afterLoad } from '@/shared/lib/after-load';
 import { lazyPart } from '@/shared/lib/lazy-part';
-import type { DetailSeller } from '../model/detail';
+import type { DetailSeller, EventDetail } from '../model/detail';
 
 /** 상세 위 겹침 창 이름 */
 export type DetailModal = 'dup' | 'rejoin' | 'guide' | 'refund' | 'seller' | 'revNo' | 'revGuest';
@@ -27,6 +27,7 @@ export interface DetailModalsProps {
   /** 대기실과 순번(정렬 방식 표준 문구) */
   sortText: string;
   perPerson: number;
+  refundFees: EventDetail['refundFees'];
   loginHref: string;
   children: ReactNode;
 }

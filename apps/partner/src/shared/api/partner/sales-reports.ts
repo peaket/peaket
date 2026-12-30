@@ -17,8 +17,8 @@ export interface PartnerLiveSnapshot {
   waiting?: number;
   /** 대기열 진입 누적 */
   queueEntries?: number;
-  /** 구역별 잔여석(remaining과 같은 정의) */
-  sections?: { sectionId?: string; remaining?: number }[];
+  /** 구역별 잔여석(remaining과 같은 정의). name·total은 옛 서버의 답에 없다 */
+  sections?: { sectionId?: string; name?: string; total?: number; remaining?: number }[];
   /** 분당 판매(최근 180분 [가정]) */
   soldPerMinute?: { minute?: string; sold?: number }[];
 }

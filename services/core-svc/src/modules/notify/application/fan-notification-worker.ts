@@ -554,6 +554,7 @@ export class FanNotificationWorker {
       seller: catalog.seller,
       customerCenterUrl: `${withoutTrailingSlash(publicOrigin)}/help`,
       publicOrigin,
+      refundFees: notice.refundFees ?? [],
     });
     return { subject: rendered.subject, body: rendered.text, html: rendered.html, contentType: 'multipart/alternative; charset=utf-8', templateVersion: rendered.version };
   }

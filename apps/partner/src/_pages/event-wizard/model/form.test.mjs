@@ -361,3 +361,13 @@ test('SCR-021 1단계: 청소년 유해 공연은 고르면 넘어가지 못하�
   delete old.draft.youthHarmful;
   assert.deepEqual(fields(validateStep(unpackDraft(old), 1)), ['youthHarmful']);
 });
+
+test('P-T101 ④ 가상계좌를 받을지는 모든 회차에 싣고, 이 칸이 없던 임시저장은 받는 것으로 연다', async () => {
+  const { emptyDraft, packDraft, toCreateBody, unpackDraft } = await import('./form.ts');
+  const draft = { ...emptyDraft(), rounds: [emptyDraft().rounds[0], { ...emptyDraft().rounds[0], key: 'r2' }] };
+  assert.deepEqual(toCreateBody(draft).events.map((e) => e.virtualAccountAllowed), [true, true]);
+  assert.deepEqual(toCreateBody({ ...draft, virtualAccountAllowed: false }).events.map((e) => e.virtualAccountAllowed), [false, false]);
+  const { virtualAccountAllowed: _, ...old } = draft;
+  assert.equal(unpackDraft(packDraft(old)).virtualAccountAllowed, true);
+  assert.equal(unpackDraft(packDraft({ ...draft, virtualAccountAllowed: false })).virtualAccountAllowed, false);
+});

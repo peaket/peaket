@@ -42,5 +42,5 @@ export const routes = {
   settingsWebhooks: () => '/settings/webhooks',
 } as const;
 
-/** 파트너 지원 문의 [가정: 지원 창구 주소는 정본에 없어 예시 도메인의 메일 주소로 둔다] */
-export const PARTNER_SUPPORT_HREF = 'mailto:partners@peaket.example';
+/** 파트너 지원 문의 [가정: 데모 도메인의 메일 주소, docs/design/d5 §6.2] */
+export const PARTNER_SUPPORT_HREF = 'mailto:partners@peaket.site';

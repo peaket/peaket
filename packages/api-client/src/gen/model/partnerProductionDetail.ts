@@ -12,15 +12,17 @@
 import type { Genre } from './genre';
 import type { PartnerEventDetail } from './partnerEventDetail';
 import type { PartnerProductionDetailArtistsItem } from './partnerProductionDetailArtistsItem';
+import type { PartnerProductionDetailKopisFields } from './partnerProductionDetailKopisFields';
 import type { PartnerProductionDetailPlace } from './partnerProductionDetailPlace';
 import type { PartnerProductionDetailProgressStage } from './partnerProductionDetailProgressStage';
 import type { PartnerProductionDetailRequestedPlace } from './partnerProductionDetailRequestedPlace';
 import type { PartnerProductionDetailSaleReview } from './partnerProductionDetailSaleReview';
 import type { PartnerProductionDetailSuspensionReasonCode } from './partnerProductionDetailSuspensionReasonCode';
+import type { ProductionDescriptionDoc } from './productionDescriptionDoc';
 import type { ProductionImage } from './productionImage';
 
 /**
- * 공연 개요·등록 정보(SCR-063·021). 승인 이력이 있으면 등록 칸은 지금 고치는 내용이다
+ * 공연 개요·등록 정보(SCR-063·021). 재승인 대상이 아닌 등록 칸은 고치는 대로 공개되므로 지금 공개된 값이다. 회차는 공개된 값이고, 승인을 기다리는 고침은 회차마다 pendingChange에 싣는다(ADR-0696)
  */
 export interface PartnerProductionDetail {
   productionId: string;
@@ -44,6 +46,10 @@ export interface PartnerProductionDetail {
   /** 보이는 순서 */
   artists: PartnerProductionDetailArtistsItem[];
   aliases: string[];
+  /** 공연 설명 구조 문서. 설명이 없으면 null */
+  description?: ProductionDescriptionDoc | null;
+  /** 공연예술통합전산망으로 보내는 칸 가운데 파트너가 적은 것. 적지 않은 칸은 null */
+  kopisFields?: PartnerProductionDetailKopisFields;
   saleReview: PartnerProductionDetailSaleReview;
   hasApprovalHistory: boolean;
   /** @nullable */

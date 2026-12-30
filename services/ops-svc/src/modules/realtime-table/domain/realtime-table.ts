@@ -437,7 +437,8 @@ export interface PartnerLiveSnapshot {
   readonly projectedSoldOutAt: string | null;
   readonly waiting: number;
   readonly queueEntries: number;
-  readonly sections: readonly { readonly sectionId: string; readonly remaining: number }[];
+  /** total은 그 구역의 판매 대상 좌석 수다. 화면이 남은 비율로 색을 정한다 */
+  readonly sections: readonly { readonly sectionId: string; readonly name?: string; readonly total: number; readonly remaining: number }[];
   readonly soldPerMinute: readonly { readonly minute: string; readonly sold: number }[];
 }
 
@@ -453,8 +454,9 @@ export function partnerSnapshotOf(i: {
   readonly seatMap: SeatMap | undefined;
   readonly history: readonly MinutePoint[];
 }): PartnerLiveSnapshot | undefined {
-  const remaining = remainingOf(i.cumulative, i.seatMap);
-  if (!remaining) return undefined;
+  const { seatMap } = i;
+  const remaining = remainingOf(i.cumulative, seatMap);
+  if (!seatMap || !remaining) return undefined;
   const projected = projectedSoldOutAtOf(i.asOfMs, i.cumulative.soldSeats, remaining.total, i.history);
   return {
     asOf: iso(i.asOfMs),
@@ -466,7 +468,7 @@ export function partnerSnapshotOf(i: {
     queueEntries: i.cumulative.queue.entries,
     sections: Object.entries(remaining.bySection)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([sectionId, r]) => ({ sectionId, remaining: r })),
+      .map(([sectionId, r]) => ({ sectionId, ...(seatMap.sectionNames[sectionId] ? { name: seatMap.sectionNames[sectionId] } : {}), total: seatMap.bySection[sectionId] ?? 0, remaining: r })),
     soldPerMinute: soldPerMinuteOf(i.history).map((p) => ({ minute: iso(p.minuteMs), sold: p.sold })),
   };
 }

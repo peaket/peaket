@@ -13,6 +13,7 @@ const NoticeView = z.object({
   phoneE164: z.string().nullable(),
   eventId: z.string().uuid(),
   tierIds: z.array(z.string()),
+  refundFees: z.array(z.object({ daysLeft: z.object({ gte: z.int(), lte: z.int() }), rate: z.int() })),
 });
 
 /** 파트너 웹훅 order.cancelled의 재료(ADR-0564). 계정·좌석·표 ID는 싣지 않는다 */

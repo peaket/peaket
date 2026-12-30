@@ -50,6 +50,17 @@ export function walkupSaleStoreContract(open: () => Promise<{ store: WalkupSaleS
     expect(await o.store.create(o.draft([1]))).toBe('WINDOW_NOT_OPEN');
   });
 
+  test('P-T100 ⑦ 팔 때의 공제율 구간을 판매에 적어 두고, 없으면 비워 둔다', async () => {
+    const o = await office();
+    const refundFees = [{ daysLeft: { gte: 0, lte: 0 }, rate: 40 }];
+    const withFees = o.draft([1], { refundFees });
+    await o.store.create(withFees);
+    expect((await o.store.find(withFees.saleId))?.refundFees).toEqual(refundFees);
+    const without = o.draft([2], { sellerAccountId: randomUUID() });
+    await o.store.create(without);
+    expect((await o.store.find(without.saleId))?.refundFees).toBeUndefined();
+  });
+
   test('BX-T3 ⑦ 결제 시작은 좌석 판매 행을 한꺼번에 만들고, 온라인에서 팔린 좌석이 하나라도 있으면 아무것도 바꾸지 않는다', async () => {
     const o = await office();
     await o.sellOnline(o.eventId, seat(2).seatId);

@@ -1,10 +1,11 @@
 'use client';
 // SCR-021 등록 정보 고치기의 작업대. 등록 정보를 다시 불러오면 그 폼만 새로 시작하고, 따로 저장하는 이미지와 회차에 적던 값은 남는다.
-// 이미지와 회차 시각은 EditImages·EditRoundTimes가 따로 저장하고, 그 뒤 공연 상세만 새로 읽는다. 등록 정보에 적던 값과 그 판은 그대로 둔다(ADR-0507 결정 4).
+// 이미지와 회차는 EditImages·EditRoundTimes가 따로 저장하고, 그 뒤 공연 상세만 새로 읽는다. 등록 정보에 적던 값과 그 판은 그대로 둔다(ADR-0507 결정 4).
 import Link from 'next/link';
 import type { PartnerProductionOverview, PartnerProductionWithEtag } from '@/shared/api/partner-live';
 import { routes } from '@/shared/config/routes';
 import { useEditForm } from '../../model/use-edit-form';
+import { DeleteProduction } from './DeleteProduction';
 import { EditHeader } from './EditHeader';
 import { EditImages } from './EditImages';
 import { EditProductionForm } from './EditProductionForm';
@@ -52,7 +53,7 @@ export function EditWorkspace({ productionId, start, detail, isShowingOld, onRer
       <div className="grid-12 max-lg:flex max-lg:flex-col max-lg:gap-5" style={{ rowGap: 20, alignItems: 'start' }}>
         <div className="span-7">
           <EditProductionForm
-            key={editor.rereads}
+            key={editor.refills}
             detail={detail}
             draft={editor.form}
             placeLocked={placeLocked}
@@ -81,8 +82,9 @@ export function EditWorkspace({ productionId, start, detail, isShowingOld, onRer
 
       <div className="col" style={{ gap: 20, marginTop: 20 }}>
         <EditImages productionId={productionId} images={detail.images} onUploaded={onRefresh} />
-        <EditRoundTimes events={detail.events} runningMinutes={detail.runningMinutes} approved={detail.hasApprovalHistory} onSaved={onRefresh} />
+        <EditRoundTimes detail={detail} onSaved={onRefresh} />
       </div>
+      {detail.hasApprovalHistory ? null : <DeleteProduction productionId={productionId} title={detail.title} />}
     </>
   );
 }

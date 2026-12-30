@@ -799,6 +799,8 @@ export async function applySeed(o = {}) {
           placeId: places.get(prod.placeName),
           artists: [],
           aliases: prod.aliases ?? [],
+          // 판매 승인 요청에 있어야 한다(ADR-0696)
+          kopisFields: { producer: seed.promoters[0].legalName },
           events: events.map((e) => ({
             // 앞의 부트스트랩이 몇 분 걸릴 수 있어 오픈은 등록하는 지금을 기준으로 펼친다(지난 오픈은 등록되지 않는다)
             openAt: seedTime(relativeOpenOf(e.key), new Date()).toISOString(),

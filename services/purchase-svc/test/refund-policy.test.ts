@@ -97,6 +97,39 @@ describe('POL-032 공제 구간과 끝수', () => {
   });
 });
 
+describe('P-T100 판매자가 낮춘 공제율(ADR-0695)', () => {
+  const refundFees = [
+    { daysLeft: { gte: 7, lte: 9 }, rate: 5 },
+    { daysLeft: { gte: 0, lte: 0 }, rate: 50 },
+  ];
+  /** 공연일이 11월 20일이라 '일'이 바뀌면 남은 날이 하루씩 준다 */
+  const refundAt = (now: string, fees?: typeof refundFees) => {
+    const q = quoteRefund({ ticketPrice: 33_333, eventStartsAtMs: EVENT, bookedAtMs: kst('2026-11-01T10:00:00'), nowMs: kst(now), calendar, refundFees: fees });
+    if (q.status !== 'OK') throw new Error(q.status);
+    return { daysBefore: q.quote.daysBefore, rate: q.quote.deductionRate, deduction: q.quote.deductionAmount, refund: q.quote.refundAmount };
+  };
+
+  test('P-T100 ⑤ 구간이 시작하고 끝나는 날의 자정에서 공제액이 바뀐다', () => {
+    expect(refundAt('2026-11-10T23:59:59', refundFees)).toEqual({ daysBefore: 10, rate: 0, deduction: 0, refund: 33_333 });
+    expect(refundAt('2026-11-11T00:00:00', refundFees)).toEqual({ daysBefore: 9, rate: 0.05, deduction: 1_666, refund: 31_667 });
+    expect(refundAt('2026-11-13T23:59:59', refundFees)).toEqual({ daysBefore: 7, rate: 0.05, deduction: 1_666, refund: 31_667 });
+    expect(refundAt('2026-11-14T00:00:00', refundFees)).toEqual({ daysBefore: 6, rate: 0.2, deduction: 6_666, refund: 26_667 });
+    expect(refundAt('2026-11-19T23:59:59', refundFees)).toEqual({ daysBefore: 1, rate: 0.3, deduction: 9_999, refund: 23_334 });
+    expect(refundAt('2026-11-20T00:00:00', refundFees)).toEqual({ daysBefore: 0, rate: 0.5, deduction: 16_666, refund: 16_667 });
+  });
+
+  test('P-T100 ⑤ 공제율을 적지 않은 옛 주문은 기본 공제표 그대로다', () => {
+    expect(refundAt('2026-11-11T00:00:00')).toEqual({ daysBefore: 9, rate: 0.1, deduction: 3_333, refund: 30_000 });
+    expect(refundAt('2026-11-20T00:00:00')).toEqual({ daysBefore: 0, rate: 0.9, deduction: 29_999, refund: 3_334 });
+  });
+
+  test('P-T100 ⑤ 예매 뒤 24시간 안의 취소와 공제하지 않는 사유는 판매자의 구간과 상관없이 0원이다', () => {
+    const base = { ticketPrice: 33_333, eventStartsAtMs: EVENT, nowMs: kst('2026-11-12T15:00:00'), calendar, refundFees };
+    expect(quoteRefund({ ...base, bookedAtMs: kst('2026-11-12T10:00:00') })).toMatchObject({ quote: { within24h: true, deductionAmount: 0 } });
+    expect(quoteRefund({ ...base, bookedAtMs: kst('2026-11-01T10:00:00'), zeroDeduction: true })).toMatchObject({ quote: { deductionAmount: 0 } });
+  });
+});
+
 describe('영업시간 24시간과 공휴일', () => {
   test('금요일 18시 예매, 월요일 10시 취소는 영업시간 16시간이라 24시간 이내다', () => {
     expect(businessHoursBetween(kst('2026-11-13T18:00:00'), kst('2026-11-16T10:00:00'), calendar)).toBe(16);

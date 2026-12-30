@@ -1,6 +1,7 @@
 // booking 포트를 inventory의 좌석맵 판·구매 세션에 잇는 어댑터(BUILD_ORDER PRF-161). inventory 공개 면을 가져오지 않고
 // 필요한 메서드 모양만 받는다(조립은 app.module.ts·main.ts가 LayoutSeatMap·StoredPurchaseSessions·RedisPurchaseSessionStore를 넘긴다).
 import type { Clock } from '@peaket/platform';
+import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import {
   type OrderExpiryInventory,
   type OrderHoldExpiries,
@@ -37,6 +38,7 @@ export interface SaleConfigSource {
         readonly eventTitle?: string;
         readonly seatAssignment?: 'PICK' | 'AUTO';
         readonly eventStartsAtMs?: number;
+        readonly refundFees?: readonly RefundFeeBand[];
       }
     | undefined
   >;
@@ -71,6 +73,7 @@ export class SeatMapSaleConfigs implements SaleConfigs {
       ...(c.eventTitle !== undefined ? { title: c.eventTitle } : {}),
       ...(c.seatAssignment !== undefined ? { seatAssignment: c.seatAssignment } : {}),
       ...(c.eventStartsAtMs !== undefined ? { startsAtMs: c.eventStartsAtMs } : {}),
+      ...(c.refundFees !== undefined ? { refundFees: c.refundFees } : {}),
     };
   }
 }

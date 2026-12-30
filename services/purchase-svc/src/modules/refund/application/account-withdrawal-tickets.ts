@@ -156,6 +156,7 @@ export class AccountWithdrawalTickets implements WithdrawalTickets {
       bookedAtMs: row.bookedAtMs,
       nowMs,
       calendar: this.d.calendar,
+      refundFees: row.refundFees,
       ...(config.entryOpensAtMs !== undefined ? { entryOpensAtMs: config.entryOpensAtMs } : {}),
     });
     if (r.status === 'EVENT_STARTED') return undefined;

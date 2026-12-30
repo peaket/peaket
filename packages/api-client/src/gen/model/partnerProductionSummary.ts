@@ -45,12 +45,14 @@ export interface PartnerProductionSummary {
      */
   saleStatus?: PartnerProductionSummarySaleStatus;
   /**
-     * 표의 결제사 칸(xl 화면). 회차마다 다르면 첫 회차 값 [가정]
+     * 늘 null이다. 화면에서 결제사 칸을 뺐다(ADR-0696). 다음 계약 정리에서 지운다
+     * @deprecated
      * @nullable
      */
   pgPrimary?: PartnerProductionSummaryPgPrimary;
   /**
-     * 표의 정산 칸(xl 화면). 지급 보류 중일 때만(settlement §6)
+     * 늘 null이다. 화면에서 정산 칸을 뺐고 지급 보류는 할 일 카드와 정산 화면이 알린다(ADR-0696). 다음 계약 정리에서 지운다
+     * @deprecated
      * @nullable
      */
   payoutHoldReason?: PartnerProductionSummaryPayoutHoldReason;

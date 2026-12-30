@@ -3,6 +3,7 @@
 //   같은 판매를 두 쪽이 함께 바꾸면 뒤 쪽은 앞 쪽의 커밋을 기다린 뒤 조건이 맞지 않아 0행으로 끝난다.
 // - 좌석의 이중 판매는 seat_sale_active_key가 막는다. 겹치면 표지를 던져 트랜잭션째 되돌린다.
 import { type Clock, type Database, type DbTransaction, uuidv7 } from '@peaket/platform';
+import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import { sql, type SQL } from 'drizzle-orm';
 import type { OutboxSeatSaleEvents } from '../../../inventory/index.js';
 import type { AuditActor, CreateSaleResult, NewWalkupSale, RefundOpRequest, RefusedRefund, SalesPageKey, UnsettledEvent, WalkupBacklog, WalkupSaleStore, WalkupTotals, WalkupWindow } from '../../domain/ports.js';
@@ -31,6 +32,7 @@ interface SaleRow {
   device_id: string;
   status: WalkupSaleStatus;
   amount: number;
+  refund_fees: RefundFeeBand[] | null;
   hold_expires_at: Date | string;
   created_at: Date | string;
   collecting_at: Date | string | null;
@@ -64,7 +66,7 @@ interface SeatJson {
 
 /** 판매와 좌석을 한 문장으로 읽는다(판매마다 좌석을 따로 묻지 않는다) */
 const SALE = sql`
-  s.id, s.event_id, s.seller_account_id, s.device_id, s.status, s.amount, s.hold_expires_at, s.created_at, s.collecting_at, s.stop_requested_at, s.card_declined_at, s.sold_at, s.printed_at,
+  s.id, s.event_id, s.seller_account_id, s.device_id, s.status, s.amount, s.refund_fees, s.hold_expires_at, s.created_at, s.collecting_at, s.stop_requested_at, s.card_declined_at, s.sold_at, s.printed_at,
   s.issue_generation, s.check_attempts, s.cancellation_id, s.cancel_reason, s.refund_amount, s.refund_status, s.refund_attempt, s.canceled_at,
   (select json_agg(json_build_object('seatId', i.seat_id, 'index', i.seat_index, 'sectionId', i.section_id, 'sectionIndex', i.section_index, 'seatOffset', i.seat_offset,
       'tierId', i.tier_id, 'tierName', i.tier_name, 'label', i.seat_label, 'gateZone', i.gate_zone, 'price', i.unit_price, 'ticketId', i.ticket_id) order by i.seat_id)
@@ -89,6 +91,7 @@ function saleOf(r: SaleRow): WalkupSale {
     status: r.status,
     seats: r.seats.map(seatOf),
     amount: r.amount,
+    ...(r.refund_fees !== null ? { refundFees: r.refund_fees } : {}),
     createdAtMs: ms(r.created_at),
     holdExpiresAtMs: ms(r.hold_expires_at),
     ...(r.collecting_at !== null ? { collectingAtMs: ms(r.collecting_at) } : {}),
@@ -219,8 +222,8 @@ export class DrizzleWalkupSaleStore implements WalkupSaleStore {
         const open = await tx.execute(sql`select 1 from walkup_window where event_id = ${sale.eventId}::uuid and enabled and status = 'OPEN' for share`);
         if (open.rows.length === 0) return 'WINDOW_NOT_OPEN';
         await tx.execute(sql`
-          insert into walkup_sale (id, event_id, seller_account_id, device_id, status, amount, idempotency_key, hold_expires_at, created_at, next_check_at)
-          values (${sale.saleId}::uuid, ${sale.eventId}::uuid, ${sale.sellerAccountId}::uuid, ${sale.deviceId}, 'HELD', ${sale.amount}, ${sale.idempotencyKey},
+          insert into walkup_sale (id, event_id, seller_account_id, device_id, status, amount, refund_fees, idempotency_key, hold_expires_at, created_at, next_check_at)
+          values (${sale.saleId}::uuid, ${sale.eventId}::uuid, ${sale.sellerAccountId}::uuid, ${sale.deviceId}, 'HELD', ${sale.amount}, ${sale.refundFees ? JSON.stringify(sale.refundFees) : null}::jsonb, ${sale.idempotencyKey},
                   ${time(sale.holdExpiresAtMs)}, ${time(sale.nowMs)}, ${time(sale.holdExpiresAtMs)})`);
         await tx.execute(sql`
           insert into walkup_sale_item (sale_id, seat_id, seat_index, section_id, section_index, seat_offset, tier_id, tier_name, seat_label, gate_zone, unit_price)

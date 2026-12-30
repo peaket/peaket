@@ -53,4 +53,6 @@ export interface PartnerDraftWizardInput {
   queueOrder: PartnerDraftWizardInputQueueOrder;
   seatAssignment: PartnerDraftWizardInputSeatAssignment;
   perPersonLimit: number;
+  /** 가상계좌를 받을지. 이 칸이 생기기 전의 임시저장에는 없다(없으면 받음) */
+  virtualAccountAllowed?: boolean;
 }

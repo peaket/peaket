@@ -37,6 +37,7 @@ const round = (over = {}) => ({
   endsAt: '20:00 KST',
   saleStatusText: '판매 중',
   saleRateText: '50%',
+  pendingChanges: [],
   ...over,
 });
 
@@ -96,6 +97,14 @@ test('F-07-12 AC-06 UO-08 성공 화면은 진행 단계·회차·바로가기·
   assert.match(html, /상호/);
   assert.match(html, /통신판매업 신고번호/);
   assert.equal((html.match(/<dt/g) ?? []).length >= 7, true, '판매자 7항목');
+});
+
+test('WI-21 화면 ⑨ 승인을 기다리는 변경이 있는 회차에만 바뀔 값을 적는다', async () => {
+  const { OverviewLiveView } = await load();
+  const html = (over) =>
+    renderToStaticMarkup(createElement(OverviewLiveView, { mode: 'ready', production: production(), progress: { steps, current: 3 }, rounds: [round(over)], seller: null }));
+  assert.match(html({ pendingChanges: ['1인 한도 2매', '가상계좌 받지 않음'] }), /승인 대기 중인 변경: 1인 한도 2매 · 가상계좌 받지 않음/);
+  assert.doesNotMatch(html({}), /승인 대기 중인 변경/);
 });
 
 test('F-07-12 AC-06 UO-09 판매자 정보가 없으면 고지 대신 실패 안내를 그린다', async () => {

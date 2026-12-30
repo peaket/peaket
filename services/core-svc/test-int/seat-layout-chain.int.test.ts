@@ -161,7 +161,7 @@ let days = 10;
 async function register(): Promise<Show> {
   const openAt = new Date(new Date(Date.now() + days++ * DAY).setUTCHours(11, 0, 0, 0));
   const startsAt = new Date(openAt.getTime() + 30 * DAY);
-  const r = await send('POST', '/v1/partner/productions', { ...partner(), 'idempotency-key': randomUUID() }, productionBody(PLACE, { events: [eventBody({ openAt: openAt.toISOString(), startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 7_200_000).toISOString() })] }));
+  const r = await send('POST', '/v1/partner/productions', { ...partner(), 'idempotency-key': randomUUID() }, productionBody(PLACE, { kopisFields: { producer: '피켓 기획' }, events: [eventBody({ openAt: openAt.toISOString(), startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 7_200_000).toISOString() })] }));
   expect(r.status, JSON.stringify(r.body)).toBe(201);
   const show = { productionId: r.body!.productionId as string, eventId: r.body!.eventIds[0] as string };
   const at = new Date();
@@ -240,13 +240,12 @@ describe('승인된 좌석맵이 구매 서버까지 간다(실제 PostgreSQL·V
     expect(await sections(randomUUID())).toBeUndefined();
   });
 
-  test('LCH-080 ② 좌석맵이 없거나 좌석이 없는 구역이 있으면 승인이 422 sale-review-seatmap-missing이다', async () => {
+  test('LCH-080 ② 좌석맵이 없거나 좌석이 없는 구역이 있으면 승인 요청이 422 sale-review-seatmap-missing이다', async () => {
     const none = await register();
     const empty = await register();
     await saveSeatmap(empty, { ...layoutBody(4), sections: [...(layoutBody(4).sections as unknown[]), { sectionId: 'B', name: 'B구역', shape: { kind: 'RECT', points: [[0, 1000], [500, 1000], [500, 1400], [0, 1400]] }, tierId: 'R', gateZone: 'G1', seats: [] }] }, 0);
     for (const show of [none, empty]) {
-      expect((await requestReview(show)).status).toBe(202);
-      const r = await approve(show);
+      const r = await requestReview(show);
       expect([r.status, r.body?.type]).toEqual([422, 'https://peaket.example/problems/sale-review-seatmap-missing']);
       expect(await saleRow(show.eventId)).toBeUndefined();
     }

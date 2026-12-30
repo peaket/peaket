@@ -8,6 +8,7 @@ import type { SellerChangeAuditSink } from '../src/modules/catalog/domain/promot
 import { MemoryCatalogRepository } from '../src/modules/catalog/index.js';
 import { RecordingPayoutRegistration } from './payout-registration-double.js';
 import { seedImages } from './production-images.js';
+import { seedProducer } from './producer.js';
 import { publishLayout } from './published-layout.js';
 import { FakeIdentity, logSinkUnit, NOW_MS } from './support.js';
 
@@ -158,6 +159,7 @@ describe('J-T54 ⑤ 판매 승인 요청은 확인한 값을 덮지 않는다', 
     publishLayout(repo, id);
     repo.productions.set(id, { id, promoterId, placeId, title: '별밤', genre: '콘서트', saleReview: 'DRAFT', saleApprovedAt: null, saleSubmittedAt: null, rejectionReason: null });
     seedImages(repo, id);
+    seedProducer(repo, id);
     const eventId = randomUUID();
     repo.events.set(eventId, { id: eventId, productionId: id, venueId: null, openAt: new Date(NOW_MS + DAY), startsAt: new Date(NOW_MS + 40 * DAY), status: 'SCHEDULED' });
     return id;

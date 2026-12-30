@@ -1,6 +1,7 @@
 // F-06-8 notice-view 어댑터: purchase DB에서 예매번호·주문 상태·알림 허용 여부·번호·회차·등급 ID를 읽는다.
 // 응답의 phoneE164는 내부 HTTP에만 있고 알림 작업·기록·로그에는 넣지 않는다(notify §4.9.1).
 import type { Database } from '@peaket/platform';
+import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import { sql } from 'drizzle-orm';
 import { noticeAllowedOf, type OrderStatus } from '../../domain/order.js';
 import type { BookingNoticeReader, BookingNoticeView, OrderCancellationCause, OrderCancellationView } from '../../domain/ports.js';
@@ -12,6 +13,7 @@ interface NoticeRow {
   status: string;
   event_id: string;
   buyer_phone: string | null;
+  refund_fees: RefundFeeBand[] | null;
   order_cancellation_active: boolean;
   event_cancellation_approval_pending: boolean;
 }
@@ -25,7 +27,7 @@ export class DrizzleBookingNoticeReader implements BookingNoticeReader {
   async get(orderId: string): Promise<BookingNoticeView | undefined> {
     if (!UUID.test(orderId)) return undefined;
     const head = await this.db.db.execute(sql`
-      select o.booking_no, o.status, o.event_id, o.buyer_phone,
+      select o.booking_no, o.status, o.event_id, o.buyer_phone, o.refund_fees,
         exists(
           select 1 from order_cancellation c
           where c.order_id = o.id and c.status in ('REQUESTED', 'REFUND_PENDING')
@@ -51,6 +53,7 @@ export class DrizzleBookingNoticeReader implements BookingNoticeReader {
       phoneE164: row.buyer_phone,
       eventId: row.event_id,
       tierIds,
+      refundFees: row.refund_fees ?? [],
     };
   }
 

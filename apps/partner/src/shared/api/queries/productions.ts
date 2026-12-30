@@ -71,6 +71,12 @@ export function productionCreated(client: QueryClient): void {
   void client.invalidateQueries({ queryKey: apiKey('/v1/partner/todo-summary') });
 }
 
+/** 공연을 지웠다. 목록에서 빼고, 지운 공연을 다시 열면 앞서 받은 값이 아니라 서버의 답을 보인다 */
+export function productionDeleted(client: QueryClient, productionId: string): void {
+  client.removeQueries({ queryKey: productionWithEtagQuery(productionId).queryKey });
+  productionCreated(client);
+}
+
 /** 공연을 지금 서버에서 다시 읽는다. 쓰기보다 먼저 떠난 읽기의 답을 받지 않게 끊고 묻는다 */
 export async function rereadProduction(client: QueryClient, productionId: string): Promise<PartnerProductionOverview> {
   const query = productionWithEtagQuery(productionId);

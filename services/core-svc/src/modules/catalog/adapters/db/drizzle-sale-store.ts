@@ -13,6 +13,7 @@ import { and, asc, count, eq, getTableColumns, gt, gte, isNull, lt, lte, ne, or,
 import { insertPartnerInbox, type PartnerInboxKind, type PartnerInboxSignals } from '../../../notify/index.js';
 import { accessibleSeatingOf, type EventStatus, type SaleReview, type SuspensionReasonCode } from '../../domain/production.js';
 import type { RequestOnce } from '../../domain/ports.js';
+import type { KopisFields } from '../../domain/description.js';
 import type { ImageKind } from '../../domain/production-image.js';
 import type { PendingEvent } from '../../domain/registration.js';
 import { destroyTime, listEventIds, MEMBER_CHUNK } from '../../domain/sale-eligibility.js';
@@ -25,7 +26,8 @@ import { layoutVenueId } from '../../domain/seatmap-layout.js';
 import { SEARCH_READ_MODEL_SYNC, type SearchReadModelSync } from '../../domain/search.js';
 import { PARTNER_DATABASE } from './drizzle-catalog-repository.js';
 import { pendingOf, readRowLayout, writeRowLayout } from './layout-rows.js';
-import { artist, event, eventContractState, eventScaleChange, priceTier, production, productionArtist, productionImage, promoter, promoterContract, saleEligibilityDrop, saleEligibilityList, saleEligibilityMember, saleEligibilityUpload, searchAlias, venue, sellerProfileChange } from './schema.js';
+import { eventChangesOf, type Revision, revisionOf, toStoredChange } from './pending-revision.js';
+import { artist, event, eventContractState, eventScaleChange, priceTier, production, productionArtist, productionImage, promoter, promoterContract, saleEligibilityDrop, saleEligibilityList, saleEligibilityMember, saleEligibilityUpload, searchAlias, seat, section, venue, sellerProfileChange } from './schema.js';
 import { sellerInfoOf } from '../../domain/promoter-contract.js';
 import { decodeSaleReviewCursor, encodeSaleReviewCursor, opsReviewEventsOf, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView } from '../../domain/sale-review.js';
 
@@ -36,19 +38,10 @@ type Tx = DbTransaction | Database['db'];
 type ProductionRow = typeof production.$inferSelect;
 const nextSeq = sql<number>`nextval('sale_eligibility_copy_seq')`;
 
-/** 변경분 JSON(날짜는 ISO 문자열) */
-type StoredChange = Partial<Record<keyof EventEditable, string | number | boolean | null>>;
-type Revision = { addedEvents?: Record<string, unknown>[]; eventChanges?: Record<string, StoredChange>; salePolicy?: SalePolicyRule[]; [k: string]: unknown };
-
-const DATE_FIELDS = new Set<keyof EventEditable>(['openAt', 'startsAt', 'endsAt', 'entryOpensAt']);
-
-const toStoredChange = (c: Partial<EventEditable>): StoredChange =>
-  Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : (v as string | number | boolean | null)]));
-const fromStoredChange = (c: StoredChange): Partial<EventEditable> =>
-  Object.fromEntries(Object.entries(c).map(([k, v]) => [k, DATE_FIELDS.has(k as keyof EventEditable) && typeof v === 'string' ? new Date(v) : v])) as Partial<EventEditable>;
-
 const fromStoredAdded = (e: Record<string, unknown>): PendingEvent =>
   ({
+    // 이 칸이 생기기 전에 더한 회차의 변경분에는 없다
+    virtualAccountAllowed: true,
     ...e,
     openAt: new Date(e.openAt as string),
     startsAt: new Date(e.startsAt as string),
@@ -58,8 +51,6 @@ const fromStoredAdded = (e: Record<string, unknown>): PendingEvent =>
   }) as PendingEvent;
 
 export const rulesOf = (v: unknown): SalePolicyRule[] => (Array.isArray(v) ? (v as SalePolicyRule[]) : []);
-const revisionOf = (p: Pick<ProductionRow, 'pendingRevision'>): Revision => (p.pendingRevision ?? {}) as Revision;
-const eventChangesOf = (rev: Revision): SaleState['eventChanges'] => Object.fromEntries(Object.entries(rev.eventChanges ?? {}).map(([id, c]) => [id, fromStoredChange(c)]));
 const addedEventsOf = (rev: Revision): PendingEvent[] => (rev.addedEvents ?? []).map(fromStoredAdded);
 
 const listRow = (l: typeof saleEligibilityList.$inferSelect): StoredList => ({
@@ -89,6 +80,7 @@ const eventRow = (e: typeof event.$inferSelect & { commissionRateBp: number | nu
   openBatch: e.openBatch,
   seatAssignment: e.seatAssignment as 'PICK' | 'AUTO',
   perPersonLimit: e.perPersonLimit,
+  virtualAccountAllowed: e.virtualAccountAllowed,
   reentryAllowed: e.reentryAllowed,
   entryClosedAt: e.entryClosedAt,
   ...(e.scale !== null ? { scale: e.scale as 'LARGE' | 'MEDIUM' | 'SMALL' } : {}),
@@ -249,6 +241,7 @@ async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<Sa
       saleSubmittedAt: p.saleSubmittedAt,
       rejectionReason: p.rejectionReason,
       runningMinutes: p.runningMinutes,
+      producer: (p.kopisFields as KopisFields | null)?.producer,
       hasPlace: p.placeId !== null || p.requestedPlace !== null,
       requestedPlace: (p.requestedPlace as { name: string; address: string } | null | undefined) ?? null,
       requestedArtists: Array.isArray(p.requestedArtists) ? (p.requestedArtists as { name: string; sortOrder: number }[]) : [],
@@ -286,6 +279,7 @@ async function writeApprovedEvent(tx: DbTransaction, productionId: string, tenan
         openBatch: e.openBatch,
         seatAssignment: e.seatAssignment,
         perPersonLimit: e.perPersonLimit,
+        virtualAccountAllowed: e.virtualAccountAllowed,
         version: e.version,
         ...(e.scale !== undefined ? { scale: e.scale } : {}),
         ...(e.pgPrimary !== undefined ? { pgPrimary: e.pgPrimary } : {}),
@@ -308,6 +302,8 @@ async function writeApprovedEvent(tx: DbTransaction, productionId: string, tenan
       openBatch: e.openBatch,
       seatAssignment: e.seatAssignment,
       perPersonLimit: e.perPersonLimit,
+      reentryAllowed: e.reentryAllowed ?? false,
+      virtualAccountAllowed: e.virtualAccountAllowed,
       version: e.version,
       ...(e.scale !== undefined ? { scale: e.scale } : {}),
       ...(e.pgPrimary !== undefined ? { pgPrimary: e.pgPrimary } : {}),
@@ -322,6 +318,7 @@ async function writeApprovedEvent(tx: DbTransaction, productionId: string, tenan
 @Injectable()
 export class DrizzleSaleStore implements SaleStore {
   readonly #idempotency: IdempotencyStore;
+  readonly #clock: Clock;
 
   /** search: 판매 승인 트랜잭션에서 검색 읽기 모델을 같이 고친다(ADR-0271 결정 2). 없으면(파트너 경로) 부르지 않는다 */
   constructor(
@@ -330,7 +327,8 @@ export class DrizzleSaleStore implements SaleStore {
     @Optional() @Inject(SALE_INBOX_SIGNALS) private readonly inboxSignals?: PartnerInboxSignals,
     @Optional() @Inject(CLOCK) clock?: Clock,
   ) {
-    this.#idempotency = new IdempotencyStore({ clock: clock ?? systemClock });
+    this.#clock = clock ?? systemClock;
+    this.#idempotency = new IdempotencyStore({ clock: this.#clock });
   }
 
   async wasSent(once: RequestOnce, tenantId: string): Promise<boolean> {
@@ -395,6 +393,16 @@ export class DrizzleSaleStore implements SaleStore {
   async eventProduction(eventId: string, tenantId: string): Promise<string | undefined> {
     if (!UUID.test(eventId)) return undefined;
     return this.db.transaction(async (tx) => (await tx.select({ p: event.productionId }).from(event).where(and(eq(event.id, eventId), eq(event.promoterId, tenantId))))[0]?.p, { tenantId });
+  }
+
+  async productionOfRound(eventId: string, tenantId: string): Promise<string | undefined> {
+    const registered = await this.eventProduction(eventId, tenantId);
+    if (registered !== undefined || !UUID.test(eventId)) return registered;
+    return this.db.transaction(async (tx) => {
+      const added = JSON.stringify([{ eventId }]);
+      const [p] = await tx.select({ id: production.id }).from(production).where(and(eq(production.promoterId, tenantId), sql`${production.pendingRevision} -> 'addedEvents' @> ${added}::jsonb`));
+      return p?.id;
+    }, { tenantId, accessMode: 'read only' });
   }
 
   async withLockedProduction<T>(productionId: string, tenantId: string, fn: (tx: SaleTx) => Promise<T>): Promise<T | 'not-found'> {
@@ -833,6 +841,34 @@ export class DrizzleSaleStore implements SaleStore {
         if (Object.keys(fill).length > 0) await tx.update(promoter).set(fill).where(eq(promoter.id, tenantId));
         if (sellerChange) await tx.insert(sellerProfileChange).values({ id: sellerChange.requestId, promoterId: tenantId, changes: sellerChange.stored, status: 'IN_REVIEW', requestedAt: now });
         await tx.update(production).set({ saleReview: 'SUBMITTED', saleSubmittedAt: now, rejectionReason: null, accessibleSeatingCheck: accessible }).where(mineProduction);
+      },
+      hasLinkedProducts: async (eventIds) => {
+        if (eventIds.length === 0) return false;
+        // 상품은 shop 모듈의 표다. 공연 행 잠금 안에서 함께 봐야 해서 같은 DB의 표를 바로 읽는다
+        const r = await tx.execute(sql`select 1 from product where promoter_id = ${tenantId}::uuid and linked_event_id in (${sql.join(eventIds.map((id) => sql`${id}::uuid`), sql`, `)}) limit 1`);
+        return r.rows.length > 0;
+      },
+      hasListDrops: async () => (await tx.select({ key: saleEligibilityDrop.listKey }).from(saleEligibilityDrop).where(and(eq(saleEligibilityDrop.productionId, p.id), eq(saleEligibilityDrop.promoterId, tenantId))).limit(1)).length > 0,
+      deleteProduction: async () => {
+        const vid = layoutVenueId(p.id);
+        const images = await tx.delete(productionImage).where(and(eq(productionImage.productionId, p.id), eq(productionImage.promoterId, tenantId))).returning({ id: productionImage.id });
+        await tx.delete(saleEligibilityUpload).where(and(eq(saleEligibilityUpload.productionId, p.id), eq(saleEligibilityUpload.promoterId, tenantId)));
+        await tx.update(searchAlias).set({ removedAt: new Date(this.#clock.now()) }).where(and(eq(searchAlias.targetKind, 'PRODUCTION'), eq(searchAlias.targetId, p.id), isNull(searchAlias.removedAt)));
+        // 회차가 배치본을, 배치본이 좌석·구역·가격 등급을 가리킨다. 가리키는 쪽부터 지운다
+        await tx.delete(event).where(and(eq(event.productionId, p.id), eq(event.promoterId, tenantId)));
+        for (const rows of [seat, section, priceTier]) await tx.delete(rows).where(and(eq(rows.venueId, vid), eq(rows.promoterId, tenantId)));
+        await tx.delete(venue).where(and(eq(venue.id, vid), eq(venue.promoterId, tenantId)));
+        await tx.delete(production).where(mineProduction);
+        return images.map((i) => i.id);
+      },
+      deleteEvent: async (eventId) => {
+        await tx.delete(event).where(mineEvent(eventId));
+      },
+      dropAddedEvent: async (eventId) => {
+        const { addedEvents = [], ...others } = await revision();
+        const left = addedEvents.filter((e) => e.eventId !== eventId);
+        // 빈 목록을 남기면 기다리는 고침이 있는 것으로 보인다
+        await tx.update(production).set({ pendingRevision: left.length > 0 ? { ...others, addedEvents: left } : others }).where(mineProduction);
       },
       releaseSuspensionLeftovers: async (eventIds) => {
         if (eventIds.length === 0) return;

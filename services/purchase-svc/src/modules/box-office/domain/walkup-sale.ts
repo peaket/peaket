@@ -1,4 +1,5 @@
 // 매표소 판매의 상태와 규칙(ADR-0648, docs/features/box-office.md §2·§5·§6.4). DB·네트워크를 모르는 순수 값과 함수다.
+import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 
 /** 매표소를 열 수 있는 가장 이른 때: 입장 시작 3시간 전 [가정](현장 스태프 권한이 살아나는 시각과 같다, POL-031) */
 export const OPEN_BEFORE_ENTRY_MS = 3 * 60 * 60_000;
@@ -43,6 +44,8 @@ export interface WalkupSale {
   readonly status: WalkupSaleStatus;
   readonly seats: readonly WalkupSeat[];
   readonly amount: number;
+  /** 팔 때 적용되던 판매자의 취소 공제율 구간(ADR-0695). 없으면 기본 공제표다 */
+  readonly refundFees?: readonly RefundFeeBand[] | undefined;
   readonly createdAtMs: number;
   readonly holdExpiresAtMs: number;
   /** 결제를 시작한 시각 */

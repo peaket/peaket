@@ -1294,6 +1294,7 @@ const FLOWS = {
           runningMinutes: 90,
           placeId,
           artists: [],
+          kopisFields: { producer: '(주)스텔라엔터테인먼트' },
           events: [{ openAt: new Date(ctx.now() + 2 * 3600_000).toISOString(), startsAt: new Date(ctx.now() + 30 * 3600_000).toISOString(), endsAt: new Date(ctx.now() + 32 * 3600_000).toISOString(), perPersonLimit: 4, seatAssignment: 'PICK' }],
         },
       });

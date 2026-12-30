@@ -14,6 +14,7 @@ import type { MemoryLayout } from '../src/modules/catalog/adapters/memory-catalo
 import { MemoryCatalogRepository, type PayoutRegistrationView } from '../src/modules/catalog/index.js';
 import { readyView, RecordingPayoutRegistration, type RegisterInput } from './payout-registration-double.js';
 import { seedImages } from './production-images.js';
+import { seedProducer } from './producer.js';
 import { publishLayout } from './published-layout.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
 
@@ -110,6 +111,7 @@ function seed(o: { saleReview?: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
     rejectionReason: null,
   });
   seedImages(repo, id, o.images);
+  seedProducer(repo, id);
   const eventIds = (o.rounds ?? [{ inMs: DAY }]).map(({ inMs, startDay, status }) => {
     const eventId = randomUUID();
     repo.events.set(eventId, { id: eventId, productionId: id, venueId: null, openAt: new Date(NOW_MS + inMs), startsAt: new Date(NOW_MS + (startDay ?? 40) * DAY), status: status ?? 'SCHEDULED' });
@@ -132,6 +134,7 @@ function addPending(p: Seeded, { inMs, startDay = 41 }: Round): string {
     openBatch: true,
     seatAssignment: 'PICK',
     perPersonLimit: 4,
+    virtualAccountAllowed: true,
     addedAt: new Date(NOW_MS - 2 * DAY),
     venueId: null,
   };

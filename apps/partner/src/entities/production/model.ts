@@ -78,8 +78,8 @@ export interface Production {
   reentry: boolean;
   /** 판매 승인 때 운영자가 정하는 규모 */
   scale?: '대형' | '중형' | '소형';
-  /** xl 1440 표에 더하는 결제사·정산·현장 스태프 칸(보드 SCR-062-xl) */
-  xl: { provider: string; settlement: string; settlementNote?: string; staff: string };
+  /** xl 1440 표에 더하는 현장 스태프 칸(보드 SCR-062-xl)과 개요의 정산 안내 */
+  xl: { settlementNote?: string; staff: string };
 }
 
 const LUMEN_TIERS: readonly PriceTier[] = [
@@ -106,7 +106,7 @@ export const productions: readonly Production[] = [
     seatMode: 'PICK',
     perPersonLimit: 2,
     reentry: false,
-    xl: { provider: '승인 때 지정', settlement: '—', staff: '—' },
+    xl: { staff: '—' },
   },
   {
     id: 'evt-lumen-2026',
@@ -130,7 +130,7 @@ export const productions: readonly Production[] = [
     perPersonLimit: 4,
     reentry: false,
     scale: '대형',
-    xl: { provider: '토스페이먼츠', settlement: '정산 전', settlementNote: '첫 정산서 10/26(월)', staff: '수락 2 · 대기 5' },
+    xl: { settlementNote: '첫 정산서 10/26(월)', staff: '수락 2 · 대기 5' },
   },
   {
     id: 'evt-small-musical',
@@ -149,7 +149,7 @@ export const productions: readonly Production[] = [
     seatMode: 'PICK',
     perPersonLimit: 2,
     reentry: false,
-    xl: { provider: '토스페이먼츠', settlement: '정산 전', staff: '—' },
+    xl: { staff: '—' },
   },
   {
     id: 'evt-autumn-fest',
@@ -171,7 +171,7 @@ export const productions: readonly Production[] = [
     seatMode: 'AUTO',
     perPersonLimit: 4,
     reentry: true,
-    xl: { provider: '포트원', settlement: '정산 전', settlementNote: '첫 정산서 11/9(월)', staff: '—' },
+    xl: { settlementNote: '첫 정산서 11/9(월)', staff: '—' },
   },
   {
     id: 'evt-winter-fanmeet',
@@ -191,7 +191,7 @@ export const productions: readonly Production[] = [
     seatMode: 'PICK',
     perPersonLimit: 2,
     reentry: false,
-    xl: { provider: '토스페이먼츠', settlement: '지급 보류', settlementNote: '판매 중지', staff: '—' },
+    xl: { settlementNote: '판매 중지', staff: '—' },
   },
   {
     id: 'evt-autumn-musical',
@@ -214,7 +214,7 @@ export const productions: readonly Production[] = [
     seatMode: 'PICK',
     perPersonLimit: 4,
     reentry: false,
-    xl: { provider: '—', settlement: '—', staff: '—' },
+    xl: { staff: '—' },
   },
 ];
 

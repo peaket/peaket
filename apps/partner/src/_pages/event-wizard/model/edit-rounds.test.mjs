@@ -1,7 +1,7 @@
 // 등록 정보 고치기의 회차 시각 고치기(openapi PATCH /v1/partner/events/{eventId}, ADR-0507 결정 1·4, 계획 WI-16·WI-19).
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { roundDraftOf, roundLock, roundPatch, roundSaveProblemOf, validateRoundEdit } from './edit-rounds.ts';
+import { addedRoundDraft, canDeleteRound, lockedFields, roundCreateBody, roundDeleteProblemOf, roundDraftOf, roundLock, roundPatch, roundSaveProblemOf, validateAddedRound, validateRoundEdit } from './edit-rounds.ts';
 
 const TZ = process.env.TZ;
 afterEach(() => {
@@ -21,6 +21,12 @@ const event = (o = {}) => ({
   startsAt: '2026-12-24T10:00:00.000Z',
   endsAt: '2026-12-24T12:00:00.000Z',
   reentryAllowed: false,
+  lobbyShuffle: true,
+  openBatch: true,
+  seatAssignment: 'PICK',
+  perPersonLimit: 4,
+  virtualAccountAllowed: true,
+  pendingChange: null,
   status: 'SCHEDULED',
   saleStatus: null,
   ...o,
@@ -47,17 +53,78 @@ test('WI-19 ② 바뀐 칸만 한국 시각 그대로 본문에 담고, 바뀐 �
     endsAt: '2026-12-25T21:00:00+09:00',
     entryOpensAt: '2026-12-25T18:00:00+09:00',
   });
-  // 이 화면이 다루지 않는 칸은 싣지 않는다
-  assert.deepEqual(roundPatch(before, { ...before, lobbyMinutes: 30, reentryAllowed: true }), {});
+  // 재입장은 입장 정책 화면이 맡아 싣지 않는다
+  assert.deepEqual(roundPatch(before, { ...before, reentryAllowed: true }), {});
 });
 
-test('WI-19 ③ 승인 이력이 있는 공연의 회차와 취소된 회차는 읽기만 한다', () => {
-  assert.equal(roundLock(event(), true), 'APPROVED');
-  assert.equal(roundLock(event({ status: 'CANCELLED' }), false), 'CANCELLED');
+test('WI-21 화면 ① 시각이 아닌 칸도 바뀐 것만 담고, 정렬 방식은 서버의 두 설정으로 바꾼다', () => {
+  const before = roundDraftOf(event());
+  assert.deepEqual([before.queueOrder, before.seatAssignment, before.perPersonLimit, before.virtualAccountAllowed], ['HYBRID', 'PICK', 4, true]);
+  assert.deepEqual(roundPatch(before, { ...before, queueOrder: 'FIFO' }), { lobbyShuffle: false, openBatch: true });
+  assert.deepEqual(roundPatch(before, { ...before, queueOrder: 'PREQUEUE_SHUFFLE', lobbyMinutes: 30, seatAssignment: 'AUTO', perPersonLimit: 2, virtualAccountAllowed: false }), {
+    lobbyShuffle: true, openBatch: false, lobbyMinutes: 30, seatAssignment: 'AUTO', perPersonLimit: 2, virtualAccountAllowed: false,
+  });
+  // 가상계좌 칸이 없던 옛 서버의 답은 받는 것으로 읽는다
+  assert.equal(roundDraftOf(event({ virtualAccountAllowed: undefined })).virtualAccountAllowed, true);
+});
+
+test('WI-21 화면 ② 승인을 기다리는 고침이 있으면 그 값에서 이어 고친다', () => {
+  const draft = roundDraftOf(event({ pendingChange: { endsAt: '2026-12-24T13:00:00.000Z', perPersonLimit: 2, lobbyShuffle: false } }));
+  assert.deepEqual([draft.endsAt, draft.perPersonLimit, draft.queueOrder, draft.startsAt], ['2026-12-24T22:00', 2, 'FIFO', '2026-12-24T19:00']);
+});
+
+test('WI-21 화면 ③ 더할 회차는 시각을 비우고 앞 회차의 설정을 따르며, 모든 칸을 보낸다', () => {
+  const draft = addedRoundDraft(event({ lobbyMinutes: 20, lobbyShuffle: false, seatAssignment: 'AUTO', perPersonLimit: 2, virtualAccountAllowed: false, reentryAllowed: true }));
+  assert.deepEqual(cells(draft), { openAt: '', startsAt: '', entryOpensAt: '', endsAt: '' });
+  assert.deepEqual(validateAddedRound(draft, '120', NOW).map((x) => x.field).sort(), ['endsAt', 'entryOpensAt', 'openAt', 'startsAt']);
+  const filled = { ...draft, openAt: '2026-12-10T20:00', startsAt: '2026-12-24T19:00', entryOpensAt: '2026-12-24T18:00', endsAt: '2026-12-24T21:00' };
+  assert.deepEqual(validateAddedRound(filled, '120', NOW), []);
+  assert.deepEqual(roundCreateBody(filled), {
+    openAt: '2026-12-10T20:00:00+09:00', startsAt: '2026-12-24T19:00:00+09:00', entryOpensAt: '2026-12-24T18:00:00+09:00', endsAt: '2026-12-24T21:00:00+09:00',
+    lobbyMinutes: 20, lobbyShuffle: false, openBatch: true, seatAssignment: 'AUTO', perPersonLimit: 2, virtualAccountAllowed: false, reentryAllowed: true,
+  });
+});
+
+const access = (o = {}) => ({ hasApprovalHistory: false, isSuspended: false, isMember: false, ...o });
+
+test('WI-19 ③ 취소된 회차, 판매 중지된 공연, 승인된 공연의 실무자, 승인을 기다리는 더한 회차는 읽기만 한다', () => {
+  const approved = access({ hasApprovalHistory: true });
+  assert.equal(roundLock(event(), approved), null, '승인된 공연도 관리자는 고친다');
+  assert.equal(roundLock(event(), { ...approved, isMember: true }), 'ADMIN_ONLY');
+  assert.equal(roundLock(event({ pending: true }), approved), 'ADDED');
+  assert.equal(roundLock(event(), { ...approved, isSuspended: true }), 'SUSPENDED');
+  assert.equal(roundLock(event({ status: 'CANCELLED' }), access()), 'CANCELLED');
+  assert.equal(roundLock(event(), access({ isMember: true })), null, '승인 전에는 실무자도 고친다');
 });
 
 test('WI-19 ④ 한 번도 승인되지 않은 공연은 오픈 시각이 지난 회차도 고칠 수 있다(WI-17로 막힌 승인 요청을 푸는 길)', () => {
-  for (const o of [{}, { status: 'POSTPONED' }, { openAt: '2020-01-01T00:00:00.000Z' }]) assert.equal(roundLock(event(o), false), null, JSON.stringify(o));
+  for (const o of [{}, { status: 'POSTPONED' }, { openAt: '2020-01-01T00:00:00.000Z' }]) {
+    assert.equal(roundLock(event(o), access()), null, JSON.stringify(o));
+    assert.deepEqual(lockedFields(event(o), false, NOW), []);
+  }
+});
+
+test('WI-21 화면 ④ 승인된 공연이 오픈하면 서버가 막는 네 칸만 잠근다(오픈하는 그 순간부터)', () => {
+  const openAt = Date.parse(event().openAt);
+  assert.deepEqual(lockedFields(event(), true, openAt - 1), []);
+  assert.deepEqual([...lockedFields(event(), true, openAt)].sort(), ['openAt', 'queueOrder', 'seatAssignment', 'startsAt']);
+});
+
+test('WI-24 화면 ① 승인 전 회차와, 승인된 공연에서 더해 놓은 회차만 지울 수 있다', () => {
+  const approved = access({ hasApprovalHistory: true });
+  assert.equal(canDeleteRound(event(), access({ isMember: true })), true);
+  assert.equal(canDeleteRound(event(), approved), false);
+  assert.equal(canDeleteRound(event({ pending: true }), approved), true);
+  assert.equal(canDeleteRound(event({ pending: true }), { ...approved, isMember: true }), false);
+  assert.equal(canDeleteRound(event({ pending: true }), { ...approved, isSuspended: true }), false);
+});
+
+test('WI-24 화면 ② 지우지 못한 까닭마다 할 일을 알린다', () => {
+  const of = (reason) => roundDeleteProblemOf({ status: 409, type: 'production-delete-blocked', extensions: { reason } }).text;
+  assert.match(of('LAST_ROUND'), /하나 남은 회차/);
+  assert.match(of('SALE_POLICY'), /판매 정책/);
+  assert.match(of('LINKED_PRODUCTS'), /상품/);
+  assert.match(roundDeleteProblemOf({ status: 409, type: 'production-approved-not-deletable' }).text, /회차 취소/);
 });
 
 const before = roundDraftOf(event());
@@ -130,6 +197,9 @@ test('WI-19 ⑥ 버전이 어긋나면(412) 새로 불러오게 하고, 그 밖�
   assert.match(opened.text, /오픈/);
   assert.doesNotMatch(opened.text, /공연장/);
   assert.match(of(403, 'partner-admin-required').text, /파트너 관리자/);
+  const limit = of(422, 'sale-policy-invalid');
+  assert.equal(limit.field, 'perPersonLimit');
+  assert.match(limit.text, /판매 정책/);
 
   const texts = [stale, near, maintenance, opened, of(403, 'partner-admin-required'), of(409, 'production-suspended'), of(404, 'not-found'), of(503, 'server-busy'), roundSaveProblemOf(new TypeError('fetch failed'))].map((p) => p.text);
   for (const text of texts) assert.ok(text && !/서버 제목|서버 설명|undefined|fetch failed/.test(text), text);

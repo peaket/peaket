@@ -54,16 +54,6 @@ export const PORTONE_METHODS: readonly { value: string; label: string }[] = [
   { value: 'bank', label: '계좌이체' },
 ];
 
-/** 취소 시점별 공제율(POL-032, 소비자분쟁해결기준 공연업). short는 데스크톱 가로 표의 열 이름 */
-export const CANCEL_FEE_ROWS: readonly { when: string; short: string; fee: string }[] = [
-  { when: '예매 후 24시간 안', short: '예매 후 24시간', fee: '없음' },
-  { when: '관람일 10일 전까지', short: '10일 전까지', fee: '없음' },
-  { when: '관람일 9~7일 전', short: '9~7일 전', fee: '10%' },
-  { when: '관람일 6~3일 전', short: '6~3일 전', fee: '20%' },
-  { when: '관람일 2~1일 전', short: '2~1일 전', fee: '30%' },
-  { when: '공연 당일 시작 전까지', short: '당일', fee: '90%' },
-];
-
 /** 판매자에게 개인정보 제공 동의(d5 §5.11 ③, 문안은 planning/04 SCR-011 ③). bold는 굵게 보이는 항목(받는 자·목적·보유 기간) */
 export function thirdPartyRows(sellerName: string): readonly { term: string; value: string; bold: boolean }[] {
   return [

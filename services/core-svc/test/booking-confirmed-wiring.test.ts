@@ -19,6 +19,7 @@ const input = (locale: 'ko' | 'en' | 'ja' | 'zh' = 'ko') => ({
   seller: SELLER,
   customerCenterUrl: 'https://peaket.example/help',
   publicOrigin: 'https://peaket.example',
+  refundFees: [],
   locale,
 });
 

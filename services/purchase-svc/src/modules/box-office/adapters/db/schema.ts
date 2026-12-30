@@ -1,7 +1,8 @@
 // 매표소 판매 표(ADR-0648, docs/features/box-office.md §5.1, docs/data.md walkup_*). 온라인 주문 표(purchase_order)는 계정·구매 세션·동의가 꼭 있어야 해서 따로 둔다.
 // 좌석의 이중 판매는 seat_sale의 활성 유일 인덱스(seat_sale_active_key)가 온라인과 함께 막는다.
+import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -54,6 +55,8 @@ export const walkupSale = pgTable(
     refundCaseOpenedAt: at('refund_case_opened_at'),
     // 마지막으로 쓴 운영 결제 도구의 승인 번호. 같은 승인을 두 번 하지 않는다
     refundOpApprovalId: uuid('refund_op_approval_id'),
+    // 팔 때 적용되던 판매자의 취소 공제율 구간(0063, ADR-0695). 비었으면 기본 공제표다
+    refundFees: jsonb('refund_fees').$type<RefundFeeBand[]>(),
   },
   (t) => [
     uniqueIndex('walkup_sale_idempotency_key').on(t.eventId, t.sellerAccountId, t.idempotencyKey),
@@ -69,6 +72,7 @@ export const walkupSale = pgTable(
     check('walkup_sale_cancel_check', sql`(${t.status} = 'CANCELED') = (${t.cancellationId} is not null and ${t.cancelReason} is not null and ${t.refundAmount} is not null and ${t.refundStatus} is not null)`),
     check('walkup_sale_cancel_reason_check', sql`${t.cancelReason} in ('MISTAKE', 'CUSTOMER', 'EVENT_CANCELLED', 'EVENT_POSTPONED')`),
     check('walkup_sale_refund_check', sql`${t.refundStatus} in ('PENDING', 'DONE', 'FAILED') and ${t.refundAmount} between 0 and ${t.amount}`),
+    check('walkup_sale_refund_fees_check', sql`jsonb_typeof(${t.refundFees}) = 'array'`),
   ],
 );
 

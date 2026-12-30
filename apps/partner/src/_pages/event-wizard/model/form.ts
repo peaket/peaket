@@ -46,6 +46,8 @@ export interface WizardDraft {
   queueOrder: QueueOrder;
   seatAssignment: SeatAssignment;
   perPersonLimit: number;
+  /** 가상계좌를 받을지(POL-014). 대형으로 승인된 공연은 이 값과 상관없이 받지 않는다 */
+  virtualAccountAllowed: boolean;
 }
 
 /** 입력 단계: 1 기본 정보 · 2 회차·가격·입장 정책 · 4 판매 정책(3단계 좌석맵은 이 폼에 입력이 없다) */
@@ -90,6 +92,7 @@ export function emptyDraft(): WizardDraft {
     queueOrder: 'HYBRID',
     seatAssignment: 'PICK',
     perPersonLimit: 4,
+    virtualAccountAllowed: true,
   };
 }
 
@@ -104,7 +107,7 @@ function textIssue(value: string, label: string, max: number): string | null {
   return value.trim().length > max ? `${label}은(는) ${max.toLocaleString('en-US')}자까지 적을 수 있습니다` : null;
 }
 
-function descriptionIssue(doc: PeaketDoc): string | null {
+export function descriptionIssue(doc: PeaketDoc): string | null {
   const errs = validateDoc(doc);
   if (errs.length === 0) return null;
   if (errs.some((e) => e.includes('글자는'))) return '공연 설명은 줄바꿈을 포함해 20,000자까지 적을 수 있습니다';
@@ -158,6 +161,10 @@ function validateBasic(d: WizardDraft): FieldError[] {
   return errs;
 }
 
+export const LOBBY_TEXT = '로비 개방은 0~60분 사이로 적어 주세요';
+/** 로비 개방이 0~60분의 정수가 아닌가 */
+export const lobbyIssue = (minutes: number | ''): boolean => typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 0 || minutes > 60;
+
 function validateRounds(d: WizardDraft, now: number | undefined): FieldError[] {
   const errs: FieldError[] = [];
   if (d.rounds.length === 0) return [{ step: 2, field: 'rounds', message: '회차를 하나 이상 더해 주세요' }];
@@ -165,7 +172,7 @@ function validateRounds(d: WizardDraft, now: number | undefined): FieldError[] {
   d.rounds.forEach((r, i) => {
     const add = (name: string, message: string) => errs.push({ step: 2, field: `rounds.${i}.${name}`, message });
     for (const issue of roundTimeIssues(r, { runningMinutes: d.runningMinutes, now })) add(issue.field, issue.message);
-    if (typeof r.lobbyMinutes !== 'number' || !Number.isInteger(r.lobbyMinutes) || r.lobbyMinutes < 0 || r.lobbyMinutes > 60) add('lobbyMinutes', '로비 개방은 0~60분 사이로 적어 주세요');
+    if (lobbyIssue(r.lobbyMinutes)) add('lobbyMinutes', LOBBY_TEXT);
   });
   return errs;
 }
@@ -186,11 +193,17 @@ export function validateStep(d: WizardDraft, step: InputStep, now?: number): Fie
  * 대기열 정렬 방식 → 회차에 저장하는 두 플래그(openapi events[]).
  * HYBRID는 로비 셔플·오픈 배치를 모두 켜고, PREQUEUE_SHUFFLE은 셔플만, FIFO는 오픈 배치만 켠다.
  */
-const QUEUE_FLAGS: Record<QueueOrder, { lobbyShuffle: boolean; openBatch: boolean }> = {
+export const QUEUE_FLAGS: Record<QueueOrder, { lobbyShuffle: boolean; openBatch: boolean }> = {
   HYBRID: { lobbyShuffle: true, openBatch: true },
   PREQUEUE_SHUFFLE: { lobbyShuffle: true, openBatch: false },
   FIFO: { lobbyShuffle: false, openBatch: true },
 };
+
+/** 회차에 저장된 두 플래그 → 정렬 방식. 둘 다 끈 조합은 서버가 받지 않는다 */
+export function queueOrderOf({ lobbyShuffle, openBatch }: { lobbyShuffle: boolean; openBatch: boolean }): QueueOrder {
+  if (!lobbyShuffle) return 'FIFO';
+  return openBatch ? 'HYBRID' : 'PREQUEUE_SHUFFLE';
+}
 
 /** 검사를 통과한 값 → POST /v1/partner/productions 본문(PartnerProductionCreate) */
 export function toCreateBody(d: WizardDraft) {
@@ -219,6 +232,7 @@ export function toCreateBody(d: WizardDraft) {
       ...flags,
       seatAssignment: d.seatAssignment,
       perPersonLimit: d.perPersonLimit,
+      virtualAccountAllowed: d.virtualAccountAllowed,
     })),
   };
 }
@@ -351,16 +365,17 @@ function isDraft(v: unknown): v is WizardDraft {
     v.rounds.every(isRound) &&
     QUEUE_ORDERS.includes(v.queueOrder) &&
     SEAT_ASSIGNMENTS.includes(v.seatAssignment) &&
-    typeof v.perPersonLimit === 'number'
+    typeof v.perPersonLimit === 'number' &&
+    (v.virtualAccountAllowed === undefined || typeof v.virtualAccountAllowed === 'boolean')
   );
 }
 
 /** 임시저장에 넣는 값. 칸이 바뀌면 판을 올려 옛 값과 가른다 */
 export const packDraft = (draft: WizardDraft): { v: number; draft: WizardDraft } => ({ v: DRAFT_VERSION, draft });
 
-/** 저장할 때와 지금의 규칙이 다른 칸을 맞춘다: 설명·이미지가 없던 때의 값을 채우고, 목록에 없는 옛 관람 연령은 비워 다시 고르게 한다 */
+/** 저장할 때와 지금의 규칙이 다른 칸을 맞춘다: 설명·이미지·가상계좌 칸이 없던 때의 값을 채우고, 목록에 없는 옛 관람 연령은 비워 다시 고르게 한다 */
 function upgradeDraft(d: WizardDraft): WizardDraft {
-  return { ...d, youthHarmful: d.youthHarmful === 'NO' || d.youthHarmful === 'YES' ? d.youthHarmful : '', description: d.description ?? null, images: normalizeImages(d.images), ageRating: isSelectableAgeRating(d.ageRating) ? d.ageRating : '' };
+  return { ...d, youthHarmful: d.youthHarmful === 'NO' || d.youthHarmful === 'YES' ? d.youthHarmful : '', description: d.description ?? null, images: normalizeImages(d.images), virtualAccountAllowed: d.virtualAccountAllowed ?? true, ageRating: isSelectableAgeRating(d.ageRating) ? d.ageRating : '' };
 }
 
 /** 저장한 값 → 입력. 판이 다르거나 모양이 깨졌으면 null(새로 시작한다) */

@@ -47,6 +47,32 @@ export interface EventRow {
   saleRate: number | null;
   /** 판매 승인 뒤 더해 아직 승인 전인 회차 */
   isPending: boolean;
+  /** 승인을 기다리는 고침('1인 한도 2매'). 없으면 빈 목록 */
+  pendingChanges: string[];
+}
+
+const QUEUE_TEXT = { HYBRID: '하이브리드', PREQUEUE_SHUFFLE: '사전 셔플', FIFO: '선착순' } as const;
+
+function queueText(event: Pick<PartnerHomeEvent, 'lobbyShuffle' | 'openBatch'>): string {
+  if (!event.lobbyShuffle) return QUEUE_TEXT.FIFO;
+  return event.openBatch ? QUEUE_TEXT.HYBRID : QUEUE_TEXT.PREQUEUE_SHUFFLE;
+}
+
+/** 승인을 기다리는 고침을 '칸 이름 새 값'으로 적는다. 바뀐 칸만 보인다 */
+export function pendingChangeTexts(event: PartnerHomeEvent): string[] {
+  const c = event.pendingChange;
+  if (!c) return [];
+  const out: string[] = [];
+  if (c.startsAt !== undefined) out.push(`공연 시작 ${kstStamp(c.startsAt)}`);
+  if (c.endsAt !== undefined) out.push(`종료 예정 ${kstStamp(c.endsAt)}`);
+  if (c.entryOpensAt !== undefined) out.push(`입장 시작 ${kstStamp(c.entryOpensAt)}`);
+  if (c.openAt !== undefined) out.push(`오픈 ${kstStamp(c.openAt)}`);
+  if (c.lobbyMinutes !== undefined) out.push(`로비 개방 ${c.lobbyMinutes}분 전`);
+  if (c.lobbyShuffle !== undefined || c.openBatch !== undefined) out.push(`대기열 정렬 ${queueText({ ...event, ...c })}`);
+  if (c.seatAssignment !== undefined) out.push(`좌석 배정 ${c.seatAssignment === 'AUTO' ? '자동 배정' : '좌석 직접 선택'}`);
+  if (c.perPersonLimit !== undefined) out.push(`1인 한도 ${c.perPersonLimit}매`);
+  if (c.virtualAccountAllowed !== undefined) out.push(c.virtualAccountAllowed ? '가상계좌 받음' : '가상계좌 받지 않음');
+  return out;
 }
 
 /** 회차 표·카드의 값. 판매 상태와 판매율이 없으면 '—'다. */
@@ -61,6 +87,7 @@ export function eventRowsOf(events: readonly PartnerHomeEvent[]): EventRow[] {
     saleStatus: e.saleStatus ?? 'NONE',
     saleRate: e.soldPercent,
     isPending: e.pending === true,
+    pendingChanges: pendingChangeTexts(e),
   }));
 }
 
@@ -129,7 +156,7 @@ export function productionOfDetail(detail: PartnerProductionOverview): OverviewP
     seatMode: first?.seatAssignment ?? 'PICK',
     perPersonLimit: first?.perPersonLimit ?? 0,
     reentry: first?.reentryAllowed ?? false,
-    xl: { provider: '—', settlement: '—', staff: '—' },
+    xl: { staff: '—' },
     placeName: detail.place?.name ?? null,
     artistNames: detail.artists.map((a) => a.name),
   };

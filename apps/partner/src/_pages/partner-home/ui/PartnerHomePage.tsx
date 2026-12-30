@@ -338,7 +338,6 @@ function ListSection({ reReq }: { reReq: boolean }) {
           options={['전체', '다가오는·진행 중 공연', '지난 공연']}
           selected="다가오는·진행 중 공연"
         />
-        <SelectField id="f-pg" label="결제사" className="hidden xl:flex xl:w-[160px]" options={['전체', '토스페이먼츠', '포트원']} />
         <div className="field grow max-md:col-span-2">
           <label className="label" htmlFor="f-q">
             공연명
@@ -378,12 +377,6 @@ function ListSection({ reReq }: { reReq: boolean }) {
                 판매율
               </th>
               <th scope="col" className="hidden xl:table-cell">
-                결제사
-              </th>
-              <th scope="col" className="hidden xl:table-cell">
-                정산
-              </th>
-              <th scope="col" className="hidden xl:table-cell">
                 현장 스태프
               </th>
               <th scope="col">다음 할 일</th>
@@ -412,17 +405,6 @@ function ListSection({ reReq }: { reReq: boolean }) {
                   </td>
                   <td className="r">
                     <Rate p={p} />
-                  </td>
-                  <td className={`hidden xl:table-cell nowrap${p.xl.provider === '승인 때 지정' || p.xl.provider === '—' ? ' muted' : ''}`}>
-                    {p.xl.provider}
-                  </td>
-                  <td className="hidden xl:table-cell">
-                    <span className={`nowrap${p.xl.settlement === '—' ? ' muted' : ''}`}>{p.xl.settlement}</span>
-                    {p.xl.settlementNote ? (
-                      <span className="t-xs muted" style={{ display: 'block' }}>
-                        {p.xl.settlementNote}
-                      </span>
-                    ) : null}
                   </td>
                   <td className={`hidden xl:table-cell nowrap${p.xl.staff === '—' ? ' muted' : ''}`}>{p.xl.staff}</td>
                   <td>

@@ -5,7 +5,7 @@ import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import type { GateZoneGap } from '@peaket/validation/seatmap-checks';
 import type { AccessibleSeatingRecord, EventStatus, SaleReview, SuspensionReasonCode } from './production.js';
 import type { ImageKind } from './production-image.js';
-import type { SaleState } from './sale-ports.js';
+import type { ApprovalLayout, SaleState } from './sale-ports.js';
 import type { ShowScale } from './show-scale.js';
 import type { SellerInfo } from './promoter-contract.js';
 import type { SellerProfileField } from './seller-profile.js';
@@ -79,6 +79,17 @@ const REQUIRED_IMAGE_KINDS: readonly ImageKind[] = ['POSTER', 'DETAIL'];
 export function assertSaleReviewImages(present: ReadonlySet<ImageKind>): void {
   const missing = REQUIRED_IMAGE_KINDS.filter((kind) => !present.has(kind));
   if (missing.length > 0) throw new SaleReviewProblem('sale-review-images-missing', 422, '판매 승인을 요청하려면 포스터와 상세 이미지가 필요합니다', { missing });
+}
+
+/** 기획사·제작사는 전산망으로 보내는 필수 칸이다. 없으면 422 sale-review-producer-missing을 던진다(ADR-0244) */
+export function assertProducer(st: Pick<SaleState, 'production'>): void {
+  if (!st.production.producer?.trim()) throw new SaleReviewProblem('sale-review-producer-missing', 422, '판매 승인을 요청하려면 기획사·제작사가 필요합니다');
+}
+
+/** 게시할 수 있는 좌석맵이 없으면 422 sale-review-seatmap-missing을 던진다. 이대로 승인하면 구매 서버가 좌석을 팔지 못한다(ADR-0610 결정 3) */
+export function assertSellableLayout(layout: ApprovalLayout | undefined): asserts layout is ApprovalLayout {
+  const ok = layout?.pending ? layout.pending.staged : layout !== undefined && layout.publishedVersion !== null;
+  if (!ok) throw new SaleReviewProblem('sale-review-seatmap-missing', 422, '판매할 좌석이 있는 좌석맵이 필요합니다');
 }
 
 /** 승인 요청 뒤 관제가 그림을 내려 필요한 종류가 하나도 보이지 않으면 승인하지 않는다(ADR-0582 결정 6) */

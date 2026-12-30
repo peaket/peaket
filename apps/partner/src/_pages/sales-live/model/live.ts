@@ -75,10 +75,24 @@ export interface MinutePoint {
   sold: number;
 }
 
-/** 구역별 남은 좌석. 응답에 등급·열 묶음·판매 대상 좌석 수가 없어 남은 좌석만 싣는다 */
+export type HeatLevel = 'h1' | 'h2' | 'h3';
+
+/** 구역별 남은 좌석. 응답에 등급·열 묶음은 없다 */
 export interface SectionRemaining {
   id: string;
+  name: string;
   remaining: number;
+  /** 판매 대상 좌석. 응답에 없으면 null이고 색을 칠하지 않는다 */
+  total: number | null;
+  level: HeatLevel | null;
+}
+
+/** 남은 비율의 색 단계: 50% 이상 h1, 10% 이상 h2, 그 아래(매진 포함) h3(d5 §6.9) */
+function heatLevelOf(remaining: number, total: number | null): HeatLevel | null {
+  if (total === null || total <= 0) return null;
+  const left = remaining / total;
+  if (left >= 0.5) return 'h1';
+  return left >= 0.1 ? 'h2' : 'h3';
 }
 
 export interface LiveValues {
@@ -177,7 +191,8 @@ function sectionsOf(snapshot: PartnerLiveSnapshot | null): SectionRemaining[] {
   for (const s of rows) {
     if (typeof s.sectionId !== 'string' || s.sectionId.length === 0) continue;
     if (typeof s.remaining !== 'number' || !Number.isFinite(s.remaining)) continue;
-    out.push({ id: s.sectionId, remaining: s.remaining });
+    const total = numberOrNull(s.total);
+    out.push({ id: s.sectionId, name: s.name || s.sectionId, remaining: s.remaining, total, level: heatLevelOf(s.remaining, total) });
   }
   return out;
 }

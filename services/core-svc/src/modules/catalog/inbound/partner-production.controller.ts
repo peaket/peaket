@@ -1,9 +1,9 @@
-// 받는 층: 공연 등록·회차 더하기·등록 정보 고치기(openapi createPartnerProduction·createPartnerProductionEvent·updatePartnerProduction,
+// 받는 층: 공연 등록·회차 더하기·등록 정보 고치기·지우기(openapi createPartnerProduction·createPartnerProductionEvent·updatePartnerProduction·deletePartnerProduction,
 // ADR-0198, ADR-0261 결정 1, BUILD_ORDER HOT-171·HOT-250).
 // 파트너 관리자·실무자. 테넌트는 플랫폼 인증 가드가 identity GetAdminAuthz로 받은 값만 쓴다(본문에 판매자 칸이 없다, authz-matrix §3.3).
 // 본문은 닫힌 객체다(모르는 칸 400, ASVS v5.0.0-8.2.3). 모양만으로 정할 수 있는 규칙(공연장은 placeId·newPlace 가운데 하나,
 // 아티스트 칸마다 artistId·name 가운데 하나, 같은 artistId·다른 이름 겹침)은 여기서 400이다. 일정·정렬·오픈 간격은 유스케이스가 422·409로 판정한다.
-import { Controller, Patch, Post, Req, Res } from '@nestjs/common';
+import { Controller, Delete, HttpCode, Patch, Post, Req, Res } from '@nestjs/common';
 import { SeatMapLayoutInput } from '@peaket/contracts/openapi/model';
 import { UpdatePartnerProductionBody, UpdatePartnerProductionResponse } from '@peaket/contracts/openapi/partner';
 import { BodyLimit, ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, IdempotencyRequest, Idempotent, type Principal, ProblemError, RequestValidationError, Roles, RouteDeadline } from '@peaket/platform';
@@ -11,11 +11,12 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AddProductionEvent, type EventAdded } from '../application/add-production-event.js';
 import { CreateProduction, type ProductionCreated, type ProductionInput } from '../application/create-production.js';
+import { DeleteProduction } from '../application/delete-production.js';
 import { PartnerHomeRead, type PartnerProductionDetail } from '../application/partner-home.js';
 import { UpdateProduction } from '../application/update-production.js';
 import { type DescriptionDoc, MAX_DESCRIPTION_BLOCKS, MAX_DESCRIPTION_CHARS, MAX_DESCRIPTION_NODES, withinDescriptionLimits } from '../domain/description.js';
 import { GENRES } from '../domain/production.js';
-import type { ProductionPatch } from '../domain/production-edit.js';
+import { describedOrNull, type ProductionPatch } from '../domain/production-edit.js';
 import { type EventDraft, withEventDefaults } from '../domain/registration.js';
 import { LAYOUT_ROUTE_DEADLINE_MS, LAYOUT_SAVE_BULKHEAD, layoutEtag, type LayoutInput, REGISTER_MAX_BYTES } from '../domain/seatmap-layout.js';
 import { notFound } from '../application/problems.js';
@@ -35,6 +36,7 @@ export const PartnerEventBody = z
     openBatch: z.boolean().optional(),
     seatAssignment: z.enum(['PICK', 'AUTO']).optional(),
     perPersonLimit: z.int().min(1).max(10).optional(),
+    virtualAccountAllowed: z.boolean().optional(),
   })
   .strict();
 
@@ -130,10 +132,10 @@ export function toProductionInput(b: z.output<typeof PartnerProductionBody>): Pr
   };
 }
 
-/** 계약 PartnerProductionUpdate(닫힘). minProperties 1은 생성 스키마에 없어 여기서 더한다(계약 §PartnerProductionUpdate) */
-export const PartnerProductionPatchBody = UpdatePartnerProductionBody.refine((b) => Object.keys(b).length >= 1, '고칠 칸이 없다');
+/** 계약 PartnerProductionUpdate(닫힘). minProperties 1과 공연 설명의 합계 상한은 생성 스키마에 없어 여기서 더한다(계약 §PartnerProductionUpdate) */
+export const PartnerProductionPatchBody = UpdatePartnerProductionBody.extend({ description: DescriptionDocBody.nullable().optional() }).refine((b) => Object.keys(b).length >= 1, '고칠 칸이 없다');
 
-type PatchBody = z.output<typeof UpdatePartnerProductionBody>;
+type PatchBody = z.output<typeof PartnerProductionPatchBody>;
 
 /** 저장할 수 없는 글자(NUL, 짝이 깨진 서로게이트)를 막는다(ADR-0244) */
 function assertStorable(values: (string | undefined)[]): void {
@@ -149,7 +151,7 @@ export function toProductionPatch(b: PatchBody): ProductionPatch {
   });
   const ids = (artists ?? []).flatMap((a) => ('artistId' in a ? [a.artistId] : []));
   if (new Set(ids).size !== ids.length) throw new RequestValidationError('같은 artistId를 두 번 썼다');
-  assertStorable([b.title, b.ageRating ?? undefined, b.newPlace?.name, b.newPlace?.address, ...(artists ?? []).map((a) => ('name' in a ? a.name : undefined)), ...(b.aliases ?? [])]);
+  assertStorable([b.title, b.kopisFields?.producer ?? undefined, b.kopisFields?.notice ?? undefined, b.ageRating ?? undefined, b.newPlace?.name, b.newPlace?.address, ...(artists ?? []).map((a) => ('name' in a ? a.name : undefined)), ...(b.aliases ?? [])]);
   return {
     ...(b.title !== undefined ? { title: b.title } : {}),
     ...(b.genre !== undefined ? { genre: b.genre } : {}),
@@ -159,6 +161,8 @@ export function toProductionPatch(b: PatchBody): ProductionPatch {
     ...(b.newPlace !== undefined ? { newPlace: b.newPlace } : {}),
     ...(artists !== undefined ? { artists } : {}),
     ...(b.aliases !== undefined ? { aliases: [...b.aliases] } : {}),
+    ...(b.description !== undefined ? { description: describedOrNull(b.description as DescriptionDoc | null) } : {}),
+    ...(b.kopisFields !== undefined ? { kopisFields: b.kopisFields } : {}),
   };
 }
 
@@ -168,6 +172,8 @@ export function tenantOf(me: Principal): string {
   return me.tenantId;
 }
 
+const NoBody = z.object({}).strict();
+
 @Controller('v1/partner/productions')
 export class PartnerProductionController {
   constructor(
@@ -175,6 +181,7 @@ export class PartnerProductionController {
     private readonly addEvent: AddProductionEvent,
     private readonly updateProduction: UpdateProduction,
     private readonly read: PartnerHomeRead,
+    private readonly deletion: DeleteProduction,
   ) {}
 
   @Post()
@@ -201,6 +208,14 @@ export class PartnerProductionController {
     @IdempotencyRequest() once: IdempotencyRequest,
   ): Promise<EventAdded> {
     return this.addEvent.run({ tenantId: tenantOf(me), role: me.role ?? '', productionId: params.productionId.toLowerCase(), input: toDraft(body), once });
+  }
+
+  @Delete(':productionId')
+  @HttpCode(204)
+  @ContractRouteSchema({ responses: { 204: NoBody } })
+  @Roles(['partner_admin'])
+  async remove(@ContractParams(ProductionParams) params: z.output<typeof ProductionParams>, @CurrentPrincipal() me: Principal): Promise<void> {
+    await this.deletion.production({ productionId: params.productionId.toLowerCase(), who: { tenantId: tenantOf(me), accountId: me.accountId } });
   }
 
   /**

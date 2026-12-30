@@ -132,6 +132,9 @@ export const saleEndsAt = (e: Pick<CatalogEvent, 'startsAt'>): Date => new Date(
 /** 카드 판매 상태 계산에서 '판매 중'으로 세는 회차 상태. 일시 매진은 판매 중이다(data.md search_document.sale_status) */
 const COUNTS_AS_ON_SALE: ReadonlySet<EventSaleState> = new Set(['ON_SALE', 'ALL_HELD']);
 
+/** 가상계좌를 받는 회차인가(POL-014). 대형 공연은 입금을 기다리는 표가 좌석을 하루 넘게 묶어 받지 않는다 */
+export const acceptsVirtualAccount = (e: { virtualAccountAllowed: boolean; scale?: string | null | undefined }): boolean => e.virtualAccountAllowed && e.scale !== 'LARGE';
+
 export interface EventWithSale {
   event: CatalogEvent;
   sale: EventSaleState;

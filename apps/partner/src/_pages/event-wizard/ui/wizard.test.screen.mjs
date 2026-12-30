@@ -90,7 +90,7 @@ export async function openWizard(t, { pathname, props, routes = {}, from = pathn
 /** 1단계를 다 채운 임시저장 값. 회차 시각은 아직 비어 있다 */
 export const draftOf = (o = {}) => ({
   title: '겨울 콘서트', genre: '콘서트', youthHarmful: 'NO', ageRating: '만 7세 이상', runningMinutes: '120', place: { kind: 'picked', id: 'pl1', name: '피켓홀' }, artists: [{ artistId: 'a1', name: '가수' }], aliases: [],
-  producer: '피켓 기획', notice: '', description: null, images: [], rounds: [roundOf()], queueOrder: 'HYBRID', seatAssignment: 'PICK', perPersonLimit: 4, ...o,
+  producer: '피켓 기획', notice: '', description: null, images: [], rounds: [roundOf()], queueOrder: 'HYBRID', seatAssignment: 'PICK', perPersonLimit: 4, virtualAccountAllowed: true, ...o,
 });
 export const roundOf = (o = {}) => ({ key: 'r1', openAt: '', lobbyMinutes: 10, entryOpensAt: '', startsAt: '', endsAt: '', reentryAllowed: false, ...o });
 
@@ -116,11 +116,11 @@ export async function openNew(t, { draft, ...o } = {}) {
 /** 서버 값(UTC). 한국 시각으로 오픈 2099-12-10 20:00, 공연 12-24 19:00~21:00, 입장 18:00 */
 export const eventOf = (n = 1, o = {}) => ({
   eventId: `3f0c5a52-7b1e-4c39-9d57-0a6f1f3f2c1${n}`, version: 7, pending: false, openAt: '2099-12-10T11:00:00.000Z', lobbyMinutes: 10, entryOpensAt: '2099-12-24T09:00:00.000Z', startsAt: '2099-12-24T10:00:00.000Z',
-  endsAt: '2099-12-24T12:00:00.000Z', reentryAllowed: false, lobbyShuffle: true, openBatch: true, seatAssignment: 'PICK', perPersonLimit: 4, status: 'SCHEDULED', saleStatus: null, soldPercent: null, entryClosedAt: null, ...o,
+  endsAt: '2099-12-24T12:00:00.000Z', reentryAllowed: false, lobbyShuffle: true, openBatch: true, seatAssignment: 'PICK', perPersonLimit: 4, virtualAccountAllowed: true, pendingChange: null, status: 'SCHEDULED', saleStatus: null, soldPercent: null, entryClosedAt: null, ...o,
 });
 export const imageOf = (kind, order, alt = `${kind} ${order}`) => ({ imageId: `${kind}-${order}`, kind, alt, order, width: 1200, height: 1600, version: 1, url: `https://img.peaket.example/${kind}-${order}`, derivatives: {} });
 export const detailOf = (o = {}) => ({
-  productionId: ID, version: 3, title: '서버 제목', genre: '콘서트', ageRating: '만 7세 이상', runningMinutes: 120, place: { placeId: 'pl1', name: '피켓홀' }, requestedPlace: null, artists: [{ artistId: 'a1', name: '가수' }], aliases: [],
+  productionId: ID, version: 3, title: '서버 제목', genre: '콘서트', ageRating: '만 7세 이상', runningMinutes: 120, place: { placeId: 'pl1', name: '피켓홀' }, requestedPlace: null, artists: [{ artistId: 'a1', name: '가수' }], aliases: [], description: null, kopisFields: { producer: '피켓 기획', notice: null },
   saleReview: 'DRAFT', hasApprovalHistory: false, saleApprovedAt: null, rejectionReason: null, suspensionReasonCode: null, hasPendingRevision: false, pendingRevisionFields: [], progressStage: 'REGISTRATION', images: [], events: [eventOf()], ...o,
 });
 

@@ -1,4 +1,5 @@
 // SCR-038 예매 취소: 상태별로 보이는 구역(캔버스 보드 SCR-038-m renderVals를 그대로 옮겼다), 취소 수수료 기준표, 환급액 계산.
+import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import type { Scr038State } from '@/shared/config/screens.booking';
 // 결과 판정은 cancel-flow.ts 한 벌만 둔다(RV-09)
 import { resultViewOf, type CancelResultKind } from './cancel-flow.ts';
@@ -108,6 +109,8 @@ export interface QuoteView {
   daysBefore: number;
   within24h: boolean;
   deductionRate: number;
+  /** 이 표를 살 때의 공제율 구간. 빈 목록이면 기본 공제표(ADR-0695) */
+  refundFees: RefundFeeBand[];
   basis: string;
   ticketPrice: number;
   deductionAmount: number;
@@ -127,6 +130,15 @@ function postponementOf(v: unknown): QuoteView['postponement'] {
   return { postponedText: scheduleText.format(postponedTo), closesText: scheduleText.format(closesAt) };
 }
 
+function refundFeesOf(v: unknown): RefundFeeBand[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((x: unknown) => {
+    const band = (typeof x === 'object' && x !== null ? x : {}) as { daysLeft?: { gte?: unknown; lte?: unknown } | null; rate?: unknown };
+    const [gte, lte, rate] = [intAtLeast0(band.daysLeft?.gte), intAtLeast0(band.daysLeft?.lte), intAtLeast0(band.rate)];
+    return gte !== null && lte !== null && rate !== null ? [{ daysLeft: { gte, lte }, rate }] : [];
+  });
+}
+
 const intAtLeast0 = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
 const textOf = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -142,6 +154,7 @@ export function quoteView(v: unknown): QuoteView {
     daysBefore: intAtLeast0(q.daysBefore) ?? 0,
     within24h: q.within24h === true,
     deductionRate: typeof q.deductionRate === 'number' && Number.isFinite(q.deductionRate) && q.deductionRate >= 0 ? q.deductionRate : 0,
+    refundFees: refundFeesOf(q.refundFees),
     basis: textOf(q.basis),
     ticketPrice: intAtLeast0(q.ticketPrice) ?? 0,
     deductionAmount: intAtLeast0(q.deductionAmount) ?? 0,

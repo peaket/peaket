@@ -1,6 +1,6 @@
 // 구매 서버가 읽는 회차 좌석맵 문서(ADR-0610 결정 1, docs/features/seat-hold.md §2 '운영 좌석맵 판'). 순수 함수라 저장소를 모른다.
 // 모양은 purchase-svc parseEventSeatMapFile이 받는 판 파일과 같다. 두 쪽이 어긋나지 않는지는 test-int/seat-layout-chain이 실제 해석기로 본다.
-import { saleEndsAt } from './production.js';
+import { acceptsVirtualAccount, saleEndsAt } from './production.js';
 import type { LayoutDoc } from './seatmap-layout.js';
 
 /** 회차 하나의 판매 값(event·production 행) */
@@ -12,6 +12,9 @@ export interface PurchaseLayoutEvent {
   openAt: Date;
   startsAt: Date;
   entryOpensAt: Date | null;
+  virtualAccountAllowed: boolean;
+  /** 판매 승인 때 정한 공연 규모 */
+  scale: string | null;
 }
 
 export interface SeatLayoutVersion {
@@ -68,6 +71,7 @@ export function seatLayoutDocument(e: PurchaseLayoutEvent, fields: string): stri
     saleOpensAt: e.openAt.toISOString(),
     ...(orderName !== undefined ? { orderName } : {}),
     ...(e.entryOpensAt !== null ? { entryOpensAt: e.entryOpensAt.toISOString() } : {}),
+    virtualAccountAllowed: acceptsVirtualAccount(e),
   };
   return `${JSON.stringify(head).slice(0, -1)},${fields}}`;
 }

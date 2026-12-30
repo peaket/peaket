@@ -33,6 +33,7 @@ test('SCR038_견적_응답은_아는_칸만_옮기고_모양_틀린_값은_버�
     refundAmount: 123200,
     refundAfterEntryClose: false,
     refundAccountRequired: false,
+    refundFees: [{ daysLeft: { gte: 3, lte: 6 }, rate: 15, note: 'x' }, { daysLeft: null, rate: 5 }, 'x'],
     title: '<b>서버 제목</b>',
     detail: '계좌 110-123-456789',
     unknown: { nested: true },
@@ -46,11 +47,13 @@ test('SCR038_견적_응답은_아는_칸만_옮기고_모양_틀린_값은_버�
     'refundAccountRequired',
     'refundAfterEntryClose',
     'refundAmount',
+    'refundFees',
     'ticketId',
     'ticketPrice',
     'within24h',
   ]);
   assert.equal(q.deductionRate, 0.2);
+  assert.deepEqual(q.refundFees, [{ daysLeft: { gte: 3, lte: 6 }, rate: 15 }]);
   assert.equal(q.refundAccountRequired, false);
   assert.equal(q.refundAfterEntryClose, false);
   // 모르는 칸은 담기지 않는다

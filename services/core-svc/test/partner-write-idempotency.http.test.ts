@@ -12,7 +12,9 @@ import { MemoryCatalogRepository, MemoryImageObjectStore } from '../src/modules/
 import { MemoryWebhookStore } from '../src/modules/notify/index.js';
 import { multipart } from '../test-int/media-support.js';
 import { RecordingPayoutRegistration } from './payout-registration-double.js';
+import { seedProducer } from './producer.js';
 import { seedImages } from './production-images.js';
+import { publishLayout } from './published-layout.js';
 import { FakeIdentity, NOW_MS, quiet, testMedia } from './support.js';
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0]);
@@ -216,6 +218,8 @@ describe('판매 승인 요청', () => {
   const submittable = () => {
     const id = production();
     seedImages(repo, id);
+    seedProducer(repo, id);
+    publishLayout(repo, id);
     return id;
   };
 
@@ -251,6 +255,8 @@ describe('판매 승인 요청', () => {
     const key = randomUUID();
     expect(refused(await post(urlOf(id), key, BODY))).toEqual([422, 'sale-review-images-missing']);
     seedImages(repo, id);
+    seedProducer(repo, id);
+    publishLayout(repo, id);
     expect((await post(urlOf(id), key, BODY)).statusCode).toBe(202);
     expect(refused(await post(urlOf(id), key, { ...BODY, seller: { ...BODY.seller, phone: '02-1111-1111' } }))).toEqual([422, 'idempotency-key-reused']);
   });

@@ -11,7 +11,9 @@
  */
 import type { Genre } from './genre';
 import type { PartnerProductionUpdateArtistsItem } from './partnerProductionUpdateArtistsItem';
+import type { PartnerProductionUpdateKopisFields } from './partnerProductionUpdateKopisFields';
 import type { PartnerProductionUpdateNewPlace } from './partnerProductionUpdateNewPlace';
+import type { ProductionDescriptionDocInput } from './productionDescriptionDocInput';
 
 /**
  * 공연 등록 정보 고치기 본문(보낸 칸만 바꾼다). 길이·개수 규칙은 PartnerProductionCreate와 같다. 공연장은 placeId와 newPlace를 함께 보내면 400이다. 판매자 칸은 없다(authz-matrix §3.3)
@@ -48,4 +50,8 @@ export interface PartnerProductionUpdate {
      * @items.maxLength 100
      */
   aliases?: string[];
+  /** 공연 설명 구조 문서. null이면 지운다. 합계 상한은 PartnerProductionCreate와 같다 */
+  description?: ProductionDescriptionDocInput | null;
+  /** 공연예술통합전산망으로 보내는 칸 가운데 파트너가 적는 것. 보낸 칸만 바꾸고 null이면 지운다. 기획사·제작사는 판매 승인을 요청할 때 있어야 한다(422 sale-review-producer-missing) */
+  kopisFields?: PartnerProductionUpdateKopisFields;
 }

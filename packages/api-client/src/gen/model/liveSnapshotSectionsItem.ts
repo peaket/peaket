@@ -12,5 +12,12 @@
 
 export type LiveSnapshotSectionsItem = {
   sectionId?: string;
+  /** 구역 이름. 좌석맵에 이름이 없으면 없다 */
+  name?: string;
+  /**
+     * 그 구역의 판매 대상 좌석 수. 화면이 남은 비율로 색을 정한다(ADR-0696)
+     * @minimum 0
+     */
+  total?: number;
   remaining?: number;
 };

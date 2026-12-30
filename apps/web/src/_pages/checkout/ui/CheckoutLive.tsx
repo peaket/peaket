@@ -120,7 +120,7 @@ function clearEnded(eventId: string): void {
 export function CheckoutLive({ eventId }: { eventId: string }) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [hold, setHold] = useState<HoldView | null>(null);
-  const [event, setEvent] = useState<{ title: string; line: string; sellerName: string; seller?: SellerView; sortMode: CheckoutFormData['sortMode']; perPerson: number } | null>(null);
+  const [event, setEvent] = useState<{ title: string; line: string; sellerName: string; seller?: SellerView; sortMode: CheckoutFormData['sortMode']; perPerson: number; refundFees: CheckoutFormData['refundFees'] } | null>(null);
   const [expired, setExpired] = useState(false);
   const deadline = useRef<{ mono: number; wall: number } | null>(null);
   /** 멈춘 동안의 남은 시간(ms). 있으면 타이머가 줄지 않고 만료로 끝내지 않는다 */
@@ -258,6 +258,7 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
         ...(s ? { seller: { name: s.legalName, representative: s.representative, address: s.address, phone: s.phone, email: s.email, businessNo: s.businessRegNo, mailOrderNo: s.mailOrderReportNo ?? '' } } : {}),
         sortMode: (e.queueOrder ?? 'HYBRID') as CheckoutFormData['sortMode'],
         perPerson: e.perPersonLimit ?? 4,
+        refundFees: e.refundFees ?? [],
       });
       setPhase(s ? 'ready' : 'failed');
     })().catch(async (err: unknown) => {
@@ -518,7 +519,7 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
 interface ReadyProps {
   eventId: string;
   hold: HoldView;
-  event: { title: string; line: string; sellerName: string; seller?: SellerView; sortMode: CheckoutFormData['sortMode']; perPerson: number };
+  event: { title: string; line: string; sellerName: string; seller?: SellerView; sortMode: CheckoutFormData['sortMode']; perPerson: number; refundFees: CheckoutFormData['refundFees'] };
   seatsHref: string;
   queueHref: string;
   /** 홀드가 먼저 만료됐을 때 세션에 결제용 3분보다 많이 남아 좌석 화면으로 돌아갈 수 있는가 */
@@ -898,6 +899,7 @@ function Ready({ eventId, hold, event, seatsHref, queueHref, canRetrySeats, expi
     seller: event.seller!,
     sortMode: event.sortMode,
     perPerson: event.perPerson,
+    refundFees: event.refundFees,
   };
 
   return (

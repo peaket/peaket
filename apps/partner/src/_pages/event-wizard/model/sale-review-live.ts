@@ -250,6 +250,12 @@ function requestBlockedText(p: Partial<ProblemShape>): string {
     const count = Array.isArray(p.extensions?.eventIds) ? p.extensions.eventIds.length : 0;
     return `오픈 시각이 이미 지난 회차${count > 0 ? ` ${count}개` : ''}가 있어 판매 승인을 요청할 수 없습니다. 등록 정보에서 오픈 시각을 고친 뒤 다시 요청해 주세요.`;
   }
+  if (p.type === 'sale-review-producer-missing') {
+    return '기획사·제작사가 없어 판매 승인을 요청할 수 없습니다. 등록 정보에서 적은 뒤 다시 요청해 주세요.';
+  }
+  if (p.type === 'sale-review-seatmap-missing') {
+    return '판매할 좌석이 있는 좌석맵이 없어 판매 승인을 요청할 수 없습니다. 모든 구역에 좌석을 넣은 좌석맵을 저장한 뒤 다시 요청해 주세요.';
+  }
   if (p.type === 'sale-review-gate-zone-missing') {
     const n = typeof p.extensions?.missingSeats === 'number' ? ` ${p.extensions.missingSeats.toLocaleString('ko-KR')}석` : '';
     return `입장 게이트가 정해지지 않은 좌석${n}이 있어 판매 승인을 요청할 수 없습니다. 좌석맵에서 입장 게이트를 채운 뒤 다시 요청해 주세요.`;
@@ -272,8 +278,8 @@ export interface SaleReviewProblem {
   kind: SaleReviewProblemKind;
   message: string;
   reload: boolean;
-  /** 등록 정보 고치기에서 풀 수 있는 까닭이다 */
-  fixInEdit?: true;
+  /** 까닭을 풀 수 있는 화면. 없으면 이 화면에서 고치거나 고칠 곳이 정해져 있지 않다 */
+  fixIn?: 'edit' | 'seatmap';
   /** 정산 계좌를 이 화면에서 받아야 한다 */
   needsPayout?: true;
 }
@@ -290,7 +296,13 @@ const NOT_ACCEPTED_TEXT: Readonly<Record<string, string>> = {
 /** 서버가 받아들였는지 알 수 없는 실패인가 */
 export const isReviewOutcomeUnknown = (e: unknown): boolean => isAnswerLost(e) && !(((e as Partial<ProblemShape> | null)?.type ?? '') in NOT_ACCEPTED_TEXT);
 
-const FIX_IN_EDIT: readonly unknown[] = ['sale-review-images-missing', 'sale-review-open-passed'];
+const FIX_IN: Readonly<Record<string, 'edit' | 'seatmap'>> = {
+  'sale-review-images-missing': 'edit',
+  'sale-review-producer-missing': 'edit',
+  'sale-review-open-passed': 'edit',
+  'sale-review-seatmap-missing': 'seatmap',
+  'sale-review-gate-zone-missing': 'seatmap',
+};
 
 /** 문제 응답을 화면 문구와 새로고침 여부로 바꾼다. 서버 title·detail 원문은 그대로 보이지 않는다 */
 export function problemOf(e: unknown): SaleReviewProblem {
@@ -312,7 +324,7 @@ export function problemOf(e: unknown): SaleReviewProblem {
     if (p.type === 'idempotent-result-superseded') return { kind: 'conflict', message: '앞서 보낸 요청은 이미 접수됐고 그 뒤 심사 상태가 바뀌었습니다. 지금 상태를 확인해 주세요.', reload: true };
     return { kind: 'conflict', message: '지금 상태에서는 할 수 없습니다. 새로 고친 뒤 다시 시도해 주세요.', reload: true };
   }
-  if (p.status === 422) return { kind: 'validation', message: requestBlockedText(p), reload: false, ...(FIX_IN_EDIT.includes(p.type) ? { fixInEdit: true as const } : {}), ...(p.type === 'payout-account-required' ? { needsPayout: true as const } : {}) };
+  if (p.status === 422) return { kind: 'validation', message: requestBlockedText(p), reload: false, ...(FIX_IN[p.type ?? ''] ? { fixIn: FIX_IN[p.type ?? ''] } : {}), ...(p.type === 'payout-account-required' ? { needsPayout: true as const } : {}) };
   if (p.status === 400) return { kind: 'validation', message: '입력한 값을 다시 확인해 주세요.', reload: false };
   if (p.status === 404) return { kind: 'notfound', message: '공연을 찾을 수 없습니다.', reload: false };
   const notAccepted = NOT_ACCEPTED_TEXT[p.type ?? ''];

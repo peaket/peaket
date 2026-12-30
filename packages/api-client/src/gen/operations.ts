@@ -275,8 +275,10 @@ export type OperationId =
   | 'deletePartnerAuthPasskey'
   | 'deletePartnerAuthSession'
   | 'deletePartnerDraft'
+  | 'deletePartnerEvent'
   | 'deletePartnerEventDevicePlacement'
   | 'deletePartnerProductImage'
+  | 'deletePartnerProduction'
   | 'deletePartnerProductionImage'
   | 'deletePartnerProductionSaleReview'
   | 'deletePartnerSaleEligibilityList'
@@ -814,8 +816,10 @@ export const OPERATIONS = {
   deletePartnerAuthPasskey: {operationId: "deletePartnerAuthPasskey",method: "DELETE",path: "/v1/partner/auth/passkeys/{passkeyId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerAuthSession: {operationId: "deletePartnerAuthSession",method: "DELETE",path: "/v1/partner/auth/sessions/{sessionId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerDraft: {operationId: "deletePartnerDraft",method: "DELETE",path: "/v1/partner/drafts/{draftId}",host: "partner-api",kind: "write",cookie: true},
+  deletePartnerEvent: {operationId: "deletePartnerEvent",method: "DELETE",path: "/v1/partner/events/{eventId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerEventDevicePlacement: {operationId: "deletePartnerEventDevicePlacement",method: "DELETE",path: "/v1/partner/events/{eventId}/device-placements/{deviceId}",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   deletePartnerProductImage: {operationId: "deletePartnerProductImage",method: "DELETE",path: "/v1/partner/products/{productId}/image",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
+  deletePartnerProduction: {operationId: "deletePartnerProduction",method: "DELETE",path: "/v1/partner/productions/{productionId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerProductionImage: {operationId: "deletePartnerProductionImage",method: "DELETE",path: "/v1/partner/productions/{productionId}/images/{imageId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerProductionSaleReview: {operationId: "deletePartnerProductionSaleReview",method: "DELETE",path: "/v1/partner/productions/{productionId}/sale-review",host: "partner-api",kind: "write",cookie: true},
   deletePartnerSaleEligibilityList: {operationId: "deletePartnerSaleEligibilityList",method: "DELETE",path: "/v1/partner/productions/{productionId}/sale-eligibility-lists/{listKey}",host: "partner-api",kind: "write",cookie: true},

@@ -10,6 +10,8 @@ export interface SaleReviewResultProps {
   ref: Ref<HTMLDivElement>;
 }
 
+const FIX_LABEL = { edit: '등록 정보 고치기', seatmap: '좌석맵 고치기' } as const;
+
 export function SaleReviewResult({ productionId, notice, ref }: SaleReviewResultProps) {
   return (
     <div
@@ -21,11 +23,11 @@ export function SaleReviewResult({ productionId, notice, ref }: SaleReviewResult
     >
       <div className="banner-body">
         {notice.text}
-        {notice.fixInEdit ? (
+        {notice.fixIn ? (
           <div className="row" style={{ marginTop: 8 }}>
             {/* 등록 정보 화면은 주소 검색 권한이 있는 문서로 새로 연다(ADR-0507 결정 5) */}
-            <a className="btn btn-outline btn-sm" href={routes.eventTab(productionId, 'edit')}>
-              등록 정보 고치기
+            <a className="btn btn-outline btn-sm" href={routes.eventTab(productionId, notice.fixIn)}>
+              {FIX_LABEL[notice.fixIn]}
             </a>
           </div>
         ) : null}

@@ -252,8 +252,8 @@ describe('F-04-1 실제 ClickHouse rt 뷰를 읽는 RtBoard', () => {
       expect(body).toMatchObject({ sold: consoleView.cumulative.soldSeats, remaining: consoleView.remaining?.total, queueEntries: 150, waiting: 90 });
       expect(body.sold).toBe(3);
       expect(body.sections).toEqual([
-        { sectionId: 'A', remaining: 9 },
-        { sectionId: 'B', remaining: 18 },
+        { sectionId: 'A', name: 'A구역', total: 10, remaining: 9 },
+        { sectionId: 'B', name: 'B구역', total: 20, remaining: 18 },
       ]);
     } finally {
       // 모듈 닫기가 보드 주기를 끈다. 이 뒤에 보드를 쓰는 시험은 없다

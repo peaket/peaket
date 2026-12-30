@@ -1885,7 +1885,7 @@ export const getCreatePartnerProductionSaleReviewUrl = (productionId: string,) =
 }
 
 /**
- * FR-052, POL-037, ADR-0045. 판매 승인은 공연 단위이고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). 승인 뒤 회차를 더하거나 가격·회차·좌석 등급·좌석맵·판매 정책을 바꾸면 다시 승인 대기(마지막 승인 내용으로 공개·판매는 계속, 변경분은 승인 때 반영, docs/planning/03 §2.14, ADR-0062). 포스터 1장과 상세 이미지 1장 이상이 있어야 하고, 아직 공개되지 않은 오픈 시각이 지나지 않아야 한다. 둘은 지급대행 등록을 부르기 전과 공연을 잠근 뒤에 보고, 함께 걸리면 이미지를 먼저 알린다. 좌석맵의 판매 대상 좌석마다 입장 게이트 구역(좌석 값, 없으면 구역 값)이 있어야 한다. 빠졌으면 422 sale-review-gate-zone-missing이고 missingSeats(빠진 좌석 수)·missingSections(빠진 구역 수)·sections(GateZoneGap 50개 [가정]까지)를 싣는다(ADR-0554). 이미 승인 대기인 공연에 온 다른 요청은 반영하지 않고 409 sale-review-already-submitted다. 답을 받지 못했으면 같은 키로 다시 보낸다. 아직 승인 대기면 같은 202다. 같은 요청인지는 계좌번호를 뺀 본문으로 본다(ADR-0616). 공연 상태를 바꾸기 전에 payment에 지급대행 등록(예금주 조회·이름 비교·포트원 파트너·토스 두 상점 셀러)을 부른다. 포트원 플랫폼이 꺼져 있으면 정산 계좌는 모양만 본다. 계좌번호 원문은 core에 저장하지 않는다(ADR-0370 결정 1·3). 정산 계좌를 이미 등록했고 켜진 결제사의 등록이 모두 끝났으면 payoutAccount를 보내지 않는다. 등록한 계좌는 이 요청으로 바꾸지 않는다(ADR-0673). 판매자 정보는 비어 있던 칸만 바로 채운다. 저장된 값과 다른 항목은 판매자 정보 변경 요청으로 만들어 관제가 검토하고, 그동안 지급대행 등록과 공개 화면은 저장된 값을 쓴다(ADR-0665). 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
+ * FR-052, POL-037, ADR-0045. 판매 승인은 공연 단위이고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). 승인 뒤 회차를 더하거나 가격·회차·좌석 등급·좌석맵·판매 정책을 바꾸면 다시 승인 대기(마지막 승인 내용으로 공개·판매는 계속, 변경분은 승인 때 반영, docs/planning/03 §2.14, ADR-0062). 포스터 1장과 상세 이미지 1장 이상이 있어야 하고, 아직 공개되지 않은 오픈 시각이 지나지 않아야 한다. 기획사·제작사와 판매할 좌석이 있는 좌석맵도 있어야 한다(ADR-0696). 모두 지급대행 등록을 부르기 전과 공연을 잠근 뒤에 보고, 함께 걸리면 이미지, 기획사·제작사, 좌석맵, 오픈 시각, 입장 게이트 차례로 알린다. 좌석맵의 판매 대상 좌석마다 입장 게이트 구역(좌석 값, 없으면 구역 값)이 있어야 한다. 빠졌으면 422 sale-review-gate-zone-missing이고 missingSeats(빠진 좌석 수)·missingSections(빠진 구역 수)·sections(GateZoneGap 50개 [가정]까지)를 싣는다(ADR-0554). 이미 승인 대기인 공연에 온 다른 요청은 반영하지 않고 409 sale-review-already-submitted다. 답을 받지 못했으면 같은 키로 다시 보낸다. 아직 승인 대기면 같은 202다. 같은 요청인지는 계좌번호를 뺀 본문으로 본다(ADR-0616). 공연 상태를 바꾸기 전에 payment에 지급대행 등록(예금주 조회·이름 비교·포트원 파트너·토스 두 상점 셀러)을 부른다. 포트원 플랫폼이 꺼져 있으면 정산 계좌는 모양만 본다. 계좌번호 원문은 core에 저장하지 않는다(ADR-0370 결정 1·3). 정산 계좌를 이미 등록했고 켜진 결제사의 등록이 모두 끝났으면 payoutAccount를 보내지 않는다. 등록한 계좌는 이 요청으로 바꾸지 않는다(ADR-0673). 판매자 정보는 비어 있던 칸만 바로 채운다. 저장된 값과 다른 항목은 판매자 정보 변경 요청으로 만들어 관제가 검토하고, 그동안 지급대행 등록과 공개 화면은 저장된 값을 쓴다(ADR-0665). 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
  * @summary 판매 승인 요청(판매자 신원정보 포함). 승인 전에는 공개되지 않음
  */
 export const createPartnerProductionSaleReview = async (productionId: string,
@@ -5940,7 +5940,7 @@ export const getGetPartnerProductionUrl = (productionId: string,) => {
 }
 
 /**
- * FR-022, FR-052, FR-055, SCR-063·021, docs/design/d5 §1.6 16번. 소속 파트너의 공연만 준다(다른 파트너 공연과 없는 공연은 같은 404, ADR-0198 결정 3, authz-matrix §3.5). 승인 이력이 있으면 등록 칸은 지금 고치는 내용(마지막 승인 내용에 변경분 production.pending_revision을 얹은 값)이고, 바뀐 항목 이름을 pendingRevisionFields로 알린다. 승인 뒤 더한 회차는 pending true로 함께 싣는다(ADR-0198 결정 3). 판매자 고지 미리보기는 GET /v1/partner/seller-profile을 쓴다. 공연 설명 글과 공연예술통합전산망 항목은 HOT-180이 등록 본문에 더할 때 여기에도 함께 더한다(ADR-0198 결정 1). ETag는 공연의 판이다(guidelines §12). [가정] production·event 표에 판 칸 version을 구현 때 더한다. Cache-Control: no-store
+ * FR-022, FR-052, FR-055, SCR-063·021, docs/design/d5 §1.6 16번. 소속 파트너의 공연만 준다(다른 파트너 공연과 없는 공연은 같은 404, ADR-0198 결정 3, authz-matrix §3.5). 회차는 공개된 값이고, 승인을 기다리는 고침은 회차마다 pendingChange에 바뀐 칸만 싣는다(ADR-0696). 바뀐 항목 이름은 pendingRevisionFields로 알린다. 승인 뒤 더한 회차는 pending true로 함께 싣는다(ADR-0198 결정 3). 판매자 고지 미리보기는 GET /v1/partner/seller-profile을 쓴다. ETag는 공연의 판이다(guidelines §12). [가정] production·event 표에 판 칸 version을 구현 때 더한다. Cache-Control: no-store
  * @summary 공연 개요와 등록 정보(SCR-063 회차 허브, SCR-021 다시 열기)
  */
 export const getPartnerProduction = async (productionId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getPartnerProductionResponseSuccess> => {
@@ -6001,7 +6001,7 @@ export const getUpdatePartnerProductionUrl = (productionId: string,) => {
 }
 
 /**
- * FR-022, POL-030, SCR-021, docs/design/d5 §1.6 16번. 보낸 칸만 바꾼다. 소속 파트너의 공연만 고친다(다른 파트너 공연은 404). 회차·재입장·이미지·좌석맵·판매 정책은 각자 경로로 저장한다(ADR-0198 결정 1). 공연명·장르·관람 연령·러닝타임·아티스트·다른 이름은 재승인 대상이 아니다(재승인 대상은 가격·회차·좌석 등급·좌석맵·판매 정책, FR-052, docs/planning/03 §2.14 T7). 판매 중지 중에는 409다(SCR-021 '편집 잠김'). [가정] 첫 저장은 POST /v1/partner/productions로 하고(공연명·장르·아티스트와 회차 1개 이상이 필요하다, ADR-0198 결정 1), 그 전의 입력은 서버에 두지 않고 화면이 브라우저에 둔다. [가정] 승인 이력이 있는 공연의 공연장은 바꿀 수 없다(같은 공연장·배치본, ADR-0093). 승인된 공연의 칸을 바꾸면 공연 상세 캐시와 검색 읽기 모델을 함께 고친다. 본문 판정 순서는 PartnerProductionCreate와 같다. 동시 수정은 If-Match다(guidelines §12)
+ * FR-022, POL-030, SCR-021, docs/design/d5 §1.6 16번. 보낸 칸만 바꾼다. 소속 파트너의 공연만 고친다(다른 파트너 공연은 404). 회차·재입장·이미지·좌석맵·판매 정책은 각자 경로로 저장한다(ADR-0198 결정 1). 공연명·장르·관람 연령·러닝타임·아티스트·다른 이름·공연 설명·기획사·안내 사항은 재승인 대상이 아니라 바로 공개된다(재승인 대상은 가격·회차·좌석 등급·좌석맵·판매 정책, FR-052, docs/planning/03 §2.14 T7). 판매 중지 중에는 409다(SCR-021 '편집 잠김'). [가정] 첫 저장은 POST /v1/partner/productions로 하고(공연명·장르·아티스트와 회차 1개 이상이 필요하다, ADR-0198 결정 1), 그 전의 입력은 서버에 두지 않고 화면이 브라우저에 둔다. [가정] 승인 이력이 있는 공연의 공연장은 바꿀 수 없다(같은 공연장·배치본, ADR-0093). 승인된 공연의 칸을 바꾸면 공연 상세 캐시와 검색 읽기 모델을 함께 고친다. 본문 판정 순서는 PartnerProductionCreate와 같다. 동시 수정은 If-Match다(guidelines §12)
  * @summary 공연 등록 정보 임시저장·수정(SCR-021 1단계 칸)
  */
 export const updatePartnerProduction = async (productionId: string,
@@ -6027,6 +6027,62 @@ return orvalFetch<updatePartnerProductionResponseSuccess>(getUpdatePartnerProduc
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(partnerProductionUpdate)
+  }
+);}
+
+
+export type deletePartnerProductionResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deletePartnerProductionResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type deletePartnerProductionResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type deletePartnerProductionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type deletePartnerProductionResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type deletePartnerProductionResponseSuccess = (deletePartnerProductionResponse204) & {
+  headers: Headers;
+};
+export type deletePartnerProductionResponseError = (deletePartnerProductionResponse401 | deletePartnerProductionResponse403 | deletePartnerProductionResponse404 | deletePartnerProductionResponse409) & {
+  headers: Headers;
+};
+
+export const getDeletePartnerProductionUrl = (productionId: string,) => {
+
+
+
+
+  return `/v1/partner/productions/${encodeURIComponent(String(productionId))}`
+}
+
+/**
+ * FR-022, docs/planning/03 §2.14 T13, ADR-0696. 잘못 등록한 공연을 회차·좌석맵·이미지·판매 정책과 함께 지운다. 되돌릴 수 없다. 심사 중이어도 지울 수 있고 그러면 관제 목록에서도 사라진다. 판매 자격 명단이나 회차에 이어진 상품이 있으면 먼저 정리해야 한다. 파트너 관리자만 한다
+ * @summary 공연 지우기(판매 승인을 받은 적이 없는 공연만)
+ */
+export const deletePartnerProduction = async (productionId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deletePartnerProductionResponseSuccess> => {
+
+  return orvalFetch<deletePartnerProductionResponseSuccess>(getDeletePartnerProductionUrl(productionId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
   }
 );}
 
@@ -6113,6 +6169,62 @@ return orvalFetch<updatePartnerEventResponseSuccess>(getUpdatePartnerEventUrl(ev
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(partnerEventUpdate)
+  }
+);}
+
+
+export type deletePartnerEventResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deletePartnerEventResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type deletePartnerEventResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type deletePartnerEventResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type deletePartnerEventResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type deletePartnerEventResponseSuccess = (deletePartnerEventResponse204) & {
+  headers: Headers;
+};
+export type deletePartnerEventResponseError = (deletePartnerEventResponse401 | deletePartnerEventResponse403 | deletePartnerEventResponse404 | deletePartnerEventResponse409) & {
+  headers: Headers;
+};
+
+export const getDeletePartnerEventUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}`
+}
+
+/**
+ * FR-022, docs/planning/03 §2.14, ADR-0696. 승인 이력이 없는 공연의 회차와, 승인 뒤 더해 아직 승인을 기다리는 회차만 지운다. 공개된 회차는 지우지 않고 회차 취소를 요청한다. 공연에는 회차가 하나는 남아야 한다. 승인 이력이 있는 공연에서는 파트너 관리자만 한다
+ * @summary 회차 지우기(승인된 적이 없는 회차만)
+ */
+export const deletePartnerEvent = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deletePartnerEventResponseSuccess> => {
+
+  return orvalFetch<deletePartnerEventResponseSuccess>(getDeletePartnerEventUrl(eventId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
   }
 );}
 

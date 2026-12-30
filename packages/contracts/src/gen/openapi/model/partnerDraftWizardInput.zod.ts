@@ -141,7 +141,8 @@ export const PartnerDraftWizardInput = zod.object({
 }).strict()).max(partnerDraftWizardInputRoundsMax),
   "queueOrder": zod.enum(['HYBRID', 'PREQUEUE_SHUFFLE', 'FIFO']),
   "seatAssignment": zod.enum(['PICK', 'AUTO']),
-  "perPersonLimit": zod.number()
+  "perPersonLimit": zod.number(),
+  "virtualAccountAllowed": zod.boolean().optional().describe('가상계좌를 받을지. 이 칸이 생기기 전의 임시저장에는 없다(없으면 받음)')
 }).strict().describe('공연 등록 화면의 입력 그대로. 시각은 한국 시각의 입력 칸 값(YYYY-MM-DDTHH:mm)이거나 빈 글이다')
 
 export type PartnerDraftWizardInput = zod.input<typeof PartnerDraftWizardInput>;

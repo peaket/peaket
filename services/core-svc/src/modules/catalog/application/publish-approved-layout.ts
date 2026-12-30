@@ -4,7 +4,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, deadlineExceeded, PLATFORM_LOGGER, type PlatformLogger, requestContext } from '@peaket/platform';
 import type { ApprovalLayout, SaleState, SaleTx } from '../domain/sale-ports.js';
-import { SaleReviewProblem } from '../domain/sale-review.js';
+import { assertSellableLayout } from '../domain/sale-review.js';
 import { fanFile, fanFileBytes, fanFileKey, focusToSave, geometryChanges, geometryLocked, type LayoutDoc, publishBudget, PUBLISH_RETRY_AFTER_S, ROUNDS_CHANGED_RETRY_AFTER_S, sameTiers } from '../domain/seatmap-layout.js';
 import { FanFilePublisher, PublishFailed } from './fan-file-publisher.js';
 import { featureOff, saleReviewProblem, saleSettingLocked, seatmapGeometryLocked, seatmapPublishUnavailable } from './problems.js';
@@ -20,12 +20,6 @@ export interface PreparedLayout {
 }
 
 const roundIds = (st: SaleState): string[] => [...st.events.map((e) => e.eventId), ...st.addedEvents.map((e) => e.eventId)];
-
-/** 게시할 수 있는 좌석맵이 없으면 422. 이대로 승인하면 구매 서버가 좌석을 팔지 못한다 */
-function assertSellable(layout: ApprovalLayout | undefined): asserts layout is ApprovalLayout {
-  const ok = layout?.pending ? layout.pending.staged : layout !== undefined && layout.publishedVersion !== null;
-  if (!ok) throw saleReviewProblem(new SaleReviewProblem('sale-review-seatmap-missing', 422, '판매할 좌석이 있는 좌석맵이 필요합니다'));
-}
 
 @Injectable()
 export class PublishApprovedLayout {
@@ -56,7 +50,11 @@ export class PublishApprovedLayout {
   /** 승인 트랜잭션 안(공연 행 잠금)에서 부른다. 게시한 판인지, 미리 쓴 판과 회차가 그대로인지, 오픈이 가까운지 보고 대기 판을 행으로 옮긴다 */
   async apply(tx: SaleTx, st: SaleState, prepared: PreparedLayout | undefined): Promise<void> {
     const layout = await tx.approvalLayout();
-    assertSellable(layout);
+    try {
+      assertSellableLayout(layout);
+    } catch (err) {
+      throw saleReviewProblem(err);
+    }
     const { pending } = layout;
     const covered = new Set(prepared?.rounds);
     if (pending?.version !== prepared?.version || (pending && roundIds(st).some((id) => !covered.has(id)))) {

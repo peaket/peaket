@@ -3,15 +3,17 @@
 import Link from 'next/link';
 import { useId, useState, type ReactNode } from 'react';
 import { WebShellModal, webModalButtonClass } from '@peaket/ds/WebShell';
-import { CANCEL_FEES, FRAUD_INVESTIGATION_NOTICE, LEGAL_RESALE_NOTICE, SORT_NOTICE, brokerNotice, sortNoticeText } from '../model/content';
+import { CancelFeeTable } from '@/widgets/cancel-fee-table';
+import { FRAUD_INVESTIGATION_NOTICE, LEGAL_RESALE_NOTICE, SORT_NOTICE, brokerNotice, sortNoticeText } from '../model/content';
 import type { DetailModalViewsProps } from './DetailModals';
 import { useSelectedRound } from './round-context';
 
-export function DetailModalViews({ open, setOpen, sellerName, seller, sortText: givenSort, perPerson: givenPerPerson, loginHref: givenLogin }: DetailModalViewsProps) {
-  // 회차를 그 자리에서 바꾸면(ADR-0500) 안내 모달의 정렬 방식·매수·로그인 주소도 고른 회차 값을 쓴다
+export function DetailModalViews({ open, setOpen, sellerName, seller, sortText: givenSort, perPerson: givenPerPerson, refundFees: givenFees, loginHref: givenLogin }: DetailModalViewsProps) {
+  // 회차를 그 자리에서 바꾸면(ADR-0500) 안내 모달의 정렬 방식·매수·공제표·로그인 주소도 고른 회차 값을 쓴다
   const round = useSelectedRound();
   const sortText = round ? sortNoticeText(SORT_NOTICE[round.detail.sortMode]) : givenSort;
   const perPerson = round?.detail.perPersonLimit ?? givenPerPerson;
+  const refundFees = round?.detail.refundFees ?? givenFees;
   const loginHref = round?.loginHref ?? givenLogin;
   const close = () => setOpen(null);
   const ids = useId();
@@ -119,27 +121,7 @@ export function DetailModalViews({ open, setOpen, sellerName, seller, sortText: 
           <h3 className="t-md fw-b" id={`${ids}-rf1`}>
             취소 기준
           </h3>
-          <div className="table-wrap">
-            <table className="table dense">
-              <caption className="sr-only">취소 시점별 공제율</caption>
-              <thead>
-                <tr>
-                  <th scope="col">취소 시점</th>
-                  <th className="r" scope="col">
-                    공제
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {CANCEL_FEES.map(([when, fee]) => (
-                  <tr key={when}>
-                    <td>{when}</td>
-                    <td className="r">{fee}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <CancelFeeTable refundFees={refundFees} />
           <p className="t-xs muted">예매 후 24시간 안 취소는 관람일 3일 전까지만 해당하고, 주말·공휴일은 24시간 계산에서 뺍니다. 근거: 소비자분쟁해결기준</p>
         </section>
         <InfoBlock id={`${ids}-rf2`} title="취소 방법과 기한">

@@ -3,7 +3,9 @@
 // docs/design/d5 §6.2·§6.3, docs/api/guidelines.md §3. 순수 함수만 둔다(프레임워크·DB를 모른다).
 import type { SellerRow } from './event-detail.js';
 import type { CatalogEvent, EventSaleState, Production, SaleReview, SuspensionReasonCode } from './production.js';
+import type { DescriptionDoc, KopisFields } from './description.js';
 import type { ProductionImageRow } from './production-image.js';
+import { type EventEditable, sameEventValue } from './sale-ports.js';
 
 /** 진행 단계(openapi PartnerProductionDetail.progressStage, d5 §6.3) */
 export const PROGRESS_STAGES = ['REGISTRATION', 'SALE_REVIEW', 'OPEN', 'SALE', 'ENTRY', 'ENTRY_RECORD_CLOSED', 'SETTLEMENT'] as const;
@@ -48,15 +50,24 @@ export interface PartnerEventSource {
   openBatch: boolean;
   seatAssignment: 'PICK' | 'AUTO';
   perPersonLimit: number;
+  virtualAccountAllowed: boolean;
+  /** 승인을 기다리는 고침 가운데 공개된 값과 다른 칸만. 없으면 null */
+  pendingChange: Partial<EventEditable> | null;
   status: CatalogEvent['status'];
   saleStatus: EventSaleState | null;
   soldPercent: number | null;
   entryClosedAt: Date | null;
 }
 
+/** 변경분에서 공개된 값과 다른 칸만 남긴다. 고쳤다가 되돌린 칸은 기다리는 고침이 아니다 */
+export function pendingChangeOf(published: EventEditable, change: Partial<EventEditable> | undefined): Partial<EventEditable> | null {
+  const differing = Object.entries(change ?? {}).filter(([field, value]) => !sameEventValue(value, published[field as keyof EventEditable]));
+  return differing.length > 0 ? (Object.fromEntries(differing) as Partial<EventEditable>) : null;
+}
+
 /** 공연 개요의 저장소 값. 이미지·판매자 원문은 유스케이스가 계약 칸으로 줄인다. */
 export interface PartnerProductionSource {
-  production: Production & { ageRating?: string | null; runningMinutes?: number | null };
+  production: Production & { ageRating?: string | null; runningMinutes?: number | null; descriptionDoc: DescriptionDoc | null; kopisFields: KopisFields | null };
   events: PartnerEventSource[];
   images: ProductionImageRow[];
   place: { id: string; name: string } | null;

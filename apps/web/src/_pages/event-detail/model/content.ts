@@ -34,13 +34,3 @@ export { SORT_NOTICE, sortNoticeText, type SortNotice } from '../../../shared/co
 
 /** 자동 배정 공연 덧붙임(d5 §5.2 ②) */
 export const AUTO_SEAT_NOTE = '좌석은 등급 안에서 자동으로 배정됩니다';
-
-/** ⑯ 취소·환불 안내사항: POL-032 공제표 */
-export const CANCEL_FEES: readonly [string, string][] = [
-  ['예매 후 24시간 안', '없음'],
-  ['관람일 10일 전까지', '없음'],
-  ['관람일 9~7일 전', '10%'],
-  ['관람일 6~3일 전', '20%'],
-  ['관람일 2~1일 전', '30%'],
-  ['공연 당일 시작 전까지', '90%'],
-];

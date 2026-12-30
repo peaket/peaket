@@ -36,6 +36,7 @@ function eventRow(over: Partial<SaleEventRow> = {}): SaleEventRow {
     openBatch: true,
     seatAssignment: 'PICK',
     perPersonLimit: 4,
+    virtualAccountAllowed: true,
     ...over,
   };
 }

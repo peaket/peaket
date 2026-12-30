@@ -9,17 +9,21 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { PartnerEventPendingChangeSeatAssignment } from './partnerEventPendingChangeSeatAssignment';
 
 /**
- * 보여 주는 공제율. 금액 계산에는 쓰지 않는다(서버가 기준점 정수로 계산, 추천 적용 2026-10-28, 기술 검토 낮음-095)
+ * 승인을 기다리는 회차 고침(공개된 값과 다른 칸만)
  */
-export type CancellationQuoteDeductionRate = typeof CancellationQuoteDeductionRate[keyof typeof CancellationQuoteDeductionRate];
-
-
-export const CancellationQuoteDeductionRate = {
-  NUMBER_0: 0,
-  '01': 0.1,
-  '02': 0.2,
-  '03': 0.3,
-  '09': 0.9,
-} as const;
+export interface PartnerEventPendingChange {
+  openAt?: string;
+  lobbyMinutes?: number;
+  /** @nullable */
+  entryOpensAt?: string | null;
+  startsAt?: string;
+  endsAt?: string;
+  lobbyShuffle?: boolean;
+  openBatch?: boolean;
+  seatAssignment?: PartnerEventPendingChangeSeatAssignment;
+  perPersonLimit?: number;
+  virtualAccountAllowed?: boolean;
+}

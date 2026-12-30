@@ -1,7 +1,7 @@
 'use client';
 // SCR-026 고른 회차의 실시간 집계(d5 §6.9): 회차 고르기, 갱신 표시, 숫자 타일, 분당 판매와 구역별 잔여석.
 // 첫 로딩·성공·오류(5xx·네트워크)·수동 새로고침을 두고, 조회가 실패해도 마지막 값은 지우지 않는다.
-// 오픈 전·판매 중·종료는 회차의 saleStatus로 가른다. 응답에 없는 매출·구역 판매 대상 좌석 수는 만들지 않는다.
+// 오픈 전·판매 중·종료는 회차의 saleStatus로 가른다. 응답에 없는 매출은 만들지 않는다.
 // 판매를 시작하지 않은 회차는 집계를 묻지 않고 언제부터 볼 수 있는지만 알린다.
 import { saleNotStartedText, type SaleNotStarted } from '@/shared/lib/sale-start';
 import { BoxOfficeShare } from '@/widgets/box-office-share';
@@ -96,7 +96,7 @@ function RoundTally({ productionId, rounds, selected, keep }: RoundTallyProps) {
           </div>
 
           <p className="t-xs muted">
-            개인정보와 봇 탐지 정보는 보이지 않습니다. 구역별 판매 대상 좌석 수와 열 묶음은 응답에 없어 남은 좌석만 보입니다. 다른 파트너사와 비교하지 않으며, 확정 숫자는 회차가 끝난 뒤 판매
+            개인정보와 봇 탐지 정보는 보이지 않습니다. 다른 파트너사와 비교하지 않으며, 확정 숫자는 회차가 끝난 뒤 판매
             요약에서 봅니다.
           </p>
         </>

@@ -18,8 +18,6 @@ export interface PartnerSummaryLike {
   suspensionReasonCode?: SuspensionCode;
   firstOpenAt?: string | null;
   saleStatus?: ApiSaleStatus;
-  pgPrimary?: 'TOSS' | 'PORTONE' | null;
-  payoutHoldReason?: string | null;
 }
 
 export interface PartnerPageLike {
@@ -38,7 +36,6 @@ export interface HomeRow {
   saleStatusText: string;
   saleStatusBadge: string;
   nextActions: { href: string; label: string }[];
-  xl: { provider: string; settlement: string; staff: string };
 }
 
 export interface TodoCard {
@@ -117,14 +114,15 @@ const SALE_STATUS_BADGE: Record<Exclude<ApiSaleStatus, null>, string> = {
   ENDED: 'badge',
 };
 
-/** 다음 할 일. 반려는 고쳐서 다시 요청, 판매 중지는 지원 문의, 승인 전은 행동 없음, 승인 뒤는 판매 현황·현장. */
-export function nextActionsOf(item: Pick<PartnerSummaryLike, 'productionId' | 'saleReview' | 'hasApprovalHistory' | 'saleStatus'>): { href: string; label: string }[] {
-  if (item.saleReview === 'DRAFT' || item.saleReview === 'SUBMITTED') return [];
-  if (item.saleReview === 'SUSPENDED') return [{ href: PARTNER_SUPPORT_HREF, label: '파트너 지원 문의' }];
-  if (item.saleReview === 'REJECTED') return [{ href: routes.eventTab(item.productionId, 'edit'), label: '고쳐서 다시 요청' }];
-  const links = [{ href: routes.eventTab(item.productionId, 'live'), label: '판매 현황' }];
-  if (item.saleStatus !== 'SOLD_OUT') links.push({ href: routes.eventTab(item.productionId, 'staff'), label: '현장' });
-  return links;
+/** 다음 할 일. 반려는 고쳐서 다시 요청, 판매 중지는 지원 문의가 먼저다. 승인 이력이 있으면 판매와 입장이 이어지므로 어느 상태에서도 판매 현황·현장을 둔다. */
+export function nextActionsOf(item: Pick<PartnerSummaryLike, 'productionId' | 'saleReview' | 'hasApprovalHistory'>): { href: string; label: string }[] {
+  const actions: { href: string; label: string }[] = [];
+  if (item.saleReview === 'SUSPENDED') actions.push({ href: PARTNER_SUPPORT_HREF, label: '파트너 지원 문의' });
+  if (item.saleReview === 'REJECTED') actions.push({ href: routes.eventTab(item.productionId, 'edit'), label: '고쳐서 다시 요청' });
+  if (!item.hasApprovalHistory) return actions;
+  actions.push({ href: routes.eventTab(item.productionId, 'live'), label: '판매 현황' });
+  actions.push({ href: routes.eventTab(item.productionId, 'staff'), label: '현장' });
+  return actions;
 }
 
 export interface HomeFilterInput {
@@ -270,11 +268,6 @@ export function homeRowsOf(page: PartnerPageLike): HomeRow[] {
       saleStatusText: saleStatus === null ? '—' : SALE_STATUS_TEXT[saleStatus],
       saleStatusBadge: saleStatus === null ? '' : SALE_STATUS_BADGE[saleStatus],
       nextActions: nextActionsOf(item),
-      xl: {
-        provider: item.pgPrimary === 'TOSS' ? '토스페이먼츠' : item.pgPrimary === 'PORTONE' ? '포트원' : '—',
-        settlement: item.payoutHoldReason ? `지급 보류 · ${item.payoutHoldReason}` : '—',
-        staff: '—',
-      },
     };
   });
 }

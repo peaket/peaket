@@ -1,6 +1,7 @@
 // 탈퇴 참여자의 결제한 미사용 티켓의 값·상수(docs/features/payment.md §4.1 '미사용 티켓 견적'·'미사용 티켓 취소',
 // docs/features/identity.md §8 '미사용 티켓 확인과 취소', docs/planning/03 §1.5 ①, ADR-0284 결정 7, I-T26, BAT-013).
 // 표마다 만드는 취소 ID는 표 ID에서 나온 고정 UUID(버전 8)라 다시 불러도 같은 결제사 멱등키(cancel-{취소 ID})다.
+import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import { fixedCancellationId } from './cancellation-id.js';
 
 // 한 호출에서 부르는 취소 상한·여유·데드라인 상한은 포트 계약 옆(booking/domain/ports.ts)에 있다.
@@ -16,6 +17,8 @@ export interface WithdrawalTicket {
   readonly ticketPrice: number;
   /** 주문을 만든 시각(예매 완료 시점, 24시간 특례의 시작) */
   readonly bookedAtMs: number;
+  /** 주문에 적어 둔 판매자의 공제율 구간. 없으면 기본 공제표다(ADR-0695) */
+  readonly refundFees?: readonly RefundFeeBand[] | undefined;
 }
 
 /**

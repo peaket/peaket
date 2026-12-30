@@ -56,20 +56,33 @@ describe('F-06-8 예매 확정 이메일', () => {
   test('N-T28 [ASVS v5.0.0-1.2.1] [ASVS v5.0.0-1.3.7] ko/en/ja/zh 이메일 HTML·text에 판매자 7항목·법정 고지가 있고 외부 이미지·추적 픽셀·JavaScript가 없다', async () => {
     for (const locale of ['ko', 'en', 'ja', 'zh'] as const) {
       const t = setupBooking({ locale, subscriptions: 0 });
-      bookingJob(t, { channel: 'EMAIL', templateVersion: 'v2' });
+      bookingJob(t, { channel: 'EMAIL', templateVersion: 'v3' });
       const run = await t.worker.processDue(new Date(NOW));
       expect(run.sent).toBe(1);
       const m = t.mail.sent[0] as MailWithHtml;
       expect(m.html).toMatch(new RegExp(`<html[^>]*lang="${locale}"`, 'i'));
       assertEmail(m, t.orderId);
       const delivery = t.store.deliveries[0] as DeliveryWithVersion;
-      expect(delivery).toMatchObject({ status: 'SENT', channel: 'EMAIL', templateVersion: 'v2' });
+      expect(delivery).toMatchObject({ status: 'SENT', channel: 'EMAIL', templateVersion: 'v3' });
     }
+  });
+
+  test('N-T28 [P-T100 ⑤] 판매자가 공제율을 낮춘 공연의 이메일은 주문에 적힌 공제율로 알리고, 적힌 것이 없으면 기본 공제표다', async () => {
+    const bodyWith = async (refundFees?: { daysLeft: { gte: number; lte: number }; rate: number }[]) => {
+      const t = setupBooking({ subscriptions: 0, ...(refundFees ? { notice: { refundFees } } : {}) });
+      bookingJob(t, { channel: 'EMAIL', templateVersion: 'v3' });
+      await t.worker.processDue(new Date(NOW));
+      return (t.mail.sent[0] as MailWithHtml).body;
+    };
+    expect(await bodyWith()).toContain('10일 전까지는 전액 환급하고, 9~7일 전은 10%, 6~3일 전은 20%, 2~1일 전은 30%, 관람 당일 공연 시작 전까지는 90%를 공제합니다.');
+    expect(await bodyWith([{ daysLeft: { gte: 0, lte: 0 }, rate: 50 }, { daysLeft: { gte: 1, lte: 6 }, rate: 15 }])).toContain(
+      '10일 전까지는 전액 환급하고, 9~7일 전은 10%, 6~1일 전은 15%, 관람 당일 공연 시작 전까지는 50%를 공제합니다.',
+    );
   });
 
   test('N-T28 번역 누락은 ko로 가고 template_missing을 올리며, 판매자 정보가 없으면 이메일만 재시도한다', async () => {
     const fallback = setupBooking({ locale: 'fr', subscriptions: 0 });
-    bookingJob(fallback, { channel: 'EMAIL', templateVersion: 'v2' });
+    bookingJob(fallback, { channel: 'EMAIL', templateVersion: 'v3' });
     expect((await fallback.worker.processDue(new Date(NOW))).sent).toBe(1);
     const m = fallback.mail.sent[0] as MailWithHtml;
     expect(m.html).toMatch(/<html[^>]*lang="ko"/i);
@@ -77,11 +90,11 @@ describe('F-06-8 예매 확정 이메일', () => {
     expect(fallback.counts.templateMissing).toEqual(['fr']);
 
     const noSeller = setupBooking({ subscriptions: 1, catalog: null });
-    const email = bookingJob(noSeller, { channel: 'EMAIL', templateVersion: 'v2' });
+    const email = bookingJob(noSeller, { channel: 'EMAIL', templateVersion: 'v3' });
     const push = bookingJob(noSeller, {
       channel: 'WEB_PUSH',
       subscriptionKey: [...noSeller.store.push.values()][0]!.endpointHash,
-      templateVersion: 'v2',
+      templateVersion: 'v3',
     });
     const run = await noSeller.worker.processDue(new Date(NOW));
     expect(run).toMatchObject({ attempted: 2, sent: 1, retrying: 1 });
@@ -107,7 +120,7 @@ describe('F-06-8 예매 확정 이메일', () => {
       orderId: t.orderId,
     };
     expect(Buffer.byteLength(JSON.stringify(vars), 'utf8')).toBeLessThanOrEqual(1_024);
-    bookingJob(t, { channel: 'EMAIL', vars, templateVersion: 'v2' });
+    bookingJob(t, { channel: 'EMAIL', vars, templateVersion: 'v3' });
     expect((await t.worker.processDue(new Date(NOW))).sent).toBe(1);
     const m = t.mail.sent[0] as MailWithHtml;
     expect(Buffer.byteLength(m.html ?? '', 'utf8')).toBeGreaterThan(2_048);
@@ -138,7 +151,7 @@ describe('F-06-8 예매 확정 이메일', () => {
       venueName: evil,
       seller: { ...SELLER, legalName: evil, representative: evil, address: evil },
     });
-    bookingJob(evilT, { channel: 'EMAIL', vars: evilVars, templateVersion: 'v2' });
+    bookingJob(evilT, { channel: 'EMAIL', vars: evilVars, templateVersion: 'v3' });
     expect((await evilT.worker.processDue(new Date(NOW))).sent).toBe(1);
     const evilMail = evilT.mail.sent[0] as MailWithHtml;
     expect(evilMail.html).not.toMatch(/<script\b/i);

@@ -9,8 +9,8 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
-import type { CancellationQuoteDeductionRate } from './cancellationQuoteDeductionRate';
 import type { CancellationQuotePostponement } from './cancellationQuotePostponement';
+import type { SalePolicyRefundBand } from './salePolicyRefundBand';
 
 /**
  * 예매 취소 환급 예상(POL-032). 소비자분쟁해결기준 공연업 공제율
@@ -21,8 +21,17 @@ export interface CancellationQuote {
   daysBefore?: number;
   /** 예매 후 24시간 이내(비영업일 제외)이고 공연 3일 전까지 */
   within24h?: boolean;
-  /** 보여 주는 공제율. 금액 계산에는 쓰지 않는다(서버가 기준점 정수로 계산, 추천 적용 2026-10-28, 기술 검토 낮음-095) */
-  deductionRate?: CancellationQuoteDeductionRate;
+  /**
+     * 보여 주는 공제율(0~0.9, 0.01 단위). 판매자가 기본보다 낮게 정한 공연이면 그 값이다(ADR-0695). 금액 계산에는 쓰지 않는다(서버가 기준점 정수로 계산, 추천 적용 2026-10-28, 기술 검토 낮음-095)
+     * @minimum 0
+     * @maximum 0.9
+     */
+  deductionRate?: number;
+  /**
+     * 이 표를 살 때 적용되던 판매자의 취소 공제율 구간. 화면의 공제표가 쓴다. 빈 목록이면 POL-032 기본 공제표다. 산 뒤에 판매자가 공제율을 바꿔도 달라지지 않는다(ADR-0695)
+     * @maxItems 20
+     */
+  refundFees?: SalePolicyRefundBand[];
   /** 적용 근거 문구 */
   basis?: string;
   ticketPrice?: number;

@@ -72,8 +72,8 @@ export function useEditForm({ productionId, start, placeLocked, onReread }: Edit
   const inFlight = useRef(false);
   /** 저장의 답을 잃은 적이 있는가. 새 판을 받을 때까지 기억한다 */
   const wasLost = useRef(false);
-  /** 다시 불러온 횟수. 칸 안에서 적다 만 글(찾던 이름 등)까지 비우게 폼의 key로 쓴다 */
-  const [rereads, setRereads] = useState(0);
+  /** 값을 새로 채운 횟수. 칸 안에서 적다 만 글(찾던 이름, 공연 설명 편집기)까지 비우게 폼의 key로 쓴다 */
+  const [refills, setRefills] = useState(0);
 
   // 저장하는 동안에는 칸이 잠겨 초점을 받지 못하므로, 거절된 칸으로는 풀린 뒤에 옮긴다
   const rejected = useRef<readonly EditFieldError[]>([]);
@@ -102,6 +102,7 @@ export function useEditForm({ productionId, start, placeLocked, onReread }: Edit
 
   function reset() {
     setForm(opened.baseline);
+    setRefills((n) => n + 1);
     setErrors([]);
     setNotice(null);
     setSaved(false);
@@ -115,8 +116,8 @@ export function useEditForm({ productionId, start, placeLocked, onReread }: Edit
 
   async function save() {
     if (inFlight.current || busy) return;
-    const found = validateEditDraft(form, { placeLocked });
     const { body, fields } = changes;
+    const found = validateEditDraft(form, { placeLocked, changed: fields });
     if (found.length > 0) {
       setErrors(found);
       setNotice(null);
@@ -157,11 +158,11 @@ export function useEditForm({ productionId, start, placeLocked, onReread }: Edit
       setErrors([]);
       setNotice(null);
       setSaved(false);
-      setRereads((n) => n + 1);
+      setRefills((n) => n + 1);
     }
     inFlight.current = false;
     setBusy(false);
   }
 
-  return { rereads, reload, form, errors, notice, busy, saved, changedCount: changes.fields.length, update, reset, save, onSearchError };
+  return { refills, reload, form, errors, notice, busy, saved, changedCount: changes.fields.length, update, reset, save, onSearchError };
 }

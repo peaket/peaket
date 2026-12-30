@@ -183,7 +183,7 @@ export class SenderDouble implements CompensationSender {
   }
 }
 
-export function boxOfficeWorld() {
+export function boxOfficeWorld(o: Partial<BoxOfficeEvent> = {}) {
   const clock = fakeClock({ now: BEFORE_ENTRY });
   const store = new MemoryWalkupSaleStore();
   const seats = new MemoryWalkupSeats(() => clock.now());
@@ -196,7 +196,7 @@ export function boxOfficeWorld() {
   const signals = new SignalsDouble();
   const compensations = new MemoryPaperCompensations();
   const sender = new SenderDouble();
-  let event: BoxOfficeEvent = { eventId: EVENT, title: '겨울 콘서트', perAccountLimit: 6, saleEndsAtMs: SALE_ENDS_AT, entryOpensAtMs: ENTRY_OPENS_AT, eventStartsAtMs: STARTS_AT };
+  let event: BoxOfficeEvent = { eventId: EVENT, title: '겨울 콘서트', perAccountLimit: 6, saleEndsAtMs: SALE_ENDS_AT, entryOpensAtMs: ENTRY_OPENS_AT, eventStartsAtMs: STARTS_AT, ...o };
   const catalog: BoxOfficeCatalog = {
     event: async (id) => (id === EVENT ? event : undefined),
     freeSeats: async () => all.filter((s) => !seats.taken.has(`${EVENT}/${s.index}`)),

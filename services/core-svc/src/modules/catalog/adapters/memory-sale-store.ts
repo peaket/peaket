@@ -69,6 +69,11 @@ export class MemorySaleStore implements SaleStore {
     return e && this.repo.productions.get(e.productionId)?.promoterId === tenantId ? e.productionId : undefined;
   }
 
+  async productionOfRound(eventId: string, tenantId: string): Promise<string | undefined> {
+    const added = [...this.repo.pending].find(([, events]) => events.some((e) => e.eventId === eventId))?.[0];
+    return (await this.eventProduction(eventId, tenantId)) ?? (this.repo.productions.get(added ?? '')?.promoterId === tenantId ? added : undefined);
+  }
+
   async eventOwner(eventId: string): Promise<{ productionId: string; tenantId: string } | undefined> {
     const e = this.repo.events.get(eventId);
     const p = e && this.repo.productions.get(e.productionId);
@@ -191,6 +196,18 @@ export class MemorySaleStore implements SaleStore {
       requestReview: async (input) => {
         writes.push(() => this.#writeReviewRequest(productionId, tenantId, input));
       },
+      hasLinkedProducts: async (eventIds) => eventIds.some((id) => this.repo.linkedProductEvents.has(id)),
+      hasListDrops: async () => this.repo.saleDrops.some((d) => d.productionId === productionId),
+      deleteProduction: async () => {
+        const imageIds = [...this.repo.images.values()].filter((i) => i.productionId === productionId).map((i) => i.id);
+        writes.push(() => this.repo.deleteProduction(productionId));
+        return imageIds;
+      },
+      deleteEvent: async (eventId) => void writes.push(() => void this.repo.events.delete(eventId)),
+      dropAddedEvent: async (eventId) =>
+        void writes.push(() => {
+          this.repo.pending.set(productionId, (this.repo.pending.get(productionId) ?? []).filter((e) => e.eventId !== eventId));
+        }),
       releaseSuspensionLeftovers: async (eventIds) => {
         writes.push(() => {
           const p = this.repo.productions.get(productionId)!;
@@ -280,6 +297,8 @@ export class MemorySaleStore implements SaleStore {
       openBatch: e.openBatch,
       seatAssignment: e.seatAssignment,
       perPersonLimit: e.perPersonLimit,
+      virtualAccountAllowed: e.virtualAccountAllowed,
+      ...(e.reentryAllowed !== undefined ? { reentryAllowed: e.reentryAllowed } : {}),
     });
     // 이미 지정된 회차는 그대로 두고, 승인 입력이 채운 회차만 저장한다(applyApproval이 가른다)
     const current = this.repo.events.get(e.eventId)!;
@@ -490,6 +509,7 @@ export class MemorySaleStore implements SaleStore {
       openBatch: d?.openBatch ?? draft?.openBatch ?? true,
       seatAssignment: d?.seatAssignment ?? draft?.seatAssignment ?? 'PICK',
       perPersonLimit: d?.perPersonLimit ?? draft?.perPersonLimit ?? 4,
+      virtualAccountAllowed: d?.virtualAccountAllowed ?? draft?.virtualAccountAllowed ?? true,
       reentryAllowed: d?.reentryAllowed ?? draft?.reentryAllowed ?? false,
       ...(this.repo.eventScales.get(eventId) !== undefined ? { scale: this.repo.eventScales.get(eventId) } : {}),
       ...(this.repo.eventCommissionRates.get(eventId) !== undefined ? { commissionRateBp: this.repo.eventCommissionRates.get(eventId) } : {}),
@@ -499,7 +519,7 @@ export class MemorySaleStore implements SaleStore {
   }
 
   /** event 행 고치기를 메모리 카탈로그의 회차·상세 칸에 반영한다 */
-  #apply(eventId: string, patch: Partial<EventEditable>): void {
+  #apply(eventId: string, patch: Partial<EventEditable> & { reentryAllowed?: boolean }): void {
     const e = this.repo.events.get(eventId)!;
     this.repo.events.set(eventId, { ...e, ...(patch.openAt ? { openAt: patch.openAt } : {}), ...(patch.startsAt ? { startsAt: patch.startsAt } : {}) });
     const { openAt: _o, startsAt: _s, ...rest } = patch;
@@ -524,6 +544,7 @@ export class MemorySaleStore implements SaleStore {
         saleSubmittedAt: p.saleSubmittedAt ?? null,
         rejectionReason: p.rejectionReason ?? null,
         runningMinutes: this.repo.publicFieldsOf(productionId).runningMinutes,
+        producer: this.repo.textFieldsOf(productionId).kopisFields?.producer,
         hasPlace: p.placeId !== null || p.requestedPlace != null,
         requestedPlace: (p.requestedPlace as { name: string; address: string } | null | undefined) ?? null,
         requestedArtists: Array.isArray(p.requestedArtists) ? (p.requestedArtists as { name: string; sortOrder: number }[]) : [],

@@ -385,11 +385,25 @@ export const GetTicketCancellationQuoteParams = zod.object({
   "ticketId": zod.string()
 })
 
+export const getTicketCancellationQuoteResponseDeductionRateMin = 0;
+export const getTicketCancellationQuoteResponseDeductionRateMax = 0.9;
+
+export const getTicketCancellationQuoteResponseRefundFeesMax = 20;
+
+
+
 export const GetTicketCancellationQuoteResponse = zod.object({
   "ticketId": zod.string().optional(),
   "daysBefore": zod.int().optional().describe('공연일까지 남은 달력일(공연장 현지 날짜)'),
   "within24h": zod.boolean().optional().describe('예매 후 24시간 이내(비영업일 제외)이고 공연 3일 전까지'),
-  "deductionRate": zod.union([zod.literal(0),zod.literal(0.1),zod.literal(0.2),zod.literal(0.3),zod.literal(0.9)]).optional().describe('보여 주는 공제율. 금액 계산에는 쓰지 않는다(서버가 기준점 정수로 계산, 추천 적용 2026-10-28, 기술 검토 낮음-095)'),
+  "deductionRate": zod.number().min(getTicketCancellationQuoteResponseDeductionRateMin).max(getTicketCancellationQuoteResponseDeductionRateMax).optional().describe('보여 주는 공제율(0~0.9, 0.01 단위). 판매자가 기본보다 낮게 정한 공연이면 그 값이다(ADR-0695). 금액 계산에는 쓰지 않는다(서버가 기준점 정수로 계산, 추천 적용 2026-10-28, 기술 검토 낮음-095)'),
+  "refundFees": zod.array(zod.object({
+  "daysLeft": zod.object({
+  "gte": zod.int(),
+  "lte": zod.int()
+}),
+  "rate": zod.int()
+}).describe('취소 공제율 구간 하나의 응답 모양(SalePolicyRefundBandInput과 같은 칸)')).max(getTicketCancellationQuoteResponseRefundFeesMax).optional().describe('이 표를 살 때 적용되던 판매자의 취소 공제율 구간. 화면의 공제표가 쓴다. 빈 목록이면 POL-032 기본 공제표다. 산 뒤에 판매자가 공제율을 바꿔도 달라지지 않는다(ADR-0695)'),
   "basis": zod.string().optional().describe('적용 근거 문구'),
   "ticketPrice": zod.int().optional(),
   "deductionAmount": zod.int().optional().describe('공제액 = 티켓 금액 × 공제율의 원 미만 버림(POL-032, 기술 검토 낮음-095)'),

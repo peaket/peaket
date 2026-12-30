@@ -26,7 +26,8 @@ export const PartnerEventUpdate = zod.object({
   "lobbyShuffle": zod.boolean().optional(),
   "openBatch": zod.boolean().optional(),
   "seatAssignment": zod.enum(['PICK', 'AUTO']).optional(),
-  "perPersonLimit": zod.int().min(1).max(partnerEventUpdatePerPersonLimitMax).optional()
+  "perPersonLimit": zod.int().min(1).max(partnerEventUpdatePerPersonLimitMax).optional(),
+  "virtualAccountAllowed": zod.boolean().optional().describe('가상계좌로 내도 되는 회차인지(POL-014). false면 이 회차의 결제창에 가상계좌를 내지 않는다. 대형 공연으로 승인된 회차는 이 값과 상관없이 받지 않는다(ADR-0696)')
 }).strict().describe('회차 고치기 본문(보낸 칸만 바꾼다). 범위와 판정 순서는 PartnerEventCreate와 같다. 재입장은 PUT …/entry-policy로 바꾼다')
 
 export type PartnerEventUpdate = zod.input<typeof PartnerEventUpdate>;

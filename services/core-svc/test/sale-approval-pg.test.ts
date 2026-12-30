@@ -91,6 +91,7 @@ describe('R-T19 판매 승인 때 결제사 지정 고정', () => {
         openBatch: true,
         seatAssignment: 'PICK',
         perPersonLimit: 4,
+        virtualAccountAllowed: true,
         reentryAllowed: false,
         addedAt: NOW,
         venueId: null,

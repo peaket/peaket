@@ -2,7 +2,8 @@
 // 순수 함수만 둔다: 처음 폼 값, 바뀐 칸만 담은 본문, 저장 전 검사, If-Match, 저장 실패의 갈래.
 import type { PartnerProductionOverview, PartnerProductionUpdateBody, ProductionGenre } from '@/shared/api/partner-live';
 import { isAnswerLost } from '../../../shared/api/problem.ts';
-import { PLACE_INCOMPLETE_TEXT } from './form.ts';
+import { fromLexical, type PeaketDoc, toLexical } from '../../../features/rich-text/doc.ts';
+import { descriptionIssue, PLACE_INCOMPLETE_TEXT } from './form.ts';
 
 /** 계약 Genre 열거(openapi Genre). 위저드의 장르 목록과 같은 값이다 */
 export const GENRE_OPTIONS = ['콘서트', '뮤지컬', '연극', '클래식', '페스티벌', '팬미팅', '기타'] as const;
@@ -16,6 +17,8 @@ export const EDIT_LIMITS = {
   artistName: 100,
   aliases: 5,
   alias: 100,
+  producer: 200,
+  notice: 1000,
   placeName: 100,
   placeAddress: 200,
 } as const;
@@ -54,9 +57,14 @@ export interface EditDraft {
   place: EditPlace | null;
   artists: EditArtist[];
   aliases: string[];
+  /** 기획사·제작사. 전산망으로 보내는 필수 칸이라 비워 저장하지 못한다 */
+  producer: string;
+  notice: string;
+  /** 공연 설명 구조 문서. 글자가 없으면 null */
+  description: PeaketDoc | null;
 }
 
-export type EditField = 'title' | 'genre' | 'ageRating' | 'runningMinutes' | 'place' | 'artists' | 'aliases' | 'form';
+export type EditField = 'title' | 'genre' | 'ageRating' | 'runningMinutes' | 'place' | 'artists' | 'aliases' | 'producer' | 'notice' | 'description' | 'form';
 
 export interface EditFieldError {
   field: EditField;
@@ -68,9 +76,15 @@ export function editFieldId(field: EditField): string | undefined {
   return field === 'form' ? undefined : `e-${field}`;
 }
 
+/** 편집기가 돌려주는 모양으로 맞춘 문서. 서버가 준 문서는 칸의 차례가 달라, 맞추지 않으면 손대지 않은 글도 고친 것으로 보인다 */
+function editorDoc(doc: unknown): PeaketDoc | null {
+  const state = toLexical(doc);
+  return state && fromLexical(state);
+}
+
 /** GET 응답 → 처음 폼 값. 새 공연장 요청은 새 공연장 칸으로 옮긴다 */
 export function draftOf(
-  detail: Pick<PartnerProductionOverview, 'title' | 'genre' | 'ageRating' | 'runningMinutes' | 'place' | 'requestedPlace' | 'artists' | 'aliases'>,
+  detail: Pick<PartnerProductionOverview, 'title' | 'genre' | 'ageRating' | 'runningMinutes' | 'place' | 'requestedPlace' | 'artists' | 'aliases' | 'description' | 'kopisFields'>,
 ): EditDraft {
   let place: EditPlace | null = null;
   if (detail.place) place = { kind: 'picked', id: detail.place.placeId, name: detail.place.name };
@@ -83,6 +97,9 @@ export function draftOf(
     place,
     artists: detail.artists.map((a) => (a.artistId ? { artistId: a.artistId, name: a.name } : { name: a.name })),
     aliases: [...detail.aliases],
+    producer: detail.kopisFields?.producer ?? '',
+    notice: detail.kopisFields?.notice ?? '',
+    description: editorDoc(detail.description),
   };
 }
 
@@ -143,6 +160,19 @@ export function changedFields(original: EditDraft, draft: EditDraft): { body: Pa
     body.aliases = draft.aliases.map((a) => a.trim());
     fields.push('aliases');
   }
+  const producer = draft.producer.trim();
+  const notice = draft.notice.trim();
+  const isProducerChanged = producer !== original.producer.trim();
+  const isNoticeChanged = notice !== original.notice.trim();
+  if (isProducerChanged || isNoticeChanged) {
+    body.kopisFields = { ...(isProducerChanged ? { producer } : {}), ...(isNoticeChanged ? { notice: notice === '' ? null : notice } : {}) };
+  }
+  if (isProducerChanged) fields.push('producer');
+  if (isNoticeChanged) fields.push('notice');
+  if (JSON.stringify(original.description) !== JSON.stringify(draft.description)) {
+    body.description = draft.description;
+    fields.push('description');
+  }
   return { body, fields };
 }
 
@@ -152,7 +182,7 @@ function textIssue(value: string, label: string, max: number): string | null {
 }
 
 /** 계약과 화면 규칙(1단계)으로 저장 전에 본다. 관람 연령·러닝타임은 계약이 null을 받아 비워도 된다 */
-export function validateEditDraft(draft: EditDraft, opts: { placeLocked: boolean }): EditFieldError[] {
+export function validateEditDraft(draft: EditDraft, { placeLocked, changed = [] }: { placeLocked: boolean; changed?: readonly EditField[] }): EditFieldError[] {
   const errors: EditFieldError[] = [];
   const add = (field: EditField, message: string) => errors.push({ field, message });
   const title = draft.title.trim();
@@ -174,7 +204,7 @@ export function validateEditDraft(draft: EditDraft, opts: { placeLocked: boolean
       add('runningMinutes', '러닝타임은 1~1,440분 사이의 정수로 적어 주세요');
     }
   }
-  if (!opts.placeLocked) {
+  if (!placeLocked) {
     if (draft.place === null) add('place', '공연장을 찾아 고르거나 직접 입력해 주세요');
     else if (draft.place.kind === 'new') {
       const name = draft.place.name.trim();
@@ -204,6 +234,15 @@ export function validateEditDraft(draft: EditDraft, opts: { placeLocked: boolean
     const issue = draft.aliases.map((a) => textIssue(a, '다른 이름', EDIT_LIMITS.alias)).find(Boolean);
     if (issue) add('aliases', issue);
   }
+  // 이 칸이 생기기 전에 등록한 공연은 비어 있을 수 있다. 손대지 않았으면 다른 칸의 저장을 막지 않는다
+  if (changed.includes('producer')) {
+    const issue = draft.producer.trim() === '' ? '기획사·제작사를 입력해 주세요' : textIssue(draft.producer, '기획사·제작사', EDIT_LIMITS.producer);
+    if (issue) add('producer', issue);
+  }
+  const noticeIssue = textIssue(draft.notice, '안내 사항', EDIT_LIMITS.notice);
+  if (noticeIssue) add('notice', noticeIssue);
+  const docIssue = draft.description ? descriptionIssue(draft.description) : null;
+  if (docIssue) add('description', docIssue);
   return errors;
 }
 

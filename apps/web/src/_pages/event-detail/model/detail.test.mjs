@@ -96,6 +96,12 @@ test('빠진 칸은 화면의 기본값이다: 회차 목록이 없으면 이 �
 const T = (iso) => Date.parse(iso);
 const D = toEventDetail(api());
 
+test('P-T100 ⑧ 판매자가 정한 취소 공제율 구간을 그대로 싣고, 없으면 빈 목록(기본 공제표)이다', () => {
+  const refundFees = [{ daysLeft: { gte: 7, lte: 9 }, rate: 5 }];
+  assert.deepEqual(toEventDetail(api({ refundFees })).refundFees, refundFees);
+  assert.deepEqual(toEventDetail(api()).refundFees, []);
+});
+
 test('예매 버튼 상태는 시각으로 고른다: 로비 전 → 로비 열림(이 기기 열리는 시각 전·뒤) → 오픈 뒤 → 판매 종료', () => {
   const unlock = T('2026-11-20T10:50:42Z');
   assert.deepEqual(bookingPhase(D, T('2026-11-20T10:00:00Z'), unlock), { phase: 'closed', nextAt: T('2026-11-20T10:50:00Z') });

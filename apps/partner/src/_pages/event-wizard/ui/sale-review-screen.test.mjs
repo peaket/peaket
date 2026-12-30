@@ -88,6 +88,7 @@ async function refused(t, route, answer) {
 for (const [name, type, more, why] of [
   ['WI-11 화면 ② 이미지가 없어', 'sale-review-images-missing', { missing: ['POSTER'] }, /포스터/],
   ['WI-17 화면 ③ 오픈 시각이 지나', 'sale-review-open-passed', { eventIds: [ID] }, /오픈 시각/],
+  ['WI-23 화면 ① 기획사가 없어', 'sale-review-producer-missing', {}, /기획사/],
 ]) {
   test(`${name} 거절되면 초점이 까닭 알림으로 가고, 알림의 [등록 정보 고치기]는 문서를 새로 여는 링크다`, async (t) => {
     const { alert, links } = await refused(t, SEND, status(422, type, {}, more));

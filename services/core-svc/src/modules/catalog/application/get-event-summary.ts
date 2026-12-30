@@ -5,6 +5,7 @@
 // 명단 키는 싣지 않는다(팬마다 대상인지는 팬별 자격 경로다).
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
+import { refundFeeBandsOf } from '@peaket/validation/refund-fee';
 import { salePhases } from '@peaket/validation/sale-policy';
 import { lobbyOpensAt, MAX_ARTISTS, MAX_DESCRIPTION_TEXT, productionBadges, publicRounds, queueOrder, sellerInfo, type ProductionBadge, type PublicRound, type QueueOrder, type SellerInfo } from '../domain/event-detail.js';
 import type { DescriptionDoc } from '../domain/description.js';
@@ -12,7 +13,6 @@ import { IMAGE_ORIGIN } from '../domain/media-ports.js';
 import { CATALOG_REPOSITORY, type CatalogRepository } from '../domain/ports.js';
 import { DETAIL_MAX, imageBaseUrl } from '../domain/production-image.js';
 import { type EventStatus, type Genre, isPublic, saleEndsAt } from '../domain/production.js';
-import { refundBandsFor } from '../domain/sale-eligibility.js';
 
 export interface EventPublicSummary {
   eventId: string;
@@ -110,7 +110,7 @@ export class GetEventSummary {
       priceTiers: row.priceTiers.map((t) => ({ tierId: t.tierId, name: t.name, price: t.price })),
       ...(seller ? { seller } : {}),
       salePhases: phases.map((x) => ({ kind: x.kind, startsAt: x.startsAt.toISOString(), endsAt: x.endsAt.toISOString(), limitPerPerson: x.limitPerPerson })),
-      refundFees: refundBandsFor(p.salePolicy, e.id),
+      refundFees: refundFeeBandsOf(p.salePolicy, e.id),
     };
   }
 }

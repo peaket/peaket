@@ -817,6 +817,7 @@ export * from './partnerEventCancellationStatus.zod.js';
 export * from './partnerEventCreate.zod.js';
 export * from './partnerEventCreated.zod.js';
 export * from './partnerEventDetail.zod.js';
+export * from './partnerEventPendingChange.zod.js';
 export * from './partnerEventUpdate.zod.js';
 export * from './partnerEventUpdated.zod.js';
 export * from './partnerMerchDeliveryAddress.zod.js';

@@ -560,6 +560,14 @@ export class ProductionImages {
     this.#info({ event: 'production_image_deleted', productionId: q.productionId, accountId: q.who.accountId, imageId: q.imageId }, '공연 이미지를 지웠다');
   }
 
+  /** 행이 이미 지워진 그림들의 파일을 뒤에서 치운다(공연 지우기, ADR-0696) */
+  discardFiles(q: { productionId: string; accountId: string; imageIds: readonly string[] }): void {
+    if (q.imageIds.length === 0) return;
+    this.#background(async () => {
+      for (const imageId of q.imageIds) await this.#enqueueCleanup({ productionId: q.productionId, accountId: q.accountId }, imageId);
+    });
+  }
+
   /** 그 이미지 행이 저장돼 있는가. 읽지 못하면 'unknown' */
   async #findSaved(productionId: string, tenantId: string, imageId: string): Promise<ProductionImageRow | undefined | 'unknown'> {
     try {

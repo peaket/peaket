@@ -31,6 +31,7 @@ const QuoteResponse = z
     refundAmount: z.int().min(0),
     refundAfterEntryClose: z.boolean(),
     refundAccountRequired: z.boolean(),
+    refundFees: z.array(z.object({ daysLeft: z.object({ gte: z.int(), lte: z.int() }).strict(), rate: z.int() }).strict()),
     postponement: z.object({ postponedTo: z.string(), refundWindowClosesAt: z.string() }).strict().optional(),
   })
   .strict();
@@ -51,7 +52,8 @@ export class TicketCancellationController {
   async quoteOf(@ContractParams(TicketParams) params: z.output<typeof TicketParams>, @CurrentPrincipal() me: Principal): Promise<z.output<typeof QuoteResponse>> {
     const r: QuoteCancellationResult = await this.quote.execute({ accountId: me.accountId, ticketId: params.ticketId, nowMs: this.clock.now() });
     if (r.status !== 'OK') throw problemOf(r.status);
-    const { postponement, orderId: _orderId, deductionBp: _deductionBp, ...quote } = r.quote;
+    const { postponement, orderId: _orderId, deductionBp: _deductionBp, refundFees, ...rest } = r.quote;
+    const quote = { ...rest, refundFees: [...refundFees] };
     if (!postponement) return quote;
     return { ...quote, postponement: { postponedTo: new Date(postponement.postponedToMs).toISOString(), refundWindowClosesAt: new Date(postponement.refundWindowClosesAtMs).toISOString() } };
   }

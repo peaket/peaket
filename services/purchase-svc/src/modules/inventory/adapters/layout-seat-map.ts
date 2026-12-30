@@ -3,6 +3,7 @@ import type { Dirent } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { type Clock, requestContext } from '@peaket/platform';
+import { refundFeeBandsOf } from '@peaket/validation/refund-fee';
 import { KEY_PART, type SeatRef } from '../domain/hold.js';
 import { type AutoCandidateList, type AutoCondition, autoCandidatesOf, autoFingerprint } from '../domain/auto.js';
 import type { EventSeatConfig, SeatMap, SeatMapAuto, SeatMapForSold, SeatMapIndex, SeatMapReload, SeatMapSections, SeatMapTiers, SeatMapVersion, SeatMapVersions } from '../domain/ports.js';
@@ -197,6 +198,7 @@ export class LayoutSeatMap implements SeatMap, SeatMapIndex, SeatMapSections, Se
     if (!this.o.overlay) return base;
     const overlay = await this.o.overlay.get(eventId);
     if (!overlay) return base;
+    const refundFees = refundFeeBandsOf(overlay.salePolicy, eventId);
     return {
       ...base,
       perAccountLimit: overlay.perPersonLimit,
@@ -205,6 +207,7 @@ export class LayoutSeatMap implements SeatMap, SeatMapIndex, SeatMapSections, Se
       // 입장 시작은 core 사본이 이긴다. 빠지면 문이 열린 뒤 취소가 바로 환급된다(ADR-0543)
       ...(overlay.entryOpensAtMs !== undefined ? { entryOpensAtMs: overlay.entryOpensAtMs } : {}),
       salePolicy: overlay.salePolicy,
+      ...(refundFees.length > 0 ? { refundFees } : {}),
       eligLists: overlay.eligLists,
       saleConfigRev: overlay.rev,
       ...(overlay.seatAssignment !== undefined ? { seatAssignment: overlay.seatAssignment } : {}),

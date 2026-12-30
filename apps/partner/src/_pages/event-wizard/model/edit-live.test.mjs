@@ -36,6 +36,9 @@ const detail = (over = {}) => ({
   requestedPlace: null,
   artists: [{ artistId: '0190f3a1-7c2e-7a00-8000-0000000000b1', name: 'LUMEN' }],
   aliases: ['WINTER CONCERT'],
+  // jsonb에서 읽은 문서라 칸의 차례가 화면이 만드는 것과 다르다
+  description: { v: 1, blocks: [{ c: [{ b: true, t: 'text', v: '첫 문단' }], t: 'p' }] },
+  kopisFields: { producer: '피켓 기획', notice: null },
   saleReview: 'APPROVED',
   hasApprovalHistory: true,
   saleApprovedAt: '2026-10-08T00:00:00.000Z',
@@ -104,6 +107,9 @@ test('SCR-021 수정 ⑧ 처음 값은 GET 응답이고, 저장은 바뀐 칸만
     place: { kind: 'picked', id: '0190f3a1-7c2e-7a00-8000-0000000000a1', name: '피켓홀' },
     artists: [{ artistId: '0190f3a1-7c2e-7a00-8000-0000000000b1', name: 'LUMEN' }],
     aliases: ['WINTER CONCERT'],
+    producer: '피켓 기획',
+    notice: '',
+    description: { v: 1, blocks: [{ t: 'p', c: [{ t: 'text', v: '첫 문단', b: true }] }] },
   });
   // 새 공연장 요청은 새 공연장 칸으로, 비어 있는 관람 연령·러닝타임은 빈 칸으로 옮긴다
   const requested = draftOf(detail({ place: null, requestedPlace: { name: '새 공연장', address: '서울 예시로 1' }, ageRating: null, runningMinutes: null }));
@@ -130,6 +136,11 @@ test('SCR-021 수정 ⑧ 처음 값은 GET 응답이고, 저장은 바뀐 칸만
   });
   // 아티스트는 고른 ID와 새 이름을 가려 보낸다
   assert.deepEqual(changedFields(base, { ...base, artists: [{ name: '새 밴드' }] }).body, { artists: [{ name: '새 밴드' }] });
+  // 설명은 편집기가 돌려준 문서로 견준다. 서버가 칸의 차례를 바꿔 줘도 손대지 않은 글은 고친 것이 아니다
+  const typed = { v: 1, blocks: [{ t: 'p', c: [{ t: 'text', v: '새 문단' }] }] };
+  assert.deepEqual(changedFields(base, { ...base, description: JSON.parse(JSON.stringify(base.description)) }).fields, []);
+  assert.deepEqual(changedFields(base, { ...base, description: typed }), { body: { description: typed }, fields: ['description'] });
+  assert.deepEqual(changedFields(base, { ...base, description: null }).body, { description: null });
   // 같은 공연장(표시 이름만 다름)은 바꾸기가 아니다
   assert.deepEqual(changedFields(base, { ...base, place: { ...base.place, name: '다른 표시 이름' } }).fields, []);
 });
@@ -159,6 +170,10 @@ test('SCR-021 수정 ⑨ 저장 전 검사는 계약의 길이·개수와 화면
   assert.deepEqual(fields({ ...base, aliases: ['같은 이름', '같은 이름'] }), ['aliases']);
   assert.deepEqual(fields({ ...base, aliases: ['   '] }), ['aliases']);
   assert.equal(validateEditDraft({ ...base, title: '' }, { placeLocked: false })[0].message, '공연명을 입력해 주세요');
+  assert.deepEqual(fields({ ...base, notice: '가'.repeat(1001) }), ['notice']);
+  // 기획사가 비어 있던 옛 공연도 다른 칸은 저장한다. 기획사를 고쳤을 때만 비었는지 본다
+  assert.deepEqual(fields({ ...base, producer: '' }), []);
+  assert.deepEqual(validateEditDraft({ ...base, producer: ' ' }, { placeLocked: false, changed: ['producer'] }).map((e) => e.field), ['producer']);
 });
 
 test('SCR-021 수정 ⑩ 저장 실패를 다시 불러오기·공연장·칸 오류·로그인·문의 번호로 가른다', () => {

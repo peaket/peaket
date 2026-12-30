@@ -1,23 +1,13 @@
 // 1단계 기본 정보(실제 입력, ADR-0245). 배치는 퍼블리싱 화면(StepBasic)과 같다. 공연 설명은 HOT-185, 포스터·상세 이미지는 HOT-190(ADR-0257 결정 4)이 잇는다.
-import dynamic from 'next/dynamic';
 import { useCallback, useState, type KeyboardEvent } from 'react';
 import { isEmptyDoc, type PeaketDoc } from '@/features/rich-text/doc';
 import { GENRES, kopisRows } from '../../model/fixtures';
 import { ALIAS_MAX, kopisStatus, type WizardDraft } from '../../model/form';
 import { ArtistField } from './ArtistField';
+import { DescriptionEditor } from './DescriptionEditor';
 import { AgeRatingField, CHIP_STYLE, errorAttrs, FieldLabel, FieldMessage, RunningMinutesField, SHORT_FIELDS, TextField, type StepProps } from './fields';
 import { ImageField, type ImageFieldProps } from './ImageField';
 import { PlaceField } from './PlaceField';
-
-// 편집기는 이 단계에 들어올 때 늦게 싣는다(docs/frontend.md §5.6, 90KB)
-const DescriptionEditor = dynamic(() => import('@/features/rich-text/LexicalEditor'), {
-  ssr: false,
-  loading: () => (
-    <p className="t-sm muted" role="status">
-      편집기를 불러오는 중입니다
-    </p>
-  ),
-});
 
 const KOPIS_BADGE = { 입력됨: 'badge badge-success', '입력 필요': 'badge badge-warning', 자동: 'badge', '비어 있음': 'badge' } as const;
 

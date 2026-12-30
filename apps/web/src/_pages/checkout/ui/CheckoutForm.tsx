@@ -4,9 +4,10 @@
 // 데스크톱(lg): 왼쪽 8열 본문, 오른쪽 4열 고정 주문 요약.
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { CANCEL_FEE_ROWS, thirdPartyRows } from '@/entities/payment/browser';
+import { cancelFeeRows, thirdPartyRows } from '@/entities/payment/browser';
 import { formatWon, type SortMode } from '@/entities/production';
 import { SORT_NOTICE } from '@/shared/config/sort-notice';
+import { CancelFeeTable, type CancelFeeTableProps } from '@/widgets/cancel-fee-table';
 import type { GradeLine } from '../model/order';
 import { brokerNotice, MINOR_NOTICE } from '../model/view';
 import { ConsentCheck } from './CheckoutClient';
@@ -32,6 +33,8 @@ export interface CheckoutFormData {
   seller: SellerView;
   sortMode: SortMode;
   perPerson: number;
+  /** 판매자가 정한 취소 공제율 구간. 빈 목록이면 기본 공제표(ADR-0695) */
+  refundFees: CancelFeeTableProps['refundFees'];
 }
 
 interface FormProps {
@@ -141,7 +144,7 @@ export function CheckoutForm({ data, payPanel, top, buyer, lockNote, payment }: 
               <i className="ic ic-receipt" aria-hidden="true" />
               <div className="banner-body col min-w-0" style={{ gap: 10 }}>
                 <span className="banner-title">공연일까지 10일이 남지 않은 때 취소하면 기준에 따른 공제 후 환불</span>
-                <CancelFeeTable />
+                <CancelFees refundFees={data.refundFees} />
                 <span className="t-xs muted">
                   <span className="hidden lg:inline">관람일 기준이고, 당일 취소는 공연 시작 전까지 받습니다. </span>
                   공연일이 가까우면 다시 팔기 어려워 공제합니다(전자상거래법 제17조 제2항 제3호). 예매 후 24시간 안 취소는 관람일 3일 전까지만 해당하고, 주말·공휴일은 24시간 계산에서 뺍니다. 근거: 소비자분쟁해결기준
@@ -230,30 +233,15 @@ export function CheckoutForm({ data, payPanel, top, buyer, lockNote, payment }: 
   );
 }
 
+type CancelFeesProps = CancelFeeTableProps;
+
 /** 취소 시점별 공제율 표: 휴대폰·태블릿은 세로(시점·공제 두 열), 데스크톱은 가로 한 줄 */
-function CancelFeeTable() {
+function CancelFees({ refundFees }: CancelFeesProps) {
+  const rows = cancelFeeRows(refundFees);
   return (
     <>
-      <div className="table-wrap lg:hidden">
-        <table className="table dense">
-          <caption className="sr-only">취소 시점별 공제율</caption>
-          <thead>
-            <tr>
-              <th scope="col">취소 시점</th>
-              <th className="r" scope="col">
-                공제
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {CANCEL_FEE_ROWS.map((r) => (
-              <tr key={r.when}>
-                <td>{r.when}</td>
-                <td className="r">{r.fee}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="lg:hidden">
+        <CancelFeeTable refundFees={refundFees} />
       </div>
       <div className="table-wrap relative hidden lg:block">
         <table className="table dense">
@@ -261,7 +249,7 @@ function CancelFeeTable() {
           <thead>
             <tr>
               <th scope="col">취소 시점</th>
-              {CANCEL_FEE_ROWS.map((r) => (
+              {rows.map((r) => (
                 <th key={r.short} scope="col">
                   {r.short}
                 </th>
@@ -271,7 +259,7 @@ function CancelFeeTable() {
           <tbody>
             <tr>
               <th scope="row">공제</th>
-              {CANCEL_FEE_ROWS.map((r) => (
+              {rows.map((r) => (
                 <td key={r.short} className={r.fee === '없음' ? undefined : 'num'}>
                   {r.fee}
                 </td>

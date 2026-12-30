@@ -162,6 +162,7 @@ export class CancelTicket {
       bookedAtMs: order.bookedAtMs,
       nowMs: atMs,
       calendar: this.o.calendar,
+      refundFees: order.refundFees,
       zeroDeduction: zeroDeductionFor(i.reason),
       ...(order.entryOpensAtMs !== undefined ? { entryOpensAtMs: order.entryOpensAtMs } : {}),
     });

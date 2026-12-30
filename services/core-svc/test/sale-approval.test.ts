@@ -88,6 +88,7 @@ describe('판매 승인 실행(LCH-080)', () => {
         openBatch: true,
         seatAssignment: 'PICK',
         perPersonLimit: 4,
+        virtualAccountAllowed: true,
         reentryAllowed: false,
         addedAt: NOW,
         venueId: null,

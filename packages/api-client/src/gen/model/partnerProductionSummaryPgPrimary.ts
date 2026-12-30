@@ -11,7 +11,8 @@
  */
 
 /**
- * 표의 결제사 칸(xl 화면). 회차마다 다르면 첫 회차 값 [가정]
+ * 늘 null이다. 화면에서 결제사 칸을 뺐다(ADR-0696). 다음 계약 정리에서 지운다
+ * @deprecated
  * @nullable
  */
 export type PartnerProductionSummaryPgPrimary = typeof PartnerProductionSummaryPgPrimary[keyof typeof PartnerProductionSummaryPgPrimary] | null;

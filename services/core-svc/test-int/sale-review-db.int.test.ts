@@ -129,12 +129,14 @@ async function makeProduction(
     ...(o.requestedArtists !== undefined ? { requestedArtists: o.requestedArtists } : {}),
     title,
     genre: '콘서트',
+    kopisFields: { producer: '피켓 기획' },
     saleReview: o.saleReview ?? 'DRAFT',
     ...(o.approvedAt !== undefined ? { saleApprovedAt: o.approvedAt } : {}),
     ...(o.submittedAt !== undefined ? { saleSubmittedAt: o.submittedAt } : {}),
     ...(o.createdAt !== undefined ? { createdAt: o.createdAt } : {}),
   });
   await putImages(productionId, o.images ?? ['POSTER', 'DETAIL']);
+  await publishLayoutRow(admin, productionId);
   const eventId = randomUUID();
   const startsAt = new Date('2026-12-20T10:00:00.000Z');
   await admin.db.insert(event).values({
@@ -467,6 +469,8 @@ describe('판매 승인의 입장 게이트 구역 조건 실제 PostgreSQL 경�
   /** 구역 둘(가구역은 구역 값 동문, 나구역은 값 없음)의 배치본. 나구역은 A-1만 좌석 값이 있고 A-4는 판매 제외다 */
   async function putVenue(p: { productionId: string; eventId: string }): Promise<string> {
     const venueId = layoutVenueId(p.productionId);
+    // makeProduction이 넣은 배치본을 바꾼다
+    await admin.db.delete(venue).where(eq(venue.id, venueId));
     await admin.db.insert(venue).values({ id: venueId, kind: 'LAYOUT', name: '배치본', promoterId: TENANT, layoutVersion: 1, versionSeq: 1, publishedVersion: 1, canvasWidth: 800, canvasHeight: 600 });
     const box = [[0, 0], [800, 0], [800, 600], [0, 600]];
     await admin.db.insert(section).values([

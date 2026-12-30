@@ -1,4 +1,5 @@
 // BAT-455 팬 알림 저장·전송 포트: 신청·푸시 구독·발송 원장·받는 사람 조회·이메일·웹 푸시.
+import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import type { DeliveryStatus, NotificationChannel, NotifyCsCaseReason, ProviderStatus, SubscriptionChannel } from './fan-notify.js';
 import type { NotificationSubscription, PushSubscriptionRecord, NotificationJob, NotificationDeliveryRecord, NotificationProviderEventRecord, NotifyCsCaseJob, NotifyCsCaseJobStatus } from './fan-notify-records.js';
 import type { NotifyProviderGaugeValues } from './notify-usage.js';
@@ -183,6 +184,8 @@ export interface BookingNoticeView {
   /** CS 다시 보내기의 vars 재조립용. purchase notice-view가 아직 주지 않으면 알림함 vars로 대신한다 */
   amount?: number;
   items?: readonly { tierId: string; count: number }[];
+  /** 이 주문에 적용되는 판매자의 취소 공제율 구간. 앞 판의 구매 서버는 주지 않는다(기본 공제표로 안내한다) */
+  refundFees?: readonly RefundFeeBand[];
 }
 
 export interface BookingNoticeReader {

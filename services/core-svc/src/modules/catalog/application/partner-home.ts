@@ -19,7 +19,9 @@ import {
 import { CATALOG_REPOSITORY, type CatalogRepository } from '../domain/ports.js';
 import { PARTNER_TODO_SOURCES, type PartnerTodoSources } from '../domain/partner-todo-sources.js';
 import { derivativeUrls, imageBaseUrl } from '../domain/production-image.js';
+import type { DescriptionDoc } from '../domain/description.js';
 import type { EventSaleState, Genre, SaleReview } from '../domain/production.js';
+import type { EventEditable } from '../domain/sale-ports.js';
 import { sellerChangeOutcome, sellerChangeState, sellerChangeSummary, type SellerChangeOutcome, type SellerChangeState, type SellerChangeSummaryState, SellerProfileProblem, validateSellerChange, type SellerChangeRequestInput } from '../domain/seller-profile.js';
 import { notFound } from './problems.js';
 import { collectPartnerTodo, PartnerTodoMetrics } from './partner-todo.js';
@@ -43,11 +45,17 @@ export interface PartnerEventView {
   openBatch: boolean;
   seatAssignment: 'PICK' | 'AUTO';
   perPersonLimit: number;
+  virtualAccountAllowed: boolean;
+  /** 승인을 기다리는 고침(공개된 값과 다른 칸만) */
+  pendingChange: PendingChangeView | null;
   status: string;
   saleStatus: EventSaleState | null;
   soldPercent: number | null;
   entryClosedAt: string | null;
 }
+
+type PendingTimeField = 'openAt' | 'entryOpensAt' | 'startsAt' | 'endsAt';
+type PendingChangeView = Partial<Omit<EventEditable, PendingTimeField>> & Partial<Record<Exclude<PendingTimeField, 'entryOpensAt'>, string>> & { entryOpensAt?: string | null };
 
 export interface PartnerImage {
   imageId: string;
@@ -73,6 +81,8 @@ export interface PartnerProductionDetail {
   requestedPlace: { name: string; address: string } | null;
   artists: { artistId: string | null; name: string }[];
   aliases: string[];
+  description: DescriptionDoc | null;
+  kopisFields: { producer: string | null; notice: string | null };
   saleReview: SaleReview;
   hasApprovalHistory: boolean;
   saleApprovedAt: string | null;
@@ -113,6 +123,10 @@ export interface PartnerSellerProfile {
   /** 가장 최근 요청의 결과. 검토 중이거나 결정된 요청이 없으면 null(ADR-0460) */
   lastDecision: SellerChangeOutcome | null;
 }
+
+/** 시각 칸을 ISO 글로 바꾼다 */
+const pendingChangeView = (change: Partial<EventEditable>): PendingChangeView =>
+  Object.fromEntries(Object.entries(change).map(([field, value]) => [field, value instanceof Date ? value.toISOString() : value]));
 
 @Injectable()
 export class PartnerHomeRead {
@@ -185,6 +199,8 @@ export class PartnerHomeRead {
       requestedPlace,
       artists: s.artists,
       aliases: s.aliases,
+      description: p.descriptionDoc,
+      kopisFields: { producer: p.kopisFields?.producer ?? null, notice: p.kopisFields?.notice ?? null },
       saleReview: p.saleReview,
       hasApprovalHistory: p.saleApprovedAt !== null,
       saleApprovedAt: p.saleApprovedAt?.toISOString() ?? null,
@@ -219,6 +235,8 @@ export class PartnerHomeRead {
         openBatch: e.openBatch,
         seatAssignment: e.seatAssignment,
         perPersonLimit: e.perPersonLimit,
+        virtualAccountAllowed: e.virtualAccountAllowed,
+        pendingChange: e.pendingChange && pendingChangeView(e.pendingChange),
         status: e.status,
         saleStatus: e.saleStatus,
         soldPercent: e.soldPercent,

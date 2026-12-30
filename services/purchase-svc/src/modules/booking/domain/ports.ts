@@ -1,4 +1,5 @@
 // booking 모듈의 포트(바깥 저장소·지표와 닿는 면, BUILD_ORDER PRF-160·PRF-161).
+import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import type { ChargedClosedCaseTarget, ChargedClosedEventType } from './charged-closed-order-case.js';
 import type { OrderEventMessage, OrderItem, OrderStatus, OrderRow, CreatedExtras, SeatAssignment, TransitionId } from './order.js';
 import type { OrderHistoryOrder, OrderHistoryOrderDetail } from './order-history.js';
@@ -56,6 +57,8 @@ export interface NewOrder {
   readonly purchaseSessionId: string;
   /** 우선 구매 보류에서 만든 주문이면 그 권리 ID. 같은 트랜잭션에서 priority_grant.active_order_id를 적는다(GAT-135) */
   readonly priorityGrantId?: string;
+  /** 지금 적용되는 판매자의 취소 공제율 구간. 환불은 이 값으로 계산한다(ADR-0695). 없으면 기본 공제표다 */
+  readonly refundFees?: readonly RefundFeeBand[];
 }
 
 /** 우선 구매 권리 읽기(주문 생성이 권리 가격·상태를 본다). 우선 모듈의 저장소가 구현한다 */
@@ -302,6 +305,8 @@ export interface SaleConfig {
   readonly virtualAccountAllowed?: boolean;
   /** 좌석 배정 방식(core event_sale_config.seatAssignment). 없으면 칸이 없다(주문은 PICK으로 적는다) */
   readonly seatAssignment?: SeatAssignment;
+  /** 승인된 판매 정책이 정한 취소 공제율 구간. 없으면 칸이 없다(기본 공제표) */
+  readonly refundFees?: readonly RefundFeeBand[];
 }
 
 /** 회차 판매 설정 읽기(운영은 inventory의 좌석맵 판(LayoutSeatMap.config)을 잇는다, adapters/seat-map-sale-configs.ts) */
@@ -360,6 +365,8 @@ export interface BookingNoticeView {
   readonly phoneE164: string | null;
   readonly eventId: string;
   readonly tierIds: readonly string[];
+  /** 주문에 적어 둔 판매자의 취소 공제율 구간(확정 메일의 취소 안내). 빈 목록이면 기본 공제표다 */
+  readonly refundFees: readonly RefundFeeBand[];
 }
 
 /** notice-view 읽기(운영은 purchase DB, `GET /internal/v1/orders/{orderId}/notice-view`) */

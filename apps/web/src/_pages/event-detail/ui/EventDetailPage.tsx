@@ -84,7 +84,7 @@ export async function EventDetailPage({ params, locale }: Props & { locale?: Loc
           <AppShell variant="default">
             <EventJsonLd d={d} atMs={r.fetchedAtMs} />
             <VerifyReturnResume loginHref={loginHref} />
-            <DetailModalsProvider initial={null} sellerName={d.sellerName} seller={d.seller} sortText={sortNoticeText(sort)} perPerson={d.perPersonLimit} loginHref={loginHref}>
+            <DetailModalsProvider initial={null} sellerName={d.sellerName} seller={d.seller} sortText={sortNoticeText(sort)} perPerson={d.perPersonLimit} refundFees={d.refundFees} loginHref={loginHref}>
               <main className="page-main pb-6 lg:pb-0" id="main" tabIndex={-1}>
                 <div className="mx-auto w-full max-w-[1280px] lg:grid lg:grid-cols-12 lg:items-start lg:gap-x-6 lg:px-8 lg:pt-8 lg:pb-16">
                   <div className="col min-w-0 lg:col-span-8">

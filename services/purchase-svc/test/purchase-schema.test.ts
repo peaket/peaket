@@ -1107,8 +1107,8 @@ describe('마이그레이션 SQL 파일(0004_order_hold_and_session.sql, PRF-161
     expect(orderShape.columns.find((c) => c.name === 'purchase_session_id')!.type).toBe('text');
   });
 
-  test('ADD COLUMN이 표 끝에 붙으므로 schema.ts purchase_order에서 0004 앞 칸 뒤의 두 칸이 hold_id·purchase_session_id이고, 그 뒤는 0005의 seat_gen, 0006의 failure_reason, 0008의 pinned_at, 0020의 priority_grant_id 차례다(DB 칸 차례와 같다)', () => {
-    expect(orderShape.columns.slice(-6).map((c) => c.name)).toEqual(['hold_id', 'purchase_session_id', 'seat_gen', 'failure_reason', 'pinned_at', 'priority_grant_id']);
+  test('ADD COLUMN이 표 끝에 붙으므로 schema.ts purchase_order에서 0004 앞 칸 뒤의 두 칸이 hold_id·purchase_session_id이고, 그 뒤는 0005의 seat_gen, 0006의 failure_reason, 0008의 pinned_at, 0020의 priority_grant_id, 0063의 refund_fees 차례다(DB 칸 차례와 같다)', () => {
+    expect(orderShape.columns.slice(-7).map((c) => c.name)).toEqual(['hold_id', 'purchase_session_id', 'seat_gen', 'failure_reason', 'pinned_at', 'priority_grant_id', 'refund_fees']);
   });
 
   test('한 홀드에 주문 하나: purchase_order_hold_key는 purchase_order (hold_id)의 btree 유일 인덱스이고 WHERE가 없다. 0004 시점의 purchase_order 인덱스는 이것 하나이고, schema.ts의 유일 인덱스는 이것과 0043의 예매번호 인덱스다(0011의 부분 인덱스는 유일이 아니다) [ASVS v5.0.0-2.3.4]', () => {
@@ -1170,7 +1170,7 @@ describe('마이그레이션 SQL 파일(0005_payment_acceptance.sql, PRF-162)', 
   test('purchase_order.seat_gen은 integer·널 허용·기본값 없음이고 0006의 failure_reason 바로 앞 칸이다(접수 전에는 비어 있다) [ASVS v5.0.0-2.3.4]', () => {
     const [, , stmt] = payAdded().find(([t]) => t === 'purchase_order')!;
     expect(canon(stmt).replace(/;$/, '')).toBe('alter table purchase_order add column seat_gen integer');
-    const c = orderShape.columns.at(-4)!;
+    const c = orderShape.columns.at(-5)!;
     expect({ name: c.name, type: c.type, notNull: c.notNull, hasDefault: c.hasDefault }).toEqual({ name: 'seat_gen', type: 'integer', notNull: false, hasDefault: false });
     // 쓰기가 많은 purchase_order에 새 인덱스를 두지 않는다(data.md §5.1): 0005는 인덱스를 더하지 않았다
     expect(orderIndexesAt('0005')).toEqual(['purchase_order_hold_key']);
@@ -1263,7 +1263,7 @@ describe('마이그레이션 SQL 파일(0006_saga_step_one.sql, PRF-165)', () =>
 
   test('purchase_order.failure_reason은 text·널 허용·기본값 없음이고 0008의 pinned_at 바로 앞 칸이며, 값 목록 CHECK를 두지 않는다(결제 쪽 사유가 PRF-163에서 늘어난다) [ASVS v5.0.0-2.3.4]', () => {
     expect(canon(sagaStatements[1]!).replace(/;$/, '')).toBe('alter table purchase_order add column failure_reason text');
-    const c = orderShape.columns.at(-3)!;
+    const c = orderShape.columns.at(-4)!;
     expect({ name: c.name, type: c.type, notNull: c.notNull, hasDefault: c.hasDefault }).toEqual({ name: 'failure_reason', type: 'text', notNull: false, hasDefault: false });
     expect(orderShape.checks.map((k) => k.expr).join(' ')).not.toContain('failure_reason');
     expect(orderIndexesAt('0006')).toEqual(['purchase_order_hold_key']);
@@ -1375,7 +1375,7 @@ describe('마이그레이션 SQL 파일(0008_order_pinned_at.sql, PRF-167)', () 
 
   test('purchase_order.pinned_at은 timestamptz·널 허용·기본값 없음이고 0020의 priority_grant_id 바로 앞 칸이다(Saga 묶기가 OK인 뒤 적는다, 묶기 전이면 비어 있다). purchase_order의 인덱스는 그대로 하나다 [ASVS v5.0.0-2.3.4]', () => {
     expect(canon(pinnedStatements[0]!).replace(/;$/, '')).toBe('alter table purchase_order add column pinned_at timestamp with time zone');
-    const c = orderShape.columns.at(-2)!;
+    const c = orderShape.columns.at(-3)!;
     expect({ name: c.name, type: c.type, notNull: c.notNull, hasDefault: c.hasDefault }).toEqual({ name: 'pinned_at', type: TZ, notNull: false, hasDefault: false });
     expect(orderShape.checks.map((k) => k.expr).join(' ')).not.toContain('pinned_at');
     expect(orderIndexesAt('0008')).toEqual(['purchase_order_hold_key']);

@@ -11,6 +11,8 @@
  */
 import * as zod from 'zod';
 
+export const liveSnapshotSectionsItemTotalMin = 0;
+
 export const liveSnapshotSoldPerMinuteMax = 180;
 
 
@@ -24,6 +26,8 @@ export const LiveSnapshot = zod.object({
   "queueEntries": zod.int().optional().describe('대기열 진입 누적'),
   "sections": zod.array(zod.object({
   "sectionId": zod.string().optional(),
+  "name": zod.string().optional().describe('구역 이름. 좌석맵에 이름이 없으면 없다'),
+  "total": zod.int().min(liveSnapshotSectionsItemTotalMin).optional().describe('그 구역의 판매 대상 좌석 수. 화면이 남은 비율로 색을 정한다(ADR-0696)'),
   "remaining": zod.int().optional()
 })).optional().describe('구역별 잔여석. remaining과 같은 정의'),
   "soldPerMinute": zod.array(zod.object({

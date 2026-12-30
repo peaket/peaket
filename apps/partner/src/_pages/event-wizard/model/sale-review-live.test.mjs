@@ -160,3 +160,12 @@ test('O-T55 ⑧ 입장 게이트가 빠진 구역을 고칠 수 있게 풀어 �
   assert.equal(p.kind, 'validation');
   assert.match(p.message, /좌석 3석이 있어 .*좌석맵에서 입장 게이트를 채운 뒤/);
 });
+
+test('WI-23 화면 ② 막힌 까닭마다 고칠 화면을 알린다: 좌석맵과 입장 게이트는 좌석맵, 나머지는 등록 정보', async () => {
+  const { problemOf } = await import('./sale-review-live.ts');
+  const fixIn = (type) => problemOf({ status: 422, type }).fixIn;
+  assert.deepEqual(['sale-review-images-missing', 'sale-review-producer-missing', 'sale-review-open-passed'].map(fixIn), ['edit', 'edit', 'edit']);
+  assert.deepEqual(['sale-review-seatmap-missing', 'sale-review-gate-zone-missing'].map(fixIn), ['seatmap', 'seatmap']);
+  assert.match(problemOf({ status: 422, type: 'sale-review-seatmap-missing' }).message, /좌석맵/);
+  assert.equal(fixIn('seller-change-invalid'), undefined);
+});

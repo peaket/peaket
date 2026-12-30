@@ -6,7 +6,9 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryCatalogRepository } from '../src/modules/catalog/index.js';
+import { seedProducer } from './producer.js';
 import { seedImages } from './production-images.js';
+import { publishLayout } from './published-layout.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
 
 let svc: Awaited<ReturnType<typeof createService>>;
@@ -68,6 +70,8 @@ function production() {
   });
   // 승인 요청에는 포스터·상세 이미지가 있어야 한다(WI-11)
   seedImages(repo, id);
+  seedProducer(repo, id);
+  publishLayout(repo, id);
   return id;
 }
 
@@ -165,19 +169,12 @@ describe('LCH-090 휠체어석 서버 재계산', () => {
     });
   });
 
-  test('LCH-090 ㉢_ 좌석맵이 없으면 수는 비우고 파트너 확인·부족 이유만 남긴다', async () => {
+  test('LCH-090 ㉢_ 좌석맵이 없으면 요청을 받지 않고 휠체어석 확인도 남기지 않는다(ADR-0696)', async () => {
     const id = production();
+    repo.layouts.delete(id);
     const r = await request(id);
-    expect(r.statusCode).toBe(202);
-
-    const saved = repo.productions.get(id)?.accessibleSeating as unknown as Record<string, unknown>;
-    expect(saved).toMatchObject({ confirmed: true, shortfallReason: 'RELAXED_STANDARD' });
-    expect(saved.totalSeats ?? null).toBeNull();
-    expect(saved.wheelchairSeats ?? null).toBeNull();
-    expect(saved.requiredSeats ?? null).toBeNull();
-
-    const d = await svc.http.inject({ method: 'GET', url: `/v1/ops/sale-reviews/${id}`, headers: identity.ops('operator') });
-    const out = JSON.parse(d.payload) as { accessibleSeating: Record<string, unknown> | null };
-    expect(out.accessibleSeating).toMatchObject({ confirmed: true, totalSeats: null, wheelchairSeats: null });
+    expect(r.statusCode).toBe(422);
+    expect((JSON.parse(r.payload) as { type: string }).type).toMatch(/sale-review-seatmap-missing$/);
+    expect(repo.productions.get(id)?.accessibleSeating ?? null).toBeNull();
   });
 });

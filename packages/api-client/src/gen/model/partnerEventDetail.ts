@@ -12,6 +12,7 @@
 import type { EventStatus } from './eventStatus';
 import type { PartnerEventDetailSaleStatus } from './partnerEventDetailSaleStatus';
 import type { PartnerEventDetailSeatAssignment } from './partnerEventDetailSeatAssignment';
+import type { PartnerEventPendingChange } from './partnerEventPendingChange';
 
 /**
  * 공연 개요의 회차 한 줄이자 위저드 2·4단계 값(SCR-063·021). 단건 GET이 없어 version이 If-Match 값이다(guidelines §12)
@@ -32,6 +33,10 @@ export interface PartnerEventDetail {
   openBatch?: boolean;
   seatAssignment?: PartnerEventDetailSeatAssignment;
   perPersonLimit?: number;
+  /** 가상계좌로 내도 되는 회차인지(POL-014). false면 이 회차의 결제창에 가상계좌를 내지 않는다. 대형 공연으로 승인된 회차는 이 값과 상관없이 받지 않는다(ADR-0696) */
+  virtualAccountAllowed?: boolean;
+  /** 승인 이력이 있는 공연에서 고쳤지만 아직 승인되지 않은 칸만 담은 값. 위의 칸들은 지금 공개된 값 그대로다. 기다리는 고침이 없으면 null이다(ADR-0696) */
+  pendingChange?: PartnerEventPendingChange | null;
   status: EventStatus;
   /**
      * 회차 판매 상태(docs/planning/03 §2.15). 판매 승인 전과 판매 중지 중에는 null

@@ -49,6 +49,10 @@ export interface PartnerHomeEvent {
   openBatch: boolean;
   seatAssignment: 'PICK' | 'AUTO';
   perPersonLimit: number;
+  /** 가상계좌를 받는 회차인가. 옛 서버의 답에는 없다(없으면 받음) */
+  virtualAccountAllowed?: boolean;
+  /** 승인을 기다리는 고침 가운데 공개된 값과 다른 칸만. 없으면 null이다 */
+  pendingChange?: PartnerEventUpdateBody | null;
   status: string;
   saleStatus: PartnerHomeSaleStatus;
   soldPercent: number | null;
@@ -83,6 +87,14 @@ export interface PartnerProductionUpdateBody {
   newPlace?: { name: string; address: string };
   artists?: ({ artistId: string; name?: never } | { name: string; artistId?: never })[];
   aliases?: string[];
+  description?: DescriptionDoc | null;
+  kopisFields?: { producer?: string | null; notice?: string | null };
+}
+
+/** 공연 설명 구조 문서(계약 ProductionDescriptionDoc). 화면은 features/rich-text의 PeaketDoc으로 읽는다 */
+export interface DescriptionDoc {
+  v: 1;
+  blocks: unknown[];
 }
 
 export interface PartnerProductionOverview {
@@ -96,6 +108,8 @@ export interface PartnerProductionOverview {
   requestedPlace: { name: string; address: string } | null;
   artists: { artistId: string | null; name: string }[];
   aliases: string[];
+  description?: DescriptionDoc | null;
+  kopisFields?: { producer: string | null; notice: string | null };
   saleReview: PartnerHomeSaleReview;
   hasApprovalHistory: boolean;
   saleApprovedAt: string | null;
@@ -167,13 +181,22 @@ export async function updatePartnerProduction(
   return { detail: r.data, etag: r.headers.get('etag') };
 }
 
-/** 회차 고치기 본문 가운데 이 콘솔이 고치는 시각 넷(계약 PartnerEventUpdate). 보낸 칸만 바뀐다 */
-export interface PartnerEventTimesUpdate {
+/** 회차 고치기 본문(계약 PartnerEventUpdate). 보낸 칸만 바뀐다 */
+export interface PartnerEventUpdateBody {
   startsAt?: string;
   endsAt?: string;
   entryOpensAt?: string;
   openAt?: string;
+  lobbyMinutes?: number;
+  lobbyShuffle?: boolean;
+  openBatch?: boolean;
+  seatAssignment?: 'PICK' | 'AUTO';
+  perPersonLimit?: number;
+  virtualAccountAllowed?: boolean;
 }
+
+/** 회차 더하기 본문(계약 PartnerEventCreate). 재입장은 더할 때만 여기서 정하고 뒤에는 입장 정책에서 바꾼다 */
+export type PartnerEventCreateBody = Required<PartnerEventUpdateBody> & { reentryAllowed: boolean };
 
 /** 회차 고치기 결과(openapi PartnerEventUpdated) */
 export interface PartnerEventUpdated {
@@ -184,7 +207,37 @@ export interface PartnerEventUpdated {
 }
 
 /** 회차 고치기(계약 updatePartnerEvent). If-Match는 공연 상세가 준 그 회차의 version이다 */
-export async function updatePartnerEvent(eventId: string, body: PartnerEventTimesUpdate, version: number): Promise<PartnerEventUpdated> {
+export async function updatePartnerEvent(eventId: string, body: PartnerEventUpdateBody, version: number): Promise<PartnerEventUpdated> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request<PartnerEventUpdated>(OPERATIONS.updatePartnerEvent, { params: { eventId }, body, ifMatch: `"${version}"`, timeoutMs: 20_000 });
+}
+
+/** 회차 더하기(계약 createPartnerProductionEvent). 승인 이력이 있으면 변경분에 담기고 재승인 대기가 된다 */
+export async function createPartnerProductionEvent(productionId: string, body: PartnerEventCreateBody, idempotencyKey: string): Promise<{ warnings?: PartnerEventUpdated['warnings'] }> {
+  const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request(OPERATIONS.createPartnerProductionEvent, { params: { productionId }, body, idempotencyKey, timeoutMs: 20_000 });
+}
+
+/** 승인된 적이 없는 공연 지우기(계약 deletePartnerProduction). 되돌릴 수 없다 */
+export async function deletePartnerProduction(productionId: string): Promise<void> {
+  const { partnerApi, OPERATIONS } = await load();
+  await partnerApi().request(OPERATIONS.deletePartnerProduction, { params: { productionId }, timeoutMs: 20_000 });
+}
+
+/** 승인된 적이 없는 회차 지우기(계약 deletePartnerEvent) */
+export async function deletePartnerEvent(eventId: string): Promise<void> {
+  const { partnerApi, OPERATIONS } = await load();
+  await partnerApi().request(OPERATIONS.deletePartnerEvent, { params: { eventId }, timeoutMs: 20_000 });
+}
+
+/** 이미지의 대체 텍스트·순서 고치기(계약 updatePartnerProductionImage). version은 공연 상세가 준 그 이미지의 판이다 */
+export async function updatePartnerProductionImage(productionId: string, image: { imageId: string; version: number }, body: { alt?: string; order?: number }): Promise<void> {
+  const { partnerApi, OPERATIONS } = await load();
+  await partnerApi().request(OPERATIONS.updatePartnerProductionImage, { params: { productionId, imageId: image.imageId }, body, ifMatch: `"${image.version}"` });
+}
+
+/** 상세 이미지 지우기(계약 deletePartnerProductionImage). 포스터는 지우지 않고 바꾼다 */
+export async function deletePartnerProductionImage(productionId: string, imageId: string): Promise<void> {
+  const { partnerApi, OPERATIONS } = await load();
+  await partnerApi().request(OPERATIONS.deletePartnerProductionImage, { params: { productionId, imageId } });
 }

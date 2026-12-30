@@ -1,5 +1,5 @@
 'use client';
-// 등록 정보 고치기의 이미지(ADR-0507 결정 4). 올라간 이미지를 보이고 포스터 바꾸기와 상세 이미지 더하기를 한다.
+// 등록 정보 고치기의 이미지(ADR-0507 결정 4). 올라간 이미지를 고치고(UploadedImages) 포스터 바꾸기와 상세 이미지 더하기를 한다.
 // 올리는 함수·규칙·실패 문구는 등록 화면과 같다. 한 번에 고른 줄들을 '묶음'으로 들고 있다가, 다 올라가고 새 목록을 받으면 비운다.
 import { useEffect, useRef, useState } from 'react';
 import type { PartnerHomeImage } from '@/shared/api/partner-live';
@@ -50,6 +50,8 @@ export function EditImages({ productionId, images, onUploaded }: EditImagesProps
   // 올린 뒤 새 목록을 받기 전에는 images가 옛 장수라, 이 묶음에서 올린 장수로도 센다
   const uploadedDetails = imagesOfKind(batch.rows, 'DETAIL').filter((x) => batch.uploaded.has(x.key)).length;
   const slotsLeft = Math.max(0, Math.min(detailSlotsLeft(images), DETAIL_MAX - (batch.detailBase ?? 0) - uploadedDetails));
+  /** 올리다 남은 줄이 있다. 다시 올릴 자리를 이미 정해 두어서, 그사이 올라간 장의 순서와 장수를 바꾸지 않게 한다 */
+  const isBatchOpen = batch.detailBase !== null && waiting.length > 0;
   const signedOut = [...failures.values()].some((x) => x.unauthorized);
 
   const isFinished = batch.uploaded.size > 0 && waiting.length === 0;
@@ -161,7 +163,7 @@ export function EditImages({ productionId, images, onUploaded }: EditImagesProps
       }}
       onRetry={(key) => void upload([key])}
     >
-      <UploadedImages kind={kind} images={current} />
+      <UploadedImages productionId={productionId} kind={kind} images={current} disabled={sending || isBatchOpen} onChanged={onUploaded} />
       <span className="t-sm muted">{note}</span>
     </ImageSlot>
   );
@@ -182,6 +184,7 @@ export function EditImages({ productionId, images, onUploaded }: EditImagesProps
           </div>
         </div>
       ) : null}
+      {isBatchOpen && !sending ? <p className="t-sm muted">올리지 못한 이미지를 다시 올리거나 빼면, 올라간 이미지를 다시 고칠 수 있습니다</p> : null}
       <div className="row between wrap" style={{ gap: 8 }}>
         <span className="t-sm" role="status">
           {message}

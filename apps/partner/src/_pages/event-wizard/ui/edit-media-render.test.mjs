@@ -58,7 +58,8 @@ const event = (n, o = {}) => ({
   entryClosedAt: null,
   ...o,
 });
-const rounds = async (events, o = {}) => renderToStaticMarkup(createElement(await component('EditRoundTimes'), { events, runningMinutes: 120, approved: false, onSaved: noop, ...o }));
+const rounds = async (events, o = {}) =>
+  renderToStaticMarkup(createElement(await component('EditRoundTimes'), { detail: { productionId: 'P1', events, runningMinutes: 120, hasApprovalHistory: false, saleReview: 'DRAFT', ...o }, onSaved: noop }));
 const timeInputs = (html) => [...html.matchAll(/<input\b[^>]*type="datetime-local"[^>]*>/g)].map(([t]) => ({ id: / id="([^"]*)"/.exec(t)?.[1], value: / value="([^"]*)"/.exec(t)?.[1] }));
 
 test('WI-19 ⑦ 고칠 수 있는 회차는 등록 화면과 같은 차례의 시각 칸 넷에 지금 값을 한국 시각으로 보인다', async () => {
@@ -68,12 +69,13 @@ test('WI-19 ⑦ 고칠 수 있는 회차는 등록 화면과 같은 차례의 �
   assert.equal(new Set(fields.map((f) => f.id)).size, 8);
 });
 
-test('WI-19 ⑧ 승인 이력이 있는 공연과 취소된 회차는 시각과 잠긴 까닭을 글로만 보인다', async () => {
-  for (const [o, approved, why] of [
-    [{}, true, /승인/],
-    [{ status: 'CANCELLED' }, false, /취소/],
+test('WI-19 ⑧ 판매 중지된 공연, 더해 놓고 승인을 기다리는 회차, 취소된 회차는 시각과 잠긴 까닭을 글로만 보인다', async () => {
+  for (const [o, saleReview, why] of [
+    [{}, 'SUSPENDED', /판매가 중지된/],
+    [{ pending: true }, 'SUBMITTED', /승인을 기다리는 회차/],
+    [{ status: 'CANCELLED' }, 'APPROVED', /취소된 회차/],
   ]) {
-    const html = await rounds([event(1, o)], { approved });
+    const html = await rounds([event(1, o)], { hasApprovalHistory: true, saleReview });
     assert.deepEqual(timeInputs(html), [], String(why));
     assert.match(textOf(html), why);
     assert.match(textOf(html), /19:00/);

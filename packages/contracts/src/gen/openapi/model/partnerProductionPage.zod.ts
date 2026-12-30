@@ -22,8 +22,8 @@ export const PartnerProductionPage = zod.object({
   "suspensionReasonCode": zod.union([zod.literal('SELLER_IDENTITY'),zod.literal('LEGAL_REQUEST'),zod.literal('FRAUD_SUSPECTED'),zod.literal('OTHER'),zod.literal(null)]).nullish().describe('SUSPENDED일 때 사유 코드(ADR-0123 결정 2). 사유 원문은 싣지 않는다'),
   "firstOpenAt": zod.iso.datetime({"offset":true}).optional().describe('회차 가운데 가장 이른 오픈 시각'),
   "saleStatus": zod.union([zod.literal('UPCOMING'),zod.literal('ON_SALE'),zod.literal('ALL_HELD'),zod.literal('SOLD_OUT'),zod.literal('ENDED'),zod.literal(null)]).nullish().describe('공연 하나로 모은 판매 상태 [가정]. 판매 승인 전과 판매 중지 중에는 null'),
-  "pgPrimary": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish().describe('표의 결제사 칸(xl 화면). 회차마다 다르면 첫 회차 값 [가정]'),
-  "payoutHoldReason": zod.union([zod.literal('KYC'),zod.literal('ACCOUNT_CHANGE'),zod.literal('BALANCE'),zod.literal('ACCOUNT_MISMATCH'),zod.literal('SALE_SUSPENDED'),zod.literal(null)]).nullish().describe('표의 정산 칸(xl 화면). 지급 보류 중일 때만(settlement §6)')
+  "pgPrimary": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish().describe('늘 null이다. 화면에서 결제사 칸을 뺐다(ADR-0696). 다음 계약 정리에서 지운다'),
+  "payoutHoldReason": zod.union([zod.literal('KYC'),zod.literal('ACCOUNT_CHANGE'),zod.literal('BALANCE'),zod.literal('ACCOUNT_MISMATCH'),zod.literal('SALE_SUSPENDED'),zod.literal(null)]).nullish().describe('늘 null이다. 화면에서 정산 칸을 뺐고 지급 보류는 할 일 카드와 정산 화면이 알린다(ADR-0696). 다음 계약 정리에서 지운다')
 }).describe('파트너 공연 목록의 한 줄(SCR-062). 판매자 칸은 요청 테넌트로 정해져 싣지 않는다')),
   "nextCursor": zod.string().nullable()
 })

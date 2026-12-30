@@ -1,5 +1,6 @@
 // 예매 취소 Saga의 값·결과(docs/features/transfer-refund.md §3.1·§4·§5, docs/features/payment.md §4.1, POL-032·POL-038, BUILD_ORDER GAT-080).
 import { createHash } from 'node:crypto';
+import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 
 /** order_cancellation.reason. GAT-080은 팬 취소(USER)와 부정 예매 취소(FRAUD)를 먼저 구현한다 */
 export const CANCELLATION_REASONS = [
@@ -127,6 +128,8 @@ export interface CancellationOrderView {
   readonly ticketPrice: number;
   /** 주문을 만든 시각(예매 완료 시점, 24시간 계산의 시작) */
   readonly bookedAtMs: number;
+  /** 주문에 적어 둔 판매자의 공제율 구간. 없으면 기본 공제표다(ADR-0695) */
+  readonly refundFees?: readonly RefundFeeBand[] | undefined;
   /** 판매 종료 시각(공연 시작 24시간 전). 공연 시작은 이 값 + 24시간이다 */
   readonly saleEndsAtMs: number;
   /** 입장 시작 시각(있을 때) */

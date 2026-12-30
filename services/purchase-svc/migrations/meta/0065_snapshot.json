@@ -1,6 +1,6 @@
 {
   "id": "b599b9a0-b9ed-457f-83b5-6d13b12b8b6a",
-  "prevId": "8bba9f4c-cc34-4edd-9fc2-3f11a6ad7a90",
+  "prevId": "4aaf2e03-c6e9-48fc-9b0c-58b769ce41c7",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1335,6 +1335,12 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "refund_fees": {
+          "name": "refund_fees",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -1429,6 +1435,10 @@
         "purchase_order_seat_assignment_check": {
           "name": "purchase_order_seat_assignment_check",
           "value": "\"purchase_order\".\"seat_assignment\" in ('PICK', 'AUTO')"
+        },
+        "purchase_order_refund_fees_check": {
+          "name": "purchase_order_refund_fees_check",
+          "value": "jsonb_typeof(\"purchase_order\".\"refund_fees\") = 'array'"
         }
       },
       "isRLSEnabled": false
@@ -1841,6 +1851,12 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "refund_fees": {
+          "name": "refund_fees",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -1991,6 +2007,10 @@
         "walkup_sale_refund_check": {
           "name": "walkup_sale_refund_check",
           "value": "\"walkup_sale\".\"refund_status\" in ('PENDING', 'DONE', 'FAILED') and \"walkup_sale\".\"refund_amount\" between 0 and \"walkup_sale\".\"amount\""
+        },
+        "walkup_sale_refund_fees_check": {
+          "name": "walkup_sale_refund_fees_check",
+          "value": "jsonb_typeof(\"walkup_sale\".\"refund_fees\") = 'array'"
         }
       },
       "isRLSEnabled": false

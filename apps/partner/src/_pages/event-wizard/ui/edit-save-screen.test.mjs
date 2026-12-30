@@ -108,7 +108,7 @@ test('SCR-021 수정 ⑳ 회차를 저장한 뒤 공연을 다시 읽지 못해�
   s.server.routes[DETAIL] = status(404, 'not-found');
   const [openAt] = s.all((n) => n.getAttribute('type') === 'datetime-local').slice(-1);
   await s.change(openAt, '2099-12-11T20:00');
-  await s.click(buttonIn(s.tree(), '1회차 시각 저장'));
+  await s.click(buttonIn(s.tree(), '1회차 저장'));
   await s.until(() => buttonsIn(s.tree(), '새 내용 불러오기').length === 1, '새 내용을 받지 못했다는 안내');
   assert.equal(valueOf(s, 'e-title'), '고치던 제목');
   s.server.routes[DETAIL] = read;
@@ -164,9 +164,9 @@ test('SCR-021 수정 ㉓ 회차 시각도 저장의 답을 잃은 뒤의 412를 
   });
   const openAt = () => s.all((n) => n.getAttribute('type') === 'datetime-local').at(-1);
   await s.change(openAt(), '2099-12-11T20:00');
-  await press(s, '1회차 시각 저장');
+  await press(s, '1회차 저장');
   assert.match(s.alerts(), /이미 저장됐을 수 있습니다/);
-  await press(s, '1회차 시각 저장');
+  await press(s, '1회차 저장');
   assert.match(s.alerts(), /앞서 보낸 저장이 들어갔거나 다른 사람이 먼저/);
   assert.equal(openAt().value, '2099-12-11T20:00');
 });

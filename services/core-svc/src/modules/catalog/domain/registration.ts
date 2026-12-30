@@ -16,11 +16,13 @@ export interface EventDraft {
   openBatch: boolean;
   seatAssignment: SeatAssignment;
   perPersonLimit: number;
+  /** 가상계좌를 받는 회차인가(POL-014). 대형으로 승인된 회차는 이 값과 상관없이 받지 않는다 */
+  virtualAccountAllowed: boolean;
 }
 
-/** 계약의 기본값(로비 10분 [가정], 재입장 불허, 정렬 두 값 켬, 직접 선택, 1인 4매 [가정]) */
+/** 계약의 기본값(로비 10분 [가정], 재입장 불허, 정렬 두 값 켬, 직접 선택, 1인 4매 [가정], 가상계좌 받음) */
 export function withEventDefaults(e: Pick<EventDraft, 'openAt' | 'startsAt' | 'endsAt'> & Partial<EventDraft>): EventDraft {
-  return { lobbyMinutes: 10, reentryAllowed: false, lobbyShuffle: true, openBatch: true, seatAssignment: 'PICK', perPersonLimit: 4, ...e };
+  return { lobbyMinutes: 10, reentryAllowed: false, lobbyShuffle: true, openBatch: true, seatAssignment: 'PICK', perPersonLimit: 4, virtualAccountAllowed: true, ...e };
 }
 
 export type EventDraftProblem = 'event-schedule-invalid' | 'queue-order-invalid';

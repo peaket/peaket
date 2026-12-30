@@ -17,11 +17,13 @@ export interface RoundTimeFieldsProps {
   idOf: (field: RoundTimeField) => string;
   times: RoundTimes;
   errorOf: (field: RoundTimeField) => string | undefined;
+  /** 오픈한 뒤라 바꿀 수 없는 칸 */
+  locked?: readonly string[];
   disabled?: boolean;
   onChange: (field: RoundTimeField, value: string) => void;
 }
 
-export function RoundTimeFields({ idOf, times, errorOf, disabled, onChange }: RoundTimeFieldsProps) {
+export function RoundTimeFields({ idOf, times, errorOf, locked = [], disabled, onChange }: RoundTimeFieldsProps) {
   const saleEndId = `${idOf('openAt')}-sale-end`;
   const saleEnd = saleEndOf(times.startsAt);
   return (
@@ -42,7 +44,7 @@ export function RoundTimeFields({ idOf, times, errorOf, disabled, onChange }: Ro
                   type="datetime-local"
                   max="9999-12-31T23:59"
                   value={times[field]}
-                  disabled={disabled}
+                  disabled={disabled || locked.includes(field)}
                   onChange={(e) => onChange(field, e.target.value)}
                   {...errorAttrs(id, error, field === 'openAt' ? saleEndId : undefined)}
                 />

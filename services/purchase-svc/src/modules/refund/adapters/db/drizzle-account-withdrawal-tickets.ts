@@ -5,6 +5,7 @@
 // unusedTicketsOf·pendingRefunds의 문장 시간 한도는 부르는 쪽이 준다. cancellationStatus는 행 하나를 기본 키로 읽어 한도를 두지 않는다. 연결 실패·문장 시간 초과 같은 일시 오류는 WithdrawalOrdersUnavailable(gRPC UNAVAILABLE)이고,
 // 그 밖의 SQL 오류는 그대로 던진다(INTERNAL). 주문·표·취소 행을 바꾸는 SQL은 쓰지 않는다.
 import { type Database, isTransientError } from '@peaket/platform';
+import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import { sql } from 'drizzle-orm';
 import { accountWithAbsorbed, WithdrawalOrdersUnavailable } from '../../../booking/index.js';
 import type { WithdrawalTicket, WithdrawalTicketStore } from '../../domain/account-withdrawal-tickets.js';
@@ -13,7 +14,7 @@ import type { WithdrawalTicket, WithdrawalTicketStore } from '../../domain/accou
 const UNUSED_ORDER_STATUSES = sql.raw(`o.status in ('CONFIRMED', 'PARTIALLY_REFUNDED')`);
 
 // drizzle-orm/node-postgres의 tx.execute는 TIMESTAMPTZ를 Date가 아니라 글이나 Date로 돌려준다(같은 저장소의 drizzle-event-refund-targets.ts와 같은 꼴로 읽는다)
-type Row = { ticket_id: string; order_id: string; event_id: string; unit_price: number | string; created_at: Date | string };
+type Row = { ticket_id: string; order_id: string; event_id: string; unit_price: number | string; created_at: Date | string; refund_fees: RefundFeeBand[] | null };
 
 export class DrizzleWithdrawalTickets implements WithdrawalTicketStore {
   constructor(private readonly database: Database) {}
@@ -24,7 +25,7 @@ export class DrizzleWithdrawalTickets implements WithdrawalTicketStore {
       rows = await this.database.transaction(
         async (tx) => {
           const r = await tx.execute(sql`
-            select i.ticket_id, i.order_id, o.event_id, i.unit_price, o.created_at
+            select i.ticket_id, i.order_id, o.event_id, i.unit_price, o.created_at, o.refund_fees
               from order_item i
               join purchase_order o on o.id = i.order_id
              where o.account_id = any(${accountWithAbsorbed(accountId)})
@@ -40,7 +41,14 @@ export class DrizzleWithdrawalTickets implements WithdrawalTicketStore {
       if (isTransientError(e)) throw new WithdrawalOrdersUnavailable(e);
       throw e;
     }
-    return rows.map((row) => ({ ticketId: row.ticket_id, orderId: row.order_id, eventId: row.event_id, ticketPrice: Number(row.unit_price), bookedAtMs: new Date(row.created_at).getTime() }));
+    return rows.map((row) => ({
+      ticketId: row.ticket_id,
+      orderId: row.order_id,
+      eventId: row.event_id,
+      ticketPrice: Number(row.unit_price),
+      bookedAtMs: new Date(row.created_at).getTime(),
+      ...(row.refund_fees !== null ? { refundFees: row.refund_fees } : {}),
+    }));
   }
 
   /** 그 계정 주문의 order_cancellation 가운데 사유 ACCOUNT_WITHDRAWAL이고 상태가 REQUESTED·REFUND_PENDING인 표 수 */

@@ -492,6 +492,7 @@ erDiagram
         bool open_batch "오픈 직후 동시 도착 묶음, 기본 true. CHECK(lobby_shuffle OR open_batch). 이름(HYBRID·PREQUEUE_SHUFFLE·FIFO)은 두 값에서 계산(ADR-0118)"
         text seat_assignment "PICK|AUTO"
         int per_person_limit
+        bool virtual_account_allowed "가상계좌를 받는 회차인지. 기본 true, 재승인 대상(0176, POL-014, ADR-0696). 대형(scale LARGE)이면 이 값과 상관없이 받지 않는다"
         int version "고치기 If-Match의 판(1부터, 회차 고치기마다 +1. 변경분에 둘 때도 오른다, 추천 적용 2026-11-10, ADR-0261 결정 4). 판매 정책 규칙은 회차가 아니라 공연의 sale_policy다(ADR-0261 결정 1)"
         text pg_primary "TOSS|PORTONE, 결제사 지정(POL-036). 판매 승인 뒤에는 비지 않음(비었으면 승인 때 플랫폼 기본값 저장, ADR-0062)"
         text pg_fallback "TOSS|PORTONE|NULL"
@@ -945,6 +946,7 @@ erDiagram
         int seat_gen "결제 접수 때 적은 좌석 Redis 다시 만들기 판 번호(명세 accept). 판매 예약은 이 번호가 seat_rebuild의 지금 번호와 같을 때만 커밋한다(OPEN[15], PRF-165)"
         timestamptz pinned_at "Saga 묶기가 OK인 뒤 적는 시각(판 번호 seat_gen과 같은 UPDATE). 다시 만들기가 결제 접수한 묶인 주문의 좌석을 되살리는 근거(PRF-167)"
         uuid hold_id "주문을 만든 홀드(UNIQUE: 한 홀드에 주문 하나, 겹치면 409 hold-already-ordered). 실패 해제·다시 만들기가 주문 기준으로 쓴다(추천 적용 2026-11-05, BUILD_ORDER PRF-161)"
+        jsonb refund_fees "주문을 만들 때 승인되어 있던 판매자의 취소 공제율 구간 배열. NULL이나 빈 배열이면 POL-032 기본 공제표(0063, ADR-0695)"
         text purchase_session_id "주문을 만든 구매 세션. 결제 시도·접수가 '이 구매 세션의 주문'을 가린다(PRF-161, 사건에는 CREATED에만 싣는다). 인덱스 purchase_order_session_idx (purchase_session_id)로 세션이 끝날 때 그 세션의 열린 주문을 찾는다(마이그레이션 0011, 추천 적용 2026-11-09, BUILD_ORDER PRF-172)"
         timestamptz created_at
     }
@@ -1013,6 +1015,7 @@ erDiagram
         timestamptz refund_failed_at "결제사가 거절한 때(부분 색인 walkup_sale_refund_failed_idx). 다시 보내면 비운다"
         timestamptz refund_case_opened_at "거절을 CS 처리함이 받은 때. 비어 있으면 1분마다 다시 알린다"
         uuid refund_op_approval_id "마지막으로 실행한 결제 도구 승인. 같은 승인을 다시 실행해도 한 번이다"
+        jsonb refund_fees "판매를 시작할 때의 취소 공제율 구간. purchase_order.refund_fees와 같은 뜻(0063, ADR-0695)"
     }
     walkup_sale_item {
         uuid sale_id PK

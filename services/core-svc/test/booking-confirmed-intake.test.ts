@@ -30,7 +30,7 @@ describe('F-06-8 예매 확정 알림', () => {
     expect([...t.store.jobs.keys()].sort()).toEqual([emailKey, `BOOKING_CONFIRMED:${t.orderId}:CONFIRMED:${t.accountId}:ALIMTALK`, ...pushKeys].sort());
     for (const job of t.store.jobs.values()) {
       expect(job).toMatchObject({ kind: 'BOOKING_CONFIRMED', targetId: t.orderId, accountId: t.accountId, status: 'PENDING' });
-      expect((job as JobWithVersion).templateVersion).toBe('v2');
+      expect((job as JobWithVersion).templateVersion).toBe('v3');
       expect(job.expiresAt.getTime() - job.createdAt.getTime()).toBe(24 * 60 * 60 * 1000);
       expect(Object.keys(job.vars).sort()).toEqual(VARS_KEYS);
     }
@@ -104,11 +104,11 @@ describe('F-06-8 예매 확정 알림', () => {
 
     // 실패·DEAD는 이메일 지표·SEV3로 남고, 주문·결제·발권 변경 스파이와 fetch를 부르지 않는다(ADR-0180)
     const failed = setupBooking({ subscriptions: 1 });
-    const emailJob = bookingJob(failed, { channel: 'EMAIL', templateVersion: 'v2' });
+    const emailJob = bookingJob(failed, { channel: 'EMAIL', templateVersion: 'v3' });
     const pushJob = bookingJob(failed, {
       channel: 'WEB_PUSH',
       subscriptionKey: [...failed.store.push.values()][0]!.endpointHash,
-      templateVersion: 'v2',
+      templateVersion: 'v3',
     });
     failed.mail.fail.push(new MailTransportError('PERMANENT', '400'));
     failed.push.responses.push(500);
@@ -142,7 +142,7 @@ describe('F-06-8 예매 확정 알림', () => {
 
     // 5분 [가정]을 넘긴 발송은 지연 지표와 99% 경보의 원천 신호를 남긴다
     const late = setupBooking({ subscriptions: 0 });
-    bookingJob(late, { channel: 'EMAIL', templateVersion: 'v2', createdAt: NOW - 5 * 60_000 - 1 });
+    bookingJob(late, { channel: 'EMAIL', templateVersion: 'v3', createdAt: NOW - 5 * 60_000 - 1 });
     expect((await late.worker.processDue(new Date(NOW))).sent).toBe(1);
     const lateLatency = late.counts.latency.find((x) => x.kind === 'BOOKING_CONFIRMED' && x.channel === 'EMAIL');
     expect(lateLatency).toBeTruthy();

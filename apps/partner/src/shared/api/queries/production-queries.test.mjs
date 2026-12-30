@@ -47,7 +47,7 @@ test('FE-T50 파트너 11 등록 정보 고치기는 받아 둔 값이 있어도
   assert.equal(s.frames.some((f) => f.querySelectorAll('input').some((n) => n.value === TITLE)), false, '옛 값이 폼에 잠깐이라도 들어갔다');
   assert.equal(asked(s, DETAIL), 2);
   await s.change(titles()[0], '고친 제목');
-  await press(s, /저장/);
+  await press(s, '저장');
   const [sent] = s.server.calls.filter((c) => c.method === 'PATCH');
   assert.equal(sent.headers['if-match'], '"9"');
 });

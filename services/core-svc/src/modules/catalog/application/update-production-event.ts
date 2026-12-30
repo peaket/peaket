@@ -12,7 +12,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
 import { parseSalePolicy } from '@peaket/validation/sale-policy';
 import { checkEventDraft, type EventDraft } from '../domain/registration.js';
-import { type EventEditable, SALE_STORE, type SaleState, type SaleStore, type SaleTx } from '../domain/sale-ports.js';
+import { type EventEditable, SALE_STORE, sameEventValue, type SaleState, type SaleStore, type SaleTx } from '../domain/sale-ports.js';
 import { versionOfEtag } from '../domain/seatmap-layout.js';
 import type { Caller } from './import-seatmap.js';
 import { eventScheduleInvalid, notFound, partnerAdminRequired, preconditionFailed, preconditionRequired, productionSuspended, queueOrderInvalid, saleSettingLocked, salePolicyInvalid } from './problems.js';
@@ -37,8 +37,6 @@ const LOCKED_AFTER_OPEN: readonly (keyof EventEditable)[] = ['lobbyShuffle', 'op
 
 /** 입장 시작 하한과 러닝타임 규칙에 쓰이는 칸. 하나라도 바뀌면 두 규칙을 함께 본다(ADR-0507 결정 1) */
 const DERIVED_RULE_FIELDS: readonly (keyof EventEditable)[] = ['startsAt', 'entryOpensAt', 'endsAt'];
-
-const same = (a: unknown, b: unknown) => (a instanceof Date || b instanceof Date ? (a as Date | null)?.getTime() === (b as Date | null)?.getTime() : a === b);
 
 /** 1인 한도를 바꾼 뒤 상태 전체의 규칙 한도 넘김(전후를 견주지 않는다: 앞서 있던 넘김도 고친 뒤 상태에 남으면 거절한다, 리뷰 A5) */
 function limitIssues(st: SaleState, eventId: string, perPersonLimit: number) {
@@ -73,7 +71,7 @@ export class UpdateProductionEvent {
       const approvedBefore = st.production.saleApprovedAt !== null;
       const now = new Date(this.clock.now());
       const current: EventEditable = { ...pickEditable(row), ...st.eventChanges[q.eventId] };
-      const changed = (Object.keys(q.patch) as (keyof EventEditable)[]).filter((k) => !same(q.patch[k], current[k]));
+      const changed = (Object.keys(q.patch) as (keyof EventEditable)[]).filter((k) => !sameEventValue(q.patch[k], current[k]));
       // 오픈 뒤 잠금은 승인 이력이 있는 공연에만 걸고, 공개본의 오픈 시각으로 본다(경계 포함)
       if (approvedBefore && now.getTime() >= row.openAt.getTime()) this.#assertNotLocked(at, q.who, changed);
       // 같은 값만 보냈으면 아무것도 바꾸지 않는다(판도 그대로)
@@ -162,5 +160,5 @@ export class UpdateProductionEvent {
 }
 
 function pickEditable(e: EventEditable): EventEditable {
-  return { openAt: e.openAt, lobbyMinutes: e.lobbyMinutes, entryOpensAt: e.entryOpensAt, startsAt: e.startsAt, endsAt: e.endsAt, lobbyShuffle: e.lobbyShuffle, openBatch: e.openBatch, seatAssignment: e.seatAssignment, perPersonLimit: e.perPersonLimit };
+  return { openAt: e.openAt, lobbyMinutes: e.lobbyMinutes, entryOpensAt: e.entryOpensAt, startsAt: e.startsAt, endsAt: e.endsAt, lobbyShuffle: e.lobbyShuffle, openBatch: e.openBatch, seatAssignment: e.seatAssignment, perPersonLimit: e.perPersonLimit, virtualAccountAllowed: e.virtualAccountAllowed };
 }

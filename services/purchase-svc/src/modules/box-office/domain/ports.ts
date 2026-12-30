@@ -1,4 +1,5 @@
 // 매표소 모듈의 포트(ADR-0648). 구현은 adapters에 있다.
+import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import type { SeatRef } from '../../inventory/index.js';
 import type { CompensableCancellation, PaperCompensation } from './paper-claim.js';
 import type { SellerTally } from './seller-tally.js';
@@ -24,6 +25,8 @@ export interface NewWalkupSale {
   readonly deviceId: string;
   readonly seats: readonly WalkupSeat[];
   readonly amount: number;
+  /** 지금 적용되는 판매자의 취소 공제율 구간. 없으면 기본 공제표다 */
+  readonly refundFees?: readonly RefundFeeBand[] | undefined;
   readonly idempotencyKey: string;
   readonly holdExpiresAtMs: number;
   readonly nowMs: number;
@@ -212,6 +215,8 @@ export interface BoxOfficeEvent {
   readonly saleEndsAtMs: number;
   readonly entryOpensAtMs: number;
   readonly eventStartsAtMs: number;
+  /** 판매 정책이 정한 취소 공제율 구간. 없으면 기본 공제표다 */
+  readonly refundFees?: readonly RefundFeeBand[] | undefined;
 }
 
 /** 좌석맵과 회차 설정 */

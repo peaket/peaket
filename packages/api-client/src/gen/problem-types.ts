@@ -436,6 +436,8 @@ export type ProblemType =
   | 'product-shipping-fee-required'
   | 'product-ticket-link-invalid'
   | 'product-type-invalid'
+  | 'production-approved-not-deletable'
+  | 'production-delete-blocked'
   | 'production-image-not-taken-down'
   | 'production-suspended'
   | 'production-youth-harmful'
@@ -545,6 +547,7 @@ export type ProblemType =
   | 'sale-review-payout-registration-incomplete'
   | 'sale-review-pg-unavailable'
   | 'sale-review-place-missing'
+  | 'sale-review-producer-missing'
   | 'sale-review-request-invalid'
   | 'sale-review-scales-missing'
   | 'sale-review-seatmap-missing'
@@ -1091,6 +1094,8 @@ export const PROBLEM_TYPES = {
   'product-shipping-fee-required': { status: 422, title: "택배 상품은 배송비가 필요합니다" },
   'product-ticket-link-invalid': { status: 422, title: "티켓 연동 여부와 연결 회차가 맞지 않습니다" },
   'product-type-invalid': { status: 422, title: "쓸 수 없는 상품 유형입니다" },
+  'production-approved-not-deletable': { status: 409, title: "판매 승인을 받은 적이 있어 지울 수 없습니다" },
+  'production-delete-blocked': { status: 409, title: "먼저 정리할 것이 있어 지울 수 없습니다" },
   'production-image-not-taken-down': { status: 409, title: "내린 적이 없는 그림은 되돌릴 수 없습니다" },
   'production-suspended': { status: 409, title: "판매 중지 중에는 바꿀 수 없습니다" },
   'production-youth-harmful': { status: 422, title: "청소년 유해 공연은 등록할 수 없습니다" },
@@ -1200,6 +1205,7 @@ export const PROBLEM_TYPES = {
   'sale-review-payout-registration-incomplete': { status: 409, title: "지급대행 등록이 끝나지 않아 승인할 수 없습니다" },
   'sale-review-pg-unavailable': { status: 422, title: "기본 결제사 채널이 꺼져 있어 승인할 수 없습니다" },
   'sale-review-place-missing': { status: 422, title: "새 공연장 요청은 연결할 공연장을 골라 주세요" },
+  'sale-review-producer-missing': { status: 422, title: "판매 승인을 요청하려면 기획사·제작사가 필요합니다" },
   'sale-review-request-invalid': { status: 422, title: "판매 승인 요청을 받을 수 없습니다" },
   'sale-review-scales-missing': { status: 422, title: "모든 회차의 공연 규모를 정해 주세요" },
   'sale-review-seatmap-missing': { status: 422, title: "판매할 좌석이 있는 좌석맵이 필요합니다" },

@@ -105,8 +105,8 @@ describe('F-04-1 파트너 실시간 판매 현황 REST', () => {
         waiting: 560,
         queueEntries: 800,
         sections: [
-          { sectionId: 'A', remaining: 70 },
-          { sectionId: 'B', remaining: 50 },
+          { sectionId: 'A', total: 100, remaining: 70 },
+          { sectionId: 'B', total: 50, remaining: 50 },
         ],
         // 이 회차의 첫 조회라 분당 판매 점이 아직 없다
         soldPerMinute: [],

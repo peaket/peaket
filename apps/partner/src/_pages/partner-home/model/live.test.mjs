@@ -71,24 +71,22 @@ test('F-07-12 AC-05 UH-03 판매 중지는 사유 코드를 d5 문구로 바꾸�
 
 test('F-07-12 AC-05 UH-04 다음 할 일은 반려·판매 중지·승인 대기·판매 중에 따라 다르다', async () => {
   const { nextActionsOf } = await load();
-  const edit = [{ href: '/events/prod-1/edit', label: '고쳐서 다시 요청' }];
-  assert.deepEqual(nextActionsOf(summary({ saleReview: 'SUBMITTED', hasApprovalHistory: false })), []);
-  assert.deepEqual(nextActionsOf(summary({ saleReview: 'SUBMITTED', hasApprovalHistory: true })), []);
-  assert.deepEqual(nextActionsOf(summary({ saleReview: 'REJECTED', hasApprovalHistory: false })), edit);
-  assert.deepEqual(nextActionsOf(summary({ saleReview: 'REJECTED', hasApprovalHistory: true })), edit);
-  assert.deepEqual(nextActionsOf(summary({ saleReview: 'DRAFT', hasApprovalHistory: false })), []);
-  assert.deepEqual(nextActionsOf(summary({ saleReview: 'SUSPENDED', hasApprovalHistory: true })), [
-    { href: 'mailto:partners@peaket.example', label: '파트너 지원 문의' },
-  ]);
-  for (const saleStatus of ['UPCOMING', 'ON_SALE', 'ALL_HELD', 'ENDED']) {
-    assert.deepEqual(nextActionsOf(summary({ saleReview: 'APPROVED', saleStatus })), [
-      { href: '/events/prod-1/live', label: '판매 현황' },
-      { href: '/events/prod-1/staff', label: '현장' },
-    ]);
-  }
-  assert.deepEqual(nextActionsOf(summary({ saleReview: 'APPROVED', saleStatus: 'SOLD_OUT' })), [
+  const edit = { href: '/events/prod-1/edit', label: '고쳐서 다시 요청' };
+  const support = { href: 'mailto:partners@peaket.site', label: '파트너 지원 문의' };
+  const running = [
     { href: '/events/prod-1/live', label: '판매 현황' },
-  ]);
+    { href: '/events/prod-1/staff', label: '현장' },
+  ];
+  assert.deepEqual(nextActionsOf(summary({ saleReview: 'DRAFT', hasApprovalHistory: false })), []);
+  assert.deepEqual(nextActionsOf(summary({ saleReview: 'SUBMITTED', hasApprovalHistory: false })), []);
+  assert.deepEqual(nextActionsOf(summary({ saleReview: 'REJECTED', hasApprovalHistory: false })), [edit]);
+  // 승인 이력이 있으면 판매와 입장이 이어지므로 두 링크가 늘 있다(ADR-0696)
+  assert.deepEqual(nextActionsOf(summary({ saleReview: 'SUBMITTED', hasApprovalHistory: true })), running);
+  assert.deepEqual(nextActionsOf(summary({ saleReview: 'REJECTED', hasApprovalHistory: true })), [edit, ...running]);
+  assert.deepEqual(nextActionsOf(summary({ saleReview: 'SUSPENDED', hasApprovalHistory: true })), [support, ...running]);
+  for (const saleStatus of ['UPCOMING', 'ON_SALE', 'ALL_HELD', 'SOLD_OUT', 'ENDED']) {
+    assert.deepEqual(nextActionsOf(summary({ saleReview: 'APPROVED', hasApprovalHistory: true, saleStatus })), running, saleStatus);
+  }
 });
 
 test('F-07-12 AC-05 UH-05 필터 이름은 API 값으로 바꾸고 재승인·변경 반려는 승인 이력을 함께 보낸다', async () => {

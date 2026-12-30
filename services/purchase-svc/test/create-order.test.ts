@@ -153,6 +153,16 @@ describe('새 주문(NewOrder) 칸', () => {
     expect(fx.lastOrder().seatAssignment).toBe('PICK');
   });
 
+  test('P-T100 ⑥ 지금 적용되는 판매자의 공제율 구간을 주문에 적고, 없으면 적지 않는다', async () => {
+    const refundFees = [{ daysLeft: { gte: 7, lte: 9 }, rate: 5 }];
+    fx.sale = { ...fx.sale!, refundFees };
+    await run();
+    expect(fx.lastOrder().refundFees).toEqual(refundFees);
+    fx.reset();
+    await run();
+    expect(fx.lastOrder()).not.toHaveProperty('refundFees');
+  });
+
   test('FR011_주문 ID는 주입 시계로 만든 UUIDv7이다(소문자, 판 7, 앞 48비트 = 지금)', async () => {
     await run();
     const id = fx.lastOrder().id;

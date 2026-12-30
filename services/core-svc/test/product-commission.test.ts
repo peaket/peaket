@@ -244,6 +244,7 @@ describe('J-T30 ①~③ 판매 승인 트랜잭션의 수수료율 고정', () =
         openBatch: true,
         seatAssignment: 'PICK',
         perPersonLimit: 4,
+        virtualAccountAllowed: true,
         reentryAllowed: false,
         addedAt: T2,
         venueId: null,

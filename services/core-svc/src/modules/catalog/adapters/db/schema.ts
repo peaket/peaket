@@ -412,6 +412,8 @@ export const event = pgTable(
     openBatch: boolean('open_batch').notNull().default(true),
     seatAssignment: text('seat_assignment').notNull().default('PICK'),
     perPersonLimit: integer('per_person_limit').notNull().default(4),
+    /** 가상계좌를 받는 회차인가(0176, POL-014). 대형으로 승인된 회차는 이 값과 상관없이 받지 않는다(acceptsVirtualAccount) */
+    virtualAccountAllowed: boolean('virtual_account_allowed').notNull().default(true),
     /** 판매 승인 때 정한 공연 규모(회차 칸, ADR-0093). 승인 전에는 비어 있다 */
     scale: text('scale'),
     /** 판매 승인 때 고정한 회차 결제사 지정(payment §2.2, ADR-0062 결정 33). 승인 전에는 비어 있다 */

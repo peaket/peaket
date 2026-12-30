@@ -17,8 +17,9 @@
 // - drizzle-kit이 이 파일을 읽으므로 도메인 파일을 가져오지 않는다(도메인 → inventory 공개 면 → Nest 모듈까지 끌려 온다).
 //   상태 목록은 도메인 상수 ORDER_STATUSES와 같은 차례로 글로 적는다(inventory schema.ts의 seat_sale 상태 목록과 같은 방식).
 import { idempotencyRecordTable } from '@peaket/platform';
+import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, check, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -66,6 +67,8 @@ export const purchaseOrder = pgTable(
     pinnedAt: at('pinned_at'),
     // 우선 구매 보류에서 만든 주문이면 그 권리 ID(0020, GAT-135). 결제 실패·만료 때 권리의 보류로 되돌리는 근거다
     priorityGrantId: uuid('priority_grant_id'),
+    // 살 때 적용되던 판매자의 취소 공제율 구간(0063, ADR-0695). 비었으면 기본 공제표다. 뒤에 규칙이 바뀌어도 고치지 않는다
+    refundFees: jsonb('refund_fees').$type<RefundFeeBand[]>(),
   },
   (t) => [
     // 한 홀드에 주문 하나(docs/data.md §5 '주문 생성'). 뒤 쪽 트랜잭션은 유일 확인에서 앞 쪽 커밋을 기다리고 23505로 끝난다
@@ -83,6 +86,7 @@ export const purchaseOrder = pgTable(
     check('purchase_order_event_seq_check', sql`${t.eventSeq} >= 1`),
     check('purchase_order_payment_event_seq_check', sql`${t.paymentEventSeq} >= 0`),
     check('purchase_order_seat_assignment_check', sql`${t.seatAssignment} in ('PICK', 'AUTO')`),
+    check('purchase_order_refund_fees_check', sql`jsonb_typeof(${t.refundFees}) = 'array'`),
   ],
 );
 

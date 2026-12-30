@@ -74,7 +74,7 @@ const SEAT_MAP: SeatMapRow[] = [
   { layoutVersion: 1, sectionId: 'A', tierId: 'R', seatCount: 50 },
   { layoutVersion: 2, sectionId: 'A', tierId: 'R', seatCount: 25 },
   { layoutVersion: 2, sectionId: 'A', tierId: 'R', seatCount: 15 },
-  { layoutVersion: 2, sectionId: 'B', tierId: 'S', seatCount: 60 },
+  { layoutVersion: 2, sectionId: 'B', sectionName: 'B구역', tierId: 'S', seatCount: 60 },
 ];
 
 describe('F-04-1 도메인: 누적·잔여석·1초 칸', () => {
@@ -94,7 +94,7 @@ describe('F-04-1 도메인: 누적·잔여석·1초 칸', () => {
       lastTradeLoadedMs: T0 - 2_000,
     });
     const map = seatMapOf(SEAT_MAP);
-    expect(map).toEqual({ layoutVersion: 2, total: 100, bySection: { A: 40, B: 60 }, byTier: { R: 40, S: 60 }, sectionNames: {}, tierNames: {} });
+    expect(map).toEqual({ layoutVersion: 2, total: 100, bySection: { A: 40, B: 60 }, byTier: { R: 40, S: 60 }, sectionNames: { B: 'B구역' }, tierNames: {} });
     // 잔여석 = 판매 대상 − 판매 좌석(홀드·결제 중은 빼지 않는다, ADR-0072)
     expect(remainingOf(cum, map)).toEqual({ total: 88, bySection: { A: 33, B: 55 }, byTier: { R: 33, S: 55 } });
   });
@@ -228,8 +228,8 @@ describe('F-04-1 도메인: 파트너 판매 현황', () => {
       waiting: 350,
       queueEntries: 500,
       sections: [
-        { sectionId: 'A', remaining: 10 },
-        { sectionId: 'B', remaining: 20 },
+        { sectionId: 'A', total: 40, remaining: 10 },
+        { sectionId: 'B', name: 'B구역', total: 60, remaining: 20 },
       ],
       soldPerMinute: [
         { minute: iso(T0 + 1 * MIN), sold: 10 },
@@ -346,8 +346,8 @@ describe('F-04-1 RtBoard(0.5초 조회 보드)', () => {
       waiting: 650,
       queueEntries: 1_000,
       sections: [
-        { sectionId: 'A', remaining: 33 },
-        { sectionId: 'B', remaining: 55 },
+        { sectionId: 'A', total: 40, remaining: 33 },
+        { sectionId: 'B', name: 'B구역', total: 60, remaining: 55 },
       ],
       soldPerMinute: [],
     });

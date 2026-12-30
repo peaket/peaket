@@ -1,6 +1,6 @@
 // 도메인 층: 판매 정책 규칙·판매 자격 명단의 순수 판정(ADR-0261 결정 3~7, docs/features/queue-admission.md §3 '판매 자격 명단', BUILD_ORDER HOT-250).
 // 규칙의 읽기·평가는 @peaket/validation/sale-policy의 공개 함수 넷만 쓰고, 여기는 명단 줄 해석·잠금·파기 시각·명단 키가 걸리는 회차를 둔다.
-import { evaluateSalePolicy, type Condition, type RefundBand, type SalePolicyRule } from '@peaket/validation/sale-policy';
+import { evaluateSalePolicy, type Condition, type SalePolicyRule } from '@peaket/validation/sale-policy';
 import { type EventStatus, SALE_END_BEFORE_START_MS } from './production.js';
 
 /** 명단 키(영문 소문자·숫자·하이픈 3~32자, 규칙의 buyer.lists 값) */
@@ -37,8 +37,6 @@ export const UPLOADS_PER_WINDOW = 20;
 export const UPLOAD_WINDOW_MS = 60 * 60_000;
 /** 올리기 기록을 지우는 나이 [가정](창보다 넉넉히) */
 export const UPLOAD_LOG_KEEP_MS = 2 * 60 * 60_000;
-/** 공개 요약 refundFees 상한(openapi maxItems, 리뷰 A1) */
-export const MAX_REFUND_FEES = 20;
 
 /** 표시 이름에 둘 수 없는 글자: 제어 문자(C0·DEL·C1, 줄바꿈 포함)·줄·문단 구분·양방향 제어 문자(좌석맵 이름 규칙과 같다, 리뷰 S3)·짝이 깨진 서로게이트 */
 const NAME_FORBIDDEN = /[\p{Cc}\p{Cs}\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
@@ -178,15 +176,6 @@ export function destroyTime(rounds: readonly RoundTimes[]): Date {
 export function listEventIds(rules: readonly SalePolicyRule[], key: string, rounds: readonly RoundTimes[]): string[] {
   const using = rulesUsing(rules, key);
   return rounds.filter((r) => r.status !== 'CANCELLED' && using.some((u) => u.rounds === 'ALL' || u.rounds.includes(r.eventId))).map((r) => r.eventId);
-}
-
-/** 이 회차에 걸리는 공제율 구간(남은 날이 많은 차례, 20개 [가정]까지). 없으면 빈 목록(화면은 POL-032 기본표). 저장 검사가 20개를 넘는 규칙을 막고 여기는 방어로 자른다(리뷰 A1) */
-export function refundBandsFor(rules: readonly SalePolicyRule[], eventId: string): RefundBand[] {
-  return rules
-    .filter((r) => r.refundFee !== undefined && (r.rounds === 'ALL' || r.rounds.includes(eventId)))
-    .flatMap((r) => r.refundFee!.map((b) => ({ daysLeft: { gte: b.daysLeft.gte, lte: b.daysLeft.lte }, rate: b.rate })))
-    .sort((a, b) => b.daysLeft.gte - a.daysLeft.gte)
-    .slice(0, MAX_REFUND_FEES);
 }
 
 /** 매수 범위(1인 한도 상한 10, openapi perPersonLimit) */

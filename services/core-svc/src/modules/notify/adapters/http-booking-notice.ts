@@ -10,7 +10,10 @@ const isStringOrNull = (v: unknown): v is string | null => v === null || typeof 
 const isItemCount = (i: { tierId?: unknown; count?: unknown } | null | undefined): boolean =>
   typeof i?.tierId === 'string' && typeof i.count === 'number' && Number.isSafeInteger(i.count) && i.count >= 0;
 
-/** 금액·좌석 줄은 없어도 되고, 있으면 모양이 맞아야 한다 */
+const isRefundFeeBand = (b: { daysLeft?: { gte?: unknown; lte?: unknown }; rate?: unknown } | null | undefined): boolean =>
+  Number.isSafeInteger(b?.daysLeft?.gte) && Number.isSafeInteger(b?.daysLeft?.lte) && Number.isSafeInteger(b?.rate);
+
+/** 금액·좌석 줄·공제율 구간은 없어도 되고, 있으면 모양이 맞아야 한다 */
 const isNoticeView = (body: Partial<BookingNoticeView>): body is BookingNoticeView =>
   typeof body.status === 'string' &&
   typeof body.noticeAllowed === 'boolean' &&
@@ -19,7 +22,8 @@ const isNoticeView = (body: Partial<BookingNoticeView>): body is BookingNoticeVi
   isStringOrNull(body.bookingNo) &&
   isStringOrNull(body.phoneE164) &&
   (body.amount === undefined || Number.isSafeInteger(body.amount)) &&
-  (body.items === undefined || (Array.isArray(body.items) && body.items.every(isItemCount)));
+  (body.items === undefined || (Array.isArray(body.items) && body.items.every(isItemCount))) &&
+  (body.refundFees === undefined || (Array.isArray(body.refundFees) && body.refundFees.every(isRefundFeeBand)));
 
 export class HttpBookingNoticeReader implements BookingNoticeReader {
   constructor(
@@ -48,6 +52,7 @@ export class HttpBookingNoticeReader implements BookingNoticeReader {
       tierIds: body.tierIds,
       ...(body.amount !== undefined ? { amount: body.amount } : {}),
       ...(body.items !== undefined ? { items: body.items } : {}),
+      ...(body.refundFees !== undefined ? { refundFees: body.refundFees } : {}),
     };
   }
 

@@ -74,13 +74,13 @@ test('WI-19 ⑬ 바꾼 것이 없으면 저장을 눌러도 보내지 않고, �
   assert.deepEqual(roundCalls(s, 1), [[{ startsAt: '2099-12-24T18:30:00+09:00' }, '"7"']]);
 });
 
-test('WI-19 ⑭ 승인 이력이 있으면 재승인을 기다리거나 변경이 반려된 공연도 회차를 고칠 수 없다', async (t) => {
-  for (const saleReview of ['SUBMITTED', 'REJECTED', 'APPROVED']) {
-    const s = await openEdit(t, { detail: { hasApprovalHistory: true, saleReview } });
-    assert.deepEqual(s.all((n) => n.getAttribute('type') === 'datetime-local'), [], saleReview);
+test('WI-19 ⑭ 승인 이력이 있어도 관리자는 회차를 고치고, 이미 재승인을 기다리거나 변경이 반려됐으면 묻지 않고 저장한다', async (t) => {
+  for (const saleReview of ['SUBMITTED', 'REJECTED']) {
+    const s = await openEdit(t, { detail: { hasApprovalHistory: true, saleReview }, routes: roundServer });
+    await change(s, 1, 'openAt', '2099-12-11T20:00');
+    await saveRound(s, 1);
+    assert.deepEqual(roundCalls(s, 1), [[{ openAt: '2099-12-11T20:00:00+09:00' }, '"7"']], saleReview);
   }
-  const first = await openEdit(t, { detail: { hasApprovalHistory: false, saleReview: 'REJECTED' } });
-  assert.equal(cells(first, 1).length, 4, '처음 승인이 반려된 공연은 고칠 수 있어야 한다');
 });
 
 test('WI-19 ⑪ 회차 하나를 저장하면 저장하지 않은 등록 정보 칸과 다른 회차의 시각이 남는다', async (t) => {

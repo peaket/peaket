@@ -544,6 +544,7 @@ export const createPartnerProductionBodyEventsItemSeatAssignmentDefault = `PICK`
 export const createPartnerProductionBodyEventsItemPerPersonLimitDefault = 4;
 export const createPartnerProductionBodyEventsItemPerPersonLimitMax = 10;
 
+export const createPartnerProductionBodyEventsItemVirtualAccountAllowedDefault = true;
 export const createPartnerProductionBodyEventsMax = 50;
 
 export const createPartnerProductionBodySeatmapPriceTiersItemTierIdMax = 30;
@@ -677,7 +678,8 @@ export const CreatePartnerProductionBody = zod.object({
   "lobbyShuffle": zod.boolean().default(createPartnerProductionBodyEventsItemLobbyShuffleDefault).describe('로비 셔플(POL-003, ADR-0118)'),
   "openBatch": zod.boolean().default(createPartnerProductionBodyEventsItemOpenBatchDefault).describe('오픈 직후 동시 도착 묶음(POL-003, ADR-0118). lobbyShuffle과 둘 다 false면 422'),
   "seatAssignment": zod.enum(['PICK', 'AUTO']).default(createPartnerProductionBodyEventsItemSeatAssignmentDefault).describe('좌석 배정 방식(POL-035)'),
-  "perPersonLimit": zod.int().min(1).max(createPartnerProductionBodyEventsItemPerPersonLimitMax).default(createPartnerProductionBodyEventsItemPerPersonLimitDefault).describe('1인 한도 [가정](POL-011). 판매 정책 DSL의 단계별 한도(HOT-250)는 이 값을 넘지 않는다')
+  "perPersonLimit": zod.int().min(1).max(createPartnerProductionBodyEventsItemPerPersonLimitMax).default(createPartnerProductionBodyEventsItemPerPersonLimitDefault).describe('1인 한도 [가정](POL-011). 판매 정책 DSL의 단계별 한도(HOT-250)는 이 값을 넘지 않는다'),
+  "virtualAccountAllowed": zod.boolean().default(createPartnerProductionBodyEventsItemVirtualAccountAllowedDefault).describe('가상계좌로 내도 되는 회차인지(POL-014). false면 이 회차의 결제창에 가상계좌를 내지 않는다. 대형 공연으로 승인된 회차는 이 값과 상관없이 받지 않는다(ADR-0696)')
 }).strict().describe('회차 하나(공연 등록의 events 칸과 회차 더하기 본문, ADR-0198 결정 2). 판정 순서: 일정(422 event-schedule-invalid: 지금 < 오픈 < 판매 종료(공연 시작 − 24시간) ≤ 입장 시작 ≤ 공연 시작, 공연 종료 예정 ≥ 공연 시작 + 러닝타임(러닝타임이 없으면 종료 예정 > 공연 시작). 입장 시작이 없으면 그 칸은 보지 않는다, ADR-0507 결정 1) → 정렬 설정(422 queue-order-invalid: 둘 다 false) → 정비 창(409 open-maintenance-window: 오픈이 수요일 03:00~06:30 KST) → 오픈 간격(409 open-too-close: 공개 중인 다른 공연의 취소되지 않은 회차와 5분 안, 정확히 5분은 된다. 확장 칸 suggestedOpenAt은 판매 종료 전인 가능 시각이 있을 때만). 같은 공연의 회차끼리는 오픈 간격을 보지 않는다. 승인 전 공연끼리의 간격은 판매 승인이 다시 본다(ADR-0198 결정 2)')).min(1).max(createPartnerProductionBodyEventsMax).describe('첫 회차들 1~50개 [가정]. 응답의 eventIds가 같은 순서다'),
   "seatmap": zod.object({
   "layoutVersion": zod.int().optional().describe('저장할 때 읽은 판. 서버 판과 다르면 412(추천 적용 2026-11-10, 리뷰). 0이면 새 배치본'),
@@ -808,8 +810,8 @@ export const ListPartnerProductionsResponse = zod.object({
   "suspensionReasonCode": zod.union([zod.literal('SELLER_IDENTITY'),zod.literal('LEGAL_REQUEST'),zod.literal('FRAUD_SUSPECTED'),zod.literal('OTHER'),zod.literal(null)]).nullish().describe('SUSPENDED일 때 사유 코드(ADR-0123 결정 2). 사유 원문은 싣지 않는다'),
   "firstOpenAt": zod.iso.datetime({"offset":true}).optional().describe('회차 가운데 가장 이른 오픈 시각'),
   "saleStatus": zod.union([zod.literal('UPCOMING'),zod.literal('ON_SALE'),zod.literal('ALL_HELD'),zod.literal('SOLD_OUT'),zod.literal('ENDED'),zod.literal(null)]).nullish().describe('공연 하나로 모은 판매 상태 [가정]. 판매 승인 전과 판매 중지 중에는 null'),
-  "pgPrimary": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish().describe('표의 결제사 칸(xl 화면). 회차마다 다르면 첫 회차 값 [가정]'),
-  "payoutHoldReason": zod.union([zod.literal('KYC'),zod.literal('ACCOUNT_CHANGE'),zod.literal('BALANCE'),zod.literal('ACCOUNT_MISMATCH'),zod.literal('SALE_SUSPENDED'),zod.literal(null)]).nullish().describe('표의 정산 칸(xl 화면). 지급 보류 중일 때만(settlement §6)')
+  "pgPrimary": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish().describe('늘 null이다. 화면에서 결제사 칸을 뺐다(ADR-0696). 다음 계약 정리에서 지운다'),
+  "payoutHoldReason": zod.union([zod.literal('KYC'),zod.literal('ACCOUNT_CHANGE'),zod.literal('BALANCE'),zod.literal('ACCOUNT_MISMATCH'),zod.literal('SALE_SUSPENDED'),zod.literal(null)]).nullish().describe('늘 null이다. 화면에서 정산 칸을 뺐고 지급 보류는 할 일 카드와 정산 화면이 알린다(ADR-0696). 다음 계약 정리에서 지운다')
 }).describe('파트너 공연 목록의 한 줄(SCR-062). 판매자 칸은 요청 테넌트로 정해져 싣지 않는다')),
   "nextCursor": zod.string().nullable()
 })
@@ -837,7 +839,7 @@ export const createPartnerProductionEventBodySeatAssignmentDefault = `PICK`;
 export const createPartnerProductionEventBodyPerPersonLimitDefault = 4;
 export const createPartnerProductionEventBodyPerPersonLimitMax = 10;
 
-
+export const createPartnerProductionEventBodyVirtualAccountAllowedDefault = true;
 
 export const CreatePartnerProductionEventBody = zod.object({
   "openAt": zod.iso.datetime({"offset":true}).describe('티켓 오픈 시각'),
@@ -849,7 +851,8 @@ export const CreatePartnerProductionEventBody = zod.object({
   "lobbyShuffle": zod.boolean().default(createPartnerProductionEventBodyLobbyShuffleDefault).describe('로비 셔플(POL-003, ADR-0118)'),
   "openBatch": zod.boolean().default(createPartnerProductionEventBodyOpenBatchDefault).describe('오픈 직후 동시 도착 묶음(POL-003, ADR-0118). lobbyShuffle과 둘 다 false면 422'),
   "seatAssignment": zod.enum(['PICK', 'AUTO']).default(createPartnerProductionEventBodySeatAssignmentDefault).describe('좌석 배정 방식(POL-035)'),
-  "perPersonLimit": zod.int().min(1).max(createPartnerProductionEventBodyPerPersonLimitMax).default(createPartnerProductionEventBodyPerPersonLimitDefault).describe('1인 한도 [가정](POL-011). 판매 정책 DSL의 단계별 한도(HOT-250)는 이 값을 넘지 않는다')
+  "perPersonLimit": zod.int().min(1).max(createPartnerProductionEventBodyPerPersonLimitMax).default(createPartnerProductionEventBodyPerPersonLimitDefault).describe('1인 한도 [가정](POL-011). 판매 정책 DSL의 단계별 한도(HOT-250)는 이 값을 넘지 않는다'),
+  "virtualAccountAllowed": zod.boolean().default(createPartnerProductionEventBodyVirtualAccountAllowedDefault).describe('가상계좌로 내도 되는 회차인지(POL-014). false면 이 회차의 결제창에 가상계좌를 내지 않는다. 대형 공연으로 승인된 회차는 이 값과 상관없이 받지 않는다(ADR-0696)')
 }).strict().describe('회차 하나(공연 등록의 events 칸과 회차 더하기 본문, ADR-0198 결정 2). 판정 순서: 일정(422 event-schedule-invalid: 지금 < 오픈 < 판매 종료(공연 시작 − 24시간) ≤ 입장 시작 ≤ 공연 시작, 공연 종료 예정 ≥ 공연 시작 + 러닝타임(러닝타임이 없으면 종료 예정 > 공연 시작). 입장 시작이 없으면 그 칸은 보지 않는다, ADR-0507 결정 1) → 정렬 설정(422 queue-order-invalid: 둘 다 false) → 정비 창(409 open-maintenance-window: 오픈이 수요일 03:00~06:30 KST) → 오픈 간격(409 open-too-close: 공개 중인 다른 공연의 취소되지 않은 회차와 5분 안, 정확히 5분은 된다. 확장 칸 suggestedOpenAt은 판매 종료 전인 가능 시각이 있을 때만). 같은 공연의 회차끼리는 오픈 간격을 보지 않는다. 승인 전 공연끼리의 간격은 판매 승인이 다시 본다(ADR-0198 결정 2)')
 
 export const CreatePartnerProductionEventResponse = zod.object({
@@ -1058,7 +1061,7 @@ export const GetPartnerEventCancellationResponse = zod.object({
 }).describe('파트너가 보는 회차 취소·연기 요청 상태(SCR-044 ④). 운영자용 EventCancellationRequest의 미리보기·결제사별 몫을 빼고, 파트너가 낸 값과 합계만 싣는다')
 
 /**
- * FR-052, POL-037, ADR-0045. 판매 승인은 공연 단위이고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). 승인 뒤 회차를 더하거나 가격·회차·좌석 등급·좌석맵·판매 정책을 바꾸면 다시 승인 대기(마지막 승인 내용으로 공개·판매는 계속, 변경분은 승인 때 반영, docs/planning/03 §2.14, ADR-0062). 포스터 1장과 상세 이미지 1장 이상이 있어야 하고, 아직 공개되지 않은 오픈 시각이 지나지 않아야 한다. 둘은 지급대행 등록을 부르기 전과 공연을 잠근 뒤에 보고, 함께 걸리면 이미지를 먼저 알린다. 좌석맵의 판매 대상 좌석마다 입장 게이트 구역(좌석 값, 없으면 구역 값)이 있어야 한다. 빠졌으면 422 sale-review-gate-zone-missing이고 missingSeats(빠진 좌석 수)·missingSections(빠진 구역 수)·sections(GateZoneGap 50개 [가정]까지)를 싣는다(ADR-0554). 이미 승인 대기인 공연에 온 다른 요청은 반영하지 않고 409 sale-review-already-submitted다. 답을 받지 못했으면 같은 키로 다시 보낸다. 아직 승인 대기면 같은 202다. 같은 요청인지는 계좌번호를 뺀 본문으로 본다(ADR-0616). 공연 상태를 바꾸기 전에 payment에 지급대행 등록(예금주 조회·이름 비교·포트원 파트너·토스 두 상점 셀러)을 부른다. 포트원 플랫폼이 꺼져 있으면 정산 계좌는 모양만 본다. 계좌번호 원문은 core에 저장하지 않는다(ADR-0370 결정 1·3). 정산 계좌를 이미 등록했고 켜진 결제사의 등록이 모두 끝났으면 payoutAccount를 보내지 않는다. 등록한 계좌는 이 요청으로 바꾸지 않는다(ADR-0673). 판매자 정보는 비어 있던 칸만 바로 채운다. 저장된 값과 다른 항목은 판매자 정보 변경 요청으로 만들어 관제가 검토하고, 그동안 지급대행 등록과 공개 화면은 저장된 값을 쓴다(ADR-0665). 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
+ * FR-052, POL-037, ADR-0045. 판매 승인은 공연 단위이고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). 승인 뒤 회차를 더하거나 가격·회차·좌석 등급·좌석맵·판매 정책을 바꾸면 다시 승인 대기(마지막 승인 내용으로 공개·판매는 계속, 변경분은 승인 때 반영, docs/planning/03 §2.14, ADR-0062). 포스터 1장과 상세 이미지 1장 이상이 있어야 하고, 아직 공개되지 않은 오픈 시각이 지나지 않아야 한다. 기획사·제작사와 판매할 좌석이 있는 좌석맵도 있어야 한다(ADR-0696). 모두 지급대행 등록을 부르기 전과 공연을 잠근 뒤에 보고, 함께 걸리면 이미지, 기획사·제작사, 좌석맵, 오픈 시각, 입장 게이트 차례로 알린다. 좌석맵의 판매 대상 좌석마다 입장 게이트 구역(좌석 값, 없으면 구역 값)이 있어야 한다. 빠졌으면 422 sale-review-gate-zone-missing이고 missingSeats(빠진 좌석 수)·missingSections(빠진 구역 수)·sections(GateZoneGap 50개 [가정]까지)를 싣는다(ADR-0554). 이미 승인 대기인 공연에 온 다른 요청은 반영하지 않고 409 sale-review-already-submitted다. 답을 받지 못했으면 같은 키로 다시 보낸다. 아직 승인 대기면 같은 202다. 같은 요청인지는 계좌번호를 뺀 본문으로 본다(ADR-0616). 공연 상태를 바꾸기 전에 payment에 지급대행 등록(예금주 조회·이름 비교·포트원 파트너·토스 두 상점 셀러)을 부른다. 포트원 플랫폼이 꺼져 있으면 정산 계좌는 모양만 본다. 계좌번호 원문은 core에 저장하지 않는다(ADR-0370 결정 1·3). 정산 계좌를 이미 등록했고 켜진 결제사의 등록이 모두 끝났으면 payoutAccount를 보내지 않는다. 등록한 계좌는 이 요청으로 바꾸지 않는다(ADR-0673). 판매자 정보는 비어 있던 칸만 바로 채운다. 저장된 값과 다른 항목은 판매자 정보 변경 요청으로 만들어 관제가 검토하고, 그동안 지급대행 등록과 공개 화면은 저장된 값을 쓴다(ADR-0665). 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
  * @summary 판매 승인 요청(판매자 신원정보 포함). 승인 전에는 공개되지 않음
  */
 export const CreatePartnerProductionSaleReviewParams = zod.object({
@@ -2853,7 +2856,8 @@ export const PutPartnerDraftBody = zod.object({
 }).strict()).max(putPartnerDraftBodyContentWizardDraftRoundsMax),
   "queueOrder": zod.enum(['HYBRID', 'PREQUEUE_SHUFFLE', 'FIFO']),
   "seatAssignment": zod.enum(['PICK', 'AUTO']),
-  "perPersonLimit": zod.number()
+  "perPersonLimit": zod.number(),
+  "virtualAccountAllowed": zod.boolean().optional().describe('가상계좌를 받을지. 이 칸이 생기기 전의 임시저장에는 없다(없으면 받음)')
 }).strict().describe('공연 등록 화면의 입력 그대로. 시각은 한국 시각의 입력 칸 값(YYYY-MM-DDTHH:mm)이거나 빈 글이다')
 }).strict().optional().describe('공연 등록 입력과 그 모양의 판. 화면은 모르는 판을 열지 않는다'),
   "seatmap": zod.object({
@@ -4682,6 +4686,8 @@ export const GetPartnerEventLiveSnapshotParams = zod.object({
   "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
+export const getPartnerEventLiveSnapshotResponseSectionsItemTotalMin = 0;
+
 export const getPartnerEventLiveSnapshotResponseSoldPerMinuteMax = 180;
 
 
@@ -4696,6 +4702,8 @@ export const GetPartnerEventLiveSnapshotResponse = zod.object({
   "queueEntries": zod.int().optional().describe('대기열 진입 누적'),
   "sections": zod.array(zod.object({
   "sectionId": zod.string().optional(),
+  "name": zod.string().optional().describe('구역 이름. 좌석맵에 이름이 없으면 없다'),
+  "total": zod.int().min(getPartnerEventLiveSnapshotResponseSectionsItemTotalMin).optional().describe('그 구역의 판매 대상 좌석 수. 화면이 남은 비율로 색을 정한다(ADR-0696)'),
   "remaining": zod.int().optional()
 })).optional().describe('구역별 잔여석. remaining과 같은 정의'),
   "soldPerMinute": zod.array(zod.object({
@@ -4826,12 +4834,28 @@ export const GetPartnerTodoSummaryResponse = zod.object({
 }).describe('파트너 홈 할 일 카드(SCR-062). 정본 서비스가 답하지 않은 칸은 null [가정]')
 
 /**
- * FR-022, FR-052, FR-055, SCR-063·021, docs/design/d5 §1.6 16번. 소속 파트너의 공연만 준다(다른 파트너 공연과 없는 공연은 같은 404, ADR-0198 결정 3, authz-matrix §3.5). 승인 이력이 있으면 등록 칸은 지금 고치는 내용(마지막 승인 내용에 변경분 production.pending_revision을 얹은 값)이고, 바뀐 항목 이름을 pendingRevisionFields로 알린다. 승인 뒤 더한 회차는 pending true로 함께 싣는다(ADR-0198 결정 3). 판매자 고지 미리보기는 GET /v1/partner/seller-profile을 쓴다. 공연 설명 글과 공연예술통합전산망 항목은 HOT-180이 등록 본문에 더할 때 여기에도 함께 더한다(ADR-0198 결정 1). ETag는 공연의 판이다(guidelines §12). [가정] production·event 표에 판 칸 version을 구현 때 더한다. Cache-Control: no-store
+ * FR-022, FR-052, FR-055, SCR-063·021, docs/design/d5 §1.6 16번. 소속 파트너의 공연만 준다(다른 파트너 공연과 없는 공연은 같은 404, ADR-0198 결정 3, authz-matrix §3.5). 회차는 공개된 값이고, 승인을 기다리는 고침은 회차마다 pendingChange에 바뀐 칸만 싣는다(ADR-0696). 바뀐 항목 이름은 pendingRevisionFields로 알린다. 승인 뒤 더한 회차는 pending true로 함께 싣는다(ADR-0198 결정 3). 판매자 고지 미리보기는 GET /v1/partner/seller-profile을 쓴다. ETag는 공연의 판이다(guidelines §12). [가정] production·event 표에 판 칸 version을 구현 때 더한다. Cache-Control: no-store
  * @summary 공연 개요와 등록 정보(SCR-063 회차 허브, SCR-021 다시 열기)
  */
 export const GetPartnerProductionParams = zod.object({
   "productionId": zod.string().describe('공연(회차 묶음, ADR-0093)')
 })
+
+export const getPartnerProductionResponseDescriptionOneBlocksItemOneCItemOneVMax = 20000;
+
+export const getPartnerProductionResponseDescriptionOneBlocksItemOneCMax = 5000;
+
+export const getPartnerProductionResponseDescriptionOneBlocksItemTwoCItemOneVMax = 20000;
+
+export const getPartnerProductionResponseDescriptionOneBlocksItemTwoCMax = 5000;
+
+export const getPartnerProductionResponseDescriptionOneBlocksItemThreeItemsItemItemOneVMax = 20000;
+
+export const getPartnerProductionResponseDescriptionOneBlocksItemThreeItemsItemMax = 5000;
+
+export const getPartnerProductionResponseDescriptionOneBlocksItemThreeItemsMax = 5000;
+
+export const getPartnerProductionResponseDescriptionOneBlocksMax = 200;
 
 export const getPartnerProductionResponseEventsItemSoldPercentMin = 0;
 export const getPartnerProductionResponseEventsItemSoldPercentMax = 100;
@@ -4858,6 +4882,42 @@ export const GetPartnerProductionResponse = zod.object({
   "name": zod.string().optional()
 })).describe('보이는 순서'),
   "aliases": zod.array(zod.string()),
+  "description": zod.union([zod.object({
+  "v": zod.literal(1),
+  "blocks": zod.array(zod.union([zod.object({
+  "t": zod.enum(['p']),
+  "c": zod.array(zod.union([zod.object({
+  "t": zod.enum(['text']),
+  "v": zod.string().max(getPartnerProductionResponseDescriptionOneBlocksItemOneCItemOneVMax),
+  "b": zod.literal(true).optional().describe('강조. 없으면 강조 없음')
+}),zod.object({
+  "t": zod.enum(['br'])
+})]).describe('글자 또는 줄바꿈(CMP-070)')).max(getPartnerProductionResponseDescriptionOneBlocksItemOneCMax)
+}),zod.object({
+  "t": zod.enum(['h']),
+  "level": zod.union([zod.literal(2),zod.literal(3)]),
+  "c": zod.array(zod.union([zod.object({
+  "t": zod.enum(['text']),
+  "v": zod.string().max(getPartnerProductionResponseDescriptionOneBlocksItemTwoCItemOneVMax),
+  "b": zod.literal(true).optional().describe('강조. 없으면 강조 없음')
+}),zod.object({
+  "t": zod.enum(['br'])
+})]).describe('글자 또는 줄바꿈(CMP-070)')).max(getPartnerProductionResponseDescriptionOneBlocksItemTwoCMax)
+}),zod.object({
+  "t": zod.enum(['ul', 'ol']),
+  "items": zod.array(zod.array(zod.union([zod.object({
+  "t": zod.enum(['text']),
+  "v": zod.string().max(getPartnerProductionResponseDescriptionOneBlocksItemThreeItemsItemItemOneVMax),
+  "b": zod.literal(true).optional().describe('강조. 없으면 강조 없음')
+}),zod.object({
+  "t": zod.enum(['br'])
+})]).describe('글자 또는 줄바꿈(CMP-070)')).max(getPartnerProductionResponseDescriptionOneBlocksItemThreeItemsItemMax)).max(getPartnerProductionResponseDescriptionOneBlocksItemThreeItemsMax)
+})])).max(getPartnerProductionResponseDescriptionOneBlocksMax)
+}).describe('공연 설명 구조 문서(CMP-070). HTML이 아니라 허용 노드 다섯(문단·줄바꿈·강조·목록·제목)만 담는다(asvs/catalog-review 1.3.1, ADR-0204). 합계 상한은 글자판(블록 사이 빈 줄 포함) 20,000자, 노드 5,000개 [가정]이고 넘으면 400이다(ADR-0244)'),zod.null()]).optional().describe('공연 설명 구조 문서. 설명이 없으면 null'),
+  "kopisFields": zod.object({
+  "producer": zod.string().nullish().describe('기획사·제작사'),
+  "notice": zod.string().nullish().describe('안내 사항')
+}).optional().describe('공연예술통합전산망으로 보내는 칸 가운데 파트너가 적은 것. 적지 않은 칸은 null'),
   "saleReview": zod.enum(['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'SUSPENDED']),
   "hasApprovalHistory": zod.boolean(),
   "saleApprovedAt": zod.iso.datetime({"offset":true}).nullish(),
@@ -4892,15 +4952,28 @@ export const GetPartnerProductionResponse = zod.object({
   "openBatch": zod.boolean().optional(),
   "seatAssignment": zod.enum(['PICK', 'AUTO']).optional(),
   "perPersonLimit": zod.int().optional(),
+  "virtualAccountAllowed": zod.boolean().optional().describe('가상계좌로 내도 되는 회차인지(POL-014). false면 이 회차의 결제창에 가상계좌를 내지 않는다. 대형 공연으로 승인된 회차는 이 값과 상관없이 받지 않는다(ADR-0696)'),
+  "pendingChange": zod.union([zod.object({
+  "openAt": zod.iso.datetime({"offset":true}).optional(),
+  "lobbyMinutes": zod.int().optional(),
+  "entryOpensAt": zod.iso.datetime({"offset":true}).nullish(),
+  "startsAt": zod.iso.datetime({"offset":true}).optional(),
+  "endsAt": zod.iso.datetime({"offset":true}).optional(),
+  "lobbyShuffle": zod.boolean().optional(),
+  "openBatch": zod.boolean().optional(),
+  "seatAssignment": zod.enum(['PICK', 'AUTO']).optional(),
+  "perPersonLimit": zod.int().optional(),
+  "virtualAccountAllowed": zod.boolean().optional()
+}).describe('승인을 기다리는 회차 고침(공개된 값과 다른 칸만)'),zod.null()]).optional().describe('승인 이력이 있는 공연에서 고쳤지만 아직 승인되지 않은 칸만 담은 값. 위의 칸들은 지금 공개된 값 그대로다. 기다리는 고침이 없으면 null이다(ADR-0696)'),
   "status": zod.enum(['SCHEDULED', 'CANCELLED', 'POSTPONED']).describe('회차 상태(docs/data.md event.status). 판매 상태(판매 전·판매 중·판매 종료)는 이 값이 아니다'),
   "saleStatus": zod.union([zod.literal('UPCOMING'),zod.literal('ON_SALE'),zod.literal('ALL_HELD'),zod.literal('SOLD_OUT'),zod.literal('ENDED'),zod.literal(null)]).nullish().describe('회차 판매 상태(docs/planning/03 §2.15). 판매 승인 전과 판매 중지 중에는 null'),
   "soldPercent": zod.int().min(getPartnerProductionResponseEventsItemSoldPercentMin).max(getPartnerProductionResponseEventsItemSoldPercentMax).nullish().describe('판매율(%). 1분 지연 집계 [가정]. 오픈 전이면 null'),
   "entryClosedAt": zod.iso.datetime({"offset":true}).nullish().describe('입장 기록 마감 시각')
 }).describe('공연 개요의 회차 한 줄이자 위저드 2·4단계 값(SCR-063·021). 단건 GET이 없어 version이 If-Match 값이다(guidelines §12)')).describe('회차는 공연 하나에 50개 [가정]까지라 나누지 않는다')
-}).describe('공연 개요·등록 정보(SCR-063·021). 승인 이력이 있으면 등록 칸은 지금 고치는 내용이다')
+}).describe('공연 개요·등록 정보(SCR-063·021). 재승인 대상이 아닌 등록 칸은 고치는 대로 공개되므로 지금 공개된 값이다. 회차는 공개된 값이고, 승인을 기다리는 고침은 회차마다 pendingChange에 싣는다(ADR-0696)')
 
 /**
- * FR-022, POL-030, SCR-021, docs/design/d5 §1.6 16번. 보낸 칸만 바꾼다. 소속 파트너의 공연만 고친다(다른 파트너 공연은 404). 회차·재입장·이미지·좌석맵·판매 정책은 각자 경로로 저장한다(ADR-0198 결정 1). 공연명·장르·관람 연령·러닝타임·아티스트·다른 이름은 재승인 대상이 아니다(재승인 대상은 가격·회차·좌석 등급·좌석맵·판매 정책, FR-052, docs/planning/03 §2.14 T7). 판매 중지 중에는 409다(SCR-021 '편집 잠김'). [가정] 첫 저장은 POST /v1/partner/productions로 하고(공연명·장르·아티스트와 회차 1개 이상이 필요하다, ADR-0198 결정 1), 그 전의 입력은 서버에 두지 않고 화면이 브라우저에 둔다. [가정] 승인 이력이 있는 공연의 공연장은 바꿀 수 없다(같은 공연장·배치본, ADR-0093). 승인된 공연의 칸을 바꾸면 공연 상세 캐시와 검색 읽기 모델을 함께 고친다. 본문 판정 순서는 PartnerProductionCreate와 같다. 동시 수정은 If-Match다(guidelines §12)
+ * FR-022, POL-030, SCR-021, docs/design/d5 §1.6 16번. 보낸 칸만 바꾼다. 소속 파트너의 공연만 고친다(다른 파트너 공연은 404). 회차·재입장·이미지·좌석맵·판매 정책은 각자 경로로 저장한다(ADR-0198 결정 1). 공연명·장르·관람 연령·러닝타임·아티스트·다른 이름·공연 설명·기획사·안내 사항은 재승인 대상이 아니라 바로 공개된다(재승인 대상은 가격·회차·좌석 등급·좌석맵·판매 정책, FR-052, docs/planning/03 §2.14 T7). 판매 중지 중에는 409다(SCR-021 '편집 잠김'). [가정] 첫 저장은 POST /v1/partner/productions로 하고(공연명·장르·아티스트와 회차 1개 이상이 필요하다, ADR-0198 결정 1), 그 전의 입력은 서버에 두지 않고 화면이 브라우저에 둔다. [가정] 승인 이력이 있는 공연의 공연장은 바꿀 수 없다(같은 공연장·배치본, ADR-0093). 승인된 공연의 칸을 바꾸면 공연 상세 캐시와 검색 읽기 모델을 함께 고친다. 본문 판정 순서는 PartnerProductionCreate와 같다. 동시 수정은 If-Match다(guidelines §12)
  * @summary 공연 등록 정보 임시저장·수정(SCR-021 1단계 칸)
  */
 export const UpdatePartnerProductionParams = zod.object({
@@ -4929,6 +5002,26 @@ export const updatePartnerProductionBodyAliasesItemMax = 100;
 
 export const updatePartnerProductionBodyAliasesMax = 5;
 
+export const updatePartnerProductionBodyDescriptionOneBlocksItemOneCItemOneVMax = 20000;
+
+export const updatePartnerProductionBodyDescriptionOneBlocksItemOneCMax = 5000;
+
+export const updatePartnerProductionBodyDescriptionOneBlocksItemTwoCItemOneVMax = 20000;
+
+export const updatePartnerProductionBodyDescriptionOneBlocksItemTwoCMax = 5000;
+
+export const updatePartnerProductionBodyDescriptionOneBlocksItemThreeItemsItemItemOneVMax = 20000;
+
+export const updatePartnerProductionBodyDescriptionOneBlocksItemThreeItemsItemMax = 5000;
+
+export const updatePartnerProductionBodyDescriptionOneBlocksItemThreeItemsMax = 5000;
+
+export const updatePartnerProductionBodyDescriptionOneBlocksMax = 200;
+
+export const updatePartnerProductionBodyKopisFieldsProducerMax = 200;
+
+export const updatePartnerProductionBodyKopisFieldsNoticeMax = 1000;
+
 
 
 export const UpdatePartnerProductionBody = zod.object({
@@ -4947,8 +5040,60 @@ export const UpdatePartnerProductionBody = zod.object({
 }).strict()).max(updatePartnerProductionBodyArtistsMax).optional().describe('칸마다 artistId와 name 가운데 꼭 하나(아니면 400)'),
   "aliases": zod.array(zod.string().min(1).max(updatePartnerProductionBodyAliasesItemMax)).max(updatePartnerProductionBodyAliasesMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
   ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-  : val)))).size === v.length)).meta({ "uniqueItems": true }).optional()
+  : val)))).size === v.length)).meta({ "uniqueItems": true }).optional(),
+  "description": zod.union([zod.object({
+  "v": zod.literal(1),
+  "blocks": zod.array(zod.union([zod.object({
+  "t": zod.enum(['p']),
+  "c": zod.array(zod.union([zod.object({
+  "t": zod.enum(['text']),
+  "v": zod.string().max(updatePartnerProductionBodyDescriptionOneBlocksItemOneCItemOneVMax),
+  "b": zod.literal(true).optional().describe('강조. 없으면 강조 없음')
+}).strict(),zod.object({
+  "t": zod.enum(['br'])
+}).strict()]).describe('글자 또는 줄바꿈(CMP-070)')).max(updatePartnerProductionBodyDescriptionOneBlocksItemOneCMax)
+}).strict(),zod.object({
+  "t": zod.enum(['h']),
+  "level": zod.union([zod.literal(2),zod.literal(3)]),
+  "c": zod.array(zod.union([zod.object({
+  "t": zod.enum(['text']),
+  "v": zod.string().max(updatePartnerProductionBodyDescriptionOneBlocksItemTwoCItemOneVMax),
+  "b": zod.literal(true).optional().describe('강조. 없으면 강조 없음')
+}).strict(),zod.object({
+  "t": zod.enum(['br'])
+}).strict()]).describe('글자 또는 줄바꿈(CMP-070)')).max(updatePartnerProductionBodyDescriptionOneBlocksItemTwoCMax)
+}).strict(),zod.object({
+  "t": zod.enum(['ul', 'ol']),
+  "items": zod.array(zod.array(zod.union([zod.object({
+  "t": zod.enum(['text']),
+  "v": zod.string().max(updatePartnerProductionBodyDescriptionOneBlocksItemThreeItemsItemItemOneVMax),
+  "b": zod.literal(true).optional().describe('강조. 없으면 강조 없음')
+}).strict(),zod.object({
+  "t": zod.enum(['br'])
+}).strict()]).describe('글자 또는 줄바꿈(CMP-070)')).max(updatePartnerProductionBodyDescriptionOneBlocksItemThreeItemsItemMax)).max(updatePartnerProductionBodyDescriptionOneBlocksItemThreeItemsMax)
+}).strict()])).max(updatePartnerProductionBodyDescriptionOneBlocksMax)
+}).strict().describe('공연 설명 구조 문서(CMP-070). HTML이 아니라 허용 노드 다섯(문단·줄바꿈·강조·목록·제목)만 담는다(asvs/catalog-review 1.3.1, ADR-0204). 합계 상한은 글자판(블록 사이 빈 줄 포함) 20,000자, 노드 5,000개 [가정]이고 넘으면 400이다(ADR-0244)'),zod.null()]).optional().describe('공연 설명 구조 문서. null이면 지운다. 합계 상한은 PartnerProductionCreate와 같다'),
+  "kopisFields": zod.object({
+  "producer": zod.string().min(1).max(updatePartnerProductionBodyKopisFieldsProducerMax).nullish().describe('기획사·제작사'),
+  "notice": zod.string().min(1).max(updatePartnerProductionBodyKopisFieldsNoticeMax).nullish().describe('안내 사항')
+}).strict().optional().describe('공연예술통합전산망으로 보내는 칸 가운데 파트너가 적는 것. 보낸 칸만 바꾸고 null이면 지운다. 기획사·제작사는 판매 승인을 요청할 때 있어야 한다(422 sale-review-producer-missing)')
 }).strict().describe('공연 등록 정보 고치기 본문(보낸 칸만 바꾼다). 길이·개수 규칙은 PartnerProductionCreate와 같다. 공연장은 placeId와 newPlace를 함께 보내면 400이다. 판매자 칸은 없다(authz-matrix §3.3)')
+
+export const updatePartnerProductionResponseDescriptionOneBlocksItemOneCItemOneVMax = 20000;
+
+export const updatePartnerProductionResponseDescriptionOneBlocksItemOneCMax = 5000;
+
+export const updatePartnerProductionResponseDescriptionOneBlocksItemTwoCItemOneVMax = 20000;
+
+export const updatePartnerProductionResponseDescriptionOneBlocksItemTwoCMax = 5000;
+
+export const updatePartnerProductionResponseDescriptionOneBlocksItemThreeItemsItemItemOneVMax = 20000;
+
+export const updatePartnerProductionResponseDescriptionOneBlocksItemThreeItemsItemMax = 5000;
+
+export const updatePartnerProductionResponseDescriptionOneBlocksItemThreeItemsMax = 5000;
+
+export const updatePartnerProductionResponseDescriptionOneBlocksMax = 200;
 
 export const updatePartnerProductionResponseEventsItemSoldPercentMin = 0;
 export const updatePartnerProductionResponseEventsItemSoldPercentMax = 100;
@@ -4975,6 +5120,42 @@ export const UpdatePartnerProductionResponse = zod.object({
   "name": zod.string().optional()
 })).describe('보이는 순서'),
   "aliases": zod.array(zod.string()),
+  "description": zod.union([zod.object({
+  "v": zod.literal(1),
+  "blocks": zod.array(zod.union([zod.object({
+  "t": zod.enum(['p']),
+  "c": zod.array(zod.union([zod.object({
+  "t": zod.enum(['text']),
+  "v": zod.string().max(updatePartnerProductionResponseDescriptionOneBlocksItemOneCItemOneVMax),
+  "b": zod.literal(true).optional().describe('강조. 없으면 강조 없음')
+}),zod.object({
+  "t": zod.enum(['br'])
+})]).describe('글자 또는 줄바꿈(CMP-070)')).max(updatePartnerProductionResponseDescriptionOneBlocksItemOneCMax)
+}),zod.object({
+  "t": zod.enum(['h']),
+  "level": zod.union([zod.literal(2),zod.literal(3)]),
+  "c": zod.array(zod.union([zod.object({
+  "t": zod.enum(['text']),
+  "v": zod.string().max(updatePartnerProductionResponseDescriptionOneBlocksItemTwoCItemOneVMax),
+  "b": zod.literal(true).optional().describe('강조. 없으면 강조 없음')
+}),zod.object({
+  "t": zod.enum(['br'])
+})]).describe('글자 또는 줄바꿈(CMP-070)')).max(updatePartnerProductionResponseDescriptionOneBlocksItemTwoCMax)
+}),zod.object({
+  "t": zod.enum(['ul', 'ol']),
+  "items": zod.array(zod.array(zod.union([zod.object({
+  "t": zod.enum(['text']),
+  "v": zod.string().max(updatePartnerProductionResponseDescriptionOneBlocksItemThreeItemsItemItemOneVMax),
+  "b": zod.literal(true).optional().describe('강조. 없으면 강조 없음')
+}),zod.object({
+  "t": zod.enum(['br'])
+})]).describe('글자 또는 줄바꿈(CMP-070)')).max(updatePartnerProductionResponseDescriptionOneBlocksItemThreeItemsItemMax)).max(updatePartnerProductionResponseDescriptionOneBlocksItemThreeItemsMax)
+})])).max(updatePartnerProductionResponseDescriptionOneBlocksMax)
+}).describe('공연 설명 구조 문서(CMP-070). HTML이 아니라 허용 노드 다섯(문단·줄바꿈·강조·목록·제목)만 담는다(asvs/catalog-review 1.3.1, ADR-0204). 합계 상한은 글자판(블록 사이 빈 줄 포함) 20,000자, 노드 5,000개 [가정]이고 넘으면 400이다(ADR-0244)'),zod.null()]).optional().describe('공연 설명 구조 문서. 설명이 없으면 null'),
+  "kopisFields": zod.object({
+  "producer": zod.string().nullish().describe('기획사·제작사'),
+  "notice": zod.string().nullish().describe('안내 사항')
+}).optional().describe('공연예술통합전산망으로 보내는 칸 가운데 파트너가 적은 것. 적지 않은 칸은 null'),
   "saleReview": zod.enum(['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'SUSPENDED']),
   "hasApprovalHistory": zod.boolean(),
   "saleApprovedAt": zod.iso.datetime({"offset":true}).nullish(),
@@ -5009,12 +5190,35 @@ export const UpdatePartnerProductionResponse = zod.object({
   "openBatch": zod.boolean().optional(),
   "seatAssignment": zod.enum(['PICK', 'AUTO']).optional(),
   "perPersonLimit": zod.int().optional(),
+  "virtualAccountAllowed": zod.boolean().optional().describe('가상계좌로 내도 되는 회차인지(POL-014). false면 이 회차의 결제창에 가상계좌를 내지 않는다. 대형 공연으로 승인된 회차는 이 값과 상관없이 받지 않는다(ADR-0696)'),
+  "pendingChange": zod.union([zod.object({
+  "openAt": zod.iso.datetime({"offset":true}).optional(),
+  "lobbyMinutes": zod.int().optional(),
+  "entryOpensAt": zod.iso.datetime({"offset":true}).nullish(),
+  "startsAt": zod.iso.datetime({"offset":true}).optional(),
+  "endsAt": zod.iso.datetime({"offset":true}).optional(),
+  "lobbyShuffle": zod.boolean().optional(),
+  "openBatch": zod.boolean().optional(),
+  "seatAssignment": zod.enum(['PICK', 'AUTO']).optional(),
+  "perPersonLimit": zod.int().optional(),
+  "virtualAccountAllowed": zod.boolean().optional()
+}).describe('승인을 기다리는 회차 고침(공개된 값과 다른 칸만)'),zod.null()]).optional().describe('승인 이력이 있는 공연에서 고쳤지만 아직 승인되지 않은 칸만 담은 값. 위의 칸들은 지금 공개된 값 그대로다. 기다리는 고침이 없으면 null이다(ADR-0696)'),
   "status": zod.enum(['SCHEDULED', 'CANCELLED', 'POSTPONED']).describe('회차 상태(docs/data.md event.status). 판매 상태(판매 전·판매 중·판매 종료)는 이 값이 아니다'),
   "saleStatus": zod.union([zod.literal('UPCOMING'),zod.literal('ON_SALE'),zod.literal('ALL_HELD'),zod.literal('SOLD_OUT'),zod.literal('ENDED'),zod.literal(null)]).nullish().describe('회차 판매 상태(docs/planning/03 §2.15). 판매 승인 전과 판매 중지 중에는 null'),
   "soldPercent": zod.int().min(updatePartnerProductionResponseEventsItemSoldPercentMin).max(updatePartnerProductionResponseEventsItemSoldPercentMax).nullish().describe('판매율(%). 1분 지연 집계 [가정]. 오픈 전이면 null'),
   "entryClosedAt": zod.iso.datetime({"offset":true}).nullish().describe('입장 기록 마감 시각')
 }).describe('공연 개요의 회차 한 줄이자 위저드 2·4단계 값(SCR-063·021). 단건 GET이 없어 version이 If-Match 값이다(guidelines §12)')).describe('회차는 공연 하나에 50개 [가정]까지라 나누지 않는다')
-}).describe('공연 개요·등록 정보(SCR-063·021). 승인 이력이 있으면 등록 칸은 지금 고치는 내용이다')
+}).describe('공연 개요·등록 정보(SCR-063·021). 재승인 대상이 아닌 등록 칸은 고치는 대로 공개되므로 지금 공개된 값이다. 회차는 공개된 값이고, 승인을 기다리는 고침은 회차마다 pendingChange에 싣는다(ADR-0696)')
+
+/**
+ * FR-022, docs/planning/03 §2.14 T13, ADR-0696. 잘못 등록한 공연을 회차·좌석맵·이미지·판매 정책과 함께 지운다. 되돌릴 수 없다. 심사 중이어도 지울 수 있고 그러면 관제 목록에서도 사라진다. 판매 자격 명단이나 회차에 이어진 상품이 있으면 먼저 정리해야 한다. 파트너 관리자만 한다
+ * @summary 공연 지우기(판매 승인을 받은 적이 없는 공연만)
+ */
+export const DeletePartnerProductionParams = zod.object({
+  "productionId": zod.string().describe('공연(회차 묶음, ADR-0093)')
+})
+
+export const DeletePartnerProductionResponse = zod.void()
 
 /**
  * FR-022, FR-052, POL-003·011·030·035·041, SCR-021, docs/design/d5 §1.6 16번. 보낸 칸만 바꾼다. 소속 파트너의 회차만 고친다(다른 파트너 회차는 404). 재입장은 PUT /v1/partner/events/{eventId}/entry-policy를 쓴다(구매자에게 불리한 변경 금지 규칙이 그 경로에 있다). 승인 이력이 없는 공연의 회차는 event 행을 바로 고친다. 승인 이력이 있는 공연의 회차는 재승인 대상이라 파트너 관리자만 고치고(docs/planning/03 §3 첫 행), event 행을 그대로 둔 채 production.pending_revision에 두며 응답 pending이 true다. APPROVED면 SUBMITTED로 바뀐다(§2.14 T7, 회차 더하기와 같은 규칙, ADR-0198 결정 3). 판정 순서와 오류는 PartnerEventCreate와 같다(바뀌는 값으로 다시 본다). 다만 지금 < 오픈은 오픈 시각을 바꿀 때만 보고, 판매 종료 ≤ 입장 시작과 종료 예정 ≥ 공연 시작 + 러닝타임은 공연 시작·입장 시작·종료 예정 가운데 하나라도 바꿀 때 둘을 함께 본다(ADR-0507 결정 1). 승인 이력이 있는 공연은 오픈 뒤에 정렬 설정과 좌석 배정 방식을 바꾸지 못한다(SCR-021, POL-035 예외 열). 한 번도 승인되지 않은 공연은 팬에게 열린 적이 없어 오픈 시각이 지나도 잠그지 않는다(ADR-0507 결정 3). [가정] 승인 이력이 있는 공연의 오픈 뒤 오픈 시각·공연 시각 변경도 409이고, 연기는 POST /v1/partner/events/{eventId}/cancellation(kind POSTPONE)으로 한다. If-Match 값은 GET /v1/partner/productions/{productionId}의 그 회차 version이다. 세부(추천 적용 2026-11-10, BUILD_ORDER HOT-250, ADR-0261 결정 4): 판은 event.version(1부터, 고칠 때마다 +1, 변경분에 둘 때도 오른다)이고 응답 ETag다. 승인 이력이 있는 공연에서 오픈 뒤(지금 ≥ 오픈 시각)에 lobbyShuffle·openBatch·seatAssignment·openAt·startsAt을 바꾸면 409 sale-setting-locked다. 승인 이력이 있으면 바뀐 칸을 production.pending_revision.eventChanges[회차 ID]에 합쳐 둔다. 1인 한도를 그 회차에 걸린 판매 정책 규칙의 limitPerPerson보다 작게 바꾸면 422 sale-policy-invalid다. 지금 값과 같은 칸은 바꾸기가 아니다: 같은 값만 보내면 아무것도 바꾸지 않고 판도 올리지 않으며(200, 지금 판), 변경분에는 바뀐 칸만 둔다(추천 적용, 2026-11-10, 리뷰, ADR-0261 결정 13)
@@ -5044,7 +5248,8 @@ export const UpdatePartnerEventBody = zod.object({
   "lobbyShuffle": zod.boolean().optional(),
   "openBatch": zod.boolean().optional(),
   "seatAssignment": zod.enum(['PICK', 'AUTO']).optional(),
-  "perPersonLimit": zod.int().min(1).max(updatePartnerEventBodyPerPersonLimitMax).optional()
+  "perPersonLimit": zod.int().min(1).max(updatePartnerEventBodyPerPersonLimitMax).optional(),
+  "virtualAccountAllowed": zod.boolean().optional().describe('가상계좌로 내도 되는 회차인지(POL-014). false면 이 회차의 결제창에 가상계좌를 내지 않는다. 대형 공연으로 승인된 회차는 이 값과 상관없이 받지 않는다(ADR-0696)')
 }).strict().describe('회차 고치기 본문(보낸 칸만 바꾼다). 범위와 판정 순서는 PartnerEventCreate와 같다. 재입장은 PUT …/entry-policy로 바꾼다')
 
 export const UpdatePartnerEventResponse = zod.object({
@@ -5057,6 +5262,16 @@ export const UpdatePartnerEventResponse = zod.object({
   "suggestedOpenAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('저장은 되었지만 알릴 것(ADR-0062). LARGE_SHOW_NEAR는 대형으로 승인된 다른 공연과 오픈이 30분 안이라는 뜻이다. 이 공연이 판매 승인에서 대형이 되면 그때 막힌다. 공연 규모 칸은 판매 승인(LCH-080)이 더하므로 그 전에는 나오지 않는다'))
 }).describe('회차 고치기 결과. pending이 true면 재승인 때까지 변경분에만 있다')
+
+/**
+ * FR-022, docs/planning/03 §2.14, ADR-0696. 승인 이력이 없는 공연의 회차와, 승인 뒤 더해 아직 승인을 기다리는 회차만 지운다. 공개된 회차는 지우지 않고 회차 취소를 요청한다. 공연에는 회차가 하나는 남아야 한다. 승인 이력이 있는 공연에서는 파트너 관리자만 한다
+ * @summary 회차 지우기(승인된 적이 없는 회차만)
+ */
+export const DeletePartnerEventParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const DeletePartnerEventResponse = zod.void()
 
 /**
  * FR-024, POL-016, SCR-023, docs/planning/03 §3 '굿즈·부가 상품 주문' 파트너 R(주문 현황), docs/design/d5 §1.6 16번. 소속 파트너의 주문(merch_order.promoter_id)만 센다. 개수만 내고 구매자 값은 없다. 반품은 판매자가 도착을 확인한 건(RETURN_RECEIVED와 그 뒤 상태)만 센다(SCR-023). items는 상품별 표이고 커서로 나눈다. totals·daily는 페이지마다 같은 값이다. [가정] 대상은 굿즈(ticket_linked 거짓)다(화면의 수령 방식이 택배·현장 수령 둘이다). [가정] from·to(KST 날짜)가 없으면 최근 30일이고 92일을 넘으면 400이다. 정렬은 주문 수 많은 순 [가정]. Cache-Control: no-store

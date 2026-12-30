@@ -31,6 +31,7 @@ export interface BookingNotice {
   phoneE164: string | null;
   eventId: string;
   tierIds: string[];
+  refundFees?: { daysLeft: { gte: number; lte: number }; rate: number }[];
 }
 
 export interface SellerNotice {

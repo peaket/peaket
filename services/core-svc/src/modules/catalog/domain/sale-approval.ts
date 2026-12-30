@@ -88,6 +88,8 @@ export function applyApproval(st: SaleState, input: SaleApprovalInput): SaleStat
         openBatch: e.openBatch,
         seatAssignment: e.seatAssignment,
         perPersonLimit: e.perPersonLimit,
+        reentryAllowed: e.reentryAllowed,
+        virtualAccountAllowed: e.virtualAccountAllowed,
         ...(scaleOf.get(e.eventId) !== undefined ? { scale: scaleOf.get(e.eventId) } : {}),
         ...(rate !== undefined ? { commissionRateBp: rate } : {}),
         ...withPg({}),

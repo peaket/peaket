@@ -260,6 +260,7 @@ export class CreateOrder {
       holdId: c.body.holdId,
       purchaseSessionId: c.purchaseSessionId,
       ...(priority ? { priorityGrantId: priority.grantId } : {}),
+      ...(sale.refundFees !== undefined ? { refundFees: sale.refundFees } : {}),
     };
     // 남은 시간이 DB 문장 상한보다 짧으면 트랜잭션의 문장 시간 초과로 넘긴다(리뷰 고침 L4)
     const outcome = await d.writes.create(c.idem, order, transactionCallOf(c.deadline));

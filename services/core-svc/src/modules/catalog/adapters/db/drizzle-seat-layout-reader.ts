@@ -53,6 +53,8 @@ export class DrizzleSeatLayoutReader implements SeatLayoutReader {
         openAt: event.openAt,
         startsAt: event.startsAt,
         entryOpensAt: event.entryOpensAt,
+        virtualAccountAllowed: event.virtualAccountAllowed,
+        scale: event.scale,
       })
       .from(event)
       .innerJoin(production, eq(production.id, event.productionId))
