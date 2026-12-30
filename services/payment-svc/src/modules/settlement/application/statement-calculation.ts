@@ -62,7 +62,7 @@ export class StatementCalculation {
       // 회차 수수료율은 공연 설정·계약이 정본이다. 없으면 임의 10%를 쓰지 않고 닫는다(A1-H10).
       const commissionRateBp = input.commissionRateBp ?? (this.d.eventCommission ? await this.d.eventCommission.rateBp(input.eventId) : this.d.commissionRateBp);
       if (commissionRateBp === undefined) throw new SettlementProblem('event-commission-rate-unavailable', 503, '회차 수수료율을 확인할 수 없습니다');
-      const { record, sources } = calculateEventStatement({
+      const { record, sources } = calculateEventStatement({ holidays: holidaysOf(this.d),
         promoterId: input.promoterId,
         eventId: input.eventId,
         pg: input.pg,
@@ -138,7 +138,7 @@ export class StatementCalculation {
     const lines = productLinesToSettle(group.items, settled);
     if (lines.length === 0 && group.returnFees.length === 0) return undefined;
     const [kyc, account] = await Promise.all([this.d.store.findKyc(group.promoterId), this.d.store.findPayoutAccount(group.promoterId)]);
-    const { record, sources } = calculateProductStatement({ periodStart: period.periodStart, periodEnd: period.periodEnd, items: lines, returnFees: group.returnFees, kyc, account, now, statementId: uuidv7(this.d.clock) });
+    const { record, sources } = calculateProductStatement({ holidays: holidaysOf(this.d), periodStart: period.periodStart, periodEnd: period.periodEnd, items: lines, returnFees: group.returnFees, kyc, account, now, statementId: uuidv7(this.d.clock) });
     const notified = await this.#insertNotified(record, sources, now);
     return notified ? { record: notified, sources: [...sources] } : undefined;
   }

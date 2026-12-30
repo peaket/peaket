@@ -156,7 +156,7 @@ const PayoutRegistrationViewResponse = z.object({
   tossEnabled: z.boolean(),
   portoneEnabled: z.boolean(),
   tossSellers: z.array(z.object({ pgStore: StoreBody, status: z.string() })),
-  portonePartnerRegistered: z.boolean(),
+  portonePartnerRegistered: z.boolean(), complete: z.boolean(),
 });
 const SellerVerificationBody = z.strictObject({ legalName: z.string().min(1).max(100), representative: z.string().min(1).max(100), verifiedAt: z.iso.datetime() });
 const SellerVerificationResponse = z.object({ status: z.literal('VERIFIED') });

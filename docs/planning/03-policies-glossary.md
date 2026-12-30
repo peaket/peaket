@@ -853,7 +853,7 @@ stateDiagram-v2
 | T5 | Notified | Confirmed | 이의 기간 끝 |
 | T6 | Confirmed | CarriedOver | 지급액 0 이하(미수금으로). 확정(T5·T8)하는 트랜잭션에서 지급액이 0 이하면 바로 이어서 한다(추천 적용 2026-11-23, ADR-0368) |
 | T7 | Confirmed | Held | KYC 필요, 계좌 변경 뒤 3영업일, 잔액 부족, 포트원 계좌 불일치(ADR-0108), 판매 중지(ADR-0123) |
-| T8 | Held | Confirmed | 보류 사유 해소 |
+| T8 | Held | Confirmed | 보류 사유 해소. 정산 일꾼이 30분 [가정]마다 살펴 저절로 되돌린다(ADR-0673) |
 | T9 | Confirmed | Scheduled | 지급 묶음 2인 승인 뒤 결제사가 그 정산서의 지급 건을 모두 접수함. 묶을 때는 상태를 바꾸지 않고 `payout_batch_id`만 채운다(묶였는지는 그 칸으로 가른다, 추천 적용 2026-11-23, F-07-6 시험 리뷰 E-01, ADR-0369 결정 6·14) |
 | T10 | Scheduled | Held | 지급 전 보류 사유나 다시 계산할 사유(토스페이먼츠는 예약 취소, 포트원은 실행에서 뺌) |
 | T11 | Scheduled | Paid | 모든 지급 건 완료 |

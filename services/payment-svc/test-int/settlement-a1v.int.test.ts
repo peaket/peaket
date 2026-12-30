@@ -136,6 +136,7 @@ describe('CONS-V01 Drizzle insertStatement 충돌 경로', () => {
     const eventId = randomUUID();
     const recordOf = (statementId: string) =>
       calculateEventStatement({
+        holidays: new Set(),
         promoterId,
         eventId,
         pg: 'TOSS',

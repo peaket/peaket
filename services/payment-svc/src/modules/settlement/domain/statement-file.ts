@@ -24,6 +24,18 @@ export interface ReceivableSummaryLine {
   amount: number;
 }
 
+/** 정산서에서 상계한 금액을 까닭마다 모은다. 되돌린 상계는 뺀다(더하면 정산서의 상계 금액이다) */
+export function offsetsByCause(lines: readonly ReceivableSummaryLine[], statementId: string): { cause: ReceivableCause; count: number; amount: number }[] {
+  const byCause = new Map<ReceivableCause, { count: number; amount: number }>();
+  for (const line of lines) {
+    if (line.statementId !== statementId || (line.kind !== 'OFFSET' && line.kind !== 'REVERSAL')) continue;
+    const sign = line.kind === 'OFFSET' ? 1 : -1;
+    const sum = byCause.get(line.cause) ?? { count: 0, amount: 0 };
+    byCause.set(line.cause, { count: sum.count + sign * line.count, amount: sum.amount + sign * line.amount });
+  }
+  return [...byCause].filter(([, { amount }]) => amount > 0).map(([cause, sum]) => ({ cause, ...sum }));
+}
+
 /** 회차를 사람이 알아보는 이름. 읽지 못했으면 undefined다 */
 export interface EventLabel {
   title: string;

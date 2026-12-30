@@ -54,6 +54,7 @@ describe('정산 금액 계산', () => {
   // 정본 §4.2·§4.4(ADR-0368 결정 1)가 '계산은 CALCULATED, 같은 트랜잭션의 통지가 NOTIFIED·이의 기한'으로 바뀌어 계산 함수 결과는 CALCULATED·기한 없음이다.
   test('J-T1 판매 대금·환급·수수료·부가세·지급액을 식대로 계산하고 원본 목록 합이 판매 대금·환급과 같다', () => {
     const { record, sources } = calculateEventStatement({
+      holidays: new Set(),
       promoterId: A,
       eventId: EVENT,
       pg: 'TOSS',
@@ -75,7 +76,7 @@ describe('정산 금액 계산', () => {
   // F-07-5 리뷰 RV-01(시험 담당 2026-11-23): 정본 §4.1 '전액 취소된 결제'로 기대값을 다시 쓴다. 옛 기대(매출 0·환급 원금)는 같은 돈을 두 번 뺐다.
   // 승인된 뒤 전액 취소는 판매 대금·환급 모두 원금이고(지급 0), 승인된 적 없는 CANCELED(A1-H3 원래 경우)는 어디에도 넣지 않는다.
   test('J-T1 A1-H3 승인 뒤 전액 취소 10,000원은 판매 대금·환급 모두 10,000원(지급 0)이고, 승인된 적 없는 CANCELED는 판매 대금·환급·원본 목록에 없다', () => {
-    const input = (payments: PaymentFact[]) => ({ promoterId: A, eventId: EVENT, pg: 'TOSS' as const, pgStore: 'STANDARD' as const, commissionRateBp: 1000, payments, kyc: kyc(A, 'VERIFIED'), account: undefined, now: NOW, statementId: randomUUID() });
+    const input = (payments: PaymentFact[]) => ({ holidays: new Set<string>(), promoterId: A, eventId: EVENT, pg: 'TOSS' as const, pgStore: 'STANDARD' as const, commissionRateBp: 1000, payments, kyc: kyc(A, 'VERIFIED'), account: undefined, now: NOW, statementId: randomUUID() });
     const approvedThenCancelled = calculateEventStatement(input([fact({ amount: 10_000, cancelledAmount: 0, status: 'CANCELED' })]));
     expect(approvedThenCancelled.record).toMatchObject({ grossAmount: 10_000, refundAmount: 10_000, commissionAmount: 0, commissionVat: 0, payoutAmount: 0, status: 'CALCULATED' });
     expect(approvedThenCancelled.sources.map((x) => [x.kind, x.amount])).toEqual([
@@ -91,6 +92,7 @@ describe('정산 금액 계산', () => {
   // 옛 기대(계산 때 CARRIED_OVER·HELD/KYC)를 CALCULATED·보류 없음으로 고친다. 보류는 묶음 때(J-T35 ⑨), CARRIED_OVER는 확정 때(J-T35 ⑤)가 본다.
   test('J-T35 ① 계산 때는 지급액 0도 KYC 전·KYC 일부 확인도 CALCULATED이고 보류 사유가 없다', () => {
     const zero = calculateEventStatement({
+      holidays: new Set(),
       promoterId: A,
       eventId: EVENT,
       pg: 'TOSS',
@@ -105,6 +107,7 @@ describe('정산 금액 계산', () => {
     expect(zero).toMatchObject({ payoutAmount: 0, status: 'CALCULATED', holdReason: null });
 
     const held = calculateEventStatement({
+      holidays: new Set(),
       promoterId: A,
       eventId: EVENT,
       pg: 'TOSS',
@@ -119,6 +122,7 @@ describe('정산 금액 계산', () => {
     expect(held).toMatchObject({ status: 'CALCULATED', holdReason: null });
 
     const partialKyc = calculateEventStatement({
+      holidays: new Set(),
       promoterId: A,
       eventId: EVENT,
       pg: 'TOSS',
@@ -141,6 +145,7 @@ describe('정산 HTTP·유스케이스', () => {
   const approvalRows = new Map<string, VerifiedPayoutApproval>();
   const approvals: PayoutApprovalVerifier = { verify: async (id) => approvalRows.get(id) };
   const saleSuspensions: SaleSuspensionSource = { listSuspended: async () => new Set() };
+  const sellerCompanies = { current: async () => ({ businessType: 'CORPORATE' as const, company: { name: '주식회사 에이', representativeName: '김대표', businessRegistrationNumber: '1208112345', email: 'a@example.test', phone: '0212345678' } }) };
   const approveFor = (batch: ReturnType<typeof payoutBatchView>) => {
     const approvalId = randomUUID();
     approvalRows.set(approvalId, {
@@ -165,7 +170,7 @@ describe('정산 HTTP·유스케이스', () => {
   let svc: Awaited<ReturnType<typeof createService>>;
   let settlements: Settlements;
 
-  @Module({ imports: [SettlementModule.register({ store, payments, approvals, saleSuspensions, eventCommission: { rateBp: async () => 1000 }, gateways: [new ManualPortonePayoutGateway(), new UnavailableTossPayoutGateway()], reauth: new MemoryReauthVerifier() })] })
+  @Module({ imports: [SettlementModule.register({ store, payments, approvals, saleSuspensions, sellerCompanies, eventCommission: { rateBp: async () => 1000 }, gateways: [new ManualPortonePayoutGateway(), new UnavailableTossPayoutGateway()], reauth: new MemoryReauthVerifier() })] })
   class TestModule {}
 
   beforeEach(async () => {
@@ -313,6 +318,7 @@ describe('정산 HTTP·유스케이스', () => {
 
     const extraEvent = randomUUID();
     const extra = calculateEventStatement({
+      holidays: new Set(),
       promoterId: A,
       eventId: extraEvent,
       pg: 'PORTONE',

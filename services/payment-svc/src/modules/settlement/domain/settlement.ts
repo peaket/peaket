@@ -3,6 +3,7 @@
 // 이 파일은 프레임워크·저장소를 모른다(순수 값·식·전이 규칙). 금액은 원 단위 정수, 수수료율은 만분율(bp, 10000 = 100%)이다.
 // 전이 표를 다른 곳에 다시 적지 않는다. 저장소·유스케이스·어댑터가 모두 여기의 식과 상태 값을 쓴다.
 import { createHash } from 'node:crypto';
+import { bankBusinessDaysAfter } from './bank-calendar.js';
 import { payoutApprovalDueAt } from './payee-digest.js';
 
 export type Pg = 'TOSS' | 'PORTONE';
@@ -561,6 +562,23 @@ export interface StatementView {
   payoutBatchId: string | null;
 }
 
+/** 파트너 회차 정산서에만 붙는 설명(ADR-0673) */
+export interface PartnerStatementNotes {
+  lastDispute: { reasonCode: DisputeReasonCode; submittedAt: string; result: DisputeRecord['result']; resolutionNote: string | null; resolvedAt: string | null } | null;
+  offsets: { cause: ReceivableCause; count: number; amount: number }[];
+}
+
+/** 회차 하나의 배상 요약(openapi PartnerCompensationSummary) */
+export interface CompensationSummary {
+  count: number;
+  totalAmount: number;
+  offsetAmount: number;
+  guaranteeAmount: number;
+  collectedAmount: number;
+  billedAmount: number;
+  remainingAmount: number;
+}
+
 /**
  * 정산서 수기 조정 승인 브리프(F-06-3 S3, SCR-046, settlement §4.3·§9, d5 §7.7).
  * cs_lead·commander에게 보이는 여덟 칸만 고른다. 결제사(pg·pgStore)·계좌·묶음·대사 제외 결제·판본·기간은 복사하지 않는다.
@@ -696,35 +714,14 @@ export const payoutBatchView = (b: PayoutBatchRecord) => ({
   ...(b.portoneBulkPayoutId ? { portoneBulkPayoutId: b.portoneBulkPayoutId } : {}),
 });
 
-/** 은행 영업일(주말만 건너뛴다. 공휴일 달력은 후속, settlement §5.1) */
-export function addBusinessDays(from: Date, days: number): Date {
-  const d = new Date(from.getTime());
-  let left = days;
-  while (left > 0) {
-    d.setUTCDate(d.getUTCDate() + 1);
-    const wd = d.getUTCDay();
-    if (wd !== 0 && wd !== 6) left -= 1;
-  }
-  return d;
-}
-
-export function subtractBusinessDays(from: Date, days: number): Date {
-  const d = new Date(from.getTime());
-  let left = days;
-  while (left > 0) {
-    d.setUTCDate(d.getUTCDate() - 1);
-    const wd = d.getUTCDay();
-    if (wd !== 0 && wd !== 6) left -= 1;
-  }
-  return d;
-}
-
 export const dateOnly = (d: Date): string => d.toISOString().slice(0, 10);
 
 /** 회차 정산 스케줄러의 Lease 이름. 리더 파드 하나만 하루 한 번 돈다. */
 export const SETTLEMENT_DUE_LEASE_NAME = 'payment-settlement-due';
 
 export interface EventCalculationInput {
+  /** KST 공휴일(지급일을 세는 은행 영업일) */
+  holidays: ReadonlySet<string>;
   promoterId: string;
   eventId: string;
   pg: Pg;
@@ -848,7 +845,7 @@ export function calculateEventStatement(input: EventCalculationInput): { record:
       holdReason,
       // 이의 기한은 통지(같은 트랜잭션) 때 KST 공휴일 달력으로 정한다(business-calendar.ts)
       disputeDueAt: null,
-      payoutDate: input.payoutDate ?? dateOnly(addBusinessDays(input.eventEndsAt ? new Date(input.eventEndsAt) : input.now, 5)),
+      payoutDate: input.payoutDate ?? bankBusinessDaysAfter(input.eventEndsAt ? new Date(input.eventEndsAt) : input.now, 5, input.holidays),
       payoutBankCode: input.account?.bankCode ?? null,
       payoutAccountLast4: input.account?.accountLast4 ?? null,
       payoutBatchId: null,
@@ -976,6 +973,8 @@ export function awaitingSettlementAmount(orders: readonly AwaitingProductOrder[]
 }
 
 export interface ProductCalculationInput {
+  /** KST 공휴일(지급일을 세는 은행 영업일) */
+  holidays: ReadonlySet<string>;
   periodStart: string;
   periodEnd: string;
   items: readonly ProductSettlementItem[];
@@ -1038,7 +1037,7 @@ export function calculateProductStatement(input: ProductCalculationInput): { rec
       status,
       holdReason: null,
       disputeDueAt: null,
-      payoutDate: dateOnly(addBusinessDays(input.now, 4)),
+      payoutDate: bankBusinessDaysAfter(input.now, 4, input.holidays),
       payoutBankCode: input.account?.bankCode ?? null,
       payoutAccountLast4: input.account?.accountLast4 ?? null,
       payoutBatchId: null,

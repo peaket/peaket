@@ -14,6 +14,8 @@ import type {
   ProductSettlementSource,
   PromoterContractSource,
   ReauthVerifier,
+  PayoutOnsaleWindow,
+  SellerCompanySource,
   SaleSuspensionSource,
   SettlementAlertSink,
   SettlementApprovalLog,
@@ -36,6 +38,10 @@ export interface SettlementDeps {
   readonly saleSuspensions: SaleSuspensionSource;
   /** core-svc 지금 계약 조건(보증 비율·종류). 없으면 보증 충당을 만들지 않는다 */
   readonly promoterContracts?: PromoterContractSource;
+  /** 지급을 미루는 온세일 창. 없으면 미루지 않는다 */
+  readonly payoutOnsale?: PayoutOnsaleWindow;
+  /** core-svc 지금 판매자 정보. 없으면 정산 계좌를 바꿀 수 없다(503) */
+  readonly sellerCompanies?: SellerCompanySource;
   /** 결제사 지급 가능 잔액(토스). 없으면 잔액 확인을 생략한다 */
   readonly pgBalance?: PgBalanceSource;
   readonly gateways: readonly PayoutGateway[];

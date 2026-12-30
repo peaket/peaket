@@ -782,6 +782,7 @@ export * from './orderSummaryPage.zod.js';
 export * from './partnerAttendee.zod.js';
 export * from './partnerAttendeePage.zod.js';
 export * from './partnerBoxOffice.zod.js';
+export * from './partnerCompensationSummary.zod.js';
 export * from './partnerDeviceSession.zod.js';
 export * from './partnerDeviceSessionList.zod.js';
 export * from './partnerDraft.zod.js';

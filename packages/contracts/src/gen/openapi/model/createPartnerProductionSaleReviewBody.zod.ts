@@ -33,7 +33,7 @@ export const CreatePartnerProductionSaleReviewBody = zod.object({
   "bankCode": zod.string().regex(createPartnerProductionSaleReviewBodyPayoutAccountBankCodeRegExp).describe('두 자리 은행 코드. 받는 값의 목록은 packages/validation의 두 자리 은행 코드 표(REFUND_BANK_CODES)이고, 표 밖이면 400이다'),
   "accountNumber": zod.string().regex(createPartnerProductionSaleReviewBodyPayoutAccountAccountNumberRegExp).describe('숫자와 하이픈. 하이픈을 뺀 숫자가 6~20자리'),
   "holderName": zod.string().min(1).max(createPartnerProductionSaleReviewBodyPayoutAccountHolderNameMax)
-}).strict().describe('판매 승인 요청의 정산 계좌(SCR-021). 칸은 PayoutAccountChange와 같고 계좌번호는 숫자와 하이픈을 받는다(하이픈을 뺀 숫자 6~20자리). core는 하이픈을 지운 숫자만 payment 지급대행 등록에 넘기고 저장하지 않는다(ADR-0370 결정 1, F-07-7 계획 §5.1 (하) 2)'),
+}).strict().optional().describe('판매 승인 요청의 정산 계좌(SCR-021). 칸은 PayoutAccountChange와 같고 계좌번호는 숫자와 하이픈을 받는다(하이픈을 뺀 숫자 6~20자리). core는 하이픈을 지운 숫자만 payment 지급대행 등록에 넘기고 저장하지 않는다(ADR-0370 결정 1, F-07-7 계획 §5.1 (하) 2)'),
   "accessibleSeating": zod.object({
   "confirmed": zod.literal(true).describe('휠체어석의 수와 위치를 공연장 좌석 배치도와 대조함(FR-023)'),
   "shortfallReason": zod.enum(['RELAXED_STANDARD', 'RECOMMENDED_FACILITY', 'NOT_USED_THIS_SHOW', 'OTHER']).optional().describe('휠체어석 수가 기준 min(⌈전체 좌석÷100⌉, 20)보다 적을 때 필수'),

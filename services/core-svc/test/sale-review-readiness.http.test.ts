@@ -12,7 +12,7 @@ import type { PendingEvent } from '../src/modules/catalog/domain/registration.js
 import { OPS_SALE_STORE, type SaleStore } from '../src/modules/catalog/domain/sale-ports.js';
 import type { MemoryLayout } from '../src/modules/catalog/adapters/memory-catalog-repository.js';
 import { MemoryCatalogRepository, type PayoutRegistrationView } from '../src/modules/catalog/index.js';
-import { RecordingPayoutRegistration, type RegisterInput } from './payout-registration-double.js';
+import { readyView, RecordingPayoutRegistration, type RegisterInput } from './payout-registration-double.js';
 import { seedImages } from './production-images.js';
 import { publishLayout } from './published-layout.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
@@ -505,4 +505,40 @@ describe('판매 승인의 입장 게이트 구역 조건(ADR-0554, FR-023)', ()
     expect(flag(p.id)).toMatchObject({ gateZoneMissing: false });
     expect(JSON.parse((await get(`/v1/ops/sale-reviews/${live.id}`, identity.ops('operator'))).payload)).toMatchObject({ status: 'APPROVED', gateZoneGaps: [gap] });
   });
+});
+
+describe('이미 등록한 정산 계좌(ADR-0673)', () => {
+  const { payoutAccount: _entered, ...withoutAccount } = body;
+  const requestWithout = (p: Seeded) => post(`/v1/partner/productions/${p.id}/sale-review`, { ...identity.partner(TENANT, 'partner_admin'), 'idempotency-key': randomUUID() }, withoutAccount);
+
+  test('J-T39 ADR-0673 등록이 모두 끝난 파트너는 계좌 없이 요청하고, 결제사 등록을 다시 부르지 않는다', async () => {
+    const p = seed();
+    payout.views.set(TENANT, readyView());
+    const r = await requestWithout(p);
+    expect(r.statusCode, r.payload).toBe(202);
+    expect(payout.registers).toEqual([]);
+    expect(repo.productions.get(p.id)).toMatchObject({ saleReview: 'SUBMITTED' });
+  });
+
+  test.each([
+    ['등록한 계좌가 없으면', undefined],
+    ['결제사 등록이 덜 끝났으면', readyView({ escrow: null, complete: false })],
+  ])('J-T39 ADR-0673 %s 계좌 없는 요청은 422 payout-account-required이고 공연은 그대로다', async (_name, view) => {
+    const p = seed();
+    if (view) payout.views.set(TENANT, view);
+    const r = await requestWithout(p);
+    expect(r.statusCode).toBe(422);
+    expect(problem(r)).toMatchObject({ type: `${P}payout-account-required` });
+    expect(repo.productions.get(p.id)).toMatchObject({ saleReview: 'DRAFT' });
+  });
+});
+
+test('SCR-021 ADR-0673 판매 승인 현황에 지금 계약의 중개수수료율이 있고, 계약이 없으면 null이다', async () => {
+  const p = seed();
+  const rate = async () => JSON.parse((await svc.http.inject({ method: 'GET', url: `/v1/partner/productions/${p.id}/sale-review`, headers: identity.partner(TENANT, 'partner_admin') })).payload).commissionRateBp;
+  expect(await rate()).toBeNull();
+  const period = { commissionRateBp: 875, guaranteeRateBp: 1000, guaranteeKind: 'DEPOSIT' as const, validFrom: new Date(NOW_MS - DAY), validUntil: null, approvalId: null, approvedBy: null };
+  repo.promoterContracts.set(TENANT, [period as never]);
+  expect(await rate()).toBe(875);
+  repo.promoterContracts.delete(TENANT);
 });

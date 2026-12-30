@@ -21,6 +21,7 @@ export const BOTH_OFF: PayoutRegistrationView = {
   portoneEnabled: false,
   tossSellers: [],
   portonePartnerRegistered: false,
+  complete: false,
 };
 
 /** 둘 다 켜지고 조건이 모두 참인 읽기. 은행 088·끝 4자리 4321·일반 상점 PARTIALLY_APPROVED */
@@ -36,6 +37,7 @@ export function readyView(o: { standard?: SellerStatus | null; escrow?: SellerSt
     portoneEnabled: true,
     tossSellers: sellers,
     portonePartnerRegistered: true,
+    complete: true,
     ...rest,
   };
 }

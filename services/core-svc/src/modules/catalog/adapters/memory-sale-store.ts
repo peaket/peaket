@@ -217,12 +217,7 @@ export class MemorySaleStore implements SaleStore {
         });
       },
       recordScaleChange: async (row) => void writes.push(() => void this.repo.scaleChanges.push({ ...row, auditSentAt: null, auditRefusedCount: 0, auditFailedAt: null })),
-      currentCommissionRateBp: async (promoterId) => {
-        // 계약 기간이 없으면 undefined다. promoter.commission_rate_bp(0033의 기본 1000)로 물러나지 않는다(ADR-0320 결정 4, RV-01)
-        const periods = [...(this.repo.promoterContracts.get(promoterId) ?? [])].filter((x) => x.validUntil === null);
-        const current = periods[0] ?? [...(this.repo.promoterContracts.get(promoterId) ?? [])].at(-1);
-        return current?.commissionRateBp;
-      },
+      currentCommissionRateBp: async (promoterId) => this.#commissionRateBp(promoterId),
       largeOpenTimes: async (from, to, exclude) =>
         [...this.repo.events.values()]
           .filter((e) => e.productionId !== exclude && e.status !== 'CANCELLED' && this.repo.eventScales.get(e.id) === 'LARGE' && this.repo.productions.get(e.productionId)?.saleReview === 'APPROVED')
@@ -357,8 +352,15 @@ export class MemorySaleStore implements SaleStore {
         startsAt: e.startsAt,
         ...(this.repo.eventScales.get(e.id) !== undefined ? { scale: this.repo.eventScales.get(e.id)! } : {}),
       })),
+      commissionRateBp: this.#commissionRateBp(tenantId) ?? null,
       gateZoneGaps: await this.gateZoneGaps(productionId, tenantId),
     };
+  }
+
+  /** 계약 기간이 없으면 undefined다. promoter.commission_rate_bp(0033의 기본 1000)로 물러나지 않는다(ADR-0320 결정 4, RV-01) */
+  #commissionRateBp(promoterId: string): number | undefined {
+    const periods = this.repo.promoterContracts.get(promoterId) ?? [];
+    return (periods.find((x) => x.validUntil === null) ?? periods.at(-1))?.commissionRateBp;
   }
 
   async opsReviews(q: OpsSaleReviewQuery): Promise<OpsSaleReviewPage> {

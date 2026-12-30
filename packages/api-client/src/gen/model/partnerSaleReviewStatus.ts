@@ -24,6 +24,11 @@ export interface PartnerSaleReviewStatus {
   /** @nullable */
   rejectionReason?: string | null;
   hasApprovalHistory?: boolean;
+  /**
+     * 지금 계약의 중개수수료율(만분율, 10% = 1000). 판매 승인 때 이 공연에 고정된다(ADR-0060). 계약이 없으면 null
+     * @nullable
+     */
+  commissionRateBp?: number | null;
   /** 입장 게이트 구역이 빠진 좌석맵 구역. 하나라도 있으면 판매 승인을 요청할 수 없다(ADR-0554) */
   gateZoneGaps?: GateZoneGap[];
   /** @nullable */

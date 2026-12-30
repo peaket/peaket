@@ -8,6 +8,8 @@ import {
   CreatePartnerSettlementDisputeParams,
   CreatePartnerSettlementExportBody,
   CreatePartnerSettlementExportParams,
+  GetPartnerEventCompensationSummaryParams,
+  GetPartnerEventCompensationSummaryResponse,
   GetPartnerEventSettlementsParams,
   GetPartnerEventSettlementsResponse,
   GetPartnerPayoutAccountResponse,
@@ -59,6 +61,14 @@ export class PartnerSettlementController {
   async eventSettlements(@ContractParams(GetPartnerEventSettlementsParams) params: EventParams, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: Reply) {
     void reply.header('cache-control', 'no-store');
     return this.settlements.listEvent(tenantOf(me), params.eventId.toLowerCase(), me.accountId);
+  }
+
+  @Get('events/:eventId/settlement-compensation')
+  @ContractRouteSchema({ responses: { 200: GetPartnerEventCompensationSummaryResponse } })
+  @Roles(['partner_admin', 'partner_member'])
+  async eventCompensation(@ContractParams(GetPartnerEventCompensationSummaryParams) params: EventParams, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: Reply) {
+    void reply.header('cache-control', 'no-store');
+    return this.settlements.compensationSummary(tenantOf(me), params.eventId.toLowerCase());
   }
 
   @Get('product-settlements')

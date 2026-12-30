@@ -33,12 +33,24 @@ export const ListPartnerProductSettlements200 = zod.object({
   "supersedesId": zod.string().nullish().describe('이 판이 대신한 옛 판의 statementId. 첫 판은 null'),
   "excludedPayments": zod.array(zod.string()).optional().describe('대사 불일치로 이번 계산에서 뺀 결제 ID 목록(settlement §4.1)'),
   "status": zod.enum(['CALCULATED', 'NOTIFIED', 'DISPUTED', 'CONFIRMED', 'HELD', 'SCHEDULED', 'FAILED', 'PAID', 'CARRIED_OVER', 'SUPERSEDED']).optional().describe('SUPERSEDED는 다시 계산해 새 판으로 바뀐 옛 판이다. 금액은 알린 그대로 남는다(settlement §4.1·§4.4, 추천 적용 2026-10-28, 기술 검토 중간-043)'),
-  "holdReason": zod.enum(['KYC', 'ACCOUNT_CHANGE', 'BALANCE', 'ACCOUNT_MISMATCH', 'SALE_SUSPENDED']).optional().describe('ACCOUNT_MISMATCH는 포트원 파트너의 정산 계좌가 PEAKET 기록과 달라 그 파트너의 포트원 결제분 지급을 멈춘 것(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). SALE_SUSPENDED는 그 회차의 공연이 판매 중지되어 지급을 멈춘 것(settlement §6, 추천 적용 2026-10-28, ADR-0123)'),
+  "holdReason": zod.enum(['KYC', 'ACCOUNT_CHANGE', 'BALANCE', 'ACCOUNT_MISMATCH', 'SALE_SUSPENDED', 'RECALCULATION']).optional().describe('RECALCULATION은 회차 취소·연기 환급을 반영해 다시 계산하는 중이라 멈춘 것(settlement §4.4, ADR-0673). ACCOUNT_MISMATCH는 포트원 파트너의 정산 계좌가 PEAKET 기록과 달라 그 파트너의 포트원 결제분 지급을 멈춘 것(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). SALE_SUSPENDED는 그 회차의 공연이 판매 중지되어 지급을 멈춘 것(settlement §6, 추천 적용 2026-10-28, ADR-0123)'),
   "disputeDueAt": zod.iso.datetime({"offset":true}).optional(),
   "payoutDate": zod.iso.date().optional(),
   "payoutBankCode": zod.string().optional().describe('정산 은행 코드(docs/data.md promoter.payout_bank_code). 화면은 은행 이름으로 바꿔 끝 4자리와 함께 보인다(ADR-0162 결정 5, 추천 적용 2026-10-30)'),
   "payoutAccountLast4": zod.string().optional(),
-  "kycNotice": zod.boolean().optional().describe('토스페이먼츠 정산서의 지급일까지 판매자 KYC가 끝나지 않을 것으로 보여 지급이 보류될 수 있다는 예고(settlement §6, SCR-027). 파트너 응답만 싣고 관제 응답은 싣지 않는다. 포트원 정산서는 늘 false(ADR-0370 결정 9)')
+  "kycNotice": zod.boolean().optional().describe('토스페이먼츠 정산서의 지급일까지 판매자 KYC가 끝나지 않을 것으로 보여 지급이 보류될 수 있다는 예고(settlement §6, SCR-027). 파트너 응답만 싣고 관제 응답은 싣지 않는다. 포트원 정산서는 늘 false(ADR-0370 결정 9)'),
+  "lastDispute": zod.object({
+  "reasonCode": zod.enum(['GROSS_AMOUNT', 'REFUND_AMOUNT', 'COMMISSION', 'OFFSET', 'OTHER']),
+  "submittedAt": zod.iso.datetime({"offset":true}),
+  "result": zod.union([zod.literal('ADJUSTED'),zod.literal('DISMISSED'),zod.literal('SUPERSEDED'),zod.literal(null)]).nullable().describe('확인 중이면 null. ADJUSTED는 조정해 다시 알림, DISMISSED는 받아들이지 않음, SUPERSEDED는 새 판이 나와 닫힘'),
+  "resolutionNote": zod.string().nullable().describe('DISMISSED일 때 PEAKET이 적은 까닭'),
+  "resolvedAt": zod.iso.datetime({"offset":true}).nullable()
+}).nullish().describe('마지막에 낸 이의와 결과. 낸 적이 없으면 null이다. 파트너 회차 정산서 응답만 싣는다(ADR-0673)'),
+  "offsets": zod.array(zod.object({
+  "cause": zod.enum(['REFUND_AFTER_PAYOUT', 'CHARGEBACK', 'COMPENSATION_ADVANCE', 'NEGATIVE_STATEMENT']),
+  "count": zod.int(),
+  "amount": zod.int()
+})).optional().describe('미수금 상계의 까닭마다 합. 더하면 offsetAmount다. 파트너 회차 정산서 응답만 싣는다(ADR-0673)')
 }).describe('정산서(회차 정산서는 회차·결제사, 상품 정산서는 파트너·결제사·결제 상점·주 단위, POL-039, ADR-0047, 상품 정산서는 추천 적용 2026-10-14, ADR-0062). 계좌는 끝 4자리만')),
   "nextCursor": zod.string().nullish(),
   "awaitingSettlementAmount": zod.int().nullish().describe('아직 어떤 정산서에도 들지 않은 결제된 주문의 금액 합계(\'정산 대기\', 여러 건을 모은 금액이라 int64, guidelines §1). 수수료를 빼기 전이고, 환급한 금액과 반품 처리 중인 주문은 뺀다. 세지 못하면 0이 아니라 null이다. cursor로 이어 읽는 쪽은 세지 않아 늘 null이니 첫 쪽의 값을 쓴다(settlement §4.5, ADR-0525)')

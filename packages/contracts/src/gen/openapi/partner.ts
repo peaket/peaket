@@ -1058,7 +1058,7 @@ export const GetPartnerEventCancellationResponse = zod.object({
 }).describe('파트너가 보는 회차 취소·연기 요청 상태(SCR-044 ④). 운영자용 EventCancellationRequest의 미리보기·결제사별 몫을 빼고, 파트너가 낸 값과 합계만 싣는다')
 
 /**
- * FR-052, POL-037, ADR-0045. 판매 승인은 공연 단위이고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). 승인 뒤 회차를 더하거나 가격·회차·좌석 등급·좌석맵·판매 정책을 바꾸면 다시 승인 대기(마지막 승인 내용으로 공개·판매는 계속, 변경분은 승인 때 반영, docs/planning/03 §2.14, ADR-0062). 포스터 1장과 상세 이미지 1장 이상이 있어야 하고, 아직 공개되지 않은 오픈 시각이 지나지 않아야 한다. 둘은 지급대행 등록을 부르기 전과 공연을 잠근 뒤에 보고, 함께 걸리면 이미지를 먼저 알린다. 좌석맵의 판매 대상 좌석마다 입장 게이트 구역(좌석 값, 없으면 구역 값)이 있어야 한다. 빠졌으면 422 sale-review-gate-zone-missing이고 missingSeats(빠진 좌석 수)·missingSections(빠진 구역 수)·sections(GateZoneGap 50개 [가정]까지)를 싣는다(ADR-0554). 이미 승인 대기인 공연에 온 다른 요청은 반영하지 않고 409 sale-review-already-submitted다. 답을 받지 못했으면 같은 키로 다시 보낸다. 아직 승인 대기면 같은 202다. 같은 요청인지는 계좌번호를 뺀 본문으로 본다(ADR-0616). 공연 상태를 바꾸기 전에 payment에 지급대행 등록(예금주 조회·이름 비교·포트원 파트너·토스 두 상점 셀러)을 부른다. 포트원 플랫폼이 꺼져 있으면 정산 계좌는 모양만 본다. 계좌번호 원문은 core에 저장하지 않는다(ADR-0370 결정 1·3). 판매자 정보는 비어 있던 칸만 바로 채운다. 저장된 값과 다른 항목은 판매자 정보 변경 요청으로 만들어 관제가 검토하고, 그동안 지급대행 등록과 공개 화면은 저장된 값을 쓴다(ADR-0665). 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
+ * FR-052, POL-037, ADR-0045. 판매 승인은 공연 단위이고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). 승인 뒤 회차를 더하거나 가격·회차·좌석 등급·좌석맵·판매 정책을 바꾸면 다시 승인 대기(마지막 승인 내용으로 공개·판매는 계속, 변경분은 승인 때 반영, docs/planning/03 §2.14, ADR-0062). 포스터 1장과 상세 이미지 1장 이상이 있어야 하고, 아직 공개되지 않은 오픈 시각이 지나지 않아야 한다. 둘은 지급대행 등록을 부르기 전과 공연을 잠근 뒤에 보고, 함께 걸리면 이미지를 먼저 알린다. 좌석맵의 판매 대상 좌석마다 입장 게이트 구역(좌석 값, 없으면 구역 값)이 있어야 한다. 빠졌으면 422 sale-review-gate-zone-missing이고 missingSeats(빠진 좌석 수)·missingSections(빠진 구역 수)·sections(GateZoneGap 50개 [가정]까지)를 싣는다(ADR-0554). 이미 승인 대기인 공연에 온 다른 요청은 반영하지 않고 409 sale-review-already-submitted다. 답을 받지 못했으면 같은 키로 다시 보낸다. 아직 승인 대기면 같은 202다. 같은 요청인지는 계좌번호를 뺀 본문으로 본다(ADR-0616). 공연 상태를 바꾸기 전에 payment에 지급대행 등록(예금주 조회·이름 비교·포트원 파트너·토스 두 상점 셀러)을 부른다. 포트원 플랫폼이 꺼져 있으면 정산 계좌는 모양만 본다. 계좌번호 원문은 core에 저장하지 않는다(ADR-0370 결정 1·3). 정산 계좌를 이미 등록했고 켜진 결제사의 등록이 모두 끝났으면 payoutAccount를 보내지 않는다. 등록한 계좌는 이 요청으로 바꾸지 않는다(ADR-0673). 판매자 정보는 비어 있던 칸만 바로 채운다. 저장된 값과 다른 항목은 판매자 정보 변경 요청으로 만들어 관제가 검토하고, 그동안 지급대행 등록과 공개 화면은 저장된 값을 쓴다(ADR-0665). 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
  * @summary 판매 승인 요청(판매자 신원정보 포함). 승인 전에는 공개되지 않음
  */
 export const CreatePartnerProductionSaleReviewParams = zod.object({
@@ -1092,7 +1092,7 @@ export const CreatePartnerProductionSaleReviewBody = zod.object({
   "bankCode": zod.string().regex(createPartnerProductionSaleReviewBodyPayoutAccountBankCodeRegExp).describe('두 자리 은행 코드. 받는 값의 목록은 packages/validation의 두 자리 은행 코드 표(REFUND_BANK_CODES)이고, 표 밖이면 400이다'),
   "accountNumber": zod.string().regex(createPartnerProductionSaleReviewBodyPayoutAccountAccountNumberRegExp).describe('숫자와 하이픈. 하이픈을 뺀 숫자가 6~20자리'),
   "holderName": zod.string().min(1).max(createPartnerProductionSaleReviewBodyPayoutAccountHolderNameMax)
-}).strict().describe('판매 승인 요청의 정산 계좌(SCR-021). 칸은 PayoutAccountChange와 같고 계좌번호는 숫자와 하이픈을 받는다(하이픈을 뺀 숫자 6~20자리). core는 하이픈을 지운 숫자만 payment 지급대행 등록에 넘기고 저장하지 않는다(ADR-0370 결정 1, F-07-7 계획 §5.1 (하) 2)'),
+}).strict().optional().describe('판매 승인 요청의 정산 계좌(SCR-021). 칸은 PayoutAccountChange와 같고 계좌번호는 숫자와 하이픈을 받는다(하이픈을 뺀 숫자 6~20자리). core는 하이픈을 지운 숫자만 payment 지급대행 등록에 넘기고 저장하지 않는다(ADR-0370 결정 1, F-07-7 계획 §5.1 (하) 2)'),
   "accessibleSeating": zod.object({
   "confirmed": zod.literal(true).describe('휠체어석의 수와 위치를 공연장 좌석 배치도와 대조함(FR-023)'),
   "shortfallReason": zod.enum(['RELAXED_STANDARD', 'RECOMMENDED_FACILITY', 'NOT_USED_THIS_SHOW', 'OTHER']).optional().describe('휠체어석 수가 기준 min(⌈전체 좌석÷100⌉, 20)보다 적을 때 필수'),
@@ -1127,6 +1127,7 @@ export const GetPartnerProductionSaleReviewResponse = zod.object({
   "saleReview": zod.enum(['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'SUSPENDED']).optional(),
   "rejectionReason": zod.string().nullish(),
   "hasApprovalHistory": zod.boolean().optional(),
+  "commissionRateBp": zod.int().nullish().describe('지금 계약의 중개수수료율(만분율, 10% = 1000). 판매 승인 때 이 공연에 고정된다(ADR-0060). 계약이 없으면 null'),
   "gateZoneGaps": zod.array(zod.object({
   "sectionId": zod.string(),
   "name": zod.string().describe('좌석맵의 구역 이름'),
@@ -1182,14 +1183,44 @@ export const GetPartnerEventSettlementsResponseItem = zod.object({
   "supersedesId": zod.string().nullish().describe('이 판이 대신한 옛 판의 statementId. 첫 판은 null'),
   "excludedPayments": zod.array(zod.string()).optional().describe('대사 불일치로 이번 계산에서 뺀 결제 ID 목록(settlement §4.1)'),
   "status": zod.enum(['CALCULATED', 'NOTIFIED', 'DISPUTED', 'CONFIRMED', 'HELD', 'SCHEDULED', 'FAILED', 'PAID', 'CARRIED_OVER', 'SUPERSEDED']).optional().describe('SUPERSEDED는 다시 계산해 새 판으로 바뀐 옛 판이다. 금액은 알린 그대로 남는다(settlement §4.1·§4.4, 추천 적용 2026-10-28, 기술 검토 중간-043)'),
-  "holdReason": zod.enum(['KYC', 'ACCOUNT_CHANGE', 'BALANCE', 'ACCOUNT_MISMATCH', 'SALE_SUSPENDED']).optional().describe('ACCOUNT_MISMATCH는 포트원 파트너의 정산 계좌가 PEAKET 기록과 달라 그 파트너의 포트원 결제분 지급을 멈춘 것(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). SALE_SUSPENDED는 그 회차의 공연이 판매 중지되어 지급을 멈춘 것(settlement §6, 추천 적용 2026-10-28, ADR-0123)'),
+  "holdReason": zod.enum(['KYC', 'ACCOUNT_CHANGE', 'BALANCE', 'ACCOUNT_MISMATCH', 'SALE_SUSPENDED', 'RECALCULATION']).optional().describe('RECALCULATION은 회차 취소·연기 환급을 반영해 다시 계산하는 중이라 멈춘 것(settlement §4.4, ADR-0673). ACCOUNT_MISMATCH는 포트원 파트너의 정산 계좌가 PEAKET 기록과 달라 그 파트너의 포트원 결제분 지급을 멈춘 것(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). SALE_SUSPENDED는 그 회차의 공연이 판매 중지되어 지급을 멈춘 것(settlement §6, 추천 적용 2026-10-28, ADR-0123)'),
   "disputeDueAt": zod.iso.datetime({"offset":true}).optional(),
   "payoutDate": zod.iso.date().optional(),
   "payoutBankCode": zod.string().optional().describe('정산 은행 코드(docs/data.md promoter.payout_bank_code). 화면은 은행 이름으로 바꿔 끝 4자리와 함께 보인다(ADR-0162 결정 5, 추천 적용 2026-10-30)'),
   "payoutAccountLast4": zod.string().optional(),
-  "kycNotice": zod.boolean().optional().describe('토스페이먼츠 정산서의 지급일까지 판매자 KYC가 끝나지 않을 것으로 보여 지급이 보류될 수 있다는 예고(settlement §6, SCR-027). 파트너 응답만 싣고 관제 응답은 싣지 않는다. 포트원 정산서는 늘 false(ADR-0370 결정 9)')
+  "kycNotice": zod.boolean().optional().describe('토스페이먼츠 정산서의 지급일까지 판매자 KYC가 끝나지 않을 것으로 보여 지급이 보류될 수 있다는 예고(settlement §6, SCR-027). 파트너 응답만 싣고 관제 응답은 싣지 않는다. 포트원 정산서는 늘 false(ADR-0370 결정 9)'),
+  "lastDispute": zod.object({
+  "reasonCode": zod.enum(['GROSS_AMOUNT', 'REFUND_AMOUNT', 'COMMISSION', 'OFFSET', 'OTHER']),
+  "submittedAt": zod.iso.datetime({"offset":true}),
+  "result": zod.union([zod.literal('ADJUSTED'),zod.literal('DISMISSED'),zod.literal('SUPERSEDED'),zod.literal(null)]).nullable().describe('확인 중이면 null. ADJUSTED는 조정해 다시 알림, DISMISSED는 받아들이지 않음, SUPERSEDED는 새 판이 나와 닫힘'),
+  "resolutionNote": zod.string().nullable().describe('DISMISSED일 때 PEAKET이 적은 까닭'),
+  "resolvedAt": zod.iso.datetime({"offset":true}).nullable()
+}).nullish().describe('마지막에 낸 이의와 결과. 낸 적이 없으면 null이다. 파트너 회차 정산서 응답만 싣는다(ADR-0673)'),
+  "offsets": zod.array(zod.object({
+  "cause": zod.enum(['REFUND_AFTER_PAYOUT', 'CHARGEBACK', 'COMPENSATION_ADVANCE', 'NEGATIVE_STATEMENT']),
+  "count": zod.int(),
+  "amount": zod.int()
+})).optional().describe('미수금 상계의 까닭마다 합. 더하면 offsetAmount다. 파트너 회차 정산서 응답만 싣는다(ADR-0673)')
 }).describe('정산서(회차 정산서는 회차·결제사, 상품 정산서는 파트너·결제사·결제 상점·주 단위, POL-039, ADR-0047, 상품 정산서는 추천 적용 2026-10-14, ADR-0062). 계좌는 끝 4자리만')
 export const GetPartnerEventSettlementsResponse = zod.array(GetPartnerEventSettlementsResponseItem)
+
+/**
+ * FR-062, settlement §7, ADR-0673. PEAKET이 먼저 보낸 배상금의 건수와 합, 그 가운데 정산금·보증·청구로 돌려받은 금액이다. 받은 사람은 싣지 않는다. 배상이 없거나 다른 파트너의 회차면 모두 0이다
+ * @summary 회차 취소·연기 배상의 합과 회수 상태
+ */
+export const GetPartnerEventCompensationSummaryParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const GetPartnerEventCompensationSummaryResponse = zod.object({
+  "count": zod.int().describe('보낸 배상 건수'),
+  "totalAmount": zod.int(),
+  "offsetAmount": zod.int().describe('정산금에서 상계한 금액(되돌린 상계는 뺀다)'),
+  "guaranteeAmount": zod.int().describe('보증으로 충당한 금액'),
+  "collectedAmount": zod.int().describe('청구해 받은 금액'),
+  "billedAmount": zod.int().describe('청구하고 아직 받지 못한 금액'),
+  "remainingAmount": zod.int().describe('아직 돌려받지 못한 금액(청구 중인 금액 포함)')
+}).describe('회차 하나의 배상 요약(SCR-027)')
 
 /**
  * FR-062, POL-039 ②, 추천 적용 2026-10-14, ADR-0062. 소속 파트너만, 계좌는 끝 4자리만. 이의 제기는 /v1/partner/settlements/{statementId}/disputes를 쓴다
@@ -1229,12 +1260,24 @@ export const ListPartnerProductSettlementsResponse = zod.object({
   "supersedesId": zod.string().nullish().describe('이 판이 대신한 옛 판의 statementId. 첫 판은 null'),
   "excludedPayments": zod.array(zod.string()).optional().describe('대사 불일치로 이번 계산에서 뺀 결제 ID 목록(settlement §4.1)'),
   "status": zod.enum(['CALCULATED', 'NOTIFIED', 'DISPUTED', 'CONFIRMED', 'HELD', 'SCHEDULED', 'FAILED', 'PAID', 'CARRIED_OVER', 'SUPERSEDED']).optional().describe('SUPERSEDED는 다시 계산해 새 판으로 바뀐 옛 판이다. 금액은 알린 그대로 남는다(settlement §4.1·§4.4, 추천 적용 2026-10-28, 기술 검토 중간-043)'),
-  "holdReason": zod.enum(['KYC', 'ACCOUNT_CHANGE', 'BALANCE', 'ACCOUNT_MISMATCH', 'SALE_SUSPENDED']).optional().describe('ACCOUNT_MISMATCH는 포트원 파트너의 정산 계좌가 PEAKET 기록과 달라 그 파트너의 포트원 결제분 지급을 멈춘 것(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). SALE_SUSPENDED는 그 회차의 공연이 판매 중지되어 지급을 멈춘 것(settlement §6, 추천 적용 2026-10-28, ADR-0123)'),
+  "holdReason": zod.enum(['KYC', 'ACCOUNT_CHANGE', 'BALANCE', 'ACCOUNT_MISMATCH', 'SALE_SUSPENDED', 'RECALCULATION']).optional().describe('RECALCULATION은 회차 취소·연기 환급을 반영해 다시 계산하는 중이라 멈춘 것(settlement §4.4, ADR-0673). ACCOUNT_MISMATCH는 포트원 파트너의 정산 계좌가 PEAKET 기록과 달라 그 파트너의 포트원 결제분 지급을 멈춘 것(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). SALE_SUSPENDED는 그 회차의 공연이 판매 중지되어 지급을 멈춘 것(settlement §6, 추천 적용 2026-10-28, ADR-0123)'),
   "disputeDueAt": zod.iso.datetime({"offset":true}).optional(),
   "payoutDate": zod.iso.date().optional(),
   "payoutBankCode": zod.string().optional().describe('정산 은행 코드(docs/data.md promoter.payout_bank_code). 화면은 은행 이름으로 바꿔 끝 4자리와 함께 보인다(ADR-0162 결정 5, 추천 적용 2026-10-30)'),
   "payoutAccountLast4": zod.string().optional(),
-  "kycNotice": zod.boolean().optional().describe('토스페이먼츠 정산서의 지급일까지 판매자 KYC가 끝나지 않을 것으로 보여 지급이 보류될 수 있다는 예고(settlement §6, SCR-027). 파트너 응답만 싣고 관제 응답은 싣지 않는다. 포트원 정산서는 늘 false(ADR-0370 결정 9)')
+  "kycNotice": zod.boolean().optional().describe('토스페이먼츠 정산서의 지급일까지 판매자 KYC가 끝나지 않을 것으로 보여 지급이 보류될 수 있다는 예고(settlement §6, SCR-027). 파트너 응답만 싣고 관제 응답은 싣지 않는다. 포트원 정산서는 늘 false(ADR-0370 결정 9)'),
+  "lastDispute": zod.object({
+  "reasonCode": zod.enum(['GROSS_AMOUNT', 'REFUND_AMOUNT', 'COMMISSION', 'OFFSET', 'OTHER']),
+  "submittedAt": zod.iso.datetime({"offset":true}),
+  "result": zod.union([zod.literal('ADJUSTED'),zod.literal('DISMISSED'),zod.literal('SUPERSEDED'),zod.literal(null)]).nullable().describe('확인 중이면 null. ADJUSTED는 조정해 다시 알림, DISMISSED는 받아들이지 않음, SUPERSEDED는 새 판이 나와 닫힘'),
+  "resolutionNote": zod.string().nullable().describe('DISMISSED일 때 PEAKET이 적은 까닭'),
+  "resolvedAt": zod.iso.datetime({"offset":true}).nullable()
+}).nullish().describe('마지막에 낸 이의와 결과. 낸 적이 없으면 null이다. 파트너 회차 정산서 응답만 싣는다(ADR-0673)'),
+  "offsets": zod.array(zod.object({
+  "cause": zod.enum(['REFUND_AFTER_PAYOUT', 'CHARGEBACK', 'COMPENSATION_ADVANCE', 'NEGATIVE_STATEMENT']),
+  "count": zod.int(),
+  "amount": zod.int()
+})).optional().describe('미수금 상계의 까닭마다 합. 더하면 offsetAmount다. 파트너 회차 정산서 응답만 싣는다(ADR-0673)')
 }).describe('정산서(회차 정산서는 회차·결제사, 상품 정산서는 파트너·결제사·결제 상점·주 단위, POL-039, ADR-0047, 상품 정산서는 추천 적용 2026-10-14, ADR-0062). 계좌는 끝 4자리만')),
   "nextCursor": zod.string().nullish(),
   "awaitingSettlementAmount": zod.int().nullish().describe('아직 어떤 정산서에도 들지 않은 결제된 주문의 금액 합계(\'정산 대기\', 여러 건을 모은 금액이라 int64, guidelines §1). 수수료를 빼기 전이고, 환급한 금액과 반품 처리 중인 주문은 뺀다. 세지 못하면 0이 아니라 null이다. cursor로 이어 읽는 쪽은 세지 않아 늘 null이니 첫 쪽의 값을 쓴다(settlement §4.5, ADR-0525)')
@@ -1324,7 +1367,7 @@ export const GetPartnerPayoutAccountResponse = zod.object({
 }).describe('파트너의 지금 정산 계좌(SCR-020). 계좌번호 전체는 없다(ADR-0370 결정 5)')
 
 /**
- * FR-062, POL-039, ADR-0047, ADR-0370 결정 5. 재인증 토큰은 비밀번호·TOTP와 패스키를 거친 것이어야 한다(factors에 passkey, 없으면 403 reauth-required, POL-020, 기술 검토 중간-051). 차례: 재인증 → If-Match → 본문 → 판매자 확인 → 포트원 예금주 조회와 이름 비교 → 포트원 파트너·토스 두 상점 셀러 수정. 계좌번호는 저장하지 않고 결제사 요청에 바로 넘긴다. 예금주가 다르면 아무것도 바꾸지 않고 422다. 변경 뒤 3영업일 지급 보류. 결제사 한 곳이라도 실패하면 바뀐 계좌를 저장하되 수정 대기(agencySyncPending)로 지급을 막고 502다. 시도마다 변경 기록을 남겨 관제 감사로 보낸다. 변경 알림 이메일·전화는 운영 전이다. 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
+ * FR-062, POL-039, ADR-0047, ADR-0370 결정 5. 재인증 토큰은 비밀번호·TOTP와 패스키를 거친 것이어야 한다(factors에 passkey, 없으면 403 reauth-required, POL-020, 기술 검토 중간-051). 차례: 재인증 → If-Match → 본문 → 판매자 확인 → 지금 판매자 정보 읽기(core-svc, 예금주 비교와 결제사 요청에 쓴다. ADR-0673) → 포트원 예금주 조회와 이름 비교 → 포트원 파트너·토스 두 상점 셀러 수정. 계좌번호는 저장하지 않고 결제사 요청에 바로 넘긴다. 예금주가 다르면 아무것도 바꾸지 않고 422다. 변경 뒤 3영업일 지급 보류. 결제사 한 곳이라도 실패하면 바뀐 계좌를 저장하되 수정 대기(agencySyncPending)로 지급을 막고 502다. 시도마다 변경 기록을 남겨 관제 감사로 보낸다. 변경 알림 이메일·전화는 운영 전이다. 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
  * @summary 정산 계좌 변경(관리자 재인증, 예금주가 판매자와 같을 때만)
  */
 export const PutPartnerPayoutAccountHeader = zod.object({

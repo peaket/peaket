@@ -632,7 +632,7 @@ describe('J-T1 계산(리뷰 RV-01 재현)', () => {
     const neverApproved = fact({ amount: 500_000, cancelledAmount: 0, status: 'CANCELED', approvedAt: null });
     const unreconciled = fact({ amount: 7_000_000, excludedReason: 'RECONCILIATION_MISMATCH' });
     const calc = (payments: ReturnType<typeof fact>[]) =>
-      calculateEventStatement({ promoterId: randomUUID(), eventId: randomUUID(), pg: 'TOSS', pgStore: 'STANDARD', commissionRateBp: 1000, payments, kyc: undefined, account: undefined, now: new Date(NOTIFY_AT), statementId: randomUUID() });
+      calculateEventStatement({ holidays: new Set(), promoterId: randomUUID(), eventId: randomUUID(), pg: 'TOSS', pgStore: 'STANDARD', commissionRateBp: 1000, payments, kyc: undefined, account: undefined, now: new Date(NOTIFY_AT), statementId: randomUUID() });
     const { record, sources } = calc([...approved, ...cancelled, unreconciled]);
     expect(record).toMatchObject({ grossAmount: 30_000_000, refundAmount: 2_000_000, commissionAmount: 2_800_000, commissionVat: 280_000, payoutAmount: 24_920_000 });
     expect(sources.filter((x) => x.kind === 'GROSS').reduce((n, x) => n + x.amount, 0)).toBe(30_000_000);

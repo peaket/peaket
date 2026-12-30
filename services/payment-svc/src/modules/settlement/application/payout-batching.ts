@@ -18,11 +18,11 @@ import {
   statementEvent,
   type StatementRecord,
 } from '../domain/settlement.js';
-import { isBatchableTossSeller, tossPayoutStoresOf } from '../domain/toss-seller.js';
+import { tossPayoutStoresOf } from '../domain/toss-seller.js';
 import { caseOf } from './case-request.js';
 import type { EventRecalculations } from './event-recalculation.js';
-import { payeeDigestFor, suspendedEventIds } from './payout-batch-rules.js';
-import { portoneLedgerBalance } from './portone-payouts.js';
+import { payeeDigestFor, payoutHoldReason, suspendedEventIds } from './payout-batch-rules.js';
+import { availablePayoutBalance } from './payout-balance.js';
 import type { SettlementDeps } from './settlement-deps.js';
 import { errorReason, stateConflict } from './settlement-problems.js';
 import { statementAudit } from './statement-transitions.js';
@@ -107,7 +107,7 @@ export class PayoutBatching {
     const holdUpdates: StatementUpdate[] = [];
     const heldReasons: HoldReason[] = [];
     for (const s of confirmed) {
-      const reason = await this.#batchHoldReason(s, input, suspended, now);
+      const reason = await payoutHoldReason(this.d.store, s, { recalculationPending: (await this.recalculations().pendingFor(s)) !== undefined, suspended, now });
       if (reason === undefined) {
         included.push(s);
       } else {
@@ -131,7 +131,7 @@ export class PayoutBatching {
     }
     const totalAmount = includedAfterOffset.reduce((total, s) => total + s.payoutAmount, 0);
     if (input.pg === 'PORTONE' && !input.portoneBalance) throw new SettlementProblem('payout-balance-required', 422, '포트원 지급대행 계좌 잔액이 필요합니다');
-    const { available, portoneLedger, tossAvailable } = await this.#availableBalance(input, now);
+    const { available, portoneLedger, tossAvailable } = await availablePayoutBalance(this.d, input, now);
     if (available !== undefined && available < totalAmount) {
       // 잔액이 모자라면 묶음을 만들지 않고 그 정산서를 HELD·BALANCE로 남긴다(settlement §6, J-T13). 상계는 아직 적용하지 않는다. 미수금은 다음 묶음에서 다시 본다.
       // 같은 요청에서 다른 사유로 빠진 정산서의 보류도 함께 저장한다(모두 보류된 묶음과 같은 규칙, ADR-0368 결정 11)
@@ -141,22 +141,6 @@ export class PayoutBatching {
       throw new SettlementProblem('payout-balance-insufficient', 409, '결제사 잔액이 모자라 지급일을 미룹니다');
     }
     return { included: includedAfterOffset, holdUpdates, offsetUpdates, receivableUpdates, receivableMoves, closedEvents, totalAmount, ...(portoneLedger === undefined ? {} : { portoneLedger }), ...(tossAvailable === undefined ? {} : { tossAvailable }) };
-  }
-
-  /** 확정 정산서 하나를 이번 지급 묶음에서 빼야 하는 보류 사유. 묶을 수 있으면 undefined */
-  async #batchHoldReason(s: StatementRecord, input: { pg: Pg; pgStore: PgStore }, suspended: { has(eventId: string): boolean }, now: Date): Promise<HoldReason | undefined> {
-    // 회차 취소·연기 다시 계산 대기(PENDING) 회차의 확정 정산서는 묶지 않고 HELD(RECALCULATION)로 둔다(ADR-0380 결정 4)
-    if (await this.recalculations().pendingFor(s)) return 'RECALCULATION';
-    if (s.eventId !== null && suspended.has(s.eventId)) return 'SALE_SUSPENDED';
-    const kyc = await this.d.store.findKyc(s.promoterId);
-    // 토스 정산서는 PEAKET 판매자 확인에 더해 그 상점 토스 셀러가 묶을 수 있는 상태여야 한다(셀러 없음도 보류). 포트원은 토스 셀러와 무관하다(ADR-0369 결정 4)
-    const sellerOk = input.pg === 'PORTONE' || isBatchableTossSeller((await this.d.store.findTossSeller(s.promoterId, input.pgStore))?.status);
-    if (!(kyc?.status === 'VERIFIED' && kyc.businessVerified && kyc.representativeVerified && sellerOk)) return 'KYC';
-    const account = await this.d.store.findPayoutAccount(s.promoterId);
-    // 결제사 수정 대기(agency_sync_pending)는 보류가 끝나도 지급하지 않는다(F-07-7 ADR-0370 결정 5)
-    if (account && (account.holdUntil.getTime() > now.getTime() || account.agencySyncPending === true)) return 'ACCOUNT_CHANGE';
-    if (account && !account.holderVerified) return 'ACCOUNT_MISMATCH';
-    return undefined;
   }
 
   /** 모두 보류됐거나 확정 정산서가 없을 때의 409. 사유가 섞이면 아래 차례가 먼저다(다시 계산 대기는 모두 그 사유일 때만) */
@@ -225,37 +209,6 @@ export class PayoutBatching {
       if (u.status === 'CLOSED' && u.closedBy) closedEvents.push(receivableClosedEvent(u.closedBy, { receivableId, amount: u.amount }, now));
     }
     return { includedAfterOffset, offsetUpdates, receivableUpdates, receivableMoves, closedEvents };
-  }
-
-  /** 지급 묶음 총액과 견줄 결제사 잔액. 견줄 원천이 없으면 available은 undefined. 잔액 원천이 답하지 않으면 503을 던진다 */
-  async #availableBalance(
-    input: { pg: Pg; pgStore: PgStore; portoneBalance?: { amount: number; observedAt: string } | undefined },
-    now: Date,
-  ): Promise<{ available: number | undefined; portoneLedger: number | undefined; tossAvailable: number | undefined }> {
-    let tossBalance: { availableAmount: number; pendingAmount: number } | undefined;
-    if (input.pg === 'TOSS' && this.d.pgBalance) {
-      try {
-        tossBalance = await this.d.pgBalance.available({ pg: 'TOSS', pgStore: input.pgStore });
-      } catch {
-        // 잔액을 읽지 못하면 지급 묶음을 만들지 않는다(settlement §5.1). 정산서 상태도 바꾸지 않는다.
-        throw new SettlementProblem('pg-balance-unavailable', 503, '결제사 잔액을 확인할 수 없습니다');
-      }
-    }
-    // 포트원은 operator 입력값과 이체 원장 계산값 가운데 작은 값으로 판정한다(F-07-7 I-15 (a), ADR-0370 결정 8 ③). 원장을 읽지 못하면 묶음을 만들지 않는다
-    let portoneLedger: number | undefined;
-    if (input.pg === 'PORTONE' && this.d.portone) {
-      try {
-        portoneLedger = await portoneLedgerBalance(this.d.portone, now);
-      } catch {
-        throw new SettlementProblem('pg-balance-unavailable', 503, '결제사 잔액을 확인할 수 없습니다');
-      }
-    }
-    // 토스는 결제사에 이미 예약된 끝나지 않은 지급을 더해 견준다(settlement §5.1·§6, ADR-0369 결정 7)
-    const reserved = input.pg === 'TOSS' && tossBalance ? await this.d.store.sumUnfinishedTossPayouts(input.pgStore) : 0;
-    const operatorBalance = input.portoneBalance?.amount;
-    const portoneAvailable = operatorBalance === undefined ? undefined : portoneLedger === undefined ? operatorBalance : Math.min(operatorBalance, portoneLedger);
-    const available = input.pg === 'PORTONE' ? portoneAvailable : tossBalance === undefined ? undefined : tossBalance.availableAmount - reserved;
-    return { available, portoneLedger, tossAvailable: tossBalance?.availableAmount };
   }
 
   #newBatch(input: { pg: Pg; pgStore: PgStore; payoutDate: string; portoneBalance?: { amount: number; observedAt: string } | undefined; actor: string }, o: { totalAmount: number; statementCount: number; status: PayoutBatchRecord['status'] }, now: Date): PayoutBatchRecord {

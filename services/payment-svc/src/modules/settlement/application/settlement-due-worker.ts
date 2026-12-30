@@ -14,7 +14,6 @@
 // - 회차 취소 정산(F-07-8 ADR-0380): 30분마다 다시 계산 다시 하기·계산 뒤 환급 미수금(회차, 상품은 ADR-0538)·대사 미완 결제 풀림의 조정 제안.
 import { type Clock } from '@peaket/platform';
 import type { Settlements } from './settlements.js';
-import { nextBankBusinessDay } from '../domain/payout-failure.js';
 import { dateOnly, PG_STORES } from '../domain/settlement.js';
 
 export interface SettlementDueLeadership {
@@ -111,10 +110,10 @@ export class SettlementDueWorker {
       });
       await this.#attempt(() => this.deps.settlements.retryDisputeCases());
       await this.#attempt(() => this.deps.settlements.voidStaleAdjustments());
-      await this.#portone(today, hour, weekday);
+      await this.#portone(today, hour);
       for (const job of this.#halfHourlyJobs()) await this.#attempt(job);
-      await this.#prepareTossBatches(today, hour, weekday);
-      await this.#monthlyReconciliation(today, hour, weekday);
+      await this.#prepareTossBatches(today, hour);
+      await this.#monthlyReconciliation(today, hour);
       const regularDue = hour === 6 && weekday && this.#lastRegularRunDay !== today;
       if (force || regularDue || this.#missed.events) {
         const isDone = await this.#attempt(async () => {
@@ -146,6 +145,9 @@ export class SettlementDueWorker {
   /** 토스 지급 쪽 30분 일(ADR-0369 결정 10·11·12)과 ops로 보낼 행 다시 보내기(F-07-7). 적힌 차례대로 돈다 */
   #halfHourlyJobs(): readonly (() => Promise<unknown>)[] {
     return [
+      // 사유가 풀린 보류를 다시 확정하고 놓친 지급일을 옮긴다. 09시 묶음보다 먼저 돌아야 그날 묶음에 든다(ADR-0673)
+      () => this.deps.settlements.releaseResolvedHolds(),
+      () => this.deps.settlements.movePastPayoutDates(),
       // 보류·옛 판 정산서에 남은 살아 있는 지급 건(ADR-0466 결정 6). 경보를 보내는 일보다 먼저 돌아 같은 tick에 나간다
       () => this.deps.settlements.checkPayoutOverlaps(),
       () => this.deps.settlements.retryPayoutCases(),
@@ -184,19 +186,20 @@ export class SettlementDueWorker {
   }
 
   /** 은행 영업일 09:00 KST 뒤 첫 tick에 다음 은행 영업일 지급분 토스 묶음(ADR-0369 결정 13). 한 상점이라도 실패하면 다음 tick에 다시 한다 */
-  async #prepareTossBatches(today: string, hour: number, weekday: boolean): Promise<void> {
-    if (!this.deps.settlements.tossPayoutEnabled() || !weekday || hour < 9 || this.#preparedDay === today) return;
+  async #prepareTossBatches(today: string, hour: number): Promise<void> {
+    const day = this.deps.settlements.bankDay(today);
+    if (!this.deps.settlements.tossPayoutEnabled() || !day.isOpen || hour < 9 || this.#preparedDay === today) return;
     await this.#attempt(async () => {
-      const out = await this.deps.settlements.runTossBatchPreparation(nextBankBusinessDay(today));
+      const out = await this.deps.settlements.runTossBatchPreparation(day.next);
       if (out.failedStores.length === 0) this.#preparedDay = today;
     });
   }
 
   /** 매월 마지막 은행 영업일 22:00 KST 뒤 첫 tick에 상점마다 월 잔액 대사(ADR-0369 결정 11). 지급대행 키가 없는 상점은 견줄 잔액이 없어 건너뛴다. 같은 달은 저장소 유일 인덱스도 막는다 */
-  async #monthlyReconciliation(today: string, hour: number, weekday: boolean): Promise<void> {
+  async #monthlyReconciliation(today: string, hour: number): Promise<void> {
     const month = today.slice(0, 7);
-    if (!this.deps.settlements.tossReconciliationEnabled() || !weekday || hour < 22 || this.#reconciledMonth === month) return;
-    if (nextBankBusinessDay(today).slice(0, 7) === month) return;
+    if (!this.deps.settlements.tossReconciliationEnabled() || hour < 22 || this.#reconciledMonth === month) return;
+    if (!this.#isLastBankDayOfMonth(today)) return;
     let allReconciled = true;
     for (const pgStore of PG_STORES) {
       const reconciled = await this.#attempt(() => this.deps.settlements.reconcileTossBalance({ pgStore, kind: 'MONTHLY', periodMonth: `${month}-01` }));
@@ -205,8 +208,13 @@ export class SettlementDueWorker {
     if (allReconciled) this.#reconciledMonth = month;
   }
 
+  #isLastBankDayOfMonth(today: string): boolean {
+    const day = this.deps.settlements.bankDay(today);
+    return day.isOpen && day.next.slice(0, 7) !== today.slice(0, 7);
+  }
+
   /** 포트원 지급·사후 대사(F-07-7). 시각 몫(08·09·15·월말 22시)을 먼저, 30분 몫을 뒤에 한다. 하나의 실패가 나머지를 멈추지 않는다 */
-  async #portone(today: string, hour: number, weekday: boolean): Promise<void> {
+  async #portone(today: string, hour: number): Promise<void> {
     const s = this.deps.settlements;
     if (!s.portonePayoutEnabled()) return;
     // 08:00 KST 뒤 하루 한 번(그날 이미 성공했으면 스스로 건너뛴다)
@@ -219,7 +227,7 @@ export class SettlementDueWorker {
     }
     if (hour >= 15 && this.#portonePendingDay !== today && (await this.#attempt(() => s.checkPortoneExecutionPending(today)))) this.#portonePendingDay = today;
     const month = today.slice(0, 7);
-    if (weekday && hour >= 22 && this.#portoneReconciledMonth !== month && nextBankBusinessDay(today).slice(0, 7) !== month) {
+    if (hour >= 22 && this.#portoneReconciledMonth !== month && this.#isLastBankDayOfMonth(today)) {
       if (await this.#attempt(() => s.reconcilePortoneBalance({ kind: 'MONTHLY', periodMonth: `${month}-01` }))) this.#portoneReconciledMonth = month;
     }
     await this.#attempt(() => s.checkPortoneUnconfirmed());

@@ -1,6 +1,6 @@
 // 사람이 일하는 기한의 영업일 달력(docs/features/settlement.md §4.2 '이의 기한', ADR-0368 결정 4).
 // 한국 시각(KST) 날짜로 주말과 공휴일을 빼고 센다. 이의 기한(2영업일)·다시 알림(1영업일)·상품 정산서의 '주의 첫 영업일'이 쓴다.
-// 지급일(은행 영업일, settlement §5.1)은 이 달력을 쓰지 않는다(settlement.ts addBusinessDays).
+// 돈이 나가는 날은 은행 영업일이다(bank-calendar.ts).
 // 공휴일은 purchase-svc와 같은 파일(PEAKET_HOLIDAY_CALENDAR_FILE, `["2026-01-01", …]` 또는 `{ "holidays": [...] }`)을 읽는다. 없으면 주말만 뺀다 [가정].
 
 const DAY_MS = 24 * 60 * 60 * 1_000;

@@ -139,7 +139,7 @@ describe('J-T39 ⑤⑧ HttpPayoutRegistration.read', () => {
       tossEnabled: true,
       portoneEnabled: false,
       tossSellers: [{ pgStore: 'STANDARD', status: 'PARTIALLY_APPROVED' }],
-      portonePartnerRegistered: false,
+      portonePartnerRegistered: false, complete: false,
     };
     answer = { status: 200, body: view };
     await expect(client().read(PROMOTER)).resolves.toEqual(view);

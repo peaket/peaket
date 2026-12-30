@@ -22,6 +22,7 @@ import { assertPgAdapters, checkoutAdapterWarnings, loadCheckoutConfig, loadEntr
 import { startGrpcServer } from './grpc-server.js';
 import { assembleOnsite, onsiteResolver } from './onsite-assembly.js';
 import { paymentControlPlane } from './control/payment-control.js';
+import { HttpCoreOnsaleCalendar } from './modules/payment/adapters/http-core-onsale-calendar.js';
 import { SimulatorPaymentGateway } from './modules/payment/adapters/pg/simulator-gateway.js';
 import { CompensationRefreshLoop, CompensationTransfers, DrizzleCompensationTransfers, FakeCompensationTransfer, compensationTransferHandlers, compensationTransferPackage } from './modules/compensation/index.js';
 import { AuthorityDataReads, authorityDataHandlers, DrizzleAuthorityPayments, paymentAuthorityPackage } from './modules/authority-data/index.js';
@@ -137,6 +138,8 @@ import {
   HttpPayoutApprovalVerifier,
   HttpPgBalanceSource,
   HttpPromoterContractSource,
+  HttpSellerCompanySource,
+  OnsalePayoutWindow,
   HttpSaleSuspensionSource,
   JwksReauthVerifier,
   ManualPortonePayoutGateway,
@@ -316,8 +319,9 @@ function settlementModuleDeps(o: {
     ...(opsUrl ? { caseNotice: new HttpSettlementCaseNotice(opsUrl, token) } : {}),
     holidays,
     saleSuspensions: coreUrl ? new HttpSaleSuspensionSource(coreUrl, token) : new UnavailableSaleSuspensionSource(),
-    ...(coreUrl ? { promoterContracts: new HttpPromoterContractSource(coreUrl, token) } : {}),
+    ...(coreUrl ? { promoterContracts: new HttpPromoterContractSource(coreUrl, token), sellerCompanies: new HttpSellerCompanySource(coreUrl, token) } : {}),
     // 토스 지급대행(F-07-6 ADR-0369): 설정이 있으면 JWE 전송·지급 어댑터·잔액 원천·셀러 등록·잔액 대사 장부를, 없으면 503 어댑터·잔액 확인 생략
+    ...(coreUrl ? { payoutOnsale: new OnsalePayoutWindow(new HttpCoreOnsaleCalendar({ baseUrl: coreUrl, ...(token ? { internalToken: token } : {}) }), () => signals.payoutOnsaleCalendarUnavailable?.()) } : {}),
     pgBalance: tossPayout.pgBalance ?? new HttpPgBalanceSource(undefined),
     log,
     gateways: [portonePlatform.gateway, tossPayout.gateway],
@@ -470,7 +474,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   let settlementReceiver: SettlementWebhookReceiver | undefined;
   const lateSettlementWebhook: SettlementWebhookReceiver = { receive: (headers, rawBody) => (settlementReceiver ? settlementReceiver.receive(headers, rawBody) : Promise.resolve('STORE_FAILED' as const)) };
   const settlementStore = new DrizzleSettlementStore(batchDatabase, systemClock);
-  const settlementSignals = new PromSettlementSignals();
+  const settlementSignals = new PromSettlementSignals({ read: () => settlementStore.readBacklog(), onError: (e) => lateApprovalLog.payoutJobFailed?.({ job: 'settlement-backlog-metrics', reason: safeErrorCode(e), at: new Date(systemClock.now()) }) });
   let webhookLog: PaymentWebhookLog | undefined;
   const lateWebhookLog: PaymentWebhookLog = {
     invalid: (e) => webhookLog?.invalid(e),
@@ -708,7 +712,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   entryPauseElector.start();
   entryPauseJudge.start();
 
-  const settlementWorkers = startSettlementWorkers({ env, podId, service, sendsTossPayouts: tossPayout.transport !== undefined, compensationTransfers });
+  const settlementWorkers = startSettlementWorkers({ env, podId, service, sendsPayouts: tossPayout.transport !== undefined || portonePlatform.transport !== undefined, compensationTransfers });
 
   let closing: Promise<void> | undefined;
   const shutdown = (): Promise<void> => {
@@ -745,7 +749,7 @@ function startSettlementWorkers(o: {
   podId: string;
   service: Pick<PlatformService, 'app' | 'logger'>;
   /** 토스 지급대행 설정이 있는가 */
-  sendsTossPayouts: boolean;
+  sendsPayouts: boolean;
   compensationTransfers: CompensationTransfers;
 }): { stop(): Promise<void> } {
   const { service } = o;
@@ -771,13 +775,13 @@ function startSettlementWorkers(o: {
         },
       })
     : undefined;
-  // 토스 지급 전송 일꾼(ADR-0369 결정 7): 같은 리더가 1분 [가정]마다 다시 보낼 묶음을 보낸다. 토스 지급대행 설정이 있을 때만 뜬다
-  const submitWorker = o.sendsTossPayouts
+  // 지급 전송 일꾼(ADR-0369 결정 7, ADR-0673): 같은 리더가 1분 [가정]마다 다시 보낼 묶음과 온세일이라 미룬 묶음을 보낸다. 지급대행 설정이 있을 때만 뜬다
+  const submitWorker = o.sendsPayouts
     ? new PayoutSubmitWorker({
         settlements: service.app.get(Settlements),
         leader: elector,
         clock: systemClock,
-        onError: (err) => service.logger.error({ kind: 'settlement-payout-submit-failed', code: safeErrorCode(err) }, '토스 지급 전송 일꾼 실패'),
+        onError: (err) => service.logger.error({ kind: 'settlement-payout-submit-failed', code: safeErrorCode(err) }, '지급 전송 일꾼 실패'),
       })
     : undefined;
   // 배상 송금 결과 확정 바퀴(F-07-8 I-06, transfer-refund §6 '송금 결과 확정'): 같은 리더가 1분 [가정]마다 REQUESTED 송금을 PAID·FAILED로 확정한다

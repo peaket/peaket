@@ -83,6 +83,7 @@ import type {
   LiveSnapshot,
   PartnerAttendeePage,
   PartnerBoxOffice,
+  PartnerCompensationSummary,
   PartnerDeviceSessionList,
   PartnerDraft,
   PartnerDraftImage,
@@ -1879,7 +1880,7 @@ export const getCreatePartnerProductionSaleReviewUrl = (productionId: string,) =
 }
 
 /**
- * FR-052, POL-037, ADR-0045. 판매 승인은 공연 단위이고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). 승인 뒤 회차를 더하거나 가격·회차·좌석 등급·좌석맵·판매 정책을 바꾸면 다시 승인 대기(마지막 승인 내용으로 공개·판매는 계속, 변경분은 승인 때 반영, docs/planning/03 §2.14, ADR-0062). 포스터 1장과 상세 이미지 1장 이상이 있어야 하고, 아직 공개되지 않은 오픈 시각이 지나지 않아야 한다. 둘은 지급대행 등록을 부르기 전과 공연을 잠근 뒤에 보고, 함께 걸리면 이미지를 먼저 알린다. 좌석맵의 판매 대상 좌석마다 입장 게이트 구역(좌석 값, 없으면 구역 값)이 있어야 한다. 빠졌으면 422 sale-review-gate-zone-missing이고 missingSeats(빠진 좌석 수)·missingSections(빠진 구역 수)·sections(GateZoneGap 50개 [가정]까지)를 싣는다(ADR-0554). 이미 승인 대기인 공연에 온 다른 요청은 반영하지 않고 409 sale-review-already-submitted다. 답을 받지 못했으면 같은 키로 다시 보낸다. 아직 승인 대기면 같은 202다. 같은 요청인지는 계좌번호를 뺀 본문으로 본다(ADR-0616). 공연 상태를 바꾸기 전에 payment에 지급대행 등록(예금주 조회·이름 비교·포트원 파트너·토스 두 상점 셀러)을 부른다. 포트원 플랫폼이 꺼져 있으면 정산 계좌는 모양만 본다. 계좌번호 원문은 core에 저장하지 않는다(ADR-0370 결정 1·3). 판매자 정보는 비어 있던 칸만 바로 채운다. 저장된 값과 다른 항목은 판매자 정보 변경 요청으로 만들어 관제가 검토하고, 그동안 지급대행 등록과 공개 화면은 저장된 값을 쓴다(ADR-0665). 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
+ * FR-052, POL-037, ADR-0045. 판매 승인은 공연 단위이고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). 승인 뒤 회차를 더하거나 가격·회차·좌석 등급·좌석맵·판매 정책을 바꾸면 다시 승인 대기(마지막 승인 내용으로 공개·판매는 계속, 변경분은 승인 때 반영, docs/planning/03 §2.14, ADR-0062). 포스터 1장과 상세 이미지 1장 이상이 있어야 하고, 아직 공개되지 않은 오픈 시각이 지나지 않아야 한다. 둘은 지급대행 등록을 부르기 전과 공연을 잠근 뒤에 보고, 함께 걸리면 이미지를 먼저 알린다. 좌석맵의 판매 대상 좌석마다 입장 게이트 구역(좌석 값, 없으면 구역 값)이 있어야 한다. 빠졌으면 422 sale-review-gate-zone-missing이고 missingSeats(빠진 좌석 수)·missingSections(빠진 구역 수)·sections(GateZoneGap 50개 [가정]까지)를 싣는다(ADR-0554). 이미 승인 대기인 공연에 온 다른 요청은 반영하지 않고 409 sale-review-already-submitted다. 답을 받지 못했으면 같은 키로 다시 보낸다. 아직 승인 대기면 같은 202다. 같은 요청인지는 계좌번호를 뺀 본문으로 본다(ADR-0616). 공연 상태를 바꾸기 전에 payment에 지급대행 등록(예금주 조회·이름 비교·포트원 파트너·토스 두 상점 셀러)을 부른다. 포트원 플랫폼이 꺼져 있으면 정산 계좌는 모양만 본다. 계좌번호 원문은 core에 저장하지 않는다(ADR-0370 결정 1·3). 정산 계좌를 이미 등록했고 켜진 결제사의 등록이 모두 끝났으면 payoutAccount를 보내지 않는다. 등록한 계좌는 이 요청으로 바꾸지 않는다(ADR-0673). 판매자 정보는 비어 있던 칸만 바로 채운다. 저장된 값과 다른 항목은 판매자 정보 변경 요청으로 만들어 관제가 검토하고, 그동안 지급대행 등록과 공개 화면은 저장된 값을 쓴다(ADR-0665). 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
  * @summary 판매 승인 요청(판매자 신원정보 포함). 승인 전에는 공개되지 않음
  */
 export const createPartnerProductionSaleReview = async (productionId: string,
@@ -2031,6 +2032,47 @@ export const getGetPartnerEventSettlementsUrl = (eventId: string,) => {
 export const getPartnerEventSettlements = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getPartnerEventSettlementsResponseSuccess> => {
 
   return orvalFetch<getPartnerEventSettlementsResponseSuccess>(getGetPartnerEventSettlementsUrl(eventId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type getPartnerEventCompensationSummaryResponse200 = {
+  data: PartnerCompensationSummary
+  status: 200
+}
+
+export type getPartnerEventCompensationSummaryResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getPartnerEventCompensationSummaryResponseSuccess = (getPartnerEventCompensationSummaryResponse200) & {
+  headers: Headers;
+};
+export type getPartnerEventCompensationSummaryResponseError = (getPartnerEventCompensationSummaryResponse401) & {
+  headers: Headers;
+};
+
+export const getGetPartnerEventCompensationSummaryUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/settlement-compensation`
+}
+
+/**
+ * FR-062, settlement §7, ADR-0673. PEAKET이 먼저 보낸 배상금의 건수와 합, 그 가운데 정산금·보증·청구로 돌려받은 금액이다. 받은 사람은 싣지 않는다. 배상이 없거나 다른 파트너의 회차면 모두 0이다
+ * @summary 회차 취소·연기 배상의 합과 회수 상태
+ */
+export const getPartnerEventCompensationSummary = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getPartnerEventCompensationSummaryResponseSuccess> => {
+
+  return orvalFetch<getPartnerEventCompensationSummaryResponseSuccess>(getGetPartnerEventCompensationSummaryUrl(eventId),
   {
     ...options,
     method: 'GET'
@@ -2371,7 +2413,7 @@ export const getPutPartnerPayoutAccountUrl = () => {
 }
 
 /**
- * FR-062, POL-039, ADR-0047, ADR-0370 결정 5. 재인증 토큰은 비밀번호·TOTP와 패스키를 거친 것이어야 한다(factors에 passkey, 없으면 403 reauth-required, POL-020, 기술 검토 중간-051). 차례: 재인증 → If-Match → 본문 → 판매자 확인 → 포트원 예금주 조회와 이름 비교 → 포트원 파트너·토스 두 상점 셀러 수정. 계좌번호는 저장하지 않고 결제사 요청에 바로 넘긴다. 예금주가 다르면 아무것도 바꾸지 않고 422다. 변경 뒤 3영업일 지급 보류. 결제사 한 곳이라도 실패하면 바뀐 계좌를 저장하되 수정 대기(agencySyncPending)로 지급을 막고 502다. 시도마다 변경 기록을 남겨 관제 감사로 보낸다. 변경 알림 이메일·전화는 운영 전이다. 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
+ * FR-062, POL-039, ADR-0047, ADR-0370 결정 5. 재인증 토큰은 비밀번호·TOTP와 패스키를 거친 것이어야 한다(factors에 passkey, 없으면 403 reauth-required, POL-020, 기술 검토 중간-051). 차례: 재인증 → If-Match → 본문 → 판매자 확인 → 지금 판매자 정보 읽기(core-svc, 예금주 비교와 결제사 요청에 쓴다. ADR-0673) → 포트원 예금주 조회와 이름 비교 → 포트원 파트너·토스 두 상점 셀러 수정. 계좌번호는 저장하지 않고 결제사 요청에 바로 넘긴다. 예금주가 다르면 아무것도 바꾸지 않고 422다. 변경 뒤 3영업일 지급 보류. 결제사 한 곳이라도 실패하면 바뀐 계좌를 저장하되 수정 대기(agencySyncPending)로 지급을 막고 502다. 시도마다 변경 기록을 남겨 관제 감사로 보낸다. 변경 알림 이메일·전화는 운영 전이다. 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
  * @summary 정산 계좌 변경(관리자 재인증, 예금주가 판매자와 같을 때만)
  */
 export const putPartnerPayoutAccount = async (payoutAccountChange?: PayoutAccountChange, options?: Parameters<typeof orvalFetch>[1]): Promise<putPartnerPayoutAccountResponseSuccess> => {

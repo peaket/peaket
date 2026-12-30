@@ -102,6 +102,7 @@ beforeAll(async () => {
     eventCommission: { rateBp: async () => 1000 },
     approvals,
     saleSuspensions,
+    sellerCompanies: { current: async () => ({ businessType: 'CORPORATE' as const, company: { name: '주식회사 에이', representativeName: '김대표', businessRegistrationNumber: '1208112345', email: 'a@example.test', phone: '0212345678' } }) },
     promoterContracts: { current: async () => ({ commissionRateBp: 1000, guaranteeRateBp: 1000, guaranteeKind: 'DEPOSIT' as const }) },
     gateways: [new ManualPortonePayoutGateway(), new UnavailableTossPayoutGateway()],
     reauth: new MemoryReauthVerifier(),
@@ -445,6 +446,7 @@ describe('정산·지급·KYC PostgreSQL [R-574]', () => {
     const eventId = randomUUID();
     const recordOf = (statementId: string) =>
       calculateEventStatement({
+        holidays: new Set(),
         promoterId,
         eventId,
         pg: 'TOSS',
@@ -498,6 +500,42 @@ describe('정산·지급·KYC PostgreSQL [R-574]', () => {
     expect(await store.summarizeReceivables({ promoterId, statementIds: [statementId], eventId })).toEqual([offset, { statementId: null, kind: 'BILLED', cause: 'CHARGEBACK', count: 1, amount: 7_000 }]);
     expect(await store.summarizeReceivables({ promoterId, statementIds: [statementId], eventId: null })).toEqual([offset]);
     expect(await store.summarizeReceivables({ promoterId: stranger, statementIds: [statementId], eventId: null })).toEqual([]);
+  });
+
+  test('J-T26 ADR-0673 배상 요약은 그 회차의 배상만 모으고, 받지 못한 미수금 지표는 닫힌 줄과 손실 처리한 줄을 뺀다', async () => {
+    const [promoterId, eventId] = [randomUUID(), randomUUID()];
+    const before = (await store.readBacklog()).receivableOpenKrw;
+    const receivable = async (o: { cause?: 'COMPENSATION_ADVANCE' | 'CHARGEBACK'; amount: number; remaining: number; status: 'OPEN' | 'BILLED' | 'CLOSED' | 'WRITTEN_OFF'; event?: string }) => {
+      const receivableId = randomUUID();
+      const { cause = 'COMPENSATION_ADVANCE', event = eventId, ...rest } = o;
+      await store.insertReceivable({ receivableId, promoterId, pg: null, cause, eventId: event, ...rest, createdAt: NOW, updatedAt: NOW });
+      return receivableId;
+    };
+    const closed = await receivable({ amount: 10_000, remaining: 0, status: 'CLOSED' });
+    for (const [kind, amount] of [['OFFSET', 8_000], ['REVERSAL', 4_000], ['GUARANTEE', 6_000]] as const) await store.insertReceivableMove({ receivableId: closed, statementId: null, amount, kind, movedAt: NOW });
+    const billed = await receivable({ amount: 20_000, remaining: 15_000, status: 'BILLED' });
+    await store.insertReceivableMove({ receivableId: billed, statementId: null, amount: 5_000, kind: 'COLLECTED', movedAt: NOW });
+    await receivable({ amount: 7_000, remaining: 7_000, status: 'WRITTEN_OFF', event: randomUUID() });
+    await receivable({ cause: 'CHARGEBACK', amount: 3_000, remaining: 3_000, status: 'OPEN' });
+
+    expect(await store.compensationSummary(promoterId, eventId)).toEqual({ count: 2, totalAmount: 30_000, offsetAmount: 4_000, guaranteeAmount: 6_000, collectedAmount: 5_000, billedAmount: 15_000, remainingAmount: 15_000 });
+    expect(await store.compensationSummary(randomUUID(), eventId)).toMatchObject({ count: 0, totalAmount: 0, remainingAmount: 0 });
+    expect((await store.readBacklog()).receivableOpenKrw - before).toBe(18_000);
+  });
+
+  test('J-T38 ADR-0673 지급일을 놓친 확정 정산서만 고르고, 묶음에 든 것과 다른 상태는 두고, 옮긴 뒤에는 다시 고르지 않는다', async () => {
+    const promoterId = randomUUID();
+    const missed = await statementRow({ promoterId, eventId: randomUUID(), payoutDate: '2026-11-10', payoutAmount: 100_000 });
+    const later = await statementRow({ promoterId, eventId: randomUUID(), payoutDate: '2099-11-10', payoutAmount: 100_000 });
+    const held = await statementRow({ promoterId, eventId: randomUUID(), payoutDate: '2026-11-10', payoutAmount: 100_000 });
+    await store.saveStatement({ ...(await store.findStatementById(held))!, status: 'HELD', holdReason: 'BALANCE' });
+    const picked = async () => (await store.listMissedPayouts('2026-11-10', 500)).map((s) => s.statementId).filter((id) => [missed, later, held].includes(id as typeof missed));
+    expect(await picked()).toEqual([missed]);
+    await settlements.movePastPayoutDates();
+    expect((await store.findStatementById(missed))!.payoutDate! > '2026-11-10').toBe(true);
+    expect(await picked()).toEqual([]);
+    const audits = await db.pool.query("select reason from settlement_statement_audit where statement_id = $1 and reason = 'payout-date-moved'", [missed]);
+    expect(audits.rowCount).toBe(1);
   });
 
   test('J-T31 승인 감사 행과 payout_batch.approval_id 부분 유일 인덱스가 재사용을 막는다', async () => {

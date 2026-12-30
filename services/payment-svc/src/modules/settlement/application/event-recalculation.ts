@@ -31,6 +31,7 @@ import {
   type StatementRecord,
   type StatementStatus,
 } from '../domain/settlement.js';
+import { bankBusinessDaysAfter } from '../domain/bank-calendar.js';
 import { addBusinessDays as addKstBusinessDays } from '../domain/business-calendar.js';
 import { alertRequest } from './payout-overlap-check.js';
 import { closedPayoutUpdates, closePortoneTransfer } from './portone-transfer-closing.js';
@@ -415,7 +416,7 @@ export class EventRecalculations {
     const supersedeAudit = this.#audit(old.statementId, old.status, 'SUPERSEDED', `recalculated:${rec.requestId}`, now);
     const disputeDueAt = addKstBusinessDays(now, DISPUTE_WINDOW_BUSINESS_DAYS, this.d.holidays);
     // 새 판의 지급일: 옛 지급일이 새 이의 기한 뒤면 그대로, 아니면 이의 기한 다음 영업일 [가정]
-    const freshPayoutDate = dateOnly(addKstBusinessDays(disputeDueAt, 1, this.d.holidays));
+    const freshPayoutDate = bankBusinessDaysAfter(disputeDueAt, 1, this.d.holidays);
     const payoutDate = old.payoutDate !== null && old.payoutDate >= freshPayoutDate ? old.payoutDate : freshPayoutDate;
     // 새 판은 옛 판의 고정 수수료율을 쓴다(ADR-0380 결정 6). 0033 이전 판(칸 없음)은 회차 수수료율 원천을 본다
     const commissionRateBp = old.commissionRateBp ?? (this.d.eventCommission ? await this.d.eventCommission.rateBp(old.eventId) : undefined) ?? this.d.commissionRateBp;
@@ -437,7 +438,7 @@ export class EventRecalculations {
       decide: ({ negative }) => {
         // 옛 판 음수 미수금: 남은 금액만큼 닫고, 이미 돌려받은 금액(금액 − 남은 금액)은 새 판 조정 합에 더한다(ADR-0380 결정 8)
         const recovered = negative ? negative.amount - negative.remaining : 0;
-        const { record, sources } = calculateEventStatement({
+        const { record, sources } = calculateEventStatement({ holidays: this.d.holidays,
           promoterId: old.promoterId,
           eventId: old.eventId!,
           pg: old.pg,

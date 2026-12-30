@@ -39,7 +39,8 @@ export interface AccessibleSeatingInput {
 /** 판매 승인 요청 본문(닫힌 객체) */
 export interface SaleReviewRequestBody {
   seller: SellerInfoInput;
-  payoutAccount: PayoutAccountInput;
+  /** 등록한 정산 계좌가 있으면 없다(ADR-0673) */
+  payoutAccount?: PayoutAccountInput | undefined;
   accessibleSeating: AccessibleSeatingInput;
 }
 
@@ -271,6 +272,8 @@ export interface PartnerSaleReviewView {
   submittedAt: Date | null;
   seller: OpsSaleReviewDetail['seller'];
   events: PartnerSaleReviewEvent[];
+  /** 지금 계약의 중개수수료율(만분율). 승인하면 이 공연에 고정된다. 계약이 없으면 null */
+  commissionRateBp: number | null;
   /** 입장 게이트 구역이 빠진 구역. 하나라도 있으면 판매 승인을 요청할 수 없다(ADR-0554) */
   gateZoneGaps: GateZoneGap[];
 }

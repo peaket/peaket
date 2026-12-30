@@ -2,7 +2,8 @@
 import type { Clock } from '@peaket/platform';
 import { payeeDigestOf, type PayeeDigestRow } from '../domain/payee-digest.js';
 import type { SaleSuspensionSource, SettlementStore, StatementTransition } from '../domain/ports.js';
-import { type PayoutBatchRecord, payoutEvent, type PayoutRecord, SettlementProblem, type StatementRecord } from '../domain/settlement.js';
+import { type HoldReason, type PayoutBatchRecord, payoutEvent, type PayoutRecord, SettlementProblem, type StatementRecord } from '../domain/settlement.js';
+import { isBatchableTossSeller } from '../domain/toss-seller.js';
 import { statementAudit } from './statement-transitions.js';
 
 
@@ -57,4 +58,24 @@ export async function suspendedEventIds(saleSuspensions: SaleSuspensionSource, s
   const eventIds = [...new Set(statements.map((s) => s.eventId).filter((id): id is string => id !== null && id !== ''))];
   if (eventIds.length === 0) return new Set();
   return saleSuspensions.listSuspended(eventIds);
+}
+
+/** 확정 정산서 하나를 지금 지급 묶음에서 빼야 하는 보류 사유. 묶을 수 있으면 undefined. 잔액은 묶음 전체로 보므로 여기 없다 */
+export async function payoutHoldReason(
+  store: SettlementStore,
+  s: StatementRecord,
+  o: { readonly recalculationPending: boolean; readonly suspended: ReadonlySet<string>; readonly now: Date },
+): Promise<HoldReason | undefined> {
+  // 회차 취소·연기 다시 계산 대기(PENDING) 회차의 확정 정산서는 묶지 않고 HELD(RECALCULATION)로 둔다(ADR-0380 결정 4)
+  if (o.recalculationPending) return 'RECALCULATION';
+  if (s.eventId !== null && o.suspended.has(s.eventId)) return 'SALE_SUSPENDED';
+  const kyc = await store.findKyc(s.promoterId);
+  // 토스 정산서는 PEAKET 판매자 확인에 더해 그 상점 토스 셀러가 묶을 수 있는 상태여야 한다(셀러 없음도 보류). 포트원은 토스 셀러와 무관하다(ADR-0369 결정 4)
+  const sellerOk = s.pg === 'PORTONE' || isBatchableTossSeller((await store.findTossSeller(s.promoterId, s.pgStore))?.status);
+  if (!(kyc?.status === 'VERIFIED' && kyc.businessVerified && kyc.representativeVerified && sellerOk)) return 'KYC';
+  const account = await store.findPayoutAccount(s.promoterId);
+  // 결제사 수정 대기(agency_sync_pending)는 보류가 끝나도 지급하지 않는다(F-07-7 ADR-0370 결정 5)
+  if (account && (account.holdUntil.getTime() > o.now.getTime() || account.agencySyncPending === true)) return 'ACCOUNT_CHANGE';
+  if (account && !account.holderVerified) return 'ACCOUNT_MISMATCH';
+  return undefined;
 }

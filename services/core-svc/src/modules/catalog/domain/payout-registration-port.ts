@@ -18,6 +18,8 @@ export interface PayoutRegistrationView {
   /** ONSITE(매표소 단말기, ADR-0648)는 등록했을 때만 있다. 판매 승인 조건은 STANDARD만 본다 */
   tossSellers: { pgStore: (typeof PAYOUT_SELLER_STORES)[number]; status: PayoutTossSellerStatus | null }[];
   portonePartnerRegistered: boolean;
+  /** 계좌와 켜진 결제사의 등록이 모두 끝났는가(ADR-0673) */
+  complete: boolean;
 }
 
 /** 등록 요청의 판매자 정보(칸 이름은 payment PayoutAgencySyncInput.company와 같다) */
@@ -57,6 +59,7 @@ export const PAYOUT_REGISTRATION_OFF: PayoutRegistrationView = Object.freeze({
   portoneEnabled: false,
   tossSellers: [],
   portonePartnerRegistered: false,
+  complete: false,
 }) as PayoutRegistrationView;
 
 /** 판매 승인을 막는 모자란 조건(openapi createOpsSaleReviewApproval 409 sale-review-payout-registration-incomplete의 missing) */
@@ -89,6 +92,24 @@ export function missingPayoutConditions(v: PayoutRegistrationView): PayoutRegist
 export function businessTypeOf(businessRegNoDigits: string): PayoutRegistrationInput['businessType'] {
   const code = Number(businessRegNoDigits.slice(3, 5));
   return Number.isInteger(code) && code >= 81 && code <= 88 ? 'CORPORATE' : 'INDIVIDUAL_BUSINESS';
+}
+
+const digitsOf = (s: string): string => s.replaceAll(/\D/g, '');
+
+interface SellerForPayout {
+  legalName: string;
+  representative?: string | null;
+  businessRegNo?: string | null;
+  email?: string | null;
+  phone?: string | null;
+}
+
+/** 결제사에 보내는 판매자 정보. 사업자등록번호·이메일·전화 가운데 하나라도 비었으면 undefined다(빈 값을 보내지 않는다, ADR-0673) */
+export function payoutSellerOf(seller: SellerForPayout): Pick<PayoutRegistrationInput, 'businessType' | 'company'> | undefined {
+  const businessRegistrationNumber = digitsOf(seller.businessRegNo ?? '');
+  const company = { name: seller.legalName, representativeName: seller.representative ?? '', businessRegistrationNumber, email: seller.email ?? '', phone: digitsOf(seller.phone ?? '') };
+  if (businessRegistrationNumber.length !== 10 || Object.values(company).some((v) => v.trim() === '')) return undefined;
+  return { businessType: businessTypeOf(businessRegistrationNumber), company };
 }
 
 /** 조립 없이 직접 만든 유스케이스(시험)의 기본값: 둘 다 꺼짐, 등록·판매자 확인은 건너뜀. 운영 조립은 늘 포트를 넘긴다 */

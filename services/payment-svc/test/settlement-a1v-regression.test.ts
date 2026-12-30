@@ -67,6 +67,7 @@ const eventStatement = (o: {
   kyc?: KycRecord | undefined;
 }) => {
   const { record, sources } = calculateEventStatement({
+    holidays: new Set(),
     promoterId: o.promoterId,
     eventId: o.eventId ?? randomUUID(),
     pg: 'TOSS',
@@ -201,6 +202,7 @@ describe('A1V-02 회차 종료 다음 영업일 계산과 종료일 +5영업일 
   test('지급일은 계산일이 아니라 회차 종료일 +5영업일이다(공휴일은 아직 주말만 건너뛴다)', () => {
     const promoterId = randomUUID();
     const { record } = calculateEventStatement({
+      holidays: new Set(),
       promoterId,
       eventId: randomUUID(),
       pg: 'TOSS',

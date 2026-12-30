@@ -8,13 +8,13 @@ import { caseOf } from './case-request.js';
 import { batchStatusOf, failedAfterAllAnswered, livePayouts, partlyFailedTransition } from './payout-batch-rules.js';
 import type { SettlementDeps } from './settlement-deps.js';
 import { errorReason, guard, notFound } from './settlement-problems.js';
-import { statementAudit } from './statement-transitions.js';
+import { holidaysOf, statementAudit } from './statement-transitions.js';
 import type { TossSellers } from './toss-sellers.js';
 
 const OVERDUE_LIMIT = 100;
 const UNFINISHED_PAYOUT: readonly PayoutRecord['status'][] = ['REQUESTED', 'IN_PROGRESS'];
 
-export type PayoutResultsDeps = Pick<SettlementDeps, 'store' | 'clock' | 'log' | 'tossTransport' | 'signals'>;
+export type PayoutResultsDeps = Pick<SettlementDeps, 'store' | 'clock' | 'log' | 'tossTransport' | 'signals' | 'holidays'>;
 
 export class PayoutResults {
   constructor(
@@ -86,11 +86,11 @@ export class PayoutResults {
       transitions.push({ statementId: statement.statementId, from: ['SCHEDULED', 'FAILED'], to: 'FAILED', optional: true, updatedAt: now, audits: [audit], events: [payoutEvent(failed, 'PAYOUT_FAILED', payout.amount, now, payout.payoutId)] });
       const action = payoutFailureAction(payout.failureClass, payout.autoRetryCount);
       if (action === 'AUTO_RETRY') {
-        const payoutDate = retryPayoutDate(now);
+        const payoutDate = retryPayoutDate(now, holidaysOf(this.d));
         const newPayoutId = uuidv7(this.d.clock);
         retries.push({ oldPayoutId: payout.payoutId, newPayoutId, auditId: uuidv7(this.d.clock), payoutDate, autoRetryCount: payout.autoRetryCount + 1, actor: 'system', reason: 'TRANSIENT', at: now });
         batchSet.nextSubmitAt = now;
-        batchSet.submitDeadlineAt = submitDeadlineFor(payoutDate);
+        batchSet.submitDeadlineAt = submitDeadlineFor(payoutDate, holidaysOf(this.d));
         retriedNew = { ...payout, payoutId: newPayoutId, pgPayoutId: null, status: 'REQUESTED', retryOfPayoutId: payout.payoutId, failureClass: null };
       } else if (action === 'AWAIT_SELLER' && tossSellerId) {
         caseRequests.push(caseOf('SELLER_KYC_REQUIRED', tossSellerId, `seller-kyc:${tossSellerId}:payout:${payout.payoutId}`, now));
@@ -132,10 +132,10 @@ export class PayoutResults {
       if (!payoutRetryable(s, p.batchId)) throw new SettlementProblem('payout-not-retryable', 409, '보류되거나 새 정산서로 바뀐 지급 건은 다시 보낼 수 없습니다');
       const batch = await this.d.store.findPayoutBatch(p.batchId);
       const toss = batch?.pg === 'TOSS';
-      const payoutDate = toss ? retryPayoutDate(now) : p.payoutDate;
+      const payoutDate = toss ? retryPayoutDate(now, holidaysOf(this.d)) : p.payoutDate;
       const out = await this.d.store.writePayoutChanges({
         retries: [{ oldPayoutId: p.payoutId, newPayoutId: uuidv7(this.d.clock), auditId: uuidv7(this.d.clock), payoutDate, autoRetryCount: p.autoRetryCount, actor: input.actorId, reason: p.failureClass ?? 'UNKNOWN', at: now }],
-        ...(toss ? { batch: { batchId: p.batchId, set: { nextSubmitAt: now, submitDeadlineAt: submitDeadlineFor(payoutDate), updatedAt: now } } } : {}),
+        ...(toss ? { batch: { batchId: p.batchId, set: { nextSubmitAt: now, submitDeadlineAt: submitDeadlineFor(payoutDate, holidaysOf(this.d)), updatedAt: now } } } : {}),
       });
       const created = out.retried[0];
       if (!out.ok || !created) throw new SettlementProblem('payout-not-retryable', 409, '실패한 지급 건만 다시 보낼 수 있습니다');
@@ -153,7 +153,7 @@ export class PayoutResults {
     const now = this.#now();
     let checked = 0;
     let delayed = 0;
-    for (const p of await this.d.store.listOverduePayouts(now, limit)) {
+    for (const p of await this.d.store.listOverduePayouts(now, limit, holidaysOf(this.d))) {
       try {
         const batch = await this.d.store.findPayoutBatch(p.batchId);
         const fact = await transport.getPayout(batch?.pgStore ?? 'STANDARD', p.pgPayoutId!);

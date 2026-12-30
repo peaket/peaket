@@ -368,9 +368,11 @@ export type ProblemType =
   | 'payment-ops-correction-conflict'
   | 'payment-ops-precheck-failed'
   | 'payment-ops-request-open'
+  | 'payout-account-already-registered'
   | 'payout-account-change-hold'
   | 'payout-account-holder-mismatch'
   | 'payout-account-mismatch'
+  | 'payout-account-required'
   | 'payout-agency-update-failed'
   | 'payout-approval-conflict'
   | 'payout-balance-insufficient'
@@ -1015,9 +1017,11 @@ export const PROBLEM_TYPES = {
   'payment-ops-correction-conflict': { status: 409, title: "같은 승인 ID에 다른 원장 정리 요청이 있습니다" },
   'payment-ops-precheck-failed': { status: 422, title: "결제 도구 사전 확인을 통과하지 못했습니다" },
   'payment-ops-request-open': { status: 409, title: "같은 대상에 열린 결제 도구 요청이 있습니다" },
+  'payout-account-already-registered': { status: 409, title: "이미 등록한 정산 계좌가 있습니다. 정산 계좌 화면에서 바꿔 주세요" },
   'payout-account-change-hold': { status: 409, title: "정산 계좌 변경 보류 중이라 지급할 수 없습니다" },
   'payout-account-holder-mismatch': { status: 422, title: "예금주가 판매자 상호나 대표자와 다릅니다" },
   'payout-account-mismatch': { status: 409, title: "예금주가 확인되지 않은 정산 계좌라 지급할 수 없습니다" },
+  'payout-account-required': { status: 422, title: "정산 계좌를 입력해 주세요" },
   'payout-agency-update-failed': { status: 502, title: "결제사에 정산 계좌를 반영하지 못했습니다" },
   'payout-approval-conflict': { status: 409, title: "다른 사람이 먼저 처리했습니다" },
   'payout-balance-insufficient': { status: 409, title: "결제사 잔액이 모자라 지급일을 미룹니다" },

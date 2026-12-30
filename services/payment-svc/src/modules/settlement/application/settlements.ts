@@ -3,10 +3,10 @@
 // 정산서 상태는 조건부 전이로만 바꾼다(지금 상태가 출발 상태일 때만, 상태·감사·trade.settlements 사건을 한 트랜잭션에, ADR-0368 결정 2).
 // 바깥(HTTP·gRPC·정산 일꾼)이 부르는 입구다. 규칙과 쓰기는 책임별 파일에 있고 여기서는 넘기기만 한다. 책임별 클래스는 이 클래스를 다시 부르지 않는다.
 import type { AdjustmentRequest, AdjustmentView } from '../domain/adjustment.js';
+import { bankBusinessDaysAfter, isBankBusinessDay, nextBankBusinessDay } from '../domain/bank-calendar.js';
 import type { ReceivablePage, StatementFilter } from '../domain/ports.js';
 import {
-  addBusinessDays,
-  dateOnly,
+  type CompensationSummary,
   type EventRecalculationView,
   type GuaranteeCollectionRecord,
   type KycNotice,
@@ -30,6 +30,7 @@ import {
 import type { TossSellerRegistrationInput } from '../domain/toss-seller.js';
 import { EventRecalculations } from './event-recalculation.js';
 import { ExcludedPaymentResolution } from './excluded-payment-resolution.js';
+import { HeldStatementRelease } from './held-statement-release.js';
 import { OpsIntake } from './ops-intake.js';
 import { PayoutAccounts, type PayoutRegistrationView } from './payout-accounts.js';
 import type { PayoutAgencySyncInput, PayoutAgencySyncResult } from './payout-agencies.js';
@@ -64,6 +65,7 @@ export class Settlements {
   readonly #adjustments: StatementAdjustments;
   readonly #calculation: StatementCalculation;
   readonly #confirmation: StatementConfirmation;
+  readonly #holds: HeldStatementRelease;
   readonly #receivables: Receivables;
   readonly #cancellation: ScheduledTossCancellation;
   readonly #tossSellers: TossSellers;
@@ -87,6 +89,7 @@ export class Settlements {
     this.#adjustments = new StatementAdjustments(d);
     this.#calculation = new StatementCalculation(d);
     this.#confirmation = new StatementConfirmation(d, recalculations);
+    this.#holds = new HeldStatementRelease(d, this.#confirmation, recalculations);
     this.#receivables = new Receivables(d);
     this.#cancellation = new ScheduledTossCancellation(d);
     this.#tossSellers = new TossSellers(d, this.#cancellation);
@@ -246,7 +249,7 @@ export class Settlements {
 
   /** 지급일 계산에 쓰는 기본값. 시험·운영이 같은 함수를 쓴다. */
   payoutDateFor(now: Date): string {
-    return dateOnly(addBusinessDays(now, 5));
+    return bankBusinessDaysAfter(now, 5, holidaysOf(this.d));
   }
 
   // ---- 정산서 계산(statement-calculation.ts) ----
@@ -318,10 +321,29 @@ export class Settlements {
     return this.#confirmation.confirmDueStatements(limit);
   }
 
+  // ---- 보류 풀기와 놓친 지급일(held-statement-release.ts) ----
+
+  async releaseResolvedHolds(): Promise<{ released: number }> {
+    return guard(() => this.#holds.releaseResolvedHolds());
+  }
+
+  async movePastPayoutDates(): Promise<{ moved: number }> {
+    return guard(() => this.#holds.movePastPayoutDates());
+  }
+
+  /** 그 날짜(KST)가 은행 영업일인지와 다음 은행 영업일. 정산 일꾼이 묶음을 만들 날을 고른다 */
+  bankDay(dateKey: string): { isOpen: boolean; next: string } {
+    return { isOpen: isBankBusinessDay(dateKey, holidaysOf(this.d)), next: nextBankBusinessDay(dateKey, holidaysOf(this.d)) };
+  }
+
   // ---- 읽기(settlement-queries.ts) ----
 
-  async listEvent(promoterId: string, eventId: string, accountId?: string): Promise<StatementView[]> {
+  async listEvent(promoterId: string, eventId: string, accountId?: string): ReturnType<SettlementQueries['listEvent']> {
     return this.#queries.listEvent(promoterId, eventId, accountId);
+  }
+
+  async compensationSummary(promoterId: string, eventId: string): Promise<CompensationSummary> {
+    return this.d.store.compensationSummary(promoterId, eventId);
   }
 
   async listProduct(promoterId: string, filter: StatementFilter): Promise<{ items: StatementView[]; nextCursor: string | null; awaitingSettlementAmount: number | null }> {

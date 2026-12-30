@@ -43,7 +43,7 @@ const AccessibleSeatingInput = z
 export const PartnerSaleReviewBody = z
   .object({
     seller: SellerInput,
-    payoutAccount: PayoutAccountInput,
+    payoutAccount: PayoutAccountInput.optional(),
     accessibleSeating: AccessibleSeatingInput,
   })
   .strict();

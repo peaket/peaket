@@ -5,12 +5,17 @@ import { Body, Controller, Get, HttpCode, Inject, NotFoundException, Param, Post
 import { ContractBody, ContractParams, ContractRouteSchema, Roles } from '@peaket/platform';
 import { z } from 'zod';
 import { ApplyContractApproval } from '../application/promoters.js';
+import { payoutSellerOf } from '../domain/payout-registration-port.js';
 import { PROMOTER_STORE, type PromoterStore } from '../domain/promoter-ports.js';
 import { InternalToken401Guard } from './internal-sale-config.controller.js';
 
 const ContractApprovalParams = z.object({ promoterId: z.string().min(1).max(64), approvalId: z.string().min(1).max(64) });
 const ContractParamsOnly = z.object({ promoterId: z.string().min(1).max(64) });
 const ContractView = z.object({ commissionRateBp: z.number(), guaranteeRateBp: z.number(), guaranteeKind: z.enum(['DEPOSIT', 'PERFORMANCE_BOND']) });
+const SellerCompanyView = z.object({
+  businessType: z.enum(['INDIVIDUAL_BUSINESS', 'CORPORATE']),
+  company: z.object({ name: z.string(), representativeName: z.string(), businessRegistrationNumber: z.string(), email: z.string(), phone: z.string() }),
+});
 const GuaranteeKind = z.enum(['DEPOSIT', 'PERFORMANCE_BOND']);
 export const ContractApprovalBody = z
   .object({
@@ -41,6 +46,17 @@ export class InternalPromoterController {
     const detail = await this.promoters.detail(promoterId);
     if (!detail) throw new NotFoundException();
     return { commissionRateBp: detail.contract.commissionRateBp, guaranteeRateBp: detail.contract.guaranteeRateBp, guaranteeKind: detail.contract.guaranteeKind };
+  }
+
+  /** payment-svc가 정산 계좌를 바꿀 때 예금주 비교와 결제사 요청에 쓴다(ADR-0673). 결제사에 보낼 칸이 하나라도 비었으면 404다 */
+  @Get(':promoterId/seller')
+  @Roles(['public'])
+  @ContractRouteSchema({ params: ContractParamsOnly, responses: { 200: SellerCompanyView } })
+  async seller(@Param('promoterId') promoterId: string) {
+    const detail = await this.promoters.detail(promoterId);
+    const seller = detail?.seller && payoutSellerOf({ ...detail.seller, legalName: detail.legalName });
+    if (!seller) throw new NotFoundException();
+    return seller;
   }
 
   @Post(':promoterId/contract-approvals/:approvalId')

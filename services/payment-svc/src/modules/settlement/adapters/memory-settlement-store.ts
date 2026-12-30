@@ -28,11 +28,13 @@ import type {
   StatementTransition,
 } from '../domain/ports.js';
 import type { AdjustmentRecord } from '../domain/adjustment.js';
-import { nextBankBusinessDay, payoutRetryable } from '../domain/payout-failure.js';
+import { nextBankBusinessDay } from '../domain/bank-calendar.js';
+import { payoutRetryable } from '../domain/payout-failure.js';
 import { isLivePayout, isUnansweredPayout, PULLED_STATEMENT_STATUSES } from '../domain/payout-liveness.js';
 import { retriedPayoutRecord } from './payout-retry-record.js';
 import { decodeReceivableCursor, encodeReceivableCursor } from '../domain/receivable-cursor.js';
 import {
+  type CompensationSummary,
   ReceivableBalanceConflict,
   disputeKeyReused,
   productAlreadySettled,
@@ -638,6 +640,12 @@ export class MemorySettlementStore implements SettlementStore {
   async savePayoutBatch(record: PayoutBatchRecord) {
     this.batches.set(record.batchId, record);
   }
+  async listMissedPayouts(dateKey: string, limit: number) {
+    return [...this.statements.values()]
+      .filter((s) => s.status === 'CONFIRMED' && s.payoutBatchId === null && s.payoutDate !== null && s.payoutDate <= dateKey)
+      .sort((a, b) => a.payoutDate!.localeCompare(b.payoutDate!) || a.statementId.localeCompare(b.statementId))
+      .slice(0, limit);
+  }
   async listConfirmed(pg: Pg, pgStore: PgStore, payoutDate: string) {
     return [...this.statements.values()].filter((s) => s.status === 'CONFIRMED' && s.payoutBatchId === null && s.payoutAmount > 0 && s.pg === pg && s.pgStore === pgStore && s.payoutDate === payoutDate);
   }
@@ -955,6 +963,21 @@ export class MemorySettlementStore implements SettlementStore {
     }
     return [...lines.values()];
   }
+  async compensationSummary(promoterId: string, eventId: string): Promise<CompensationSummary> {
+    const rows = [...this.receivables.values()].filter((r) => r.promoterId === promoterId && r.eventId === eventId && r.cause === 'COMPENSATION_ADVANCE');
+    const ids = new Set(rows.map((r) => r.receivableId));
+    const total = (values: readonly number[]): number => values.reduce((n, v) => n + v, 0);
+    const moved = (kind: ReceivableMoveRecord['kind']): number => total(this.receivableMoves.filter((m) => ids.has(m.receivableId) && (m.kind ?? 'OFFSET') === kind).map((m) => m.amount));
+    return {
+      count: rows.length,
+      totalAmount: total(rows.map((r) => r.amount)),
+      offsetAmount: moved('OFFSET') - moved('REVERSAL'),
+      guaranteeAmount: moved('GUARANTEE'),
+      collectedAmount: moved('COLLECTED'),
+      billedAmount: total(rows.filter((r) => r.status === 'BILLED').map((r) => r.remaining)),
+      remainingAmount: total(rows.map((r) => r.remaining)),
+    };
+  }
   async findReceivable(receivableId: string) {
     return this.receivables.get(receivableId);
   }
@@ -1056,14 +1079,14 @@ export class MemorySettlementStore implements SettlementStore {
   }
   async listDueSubmitBatches(now: Date, limit: number) {
     return [...this.batches.values()]
-      .filter((b) => b.pg === 'TOSS' && LIVE_SUBMIT_STATUSES.includes(b.status) && b.nextSubmitAt !== null && b.nextSubmitAt.getTime() <= now.getTime())
+      .filter((b) => (b.pg === 'TOSS' || b.status === 'APPROVED') && LIVE_SUBMIT_STATUSES.includes(b.status) && b.nextSubmitAt !== null && b.nextSubmitAt.getTime() <= now.getTime())
       .sort((a, b) => a.nextSubmitAt!.getTime() - b.nextSubmitAt!.getTime() || a.batchId.localeCompare(b.batchId))
       .slice(0, limit);
   }
-  async listOverduePayouts(now: Date, limit: number) {
+  async listOverduePayouts(now: Date, limit: number, holidays: ReadonlySet<string>) {
     return [...this.payouts.values()]
       .filter((p) => UNFINISHED.includes(p.status) && p.pgPayoutId !== null && this.batches.get(p.batchId)?.pg === 'TOSS')
-      .filter((p) => Date.parse(`${nextBankBusinessDay(p.payoutDate)}T12:00:00+09:00`) <= now.getTime())
+      .filter((p) => Date.parse(`${nextBankBusinessDay(p.payoutDate, holidays)}T12:00:00+09:00`) <= now.getTime())
       .sort((a, b) => a.payoutDate.localeCompare(b.payoutDate) || a.payoutId.localeCompare(b.payoutId))
       .slice(0, limit);
   }

@@ -2,6 +2,7 @@
 // TossPayoutGateway·HttpPgBalanceSource·PromSettlementSignals·settlementApprovalLog에, 경계만 짝 가짜로 끼운다
 // (결제사 = 시험 안 대역 서버, ops CS 처리함 = RecordingCaseNotice, ops 승인 기록 = 아래 FakePayoutApprovals, 시계 = fakeClock).
 // 업무 로직(묶음·전송·결과 반영·재요청·대사)은 가짜로 바꾸지 않는다(mock-policy).
+import type { PayoutOnsaleWindow } from '../../src/modules/settlement/domain/ports.js';
 import { fakeClock, PlatformMetrics } from '@peaket/platform';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { HttpTossPayoutTransport } from '../../src/modules/settlement/adapters/http-toss-payout-transport.js';
@@ -66,6 +67,8 @@ export interface TossHarnessOptions {
   ledger?: PgLedgerSource;
   /** 결제사 잔액 원천을 끼우지 않는다(묶음 때 잔액 확인 생략) */
   noBalance?: boolean;
+  /** 지급을 미루는 온세일 창 */
+  payoutOnsale?: PayoutOnsaleWindow;
   /** 지급대행 키를 둔 상점(기본 일반·에스크로. 현장 단말기는 매표소를 쓰는 환경만이다, ADR-0648) */
   payoutStores?: readonly PgStore[];
   /** 같은 저장소를 보는 둘째 파드를 만들 때 */
@@ -104,6 +107,7 @@ export async function tossHarness(o: TossHarnessOptions) {
       caseNotice,
       tossTransport: transport,
       signals,
+      ...(o.payoutOnsale ? { payoutOnsale: o.payoutOnsale } : {}),
       ...(o.terms ? { tossTerms: o.terms } : {}),
       ...(o.ledger ? { pgLedger: o.ledger } : {}),
     });

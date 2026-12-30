@@ -1,12 +1,12 @@
 // 정산 계좌·지급대행 등록·판매자 확인(settlement §6, ADR-0370 결정 1·3·4·5, F-07-7 I-04).
 // 계좌번호 전체는 결제사 요청에만 넘기고 저장·로그·응답·예외 메시지에 남기지 않는다(ASVS 16.2.5).
-import { ProblemError, uuidv7 } from '@peaket/platform';
+import { dependencyUnavailable, ProblemError, uuidv7 } from '@peaket/platform';
 import { REFUND_BANK_CODES } from '@peaket/validation/refund-account';
 import { z } from 'zod';
 import type { VerifiedReauth } from '../domain/ports.js';
+import { addBusinessDays } from '../domain/business-calendar.js';
 import {
   accountLast4,
-  addBusinessDays,
   type KycRecord,
   type KycStatus,
   type PayoutAccountChangeRecord,
@@ -18,11 +18,13 @@ import {
   SettlementProblem,
   type TossSellerStatus,
 } from '../domain/settlement.js';
+import { tossPayoutStoresOf } from '../domain/toss-seller.js';
 import { PayoutAgencies, type PayoutAgencySyncInput, type PayoutAgencySyncResult } from './payout-agencies.js';
 import { kstDateOf } from './portone-payouts.js';
 import type { ScheduledTossCancellation } from './scheduled-toss-cancellation.js';
 import type { SettlementDeps } from './settlement-deps.js';
 import { errorReason, guard } from './settlement-problems.js';
+import { holidaysOf } from './statement-transitions.js';
 
 const parseIfMatch = (value: string | undefined): number => {
   if (value === undefined) throw new ProblemError({ type: 'precondition-required', status: 428, title: '고칠 판(If-Match)을 보내 주세요' });
@@ -58,9 +60,16 @@ export interface PayoutRegistrationView {
   portoneEnabled: boolean;
   tossSellers: { pgStore: PgStore; status: TossSellerStatus }[];
   portonePartnerRegistered: boolean;
+  /** 계좌가 있고 켜진 결제사마다 등록이 끝났는가. 참이면 판매 승인을 다시 요청할 때 계좌를 받지 않는다(ADR-0673) */
+  complete: boolean;
 }
 
-export type PayoutAccountsDeps = Pick<SettlementDeps, 'store' | 'reauth' | 'clock' | 'log' | 'tossTransport' | 'signals' | 'portone' | 'portoneConfig'>;
+export type PayoutAccountsDeps = Pick<SettlementDeps, 'store' | 'reauth' | 'clock' | 'log' | 'tossTransport' | 'signals' | 'portone' | 'portoneConfig' | 'holidays' | 'sellerCompanies'>;
+
+const sellerUnverified = () => new SettlementProblem('payout-seller-unverified', 409, '판매자 확인이 끝나지 않아 정산 계좌를 받을 수 없습니다');
+
+/** 계좌를 바꾼 뒤 지급을 멈추는 영업일(settlement §6) */
+const HOLD_BUSINESS_DAYS = 3;
 
 export class PayoutAccounts {
   constructor(
@@ -73,7 +82,8 @@ export class PayoutAccounts {
   }
 
   /**
-   * 정산 계좌 변경(F-07-7 I-04, ADR-0370 결정 5, settlement §6). 차례: 재인증 → If-Match → 본문 → 판매자 확인 → 예금주 조회·이름 비교 → 세 곳 수정.
+   * 정산 계좌 변경(F-07-7 I-04, ADR-0370 결정 5, settlement §6). 차례: 재인증 → If-Match → 본문 → 판매자 확인 → 지금 판매자 정보 읽기 → 예금주 조회·이름 비교 → 세 곳 수정.
+   * 예금주는 core의 지금 상호·대표자와 견준다. 관제가 이름 변경을 승인하면 새 이름의 계좌만 받고, 그때 여기 판매자 확인의 이름도 함께 바꾼다(ADR-0673).
    * 불일치는 계좌를 그대로 두고 HOLDER_MISMATCH 행과 422, 모두 성공(또는 꺼짐으로 건너뜀)이면 판 조건부 갱신·3영업일 보류·ACCEPTED 행과 200,
    * 한 곳이라도 실패하면 같은 쓰기에 수정 대기(agency_sync_pending)·AGENCY_FAILED 행과 502다. 계좌번호는 결제사 요청에만 넘긴다.
    * 받은 변경(ACCEPTED·AGENCY_FAILED)은 보류 끝 날짜까지의 토스 REQUESTED 예약지급을 취소한다(I-06).
@@ -99,14 +109,11 @@ export class PayoutAccounts {
       if ((current?.version ?? 0) !== expected) throw new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
       parsePayoutAccountChange(body);
       const kyc = await this.d.store.findKyc(promoterId);
-      if (!kyc?.legalName) throw new SettlementProblem('payout-seller-unverified', 409, '판매자 확인이 끝나지 않아 정산 계좌를 받을 수 없습니다');
-      const result = await this.#agencies().sync({
-        promoterId,
-        mode: 'CHANGE',
-        businessType: 'CORPORATE',
-        company: { name: kyc.legalName, representativeName: kyc.representative ?? kyc.legalName, businessRegistrationNumber: '', email: '', phone: '' },
-        account: body,
-      });
+      if (!kyc?.legalName) throw sellerUnverified();
+      if (!this.d.sellerCompanies) throw dependencyUnavailable(1);
+      const seller = await this.d.sellerCompanies.current(promoterId);
+      if (!seller) throw sellerUnverified();
+      const result = await this.#agencies().sync({ promoterId, mode: 'CHANGE', ...seller, account: body });
       const now = this.#now();
       const last4 = accountLast4(body.accountNumber);
       const change = (r: PayoutAccountChangeRecord['result'], holdUntil: Date | null): PayoutAccountChangeRecord => ({
@@ -131,11 +138,14 @@ export class PayoutAccounts {
         throw new SettlementProblem('payout-account-holder-mismatch', 422, '예금주가 판매자 상호나 대표자와 다릅니다');
       }
       const failed = failedAgencies(result.agencies);
-      const holdUntil = addBusinessDays(now, 3);
+      const holdUntil = addBusinessDays(now, HOLD_BUSINESS_DAYS, holidaysOf(this.d));
       const record: PayoutAccountRecord = { promoterId, bankCode: body.bankCode, accountLast4: last4, version: expected + 1, changedAt: now, holdUntil, holderVerified: true, agencySyncPending: failed.length > 0 };
       const outcome = failed.length > 0 ? 'AGENCY_FAILED' : 'ACCEPTED';
       const written = await this.d.store.writePayoutChanges({ payoutAccount: { record, expectedVersion: expected }, payoutAccountChange: change(outcome, holdUntil) });
       if (!written.ok) throw new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
+      // 08시 계좌 대조가 새 예금주를 옛 이름과 견주지 않게 한다
+      const { name: legalName, representativeName: representative } = seller.company;
+      if (kyc.legalName !== legalName || kyc.representative !== representative) await this.d.store.saveKyc({ ...kyc, legalName, representative, updatedAt: now });
       this.d.signals?.payoutAccountChange?.(outcome);
       this.d.signals?.agencySyncPending?.(await this.d.store.countAgencySyncPending());
       // 보류 기간에 지급일이 오는 토스 예약지급을 취소한다(실패해도 변경은 남고, 묶음 판정·09시가 보류로 막는다)
@@ -163,25 +173,22 @@ export class PayoutAccounts {
   /**
    * 지급대행 등록(판매 승인 요청, core 내부 경로, ADR-0370 결정 1·3). 포트원 플랫폼이 꺼져 있으면 holderChecked false·모두 SKIPPED이고 아무것도 쓰지 않는다.
    * 맞으면 은행·끝 4자리(보류 없음)·판매자 확인(PENDING, 상호·대표자)을 남기고, 한 곳이라도 실패하면 502(성공한 곳은 남는다).
+   * 이미 등록한 계좌는 여기서 바꾸지 않는다: 다른 계좌면 409이고, 같은 계좌면 끝나지 않은 결제사 등록만 이어 한다(ADR-0673).
    */
   async registerPayoutAgencies(input: Omit<PayoutAgencySyncInput, 'mode'>): Promise<{ bankCode: string; accountLast4: string; holderChecked: boolean; agencies: PayoutAgencySyncResult['agencies'] }> {
     return guard(async () => {
-      const result = await this.#agencies().sync({ ...input, mode: 'REGISTER' });
       const last4 = accountLast4(input.account.accountNumber);
+      const current = await this.d.store.findPayoutAccount(input.promoterId);
+      if (current && (current.bankCode !== input.account.bankCode || current.accountLast4 !== last4)) {
+        throw new SettlementProblem('payout-account-already-registered', 409, '이미 등록한 정산 계좌가 있습니다. 정산 계좌 화면에서 바꿔 주세요');
+      }
+      const result = await this.#agencies().sync({ ...input, mode: 'REGISTER' });
       if (!result.holderChecked) return { bankCode: input.account.bankCode, accountLast4: last4, holderChecked: false, agencies: result.agencies };
       if (!result.holderMatched) throw new SettlementProblem('payout-account-holder-mismatch', 422, '예금주가 판매자 상호나 대표자와 다릅니다');
       const now = this.#now();
-      const current = await this.d.store.findPayoutAccount(input.promoterId);
-      await this.d.store.savePayoutAccount({
-        promoterId: input.promoterId,
-        bankCode: input.account.bankCode,
-        accountLast4: last4,
-        version: (current?.version ?? 0) + 1,
-        changedAt: now,
-        holdUntil: now,
-        holderVerified: true,
-        agencySyncPending: current?.agencySyncPending ?? false,
-      });
+      if (!current) {
+        await this.d.store.savePayoutAccount({ promoterId: input.promoterId, bankCode: input.account.bankCode, accountLast4: last4, version: 1, changedAt: now, holdUntil: now, holderVerified: true, agencySyncPending: false });
+      }
       const kyc = await this.d.store.findKyc(input.promoterId);
       const sameSeller = kyc?.legalName === input.company.name && kyc?.representative === input.company.representativeName;
       if (!(kyc?.status === 'VERIFIED' && sameSeller)) {
@@ -212,11 +219,14 @@ export class PayoutAccounts {
       if (row) tossSellers.push({ pgStore, status: row.status });
     }
     const now = this.d.clock.now();
+    const portoneEnabled = this.d.portone !== undefined && this.d.portoneConfig !== undefined;
+    const tossRegistered = tossPayoutStoresOf(this.d.tossTransport).every((pgStore) => tossSellers.some((s) => s.pgStore === pgStore));
     return {
+      complete: account !== undefined && (!portoneEnabled || partner !== undefined) && tossRegistered,
       payoutAccount: account ? { bankCode: account.bankCode, last4: account.accountLast4, holdUntil: account.holdUntil.getTime() > now ? account.holdUntil.toISOString() : null, holderVerified: account.holderVerified } : null,
       agencySyncPending: account?.agencySyncPending ?? false,
       tossEnabled: this.d.tossTransport !== undefined,
-      portoneEnabled: this.d.portone !== undefined && this.d.portoneConfig !== undefined,
+      portoneEnabled,
       tossSellers,
       portonePartnerRegistered: partner !== undefined,
     };

@@ -25,11 +25,14 @@ export function statementAudit(clock: Clock, statementId: string, fromStatus: St
  */
 export function confirmTransition(clock: Clock, s: StatementRecord, now: Date, o: { from: readonly StatementStatus[]; reason: string; actor: string; expect?: StatementTransition['expect'] }): { transition: StatementTransition; next: StatementRecord } {
   const confirmAudit = statementAudit(clock, s.statementId, s.status, 'CONFIRMED', o.reason, o.actor, now);
-  const confirmed: StatementRecord = { ...s, status: 'CONFIRMED', holdReason: null, updatedAt: now };
+  const confirmed: StatementRecord = { ...s, status: 'CONFIRMED', holdReason: null, payoutBatchId: null, updatedAt: now };
+  // 예약지급을 취소해 보류된 정산서는 옛 묶음에 붙어 있다. 빼지 않으면 다음 묶음이 집지 않는다(ADR-0673)
+  const leaveBatch = s.payoutBatchId === null ? {} : { unbatch: { batchId: s.payoutBatchId, amount: s.payoutAmount } };
+  const expect = s.payoutBatchId === null ? o.expect : { ...o.expect, noLivePayout: true as const };
   const audits = [confirmAudit];
   const events: SettlementEventValue[] = [statementEvent(confirmed, 'STATEMENT_CONFIRMED', now, confirmAudit.auditId)];
   if (s.payoutAmount > 0) {
-    return { transition: { statementId: s.statementId, from: o.from, to: 'CONFIRMED', set: { holdReason: null }, ...(o.expect ? { expect: o.expect } : {}), updatedAt: now, audits, events }, next: confirmed };
+    return { transition: { statementId: s.statementId, from: o.from, to: 'CONFIRMED', set: { holdReason: null }, ...(expect ? { expect } : {}), ...leaveBatch, updatedAt: now, audits, events }, next: confirmed };
   }
   const carryAudit = statementAudit(clock, s.statementId, 'CONFIRMED', 'CARRIED_OVER', 'payout-not-positive', o.actor, now);
   const carried: StatementRecord = { ...confirmed, status: 'CARRIED_OVER' };
@@ -54,7 +57,7 @@ export function confirmTransition(clock: Clock, s: StatementRecord, now: Date, o
     events.push(receivableOpenedEvent(s, amount, now, carryAudit.auditId));
   }
   return {
-    transition: { statementId: s.statementId, from: o.from, to: 'CARRIED_OVER', set: { holdReason: null }, ...(o.expect ? { expect: o.expect } : {}), updatedAt: now, audits, events, ...(receivable ? { insertReceivable: receivable } : {}) },
+    transition: { statementId: s.statementId, from: o.from, to: 'CARRIED_OVER', set: { holdReason: null }, ...(expect ? { expect } : {}), ...leaveBatch, updatedAt: now, audits, events, ...(receivable ? { insertReceivable: receivable } : {}) },
     next: carried,
   };
 }

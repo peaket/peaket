@@ -2,7 +2,8 @@
 // 지급 건을 먼저 적고 결제사를 부른 뒤 답을 적는 차례가 이중 지급을 막는다. 그래서 이 흐름의 단계는 모두 이 파일에 함께 둔다.
 import { uuidv7 } from '@peaket/platform';
 import { splitTossPayoutAmount, TOSS_PAYOUT_DATE_ERRORS, type TossPayoutRequestGroup, tossPayoutRequests } from '../domain/payout-adapters.js';
-import { nextBankBusinessDay, payoutRetryable, retryPayoutDate, submitBackoffMs, submitDeadlineFor } from '../domain/payout-failure.js';
+import { nextBankBusinessDay } from '../domain/bank-calendar.js';
+import { payoutRetryable, retryPayoutDate, submitBackoffMs, submitDeadlineFor } from '../domain/payout-failure.js';
 import { isLivePayout, isUnansweredPayout } from '../domain/payout-liveness.js';
 import type { PayoutGateway, PayoutSubmitResult, PortonePlatformTransport, StatementTransition, TossSendResult } from '../domain/ports.js';
 import {
@@ -22,7 +23,7 @@ import { payoutOverlapNotice } from './payout-overlap-check.js';
 import { PORTONE_ALERT } from './portone-payouts.js';
 import type { SettlementDeps } from './settlement-deps.js';
 import { errorReason, guard, notFound, stateConflict } from './settlement-problems.js';
-import { statementAudit } from './statement-transitions.js';
+import { holidaysOf, statementAudit } from './statement-transitions.js';
 
 /** 한 번에 보내는 지급 묶음 수 */
 const SUBMIT_LIMIT = 20;
@@ -84,7 +85,7 @@ const tossAnswersOf = (groups: readonly TossSendGroup[]): TossAnswers => {
   return { accepted, waitCode, rejectedCode };
 };
 
-export type PayoutSubmissionDeps = Pick<SettlementDeps, 'store' | 'saleSuspensions' | 'pgBalance' | 'gateways' | 'clock' | 'log' | 'portone'>;
+export type PayoutSubmissionDeps = Pick<SettlementDeps, 'store' | 'saleSuspensions' | 'pgBalance' | 'gateways' | 'clock' | 'log' | 'portone' | 'holidays' | 'payoutOnsale'>;
 
 export class PayoutSubmission {
   constructor(private readonly d: PayoutSubmissionDeps) {}
@@ -154,12 +155,24 @@ export class PayoutSubmission {
       if (b.status !== 'APPROVED') throw new SettlementProblem('payout-batch-not-approved', 409, '승인된 지급 묶음이 아닙니다');
       // 승인 기록을 거치지 않고 APPROVED가 된 묶음은 실행하지 않는다(승인 ID가 없으면 승인 근거가 없다).
       if (!b.approvalId) throw new SettlementProblem('payout-batch-not-approved', 409, '승인 업무 ID가 없는 지급 묶음입니다');
-      return payoutBatchView(await this.#submitBatch(b, { checkPayeeDigest: true }));
+      return payoutBatchView((await this.#deferForOnsale(b, this.#now())) ?? (await this.#submitBatch(b, { checkPayeeDigest: true })));
     });
   }
 
   /**
-   * 다음 전송 시각이 지난 토스 묶음을 다시 보낸다(전송 일꾼 1분마다, ADR-0369 결정 7). 묶음마다 next_submit_at 조건부 잡기로 한 파드만 보내고,
+   * 대형·중형 온세일 창 안이면 아직 시작하지 않은 묶음의 전송을 창이 끝날 때로 미룬다(settlement §5.1 '온세일 때 미루기'). 전송 일꾼이 그때 보낸다.
+   * 이미 지급 건을 적은 묶음은 끝까지 보낸다. 미루면 자동 전송 마감을 넘길 때도 미루지 않는다: 지급일이 하루 밀린다
+   */
+  async #deferForOnsale(b: PayoutBatchRecord, now: Date): Promise<PayoutBatchRecord | undefined> {
+    const until = await this.d.payoutOnsale?.endsAt(now);
+    if (!until || until.getTime() >= submitDeadlineFor(b.payoutDate, holidaysOf(this.d)).getTime()) return undefined;
+    if ((await this.d.store.listPayouts(b.batchId)).length > 0) return undefined;
+    if (!(await this.d.store.claimBatchSubmit(b.batchId, b.nextSubmitAt, until))) throw stateConflict();
+    return { ...b, nextSubmitAt: until };
+  }
+
+  /**
+   * 다음 전송 시각이 지난 묶음을 보낸다(전송 일꾼 1분마다, ADR-0369 결정 7). 다시 보내는 토스 묶음과 온세일이라 미룬 묶음이다. 묶음마다 next_submit_at 조건부 잡기로 한 파드만 보내고,
    * 자동 전송 마감(지급일 전 영업일 22:00 KST)이 된 승인 묶음은 보내지 않고 지급일을 다음 은행 영업일로 미룬다.
    */
   async submitDueBatches(limit = SUBMIT_LIMIT): Promise<{ submitted: number; postponed: number }> {
@@ -172,11 +185,12 @@ export class PayoutSubmission {
       const claimed: PayoutBatchRecord = { ...b, nextSubmitAt: claim };
       try {
         // 처음 실행이 지급 건만 적고 죽은 묶음은 마감 칸이 비어 있다. 지급일로 센 마감을 똑같이 지킨다(ADR-0466)
-        if (b.status === 'APPROVED' && now.getTime() >= (b.submitDeadlineAt ?? submitDeadlineFor(b.payoutDate)).getTime()) {
+        if (b.status === 'APPROVED' && now.getTime() >= (b.submitDeadlineAt ?? submitDeadlineFor(b.payoutDate, holidaysOf(this.d))).getTime()) {
           await this.#postpone(claimed, now);
           postponed += 1;
           continue;
         }
+        if (b.status === 'APPROVED' && (await this.#deferForOnsale(claimed, now))) continue;
         // 자동 전송도 실행이라 승인 때의 지급 대상 지문을 다시 본다(settlement §5.1 '지급 대상 지문'). 다르면 409로 멈추고 아래에서 기록한다
         await this.#submitBatch(claimed, { checkPayeeDigest: true });
         submitted += 1;
@@ -396,7 +410,7 @@ export class PayoutSubmission {
     const unsent = live.filter(isUnsent);
     const attempts = b.submitAttempts + 1;
     // 자동 전송 마감: 처음 실행 때 지급일 전 영업일 22:00 KST [가정]. 지난 마감(사람이 다시 실행)은 지금 지급일로 다시 잡는다
-    const deadline = b.submitDeadlineAt !== null && b.submitDeadlineAt.getTime() > now.getTime() ? b.submitDeadlineAt : submitDeadlineFor(b.payoutDate);
+    const deadline = b.submitDeadlineAt !== null && b.submitDeadlineAt.getTime() > now.getTime() ? b.submitDeadlineAt : submitDeadlineFor(b.payoutDate, holidaysOf(this.d));
     if (unsent.length === 0) {
       const status = batchStatusOf(b.status, live);
       const set = { status, nextSubmitAt: null, submitDeadlineAt: deadline, updatedAt: now };
@@ -488,7 +502,7 @@ export class PayoutSubmission {
    * 오래 답을 모르던 요청은 지급일이 이미 지났을 수 있어 지금 예약할 수 있는 첫 날보다 이르지 않게 한다
    */
   async #resendOnNewDate(b: PayoutBatchRecord, gateway: PayoutGateway, rejected: readonly PayoutRecord[], sellerIds: Record<string, string>, now: Date): Promise<{ batchDate: string; moved: readonly PayoutRecord[]; groups: readonly TossSendGroup[] }> {
-    const dateAfter = (p: PayoutRecord): string => [nextBankBusinessDay(p.payoutDate), retryPayoutDate(now)].sort().at(-1)!;
+    const dateAfter = (p: PayoutRecord): string => [nextBankBusinessDay(p.payoutDate, holidaysOf(this.d)), retryPayoutDate(now, holidaysOf(this.d))].sort().at(-1)!;
     const requests = tossPayoutRequests(rejected.map((p) => ({ ...p, payoutDate: dateAfter(p), sendKey: null, sentAt: null })), b.payoutDate, now)!;
     const moved = requests.flatMap((r) => r.payouts.map((p) => ({ ...p, sendKey: r.idempotencyKey, sentAt: now })));
     const batchDate = [b.payoutDate, ...moved.map((p) => p.payoutDate)].sort().at(-1)!;
@@ -548,7 +562,7 @@ export class PayoutSubmission {
    * 한 번이라도 보낸 지급 건은 지급일을 그대로 둔다. 다시 실행하면 처음과 같은 요청이 나가, 먼저 접수됐으면 그 답을 받고 아니면 날짜 오류 뒤 새 지급일로 간다(ADR-0568).
    */
   async #postpone(b: PayoutBatchRecord, now: Date): Promise<void> {
-    const newDate = nextBankBusinessDay(b.payoutDate);
+    const newDate = nextBankBusinessDay(b.payoutDate, holidaysOf(this.d));
     const payouts = livePayouts(await this.d.store.listPayouts(b.batchId)).filter((p) => p.pgPayoutId === null && p.status === 'REQUESTED');
     const transitions: StatementTransition[] = [];
     for (const s of await this.d.store.listStatementsByBatch(b.batchId)) {
@@ -558,9 +572,9 @@ export class PayoutSubmission {
       transitions.push({ statementId: s.statementId, from: ['CONFIRMED'], to: 'CONFIRMED', set: { payoutDate: newDate }, expect: { payoutBatchId: b.batchId }, optional: true, updatedAt: now, audits: [audit], events: [payoutEvent(next, 'PAYOUT_HELD', s.payoutAmount, now, audit.auditId)] });
     }
     const out = await this.d.store.writePayoutChanges({
-      payoutUpdates: payouts.filter((p) => !p.sendKey).map((p) => ({ payoutId: p.payoutId, from: ['REQUESTED'], expect: { sendKey: null }, set: { payoutDate: nextBankBusinessDay(p.payoutDate), updatedAt: now } })),
+      payoutUpdates: payouts.filter((p) => !p.sendKey).map((p) => ({ payoutId: p.payoutId, from: ['REQUESTED'], expect: { sendKey: null }, set: { payoutDate: nextBankBusinessDay(p.payoutDate, holidaysOf(this.d)), updatedAt: now } })),
       transitions,
-      batch: { batchId: b.batchId, expectStatus: ['APPROVED'], set: { payoutDate: newDate, nextSubmitAt: null, submitDeadlineAt: submitDeadlineFor(newDate), dateRetryUsed: false, updatedAt: now } },
+      batch: { batchId: b.batchId, expectStatus: ['APPROVED'], set: { payoutDate: newDate, nextSubmitAt: null, submitDeadlineAt: submitDeadlineFor(newDate, holidaysOf(this.d)), dateRetryUsed: false, updatedAt: now } },
       caseRequests: [caseOf('PAYOUT_DELAYED', b.batchId, `payout-deadline:${b.batchId}:${b.payoutDate}`, now)],
     });
     if (!out.ok) throw stateConflict();

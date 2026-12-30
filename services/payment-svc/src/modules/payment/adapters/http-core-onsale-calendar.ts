@@ -50,6 +50,11 @@ export class HttpCoreOnsaleCalendar implements OnSaleCalendar {
   }
 
   async active(nowMs: number): Promise<boolean> {
+    return onsaleWindowAt(await this.opens(nowMs), nowMs) !== undefined;
+  }
+
+  /** 지금 앞뒤 2시간의 판매 오픈. 읽지 못하면 던진다 */
+  async opens(nowMs: number): Promise<readonly OnsaleOpen[]> {
     let opens: readonly OnsaleOpen[];
     const cached = this.#cached;
     if (cached !== undefined && nowMs >= cached.atMs && nowMs - cached.atMs < this.#refreshMs) {
@@ -73,7 +78,7 @@ export class HttpCoreOnsaleCalendar implements OnSaleCalendar {
       opens = parse(body);
       this.#cached = { opens, atMs: nowMs };
     }
-    return onsaleWindowAt(opens, nowMs) !== undefined;
+    return opens;
   }
 }
 

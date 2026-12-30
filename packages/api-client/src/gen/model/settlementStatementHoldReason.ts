@@ -11,7 +11,7 @@
  */
 
 /**
- * ACCOUNT_MISMATCH는 포트원 파트너의 정산 계좌가 PEAKET 기록과 달라 그 파트너의 포트원 결제분 지급을 멈춘 것(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). SALE_SUSPENDED는 그 회차의 공연이 판매 중지되어 지급을 멈춘 것(settlement §6, 추천 적용 2026-10-28, ADR-0123)
+ * RECALCULATION은 회차 취소·연기 환급을 반영해 다시 계산하는 중이라 멈춘 것(settlement §4.4, ADR-0673). ACCOUNT_MISMATCH는 포트원 파트너의 정산 계좌가 PEAKET 기록과 달라 그 파트너의 포트원 결제분 지급을 멈춘 것(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). SALE_SUSPENDED는 그 회차의 공연이 판매 중지되어 지급을 멈춘 것(settlement §6, 추천 적용 2026-10-28, ADR-0123)
  */
 export type SettlementStatementHoldReason = typeof SettlementStatementHoldReason[keyof typeof SettlementStatementHoldReason];
 
@@ -22,4 +22,5 @@ export const SettlementStatementHoldReason = {
   BALANCE: 'BALANCE',
   ACCOUNT_MISMATCH: 'ACCOUNT_MISMATCH',
   SALE_SUSPENDED: 'SALE_SUSPENDED',
+  RECALCULATION: 'RECALCULATION',
 } as const;

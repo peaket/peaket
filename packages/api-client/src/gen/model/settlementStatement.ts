@@ -11,6 +11,8 @@
  */
 import type { SettlementStatementHoldReason } from './settlementStatementHoldReason';
 import type { SettlementStatementKind } from './settlementStatementKind';
+import type { SettlementStatementLastDispute } from './settlementStatementLastDispute';
+import type { SettlementStatementOffsetsItem } from './settlementStatementOffsetsItem';
 import type { SettlementStatementPg } from './settlementStatementPg';
 import type { SettlementStatementStatus } from './settlementStatementStatus';
 
@@ -56,7 +58,7 @@ export interface SettlementStatement {
   excludedPayments?: string[];
   /** SUPERSEDED는 다시 계산해 새 판으로 바뀐 옛 판이다. 금액은 알린 그대로 남는다(settlement §4.1·§4.4, 추천 적용 2026-10-28, 기술 검토 중간-043) */
   status?: SettlementStatementStatus;
-  /** ACCOUNT_MISMATCH는 포트원 파트너의 정산 계좌가 PEAKET 기록과 달라 그 파트너의 포트원 결제분 지급을 멈춘 것(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). SALE_SUSPENDED는 그 회차의 공연이 판매 중지되어 지급을 멈춘 것(settlement §6, 추천 적용 2026-10-28, ADR-0123) */
+  /** RECALCULATION은 회차 취소·연기 환급을 반영해 다시 계산하는 중이라 멈춘 것(settlement §4.4, ADR-0673). ACCOUNT_MISMATCH는 포트원 파트너의 정산 계좌가 PEAKET 기록과 달라 그 파트너의 포트원 결제분 지급을 멈춘 것(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). SALE_SUSPENDED는 그 회차의 공연이 판매 중지되어 지급을 멈춘 것(settlement §6, 추천 적용 2026-10-28, ADR-0123) */
   holdReason?: SettlementStatementHoldReason;
   disputeDueAt?: string;
   payoutDate?: string;
@@ -65,4 +67,11 @@ export interface SettlementStatement {
   payoutAccountLast4?: string;
   /** 토스페이먼츠 정산서의 지급일까지 판매자 KYC가 끝나지 않을 것으로 보여 지급이 보류될 수 있다는 예고(settlement §6, SCR-027). 파트너 응답만 싣고 관제 응답은 싣지 않는다. 포트원 정산서는 늘 false(ADR-0370 결정 9) */
   kycNotice?: boolean;
+  /**
+     * 마지막에 낸 이의와 결과. 낸 적이 없으면 null이다. 파트너 회차 정산서 응답만 싣는다(ADR-0673)
+     * @nullable
+     */
+  lastDispute?: SettlementStatementLastDispute;
+  /** 미수금 상계의 까닭마다 합. 더하면 offsetAmount다. 파트너 회차 정산서 응답만 싣는다(ADR-0673) */
+  offsets?: SettlementStatementOffsetsItem[];
 }

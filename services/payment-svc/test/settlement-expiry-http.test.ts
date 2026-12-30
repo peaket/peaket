@@ -50,6 +50,7 @@ const batchRecord = (status: 'PREPARED' | 'PENDING_APPROVAL'): PayoutBatchRecord
 /** 같은 결제사·상점·지급일의 확정 정산서(미결속). PREPARED 묶음 만료가 함께 미루는 대상이다 */
 const confirmedStatement = async (f: SettlementFlow, promoterId: string, payoutBatchId: string | null = null): Promise<StatementRecord> => {
   const { record } = calculateEventStatement({
+    holidays: new Set(),
     promoterId,
     eventId: randomUUID(),
     pg: 'TOSS',

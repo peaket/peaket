@@ -147,6 +147,16 @@ const seatGateBlank = sql`btrim(coalesce(x.gate_zone, '')) = ''`;
  * 승인하면 쓰일 좌석맵에서 입장 게이트 구역이 빠진 구역(ADR-0554). 재승인 대기 판이 있으면 그 JSON을, 없으면 구역·좌석 행을 센다.
  * 5만 석을 앱으로 가져오지 않게 행은 DB에서 센다. 관제(core_ops)는 이 문장이 쓰는 칸만 읽을 수 있다(마이그레이션 0098)
  */
+/** 그 파트너의 지금 계약 수수료율(만분율). 계약이 없으면 undefined다 */
+async function readCommissionRateBp(tx: Tx, promoterId: string): Promise<number | undefined> {
+  const rows = await tx
+    .select({ commissionRateBp: promoterContract.commissionRateBp })
+    .from(promoterContract)
+    .where(and(eq(promoterContract.promoterId, promoterId), sql`upper_inf(${promoterContract.validDuring})`))
+    .limit(1);
+  return rows[0]?.commissionRateBp;
+}
+
 async function readGateZoneGaps(tx: Tx, productionId: string, tenantId: string): Promise<GateZoneGap[]> {
   const vid = layoutVenueId(productionId);
   const [v] = await tx.select({ pendingLayout: venue.pendingLayout }).from(venue).where(and(eq(venue.id, vid), eq(venue.promoterId, tenantId)));
@@ -505,6 +515,7 @@ export class DrizzleSaleStore implements SaleStore {
             startsAt: new Date(e.starts_at),
             ...(e.scale !== null ? { scale: e.scale } : {}),
           })),
+          commissionRateBp: (await readCommissionRateBp(tx, tenantId)) ?? null,
           gateZoneGaps: await readGateZoneGaps(tx, productionId, tenantId),
         };
       },
@@ -843,12 +854,7 @@ export class DrizzleSaleStore implements SaleStore {
       currentCommissionRateBp: async (promoterId) => {
         // 승인 잠금 안에서 지금 계약을 읽는다(계약 변경과 겹치지 않게). core_ops 연결이라 모든 테넌트를 본다
         // 계약 기간이 없으면 undefined다. promoter.commission_rate_bp(0033의 기본 1000)로 물러나지 않는다(ADR-0320 결정 4, RV-01).
-        const rows = await tx
-          .select({ commissionRateBp: promoterContract.commissionRateBp })
-          .from(promoterContract)
-          .where(and(eq(promoterContract.promoterId, promoterId), sql`upper_inf(${promoterContract.validDuring})`))
-          .limit(1);
-        return rows[0]?.commissionRateBp;
+        return readCommissionRateBp(tx, promoterId);
       },
       largeOpenTimes: async (from, to, exclude) => {
         const rows = await tx

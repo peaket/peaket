@@ -4,8 +4,9 @@
 // 표의 실제 SQL 정의는 migrations/0015부터 이어지는 마이그레이션이 번호순으로 칸을 더해 만든다(정본은 docs/data.md).
 import type { ReceivableSummaryLine } from '../../domain/statement-file.js';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, type SQL, sql } from 'drizzle-orm';
-import { nextBankBusinessDay, payoutRetryable } from '../../domain/payout-failure.js';
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or, type SQL, sql } from 'drizzle-orm';
+import { nextBankBusinessDay } from '../../domain/bank-calendar.js';
+import { payoutRetryable } from '../../domain/payout-failure.js';
 import { isUnansweredPayout, LIVE_PAYOUT_STATUSES, PULLED_STATEMENT_STATUSES } from '../../domain/payout-liveness.js';
 import { decodeReceivableCursor, encodeReceivableCursor } from '../../domain/receivable-cursor.js';
 import { type Clock, type Database, type DbTransaction, systemClock, writeOutbox } from '@peaket/platform';
@@ -34,6 +35,7 @@ import type {
 import type { AdjustmentRecord } from '../../domain/adjustment.js';
 import { retriedPayoutRecord } from '../payout-retry-record.js';
 import {
+  type CompensationSummary,
   ReceivableBalanceConflict,
   disputeKeyReused,
   productAlreadySettled,
@@ -101,6 +103,7 @@ import {
   tossSeller,
 } from './schema.js';
 // 표 이름 바꾸기 확장 단계라 옛 이름(뷰)으로 읽고 쓴다(receivable-move-compat.ts 머리 주석)
+import type { SettlementBacklog } from '../prom-settlement-signals.js';
 import { receivableMoveCompat } from './receivable-move-compat.js';
 // 0033의 손으로 쓴 미수금 칸(receivable-refund-columns.ts 머리 주석)
 import { partnerReceivableFull } from './receivable-refund-columns.js';
@@ -1202,6 +1205,16 @@ export class DrizzleSettlementStore implements SettlementStore {
     return rows.length === 1;
   }
 
+  async listMissedPayouts(dateKey: string, limit: number): Promise<StatementRecord[]> {
+    const rows = await this.db.db
+      .select()
+      .from(settlementStatement)
+      .where(and(eq(settlementStatement.status, 'CONFIRMED'), isNull(settlementStatement.payoutBatchId), lte(settlementStatement.payoutDate, dateKey)))
+      .orderBy(settlementStatement.payoutDate, settlementStatement.id)
+      .limit(limit);
+    return rows.map(statementRecord);
+  }
+
   async listConfirmed(pg: Pg, pgStore: PgStore, payoutDate: string): Promise<StatementRecord[]> {
     const rows = await this.db.db
       .select()
@@ -1721,6 +1734,33 @@ export class DrizzleSettlementStore implements SettlementStore {
     }));
   }
 
+  async compensationSummary(promoterId: string, eventId: string): Promise<CompensationSummary> {
+    const ofEvent = and(eq(partnerReceivable.promoterId, promoterId), eq(partnerReceivable.eventId, eventId), eq(partnerReceivable.cause, 'COMPENSATION_ADVANCE'));
+    const won = (value: SQL): SQL<string> => sql<string>`coalesce(sum(${value}), 0)`;
+    const [[total], moves] = await Promise.all([
+      this.db.db
+        .select({ count: sql<number>`count(*)::int`, amount: won(sql`${partnerReceivable.amount}`), remaining: won(sql`${partnerReceivable.remaining}`), billed: won(sql`case when ${partnerReceivable.status} = 'BILLED' then ${partnerReceivable.remaining} end`) })
+        .from(partnerReceivable)
+        .where(ofEvent),
+      this.db.db
+        .select({ kind: receivableMoveCompat.kind, amount: won(sql`${receivableMoveCompat.amount}`) })
+        .from(receivableMoveCompat)
+        .innerJoin(partnerReceivable, eq(partnerReceivable.id, receivableMoveCompat.receivableId))
+        .where(ofEvent)
+        .groupBy(receivableMoveCompat.kind),
+    ]);
+    const moved = (kind: NonNullable<ReceivableMoveRecord['kind']>): number => Number(moves.find((m) => m.kind === kind)?.amount ?? 0);
+    return {
+      count: total!.count,
+      totalAmount: Number(total!.amount),
+      offsetAmount: moved('OFFSET') - moved('REVERSAL'),
+      guaranteeAmount: moved('GUARANTEE'),
+      collectedAmount: moved('COLLECTED'),
+      billedAmount: Number(total!.billed),
+      remainingAmount: Number(total!.remaining),
+    };
+  }
+
   async listReceivableMovesForReceivable(receivableId: string): Promise<ReceivableMoveRecord[]> {
     const rows = await this.db.db.select().from(receivableMoveCompat).where(eq(receivableMoveCompat.receivableId, receivableId));
     return rows.map(moveRecord);
@@ -2169,14 +2209,14 @@ export class DrizzleSettlementStore implements SettlementStore {
     const rows = await this.db.db
       .select()
       .from(payoutBatch)
-      .where(and(eq(payoutBatch.pg, 'TOSS'), inArray(payoutBatch.status, ['APPROVED', 'SUBMITTED', 'PARTIAL_FAILED']), lte(payoutBatch.nextSubmitAt, now)))
+      .where(and(or(eq(payoutBatch.pg, 'TOSS'), eq(payoutBatch.status, 'APPROVED')), inArray(payoutBatch.status, ['APPROVED', 'SUBMITTED', 'PARTIAL_FAILED']), lte(payoutBatch.nextSubmitAt, now)))
       .orderBy(payoutBatch.nextSubmitAt, payoutBatch.id)
       .limit(limit);
     return rows.map(batchRecord);
   }
 
-  async listOverduePayouts(now: Date, limit: number): Promise<PayoutRecord[]> {
-    // 지급일 다음 은행 영업일 12:00 KST가 지났는지는 응용 규칙(주말만 뺀다)으로 거른다. 그날 KST 날짜 전의 지급일만 후보다
+  async listOverduePayouts(now: Date, limit: number, holidays: ReadonlySet<string>): Promise<PayoutRecord[]> {
+    // 지급일 다음 은행 영업일 12:00 KST가 지났는지는 응용 규칙으로 거른다. 그날 KST 날짜 전의 지급일만 후보다
     const today = new Date(now.getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
     const rows = await this.db.db
       .select({ p: payout })
@@ -2187,7 +2227,7 @@ export class DrizzleSettlementStore implements SettlementStore {
       .limit(limit * 4);
     return rows
       .map((r) => payoutRecord(r.p))
-      .filter((p) => Date.parse(`${nextBankBusinessDay(p.payoutDate)}T12:00:00+09:00`) <= now.getTime())
+      .filter((p) => Date.parse(`${nextBankBusinessDay(p.payoutDate, holidays)}T12:00:00+09:00`) <= now.getTime())
       .slice(0, limit);
   }
 
@@ -2228,6 +2268,15 @@ export class DrizzleSettlementStore implements SettlementStore {
   async countAgencySyncPending(): Promise<number> {
     const rows = await this.db.db.select({ n: sql<number>`count(*)::int` }).from(payoutAccount).where(eq(payoutAccount.agencySyncPending, true));
     return Number(rows[0]?.n ?? 0);
+  }
+
+  /** 긁힐 때 읽는 지표 값(prom-settlement-signals.ts). 받지 못한 미수금에는 보증 청구와 파트너 청구 중인 금액도 든다 */
+  async readBacklog(): Promise<SettlementBacklog> {
+    const [open, agencySyncPending] = await Promise.all([
+      this.db.db.select({ krw: sql<string>`coalesce(sum(${partnerReceivable.remaining}), 0)` }).from(partnerReceivable).where(notInArray(partnerReceivable.status, ['CLOSED', 'WRITTEN_OFF'])),
+      this.countAgencySyncPending(),
+    ]);
+    return { agencySyncPending, receivableOpenKrw: Number(open[0]?.krw ?? 0) };
   }
 
   async findLedgerSync(name: PortoneLedgerSyncName): Promise<PortoneLedgerSyncRecord | undefined> {

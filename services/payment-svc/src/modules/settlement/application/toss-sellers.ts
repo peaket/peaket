@@ -7,9 +7,9 @@ import { caseOf } from './case-request.js';
 import type { ScheduledTossCancellation } from './scheduled-toss-cancellation.js';
 import type { SettlementDeps } from './settlement-deps.js';
 import { errorReason, guard } from './settlement-problems.js';
-import { confirmTransition } from './statement-transitions.js';
+import { confirmTransition, holidaysOf } from './statement-transitions.js';
 
-export type TossSellersDeps = Pick<SettlementDeps, 'store' | 'clock' | 'log' | 'tossTransport' | 'signals'>;
+export type TossSellersDeps = Pick<SettlementDeps, 'store' | 'clock' | 'log' | 'tossTransport' | 'signals' | 'holidays'>;
 
 export class TossSellers {
   constructor(
@@ -102,10 +102,10 @@ export class TossSellers {
   /** 셀러 APPROVED 확인 뒤 그 셀러의 한도/KYC 실패 지급 건을 새 순번으로 한 번(ADR-0369 결정 8·9). 이미 대신한 건이 있으면 저장소가 거절한다 */
   async #retryKycFailures(seller: TossSellerRecord, now: Date): Promise<void> {
     for (const p of await this.d.store.listUnretriedFailedPayouts({ promoterId: seller.promoterId, pgStore: seller.pgStore, failureClass: 'LIMIT_KYC' })) {
-      const payoutDate = retryPayoutDate(now);
+      const payoutDate = retryPayoutDate(now, holidaysOf(this.d));
       await this.d.store.writePayoutChanges({
         retries: [{ oldPayoutId: p.payoutId, newPayoutId: uuidv7(this.d.clock), auditId: uuidv7(this.d.clock), payoutDate, autoRetryCount: p.autoRetryCount, actor: 'system', reason: 'LIMIT_KYC', at: now }],
-        batch: { batchId: p.batchId, set: { nextSubmitAt: now, submitDeadlineAt: submitDeadlineFor(payoutDate), updatedAt: now } },
+        batch: { batchId: p.batchId, set: { nextSubmitAt: now, submitDeadlineAt: submitDeadlineFor(payoutDate, holidaysOf(this.d)), updatedAt: now } },
       });
     }
   }

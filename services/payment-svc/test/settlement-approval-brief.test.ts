@@ -38,6 +38,7 @@ const open = async () => (flow = await settlementFlow({ now: NOW }));
 /** 결제 원장에서 만든 정산서에, 브리프가 실으면 안 되는 칸을 모두 채워 둔다(투영이 골라내는지 본다). */
 const seeded = async (f: SettlementFlow, patch: Partial<StatementRecord> = {}): Promise<StatementRecord> => {
   const { record } = calculateEventStatement({
+    holidays: new Set(),
     promoterId: randomUUID(),
     eventId: randomUUID(),
     pg: 'TOSS',

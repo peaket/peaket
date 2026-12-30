@@ -1,15 +1,16 @@
 // core-svc → payment-svc 지급대행 등록 내부 HTTP 클라이언트(F-07-7 LCH-120, ADR-0370 결정 3·4, guidelines §8.1).
 // 경로 셋: POST /internal/v1/settlements/payout-registrations(판매 승인 요청), GET …/promoters/{id}/payout-registration(판매 승인 조건·상세),
 // PUT …/promoters/{id}/seller-verification(승인 성공 때 판매자 확인). 서비스 사이 토큰을 붙이고 시간 상한은 다른 내부 HTTP와 같은 3초 [가정]이다.
-// payment의 422·502·503 이름 붙은 오류는 같은 이름·상태의 ProblemError로 다시 던지고, 연결 실패·시간 초과·모르는 오류는 503 payout-dependency-unavailable이다.
+// payment의 409·422·502·503 이름 붙은 오류는 같은 이름·상태의 ProblemError로 다시 던지고, 연결 실패·시간 초과·모르는 오류는 503 payout-dependency-unavailable이다.
 // 계좌번호는 요청 본문에만 싣고 오류 메시지·로그에 넣지 않는다(오류는 payment 응답의 이름·상태·제목만 옮긴다).
 import { createExternalHttpClient, type ExternalHttpClient, PROBLEM_TYPE_BASE, ProblemError } from '@peaket/platform';
 import { PAYOUT_REGISTRATION_OFF, type PayoutRegistrationInput, type PayoutRegistrationPort, type PayoutRegistrationView } from '../domain/payout-registration-port.js';
 
 export const PAYOUT_REGISTRATION_TIMEOUT_MS = 3_000;
 
-/** payment가 그대로 넘기는 이름(openapi createPartnerProductionSaleReview 422·502·503) */
+/** payment가 그대로 넘기는 이름(openapi createPartnerProductionSaleReview 409·422·502·503) */
 const PASS_THROUGH: Readonly<Record<string, number>> = {
+  'payout-account-already-registered': 409,
   'payout-account-holder-mismatch': 422,
   'payout-agency-update-failed': 502,
   'payout-holder-lookup-unavailable': 503,
@@ -110,6 +111,8 @@ export class HttpPayoutRegistration implements PayoutRegistrationPort {
       portoneEnabled: body.portoneEnabled,
       tossSellers: body.tossSellers.map((s) => ({ pgStore: s.pgStore, status: s.status ?? null })),
       portonePartnerRegistered: body.portonePartnerRegistered,
+      // 옛 payment-svc는 이 칸이 없다. 그때는 지금처럼 계좌를 받는다
+      complete: body.complete === true,
     };
   }
 

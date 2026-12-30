@@ -19,6 +19,8 @@ import type {
   PromoterContractSource,
   ReauthVerifier,
   SaleSuspensionSource,
+  PayoutOnsaleWindow,
+  SellerCompanySource,
   SettlementApprovalLog,
   SettlementCaseNotice,
   SettlementPaymentSource,
@@ -59,6 +61,8 @@ export interface SettlementModuleDeps {
   readonly approvals: PayoutApprovalVerifier;
   readonly saleSuspensions: SaleSuspensionSource;
   readonly promoterContracts?: PromoterContractSource;
+  readonly sellerCompanies?: SellerCompanySource;
+  readonly payoutOnsale?: PayoutOnsaleWindow;
   readonly pgBalance?: PgBalanceSource;
   readonly gateways: readonly PayoutGateway[];
   readonly reauth: ReauthVerifier;
@@ -152,6 +156,8 @@ export class SettlementModule {
             ...(deps.portoneConfig ? { portoneConfig: deps.portoneConfig } : {}),
             ...(deps.payoutAccountAudit ? { payoutAccountAudit: deps.payoutAccountAudit } : {}),
             ...(deps.alerts ? { alerts: deps.alerts } : {}),
+            ...(deps.sellerCompanies ? { sellerCompanies: deps.sellerCompanies } : {}),
+            ...(deps.payoutOnsale ? { payoutOnsale: deps.payoutOnsale } : {}),
           }),
         inject: [
           SETTLEMENT_STORE,

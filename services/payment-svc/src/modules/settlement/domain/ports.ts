@@ -7,6 +7,7 @@
 import type { EventLabel, ReceivableSummaryLine, StatementFileFormat } from './statement-file.js';
 import type { AdjustmentRecord } from './adjustment.js';
 import type {
+  CompensationSummary,
   DisputeRecord,
   GuaranteeCollectionRecord,
   GuaranteeKind,
@@ -223,6 +224,16 @@ export interface PromoterContractSource {
   current(promoterId: string): Promise<{ commissionRateBp: number; guaranteeRateBp: number; guaranteeKind: GuaranteeKind } | undefined>;
 }
 
+/** 지금이 대형·중형 온세일 창 안이면 그 창이 끝나는 시각(settlement §5.1). 아니면 undefined */
+export interface PayoutOnsaleWindow {
+  endsAt(now: Date): Promise<Date | undefined>;
+}
+
+/** core-svc가 가진 지금 판매자 정보(관제가 확인한 값). 판매자 정보가 덜 찼으면 undefined, 답하지 않으면 던진다(ADR-0673) */
+export interface SellerCompanySource {
+  current(promoterId: string): Promise<{ businessType: 'INDIVIDUAL_BUSINESS' | 'CORPORATE'; company: PayoutCompany } | undefined>;
+}
+
 /** 지급 건 재요청 한 건(새 순번은 저장소가 정산서 행을 잠근 채 그 정산서의 가장 큰 순번 + 1로 정한다, ADR-0369 결정 8) */
 export interface PayoutRetrySpec {
   /** 실패한 옛 지급 건. FAILED가 아니거나 이미 다른 지급 건이 대신했으면 쓰기 전체가 실패한다 */
@@ -433,6 +444,8 @@ export interface SettlementSignals {
   refundReceivableCreated?(count: number): void;
   /** settlement_recalculation_pending(게이지): PENDING 다시 계산 요청 수 */
   recalculationPending?(count: number): void;
+  /** settlement_payout_onsale_calendar_unavailable_total(카운터): 온세일 일정을 읽지 못해 마지막 일정으로 판정한 수 */
+  payoutOnsaleCalendarUnavailable?(): void;
 }
 
 /** ops 받기 대상 셋(지표 이름표 target) */
@@ -599,6 +612,8 @@ export interface SettlementStore {
   recordPortoneExecution(batchId: string, bulkPayoutId: string, at: Date): Promise<boolean>;
   /** 아직 어느 지급 묶음에도 붙지 않은 확정 정산서만. */
   listConfirmed(pg: Pg, pgStore: PgStore, payoutDate: string): Promise<StatementRecord[]>;
+  /** 지급일이 그 날짜이거나 앞인데 묶음에 들지 못한 확정 정산서(지급일 차례) */
+  listMissedPayouts(dateKey: string, limit: number): Promise<StatementRecord[]>;
   listStatementsByBatch(batchId: string): Promise<StatementRecord[]>;
   /** 이의 기간이 끝난 NOTIFIED 정산서(자동 확정 대상, M1-F3). */
   listDueConfirmation(now: Date, limit: number): Promise<StatementRecord[]>;
@@ -656,6 +671,8 @@ export interface SettlementStore {
   listReceivableMoves(statementId: string): Promise<ReceivableMoveRecord[]>;
   /** 그 정산서들에 닿은 미수금 이동과(eventId가 있으면) 그 회차에서 생겨 청구 중인 미수금을 종류·까닭마다 모은다. 배상도 건수와 합계만 나온다 */
   summarizeReceivables(q: { promoterId: string; statementIds: readonly string[]; eventId: string | null }): Promise<ReceivableSummaryLine[]>;
+  /** 그 회차에서 먼저 보낸 배상금의 합과 회수 상태. 없으면 모두 0 */
+  compensationSummary(promoterId: string, eventId: string): Promise<CompensationSummary>;
   findReceivable(receivableId: string): Promise<ReceivableRecord | undefined>;
   /** 미수금 하나의 이동 기록(보증 한도 계산). */
   listReceivableMovesForReceivable(receivableId: string): Promise<ReceivableMoveRecord[]>;
@@ -778,7 +795,7 @@ export interface SettlementStore {
   /** 뺀 결제 항목에 풀림 표시를 더하고(지금 그 항목이 있을 때만) 조정 제안 CS 건 요청을 한 트랜잭션에 쓴다. 표시를 바꿨으면 true */
   resolveExcludedPayment(o: { statementId: string; entry: string; resolvedEntry: string; caseRequest: SettlementCaseRequestRecord; at: Date }): Promise<boolean>;
   /** 지급일 다음 은행 영업일 12:00 KST가 지난 끝나지 않은 토스 지급 건(결제사 지급 ID가 있는 것) */
-  listOverduePayouts(now: Date, limit: number): Promise<PayoutRecord[]>;
+  listOverduePayouts(now: Date, limit: number, holidays: ReadonlySet<string>): Promise<PayoutRecord[]>;
 }
 
 /** 결제사 잔액 대사의 장부 원천(대사 끝난 승인·취소 합, 완료 지급 합·달별 건 수, ADR-0369 결정 11) */

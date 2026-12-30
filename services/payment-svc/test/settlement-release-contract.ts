@@ -37,6 +37,7 @@ export const releaseBatchRecord = (o: { status: PayoutBatchStatus; pg?: Pg; tota
 
 const confirmedStatement = (pg: Pg): StatementRecord => {
   const { record } = calculateEventStatement({
+    holidays: new Set(),
     promoterId: randomUUID(),
     eventId: randomUUID(),
     pg,

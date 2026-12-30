@@ -464,6 +464,19 @@ describe('J-T33 지금 계약 조건 내부 조회(BAT-630)', () => {
   });
 });
 
+describe('J-T40 ADR-0673 지금 판매자 정보 내부 조회', () => {
+  test('J-T40 ADR-0673 정산 계좌를 바꿀 때 payment가 읽는 값은 저장된 판매자 정보이고, 하나라도 비었거나 없는 파트너면 404다', async () => {
+    const { promoterId } = await created();
+    const read = (id: string) => svc.http.inject({ method: 'GET', url: `/internal/v1/promoters/${id}/seller` });
+    const r = await read(promoterId);
+    expect(r.statusCode).toBe(200);
+    expect(json(r)).toEqual({ businessType: 'INDIVIDUAL_BUSINESS', company: { name: '별밤컴퍼니', representativeName: '김대표', businessRegistrationNumber: '1234567891', email: BUSINESS.email, phone: '0200000001' } });
+    repo.promoters.set(promoterId, { ...repo.promoters.get(promoterId)!, email: null });
+    expect((await read(promoterId)).statusCode).toBe(404);
+    expect((await read(randomUUID())).statusCode).toBe(404);
+  });
+});
+
 // F-07-7 시험 담당(2026-11-23): 파트너사 상세(SCR-065)의 지급대행 등록 값은 payment 등록 읽기와 같다(J-T39 ⑧, ADR-0370 결정 4).
 describe('J-T39 ⑧ 파트너사 상세의 지급대행 등록 값(F-07-7)', () => {
   const payout = new RecordingPayoutRegistration();

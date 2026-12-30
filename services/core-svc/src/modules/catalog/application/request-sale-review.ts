@@ -17,7 +17,7 @@ import type { RequestOnce } from '../domain/ports.js';
 import type { AccessibleSeatingRecord, SaleReview } from '../domain/production.js';
 import type { SellerRow } from '../domain/event-detail.js';
 import { planSaleReviewSeller, type SaleReviewSeller, type SaleReviewSellerPlan } from '../domain/sale-review-seller.js';
-import { businessTypeOf, PAYOUT_REGISTRATION, type PayoutRegistrationPort } from '../domain/payout-registration-port.js';
+import { PAYOUT_REGISTRATION, type PayoutRegistrationPort, payoutSellerOf } from '../domain/payout-registration-port.js';
 import { payoutRegistrationOf } from './payout-registration-view.js';
 import { assertGateZones, assertOpensAhead, assertSaleReviewImages, decodeSaleReviewCursor, isSaleReviewFilterStatus, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView, SaleReviewProblem, validateSaleReviewRequest } from '../domain/sale-review.js';
 import { notFound, productionSuspended, saleReviewProblem } from './problems.js';
@@ -33,11 +33,9 @@ export interface RequestSaleReviewInput {
 /** 요청의 지문. 계좌번호는 넣지 않는다: 자릿수가 적어 지문만 보고도 되찾을 수 있고, core에는 계좌번호를 남기지 않는다(ADR-0370 결정 1, ADR-0616 결정 2) */
 function requestFingerprintOf(q: RequestSaleReviewInput): Uint8Array {
   const { seller, payoutAccount, accessibleSeating } = q.body;
-  const content = [q.productionId, seller, { bankCode: payoutAccount.bankCode, holderName: payoutAccount.holderName }, accessibleSeating];
+  const content = [q.productionId, seller, payoutAccount ? { bankCode: payoutAccount.bankCode, holderName: payoutAccount.holderName } : null, accessibleSeating];
   return new Uint8Array(createHash('sha256').update(JSON.stringify(content)).digest());
 }
-
-const digitsOf = (s: string): string => s.replaceAll(/\D/g, '');
 
 const alreadySubmitted = () => new ProblemError({ type: 'sale-review-already-submitted', status: 409, title: '이미 심사 중이라 이번에 보낸 내용은 반영되지 않았습니다' });
 const notCancellable = () => new ProblemError({ type: 'sale-review-not-cancellable', status: 409, title: '거둘 판매 승인 변경 요청이 없습니다' });
@@ -102,14 +100,16 @@ export class RequestSaleReview {
 
   /** 지급대행 등록(payment). 포트원 플랫폼이 꺼져 있으면 payment가 모양만 보고 holderChecked false를 답한다 */
   private async register(q: RequestSaleReviewInput, seller: SellerRow): Promise<void> {
-    // 요청에는 신고번호 말고 모든 칸이 있고 빈칸은 그 값으로 채웠으므로 여기서 비어 있는 칸은 없다
-    const businessRegistrationNumber = digitsOf(seller.businessRegNo ?? '');
-    await this.payout.register({
-      promoterId: q.tenantId,
-      businessType: businessTypeOf(businessRegistrationNumber),
-      company: { name: seller.legalName, representativeName: seller.representative ?? '', businessRegistrationNumber, email: seller.email ?? '', phone: digitsOf(seller.phone ?? '') },
-      account: { bankCode: q.body.payoutAccount.bankCode, accountNumber: digitsOf(q.body.payoutAccount.accountNumber), holderName: q.body.payoutAccount.holderName },
-    });
+    const { payoutAccount } = q.body;
+    if (!payoutAccount) {
+      if ((await this.payout.read(q.tenantId)).complete) return;
+      throw new SaleReviewProblem('payout-account-required', 422, '정산 계좌를 입력해 주세요');
+    }
+    const company = payoutSellerOf(seller);
+    // 요청에는 신고번호 말고 모든 칸이 있고 빈칸은 그 값으로 채웠다. 그래도 비었으면 저장된 옛 값이 잘못된 것이다
+    if (!company) throw new SaleReviewProblem('sale-review-request-invalid', 422, '판매자 정보의 사업자등록번호·이메일·전화번호를 확인해 주세요');
+    const { bankCode, accountNumber, holderName } = payoutAccount;
+    await this.payout.register({ promoterId: q.tenantId, ...company, account: { bankCode, accountNumber: accountNumber.replaceAll(/\D/g, ''), holderName } });
   }
 
   /** 요청(202). DRAFT·REJECTED·APPROVED에서 SUBMITTED로 간다. 같은 요청을 다시 받으면 같은 답이고, 심사 중에 온 다른 요청은 409다 */

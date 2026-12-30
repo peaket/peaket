@@ -4,8 +4,10 @@ import {
   type AwaitingProductOrder,
   awaitingSettlementAmount,
   dateOnly,
+  type DisputeRecord,
   type KycNotice,
   type OpsStatementView,
+  type PartnerStatementNotes,
   type PayoutBatchDetail,
   payoutBatchView,
   type Pg,
@@ -20,6 +22,7 @@ import {
   type StatementView,
   statementView,
 } from '../domain/settlement.js';
+import { offsetsByCause } from '../domain/statement-file.js';
 import type { SettlementDeps } from './settlement-deps.js';
 import { guard, notFound } from './settlement-problems.js';
 import { SETTLEMENT_ID } from './statement-transitions.js';
@@ -42,18 +45,34 @@ export class SettlementQueries {
    * 파트너 회차 정산서 목록. 다른 파트너의 회차면 없는 회차와 같은 빈 목록이고(존재를 알리지 않는다),
    * 인가 실패 보안 로그 settlement_authz_denied를 남긴다(J-T10, ASVS 8.2.2·16.3.2).
    */
-  async listEvent(promoterId: string, eventId: string, accountId?: string): Promise<StatementView[]> {
+  async listEvent(promoterId: string, eventId: string, accountId?: string): Promise<(StatementView & PartnerStatementNotes)[]> {
     const rows = await this.d.store.listEvent(promoterId, eventId);
     if (rows.length === 0 && accountId !== undefined && (await this.d.store.hasEventStatementOfOther(promoterId, eventId))) {
       this.d.log?.authzDenied?.({ partnerId: promoterId, accountId, statementId: null, eventId, action: 'list-event', at: this.#now() });
     }
-    // 파트너 응답만 KYC 예고를 싣는다(토스만 계산, 포트원 false, F-07-7 I-08 (a))
+    const receivables = rows.some((s) => s.offsetAmount > 0) ? await this.d.store.summarizeReceivables({ promoterId, statementIds: rows.map((s) => s.statementId), eventId: null }) : [];
+    // 파트너 응답만 KYC 예고와 설명을 싣는다(토스만 계산, 포트원 false, F-07-7 I-08 (a), ADR-0673)
     return Promise.all(
       rows.map(async (s) => ({
         ...statementView(s),
+        lastDispute: await this.#lastDispute(s.statementId),
+        offsets: offsetsByCause(receivables, s.statementId),
         kycNotice: s.pg === 'TOSS' && s.payoutDate !== null ? (await this.kycNotice(s.promoterId, s.payoutDate, s.pgStore)).notice : false,
       })),
     );
+  }
+
+  /** 마지막에 낸 이의. 기각한 까닭만 싣는다: 다른 결과의 메모는 안에서 쓰는 글이다 */
+  async #lastDispute(statementId: string): Promise<PartnerStatementNotes['lastDispute']> {
+    const last = (await this.d.store.listDisputes(statementId)).reduce<DisputeRecord | undefined>((a, b) => (a && a.submittedAt >= b.submittedAt ? a : b), undefined);
+    if (!last) return null;
+    return {
+      reasonCode: last.reasonCode,
+      submittedAt: last.submittedAt.toISOString(),
+      result: last.result,
+      resolutionNote: last.result === 'DISMISSED' ? (last.resolutionNote ?? null) : null,
+      resolvedAt: last.resolvedAt?.toISOString() ?? null,
+    };
   }
 
   /** 정산 대기 금액은 첫 쪽에만 싣는다. 커서로 이어 읽는 쪽은 세지 않고 null이다(MV-06) */

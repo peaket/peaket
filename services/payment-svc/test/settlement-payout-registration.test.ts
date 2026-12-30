@@ -344,6 +344,37 @@ describe('J-T39 지급대행 등록(payment 몫)', () => {
     expect(h.store.kycs.get(P)).toMatchObject({ status: 'VERIFIED', businessVerified: true, representativeVerified: true, verifiedAt: at });
   });
 
+  test('J-T39 ADR-0673 등록한 계좌와 다른 계좌로 다시 등록하면 409이고, 결제사도 부르지 않고 계좌·보류도 그대로다', async () => {
+    const h = on();
+    const P = randomUUID();
+    fake.holder(BANK_ENUM, ACCOUNT, '(주)피켓엔터');
+    await h.settlements.registerPayoutAgencies(input(P));
+    const holdUntil = new Date(NOW + 2 * 86_400_000);
+    h.store.accounts.set(P, { ...h.store.accounts.get(P)!, version: 4, holdUntil });
+    const before = { ...h.store.accounts.get(P)! };
+    fake.holder(BANK_ENUM, '99988877766', '(주)피켓엔터');
+    const calls = h.toss!.callsOf('registerSeller').length;
+    const err = await h.settlements.registerPayoutAgencies({ ...input(P), account: { bankCode: BANK, accountNumber: '99988877766', holderName: '(주)피켓엔터' } }).catch((e: unknown) => e);
+    expect(problemOf(err)).toMatchObject({ status: 409, type: expect.stringContaining('payout-account-already-registered') });
+    expect(h.store.accounts.get(P)).toEqual(before);
+    // 같은 계좌를 다시 적어도 걸려 있던 보류를 지우지 않는다
+    await h.settlements.registerPayoutAgencies(input(P));
+    expect(h.store.accounts.get(P)).toEqual(before);
+    expect(h.toss!.callsOf('registerSeller')).toHaveLength(calls);
+  });
+
+  test('J-T39 ADR-0673 한 상점의 등록이 실패하면 끝나지 않은 것으로 읽히고, 같은 계좌로 다시 보내면 그 상점만 이어 등록한다', async () => {
+    const h = on();
+    const P = randomUUID();
+    fake.holder(BANK_ENUM, ACCOUNT, '(주)피켓엔터');
+    h.toss!.fail('registerSeller', 'ESCROW', 1);
+    await h.settlements.registerPayoutAgencies(input(P)).catch(() => undefined);
+    expect((await h.settlements.getPayoutRegistration(P)).complete).toBe(false);
+    await h.settlements.registerPayoutAgencies(input(P));
+    expect((await h.settlements.getPayoutRegistration(P)).complete).toBe(true);
+    expect(h.toss!.callsOf('registerSeller').map((c) => c.pgStore)).toEqual(['STANDARD', 'ESCROW', 'ESCROW']);
+  });
+
   test('J-T39 ⑧ 등록 읽기 내부 경로는 은행·끝 4자리·예금주 확인·켜짐·상점별 셀러 상태·포트원 등록 여부만 주고 셀러 ID·파트너 ID 원문이 없다 [ASVS v5.0.0-14.2.6]', async () => {
     const h = on();
     const P = randomUUID();
@@ -366,6 +397,7 @@ describe('J-T39 지급대행 등록(payment 몫)', () => {
           { pgStore: 'ESCROW', status: 'APPROVAL_REQUIRED' },
         ]),
         portonePartnerRegistered: true,
+        complete: true,
       });
       expect((view.tossSellers as unknown[]).length).toBe(2);
       for (const s of h.store.tossSellers.values()) expect(res.payload).not.toContain(s.tossSellerId);
@@ -373,7 +405,7 @@ describe('J-T39 지급대행 등록(payment 몫)', () => {
       await expect(h.settlements.getPayoutRegistration(P)).resolves.toEqual(view);
       // 등록이 없는 파트너는 계좌 null·셀러 빈 목록·포트원 미등록
       const none = await svc.http.inject({ method: 'GET', url: `/internal/v1/settlements/promoters/${randomUUID()}/payout-registration` });
-      expect(JSON.parse(none.payload)).toEqual({ payoutAccount: null, agencySyncPending: false, tossEnabled: true, portoneEnabled: true, tossSellers: [], portonePartnerRegistered: false });
+      expect(JSON.parse(none.payload)).toEqual({ payoutAccount: null, agencySyncPending: false, tossEnabled: true, portoneEnabled: true, tossSellers: [], portonePartnerRegistered: false, complete: false });
     } finally {
       await svc.close();
     }

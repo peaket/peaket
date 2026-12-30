@@ -6,6 +6,7 @@ import { fakeClock, MemoryReauthJtiStore } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { JwksReauthVerifier, SettlementDueWorker } from '../src/modules/settlement/index.js';
+import type { SellerCompanySource } from '../src/modules/settlement/domain/ports.js';
 import { adminKey, ISS, JWKS_URL, jwksFetch, reauthClaims, signReauth } from './support/admin-reauth.js';
 import { OpsIntakeFake } from './support/ops-intake-fake.js';
 import { PortonePlatformFake } from './support/portone-platform-fake.js';
@@ -45,7 +46,7 @@ interface Ctx {
 }
 let ctx: Ctx;
 
-async function setup(o: { portone?: boolean; legalName?: string | null; now?: number } = {}): Promise<Ctx> {
+async function setup(o: { portone?: boolean; legalName?: string | null; now?: number; sellerCompanies?: SellerCompanySource } = {}): Promise<Ctx> {
   fake.reset();
   ops.reset();
   const now = o.now ?? FRIDAY_10_KST;
@@ -53,7 +54,7 @@ async function setup(o: { portone?: boolean; legalName?: string | null; now?: nu
   const P = randomUUID();
   const clock = fakeClock({ now });
   const reauth = new JwksReauthVerifier({ jwksUrl: JWKS_URL, issuer: ISS, clock, fetch: jwksFetch([key]), jti: new MemoryReauthJtiStore() });
-  const h = harness({ now, ...(o.portone === false ? {} : { portone: fake }), toss: true, ops, clock, reauth });
+  const h = harness({ now, ...(o.portone === false ? {} : { portone: fake }), toss: true, ops, clock, reauth, ...(o.sellerCompanies ? { sellerCompanies: o.sellerCompanies } : {}) });
   const at = new Date(now - 30 * 86_400_000);
   h.store.kycs.set(P, { ...kyc(P, at, { legalName: LEGAL, representative: '김대표' }), ...(o.legalName === null ? { legalName: null, representative: null } : {}) });
   h.store.accounts.set(P, { promoterId: P, bankCode: OLD.bankCode, accountLast4: OLD.accountLast4, version: OLD.version, changedAt: at, holdUntil: at, holderVerified: true, agencySyncPending: false });
@@ -414,5 +415,39 @@ describe('J-T14 정산 계좌 변경 로그 표본', () => {
     expect(logs).not.toMatch(/[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/);
     expect(logs).not.toMatch(/eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
     for (const r of responses) expect(Object.keys(JSON.parse(r) as object)).not.toContain('accountNumber');
+  });
+});
+
+describe('J-T40 ADR-0673 계좌를 바꿀 때 쓰는 판매자 정보', () => {
+  test('J-T40 ADR-0673 결제사에 보내는 판매자 정보는 core의 지금 값이다(빈 사업자번호·이메일·전화를 보내지 않는다)', async () => {
+    ctx = await setup();
+    expect((await put(ctx)).statusCode).toBe(200);
+    const company = { name: LEGAL, representativeName: '김대표', businessRegistrationNumber: '1208112345', email: 'seller@example.test', phone: '0212345678' };
+    expect(ctx.h.toss!.callsOf('updateSeller').map((c) => (c as { body: { company: unknown } }).body.company)).toEqual([company, company]);
+  });
+
+  test('J-T40 ADR-0673 관제가 상호 변경을 승인한 뒤에는 새 상호의 계좌만 받고, 판매자 확인의 이름도 새 상호가 된다', async () => {
+    const renamed = { businessType: 'CORPORATE' as const, company: { name: '(주)새이름', representativeName: '박새로', businessRegistrationNumber: '1208112345', email: 'new@example.test', phone: '0212345678' } };
+    ctx = await setup({ sellerCompanies: { current: async () => renamed } });
+    // 계좌 예금주는 아직 옛 상호다
+    const old = await put(ctx);
+    expect(old.statusCode).toBe(422);
+    unchanged(ctx);
+    expect(ctx.h.store.kycs.get(ctx.P)).toMatchObject({ legalName: LEGAL, representative: '김대표' });
+
+    fake.holder(BANK_ENUM, NEW_ACCOUNT, '(주)새이름');
+    expect((await put(ctx, { payload: body({ holderName: '(주)새이름' }) })).statusCode).toBe(200);
+    expect(ctx.h.store.kycs.get(ctx.P)).toMatchObject({ legalName: '(주)새이름', representative: '박새로' });
+  });
+
+  test.each([
+    ['core가 답하지 않으면 503', () => Promise.reject(new Error('core down')), 5],
+    ['core의 판매자 정보가 덜 찼으면 409 payout-seller-unverified', () => Promise.resolve(undefined), 4],
+  ])('J-T40 ADR-0673 %s이고 결제사를 부르지 않는다', async (_name, current, family) => {
+    ctx = await setup({ sellerCompanies: { current } });
+    const res = await put(ctx);
+    expect(Math.floor(res.statusCode / 100)).toBe(family);
+    expect(providerWrites()).toEqual({ lookups: 0, partnerPatches: 0, partnerPosts: 0, tossUpdates: 0, tossRegisters: 0 });
+    unchanged(ctx);
   });
 });

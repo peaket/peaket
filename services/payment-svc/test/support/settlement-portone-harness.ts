@@ -8,7 +8,7 @@ import { type AdminAuthz, type AdminAuthzPort, createPlatformLogger, createServi
 import type { Writable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { HttpSettlementCaseNotice, ManualPortonePayoutGateway, MemoryReauthVerifier, MemorySettlementPaymentSource, MemorySettlementStore, settlementApprovalLog, SettlementModule, Settlements, UnavailableTossPayoutGateway } from '../../src/modules/settlement/index.js';
-import type { PayoutApprovalVerifier, PayoutGateway, PgLedgerSource, ReauthVerifier, TossPayoutTransport, SaleSuspensionSource, SettlementPaymentSource, SettlementStore, VerifiedPayoutApproval } from '../../src/modules/settlement/domain/ports.js';
+import type { PayoutApprovalVerifier, PayoutGateway, PgLedgerSource, PayoutOnsaleWindow, ReauthVerifier, SellerCompanySource, TossPayoutTransport, SaleSuspensionSource, SettlementPaymentSource, SettlementStore, VerifiedPayoutApproval } from '../../src/modules/settlement/domain/ports.js';
 import { portonePayoutConfigured, type PortonePayoutConfig } from '../../src/modules/settlement/domain/payout-adapters.js';
 import { PromSettlementSignals } from '../../src/modules/settlement/adapters/prom-settlement-signals.js';
 import { assembleOpsSettlementSinks, assemblePortonePlatform } from '../../src/start.js';
@@ -60,7 +60,20 @@ export class SuspendedEvents implements SaleSuspensionSource {
   }
 }
 
+/** core-svc 판매자 정보의 대역. 시험이 따로 정하지 않은 파트너는 판매자 확인과 같은 이름이다(관제가 이름을 바꾸지 않은 보통의 경우) */
+export class SellerCompaniesOf implements SellerCompanySource {
+  readonly renamed = new Map<string, { name: string; representativeName: string }>();
+  constructor(private readonly store: Pick<SettlementStore, 'findKyc'>) {}
+  async current(promoterId: string): ReturnType<SellerCompanySource['current']> {
+    const kyc = await this.store.findKyc(promoterId);
+    const names = this.renamed.get(promoterId) ?? (kyc?.legalName ? { name: kyc.legalName, representativeName: kyc.representative ?? kyc.legalName } : undefined);
+    return names && { businessType: 'CORPORATE', company: { ...names, businessRegistrationNumber: '1208112345', email: 'seller@example.test', phone: '0212345678' } };
+  }
+}
+
 export interface HarnessOptions {
+  payoutOnsale?: PayoutOnsaleWindow;
+  sellerCompanies?: SellerCompanySource;
   now: number;
   /** 포트원 플랫폼 대역. 없으면 포트원 지급대행 꺼짐 */
   portone?: PortonePlatformFake;
@@ -115,6 +128,7 @@ export function buildSettlements<S extends SettlementStore>(store: S, payments: 
     eventCommission: { rateBp: async () => 1000 },
     approvals: o.approvals ?? noApprovals,
     saleSuspensions: o.saleSuspensions ?? noSaleSuspensions,
+    sellerCompanies: o.sellerCompanies ?? new SellerCompaniesOf(store),
     gateways: o.gateways ?? [platform.gateway, new UnavailableTossPayoutGateway()],
     reauth: o.reauth ?? new MemoryReauthVerifier(),
     clock,
@@ -128,6 +142,7 @@ export function buildSettlements<S extends SettlementStore>(store: S, payments: 
     ...(portoneConfig ? { portoneConfig } : {}),
     payoutAccountAudit: sinks.audit,
     alerts: sinks.alerts,
+    ...(o.payoutOnsale ? { payoutOnsale: o.payoutOnsale } : {}),
     signals,
   };
   return { store, clock, settlements: new Settlements(deps), toss, portoneConfig, registry, log, deps };

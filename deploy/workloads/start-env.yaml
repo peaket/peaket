@@ -104,6 +104,7 @@ services:
     environment:
       PEAKET_PAYMENT_POD_COUNT: 최대 복제 수(없으면 시작하지 않는다)
       PEAKET_WEB_ORIGIN: 결제창 복귀 주소의 출처(없으면 시작하지 않는다)
+      PEAKET_HOLIDAY_CALENDAR_FILE: 공휴일 달력 파일 자리(ConfigMap 마운트와 함께 넣는다). 없으면 지급일과 이의 기한이 설·추석을 영업일로 센다(ADR-0673)
       PEAKET_PG_TOSS_CLIENT_KEY: 토스 클라이언트 키(없으면 시작하지 않는다)
     gap:
       PEAKET_SCHEMA_REGISTRY_URL: 스키마 등록소의 https 주소. 시작할 때 결제 사건의 스키마가 계약과 같은지 견준다. 없으면 시작하지 않는다(ADR-0645)
