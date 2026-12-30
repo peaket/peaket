@@ -8003,11 +8003,87 @@ export const ListOpsDownloadRecordsResponse = zod.object({
   "targetKind": zod.string().describe('무엇을 내려받았는지(admin_data_access.target_kind)'),
   "eventId": zod.uuid().nullable(),
   "reason": zod.string().nullable(),
-  "targetCount": zod.int().nullable().describe('파일에 든 사람 수'),
+  "targetCount": zod.int().nullable().describe('파일에 든 사람 수(배송 명단은 주문 항목 수, 감사 원장은 기록 수)'),
   "format": zod.string().nullable()
 })).max(listOpsDownloadRecordsResponseItemsMax),
   "nextCursor": zod.string().nullable()
 }).describe('개인정보가 든 자료를 내려받은 기록 한 쪽(관리 계정 접속기록 admin_data_access의 DOWNLOAD). 접속지 IP는 싣지 않는다')
+
+/**
+ * SCR-031 ①⑤, FR-031, control-tower §7, ADR-0679. 운영 명령뿐 아니라 승인·계정·접속·법정 조치·조사·콘텐츠 기록까지 원장의 모든 줄을 본다. 원문은 싣지 않는다. 조사·법정 조치·접속 기록은 사유도 빼고 null로 준다. Cache-Control: no-store
+ * @summary 감사 원장 목록(기간·종류·행위자로 거르고 최신순)
+ */
+export const listOpsAuditRecordsQueryLimitMax = 100;
+
+
+
+export const ListOpsAuditRecordsQueryParams = zod.object({
+  "from": zod.iso.datetime({"offset":true}).describe('기간의 시작(포함)'),
+  "to": zod.iso.datetime({"offset":true}).describe('기간의 끝(제외). 한 번에 31일까지'),
+  "category": zod.string().optional(),
+  "actorKind": zod.enum(['PERSON', 'SYSTEM']).optional(),
+  "actorId": zod.uuid().optional().describe('이 관리 계정이 한 일만'),
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsAuditRecordsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+
+export const listOpsAuditRecordsResponseItemsMax = 100;
+
+
+
+export const ListOpsAuditRecordsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "seq": zod.int().min(1).describe('원장 번호'),
+  "recordedAt": zod.iso.datetime({"offset":true}),
+  "recordType": zod.string().describe('기록의 이름(예 COMMAND_APPROVED)'),
+  "category": zod.string().describe('감사 기록의 종류. COMMAND 운영 명령·사후 검토·개시 판정, APPROVAL 승인·취소·지급, ACCOUNT 관리 계정, ACCESS 열람·내려받기, LEGAL 법정 조치·보존, INVESTIGATION 부정 거래 조사, CONTENT 공지·알림·상담, INTEGRITY 체크포인트·추첨 공개, OTHER 그 밖'),
+  "recordId": zod.uuid().describe('기록이 가리키는 것(명령·승인·계정 등)의 ID'),
+  "actorKind": zod.enum(['PERSON', 'SYSTEM']).describe('PERSON 관리 계정, SYSTEM 자동으로 남은 기록'),
+  "actorId": zod.uuid().nullable().describe('한 사람. 시스템이 남긴 기록이면 null'),
+  "actorRole": zod.string().nullable(),
+  "reason": zod.string().nullable().describe('사유. 조사·법정 조치·접속 기록은 늘 null이다')
+})).max(listOpsAuditRecordsResponseItemsMax),
+  "nextCursor": zod.string().nullable()
+}).describe('감사 원장 한 쪽. 원문(payload)은 싣지 않는다')
+
+/**
+ * SCR-031 ④, FR-031, ADR-0679. 규제 기관에 낼 원본이다. 사유가 있어야 하고, 접속기록(admin_data_access DOWNLOAD·AUDIT_RECORDS)을 남기지 못하면 자료를 주지 않는다. 한 번에 31일·10,000건 [가정]까지다. 받은 쪽은 record_sha256 = SHA-256(prevHash 글자 || recordJson)을 다시 계산해 원문이 그대로인지 본다. Cache-Control: no-store
+ * @summary 감사 원장의 기간 내보내기(원문과 해시)
+ */
+export const createOpsAuditRecordExportBodyReasonMax = 2000;
+
+
+export const createOpsAuditRecordExportBodyReasonRegExp = new RegExp('\\S');
+
+
+export const CreateOpsAuditRecordExportBody = zod.object({
+  "from": zod.iso.datetime({"offset":true}),
+  "to": zod.iso.datetime({"offset":true}).describe('이 시각은 넣지 않는다. 한 번에 31일까지'),
+  "category": zod.string().optional().describe('감사 기록의 종류. COMMAND 운영 명령·사후 검토·개시 판정, APPROVAL 승인·취소·지급, ACCOUNT 관리 계정, ACCESS 열람·내려받기, LEGAL 법정 조치·보존, INVESTIGATION 부정 거래 조사, CONTENT 공지·알림·상담, INTEGRITY 체크포인트·추첨 공개, OTHER 그 밖'),
+  "actorKind": zod.enum(['PERSON', 'SYSTEM']).optional().describe('PERSON 관리 계정, SYSTEM 자동으로 남은 기록'),
+  "actorId": zod.uuid().optional(),
+  "reason": zod.string().min(1).max(createOpsAuditRecordExportBodyReasonMax).regex(createOpsAuditRecordExportBodyReasonRegExp).describe('내보내는 까닭과 받는 곳')
+}).strict()
+
+
+export const createOpsAuditRecordExportResponseRecordsMax = 10000;
+
+
+
+export const CreateOpsAuditRecordExportResponse = zod.object({
+  "version": zod.literal(1),
+  "exportId": zod.uuid().describe('이 내보내기의 접속기록 ID'),
+  "exportedAt": zod.iso.datetime({"offset":true}),
+  "from": zod.iso.datetime({"offset":true}),
+  "to": zod.iso.datetime({"offset":true}),
+  "records": zod.array(zod.object({
+  "seq": zod.int().min(1),
+  "recordJson": zod.string().nullable().describe('해시를 계산한 정규화 원문. 원문을 함께 적기 전의 옛 기록이면 null'),
+  "prevHash": zod.string(),
+  "recordSha256": zod.string()
+})).max(createOpsAuditRecordExportResponseRecordsMax)
+})
 
 /**
  * FR-029, NFR-008, ADR-0371(F-03-3 OPS-380). 단계는 core-svc 판매 설정(판매 시작·끝·입장 창)으로 서버가 정한다. 항목은 서버 고정 쿼리로 지표 창고(Prometheus)에서 읽고 화면이 쿼리를 보내지 못한다. 판매 설정이 없으면 stage none(200). core-svc를 읽지 못하면 503 readiness-source-unavailable. Cache-Control: no-store

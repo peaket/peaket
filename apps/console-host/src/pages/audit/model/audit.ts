@@ -175,7 +175,7 @@ export function chainViewOf(checkpoints: readonly RawCheckpoint[], checks: reado
 }
 
 /** 기록 종류의 이름(ops-svc가 명령마다 남기는 감사 기록) */
-const RECORD_LABELS: Record<string, string> = {
+export const RECORD_LABELS: Record<string, string> = {
   COMMAND_CREATED: '접수',
   COMMAND_AUTO_ACTION: '시스템 자동 조치',
   COMMAND_APPROVED: '승인',
@@ -292,8 +292,8 @@ export function bundleChoiceOf(detail: AuditDetail | null, pickedSeq: number | n
   return { ok: true, target: { record, checkpoint } };
 }
 
-/** 검증 묶음을 낼 수 없는 까닭. 낼 수 있으면 null */
-export function exportBlockOf({ role, layout }: { role: AuditRole; layout: AuditLayout }): string | null {
-  if (role !== 'commander') return '검증 묶음은 총괄 책임자만 내보낼 수 있습니다';
-  return layout === 'phone' ? '검증 묶음 내보내기는 태블릿이나 데스크톱에서 합니다' : null;
+/** 검증 묶음이나 감사 원장을 낼 수 없는 까닭. 낼 수 있으면 null */
+export function exportBlockOf({ role, layout }: { role: AuditRole; layout: AuditLayout }, what: '검증 묶음' | '감사 원장' = '검증 묶음'): string | null {
+  if (role !== 'commander') return `${what}은 총괄 책임자만 내보낼 수 있습니다`;
+  return layout === 'phone' ? `${what} 내보내기는 태블릿이나 데스크톱에서 합니다` : null;
 }

@@ -25,7 +25,7 @@ export type OpsDownloadRecordPageItemsItem = {
   /** @nullable */
   reason: string | null;
   /**
-     * 파일에 든 사람 수
+     * 파일에 든 사람 수(배송 명단은 주문 항목 수, 감사 원장은 기록 수)
      * @nullable
      */
   targetCount: number | null;

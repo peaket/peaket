@@ -41,6 +41,7 @@ export type OperationId =
   | 'createOpsApprovalRequestWithdrawal'
   | 'createOpsArtist'
   | 'createOpsAuditCheckpoint'
+  | 'createOpsAuditRecordExport'
   | 'createOpsAuditVerificationBundle'
   | 'createOpsAuthAccessToken'
   | 'createOpsAuthInvitationAcceptance'
@@ -415,6 +416,7 @@ export type OperationId =
   | 'listOpsApprovalRequests'
   | 'listOpsArtists'
   | 'listOpsAuditCheckpoints'
+  | 'listOpsAuditRecords'
   | 'listOpsCases'
   | 'listOpsCommands'
   | 'listOpsComplianceAccessReviews'
@@ -572,6 +574,7 @@ export const OPERATIONS = {
   createOpsApprovalRequestWithdrawal: {operationId: "createOpsApprovalRequestWithdrawal",method: "POST",path: "/v1/ops/approval-requests/{approvalId}/withdrawals",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   createOpsArtist: {operationId: "createOpsArtist",method: "POST",path: "/v1/ops/artists",host: "ops-api",kind: "write",cookie: true},
   createOpsAuditCheckpoint: {operationId: "createOpsAuditCheckpoint",method: "POST",path: "/v1/ops/audit-checkpoints",host: "ops-api",kind: "write",cookie: true},
+  createOpsAuditRecordExport: {operationId: "createOpsAuditRecordExport",method: "POST",path: "/v1/ops/audit-records/exports",host: "ops-api",kind: "write",cookie: true},
   createOpsAuditVerificationBundle: {operationId: "createOpsAuditVerificationBundle",method: "POST",path: "/v1/ops/audit-checkpoints/{checkpointId}/verification-bundles",host: "ops-api",kind: "write",cookie: true},
   createOpsAuthAccessToken: {operationId: "createOpsAuthAccessToken",method: "POST",path: "/v1/ops/auth/access-tokens",host: "ops-api",kind: "write",cookie: true},
   createOpsAuthInvitationAcceptance: {operationId: "createOpsAuthInvitationAcceptance",method: "POST",path: "/v1/ops/auth/invitation-acceptances",host: "ops-api",kind: "write",cookie: false},
@@ -946,6 +949,7 @@ export const OPERATIONS = {
   listOpsApprovalRequests: {operationId: "listOpsApprovalRequests",method: "GET",path: "/v1/ops/approval-requests",host: "ops-api",kind: "read",cookie: true,query: ["awaitingMyApproval","cursor","kind","limit","requestedByMe","status"]},
   listOpsArtists: {operationId: "listOpsArtists",method: "GET",path: "/v1/ops/artists",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","q"]},
   listOpsAuditCheckpoints: {operationId: "listOpsAuditCheckpoints",method: "GET",path: "/v1/ops/audit-checkpoints",host: "ops-api",kind: "read",cookie: true,query: ["limit","publicOnly"]},
+  listOpsAuditRecords: {operationId: "listOpsAuditRecords",method: "GET",path: "/v1/ops/audit-records",host: "ops-api",kind: "read",cookie: true,query: ["actorId","actorKind","category","cursor","from","limit","to"]},
   listOpsCases: {operationId: "listOpsCases",method: "GET",path: "/v1/ops/cases",host: "ops-api",kind: "read",cookie: true,query: ["cursor","dueWithinDays","kind","limit","status"]},
   listOpsCommands: {operationId: "listOpsCommands",method: "GET",path: "/v1/ops/commands",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit","state","type","updatedAfter"]},
   listOpsComplianceAccessReviews: {operationId: "listOpsComplianceAccessReviews",method: "GET",path: "/v1/ops/compliance/access-reviews",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","period"]},

@@ -6,6 +6,7 @@ import { cursorParam, nextCursorOf, readOps } from '@/shared/api/ops-read';
 import { auditRowsOf, type AuditRow, type RawAuditCommand } from './audit';
 import { periodSpanOf, type AuditFilterValue } from './audit-filter';
 import { downloadRowsOf } from './download-records';
+import { ledgerConditionsOf, ledgerRowsOf, type LedgerFilter } from './ledger';
 
 /** 이어 받은 쪽들을 한 목록으로. 쪽 사이에 새 명령이 끼어 같은 줄이 두 번 와도 한 번만 보인다 */
 function rowsOf(pages: readonly { items?: readonly unknown[] }[]): AuditRow[] {
@@ -58,6 +59,19 @@ export function downloadRecordsQuery(eventId: string | null) {
     initialPageParam: null as string | null,
     getNextPageParam: nextCursorOf,
     select: ({ pages }) => downloadRowsOf(pages.flatMap((p) => p.items)),
+    ...FRESHNESS.decision,
+  });
+}
+
+/** 감사 원장의 모든 기록. 한 번에 볼 수 있는 기간을 넘으면 묻지 않는다(부르는 쪽이 enabled로 막는다) */
+export function auditLedgerQuery(filter: LedgerFilter) {
+  const query = { limit: 50, ...ledgerConditionsOf(filter) };
+  return infiniteQueryOptions({
+    queryKey: [...apiKey('/v1/ops/audit-records', { query }), 'pages'],
+    queryFn: ({ pageParam, signal }) => readOps((ops) => ops.listOpsAuditRecords({ ...query, ...cursorParam(pageParam) }, { signal })),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextCursorOf,
+    select: ({ pages }) => ledgerRowsOf(pages.flatMap((p) => p.items)),
     ...FRESHNESS.decision,
   });
 }

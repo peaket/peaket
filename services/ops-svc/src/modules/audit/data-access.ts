@@ -15,7 +15,7 @@ import { appendAuditIn, type AuditChain, type AuditRecord } from './audit.js';
 export const ADMIN_DATA_ACCESS_RECORD_TYPE = 'ADMIN_DATA_ACCESS_RECORDED';
 
 export type AdminDataAccessAction = 'LIST' | 'DOWNLOAD' | 'VIEW_UNMASKED' | 'DATA_EXPORT';
-export type AdminDataAccessTargetKind = 'ATTENDEE_LIST' | 'SHIPPING_LIST' | 'FAN_PROFILE' | 'DATA_REQUEST' | 'FRAUD_CASE' | 'RETENTION_HOLD';
+export type AdminDataAccessTargetKind = 'ATTENDEE_LIST' | 'SHIPPING_LIST' | 'FAN_PROFILE' | 'DATA_REQUEST' | 'FRAUD_CASE' | 'RETENTION_HOLD' | 'AUDIT_RECORDS';
 
 export interface AdminDataAccessRow {
   readonly id: string;
@@ -34,7 +34,7 @@ export interface AdminDataAccessRow {
   readonly occurredAtMs: number;
   readonly reason: string | null;
   readonly targetCount: number;
-  readonly format: 'CSV' | 'XLSX' | 'PDF' | null;
+  readonly format: 'CSV' | 'XLSX' | 'PDF' | 'JSON' | null;
   /** 접속지 정보(요청의 클라이언트 IP 원문). 이 값은 행에만 있고 체인에는 해시로만 들어간다 */
   readonly sourceIp: string;
   readonly sourceService: string;
@@ -202,7 +202,7 @@ export interface AdminDataAccessRawRow {
   occurred_at: Date | string;
   reason: string | null;
   target_count: number | string;
-  format: 'CSV' | 'XLSX' | 'PDF' | null;
+  format: 'CSV' | 'XLSX' | 'PDF' | 'JSON' | null;
   source_ip: string;
   source_service: string;
   recorded_at: Date | string;

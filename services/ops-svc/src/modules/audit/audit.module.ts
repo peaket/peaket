@@ -8,18 +8,21 @@ import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { CLOCK, type Clock, type Database, INTERNAL_TOKEN, INTERNAL_TOKEN_REQUIRED, InternalTokenGuard, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
 import type { OpsAlertStore } from '../alerts/index.js';
 import type { AuditIntakeStore } from './audit-intake.js';
-import type { DownloadRecordReader } from './data-access.js';
+import { AuditLedgerExports } from './audit-ledger-export.js';
+import type { AuditLedgerReader } from './audit-ledger.js';
+import type { AdminDataAccessStore, DownloadRecordReader } from './data-access.js';
 import { AuditBackground, type AuditBackgroundOptions } from './background.js';
 import { AuditChainWorker, AuditMacLagMonitor, AuditSignals, DrizzleAuditMacStore } from './chain-worker.js';
 import { AuditCheckpointService, DrizzleAuditChain, DrizzleAuditCheckpointStore } from './checkpoint.js';
 import { CheckpointSignalMonitor } from './checkpoint-signals.js';
 import { auditEnvName, auditMacKeyFromEnv, macAnchorStoreFromEnv } from './config.js';
 import { AuditAnchorsController, AuditCheckpointsController } from './inbound/checkpoints.controller.js';
+import { AuditRecordsController } from './inbound/audit-records.controller.js';
 import { DownloadRecordsController } from './inbound/download-records.controller.js';
 import { InternalAuditRecordsController } from './inbound/internal-audit-records.controller.js';
 import type { AuditMacKey } from './mac.js';
 import { AuditMacAnchorer, type MacAnchorStore } from './mac-anchor.js';
-import { AUDIT_BACKGROUND, AUDIT_CHECKPOINTS, AUDIT_INTAKE, AUDIT_SIGNALS, DOWNLOAD_RECORDS } from './tokens.js';
+import { AUDIT_BACKGROUND, AUDIT_CHECKPOINTS, AUDIT_INTAKE, AUDIT_LEDGER, AUDIT_SIGNALS, DOWNLOAD_RECORDS } from './tokens.js';
 
 export { AUDIT_BACKGROUND, AUDIT_CHECKPOINTS, AUDIT_INTAKE, AUDIT_SIGNALS } from './tokens.js';
 
@@ -42,6 +45,8 @@ export interface AuditModuleExtras {
   readonly intake?: AuditIntakeStore;
   /** 있으면 내려받기 기록 경로(GET /v1/ops/download-records)를 연다 */
   readonly downloads?: DownloadRecordReader;
+  /** 있으면 감사 원장 목록과 기간 내보내기(/v1/ops/audit-records*)를 연다 */
+  readonly ledger?: { readonly reader: AuditLedgerReader; readonly access: Pick<AdminDataAccessStore, 'record'> };
   readonly background?: AuditBackgroundWiring;
   /** 지표 묶음(없으면 만든다) */
   readonly signals?: AuditSignals;
@@ -90,6 +95,8 @@ export class AuditModule {
     ];
     if (extras.intake) providers.push({ provide: AUDIT_INTAKE, useValue: extras.intake });
     if (extras.downloads) providers.push({ provide: DOWNLOAD_RECORDS, useValue: extras.downloads });
+    const ledger = extras.ledger;
+    if (ledger) providers.push({ provide: AUDIT_LEDGER, useFactory: (clock: Clock) => new AuditLedgerExports({ ledger: ledger.reader, access: ledger.access, clock }), inject: [CLOCK] });
     if (background) {
       providers.push({
         provide: AUDIT_BACKGROUND,
@@ -100,7 +107,7 @@ export class AuditModule {
     }
     return {
       module: AuditModule,
-      controllers: [AuditCheckpointsController, AuditAnchorsController, ...(extras.downloads ? [DownloadRecordsController] : []), ...(extras.intake ? [InternalAuditRecordsController] : [])],
+      controllers: [AuditCheckpointsController, AuditAnchorsController, ...(extras.downloads ? [DownloadRecordsController] : []), ...(ledger ? [AuditRecordsController] : []), ...(extras.intake ? [InternalAuditRecordsController] : [])],
       providers,
       exports: [AUDIT_SIGNALS],
     };

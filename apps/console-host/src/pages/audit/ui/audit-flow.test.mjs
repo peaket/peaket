@@ -8,6 +8,7 @@ const CHECKPOINTS = '/v1/ops/audit-checkpoints';
 const CP = '8d1b2c3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e';
 const ALERTS = '/v1/ops/alert-records';
 const DOWNLOADS = '/v1/ops/download-records';
+const LEDGER = '/v1/ops/audit-records';
 const BUNDLE = `${CHECKPOINTS}/${CP}/verification-bundles`;
 const NOW = Date.parse('2026-12-27T03:00:00.000Z');
 const HOUR = 3_600_000;
@@ -418,4 +419,61 @@ test('SCR-031 ⑫ 회차를 고르지 않았으면 모든 회차를 보고 있�
     assert.deepEqual(asked, [null, EVENT], path);
   }
   assert.ok(!s.text().includes('모든 회차의 경보와 명령이 함께 보입니다'));
+});
+
+const ledgerRow = (seq, over = {}) => ({ seq, recordedAt: ago(seq * SECOND), recordType: 'APPROVAL_APPROVED', category: 'APPROVAL', recordId: `00000000-0000-4000-8000-0000000000${seq}`, actorKind: 'PERSON', actorId: 'acc-7777777', actorRole: 'commander', reason: null, ...over });
+const LEDGER_ROWS = [ledgerRow(41, { reason: '영수증 확인함' }), ledgerRow(40, { recordType: 'BRAND_NEW_RECORD', category: 'ACCOUNT', actorKind: 'SYSTEM', actorId: null, actorRole: null })];
+
+async function openLedger(t, role = 'commander', routes = {}) {
+  const s = await openAudit(t, auditServer(role, { [`GET ${LEDGER}`]: ok({ items: LEDGER_ROWS, nextCursor: null }), ...routes }));
+  await s.click(s.button('모든 기록'));
+  await s.until(() => !s.text().includes('감사 원장을 불러오는 중'), '감사 원장');
+  return s;
+}
+const lastCall = (s, method, path) => s.server.calls.filter((c) => c.method === method && c.path === path).at(-1);
+const lastQuery = (s) => Object.fromEntries(new URLSearchParams(lastCall(s, 'GET', LEDGER).query));
+
+test('SCR-031 ⑤-3 모든 기록은 최근 이레를 묻고, 명령이 아닌 기록의 이름과 한 사람을 보이며, 모르는 기록은 안쪽 이름 대신 종류로 적는다', async (t) => {
+  const s = await openLedger(t);
+  assert.deepEqual([lastQuery(s).from, lastQuery(s).to], ['2026-12-20T15:00:00.000Z', '2026-12-27T15:00:00.000Z']);
+  assert.equal(rows(s).length, 2);
+  assert.ok(textOf(rows(s)[0]).includes('승인') && textOf(rows(s)[0]).includes('영수증 확인함'));
+  assert.ok(textOf(rows(s)[1]).includes('관리 계정 기록') && textOf(rows(s)[1]).includes('시스템'));
+  assert.ok(!s.text().includes('BRAND_NEW_RECORD'));
+});
+
+test('SCR-031 ⑤-4 한 사람을 누르면 그 사람의 기록만 다시 묻고, 31일을 넘는 기간은 묻지 않고 까닭을 보인다', async (t) => {
+  const s = await openLedger(t);
+  await s.click(rows(s)[0].querySelector('button'));
+  assert.equal(lastQuery(s).actorId, 'acc-7777777');
+  const asked = s.server.count('GET', LEDGER);
+  await s.change(field(s, '시작 날짜'), '2026-11-01');
+  assert.ok(s.alerts().includes('한 번에 31일까지'));
+  assert.equal(s.server.count('GET', LEDGER), asked);
+  assert.ok(isOff(s.button('이 조건으로 내보내기')));
+});
+
+test('SCR-031 ④-4 총괄 책임자는 사유를 적어 고른 조건으로 내보내고 파일을 받는다', async (t) => {
+  const s = await openLedger(t, 'commander', { [`POST ${LEDGER}/exports`]: done(201, { version: 1, exportId: CP, exportedAt: ago(0), from: ago(HOUR), to: ago(0), records: [{ seq: 41, recordJson: '{}', prevHash: '', recordSha256: 'ab' }] }) });
+  await s.change(field(s, '종류'), 'APPROVAL');
+  await s.click(s.button('이 조건으로 내보내기'));
+  assert.ok(isOff(inDialog(s, '원장 내보내기')), '사유가 비면 낼 수 없다');
+  await s.change(s.all((n) => n.id === 'ledger-export-reason')[0], ' 감독기관 제출 ');
+  await s.click(inDialog(s, '원장 내보내기'));
+  await s.until(() => s.text().includes('감사 기록 1건을 내보냈습니다'), '내보내기');
+  assert.deepEqual(JSON.parse(lastCall(s, 'POST', `${LEDGER}/exports`).body), { from: '2026-12-20T15:00:00.000Z', to: '2026-12-27T15:00:00.000Z', category: 'APPROVAL', reason: '감독기관 제출' });
+  assert.deepEqual(s.downloads.map((d) => d.name), ['peaket-audit-records-2026-12-21-2026-12-27.json']);
+});
+
+test('SCR-031 ①-6 열람자에게는 모든 기록을 묻지 않고 볼 수 있는 역할만 알린다', async (t) => {
+  const viewer = await openLedger(t, 'viewer');
+  assert.equal(viewer.server.count('GET', LEDGER), 0);
+  assert.ok(viewer.text().includes('운영자·총괄 책임자만 볼 수 있습니다'));
+});
+
+test('SCR-031 ①-7 운영자는 목록을 보고, 내보내기는 까닭만 보인다', async (t) => {
+  const s = await openLedger(t, 'operator');
+  assert.equal(rows(s).length, 2);
+  assert.equal(s.buttons('이 조건으로 내보내기').length, 0);
+  assert.ok(s.text().includes('감사 원장은 총괄 책임자만 내보낼 수 있습니다'));
 });

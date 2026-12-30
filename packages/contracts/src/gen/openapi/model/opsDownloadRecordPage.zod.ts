@@ -24,7 +24,7 @@ export const OpsDownloadRecordPage = zod.object({
   "targetKind": zod.string().describe('무엇을 내려받았는지(admin_data_access.target_kind)'),
   "eventId": zod.uuid().nullable(),
   "reason": zod.string().nullable(),
-  "targetCount": zod.int().nullable().describe('파일에 든 사람 수'),
+  "targetCount": zod.int().nullable().describe('파일에 든 사람 수(배송 명단은 주문 항목 수, 감사 원장은 기록 수)'),
   "format": zod.string().nullable()
 })).max(opsDownloadRecordPageItemsMax),
   "nextCursor": zod.string().nullable()

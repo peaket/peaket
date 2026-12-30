@@ -21,6 +21,8 @@ export {
   type DownloadRecordPosition,
   type DownloadRecordReader,
 } from './data-access.js';
+export { AUDIT_EXPORT_MAX, AuditLedgerExports } from './audit-ledger-export.js';
+export { DrizzleAuditLedger, MemoryAuditLedger, auditCategoryOf, type AuditCategory, type AuditLedgerFilter, type AuditLedgerReader } from './audit-ledger.js';
 export {
   ADMIN_DATA_ACCESS_PURGE_BATCH,
   ADMIN_DATA_ACCESS_PURGE_RECORD_TYPE,

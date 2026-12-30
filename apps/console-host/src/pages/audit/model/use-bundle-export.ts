@@ -1,16 +1,7 @@
 // SCR-031 검증 묶음 내보내기(C-T39, ADR-0348): 대화상자 열고 닫기, 전송, 파일로 내려받기. 사유 글은 대화상자가 갖는다.
 import { useState } from 'react';
 import type { BundleChoice } from './audit';
-
-function downloadJson(name: string, data: unknown): void {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
-}
+import { downloadJson } from './download-json';
 
 const exportErrorOf = (e: unknown): string =>
   (e as { status?: unknown } | null)?.status === 403 ? '검증 묶음은 총괄 책임자만 내보낼 수 있습니다' : '검증 묶음을 내보내지 못했습니다. 잠시 뒤 다시 시도해 주세요';

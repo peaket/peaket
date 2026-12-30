@@ -1,5 +1,5 @@
 // SCR-031 감사 로그·인시던트 리플레이 연결 화면(/audit, d5 §7.4, F-03-7).
-// - 감사 행의 원천은 명령 원장(GET /v1/ops/commands)이다. 감사 원장 행 조회 경로는 아직 계약에 없다(계획 1-1, 남은 위험 1).
+// - '감사 로그' 탭의 원천은 명령 원장(GET /v1/ops/commands)이고, 명령이 아닌 기록까지는 '모든 기록' 탭이 감사 원장(GET /v1/ops/audit-records)에서 읽는다(ADR-0679).
 // - 인시던트 리플레이는 그 명령과 지난 경보(GET /v1/ops/alert-records), 공개 체크포인트를 한 시간축에 놓는다(control-tower §7).
 // - 체인은 공개 체크포인트 목록·검증(GET /v1/ops/audit-checkpoints*)으로, 내보내기는 commander의 검증 묶음 경로로만 한다.
 // - 역할은 서버 세션(GET /v1/ops/auth/sessions/me)에서 읽고, viewer와 CS는 상세를 부르지 않는다.
@@ -15,6 +15,7 @@ import { useLayout } from '@/shared/lib/layout';
 import { auditDetailOf, bundleChoiceOf, exportBlockOf } from '../model/audit';
 import { auditRowsIn, INITIAL_FILTER, isPeriodPartial, periodStartOf } from '../model/audit-filter';
 import { auditCommandQuery } from '../model/audit-queries';
+import { initialLedgerFilter } from '../model/ledger';
 import { replaySceneOf } from '../model/replay';
 import { useAlertHistory } from '../model/use-alert-history';
 import { useAuditRead } from '../model/use-audit-read';
@@ -26,11 +27,13 @@ import { AuditTable } from './connected/AuditTable';
 import { ChainBanner } from './connected/ChainBanner';
 import { DownloadRecordsPanel } from './connected/DownloadRecordsPanel';
 import { ExportBundleDialog } from './connected/ExportBundleDialog';
+import { LedgerPanel } from './connected/LedgerPanel';
 import { ReplayNotice } from './connected/ReplayNotice';
 import { ReplayPlayer } from './connected/ReplayPlayer';
 
 const TABS = [
   { key: 'log', label: '감사 로그' },
+  { key: 'ledger', label: '모든 기록' },
   { key: 'downloads', label: '명단 다운로드 기록' },
 ] as const;
 
@@ -40,8 +43,10 @@ export function ConnectedPage() {
   const signedRole = session?.kind === 'session' ? session.session.role : null;
   const role = signedRole === 'commander' || signedRole === 'operator' ? signedRole : 'viewer';
   const canDetail = role !== 'viewer';
-  /** 명단 다운로드 기록은 상세와 같은 두 역할, 지난 경보는 CS를 뺀 관제 역할이 읽는다. 세션을 받는 중이면 null이다 */
+  /** 모든 기록과 명단 다운로드 기록은 상세와 같은 두 역할, 지난 경보는 CS를 뺀 관제 역할이 읽는다. 세션을 받는 중이면 null이다 */
   const canReadDownloads = session === null ? null : canDetail;
+  /** 모든 기록의 거르기. 탭을 다녀와도 남는다 */
+  const [ledgerFilter, setLedgerFilter] = useState(() => initialLedgerFilter(Date.now()));
   const canReadAlerts = session === null ? null : canDetail || signedRole === 'viewer';
   const eventId = useSelectedEvent('audit');
   /** 고른 회차의 기록만 볼지. 전체에 건 명령(자동화 정지 등)은 회차가 없어 모두 보기에서만 나온다 */
@@ -147,9 +152,19 @@ export function ConnectedPage() {
         ))}
       </div>
 
+      {tab === 'ledger' ? (
+        <LedgerPanel
+          canRead={canReadDownloads}
+          filter={ledgerFilter}
+          onFilter={setLedgerFilter}
+          exportBlock={exportBlockOf({ role, layout }, '감사 원장')}
+          isPhone={layout === 'phone'}
+        />
+      ) : null}
       {tab === 'downloads' ? (
         <DownloadRecordsPanel canRead={canReadDownloads} eventId={eventId} isEventOnly={isEventOnly} onEventOnly={setEventOnly} isPhone={layout === 'phone'} />
-      ) : (
+      ) : null}
+      {tab === 'log' ? (
         <div className="col" style={{ gap: 16 }}>
           <div className={`audit-layout${isWide && isDetailShown ? ' has-detail' : ''}`}>
             {isListShown ? (
@@ -213,7 +228,7 @@ export function ConnectedPage() {
             onSpeed={replay.setSpeed}
           />
         </div>
-      )}
+      ) : null}
 
       <ExportBundleDialog
         key={bundle.sentCount}

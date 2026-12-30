@@ -164,6 +164,7 @@ import type {
   ListOpsArtists200,
   ListOpsArtistsParams,
   ListOpsAuditCheckpointsParams,
+  ListOpsAuditRecordsParams,
   ListOpsCasesParams,
   ListOpsCommandsParams,
   ListOpsComplianceAccessReviewsParams,
@@ -208,6 +209,9 @@ import type {
   NoticeTemplateUpdate,
   OpsAlertHistory,
   OpsAlertList,
+  OpsAuditRecordExport,
+  OpsAuditRecordExportRequest,
+  OpsAuditRecordPage,
   OpsBotReview,
   OpsBotReviewJudgement,
   OpsBotReviewJudgementCreate,
@@ -10338,6 +10342,139 @@ export const listOpsDownloadRecords = async (params?: ListOpsDownloadRecordsPara
     method: 'GET'
 
 
+  }
+);}
+
+
+export type listOpsAuditRecordsResponse200 = {
+  data: OpsAuditRecordPage
+  status: 200
+}
+
+export type listOpsAuditRecordsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type listOpsAuditRecordsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listOpsAuditRecordsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsAuditRecordsResponseSuccess = (listOpsAuditRecordsResponse200) & {
+  headers: Headers;
+};
+export type listOpsAuditRecordsResponseError = (listOpsAuditRecordsResponse400 | listOpsAuditRecordsResponse401 | listOpsAuditRecordsResponse403) & {
+  headers: Headers;
+};
+
+export const getListOpsAuditRecordsUrl = (params: ListOpsAuditRecordsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/ops/audit-records?${stringifiedParams}` : `/v1/ops/audit-records`
+}
+
+/**
+ * SCR-031 ①⑤, FR-031, control-tower §7, ADR-0679. 운영 명령뿐 아니라 승인·계정·접속·법정 조치·조사·콘텐츠 기록까지 원장의 모든 줄을 본다. 원문은 싣지 않는다. 조사·법정 조치·접속 기록은 사유도 빼고 null로 준다. Cache-Control: no-store
+ * @summary 감사 원장 목록(기간·종류·행위자로 거르고 최신순)
+ */
+export const listOpsAuditRecords = async (params: ListOpsAuditRecordsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsAuditRecordsResponseSuccess> => {
+
+  return orvalFetch<listOpsAuditRecordsResponseSuccess>(getListOpsAuditRecordsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createOpsAuditRecordExportResponse201 = {
+  data: OpsAuditRecordExport
+  status: 201
+}
+
+export type createOpsAuditRecordExportResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsAuditRecordExportResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsAuditRecordExportResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsAuditRecordExportResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createOpsAuditRecordExportResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsAuditRecordExportResponseSuccess = (createOpsAuditRecordExportResponse201) & {
+  headers: Headers;
+};
+export type createOpsAuditRecordExportResponseError = (createOpsAuditRecordExportResponse400 | createOpsAuditRecordExportResponse401 | createOpsAuditRecordExportResponse403 | createOpsAuditRecordExportResponse422 | createOpsAuditRecordExportResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsAuditRecordExportUrl = () => {
+
+
+
+
+  return `/v1/ops/audit-records/exports`
+}
+
+/**
+ * SCR-031 ④, FR-031, ADR-0679. 규제 기관에 낼 원본이다. 사유가 있어야 하고, 접속기록(admin_data_access DOWNLOAD·AUDIT_RECORDS)을 남기지 못하면 자료를 주지 않는다. 한 번에 31일·10,000건 [가정]까지다. 받은 쪽은 record_sha256 = SHA-256(prevHash 글자 || recordJson)을 다시 계산해 원문이 그대로인지 본다. Cache-Control: no-store
+ * @summary 감사 원장의 기간 내보내기(원문과 해시)
+ */
+export const createOpsAuditRecordExport = async (opsAuditRecordExportRequest: OpsAuditRecordExportRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsAuditRecordExportResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsAuditRecordExportResponseSuccess>(getCreateOpsAuditRecordExportUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(opsAuditRecordExportRequest)
   }
 );}
 

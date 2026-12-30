@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 10ef36fcf25b157d27ef03a847fbcdbaf17d888ce18df132ce441c09b946049f
+# openapi info.version 1.0.0-draft · 계약 sha256 aedac0df188c21f73e30968d90587657119bbdb9de0251da850c79e618329fed
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -43,6 +43,10 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/audit-checkpoints(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/ops/audit-records(/.*)?
           method: TRACE
         - path:
             type: RegularExpression
@@ -268,10 +272,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/payout-batches(/.*)?
           method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/ops/pg-circuits(/.*)?
-          method: TRACE
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -284,6 +284,10 @@ spec:
             kind: HTTPRouteFilter
             name: peaket-trace-not-allowed
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/pg-circuits(/.*)?
+          method: TRACE
         - path:
             type: RegularExpression
             value: /v1/ops/places(/.*)?
@@ -1348,6 +1352,22 @@ spec:
             value: /v1/ops/audit-checkpoints/[^/]+/verification-bundles
           method: OPTIONS
         - path:
+            type: Exact
+            value: /v1/ops/audit-records
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/audit-records
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/audit-records/exports
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/audit-records/exports
+          method: OPTIONS
+        - path:
             type: RegularExpression
             value: /v1/ops/bot-review-samples/[^/]+/judgement
           method: POST
@@ -1407,22 +1427,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/cases/[^/]+/merch-return-decision
           method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+/replies
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+/replies
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+/system-refund
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+/system-refund
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1447,6 +1451,22 @@ spec:
     - matches:
         - path:
             type: RegularExpression
+            value: /v1/ops/cases/[^/]+/replies
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/replies
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/system-refund
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/system-refund
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/cases/[^/]+/ticket-reissue
           method: POST
         - path:
@@ -1684,22 +1704,6 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/compliance/incidents/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/incidents/[^/]+/closure
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/incidents/[^/]+/closure
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/incidents/[^/]+/determination
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/incidents/[^/]+/determination
           method: OPTIONS
       filters:
         - type: RequestHeaderModifier
@@ -1741,6 +1745,22 @@ spec:
     - matches:
         - path:
             type: RegularExpression
+            value: /v1/ops/compliance/incidents/[^/]+/closure
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/incidents/[^/]+/closure
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/incidents/[^/]+/determination
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/incidents/[^/]+/determination
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/compliance/incidents/[^/]+/filings
           method: POST
         - path:
@@ -1979,22 +1999,6 @@ spec:
             type: Exact
             value: /v1/ops/fan-lookups
           method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/fan-lookups
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/fan-searches
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/fan-searches
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+
-          method: GET
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2017,6 +2021,22 @@ spec:
           namespace: core
           port: 8080
     - matches:
+        - path:
+            type: Exact
+            value: /v1/ops/fan-lookups
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/fan-searches
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/fan-searches
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+
+          method: GET
         - path:
             type: RegularExpression
             value: /v1/ops/fans/[^/]+
@@ -2257,22 +2277,6 @@ spec:
             type: Exact
             value: /v1/ops/notification-templates
           method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/notification-templates
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/notification-templates
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2312,6 +2316,22 @@ spec:
   rules:
     - matches:
         - path:
+            type: Exact
+            value: /v1/ops/notification-templates
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/notification-templates
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+
+          method: OPTIONS
+        - path:
             type: RegularExpression
             value: /v1/ops/notification-templates/[^/]+/activation
           method: POST
@@ -2550,22 +2570,6 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/settlements/[^/]+/adjustments
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/settlements/[^/]+/approval-brief
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/settlements/[^/]+/approval-brief
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/settlements/[^/]+/dispute-dismissal
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/settlements/[^/]+/dispute-dismissal
           method: OPTIONS
       filters:
         - type: RequestHeaderModifier
@@ -2589,6 +2593,22 @@ spec:
           namespace: core
           port: 8080
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/settlements/[^/]+/approval-brief
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/settlements/[^/]+/approval-brief
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/settlements/[^/]+/dispute-dismissal
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/settlements/[^/]+/dispute-dismissal
+          method: OPTIONS
         - path:
             type: RegularExpression
             value: /v1/ops/widgets/[^/]+
