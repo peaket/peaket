@@ -7,6 +7,7 @@ import { sellerChangeRows } from '../model/seller-review';
 import type { BusinessVerification } from '../model/use-business-verification';
 import type { SellerReview } from '../model/use-seller-review';
 import { BusinessVerificationPanel } from './BusinessVerificationPanel';
+import { SaleReviewHistory } from './SaleReviewHistory';
 import { SellerReviewForm } from './SellerReviewForm';
 
 export interface SellerTabProps {
@@ -26,6 +27,7 @@ export function SellerTab({ detail, canDecide, review, verification }: SellerTab
         <h3 className="t-sm fw-b" id="h-seller-review">판매자 정보 변경 검토</h3>
         <SellerChangeReview seller={detail.seller} request={detail.pendingSellerChange} isVerified={detail.verifiedAt !== null} canDecide={canDecide} review={review} />
       </section>
+      <SaleReviewHistory promoterId={detail.promoterId} />
     </>
   );
 }

@@ -110,6 +110,7 @@ export class OpsSaleReviewController {
   async list(@ContractQuery(ListQuery) q: z.output<typeof ListQuery>) {
     return this.reviews.list({
       ...(q.status !== undefined ? { statuses: q.status } : {}),
+      ...(q.promoterId !== undefined ? { promoterId: q.promoterId.toLowerCase() } : {}),
       ...(q.cursor !== undefined ? { cursor: q.cursor } : {}),
       ...(q.limit !== undefined ? { limit: q.limit } : {}),
     });

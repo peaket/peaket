@@ -7,15 +7,17 @@ import { useContractChange } from '../model/use-contract-change';
 import type { PromoterDesk } from '../model/use-promoter-desk';
 import { useSellerReview } from '../model/use-seller-review';
 import { ContractTab } from './ContractTab';
+import { KopisReportsTab } from './KopisReportsTab';
 import { PgRegistrationTab } from './PgRegistrationTab';
 import { SellerTab } from './SellerTab';
 
-export type PromoterTab = 'contract' | 'seller' | 'pg';
+export type PromoterTab = 'contract' | 'seller' | 'pg' | 'kopis';
 
 const TABS: readonly { id: PromoterTab; label: string }[] = [
   { id: 'contract', label: '계약' },
   { id: 'seller', label: '판매자 정보' },
   { id: 'pg', label: '결제사 등록' },
+  { id: 'kopis', label: '공연정보 전송' },
 ];
 
 export interface PromoterWorkspaceProps {
@@ -62,6 +64,7 @@ export function PromoterWorkspace({ promoterId, listedName, tab, onTab, canWrite
         {detail && tab === 'contract' ? <ContractTab detail={detail} terms={terms} canWrite={canWrite} change={change} /> : null}
         {detail && tab === 'seller' ? <SellerTab detail={detail} canDecide={canDecide} review={review} verification={verification} /> : null}
         {detail && tab === 'pg' ? <PgRegistrationTab detail={detail} isCs={isCs} onRetry={() => void detailRead.refetch()} /> : null}
+        {detail && tab === 'kopis' ? <KopisReportsTab promoterId={promoterId} /> : null}
       </div>
     </section>
   );

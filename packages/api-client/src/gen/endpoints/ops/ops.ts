@@ -197,6 +197,7 @@ import type {
   ListOpsPlacesParams,
   ListOpsProductionsParams,
   ListOpsPromoterContractTermsParams,
+  ListOpsPromoterKopisReportsParams,
   ListOpsPromotersParams,
   ListOpsReceivables200,
   ListOpsReceivablesParams,
@@ -241,6 +242,7 @@ import type {
   OpsFanUnmaskingCreate,
   OpsGoNoGoJudgement,
   OpsGoNoGoJudgementRequest,
+  OpsKopisReportPage,
   OpsNotificationTemplate,
   OpsNotificationTemplateDetail,
   OpsOrderTrail,
@@ -11746,6 +11748,66 @@ export const listOpsPromoterContractTerms = async (promoterId: string,
     params?: ListOpsPromoterContractTermsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsPromoterContractTermsResponseSuccess> => {
 
   return orvalFetch<listOpsPromoterContractTermsResponseSuccess>(getListOpsPromoterContractTermsUrl(promoterId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type listOpsPromoterKopisReportsResponse200 = {
+  data: OpsKopisReportPage
+  status: 200
+}
+
+export type listOpsPromoterKopisReportsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type listOpsPromoterKopisReportsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listOpsPromoterKopisReportsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsPromoterKopisReportsResponseSuccess = (listOpsPromoterKopisReportsResponse200) & {
+  headers: Headers;
+};
+export type listOpsPromoterKopisReportsResponseError = (listOpsPromoterKopisReportsResponse400 | listOpsPromoterKopisReportsResponse401 | listOpsPromoterKopisReportsResponse403) & {
+  headers: Headers;
+};
+
+export const getListOpsPromoterKopisReportsUrl = (promoterId: string,
+    params?: ListOpsPromoterKopisReportsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/ops/promoters/${encodeURIComponent(String(promoterId))}/kopis-reports?${stringifiedParams}` : `/v1/ops/promoters/${encodeURIComponent(String(promoterId))}/kopis-reports`
+}
+
+/**
+ * SCR-065 [공연정보 전송], FR-054, docs/data.md kopis_report, ADR-0679. 이 파트너사가 파는 회차가 공연예술통합전산망에 날마다 전송됐는지를 최근 날부터 준다. 전산망에 보낸 본문은 싣지 않고 그 해시만 준다. 기록이 없거나 없는 파트너사면 빈 목록이다. Cache-Control: no-store
+ * @summary 파트너사 회차별 공연정보 1일 전송 기록
+ */
+export const listOpsPromoterKopisReports = async (promoterId: string,
+    params?: ListOpsPromoterKopisReportsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsPromoterKopisReportsResponseSuccess> => {
+
+  return orvalFetch<listOpsPromoterKopisReportsResponseSuccess>(getListOpsPromoterKopisReportsUrl(promoterId,params),
   {
     ...options,
     method: 'GET'

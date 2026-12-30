@@ -19,6 +19,10 @@ export type ListOpsSaleReviewsParams = {
  */
 status?: ListOpsSaleReviewsStatusItem[];
 /**
+ * 이 파트너사의 공연만(SCR-065 '판매 승인 이력', ADR-0679)
+ */
+promoterId?: string;
+/**
  * 불투명 커서(이전 응답의 nextCursor, guidelines §3)
  */
 cursor?: CursorParameter;

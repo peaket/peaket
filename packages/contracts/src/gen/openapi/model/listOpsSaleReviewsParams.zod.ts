@@ -16,6 +16,7 @@ export const listOpsSaleReviewsParamsLimitMax = 100;
 
 export const ListOpsSaleReviewsParams = zod.object({
   "status": zod.array(zod.enum(['SUBMITTED', 'APPROVED', 'REJECTED', 'SUSPENDED'])).optional(),
+  "promoterId": zod.uuid().optional(),
   "cursor": zod.string().optional(),
   "limit": zod.int().min(1).max(listOpsSaleReviewsParamsLimitMax).optional()
 })

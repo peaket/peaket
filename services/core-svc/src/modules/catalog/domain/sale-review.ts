@@ -144,6 +144,8 @@ export function isSaleReviewFilterStatus(value: string): value is SaleReviewFilt
 export interface OpsSaleReviewQuery {
   /** 비어 있으면 SUBMITTED만 본다 */
   statuses: SaleReviewFilterStatus[];
+  /** 이 파트너사의 공연만(SCR-065 판매 승인 이력) */
+  promoterId?: string | undefined;
   cursor?: string | undefined;
   limit: number;
 }

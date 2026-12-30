@@ -26,4 +26,17 @@ export function saleReviewPagesQuery(status: ListOpsSaleReviewsStatusItem) {
   });
 }
 
+/** 한 파트너사의 공연이 지나온 판매 승인. 판매 승인을 요청한 적 없는 공연은 없다(SCR-065) */
+export function promoterSaleReviewsQuery(promoterId: string) {
+  const query = { status: ['SUBMITTED', 'APPROVED', 'REJECTED', 'SUSPENDED'] satisfies ListOpsSaleReviewsStatusItem[], promoterId, limit: 20 };
+  return infiniteQueryOptions({
+    queryKey: [...apiKey(SALE_REVIEWS, { query }), 'pages'],
+    queryFn: ({ pageParam, signal }) => readOps((ops) => ops.listOpsSaleReviews({ ...query, ...cursorParam(pageParam) }, { signal })),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextCursorOf,
+    select: ({ pages }) => pages.flatMap((p) => p.items),
+    ...FRESHNESS.decision,
+  });
+}
+
 export const saleReviewListChanged = (client: QueryClient): Promise<void> => client.invalidateQueries({ queryKey: apiKey(SALE_REVIEWS) });

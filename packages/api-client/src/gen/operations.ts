@@ -459,6 +459,7 @@ export type OperationId =
   | 'listOpsProductionImages'
   | 'listOpsProductions'
   | 'listOpsPromoterContractTerms'
+  | 'listOpsPromoterKopisReports'
   | 'listOpsPromoters'
   | 'listOpsReceivables'
   | 'listOpsRetentionHolds'
@@ -1004,10 +1005,11 @@ export const OPERATIONS = {
   listOpsProductionImages: {operationId: "listOpsProductionImages",method: "GET",path: "/v1/ops/productions/{productionId}/images",host: "ops-api",kind: "read",cookie: true,cache: "no-store"},
   listOpsProductions: {operationId: "listOpsProductions",method: "GET",path: "/v1/ops/productions",host: "ops-api",kind: "read",cookie: true,cache: "no-store",query: ["q"]},
   listOpsPromoterContractTerms: {operationId: "listOpsPromoterContractTerms",method: "GET",path: "/v1/ops/promoters/{promoterId}/contract-terms",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit"]},
+  listOpsPromoterKopisReports: {operationId: "listOpsPromoterKopisReports",method: "GET",path: "/v1/ops/promoters/{promoterId}/kopis-reports",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listOpsPromoters: {operationId: "listOpsPromoters",method: "GET",path: "/v1/ops/promoters",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","q"]},
   listOpsReceivables: {operationId: "listOpsReceivables",method: "GET",path: "/v1/ops/receivables",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","status"]},
   listOpsRetentionHolds: {operationId: "listOpsRetentionHolds",method: "GET",path: "/v1/ops/retention-holds",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","status","targetId","targetKind"]},
-  listOpsSaleReviews: {operationId: "listOpsSaleReviews",method: "GET",path: "/v1/ops/sale-reviews",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","status"]},
+  listOpsSaleReviews: {operationId: "listOpsSaleReviews",method: "GET",path: "/v1/ops/sale-reviews",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","promoterId","status"]},
   listOpsScannerDevices: {operationId: "listOpsScannerDevices",method: "GET",path: "/v1/ops/scanner-devices",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listOpsSearchZeroResultQueries: {operationId: "listOpsSearchZeroResultQueries",method: "GET",path: "/v1/ops/search/zero-result-queries",host: "ops-api",kind: "read",cookie: true,query: ["weekStart"]},
   listOpsSettlements: {operationId: "listOpsSettlements",method: "GET",path: "/v1/ops/settlements",host: "ops-api",kind: "read",cookie: true,query: ["cursor","kind","limit","payoutDate","pg","pgStore","status"]},

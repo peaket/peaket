@@ -55,3 +55,6 @@ export {
   type GrpcReconciledLedgerOptions,
   type ReconciledLedgerClients,
 } from './adapters/grpc-reconciled-ledger.js';
+export { KopisModule } from './kopis.module.js';
+export { DrizzleKopisReportRecords } from './adapters/db/drizzle-kopis-report-records.js';
+export type { KopisReportRecord, KopisReportRecords } from './domain/report-records.js';

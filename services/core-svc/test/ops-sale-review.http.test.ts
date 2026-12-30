@@ -232,6 +232,12 @@ describe('관제 판매 승인 목록·상세·반려·CDN(S-T41 ④⑤⑩)', ()
     expect(filteredIds).not.toContain(approved.id);
     expect(filteredIds).not.toContain(draft.id);
 
+    // 파트너사 하나의 판매 승인 이력(SCR-065, ADR-0679)
+    const mine = await list(ops('cs_agent'), `?status=SUBMITTED,APPROVED,REJECTED,SUSPENDED&limit=100&promoterId=${TENANT}`);
+    expect((JSON.parse(mine.payload).items as { promoterId: string }[]).every((x) => x.promoterId === TENANT)).toBe(true);
+    expect((JSON.parse(mine.payload).items as { productionId: string }[]).map((x) => x.productionId)).toContain(approved.id);
+    expect(JSON.parse((await list(ops(), `?promoterId=${randomUUID()}`)).payload).items).toEqual([]);
+
     // 커서: 한 번에 둘씩 넘고 다음 커서로 이어 읽는다
     const page1 = await list(ops(), '?status=SUBMITTED,REJECTED,SUSPENDED&limit=2');
     expect(page1.statusCode).toBe(200);

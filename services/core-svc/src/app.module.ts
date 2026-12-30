@@ -11,6 +11,7 @@ import { MemoryPartnerInboxStore, NotifyModule } from './modules/notify/index.js
 import type { NotificationTransport, PartnerInboxSignals } from './modules/notify/index.js';
 import type { WebhookStore } from './modules/notify/domain/ports.js';
 import { ExportModule, type MemoryExportWiring } from './modules/export/index.js';
+import { KopisModule, type KopisReportRecords } from './modules/kopis/index.js';
 import { SupportModule, type SupportWiring } from './modules/support/index.js';
 
 /** 운영 조립: 저장소는 모두 DB다 */
@@ -64,6 +65,8 @@ interface DatabaseAppOptions {
 /** 시험·로컬 조립: 저장소는 모두 메모리다 */
 interface MemoryAppOptions {
   memory: true;
+  /** 공연정보 1일 전송 기록(SCR-065). 없으면 빈 목록이다 */
+  kopisReports?: KopisReportRecords;
   catalog?: MemoryCatalogRepository;
   media?: Partial<MediaWiring>;
   saleConfigs?: SaleConfigStore;
@@ -166,6 +169,7 @@ function databaseImports(o: DatabaseAppOptions): AppImports {
       ...(o.reauthJti ? { reauthJti: o.reauthJti } : {}),
     }),
     SupportModule.register({ storage: 'database', database: o.database, ...(o.support ?? {}) }),
+    KopisModule.register({ storage: 'database', opsDatabase: o.opsDatabase ?? o.database }),
   ];
 }
 
@@ -215,6 +219,7 @@ function memoryImports(o: MemoryAppOptions): AppImports {
     }),
     ExportModule.register({ storage: 'memory', ...(o.export ? { wiring: o.export } : {}) }),
     SupportModule.register({ storage: 'memory', ...(o.support ? { wiring: o.support } : {}) }),
+    KopisModule.register({ storage: 'memory', ...(o.kopisReports ? { records: o.kopisReports } : {}) }),
   ];
 }
 

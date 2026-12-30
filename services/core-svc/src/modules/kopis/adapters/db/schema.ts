@@ -1,6 +1,6 @@
 // kopis 모듈 표(docs/data.md kopis_report, ADR-0433 결정 4). 스키마 원본은 migrations/0076_kopis_report.sql이다.
 import { sql } from 'drizzle-orm';
-import { check, date, integer, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { check, date, index, integer, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -22,6 +22,7 @@ export const kopisReport = pgTable(
   },
   (t) => [
     primaryKey({ name: 'kopis_report_pk', columns: [t.reportDate, t.eventId] }),
+    index('kopis_report_event_idx').on(t.eventId, t.reportDate.desc()),
     check('kopis_report_status_check', sql`${t.status} in ('SENT', 'FAILED', 'RETRYING')`),
     check('kopis_report_attempts_check', sql`${t.attempts} >= 0`),
   ],

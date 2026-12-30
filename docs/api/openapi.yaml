@@ -6021,6 +6021,29 @@ components:
           type: array
           items: { $ref: '#/components/schemas/PromoterContractTerms' }
         nextCursor: { type: [string, 'null'] }
+    OpsKopisReport:
+      type: object
+      description: "회차 하나의 하루치 전송 기록(FR-054)"
+      required: [reportDate, eventId, title, startsAt, status, attempts, sentAt, isLate, failureCode, payloadHash]
+      properties:
+        reportDate: { type: string, format: date, description: "어느 날의 판매를 담았는가(한국 시각)" }
+        eventId: { type: string, format: uuid }
+        title: { type: string }
+        startsAt: { type: string, format: date-time }
+        status: { type: string, enum: [SENT, RETRYING, FAILED], description: "FAILED는 하루를 넘겨 CS 처리함에 올라간 것. 그 뒤로도 계속 다시 보낸다" }
+        attempts: { type: integer, minimum: 0 }
+        sentAt: { type: [string, 'null'], format: date-time }
+        isLate: { type: boolean, description: "다음 날 안에 보내지 못하고 밀린 것을 나중에 보냈다" }
+        failureCode: { type: [string, 'null'], description: "마지막 실패의 까닭. 보낸 뒤에는 null" }
+        payloadHash: { type: string, description: "보낸 본문에 실은 원장 숫자의 SHA-256(16진)" }
+    OpsKopisReportPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OpsKopisReport' }
+        nextCursor: { type: [string, 'null'] }
     OpsPromoterSummary:
       type: object
       description: "파트너사 표의 한 줄"
@@ -10732,6 +10755,11 @@ paths:
             items:
               type: string
               enum: [SUBMITTED, APPROVED, REJECTED, SUSPENDED]
+        - name: promoterId
+          in: query
+          required: false
+          description: "이 파트너사의 공연만(SCR-065 '판매 승인 이력', ADR-0679)"
+          schema: { type: string, format: uuid }
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
       responses:
@@ -10850,6 +10878,31 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
         '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
         '404': { $ref: '#/components/responses/Problem', description: "없는 파트너사(not-found)" }
+  /v1/ops/promoters/{promoterId}/kopis-reports:
+    get:
+      operationId: listOpsPromoterKopisReports
+      tags: [ops]
+      x-peaket-roles: [operator, commander, cs_agent, cs_lead]
+      summary: "파트너사 회차별 공연정보 1일 전송 기록"
+      description: "SCR-065 [공연정보 전송], FR-054, docs/data.md kopis_report, ADR-0679. 이 파트너사가 파는 회차가 공연예술통합전산망에 날마다 전송됐는지를 최근 날부터 준다. 전산망에 보낸 본문은 싣지 않고 그 해시만 준다. 기록이 없거나 없는 파트너사면 빈 목록이다. Cache-Control: no-store"
+      security:
+        - opsCookie: []
+      parameters:
+        - name: promoterId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: "전송 기록 한 페이지"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpsKopisReportPage' }
+        '400': { $ref: '#/components/responses/Problem', description: "모르는 커서, limit 100 초과" }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
   /v1/ops/promoters/{promoterId}/contract-term-changes:
     post:
       operationId: createOpsPromoterContractTermChange

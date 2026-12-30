@@ -9059,6 +9059,7 @@ export const listOpsSaleReviewsQueryLimitMax = 100;
 
 export const ListOpsSaleReviewsQueryParams = zod.object({
   "status": zod.array(zod.enum(['SUBMITTED', 'APPROVED', 'REJECTED', 'SUSPENDED'])).optional().describe('쉼표로 여럿. DRAFT는 받지 않는다'),
+  "promoterId": zod.uuid().optional().describe('이 파트너사의 공연만(SCR-065 \'판매 승인 이력\', ADR-0679)'),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
   "limit": zod.int().min(1).max(listOpsSaleReviewsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
@@ -9398,6 +9399,43 @@ export const ListOpsPromoterContractTermsResponse = zod.object({
   "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
 }).describe('계약 조건 한 기간(docs/data.md promoter_contract)')),
   "nextCursor": zod.string().nullish()
+})
+
+/**
+ * SCR-065 [공연정보 전송], FR-054, docs/data.md kopis_report, ADR-0679. 이 파트너사가 파는 회차가 공연예술통합전산망에 날마다 전송됐는지를 최근 날부터 준다. 전산망에 보낸 본문은 싣지 않고 그 해시만 준다. 기록이 없거나 없는 파트너사면 빈 목록이다. Cache-Control: no-store
+ * @summary 파트너사 회차별 공연정보 1일 전송 기록
+ */
+export const ListOpsPromoterKopisReportsParams = zod.object({
+  "promoterId": zod.uuid()
+})
+
+export const listOpsPromoterKopisReportsQueryLimitMax = 100;
+
+
+
+export const ListOpsPromoterKopisReportsQueryParams = zod.object({
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsPromoterKopisReportsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const listOpsPromoterKopisReportsResponseItemsItemAttemptsMin = 0;
+
+
+
+export const ListOpsPromoterKopisReportsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "reportDate": zod.iso.date().describe('어느 날의 판매를 담았는가(한국 시각)'),
+  "eventId": zod.uuid(),
+  "title": zod.string(),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "status": zod.enum(['SENT', 'RETRYING', 'FAILED']).describe('FAILED는 하루를 넘겨 CS 처리함에 올라간 것. 그 뒤로도 계속 다시 보낸다'),
+  "attempts": zod.int().min(listOpsPromoterKopisReportsResponseItemsItemAttemptsMin),
+  "sentAt": zod.iso.datetime({"offset":true}).nullable(),
+  "isLate": zod.boolean().describe('다음 날 안에 보내지 못하고 밀린 것을 나중에 보냈다'),
+  "failureCode": zod.string().nullable().describe('마지막 실패의 까닭. 보낸 뒤에는 null'),
+  "payloadHash": zod.string().describe('보낸 본문에 실은 원장 숫자의 SHA-256(16진)')
+}).describe('회차 하나의 하루치 전송 기록(FR-054)')),
+  "nextCursor": zod.string().nullable()
 })
 
 /**

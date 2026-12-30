@@ -10,7 +10,7 @@
 import { createDatabase, fakeClock, MaintenanceRunner, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
-import { DrizzleKopisCatalogFacts, DrizzleKopisReportStore, HttpKopisGateway, type KopisEventFacts, KopisSignals, kopisReportTasks, MemoryReconciledLedger } from '../src/modules/kopis/index.js';
+import { DrizzleKopisCatalogFacts, DrizzleKopisReportRecords, DrizzleKopisReportStore, HttpKopisGateway, type KopisEventFacts, KopisSignals, kopisReportTasks, MemoryReconciledLedger } from '../src/modules/kopis/index.js';
 import { EVENT_A, EVENT_B, EVENT_C, kst, RecordingCases, RecordingLog, type ReporterDeps, ScriptedOnsale, totals } from '../test/kopis-doubles.js';
 import { independentLedgerHash, type KopisSimulator, startKopisSimulator } from '../test/kopis-simulator.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -285,5 +285,19 @@ describe('R-T16 ⑪ 마이그레이션 0076 kopis_report', () => {
     expect(await sqlState(insert(app, { date: '2026-11-26', event: EVENT_A }))).toBe('42501');
     expect(await sqlState(app.pool.query("update kopis_report set status = 'FAILED' where report_date = '2026-11-25'"))).toBe('42501');
     expect(await sqlState(app.pool.query('select 1 from kopis_report'))).toBe('42501');
+  });
+
+  test('SCR-065_FR-054 관제 역할(core_ops)은 이 파트너사의 기록만 최근 날부터 이어 읽고, 쓰지는 못한다', async () => {
+    const ops = await loginFor(admin, pg, 'rt16_core_ops', 'core_ops', 2);
+    const records = new DrizzleKopisReportRecords(ops);
+    const all = await records.ofPromoter({ promoterId: PROMOTER, limit: 1000 });
+    const { rows } = await maintenance.pool.query('select report_date::text as d, event_id as e from kopis_report order by report_date desc, event_id desc');
+    expect(all.length).toBeGreaterThan(3);
+    expect(all.map((r) => [r.reportDate, r.eventId])).toEqual(rows.map((r: { d: string; e: string }) => [r.d, r.e]));
+    expect(all.find((r) => r.eventId === EVENT_A)).toMatchObject({ title: '피켓 겨울 콘서트', startsAt: expect.any(Date), attempts: expect.any(Number) });
+    const [first, second] = all;
+    expect(await records.ofPromoter({ promoterId: PROMOTER, after: first!, limit: 1 })).toEqual([second]);
+    expect(await records.ofPromoter({ promoterId: PLACE, limit: 10 })).toEqual([]);
+    expect(await sqlState(insert(ops, { date: '2026-11-27', event: EVENT_A }))).toBe('42501');
   });
 });

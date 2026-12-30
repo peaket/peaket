@@ -1044,6 +1044,13 @@
       "when": 1796000000177,
       "tag": "0177_partner_delete_unapproved",
       "breakpoints": true
+    },
+    {
+      "idx": 180,
+      "version": "7",
+      "when": 1796000000180,
+      "tag": "0180_kopis_report_ops_read",
+      "breakpoints": true
     }
   ]
 }

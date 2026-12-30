@@ -208,7 +208,7 @@ export class OpsSaleReviews {
   }
 
   /** statuses는 쿼리 스키마가 쉼표 목록을 나눠 넘긴다. 저장소에 닿기 전에 상태 이름과 커서 모양을 다시 본다(직접 부르는 길도 있다) */
-  async list(q: { statuses?: readonly string[] | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<OpsSaleReviewPage> {
+  async list(q: { statuses?: readonly string[] | undefined; promoterId?: string | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<OpsSaleReviewPage> {
     const asked = q.statuses !== undefined && q.statuses.length > 0 ? q.statuses : ['SUBMITTED'];
     const statuses: OpsSaleReviewQuery['statuses'] = [];
     for (const s of asked) {
@@ -218,7 +218,7 @@ export class OpsSaleReviews {
     const limit = q.limit ?? 20;
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: 'limit은 1~100 사이 정수여야 합니다' });
     if (q.cursor !== undefined && decodeSaleReviewCursor(q.cursor) === undefined) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: '커서가 올바르지 않습니다' });
-    const page = await this.store.opsReviews({ statuses, ...(q.cursor !== undefined ? { cursor: q.cursor } : {}), limit });
+    const page = await this.store.opsReviews({ statuses, ...(q.promoterId !== undefined ? { promoterId: q.promoterId } : {}), ...(q.cursor !== undefined ? { cursor: q.cursor } : {}), limit });
     // 회차 ID를 페이지 전체에서 한 번에 묻고(ops 호출 1회), 내부 값 eventIds는 응답 전에 지운다
     const pending = await this.#pendingOf(page.items.flatMap((x) => x.eventIds ?? []));
     const items = page.items.map(({ eventIds, ...item }) => ({

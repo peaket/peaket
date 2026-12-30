@@ -386,7 +386,7 @@ export class MemorySaleStore implements SaleStore {
     const statuses = new Set<string>(q.statuses.length > 0 ? q.statuses : ['SUBMITTED']);
     const cursor = q.cursor ? decodeSaleReviewCursor(q.cursor) : undefined;
     const rows = [...this.repo.productions.values()]
-      .filter((p) => p.saleReview !== 'DRAFT' && statuses.has(p.saleReview))
+      .filter((p) => p.saleReview !== 'DRAFT' && statuses.has(p.saleReview) && (q.promoterId === undefined || p.promoterId === q.promoterId))
       .map((p) => {
         const events = this.#events(p.id);
         const at = saleReviewSortKey({ saleSubmittedAt: p.saleSubmittedAt ?? null, saleApprovedAt: p.saleApprovedAt, saleCreatedAt: p.createdAt ?? new Date(0) });

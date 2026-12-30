@@ -539,6 +539,7 @@ export class DrizzleSaleStore implements SaleStore {
       sql`, `,
     );
     const cursor = q.cursor ? decodeSaleReviewCursor(q.cursor) : undefined;
+    const ofPromoter = q.promoterId !== undefined ? sql`and p.promoter_id = ${q.promoterId}::uuid` : sql``;
     const after = cursor ? sql`and (coalesce(p.sale_submitted_at, p.sale_approved_at, p.created_at), p.id) > (${cursor.at.toISOString()}::timestamptz, ${cursor.productionId}::uuid)` : sql``;
     const r = await this.db.db.execute(sql`
       select p.id, p.title, p.promoter_id, pr.legal_name as promoter_name, p.sale_review, p.sale_approved_at, p.sale_submitted_at,
@@ -552,7 +553,7 @@ export class DrizzleSaleStore implements SaleStore {
                       where e.production_id = p.id and e.status <> 'CANCELLED') as gate_zone_missing
         from production p
         join promoter pr on pr.id = p.promoter_id
-       where p.sale_review in (${inList}) ${after}
+       where p.sale_review in (${inList}) ${ofPromoter} ${after}
        order by sort_at asc, p.id asc
        limit ${q.limit + 1}`);
     const rows = r.rows as {
