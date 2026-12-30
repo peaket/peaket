@@ -121,6 +121,8 @@ function snapshotOf(t: ListedTicket, order: number, answer: EventSummaryAnswer |
     status: t.status,
     transferLocked: t.transferLocked === true,
     ...(typeof t.gateZone === 'string' && t.gateZone !== '' ? { gateZone: t.gateZone } : {}),
+    ...(typeof t.seatLabel === 'string' && t.seatLabel !== '' ? { seatLabel: t.seatLabel } : {}),
+    ...(typeof t.bookingNumber === 'string' && t.bookingNumber !== '' ? { bookingNumber: t.bookingNumber } : {}),
     ...(typeof t.eventStartsAt === 'string' ? { eventStartsAt: t.eventStartsAt } : {}),
     // 결제자가 보유한 표만 receivedFromNickname이 null이다(칸이 없거나 닉네임이 있으면 받은 표)
     received: t.receivedFromNickname !== null,
@@ -134,6 +136,7 @@ function snapshotOf(t: ListedTicket, order: number, answer: EventSummaryAnswer |
           ...(s.placeName === undefined ? {} : { placeName: s.placeName }),
           ...(s.entryOpensAt === undefined ? {} : { entryOpensAt: s.entryOpensAt }),
           ...(s.endsAt === undefined ? {} : { endsAt: s.endsAt }),
+          ...(s.status === undefined ? {} : { eventStatus: s.status }),
         }
       : {}),
   };

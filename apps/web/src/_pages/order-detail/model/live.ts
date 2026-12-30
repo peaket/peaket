@@ -254,12 +254,12 @@ export function sellerViewOf(seller: OrderDetail['seller'] | ShopOrderDetail['se
 }
 
 /** 배상금 안내(SCR-043). 금액과 상태, 계좌 입력이 필요한지를 보인다. */
-export function compensationOf(d: Pick<OrderDetail, 'compensation'>): { amount: number; statusText: string; accountRequired: boolean } | null {
+export function compensationOf(d: Pick<OrderDetail, 'compensation'>): { id: string | undefined; amount: number; statusText: string; accountRequired: boolean } | null {
   const c = d.compensation;
   if (!c) return null;
   const statusText =
     c.status === 'ACCOUNT_PENDING' ? '계좌 입력 필요' : c.status === 'REQUESTED' ? '송금 요청됨' : c.status === 'PAID' ? '송금 완료' : c.status === 'FAILED' ? '송금 실패' : '진행 중';
-  return { amount: c.amount ?? 0, statusText, accountRequired: c.status === 'ACCOUNT_PENDING' };
+  return { id: c.compensationId, amount: c.amount ?? 0, statusText, accountRequired: c.status === 'ACCOUNT_PENDING' };
 }
 
 export function eventWhenText(d: Pick<OrderDetail, 'eventStartsAt'>): string {

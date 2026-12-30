@@ -129,7 +129,7 @@ test('O-T52 ⑥ ISSUED·ACTIVE만 QR 자리이고 나머지 다섯은 배지·�
     [t.cancelRequested, '취소 접수됨', false, '입장 기록 마감 뒤 환급됩니다'],
     [t.refunded, '환급됨', false, null],
     [t.flagged, '확인 중', false, '현장에서 입장 기록을 확인하고 있습니다'],
-    [t.voided, '무효', false, '입금이 확인되지 않아 티켓이 무효가 되었습니다'],
+    [t.voided, '무효', false, '쓸 수 없는 티켓입니다. 예매 내역에서 확인해 주세요'],
     [t.received, '받은 티켓', true, null],
   ];
   for (const [id, badge, showQr, note] of want) {
@@ -205,4 +205,26 @@ test('O-T52 ⑥ 회전 QR: 등록된 키의 QR v1은 목록의 ticketId·이 기
   const dump = JSON.stringify([await db.tickets.toArray(), await db.meta.toArray()]);
   assert.equal(dump.includes(frame.text), false);
   assert.equal(dump.includes(next.text), false);
+});
+
+test('FR-047 취소된 공연의 표는 QR 없이 <공연 취소됨>이고, 연기된 공연의 표는 새 일정과 공제 없는 환급을 알린다', () => {
+  const snapshot = { ticketId: 't1', updatedAt: 0, eventId: 'e1', status: 'ISSUED', received: false, startsAt: '2026-10-31T09:00:00.000Z', endsAt: '2026-10-31T12:00:00.000Z' };
+  const at = Date.parse('2026-10-20T00:00:00.000Z');
+  const card = (over) => walletCardOf({ ...snapshot, ...over }, at);
+  assert.deepEqual([card({ eventStatus: 'CANCELLED' }).badge, card({ eventStatus: 'CANCELLED' }).showQr], ['공연 취소됨', false]);
+  const postponed = card({ eventStatus: 'POSTPONED' });
+  assert.deepEqual([postponed.badge, postponed.showQr], ['일정 변경', true]);
+  assert.match(postponed.note, /10\. 31\. \(토\) 18:00.*공제 없이/);
+  // 받은 사람은 환급을 신청할 수 없으므로 새 일정만 알린다
+  const received = card({ eventStatus: 'POSTPONED', received: true });
+  assert.deepEqual([received.badge, /공제/.test(received.note)], ['받은 티켓', false]);
+  assert.equal(card({ eventStatus: 'POSTPONED', status: 'REFUNDED' }).badge, '환급됨');
+  assert.equal(card({ eventStatus: 'SCHEDULED' }).badge, '사용 가능');
+});
+
+test('SCR-013 좌석·게이트·예매번호는 아는 것만 한 줄로 잇는다', () => {
+  const card = (over) => walletCardOf({ ticketId: 't1', updatedAt: 0, status: 'ISSUED', ...over }, 0);
+  assert.equal(card({ seatLabel: 'R구역 12열 7번', gateZone: '동문', bookingNumber: 'PK-1' }).seatText, 'R구역 12열 7번 · 게이트 동문 · 예매번호 PK-1');
+  assert.equal(card({ gateZone: '동문' }).seatText, '게이트 동문');
+  assert.equal(card({}).seatText, null);
 });

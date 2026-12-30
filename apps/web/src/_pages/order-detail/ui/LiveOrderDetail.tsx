@@ -242,7 +242,13 @@ function TicketView({ d }: { d: OrderDetail }) {
           <i className="ic ic-won" aria-hidden="true" />
           <div className="banner-body">
             <span className="banner-title">배상금 {won(comp.amount)} · {comp.statusText}</span>
-            회차 취소 배상금입니다. {comp.accountRequired ? '받을 계좌를 입력해 주세요.' : '처리 상태가 바뀌면 알림으로 알려 드립니다.'}
+            {comp.accountRequired ? '회차 취소 배상금입니다. 받을 계좌를 입력해 주세요.' : '회차 취소 배상금입니다.'}
+            {comp.accountRequired && comp.id ? (
+              <Link className="link-more" href={`/my/compensations/${encodeURIComponent(comp.id)}`}>
+                배상금 계좌 입력하기
+                {MORE}
+              </Link>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -270,7 +276,11 @@ function TicketView({ d }: { d: OrderDetail }) {
                 <dt>환급 예정</dt>
                 <dd>{c.dueText}</dd>
               </dl>
-              {c.accountRequired ? <p className="t-sm fw-b tx-warning">환불 계좌 입력이 필요합니다. 고객센터에 문의해 주세요.</p> : null}
+              {c.accountRequired ? (
+                <Link className="btn btn-primary btn-sm self-start" href={`/my/refunds/${encodeURIComponent(c.id)}/account`}>
+                  환불 계좌 입력하기
+                </Link>
+              ) : null}
             </article>
           ))}
         </section>
@@ -284,6 +294,7 @@ function TicketView({ d }: { d: OrderDetail }) {
               {tickets.length === 1 ? '티켓 보기' : `티켓 보기 · ${t.seatLabel ?? t.ticketId.slice(0, 8)}`}
             </Link>
           ))}
+          <p className="t-xs muted w-full">양도와 예매 취소는 티켓 화면에서 할 수 있습니다</p>
         </div>
       ) : null}
 

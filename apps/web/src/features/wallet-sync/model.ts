@@ -14,7 +14,7 @@ export type WalletSyncResult =
   | { kind: 'failed'; reason: WalletSyncFailure };
 
 /** 카드 배지(frontend §4.2.4 '상태별 카드'의 글 그대로) */
-export type WalletBadge = '사용 가능' | '받은 티켓' | '양도 요청 중' | '취소 접수됨' | '환급됨' | '확인 중' | '무효' | '지난 공연';
+export type WalletBadge = '사용 가능' | '받은 티켓' | '양도 요청 중' | '취소 접수됨' | '환급됨' | '확인 중' | '무효' | '지난 공연' | '공연 취소됨' | '일정 변경';
 
 export interface WalletCard {
   ticketId: string;
@@ -22,6 +22,8 @@ export interface WalletCard {
   /** 공연명. null이면 화면은 "공연 정보를 불러오지 못했습니다" */
   title: string | null;
   placeName: string | null;
+  /** 좌석·게이트·예매번호를 한 줄로 이은 글. 아는 것이 없으면 null */
+  seatText: string | null;
   /** 회차 시작(ISO). 요약을 읽었으면 요약 값, 아니면 발권 때 받은 값 */
   startsAt: string | null;
   badge: WalletBadge;
@@ -51,8 +53,22 @@ const CLOSED: Readonly<Record<'TRANSFER_PENDING' | 'CANCEL_REQUESTED' | 'REFUNDE
   CANCEL_REQUESTED: { badge: '취소 접수됨', note: '입장 기록 마감 뒤 환급됩니다' },
   REFUNDED: { badge: '환급됨', note: null },
   FLAGGED: { badge: '확인 중', note: '현장에서 입장 기록을 확인하고 있습니다' },
-  VOIDED: { badge: '무효', note: '입금이 확인되지 않아 티켓이 무효가 되었습니다' },
+  VOIDED: { badge: '무효', note: '쓸 수 없는 티켓입니다. 예매 내역에서 확인해 주세요' },
 };
+
+const newSchedule = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+
+function seatTextOf(s: WalletTicketSnapshot): string | null {
+  const parts = [s.seatLabel, s.gateZone && `게이트 ${s.gateZone}`, s.bookingNumber && `예매번호 ${s.bookingNumber}`].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/** 연기된 회차의 문장. 환급은 결제한 사람만 신청하므로 받은 표에는 새 일정만 적는다 */
+function postponedNoteOf(startsAt: string | null, received: boolean): string {
+  const at = startsAt === null ? Number.NaN : Date.parse(startsAt);
+  const schedule = Number.isNaN(at) ? '공연 일정이 바뀌었습니다' : `공연 일정이 ${newSchedule.format(new Date(at))}으로 바뀌었습니다`;
+  return received ? schedule : `${schedule}. 원하면 예매 취소에서 공제 없이 전액 환급받을 수 있습니다`;
+}
 
 /** QR·등록 버튼 대체 글(데모가 `aria-label^="입장 QR"`로 찾는다) */
 export const walletQrLabel = (ticketId: string): string => `입장 QR, 티켓 ${ticketId}, 15초마다 바뀝니다`;
@@ -67,6 +83,7 @@ export function walletCardOf(snapshot: WalletTicketSnapshot, nowMs: number): Wal
     eventId: snapshot.eventId ?? '',
     title: snapshot.title ?? null,
     placeName: snapshot.placeName ?? null,
+    seatText: seatTextOf(snapshot),
     startsAt: snapshot.startsAt ?? snapshot.eventStartsAt ?? null,
     qrLabel: walletQrLabel(snapshot.ticketId),
     ...(snapshot.status === undefined ? {} : { status: snapshot.status }),
@@ -78,7 +95,9 @@ export function walletCardOf(snapshot: WalletTicketSnapshot, nowMs: number): Wal
   const status = snapshot.status;
   if (status === 'ISSUED' || status === 'ACTIVE' || status === undefined) {
     const ended = snapshot.endsAt !== undefined && Date.parse(snapshot.endsAt) < nowMs;
+    if (snapshot.eventStatus === 'CANCELLED') return { ...base, badge: '공연 취소됨', note: snapshot.received ? '환급은 결제한 분에게 갑니다' : '환급이 진행 중입니다', showQr: false };
     if (ended) return { ...base, badge: '지난 공연', note: null, showQr: false };
+    if (snapshot.eventStatus === 'POSTPONED') return { ...base, badge: snapshot.received ? '받은 티켓' : '일정 변경', note: postponedNoteOf(base.startsAt, base.received), showQr: status !== undefined };
     return { ...base, badge: snapshot.received ? '받은 티켓' : '사용 가능', note: null, showQr: status !== undefined };
   }
   return { ...base, ...CLOSED[status], showQr: false };

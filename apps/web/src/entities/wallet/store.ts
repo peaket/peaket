@@ -51,6 +51,10 @@ export interface WalletTicketSnapshot {
   transferLocked?: boolean;
   /** 게이트 구역(서버가 줄 때만) */
   gateZone?: string;
+  /** 좌석 이름(예 R구역 12열 7번, 서버가 줄 때만) */
+  seatLabel?: string;
+  /** 예매번호(결제한 사람의 표에만) */
+  bookingNumber?: string;
   /** 발권 때 받은 회차 시작(ISO) */
   eventStartsAt?: string;
   /** 받은 티켓(보유자가 결제자가 아님, 목록 항목에 receivedFromNickname null이 없음) */
@@ -65,6 +69,7 @@ export interface WalletTicketSnapshot {
   startsAt?: string;
   entryOpensAt?: string;
   endsAt?: string;
+  eventStatus?: 'SCHEDULED' | 'CANCELLED' | 'POSTPONED';
   /** 퍼블리싱 미리보기의 표시 글(목업 화면만 쓴다) */
   whenText?: string;
   venueName?: string;

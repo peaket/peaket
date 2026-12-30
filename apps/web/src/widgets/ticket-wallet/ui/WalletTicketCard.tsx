@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import type { AdmissionDeviceLiveState } from '@/entities/admission-device';
 import type { WalletCard } from '@/features/wallet-sync';
 import { cx } from '@/shared/lib/cx';
+import { ticketActionsOf } from '../model/ticket-actions';
 import { canReturn } from '../model/transfer-rules';
 import { DeviceQrLazy, ReturnActionLazy as ReturnAction } from './wallet-lazy';
 
@@ -30,17 +31,67 @@ function badgeClass(card: WalletCard): string {
     case '양도 요청 중':
     case '취소 접수됨':
     case '확인 중':
+    case '일정 변경':
       return 'badge badge-warning';
     case '무효':
+    case '공연 취소됨':
       return 'badge badge-danger';
     default:
       return 'badge';
   }
 }
 
-export function TicketCard({ card, qrFallback, admission }: { card: WalletCard; qrFallback: ReactNode; admission: AdmissionDeviceLiveState }) {
+function ActionButton({ href, enabled, noteId, children }: { href: string; enabled: boolean; noteId: string; children: ReactNode }) {
+  if (!enabled) {
+    return (
+      <button className="btn btn-outline" type="button" aria-disabled="true" aria-describedby={noteId}>
+        {children}
+      </button>
+    );
+  }
+  return (
+    <Link className="btn btn-outline" href={href} prefetch={false}>
+      {children}
+    </Link>
+  );
+}
+
+function TicketActionRow({ card, offline }: { card: WalletCard; offline: boolean }) {
+  const actions = ticketActionsOf(card, { nowMs: Date.now(), offline });
+  if (!actions) return null;
+  const base = `/my/tickets/${encodeURIComponent(card.ticketId)}`;
+  const noteId = `wt-act-${card.ticketId}`;
+  return (
+    <div className="col gap-1.5">
+      <div className="grid grid-cols-3 gap-2" role="group" aria-label={`${card.title ?? '티켓'} 할 일`}>
+        <ActionButton href={`${base}/transfer`} enabled={actions.transfer} noteId={noteId}>
+          양도하기
+        </ActionButton>
+        <ActionButton href={`${base}/addons`} enabled={actions.addons} noteId={noteId}>
+          부가 상품
+        </ActionButton>
+        <ActionButton href={`${base}/cancel`} enabled={actions.cancel} noteId={noteId}>
+          예매 취소
+        </ActionButton>
+      </div>
+      <p className="t-xs muted" id={noteId}>
+        {actions.note}
+      </p>
+    </div>
+  );
+}
+
+export interface TicketCardProps {
+  card: WalletCard;
+  qrFallback: ReactNode;
+  admission: AdmissionDeviceLiveState;
+  /** 목록을 받지 못해 저장된 표를 보이는 중 */
+  offline: boolean;
+}
+
+export function TicketCard({ card, qrFallback, admission, offline }: TicketCardProps) {
   const hid = `wt-${card.ticketId}`;
-  const muted = card.badge === '지난 공연' || card.badge === '환급됨' || card.badge === '무효';
+  const muted = card.badge === '지난 공연' || card.badge === '환급됨' || card.badge === '무효' || card.badge === '공연 취소됨';
   const when = whenText(card.startsAt);
   const sub = [when, card.placeName].filter(Boolean).join(' · ');
   return (
@@ -51,6 +102,7 @@ export function TicketCard({ card, qrFallback, admission }: { card: WalletCard; 
             {card.title ?? SUMMARY_FAILED}
           </h3>
           {sub ? <p className="t-sm muted">{sub}</p> : null}
+          {card.seatText ? <p className="t-sm">{card.seatText}</p> : null}
         </div>
         <span className={badgeClass(card)}>{card.badge}</span>
       </div>
@@ -70,6 +122,7 @@ export function TicketCard({ card, qrFallback, admission }: { card: WalletCard; 
           }
         />
       ) : null}
+      <TicketActionRow card={card} offline={offline} />
       {card.received &&
       card.badge === '받은 티켓' &&
       canReturn({ ticketId: card.ticketId, status: card.status, received: card.received, eventStartsAt: card.startsAt ?? undefined, entryOpensAt: card.entryOpensAt ?? undefined }, Date.now()) ? (

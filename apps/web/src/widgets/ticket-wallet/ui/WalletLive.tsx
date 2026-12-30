@@ -280,7 +280,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
     isShort = true;
     body = <ErrorState title="티켓을 불러오지 못했습니다" description="인터넷 연결을 확인한 뒤 다시 시도해 주세요." onRetry={retry} />;
   } else if (detail) {
-    if (found && TicketCard) body = <TicketCard card={found} qrFallback={qrFallback} admission={admission} />;
+    if (found && TicketCard) body = <TicketCard card={found} qrFallback={qrFallback} admission={admission} offline={offline} />;
     else if (sync === 'pending') body = loading;
     else {
       isShort = true;
@@ -321,7 +321,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
           내 티켓
         </h2>
         <div className="grid gap-3 md:grid-cols-2 md:items-start md:gap-x-4 lg:gap-x-6 lg:gap-y-4">
-          {TicketCard ? (cards ?? []).map((c) => <TicketCard key={c.ticketId} card={c} qrFallback={qrFallback} admission={admission} />) : null}
+          {TicketCard ? (cards ?? []).map((c) => <TicketCard key={c.ticketId} card={c} qrFallback={qrFallback} admission={admission} offline={offline} />) : null}
         </div>
       </section>
     );

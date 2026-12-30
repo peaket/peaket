@@ -5,6 +5,9 @@
 // 같은 회차를 동시에 여러 번 물으면 한 요청을 나눠 기다린다. 경로 별칭 없이 상대 경로로 가져온다(node 시험이 바로 읽는다).
 import { fetchOnce } from '../../shared/lib/timed-fetch.ts';
 
+/** 회차 상태(openapi EventStatus). 판매 상태가 아니다 */
+export type EventStatus = 'SCHEDULED' | 'CANCELLED' | 'POSTPONED';
+
 export interface EventSummary {
   eventId: string;
   /** 공연명 */
@@ -19,6 +22,8 @@ export interface EventSummary {
   entryOpensAt?: string;
   /** 공연 종료(ISO, 선택 칸). 월렛의 <지난 공연> 판정에 쓴다 */
   endsAt?: string;
+  /** 취소·연기된 회차인지(선택 칸). 월렛의 <공연 취소됨>·<일정 변경>에 쓴다 */
+  status?: EventStatus;
 }
 
 export type EventSummaryAnswer = { kind: 'ok'; summary: EventSummary } | { kind: 'unreadable' };
@@ -33,11 +38,14 @@ const UNREADABLE: EventSummaryAnswer = { kind: 'unreadable' };
 
 const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 
+const EVENT_STATUSES: ReadonlySet<unknown> = new Set<EventStatus>(['SCHEDULED', 'CANCELLED', 'POSTPONED']);
+const eventStatus = (v: unknown): v is EventStatus => EVENT_STATUSES.has(v);
+
 const isoTime = (v: unknown): v is string => typeof v === 'string' && !Number.isNaN(Date.parse(v));
 
 /** 200 본문 → 요약. 필수 세 칸 가운데 하나라도 없거나 시각이 틀리면 null. 선택 칸(장소·입장 시작·종료)은 모양이 맞을 때만 싣는다 */
 export function eventSummaryOf(eventId: string, body: unknown): EventSummary | null {
-  const b = body as { title?: unknown; startsAt?: unknown; sellerName?: unknown; placeName?: unknown; entryOpensAt?: unknown; endsAt?: unknown } | null;
+  const b = body as { title?: unknown; startsAt?: unknown; sellerName?: unknown; placeName?: unknown; entryOpensAt?: unknown; endsAt?: unknown; status?: unknown } | null;
   if (!b || typeof b !== 'object' || !nonEmpty(b.title) || !nonEmpty(b.sellerName) || !isoTime(b.startsAt)) return null;
   return {
     eventId,
@@ -47,6 +55,7 @@ export function eventSummaryOf(eventId: string, body: unknown): EventSummary | n
     ...(nonEmpty(b.placeName) ? { placeName: b.placeName } : {}),
     ...(isoTime(b.entryOpensAt) ? { entryOpensAt: b.entryOpensAt } : {}),
     ...(isoTime(b.endsAt) ? { endsAt: b.endsAt } : {}),
+    ...(eventStatus(b.status) ? { status: b.status } : {}),
   };
 }
 
