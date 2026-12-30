@@ -348,3 +348,45 @@ test('[W7L2-S2] 로비 참가의 다른 403(human-check-failed·identity-verific
   await h.start();
   assert.deepEqual(h.navs, ['/events/e1#sale-eligibility-required'], '쓰기가 던져도 이동은 그대로');
 });
+
+test('SCR-007 로비에서 기다리는 동안 오픈이 미뤄지면 오픈 직전에 한 번 다시 읽어 새 시각까지 세고, 참가를 다시 하지 않는다(ADR-0706)', async () => {
+  const [T0, T1] = [START + 60_000, START + 30 * 60_000];
+  const reads = [];
+  let published = false;
+  const h = harness({
+    schedule: (now, isFresh) => {
+      reads.push([now, isFresh]);
+      return { openAtMs: isFresh ? T1 : T0, lobbyOpensAtMs: START - 60_000 };
+    },
+    rec: { lobby: { lobbyToken: LT, seedHash: 'cd'.repeat(32), shuffleResultAtMs: T0 + 3000, shuffleSpreadSec: 0 } },
+    handler: ({ m, url }) => (m === 'GET' && url.includes('/shuffle-results/') && published ? reply(200, { [sha(LT)]: 7 }) : reply(404)),
+  });
+  await h.start();
+  assert.equal(h.last().openAt, T0);
+  await h.run(T0 - h.now);
+  assert.deepEqual([h.last().phase, h.last().openAt], ['countdown', T1]);
+  const fresh = reads.filter(([, isFresh]) => isFresh);
+  assert.equal(fresh.length, 1);
+  assert.ok(fresh[0][0] >= T0 - 50_000 && fresh[0][0] <= T0 - 10_000, `${T0 - fresh[0][0]}ms 전`);
+  // 새 오픈까지는 결과를 묻지 않는다
+  await h.run(T1 - h.now);
+  assert.equal(h.calls.filter((c) => c.url.includes('/shuffle-results/')).length, 0);
+  assert.equal(h.calls.filter(isLobbyPost).length, 0);
+  published = true;
+  await h.run(20_000);
+  assert.equal(h.store.read().ticket.seq, 7);
+});
+
+test('SCR-007 미뤄진 것을 오픈 전에 알지 못했어도, 순서 발표가 1분 늦으면 다시 읽어 카운트다운으로 돌아간다(ADR-0706)', async () => {
+  const [T0, T1] = [START + 60_000, START + 30 * 60_000];
+  const h = harness({
+    schedule: (now) => ({ openAtMs: now > T0 ? T1 : T0, lobbyOpensAtMs: START - 60_000 }),
+    rec: { lobby: { lobbyToken: LT, seedHash: 'cd'.repeat(32), shuffleResultAtMs: T0 + 3000, shuffleSpreadSec: 0 } },
+    handler: () => reply(404),
+  });
+  await h.start();
+  await h.run(T0 + 5000 - h.now);
+  assert.equal(h.last().phase, 'calculating');
+  await h.run(100_000);
+  assert.deepEqual([h.last().phase, h.last().openAt], ['countdown', T1]);
+});

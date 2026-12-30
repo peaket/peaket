@@ -103,6 +103,8 @@ export interface BroadcastEvents {
   listOpening(from: Date, until: Date): Promise<BroadcastEvent[]>;
   /** 아직 열지 않았는데 취소된 회차 가운데 오픈 알림 신청이 남은 것 */
   listCancelledBeforeOpen(now: Date): Promise<BroadcastEvent[]>;
+  /** since 뒤에 관제가 지금의 오픈 시각으로 미룬, 아직 오픈 전인 회차(ADR-0706) */
+  listDelayed(since: Date, now: Date): Promise<BroadcastEvent[]>;
   /** 판매가 끝난 회차의 취소표 신청을 끝낸다(SALE_ENDED). 끝낸 수를 돌려준다 */
   endPastSale(now: Date): Promise<number>;
   /** 그 회차를 예매한 사람의 취소표 신청을 끝낸다(BOOKED). 예매 뒤에 만든 신청은 그대로 둔다 */

@@ -425,3 +425,39 @@ test('SCR-048 휴대폰에서는 승인도 이름 고치기도 하지 못하고,
   assert.ok(s.text().includes('이 작업은 태블릿이나 데스크톱에서 합니다'));
   assert.equal(s.server.count('GET', LIST), 0, '공연을 고르면 목록은 읽지 않는다');
 });
+
+test('S-T62 ⑩ 오픈 미루기는 총괄 책임자가 시각·사유·파트너 확인을 적고 다시 인증한 뒤에만 보내고, 대기열에 닿지 못하면 다시 누르라고 알린다', async (t) => {
+  const path = '/v1/ops/events/event-1-a/open-delays';
+  await t.test('총괄 책임자', async (tt) => {
+    const answers = [status(503, 'open-delay-not-reached'), ok({ openAt: '2027-01-10T10:30:00.000Z' })];
+    const s = await openReviews(tt, reviewServer(approved(1), { [`POST ${path}`]: (req) => answers.shift()(req) }), 'commander');
+    await s.click(s.buttons('오픈 미루기')[0]);
+    const submit = () => s.inDialog('다시 인증하고 미루기');
+    assert.equal(submit().props.disabled, true, '지금 시각 그대로는 보내지 못한다');
+    await s.change(s.byId('sr-delay-at'), '2027-01-10T18:30');
+    assert.ok(s.text().includes('지금 오픈보다 늦은 시각만 고를 수 있습니다'));
+    await s.change(s.byId('sr-delay-at'), '2027-01-10T19:30');
+    await s.change(s.byId('sr-delay-reason'), ' 결제사 장애 ');
+    assert.equal(submit().props.disabled, true, '파트너 확인이 없으면 보내지 못한다');
+    await s.change(s.byId('sr-delay-partner'), '담당자와 통화');
+    await s.click(submit());
+    assert.deepEqual(s.sent(path), [], '다시 인증하기 전에는 보내지 않는다');
+    await passReauth(s);
+    await s.until(() => s.text().includes('이대로 두면 옛 시각에 열릴 수 있습니다'), '닿지 못함');
+    await s.click(submit());
+    await passReauth(s);
+    await s.until(() => s.text().includes('미뤘습니다'), '미룸');
+    const body = { openAt: '2027-01-10T10:30:00.000Z', reason: '결제사 장애', partnerConfirmation: '담당자와 통화' };
+    assert.deepEqual(s.sent(path).map(bodyOf), [body, body]);
+    assert.equal(s.sent(path)[0].headers['x-reauth-token'], 'reauth-token');
+  });
+  await t.test('운영자에게는 단추가 없다', async (tt) => {
+    const s = await openReviews(tt, reviewServer(approved(1)));
+    assert.equal(s.buttons('오픈 미루기').length, 0);
+  });
+  await t.test('이미 열린 회차에는 단추가 없다', async (tt) => {
+    const opened = approved(1, { events: [event('event-1-a', { scale: 'SMALL', openAt: '2026-01-10T10:00:00.000Z' })] });
+    const s = await openReviews(tt, reviewServer(opened), 'commander');
+    assert.equal(s.buttons('오픈 미루기').length, 0);
+  });
+});

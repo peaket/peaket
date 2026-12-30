@@ -282,6 +282,7 @@ export { PromNotifySignals, type PromNotifySignalsOptions } from './adapters/pro
 // 파트너 콘솔 알림함(notify §4.17, SCR-062, ADR-0509). 다른 컨텍스트는 자기 트랜잭션에서 insertPartnerInbox로 넣고, 커밋된 뒤 PartnerInboxSignals로 센다
 export {
   PARTNER_INBOX_RETENTION_DAYS,
+  eventOpenDelayedEntry,
   saleReviewApprovedEntry,
   productionImageModeratedEntry,
   saleReviewRejectedEntry,

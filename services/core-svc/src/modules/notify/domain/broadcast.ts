@@ -11,7 +11,12 @@ const DAY = 24 * HOUR;
 export type OpenPhase = 'OPEN_EMAIL' | 'OPEN_VERIFY_PUSH' | 'OPEN_LOBBY_PUSH';
 export type CancelPhase = 'CANCEL_PUSH' | 'CANCEL_EMAIL';
 /** OPEN_CANCELLED_EMAIL: 오픈 전에 회차가 취소됐다는 이메일 한 통(notify §5.6) */
-export type BroadcastPhase = OpenPhase | 'OPEN_CANCELLED_EMAIL' | CancelPhase;
+export type BroadcastPhase = OpenPhase | 'OPEN_CANCELLED_EMAIL' | DelayedPhase | CancelPhase;
+/** 관제가 오픈을 미뤘다고 바로 알리는 두 단계(ADR-0706). 옛 시각에 기다리는 사람이 있어 이메일만으로는 늦다 */
+export type DelayedPhase = 'OPEN_DELAYED_PUSH' | 'OPEN_DELAYED_EMAIL';
+export const DELAYED_PHASES: readonly DelayedPhase[] = ['OPEN_DELAYED_PUSH', 'OPEN_DELAYED_EMAIL'];
+/** 미룬 지 이만큼 안에서만 알린다 [가정]. 발송기가 오래 멈췄다 살아나 묵은 소식을 보내지 않는다 */
+export const DELAYED_NEWS_MS = 6 * HOUR;
 export const OPEN_PHASES: readonly OpenPhase[] = ['OPEN_EMAIL', 'OPEN_VERIFY_PUSH', 'OPEN_LOBBY_PUSH'];
 export const CANCEL_PHASES: readonly CancelPhase[] = ['CANCEL_PUSH', 'CANCEL_EMAIL'];
 export const isCancelPhase = (p: BroadcastPhase): p is CancelPhase => p === 'CANCEL_PUSH' || p === 'CANCEL_EMAIL';
@@ -114,6 +119,15 @@ export const planOpenCancelledWindow = (now: Date, targets: number): BroadcastWi
   return { start: now, end: new Date(end), expiresAt: new Date(end + DAY) };
 };
 
+/** 미룬 소식은 지금부터 되도록 짧게 보낸다. 새 오픈을 지나면 쓸모가 없다 */
+export function planOpenDelayedWindow(phase: DelayedPhase, e: BroadcastEvent, now: Date, targets: number): BroadcastWindow | null {
+  const perSecond = phase === 'OPEN_DELAYED_PUSH' ? CANCEL_PUSH_PER_SECOND : EMAIL_PER_SECOND;
+  const last = e.openAt.getTime() - MIN_REMAINING_MS;
+  if (now.getTime() >= last) return null;
+  const end = Math.min(last, now.getTime() + Math.max(10 * SECOND, (targets / perSecond) * SECOND));
+  return { start: now, end: new Date(end), expiresAt: e.openAt };
+}
+
 /** 조각의 보낼 시각. 먼저 신청한 사람이 늘 먼저 받지 않게 발송마다 다르게 흩는다(notify §4.2) */
 export function chunkSlotAt(key: string, seed: string, chunkNo: number, w: Pick<BroadcastWindow, 'start' | 'end'>): Date {
   const length = Math.max(1, w.end.getTime() - w.start.getTime());
@@ -182,6 +196,13 @@ function textOf(phase: BroadcastPhase, title: string, e: BroadcastEvent, o: Mess
     case 'OPEN_LOBBY_PUSH':
       if (!hasLobby(e)) return { title, body: `${open} 정각에 대기열이 열립니다. 공연 상세에서 사람 확인을 미리 마쳐 두세요.${verify}` };
       return { title: `${title} 대기실이 열렸습니다`, body: `${open} 전까지 언제 들어오셔도 순서는 같습니다.${verify}` };
+    case 'OPEN_DELAYED_PUSH':
+      return { title: `${title} 오픈이 미뤄졌습니다`, body: `새 오픈은 ${dayText(e.openAt)}입니다.${e.lobbyShuffle ? ' 이미 대기실에 들어온 분의 추첨 자격은 그대로입니다.' : ''}` };
+    case 'OPEN_DELAYED_EMAIL':
+      return {
+        title: `[피켓] ${title} 오픈이 ${dayText(e.openAt)}로 미뤄졌습니다`,
+        body: `신청하신 회차의 새 오픈은 ${dayText(e.openAt)}입니다. 오픈 알림은 새 시각에 맞춰 다시 보냅니다.${e.lobbyShuffle ? ` 대기실은 ${clockText(lobby)}에 열립니다. 이미 대기실에 들어온 분의 추첨 자격은 그대로입니다.` : ''}`,
+      };
     case 'OPEN_CANCELLED_EMAIL':
       return { title: `[피켓] ${title} 회차가 취소되었습니다`, body: `신청하신 ${dayText(e.startsAt)} 회차는 취소되어 오픈하지 않습니다.` };
     case 'CANCEL_PUSH':
@@ -197,6 +218,6 @@ export const broadcastDedupKey = (b: { phase: BroadcastPhase; eventId: string; v
 
 /** 그 중복 키를 만든 발송. 대량 발송이 만든 작업이 아니면 null */
 export function broadcastOfDedupKey(dedupKey: string): { phase: BroadcastPhase; eventId: string; version: string } | null {
-  const m = /^(OPEN_EMAIL|OPEN_VERIFY_PUSH|OPEN_LOBBY_PUSH|OPEN_CANCELLED_EMAIL|CANCEL_PUSH|CANCEL_EMAIL):([0-9a-f-]{36}):([^:]+):/.exec(dedupKey);
+  const m = /^(OPEN_EMAIL|OPEN_VERIFY_PUSH|OPEN_LOBBY_PUSH|OPEN_CANCELLED_EMAIL|OPEN_DELAYED_PUSH|OPEN_DELAYED_EMAIL|CANCEL_PUSH|CANCEL_EMAIL):([0-9a-f-]{36}):([^:]+):/.exec(dedupKey);
   return m ? { phase: m[1] as BroadcastPhase, eventId: m[2]!, version: m[3]! } : null;
 }

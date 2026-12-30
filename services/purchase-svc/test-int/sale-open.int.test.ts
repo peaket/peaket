@@ -182,6 +182,22 @@ describe('purchase 판매 열기(실제 PostgreSQL·Valkey, S-T41 ⑦⑨)', () =
     expect(await saleMsgs(w.eventId)).toHaveLength(2);
   });
 
+  test('S-T62 ⑪ 오픈 전에 다시 열면 바뀐 오픈 시각을 받아 옛 시각에 ON_SALE이 되지 않고, 열린 뒤에는 바꾸지 않는다(ADR-0706)', async () => {
+    const w = world({ openAt: BASE, startsAt: BASE + 3 * DAY });
+    await w.open.run({ eventId: w.eventId, openAtMs: w.openAt, startsAtMs: w.startsAt });
+    const later = BASE + 30 * 60_000;
+    await w.open.run({ eventId: w.eventId, openAtMs: later, startsAtMs: w.startsAt });
+    const moved = await rowOf(w.eventId);
+    expect(moved).toMatchObject({ status: 'UPCOMING', version: '2', available: SEAT_COUNT });
+    expect(new Date(moved!.open_at as string).getTime()).toBe(later);
+    // 같은 시각으로 다시 열면 판을 올리지 않는다
+    await w.open.run({ eventId: w.eventId, openAtMs: later, startsAtMs: w.startsAt });
+    expect((await rowOf(w.eventId))!.version).toBe('2');
+    await q(`update event_sale set status = 'ON_SALE', version = 3 where event_id = $1`, [w.eventId]);
+    await w.open.run({ eventId: w.eventId, openAtMs: later + 60_000, startsAtMs: w.startsAt });
+    expect(new Date((await rowOf(w.eventId))!.open_at as string).getTime()).toBe(later);
+  });
+
   test('S-T41 ⑦_ openAt+1ms도 다음 틱이 ON_SALE로 바꾸고, 판매 종료 지난 회차·좌석맵이 없는 회차는 409이고 행을 만들지 않는다', async () => {
     const openAt = BASE + DAY;
     const late = world({ openAt, startsAt: openAt + 3 * DAY });

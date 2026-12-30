@@ -46,7 +46,7 @@ import { useSelectedRound } from './round-context';
  * 브라우저로 넘기는 값(서버 → 클라이언트, 평평한 값만). 버튼을 고르는 값(CtaData: 로그인·가입 주소와 로비 여부 hasLobby)을 넓힌다
  */
 export type BookingData = CtaData &
-  Pick<EventDetail, 'title' | 'status' | 'openAtMs' | 'lobbyOpensAtMs' | 'saleEndsAtMs' | 'openText' | 'tiers' | 'salePhases' | 'sellerName'> & {
+  Pick<EventDetail, 'title' | 'status' | 'openAtMs' | 'lobbyOpensAtMs' | 'saleEndsAtMs' | 'openText' | 'delayedFromText' | 'tiers' | 'salePhases' | 'sellerName'> & {
   /** en·ja·zh 화면의 구매 조건 알림(POL-001, docs/frontend.md §5.12) */
   domesticPhoneNotice?: string;
   /** 현재 화면 로케일. 한국어는 없다 */
@@ -205,6 +205,11 @@ export function BookingFacts({ prefix, data: given, dividers = false, className 
             </>
           ) : null}
         </p>
+        {data.delayedFromText ? (
+          <p className="t-sm" role="note">
+            오픈이 미뤄졌습니다. 처음 알린 시각은 {data.delayedFromText}입니다
+          </p>
+        ) : null}
       </div>
       {presale ? (
         <div className="col" style={{ gap: 4 }}>

@@ -6474,6 +6474,34 @@ export const GetOpsEventDemandForecastResponse = zod.object({
 }).describe('수요 예측(POL-030, ADR-0078 결정 1). 개인정보 없음')
 
 /**
+ * SCR-048, ADR-0706. 판매 승인된 회차의 오픈을 뒤로 옮긴다. 오픈 1분 전까지만 되고, 새 시각은 지금부터 10분 뒤보다 늦은 5분 단위이며 온라인 판매 종료보다 앞서야 한다. 새 시각이 대기열에 닿은 뒤에만 200이다. 503 open-delay-not-reached면 같은 시각으로 바로 다시 보낸다(시각은 한 번만 옮겨진다). 대기실에 이미 들어온 사람의 추첨 자격은 그대로다. 오픈 알림을 신청한 사람과 파트너에게 알리고 감사 로그에 남긴다
+ * @summary 오픈 미루기(commander 1인, 재인증·사유·파트너 확인 필수). 앞당기기는 없음
+ */
+export const CreateOpsEventOpenDelayParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const CreateOpsEventOpenDelayHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('guidelines §7')
+})
+
+export const createOpsEventOpenDelayBodyReasonMax = 500;
+
+export const createOpsEventOpenDelayBodyPartnerConfirmationMax = 200;
+
+
+
+export const CreateOpsEventOpenDelayBody = zod.object({
+  "openAt": zod.iso.datetime({"offset":true}).describe('새 오픈 시각'),
+  "reason": zod.string().min(1).max(createOpsEventOpenDelayBodyReasonMax).describe('미루는 까닭. 파트너 알림에도 싣는다(앞 200자)'),
+  "partnerConfirmation": zod.string().min(1).max(createOpsEventOpenDelayBodyPartnerConfirmationMax).describe('파트너의 누구에게 언제 확인했는지. 판매 조건은 파트너의 것이다(POL-037)')
+}).strict()
+
+export const CreateOpsEventOpenDelayResponse = zod.object({
+  "openAt": zod.iso.datetime({"offset":true})
+})
+
+/**
  * POL-030, 추천 적용 2026-10-21, ADR-0078 결정 1. 사유 필수, 감사 로그에 남는다. 올리면 변경 동결 달력이 다음 갱신(10분 안)에 창을 다시 계산한다(devops §8.1). LARGE로 올릴 때 다른 LARGE 공연과 오픈 30분 안이면 409이고, commander가 재인증하고 intervalException=true와 사유를 주면 '간격 예외'로 올린다(두 회차의 CDN 한도와 동결 창을 다시 확인한다). 오픈 시각 검사는 판매 승인과 같은 잠금으로 직렬화한다
  * @summary 회차의 공연 규모 올리기(operator 이상, 판매 승인 뒤 T-30분 점검 시작 전까지). 내리기는 없음
  */

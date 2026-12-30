@@ -33,6 +33,7 @@ export interface EventPublicSummary {
   placeName?: string;
   placeAddress?: string;
   openAt: string;
+  openDelayedFrom?: string;
   lobbyOpensAt: string | null;
   entryOpensAt: string | null;
   endsAt: string;
@@ -96,6 +97,8 @@ export class GetEventSummary {
       artists: row.artists.slice(0, MAX_ARTISTS),
       ...(place ? { placeId: place.id, placeName: place.name, placeAddress: place.address } : {}),
       openAt: e.openAt.toISOString(),
+      // 오픈이 지난 뒤에는 미뤘던 일을 더 알릴 까닭이 없다
+      ...(e.openDelayedFrom && now < e.openAt ? { openDelayedFrom: e.openDelayedFrom.toISOString() } : {}),
       lobbyOpensAt: lobby ? lobby.toISOString() : null,
       entryOpensAt: e.entryOpensAt ? e.entryOpensAt.toISOString() : null,
       endsAt: e.endsAt.toISOString(),

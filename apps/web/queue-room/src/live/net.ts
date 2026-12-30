@@ -108,8 +108,8 @@ export interface Net {
   send(url: string, method: 'POST' | 'DELETE', signal?: AbortSignal): Promise<Reply>;
   /** 대기열 파일(쿠키 없음). noStore면 브라우저 캐시를 건너뛴다 */
   getFile(url: string, noStore: boolean, signal?: AbortSignal): Promise<Reply>;
-  /** 공개 GET(쿠키 없음, 공연 공개 요약) */
-  getPublic(url: string, signal?: AbortSignal): Promise<Reply>;
+  /** 공개 GET(쿠키 없음, 공연 공개 요약). isFresh면 브라우저에 남은 답을 쓰지 않고 CDN에 다시 묻는다 */
+  getPublic(url: string, signal?: AbortSignal, isFresh?: boolean): Promise<Reply>;
   /** 팬 API GET(쿠키를 싣고 브라우저 캐시를 건너뛴다, 예매 제한 조회 ADR-0213 결정 4) */
   getFan(url: string, signal?: AbortSignal): Promise<Reply>;
 }
@@ -122,7 +122,7 @@ export function createNet(fetchImpl: FetchLike, now: () => number): Net {
       guarded(fetchImpl, url, { method: 'POST', credentials: 'include', cache: 'no-store', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, signal, now),
     send: (url, method, signal) => guarded(fetchImpl, url, { method, credentials: 'include', cache: 'no-store' }, signal, now),
     getFile: (url, noStore, signal) => guarded(fetchImpl, url, { credentials: 'omit', ...(noStore ? { cache: 'no-store' as const } : {}) }, signal, now),
-    getPublic: (url, signal) => guarded(fetchImpl, url, { credentials: 'omit' }, signal, now),
+    getPublic: (url, signal, isFresh = false) => guarded(fetchImpl, url, { credentials: 'omit', ...(isFresh ? { cache: 'no-cache' as const } : {}) }, signal, now),
     getFan: (url, signal) => guarded(fetchImpl, url, { credentials: 'include', cache: 'no-store' }, signal, now),
   };
 }

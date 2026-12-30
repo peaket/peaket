@@ -211,6 +211,10 @@ export class MemoryBroadcastEvents implements BroadcastEvents {
     const waiting = new Set([...this.fan.subscriptions.values()].filter((s) => s.kind === 'OPEN').map((s) => s.eventId));
     return (await this.#all()).filter((e) => e.status === 'CANCELLED' && e.openAt > now && waiting.has(e.eventId));
   }
+  async listDelayed(since: Date, now: Date) {
+    const all = await this.#all();
+    return all.filter((e) => e.onSale && e.status !== 'CANCELLED' && e.openAt > now && this.repo.openDelays.some((d) => d.eventId === e.eventId && d.toOpenAt.getTime() === e.openAt.getTime() && d.changedAt > since));
+  }
   async endPastSale(now: Date) {
     let n = 0;
     for (const [key, s] of this.fan.subscriptions) {

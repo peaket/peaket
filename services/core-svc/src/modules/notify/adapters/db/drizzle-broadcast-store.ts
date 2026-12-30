@@ -354,6 +354,11 @@ export class DrizzleBroadcastEvents implements BroadcastEvents {
     return this.#list(sql`e.open_at > ${now} and e.status = 'CANCELLED' and exists (select 1 from notification_subscription ns where ns.event_id = e.id and ns.kind = 'OPEN')`);
   }
 
+  /** since 뒤에 지금의 오픈 시각으로 미룬 회차(event_open_delay, 0185) */
+  listDelayed(since: Date, now: Date) {
+    return this.#list(sql`e.open_at > ${now} and e.status <> 'CANCELLED' and ${ON_SALE} and exists (select 1 from event_open_delay d where d.event_id = e.id and d.to_open_at = e.open_at and d.changed_at > ${since})`);
+  }
+
   async endPastSale(now: Date) {
     const r = await this.db.db.execute(sql`
       update notification_subscription ns set status = 'ENDED', end_reason = 'SALE_ENDED', updated_at = ${now}

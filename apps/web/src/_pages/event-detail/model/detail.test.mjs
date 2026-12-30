@@ -51,6 +51,8 @@ test('[ASVS v5.0.0-1.2.1] 공연 상세 응답을 한국 시각 글과 화면 �
   assert.equal(d.title, 'LUMEN 콘서트 2026 서울');
   assert.equal(d.roundLabel, '12/24(목) 19:00');
   assert.equal(d.openText, '11/20(금) 20:00');
+  assert.equal('delayedFromText' in d, false);
+  assert.equal(toEventDetail(api({ openDelayedFrom: '2026-11-20T10:30:00.000Z' })).delayedFromText, '11/20(금) 19:30');
   assert.equal(d.lobbyText, '19:50');
   assert.equal(d.openTimeText, '20:00');
   assert.equal(d.infoLine, '피켓 아레나 · 150분 · 만 7세 이상');

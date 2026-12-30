@@ -125,6 +125,27 @@ function harness(o: { openAt?: number; nowMs?: number; sms?: boolean } = {}) {
 }
 
 describe('오픈 알림', () => {
+  test('N-T1 ⑩ 관제가 오픈을 미루면 신청한 사람에게 바로 한 번 알리고, 옛 시각의 안내는 거두고 새 시각에 맞춰 다시 보낸다(ADR-0706)', async () => {
+    const t = harness();
+    await t.fanOf();
+    await t.runTo(OPEN - 5 * MIN);
+    const [mailed, pushed] = [t.mails.length, t.pushes.length];
+    const next = OPEN + 30 * MIN;
+    const e = t.repo.events.get(t.eventId)!;
+    t.repo.events.set(t.eventId, { ...e, openAt: new Date(next) });
+    t.repo.openDelays.push({ id: randomUUID(), eventId: t.eventId, promoterId: randomUUID(), fromOpenAt: new Date(OPEN), toOpenAt: new Date(next), reason: '결제사 장애', partnerConfirmation: '확인', changedBy: randomUUID(), changedAt: new Date(t.clock.now()), auditSentAt: null, auditRefusedCount: 0, auditFailedAt: null });
+    await t.runTo(OPEN);
+    const news = { mails: t.mails.slice(mailed), pushes: t.pushes.slice(pushed) };
+    expect(news.mails.map((m) => m.subject)).toContain('[피켓] 겨울 콘서트 오픈이 12/10 20:30로 미뤄졌습니다');
+    expect(news.pushes.map((p) => [t.textOf(p).title, t.textOf(p).body])).toEqual([['겨울 콘서트 오픈이 미뤄졌습니다', '새 오픈은 12/10 20:30입니다. 이미 대기실에 들어온 분의 추첨 자격은 그대로입니다.']]);
+    await t.runTo(next + HOUR);
+    const delayedMails = t.mails.filter((m) => m.subject.includes('미뤄졌습니다'));
+    expect(delayedMails).toHaveLength(1);
+    // 새 대기실이 열리면 그 안내가 다시 한 번 간다
+    const lobby = t.pushes.filter((p) => p.at >= next - 10 * MIN).map((p) => t.textOf(p).title);
+    expect(lobby).toEqual(['겨울 콘서트 대기실이 열렸습니다']);
+  });
+
   test('N-T1 ① 세 단계가 창 안에 한 번씩 가고 오픈 뒤에는 아무것도 가지 않는다', async () => {
     const t = harness();
     const verified = await t.fanOf();

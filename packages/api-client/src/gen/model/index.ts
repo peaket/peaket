@@ -279,6 +279,8 @@ export * from './createOpsEventCancellationPauseBodyPg';
 export * from './createOpsEventCancellationRejectionBody';
 export * from './createOpsEventCancellationResumptionBody';
 export * from './createOpsEventCancellationResumptionBodyPg';
+export * from './createOpsEventOpenDelay200';
+export * from './createOpsEventOpenDelayBody';
 export * from './createOpsEventScaleChangeBody';
 export * from './createOpsEventScaleChangeBodyScale';
 export * from './createOpsEvidenceBundleHoldEndConfirmation200';

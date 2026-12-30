@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 1c9a97ac269bdfda996ebcb44dd0b1001f1a664d94129fc19d980e04d310a8b5
+# openapi info.version 1.0.0-draft · 계약 sha256 acc58c0c091d099886c88e588f3b2578e0d7f931a222f74f34240467d3196435
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -210,6 +210,10 @@ spec:
           method: TRACE
         - path:
             type: RegularExpression
+            value: /v1/ops/events/[^/]+/open-delays(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
             value: /v1/ops/events/[^/]+/readiness(/.*)?
           method: TRACE
         - path:
@@ -268,10 +272,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/notification-deliveries(/.*)?
           method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-templates(/.*)?
-          method: TRACE
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -284,6 +284,10 @@ spec:
             kind: HTTPRouteFilter
             name: peaket-trace-not-allowed
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates(/.*)?
+          method: TRACE
         - path:
             type: RegularExpression
             value: /v1/ops/order-trails(/.*)?
@@ -879,6 +883,14 @@ spec:
         - path:
             type: Exact
             value: /v1/ops/events
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/open-delays
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/open-delays
           method: OPTIONS
         - path:
             type: RegularExpression

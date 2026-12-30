@@ -534,6 +534,11 @@ x-peaket-problem-types:
     sale-setting-locked: { status: 409, title: "지금은 바꿀 수 없는 항목입니다" }
     sale-suspension-conflict: { status: 409, title: "판매 승인 상태와 맞지 않습니다" }
     scale-change-closed: { status: 409, title: "규모를 바꿀 수 있는 시각이 지났습니다" }
+    open-delay-not-on-sale: { status: 422, title: "판매 승인되어 팬에게 열린 회차만 오픈을 미룰 수 있습니다" }
+    open-delay-closed: { status: 409, title: "오픈이 1분 안으로 남았거나 이미 열려 미룰 수 없습니다" }
+    open-delay-time-invalid: { status: 422, title: "미룰 수 없는 오픈 시각입니다" }
+    open-delay-breaks-presale: { status: 422, title: "선예매 기간이 사라지는 시각으로는 미룰 수 없습니다" }
+    open-delay-not-reached: { status: 503, title: "새 오픈 시각이 대기열에 아직 닿지 못했습니다" }
     scale-change-not-approved: { status: 422, title: "판매 승인된 공연만 규모를 올릴 수 있습니다" }
     scale-change-not-up: { status: 422, title: "지금보다 큰 규모로만 올릴 수 있습니다" }
     box-office-closed: { status: 409, title: "매표소가 열려 있지 않습니다" }
@@ -1375,15 +1380,17 @@ components:
       required: [notificationId, kind, vars, targetId, createdAt, readAt]
       properties:
         notificationId: { type: string, format: uuid }
-        kind: { type: string, description: "알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청), BOX_OFFICE_UNSETTLED(매표소 판매가 끝나지 않은 채 남음) 열일곱이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682·ADR-0690). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다" }
+        kind: { type: string, description: "알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청), EVENT_OPEN_DELAYED(관제가 회차의 오픈을 미룸), BOX_OFFICE_UNSETTLED(매표소 판매가 끝나지 않은 채 남음) 열일곱이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682·ADR-0690). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다" }
         vars:
           type: object
           description: "그 종류의 글에 넣을 값. 그 종류가 쓰는 칸만 있다"
           properties:
-            productionTitle: { type: string, description: "공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED)" }
+            productionTitle: { type: string, description: "공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED, EVENT_OPEN_DELAYED)" }
             reason: { type: string, description: "SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED에서도 운영자가 쓴 까닭이다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다. PAYOUT_HELD에서는 보류한 까닭이고 KYC(판매자 확인)·ACCOUNT_MISMATCH(예금주 다름)·BALANCE(지급 준비)·SALE_SUSPENDED(판매 중지)·RECALCULATION(다시 계산) 가운데 하나다" }
             changedAt: { type: string, format: date-time, description: "정산 계좌를 바꾼 시각(PAYOUT_ACCOUNT_CHANGED)" }
             holdUntil: { type: string, format: date-time, description: "새 계좌로 지급하지 않는 기간의 끝(PAYOUT_ACCOUNT_CHANGED)" }
+            fromOpenAt: { type: string, format: date-time, description: "미루기 전 오픈 시각(EVENT_OPEN_DELAYED)" }
+            openAt: { type: string, format: date-time, description: "새 오픈 시각(EVENT_OPEN_DELAYED)" }
             orderNumber: { type: string, description: "상품 주문번호(MERCH_RETURN_REQUESTED)" }
             imageKind: { type: string, description: "POSTER(포스터) 또는 DETAIL(상세 이미지)(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED)" }
             basis: { type: string, description: "내린 근거. LEGAL_REPORT·RIGHTS·POLICY 가운데 하나다(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED)" }
@@ -2017,6 +2024,7 @@ components:
             latitude: { type: number, minimum: -90, maximum: 90 }
             longitude: { type: number, minimum: -180, maximum: 180 }
         openAt: { type: string, format: date-time, description: "티켓 오픈(T=0)" }
+        openDelayedFrom: { type: string, format: date-time, description: "관제가 오픈을 미뤘으면 처음 알린 오픈 시각(ADR-0706). 오픈 전에만 준다" }
         lobbyOpensAt: { type: [string, 'null'], format: date-time, description: "로비 개방(오픈 − 로비 분). 로비 셔플을 끈 회차(FIFO)는 null" }
         entryOpensAt: { type: [string, 'null'], format: date-time, description: "입장 시작" }
         endsAt: { type: string, format: date-time, description: "공연 종료 예정" }
@@ -9080,6 +9088,48 @@ paths:
     get: { operationId: listOpsSearchZeroResultQueries, tags: [ops], x-peaket-roles: [viewer, operator, commander], summary: "결과 0건 검색어 주간 목록(viewer 이상)", description: "docs/features/search.md §11 '0건 검색어 목록', 추천 적용 2026-12-03, ADR-0414. 그 주(KST 월요일 0시부터 7일)에 서로 다른 검색 요청으로 5번 [가정] 이상 결과가 0건이었던 검색어를 많은 차례로 50개 준다. 같은 횟수는 검색어 글자 차례다. 검색어는 search_query 줄과 같은 값(정규화하고 이메일·전화·5자리 이상 숫자를 가린 50자 이하)이고 계정·IP와 잇지 않는다. CDN이 받아 준 검색은 세지 않으므로 횟수는 대략이다. 운영자는 이 목록을 보고 다른 이름을 더한다. 주가 끝나고 30일이 지나면 그 주 목록은 지워진다", security: [{ opsCookie: [] }], parameters: [{ name: weekStart, in: query, required: false, schema: { type: string, format: date }, description: "그 주 월요일(KST 날짜). 없으면 지난주다. 월요일이 아니면 400" }], responses: { '200': { description: 목록, content: { application/json: { schema: { type: object, required: [weekStart, minCount, items], properties: { weekStart: { type: string, format: date, description: "그 주 월요일(KST 날짜)" }, minCount: { type: integer, description: "목록에 오르는 최소 횟수(5 [가정])" }, items: { type: array, maxItems: 50, items: { type: object, required: [query, count], properties: { query: { type: string, description: "가린 정규화 검색어(코드 포인트 50자 이하)" }, count: { type: integer, minimum: 1, description: "그 주에 결과 0건이었던 검색 요청 수(대략)" } } } } } } } } }, '400': { $ref: '#/components/responses/Problem', description: "weekStart가 날짜가 아니거나 월요일이 아님" } } }
   /v1/ops/events/{eventId}/demand-forecast:
     get: { operationId: getOpsEventDemandForecast, tags: [ops], x-peaket-roles: [viewer, operator, commander], summary: "수요 예측 조회(viewer 이상)", description: "POL-030, 추천 적용 2026-10-21, ADR-0078 결정 1. 예상 진입 인원 = 오픈 알림 구독 수 × 구독 대비 진입 비율이다. 비율은 구독 수가 이 회차의 0.5~2배 [가정]인 지난 회차(골드, 최근 2년)의 '실제 진입 ÷ 오픈 30분 전 구독 수' 중앙값과 75번째 백분위이고, 그런 회차가 10개 미만이면 기본 비율(중앙 2.0·상단 3.0 [가정])을 쓴다. 판매 승인 화면을 열 때, 승인 뒤 매일 09:00 [가정], T-30분 점검 때 계산하며 가장 최근 값을 준다. 머신러닝이 아니다. 회차 경로다(판매 승인은 공연 단위, ADR-0093)", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }], responses: { '200': { description: "가장 최근 예측", content: { application/json: { schema: { $ref: '#/components/schemas/DemandForecast' } } } }, '404': { $ref: '#/components/responses/Problem', description: "공연 없음" } } }
+  /v1/ops/events/{eventId}/open-delays:
+    post:
+      operationId: createOpsEventOpenDelay
+      tags: [ops]
+      x-peaket-roles: [commander]
+      x-peaket-trace-rare: true
+      summary: "오픈 미루기(commander 1인, 재인증·사유·파트너 확인 필수). 앞당기기는 없음"
+      description: "SCR-048, ADR-0706. 판매 승인된 회차의 오픈을 뒤로 옮긴다. 오픈 1분 전까지만 되고, 새 시각은 지금부터 10분 뒤보다 늦은 5분 단위이며 온라인 판매 종료보다 앞서야 한다. 새 시각이 대기열에 닿은 뒤에만 200이다. 503 open-delay-not-reached면 같은 시각으로 바로 다시 보낸다(시각은 한 번만 옮겨진다). 대기실에 이미 들어온 사람의 추첨 자격은 그대로다. 오픈 알림을 신청한 사람과 파트너에게 알리고 감사 로그에 남긴다"
+      security:
+        - opsCookie: []
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+        - { name: X-Reauth-Token, in: header, required: true, description: "guidelines §7", schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [openAt, reason, partnerConfirmation]
+              properties:
+                openAt: { type: string, format: date-time, description: "새 오픈 시각" }
+                reason: { type: string, minLength: 1, maxLength: 500, description: "미루는 까닭. 파트너 알림에도 싣는다(앞 200자)" }
+                partnerConfirmation: { type: string, minLength: 1, maxLength: 200, description: "파트너의 누구에게 언제 확인했는지. 판매 조건은 파트너의 것이다(POL-037)" }
+      responses:
+        '200':
+          description: "미뤘고 새 시각이 대기열에 닿았다"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [openAt]
+                properties:
+                  openAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/Problem', description: "본문 모양 오류" }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "commander가 아님, reauth-required" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차" }
+        '409': { $ref: '#/components/responses/Problem', description: "open-delay-closed: 오픈 1분 전이 지남. open-too-close·open-maintenance-window: 다른 공연의 오픈과 5분 안이거나 정비 시간(가능한 시각을 함께 준다)" }
+        '422': { $ref: '#/components/responses/Problem', description: "open-delay-not-on-sale, open-delay-time-invalid, open-delay-breaks-presale" }
+        '503': { $ref: '#/components/responses/Problem', description: "open-delay-not-reached, reauth-unavailable" }
   /v1/ops/events/{eventId}/scale-changes:
     post: { operationId: createOpsEventScaleChange, tags: [ops], x-peaket-roles: [operator, commander], summary: "회차의 공연 규모 올리기(operator 이상, 판매 승인 뒤 T-30분 점검 시작 전까지). 내리기는 없음", description: "POL-030, 추천 적용 2026-10-21, ADR-0078 결정 1. 사유 필수, 감사 로그에 남는다. 올리면 변경 동결 달력이 다음 갱신(10분 안)에 창을 다시 계산한다(devops §8.1). LARGE로 올릴 때 다른 LARGE 공연과 오픈 30분 안이면 409이고, commander가 재인증하고 intervalException=true와 사유를 주면 '간격 예외'로 올린다(두 회차의 CDN 한도와 동결 창을 다시 확인한다). 오픈 시각 검사는 판매 승인과 같은 잠금으로 직렬화한다", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }, { name: X-Reauth-Token, in: header, required: false, description: "intervalException=true일 때 필수(guidelines §7)", schema: { type: string } }], requestBody: { required: true, content: { application/json: { schema: { additionalProperties: false, type: object, required: [scale, reason], properties: { scale: { type: string, enum: [LARGE, MEDIUM], description: "지금보다 큰 등급만" }, reason: { type: string, minLength: 1, maxLength: 500 }, intervalException: { type: boolean, default: false, description: "commander만. 다른 LARGE와 30분 안이어도 올린다" } } } } } }, responses: { '200': { description: "올림(감사 로그 기록)" }, '403': { $ref: '#/components/responses/Problem', description: "권한 없음(간격 예외는 commander)·재인증 없음" }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차의 규모를 바꿀 때" }, '409': { $ref: '#/components/responses/Problem', description: "open-interval-conflict: 간격 예외 없이 LARGE로 올리려는데 다른 LARGE 공연과 오픈 30분 안. scale-change-closed: T-30분 점검이 시작됨" }, '422': { $ref: '#/components/responses/Problem', description: "올리기가 아님(같거나 낮은 등급), 판매 승인 전, 사유 없음" } } }
   /v1/ops/payment-tools/pg-lookups:

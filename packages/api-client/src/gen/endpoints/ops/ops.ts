@@ -96,6 +96,8 @@ import type {
   CreateOpsEventCancellationPauseBody,
   CreateOpsEventCancellationRejectionBody,
   CreateOpsEventCancellationResumptionBody,
+  CreateOpsEventOpenDelay200,
+  CreateOpsEventOpenDelayBody,
   CreateOpsEventScaleChangeBody,
   CreateOpsHomeLayoutBannerImageBody,
   CreateOpsNotificationCsCaseRetry202,
@@ -8322,6 +8324,92 @@ export const getOpsEventDemandForecast = async (eventId: string, options?: Param
     method: 'GET'
 
 
+  }
+);}
+
+
+export type createOpsEventOpenDelayResponse200 = {
+  data: CreateOpsEventOpenDelay200
+  status: 200
+}
+
+export type createOpsEventOpenDelayResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsEventOpenDelayResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsEventOpenDelayResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsEventOpenDelayResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsEventOpenDelayResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsEventOpenDelayResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createOpsEventOpenDelayResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsEventOpenDelayResponseSuccess = (createOpsEventOpenDelayResponse200) & {
+  headers: Headers;
+};
+export type createOpsEventOpenDelayResponseError = (createOpsEventOpenDelayResponse400 | createOpsEventOpenDelayResponse401 | createOpsEventOpenDelayResponse403 | createOpsEventOpenDelayResponse404 | createOpsEventOpenDelayResponse409 | createOpsEventOpenDelayResponse422 | createOpsEventOpenDelayResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsEventOpenDelayUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/ops/events/${encodeURIComponent(String(eventId))}/open-delays`
+}
+
+/**
+ * SCR-048, ADR-0706. 판매 승인된 회차의 오픈을 뒤로 옮긴다. 오픈 1분 전까지만 되고, 새 시각은 지금부터 10분 뒤보다 늦은 5분 단위이며 온라인 판매 종료보다 앞서야 한다. 새 시각이 대기열에 닿은 뒤에만 200이다. 503 open-delay-not-reached면 같은 시각으로 바로 다시 보낸다(시각은 한 번만 옮겨진다). 대기실에 이미 들어온 사람의 추첨 자격은 그대로다. 오픈 알림을 신청한 사람과 파트너에게 알리고 감사 로그에 남긴다
+ * @summary 오픈 미루기(commander 1인, 재인증·사유·파트너 확인 필수). 앞당기기는 없음
+ */
+export const createOpsEventOpenDelay = async (eventId: string,
+    createOpsEventOpenDelayBody: CreateOpsEventOpenDelayBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsEventOpenDelayResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsEventOpenDelayResponseSuccess>(getCreateOpsEventOpenDelayUrl(eventId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createOpsEventOpenDelayBody)
   }
 );}
 

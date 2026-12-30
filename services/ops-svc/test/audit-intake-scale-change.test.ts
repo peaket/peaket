@@ -31,3 +31,25 @@ test('C-T43 ⑭ 규모 올리기의 사유와 한 사람이 감사 기록에 한
   expect(audit.entries).toHaveLength(1);
   expect(audit.entries[0]!.record.payload).toMatchObject({ ...payload, actorRole: 'system' });
 });
+
+test('S-T62 ⑫ 오픈 미루기의 두 시각·사유·파트너 확인이 감사 기록에 한 줄로 남고, commander가 아니거나 확인이 비면 400이다(ADR-0706)', async () => {
+  const token = `it-${randomUUID()}`;
+  vi.stubEnv('PEAKET_INTERNAL_TOKEN', token);
+  const audit = new MemoryAuditChain();
+  const occurredAt = '2026-12-31T10:45:00.000Z';
+  const svc = await createService({ name: 'ops-svc', module: AppModule.register({ memory: true, auditChain: audit }), env: { PEAKET_ENV: 'ci' }, clock: fakeClock({ now: Date.parse(occurredAt) }), logDestination: quiet(), adminAuthz: new FakeIdentity() });
+  opened.push(svc);
+  const recordId = randomUUID();
+  const payload = { eventId: randomUUID(), promoterId: randomUUID(), actorAccountId: randomUUID(), role: 'commander', fromOpenAt: '2026-12-31T11:00:00.000Z', toOpenAt: '2026-12-31T11:30:00.000Z', reason: '결제사 장애', partnerConfirmation: '담당자 전화 확인' };
+  const post = (p: Record<string, unknown>) =>
+    svc.http.inject({
+      method: 'POST',
+      url: '/internal/v1/ops/audit-records',
+      headers: { 'x-peaket-internal-token': token, 'content-type': 'application/json' },
+      payload: JSON.stringify({ eventKey: `event-open-delay:${recordId}`, recordType: 'EVENT_OPEN_DELAYED', recordId, occurredAt, payload: p }),
+    });
+  for (const bad of [{ ...payload, role: 'operator' }, { ...payload, partnerConfirmation: '' }, { ...payload, toOpenAt: '내일' }]) expect((await post(bad)).statusCode).toBe(400);
+  const r = await post(payload);
+  expect(r.statusCode, r.payload).toBeLessThan(300);
+  expect(audit.entries.map((e) => e.record.payload)).toEqual([expect.objectContaining(payload)]);
+});

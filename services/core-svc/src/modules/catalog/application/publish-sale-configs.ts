@@ -46,6 +46,23 @@ export class PublishSaleConfigs {
     return this.publishState(st, q.tenantId, { reopen: true });
   }
 
+  /**
+   * 한 회차의 바뀐 시각을 대기열과 구매 서버에 지금 닿게 한다(오픈 미루기, ADR-0706). 재승인을 기다리는 공연도 공개본으로 쓴다.
+   * 사본이 없는 회차(아직 대기열이 닫혀 있다)는 쓸 것이 없어 false다. 닿지 못하면 던진다: 옛 시각에 열릴 수 있어 부른 쪽이 알아야 한다.
+   */
+  async publishOpenTime(q: { productionId: string; tenantId: string; eventId: string }): Promise<boolean> {
+    if (!(await this.configs.get(q.eventId))) return false;
+    const st = await this.sales.read(q.productionId, q.tenantId);
+    const e = st?.events.find((x) => x.eventId === q.eventId);
+    if (!st || !e) return false;
+    const [config] = buildEventSaleConfigs(st, await this.facts.of([q.eventId]), new Date(this.clock.now())).filter((c) => c.eventId === q.eventId);
+    if (!config) return false;
+    // 대기열을 먼저 옮긴다. 옛 시각에 열리는 것을 막는 쪽이다
+    await this.configs.put([config], [{ eventId: config.eventId, startsAtMs: config.startsAtMs }]);
+    await this.saleOpen?.open({ eventId: e.eventId, productionId: q.productionId, openAtMs: e.openAt.getTime(), startsAtMs: e.startsAt.getTime() });
+    return true;
+  }
+
   /** 이미 읽은 승인 상태로 쓴다(승인 트랜잭션 직후, 다시 읽지 않는다). reopen은 재승인·정비 때만 참이다 */
   async publishState(st: SaleState, _tenantId: string, o: { readonly reopen?: boolean } = {}): Promise<PublishSaleConfigsResult> {
     if (st.production.saleReview !== 'APPROVED' || st.production.saleApprovedAt === null) {

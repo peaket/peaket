@@ -1,7 +1,7 @@
 // 회차 규모 올리기의 사유가 관제 감사 기록으로 빠짐없이 가는지(POL-030, C-T43 ⑭, ADR-0341 결정 7). ops 받기는 대역이다. 실제 DB는 test-int/scale-change-audit.int.test.ts가 본다.
 import { fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
-import { MemoryScaleChangeAuditStore } from '../src/modules/catalog/adapters/memory-scale-change-audit-store.js';
+import { MemoryScaleChangeAuditStore } from '../src/modules/catalog/adapters/memory-event-audit-store.js';
 import { ScaleChangeAudits } from '../src/modules/catalog/application/scale-change-audits.js';
 import { SellerChangeAuditRefused, type SellerChangeAuditSink } from '../src/modules/catalog/domain/promoter-ports.js';
 import { MemoryCatalogRepository } from '../src/modules/catalog/index.js';

@@ -111,6 +111,7 @@ export const EventPublicSummary = zod.object({
   "longitude": zod.number().min(eventPublicSummaryPlaceLocationLongitudeMin).max(eventPublicSummaryPlaceLocationLongitudeMax)
 }).optional().describe('공연장 좌표(WGS 84). 장소 섹션의 지도가 쓴다. 없으면 지도 대신 주소로 여는 지도 링크만 보인다(소유자 결정 2026-12-14, ADR-0461)'),
   "openAt": zod.iso.datetime({"offset":true}).optional().describe('티켓 오픈(T=0)'),
+  "openDelayedFrom": zod.iso.datetime({"offset":true}).optional().describe('관제가 오픈을 미뤘으면 처음 알린 오픈 시각(ADR-0706). 오픈 전에만 준다'),
   "lobbyOpensAt": zod.iso.datetime({"offset":true}).nullish().describe('로비 개방(오픈 − 로비 분). 로비 셔플을 끈 회차(FIFO)는 null'),
   "entryOpensAt": zod.iso.datetime({"offset":true}).nullish().describe('입장 시작'),
   "endsAt": zod.iso.datetime({"offset":true}).optional().describe('공연 종료 예정'),

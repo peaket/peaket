@@ -2,6 +2,7 @@
 // 파트너 경로는 행 보안 대상 사용자(core_partner)로 접속하고 트랜잭션에 테넌트를 건다. 조회에도 테넌트 조건을 넣는다(범위 인자, 행 보안은 2차 방어).
 // 쓰기는 공연 행을 FOR NO KEY UPDATE로 잡은 트랜잭션(등록·이미지·좌석맵과 같은 잠금) 안에서 한다.
 import type { LayoutDoc } from './seatmap-layout.js';
+import type { OpenDelayRow } from './open-delay.js';
 import type { ScaleChangeRow } from './scale-change-audit.js';
 import type { GateZoneGap } from '@peaket/validation/seatmap-checks';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
@@ -176,6 +177,8 @@ export interface SaleTx {
   setEventScale(eventId: string, scale: ShowScale, version: number): Promise<void>;
   /** 규모 올리기의 사유와 한 사람을 같은 트랜잭션에서 남긴다(event_scale_change). 커밋 뒤 관제 감사 기록으로 보낸다 */
   recordScaleChange(row: ScaleChangeRow): Promise<void>;
+  /** 오픈을 미룬다(ADR-0706): 회차와 core DB 사본의 오픈 시각, 처음 알린 오픈 시각, 기록 한 줄, 검색 문서를 함께 고친다. 판은 대기열 사본의 판보다 커야 받아진다 */
+  delayOpen(row: OpenDelayRow): Promise<void>;
   /** from~to에 오픈하는 다른 공연의 대형(LARGE) 회차 오픈 시각. 규모 올리기 간격 검사에 쓴다(ADR-0078) */
   largeOpenTimes(from: Date, to: Date, excludeProductionId: string): Promise<Date[]>;
   /** 판매 승인 반려: 사유를 남기고 상태만 바꾼다. pending_revision은 다음 수정·재요청에 남긴다 */

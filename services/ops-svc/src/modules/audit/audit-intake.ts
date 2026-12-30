@@ -119,6 +119,19 @@ export const AUDIT_INTAKE_PAYLOADS = {
       intervalException: z.boolean(),
     })
     .strict(),
+  // 오픈 미루기(core-svc event_open_delay, ADR-0706)
+  EVENT_OPEN_DELAYED: z
+    .object({
+      eventId: z.uuid(),
+      promoterId: z.uuid(),
+      actorAccountId: z.uuid(),
+      role: z.literal('commander'),
+      fromOpenAt: z.iso.datetime(),
+      toOpenAt: z.iso.datetime(),
+      reason: z.string().min(1).max(500),
+      partnerConfirmation: z.string().min(1).max(200),
+    })
+    .strict(),
 } as const;
 export type AuditIntakeRecordType = keyof typeof AUDIT_INTAKE_PAYLOADS;
 export const AUDIT_INTAKE_RECORD_TYPES = Object.keys(AUDIT_INTAKE_PAYLOADS) as AuditIntakeRecordType[];

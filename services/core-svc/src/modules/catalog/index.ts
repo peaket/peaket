@@ -36,7 +36,8 @@ export { OPS_APPROVAL_CLIENT, PROMOTER_STORE, type OpsApprovalClient, type Promo
 // 판매자 정보 결정의 ops 감사 체인 편입(F-07-9-audit): API는 Nest 공급자로, relay는 재전송 고리로 쓴다
 export { SellerChangeAudits } from './application/seller-change-audits.js';
 export { ScaleChangeAudits } from './application/scale-change-audits.js';
-export { DrizzleScaleChangeAuditStore } from './adapters/db/drizzle-scale-change-audit-store.js';
+export { OpenDelayAudits } from './application/open-delay-audits.js';
+export { DrizzleOpenDelayAuditStore, DrizzleScaleChangeAuditStore } from './adapters/db/drizzle-event-audit-store.js';
 export { HttpSellerChangeAuditSink, sellerChangeAuditSinkFromEnv, UnconfiguredSellerChangeAuditSink } from './adapters/http-seller-change-audit.js';
 export { SELLER_CHANGE_AUDIT_RETRY_EVERY_MS } from './domain/seller-change-audit.js';
 export type { ContractTerms, ContractTermsChange, GuaranteeKind, PromoterContractPeriod, PromoterDetail, PromoterPage, PromoterSummary, SellerInfo } from './domain/promoter-contract.js';
@@ -122,7 +123,7 @@ export { OPS_DATABASE, SALE_CONFIG_FACTS, SALE_CONFIG_MAINTENANCE_STORE, SALE_CO
 export { PublishSaleConfigs } from './application/publish-sale-configs.js';
 export { saleConfigMaintenanceTasks } from './application/sale-config-maintenance.js';
 export { MemorySaleConfigStore } from './adapters/memory-sale-config-store.js';
-export { QueueSaleConfigStore, SALE_CONFIG_LUA, saleEpochKey } from './adapters/queue-sale-config-store.js';
+export { QueueSaleConfigStore, SALE_CONFIG_LUA, saleConfigKey, saleEpochKey } from './adapters/queue-sale-config-store.js';
 export { CompositeSaleConfigStore } from './adapters/composite-sale-config-store.js';
 export { HttpPurchaseSaleOpen, MemorySaleOpen, SALE_OPEN_TIMEOUT_MS, UnwiredSaleOpen } from './adapters/http-purchase-sale-open.js';
 export { SALE_OPEN, type SaleOpen, type SaleOpenInput, type SaleOpenResult } from './domain/sale-open-port.js';

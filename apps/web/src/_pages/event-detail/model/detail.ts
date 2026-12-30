@@ -61,6 +61,8 @@ export interface EventDetail {
   saleEndsAtMs: number;
   /** '11/20(금) 20:00' */
   openText: string;
+  /** 관제가 오픈을 미뤘으면 처음 알린 오픈 시각(ADR-0706) */
+  delayedFromText?: string;
   /** 로비 개방 '19:50'(로비가 없는 선착순은 없음) */
   lobbyText?: string;
   /** 오픈 시각 '20:00'(선착순의 '대기열은 20:00에 열립니다') */
@@ -138,6 +140,7 @@ function toPlace(e: EventPublicSummary): DetailPlace {
 export function toEventDetail(e: EventPublicSummary): EventDetail | undefined {
   const startsAtMs = parseTime(e.startsAt);
   const openAtMs = parseTime(e.openAt);
+  const delayedFromMs = parseTime(e.openDelayedFrom);
   const saleEndsAtMs = parseTime(e.saleEndsAt);
   if (!e.eventId || !e.productionId || !e.title || startsAtMs === undefined || openAtMs === undefined || saleEndsAtMs === undefined) return undefined;
   const eventId = e.eventId;
@@ -197,6 +200,7 @@ export function toEventDetail(e: EventPublicSummary): EventDetail | undefined {
     saleEndsAtMs,
     openText: dateTimeText(openAtMs),
     openTimeText: timeText(openAtMs),
+    ...(delayedFromMs !== undefined ? { delayedFromText: dateTimeText(delayedFromMs) } : {}),
     transferDeadlineText: dateTimeText(transferDeadline),
     status,
     sortMode,

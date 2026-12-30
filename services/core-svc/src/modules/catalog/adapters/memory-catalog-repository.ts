@@ -1,5 +1,7 @@
 // 메모리 저장소(시험·로컬). 운영은 Drizzle 저장소다. 등록 쓰기는 fn이 끝난 뒤에만 반영해(던지면 버린다) DB 트랜잭션과 같게 답한다.
+import type { OpenDelayRow } from '../domain/open-delay.js';
 import type { ScaleChangeRow } from '../domain/scale-change-audit.js';
+import type { WithAudit } from './memory-event-audit-store.js';
 import { timingSafeEqual } from 'node:crypto';
 import { idempotencyKeyReused } from '@peaket/platform';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
@@ -162,7 +164,8 @@ export class MemoryCatalogRepository implements CatalogRepository {
   readonly saleLists = new Map<string, MemorySaleList>();
   /** 지운 명단의 사본 지우기 기록(리뷰 S1) */
   /** 회차 규모 올리기 기록(event_scale_change) */
-  readonly scaleChanges: (ScaleChangeRow & { auditSentAt: Date | null; auditRefusedCount: number; auditFailedAt: Date | null })[] = [];
+  readonly scaleChanges: WithAudit<ScaleChangeRow>[] = [];
+  readonly openDelays: WithAudit<OpenDelayRow>[] = [];
   readonly saleDrops: { productionId: string; promoterId: string; listKey: string; copySeq: number; createdAt: Date }[] = [];
   /** 공연 ID → 올리기 시각(시간당 횟수 한도, 리뷰 S5) */
   readonly saleUploads = new Map<string, Date[]>();

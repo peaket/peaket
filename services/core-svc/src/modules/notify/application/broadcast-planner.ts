@@ -8,6 +8,8 @@ import {
   CANCEL_ROUND_GAP_MS,
   CANCEL_USEFUL_MS,
   CHUNK_SIZE,
+  DELAYED_NEWS_MS,
+  DELAYED_PHASES,
   chunkSlotAt,
   isPushPhase,
   lateUntil,
@@ -17,6 +19,7 @@ import {
   openVersionOf,
   planCancelWindow,
   planOpenCancelledWindow,
+  planOpenDelayedWindow,
   planOpenWindow,
   SETTLE_MS,
   subscriptionKindOfPhase,
@@ -72,6 +75,9 @@ export class BroadcastPlanner {
       for (const phase of OPEN_PHASES) await this.#planOpen(phase, e, now);
     });
     await this.#each(await this.d.events.listCancelledBeforeOpen(now), (e) => this.#plan('OPEN_CANCELLED_EMAIL', 'cancelled', e.eventId, now, (n) => planOpenCancelledWindow(now, n)));
+    await this.#each(await this.d.events.listDelayed(new Date(now.getTime() - DELAYED_NEWS_MS), now), async (e) => {
+      for (const phase of DELAYED_PHASES) await this.#plan(phase, openVersionOf(e), e.eventId, now, (n) => planOpenDelayedWindow(phase, e, now, n));
+    });
     await this.#each(await this.d.store.listUnplanned(now), (b) => this.#planRound(b, now));
     await this.d.events.endPastSale(now);
     this.d.signals?.broadcastStats?.(await this.d.store.stats(now));
@@ -85,7 +91,8 @@ export class BroadcastPlanner {
       this.d.log?.({ kind: 'notify-broadcast-cancelled', broadcastId: b.id, phase: b.phase, eventId: b.eventId });
       return;
     }
-    if (b.phase !== 'OPEN_CANCELLED_EMAIL') await this.#late(b, b.phase as OpenPhase, e!, now);
+    // 취소와 미루기 소식은 뒤늦게 신청한 사람에게 보내지 않는다
+    if ((OPEN_PHASES as readonly string[]).includes(b.phase)) await this.#late(b, b.phase as OpenPhase, e!, now);
   }
 
   async #planOpen(phase: OpenPhase, e: BroadcastEvent, now: Date): Promise<void> {

@@ -474,6 +474,7 @@ erDiagram
     sale_eligibility_list ||--o{ sale_eligibility_member : ""
     production ||--o{ production_revision : "팬에게 보인 표시의 판본(ADR-0581)"
     event ||--o{ event_scale_change : "규모 올리기의 사유(POL-030)"
+    event ||--o{ event_open_delay : "오픈 미루기의 사유(ADR-0706)"
     promoter ||--o{ promoter_contract : "계약 조건과 유효 기간(ADR-0086)"
     promoter ||--o{ seller_profile_change : "판매자 정보 변경 요청(ADR-0086)"
     event {
@@ -482,6 +483,7 @@ erDiagram
         uuid promoter_id FK "공연의 파트너와 같은 값(테넌트 검사용 사본)"
         uuid venue_id FK "공연의 배치본. 배치본을 만들기 전(위저드 3단계 전)에는 NULL이고, 배치본 단계가 그 공연의 모든 회차에 같은 값을 넣는다(ADR-0198 결정 4)"
         timestamptz open_at "오픈 시각(오픈 간격 규칙)"
+        timestamptz open_delayed_from "관제가 오픈을 미뤘을 때 처음 알린 오픈 시각(ADR-0706, 0185). 파트너가 재승인으로 오픈 시각을 새로 정하면 비운다"
         timestamptz entry_opens_at "입장 시작"
         timestamptz starts_at "공연 시작. 판매 종료 = starts_at - 24시간, 칸 없이 계산(ADR-0064)"
         timestamptz ends_at "공연 종료 예정, 파트너 필수 입력(ADR-0051)"
@@ -867,6 +869,20 @@ erDiagram
         timestamptz audit_sent_at "ops 감사 받기(EVENT_SCALE_CHANGED)가 받은 시각. 비면 core relay가 30분 [가정]마다 다시 보낸다"
         int audit_refused_count
         timestamptz audit_failed_at "거절 3번 [가정]째. 채워지면 더 보내지 않는다"
+    }
+    event_open_delay {
+        uuid id PK
+        uuid event_id FK "관제가 오픈을 뒤로 미룬 회차(ADR-0706, 0185)"
+        uuid promoter_id
+        timestamptz from_open_at
+        timestamptz to_open_at "from_open_at보다 늦다(CHECK)"
+        text reason "1~500자. 앞 200자는 파트너 알림에도 싣는다"
+        text partner_confirmation "파트너의 누구에게 언제 확인했는지(1~200자)"
+        uuid changed_by "미룬 관리 계정(commander)"
+        timestamptz changed_at
+        timestamptz audit_sent_at "ops 감사 받기(EVENT_OPEN_DELAYED)가 받은 시각. 보내는 규칙은 event_scale_change와 같다"
+        int audit_refused_count
+        timestamptz audit_failed_at
     }
     promoter_contract {
         uuid id PK
@@ -2608,7 +2624,7 @@ erDiagram
     notification_broadcast {
         uuid id PK "한 회차·단계·판의 대량 발송 하나(추천 적용 2026-10-30, docs/features/notify.md §4.2)"
         uuid event_id "회차. (event_id, phase, version) 유일"
-        text phase "OPEN_EMAIL|OPEN_VERIFY_PUSH|OPEN_LOBBY_PUSH|OPEN_CANCELLED_EMAIL|CANCEL_PUSH|CANCEL_EMAIL"
+        text phase "OPEN_EMAIL|OPEN_VERIFY_PUSH|OPEN_LOBBY_PUSH|OPEN_CANCELLED_EMAIL|OPEN_DELAYED_PUSH|OPEN_DELAYED_EMAIL|CANCEL_PUSH|CANCEL_EMAIL(OPEN_DELAYED_*는 core 0185, ADR-0706)"
         text version "오픈 알림은 open_at과 로비 리드로 만든 판, 취소표는 차례 번호"
         timestamptz window_start
         timestamptz window_end

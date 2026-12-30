@@ -173,6 +173,7 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         productionId: r.e.productionId,
         venueId: r.e.venueId,
         openAt: r.e.openAt,
+        openDelayedFrom: r.e.openDelayedFrom,
         startsAt: r.e.startsAt,
         status: r.e.status as EventStatus,
         entryOpensAt: r.e.entryOpensAt,

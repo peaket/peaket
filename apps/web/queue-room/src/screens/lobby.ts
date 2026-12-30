@@ -211,6 +211,7 @@ function countdownSection(c: LiveCtx): HTMLElement {
     h('p', { class: 't-md fw-b muted', id: 'cd-l' }, '오픈까지'),
     timer,
     c.ev.openLabel && h('p', { class: 't-sm muted' }, `${c.ev.openLabel} 오픈`),
+    c.ev.isOpenDelayed && h('p', { class: 't-sm', role: 'status' }, c.view.state === 'lobby' ? '오픈이 미뤄졌습니다. 참가와 추첨 자격은 그대로입니다' : '오픈이 미뤄졌습니다'),
     live,
   );
 }

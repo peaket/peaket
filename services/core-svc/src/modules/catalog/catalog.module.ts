@@ -128,8 +128,11 @@ import { OPS_APPROVAL_CLIENT, PROMOTER_STORE, SELLER_CHANGE_AUDIT_SINK, type Ops
 import { ApplyContractApproval, Promoters } from './application/promoters.js';
 import { SellerChangeAudits } from './application/seller-change-audits.js';
 import { ScaleChangeAudits } from './application/scale-change-audits.js';
-import { DrizzleScaleChangeAuditStore } from './adapters/db/drizzle-scale-change-audit-store.js';
-import { MemoryScaleChangeAuditStore } from './adapters/memory-scale-change-audit-store.js';
+import { DrizzleOpenDelayAuditStore, DrizzleScaleChangeAuditStore } from './adapters/db/drizzle-event-audit-store.js';
+import { MemoryOpenDelayAuditStore, MemoryScaleChangeAuditStore } from './adapters/memory-event-audit-store.js';
+import { DelayEventOpen } from './application/delay-event-open.js';
+import { OpenDelayAudits } from './application/open-delay-audits.js';
+import { OPEN_DELAY_AUDIT_STORE } from './domain/open-delay.js';
 import { SCALE_CHANGE_AUDIT_STORE } from './domain/scale-change-audit.js';
 import { UnconfiguredSellerChangeAuditSink } from './adapters/http-seller-change-audit.js';
 import { OpsPromoterController } from './inbound/ops-promoter.controller.js';
@@ -369,7 +372,7 @@ export class CatalogModule implements NestModule {
           partnerTodoSources?: PartnerTodoSources;
         },
   ): DynamicModule {
-    const shared = [ListOpsEvents, ScaleChangeAudits, GetEventSummary, CreateProduction, FirstSeatmap, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, PartnerDrafts, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, DeleteProduction, ChangeEntryPolicy, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, PublishApprovedLayout, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
+    const shared = [ListOpsEvents, ScaleChangeAudits, OpenDelayAudits, DelayEventOpen, GetEventSummary, CreateProduction, FirstSeatmap, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, PartnerDrafts, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, DeleteProduction, ChangeEntryPolicy, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, PublishApprovedLayout, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
     const controllers = [EventSummaryController, SeatmapLayoutFileController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerDraftController, PartnerProductionDraftImageController, PartnerDraftSeatmapImportController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalSeatLayoutController, InternalDemandInputsController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController, OpsSearchQualityController];
     if (o.storage === 'database') {
       return {
@@ -408,6 +411,7 @@ export class CatalogModule implements NestModule {
           { provide: SCALE_CHANGE_REAUTH, useValue: o.scaleChangeReauth ?? new UnwiredScaleChangeReauth() },
           { provide: SELLER_CHANGE_AUDIT_SINK, useValue: o.sellerChangeAuditSink ?? new UnconfiguredSellerChangeAuditSink() },
           { provide: SCALE_CHANGE_AUDIT_STORE, useFactory: (db: Database) => new DrizzleScaleChangeAuditStore(db), inject: [OPS_DATABASE] },
+          { provide: OPEN_DELAY_AUDIT_STORE, useFactory: (db: Database) => new DrizzleOpenDelayAuditStore(db), inject: [OPS_DATABASE] },
           ...(o.partnerTodoSources ? [{ provide: PARTNER_TODO_SOURCES, useValue: o.partnerTodoSources }] : []),
           ...(o.saleConfigStore ? [{ provide: SALE_CONFIG_STORE, useValue: o.saleConfigStore }] : [{ provide: SALE_CONFIG_STORE, useClass: DrizzleSaleConfigStore }]),
           { provide: SALE_CONFIG_READER, useClass: DrizzleSaleConfigReader },
@@ -481,6 +485,7 @@ export class CatalogModule implements NestModule {
         { provide: SCALE_CHANGE_REAUTH, useValue: o.scaleChangeReauth ?? new UnwiredScaleChangeReauth() },
         { provide: SELLER_CHANGE_AUDIT_SINK, useValue: o.sellerChangeAuditSink ?? new UnconfiguredSellerChangeAuditSink() },
         { provide: SCALE_CHANGE_AUDIT_STORE, useValue: new MemoryScaleChangeAuditStore(repo) },
+        { provide: OPEN_DELAY_AUDIT_STORE, useValue: new MemoryOpenDelayAuditStore(repo) },
         ...(o.partnerTodoSources ? [{ provide: PARTNER_TODO_SOURCES, useValue: o.partnerTodoSources }] : []),
         { provide: SALE_CONFIG_STORE, useValue: o.saleConfigs ?? new MemorySaleConfigStore() },
         { provide: EVENT_PG_ASSIGNMENT_STORE, useValue: o.eventPgAssignments ?? new MemoryEventPgAssignmentStore(repo) },

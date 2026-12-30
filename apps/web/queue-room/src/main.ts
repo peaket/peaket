@@ -264,7 +264,7 @@ function startLive(eventId: string): void {
     // 화면 모양이 같으면 숫자만 고친다(열린 대화상자·초점·낭독을 지킨다)
     const nextShape = JSON.stringify([
       view.state, view.phase ?? null, view.via ?? null, view.openAt ?? null, view.joinAt ?? null, view.seedHash ?? null, view.offline ?? false, view.graceUntil ?? null, view.admitFailed ?? false,
-      meta.title, meta.when, meta.openLabel, meta.autoAssign, (view.soldOutTiers ?? []).join(','), view.banner ?? '', !!view.purchaseUnlikely, view.rejoinAllowed ?? null, view.busyUntil ?? null, view.retryAt ?? null, view.ahead === undefined,
+      meta.title, meta.when, meta.openLabel, meta.isOpenDelayed, meta.autoAssign, (view.soldOutTiers ?? []).join(','), view.banner ?? '', !!view.purchaseUnlikely, view.rejoinAllowed ?? null, view.busyUntil ?? null, view.retryAt ?? null, view.ahead === undefined,
       view.state === 'offline' || view.offline ? (view.lastSyncAt ?? null) : null,
     ]);
     if (nextShape === shape) {
@@ -364,10 +364,10 @@ function startLive(eventId: string): void {
   });
   let summary: Promise<unknown> | null = null;
   let loaded: unknown = null;
-  const schedule = async (): Promise<Schedule | null> => {
-    if (!loaded) {
+  const schedule = async (isFresh = false): Promise<Schedule | null> => {
+    if (!loaded || isFresh) {
       summary ??= net
-        .getPublic(`${ORIGINS.api}/v1/events/${encodeURIComponent(eventId)}`)
+        .getPublic(`${ORIGINS.api}/v1/events/${encodeURIComponent(eventId)}`, undefined, isFresh)
         .then((r) => (r.status === 200 ? r.body : null), () => null);
       const body = await summary;
       summary = null;

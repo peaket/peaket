@@ -222,8 +222,8 @@ export function openTab(world, { handler, hidden = false, online = () => true, r
       refreshes++;
       return t.refreshResult ?? 'ok';
     },
-    schedule: async () => {
-      const s = typeof schedule === 'function' ? schedule(world.now) : schedule;
+    schedule: async (isFresh = false) => {
+      const s = typeof schedule === 'function' ? schedule(world.now, isFresh) : schedule;
       return s === undefined ? { openAtMs: START - 60_000, lobbyOpensAtMs: null } : s;
     },
     ...(tabs ? { tabs } : {}),

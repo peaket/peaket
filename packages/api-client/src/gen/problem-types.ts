@@ -340,6 +340,11 @@ export type ProblemType =
   | 'objection-decision-invalid'
   | 'onsale-window-unavailable'
   | 'onsite-payment-unavailable'
+  | 'open-delay-breaks-presale'
+  | 'open-delay-closed'
+  | 'open-delay-not-on-sale'
+  | 'open-delay-not-reached'
+  | 'open-delay-time-invalid'
   | 'open-interval-conflict'
   | 'open-maintenance-window'
   | 'open-passed'
@@ -1001,6 +1006,11 @@ export const PROBLEM_TYPES = {
   'objection-decision-invalid': { status: 422, title: "이의 판단이 올바르지 않습니다" },
   'onsale-window-unavailable': { status: 503, title: "온세일 윈도우를 지금 확인할 수 없습니다" },
   'onsite-payment-unavailable': { status: 503, title: "현장 단말기 결제를 잠시 쓸 수 없습니다" },
+  'open-delay-breaks-presale': { status: 422, title: "선예매 기간이 사라지는 시각으로는 미룰 수 없습니다" },
+  'open-delay-closed': { status: 409, title: "오픈이 1분 안으로 남았거나 이미 열려 미룰 수 없습니다" },
+  'open-delay-not-on-sale': { status: 422, title: "판매 승인되어 팬에게 열린 회차만 오픈을 미룰 수 있습니다" },
+  'open-delay-not-reached': { status: 503, title: "새 오픈 시각이 대기열에 아직 닿지 못했습니다" },
+  'open-delay-time-invalid': { status: 422, title: "미룰 수 없는 오픈 시각입니다" },
   'open-interval-conflict': { status: 409, title: "다른 대규모 공연과 오픈 시각이 겹칩니다" },
   'open-maintenance-window': { status: 409, title: "정비 시간에는 오픈할 수 없습니다" },
   'open-passed': { status: 410, title: "오픈 시각이 지났습니다" },

@@ -67,6 +67,8 @@ export interface EventPublicSummary {
   placeLocation?: EventPublicSummaryPlaceLocation;
   /** 티켓 오픈(T=0) */
   openAt?: string;
+  /** 관제가 오픈을 미뤘으면 처음 알린 오픈 시각(ADR-0706). 오픈 전에만 준다 */
+  openDelayedFrom?: string;
   /**
      * 로비 개방(오픈 − 로비 분). 로비 셔플을 끈 회차(FIFO)는 null
      * @nullable

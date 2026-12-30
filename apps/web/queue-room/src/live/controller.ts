@@ -102,7 +102,8 @@ export interface Env {
   /** 팬 토큰 갱신 한 번(창끼리 하나씩) */
   refresh(): Promise<'ok' | 'rejected' | 'unavailable'>;
   /** 공연 공개 요약의 일정. 받지 못하면 null */
-  schedule(): Promise<Schedule | null>;
+  /** isFresh면 이미 읽은 일정을 쓰지 않고 다시 읽는다. 읽지 못하면 앞에서 읽은 일정이나 null이다 */
+  schedule(isFresh?: boolean): Promise<Schedule | null>;
   /** 같은 회차 탭 조정. 없으면 한 탭 */
   tabs?: Tabs;
   /** 좌석 자원 미리 받기(낮은 우선순위, 결과를 기다리지 않는다, ADR-0216). 없으면 받지 않는다 */
@@ -129,6 +130,11 @@ const PRE_REFRESH_ETA_SEC = 60;
 const LOBBY_SPREAD_SEC = 60;
 /** 셔플 결과가 이만큼 늦으면 '순서 발표 지연'(§3.4 shuffle-fetch) */
 const SHUFFLE_DELAYED_MS = 60_000;
+/** 오픈이 미뤄졌는지 다시 보는 때: 오픈 전 50초~10초 사이에 흩는다 [가정](ADR-0706). 관제는 오픈 1분 전까지만 미룰 수 있다 */
+const OPEN_RECHECK_FROM_MS = 50_000;
+const OPEN_RECHECK_UNTIL_MS = 10_000;
+/** 미뤄진 오픈에서 셔플 결과가 공개되기까지의 어림 [가정]. 참가할 때 받은 공개 시각은 옛 오픈의 것이라 쓰지 못한다 */
+const DELAYED_RESULT_AFTER_OPEN_MS = 11_000;
 /** 차례가 온 뒤의 입장 유예(POL-008) */
 const GRACE_MS = 15 * 60_000;
 /** 자동 배정 공연의 차례 직전 직접 확인 창(10초 [가정], ADR-0043, Q-T25) */
@@ -530,7 +536,16 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
     if (stopped(sig)) return;
     // 해시를 못 내면(보안 맥락이 아님) 결과 파일 이름을 정할 수 없다: 연결 확인 중으로 둔다
     if (!h) return show({ state: 'stale' });
-    const due = l.shuffleResultAtMs + spreadDelayMs(h, l.shuffleSpreadSec);
+    const spreadMs = spreadDelayMs(h, l.shuffleSpreadSec);
+    /** 결과를 받으러 갈 시각. 오픈이 참가 때 받은 공개 시각보다 늦으면 그 뒤에 미뤄진 것이다 */
+    const dueAt = () => (s && s.openAtMs >= l.shuffleResultAtMs ? s.openAtMs + DELAYED_RESULT_AFTER_OPEN_MS : l.shuffleResultAtMs) + spreadMs;
+    const reread = async () => {
+      const fresh = await env.schedule(true).catch(() => null);
+      if (fresh) s = schedule = fresh;
+    };
+    const recheckBeforeMs = OPEN_RECHECK_UNTIL_MS + env.random() * (OPEN_RECHECK_FROM_MS - OPEN_RECHECK_UNTIL_MS);
+    /** 다시 본 오픈 시각. 미뤄졌으면 새 오픈 앞에서 또 본다 */
+    let recheckedOpenAtMs = 0;
     const view = (phase: QueueView['phase']): QueueView => {
       const v: QueueView = { state: 'lobby', phase, seedHash: l.seedHash, offline: !env.online() };
       if (s) v.openAt = toDevice(s.openAtMs);
@@ -539,8 +554,9 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
       return v;
     };
     let scheduleFailures = 0;
-    while (!stopped(sig) && clock.now() < due) {
+    while (!stopped(sig) && clock.now() < dueAt()) {
       const now = clock.now();
+      const due = dueAt();
       if (!s) {
         // 일정(오픈 시각)을 못 받았으면 공개 예정 시각 전까지는 카운트다운 자리로 두고 다시 받는다(새 맥락 리뷰 2026-11-05)
         show(view(now < l.shuffleResultAtMs ? 'countdown' : 'reveal'));
@@ -551,8 +567,15 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
         continue;
       }
       const beforeOpen = now < s.openAtMs;
+      const isRechecked = recheckedOpenAtMs === s.openAtMs;
+      if (beforeOpen && !isRechecked && now >= s.openAtMs - recheckBeforeMs) {
+        recheckedOpenAtMs = s.openAtMs;
+        await reread();
+        continue;
+      }
       show(view(beforeOpen ? 'countdown' : 'reveal'));
-      await wait((beforeOpen ? Math.min(s.openAtMs, due) : due) - now, sig, true);
+      const next = beforeOpen ? (isRechecked ? s.openAtMs : s.openAtMs - recheckBeforeMs) : due;
+      await wait(Math.min(next, due) - now, sig, true);
     }
     let attempt = 0;
     let missing = 0;
@@ -576,6 +599,12 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
         }
       } else missing = 0;
       const late = () => clock.now() - startedAt >= SHUFFLE_DELAYED_MS;
+      // 오픈 직전에 다시 보지 못했거나 그때 옛 답을 받았어도, 결과가 늦으면 여기서 미뤄진 것을 안다
+      if (late()) {
+        await reread();
+        if (stopped(sig)) return;
+        if (s && clock.now() < s.openAtMs) return lobby(sig, l);
+      }
       show(view(late() ? 'delayed' : 'calculating'));
       let ms = resultRetryDelayMs(attempt++, env.random);
       // 다음 받기 전에 60초가 넘으면 그때 '순서 발표 지연'으로 바꾸고 나머지를 기다린다

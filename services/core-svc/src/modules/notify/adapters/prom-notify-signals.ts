@@ -2,7 +2,7 @@
 // 지표는 registers: []로 만들고 register(registry)로 붙인다(PromOrderSignals와 같은 꼴).
 // 예산 비율·제공자 게이지는 원장을 읽은 값이 있을 때만 set하고, 없으면 remove한다(0을 만들지 않는다).
 import { Counter, Gauge, type Registry } from '@peaket/platform';
-import { CANCEL_PHASES, OPEN_PHASES, type BroadcastPhase } from '../domain/broadcast.js';
+import { CANCEL_PHASES, DELAYED_PHASES, OPEN_PHASES, type BroadcastPhase } from '../domain/broadcast.js';
 import type { BroadcastStat } from '../domain/broadcast-ports.js';
 import { ALIMTALK_ALLOWED_KINDS, FAN_NOTICE_KINDS } from '../domain/fan-notify.js';
 import type { NotifySignals, TextSkipReason } from '../domain/fan-notify-ports.js';
@@ -132,7 +132,7 @@ export class PromNotifySignals implements NotifySignals {
     registry.registerMetric(this.#broadcastBehind);
     registry.registerMetric(this.#broadcastProgress);
     registry.registerMetric(this.#broadcastExpired);
-    for (const phase of [...OPEN_PHASES, 'OPEN_CANCELLED_EMAIL', ...CANCEL_PHASES] as const) this.#broadcastExpired.inc({ phase }, 0);
+    for (const phase of [...OPEN_PHASES, 'OPEN_CANCELLED_EMAIL', ...DELAYED_PHASES, ...CANCEL_PHASES] as const) this.#broadcastExpired.inc({ phase }, 0);
     // 라벨 있는 계수는 처음 셀 때 1인 채로 나타나 increase()가 0이 된다. 0부터 내야 첫 DEAD 한 건에 경보가 울린다
     for (const kind of FAN_NOTICE_KINDS) this.#dead.inc({ kind }, 0);
     for (const kind of ALIMTALK_ALLOWED_KINDS) for (const reason of ['different', 'stopped'] as const) this.#templateMappingMismatch.inc({ kind, locale: 'ko', reason }, 0);

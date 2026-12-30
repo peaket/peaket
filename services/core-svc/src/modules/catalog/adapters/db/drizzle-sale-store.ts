@@ -27,7 +27,7 @@ import { SEARCH_READ_MODEL_SYNC, type SearchReadModelSync } from '../../domain/s
 import { PARTNER_DATABASE } from './drizzle-catalog-repository.js';
 import { pendingOf, readRowLayout, writeRowLayout } from './layout-rows.js';
 import { eventChangesOf, type Revision, revisionOf, toStoredChange } from './pending-revision.js';
-import { artist, event, eventContractState, eventScaleChange, priceTier, production, productionArtist, productionImage, promoter, promoterContract, saleEligibilityDrop, saleEligibilityList, saleEligibilityMember, saleEligibilityUpload, searchAlias, seat, section, venue, sellerProfileChange } from './schema.js';
+import { artist, event, eventContractState, eventOpenDelay, eventSaleConfig, eventScaleChange, priceTier, production, productionArtist, productionImage, promoter, promoterContract, saleEligibilityDrop, saleEligibilityList, saleEligibilityMember, saleEligibilityUpload, searchAlias, seat, section, venue, sellerProfileChange } from './schema.js';
 import { sellerInfoOf } from '../../domain/promoter-contract.js';
 import { decodeSaleReviewCursor, encodeSaleReviewCursor, opsReviewEventsOf, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView } from '../../domain/sale-review.js';
 
@@ -271,6 +271,8 @@ async function writeApprovedEvent(tx: DbTransaction, productionId: string, tenan
       .update(event)
       .set({
         openAt: e.openAt,
+        // 파트너가 오픈 시각을 새로 정했으면 '처음 알린 시각'은 더 보일 것이 아니다(ADR-0706)
+        openDelayedFrom: sql`case when ${event.openAt} = ${e.openAt.toISOString()}::timestamptz then ${event.openDelayedFrom} end`,
         entryOpensAt: e.entryOpensAt,
         startsAt: e.startsAt,
         endsAt: e.endsAt,
@@ -887,6 +889,18 @@ export class DrizzleSaleStore implements SaleStore {
         await tx.update(venue).set({ pendingLayout: null }).where(and(eq(venue.id, layoutVenueId(p.id)), eq(venue.promoterId, tenantId)));
       },
       recordScaleChange: async (row) => void (await tx.insert(eventScaleChange).values(row)),
+      delayOpen: async (row) => {
+        const copyRev = sql`coalesce((select c.rev from ${eventSaleConfig} c where c.event_id = ${event.id}), 0)`;
+        const [moved] = await tx
+          .update(event)
+          .set({ openAt: row.toOpenAt, openDelayedFrom: sql`coalesce(${event.openDelayedFrom}, ${event.openAt})`, version: sql`greatest(${event.version}, ${copyRev}) + 1` })
+          .where(mineEvent(row.eventId))
+          .returning({ version: event.version });
+        const copy = JSON.stringify({ rev: moved!.version, opensAtMs: row.toOpenAt.getTime() });
+        await tx.update(eventSaleConfig).set({ rev: moved!.version, payload: sql`${eventSaleConfig.payload} || ${copy}::jsonb`, updatedAt: row.changedAt }).where(eq(eventSaleConfig.eventId, row.eventId));
+        await tx.insert(eventOpenDelay).values(row);
+        await this.search?.sync(tx, [p.id], row.changedAt);
+      },
       setEventScale: async (eventId, scale, version) => {
         await tx.update(event).set({ scale, version }).where(mineEvent(eventId));
       },

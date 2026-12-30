@@ -11,6 +11,7 @@ import { sellerInfoOf } from '../domain/promoter-contract.js';
 import { decodeSaleReviewCursor, encodeSaleReviewCursor, saleReviewSortKey, opsReviewEventsOf, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView, type SaleReviewRequestBody } from '../domain/sale-review.js';
 import type { ImageKind } from '../domain/production-image.js';
 import type { RequestOnce } from '../domain/ports.js';
+import { unsentAudit } from './memory-event-audit-store.js';
 import type { MemoryCatalogRepository } from './memory-catalog-repository.js';
 import { MemoryIdempotency } from './memory-idempotency.js';
 
@@ -233,7 +234,14 @@ export class MemorySaleStore implements SaleStore {
           this.repo.eventVersions.set(eventId, version);
         });
       },
-      recordScaleChange: async (row) => void writes.push(() => void this.repo.scaleChanges.push({ ...row, auditSentAt: null, auditRefusedCount: 0, auditFailedAt: null })),
+      recordScaleChange: async (row) => void writes.push(() => void this.repo.scaleChanges.push(unsentAudit(row))),
+      delayOpen: async (row) =>
+        void writes.push(() => {
+          const e = this.repo.events.get(row.eventId)!;
+          this.repo.events.set(row.eventId, { ...e, openAt: row.toOpenAt, openDelayedFrom: e.openDelayedFrom ?? e.openAt });
+          this.repo.eventVersions.set(row.eventId, (this.repo.eventVersions.get(row.eventId) ?? 1) + 1);
+          this.repo.openDelays.push(unsentAudit(row));
+        }),
       currentCommissionRateBp: async (promoterId) => this.#commissionRateBp(promoterId),
       largeOpenTimes: async (from, to, exclude) =>
         [...this.repo.events.values()]

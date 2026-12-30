@@ -1,5 +1,6 @@
 // 회차 규모 올리기의 관제 감사 기록(POL-030, ADR-0078, docs/data.md event_scale_change, docs/api/guidelines.md §8.1).
 // 사유는 운영자가 적은 업무 글이라 그대로 싣는다(운영 명령의 사유와 같다). 순수 함수와 포트만 둔다.
+import type { EventAuditStore } from './event-audit.js';
 import type { ShowScale } from './show-scale.js';
 
 /** ops 감사 받기의 기록 종류(ops-svc AUDIT_INTAKE_PAYLOADS의 키) */
@@ -40,12 +41,4 @@ export function scaleChangeAuditRecord(r: ScaleChangeRow): ScaleChangeAuditRecor
   };
 }
 
-export interface ScaleChangeAuditStore {
-  /** 아직 보내지 못한 줄을 바꾼 시각 차례로 */
-  unsent(limit: number): Promise<ScaleChangeRow[]>;
-  /** 처음 보낸 시각만 남긴다 */
-  markSent(id: string, at: Date): Promise<void>;
-  /** 거절 한 번을 센다. 정한 횟수(SELLER_CHANGE_AUDIT_MAX_REFUSALS)면 더 보내지 않는다 */
-  refuse(id: string, at: Date): Promise<{ refusedCount: number; failed: boolean }>;
-  backlog(): Promise<{ failed: number; oldestUnsentAt: Date | null }>;
-}
+export type ScaleChangeAuditStore = EventAuditStore<ScaleChangeRow>;

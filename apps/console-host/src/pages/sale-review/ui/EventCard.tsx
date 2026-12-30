@@ -2,6 +2,7 @@
 import { Link } from 'react-router';
 import { useChosenRole, useHost } from '@/features/preview-host';
 import { kstDateTime } from '@/shared/lib/kst';
+import { canDelayOpen } from '../model/open-delay';
 import { startsAtOf, demandForecastLabel, eventLinks, peopleText, scaleLabel, type DemandForecastSummary, type SaleReviewEvent, type ShowScale } from '../model/sale-review';
 import type { ApprovalDraft } from '../model/use-approval-draft';
 
@@ -24,6 +25,8 @@ export interface EventCardProps {
   isLocked: boolean;
   canRaise: boolean;
   onRaise(): void;
+  canDelay: boolean;
+  onDelay(): void;
 }
 
 function TimeChange({ name, now, next }: { name: string; now: string; next: string | null }) {
@@ -35,7 +38,7 @@ function TimeChange({ name, now, next }: { name: string; now: string; next: stri
   );
 }
 
-export function EventCard({ event: e, forecast, canSeeForecast, isPublished, isChoosing, draft, isLocked, canRaise, onRaise }: EventCardProps) {
+export function EventCard({ event: e, forecast, canSeeForecast, isPublished, isChoosing, draft, isLocked, canRaise, onRaise, canDelay, onDelay }: EventCardProps) {
   const chosen = useChosenRole();
   const { session } = useHost();
   const name = kstDateTime(startsAtOf(e));
@@ -95,6 +98,13 @@ export function EventCard({ event: e, forecast, canSeeForecast, isPublished, isC
             규모 올리기
           </button>
           {isScaleClosed ? <span className="hint">T-30분 점검이 시작되어 규모를 바꿀 수 없습니다</span> : null}
+        </div>
+      ) : null}
+      {canDelay && canDelayOpen(e.openAt, Date.now()) ? (
+        <div>
+          <button className="btn btn-outline btn-sm" type="button" disabled={isLocked} onClick={onDelay}>
+            오픈 미루기
+          </button>
         </div>
       ) : null}
       {isPublished ? (

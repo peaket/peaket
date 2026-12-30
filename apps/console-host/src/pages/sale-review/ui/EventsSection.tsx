@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { isDecidable, type DemandForecastSummary, type SaleReviewDetail, type SaleReviewEvent } from '../model/sale-review';
 import type { ApprovalDraft } from '../model/use-approval-draft';
 import type { ReviewDesk } from '../model/use-review-desk';
+import { useChosenRole } from '@/features/preview-host';
+import { DelayOpenDialog } from './DelayOpenDialog';
 import { EventCard } from './EventCard';
 import { RaiseScaleDialog, type RaiseTarget } from './RaiseScaleDialog';
 
@@ -17,6 +19,9 @@ export interface EventsSectionProps {
 export function EventsSection({ detail, forecasts, canSeeForecast, draft, desk }: EventsSectionProps) {
   const { setNotice, write, busy } = desk;
   const [raiseFor, setRaiseFor] = useState<RaiseTarget | null>(null);
+  const [delayFor, setDelayFor] = useState<SaleReviewEvent | null>(null);
+  // 역할을 모르면 막지 않고 서버에 맡긴다
+  const isCommander = (useChosenRole() ?? 'commander') === 'commander';
   /** 한 번이라도 승인된 공연인가 */
   const wasApproved = detail.reapproval || detail.status === 'APPROVED' || detail.status === 'SUSPENDED';
 
@@ -44,9 +49,15 @@ export function EventsSection({ detail, forecasts, canSeeForecast, draft, desk }
               setRaiseFor(target);
               setNotice(null);
             }}
+            canDelay={isCommander && wasApproved && detail.status !== 'SUSPENDED' && !e.added && e.status !== 'CANCELLED'}
+            onDelay={() => {
+              setDelayFor(e);
+              setNotice(null);
+            }}
           />
         );
       })}
+      {delayFor !== null ? <DelayOpenDialog event={delayFor} desk={desk} onClose={() => setDelayFor(null)} /> : null}
       {raiseFor !== null ? <RaiseScaleDialog target={raiseFor} desk={desk} onClose={() => setRaiseFor(null)} /> : null}
     </>
   );

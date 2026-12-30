@@ -6,6 +6,7 @@ import { checkScaleChange, LARGE_INTERVAL_MS } from '../domain/scale-change.js';
 import { OPS_SALE_STORE, type SaleStore } from '../domain/sale-ports.js';
 import { SCALE_CHANGE_REAUTH, type ScaleChangeReauth } from '../domain/scale-change-reauth.js';
 import { notFound } from './problems.js';
+import { requireReauth } from './require-reauth.js';
 import { ScaleChangeAudits } from './scale-change-audits.js';
 
 export interface ScaleChangeInput {
@@ -34,7 +35,7 @@ export class ChangeEventScale {
     const owner = await this.sales.eventOwner(id);
     if (!owner) throw notFound();
     // 공개키 묶음 읽기가 잠금을 붙들지 않게 잠금 전에 한 번만 본다. commander가 아니면 아래 규칙이 commander-required로 막는다
-    if (input.intervalException && input.role === 'commander') await this.#requireReauth(input);
+    if (input.intervalException && input.role === 'commander') await requireReauth(this.reauth, input);
     const now = new Date(this.clock.now());
     const out = await this.sales.withScaleChangeLock(owner.tenantId, () =>
       this.sales.withLockedProduction(owner.productionId, owner.tenantId, async (tx) => {
@@ -73,16 +74,5 @@ export class ChangeEventScale {
     // 커밋된 뒤 관제 감사 기록으로 보낸다. 보내지 못해도 규모는 그대로이고 relay의 고리가 다시 보낸다
     await this.audits?.tick(1);
     return out;
-  }
-
-  /** 거절은 403 reauth-required, 확인하지 못하면 503 reauth-unavailable이다. 어느 쪽이든 규모는 그대로다 */
-  async #requireReauth(input: ScaleChangeInput): Promise<void> {
-    let passed: boolean;
-    try {
-      passed = await this.reauth.verify(input.reauthToken, { accountId: input.accountId, sessionId: input.sessionId });
-    } catch (cause) {
-      throw new ProblemError({ type: 'reauth-unavailable', status: 503, title: '재인증 검증기를 쓸 수 없습니다', retryAfterSeconds: 5, cause });
-    }
-    if (!passed) throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
   }
 }

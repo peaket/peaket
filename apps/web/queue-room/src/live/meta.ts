@@ -15,6 +15,8 @@ export interface EventMeta {
   tierStatus: string | null;
   /** 로비 카운트다운 아래 '… 오픈'(KST, 없으면 빈 글) */
   openLabel: string;
+  /** 관제가 오픈을 미룬 회차인가(ADR-0706) */
+  isOpenDelayed: boolean;
   /** 좌석 등급(공개 요약 priceTiers, 희망 조건의 등급 목록) */
   tiers: readonly { id: string; name: string }[];
   /** 1인 한도(희망 조건 매수 상한) */
@@ -34,7 +36,7 @@ export function kstLabel(iso: string): string | null {
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${DAYS[d.getUTCDay()]}) ${hh}:${mm}`;
 }
 
-export const emptyMeta = (id: string): EventMeta => ({ id, title: '', when: '', ordering: 'HYBRID', autoAssign: false, rounds: [], currentRound: id, tierStatus: null, openLabel: '', tiers: [], perPersonLimit: 4 });
+export const emptyMeta = (id: string): EventMeta => ({ id, title: '', when: '', ordering: 'HYBRID', autoAssign: false, rounds: [], currentRound: id, tierStatus: null, openLabel: '', isOpenDelayed: false, tiers: [], perPersonLimit: 4 });
 
 /** 공개 요약을 읽는다. 꼴이 틀리면 null(빈 머리) */
 export function metaFromSummary(id: string, raw: unknown): EventMeta | null {
@@ -60,6 +62,7 @@ export function metaFromSummary(id: string, raw: unknown): EventMeta | null {
     currentRound: id,
     tierStatus: null,
     openLabel: typeof r.openAt === 'string' ? (kstLabel(r.openAt) ?? '') : '',
+    isOpenDelayed: typeof r.openDelayedFrom === 'string',
     tiers: Array.isArray(r.priceTiers)
       ? r.priceTiers.flatMap((t) => {
           const o = t as Record<string, unknown>;

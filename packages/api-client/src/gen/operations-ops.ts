@@ -79,6 +79,7 @@ export const OPS_OPERATIONS = {
   createOpsEventCancellationRejection: {operationId: "createOpsEventCancellationRejection",method: "POST",path: "/v1/ops/event-cancellations/{requestId}/rejections",host: "ops-api",kind: "write",cookie: true},
   createOpsEventCancellationResumption: {operationId: "createOpsEventCancellationResumption",method: "POST",path: "/v1/ops/event-cancellations/{requestId}/resumptions",host: "ops-api",kind: "write",cookie: true},
   createOpsEventFraudClusterRun: {operationId: "createOpsEventFraudClusterRun",method: "POST",path: "/v1/ops/events/{eventId}/fraud-cluster-runs",host: "ops-api",kind: "write",idempotent: true,cookie: true},
+  createOpsEventOpenDelay: {operationId: "createOpsEventOpenDelay",method: "POST",path: "/v1/ops/events/{eventId}/open-delays",host: "ops-api",kind: "write",cookie: true},
   createOpsEventScaleChange: {operationId: "createOpsEventScaleChange",method: "POST",path: "/v1/ops/events/{eventId}/scale-changes",host: "ops-api",kind: "write",cookie: true},
   createOpsEvidenceBundleExport: {operationId: "createOpsEvidenceBundleExport",method: "POST",path: "/v1/ops/evidence-bundles/{bundleId}/exports",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsEvidenceBundleHoldChange: {operationId: "createOpsEvidenceBundleHoldChange",method: "POST",path: "/v1/ops/evidence-bundles/{bundleId}/hold-changes",host: "ops-api",kind: "write",idempotent: true,cookie: true},

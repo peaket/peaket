@@ -14,7 +14,7 @@
  * 그 종류의 글에 넣을 값. 그 종류가 쓰는 칸만 있다
  */
 export type PartnerNotificationVars = {
-  /** 공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED) */
+  /** 공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED, EVENT_OPEN_DELAYED) */
   productionTitle?: string;
   /** SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED에서도 운영자가 쓴 까닭이다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다. PAYOUT_HELD에서는 보류한 까닭이고 KYC(판매자 확인)·ACCOUNT_MISMATCH(예금주 다름)·BALANCE(지급 준비)·SALE_SUSPENDED(판매 중지)·RECALCULATION(다시 계산) 가운데 하나다 */
   reason?: string;
@@ -22,6 +22,10 @@ export type PartnerNotificationVars = {
   changedAt?: string;
   /** 새 계좌로 지급하지 않는 기간의 끝(PAYOUT_ACCOUNT_CHANGED) */
   holdUntil?: string;
+  /** 미루기 전 오픈 시각(EVENT_OPEN_DELAYED) */
+  fromOpenAt?: string;
+  /** 새 오픈 시각(EVENT_OPEN_DELAYED) */
+  openAt?: string;
   /** 상품 주문번호(MERCH_RETURN_REQUESTED) */
   orderNumber?: string;
   /** POSTER(포스터) 또는 DETAIL(상세 이미지)(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED) */

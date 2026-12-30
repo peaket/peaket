@@ -33,7 +33,9 @@ import {
   SELLER_CHANGE_AUDIT_RETRY_EVERY_MS,
   SellerChangeAudits,
   ScaleChangeAudits,
+  DrizzleOpenDelayAuditStore,
   DrizzleScaleChangeAuditStore,
+  OpenDelayAudits,
   sellerChangeAuditSinkFromEnv,
   UnwiredSaleEligibilityCopy,
   UnwiredSaleOpen,
@@ -125,6 +127,7 @@ const kopisPause = kopis ? new SettingsKopisPause({ log: shopLogger }) : undefin
 const sellerChangeAudits = opsDatabase ? new SellerChangeAudits(new DrizzlePromoterStore(opsDatabase, systemClock), sellerChangeAuditSinkFromEnv(process.env), systemClock, shopLogger) : undefined;
 // 회차 규모 올리기의 사유도 같은 길과 같은 간격으로 다시 보낸다(POL-030)
 const scaleChangeAudits = opsDatabase ? new ScaleChangeAudits(new DrizzleScaleChangeAuditStore(opsDatabase), sellerChangeAuditSinkFromEnv(process.env), systemClock, shopLogger) : undefined;
+const openDelayAudits = opsDatabase ? new OpenDelayAudits(new DrizzleOpenDelayAuditStore(opsDatabase), sellerChangeAuditSinkFromEnv(process.env), systemClock, shopLogger) : undefined;
 if (!sellerChangeAudits) shopLogger.warn({ kind: 'seller-change-audit-relay' }, 'PEAKET_OPS_DATABASE_URL이 없어 판매자 정보 결정 감사 재전송 고리를 돌리지 않는다');
 else if (!process.env.PEAKET_OPS_HTTP_URL || !process.env.PEAKET_INTERNAL_TOKEN) shopLogger.warn({ kind: 'seller-change-audit-relay' }, 'PEAKET_OPS_HTTP_URL·PEAKET_INTERNAL_TOKEN이 없어 판매자 정보 결정 감사 기록이 미전송으로 남는다');
 // 회차 기준 자료를 분석 수집 자리에 넘긴다(ADR-0664). 수집 자리나 core_ops 주소가 없으면 돌리지 않는다. 그러면 확정 집계가 만들어지지 않으므로 경고를 남긴다
@@ -160,6 +163,7 @@ const relay = await startOutboxRelayProcess({
     const auditLoops = sellerChangeAudits
       ? [intervalLoop({ name: 'seller-change-audit-send', everyMs: SELLER_CHANGE_AUDIT_RETRY_EVERY_MS, leader, logger, tick: async () => void (await sellerChangeAudits.tick()) }),
           ...(scaleChangeAudits ? [intervalLoop({ name: 'scale-change-audit-send', everyMs: SELLER_CHANGE_AUDIT_RETRY_EVERY_MS, leader, logger, tick: async () => void (await scaleChangeAudits.tick()) })] : []),
+          ...(openDelayAudits ? [intervalLoop({ name: 'open-delay-audit-send', everyMs: SELLER_CHANGE_AUDIT_RETRY_EVERY_MS, leader, logger, tick: async () => void (await openDelayAudits.tick()) })] : []),
         ]
       : [];
     // 하루 한 번 도는 정비 일만으로는 잃은 사본이 하루까지 남아 명단에 든 팬도 막힌다. 같은 일을 10분마다 부른다(ADR-0265 결정 4)
@@ -201,6 +205,7 @@ const control = kopisPause ? await startRelayControlSync(process.env, { service:
 kopisPause?.attach(control ?? null);
 sellerChangeAudits?.register(relay.registry);
 scaleChangeAudits?.register(relay.registry);
+openDelayAudits?.register(relay.registry);
 
 // 종료: 보내던 묶음을 마치고 Lease를 놓은 뒤 연결을 닫는다(종료 대기 30초 안, docs/devops.md §6.4).
 // 처리기는 시작 바로 뒤에 붙인다(관리 포트를 여는 중에 SIGTERM이 와도 Lease를 놓고 끝나게, 코드 리뷰 2026-11-01)

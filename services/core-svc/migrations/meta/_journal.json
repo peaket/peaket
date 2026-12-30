@@ -1051,6 +1051,20 @@
       "when": 1796000000180,
       "tag": "0180_kopis_report_ops_read",
       "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1796000000185,
+      "tag": "0185_event_open_delay",
+      "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "7",
+      "when": 1796000000186,
+      "tag": "0186_event_open_delay_validate",
+      "breakpoints": true
     }
   ]
 }

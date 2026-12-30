@@ -21,6 +21,7 @@ export const PARTNER_INBOX_KINDS = [
   'PAYOUT_HELD',
   'MERCH_RETURN_REQUESTED',
   'BOX_OFFICE_UNSETTLED',
+  'EVENT_OPEN_DELAYED',
 ] as const;
 export type PartnerInboxKind = (typeof PARTNER_INBOX_KINDS)[number];
 export type PartnerInboxVars = Readonly<Record<string, string | boolean>>;
@@ -135,6 +136,16 @@ export const saleReviewRejectedEntry = (d: SaleReviewDecision & { readonly reaso
   vars: { productionTitle: d.productionTitle, reason: cut(d.reason, REASON_MAX), reapproval: d.reapproval },
   targetId: d.productionId,
   createdAt: d.decidedAt,
+});
+
+/** 관제가 회차의 오픈을 미뤘다(ADR-0706). 미룰 때마다 한 번이다 */
+export const eventOpenDelayedEntry = (d: { readonly delayId: string; readonly promoterId: string; readonly productionId: string; readonly productionTitle: string; readonly startsAt: Date; readonly fromOpenAt: Date; readonly openAt: Date; readonly reason: string; readonly delayedAt: Date }): PartnerInboxEntry => ({
+  promoterId: d.promoterId,
+  logicalKey: `event-open-delayed:${d.delayId}`,
+  kind: 'EVENT_OPEN_DELAYED',
+  vars: { productionTitle: d.productionTitle, startsAt: d.startsAt.toISOString(), fromOpenAt: d.fromOpenAt.toISOString(), openAt: d.openAt.toISOString(), reason: cut(d.reason, REASON_MAX) },
+  targetId: d.productionId,
+  createdAt: d.delayedAt,
 });
 
 /** 권한 시간이 끝났는데 매표소 판매가 끝나지 않았다(ADR-0690, docs/features/box-office.md §8.2). 회차마다 한 번이다 */

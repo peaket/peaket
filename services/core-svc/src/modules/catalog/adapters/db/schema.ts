@@ -401,6 +401,8 @@ export const event = pgTable(
     // (ADR-0198 결정 4, ADR-0260 결정 8). 아래 묶음 외래키가 다른 판매자의 배치본을 가리키지 못하게 막는다
     venueId: uuid('venue_id'),
     openAt: at('open_at').notNull(),
+    /** 관제가 오픈을 미뤘을 때 처음 알린 오픈 시각(ADR-0706). 파트너가 오픈 시각을 새로 정하면 비운다 */
+    openDelayedFrom: at('open_delayed_from'),
     entryOpensAt: at('entry_opens_at'),
     startsAt: at('starts_at').notNull(),
     endsAt: at('ends_at').notNull(),
@@ -770,6 +772,26 @@ export const eventScaleChange = pgTable(
     auditFailedAt: at('audit_failed_at'),
   },
   (t) => [index('event_scale_change_event_idx').on(t.eventId)],
+);
+
+/** 관제가 오픈을 미룬 기록(0185, ADR-0706). 회차와 같은 트랜잭션에서 남기고 ops 감사로 보낸다 */
+export const eventOpenDelay = pgTable(
+  'event_open_delay',
+  {
+    id: uuid('id').primaryKey(),
+    eventId: uuid('event_id').notNull().references(() => event.id),
+    promoterId: uuid('promoter_id').notNull(),
+    fromOpenAt: at('from_open_at').notNull(),
+    toOpenAt: at('to_open_at').notNull(),
+    reason: text('reason').notNull(),
+    partnerConfirmation: text('partner_confirmation').notNull(),
+    changedBy: uuid('changed_by').notNull(),
+    changedAt: at('changed_at').notNull(),
+    auditSentAt: at('audit_sent_at'),
+    auditRefusedCount: integer('audit_refused_count').notNull().default(0),
+    auditFailedAt: at('audit_failed_at'),
+  },
+  (t) => [index('event_open_delay_event_idx').on(t.eventId, t.changedAt)],
 );
 
 /** 파트너가 [임시저장]한 초안(0149, ADR-0607, docs/data.md partner_draft). 계정은 identity 논리 DB라 외래키가 없다 */
