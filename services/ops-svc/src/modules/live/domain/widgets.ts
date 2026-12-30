@@ -145,6 +145,7 @@ export const RtSalesSummary = z.object({
   queueEntries: z.number().int(),
   /** name은 회차 기준 자료의 구역 이름이다. 기준 자료가 없으면 싣지 않는다 */
   sections: z.array(z.object({ sectionId: z.string(), name: z.string().optional(), sold: z.number().int(), remaining: z.number().int().nullable() })),
+  tiers: z.array(z.object({ tierId: z.string(), name: z.string().optional(), sold: z.number().int(), remaining: z.number().int().nullable() })),
   /** 판매 시작부터 센 퍼널 다섯 단계(analytics F3 차례) */
   funnel: z.object({ admitted: z.number().int(), firstHold: z.number().int(), paymentAccepted: z.number().int(), approved: z.number().int(), issued: z.number().int() }).optional(),
   freshnessSeconds: z.number(),

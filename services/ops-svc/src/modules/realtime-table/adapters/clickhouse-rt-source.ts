@@ -28,7 +28,7 @@ const SQL = {
   buckets:
     'SELECT metric, dim, toUnixTimestamp(second) AS second_s, value FROM rt.v_bucket(event_id = {event_id:String}, from_ts = {from_ts:DateTime64(3)}) FORMAT JSON',
   freshness: 'SELECT topic, kafka_partition, toUnixTimestamp64Milli(last_produced_at) AS last_ms, pulses_2s FROM rt.v_freshness FORMAT JSON',
-  seatMap: 'SELECT layout_version, section_id, section_name, tier_id, seat_count FROM bronze.brz_ref_seat_map WHERE event_id = {event_id:String} FORMAT JSON',
+  seatMap: 'SELECT layout_version, section_id, section_name, tier_id, tier_name, seat_count FROM bronze.brz_ref_seat_map WHERE event_id = {event_id:String} FORMAT JSON',
 } as const;
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
@@ -89,7 +89,8 @@ export class ClickHouseRtSource implements RtQuerySource, SeatMapSource {
       const seatCount = num(r.seat_count);
       const version = typeof r.layout_version === 'number' || typeof r.layout_version === 'string' ? r.layout_version : undefined;
       const sectionName = text(r.section_name);
-      return version !== undefined && Number.isFinite(seatCount) ? [{ layoutVersion: version, sectionId: text(r.section_id), ...(sectionName ? { sectionName } : {}), tierId: text(r.tier_id), seatCount }] : [];
+      const tierName = text(r.tier_name);
+      return version !== undefined && Number.isFinite(seatCount) ? [{ layoutVersion: version, sectionId: text(r.section_id), ...(sectionName ? { sectionName } : {}), tierId: text(r.tier_id), ...(tierName ? { tierName } : {}), seatCount }] : [];
     });
   }
 

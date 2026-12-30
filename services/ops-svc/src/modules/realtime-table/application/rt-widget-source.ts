@@ -8,6 +8,12 @@ import type { RtBoard } from './rt-board.js';
 
 export const RT_WIDGET_KEY = 'rt-sales.summary' as const;
 
+/** 팔린 좌석이나 판매 대상 좌석이 있는 구역(등급)마다 한 줄 */
+function seatRowsOf(sold: Readonly<Record<string, number>>, remaining: Readonly<Record<string, number>> | undefined, names: Readonly<Record<string, string>>) {
+  const ids = [...new Set([...Object.keys(sold), ...Object.keys(remaining ?? {})])].filter((id) => id !== '').sort();
+  return ids.map((id) => ({ id, ...(names[id] ? { name: names[id] } : {}), sold: sold[id] ?? 0, remaining: remaining?.[id] ?? null }));
+}
+
 export class RtWidgetSource implements WidgetSource {
   readonly keys: readonly WidgetKey[] = [RT_WIDGET_KEY];
 
@@ -23,7 +29,6 @@ export class RtWidgetSource implements WidgetSource {
       throw new WidgetSourceUnavailable(err instanceof Error ? err.name : 'rt');
     }
     const c = s.cumulative;
-    const sectionIds = [...new Set([...Object.keys(c.soldSeatsBySection), ...Object.keys(s.remaining?.bySection ?? {})])].filter((id) => id !== '').sort();
     return {
       widgetKey: RT_WIDGET_KEY,
       source: 'clickhouse' as const,
@@ -36,12 +41,8 @@ export class RtWidgetSource implements WidgetSource {
       ticketsIssued: c.ticketsIssued,
       waiting: c.queue.waiting,
       queueEntries: c.queue.entries,
-      sections: sectionIds.map((sectionId) => ({
-        sectionId,
-        ...(s.sectionNames[sectionId] ? { name: s.sectionNames[sectionId] } : {}),
-        sold: c.soldSeatsBySection[sectionId] ?? 0,
-        remaining: s.remaining ? (s.remaining.bySection[sectionId] ?? null) : null,
-      })),
+      sections: seatRowsOf(c.soldSeatsBySection, s.remaining?.bySection, s.sectionNames).map(({ id, ...row }) => ({ sectionId: id, ...row })),
+      tiers: seatRowsOf(c.soldSeatsByTier, s.remaining?.byTier, s.tierNames).map(({ id, ...row }) => ({ tierId: id, ...row })),
       funnel: c.funnel,
       freshnessSeconds: s.freshness.headSeconds,
       degraded: s.degraded,

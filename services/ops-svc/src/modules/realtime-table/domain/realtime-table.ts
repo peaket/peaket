@@ -95,6 +95,7 @@ export interface SeatMapRow {
   /** 구역 이름. 비어 있으면 싣지 않는다 */
   readonly sectionName?: string;
   readonly tierId: string;
+  readonly tierName?: string;
   readonly seatCount: number;
 }
 
@@ -185,6 +186,7 @@ export interface SeatMap {
   readonly byTier: Readonly<Record<string, number>>;
   /** 구역 ID → 이름(이름이 있는 구역만) */
   readonly sectionNames: Readonly<Record<string, string>>;
+  readonly tierNames: Readonly<Record<string, string>>;
 }
 
 /**
@@ -206,6 +208,7 @@ export function seatMapOf(rows: readonly SeatMapRow[]): SeatMap | undefined {
   const bySection: Record<string, number> = {};
   const byTier: Record<string, number> = {};
   const sectionNames: Record<string, string> = {};
+  const tierNames: Record<string, string> = {};
   let total = 0;
   for (const r of rows) {
     if (String(r.layoutVersion) !== String(latest)) continue;
@@ -214,8 +217,9 @@ export function seatMapOf(rows: readonly SeatMapRow[]): SeatMap | undefined {
     bySection[r.sectionId] = (bySection[r.sectionId] ?? 0) + c;
     byTier[r.tierId] = (byTier[r.tierId] ?? 0) + c;
     if (r.sectionName) sectionNames[r.sectionId] = r.sectionName;
+    if (r.tierName) tierNames[r.tierId] = r.tierName;
   }
-  return { layoutVersion: latest, total, bySection, byTier, sectionNames };
+  return { layoutVersion: latest, total, bySection, byTier, sectionNames, tierNames };
 }
 
 export interface RtRemaining {
@@ -478,6 +482,7 @@ export interface RtEventSnapshot {
   readonly remaining: RtRemaining | null;
   /** 구역 ID → 이름(회차 기준 자료가 없으면 비어 있다) */
   readonly sectionNames: Readonly<Record<string, string>>;
+  readonly tierNames: Readonly<Record<string, string>>;
   /** 끝난 1초 칸만 */
   readonly buckets: readonly RtBucketSeries[];
   readonly lastFinishedSecondMs: number;

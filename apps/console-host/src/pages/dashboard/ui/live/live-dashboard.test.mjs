@@ -95,6 +95,15 @@ test('SCR-029 탭 머리에 실시간 표가 얼마나 늦었는지 보이고, �
   assert.deepEqual(cells, ['80석', '20석', '20%']);
 });
 
+test('SCR-029 [등급별로 보기]를 누르면 구역 대신 등급마다 판매와 남은 좌석을 보인다', async (t) => {
+  const s = await openPage(t, { url: tabHref('live') });
+  await s.until(() => s.text().includes('1층 R구역 20석'), '구역');
+  await s.click(s.button('등급별로 보기'));
+  assert.match(s.text(), /R석 20석/);
+  assert.match(s.text(), /S석 50석/);
+  assert.doesNotMatch(s.text(), /1층 R구역/);
+});
+
 test('SCR-029 실시간 표가 3분 넘게 늦으면 구역별 값을 감추고 전체 숫자만 보인다', async (t) => {
   const s = await openPage(t, { url: tabHref('live'), 'GET /v1/ops/widgets/rt-sales.summary': ok(rtSales({ degraded: true, freshnessSeconds: 200 })) });
   await s.until(() => s.text().includes('대체 표시'), '대체 표시');

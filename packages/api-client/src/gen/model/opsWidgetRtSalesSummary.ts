@@ -12,6 +12,7 @@
 import type { OpsWidgetRtSalesSummaryFunnel } from './opsWidgetRtSalesSummaryFunnel';
 import type { OpsWidgetRtSalesSummarySectionsItem } from './opsWidgetRtSalesSummarySectionsItem';
 import type { OpsWidgetRtSalesSummarySource } from './opsWidgetRtSalesSummarySource';
+import type { OpsWidgetRtSalesSummaryTiersItem } from './opsWidgetRtSalesSummaryTiersItem';
 import type { OpsWidgetRtSalesSummaryWidgetKey } from './opsWidgetRtSalesSummaryWidgetKey';
 
 /**
@@ -43,6 +44,8 @@ export interface OpsWidgetRtSalesSummary {
   queueEntries: number;
   /** 구역별 판매 좌석·잔여석(히트맵). 잔여석을 모르면 remaining null */
   sections: OpsWidgetRtSalesSummarySectionsItem[];
+  /** 등급별 판매 좌석·잔여석. 구역을 합쳐 센다. 잔여석을 모르면 remaining null */
+  tiers?: OpsWidgetRtSalesSummaryTiersItem[];
   /** 판매 시작부터 센 퍼널 다섯 단계(잠정값, analytics F3 차례) */
   funnel?: OpsWidgetRtSalesSummaryFunnel;
   /** 이 값의 신선도(초, 누적·1초 칸 두 길 가운데 큰 값, NFR-009 판정은 p95 5초 미만). 모르면 3600 */

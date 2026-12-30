@@ -1163,6 +1163,7 @@ export * from './opsWidgetRtSalesSummary';
 export * from './opsWidgetRtSalesSummaryFunnel';
 export * from './opsWidgetRtSalesSummarySectionsItem';
 export * from './opsWidgetRtSalesSummarySource';
+export * from './opsWidgetRtSalesSummaryTiersItem';
 export * from './opsWidgetRtSalesSummaryWidgetKey';
 export * from './opsWidgetUnavailable';
 export * from './opsWidgetUnavailableError';

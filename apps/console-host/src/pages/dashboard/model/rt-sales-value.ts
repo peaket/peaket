@@ -8,6 +8,12 @@ export const FRESH_LIMIT_SECONDS = 5;
 /** 서버가 신선도를 모를 때 보내는 값(openapi OpsWidgetRtSalesSummary.freshnessSeconds '모르면 3600'). 지난 시간이 아니다 */
 const UNKNOWN_SECONDS = 3_600;
 
+interface SeatCounts {
+  name?: string;
+  sold: number;
+  remaining: number | null;
+}
+
 export interface RtSalesValue {
   widgetKey: string;
   source: string;
@@ -20,7 +26,8 @@ export interface RtSalesValue {
   ticketsIssued?: number;
   waiting?: number;
   queueEntries?: number;
-  sections?: { sectionId: string; name?: string; sold: number; remaining: number | null }[];
+  sections?: ({ sectionId: string } & SeatCounts)[];
+  tiers?: ({ tierId: string } & SeatCounts)[];
   /** 판매 시작부터 센 퍼널 단계 */
   funnel?: { admitted: number; approved: number };
   freshnessSeconds?: number;
@@ -31,11 +38,22 @@ export interface RtSalesValue {
 
 export type HeatClass = 'h1' | 'h2' | 'h3' | null;
 
+/** 구역 하나나 등급 하나의 판매와 잔여 */
+export interface SeatRow {
+  id: string;
+  name: string;
+  sold: string;
+  remaining: string;
+  leftRatio: string;
+  heat: HeatClass;
+}
+
 export interface RtSalesView {
   tiles: { label: string; value: string }[];
   /** 전체 잔여석(모르면 '—') */
   remaining: string;
-  sections: { sectionId: string; name: string; sold: string; remaining: string; leftRatio: string; heat: HeatClass }[];
+  sections: SeatRow[];
+  tiers: SeatRow[];
   freshness: { text: string; late: boolean };
   degraded: boolean;
   tradeGap: boolean;
@@ -63,18 +81,22 @@ function freshnessView(secs: number | null): RtSalesView['freshness'] {
   return { text: secs < 10 ? `${secs.toFixed(1)}초 전` : ageText(secs * 1_000), late: secs >= FRESH_LIMIT_SECONDS };
 }
 
+function seatRowOf(id: string, { name, sold, remaining }: SeatCounts): SeatRow {
+  const left = int(remaining) ? remaining : null;
+  return {
+    id,
+    // 회차 기준 자료가 없으면 이름을 모른다. 코드라도 보여 자리를 가리킨다
+    name: name ?? id,
+    sold: `${count(sold)}석`,
+    remaining: left === null ? DASH : `${count(left)}석`,
+    leftRatio: left !== null && sold + left > 0 ? `${Math.round((left / (sold + left)) * 100)}%` : DASH,
+    heat: heatOf(sold, left),
+  };
+}
+
 export function rtSalesViewOf(v: RtSalesValue): RtSalesView {
   const sold = int(v.sold) ? v.sold : null;
   const remaining = int(v.remaining) ? v.remaining : null;
-  const sections = (v.sections ?? []).map((s) => ({
-    sectionId: s.sectionId,
-    // 회차 기준 자료가 없으면 이름을 모른다. 구역 코드라도 보여 자리를 가리킨다
-    name: s.name ?? s.sectionId,
-    sold: `${count(s.sold)}석`,
-    remaining: int(s.remaining) ? `${count(s.remaining)}석` : DASH,
-    leftRatio: int(s.remaining) && s.sold + s.remaining > 0 ? `${Math.round((s.remaining / (s.sold + s.remaining)) * 100)}%` : DASH,
-    heat: heatOf(s.sold, int(s.remaining) ? s.remaining : null),
-  }));
   // 입장 → 구매 전환율(지표 사전 3번) = 승인된 주문 ÷ 입장 인원. 입장이 없으면 셀 수 없다
   const conversion = v.funnel && v.funnel.admitted > 0 ? `${((v.funnel.approved / v.funnel.admitted) * 100).toFixed(1)}%` : DASH;
   const remainingText = remaining === null ? DASH : `${count(remaining)}석`;
@@ -87,7 +109,8 @@ export function rtSalesViewOf(v: RtSalesValue): RtSalesView {
       { label: '지금 대기', value: int(v.waiting) ? `${count(v.waiting)}명` : DASH },
     ],
     remaining: remainingText,
-    sections,
+    sections: (v.sections ?? []).map((s) => seatRowOf(s.sectionId, s)),
+    tiers: (v.tiers ?? []).map((t) => seatRowOf(t.tierId, t)),
     freshness: freshnessView(int(v.freshnessSeconds) ? v.freshnessSeconds : null),
     degraded: v.degraded === true,
     tradeGap: v.tradeGap === true,

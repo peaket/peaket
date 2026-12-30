@@ -20,6 +20,8 @@ function setup(nowMs = 1_800_000_000_000) {
     { metric: 'sold_seats', dim: '', value: 7 },
     { metric: 'sold_seats_section', dim: 'A', value: 5 },
     { metric: 'sold_seats_section', dim: 'B', value: 2 },
+    { metric: 'sold_seats_tier', dim: 'R', value: 5 },
+    { metric: 'sold_seats_tier', dim: 'S', value: 2 },
     { metric: 'sales_amount', dim: '', value: 770_000 },
     { metric: 'orders_confirmed', dim: '', value: 4 },
     { metric: 'tickets_issued', dim: '', value: 6 },
@@ -29,7 +31,7 @@ function setup(nowMs = 1_800_000_000_000) {
     { metric: 'last_trade_loaded_ms', dim: '', value: now - 2_000 },
   ]);
   source.seatMapRows.set(EVENT, [
-    { layoutVersion: 1, sectionId: 'A', sectionName: '1층 A구역', tierId: 'R', seatCount: 10 },
+    { layoutVersion: 1, sectionId: 'A', sectionName: '1층 A구역', tierId: 'R', tierName: 'R석', seatCount: 10 },
     { layoutVersion: 1, sectionId: 'B', tierId: 'S', seatCount: 20 },
     { layoutVersion: 1, sectionId: 'C', tierId: 'S', seatCount: 5 },
   ]);
@@ -61,6 +63,11 @@ describe('F-04-1 KPI 패널 rt-sales.summary', () => {
       { sectionId: 'A', name: '1층 A구역', sold: 5, remaining: 5 },
       { sectionId: 'B', sold: 2, remaining: 18 },
       { sectionId: 'C', sold: 0, remaining: 5 },
+    ]);
+    // 등급은 구역을 합쳐 센다(d5 §7.2 '등급별 판매·잔여')
+    expect(v.tiers).toEqual([
+      { tierId: 'R', name: 'R석', sold: 5, remaining: 5 },
+      { tierId: 'S', sold: 2, remaining: 23 },
     ]);
     expect(v.freshnessSeconds).toBeGreaterThan(0);
     expect(v.freshnessSeconds).toBeLessThan(5);

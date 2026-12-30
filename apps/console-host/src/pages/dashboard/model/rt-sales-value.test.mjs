@@ -23,6 +23,7 @@ const value = {
     { sectionId: 'S1', sold: 80, remaining: 120 },
     { sectionId: 'A1', sold: 100, remaining: 300 },
   ],
+  tiers: [{ tierId: 'R', name: 'R석', sold: 176, remaining: 124 }],
   funnel: { admitted: 3000, firstHold: 1500, paymentAccepted: 700, approved: 624, issued: 610 },
   freshnessSeconds: 1.4,
   degraded: false,
@@ -39,10 +40,11 @@ test('F-04-1 C-T20 판매·잔여·금액·전환율·대기 타일과 구역별
     { label: '지금 대기', value: '9,214명' },
   ]);
   assert.deepEqual(v.sections, [
-    { sectionId: 'R1', name: '1층 R1구역', sold: '96석', remaining: '4석', leftRatio: '4%', heat: 'h3' },
-    { sectionId: 'S1', name: 'S1', sold: '80석', remaining: '120석', leftRatio: '60%', heat: 'h1' },
-    { sectionId: 'A1', name: 'A1', sold: '100석', remaining: '300석', leftRatio: '75%', heat: 'h1' },
+    { id: 'R1', name: '1층 R1구역', sold: '96석', remaining: '4석', leftRatio: '4%', heat: 'h3' },
+    { id: 'S1', name: 'S1', sold: '80석', remaining: '120석', leftRatio: '60%', heat: 'h1' },
+    { id: 'A1', name: 'A1', sold: '100석', remaining: '300석', leftRatio: '75%', heat: 'h1' },
   ]);
+  assert.deepEqual(v.tiers, [{ id: 'R', name: 'R석', sold: '176석', remaining: '124석', leftRatio: '41%', heat: 'h2' }]);
   assert.equal(v.remaining, '1,196석');
   assert.deepEqual(v.freshness, { text: '1.4초 전', late: false });
   assert.equal(v.remainingUnknown, false);
@@ -66,7 +68,7 @@ test('SCR-029 F-04-1 서버가 신선도를 모르면(3600) 지난 시간으로 
 test('잔여석을 모르면 대시이고 색 칸이 없다', () => {
   const v = rtSalesViewOf({ ...value, remaining: null, sections: [{ sectionId: 'A', sold: 3, remaining: null }] });
   assert.equal(v.tiles[1].value, '—');
-  assert.deepEqual(v.sections, [{ sectionId: 'A', name: 'A', sold: '3석', remaining: '—', leftRatio: '—', heat: null }]);
+  assert.deepEqual(v.sections, [{ id: 'A', name: 'A', sold: '3석', remaining: '—', leftRatio: '—', heat: null }]);
   assert.equal(v.remainingUnknown, true);
 });
 

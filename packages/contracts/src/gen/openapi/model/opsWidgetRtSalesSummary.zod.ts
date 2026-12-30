@@ -29,6 +29,12 @@ export const OpsWidgetRtSalesSummary = zod.object({
   "sold": zod.int(),
   "remaining": zod.int().nullable()
 })).describe('구역별 판매 좌석·잔여석(히트맵). 잔여석을 모르면 remaining null'),
+  "tiers": zod.array(zod.object({
+  "tierId": zod.string(),
+  "name": zod.string().optional().describe('등급 이름(회차 기준 자료). 기준 자료가 없으면 없다'),
+  "sold": zod.int(),
+  "remaining": zod.int().nullable()
+})).optional().describe('등급별 판매 좌석·잔여석. 구역을 합쳐 센다. 잔여석을 모르면 remaining null'),
   "funnel": zod.object({
   "admitted": zod.int(),
   "firstHold": zod.int(),

@@ -94,7 +94,7 @@ describe('F-04-1 도메인: 누적·잔여석·1초 칸', () => {
       lastTradeLoadedMs: T0 - 2_000,
     });
     const map = seatMapOf(SEAT_MAP);
-    expect(map).toEqual({ layoutVersion: 2, total: 100, bySection: { A: 40, B: 60 }, byTier: { R: 40, S: 60 }, sectionNames: {} });
+    expect(map).toEqual({ layoutVersion: 2, total: 100, bySection: { A: 40, B: 60 }, byTier: { R: 40, S: 60 }, sectionNames: {}, tierNames: {} });
     // 잔여석 = 판매 대상 − 판매 좌석(홀드·결제 중은 빼지 않는다, ADR-0072)
     expect(remainingOf(cum, map)).toEqual({ total: 88, bySection: { A: 33, B: 55 }, byTier: { R: 33, S: 55 } });
   });

@@ -58,7 +58,7 @@ export const unavailable = (widgetKey) => ({ widgetKey, source: 'prometheus', at
 export const rtSales = (over = {}) => ({
   widgetKey: 'rt-sales.summary', source: 'clickhouse', at: OPENS, eventId: E,
   sold: 80, remaining: 20, salesAmount: 1_000_000, ordersConfirmed: 40, ticketsIssued: 80, waiting: 3, queueEntries: 500,
-  sections: [{ sectionId: 'R1', name: '1층 R구역', sold: 80, remaining: 20 }], freshnessSeconds: 2.4, degraded: false, tradeGap: false, ...over,
+  sections: [{ sectionId: 'R1', name: '1층 R구역', sold: 80, remaining: 20 }], tiers: [{ tierId: 'R', name: 'R석', sold: 80, remaining: 20 }, { tierId: 'S', name: 'S석', sold: 0, remaining: 50 }], freshnessSeconds: 2.4, degraded: false, tradeGap: false, ...over,
 });
 
 /** 기본 답이 '원천을 읽지 못함'인 위젯(로컬 서버와 같다) */
