@@ -49,6 +49,8 @@ export function DecisionForm({ eventId, stage, report, onSaved }: DecisionFormPr
   const [isSending, setSending] = useState(false);
 
   const set = <K extends keyof DecisionDraft>(key: K, value: DecisionDraft[K]) => setDraft((d) => ({ ...d, [key]: value }));
+  // 갱신 함수는 이벤트가 끝난 뒤에 돌 수 있어, 그 안에서는 e.currentTarget이 null이다. 값을 먼저 읽어 넘긴다
+  const chooseMetric = (metric: string) => setDraft((d) => ({ ...d, metric, goal: '' }));
   const chooseRule = (rule: string) => setDraft((d) => ({ ...d, rule, ...effectOf(rules.find((r) => r.rule === rule)) }));
 
   const submit = async (e: FormEvent) => {
@@ -120,7 +122,7 @@ export function DecisionForm({ eventId, stage, report, onSaved }: DecisionFormPr
         </Field>
         <Field label="기대 효과 지표" problem={problems.metric}>
           {(id, error) => (
-            <select className="input input-sm" id={id} {...error} value={draft.metric} onChange={(e) => setDraft((d) => ({ ...d, metric: e.currentTarget.value, goal: '' }))}>
+            <select className="input input-sm" id={id} {...error} value={draft.metric} onChange={(e) => chooseMetric(e.currentTarget.value)}>
               {draft.metric ? null : <option value="">지표를 골라 주세요</option>}
               {metrics.map((name) => (
                 <option key={name} value={name}>
