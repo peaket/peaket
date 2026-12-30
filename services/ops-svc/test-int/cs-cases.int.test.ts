@@ -469,3 +469,18 @@ describe('화면 ↔ 실제 DB 위 ops-svc [R-T51 ①~④]', () => {
     expect(errorOf(await caught(api.listOpsCases({ limit: 50 })))).toMatchObject({ kind: 'forbidden' });
   });
 });
+
+describe('실제 DB 위 정산 건 수 [SCR-049]', () => {
+  test('SCR-049_FR-034 정산 건 수는 끝나지 않은 건만 종류별로 센다', async () => {
+    const opened = [];
+    for (const kind of ['PAYOUT_DELAYED', 'PAYOUT_DELAYED', 'PAYOUT_FAILED'] as const) opened.push((await intake(caseRequest(kind))).caseId);
+    await admin.query("update cs_case set status = 'RESOLVED', resolved_at = now(), result_note = '시험' where id = $1", [opened[0]]);
+    const r = await svc.http.inject({ method: 'GET', url: '/v1/ops/settlement-case-counts', headers: identity.ops('viewer') });
+    expect(r.statusCode, r.payload).toBe(200);
+    const shown = (JSON.parse(r.payload) as { items: { kind: string; openCount: number }[] }).items;
+    const { rows } = await admin.query("select kind, count(*)::int as n from cs_case where status <> 'RESOLVED' group by kind");
+    const real = new Map(rows.map((x: { kind: string; n: number }) => [x.kind, x.n]));
+    expect(shown.map((x) => x.openCount)).toEqual(shown.map((x) => real.get(x.kind) ?? 0));
+    expect(shown.find((x) => x.kind === 'PAYOUT_DELAYED')!.openCount).toBeGreaterThan(0);
+  });
+});
