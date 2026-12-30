@@ -76,13 +76,14 @@ test('J-T42 ② 이의 기한·지급 예정일은 KST 날짜와 요일이다(UT
   assert.equal(settleStatementsView([statement({ disputeDueAt: '2026-10-28T15:00:00.000Z' })]).groups[0].items[0].disputeDueText, '10/29(목)');
 });
 
-test('J-T42 ② 보류 사유 다섯을 d5 §6.10의 말로 보이고 보류가 아니면 사유가 없다', () => {
+test('J-T42 ② 보류 사유를 d5 §6.10의 말로 보이고 보류가 아니면 사유가 없다', () => {
   const text = (holdReason) => settleStatementsView([statement({ status: 'HELD', holdReason })]).groups[0].items[0].holdReasonText;
   assert.equal(text('KYC'), 'KYC 필요');
   assert.equal(text('ACCOUNT_CHANGE'), '계좌 변경 3영업일');
   assert.equal(text('BALANCE'), '잔액 부족');
   assert.equal(text('ACCOUNT_MISMATCH'), '포트원 계좌 불일치');
   assert.equal(text('SALE_SUSPENDED'), '판매 중지');
+  assert.equal(text('RECALCULATION'), '다시 계산 중');
   assert.equal(settleStatementsView([statement()]).groups[0].items[0].holdReasonText, null);
 });
 
@@ -144,8 +145,6 @@ test('J-T42 ③ 정산서 탭 실제 판에는 목업 값이 0건이다(보드�
   for (const mock of ['290,004,000', '251,105,800', '20,167,400', '10/30(금)', '10/28(수)', '10/25(일) 18:00 KST']) {
     assert.equal(live.includes(mock), false, `실제 판에 목업 값 ${mock}이 있다`);
   }
-  // 배상 줄은 실제 판에서 그리지 않는다(F-07-8 몫)
-  assert.doesNotMatch(live, /배상/);
 });
 
 test("BX-T11 ⑮ 화면이 모르는 결제 상점의 정산서는 '일반'이 아니라 알 수 없는 상점으로 보인다", () => {
@@ -156,4 +155,38 @@ test("BX-T11 ⑮ 화면이 모르는 결제 상점의 정산서는 '일반'이 �
 test("BX-T11 ⑬ 현장 단말기 정산서는 토스페이먼츠 묶음 안에 '현장 단말기'로 따로 보인다", () => {
   const v = settleStatementsView([statement(), statement({ statementId: 's-onsite', pgStore: 'ONSITE' })]);
   assert.deepEqual(v.groups.map((g) => [g.pg, g.items.map((i) => i.storeTitle)]), [['TOSS', ['토스페이먼츠 일반', '토스페이먼츠 현장 단말기']]]);
+});
+
+const notesOf = (over) => settleStatementsView([statement(over)]).groups[0].items[0].notes;
+
+test('J-T42 ADR-0673 이의 결과와 기각한 까닭을 보이고, 이의 기간은 다시 알린 정산서에만 적는다', () => {
+  const dismissed = { lastDispute: { result: 'DISMISSED', resolutionNote: '취소 수수료는 계약 5조에 따릅니다' } };
+  assert.deepEqual(notesOf(dismissed), [{ text: '이의를 받아들이지 않았습니다: 취소 수수료는 계약 5조에 따릅니다 이의 기간은 1영업일입니다.' }]);
+  assert.deepEqual(notesOf({ ...dismissed, status: 'PAID' }), [{ text: '이의를 받아들이지 않았습니다: 취소 수수료는 계약 5조에 따릅니다' }]);
+  assert.match(notesOf({ lastDispute: { result: 'ADJUSTED', resolutionNote: null } })[0].text, /조정한 정산서를 다시 알렸습니다/);
+  assert.deepEqual(notesOf({ lastDispute: { result: null, resolutionNote: null }, status: 'DISPUTED' }), []);
+  assert.deepEqual(notesOf({}), []);
+});
+
+test('J-T42 ADR-0673 지급이 멈추거나 실패하면 까닭마다 할 일을 적고, 계좌로 풀 수 있는 것만 계좌 화면을 연다', () => {
+  const holds = ['KYC', 'ACCOUNT_CHANGE', 'BALANCE', 'ACCOUNT_MISMATCH', 'SALE_SUSPENDED', 'RECALCULATION'];
+  const notes = holds.map((holdReason) => notesOf({ status: 'HELD', holdReason })[0]);
+  assert.equal(new Set(notes.map((n) => n.text)).size, holds.length);
+  assert.deepEqual(notes.map((n) => n.opensPayoutAccount === true), [false, false, false, true, false, false]);
+  assert.equal(notesOf({ status: 'FAILED' })[0].opensPayoutAccount, true);
+});
+
+test('J-T42 ADR-0673 상계의 까닭과 금액, 계산에서 뺀 결제 수를 적는다', () => {
+  const notes = notesOf({ offsets: [{ cause: 'REFUND_AFTER_PAYOUT', count: 2, amount: 154_000 }, { cause: 'COMPENSATION_ADVANCE', count: 312, amount: 4_650_800 }], excludedPayments: ['p1', 'p2'] });
+  assert.equal(notes[0].text, '미수금 상계: 정산 뒤 환급 2건 ₩154,000, 먼저 보낸 배상금 312건 ₩4,650,800');
+  assert.match(notes[1].text, /^결제 2건은 /);
+});
+
+test('J-T42 ADR-0673 맨 위 합계는 결제사를 모두 더하고, 새 판으로 바뀐 옛 정산서는 넣지 않는다', () => {
+  const { totals } = settleStatementsView([
+    statement({ grossAmount: 1_000, refundAmount: 100, commissionAmount: 90, commissionVat: 9, offsetAmount: 1, payoutAmount: 800 }),
+    portone({ grossAmount: 500, refundAmount: 0, commissionAmount: 50, commissionVat: 5, offsetAmount: 0, payoutAmount: 445 }),
+    statement({ statementId: 'old', status: 'SUPERSEDED', grossAmount: 9_999, payoutAmount: 9_999 }),
+  ]);
+  assert.deepEqual(totals, { gross: 1_500, refund: 100, commissionWithVat: 154, offset: 1, payout: 1_245 });
 });

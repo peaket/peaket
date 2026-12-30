@@ -32,13 +32,30 @@ export interface SettlementStatement {
     | 'PAID'
     | 'CARRIED_OVER'
     | 'SUPERSEDED';
-  holdReason?: 'KYC' | 'ACCOUNT_CHANGE' | 'BALANCE' | 'ACCOUNT_MISMATCH' | 'SALE_SUSPENDED';
+  holdReason?: 'KYC' | 'ACCOUNT_CHANGE' | 'BALANCE' | 'ACCOUNT_MISMATCH' | 'SALE_SUSPENDED' | 'RECALCULATION';
   disputeDueAt?: string;
   payoutDate?: string;
   payoutBankCode?: string;
   payoutAccountLast4?: string;
   /** 토스페이먼츠 정산서의 KYC 예고(파트너 응답만, 포트원은 늘 false, ADR-0370 결정 9) */
   kycNotice?: boolean;
+  /** 대사가 끝나지 않아 이번 계산에서 뺀 결제 */
+  excludedPayments?: string[];
+  /** 마지막에 낸 이의(회차 정산서만). 기각이면 까닭이 있다 */
+  lastDispute?: { reasonCode: string; submittedAt: string; result: 'ADJUSTED' | 'DISMISSED' | 'SUPERSEDED' | null; resolutionNote: string | null; resolvedAt: string | null } | null;
+  /** 상계한 까닭마다의 합(회차 정산서만) */
+  offsets?: { cause: 'REFUND_AFTER_PAYOUT' | 'CHARGEBACK' | 'COMPENSATION_ADVANCE' | 'NEGATIVE_STATEMENT'; count: number; amount: number }[];
+}
+
+/** GET /v1/partner/events/{eventId}/settlement-compensation 200. 배상이 없으면 모두 0이다 */
+export interface CompensationSummary {
+  count: number;
+  totalAmount: number;
+  offsetAmount: number;
+  guaranteeAmount: number;
+  collectedAmount: number;
+  billedAmount: number;
+  remainingAmount: number;
 }
 
 /** GET /v1/partner/payout-account 200(계좌번호 전체는 없다, ADR-0370 결정 5) */
@@ -108,6 +125,11 @@ export async function putPayoutAccount(
 export async function listEventSettlements(eventId: string, signal?: AbortSignal): Promise<SettlementStatement[]> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request<SettlementStatement[]>(OPERATIONS.getPartnerEventSettlements, { params: { eventId }, signal });
+}
+
+export async function getEventCompensation(eventId: string, signal?: AbortSignal): Promise<CompensationSummary> {
+  const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request<CompensationSummary>(OPERATIONS.getPartnerEventCompensationSummary, { params: { eventId }, signal });
 }
 
 export type StatementFileFormat = 'CSV' | 'XLSX' | 'PDF';

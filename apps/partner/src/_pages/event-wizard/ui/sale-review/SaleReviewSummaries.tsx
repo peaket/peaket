@@ -1,6 +1,6 @@
 // SCR-021 5단계에서 읽기만 하는 조각: 입장 게이트가 빠진 구역, 회차 목록, 보내지 못한 까닭(고칠 칸).
 import { routes } from '@/shared/config/routes';
-import { formatKst, gateZoneGapLine, saleReviewFieldId, type GateZoneGapLike, type SaleReviewIssue, type SaleReviewStatusLike } from '../../model/sale-review-live';
+import { commissionRateText, formatKst, gateZoneGapLine, saleReviewFieldId, type GateZoneGapLike, type SaleReviewIssue, type SaleReviewStatusLike } from '../../model/sale-review-live';
 
 const SCALE_LABEL = { LARGE: '대형', MEDIUM: '중형', SMALL: '소형' } as const;
 /** 줄로 보일 구역 수. 나머지는 수만 알린다 */
@@ -50,6 +50,19 @@ export function SaleReviewRounds({ events }: Pick<SaleReviewStatusLike, 'events'
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+/** 돈 조건이라 요청하기 전에 보인다(ADR-0060·0673) */
+export function CommissionRate({ rateBp }: { rateBp: number }) {
+  return (
+    <section className="card pad-lg col" style={{ gap: 10 }} aria-labelledby="sr-commission">
+      <div className="section-title">
+        <h2 id="sr-commission">중개수수료율</h2>
+      </div>
+      <p className="t-md fw-b">{commissionRateText(rateBp)}</p>
+      <p className="t-sm muted">부가세는 따로 붙습니다. 판매가 승인되면 이 공연에 고정되고, 그 뒤 계약이 바뀌어도 이 공연에는 적용되지 않습니다.</p>
     </section>
   );
 }

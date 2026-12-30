@@ -1,11 +1,13 @@
 // SCR-027 '정산서' 탭 실제 판의 화면 모델(F-07-7, ADR-0370 결정 9, d5 §6.10).
 // 계약 GET /v1/partner/events/{eventId}/settlements의 정산서를 결제사별(토스페이먼츠 → 포트원)로 묶어 화면 말로 바꾼다.
-// 날짜는 KST 'M/D(요일)', 금액은 원 단위다. 배상 줄은 실제 판에서 그리지 않는다(F-07-8 몫).
+// 날짜는 KST 'M/D(요일)', 금액은 원 단위다. 정산서마다의 설명(이의 결과·보류·상계·뺀 결제)은 settle-notes.ts가 만든다.
+import { settleNotesOf, type SettleNote } from './settle-notes.ts';
 import type { ProblemShape } from '../../../shared/api/problem.ts';
 
 type Pg = 'TOSS' | 'PORTONE';
 type Status = 'CALCULATED' | 'NOTIFIED' | 'DISPUTED' | 'CONFIRMED' | 'HELD' | 'SCHEDULED' | 'FAILED' | 'PAID' | 'CARRIED_OVER' | 'SUPERSEDED';
-type HoldReason = 'KYC' | 'ACCOUNT_CHANGE' | 'BALANCE' | 'ACCOUNT_MISMATCH' | 'SALE_SUSPENDED';
+export type HoldReason = 'KYC' | 'ACCOUNT_CHANGE' | 'BALANCE' | 'ACCOUNT_MISMATCH' | 'SALE_SUSPENDED' | 'RECALCULATION';
+export type OffsetCause = 'REFUND_AFTER_PAYOUT' | 'CHARGEBACK' | 'COMPENSATION_ADVANCE' | 'NEGATIVE_STATEMENT';
 
 export interface EventStatementRaw {
   statementId?: string;
@@ -23,6 +25,9 @@ export interface EventStatementRaw {
   disputeDueAt?: string;
   payoutDate?: string;
   kycNotice?: boolean;
+  excludedPayments?: readonly string[];
+  lastDispute?: { result: 'ADJUSTED' | 'DISMISSED' | 'SUPERSEDED' | null; resolutionNote: string | null } | null;
+  offsets?: readonly { cause: OffsetCause; count: number; amount: number }[];
 }
 
 export interface SettleItemView {
@@ -37,6 +42,8 @@ export interface SettleItemView {
   adjustmentText: string | null;
   /** 이의를 낼 수 있는 상태(통지됨). 기한은 서버가 다시 409로 막는다 */
   disputable: boolean;
+  /** 표 아래에 적을 설명과 할 일 */
+  notes: readonly SettleNote[];
   /** 지급 예정·완료 판단에 쓰는 원래 값 */
   raw: EventStatementRaw;
 }
@@ -51,6 +58,16 @@ export interface SettleStatementsView {
   groups: SettleGroupView[];
   kycNotice: boolean;
   kycBanner: string | null;
+  /** 결제사와 상점을 합친 금액. 새 판으로 바뀐 옛 정산서는 넣지 않는다 */
+  totals: SettleTotals;
+}
+
+export interface SettleTotals {
+  gross: number;
+  refund: number;
+  commissionWithVat: number;
+  offset: number;
+  payout: number;
 }
 
 const PG_TITLE: Readonly<Record<Pg, string>> = { TOSS: '토스페이먼츠', PORTONE: '포트원' };
@@ -68,13 +85,14 @@ const STATUS_TEXT: Readonly<Record<Status, string>> = {
   SUPERSEDED: '새 판으로 바뀜',
 };
 
-/** d5 §6.10 보류 사유 다섯 */
+/** d5 §6.10 보류 사유 */
 const HOLD_TEXT: Readonly<Record<HoldReason, string>> = {
   KYC: 'KYC 필요',
   ACCOUNT_CHANGE: '계좌 변경 3영업일',
   BALANCE: '잔액 부족',
   ACCOUNT_MISMATCH: '포트원 계좌 불일치',
   SALE_SUSPENDED: '판매 중지',
+  RECALCULATION: '다시 계산 중',
 };
 
 /** d5 §6.10 'KYC 예고' 행의 info 배너 글 */
@@ -139,7 +157,19 @@ function itemView(s: EventStatementRaw): SettleItemView {
     },
     adjustmentText: adjustmentTextOf(s.adjustmentAmount),
     disputable: s.status === 'NOTIFIED',
+    notes: settleNotesOf(s),
     raw: s,
+  };
+}
+
+function totalsOf(rows: readonly EventStatementRaw[]): SettleTotals {
+  const sum = (amountOf: (s: EventStatementRaw) => number | undefined): number => rows.reduce((total, s) => total + (amountOf(s) ?? 0), 0);
+  return {
+    gross: sum((s) => s.grossAmount),
+    refund: sum((s) => s.refundAmount),
+    commissionWithVat: sum((s) => s.commissionAmount) + sum((s) => s.commissionVat),
+    offset: sum((s) => s.offsetAmount),
+    payout: sum((s) => s.payoutAmount),
   };
 }
 
@@ -151,7 +181,7 @@ export function settleStatementsView(raw: readonly EventStatementRaw[]): SettleS
   }
   // KYC 예고는 토스페이먼츠 정산서만 본다(포트원은 서버가 늘 false를 주고, 와도 배너를 켜지 않는다)
   const kycNotice = raw.some((s) => s.pg === 'TOSS' && s.kycNotice === true);
-  return { groups, kycNotice, kycBanner: kycNotice ? KYC_NOTICE_BANNER : null };
+  return { groups, kycNotice, kycBanner: kycNotice ? KYC_NOTICE_BANNER : null, totals: totalsOf(raw.filter((s) => s.status !== 'SUPERSEDED')) };
 }
 
 export type DisputeReasonCode = 'GROSS_AMOUNT' | 'REFUND_AMOUNT' | 'COMMISSION' | 'OFFSET' | 'OTHER';

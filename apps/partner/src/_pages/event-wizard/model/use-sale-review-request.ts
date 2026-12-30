@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { productionChanged } from '@/shared/api/queries/productions';
+import { payoutAccountQuery } from '@/shared/api/queries/account';
 import { useAttemptKeys } from '@/shared/lib/use-attempt-keys';
 import { useSending } from '@/shared/lib/use-sending';
 import { isReviewOutcomeUnknown, problemOf, saleReviewView, toSaleReviewBody } from './sale-review-live';
@@ -68,13 +69,15 @@ export function useSaleReviewRequest({ productionId, editor, onRefused }: SaleRe
       }
       const p = problemOf(e);
       onRefused(e);
+      if (p.needsPayout) editor.askPayout();
       setNotice({ tone: 'bad', text: p.message, fixInEdit: p.fixInEdit });
       if (p.reload) await rereadChanged({ keepsTyped: false });
       return;
     }
     setConfirm(null);
     setNotice({ tone: 'ok', text: text.done });
-    await productionChanged(queryClient, productionId);
+    // 처음 낸 계좌는 이제 등록한 계좌다
+    await Promise.all([productionChanged(queryClient, productionId), queryClient.invalidateQueries({ queryKey: payoutAccountQuery.queryKey })]);
     // 받아들인 값이다. 현황을 다시 읽지 못했어도 계좌번호를 남기지 않는다
     editor.discard();
   };
@@ -98,7 +101,7 @@ export function useSaleReviewRequest({ productionId, editor, onRefused }: SaleRe
         }
         await send(async () => {
           const { partnerApi, OPERATIONS } = await api();
-          const body = toSaleReviewBody(editor.form);
+          const body = toSaleReviewBody(editor.form, editor);
           await attempts.send(REQUEST, JSON.stringify(body), (idempotencyKey) =>
             partnerApi().request(OPERATIONS.createPartnerProductionSaleReview, { params: { productionId }, body, idempotencyKey }),
           );

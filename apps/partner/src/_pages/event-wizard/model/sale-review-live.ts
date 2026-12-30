@@ -48,7 +48,12 @@ export interface SaleReviewStatusLike {
   events: { eventId: string; openAt: string; startsAt: string; scale?: 'LARGE' | 'MEDIUM' | 'SMALL' | null }[];
   /** 입장 게이트가 빠진 좌석맵 구역(ADR-0554) */
   gateZoneGaps?: GateZoneGapLike[];
+  /** 지금 계약의 중개수수료율(만분율). 계약이 없으면 null */
+  commissionRateBp?: number | null;
 }
+
+/** 만분율 → '10.00%' */
+export const commissionRateText = (rateBp: number): string => `${(rateBp / 100).toFixed(2)}%`;
 
 export interface GateZoneGapLike {
   name: string;
@@ -131,8 +136,27 @@ const text = (v: string, field: string, label: string, max: number): SaleReviewI
   return null;
 };
 
+function payoutIssues(payout: SaleReviewForm['payout']): SaleReviewIssue[] {
+  const out: SaleReviewIssue[] = [];
+  for (const [field, label, max] of [
+    ['bankCode', '은행 코드', 10],
+    ['accountNumber', '계좌번호', 30],
+    ['holderName', '예금주', 60],
+  ] as const) {
+    const e = text(payout[field], `payout.${field}`, label, max);
+    if (e) out.push(e);
+  }
+  if (payout.accountNumber.trim() !== '' && !/^[0-9-]+$/.test(payout.accountNumber.trim())) out.push(issue('payout.accountNumber', '계좌번호는 숫자와 -만 적을 수 있습니다'));
+  return out;
+}
+
+export interface SaleReviewPayoutOption {
+  /** 정산 계좌를 이 화면에서 받는가. 등록한 계좌가 있으면 받지 않고 보내지도 않는다(ADR-0673) */
+  asksPayout: boolean;
+}
+
 /** 5단계 필수값·모양 검사. 서버가 다시 검사하고 여기 검사는 보내기 전에 칸에 알려 주려는 것이다 */
-export function validateSaleReview(form: SaleReviewForm): SaleReviewIssue[] {
+export function validateSaleReview(form: SaleReviewForm, { asksPayout }: SaleReviewPayoutOption = { asksPayout: true }): SaleReviewIssue[] {
   const out: SaleReviewIssue[] = [];
   for (const [field, label, max] of [
     ['legalName', '상호', 100],
@@ -152,15 +176,7 @@ export function validateSaleReview(form: SaleReviewForm): SaleReviewIssue[] {
   const reportIssue = text(form.report.value, 'report.value', reportLabel, reportMax);
   if (reportIssue) out.push(reportIssue);
 
-  for (const [field, label, max] of [
-    ['bankCode', '은행 코드', 10],
-    ['accountNumber', '계좌번호', 30],
-    ['holderName', '예금주', 60],
-  ] as const) {
-    const e = text(form.payout[field], `payout.${field}`, label, max);
-    if (e) out.push(e);
-  }
-  if (form.payout.accountNumber.trim() !== '' && !/^[0-9-]+$/.test(form.payout.accountNumber.trim())) out.push(issue('payout.accountNumber', '계좌번호는 숫자와 -만 적을 수 있습니다'));
+  if (asksPayout) out.push(...payoutIssues(form.payout));
 
   if (!form.wheelchair.confirmed) out.push(issue('wheelchair.confirmed', '휠체어석의 수와 위치를 공연장 좌석 배치도와 대조해 확인해 주세요'));
   if (form.wheelchair.shortfallReason === 'OTHER' && form.wheelchair.note.trim() === '') out.push(issue('wheelchair.note', '기타를 골랐으면 이유를 적어 주세요'));
@@ -168,8 +184,8 @@ export function validateSaleReview(form: SaleReviewForm): SaleReviewIssue[] {
   return out;
 }
 
-/** 계약 CreatePartnerProductionSaleReviewBody와 같은 세 칸만 낸다. 계좌는 여기서만 쓰고 저장하지 않는다 */
-export function toSaleReviewBody(form: SaleReviewForm) {
+/** 계약 CreatePartnerProductionSaleReviewBody와 같은 칸만 낸다. 계좌는 여기서만 쓰고 저장하지 않는다 */
+export function toSaleReviewBody(form: SaleReviewForm, { asksPayout }: SaleReviewPayoutOption = { asksPayout: true }) {
   const seller = {
     legalName: form.seller.legalName.trim(),
     representative: form.seller.representative.trim(),
@@ -181,11 +197,9 @@ export function toSaleReviewBody(form: SaleReviewForm) {
   };
   return {
     seller,
-    payoutAccount: {
-      bankCode: form.payout.bankCode.trim(),
-      accountNumber: form.payout.accountNumber.trim(),
-      holderName: form.payout.holderName.trim(),
-    },
+    ...(asksPayout
+      ? { payoutAccount: { bankCode: form.payout.bankCode.trim(), accountNumber: form.payout.accountNumber.trim(), holderName: form.payout.holderName.trim() } }
+      : {}),
     accessibleSeating: {
       confirmed: true as const,
       ...(form.wheelchair.shortfallReason !== '' ? { shortfallReason: form.wheelchair.shortfallReason } : {}),
@@ -243,6 +257,9 @@ function requestBlockedText(p: Partial<ProblemShape>): string {
   if (p.type === 'payout-account-holder-mismatch') {
     return '예금주가 판매자 상호나 대표자와 달라 판매 승인을 요청할 수 없습니다. 판매자 상호나 대표자와 같은 예금주의 계좌로 고친 뒤 다시 요청해 주세요.';
   }
+  if (p.type === 'payout-account-required') {
+    return '정산 계좌의 결제사 등록이 끝나지 않아 판매 승인을 요청할 수 없습니다. 아래에 정산 계좌를 적어 다시 요청해 주세요. 이미 등록한 계좌가 있으면 같은 계좌를 적어 주세요.';
+  }
   if (p.type === 'seller-change-invalid') {
     return '판매자 정보의 형식이 맞지 않아 판매 승인을 요청할 수 없습니다. 사업자등록번호는 숫자 10자리, 전화는 숫자와 -, 주소는 200자까지 적어 주세요.';
   }
@@ -257,6 +274,8 @@ export interface SaleReviewProblem {
   reload: boolean;
   /** 등록 정보 고치기에서 풀 수 있는 까닭이다 */
   fixInEdit?: true;
+  /** 정산 계좌를 이 화면에서 받아야 한다 */
+  needsPayout?: true;
 }
 
 /** 5xx지만 접수하지 않았다고 서버가 이름으로 알려 준 것(openapi createPartnerProductionSaleReview 502·503) */
@@ -284,13 +303,16 @@ export function problemOf(e: unknown): SaleReviewProblem {
   if (p.status === 409) {
     if (p.type === 'production-suspended' || p.type === 'sale-review-suspended') return { kind: 'conflict', message: '판매 중지된 공연은 판매 승인을 요청할 수 없습니다.', reload: true };
     if (p.type === 'sale-review-already-submitted') return { kind: 'conflict', message: '이미 심사 중인 공연이라 이번에 보낸 내용은 반영되지 않았습니다. 지금 심사 중인 내용을 확인해 주세요.', reload: true };
+    if (p.type === 'payout-account-already-registered') {
+      return { kind: 'validation', message: '이미 등록한 정산 계좌와 다른 계좌라 판매 승인을 요청하지 못했습니다. 계좌를 바꾸려면 설정의 정산 계좌에서 먼저 바꿔 주세요.', reload: false };
+    }
     if (p.type === 'seller-change-pending') {
       return { kind: 'validation', message: '다른 판매자 정보 변경 요청이 이미 검토 중이라 판매 승인을 요청하지 못했습니다. 판매자 정보를 저장된 값으로 되돌리거나, 검토가 끝난 뒤 다시 요청해 주세요.', reload: false };
     }
     if (p.type === 'idempotent-result-superseded') return { kind: 'conflict', message: '앞서 보낸 요청은 이미 접수됐고 그 뒤 심사 상태가 바뀌었습니다. 지금 상태를 확인해 주세요.', reload: true };
     return { kind: 'conflict', message: '지금 상태에서는 할 수 없습니다. 새로 고친 뒤 다시 시도해 주세요.', reload: true };
   }
-  if (p.status === 422) return { kind: 'validation', message: requestBlockedText(p), reload: false, ...(FIX_IN_EDIT.includes(p.type) ? { fixInEdit: true as const } : {}) };
+  if (p.status === 422) return { kind: 'validation', message: requestBlockedText(p), reload: false, ...(FIX_IN_EDIT.includes(p.type) ? { fixInEdit: true as const } : {}), ...(p.type === 'payout-account-required' ? { needsPayout: true as const } : {}) };
   if (p.status === 400) return { kind: 'validation', message: '입력한 값을 다시 확인해 주세요.', reload: false };
   if (p.status === 404) return { kind: 'notfound', message: '공연을 찾을 수 없습니다.', reload: false };
   const notAccepted = NOT_ACCEPTED_TEXT[p.type ?? ''];

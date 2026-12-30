@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { adminButtonProps, useAdminGate } from '@/features/admin-only';
+import { payoutAccountQuery } from '@/shared/api/queries/account';
 import { isProblem, problemMessage } from '@/shared/api/problem';
 import { routes } from '@/shared/config/routes';
 import { InfoTip } from '@/shared/ui/info-tip';
@@ -19,7 +20,7 @@ import { useSaleReviewRequest, type SaleReviewRequest } from '../model/use-sale-
 import { PayoutSection } from './sale-review/PayoutSection';
 import { SaleReviewConfirm } from './sale-review/SaleReviewConfirm';
 import { SaleReviewResult } from './sale-review/SaleReviewResult';
-import { GateZoneGaps, SaleReviewIssues, SaleReviewRounds } from './sale-review/SaleReviewSummaries';
+import { CommissionRate, GateZoneGaps, SaleReviewIssues, SaleReviewRounds } from './sale-review/SaleReviewSummaries';
 import { SellerSection } from './sale-review/SellerSection';
 import { WheelchairSection } from './sale-review/WheelchairSection';
 
@@ -46,9 +47,12 @@ function loadOf(review: UseQueryResult<SaleReviewStatusLike>): Load {
 
 export function LiveSaleReview({ productionId }: { productionId: string }) {
   const review = useQuery(saleReviewQuery(productionId));
-  const screen = loadOf(review);
+  const payout = useQuery({ ...payoutAccountQuery, enabled: review.data !== undefined && saleReviewView(review.data).editable });
+  // 계좌를 읽지 못했으면 칸을 보인다. 등록한 계좌와 다른 계좌를 적으면 서버가 거절한다
+  const registeredPayout = payout.data?.payoutAccountLast4 ? payout.data : undefined;
+  const screen = payout.isLoading ? { kind: 'loading' as const } : loadOf(review);
   const { isMember, noteRefusal } = useAdminGate();
-  const editor = useSaleReviewForm(review.data);
+  const editor = useSaleReviewForm(review.data, { hasRegisteredPayout: registeredPayout !== undefined });
   const request = useSaleReviewRequest({ productionId, editor, onRefused: noteRefusal });
   const { busy, notice } = request;
   const noticeRef = useNoticeFocus(notice, screen.kind);
@@ -156,7 +160,8 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
       {view.editable ? (
         <div className="col" style={{ gap: 16 }}>
           <SellerSection editor={editor} disabled={busy} />
-          <PayoutSection editor={editor} disabled={busy} />
+          <PayoutSection editor={editor} registered={registeredPayout} disabled={busy} />
+          {typeof status.commissionRateBp === 'number' ? <CommissionRate rateBp={status.commissionRateBp} /> : null}
           <WheelchairSection editor={editor} disabled={busy} />
           <Actions productionId={productionId} view={view} isMember={isMember} request={request} />
         </div>

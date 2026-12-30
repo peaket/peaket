@@ -5,12 +5,15 @@ import { emptySaleReviewForm, formFromStatus, saleReviewFieldId, saleReviewView,
 
 const EMPTY_FORM = emptySaleReviewForm();
 
-export function useSaleReviewForm(served: SaleReviewStatusLike | undefined) {
+export function useSaleReviewForm(served: SaleReviewStatusLike | undefined, { hasRegisteredPayout }: { hasRegisteredPayout: boolean }) {
   const initialForm = useMemo(() => (served ? formFromStatus(served) : EMPTY_FORM), [served]);
   /** 사람이 적은 값. 적기 전에는 서버 값을 보인다 */
   const [edited, setEdited] = useState<SaleReviewForm | null>(null);
   const [issues, setIssues] = useState<SaleReviewIssue[]>([]);
+  /** 등록한 계좌가 있어도 결제사 등록이 덜 끝나 서버가 계좌를 달라고 했다 */
+  const [isPayoutRequired, setPayoutRequired] = useState(false);
   const form = edited ?? initialForm;
+  const asksPayout = !hasRegisteredPayout || isPayoutRequired;
 
   useEffect(() => {
     if (issues.length === 0) return;
@@ -26,6 +29,8 @@ export function useSaleReviewForm(served: SaleReviewStatusLike | undefined) {
   return {
     form,
     issues,
+    asksPayout,
+    askPayout: () => setPayoutRequired(true),
     /** 저장된 값과 달라 PEAKET 검토로 갈 판매자 정보의 항목 이름 */
     fieldsToReview: sellerFieldsToReview(form, served?.seller ?? null),
     hasIssue: (field: string) => issues.some((i) => i.field === field),
@@ -38,7 +43,7 @@ export function useSaleReviewForm(served: SaleReviewStatusLike | undefined) {
     },
     /** 보내도 되는가. 틀린 칸이 있으면 칸에 알린다 */
     check: (): boolean => {
-      const found = validateSaleReview(form);
+      const found = validateSaleReview(form, { asksPayout });
       setIssues(found);
       return found.length === 0;
     },

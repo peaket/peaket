@@ -35,6 +35,7 @@ export const HOLD_REASON_LABEL: Record<NonNullable<SettlementStatement['holdReas
   BALANCE: '결제사 잔액 부족',
   ACCOUNT_MISMATCH: '결제사 정산 계좌 불일치',
   SALE_SUSPENDED: '판매 중지',
+  RECALCULATION: '다시 계산 중',
 };
 
 export const PG_STORE_LABEL: Readonly<Record<string, string>> = {

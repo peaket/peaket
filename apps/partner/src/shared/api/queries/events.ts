@@ -31,6 +31,14 @@ export const eventSettlementsQuery = (eventId: string) =>
     ...FRESHNESS.decision,
   });
 
+/** 회차 취소·연기로 먼저 보낸 배상금의 합과 돌려받은 금액 */
+export const eventCompensationQuery = (eventId: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/partner/events/{eventId}/settlement-compensation', { params: { eventId } }),
+    queryFn: async ({ signal }) => (await live()).getEventCompensation(eventId, signal),
+    ...FRESHNESS.decision,
+  });
+
 /** 판매 요약(확정 집계) */
 export const salesReportQuery = (eventId: string) =>
   queryOptions({

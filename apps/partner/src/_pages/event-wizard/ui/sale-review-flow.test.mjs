@@ -304,3 +304,33 @@ for (const [n, code, type, words] of [
     assert.equal(byId(s, 'f-payout-bankCode').value, '020');
   });
 }
+
+const ACCOUNT = 'GET /v1/partner/payout-account';
+const registered = ok({ bankCode: '88', payoutAccountLast4: '8901', holderVerified: true, holdUntil: null, agencySyncPending: false, version: 3 });
+
+test('SCR-021 5단계 ㉒ ADR-0673 등록한 정산 계좌가 있으면 계좌를 묻지도 보내지도 않고, 바꾸는 화면을 알린다', async (t) => {
+  const s = await openReview(t, { routes: () => ({ [ACCOUNT]: registered, [SEND]: done(202, { status: 'SUBMITTED' }) }) });
+  assert.equal(byId(s, 'f-payout-accountNumber'), undefined);
+  assert.match(s.text(), /신한은행 .*8901/);
+  assert.equal(s.all((n) => n.tag === 'a' && textOf(n).includes('정산 계좌 화면'))[0]?.getAttribute('href'), '/settings/payout');
+  await s.change(byId(s, 'f-wheelchair-confirmed'), true);
+  await send(s);
+  assert.deepEqual(sentBodies(s).map((b) => Object.keys(b).sort()), [['accessibleSeating', 'seller']]);
+});
+
+test('SCR-021 5단계 ㉓ ADR-0673 결제사 등록이 덜 끝나 계좌를 달라고 하면(422) 칸을 열고, 적은 계좌를 보낸다', async (t) => {
+  const answers = [status(422, 'payout-account-required'), done(202, { status: 'SUBMITTED' })];
+  const s = await openReview(t, { routes: () => ({ [ACCOUNT]: registered, [SEND]: (req) => answers.shift()(req) }) });
+  await s.change(byId(s, 'f-wheelchair-confirmed'), true);
+  await send(s);
+  await s.until(() => byId(s, 'f-payout-accountNumber') !== undefined, '계좌 칸');
+  assert.match(s.alerts(), /같은 계좌를 적어 주세요/);
+  await fill(s);
+  await send(s);
+  assert.equal(sentBodies(s).at(-1).payoutAccount.accountNumber, '110-02-003000');
+});
+
+test('SCR-021 5단계 ㉔ ADR-0673 요청하기 전에 지금 계약의 중개수수료율을 보이고, 모르면 그 칸을 그리지 않는다', async (t) => {
+  await t.test('계약이 있음', async (t2) => assert.match((await openReview(t2, { review: { commissionRateBp: 875 } })).text(), /중개수수료율.*8\.75%/));
+  await t.test('계약이 없음', async (t2) => assert.doesNotMatch((await openReview(t2, { review: { commissionRateBp: null } })).text(), /중개수수료율/));
+});

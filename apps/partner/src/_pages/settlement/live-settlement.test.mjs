@@ -45,7 +45,11 @@ const TABS = [
   { tab: '부정 예매 조치', path: 'fraud-report', answer: status(404, 'fraud-report-not-ready'), none: '부정 예매 조치 집계를 볼 회차가 아직 없습니다' },
 ];
 const readOf = (eventId, path) => `/v1/partner/events/${eventId}/${path}`;
-const eventRoutes = (ids) => Object.fromEntries(ids.flatMap((id) => TABS.map((x) => [`GET ${readOf(id, x.path)}`, x.answer])));
+/** 다섯 탭을 차례로 열었을 때 회차 하나에 나가는 읽기. 정산서 탭은 배상 요약도 함께 읽는다 */
+const readsOfAllTabs = (id) => TABS.flatMap((x) => (x.path === 'settlements' ? [readOf(id, x.path), readOf(id, 'settlement-compensation')] : [readOf(id, x.path)]));
+const NO_COMPENSATION = { count: 0, totalAmount: 0, offsetAmount: 0, guaranteeAmount: 0, collectedAmount: 0, billedAmount: 0, remainingAmount: 0 };
+const compensationOf = (eventId) => `GET ${readOf(eventId, 'settlement-compensation')}`;
+const eventRoutes = (ids) => Object.fromEntries(ids.flatMap((id) => [...TABS.map((x) => [`GET ${readOf(id, x.path)}`, x.answer]), [compensationOf(id), ok(NO_COMPENSATION)]]));
 const serverWith = (routes = {}) => consoleServer({ ...eventRoutes([R1, R2, R3]), [`GET ${DETAIL}`]: ok(detailOf()), ...routes });
 
 const APP = '../app/(console)/';
@@ -237,7 +241,7 @@ for (const [n, why, search] of [
       assert.equal(chosen(s), R1);
     }
     await s.settle();
-    assert.deepEqual(eventReads(s), TABS.map((x) => readOf(R1, x.path)));
+    assert.deepEqual(eventReads(s), readsOfAllTabs(R1));
   });
 }
 
@@ -253,7 +257,7 @@ for (const [n, why, search, id] of [['10', '가장 이른 회차가 취소됐으
       assert.equal(chosen(s), id, x.tab);
     }
     await s.settle();
-    assert.deepEqual(eventReads(s), TABS.map((x) => readOf(id, x.path)));
+    assert.deepEqual(eventReads(s), readsOfAllTabs(id));
   });
 }
 
@@ -545,7 +549,7 @@ test('SL-10 ③ 시안 공연을 ?state= 없이 열면 지금처럼 시안의 �
     assert.deepEqual(rounds(s), ids.map((id, i) => ({ id, label: MOCK_ROUNDS[i] })));
     await s.until(() => eventReads(s, x.path).length > 0, `${x.tab} 읽기`);
   }
-  assert.deepEqual(eventReads(s), TABS.map((x) => readOf(ids[0], x.path)));
+  assert.deepEqual(eventReads(s), readsOfAllTabs(ids[0]));
   assert.equal(s.server.calls.filter((c) => c.path.startsWith('/v1/partner/productions')).length, 0);
 });
 
@@ -717,4 +721,22 @@ test('FR-027 예매자 명단은 [ 더 보기 ]로 끝까지 잇고 회차를 �
   assert.ok(words(s).includes(KST_LABEL[R1]) && !words(s).includes(R1), '회차를 ID로 적었다');
   await pressed(s, '명단 내려받기');
   assert.deepEqual(flat(openDialog(s)).filter((n) => n.tag === 'label' && /^(XLSX|CSV|PDF)$/.test(nameOf(n))).map(nameOf), ['XLSX', 'CSV', 'PDF']);
+});
+
+test('J-T42 ADR-0673 정산서 위에 합계를, 아래에 기각 까닭과 배상 요약을 보인다', async (t) => {
+  const server = serverWith({
+    [`GET ${readOf(R1, 'settlements')}`]: ok([statementOf(R1, { lastDispute: { reasonCode: 'COMMISSION', submittedAt: '2026-12-26T00:00:00.000Z', result: 'DISMISSED', resolutionNote: '계약의 수수료율과 같습니다', resolvedAt: '2026-12-27T00:00:00.000Z' }, offsets: [], excludedPayments: [] })]),
+    [compensationOf(R1)]: ok({ ...NO_COMPENSATION, count: 312, totalAmount: 4_804_800, offsetAmount: 4_000_000, remainingAmount: 804_800 }),
+  });
+  const s = await openSettlement(t, { server });
+  await s.until(() => /먼저 보낸 배상금 312건/.test(words(s)), '배상 요약');
+  assert.match(words(s), /이의를 받아들이지 않았습니다: 계약의 수수료율과 같습니다/);
+  assert.match(words(s), /중개수수료와 부가세 ?₩5,500/);
+  assert.match(words(s), /남은 금액 ?₩804,800/);
+});
+
+test('J-T42 ADR-0673 배상 요약만 읽지 못해도 정산서는 그대로 보인다', async (t) => {
+  const s = await openSettlement(t, { server: serverWith({ [`GET ${readOf(R1, 'settlements')}`]: ok([statementOf(R1)]), [compensationOf(R1)]: status(403) }) });
+  await s.until(() => /배상 요약을 불러오지 못했습니다/.test(words(s)), '배상 실패 안내');
+  assert.match(words(s), /₩94,500/);
 });

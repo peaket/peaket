@@ -1,13 +1,13 @@
 'use client';
 // SCR-027 [정산서] 탭 실제 API 판(openapi getPartnerEventSettlements·createPartnerSettlementDispute, ADR-0370 결정 9, d5 §6.10).
 // 회차를 고르면 그 회차의 결제사별 정산서를 읽어 표·카드로 그리고, 이의 제기는 파트너 관리자만 한다(답을 잃고 다시 보내면 처음 Idempotency-Key를 쓴다).
-// 계좌는 정산서에 끝 4자리만 오고 이 판은 계좌를 그리지 않는다. 상계 내역 줄은 다른 기능 몫이라 그리지 않는다(F-07-8).
+// 계좌는 정산서에 끝 4자리만 오고 이 판은 계좌를 그리지 않는다.
 // 이 파일은 회차를 골라 읽고 자리를 잡는다. 정산서 그리기는 SettleStatementGroup, 이의의 입력과 전송은 SettleDisputeDialog가 갖는다.
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { StatementDownload } from '@/features/statement-download';
 import { downloadEventStatements } from '@/shared/api/partner-live';
-import { eventSettlementsQuery } from '@/shared/api/queries/events';
+import { eventCompensationQuery, eventSettlementsQuery } from '@/shared/api/queries/events';
 import { settlementDisputed } from '@/shared/api/queries/merch';
 import { kstLong } from '@/shared/lib/kst';
 import { useAttemptKeys } from '@/shared/lib/use-attempt-keys';
@@ -15,6 +15,7 @@ import { asyncReadOf, EmptyCard, ErrorCard, LoadingCard, RefreshError } from '@/
 import type { SettlementRound } from '../../model/rounds';
 import { settleStatementsView, type SettleItemView } from '../../model/settle-live';
 import { SettleDisputeDialog } from './SettleDisputeDialog';
+import { CompensationCard, SettleTotalTiles } from './SettleOverview';
 import { SettleStatementGroup } from './SettleStatementGroup';
 import { useRoundChoice } from './use-round-choice';
 
@@ -27,6 +28,7 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly Settl
   const queryClient = useQueryClient();
   const statements = eventSettlementsQuery(selected);
   const page = asyncReadOf(useQuery({ ...statements, enabled: selected !== '' }));
+  const compensation = useQuery({ ...eventCompensationQuery(selected), enabled: selected !== '' });
   const [dispute, setDispute] = useState<SettleItemView | null>(null);
   const disputeKeys = useAttemptKeys();
   /** 방금 낸 이의의 결과. 그 회차를 고른 동안에만 보인다 */
@@ -75,6 +77,8 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly Settl
         <EmptyCard title="아직 정산서가 없습니다">{statementWhenOf(round)}</EmptyCard>
       ) : null}
 
+      {view && view.groups.length > 0 ? <SettleTotalTiles totals={view.totals} /> : null}
+
       {view && view.groups.length > 0 ? (
         <section className="col" style={{ gap: 10 }} aria-labelledby="ps-live-h">
           <div className="flex flex-col gap-0.5 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-x-3 md:gap-y-1">
@@ -93,6 +97,9 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly Settl
           </p>
         </section>
       ) : null}
+
+      {compensation.data ? <CompensationCard summary={compensation.data} /> : null}
+      {compensation.isError ? <p className="t-sm muted">배상 요약을 불러오지 못했습니다. 정산서 금액에는 영향이 없습니다.</p> : null}
 
       {dispute ? (
         <SettleDisputeDialog

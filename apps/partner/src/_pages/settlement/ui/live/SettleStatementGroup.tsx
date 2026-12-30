@@ -1,6 +1,8 @@
 'use client';
-// SCR-027 결제사 하나의 정산서들. 태블릿부터는 표, 휴대폰은 카드다. 계좌와 상계 내역 줄은 그리지 않는다(F-07-8).
+// SCR-027 결제사 하나의 정산서들. 태블릿부터는 표, 휴대폰은 카드다. 계좌는 그리지 않는다. 설명과 할 일은 표와 카드 아래에 한 번만 적는다.
+import Link from 'next/link';
 import { AdminOnly, useAdminGate } from '@/features/admin-only';
+import { routes } from '@/shared/config/routes';
 import type { SettleGroupView, SettleItemView } from '../../model/settle-live';
 
 export interface SettleStatementGroupProps {
@@ -98,6 +100,7 @@ export function SettleStatementGroup({ group, onDispute }: SettleStatementGroupP
           </li>
         ))}
       </ul>
+      <SettleNotes items={group.items} />
     </div>
   );
 }
@@ -126,5 +129,25 @@ function StatusCell({ item }: { item: SettleItemView }) {
       {item.holdReasonText ? <span className="t-xs">{item.holdReasonText}</span> : null}
       {item.disputable && item.disputeDueText ? <span className="t-xs muted">이의 기한 {item.disputeDueText}</span> : null}
     </div>
+  );
+}
+
+/** 상점마다의 설명과 할 일. 상점이 여럿이면 어느 정산서의 설명인지 앞에 적는다 */
+function SettleNotes({ items }: { items: readonly SettleItemView[] }) {
+  const lines = items.flatMap((item) => item.notes.map((note) => ({ item, note })));
+  if (lines.length === 0) return null;
+  return (
+    <ul className="col t-sm" style={{ gap: 6 }}>
+      {lines.map(({ item, note }) => (
+        <li key={`${item.statementId}-${note.text}`}>
+          <span className="fw-b">{item.storeTitle}</span> {note.text}{' '}
+          {note.opensPayoutAccount ? (
+            <Link className="link" href={routes.settingsPayout()}>
+              정산 계좌 보기
+            </Link>
+          ) : null}
+        </li>
+      ))}
+    </ul>
   );
 }
