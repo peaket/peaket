@@ -28,7 +28,7 @@ vi.mock('@peaket/platform', async (importOriginal) => {
       seen.order.push('createService');
       return {
         metrics: { registry: { registerMetric: () => undefined } },
-        app: { get: () => ({ configure: () => undefined, buildDue: async () => 0 }) },
+        app: { get: () => ({ configure: () => undefined, buildDue: async () => 0, deliverDue: async () => 0 }) },
         logger: { warn: () => undefined, error: () => undefined, info: () => undefined },
         listen: async () => {
           seen.order.push('listen');

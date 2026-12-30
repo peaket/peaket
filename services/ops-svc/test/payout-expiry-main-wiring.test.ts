@@ -18,7 +18,7 @@ vi.mock('@peaket/platform', async (importOriginal) => {
     createDatabase: () => ({ db: {}, pool: {}, transaction: async () => undefined, close: async () => undefined }),
     createService: async () => ({
       metrics: { registry: { registerMetric: (m: unknown) => seen.metrics.push(m) } },
-      app: { get: () => ({ configure: (ports: Record<string, unknown>) => seen.configured.push(ports) }) },
+      app: { get: () => ({ configure: (ports: Record<string, unknown>) => seen.configured.push(ports), deliverDue: async () => 0 }) },
       logger: { warn: (...a: unknown[]) => seen.warnings.push(a), error: () => undefined, info: () => undefined },
       listen: async () => undefined,
       close: async () => undefined,
