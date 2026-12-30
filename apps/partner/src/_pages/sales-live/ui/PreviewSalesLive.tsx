@@ -96,7 +96,7 @@ export function PreviewSalesLive({ id, sp }: { id: string; sp: SearchParams }) {
           <div className="banner banner-info" role="status">
             <i className="ic ic-info" aria-hidden="true" />
             <div className="banner-body">
-              <span className="banner-title">약 1분 지연된 잠정 집계입니다. 확정 숫자는 판매 요약 리포트에서 봅니다</span>
+              <span className="banner-title">약 1분 지연된 잠정 집계입니다. 확정 숫자는 공연 결과 리포트에서 봅니다</span>
               {before ? (
                 <>
                   집계 기준 {AS_OF_BEFORE} · 오픈 전입니다(오픈 {OPEN_AT} · 로비 {LOBBY_AT})
@@ -105,7 +105,7 @@ export function PreviewSalesLive({ id, sp }: { id: string; sp: SearchParams }) {
                 <>
                   집계 기준 {AS_OF} · 1분마다 갱신합니다 ·{' '}
                   <Link className="link" href={report}>
-                    판매 요약 리포트
+                    공연 결과 리포트
                   </Link>
                 </>
               )}
@@ -143,7 +143,7 @@ export function PreviewSalesLive({ id, sp }: { id: string; sp: SearchParams }) {
         </div>
 
         <p className="t-xs muted">
-          개인정보와 봇 탐지 정보는 보이지 않습니다. 판매 5건 [가정] 미만 칸은 합쳐 보이고, 다른 파트너사와 비교하지 않습니다. 확정 숫자는 회차가 끝난 뒤 판매 요약에서 봅니다.
+          개인정보와 봇 탐지 정보는 보이지 않습니다. 판매 5건 [가정] 미만 칸은 합쳐 보이고, 다른 파트너사와 비교하지 않습니다. 확정 숫자는 회차가 끝난 뒤 공연 결과에서 봅니다.
         </p>
       </section>
 

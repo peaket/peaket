@@ -121,7 +121,7 @@ test('F-07-9 T1-02 LCH-170 변경 요청 POST는 계약 본문과 받은 Idempot
   assert.doesNotMatch(request, /account|reauth/i);
 });
 
-// ---- SCR-027 판매 요약·부정 예매 조치(openapi getPartnerEventReport·getPartnerEventFraudReport) ----
+// ---- SCR-027 공연 결과·부정 예매 조치(openapi getPartnerEventReport·getPartnerEventFraudReport) ----
 test('SCR-027 getPartnerEventReport(eventId, signal?)는 계약 GET을 회차 경로 인자·signal로 부른다', () => {
   assert.equal(methodOf('getPartnerEventReport'), 'GET');
   const body = fnBody('getPartnerEventReport');
@@ -144,7 +144,7 @@ test('SCR-027 getPartnerEventFraudReport(eventId, signal?)는 계약 GET을 회�
 
 test('SCR-027 화면 타입은 계약의 칸(등급·곡선·환불·가림 칸·사유 범주)을 그대로 쓴다', () => {
   const sales = src.slice(src.indexOf('export interface PartnerSalesReport {'), src.indexOf('\n}', src.indexOf('export interface PartnerSalesReport {')));
-  for (const key of ['eventId', 'soldSeats', 'soldOutAt', 'byTier', 'salesCurve', 'refunds', 'recommendations']) assert.match(sales, new RegExp(`\\b${key}\\??:`), key);
+  for (const key of ['eventId', 'soldSeats', 'soldOutAt', 'byTier', 'salesCurve', 'refunds', 'edition', 'closedAt', 'wantedPeople', 'stages', 'tierPace', 'partnerRecommendations']) assert.match(sales, new RegExp(`\\b${key}\\??:`), key);
   const fraud = src.slice(src.indexOf('export interface PromoterFraudReport {'), src.indexOf('\n}', src.indexOf('export interface PromoterFraudReport {')));
   for (const key of ['eventId', 'asOf', 'closedCaseCount', 'cancelActionCount', 'restrictActionCount', 'cancelledTicketCount', 'resoldAtFaceValueCount', 'byReasonCategory', 'appealAcceptedRatio']) {
     assert.match(fraud, new RegExp(`\\b${key}\\??:`), key);

@@ -39,11 +39,19 @@ export const eventCompensationQuery = (eventId: string) =>
     ...FRESHNESS.decision,
   });
 
-/** 판매 요약(확정 집계) */
+/** 공연 결과(확정 집계) */
 export const salesReportQuery = (eventId: string) =>
   queryOptions({
     queryKey: apiKey('/v1/partner/events/{eventId}/report', { params: { eventId } }),
     queryFn: async ({ signal }) => (await live()).getPartnerEventReport(eventId, signal),
+    ...FRESHNESS.account,
+  });
+
+/** 겹쳐 볼 지난 회차의 판매 속도 */
+export const salesPaceQuery = (eventId: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/partner/events/{eventId}/report-pace', { params: { eventId } }),
+    queryFn: async ({ signal }) => (await live()).getPartnerEventSalesPace(eventId, signal),
     ...FRESHNESS.account,
   });
 

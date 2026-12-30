@@ -4,7 +4,7 @@ import type { PartnerShellNotification, PartnerShellUrgentNotice } from '@peaket
 export const notifications: readonly PartnerShellNotification[] = [
   { id: 'n-1', title: '판매 승인 반려 · 가을 뮤지컬', meta: '사유: 통신판매업 신고번호 누락 · 10/12(월) 11:05 KST', href: '/events/evt-autumn-musical', tone: 'danger', unread: true },
   { id: 'n-2', title: '정산서 이의 기한 내일', meta: '10/15(목)까지 · 지난 공연 정산서 1건', tone: 'warning', unread: true },
-  { id: 'n-3', title: '웹훅 수신 실패 3회', meta: '판매 요약 이벤트 · 10/14(수) 18:40 KST', href: '/settings/webhooks', tone: 'warning', unread: true },
+  { id: 'n-3', title: '웹훅 수신 실패 3회', meta: '공연 결과 이벤트 · 10/14(수) 18:40 KST', href: '/settings/webhooks', tone: 'warning', unread: true },
   { id: 'n-4', title: '판매 승인 · LUMEN 콘서트 2026 서울', meta: '10/8(목) 14:20 KST', href: '/events/evt-lumen-2026', tone: 'success' },
 ];
 

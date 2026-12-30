@@ -3,10 +3,26 @@
 // 서버 대역의 답은 docs/api/openapi.yaml과 처리기의 오류 꼴을 따른다(계획 §6.3의 표).
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { register } from 'node:module';
 import { createElement } from 'react';
 import { test } from 'node:test';
 import { flat, held, nameOf, offline, ok, open, status, textOf } from '../../shared/lib/render.test.harness.mjs';
 import { blocked, consoleServer, everyFrame, MEMBER, MOCK_WORDS, SESSION, sessionOf, TOUCHED_KEY } from '../../shared/lib/render.test.console.mjs';
+
+// 시험 실행부에는 캔버스와 화면 관찰 도구가 없다. 그래프 라이브러리만 빈 것으로 바꾸고, 그린 값은 요약 글로 본다
+globalThis.MutationObserver ??= class {
+  observe() {}
+  disconnect() {}
+};
+globalThis.getComputedStyle ??= () => ({ getPropertyValue: () => '' });
+register(`data:text/javascript,${encodeURIComponent(`
+export async function resolve(spec, ctx, next) {
+  if (spec !== 'chart.js') return next(spec, ctx);
+  return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(\`
+export class Chart { static register() {} destroy() {} }
+export const LineController = 0, BarController = 0, LineElement = 0, BarElement = 0, PointElement = 0, LinearScale = 0, CategoryScale = 0, Filler = 0, Tooltip = 0, Decimation = 0;
+\`) };
+}`)}`);
 
 // 실행 환경의 시간대로 회차 시각을 그리면 드러나게, UTC보다 늦은 곳에 고정한다(KST PC에서 우연히 맞는 일을 막는다)
 process.env.TZ = 'America/New_York';
@@ -39,7 +55,7 @@ const statementOf = (eventId, over = {}) => ({
 /** 하위 탭 다섯: 이름, 회차마다 읽는 경로의 끝, 답, 회차가 없을 때의 안내 */
 const TABS = [
   { tab: '정산서', path: 'settlements', answer: ok([]), none: '정산서를 볼 회차가 아직 없습니다' },
-  { tab: '판매 요약', path: 'report', answer: status(404, 'sales-report-not-ready'), none: '판매 요약을 볼 회차가 아직 없습니다' },
+  { tab: '공연 결과', path: 'report', answer: status(404, 'sales-report-not-ready'), none: '공연 결과를 볼 회차가 아직 없습니다' },
   { tab: '예매자 명단', path: 'attendees', answer: ok({ items: [], nextCursor: null, bookingCount: 0, ticketCount: 0, asOf: '2026-12-22T00:00:00.000Z' }), none: '명단을 볼 회차가 아직 없습니다' },
   { tab: '다운로드 이력', path: 'attendee-exports', answer: ok({ items: [], nextCursor: null }), none: '다운로드 이력을 볼 회차가 아직 없습니다' },
   { tab: '부정 예매 조치', path: 'fraud-report', answer: status(404, 'fraud-report-not-ready'), none: '부정 예매 조치 집계를 볼 회차가 아직 없습니다' },
@@ -437,7 +453,7 @@ for (const [n, who, session] of [['③', '실무자', MEMBER], ['④', '관리�
 test('SL-07 ① 명단을 열지 않으면 예매자 명단과 다운로드 이력을 읽지 않는다(다른 탭을 모두 보고 회차를 바꿔도)', async (t) => {
   const s = await openSettlement(t);
   await opened(s);
-  for (const name of ['정산서', '판매 요약', '부정 예매 조치', '정산서']) {
+  for (const name of ['정산서', '공연 결과', '부정 예매 조치', '정산서']) {
     await openTab(s, name);
     await s.change(roundSelect(s), R2);
   }
@@ -503,8 +519,8 @@ const STATES = {
   '이의 기간 끝': ['정산서', ['이의 기간이 끝났습니다'], []],
   '재통지(조정)': ['정산서', ['이의를 반영해 조정한 정산서를 다시 알렸습니다'], []],
   '재통지(기각)': ['정산서', ['이의를 받아들이지 않았습니다'], []],
-  '판매 요약': ['판매 요약', ['2,288매', '확정 10/26(월) 10:00 KST'], ['확정 전입니다']],
-  '판매 요약 확정 전': ['판매 요약', ['확정 전입니다'], ['2,288매']],
+  '공연 결과': ['공연 결과', ['2,288매', '확정 10/26(월) 10:00 KST'], ['확정 전입니다']],
+  '공연 결과 확정 전': ['공연 결과', ['확정 전입니다'], ['2,288매']],
   '예매자 명단': ['예매자 명단', ['김*민', '예매 1,031건 · 2,330매'], [REASON_ERROR, '명단 파일을 만드는 중입니다']],
   '다운로드 대화상자': ['예매자 명단', [DOWNLOAD, '다운로드 사유 (필수)'], [REASON_ERROR]],
   '사유 없음 오류': ['예매자 명단', [DOWNLOAD, REASON_ERROR], []],
@@ -584,7 +600,7 @@ for (const { n, what, now, saleStatus, tabs } of [
     n: '①', what: '오픈 전', now: '2026-12-28T09:00:00.000Z', saleStatus: 'UPCOMING',
     tabs: [
       ['정산서', 'settlements', ['아직 정산서가 없습니다', '2027년 1월 15일(금) 20:00에 ' + CALC_NOTE], true],
-      ['판매 요약', 'report', ['아직 판매를 시작하지 않았습니다', OPEN_NOTE, CALC_NOTE], false],
+      ['공연 결과', 'report', ['아직 판매를 시작하지 않았습니다', OPEN_NOTE, '판매를 시작한 다음 영업일'], false],
       ['예매자 명단', 'attendees', ['아직 판매를 시작하지 않았습니다', OPEN_NOTE], false],
       ['다운로드 이력', 'attendee-exports', ['내려받은 기록이 없습니다'], true],
       ['부정 예매 조치', 'fraud-report', ['아직 판매를 시작하지 않았습니다', OPEN_NOTE], false],
@@ -593,7 +609,7 @@ for (const { n, what, now, saleStatus, tabs } of [
   {
     n: '②', what: '오픈하고 30분 뒤', now: '2026-12-31T10:11:00.000Z', saleStatus: 'ON_SALE',
     tabs: [
-      ['판매 요약', 'report', ['확정 전입니다', '2027년 1월 15일(금) 20:00에 ' + CALC_NOTE], false],
+      ['공연 결과', 'report', ['아직 공연 결과가 없습니다', '2027년 1월 1일(금) 10:00에 오픈 결과를 엽니다', '주말과 공휴일이면 다음 영업일'], false],
       ['예매자 명단', 'attendees', ['예매자가 없습니다'], true],
       ['부정 예매 조치', 'fraud-report', ['판매가 시작되고 1시간 뒤부터 집계합니다', '2026년 12월 31일(목) 19:41부터 볼 수 있습니다.'], false],
     ],
@@ -617,7 +633,7 @@ test('SL-11 ③ 취소된 회차는 시작이나 종료를 기다린다고 하�
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-28T09:00:00.000Z') });
   const s = await openSettlement(t, { server: serverWith({ [`GET ${DETAIL}`]: ok(waitingRound({ saleStatus: 'ENDED', status: 'CANCELLED' })) }) });
   await opened(s);
-  for (const [tab, path] of [['판매 요약', 'report'], ['예매자 명단', 'attendees'], ['부정 예매 조치', 'fraud-report']]) {
+  for (const [tab, path] of [['공연 결과', 'report'], ['예매자 명단', 'attendees'], ['부정 예매 조치', 'fraud-report']]) {
     await openTab(s, tab);
     await s.until(() => eventReads(s, path).length === 1, `${tab} 읽기`);
     assert.doesNotMatch(words(s), /시작하지 않았습니다|회차가 끝나고, 다음 영업일/);
@@ -631,8 +647,8 @@ const busy60 = status(503, 'dependency-unavailable', { 'retry-after': '60' });
 const cell = (value) => ({ value, suppressed: false });
 const LONG_WAIT = [
   {
-    n: '①', tab: '판매 요약', path: 'report', wrong: /확정 전입니다|회차를 찾을 수 없|볼 권한이 없/, shown: '1,234매',
-    answer: ok({ eventId: R1, soldSeats: 1_234, refunds: { count: 0, amount: 0 }, byTier: [], salesCurve: [], recommendations: [] }),
+    n: '①', tab: '공연 결과', path: 'report', wrong: /숫자를 확인하고|회차를 찾을 수 없|볼 권한이 없/, shown: '1,234매',
+    answer: ok({ eventId: R1, edition: 'FINAL', soldSeats: 1_234, refunds: { count: 0, amount: 0 }, byTier: [], salesCurve: [], recommendations: [] }),
   },
   {
     n: '②', tab: '부정 예매 조치', path: 'fraud-report', wrong: /1시간 뒤부터 집계|회차를 찾을 수 없|볼 권한이 없/, shown: '4,321',
@@ -739,4 +755,75 @@ test('J-T42 ADR-0673 배상 요약만 읽지 못해도 정산서는 그대로 �
   const s = await openSettlement(t, { server: serverWith({ [`GET ${readOf(R1, 'settlements')}`]: ok([statementOf(R1)]), [compensationOf(R1)]: status(403) }) });
   await s.until(() => /배상 요약을 불러오지 못했습니다/.test(words(s)), '배상 실패 안내');
   assert.match(words(s), /₩94,500/);
+});
+
+/* ---------- A-T12·A-T29 공연 결과(F-07-17~19, ADR-0667·0705) ---------- */
+
+const RESULT = {
+  eventId: R1, edition: 'OPEN', closedAt: '2026-12-21T01:00:00.000Z', soldSeats: 90, seatCount: 100, wantedPeople: 480, soldOutAt: '2026-12-20T11:32:00.000Z', refunds: { count: 10, amount: 1_000_000 }, salesCurve: [], recommendations: [],
+  byTier: [{ tier: 'R', tierName: 'R석', seatCount: 100, soldSeats: 100, refundedSeats: 10, salesAmount: 10_000_000 }],
+  stages: [{ stage: 'WANTED', count: 480 }, { stage: 'ADMITTED', count: 240 }, { stage: 'FIRST_HOLD', count: 120 }, { stage: 'PAYMENT_ACCEPTED', count: 100 }, { stage: 'ISSUED', count: 90 }],
+  tierPace: [{ tier: 'R', tierName: 'R석', seatCount: 100, points: [{ minuteTo: 10, soldSeats: 90 }] }], partnerRecommendations: [],
+};
+const RECOMMENDATION = { recommendationId: '019a0000-0000-7000-8000-0000000000f1', note: '다음에는 자동 배정을 켜 보세요', recommendedAt: '2026-12-22T01:00:00.000Z' };
+const answerPath = `/v1/partner/events/${R1}/recommendations/${RECOMMENDATION.recommendationId}`;
+async function openResult(t, result, routes = {}) {
+  const s = await openSettlement(t, { search: `?round=${R1}`, server: serverWith({ [`GET ${readOf(R1, 'report')}`]: ok(result), ...routes }) });
+  await opened(s);
+  await openTab(s, '공연 결과');
+  await s.until(() => /얼마나 원했나/.test(words(s)), '공연 결과');
+  return s;
+}
+
+test('A-T12 F-07-17 오픈 결과는 수요·떠난 단계·판매 속도를 보이고, 확정하지 않은 환불과 매출은 보이지 않는다', async (t) => {
+  const s = await openResult(t, RESULT);
+  assert.match(words(s), /오픈 결과/);
+  assert.match(words(s), /480명이 100석을 원했습니다\. 좌석 하나에 4\.8명/);
+  assert.match(words(s), /입장\s*240\s*50%\s*240/);
+  assert.doesNotMatch(words(s), /순 판매|환불 금액|PEAKET의 권고|봇/);
+});
+
+test('A-T12 F-07-19 최종 결과는 환불을 뺀 판매와 매출을 오픈 결과의 내용과 함께 보인다', async (t) => {
+  const s = await openResult(t, { ...RESULT, edition: 'FINAL' });
+  assert.match(words(s), /최종 결과/);
+  assert.match(words(s), /판매 100매 − 환불 10매/);
+  assert.match(words(s), /₩10,000,000/);
+  assert.match(words(s), /어디에서 떠났나/);
+});
+
+test('A-T29 F-07-18 관리자는 권고에 답하고, 답한 뒤에는 답과 날짜가 보인다', async (t) => {
+  const s = await openResult(t, { ...RESULT, partnerRecommendations: [RECOMMENDATION] }, { [`PUT ${answerPath}`]: ok({ ...RECOMMENDATION, response: 'ACCEPTED', respondedAt: '2026-12-23T01:00:00.000Z' }) });
+  assert.match(words(s), /다음에는 자동 배정을 켜 보세요/);
+  s.server.routes[`GET ${readOf(R1, 'report')}`] = ok({ ...RESULT, partnerRecommendations: [{ ...RECOMMENDATION, response: 'ACCEPTED', respondedAt: '2026-12-23T01:00:00.000Z' }] });
+  await s.click(s.button('받아들임'));
+  await s.until(() => /받아들임 12\/23\(수\)/.test(words(s)), '남은 답');
+  assert.deepEqual(JSON.parse(s.server.calls.find((c) => c.method === 'PUT').body), { response: 'ACCEPTED' });
+});
+
+test('A-T29 F-07-18 실무자는 권고를 읽기만 한다', async (t) => {
+  const member = await openResult(t, { ...RESULT, partnerRecommendations: [RECOMMENDATION] }, { [SESSION]: ok(MEMBER) });
+  await member.until(() => /답은 파트너 관리자가 합니다/.test(words(member)), '안내');
+  assert.equal(member.buttons('받아들임').length, 0);
+});
+
+test('A-T29 F-07-18 확인이 끝난 권고에 답하면 까닭을 알린다', async (t) => {
+  const admin = await openResult(t, { ...RESULT, partnerRecommendations: [RECOMMENDATION] }, { [`PUT ${answerPath}`]: status(409, 'decision-state-conflict') });
+  await admin.click(admin.button('받아들이지 않음'));
+  await admin.until(() => admin.alerts().includes('이미 확인이 끝난 권고'), '까닭');
+});
+
+test('A-T12 F-07-17 지난 회차를 고르기 전에는 다른 회차를 읽지 않고, 고르면 그 회차의 속도만 읽는다', async (t) => {
+  const pace = readOf(R2, 'report-pace');
+  const s = await openResult(t, RESULT, {
+    'GET /v1/partner/productions': ok({ items: [], nextCursor: null }),
+    [`GET ${pace}`]: ok({ eventId: R2, seatCount: 50, tierPace: [{ tier: 'S', seatCount: 50, points: [{ minuteTo: 20, soldSeats: 25 }] }] }),
+  });
+  assert.equal(s.server.count('GET', '/v1/partner/productions'), 0);
+  await s.click(s.button('지난 회차와 겹쳐 보기'));
+  const picker = () => s.all((n) => n.tag === 'label' && /겹쳐 볼 지난 회차/.test(textOf(n)))[0]?.querySelectorAll('select')[0];
+  await s.until(() => picker()?.querySelectorAll('option').length > 1, '회차 목록');
+  await s.change(picker(), R2);
+  await s.until(() => /그대로 견줄 수 없습니다/.test(words(s)), '겹친 그래프');
+  assert.equal(s.server.count('GET', pace), 1);
+  assert.equal(s.server.count('GET', readOf(R2, 'report')), 0);
 });

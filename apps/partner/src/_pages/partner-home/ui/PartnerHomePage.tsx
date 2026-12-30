@@ -472,7 +472,7 @@ function ListSection({ reReq }: { reReq: boolean }) {
         })}
       </ul>
       <p className="t-xs muted">
-        판매율은 약 1분 늦은 잠정 집계입니다. 확정 숫자는 판매 요약 리포트에서 봅니다.
+        판매율은 약 1분 늦은 잠정 집계입니다. 확정 숫자는 공연 결과 리포트에서 봅니다.
         <span className="hidden xl:inline"> 정산서는 회차가 끝난 다음 영업일에 만들고 2영업일 동안 이의를 받습니다.</span> 공연명을 누르면 공연 개요로
         갑니다.
       </p>

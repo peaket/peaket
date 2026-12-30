@@ -47,10 +47,10 @@ function PhaseBanner({ phase, openAtText, asOfText, productionId }: PhaseBannerP
       <div className="banner banner-info" role="status">
         <i className="ic ic-info" aria-hidden="true" />
         <div className="banner-body">
-          <span className="banner-title">판매가 끝났습니다. 확정 숫자는 판매 요약 리포트에서 봅니다</span>
+          <span className="banner-title">판매가 끝났습니다. 확정 숫자는 공연 결과 리포트에서 봅니다</span>
           {asOfText === '—' ? '' : `마지막 집계 기준 ${asOfText} · `}
           <Link className="link" href={report}>
-            판매 요약 리포트
+            공연 결과 리포트
           </Link>
         </div>
       </div>
@@ -60,10 +60,10 @@ function PhaseBanner({ phase, openAtText, asOfText, productionId }: PhaseBannerP
     <div className="banner banner-info" role="status">
       <i className="ic ic-info" aria-hidden="true" />
       <div className="banner-body">
-        <span className="banner-title">약 1분 지연된 잠정 집계입니다. 확정 숫자는 판매 요약 리포트에서 봅니다</span>
+        <span className="banner-title">약 1분 지연된 잠정 집계입니다. 확정 숫자는 공연 결과 리포트에서 봅니다</span>
         집계 기준 {asOfText} · 1분마다 갱신합니다 ·{' '}
         <Link className="link" href={report}>
-          판매 요약 리포트
+          공연 결과 리포트
         </Link>
       </div>
     </div>

@@ -120,7 +120,7 @@ export interface LiveValues {
   sections: SectionRemaining[];
   sectionsTotal: number | null;
   /**
-   * 매출(원). LiveSnapshot 계약에 금액 칸이 없어 늘 null이다(판매 요약·정산이 정본).
+   * 매출(원). LiveSnapshot 계약에 금액 칸이 없어 늘 null이다(공연 결과·정산이 정본).
    * 화면은 이 값으로 타일을 만들지 않는다 — 없는 숫자를 지어내지 않는다.
    */
   revenue: null;

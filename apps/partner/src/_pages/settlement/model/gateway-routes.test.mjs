@@ -1,5 +1,5 @@
 // SCR-027 파트너 리포트 두 경로의 게이트웨이 귀속 시험(FR-068·FR-074, docs/infra.md §4.1 '백엔드 대조').
-// 계약이 fraud-report를 ops-svc로 못박았고(openapi getPartnerEventFraudReport 설명), 판매 요약도 gold를 읽는 ops-svc 처리기다.
+// 계약이 fraud-report를 ops-svc로 못박았고(openapi getPartnerEventFraudReport 설명), 공연 결과도 gold를 읽는 ops-svc 처리기다.
 // 원천(deploy/gateways/routes/gw-partner.yaml)과 생성물(deploy/gateways/gw-partner.routes.yaml)에서 두 경로가 ops-svc로만 가는지 본다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,4 +1,4 @@
-// [판매 요약] 탭(보드 상태 판매 요약·판매 요약 확정 전, d5 §6.10). 회차가 끝난 다음 영업일(R3)에 확정한 숫자만 보인다.
+// [공연 결과] 탭(보드 상태 공연 결과·공연 결과 확정 전, d5 §6.10). 회차가 끝난 다음 영업일(R3)에 확정한 숫자만 보인다.
 // 이 파일은 ?state= 미리보기(목업) 판이고, 실제 판은 ui/live/SummaryLive.tsx가 계약 API(gold.partner_sales_gold) 값으로 그린다.
 // 배치: 데스크톱은 등급별 표 7 · 권고 5열 다음 그래프 / 태블릿은 표 · 그래프 · 안내 · 권고 / 휴대폰은 등급 목록 · 그래프 · 권고 · 안내(보드 m·t·d).
 import Link from 'next/link';
@@ -18,7 +18,7 @@ export function SummaryTab({ pending, rounds, eventId }: { pending: boolean; rou
         </div>
         <StateCard icon="ic-clock" title="확정 전입니다(예정 10/26(월) 10:00 KST)" status={false} titleClass="t-lg">
           <p className="t-sm muted md:max-w-[560px] lg:max-w-[600px]">
-            판매 요약은 회차가 끝난 다음 영업일에 숫자를 확정한 뒤 올라옵니다. 판매량, 매진 시각, 등급별 판매·매출, 환불 집계와 PEAKET의 권고 문장(있을 때)을 보여
+            공연 결과는 회차가 끝난 다음 영업일에 숫자를 확정한 뒤 올라옵니다. 판매량, 매진 시각, 등급별 판매·매출, 환불 집계와 PEAKET의 권고 문장(있을 때)을 보여
             드립니다.
           </p>
           <p className="t-xs muted md:max-w-[560px] lg:max-w-[600px]">
@@ -49,11 +49,11 @@ export function SummaryTab({ pending, rounds, eventId }: { pending: boolean; rou
             <i className="ic ic-check-circle" aria-hidden="true" />
             확정 10/26(월) 10:00 KST
           </span>
-          <DownloadMenu label="내려받기 · CSV·XLSX·PDF" menuLabel="판매 요약 파일 형식" />
+          <DownloadMenu label="내려받기 · CSV·XLSX·PDF" menuLabel="공연 결과 파일 형식" />
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label={`${round} 회차 판매 요약, 확정 집계`}>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label={`${round} 회차 공연 결과, 확정 집계`}>
         {stats.map((s) => (
           <div key={s.label} className="stat">
             <span className="stat-label">{s.label}</span>

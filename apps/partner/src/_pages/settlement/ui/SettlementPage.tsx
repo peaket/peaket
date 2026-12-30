@@ -1,5 +1,5 @@
 // SCR-027 정산 리포트·명단(/events/[id]/settlement). 보드 SCR-027-m·t·d를 한 페이지 반응형으로 합쳤다(d5 §6.10, §3.9).
-// 하위 탭 다섯(정산서 · 판매 요약 · 예매자 명단 · 다운로드 이력 · 부정 예매 조치)은 한 페이지 안의 탭이다. ?state=가 처음 고른 탭과 그 탭의 모양을 정하고,
+// 하위 탭 다섯(정산서 · 공연 결과 · 예매자 명단 · 다운로드 이력 · 부정 예매 조치)은 한 페이지 안의 탭이다. ?state=가 처음 고른 탭과 그 탭의 모양을 정하고,
 // 다른 탭은 각자의 기본 모양으로 그린다. 예매자 명단·다운로드 이력은 파트너 관리자만 본다(실무자는 잠금 카드).
 // 부정 예매 조치는 관리자·실무자 모두 같은 집계를 본다(d5 §6.10, POL-046 ⑧. 보드에 없는 탭이라 d5 그림이 시각 기준이다).
 // 실제 공연(소문자 UUID, ?state= 없음)은 live/LiveSettlement가 서버 값으로 그린다. 아래는 시안 공연과 ?state= 시안이다.
@@ -23,7 +23,7 @@ import { SummaryTab } from './SummaryTab';
 import { LiveRosterPanel } from './live/RosterLive';
 
 const SETTLE: readonly SettlementState[] = ['정산', 'KYC 예고', '이의 제기 대화상자', '이의 기간 끝', '재통지(조정)', '재통지(기각)'];
-const SUMMARY: readonly SettlementState[] = ['판매 요약', '판매 요약 확정 전'];
+const SUMMARY: readonly SettlementState[] = ['공연 결과', '공연 결과 확정 전'];
 const ROSTER: readonly SettlementState[] = ['예매자 명단', '다운로드 대화상자', '사유 없음 오류', '내려받는 중', '명단 실무자 보기', '보유 기간 끝'];
 const FRAUD: readonly SettlementState[] = ['부정 예매 집계', '부정 예매 집계 전', '부정 예매 끝난 사건 없음'];
 
@@ -47,7 +47,7 @@ export default async function SettlementPage({ params, searchParams }: RouteProp
   const tab = tabOf(s);
   const isMember = pv.isMember || SETTLEMENT_MEMBER_STATES.includes(s);
   const rounds = production.rounds.length > 0 ? production.rounds.map((r) => r.startsAt) : FALLBACK_ROUNDS;
-  const liveRounds = production.rounds.map((r) => ({ eventId: r.id, label: r.startsAt, notStarted: null, endsAt: null, fraudReportFrom: null }));
+  const liveRounds = production.rounds.map((r) => ({ eventId: r.id, label: r.startsAt, notStarted: null, endsAt: null, resultFrom: null, fraudReportFrom: null }));
 
   const settleV: SettleVariant = tab === 'settle' ? (s as SettleVariant) : '정산';
   const rosterV: RosterVariant = isMember ? '실무자' : tab === 'roster' ? (s as RosterVariant) : '예매자 명단';
@@ -63,7 +63,7 @@ export default async function SettlementPage({ params, searchParams }: RouteProp
           initial={tab}
           panels={{
             settle: <SettleTab v={settleV} isMember={isMember} rounds={rounds} {...(live ? { liveRounds } : {})} />,
-            summary: live ? <LiveSummaryPanel rounds={liveRounds} /> : <SummaryTab pending={s === '판매 요약 확정 전'} rounds={rounds} eventId={id} />,
+            summary: live ? <LiveSummaryPanel rounds={liveRounds} productionId={production.id} /> : <SummaryTab pending={s === '공연 결과 확정 전'} rounds={rounds} eventId={id} />,
             roster: live ? <LiveRosterPanel eventName={production.name} rounds={liveRounds} /> : <RosterTab v={rosterV} rounds={rounds} />,
             log: live ? <LiveExportLogPanel eventName={production.name} rounds={liveRounds} /> : <LogTab v={logV} productionName={production.name} />,
             fraud: live ? <LiveFraudPanel rounds={liveRounds} /> : <FraudTab v={fraudV} rounds={rounds} />,

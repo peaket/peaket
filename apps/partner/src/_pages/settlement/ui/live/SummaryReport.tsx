@@ -1,4 +1,4 @@
-// SCR-027 판매 요약의 확정 집계 본문(FR-068, POL-040): 요약 숫자, 등급별 판매, 권고, 구역·시간대별 판매.
+// SCR-027 공연 결과의 최종 결과(판매와 환불)(FR-068, POL-040): 요약 숫자, 등급별 판매, 구역·시간대별 판매.
 // 판매 5건 미만 칸은 서버가 합쳐 보낸 salesCurve의 merged로만 표시한다.
 import { EmptyCard } from '@/shared/ui/Async';
 import type { SummaryView } from '../../model/report-live';
@@ -6,7 +6,7 @@ import type { SummaryView } from '../../model/report-live';
 export function SummaryReport({ view, roundLabel }: { view: SummaryView; roundLabel: string }) {
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label={`${roundLabel} 회차 판매 요약, 확정 집계`}>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label={`${roundLabel} 회차 최종 결과`}>
         {view.stats.map((s) => (
           <div key={s.label} className="stat">
             <span className="stat-label">{s.label}</span>
@@ -17,7 +17,7 @@ export function SummaryReport({ view, roundLabel }: { view: SummaryView; roundLa
       </div>
 
       <div className="grid gap-4 lg:grid-cols-12 lg:gap-x-6" style={{ alignItems: 'start' }}>
-        <section className="col max-lg:order-1 lg:col-span-7" style={{ gap: 10 }} aria-labelledby="sum-tier-h">
+        <section className="col max-lg:order-1 lg:col-span-12" style={{ gap: 10 }} aria-labelledby="sum-tier-h">
           <h3 className="t-md fw-b" id="sum-tier-h">
             등급별 판매
           </h3>
@@ -79,33 +79,12 @@ export function SummaryReport({ view, roundLabel }: { view: SummaryView; roundLa
           )}
         </section>
 
-        <section className="card-flat pad col max-md:order-3 md:max-lg:order-4 lg:col-span-5" style={{ gap: 10 }} aria-labelledby="sum-rec-h">
-          <div className="row" style={{ gap: 8 }}>
-            <i className="ic ic-info ic-16" aria-hidden="true" style={{ color: 'var(--link)' }} />
-            <h3 className="t-sm fw-b" id="sum-rec-h">
-              PEAKET의 권고
-            </h3>
-            <span className="badge badge-success">확정</span>
-          </div>
-          {view.recommendations.length > 0 ? (
-            <ul className="col" style={{ gap: 6 }}>
-              {view.recommendations.map((r, i) => (
-                <li key={`${i}-${r.slice(0, 12)}`} className="t-sm">
-                  {r}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="t-sm muted">이번 회차에 남길 권고 문장이 없습니다.</p>
-          )}
-        </section>
-
         <section className="card pad col max-lg:order-2 lg:col-span-12" style={{ gap: 10 }} aria-labelledby="sum-curve-h">
           <div className="col" style={{ gap: 2 }}>
             <h3 className="t-md fw-b" id="sum-curve-h">
               구역·시간대별 판매
             </h3>
-            <span className="t-xs muted">확정 집계 · 오픈 뒤 10분 칸. 판매 5건 [가정] 미만 칸은 구역 안에서 합쳐 보입니다.</span>
+            <span className="t-xs muted">확정 집계 · 오픈 뒤 10분 칸. 판매 5건 미만 칸은 구역 안에서 합쳐 보입니다.</span>
           </div>
           {view.curve.length === 0 ? (
             <EmptyCard title="판매 곡선이 없습니다" />

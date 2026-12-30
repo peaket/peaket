@@ -41,7 +41,7 @@ function NoSales({ phase, openAtText }: { phase: SalePhase; openAtText: string }
   return (
     <div className="col center h-[184px] md:h-[200px]" style={{ gap: 6, textAlign: 'center' }}>
       <span className="t-sm muted">{ended ? '판매가 끝났습니다' : '아직 판매 기록이 없습니다'}</span>
-      <span className="t-xs muted">{ended ? '확정 숫자는 판매 요약 리포트에서 봅니다' : startText}</span>
+      <span className="t-xs muted">{ended ? '확정 숫자는 공연 결과 리포트에서 봅니다' : startText}</span>
     </div>
   );
 }

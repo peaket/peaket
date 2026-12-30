@@ -87,7 +87,7 @@ export const DISPUTE_CODES: readonly { code: string; label: string; help: string
   { code: 'OTHER', label: '그 밖의 사유', help: '위에 없는 사유입니다. 설명을 적어야 보낼 수 있습니다' },
 ];
 
-/** 판매 요약(확정 집계) 등급별 판매 [예시 숫자]. 휠체어석 20석은 A석 안에 있다 */
+/** 공연 결과(확정 집계) 등급별 판매 [예시 숫자]. 휠체어석 20석은 A석 안에 있다 */
 export const tierSales: readonly { grade: string; sold: number; refunded: number; net: number }[] = [
   { grade: 'R석', sold: 600, refunded: 24, net: 576 },
   { grade: 'S석', sold: 900, refunded: 41, net: 859 },

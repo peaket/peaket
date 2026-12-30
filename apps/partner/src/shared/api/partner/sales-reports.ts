@@ -1,5 +1,8 @@
-// 실시간 판매 현황(SCR-026)과 판매 요약·부정 예매 조치(SCR-027).
+// 실시간 판매 현황(SCR-026)과 공연 결과·부정 예매 조치(SCR-027).
+import type { PartnerRecommendation, PartnerSalesPace, PartnerSalesStage, PartnerTierPace } from '@peaket/api-client/model';
 import { load } from './files.ts';
+
+export type { PartnerRecommendation, PartnerSalesPace, PartnerSalesStage, PartnerTierPace };
 
 /** GET /v1/partner/events/{eventId}/live-snapshot 200(openapi LiveSnapshot). 응답마다 전체 상태다 */
 export interface PartnerLiveSnapshot {
@@ -32,6 +35,7 @@ export async function getPartnerLiveSnapshot(eventId: string, signal?: AbortSign
 /** openapi PartnerSalesReport.byTier[] */
 export interface PartnerSalesReportTier {
   tier: string;
+  tierName?: string;
   /** 판매 매수(환불 전) */
   soldSeats: number;
   /** 환불 매수. 순 판매 = soldSeats − refundedSeats */
@@ -51,15 +55,24 @@ export interface PartnerSalesReportCurveCell {
   merged: boolean;
 }
 
-/** GET /v1/partner/events/{eventId}/report 200(openapi PartnerSalesReport). R3 뒤에만 온다 */
+/** GET /v1/partner/events/{eventId}/report 200(openapi PartnerSalesReport). 판매 시작 다음 영업일부터 오픈 결과, 회차가 끝난 다음 영업일부터 최종 결과다 */
 export interface PartnerSalesReport {
   eventId: string;
+  /** 환불을 뺀 판매 좌석 */
   soldSeats: number;
   soldOutAt?: string;
   byTier: PartnerSalesReportTier[];
   salesCurve: PartnerSalesReportCurveCell[];
   refunds: { count: number; amount: number };
-  recommendations: string[];
+  /** OPEN 오픈 결과, FINAL 최종 결과 */
+  edition?: string;
+  closedAt?: string;
+  seatCount?: number;
+  /** 원한 사람 수. 셀 수 없으면 없다 */
+  wantedPeople?: number;
+  stages?: PartnerSalesStage[];
+  tierPace?: PartnerTierPace[];
+  partnerRecommendations?: PartnerRecommendation[];
 }
 
 /** openapi FraudCountCell. 1~4건과 빼기로 알아낼 수 있는 칸은 value null·suppressed true, 0건은 0 */
@@ -86,10 +99,24 @@ export interface PromoterFraudReport {
   appealAcceptedRatio: number | null;
 }
 
-/** 판매 요약(SCR-027, R3 뒤). R3 전이면 404다 */
+/** 공연 결과(SCR-027). 숫자를 확정하기 전이면 404 sales-report-not-ready다 */
 export async function getPartnerEventReport(eventId: string, signal?: AbortSignal): Promise<PartnerSalesReport> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request<PartnerSalesReport>(OPERATIONS.getPartnerEventReport, { params: { eventId }, signal });
+}
+
+/** 겹쳐 볼 지난 회차의 판매 속도. 자기 회차만 읽을 수 있다 */
+export async function getPartnerEventSalesPace(eventId: string, signal?: AbortSignal): Promise<PartnerSalesPace> {
+  const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request<PartnerSalesPace>(OPERATIONS.getPartnerEventSalesPace, { params: { eventId }, signal });
+}
+
+export type RecommendationAnswer = 'ACCEPTED' | 'DECLINED';
+
+/** PEAKET의 권고에 답하기(파트너 관리자만). 같은 답을 다시 보내도 된다 */
+export async function putRecommendationAnswer(eventId: string, recommendationId: string, response: RecommendationAnswer): Promise<PartnerRecommendation> {
+  const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request<PartnerRecommendation>(OPERATIONS.putPartnerRecommendationResponse, { params: { eventId, recommendationId }, body: { response } });
 }
 
 /** 부정 예매 조치 집계(SCR-027, 기획사 보고). 온세일 윈도우 전이면 404 fraud-report-not-ready다 */

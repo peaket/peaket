@@ -18,6 +18,13 @@ const detailOf = ({ detail }: PartnerProductionWithEtag): PartnerProductionOverv
 
 export const productionQuery = (productionId: string) => queryOptions({ ...productionWithEtagQuery(productionId), select: detailOf });
 
+/** 승인받은 적이 있는 내 공연(최근 50개 [가정]). 지난 회차를 겹쳐 볼 공연을 고를 때 쓴다 */
+export const approvedProductionsQuery = queryOptions({
+  queryKey: apiKey('/v1/partner/productions', { query: { hasApprovalHistory: true, limit: 50 } }),
+  queryFn: async ({ signal }) => (await import('@/shared/api/partner-live')).listPartnerProductions({ hasApprovalHistory: true, limit: 50 }, signal),
+  ...FRESHNESS.account,
+});
+
 /** 저장된 좌석맵. 아직 만들지 않았으면(404 seatmap-not-created) null이다. 없는 공연(not-found)은 던진다. 에디터의 저장이 알리지 않아도 되게 열 때마다 새로 읽는다 */
 export const seatmapQuery = (productionId: string) =>
   queryOptions({
