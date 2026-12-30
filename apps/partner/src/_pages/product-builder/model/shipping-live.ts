@@ -49,6 +49,9 @@ export function carrierLabel(code: string | null | undefined): string {
 }
 
 /** 송장 등록: 택배 배송이면서 배송 준비·배송 중일 때만(수령·반품 상태는 안 된다) */
+/** 보내거나 건네기 전의 굿즈만 판매자가 취소한다. 부가 상품은 보낼 물건이 없다 */
+export const canCancelUnavailable = (item: MerchOrderItem): boolean => item.status === 'READY' && item.fulfillment !== 'WALLET';
+
 export function canRegisterInvoice(item: MerchOrderItem): boolean {
   return item.fulfillment === 'DELIVERY' && (item.status === 'READY' || item.status === 'SHIPPED');
 }

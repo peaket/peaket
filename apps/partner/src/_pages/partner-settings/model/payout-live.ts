@@ -98,7 +98,7 @@ export function payoutProblemMessage(problem: PayoutProblem): string {
     const where = names.length > 0 ? names.join('·') : '결제사 한 곳 이상';
     return `${where}에 새 계좌를 반영하지 못했습니다. 결제사 수정 대기로 지급을 멈췄고, 다시 바꾸면 반영하지 못한 결제사에만 다시 보냅니다`;
   }
-  if (problem.status === 409 && type === 'payout-seller-unverified') return '판매자 확인이 끝나지 않아 정산 계좌를 받을 수 없습니다. 판매 승인 요청에서 판매자 정보를 먼저 내 주세요';
+  if (problem.status === 409 && type === 'payout-seller-unverified') return '판매자 정보가 덜 채워져 정산 계좌를 받을 수 없습니다. 판매자 정보에서 상호, 대표자, 사업자등록번호, 전자우편, 전화를 모두 채운 뒤 다시 시도해 주세요';
   if (problem.status === 400) return '은행, 계좌번호(숫자 6~20자리), 예금주(100자 안)를 다시 확인해 주세요';
   if (problem.status === 503 && type === 'payout-holder-lookup-unavailable') return '지금은 예금주를 확인할 수 없습니다. 잠시 뒤 다시 시도해 주세요';
   if (problem.status >= 500) return '지금은 정산 계좌를 바꿀 수 없습니다. 잠시 뒤 다시 시도해 주세요';

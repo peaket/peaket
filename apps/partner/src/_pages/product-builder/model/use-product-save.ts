@@ -11,13 +11,15 @@ import { routes } from '@/shared/config/routes';
 import { useAttemptKeys } from '@/shared/lib/use-attempt-keys';
 import { useSending } from '@/shared/lib/use-sending';
 import { forgetCreated, leaveCreated, readCreated } from './created-notice';
-import { EMPTY_PRODUCT_FORM, buildProductBody, detailToForm, savedText, saveRefusalText, serverFieldErrors, type ProductFormErrors, type ProductFormValues } from './product-live';
+import { EMPTY_PRODUCT_FORM, buildProductBody, detailToForm, savedText, saveRefusalText, sellerTodosOf, serverFieldErrors, type ProductFormErrors, type ProductFormValues } from './product-live';
 
 /** 저장의 결과. action은 사람이 이어서 고를 일이다 */
 export interface SaveOutcome {
   kind: 'ok' | 'error';
   text: string;
   action?: 'check-list' | 'reread';
+  /** 게시하기 전에 다른 화면에서 마쳐야 할 일 */
+  todos?: ReturnType<typeof sellerTodosOf>;
 }
 
 const CREATE_LOST: SaveOutcome = { kind: 'error', text: '답을 받지 못했습니다. 상품이 이미 만들어졌을 수 있습니다. 적은 내용 그대로 다시 저장하면 상품은 하나만 만들어집니다.', action: 'check-list' };
@@ -114,7 +116,7 @@ export function useProductSave(editing?: PartnerProductDetail) {
     const fields = isProblem(e) && (e.status === 422 || isSlotInUse) ? serverFieldErrors(name) : {};
     setErrors(fields);
     if (isSlotInUse) return setOutcome({ kind: 'error', text: '저장하지 못했습니다. 적은 값은 그대로 있습니다. 저장된 내용을 다시 불러오면 적은 값은 사라집니다.', action: 'reread' });
-    setOutcome({ kind: 'error', text: Object.keys(fields).length > 0 ? '표시한 칸을 고친 뒤 다시 저장해 주세요.' : saveRefusalText(e) });
+    setOutcome({ kind: 'error', text: Object.keys(fields).length > 0 ? '표시한 칸을 고친 뒤 다시 저장해 주세요.' : saveRefusalText(e), todos: sellerTodosOf(e) });
   }
 
   /** 저장된 내용으로 폼을 바꾼다. 읽지 못하면 적은 값을 둔다 */
@@ -131,6 +133,17 @@ export function useProductSave(editing?: PartnerProductDetail) {
     }
   }
 
+  /** 사진만 바뀐 상품을 받는다. 폼에 적던 값은 그대로 둔다 */
+  function acceptPicture(now: PartnerProductDetail) {
+    productSaved(queryClient, now);
+    setSaved(now);
+    setV((prev) => {
+      const { imageUrl: _url, imageAlt: _alt, ...others } = prev.attributes;
+      const { imageUrl, imageAlt } = now.attributes ?? {};
+      return { ...prev, attributes: { ...others, ...(imageUrl === undefined ? {} : { imageUrl }), ...(imageAlt === undefined ? {} : { imageAlt }) } };
+    });
+  }
+
   return {
     values: v,
     setValues: setV,
@@ -138,6 +151,8 @@ export function useProductSave(editing?: PartnerProductDetail) {
     errors,
     outcome,
     isSending,
+    send,
+    acceptPicture,
     createdId,
     createdStatus,
     isAskingAgain,

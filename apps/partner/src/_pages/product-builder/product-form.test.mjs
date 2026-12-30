@@ -477,3 +477,20 @@ test('MS-14 ⑪ 이미 연결된 회차가 그 공연의 회차 목록에 있으
   await s.until(() => /2\/6\(토\) 18:00/.test(shownChoice(select(s, EVENT_FIELD))), '회차의 시각');
   assert.equal(shownChoice(select(s, PRODUCTION_FIELD)), '공연 1호');
 });
+
+test('POL-037 ADR-0674 팔 준비가 덜 됐으면(409) 마칠 일과 가는 곳을 보이고 적은 값을 두며, 초안으로는 저장된다', async (t) => {
+  const s = await openMerch(t, 'new');
+  const real = s.server.routes[CREATE];
+  s.server.routes[CREATE] = status(409, 'product-seller-not-ready', {}, { missing: ['BUSINESS_VERIFICATION', 'PAYOUT_ACCOUNT'] });
+  await fillGoods(s);
+  await save(s);
+  await waitAlert(s, /아직 게시할 수 없습니다/);
+  assert.match(s.shownText(), /사업자 확인이 끝나야 합니다/);
+  assert.equal(inMain(s, (n) => n.tag === 'a' && textOf(n).includes('정산 계좌 열기'))[0]?.getAttribute('href'), '/settings/payout');
+  assert.equal(field(s, NAME).value, '새 응원봉');
+  s.server.routes[CREATE] = real;
+  await s.change(select(s, STATUS), 'DRAFT');
+  await save(s);
+  await s.until(() => s.moves.length > 0, '이동');
+  assert.equal(s.db.products[0].status, 'DRAFT');
+});

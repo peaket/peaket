@@ -11,6 +11,7 @@ import { savedText, type ProductFormValues } from '../../model/product-live';
 import { useProductSave } from '../../model/use-product-save';
 import { NoticeBanner } from './NoticeBanner';
 import { ProductFormFields } from './ProductFormFields';
+import { ProductPictureCard } from './ProductPictureCard';
 
 export function LiveProductForm({ listHref, editing }: { listHref: string; editing?: PartnerProductDetail }) {
   const form = useProductSave(editing);
@@ -66,6 +67,18 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
         </fieldset>
 
         <NoticeBanner notice={outcome} />
+        {outcome?.todos && outcome.todos.length > 0 ? (
+          <ul className="col t-sm" style={{ gap: 6 }}>
+            {outcome.todos.map((todo) => (
+              <li key={todo.text}>
+                {todo.text}{' '}
+                <Link className="link" href={todo.href}>
+                  {todo.link} 열기
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {outcome?.action === 'check-list' ? (
           <Link className="link-more" href={listHref} style={{ alignSelf: 'flex-start' }}>
             상품 목록에서 확인하기
@@ -83,6 +96,7 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
             상품을 저장했습니다. 고치기 화면으로 옮기는 중입니다. <Link href={routes.product(createdId)}>바로 가기</Link>
           </p>
         ) : null}
+        {editing ? null : <p className="t-sm muted">상품 사진은 저장한 뒤 고치기 화면에서 올립니다.</p>}
         <div className="row between wrap" style={{ gap: 12, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
           <p className="t-sm muted grow">{goods ? '게시하면 굿즈 스토어에 바로 보입니다.' : '게시하면 굿즈 스토어와 마이 티켓의 연동 부가 상품에 바로 보입니다.'}</p>
           <div className="row" style={{ gap: 8 }}>
@@ -96,6 +110,7 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
           </div>
         </div>
       </form>
+      {saved !== null ? <ProductPictureCard saved={saved} isBusy={isBusy} send={form.send} onChanged={form.acceptPicture} /> : null}
       {form.isAskingAgain ? (
         <ConfirmDialog title="같은 상품이 하나 더 생길 수 있습니다" confirmLabel="그래도 만들기" onCancel={form.stopAsking} onConfirm={form.saveAnyway}>
           <p>앞서 보낸 만들기의 답을 받지 못해, 고치기 전 내용의 상품이 이미 만들어졌을 수 있습니다. 지금 저장하면 고친 내용으로 새 상품을 만듭니다. 상품 목록에서 먼저 확인해 주세요.</p>

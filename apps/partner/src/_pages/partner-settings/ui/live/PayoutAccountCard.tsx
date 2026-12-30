@@ -9,7 +9,7 @@ export function PayoutAccountCard({ view }: { view: PayoutAccountView }) {
       </h2>
       {view.empty ? null : <p className="t-sm muted">판매 승인을 요청할 때 낸 계좌입니다. 그 뒤 파트너 관리자가 바꿨으면 바꾼 계좌가 보입니다.</p>}
       {view.empty ? (
-        <p className="t-sm muted">아직 정산 계좌가 없습니다. 판매 승인 요청에서 낸 계좌가 결제사에 등록되면 여기에 보입니다.</p>
+        <p className="t-sm muted">아직 정산 계좌가 없습니다. 파트너 관리자가 여기서 등록하거나, 공연의 판매 승인을 요청할 때 함께 냅니다.</p>
       ) : (
         <dl className="kv md:grid-cols-[132px_minmax(0,1fr)] md:[&_dd]:text-left" style={{ alignItems: 'center' }}>
           <dt>은행</dt>

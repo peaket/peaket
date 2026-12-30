@@ -9,7 +9,7 @@ const NOW = Date.parse('2026-12-01T00:00:00+09:00');
 const EVENT = { startsAt: '2026-12-24T10:00:00.000Z', endsAt: '2026-12-24T12:00:00.000Z' };
 const slot = (over = {}) => ({ ...withPickupEvent({ ...emptyPickupSlot('k1'), productionId: 'p1' }, 'e1', EVENT), ...over });
 const saved = (over = {}) => ({ pickupSlotId: 's1', eventId: 'e1', productionId: 'p1', productionTitle: '공연', startsAt: '2026-12-24T08:00:00.000Z', endsAt: '2026-12-24T10:00:00.000Z', ticketHoldersOnly: false, hasOrders: true, ...over });
-const goods = (over = {}) => ({ ...EMPTY_PRODUCT_FORM, name: '응원봉', price: '1,000', fulfillments: ['PICKUP'], ...over });
+const goods = (over = {}) => ({ ...EMPTY_PRODUCT_FORM, name: '응원봉', price: '1,000', fulfillments: ['PICKUP'], returnAddress: '서울', ...over });
 
 test('ADR-0646 회차를 고르면 공연 두 시간 전부터 시작까지를 넣고, 공연 당일 0시보다 앞당기지 않는다', () => {
   assert.deepEqual([slot().startsAt, slot().endsAt], ['2026-12-24T17:00', '2026-12-24T19:00']);

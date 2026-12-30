@@ -11,9 +11,8 @@ import { FieldError, FormSelect, invalidProps } from './product-fields';
 const TYPES = [
   { value: 'MERCH', label: '공식 MD 굿즈(응원봉·의류·포토카드 등)' },
   { value: 'PARKING', label: '공연장 주차권' },
+  { value: 'VIP', label: 'VIP 패키지' },
 ];
-/** 서버가 아직 받지 않는 유형(product_type 표에 없다). 고를 수 없게 하고 준비 중이라고 알린다 */
-const UPCOMING_TYPES = ['VIP 패키지', '패스트레인'];
 
 const FULFILLMENTS: readonly { value: Fulfillment; label: string }[] = [
   { value: 'DELIVERY', label: '택배 배송' },
@@ -29,7 +28,9 @@ interface FieldsProps {
 }
 type TypeFieldProps = FieldsProps;
 type FulfillmentFieldProps = FieldsProps;
-type DeliveryFieldsProps = FieldsProps;
+type SaleTermFieldsProps = FieldsProps;
+type ShippingFeeFieldProps = FieldsProps;
+type ReturnFieldsProps = FieldsProps;
 
 export interface ProductFormFieldsProps extends FieldsProps {
   /** 고치는 상품의 마지막으로 아는 서버 값(새 상품이면 null). 이미 연결된 공연과 회차를 선택지로 남긴다 */
@@ -83,6 +84,7 @@ export function ProductFormFields({ values: v, errors, setValues, saved, isEditi
         <FieldError id="p-stock-e">{errors.limitedQty}</FieldError>
       </div>
 
+      <SaleTermFields values={v} errors={errors} setValues={setValues} />
       <FulfillmentField values={v} errors={errors} setValues={setValues} />
 
       <div className="field">
@@ -105,7 +107,8 @@ export function ProductFormFields({ values: v, errors, setValues, saved, isEditi
         />
       ) : null}
 
-      {delivery ? <DeliveryFields values={v} errors={errors} setValues={setValues} /> : null}
+      {delivery ? <ShippingFeeField values={v} errors={errors} setValues={setValues} /> : null}
+      {goods ? <ReturnFields values={v} errors={errors} setValues={setValues} /> : null}
       {goods && v.fulfillments.includes('PICKUP') ? <PickupSlotFields slots={v.pickupSlots} errors={errors.slotRows ?? {}} error={errors.pickupSlots} onChange={(slots) => set('pickupSlots', slots)} /> : null}
 
       <div className="field col-span-2">
@@ -183,11 +186,6 @@ function TypeField({ values: v, errors, setValues }: TypeFieldProps) {
               {t.label}
             </option>
           ))}
-          {UPCOMING_TYPES.map((label) => (
-            <option key={label} disabled>
-              {label}(준비 중)
-            </option>
-          ))}
           {TYPES.some((t) => t.value === v.type) ? null : <option value={v.type}>{productTypeLabel(v.type)}</option>}
         </FormSelect>
         <span className="hint" id="p-type-h">
@@ -240,21 +238,69 @@ function FulfillmentField({ values: v, errors, setValues }: FulfillmentFieldProp
   );
 }
 
-/** 택배로 보낼 때만 있는 칸 */
-function DeliveryFields({ values: v, errors, setValues }: DeliveryFieldsProps) {
+/** 언제부터 언제까지, 한 사람에게 몇 개까지 파는지 */
+function SaleTermFields({ values: v, errors, setValues }: SaleTermFieldsProps) {
   const set = setterOf(setValues);
   return (
     <>
       <div className="field">
-        <label className="label" htmlFor="p-ship">
-          배송비(편도) (필수)
+        <label className="label" htmlFor="p-limit">
+          한 사람 최대 수량 <span className="opt">(선택)</span>
         </label>
         <div className="input-group">
-          <span className="muted fw-b">₩</span>
-          <input id="p-ship" type="text" inputMode="numeric" value={v.shippingFee} onChange={(e) => set('shippingFee', commaDigits(e.target.value))} {...invalidProps('p-ship-e', errors.shippingFee)} />
+          <input id="p-limit" type="text" inputMode="numeric" value={v.perAccountLimit} onChange={(e) => set('perAccountLimit', commaDigits(e.target.value))} {...invalidProps('p-limit-e', errors.perAccountLimit, 'p-limit-h')} />
+          <span className="muted">개</span>
         </div>
-        <FieldError id="p-ship-e">{errors.shippingFee}</FieldError>
+        <span className="hint" id="p-limit-h">
+          한 계정이 앞서 산 수량까지 더해 셉니다. 비우면 한도가 없습니다
+        </span>
+        <FieldError id="p-limit-e">{errors.perAccountLimit}</FieldError>
       </div>
+      <div className="field">
+        <label className="label" htmlFor="p-from">
+          판매 시작 <span className="opt">(선택)</span>
+        </label>
+        <input className="input" id="p-from" type="datetime-local" value={v.saleStartsAt} onChange={(e) => set('saleStartsAt', e.target.value)} aria-describedby="p-from-h" />
+        <span className="hint" id="p-from-h">
+          한국 시각입니다. 비우면 게시하자마자 팝니다
+        </span>
+      </div>
+      <div className="field">
+        <label className="label" htmlFor="p-until">
+          판매 끝 <span className="opt">(선택)</span>
+        </label>
+        <input className="input" id="p-until" type="datetime-local" value={v.saleEndsAt} onChange={(e) => set('saleEndsAt', e.target.value)} {...invalidProps('p-until-e', errors.saleEndsAt, 'p-until-h')} />
+        <span className="hint" id="p-until-h">
+          비우면 숨기거나 다 팔릴 때까지 팝니다
+        </span>
+        <FieldError id="p-until-e">{errors.saleEndsAt}</FieldError>
+      </div>
+    </>
+  );
+}
+
+/** 택배로 보낼 때만 있는 칸 */
+function ShippingFeeField({ values: v, errors, setValues }: ShippingFeeFieldProps) {
+  const set = setterOf(setValues);
+  return (
+    <div className="field">
+      <label className="label" htmlFor="p-ship">
+        배송비(편도) (필수)
+      </label>
+      <div className="input-group">
+        <span className="muted fw-b">₩</span>
+        <input id="p-ship" type="text" inputMode="numeric" value={v.shippingFee} onChange={(e) => set('shippingFee', commaDigits(e.target.value))} {...invalidProps('p-ship-e', errors.shippingFee)} />
+      </div>
+      <FieldError id="p-ship-e">{errors.shippingFee}</FieldError>
+    </div>
+  );
+}
+
+/** 단순 변심 반품의 조건. 현장에서 받은 굿즈도 택배로 돌려보낸다 */
+function ReturnFields({ values: v, errors, setValues }: ReturnFieldsProps) {
+  const set = setterOf(setValues);
+  return (
+    <>
       <div className="field">
         <label className="label" htmlFor="p-rship">
           단순 변심 반품 배송비(편도) (필수)

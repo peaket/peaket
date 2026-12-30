@@ -74,6 +74,8 @@ export interface PartnerProductCreate {
   ticketLinked: boolean;
   linkedEventId?: string | null;
   limitedQty?: number | null;
+  saleStartsAt?: string | null;
+  saleEndsAt?: string | null;
   fulfillments: Fulfillment[];
   transferable?: boolean;
   status: 'DRAFT' | 'PUBLISHED';
@@ -115,6 +117,20 @@ export async function updateProduct(productId: string, body: PartnerProductUpdat
     body,
     ifMatch: `"${version}"`,
   });
+}
+
+/** 상품 사진 한 장(multipart). 있던 사진을 바꾼다. safelisted가 아닌 X-Requested-With을 단다 */
+export async function putProductImage(productId: string, picture: { file: File; alt: string }, version: number): Promise<PartnerProductDetail> {
+  const { partnerApi, OPERATIONS } = await load();
+  const body = new FormData();
+  body.append('file', picture.file, picture.file.name);
+  body.append('alt', picture.alt);
+  return partnerApi().request<PartnerProductDetail>(OPERATIONS.putPartnerProductImage, { params: { productId }, body, ifMatch: `"${version}"`, headers: { 'X-Requested-With': 'peaket-partner' } });
+}
+
+export async function deleteProductImage(productId: string, version: number): Promise<PartnerProductDetail> {
+  const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request<PartnerProductDetail>(OPERATIONS.deletePartnerProductImage, { params: { productId }, ifMatch: `"${version}"` });
 }
 
 /** 상품에 연결할 공연의 한 쪽 */

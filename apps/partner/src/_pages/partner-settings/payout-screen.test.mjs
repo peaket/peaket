@@ -306,3 +306,17 @@ test('J-T42 ① 어느 단계에서 닫아도 넣은 값과 재인증 토큰을 
   assert.equal(field(s, '비밀번호', dialog(s)).value, '');
   assert.equal(calls(s, CHANGE).length, 0);
 });
+
+test('J-T42 ADR-0674 등록한 계좌가 없으면 같은 재인증을 거쳐 첫 계좌를 내고, 지급 보류를 말하지 않는다', async (t) => {
+  const none = { bankCode: null, payoutAccountLast4: null, holderVerified: false, holdUntil: null, agencySyncPending: false, version: 0 };
+  const { s } = await openPayout(t, { [ACCOUNT]: ok(none), [CHANGE]: ok(account({ version: 1, holdUntil: '2026-12-01T01:00:00.000Z' })) });
+  await press(s, '계좌 등록하기');
+  await reauthenticate(s);
+  await s.until(() => buttons(s, '계좌를 등록합니다').length === 1, '첫 계좌 칸');
+  assert.doesNotMatch(s.shownText(), /3영업일 동안 지급이 보류됩니다\. 계좌번호는/);
+  await fillAccount(s);
+  await press(s, '계좌를 등록합니다');
+  await says(s, '정산 계좌를 등록했습니다');
+  assert.equal(calls(s, CHANGE)[0].headers['if-match'], '"0"');
+  assert.doesNotMatch(s.shownText(), /까지 지급이 보류됩니다/);
+});

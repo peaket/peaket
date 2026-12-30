@@ -457,11 +457,12 @@ export interface ShopFilter {
   label: string;
 }
 
-/** 계약 product_type.code 가운데 화면이 지금 여는 유형(DB product_type 시드: MERCH·PARKING). 유형이 늘면 여기에 더한다 */
+/** 계약 product_type.code 가운데 화면이 지금 여는 유형(DB product_type 시드: MERCH·PARKING·VIP). 유형이 늘면 여기에 더한다 */
 export const SHOP_TYPE_FILTERS: readonly ShopFilter[] = [
   { key: 'all', label: '전체' },
   { key: 'MERCH', label: '굿즈' },
   { key: 'PARKING', label: '주차권' },
+  { key: 'VIP', label: 'VIP 패키지' },
 ];
 
 /** 목록 한 쪽(서버 → 클라이언트로 넘기는 값. 함수가 없어 직렬화된다) */

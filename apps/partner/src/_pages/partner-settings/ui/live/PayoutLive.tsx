@@ -22,6 +22,7 @@ export function PayoutLive() {
   const account = asyncReadOf(useQuery(payoutAccountQuery));
   const view = account.status === 'ready' ? payoutAccountView(account.data, BANK_NAMES) : null;
   const change = usePayoutChange({ gate, version: view?.version ?? null });
+  const openLabel = view?.empty ? '계좌 등록하기' : '계좌 바꾸기';
 
   return (
     <div className="col" style={{ gap: 16 }}>
@@ -36,11 +37,11 @@ export function PayoutLive() {
         </div>
         {isMember ? (
           <button className="btn btn-outline max-md:hidden" type="button" aria-disabled="true" aria-describedby="po-live-role">
-            계좌 바꾸기
+            {openLabel}
           </button>
         ) : (
           <button className="btn btn-outline max-md:hidden" type="button" aria-haspopup="dialog" aria-describedby="po-live-h" onClick={change.open} disabled={account.status !== 'ready'}>
-            계좌 바꾸기
+            {openLabel}
           </button>
         )}
       </div>
@@ -59,7 +60,7 @@ export function PayoutLive() {
       {change.doneHold ? (
         <div className="banner banner-success" role="status">
           <i className="ic ic-check-circle" aria-hidden="true" />
-          <div className="banner-body">변경했습니다. {change.doneHold}까지 지급이 보류됩니다</div>
+          <div className="banner-body">{change.wasFirst ? '정산 계좌를 등록했습니다' : `변경했습니다. ${change.doneHold}까지 지급이 보류됩니다`}</div>
         </div>
       ) : null}
       {change.error && change.step === 'closed' ? (
@@ -85,7 +86,7 @@ export function PayoutLive() {
       {view ? <PayoutAccountCard view={view} /> : null}
 
       {change.step === 'reauth' ? <PayoutReauthDialog change={change} /> : null}
-      {change.step === 'change' ? <PayoutChangeDialog change={change} /> : null}
+      {change.step === 'change' ? <PayoutChangeDialog change={change} isFirst={view?.empty === true} /> : null}
     </div>
   );
 }

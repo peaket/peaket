@@ -31,6 +31,8 @@ export function usePayoutChange({ gate, version }: { gate: AdminGate; version: n
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [doneHold, setDoneHold] = useState<string | null>(null);
+  /** 방금 낸 것이 첫 계좌였는가. 첫 계좌에는 지급 보류가 없다 */
+  const [wasFirst, setWasFirst] = useState(false);
   // 닫거나 새로 열면 번호를 올려, 앞 재인증에서 늦게 온 답(토큰이든 오류든)을 버린다
   const reauthNo = useRef(0);
   const isSubmitting = step === 'change' && busy;
@@ -116,6 +118,7 @@ export function usePayoutChange({ gate, version }: { gate: AdminGate; version: n
       setReauthToken('');
       setStep('closed');
       queryClient.setQueryData(payoutAccountQuery.queryKey, next);
+      setWasFirst(version === 0);
       setDoneHold(kstMonthDay(next.holdUntil));
     } catch (e) {
       // 재인증 토큰은 한 번만 쓴다. 실패하면 버리고, 다시 낼 수 있는 실패(403 reauth-required 등)면 재인증 대화상자부터 다시 연다
@@ -140,6 +143,7 @@ export function usePayoutChange({ gate, version }: { gate: AdminGate; version: n
     error,
     /** 바꾼 뒤 지급 보류가 끝나는 날(KST 'M/D') */
     doneHold,
+    wasFirst,
     open,
     close,
     password,

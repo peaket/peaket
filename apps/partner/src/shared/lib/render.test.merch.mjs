@@ -26,7 +26,11 @@ export const STATS = 'GET /v1/partner/merch-order-stats';
 export const PRODUCTS = 'GET /v1/partner/products';
 export const CREATE = 'POST /v1/partner/products';
 export const PRODUCT = (id) => `GET /v1/partner/products/${id}`;
+/** 가짜 서버가 받은 multipart 본문 */
+export const formOf = (req) => new Response(req.body, { headers: { 'content-type': req.headers['content-type'] } }).formData();
 export const UPDATE = (id) => `PATCH /v1/partner/products/${id}`;
+export const PUT_PICTURE = (id) => `PUT /v1/partner/products/${id}/image`;
+export const DELETE_PICTURE = (id) => `DELETE /v1/partner/products/${id}/image`;
 export const PRODUCTIONS = 'GET /v1/partner/productions';
 export const PRODUCTION = (id) => `GET /v1/partner/productions/${id}`;
 export const STATEMENTS = 'GET /v1/partner/product-settlements';
@@ -213,7 +217,7 @@ export function merchServer({ items = [], products = [], productions = range(2, 
 
   const fileOf = async (req) => {
     assert.ok(req.headers['x-requested-with'], 'X-Requested-With이 없다');
-    const form = await new Response(req.body, { headers: { 'content-type': req.headers['content-type'] } }).formData();
+    const form = await formOf(req);
     assert.deepEqual([...form.keys()], ['file']);
     return new Uint8Array(await form.get('file').arrayBuffer());
   };
@@ -301,6 +305,16 @@ export function merchServer({ items = [], products = [], productions = range(2, 
   const addProduct = (p) => {
     const now = () => db.products.find((x) => x.productId === p.productId);
     table[PRODUCT(p.productId)] = () => checked('PartnerProductDetail', now());
+    // 사진 주소는 파생본 묶음의 기준 주소다(application/product-picture.ts)
+    const picture = (next) => async (req) => {
+      if (req.headers['if-match'] !== `"${now().version}"`) return STALE();
+      const { imageUrl: _url, imageAlt: _alt, ...others } = now().attributes ?? {};
+      const added = await next(req);
+      Object.assign(now(), { attributes: { ...others, ...added }, imageUrl: added.imageUrl ?? null, version: now().version + 1 });
+      return checked('PartnerProductDetail', now());
+    };
+    table[PUT_PICTURE(p.productId)] = picture(async (req) => ({ imageUrl: `https://img.peaket.example/production/picture-${now().version}`, imageAlt: (await formOf(req)).get('alt') }));
+    table[DELETE_PICTURE(p.productId)] = picture(() => ({}));
     table[UPDATE(p.productId)] = async (req) => {
       const patch = (await contractOf('PartnerProductUpdate')).parse(JSON.parse(req.body));
       if (req.headers['if-match'] !== `"${now().version}"`) return STALE();

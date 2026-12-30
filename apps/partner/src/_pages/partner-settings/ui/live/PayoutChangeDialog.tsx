@@ -4,12 +4,13 @@ import { REFUND_BANKS } from '@peaket/validation/refund-account';
 import { Modal } from '@/shared/ui/Modal';
 import { ACCOUNT_NUMBER_MAX, HOLDER_NAME_MAX, type PayoutChange } from '../../model/use-payout-change';
 
-export function PayoutChangeDialog({ change }: { change: PayoutChange }) {
+/** isFirst는 등록한 계좌가 아직 없을 때다. 첫 계좌에는 지급 보류가 없다 */
+export function PayoutChangeDialog({ change, isFirst }: { change: PayoutChange; isFirst: boolean }) {
   const { busy, error, bankCode, accountNumber, holderName } = change;
   return (
     <Modal id="po-live-change" defaultOpen persistent labelledBy="po-live-change-t" describedBy="po-live-change-d" maxWidth={480}>
       <h2 className="dialog-title" id="po-live-change-t">
-        정산 계좌 바꾸기
+        {isFirst ? '정산 계좌 등록' : '정산 계좌 바꾸기'}
       </h2>
       <div className="banner banner-success" role="status">
         <i className="ic ic-check-circle" aria-hidden="true" />
@@ -71,15 +72,16 @@ export function PayoutChangeDialog({ change }: { change: PayoutChange }) {
         </span>
       </div>
       <p className="t-sm" id="po-live-change-d">
-        바꾸면 3영업일 동안 지급이 보류됩니다. 계좌번호는 저장하지 않고 결제사 지급대행 등록에 바로 넘깁니다.
+        {isFirst ? null : '바꾸면 3영업일 동안 지급이 보류됩니다. '}
+        계좌번호는 저장하지 않고 결제사 지급대행 등록에 바로 넘깁니다.
       </p>
       <div className="dialog-actions">
         <button className="btn btn-outline" type="button" disabled={busy} onClick={change.close}>
-          바꾸지 않고 닫기
+          {isFirst ? '등록하지 않고 닫기' : '바꾸지 않고 닫기'}
         </button>
         <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void change.submit()}>
           {busy ? <span className="spinner" aria-hidden="true" /> : null}
-          계좌를 바꾸고 3영업일 지급을 보류합니다
+          {isFirst ? '계좌를 등록합니다' : '계좌를 바꾸고 3영업일 지급을 보류합니다'}
         </button>
       </div>
     </Modal>

@@ -1,6 +1,6 @@
 // 태블릿·데스크톱의 주문 표. 휴대폰은 OrderCards다
 import type { MerchOrderItem } from '@/shared/api/partner-live';
-import { RETURN_REASON_LABEL, addressName, canConfirmReturn, canRegisterInvoice, canRegisterReturnInvoice, canRejectReturn, carrierLabel, hasDeliveryAddress, itemText, recipientText, returnRefundText, returnTrackingText } from '../../../model/shipping-live';
+import { RETURN_REASON_LABEL, addressName, canCancelUnavailable, canConfirmReturn, canRegisterInvoice, canRegisterReturnInvoice, canRejectReturn, carrierLabel, hasDeliveryAddress, itemText, recipientText, returnRefundText, returnTrackingText } from '../../../model/shipping-live';
 import { StatusBadges } from './StatusBadges';
 
 export interface OrderTableProps {
@@ -11,9 +11,11 @@ export interface OrderTableProps {
   onReturnInvoice: (item: MerchOrderItem) => void;
   onArrive: (item: MerchOrderItem) => void;
   onReject: (item: MerchOrderItem) => void;
+  /** 없으면 [보낼 수 없음]을 그리지 않는다(파트너 관리자만) */
+  onUnavailable: ((item: MerchOrderItem) => void) | undefined;
 }
 
-export function OrderTable({ items, isInvoiceBusy, onViewAddress, onInvoice, onReturnInvoice, onArrive, onReject }: OrderTableProps) {
+export function OrderTable({ items, isInvoiceBusy, onViewAddress, onInvoice, onReturnInvoice, onArrive, onReject, onUnavailable }: OrderTableProps) {
   return (
     <div className="table-wrap table-scroll max-md:hidden" role="region" aria-label="배송·반품 주문 표" tabIndex={0}>
       <table className="table dense" style={{ minWidth: 960 }}>
@@ -72,6 +74,11 @@ export function OrderTable({ items, isInvoiceBusy, onViewAddress, onInvoice, onR
                   {canRegisterInvoice(o) ? (
                     <button className="btn btn-outline btn-sm" type="button" disabled={isInvoiceBusy} onClick={() => onInvoice(o.itemId)}>
                       송장 등록
+                    </button>
+                  ) : null}
+                  {onUnavailable && canCancelUnavailable(o) ? (
+                    <button className="btn btn-danger-outline btn-sm" type="button" aria-haspopup="dialog" onClick={() => onUnavailable(o)}>
+                      보낼 수 없음
                     </button>
                   ) : null}
                   {canRegisterReturnInvoice(o) ? (

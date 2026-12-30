@@ -1,14 +1,7 @@
 // FR-024 상품 빌더의 표시 가격·재고·저장 본문 검사(SCR-023). node --test가 .ts를 그대로 읽는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  EMPTY_PRODUCT_FORM,
-  buildProductBody,
-  detailToForm,
-  kstText,
-  priceView,
-  stockText,
-} from './product-live.ts';
+import { EMPTY_PRODUCT_FORM, buildProductBody, detailToForm, kstText, priceView, stockText, sellerTodosOf, saveRefusalText } from './product-live.ts';
 
 test('FR-024 상품 표시 가격: 택배만이면 배송비 포함 총액이다', () => {
   assert.deepEqual(priceView({ price: 45000, shippingFee: 3000, fulfillments: ['DELIVERY'] }), {
@@ -59,6 +52,8 @@ test('FR-024 저장 본문: 필수 칸이 맞으면 계약 모양으로 만든�
     ticketLinked: false,
     linkedEventId: null,
     limitedQty: 120,
+    saleStartsAt: null,
+    saleEndsAt: null,
     fulfillments: ['DELIVERY'],
     transferable: false,
     status: 'PUBLISHED',
@@ -145,8 +140,8 @@ test('FR-024 고치기: 초안·숨김 상품은 그 상태로 남는다', () =>
     linkedProductionTitle: null,
     version: 1,
     linkedEventId: null,
-    returnShippingFee: null,
-    returnAddress: null,
+    returnShippingFee: 3000,
+    returnAddress: '서울특별시 마포구',
     limitedQty: null,
     transferable: false,
     attributes: {},
@@ -163,4 +158,32 @@ test('FR-024 고치기: 초안·숨김 상품은 그 상태로 남는다', () =>
 test('FR-024 시각 표시: KST로 바꾸고 값이 없으면 —다', () => {
   assert.equal(kstText(null), '—');
   assert.match(kstText('2026-10-25T09:00:00.000Z'), /10\/25\(일\) 18:00/);
+});
+
+const goods = (over = {}) => ({ ...EMPTY_PRODUCT_FORM, name: '응원봉', price: '45,000', returnAddress: '서울특별시 마포구', ...over });
+
+test('FR-015 ADR-0674 판매 기간은 한국 시각으로 읽어 보내고, 한 사람 최대 수량은 속성으로 보낸다', () => {
+  const { body, errors } = buildProductBody(goods({ saleStartsAt: '2027-01-10T20:00', saleEndsAt: '2027-01-20T23:59', perAccountLimit: '4' }));
+  assert.deepEqual(errors, {});
+  assert.deepEqual([body.saleStartsAt, body.saleEndsAt, body.attributes], ['2027-01-10T20:00:00+09:00', '2027-01-20T23:59:00+09:00', { perAccountLimit: 4 }]);
+});
+
+test('FR-015 ADR-0674 판매 끝이 시작보다 앞서거나 최대 수량이 1~99 밖이면 그 칸에 알린다', () => {
+  assert.match(buildProductBody(goods({ saleStartsAt: '2027-01-10T20:00', saleEndsAt: '2027-01-10T20:00' })).errors.saleEndsAt, /뒤여야/);
+  for (const perAccountLimit of ['0', '100', '네 개']) assert.match(buildProductBody(goods({ perAccountLimit })).errors.perAccountLimit, /1~99/);
+  for (const perAccountLimit of ['1', '99']) assert.deepEqual(buildProductBody(goods({ perAccountLimit })).errors, {});
+});
+
+test('POL-016 ADR-0674 현장 수령만 하는 굿즈도 반품 배송비와 주소를 받고, 부가 상품은 받지 않는다', () => {
+  const pickup = goods({ fulfillments: ['PICKUP'], status: 'DRAFT', returnShippingFee: '', returnAddress: '' });
+  assert.deepEqual(Object.keys(buildProductBody(pickup).errors).sort(), ['returnAddress', 'returnShippingFee']);
+  const addon = goods({ type: 'VIP', ticketLinked: true, linkedProductionId: 'p1', linkedEventId: 'e1', returnShippingFee: '', returnAddress: '' });
+  assert.deepEqual([buildProductBody(addon).errors, buildProductBody(addon).body.returnShippingFee], [{}, null]);
+});
+
+test('POL-037 ADR-0674 처음 게시하지 못한 까닭마다 마칠 일과 가는 곳을 알리고, 다른 오류에는 없다', () => {
+  const notReady = (missing) => Object.assign(new Error('x'), { name: 'ProblemError', status: 409, type: 'product-seller-not-ready', title: '', extensions: { missing } });
+  assert.deepEqual(sellerTodosOf(notReady(['SELLER_INFO', 'PAYOUT_ACCOUNT', '모르는 값'])).map((t) => t.href), ['/settings/seller', '/settings/payout']);
+  assert.match(saveRefusalText(notReady(['PAYOUT_ACCOUNT'])), /초안으로/);
+  assert.deepEqual(sellerTodosOf(new Error('x')), []);
 });

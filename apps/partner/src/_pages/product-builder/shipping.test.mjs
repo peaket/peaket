@@ -663,3 +663,30 @@ for (const [i, [what, { make, route, act }]] of Object.entries(ACTIONS).filter((
     assert.equal(doneSaid(s), '');
   });
 }
+
+/* ---------- 보낼 수 없음(ADR-0674) ---------- */
+
+const CANCEL = (n) => `POST /v1/partner/merch-orders/${itemOf(n).orderId}/cancellations`;
+
+test('POL-016 ADR-0674 보내기 전의 상품을 보낼 수 없다고 하면 묻고, 그 상품만 취소한 뒤 목록을 다시 읽는다', async (t) => {
+  const s = await open(t);
+  s.server.routes[CANCEL(2)] = (req) => {
+    s.db.items = s.db.items.filter((x) => x.itemId !== itemId(2));
+    return new Response(JSON.stringify({ itemIds: JSON.parse(req.body).itemIds, refundAmount: 45_000, status: 'REFUND_PENDING' }), { headers: { 'content-type': 'application/json' } });
+  };
+  await askedFirst(s, rowButton(s, 2, /보낼 수 없음/));
+  await s.click(button(s, '취소하고 환급하기', dialog(s)));
+  await s.until(() => /주문을 취소했습니다/.test(doneSaid(s)), '취소했다는 글');
+  assert.deepEqual(callsOf(s, CANCEL(2)).map((c) => JSON.parse(c.body)), [{ itemIds: [itemId(2)] }]);
+  await s.until(() => !listed(s).includes(2), '다시 읽은 목록');
+});
+
+test('POL-016 ADR-0674 그사이 보냈거나 팬이 먼저 취소했으면(409) 까닭을 알리고 목록을 다시 읽는다', async (t) => {
+  const s = await open(t);
+  s.server.routes[CANCEL(2)] = status(409, 'merch-cancel-not-allowed');
+  const before = queries(s, ITEMS).length;
+  await askedFirst(s, rowButton(s, 2, /보낼 수 없음/));
+  await s.click(button(s, '취소하고 환급하기', dialog(s)));
+  await waitAlert(s, /구매자가 먼저 취소한 상품/);
+  await s.until(() => queries(s, ITEMS).length > before, '다시 읽기');
+});

@@ -24,6 +24,7 @@ import { ArrivalDialog, RejectionDialog } from './shipping/ReturnDialogs';
 import { ReturnInvoiceDialog } from './shipping/ReturnInvoiceDialog';
 import { ScanDesk } from './shipping/ScanDesk';
 import { ShipmentFile } from './shipping/ShipmentFile';
+import { UnavailableDialog } from './shipping/UnavailableDialog';
 import { useDeliveryAddress } from './shipping/use-delivery-address';
 import { useInvoice } from './shipping/use-invoice';
 
@@ -78,6 +79,7 @@ export function LiveShippingSection() {
   const [arriving, setArriving] = useState<MerchOrderItem | null>(null);
   const [invoicing, setInvoicing] = useState<MerchOrderItem | null>(null);
   const [rejecting, setRejecting] = useState<MerchOrderItem | null>(null);
+  const [unavailable, setUnavailable] = useState<MerchOrderItem | null>(null);
 
   return (
     <section className="col" style={{ gap: 16 }} aria-labelledby="h-ship">
@@ -115,7 +117,7 @@ export function LiveShippingSection() {
 
       {items.length > 0 ? (
         <>
-          <OrderTable items={items} isInvoiceBusy={invoice.isSending} onViewAddress={address.open} onInvoice={invoice.pickFromList} onReturnInvoice={setInvoicing} onArrive={setArriving} onReject={setRejecting} />
+          <OrderTable items={items} isInvoiceBusy={invoice.isSending} onViewAddress={address.open} onInvoice={invoice.pickFromList} onReturnInvoice={setInvoicing} onArrive={setArriving} onReject={setRejecting} onUnavailable={isMember ? undefined : setUnavailable} />
           <OrderCards items={items} onViewAddress={address.open} onArrive={setArriving} />
         </>
       ) : null}
@@ -149,6 +151,7 @@ export function LiveShippingSection() {
       {address.view ? <DeliveryAddressDialog key={address.view.item.itemId} view={address.view} onRetry={() => address.view && address.open(address.view.item)} onClose={address.close} /> : null}
       {invoicing ? <ReturnInvoiceDialog item={invoicing} refresh={refresh} say={sayAtList} onClose={() => setInvoicing(null)} /> : null}
       {arriving ? <ArrivalDialog item={arriving} keys={returnKeys} refresh={refresh} say={sayAtList} onClose={() => setArriving(null)} /> : null}
+      {unavailable ? <UnavailableDialog item={unavailable} refresh={refresh} say={sayAtList} onClose={() => setUnavailable(null)} /> : null}
       {rejecting ? <RejectionDialog item={rejecting} keys={returnKeys} refresh={refresh} say={sayAtList} onClose={() => setRejecting(null)} /> : null}
     </section>
   );

@@ -2,6 +2,9 @@
 // 서버가 다시 검사한다. 여기 검사는 빈 칸을 바로 보여 주려는 것이다(docs/api/guidelines.md §12).
 import type { Fulfillment, PartnerProductDetail, PartnerProductSummary, PartnerProductUpdateBody, ProductStatus } from '@/shared/api/partner-live';
 import { isForbidden, isProblem, problemMessage } from '../../../shared/api/problem.ts';
+import { PER_ACCOUNT_LIMIT_MAX, PER_ACCOUNT_LIMIT_MIN } from '@peaket/validation/product-types';
+import { routes } from '../../../shared/config/routes.ts';
+import { kstInputToIso, kstInputValue } from '../../../shared/lib/kst.ts';
 import { pickupSlotErrors, pickupSlotValueOf, toPickupSlotInput, type PickupSlotValue } from './pickup-slots.ts';
 import { optionsText, parseOptions } from './product-options.ts';
 
@@ -101,6 +104,11 @@ export interface ProductFormValues {
   linkedProductionId: string;
   linkedEventId: string;
   limitedQty: string;
+  /** 판매 시작·끝(KST 'YYYY-MM-DDTHH:mm'). 비우면 게시하자마자, 끝없이 판다 */
+  saleStartsAt: string;
+  saleEndsAt: string;
+  /** 한 사람이 살 수 있는 수량. 비우면 한도가 없다 */
+  perAccountLimit: string;
   fulfillments: Fulfillment[];
   /** 현장 수령 시간대. 현장 수령을 끄면 보내지 않고 저장된 것을 그대로 둔다 */
   pickupSlots: PickupSlotValue[];
@@ -124,6 +132,9 @@ export const EMPTY_PRODUCT_FORM: ProductFormValues = {
   linkedProductionId: '',
   linkedEventId: '',
   limitedQty: '',
+  saleStartsAt: '',
+  saleEndsAt: '',
+  perAccountLimit: '',
   fulfillments: ['DELIVERY'],
   pickupSlots: [],
   transferable: false,
@@ -148,6 +159,9 @@ export function detailToForm(p: PartnerProductDetail): ProductFormValues {
     linkedProductionId: p.linkedProductionId ?? '',
     linkedEventId: p.linkedEventId ?? '',
     limitedQty: p.limitedQty === null ? '' : commaDigits(String(p.limitedQty)),
+    saleStartsAt: kstInputValue(p.saleStartsAt),
+    saleEndsAt: kstInputValue(p.saleEndsAt),
+    perAccountLimit: typeof p.attributes?.perAccountLimit === 'number' ? String(p.attributes.perAccountLimit) : '',
     fulfillments: p.ticketLinked ? ADDON_FULFILLMENTS : p.fulfillments,
     pickupSlots: (p.pickupSlots ?? []).map(pickupSlotValueOf),
     transferable: p.transferable,
@@ -192,14 +206,21 @@ export function buildProductBody(v: ProductFormValues, saved: Pick<PartnerProduc
   const shippingFee = integer(v.shippingFee);
   if (delivery && shippingFee === null) errors.shippingFee = '택배 배송비를 숫자로 적어 주세요';
   const returnShippingFee = integer(v.returnShippingFee);
-  if (delivery && returnShippingFee === null) errors.returnShippingFee = '반품 배송비를 숫자로 적어 주세요';
-  if (delivery && !v.returnAddress.trim()) errors.returnAddress = '반품 받을 주소를 적어 주세요';
+  // 현장에서 받은 굿즈도 단순 변심이면 택배로 돌려보낸다(ADR-0674 결정 8)
+  const goods = !v.ticketLinked;
+  if (goods && returnShippingFee === null) errors.returnShippingFee = '반품 배송비를 숫자로 적어 주세요';
+  if (goods && !v.returnAddress.trim()) errors.returnAddress = '반품 받을 주소를 적어 주세요';
   // 공연은 회차를 고르는 길일 뿐 보내지 않는다. 이미 연결된 회차의 공연을 서버가 모르면(null) 공연 없이도 저장된다
   if (v.ticketLinked && !v.linkedProductionId && !v.linkedEventId) errors.linkedProductionId = '연결 공연을 골라 주세요';
   if (v.ticketLinked && !v.linkedEventId) errors.linkedEventId = '연결 회차를 골라 주세요';
   const limitedQty = integer(v.limitedQty);
   if (v.limitedQty.trim() !== '' && limitedQty === null) errors.limitedQty = '한정 수량을 숫자로 적어 주세요';
-  const pickup = !v.ticketLinked && v.fulfillments.includes('PICKUP');
+  const perAccountLimit = integer(v.perAccountLimit);
+  if (v.perAccountLimit.trim() !== '' && (perAccountLimit === null || perAccountLimit < PER_ACCOUNT_LIMIT_MIN || perAccountLimit > PER_ACCOUNT_LIMIT_MAX)) {
+    errors.perAccountLimit = `한 사람 최대 수량은 ${PER_ACCOUNT_LIMIT_MIN}~${PER_ACCOUNT_LIMIT_MAX} 사이의 숫자로 적어 주세요`;
+  }
+  if (v.saleStartsAt && v.saleEndsAt && v.saleEndsAt <= v.saleStartsAt) errors.saleEndsAt = '판매 끝은 판매 시작보다 뒤여야 합니다';
+  const pickup = goods && v.fulfillments.includes('PICKUP');
   if (pickup) {
     const slotRows = pickupSlotErrors(v.pickupSlots, saved?.pickupSlots ?? [], nowMs);
     if (Object.keys(slotRows).length > 0) errors.slotRows = slotRows;
@@ -215,6 +236,8 @@ export function buildProductBody(v: ProductFormValues, saved: Pick<PartnerProduc
   else delete attributes.descriptionText;
   if (options.options.length > 0) attributes.options = options.options;
   else delete attributes.options;
+  if (perAccountLimit === null) delete attributes.perAccountLimit;
+  else attributes.perAccountLimit = perAccountLimit;
 
   return {
     body: {
@@ -222,11 +245,13 @@ export function buildProductBody(v: ProductFormValues, saved: Pick<PartnerProduc
       name,
       price,
       shippingFee: delivery ? shippingFee : null,
-      returnShippingFee: delivery ? returnShippingFee : null,
-      returnAddress: delivery ? v.returnAddress.trim() : null,
+      returnShippingFee: goods ? returnShippingFee : null,
+      returnAddress: goods ? v.returnAddress.trim() : null,
       ticketLinked: v.ticketLinked,
       linkedEventId: v.ticketLinked ? v.linkedEventId : null,
       limitedQty,
+      saleStartsAt: v.saleStartsAt ? kstInputToIso(v.saleStartsAt) : null,
+      saleEndsAt: v.saleEndsAt ? kstInputToIso(v.saleEndsAt) : null,
       fulfillments: v.ticketLinked ? ADDON_FULFILLMENTS : v.fulfillments,
       transferable: v.transferable,
       status: v.status,
@@ -256,9 +281,23 @@ export function savedText(status: ProductStatus): string {
   }
 }
 
+const SELLER_MISSING = {
+  SELLER_INFO: { text: '판매자 정보 7항목을 모두 채워 주세요', href: routes.settingsSeller(), link: '판매자 정보' },
+  BUSINESS_VERIFICATION: { text: 'PEAKET의 사업자 확인이 끝나야 합니다', href: routes.settingsSeller(), link: '판매자 정보' },
+  PAYOUT_ACCOUNT: { text: '정산 계좌를 등록해 주세요', href: routes.settingsPayout(), link: '정산 계좌' },
+} as const;
+
+/** 처음 게시하지 못한 까닭과 고칠 곳(409 product-seller-not-ready, ADR-0674 결정 1). 그 오류가 아니면 빈 배열이다 */
+export function sellerTodosOf(e: unknown): readonly (typeof SELLER_MISSING)[keyof typeof SELLER_MISSING][] {
+  if (!isProblem(e) || e.type !== 'product-seller-not-ready') return [];
+  const missing: unknown = e.extensions?.missing;
+  return Array.isArray(missing) ? missing.flatMap((m) => (typeof m === 'string' && m in SELLER_MISSING ? [SELLER_MISSING[m as keyof typeof SELLER_MISSING]] : [])) : [];
+}
+
 /** 저장이 거절된 까닭. 답을 잃은 것(isAnswerLost)과 412는 부르는 쪽이 먼저 가른다 */
 export function saveRefusalText(e: unknown): string {
   if (isForbidden(e)) return '상품을 저장할 권한이 없습니다. 파트너 관리자에게 물어봐 주세요.';
+  if (isProblem(e) && e.type === 'product-seller-not-ready') return '아직 게시할 수 없습니다. 아래를 마친 뒤 다시 게시하거나, 저장 상태를 초안으로 바꿔 저장해 주세요.';
   if (isProblem(e) && e.status === 422) return '적은 값이 맞지 않아 저장하지 못했습니다. 옵션과 상품 설명을 확인해 주세요.';
   return problemMessage(e, '상품을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
 }

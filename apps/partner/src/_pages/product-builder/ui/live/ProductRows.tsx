@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import type { PartnerProductSummary } from '@/shared/api/partner-live';
 import { routes } from '@/shared/config/routes';
+import { pictureFileUrl } from '../../model/product-picture';
 import { PRODUCT_STATUS_BADGE, PRODUCT_STATUS_LABEL, kstText, priceView, productTypeLabel, stockText } from '../../model/product-live';
 
 export interface ProductTableProps {
@@ -130,9 +131,6 @@ function ProductCard({ p }: { p: PartnerProductSummary }) {
   );
 }
 
-/** 40px 자리의 두 배 화면까지 선명한 가장 작은 파생본(docs/frontend.md §5.14.1) */
-const THUMB_FILE = '320.webp';
-
 /** 상품 사진. 이름이 바로 옆에 있어 장식으로 둔다. 사진이 없거나 받지 못하면 상자 그림이다 */
 function Thumb({ imageUrl }: { imageUrl: string | null | undefined }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -140,7 +138,7 @@ function Thumb({ imageUrl }: { imageUrl: string | null | undefined }) {
   return (
     <span className="card-flat center muted" style={{ width: 40, height: 40, flex: 'none', padding: 0, overflow: 'hidden', borderRadius: 'var(--r-md)' }} aria-hidden="true">
       {isShown ? (
-        <img src={`${imageUrl!.replace(/\/+$/, '')}/${THUMB_FILE}`} alt="" width={40} height={40} loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={() => setFailedUrl(imageUrl!)} />
+        <img src={pictureFileUrl(imageUrl!, 320)} alt="" width={40} height={40} loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={() => setFailedUrl(imageUrl!)} />
       ) : (
         <i className="ic ic-box" />
       )}
