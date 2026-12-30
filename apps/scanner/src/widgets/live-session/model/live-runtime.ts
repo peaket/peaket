@@ -561,6 +561,7 @@ class LiveRuntime {
     const latest = session.state ?? current;
     session.state = packageStateOf(pkg, session.placement ?? latest.placement, latest.entries);
     session.needsResync = !settled;
+    session.uploader?.packageRefreshed();
     session.lastChangesAtMs = Date.now();
     await Promise.all([this.#saveState(session), this.#saveMeta(session)]);
     return true;

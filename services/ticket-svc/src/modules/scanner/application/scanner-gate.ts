@@ -77,7 +77,7 @@ export interface ScannerGateDeps {
   store: ScannerGateStore;
   clock: Clock;
   /** 기기 배치 확인. 운영은 늘 있고, 시험 기본값은 없다 */
-  shifts?: Pick<ScannerShiftStore, 'placementOf'>;
+  shifts?: Pick<ScannerShiftStore, 'placementOf' | 'placementHistoryOf'>;
   /** 변경분을 받은 기기의 수신 시각(O-T20 신선도 경보). 없으면 세지 않는다 */
   devices?: Pick<ScannerDeviceStore, 'touchChanges'>;
   /** 회차 입장 정책(core-svc). 목록의 reentryAllowed·마감 시각과 재판정에 쓴다 */
@@ -100,17 +100,19 @@ export interface ScannerGateDeps {
   entryClose?: Pick<EntryCloseStore, 'putQueueReport'>;
   /** 현장 책임자 변경분에 실을 같은 구역 지연 기기(O-T20). 없으면 gate_lead에게 빈 목록 */
   freshness?: { staleDevices(i: { eventId: string; gateZone?: string; selfDeviceId?: string; nowMs: number }): Promise<ScannerFreshnessDeviceView[]> };
-  /** 스캐너 앱 최소 지원 판. 실제 응답에 싣는다(C1-15). 없으면 1.4.0 */
+  /** 스캐너 앱 최소 지원 판. 실제 응답에 싣는다(C1-15). 없으면 싣지 않는다 */
   minAppVersion?: string;
 }
 
 export class ScannerGate {
   readonly #maxOfflineMs: number;
-  readonly #minAppVersion: string;
 
   constructor(private readonly d: ScannerGateDeps) {
     this.#maxOfflineMs = d.maxOfflineMs ?? DEFAULT_SCANNER_MAX_OFFLINE_MS;
-    this.#minAppVersion = d.minAppVersion ?? '1.4.0';
+  }
+
+  get #minApp(): { minAppVersion?: string } {
+    return this.d.minAppVersion === undefined ? {} : { minAppVersion: this.d.minAppVersion };
   }
 
   async package(eventIdRaw: unknown, sessionEventId: string | undefined, deviceId?: string): Promise<ScannerPackageView> {
@@ -126,7 +128,7 @@ export class ScannerGate {
     const synced = await this.d.store.syncPolicy({ eventId, ...(core ? { coreReentryAllowed: core.reentryAllowed } : {}), atMs: now });
     this.#policyChanged(eventId, synced);
     const p = await this.d.store.package({ eventId, nowMs: now });
-    return { ...p, paperKeys: [...(this.d.paperKeys ?? [])], reentryAllowed: synced.reentryAllowed ?? false, minAppVersion: this.#minAppVersion, versionVector: { ...p.versionVector, maxOfflineMs: this.#maxOfflineMs } };
+    return { ...p, paperKeys: [...(this.d.paperKeys ?? [])], reentryAllowed: synced.reentryAllowed ?? false, ...this.#minApp, versionVector: { ...p.versionVector, maxOfflineMs: this.#maxOfflineMs } };
   }
 
   async changes(eventIdRaw: unknown, afterRaw: unknown, limitRaw: unknown, sessionEventId: string | undefined, deviceId?: string, role?: string): Promise<ScannerChangesView> {
@@ -166,7 +168,7 @@ export class ScannerGate {
     }
     return {
       ...c,
-      minAppVersion: this.#minAppVersion,
+      ...this.#minApp,
       ...(staleDevices !== undefined ? { staleDevices } : {}),
       versionVector: { ...c.versionVector, maxOfflineMs: this.#maxOfflineMs },
     };
@@ -193,6 +195,7 @@ export class ScannerGate {
     // 배치가 없는 기기의 기록은 스태프 토큰이 있어도 받지 않는다(offline-gate §6.2). 기기 단독 업로드도 같다.
     const placement = this.d.shifts ? await this.d.shifts.placementOf(eventId, i.deviceId) : undefined;
     if (this.d.shifts && !placement) throw new ScannerGateForbidden();
+    const placements = await this.d.shifts?.placementHistoryOf(eventId, i.deviceId);
     // 세션 확인은 바깥 호출이라 배치 확인 뒤에 한다. 배치 없는 기기가 identity-svc를 부르게 하지 않는다
     const { sessions, failures } = await this.#sessionsOf(eventId, scans, i);
     this.#assertLeadScans(scans, sessions, failures);
@@ -207,7 +210,7 @@ export class ScannerGate {
         deviceId: i.deviceId,
         ...(i.staffAccountId !== undefined ? { staffAccountId: i.staffAccountId } : {}),
         ...(i.sessionId !== undefined ? { sessionId: i.sessionId } : {}),
-        ...(placement ? { placement: { gateZone: placement.gateZone, mode: placement.mode } } : {}),
+        ...(placements ? { placements } : {}),
         ...(reentryAllowed !== undefined ? { reentryAllowed } : {}),
         ...(sessions.size > 0 ? { sessions: Object.fromEntries([...sessions].map(([id, v]) => [id, v.stored])) } : {}),
         scans,

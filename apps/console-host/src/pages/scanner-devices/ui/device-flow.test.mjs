@@ -129,6 +129,20 @@ test('SCR053_ 폐기는 사유가 있어야 보내고, 거절되면 창과 사�
   assert.deepEqual(sent(s).slice(1), Array(2).fill([path, { reason: '분실' }]));
 });
 
+test('O-T60 ③ SCR053_ 폐기한 기기는 되찾은 뒤 같은 기기로 다시 등록할 코드를 만든다', async (t) => {
+  const recovering = await openDevices(t, deviceServer({
+    [`GET ${DEVICES}`]: ok({ items: [device('A', { status: 'REVOKED' })], nextCursor: null }),
+    [`POST ${DEVICES}/A/enrollment-code`]: done(201, codeOf('BCDF-GHJK-LMNP')),
+  }));
+  await recovering.click(recovering.button('되찾은 기기 다시 등록하기'));
+  assert.ok(detail(recovering).includes('BCDF-GHJK-LMNP'));
+});
+
+test('O-T60 ③ SCR053_ 퇴역한 기기에는 등록 코드 단추가 없다', async (t) => {
+  const retired = await openDevices(t, deviceServer({ [`GET ${DEVICES}`]: ok({ items: [device('A', { status: 'RETIRED' })], nextCursor: null }) }));
+  assert.equal(retired.buttons('되찾은 기기 다시 등록하기').length, 0);
+});
+
 test('SCR053_ 폐기 창은 사유 칸에 초점을 두고, Esc로 닫으면 아무것도 보내지 않고 연 단추로 초점이 돌아간다', async (t) => {
   const s = await openDevices(t, deviceServer());
   await s.click(s.button('즉시 폐기'));

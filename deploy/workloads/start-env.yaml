@@ -164,6 +164,7 @@ services:
       PEAKET_SCHEMA_IDS_FILE: 차트의 schemaIds가 넣는다. 다만 ConfigMap schema-ids를 만드는 스키마 등록 Job(schemaRegistry)의 이미지와 등록소가 아직 없어 파드가 기다린다. purchase-svc도 같다
     optional:
       PEAKET_PAPER_TICKET_SIGNING_KEY: 비밀. 매표소 종이 표의 QR 서명 키(개인 JWK). 없으면 매표소 표만 발권하지 못한다. 매표소 판매를 여는 환경에는 꼭 넣는다(ADR-0648)
+      PEAKET_SCANNER_MIN_APP_VERSION: 스캐너 앱 최소 지원 판(예 1.5.0). 새 판을 꼭 받게 할 때만 올린다. 이보다 낮은 앱은 근무 준비에서 막힌다. 없으면 종이 표를 읽는 첫 판(1.5.0)이다
       PEAKET_PAPER_TICKET_VERIFY_KEYS: 서명 키를 바꾸는 동안 함께 받는 옛 키·다음 키의 공개 JWK 배열. 바꾸지 않을 때는 비운다
   trust-svc:
     secret:

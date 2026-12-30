@@ -42,7 +42,7 @@ export function lateUploadStoreContract(name: string, longest: number, world: ()
           await world().store.acceptScans({
             eventId,
             deviceId: world().deviceId,
-            placement: { gateZone: '동문', mode: scans[0]!.direction },
+            placements: [{ gateZone: '동문', mode: scans[0]!.direction }],
             reentryAllowed: true,
             sessionId,
             scans,

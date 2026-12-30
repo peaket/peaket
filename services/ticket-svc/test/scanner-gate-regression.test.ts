@@ -149,8 +149,8 @@ describe('R-622 C1-02 서버 재판정: 배치·구역·모드·세션 창·마�
     await placed.scans({ eventIdRaw: EVENT, sessionEventId: EVENT, deviceId: DEVICE, staffAccountId: ACCOUNT, sessionId: SESSION, role: 'gate_lead', body: [bodyZone] });
     expect(store.scans.get(bodyZone.id)).toMatchObject({ result: 'REJECT', reason: 'WRONG_ZONE' });
 
-    await shifts.putPlacement({ eventId: EVENT, deviceId: DEVICE, gateZone: '동문', mode: 'OUT', setBy: ACCOUNT, atMs: NOW, expectedVersion: 2 });
-    const wrongMode = scan({ ticketId: T.g });
+    // 이 기기는 동문을 입장으로만 맡았다. 맡았던 배치는 바꾼 뒤에도 받는다(ADR-0687, O-T58)
+    const wrongMode = scan({ ticketId: T.g, direction: 'OUT' });
     await placed.scans({ eventIdRaw: EVENT, sessionEventId: EVENT, deviceId: DEVICE, staffAccountId: ACCOUNT, sessionId: SESSION, role: 'gate_lead', body: [wrongMode] });
     expect(store.scans.get(wrongMode.id)).toMatchObject({ result: 'REJECT', reason: 'WRONG_ZONE' });
   });

@@ -50,6 +50,7 @@
 - **바꿈(2026-12-29, ADR-0648)**: `trade/SettlementEvent.avsc`의 결제 상점 `SettlementEventPgStore` 끝에 매표소 단말기 `ONSITE`를 더했다. 열거 끝에 더해 기존 기호의 순서는 그대로이고, 새 기호를 모르는 옛 읽는 쪽은 기본값 `UNRECOGNIZED`로 읽는다. 파일·타입 수는 그대로다.
 - **바꿈(2026-12-30, ADR-0670)**: `trade/SeatEvent.avsc` 끝에 매표소 판매를 세는 칸 넷을 더했다. 판매 경로 `saleChannel`(새 열거 `SeatEventSaleChannel` = `UNRECOGNIZED`·`ONLINE`·`WALKUP`)과, `x-present-when` saleChannel WALKUP인 판매 번호 `orderId`·좌석 가격 `price`, type RETURNED 이고 saleChannel WALKUP인 환급액 `refundAmount`다. 넷 다 null 첫 갈래와 기본값 null이라 옛 데이터는 온라인 판매로 읽힌다. 이름 붙은 타입이 하나 는다.
 - **바꿈(2026-12-30, ADR-0670 결정 9)**: `trade/OrderEvent.avsc`의 `OrderEventType` 끝에 `REFUND_COMPLETED`를 더하고, `refundAmount` 뒤에 취소한 까닭 `refundReason`(새 열거 `OrderEventRefundReason`, `x-present-when` type REFUND_COMPLETED, null 첫 갈래와 기본값 null)을 더했다. `refundAmount`의 조건에도 `REFUND_COMPLETED`를 더했다. 모르는 종류는 `UNRECOGNIZED`로 읽히므로 소비자를 먼저 배포한다. 이름 붙은 타입이 하나 는다.
+- **바꿈(2026-12-31, ADR-0689)**: `trade/TicketEvent.avsc`의 `gateZone` 조건(`x-present-when`)에 type SCAN_FLAGGED를 더했다. ticket-svc가 `SCAN_FLAGGED`·`SCAN_FLAG_RESOLVED`·`TICKET_RECLAIMED`를 내기 시작한다. 내지 않기로 한 다섯(`KEY_REGISTERED`·`KEY_REVOKED`·`TRANSFERRED`·`CANCEL_REQUESTED`·`REFUNDED`)은 §3대로 기호를 지우지 않고 설명에 적었다.
 
 ## 2. 옮긴 규칙(추천 적용 2026-10-22)
 

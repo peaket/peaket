@@ -43,7 +43,7 @@ const ctx: ScannerSessionContext = {
   validUntilMs: NOW + 4 * HOUR,
 };
 
-async function world(policy: { promoterId: string; reentryAllowed: boolean; salesOpensAtMs?: number; salesEndsAtMs?: number; entryOpensAtMs?: number; entryClosesAtMs?: number; endsAtMs?: number } | null = { promoterId: PROMOTER, reentryAllowed: false }) {
+async function world(policy: { promoterId: string; reentryAllowed: boolean; title?: string; startsAtMs?: number; salesOpensAtMs?: number; salesEndsAtMs?: number; entryOpensAtMs?: number; entryClosesAtMs?: number; endsAtMs?: number } | null = { promoterId: PROMOTER, reentryAllowed: false }) {
   const clock = fakeClock({ now: NOW });
   const devices = new MemoryScannerDeviceStore();
   await devices.register({ deviceId: DEVICE, name: '동문-03', promoterId: PROMOTER, enrolledBy: ADMIN, atMs: NOW });
@@ -59,9 +59,10 @@ async function world(policy: { promoterId: string; reentryAllowed: boolean; sale
 
 describe('기기 배치 [GAT-170]', () => {
   test('core 판매 설정 사본에서 회차 소유자와 판매·입장 창을 읽고, 소유자가 없으면 모른다', () => {
-    expect(eventPolicyOf({ promoterId: PROMOTER, reentryAllowed: true, opensAtMs: 1, saleEndsAtMs: 2, entryOpensAtMs: null, entryClosedAtMs: 3, endsAtMs: 4 })).toEqual({
+    expect(eventPolicyOf({ promoterId: PROMOTER, reentryAllowed: true, title: 'LUMEN 콘서트', opensAtMs: 1, saleEndsAtMs: 2, entryOpensAtMs: null, entryClosedAtMs: 3, endsAtMs: 4 })).toEqual({
       promoterId: PROMOTER,
       reentryAllowed: true,
+      title: 'LUMEN 콘서트',
       salesOpensAtMs: 1,
       salesEndsAtMs: 2,
       entryClosesAtMs: 3,
@@ -111,11 +112,13 @@ describe('기기 배치 [GAT-170]', () => {
 
 describe('근무 준비 [GAT-170]', () => {
   test('기기·배정·게이트·근무 창·목록 번호·버전 벡터를 한 응답에 담는다', async () => {
-    const w = await world({ promoterId: PROMOTER, reentryAllowed: true, salesOpensAtMs: NOW - 3 * HOUR, salesEndsAtMs: NOW - HOUR, entryOpensAtMs: NOW + HOUR, entryClosesAtMs: NOW + 5 * HOUR, endsAtMs: NOW + 4 * HOUR });
+    const w = await world({ promoterId: PROMOTER, reentryAllowed: true, title: 'LUMEN 콘서트', startsAtMs: NOW + 2 * HOUR, salesOpensAtMs: NOW - 3 * HOUR, salesEndsAtMs: NOW - HOUR, entryOpensAtMs: NOW + HOUR, entryClosesAtMs: NOW + 5 * HOUR, endsAtMs: NOW + 4 * HOUR });
     await w.placements.put({ eventIdRaw: EVENT, deviceIdRaw: DEVICE, tenantId: PROMOTER, actorId: ACCOUNT, ifMatch: '"0"', body: { gateZone: '동문', mode: 'IN' } });
     const view = await w.shift.shift(ctx);
     expect(view).toMatchObject({
       eventId: EVENT,
+      eventTitle: 'LUMEN 콘서트',
+      eventStartsAt: new Date(NOW + 2 * HOUR).toISOString(),
       reentryAllowed: true,
       placement: { gateZone: '동문', mode: 'IN' },
       packageSeq: 1,
@@ -161,7 +164,7 @@ describe('근무 준비 [GAT-170]', () => {
 });
 
 describe('등록 코드 재발급과 IP 실패 제한 [GAT-170]', () => {
-  test('재발급은 이전 코드를 무효로 만들고, 폐기 기기는 409다', async () => {
+  test('재발급은 이전 코드를 무효로 만들고, 퇴역 기기는 409다', async () => {
     const clock = fakeClock({ now: NOW });
     const store = new MemoryScannerDeviceStore();
     const codes = new MemoryEnrollmentCodeStore(clock);
@@ -171,7 +174,7 @@ describe('등록 코드 재발급과 IP 실패 제한 [GAT-170]', () => {
     expect(reissued.enrollmentCode).toMatch(/^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/);
     await expect(devices.enroll({ code: created.enrollmentCode, jkt: JKT })).rejects.toBeInstanceOf(EnrollmentCodeRejected);
     await expect(devices.enroll({ code: reissued.enrollmentCode, jkt: JKT })).resolves.toEqual({ deviceId: DEVICE });
-    await devices.revoke({ deviceId: DEVICE, reason: '분실' });
+    store.devices.set(DEVICE, { ...store.devices.get(DEVICE)!, status: 'RETIRED' });
     await expect(devices.issueCode({ deviceId: DEVICE })).rejects.toBeInstanceOf(ScannerDeviceInactive);
   });
 

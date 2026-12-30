@@ -79,10 +79,10 @@ async function judgePhoneQr(i: JudgeScanInput, qr: ScannedQr): Promise<JudgeOutc
   const listed = { ...scanned, seatLabel: ticket.seatLabel };
   const ended = endedOutcomeOf(ticket, listed);
   if (ended) return ended;
-  // 4. 폐기된 키
-  if (i.state.revoked.has(qr.keyId)) return { result: 'REJECT', reason: 'KEY_REVOKED', ...listed };
-  // 5. 유효 키가 아님(공개키가 없거나 읽히지 않아도 모르는 키다)
+  // 4. 폐기된 키. 한 휴대폰의 키를 여러 표가 함께 쓰므로 이 표에서 유효한 키면 다른 표에서 폐기됐어도 받는다(ADR-0685)
   const key = ticket.keys.find((k) => k.keyId === qr.keyId);
+  if (!key && i.state.revoked.has(qr.keyId)) return { result: 'REJECT', reason: 'KEY_REVOKED', ...listed };
+  // 5. 유효 키가 아님(공개키가 없거나 읽히지 않아도 모르는 키다)
   if (!key || !key.publicKey || !isReadablePublicKey(key.publicKey)) return { result: 'REJECT', reason: 'KEY_UNKNOWN', ...listed };
   // 6. 서명 검증. 검증기가 던지면 다시 찍기
   let ok: boolean;

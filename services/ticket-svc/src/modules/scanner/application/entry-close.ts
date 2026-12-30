@@ -29,6 +29,8 @@ export interface EntryCloseMetrics {
   caseSendFailure(kind: 'SCANNER_UNREPORTED'): void;
   /** 판단에서 건너뛴 회차 수(reason=ends_unknown) */
   skipped(reason: 'ends_unknown'): void;
+  /** 아직 보내지 못한 것 가운데 가장 오래된 것의 나이(초). 밀린 것이 없으면 0 */
+  oldestPending(age: { coreSyncSeconds: number; caseSeconds: number }): void;
 }
 
 export interface EntryCloseTickDeps {
@@ -91,7 +93,16 @@ export class EntryCloseTick {
 
     const coreSynced = await this.#syncCore();
     const casesOpened = await this.#openCases();
+    await this.#measurePending();
     return { closed, coreSynced, casesOpened };
+  }
+
+  async #measurePending(): Promise<void> {
+    if (!this.d.metrics) return;
+    const [[unsynced], [unsent]] = await Promise.all([this.d.store.pendingCoreSync(1), this.d.store.pendingCases(1)]);
+    const nowMs = this.d.clock.now();
+    const secondsSince = (atMs: number | undefined) => (atMs === undefined ? 0 : Math.max(0, (nowMs - atMs) / 1000));
+    this.d.metrics.oldestPending({ coreSyncSeconds: secondsSince(unsynced?.closedAtMs), caseSeconds: secondsSince(unsent?.createdAtMs) });
   }
 
   async #syncCore(): Promise<number> {

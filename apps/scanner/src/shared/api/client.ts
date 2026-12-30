@@ -8,6 +8,9 @@ import { dpopProof, type DpopKey } from './dpop.ts';
 export interface ScannerShiftResponse {
   serverTime: string;
   eventId: string;
+  /** 공연 제목과 시작. 서버가 회차 정보를 읽지 못하면 없다 */
+  eventTitle?: string;
+  eventStartsAt?: string;
   reentryAllowed: boolean;
   placement: { gateZone: string; mode: 'IN' | 'OUT'; version?: number };
   packageSeq: number;
@@ -98,6 +101,8 @@ export interface GateStatusDeviceView {
 }
 export interface GateStatusView {
   devices: GateStatusDeviceView[];
+  /** 게이트 구역마다 입장할 수 있는 티켓 수. 옛 서버의 답에는 없다 */
+  ticketsByZone?: Record<string, number>;
   entriesByZone: Record<string, number>;
   rejectsByReason: Record<string, number>;
   openFlags: number;

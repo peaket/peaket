@@ -33,8 +33,11 @@ export interface ScannerDeviceStore {
   activeOf(promoterId: string): Promise<ScannerDeviceRecord[]>;
   register(i: { deviceId: string; name: string; promoterId: string; enrolledBy: string; atMs: number }): Promise<ScannerDeviceRecord>;
   revoke(i: { deviceId: string; reason: string; atMs: number }): Promise<ScannerDeviceRecord | undefined>;
-  /** ACTIVE 기기에 기기 키 지문을 묶는다(재등록은 덮어쓴다). 없거나 ACTIVE가 아니면 undefined */
-  bindCredential(i: { deviceId: string; jkt: string; atMs: number; credentialType?: 'DEVICE_KEY' | 'MTLS_CERT'; thumbprint?: string }): Promise<ScannerDeviceRecord | undefined>;
+  /**
+   * 기기에 기기 키 지문을 묶는다(재등록은 덮어쓴다). 없거나 묶을 수 없는 상태면 undefined.
+   * 폐기한 기기는 폐기한 뒤에 만든 코드(codeIssuedAtMs)로만 묶고 ACTIVE로 되살린다. 폐기 전에 만든 코드가 살아 있어도 되살아나지 않게 한다(ADR-0687)
+   */
+  bindCredential(i: { deviceId: string; jkt: string; atMs: number; codeIssuedAtMs?: number; credentialType?: 'DEVICE_KEY' | 'MTLS_CERT'; thumbprint?: string }): Promise<ScannerDeviceRecord | undefined>;
   /** platform ScannerGuard의 기기 찾기. 없으면 null, 있으면 상태와 파트너를 준다 */
   byThumbprint(jkt: string): Promise<ScannerDeviceRecord | null>;
   /** 마지막 연락 시각(관측용). 없거나 실패해도 요청을 막지 않는다 */
@@ -107,8 +110,8 @@ export interface ScannerGateStore {
     /** 스태프 토큰의 지금 계정. sessionId의 기록에만 적는다. 다른 세션의 기록은 sessions에서 찾은 계정만 적는다(C1-11) */
     staffAccountId?: string;
     sessionId?: string;
-    /** 기기 배치(offline-gate §7.1). 없으면 구역·모드 재판정을 하지 않는다(시험 기본값) */
-    placement?: { gateZone: string; mode: 'IN' | 'OUT' };
+    /** 이 기기가 그 회차에서 맡았던 배치 전부(offline-gate §7.1). 없으면 구역·모드 재판정을 하지 않는다(시험 기본값) */
+    placements?: readonly PlacementArea[];
     /** 회차 입장 정책. 재입장 허용이면 IN 다음 IN을 NO_EXIT로 표시한다 */
     reentryAllowed?: boolean;
     /** 스캔의 scannerSessionId로 찾은 세션 계정·유효 창(C1-11). 없으면 세션 ID만 대조한다 */
@@ -153,9 +156,14 @@ export interface ScannerGateStore {
 export const SCANNER_GATE_STORE = Symbol('ticket.ScannerGateStore');
 
 /** 기기 배치·근무 준비 보고 저장소(GAT-170 잔여, offline-gate §6.2). 배치를 바꾸면 PLACEMENT 변경을 같은 트랜잭션에 적는다 */
+/** 스캐너가 맡은 구역과 방향 */
+export type PlacementArea = Pick<ScannerPlacementRecord, 'gateZone' | 'mode'>;
+
 export interface ScannerShiftStore {
   placementOf(eventId: string, deviceId: string): Promise<ScannerPlacementRecord | undefined>;
   placementsOf(eventId: string): Promise<ScannerPlacementRecord[]>;
+  /** 지금 배치와 그 전에 맡았던 배치. 배치를 바꾸기 전에 찍은 기록이 늦게 올라와도 찍은 때의 구역으로 판정한다 */
+  placementHistoryOf(eventId: string, deviceId: string): Promise<PlacementArea[]>;
   /**
    * 배치를 넣거나 고친다. expectedVersion은 If-Match의 판(새 배치는 0)이고, 다르면 ScannerPlacementConflict를 던진다.
    * 바꾼 배치를 scanner_change(PLACEMENT)에 같은 트랜잭션으로 적는다.
@@ -205,6 +213,8 @@ export interface ScannerEventPolicy {
   /** 회차 판매자(테넌트). 파트너 배치의 회차 소유 확인에 쓴다 */
   promoterId: string;
   reentryAllowed: boolean;
+  /** 공연 제목. 옛 사본에는 없다 */
+  title?: string;
   salesOpensAtMs?: number;
   salesEndsAtMs?: number;
   /** 공연 시작 */

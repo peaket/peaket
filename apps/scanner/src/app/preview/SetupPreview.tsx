@@ -39,6 +39,7 @@ export function SetupPreview() {
             updateWaiting: state === "준비 중",
             appVersion: prep.appVersion,
             minAppVersion: prep.minAppVersion,
+            canPlace: false,
             onRetry: () => undefined,
             onLogin: () => navigate("/login"),
             // 새 판 적용은 미리보기에서도 진짜로 한다(서비스 워커 수명주기 확인용)

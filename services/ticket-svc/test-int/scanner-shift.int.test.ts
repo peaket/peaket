@@ -236,4 +236,18 @@ describe('근무 준비·배치·준비 보고 실제 PostgreSQL [GAT-170]', () 
     const row = await database.pool.query('select staff_account_id, flag from scan_event where event_id = $1 and id = $2', [EVENT, scanId]);
     expect(row.rows[0]).toEqual({ staff_account_id: null, flag: 'OUT_OF_SESSION' });
   });
+
+  test('O-T58 ② 배치 이력은 그 회차에서 그 기기가 맡았던 배치를 바꾼 차례로 준다. 다른 기기와 다른 회차는 섞이지 않는다(ADR-0687)', async () => {
+    const [device, other, event, otherEvent] = [await seededDevice('이력-01'), await seededDevice('이력-02'), randomUUID(), randomUUID()];
+    const place = (eventId: string, deviceId: string, gateZone: string, mode: 'IN' | 'OUT', expectedVersion: number) => shiftStore.putPlacement({ eventId, deviceId, gateZone, mode, setBy: ADMIN, atMs: NOW, expectedVersion });
+    await place(event, device.deviceId, '동문', 'IN', 0);
+    await place(event, other.deviceId, '남문', 'IN', 0);
+    await place(otherEvent, device.deviceId, '북문', 'IN', 0);
+    await place(event, device.deviceId, '서문', 'OUT', 1);
+    expect(await shiftStore.placementHistoryOf(event, device.deviceId)).toEqual([
+      { gateZone: '동문', mode: 'IN' },
+      { gateZone: '서문', mode: 'OUT' },
+    ]);
+    expect(await shiftStore.placementHistoryOf(randomUUID(), device.deviceId)).toEqual([]);
+  });
 });

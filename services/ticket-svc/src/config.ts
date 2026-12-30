@@ -16,6 +16,8 @@ export interface TicketServiceConfig {
   readonly redisUrl?: string;
   /** 오프라인 스냅샷 허용 최대 시간(ms). 기본 24시간 [가정] */
   readonly scannerMaxOfflineMs: number;
+  /** 스캐너 앱 최소 지원 판. 이보다 낮은 앱은 근무 준비에서 막고 새 판을 받게 한다 */
+  readonly scannerMinAppVersion: string;
   /** core-svc 내부 HTTP 주소(회차 판매·입장 창). 없으면 근무 준비가 창을 비우고 OUT 배치는 503이다 */
   readonly coreHttpUrl?: string;
   /** ops-svc internal 경보 경로(O-T20 신선도 SEV2). 없으면 신선도 경보를 내지 않는다 */
@@ -61,6 +63,7 @@ export function loadTicketServiceConfig(env: Record<string, string | undefined>)
     ...(identityGrpcUrl ? { identityGrpcUrl } : {}),
     ...(redisUrl ? { redisUrl } : {}),
     scannerMaxOfflineMs: scannerMaxOfflineMsOf(env.PEAKET_SCANNER_MAX_OFFLINE_MS),
+    scannerMinAppVersion: scannerMinAppVersionOf(env.PEAKET_SCANNER_MIN_APP_VERSION),
     ...(env.PEAKET_CORE_HTTP_URL ? { coreHttpUrl: env.PEAKET_CORE_HTTP_URL } : {}),
     ...(env.PEAKET_OPS_HTTP_URL ? { opsHttpUrl: env.PEAKET_OPS_HTTP_URL } : {}),
     ...(env.PEAKET_INTERNAL_TOKEN ? { internalToken: env.PEAKET_INTERNAL_TOKEN } : {}),
@@ -73,6 +76,9 @@ export function loadTicketServiceConfig(env: Record<string, string | undefined>)
     ...(identityIssuer !== undefined ? { identityIssuer } : {}),
   };
 }
+
+/** 매표소 종이 표를 읽는 첫 앱 판(ADR-0648). 그 앞 앱은 종이 표를 모두 거절한다 */
+export const DEFAULT_SCANNER_MIN_APP_VERSION = '1.5.0';
 
 /** local·ci의 받는 사람 참조 서명 비밀 [가정]. 운영은 PEAKET_TRANSFER_REF_SECRET(Secrets Manager)이다 */
 const DEFAULT_LOCAL_TRANSFER_SECRET = 'peaket-local-transfer-ref-secret';
@@ -87,6 +93,12 @@ function scannerMaxOfflineMsOf(raw: string | undefined): number {
   const n = Number(raw);
   if (!Number.isSafeInteger(n) || n < 1) throw new Error('PEAKET_SCANNER_MAX_OFFLINE_MS가 올바르지 않다(1 이상 밀리초)');
   return n;
+}
+
+function scannerMinAppVersionOf(raw: string | undefined): string {
+  const version = nonBlank(raw) ?? DEFAULT_SCANNER_MIN_APP_VERSION;
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('PEAKET_SCANNER_MIN_APP_VERSION이 올바르지 않다(예: 1.5.0)');
+  return version;
 }
 
 function isTestEnv(env: Record<string, string | undefined>): boolean {

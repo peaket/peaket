@@ -71,6 +71,7 @@ export class ScanUploader {
   #halted = false;
   #lastUploadAtMs: number | undefined;
   #signedOut = false;
+  /** 서버가 목록을 다시 받으라고 한 것을 알렸다. 다시 받기 전까지 되풀이해 알리지 않는다 */
   #resyncCalled = false;
 
   constructor(d: ScanUploaderDeps) {
@@ -98,6 +99,11 @@ export class ScanUploader {
       () => undefined,
     );
     return run;
+  }
+
+  /** 전체 목록을 다시 받았다. 그 뒤에 온 '다시 받으라'는 답은 새로 알린다 */
+  packageRefreshed(): void {
+    this.#resyncCalled = false;
   }
 
   /** 더 보내지 않는다. 보내고 있는 묶음은 끝까지 처리한다 */

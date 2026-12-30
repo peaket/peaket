@@ -1,7 +1,7 @@
 ﻿// 시험·로컬용 부스 재발급 저장소(운영은 DrizzleBoothStore). MemoryDeviceKeyStore의 티켓·기기·배치·스캔·이상 표시를 읽어
 // 부스 코드·허용·BOOTH 사용 표시와 SCR-052 기기 현황·내 예외 통과를 메모리에서 지킨다.
 import { randomUUID } from 'node:crypto';
-import { ScannerPlacementMissing } from '../../scanner/index.js';
+import { ENTERABLE_TICKET_STATUSES, ScannerPlacementMissing } from '../../scanner/index.js';
 import type { GateStatusDeviceView, GateStatusView, OverridePassView, OverrideReviewStatus } from '../domain/booth.js';
 import type { BoothStore } from '../domain/ports.js';
 
@@ -15,6 +15,8 @@ interface TicketLike {
   entryOpensAtMs?: number;
   seatId?: string;
   seatLabel?: string;
+  gateZone?: string;
+  status?: string;
 }
 interface ScanLike {
   id: string;
@@ -48,6 +50,7 @@ interface Deps {
     placementsOf(eventId: string): Promise<{ deviceId: string; gateZone: string; mode: 'IN' | 'OUT'; version?: number }[]>;
     readinessOf(eventId: string, deviceId: string): Promise<{ packageSeq: number; pendingUploads: number; reportedAtMs: number } | undefined>;
   };
+  queueReports?: { queueReportsOf(eventId: string): Promise<ReadonlyMap<string, { pendingUploads: number; reportedAtMs: number }>> };
   gate: { scans: Map<string, ScanLike>; flags: Map<string, FlagLike>; entryCloses: Map<string, number>; tickets?: Map<string, TicketLike> };
 }
 
@@ -143,19 +146,19 @@ export class MemoryBoothStore implements BoothStore {
   }
 
   async gateStatus(i: { eventId: string; deviceId: string }): Promise<GateStatusView> {
-    const placement = await this.d.shift.placementOf(i.eventId, i.deviceId);
-    if (!placement) throw new ScannerPlacementMissing();
+    const queueReports = await this.d.queueReports?.queueReportsOf(i.eventId);
     const placements = await this.d.shift.placementsOf(i.eventId);
     const devices: GateStatusDeviceView[] = [];
     for (const p of placements) {
       const device = await this.d.devices.findById(p.deviceId);
       const ready = await this.d.shift.readinessOf(i.eventId, p.deviceId);
+      const report = queueReports?.get(p.deviceId);
       devices.push({
         deviceId: p.deviceId,
         name: device?.name ?? p.deviceId,
         placement: { gateZone: p.gateZone, mode: p.mode, ...(p.version !== undefined ? { version: p.version } : {}) },
         ready: ready !== undefined,
-        ...(ready ? { packageSeq: ready.packageSeq, lastSyncAt: new Date(Math.max(ready.reportedAtMs, device?.lastChangesAtMs ?? 0)).toISOString(), pendingUploads: ready.pendingUploads } : { pendingUploads: 0 }),
+        ...(ready ? { packageSeq: ready.packageSeq, lastSyncAt: new Date(Math.max(ready.reportedAtMs, device?.lastChangesAtMs ?? 0)).toISOString(), pendingUploads: report && report.reportedAtMs >= ready.reportedAtMs ? report.pendingUploads : ready.pendingUploads } : { pendingUploads: 0 }),
       });
     }
     // 배치 없는 같은 파트너의 ACTIVE 기기는 배치한 기기 뒤에 둔다(책임자가 배치할 기기를 고르게)
@@ -180,6 +183,7 @@ export class MemoryBoothStore implements BoothStore {
     const flags = [...this.d.gate.flags.values()].filter((f) => f.eventId === i.eventId);
     return {
       devices: [...devices.sort(byName), ...spares.sort(byName)],
+      ticketsByZone: this.#ticketsByZone(i.eventId),
       entriesByZone: Object.fromEntries([...enteredByZone].map(([zone, tickets]) => [zone, tickets.size])),
       rejectsByReason,
       openFlags: flags.filter((f) => f.status === 'OPEN').length,
@@ -187,6 +191,15 @@ export class MemoryBoothStore implements BoothStore {
       overrideCount,
       ...(this.d.gate.entryCloses.get(i.eventId) !== undefined ? { entryClosedAt: new Date(this.d.gate.entryCloses.get(i.eventId)!).toISOString() } : {}),
     };
+  }
+
+  #ticketsByZone(eventId: string): Record<string, number> {
+    const counts: Record<string, number> = {};
+    for (const t of this.d.gate.tickets?.values() ?? []) {
+      if (t.eventId !== eventId || !t.gateZone || !ENTERABLE_TICKET_STATUSES.some((s) => s === t.status)) continue;
+      counts[t.gateZone] = (counts[t.gateZone] ?? 0) + 1;
+    }
+    return counts;
   }
 
   async overridePasses(i: { eventId: string; staffAccountId: string; deviceId: string; limit: number }): Promise<OverridePassView[]> {

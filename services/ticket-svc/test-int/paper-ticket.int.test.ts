@@ -53,7 +53,7 @@ const scanOf = (t: TicketRecord, over: Partial<ScanEventInput> = {}): ScanEventI
   ...over,
 });
 const accept = (scan: ScanEventInput) =>
-  gate.acceptScans({ eventId: scan.eventId, deviceId: DEVICE, placement: { gateZone: '동문', mode: 'IN' }, sessionId: scan.scannerSessionId, scans: [scan], nowMs: PAPER_NOW });
+  gate.acceptScans({ eventId: scan.eventId, deviceId: DEVICE, placements: [{ gateZone: '동문', mode: 'IN' }], sessionId: scan.scannerSessionId, scans: [scan], nowMs: PAPER_NOW });
 const savedScan = async (id: string) => (await database.pool.query('select result, reason, flag from scan_event where id = $1', [id])).rows[0];
 const sell = async (over: object = {}) =>
   (

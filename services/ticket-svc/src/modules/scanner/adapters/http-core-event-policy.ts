@@ -35,6 +35,7 @@ export function eventPolicyOf(raw: unknown): ScannerEventPolicy | undefined {
   return {
     promoterId: o.promoterId,
     reentryAllowed: o.reentryAllowed,
+    ...(typeof o.title === 'string' && o.title !== '' ? { title: o.title } : {}),
     ...(salesOpensAtMs !== undefined ? { salesOpensAtMs } : {}),
     ...(salesEndsAtMs !== undefined ? { salesEndsAtMs } : {}),
     ...(endsAtMs !== undefined ? { endsAtMs } : {}),

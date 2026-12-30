@@ -2,7 +2,7 @@
 // 배치를 바꾸면 같은 트랜잭션에서 scanner_seq를 올리고 scanner_change(PLACEMENT)를 적는다(ADR-0086).
 import type { Database } from '@peaket/platform';
 import { and, asc, eq, sql } from 'drizzle-orm';
-import type { ScannerShiftStore } from '../../domain/ports.js';
+import type { PlacementArea, ScannerShiftStore } from '../../domain/ports.js';
 import { type ScannerPlacementMode, type ScannerPlacementRecord, ScannerPlacementConflict, ScannerPlacementInUse, type ScannerReadinessRecord } from '../../domain/scanner-shift.js';
 import { scannerChange, scannerPlacement, scannerReadiness, scannerSeq } from './schema.js';
 
@@ -64,6 +64,16 @@ export class DrizzleScannerShiftStore implements ScannerShiftStore {
       .where(eq(scannerPlacement.eventId, eventId))
       .orderBy(asc(scannerPlacement.scannerDeviceId));
     return rows.map(placementOf);
+  }
+
+  async placementHistoryOf(eventId: string, deviceId: string): Promise<PlacementArea[]> {
+    // 바꾼 배치는 putPlacement가 변경 기록으로 남긴다. (event_id, kind, seq) 색인으로 그 회차의 배치 변경만 읽는다
+    const rows = await this.database.db
+      .select({ gateZone: sql<string>`${scannerChange.payload}->>'gateZone'`, mode: sql<string>`${scannerChange.payload}->>'mode'` })
+      .from(scannerChange)
+      .where(and(eq(scannerChange.eventId, eventId), eq(scannerChange.kind, 'PLACEMENT'), sql`${scannerChange.payload}->>'deviceId' = ${deviceId}`))
+      .orderBy(asc(scannerChange.seq));
+    return rows.map((r) => ({ gateZone: r.gateZone, mode: modeOf(r.mode) }));
   }
 
   async putPlacement(i: {

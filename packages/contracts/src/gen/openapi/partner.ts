@@ -1668,7 +1668,7 @@ export const getPartnerEventGateStatusResponseDevicesItemPlacementVersionMin = 0
 
 
 export const GetPartnerEventGateStatusResponse = zod.object({
-  "ticketsByZone": zod.record(zod.string(), zod.int()).optional().describe('게이트 구역별 입장할 수 있는 티켓 수(취소 접수·환불·무효 제외). 구역이 비어 있는 티켓은 빼고, 기기 배치가 고를 구역 목록으로도 쓴다. 파트너·관제 현황만 싣는다(ADR-0536)'),
+  "ticketsByZone": zod.record(zod.string(), zod.int()).optional().describe('게이트 구역별 입장할 수 있는 티켓 수(취소 접수·환불·무효 제외). 구역이 비어 있는 티켓은 빼고, 기기 배치가 고를 구역 목록으로도 쓴다. 파트너·관제·현장 책임자 현황이 모두 싣는다(ADR-0536)'),
   "devices": zod.array(zod.object({
   "deviceId": zod.string().optional(),
   "name": zod.string().optional(),

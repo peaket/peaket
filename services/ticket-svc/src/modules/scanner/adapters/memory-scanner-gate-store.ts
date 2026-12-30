@@ -1,7 +1,7 @@
 // 시험·로컬용 스캐너 목록·스캔·이상 표시 저장소. 운영은 DrizzleScannerGateStore다.
 import { randomUUID } from 'node:crypto';
 import { TicketEventOutbox, type DeviceKeyStore, type EntryScannedRecord, type TransferEventCodec, type TransferOutboxMessage } from '../../ticket/index.js';
-import type { ScannerGateStore } from '../domain/ports.js';
+import type { PlacementArea, ScannerGateStore } from '../domain/ports.js';
 import { reviewHistoryOf, type GateFlagReview, type OverridePassReview, type OverrideReviewOutcome, type OverrideReviewResult, type PendingGateFlagCase } from '../domain/gate-flag-review.js';
 import { ENTERABLE_TICKET_STATUSES, FALSE_REJECT_WINDOW_MS, RECENT_ENTRY_WINDOW_MS, entryTrendOf, type GateInsightCounts, type PartnerGateSummary } from '../domain/partner-gate.js';
 import type {
@@ -108,7 +108,7 @@ interface ScanContext {
   readonly key: KeyVerdict;
   /** 찍은 시각(보정 뒤) */
   readonly corrected: number;
-  readonly placement: AcceptScansInput['placement'];
+  readonly placements: AcceptScansInput['placements'];
   readonly reentryAllowed: boolean;
   /** 그 표의 정상(PASS) 기록. 찍은 차례다 */
   readonly passRows: readonly StoredScan[];
@@ -148,8 +148,9 @@ function judgeKey(k: { result: ScanResult; corrected: number; hasValidKeyId: boo
 /** 취소 접수 뒤의 입장만 취소다. 취소 시각보다 이른 기록은 정상 판정으로 넘긴다(C1-04). */
 const isCancelledAt = (ticket: ScannerGateTicketSeed, corrected: number): boolean =>
   CANCELLED_STATUSES.has(ticket.status) && !(ticket.cancelledAtMs !== undefined && corrected < ticket.cancelledAtMs);
-const isWrongGate = (ticket: ScannerGateTicketSeed, scan: ScanEventInput, placement: { gateZone: string; mode: 'IN' | 'OUT' }): boolean =>
-  ticket.gateZone !== placement.gateZone || (scan.gateZone !== undefined && scan.gateZone !== placement.gateZone) || placement.mode !== scan.direction;
+/** 이 기기가 티켓의 구역을 그 방향으로 맡은 적이 없거나, 다른 구역에서 찍었다고 적힌 기록인가. 지금 배치만 보면 배치를 바꾸기 전에 찍은 입장을 거절한다(ADR-0687) */
+const isWrongGate = (ticket: ScannerGateTicketSeed, scan: ScanEventInput, placements: readonly PlacementArea[]): boolean =>
+  (scan.gateZone !== undefined && scan.gateZone !== ticket.gateZone) || !placements.some((p) => p.gateZone === ticket.gateZone && p.mode === scan.direction);
 
 const verdictOf = (result: ScanResult, reason: string | undefined, extra: Partial<Omit<ScanVerdict, 'result' | 'reason'>> = {}): ScanVerdict => ({
   result,
@@ -168,8 +169,7 @@ function judgeScan(c: ScanContext): ScanVerdict {
   if (scan.method === 'VERIFY') return verdictOf('CHECK', 'VERIFY_ONLY');
   if (scan.method === 'OVERRIDE') return judgeOverride(c);
   if (c.key.bad) return verdictOf('REJECT', c.key.bad);
-  // 티켓 구역·기기 배치 구역·배치 모드가 다르면 거부한다(offline-gate §6.4 8, §7.1).
-  if (c.placement && isWrongGate(ticket, scan, c.placement)) return verdictOf('REJECT', 'WRONG_ZONE');
+  if (c.placements && isWrongGate(ticket, scan, c.placements)) return verdictOf('REJECT', 'WRONG_ZONE');
   if (scan.direction === 'OUT') return c.previous?.direction === 'IN' ? asScanned : verdictOf('CHECK', 'NO_ENTRY_RECORD');
   if (c.reentryAllowed && scan.result !== 'REJECT') return judgeReentry(c);
   if (scan.result === 'PASS') return judgeSingleEntry(c);
@@ -420,7 +420,7 @@ export class MemoryScannerGateStore implements ScannerGateStore {
         ticket: known?.eventId === i.eventId ? known : undefined,
         key,
         corrected,
-        placement: i.placement,
+        placements: i.placements,
         reentryAllowed: i.reentryAllowed === true,
         passRows: records.filter((s) => s.result === 'PASS'),
         previous: records.filter((old) => orderOf(scan, old) >= 0).at(-1),
@@ -480,7 +480,13 @@ export class MemoryScannerGateStore implements ScannerGateStore {
       });
     }
     this.events.push(...[...outboxByScan.values()].flatMap((e) => this.#outbox.entryScanned(e)));
+    for (const { flagId, ticketId, gateZone } of createdFlags) this.events.push(...this.#outbox.scanFlagged(this.#incidentOf(i.eventId, ticketId, i.nowMs), { flagId, gateZone }));
     return { acceptedIds, flags: createdFlags, resyncRequired: stale.size > 0, staleIds: [...stale], duplicateIds };
+  }
+
+  #incidentOf(eventId: string, ticketId: string, occurredAtMs: number) {
+    const ticket = this.tickets.get(ticketId);
+    return { ticketId, eventId, orderId: ticket?.orderId ?? '', accountId: ticket?.accountId ?? null, occurredAtMs };
   }
 
   /** 이상 표시를 만들고 FLAG 변경분을 적는다 */
@@ -588,6 +594,7 @@ export class MemoryScannerGateStore implements ScannerGateStore {
     const next: StoredFlag = { ...flag, status: i.status, resolvedBy: i.resolvedBy, resolvedAt: new Date(i.nowMs).toISOString(), ...(i.note !== undefined ? { note: i.note } : {}) };
     this.flags.set(i.flagId, next);
     this.#appendChange(i.eventId, 'FLAG', { v: 1, flagId: next.flagId, ticketId: next.ticketId, kind: next.kind, status: next.status });
+    this.events.push(...this.#outbox.scanFlagResolved(this.#incidentOf(i.eventId, next.ticketId, i.nowMs), { flagId: next.flagId, status: next.status }));
     return this.#flagView(next);
   }
 

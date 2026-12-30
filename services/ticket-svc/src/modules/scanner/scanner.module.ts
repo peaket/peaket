@@ -82,7 +82,7 @@ export interface ScannerWiring {
   booth?: ScannerBoothAdmin;
   /** 현장 책임자 변경분의 같은 구역 지연 기기(O-T20). 없으면 gate_lead에게 빈 목록 */
   freshness?: { staleDevices(i: { eventId: string; gateZone?: string; selfDeviceId?: string; nowMs: number }): Promise<import('./domain/scanner-gate.js').ScannerFreshnessDeviceView[]> };
-  /** 스캐너 앱 최소 지원 판(C1-15). 기본 1.4.0 */
+  /** 스캐너 앱 최소 지원 판(C1-15). 운영은 늘 있다(config.scannerMinAppVersion). 없으면 응답에 싣지 않아 앱이 막지 않는다 */
   minAppVersion?: string;
 }
 

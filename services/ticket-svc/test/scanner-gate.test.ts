@@ -297,6 +297,23 @@ describe('R-609 C1-02·C1-11 서버 재판정', () => {
     expect(store.scans.get(wrongMode.acceptedIds[0]!)).toMatchObject({ result: 'REJECT', reason: 'WRONG_ZONE' });
   });
 
+  test('O-T58 ① 배치를 바꾸기 전에 찍은 입장은 늦게 올라와도 입장으로 세고, 맡은 적 없는 구역의 기록만 거부한다(ADR-0687)', async () => {
+    const shifts = new MemoryScannerShiftStore(store);
+    const place = (gateZone: string, mode: 'IN' | 'OUT', expectedVersion: number) => shifts.putPlacement({ eventId: EVENT, deviceId: DEVICE, gateZone, mode, setBy: ACCOUNT, atMs: NOW, expectedVersion });
+    await place('동문', 'IN', 0);
+    await place('서문', 'OUT', 1);
+    const placed = new ScannerGate({ store, clock: fakeClock({ now: NOW }), shifts, policy: policy() });
+    const upload = async (over: Record<string, unknown>) => {
+      const s = scan(over);
+      await placed.scans({ eventIdRaw: EVENT, sessionEventId: EVENT, deviceId: DEVICE, staffAccountId: ACCOUNT, sessionId: SESSION, role: 'gate_staff', body: [s] });
+      return store.scans.get(s.id);
+    };
+    expect(await upload({ ticketId: TICKET_A, gateZone: '동문' })).toMatchObject({ result: 'PASS' });
+    expect(await upload({ ticketId: TICKET_ZONE, gateZone: '동문' })).toMatchObject({ result: 'REJECT', reason: 'WRONG_ZONE' });
+    // 서문은 퇴장으로만 맡았다
+    expect(await upload({ ticketId: TICKET_ZONE, gateZone: '서문' })).toMatchObject({ result: 'REJECT', reason: 'WRONG_ZONE' });
+  });
+
   test('세션 유효 창 밖·입장 마감 뒤·시계 불확실을 표시하고, 재입장 허용의 IN 다음 IN은 NO_EXIT다', async () => {
     const shifts = new MemoryScannerShiftStore(store);
     await shifts.putPlacement({ eventId: EVENT, deviceId: DEVICE, gateZone: '동문', mode: 'IN', setBy: ACCOUNT, atMs: NOW, expectedVersion: 0 });

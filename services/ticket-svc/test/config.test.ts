@@ -32,6 +32,13 @@ describe('ticket-svc 설정 [GAT-170]', () => {
     }
   });
 
+  test('O-T58 ⑤ 스캐너 앱 최소 판은 종이 표를 읽는 첫 판이 기본이고, 환경 값으로 올린다. 판 모양이 아니면 시작하지 않는다', () => {
+    const minimumOf = (PEAKET_SCANNER_MIN_APP_VERSION?: string) => loadTicketServiceConfig({ PEAKET_DATABASE_URL: DB, PEAKET_ENV: 'ci', PEAKET_SCANNER_MIN_APP_VERSION }).scannerMinAppVersion;
+    expect(minimumOf()).toBe('1.5.0');
+    expect(minimumOf(' 1.6.2 ')).toBe('1.6.2');
+    expect(() => minimumOf('1.6')).toThrow(/PEAKET_SCANNER_MIN_APP_VERSION/);
+  });
+
   test('스캐너 오프라인 허용 시간은 기본 24시간이고 양의 밀리초만 받는다 [GAT-160]', () => {
     expect(loadTicketServiceConfig({ PEAKET_DATABASE_URL: DB, PEAKET_ENV: 'ci' }).scannerMaxOfflineMs).toBe(24 * 60 * 60_000);
     expect(loadTicketServiceConfig({ PEAKET_DATABASE_URL: DB, PEAKET_ENV: 'ci', PEAKET_SCANNER_MAX_OFFLINE_MS: '60000' }).scannerMaxOfflineMs).toBe(60_000);

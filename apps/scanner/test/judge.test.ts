@@ -66,6 +66,11 @@ test('O-T33 지원하지 않는 형식 버전과 빈 글은 거부이고 문구�
   assert.equal(messageOf(empty), '유효하지 않은 QR입니다');
 });
 
+test('O-T57 ⑧ 같은 휴대폰의 키가 다른 표에서 폐기됐어도 이 표에서 유효하면 통과한다(한 휴대폰의 키를 여러 표가 함께 쓴다)', async () => {
+  const o = await run(await qrOf(), base({ tickets: [ticketOf(T, key)], revoked: [key.keyId] }));
+  assert.equal(o.result, 'PASS');
+});
+
 test('O-T33 폐기 목록의 keyId는 KEY_REVOKED이고 문구는 "양도·취소·재발급된 티켓의 옛 QR입니다"다 [ASVS v5.0.0-2.2.1]', async () => {
   const o = await run(await qrOf(), base({ tickets: [ticketOf(T, otherKey)], revoked: [key.keyId] }));
   expectOutcome(o, { result: 'REJECT', reason: 'KEY_REVOKED', direction: 'IN', ticketId: T });

@@ -4,8 +4,8 @@
 import { systemClock, writeOutbox, type Clock, type Database, type DbTransaction } from '@peaket/platform';
 import { and, asc, eq, gte, inArray, sql, type SQL } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { TicketEventOutbox, type EntryScannedRecord, type TransferEventCodec } from '../../../ticket/index.js';
-import type { ScannerGateStore } from '../../domain/ports.js';
+import { TicketEventOutbox, type EntryScannedRecord, type TransferEventCodec, type TransferOutboxMessage } from '../../../ticket/index.js';
+import type { PlacementArea, ScannerGateStore } from '../../domain/ports.js';
 import { GATE_FLAG_REVIEW_SCANS_MAX, GATE_FLAG_REVIEW_TRANSFERS_MAX, reviewHistoryOf, type GateFlagReview, type OverridePassReview, type OverrideReviewOutcome, type OverrideReviewResult, type PendingGateFlagCase } from '../../domain/gate-flag-review.js';
 import { ENTERABLE_TICKET_STATUSES, FALSE_REJECT_WINDOW_MS, MISSED_CHANGES_MAX, RECENT_ENTRY_WINDOW_MS, entryTrendFromMs, entryTrendOf, type GateInsightCounts, type PartnerGateSummary } from '../../domain/partner-gate.js';
 import type {
@@ -130,7 +130,7 @@ interface ScanContext {
   readonly key: KeyVerdict;
   /** 찍은 시각(보정 뒤) */
   readonly corrected: number;
-  readonly placement: AcceptScansInput['placement'];
+  readonly placements: AcceptScansInput['placements'];
   readonly reentryAllowed: boolean;
   /** 그 표의 정상(PASS) 기록. 찍은 차례다 */
   readonly passRows: readonly PassScanRow[];
@@ -160,8 +160,9 @@ const keyIdBytesOf = (raw: string): Buffer | undefined => {
 /** 취소 접수 뒤의 입장만 취소다. 취소 시각보다 이른 기록은 정상 판정으로 넘긴다(C1-04). */
 const isCancelledAt = (ticket: TicketRow, corrected: number): boolean =>
   CANCELLED_STATUSES.has(ticket.status) && !(ticket.cancelled_at && corrected < msOf(ticket.cancelled_at));
-const isWrongGate = (ticket: TicketRow, scan: ScanEventInput, placement: { gateZone: string; mode: 'IN' | 'OUT' }): boolean =>
-  ticket.gate_zone !== placement.gateZone || (scan.gateZone !== undefined && scan.gateZone !== placement.gateZone) || placement.mode !== scan.direction;
+/** 이 기기가 티켓의 구역을 그 방향으로 맡은 적이 없거나, 다른 구역에서 찍었다고 적힌 기록인가. 지금 배치만 보면 배치를 바꾸기 전에 찍은 입장을 거절한다(ADR-0687) */
+const isWrongGate = (ticket: TicketRow, scan: ScanEventInput, placements: readonly PlacementArea[]): boolean =>
+  (scan.gateZone !== undefined && scan.gateZone !== ticket.gate_zone) || !placements.some((p) => p.gateZone === ticket.gate_zone && p.mode === scan.direction);
 
 const verdictOf = (result: ScanResult, reason: string | undefined, extra: Partial<Omit<ScanVerdict, 'result' | 'reason'>> = {}): ScanVerdict => ({
   result,
@@ -180,8 +181,7 @@ function judgeScan(c: ScanContext): ScanVerdict {
   if (scan.method === 'VERIFY') return verdictOf('CHECK', 'VERIFY_ONLY');
   if (scan.method === 'OVERRIDE') return judgeOverride(c);
   if (c.key.bad) return verdictOf('REJECT', c.key.bad);
-  // 티켓 구역·기기 배치 구역·배치 모드가 다르면 거부한다(offline-gate §6.4 8, §7.1).
-  if (c.placement && isWrongGate(ticket, scan, c.placement)) return verdictOf('REJECT', 'WRONG_ZONE');
+  if (c.placements && isWrongGate(ticket, scan, c.placements)) return verdictOf('REJECT', 'WRONG_ZONE');
   if (scan.direction === 'OUT') return c.previous?.direction === 'IN' ? asScanned : verdictOf('CHECK', 'NO_ENTRY_RECORD');
   if (c.reentryAllowed && scan.result !== 'REJECT') return judgeReentry(c);
   if (scan.result === 'PASS') return judgeSingleEntry(c);
@@ -266,6 +266,7 @@ interface ScanBatch {
   readonly flags: GateFlagView[];
   /** 같은 묶음 안에서 뒤 기록이 앞 기록을 내리면(C1-03) 내보내기 전에 판정을 고친다 */
   readonly outboxByScan: Map<string, EntryScannedRecord>;
+  readonly flagEvents: TransferOutboxMessage[];
 }
 
 /** 이미 담은 앞 기록의 Outbox 판정을 고친다. 이 묶음에서 올라온 기록이 아니면 할 일이 없다 */
@@ -475,7 +476,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
       const acceptedIds: string[] = [];
       const duplicateIds: string[] = [];
       const stale = new Set(i.staleVersionIds ?? []);
-      const batch: ScanBatch = { tx, i, closedAtMs, stale, flags: [], outboxByScan: new Map() };
+      const batch: ScanBatch = { tx, i, closedAtMs, stale, flags: [], outboxByScan: new Map(), flagEvents: [] };
       // 이 묶음의 표를 수락·돌려주기·회차 취소와 같은 행 잠금으로 줄 세운다(transfer-refund §3.1·§9 4번, offline-gate O-T18). 잠금을 얻은 뒤의 문장들이
       // 키·상태·앞 기록을 새로 읽으므로, 겹친 수락이 먼저 끝났으면 옛 QR 기록에 표시가 붙는다. 같은 표의 두 IN도 이 잠금으로 한 차례씩 최신 PASS를 본다.
       // 묶음이 엇갈려도 교착하지 않게 회차 취소처럼 티켓 ID 차례로 한 번에 잡는다. 회차 일련번호(scanner_seq)보다 늘 먼저다
@@ -487,7 +488,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
         if (outcome === 'DUPLICATE') duplicateIds.push(scan.id);
       }
       // Outbox는 업무 변경 뒤 같은 트랜잭션의 마지막 문장으로 넣는다(ADR-0116 결정 3)
-      await writeOutbox(tx, this.#clock, [...batch.outboxByScan.values()].flatMap((e) => this.#outbox.entryScanned(e)));
+      await writeOutbox(tx, this.#clock, [...[...batch.outboxByScan.values()].flatMap((e) => this.#outbox.entryScanned(e)), ...batch.flagEvents]);
       return { acceptedIds, flags: batch.flags, resyncRequired: stale.size > 0, staleIds: [...stale], duplicateIds };
     });
   }
@@ -508,7 +509,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
       ticket,
       key,
       corrected,
-      placement: i.placement,
+      placements: i.placements,
       reentryAllowed: i.reentryAllowed === true,
       passRows: records.filter((old) => old.result === 'PASS'),
       previous: records.filter((old) => isLater(scan, old)).at(-1),
@@ -609,7 +610,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
   }
 
   async #raiseFlag(
-    { tx, i, flags }: ScanBatch,
+    { tx, i, flags, flagEvents }: ScanBatch,
     ticket: TicketRow | undefined,
     f: { ticketId: string; kind: GateFlagKind; knownSeq: number; scanId: string; awarenessBase: number | null | undefined },
   ): Promise<void> {
@@ -626,6 +627,9 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
     if (!flagRow) return;
     await tx.insert(gateFlagScan).values({ flagId, scanEventId: f.scanId });
     await this.appendChange(tx, i.eventId, 'FLAG', { v: 1, flagId, ticketId, kind, status: 'OPEN' });
+    flagEvents.push(
+      ...this.#outbox.scanFlagged({ ticketId, eventId: i.eventId, orderId: ticket?.order_id ?? '', accountId: ticket?.account_id ?? null, occurredAtMs: i.nowMs }, { flagId, gateZone: ticket?.gate_zone ?? '' }),
+    );
     flags.push({
       flagId,
       ticketId,
@@ -816,7 +820,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
           from gate_flag f left join ticket t on t.id = f.ticket_id where f.id = ${i.flagId}
         `)
       ).rows as unknown as FlagRow[];
-      await this.appendChange(tx, i.eventId, 'FLAG', { v: 1, flagId: i.flagId, ticketId: updated.ticketId, kind: updated.kind, status: i.status });
+      await this.#announceResolved(tx, updated);
       return rows[0] ? flagView(rows[0]) : undefined;
     });
   }
@@ -827,15 +831,27 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
         .update(gateFlag)
         .set({ status: i.result, resolvedBy: i.reviewedBy, resolvedAt: new Date(i.nowMs) })
         .where(and(eq(gateFlag.id, i.flagId), eq(gateFlag.kind, 'OVERRIDE_REVIEW'), eq(gateFlag.status, 'OPEN')))
-        .returning({ eventId: gateFlag.eventId, ticketId: gateFlag.ticketId });
+        .returning();
       if (recorded) {
-        await this.appendChange(tx, recorded.eventId, 'FLAG', { v: 1, flagId: i.flagId, ticketId: recorded.ticketId, kind: 'OVERRIDE_REVIEW', status: i.result });
+        await this.#announceResolved(tx, recorded);
         return 'RECORDED';
       }
       const [now] = await tx.select({ kind: gateFlag.kind, status: gateFlag.status }).from(gateFlag).where(eq(gateFlag.id, i.flagId)).limit(1);
       if (!now) return 'NOT_FOUND';
       return now.kind === 'OVERRIDE_REVIEW' && now.status === i.result ? 'RECORDED' : 'CONFLICT';
     });
+  }
+
+  /** 처리한 이상 표시를 스캐너 변경분과 trade.tickets에 함께 알린다 */
+  async #announceResolved(tx: DbTransaction, flag: typeof gateFlag.$inferSelect): Promise<void> {
+    const { id: flagId, eventId, ticketId, kind, status, resolvedAt } = flag;
+    await this.appendChange(tx, eventId, 'FLAG', { v: 1, flagId, ticketId, kind, status });
+    const [ticket] = (await tx.execute(sql`select order_id::text, account_id::text from ticket where id = ${ticketId} limit 1`)).rows as unknown as Pick<TicketRow, 'order_id' | 'account_id'>[];
+    await writeOutbox(
+      tx,
+      this.#clock,
+      this.#outbox.scanFlagResolved({ ticketId, eventId, orderId: ticket?.order_id ?? '', accountId: ticket?.account_id ?? null, occurredAtMs: resolvedAt!.getTime() }, { flagId, status }),
+    );
   }
 
   async pendingFlagCases(limit: number): Promise<PendingGateFlagCase[]> {

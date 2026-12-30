@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { fakeClock } from '@peaket/platform';
 import { expect, test } from 'vitest';
 import { MemoryScannerDeviceStore } from '../src/modules/scanner/adapters/memory-scanner-device-store.js';
+import { MemoryEntryCloseStore } from '../src/modules/scanner/adapters/memory-entry-close-store.js';
 import { MemoryScannerGateStore } from '../src/modules/scanner/adapters/memory-scanner-gate-store.js';
 import { MemoryScannerShiftStore } from '../src/modules/scanner/adapters/memory-scanner-shift-store.js';
 import { PartnerGate } from '../src/modules/scanner/application/partner-gate.js';
@@ -15,7 +16,8 @@ function memoryWorld() {
   const devices = new MemoryScannerDeviceStore();
   const gate = new MemoryScannerGateStore();
   const shifts = new MemoryScannerShiftStore(gate);
-  return { devices, gate, shifts, booth: new MemoryBoothStore({ deviceKeys: new MemoryDeviceKeyStore(), devices, shift: shifts, gate }) };
+  const queueReports = new MemoryEntryCloseStore({ shifts });
+  return { devices, gate, shifts, queueReports, booth: new MemoryBoothStore({ deviceKeys: new MemoryDeviceKeyStore(), devices, shift: shifts, gate, queueReports }) };
 }
 
 const shared = memoryWorld();

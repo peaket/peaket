@@ -37,10 +37,10 @@ export class ScannerDeviceNotFound extends Error {
   }
 }
 
-/** 폐기·퇴역 기기에는 등록 코드를 만들지 않는다 */
+/** 퇴역한 기기에는 등록 코드를 만들지 않는다 */
 export class ScannerDeviceInactive extends Error {
   constructor() {
-    super('폐기·퇴역한 스캐너 기기다');
+    super('퇴역한 스캐너 기기다');
     this.name = 'ScannerDeviceInactive';
   }
 }
@@ -164,7 +164,10 @@ export class ScannerDevices {
     return { device: deviceView(device), alreadyDone: false };
   }
 
-  /** 등록 코드를 새로 만든다. 같은 기기의 옛 코드는 덮어써 무효가 된다(SCR-053 '새 코드 만들기'). requestId가 같으면 코드를 다시 만들지 않는다 */
+  /**
+   * 등록 코드를 새로 만든다. 폐기한 기기에도 만든다: 되찾은 기기가 그 코드로 등록하면 같은 기기로 되살아나 남은 입장 기록을 올린다(ADR-0687).
+   * 코드를 만들기만 하면 기기는 폐기된 채다. 같은 기기의 옛 코드는 덮어써 무효가 된다(SCR-053 '새 코드 만들기'). requestId가 같으면 코드를 다시 만들지 않는다
+   */
   async issueCode(q: { deviceId: unknown; requestId?: unknown }): Promise<{ enrollmentCode: string; enrollmentCodeExpiresAt: string; alreadyDone: boolean }> {
     const requestId = q.requestId === undefined ? undefined : assertRequestId(q.requestId);
     if (requestId !== undefined && this.d.commands) {
@@ -177,7 +180,7 @@ export class ScannerDevices {
     const deviceId = assertDeviceId(q.deviceId);
     const device = await this.d.store.findById(deviceId);
     if (!device) throw new ScannerDeviceNotFound();
-    if (device.status !== 'ACTIVE') throw new ScannerDeviceInactive();
+    if (device.status === 'RETIRED') throw new ScannerDeviceInactive();
     const code = newEnrollmentCode();
     const atMs = this.d.clock.now();
     await this.d.codes.put({ codeHash: enrollmentCodeHash(code), deviceId, ttlMs: ENROLLMENT_CODE_TTL_MS });
@@ -186,7 +189,7 @@ export class ScannerDevices {
   }
 
   /**
-   * 등록 코드(정규화·SHA-256)를 한 번만 꺼내 ACTIVE 기기에 jkt를 묶는다.
+   * 등록 코드(정규화·SHA-256)를 한 번만 꺼내 기기에 jkt를 묶는다. 폐기한 기기는 폐기한 뒤에 만든 코드로만 되살린다.
    * 출발지 IP 실패 한도는 코드를 꺼내기 전에 본다(막힌 IP가 코드를 소모하지 않게).
    * 실패는 IP·전체 카운터에 세고, 성공은 세지 않는다(O-T42).
    */
@@ -209,6 +212,8 @@ export class ScannerDevices {
         deviceId: taken.deviceId,
         jkt,
         atMs: this.d.clock.now(),
+        // 저장소가 만료 시각을 1초 안쪽으로 당겨 주므로 만든 시각도 그만큼 이르게 나온다. 폐기 뒤 1초 안에 만든 코드는 되살리지 못할 뿐이다
+        codeIssuedAtMs: taken.expiresAtMs - ENROLLMENT_CODE_TTL_MS,
         ...(q.credentialType ? { credentialType: q.credentialType } : {}),
         ...(q.thumbprint ? { thumbprint: q.thumbprint } : {}),
       });

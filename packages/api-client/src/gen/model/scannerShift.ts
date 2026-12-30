@@ -24,6 +24,10 @@ import type { ScannerVersionVector } from './scannerVersionVector';
 export interface ScannerShift {
   serverTime: string;
   eventId: string;
+  /** 공연 제목. 회차 정보를 읽지 못하면 없다 */
+  eventTitle?: string;
+  /** 공연 시작. 회차 정보를 읽지 못하면 없다 */
+  eventStartsAt?: string;
   reentryAllowed: boolean;
   placement: ScannerPlacement;
   packageSeq: number;

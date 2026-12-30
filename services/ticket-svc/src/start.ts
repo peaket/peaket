@@ -314,6 +314,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
           alert: (message, fields) => alert?.(message, fields),
           ...(opsAlertSink ? { opsAlert: opsAlertSink } : {}),
           maxOfflineMs: config.scannerMaxOfflineMs,
+          minAppVersion: config.scannerMinAppVersion,
           paperKeys: paperKeys.publicKeys,
           scannerPwaOrigin: config.scannerPwaOrigin,
           onScanStored: (result) => scanStored?.(result),
@@ -388,7 +389,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     service.metrics.registry.registerMetric(boothRequestMetric);
     service.metrics.registry.registerMetric(boothAuthorizeMetric);
     service.metrics.registry.registerMetric(boothRegisterMetric);
-    const { registrations, scansReceived, policyChanges, queueReports, entryCloses, coreSyncFailures, unreportedTotal, caseSendFailures, entryCloseSkipped } = entryCountersOf(service.metrics.registry);
+    const { registrations, scansReceived, policyChanges, queueReports, entryCloses, coreSyncFailures, unreportedTotal, caseSendFailures, entryCloseSkipped, unsyncedOldest, unsentCaseOldest } = entryCountersOf(service.metrics.registry);
     registrationMetric = ({ reason, result }) => {
       registrations.inc({ service: SERVICE, reason, result });
       if (result !== 'registered' && result !== 'unchanged') service!.logger.info({ kind: 'device-key.rejected', reason, result }, 'device-key.rejected');
@@ -436,6 +437,10 @@ export async function start(o: StartOptions): Promise<StartedService> {
           unreported: (count) => unreportedTotal.inc({ service: SERVICE }, count),
           caseSendFailure: (kind) => caseSendFailures.inc({ service: SERVICE, kind }),
           skipped: (reason) => entryCloseSkipped.inc({ service: SERVICE, reason }),
+          oldestPending: ({ coreSyncSeconds, caseSeconds }) => {
+            unsyncedOldest.set({ service: SERVICE }, coreSyncSeconds);
+            unsentCaseOldest.set({ service: SERVICE }, caseSeconds);
+          },
         },
       });
       const runClose = singleFlight(() =>
@@ -756,7 +761,19 @@ function entryCountersOf(registry: Registry) {
     labelNames: ['service', 'reason'],
     registers: [registry],
   });
-  return { registrations, scansReceived, policyChanges, queueReports, entryCloses, coreSyncFailures, unreportedTotal, caseSendFailures, entryCloseSkipped };
+  const unsyncedOldest = new Gauge({
+    name: 'ticket_entry_close_unsynced_oldest_seconds',
+    help: 'core-svc에 알리지 못한 마감 가운데 가장 오래된 것의 나이(초). 없으면 0(offline-gate §7.4)',
+    labelNames: ['service'],
+    registers: [registry],
+  });
+  const unsentCaseOldest = new Gauge({
+    name: 'ticket_scanner_unreported_case_oldest_seconds',
+    help: 'CS 처리함에 보내지 못한 미보고 스캐너 건 가운데 가장 오래된 것의 나이(초). 없으면 0(offline-gate §7.4)',
+    labelNames: ['service'],
+    registers: [registry],
+  });
+  return { registrations, scansReceived, policyChanges, queueReports, entryCloses, coreSyncFailures, unreportedTotal, caseSendFailures, entryCloseSkipped, unsyncedOldest, unsentCaseOldest };
 }
 
 /** 스캐너 신선도(O-T20)와 중복 입장 급증을 이어서 보는 한 바퀴 */

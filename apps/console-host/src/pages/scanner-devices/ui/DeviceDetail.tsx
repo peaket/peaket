@@ -42,10 +42,16 @@ function CredentialNote({ credentialType }: Pick<DeviceRow, 'credentialType'>) {
   );
 }
 
+function InactiveNote({ status }: Pick<DeviceRow, 'status'>) {
+  if (status === 'RETIRED') return <p className="hint">더 쓰지 않는 기기입니다. 다시 쓰려면 새 기기로 등록해 주세요.</p>;
+  return <p className="hint">이 기기의 세션이 끝났습니다. 기기를 되찾았으면 같은 기기로 다시 등록하세요. 기기에 남은 입장 기록이 이어서 올라옵니다. 찾지 못했으면 다른 스캐너를 새 기기로 등록합니다.</p>;
+}
+
 export function DeviceDetail({ device, partnerName, canAct, isPhone, desk, enrollment, onRevoke }: DeviceDetailProps) {
   const { code, qr, failure } = enrollment;
   const canSend = canAct && !desk.busy;
   const isActive = device.status === 'ACTIVE';
+  const canEnroll = canAct && device.status !== 'RETIRED';
   const issueCode = () => void enrollment.issue(device.deviceId);
   const isCodeShown = code !== null && code.deviceId === device.deviceId;
   return (
@@ -61,13 +67,13 @@ export function DeviceDetail({ device, partnerName, canAct, isPhone, desk, enrol
         <Fact name="마지막 연락">{lastSeenText(device.lastSeenAt)}</Fact>
         {device.activeSessionNickname ? <Fact name="로그인한 스태프">{device.activeSessionNickname}</Fact> : null}
       </dl>
-      {isActive ? <CredentialNote credentialType={device.credentialType} /> : <p className="hint">{device.status === 'REVOKED' ? '이 기기의 세션이 끝났습니다. 다시 쓰려면 새 기기로 등록해 주세요.' : '더 쓰지 않는 기기입니다. 다시 쓰려면 새 기기로 등록해 주세요.'}</p>}
+      {isActive ? <CredentialNote credentialType={device.credentialType} /> : <InactiveNote status={device.status} />}
       {isActive && !canAct ? <p className="hint">등록 코드 만들기와 폐기는 운영자 이상이 합니다.</p> : null}
-      {isActive && canAct && isPhone ? <BigScreenNote what="등록 코드 만들기" /> : null}
-      {isActive && canAct && !isPhone && isCodeShown ? <EnrollmentCodeCard code={code} deviceName={device.name} qr={qr} canIssue={canSend} onIssue={issueCode} notify={desk.notify} /> : null}
-      {isActive && canAct && !isPhone && !isCodeShown ? (
+      {canEnroll && isPhone ? <BigScreenNote what="등록 코드 만들기" /> : null}
+      {canEnroll && !isPhone && isCodeShown ? <EnrollmentCodeCard code={code} deviceName={device.name} qr={qr} canIssue={canSend} onIssue={issueCode} notify={desk.notify} /> : null}
+      {canEnroll && !isPhone && !isCodeShown ? (
         <button className="btn btn-secondary" type="button" onClick={issueCode} disabled={!canSend}>
-          등록 코드 만들기
+          {isActive ? '등록 코드 만들기' : '되찾은 기기 다시 등록하기'}
         </button>
       ) : null}
       {failure?.deviceId === device.deviceId ? (

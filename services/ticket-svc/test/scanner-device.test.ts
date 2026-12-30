@@ -64,6 +64,25 @@ describe('스캐너 등록 코드 [GAT-170]', () => {
   });
 });
 
+describe('O-T60 되찾은 스캐너 다시 등록(ADR-0687)', () => {
+  test('O-T60 ① 폐기한 기기에 만든 코드로 등록하면 같은 기기 ID로 되살아난다. 폐기 전에 만든 코드로는 되살아나지 않는다', async () => {
+    const w = world();
+    const beforeLoss = await w.devices.register({ name: '동문-03', promoterId: PROMOTER, enrolledBy: ADMIN });
+    w.clock.advance(1_000);
+    await w.devices.revoke({ deviceId: DEVICE, reason: '분실' });
+    await expect(w.devices.enroll({ code: beforeLoss.enrollmentCode, jkt: JKT })).rejects.toMatchObject({ reason: 'DEVICE' });
+
+    w.clock.advance(1_000);
+    const { enrollmentCode } = await w.devices.issueCode({ deviceId: DEVICE });
+    // 코드를 만들기만 해서는 폐기가 풀리지 않는다
+    expect((await w.store.findById(DEVICE))?.status).toBe('REVOKED');
+    expect(await w.devices.enroll({ code: enrollmentCode, jkt: JKT })).toEqual({ deviceId: DEVICE });
+    const recovered = await w.store.byThumbprint(JKT);
+    expect(recovered).toMatchObject({ deviceId: DEVICE, status: 'ACTIVE' });
+    expect(recovered).not.toHaveProperty('revokeReason');
+  });
+});
+
 describe('Redis 저장소 어댑터 [GAT-170]', () => {
   test('DPoP jti는 SET NX PX로 처음만 true이고, 등록 코드는 SHA-256 키와 기기 키에 같은 TTL로 둔다', async () => {
     const calls: string[][] = [];

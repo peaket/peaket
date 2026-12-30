@@ -1,6 +1,6 @@
 // 시험·로컬용 기기 배치·근무 준비 저장소. 운영은 DrizzleScannerShiftStore다.
 // 배치 변경은 MemoryScannerGateStore의 변경 기록에 같은 일련번호로 들어가 목록·변경분·버전 벡터에 보인다.
-import type { ScannerShiftStore } from '../domain/ports.js';
+import type { PlacementArea, ScannerShiftStore } from '../domain/ports.js';
 import { type ScannerPlacementMode, type ScannerPlacementRecord, ScannerPlacementConflict, ScannerPlacementInUse, type ScannerReadinessRecord } from '../domain/scanner-shift.js';
 
 export interface ShiftChangeSink {
@@ -11,6 +11,7 @@ export interface ShiftChangeSink {
 export class MemoryScannerShiftStore implements ScannerShiftStore {
   readonly placements = new Map<string, ScannerPlacementRecord>();
   readonly readiness = new Map<string, ScannerReadinessRecord>();
+  readonly #history = new Map<string, PlacementArea[]>();
 
   constructor(private readonly changes?: ShiftChangeSink) {}
 
@@ -25,6 +26,10 @@ export class MemoryScannerShiftStore implements ScannerShiftStore {
 
   async placementsOf(eventId: string): Promise<ScannerPlacementRecord[]> {
     return [...this.placements.values()].filter((p) => p.eventId === eventId).sort((a, b) => a.deviceId.localeCompare(b.deviceId));
+  }
+
+  async placementHistoryOf(eventId: string, deviceId: string): Promise<PlacementArea[]> {
+    return [...(this.#history.get(this.#key(eventId, deviceId)) ?? [])];
   }
 
   async putPlacement(i: {
@@ -53,6 +58,7 @@ export class MemoryScannerShiftStore implements ScannerShiftStore {
       version: (current?.version ?? 0) + 1,
     };
     this.placements.set(key, next);
+    this.#history.set(key, [...(this.#history.get(key) ?? []), { gateZone: i.gateZone, mode: i.mode }]);
     this.changes?.appendChange(i.eventId, 'PLACEMENT', { v: 1, deviceId: i.deviceId, gateZone: i.gateZone, mode: i.mode, version: next.version });
     return { ...next };
   }

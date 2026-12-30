@@ -140,7 +140,11 @@ export function applyChangePage(state: PackageState, page: ScannerChangesRespons
         const publicKey = stringOf(payload.publicKey);
         if (!ticketId || !keyId) break;
         const ticket = tickets.get(ticketId);
-        if (!ticket) break;
+        if (!ticket) {
+          // 목록을 받은 뒤 발권된 온라인 표다. 구역과 좌석은 전체 목록에만 있다
+          resyncRequired = true;
+          break;
+        }
         if (!publicKey || !isReadablePublicKey(publicKey)) {
           resyncRequired = true;
           break;
@@ -165,7 +169,7 @@ export function applyChangePage(state: PackageState, page: ScannerChangesRespons
         break;
       }
       case 'TICKET_ISSUED': {
-        // 매표소가 방금 판 종이 표. 온라인 판매는 하루 전에 끝나 새 표는 이 종류로만 온다(ADR-0648)
+        // 매표소가 방금 판 종이 표. 온라인 표의 발권은 TICKET_STATUS로만 온다(ADR-0648)
         const ticketId = stringOf(payload.ticketId);
         const gateZone = stringOf(payload.gateZone);
         const seatLabel = stringOf(payload.seatLabel);
@@ -184,7 +188,11 @@ export function applyChangePage(state: PackageState, page: ScannerChangesRespons
         const version = numberish(payload.version);
         if (!ticketId || !status || version === undefined) break;
         const ticket = tickets.get(ticketId);
-        if (!ticket || version <= ticket.statusVersion) break;
+        if (!ticket) {
+          resyncRequired = true;
+          break;
+        }
+        if (version <= ticket.statusVersion) break;
         tickets = new Map(tickets);
         tickets.set(ticketId, { ...ticket, status, statusVersion: version });
         break;

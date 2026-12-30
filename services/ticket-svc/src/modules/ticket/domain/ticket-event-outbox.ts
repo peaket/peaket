@@ -1,5 +1,7 @@
 // 발권·무효(F-04-23, ADR-0670)와 GAT-180 입장 스캔·입장 기록 마감의 trade.tickets Outbox 값(offline-gate §7.1·§7.3, docs/api/avro/peaket/trade/TicketEvent.avsc).
-// 같은 사건을 다시 만들면 같은 eventKey를 쓴다(ADR-0052·ADR-0357 결정 6): ISSUED·VOIDED는 표 ID, ENTRY_SCANNED는 스캔 ID, ENTRY_CLOSED는 회차 ID가 업무 키다.
+// 이상 표시(SCAN_FLAGGED·SCAN_FLAG_RESOLVED)와 양도 회수(TICKET_RECLAIMED)도 여기서 만든다(ADR-0689).
+// 같은 사건을 다시 만들면 같은 eventKey를 쓴다(ADR-0052·ADR-0357 결정 6): ISSUED·REFUNDED·VOIDED는 표 ID, ENTRY_SCANNED는 스캔 ID, ENTRY_CLOSED는 회차 ID,
+// SCAN_FLAGGED는 표시 ID, SCAN_FLAG_RESOLVED는 표시 ID와 결과, TICKET_RECLAIMED는 승인 ID가 업무 키다.
 // ENTRY_CLOSED는 회차 사건이라 티켓 칸이 없으므로 계약의 필수 문자열 칸을 빈 값으로 둔다(분석은 회차·시각만 쓴다).
 import { createHash } from 'node:crypto';
 import { TRANSFER_EVENT_TOPIC, type TransferEventCodec, type TransferOutboxMessage } from './transfer-events.js';
@@ -43,10 +45,17 @@ export interface EntryClosedRecord {
   readonly closedAtMs: number;
 }
 
+/** 한 표에 생긴 일. 이상 표시와 양도 회수가 쓴다 */
+export interface TicketIncidentRecord extends TicketLifecycleRecord {
+  readonly occurredAtMs: number;
+}
+
+export type TicketEventType = TicketLifecycleType | 'ENTRY_SCANNED' | 'ENTRY_CLOSED' | 'SCAN_FLAGGED' | 'SCAN_FLAG_RESOLVED' | 'TICKET_RECLAIMED';
+
 const jsonCodec: TransferEventCodec = { encode: (message) => new TextEncoder().encode(JSON.stringify(message)) };
 
 /** '<레코드>:<사건 종류>:<업무 키>'의 SHA-256 앞 16바이트를 UUID 버전 8·변형 RFC 9562로 맞춘다 */
-export function ticketEventKeyOf(type: TicketLifecycleType | 'ENTRY_SCANNED' | 'ENTRY_CLOSED', identity: string): string {
+export function ticketEventKeyOf(type: TicketEventType, identity: string): string {
   const h = createHash('sha256').update(`TicketEvent:${type}:${identity}`, 'utf8').digest();
   h[6] = (h[6]! & 0x0f) | 0x80;
   h[8] = (h[8]! & 0x3f) | 0x80;
@@ -112,6 +121,39 @@ export class TicketEventOutbox {
       scannedAt: null,
       occurredAt: e.closedAtMs,
       eventKey: ticketEventKeyOf('ENTRY_CLOSED', e.eventId),
+    });
+  }
+
+  /** 이상 표시 하나. gateZone은 현장 목록을 나누는 그 표의 게이트 구역이다(offline-gate §7.2) */
+  scanFlagged(t: TicketIncidentRecord, flag: { readonly flagId: string; readonly gateZone: string }): readonly TransferOutboxMessage[] {
+    return this.#incident('SCAN_FLAGGED', flag.flagId, t, flag.gateZone);
+  }
+
+  /** 현장이나 사후 검토가 이상 표시를 처리했다 */
+  scanFlagResolved(t: TicketIncidentRecord, flag: { readonly flagId: string; readonly status: string }): readonly TransferOutboxMessage[] {
+    return this.#incident('SCAN_FLAG_RESOLVED', `${flag.flagId}:${flag.status}`, t);
+  }
+
+  /** 운영자가 양도한 표를 결제자에게 돌려놓았다. accountId는 돌려주기(TICKET_RETURNED)처럼 돌아간 뒤의 보유자다 */
+  ticketReclaimed(t: TicketIncidentRecord, approvalId: string): readonly TransferOutboxMessage[] {
+    return this.#incident('TICKET_RECLAIMED', approvalId, t);
+  }
+
+  #incident(type: TicketEventType, identity: string, t: TicketIncidentRecord, gateZone: string | null = null): readonly TransferOutboxMessage[] {
+    return this.#messages({
+      ticketId: t.ticketId,
+      eventId: t.eventId,
+      orderId: t.orderId,
+      accountId: t.accountId ?? '',
+      type,
+      scanId: null,
+      scanResult: null,
+      reason: null,
+      gateZone,
+      direction: null,
+      scannedAt: null,
+      occurredAt: t.occurredAtMs,
+      eventKey: ticketEventKeyOf(type, identity),
     });
   }
 

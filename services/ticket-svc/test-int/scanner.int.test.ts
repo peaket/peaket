@@ -130,9 +130,10 @@ beforeAll(async () => {
   await database.pool.query(identityMigration);
   redis = await createHotRedis({ url: valkey.url, deadlineMs: REDIS_GENERAL_DEADLINE_MS });
   store = new DrizzleScannerDeviceStore(database);
-  codes = new RedisEnrollmentCodeStore(redis);
   replay = new RedisDpopReplayStore(redis);
   clock = fakeClock({ now: NOW });
+  // 코드의 만든 시각과 폐기 시각을 견주므로 같은 시계를 쓴다(운영도 그렇다)
+  codes = new RedisEnrollmentCodeStore(redis, clock);
   devices = new ScannerDevices({ store, codes, clock });
   checkSession = new CheckScannerSession(new DrizzleStaffAssignmentStore(database, clock), clock);
   const sessions: ScannerSessionCheck = { check: (q) => checkSession.run(q) };
@@ -203,6 +204,13 @@ describe('스캐너 기기 원장 PostgreSQL·Valkey [GAT-170]', () => {
     expect(await store.byThumbprint(key.jkt)).toMatchObject({ status: 'REVOKED' });
     expect(await store.revoke({ deviceId: a.deviceId, reason: '다시', atMs: NOW + 2 })).toBeUndefined();
     expect(await store.bindCredential({ deviceId: a.deviceId, jkt: key.jkt, atMs: NOW + 3 })).toBeUndefined();
+
+    // O-T60 ② 폐기 전에 만든 코드로는 되살리지 않고, 폐기한 뒤에 만든 코드로만 같은 기기가 ACTIVE가 된다(ADR-0687)
+    expect(await store.bindCredential({ deviceId: a.deviceId, jkt: key.jkt, atMs: NOW + 3, codeIssuedAtMs: NOW + 1 })).toBeUndefined();
+    const recovered = await store.bindCredential({ deviceId: a.deviceId, jkt: key.jkt, atMs: NOW + 3, codeIssuedAtMs: NOW + 2 });
+    expect(recovered).toMatchObject({ deviceId: a.deviceId, status: 'ACTIVE' });
+    expect(recovered).not.toHaveProperty('revokedAtMs');
+    expect(recovered).not.toHaveProperty('revokeReason');
   });
 
   test('등록 코드는 SHA-256 키에만 기기 ID를 두고 GETDEL로 한 번만 꺼내며 TTL이 10분이다', async () => {
@@ -219,8 +227,8 @@ describe('스캐너 기기 원장 PostgreSQL·Valkey [GAT-170]', () => {
     // take는 기기 ID와 처음 만료 시각(남은 수명으로 만든 값)을 준다(O-T42 ⑤, 계획 F-05-5 §5)
     const took = await codes.take(hash);
     expect(took?.deviceId).toBe(r.device.deviceId);
-    expect(took!.expiresAtMs - Date.now()).toBeGreaterThan(0);
-    expect(took!.expiresAtMs - Date.now()).toBeLessThanOrEqual(ttl);
+    expect(took!.expiresAtMs - clock.now()).toBeGreaterThan(0);
+    expect(took!.expiresAtMs - clock.now()).toBeLessThanOrEqual(ttl);
     expect(await codes.take(hash)).toBeUndefined();
     expect(await pttl(key)).toBe(-2);
   });

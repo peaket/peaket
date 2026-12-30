@@ -51,7 +51,7 @@ export function overrideStoreContract(name: string, world: () => OverrideStoreWo
       world().store.acceptScans({
         eventId,
         deviceId: world().deviceId,
-        placement: { gateZone: '동문', mode: o.mode ?? 'IN' },
+        placements: [{ gateZone: '동문', mode: o.mode ?? 'IN' }],
         reentryAllowed: o.reentryAllowed ?? false,
         sessions: { [sessionId]: { accountId, validFromMs: CONTRACT_NOW - 60 * MIN, validUntilMs: CONTRACT_NOW + 60 * MIN } },
         scans,

@@ -11,6 +11,7 @@ import { test } from 'node:test';
 type Tab = 'devices' | 'flags' | 'booth' | 'mine';
 interface GateStatusView {
   devices: { deviceId: string; name: string; placement?: { gateZone: string; mode: 'IN' | 'OUT' }; ready: boolean; packageSeq?: number; lastSyncAt?: string; pendingUploads: number; staffLoggedIn?: boolean }[];
+  ticketsByZone?: Record<string, number>;
   entriesByZone: Record<string, number>;
   rejectsByReason: Record<string, number>;
   openFlags: number;
@@ -39,9 +40,11 @@ interface OverridePassView {
 }
 interface ManageSnapshot {
   tabs: Tab[];
-  state: 'ready' | 'forbidden' | 'no-placement' | 'offline' | 'error';
+  state: 'ready' | 'forbidden' | 'offline' | 'error';
+  isUnplaced: boolean;
+  zones: string[];
   devices: { deviceId: string; name: string; placement: string; ready: boolean; lastSyncAt?: string; pendingUploads: number; self?: boolean }[];
-  flags: { flagId: string; seatLabel: string; kindLabel: string; awarenessLabel: string; statusLabel: string; resolved: boolean }[];
+  flags: { flagId: string; seatLabel: string; kindLabel: string; awarenessLabel?: string; statusLabel: string; resolved: boolean }[];
   overrides: { scanId: string; at: string; seatLabel: string; reason: string; reviewLabel: string }[];
   error?: string;
 }
@@ -181,18 +184,16 @@ test('SCR-052 403(일반 스태프가 책임자 경로를 부른 경우)은 forb
   assert.equal(calls.flags.length, 0);
 });
 
-test('SCR-052 배치가 없으면(409 no-placement) 화면 상태만 바꾸고 다시 부르지 않는다', async () => {
-  const { api, calls } = fakeApi({
-    async devices() {
-      calls.devices.push(EVENT);
-      throw scannerError(409, 'no-placement');
-    },
-  });
-  const c = controller('gate_lead', api);
-  const snap = await c.load();
-  assert.equal(snap.state, 'no-placement');
-  await c.load();
-  assert.equal(calls.devices.length, 1);
+test('O-T58 ⑥ 배치가 없는 책임자 기기는 기기 목록과 고를 구역을 받고, 구역마다 나눠 주는 이상 표시·내 예외 통과는 부르지 않는다', async () => {
+  const unplaced = status({ devices: [{ deviceId: 'dev-2', name: '서문-01', placement: { gateZone: '서문', mode: 'IN' }, ready: true, pendingUploads: 0 }, { deviceId: DEVICE, name: '책임자-01', ready: false, pendingUploads: 0 }], ticketsByZone: { 서문: 3, 동문: 5 } });
+  const { api, calls } = fakeApi({ devices: async () => unplaced });
+  const snap = await controller('gate_lead', api).load();
+  assert.equal(snap.state, 'ready');
+  assert.equal(snap.isUnplaced, true);
+  assert.deepEqual(snap.zones, ['동문', '서문']);
+  assert.deepEqual(snap.devices.map((d) => [d.name, d.placement]), [['서문-01', '서문 · 입장'], ['책임자-01', '배치 없음']]);
+  assert.equal(calls.flags.length + calls.overrides.length, 0);
+  assert.equal((await controller('gate_lead', fakeApi().api).load()).isUnplaced, false);
 });
 
 test('SCR-052 오프라인이면 API를 부르지 않고 offline 상태다', async () => {
@@ -229,15 +230,15 @@ test('SCR-052 이상 표시 처리는 실제 resolveFlag를 부르고 note를 �
   assert.deepEqual(calls.resolve, [{ flagId: 'f-1', status: 'OK', note: '좌석 확인' }]);
 });
 
-test('SCR-052 flagsViewOf는 GateFlag의 좌석·종류·인지·처리 상태를 화면 글자로 옮긴다', () => {
+test('SCR-052 flagsViewOf는 GateFlag의 좌석·종류·처리 결과를 버튼과 같은 말로 옮기고, 인지는 중복 입장에만 적는다', () => {
   const rows = model().flagsViewOf([
     flag({ flagId: 'f-1', kind: 'DUPLICATE', awareness: 'CONCURRENT', status: 'OPEN' }),
     flag({ flagId: 'f-2', kind: 'NO_EXIT', awareness: 'KNOWN', status: 'OK', seatLabel: 'S구역 1열 1번' }),
     flag({ flagId: 'f-3', kind: 'AFTER_CLOSE', awareness: 'KNOWN', status: 'SUSPECT' }),
   ]);
   assert.deepEqual(rows[0], { flagId: 'f-1', seatLabel: 'R구역 12열 7번', kindLabel: '중복 입장(동시)', awarenessLabel: '몰랐음', statusLabel: '처리 전', resolved: false });
-  assert.deepEqual(rows[1], { flagId: 'f-2', seatLabel: 'S구역 1열 1번', kindLabel: '퇴장 기록 없음', awarenessLabel: '알고도 통과', statusLabel: '정상', resolved: true });
-  assert.equal(rows[2]!.statusLabel, '부적정');
+  assert.deepEqual(rows[1], { flagId: 'f-2', seatLabel: 'S구역 1열 1번', kindLabel: '퇴장 기록 없음', statusLabel: '정상 확인', resolved: true });
+  assert.equal(rows[2]!.statusLabel, '부정 의심');
 });
 
 // ---- 화면이 목업이 아니라 실제 API 조립을 쓰는지(소스 경계). .tsx는 node --test가 그리지 못한다 ----

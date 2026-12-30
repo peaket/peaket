@@ -3,7 +3,7 @@
 import type { GateFlagView, GateStatusView, OverridePassView } from '../../../shared/api/client.ts';
 
 export type ManageTab = 'devices' | 'flags' | 'booth' | 'mine';
-export type ManageState = 'ready' | 'forbidden' | 'no-placement' | 'offline' | 'error';
+export type ManageState = 'ready' | 'forbidden' | 'offline' | 'error';
 
 export interface DeviceRow {
   deviceId: string;
@@ -18,7 +18,8 @@ export interface FlagRow {
   flagId: string;
   seatLabel: string;
   kindLabel: string;
-  awarenessLabel: string;
+  /** 스캐너가 알고도 통과시켰는가. 중복 입장에만 뜻이 있다 */
+  awarenessLabel?: string;
   statusLabel: string;
   resolved: boolean;
 }
@@ -40,6 +41,10 @@ export interface ManageSnapshot {
   devices: DeviceRow[];
   flags: FlagRow[];
   overrides: OverrideRow[];
+  /** 이 기기에 배치가 없다. 구역마다 나눠 주는 이상 표시와 내 예외 통과를 받지 못한다 */
+  isUnplaced: boolean;
+  /** 배치할 때 고를 구역 */
+  zones: string[];
   /** SCR-052 상단 요약(서버 GateStatus의 집계). 시험은 이 칸을 보지 않는다 */
   summary?: {
     entriesByZone: Record<string, number>;
@@ -97,14 +102,15 @@ const KIND: Record<string, string> = {
   STALE_VERSION: '낡은 판',
   OVERRIDE_REVIEW: '예외 통과 사후 검토',
 };
-export const FLAG_STATUS_LABEL: Record<string, string> = { OPEN: '처리 전', OK: '정상', SUSPECT: '부적정', UNDETERMINED: '판단 불가' };
+/** 현장 확인의 결과. 누르는 버튼과 같은 말을 쓴다('정상·부적정'은 CS 사후 검토의 말이다) */
+export const FLAG_STATUS_LABEL: Record<string, string> = { OPEN: '처리 전', OK: '정상 확인', SUSPECT: '부정 의심', UNDETERMINED: '판단 불가' };
 
 export function flagsViewOf(items: GateFlagView[]): FlagRow[] {
   return items.map((f) => ({
     flagId: f.flagId,
     seatLabel: f.seatLabel,
     kindLabel: f.kind === 'DUPLICATE' && f.awareness === 'CONCURRENT' ? '중복 입장(동시)' : (KIND[f.kind] ?? f.kind),
-    awarenessLabel: f.awareness === 'CONCURRENT' ? '몰랐음' : f.awareness === 'KNOWN' ? '알고도 통과' : f.awareness,
+    ...(f.kind === 'DUPLICATE' ? { awarenessLabel: f.awareness === 'KNOWN' ? '알고도 통과' : '몰랐음' } : {}),
     statusLabel: FLAG_STATUS_LABEL[f.status] ?? f.status,
     resolved: f.status !== 'OPEN',
   }));
@@ -154,14 +160,15 @@ export class ManageController {
     try {
       status = await this.#d.api.devices(this.#d.eventId);
     } catch (e) {
-      this.#state = statusOf(e) === 403 ? 'forbidden' : statusOf(e) === 409 && typeOf(e) === 'no-placement' ? 'no-placement' : 'error';
+      this.#state = statusOf(e) === 403 ? 'forbidden' : 'error';
       this.#terminal = true;
       return this.#snapshot(tabs, this.#state, typeOf(e) ?? '스캐너 API에 닿지 못했습니다');
     }
     this.#placementVersions = new Map(status.devices.map((d) => [d.deviceId, d.placement?.version]));
     let flags: GateFlagView[] = [];
     let overrides: OverridePassView[] = [];
-    if (this.#d.role === 'gate_lead') {
+    const isUnplaced = !status.devices.some((d) => d.deviceId === this.#d.deviceId && d.placement);
+    if (this.#d.role === 'gate_lead' && !isUnplaced) {
       try {
         [flags, { items: overrides }] = await Promise.all([this.#d.api.flags(this.#d.eventId), this.#d.api.overridePasses(this.#d.eventId)]);
       } catch (e) {
@@ -177,6 +184,8 @@ export class ManageController {
       devices: devicesViewOf({ devices: status.devices, selfDeviceId: this.#d.deviceId }),
       flags: flagsViewOf(flags),
       overrides: overridesViewOf(overrides),
+      isUnplaced,
+      zones: Object.keys(status.ticketsByZone ?? {}).sort(),
       summary: {
         entriesByZone: status.entriesByZone,
         rejectsByReason: status.rejectsByReason,
@@ -214,6 +223,6 @@ export class ManageController {
   }
 
   #snapshot(tabs: ManageTab[], state: ManageState, error?: string): ManageSnapshot {
-    return { tabs, state, devices: [], flags: [], overrides: [], ...(error !== undefined ? { error } : {}) };
+    return { tabs, state, devices: [], flags: [], overrides: [], isUnplaced: false, zones: [], ...(error !== undefined ? { error } : {}) };
   }
 }

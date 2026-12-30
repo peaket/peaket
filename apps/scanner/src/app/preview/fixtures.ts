@@ -31,7 +31,7 @@ export const prep = {
   progress: 82,
   retryAfterSec: 40,
   appVersion: "1.3.2",
-  minAppVersion: "1.4.0",
+  minAppVersion: "1.5.0",
 };
 
 export const sync = {

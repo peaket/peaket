@@ -686,15 +686,10 @@ export type getScannerEventDevicesResponse403 = {
   status: 403
 }
 
-export type getScannerEventDevicesResponse409 = {
-  data: ProblemResponse
-  status: 409
-}
-
 export type getScannerEventDevicesResponseSuccess = (getScannerEventDevicesResponse200) & {
   headers: Headers;
 };
-export type getScannerEventDevicesResponseError = (getScannerEventDevicesResponse403 | getScannerEventDevicesResponse409) & {
+export type getScannerEventDevicesResponseError = (getScannerEventDevicesResponse403) & {
   headers: Headers;
 };
 
@@ -707,7 +702,7 @@ export const getGetScannerEventDevicesUrl = (eventId: string,) => {
 }
 
 /**
- * FR-066, SCR-052
+ * FR-066, SCR-052. 묻는 기기에 배치가 없어도 답한다: 책임자가 이 목록에서 자기 기기부터 배치한다
  * @summary 이 회차 같은 파트너 기기 목록과 준비 상태(현장 책임자)
  */
 export const getScannerEventDevices = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getScannerEventDevicesResponseSuccess> => {

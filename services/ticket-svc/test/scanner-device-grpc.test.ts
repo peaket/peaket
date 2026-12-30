@@ -88,7 +88,9 @@ describe('ScannerDeviceService gRPC [BAT-450]', () => {
     expect(revoked.device.status).toBe('SCANNER_DEVICE_STATUS_REVOKED');
 
     await expect(w.call('RevokeScannerDevice', { request_id: '0190f3a1-7c2e-7a00-8000-000000000008', device_id: '0190f3a1-7c2e-7a00-8000-000000000099', reason: 'x', acted_by: ADMIN })).rejects.toMatchObject({ code: grpc.status.NOT_FOUND });
-    await expect(w.call('ReissueEnrollmentCode', { request_id: '0190f3a1-7c2e-7a00-8000-000000000009', device_id: DEVICE, acted_by: ADMIN })).rejects.toMatchObject({ code: grpc.status.FAILED_PRECONDITION });
+    await expect(w.call('ReissueEnrollmentCode', { request_id: '0190f3a1-7c2e-7a00-8000-000000000009', device_id: DEVICE, acted_by: ADMIN })).resolves.toMatchObject({ already_done: false });
+    w.store.devices.set(DEVICE, { ...w.store.devices.get(DEVICE)!, status: 'RETIRED' });
+    await expect(w.call('ReissueEnrollmentCode', { request_id: '0190f3a1-7c2e-7a00-8000-000000000010', device_id: DEVICE, acted_by: ADMIN })).rejects.toMatchObject({ code: grpc.status.FAILED_PRECONDITION });
   });
 
   test('SCR-053 목록은 등록 시각과, 스캐너가 기기 키를 등록했는지를 함께 준다', async () => {

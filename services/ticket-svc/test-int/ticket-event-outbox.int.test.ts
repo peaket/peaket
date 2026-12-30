@@ -153,7 +153,7 @@ describe('GAT-180 trade.tickets Outbox(PostgreSQL)', () => {
     const result = await gate.acceptScans({ eventId, deviceId: randomUUID(), sessionId: SESSION, scans: [later, earlier], nowMs: NOW });
     expect(result.acceptedIds).toEqual([later.id, earlier.id]);
 
-    const rows = await outboxOf(eventId);
+    const rows = (await outboxOf(eventId)).filter((r) => r.body.type === 'ENTRY_SCANNED');
     expect(rows.map((r) => r.body)).toEqual([
       expect.objectContaining({ scanId: later.id, scanResult: 'REJECT', reason: 'ALREADY_IN' }),
       expect.objectContaining({ scanId: earlier.id, scanResult: 'PASS', reason: null }),
@@ -184,6 +184,43 @@ describe('GAT-180 trade.tickets Outbox(PostgreSQL)', () => {
 
     const rows = await outboxOf(eventId);
     expect(rows.map((r) => [r.topic, r.body.type, r.body.ticketId, r.body.eventKey])).toEqual([byFan, byOperator, byEvent].map((id) => ['trade.tickets', 'REFUNDED', id, ticketEventKeyOf('REFUNDED', id)]));
+  });
+
+  test('GAT-180 ⑨ 이상 표시가 서면 SCAN_FLAGGED를, 처리하면 결과마다 SCAN_FLAG_RESOLVED를 한 행씩 쓴다(ADR-0689)', async () => {
+    const [eventId, ticketId, lead] = [randomUUID(), randomUUID(), randomUUID()];
+    await seedTicket(eventId, ticketId);
+    const gate = new DrizzleScannerGateStore(database, { outboxCodec: jsonCodec, clock });
+    const first = scanOf(eventId, ticketId);
+    // 기기가 통과로 판정해 올린 두 번째 입장은 중복 입장 표시가 선다
+    const second = { ...scanOf(eventId, ticketId), scannedAtDevice: new Date(NOW).toISOString(), deviceSeq: 2, gateZone: '서문' };
+    const { flags } = await gate.acceptScans({ eventId, deviceId: randomUUID(), sessionId: SESSION, scans: [first, second], nowMs: NOW });
+    expect(flags.map((f) => f.kind)).toEqual(['DUPLICATE']);
+    const flagId = flags[0]!.flagId;
+    await gate.resolveFlag({ eventId, flagId, status: 'SUSPECT', resolvedBy: lead, nowMs: NOW + 60_000 });
+
+    const noScan = { scanId: null, scanResult: null, reason: null, direction: null, scannedAt: null };
+    const rows = (await outboxOf(eventId)).filter((r) => r.body.type !== 'ENTRY_SCANNED');
+    expect(rows.map((r) => r.body)).toEqual([
+      // 게이트 구역은 찍은 문(서문)이 아니라 그 표의 구역이다. 현장 목록과 같은 자리에 센다
+      { ticketId, eventId, orderId: ORDER, accountId: ACCOUNT, type: 'SCAN_FLAGGED', ...noScan, gateZone: '동문', occurredAt: NOW, eventKey: ticketEventKeyOf('SCAN_FLAGGED', flagId) },
+      { ticketId, eventId, orderId: ORDER, accountId: ACCOUNT, type: 'SCAN_FLAG_RESOLVED', ...noScan, gateZone: null, occurredAt: NOW + 60_000, eventKey: ticketEventKeyOf('SCAN_FLAG_RESOLVED', `${flagId}:SUSPECT`) },
+    ]);
+  });
+
+  test('GAT-180 ⑩ 양도 회수는 같은 트랜잭션에 TICKET_RECLAIMED 한 행을 쓰고, 다시 보내거나 건너뛴 회수는 쓰지 않는다(ADR-0689)', async () => {
+    const [eventId, ticketId, payer, approvalId] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    await seedTicket(eventId, ticketId);
+    // 입장 시작 전이어야 회수한다
+    await database.pool.query('update ticket set payer_account_id = $2, event_starts_at = $3 where id = $1', [ticketId, payer, new Date(NOW + 7 * 86_400_000)]);
+    const store = new DrizzleTicketStore({ database, clock, outboxCodec: jsonCodec });
+    const input = { approvalId, ticketId, expectedPayerAccountId: payer, expectedHolderAccountId: ACCOUNT, nowMs: NOW };
+    expect((await store.reclaimTransfer(input)).result).toBe('RECLAIMED');
+    await store.reclaimTransfer(input);
+    expect((await store.reclaimTransfer({ ...input, approvalId: randomUUID() })).result).toBe('SKIPPED_NOT_TRANSFERRED');
+    const rows = await outboxOf(eventId);
+    expect(rows.map((r) => r.body)).toEqual([
+      expect.objectContaining({ type: 'TICKET_RECLAIMED', ticketId, orderId: ORDER, accountId: payer, gateZone: null, occurredAt: NOW, eventKey: ticketEventKeyOf('TICKET_RECLAIMED', approvalId) }),
+    ]);
   });
 
   test('GAT-180 ⑧ Outbox 쓰기가 실패하면 스캔 저장도 같은 트랜잭션에서 되돌아간다', async () => {

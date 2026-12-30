@@ -146,6 +146,16 @@ test('GAT-140 변경분 반영: TICKET_STATUS는 판이 저장값보다 클 때�
   assert.deepEqual(revoked.tickets.get(T)!.keys, []);
 });
 
+test('O-T58 ⑧ 목록에 없는 온라인 표의 상태·키 변경을 받으면 전체 목록을 다시 받게 표시한다. 아는 표의 변경과 종이 표의 발권은 표시하지 않는다', () => {
+  const s = m().packageStateOf(pkg(), IN_PLACEMENT);
+  const late = '0190f3a1-7c2e-7a00-8000-0000000000ff';
+  const resyncAfter = (kind: string, payload: Record<string, unknown>) => m().applyChangePage(s, pageOf([{ seq: 41, kind, payload: { v: 1, ...payload } }]), DEVICE).resyncRequired;
+  assert.equal(resyncAfter('TICKET_STATUS', { ticketId: late, status: 'ISSUED', version: 0 }), true);
+  assert.equal(resyncAfter('KEY_REGISTERED', { ticketId: late, keyId: lateKey.keyId, publicKey: lateKey.publicKey }), true);
+  assert.equal(resyncAfter('TICKET_STATUS', { ticketId: T, status: 'FLAGGED', version: 3 }), false);
+  assert.equal(resyncAfter('TICKET_ISSUED', { ticketId: late, status: 'ISSUED', version: 0, gateZone: '동문', seatLabel: 'A구역 1열 1번', paper: true }), false);
+});
+
 test('O-T25 KEY_REGISTERED(publicKey 있음) 반영 뒤 같은 QR이 통과하고, publicKey가 없으면 여전히 KEY_UNKNOWN이며 다시 받기 표시가 선다', async () => {
   const raw = await qrText(lateKey, { ticketId: T3, timestampSec: QR_SEC });
   const s = m().packageStateOf(pkg(), { gateZone: '서문', mode: 'IN', version: 5 });

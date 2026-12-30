@@ -15,7 +15,7 @@ export interface SyncFlagRow {
   seat: string;
   kind: string;
   at: string;
-  /** 처리한 결과(정상·부적정·판단 불가). 처리 전이면 없다 */
+  /** 처리한 결과(정상 확인·부정 의심·판단 불가). 처리 전이면 없다 */
   done?: string;
 }
 
@@ -188,13 +188,13 @@ export function SyncBody({ model, layout }: { model: SyncModel; layout: ScannerL
     <section className="col" style={{ gap: t ? 10 : 8 }} aria-labelledby="h-fl">
       <div className="row between">
         <h2 className="t-lg" id="h-fl">
-          이 기기 관련 이상 표시
+          이 구역의 이상 표시
         </h2>
         <span className={t ? "badge badge-lg badge-warning" : "badge badge-warning"}>{flagRows.filter((f) => !f.done).length}건</span>
       </div>
       <div className="table-wrap table-scroll">
         <table className={t ? "table" : "table dense"}>
-          <caption className="sr-only">이 기기 관련 이상 표시 {flagRows.length}건: 좌석, 종류, 시각</caption>
+          <caption className="sr-only">이 구역의 이상 표시 {flagRows.length}건: 좌석, 종류, 시각</caption>
           <thead>
             <tr>
               <th scope="col">좌석</th>

@@ -7623,7 +7623,7 @@ export const CreateOpsScannerDeviceRevocationResponse = zod.object({
 })
 
 /**
- * FR-065, ADR-0051, 추천 적용 2026-10-14, ADR-0062. operator 이상. 코드는 RFC 8628 §6.1 문자 집합(BCDFGHJKLMNPQRSTVWXZ) 12자를 4자씩 하이픈으로 나눈 XXXX-XXXX-XXXX, 만든 뒤 10분 [가정] 한 번만 쓴다. 서버는 코드의 SHA-256만 Redis에 10분 TTL로 두고 등록되면 바로 지운다. 폐기·퇴역 기기는 409다. SCR-053은 코드와 QR(https://<스캐너 주소>/enroll#code=…, 코드는 URL 조각에만)을 보인다
+ * FR-065, ADR-0051, 추천 적용 2026-10-14, ADR-0062. operator 이상. 코드는 RFC 8628 §6.1 문자 집합(BCDFGHJKLMNPQRSTVWXZ) 12자를 4자씩 하이픈으로 나눈 XXXX-XXXX-XXXX, 만든 뒤 10분 [가정] 한 번만 쓴다. 서버는 코드의 SHA-256만 Redis에 10분 TTL로 두고 등록되면 바로 지운다. 폐기한 기기에도 만든다: 되찾은 기기가 이 코드로 등록하면 같은 기기로 되살아나 남은 입장 기록을 올린다(ADR-0687). 퇴역 기기는 409다. SCR-053은 코드와 QR(https://<스캐너 주소>/enroll#code=…, 코드는 URL 조각에만)을 보인다
  * @summary 스캐너 기기 등록 코드 새로 만들기. 이전 코드는 무효
  */
 export const CreateOpsScannerDeviceEnrollmentCodeParams = zod.object({
@@ -8066,7 +8066,7 @@ export const getOpsEventGateStatusResponseDevicesItemPlacementVersionMin = 0;
 
 
 export const GetOpsEventGateStatusResponse = zod.object({
-  "ticketsByZone": zod.record(zod.string(), zod.int()).optional().describe('게이트 구역별 입장할 수 있는 티켓 수(취소 접수·환불·무효 제외). 구역이 비어 있는 티켓은 빼고, 기기 배치가 고를 구역 목록으로도 쓴다. 파트너·관제 현황만 싣는다(ADR-0536)'),
+  "ticketsByZone": zod.record(zod.string(), zod.int()).optional().describe('게이트 구역별 입장할 수 있는 티켓 수(취소 접수·환불·무효 제외). 구역이 비어 있는 티켓은 빼고, 기기 배치가 고를 구역 목록으로도 쓴다. 파트너·관제·현장 책임자 현황이 모두 싣는다(ADR-0536)'),
   "devices": zod.array(zod.object({
   "deviceId": zod.string().optional(),
   "name": zod.string().optional(),

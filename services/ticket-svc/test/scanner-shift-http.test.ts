@@ -264,7 +264,7 @@ describe('기기 배치 HTTP [GAT-170]', () => {
 });
 
 describe('등록 코드 재발급과 IP 실패 제한 [GAT-170]', () => {
-  test('새 코드를 만들면 옛 코드는 무효이고, 폐기 기기에는 코드를 만들지 않는다(ScannerDeviceInactive)', async () => {
+  test('새 코드를 만들면 옛 코드는 무효이고, 퇴역 기기에는 코드를 만들지 않는다(ScannerDeviceInactive)', async () => {
     // 관제 HTTP 경로는 ops-svc만 받는다(W7-WIR-02). ops-svc가 gRPC로 부르는 응용 층을 직접 부른다
     const devices = svc.app.get(ScannerDevices);
     const created = await devices.register({ name: '동문-09', promoterId: PROMOTER, enrolledBy: ADMIN });
@@ -274,7 +274,7 @@ describe('등록 코드 재발급과 IP 실패 제한 [GAT-170]', () => {
     expect(r.enrollmentCode).not.toBe(created.enrollmentCode);
     // 옛 코드는 무효(410 USED)이고 새 코드는 쓸 수 있다(시험 리뷰 1 TR-10)
     await expect(devices.enroll({ code: created.enrollmentCode, jkt: 'E'.repeat(43) })).rejects.toMatchObject({ reason: 'USED' });
-    await devices.revoke({ deviceId, reason: '분실' });
+    store.devices.set(deviceId, { ...store.devices.get(deviceId)!, status: 'RETIRED' });
     await expect(devices.issueCode({ deviceId })).rejects.toBeInstanceOf(ScannerDeviceInactive);
   });
 

@@ -16,6 +16,7 @@ import { migrateTicket } from '../scripts/migrate.mjs';
 import { DrizzleScannerDeviceStore } from '../src/modules/scanner/adapters/db/drizzle-scanner-device-store.js';
 import { DrizzleScannerGateStore } from '../src/modules/scanner/adapters/db/drizzle-scanner-gate-store.js';
 import { DrizzleScannerShiftStore } from '../src/modules/scanner/adapters/db/drizzle-scanner-shift-store.js';
+import { DrizzleEntryCloseStore } from '../src/modules/scanner/adapters/db/drizzle-entry-close-store.js';
 import { DrizzleBoothStore } from '../src/modules/ticket/adapters/db/drizzle-booth-store.js';
 import { start, type StartedService } from '../src/start.js';
 import { packageRateLimiterContract, scannerExport, type PackageRateLimiterShape } from '../test/package-rate-limiter-contract.js';
@@ -176,7 +177,7 @@ const postgresWorld = (): OverrideStoreWorld => ({ store: new DrizzleScannerGate
 overrideStoreContract('PostgreSQL', postgresWorld);
 offlinePolicyContract('PostgreSQL', postgresWorld);
 
-gateDevicesContract('PostgreSQL', () => ({ devices: new DrizzleScannerDeviceStore(database), shifts: new DrizzleScannerShiftStore(database), booth: new DrizzleBoothStore({ database }) }));
+gateDevicesContract('PostgreSQL', () => ({ devices: new DrizzleScannerDeviceStore(database), shifts: new DrizzleScannerShiftStore(database), booth: new DrizzleBoothStore({ database }), queueReports: new DrizzleEntryCloseStore(database) }));
 
 type RedisLimiter = new (r: HotRedis) => PackageRateLimiterShape;
 packageRateLimiterContract('Valkey', async () => ({ limiter: new (await scannerExport<RedisLimiter>('RedisPackageRateLimiter'))(redis), nowMs: () => Date.now() }));

@@ -17,6 +17,8 @@ export const scannerShiftPlacementVersionMin = 0;
 export const ScannerShift = zod.object({
   "serverTime": zod.iso.datetime({"offset":true}),
   "eventId": zod.string(),
+  "eventTitle": zod.string().optional().describe('공연 제목. 회차 정보를 읽지 못하면 없다'),
+  "eventStartsAt": zod.iso.datetime({"offset":true}).optional().describe('공연 시작. 회차 정보를 읽지 못하면 없다'),
   "reentryAllowed": zod.boolean(),
   "placement": zod.object({
   "gateZone": zod.string(),

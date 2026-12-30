@@ -47,7 +47,7 @@ export function RevokeDeviceDialog({ open, device, desk, onClose, onRevoked }: R
         }}
       >
         <h2 className="t-lg" id="h-revoke">기기를 폐기할까요?</h2>
-        <p className="t-sm">폐기하면 이 기기의 다음 요청부터 막히고 로그인한 스태프 세션이 끝납니다. 되돌릴 수 없고, 다시 쓰려면 새 기기로 등록해야 합니다.</p>
+        <p className="t-sm">폐기하면 이 기기의 다음 요청부터 막히고 로그인한 스태프 세션이 끝납니다. 기기를 되찾으면 등록 코드를 새로 만들어 다시 등록할 수 있습니다.</p>
         <ol className="t-sm" style={{ margin: 0, paddingLeft: 20, listStyle: 'decimal' }}>
           <li>지금 이 기기를 폐기해 스캐너 요청과 스태프 세션을 막습니다.</li>
           <li>파트너와 현장 책임자에게 알리고 예비 기기를 투입합니다. 이 기기에 남은 미전송 기록의 범위를 CS 처리함에 적습니다.</li>

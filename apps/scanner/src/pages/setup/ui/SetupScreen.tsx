@@ -4,9 +4,10 @@
 // 가로 보드는 '준비 완료'·'앱 판이 낮음'만 그렸다. 나머지 상태의 가로 배치는 같은 두 칸 격자에 세로 보드의 내용을 옮겼다(추천안).
 import type { CSSProperties, ReactNode } from "react";
 import { formatClockOffset, type LiveSetupState } from "../../../shared/api/live";
-import { cx, liveRuntime, LiveShell, type LiveView, useLiveView, useNow, useWaitingUpdate, type WakeLockStatus, withLive, zoneLabelOf } from "../../../widgets/live-session";
+import { cx, isLead, liveRuntime, LiveShell, type LiveView, useLiveView, useNow, useWaitingUpdate, type WakeLockStatus, withLive, zoneLabelOf } from "../../../widgets/live-session";
 import { useScannerLayout, type ScannerLayout } from "../../../shared/lib/layout";
 import { navigate, useLocation } from "../../../shared/lib/router";
+import { kstDateTime } from "../../../shared/lib/time";
 
 export interface SetupModel {
   state: LiveSetupState;
@@ -31,6 +32,8 @@ export interface SetupModel {
   updateWaiting: boolean;
   appVersion: string;
   minAppVersion?: string;
+  /** 현장 책임자는 현장 관리에서 이 기기를 스스로 배치한다 */
+  canPlace: boolean;
   onRetry(): void;
   onLogin(): void;
   onApplyUpdate(): void;
@@ -58,6 +61,11 @@ export function NoPlacementBadge() {
   );
 }
 
+/** 공연 제목과 시작(예: LUMEN 콘서트 · 10. 25. 18:00). 여러 회차에 배정된 스태프가 다른 회차로 로그인한 것을 알아차리게 한다 */
+function eventTextOf(shift: LiveView["shift"]): string | undefined {
+  return [shift?.eventTitle, shift?.eventStartsAt && kstDateTime(shift.eventStartsAt)].filter(Boolean).join(" · ") || undefined;
+}
+
 function modelOf(view: LiveView, nowMs: number): Omit<SetupModel, "updateWaiting" | "onRetry" | "onLogin" | "onApplyUpdate" | "onStart"> {
   const { blocked, shift, state } = view;
   const placement = state?.placement ?? shift?.placement;
@@ -67,6 +75,7 @@ function modelOf(view: LiveView, nowMs: number): Omit<SetupModel, "updateWaiting
     unreachable: blocked?.setupState === "준비 중",
     unregistered: blocked?.unregistered ?? shift?.device.enrolled === false,
     deviceName: shift?.device.name,
+    event: eventTextOf(shift),
     ...(placement ? { zone: zoneLabelOf(placement.gateZone), mode: placement.mode === "OUT" ? "out" : "in" } : {}),
     listSeq: state ? `#${state.lastSeq}` : undefined,
     clockOffset: view.clockOffsetMs === undefined ? undefined : formatClockOffset(view.clockOffsetMs),
@@ -75,6 +84,7 @@ function modelOf(view: LiveView, nowMs: number): Omit<SetupModel, "updateWaiting
     wakeLock: view.wakeLock,
     appVersion: view.appVersion,
     minAppVersion: view.minAppVersion,
+    canPlace: isLead(view),
   };
 }
 
@@ -202,7 +212,7 @@ export function SetupBody({ model, layout }: { model: SetupModel; layout: Scanne
           <div className="banner banner-warning" role="alert">
             <i className="ic ic-alert" aria-hidden="true" />
             <div className="banner-body">
-              <span className="banner-title">현장 책임자에게 기기 배치를 요청하세요</span>
+              <span className="banner-title">{model.canPlace ? "현장 관리에서 이 기기를 배치하세요" : "현장 책임자에게 기기 배치를 요청하세요"}</span>
               배치(게이트 구역·입장 또는 퇴장)를 받기 전에는 스캔을 시작할 수 없습니다.
             </div>
           </div>

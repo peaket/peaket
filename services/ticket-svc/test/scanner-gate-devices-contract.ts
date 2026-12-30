@@ -2,13 +2,14 @@
 // 메모리(단위, scanner-gate-devices.test.ts)와 PostgreSQL(통합, scanner-web-fix.int.test.ts)에 같은 묶음을 돌린다. 시험 파일이 아니다.
 import { randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
-import type { ScannerDeviceStore, ScannerShiftStore } from '../src/modules/scanner/domain/ports.js';
+import type { EntryCloseStore, ScannerDeviceStore, ScannerShiftStore } from '../src/modules/scanner/domain/ports.js';
 import type { BoothStore } from '../src/modules/ticket/domain/ports.js';
 
 export interface GateDevicesWorld {
   devices: ScannerDeviceStore;
   shifts: ScannerShiftStore;
   booth: Pick<BoothStore, 'gateStatus'>;
+  queueReports: Pick<EntryCloseStore, 'putQueueReport'>;
 }
 
 const AT = Date.parse('2026-12-23T10:00:00.000Z');
@@ -71,6 +72,27 @@ export function gateDevicesContract(name: string, world: () => GateDevicesWorld)
         ['GATE-01', false],
         ['GATE-02', false],
       ]);
+    });
+
+    test(`O-T58 ③ 배치가 없는 기기가 물어도 같은 파트너의 기기를 준다. 책임자가 자기 기기부터 배치한다(${name})`, async () => {
+      const [eventId, partner] = [randomUUID(), randomUUID()];
+      const placed = await register(partner, '동문-01');
+      await place(eventId, placed, '동문');
+      const mine = await register(partner, '책임자-01');
+      const { devices } = await world().booth.gateStatus({ eventId, deviceId: mine });
+      expect(devices.map((d) => d.deviceId)).toEqual([placed, mine]);
+    });
+
+    test(`O-T58 ④ 업로드 대기는 근무 준비 보고 뒤에 온 큐 비움 보고의 수다. 그보다 앞선 보고는 쓰지 않는다(${name})`, async () => {
+      const [eventId, partner] = [randomUUID(), randomUUID()];
+      const mine = await register(partner, '동문-01');
+      await place(eventId, mine, '동문');
+      const pendingOf = async () => (await world().booth.gateStatus({ eventId, deviceId: mine })).devices[0]!.pendingUploads;
+      await world().queueReports.putQueueReport({ eventId, deviceId: mine, pendingUploads: 9, nowMs: AT });
+      await world().shifts.reportReadiness({ eventId, deviceId: mine, packageSeq: 1, clockOffsetMs: 0, pendingUploads: 2, reportedBy: setBy, atMs: AT + 1_000 });
+      expect(await pendingOf()).toBe(2);
+      await world().queueReports.putQueueReport({ eventId, deviceId: mine, pendingUploads: 7, nowMs: AT + 2_000 });
+      expect(await pendingOf()).toBe(7);
     });
   });
 }

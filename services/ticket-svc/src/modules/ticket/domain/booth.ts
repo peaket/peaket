@@ -65,6 +65,8 @@ export interface GateStatusDeviceView {
 /** SCR-052 기기 현황(openapi GateStatus). 계정·전화번호 같은 개인정보는 싣지 않는다 */
 export interface GateStatusView {
   devices: GateStatusDeviceView[];
+  /** 게이트 구역마다 입장할 수 있는 티켓 수. 배치할 구역을 고르는 목록으로도 쓴다 */
+  ticketsByZone: Record<string, number>;
   entriesByZone: Record<string, number>;
   rejectsByReason: Record<string, number>;
   openFlags: number;

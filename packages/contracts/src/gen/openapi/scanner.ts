@@ -96,6 +96,8 @@ export const getScannerShiftResponsePlacementVersionMin = 0;
 export const GetScannerShiftResponse = zod.object({
   "serverTime": zod.iso.datetime({"offset":true}),
   "eventId": zod.string(),
+  "eventTitle": zod.string().optional().describe('공연 제목. 회차 정보를 읽지 못하면 없다'),
+  "eventStartsAt": zod.iso.datetime({"offset":true}).optional().describe('공연 시작. 회차 정보를 읽지 못하면 없다'),
   "reentryAllowed": zod.boolean(),
   "placement": zod.object({
   "gateZone": zod.string(),
@@ -341,7 +343,7 @@ export const PutScannerEventQueueReportBody = zod.object({
 export const PutScannerEventQueueReportResponse = zod.void()
 
 /**
- * FR-066, SCR-052
+ * FR-066, SCR-052. 묻는 기기에 배치가 없어도 답한다: 책임자가 이 목록에서 자기 기기부터 배치한다
  * @summary 이 회차 같은 파트너 기기 목록과 준비 상태(현장 책임자)
  */
 export const GetScannerEventDevicesParams = zod.object({
@@ -353,7 +355,7 @@ export const getScannerEventDevicesResponseDevicesItemPlacementVersionMin = 0;
 
 
 export const GetScannerEventDevicesResponse = zod.object({
-  "ticketsByZone": zod.record(zod.string(), zod.int()).optional().describe('게이트 구역별 입장할 수 있는 티켓 수(취소 접수·환불·무효 제외). 구역이 비어 있는 티켓은 빼고, 기기 배치가 고를 구역 목록으로도 쓴다. 파트너·관제 현황만 싣는다(ADR-0536)'),
+  "ticketsByZone": zod.record(zod.string(), zod.int()).optional().describe('게이트 구역별 입장할 수 있는 티켓 수(취소 접수·환불·무효 제외). 구역이 비어 있는 티켓은 빼고, 기기 배치가 고를 구역 목록으로도 쓴다. 파트너·관제·현장 책임자 현황이 모두 싣는다(ADR-0536)'),
   "devices": zod.array(zod.object({
   "deviceId": zod.string().optional(),
   "name": zod.string().optional(),

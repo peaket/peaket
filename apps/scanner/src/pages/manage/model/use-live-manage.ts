@@ -65,8 +65,9 @@ export function useLiveManage(view: LiveView): LiveManage {
       if (!controller) return "error";
       const result = await controller.place(target, placement);
       if (result === "ok" || result === "conflict") await load();
-      // 이 기기의 배치면 판정 화면도 바로 따라간다
-      if (result === "ok" && target === deviceId) void liveRuntime.syncChanges();
+      // 이 기기의 배치면 판정 화면도 바로 따라간다. 배치가 없어 멈춰 있던 근무 준비는 처음부터 다시 한다
+      if (result === "ok" && view.mode === "blocked") liveRuntime.restart();
+      else if (result === "ok" && target === deviceId) void liveRuntime.syncChanges();
       return result;
     },
   };

@@ -576,7 +576,12 @@ export interface BoothRecord {
 export function BoothPanel({ layout, camera, form, result, recent }: { layout: ScannerLayout; camera: ReactNode; /** 손으로 넣는 칸 */ form?: ReactNode; result?: ReactNode; recent: readonly BoothRecord[] }) {
   const wide = layout !== "p";
   const headingId = useId();
-  const intro = <p className="t-sm">관객 휴대폰 화면의 부스 코드 QR을 찍으면 그 티켓의 새 키 등록을 10분 동안 허용합니다.</p>;
+  const intro = (
+    <>
+      <p className="t-sm">관객 휴대폰 화면의 부스 코드 QR을 찍으면 그 티켓의 새 키 등록을 10분 동안 허용합니다.</p>
+      <p className="t-sm">관객이 휴대폰 본인확인을 할 수 없으면 부스 재발급을 할 수 없습니다. 스캔 화면의 예외 통과를 쓰세요.</p>
+    </>
+  );
   const recentList =
     recent.length === 0 ? (
       <p className="t-sm">이 기기에서 처리한 부스 허용이 아직 없습니다.</p>

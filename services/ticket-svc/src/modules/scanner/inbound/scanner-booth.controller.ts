@@ -14,6 +14,7 @@ const BoothBody = z.object({ boothCode: z.string() }).strict();
 const BoothResult = z.object({ ticketId: z.string(), seatLabel: z.string(), allowUntil: z.string() });
 const GateStatusResult = z.object({
   devices: z.array(z.object({ deviceId: z.string(), name: z.string(), placement: z.object({ gateZone: z.string(), mode: z.enum(['IN', 'OUT']), version: z.number().optional() }).optional(), ready: z.boolean(), packageSeq: z.number().optional(), lastSyncAt: z.string().optional(), pendingUploads: z.number(), staffLoggedIn: z.boolean().optional() })),
+  ticketsByZone: z.record(z.string(), z.number()),
   entriesByZone: z.record(z.string(), z.number()),
   rejectsByReason: z.record(z.string(), z.number()),
   openFlags: z.number(),

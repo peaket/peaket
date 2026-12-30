@@ -14,7 +14,7 @@ function problemText(e: unknown, fallback: string): string {
   const { status, type } = failureOf(e);
   if (status === 403) return '이 작업을 할 권한이 없습니다. 운영자 이상이 합니다.';
   if (status === 404) return '기기를 찾을 수 없습니다. 목록을 다시 불러와 주세요.';
-  if (type === 'scanner-device-inactive') return '이미 폐기했거나 퇴역한 기기입니다. 새 기기로 등록해 주세요.';
+  if (type === 'scanner-device-inactive') return '이미 폐기했거나 퇴역한 기기입니다. 목록을 새로 고친 뒤 상태를 확인해 주세요.';
   if (status === 503) return '지금은 기기 정보를 바꿀 수 없습니다. 잠시 뒤 다시 시도해 주세요.';
   return fallback;
 }

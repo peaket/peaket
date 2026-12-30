@@ -1,6 +1,6 @@
 // ticket DB의 스캐너 기기 원장(Drizzle, BUILD_ORDER GAT-170). 등록 코드는 Redis에만 둔다.
 import type { Database } from '@peaket/platform';
-import { and, asc, eq, gt } from 'drizzle-orm';
+import { and, asc, eq, gt, lt, or } from 'drizzle-orm';
 import type { ScannerDeviceCommand, ScannerDeviceCommandStore, ScannerDeviceListInput, ScannerDeviceListResult, ScannerDeviceStore } from '../../domain/ports.js';
 import { assertJkt, type ScannerCredentialType, type ScannerDeviceRecord, type ScannerDeviceStatus, ScannerDeviceKeyConflict } from '../../domain/scanner-device.js';
 import { scannerDevice, scannerDeviceCommand } from './schema.js';
@@ -88,13 +88,15 @@ export class DrizzleScannerDeviceStore implements ScannerDeviceStore {
     return row ? recordOf(row) : undefined;
   }
 
-  async bindCredential(i: { deviceId: string; jkt: string; atMs: number; credentialType?: 'DEVICE_KEY' | 'MTLS_CERT'; thumbprint?: string }): Promise<ScannerDeviceRecord | undefined> {
+  async bindCredential(i: { deviceId: string; jkt: string; atMs: number; codeIssuedAtMs?: number; credentialType?: 'DEVICE_KEY' | 'MTLS_CERT'; thumbprint?: string }): Promise<ScannerDeviceRecord | undefined> {
     try {
       const thumbprint = i.thumbprint ?? i.jkt;
+      const isActive = eq(scannerDevice.status, 'ACTIVE');
+      const isRecoverable = i.codeIssuedAtMs === undefined ? undefined : and(eq(scannerDevice.status, 'REVOKED'), lt(scannerDevice.revokedAt, new Date(i.codeIssuedAtMs)));
       const [row] = await this.database.db
         .update(scannerDevice)
-        .set({ credentialType: i.credentialType ?? 'DEVICE_KEY', credentialThumbprint: Buffer.from(thumbprint, 'base64url') })
-        .where(and(eq(scannerDevice.id, i.deviceId), eq(scannerDevice.status, 'ACTIVE')))
+        .set({ status: 'ACTIVE', revokedAt: null, revokeReason: null, credentialType: i.credentialType ?? 'DEVICE_KEY', credentialThumbprint: Buffer.from(thumbprint, 'base64url') })
+        .where(and(eq(scannerDevice.id, i.deviceId), or(isActive, isRecoverable)))
         .returning();
       return row ? recordOf(row) : undefined;
     } catch (e) {

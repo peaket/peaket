@@ -41,6 +41,7 @@ export function ManageScreen() {
     const { snap } = live;
     if (!snap || snap.state === "offline") return offline ? <p className="t-md">이 기기에 받아 둔 현장 관리 정보가 없습니다. 연결되면 저절로 받습니다.</p> : <LoadingCard />;
     if (snap.state !== "ready") return <FailedCard state={snap.state} onRetry={live.reload} />;
+    if (snap.isUnplaced && (active === "flags" || active === "mine")) return <UnplacedCard onPlace={() => setTab("devices")} />;
     if (active === "flags") return <LiveFlags layout={layout} view={view} live={live} snap={snap} scanHref={scanHref} />;
     if (active === "devices") return <LiveDevices layout={layout} view={view} live={live} snap={snap} />;
     if (active === "booth") return <LiveBooth layout={layout} live={live} />;
@@ -110,7 +111,6 @@ function LoadingCard() {
 type FailedState = Exclude<ManageState, "ready" | "offline">;
 const FAILED_TEXT: Record<FailedState, { title: string; body: string }> = {
   forbidden: { title: "권한 없음", body: "현장 책임자만 이 화면을 볼 수 있습니다." },
-  "no-placement": { title: "배치 없음", body: "이 기기의 배치가 없습니다. 책임자에게 배치를 요청해 주세요." },
   error: { title: "불러오지 못했습니다", body: "스캐너 서버에 닿지 못했거나 답을 받지 못했습니다." },
 };
 
@@ -128,6 +128,24 @@ function FailedCard({ state, onRetry }: { state: FailedState; onRetry(): void })
       <button className="btn btn-outline btn-lg" type="button" onClick={onRetry}>
         <i className="ic ic-refresh" aria-hidden="true" />
         다시 불러오기
+      </button>
+    </section>
+  );
+}
+
+/** 이상 표시와 내 예외 통과는 배치 구역마다 나눠 준다. 배치가 없으면 책임자가 이 기기부터 배치하게 한다 */
+function UnplacedCard({ onPlace }: { onPlace(): void }) {
+  return (
+    <section className="card state" style={{ padding: "40px 20px", gap: 12 }} aria-labelledby="h-unplaced">
+      <span className="state-icon is-warning">
+        <i className="ic ic-alert" aria-hidden="true" />
+      </span>
+      <h2 className="t-xl" id="h-unplaced">
+        이 기기에 배치가 없습니다
+      </h2>
+      <p className="t-sm">기기 탭에서 이 기기의 구역과 모드를 정하면 목록을 받습니다.</p>
+      <button className="btn btn-primary btn-lg" type="button" onClick={onPlace}>
+        이 기기 배치하기
       </button>
     </section>
   );
@@ -156,8 +174,9 @@ function LiveDevices({ layout, view, live, snap }: { layout: ScannerLayout; view
         <PlacementCard
           layout={layout}
           devices={snap.devices.map((d) => ({ id: d.deviceId, name: d.name }))}
-          zones={view.state?.gateZones ?? []}
-          outAllowed={view.state?.reentryAllowed ?? false}
+          // 배치가 없는 기기는 목록을 받지 못해 구역도 재입장 정책도 모른다. 구역은 서버의 현황에서 읽고, 퇴장은 서버가 가른다
+          zones={snap.zones.length > 0 ? snap.zones : (view.state?.gateZones ?? [])}
+          outAllowed={view.state?.reentryAllowed ?? true}
           offline={offline}
           onPlace={live.place}
         />

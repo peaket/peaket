@@ -47,14 +47,17 @@ export class MemoryScannerDeviceStore implements ScannerDeviceStore {
     return structuredClone(next);
   }
 
-  async bindCredential(i: { deviceId: string; jkt: string; atMs: number; credentialType?: 'DEVICE_KEY' | 'MTLS_CERT'; thumbprint?: string }): Promise<ScannerDeviceRecord | undefined> {
+  async bindCredential(i: { deviceId: string; jkt: string; atMs: number; codeIssuedAtMs?: number; credentialType?: 'DEVICE_KEY' | 'MTLS_CERT'; thumbprint?: string }): Promise<ScannerDeviceRecord | undefined> {
     const d = this.devices.get(i.deviceId);
-    if (!d || d.status !== 'ACTIVE') return undefined;
+    if (!d) return undefined;
+    const isRecoverable = d.status === 'REVOKED' && i.codeIssuedAtMs !== undefined && d.revokedAtMs! < i.codeIssuedAtMs;
+    if (d.status !== 'ACTIVE' && !isRecoverable) return undefined;
     const thumbprint = i.thumbprint ?? i.jkt;
     for (const other of this.devices.values()) {
       if (other.deviceId !== i.deviceId && other.credentialThumbprint === thumbprint) throw new ScannerDeviceKeyConflict();
     }
-    const next: ScannerDeviceRecord = { ...d, credentialType: i.credentialType ?? 'DEVICE_KEY', credentialThumbprint: thumbprint };
+    const { revokedAtMs: _revokedAtMs, revokeReason: _revokeReason, ...kept } = d;
+    const next: ScannerDeviceRecord = { ...kept, status: 'ACTIVE', credentialType: i.credentialType ?? 'DEVICE_KEY', credentialThumbprint: thumbprint };
     this.devices.set(i.deviceId, next);
     return structuredClone(next);
   }

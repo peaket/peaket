@@ -82,6 +82,8 @@ export class ScannerShift {
     return {
       serverTime: new Date(now).toISOString(),
       eventId,
+      ...(policy?.title !== undefined ? { eventTitle: policy.title } : {}),
+      ...(policy?.startsAtMs !== undefined ? { eventStartsAt: new Date(policy.startsAtMs).toISOString() } : {}),
       reentryAllowed: policy?.reentryAllowed ?? false,
       placement: { gateZone: placement.gateZone, mode: placement.mode, version: placement.version },
       packageSeq: vector.seq,

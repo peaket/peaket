@@ -21,6 +21,7 @@ interface UploadState {
   stopped?: 'device-revoked' | 'device-unregistered';
 }
 interface Uploader {
+  packageRefreshed(): void;
   queued(): Promise<void>;
   flushNow(): Promise<{ sent: number; accepted: number; deferred: number; tokenCleared: boolean }>;
   stop(): void;
@@ -322,6 +323,20 @@ test('GAT-140 다시 시도: resyncRequired면 onResync를 한 번 부르고 받
   await h.uploader.flushNow();
   assert.equal(h.log.resync, 1);
   assert.equal(await h.queue.count(), 0);
+});
+
+test('O-T58 ⑦ 목록을 다시 받기 전에는 한 번만 알리고, 다시 받은 뒤에 온 resyncRequired는 새로 알린다', async () => {
+  const port = new ScriptedPort([{ resyncRequired: true }, { resyncRequired: true }, { resyncRequired: true }]);
+  const h = harness(port);
+  for (let i = 0; i < 2; i += 1) {
+    await h.add();
+    await h.uploader.flushNow();
+  }
+  assert.equal(h.log.resync, 1);
+  h.uploader.packageRefreshed();
+  await h.add();
+  await h.uploader.flushNow();
+  assert.equal(h.log.resync, 2);
 });
 
 test('O-T21 ③ 401 invalid_token이면 토큰을 한 번 지우고 같은 ID 묶음을 토큰 없이 곧바로 다시 보내며 로그인 화면으로 간다', async () => {

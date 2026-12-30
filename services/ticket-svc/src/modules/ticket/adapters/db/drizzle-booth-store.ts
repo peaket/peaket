@@ -4,7 +4,7 @@
 import type { Database, DbTransaction } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { ScannerPlacementMissing } from '../../../scanner/index.js';
+import { ENTERABLE_TICKET_STATUSES, ScannerPlacementMissing } from '../../../scanner/index.js';
 import type { GateStatusView, OverridePassView, OverrideReviewStatus } from '../../domain/booth.js';
 import type { BoothStore } from '../../domain/ports.js';
 import { timesOfRow } from './event-entry-time.js';
@@ -95,16 +95,17 @@ export class DrizzleBoothStore implements BoothStore {
   }
 
   async gateStatus(i: { eventId: string; deviceId: string }): Promise<GateStatusView> {
-    const placement = (await this.o.database.db.execute(sql`select gate_zone from scanner_placement where event_id = ${i.eventId} and scanner_device_id = ${i.deviceId} limit 1`)).rows as { gate_zone: string }[];
-    if (!placement[0]) throw new ScannerPlacementMissing();
-    // 배치한 기기 뒤에 배치 없는 같은 파트너의 ACTIVE 기기를 더한다(책임자가 배치할 기기를 고르게)
+    // 묻는 기기에 배치가 없어도 답한다. 책임자가 자기 기기부터 배치할 수 있어야 한다. 배치한 기기 뒤에 배치 없는 같은 파트너의 ACTIVE 기기를 더한다(책임자가 배치할 기기를 고르게)
     const devices = (await this.o.database.db.execute(sql`
       select p.scanner_device_id device_id, d.name, p.gate_zone, p.mode, p.version,
-             r.package_seq, r.pending_uploads, r.reported_at,
+             r.package_seq, r.reported_at,
+             -- 근무 준비 보고 뒤에 큐 비움 보고가 왔으면 그쪽이 지금 값이다(파트너 현황과 같다)
+             case when q.reported_at >= r.reported_at then q.pending_uploads else r.pending_uploads end pending_uploads,
              case when r.reported_at is not null then greatest(r.reported_at, d.last_changes_at) end synced_at, 0 spare
       from scanner_placement p
       join scanner_device d on d.id = p.scanner_device_id
       left join scanner_readiness r on r.event_id = p.event_id and r.scanner_device_id = p.scanner_device_id
+      left join scanner_queue_report q on q.event_id = p.event_id and q.scanner_device_id = p.scanner_device_id
       where p.event_id = ${i.eventId}
       union all
       select d.id, d.name, null, null, null, null, null, null, null, 1
@@ -114,6 +115,8 @@ export class DrizzleBoothStore implements BoothStore {
         and not exists (select 1 from scanner_placement p where p.event_id = ${i.eventId} and p.scanner_device_id = d.id)
       order by spare, name, device_id
     `)).rows as unknown as { device_id: string; name: string; gate_zone: string | null; mode: 'IN' | 'OUT' | null; version: number | null; package_seq: number | null; pending_uploads: number | null; reported_at: Date | string | null; synced_at: Date | string | null }[];
+    const statuses = sql.join(ENTERABLE_TICKET_STATUSES.map((s) => sql`${s}`), sql`, `);
+    const tickets = (await this.o.database.db.execute(sql`select gate_zone, count(*)::int n from ticket where event_id = ${i.eventId} and status in (${statuses}) group by gate_zone`)).rows as { gate_zone: string; n: number }[];
     const entries = (await this.o.database.db.execute(sql`select gate_zone, count(distinct ticket_id)::int n from scan_event where event_id = ${i.eventId} and direction = 'IN' and result = 'PASS' and method <> 'VERIFY' group by gate_zone`)).rows as { gate_zone: string; n: number }[];
     const rejects = (await this.o.database.db.execute(sql`select reason, count(*)::int n from scan_event where event_id = ${i.eventId} and result = 'REJECT' and reason is not null group by reason`)).rows as { reason: string; n: number }[];
     const open = (await this.o.database.db.execute(sql`select count(*)::int n from gate_flag where event_id = ${i.eventId} and status = 'OPEN'`)).rows as { n: number }[];
@@ -130,6 +133,7 @@ export class DrizzleBoothStore implements BoothStore {
         ...(d.synced_at !== null ? { lastSyncAt: iso(d.synced_at) } : {}),
         pendingUploads: d.pending_uploads ?? 0,
       })),
+      ticketsByZone: Object.fromEntries(tickets.filter((t) => t.gate_zone !== '').map((t) => [t.gate_zone, t.n])),
       entriesByZone: Object.fromEntries(entries.filter((e) => e.gate_zone !== '').map((e) => [e.gate_zone, e.n])),
       rejectsByReason: Object.fromEntries(rejects.map((r) => [r.reason, r.n])),
       openFlags: open[0]?.n ?? 0,

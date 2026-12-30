@@ -100,6 +100,9 @@ export interface ScannerShiftAuthView {
 export interface ScannerShiftView {
   serverTime: string;
   eventId: string;
+  /** 공연 제목과 시작. 여러 회차에 배정된 스태프가 다른 회차로 로그인한 것을 알아차리게 한다. core-svc가 답하지 못하면 없다 */
+  eventTitle?: string;
+  eventStartsAt?: string;
   reentryAllowed: boolean;
   placement: ScannerPlacementView;
   packageSeq: number;

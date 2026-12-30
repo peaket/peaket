@@ -544,6 +544,13 @@ export class DrizzleTicketStore implements TicketStore {
         result,
         createdAt: new Date(input.nowMs),
       });
+      if (result === 'RECLAIMED') {
+        await writeOutbox(
+          tx,
+          this.o.clock ?? systemClock,
+          this.#ticketEvents.ticketReclaimed({ ticketId: row.id, eventId: row.eventId, orderId: row.orderId, accountId: row.payerAccountId, occurredAtMs: input.nowMs }, input.approvalId),
+        );
+      }
       return { result, ticketId: row.id, ...(previousHolderAccountId ? { previousHolderAccountId } : {}) };
       });
     } catch (e) {
