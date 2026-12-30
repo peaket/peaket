@@ -37,7 +37,6 @@ const MENTIONS = {
 const MIXED = '읽기와 쓰기를 한 문장에 묶어 함께 열렸다';
 export const KNOWN_UNUSED = {
   'analytics-ingest 읽기 identity.accounts-merged': '작업자가 읽지 않는다(TRADE_TOPICS에 없다)',
-  'core-svc 읽기 trade.tickets': '티켓 사건을 읽는 처리기가 없다',
   'inv-ingest 그룹 inv-ingest': 'docs/infra.md의 옛 이름이다. 코드는 peaket.inv-ingest.<env>다',
   'queue-svc 쓰기 동작 identity.accounts-withdrawn': MIXED,
   'queue-svc 쓰기 동작 trade.purchase-sessions': MIXED,
