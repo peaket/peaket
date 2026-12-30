@@ -15,6 +15,7 @@ import { isTabKey, tabOfStage, type TabKey } from '../../model/live-stage';
 import { ReadPending } from '../ReadState';
 import { AutoActionPanel } from './AutoActionPanel';
 import { BudgetExhaustedGuide } from './BudgetExhaustedGuide';
+import { IncidentTodoBanner } from './incident/IncidentTodoBanner';
 import { ControlBanner } from './ControlBanner';
 import { DashboardReadySignal } from './DashboardReadySignal';
 import { EntryLive } from './EntryLive';
@@ -95,6 +96,7 @@ function EventBoard({ eventId, role }: { eventId: string; role: string }) {
     <>
       <LiveTabs selected={isDeciding ? null : tab} now={now} />
       <Alerts eventId={eventId} />
+      <IncidentTodoBanner eventId={eventId} role={role} />
       {isDeciding ? <ReadPending text="회차 단계를 확인하는 중입니다…" /> : null}
       {!isDeciding && tab === null ? <IdleNotice /> : null}
       {!isDeciding && tab !== null ? (

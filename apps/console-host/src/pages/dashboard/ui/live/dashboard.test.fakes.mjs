@@ -83,6 +83,7 @@ export async function openPage(t, { page = 'live/LiveDashboard.tsx', name = 'Liv
     [`GET /v1/ops/events/${E}/readiness`]: ok(readiness()),
     [`GET /v1/ops/events/${E}/gate-status`]: ok(gateStatus()),
     'GET /v1/ops/alerts': ok({ items: [], seq: 1 }),
+    'GET /v1/ops/incidents': ok({ items: [] }),
     'GET /v1/ops/widgets/rt-sales.summary': ok(rtSales()),
     ...Object.fromEntries(UNAVAILABLE_KEYS.map((key) => [`GET /v1/ops/widgets/${key}`, ok(unavailable(key))])),
     'GET /remotes.json': status(404),

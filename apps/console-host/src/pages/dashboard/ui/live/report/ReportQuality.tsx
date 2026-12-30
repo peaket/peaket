@@ -2,6 +2,7 @@
 import type { EventReport, EventReportDecisionChecksItem } from '@peaket/api-client/model';
 import { Link } from 'react-router';
 import { RESULT_CLASS, RESULT_TEXT } from '../../../model/decision-text';
+import { differencesOf } from '../../../model/report-sections';
 import { conditionText, metricLabel, metricValueText } from '../../../model/report-text';
 
 function PastDecision({ check }: { check: EventReportDecisionChecksItem }) {
@@ -32,6 +33,20 @@ export function ReportQuality({ quality, decisionChecks = [] }: Pick<EventReport
           {isOk ? '빠진 자료 없이 집계했습니다.' : '일부 자료가 빠졌거나 검사에 걸렸습니다. 영향을 받는 지표는 판정을 보류합니다.'}
           {quality?.coverageDetail ? <span className="muted">{` ${quality.coverageDetail}`}</span> : null}
         </p>
+        {(quality?.notes ?? []).map((note) => (
+          <p key={note} className="t-xs muted">
+            {note}
+          </p>
+        ))}
+        <h3 className="eyebrow">실시간 숫자·정산서와의 차이</h3>
+        <dl className="dash-rows t-sm">
+          {differencesOf(quality).map(({ label, text, isSame }) => (
+            <div key={label} className="row between" style={{ gap: 8 }}>
+              <dt className="muted">{label}</dt>
+              <dd className={isSame ? 'num' : 'num fw-b'}>{text}</dd>
+            </div>
+          ))}
+        </dl>
         <h3 className="eyebrow">지난 결정의 확인 줄</h3>
         {decisionChecks.length === 0 ? (
           <p className="t-sm muted">이 판과 견줄, 확인을 기다리는 결정이 없습니다.</p>

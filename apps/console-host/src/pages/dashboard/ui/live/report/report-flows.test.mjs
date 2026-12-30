@@ -224,3 +224,76 @@ test('F-04-21 SCR-029 끝난 결정과 commander가 아닌 사람, 휴대폰에�
   await cs.settle();
   assert.equal(cs.server.count('GET', DECISIONS), 0);
 });
+
+const INCIDENTS = '/v1/ops/incidents';
+const KILL = '3c1f0a2b-0000-4000-8000-0000000000d1';
+const INCIDENT = '3c1f0a2b-0000-4000-8000-0000000000e1';
+const sections = {
+  stageFlow: [
+    { kind: 'STAGE', line: 'ENTERED', count: 200, isCounted: true },
+    { kind: 'STAGE', line: 'ADMITTED', count: 100, isCounted: true },
+    { kind: 'STAGE', line: 'FIRST_HOLD', isCounted: false },
+    { kind: 'FILTERED', line: 'BOT_ORDER', count: 2, isCounted: true },
+  ],
+  minuteFlow: [],
+  salesCurve: [{ tier: 'R', tierName: 'R석', seats: 40, soldOutMinute: 12, points: [{ minute: 12, soldSeats: 40 }] }],
+  seatContention: [{ tier: 'R', tierName: 'R석', minuteFrom: 0, attempts: 20, conflicts: 5 }],
+  paymentFailures: [{ name: 'CARD_DECLINED', count: 3, share: 0.75 }],
+  paymentProviders: [{ pg: 'TOSS', approvalRate: 0.9, approvedCount: 90, attemptCount: 100, p99Ms: 2000 }],
+  refunds: [{ route: 'SELF', count: 2, amount: 135000 }],
+  botReview: { reviewedCount: 200, targetCount: 200, missedBotRate: 0.02, ci95Low: 0.008, ci95High: 0.05, postLabelBotSessions: 1 },
+  timeline: [{ kind: 'COMMAND', at: '2026-11-23T11:04:00.000Z', commandId: KILL, commandType: 'KILL_SWITCH', stage: 'ACKED' }, { kind: 'ALERT', at: '2026-11-23T11:03:00.000Z', severity: 'SEV1', title: '결제 승인이 느림' }],
+  quality: { coverageOk: true, realtimeDiffSeats: 0, realtimeDiffSalesWon: 0, realtimeDiffFunnelRatio: 0, notes: ['봇 판정과 이어지지 않은 구매 세션 3 / 100'] },
+};
+const todo = { status: 'TODO', origin: 'COMMAND', eventId: E, commandId: KILL, commandType: 'KILL_SWITCH', occurredAt: '2026-11-23T11:04:00.000Z' };
+const declared = { ...todo, status: 'DECLARED', incidentId: INCIDENT, summary: '결제가 멈춤', noticedAt: todo.occurredAt, declaredAt: '2026-11-23T11:06:00.000Z', detectionPath: 'ALERT', firstAlertAt: '2026-11-23T11:03:00.000Z' };
+
+test('F-04-25 C-09·C-10·C-11 종료 후 탭은 거른 수·판매·결제·공정·시간순 기록·차이를 우리말로 보인다', async (t) => {
+  const s = await openReport(t, { [`GET ${REPORTS}/R1`]: ok(report(sections)) });
+  await s.until(() => s.text().includes('어디서 얼마나 걸렀나'), '절');
+  assert.match(textIn(rowOf(s, '입장')), /100.*50%.*100/);
+  assert.match(textIn(rowOf(s, '첫 좌석 잡기')), /아직 셀 수 없습니다.*좌석 잡기 기록이 없습니다/);
+  assert.match(textIn(rowOf(s, '토스페이먼츠')), /90%.*90 ÷ 100.*2초 안/);
+  assert.match(textIn(rowOf(s, '본인 취소')), /135,000원/);
+  assert.match(s.text(), /R석 12분에 매진/);
+  assert.match(s.text(), /2% \(95% 구간 0\.8%~5%\) · 표본 200\/200건 확인/);
+  assert.match(s.text(), /판매 일시정지 · 적용 확인/);
+  assert.match(s.text(), /결제 승인이 느림/);
+  assert.match(s.text(), /이어지지 않은 구매 세션 3/);
+  assert.match(s.text(), /견주지 않음/);
+  assert.doesNotMatch(s.text(), /KILL_SWITCH|CARD_DECLINED|BOT_ORDER|SEAT_CONFLICT/);
+});
+
+test('F-04-25 절을 담기 전의 판은 그렇다고 알리고, CS 역할에게는 봇 표본 검토로 가는 길을 둔다', async (t) => {
+  const old = await openReport(t);
+  await old.until(() => old.text().includes('담기 전에 만들어졌습니다'), '옛 판');
+  const cs = await openPage(t, { url: `/dashboard?event=${E}&tab=after`, role: 'cs_lead' });
+  await cs.until(() => cs.text().includes('이 회차의 봇 표본 검토'), 'CS 안내');
+  assert.equal(cs.server.count('GET', INCIDENTS), 0, '볼 수 없는 인시던트를 물었다');
+});
+
+test('C-T34 SCR-029 판매 일시정지를 냈으면 선언할 일을 알리고, 선언하면 할 일이 사라지고 초안을 받을 수 있다', async (t) => {
+  const s = await openReport(t, { [`GET ${INCIDENTS}`]: ok({ items: [todo] }), [`POST ${INCIDENTS}`]: done(201, declared) });
+  await s.until(() => s.text().includes('선언할 인시던트가 있습니다'), '할 일');
+  await s.click(s.buttons('선언하기')[0]);
+  await s.until(() => s.text().includes('무슨 일인가(필수)'), '대화상자');
+  const dialogButton = () => s.buttons('선언하기').at(-1);
+  assert.equal(isOff(dialogButton()), true, '빈 내용으로 선언할 수 있다');
+  // 뒤의 결정 양식에도 글 칸이 있다. 대화상자의 칸은 이름으로 찾는다
+  const summary = s.all((n) => n.tag === 'label' && textIn(n).startsWith('무슨 일인가'))[0].querySelectorAll('textarea')[0];
+  await s.change(summary, '결제가 멈춤');
+  s.server.routes[`GET ${INCIDENTS}`] = ok({ items: [declared] });
+  await s.click(dialogButton());
+  await s.until(() => s.text().includes('사후 분석 초안 받기'), '선언한 뒤');
+  assert.doesNotMatch(s.text(), /선언할 인시던트가 있습니다/);
+  const sent = s.server.calls.find((c) => c.method === 'POST');
+  assert.ok(sent.headers['idempotency-key']);
+  assert.deepEqual(JSON.parse(sent.body), { summary: '결제가 멈춤', noticedAt: todo.occurredAt, isReportedFromOutside: false, commandId: KILL });
+});
+
+test('C-T34 SCR-029 운영자에게는 할 일만 보이고 선언 단추가 없다', async (t) => {
+  const s = await openReport(t, { role: 'operator', [`GET ${INCIDENTS}`]: ok({ items: [todo] }) });
+  await s.until(() => s.text().includes('선언은 총괄 책임자가 합니다'), '안내');
+  assert.equal(s.buttons('선언하기').length, 0);
+  assert.equal(s.buttons('인시던트 선언').length, 0);
+});

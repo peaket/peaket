@@ -5,6 +5,7 @@ import type { EventReport } from '@peaket/api-client/model';
 import { queryOptions } from '@tanstack/react-query';
 import { readOps } from '@/shared/api/ops-read';
 import type { ReportStage } from './report-view';
+import { saveMarkdown } from './save-text-file';
 
 export const canReadReports = (role: string | null | undefined): boolean => role === 'viewer' || role === 'operator' || role === 'commander';
 
@@ -27,10 +28,5 @@ export const reportQuery = (eventId: string, stage: ReportStage) =>
 export async function downloadReport(eventId: string, stage: ReportStage): Promise<void> {
   const text = await readOps<unknown>((ops) => ops.getOpsEventReport(eventId, stage, { headers: { Accept: 'text/markdown' } }));
   if (typeof text !== 'string') throw new Error('리포트 파일의 모양이 다르다');
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `event-report-${eventId.slice(-8)}-${stage}.md`;
-  link.click();
-  URL.revokeObjectURL(url);
+  saveMarkdown(text, `event-report-${eventId.slice(-8)}-${stage}.md`);
 }

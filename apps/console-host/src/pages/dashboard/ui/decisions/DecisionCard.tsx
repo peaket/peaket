@@ -63,6 +63,7 @@ export function DecisionCard({ decision, onChange }: { decision: DecisionRecord;
           </Line>
         ) : null}
         {decision.ref ? <Line label="관련 문서">{decision.ref}</Line> : null}
+        {isPartnerDecision ? <Line label="파트너에게 보일 글">{decision.partnerNote ? <span className="dash-prewrap">{decision.partnerNote}</span> : '없음(파트너에게 보이지 않음)'}</Line> : null}
         {isPartnerDecision ? <Line label="파트너 응답">{decision.partnerResponse ? RESPONSE_TEXT[decision.partnerResponse] : '아직 적지 않음'}</Line> : null}
       </dl>
     </article>

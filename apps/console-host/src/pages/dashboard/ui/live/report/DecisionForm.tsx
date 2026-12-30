@@ -5,7 +5,7 @@ import type { EventReport } from '@peaket/api-client/model';
 import { failureOf } from '@/shared/api/ops-read';
 import { useSendOnce } from '@/shared/api/send-once';
 import { isOutcomeUnknown, OUTCOME_UNKNOWN_TEXT } from '@/shared/api/write-outcome';
-import { DECISION_TEXT_MAX, effectOf, emptyDraft, inputOf, problemsOf, triggeredRules, type DecisionDraft, type DraftProblems } from '../../../model/decision-draft';
+import { PARTNER_NOTE_MAX, DECISION_TEXT_MAX, effectOf, emptyDraft, inputOf, problemsOf, triggeredRules, type DecisionDraft, type DraftProblems } from '../../../model/decision-draft';
 import { createDecision, decisionsChanged } from '../../../model/decision-queries';
 import { decisionProblemText, EVIDENCE_TEXT, KIND_TEXT, keysOf } from '../../../model/decision-text';
 import { inputUnitOf, metricLabel, ruleLabel } from '../../../model/report-text';
@@ -120,6 +120,18 @@ export function DecisionForm({ eventId, stage, report, onSaved }: DecisionFormPr
         <Field label="결정" problem={problems.decision} isWide>
           {(id, error) => <textarea className="textarea" id={id} {...error} rows={3} maxLength={DECISION_TEXT_MAX} value={draft.decision} onChange={(e) => set('decision', e.currentTarget.value)} />}
         </Field>
+        {draft.kind === 'PARTNER_RECOMMENDATION' ? (
+          <Field label="파트너에게 보일 글" isWide isOptional>
+            {(id) => (
+              <>
+                <textarea className="textarea" id={id} rows={2} maxLength={PARTNER_NOTE_MAX} aria-describedby={`${id}-hint`} value={draft.partnerNote} onChange={(e) => set('partnerNote', e.currentTarget.value)} />
+                <span className="t-xs muted" id={`${id}-hint`}>
+                  파트너의 공연 결과 화면에 이 글만 보입니다. 비우면 파트너에게 보이지 않습니다. 내부 기준 수치는 적지 마세요.
+                </span>
+              </>
+            )}
+          </Field>
+        ) : null}
         <Field label="기대 효과 지표" problem={problems.metric}>
           {(id, error) => (
             <select className="input input-sm" id={id} {...error} value={draft.metric} onChange={(e) => chooseMetric(e.currentTarget.value)}>

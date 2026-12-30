@@ -6,6 +6,7 @@ import type { ReportStage } from './report-view';
 
 /** 글 한 칸의 상한(openapi DecisionRecordInput) */
 export const DECISION_TEXT_MAX = 4_000;
+export const PARTNER_NOTE_MAX = 500;
 
 export interface DecisionDraft {
   rule: string;
@@ -21,6 +22,8 @@ export interface DecisionDraft {
   checkAfterEvents: string;
   revertCondition: string;
   ref: string;
+  /** 파트너에게 보일 글. 종류가 파트너 권고일 때만 쓴다(ADR-0705) */
+  partnerNote: string;
 }
 
 export const triggeredRules = (report: EventReport): EventReportRuleChecksItem[] => (report.ruleChecks ?? []).filter((c) => c.verdict === 'TRIGGERED');
@@ -48,6 +51,7 @@ export function emptyDraft(report: EventReport): DecisionDraft {
     checkAfterEvents: '2',
     revertCondition: '',
     ref: '',
+    partnerNote: '',
   };
 }
 
@@ -79,5 +83,6 @@ export function inputOf(draft: DecisionDraft, eventId: string, stage: ReportStag
     expectedEffect: { metric: draft.metric, target: `${draft.direction}${toServer(draft.metric, Number(draft.goal))}`, checkAfterEvents: Number(draft.checkAfterEvents) },
     revertCondition: draft.revertCondition.trim(),
     ...(draft.ref.trim() ? { ref: draft.ref.trim() } : {}),
+    ...(draft.kind === 'PARTNER_RECOMMENDATION' && draft.partnerNote.trim() ? { partnerNote: draft.partnerNote.trim() } : {}),
   };
 }
