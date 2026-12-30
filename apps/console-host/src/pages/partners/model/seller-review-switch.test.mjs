@@ -2,7 +2,9 @@
 // 다른 파트너를 고를 때 초안을 버리는 것은 화면이 작업대를 새로 열어 하므로 ui/partner-switch.test.mjs가 눌러 본다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EMPTY_SELLER_REVIEW, beginSellerReview, reviewTargets } from './seller-review.ts';
+import '../../../shared/lib/test-render.mjs';
+
+const { EMPTY_SELLER_REVIEW, beginSellerReview, reviewTargets } = await import('./seller-review.ts');
 
 /** A 파트너 검토를 열고 사유까지 적다가 오류를 본 상태 */
 const written = () => ({

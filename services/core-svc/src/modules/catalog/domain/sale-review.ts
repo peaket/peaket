@@ -8,6 +8,7 @@ import type { ImageKind } from './production-image.js';
 import type { SaleState } from './sale-ports.js';
 import type { ShowScale } from './show-scale.js';
 import type { SellerInfo } from './promoter-contract.js';
+import type { SellerProfileField } from './seller-profile.js';
 
 /** 파트너가 보내는 판매자 신원정보(openapi SellerInfoInput). 6칸은 필수이고 신고번호·면제 근거 가운데 하나가 필요하다 */
 export interface SellerInfoInput {
@@ -221,6 +222,8 @@ export interface OpsSaleReviewDetail {
   submittedAt: Date | null;
   rejectionReason: string | null;
   seller: SellerInfo | null;
+  /** 검토 중인 변경 요청이 바꾸려는 판매자 정보 항목. seller는 바뀌기 전 값이다(ADR-0665) */
+  sellerChangeFields: SellerProfileField[];
   verifiedAt: Date | null;
   /** 확인 패널의 판매 정책(재승인 대기 변경분이 있으면 그 규칙). 읽기 전용이다 */
   salePolicy: SalePolicyRule[];

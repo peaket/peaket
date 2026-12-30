@@ -4,6 +4,7 @@ import { type GateZoneGap, gateZoneGapsOf } from '@peaket/validation/seatmap-che
 import type { ApprovalLayout, EventEditable, ListWrite, ReviewRequestWrite, SaleEventRow, SaleOwnerView, SaleState, SaleStore, SaleTx } from '../domain/sale-ports.js';
 import { MemoryPartnerInboxStore } from '../../notify/index.js';
 import type { SaleReviewSeller } from '../domain/sale-review-seller.js';
+import { storedItems } from '../domain/seller-profile.js';
 import { applyApproval, type SaleApprovalInput } from '../domain/sale-approval.js';
 import { type AccessibleSeatingRecord, accessibleSeatingOf, withOpsSeatingCheck } from '../domain/production.js';
 import { sellerInfoOf } from '../domain/promoter-contract.js';
@@ -407,6 +408,7 @@ export class MemorySaleStore implements SaleStore {
       submittedAt: p.saleSubmittedAt ?? null,
       rejectionReason: p.rejectionReason ?? null,
       seller: this.#seller(p.promoterId),
+      sellerChangeFields: storedItems((await this.repo.partnerSeller(p.promoterId))?.pendingChange?.changes).map((item) => item.field),
       verifiedAt: this.repo.promoters.get(p.promoterId)?.verifiedAt ?? null,
       salePolicy: policy?.pending ?? policy?.rules ?? [],
       placeId: p.placeId,

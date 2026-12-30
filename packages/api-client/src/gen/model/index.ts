@@ -1070,6 +1070,7 @@ export * from './opsSaleReviewAccessibleSeatingShortfallReason';
 export * from './opsSaleReviewArtist';
 export * from './opsSaleReviewDetail';
 export * from './opsSaleReviewDetailSalePolicyItem';
+export * from './opsSaleReviewDetailSellerChangeFieldsItem';
 export * from './opsSaleReviewDetailStatus';
 export * from './opsSaleReviewDetailSuspension';
 export * from './opsSaleReviewDetailSuspensionReasonCode';

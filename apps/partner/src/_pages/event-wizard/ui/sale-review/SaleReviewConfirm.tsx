@@ -14,9 +14,9 @@ export function SaleReviewConfirm({ request }: { request: SaleReviewRequest }) {
           판매 승인을 요청합니다
         </h2>
         <p className="t-sm" id="sr-request-d">
-          판매자 정보·정산 계좌 모양·휠체어석 확인을 보냅니다. 운영자가 확인하면 공개와 판매가 열립니다.
+          판매자 정보·정산 계좌·휠체어석 확인을 보냅니다. 운영자가 확인하면 공개와 판매가 열립니다.
         </p>
-        <p className="t-xs muted">계좌번호는 저장하지 않고 응답에도 남지 않습니다. 예금주 확인과 KYC는 지급대행 연동(LCH-110) 뒤에 합니다.</p>
+        <p className="t-xs muted">정산 계좌를 결제사에 등록하면서 예금주를 확인합니다. 예금주가 다르면 요청이 접수되지 않습니다.</p>
         <div className="dialog-actions">
           <button className="btn btn-ghost" type="button" data-modal-close disabled={busy}>
             돌아가서 고치기

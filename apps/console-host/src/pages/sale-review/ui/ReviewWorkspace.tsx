@@ -16,7 +16,7 @@ import { PayoutFacts } from './PayoutFacts';
 import { PlaceSection } from './PlaceSection';
 import { ProductionNames } from './ProductionNames';
 import { ReviewCheck } from './ReviewCheck';
-import { SellerFacts } from './SellerFacts';
+import { SellerChangeNotice, SellerFacts } from './SellerFacts';
 import { SuspensionActions } from './SuspensionActions';
 
 function statusBadgeClass(status: SaleReviewStatus): string {
@@ -77,6 +77,7 @@ export function ReviewWorkspace({ detail, readAt, staleIssue, forecasts, canSeeF
       ) : null}
 
       <ReviewSection title="판매자 신원정보와 사업자 진위">
+        <SellerChangeNotice detail={detail} canOpenPartner={chosen !== 'viewer'} />
         <SellerFacts detail={detail} />
         {check('seller')}
       </ReviewSection>

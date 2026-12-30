@@ -32,6 +32,11 @@ test('SCR-065 ① 파트너 주소로 열면 목록의 첫 쪽에 없는 파트�
   assert.deepEqual([count(s, 'p-z'), count(s, 'p-a')], [1, 0]);
 });
 
+test('SCR-065 ① 판매 승인 화면의 변경 내용 보기는 판매자 정보 탭으로 바로 연다', async (t) => {
+  const s = await openPartners(t, { url: '/partners/p-z?tab=seller' });
+  assert.equal(s.button('판매자 정보').props['aria-selected'], true);
+});
+
 test('SCR-065 ② 목록이 100곳을 넘으면 커서로 이어 받는다', async (t) => {
   const s = await openPartners(t, {
     routes: { [`GET ${PATH}`]: (req) => ok(req.query.includes('cursor=c2') ? { items: [row('p-z', '먼 파트너')], nextCursor: null } : { items: [row('p-a', '가 파트너')], nextCursor: 'c2' })() },

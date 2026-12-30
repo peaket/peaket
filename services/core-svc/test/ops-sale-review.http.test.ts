@@ -341,6 +341,17 @@ describe('관제 판매 승인 목록·상세·반려·CDN(S-T41 ④⑤⑩)', ()
     expect(out.events.map((e) => e.eventId)).toContain(cancelled);
     expect(out.events.find((e) => e.eventId === cancelled)?.status).toBe('CANCELLED');
 
+    // 검토 중인 판매자 정보 변경은 항목 이름만 싣고, 결정이 끝난 요청은 싣지 않는다(ADR-0665)
+    expect(out).toMatchObject({ sellerChangeFields: [] });
+    const change = { id: randomUUID(), promoterId: TENANT, changes: { items: [{ field: 'phone', newValue: '02-9999-9999' }] }, requestedAt: new Date(NOW_MS), decidedAt: null };
+    repo.sellerChanges.set(TENANT, [{ ...change, status: 'IN_REVIEW' }]);
+    const reviewing = await detail(ops(), p.id);
+    expect(JSON.parse(reviewing.payload)).toMatchObject({ sellerChangeFields: ['phone'] });
+    expect(reviewing.payload).not.toContain('02-9999-9999');
+    repo.sellerChanges.set(TENANT, [{ ...change, status: 'APPLIED', decidedAt: new Date(NOW_MS) }]);
+    expect(JSON.parse((await detail(ops(), p.id)).payload)).toMatchObject({ sellerChangeFields: [] });
+    repo.sellerChanges.delete(TENANT);
+
     // 새 공연장 요청이면 placeId는 null이고 요청한 이름을 보인다
     const requested = production({ placeId: null });
     repo.productions.set(requested.id, { ...repo.productions.get(requested.id)!, requestedPlace: { name: '새 공연장', address: '서울 새로 2' } });

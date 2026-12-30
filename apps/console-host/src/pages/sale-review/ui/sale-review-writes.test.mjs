@@ -272,6 +272,19 @@ test('LCH-090 ㉣ 한 공연에 보낸 판매 중지 요청은 다른 공연에�
   }
 });
 
+test('J-T54 판매자 정보 변경이 검토 중이면 바꾸려는 항목과 검토 화면으로 가는 길을 보이고, 승인은 막지 않는다', async (t) => {
+  const s = await openReviews(t, reviewServer(detail(1, { promoterId: 'promoter-1', sellerChangeFields: ['representative', 'phone'] })));
+  assert.ok(s.text().includes('판매자 정보 변경을 검토하고 있습니다: 대표자 · 전화. 아래는 바뀌기 전 값입니다.'));
+  assert.ok(s.all((x) => x.tag === 'a' && x.props.href === '/partners/promoter-1?tab=seller').length === 1);
+  await s.check(s.byId('scale-event-1-LARGE'));
+  assert.equal(approveButton(s).props.disabled, false);
+});
+
+test('J-T54 검토 중인 판매자 정보 변경이 없으면 알림도 없다', async (t) => {
+  const s = await openReviews(t, reviewServer(detail(1)));
+  assert.ok(!s.text().includes('판매자 정보 변경을 검토하고 있습니다'));
+});
+
 test('LCH-080 파트너가 적은 공연장 주소를 보이고, 새로 만들기 창에 이름과 함께 채워 둔다', async (t) => {
   const s = await openReviews(t, reviewServer(detail(1, { placeId: null, placeName: '새 공연장', requestedPlace: true, requestedPlaceAddress: '서울 가짜구 1' })));
   assert.ok(s.text().includes('파트너가 적은 주소: 서울 가짜구 1'));

@@ -15,6 +15,7 @@ import type { OpsPgRegistration } from './opsPgRegistration';
 import type { OpsSaleReviewAccessibleSeating } from './opsSaleReviewAccessibleSeating';
 import type { OpsSaleReviewArtist } from './opsSaleReviewArtist';
 import type { OpsSaleReviewDetailSalePolicyItem } from './opsSaleReviewDetailSalePolicyItem';
+import type { OpsSaleReviewDetailSellerChangeFieldsItem } from './opsSaleReviewDetailSellerChangeFieldsItem';
 import type { OpsSaleReviewDetailStatus } from './opsSaleReviewDetailStatus';
 import type { OpsSaleReviewDetailSuspension } from './opsSaleReviewDetailSuspension';
 import type { OpsSaleReviewEvent } from './opsSaleReviewEvent';
@@ -46,6 +47,8 @@ export interface OpsSaleReviewDetail {
      * @nullable
      */
   requestedPlaceAddress?: string | null;
+  /** 검토 중인 판매자 정보 변경 요청이 바꾸려는 항목. 없으면 빈 배열이다. seller는 바뀌기 전 값이다(ADR-0665) */
+  sellerChangeFields?: OpsSaleReviewDetailSellerChangeFieldsItem[];
   /** 등록된 아티스트와 파트너가 요청한 새 이름을 보이는 순서대로 합친 목록(LCH-080 잔여). 승인 본문 artists로 요청 이름을 잇는다 */
   artists?: OpsSaleReviewArtist[];
   /**

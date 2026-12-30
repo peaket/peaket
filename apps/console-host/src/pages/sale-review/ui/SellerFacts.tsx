@@ -1,6 +1,26 @@
 // SCR-048 확인 패널의 판매자 정보.
+import { Link } from 'react-router';
 import { kstDateTime } from '@/shared/lib/kst';
+import { sellerFieldLabel } from '@/shared/lib/seller-field';
 import type { SaleReviewDetail } from '../model/sale-review';
+
+/** 파트너가 바꾸려는 값을 모른 채 승인하지 않도록 알린다. 검토와 판매 승인은 서로 기다리지 않는다(ADR-0665) */
+export function SellerChangeNotice({ detail: { promoterId, sellerChangeFields }, canOpenPartner }: { detail: SaleReviewDetail; canOpenPartner: boolean }) {
+  if (sellerChangeFields.length === 0) return null;
+  return (
+    <div className="banner banner-warning" role="note">
+      <div className="banner-body">
+        판매자 정보 변경을 검토하고 있습니다: {sellerChangeFields.map(sellerFieldLabel).join(' · ')}. 아래는 바뀌기 전 값입니다.{' '}
+        {canOpenPartner ? (
+          <Link to={`/partners/${promoterId}?tab=seller`} className="link-more">
+            변경 내용 보기
+            <i className="ic ic-chevron-right" aria-hidden="true" />
+          </Link>
+        ) : null}
+      </div>
+    </div>
+  );
+}
 
 export function SellerFacts({ detail: { seller, verifiedAt } }: { detail: SaleReviewDetail }) {
   if (!seller) return <p className="t-sm muted">판매자 정보가 아직 없습니다.</p>;

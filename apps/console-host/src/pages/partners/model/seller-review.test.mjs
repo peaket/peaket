@@ -5,15 +5,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  SELLER_FIELD_LABELS,
+import '../../../shared/lib/test-render.mjs';
+import { SELLER_FIELD_LABELS } from '../../../shared/lib/seller-field.ts';
+
+const {
   canDecideSellerChange,
   decisionLabel,
   sellerChangeRows,
   sellerDecisionBody,
   sellerReviewProblemMessage,
   validateSellerDecision,
-} from './seller-review.ts';
+} = await import('./seller-review.ts');
 
 const ROOT = fileURLToPath(new URL('../../../../../../', import.meta.url));
 const OPENAPI = readFileSync(join(ROOT, 'docs/api/openapi.yaml'), 'utf8');

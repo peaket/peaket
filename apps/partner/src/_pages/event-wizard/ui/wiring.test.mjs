@@ -39,9 +39,9 @@ test('S-T41 ⑫_[ASVS v5.0.0-8.2.3] 계좌번호는 요청 본문에만 있고 �
   assert.equal(/localStorage\.|sessionStorage\./.test(model), false, '모델이 브라우저 저장소를 쓴다');
   // 현황 응답에서 계좌를 채우지 않는다
   assert.match(model, /payout: \{ bankCode: '', accountNumber: '', holderName: '' \}/);
-  // 계좌는 저장하지 않는다는 안내가 보인다
-  assert.match(page, /저장하지 않습니다/);
-  assert.match(page, /지급대행 연동 전/);
+  // 계좌번호를 어디에 쓰는지 알리고, 내부 단계 코드는 보이지 않는다
+  assert.match(page, /계좌번호는 결제사에 등록할 때만 쓰고, 끝 4자리만 남깁니다/);
+  assert.doesNotMatch(page, /지급대행 연동|LCH-110/);
 });
 
 test('S-T41 ⑫ 실제 공연만 연결 화면을 쓰고 목업 공연은 지금 보드를 남긴다', () => {

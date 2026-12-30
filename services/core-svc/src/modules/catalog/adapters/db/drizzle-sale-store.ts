@@ -18,6 +18,7 @@ import type { PendingEvent } from '../../domain/registration.js';
 import { destroyTime, listEventIds, MEMBER_CHUNK } from '../../domain/sale-eligibility.js';
 import type { ApprovalLayout, EventEditable, ListWrite, MaintenanceList, PendingDrop, SaleEventRow, SaleMaintenanceStore, SaleOwnerView, SaleState, SaleStore, SaleTx, StoredList } from '../../domain/sale-ports.js';
 import type { SaleReviewSeller } from '../../domain/sale-review-seller.js';
+import { storedItems } from '../../domain/seller-profile.js';
 import { applyApproval, type SaleApprovalInput } from '../../domain/sale-approval.js';
 import type { ShowScale } from '../../domain/show-scale.js';
 import { layoutVenueId } from '../../domain/seatmap-layout.js';
@@ -575,7 +576,8 @@ export class DrizzleSaleStore implements SaleStore {
       select p.id, p.title, p.promoter_id, pr.legal_name as promoter_name, p.sale_review, p.sale_approved_at, p.sale_submitted_at, p.rejection_reason,
              p.sale_policy, p.pending_revision, p.place_id, p.requested_place, p.requested_artists, p.accessible_seating_check, p.youth_harmless_declared_at, p.version,
              p.suspended_at, p.suspension_reason_code, p.suspension_reason, pl.name as place_name,
-             pr.legal_name, pr.representative, pr.address, pr.phone, pr.email, pr.business_reg_no, pr.mail_order_report_no, pr.exemption_basis, pr.verified_at
+             pr.legal_name, pr.representative, pr.address, pr.phone, pr.email, pr.business_reg_no, pr.mail_order_report_no, pr.exemption_basis, pr.verified_at,
+             (select c.changes from seller_profile_change c where c.promoter_id = p.promoter_id and c.status = 'IN_REVIEW') as seller_changes
         from production p
         join promoter pr on pr.id = p.promoter_id
         left join place pl on pl.id = p.place_id
@@ -611,6 +613,7 @@ export class DrizzleSaleStore implements SaleStore {
           mail_order_report_no: string | null;
           exemption_basis: string | null;
           verified_at: Date | string | null;
+          seller_changes: unknown;
         }
       | undefined;
     if (!p) return undefined;
@@ -655,6 +658,7 @@ export class DrizzleSaleStore implements SaleStore {
         mailOrderReportNo: p.mail_order_report_no,
         exemptionBasis: p.exemption_basis,
       }),
+      sellerChangeFields: storedItems(p.seller_changes).map((item) => item.field),
       verifiedAt: p.verified_at === null ? null : new Date(p.verified_at),
       salePolicy: Array.isArray(pending.salePolicy) ? pending.salePolicy : rulesOf(p.sale_policy),
       placeId: p.place_id,

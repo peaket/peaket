@@ -21,6 +21,7 @@ export const OpsSaleReviewDetail = zod.object({
   "placeName": zod.string().nullish().describe('등록된 공연장 이름. 새 공연장 요청이면 요청한 이름'),
   "requestedPlace": zod.boolean().optional().describe('등록하지 않은 새 공연장 요청인지. 승인 본문 placeId로 잇는다'),
   "requestedPlaceAddress": zod.string().nullish().describe('새 공연장 요청에 파트너가 적은 주소. 요청이 아니면 null'),
+  "sellerChangeFields": zod.array(zod.enum(['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo'])).optional().describe('검토 중인 판매자 정보 변경 요청이 바꾸려는 항목. 없으면 빈 배열이다. seller는 바뀌기 전 값이다(ADR-0665)'),
   "artists": zod.array(zod.object({
   "artistId": zod.uuid().nullable().describe('등록된 아티스트 ID. 새 이름 요청이면 null'),
   "name": zod.string().describe('보이는 이름(등록 이름 또는 파트너가 적은 새 이름)')

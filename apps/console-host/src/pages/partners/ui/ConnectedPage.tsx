@@ -3,7 +3,7 @@
 // viewer는 메뉴에서 숨기고(들어와도 안내), CS는 읽기만 한다. 승인은 SCR-046에서 한다. 휴대폰은 목록이나 상세 하나를 보기만 한다(d5 §3.9).
 // 이 파일은 목록과 고른 파트너를 잇기만 한다. 파트너 하나의 처리는 PromoterWorkspace와 그 탭들이 갖는다.
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 import { useChosenRole } from '@/features/preview-host';
 import { BigScreenNote, NoAccess } from '@/features/screen-access';
@@ -34,7 +34,9 @@ export function ConnectedPage() {
   const { selectedId, items } = list;
   const desk = usePromoterDesk(selectedId);
   const { client, notice, isBusy } = desk;
-  const [tab, setTab] = useState<PromoterTab>('contract');
+  const [params] = useSearchParams();
+  // 판매 승인 화면의 '변경 내용 보기'는 판매자 정보 탭으로 바로 연다
+  const [tab, setTab] = useState<PromoterTab>(params.get('tab') === 'seller' ? 'seller' : 'contract');
   const [isCreateOpen, setCreateOpen] = useState(false);
 
   if (!ACCESS[role]) return <NoAccess title={TITLE} role={role} who="운영자·총괄 책임자·CS 담당" />;

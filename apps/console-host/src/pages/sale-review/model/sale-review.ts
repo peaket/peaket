@@ -106,6 +106,8 @@ export interface SaleReviewDetail {
   submittedAt: string | null;
   rejectionReason: string | null;
   seller: SellerInfo | null;
+  /** 검토 중인 변경 요청이 바꾸려는 판매자 정보 항목 */
+  sellerChangeFields: string[];
   verifiedAt: string | null;
   placeId: string | null;
   placeName: string | null;
@@ -277,6 +279,7 @@ export function mapSaleReviewDetail(raw: Record<string, unknown>): SaleReviewDet
           exemptionBasis: typeof seller.exemptionBasis === 'string' ? seller.exemptionBasis : null,
         }
       : null,
+    sellerChangeFields: Array.isArray(raw.sellerChangeFields) ? raw.sellerChangeFields.filter((f) => typeof f === 'string') : [],
     verifiedAt: typeof raw.verifiedAt === 'string' ? raw.verifiedAt : null,
     placeId: typeof raw.placeId === 'string' ? raw.placeId : null,
     placeName: typeof raw.placeName === 'string' ? raw.placeName : null,

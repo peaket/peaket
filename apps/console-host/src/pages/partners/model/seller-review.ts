@@ -1,5 +1,6 @@
 // SCR-065 판매자 정보 변경 검토의 순수 함수(F-07-9 T1).
 // 계약(SellerChangeSummary)의 바꿀 항목을 현재 값과 나란히 놓고, 역할·사유·오류 문구를 한곳에서 정한다.
+import { sellerFieldLabel } from '@/shared/lib/seller-field';
 import type { SellerChangeDecision, SellerChangeSummary, SellerRejectionCategory } from '@peaket/api-client/model';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 
@@ -55,19 +56,6 @@ export function reviewTargets(draft: SellerReviewDraft, promoterId: string | nul
   if (!draft.decision || !promoterId || !requestId) return false;
   return draft.promoterId === promoterId && draft.requestId === requestId;
 }
-
-/** 판매자 정보 7항목의 화면 이름(openapi SellerChangeRequest.changes[].field) */
-export const SELLER_FIELD_LABELS: Readonly<Record<string, string>> = {
-  legalName: '상호',
-  representative: '대표자',
-  address: '주소',
-  phone: '전화',
-  email: '전자우편',
-  businessRegNo: '사업자등록번호',
-  mailOrderReportNo: '통신판매업 신고번호',
-};
-
-export const sellerFieldLabel = (field: string): string => SELLER_FIELD_LABELS[field] ?? field;
 
 export interface SellerChangeRow {
   field: string;
