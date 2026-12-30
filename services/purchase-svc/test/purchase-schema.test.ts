@@ -67,10 +67,10 @@ const NOT_ISSUED_TAG = '0044_ticket_not_issued_case';
 const NOT_ISSUED_COLUMNS = ['not_issued_case_at', 'not_issued_case_reason', 'not_issued_case_opened_at'];
 const NOT_ISSUED_CHECKS = ['ticket_issue_job_not_issued_case_check', 'ticket_issue_job_not_issued_case_opened_check'];
 const NOT_ISSUED_INDEX = 'ticket_issue_job_not_issued_case_open_idx';
-/** 0048(PRF-175-FIX D14, ADR-0423 결정 9)이 order_compensation에 더한 보상 실패 CS 건 연 시각 칸. 0032 절은 빼고 보고 0048 절이 본다(0044 절과 같은 꼴) */
-const COMPENSATION_FAILURE_CASE_COLUMNS = ['failure_case_opened_at'];
+/** 0048(PRF-175-FIX D14, ADR-0423 결정 9)이 order_compensation에 더한 보상 실패 CS 건 연 시각 칸. 0032 절은 빼고 보고 0048 절이 본다(0044 절과 같은 꼴). seats_returned_at은 0065(ADR-0675)가 더했다 */
+const COMPENSATION_LATER_COLUMNS = ['failure_case_opened_at', 'seats_returned_at'];
 /** 0048이 더한 부분 색인. 이름은 정본이 정하지 않아 조건(failure_case_opened_at)으로 가린다 */
-const isCompensationFailureCaseIndex = (i: { where?: string | undefined }): boolean => (i.where ?? '').includes('failure_case_opened_at');
+const isLaterCompensationIndex = (i: { where?: string | undefined }): boolean => COMPENSATION_LATER_COLUMNS.some((c) => (i.where ?? '').includes(c));
 /** 결제 결과 당기기의 작업 단계 AWAIT와 다음 점검 시각 order_saga_job.pull_next_at(BUILD_ORDER PRF-171, ADR-0140) */
 const AWAIT_TAG = '0010_saga_await_pull';
 /** 구매 세션이 끝날 때 그 세션의 주문을 찾는 조건 없는 인덱스(BUILD_ORDER PRF-172, ADR-0107, docs/data.md §5.1 '만료 고리의 열린 주문 찾기') */
@@ -833,13 +833,13 @@ describe('마이그레이션 기록(migrations/meta)', () => {
     expect(text.match(/create table/gi)).toHaveLength(1);
     expect(text).toContain('create table order_compensation(');
     // 표 정의(schema.ts)의 칸·기본값·널 허용·열 기본 키가 SQL과 글자까지 같다. 0048이 더한 칸·색인은 0048 절에서 본다(PRF-175-FIX 구현 시험 이의 12)
-    for (const c of orderCompensationShape.columns.filter((x) => !COMPENSATION_FAILURE_CASE_COLUMNS.includes(x.name))) {
+    for (const c of orderCompensationShape.columns.filter((x) => !COMPENSATION_LATER_COLUMNS.includes(x.name))) {
       const def = `${c.name} ${c.type}${c.hasDefault ? ' default 0' : ''}${c.primary ? ' primary key' : ''}${c.notNull ? ' not null' : ''}`;
       expect(text, c.name).toContain(def);
     }
     for (const k of orderCompensationShape.checks) expect(text, k.name).toContain(`constraint ${k.name} check(${k.expr})`);
     // ADR-0354 결정 3: 보상 중(STARTED·FENCED)만 다시 보내기 대상이라 부분 색인이다
-    expect(orderCompensationShape.indexes.filter((i) => !isCompensationFailureCaseIndex(i))).toEqual([
+    expect(orderCompensationShape.indexes.filter((i) => !isLaterCompensationIndex(i))).toEqual([
       { name: 'order_compensation_next_attempt_idx', unique: false, columns: ['next_attempt_at'], where: canon("status in ('STARTED','FENCED')") },
     ]);
     expect(text).toContain(

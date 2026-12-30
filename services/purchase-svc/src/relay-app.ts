@@ -40,6 +40,7 @@ import {
   PromOrderSignals,
   SeatMapSaleConfigs,
   CancelCompensation,
+  type CompensatedSeatReturns,
   CompensationLoop,
   CompensationRunner,
   DrizzleCompensation,
@@ -110,6 +111,7 @@ import {
   DrizzleAccountNoticeSource,
   WeekendBusinessCalendar,
 } from './modules/refund/index.js';
+import { compensatedSeatReturns } from './compensated-seats.js';
 import { entryRecordsFromEnv, requireOpsInternalToken } from './refund-wiring.js';
 import {
   DrizzleSeatRebuildSource,
@@ -468,7 +470,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
       // 보상 실행기는 프로세스 로거가 생긴 뒤(리더 반복 안)에 만든다. 발권 막기·결제 취소 클라이언트가 둘 다 있을 때만 돈다
       const compensationLoop =
         compensationFence && compensationPayment
-          ? compensationLoopOf(o, ctx, { jobs: compensationJobs, fence: compensationFence, payments: compensationPayment, signals: compensationSignals, opsClient, failures: csCaseSignals })
+          ? compensationLoopOf(o, ctx, { jobs: compensationJobs, fence: compensationFence, payments: compensationPayment, signals: compensationSignals, opsClient, failures: csCaseSignals, seatReturns: compensatedSeatReturns(new SeatMapSaleConfigs(o.seatMap), new DrizzleSeatReturns(new DrizzleSeatSales(o.serviceDatabase, seatEvents), soldSeatMap, new RedisSeatReturnNotices(o.redis))) })
           : undefined;
       const store = new RedisSeatStore(o.redis, ctx.logger, ctx.clock);
       // 다시 만들기의 DB 쪽(임대·판 번호·읽기)이자 판매를 연 기록(seat_rebuild 행). 기록이 있는 회차만 다시 만든다(리뷰 고침 M3)
@@ -636,6 +638,7 @@ function compensationLoopOf(
     readonly signals: PromCompensationSignals;
     readonly opsClient: ReturnType<typeof createExternalHttpClient> | undefined;
     readonly failures: PromCsCaseSignals;
+    readonly seatReturns: CompensatedSeatReturns;
   },
 ): CompensationLoop {
   return new CompensationLoop({
@@ -646,6 +649,7 @@ function compensationLoopOf(
       log: new LoggerCompensationLog(ctx.logger),
       signals: p.signals,
       clock: ctx.clock,
+      seatReturns: p.seatReturns,
       // 보상 실패 CS 건(PRF-175-FIX D14, ADR-0423 결정 9): ops-svc 주소가 있을 때만 연다(로그 대역이 '연 것'으로 남지 않게)
       ...(p.opsClient ? { failureNotice: new HttpCompensationFailureNotice(p.opsClient, o.env?.PEAKET_INTERNAL_TOKEN), failures: p.failures } : {}),
     }),

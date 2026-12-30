@@ -19,6 +19,7 @@ import { sql } from 'drizzle-orm';
 import {
   COMPENSATION_ACTOR,
   type CompensationCompleteWriteResult,
+  type CompensatedSeats,
   type CompensationFailureCase,
   type CompensationJobs,
   type CompensationStatus,
@@ -309,6 +310,28 @@ export class DrizzleCompensation implements CompensationJobs {
       where order_id = ${orderId}::uuid and status = 'FAILED' and failure_case_opened_at is null
       returning order_id`);
     return r.rows.length > 0;
+  }
+
+  async pendingSeatReturns(limit: number): Promise<readonly CompensatedSeats[]> {
+    const r = await this.o.database.db.execute(sql`
+      select c.order_id::text as order_id, o.event_id::text as event_id, o.account_id::text as account_id,
+             (select array_agg(i.seat_id::text order by i.line_no) from order_item i where i.order_id = c.order_id) as seat_ids
+      from order_compensation c join purchase_order o on o.id = c.order_id
+      where c.status = 'COMPENSATED' and c.reason <> 'EVENT_CANCELLED' and c.seats_returned_at is null
+      order by c.canceled_at, c.order_id
+      limit ${limit}::int`);
+    return (r.rows as { order_id: string; event_id: string; account_id: string; seat_ids: string[] | null }[]).map((x) => ({
+      orderId: x.order_id,
+      eventId: x.event_id,
+      accountId: x.account_id,
+      seatIds: x.seat_ids ?? [],
+    }));
+  }
+
+  async markSeatsReturned(orderId: string, nowMs: number): Promise<void> {
+    await this.o.database.db.execute(sql`
+      update order_compensation set seats_returned_at = ${new Date(nowMs)}::timestamptz
+      where order_id = ${orderId}::uuid and status = 'COMPENSATED' and seats_returned_at is null`);
   }
 
   /** 주문 전이 함수. 주입한 것이 없으면 nowMs로 시각을 고정한 것을 만든다(시험·단독 조립) */

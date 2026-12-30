@@ -379,6 +379,13 @@
       "when": 1798200000057,
       "tag": "0057_walkup_sale_validate",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1798200000065,
+      "tag": "0065_compensation_seat_return",
+      "breakpoints": true
     }
   ]
 }

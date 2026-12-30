@@ -1175,6 +1175,7 @@ erDiagram
         text last_error "마지막 실패 코드(gRPC 상태 이름·CIRCUIT_OPEN·NO_PAYMENT 등). 사유·결제 참조·계좌는 싣지 않는다"
         timestamptz updated_at "마지막 변경 시각. FAILED 행에서는 FAILED가 된 시각이다(보상 실패 건의 createdAt)"
         timestamptz failure_case_opened_at "보상 실패 CS 건('환급 실패' REFUND_FAILED·category COMPENSATION)을 ops-svc가 2xx로 받은 시각. 비면 아직 열지 않았다. 부분 색인 (updated_at, order_id) WHERE status = 'FAILED' AND failure_case_opened_at IS NULL(purchase 0048, 추천 적용 2026-12-04, PRF-175-FIX, ADR-0423 결정 9)"
+        timestamptz seats_returned_at "좌석을 다시 판매로 돌린 시각(purchase 0065, ADR-0675). 결제 취소까지 끝난 보상 가운데 비어 있는 것을 릴레이 리더가 돌린다. 회차 취소의 보상은 돌리지 않아 늘 비어 있다"
     }
     order_cancellation {
         uuid id PK

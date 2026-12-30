@@ -471,6 +471,8 @@ export const orderCompensation = pgTable(
     updatedAt: at('updated_at').notNull(),
     // 보상 실패 CS 건('환급 실패' REFUND_FAILED·category COMPENSATION)을 ops-svc가 2xx로 받은 시각(0048, PRF-175-FIX D14, ADR-0423 결정 9). 비면 아직 열지 않았다
     failureCaseOpenedAt: at('failure_case_opened_at'),
+    /** 좌석을 다시 판매로 돌린 시각(0065, ADR-0675). 회차 취소의 보상은 늘 비어 있다 */
+    seatsReturnedAt: at('seats_returned_at'),
   },
   (t) => [
     // 다시 보낼 행(STARTED·FENCED)만 담는 부분 색인(§5.1). 끝난 행은 색인에 없다
@@ -481,6 +483,9 @@ export const orderCompensation = pgTable(
     index('order_compensation_failure_case_idx')
       .on(t.updatedAt, t.orderId)
       .where(sql`${t.status} = 'FAILED' and ${t.failureCaseOpenedAt} is null`),
+    index('order_compensation_seat_return_idx')
+      .on(t.canceledAt, t.orderId)
+      .where(sql`${t.status} = 'COMPENSATED' and ${t.reason} <> 'EVENT_CANCELLED' and ${t.seatsReturnedAt} is null`),
     check('order_compensation_status_check', sql`${t.status} in ('STARTED', 'FENCED', 'COMPENSATED', 'FAILED')`),
     check('order_compensation_attempts_check', sql`${t.attempts} >= 0`),
     check('order_compensation_reason_check', sql`length(${t.reason}) > 0`),

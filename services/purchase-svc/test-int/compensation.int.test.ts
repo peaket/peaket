@@ -17,22 +17,28 @@ import { DrizzleTicketStore, TicketService } from '../../ticket-svc/src/modules/
 import { ticketPackage, ticketServiceHandlers } from '../../ticket-svc/src/modules/ticket/inbound/ticket.grpc.js';
 import {
   CancelCompensation,
+  CompensationRunner,
   DrizzleCompensation,
   DrizzleOrderStore,
   DrizzleTicketIssue,
   EventCompensationQueue,
   FenceCompensation,
+  noopCompensationLog,
+  noopCompensationSignals,
   StartCompensation,
   TICKET_ISSUE_ACTOR,
   type TicketIssueCompleteOutcome,
 } from '../src/modules/booking/index.js';
 import {
   DrizzleEventOpenOrders,
+  DrizzleSeatReturns,
   EventRefundService,
   MemoryEventRefundStore,
   type EventRefundCanceller,
   type EventRefundTargets,
 } from '../src/modules/refund/index.js';
+import { compensatedSeatReturns } from '../src/compensated-seats.js';
+import { DrizzleSeatSales, jsonTradeEventCodec, OutboxSeatSaleEvents, type SeatMap } from '../src/modules/inventory/index.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
 const NOW = Date.parse('2026-11-22T09:00:00.000Z');
@@ -484,3 +490,50 @@ async function compensationCancellationIdOf(orderId: string): Promise<string> {
   const h = b.toString('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
+
+test('P-T39 ③ ADR-0675 발권하지 못해 돌려준 주문의 좌석은 한 번 판매로 돌아가고, 회차 취소의 보상은 돌리지 않는다', async () => {
+  const [refunded, cancelledEvent] = [await approvedOrder(), await approvedOrder()];
+  for (const f of [refunded, cancelledEvent]) {
+    await purchaseDb.pool.query(
+      "insert into seat_sale (event_id, seat_id, order_id, account_id, status) values ($1, $2, $3, $4, 'SOLD')",
+      [f.eventId, f.seatId, f.orderId, f.accountId],
+    );
+    await purchaseDb.pool.query('insert into purchase_quota (account_id, event_id, used, limit_count) values ($1, $2, 1, 4)', [f.accountId, f.eventId]);
+  }
+  const { store, start, fence: fencing, cancel } = compensation();
+  await start.run({ ...startInput(refunded, randomUUID()), reason: 'EXCEPTION', cause: 'EXCEPTION' } as never);
+  await start.run(startInput(cancelledEvent, randomUUID()) as never);
+  const seatMap = { resolve: async (_: string, ids: readonly string[]) => ids.map((seatId) => ({ seatId, tierId: 'R', sectionId: 'A', index: 0, sectionIndex: 0, seatOffset: 0 })) } as unknown as SeatMap;
+  const freed: string[] = [];
+  let screenDown = true;
+  const seats = new DrizzleSeatReturns(new DrizzleSeatSales(purchaseDb, new OutboxSeatSaleEvents({ clock, codec: jsonTradeEventCodec })), seatMap, {
+    returnSold: async (q) => {
+      if (screenDown) throw new Error('좌석 화면 저장소가 끊겼다');
+      freed.push(q.eventId);
+      return 'OK';
+    },
+  });
+  const runner = new CompensationRunner({
+    jobs: store,
+    fence: fencing,
+    cancel,
+    log: noopCompensationLog,
+    signals: noopCompensationSignals,
+    clock,
+    seatReturns: compensatedSeatReturns({ config: async () => ({ saleEndsAtMs: NOW + 86_400_000 }) }, seats),
+  });
+  const saleOf = async (f: Fixture) => (await purchaseDb.pool.query<{ status: string }>('select status from seat_sale where order_id = $1', [f.orderId])).rows[0]!.status;
+  const usedOf = async (f: Fixture) => (await purchaseDb.pool.query<{ used: number }>('select used from purchase_quota where account_id = $1', [f.accountId])).rows[0]!.used;
+
+  await runner.tick();
+  expect([(await orderRow(refunded.orderId)).status, (await orderRow(cancelledEvent.orderId)).status]).toEqual(['COMPENSATED', 'COMPENSATED']);
+  // 화면의 좌석 상태를 고치지 못했으면 다음 틱이 다시 한다
+  expect((await store.pendingSeatReturns(100)).map((s) => s.orderId)).toContain(refunded.orderId);
+  screenDown = false;
+  await runner.tick();
+  await runner.tick();
+  expect(freed.filter((id) => id === refunded.eventId)).toHaveLength(1);
+  expect([await saleOf(refunded), await usedOf(refunded)]).toEqual(['RETURNED', 0]);
+  expect([await saleOf(cancelledEvent), await usedOf(cancelledEvent)]).toEqual(['SOLD', 1]);
+  expect(freed).not.toContain(cancelledEvent.eventId);
+});

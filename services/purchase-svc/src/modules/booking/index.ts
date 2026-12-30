@@ -247,6 +247,8 @@ export {
   compensationRetryDelayMs,
   noopCompensationLog,
   noopCompensationSignals,
+  type CompensatedSeatReturns,
+  type CompensatedSeats,
   type CompensationCompleteWriteResult,
   type CompensationFailureCase,
   type CompensationFailureNotice,

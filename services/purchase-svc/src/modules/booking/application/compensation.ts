@@ -24,9 +24,12 @@ import {
   COMPENSATION_LEASE_MS,
   COMPENSATION_POLL_INTERVAL_MS,
   COMPENSATION_REASON,
+  COMPENSATION_SEAT_RETURN_BATCH,
   compensationCancellationId,
   compensationFailureKind,
   compensationRetryDelayMs,
+  type CompensatedSeatReturns,
+  type CompensatedSeats,
   type CompensationFailureCase,
   type CompensationFailureNotice,
   type CompensationFailureSignals,
@@ -284,6 +287,8 @@ export interface CompensationRunnerDeps {
   readonly failureNotice?: CompensationFailureNotice;
   /** purchase_cs_case_open_failures_total{kind="COMPENSATION_FAILED"}: 그 틱에 연 시각을 적지 못한 행 수(ADR-0423 결정 6·9) */
   readonly failures?: CompensationFailureSignals;
+  /** 좌석을 다시 판매로 돌린다(ADR-0675). 두 곳이 함께 돌리면 이미 다시 팔린 좌석을 빈자리로 알릴 수 있어 릴레이 리더에만 준다 */
+  readonly seatReturns?: CompensatedSeatReturns;
   /** 한 틱에 여는 상한(기본 COMPENSATION_FAILURE_CASE_BATCH 100 [가정]) */
   readonly failureCaseBatch?: number;
 }
@@ -355,6 +360,7 @@ export class CompensationRunner {
     }
     // 보상 실패 CS 건(ADR-0423 결정 9): 이번 틱에 FAILED가 된 행도 바로 연다. 던지지 않는다
     await this.#openFailureCases();
+    await this.#returnSeats();
     // 게이지: 시작 뒤 첫 틱, 그 뒤 10초 [가정]마다. 재지 못했으면 다음 틱에 다시
     let measured = false;
     const now = this.deps.clock.now();
@@ -451,6 +457,27 @@ export class CompensationRunner {
       } catch (err) {
         this.#safe(() => this.deps.failures?.inc('COMPENSATION_FAILED'));
         this.#runError('failure-case', err, row.orderId);
+      }
+    }
+  }
+
+  /** 돌려준 주문의 좌석을 다시 판다. 실패한 주문은 다음 틱에 다시 한다. 던지지 않는다 */
+  async #returnSeats(): Promise<void> {
+    const { seatReturns, jobs } = this.deps;
+    if (!seatReturns || !jobs.pendingSeatReturns || !jobs.markSeatsReturned) return;
+    let orders: readonly CompensatedSeats[];
+    try {
+      orders = await jobs.pendingSeatReturns(COMPENSATION_SEAT_RETURN_BATCH);
+    } catch (err) {
+      this.#runError('seat-return', err);
+      return;
+    }
+    for (const order of orders) {
+      try {
+        await seatReturns.returnSeats(order);
+        await jobs.markSeatsReturned(order.orderId, this.deps.clock.now());
+      } catch (err) {
+        this.#runError('seat-return', err, order.orderId);
       }
     }
   }

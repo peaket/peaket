@@ -158,7 +158,26 @@ export interface CompensationJobs {
   pendingFailureCases?(limit: number): Promise<readonly CompensationFailureCase[]>;
   /** ops-svc가 2xx로 받은 시각을 한 번만 적는다. FAILED가 아니거나 이미 적혔거나 없는 주문이면 false */
   markFailureCaseOpened?(orderId: string, nowMs: number): Promise<boolean>;
+  /** 결제 취소는 끝났는데 좌석이 아직 팔린 채인 주문(회차 취소의 보상은 뺀다). 결제를 취소한 차례다 */
+  pendingSeatReturns?(limit: number): Promise<readonly CompensatedSeats[]>;
+  markSeatsReturned?(orderId: string, nowMs: number): Promise<void>;
 }
+
+/** 다시 팔 좌석(ADR-0675) */
+export interface CompensatedSeats {
+  readonly orderId: string;
+  readonly eventId: string;
+  readonly accountId: string;
+  readonly seatIds: readonly string[];
+}
+
+/** 팬 취소와 같은 길로 좌석을 판매로 돌린다. 같은 주문을 다시 불러도 결과가 같다 */
+export interface CompensatedSeatReturns {
+  returnSeats(q: CompensatedSeats): Promise<void>;
+}
+
+/** 한 틱에 좌석을 돌리는 주문 상한 20건 [가정]. 남은 것은 다음 틱에 한다 */
+export const COMPENSATION_SEAT_RETURN_BATCH = 20;
 
 /** 보상 실패 CS 건 후보 한 행(개인정보·금액·사유 글 없음) */
 export interface CompensationFailureCase {
