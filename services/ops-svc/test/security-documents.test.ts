@@ -155,9 +155,9 @@ describe('보안 문서', () => {
     expect(support).toMatch(/14일/);
     expect(support).toContain('grapheme 5~50자');
     expect(support).toContain('grapheme 10~2,000자');
-    // 연구 내보내기와 리플레이 파일(forensic-replay §4.3·§6.3)
+    // 연구 내보내기와 리플레이 파일: ADR-0666으로 없애기로 했고 코드는 F-04-24가 지운다. 그 전까지의 한도는 forensic-replay §6.3에 있다
     expect([RESEARCH_DAILY_LIMIT, RESEARCH_MAX_EVENTS, RESEARCH_MAX_FILE_BYTES / 1024 / 1024]).toEqual([5, 3_000_000, 200]);
-    expect(section(forensic, '4.3')).toMatch(/300만[\s\S]*200MB/);
+    expect(section(forensic, '6.3')).toMatch(/300만[\s\S]*200MB/);
     expect(section(forensic, '6.3')).toContain('계정당 하루 5회');
     // 분석 마감: 단계 일정과 한 회차의 실행 시간 상한(analytics §4.1·§4.2)
     const analytics = doc('features/analytics.md');
@@ -187,7 +187,7 @@ describe('보안 문서', () => {
     const data = doc('data.md');
     for (const kind of ['DISPUTE', 'MINOR_CONTRACT_CANCEL', 'INQUIRY']) expect(data, kind).toContain(kind);
     const forensic = doc('features/forensic-replay.md');
-    expect(section(forensic, '4.2')).toContain('| 거절 |');
+    expect(section(forensic, '6.3')).toContain('| 거절 |');
     expect(section(forensic, '6.7.8')).toContain('/v1/ops/fraud-cases/{caseId}');
     for (const state of ['APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'CLEARED']) expect(section(forensic, '6.7.4'), state).toContain(state);
     const quality = section(doc('features/analytics.md'), '7');

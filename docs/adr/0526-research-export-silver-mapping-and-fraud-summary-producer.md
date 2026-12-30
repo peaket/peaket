@@ -1,6 +1,6 @@
 # ADR-0526: 연구 내보내기는 좌석 변경 기록에서 결제·판매를 뽑고, 부정 예매 요약은 아침 CronJob 하나가 쓴다
 
-- **상태**: 채택(2026-12-24, 추천 적용).
+- **상태**: 채택(2026-12-24, 추천 적용). 2026-12-30: [ADR-0666](0666-post-sale-analysis-replaces-seat-replay.md)이 연구 내보내기 부분을 대신한다(없앰). 부정 예매 요약 작업은 그대로다.
 - **관련**: [docs/features/forensic-replay.md](../features/forensic-replay.md) §4.1·§4.2·§6.3, [docs/features/analytics.md](../features/analytics.md) §3.2·§11, [ADR-0171](0171-post-sale-forensics-in-launch-scope.md) 결정 2·6, [ADR-0296](0296-realtime-gw-first-build-own-token-check-section-count-from-layout-file.md) 결정 3, [ADR-0399](0399-analytics-layer-access-and-silver-audit.md), [ADR-0470](0470-lch330-fraud-summary-schema.md) 결정 6
 - **관련 ID**: LCH-330, F-04-19, FX-T10, FX-T17, A-T24
 

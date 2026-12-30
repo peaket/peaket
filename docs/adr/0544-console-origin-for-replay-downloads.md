@@ -1,6 +1,6 @@
 # ADR-0544: 리플레이와 연구 파일 받기는 정해 둔 관제 콘솔 출처의 요청도 받는다
 
-- **상태**: 채택(2026-12-24, 소유자 확인)
+- **상태**: 채택(2026-12-24, 소유자 확인) 2026-12-30: [ADR-0666](0666-post-sale-analysis-replaces-seat-replay.md)이 대신한다. 이 규칙을 쓰던 리플레이 파일과 연구 파일을 없앤다. 코드는 F-04-24 전까지 남아 있다.
 - **관련**: [docs/features/forensic-replay.md](../features/forensic-replay.md) §6.1, [ADR-0065](0065-web-frontend-security-after-asvs-v3.md)(출처 확인), [ADR-0526](0526-research-export-silver-mapping-and-fraud-summary-producer.md), 기술 검토 낮음-051, ASVS v5.0.0-3.5.3
 - **관련 ID**: LCH-330, 시험 FX-T21 ⑧, FX-T10
 
