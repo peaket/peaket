@@ -3,17 +3,21 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { readinessQuery } from '@/shared/api/readiness-query';
 import { ReadFailed, ReadPending } from '../ReadState';
+import { EntryHoldDialog } from './EntryHoldDialog';
 import { FreshnessBadge } from './frame';
 import { JudgementDialog } from './JudgementDialog';
-import { ReadinessChecklist, type Readiness } from './ReadinessChecklist';
+import { itemLabel, ReadinessChecklist, type Readiness } from './ReadinessChecklist';
 import { useWidgetResult } from './use-widget-result';
 
 type ChecklistValue = Partial<Pick<Readiness, 'items' | 'preview'>> & { at?: string };
+
+const holdReasonOf = (failed: readonly string[]): string => (failed.length > 0 ? `오픈 전 점검 실패: ${failed.map(itemLabel).join(', ')}` : '오픈 전 점검에서 No-Go로 판정');
 
 export function ReadinessPanel({ eventId, role }: { eventId: string; role: string }) {
   const { data, isPending, refetch } = useQuery(readinessQuery(eventId));
   const { value: live } = useWidgetResult<ChecklistValue>('ops-readiness.checklist', eventId);
   const [isJudging, setJudging] = useState(false);
+  const [isHolding, setHolding] = useState(false);
   const [recorded, setRecorded] = useState<'go' | 'no-go' | null>(null);
 
   if (isPending) return <ReadPending text="점검 값을 불러오는 중입니다…" />;
@@ -25,7 +29,7 @@ export function ReadinessPanel({ eventId, role }: { eventId: string; role: strin
     <>
       {recorded ? (
         <div className="banner banner-success" role="status">
-          <div className="banner-body">{recorded === 'go' ? 'Go로 기록했습니다.' : 'No-Go로 기록했습니다. 대기열 들여보내기 멈춤과 대기실 공지를 준비해 주세요.'}</div>
+          <div className="banner-body">{recorded === 'go' ? 'Go로 기록했습니다.' : 'No-Go로 기록했습니다. 들여보내기를 멈추는 명령을 보내지 않으면 오픈은 예정대로 열립니다.'}</div>
         </div>
       ) : null}
       <ReadinessChecklist
@@ -36,6 +40,7 @@ export function ReadinessPanel({ eventId, role }: { eventId: string; role: strin
           setRecorded(null);
           setJudging(true);
         }}
+        onHold={() => setHolding(true)}
       />
       {isJudging ? (
         <JudgementDialog
@@ -44,9 +49,11 @@ export function ReadinessPanel({ eventId, role }: { eventId: string; role: strin
           onRecorded={(verdict) => {
             setJudging(false);
             setRecorded(verdict);
+            setHolding(verdict === 'no-go');
           }}
         />
       ) : null}
+      {isHolding ? <EntryHoldDialog eventId={eventId} defaultReason={holdReasonOf(shown.preview.failedRequired)} onClose={() => setHolding(false)} /> : null}
     </>
   );
 }

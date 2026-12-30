@@ -45,7 +45,7 @@ function raw(over = {}) {
     actionsDuringStop: [{ commandId: '7a2d2c6f-2e3b-4a4c-8d5e-6f7a8b9c0d1e', type: 'ADMISSION_TARGET', state: 'ACKED', createdAt: AT }],
     impact: { stopped: true, stopDurationSec: null },
     resumption: { revertRequestedAt: null, revertedAt: null, requestedBy: null, approvedBy: null },
-    unavailable: [{ key: 'impact.admissionTargetChange', source: 'not-wired', reason: 'source-not-wired' }],
+    unavailable: [{ key: 'impact.admissionTargets', source: 'not-wired', reason: 'source-not-wired' }],
     ...over,
   };
 }

@@ -230,14 +230,14 @@ test('SCR-029 판정 단추가 꺼진 까닭(아직 이르거나 끝남)과 지�
   assert.ok(anchors(open).some((a) => a.href === '/commands'), '운영 명령으로 가는 길이 없다');
 });
 
-test('F-03-3 T10 C-T25 ①-16 판정 대화상자는 No-Go면 "입장 일시정지(명령 2)와 공지(명령 7)로 시작합니다"를 보이고, 실패한 권고 항목마다 사유 칸을 둔다', async () => {
+test('F-03-3 T10 C-T25 ①-16 판정 대화상자는 No-Go면 저절로 멈추는 것이 없고 멈춤과 공지를 보내는 창이 이어진다고 알리고, 실패한 권고 항목마다 사유 칸을 둔다', async () => {
   const noGo = await render('JudgementDialog.tsx', 'JudgementDialog', { readiness: readiness() });
-  assert.ok(textOf(noGo).includes('대기열 들여보내기 멈춤과 대기실 공지로 시작합니다'), textOf(noGo));
+  assert.ok(textOf(noGo).includes('No-Go로 기록해도 저절로 멈추는 것은 없습니다'), textOf(noGo));
   assert.ok(elements(noGo, 'textarea').length + elements(noGo, 'input').filter((i) => i.type === 'text').length >= 1, '권고 실패 사유 칸이 없다');
   const go = await render('JudgementDialog.tsx', 'JudgementDialog', {
     readiness: readiness({ items: [{ key: 'clock-offset', group: 'required', status: 'pass' }], preview: { verdict: 'go', failedRequired: [], failedRecommended: [] } }),
   });
-  assert.ok(!textOf(go).includes('대기열 들여보내기 멈춤과 대기실 공지로 시작합니다'), textOf(go));
+  assert.ok(!textOf(go).includes('저절로 멈추는 것은 없습니다'), textOf(go));
 });
 
 // ---------- 경보 패널 ----------

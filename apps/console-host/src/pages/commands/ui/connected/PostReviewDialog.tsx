@@ -21,6 +21,7 @@ import {
   postReviewTypeLabel,
   triggerLabel,
   triggersFor,
+  impactLinesOf,
   unavailableLabel,
   unavailableReason,
   validatePostReviewConfirmation,
@@ -78,10 +79,20 @@ function SystemBlock({ raw }: { raw: RawPostReview }) {
       <dl className="cmd-kv">
         <SystemValue label="명령 사유" value={raw.reason} />
         <SystemValue label="실행자" value={<Actor who={raw.executor} />} />
+        <SystemValue label="재인증 확인" value={kstDateTime(raw.execution.reauthAt)} />
         <SystemValue label="처음 전파" value={kstDateTime(raw.execution.dispatchedAt)} />
         <SystemValue label="적용 확인" value={kstDateTime(raw.execution.ackedAt)} />
         <SystemValue label="시도" value={`${raw.execution.attempts}회`} />
         <SystemValue label="정지 시간" value={raw.impact.stopDurationSec === null ? (raw.impact.stopped ? '아직 정지 중' : '—') : `${raw.impact.stopDurationSec}초`} />
+        {impactLinesOf(raw.impact).map(({ label, texts }) => (
+          <SystemValue
+            key={label}
+            label={label}
+            value={texts.map((text) => (
+              <div key={text}>{text}</div>
+            ))}
+          />
+        ))}
         <SystemValue label="재개 요청" value={kstDateTime(raw.resumption.revertRequestedAt)} />
         <SystemValue label="재개" value={kstDateTime(raw.resumption.revertedAt)} />
         <SystemValue label="재개 요청자" value={<Actor who={raw.resumption.requestedBy} />} />

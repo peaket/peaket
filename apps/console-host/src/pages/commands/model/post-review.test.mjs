@@ -35,7 +35,7 @@ function raw(over = {}) {
     actionsDuringStop: [],
     impact: { stopped: true, stopDurationSec: null },
     resumption: { revertRequestedAt: null, revertedAt: null, requestedBy: null, approvedBy: null },
-    unavailable: [{ key: 'impact.admissionTargetChange', source: 'not-wired', reason: 'source-not-wired' }],
+    unavailable: [{ key: 'impact.admissionTargets', source: 'not-wired', reason: 'source-not-wired' }],
     ...over,
   };
 }

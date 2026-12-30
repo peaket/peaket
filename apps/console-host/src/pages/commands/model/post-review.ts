@@ -7,6 +7,7 @@
 // - 계기는 명령마다 다르고, 명령 11은 '2인 승인을 기다리지 않은 이유'가 필수다. 명령 3은 그 칸을 쓰지 않는다.
 // - 값이 없는 ★ 칸은 0으로 그리지 않고 unavailable의 까닭으로만 보인다.
 
+import { journeyLabel } from '@/shared/config/journeys';
 import type { ConsoleLayoutKind, ConsoleRole } from './command-form';
 
 export type PostReviewCommandType = 'KILL_SWITCH' | 'AUTOMATION_STOP';
@@ -87,9 +88,17 @@ export interface RawPostReview {
   assessment: string | null;
   comment: string | null;
   soloSelfReview: boolean;
-  execution: { dispatchedAt: string | null; ackedAt: string | null; attempts: number };
+  execution: { reauthAt?: string | null; dispatchedAt: string | null; ackedAt: string | null; attempts: number };
   actionsDuringStop: { commandId: string; type: string; state: string; createdAt: string }[];
-  impact: { stopped: boolean; stopDurationSec: number | null };
+  impact: {
+    stopped: boolean;
+    stopDurationSec: number | null;
+    completedPayments?: number;
+    admissionTargets?: { eventId: string; before: number; after: number }[];
+    errorBudget?: { journey: string; allowed: number; usedBefore: number; usedAfter: number }[];
+    preTurnAdmissions?: number;
+    etaRatioP90?: number;
+  };
   resumption: {
     revertRequestedAt: string | null;
     revertedAt: string | null;
@@ -286,17 +295,17 @@ export function postReviewMode(o: { role: ConsoleRole; layout: ConsoleLayoutKind
   return { mode: 'view', reason: '명령을 실행한 총괄 책임자만 제출할 수 있습니다' };
 }
 
-/** 서버가 채우지 못한 칸(ops-svc UNAVAILABLE_KEYS)의 이름 */
+/** 서버가 채우지 못한 칸(ops-svc STOP_IMPACT_KEYS)의 이름 */
 const UNAVAILABLE_LABELS: Record<string, string> = {
   'execution.reauthAt': '재인증 시각',
   'impact.blockedHolds': '막은 좌석 선점',
   'impact.blockedPaymentAttempts': '막은 결제 접수',
   'impact.completedPayments': '정지 동안 끝난 결제',
   'impact.waitingDuringStop': '정지 동안 대기 인원',
-  'impact.admissionTargetChange': '동시 예매 인원 변화',
-  'impact.errorBudgetChange': '에러 예산 변화',
+  'impact.admissionTargets': '동시 예매 인원 변화',
+  'impact.errorBudget': '허용한 실패 가운데 쓴 건수',
   'impact.preTurnAdmissions': '차례 전 입장',
-  'impact.etaError': '예상 대기 시간 오차',
+  'impact.etaRatioP90': '예상 대기 시간 오차',
 };
 export const unavailableLabel = (key: string): string => UNAVAILABLE_LABELS[key] ?? '그 밖의 값';
 
@@ -304,5 +313,27 @@ export const unavailableLabel = (key: string): string => UNAVAILABLE_LABELS[key]
 export function unavailableReason(reason: string): string {
   if (reason === 'source-not-wired') return '세는 곳이 아직 없음';
   if (reason === 'not-recorded') return '기록 없음';
+  if (reason === 'no-sample') return '그 시간의 값이 없음';
+  if (reason === 'expired') return '값을 보관하는 기간이 지남';
+  if (reason === 'source-unavailable') return '지금 읽지 못함';
   return '확인할 수 없음';
+}
+
+const people = (n: number): string => `${Math.round(n).toLocaleString('ko-KR')}명`;
+const failures = (n: number): string => `${n.toLocaleString('ko-KR', { maximumFractionDigits: 1 })}건`;
+
+/** 서버가 센 정지 구간의 영향(제목과 글). 세지 못한 칸은 빠지고 unavailable에 까닭이 있다 */
+export function impactLinesOf(impact: RawPostReview['impact']): { label: string; texts: string[] }[] {
+  const { completedPayments, admissionTargets, errorBudget, preTurnAdmissions, etaRatioP90 } = impact;
+  const lines: { label: string; texts: string[] }[] = [];
+  if (completedPayments !== undefined) lines.push({ label: '정지 동안 끝난 결제', texts: [`${completedPayments.toLocaleString('ko-KR')}건`] });
+  if (admissionTargets) {
+    lines.push({ label: '동시 예매 인원 변화', texts: admissionTargets.length === 0 ? ['바뀐 회차 없음'] : admissionTargets.map((t) => `${people(t.before)} → ${people(t.after)}`) });
+  }
+  if (errorBudget) {
+    lines.push({ label: '허용한 실패 가운데 쓴 건수', texts: errorBudget.map((b) => `${journeyLabel(b.journey)} ${failures(b.usedBefore)} → ${failures(b.usedAfter)}(허용 ${failures(b.allowed)})`) });
+  }
+  if (preTurnAdmissions !== undefined) lines.push({ label: '차례 전 입장', texts: [`${preTurnAdmissions}건`] });
+  if (etaRatioP90 !== undefined) lines.push({ label: '예상 대기 시간 오차', texts: [`열에 아홉은 처음 보인 예상의 ${etaRatioP90.toFixed(1)}배 안에 들어감`] });
+  return lines;
 }

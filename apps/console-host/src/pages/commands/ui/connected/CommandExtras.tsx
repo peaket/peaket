@@ -1,25 +1,33 @@
 // 명령 화면 위 줄의 효과 줄·걸린 자동 조치와 자동 조절 복귀 안내(F-03-7).
 // 보일 값이 없는 줄은 그리지 않는다(d5 §7.2 '걸린 것도 최근 풀린 것도 없으면 위젯을 그리지 않는다').
 import { Overlay } from '@/shared/ui/Overlay';
-import type { EffectRow } from '../../model/command-effects';
+import type { CommandEffect } from '@peaket/api-client/model';
+import { effectLines, effectName } from '../../model/command-effects';
 import type { AutoActionRow } from '../../model/auto-actions';
 
-const pct = (v: number): string => `${(v * 100).toFixed(1)}%`;
+export interface EffectStripProps {
+  type: string | undefined;
+  /** 지표를 읽지 못했으면 null */
+  effect: CommandEffect | null;
+}
 
-export function EffectStrip({ rows }: { rows: readonly { type: string; row: EffectRow }[] }) {
-  const measured = rows.filter((r) => r.row.visible && r.row.kind === 'measured');
-  if (measured.length === 0) return null;
+export function EffectStrip({ type, effect }: EffectStripProps) {
+  const isWarning = effect?.isBlockingPeople === true;
   return (
-    <section className="banner banner-info" role="status" aria-label="적용 중 명령 효과">
+    <section className={isWarning ? 'banner banner-warning' : 'banner banner-info'} role="status" aria-label="건 명령의 효과">
       <div className="banner-body col" style={{ gap: 4 }}>
-        <strong className="t-sm">적용 중 명령 효과(실행 전 5분 → 지금)</strong>
-        {measured.map(({ type, row }) => (
-          <span key={type} className="t-xs">
-            {type === 'BLOCK_ASN_IP' ? '대역 차단' : '봇 판정 강도'} · 차단 비율 {pct(row.blockedRatio!.before)} → {pct(row.blockedRatio!.after)} · 추가 검증 통과율 {pct(row.passRate!.before)} → {pct(row.passRate!.after)} · 이의 제기{' '}
-            {row.objections!.before} → {row.objections!.after}건
-            {row.warn ? ' · 차단이 사람을 막고 있을 수 있습니다' : ''}
-          </span>
-        ))}
+        <strong className="t-sm">{effectName(type)}의 효과(걸기 전 5분 → 건 뒤)</strong>
+        {isWarning ? <span className="t-sm fw-b">차단이 사람을 막고 있을 수 있습니다. 통과율과 이의 제기를 보고 이 명령을 되돌릴지 정해 주세요.</span> : null}
+        {effect ? (
+          effectLines(effect).map(({ label, before, after }) => (
+            <span key={label} className="t-xs">
+              {label} {before} → {after}
+            </span>
+          ))
+        ) : (
+          <span className="t-xs">지금은 효과를 읽지 못했습니다. 0이라는 뜻이 아닙니다.</span>
+        )}
+        <span className="t-xs muted">모든 공연을 합친 값입니다.{type === 'BLOCK_ASN_IP' ? ' 막은 요청은 서버에 오기 전에 끊겨 이 숫자에 없습니다.' : ''}</span>
       </div>
     </section>
   );

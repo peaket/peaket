@@ -24,7 +24,7 @@ export function AutomationStopSheet({ busy, error, onConfirm, onClose }: Automat
           자동화 정지 스위치를 실행합니다
         </h2>
         <div className="col t-sm" id="stop-d" style={{ gap: 8 }}>
-          <p>멈추는 것: 입장 자동 조절, 에러 예산에 따른 자동 감축, Degraded 후보 추천</p>
+          <p>멈추는 것: 입장 자동 조절, 허용한 실패를 많이 썼을 때의 자동 감축, 켤 수 있는 장애 대응 안내</p>
           <p>계속되는 것: 서버 수를 늘리고 줄이는 자동 확장</p>
           <p className="fw-b">다시 켜려면 2인 승인이 필요합니다.</p>
         </div>

@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useMatch, useNavigate } from 'react-router';
-import { LOBBY_TEMPLATE_PARAM } from '@/entities/command';
+import { COMPOSE_PARAM, LOBBY_TEMPLATE_PARAM } from '@/entities/command';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { useChooseEvent, useSelectedEvent, withEvent } from '@/features/event-picker';
 import { NoAccess } from '@/features/screen-access';
@@ -19,7 +19,7 @@ import { useLiveHost } from '@/shared/model/live-host';
 import { activeCommandsChanged } from '../model/active-commands-query';
 import { lockOf } from '../model/applied-commands';
 import { createCommandActions } from '../model/command-actions';
-import { commandAvailability, draftEventOf, isOperatorOrAbove, PHONE_BLOCKED, type CommandKind, type ConsoleRole } from '../model/command-form';
+import { commandAvailability, draftEventOf, isOperatorOrAbove, PHONE_BLOCKED, type CommandKind, type ConsoleRole, isCommandKind } from '../model/command-form';
 import { syncCommands, type CommandSync } from '../model/command-sync';
 import { useActiveCommands } from '../model/use-active-commands';
 import { useApprovalsLink } from '../model/use-approvals-link';
@@ -141,6 +141,16 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
     changeDraft({ kind: 'LOBBY_BANNER', scope: 'EVENT', eventId: eventId ?? '', templateId: lobbyTemplate, reason: '' });
     navigate({ pathname: '/commands', search: withEvent('', eventId) }, { replace: true });
   }, [lobbyTemplate, eventId, changeDraft, navigate]);
+  // 대시보드의 안내에서 명령을 고르고 왔다. 그 명령의 작성 판을 열고 주소에서는 뺀다
+  const composeKind = new URLSearchParams(search).get(COMPOSE_PARAM);
+  const { pick } = compose;
+  const pickRef = useRef(pick);
+  pickRef.current = pick;
+  useEffect(() => {
+    if (!composeKind) return;
+    if (isCommandKind(composeKind)) pickRef.current(composeKind);
+    navigate({ pathname: '/commands', search: withEvent('', eventId) }, { replace: true });
+  }, [composeKind, eventId, navigate]);
   const canSetTarget = commandAvailability({ role: viewRole, layout, kind: 'ADMISSION_TARGET' }).canRequest;
   const setTargetInstead = () => {
     setTab('commands');
@@ -231,7 +241,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
         </div>
       </div>
 
-      <CommandStrips detail={detail} />
+      <CommandStrips detail={detail} onRefresh={refresh} />
 
       <div className="tabs" role="tablist" aria-label="운영 명령 탭">
         <button className="tab" type="button" role="tab" aria-selected={tab === 'commands'} onClick={() => setTab('commands')}>

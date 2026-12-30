@@ -14,6 +14,7 @@ import { useMainStyle } from '@/shared/model/shell';
 import { isTabKey, tabOfStage, type TabKey } from '../../model/live-stage';
 import { ReadPending } from '../ReadState';
 import { AutoActionPanel } from './AutoActionPanel';
+import { BudgetExhaustedGuide } from './BudgetExhaustedGuide';
 import { ControlBanner } from './ControlBanner';
 import { DashboardReadySignal } from './DashboardReadySignal';
 import { EntryLive } from './EntryLive';
@@ -61,7 +62,12 @@ function tabContent(tab: TabKey, eventId: string, role: string): ReactNode {
       return <ReadinessPanel eventId={eventId} role={role} />;
     case 't0':
     case 'live':
-      return <WidgetBoard tab={tab} eventId={eventId} />;
+      return (
+        <>
+          <BudgetExhaustedGuide eventId={eventId} />
+          <WidgetBoard tab={tab} eventId={eventId} />
+        </>
+      );
     case 'after':
       return (
         <Suspense fallback={<ReadPending text="리포트 화면을 불러오는 중입니다…" />}>

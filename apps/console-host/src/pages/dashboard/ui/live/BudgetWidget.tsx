@@ -1,20 +1,10 @@
 // 여정별 남은 허용 실패·소진 배수(F-03-3 OPS-380, 위젯 키 ops-budget.journeys, docs/features/control-tower.md §2·§6의 3, d5 §7.2, ADR-0049·0126).
 // "결제 확정 12건 중 3건 사용" 꼴로 그리고, 기록 규칙 시계열이 없는 여정은 0이 아니라 '받지 못함'이다. 입장 목표에 묶인 네 여정은 배지로 보인다.
+import { journeyLabel } from '@/shared/config/journeys';
 import type { TimeRange } from '@/shared/lib/links';
 import type { MetricTone } from '../../model/metric-values';
 import { Meter } from './Meter';
 import { fmt, FreshnessBadge, isUnavailable, LiveFrame, NotReceived } from './frame';
-
-/** 여정 일곱의 글(asyncapi OpsAlert.journey) */
-export const JOURNEY_LABEL: Record<string, string> = {
-  detail: '공연 상세',
-  queue_entry: '대기열 진입',
-  queue_state: '대기 상태 전파',
-  hold: '좌석 홀드',
-  seat_status: '좌석 상태 전파',
-  payment_accept: '결제 접수',
-  payment_confirm: '결제 확정',
-};
 
 export interface BudgetJourney {
   journey: string;
@@ -47,7 +37,7 @@ function toneOf(usedRatio: number, burn: number | null): MetricTone {
 }
 
 function Row({ j }: { j: BudgetJourney }) {
-  const label = JOURNEY_LABEL[j.journey] ?? '기타 여정';
+  const label = journeyLabel(j.journey);
   if (j.allowed === null || j.used === null) {
     return (
       <li className="row between t-xs" style={{ gap: 8 }}>
@@ -94,7 +84,7 @@ function Row({ j }: { j: BudgetJourney }) {
 function mostUsed(journeys: readonly BudgetJourney[]): string {
   const rate = (j: BudgetJourney) => (j.allowed && j.used !== null ? j.used / j.allowed : -1);
   const [top] = [...journeys].sort((a, b) => rate(b) - rate(a));
-  if (top && rate(top) >= 0) return `${JOURNEY_LABEL[top.journey] ?? '여정'} ${Math.round(rate(top) * 100)}% 사용`;
+  if (top && rate(top) >= 0) return `${journeyLabel(top.journey)} ${Math.round(rate(top) * 100)}% 사용`;
   return journeys.some((j) => j.allowed === 0) ? '아직 요청 없음' : '받지 못함';
 }
 

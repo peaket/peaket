@@ -4,6 +4,7 @@
 // - 접수는 제출(Submission) 하나에 멱등 키 하나. 네트워크 오류의 자동 다시 보내기는 api-client가 같은 키·같은 본문으로 한다.
 // - 화면 막힘은 편의다(권한은 서버). 막힌 동작은 재인증·요청을 하나도 보내지 않는다.
 // - 주소에는 명령 ID만, 사유·매개변수는 본문, 토큰은 머리(ASVS v5.0.0-14.2.1). 저장소·쿠키에 아무것도 쓰지 않는다(3.3.4).
+import type { CommandEffect } from '@peaket/api-client/model';
 import { ensureConsoleApi } from '@/shared/api';
 import { dryRunView, type DryRunView, type RawDryRun } from '@/entities/command';
 import { reauthErrorMessage } from '@/features/admin-reauth/api';
@@ -18,6 +19,8 @@ export type ReauthPrompt = (act: 'OPS_COMMAND') => Promise<string | null>;
 export type CommandDetail = RawCommand & {
   dryRun?: RawDryRun | null;
   delivery?: CardDelivery | null;
+  /** 명령 4·5를 건 뒤 10분 동안의 효과. 지표를 읽지 못했으면 null */
+  effect?: CommandEffect | null;
   /** 명령 3·11 사후 검토 보고서 기한 */
   postReviewDueAt?: string | null;
   /** ack 시간 초과로 실패한 명령의 비상 런북 CLI 한 줄(C-T7 ③). 프리셋이 없는 명령이면 서버가 싣지 않는다 */

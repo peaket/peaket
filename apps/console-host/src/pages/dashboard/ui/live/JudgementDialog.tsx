@@ -1,4 +1,4 @@
-// Go/No-Go 판정 대화상자(C-T25 ①, d5 §7.2 '[[ Go/No-Go 판정 ]] → 대화상자: 권고 실패 사유 { }, No-Go면 "입장 일시정지(명령 2)와 공지(명령 7)로 시작합니다"').
+// Go/No-Go 판정 대화상자(C-T25 ①, d5 §7.2 '[[ Go/No-Go 판정 ]] → 대화상자: 권고 실패 사유 { }, No-Go를 기록하면 입장 일시정지와 공지를 보내는 대화상자로 이어진다, ADR-0677 결정 3).
 // 판정 값은 보내지 않는다: 서버가 항목을 다시 계산해 정한다(ASVS 8.2.3). 화면이 보내는 것은 실패한 권고 항목의 사유뿐이다.
 import { useState } from 'react';
 import { Overlay } from '@/shared/ui/Overlay';
@@ -51,7 +51,7 @@ export function JudgementDialog({ readiness, onClose, onRecorded }: JudgementDia
             </ul>
           </div>
         ) : null}
-        {isNoGo ? <p className="t-sm fw-b">대기열 들여보내기 멈춤과 대기실 공지로 시작합니다</p> : <p className="t-sm">필수 항목이 모두 통과했습니다. Go로 기록합니다.</p>}
+        {isNoGo ? <p className="t-sm fw-b">No-Go로 기록해도 저절로 멈추는 것은 없습니다. 기록하면 대기열 들여보내기 멈춤과 대기실 공지를 보내는 창이 이어서 열립니다.</p> : <p className="t-sm">필수 항목이 모두 통과했습니다. Go로 기록합니다.</p>}
         {preview.failedRecommended.map((key) => (
           <label key={key} className="field">
             <span className="label">{`권고 실패 사유 · ${itemLabel(key)} (필수)`}</span>

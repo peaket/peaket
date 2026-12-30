@@ -17,7 +17,30 @@ const APPROVAL_TEXT: Record<DryRunView['approval'], string> = {
   two: '2인 승인입니다(요청자가 아닌 운영자가 승인해야 실행됩니다)',
 };
 
+/** 대역 차단은 닿는 요청 수를 셀 수 없다. 접속 주소가 남는 기록은 법으로 정한 접속기록뿐이고 명령에는 쓰지 않는다(ADR-0678 결정 4) */
+const BLOCK_REACH_KEYS = ['requests5m', 'entryAttempts5m'];
+
+function UncountableBlock() {
+  return (
+    <div className="banner banner-warning" role="note" aria-label="승인하기 전에 볼 것">
+      <div className="banner-body t-sm col" style={{ gap: 6 }}>
+        <span className="banner-title">이 대역에서 오는 요청이 몇 건인지는 셀 수 없습니다</span>
+        <span>접속 주소를 명령에 쓸 수 있게 모아 둔 곳이 없습니다. 0건이라는 뜻이 아닙니다. 승인하는 분은 아래를 직접 확인해 주세요.</span>
+        <ul className="col" style={{ gap: 2, paddingLeft: 18, listStyle: 'disc' }}>
+          <li>사유에 이 대역을 막는 근거(경보, 공격 기록, 기관 공문)가 적혀 있는가</li>
+          <li>대역이 근거보다 넓지 않은가. IPv4 /16은 주소 6만 5천여 개이고, 숫자가 1 줄 때마다 두 배가 된다</li>
+          <li>회사·학교·통신사처럼 많은 사람이 주소 하나를 함께 쓰는 곳이 아닌가</li>
+          <li>만료 시각이 필요한 만큼만 짧은가</li>
+        </ul>
+        <span>걸고 나면 10분 동안 추가 검증 통과율과 이의 제기로 사람을 막고 있지 않은지 볼 수 있습니다.</span>
+      </div>
+    </div>
+  );
+}
+
 export function DryRunPanel({ view }: DryRunPanelProps) {
+  const uncounted = view.unavailable.filter((u) => !BLOCK_REACH_KEYS.includes(u.key));
+  const isReachUnknown = uncounted.length < view.unavailable.length;
   const limits = limitTexts(view.limits);
   return (
     <section className="col" style={{ gap: 10 }} aria-label="실행 전 모의 결과">
@@ -61,11 +84,12 @@ export function DryRunPanel({ view }: DryRunPanelProps) {
           </ul>
         </div>
       ) : null}
-      {view.unavailable.length > 0 ? (
+      {isReachUnknown ? <UncountableBlock /> : null}
+      {uncounted.length > 0 ? (
         <div>
           <h4 className="t-xs fw-b">세지 못한 값</h4>
           <ul className="cmd-facts">
-            {view.unavailable.map((u) => (
+            {uncounted.map((u) => (
               <li key={u.key}>
                 {valueLabel(u.key)}: 세지 못함<span className="muted"> · {unavailableText(u.reason)}</span>
               </li>

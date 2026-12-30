@@ -93,6 +93,8 @@ export const COMMAND_NAMES: Record<CommandKind, string> = {
   PG_ASSIGN: '결제사 지정',
 };
 
+export const isCommandKind = (value: string): value is CommandKind => Object.hasOwn(COMMAND_NAMES, value);
+
 /** 무엇에 거는 명령인가: 고른 회차에만, 회차와 전체 가운데 골라서, 늘 모든 공연에 */
 export type CommandTargetKind = 'EVENT' | 'EVENT_OR_ALL' | 'ALL';
 const TARGETS: Record<CommandKind, CommandTargetKind> = {

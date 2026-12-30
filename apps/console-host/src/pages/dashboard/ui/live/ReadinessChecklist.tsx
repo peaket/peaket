@@ -54,9 +54,9 @@ export const ITEM_LABEL: Record<string, string> = {
   synthetic: '대기실·상세·결제 종합 합성 점검',
   'oncall-test': '온콜 채널 시험 발송',
   'clock-offset': '시계 오프셋 ≤ 20ms',
-  credentials: '갱신이 늦은 인증서(SEV2 기준) 없음·배치 기기 자격이 역할 유효 끝 뒤까지 유효',
+  credentials: '만료가 급한 인증서 없음(현장 기기의 자격은 저절로 보지 않습니다)',
   'cross-region-backup': '마지막 교차 리전 백업 성공',
-  deployments: '진행 중 배포 0건(대형·중형 공연)',
+  deployments: '진행 중 배포 0건(소형 공연은 표시만)',
   'freeze-window': '변경 동결 창 적용',
   'managed-maintenance': '겹치는 관리형 유지보수 없음',
   'cdn-hit-ratio': 'CDN 엣지 캐시 적중률(직전 15분 90% 이상, 요청 1,000건 미만은 판정 보류)',
@@ -127,7 +127,7 @@ function judgeWindowOf({ judgeableFrom, judgeableUntil }: Readiness, nowMs: numb
 
 function windowText({ judgeableFrom, judgeableUntil }: Readiness, state: JudgeWindow): string {
   if (state === 'before') return `판정은 ${kstDateTime(judgeableFrom)}(오픈 30분 전)부터 할 수 있습니다.`;
-  if (state === 'closed') return `판정을 받는 시간이 ${kstDateTime(judgeableUntil)}(오픈 20분 전)에 끝났습니다. 판정이 없으면 No-Go로 봅니다.`;
+  if (state === 'closed') return `판정을 받는 시간이 ${kstDateTime(judgeableUntil)}(오픈 20분 전)에 끝났습니다. 판정이 없으면 No-Go로 봅니다. 그래도 오픈은 예정대로 열립니다.`;
   return judgeableUntil ? `판정은 ${kst(judgeableUntil)}(오픈 20분 전)까지 받습니다. 그때까지 판정이 없으면 No-Go로 봅니다.` : '판정을 받는 시간을 알 수 없습니다.';
 }
 
@@ -160,11 +160,36 @@ function JudgeButton({ readiness, judgeWindow, onJudge }: { readiness: Readiness
   );
 }
 
+/** 오픈 앞뒤에서 늦출지 정해야 하는가: 지금 결과나 마지막 판정이 No-Go이거나, 판정 없이 받는 시간이 끝났다 */
+function isNoGoStanding({ stage, preview, lastJudgement }: Readiness, judgeWindow: JudgeWindow): boolean {
+  if (stage !== 't30' && stage !== 't0') return false;
+  if (judgeWindow === 'closed') return lastJudgement?.verdict !== 'go';
+  return preview.verdict === 'no-go' || lastJudgement?.verdict === 'no-go';
+}
+
+function HoldNotice({ role, onHold }: Pick<ReadinessChecklistProps, 'role' | 'onHold'>) {
+  const isPhone = useLayout() === 'phone';
+  return (
+    <div className="col t-xs" style={{ gap: 8 }}>
+      <p>
+        No-Go여도 오픈은 저절로 멈추지 않습니다. 늦추려면 대기열 들여보내기 멈춤과 대기실 공지를 보내야 합니다. 보낸 명령은 <Link to="/commands">운영 명령</Link>에서 봅니다.
+      </p>
+      {canJudge(role) && !isPhone ? (
+        <button className="btn btn-danger btn-block" type="button" onClick={onHold}>
+          들여보내기 멈춤과 공지 보내기
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 export interface ReadinessChecklistProps {
   readiness: Readiness;
   role: string | null | undefined;
   /** [Go/No-Go 판정]을 눌렀을 때(대화상자를 연다) */
   onJudge?: () => void;
+  /** 들여보내기 멈춤과 공지를 보내는 대화상자를 연다 */
+  onHold?: () => void;
   range?: TimeRange;
   /** 판정 창 안인가(없으면 judgeableFrom·judgeableUntil과 지금 시각으로 본다) */
   nowMs?: number;
@@ -172,7 +197,7 @@ export interface ReadinessChecklistProps {
   status?: ReactNode;
 }
 
-export function ReadinessChecklist({ readiness, role, onJudge, range, nowMs, status }: ReadinessChecklistProps) {
+export function ReadinessChecklist({ readiness, role, onJudge, onHold, range, nowMs, status }: ReadinessChecklistProps) {
   const r = readiness;
   const req = r.items.filter((i) => i.group === 'required');
   const rec = r.items.filter((i) => i.group === 'recommended');
@@ -233,11 +258,7 @@ export function ReadinessChecklist({ readiness, role, onJudge, range, nowMs, sta
           <p className="t-xs muted" id="w-gng-window">
             {windowText(r, judgeWindow)}
           </p>
-          {noGo ? (
-            <p className="t-xs">
-              No-Go로 시작하면 <Link to="/commands">운영 명령</Link>에서 대기열 들여보내기 멈춤과 대기실 공지를 보냅니다.
-            </p>
-          ) : null}
+          {isNoGoStanding(r, judgeWindow) ? <HoldNotice role={role} onHold={onHold} /> : null}
           <div className="divider" />
           <h3 className="eyebrow">판정 기록</h3>
           {r.lastJudgement ? <LastJudgement judgement={r.lastJudgement} /> : <p className="t-sm muted">이 회차의 판정이 아직 없습니다. 판정과 사유는 감사 로그에 남습니다.</p>}

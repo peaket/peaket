@@ -10,4 +10,7 @@ export const MY_APPROVALS_HREF = '/commands?view=approvals';
 
 /** 공지 관리에서 승인된 대기실 문구를 들고 명령 7의 작성 판을 연다. 회차는 작성 판에서 고른다 */
 export const LOBBY_TEMPLATE_PARAM = 'lobbyTemplate';
+/** 다른 화면이 고른 명령의 작성 판을 연다. 값은 작성 판의 명령 이름(pages/commands/model/command-form.ts CommandKind)이다 */
+export const COMPOSE_PARAM = 'compose';
+export const composeCommandHref = (kind: string, eventId: string): string => `/commands?${new URLSearchParams({ event: eventId, [COMPOSE_PARAM]: kind })}`;
 export const showLobbyNoticeHref = (templateId: string): string => `/commands?${LOBBY_TEMPLATE_PARAM}=${encodeURIComponent(templateId)}`;

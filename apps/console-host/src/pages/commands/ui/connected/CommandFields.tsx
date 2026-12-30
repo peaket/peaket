@@ -225,7 +225,7 @@ export function CommandFields({ draft, onChange, onChooseEvent, currentTarget, a
     case 'AUTOMATION_STOP':
       return (
         <p className="hint">
-          입장 자동 조절, 에러 예산에 따른 자동 감축, Degraded 후보 추천이 모두 멈추고 목표는 지금 자리에 머뭅니다. 서버 수를 늘리고 줄이는 일은 계속됩니다. 다시 켜기는 2인 승인이고, 48시간 안에 사후 검토 보고서를 씁니다.
+          입장 자동 조절, 허용한 실패를 많이 썼을 때의 자동 감축, 켤 수 있는 장애 대응 안내가 모두 멈추고 목표는 지금 자리에 머뭅니다. 서버 수를 늘리고 줄이는 일은 계속됩니다. 다시 켜기는 2인 승인이고, 48시간 안에 사후 검토 보고서를 씁니다.
         </p>
       );
     case 'PG_ASSIGN':
