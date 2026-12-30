@@ -46,6 +46,22 @@ describe('모의 기관', () => {
     for (const label of ['본인확인 완료', '취소', '실패', '기관 장애', 'POST 본문', '쿼리']) expect(html).toContain(label);
   });
 
+  test('I-T45_돌아올주소가여럿이면_기관창에서고른등록주소로돌아가고_목록밖의차례는400이다', async () => {
+    const staffUrl = 'http://staff.localhost:3000/verify/return';
+    const two = await startMockIdv({ port: 0, returnUrl: `${RETURN_URL},${staffUrl}`, secret: AGENCY_SECRET, env: { PEAKET_ENV: 'ci' } });
+    const send = (path: string, body: Record<string, string>) => fetch(new URL(path, two.url), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form({ verificationId: ID, ...body }) });
+    const complete = (choice: Record<string, string>) => send('/verify/complete', { action: 'complete', person: 'kim', returnStyle: 'post', ...choice });
+    try {
+      expect(await (await send('/verify', {})).text()).toContain('staff.localhost:3000');
+      expect(autoForm(await (await complete({ returnTo: '1' })).text()).action).toBe(staffUrl);
+      expect(autoForm(await (await complete({})).text()).action).toBe(RETURN_URL);
+      expect((await complete({ returnTo: '2' })).status).toBe(400);
+      expect((await complete({ returnTo: 'http://evil.example' })).status).toBe(400);
+    } finally {
+      await two.close();
+    }
+  });
+
   test('I-T45_건ID모양이아니면_400이고값을화면에넣지않는다', async () => {
     const bad = '"><script>alert(1)</script>';
     const r = await post('/verify', { verificationId: bad });

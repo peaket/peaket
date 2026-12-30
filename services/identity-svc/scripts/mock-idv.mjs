@@ -56,8 +56,12 @@ export function sealResult(secret, body) {
  */
 const html = (status, body, headers = {}) => ({ status, body, headers: { 'content-type': 'text/html; charset=utf-8', ...headers } });
 
-/** 결과를 고르는 화면 @param {string} id @param {string} nonce @param {string} prefix 같은 출처로 묶을 경로 접두사(빈 글자면 없음) */
-function choosePage(id, nonce, prefix) {
+/** 결과를 고르는 화면 @param {string} id @param {string} nonce @param {string} prefix 같은 출처로 묶을 경로 접두사(빈 글자면 없음) @param {string[]} returnHosts 돌아갈 주소들의 호스트 */
+function choosePage(id, nonce, prefix, returnHosts) {
+  // 로그인 쿠키가 호스트마다 달라, 기관 창을 연 화면과 같은 호스트로 돌아가야 결과를 전할 수 있다
+  const returnChoice = returnHosts.length < 2 ? '' : `<fieldset><legend>돌아갈 화면(창을 연 곳)</legend>
+${returnHosts.map((host, i) => `<label><input type="radio" name="returnTo" value="${i}"${i === 0 ? ' checked' : ''}> ${esc(host)}</label>`).join('\n')}
+</fieldset>`;
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>모의 본인확인기관</title><style nonce="${nonce}">body{font-family:system-ui,sans-serif;margin:0;padding:24px;max-width:420px}h1{font-size:20px}
 label{display:block;margin:12px 0 4px;font-size:14px}input[type=text],input[type=date]{width:100%;padding:8px;font-size:16px;box-sizing:border-box}
@@ -77,6 +81,7 @@ button{padding:10px 14px;font-size:15px}.note{color:#555;font-size:13px}</style>
 <label><input type="radio" name="returnStyle" value="post" checked> POST 본문으로 돌려주기</label>
 <label><input type="radio" name="returnStyle" value="query"> 쿼리로 돌려주기</label>
 </fieldset>
+${returnChoice}
 <div class="row">
 <button type="submit" name="action" value="complete">본인확인 완료</button>
 <button type="submit" name="action" value="cancel">취소</button>
@@ -127,7 +132,7 @@ function pathPrefixOf(raw) {
 }
 
 /**
- * 모의 기관을 띄운다
+ * 모의 기관을 띄운다. returnUrl은 기관에 등록한 돌아올 주소이고, 여럿이면 쉼표로 잇는다(팬 웹과 현장 스태프 화면은 호스트가 다르다)
  * @param {{ port?: number, host?: string, returnUrl: string, secret?: Uint8Array, env?: Record<string, string | undefined>, now?: () => number, pathPrefix?: string }} o
  * @returns {Promise<{ url: string, close: () => Promise<void> }>}
  */
@@ -141,9 +146,8 @@ export async function startMockIdv(o) {
   // 개발용 값은 공개 저장소에 있어 누구나 결과 값을 서명할 수 있다. demo에서는 쓰지 않는다(시험 어댑터와 같다)
   if (peaketEnv === 'demo' && !o.secret) throw new Error('demo에서는 PEAKET_TEST_VERIFICATION_SECRET가 있어야 한다(개발용 값을 쓰지 않는다)');
   if (o.secret && o.secret.length < MIN_SECRET_BYTES) throw new Error(`시험 기관 비밀은 ${MIN_SECRET_BYTES}바이트 이상이다`);
-  const ret = new URL(o.returnUrl);
-  if (ret.protocol !== 'http:' && ret.protocol !== 'https:') throw new Error(`돌아올 주소는 http·https만 받는다: ${o.returnUrl}`);
-  const returnUrl = ret.toString();
+  const registered = o.returnUrl.split(',').map((raw) => new URL(raw.trim()));
+  if (registered.some((url) => url.protocol !== 'http:' && url.protocol !== 'https:')) throw new Error(`돌아올 주소는 http·https만 받는다: ${o.returnUrl}`);
   const secret = o.secret ?? Buffer.from(DEV_SECRET);
   const now = o.now ?? Date.now;
 
@@ -155,7 +159,7 @@ export async function startMockIdv(o) {
     // DNS 리바인딩: 루프백 이름이나 기관에 등록한 돌아올 주소의 호스트로 온 요청만 받는다.
     // 로컬 데모는 같은 출처(www)의 /mock-idv 경로로 들어와 Host가 돌아올 주소 호스트와 같다
     const host = (req.headers.host ?? '').toLowerCase();
-    const allowedHosts = new Set([`127.0.0.1:${boundPort}`, `localhost:${boundPort}`, ret.host.toLowerCase()]);
+    const allowedHosts = new Set([`127.0.0.1:${boundPort}`, `localhost:${boundPort}`, ...registered.map((url) => url.host.toLowerCase())]);
     if (!allowedHosts.has(host)) return html(421, '<!doctype html><p>Misdirected Request</p>', { 'cache-control': 'no-store' });
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     let pathname = url.pathname;
@@ -165,14 +169,14 @@ export async function startMockIdv(o) {
       else return html(404, '<!doctype html><p>없는 주소</p>', { 'cache-control': 'no-store' });
     }
     const nonce = randomBytes(16).toString('base64');
-    const csp = `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; form-action 'self' ${ret.origin}; base-uri 'none'; frame-ancestors 'none'`;
+    const csp = `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; form-action 'self' ${registered.map((url) => url.origin).join(' ')}; base-uri 'none'; frame-ancestors 'none'`;
     const common = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'content-security-policy': csp };
     if (req.method !== 'POST') return html(405, '<!doctype html><p>POST만 받는다</p>', { ...common, allow: 'POST' });
     const f = await formOf(req);
     if (!f) return html(400, '<!doctype html><p>양식이 틀렸다</p>', common);
     const id = f.get('verificationId') ?? '';
     if (!UUID.test(id)) return html(400, '<!doctype html><p>건 ID가 틀렸다</p>', common);
-    if (pathname === '/verify') return html(200, choosePage(id, nonce, prefix), common);
+    if (pathname === '/verify') return html(200, choosePage(id, nonce, prefix, registered.map((url) => url.host)), common);
     if (pathname !== '/verify/complete') return html(404, '<!doctype html><p>없는 주소</p>', common);
     const action = f.get('action') ?? '';
     const outcome = Object.hasOwn(ACTIONS, action) ? ACTIONS[/** @type {keyof typeof ACTIONS} */ (action)] : undefined;
@@ -180,7 +184,9 @@ export async function startMockIdv(o) {
     const person = f.get('person') ?? '';
     const birth = f.get('birth') ?? '';
     const phone = f.get('phone') ?? '';
-    if (!outcome || (style !== 'post' && style !== 'query') || person.length > 64 || (birth !== '' && !BIRTH.test(birth)) || !/^[0-9+\- ()]{0,20}$/.test(phone)) return html(400, '<!doctype html><p>고른 값이 틀렸다</p>', common);
+    // 등록한 주소의 차례만 받는다(주소 자체는 받지 않는다)
+    const returnTo = registered[Number(f.get('returnTo') ?? 0)];
+    if (!outcome || !returnTo || (style !== 'post' && style !== 'query') || person.length > 64 || (birth !== '' && !BIRTH.test(birth)) || !/^[0-9+\- ()]{0,20}$/.test(phone)) return html(400, '<!doctype html><p>고른 값이 틀렸다</p>', common);
     if (outcome === 'VERIFIED' && person.length === 0) return html(400, '<!doctype html><p>이름표를 적어 주세요</p>', common);
     /** @type {{ v: 1, tx: string, outcome: string, person?: string, birth?: string, phone?: string, iat: number }} */
     const body = { v: 1, tx: id, outcome, iat: now() };
@@ -190,6 +196,7 @@ export async function startMockIdv(o) {
       if (phone) body.phone = phone;
     }
     const sealed = sealResult(secret, body);
+    const returnUrl = returnTo.toString();
     if (style === 'query') {
       const to = new URL(returnUrl);
       for (const [k, v] of Object.entries(sealed)) to.searchParams.set(k, v);
