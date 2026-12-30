@@ -14,7 +14,14 @@ async function findPlaces(q: string): Promise<PlaceItem[]> {
   return (r.data.items ?? []).flatMap((p) => (typeof p.placeId === 'string' && typeof p.name === 'string' && typeof p.address === 'string' && p.status !== 'CLOSED' ? [{ placeId: p.placeId, name: p.name, address: p.address }] : []));
 }
 
-export function RequestedPlaceLink({ requestedName, draft, desk }: { requestedName: string; draft: ApprovalDraft; desk: ReviewDesk }) {
+export interface RequestedPlaceLinkProps {
+  requestedName: string;
+  requestedAddress: string;
+  draft: ApprovalDraft;
+  desk: ReviewDesk;
+}
+
+export function RequestedPlaceLink({ requestedName, requestedAddress, draft, desk }: RequestedPlaceLinkProps) {
   const { setNotice, write, busy } = desk;
   const isLocked = !write || busy;
   const [query, setQuery] = useState(requestedName);
@@ -24,6 +31,7 @@ export function RequestedPlaceLink({ requestedName, draft, desk }: { requestedNa
   return (
     <>
       <p className="t-xs muted">파트너가 요청한 새 공연장입니다. 기존 공연장을 고르거나 새로 만들어 승인과 함께 잇습니다.</p>
+      {requestedAddress ? <p className="t-sm">파트너가 적은 주소: {requestedAddress}</p> : null}
       <form
         className="row wrap"
         style={{ gap: 6 }}
@@ -59,6 +67,7 @@ export function RequestedPlaceLink({ requestedName, draft, desk }: { requestedNa
       {isCreating ? (
         <CreatePlaceDialog
           initialName={requestedName}
+          initialAddress={requestedAddress}
           desk={desk}
           onCreated={(created) => {
             prepend(created);

@@ -33,6 +33,13 @@ export interface SaleApprovalInput {
   pgDefaults?: PgDefaults;
 }
 
+/** 승인하면 회차들이 쓰게 될 기본 결제사. 이미 지정한 회차는 그 결제사, 지정이 없거나 새로 더한 회차는 플랫폼 기본값이다. 취소한 회차는 세지 않는다 */
+export function approvedPgsOf(st: Pick<SaleState, 'events' | 'addedEvents'>, defaults: PgDefaults): ReadonlySet<PgName> {
+  const pgs = new Set<PgName>(st.events.filter((e) => e.status !== 'CANCELLED').map((e) => e.pgPrimary ?? defaults.primary));
+  if (st.addedEvents.length > 0) pgs.add(defaults.primary);
+  return pgs;
+}
+
 /**
  * 승인 결과를 공개본 상태로 만든다(순수 함수). DB를 쓰지 않는다.
  * 변경분(pendingRules·eventChanges)을 공개본에 덮고, 더한 회차를 events에 붙인 뒤 시작 시각 순으로 정렬한다.

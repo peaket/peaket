@@ -272,6 +272,14 @@ test('LCH-090 ㉣ 한 공연에 보낸 판매 중지 요청은 다른 공연에�
   }
 });
 
+test('LCH-080 파트너가 적은 공연장 주소를 보이고, 새로 만들기 창에 이름과 함께 채워 둔다', async (t) => {
+  const s = await openReviews(t, reviewServer(detail(1, { placeId: null, placeName: '새 공연장', requestedPlace: true, requestedPlaceAddress: '서울 가짜구 1' })));
+  assert.ok(s.text().includes('파트너가 적은 주소: 서울 가짜구 1'));
+  await s.click(s.button('새로 만들기'));
+  assert.equal(s.byId('sr-place-name').props.value, '새 공연장');
+  assert.equal(s.byId('sr-place-address').props.value, '서울 가짜구 1');
+});
+
 test('LCH-080 공연장 만들기의 답을 기다리는 동안 다시 눌러도 한 번만 보낸다', async (t) => {
   const answer = held(done(201, { placeId: 'place-9' }));
   const s = await openReviews(t, reviewServer(detail(1, { placeId: null, placeName: '새 공연장', requestedPlace: true }), {

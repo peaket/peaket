@@ -32,7 +32,7 @@ export function PlaceSection({ detail, draft, canDecide, desk }: PlaceSectionPro
           ) : null}
         </span>
       </span>
-      {detail.requestedPlace && canDecide ? <RequestedPlaceLink requestedName={detail.placeName ?? ''} draft={draft} desk={desk} /> : null}
+      {detail.requestedPlace && canDecide ? <RequestedPlaceLink requestedName={detail.placeName ?? ''} requestedAddress={detail.requestedPlaceAddress ?? ''} draft={draft} desk={desk} /> : null}
     </div>
   );
 }

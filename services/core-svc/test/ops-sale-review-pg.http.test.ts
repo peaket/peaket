@@ -132,6 +132,30 @@ describe('R-T19 판매 승인 때 결제사 지정 고정(HTTP)', () => {
     expect(repo.events.get(p.eventIds[0]!)?.pgPrimary).toBeUndefined();
   });
 
+  test('R-T19 ⑤_ 회차에 지정한 결제사가 켜져 있으면 플랫폼 기본 결제사가 꺼져 있어도 승인하고, 지정은 그대로 둔다', async () => {
+    payout.views.set(TENANT, readyView({ portoneEnabled: false, tossEnabled: true }));
+    const p = production(1);
+    const eventId = p.eventIds[0]!;
+    repo.events.set(eventId, { ...repo.events.get(eventId)!, pgPrimary: 'TOSS' });
+    const r = await approval(p.id, { scales: [{ eventId, scale: 'SMALL' }], placeId: PLACE });
+    expect(r.statusCode).toBe(200);
+    expect(repo.events.get(eventId)?.pgPrimary).toBe('TOSS');
+  });
+
+  test('R-T19 ⑤_ 지정한 결제사가 꺼진 회차가 하나라도 있으면 422이고, 취소한 회차의 결제사는 보지 않는다', async () => {
+    payout.views.set(TENANT, readyView({ tossEnabled: false }));
+    const p = production(2);
+    const [kept, tossEvent] = p.eventIds as [string, string];
+    const scales = [kept, tossEvent].map((eventId) => ({ eventId, scale: 'SMALL' }));
+    repo.events.set(tossEvent, { ...repo.events.get(tossEvent)!, pgPrimary: 'TOSS' });
+    const refused = await approval(p.id, { scales, placeId: PLACE });
+    expect(refused.statusCode).toBe(422);
+    expect(problem(refused).type).toBe(`${P}sale-review-pg-unavailable`);
+
+    repo.events.set(tossEvent, { ...repo.events.get(tossEvent)!, status: 'CANCELLED' });
+    expect((await approval(p.id, { scales, placeId: PLACE })).statusCode).toBe(200);
+  });
+
   test('R-T19 ④_ 채널 상태를 읽지 못하면 503이고 승인하지 않는다', async () => {
     payout.readError = payoutProblem('payout-dependency-unavailable', 503);
     const p = production(1);

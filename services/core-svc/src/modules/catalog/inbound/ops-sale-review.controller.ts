@@ -60,6 +60,7 @@ const SaleReviewDetailView = z
     placeId: z.string().nullable(),
     placeName: z.string().nullable(),
     requestedPlace: z.boolean(),
+    requestedPlaceAddress: z.string().nullable(),
     artists: z.array(z.object({ artistId: z.string().nullable(), name: z.string() }).passthrough()),
     accessibleSeatingCheck: z.boolean().nullable(),
     accessibleSeating: z

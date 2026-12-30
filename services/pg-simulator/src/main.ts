@@ -3,7 +3,7 @@ import { loadSimulatorConfig } from './config.js';
 import { buildSimulatorApp } from './server.js';
 
 const config = loadSimulatorConfig(process.env);
-const app = buildSimulatorApp({ secretKey: config.secretKey, seed: config.seed, confirmLatency: config.confirmLatency });
+const app = buildSimulatorApp({ secretKey: config.secretKey, seed: config.seed, confirmLatency: config.confirmLatency, tossPayoutSecurityKey: config.tossPayoutSecurityKey });
 const address = await app.listen({ host: config.host, port: config.port });
 process.stdout.write(`pg-simulator listening ${address}\n`);
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

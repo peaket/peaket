@@ -1,4 +1,4 @@
-// SCR-048 공연장 새로 만들기(LCH-080). 열 때마다 요청한 이름에서 새로 적고, 실패하면 창과 적은 글을 남긴다.
+// SCR-048 공연장 새로 만들기(LCH-080). 열 때마다 요청한 이름과 주소에서 새로 적고, 실패하면 창과 적은 글을 남긴다.
 import { useState, type FormEvent } from 'react';
 import { Overlay } from '@/shared/ui/Overlay';
 import { saleReviewProblem } from '../model/sale-review';
@@ -13,14 +13,15 @@ const FIELDS = [
 
 export interface CreatePlaceDialogProps {
   initialName: string;
+  initialAddress: string;
   desk: ReviewDesk;
   onCreated(created: PlaceItem): void;
   onClose(): void;
 }
 
-export function CreatePlaceDialog({ initialName, desk, onCreated, onClose }: CreatePlaceDialogProps) {
+export function CreatePlaceDialog({ initialName, initialAddress, desk, onCreated, onClose }: CreatePlaceDialogProps) {
   const { setNotice, busy, setBusy } = desk;
-  const [form, setForm] = useState({ name: initialName, address: '', region: '', reason: '' });
+  const [form, setForm] = useState({ name: initialName, address: initialAddress, region: '', reason: '' });
   const [problem, setProblem] = useState<string | null>(null);
 
   const create = async (e: FormEvent) => {

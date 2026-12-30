@@ -396,7 +396,7 @@ export class MemorySaleStore implements SaleStore {
     if (!p || p.saleReview === 'DRAFT') return undefined;
     const policy = this.repo.salePolicies.get(productionId);
     const events = this.#events(productionId, true);
-    const requestedName = typeof (p.requestedPlace as { name?: unknown } | null | undefined)?.name === 'string' ? (p.requestedPlace as { name: string }).name : null;
+    const requested = p.requestedPlace as { name?: string; address?: string } | null | undefined;
     return {
       productionId: p.id,
       title: p.title,
@@ -410,8 +410,9 @@ export class MemorySaleStore implements SaleStore {
       verifiedAt: this.repo.promoters.get(p.promoterId)?.verifiedAt ?? null,
       salePolicy: policy?.pending ?? policy?.rules ?? [],
       placeId: p.placeId,
-      placeName: p.placeId !== null ? (this.repo.placeNames.find((x) => x.id === p.placeId)?.name ?? null) : requestedName,
+      placeName: p.placeId !== null ? (this.repo.placeNames.find((x) => x.id === p.placeId)?.name ?? null) : (requested?.name ?? null),
       requestedPlace: p.placeId === null && p.requestedPlace != null,
+      requestedPlaceAddress: p.placeId === null ? (requested?.address ?? null) : null,
       artists: [
         ...this.#artists(productionId).map((a) => ({ artistId: a.artistId, name: a.name })),
         ...(Array.isArray(p.requestedArtists) ? (p.requestedArtists as { name: string; sortOrder: number }[]) : [])

@@ -4,6 +4,7 @@ import { DEFAULT_CONFIRM_LATENCY, type LatencySpec } from './latency.js';
 
 export const SIMULATOR_ENVS = ['local', 'ci', 'demo', 'staging'] as const;
 export const SECRET_KEY = /^sim_sk_[A-Za-z0-9_-]{16,}$/;
+const SECURITY_KEY = /^[0-9a-fA-F]{64}$/;
 
 export interface SimulatorConfig {
   secretKey: string;
@@ -11,6 +12,8 @@ export interface SimulatorConfig {
   port: number;
   seed: number | undefined;
   confirmLatency: LatencySpec;
+  /** 토스 지급대행 흉내의 보안 키. 없으면 그 경로를 열지 않는다 */
+  tossPayoutSecurityKey: Buffer | undefined;
 }
 
 export class SimulatorConfigError extends Error {
@@ -30,7 +33,9 @@ export function loadSimulatorConfig(env: Readonly<Record<string, string | undefi
   if (!(Number.isInteger(port) && port >= 0 && port <= 65_535)) throw new SimulatorConfigError(`PG_SIMULATOR_PORT가 포트 번호가 아니다: ${env.PG_SIMULATOR_PORT}`);
   const seed = env.PG_SIMULATOR_SEED === undefined ? undefined : Number(env.PG_SIMULATOR_SEED);
   if (seed !== undefined && !Number.isSafeInteger(seed)) throw new SimulatorConfigError(`PG_SIMULATOR_SEED가 정수가 아니다: ${env.PG_SIMULATOR_SEED}`);
-  return { secretKey, host: env.PG_SIMULATOR_HOST || '127.0.0.1', port, seed, confirmLatency: parseLatencyEnv(env.PG_SIMULATOR_LATENCY) };
+  const securityKey = env.PG_SIMULATOR_TOSS_SECURITY_KEY || undefined;
+  if (securityKey !== undefined && !SECURITY_KEY.test(securityKey)) throw new SimulatorConfigError('PG_SIMULATOR_TOSS_SECURITY_KEY는 64자 hex여야 한다');
+  return { secretKey, host: env.PG_SIMULATOR_HOST || '127.0.0.1', port, seed, confirmLatency: parseLatencyEnv(env.PG_SIMULATOR_LATENCY), tossPayoutSecurityKey: securityKey === undefined ? undefined : Buffer.from(securityKey, 'hex') };
 }
 
 /** default | none | fixed:<ms> | lognormal:<중앙값 ms>:<p99 ms> */

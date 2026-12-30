@@ -593,7 +593,7 @@ export class DrizzleSaleStore implements SaleStore {
           sale_policy: unknown;
           pending_revision: unknown;
           place_id: string | null;
-          requested_place: { name?: string } | null;
+          requested_place: { name?: string; address?: string } | null;
           requested_artists: { name?: string; sortOrder?: number }[] | null;
           accessible_seating_check: unknown;
           youth_harmless_declared_at: Date | string | null;
@@ -660,6 +660,7 @@ export class DrizzleSaleStore implements SaleStore {
       placeId: p.place_id,
       placeName: p.place_name ?? (typeof p.requested_place?.name === 'string' ? p.requested_place.name : null),
       requestedPlace: p.place_id === null && p.requested_place !== null,
+      requestedPlaceAddress: p.place_id === null ? (p.requested_place?.address ?? null) : null,
       artists: [...linked.map((a) => ({ artistId: a.artistId, name: a.name })), ...requested],
       accessibleSeatingCheck: accessibleSeatingOf(p.accessible_seating_check)?.confirmed ?? null,
       accessibleSeating: accessibleSeatingOf(p.accessible_seating_check),

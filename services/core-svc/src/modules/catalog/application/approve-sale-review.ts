@@ -7,10 +7,10 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, PLATFORM_LOGGER, type PlatformLogger, ProblemError } from '@peaket/platform';
 import { saleReviewApprovedEntry } from '../../notify/index.js';
-import { PG_DEFAULTS, type PgDefaults, type SaleApprovalInput, type ShowScale } from '../domain/sale-approval.js';
+import { approvedPgsOf, PG_DEFAULTS, type PgDefaults, type SaleApprovalInput, type ShowScale } from '../domain/sale-approval.js';
 import { eligibleListKeys } from '../domain/event-sale-config.js';
 import { CDN_INVALIDATION, type CdnInvalidation } from '../domain/media-ports.js';
-import { missingPayoutConditions, PAYOUT_REGISTRATION, PAYOUT_REGISTRATION_UNWIRED, type PayoutRegistrationPort } from '../domain/payout-registration-port.js';
+import { missingPayoutConditions, PAYOUT_REGISTRATION, PAYOUT_REGISTRATION_UNWIRED, type PayoutRegistrationPort, type PayoutRegistrationView } from '../domain/payout-registration-port.js';
 import { OPS_SALE_STORE, type SaleStore } from '../domain/sale-ports.js';
 import type { SaleState } from '../domain/sale-ports.js';
 import { OPS_CATALOG_STORE, type OpsCatalogStore } from '../domain/ops-catalog-ports.js';
@@ -63,7 +63,7 @@ export class ApproveSaleReview {
     if (before.production.saleReview === 'SUBMITTED' || before.production.saleReview === 'REJECTED') {
       await this.checkLinks(before, q, true);
     }
-    await this.checkPayout(q.productionId, tenantId);
+    const registration = await this.checkPayout(before, tenantId);
     const input: SaleApprovalInput = {
       now: new Date(this.clock.now()),
       scales: q.scales,
@@ -83,6 +83,8 @@ export class ApproveSaleReview {
           throw new ProblemError({ type: 'sale-review-not-submitted', status: 409, title: '판매 승인 대기 중인 공연이 아닙니다' });
         }
         this.assertOpens(st);
+        // 잠그기 전에 본 뒤로 운영자가 회차의 결제사를 바꿨을 수 있다
+        this.assertPgChannels(st, registration);
         // 요청 뒤에 좌석맵을 바꿨거나 이 검사가 생기기 전에 낸 요청도 여기서 막는다. 이미 승인된 공연의 판매는 그대로 이어진다(ADR-0554)
         try {
           assertGateZones(await tx.gateZoneGaps());
@@ -189,10 +191,20 @@ export class ApproveSaleReview {
     }
   }
 
-  /** 지급대행 조건을 보고 판매자 확인을 쓴다. 실패면 던지고 승인 트랜잭션을 열지 않는다 */
-  private async checkPayout(productionId: string, tenantId: string): Promise<void> {
+  /** 회차마다 승인 뒤 쓸 결제사의 채널이 켜져 있어야 한다(R-T19, payment §2.2, ADR-0062 결정 33) */
+  private assertPgChannels(st: SaleState, registration: PayoutRegistrationView): void {
+    if (this.pgDefaults === undefined) return;
+    const isOn = { TOSS: registration.tossEnabled, PORTONE: registration.portoneEnabled };
+    if ([...approvedPgsOf(st, this.pgDefaults)].some((pg) => !isOn[pg])) {
+      throw new ProblemError({ type: 'sale-review-pg-unavailable', status: 422, title: '기본 결제사 채널이 꺼져 있어 승인할 수 없습니다' });
+    }
+  }
+
+  /** 지급대행 조건을 보고 판매자 확인을 쓴다. 실패면 던지고 승인 트랜잭션을 열지 않는다. 읽은 등록을 돌려준다 */
+  private async checkPayout(st: SaleState, tenantId: string): Promise<PayoutRegistrationView> {
+    const productionId = st.production.id;
     const unavailable = () => new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
-    let view;
+    let view: PayoutRegistrationView;
     try {
       view = await this.payout.read(tenantId);
     } catch (err) {
@@ -203,20 +215,16 @@ export class ApproveSaleReview {
     if (missing.length > 0) {
       throw new ProblemError({ type: 'sale-review-payout-registration-incomplete', status: 409, title: '지급대행 등록이 끝나지 않아 승인할 수 없습니다', extensions: { missing } });
     }
-    // 승인 때 고정할 기본 결제사의 채널이 꺼져 있으면 승인하지 않는다(R-T19, payment §2.2, ADR-0062 결정 33)
-    const pg = this.pgDefaults;
-    if (pg !== undefined && ((pg.primary === 'TOSS' && !view.tossEnabled) || (pg.primary === 'PORTONE' && !view.portoneEnabled))) {
-      throw new ProblemError({ type: 'sale-review-pg-unavailable', status: 422, title: '기본 결제사 채널이 꺼져 있어 승인할 수 없습니다' });
-    }
+    this.assertPgChannels(st, view);
     const detail = await this.store.opsReviewDetail(productionId);
     if (!detail) throw notFound();
     // 승인 대기·반려 공연만 승인한다. 그 밖은 아래 잠금 안의 상태 검사가 409로 닫으므로 판매자 확인을 쓰지 않는다
-    if (detail.status !== 'SUBMITTED' && detail.status !== 'REJECTED') return;
+    if (detail.status !== 'SUBMITTED' && detail.status !== 'REJECTED') return view;
     const representative = detail.seller?.representative;
     if (!detail.seller || !representative) {
       // 판매자 정보가 없으면 판매 승인 요청 전이다. 아래 상태 검사가 409로 닫는다
       this.logger?.warn({ event: 'sale_review_seller_missing', productionId }, '판매자 정보가 없어 판매자 확인을 payment에 쓰지 않았다');
-      return;
+      return view;
     }
     try {
       await this.payout.verifySeller(tenantId, { legalName: detail.seller.legalName, representative, verifiedAt: detail.verifiedAt ?? new Date(this.clock.now()) });
@@ -224,5 +232,6 @@ export class ApproveSaleReview {
       this.logger?.warn({ event: 'sale_review_seller_verify_failed', productionId, err: err instanceof ProblemError ? err.slug : (err as Error).name }, '판매자 확인을 payment에 쓰지 못해 승인하지 않았다');
       throw unavailable();
     }
+    return view;
   }
 }

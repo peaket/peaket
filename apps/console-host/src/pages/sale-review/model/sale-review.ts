@@ -110,6 +110,8 @@ export interface SaleReviewDetail {
   placeId: string | null;
   placeName: string | null;
   requestedPlace: boolean;
+  /** 파트너가 새 공연장 요청에 적은 주소 */
+  requestedPlaceAddress: string | null;
   /** 등록 아티스트와 파트너가 요청한 새 이름(artistId null)을 보이는 순서대로 합친 목록 */
   artists: SaleReviewArtist[];
   accessibleSeatingCheck: boolean | null;
@@ -279,6 +281,7 @@ export function mapSaleReviewDetail(raw: Record<string, unknown>): SaleReviewDet
     placeId: typeof raw.placeId === 'string' ? raw.placeId : null,
     placeName: typeof raw.placeName === 'string' ? raw.placeName : null,
     requestedPlace: raw.requestedPlace === true,
+    requestedPlaceAddress: typeof raw.requestedPlaceAddress === 'string' ? raw.requestedPlaceAddress : null,
     artists: mapArtists(raw.artists),
     // 호환 boolean이 없으면 jsonb 요약의 파트너 확인으로 채운다(LCH-090 ㉣)
     accessibleSeatingCheck: typeof raw.accessibleSeatingCheck === 'boolean' ? raw.accessibleSeatingCheck : (mapAccessibleSeating(raw.accessibleSeating)?.confirmed ?? null),
@@ -584,7 +587,7 @@ export function saleReviewProblem(e: unknown): { kind: SaleReviewProblemKind; me
       return { kind: 'validation', message: `오픈 시각이 이미 지난 회차${count > 0 ? ` ${count}개` : ''}가 있어 승인할 수 없습니다. 파트너가 오픈 시각을 고치도록 반려해 주세요.`, reload: false };
     }
     if (p.type === 'sale-review-images-missing') return { kind: 'validation', message: '포스터나 상세 이미지가 모두 내려가 승인할 수 없습니다. 파트너가 그림을 새로 올리도록 반려해 주세요.', reload: false };
-    if (p.type === 'sale-review-pg-unavailable') return { kind: 'validation', message: '결제사 채널이 준비되지 않았습니다. 명령 12로 다른 결제사를 지정하세요.', reload: false };
+    if (p.type === 'sale-review-pg-unavailable') return { kind: 'validation', message: '이 회차에 정한 결제사를 지금 쓸 수 없습니다. 운영 명령의 [결제사 지정]에서 다른 결제사로 바꾼 뒤 다시 승인해 주세요.', reload: false };
     if (p.type === 'sale-review-scales-missing') return { kind: 'validation', message: '회차가 바뀌어 규모가 빠진 회차가 있습니다. 다시 읽었으니 모든 회차의 규모를 골라 주세요.', reload: true };
     return { kind: 'validation', message: '승인 조건을 다시 확인해 주세요.', reload: false };
   }

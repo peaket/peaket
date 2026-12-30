@@ -1,6 +1,8 @@
 // 호스트 개발 스택(dev-stack.mjs)이 결제사 시험 키로 결제를 어떻게 띄울지 정한다. 순수 함수만 둔다(시험이 바로 부른다).
 // 결제창은 브라우저가 진짜 결제사의 스크립트로 연다. 그래서 포트원 회차에 결제사 흉내의 채널 값을 주면 결제창이 열리지 않는다(2026-12-28).
 
+import { createHash } from 'node:crypto';
+
 const PORTONE_API_URL = 'https://api.portone.io';
 /** 포트원 결제 설정. 넷이 함께 있어야 켠다(services/payment-svc/src/config.ts loadPortoneGatewayConfig와 같은 규칙) */
 export const PORTONE_KEYS = Object.freeze(['PEAKET_PG_PORTONE_SECRET', 'PEAKET_PG_PORTONE_STORE_ID', 'PEAKET_PG_PORTONE_CHANNEL_KEY', 'PEAKET_PG_PORTONE_WEBHOOK_SECRET']);
@@ -42,6 +44,24 @@ export function localPortoneEnv(secrets, simulator) {
     PEAKET_PG_PORTONE_URL: PORTONE_API_URL,
     PEAKET_PAYOUT_PORTONE_URL: simulator.url,
     PEAKET_PAYOUT_PORTONE_SECRET: simulator.secret,
+  };
+}
+
+/**
+ * 토스 지급대행(파트너에게 정산금을 보내는 기능)을 결제사 흉내에 붙이는 값. 결제가 진짜 토스 시험 키를 써도 지급대행은 늘 흉내로 간다.
+ * 본문을 잠그는 보안 키는 흉내 서버의 시험 키에서 만들어, 두 서버가 같은 값을 갖고 비밀 파일에 칸을 더하지 않는다.
+ */
+export function localTossPayoutEnv(simulator) {
+  const securityKey = createHash('sha256').update(`toss-payout:${simulator.secret}`).digest('hex');
+  return {
+    payment: {
+      PEAKET_PG_TOSS_PAYOUT_BASE_URL: simulator.url,
+      ...Object.fromEntries(['STANDARD', 'ESCROW'].flatMap((store) => [
+        [`PEAKET_PG_TOSS_PAYOUT_SECRET_KEY_${store}`, simulator.secret],
+        [`PEAKET_PG_TOSS_PAYOUT_SECURITY_KEYS_${store}`, securityKey],
+      ])),
+    },
+    simulator: { PG_SIMULATOR_TOSS_SECURITY_KEY: securityKey },
   };
 }
 

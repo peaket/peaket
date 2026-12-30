@@ -1,5 +1,5 @@
 // 시뮬레이터 HTTP 경로. 토스페이먼츠 모양 API(승인·조회·주문 ID 조회·취소), 포트원 V2 모양 API(`/payments/...`, BUILD_ORDER HOT-140),
-// 포트원 플랫폼(파트너 정산) 모양 API(`/platform/...`, F-07-7 I-08 (b), portone-platform.ts)와 시험용 제어 API(/sim/*).
+// 포트원 플랫폼(파트너 정산) 모양 API(`/platform/...`, F-07-7 I-08 (b), portone-platform.ts), 토스 지급대행 모양 API(`/v2/sellers`·`/v2/payouts`, toss-payout.ts)와 시험용 제어 API(/sim/*).
 // 토스 모양·제어 API는 시험 키 기본 인증(`Authorization: Basic base64(키 + ':')`), 포트원 모양은 `Authorization: PortOne 키`가 있어야 한다(ASVS v5.0.0-8.2.1). 요청 로그는 남기지 않는다(16.2.5).
 // 매표소 단말기 결제(`/v1/onsite/payments`, ADR-0648)는 토스 모양 쪽에 있고 같은 원장을 쓴다: 조회·취소·거래 조회는 다른 결제와 같은 경로다.
 // 정본: docs/features/payment.md §2.1(토스·포트원 모양, 매표소 단말기)·§6(가상계좌), docs/features/settlement.md §3·§5.3(플랫폼). main.ts가 이 앱을 연다.
@@ -10,7 +10,8 @@ import type { SimShipment } from './escrow.js';
 import { parseLatencySpec, type LatencySpec } from './latency.js';
 import { defaultPortoneWebhookSecret, parsePortoneIdempotencyKey, portoneAuthenticateResponse, type PortoneChannelTable, portoneCancelResponse, portoneConfirmResponse, portoneQueryResponse, PORTONE_STORE_ID, portoneTransactionView, portoneWebhookEvents } from './portone-shape.js';
 import { PLATFORM_TEMPLATES, PortonePlatformSim, type PlatformAccountTransfer, type PlatformFaultMode, type PlatformPartnerSettlement, type PlatformPayout, type PlatformTemplate } from './portone-platform.js';
-import type { SimClock } from './time.js';
+import { systemClock, type SimClock } from './time.js';
+import { TOSS_SELLER_STATUSES, TossPayoutSim, type TossSeller } from './toss-payout.js';
 
 export interface SimulatorAppOptions {
   /** sim_sk_로 시작하는 시험 키 */
@@ -24,6 +25,8 @@ export interface SimulatorAppOptions {
   portoneWebhookSecret?: string;
   /** 포트원 채널 표(채널 키 → 하위 결제사, BUILD_ORDER PRF-203). 제어 API PUT /sim/portone/channels로 바꾼다. 표에 없는 키는 SIMULATOR다 */
   portoneChannels?: Readonly<Record<string, string>>;
+  /** 토스 지급대행 본문을 여닫는 보안 키(32바이트). 없으면 지급대행 경로를 열지 않는다 */
+  tossPayoutSecurityKey?: Buffer;
 }
 
 export type SimulatorApp = FastifyInstance;
@@ -113,6 +116,8 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
   registerOnsiteRoutes(app, engine);
   registerPortoneRoutes(app, engine, portoneChannels);
   registerPlatformRoutes(app, platform);
+  const tossPayout = o.tossPayoutSecurityKey && new TossPayoutSim({ securityKey: o.tossPayoutSecurityKey, clock: o.clock ?? systemClock });
+  if (tossPayout) registerTossPayoutRoutes(app, tossPayout);
 
   registerPlatformControls(app, platform);
   registerPaymentWindowControls(app, engine, portoneChannels, portoneWebhookSecret);
@@ -123,6 +128,7 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
   app.post('/sim/reset', async (_req, reply) => {
     engine.reset();
     platform.reset();
+    tossPayout?.reset();
     return reply.code(204).send();
   });
 
@@ -369,6 +375,34 @@ function registerPlatformRoutes(app: SimulatorApp, platform: PortonePlatformSim)
       return reply.code(r.status).send(r.body);
     },
   });
+}
+
+// ---- 토스 지급대행(셀러·예약지급) 모양 API(ADR-0369). 쓰기 본문은 JWE 글이라 여기서 풀지 않고 넘긴다 ----
+const SELLER_ID = { type: 'string', pattern: '^[A-Za-z0-9_-]{1,120}$' } as const;
+
+function registerTossPayoutRoutes(app: SimulatorApp, sim: TossPayoutSim): void {
+  const answer = async (req: FastifyRequest, reply: FastifyReply) => {
+    const r = sim.handle(req.method, pathOf(req), typeof req.body === 'string' ? req.body : '', idemOf(req));
+    if (!r.sealed) return reply.code(r.status).send(r.body);
+    return reply.code(r.status).type('text/plain').send(sim.seal(r.body));
+  };
+  for (const url of ['/v2/sellers', '/v2/payouts', '/v2/payouts/:id/cancel']) app.post(url, { schema: { headers: IDEM_HEADER } }, answer);
+  app.route({ method: ['GET', 'POST'], url: '/v2/sellers/:id', handler: answer });
+  app.get('/v2/payouts/:id', answer);
+
+  // 흉내 서버가 잊은 셀러를 다시 넣거나 셀러 상태를 바꾼다(본인 확인 필요·거절 등)
+  app.put<{ Body: TossSeller }>(
+    '/sim/toss/sellers',
+    {
+      schema: {
+        body: { type: 'object', required: ['id', 'refSellerId', 'status'], additionalProperties: false, properties: { id: SELLER_ID, refSellerId: SELLER_ID, status: { type: 'string', enum: TOSS_SELLER_STATUSES } } },
+      },
+    },
+    async (req, reply) => {
+      sim.putSeller(req.body);
+      return reply.code(204).send();
+    },
+  );
 }
 
 // ---- 시험용 제어 API ----

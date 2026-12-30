@@ -1,7 +1,7 @@
 // 호스트 개발 스택이 결제사 시험 키를 읽어 어느 결제사를 켜고 회차에 무엇을 지정하는지(local-pg.mjs) 본다(2026-12-28).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, parsePgSecrets, portoneTestKeys } from './local-pg.mjs';
+import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, localTossPayoutEnv, parsePgSecrets, portoneTestKeys } from './local-pg.mjs';
 
 const TOSS = { PEAKET_PG_TOSS_SECRET_KEY: 'test_sk_a', PEAKET_PG_TOSS_CLIENT_KEY: 'test_ck_a' };
 const PORTONE = {
@@ -46,6 +46,19 @@ test('LCH-150 로컬 결제사 ⑥ 채널의 하위 결제사 표가 있으면 �
   const providers = '{"channel-key-1":"KCP_V2"}';
   assert.equal(localPortoneEnv({ ...PORTONE, PEAKET_PG_PORTONE_CHANNEL_PROVIDERS: providers }, SIM).PEAKET_PG_PORTONE_CHANNEL_PROVIDERS, providers);
   assert.deepEqual(localPortoneEnv(TOSS, SIM), {});
+});
+
+test('LCH-150 로컬 결제사 ⑧ 토스 지급대행은 두 상점 모두 결제사 흉내로 보내고, 두 서버가 같은 보안 키를 갖는다', () => {
+  const { payment, simulator } = localTossPayoutEnv(SIM);
+  const key = simulator.PG_SIMULATOR_TOSS_SECURITY_KEY;
+  assert.match(key, /^[0-9a-f]{64}$/);
+  assert.deepEqual(payment, {
+    PEAKET_PG_TOSS_PAYOUT_BASE_URL: 'http://127.0.0.1:28085',
+    PEAKET_PG_TOSS_PAYOUT_SECRET_KEY_STANDARD: 'sim_sk_x',
+    PEAKET_PG_TOSS_PAYOUT_SECURITY_KEYS_STANDARD: key,
+    PEAKET_PG_TOSS_PAYOUT_SECRET_KEY_ESCROW: 'sim_sk_x',
+    PEAKET_PG_TOSS_PAYOUT_SECURITY_KEYS_ESCROW: key,
+  });
 });
 
 test('LCH-150 로컬 결제사 ⑦ 원본(core)과 사본(payment)에 같은 지정을 쓴다: 포트원이 켜지면 한 회차만 PORTONE이다', () => {

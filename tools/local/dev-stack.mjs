@@ -13,7 +13,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { CLICKHOUSE_VOLUME, clickhouseClient, clickhouseRunArgs, migrateClickhouse, syncSeatMapRefs } from './dev-clickhouse.mjs';
 import { preparePrometheus, PROMETHEUS_VOLUME } from './dev-prometheus.mjs';
-import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, parsePgSecrets, PORTONE_KEYS, PORTONE_PROVIDERS_KEY, portoneTestKeys } from './local-pg.mjs';
+import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, localTossPayoutEnv, parsePgSecrets, PORTONE_KEYS, PORTONE_PROVIDERS_KEY, portoneTestKeys } from './local-pg.mjs';
 import { notYetOpenEventIds, staleQueueKeys } from './queue-state.mjs';
 import { prepareSnapshotSql } from './snapshot-sql.mjs';
 import { watchSource } from './source-watch.mjs';
@@ -316,6 +316,26 @@ async function registerLocalPayoutPartner({ simulatorKey, contractId }) {
     if (!res.ok && res.status !== 409) console.warn(`[dev-stack] 로컬 지급대행 파트너 등록 응답 ${res.status}`);
   } catch (e) {
     console.warn(`[dev-stack] 로컬 지급대행 파트너 등록 실패: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/**
+ * 결제 DB에 남은 토스 셀러(지급대행에 등록한 파트너)를 흉내 서버에 다시 넣는다. 흉내 서버는 다시 켜면 잊어,
+ * 이것이 없으면 이미 등록한 파트너의 판매 승인 요청과 [계좌 바꾸기]가 502로 끝난다. 실패해도 스택은 띄운다(경고만).
+ */
+async function restoreLocalTossSellers(simulatorKey) {
+  try {
+    const { rows } = await psql('peaket_demo_payment', 'select toss_seller_id, ref_seller_id, status from toss_seller');
+    for (const row of rows) {
+      const res = await fetch(`http://127.0.0.1:${P.pgSim}/sim/toss/sellers`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', authorization: `Basic ${Buffer.from(`${simulatorKey}:`).toString('base64')}` },
+        body: JSON.stringify({ id: row.toss_seller_id, refSellerId: row.ref_seller_id, status: row.status }),
+      });
+      if (!res.ok) console.warn(`[dev-stack] 로컬 토스 셀러 다시 넣기 응답 ${res.status}`);
+    }
+  } catch (e) {
+    console.warn(`[dev-stack] 로컬 토스 셀러 다시 넣기 실패: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 
@@ -867,6 +887,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       ...(tossReady ? { PEAKET_PG_DEFAULT: 'TOSS', PEAKET_PG_FALLBACK: 'none' } : {}),
     };
 
+    const tossPayout = localTossPayoutEnv({ url: `http://127.0.0.1:${P.pgSim}`, secret: keys.pgSim.secretKey });
     const bundleSecret = secret('demo-bundle-env');
     const internalToken = secret('demo-core').PEAKET_INTERNAL_TOKEN;
     const payment = {
@@ -902,6 +923,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_PG_ONSITE_SECRET_KEY: keys.pgSim.secretKey,
       PEAKET_PG_ONSITE_CHANNEL: tossReady ? 'TOSS' : 'SIMULATOR',
       ...(tossReady ? localPortoneEnv(pgSecrets, { url: `http://127.0.0.1:${P.pgSim}`, secret: keys.pgSim.secretKey }) : {}),
+      ...tossPayout.payment,
       PEAKET_PG_FALLBACK: 'none',
       // 배상금은 실제 지급대행이 없어 흉내로 접수한다(ADR-0317 결정 7). 없으면 배상 계좌 입력이 늘 503이다
       PEAKET_COMPENSATION_TRANSFER_MODE: 'fake',
@@ -1134,6 +1156,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PG_SIMULATOR_SECRET_KEY: secret('demo-pg-simulator').PG_SIMULATOR_SECRET_KEY,
       PG_SIMULATOR_PORT: String(P.pgSim),
       PG_SIMULATOR_HOST: '127.0.0.1',
+      ...tossPayout.simulator,
     };
     const mockIdv = {
       ...common,
@@ -1609,6 +1632,7 @@ async function up(argv) {
     for (const port of [P.queueMgmt, P.admissionMgmt, P.purchaseHttp, P.purchaseMgmt, P.paymentMgmt, P.ticketMgmt, P.opsMgmt, P.opsRtMgmt, P.trustMgmt, P.trustGrpc, P.realtimeMgmt, P.queueControl, P.admissionControl, P.purchaseControl, P.paymentControl, P.pgSim, P.imageGrpc, P.imageHttp, P.localEdge]) await waitPort(port, 120_000, `포트 ${port}`);
     await registerLocalPayoutHolder(envs.pgSimulator.PG_SIMULATOR_SECRET_KEY);
     await registerLocalPayoutPartner({ simulatorKey: envs.pgSimulator.PG_SIMULATOR_SECRET_KEY, contractId: envs.payment.PEAKET_PAYOUT_PORTONE_CONTRACT_ID });
+    await restoreLocalTossSellers(envs.pgSimulator.PG_SIMULATOR_SECRET_KEY);
     // 새로 시드한 회차는 판매 열기를 불러 좌석 비트맵·세대 키를 만든다(없으면 스냅샷이 503이다).
     const purchaseToken = envs.purchase.PEAKET_INTERNAL_TOKEN;
     for (const o of devContent.saleOpens) {

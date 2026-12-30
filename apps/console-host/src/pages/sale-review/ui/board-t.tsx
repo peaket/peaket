@@ -594,7 +594,7 @@ export function MainT({ v, close, go }: { v: V; close?: () => void; go?: (state:
                         <>
                           <span className="error-msg" id="c4-e">
                             <i className="ic ic-alert-circle" aria-hidden="true" />
-                            결제사 채널이 준비되지 않았습니다. 명령 12로 다른 결제사를 지정하세요
+                            이 회차에 정한 결제사를 지금 쓸 수 없습니다. 운영 명령의 [결제사 지정]에서 다른 결제사로 바꾼 뒤 다시 승인해 주세요
                           </span>
                         </>
                       ) : null}
@@ -1009,7 +1009,7 @@ export function MainT({ v, close, go }: { v: V; close?: () => void; go?: (state:
                           <div className="error-summary" id="ch-why" role="alert">
                             <span className="fw-b">승인할 수 없는 이유 1가지</span>
                             {' '}
-                            <a href="#c4-no">결제사 채널이 준비되지 않았습니다. 명령 12로 다른 결제사를 지정하세요</a>
+                            <a href="#c4-no">이 회차에 정한 결제사를 지금 쓸 수 없습니다. 운영 명령의 [결제사 지정]에서 다른 결제사로 바꾼 뒤 다시 승인해 주세요</a>
                           </div>
                         </>
                       ) : null}

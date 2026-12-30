@@ -345,7 +345,7 @@ describe('관제 판매 승인 목록·상세·반려·CDN(S-T41 ④⑤⑩)', ()
     const requested = production({ placeId: null });
     repo.productions.set(requested.id, { ...repo.productions.get(requested.id)!, requestedPlace: { name: '새 공연장', address: '서울 새로 2' } });
     const rd = JSON.parse((await detail(ops(), requested.id)).payload) as { placeId: string | null; placeName: string | null; requestedPlace: boolean };
-    expect(rd).toMatchObject({ placeId: null, placeName: '새 공연장', requestedPlace: true });
+    expect(rd).toMatchObject({ placeId: null, placeName: '새 공연장', requestedPlace: true, requestedPlaceAddress: '서울 새로 2' });
 
     // 승인은 placeId 없이 scales만으로 되고, 계약 밖 artistIds·aliases는 닫힌 본문이 400으로 막는다
     const noPlace = production({ events: 1 });

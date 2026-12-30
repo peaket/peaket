@@ -41,6 +41,11 @@ export interface OpsSaleReviewDetail {
   placeName?: string | null;
   /** 등록하지 않은 새 공연장 요청인지. 승인 본문 placeId로 잇는다 */
   requestedPlace?: boolean;
+  /**
+     * 새 공연장 요청에 파트너가 적은 주소. 요청이 아니면 null
+     * @nullable
+     */
+  requestedPlaceAddress?: string | null;
   /** 등록된 아티스트와 파트너가 요청한 새 이름을 보이는 순서대로 합친 목록(LCH-080 잔여). 승인 본문 artists로 요청 이름을 잇는다 */
   artists?: OpsSaleReviewArtist[];
   /**
