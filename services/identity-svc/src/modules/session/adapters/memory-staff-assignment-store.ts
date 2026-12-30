@@ -9,7 +9,7 @@ import {
   type ScannerSessionRecord,
   type ScannerSessionSelfRecord,
   StaffAccountInactive,
-  type StaffAssignmentPartnerView,
+  type StaffAssignmentPartnerRow,
   type StaffAssignmentRecord,
   type StaffAssignmentSelfView,
   type StaffAssignmentStatus,
@@ -146,7 +146,7 @@ export class MemoryStaffAssignmentStore implements StaffAssignmentStore {
     return row ? recordOf(row) : null;
   }
 
-  async listByEvent(i: { eventId: string; cursor?: string; limit: number; nowMs: number }): Promise<{ items: StaffAssignmentPartnerView[]; nextCursor?: string }> {
+  async listByEvent(i: { eventId: string; cursor?: string; limit: number; nowMs: number }): Promise<{ items: StaffAssignmentPartnerRow[]; nextCursor?: string }> {
     const cursor = i.cursor ? parseCursor(i.cursor) : undefined;
     const all = [...this.assignments.values()]
       .filter((a) => a.eventId === i.eventId)
@@ -159,6 +159,7 @@ export class MemoryStaffAssignmentStore implements StaffAssignmentStore {
         const nickname = a.accountId === null ? undefined : this.accounts.get(a.accountId)?.nickname;
         return {
           assignmentId: a.id,
+          accountId: a.accountId,
           eventId: a.eventId ?? '',
           ...(nickname !== undefined ? { nickname } : {}),
           role: a.role ?? 'gate_staff',
@@ -254,10 +255,10 @@ export class MemoryStaffAssignmentStore implements StaffAssignmentStore {
     };
   }
 
-  /** 그 배정의 살아 있는(끝나지 않았고 expires_at > now) 스캐너 세션의 기기 이름 */
+  /** 그 배정으로 본인이 로그인한 살아 있는(끝나지 않았고 expires_at > now) 스캐너 세션의 기기 이름 */
   #liveDeviceNameOf(assignmentId: string, nowMs: number): string | null {
     for (const s of this.sessions.values()) {
-      if (s.assignmentId === assignmentId && s.terminatedAt === null && s.expiresAt > nowMs) return s.deviceName ?? null;
+      if (s.assignmentId === assignmentId && !s.proxy && s.terminatedAt === null && s.expiresAt > nowMs) return s.deviceName ?? null;
     }
     return null;
   }
@@ -275,6 +276,22 @@ export class MemoryStaffAssignmentStore implements StaffAssignmentStore {
       if (a.promoterId === i.promoterId && a.status === 'INVITED' && (a.inviteExpiresAtMs ?? 0) > i.nowMs && (a.validUntilMs ?? 0) > i.nowMs) n++;
     }
     return n;
+  }
+
+  async eventsWithLiveAssignments(i: { afterEventId?: string; limit: number }): Promise<string[]> {
+    const events = new Set([...this.assignments.values()].filter((a) => a.status === 'INVITED' || a.status === 'ASSIGNED').map((a) => a.eventId ?? ''));
+    return [...events].filter((eventId) => eventId > (i.afterEventId ?? '')).sort().slice(0, i.limit);
+  }
+
+  async moveStaffHours(i: { eventId: string; validFromMs: number; validUntilMs: number }): Promise<number> {
+    let moved = 0;
+    for (const [id, a] of this.assignments) {
+      if (a.eventId !== i.eventId || (a.status !== 'INVITED' && a.status !== 'ASSIGNED')) continue;
+      if (a.validFromMs === i.validFromMs && a.validUntilMs === i.validUntilMs) continue;
+      this.assignments.set(id, { ...a, validFromMs: i.validFromMs, validUntilMs: i.validUntilMs });
+      moved++;
+    }
+    return moved;
   }
 
   async expireDueAssignments(nowMs: number): Promise<{ invitations: number; assignments: number }> {
@@ -329,8 +346,8 @@ export class MemoryStaffAssignmentStore implements StaffAssignmentStore {
     if (this.#statusOf(i.accountId) !== 'ACTIVE') throw new StaffAccountInactive();
     for (const [id, s] of this.sessions) {
       if (s.terminatedAt !== null) continue;
-      const a = this.assignments.get(s.assignmentId);
-      if (s.deviceId === i.deviceId || a?.accountId === i.accountId) this.sessions.set(id, { ...s, terminatedAt: i.approvedAtMs });
+      const isOwnEarlier = !i.proxy && !s.proxy && s.accountId === i.accountId;
+      if (s.deviceId === i.deviceId || isOwnEarlier) this.sessions.set(id, { ...s, terminatedAt: i.approvedAtMs });
     }
     const a = this.assignments.get(i.assignmentId);
     if (!a) throw new Error('배정을 찾을 수 없다');

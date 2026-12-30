@@ -59,6 +59,7 @@ import {
   GateFlagCases,
   ENTRY_CLOSE_EVERY_MS,
   GrpcScannerSessionCheck,
+  GrpcSignedInDevices,
   HttpCoreEntryClose,
   HttpCoreEventPolicy,
   HttpOpsAlertSink,
@@ -153,6 +154,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   let redis: Awaited<ReturnType<typeof createHotRedis>> | undefined;
   let adminAuthz: (AdminAuthzPort & { close?(): void }) | undefined;
   let scannerSessions: (ScannerSessionCheck & { terminateByDevice(i: { deviceId: string; reason: 'DEVICE_REVOKED'; atMs: number }): Promise<number>; close?(): void }) | undefined;
+  let signedInDevices: GrpcSignedInDevices | undefined;
   let service: PlatformService | undefined;
   let grpc: Awaited<ReturnType<typeof startGrpcServer>> | undefined;
   let alert: ((message: string, fields: Record<string, unknown>) => void) | undefined;
@@ -291,6 +293,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
             throw new Error('PEAKET_IDENTITY_GRPC_URL이 없어 스캐너 세션을 끝내지 못한다');
           },
         };
+    signedInDevices = config.identityGrpcUrl ? new GrpcSignedInDevices(config.identityGrpcUrl, lbProfile) : undefined;
     service = await createService({
       name: SERVICE,
       env,
@@ -309,6 +312,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
           freshness: freshnessForGate,
           sessions: scannerSessions,
           sessionLookup: scannerSessions,
+          ...(signedInDevices ? { signedInDevices } : {}),
           commands: scannerCommands,
           ...(config.scannerMtlsSecret ? { mtlsSecret: config.scannerMtlsSecret } : {}),
           alert: (message, fields) => alert?.(message, fields),
@@ -565,6 +569,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
           await startedSync?.close();
           adminAuthz?.close?.();
           scannerSessions?.close?.();
+          signedInDevices?.close();
           memberCodes?.close();
           await redis?.close().catch(() => {});
           await database.close();
@@ -587,6 +592,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     await controlSync?.close();
     adminAuthz?.close?.();
     scannerSessions?.close?.();
+    signedInDevices?.close();
     memberCodes?.close();
     await redis?.close().catch(() => {});
     await database.close().catch(() => {});
@@ -856,7 +862,7 @@ function ticketGrpcServices(d: {
     },
     {
       definition: ticketPackage().ScannerDeviceLookupService.service,
-      handlers: scannerDeviceLookupHandlers({ store: scannerStore }, (method, err) => {
+      handlers: scannerDeviceLookupHandlers({ store: scannerStore, gate: gateStore }, (method, err) => {
         logger.error({ method, err }, 'ScannerDeviceLookupService 처리 실패');
       }),
     },

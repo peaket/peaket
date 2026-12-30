@@ -64,6 +64,7 @@ describe('파트너 현장 운영 회차 요약(실제 PostgreSQL)', () => {
       eventId,
       deviceId: DEVICE,
       sessionId: SESSION,
+      staffAccountId: ACCOUNT,
       scans: [
         scanOf(eventId, await ticket(eventId, '동문'), '동문', NOW - 8_000),
         scanOf(eventId, await ticket(eventId, '동문'), '동문', NOW - 7_900),
@@ -125,6 +126,9 @@ describe('파트너 현장 운영 회차 요약(실제 PostgreSQL)', () => {
     expect(summary.overrideCount).toBe(1);
     expect(summary.boothCount).toBe(1);
     expect(summary.entryClosedAtMs).toBe(NOW - 1_500);
+    // I-T102 ③ 스태프마다 센다. 확인 스캔과 스태프를 모르는 기록(계정 없음)과 다른 회차는 넣지 않는다
+    expect(await store.staffScanCounts({ eventId, accountIds: [ACCOUNT, randomUUID()] })).toEqual([{ accountId: ACCOUNT, scans: 3, overrides: 1 }]);
+    expect(await store.staffScanCounts({ eventId: otherEvent, accountIds: [ACCOUNT] })).toEqual([]);
     expect(await store.gateSummary(otherEvent)).toEqual({ entriesByZone: { 동문: 1 }, ticketsByZone: { 동문: 1 }, rejectsByReason: {}, checksByReason: {}, openFlags: 0, boothCount: 0, overrideCount: 0 });
   });
 

@@ -75,6 +75,7 @@ export {
   type StaffInviteMailer,
   type StaffRole,
 } from './domain/staff.js';
+export { FOLLOW_EVENT_SCHEDULE_EVERY_MS, FollowEventSchedule } from './application/follow-event-schedule.js';
 export { CORE_EVENT_OWNER_TIMEOUT_MS, HttpCoreEventOwners, coreEventOwnerOf } from './adapters/http-core-event-owners.js';
 export { FileStaffInviteMailer, STAFF_MAIL_DIR_ENV, STAFF_MAIL_FILE, staffInvitationUrlFromEnv, staffInviteMailerFromEnv } from './adapters/file-staff-invite-mailer.js';
 export { StartDeviceAuthorization, DeviceAuthorizationError, type DeviceAuthorizationStart, SCANNER_APPROVAL_URL_ENV, scannerApprovalUrlFromEnv } from './application/start-device-authorization.js';

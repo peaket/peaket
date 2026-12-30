@@ -5,7 +5,7 @@ import { systemClock, writeOutbox, type Clock, type Database, type DbTransaction
 import { and, asc, eq, gte, inArray, sql, type SQL } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { TicketEventOutbox, type EntryScannedRecord, type TransferEventCodec, type TransferOutboxMessage } from '../../../ticket/index.js';
-import type { PlacementArea, ScannerGateStore } from '../../domain/ports.js';
+import type { PlacementArea, ScannerGateStore, StaffScanCount } from '../../domain/ports.js';
 import { GATE_FLAG_REVIEW_SCANS_MAX, GATE_FLAG_REVIEW_TRANSFERS_MAX, reviewHistoryOf, type GateFlagReview, type OverridePassReview, type OverrideReviewOutcome, type OverrideReviewResult, type PendingGateFlagCase } from '../../domain/gate-flag-review.js';
 import { ENTERABLE_TICKET_STATUSES, FALSE_REJECT_WINDOW_MS, MISSED_CHANGES_MAX, RECENT_ENTRY_WINDOW_MS, entryTrendFromMs, entryTrendOf, type GateInsightCounts, type PartnerGateSummary } from '../../domain/partner-gate.js';
 import type {
@@ -746,6 +746,19 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
       overrideCount: overrides[0]?.n ?? 0,
       ...(close[0] ? { entryClosedAtMs: new Date(close[0].closed_at).getTime() } : {}),
     };
+  }
+
+  async staffScanCounts(i: { eventId: string; accountIds: readonly string[] }): Promise<StaffScanCount[]> {
+    if (i.accountIds.length === 0) return [];
+    return this.database.db
+      .select({
+        accountId: sql<string>`${scanEvent.staffAccountId}::text`,
+        scans: sql<number>`(count(*) filter (where ${scanEvent.method} = 'QR'))::int`,
+        overrides: sql<number>`(count(*) filter (where ${scanEvent.method} = 'OVERRIDE'))::int`,
+      })
+      .from(scanEvent)
+      .where(and(eq(scanEvent.eventId, i.eventId), inArray(scanEvent.staffAccountId, [...i.accountIds])))
+      .groupBy(scanEvent.staffAccountId);
   }
 
   async gateInsights({ eventId, nowMs, entryOpensAtMs }: { eventId: string; nowMs: number; entryOpensAtMs?: number }): Promise<GateInsightCounts> {

@@ -25,8 +25,14 @@ export interface StaffAssignment {
   inviteExpiresAt?: string;
   validFrom?: string;
   validUntil?: string;
-  /** 스캔 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다 */
+  /**
+     * 그 회차에서 QR을 찍어 판정한 건수(통과·거부·확인 필요). 명단 응답에만, 수락한 배정에만 있다. 같은 사람을 다시 초대했으면 가장 새 배정에만 싣는다. ticket-svc가 답하지 않으면 없다(ADR-0688)
+     * @minimum 0
+     */
   scanCount?: number;
-  /** 예외 통과 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다 */
+  /**
+     * 그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다
+     * @minimum 0
+     */
   overrideCount?: number;
 }

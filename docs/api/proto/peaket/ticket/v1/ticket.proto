@@ -696,6 +696,28 @@ message GetReclaimBasisResponse {
 // (기기 상태를 모른 채 로그인을 열지 않는다, 초안, 추천 적용 2026-10-30).
 service ScannerDeviceLookupService {
   rpc GetScannerDeviceByCredential(GetScannerDeviceByCredentialRequest) returns (GetScannerDeviceByCredentialResponse);
+  // 파트너의 스태프 명단(openapi StaffAssignment.scanCount·overrideCount)에 싣는 건수. 부르는 쪽은 identity-svc만이다(ADR-0688).
+  // 읽기라 멱등 키가 없다. 답이 없으면 identity-svc는 건수 없이 명단을 준다.
+  rpc CountStaffScans(CountStaffScansRequest) returns (CountStaffScansResponse);
+}
+
+message CountStaffScansRequest {
+  string event_id = 1;
+  // 명단 한 쪽의 계정 ID. 100개까지다.
+  repeated string account_ids = 2;
+}
+
+message StaffScanCount {
+  string account_id = 1;
+  // QR을 찍어 판정한 기록 수(통과·거부·확인 필요). 예외 통과와 확인 스캔은 세지 않는다.
+  int32 scans = 2;
+  // 예외 통과 기록 수
+  int32 overrides = 3;
+}
+
+message CountStaffScansResponse {
+  // 기록이 있는 계정만 싣는다. 없는 계정은 0건이다.
+  repeated StaffScanCount counts = 1;
 }
 
 message GetScannerDeviceByCredentialRequest {

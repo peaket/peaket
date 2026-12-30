@@ -11,9 +11,6 @@
  */
 import * as zod from 'zod';
 
-export const getIdentityScannerSessions200ItemsMax = 1;
-
-
 export const GetIdentityScannerSessions200 = zod.object({
   "items": zod.array(zod.object({
   "sessionId": zod.uuid().describe('끝내기(DELETE /v1/identity/scanner-sessions/{sessionId})에 쓴다'),
@@ -24,7 +21,7 @@ export const GetIdentityScannerSessions200 = zod.object({
   "approvedAt": zod.iso.datetime({"offset":true}),
   "expiresAt": zod.iso.datetime({"offset":true}).describe('역할 유효 끝'),
   "lastSeenAt": zod.iso.datetime({"offset":true}).nullish()
-}).describe('내 스캐너 세션(휴대폰 쪽). 스태프 토큰과 기기 키는 싣지 않는다')).max(getIdentityScannerSessions200ItemsMax)
+}).describe('내 스캐너 세션(휴대폰 쪽). 스태프 토큰과 기기 키는 싣지 않는다'))
 })
 
 export type GetIdentityScannerSessions200 = zod.input<typeof GetIdentityScannerSessions200>;

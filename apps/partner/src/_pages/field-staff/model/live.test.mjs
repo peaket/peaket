@@ -7,7 +7,7 @@ import { invitationInputOf, staffRowsOf } from './live.ts';
 test('GAT-360 명단 응답을 닉네임·역할·상태·유효 시간 행으로 옮기고 이메일·계정 ID는 쓰지 않는다', () => {
   const rows = staffRowsOf({
     items: [
-      { assignmentId: 'a1', eventId: 'e1', nickname: '도윤', role: 'gate_lead', status: 'ASSIGNED', validFrom: '2026-10-25T06:30:00Z', validUntil: '2026-10-25T13:00:00Z', inviteExpiresAt: '2026-10-24T10:00:00Z', email: 'secret@example.com', accountId: 'acc-secret' },
+      { assignmentId: 'a1', eventId: 'e1', nickname: '도윤', role: 'gate_lead', status: 'ASSIGNED', scanCount: 1280, overrideCount: 3, validFrom: '2026-10-25T06:30:00Z', validUntil: '2026-10-25T13:00:00Z', inviteExpiresAt: '2026-10-24T10:00:00Z', email: 'secret@example.com', accountId: 'acc-secret' },
       { assignmentId: 'a2', eventId: 'e1', role: 'gate_staff', status: 'INVITED', inviteExpiresAt: '2026-10-25T10:00:00Z', email: 'invited@example.com' },
       { assignmentId: 'a3', eventId: 'e1', nickname: '민호', role: 'gate_staff', status: 'REVOKED' },
     ],
@@ -20,9 +20,11 @@ test('GAT-360 명단 응답을 닉네임·역할·상태·유효 시간 행으�
     role: '현장 책임자',
     status: '수락',
     validity: '2026.10.25(일) 15:30 ~ 2026.10.25(일) 22:00 KST',
+    counts: { scans: 1280, overrides: 3 },
     canResend: false,
     canRevoke: true,
   });
+  assert.equal(rows[1].counts, null);
   assert.equal(rows[1].nickname, null);
   assert.equal(rows[1].role, '현장 스태프');
   assert.equal(rows[1].status, '초대 중');

@@ -227,7 +227,7 @@ workloads:
             methods:
               CheckScannerSession: [purchase-svc, ticket-svc]
               TerminateScannerSessions: [ticket-svc]
-          peaket.identity.v1.ScannerSessionQueryService: [ops-svc]
+          peaket.identity.v1.ScannerSessionQueryService: [ops-svc, ticket-svc]
           # 소비자 웹 앱 서버만(proto 서비스 머리 주석, 메서드 모두)
           peaket.identity.v1.SessionService: [web]
       metrics: { port: 9464, callers: [prometheus] }

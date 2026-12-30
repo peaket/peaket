@@ -349,7 +349,7 @@ message SetAccountHoldResponse {
   bool changed = 1;
 }
 
-// 부르는 쪽: ops-svc만(관제 콘솔 '스캐너 기기 관리' SCR-053의 목록). 허용 목록을 서비스 단위로 걸려고 AccountHoldService와 나눴다.
+// 부르는 쪽: ops-svc(관제 콘솔 '스캐너 기기 관리' SCR-053의 목록과 입장 탭)와 ticket-svc(파트너 현장 현황의 로그인 여부, ADR-0688. 별명은 버린다). 허용 목록을 서비스 단위로 걸려고 AccountHoldService와 나눴다.
 // 기기 원장은 ticket-svc에 있고 스태프 세션(scanner_session)은 identity 데이터라, ops-svc가 ticket-svc ListScannerDevices로 받은
 // 기기 목록에 이 호출의 별명을 합친다(ADR-0148 결정 1). 읽기라 멱등 키가 없다.
 service ScannerSessionQueryService {

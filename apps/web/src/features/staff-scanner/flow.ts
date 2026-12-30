@@ -1,6 +1,6 @@
 // 현장 스태프가 휴대폰에서 자기 스캐너 세션을 보고 끝낸다(SCR-061, docs/features/identity.md §6.1 '스태프 화면의 스캐너 로그아웃', d5 §5.35, ADR-0541, I-T90).
 // 브라우저 기능(fetch·sessionStorage·양식 제출)은 밖에서 넣는다(browser.ts). 그래서 이 파일은 node 시험(flow.test.mjs)으로 본다.
-// ① GET /v1/identity/scanner-sessions로 많아야 한 줄을 받는다 ② [로그아웃]은 토큰을 갱신하고 탭 저장소에 할 일을 남긴 뒤 재인증으로 떠난다
+// ① GET /v1/identity/scanner-sessions로 본인이 로그인한 스캐너와 대리로 켠 스캐너를 받는다 ② [로그아웃]은 토큰을 갱신하고 탭 저장소에 할 일을 남긴 뒤 재인증으로 떠난다
 // ③ 돌아오면 할 일이 있을 때만 재인증 토큰을 한 번 받아 DELETE /v1/identity/scanner-sessions/{sessionId}(X-Reauth-Token)를 보낸다
 import { authedCall, problemType } from '../../shared/lib/authed-call.ts';
 import { REAUTH_EXPIRED, REAUTH_START_UNAVAILABLE, reauthFailureOf, reauthFailureText } from '../../shared/lib/reauth-failure.ts';
@@ -27,8 +27,10 @@ export interface ScannerRow {
   /** 스캐너 이름(예 동문-03). 모르면 null(화면은 '현장 스캐너') */
   deviceName: string | null;
   eventId: string;
+  /** 휴대폰이 없는 스태프 대신 켜 준 스캐너인가 */
+  proxy: boolean;
 }
-export type ScannerListAnswer = { kind: 'ok'; scanner: ScannerRow | null } | { kind: 'login' } | { kind: 'error' };
+export type ScannerListAnswer = { kind: 'ok'; scanners: ScannerRow[] } | { kind: 'login' } | { kind: 'error' };
 /** done 204, gone 404 session-not-found, reauth 403 reauth-required */
 export type EndAnswer = { kind: 'done' | 'gone' | 'reauth' | 'login' | 'error' };
 export type PickupAnswer = { kind: 'token'; token: string } | { kind: 'failed'; text: string };
@@ -43,7 +45,7 @@ export interface ScannerSessionApi {
 
 const isRow = (v: unknown): v is ScannerRow => {
   const r = v as Partial<ScannerRow> | null;
-  return !!r && typeof r.sessionId === 'string' && (r.deviceName === null || typeof r.deviceName === 'string') && typeof r.eventId === 'string';
+  return !!r && typeof r.sessionId === 'string' && (r.deviceName === null || typeof r.deviceName === 'string') && typeof r.eventId === 'string' && typeof r.proxy === 'boolean';
 };
 
 /** 스태프 호스트는 API와 같은 출처라 상대 주소로 부른다. lock: 토큰 갱신을 창끼리 하나씩 */
@@ -58,7 +60,7 @@ export function createScannerSessionApi(o: { fetch: FetchLike; lock?: <T>(fn: ()
         const r = await authedCall(via, LIST_URL, { method: 'GET', headers: { accept: 'application/json' } }, async (res): Promise<ScannerListAnswer> => {
           if (res.status !== 200) return { kind: 'error' };
           const b = (await res.json()) as { items?: unknown };
-          return Array.isArray(b.items) && b.items.every(isRow) ? { kind: 'ok', scanner: b.items[0] ?? null } : { kind: 'error' };
+          return Array.isArray(b.items) && b.items.every(isRow) ? { kind: 'ok', scanners: b.items } : { kind: 'error' };
         });
         if (r === 'login') return { kind: 'login' };
         return r === 'unavailable' ? { kind: 'error' } : r;

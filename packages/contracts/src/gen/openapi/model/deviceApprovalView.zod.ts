@@ -11,6 +11,11 @@
  */
 import * as zod from 'zod';
 
+export const deviceApprovalViewAssignmentsItemScanCountMin = 0;
+
+export const deviceApprovalViewAssignmentsItemOverrideCountMin = 0;
+
+
 export const DeviceApprovalView = zod.object({
   "deviceName": zod.string().optional(),
   "userCode": zod.string().optional(),
@@ -23,8 +28,8 @@ export const DeviceApprovalView = zod.object({
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional(),
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
   "validUntil": zod.iso.datetime({"offset":true}).optional(),
-  "scanCount": zod.int().optional().describe('스캔 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다'),
-  "overrideCount": zod.int().optional().describe('예외 통과 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다')
+  "scanCount": zod.int().min(deviceApprovalViewAssignmentsItemScanCountMin).optional().describe('그 회차에서 QR을 찍어 판정한 건수(통과·거부·확인 필요). 명단 응답에만, 수락한 배정에만 있다. 같은 사람을 다시 초대했으면 가장 새 배정에만 싣는다. ticket-svc가 답하지 않으면 없다(ADR-0688)'),
+  "overrideCount": zod.int().min(deviceApprovalViewAssignmentsItemOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다')
 }).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')).optional().describe('지금 유효한 내 배정 가운데 이 기기의 배정 파트너 회차의 것만(POST /v1/device-approvals와 같은 조건). 하나도 없으면 이 응답 대신 403이다(staff-assignment-missing·other-partner-device·outside-staff-hours). 그래서 200이면 하나 이상 있다'),
   "canProxy": zod.boolean().optional().describe('책임자만 true')
 }).describe('스캐너 승인 화면(SCR-051)용. 배정 파트너의 이름(상호)은 싣지 않는다. identity-svc가 기기 원장에서 받는 것은 배정 파트너 ID뿐이고, 상호는 공개 정보라 새 내부 호출을 두지 않는다. 화면은 assignments[].eventId로 회차 공개 요약(GET /v1/events/{eventId})을 읽어 그 sellerName을 \'배정 파트너\'로, title·startsAt을 \'내 배정\' 이름으로 보인다(소유자 결정 2026-10-30, open-items 78번. 화면 규칙은 추천 적용 2026-10-30, docs/features/identity.md §6.1)')

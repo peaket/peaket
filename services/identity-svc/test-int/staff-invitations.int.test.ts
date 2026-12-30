@@ -196,13 +196,15 @@ describe('파트너 초대 만들기·명단·해제·재발송 PostgreSQL [BAT-
     expect((await database.pool.query('select count(*)::int as n from staff_assignment where event_id = $1', [EVENT_NEW_2])).rows[0].n).toBe(2);
   });
 
-  test('I-T21 ⑦ listByEvent는 이메일·계정 ID 없이 수락한 계정의 닉네임과 역할·상태·시간만 준다', async () => {
+  test('I-T21 ⑦ listByEvent는 이메일 없이 수락한 계정의 닉네임과 역할·상태·시간만 준다', async () => {
     await database.pool.query("update account set nickname = '현장 리더' where id = $1", [ACCOUNT]);
     await seedInvitation({ id: A10, token: 'db-new-10b', eventId: EVENT_LIST, role: 'gate_lead', status: 'ASSIGNED', accountId: ACCOUNT });
     const page = await store.listByEvent({ eventId: EVENT_LIST, limit: 10, nowMs: NOW });
     expect(page.items).toEqual([
       {
         assignmentId: A10,
+        // 스캔 건수를 묻는 데만 쓴다. 응답에서는 응용 층이 뺀다(I-T102)
+        accountId: ACCOUNT,
         eventId: EVENT_LIST,
         nickname: '현장 리더',
         role: 'gate_lead',
@@ -213,7 +215,6 @@ describe('파트너 초대 만들기·명단·해제·재발송 PostgreSQL [BAT-
       },
     ]);
     expect(JSON.stringify(page)).not.toContain('staff@example.com');
-    expect(JSON.stringify(page)).not.toContain(ACCOUNT);
   });
 
   test('I-T21 ⑧ revokeAssignment는 REVOKED·이메일/토큰 파기·세션 종료·control 사건을 한 트랜잭션에 남기고 두 번째는 바꾸지 않는다', async () => {

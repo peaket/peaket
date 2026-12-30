@@ -53,6 +53,9 @@ import {
   TokenKeyRing,
   tokenIssuerFromEnv,
   GrpcScannerDeviceRegistry,
+  FOLLOW_EVENT_SCHEDULE_EVERY_MS,
+  DrizzleStaffAssignmentStore,
+  FollowEventSchedule,
   HttpCoreEventOwners,
   RedisDeviceAuthorizations,
   RedisDeviceApprovalLimits,
@@ -224,7 +227,7 @@ const service = await createService({
   ...(cache ? { tenantRateLimit: { redis: cache } } : {}),
   ...(adminPepper ? { adminAuthz } : {}),
   disabledFeatures: env === 'local' || env === 'ci' ? [] : disabledStaffMail({ admin: adminMailer !== null, staff: staffInviteMailer !== null }),
-  module: AppModule.register({ database, session: { signer, keys, deviceRefs: devices, signals, cookieDomain: process.env.PEAKET_COOKIE_DOMAIN || undefined, ...(cache ? { linkProposals: new RedisLinkProposals(cache, Date.now), mergeProposals: new RedisMergeProposals(cache, Date.now), nicknameCheckLimits: new RedisNicknameCheckLimits(cache) } : {}), mergeCheckers: merge.checkers, ...(mergeNotice ? { mergeNotice } : {}), withdrawalParticipants: withdrawal.participants, withdrawalSignals: signals, invRefs: invRefs.ring, ...(loginRisk ? { loginRisk } : {}), ...(contactRefRps ? { contactRefRps } : {}), ...(deviceAuthorizations ? { deviceAuthorizations } : {}), ...(deviceApprovalLimits ? { deviceApprovalLimits } : {}), ...(scannerDevices ? { scannerDevices } : {}), ...(scannerDpopReplay ? { scannerDpopReplay } : {}), ...(coreEventOwners ? { coreEventOwners } : {}), ...(staffInviteMailer ? { staffInviteMailer } : {}), staffInvitationUrl, partnerStaff: Boolean(adminPepper) }, verification: { ...verification, boothSignals: { result: (r: 'started' | 'verified' | 'mismatch' | 'consent' | 'not_verified') => boothReverificationCounter.inc({ result: r }) } }, ...(adminPepper ? { admin: { config: adminAuth, lists: adminLists, pepper: adminPepper, breaches: adminBreaches, humanCheck: adminHumanCheck, signals: adminSignals, totpCipher: adminTotpCipher, signer: keys.has('admin') ? new JoseAdminTokenSigner(keys, tokenIssuerFromEnv(process.env)) : null, reauthVerifier: keys.has('admin') ? new JoseAdminReauthVerifier(keys, tokenIssuerFromEnv(process.env), systemClock) : null, relyingParties, cookieDomain: process.env.PEAKET_COOKIE_DOMAIN || undefined, mailer: adminMailer, consoleOrigins, ...(cache ? { counters: new RedisLoginCounters(cache), passkeyChallenges: new RedisPasskeyChallenges(cache) } : {}) } } : {}) }) });
+  module: AppModule.register({ database, session: { signer, keys, deviceRefs: devices, signals, cookieDomain: process.env.PEAKET_COOKIE_DOMAIN || undefined, ...(cache ? { linkProposals: new RedisLinkProposals(cache, Date.now), mergeProposals: new RedisMergeProposals(cache, Date.now), nicknameCheckLimits: new RedisNicknameCheckLimits(cache) } : {}), mergeCheckers: merge.checkers, ...(mergeNotice ? { mergeNotice } : {}), withdrawalParticipants: withdrawal.participants, withdrawalSignals: signals, invRefs: invRefs.ring, ...(loginRisk ? { loginRisk } : {}), ...(contactRefRps ? { contactRefRps } : {}), ...(deviceAuthorizations ? { deviceAuthorizations } : {}), ...(deviceApprovalLimits ? { deviceApprovalLimits } : {}), ...(scannerDevices ? { scannerDevices, staffScanCounts: scannerDevices } : {}), ...(scannerDpopReplay ? { scannerDpopReplay } : {}), ...(coreEventOwners ? { coreEventOwners } : {}), ...(staffInviteMailer ? { staffInviteMailer } : {}), staffInvitationUrl, partnerStaff: Boolean(adminPepper) }, verification: { ...verification, boothSignals: { result: (r: 'started' | 'verified' | 'mismatch' | 'consent' | 'not_verified') => boothReverificationCounter.inc({ result: r }) } }, ...(adminPepper ? { admin: { config: adminAuth, lists: adminLists, pepper: adminPepper, breaches: adminBreaches, humanCheck: adminHumanCheck, signals: adminSignals, totpCipher: adminTotpCipher, signer: keys.has('admin') ? new JoseAdminTokenSigner(keys, tokenIssuerFromEnv(process.env)) : null, reauthVerifier: keys.has('admin') ? new JoseAdminReauthVerifier(keys, tokenIssuerFromEnv(process.env), systemClock) : null, relyingParties, cookieDomain: process.env.PEAKET_COOKIE_DOMAIN || undefined, mailer: adminMailer, consoleOrigins, ...(cache ? { counters: new RedisLoginCounters(cache), passkeyChallenges: new RedisPasskeyChallenges(cache) } : {}) } } : {}) }) });
 signals.register(service.metrics.registry);
 service.metrics.registry.registerMetric(boothReverificationCounter);
 mergeNoticeSignals.register(service.metrics.registry);
@@ -302,6 +305,30 @@ const stopWithdrawalRetry = async (): Promise<void> => {
   withdrawalAbort.abort();
   await withdrawalInflight;
 };
+// 연기하거나 입장·종료 시각을 바꾼 회차의 스태프 유효 시간을 따라 옮긴다(ADR-0686). 값이 같으면 쓰지 않아 파드가 여럿이어도 된다
+let stopFollowingSchedule: () => Promise<void> = async () => {};
+if (coreEventOwners) {
+  const follow = new FollowEventSchedule(new DrizzleStaffAssignmentStore(database, systemClock), coreEventOwners);
+  let inflight: Promise<unknown> | null = null;
+  const timer = setInterval(() => {
+    if (inflight) return;
+    inflight = follow
+      .run()
+      .then((r) => {
+        if (r.moved > 0) service.logger.info({ moved: r.moved }, '바뀐 회차 시각에 맞춰 스태프 유효 시간을 옮겼다');
+        if (r.failed > 0) service.logger.warn({ failed: r.failed }, '회차 시각을 읽지 못해 스태프 유효 시간을 그대로 뒀다(다음 고리에서 다시 묻는다)');
+      })
+      .catch((err: unknown) => service.logger.warn({ err }, '스태프 유효 시간을 맞추지 못했다(다음 고리에서 다시 한다)'))
+      .finally(() => {
+        inflight = null;
+      });
+  }, FOLLOW_EVENT_SCHEDULE_EVERY_MS);
+  timer.unref();
+  stopFollowingSchedule = async () => {
+    clearInterval(timer);
+    await inflight;
+  };
+}
 if (adminPepper && !adminMailer) service.logger.warn('관리 계정 메일 포트가 없어 계정 주인 알림(해제 링크 등)을 보내지 않는다. 알림 행은 쌓인다(identity §6 BOT-121)');
 // 기록이 쓰는 연계정보 키 판을 설정이 모두 갖지 않으면 시작하지 않는다(같은 사람이 계정을 하나 더 만들지 못하게, identity §5 '키 판·만 14세…')
 if (process.env[VERIFICATION_PROVIDER_ENV]) await assertKeyVersions(service.app.get<DrizzleVerificationStore>(VERIFICATION_STORE), verification.hashers);
@@ -461,7 +488,7 @@ process.once('SIGTERM', () => {
   // gRPC 포트를 먼저 닫아 새 호출을 받지 않고, 처리 중인 호출이 끝나면 서비스와 연결을 닫는다
   void grpc
     .close()
-    .then(() => Promise.all([stopAdminNotices(), stopPasswordOnly(), stopWithdrawalRetry()]))
+    .then(() => Promise.all([stopAdminNotices(), stopPasswordOnly(), stopWithdrawalRetry(), stopFollowingSchedule()]))
     // 응답 뒤에서 도는 로그인 판정이 끝나기를 기다린다(시간 상한 5초 [가정]. 넘으면 그 세션은 UNKNOWN으로 남는다)
     .then(() => service.app.get(CreateSession).drain())
     .then(() => service.close())

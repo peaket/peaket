@@ -1,7 +1,7 @@
 // PostgreSQL 저장소(Drizzle): staff_assignment·scanner_session(identity §6.1, docs/data.md).
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock, CONTROL_TOPICS, DATABASE, type Database, writeOutbox } from '@peaket/platform';
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import {
   type AcceptInvitationResult,
   type CreateStaffInvitationsResult,
@@ -13,7 +13,7 @@ import {
   type ScannerSessionRecord,
   type ScannerSessionSelfRecord,
   StaffAccountInactive,
-  type StaffAssignmentPartnerView,
+  type StaffAssignmentPartnerRow,
   type StaffAssignmentRecord,
   type StaffAssignmentSelfView,
   type StaffAssignmentStatus,
@@ -146,7 +146,7 @@ export class DrizzleStaffAssignmentStore implements StaffAssignmentStore {
     return row ? recordOf(row) : null;
   }
 
-  async listByEvent(i: { eventId: string; cursor?: string; limit: number; nowMs: number }): Promise<{ items: StaffAssignmentPartnerView[]; nextCursor?: string }> {
+  async listByEvent(i: { eventId: string; cursor?: string; limit: number; nowMs: number }): Promise<{ items: StaffAssignmentPartnerRow[]; nextCursor?: string }> {
     const cursor = i.cursor ? parseCursor(i.cursor) : undefined;
     const where = cursor
       ? and(
@@ -169,6 +169,7 @@ export class DrizzleStaffAssignmentStore implements StaffAssignmentStore {
     return {
       items: page.map(({ assignment, nickname }) => ({
         assignmentId: assignment.id,
+        accountId: assignment.accountId,
         eventId: assignment.eventId,
         ...(nickname !== null ? { nickname } : {}),
         role: assignment.role as StaffRole,
@@ -287,7 +288,7 @@ export class DrizzleStaffAssignmentStore implements StaffAssignmentStore {
     const rows = await this.database.db.select().from(staffAssignment).where(where).orderBy(desc(staffAssignment.validFrom), desc(staffAssignment.id)).limit(i.limit + 1);
     const page = rows.slice(0, i.limit);
     const last = page.at(-1);
-    // 그 쪽 배정들의 살아 있는(끝나지 않았고 expires_at > now) 스캐너 세션 기기 이름(ADR-0362 결정 6). 계정당 살아 있는 세션은 하나뿐이다
+    // 그 쪽 배정들의 살아 있는(끝나지 않았고 expires_at > now) 스캐너 세션 기기 이름(ADR-0362 결정 6). 본인이 로그인한 살아 있는 세션은 계정당 하나뿐이고, 대리로 켠 기기는 넣지 않는다
     const live =
       page.length === 0
         ? []
@@ -297,6 +298,7 @@ export class DrizzleStaffAssignmentStore implements StaffAssignmentStore {
             .where(
               and(
                 inArray(scannerSession.staffAssignmentId, page.map((r) => r.id)),
+                eq(scannerSession.proxy, false),
                 isNull(scannerSession.terminatedAt),
                 gt(scannerSession.expiresAt, new Date(i.nowMs)),
               ),
@@ -375,6 +377,32 @@ export class DrizzleStaffAssignmentStore implements StaffAssignmentStore {
     return Number(row?.n ?? 0);
   }
 
+  async eventsWithLiveAssignments(i: { afterEventId?: string; limit: number }): Promise<string[]> {
+    const rows = await this.database.db
+      .selectDistinct({ eventId: staffAssignment.eventId })
+      .from(staffAssignment)
+      .where(and(inArray(staffAssignment.status, ['INVITED', 'ASSIGNED']), i.afterEventId === undefined ? undefined : gt(staffAssignment.eventId, i.afterEventId)))
+      .orderBy(staffAssignment.eventId)
+      .limit(i.limit);
+    return rows.map((r) => r.eventId);
+  }
+
+  async moveStaffHours(i: { eventId: string; validFromMs: number; validUntilMs: number }): Promise<number> {
+    const hours = { validFrom: new Date(i.validFromMs), validUntil: new Date(i.validUntilMs) };
+    const moved = await this.database.db
+      .update(staffAssignment)
+      .set(hours)
+      .where(
+        and(
+          eq(staffAssignment.eventId, i.eventId),
+          inArray(staffAssignment.status, ['INVITED', 'ASSIGNED']),
+          or(ne(staffAssignment.validFrom, hours.validFrom), ne(staffAssignment.validUntil, hours.validUntil)),
+        ),
+      )
+      .returning({ id: staffAssignment.id });
+    return moved.length;
+  }
+
   async expireDueAssignments(nowMs: number): Promise<{ invitations: number; assignments: number }> {
     const at = new Date(nowMs);
     return this.database.transaction(async (tx) => {
@@ -442,19 +470,15 @@ export class DrizzleStaffAssignmentStore implements StaffAssignmentStore {
         if (acc.status !== 'ACTIVE') throw new StaffAccountInactive();
         const [assignment] = await tx.select({ id: staffAssignment.id }).from(staffAssignment).where(eq(staffAssignment.id, i.assignmentId)).limit(1).for('update');
         if (!assignment) throw new Error('배정을 찾을 수 없다');
-        const mine = await tx.select({ id: staffAssignment.id }).from(staffAssignment).where(eq(staffAssignment.accountId, i.accountId));
-        const assignmentIds = mine.map((r) => r.id);
+        // 책임자가 남의 기기를 대리로 켠 세션은 그 책임자 본인의 세션과 따로 센다(ADR-0686 결정 3)
+        const ownEarlier = i.proxy ? undefined : and(eq(scannerSession.staffAccountId, i.accountId), eq(scannerSession.proxy, false));
         await tx
           .update(scannerSession)
           .set({ terminatedAt: new Date(i.approvedAtMs) })
           .where(
             and(
               isNull(scannerSession.terminatedAt),
-              or(
-                eq(scannerSession.scannerDeviceId, i.deviceId),
-                eq(scannerSession.staffAccountId, i.accountId),
-                assignmentIds.length > 0 ? inArray(scannerSession.staffAssignmentId, assignmentIds) : undefined,
-              ),
+              or(eq(scannerSession.scannerDeviceId, i.deviceId), ownEarlier),
             ),
           );
         await tx.insert(scannerSession).values({
@@ -475,7 +499,7 @@ export class DrizzleStaffAssignmentStore implements StaffAssignmentStore {
       const cause = (e as { cause?: { code?: string; constraint?: string } }).cause;
       if (
         cause?.code === '23505' &&
-        (cause.constraint === 'scanner_session_device_active_key' || cause.constraint === 'scanner_session_account_active_key')
+        (cause.constraint === 'scanner_session_device_active_key' || cause.constraint === 'scanner_session_account_own_active_key')
       ) {
         throw new ScannerSessionConflict();
       }

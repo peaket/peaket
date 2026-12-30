@@ -131,6 +131,13 @@ export interface CoreEventOwner {
   entryOpensAtMs?: number;
 }
 
+/** 그 회차의 역할 유효 시간. 시각이 틀려 창이 비면 undefined다 */
+export function staffHoursOf(event: CoreEventOwner): { validFromMs: number; validUntilMs: number } | undefined {
+  const validFromMs = (event.entryOpensAtMs ?? event.startsAtMs) - STAFF_VALID_BEFORE_MS;
+  const validUntilMs = event.endsAtMs + STAFF_VALID_AFTER_MS;
+  return validFromMs < validUntilMs ? { validFromMs, validUntilMs } : undefined;
+}
+
 /** core-svc 내부 판매 설정 읽기(ADR-0353). 없으면 초대 만들기·명단·해제·재발송이 503이다 */
 export interface CoreEventOwners {
   find(eventId: string): Promise<CoreEventOwner | undefined>;
@@ -179,7 +186,19 @@ export interface StaffAssignmentPartnerView {
   inviteExpiresAt: string;
   validFrom: string;
   validUntil: string;
+  /** 그 회차에서 QR로 판정한 건수와 예외로 통과시킨 건수. 모르면 없다 */
+  scanCount?: number;
+  overrideCount?: number;
 }
+
+/** 저장소가 주는 명단 한 줄. 계정 ID는 건수를 묻는 데만 쓰고 응답에 싣지 않는다 */
+export type StaffAssignmentPartnerRow = StaffAssignmentPartnerView & { accountId: string | null };
+
+/** ticket-svc ScannerDeviceLookupService.CountStaffScans(ADR-0688). 기록이 없는 계정은 답에 없다 */
+export interface StaffScanCounts {
+  staffScanCounts(i: { eventId: string; accountIds: readonly string[] }): Promise<ReadonlyMap<string, { scans: number; overrides: number }>>;
+}
+export const STAFF_SCAN_COUNTS = Symbol('identity.StaffScanCounts');
 
 export type ReissueInvitationResult =
   | { result: 'OK'; assignment: StaffAssignmentRecord }
@@ -207,7 +226,7 @@ export interface StaffAssignmentStore {
   /** 배정 ID로 찾기(파트너 명단·해제·재발송) */
   findAssignmentById(assignmentId: string): Promise<StaffAssignmentRecord | null>;
   /** 회차의 배정 목록(파트너 명단). 이메일·계정 ID 없이 닉네임·역할·상태·시간만. 지난 ASSIGNED는 nowMs 기준 ENDED로 보인다 */
-  listByEvent(i: { eventId: string; cursor?: string; limit: number; nowMs: number }): Promise<{ items: StaffAssignmentPartnerView[]; nextCursor?: string }>;
+  listByEvent(i: { eventId: string; cursor?: string; limit: number; nowMs: number }): Promise<{ items: StaffAssignmentPartnerRow[]; nextCursor?: string }>;
   /** 배정을 REVOKED로 끝내고 초대 이메일·토큰을 지우며 살아 있는 스캐너 세션을 종료한다(control.sessions-terminated) */
   revokeAssignment(i: { assignmentId: string; nowMs: number }): Promise<RevokeAssignmentResult>;
   /** INVITED 배정의 토큰 해시·만료·이메일을 새 값으로 바꾼다. 이미 수락·종료면 ALREADY_ACCEPTED */
@@ -225,6 +244,10 @@ export interface StaffAssignmentStore {
   /** 계정의 ASSIGNED 배정(역할 유효 시간 밖도 포함). 기기 승인 화면·승인 판정이 시간 창을 따로 본다 */
   listAssignedByAccount(i: { accountId: string; nowMs: number }): Promise<StaffAssignmentRecord[]>;
   /** 만료된 INVITED(24시간 또는 역할 유효 끝)와 지난 ASSIGNED를 끝내고 이메일·토큰을 파기한다(하루 한 번, 멱등) */
+  /** 살아 있는(INVITED·ASSIGNED) 배정이 있는 회차. 회차 ID 차례이고 afterEventId 다음부터 준다 */
+  eventsWithLiveAssignments(i: { afterEventId?: string; limit: number }): Promise<string[]>;
+  /** 그 회차의 살아 있는 배정을 이 유효 시간으로 옮긴다. 이미 같으면 바꾸지 않는다. 바꾼 배정 수를 준다 */
+  moveStaffHours(i: { eventId: string; validFromMs: number; validUntilMs: number }): Promise<number>;
   expireDueAssignments(nowMs: number): Promise<{ invitations: number; assignments: number }>;
   /**
    * 파트너 홈 할 일 카드의 수락 안 한 초대 개수(F-07-12-todo, ADR-0506). 그 파트너의 INVITED 가운데 초대 만료 > nowMs이고 역할 유효 끝 > nowMs인 것만 센다

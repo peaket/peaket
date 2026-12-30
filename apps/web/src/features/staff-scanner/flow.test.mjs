@@ -32,13 +32,14 @@ const memoryStore = () => {
 };
 const api = (handler) => createScannerSessionApi({ fetch: fakeFetch(handler) });
 
-test('I-T90 ① 로그인한 스캐너를 스태프 호스트의 같은 출처에서 읽고, 없으면 null이다', async () => {
-  const f = fakeFetch(() => json(200, { items: [ROW] }));
+test('I-T90 ① 본인 스캐너와 대리로 켠 스캐너를 스태프 호스트의 같은 출처에서 모두 읽고, 없으면 빈 목록이다(ADR-0686)', async () => {
+  const proxied = { ...ROW, sessionId: '0190f3a1-7c2e-7a00-8000-00000000c902', deviceName: '동문-02', role: 'gate_staff', proxy: true };
+  const f = fakeFetch(() => json(200, { items: [proxied, ROW] }));
   const r = await createScannerSessionApi({ fetch: f }).current();
   assert.equal(r.kind, 'ok');
-  assert.equal(r.scanner.sessionId, ROW.sessionId);
+  assert.deepEqual(r.scanners.map((s) => [s.deviceName, s.proxy]), [['동문-02', true], ['서문-14', false]]);
   assert.deepEqual([f.calls[0].url, f.calls[0].method, f.calls[0].cache], ['/v1/identity/scanner-sessions', 'GET', 'no-store']);
-  assert.deepEqual(await api(() => json(200, { items: [] })).current(), { kind: 'ok', scanner: null });
+  assert.deepEqual(await api(() => json(200, { items: [] })).current(), { kind: 'ok', scanners: [] });
   assert.equal(scannerNameOf({ deviceName: null }), '현장 스캐너');
   // 모양이 틀림·5xx·끊김은 error
   for (const bad of [() => json(200, { items: [{ sessionId: 1 }] }), () => json(200, {}), () => json(503), () => { throw new TypeError('끊김'); }]) assert.deepEqual(await api(bad).current(), { kind: 'error' });

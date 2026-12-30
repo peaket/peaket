@@ -414,7 +414,7 @@ erDiagram
     }
     staff_assignment {
         uuid id PK
-        uuid account_id "수락한 스태프 전용 계정(account.kind='staff'), UNIQUE(event_id, account_id). 0046에서 기존 팬 계정 배정은 EXPIRED로 비웠다(ADR-0490)"
+        uuid account_id "수락한 스태프 전용 계정(account.kind='staff'), UNIQUE(event_id, account_id) WHERE status = 'ASSIGNED'(0068, ADR-0686). 0046에서 기존 팬 계정 배정은 EXPIRED로 비웠다(ADR-0490)"
         uuid event_id "회차"
         uuid promoter_id "배정 파트너(promoter). 기기 승인 때 기기의 배정 파트너와 대조한다(I-T22, GAT-220). 파트너 초대 생성이 core 판매 설정의 값으로 채운다. 0032 이전의 NULL 행은 백필하지 않고 정비 staff-promoter-missing이 끝낸다(BAT-450C, C2-10)"
         text role "gate_staff|gate_lead|box_office(매표 담당, ADR-0648, 0064)"
@@ -422,8 +422,8 @@ erDiagram
         bytea invite_token_hash "32바이트 난수의 SHA-256, 재발송은 새 해시로 교체(ADR-0051·0353)"
         timestamptz invite_expires_at "24시간"
         uuid invited_by "파트너 관리 계정"
-        timestamptz valid_from "입장 시작 3시간 전"
-        timestamptz valid_until "공연 종료(event.ends_at) 2시간 뒤"
+        timestamptz valid_from "입장 시작 3시간 전. 회차 시각이 바뀌면 따라 옮긴다(ADR-0686)"
+        timestamptz valid_until "공연 종료(event.ends_at) 2시간 뒤. 위와 같이 따라 옮긴다"
         text status "INVITED|ASSIGNED|REVOKED|ENDED|EXPIRED. docs/planning/03 §2.7의 OnDuty는 저장하지 않고 ASSIGNED이면서 지금이 valid_from과 valid_until 사이인 것으로 계산한다(추천 적용 2026-10-20, ADR-0073). 24시간이나 역할 유효 끝이 지난 INVITED는 정비 staff-assignment-expired가 EXPIRED로, 지난 ASSIGNED는 ENDED로 끝낸다(BAT-450C, C2-11)"
         timestamptz accepted_at "초대 수락 시각. 수집·이용 동의와 파트너 제공 동의(SCR-050 ③·④)를 받은 일시다"
         text consent_version "두 동의에 보인 고지 문안의 판. 배정 원장과 같이 회차 종료 1년 뒤 파기(ADR-0089)"
@@ -434,7 +434,7 @@ erDiagram
         uuid scanner_device_id "ticket 논리 DB라 외래키 없음"
         uuid approved_by_session "승인한 휴대폰 세션"
         text role "gate_staff|gate_lead|box_office, 대리 승인이면 gate_staff만"
-        bool proxy "책임자 대리 승인"
+        bool proxy "책임자 대리 승인. 살아 있는 세션은 기기마다 하나, 대리가 아닌 세션은 계정마다도 하나다(부분 유일 인덱스, 0068, ADR-0686)"
         timestamptz approved_at
         timestamptz expires_at "역할 유효 끝"
         timestamptz last_seen_at

@@ -135,6 +135,8 @@ export interface ScannerGateStore {
    */
   gateSummary(eventId: string): Promise<PartnerGateSummary>;
   /** 관제 입장 탭만 보는 집계(ADR-0653). 부르는 쪽이 짧게 캐시한다. entryOpensAtMs를 모르면 lateFirstKeys를 싣지 않는다 */
+  /** 그 회차에서 스태프 계정마다 QR로 판정한 수와 예외 통과 수. 기록이 없는 계정은 없다 */
+  staffScanCounts(i: { eventId: string; accountIds: readonly string[] }): Promise<StaffScanCount[]>;
   gateInsights(i: { eventId: string; nowMs: number; entryOpensAtMs?: number }): Promise<GateInsightCounts>;
   /**
    * 파트너 홈 할 일 카드의 미처리 이상 표시 개수(F-07-12-todo, ADR-0506 결정 2). 받은 회차들의 OPEN 표시만 센다.
@@ -294,6 +296,17 @@ export interface QueueReport {
 }
 
 /** 마감 판단이 읽고 쓰는 저장소. 마감 행·미보고 건 행은 한 트랜잭션(회차 잠금) 안에서 쓴다 */
+/** identity-svc 스캐너 세션 조회. 스태프가 지금 로그인해 있는 기기만 준다 */
+export interface SignedInDevices {
+  signedIn(deviceIds: readonly string[]): Promise<ReadonlySet<string>>;
+}
+
+export interface StaffScanCount {
+  accountId: string;
+  scans: number;
+  overrides: number;
+}
+
 export interface EntryCloseStore {
   /** 배치가 없으면 'no_placement'(저장 안 함). 받은 시각은 nowMs. 기기·회차마다 마지막 보고 하나를 덮어쓴다 */
   putQueueReport(i: { eventId: string; deviceId: string; pendingUploads: number; nowMs: number }): Promise<'stored' | 'no_placement'>;

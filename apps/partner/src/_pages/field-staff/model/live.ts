@@ -20,6 +20,8 @@ export interface StaffRow {
   role: string;
   status: string;
   validity: string;
+  /** 그 회차에서 QR로 판정한 건수와 예외로 통과시킨 건수. 수락 전이거나 서버가 세지 못하면 null */
+  counts: { scans: number; overrides: number } | null;
   canResend: boolean;
   canRevoke: boolean;
 }
@@ -31,7 +33,7 @@ const kst = (iso: unknown): string | null => (typeof iso === 'string' && Number.
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
- * StaffAssignment 목록 → 화면 줄. 이메일·계정 ID는 남기지 않고 닉네임·역할·상태·유효기간만 쓴다.
+ * StaffAssignment 목록 → 화면 줄. 이메일·계정 ID는 남기지 않고 닉네임·역할·상태·유효기간·건수만 쓴다.
  * 초대 중이면 다시 보내기·해제, 수락이면 해제할 수 있다.
  */
 export function staffRowsOf(raw: unknown): StaffRow[] {
@@ -48,6 +50,7 @@ export function staffRowsOf(raw: unknown): StaffRow[] {
       role: STAFF_ROLE_LABEL[item.role as StaffRole] ?? '현장 스태프',
       status: STATUS[status] ?? status,
       validity: from && until ? `${from.replace(' KST', '')} ~ ${until}` : '',
+      counts: typeof item.scanCount === 'number' && typeof item.overrideCount === 'number' ? { scans: item.scanCount, overrides: item.overrideCount } : null,
       canResend: status === 'INVITED',
       canRevoke: status === 'INVITED' || status === 'ASSIGNED',
     });

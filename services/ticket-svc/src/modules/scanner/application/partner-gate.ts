@@ -6,7 +6,7 @@ import { assertFlagCursor, assertFlagLimit, ScannerGateInputError } from '../dom
 import { EventCache } from './event-cache.js';
 import type { GateInsightCounts, GateInsights, OpsGateStatusView, PartnerGateFlagPage, PartnerGateStatusView, PartnerGateSummary } from '../domain/partner-gate.js';
 import { PartnerGateNotFound } from '../domain/partner-gate.js';
-import type { EntryCloseStore, ScannerDeviceStore, ScannerEventPolicy, ScannerEventPolicyProvider, ScannerGateStore, ScannerShiftStore } from '../domain/ports.js';
+import type { EntryCloseStore, ScannerDeviceStore, ScannerEventPolicy, ScannerEventPolicyProvider, ScannerGateStore, ScannerShiftStore, SignedInDevices } from '../domain/ports.js';
 import { assertShiftEventId } from '../domain/scanner-shift.js';
 
 /** 회차 요약을 다시 읽기 전에 쓰는 시간. 화면은 10초 [가정]마다 갱신한다(SCR-037) */
@@ -31,6 +31,8 @@ export interface PartnerGateDeps {
   devices: Pick<ScannerDeviceStore, 'findById' | 'activeOf'>;
   /** 기기의 큐 비움 보고. 없으면 근무 준비 보고의 업로드 대기 수만 보인다 */
   queueReports?: Pick<EntryCloseStore, 'queueReportsOf'>;
+  /** 기기에 스태프가 로그인해 있는가(identity-svc). 없거나 답하지 않으면 그 칸을 비운다 */
+  signedIn?: SignedInDevices;
   /** core-svc 회차 판매 설정. 없으면 모든 요청을 404로 닫는다(회차 소유를 확인할 수 없으므로) */
   policy?: ScannerEventPolicyProvider;
   clock: Clock;
@@ -56,7 +58,15 @@ export class PartnerGate {
     // 배치한 기기 뒤에 아직 배치하지 않은 이 파트너의 기기를 더한다. 화면이 배치할 기기를 고른다
     const placed = new Set(status.devices.map((d) => d.deviceId));
     const spares = (await this.d.devices.activeOf(i.tenantId)).filter((d) => !placed.has(d.deviceId));
-    return { ...status, devices: [...status.devices, ...spares.map((d) => ({ deviceId: d.deviceId, name: d.name, ready: false, pendingUploads: 0 }))] };
+    const devices = [...status.devices, ...spares.map((d) => ({ deviceId: d.deviceId, name: d.name, ready: false, pendingUploads: 0 }))];
+    const signedIn = await this.#signedIn(devices.map((d) => d.deviceId));
+    return { ...status, devices: signedIn ? devices.map((d) => ({ ...d, staffLoggedIn: signedIn.has(d.deviceId) })) : devices };
+  }
+
+  /** 모르면 undefined다. 모르는 값을 '로그인 안 함'으로 단정하지 않는다 */
+  async #signedIn(deviceIds: readonly string[]): Promise<ReadonlySet<string> | undefined> {
+    if (deviceIds.length === 0) return undefined;
+    return this.d.signedIn?.signedIn(deviceIds).catch(() => undefined);
   }
 
   /**
@@ -108,8 +118,6 @@ export class PartnerGate {
       });
     }
     const summary = await this.#summaries.read(eventId, () => this.d.gate.gateSummary(eventId));
-    // staffLoggedIn(스캐너 세션)은 identity 데이터이고 ticket-svc에 세션 조회 포트가 아직 없다.
-    // 계약에서 선택 칸 [가정]이라, 모르는 값을 false로 단정하지 않고 싣지 않는다.
     return {
       devices,
       entriesByZone: summary.entriesByZone,

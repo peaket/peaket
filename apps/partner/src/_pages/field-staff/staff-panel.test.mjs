@@ -10,7 +10,7 @@ const [GATE, FLAGS, STAFF, INVITE] = [`GET ${EVENT}/gate-status`, `GET ${EVENT}/
 const [A1, A2] = ['0190f3a1-7c2e-7a00-8000-0000000a0001', '0190f3a1-7c2e-7a00-8000-0000000a0002'];
 const RESEND = `POST /v1/partner/staff/${A2}/invitation`;
 const REVOKE = `DELETE /v1/partner/staff/${A1}`;
-const accepted = { assignmentId: A1, eventId: R1, role: 'gate_staff', status: 'ASSIGNED', nickname: '도윤' };
+const accepted = { assignmentId: A1, eventId: R1, role: 'gate_staff', status: 'ASSIGNED', nickname: '도윤', scanCount: 1280, overrideCount: 3 };
 const invited = { assignmentId: A2, eventId: R1, role: 'gate_lead', status: 'INVITED' };
 const gate = { devices: [], ticketsByZone: {}, entriesByZone: {}, rejectsByReason: {}, openFlags: 0, boothCount: 0, overrideCount: 0 };
 const listOf = (...items) => ok({ items, nextCursor: null });
@@ -51,6 +51,13 @@ test('SCR-037 초대 ① 적은 이메일과 고른 역할을 그 회차로 보�
   assert.equal(emails(s).value, '');
   assert.equal(radio(s, '현장 책임자').props.checked, true);
   assert.equal(asked(s, STAFF), 2);
+});
+
+test('I-T102 ⑥ SCR-037 명단에 스태프마다 스캔 수와 예외 통과 수를 적고, 수락 전에는 비운다', async (t) => {
+  const s = await openRoster(t);
+  const cellsOf = (name) => s.shown((n) => n.tag === 'tr' && textOf(n).includes(name)).map((row) => textOf(row))[0];
+  assert.match(cellsOf('도윤'), /1,280\s*3/);
+  assert.match(cellsOf('수락 전'), /——|—\s+—/);
 });
 
 test('BX-T9 ① 매표 담당을 고르면 무엇을 하는 역할인지 보이고 box_office로 초대한다. 명단에도 그 역할이 보인다', async (t) => {

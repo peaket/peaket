@@ -213,7 +213,8 @@ const GRPC = {
     'peaket.identity.v1.ReverificationCheckService': { CheckReverification: ['queue-svc'], VerifyBoothReverification: ['ticket-svc'] },
     // 세션 확인은 스캐너 경로 가드를 단 ticket-svc와 매표소의 purchase-svc(ADR-0648), 세션 끝내기는 기기를 폐기하는 ticket-svc만(identity.proto rpc 주석)
     'peaket.identity.v1.ScannerSessionCheckService': { CheckScannerSession: ['ticket-svc', 'purchase-svc'], TerminateScannerSessions: ['ticket-svc'] },
-    'peaket.identity.v1.ScannerSessionQueryService': ['ops-svc'],
+    // 관제 기기 목록·입장 탭은 ops-svc, 파트너 현장 현황의 로그인 여부는 ticket-svc(ADR-0688)
+    'peaket.identity.v1.ScannerSessionQueryService': ['ops-svc', 'ticket-svc'],
     'peaket.identity.v1.SessionService': ['web'],
   },
   'image-worker': { 'peaket.image.v1.ImageService': ['core-svc'] },

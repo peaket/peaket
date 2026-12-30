@@ -55,6 +55,7 @@ class NoScannerSessions implements ScannerSessionCheck {
 const quiet = () => new Writable({ write: (_c, _e, cb) => cb() });
 const clock = fakeClock({ now: NOW });
 const identity = new FakeIdentity();
+let isIdentityDown = false;
 let svc: Awaited<ReturnType<typeof createService>>;
 let gate: MemoryScannerGateStore;
 let shift: MemoryScannerShiftStore;
@@ -194,6 +195,12 @@ beforeAll(async () => {
         gate,
         shift,
         policy: { get: async (eventId) => policy.get(eventId) },
+        signedInDevices: {
+          signedIn: async (deviceIds) => {
+            if (isIdentityDown) throw new Error('identity-svc UNAVAILABLE');
+            return new Set(deviceIds.filter((id) => id === D1));
+          },
+        },
       },
     }),
     env: { PEAKET_ENV: 'ci' },
@@ -223,8 +230,9 @@ describe('파트너 현장 운영 현황 [FR-066/FR-067]', () => {
         packageSeq: 12,
         lastSyncAt: new Date(NOW - 60_000).toISOString(),
         pendingUploads: 3,
+        staffLoggedIn: true,
       },
-      { deviceId: D2, name: '서문-01', placement: { gateZone: '서문', mode: 'IN', version: 1 }, ready: false, pendingUploads: 0 },
+      { deviceId: D2, name: '서문-01', placement: { gateZone: '서문', mode: 'IN', version: 1 }, ready: false, pendingUploads: 0, staffLoggedIn: false },
     ]);
     expect(body.entriesByZone).toEqual({ 동문: 4, 서문: 1 });
     expect(body.ticketsByZone).toEqual({ 동문: 5, 서문: 1 });
@@ -233,6 +241,15 @@ describe('파트너 현장 운영 현황 [FR-066/FR-067]', () => {
     expect(body.overrideCount).toBe(1);
     expect(body.boothCount).toBe(2);
     expect(body.entryClosedAt).toBe(new Date(CLOSED_AT).toISOString());
+  });
+
+  test('O-T61 로그인 여부를 identity-svc가 답하지 않으면 그 칸 없이 현황을 준다', async () => {
+    isIdentityDown = true;
+    const r = await call(ADMIN, SESSION, `/v1/partner/events/${EVENT}/gate-status`);
+    isIdentityDown = false;
+    expect(r.statusCode).toBe(200);
+    const { devices } = JSON.parse(r.payload) as { devices: Record<string, unknown>[] };
+    expect(devices.map((d) => [d.name, 'staffLoggedIn' in d])).toEqual([['동문-01', false], ['서문-01', false]]);
   });
 
   test('AZ-T2 [ASVS v5.0.0-8.4.1] ② 다른 파트너 회차·없는 회차는 같은 404이고, 잘못된 회차 ID는 400이다', async () => {
@@ -284,8 +301,8 @@ describe('파트너 현장 운영 현황 [FR-066/FR-067]', () => {
     expect(JSON.parse(status.payload)).toEqual({
       // 이 회차에 배치하지 않은 이 파트너의 기기만 온다
       devices: [
-        { deviceId: D1, name: '동문-01', ready: false, pendingUploads: 0 },
-        { deviceId: D2, name: '서문-01', ready: false, pendingUploads: 0 },
+        { deviceId: D1, name: '동문-01', ready: false, pendingUploads: 0, staffLoggedIn: true },
+        { deviceId: D2, name: '서문-01', ready: false, pendingUploads: 0, staffLoggedIn: false },
       ],
       entriesByZone: {}, ticketsByZone: {}, rejectsByReason: {}, checksByReason: {},
       openFlags: 0, boothCount: 0, overrideCount: 0,

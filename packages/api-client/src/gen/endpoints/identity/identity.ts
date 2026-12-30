@@ -2336,7 +2336,7 @@ export const getGetIdentityScannerSessionsUrl = () => {
 }
 
 /**
- * FR-046, POL-031, ADR-0051, ADR-0541, SCR-061, docs/features/identity.md §6.1 '세션 수', docs/design/d5 §5.35, BUILD_ORDER GAT-230. 세션 계정의 끝나지 않고 역할 유효 끝(expiresAt)이 지나지 않은 스캐너 세션을 준다. 계정마다 1개뿐이라(I-T38) 나누지 않는다(guidelines §3). 현장 스태프 계정만 부른다(팬 토큰은 401). Cache-Control: no-store
+ * FR-046, POL-031, ADR-0051, ADR-0541, SCR-061, docs/features/identity.md §6.1 '세션 수', docs/design/d5 §5.35, BUILD_ORDER GAT-230. 세션 계정의 끝나지 않고 역할 유효 끝(expiresAt)이 지나지 않은 스캐너 세션을 준다. 본인이 로그인한 세션은 계정마다 1개이고(I-T38), 책임자는 대리 승인으로 켠 기기의 세션(proxy true)이 더 있을 수 있다(ADR-0686). 수가 적어 쪽으로 나누지 않는다(guidelines §3). 늦게 승인한 것이 앞이다. 현장 스태프 계정만 부른다(팬 토큰은 401). Cache-Control: no-store
  * @summary 내 스캐너 세션 목록(현장 스태프 휴대폰, SCR-061)
  */
 export const getIdentityScannerSessions = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getIdentityScannerSessionsResponseSuccess> => {

@@ -1,7 +1,7 @@
 // 시험·로컬용 스캐너 목록·스캔·이상 표시 저장소. 운영은 DrizzleScannerGateStore다.
 import { randomUUID } from 'node:crypto';
 import { TicketEventOutbox, type DeviceKeyStore, type EntryScannedRecord, type TransferEventCodec, type TransferOutboxMessage } from '../../ticket/index.js';
-import type { PlacementArea, ScannerGateStore } from '../domain/ports.js';
+import type { PlacementArea, ScannerGateStore, StaffScanCount } from '../domain/ports.js';
 import { reviewHistoryOf, type GateFlagReview, type OverridePassReview, type OverrideReviewOutcome, type OverrideReviewResult, type PendingGateFlagCase } from '../domain/gate-flag-review.js';
 import { ENTERABLE_TICKET_STATUSES, FALSE_REJECT_WINDOW_MS, RECENT_ENTRY_WINDOW_MS, entryTrendOf, type GateInsightCounts, type PartnerGateSummary } from '../domain/partner-gate.js';
 import type {
@@ -557,6 +557,19 @@ export class MemoryScannerGateStore implements ScannerGateStore {
       overrideCount,
       ...(closedAtMs !== undefined ? { entryClosedAtMs: closedAtMs } : {}),
     };
+  }
+
+  async staffScanCounts(i: { eventId: string; accountIds: readonly string[] }): Promise<StaffScanCount[]> {
+    const wanted = new Set(i.accountIds);
+    const counts = new Map<string, StaffScanCount>();
+    for (const s of this.scans.values()) {
+      if (s.eventId !== i.eventId || s.staffAccountId === undefined || !wanted.has(s.staffAccountId)) continue;
+      const count = counts.get(s.staffAccountId) ?? { accountId: s.staffAccountId, scans: 0, overrides: 0 };
+      if (s.method === 'QR') count.scans++;
+      if (s.method === 'OVERRIDE') count.overrides++;
+      counts.set(s.staffAccountId, count);
+    }
+    return [...counts.values()];
   }
 
   /** 시험·로컬 대역은 입장 키 등록·미보고 건·변경 시각을 갖지 않아 그 칸은 비거나 0이다(운영은 DrizzleScannerGateStore가 표에서 읽는다) */

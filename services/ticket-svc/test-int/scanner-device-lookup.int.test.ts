@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateTicket } from '../scripts/migrate.mjs';
 import { DrizzleScannerDeviceStore } from '../src/modules/scanner/adapters/db/drizzle-scanner-device-store.js';
+import { DrizzleScannerGateStore } from '../src/modules/scanner/adapters/db/drizzle-scanner-gate-store.js';
 import { scannerDeviceLookupHandlers } from '../src/modules/scanner/inbound/scanner-device-lookup.grpc.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 
@@ -18,7 +19,7 @@ let store: DrizzleScannerDeviceStore;
 let deviceId: string;
 
 function lookup(request: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const handlers = scannerDeviceLookupHandlers({ store }, (method, err) => {
+  const handlers = scannerDeviceLookupHandlers({ store, gate: new DrizzleScannerGateStore(database) }, (method, err) => {
     throw new Error(`${method}: ${String(err)}`);
   });
   return new Promise((resolve, reject) => {

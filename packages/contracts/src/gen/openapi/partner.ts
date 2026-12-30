@@ -1492,6 +1492,12 @@ export const CreatePartnerEventStaffInvitationBody = zod.object({
 }).strict()).min(1).max(createPartnerEventStaffInvitationBodyInvitationsMax)
 }).strict()
 
+export const createPartnerEventStaffInvitationResponseScanCountMin = 0;
+
+export const createPartnerEventStaffInvitationResponseOverrideCountMin = 0;
+
+
+
 export const CreatePartnerEventStaffInvitationResponseItem = zod.object({
   "assignmentId": zod.string().optional(),
   "eventId": zod.string().optional(),
@@ -1501,14 +1507,14 @@ export const CreatePartnerEventStaffInvitationResponseItem = zod.object({
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional(),
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
   "validUntil": zod.iso.datetime({"offset":true}).optional(),
-  "scanCount": zod.int().optional().describe('스캔 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다'),
-  "overrideCount": zod.int().optional().describe('예외 통과 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다')
+  "scanCount": zod.int().min(createPartnerEventStaffInvitationResponseScanCountMin).optional().describe('그 회차에서 QR을 찍어 판정한 건수(통과·거부·확인 필요). 명단 응답에만, 수락한 배정에만 있다. 같은 사람을 다시 초대했으면 가장 새 배정에만 싣는다. ticket-svc가 답하지 않으면 없다(ADR-0688)'),
+  "overrideCount": zod.int().min(createPartnerEventStaffInvitationResponseOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다')
 }).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')
 export const CreatePartnerEventStaffInvitationResponse = zod.array(CreatePartnerEventStaffInvitationResponseItem)
 
 /**
- * FR-046, SCR-037. 이메일·계정 ID는 넣지 않는다. 닉네임은 수락한 계정만 있고 초대 중에는 없다. 스캔·예외 통과 건수는 ticket 데이터라 이 경로가 싣지 않는다(BAT-450B). 회차 소유는 core-svc 내부 판매 설정으로 확인한다(ADR-0353)
- * @summary 현장 스태프 명단(닉네임, 역할, 수락 여부·만료, 유효 시간)
+ * FR-046, SCR-037. 이메일·계정 ID는 넣지 않는다. 닉네임은 수락한 계정만 있고 초대 중에는 없다. 스캔·예외 통과 건수는 ticket-svc에 물어 싣고, 답이 없으면 건수 없이 준다(ADR-0688). 회차 소유는 core-svc 내부 판매 설정으로 확인한다(ADR-0353)
+ * @summary 현장 스태프 명단(닉네임, 역할, 수락 여부·만료, 유효 시간, 스캔·예외 통과 건수)
  */
 export const ListPartnerEventStaffParams = zod.object({
   "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
@@ -1523,6 +1529,12 @@ export const ListPartnerEventStaffQueryParams = zod.object({
   "limit": zod.int().min(1).max(listPartnerEventStaffQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 
+export const listPartnerEventStaffResponseItemsItemScanCountMin = 0;
+
+export const listPartnerEventStaffResponseItemsItemOverrideCountMin = 0;
+
+
+
 export const ListPartnerEventStaffResponse = zod.object({
   "items": zod.array(zod.object({
   "assignmentId": zod.string().optional(),
@@ -1533,8 +1545,8 @@ export const ListPartnerEventStaffResponse = zod.object({
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional(),
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
   "validUntil": zod.iso.datetime({"offset":true}).optional(),
-  "scanCount": zod.int().optional().describe('스캔 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다'),
-  "overrideCount": zod.int().optional().describe('예외 통과 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다')
+  "scanCount": zod.int().min(listPartnerEventStaffResponseItemsItemScanCountMin).optional().describe('그 회차에서 QR을 찍어 판정한 건수(통과·거부·확인 필요). 명단 응답에만, 수락한 배정에만 있다. 같은 사람을 다시 초대했으면 가장 새 배정에만 싣는다. ticket-svc가 답하지 않으면 없다(ADR-0688)'),
+  "overrideCount": zod.int().min(listPartnerEventStaffResponseItemsItemOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다')
 }).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')),
   "nextCursor": zod.string().nullish()
 })
@@ -1557,6 +1569,12 @@ export const CreatePartnerStaffInvitationParams = zod.object({
   "assignmentId": zod.string()
 })
 
+export const createPartnerStaffInvitationResponseScanCountMin = 0;
+
+export const createPartnerStaffInvitationResponseOverrideCountMin = 0;
+
+
+
 export const CreatePartnerStaffInvitationResponse = zod.object({
   "assignmentId": zod.string().optional(),
   "eventId": zod.string().optional(),
@@ -1566,8 +1584,8 @@ export const CreatePartnerStaffInvitationResponse = zod.object({
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional(),
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
   "validUntil": zod.iso.datetime({"offset":true}).optional(),
-  "scanCount": zod.int().optional().describe('스캔 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다'),
-  "overrideCount": zod.int().optional().describe('예외 통과 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다')
+  "scanCount": zod.int().min(createPartnerStaffInvitationResponseScanCountMin).optional().describe('그 회차에서 QR을 찍어 판정한 건수(통과·거부·확인 필요). 명단 응답에만, 수락한 배정에만 있다. 같은 사람을 다시 초대했으면 가장 새 배정에만 싣는다. ticket-svc가 답하지 않으면 없다(ADR-0688)'),
+  "overrideCount": zod.int().min(createPartnerStaffInvitationResponseOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다')
 }).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')
 
 /**

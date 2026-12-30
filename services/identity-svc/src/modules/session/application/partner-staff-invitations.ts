@@ -13,12 +13,14 @@ import {
   STAFF_INVITE_MAILER,
   STAFF_INVITE_MAX,
   STAFF_INVITE_TOKEN_TTL_MS,
-  STAFF_VALID_AFTER_MS,
-  STAFF_VALID_BEFORE_MS,
+  STAFF_SCAN_COUNTS,
+  type StaffAssignmentPartnerRow,
   type StaffAssignmentPartnerView,
   type StaffAssignmentRecord,
   type StaffAssignmentStore,
   type StaffInviteMailer,
+  type StaffScanCounts,
+  staffHoursOf,
   type StaffRole,
 } from '../domain/staff.js';
 
@@ -76,6 +78,7 @@ export class PartnerStaffInvitations {
     @Optional() @Inject(STAFF_INVITE_MAILER) private readonly mailer?: StaffInviteMailer,
     @Optional() @Inject(STAFF_INVITATION_URL) private readonly invitationUrl: string = DEFAULT_STAFF_INVITATION_URL,
     @Optional() @Inject(NEW_STAFF_INVITE_TOKEN) private readonly tokenOf: NewStaffInviteToken = newStaffInviteToken,
+    @Optional() @Inject(STAFF_SCAN_COUNTS) private readonly scanCounts?: StaffScanCounts,
   ) {}
 
   /**
@@ -91,11 +94,9 @@ export class PartnerStaffInvitations {
       throw new PartnerStaffInvitationError('DEPENDENCY_UNAVAILABLE');
     }
     if (!owner || owner.promoterId !== tenantId) throw new PartnerStaffInvitationError('NOT_FOUND');
-    if (!Number.isFinite(owner.startsAtMs) || !Number.isFinite(owner.endsAtMs)) throw new PartnerStaffInvitationError('DEPENDENCY_UNAVAILABLE');
-    const validFromMs = (owner.entryOpensAtMs ?? owner.startsAtMs) - STAFF_VALID_BEFORE_MS;
-    const validUntilMs = owner.endsAtMs + STAFF_VALID_AFTER_MS;
-    if (!(validFromMs < validUntilMs)) throw new PartnerStaffInvitationError('DEPENDENCY_UNAVAILABLE');
-    return { owner, validFromMs, validUntilMs };
+    const hours = staffHoursOf(owner);
+    if (!hours) throw new PartnerStaffInvitationError('DEPENDENCY_UNAVAILABLE');
+    return { owner, ...hours };
   }
 
   async create(i: {
@@ -165,7 +166,22 @@ export class PartnerStaffInvitations {
     const limit = i.limit ?? 20;
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new PartnerStaffInvitationError('LIMIT');
     await this.#ownerOf(i.eventId, i.tenantId);
-    return this.store.listByEvent({ eventId: i.eventId, ...(i.cursor !== undefined && i.cursor !== '' ? { cursor: i.cursor } : {}), limit, nowMs: this.clock.now() });
+    const page = await this.store.listByEvent({ eventId: i.eventId, ...(i.cursor !== undefined && i.cursor !== '' ? { cursor: i.cursor } : {}), limit, nowMs: this.clock.now() });
+    return { ...page, items: await this.#withScanCounts(i.eventId, page.items) };
+  }
+
+  /** 스캔·예외 통과 건수를 붙이고 계정 ID를 뗀다. 건수를 받지 못하면 건수 없이 명단을 준다 */
+  async #withScanCounts(eventId: string, rows: readonly StaffAssignmentPartnerRow[]): Promise<StaffAssignmentPartnerView[]> {
+    const accountIds = [...new Set(rows.flatMap((r) => (r.accountId === null ? [] : [r.accountId])))];
+    const counts = accountIds.length === 0 ? undefined : await this.scanCounts?.staffScanCounts({ eventId, accountIds }).catch(() => undefined);
+    // 건수는 회차와 계정으로 센 값이다. 다시 초대한 사람은 가장 새 배정(명단의 앞줄)에만 적어 두 번 세어 보이지 않게 한다
+    const counted = new Set<string>();
+    return rows.map(({ accountId, ...view }) => {
+      if (!counts || accountId === null || counted.has(accountId)) return view;
+      counted.add(accountId);
+      const { scans, overrides } = counts.get(accountId) ?? { scans: 0, overrides: 0 };
+      return { ...view, scanCount: scans, overrideCount: overrides };
+    });
   }
 
   async revoke(i: { assignmentId: string; tenantId: string }): Promise<void> {

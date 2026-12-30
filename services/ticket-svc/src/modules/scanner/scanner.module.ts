@@ -29,6 +29,7 @@ import {
   type ScannerGateStore,
   type ScannerOpsAlertSink,
   type ScannerSessionTerminator,
+  type SignedInDevices,
   type ScannerShiftStore,
 } from './domain/ports.js';
 import type { ScannerKeyView } from './domain/scanner-gate.js';
@@ -56,6 +57,8 @@ export interface ScannerWiring {
   sessions?: ScannerSessionTerminator;
   /** 기록의 scannerSessionId로 계정·유효 창과 예외 통과 권한을 찾는 포트(C1-11, ADR-0521 결정 2). start는 sessions와 같은 객체를 넘긴다 */
   sessionLookup?: Pick<ScannerSessionCheck, 'check'>;
+  /** 파트너 현장 현황의 로그인 여부(ADR-0688). 없으면 그 칸을 비운다 */
+  signedInDevices?: SignedInDevices;
   /** ops-svc 기기 명령 request_id 멱등 기록. 없으면 매번 새로 처리한다 */
   commands?: ScannerDeviceCommandStore;
   /** SEV3 경보·세션 종료 실패를 남기는 곳 */
@@ -163,7 +166,7 @@ export class ScannerModule {
       {
         provide: PartnerGate,
         useFactory: (gate: ScannerGateStore, shifts: ScannerShiftStore, devices: ScannerDeviceStore, clock: Clock, policy?: ScannerEventPolicyProvider) =>
-          new PartnerGate({ gate, shifts, devices, clock, ...(o.entryClose ? { queueReports: o.entryClose } : {}), ...(policy ? { policy } : {}) }),
+          new PartnerGate({ gate, shifts, devices, clock, ...(o.entryClose ? { queueReports: o.entryClose } : {}), ...(o.signedInDevices ? { signedIn: o.signedInDevices } : {}), ...(policy ? { policy } : {}) }),
         inject: [SCANNER_GATE_STORE, SCANNER_SHIFT_STORE, SCANNER_DEVICE_STORE, CLOCK, ...(o.policy ? [SCANNER_EVENT_POLICY] : [])],
       },
     ];

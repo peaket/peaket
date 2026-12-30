@@ -12,6 +12,5 @@
 import type { ScannerSessionSelf } from './scannerSessionSelf';
 
 export type GetIdentityScannerSessions200 = {
-  /** @maxItems 1 */
   items: ScannerSessionSelf[];
 };

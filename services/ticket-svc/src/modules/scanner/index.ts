@@ -34,6 +34,7 @@ export { MemoryPackageRateLimiter } from './adapters/memory-package-rate-limiter
 export { RedisPackageRateLimiter } from './adapters/redis-package-rate-limiter.js';
 export { RedisDpopReplayStore } from './adapters/redis-dpop-replay-store.js';
 export { GrpcScannerSessionCheck } from './adapters/grpc-scanner-session-check.js';
+export { GrpcSignedInDevices } from './adapters/grpc-signed-in-devices.js';
 export { HttpCoreEventPolicy } from './adapters/http-core-event-policy.js';
 export { HttpOpsAlertSink } from './adapters/http-ops-alert-sink.js';
 export { HttpCoreEntryClose } from './adapters/http-core-entry-close.js';

@@ -2691,8 +2691,8 @@ export const getListPartnerEventStaffUrl = (eventId: string,
 }
 
 /**
- * FR-046, SCR-037. 이메일·계정 ID는 넣지 않는다. 닉네임은 수락한 계정만 있고 초대 중에는 없다. 스캔·예외 통과 건수는 ticket 데이터라 이 경로가 싣지 않는다(BAT-450B). 회차 소유는 core-svc 내부 판매 설정으로 확인한다(ADR-0353)
- * @summary 현장 스태프 명단(닉네임, 역할, 수락 여부·만료, 유효 시간)
+ * FR-046, SCR-037. 이메일·계정 ID는 넣지 않는다. 닉네임은 수락한 계정만 있고 초대 중에는 없다. 스캔·예외 통과 건수는 ticket-svc에 물어 싣고, 답이 없으면 건수 없이 준다(ADR-0688). 회차 소유는 core-svc 내부 판매 설정으로 확인한다(ADR-0353)
+ * @summary 현장 스태프 명단(닉네임, 역할, 수락 여부·만료, 유효 시간, 스캔·예외 통과 건수)
  */
 export const listPartnerEventStaff = async (eventId: string,
     params?: ListPartnerEventStaffParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listPartnerEventStaffResponseSuccess> => {

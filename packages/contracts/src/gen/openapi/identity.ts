@@ -88,6 +88,12 @@ export const CreateStaffInvitationAcceptanceBody = zod.object({
   "consentVersion": zod.string().regex(createStaffInvitationAcceptanceBodyConsentVersionRegExp).optional().describe('초대 내용 조회(StaffInvitationView.consents.consentVersion)로 받아 화면에 보인 두 고지 문안의 판. staff_assignment.consent_version에 넣는다(ADR-0089). 32자 상한은 [가정](추천 적용 2026-10-30, docs/data.md staff_assignment)')
 }).strict()
 
+export const createStaffInvitationAcceptanceResponseScanCountMin = 0;
+
+export const createStaffInvitationAcceptanceResponseOverrideCountMin = 0;
+
+
+
 export const CreateStaffInvitationAcceptanceResponse = zod.object({
   "assignmentId": zod.string().optional(),
   "eventId": zod.string().optional(),
@@ -97,8 +103,8 @@ export const CreateStaffInvitationAcceptanceResponse = zod.object({
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional(),
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
   "validUntil": zod.iso.datetime({"offset":true}).optional(),
-  "scanCount": zod.int().optional().describe('스캔 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다'),
-  "overrideCount": zod.int().optional().describe('예외 통과 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다')
+  "scanCount": zod.int().min(createStaffInvitationAcceptanceResponseScanCountMin).optional().describe('그 회차에서 QR을 찍어 판정한 건수(통과·거부·확인 필요). 명단 응답에만, 수락한 배정에만 있다. 같은 사람을 다시 초대했으면 가장 새 배정에만 싣는다. ticket-svc가 답하지 않으면 없다(ADR-0688)'),
+  "overrideCount": zod.int().min(createStaffInvitationAcceptanceResponseOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다')
 }).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')
 
 /**
@@ -108,6 +114,12 @@ export const CreateStaffInvitationAcceptanceResponse = zod.object({
 export const CreateDeviceApprovalLookupBody = zod.object({
   "userCode": zod.string()
 }).strict()
+
+export const createDeviceApprovalLookupResponseAssignmentsItemScanCountMin = 0;
+
+export const createDeviceApprovalLookupResponseAssignmentsItemOverrideCountMin = 0;
+
+
 
 export const CreateDeviceApprovalLookupResponse = zod.object({
   "deviceName": zod.string().optional(),
@@ -121,8 +133,8 @@ export const CreateDeviceApprovalLookupResponse = zod.object({
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional(),
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
   "validUntil": zod.iso.datetime({"offset":true}).optional(),
-  "scanCount": zod.int().optional().describe('스캔 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다'),
-  "overrideCount": zod.int().optional().describe('예외 통과 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다')
+  "scanCount": zod.int().min(createDeviceApprovalLookupResponseAssignmentsItemScanCountMin).optional().describe('그 회차에서 QR을 찍어 판정한 건수(통과·거부·확인 필요). 명단 응답에만, 수락한 배정에만 있다. 같은 사람을 다시 초대했으면 가장 새 배정에만 싣는다. ticket-svc가 답하지 않으면 없다(ADR-0688)'),
+  "overrideCount": zod.int().min(createDeviceApprovalLookupResponseAssignmentsItemOverrideCountMin).optional().describe('그 회차에서 예외로 통과시킨 건수. 있는 때는 scanCount와 같다')
 }).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')).optional().describe('지금 유효한 내 배정 가운데 이 기기의 배정 파트너 회차의 것만(POST /v1/device-approvals와 같은 조건). 하나도 없으면 이 응답 대신 403이다(staff-assignment-missing·other-partner-device·outside-staff-hours). 그래서 200이면 하나 이상 있다'),
   "canProxy": zod.boolean().optional().describe('책임자만 true')
 }).describe('스캐너 승인 화면(SCR-051)용. 배정 파트너의 이름(상호)은 싣지 않는다. identity-svc가 기기 원장에서 받는 것은 배정 파트너 ID뿐이고, 상호는 공개 정보라 새 내부 호출을 두지 않는다. 화면은 assignments[].eventId로 회차 공개 요약(GET /v1/events/{eventId})을 읽어 그 sellerName을 \'배정 파트너\'로, title·startsAt을 \'내 배정\' 이름으로 보인다(소유자 결정 2026-10-30, open-items 78번. 화면 규칙은 추천 적용 2026-10-30, docs/features/identity.md §6.1)')
@@ -786,13 +798,9 @@ export const DeleteIdentityConsentParams = zod.object({
 export const DeleteIdentityConsentResponse = zod.void()
 
 /**
- * FR-046, POL-031, ADR-0051, ADR-0541, SCR-061, docs/features/identity.md §6.1 '세션 수', docs/design/d5 §5.35, BUILD_ORDER GAT-230. 세션 계정의 끝나지 않고 역할 유효 끝(expiresAt)이 지나지 않은 스캐너 세션을 준다. 계정마다 1개뿐이라(I-T38) 나누지 않는다(guidelines §3). 현장 스태프 계정만 부른다(팬 토큰은 401). Cache-Control: no-store
+ * FR-046, POL-031, ADR-0051, ADR-0541, SCR-061, docs/features/identity.md §6.1 '세션 수', docs/design/d5 §5.35, BUILD_ORDER GAT-230. 세션 계정의 끝나지 않고 역할 유효 끝(expiresAt)이 지나지 않은 스캐너 세션을 준다. 본인이 로그인한 세션은 계정마다 1개이고(I-T38), 책임자는 대리 승인으로 켠 기기의 세션(proxy true)이 더 있을 수 있다(ADR-0686). 수가 적어 쪽으로 나누지 않는다(guidelines §3). 늦게 승인한 것이 앞이다. 현장 스태프 계정만 부른다(팬 토큰은 401). Cache-Control: no-store
  * @summary 내 스캐너 세션 목록(현장 스태프 휴대폰, SCR-061)
  */
-export const getIdentityScannerSessionsResponseItemsMax = 1;
-
-
-
 export const GetIdentityScannerSessionsResponse = zod.object({
   "items": zod.array(zod.object({
   "sessionId": zod.uuid().describe('끝내기(DELETE /v1/identity/scanner-sessions/{sessionId})에 쓴다'),
@@ -803,7 +811,7 @@ export const GetIdentityScannerSessionsResponse = zod.object({
   "approvedAt": zod.iso.datetime({"offset":true}),
   "expiresAt": zod.iso.datetime({"offset":true}).describe('역할 유효 끝'),
   "lastSeenAt": zod.iso.datetime({"offset":true}).nullish()
-}).describe('내 스캐너 세션(휴대폰 쪽). 스태프 토큰과 기기 키는 싣지 않는다')).max(getIdentityScannerSessionsResponseItemsMax)
+}).describe('내 스캐너 세션(휴대폰 쪽). 스태프 토큰과 기기 키는 싣지 않는다'))
 })
 
 /**

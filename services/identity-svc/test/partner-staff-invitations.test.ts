@@ -8,7 +8,7 @@ import { Writable } from 'node:stream';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { STAFF_ASSIGNMENT_STORE } from '../src/modules/session/domain/staff.js';
-import type { StaffAssignmentStore } from '../src/modules/session/domain/staff.js';
+import type { StaffAssignmentStore, StaffScanCounts } from '../src/modules/session/domain/staff.js';
 import { CheckScannerSession } from '../src/modules/session/application/check-scanner-session.js';
 import { JoseTokenSigner, TokenKeyRing } from '../src/modules/session/index.js';
 import type { MemoryStaffAssignmentStore } from '../src/modules/session/adapters/memory-staff-assignment-store.js';
@@ -53,6 +53,19 @@ class MailSpy {
   }
 }
 
+/** ticket-svc 스캔 건수 대역 */
+class CountsStub implements StaffScanCounts {
+  readonly byAccount = new Map<string, { scans: number; overrides: number }>();
+  asked: { eventId: string; accountIds: readonly string[] }[] = [];
+  isDown = false;
+  async staffScanCounts(i: { eventId: string; accountIds: readonly string[] }) {
+    this.asked.push(i);
+    if (this.isDown) throw new Error('ticket-svc UNAVAILABLE');
+    return this.byAccount;
+  }
+}
+const counts = new CountsStub();
+
 let svc: Awaited<ReturnType<typeof createService>>;
 let store: MemoryStaffAssignmentStore;
 let owners: Owners;
@@ -87,6 +100,7 @@ beforeAll(async () => {
     signals: recordingSignals(),
     coreEventOwners: owners,
     staffInviteMailer: mail,
+    staffScanCounts: counts,
     staffInvitationUrl: INVITE_URL,
     partnerStaff: true,
   } as never;
@@ -121,6 +135,9 @@ beforeEach(() => {
   owners.fail = false;
   mail.sent.length = 0;
   mail.fail = false;
+  counts.byAccount.clear();
+  counts.asked = [];
+  counts.isDown = false;
   owners.map.set(EVENT, { promoterId: TENANT, startsAtMs: STARTS, endsAtMs: ENDS, entryOpensAtMs: ENTRY });
   owners.map.set(EVENT_2, { promoterId: OTHER_TENANT, startsAtMs: STARTS, endsAtMs: ENDS, entryOpensAtMs: ENTRY });
 });
@@ -339,8 +356,7 @@ describe('파트너 현장 스태프 초대 서버 [GAT-210, BAT-450B]', () => {
     const invited = body.items.find((x) => x.assignmentId === 'a-1')!;
     expect(assigned).toMatchObject({ nickname: '현장 리더', role: 'gate_lead', status: 'ASSIGNED' });
     expect(invited.nickname).toBeUndefined();
-    expect(assigned.scanCount).toBeUndefined();
-    expect(assigned.overrideCount).toBeUndefined();
+    expect(invited.scanCount).toBeUndefined();
 
     const first = await list(EVENT, '?limit=1');
     const page = json(first) as { items: Record<string, unknown>[]; nextCursor: string };
@@ -348,6 +364,29 @@ describe('파트너 현장 스태프 초대 서버 [GAT-210, BAT-450B]', () => {
     const second = await list(EVENT, `?limit=10&cursor=${encodeURIComponent(page.nextCursor)}`);
     expect((json(second) as { items: unknown[] }).items).toHaveLength(1);
     expect((await list(EVENT, '?limit=101')).statusCode).toBe(400);
+  });
+
+  test('I-T102 ① 명단에 스캔·예외 통과 건수를 싣고 기록이 없으면 0이다. 다시 초대한 사람은 새 배정에만 싣는다', async () => {
+    const quietStaff = '0190f3a1-7c2e-7a00-8000-00000000b304';
+    const row = (id: string, accountId: string, status: 'ASSIGNED' | 'REVOKED') => store.assignments.set(id, { id, accountId, status, eventId: EVENT, role: 'gate_staff', promoterId: TENANT, invitedBy: PA, validFromMs: NOW, validUntilMs: NOW + HOUR });
+    row('a-1', STAFF, 'REVOKED');
+    row('a-2', quietStaff, 'ASSIGNED');
+    row('a-3', STAFF, 'ASSIGNED');
+    seedInvited('a-0', 'invited@example.com', 'i'.repeat(43));
+    counts.byAccount.set(STAFF, { scans: 128, overrides: 3 });
+    const { items } = json(await list()) as { items: Record<string, unknown>[] };
+    expect(Object.fromEntries(items.map((r) => [r.assignmentId, [r.scanCount, r.overrideCount]]))).toEqual({ 'a-0': [undefined, undefined], 'a-1': [undefined, undefined], 'a-2': [0, 0], 'a-3': [128, 3] });
+    expect(counts.asked).toEqual([{ eventId: EVENT, accountIds: [STAFF, quietStaff] }]);
+  });
+
+  test('I-T102 ② ticket-svc가 답하지 않으면 건수 없이 명단을 준다', async () => {
+    store.assignments.set('a-1', { id: 'a-1', accountId: STAFF, status: 'ASSIGNED', eventId: EVENT, role: 'gate_staff', promoterId: TENANT, invitedBy: PA, validFromMs: NOW, validUntilMs: NOW + HOUR });
+    counts.isDown = true;
+    const r = await list();
+    expect(r.statusCode).toBe(200);
+    const { items } = json(r) as { items: Record<string, unknown>[] };
+    expect(items).toHaveLength(1);
+    expect(items[0]).not.toHaveProperty('scanCount');
   });
 
   test('I-T21 ⑧ 해제는 204·REVOKED·이메일/토큰 파기·세션 종료·control 사건이고, 다음 요청은 거부되며 두 번도 204다', async () => {

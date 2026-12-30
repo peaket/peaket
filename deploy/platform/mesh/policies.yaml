@@ -546,6 +546,7 @@ spec:
         - source:
             principals:
               - cluster.local/ns/core/sa/ops-svc
+              - cluster.local/ns/ticket/sa/ticket-svc
       to:
         - operation:
             paths:

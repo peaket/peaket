@@ -287,7 +287,8 @@ export const staffAssignment = pgTable(
     consentVersion: text('consent_version'),
   },
   (t) => [
-    unique('staff_assignment_event_account_key').on(t.eventId, t.accountId),
+    // 해제하거나 끝난 배정이 있어도 같은 회차에 다시 맡을 수 있다(ADR-0686 결정 2)
+    uniqueIndex('staff_assignment_event_account_assigned_key').on(t.eventId, t.accountId).where(sql`${t.status} = 'ASSIGNED'`),
     index('staff_assignment_account_status_idx').on(t.accountId, t.status),
     index('staff_assignment_event_status_idx').on(t.eventId, t.status),
     index('staff_assignment_invite_token_idx').on(t.inviteTokenHash).where(sql`${t.inviteTokenHash} is not null`),
@@ -311,7 +312,7 @@ export const scannerSession = pgTable(
     staffAssignmentId: uuid('staff_assignment_id')
       .notNull()
       .references(() => staffAssignment.id),
-    /** 계정당 살아 있는 스캐너 세션 하나(부분 유일 인덱스, C2-05) */
+    /** 본인이 로그인한 살아 있는 스캐너 세션은 계정당 하나(부분 유일 인덱스, C2-05). 대리로 켠 세션은 세지 않는다 */
     staffAccountId: uuid('staff_account_id').notNull(),
     scannerDeviceId: uuid('scanner_device_id').notNull(),
     // 승인한 휴대폰 세션(identity session). 세션이 지워져도 스캐너 세션의 감사 값은 남긴다
@@ -328,7 +329,7 @@ export const scannerSession = pgTable(
   (t) => [
     index('scanner_session_assignment_idx').on(t.staffAssignmentId),
     uniqueIndex('scanner_session_device_active_key').on(t.scannerDeviceId).where(sql`${t.terminatedAt} is null`),
-    uniqueIndex('scanner_session_account_active_key').on(t.staffAccountId).where(sql`${t.terminatedAt} is null`),
+    uniqueIndex('scanner_session_account_own_active_key').on(t.staffAccountId).where(sql`${t.terminatedAt} is null and not ${t.proxy}`),
     check('scanner_session_role_check', sql`${t.role} in ('gate_staff', 'gate_lead', 'box_office')`),
     check('scanner_session_proxy_role_check', sql`not ${t.proxy} or ${t.role} = 'gate_staff'`),
   ],

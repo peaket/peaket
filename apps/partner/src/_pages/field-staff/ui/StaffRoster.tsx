@@ -1,5 +1,5 @@
 'use client';
-// SCR-037 배정 명단(닉네임·역할·상태·권한 유효 시간)과 줄마다의 [재발송]·[권한 해제]. 태블릿·데스크톱은 표, 휴대폰은 카드다.
+// SCR-037 배정 명단(닉네임·역할·상태·권한 유효 시간·스캔 수·예외 통과 수)과 줄마다의 [재발송]·[권한 해제]. 태블릿·데스크톱은 표, 휴대폰은 카드다.
 import type { StaffRow } from '../model/live';
 import type { StaffActions } from '../model/use-staff-actions';
 
@@ -40,13 +40,19 @@ export function StaffRoster({ rows, actions }: { rows: readonly StaffRow[]; acti
     <>
       <div className="table-wrap table-scroll max-md:hidden">
         <table className="table dense">
-          <caption className="sr-only">현장 스태프 배정 명단(닉네임·역할·상태·권한 유효 시간)</caption>
+          <caption className="sr-only">현장 스태프 배정 명단(닉네임·역할·상태·권한 유효 시간·스캔 수·예외 통과 수)</caption>
           <thead>
             <tr>
               <th scope="col">닉네임</th>
               <th scope="col">역할</th>
               <th scope="col">상태</th>
               <th scope="col">권한 유효 시간</th>
+              <th scope="col" className="r">
+                스캔 수
+              </th>
+              <th scope="col" className="r">
+                예외 통과 수
+              </th>
               <th scope="col">관리</th>
             </tr>
           </thead>
@@ -59,6 +65,8 @@ export function StaffRoster({ rows, actions }: { rows: readonly StaffRow[]; acti
                   <Badge status={r.status} />
                 </td>
                 <td className="num">{r.validity || '—'}</td>
+                <td className="r num">{r.counts?.scans.toLocaleString('ko-KR') ?? '—'}</td>
+                <td className="r num">{r.counts?.overrides.toLocaleString('ko-KR') ?? '—'}</td>
                 <td>
                   <RowActions row={r} actions={actions} gap={6} size="btn-sm" />
                 </td>
@@ -77,6 +85,11 @@ export function StaffRoster({ rows, actions }: { rows: readonly StaffRow[]; acti
             <p className="t-sm muted">
               {r.role} · {r.validity || '유효 시간 없음'}
             </p>
+            {r.counts ? (
+              <p className="t-sm muted">
+                스캔 {r.counts.scans.toLocaleString('ko-KR')}건 · 예외 통과 {r.counts.overrides.toLocaleString('ko-KR')}건
+              </p>
+            ) : null}
             <RowActions row={r} actions={actions} gap={8} size="grow" />
           </li>
         ))}

@@ -159,7 +159,7 @@ describe('기기 승인 PostgreSQL·Valkey [GAT-220]', () => {
     expect(col.rows).toEqual([{ column_name: 'promoter_id' }]);
     const idx = await database.pool.query("select indexname from pg_indexes where schemaname='public' and tablename='scanner_session' order by indexname");
     expect(idx.rows.map((r) => r.indexname)).toContain('scanner_session_device_active_key');
-    expect(idx.rows.map((r) => r.indexname)).toContain('scanner_session_account_active_key');
+    expect(idx.rows.map((r) => r.indexname)).toContain('scanner_session_account_own_active_key');
   });
 
   test('같은 계정의 동시 승인은 한 세션만 남긴다', async () => {

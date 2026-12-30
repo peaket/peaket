@@ -25,12 +25,32 @@ export interface ScannerLogoutProps {
   onEnded: () => void;
 }
 
+function ScannerLine({ scanner, title, onLogout }: { scanner: ScannerRow; title: string | null; onLogout: () => void }) {
+  const name = scannerNameOf(scanner);
+  return (
+    <div className="row items-center gap-3">
+      <i className="ic ic-device" aria-hidden="true" />
+      <div className="col grow" style={{ gap: 2, minWidth: 0 }}>
+        <span className="row wrap items-center gap-2">
+          <strong className="t-md">{name}</strong>
+          {scanner.proxy ? <span className="badge">대신 켠 스캐너</span> : null}
+        </span>
+        {title ? <span className="t-sm muted">{title}</span> : null}
+      </div>
+      <button className="btn btn-outline btn-sm" type="button" aria-label={`${name} 로그아웃`} aria-haspopup="dialog" onClick={onLogout}>
+        로그아웃
+      </button>
+    </div>
+  );
+}
+
 export function ScannerLogout({ titleOf, onEnded }: ScannerLogoutProps) {
   const api = useMemo(() => browserScannerSessionApi(), []);
-  const [scanner, setScanner] = useState<ScannerRow | null>(null);
+  const [scanners, setScanners] = useState<ScannerRow[]>([]);
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [open, setOpen] = useState(false);
+  /** 로그아웃 창을 연 스캐너 */
+  const [target, setTarget] = useState<ScannerRow | null>(null);
   const [leaving, setLeaving] = useState(false);
   const attempt = useRef(0);
   const started = useRef(false);
@@ -40,7 +60,7 @@ export function ScannerLogout({ titleOf, onEnded }: ScannerLogoutProps) {
   const load = useCallback(async () => {
     const r = await api.current();
     setFailed(r.kind !== 'ok');
-    setScanner(r.kind === 'ok' ? r.scanner : null);
+    setScanners(r.kind === 'ok' ? r.scanners : []);
   }, [api]);
 
   useEffect(() => {
@@ -66,18 +86,18 @@ export function ScannerLogout({ titleOf, onEnded }: ScannerLogoutProps) {
     // 갱신을 기다리는 사이 창을 닫으면 떠나지 않는다
     attempt.current += 1;
     setLeaving(false);
-    setOpen(false);
+    setTarget(null);
   };
 
   const leave = async (provider: ProviderId) => {
-    if (leaving || !scanner) return;
+    if (leaving || !target) return;
     const mine = ++attempt.current;
     setLeaving(true);
     const r = await leaveForReauth({
       api,
       storage: tabStore,
       now: Date.now,
-      scanner,
+      scanner: target,
       submit: () => {
         const form = formRef.current;
         if (!form) return;
@@ -93,9 +113,6 @@ export function ScannerLogout({ titleOf, onEnded }: ScannerLogoutProps) {
     close();
     setNotice({ kind: 'notice', tone: 'danger', text: r.text });
   };
-
-  const name = scanner ? scannerNameOf(scanner) : '';
-  const title = scanner ? titleOf(scanner.eventId) : null;
 
   return (
     <>
@@ -114,35 +131,29 @@ export function ScannerLogout({ titleOf, onEnded }: ScannerLogoutProps) {
           </button>
         </div>
       ) : null}
-      {scanner ? (
-        <section className="card row items-center gap-3 px-4 py-[14px] md:px-5 md:py-4" aria-labelledby={headingId}>
-          <i className="ic ic-device" aria-hidden="true" />
-          <div className="col grow" style={{ gap: 2, minWidth: 0 }}>
-            <h2 className="t-sm muted" id={headingId}>
-              지금 로그인한 스캐너
-            </h2>
-            <strong className="t-md">{name}</strong>
-            {title ? <span className="t-sm muted">{title}</span> : null}
-          </div>
-          <button
-            className="btn btn-outline btn-sm"
-            type="button"
-            aria-label={`${name} 로그아웃`}
-            aria-haspopup="dialog"
-            onClick={() => {
-              setNotice(null);
-              setOpen(true);
-            }}
-          >
-            로그아웃
-          </button>
+      {scanners.length > 0 ? (
+        <section className="card col gap-3 px-4 py-[14px] md:px-5 md:py-4" aria-labelledby={headingId}>
+          <h2 className="t-sm muted" id={headingId}>
+            지금 로그인한 스캐너
+          </h2>
+          {scanners.map((scanner) => (
+            <ScannerLine
+              key={scanner.sessionId}
+              scanner={scanner}
+              title={titleOf(scanner.eventId)}
+              onLogout={() => {
+                setNotice(null);
+                setTarget(scanner);
+              }}
+            />
+          ))}
         </section>
       ) : null}
       <Dialog
-        open={open && scanner !== null}
+        open={target !== null}
         onClose={close}
         title="스캐너에서 로그아웃"
-        description={`로그아웃하면 ${name} 스캐너를 더 쓸 수 없습니다. 본인인지 확인하려고 한 번 더 로그인합니다. 지금 쓰는 스태프 계정을 골라 주세요.`}
+        description={`로그아웃하면 ${target ? scannerNameOf(target) : ''} 스캐너를 더 쓸 수 없습니다. 본인인지 확인하려고 한 번 더 로그인합니다. 지금 쓰는 스태프 계정을 골라 주세요.`}
         align="start"
         layout="auto"
         maxWidth={440}

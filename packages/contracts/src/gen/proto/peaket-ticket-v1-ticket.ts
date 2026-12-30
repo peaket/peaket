@@ -1130,6 +1130,48 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "GetScannerDeviceByCredential": {
                       "requestType": "GetScannerDeviceByCredentialRequest",
                       "responseType": "GetScannerDeviceByCredentialResponse"
+                    },
+                    "CountStaffScans": {
+                      "requestType": "CountStaffScansRequest",
+                      "responseType": "CountStaffScansResponse"
+                    }
+                  }
+                },
+                "CountStaffScansRequest": {
+                  "fields": {
+                    "event_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "account_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "StaffScanCount": {
+                  "fields": {
+                    "account_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "scans": {
+                      "type": "int32",
+                      "id": 2
+                    },
+                    "overrides": {
+                      "type": "int32",
+                      "id": 3
+                    }
+                  }
+                },
+                "CountStaffScansResponse": {
+                  "fields": {
+                    "counts": {
+                      "rule": "repeated",
+                      "type": "StaffScanCount",
+                      "id": 1
                     }
                   }
                 },
