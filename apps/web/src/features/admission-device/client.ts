@@ -81,7 +81,8 @@ function errorText(r: { reason?: string; status?: number }): string {
   return '입장 기기 정보를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요';
 }
 
-async function keyOrCreate(): Promise<AdmissionDeviceKey> {
+/** 이 브라우저의 입장 기기 키. 없으면 만들어 저장한다 */
+export async function keyOrCreate(): Promise<AdmissionDeviceKey> {
   const existing = await loadAdmissionDeviceKey();
   if (existing) return existing;
   const created = await generateAdmissionDeviceKey();
@@ -118,14 +119,15 @@ function cacheKey(key: AdmissionDeviceKey, device: AdmissionDeviceView): Admissi
   return next;
 }
 
-function readyState(key: AdmissionDeviceKey, device: AdmissionDeviceView, notice?: { frozenTicketCount?: number }): AdmissionDeviceLiveState {
-  const frozen = notice?.frozenTicketCount ?? 0;
+function readyState(key: AdmissionDeviceKey, device: AdmissionDeviceView, bound: { reboundTicketCount: number; frozenTicketCount: number }): AdmissionDeviceLiveState {
+  const { reboundTicketCount, frozenTicketCount: frozen } = bound;
   return {
     phase: 'ready',
     key,
     device,
     active: device.active,
-    ...(frozen > 0 ? { warning: `입장이 시작된 티켓 ${frozen}장은 기존에 등록된 기기에서만 QR이 열립니다. 다른 기기로 옮기려면 현장 부스에서 다시 받아 주세요.` } : {}),
+    reboundTicketCount,
+    ...(frozen > 0 ? { warning: `입장이 시작된 티켓 ${frozen}장은 바뀌지 않습니다. 마이 티켓에서 티켓마다 여는 방법을 확인해 주세요` } : {}),
   };
 }
 
@@ -152,7 +154,7 @@ export async function ensureAdmissionDevice(o: EnsureOptions = {}): Promise<Admi
     const next = cacheKey(key, r.data.device);
     await saveAdmissionDeviceKey(next);
     requestPersist();
-    return readyState(next, r.data.device, { frozenTicketCount: r.data.frozenTicketCount });
+    return readyState(next, r.data.device, r.data);
   }
   if (r.kind === 'limit') {
     const list = await listAdmissionDevices(o);
@@ -179,7 +181,7 @@ export async function registerCurrentDeviceReplacing(key: AdmissionDeviceKey, re
     const next = cacheKey({ ...key, clientDeviceId }, r.data.device);
     await saveAdmissionDeviceKey(next);
     requestPersist();
-    return readyState(next, r.data.device, { frozenTicketCount: r.data.frozenTicketCount });
+    return readyState(next, r.data.device, r.data);
   }
   if (r.kind === 'login') return { phase: 'login', key };
   if (r.kind === 'limit') return { phase: 'limit', key, active: false };
@@ -196,7 +198,7 @@ export async function activateCurrentDevice(key: AdmissionDeviceKey, o: Admissio
   if (r.kind === 'ok') {
     const next = cacheKey(key, r.data.device);
     await saveAdmissionDeviceKey(next);
-    return readyState(next, r.data.device, { frozenTicketCount: r.data.frozenTicketCount });
+    return readyState(next, r.data.device, r.data);
   }
   if (r.kind === 'login') return { phase: 'login', key };
   if (r.kind === 'not-found') {

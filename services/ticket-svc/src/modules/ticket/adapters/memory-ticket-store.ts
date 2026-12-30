@@ -30,6 +30,7 @@ import {
   TicketReclaimError,
   type TransferReclaimOutcome,
   walletCursorOf,
+  type WalletGateFacts,
   walletTicketOf,
   seatKeyOf,
 } from '../domain/ticket.js';
@@ -81,6 +82,9 @@ export class MemoryTicketStore implements TicketStore {
 
   /** 그 표의 지금 OFFERED 양도 요청(월렛 목록의 pendingTransfer). MemoryTransferStore가 꽂는다 */
   openOfferLookup?: (ticketId: string) => { readonly offerId: string; readonly expiresAtMs: number } | undefined;
+
+  /** 그 표에 지금 이어진 입장 키의 keyId(device_key의 대역). 시험이 꽂는다 */
+  admissionKeyLookup?: (ticketId: string) => string | undefined;
 
   /** 표를 끝내는 같은 차례에 진행 중 양도 요청을 거둔다(불변식 D1). 거둔 요청 ID를 돌려준다 */
   withdrawOpenOffer?: (ticketId: string, reason: 'EVENT_CANCELLED' | 'FRAUD_LOCK', nowMs: number) => string | undefined;
@@ -353,6 +357,21 @@ export class MemoryTicketStore implements TicketStore {
       .map((t) => ({ ticketId: t.ticketId, payerAccountId: t.payerAccountId, holderAccountId: t.accountId, status: t.status, entryRecorded: this.entries.has(t.ticketId), ...(t.seatLabel ? { seatLabel: t.seatLabel } : {}) }));
   }
 
+  gateFactsOf(ticketId: string): WalletGateFacts {
+    const lastAt = (direction: 'IN' | 'OUT') => {
+      const times = (this.scans.get(ticketId) ?? []).filter((s) => s.result === 'PASS' && s.direction === direction).map((s) => s.atMs);
+      return times.length === 0 ? undefined : Math.max(...times);
+    };
+    const enteredAtMs = lastAt('IN');
+    const exitedAtMs = lastAt('OUT');
+    const admissionKeyId = this.admissionKeyLookup?.(ticketId);
+    return {
+      ...(admissionKeyId === undefined ? {} : { admissionKeyId }),
+      ...(enteredAtMs === undefined ? {} : { enteredAtMs }),
+      ...(exitedAtMs === undefined ? {} : { exitedAtMs }),
+    };
+  }
+
   async list(input: ListTicketsInput): Promise<ListTicketsResult> {
     const all = [...this.tickets.values()]
       .filter(isAccountTicket)
@@ -366,7 +385,7 @@ export class MemoryTicketStore implements TicketStore {
     return {
       tickets: page.map((t) => {
         const open = this.openOfferLookup?.(t.ticketId);
-        return walletTicketOf({ ...t, ...(open === undefined ? {} : { pendingOffer: open }) });
+        return walletTicketOf({ ...t, ...(open === undefined ? {} : { pendingOffer: open }) }, this.gateFactsOf(t.ticketId));
       }),
       ...(nextCursor ? { nextCursor } : {}),
     };

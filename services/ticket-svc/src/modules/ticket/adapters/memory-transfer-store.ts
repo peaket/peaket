@@ -18,7 +18,7 @@ import type {
   TransferOfferListRow,
   TransferStore,
 } from '../domain/transfer-ports.js';
-import { type AccountTicketRecord, isAccountTicket, type TicketRecord } from '../domain/ticket.js';
+import { type AccountTicketRecord, isAccountTicket, type TicketRecord, type WalletGateFacts } from '../domain/ticket.js';
 import {
   acceptRejectionOf,
   createOfferRejectionOf,
@@ -114,6 +114,10 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
   async ticket(ticketId: string): Promise<TransferTicketSnapshot | undefined> {
     const t = this.#accountTicket(ticketId);
     return t ? this.#snapshot(t) : undefined;
+  }
+
+  async gateFacts(t: { ticketId: string }): Promise<WalletGateFacts> {
+    return this.o.tickets.gateFactsOf(t.ticketId);
   }
 
   async activeTransferLock(eventId: string, payerAccountId: string, nowMs: number): Promise<{ caseId: string; expiresAtMs: number } | undefined> {

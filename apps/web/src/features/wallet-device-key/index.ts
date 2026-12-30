@@ -65,6 +65,8 @@ export {
   type WalletReauthResume,
   type WalletReauthTake,
 } from './reauth-return';
+export { linkedProvider, tabStore } from './reauth-browser';
+export { finishTicketConnect, ticketQrStateOf, type TicketConnectResult, type TicketQrState } from './ticket-connect';
 export { browserPlatformSignals, enrollPlatformOf, needsEnrollGuide, type EnrollPlatform, type PlatformSignals } from './platform';
 export {
   deleteDeviceKey,

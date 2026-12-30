@@ -157,6 +157,11 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
     setSync(result);
   }, []);
 
+  // 기기 확인이 표에 키를 새로 이었으면 그보다 먼저 받은 목록을 다시 받는다. 낡은 목록이 저장되면 인터넷이 끊긴 게이트에서 QR을 그리지 못한다
+  useEffect(() => {
+    if ((admission.reboundTicketCount ?? 0) > 0) void resync();
+  }, [admission.reboundTicketCount, resync]);
+
   // 받은 요청 카드(SCR-013 ⑬): 기한 전 OFFERED만 SCR-041로 잇는다
   useEffect(() => {
     const origin = ORIGINS.api;
@@ -341,11 +346,6 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
           {returnNotice ? (
             <NoticeBanner tone={returnNotice.includes('돌려주었습니다') ? 'success' : 'danger'} role="status">
               {returnNotice}
-            </NoticeBanner>
-          ) : null}
-          {admission.warning ? (
-            <NoticeBanner tone="warning" role="status">
-              {admission.warning}
             </NoticeBanner>
           ) : null}
           {admission.phase === 'limit' && admission.devices ? (

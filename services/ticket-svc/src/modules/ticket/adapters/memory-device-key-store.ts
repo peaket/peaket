@@ -2,7 +2,7 @@
 // 같은 키 다시 등록은 바꾸지 않고 받음, 403 세 이름(ADR-0363 결정 2), 성공한 교체·입장 시작 뒤 첫 등록의 알림 행(결정 4))을 메모리에서 지킨다.
 import { randomUUID } from 'node:crypto';
 import { keyIdTextOf, publicKeyTextOf } from '../domain/device-key.js';
-import { entryStarted } from '../domain/entry-time.js';
+import { entryStartAtMs, entryStarted } from '../domain/entry-time.js';
 import {
   deviceKeyNoticeTypeOf,
   type DeviceKeyNotice,
@@ -64,16 +64,21 @@ interface StoredNotice {
 
 /**
  * 입장 시작 뒤에는 소유권이 동결된다(ADR-0363 결정 2): 다른 키가 유효하면 재인증·이유와 상관없이 부스로 보낸다(키는 그대로).
- * TRANSFER와 유효 키 없는 REISSUE는 지금처럼 거절, 유효 키 없는 첫 ISSUE만 재인증으로 받는다. 받으면 undefined
+ * TRANSFER와 유효 키 없는 REISSUE는 지금처럼 거절, 유효 키 없는 첫 ISSUE만 재인증으로 받는다. 받으면 undefined.
+ * hasOther는 다른 키가 지금 유효하거나 입장 시작 때 유효했다는 뜻이다(기기를 지워 키를 비운 뒤 다른 기기로 옮기지 못하게, ADR-0685)
  */
-function entryStartedRejection(i: Pick<DeviceKeyRegistrationInput, 'reason' | 'reauthVerified'>, hasActive: boolean): DeviceKeyRegistrationResult | undefined {
+function entryStartedRejection(i: Pick<DeviceKeyRegistrationInput, 'reason' | 'reauthVerified'>, hasOther: boolean): DeviceKeyRegistrationResult | undefined {
   if (i.reason === 'TRANSFER') return { kind: 'ENTRY_STARTED' };
   // BOOTH는 부스에서 옛 키를 바꾸는 정본 경로다(IR-03)
-  if (hasActive && i.reason !== 'BOOTH') return { kind: 'REISSUE_AT_BOOTH' };
+  if (hasOther && i.reason !== 'BOOTH') return { kind: 'REISSUE_AT_BOOTH' };
   if (i.reason === 'REISSUE') return { kind: 'ENTRY_STARTED' };
   if (!i.reauthVerified) return { kind: 'ENTRY_STARTED' };
   return undefined;
 }
+
+/** 입장 시작 때 유효했다가 그 뒤 폐기된 키가 있는가. 그런 표는 이미 다른 기기로 입장했을 수 있다 */
+const hadKeyAtEntry = (keys: readonly StoredKey[], startedAtMs: number | undefined): boolean =>
+  startedAtMs !== undefined && keys.some((k) => k.revokedAtMs !== undefined && k.revokedAtMs >= startedAtMs);
 
 /** 첫 등록은 세지 않고, 그 뒤의 키 교체만 24시간 1회로 센다. */
 function rotatedWithinDay(keys: readonly StoredKey[], nowMs: number): boolean {
@@ -124,7 +129,7 @@ export class MemoryDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeStor
     // 재인증 없는 REISSUE는 같은 키여도 여기를 지나지 않는다(그 확인을 못 지나면 같은 키여도 403)
     if (!reissueUnverified && active && sameBytes(active.keyId, i.keyId)) return { kind: 'REGISTERED', keyId: keyIdTextOf(active.keyId), unchanged: true };
     const started = entryStarted(ticket, i.nowMs);
-    const frozen = started ? entryStartedRejection(i, active !== undefined) : undefined;
+    const frozen = started ? entryStartedRejection(i, active !== undefined || hadKeyAtEntry(list, entryStartAtMs(ticket))) : undefined;
     if (frozen) return frozen;
     // TRANSFER는 보유자가 바뀐 뒤(양도 수락·돌려받기)에만 쓴다. 결제자 그대로이고 돌려받은 적도 없으면 양도 수락 전이므로 거절한다.
     if (i.reason === 'TRANSFER' && ticket.accountId === (ticket.payerAccountId ?? ticket.accountId) && !this.#returned.has(i.ticketId)) return { kind: 'TRANSFER_NOT_ALLOWED' };

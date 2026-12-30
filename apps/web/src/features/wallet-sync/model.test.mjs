@@ -228,3 +228,20 @@ test('SCR-013 좌석·게이트·예매번호는 아는 것만 한 줄로 잇는
   assert.equal(card({ gateZone: '동문' }).seatText, '게이트 동문');
   assert.equal(card({}).seatText, null);
 });
+
+test('O-T59 ③ 들어간 표는 <입장함 시각 게이트>, 나온 표는 <퇴장함>이고 재입장에 쓸 QR은 그대로다. 이어진 키도 카드에 싣는다', async () => {
+  const [inside, outside] = [nextTicket(), nextTicket()];
+  const enteredAt = '2026-11-23T10:02:59.000Z';
+  fakeFanApi([
+    { ...item(inside), gateZone: '동문', enteredAt, exitedAt: null, admissionKeyId: 'AAAAAAAAAAA' },
+    { ...item(outside), gateZone: '동문', enteredAt, exitedAt: '2026-11-23T11:00:00.000Z', admissionKeyId: null },
+  ]);
+  assert.equal((await syncWallet()).kind, 'ok');
+  const cards = new Map((await loadWalletCards(NOW)).map((c) => [c.ticketId, c]));
+  const seen = (id) => {
+    const { badge, badgeDetail, showQr, admissionKeyId } = cards.get(id);
+    return { badge, badgeDetail, showQr, admissionKeyId };
+  };
+  assert.deepEqual(seen(inside), { badge: '입장함', badgeDetail: '19:02 동문', showQr: true, admissionKeyId: 'AAAAAAAAAAA' });
+  assert.deepEqual(seen(outside), { badge: '퇴장함', badgeDetail: undefined, showQr: true, admissionKeyId: null });
+});

@@ -180,16 +180,16 @@ export function TransferOfferLive({ offerId }: { offerId: string }) {
                 <button className="btn btn-secondary btn-lg btn-block" type="button" disabled={busy} onClick={() => void reject()}>
                   거절
                 </button>
-                <p className="t-xs muted">받기 전에 위 고지를 확인해 주세요. 받은 뒤에는 이 휴대폰에서 입장용 등록을 해야 QR이 나옵니다.</p>
+                <p className="t-xs muted">받기 전에 위 고지를 확인해 주세요. 받은 뒤 입장할 휴대폰에서 마이 티켓을 열면 입장 QR이 나옵니다.</p>
               </>
             ) : null}
 
             {accepted ? (
               <div className="card col gap-3 p-4 md:p-5" role="status">
                 <p className="t-md fw-b">티켓을 받았습니다</p>
-                <p className="t-sm">입장할 휴대폰에서 등록해야 QR이 나옵니다.</p>
+                <p className="t-sm">입장할 휴대폰에서 마이 티켓을 열면 입장 QR이 나옵니다.</p>
                 <Link className="btn btn-primary btn-lg btn-block" href={`/my/tickets/${encodeURIComponent(offer.ticketId ?? '')}`}>
-                  이 휴대폰을 입장용으로 등록
+                  티켓 보기
                 </Link>
               </div>
             ) : null}

@@ -40,6 +40,8 @@ export interface AdmissionDeviceLiveState {
   readonly error?: string;
   /** 이 브라우저에서는 입장 기기 등록을 할 수 없는 까닭 */
   readonly unsupported?: { readonly reason: AdmissionDeviceUnsupportedReason; readonly canOpenInApp: boolean };
+  /** 이번 확인으로 이 기기에 새로 이어진 표 수. 있으면 앞서 받은 표 목록이 낡았다 */
+  readonly reboundTicketCount?: number;
   /** 활성 전환에 성공했지만 입장이 시작된 티켓은 기존 기기에 남은 경우의 안내 */
   readonly warning?: string;
   /** 이 기기를 활성 입장 기기로 바꾼다(온라인) */

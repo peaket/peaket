@@ -119,7 +119,7 @@ describe('F-05-11 T11 양도 알림 입구', () => {
   test('F-05-11 T11 ④ 일곱 종류 모두 202로 작업을 만들고, 당사자별 제목·본문이 notify §4.8과 같다', async () => {
     const cases = [
       ['TRANSFER_ACCEPTED', 'SENDER', '양도가 수락되었습니다', '수락했습니다'],
-      ['TRANSFER_ACCEPTED', 'RECIPIENT', '티켓을 받았습니다', '입장용으로 등록'],
+      ['TRANSFER_ACCEPTED', 'RECIPIENT', '티켓을 받았습니다', '마이 티켓을 열면'],
       ['TRANSFER_REJECTED', 'SENDER', '양도 요청이 거절되었습니다', '그대로 보낸 분'],
       ['TRANSFER_REJECTED', 'RECIPIENT', '양도 요청을 거절했습니다', '보낸 분에게'],
       ['TRANSFER_EXPIRED', 'SENDER', '양도 요청 기한이 지났습니다', '보낸 분에게'],

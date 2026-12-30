@@ -2,7 +2,7 @@
 // 저장소·HTTP와 떼어 시험한다. 시각은 모두 epoch ms이고, 입장 시작은 회차 시각(event_entry_time)에서 읽는다(ADR-0543).
 import { createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import { entryStarted, type EventTimes, ownershipFreezeAtMs } from './entry-time.js';
-import { ticketLabelsOf, type TicketStatus } from './ticket.js';
+import { type GateFields, gateFieldsOf, ticketLabelsOf, type TicketStatus, type WalletGateFacts } from './ticket.js';
 
 /** 양도 요청 기한(POL-017): 요청 + 48시간과 양도 마감 가운데 이른 때 */
 export const TRANSFER_OFFER_TTL_MS = 48 * 60 * 60 * 1000;
@@ -65,7 +65,7 @@ export interface TransferTicketSnapshot {
 }
 
 /** 상세(GET /v1/tickets/{ticketId})가 싣는 칸(openapi Ticket). 주문 상세·판매자는 범위 밖이다 */
-export interface TicketDetailView {
+export interface TicketDetailView extends GateFields {
   readonly ticketId: string;
   readonly eventId: string;
   readonly status: TicketStatus;
@@ -102,6 +102,7 @@ export function ticketDetailOf(
     readonly lockExpiresAtMs?: number;
     /** 받은 표의 보낸 분 닉네임(가린 값). 없으면 '회원'. 결제자 보유 표는 null 고정 */
     readonly receivedFromNickname?: string | null;
+    readonly gate: WalletGateFacts;
   },
 ): TicketDetailView {
   const starts = t.eventStartsAtMs;
@@ -133,6 +134,7 @@ export function ticketDetailOf(
     ...ticketLabelsOf(t, payerHolds),
     receivedFromNickname: payerHolds ? null : (o.receivedFromNickname ?? RECEIVED_FROM_MASKED),
     pendingTransfer: pendingOffer === undefined ? null : { offerId: pendingOffer.offerId, expiresAt: new Date(pendingOffer.expiresAtMs).toISOString() },
+    ...gateFieldsOf(o.gate),
   };
 }
 

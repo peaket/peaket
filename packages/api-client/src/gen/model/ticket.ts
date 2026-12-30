@@ -58,10 +58,20 @@ export interface Ticket {
      */
   pendingTransfer?: TicketPendingTransfer;
   /**
-     * 입장 시각(ScannedIn). 입장 전이면 null
+     * 마지막 입장 시각(ScannedIn). 입장 전이면 null
      * @nullable
      */
   enteredAt?: string | null;
+  /**
+     * 마지막 기록이 퇴장(ScannedOut)이면 그 시각. 안에 있거나 입장 전이면 null(재입장을 허용하는 회차)
+     * @nullable
+     */
+  exitedAt?: string | null;
+  /**
+     * 이 표에 지금 이어진 입장 기기 키의 keyId(QR v1에 실리는 공개 값). 이어진 기기가 없으면 null. 월렛은 이 브라우저의 키와 같을 때만 QR을 보인다(ADR-0685)
+     * @nullable
+     */
+  admissionKeyId?: string | null;
   /** 상세(GET /v1/tickets/{ticketId})에만. 판매자 정보(CMP-058 receipt) */
   seller?: SellerInfo;
 }

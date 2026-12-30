@@ -44,6 +44,7 @@ import { writeTransferEffects } from './transfer-effects.js';
 import { ownershipFreezeAtMs } from '../../domain/entry-time.js';
 import { beforeEntryStart } from '../../domain/transfer.js';
 import { ensureEventTimes, eventTimes } from './event-entry-time.js';
+import { gateFactsOf } from './gate-facts.js';
 
 /** 발권·취소와 같은 트랜잭션에 스캐너 변경 기록을 넣는 포트(offline-gate §6.3) */
 export interface ScannerChangeWriter {
@@ -55,12 +56,22 @@ export interface DeviceKeyRevoker {
   revokeActiveInTx(tx: DbTransaction, ticketId: string, nowMs: number): Promise<Uint8Array | undefined>;
 }
 
+/** 표를 새로 갖게 된 계정의 활성 입장 기기를 그 표에 잇는 포트(ADR-0685) */
+export interface HolderDeviceConnector extends DeviceKeyRevoker {
+  /** 발권: 산 사람의 활성 기기를 새 표마다 잇는다 */
+  connectIssuedInTx(tx: DbTransaction, i: { readonly ticketIds: readonly string[]; readonly eventId: string; readonly accountId: string; readonly nowMs: number }): Promise<void>;
+  /** 보유자 바뀜: 앞 보유자의 키를 폐기하고 새 보유자의 활성 기기를 잇는다 */
+  handOverInTx(tx: DbTransaction, i: { readonly ticketId: string; readonly eventId: string; readonly toAccountId: string; readonly nowMs: number }): Promise<void>;
+  /** 유효 키를 폐기하고 스캐너에 알린다 */
+  revokeAndNotifyInTx(tx: DbTransaction, i: { readonly ticketId: string; readonly eventId: string; readonly nowMs: number }): Promise<void>;
+}
+
 export interface DrizzleTicketStoreOptions {
   readonly database: Database;
   /** 없으면 변경 기록을 남기지 않는다(단위 시험·구성 전) */
   readonly changes?: ScannerChangeWriter;
   /** 없으면 기기 키를 폐기하지 않는다(단위 시험·구성 전) */
-  readonly deviceKeys?: DeviceKeyRevoker;
+  readonly deviceKeys?: HolderDeviceConnector;
   /** Outbox ID(uuidv7)를 만드는 시계 */
   readonly clock?: Clock;
   /** trade.tickets 값 코덱. 없으면 JSON 대역(시험) */
@@ -192,6 +203,7 @@ export class DrizzleTicketStore implements TicketStore {
           await this.o.changes.append(tx, input.eventId, change.kind, change.payload);
         }
       }
+      if (!input.paper) await this.o.deviceKeys?.connectIssuedInTx(tx, { ticketIds: candidates.map((t) => t.ticketId), eventId: input.eventId, accountId: input.payerAccountId, nowMs: input.nowMs ?? Date.now() });
       await this.#announce(tx, 'ISSUED', candidates, candidates[0]?.issuedAtMs ?? input.nowMs ?? Date.now());
       return { tickets: candidates, replayed: false };
     });
@@ -520,7 +532,7 @@ export class DrizzleTicketStore implements TicketStore {
       } else {
         previousHolderAccountId = row.accountId;
         result = 'RECLAIMED';
-        await this.o.deviceKeys?.revokeActiveInTx(tx, row.id, input.nowMs);
+        await this.o.deviceKeys?.handOverInTx(tx, { ticketId: row.id, eventId: row.eventId, toAccountId: input.expectedPayerAccountId, nowMs: input.nowMs });
         await tx.update(ticket).set({ accountId: row.payerAccountId, status: 'ACTIVE', transferPending: false, keyRevokedAt: new Date(input.nowMs), version: row.version + 1 }).where(eq(ticket.id, row.id));
       }
       await tx.insert(transferReclaim).values({
@@ -719,10 +731,11 @@ export class DrizzleTicketStore implements TicketStore {
             .from(transferOffer)
             .where(and(inArray(transferOffer.ticketId, page.map((r) => r.id)), eq(transferOffer.status, 'OFFERED')));
     const openByTicket = new Map(open.map((o) => [o.ticketId, { offerId: o.offerId, expiresAtMs: o.expiresAt.getTime() }]));
+    const gateFacts = await gateFactsOf(this.o.database.db, page);
     return {
       tickets: page.map(recordOf).filter(isAccountTicket).map((t) => {
         const pendingOffer = openByTicket.get(t.ticketId);
-        return walletTicketOf({ ...t, ...(pendingOffer === undefined ? {} : { pendingOffer }) });
+        return walletTicketOf({ ...t, ...(pendingOffer === undefined ? {} : { pendingOffer }) }, gateFacts.get(t.ticketId));
       }),
       ...(nextCursor ? { nextCursor } : {}),
     };

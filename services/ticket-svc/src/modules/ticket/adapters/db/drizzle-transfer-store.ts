@@ -35,9 +35,10 @@ import {
   type TransferTicketSnapshot,
   withdrawRejectionOf,
 } from '../../domain/transfer.js';
-import { type TicketStatus } from '../../domain/ticket.js';
+import type { TicketStatus, WalletGateFacts } from '../../domain/ticket.js';
+import { gateFactsOf } from './gate-facts.js';
 import type { EventTimes } from '../../domain/entry-time.js';
-import type { DeviceKeyRevoker } from './drizzle-ticket-store.js';
+import type { HolderDeviceConnector } from './drizzle-ticket-store.js';
 import { eventTimes, postponeEvent } from './event-entry-time.js';
 import { type AccountTicketRow, fraudTransferLock, hasAccount, ticket, type TicketRow, ticketReturn, transferNotice, transferOffer, transferRecipientLookup, transferWithdrawalRun } from './schema.js';
 import { TransferOutbox, type TransferEventCodec } from '../../domain/transfer-events.js';
@@ -78,8 +79,8 @@ const recordOf = (r: OfferRow): TransferOfferRecord => ({
 
 export interface DrizzleTransferStoreOptions {
   readonly database: Database;
-  /** 수락·돌려주기 때 보낸 사람의 유효 기기 키를 폐기한다(없으면 단위 시험) */
-  readonly deviceKeys?: DeviceKeyRevoker;
+  /** 수락·돌려주기 때 보낸 사람의 유효 기기 키를 폐기하고 새 보유자의 활성 기기를 잇는다(없으면 단위 시험) */
+  readonly deviceKeys?: HolderDeviceConnector;
   /** Outbox ID(uuidv7)에 쓰는 시계. 없으면 시스템 시계(시험은 가짜 시계) */
   readonly clock?: Clock;
   /** trade.tickets 값 코덱. 없으면 JSON 대역(시험) */
@@ -100,6 +101,10 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
     const [row] = await this.o.database.db.select().from(ticket).where(eq(ticket.id, ticketId)).limit(1);
     if (!row || !hasAccount(row)) return undefined;
     return snapshotOf(row, await this.#times(this.o.database.db, row), await this.#entryClose(this.o.database.db, row.eventId));
+  }
+
+  async gateFacts(t: { ticketId: string; eventId: string }): Promise<WalletGateFacts> {
+    return (await gateFactsOf(this.o.database.db, [{ id: t.ticketId, eventId: t.eventId }])).get(t.ticketId) ?? {};
   }
 
   async activeTransferLock(eventId: string, payerAccountId: string, nowMs: number): Promise<{ caseId: string; expiresAtMs: number } | undefined> {
@@ -313,7 +318,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
           // 보낸 사람이 이미 들어갔으면 넘기지 않는다: 새 키로 한 장에 두 명이 들어간다(§9 4번). 스캔 수신도 이 표의 행 잠금을 잡아 순서가 정해진다
           if (await this.#entryRecorded(tx, t.eventId, t.id)) return { kind: 'REJECTED', reason: 'ENTRY_STARTED' };
           await tx.update(transferOffer).set({ status: 'ACCEPTED', decidedAt: new Date(i.nowMs) }).where(eq(transferOffer.id, i.offerId));
-          await this.o.deviceKeys?.revokeActiveInTx(tx, t.id, i.nowMs);
+          await this.o.deviceKeys?.handOverInTx(tx, { ticketId: t.id, eventId: t.eventId, toAccountId: current.toAccountId, nowMs: i.nowMs });
           await tx
             .update(ticket)
             .set({ accountId: current.toAccountId, status: 'ACTIVE', transferPending: false, keyRevokedAt: new Date(i.nowMs), version: t.version + 1 })
@@ -444,7 +449,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
           .limit(1);
         return other && other.ticketId !== i.ticketId ? { kind: 'REJECTED', reason: 'IDEMPOTENCY_KEY_REUSED' } : { kind: 'OK', ticketId: t.id, replayed: true };
       }
-      await this.o.deviceKeys?.revokeActiveInTx(tx, t.id, i.nowMs);
+      await this.o.deviceKeys?.handOverInTx(tx, { ticketId: t.id, eventId: t.eventId, toAccountId: t.payerAccountId, nowMs: i.nowMs });
       await tx
         .update(ticket)
         .set({ accountId: t.payerAccountId, status: 'ACTIVE', transferPending: false, keyRevokedAt: new Date(i.nowMs), version: t.version + 1 })
@@ -568,10 +573,10 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
       if (entry) return 'ENTRY_RECORDED';
       const entryClose = await this.#entryClose(tx, t.eventId);
       if (ownershipFrozen(await this.#times(tx, t), entryClose, i.nowMs)) {
-        await this.o.deviceKeys?.revokeActiveInTx(tx, t.id, i.nowMs);
+        await this.o.deviceKeys?.revokeAndNotifyInTx(tx, { ticketId: t.id, eventId: t.eventId, nowMs: i.nowMs });
         return 'FROZEN';
       }
-      await this.o.deviceKeys?.revokeActiveInTx(tx, t.id, i.nowMs);
+      await this.o.deviceKeys?.handOverInTx(tx, { ticketId: t.id, eventId: t.eventId, toAccountId: t.payerAccountId, nowMs: i.nowMs });
       await tx
         .update(ticket)
         .set({ accountId: t.payerAccountId, status: 'ACTIVE', transferPending: false, keyRevokedAt: new Date(i.nowMs), version: t.version + 1 })
@@ -674,11 +679,11 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
         const entry = await this.#entryRecorded(tx, t.eventId, t.id);
         const entryClose = await this.#entryClose(tx, t.eventId);
         if (entry || ownershipFrozen(await this.#times(tx, t), entryClose, i.nowMs)) {
-          if (!entry) await this.o.deviceKeys?.revokeActiveInTx(tx, t.id, i.nowMs);
+          if (!entry) await this.o.deviceKeys?.revokeAndNotifyInTx(tx, { ticketId: t.id, eventId: t.eventId, nowMs: i.nowMs });
           pendingReceivedTickets += 1;
           continue;
         }
-        await this.o.deviceKeys?.revokeActiveInTx(tx, t.id, i.nowMs);
+        await this.o.deviceKeys?.handOverInTx(tx, { ticketId: t.id, eventId: t.eventId, toAccountId: t.payerAccountId, nowMs: i.nowMs });
         await tx
           .update(ticket)
           .set({ accountId: t.payerAccountId, status: 'ACTIVE', transferPending: false, keyRevokedAt: new Date(i.nowMs), version: t.version + 1 })

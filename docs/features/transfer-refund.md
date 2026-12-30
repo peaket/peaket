@@ -198,7 +198,7 @@ sequenceDiagram
     alt 수락
         R->>TK: POST /v1/transfers/{offerId}/acceptance
         TK->>TK: 행 잠금, 기한·상태 재확인, 보유자 변경, 보낸 사람 키 폐기, Outbox
-        TK-->>R: 티켓 월렛에 표시('입장용으로 등록' 안내)
+        TK-->>R: 티켓 월렛에 표시(활성 입장 기기를 바로 잇는다)
         R->>TK: POST /v1/tickets/{ticketId}/device-keys (reason=TRANSFER, 입장할 휴대폰의 등록 버튼으로만)
     else 거절·철회·기한 만료
         TK->>TK: 요청 REJECTED·WITHDRAWN·EXPIRED, 티켓은 보낸 사람에게 그대로
@@ -206,7 +206,7 @@ sequenceDiagram
 ```
 
 - **수락 화면 고지**: "이 티켓은 결제한 사람만 취소할 수 있고, 공연이 취소되면 환불도 결제한 사람에게 갑니다. 티켓값을 주고받았다면 두 분이 직접 정산해야 합니다." 여기에 "결제자의 부정 예매로 확인되면 이 표가 취소될 수 있고, 환급은 결제자에게 갑니다"를 더한다. 같은 문장을 약관에도 적는다(POL-017, 약관법 제3조 제4항, ADR-0173 결정 4. 화면 배치는 docs/design/d5 SCR-041).
-- **돌려주기**: 지금 보유자가 결제자에게 바로 돌려준다(`POST /v1/tickets/{ticketId}/returns`). 결제자가 수락하는 단계는 없다. 보유자의 키를 폐기하고, 결제자는 '입장용으로 등록'으로 키를 다시 등록한다(reason=`TRANSFER`).
+- **돌려주기**: 지금 보유자가 결제자에게 바로 돌려준다(`POST /v1/tickets/{ticketId}/returns`). 결제자가 수락하는 단계는 없다. 보유자의 키를 폐기하고, 결제자의 활성 입장 기기를 같은 트랜잭션에서 잇는다(reason=`TRANSFER`, ADR-0685).
 - **양도 회수**: 승인 업무가 승인되면 ticket-svc가 돌려주기와 같은 절차로 결제자에게 되돌린다. 받은 사람에게는 소명 결과와 회수 사실을 알린다.
 - **스캐너 반영**: 폐기된 키는 1분 변경분으로 스캐너에 간다(offline-gate §5).
 - **멱등키(추천 적용 2026-10-15, ADR-0065 결정 12)**: 거절(`POST /v1/transfers/{offerId}/rejection`)과 철회(`…/withdrawal`)도 수락처럼 `Idempotency-Key`를 받는다. 같은 키로 다시 와도 처음 결과를 돌려준다. 이 헤더는 safelisted 헤더가 아니어서 브라우저가 사전 요청을 먼저 보낸다. 하지만 같은 사이트의 `www`가 `api` 호스트로 보내는 교차 출처 일반 요청이므로, 대기열 진입 같은 T=0 부하가 아니다.

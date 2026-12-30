@@ -472,13 +472,23 @@ export interface WalletTicket {
   readonly payerAccountId: string;
   /** 진행 중인 양도 요청(보유자 = 결제자일 때만). 목록의 pendingTransfer가 쓴다 */
   readonly pendingOffer?: { readonly offerId: string; readonly expiresAtMs: number };
+  readonly gate: WalletGateFacts;
+}
+
+/** 게이트가 아는 그 표의 사실. 저장소가 목록에 붙인다 */
+export interface WalletGateFacts {
+  /** 지금 이어진 입장 기기 키의 keyId. 이어진 기기가 없으면 비운다 */
+  readonly admissionKeyId?: string;
+  /** 마지막 정상 입장·퇴장 시각 */
+  readonly enteredAtMs?: number;
+  readonly exitedAtMs?: number;
 }
 
 /**
  * 월렛 목록 HTTP 응답의 항목 한 장(openapi `Ticket`의 칸 가운데 ticket 데이터로 채우는 것만, docs/features/offline-gate.md §2 '무엇을 싣나').
  * 주문·좌석·계정 ID, QR 포인터, 티켓 키와 해시는 싣지 않는다(ASVS v5.0.0-15.3.1). 모르는 칸은 거짓 값을 채우지 않고 뺀다
  */
-export interface WalletListItem {
+export interface WalletListItem extends GateFields {
   readonly ticketId: string;
   readonly eventId: string;
   readonly status: TicketStatus;
@@ -494,6 +504,22 @@ export interface WalletListItem {
   readonly receivedFromNickname?: string | null;
   /** 진행 중인 양도 요청. 없거나 받은 표면 null(openapi Ticket.pendingTransfer, F-05-2) */
   readonly pendingTransfer: { readonly offerId: string; readonly expiresAt: string } | null;
+}
+
+/** 목록과 상세가 함께 싣는 게이트 칸 */
+export interface GateFields {
+  /** 지금 이어진 입장 기기 키의 keyId. 월렛이 이 브라우저의 키와 견줘 QR을 보일지 정한다(ADR-0685) */
+  readonly admissionKeyId: string | null;
+  readonly enteredAt: string | null;
+  /** 마지막 기록이 퇴장이면 그 시각. 다시 들어가면 null이다 */
+  readonly exitedAt: string | null;
+}
+
+export function gateFieldsOf({ admissionKeyId: keyId, enteredAtMs, exitedAtMs }: WalletGateFacts): GateFields {
+  const admissionKeyId = keyId ?? null;
+  if (enteredAtMs === undefined) return { admissionKeyId, enteredAt: null, exitedAt: null };
+  const isOutside = exitedAtMs !== undefined && exitedAtMs >= enteredAtMs;
+  return { admissionKeyId, enteredAt: new Date(enteredAtMs).toISOString(), exitedAt: isOutside ? new Date(exitedAtMs).toISOString() : null };
 }
 
 /** 목록과 상세가 함께 싣는 좌석 이름과 예매번호. 예매번호는 결제자가 보유한 표에만 있고 받은 표는 null이다(POL-017) */
@@ -516,6 +542,7 @@ export function walletListItemOf(t: WalletTicket, receivedFromNickname?: string 
     ...(t.heldByPayer ? { receivedFromNickname: null } : receivedFromNickname === undefined ? {} : { receivedFromNickname }),
     pendingTransfer:
       t.heldByPayer && t.pendingOffer ? { offerId: t.pendingOffer.offerId, expiresAt: new Date(t.pendingOffer.expiresAtMs).toISOString() } : null,
+    ...gateFieldsOf(t.gate),
   };
 }
 
@@ -749,8 +776,8 @@ export function issuedScannerChangeOf(t: TicketRecord): { readonly kind: 'TICKET
   return { kind: 'TICKET_ISSUED', payload: { ...status, gateZone: t.gateZone, seatLabel: t.seatLabel ?? t.seatId, paper: true } };
 }
 
-/** 월렛 목록에 싣는 값만 고른다(키 원문·해시는 싣지 않는다). pendingOffer는 저장소가 붙인다 */
-export function walletTicketOf(t: AccountTicketRecord & { readonly pendingOffer?: { readonly offerId: string; readonly expiresAtMs: number } }): WalletTicket {
+/** 월렛 목록에 싣는 값만 고른다(키 원문·해시는 싣지 않는다). pendingOffer와 gate는 저장소가 붙인다 */
+export function walletTicketOf(t: AccountTicketRecord & { readonly pendingOffer?: { readonly offerId: string; readonly expiresAtMs: number } }, gate: WalletGateFacts = {}): WalletTicket {
   return {
     ticketId: t.ticketId,
     orderId: t.orderId,
@@ -767,5 +794,6 @@ export function walletTicketOf(t: AccountTicketRecord & { readonly pendingOffer?
     heldByPayer: t.accountId === t.payerAccountId,
     payerAccountId: t.payerAccountId,
     ...(t.pendingOffer === undefined ? {} : { pendingOffer: t.pendingOffer }),
+    gate,
   };
 }

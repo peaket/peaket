@@ -61,6 +61,11 @@ export interface WalletTicketSnapshot {
   received?: boolean;
   /** 받은 표의 보낸 분 가린 닉네임(없으면 화면이 '회원') */
   receivedFromNickname?: string | null;
+  /** 이 표에 이어진 입장 기기 키의 keyId. null은 이어진 기기 없음, 칸이 없으면 그 칸이 생기기 전에 저장한 표다(ADR-0685) */
+  admissionKeyId?: string | null;
+  /** 마지막 입장·퇴장 시각(ISO) */
+  enteredAt?: string;
+  exitedAt?: string;
   /** 진행 중인 양도 요청. 브라우저 저장소에는 요청 ID만 둔다(ASVS 14.3.3) */
   pendingTransfer?: { readonly offerId: string };
   /** 회차 공개 요약(GET /v1/events/{eventId})의 표시 값. 그 회차 요약을 못 읽었으면 없다 */
@@ -140,6 +145,11 @@ export async function saveTicketSnapshot(snapshot: WalletTicketSnapshot): Promis
 
 export async function loadTicketSnapshot(ticketId: string): Promise<WalletTicketSnapshot | undefined> {
   return walletDatabase()?.tickets.get(ticketId);
+}
+
+/** 방금 이 기기의 키를 이은 표를 적는다(다음 동기화를 기다리지 않는다) */
+export async function markTicketConnected(ticketId: string, keyId: string): Promise<void> {
+  await walletDatabase()?.tickets.update(ticketId, { admissionKeyId: keyId });
 }
 
 /** 돌려준 표처럼 지금 월렛에서 빠지는 표의 스냅샷을 지운다(다음 동기화를 기다리지 않는다) */

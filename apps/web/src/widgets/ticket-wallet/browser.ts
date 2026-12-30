@@ -2,4 +2,3 @@
 // BoothReissueLive는 entities/wallet(Dexie)·qr-matrix(qrcode)를 함께 쓰므로 월렛 첫 화면 경로는 이 파일을 가져오지 않는다.
 // 월렛 첫 화면(WalletClient·WalletLive)은 BoothReissueLive를 정적·동적으로 가져오지 않고, 403 reissue-at-booth에서 이 경로로 가는 링크만 그린다.
 export { BoothReissueLive } from './ui/BoothReissueLive';
-export { DeviceQrLazy } from './ui/WalletClient';

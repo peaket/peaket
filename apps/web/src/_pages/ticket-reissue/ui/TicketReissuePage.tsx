@@ -4,7 +4,7 @@
 import Link from 'next/link';
 import type { PageProps } from '@/shared/lib/page-props';
 import { AppShell } from '@/widgets/app-shell';
-import { BoothReissueLive, DeviceQrLazy } from '@/widgets/ticket-wallet/browser';
+import { BoothReissueLive } from '@/widgets/ticket-wallet/browser';
 
 /** 주소 조각을 한 번 더 풀어 쓴다. 이미 푼 값이면 그대로 쓴다(퍼센트 부호가 든 ID도 화면을 막지 않는다) */
 function decodeTicketId(raw: string): string {
@@ -29,15 +29,9 @@ export async function TicketReissuePage({ params }: PageProps<{ ticketId: string
               <i className="ic ic-chevron-left ic-16" aria-hidden="true" />마이 티켓
             </Link>
             <h1 className="t-xl lg:text-[32px] lg:leading-[42px]">부스 재발급</h1>
-            <p className="t-sm muted">입장이 시작된 뒤 저장 공간 정리로 이 기기의 입장 키가 지워졌을 때, 현장 부스에서 다시 받는 절차입니다.</p>
+            <p className="t-sm muted">입장이 시작된 뒤 다른 기기에서 열리던 티켓을 이 기기로 옮길 때, 현장 부스에서 다시 받는 절차입니다.</p>
           </div>
-          <BoothReissueLive
-            seat="이 티켓"
-            showButton
-            initialOpen
-            ticketId={ticketId}
-            registeredQr={<DeviceQrLazy ticketId={ticketId} label="입장 QR, 부스 재발급 뒤 새로 등록한 기기" />}
-          />
+          <BoothReissueLive seat="이 티켓" showButton initialOpen ticketId={ticketId} />
           <p className="t-xs muted">
             입장이 시작되기 전이라면 월렛에서 다시 로그인해 이 기기로 바로 받을 수 있습니다.{' '}
             <Link className="link-more" href={walletHref}>

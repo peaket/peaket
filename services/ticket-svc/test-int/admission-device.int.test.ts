@@ -7,7 +7,9 @@ import { migrateTicket } from '../scripts/migrate.mjs';
 import { DrizzleScannerGateStore } from '../src/modules/scanner/adapters/db/drizzle-scanner-gate-store.js';
 import { DrizzleAdmissionDeviceStore } from '../src/modules/ticket/adapters/db/drizzle-admission-device-store.js';
 import { DrizzleDeviceKeyStore } from '../src/modules/ticket/adapters/db/drizzle-device-key-store.js';
+import { DrizzleTransferStore } from '../src/modules/ticket/adapters/db/drizzle-transfer-store.js';
 import { DrizzleTicketStore } from '../src/modules/ticket/adapters/db/drizzle-ticket-store.js';
+import { DeviceKeys } from '../src/modules/ticket/application/device-keys.js';
 import { AdmissionDevices } from '../src/modules/ticket/application/admission-devices.js';
 import { TicketService } from '../src/modules/ticket/application/ticket-service.js';
 import { deviceKeyMaterialOf, type PublicKeyJwk } from '../src/modules/ticket/domain/device-key.js';
@@ -23,6 +25,7 @@ let gate: DrizzleScannerGateStore;
 let tickets: TicketService;
 let store: DrizzleAdmissionDeviceStore;
 let devices: AdmissionDevices;
+let transfers: DrizzleTransferStore;
 let clock: ReturnType<typeof fakeClock>;
 
 async function jwk(): Promise<PublicKeyJwk> {
@@ -44,6 +47,7 @@ beforeAll(async () => {
   store = new DrizzleAdmissionDeviceStore({ database, changes: gate });
   tickets = new TicketService({ store: new DrizzleTicketStore({ database, changes: gate, deviceKeys: deviceKeyStore }), clock });
   devices = new AdmissionDevices({ store, clock });
+  transfers = new DrizzleTransferStore({ database, deviceKeys: deviceKeyStore });
 });
 
 afterAll(async () => {
@@ -126,5 +130,70 @@ describe('계정 입장 기기 PostgreSQL [ADR-0493]', () => {
     expect(out.frozenTicketCount).toBe(1);
     expect(out.reboundTicketCount).toBe(0);
     expect(await activeKey(ticketId)).toBeUndefined();
+  });
+
+  const issueOne = async (account: string, eventId: string, eventStartsAtMs: number): Promise<{ ticketId: string; orderId: string }> => {
+    const issued = await tickets.issue({ orderId: randomUUID(), eventId, payerAccountId: account, seatIds: [randomUUID()], issueGeneration: 0, eventStartsAtMs });
+    return issued.tickets[0]!;
+  };
+  const changesOf = async (eventId: string, ticketId: string) =>
+    (await database.pool.query("select kind, payload->>'keyId' as key_id from scanner_change where event_id = $1 and payload->>'ticketId' = $2 order by seq", [eventId, ticketId])).rows as { kind: string; key_id: string | null }[];
+  const listed = async (account: string, ticketId: string) => (await tickets.list({ accountId: account, limit: 10 })).tickets.find((t) => t.ticketId === ticketId);
+
+  test('O-T57 ② 발권하면 산 사람의 활성 입장 기기를 바로 잇고 스캐너에 알린다. 입장이 시작된 회차도 같고, 활성 기기가 없으면 잇지 않는다', async () => {
+    const [account, eventId] = [randomUUID(), randomUUID()];
+    const none = await issueOne(account, eventId, NOW + 3_600_000);
+    expect(await activeKey(none.ticketId)).toBeUndefined();
+    const active = await jwk();
+    await devices.register(account, { publicKeyJwk: active, name: '활성', platform: 'mobile' });
+    await devices.register(account, { publicKeyJwk: await jwk(), name: '예비', platform: 'tablet' });
+
+    const before = await issueOne(account, eventId, NOW + 3_600_000);
+    expect(await activeKey(before.ticketId)).toBe(keyIdText(active));
+    expect(await changesOf(eventId, before.ticketId)).toEqual([
+      { kind: 'TICKET_STATUS', key_id: null },
+      { kind: 'KEY_REGISTERED', key_id: keyIdText(active) },
+    ]);
+    expect((await listed(account, before.ticketId))?.gate.admissionKeyId).toBe(keyIdText(active));
+
+    const late = await issueOne(account, randomUUID(), NOW - 1);
+    expect(await activeKey(late.ticketId)).toBe(keyIdText(active));
+  });
+
+  test('O-T57 ③ 양도를 받으면 보낸 사람의 키를 폐기했다고 스캐너에 알리고 받는 사람의 활성 기기를 잇는다. 돌려주면 거꾸로 한다', async () => {
+    const [payer, receiver, eventId] = [randomUUID(), randomUUID(), randomUUID()];
+    const [payerKey, receiverKey] = [await jwk(), await jwk()];
+    await devices.register(payer, { publicKeyJwk: payerKey, name: '보낸 분', platform: 'mobile' });
+    await devices.register(receiver, { publicKeyJwk: receiverKey, name: '받는 분', platform: 'mobile' });
+    const { ticketId } = await issueOne(payer, eventId, NOW + 5 * 24 * 3_600_000);
+    const offerId = randomUUID();
+    await transfers.createOffer({ offerId, ticketId, fromAccountId: payer, toAccountId: receiver, status: 'OFFERED', expiresAtMs: NOW + 3_600_000, createdAtMs: NOW }, NOW);
+    expect((await transfers.accept({ offerId, accountId: receiver, nowMs: NOW })).kind).toBe('OK');
+    expect(await activeKey(ticketId)).toBe(keyIdText(receiverKey));
+    expect((await transfers.returnToPayer({ ticketId, accountId: receiver, nowMs: NOW + 1, idempotencyKey: randomUUID() })).kind).toBe('OK');
+    expect(await activeKey(ticketId)).toBe(keyIdText(payerKey));
+    expect((await changesOf(eventId, ticketId)).filter((c) => c.kind.startsWith('KEY_'))).toEqual([
+      { kind: 'KEY_REGISTERED', key_id: keyIdText(payerKey) },
+      { kind: 'KEY_REVOKED', key_id: keyIdText(payerKey) },
+      { kind: 'KEY_REGISTERED', key_id: keyIdText(receiverKey) },
+      { kind: 'KEY_REVOKED', key_id: keyIdText(receiverKey) },
+      { kind: 'KEY_REGISTERED', key_id: keyIdText(payerKey) },
+    ]);
+  });
+
+  test('O-T57 ④ 입장 시작 뒤 기기를 지워 키가 빈 표는 재인증해도 다른 기기로 옮기지 못하고, 키가 없던 표는 첫 등록을 받는다', async () => {
+    const account = randomUUID();
+    const eventId = randomUUID();
+    const keys = new DeviceKeys({ store: new DrizzleDeviceKeyStore({ database, changes: gate }), clock, reauth: { verify: async () => true } });
+    const register = async (ticketId: string, publicKeyJwk: PublicKeyJwk) => keys.register({ ticketId, accountId: account, sessionId: randomUUID(), publicKeyJwk, reason: 'ISSUE', reauthToken: 'token' });
+    const unopened = await issueOne(account, eventId, NOW - 1);
+    const phone = await jwk();
+    expect((await register(unopened.ticketId, phone)).keyId).toBe(keyIdText(phone));
+
+    const device = await devices.register(account, { publicKeyJwk: await jwk(), name: '입장한 휴대폰', platform: 'mobile' });
+    const entered = await issueOne(account, eventId, NOW - 1);
+    await devices.remove(account, device.device.deviceId);
+    expect(await activeKey(entered.ticketId)).toBeUndefined();
+    await expect(register(entered.ticketId, await jwk())).rejects.toMatchObject({ code: 'REISSUE_AT_BOOTH' });
   });
 });

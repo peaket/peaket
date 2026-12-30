@@ -1,4 +1,5 @@
 // 양도 저장소·재인증·회원 코드 찾기 포트(BUILD_ORDER GAT-050·GAT-055). 재인증 확인 포트는 기기 키 등록도 쓴다(GAT-020, ADR-0363 결정 1). 어댑터는 application이 아니라 이 파일을 본다(architecture §3.1).
+import type { WalletGateFacts } from './ticket.js';
 import type { CreateOfferRejection, ReturnRejection, TransferCursor, TransferOfferRecord, TransferStatus, TransferTicketSnapshot } from './transfer.js';
 import type { PublicWithdrawReason } from './transfer.js';
 import type { TransferNoticeParty, TransferNoticeType } from './transfer-notice.js';
@@ -84,6 +85,8 @@ export interface SetTransferLockInput {
 /** 양도 저장 포트. 메모리 구현은 단위 시험, Drizzle 구현은 운영 DB가 쓴다 */
 export interface TransferStore {
   ticket(ticketId: string): Promise<TransferTicketSnapshot | undefined>;
+  /** 지금 이어진 입장 키와 마지막 입장·퇴장 시각. 상세가 목록과 같은 값을 싣는다 */
+  gateFacts(t: { readonly ticketId: string; readonly eventId: string }): Promise<WalletGateFacts>;
   /** 그 회차·결제자에 지금 유효한 잠금(입장 시작·기한 지남은 없다) */
   activeTransferLock(eventId: string, payerAccountId: string, nowMs: number): Promise<{ readonly caseId: string; readonly expiresAtMs: number } | undefined>;
   createOffer(offer: TransferOfferRecord, nowMs: number): Promise<CreateOfferOutcome>;

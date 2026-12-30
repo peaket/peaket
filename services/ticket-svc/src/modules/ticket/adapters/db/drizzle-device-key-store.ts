@@ -16,8 +16,9 @@ import {
   type DeviceKeyRegistrationResult,
   type DeviceKeyStore,
 } from '../../domain/ports.js';
+import type { HolderDeviceConnector } from './drizzle-ticket-store.js';
 import { deviceKey, deviceKeyNotice, ticketReturn } from './schema.js';
-import { entryStarted } from '../../domain/entry-time.js';
+import { entryStartAtMs, entryStarted, type EventTimes } from '../../domain/entry-time.js';
 import { timesOfRow } from './event-entry-time.js';
 
 export interface ScannerChangeWriter {
@@ -38,18 +39,19 @@ const atMs = (v: Date | string | null): number | undefined => (v === null ? unde
 
 /**
  * 입장 시작 뒤에는 소유권이 동결된다(ADR-0363 결정 2): 다른 키가 유효하면 재인증·이유와 상관없이 부스로 보낸다(키는 그대로).
- * TRANSFER와 유효 키 없는 REISSUE는 지금처럼 거절, 유효 키 없는 첫 ISSUE만 재인증으로 받는다. 받으면 undefined
+ * TRANSFER와 유효 키 없는 REISSUE는 지금처럼 거절, 유효 키 없는 첫 ISSUE만 재인증으로 받는다. 받으면 undefined.
+ * hasOther는 다른 키가 지금 유효하거나 입장 시작 때 유효했다는 뜻이다(기기를 지워 키를 비운 뒤 다른 기기로 옮기지 못하게, ADR-0685)
  */
-function entryStartedRejection(i: Pick<DeviceKeyRegistrationInput, 'reason' | 'reauthVerified'>, hasActive: boolean): DeviceKeyRegistrationResult | undefined {
+function entryStartedRejection(i: Pick<DeviceKeyRegistrationInput, 'reason' | 'reauthVerified'>, hasOther: boolean): DeviceKeyRegistrationResult | undefined {
   if (i.reason === 'TRANSFER') return { kind: 'ENTRY_STARTED' };
   // BOOTH는 부스에서 옛 키를 바꾸는 정본 경로다(IR-03). 부스 허용을 이미 소모한 뒤이므로 여기서 막지 않는다
-  if (hasActive && i.reason !== 'BOOTH') return { kind: 'REISSUE_AT_BOOTH' };
+  if (hasOther && i.reason !== 'BOOTH') return { kind: 'REISSUE_AT_BOOTH' };
   if (i.reason === 'REISSUE') return { kind: 'ENTRY_STARTED' };
   if (!i.reauthVerified) return { kind: 'ENTRY_STARTED' };
   return undefined;
 }
 
-export class DrizzleDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeStore {
+export class DrizzleDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeStore, HolderDeviceConnector {
   readonly boothHandled: boolean;
   constructor(private readonly o: { database: Database; changes?: ScannerChangeWriter; booth?: BoothStore }) {
     this.boothHandled = o.booth !== undefined;
@@ -75,9 +77,10 @@ export class DrizzleDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeSto
       // 지금 유효 키와 keyId가 같으면 새 행·폐기·scanner_change·24시간 셈·알림 행 없이 같은 keyId로 답한다. 겹친 두 요청은 잠금으로 차례가 되어
       // 먼저 온 쪽이 등록하고 뒤엣것은 여기서 바꾸지 않고 받는다. 재인증 없는 REISSUE는 같은 키여도 여기를 지나지 않는다
       if (!reissueUnverified && activeKeyId && Buffer.from(activeKeyId).equals(Buffer.from(i.keyId))) return { kind: 'REGISTERED', keyId: keyIdTextOf(activeKeyId), unchanged: true };
-      const started = entryStarted(timesOfRow(ticket), i.nowMs);
+      const times = timesOfRow(ticket);
+      const started = entryStarted(times, i.nowMs);
       const hasActive = activeKeyId !== undefined;
-      const frozen = started ? entryStartedRejection(i, hasActive) : undefined;
+      const frozen = started ? entryStartedRejection(i, hasActive || (await this.#hadKeyAtEntry(tx, i.ticketId, times))) : undefined;
       if (frozen) return frozen;
       // TRANSFER는 양도로 보유자가 바뀐 뒤에 쓴다. 결제자 그대로면 양도 수락 전이므로 거절하되,
       // 돌려주기로 결제자에게 돌아온 표는 정본(offline-gate §4 '돌려주기')대로 reason=TRANSFER로 다시 등록한다(시험 리뷰 RV-01).
@@ -124,6 +127,14 @@ export class DrizzleDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeSto
   async #consumeBoothAllowance(tx: DbTransaction, i: DeviceKeyRegistrationInput): Promise<boolean> {
     if (!i.boothRequestId || !this.o.booth) return false;
     return this.o.booth.consumeForRegistration({ ticketId: i.ticketId, boothRequestId: i.boothRequestId, nowMs: i.nowMs }, tx);
+  }
+
+  /** 입장 시작 때 유효했다가 그 뒤 폐기된 키가 있는가. 그런 표는 이미 다른 기기로 입장했을 수 있다 */
+  async #hadKeyAtEntry(tx: DbTransaction, ticketId: string, times: EventTimes): Promise<boolean> {
+    const startedAtMs = entryStartAtMs(times);
+    if (startedAtMs === undefined) return false;
+    const r = await tx.execute(sql`select 1 from device_key where ticket_id = ${ticketId} and revoked_at >= ${new Date(startedAtMs)} limit 1`);
+    return r.rows.length > 0;
   }
 
   /** 돌려주기 기록의 account_id는 돌려준 사람(받았던 사람)이다. 이 표가 결제자에게 돌아온 적이 있는지만 본다 */
@@ -194,6 +205,35 @@ export class DrizzleDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeSto
       .where(and(eq(deviceKey.ticketId, ticketId), isNull(deviceKey.revokedAt)))
       .returning({ keyId: deviceKey.keyId });
     return old ? new Uint8Array(old.keyId) : undefined;
+  }
+
+  async connectIssuedInTx(tx: DbTransaction, i: { ticketIds: readonly string[]; eventId: string; accountId: string; nowMs: number }): Promise<void> {
+    const device = await this.#activeDeviceOf(tx, i.accountId);
+    if (!device) return;
+    for (const ticketId of i.ticketIds) await this.#connect(tx, device, { ticketId, eventId: i.eventId, accountId: i.accountId, reason: 'ISSUE', nowMs: i.nowMs });
+  }
+
+  async handOverInTx(tx: DbTransaction, i: { ticketId: string; eventId: string; toAccountId: string; nowMs: number }): Promise<void> {
+    await this.revokeAndNotifyInTx(tx, i);
+    const device = await this.#activeDeviceOf(tx, i.toAccountId);
+    if (device) await this.#connect(tx, device, { ticketId: i.ticketId, eventId: i.eventId, accountId: i.toAccountId, reason: 'TRANSFER', nowMs: i.nowMs });
+  }
+
+  async revokeAndNotifyInTx(tx: DbTransaction, i: { ticketId: string; eventId: string; nowMs: number }): Promise<void> {
+    const old = await this.revokeActiveInTx(tx, i.ticketId, i.nowMs);
+    if (old) await this.o.changes?.append(tx, i.eventId, 'KEY_REVOKED', { v: 1, ticketId: i.ticketId, keyId: keyIdTextOf(old) });
+  }
+
+  /** 계정의 활성 입장 기기 키. 표 행을 잠근 뒤에 부르므로 기기 행은 잠그지 않는다(기기 → 표 차례로 잠그는 활성 전환과 교착하지 않게) */
+  async #activeDeviceOf(tx: DbTransaction, accountId: string): Promise<{ keyId: Buffer; publicKey: Buffer } | undefined> {
+    const r = await tx.execute(sql`select key_id, public_key from account_admission_device where account_id = ${accountId} and active and revoked_at is null limit 1`);
+    const row = r.rows[0] as { key_id: Buffer; public_key: Buffer } | undefined;
+    return row && { keyId: row.key_id, publicKey: row.public_key };
+  }
+
+  async #connect(tx: DbTransaction, device: { keyId: Buffer; publicKey: Buffer }, t: { ticketId: string; eventId: string; accountId: string; reason: 'ISSUE' | 'TRANSFER'; nowMs: number }): Promise<void> {
+    await tx.insert(deviceKey).values({ id: randomUUID(), ticketId: t.ticketId, keyId: device.keyId, publicKey: device.publicKey, accountId: t.accountId, reason: t.reason, registeredAt: new Date(t.nowMs) });
+    await this.o.changes?.append(tx, t.eventId, 'KEY_REGISTERED', { v: 1, ticketId: t.ticketId, keyId: keyIdTextOf(new Uint8Array(device.keyId)), publicKey: publicKeyTextOf(new Uint8Array(device.publicKey)) });
   }
 
   async activeKeysByEvent(eventId: string): Promise<Map<string, { keyId: string; publicKey: string }[]>> {

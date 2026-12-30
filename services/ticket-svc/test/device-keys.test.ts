@@ -112,6 +112,21 @@ describe('기기 키 등록·폐기 [GAT-140]', () => {
     await expect(withReauth.register(register({ publicKeyJwk: await publicJwk(), reason: 'REISSUE' }))).rejects.toMatchObject({ code: 'REISSUE_AT_BOOTH' });
   });
 
+  test('O-T57 ① 입장 시작 전에 폐기된 키만 있는 표는 입장 시작 뒤 재인증한 첫 등록을 받고, 입장 시작 때 유효했던 키를 비운 표는 부스로 보낸다', async () => {
+    const withReauth = new DeviceKeys({ store, clock, reauth: { verify: async () => true } satisfies ReauthGate });
+    const openAt = (eventStartsAtMs: number) => store.seedTicket({ ticketId: TICKET, eventId: EVENT, accountId: ACCOUNT, payerAccountId: ACCOUNT, eventStartsAtMs });
+    openAt(NOW + 10_000);
+    await keys.register(register({ publicKeyJwk: await publicJwk() }));
+    store.revokeActive(TICKET, NOW + 9_999);
+    clock.advance(20_000);
+    const jwk = await publicJwk();
+    await expect(keys.register(register({ publicKeyJwk: jwk }))).rejects.toMatchObject({ code: 'ENTRY_STARTED' });
+    expect((await withReauth.register(register({ publicKeyJwk: jwk }))).keyId).toBe(keyIdTextOf(deviceKeyMaterialOf(jwk).keyId));
+
+    store.revokeActive(TICKET, NOW + 30_000);
+    await expect(withReauth.register(register({ publicKeyJwk: await publicJwk() }))).rejects.toMatchObject({ code: 'REISSUE_AT_BOOTH' });
+  });
+
   test('TRANSFER는 보유자가 결제자와 다를 때만 허용한다', async () => {
     const holderTicket = '0190f3a1-7c2e-7a00-8000-000000000098';
     store.seedTicket({ ticketId: holderTicket, eventId: EVENT, accountId: OTHER, payerAccountId: ACCOUNT });

@@ -3,14 +3,18 @@
 // 동의 → 본인확인(기관 창) → 부스 코드 QR → 10초마다·online에서 BOOTH 등록 → QR.
 // 흐름 클래스(flow.ts)와 기관 창 흐름(identity-verify)을 잇기만 하고, 토큰·코드 원문은 저장소·로그에 남기지 않는다.
 import { QrPattern } from '@peaket/ds/RotatingQR';
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { WebShellModal } from '@peaket/ds/WebShell';
 import { ORIGINS } from '@/shared/config/origins';
 import { refreshLock } from '@/shared/lib/refresh-lock';
 import { refreshOnce } from '@/shared/lib/token-refresh';
 import { browserCallerEnv, browserSessionStore, browserVerifyApi, startCallerFlow, takeReturnedBoothToken, type AgencyWindow, type ResultAnswer, type ResultBody, type StartAnswer, type VerifyApi } from '@/features/identity-verify';
-import { generateDeviceKey, leaveForWalletReauth, loadDeviceKey, qrMatrix, registerDeviceKey, saveDeviceKey, type DeviceKey, type StoredDeviceKey } from '@/features/wallet-device-key';
+import type { AdmissionDeviceKey } from '@/entities/admission-device';
+import { keyOrCreate } from '@/features/admission-device/client';
+import { leaveForWalletReauth, linkedProvider, qrMatrix, registerDeviceKey, tabStore } from '@/features/wallet-device-key';
+import { markTicketConnected } from '@/entities/wallet';
 import { BoothReissueFlow, type BoothReissuePorts, type BoothState } from '@/features/booth-reissue/flow';
+import { DeviceQrLazy } from './wallet-lazy';
 
 const CONSENT_ROWS: readonly { dt: string; dd: string }[] = [
   { dt: '목적', dd: '입장이 시작된 뒤 이 티켓을 다시 받으려는 분이 티켓을 가진 계정의 본인인지 대조합니다' },
@@ -97,20 +101,6 @@ async function fanResult(origin: string, verificationId: string): Promise<Result
   return { kind: 'error' };
 }
 
-type KeyMaterial = Pick<DeviceKey, 'publicKeyJwk' | 'privateKey' | 'keyIdText'>;
-
-function storedOf(key: KeyMaterial, ticketId: string): StoredDeviceKey {
-  return {
-    ticketId,
-    keyId: key.keyIdText,
-    privateKey: key.privateKey,
-    publicKeyJwk: key.publicKeyJwk,
-    createdAt: Date.now(),
-    reason: 'BOOTH',
-    registration: 'LOCAL',
-  };
-}
-
 function timeText(ms: number): string {
   if (ms <= 0) return '0:00';
   const m = Math.floor(ms / 60_000);
@@ -118,53 +108,18 @@ function timeText(ms: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-/** 재인증에 쓸 지금 계정의 소셜 제공자 하나. 없으면 undefined */
-async function linkedProvider(): Promise<string | undefined> {
-  const [{ FAN_OPERATIONS: OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
-  const client = api.browserApiClient();
-  if (!client) return undefined;
-  const r = await api.withFanRefresh(() => client.send<{ providers?: { provider?: unknown }[] }>(OPERATIONS.getIdentityProviders));
-  return (r.data.providers ?? []).map((p) => p.provider).find((p): p is string => typeof p === 'string' && p.length > 0);
-}
-
-const tabStore = {
-  getItem: (k: string) => {
-    try {
-      return sessionStorage.getItem(k);
-    } catch {
-      return null;
-    }
-  },
-  setItem: (k: string, v: string) => {
-    try {
-      sessionStorage.setItem(k, v);
-    } catch {
-      // 저장소가 막혀 있으면 돌아온 뒤 다시 시도한다
-    }
-  },
-  removeItem: (k: string) => {
-    try {
-      sessionStorage.removeItem(k);
-    } catch {
-      // 없다
-    }
-  },
-};
-
 export interface BoothReissueLiveProps {
   seat: string;
   showButton: boolean;
   initialOpen: boolean;
   ticketId: string;
-  /** 등록이 끝난 뒤 그릴 입장 QR(월렛의 DeviceQrLazy). 이 조각은 늦게 싣는다 */
-  registeredQr: ReactNode;
 }
 
 /**
  * 실제 흐름. 동의 시트를 연 뒤 [동의하고 휴대폰 본인확인]을 누르면 기관 창을 열고,
  * 복귀 화면이 resultToken을 보내면 부스 코드를 받아 10초마다·online에서 BOOTH 등록을 시도한다.
  */
-export function BoothReissueLive({ seat, showButton, initialOpen, ticketId, registeredQr }: BoothReissueLiveProps) {
+export function BoothReissueLive({ seat, showButton, initialOpen, ticketId }: BoothReissueLiveProps) {
   const [open, setOpen] = useState(initialOpen);
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -173,7 +128,7 @@ export function BoothReissueLive({ seat, showButton, initialOpen, ticketId, regi
   const [error, setError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [ready, setReady] = useState(false);
-  const keyRef = useRef<KeyMaterial | undefined>(undefined);
+  const keyRef = useRef<AdmissionDeviceKey | undefined>(undefined);
   const flowRef = useRef<BoothReissueFlow | undefined>(undefined);
   const tokenRef = useRef<string | undefined>(undefined);
   const stateRef = useRef<BoothState>({ phase: 'idle' });
@@ -191,23 +146,15 @@ export function BoothReissueLive({ seat, showButton, initialOpen, ticketId, regi
     };
   }, []);
 
-  // 화면이 열릴 때 저장된 키가 있으면 그 키를 쓴다(등록됨 키를 덮지 않는다). 없을 때만 새 키를 만들어 로컬 저장한다.
+  // 마이 티켓과 같은 이 브라우저의 입장 기기 키를 등록한다. 다른 키로 등록하면 마이 티켓이 거절될 QR을 그린다(ADR-0685)
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        const existing = await loadDeviceKey(ticketId);
+        const key = await keyOrCreate();
         if (cancelled || !mounted.current) return;
-        if (existing) {
-          keyRef.current = { publicKeyJwk: existing.publicKeyJwk, privateKey: existing.privateKey, keyIdText: existing.keyId };
-          setReady(true);
-          return;
-        }
-        const generated = await generateDeviceKey();
-        if (cancelled || !mounted.current) return;
-        keyRef.current = generated;
-        await saveDeviceKey(storedOf(generated, ticketId));
-        if (!cancelled && mounted.current) setReady(true);
+        keyRef.current = key;
+        setReady(true);
       } catch (e) {
         if (!cancelled && mounted.current) setError(e instanceof Error ? e.message : '이 기기의 키를 만들지 못했습니다');
       }
@@ -229,7 +176,7 @@ export function BoothReissueLive({ seat, showButton, initialOpen, ticketId, regi
         const r = await registerDeviceKey({
           ticketId: i.ticketId,
           publicKeyJwk: i.publicKeyJwk,
-          keyId: key.keyIdText,
+          keyId: key.keyId,
           reason: 'BOOTH',
           boothRequestId: i.boothRequestId,
           ...(i.reauthToken ? { reauthToken: i.reauthToken } : {}),
@@ -237,8 +184,7 @@ export function BoothReissueLive({ seat, showButton, initialOpen, ticketId, regi
           fetch: (input, init) => fetch(input, init),
         });
         if (r.kind === 'registered') {
-          const current = await loadDeviceKey(i.ticketId);
-          if (current && current.keyId === key.keyIdText) await saveDeviceKey({ ...current, reason: 'BOOTH', registration: 'REGISTERED' });
+          await markTicketConnected(i.ticketId, key.keyId);
           return { keyId: r.keyId };
         }
         if (r.kind === 'needs-reauth') throw errorOf(403, 'reauth-required');
@@ -503,7 +449,7 @@ export function BoothReissueLive({ seat, showButton, initialOpen, ticketId, regi
           <p className="t-md fw-b">부스 직원에게 이 화면을 보여 주세요</p>
           <p className="t-sm muted">
             {state.phase === 'waiting'
-              ? '부스 직원이 코드를 찍으면 10초 안에 이 휴대폰을 다시 등록합니다.'
+              ? '부스 직원이 코드를 찍은 뒤 다시 로그인하면 이 휴대폰에서 입장 QR이 열립니다.'
               : '부스 직원이 코드를 찍으면 10분 안에 이 휴대폰을 입장용으로 다시 등록합니다.'}
           </p>
           {reauthNeeded ? (
@@ -528,7 +474,7 @@ export function BoothReissueLive({ seat, showButton, initialOpen, ticketId, regi
               아래 QR을 입장 게이트에 보여 주세요.
             </div>
           </div>
-          {registeredQr}
+          {keyRef.current ? <DeviceQrLazy ticketId={ticketId} label={`입장 QR, ${seat}`} admission={{ phase: 'ready', key: keyRef.current, active: true }} /> : null}
         </div>
       ) : null}
 

@@ -14,7 +14,7 @@ export type WalletSyncResult =
   | { kind: 'failed'; reason: WalletSyncFailure };
 
 /** 카드 배지(frontend §4.2.4 '상태별 카드'의 글 그대로) */
-export type WalletBadge = '사용 가능' | '받은 티켓' | '양도 요청 중' | '취소 접수됨' | '환급됨' | '확인 중' | '무효' | '지난 공연' | '공연 취소됨' | '일정 변경';
+export type WalletBadge = '사용 가능' | '받은 티켓' | '양도 요청 중' | '취소 접수됨' | '환급됨' | '확인 중' | '무효' | '지난 공연' | '공연 취소됨' | '일정 변경' | '입장함' | '퇴장함';
 
 export interface WalletCard {
   ticketId: string;
@@ -27,6 +27,8 @@ export interface WalletCard {
   /** 회차 시작(ISO). 요약을 읽었으면 요약 값, 아니면 발권 때 받은 값 */
   startsAt: string | null;
   badge: WalletBadge;
+  /** 배지에 이어 적는 글(예: 19:02 동문) */
+  badgeDetail?: string;
   /** 배지 아래 문장(정본의 따옴표 문장). 없으면 null */
   note: string | null;
   /** QR 자리(이 기기 키가 없으면 입장용 등록 버튼, 등록된 키가 있으면 회전 QR) */
@@ -43,6 +45,8 @@ export interface WalletCard {
   entryOpensAt: string | null;
   /** 진행 중인 양도 요청 ID(결제자 표). 있으면 SCR-014 ⑥로 잇는다 */
   pendingOfferId?: string;
+  /** 이 표에 이어진 입장 기기 키의 keyId(ADR-0685). null은 이어진 기기 없음, 칸이 없으면 모른다 */
+  admissionKeyId?: string | null;
 }
 
 export type WalletScreen = 'loading' | 'empty' | 'error' | 'list' | 'login';
@@ -62,6 +66,10 @@ function seatTextOf(s: WalletTicketSnapshot): string | null {
   const parts = [s.seatLabel, s.gateZone && `게이트 ${s.gateZone}`, s.bookingNumber && `예매번호 ${s.bookingNumber}`].filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : null;
 }
+
+const clockTime = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
+
+const enteredTextOf = (enteredAt: string, gateZone: string | undefined): string => [clockTime.format(new Date(enteredAt)), gateZone].filter(Boolean).join(' ');
 
 /** 연기된 회차의 문장. 환급은 결제한 사람만 신청하므로 받은 표에는 새 일정만 적는다 */
 function postponedNoteOf(startsAt: string | null, received: boolean): string {
@@ -91,6 +99,7 @@ export function walletCardOf(snapshot: WalletTicketSnapshot, nowMs: number): Wal
     ...(typeof snapshot.receivedFromNickname === 'string' ? { receivedFromNickname: snapshot.receivedFromNickname } : {}),
     entryOpensAt: snapshot.entryOpensAt ?? null,
     ...(snapshot.pendingTransfer === undefined ? {} : { pendingOfferId: snapshot.pendingTransfer.offerId }),
+    ...(snapshot.admissionKeyId === undefined ? {} : { admissionKeyId: snapshot.admissionKeyId }),
   };
   const status = snapshot.status;
   if (status === 'ISSUED' || status === 'ACTIVE' || status === undefined) {
@@ -98,6 +107,9 @@ export function walletCardOf(snapshot: WalletTicketSnapshot, nowMs: number): Wal
     if (snapshot.eventStatus === 'CANCELLED') return { ...base, badge: '공연 취소됨', note: snapshot.received ? '환급은 결제한 분에게 갑니다' : '환급이 진행 중입니다', showQr: false };
     if (ended) return { ...base, badge: '지난 공연', note: null, showQr: false };
     if (snapshot.eventStatus === 'POSTPONED') return { ...base, badge: snapshot.received ? '받은 티켓' : '일정 변경', note: postponedNoteOf(base.startsAt, base.received), showQr: status !== undefined };
+    // 재입장을 허용하는 회차는 나갈 때와 다시 들어갈 때도 QR을 찍으므로 들어간 뒤에도 그린다
+    if (snapshot.exitedAt !== undefined) return { ...base, badge: '퇴장함', note: null, showQr: true };
+    if (snapshot.enteredAt !== undefined) return { ...base, badge: '입장함', badgeDetail: enteredTextOf(snapshot.enteredAt, snapshot.gateZone), note: null, showQr: true };
     return { ...base, badge: snapshot.received ? '받은 티켓' : '사용 가능', note: null, showQr: status !== undefined };
   }
   return { ...base, ...CLOSED[status], showQr: false };

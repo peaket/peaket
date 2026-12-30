@@ -245,7 +245,7 @@ export class Transfers {
     const nowMs = this.d.clock.now();
     const t = await this.d.store.ticket(ticketId);
     if (!t || t.accountId !== accountId) throw new TransferError('NOT_FOUND');
-    const [open, lock] = await Promise.all([this.d.store.openOffer(ticketId), this.d.store.activeTransferLock(t.eventId, t.payerAccountId, nowMs)]);
+    const [open, lock, gate] = await Promise.all([this.d.store.openOffer(ticketId), this.d.store.activeTransferLock(t.eventId, t.payerAccountId, nowMs), this.d.store.gateFacts({ ticketId, eventId: t.eventId })]);
     // 받은 표면 결제자 닉네임을 가려 싣는다. identity를 못 부르면 '회원'이고 돌려주기를 막지 않는다(transfer-refund §4)
     const receivedFromNickname = t.accountId === t.payerAccountId ? null : await this.#maskedNicknameOf(t.payerAccountId);
     return ticketDetailOf(t, {
@@ -254,6 +254,7 @@ export class Transfers {
       ...(lock === undefined ? {} : { lockExpiresAtMs: lock.expiresAtMs }),
       ...(open === undefined ? {} : { openOffer: { offerId: open.offerId, expiresAtMs: open.expiresAtMs } }),
       receivedFromNickname,
+      gate,
     });
   }
 

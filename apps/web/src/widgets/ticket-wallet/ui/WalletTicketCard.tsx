@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { AdmissionDeviceLiveState } from '@/entities/admission-device';
+import { entryStartedAt } from '@/features/wallet-device-key/browser';
 import type { WalletCard } from '@/features/wallet-sync';
 import { cx } from '@/shared/lib/cx';
 import { ticketActionsOf } from '../model/ticket-actions';
@@ -27,6 +28,7 @@ function badgeClass(card: WalletCard): string {
   switch (card.badge) {
     case '사용 가능':
     case '받은 티켓':
+    case '입장함':
       return 'badge badge-success';
     case '양도 요청 중':
     case '취소 접수됨':
@@ -104,7 +106,7 @@ export function TicketCard({ card, qrFallback, admission, offline }: TicketCardP
           {sub ? <p className="t-sm muted">{sub}</p> : null}
           {card.seatText ? <p className="t-sm">{card.seatText}</p> : null}
         </div>
-        <span className={badgeClass(card)}>{card.badge}</span>
+        <span className={badgeClass(card)}>{card.badgeDetail ? `${card.badge} ${card.badgeDetail}` : card.badge}</span>
       </div>
       {card.note ? <p className="t-sm">{card.note}</p> : null}
       {card.received ? <p className="t-sm muted">보낸 분 {card.receivedFromNickname ?? '회원'}</p> : null}
@@ -114,6 +116,8 @@ export function TicketCard({ card, qrFallback, admission, offline }: TicketCardP
           label={card.qrLabel}
           fallback={qrFallback}
           admission={admission}
+          offline={offline}
+          binding={{ boundKeyId: card.admissionKeyId, entryStarted: entryStartedAt(card, Date.now()) }}
           boothReissue={
             <Link className="btn btn-secondary btn-block" href={`/my/tickets/${encodeURIComponent(card.ticketId)}/reissue`} prefetch={false}>
               현장 부스에서 다시 받기

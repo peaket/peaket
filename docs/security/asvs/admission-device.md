@@ -16,3 +16,5 @@
 | v5.0.0-14.3.3 | 적용 | 로그아웃은 티켓 화면 캐시(`peaket-wallet`)만 항상 지우고 입장 기기 키는 분리한 `peaket-admission-device`에 둔다. 공용 기기 설정을 켜면 로그아웃 직전에 서버 등록과 로컬 키를 함께 해제한다. 브라우저 프로필 식별자 `clientDeviceId`는 localStorage에 두어 같은 기기 행을 유지하되 키·토큰·연락처가 아니다. `routine.test.mjs`·`session-wiring.test.mjs`·`admission-device.test.mjs` |
 | v5.0.0-14.2.1 | 적용 | 오프라인 응답에서 기기 정보를 싣지 않고 캐시된 공개 keyId·활성 여부만 사용한다. 네트워크 실패·게이트웨이 404·서버 장애에도 캐시된 활성 키로 QR을 이어 가며 잘못된 키를 노출하지 않는다. `admission-device.test.mjs` |
 | v5.0.0-15.3.3 | 적용 | 활성 기기 폐기·교체는 이전 키 바인딩을 폐기하고 `KEY_REVOKED`·`KEY_REGISTERED` 변경분을 같은 트랜잭션에 남긴다. 실패하면 트랜잭션 전체가 되돌아간다 |
+| v5.0.0-2.3.2·8.3.1(표마다 이어진 기기, ADR-0685) | 적용 | 입장이 시작된 뒤 첫 연결은 소셜 재인증 토큰을 요구하고, 지금 다른 키가 유효하거나 입장 시작 때 유효했던 키를 비운 표는 거절해 부스로 보낸다. 판정은 티켓 행 잠금 안에서 한다. 양도·돌려주기·회수는 앞 보유자의 키 폐기를 스캐너 변경분에 남겨 옛 QR이 게이트를 지나지 못하게 한다. `device-keys.test.ts` O-T57 ①, `test-int/admission-device.int.test.ts` O-T57 ②~④ |
+| v5.0.0-15.3.1(`admissionKeyId`) | 적용 | 목록과 상세에 싣는 것은 QR에 이미 실리는 공개 값 keyId뿐이고 지금 보유자에게만 준다. 앞 보유자의 폐기된 키는 싣지 않는다. `test-int/wallet-tickets.int.test.ts` |

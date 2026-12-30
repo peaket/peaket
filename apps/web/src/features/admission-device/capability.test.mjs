@@ -124,7 +124,7 @@ test('화면 배선: 미티켓 자동등록 unsupported는 모달을 열고 QR �
   const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
   const wallet = read('../../widgets/ticket-wallet/ui/WalletLive.tsx');
   const panel = read('./ui/AdmissionDevicesPanel.tsx');
-  const device = read('../wallet-device-key/ui/DeviceQr.tsx');
+  const device = read('../wallet-device-key/ui/AccountDeviceQr.tsx');
   const dialog = read('./ui/AdmissionDeviceUnsupportedDialog.tsx');
   const client = read('./client.ts');
   assert.match(wallet, /<AdmissionDeviceUnsupportedDialog/);

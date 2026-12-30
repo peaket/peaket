@@ -203,12 +203,12 @@ describe('월렛 목록 PostgreSQL [O-T51]', () => {
     expect(p.status, p.raw).toBe(200);
     const byId = new Map((p.body.items ?? []).map((i) => [String(i.ticketId), i]));
     const z = byId.get(zoned.tickets[0]!.ticketId)!;
-    expect(Object.keys(z).sort()).toEqual(['cancelDeadline', 'eventId', 'eventStartsAt', 'gateZone', 'pendingTransfer', 'receivedFromNickname', 'status', 'ticketId', 'transferLocked']);
+    expect(Object.keys(z).sort()).toEqual(['admissionKeyId', 'cancelDeadline', 'enteredAt', 'eventId', 'eventStartsAt', 'exitedAt', 'gateZone', 'pendingTransfer', 'receivedFromNickname', 'status', 'ticketId', 'transferLocked']);
     expect(z).toMatchObject({ eventId: event, status: 'ISSUED', gateZone: 'C', transferLocked: false, receivedFromNickname: null });
     expect(Date.parse(String(z.eventStartsAt))).toBe(STARTS);
     expect(z.cancelDeadline).toBe(z.eventStartsAt);
-    expect(Object.keys(byId.get(plain.tickets[0]!.ticketId)!).sort()).toEqual(['cancelDeadline', 'eventId', 'eventStartsAt', 'pendingTransfer', 'receivedFromNickname', 'status', 'ticketId', 'transferLocked']);
-    expect(Object.keys(byId.get(noStart.tickets[0]!.ticketId)!).sort()).toEqual(['eventId', 'pendingTransfer', 'receivedFromNickname', 'status', 'ticketId', 'transferLocked']);
+    expect(Object.keys(byId.get(plain.tickets[0]!.ticketId)!).sort()).toEqual(['admissionKeyId', 'cancelDeadline', 'enteredAt', 'eventId', 'eventStartsAt', 'exitedAt', 'pendingTransfer', 'receivedFromNickname', 'status', 'ticketId', 'transferLocked']);
+    expect(Object.keys(byId.get(noStart.tickets[0]!.ticketId)!).sort()).toEqual(['admissionKeyId', 'enteredAt', 'eventId', 'exitedAt', 'pendingTransfer', 'receivedFromNickname', 'status', 'ticketId', 'transferLocked']);
     for (const r of [plain, zoned, noStart]) {
       for (const t of r.tickets) {
         for (const v of [t.orderId, t.seatId, t.keyHash, String(t.ticketKey), t.qrPayload]) expect(p.raw.includes(v), `응답에 계약 밖 값 ${v.slice(0, 12)}…`).toBe(false);
@@ -216,6 +216,28 @@ describe('월렛 목록 PostgreSQL [O-T51]', () => {
     }
     expect(p.raw.includes(a)).toBe(false);
     expect(p.raw.includes('PEAKET1:')).toBe(false);
+  });
+
+  test('O-T59 ② 스캔 기록의 마지막 입장·퇴장 시각을 싣고, 거절과 확인 스캔은 세지 않는다', async () => {
+    const [a, event] = [randomUUID(), randomUUID()];
+    const [untouched, inside, outside] = (await issue(a, event, 3)).tickets.map((t) => t.ticketId) as [string, string, string];
+    let seq = 0;
+    const scanned = (ticketId: string, direction: 'IN' | 'OUT', atMs: number, over: { method?: string; result?: string } = {}) =>
+      database.pool.query(
+        `insert into scan_event (id, event_id, ticket_id, scanner_device_id, direction, method, result, scanned_at_device, known_seq, device_seq, received_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, $8)`,
+        [randomUUID(), event, ticketId, randomUUID(), direction, over.method ?? 'QR', over.result ?? 'PASS', new Date(atMs), (seq += 1)],
+      );
+    await scanned(untouched, 'IN', STARTS, { result: 'REJECT' });
+    await scanned(inside, 'IN', STARTS);
+    await scanned(inside, 'IN', STARTS + 60_000, { method: 'VERIFY', result: 'CHECK' });
+    await scanned(outside, 'IN', STARTS);
+    await scanned(outside, 'OUT', STARTS + 3_600_000);
+    const byId = new Map(((await list(a)).body.items ?? []).map((i) => [String(i.ticketId), i]));
+    const iso = (ms: number) => new Date(ms).toISOString();
+    expect(byId.get(untouched)).toMatchObject({ enteredAt: null, exitedAt: null });
+    expect(byId.get(inside)).toMatchObject({ enteredAt: iso(STARTS), exitedAt: null });
+    expect(byId.get(outside)).toMatchObject({ enteredAt: iso(STARTS), exitedAt: iso(STARTS + 3_600_000) });
   });
 
   test('O-T51 ⑦ 양도 수락 뒤 그 표는 B의 목록에만 있고 받은 표에는 receivedFromNickname 칸이 없다', async () => {

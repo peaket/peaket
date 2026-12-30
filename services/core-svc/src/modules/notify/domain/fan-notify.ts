@@ -551,7 +551,7 @@ function transferMessageOf(kind: TransferNoticeKind, text: TextVar): NoticeMessa
     case 'TRANSFER_ACCEPTED':
       return text('party') === 'SENDER'
         ? { title: '양도가 수락되었습니다', body: '보낸 티켓을 받는 분이 수락했습니다. 이 티켓은 이제 받는 분의 것입니다.', url: '/my/tickets' }
-        : { title: '티켓을 받았습니다', body: '입장할 휴대폰에서 입장용으로 등록해야 QR이 나옵니다.', url: '/my/tickets' };
+        : { title: '티켓을 받았습니다', body: '입장할 휴대폰에서 마이 티켓을 열면 입장 QR이 나옵니다.', url: '/my/tickets' };
     case 'TRANSFER_REJECTED':
       return text('party') === 'SENDER'
         ? { title: '양도 요청이 거절되었습니다', body: '티켓은 그대로 보낸 분에게 있습니다.', url: '/my/tickets' }
