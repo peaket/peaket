@@ -38,11 +38,11 @@ spec:
           action: keep
         # 2. 라우트로 배포를 붙인다
         - sourceLabels: [envoy_cluster_name]
-          regex: httproute/envoy-gateway-system/gw-queue-(trace|buy|api|public)/rule/[0-9]+
+          regex: httproute/envoy-gateway-system/gw-queue-(trace|buy|api|public)(-[0-9]+)?/rule/[0-9]+
           targetLabel: distribution
           replacement: queue
         - sourceLabels: [envoy_cluster_name]
-          regex: httproute/envoy-gateway-system/gw-fan-(trace|public|optional|search|identity|buy|api|telemetry)/rule/[0-9]+
+          regex: httproute/envoy-gateway-system/gw-fan-(trace|public|optional|search|identity|buy|api|telemetry)(-[0-9]+)?/rule/[0-9]+
           targetLabel: distribution
           replacement: api
         # 3. 두 배포 밖 라우트는 버린다

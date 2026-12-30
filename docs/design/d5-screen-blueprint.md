@@ -227,7 +227,7 @@
 | 14 | 다국어 문구 키(오류 `type`은 guidelines §2 이름 규칙으로 정한다) | 모든 화면(§9.2) |
 | 15 | 구매 세션·홀드 연장 안내(세션 또는 홀드 남은 시간 2분 이하에서 1회 연장 +3분, ADR-0491) | SCR-010 |
 | 16 | 파트너 공연 목록·할 일, 공연 개요, 등록 임시저장·수정, 상품 목록·굿즈 주문 현황, 파트너 배송·반품 처리(주문별 배송지 보기, 송장, 도착 확인·거절, 현장 수령, 배송 명단 내려받기), 웹훅 조회·비밀 재발급·발송 이력·다시 보내기, 명단 조회·다운로드 이력·정산 리포트 내보내기, 회차 취소 요청 상태 조회, 판매자 정보 변경 요청, 현장 현황의 스태프 로그인 표시(목록은 guidelines §3 커서 페이징). 이 가운데 다운로드 이력(`GET /v1/partner/events/{eventId}/attendee-exports`)과 판매자 정보 보기·변경 요청(`GET /v1/partner/seller-profile`, `POST /v1/partner/seller-profile/change-requests`)은 해소했다(추천 적용 2026-10-19, ADR-0066). 공연 이미지 올리기·고치기·지우기(한 장씩, 파생본 주소)는 `POST /v1/partner/productions/{productionId}/images`·`PATCH`·`DELETE /v1/partner/productions/{productionId}/images/{imageId}`로, 좌석맵 저장은 `PUT /v1/partner/productions/{productionId}/seatmap`으로 해소했고(추천 적용 2026-10-14, ADR-0063. 경로는 2026-10-27 공연 단위로 옮김, ADR-0093), 좌석맵 내보내기는 브라우저가 만든다(docs/frontend.md §2.6). 웹훅 조회·고치기·비밀 재발급·발송 이력·다시 보내기는 `GET /v1/partner/webhooks`, `PATCH /v1/partner/webhooks/{endpointId}`, `POST /v1/partner/webhooks/{endpointId}/secret-rotations`, `GET /v1/partner/webhooks/{endpointId}/deliveries`, `POST /v1/partner/webhook-deliveries/{deliveryId}/redeliveries`로 해소했다(추천 적용 2026-10-30, docs/features/notify.md §9) 초안(2026-11-09, BAS-043, ADR-0238): openapi에 경로를 더했다. | SCR-062, 063, 021, 022, 023, 025, 027, 044, 020, 037 |
-| 17 | 같은 주문의 여러 티켓 일괄 취소(티켓 ID 목록, 재인증 1회, 티켓별 결과. 지금 API는 티켓마다 따로 부르고, 재인증 토큰은 1회용이다) | SCR-038 |
+| 17 | 같은 주문의 여러 티켓 일괄 취소(티켓 ID 목록, 재인증 1회, 티켓별 결과) 해소(2026-12-30, ADR-0672): `POST /v1/ticket-cancellations` | SCR-038 |
 | 18 | 내 차단 글 조회, 프로필·동의 변경, 휴대폰 쪽 스캐너 세션 목록·종료, 소명(예매 제한이나 양도 회수 대상이 된 팬이 사정을 설명하는 절차) 건 조회, 배상 건 조회. 후기 수정·삭제(`PATCH`·`DELETE /v1/reviews/{reviewId}`)와 찜 해제(`DELETE /v1/productions/{productionId}/wish`)는 해소했다(2026-10-14, ADR-0063. 2026-10-27 공연 단위로 옮김, ADR-0093). 소명 건 조회는 반쯤 풀렸다(추천 적용 2026-10-30): 소명을 받는 곳을 core-svc support 모듈로 정해(`POST /v1/appeals`, docs/features/transfer-refund.md §7.1 '소명이 들어오는 길') 소명 글과 결과가 core DB `appeal`에 있으므로, 조회는 support 모듈이 자기 DB로 답하면 된다. 예매 제한 소명의 사유 범주·기한은 `GET /v1/booking-restrictions/me`가 준다. 남은 것은 조회 경로와, 양도 회수 소명의 사유 범주·기한을 support가 어디서 받을지다(support에 양도 회수의 사본이 없다). wbs 0.2.3에서 정한다 초안(2026-11-09, BAS-043, ADR-0238): openapi에 경로를 더했다. | SCR-016, 017, 042, 043, 054 |
 | 19 | 구매 세션 나가기(LEFT, 입장 자리를 바로 비운다) 해소: `DELETE /v1/events/{eventId}/purchase-session`(PRF-138). | SCR-010  |
 | 20 | 대기 상태 파일의 남은 좌석 수(근사)·평균 구매 매수(④ 조건부 경고)와 입장 일시정지(명령 2) 표시 해소(2026-11-05, BAS-042): 대기 상태 파일의 `remainingSeats`·`avgTicketsPerOrder`·`admissionPaused`. | SCR-008  |
@@ -1839,8 +1839,8 @@ sm 360 · 단계 타임라인(CMP-049)
 
 ```text
 sm 360(lg: 오른쪽 4열에 ③ 환급 명세 고정)
-│ ① ☐ R구역 12열 7번  ☐ R구역 12열 8번           그림은 두 좌석을 보이지만 이 묶음의 실제 화면은 URL의 티켓 한 장만 취소한다. 같은 주문의 여러 좌석은 지갑·주문 읽기 계약이 생기는 다음 묶음이다(감독 결정 9)
-│    "좌석마다 따로 취소할 수 있습니다. 여러 장을 고르면 좌석마다 한 번씩 다시 로그인합니다"   좌석 아래 안내(추천 적용 2026-10-28)
+│ ① ☐ R구역 12열 7번  ☐ R구역 12열 8번           주소의 표가 골라진 채 열리고, 같은 예매번호로 내가 가진 표를 함께 보인다(ADR-0672). 취소할 수 없는 표는 고를 수 없고 까닭을 적는다
+│    "취소할 좌석만 고를 수 있습니다. 여러 장을 골라도 다시 로그인은 한 번입니다"   좌석 아래 안내(ADR-0672, 2026-10-28 안내를 바꿨다)
 │ ② ▣ 취소 기준표: 예매 후 24시간 안(주말·공휴일은 24시간 계산에서 뺀다, 공연 3일 전까지) 0% · 10일 전까지 0% · 9~7일 10%
 │      · 6~3일 20% · 2~1일 30% · 당일 90% · 근거: 소비자분쟁해결기준
 │ ③ ▣ RefundQuote(ticket): 결제 ₩154,000 − 공제 20% ₩30,800 = 환급 ₩123,200
@@ -1883,6 +1883,7 @@ sm 360 · 연기 환급 모드
 - 202의 `status` 세 값은 `REFUNDED`(환급 완료), `REQUESTED`(입장 기록 마감 뒤 환급), `REFUND_PENDING`(결제사 진행 중 또는 계좌 대기)이다. `REFUND_PENDING`에만 `refundAccountRequired`가 붙고, 참이면 SCR-060으로 잇는다. 계좌는 재인증 왕복 동안 저장하지 않고 돌아온 뒤 입력해 요청 본문에만 싣는다(감독 결정 3·4, ADR-0328).
 - 환급 수단은 '원결제 수단'으로만 쓴다. 카드 끝 4자리는 `Ticket`·`CancellationQuote`·`Cancellation` 어디에도 없어 그리지 않는다(감독 결정 10).
 - 연기 환급 모드는 이 문서가 더한 화면 변형이다. POL-032와 FR-047은 연기 때 신청한 팬에게 공제 없이 환급한다고 정했지만, 신청 화면이 없었다(§1.4). 주소를 나누지 않는다: 견적에 `postponement`가 있으면 같은 화면이 바뀐 일정과 신청 마감을 보이고 공제를 0원으로 한다. 팬이 어느 버튼으로 들어와도 같다(ADR-0671).
+- 표가 여러 장이면 ③은 표마다의 환급액과 합계를 보이고, ⑥은 표마다 결과를 보인다. 일부가 거절되면 그 표의 까닭을 적고, 다시 취소할 수 있는 표만 골라 이어 갈 수 있다(ADR-0672).
 - 견적을 본 뒤 공제가 달라졌으면(날짜가 넘어감, 신청 기간이 끝남) 409 `refund-amount-changed`다. "환급액이 달라져 취소하지 않았습니다"와 새 금액을 보이고 다시 로그인하게 한다.
 
 ### 5.21 SCR-039 계정 연결 제안

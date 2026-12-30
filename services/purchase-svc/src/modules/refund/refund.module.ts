@@ -4,6 +4,7 @@ import type { AccountGroups } from './domain/order-owner.js';
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { CLOCK, type Clock, InternalTokenGuard } from '@peaket/platform';
 import { CancelTicket } from './application/cancel-ticket.js';
+import { CancelTickets } from './application/cancel-tickets.js';
 import { ApprovalRefunds } from './application/approval-refund.js';
 import { ApprovalCancellationVoid } from './application/approval-cancellation-void.js';
 import { Compensations, RequestCompensationAccount } from './application/compensations.js';
@@ -19,6 +20,7 @@ import { EventRefundController } from './inbound/event-refund.controller.js';
 import { ApprovalCancellationVoidController, ApprovalRefundController } from './inbound/approval-refund.controller.js';
 import { InternalRefundOpsController } from './inbound/internal-refund-ops.controller.js';
 import { TicketCancellationController, unavailableReauth } from './inbound/ticket-cancellation.controller.js';
+import { TicketCancellationsController } from './inbound/ticket-cancellations.controller.js';
 import { CancellationDetailController } from './inbound/cancellation-detail.controller.js';
 
 export interface RefundModuleDeps {
@@ -96,6 +98,11 @@ export class RefundModule {
             ...(deps.accounts ? { accounts: deps.accounts } : {}),
           }),
       },
+      {
+        provide: CancelTickets,
+        useFactory: (cancel: CancelTicket, clock: Clock) => new CancelTickets({ cancel, now: () => clock.now() }),
+        inject: [CancelTicket, CLOCK],
+      },
       { provide: REAUTH_GATE, useValue: deps.reauth ?? unavailableReauth },
       InternalTokenGuard,
       {
@@ -166,6 +173,7 @@ export class RefundModule {
     ];
     const controllers = [
       TicketCancellationController,
+      TicketCancellationsController,
       CancellationDetailController,
       ApprovalRefundController,
       ApprovalCancellationVoidController,

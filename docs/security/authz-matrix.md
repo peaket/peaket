@@ -321,8 +321,8 @@ docs/api/openapi.yaml의 모든 작업은 허용 역할 칸 `x-peaket-roles`를 
   | `LOGIN_METHOD_REMOVE` | `FAN_SENSITIVE` | identity-svc | `DELETE /v1/identity/providers/{provider}` | `login-method-remove` |
   | `ACCOUNT_MERGE` | `FAN_SENSITIVE` | identity-svc | `POST /v1/identity/merge-proposals/{proposalId}/confirmation` | `account-merge` |
   | `CONTACT_CHANGE` | `FAN_SENSITIVE` | identity-svc | 받는 쪽 없음(2026-12-28부터 번호는 본인확인으로만 바꾼다, ADR-0631) | `contact-change` |
-  | `TICKET_CANCEL` | `FAN_SENSITIVE` | purchase-svc | `POST /v1/tickets/{ticketId}/cancellation`(본문에 환급 계좌 없음) | `ticket-cancel` |
-  | `TICKET_CANCEL_REFUND_ACCOUNT` | `FAN_HIGH_RISK` | purchase-svc | 같은 API(본문에 `refundAccount` 있음) | `ticket-cancel-refund-account` |
+  | `TICKET_CANCEL` | `FAN_SENSITIVE` | purchase-svc | `POST /v1/tickets/{ticketId}/cancellation`, `POST /v1/ticket-cancellations`(표 여러 장, 토큰 하나, ADR-0672). 둘 다 본문에 환급 계좌 없음 | `ticket-cancel` |
+  | `TICKET_CANCEL_REFUND_ACCOUNT` | `FAN_HIGH_RISK` | purchase-svc | 같은 두 API(본문에 `refundAccount` 있음) | `ticket-cancel-refund-account` |
   | `DEVICE_KEY_ISSUE` | `FAN_SENSITIVE` | ticket-svc | `POST /v1/tickets/{ticketId}/device-keys`(재발급, 입장 시작 뒤 등록) | `device-key-issue` |
   | `TICKET_RETURN` | `FAN_SENSITIVE` | ticket-svc | `POST /v1/tickets/{ticketId}/returns` | `ticket-return` |
   | `TRANSFER_REQUEST` | `FAN_HIGH_RISK` | ticket-svc | `POST /v1/tickets/{ticketId}/transfers` | `transfer-request` |

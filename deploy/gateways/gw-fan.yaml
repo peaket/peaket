@@ -781,6 +781,9 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: gw-fan-api
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-fan-api-2
   cors:
     allowOrigins:
       - https://www.peaket.example
@@ -871,6 +874,9 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: gw-fan-api
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-fan-api-2
   lua:
     - type: ValueRef
       valueRef:
@@ -1067,6 +1073,9 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: gw-fan-api
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-fan-api-2
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: gw-fan-identity

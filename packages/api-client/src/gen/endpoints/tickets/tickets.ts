@@ -23,6 +23,7 @@ import type {
   CreateTicketBoothRequest201,
   CreateTicketBoothRequestBody,
   CreateTicketCancellationBody,
+  CreateTicketCancellationsBody,
   CreateTicketDeviceKey201,
   CreateTicketDeviceKeyBody,
   CreateTicketTransferBody,
@@ -40,6 +41,7 @@ import type {
   ServiceUnavailableResponse,
   Ticket,
   TicketAddonPage,
+  TicketCancellationResults,
   TooManyRequestsResponse,
   TransferOffer,
   TransferOfferPage,
@@ -835,6 +837,71 @@ export const getTicketCancellationQuote = async (ticketId: string, options?: Par
     method: 'GET'
 
 
+  }
+);}
+
+
+export type createTicketCancellationsResponse202 = {
+  data: TicketCancellationResults
+  status: 202
+}
+
+export type createTicketCancellationsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createTicketCancellationsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createTicketCancellationsResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type createTicketCancellationsResponseSuccess = (createTicketCancellationsResponse202) & {
+  headers: Headers;
+};
+export type createTicketCancellationsResponseError = (createTicketCancellationsResponse400 | createTicketCancellationsResponse403 | createTicketCancellationsResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateTicketCancellationsUrl = () => {
+
+
+
+
+  return `/v1/ticket-cancellations`
+}
+
+/**
+ * FR-047, POL-032, ADR-0672. 표마다 createTicketCancellation과 같은 절차를 고른 차례대로 돌고 결과를 표마다 준다. 한 장이 거절돼도 나머지는 이어 간다. 재인증 토큰의 작업 묶음 규칙과 환불 계좌 규칙은 createTicketCancellation과 같다
+ * @summary 예매 취소(표 여러 장, 제공자 재인증 한 번)
+ */
+export const createTicketCancellations = async (createTicketCancellationsBody: CreateTicketCancellationsBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createTicketCancellationsResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createTicketCancellationsResponseSuccess>(getCreateTicketCancellationsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createTicketCancellationsBody)
   }
 );}
 

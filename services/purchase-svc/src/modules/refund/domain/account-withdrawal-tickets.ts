@@ -1,7 +1,7 @@
 // 탈퇴 참여자의 결제한 미사용 티켓의 값·상수(docs/features/payment.md §4.1 '미사용 티켓 견적'·'미사용 티켓 취소',
 // docs/features/identity.md §8 '미사용 티켓 확인과 취소', docs/planning/03 §1.5 ①, ADR-0284 결정 7, I-T26, BAT-013).
 // 표마다 만드는 취소 ID는 표 ID에서 나온 고정 UUID(버전 8)라 다시 불러도 같은 결제사 멱등키(cancel-{취소 ID})다.
-import { createHash } from 'node:crypto';
+import { fixedCancellationId } from './cancellation-id.js';
 
 // 한 호출에서 부르는 취소 상한·여유·데드라인 상한은 포트 계약 옆(booking/domain/ports.ts)에 있다.
 /** 양도 마감은 공연 시작 2시간 전과 입장 시작 가운데 이른 때다(POL-017) */
@@ -36,11 +36,5 @@ export interface WithdrawalTicketStore {
  * 같은 표는 늘 같은 값이라 다시 불러도 같은 결제사 멱등키다(이중 환급 방지)
  */
 export function withdrawalTicketCancellationId(ticketId: string): string {
-  const hash = createHash('sha256').update(`WithdrawalCancel:${ticketId}`).digest();
-  const b = Buffer.from(hash.subarray(0, 16));
-  // 버전 8(사용자 정의)과 RFC 4122 변형 비트
-  b[6] = (b[6]! & 0x0f) | 0x80;
-  b[8] = (b[8]! & 0x3f) | 0x80;
-  const hex = b.toString('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  return fixedCancellationId(`WithdrawalCancel:${ticketId}`);
 }

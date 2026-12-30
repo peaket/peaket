@@ -59,6 +59,7 @@ export const FAN_OPERATIONS = {
   createTicketAddon: {operationId: "createTicketAddon",method: "POST",path: "/v1/tickets/{ticketId}/addons",host: "api",kind: "write",idempotent: true,cookie: true},
   createTicketBoothRequest: {operationId: "createTicketBoothRequest",method: "POST",path: "/v1/tickets/{ticketId}/booth-requests",host: "api",kind: "write",cookie: true},
   createTicketCancellation: {operationId: "createTicketCancellation",method: "POST",path: "/v1/tickets/{ticketId}/cancellation",host: "api",kind: "write",idempotent: true,cookie: true},
+  createTicketCancellations: {operationId: "createTicketCancellations",method: "POST",path: "/v1/ticket-cancellations",host: "api",kind: "write",idempotent: true,cookie: true},
   createTicketDeviceKey: {operationId: "createTicketDeviceKey",method: "POST",path: "/v1/tickets/{ticketId}/device-keys",host: "api",kind: "write",cookie: true},
   createTicketReturn: {operationId: "createTicketReturn",method: "POST",path: "/v1/tickets/{ticketId}/returns",host: "api",kind: "write",idempotent: true,cookie: true},
   createTicketTransfer: {operationId: "createTicketTransfer",method: "POST",path: "/v1/tickets/{ticketId}/transfers",host: "api",kind: "write",idempotent: true,cookie: true},

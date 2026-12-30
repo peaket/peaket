@@ -1002,6 +1002,20 @@ components:
         refundAfterEntryClose: { type: boolean, description: "입장 시작 뒤 취소라 환급을 입장 기록 마감 뒤 실행(ADR-0051 결정 13)" }
         refundAccountRequired: { type: boolean, description: "취소 본문에 환불 계좌(refundAccount)를 실어야 하는지. 가상계좌 결제이고 지금 환급할 때(입장 시작 전 취소)만 참이다. 서버가 payment-svc GetPayment의 virtual_account_paid로 정하고, 읽지 못하면 견적은 503 dependency-unavailable이다(docs/features/payment.md §6 '가상계좌 환불 계좌 전달의 첫 구현', 추천 적용 2026-11-19, BUILD_ORDER GAT-090)" }
         postponement: { type: object, required: [postponedTo, refundWindowClosesAt], description: "연기된 공연의 환급 신청 기간일 때만 있다. 이때 공제는 0원이고 취소가 연기 환급으로 처리된다(ADR-0671)", properties: { postponedTo: { type: string, format: date-time, description: "바뀐 공연 시작" }, refundWindowClosesAt: { type: string, format: date-time, description: "공제 없는 환급 신청 마감" } } }
+    TicketCancellationResults:
+      type: object
+      description: "표 여러 장 취소의 결과(ADR-0672). 보낸 차례 그대로이고, 표마다 cancellation이나 problem 가운데 하나가 있다"
+      required: [results]
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+            required: [ticketId]
+            properties:
+              ticketId: { type: string }
+              cancellation: { $ref: '#/components/schemas/Cancellation' }
+              problem: { type: string, description: "취소하지 못한 까닭. createTicketCancellation이 답하는 오류 이름과 같다(예 transfer-pending·refund-amount-changed). dependency-unavailable이면 처리됐는지 모르거나 아직 시작하지 않은 표다. 다시 취소하면 이미 처리된 표는 처음 결과로 이어진다" }
     CancellationDetail: { type: object, description: "SCR-060이 읽는 취소 상세(F-07-15, getCancellation). 결제자 본인만 읽고 계좌 원문은 넣지 않는다", properties: { cancellationId: { type: string }, orderId: { type: string }, eventId: { type: string }, refundAmount: { type: integer, minimum: 0 }, deductionAmount: { type: integer, minimum: 0 }, deductionBp: { type: integer, minimum: 0, maximum: 10000 }, reason: { type: string }, status: { type: string, enum: [REQUESTED, REFUND_PENDING, REFUNDED, VOIDED] }, refundAccountRequired: { type: boolean }, createdAt: { type: string, format: date-time } } }
     ResumeCondition: { type: object, description: "SCR-047 결제사 몫의 재개 조건(F-07-15 I-06). calls=0이면 NO_SAMPLE, 서킷 open은 CIRCUIT_OPEN, 서킷을 읽지 못하면 CIRCUIT_UNAVAILABLE, 실패율 500bp 이상은 FAILURE_RATE_HIGH, 그 밖은 ELIGIBLE", properties: { circuitState: { type: [string, "null"], enum: [closed, half_open, open, null] }, calls: { type: integer, minimum: 0 }, failures: { type: integer, minimum: 0 }, failureRateBp: { type: [integer, "null"], minimum: 0 }, windowSeconds: { type: integer, enum: [300] }, state: { type: string, enum: [ELIGIBLE, NO_SAMPLE, FAILURE_RATE_HIGH, CIRCUIT_OPEN, CIRCUIT_UNAVAILABLE] } } }
     Cancellation: { type: object, properties: { cancellationId: { type: string }, status: { type: string, enum: [REQUESTED, REFUND_PENDING, REFUNDED, VOIDED] }, refundAmount: { type: integer }, refundAccountRequired: { type: boolean, description: "REFUND_PENDING이고 환불 계좌를 기다리는 건(결제사가 계좌를 거절했거나 계좌 없이 일괄 환불에 든 가상계좌 결제). 화면은 SCR-060 안내를 보인다. 없으면 거짓으로 본다(docs/features/payment.md §6 '계좌 대기', 추천 적용 2026-11-19, BUILD_ORDER GAT-090)" } } }
@@ -6800,6 +6814,38 @@ paths:
       security: [{ fanCookie: [] }]
       parameters: [{ name: ticketId, in: path, required: true, schema: { type: string } }]
       responses: { '200': { description: 예상, content: { application/json: { schema: { $ref: '#/components/schemas/CancellationQuote' } } } }, '403': { $ref: '#/components/responses/Problem', description: 결제자가 아님(NOT_PAYER) }, '404': { $ref: '#/components/responses/Problem', description: 없음 }, '409': { $ref: '#/components/responses/Problem', description: "공연 시작 뒤·이미 취소. event-cancelled: 회차 취소 일괄 환불이 확정된 회차(공제 없이 일괄 환불이 돌려준다, 추천 적용 2026-11-16, BUILD_ORDER GAT-110, docs/features/transfer-refund.md §5 '확정 뒤 팬 취소')" }, '503': { $ref: '#/components/responses/ServiceUnavailable', description: "dependency-unavailable: 결제 수단(가상계좌였는지)을 payment-svc에서 읽지 못함(데드라인 300ms [가정]). 모르는 것을 '계좌 필요 없음'으로 보이지 않는다(docs/features/payment.md §6 'purchase-svc 견적', 추천 적용 2026-11-19, BUILD_ORDER GAT-090)" } }
+  /v1/ticket-cancellations:
+    post:
+      operationId: createTicketCancellations
+      tags: [tickets]
+      x-peaket-roles: [fan]
+      summary: 예매 취소(표 여러 장, 제공자 재인증 한 번)
+      description: "FR-047, POL-032, ADR-0672. 표마다 createTicketCancellation과 같은 절차를 고른 차례대로 돌고 결과를 표마다 준다. 한 장이 거절돼도 나머지는 이어 간다. 재인증 토큰의 작업 묶음 규칙과 환불 계좌 규칙은 createTicketCancellation과 같다"
+      security: [{ fanCookie: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/ReauthToken' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tickets]
+              properties:
+                tickets:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  description: "취소할 표. 같은 표를 두 번 넣으면 400 invalid-body다"
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [ticketId]
+                    properties:
+                      ticketId: { type: string, format: uuid }
+                      expectedRefundAmount: { type: integer, minimum: 0, description: "화면이 견적에서 보여 준 환급액(원). 지금 금액과 다르면 그 표는 취소하지 않고 refund-amount-changed다" }
+                refundAccount: { $ref: '#/components/schemas/RefundAccount' }
+      responses: { '202': { description: "접수. 거절된 표가 있어도 202이고 표마다 결과를 본다", content: { application/json: { schema: { $ref: '#/components/schemas/TicketCancellationResults' } } } }, '400': { $ref: '#/components/responses/Problem', description: "invalid-body: 표 목록이나 환불 계좌의 모양이 틀림. 재인증 토큰을 쓰지 않는다" }, '403': { $ref: '#/components/responses/Problem', description: "reauth-required: 재인증 없음·만료·이미 쓴 토큰. 아무것도 취소하지 않는다" }, '503': { $ref: '#/components/responses/ServiceUnavailable', description: "reauth-unavailable: 재인증 토큰을 확인하지 못함. 아무것도 취소하지 않는다" } }
   /v1/tickets/{ticketId}/cancellation:
     post:
       operationId: createTicketCancellation

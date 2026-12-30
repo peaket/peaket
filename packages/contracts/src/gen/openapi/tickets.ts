@@ -401,6 +401,53 @@ export const GetTicketCancellationQuoteResponse = zod.object({
 }).describe('예매 취소 환급 예상(POL-032). 소비자분쟁해결기준 공연업 공제율')
 
 /**
+ * FR-047, POL-032, ADR-0672. 표마다 createTicketCancellation과 같은 절차를 고른 차례대로 돌고 결과를 표마다 준다. 한 장이 거절돼도 나머지는 이어 간다. 재인증 토큰의 작업 묶음 규칙과 환불 계좌 규칙은 createTicketCancellation과 같다
+ * @summary 예매 취소(표 여러 장, 제공자 재인증 한 번)
+ */
+export const CreateTicketCancellationsHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)'),
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
+})
+
+export const createTicketCancellationsBodyTicketsItemExpectedRefundAmountMin = 0;
+
+export const createTicketCancellationsBodyTicketsMax = 10;
+
+export const createTicketCancellationsBodyRefundAccountBankCodeRegExp = new RegExp('^[0-9]{2}$');
+export const createTicketCancellationsBodyRefundAccountAccountNumberMax = 30;
+
+
+export const createTicketCancellationsBodyRefundAccountAccountNumberRegExp = new RegExp('^[0-9-]{1,30}$');
+export const createTicketCancellationsBodyRefundAccountHolderNameMax = 60;
+
+
+
+export const CreateTicketCancellationsBody = zod.object({
+  "tickets": zod.array(zod.object({
+  "ticketId": zod.uuid(),
+  "expectedRefundAmount": zod.int().min(createTicketCancellationsBodyTicketsItemExpectedRefundAmountMin).optional().describe('화면이 견적에서 보여 준 환급액(원). 지금 금액과 다르면 그 표는 취소하지 않고 refund-amount-changed다')
+}).strict()).min(1).max(createTicketCancellationsBodyTicketsMax).describe('취소할 표. 같은 표를 두 번 넣으면 400 invalid-body다'),
+  "refundAccount": zod.object({
+  "bankCode": zod.string().regex(createTicketCancellationsBodyRefundAccountBankCodeRegExp).describe('토스 은행 코드 표의 두 자리 숫자 26개만 받는다: 02 KDB산업·03 IBK기업·06 KB국민·07 수협·11 농협·12 지역농협·20 우리·23 SC제일·27 씨티·31 대구·32 부산·34 광주·35 제주·37 전북·39 경남·45 새마을금고·48 신협·50 저축은행·54 HSBC·64 산림조합·71 우체국·81 하나·88 신한·89 케이뱅크·90 카카오뱅크·92 토스뱅크(토스페이먼츠 문서 \'은행 코드 및 증권사 코드\', 2026-11-19 확인). 목록 밖 두 자리(예 04·99)와 금융결제원 세 자리 코드(예 004·088)는 받지 않고 400 invalid-body다(두 꼴은 앞의 0을 떼는 관계가 아니다). 토스는 이 값을 그대로 싣고, 포트원 결제는 payment-svc 대응표(payment-gateway.ts)로 열거값으로 바꾼다(payment §6 \'구현에서 정한 것\' ②, RN-01)'),
+  "accountNumber": zod.string().min(1).max(createTicketCancellationsBodyRefundAccountAccountNumberMax).regex(createTicketCancellationsBodyRefundAccountAccountNumberRegExp).describe('숫자와 하이픈. 하이픈을 뺀 숫자는 1~20자'),
+  "holderName": zod.string().min(1).max(createTicketCancellationsBodyRefundAccountHolderNameMax).describe('예금주(앞뒤 공백을 뺀 길이 1~60자, 제어 문자 없음)')
+}).strict().optional().describe('환불·배상 계좌. 저장하지 않고 결제사 취소·송금 요청에 바로 넘긴다(POL-014). 모양은 한 규칙이다: 은행 코드는 토스 은행 코드 표의 두 자리 26개 허용 목록, 계좌번호는 숫자와 하이픈 1~30자이고 하이픈을 뺀 숫자 1~20자, 예금주는 1~60자(앞뒤 공백을 뺀 길이). 서버는 공용 함수(packages/validation refundAccountShape)로 같은 규칙을 보고 틀리면 재인증 확인·Saga·행 쓰기 전에 400 invalid-body다. payment-svc refundAccountOf도 같은 목록으로 한 번 더 막고, 틀리면 계좌가 없는 것과 같게 다룬다(깊은 방어, docs/features/payment.md §6 \'구현에서 정한 것\' ②⑦, 추천 적용 2026-11-20, BAT-425, ADR-0316)')
+}).strict()
+
+export const CreateTicketCancellationsResponse = zod.object({
+  "results": zod.array(zod.object({
+  "ticketId": zod.string(),
+  "cancellation": zod.object({
+  "cancellationId": zod.string().optional(),
+  "status": zod.enum(['REQUESTED', 'REFUND_PENDING', 'REFUNDED', 'VOIDED']).optional(),
+  "refundAmount": zod.int().optional(),
+  "refundAccountRequired": zod.boolean().optional().describe('REFUND_PENDING이고 환불 계좌를 기다리는 건(결제사가 계좌를 거절했거나 계좌 없이 일괄 환불에 든 가상계좌 결제). 화면은 SCR-060 안내를 보인다. 없으면 거짓으로 본다(docs/features/payment.md §6 \'계좌 대기\', 추천 적용 2026-11-19, BUILD_ORDER GAT-090)')
+}).optional(),
+  "problem": zod.string().optional().describe('취소하지 못한 까닭. createTicketCancellation이 답하는 오류 이름과 같다(예 transfer-pending·refund-amount-changed). dependency-unavailable이면 처리됐는지 모르거나 아직 시작하지 않은 표다. 다시 취소하면 이미 처리된 표는 처음 결과로 이어진다')
+}))
+}).describe('표 여러 장 취소의 결과(ADR-0672). 보낸 차례 그대로이고, 표마다 cancellation이나 problem 가운데 하나가 있다')
+
+/**
  * FR-047, POL-032, POL-017. 결제자가 보유한 티켓만 취소한다. 입장 시작 뒤 취소는 환급을 입장 기록 마감 뒤 실행(ADR-0051). 양도·스캔과의 경합은 행 잠금 + 버전. 가상계좌 결제는 환급을 바로 실행할 때만 refundAccount를 받아 저장하지 않고 결제사 취소 요청에 넘긴다(POL-014). 입장 시작 뒤 취소처럼 환급을 미루는 경우에는 refundAccount를 받지 않고(보내도 버린다) 실행할 때 알림으로 다시 받는다(ADR-0050 결정 3)
  * @summary 예매 취소(티켓 단위, 공연 시작 전까지, 제공자 재인증 후). 키 즉시 폐기, 좌석 취소표, 환급은 PG 부분 취소
  */

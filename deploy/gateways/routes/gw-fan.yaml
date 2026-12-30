@@ -457,6 +457,9 @@ spec:
             value: /v1/tickets/{ticketId}/cancellation
         - path:
             type: Exact
+            value: /v1/ticket-cancellations
+        - path:
+            type: Exact
             value: /v1/tickets/{ticketId}/cancellation-quote
       filters:
         - type: RequestHeaderModifier
