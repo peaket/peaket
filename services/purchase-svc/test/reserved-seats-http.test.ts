@@ -45,7 +45,7 @@ async function stage() {
     const { items } = (await reserve([n])).body;
     return partner('POST', '/invitations', { reservationIds: [items[0]!.reservationId], recipientName: '홍길동', recipientPhoneLast4: '1234', ...over });
   };
-  return { world, admins, sessions, logs, partner, reserve, invite, scan: scannerCaller({ svc, sessions, clock: world.clock }), close: () => svc.close() };
+  return { svc, world, admins, sessions, logs, partner, reserve, invite, scan: scannerCaller({ svc, sessions, clock: world.clock }), close: () => svc.close() };
 }
 
 let s: Awaited<ReturnType<typeof stage>>;
@@ -156,5 +156,23 @@ describe('스캐너 경로', () => {
     expect((await s.scan(seller, 'GET', SCANNER)).body).toEqual({ items: [] });
     const print = await s.scan(seller, 'GET', `${SCANNER}/${String(invitationId)}/tickets`);
     expect([print.status, typeOf(print)]).toEqual([404, 'not-found']);
+  });
+});
+
+describe('내부 경로', () => {
+  const usage = async (eventIds: string) => {
+    const r = await s.svc.http.inject({ method: 'GET', url: `/internal/v1/seat-usage?eventIds=${eventIds}` });
+    return { status: r.statusCode, body: JSON.parse(r.payload) as unknown };
+  };
+
+  test('RS-T20 ③ 회차마다 파는 좌석, 팔린 좌석, 구역·등급별 유보석을 준다. 좌석맵이 없는 회차는 뺀다', async () => {
+    await s.reserve([1, 2]);
+    s.world.tables.paid.add(`${EVENT}/${spot(5).seatId}`);
+    expect(await usage(`${EVENT},${OTHER_EVENT}`)).toEqual({ status: 200, body: { items: [{ eventId: EVENT, totalSeats: 100, soldSeats: 1, reserved: [{ sectionId: 'S1', tierId: 'R', seats: 2 }] }] } });
+  });
+
+  test('RS-T20 ④ 회차 번호가 아니거나 50개를 넘으면 400이다', async () => {
+    expect((await usage('nope')).status).toBe(400);
+    expect((await usage(Array.from({ length: 51 }, () => EVENT).join(','))).status).toBe(400);
   });
 });

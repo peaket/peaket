@@ -94,7 +94,7 @@ export class AppModule implements NestModule {
       /** 매표소 판매(ADR-0648). purchase DB와 이웃 서비스 주소가 모두 있을 때만 연다 */
       boxOffice?: Pick<BoxOfficeParts, 'office' | 'sales' | 'claims' | 'exchanges' | 'refundOps'>;
       /** 유보석과 초대권(ADR-0710~0712). 매표소와 같은 조건에서 연다 */
-      reservedSeats?: Pick<ReservedSeatsParts, 'board' | 'reserve' | 'manage' | 'invitations' | 'tickets'>;
+      reservedSeats?: Pick<ReservedSeatsParts, 'board' | 'usage' | 'reserve' | 'manage' | 'invitations' | 'tickets'>;
       /** 핫패스 구간 진단(BAT-027). 없으면 계측하지 않는다 */
       hotPath?: HotPathMetrics;
       /**

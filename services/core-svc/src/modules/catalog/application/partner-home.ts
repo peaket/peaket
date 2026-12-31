@@ -17,6 +17,7 @@ import {
   summarySaleStatus,
 } from '../domain/partner-home.js';
 import { CATALOG_REPOSITORY, type CatalogRepository } from '../domain/ports.js';
+import { SOLD_PERCENTS, type SoldPercents } from '../domain/sold-percents.js';
 import { PARTNER_TODO_SOURCES, type PartnerTodoSources } from '../domain/partner-todo-sources.js';
 import { derivativeUrls, imageBaseUrl } from '../domain/production-image.js';
 import type { DescriptionDoc } from '../domain/description.js';
@@ -139,6 +140,8 @@ export class PartnerHomeRead {
     /** 할 일 카드 원천 셋(F-07-12-todo). 없는 조립은 세 칸이 늘 null이다(PH-08) */
     @Optional() @Inject(PARTNER_TODO_SOURCES) private readonly todoSources?: PartnerTodoSources,
     @Optional() @Inject(METRICS_REGISTRY) registry?: Registry,
+    /** 없는 조립은 판매율이 늘 null이다 */
+    @Optional() @Inject(SOLD_PERCENTS) private readonly soldPercents?: SoldPercents,
   ) {
     if (registry) this.#todoMetrics.register(registry);
   }
@@ -184,6 +187,9 @@ export class PartnerHomeRead {
     const s = await this.repo.partnerProduction(productionId, tenantId);
     if (!s) return undefined;
     const p = s.production;
+    const nowMs = this.clock.now();
+    const onceOnSale = p.saleApprovedAt === null ? [] : s.events.filter((e) => !e.pending && e.status !== 'CANCELLED' && e.openAt.getTime() <= nowMs).map((e) => e.eventId);
+    const soldPercents = onceOnSale.length > 0 ? await this.soldPercents?.of(onceOnSale) : undefined;
     const requestedPlace = (() => {
       const r = p.requestedPlace as { name?: unknown; address?: unknown } | null | undefined;
       return r && typeof r.name === 'string' && typeof r.address === 'string' ? { name: r.name, address: r.address } : null;
@@ -208,7 +214,7 @@ export class PartnerHomeRead {
       suspensionReasonCode: p.suspensionReasonCode ?? null,
       hasPendingRevision: s.hasPendingRevision,
       pendingRevisionFields: s.pendingRevisionFields,
-      progressStage: progressStageOf({ saleReview: p.saleReview, saleApprovedAt: p.saleApprovedAt, events: s.events }, new Date(this.clock.now())),
+      progressStage: progressStageOf({ saleReview: p.saleReview, saleApprovedAt: p.saleApprovedAt, events: s.events }, new Date(nowMs)),
       images: s.images.map((i) => ({
         imageId: i.id,
         kind: i.kind,
@@ -239,7 +245,7 @@ export class PartnerHomeRead {
         pendingChange: e.pendingChange && pendingChangeView(e.pendingChange),
         status: e.status,
         saleStatus: e.saleStatus,
-        soldPercent: e.soldPercent,
+        soldPercent: soldPercents?.get(e.eventId) ?? null,
         entryClosedAt: e.entryClosedAt?.toISOString() ?? null,
       })),
     };

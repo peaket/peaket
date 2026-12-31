@@ -4,7 +4,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock, DATABASE, type Database, type DbTransaction, IdempotencyStore, recordErasure, uuidv7 } from '@peaket/platform';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
-import { and, asc, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { type DescriptionDoc, descriptionText, type KopisFields } from '../../domain/description.js';
 import type { CatalogRepository, EventSummaryRow, LayoutPreview, MemberList, NewProduction, ProductionForUpdate, ProductionUpdateRequest, ProductionUpdateResult, RegistrationTx, RequestOnce, NameEntry, PlaceNameEntry, SaleEligibilityEvent, SellerChangeWrite, SellerChangeWriteResult, WishQuery, WishRow } from '../../domain/ports.js';
 import { type PartnerEventSource, type PartnerProductionSource, type PartnerProductionSummaryRow, type PartnerSellerSource, type PartnerTodoRow, pendingChangeOf } from '../../domain/partner-home.js';
@@ -474,8 +474,15 @@ export class DrizzleCatalogRepository implements CatalogRepository {
       { tenantId, isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
     if (rows.length === 0) return [];
-    const stateRows = await this.db.db.execute(sql`
-      select e.production_id,
+    const states = await this.#eventSaleStates(sql`p.promoter_id = ${tenantId}::uuid`);
+    const statesByProduction = saleStatesByProduction(states);
+    return rows.map((r) => ({ ...r, saleStates: statesByProduction.get(r.productionId) ?? [] }));
+  }
+
+  /** 회차 판매 상태(취소된 회차 제외). 사본이 없는 회차는 오픈·시작 시각으로 계산한다 */
+  async #eventSaleStates(where: SQL): Promise<{ eventId: string; productionId: string; status: EventSaleState }[]> {
+    const { rows } = await this.db.db.execute(sql`
+      select e.id, e.production_id,
              coalesce(s.status,
                case when e.open_at <= now() and e.starts_at - interval '24 hours' > now() then 'ON_SALE'
                     when e.open_at > now() then 'UPCOMING'
@@ -483,12 +490,8 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         from event e
         join production p on p.id = e.production_id
         left join event_sale_state s on s.event_id = e.id
-       where p.promoter_id = ${tenantId}::uuid and e.status <> 'CANCELLED'`);
-    const states = (stateRows.rows as { production_id: string; status: string }[])
-      .filter((r): r is { production_id: string; status: EventSaleState } => isEventSaleState(r.status))
-      .map((r) => ({ productionId: r.production_id, status: r.status }));
-    const statesByProduction = saleStatesByProduction(states);
-    return rows.map((r) => ({ ...r, saleStates: statesByProduction.get(r.productionId) ?? [] }));
+       where ${where} and e.status <> 'CANCELLED'`);
+    return (rows as { id: string; production_id: string; status: string }[]).flatMap((r) => (isEventSaleState(r.status) ? [{ eventId: r.id, productionId: r.production_id, status: r.status }] : []));
   }
 
   /**
@@ -525,6 +528,8 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         .orderBy(asc(searchAlias.alias)),
     ]);
     const { p, events, images } = base;
+    // 판매 승인 전과 판매 중지 중에는 회차 판매 상태가 없다(계약 PartnerEventDetail.saleStatus)
+    const saleStatuses = p.saleApprovedAt !== null && p.saleReview !== 'SUSPENDED' ? new Map((await this.#eventSaleStates(sql`e.production_id = ${productionId}::uuid`)).map((s) => [s.eventId, s.status])) : new Map<string, EventSaleState>();
     // 등록된 아티스트와 새 이름 요청을 보이는 순서대로(새 이름은 artistId가 null이다, 계약 PartnerProductionDetail.artists)
     const requestedArtists = (Array.isArray(p.requestedArtists) ? (p.requestedArtists as { name: string; sortOrder: number }[]) : []).map((a) => ({ artistId: null, name: a.name, sortOrder: a.sortOrder }));
     const artists = [...linked.map((a) => ({ artistId: a.artistId as string | null, name: a.name, sortOrder: a.sortOrder })), ...requestedArtists]
@@ -551,8 +556,7 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         virtualAccountAllowed: e.virtualAccountAllowed,
         pendingChange: pendingChangeOf({ ...e, seatAssignment: e.seatAssignment as 'PICK' | 'AUTO' }, changes[e.id]),
         status: e.status as EventStatus,
-        saleStatus: null,
-        soldPercent: null,
+        saleStatus: saleStatuses.get(e.id) ?? null,
         entryClosedAt: e.entryClosedAt,
       })),
       ...pending.map((e) => ({
@@ -573,7 +577,6 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         pendingChange: null,
         status: 'SCHEDULED' as const,
         saleStatus: null,
-        soldPercent: null,
         entryClosedAt: null,
       })),
     ].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || (a.eventId < b.eventId ? -1 : 1));

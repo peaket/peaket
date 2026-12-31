@@ -73,6 +73,18 @@ export function reservedSeatStoreContract(stage: () => Promise<ReservedSeatStore
     expect([...unsold]).toEqual([spot(3).seatId]);
   });
 
+  test('RS-T20 ① 유보석은 구역과 등급마다 세고, 푼 좌석과 결제 중인 좌석은 유보에도 판매에도 세지 않는다', async () => {
+    const s = await onEvent();
+    const other = await onEvent();
+    const [, second] = await s.reserve([1, 2, 3]);
+    await s.release([second!]);
+    await s.sellOnline(s.eventId, spot(4).seatId);
+    expect(await s.reservations.seatCounts([s.eventId, other.eventId])).toEqual([
+      { eventId: s.eventId, soldSeats: 0, reserved: [{ sectionId: 'S1', tierId: 'R', seats: 2 }] },
+      { eventId: other.eventId, soldSeats: 0, reserved: [] },
+    ]);
+  });
+
   test('RS-T1 ⑫ 이미 유보했거나 유보하는 중인 좌석은 다시 적지 않고, 회차가 다르면 적는다', async () => {
     const s = await onEvent();
     await s.reserve([1]);

@@ -40,6 +40,16 @@ test('SCR-026 ⑧ 구역 색은 남은 비율 50%와 10%에서 갈리고, 판매
   assert.deepEqual([levelOf(10, undefined), levelOf(0, 0)], [null, null]);
 });
 
+test('SCR-026 ⑨ 잔여 옆에 뺀 유보석 수를 적고, 아직 모르면 섞여 있을 수 있다고 적는다', async () => {
+  const { liveValuesOf } = await load();
+  const metaOf = (reserved) => liveValuesOf({ ...SNAPSHOT, reserved }, 'onSale', ROUND).tiles.find((t) => t.label === '잔여').meta;
+  assert.deepEqual([300, 0, null].map(metaOf), [
+    '다른 분이 홀드·결제 중인 좌석 포함 · 유보석 300석 제외',
+    '다른 분이 홀드·결제 중인 좌석 포함 · 유보석 없음',
+    '다른 분이 홀드·결제 중인 좌석 포함 · 유보석이 섞여 있을 수 있음',
+  ]);
+});
+
 test('SCR-026 ① 응답의 판매·잔여·대기·구역·분당 판매를 화면 값으로 바꾼다', async () => {
   const { liveValuesOf } = await load();
   const v = liveValuesOf(SNAPSHOT, 'onSale', ROUND);

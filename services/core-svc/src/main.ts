@@ -17,6 +17,7 @@ import {
   DrizzleEventSaleStateStore,
   DrizzleSaleConfigStore,
   HttpPurchaseSaleOpen,
+  HttpSoldPercents,
   QueueSaleConfigStore,
   SaleConfigMetrics,
   UnwiredSaleOpen,
@@ -448,6 +449,7 @@ const service = await createService({
     opsDatabase,
     searchDatabase,
     ...(partnerTodo.sources ? { partnerTodoSources: partnerTodo.sources } : {}),
+    ...(purchaseHttpUrl ? { soldPercents: new HttpSoldPercents(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseHttpUrl, timeoutCapMs: 1_000 }), systemClock, process.env.PEAKET_INTERNAL_TOKEN) } : {}),
     media: { imageOrigin, processing: imageProcessing, store: imageObjectStore, seatmap: seatmapParser, cpuTasks: new ThreadCpuTasks(), publicFiles, memberCodes, eligibilityCopy, pseudonym, eligibilityFileMac, eligibilityMetrics, templates },
     review: {
       notifier: reviewNotifier,

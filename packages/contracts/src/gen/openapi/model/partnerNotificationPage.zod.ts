@@ -30,7 +30,7 @@ export const PartnerNotificationPage = zod.object({
   "date": zod.iso.date().optional().describe('실패한 날(KST)(WEBHOOK_DELIVERY_FAILED)'),
   "payoutDate": zod.iso.date().optional().describe('바뀐 지급일(PAYOUT_POSTPONED)'),
   "statementKind": zod.string().optional().describe('EVENT(회차 정산서) 또는 PRODUCT(상품 정산서)(SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)'),
-  "eventId": zod.uuid().optional().describe('회차 ID(EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)'),
+  "eventId": zod.uuid().optional().describe('회차 ID(EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED, EXTRA_OPEN_CANCELLED. 2026-12-31 전에 만든 EXTRA_OPEN_CANCELLED에는 없다)'),
   "startsAt": zod.iso.datetime({"offset":true}).optional().describe('알림을 만들 때 core-svc가 가진 그 회차의 시작 시각(eventId와 같은 종류). 연기 확정은 회차에 새 시각이 먼저 반영되면 newStartsAt과 같을 수 있다'),
   "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)'),
   "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)'),

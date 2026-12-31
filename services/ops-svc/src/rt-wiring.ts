@@ -3,9 +3,10 @@
 //   (파트너 판매 현황 503 dependency-unavailable, 신선도 모름 → 3분 뒤 Degraded).
 // - PEAKET_RT_PULSE_PARTITIONS: 기대 파티션 '토픽:파티션 수'를 쉼표로(예 telemetry.queue:3,telemetry.purchase:3,telemetry.trust-verdicts:3).
 //   없으면 뷰에 보이는 파티션만 보고(빠진 파티션을 못 잡는다) 경고한다. 텔레메트리 셋 밖의 토픽이나 틀린 꼴은 시작 실패다.
+// - 유보석 수는 PEAKET_PURCHASE_HTTP_URL의 purchase-svc에서 읽는다(ADR-0713 결정 6).
 // - 소속 확인은 회차 취소와 같은 core 판매 설정 클라이언트(HttpCoreEventOwners)를 넘겨받는다.
 import { ClickHouseRtSource, PromRtSignals, RtBoard, TELEMETRY_TOPICS, UnavailableRtSource } from './modules/realtime-table/index.js';
-import type { EventOwners, PartitionRef, RealtimeTableModuleDeps, RtBoardLog } from './modules/realtime-table/index.js';
+import type { EventOwners, PartitionRef, RealtimeTableModuleDeps, ReservedSeatSource, RtBoardLog } from './modules/realtime-table/index.js';
 
 export interface RealtimeTableWiring {
   readonly deps: RealtimeTableModuleDeps;
@@ -33,7 +34,7 @@ export function pulsePartitionsOf(raw: string): PartitionRef[] {
 
 export function realtimeTableFromEnv(
   env: Readonly<Record<string, string | undefined>>,
-  o: { readonly owners?: EventOwners; readonly log?: RtBoardLog; readonly now?: () => number } = {},
+  o: { readonly owners?: EventOwners; readonly reservedSeats?: ReservedSeatSource; readonly log?: RtBoardLog; readonly now?: () => number } = {},
 ): RealtimeTableWiring {
   const warnings: string[] = [];
   const signals = new PromRtSignals();
@@ -50,9 +51,11 @@ export function realtimeTableFromEnv(
   const expected = has(rawPartitions) ? pulsePartitionsOf(rawPartitions) : [];
   if (has(url) && expected.length === 0) warnings.push('PEAKET_RT_PULSE_PARTITIONS가 없어 뷰에 보이는 파티션만으로 신선도를 잰다(심장 박동이 빠진 파티션을 잡지 못한다)');
   if (!o.owners) warnings.push('PEAKET_CORE_HTTP_URL이 없어 파트너 판매 현황이 503 authz-unavailable이다');
+  if (!o.reservedSeats) warnings.push('PEAKET_PURCHASE_HTTP_URL이 없어 파트너 판매 현황과 관제의 잔여석에 유보석이 섞인다');
   const board = new RtBoard({
     source,
     seatMaps: source,
+    ...(o.reservedSeats ? { reservedSeats: o.reservedSeats } : {}),
     now: o.now ?? (() => Date.now()),
     monotonicMs: () => performance.now(),
     expected,

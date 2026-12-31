@@ -4,7 +4,7 @@
 // - 팔린 좌석과의 겹침은 seat_sale_taken_key가 막는다. 겹치면 표지를 던져 트랜잭션째 되돌린다.
 import type { Clock, Database, DbTransaction } from '@peaket/platform';
 import { sql, type SQL } from 'drizzle-orm';
-import type { NewReservations, ReservationRefusal, ReservationSpot, ReservedSeatStore, SeatClaim, UnsyncedReservation } from '../../domain/ports.js';
+import type { EventSeatCounts, NewReservations, ReservationRefusal, ReservationSpot, ReservedSeatStore, SeatClaim, UnsyncedReservation } from '../../domain/ports.js';
 import type { ReleaseCause, ReservationActor, ReservationReason, ReservedSeat, SeatSpot } from '../../domain/reserved-seat.js';
 import { logReservation, msOf, time, uuids } from './reservation-log.js';
 
@@ -158,6 +158,21 @@ export class DrizzleReservedSeatStore implements ReservedSeatStore {
       select w.event_id from walkup_window w
        where w.enabled and w.status = 'OPEN'
          and exists (select 1 from seat_reservation r where r.event_id = w.event_id and r.status = 'HELD' and r.reason = any(${sql.param([...reasons])}::text[]) and ${NOT_INVITED}) limit ${limit}`);
+  }
+
+  async seatCounts(eventIds: readonly string[]): Promise<EventSeatCounts[]> {
+    const [sold, reserved] = await Promise.all([
+      this.#rows<{ event_id: string; seats: number }>(sql`select event_id, count(*)::int as seats from seat_sale where event_id = any(${uuids(eventIds)}) and status = 'SOLD' group by event_id`),
+      this.#rows<{ event_id: string; section_id: string; tier_id: string; seats: number }>(sql`
+        select event_id, section_id, tier_id, count(*)::int as seats from seat_reservation
+         where event_id = any(${uuids(eventIds)}) and status = 'HELD' group by event_id, section_id, tier_id order by section_id, tier_id`),
+    ]);
+    const soldByEvent = new Map(sold.map((r) => [r.event_id, r.seats]));
+    return eventIds.map((eventId) => ({
+      eventId,
+      soldSeats: soldByEvent.get(eventId) ?? 0,
+      reserved: reserved.filter((r) => r.event_id === eventId).map((r) => ({ sectionId: r.section_id, tierId: r.tier_id, seats: r.seats })),
+    }));
   }
 
   async unsoldSeatIds(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>> {

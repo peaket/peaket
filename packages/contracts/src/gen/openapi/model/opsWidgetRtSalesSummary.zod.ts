@@ -17,7 +17,7 @@ export const OpsWidgetRtSalesSummary = zod.object({
   "at": zod.iso.datetime({"offset":true}).describe('누적을 마지막으로 읽은 시각'),
   "eventId": zod.string().nullable(),
   "sold": zod.int().describe('판매 좌석(지금 SOLD인 좌석 수, 반환은 빠짐, ADR-0072)'),
-  "remaining": zod.int().nullable().describe('잔여석(판매 대상 − 판매 좌석, 홀드·결제 중 좌석도 남은 좌석에 센다). 회차 기준 자료가 없으면 null'),
+  "remaining": zod.int().nullable().describe('잔여석(유보석을 뺀 판매 대상 − 판매 좌석, 홀드·결제 중 좌석도 남은 좌석에 센다). 회차 기준 자료가 없으면 null'),
   "salesAmount": zod.int().describe('판매 금액(원, 승인 − 입금 되돌림, 지표 사전 26번)'),
   "ordersConfirmed": zod.int().describe('확정 주문(지금 확정인 주문 수)'),
   "ticketsIssued": zod.int().describe('발권 티켓(지금 유효한 수)'),

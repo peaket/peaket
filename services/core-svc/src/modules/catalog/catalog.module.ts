@@ -181,6 +181,7 @@ import { InternalHomeCacheController } from './inbound/internal-home-cache.contr
 import { HomeFeed } from './application/home-feed.js';
 import { HomeCacheInvalidator } from './application/home-cache.js';
 import { HomeFeedMetrics, HOME_FEED_METRICS } from './application/home-feed-metrics.js';
+import { SOLD_PERCENTS, type SoldPercents } from './domain/sold-percents.js';
 import { PARTNER_TODO_SOURCES, type PartnerTodoSources } from './domain/partner-todo-sources.js';
 import { PublishHomeLayout } from './application/publish-home-layout.js';
 import { HOME_BANNER_IMAGES, HOME_FEED_SOURCE, HOME_LAYOUT_APPROVALS, HOME_LAYOUT_STORE, type HomeBannerImages, type HomeLayoutProductionApprovals, type HomeLayoutStore, type HomeMemoryWiring } from './domain/home-ports.js';
@@ -352,6 +353,8 @@ export class CatalogModule implements NestModule {
           scaleChangeReauth?: ScaleChangeReauth;
           /** 파트너 홈 할 일 카드의 원천 셋(F-07-12-todo, ADR-0506). 없으면 세 칸이 늘 null이다 */
           partnerTodoSources?: PartnerTodoSources;
+          /** 공연 개요의 판매율(ADR-0713). 없으면 늘 null이다 */
+          soldPercents?: SoldPercents;
         }
       | {
           storage: 'memory';
@@ -376,6 +379,8 @@ export class CatalogModule implements NestModule {
           scaleChangeReauth?: ScaleChangeReauth;
           /** 파트너 홈 할 일 카드의 원천 셋(F-07-12-todo, ADR-0506). 없으면 세 칸이 늘 null이다 */
           partnerTodoSources?: PartnerTodoSources;
+          /** 공연 개요의 판매율(ADR-0713). 없으면 늘 null이다 */
+          soldPercents?: SoldPercents;
         },
   ): DynamicModule {
     const shared = [ListOpsEvents, ScaleChangeAudits, OpenDelayAudits, DelayEventOpen, ExtraOpenAudits, ApplyExtraOpen, ExtraOpens, CancelExtraOpenByOps, GetEventSummary, CreateProduction, FirstSeatmap, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, PartnerDrafts, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, DeleteProduction, ChangeEntryPolicy, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, PublishApprovedLayout, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
@@ -420,6 +425,7 @@ export class CatalogModule implements NestModule {
           { provide: OPEN_DELAY_AUDIT_STORE, useFactory: (db: Database) => new DrizzleOpenDelayAuditStore(db), inject: [OPS_DATABASE] },
           { provide: EXTRA_OPEN_AUDIT_STORE, useFactory: (db: Database) => new DrizzleExtraOpenAuditStore(db), inject: [OPS_DATABASE] },
           ...(o.partnerTodoSources ? [{ provide: PARTNER_TODO_SOURCES, useValue: o.partnerTodoSources }] : []),
+          ...(o.soldPercents ? [{ provide: SOLD_PERCENTS, useValue: o.soldPercents }] : []),
           ...(o.saleConfigStore ? [{ provide: SALE_CONFIG_STORE, useValue: o.saleConfigStore }] : [{ provide: SALE_CONFIG_STORE, useClass: DrizzleSaleConfigStore }]),
           { provide: SALE_CONFIG_READER, useClass: DrizzleSaleConfigReader },
           { provide: ENTRY_CLOSED_STORE, useClass: DrizzleEntryClosedStore },
@@ -495,6 +501,7 @@ export class CatalogModule implements NestModule {
         { provide: OPEN_DELAY_AUDIT_STORE, useValue: new MemoryOpenDelayAuditStore(repo) },
         { provide: EXTRA_OPEN_AUDIT_STORE, useValue: new MemoryExtraOpenAuditStore(repo) },
         ...(o.partnerTodoSources ? [{ provide: PARTNER_TODO_SOURCES, useValue: o.partnerTodoSources }] : []),
+        ...(o.soldPercents ? [{ provide: SOLD_PERCENTS, useValue: o.soldPercents }] : []),
         { provide: SALE_CONFIG_STORE, useValue: o.saleConfigs ?? new MemorySaleConfigStore() },
         { provide: EVENT_PG_ASSIGNMENT_STORE, useValue: o.eventPgAssignments ?? new MemoryEventPgAssignmentStore(repo) },
         { provide: SALE_CONFIG_READER, useExisting: SALE_CONFIG_STORE },

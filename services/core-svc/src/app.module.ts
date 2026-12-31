@@ -4,7 +4,7 @@
 // 정본: docs/architecture.md §3.1(서비스 경계), docs/data.md(표), ADR-0241(DB 역할·행 보안).
 import { type DynamicModule, Module } from '@nestjs/common';
 import { type Database, databaseModule } from '@peaket/platform';
-import { CatalogModule, UnavailablePayoutRegistration, type EventPgAssignmentStore, type HomeMemoryWiring, JwksScaleChangeReauth, type MediaWiring, type ScaleChangeReauth, type MemoryCatalogRepository, type OpsApprovalClient, type PartnerTodoSources, type PayoutRegistrationPort, type PgAssignmentPublisher, type PgDefaults, type SaleConfigMetrics, type SaleConfigStore, type SaleOpen, type SaleReopenPort, type SaleSuspensionPendingLookup, type SellerChangeAuditSink } from './modules/catalog/index.js';
+import { CatalogModule, UnavailablePayoutRegistration, type EventPgAssignmentStore, type HomeMemoryWiring, JwksScaleChangeReauth, type MediaWiring, type ScaleChangeReauth, type MemoryCatalogRepository, type OpsApprovalClient, type PartnerTodoSources, type PayoutRegistrationPort, type PgAssignmentPublisher, type PgDefaults, type SaleConfigMetrics, type SaleConfigStore, type SaleOpen, type SaleReopenPort, type SaleSuspensionPendingLookup, type SellerChangeAuditSink, type SoldPercents } from './modules/catalog/index.js';
 import { ReviewModule, type DatabaseReviewWiring, type MemoryReviewWiring } from './modules/review/index.js';
 import { JwksMerchExportReauth, ShopModule, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock, type DatabaseShopWiring, type MemoryShopWiring } from './modules/shop/index.js';
 import { MemoryPartnerInboxStore, NotifyModule } from './modules/notify/index.js';
@@ -60,6 +60,8 @@ interface DatabaseAppOptions {
   sellerChangeAuditSink?: SellerChangeAuditSink;
   /** 파트너 홈 할 일 카드의 원천 셋(F-07-12-todo, ADR-0506). main.ts가 원천 주소가 모두 있을 때 GrpcPartnerTodoSources를 넘긴다. 없으면 세 칸이 null */
   partnerTodoSources?: PartnerTodoSources;
+  /** 공연 개요의 판매율(ADR-0713). 없으면 늘 null */
+  soldPercents?: SoldPercents;
 }
 
 /** 시험·로컬 조립: 저장소는 모두 메모리다 */
@@ -101,6 +103,8 @@ interface MemoryAppOptions {
   scaleChangeReauth?: ScaleChangeReauth;
   /** 시험이 넘기는 할 일 카드 원천 대역(F-07-12-todo). 없으면 세 칸이 null(PH-08) */
   partnerTodoSources?: PartnerTodoSources;
+  /** 공연 개요의 판매율(ADR-0713). 없으면 늘 null */
+  soldPercents?: SoldPercents;
 }
 
 type AppImports = NonNullable<DynamicModule['imports']>;
@@ -131,6 +135,7 @@ function databaseImports(o: DatabaseAppOptions): AppImports {
       ...(o.saleReopen ? { saleReopen: o.saleReopen } : {}),
       ...(o.sellerChangeAuditSink ? { sellerChangeAuditSink: o.sellerChangeAuditSink } : {}),
       ...(o.partnerTodoSources ? { partnerTodoSources: o.partnerTodoSources } : {}),
+      ...(o.soldPercents ? { soldPercents: o.soldPercents } : {}),
       ...(o.exportJwks && o.reauthJti ? { scaleChangeReauth: new JwksScaleChangeReauth({ jwksUrl: o.exportJwks.url, issuer: o.exportJwks.issuer, jti: o.reauthJti }) } : {}),
     }),
     ReviewModule.register({ storage: 'database', database: o.database, ...(o.review ? o.review : {}), ...(o.media ? { images: reviewImagesOf(o.media) } : {}) }),
@@ -196,6 +201,7 @@ function memoryImports(o: MemoryAppOptions): AppImports {
       ...(o.sellerChangeAuditSink ? { sellerChangeAuditSink: o.sellerChangeAuditSink } : {}),
       ...(o.scaleChangeReauth ? { scaleChangeReauth: o.scaleChangeReauth } : {}),
       ...(o.partnerTodoSources ? { partnerTodoSources: o.partnerTodoSources } : {}),
+      ...(o.soldPercents ? { soldPercents: o.soldPercents } : {}),
     }),
     ReviewModule.register({
       storage: 'memory',

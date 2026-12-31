@@ -197,6 +197,12 @@ function sectionsOf(snapshot: PartnerLiveSnapshot | null): SectionRemaining[] {
   return out;
 }
 
+/** 잔여석에서 유보석을 뺐는지. 유보석 수를 아직 모르면 섞여 있을 수 있다 */
+function reservedText(reserved: number | null): string {
+  if (reserved === null) return '유보석이 섞여 있을 수 있음';
+  return reserved === 0 ? '유보석 없음' : `유보석 ${fmt(reserved)}석 제외`;
+}
+
 /**
  * 응답 → 화면 값. snapshot이 null이면 첫 집계 전이고, 값 자리에 '—'와 이유를 둔다.
  * phase는 회차의 saleStatus에서 온다(오픈 전·판매 중·종료).
@@ -232,7 +238,7 @@ export function liveValuesOf(snapshot: PartnerLiveSnapshot | null, phase: SalePh
       : '첫 집계를 기다리는 중'
     : before
       ? '오픈 전입니다'
-      : '다른 분이 홀드·결제 중인 좌석 포함';
+      : `다른 분이 홀드·결제 중인 좌석 포함 · ${reservedText(numberOrNull(snapshot?.reserved))}`;
   const waitingValue = waiting === null ? '—' : `${fmt(waiting)}명`;
   const waitingMeta = waiting === null ? (before ? '오픈 전입니다' : '대기열 집계가 없습니다') : `${asOfText} 집계`;
   const queueValue = queueEntries === null ? '—' : `${fmt(queueEntries)}명`;

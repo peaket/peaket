@@ -26,6 +26,12 @@ export interface UnsyncedReservation extends ReservationSpot {
   readonly shouldHold: boolean;
 }
 
+export interface EventSeatCounts {
+  readonly eventId: string;
+  readonly soldSeats: number;
+  readonly reserved: readonly { readonly sectionId: string; readonly tierId: string; readonly seats: number }[];
+}
+
 /**
  * 유보 저장소. 상태를 바꾸는 연산은 유보 줄, 판매 표(seat_sale), 바뀐 기록을 한 트랜잭션에 쓴다.
  * 좌석 저장소와 아직 맞지 않은 줄은 따로 표시해 두고 markSynced가 지운다
@@ -52,6 +58,8 @@ export interface ReservedSeatStore {
   dueEvents(nowMs: number, limit: number): Promise<string[]>;
   /** 매표소가 열려 있고 그 까닭의 유보석이 남은 회차 */
   boxOfficeEvents(reasons: readonly ReservationReason[], limit: number): Promise<string[]>;
+  /** 준 차례대로 회차마다 팔린 좌석(결제가 끝난 줄)과 구역·등급별 유보석 수 */
+  seatCounts(eventIds: readonly string[]): Promise<EventSeatCounts[]>;
   /** 준 좌석 가운데 판매 표에 살아 있는 줄(결제 중, 팔림, 유보)이 없는 좌석 */
   unsoldSeatIds(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>>;
   /** 적은 뒤 끝나지 않고 beforeMs보다 오래된 줄의 번호 */

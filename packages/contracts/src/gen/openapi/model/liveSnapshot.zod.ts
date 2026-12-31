@@ -11,6 +11,8 @@
  */
 import * as zod from 'zod';
 
+export const liveSnapshotReservedMin = 0;
+
 export const liveSnapshotSectionsItemTotalMin = 0;
 
 export const liveSnapshotSoldPerMinuteMax = 180;
@@ -20,14 +22,15 @@ export const LiveSnapshot = zod.object({
   "asOf": zod.iso.datetime({"offset":true}).describe('이 값의 집계 시각. 화면의 \'마지막 갱신 n초 전\''),
   "nextUpdateAt": zod.iso.datetime({"offset":true}).describe('다음 집계 시각. 화면은 이 시각에 0~5초 [가정] 무작위를 더해 다시 묻는다'),
   "sold": zod.int().describe('판매 좌석(지금 SOLD인 좌석 수, 반환은 빠짐, ADR-0072)'),
-  "remaining": zod.int().describe('잔여석(판매 대상 − 판매 좌석). 홀드·결제 중 좌석도 남은 좌석에 센다(ADR-0072). 홀드 수는 싣지 않는다(ADR-0073)'),
+  "remaining": zod.int().describe('잔여석(판매 대상 − 판매 좌석). 판매 대상에서 유보석을 뺀다(ADR-0713). 홀드·결제 중 좌석도 남은 좌석에 센다(ADR-0072). 홀드 수는 싣지 않는다(ADR-0073)'),
+  "reserved": zod.int().min(liveSnapshotReservedMin).nullish().describe('잔여석에서 뺀 유보석 수. 아직 읽지 못해 잔여석에 유보석이 섞여 있을 수 있으면 null(ADR-0713)'),
   "projectedSoldOutAt": zod.iso.datetime({"offset":true}).nullish().describe('예상 매진 시각(잔여 ÷ 최근 5분 [가정] 판매 속도, docs/design/d5 §6.9, ADR-0062)'),
   "waiting": zod.int().optional().describe('지금 대기 인원(진입 − 입장 − 빠진 번호, docs/streaming.md §4.1)'),
   "queueEntries": zod.int().optional().describe('대기열 진입 누적'),
   "sections": zod.array(zod.object({
   "sectionId": zod.string().optional(),
   "name": zod.string().optional().describe('구역 이름. 좌석맵에 이름이 없으면 없다'),
-  "total": zod.int().min(liveSnapshotSectionsItemTotalMin).optional().describe('그 구역의 판매 대상 좌석 수. 화면이 남은 비율로 색을 정한다(ADR-0696)'),
+  "total": zod.int().min(liveSnapshotSectionsItemTotalMin).optional().describe('그 구역의 판매 대상 좌석 수(유보석 제외). 화면이 남은 비율로 색을 정한다(ADR-0696)'),
   "remaining": zod.int().optional()
 })).optional().describe('구역별 잔여석. remaining과 같은 정의'),
   "soldPerMinute": zod.array(zod.object({

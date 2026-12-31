@@ -29,6 +29,8 @@ import {
   type FreshnessRow,
   type MinutePoint,
   type PartitionRef,
+  type ReservedSeatGroup,
+  type ReservedSeatSource,
   type RtBoardOptions,
   type SeatMapRow,
 } from '../src/modules/realtime-table/index.js';
@@ -217,13 +219,14 @@ describe('F-04-1 도메인: 파트너 판매 현황', () => {
       { metric: 'queue_admissions', dim: '', value: 120 },
       { metric: 'queue_removed', dim: '', value: 30 },
     ]);
-    const snap = partnerSnapshotOf({ asOfMs, cumulative, seatMap: seatMapOf(SEAT_MAP), history });
+    const snap = partnerSnapshotOf({ asOfMs, cumulative, seatMap: seatMapOf(SEAT_MAP), reserved: 0, history });
     // 5분 전 점(T0+1분, 판매 10) 기준: 300초에 60석 → 남은 30석은 150초 뒤
     expect(snap).toEqual({
       asOf: iso(asOfMs),
       nextUpdateAt: iso(asOfMs + 60_000),
       sold: 70,
       remaining: 30,
+      reserved: 0,
       projectedSoldOutAt: iso(asOfMs + 150_000),
       waiting: 350,
       queueEntries: 500,
@@ -249,14 +252,14 @@ describe('F-04-1 도메인: 파트너 판매 현황', () => {
 
   test('F-04-1 C-T20 ④ 예상 매진은 판매가 없거나·매진이거나·기준 점이 없으면 null, 분당 판매는 최근 180개까지', () => {
     const seatMap = seatMapOf(SEAT_MAP);
-    const flat = partnerSnapshotOf({ asOfMs: T0 + 6 * MIN, cumulative: cumulativeOf([{ metric: 'sold_seats', dim: '', value: 30 }]), seatMap, history: historyOf([30, 30, 30, 30, 30, 30]) });
+    const flat = partnerSnapshotOf({ asOfMs: T0 + 6 * MIN, cumulative: cumulativeOf([{ metric: 'sold_seats', dim: '', value: 30 }]), seatMap, reserved: 0, history: historyOf([30, 30, 30, 30, 30, 30]) });
     expect(flat?.projectedSoldOutAt).toBeNull();
-    const soldOut = partnerSnapshotOf({ asOfMs: T0 + 6 * MIN, cumulative: cumulativeOf([{ metric: 'sold_seats', dim: '', value: 100 }]), seatMap, history: historyOf([0, 20, 40, 60, 80, 100]) });
+    const soldOut = partnerSnapshotOf({ asOfMs: T0 + 6 * MIN, cumulative: cumulativeOf([{ metric: 'sold_seats', dim: '', value: 100 }]), seatMap, reserved: 0, history: historyOf([0, 20, 40, 60, 80, 100]) });
     expect(soldOut?.remaining).toBe(0);
     expect(soldOut?.projectedSoldOutAt).toBeNull();
-    expect(partnerSnapshotOf({ asOfMs: T0, cumulative: cumulativeOf([]), seatMap, history: [] })?.projectedSoldOutAt).toBeNull();
+    expect(partnerSnapshotOf({ asOfMs: T0, cumulative: cumulativeOf([]), seatMap, reserved: 0, history: [] })?.projectedSoldOutAt).toBeNull();
     // 기준 자료가 없으면 만들지 않는다(remaining 필수)
-    expect(partnerSnapshotOf({ asOfMs: T0, cumulative: cumulativeOf([]), seatMap: undefined, history: [] })).toBeUndefined();
+    expect(partnerSnapshotOf({ asOfMs: T0, cumulative: cumulativeOf([]), seatMap: undefined, reserved: 0, history: [] })).toBeUndefined();
     let h: readonly MinutePoint[] = [];
     for (let i = 0; i < 200; i += 1) {
       h = recordMinute(h, T0 + i * MIN + 100, i);
@@ -271,7 +274,7 @@ describe('F-04-1 도메인: 파트너 판매 현황', () => {
 });
 
 /** 보드 시험 묶음 하나(시험마다 새로 만든다) */
-function harness(o: { expected?: readonly PartitionRef[]; options?: Partial<RtBoardOptions> } = {}) {
+function harness(o: { expected?: readonly PartitionRef[]; options?: Partial<RtBoardOptions>; reservedSeats?: ReservedSeatSource } = {}) {
   let now = T0;
   const source = new MemoryRtSource();
   const signals = new PromRtSignals();
@@ -279,6 +282,7 @@ function harness(o: { expected?: readonly PartitionRef[]; options?: Partial<RtBo
   const board = new RtBoard({
     source,
     seatMaps: source,
+    ...(o.reservedSeats ? { reservedSeats: o.reservedSeats } : {}),
     now: () => now,
     expected: o.expected ?? EXPECTED,
     signals,
@@ -321,7 +325,7 @@ function harness(o: { expected?: readonly PartitionRef[]; options?: Partial<RtBo
 }
 
 /** 파트너 응답에 있어도 되는 칸(openapi LiveSnapshot). 관람객 개인정보·봇 칸은 없다 */
-const PARTNER_KEYS = ['asOf', 'nextUpdateAt', 'projectedSoldOutAt', 'queueEntries', 'remaining', 'sections', 'sold', 'soldPerMinute', 'waiting'];
+const PARTNER_KEYS = ['asOf', 'nextUpdateAt', 'projectedSoldOutAt', 'queueEntries', 'remaining', 'reserved', 'sections', 'sold', 'soldPerMinute', 'waiting'];
 
 describe('F-04-1 RtBoard(0.5초 조회 보드)', () => {
   afterEach(() => {
@@ -342,6 +346,7 @@ describe('F-04-1 RtBoard(0.5초 조회 보드)', () => {
       nextUpdateAt: iso(T0 + 60_000),
       sold: 12,
       remaining: 88,
+      reserved: null,
       projectedSoldOutAt: null,
       waiting: 650,
       queueEntries: 1_000,
@@ -362,6 +367,49 @@ describe('F-04-1 RtBoard(0.5초 조회 보드)', () => {
     const next = await h.board.partner(E);
     expect(h.source.reads.cumulative).toBe(2);
     expect(next).toMatchObject({ asOf: iso(T0 + 60_000), nextUpdateAt: iso(T0 + 120_000), sold: 13, remaining: 87, soldPerMinute: [{ minute: iso(T0 + 60_000), sold: 1 }] });
+  });
+
+  test('C-T20 ⑭ 유보석은 잔여석·구역의 판매 대상·예상 매진에서 빼고 그 수를 따로 준다. 남은 좌석이 모두 유보석이면 매진이다(ADR-0713)', async () => {
+    let reserved: ReservedSeatGroup[] = [{ sectionId: 'A', tierId: 'R', seats: 10 }, { sectionId: 'B', tierId: 'S', seats: 20 }];
+    const h = harness({ reservedSeats: { reserved: async () => reserved } });
+    h.source.cumulativeRows.set(E, cumulativeRows());
+    h.source.seatMapRows.set(E, SEAT_MAP);
+    expect(await h.board.partner(E)).toMatchObject({
+      sold: 12,
+      remaining: 58,
+      reserved: 30,
+      sections: [
+        { sectionId: 'A', total: 30, remaining: 23 },
+        { sectionId: 'B', total: 40, remaining: 35 },
+      ],
+    });
+    expect((await h.board.snapshot(E)).remaining).toEqual({ total: 58, bySection: { A: 23, B: 35 }, byTier: { R: 23, S: 35 } });
+
+    reserved = [{ sectionId: 'A', tierId: 'R', seats: 33 }, { sectionId: 'B', tierId: 'S', seats: 55 }];
+    h.source.cumulativeRows.set(E, cumulativeRows({ lastTradeMs: T0 }));
+    h.now = T0 + 60_000;
+    expect(await h.board.partner(E)).toMatchObject({ remaining: 0, reserved: 88, projectedSoldOutAt: null });
+  });
+
+  test('C-T20 ⑮ 유보석을 읽지 못하면 마지막으로 읽은 수를 쓰고, 한 번도 못 읽었으면 유보석을 모른다고 준다', async () => {
+    let fail = true;
+    const h = harness({
+      reservedSeats: {
+        reserved: async () => {
+          if (fail) throw new Error('purchase-svc 503');
+          return [{ sectionId: 'A', tierId: 'R', seats: 10 }];
+        },
+      },
+    });
+    h.source.cumulativeRows.set(E, cumulativeRows());
+    h.source.seatMapRows.set(E, SEAT_MAP);
+    expect(await h.board.partner(E)).toMatchObject({ remaining: 88, reserved: null });
+    expect(h.logs).toContain('rt-reserved-seats-unread');
+    for (const [at, failing] of [[T0 + 60_000, false], [T0 + 120_000, true]] as const) {
+      h.now = at;
+      fail = failing;
+      expect(await h.board.partner(E)).toMatchObject({ remaining: 78, reserved: 10 });
+    }
   });
 
   test('F-04-1 C-T20 ⑥ 보드가 0.5초마다 읽는 동안 화면 조회는 원천을 더 부르지 않고 보드 값을 나눠 쓴다(관심 회차만 읽고, 5분 안 읽히면 멈춘다)', async () => {
@@ -557,15 +605,16 @@ describe('F-04-1 시작 조립과 ClickHouse 어댑터', () => {
 
   test('F-04-1 C-T36 ⑥ ClickHouse 주소가 없으면 닫힌 원천으로 시작해 파트너 값은 RtSourceFailure, 신선도는 모름이고 경고를 남긴다', async () => {
     const w = realtimeTableFromEnv({}, { now: () => T0 });
-    expect(w.warnings).toHaveLength(2);
+    expect(w.warnings).toHaveLength(3);
     expect(w.warnings.join('\n')).toMatch(/PEAKET_RT_CLICKHOUSE_URL/);
+    expect(w.warnings.join('\n')).toMatch(/PEAKET_PURCHASE_HTTP_URL/);
     expect(w.warnings.join('\n')).toMatch(/authz-unavailable/);
     await expect(w.deps.board.partner(E)).rejects.toBeInstanceOf(RtSourceFailure);
     await w.deps.board.tick();
     expect(w.deps.board.health().freshness.headSeconds).toBe(FRESHNESS_UNKNOWN_SECONDS);
     const configured = realtimeTableFromEnv(
       { PEAKET_RT_CLICKHOUSE_URL: 'http://clickhouse.rt:8123', PEAKET_RT_PULSE_PARTITIONS: 'telemetry.queue:3,telemetry.purchase:3,telemetry.trust-verdicts:3' },
-      { owners: { find: async () => undefined } },
+      { owners: { find: async () => undefined }, reservedSeats: { reserved: async () => [] } },
     );
     expect(configured.warnings).toEqual([]);
     expect(configured.deps.owners).toBeDefined();

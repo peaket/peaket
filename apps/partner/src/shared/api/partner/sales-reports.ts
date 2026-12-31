@@ -12,8 +12,10 @@ export interface PartnerLiveSnapshot {
   nextUpdateAt: string;
   /** 판매 좌석(지금 SOLD인 좌석 수) */
   sold: number;
-  /** 잔여석(판매 대상 − 판매 좌석). 홀드·결제 중 좌석도 남은 좌석에 센다 */
+  /** 잔여석(유보석을 뺀 판매 대상 − 판매 좌석). 홀드·결제 중 좌석도 남은 좌석에 센다 */
   remaining: number;
+  /** 잔여석에서 뺀 유보석. 서버가 아직 모르면 null이고 옛 서버의 답에는 없다 */
+  reserved?: number | null;
   /** 예상 매진 시각(잔여 ÷ 최근 5분 [가정] 판매 속도). 없으면 null */
   projectedSoldOutAt?: string | null;
   /** 지금 대기 인원 */

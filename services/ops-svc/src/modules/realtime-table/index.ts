@@ -5,6 +5,7 @@ export { GetPartnerLiveSnapshot, LIVE_SNAPSHOT_RETRY_AFTER_SECONDS } from './app
 export { RT_WIDGET_KEY, RtWidgetSource } from './application/rt-widget-source.js';
 export { ClickHouseRtSource, RT_CLICKHOUSE_READER, RT_HTTP_TIMEOUT_MS, RT_MAX_EXECUTION_SECONDS, dateTime64Param } from './adapters/clickhouse-rt-source.js';
 export { MemoryRtSource, type MemoryRtPart } from './adapters/memory-rt-source.js';
+export { HttpReservedSeats } from './adapters/http-reserved-seats.js';
 export { UnavailableRtSource } from './adapters/unavailable-rt-source.js';
 export { PromRtSignals } from './adapters/prom-rt-signals.js';
 export {
@@ -59,4 +60,4 @@ export {
   type SeatMapRow,
   type TelemetryTopic,
 } from './domain/realtime-table.js';
-export type { EventOwners, RtBoardLog, RtQuerySource, RtSignals, RtView, SeatMapSource } from './domain/ports.js';
+export type { EventOwners, RtBoardLog, RtQuerySource, RtSignals, RtView, ReservedSeatGroup, ReservedSeatSource, SeatMapSource } from './domain/ports.js';

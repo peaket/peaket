@@ -10,7 +10,7 @@ import { createService, fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { MemoryCatalogRepository, type Production } from '../src/modules/catalog/index.js';
+import { MemoryCatalogRepository, type Production, type SoldPercents } from '../src/modules/catalog/index.js';
 import { FakeIdentity, fan, quiet } from './support.js';
 
 const TENANT = randomUUID();
@@ -23,6 +23,14 @@ const EMPTY = randomUUID();
 const PLACE = randomUUID();
 const NOW_MS = Date.parse('2026-11-15T00:00:00.000Z');
 const repo = new MemoryCatalogRepository();
+/** 물은 회차마다 50%라고 답하는 판매율 대역 */
+const askedEvents: string[] = [];
+const soldPercents: SoldPercents = {
+  of: async (eventIds) => {
+    askedEvents.push(...eventIds);
+    return new Map(eventIds.map((id) => [id, 50]));
+  },
+};
 const identity = new FakeIdentity();
 let svc: Awaited<ReturnType<typeof createService>>;
 
@@ -36,7 +44,6 @@ interface EventSeed {
   status?: 'SCHEDULED' | 'CANCELLED' | 'POSTPONED';
   sale?: SaleState;
   entryClosedAt?: Date;
-  soldPercent?: number;
 }
 
 interface ProductionSeed {
@@ -99,12 +106,11 @@ function seedProduction(o: ProductionSeed = {}): string {
       ...(e.entryClosedAt ? { entryClosedAt: e.entryClosedAt } : {}),
     } as never);
     if (e.sale !== undefined) repo.saleStates.set(eventId, e.sale);
-    if (e.endsAt !== undefined || e.entryClosedAt !== undefined || e.soldPercent !== undefined) {
+    if (e.endsAt !== undefined || e.entryClosedAt !== undefined) {
       repo.details.set(eventId, {
         event: {
           ...(e.endsAt !== undefined ? { endsAt: new Date(e.endsAt) } : {}),
           ...(e.entryClosedAt !== undefined ? { entryClosedAt: e.entryClosedAt } : {}),
-          ...(e.soldPercent !== undefined ? { soldPercent: e.soldPercent } : {}),
         } as never,
       });
     }
@@ -173,7 +179,6 @@ const onSale = seedProduction({
       startsAt: '2026-12-24T10:00:00Z',
       endsAt: '2026-12-24T12:30:00Z',
       sale: 'ON_SALE',
-      soldPercent: 50,
     },
   ],
 });
@@ -212,7 +217,6 @@ repo.details.set(onSaleEvent.id, {
     openBatch: true,
     seatAssignment: 'PICK',
     perPersonLimit: 4,
-    soldPercent: 50,
   } as never,
   production: { ageRating: '만 7세 이상', runningMinutes: 120, description: null, descriptionDoc: null, salePolicy: [] },
 });
@@ -395,7 +399,7 @@ beforeAll(async () => {
   repo.sellerNames.set(OTHER, '(주)다른공연');
   svc = await createService({
     name: 'core-svc',
-    module: AppModule.register({ memory: true, catalog: repo }),
+    module: AppModule.register({ memory: true, catalog: repo, soldPercents }),
     env: { PEAKET_ENV: 'ci' },
     clock: fakeClock({ now: NOW_MS }),
     logDestination: quiet(),
@@ -757,6 +761,16 @@ describe('F-07-12 SCR-063 공연 개요 읽기', () => {
       expect(miss.headers['cache-control']).toBe('no-store');
       expect(miss.payload).not.toContain('다른 파트너 공연');
     }
+  });
+
+  test('F-07-12 SCR-063 판매율은 오픈한 회차만 읽는다. 오픈 전, 승인을 기다리는 회차, 승인 전 공연의 취소된 회차는 묻지 않고 null이다', async () => {
+    askedEvents.length = 0;
+    for (const id of [resubmitted, rejected]) {
+      const { events } = body(await get(`/v1/partner/productions/${id}`)) as { events: { soldPercent: number | null }[] };
+      expect(events.length).toBeGreaterThan(1);
+      expect(events.every((e) => e.soldPercent === null)).toBe(true);
+    }
+    expect(askedEvents).toEqual([]);
   });
 
   test('F-07-12 AC-03 PH-10 진행 단계는 경계 1ms와 승인·회차 0을 가른다', async () => {

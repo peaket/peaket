@@ -288,8 +288,8 @@ describe('F-07-12 실제 PostgreSQL', () => {
     expect((d.pendingRevisionFields as string[]).sort()).toEqual(['addedEvents', 'eventChanges', 'salePolicy']);
     const events = d.events as Record<string, unknown>[];
     expect(events.map((e) => e.eventId)).toEqual([EVENT_ON, PENDING_EVENT]);
-    expect(events[0]).toMatchObject({ version: 7, pending: false, status: 'SCHEDULED', openAt: '2026-11-01T11:00:00.000Z', entryOpensAt: '2036-12-20T09:30:00.000Z' });
-    expect(events[1]).toMatchObject({ pending: true, version: 1, startsAt: '2037-01-21T10:00:00.000Z' });
+    expect(events[0]).toMatchObject({ version: 7, pending: false, status: 'SCHEDULED', saleStatus: 'ON_SALE', openAt: '2026-11-01T11:00:00.000Z', entryOpensAt: '2036-12-20T09:30:00.000Z' });
+    expect(events[1]).toMatchObject({ pending: true, version: 1, saleStatus: null, startsAt: '2037-01-21T10:00:00.000Z' });
     const images = d.images as Record<string, unknown>[];
     expect(images.map((i) => [i.imageId, i.kind, i.version])).toEqual([
       [POSTER, 'POSTER', 2],

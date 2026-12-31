@@ -84,7 +84,7 @@ beforeEach(() => {
 
 const get = (eventId: string, who: Record<string, string>, on = svc) => on.http.inject({ method: 'GET', url: `/v1/partner/events/${eventId}/live-snapshot`, headers: who });
 const json = (r: { payload: string }) => JSON.parse(r.payload) as Record<string, unknown>;
-const PARTNER_KEYS = ['asOf', 'nextUpdateAt', 'projectedSoldOutAt', 'queueEntries', 'remaining', 'sections', 'sold', 'soldPerMinute', 'waiting'];
+const PARTNER_KEYS = ['asOf', 'nextUpdateAt', 'projectedSoldOutAt', 'queueEntries', 'remaining', 'reserved', 'sections', 'sold', 'soldPerMinute', 'waiting'];
 
 describe('F-04-1 파트너 실시간 판매 현황 REST', () => {
   test('F-04-1 C-T20 ⑨ 소속 파트너 두 역할은 200·Cache-Control no-store·계약 모양이고 판매 수가 관제 누적 뷰와 같으며 개인정보·봇 칸은 0건이다', async () => {
@@ -101,6 +101,7 @@ describe('F-04-1 파트너 실시간 판매 현황 REST', () => {
         nextUpdateAt: new Date(now + 60_000).toISOString(),
         sold: consoleView.cumulative.soldSeats,
         remaining: 120,
+        reserved: null,
         projectedSoldOutAt: null,
         waiting: 560,
         queueEntries: 800,

@@ -6,12 +6,14 @@ import type { ReservedSeatBits } from '../inventory/index.js';
 import { InvitationTickets } from './application/invitation-tickets.js';
 import { Invitations } from './application/invitations.js';
 import { ManageReservedSeats, ReleaseScheduledSeats } from './application/release-seats.js';
+import { ReadSeatUsage } from './application/read-seat-usage.js';
 import { ReserveSeats } from './application/reserve-seats.js';
 import { ReservedSeatBoard } from './application/reserved-seat-board.js';
 import { ReservedSeatRunner } from './application/reserved-seat-runner.js';
 import { SeatEvents } from './application/seat-events.js';
 import { SyncReservedSeats } from './application/sync-reserved-seats.js';
 import type { InvitationStore, ReservedSeatCatalog, ReservedSeatLogger, ReservedSeatSignals, ReservedSeatStore } from './domain/ports.js';
+import { InternalSeatUsageController } from './inbound/internal-seat-usage.controller.js';
 import { PartnerInvitationsController, PartnerReservedSeatsController } from './inbound/partner-reserved-seats.controller.js';
 import { ScannerInvitationsController } from './inbound/scanner-invitations.controller.js';
 
@@ -29,6 +31,7 @@ export interface ReservedSeatsModuleDeps {
 
 export interface ReservedSeatsParts {
   readonly board: ReservedSeatBoard;
+  readonly usage: ReadSeatUsage;
   readonly reserve: ReserveSeats;
   readonly manage: ManageReservedSeats;
   readonly invitations: Invitations;
@@ -47,6 +50,7 @@ export function createReservedSeats(d: ReservedSeatsModuleDeps): ReservedSeatsPa
   const releaseScheduled = new ReleaseScheduledSeats({ ...d, sync });
   return {
     board: new ReservedSeatBoard({ ...d, events }),
+    usage: new ReadSeatUsage(d),
     reserve: new ReserveSeats({ ...d, events, sync }),
     manage: new ManageReservedSeats({ ...d, events, sync }),
     invitations: new Invitations({ ...d, events, issuing: tickets }),
@@ -59,12 +63,13 @@ export function createReservedSeats(d: ReservedSeatsModuleDeps): ReservedSeatsPa
 
 @Module({})
 export class ReservedSeatsModule {
-  static register(parts: Pick<ReservedSeatsParts, 'board' | 'reserve' | 'manage' | 'invitations' | 'tickets'>): DynamicModule {
+  static register(parts: Pick<ReservedSeatsParts, 'board' | 'usage' | 'reserve' | 'manage' | 'invitations' | 'tickets'>): DynamicModule {
     return {
       module: ReservedSeatsModule,
-      controllers: [PartnerReservedSeatsController, PartnerInvitationsController, ScannerInvitationsController],
+      controllers: [PartnerReservedSeatsController, PartnerInvitationsController, ScannerInvitationsController, InternalSeatUsageController],
       providers: [
         { provide: ReservedSeatBoard, useValue: parts.board },
+        { provide: ReadSeatUsage, useValue: parts.usage },
         { provide: ReserveSeats, useValue: parts.reserve },
         { provide: ManageReservedSeats, useValue: parts.manage },
         { provide: Invitations, useValue: parts.invitations },

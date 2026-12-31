@@ -5000,7 +5000,7 @@ export const ListPartnerNotificationsResponse = zod.object({
   "date": zod.iso.date().optional().describe('실패한 날(KST)(WEBHOOK_DELIVERY_FAILED)'),
   "payoutDate": zod.iso.date().optional().describe('바뀐 지급일(PAYOUT_POSTPONED)'),
   "statementKind": zod.string().optional().describe('EVENT(회차 정산서) 또는 PRODUCT(상품 정산서)(SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)'),
-  "eventId": zod.uuid().optional().describe('회차 ID(EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)'),
+  "eventId": zod.uuid().optional().describe('회차 ID(EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED, EXTRA_OPEN_CANCELLED. 2026-12-31 전에 만든 EXTRA_OPEN_CANCELLED에는 없다)'),
   "startsAt": zod.iso.datetime({"offset":true}).optional().describe('알림을 만들 때 core-svc가 가진 그 회차의 시작 시각(eventId와 같은 종류). 연기 확정은 회차에 새 시각이 먼저 반영되면 newStartsAt과 같을 수 있다'),
   "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)'),
   "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)'),
@@ -5049,7 +5049,7 @@ export const GetPartnerNotificationUnreadCountResponse = zod.object({
   "date": zod.iso.date().optional().describe('실패한 날(KST)(WEBHOOK_DELIVERY_FAILED)'),
   "payoutDate": zod.iso.date().optional().describe('바뀐 지급일(PAYOUT_POSTPONED)'),
   "statementKind": zod.string().optional().describe('EVENT(회차 정산서) 또는 PRODUCT(상품 정산서)(SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)'),
-  "eventId": zod.uuid().optional().describe('회차 ID(EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)'),
+  "eventId": zod.uuid().optional().describe('회차 ID(EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED, EXTRA_OPEN_CANCELLED. 2026-12-31 전에 만든 EXTRA_OPEN_CANCELLED에는 없다)'),
   "startsAt": zod.iso.datetime({"offset":true}).optional().describe('알림을 만들 때 core-svc가 가진 그 회차의 시작 시각(eventId와 같은 종류). 연기 확정은 회차에 새 시각이 먼저 반영되면 newStartsAt과 같을 수 있다'),
   "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)'),
   "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)'),
@@ -5091,6 +5091,8 @@ export const GetPartnerEventLiveSnapshotParams = zod.object({
   "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
+export const getPartnerEventLiveSnapshotResponseReservedMin = 0;
+
 export const getPartnerEventLiveSnapshotResponseSectionsItemTotalMin = 0;
 
 export const getPartnerEventLiveSnapshotResponseSoldPerMinuteMax = 180;
@@ -5101,14 +5103,15 @@ export const GetPartnerEventLiveSnapshotResponse = zod.object({
   "asOf": zod.iso.datetime({"offset":true}).describe('이 값의 집계 시각. 화면의 \'마지막 갱신 n초 전\''),
   "nextUpdateAt": zod.iso.datetime({"offset":true}).describe('다음 집계 시각. 화면은 이 시각에 0~5초 [가정] 무작위를 더해 다시 묻는다'),
   "sold": zod.int().describe('판매 좌석(지금 SOLD인 좌석 수, 반환은 빠짐, ADR-0072)'),
-  "remaining": zod.int().describe('잔여석(판매 대상 − 판매 좌석). 홀드·결제 중 좌석도 남은 좌석에 센다(ADR-0072). 홀드 수는 싣지 않는다(ADR-0073)'),
+  "remaining": zod.int().describe('잔여석(판매 대상 − 판매 좌석). 판매 대상에서 유보석을 뺀다(ADR-0713). 홀드·결제 중 좌석도 남은 좌석에 센다(ADR-0072). 홀드 수는 싣지 않는다(ADR-0073)'),
+  "reserved": zod.int().min(getPartnerEventLiveSnapshotResponseReservedMin).nullish().describe('잔여석에서 뺀 유보석 수. 아직 읽지 못해 잔여석에 유보석이 섞여 있을 수 있으면 null(ADR-0713)'),
   "projectedSoldOutAt": zod.iso.datetime({"offset":true}).nullish().describe('예상 매진 시각(잔여 ÷ 최근 5분 [가정] 판매 속도, docs/design/d5 §6.9, ADR-0062)'),
   "waiting": zod.int().optional().describe('지금 대기 인원(진입 − 입장 − 빠진 번호, docs/streaming.md §4.1)'),
   "queueEntries": zod.int().optional().describe('대기열 진입 누적'),
   "sections": zod.array(zod.object({
   "sectionId": zod.string().optional(),
   "name": zod.string().optional().describe('구역 이름. 좌석맵에 이름이 없으면 없다'),
-  "total": zod.int().min(getPartnerEventLiveSnapshotResponseSectionsItemTotalMin).optional().describe('그 구역의 판매 대상 좌석 수. 화면이 남은 비율로 색을 정한다(ADR-0696)'),
+  "total": zod.int().min(getPartnerEventLiveSnapshotResponseSectionsItemTotalMin).optional().describe('그 구역의 판매 대상 좌석 수(유보석 제외). 화면이 남은 비율로 색을 정한다(ADR-0696)'),
   "remaining": zod.int().optional()
 })).optional().describe('구역별 잔여석. remaining과 같은 정의'),
   "soldPerMinute": zod.array(zod.object({
@@ -5372,7 +5375,7 @@ export const GetPartnerProductionResponse = zod.object({
 }).describe('승인을 기다리는 회차 고침(공개된 값과 다른 칸만)'),zod.null()]).optional().describe('승인 이력이 있는 공연에서 고쳤지만 아직 승인되지 않은 칸만 담은 값. 위의 칸들은 지금 공개된 값 그대로다. 기다리는 고침이 없으면 null이다(ADR-0696)'),
   "status": zod.enum(['SCHEDULED', 'CANCELLED', 'POSTPONED']).describe('회차 상태(docs/data.md event.status). 판매 상태(판매 전·판매 중·판매 종료)는 이 값이 아니다'),
   "saleStatus": zod.union([zod.literal('UPCOMING'),zod.literal('ON_SALE'),zod.literal('ALL_HELD'),zod.literal('SOLD_OUT'),zod.literal('ENDED'),zod.literal(null)]).nullish().describe('회차 판매 상태(docs/planning/03 §2.15). 판매 승인 전과 판매 중지 중에는 null'),
-  "soldPercent": zod.int().min(getPartnerProductionResponseEventsItemSoldPercentMin).max(getPartnerProductionResponseEventsItemSoldPercentMax).nullish().describe('판매율(%). 1분 지연 집계 [가정]. 오픈 전이면 null'),
+  "soldPercent": zod.int().min(getPartnerProductionResponseEventsItemSoldPercentMin).max(getPartnerProductionResponseEventsItemSoldPercentMax).nullish().describe('판매율(%, 내림). 팔린 좌석 ÷ 판매할 수 있는 좌석(유보석 제외). 1분 지연 집계 [가정]. 오픈 전이거나 취소된 회차이거나 읽지 못했으면 null(ADR-0713)'),
   "entryClosedAt": zod.iso.datetime({"offset":true}).nullish().describe('입장 기록 마감 시각')
 }).describe('공연 개요의 회차 한 줄이자 위저드 2·4단계 값(SCR-063·021). 단건 GET이 없어 version이 If-Match 값이다(guidelines §12)')).describe('회차는 공연 하나에 50개 [가정]까지라 나누지 않는다')
 }).describe('공연 개요·등록 정보(SCR-063·021). 재승인 대상이 아닌 등록 칸은 고치는 대로 공개되므로 지금 공개된 값이다. 회차는 공개된 값이고, 승인을 기다리는 고침은 회차마다 pendingChange에 싣는다(ADR-0696)')
@@ -5610,7 +5613,7 @@ export const UpdatePartnerProductionResponse = zod.object({
 }).describe('승인을 기다리는 회차 고침(공개된 값과 다른 칸만)'),zod.null()]).optional().describe('승인 이력이 있는 공연에서 고쳤지만 아직 승인되지 않은 칸만 담은 값. 위의 칸들은 지금 공개된 값 그대로다. 기다리는 고침이 없으면 null이다(ADR-0696)'),
   "status": zod.enum(['SCHEDULED', 'CANCELLED', 'POSTPONED']).describe('회차 상태(docs/data.md event.status). 판매 상태(판매 전·판매 중·판매 종료)는 이 값이 아니다'),
   "saleStatus": zod.union([zod.literal('UPCOMING'),zod.literal('ON_SALE'),zod.literal('ALL_HELD'),zod.literal('SOLD_OUT'),zod.literal('ENDED'),zod.literal(null)]).nullish().describe('회차 판매 상태(docs/planning/03 §2.15). 판매 승인 전과 판매 중지 중에는 null'),
-  "soldPercent": zod.int().min(updatePartnerProductionResponseEventsItemSoldPercentMin).max(updatePartnerProductionResponseEventsItemSoldPercentMax).nullish().describe('판매율(%). 1분 지연 집계 [가정]. 오픈 전이면 null'),
+  "soldPercent": zod.int().min(updatePartnerProductionResponseEventsItemSoldPercentMin).max(updatePartnerProductionResponseEventsItemSoldPercentMax).nullish().describe('판매율(%, 내림). 팔린 좌석 ÷ 판매할 수 있는 좌석(유보석 제외). 1분 지연 집계 [가정]. 오픈 전이거나 취소된 회차이거나 읽지 못했으면 null(ADR-0713)'),
   "entryClosedAt": zod.iso.datetime({"offset":true}).nullish().describe('입장 기록 마감 시각')
 }).describe('공연 개요의 회차 한 줄이자 위저드 2·4단계 값(SCR-063·021). 단건 GET이 없어 version이 If-Match 값이다(guidelines §12)')).describe('회차는 공연 하나에 50개 [가정]까지라 나누지 않는다')
 }).describe('공연 개요·등록 정보(SCR-063·021). 재승인 대상이 아닌 등록 칸은 고치는 대로 공개되므로 지금 공개된 값이다. 회차는 공개된 값이고, 승인을 기다리는 고침은 회차마다 pendingChange에 싣는다(ADR-0696)')

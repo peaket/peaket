@@ -22,8 +22,14 @@ export interface LiveSnapshot {
   nextUpdateAt: string;
   /** 판매 좌석(지금 SOLD인 좌석 수, 반환은 빠짐, ADR-0072) */
   sold: number;
-  /** 잔여석(판매 대상 − 판매 좌석). 홀드·결제 중 좌석도 남은 좌석에 센다(ADR-0072). 홀드 수는 싣지 않는다(ADR-0073) */
+  /** 잔여석(판매 대상 − 판매 좌석). 판매 대상에서 유보석을 뺀다(ADR-0713). 홀드·결제 중 좌석도 남은 좌석에 센다(ADR-0072). 홀드 수는 싣지 않는다(ADR-0073) */
   remaining: number;
+  /**
+     * 잔여석에서 뺀 유보석 수. 아직 읽지 못해 잔여석에 유보석이 섞여 있을 수 있으면 null(ADR-0713)
+     * @minimum 0
+     * @nullable
+     */
+  reserved?: number | null;
   /**
      * 예상 매진 시각(잔여 ÷ 최근 5분 [가정] 판매 속도, docs/design/d5 §6.9, ADR-0062)
      * @nullable

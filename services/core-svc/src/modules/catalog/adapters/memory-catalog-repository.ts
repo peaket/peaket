@@ -775,7 +775,6 @@ export class MemoryCatalogRepository implements CatalogRepository {
     const d = this.details.get(e.id);
     const extra = e as CatalogEvent & { entryClosedAt?: Date | null };
     const event = d?.event;
-    const soldPercent = (event as { soldPercent?: number } | undefined)?.soldPercent;
     const draft = this.eventDrafts.get(e.id);
     const published: EventEditable = {
       openAt: e.openAt,
@@ -798,7 +797,6 @@ export class MemoryCatalogRepository implements CatalogRepository {
       pendingChange: pendingChangeOf(published, this.eventChanges.get(e.productionId)?.[e.id]),
       status: e.status,
       saleStatus: this.saleStates.get(e.id) ?? null,
-      soldPercent: soldPercent ?? null,
       entryClosedAt: extra.entryClosedAt ?? (event as { entryClosedAt?: Date | null } | undefined)?.entryClosedAt ?? null,
     };
   }
@@ -822,7 +820,6 @@ export class MemoryCatalogRepository implements CatalogRepository {
       pendingChange: null,
       status: 'SCHEDULED',
       saleStatus: null,
-      soldPercent: null,
       entryClosedAt: null,
     };
   }

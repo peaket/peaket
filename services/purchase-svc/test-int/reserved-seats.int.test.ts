@@ -310,6 +310,14 @@ describe('판매 열기, 다시 만들기, 매진', () => {
     expect(await fanHolds(e.eventId, 1, e.nowMs)).toBe(true);
   });
 
+  test('RS-T20 ② 팔린 좌석은 결제가 끝난 줄만 센다. 결제 중인 줄과 유보 줄은 넣지 않는다', async () => {
+    const e = await openEvent();
+    await e.reserve([1]);
+    for (const n of [2, 3]) await sellOnline(e.eventId, spot(n).seatId);
+    await inspect.db.execute(sql`update seat_sale set status = 'SOLD' where event_id = ${e.eventId}::uuid and seat_id = ${spot(2).seatId}::uuid`);
+    expect(await e.reservations.seatCounts([e.eventId])).toEqual([{ eventId: e.eventId, soldSeats: 1, reserved: [{ sectionId: 'S1', tierId: 'R', seats: 1 }] }]);
+  });
+
   test('RS-T9 ① 매진 판정의 활성 줄 수에 유보석이 들고, 풀면 빠진다', async () => {
     const e = await openEvent({ seatCount: 2 });
     const sales = new DrizzleEventSale({ database, clock: systemClock });

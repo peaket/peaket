@@ -183,7 +183,7 @@
 | 판매 좌석(`sold_seats`) | 누적 | 좌석마다 마지막 판매 상태(`SeatEvent`의 PENDING·SOLD·RETURNED, §4.3 규칙) | 전체, 등급, 구역 |
 | 판매 금액(`sales_amount`) | 누적 | `PaymentEvent`(승인은 +, 입금 되돌림은 −. 취소·부분 취소·환불은 빼지 않는다. 지표 사전 26번·정산서 '판매 대금'과 같은 총액이다. 추천 적용 2026-10-20, ADR-0073) | 전체 |
 | 확정 주문(`orders_confirmed`), 발권 티켓(`tickets_issued`) | 누적 | `OrderEvent` CONFIRMED(입금 되돌림 DEPOSIT_REVERSED는 −), `TicketEvent` ISSUED(취소 REFUNDED와 무효 VOIDED는 −). 지금 확정·유효한 수다 | 전체 |
-| 잔여석 | 조회 때 계산 | 판매 대상 좌석 수(회차 기준 자료, analytics §3.2 `brz_ref_seat_map`) − 판매 좌석. 홀드 중이거나 결제 진행 중인 좌석은 빼지 않는다(좌석맵 화면이 따로 보여 준다) | 전체, 등급, 구역 |
+| 잔여석 | 조회 때 계산 | 판매 대상 좌석 수(회차 기준 자료, analytics §3.2 `brz_ref_seat_map`에서 purchase-svc의 유보석 수를 뺀 값, ADR-0713 결정 6) − 판매 좌석. 홀드 중이거나 결제 진행 중인 좌석은 빼지 않는다(좌석맵 화면이 따로 보여 준다) | 전체, 등급, 구역 |
 | 퍼널 단계 누적(`funnel_admitted`, `funnel_first_hold`, `funnel_payment_accepted`, `funnel_approved`, `funnel_issued`) | 누적 | `QueueAggregate.admissions`, `HoldAttempt` HELD 가운데 `firstHeldInSession`이 true인 것, `OrderEvent` ACCEPTED·APPROVED·CONFIRMED 가운데 `firstInStage`가 true인 것. 입금 되돌림 뒤 다시 확정되어도 다시 세지 않는다. 콘솔 판매 중 탭의 다섯 단계 퍼널 위젯은 같은 단계의 Prometheus 카운터를 보여 준다(observability §8, ADR-0071 결정 4). 이 누적은 등급별 상세·파트너 화면·마감 대조에 쓴다 | 전체, 등급(첫 홀드만) |
 | 대기열 진입·입장·빠진 번호 누적(`queue_entries`, `queue_admissions`, `queue_removed`), 지금 대기 인원(조회 때 진입 − 입장 − 빠진 번호) | 누적 | `QueueAggregate` | 전체 |
 | 진입·입장·빠진 번호의 초당 수 | 1초 칸 | `QueueAggregate`(`second`) | 전체 |

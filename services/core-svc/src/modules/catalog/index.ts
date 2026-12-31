@@ -159,6 +159,8 @@ export { DrizzleSaleConfigReader, DrizzleSaleConfigStore } from './adapters/db/d
 export { DrizzleSaleConfigMaintenanceStore } from './adapters/db/drizzle-sale-config-maintenance-store.js';
 export type { CardSaleStatus, CatalogEvent, EventSaleState, Production, SaleReview } from './domain/production.js';
 export { CATALOG_REPOSITORY, type CatalogRepository } from './domain/ports.js';
+export { HttpSoldPercents } from './adapters/http-sold-percents.js';
+export type { SoldPercents } from './domain/sold-percents.js';
 export { PARTNER_TODO_SOURCES, PARTNER_TODO_SOURCE_LIMIT_MS, type PartnerTodoSources } from './domain/partner-todo-sources.js';
 export { GrpcPartnerTodoSources, partnerTodoSourcesFromEnv } from './adapters/grpc-partner-todo-sources.js';
 export { GetDemandInputs, type DemandInputs } from './application/demand-inputs.js';

@@ -55,7 +55,6 @@ export interface PartnerEventSource {
   pendingChange: Partial<EventEditable> | null;
   status: CatalogEvent['status'];
   saleStatus: EventSaleState | null;
-  soldPercent: number | null;
   entryClosedAt: Date | null;
 }
 

@@ -28,7 +28,7 @@ export interface OpsWidgetRtSalesSummary {
   /** 판매 좌석(지금 SOLD인 좌석 수, 반환은 빠짐, ADR-0072) */
   sold: number;
   /**
-     * 잔여석(판매 대상 − 판매 좌석, 홀드·결제 중 좌석도 남은 좌석에 센다). 회차 기준 자료가 없으면 null
+     * 잔여석(유보석을 뺀 판매 대상 − 판매 좌석, 홀드·결제 중 좌석도 남은 좌석에 센다). 회차 기준 자료가 없으면 null
      * @nullable
      */
   remaining: number | null;

@@ -44,7 +44,7 @@ export interface PartnerEventDetail {
      */
   saleStatus?: PartnerEventDetailSaleStatus;
   /**
-     * 판매율(%). 1분 지연 집계 [가정]. 오픈 전이면 null
+     * 판매율(%, 내림). 팔린 좌석 ÷ 판매할 수 있는 좌석(유보석 제외). 1분 지연 집계 [가정]. 오픈 전이거나 취소된 회차이거나 읽지 못했으면 null(ADR-0713)
      * @minimum 0
      * @maximum 100
      * @nullable

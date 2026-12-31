@@ -136,7 +136,7 @@ export const PartnerProductionDetail = zod.object({
 }).describe('승인을 기다리는 회차 고침(공개된 값과 다른 칸만)'),zod.null()]).optional().describe('승인 이력이 있는 공연에서 고쳤지만 아직 승인되지 않은 칸만 담은 값. 위의 칸들은 지금 공개된 값 그대로다. 기다리는 고침이 없으면 null이다(ADR-0696)'),
   "status": zod.enum(['SCHEDULED', 'CANCELLED', 'POSTPONED']).describe('회차 상태(docs/data.md event.status). 판매 상태(판매 전·판매 중·판매 종료)는 이 값이 아니다'),
   "saleStatus": zod.union([zod.literal('UPCOMING'),zod.literal('ON_SALE'),zod.literal('ALL_HELD'),zod.literal('SOLD_OUT'),zod.literal('ENDED'),zod.literal(null)]).nullish().describe('회차 판매 상태(docs/planning/03 §2.15). 판매 승인 전과 판매 중지 중에는 null'),
-  "soldPercent": zod.int().min(partnerProductionDetailEventsItemSoldPercentMin).max(partnerProductionDetailEventsItemSoldPercentMax).nullish().describe('판매율(%). 1분 지연 집계 [가정]. 오픈 전이면 null'),
+  "soldPercent": zod.int().min(partnerProductionDetailEventsItemSoldPercentMin).max(partnerProductionDetailEventsItemSoldPercentMax).nullish().describe('판매율(%, 내림). 팔린 좌석 ÷ 판매할 수 있는 좌석(유보석 제외). 1분 지연 집계 [가정]. 오픈 전이거나 취소된 회차이거나 읽지 못했으면 null(ADR-0713)'),
   "entryClosedAt": zod.iso.datetime({"offset":true}).nullish().describe('입장 기록 마감 시각')
 }).describe('공연 개요의 회차 한 줄이자 위저드 2·4단계 값(SCR-063·021). 단건 GET이 없어 version이 If-Match 값이다(guidelines §12)')).describe('회차는 공연 하나에 50개 [가정]까지라 나누지 않는다')
 }).describe('공연 개요·등록 정보(SCR-063·021). 재승인 대상이 아닌 등록 칸은 고치는 대로 공개되므로 지금 공개된 값이다. 회차는 공개된 값이고, 승인을 기다리는 고침은 회차마다 pendingChange에 싣는다(ADR-0696)')

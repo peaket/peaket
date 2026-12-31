@@ -16,6 +16,17 @@ export interface SeatMapSource {
   seatMap(eventId: string): Promise<readonly SeatMapRow[]>;
 }
 
+/** 구역과 등급마다 유보석 수 */
+export interface ReservedSeatGroup {
+  readonly sectionId: string;
+  readonly tierId: string;
+  readonly seats: number;
+}
+/** 기획사가 팔지 않고 빼 둔 좌석 읽기(purchase-svc, ADR-0713 결정 6). 읽지 못하면 던진다 */
+export interface ReservedSeatSource {
+  reserved(eventId: string): Promise<readonly ReservedSeatGroup[]>;
+}
+
 /** 조회 종류(rt_query_seconds{view}의 값) */
 export type RtView = 'v_cumulative' | 'v_bucket' | 'v_freshness' | 'seat_map';
 

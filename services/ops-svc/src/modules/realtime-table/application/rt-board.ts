@@ -27,6 +27,7 @@ import {
   remainingOf,
   seatMapOf,
   tradeGapOf,
+  withoutReserved,
   worseFreshness,
   type BucketRow,
   type DegradedState,
@@ -40,7 +41,7 @@ import {
   type RtEventSnapshot,
   type SeatMap,
 } from '../domain/realtime-table.js';
-import type { RtBoardLog, RtQuerySource, RtSignals, RtView, SeatMapSource } from '../domain/ports.js';
+import type { RtBoardLog, RtQuerySource, RtSignals, RtView, ReservedSeatGroup, ReservedSeatSource, SeatMapSource } from '../domain/ports.js';
 
 export interface RtBoardOptions {
   readonly pollMs: number;
@@ -53,6 +54,8 @@ export interface RtBoardOptions {
 export interface RtBoardDeps {
   readonly source: RtQuerySource;
   readonly seatMaps: SeatMapSource;
+  /** 유보석 수. 없으면 잔여석에 유보석이 섞인다(파트너 판매 현황의 reserved가 null) */
+  readonly reservedSeats?: ReservedSeatSource;
   /** 벽시계(유닉스 밀리초) */
   readonly now: () => number;
   /** 조회 시간 재기용 단조 시계. 없으면 now */
@@ -89,6 +92,9 @@ interface EventState {
   bucketAsOfMs?: number | undefined;
   bucketsReadOnce: boolean;
   seatMap?: SeatMap | undefined;
+  /** 유보석. 아직 읽지 못했으면 undefined */
+  reserved?: readonly ReservedSeatGroup[];
+  /** 좌석맵과 유보석을 마지막으로 읽은 시각 */
   seatMapReadAtMs?: number;
   history: readonly MinutePoint[];
   partner?: { readonly nextUpdateAtMs: number; readonly view: PartnerLiveSnapshot };
@@ -107,6 +113,7 @@ const DEFAULTS: RtBoardOptions = {
 export class RtBoard {
   readonly #source: RtQuerySource;
   readonly #seatMaps: SeatMapSource;
+  readonly #reservedSeats: ReservedSeatSource | undefined;
   readonly #now: () => number;
   readonly #mono: () => number;
   readonly #expected: readonly PartitionRef[];
@@ -127,6 +134,7 @@ export class RtBoard {
   constructor(d: RtBoardDeps) {
     this.#source = d.source;
     this.#seatMaps = d.seatMaps;
+    this.#reservedSeats = d.reservedSeats;
     this.#now = d.now;
     this.#mono = d.monotonicMs ?? d.now;
     this.#expected = d.expected;
@@ -201,7 +209,7 @@ export class RtBoard {
       eventId,
       readAtMs: s.readAtMs,
       cumulative,
-      remaining: remainingOf(cumulative, s.seatMap),
+      remaining: remainingOf(cumulative, sellableOf(s)),
       sectionNames: s.seatMap?.sectionNames ?? {},
       tierNames: s.seatMap?.tierNames ?? {},
       buckets: finishedBuckets(s.bucketRows, atMs),
@@ -227,7 +235,7 @@ export class RtBoard {
       if (s.partner && this.#now() < s.partner.nextUpdateAtMs) return s.partner.view;
     }
     if (s.cumulative === undefined || s.readAtMs === undefined) throw new RtSourceFailure('rt cumulative is not read yet');
-    const view = partnerSnapshotOf({ asOfMs: s.readAtMs, cumulative: s.cumulative, seatMap: s.seatMap, history: s.history });
+    const view = partnerSnapshotOf({ asOfMs: s.readAtMs, cumulative: s.cumulative, seatMap: sellableOf(s), reserved: s.reserved ? s.reserved.reduce((sum, g) => sum + g.seats, 0) : null, history: s.history });
     if (!view) return undefined;
     s.partner = { nextUpdateAtMs: s.readAtMs + PARTNER_EVERY_MS, view };
     return view;
@@ -303,15 +311,18 @@ export class RtBoard {
       const asOfAtStart = this.#pulse.asOfMs;
       const seatDue = s.seatMapReadAtMs === undefined || startedAt - s.seatMapReadAtMs >= this.#o.seatMapRefreshMs;
       const fromMs = Math.floor(startedAt / 1_000) * 1_000 - this.#o.bucketLookbackMs;
-      const [cum, buckets, seat] = await Promise.allSettled([
+      const [cum, buckets, seat, reserved] = await Promise.allSettled([
         this.#timed('v_cumulative', () => this.#source.cumulative(s.eventId)),
         this.#timed('v_bucket', () => this.#source.buckets(s.eventId, fromMs)),
         seatDue ? this.#timed('seat_map', () => this.#seatMaps.seatMap(s.eventId)) : Promise.resolve(undefined),
+        seatDue ? this.#reservedSeats?.reserved(s.eventId) : undefined,
       ]);
       if (seatDue) {
         s.seatMapReadAtMs = startedAt;
         // 읽지 못하면 지난 값을 그대로 둔다(처음이면 모름)
         if (seat.status === 'fulfilled' && seat.value !== undefined) s.seatMap = seatMapOf(seat.value);
+        if (reserved.status === 'fulfilled' && reserved.value) s.reserved = reserved.value;
+        if (reserved.status === 'rejected') this.#log?.warn({ event: 'rt-reserved-seats-unread', eventId: s.eventId }, '유보석 수를 읽지 못해 마지막 값으로 잔여석을 센다');
       }
       if (buckets.status === 'fulfilled') {
         s.bucketRows = buckets.value;
@@ -376,3 +387,5 @@ export class RtBoard {
     this.#signals?.state({ degraded: this.#degraded.degraded, tradeGapEvents: gaps, watchedEvents: watched.length });
   }
 }
+
+const sellableOf = (s: EventState): SeatMap | undefined => s.seatMap && withoutReserved(s.seatMap, s.reserved ?? []);

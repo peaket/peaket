@@ -60,6 +60,7 @@ import { IncidentAlarmJob } from './jobs/incident-alarm.js';
 import { FUNNEL_BASELINE_TICK_MS, ONSALE_WINDOW_TICK_MS, PromOnsaleWindowGauge, funnelBaselineFromEnv, onsaleWindowFromEnv, PromBaselineGauge } from './modules/funnel-baseline/index.js';
 import { PromBotReviewSignals } from './modules/bot-review/index.js';
 import { botReviewLabelsFromEnv, botReviewSourceFromEnv } from './bot-review-wiring.js';
+import { HttpReservedSeats } from './modules/realtime-table/index.js';
 import { realtimeTableFromEnv } from './rt-wiring.js';
 import { HttpCoreContract } from './adapters/http-core-contract.js';
 import {
@@ -284,7 +285,10 @@ const botReviewSource = botReviewSourceFromEnv(process.env);
 const botReviewLabels = botReviewLabelsFromEnv(process.env);
 const botReviewActorRef = loadLogPseudonymizer(process.env).pseudonymizer;
 // 관제 실시간 표(OPS-160, F-04-1): rt 뷰 0.5초 조회 보드와 파트너 판매 현황. 소속 확인은 회차 취소와 같은 core 판매 설정 클라이언트다
-const realtimeTable = realtimeTableFromEnv(process.env, { ...(cancellationDeps.owners ? { owners: cancellationDeps.owners } : {}) });
+const realtimeTable = realtimeTableFromEnv(process.env, {
+  ...(cancellationDeps.owners ? { owners: cancellationDeps.owners } : {}),
+  ...(purchaseUrl ? { reservedSeats: new HttpReservedSeats(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseUrl, timeoutCapMs: 1_000 }), internalToken) } : {}),
+});
 // F-04-12 부정 예매 조사(동결 로컬). 실제 기록 재계산기·후보 실행기는 아직 조립하지 않아 하루 검증·자동 재시도는 판정하지 않는다.
 const fraudTickets = ticketGrpcUrl ? new GrpcFraudTickets({ address: ticketGrpcUrl, ...(internalToken ? { token: internalToken } : {}) }) : undefined;
 const fraudCancellations = purchaseGrpcAddr ? new GrpcFraudCancellations({ address: purchaseGrpcAddr, ...(internalToken ? { token: internalToken } : {}) }) : undefined;

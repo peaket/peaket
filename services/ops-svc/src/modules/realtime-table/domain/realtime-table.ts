@@ -222,6 +222,22 @@ export function seatMapOf(rows: readonly SeatMapRow[]): SeatMap | undefined {
   return { layoutVersion: latest, total, bySection, byTier, sectionNames, tierNames };
 }
 
+/** 유보석(기획사가 팔지 않고 빼 둔 좌석)을 판매 대상에서 뺀 좌석 수. 남은 좌석이 모두 유보석이면 매진이다(docs/features/reserved-seats.md §7) */
+export function withoutReserved(seatMap: SeatMap, reserved: readonly { readonly sectionId: string; readonly tierId: string; readonly seats: number }[]): SeatMap {
+  const bySection = { ...seatMap.bySection };
+  const byTier = { ...seatMap.byTier };
+  let total = seatMap.total;
+  const less = (counts: Record<string, number>, id: string, seats: number): void => {
+    if (counts[id] !== undefined) counts[id] = Math.max(0, counts[id] - seats);
+  };
+  for (const { sectionId, tierId, seats } of reserved) {
+    total = Math.max(0, total - seats);
+    less(bySection, sectionId, seats);
+    less(byTier, tierId, seats);
+  }
+  return { ...seatMap, total, bySection, byTier };
+}
+
 export interface RtRemaining {
   readonly total: number;
   readonly bySection: Readonly<Record<string, number>>;
@@ -229,7 +245,7 @@ export interface RtRemaining {
 }
 
 /**
- * 잔여석 = 판매 대상 좌석 수 − 판매 좌석(streaming §4.1. 홀드·결제 중 좌석은 빼지 않는다, ADR-0072·0073).
+ * 잔여석 = 판매 대상 좌석 수(유보석을 뺀 수) − 판매 좌석(streaming §4.1. 홀드·결제 중 좌석은 빼지 않는다, ADR-0072·0073).
  * 판매 좌석이 대상보다 많으면(배치 판이 바뀐 회차 등) 0으로 둔다(추천 적용 2026-11-23). 기준 자료가 없으면 null(모름)
  */
 export function remainingOf(cum: RtCumulative, seatMap: SeatMap | undefined): RtRemaining | null {
@@ -434,10 +450,12 @@ export interface PartnerLiveSnapshot {
   readonly nextUpdateAt: string;
   readonly sold: number;
   readonly remaining: number;
+  /** 잔여석에서 뺀 유보석 수. null이면 아직 읽지 못해 잔여석에 섞여 있을 수 있다 */
+  readonly reserved: number | null;
   readonly projectedSoldOutAt: string | null;
   readonly waiting: number;
   readonly queueEntries: number;
-  /** total은 그 구역의 판매 대상 좌석 수다. 화면이 남은 비율로 색을 정한다 */
+  /** total은 그 구역의 판매 대상 좌석 수(유보석 제외)다. 화면이 남은 비율로 색을 정한다 */
   readonly sections: readonly { readonly sectionId: string; readonly name?: string; readonly total: number; readonly remaining: number }[];
   readonly soldPerMinute: readonly { readonly minute: string; readonly sold: number }[];
 }
@@ -451,7 +469,9 @@ const iso = (ms: number) => new Date(ms).toISOString();
 export function partnerSnapshotOf(i: {
   readonly asOfMs: number;
   readonly cumulative: RtCumulative;
+  /** 유보석을 뺀 판매 대상 */
   readonly seatMap: SeatMap | undefined;
+  readonly reserved: number | null;
   readonly history: readonly MinutePoint[];
 }): PartnerLiveSnapshot | undefined {
   const { seatMap } = i;
@@ -463,6 +483,7 @@ export function partnerSnapshotOf(i: {
     nextUpdateAt: iso(i.asOfMs + PARTNER_EVERY_MS),
     sold: i.cumulative.soldSeats,
     remaining: remaining.total,
+    reserved: i.reserved,
     projectedSoldOutAt: projected === null ? null : iso(projected),
     waiting: i.cumulative.queue.waiting,
     queueEntries: i.cumulative.queue.entries,

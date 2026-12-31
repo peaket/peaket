@@ -924,11 +924,12 @@ components:
         asOf: { type: string, format: date-time, description: "이 값의 집계 시각. 화면의 '마지막 갱신 n초 전'" }
         nextUpdateAt: { type: string, format: date-time, description: "다음 집계 시각. 화면은 이 시각에 0~5초 [가정] 무작위를 더해 다시 묻는다" }
         sold: { type: integer, description: "판매 좌석(지금 SOLD인 좌석 수, 반환은 빠짐, ADR-0072)" }
-        remaining: { type: integer, description: "잔여석(판매 대상 − 판매 좌석). 홀드·결제 중 좌석도 남은 좌석에 센다(ADR-0072). 홀드 수는 싣지 않는다(ADR-0073)" }
+        remaining: { type: integer, description: "잔여석(판매 대상 − 판매 좌석). 판매 대상에서 유보석을 뺀다(ADR-0713). 홀드·결제 중 좌석도 남은 좌석에 센다(ADR-0072). 홀드 수는 싣지 않는다(ADR-0073)" }
+        reserved: { type: [integer, 'null'], minimum: 0, description: "잔여석에서 뺀 유보석 수. 아직 읽지 못해 잔여석에 유보석이 섞여 있을 수 있으면 null(ADR-0713)" }
         projectedSoldOutAt: { type: [string, 'null'], format: date-time, description: "예상 매진 시각(잔여 ÷ 최근 5분 [가정] 판매 속도, docs/design/d5 §6.9, ADR-0062)" }
         waiting: { type: integer, description: "지금 대기 인원(진입 − 입장 − 빠진 번호, docs/streaming.md §4.1)" }
         queueEntries: { type: integer, description: "대기열 진입 누적" }
-        sections: { type: array, description: "구역별 잔여석. remaining과 같은 정의", items: { type: object, properties: { sectionId: { type: string }, name: { type: string, description: "구역 이름. 좌석맵에 이름이 없으면 없다" }, total: { type: integer, minimum: 0, description: "그 구역의 판매 대상 좌석 수. 화면이 남은 비율로 색을 정한다(ADR-0696)" }, remaining: { type: integer } } } }
+        sections: { type: array, description: "구역별 잔여석. remaining과 같은 정의", items: { type: object, properties: { sectionId: { type: string }, name: { type: string, description: "구역 이름. 좌석맵에 이름이 없으면 없다" }, total: { type: integer, minimum: 0, description: "그 구역의 판매 대상 좌석 수(유보석 제외). 화면이 남은 비율로 색을 정한다(ADR-0696)" }, remaining: { type: integer } } } }
         soldPerMinute: { type: array, maxItems: 180, description: "분당 판매(최근 180분 [가정]). 판매 좌석 누적 값의 1분 차이(docs/streaming.md §4.3, ADR-0073)", items: { type: object, properties: { minute: { type: string, format: date-time }, sold: { type: integer } } } }
     PaymentAttempt:
       type: object
@@ -1699,7 +1700,7 @@ components:
             date: { type: string, format: date, description: "실패한 날(KST)(WEBHOOK_DELIVERY_FAILED)" }
             payoutDate: { type: string, format: date, description: "바뀐 지급일(PAYOUT_POSTPONED)" }
             statementKind: { type: string, description: "EVENT(회차 정산서) 또는 PRODUCT(상품 정산서)(SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)" }
-            eventId: { type: string, format: uuid, description: "회차 ID(EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)" }
+            eventId: { type: string, format: uuid, description: "회차 ID(EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED, EXTRA_OPEN_CANCELLED. 2026-12-31 전에 만든 EXTRA_OPEN_CANCELLED에는 없다)" }
             startsAt: { type: string, format: date-time, description: "알림을 만들 때 core-svc가 가진 그 회차의 시작 시각(eventId와 같은 종류). 연기 확정은 회차에 새 시각이 먼저 반영되면 newStartsAt과 같을 수 있다" }
             periodStart: { type: string, format: date, description: "상품 정산서의 주 시작(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)" }
             periodEnd: { type: string, format: date, description: "상품 정산서의 주 끝(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD)" }
@@ -3684,7 +3685,7 @@ components:
         at: { type: string, format: date-time, description: "누적을 마지막으로 읽은 시각" }
         eventId: { type: [string, 'null'] }
         sold: { type: integer, description: "판매 좌석(지금 SOLD인 좌석 수, 반환은 빠짐, ADR-0072)" }
-        remaining: { type: [integer, 'null'], description: "잔여석(판매 대상 − 판매 좌석, 홀드·결제 중 좌석도 남은 좌석에 센다). 회차 기준 자료가 없으면 null" }
+        remaining: { type: [integer, 'null'], description: "잔여석(유보석을 뺀 판매 대상 − 판매 좌석, 홀드·결제 중 좌석도 남은 좌석에 센다). 회차 기준 자료가 없으면 null" }
         salesAmount: { type: integer, description: "판매 금액(원, 승인 − 입금 되돌림, 지표 사전 26번)" }
         ordersConfirmed: { type: integer, description: "확정 주문(지금 확정인 주문 수)" }
         ticketsIssued: { type: integer, description: "발권 티켓(지금 유효한 수)" }
@@ -5806,7 +5807,7 @@ components:
             - { type: 'null' }
         status: { $ref: '#/components/schemas/EventStatus' }
         saleStatus: { type: [string, 'null'], enum: [UPCOMING, ON_SALE, ALL_HELD, SOLD_OUT, ENDED, null], description: "회차 판매 상태(docs/planning/03 §2.15). 판매 승인 전과 판매 중지 중에는 null" }
-        soldPercent: { type: [integer, 'null'], minimum: 0, maximum: 100, description: "판매율(%). 1분 지연 집계 [가정]. 오픈 전이면 null" }
+        soldPercent: { type: [integer, 'null'], minimum: 0, maximum: 100, description: "판매율(%, 내림). 팔린 좌석 ÷ 판매할 수 있는 좌석(유보석 제외). 1분 지연 집계 [가정]. 오픈 전이거나 취소된 회차이거나 읽지 못했으면 null(ADR-0713)" }
         entryClosedAt: { type: [string, 'null'], format: date-time, description: "입장 기록 마감 시각" }
     PartnerEventPendingChange:
       type: object

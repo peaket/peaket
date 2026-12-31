@@ -1,7 +1,7 @@
 // 유보석·초대권 저장소의 메모리 구현(시험용). purchase DB 구현과 같은 시험 묶음(test/reserved-seat-store-contract.ts)을 지난다.
 import type { InvitationListAccess } from '../domain/invitation-access.js';
 import type { Invitation } from '../domain/invitation.js';
-import type { InvitationRefusal, InvitationStore, NewInvitations, NewReservations, ReservationRefusal, ReservationSpot, ReservedSeatStore, SeatClaim, UnsyncedReservation } from '../domain/ports.js';
+import type { EventSeatCounts, InvitationRefusal, InvitationStore, NewInvitations, NewReservations, ReservationRefusal, ReservationSpot, ReservedSeatStore, SeatClaim, UnsyncedReservation } from '../domain/ports.js';
 import { canInvite, type ReleaseCause, type ReservationReason, type ReservedSeat } from '../domain/reserved-seat.js';
 
 interface StoredReservation {
@@ -23,6 +23,8 @@ export class MemoryReservedSeatTables {
   readonly invitations = new Map<string, StoredInvitation>();
   /** 결제 중이거나 팔린 좌석(회차/좌석) */
   readonly sold = new Set<string>();
+  /** 결제까지 끝난 좌석(회차/좌석) */
+  readonly paid = new Set<string>();
   readonly opened = new Set<string>();
   readonly cancelledEvents = new Set<string>();
   readonly openBoxOffices = new Set<string>();
@@ -108,6 +110,18 @@ export class MemoryReservedSeatStore implements ReservedSeatStore {
 
   async boxOfficeEvents(reasons: readonly ReservationReason[], limit: number): Promise<string[]> {
     return eventsOf(this.#releasable().filter((r) => reasons.includes(r.seat.reason) && this.t.openBoxOffices.has(r.seat.eventId)), limit);
+  }
+
+  async seatCounts(eventIds: readonly string[]): Promise<EventSeatCounts[]> {
+    return eventIds.map((eventId) => {
+      const groups = new Map<string, { sectionId: string; tierId: string; seats: number }>();
+      for (const { seat } of this.#held().filter((r) => r.seat.eventId === eventId)) {
+        const { sectionId, tierId } = seat.spot;
+        const key = `${sectionId}/${tierId}`;
+        groups.set(key, { sectionId, tierId, seats: (groups.get(key)?.seats ?? 0) + 1 });
+      }
+      return { eventId, soldSeats: [...this.t.paid].filter((s) => s.startsWith(`${eventId}/`)).length, reserved: [...groups.values()] };
+    });
   }
 
   async unsoldSeatIds(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>> {
