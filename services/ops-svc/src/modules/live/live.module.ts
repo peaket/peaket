@@ -7,6 +7,7 @@ import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { CLOCK, type Clock, createHotRedis, DATABASE, type Database, INTERNAL_TOKEN_REQUIRED, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
 import { DrizzleAlertRecordStore, DrizzleOpsAlertStore, MemoryAlertRecordStore, MemoryOpsAlertStore, type AlertRecordHistory, type AlertRecordList, type OpsAlertList, type OpsAlertStore } from '../alerts/index.js';
 import { MemoryAuditChain } from '../audit/index.js';
+import { DrizzleDemandForecastStore } from '../demand-forecast/index.js';
 import {
   DrizzleJudgementStore,
   HttpCoreSaleSchedule,
@@ -97,6 +98,7 @@ export class LiveModule {
           probe: extras.readiness?.probe ?? PrometheusReadinessProbe.fromUrl(w.prometheusUrl, w.cloudLocal),
           // 메모리 조립의 감사 체인은 이 저장소만의 것이다(시험·local, DB 조립은 audit_chain에 같은 트랜잭션으로 남긴다)
           judgements: extras.readiness?.judgements ?? (db ? new DrizzleJudgementStore(db) : new MemoryJudgementStore(new MemoryAuditChain())),
+          ...(db ? { forecasts: new DrizzleDemandForecastStore(db) } : {}),
           now,
           // 가명 키는 판정을 기록할 때 읽는다(키 없이 뜨는 데모·시험 조립을 깨지 않는다)
           accountRef: judgeAccountRefOf(env, w),

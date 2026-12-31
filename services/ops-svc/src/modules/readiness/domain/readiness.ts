@@ -91,6 +91,7 @@ export const READINESS_ITEMS: readonly ItemDefinition[] = [
   { key: 'freeze-window', group: 'required', source: 'rule' },
   { key: 'managed-maintenance', group: 'required', source: 'cloud' },
   { key: 'cdn-hit-ratio', group: 'recommended', source: 'cloud' },
+  // 값은 이 서비스의 수요 예측 줄에서 바로 읽는다(demandForecastItem). 읽을 곳이 없는 조립만 규칙을 찾는다
   { key: 'demand-forecast', group: 'recommended', source: 'rule' },
   { key: 'pg-assignment', group: 'display', source: 'display' },
 ];
@@ -110,6 +111,22 @@ export const NOT_IN_ENV_ENVS = ['local', 'ci', 'demo'] as const;
 export function itemsForScale(items: readonly ReadinessItem[], scale: SaleSchedule['scale']): ReadinessItem[] {
   if (scale !== 'SMALL') return [...items];
   return items.map((i) => (i.key === 'deployments' ? { ...i, status: 'display-only' } : i));
+}
+
+/** 회차의 가장 최근 수요 예측 줄(ops demand_forecast) */
+export interface LatestForecasts {
+  latest(eventId: string): Promise<{ readonly expectedUpper: number; readonly suggestedScale: 'LARGE' | 'MEDIUM' | 'SMALL'; readonly computedAtMs: number } | undefined>;
+}
+type Forecast = Awaited<ReturnType<LatestForecasts['latest']>>;
+
+const SCALE_ORDER = ['SMALL', 'MEDIUM', 'LARGE'] as const;
+
+/** 권고 항목 '수요 예측 상단이 규모 등급의 상한 이하'(control-tower §2, ADR-0078). 상단에 맞는 등급이 지금 등급보다 크면 상한을 넘은 것이다 */
+export function demandForecastItem(forecast: Forecast, scale: SaleSchedule['scale']): ReadinessItem {
+  const base = { key: 'demand-forecast', group: 'recommended' } as const;
+  if (forecast === undefined || scale === undefined) return { ...base, status: 'unknown', reason: 'no-sample' };
+  const fits = SCALE_ORDER.indexOf(forecast.suggestedScale) <= SCALE_ORDER.indexOf(scale);
+  return { ...base, status: fits ? 'pass' : 'fail', value: forecast.expectedUpper, at: new Date(forecast.computedAtMs).toISOString() };
 }
 
 export interface ReadinessPreview {
