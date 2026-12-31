@@ -10,7 +10,7 @@ import { dpopProof, newDeviceKey } from '../../demo-proofs.mjs';
 import { claimsOf, createStaffAccount } from './fan.mjs';
 import { Client } from './http.mjs';
 import { URLS } from './stage.mjs';
-import { waitFor } from './wait.mjs';
+import { waitFor, waitUntilTime } from './wait.mjs';
 
 /** 스캐너 앱이 승인됐는지 묻는 간격. 서버가 이보다 자주 묻지 못하게 한다 */
 const APPROVAL_POLL_MS = 5_500;
@@ -83,6 +83,9 @@ export async function signInDevice(device, staff, eventId) {
   );
 }
 
+/** 목록 받기의 횟수 제한이 풀리기를 기다리는 시간 */
+const PACKAGE_WAIT_MS = 3 * 60_000;
+
 /** 근무 중인 스캐너. 목록을 받고, QR을 판정하고, 기록을 올린다 */
 export class ScannerShift {
   #device;
@@ -100,9 +103,17 @@ export class ScannerShift {
   /** 회차 목록을 처음부터 받는다. 다시 부르면 이 기기가 찍은 입장 기록은 남기고 목록만 새로 받는다 */
   async loadPackage() {
     this.#placement ??= (await this.#device.client.call('근무 준비', 'GET /v1/scanner/shift')).body.placement;
-    const { body } = await this.#device.client.call('회차 목록', `GET /v1/scanner/events/${this.#eventId}/package`);
+    const body = await waitFor('회차 목록', () => this.#fetchPackage(), { timeoutMs: PACKAGE_WAIT_MS });
     this.state = packageStateOf(body, this.#placement, this.state?.entries);
     return this.state;
+  }
+
+  /** 너무 자주 받아 거절되면(429) 스캐너처럼 서버가 말한 만큼 쉰다 */
+  async #fetchPackage() {
+    const { status, body, headers } = await this.#device.client.call('회차 목록', `GET /v1/scanner/events/${this.#eventId}/package`, { expected: [200, 429] });
+    if (status === 200) return body;
+    await waitUntilTime(Date.now() + Number(headers.get('retry-after') ?? 1) * 1_000);
+    return undefined;
   }
 
   /** QR 글자 하나를 판정한다. 스캐너 화면이 보일 결과를 돌려준다 */
