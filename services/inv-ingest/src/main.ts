@@ -12,7 +12,8 @@ import { retentionModeOf } from './retention.js';
 import { INGEST_LAG_SQL, lagSamples, type LagRow } from './lag.js';
 import { migrateInv, type Topology } from './migrate.js';
 import { purgeMain } from './purge-job.js';
-import { BatchRefResolver } from './refs.js';
+import { IdentityRefSource } from './identity-refs.js';
+import { BatchRefResolver, type AccountRefSource } from './refs.js';
 import { createInvSignals } from './signals.js';
 import { INV_INGEST_WORKER, localSchemaSource, startInvIngest } from './worker.js';
 
@@ -42,6 +43,7 @@ export function loadInvConfig(env: Env) {
     pod: env.PEAKET_POD || 'inv-ingest-0',
     tradeBrokers: list(env.PEAKET_KAFKA_BROKERS),
     telemetryBrokers: list(env.PEAKET_TELEMETRY_KAFKA_BROKERS),
+    identityUrl: env.PEAKET_IDENTITY_GRPC_URL,
     registryUrl: env.PEAKET_SCHEMA_REGISTRY_URL,
     clickhouseUrl: env.PEAKET_INV_CLICKHOUSE_URL!,
     clickhouseUser: env.PEAKET_INV_CLICKHOUSE_USER || CLICKHOUSE_WRITER,
@@ -57,6 +59,13 @@ export function loadInvConfig(env: Env) {
     passwords,
     port: Number(env.PEAKET_ADMIN_PORT || 9465),
   };
+}
+
+/** 계정의 연결 값 원천. 주소 없이 돌면 계정 사이의 강한 연결이 조용히 빠지므로(ADR-0395) local·ci만 없이 띄운다 */
+export function identityRefsOf(c: { env: string; identityUrl: string | undefined }): IdentityRefSource | undefined {
+  if (c.identityUrl) return new IdentityRefSource(c.identityUrl);
+  if (c.env !== 'local' && c.env !== 'ci') throw new Error('PEAKET_IDENTITY_GRPC_URL이 없다(계정의 연결 값을 읽는 identity-svc 주소)');
+  return undefined;
 }
 
 /** 관리 HTTP. 상태 확인 둘(/ready·/livez)과 지표 하나뿐이다(작업자에는 관리 API가 없다, docs/streaming.md §2.3) */
@@ -95,6 +104,9 @@ async function main(argv: string[], env: Env): Promise<void> {
     labelNames: ['topic', 'partition'],
     registers: [registry],
   });
+  const identity = identityRefsOf(c);
+  if (!identity) logger.warn({ kind: 'inv-refs-off' }, 'PEAKET_IDENTITY_GRPC_URL이 없어 계정의 연락처·기기·본인확인 연결을 싣지 않는다');
+  const refSource: AccountRefSource = identity ?? { get: async () => [] };
   const auth = kafkaAuthFromEnv(INV_INGEST_WORKER, env);
   const run = startInvIngest({
     env: c.env,
@@ -108,12 +120,7 @@ async function main(argv: string[], env: Env): Promise<void> {
     retention: c.retention,
     asnTable: c.asnTablePath ? JSON.parse(readFileSync(c.asnTablePath, 'utf8')) : { version: 0, hosting: [], proxy: [] },
     signals: createInvSignals(registry),
-    refs: new BatchRefResolver({
-      async get(ids) {
-        // identity-svc gRPC 어댑터는 F-04-12가 붙인다(포트만 둔다)
-        return ids.map((accountId) => ({ accountId, contactRefs: [], deviceRefs: [], identityConflicts: [] }));
-      },
-    }),
+    refs: new BatchRefResolver(refSource),
     clock: () => Date.now(),
     registry,
     logger,
@@ -139,6 +146,7 @@ async function main(argv: string[], env: Env): Promise<void> {
   onSigterm(async () => {
     ready = false;
     await run.stop();
+    identity?.close();
     await app.close();
     await errorReporting.close();
   });

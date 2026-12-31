@@ -1487,6 +1487,12 @@ importers:
 
   services/inv-ingest:
     dependencies:
+      '@grpc/grpc-js':
+        specifier: 1.14.6
+        version: 1.14.6
+      '@grpc/proto-loader':
+        specifier: 0.8.1
+        version: 0.8.1
       '@peaket/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
