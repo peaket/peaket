@@ -125,8 +125,11 @@ test('DATA-PATH ⑤ [ASVS v5.0.0-13.2.3] ClickHouse 사용자는 일마다 따�
   const scripts = files('data/clickhouse', /\.sql$/).map((p) => sql(p)).join('\n');
   const users = [...scripts.matchAll(/CREATE USER IF NOT EXISTS (\w+)([^;]*);/g)];
   assert.ok(users.length >= 15);
-  for (const [, name, rest] of users) assert.match(rest, /IDENTIFIED WITH sha256_password BY '(\$\{\w+\}|\{\w+\})'/, `${name}의 비밀번호가 비었거나 글로 적혀 있다`);
-  const known = new Set(users.map((u) => u[1]));
+  // HOST NONE은 어디에서도 로그인할 수 없는 사용자다(뷰의 주인). 비밀번호 대신 이 줄로 막는다
+  const closed = users.filter(([, , rest]) => /^\s*HOST NONE\s*$/.test(rest)).map((u) => u[1]);
+  assert.deepEqual(closed, ['an_assistant_owner']);
+  for (const [, name, rest] of users.filter((u) => !closed.includes(u[1]))) assert.match(rest, /IDENTIFIED WITH sha256_password BY '(\$\{\w+\}|\{\w+\})'/, `${name}의 비밀번호가 비었거나 글로 적혀 있다`);
+  const known = new Set(users.map((u) => u[1]).filter((name) => !closed.includes(name)));
   const used = deploy.flatMap(({ file, text }) => [...text.matchAll(/CLICKHOUSE_USER(?:,\s*value:|:)\s*"?(\w+)"?/g)].map((m) => ({ file, user: m[1] })));
   assert.ok(used.length >= 5);
   assert.deepEqual(used.filter((u) => u.user === 'default' || !known.has(u.user)), []);

@@ -3,6 +3,7 @@
   "tables": {
     "identity-svc": {
       "account_provider": "target: account",
+      "staff_login_provider": "target: account",
       "device": "target: account",
       "session_create_key": "target: account",
       "refresh_token_hash": "target: account",
@@ -114,7 +115,10 @@
       "cs_case": "none: 겹쳐 연 건을 같은 트랜잭션에서 되돌리는 것이다. 파기가 아니다",
       "appeal_account": "gap: 소명 계정 링크. 정비가 처리를 마친 시각 + 3년으로 다시 지운다",
       "command_actor": "gap: 명령을 낸 관리 계정 ID. 정비가 적은 시각으로 다시 지운다",
-      "ops_push_event": "none: 화면에 다시 보내려고 잠깐 두는 사건이다. 되살아나도 곧 지운다"
+      "ops_push_event": "none: 화면에 다시 보내려고 잠깐 두는 사건이다. 되살아나도 곧 지운다",
+      "question": "gap: 분석 도우미의 질문과 답(물은 관리 계정 ID). 정비가 물은 지 90일로 다시 지운다(ADR-0715)",
+      "conversation": "gap: 분석 도우미의 대화(물은 관리 계정 ID). 정비가 마지막 질문 뒤 90일로 다시 지운다(ADR-0715)",
+      "pin": "gap: 분석 도우미에서 고정한 표(고정한 관리 계정 ID). 주인이 화면에서 지우는 것이라 되살리면 주인이 다시 지운다"
     }
   },
   "notDetected": {

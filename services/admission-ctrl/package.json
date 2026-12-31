@@ -32,6 +32,8 @@
   },
   "devDependencies": {
     "@peaket/config": "workspace:*",
+    "@peaket/search-normalize": "workspace:*",
+    "@peaket/validation": "workspace:*",
     "@types/node": "^24.19.2",
     "fast-check": "4.10.2",
     "typescript": "^7.0.2",
