@@ -164,7 +164,7 @@ settings:
 
 overrides:
   puppeteer-core: 25.12.0
-  ws@^7: 7.5.14
+  ws@^7: 7.5.15
   ws@^8: 8.23.2
   chromium-bidi>zod: 4.6.7
 
@@ -775,8 +775,8 @@ packages:
     resolution: {integrity: sha512-42AtmgqjV+X1VpdOfyTGOYRi0/zsoLqtXQckTmqTeybT+BDIbM/Guxo7x3pE2vtpr1ok6xRqM9OpBe+Jyoqyww==}
     engines: {node: '>=18'}
 
-  ws@7.5.14:
-    resolution: {integrity: sha512-u9Oi2nQ8SZnTUAf6spLLKF5TyqoG3Nbbrd4ai6Sjo4P24bycDewhQqtNMIg4bFpnpH/TD4qk4IuAVhT0HIIqug==}
+  ws@7.5.15:
+    resolution: {integrity: sha512-BJnqpJuX9+Jc4vWQXoqKT7rjr5k5kc6PfFjtc8MeMgZGRaEBVcMwOpXqh5JIfSnm27PDlllxHggyUvB8CSMM1g==}
     engines: {node: '>=8.3.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -1225,7 +1225,7 @@ snapshots:
       third-party-web: 0.30.0
       tldts-icann: 7.4.19
       web-features: 3.44.0
-      ws: 7.5.14
+      ws: 7.5.15
       yargs: 17.7.3
       yargs-parser: 21.1.1
     transitivePeerDependencies:
@@ -1418,7 +1418,7 @@ snapshots:
       string-width: 7.2.0
       strip-ansi: 7.2.0
 
-  ws@7.5.14: {}
+  ws@7.5.15: {}
 
   ws@8.23.2: {}
 
