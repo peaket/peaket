@@ -2,7 +2,7 @@
 // 그 기록만으로 파기 전 사본(백업을 되살린 DB)을 다시 지웠을 때 살아 있는 DB와 같아지는지 본다.
 // 되살린 DB는 파기 전에 뜬 사본(CREATE DATABASE … TEMPLATE)이다. 실제 시점 복원은 loadtest/gameday-pitr.mjs가 한다.
 import 'reflect-metadata';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -179,6 +179,7 @@ beforeAll(async () => {
     await seedRow(live['payment-svc'], 'payment_event', { payment_id: id, type: 'APPROVED' });
   }
   for (const [accountId, days] of [[GONE, 40], [GONE, 35], [KEPT, 1]] as const) await seedRow(live['ticket-svc'], 'transfer_withdrawal_run', { account_id: accountId, state: 'DONE', created_at: ago(days) });
+  for (const [accountId, revokedAt] of [[GONE, null], [GONE, ago(3)], [KEPT, null]] as const) await seedRow(live['ticket-svc'], 'account_admission_device', { account_id: accountId, key_id: randomBytes(8), public_key: randomBytes(33), name: '홍길동의 휴대폰', platform: 'mobile', revoked_at: revokedAt });
   for (const days of [8, 1]) await seedRow(live['ticket-svc'], 'transfer_notice', { type: 'TRANSFER_OFFERED', party: 'SENDER', sent_at: ago(days) });
 
   // 입장 기록: 정비가 조각을 만든 뒤에 백업하고, late 회차는 백업 때 아직 기본 파티션에 있다
@@ -282,6 +283,9 @@ beforeAll(async () => {
   await seatHoldPurgeTask({ store: new DrizzleSeatHoldRetention(live['purchase-svc'], clock), seatMap, clock, logger: { warn: () => undefined } }).run();
   await paymentRetentionTasks(live['payment-svc'], clock, maintenanceMetrics(new PlatformMetrics('t').registry, 'payment-svc'))[0]!.run();
   const transfers = new DrizzleTransferStore({ database: live['ticket-svc'], clock });
+  await transfers.processAccountWithdrawal({ accountId: GONE, nowMs: NOW });
+  // 백업보다 뒤에 생긴 처리 기록은 되살린 DB에 없다. 아래의 표 견주기에서 빼려고 지운다
+  await live['ticket-svc'].pool.query('delete from transfer_withdrawal_run where account_id = $1 and created_at = $2', [GONE, new Date(NOW)]);
   await transfers.purgeWithdrawalRuns(NOW - 30 * DAY);
   await transfers.purgeSent(NOW - 7 * DAY);
   for (const t of [...ticketTasks(/./), ...entryRecordRetentionTasks(live['ticket-svc'], clock)]) await t.run();
