@@ -66,7 +66,11 @@ async function bookingNotices({ stage, results, solapi, fans, startedAt }) {
   results.same('예매 확정 알림이 알림함에 한 번씩 온다', await Promise.all(fans.map(async (fan) => (await inboxCounts(fan)).BOOKING_CONFIRMED)), [1, 1, 1]);
 
   const [talk, text, outside] = fans;
-  for (const [name, fan, channel] of [['알림톡', talk, 'ALIMTALK'], ['알림톡이 닿지 않아 문자', text, 'LMS']]) {
+  // 관제 장부에서 '사용 중'인 템플릿이 없으면 서버는 알림톡을 보내지 않고 문자로 보낸다(ADR-0660)
+  const [{ active }] = stage.rows('ops', "select count(*)::int as active from notification_template where kind = 'BOOKING_CONFIRMED' and status = 'ACTIVE'");
+  if (active === 0) results.skip('알림톡으로 간다', '관제 장부에 사용 중인 예매 확정 템플릿이 없어 문자로 감(정한 동작)');
+  const first = active === 0 ? ['템플릿이 없어 문자', talk, 'LMS'] : ['알림톡', talk, 'ALIMTALK'];
+  for (const [name, fan, channel] of [first, ['알림톡이 닿지 않아 문자', text, 'LMS']]) {
     const isReported = (rows) => rows.some((row) => row.channel === channel && row.providerStatus !== null);
     const sent = (await waitForTexts(stage, fan, 'BOOKING_CONFIRMED', isReported)).filter((row) => row.status === 'SENT');
     // 번호는 앞서 돌린 흐름과 겹칠 수 있어 이번에 받은 것만 센다

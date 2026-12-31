@@ -544,7 +544,7 @@ function runOnce(name, args, env) {
 const exportOpsRecords = () =>
   runOnce('ops-record-export', [join(ROOT, 'services/ops-svc/dist/jobs/ops-record-export.js')], {
     PEAKET_ENV: 'local',
-    PEAKET_DATABASE_URL: pgUrl(demoDbUsers.ops, 'ops', pgPassword),
+    PEAKET_DATABASE_URL: pgUrl(demoDbUsers.ops, 'peaket_demo_ops', pgPassword),
     PEAKET_ANALYTICS_INTAKE_DIR: INTAKE_DIR,
   });
 

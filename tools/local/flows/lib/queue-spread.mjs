@@ -11,7 +11,9 @@ const MODE_TTL_MS = 10 * 60_000;
 const TURN_TIMEOUT_MS = 240_000;
 export const FAN_LIMIT = 20;
 
-const isSpreading = (command) => command.params.mode === MODE && ['PENDING_APPROVAL', 'APPROVED', 'DISPATCHED', 'ACKED'].includes(command.state) && Date.parse(command.params.expiresAt ?? '') > Date.now();
+/** 켜져 있거나 승인을 기다리는 같은 명령의 수. 명령 목록 API에는 어느 모드인지가 없어 DB에서 본다 */
+const spreadingCount = (stage) =>
+  stage.rows('ops', `select count(*)::int as n from ops_command where type = 'DEGRADED_MODE' and params ->> 'mode' = '${MODE}' and state in ('PENDING_APPROVAL', 'APPROVED', 'DISPATCHED', 'ACKED') and (params ->> 'expiresAt')::timestamptz > now()`)[0].n;
 
 /** 줄을 설 팬 수. 2명에서 20명까지 */
 export function fanCountOf(value, fallback = 8) {
@@ -30,8 +32,7 @@ export const repeatedNumbers = (numbers) => [...new Set(numbers.filter((n, i) =>
  * @returns {Promise<{ command: object, turnOff: () => Promise<object> }>} turnOff는 여러 번 불러도 한 번만 끈다
  */
 export async function turnOnSpread(stage, { requester, approver }) {
-  const { body: page } = await requester.client.call('명령 목록', 'GET /v1/ops/commands?type=DEGRADED_MODE&limit=100');
-  if (page.items.some(isSpreading)) throw new Error("'몰릴 때 순번 나눠 주기'가 이미 켜져 있거나 승인을 기다립니다. 관제에서 끝낸 뒤 다시 돌려 주세요");
+  if (spreadingCount(stage) > 0) throw new Error("'몰릴 때 순번 나눠 주기'가 이미 켜져 있거나 승인을 기다립니다. 관제에서 끝낸 뒤 다시 돌려 주세요");
 
   const post = async (admin, name, path, o = {}) => {
     const reauthToken = await reauthAdmin(stage, admin, 'OPS_COMMAND');
