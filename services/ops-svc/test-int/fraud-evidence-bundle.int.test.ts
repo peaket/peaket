@@ -95,7 +95,7 @@ beforeAll(async () => {
   await migrateOps(pg.url);
   db = createDatabase({ url: pg.url, applicationName: 'ops-svc-evidence-bundle-it' });
   ch = await startClickHouse();
-  await migrateInv((sql) => ch.exec(sql), fileURLToPath(new URL('../../../data/clickhouse/inv', import.meta.url)), 'single', { inv_reader_password: READER_PASSWORD, inv_ingest_password: 'Ingest-Pa55word', inv_purger_password: 'Purger-Pa55word' });
+  await migrateInv((sql) => ch.exec(sql), fileURLToPath(new URL('../../../data/clickhouse/inv', import.meta.url)), 'single', { inv_reader_password: READER_PASSWORD, inv_ingest_password: 'Ingest-Pa55word', inv_purger_password: 'Purger-Pa55word', inv_reducer_password: 'Reducer-Pa55word' });
   await seedInvestigationRecords();
   const kmsKeyId = await startMoto();
 

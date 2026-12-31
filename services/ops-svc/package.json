@@ -57,6 +57,7 @@
     "@peaket/validation": "workspace:*",
     "@types/node": "^24.19.2",
     "@types/pg": "^8.23.1",
+    "apache-arrow": "21.2.0",
     "typescript": "^7.0.2",
     "vitest": "^5.0.5"
   }
