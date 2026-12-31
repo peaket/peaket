@@ -23,7 +23,6 @@ async function stage(t, { broken = [] } = {}) {
       const isInside = searchParams.get('from') <= OPENS && OPENS < searchParams.get('to');
       return send(200, { items: isInside ? [{ eventId: EVENT, opensAt: OPENS, scale: 'LARGE' }] : [] });
     }
-    if (pathname.endsWith('/sale-config')) return send(200, { productionId: 'p-1' });
     if (pathname.startsWith('/internal/jwks/')) return send(200, { keys: [{ kid: 'k1' }] });
     return send(200, {});
   });
@@ -48,7 +47,8 @@ async function stage(t, { broken = [] } = {}) {
 test('C-T25 오픈 30분 전이면 대기실·공연 상세·결제 화면을 열어 보고, 열리지 않은 화면만 0이다', async (t) => {
   const s = await stage(t, { broken: [`/booking/${EVENT}`] });
   const lines = await s.read(T30, ['pages']);
-  const [queue, detail, checkout] = onsalePages(s.url, { eventId: EVENT, productionId: 'p-1' });
+  const [queue, detail, checkout] = onsalePages(s.url, EVENT);
+  assert.equal(detail, `${s.url}/events/${EVENT}`);
   assert.deepEqual(lines, [`probe_success{probe_group="onsale",instance="${queue}"} 1`, `probe_success{probe_group="onsale",instance="${detail}"} 1`, `probe_success{probe_group="onsale",instance="${checkout}"} 0`]);
   assert.equal(s.requests[0].token, 'internal-token');
 });

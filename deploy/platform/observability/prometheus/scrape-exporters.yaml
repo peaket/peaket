@@ -118,7 +118,7 @@ spec:
   staticConfigs:
     - targets:
         - https://<queue-host>/queue/<probe-event-id>
-        - https://<web-host>/events/<probe-production-id>
+        - https://<web-host>/events/<probe-event-id>
         - https://<web-host>/booking/<probe-event-id>/checkout
       labels:
         probe_group: onsale

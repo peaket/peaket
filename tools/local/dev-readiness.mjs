@@ -63,7 +63,7 @@ const portOpen = (port) =>
   });
 
 /** 그 회차의 대기실·공연 상세·결제 화면 주소 */
-export const onsalePages = (webUrl, { eventId, productionId }) => [`${webUrl}/queue/${eventId}`, `${webUrl}/events/${productionId}`, `${webUrl}/booking/${eventId}/checkout`];
+export const onsalePages = (webUrl, eventId) => [`${webUrl}/queue/${eventId}`, `${webUrl}/events/${eventId}`, `${webUrl}/booking/${eventId}/checkout`];
 
 /** 지금 걸린 동결 창의 범위(all·hotpath). 창 길이는 freeze-calendar의 계산을 그대로 쓴다 */
 export function frozenScopes({ renderCalendar, activeWindowsAt }, opens, nowMs) {
@@ -141,8 +141,7 @@ export function readinessMeasures(d) {
       const nowMs = now();
       const near = (await nearbyOpens(nowMs)).filter((o) => Math.abs(Date.parse(o.opensAt) - nowMs) <= PROBE_AROUND_OPEN_MS);
       if (near.length === 0) return [];
-      const { productionId } = await coreJson(`${near[0].eventId}/sale-config`);
-      const pages = onsalePages(d.urls.web, { eventId: near[0].eventId, productionId });
+      const pages = onsalePages(d.urls.web, near[0].eventId);
       const opened = await Promise.all(pages.map(opensPage));
       return pages.map((instance, i) => line('probe_success', { probe_group: 'onsale', instance }, opened[i]));
     },
