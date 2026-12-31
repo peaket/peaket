@@ -138,4 +138,10 @@ describe('F021-ACK 파드별 ack 기록과 delivery (B6·B8)', () => {
     expect(d.unackedTargets).toHaveLength(1);
     expect(d.unackedTargets[0]).toMatch(/10-9-1-2|10\.9\.1\.2/);
   });
+
+  test('F021-ACK ⑨ 관제 명령이 아닌 일(회차 취소의 판매 중지)의 ack는 적지 않고 오류도 내지 않는다', async () => {
+    const commandId = randomUUID();
+    await expect(deliveries.record({ commandId, version: T, service: 'purchase-svc', scope: 'EVENT', target: '10.9.1.1:50061', nowMs: T })).resolves.toBeUndefined();
+    expect((await admin.query('select 1 from command_delivery where command_id = $1', [commandId])).rowCount).toBe(0);
+  });
 });
