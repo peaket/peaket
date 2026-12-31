@@ -18,7 +18,8 @@ export const FraudCaseGraph = zod.object({
   "nodeId": zod.string().optional().describe('사건마다 서버가 만든 무작위 값(UUIDv4)이다. 계정 ID·가명·IP·ASN에서 계산하지 않는다(키 없는 해시와 원문 금지). nodeId와 실제 값의 대응표는 ops-svc가 ops DB fraud_graph_node에 두고, IP 점은 원문 대신 그 IP가 든 조사용 요청 기록 한 줄의 요청 ID를 가리킨다(추천 적용 2026-10-31, ADR-0171)'),
   "kind": zod.enum(['ACCOUNT', 'DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN']).optional(),
   "label": zod.string().optional().describe('계정 ID, 가명 앞 8글자, IP의 가린 값(IPv4 /24, IPv6 /48. 같은 대역의 서로 다른 IP는 nodeId가 다르다), ASN 번호'),
-  "inCluster": zod.boolean().optional().describe('ACCOUNT만. 지금 묶음에 든 계정인지')
+  "inCluster": zod.boolean().optional().describe('ACCOUNT만. 지금 묶음에 든 계정인지'),
+  "ipAvailable": zod.boolean().optional().describe('IP만. 원래 IP가 남아 있어 열 수 있는지. 공연일 + 30일이 지나면 false이고 label은 가린 값이 아니라 구분용 이름이다(ADR-0700)')
 })).optional(),
   "edges": zod.array(zod.object({
   "from": zod.string().optional().describe('nodes의 nodeId(무작위 값)'),

@@ -45,8 +45,6 @@ const shellScreens: RouteObject[] = [
   { path: 'investigations', lazy: () => import(/* webpackChunkName: "scr-070" */ '@/pages/investigations').then((m) => ({ Component: m.Page })) },
   // SCR-071 사건 작업대
   { path: 'investigations/:caseId', lazy: () => import(/* webpackChunkName: "scr-071" */ '@/pages/investigation-case').then((m) => ({ Component: m.Page })) },
-  // SCR-069 연구 원천으로 들어가는 길: 연구 내보내기를 만들고 리플레이를 새 탭으로 연다(가명정보 취급자만, forensic-replay §6.3·§6.8)
-  { path: 'research-exports', lazy: () => import(/* webpackChunkName: "scr-069-research" */ '@/pages/research-export').then((m) => ({ Component: m.Page })) },
   // SCR-064 관리 계정·세션 관리
   { path: 'accounts', lazy: () => import(/* webpackChunkName: "scr-064" */ '@/pages/accounts').then((m) => ({ Component: m.Page })) },
   { path: 'accounts/:accountId', lazy: () => import(/* webpackChunkName: "scr-064" */ '@/pages/accounts').then((m) => ({ Component: m.Page })) },

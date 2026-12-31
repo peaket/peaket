@@ -61,6 +61,7 @@ export class FraudClusterRunService {
             createdAtMs: finishedAtMs,
           });
           await this.d.store.putClusters(i.eventId, i.generation, converted.clusters, converted.ruleVersion);
+          await this.d.store.putStepBaselines(i.eventId, i.snapshotVersion, converted.stepBaselines, finishedAtMs);
         }
         const run: FraudRunRecord = {
           eventId: i.eventId,

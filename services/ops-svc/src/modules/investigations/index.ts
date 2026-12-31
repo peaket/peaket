@@ -37,7 +37,6 @@ export {
 export { CoreFraudEventWindows, FraudEventWindowsUnavailable, onsaleOpensOf } from './adapters/core-fraud-event-windows.js';
 export { assembleInvForensics, type InvForensicsAssembly } from './adapters/inv-forensics-wiring.js';
 export { MemoryInvestigationStore } from './adapters/memory-investigation-store.js';
-export { UnavailableInvestigationReplaySource } from './adapters/unavailable-replay.js';
 export {
   GRAPH_EDGE_LIMIT,
   GRAPH_IP_REVEAL_DAILY_LIMIT,
@@ -119,22 +118,6 @@ export {
   type CapacityMeasurement,
 } from './domain/capacity.js';
 export {
-  REPLAY_DEFAULT_AFTER_MS,
-  REPLAY_DEFAULT_BEFORE_MS,
-  REPLAY_MAGIC,
-  REPLAY_MAX_FILE_BYTES,
-  REPLAY_WINDOW_MS,
-  defaultReplayWindow,
-  consoleOriginFromEnv,
-  replayFetchAllowed,
-  replayFileIssue,
-  replayReadOf,
-  replayWindowOf,
-  replayWindowProblem,
-  type ReplayWindowProblem,
-  type ReplayWindowQuery,
-} from './domain/replay-export.js';
-export {
   APPEAL_CANCEL_MARGIN_MS,
   APPEAL_DEFAULT_LEAD_MS,
   APPEAL_MIN_LEAD_MS,
@@ -180,9 +163,6 @@ export type {
   FraudNotifier,
   FraudOpsEventSink,
   InvestigationAccessLog,
-  InvestigationReplayQuery,
-  InvestigationReplayRead,
-  InvestigationReplaySource,
   InvestigationStore,
   SnapshotVerifier,
   TransferLocks,
@@ -256,7 +236,17 @@ export {
 export { MemoryFraudApprovalStore } from './adapters/memory-fraud-approval-store.js';
 export { DrizzleFraudApprovalStore } from './adapters/db/drizzle-fraud-approval-store.js';
 export { DrizzleFraudRestrictions } from './adapters/db/drizzle-fraud-restrictions.js';
-export { FRAUD_EVENT_KEEP_MS, FraudRetention, fraudRetentionTasks } from './adapters/db/fraud-retention.js';
+export { eventRecordKeepMs, keepReducedFromEnv } from './application/case-schedule.js';
+export { ruleTrialEnabledFromEnv } from './application/rule-trials.js';
+export { RuleTrialWorker, startRuleTrialSweep } from './application/rule-trial-worker.js';
+export { SourceExpiryNotice, startSourceExpiryNotice } from './application/source-expiry-notice.js';
+export { DrizzleRuleTrialStore } from './adapters/db/drizzle-rule-trial-store.js';
+export { MemoryRuleTrialStore } from './adapters/memory-rule-trial-store.js';
+export { ClickHouseStepTimes } from './adapters/clickhouse-step-times.js';
+export type { RuleTrialRunner, RuleTrialStore } from './domain/rule-trial-ports.js';
+export type { RuleThresholds, RuleTrialRecord, TrialCandidate } from './domain/rule-trial.js';
+export type { JourneyEvent, StepTimeSource } from './domain/step-times.js';
+export { FraudRetention, fraudRetentionTasks } from './adapters/db/fraud-retention.js';
 export { MemoryFraudRestrictions } from './adapters/memory-fraud-restrictions.js';
 export { InvalidListCursorError, RESTRICTION_COPY_TARGETS } from './domain/ports.js';
 // 겹친 제한의 계정 잠금 열쇠·효력 제한 고르기(ADR-0422 결정 7)

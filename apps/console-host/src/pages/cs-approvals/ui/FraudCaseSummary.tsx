@@ -24,6 +24,7 @@ export function FraudCaseSummary({ summary, viewedAt, canReload, onReload }: Fra
 function SummaryCard({ summary, viewedAt, canReload, onReload }: FraudCaseSummaryProps & { summary: FraudSummary }) {
   return (
     <div className="card-flat pad col" style={{ gap: 10 }}>
+      {summary.isFromRuleTrial ? <p className="banner banner-info" role="note">아직 채택하지 않은 규칙으로 찾은 묶음입니다. 규칙에 걸렸다는 것만으로는 조치 근거가 되지 않습니다</p> : null}
       <dl className="kv cs-approval-facts">
         <dt>사유 범주</dt>
         <dd><span className="badge badge-outline">{reasonCategoryLabel(summary.reasonCategory)}</span></dd>

@@ -299,7 +299,7 @@ jobs:
         env:
           PEAKET_TEST_REPORT: test-report-int.json
       # 조사 저장소 inv의 기록 고정·해시 사슬과 부정 예매 후보(F-04-11, FX-T11·FX-T14)를 실제 ClickHouse 24.12로 본다.
-      # 표 DDL은 inv-ingest 원본(src/migrate.ts)을, 시드는 apps/forensics 생성기를 상대 경로로 읽는다(의존 선언 밖). 의존 패키지 dist를 먼저 빌드한다
+      # 표 DDL은 inv-ingest 원본(src/migrate.ts)을, 시드는 tools/local/inv-seed 생성기를 상대 경로로 읽는다(의존 선언 밖). 의존 패키지 dist를 먼저 빌드한다
       - run: pnpm exec turbo run build --filter=@peaket/inv-forensics^... --filter=@peaket/inv-ingest^...
         if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.group == 'd' }}
       - run: pnpm --filter @peaket/inv-forensics test:integration

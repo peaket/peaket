@@ -96,10 +96,6 @@ export const CSP = {
     "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; " +
     "connect-src 'self' {scannerApi}; worker-src 'self'; manifest-src 'self'; form-action 'none'; " +
     TAIL,
-  G:
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; " +
-    "connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'none'; " +
-    "object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
 };
 
 /**
@@ -120,7 +116,7 @@ export const CSP_ADDITIONS = {
 /** CloudFront 응답 헤더 정책의 CSP 값 한도(ADR-0065). A′·C·D는 배포 응답 헤더 정책에 고정 문자열로 든다 */
 export const CLOUDFRONT_CSP_MAX = 1783;
 
-/** 보고 받을 곳(모든 묶음, G 제외. 서버가 없는 공개 위치라 보고를 두지 않는다) */
+/** 보고 받을 곳(모든 묶음) */
 export const REPORTING_ENDPOINTS = 'csp="/_t/csp"';
 
 const PERMISSIONS_OFF = 'camera=(), microphone=(), geolocation=(), usb=(), serial=(), hid=(), bluetooth=()';
@@ -139,12 +135,6 @@ export const PAGE_HEADERS = {
     'Referrer-Policy': 'no-referrer',
     'Cross-Origin-Opener-Policy': 'same-origin',
     'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), usb=(), serial=(), hid=(), bluetooth=()',
-  },
-  forensics: {
-    'Referrer-Policy': 'no-referrer',
-    'Cross-Origin-Opener-Policy': 'same-origin',
-    'Cross-Origin-Embedder-Policy': 'require-corp',
-    'Permissions-Policy': PERMISSIONS_OFF,
   },
 };
 
@@ -171,7 +161,7 @@ function addSources(policy, directive, sources, replace = false) {
 
 /**
  * 묶음 하나의 CSP를 만든다.
- * @param {'A' | 'A′' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G'} bundle
+ * @param {'A' | 'A′' | 'B' | 'C' | 'D' | 'E' | 'F'} bundle
  * @param {{ nonce?: string, hashes?: string[], origins?: Partial<typeof PROD_ORIGINS> & { identity?: string }, variants?: Array<keyof typeof CSP_VARIANTS>, raw?: boolean }} [o]
  *   raw면 자리 표시를 그대로 둔다(정본 대조용)
  */
@@ -229,17 +219,17 @@ export function staticAssetCsp(connect) {
 
 /**
  * 정적 앱의 응답 헤더(배포 응답 헤더 정책과 개발·미리보기 서버가 같은 값을 쓴다). HSTS·nosniff는 배포 정책이 더한다
- * @param {'queue-room' | 'console' | 'scanner' | 'forensics'} app
+ * @param {'queue-room' | 'console' | 'scanner'} app
  * @param {{ hashes?: string[], origins?: Partial<typeof PROD_ORIGINS> & { identity?: string }, remotes?: string[] }} [o] 대기실(A′)은 origins.identity가 있어야 한다
  */
 export function staticAppHeaders(app, o = {}) {
-  const bundle = { 'queue-room': 'A′', console: 'C', scanner: 'D', forensics: 'G' }[app];
+  const bundle = { 'queue-room': 'A′', console: 'C', scanner: 'D' }[app];
   if (!bundle) throw new TypeError(`정적 앱이 아니다: ${app}`);
   const page = app === 'queue-room' ? PAGE_HEADERS.web : PAGE_HEADERS[app];
   return {
     'Content-Security-Policy': renderCsp(bundle, o),
     ...(app === 'console' ? { 'Content-Security-Policy-Report-Only': trustedTypesReportOnly(o.remotes) } : {}),
-    ...(bundle === 'G' ? {} : { 'Reporting-Endpoints': REPORTING_ENDPOINTS }),
+    'Reporting-Endpoints': REPORTING_ENDPOINTS,
     ...page,
   };
 }
@@ -251,14 +241,4 @@ export function staticAppHeaders(app, o = {}) {
  */
 export function consoleLoginHeaders(o = {}) {
   return staticAppHeaders('console', { ...o, variants: ['humanCheck'] });
-}
-
-/**
- * 관제 콘솔 주소 아래 따로 여는 리플레이 페이지(`/forensics`)의 응답 헤더.
- * 콘솔 묶음 C에 COEP `require-corp`만 더한다(docs/frontend.md §5.14.1, docs/features/forensic-replay.md §6.8).
- * 배포(`deploy/`)는 동결 범위라 이 함수만 두고, 동결을 풀 때 CloudFront 헤더 정책에 연결한다.
- * @param {{ hashes?: string[], origins?: Partial<typeof PROD_ORIGINS> & { identity?: string }, remotes?: string[] }} [o]
- */
-export function consoleForensicsHeaders(o = {}) {
-  return { ...staticAppHeaders('console', o), 'Cross-Origin-Embedder-Policy': 'require-corp' };
 }

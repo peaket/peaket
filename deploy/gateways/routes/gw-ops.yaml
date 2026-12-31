@@ -441,6 +441,9 @@ spec:
             value: /v1/ops/events/{eventId}/fraud-overview
         - path:
             type: PathPrefix
+            value: /v1/ops/events/{eventId}/fraud-rule-trials
+        - path:
+            type: PathPrefix
             value: /v1/ops/evidence-bundles
         - path:
             type: PathPrefix
@@ -460,6 +463,12 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/ops/fraud-clusters
+        - path:
+            type: PathPrefix
+            value: /v1/ops/fraud-rule-trial-clusters
+        - path:
+            type: PathPrefix
+            value: /v1/ops/fraud-rule-trials
         - path:
             type: PathPrefix
             value: /v1/ops/home-layout
@@ -498,9 +507,6 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/ops/receivables
-        - path:
-            type: PathPrefix
-            value: /v1/ops/research-exports
         - path:
             type: PathPrefix
             value: /v1/ops/retention-holds

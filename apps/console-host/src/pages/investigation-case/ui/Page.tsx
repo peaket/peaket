@@ -55,7 +55,6 @@ import {
 import { DESIGNATED, isInvestigator } from '@/entities/operator';
 import { useChosenRole, useHost, usePreviewHost } from '@/features/preview-host';
 import { BigScreenNote, InvestigatorDenied } from '@/features/screen-access';
-import { investigationReplayHref } from '@/shared/config/origins';
 import { useBoardPage, type BoardGaps } from '@/shared/lib/board';
 import { Overlay } from '@/shared/ui/Overlay';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
@@ -524,22 +523,15 @@ function NodeInfo({ v, node, graph, canEdit }: { v: View; node: GraphNode | null
 /** ③ 증거 */
 function EvidenceSection({ v }: { v: View }) {
   const none = v.state === '증거 없음';
-  const replay = (
-    <a className="btn btn-secondary btn-sm" href={investigationReplayHref(EVENT.eventId, v.c.caseId)} target="_blank" rel="noopener noreferrer">
-      <i className="ic ic-external" aria-hidden="true" />
-      리플레이 열기
-      <span className="sr-only">(새 탭, 조사 원천)</span>
-    </a>
-  );
   return (
-    <Widget id="ev-h" title="증거" actions={v.phone ? undefined : replay}>
-      {v.phone ? <BigScreenNote what="리플레이 열기와 메모는 태블릿이나 데스크톱에서 합니다" /> : null}
+    <Widget id="ev-h" title="증거">
+      {v.phone ? <BigScreenNote what="메모는 태블릿이나 데스크톱에서 합니다" /> : null}
       {none ? (
         <div className="state" style={{ padding: '24px 12px' }}>
           <span className="state-icon">
             <i className="ic ic-doc" aria-hidden="true" />
           </span>
-          <p className="t-sm">아직 증거가 없습니다. 리플레이를 열어 보거나 외부 게시물을 등록하고 메모를 남기세요</p>
+          <p className="t-sm">아직 증거가 없습니다. 외부 게시물을 등록하고 메모를 남기세요</p>
         </div>
       ) : (
         <>

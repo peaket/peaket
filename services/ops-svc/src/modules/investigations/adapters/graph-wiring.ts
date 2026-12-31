@@ -8,9 +8,11 @@
 import type { HotRedis } from '@peaket/platform';
 import { ClickHouseGraphReader } from './clickhouse-graph-reader.js';
 import { ClickHouseFraudGraph } from './clickhouse-fraud-graph.js';
+import { ClickHouseStepTimes } from './clickhouse-step-times.js';
 import { MemoryIpRevealLimiter, RedisIpRevealLimiter } from './ip-reveal-limiters.js';
 import { MemoryFraudGraphNodeStore, MemoryFraudGraphSource } from './memory-fraud-graph.js';
 import { UnavailableFraudGraphSource, UnavailableIpRevealLimiter } from './unavailable-graph.js';
+import type { StepTimeSource } from '../domain/step-times.js';
 import type { FraudGraphNodeStore, FraudGraphSource, IpRevealLimiter } from '../domain/ports.js';
 
 export const DEFAULT_INV_GRAPH_TIMEOUT_MS = 2_000;
@@ -44,13 +46,18 @@ export interface FraudGraphSourceWiring {
 /** 증거 묶음이 inv를 읽는 한도. 읽기 사용자 프로필의 질의 60초(0002_inv_users.sql)보다 조금 길다 */
 export const EVIDENCE_READ_TIMEOUT_MS = 65_000;
 
+/** 회차의 단계 기록 전체에서 사건 계정의 여정을 고르므로 그래프보다 길게 둔다 [가정] */
+export const STEP_TIMES_READ_TIMEOUT_MS = 10_000;
+
 /** 증거 묶음용 inv 읽기. 그래프와 같은 자격이고 한도만 길다. 자격이 없거나 주소가 틀리면 undefined */
-export function evidenceReaderFromEnv(env: NodeJS.ProcessEnv): ClickHouseGraphReader | undefined {
+export const evidenceReaderFromEnv = (env: NodeJS.ProcessEnv): ClickHouseGraphReader | undefined => readerFromEnv(env, EVIDENCE_READ_TIMEOUT_MS);
+
+function readerFromEnv(env: NodeJS.ProcessEnv, timeoutCapMs: number): ClickHouseGraphReader | undefined {
   const url = (env.PEAKET_CLICKHOUSE_URL ?? '').trim();
   const password = env.PEAKET_INV_READER_PASSWORD ?? '';
   if (url === '' || password === '') return undefined;
   try {
-    return new ClickHouseGraphReader({ baseUrl: url, user: (env.PEAKET_INV_READER_USER ?? '').trim() || 'inv_reader', password, timeoutCapMs: EVIDENCE_READ_TIMEOUT_MS });
+    return new ClickHouseGraphReader({ baseUrl: url, user: (env.PEAKET_INV_READER_USER ?? '').trim() || 'inv_reader', password, timeoutCapMs });
   } catch {
     return undefined;
   }
@@ -108,6 +115,8 @@ export interface FraudGraphAssemblyOptions {
 export interface FraudGraphAssembly {
   readonly graph: FraudGraphSource;
   readonly graphLimiter: IpRevealLimiter;
+  /** 자격이 없으면 없다. 부르는 쪽이 503으로 닫는다 */
+  readonly stepTimes?: StepTimeSource;
   readonly warnings: readonly string[];
 }
 
@@ -119,5 +128,6 @@ export async function assembleFraudGraph(o: FraudGraphAssemblyOptions): Promise<
       ? new UnavailableFraudGraphSource()
       : new MemoryFraudGraphSource();
   const { limiter } = ipRevealLimiterWiringFromEnv(o.env, o.redis);
-  return { graph, graphLimiter: limiter, warnings: wiring.warnings };
+  const stepTimes = readerFromEnv(o.env, STEP_TIMES_READ_TIMEOUT_MS);
+  return { graph, graphLimiter: limiter, ...(stepTimes ? { stepTimes: new ClickHouseStepTimes(stepTimes) } : {}), warnings: wiring.warnings };
 }

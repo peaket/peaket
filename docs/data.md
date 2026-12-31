@@ -3249,7 +3249,8 @@ erDiagram
         uuid id PK
         uuid event_id "계기가 된 회차(core 논리 DB라 외래키 없음)"
         text trigger_rule "걸린 결정 규칙(docs/planning/01 §3.2)"
-        text trigger_stage "R0|R1|R2|R3"
+        text trigger_stage "R0|R1|R2|R3|TRIAL. TRIAL은 규칙 돌려 보기를 계기로 쓴 결정이고 응답에는 싣지 않는다(ADR-0701 결정 9)"
+        uuid fraud_rule_trial_id "trigger_stage가 TRIAL일 때만 있다"
         text kind "OPERATING_DEFAULT|PRODUCT|SALES_POLICY|BOT_POLICY|PARTNER_RECOMMENDATION|TARGET"
         text summary "분석 요약, 개인정보 금지"
         text decision
@@ -3435,6 +3436,9 @@ erDiagram
     account ||--o{ booking_restriction : "예매 제한"
     event ||--o{ fraud_snapshot : "기록 고정(추천 적용 2026-10-31, ADR-0171)"
     event ||--o{ fraud_cluster_run : "후보 계산 실행"
+    event ||--o{ fraud_step_baseline : "단계별 정상 범위"
+    event ||--o{ fraud_rule_trial : "규칙 돌려 보기"
+    fraud_rule_trial ||--o{ fraud_rule_trial_cluster : "걸린 목록"
     fraud_cluster_run ||--o{ fraud_cluster : "그 실행의 묶음"
     fraud_cluster ||--|{ fraud_cluster_member : ""
     fraud_cluster ||--o| fraud_case : "사건(묶음마다 하나)"
@@ -3525,6 +3529,56 @@ erDiagram
         bool late "'늦은 적재' 표시. 조사 적재가 따라오지 못해 30분 [가정] 기다린 뒤 고정했으면 true(늦게 들어온 행은 다음 판)"
         text verify_status "OK|MISMATCH. 하루 한 번 다시 계산해 견준 결과(추천 적용 2026-11-25, F-04-12). MISMATCH면 SEV2와 보안 사고 기록 대상이고 그 판을 쓰는 증거 묶음 내보내기를 막는다(docs/features/forensic-replay.md §6.7.2)"
         timestamptz verified_at "마지막으로 다시 계산해 견준 시각. 아직 검증하지 않았으면 NULL"
+        timestamptz reduced_at "원래 IP를 없앤 때. 아직이면 NULL(ADR-0700, ops 0146). 이 칸부터 넷은 파기 작업이 쓴다"
+        bytea reduced_hash "줄인 기록의 해시. 원래 해시를 이어 만든다(forensic-replay §6.7.2)"
+        jsonb reduced_table_hashes "줄인 뒤 남은 표마다의 해시(inv_request_reduced·inv_step·inv_link)"
+        jsonb reduced_row_counts "줄인 뒤 남은 표마다의 행 수"
+    }
+    fraud_step_baseline {
+        uuid event_id PK "회차의 단계별 정상 범위(ADR-0702). 사람 단위 값이 없다"
+        int snapshot_version PK "후보를 계산한 고정 판"
+        text step PK "QUEUE_ENTER|ADMIT|HOLD_TRY|PAY_TRY|SALE"
+        int journey_count
+        bigint p1_ms "걸린 시간의 1 백분위(밀리초). 여정이 100개 [가정] 미만이면 NULL. p50_ms·p99_ms도 같다"
+        bigint p50_ms
+        bigint p99_ms
+        timestamptz computed_at
+    }
+    fraud_rule_trial {
+        uuid id PK "규칙 돌려 보기 한 번(ADR-0701). 계정·묶음 ID와 IP·기기·결제 수단 값이 없다"
+        uuid event_id "도는 시험은 회차마다 하나다(부분 고유 색인)"
+        int snapshot_version
+        text base_rule_version "견준 지금 규칙 판"
+        jsonb base_thresholds "그때의 기준값 여덟"
+        jsonb changed_thresholds "바꾼 기준값만"
+        text reason "5~500자, 개인정보 금지"
+        text status "RUNNING|DONE|FAILED"
+        text failure_reason "BASE_MISMATCH|SOURCE_EXPIRED|TIMEOUT|OTHER"
+        uuid requested_by "identity 논리 DB라 외래키 없음"
+        timestamptz requested_at
+        timestamptz claimed_at "계산을 시작한 때. 전체에서 하나만 잡힌다"
+        timestamptz finished_at
+        jsonb result "결과 수 아홉(openapi FraudRuleTrial.result)"
+        int verdict_fraud "부정으로 확인한 묶음 수. verdict_normal·verdict_unknown도 같다. 목록을 지운 뒤에도 남는다"
+        int verdict_normal
+        int verdict_unknown
+    }
+    fraud_rule_trial_cluster {
+        uuid id PK "걸린 줄 하나. 무작위 값이라 정식 후보 묶음의 ID가 아니다"
+        uuid trial_id FK
+        text kind "ADDED|DROPPED"
+        int position "점수 범주 높은 차례"
+        jsonb members "계정 ID·표 수·근거 신호"
+        jsonb signals
+        jsonb shared_attributes "종류만. 값은 없다"
+        int purchase_count
+        int limit_per_person
+        text score_band "HIGH|MEDIUM|LOW"
+        uuid existing_case_id "계정이 겹치는, 시험할 때 이미 있던 사건"
+        uuid created_case_id "이 줄로 만든 사건. 한 번만 적힌다"
+        text verdict "FRAUD|NORMAL|UNKNOWN. 안 골랐으면 NULL"
+        uuid verdict_by
+        timestamptz verdict_at
     }
     fraud_cluster {
         uuid id PK "부정 예매 후보 묶음(FR-072). 후보는 조치가 아니다"
@@ -3539,6 +3593,7 @@ erDiagram
         jsonb signals "근거 신호 목록(openapi FraudSignal)"
         int snapshot_version "계산에 쓴 fraud_snapshot 판(fraud_cluster_run과 같다)"
         timestamptz created_at
+        uuid rule_trial_id "규칙 돌려 보기에서 사건으로 옮긴 묶음이면 그 시험(ADR-0701 결정 8). 정식 후보 목록에서는 뺀다. 아니면 NULL"
     }
     fraud_cluster_run {
         uuid event_id PK
@@ -3881,9 +3936,9 @@ erDiagram
 
 **부정 예매 사후 조사의 표(추천 적용 2026-10-31, ADR-0171 결정 2·4·5)**: 판매가 끝난 뒤 실제 기록으로 부정 예매(약관이 정하는 매크로·대기열 우회·보안문자 우회·명의 대여·매수 제한 회피, POL-046)를 묶어 찾고 사람이 소명·2인 승인을 거쳐 조치하는 데 쓰는 표다. 조사 갈래(실명 계정·주문·결제·접속)와 연구 갈래(분석 저장소의 회차 가명 사건)를 잇는 키, 한 화면에서 같이 보는 동선, 서로 옮기는 파일을 두지 않는다(결정 2).
 
-- **ops DB(PostgreSQL)의 조사 모듈 표**: `fraud_snapshot`·`fraud_cluster_run`·`fraud_cluster`·`fraud_cluster_member`·`fraud_case`·`fraud_case_event`·`fraud_graph_node`·`external_post`·`evidence_bundle`·`evidence_custody_log`·`evidence_export`(칸은 위 ⑦-2 그림). 사건 상태 모형·후보 규칙·해시 계산법은 docs/features/forensic-replay.md가, 조사 API는 openapi `/v1/ops/fraud-*`·`/v1/ops/external-posts`·`/v1/ops/evidence-bundles`가 정본이다. 외부 게시물 캡처와 증거 묶음 파일은 S3 증거 버킷에 둔다(버킷 설정은 docs/infra.md §9 '증거 버킷', 키는 docs/security/secrets-and-keys.md '증거 저장소 KMS 키', 항목별 보호는 docs/security/data-classification.md가 정본이다, 2026-10-31 FRN-040).
+- **ops DB(PostgreSQL)의 조사 모듈 표**: `fraud_snapshot`·`fraud_cluster_run`·`fraud_cluster`·`fraud_cluster_member`·`fraud_case`·`fraud_case_event`·`fraud_graph_node`·`external_post`·`evidence_bundle`·`evidence_custody_log`·`evidence_export`·`fraud_step_baseline`·`fraud_rule_trial`·`fraud_rule_trial_cluster`(칸은 위 ⑦-2 그림). 사건 상태 모형·후보 규칙·해시 계산법은 docs/features/forensic-replay.md가, 조사 API는 openapi `/v1/ops/fraud-*`·`/v1/ops/external-posts`·`/v1/ops/evidence-bundles`가 정본이다. 외부 게시물 캡처와 증거 묶음 파일은 S3 증거 버킷에 둔다(버킷 설정은 docs/infra.md §9 '증거 버킷', 키는 docs/security/secrets-and-keys.md '증거 저장소 KMS 키', 항목별 보호는 docs/security/data-classification.md가 정본이다, 2026-10-31 FRN-040).
 - **다른 서비스 DB에 더한 칸**: identity `device.device_ref`(기기 키 통일)·`account_contact_ref`·`identity_conflict_attempt`, ticket `ticket.fraud_lock_case_id`·`fraud_lock_version`·`fraud_transfer_lock`, purchase `seat_hold.held_at`·`order_cancellation.reason` FRAUD, payment `payment.payment_method_ref`·`card_bin`, ops `admin_designation.kind` FRAUD_INVESTIGATOR·`approval_request.kind` FRAUD_ACTION·`booking_restriction.reason_code` FRAUD, core `appeal.kind` FRAUD_CASE.
-- **조사 저장소(ClickHouse DB `inv`)**: 분석 저장소(`bronze`·`silver`·`gold`)·관제 실시간 표(`rt`)·법정 접속기록 DB와 따로 둔 데이터베이스다. 적재는 `inv-ingest`(docs/streaming.md §6.4)만 한다. 모든 표는 회차로 나누고(`PARTITION BY event_id`), 행마다 `retain_until`(그 회차 공연일 + 30일 [가정], 법률 확인 36번)을 싣는다. 판매일과 공연일이 멀어도 판매 때 행동과 공연 날 양도·입장을 잇게 하려는 기간이다(결정 5). 기준을 공연 전체의 종료일이 아니라 그 회차 공연일로 둔 것은 긴 공연에서 보존이 몇 달씩 늘어나지 않게 하려는 것이다(추천 적용 2026-10-31, ADR-0173). 지우기는 ops-svc 파기 작업 `inv-partition-purge`가 맡는다. 하루 한 번 [가정] `retain_until`이 지난 회차를 찾아 그 회차 파티션을 표마다 `DROP PARTITION`으로 지우고, 지운 회차·표·행 수·시각을 운영 사건 줄 `ops_event`(`INV_PARTITION_PURGE`, docs/observability.md §7)와 파기 감사 로그(FR-044, docs/security/data-classification.md)에 남긴다. 이 기록은 ops DB 사용자 `ops_purge_writer`(파기 감사 로그에 INSERT만. `ops_event`는 DB 표가 아니라 로그 줄로 남긴다)로 쓴다(추천 적용 2026-10-31, ADR-0173). 실패하면 다음 실행이 다시 지우고 경보를 낸다(docs/observability.md). **나눠서 1년 두기(ADR-0668, 추천 적용 2026-12-30)**: 30일에 원래 IP를 바꾼 값으로 줄이고 1년에 지우는 것이 기본값이다. F-04-28이 만들기 전의 코드는 여기 적은 대로 30일에 모두 지우고, 만든 뒤에도 그 길로 되돌리는 설정을 남긴다. `TTL retain_until DELETE`는 보조다. TTL은 백그라운드 병합 때 지워져 지우는 때가 보장되지 않기 때문이다(ADR-0173 결정 7(추천 적용 2026-10-31, ADR-0173)). 공연 날짜가 바뀌면 정비 잡이 그 파티션의 `retain_until`을 고친다. 한 번에 남는 파티션은 판매 중이거나 공연일 30일 안인 회차뿐이라 수백 개 [추정]다.
+- **조사 저장소(ClickHouse DB `inv`)**: 분석 저장소(`bronze`·`silver`·`gold`)·관제 실시간 표(`rt`)·법정 접속기록 DB와 따로 둔 데이터베이스다. 적재는 `inv-ingest`(docs/streaming.md §6.4)만 한다. 모든 표는 회차로 나누고(`PARTITION BY event_id`), 행마다 `retain_until`을 싣는다. 원래 IP와 행동 요약이 든 `inv_request`·`inv_behavior`는 그 회차 공연일 + 30일 [가정], 나머지 표는 + 1년 [가정]이다(ADR-0668, 법률 확인 36·38번. `PEAKET_INV_KEEP_REDUCED`를 끄면 모두 30일이다). 판매일과 공연일이 멀어도 판매 때 행동과 공연 날 양도·입장을 잇게 하려는 기간이다(결정 5). 기준을 공연 전체의 종료일이 아니라 그 회차 공연일로 둔 것은 긴 공연에서 보존이 몇 달씩 늘어나지 않게 하려는 것이다(추천 적용 2026-10-31, ADR-0173). 지우기는 ops-svc 파기 작업 `inv-partition-purge`가 맡는다. 하루 한 번 [가정] `retain_until`이 지난 회차를 찾아 그 회차 파티션을 표마다 `DROP PARTITION`으로 지우고, 지운 회차·표·행 수·시각을 운영 사건 줄 `ops_event`(`INV_PARTITION_PURGE`, docs/observability.md §7)와 파기 감사 로그(FR-044, docs/security/data-classification.md)에 남긴다. 이 기록은 ops DB 사용자 `ops_purge_writer`(파기 감사 로그에 INSERT, `fraud_snapshot`의 줄인 해시 칸에 UPDATE만. `ops_event`는 DB 표가 아니라 로그 줄로 남긴다)로 쓴다(추천 적용 2026-10-31, ADR-0173). 실패하면 다음 실행이 다시 지우고 경보를 낸다(docs/observability.md). **나눠서 1년 두기(ADR-0668, 추천 적용 2026-12-30)**: 30일에 원래 IP를 바꾼 값으로 줄이고 1년에 지우는 것이 기본값이다. F-04-28이 만들기 전의 코드는 여기 적은 대로 30일에 모두 지우고, 만든 뒤에도 그 길로 되돌리는 설정을 남긴다. `TTL retain_until DELETE`는 보조다. TTL은 백그라운드 병합 때 지워져 지우는 때가 보장되지 않기 때문이다(ADR-0173 결정 7(추천 적용 2026-10-31, ADR-0173)). 공연 날짜가 바뀌면 정비 잡이 그 파티션의 `retain_until`을 고친다. 한 번에 남는 파티션은 판매 중이거나 공연일 30일 안인 회차뿐이라 수백 개 [추정]다.
 
 | 표 | 한 행 | 칸(중복을 지우는 정렬 키는 굵게) |
 | --- | --- | --- |
@@ -3891,7 +3946,7 @@ erDiagram
 | `inv_step` | 여정의 단계 사건 하나 | `ts`, `ingested_at`, `event_id`, `journey_id`, `step`(QUEUE_ENTER·ADMIT·HOLD_TRY·HOLD_END·PAY_TRY·ORDER·SALE·TRANSFER·ENTRY_SCAN·CANCEL), **`source_key`**(원천의 `eventKey`와 단계), `pid`, `account_id`, `queue_entry_id`, `purchase_session_id`, `order_id`, `ticket_id`, `seat_ids`(`Array(String)`), `held_at`, `result`(원천의 결과·종류 코드), `verify_route`(QUEUE_ENTER만), `payment_method_ref`·`card_bin`(PAY_TRY만), `ref_missing`(원천 사건의 `refMissing`, 2026-10-31), `retain_until` |
 | `inv_behavior` | 화면별 행동 요약 하나(asyncapi `BehaviorSignal`) | `ts`, `ingested_at`, `event_id`, `journey_id`, **`event_key`**, `pid`, `screen`(LOBBY·EVENT_DETAIL·SEAT·PAYMENT), `device_ref`, `ref_missing`(원천 사건의 `refMissing`, 2026-10-31), `net_class`, `asn`, 요약 칸(openapi `BehaviorSummary`와 같은 이름, 원시 좌표 없음), `retain_until` |
 | `inv_link` | 여정·사람·계정과 연결 값 하나의 짝 | `event_id`, **`kind`**(PID·ACCOUNT·DEVICE·CONTACT·PAYMENT_METHOD·IDENTITY_CONFLICT)·**`value`**(가명이나 ID), **`account_id`**·**`pid`**·**`journey_id`**(정렬 키에 넣어, 다른 계정이 같은 기기 가명을 써도 행이 합쳐지지 않는다. 모르는 칸은 빈 값으로 둔다, 추천 적용 2026-10-31, ADR-0171), `source`(원천 토픽이나 `identity`), `first_seen_at`·`last_seen_at`, `ingested_at`, `retain_until` |
-| `inv_request_reduced`(ADR-0668, 아직 만들지 않음, F-04-28) | 30일이 지나 줄인 요청 하나 | `inv_request`에서 `ip`·`ja4`·`edge_bot_labels`를 빼고 `ip_ref`(회차마다 다른 일회용 키의 HMAC 값)를 더한 칸. `ingested_at`은 원래 값을 옮겨 판의 범위를 지킨다. `retain_until`은 그 회차 공연일 + 1년 [가정] |
+| `inv_request_reduced`(ADR-0668·0700, data/clickhouse/inv/0005) | 30일이 지나 줄인 요청 하나 | `inv_request`에서 `ip`·`ja4`·`edge_bot_labels`를 빼고 `ip_ref`(회차마다 다른 일회용 키의 HMAC 값)를 더한 칸. `ingested_at`은 원래 값을 옮겨 판의 범위를 지킨다. `retain_until`은 그 회차 공연일 + 1년 [가정] |
 
 - 표 엔진은 `ReplicatedReplacingMergeTree`이고 정렬 키는 `(event_id, 굵은 칸)`이다. 적어도 한 번 전달로 다시 들어온 행을 키로 지운다.
 - **조사용 가명 값의 모양과 키 판(추천 적용 2026-10-31, ADR-0171)**: `device_ref`·`contactRef`·`payment_method_ref` 같은 조사용 가명은 모두 `invRef(라벨, 값)` 문자열이다. 앞에 키 판 접두어(`k1.`처럼 `k` + 판 번호 + `.`)가 붙고 뒤는 base64url(패딩 없음) HMAC 값이다. 계산법과 라벨별 KMS 키(`inv-ref-key-device`·`inv-ref-key-contact`·`inv-ref-key-pay`)는 docs/security/secrets-and-keys.md '조사용 가명 키'가 정본이다. 키 판 칸을 따로 두지 않고 이 접두어로 판을 가린다. 같은 대상인지 견줄 때는 같은 판끼리 견준다. 회전 전 기록과의 연결은 identity-svc가 기기·연락처의 옛 판 → 새 판 대응을 이음 기간이 끝날 때 한 번 넘기고, 조사 적재가 그 대응으로 `inv_link`에 새 판 행을 더해 잇는다(원문은 넘기지 않는다). 결제 수단 연결값은 이을 길이 없어 회전 시각 앞뒤로 끊긴다(같은 문서 '회전 절차', 추천 적용 2026-10-31, ADR-0171).
@@ -3899,8 +3954,8 @@ erDiagram
 - **본인확인 충돌 연결의 값(추천 적용 2026-12-03, ADR-0395)**: `IDENTITY_CONFLICT` 행은 `account_id`가 그 연결 값을 받은 계정, `value`가 두 계정 ID를 사전순으로 정렬해 `:`로 이은 쌍 키(`작은 ID:큰 ID`), `pid`·`journey_id`가 빈 값이다. 같은 본인확인을 다른 계정에서 시도한 기록은 양쪽 계정의 `BatchGetInvestigationRefs`에 모두 오므로, 두 계정의 행이 같은 `value`로 모여 읽는 쪽(cluster R1)이 두 계정을 한 묶음으로 잇는다. 상대 계정 ID 하나만 `value`로 쓰면 방향마다 값이 달라 두 계정이 이어지지 않는다. `first_seen_at`·`last_seen_at`은 그 시도 시각(`attemptedAt`)이고 같은 쌍은 가장 이른 하나로 줄인다. `journey_id`가 빈 까닭은 본인확인 충돌이 여정의 사건이 아니기 때문이다.
 - **적재 시각과 고정 해시(추천 적용 2026-10-31, ADR-0171)**: 행마다 `ingested_at`(`inv-ingest`가 그 행을 넣은 시각, `DateTime64(3)`)을 둔다. `ts`는 사건 시각이라, 고정 뒤에 늦게 들어온 옛 시각의 행을 `ts`로 거르면 지난 판의 해시가 바뀐다. 그래서 판의 범위는 적재 시각으로 정한다. 판 1은 `ingested_at` ≤ 고정 시각인 행, 판 N은 직전 판 고정 시각 < `ingested_at` ≤ 이번 고정 시각인 행이다(`fraud_snapshot.range_from`). 같은 키의 중복은 적재 시각이 가장 이른 행 하나만 그 키의 행으로 본다. 표 엔진의 판 칸은 적재 시각을 거꾸로 센 값(`ingest_rank` = UInt64 최댓값 − 적재 시각 밀리초)이라 합칠 때도 가장 이른 행이 남고, 해시는 합쳐지기 전에도 같은 답을 내도록 키마다 `argMin(…, ingested_at)`으로 읽는다. 그래서 고정 뒤에 다시 들어온 중복 행이나 늦은 행은 지난 판의 해시를 바꾸지 않고, 늦은 새 행은 다음 판에 들어간다. 해시 계산법(RFC 8785 직렬화, 판 사슬)은 docs/features/forensic-replay.md §6.7.2가 정본이다.
 - **적재 진행 표(추천 적용 2026-12-14, [ADR-0464](adr/0464-inv-ingest-progress-keeps-latest-row.md))**: `inv_ingest_progress`는 조사 기록이 아니라 작업자가 어디까지 읽었는지 적는 운영 표다. 행은 (토픽, 파티션, 회차)마다 하나이고, 회차가 빈 행은 그 파티션 전체의 진행이다. `ingested_at`은 쓴 시각, `read_to`는 그 묶음에서 읽은 가장 늦은 레코드의 Kafka 시각이다(`ingested_at`보다 늦은 시각은 세지 않는다, docs/streaming.md §6.4 '적재 진행의 시각'). 위 네 표와 **반대로 가장 늦은 행이 남는다**. 네 표는 먼저 들어온 기록을 지켜야 하고, 진행 표는 지금 위치를 알려야 하기 때문이다. 30일 뒤 TTL로 지운다.
-- **줄이기 작업의 DB 사용자(추천 적용 2026-12-30, ADR-0668)**: `inv_reducer`는 `inv_request`를 읽고 `inv_request_reduced`에 넣기만 한다. 파티션 지우기는 아래 `inv_purger`가 그대로 맡는다. 두 비밀은 파기 작업만 받는다. 만드는 때는 F-04-28이다.
-- **DB 사용자(추천 적용 2026-10-31)**: `inv_ingest`(적재 작업자, `inv` 표에 `INSERT`만), `inv_reader`(ops-svc 조사 모듈, `inv`에 `SELECT`만), `inv_purger`(파기 작업 `inv-partition-purge`만, `inv` 표의 `ALTER TABLE`(회차 파티션 지우기와, 바뀐 공연일로 `retain_until` 고치기, ADR-0627)과 `event_id`·`retain_until` 두 칸 읽기만(data/clickhouse/inv/0003). 조사 모듈과 다른 배포의 작업으로 돌고 이 비밀과 ops DB 사용자 `ops_purge_writer`(파기 감사 로그(FR-044)에 INSERT만. `ops_event`는 DB 표가 아니라 로그 줄로 남긴다. 읽기·고치기·지우기와 다른 ops 표 권한이 없다)의 비밀만 받는다(추천 적용 2026-10-31, ADR-0173)), 마이그레이션 역할(표 만들기·바꾸기·TTL. 보존 기간을 늘리는 변경은 법률 확인 36번의 결과로만 한다). 분석 사용자(`bronze_writer`·`an_forensic_reader` 등)와 `rt_writer`·`trust_raw_writer`·접속기록 사용자는 `inv`에 아무 권한이 없고, `inv_ingest`·`inv_reader`도 다른 데이터베이스에 권한이 없다. 연구 갈래 내보내기는 ops-svc의 다른 배포(`ops-research`, 따로 둔 IAM 역할)가 맡고 `an_forensic_reader`의 비밀만 받는다. 조사 모듈이 도는 ops-svc 배포는 `inv_reader`의 비밀만 받는다. 그래서 한 파드가 두 저장소의 자격을 함께 갖지 않는다(docs/infra.md §9, 추천 적용 2026-10-31, ADR-0171). 같은 사람이 두 지정을 함께 갖지 않는 규칙(`admin_designation`)과 함께 두 갈래를 나눈다. 읽기는 모두 관리 계정 접속기록(2년)과 대량 조회 점검(FR-064)에 남는다(docs/observability.md §7).
+- **줄이기 작업의 DB 사용자(추천 적용 2026-12-30, ADR-0668)**: `inv_reducer`는 `inv` 표 넷을 읽고(판 해시를 다시 계산하려면 넷이 모두 든다) `inv_request_reduced`에 넣기만 한다. 파티션 지우기는 아래 `inv_purger`가 그대로 맡는다. 두 비밀은 파기 작업만 받는다. ops DB의 `ops_purge_writer`에는 `fraud_snapshot` 읽기와 줄인 해시 칸 넷·검증 결과 칸 둘의 고치기를 더했다(ADR-0700).
+- **DB 사용자(추천 적용 2026-10-31)**: `inv_ingest`(적재 작업자, `inv` 표에 `INSERT`만), `inv_reader`(ops-svc 조사 모듈, `inv`에 `SELECT`만), `inv_purger`(파기 작업 `inv-partition-purge`만, `inv` 표의 `ALTER TABLE`(회차 파티션 지우기와, 바뀐 공연일로 `retain_until` 고치기, ADR-0627)과 `event_id`·`retain_until` 두 칸 읽기만(data/clickhouse/inv/0003). 조사 모듈과 다른 배포의 작업으로 돌고 이 비밀과 ops DB 사용자 `ops_purge_writer`(파기 감사 로그(FR-044)에 INSERT만. `ops_event`는 DB 표가 아니라 로그 줄로 남긴다. 읽기·고치기·지우기와 다른 ops 표 권한이 없다)의 비밀만 받는다(추천 적용 2026-10-31, ADR-0173)), 마이그레이션 역할(표 만들기·바꾸기·TTL. 보존 기간을 늘리는 변경은 법률 확인 36번의 결과로만 한다). 분석 사용자(`bronze_writer`·`an_ops_reader` 등)와 `rt_writer`·`trust_raw_writer`·접속기록 사용자는 `inv`에 아무 권한이 없고, `inv_ingest`·`inv_reader`도 다른 데이터베이스에 권한이 없다. 분석 실버를 읽는 사람용 사용자는 없다(연구 내보내기를 없애면서 지웠다, ADR-0666). 가명정보 취급자와 조사관 지정을 한 사람이 함께 갖지 않는 규칙(`admin_designation`)으로 두 갈래를 나눈다. 읽기는 모두 관리 계정 접속기록(2년)과 대량 조회 점검(FR-064)에 남는다(docs/observability.md §7).
 - **원문 IP의 자리**: 원문 IP는 법정 접속기록 DB(수사·신고기관 대응 목적, 3개월)와 `inv_request`(부정 예매 조사 목적, 그 회차 공연일 + 30일 [가정](추천 적용 2026-10-31, ADR-0173)) 두 곳에만 있다. 둘 사이에 복사하지 않고 같은 요청은 `request_id`로 대조만 한다. 이 '두 곳'은 서비스가 적재해 조회하는 저장소를 센 것이다. 엣지 웹 방화벽이 남기는 AWS WAF 로그(서울 S3, 90일 [가정], docs/security/data-classification.md 'AWS WAF 로그' 행)와 조치한 사건의 증거 묶음(증거 버킷, `inv_request`에서 사건 계정의 여정만 옮긴다, docs/features/forensic-replay.md §6.7.6)에도 원문 IP가 든다(2026-11-02 정합 점검). ADR-0053 결정 1의 '원문 IP는 법정 접속기록에만'을 ADR-0171 결정 1이 대신한다.
 
 ## 3. Redis 키 설계 (원문 §6 'Redis 구성')
@@ -4421,7 +4476,7 @@ erDiagram
 | 사용자 행동 신호 원시 데이터 | ClickHouse 시계열 테이블에 TTL 적용 | 수집 후 30일이 지나면 자동 파기한다. S3 장기 보존 영역에는 식별자가 없는 비식별 집계 데이터만 옮긴다. 집계는 `close-runner`가 회차 마감 뒤 하루 1회 조회·홀드·구매 수와 구역·시간대만 세어 Parquet로 `s3://peaket-analytics/behavior-aggregate/dt=YYYY-MM-DD/`에 쓰고 1년 보존한다(소유자 결정 2026-11-11, open-items 96번) |
 | 봇 의심 판정 라벨 (허니팟 적중, 표본 검토, 사후 이상 탐지 라벨. ClickHouse 표 이름은 `bot_label`·`bot_sample_review`다(소유자 결정 2026-11-11, open-items 101번)) | ClickHouse 시계열 테이블에 TTL 적용 | 표본 검토 원장(세션 ID와 판정 플래그)은 30일이 지나면 세션 ID를 완전히 지우고, 봇 탐지 등급별 통계 집계치만 보존한다(FR-049). 같은 판정 사건의 사본인 관제 실시간 표 `rt.verdict`(판정 종류만 두고 세션 ID가 없다)와 분석 저장소의 실버 `slv_trust_label`(회차별 가명)은 90일이다(docs/features/bot-defense.md §14, docs/features/analytics.md §5.4, 2026-11-02 정합 점검). `bot_sample_review`는 **표본 후보 원장**이다(BUILD_ORDER BAT-197, 2026-11-21). 칸은 `event_id`·`session_ref`(가명 세션)·`verdict_event_key`·`pid`(신뢰 라벨을 부를 때만 읽고 ops DB에 저장하지 않는다)·`review_batch`(PASSED·SHADOW_CHALLENGED)·`applied_verdict`(ALLOW·CHALLENGE)·`risk_band`·`behavior_summary_band`·`timeline`(JSON)·`evidence_available`(Array(String))·`occurred_at`·`open_at`·`retain_until`이고, 읽기는 ops-svc 표본 검토 모듈의 `an_ops_reader` SELECT만이다. 보존은 `open_at` + 30일 [가정]이다. **적재(추천 적용 2026-12-03, ADR-0406)**: 표는 원문 식별값을 30일만 두는 `trust` 데이터베이스의 `trust.bot_sample_review`이고(`data/clickhouse/analytics/0004_bot_sample_review.sql`), ops-svc `bot-review` 모듈이 판정 사본 `trust.bot_sample_verdict`·대기 기록 사본 `trust.bot_sample_queue`(사건 시각 + 30일 [가정] TTL, 조사 칸 없음)를 싣고 회차마다 한 번 원장을 만든다. 쓰기 사용자는 `bot_sample_writer`(`trust`의 세 표만)다. 30일이 지나면 `TTL … GROUP BY`가 묶음 × 적용 판정마다 한 줄로 접어 세션 가명·pid·판정 키·타임라인·근거를 비우고 세션 수(`sessions`)만 남긴다(등급 = 묶음 × 적용 판정 [가정]) |
 | 분석 저장소 가명 사건 (브론즈·실버: 순번·입장·홀드·주문·결제·발권·봇 판정 사건) | ClickHouse 분석 DB 전용 TTL을 쓴다. 식별값은 적재 때 회차별 가명(HMAC, 분석 가명 키)으로 바꾸고, 이름·연락처·연계정보·IP·결제 토큰은 싣지 않는다. 가명 키는 KMS에 두고 원본 적재 작업만 쓴다(ADR-0052) | 가명정보 처리 기간 90일(개인정보 보호법 §28의4②)이 지나면 파기한다. 실버 TTL은 브론즈 `loaded_at`을 옮긴 `source_loaded_at` + 90일이고, 원본이 없으면 `open_date` + 90일이다(소유자 결정 2026-11-11, open-items 95번). 2년 보존하는 골드와 영구 보존하는 아카이브(회차별 Parquet 파일, ADR-0115)에는 사람 단위 행을 두지 않는다(ADR-0042·0052) |
-| 가명정보 처리 기록 (`pseudonymization_log`) | ops-svc 감사 저장소, 스토리지 암호화와 WORM 사본. 개인정보 원문은 넣지 않고 목적·항목·회차·키 버전·이용 내역만 남긴다. 목적은 통계작성(`STATISTICS`)과 과학적 연구(`SCIENTIFIC_RESEARCH`, 연구 갈래)를 다른 줄로 남긴다(추천 적용 2026-10-31, ADR-0173) | 가명정보를 파기한 날부터 3년 이상(개인정보 보호법 §28의4③, 시행령 §29의5②) |
+| 가명정보 처리 기록 (`pseudonymization_log`) | ops-svc 감사 저장소, 스토리지 암호화와 WORM 사본. 개인정보 원문은 넣지 않고 목적·항목·회차·키 버전·이용 내역만 남긴다. 목적은 통계작성(`STATISTICS`)과 과학적 연구(`SCIENTIFIC_RESEARCH`, 2026-12-30에 없앤 연구 갈래의 지난 기록)를 다른 줄로 남긴다(추천 적용 2026-10-31, ADR-0173) | 가명정보를 파기한 날부터 3년 이상(개인정보 보호법 §28의4③, 시행령 §29의5②) |
 | 인시던트 선언 (`ops_incident`) | ops-svc 논리 DB, 스토리지 레벨 암호화. 요약에 개인정보를 쓰지 않는다 | 운영 명령 기록과 같이 5년 [가정] 보존한다. 앱 역할에는 지우기 권한이 없다(ADR-0704) |
 | 결정 기록 (`decision_record`) | ops-svc 논리 DB, 스토리지 레벨 암호화. 분석 요약에 개인정보를 쓰지 않는다 | 결정이 유효한 동안 유지하고, 철회·대체된 기록은 5년 [가정] 뒤 파기한다(자체 기준, POL-040) |
 | 수사기관 제공 대장 및 통신자료 요청서 | 감사 로그 전용 저장소(WORM 사본과 키 건 해시 체인으로 변조를 찾는다, ADR-0053) | 통신사실확인자료 제공 대장은 7년 보존, 통신이용자정보 제공 대장은 1년 보존. 신고기관에 낸 기록의 대장은 처리한 뒤 3년(ADR-0579 결정 14) |
@@ -4462,7 +4517,7 @@ erDiagram
 | 승인 업무·CS 처리함 기록(요청자, 승인자, 사유 코드, 확인한 증빙 종류) | 감사 로그 전용 저장소 | 분쟁 처리 기록으로 3년 보존한다(전자상거래법 시행령 §6①4호. 중개자는 자기 시스템으로 처리한 기록을 보존한다, 같은 항 단서). 증빙 내용과 진단서는 저장하지 않는다 |
 | 예매 제한 기록 (`booking_restriction`: 계정 ID, 사유 코드, 확인한 CS 책임자, 시작·끝, 소명 기한, 상태) | 스토리지 레벨 암호화(P2). 사유는 코드만 두고, 연계정보·pid는 넣지 않는다(탈퇴 뒤 다시 가입한 계정에는 제한이 이어지지 않는다. 예외로 사유 `FRAUD`의 부정 예매 이용 제한은 제한 중에 탈퇴하면 아래 `restricted_ci_hold` 행으로 이어진다, POL-033의 예외, POL-046 ⑥, 2026-11-02 정합 점검, docs/security/data-classification.md '예매 제한 기록' 행) | 제한이 끝나거나(해제·만료) 회원이 탈퇴한 날부터 3년 뒤 파기한다(승인 업무·CS 처리함 기록, 소명 본문과 같은 분쟁 처리 기록 기준, 전자상거래법 시행령 §6①4호, 추천 적용 2026-10-26, ADR-0089). ops-svc 정비 일 `booking-restriction-retention`(매일)이 지우고, 일찍 푼 제한은 푼 때(`ended_at`, ops 0091)부터 센다. 그 사건의 증거 묶음이 남아 있거나 보낼 사본이 아직 반영되지 않았으면 남긴다. 탈퇴한 때는 탈퇴 사건 `identity.accounts-withdrawn`을 받아 적고(`account_withdrawn_at`, ops 0130), 끝난 때·푼 때·탈퇴한 때 가운데 가장 이른 때부터 센다([ADR-0627](adr/0627-pre-sale-retention-gaps.md)). 본인확인을 하지 않아 탈퇴 사건이 없는 계정은 제한이 끝난 날부터 센다 |
 | 부정 예매 조사 저장소 (ClickHouse `inv`: 요청 기록의 원문 IP·ASN·JA4·끝단 봇 라벨, 여정 단계, 화면별 행동 요약, 계정·기기·연락처·결제 수단 연결) | 스토리지 레벨 암호화, `inv_ingest`(쓰기)·`inv_reader`(읽기)와 파기 작업의 `inv_purger`(보존이 끝난 회차 파티션 지우기)만 접근(위 '부정 예매 사후 조사의 표', 2026-11-01 정합 점검, ADR-0173) | 그 회차 공연일 + 30일 [가정](법률 확인 36번)에 ops-svc 파기 작업 `inv-partition-purge`가 회차 파티션을 지우고 결과를 남긴다. F-04-28부터 30일에는 원래 IP·JA4·끝단 봇 라벨·행동 요약만 없애고 나머지는 공연일 + 1년 [가정]에 지운다(ADR-0668). ClickHouse TTL은 보조다(추천 적용 2026-10-31, ADR-0173). 조치한 건은 증거 묶음으로 따로 떼어 둔다(추천 적용 2026-10-31, ADR-0171 결정 5) |
-| 부정 예매 사건 기록 (`fraud_cluster`·`fraud_cluster_member`·`fraud_case`·`fraud_case_event`·`fraud_snapshot`) | ops-svc 논리 DB, 스토리지 레벨 암호화. 사건 기록에는 연락처·IP 원문을 넣지 않는다 | 후보 묶음과 사건이 없는 회차의 고정 기록은 조사 저장소와 같이 그 회차 공연일 + 30일 [가정](추천 적용 2026-10-31, ADR-0173). 사건은 닫힌 뒤 3년 [가정](분쟁 처리 기록과 같은 기준, 법률 확인 36번). 증거 묶음보다 긴 까닭: 사건 기록에는 연락처·IP 원문 없이 판단과 이유만 남아 분쟁 처리 기록 기준을 따르고, 증거 묶음은 원문 IP가 든 조사 기록이라 짧게 둔다(추천 적용 2026-10-31, ADR-0173). 후보 묶음과 고정 기록은 ops-svc가 1시간 [가정]마다 회차 일정을 읽어 지운다. 사건은 정비 일 `fraud-case-retention`(매일)이 함수 `peaket_fraud_case_purge`(ops 0091)로 이력·연결 그래프 점·묶음 계정과 함께 지운다. 닫힌 때와 마지막 이의 판단 가운데 늦은 때부터 달력으로 3년이고, 파일을 파기하지 않은 증거 묶음·열린 승인·기다리는 이의·효력 있는 제한이 있으면 남긴다. 사건 이력(`fraud_case_event`)은 이 함수 말고는 여전히 고치거나 지울 수 없다. 파일을 파기한 증거 묶음의 행·내보내기 기록·관리 연속성 기록도 이때 한 트랜잭션에서 함께 지운다(소유자 결정 2026-12-25 D25-12, ops 0113) |
+| 부정 예매 사건 기록 (`fraud_cluster`·`fraud_cluster_member`·`fraud_case`·`fraud_case_event`·`fraud_snapshot`) | ops-svc 논리 DB, 스토리지 레벨 암호화. 사건 기록에는 연락처·IP 원문을 넣지 않는다 | 후보 묶음, 정상 범위, 사건이 없는 회차의 고정 기록은 조사 저장소와 같이 그 회차 공연일 + 1년 [가정](ADR-0668. 나눠 두지 않는 설정이면 + 30일). 규칙 돌려 보기의 걸린 목록은 시험한 날 + 90일 [가정]과 앞의 때 가운데 이른 때, 시험의 수는 2년 [가정](ADR-0701). 사건은 닫힌 뒤 3년 [가정](분쟁 처리 기록과 같은 기준, 법률 확인 36번). 증거 묶음보다 긴 까닭: 사건 기록에는 연락처·IP 원문 없이 판단과 이유만 남아 분쟁 처리 기록 기준을 따르고, 증거 묶음은 원문 IP가 든 조사 기록이라 짧게 둔다(추천 적용 2026-10-31, ADR-0173). 후보 묶음과 고정 기록은 ops-svc가 1시간 [가정]마다 회차 일정을 읽어 지운다. 사건은 정비 일 `fraud-case-retention`(매일)이 함수 `peaket_fraud_case_purge`(ops 0091)로 이력·연결 그래프 점·묶음 계정과 함께 지운다. 닫힌 때와 마지막 이의 판단 가운데 늦은 때부터 달력으로 3년이고, 파일을 파기하지 않은 증거 묶음·열린 승인·기다리는 이의·효력 있는 제한이 있으면 남긴다. 사건 이력(`fraud_case_event`)은 이 함수 말고는 여전히 고치거나 지울 수 없다. 파일을 파기한 증거 묶음의 행·내보내기 기록·관리 연속성 기록도 이때 한 트랜잭션에서 함께 지운다(소유자 결정 2026-12-25 D25-12, ops 0113) |
 | 외부 되팔이 게시물 수집본 (`external_post`, S3 캡처) | 격리 버킷에서 악성 코드 검사 뒤 증거 버킷(스토리지 암호화, 객체마다 법적 보존) | 사건에 쓰이지 않은 게시물은 그 회차 공연일 + 30일 [가정](추천 적용 2026-10-31, ADR-0173)에 파기 작업이 법적 보존을 풀고 캡처와 메타데이터를 지운다. 사건에 쓰인 것은 그 증거 묶음과 같다(추천 적용 2026-10-31, ADR-0171). ops-svc가 1시간 [가정]마다 지우고, 쓰였는지는 사건 이력 `POST_MATCHED`로 안다. 좌석이 맞은 것만으로는 쓰인 것이 아니다. 봉인하지 않은 증거 묶음이 있는 회차는 봉인한 뒤에 지운다(ADR-0627) |
 | 우선 구매 권리 (`priority_grant`, 대기열 사본 `q:prio`) | 스토리지 레벨 암호화, 계정 ID·사건 ID·좌석·가격 | 쓰인 권리(USED)는 그 주문과 함께 5년(전자상거래법 시행령 제6조 제1항 제3호). 쓰이지 않고 끝난 권리(EXPIRED·WITHDRAWN)는 그 사건이 끝난 뒤 3년 [가정](분쟁 처리 기록과 같은 기준). 대기열 사본은 기한이 지나면 TTL로 지운다(추천 적용 2026-10-31, ADR-0171) |
 | 증거 묶음 (`evidence_bundle`·`evidence_custody_log`, S3 파일) | 증거 버킷(S3 Object Lock: 객체마다 법적 보존, 버킷 기본 보존 준수 모드 30일 [가정], 증거 저장소 KMS 키, docs/infra.md §9·docs/security/secrets-and-keys.md, 추천 적용 2026-10-31)과 관리 연속성 해시 체인 | 분쟁·수사·이의가 끝났다고 기록한 뒤 30일 [가정]에 파기한다. 이의 기간이 지나도록 분쟁·수사가 없으면 조치한 날 + 1년 [가정]이다. 이때 파일을 지우고, 표의 행과 관리 연속성 기록은 부정 예매 사건과 함께 닫힌 뒤 3년에 지운다(D25-12). 분쟁·수사의 끝은 조사관이 요청하고 요청자가 아닌 commander가 확인해야 기록된다(추천 적용 2026-10-31, ADR-0171 결정 5·8). 사건 기록(닫힌 뒤 3년)보다 짧은 까닭은 원문 IP가 든 조사 기록이라서다(ADR-0173 결정 7) |

@@ -23,6 +23,11 @@ import type { FraudSignal } from './fraudSignal';
 export interface FraudCaseSummary {
   readonly caseId?: string;
   readonly eventId?: string;
+  /**
+     * 규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 승인자에게도 출처를 알린다(ADR-0668 결정 3)
+     * @nullable
+     */
+  readonly ruleTrialId?: string | null;
   readonly reasonCategory?: FraudReasonCategory;
   /** @minimum 0 */
   readonly accountCount?: number;

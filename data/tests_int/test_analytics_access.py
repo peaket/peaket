@@ -25,7 +25,6 @@ PASSWORDS = {
     'PEAKET_ANALYTICS_AN_PARTNER_READER_PASSWORD': 'pr-Pa55word',
     'PEAKET_ANALYTICS_AN_RANKING_READER_PASSWORD': 'rr-Pa55word',
     'PEAKET_ANALYTICS_AN_GRAFANA_READER_PASSWORD': 'gr-Pa55word',
-    'PEAKET_ANALYTICS_AN_FORENSIC_READER_PASSWORD': 'fr-Pa55word',
     'PEAKET_ANALYTICS_AN_RT_READER_PASSWORD': 'rt-Pa55word',
     'PEAKET_ANALYTICS_AN_AUDIT_READER_PASSWORD': 'ar-Pa55word',
     'PEAKET_ANALYTICS_RT_WRITER_PASSWORD': 'rw-Pa55word',
@@ -40,7 +39,6 @@ USER_PASSWORDS = {
     'an_partner_reader': PASSWORDS['PEAKET_ANALYTICS_AN_PARTNER_READER_PASSWORD'],
     'an_ranking_reader': PASSWORDS['PEAKET_ANALYTICS_AN_RANKING_READER_PASSWORD'],
     'an_grafana_reader': PASSWORDS['PEAKET_ANALYTICS_AN_GRAFANA_READER_PASSWORD'],
-    'an_forensic_reader': PASSWORDS['PEAKET_ANALYTICS_AN_FORENSIC_READER_PASSWORD'],
     'an_rt_reader': PASSWORDS['PEAKET_ANALYTICS_AN_RT_READER_PASSWORD'],
     'an_audit_reader': PASSWORDS['PEAKET_ANALYTICS_AN_AUDIT_READER_PASSWORD'],
     'rt_writer': PASSWORDS['PEAKET_ANALYTICS_RT_WRITER_PASSWORD'],
@@ -139,6 +137,9 @@ class AnalyticsAccess(unittest.TestCase):
         apply_sql(cls.ch, ANALYTICS / '0002_reader_grants.sql')
         apply_sql(cls.ch, ANALYTICS / '0003_silver_access.sql')
         apply_sql(cls.ch, ANALYTICS / '0004_bot_sample_review.sql')
+        # 옛 저장소에 남은 연구 사용자를 0005가 지우는지 본다(ADR-0666)
+        cls.ch.command("CREATE USER an_forensic_reader IDENTIFIED WITH sha256_password BY 'old-Pa55word'")
+        apply_sql(cls.ch, ANALYTICS / '0005_drop_forensic_reader.sql')
 
     @classmethod
     def tearDownClass(cls):
@@ -220,7 +221,6 @@ class AnalyticsAccess(unittest.TestCase):
         self.assertEqual(elements[('an_readonly_profile', 'readonly')][0], '1')
         self.assertEqual(elements[('an_readonly_profile', 'max_execution_time')], ('10', 'CHANGEABLE_IN_READONLY'))
         self.assertEqual(elements[('an_rt_profile', 'force_primary_key')][0], '1')
-        self.assertEqual(elements[('an_forensic_profile', 'max_execution_time')][0], '60')
 
         bw = self.client('bronze_writer')
         self.assertTrue(denied(bw, 'SELECT count() FROM bronze.brz_order_event'))
@@ -246,11 +246,7 @@ class AnalyticsAccess(unittest.TestCase):
         grafana = self.client('an_grafana_reader')
         self.assertEqual(grafana.query('SELECT count() FROM gold.mtr_event_report').result_rows[0][0], 0)
 
-        forensic = self.client('an_forensic_reader')
-        self.assertEqual(forensic.query('SELECT count() FROM silver.slv_queue_entry').result_rows[0][0], 0)
-        self.assertTrue(denied(forensic, 'SELECT count() FROM silver.slv_order'))
-        self.assertTrue(denied(forensic, 'SELECT count() FROM bronze.brz_order_event'))
-        self.assertTrue(denied(forensic, 'SELECT count() FROM trust.behavior_raw'))
+        self.assertTrue(denied(at, 'SELECT count() FROM trust.behavior_raw'))
 
         rt = self.client('an_rt_reader')
         self.assertEqual(rt.query('SELECT count() FROM rt.sale_event').result_rows[0][0], 0)
@@ -264,19 +260,24 @@ class AnalyticsAccess(unittest.TestCase):
         self.assertTrue(denied(trust, 'SELECT count() FROM trust.behavior_raw'))
         trust.command(raw_insert(E))
 
+    def test_adr0666_forensic_reader_is_gone(self):
+        """ADR-0666 실버를 읽던 연구 사용자와 프로필이 남지 않는다."""
+        self.assertEqual(self.ch.query("SELECT name FROM system.users WHERE name LIKE '%forensic%'").result_rows, [])
+        self.assertEqual(self.ch.query("SELECT name FROM system.settings_profiles WHERE name LIKE '%forensic%'").result_rows, [])
+
     def test_ops210_2_silver_access_log(self):
         """OPS-210 ② 실버 조회 기록: 실버 표를 읽은 사용자·회차·쿼리 해시가 2년 표에 남고 점검자만 읽는다."""
-        forensic = self.client('an_forensic_reader')
+        reader = self.client('an_transform')
         # ① 질의 글에 회차 ID가 든 리터럴
-        forensic.command(f"SELECT count() FROM silver.slv_queue_entry WHERE event_id = '{E}'")
+        reader.command(f"SELECT count() FROM silver.slv_queue_entry WHERE event_id = '{E}'")
         # ② log_comment에 회차 ID를 넣은 질의
-        forensic.command('SELECT count() FROM silver.slv_ticket', settings={'log_comment': f'event_id={E2}'})
+        reader.command('SELECT count() FROM silver.slv_ticket', settings={'log_comment': f'event_id={E2}'})
         # ③ HTTP 매개변수 질의: 매개변수 값은 query_log Settings에 남지 않으므로 log_comment에 회차를 함께 넣는다.
         import urllib.request
         req = urllib.request.Request(
             f'http://127.0.0.1:{self.port}/?param_event_id={E2}&log_query_settings=1&log_comment=event_id%3D{E2}',
             data=b'SELECT count() FROM silver.slv_seat_change WHERE event_id = {event_id:String}',
-            headers={'X-ClickHouse-User': 'an_forensic_reader', 'X-ClickHouse-Key': USER_PASSWORDS['an_forensic_reader']},
+            headers={'X-ClickHouse-User': 'an_transform', 'X-ClickHouse-Key': USER_PASSWORDS['an_transform']},
         )
         with urllib.request.urlopen(req, timeout=10) as res:
             self.assertEqual(res.status, 200)
@@ -285,7 +286,7 @@ class AnalyticsAccess(unittest.TestCase):
         rows = []
         for _ in range(20):
             rows = self.ch.query(
-                "SELECT user, event_id, query_hash, tables FROM audit.silver_read WHERE user = 'an_forensic_reader' AND event_id != ''"
+                "SELECT user, event_id, query_hash, tables FROM audit.silver_read WHERE user = 'an_transform' AND event_id != ''"
             ).result_rows
             if len(rows) >= 3:
                 break

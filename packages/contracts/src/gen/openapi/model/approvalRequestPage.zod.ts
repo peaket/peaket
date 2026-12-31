@@ -123,6 +123,7 @@ export const ApprovalRequestPage = zod.object({
   "fraudCaseSummary": zod.union([zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 승인자에게도 출처를 알린다(ADR-0668 결정 3)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "accountCount": zod.int().min(approvalRequestPageItemsItemFraudCaseSummaryOneAccountCountMin).optional(),
   "ticketCount": zod.int().min(approvalRequestPageItemsItemFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),

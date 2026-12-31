@@ -12,7 +12,4 @@ export const OTHER_APPS: readonly { name: string; href: string }[] = [
   { name: '파트너 콘솔 :3001', href: 'http://localhost:3001/preview' },
   { name: '스캐너 :3003', href: 'http://localhost:3003/preview' },
   { name: '대기실 :3004', href: 'http://localhost:3004/' },
-  { name: '포렌식 데모 SCR-069 :3005', href: 'http://localhost:3005/' },
-  { name: '포렌식 조사 원천 :3005', href: 'http://localhost:3005/?source=%EC%A1%B0%EC%82%AC' },
-  { name: '포렌식 연구 원천 :3005', href: 'http://localhost:3005/?source=%EC%97%B0%EA%B5%AC' },
 ];

@@ -318,7 +318,7 @@ export interface CaseEvent {
 
 export const CASE_EVENTS: readonly CaseEvent[] = [
   { at: '2026-10-19T14:05:00+09:00', who: '도윤', what: '후보 묶음 cl-2610-a로 사건을 만들었습니다(사유 범주 1인 매수 제한 회피)' },
-  { at: '2026-10-19T14:16:00+09:00', who: '도윤', what: '조사 원천 리플레이를 열었습니다(시간창 T−10:00 ~ T+20:00)' },
+  { at: '2026-10-19T14:16:00+09:00', who: '도윤', what: '계정 1의 단계 기록을 펼쳐 보았습니다' },
 ];
 
 export const EVIDENCE_BUNDLE = {

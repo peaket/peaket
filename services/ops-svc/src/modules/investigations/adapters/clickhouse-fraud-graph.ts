@@ -42,15 +42,23 @@ const paramsOf = (eventId: string, accounts: readonly string[]): Record<string, 
   return params;
 };
 
-const requestSql = (accounts: readonly string[]): string =>
+/** 원래 IP를 없앤 회차는 줄인 표에서 바꾼 값을 읽는다 */
+interface RequestSource {
+  readonly table: string;
+  readonly ip: string;
+}
+const sourceOf = (scope: FraudGraphScope): RequestSource =>
+  scope.ipRemoved ? { table: 'inv.inv_request_reduced', ip: 'ip_ref' } : { table: 'inv.inv_request', ip: 'IPv6NumToString(ip)' };
+
+const requestSql = (source: RequestSource, accounts: readonly string[]): string =>
   `SELECT account_id,
-          IPv6NumToString(ip) AS ip,
+          ${source.ip} AS ip,
           asn,
           min(request_id) AS source_request_id,
           toUnixTimestamp64Milli(min(ts)) AS first_seen_at_ms,
           toUnixTimestamp64Milli(max(ts)) AS last_seen_at_ms,
           count() AS n
-     FROM inv.inv_request FINAL
+     FROM ${source.table} FINAL
     WHERE event_id = {eventId:String}
       AND account_id IN (${placeholders('a', accounts.length)})
     GROUP BY account_id, ip, asn
@@ -68,9 +76,9 @@ const linkSql = (accounts: readonly string[]): string =>
     GROUP BY kind, value, account_id
     ORDER BY kind, value, account_id`;
 
-const existingIpSql = (count: number): string =>
-  `SELECT request_id, IPv6NumToString(ip) AS ip
-     FROM inv.inv_request FINAL
+const existingIpSql = (source: RequestSource, count: number): string =>
+  `SELECT request_id, ${source.ip} AS ip
+     FROM ${source.table} FINAL
     WHERE event_id = {eventId:String}
       AND request_id IN (${placeholders('r', count)})`;
 
@@ -132,7 +140,7 @@ export class ClickHouseFraudGraph implements FraudGraphSource {
     // 빼지 않은 계정이 없으면 원천을 읽지 않고 빈 그래프다(계획 §3.1)
     if (accounts.length === 0) return { nodes: [], edges: [], truncated: false };
     const params = paramsOf(scope.eventId, accounts);
-    const requests = (await this.#reader.rows<Record<string, unknown>>(requestSql(accounts), params)).map(requestRowOf);
+    const requests = (await this.#reader.rows<Record<string, unknown>>(requestSql(sourceOf(scope), accounts), params)).map(requestRowOf);
     const links = (await this.#reader.rows<Record<string, unknown>>(linkSql(accounts), params)).map(linkRowOf);
     const existing = await this.#nodeStore.list(scope.caseId);
     const existingIpByNode = await this.#existingIps(scope, existing);
@@ -150,6 +158,7 @@ export class ClickHouseFraudGraph implements FraudGraphSource {
   }
 
   async revealIps(scope: FraudGraphScope, nodeIds: readonly string[]): Promise<readonly { nodeId: string; ip: string }[]> {
+    if (scope.ipRemoved) throw new FraudGraphExpiredError();
     const wanted = [...new Set(nodeIds)];
     const records = await this.#nodeStore.listIps(scope.caseId, wanted);
     if (records.length !== wanted.length) throw new FraudGraphExpiredError();
@@ -196,7 +205,7 @@ export class ClickHouseFraudGraph implements FraudGraphSource {
     records.forEach((r, n) => {
       params[`r${n}`] = r.sourceRequestId!;
     });
-    const rows = await this.#reader.rows<Record<string, unknown>>(existingIpSql(records.length), params);
+    const rows = await this.#reader.rows<Record<string, unknown>>(existingIpSql(sourceOf(scope), records.length), params);
     const ipByRequest = new Map(rows.map((r) => [text(r.request_id), text(r.ip)]));
     for (const record of records) {
       const ip = ipByRequest.get(record.sourceRequestId!);

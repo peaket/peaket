@@ -15,4 +15,31 @@
     max-height: 480px;
     overflow-y: auto;
   }
+  .fraud-baselines {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px 12px;
+  }
+  .fraud-step-track {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .fraud-step-dot {
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    color: var(--surface);
+    font-size: 11px;
+    font-weight: 700;
+    background: var(--link);
+  }
+  .fraud-step-band {
+    display: inline-block;
+    width: 20px;
+    height: 12px;
+    background: color-mix(in srgb, var(--success) 20%, transparent);
+  }
 }

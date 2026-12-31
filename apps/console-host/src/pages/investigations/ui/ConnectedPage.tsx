@@ -2,6 +2,7 @@
 // 이 파일은 회차 고르기와 배치만 한다. 목록마다 따로 읽어, 하나를 읽지 못해도 나머지는 그대로 쓴다.
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Tabs } from '@peaket/ds/Tabs';
 import { Toaster } from '@peaket/ds/Toast';
 import { useNowIso } from '@/entities/fraud-case';
 import { EventStart, useSelectedEvent } from '@/features/event-picker';
@@ -17,7 +18,13 @@ import { ClusterSection } from './ClusterSection';
 import { CreateCaseDialog } from './CreateCaseDialog';
 import { EventRecordSection } from './EventRecordSection';
 import { ExternalPostSection } from './ExternalPostSection';
+import { RuleTrialSection } from './RuleTrialSection';
 import { SummaryTiles } from './SummaryTiles';
+
+const TABS = [
+  { value: 'cases', label: '후보 묶음과 사건' },
+  { value: 'trials', label: '규칙 돌려 보기' },
+] as const;
 
 export function ConnectedPage() {
   const eventId = useSelectedEvent('investigations');
@@ -73,18 +80,28 @@ function EventInvestigation({ eventId }: { eventId: string }) {
         </button>
       </PageHead>
       <EventRecordSection eventId={eventId} read={overviewRead} now={now} />
-      {overview ? <SummaryTiles overview={overview} isPhone={isPhone} /> : null}
-      <div className="banner banner-info" role="note">
-        <i className="ic ic-info" aria-hidden="true" />
-        <div className="banner-body">후보 묶음은 조치가 아닙니다. 사건을 만들어 조사하세요</div>
-      </div>
-      {layout === 'desktop' ? (
-        <div className="grid-12" style={{ alignItems: 'start' }}>
-          <div className="span-8 col" style={{ gap: 16, minWidth: 0 }}>{lists}</div>
-          <div className="span-4 col" style={{ gap: 16, minWidth: 0 }}>{posts}</div>
-        </div>
-      ) : <>{lists}{posts}</>}
-      {creatingFrom ? <CreateCaseDialog cluster={creatingFrom} desk={desk} onClose={() => setCreatingFrom(null)} /> : null}
+      <Tabs items={TABS} label="부정 거래 조사에서 할 일">
+        {(tab) =>
+          tab === 'trials' ? (
+            <RuleTrialSection key={`trials-${eventId}`} eventId={eventId} desk={desk} isPhone={isPhone} />
+          ) : (
+            <div className="col" style={{ gap: 16 }}>
+              {overview ? <SummaryTiles overview={overview} isPhone={isPhone} /> : null}
+              <div className="banner banner-info" role="note">
+                <i className="ic ic-info" aria-hidden="true" />
+                <div className="banner-body">후보 묶음은 조치가 아닙니다. 사건을 만들어 조사하세요</div>
+              </div>
+              {layout === 'desktop' ? (
+                <div className="grid-12" style={{ alignItems: 'start' }}>
+                  <div className="span-8 col" style={{ gap: 16, minWidth: 0 }}>{lists}</div>
+                  <div className="span-4 col" style={{ gap: 16, minWidth: 0 }}>{posts}</div>
+                </div>
+              ) : <>{lists}{posts}</>}
+            </div>
+          )
+        }
+      </Tabs>
+      {creatingFrom ? <CreateCaseDialog cluster={creatingFrom} source={{ clusterId: creatingFrom.clusterId }} desk={desk} onClose={() => setCreatingFrom(null)} /> : null}
       <Toaster />
     </div>
   );

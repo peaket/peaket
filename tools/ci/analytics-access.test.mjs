@@ -65,10 +65,10 @@ test('OPS-210 ⑤ [ASVS v5.0.0-16.1.1] [ASVS v5.0.0-16.2.1] 점검자 뷰·정�
   assert.ok(has(checkAnalyticsAccess(dir), 'an_audit_reader'));
 });
 
-test('OPS-210 ⑤ [ASVS v5.0.0-8.1.2] 연구 사용자에 실버 7표 밖 권한이나 조사 저장소 권한을 주면 막는다', () => {
+test('OPS-210 ⑤ [ASVS v5.0.0-8.1.2] 읽기 사용자에 실버나 조사 저장소 권한을 주면 막는다', () => {
   let dir = fixture();
-  set(dir, 'data/clickhouse/analytics/0002_reader_grants.sql', 'GRANT SELECT ON silver.slv_trust_label TO an_forensic_reader;', 'GRANT SELECT ON silver.slv_trust_label TO an_forensic_reader;\nGRANT SELECT ON silver.slv_order TO an_forensic_reader;');
-  assert.ok(has(checkAnalyticsAccess(dir), 'slv_order'));
+  set(dir, 'data/clickhouse/analytics/0002_reader_grants.sql', 'GRANT SELECT ON gold.partner_sales_gold TO an_partner_reader;', 'GRANT SELECT ON gold.partner_sales_gold TO an_partner_reader;\nGRANT SELECT ON silver.slv_order TO an_partner_reader;');
+  assert.ok(has(checkAnalyticsAccess(dir), '실버 표를 읽는 사용자'));
 
   dir = fixture();
   // 앵커는 고친 뒤에도 남는 줄이다(옛 trust.* 줄은 ADR-0444로 없어진다).

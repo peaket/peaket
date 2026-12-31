@@ -42,7 +42,6 @@ const CONSOLE_ROUTES: readonly string[] = [
   '/preview',
   '/production-images',
   '/production-images/[productionId]',
-  '/research-exports',
   '/sale-reviews',
   '/sale-reviews/[productionId]',
   '/scanner-devices',

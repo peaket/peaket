@@ -7,12 +7,15 @@ import { Registry } from '@prometheus-io/client';
 import { anyRef, erasureFunctionAttempts, EXPECTED_ERASURE_ATTEMPTS } from '../../../packages/platform/test-int/erasure-function.js';
 import { seedRow } from '../../../packages/platform/test-int/seed-row.js';
 import { recordPartition } from '../../inv-ingest/src/purge-job.js';
+import { STORED_TABLES } from '../../inv-ingest/src/tables.js';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { FraudEventRetentionJob } from '../src/jobs/fraud-event-retention.js';
-import { DrizzleFraudRestrictions, FRAUD_EVENT_KEEP_MS, FraudRetention, fraudRetentionTasks } from '../src/modules/investigations/index.js';
+import { DrizzleFraudRestrictions, eventRecordKeepMs, FraudRetention, fraudRetentionTasks } from '../src/modules/investigations/index.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
 const DAY = 86_400_000;
+/** 조사 기록을 나눠 두는 환경의 회차 기록 보존 기간 */
+const KEEP_MS = eventRecordKeepMs(true);
 // 사건은 DB 시계로, 제한은 정비 시계로 센다. 둘이 같도록 실제 시각을 쓴다
 const NOW = Date.now();
 const clock = fakeClock({ now: NOW });
@@ -44,7 +47,7 @@ afterAll(async () => {
   pg?.stop();
 });
 beforeEach(async () => {
-  await admin.pool.query('truncate fraud_case, fraud_case_event, fraud_graph_node, fraud_cluster, fraud_cluster_member, fraud_cluster_run, fraud_snapshot, evidence_bundle, evidence_custody_log, evidence_export, booking_restriction, booking_restriction_dispatch, approval_request, erasure_record cascade');
+  await admin.pool.query('truncate fraud_step_baseline, fraud_rule_trial, fraud_rule_trial_cluster, fraud_case, fraud_case_event, fraud_graph_node, fraud_cluster, fraud_cluster_member, fraud_cluster_run, fraud_snapshot, evidence_bundle, evidence_custody_log, evidence_export, booking_restriction, booking_restriction_dispatch, approval_request, erasure_record cascade');
   await admin.pool.query('delete from outbox where topic = $1', [DATA_ERASED_TOPIC]);
 });
 
@@ -84,6 +87,49 @@ const recorded = async (target: string): Promise<string[]> =>
     .flatMap((r) => r.refs)
     .sort();
 const run = (name: string) => fraudRetentionTasks(maintenance, clock).find((t) => t.name === name)!.run();
+
+const job = (ends: Record<string, number>) => {
+  const registry = new Registry();
+  const quiet = { info: () => undefined, warn: () => undefined };
+  const schedule = { get: async (id: string) => (ends[id] === undefined ? undefined : { opensAtMs: 0, saleEndsAtMs: ends[id], entryOpensAtMs: 0, entryClosedAtMs: 0 }) };
+  const at = fakeClock({ now: NOW });
+  const j = new FraudEventRetentionJob({ store: new FraudRetention(app, at), schedule, keepMs: KEEP_MS, clock: at, logger: quiet as never, registry });
+  const lastSuccess = async () => (await registry.getSingleMetric('fraud_event_retention_last_success_timestamp_seconds')!.get()).values[0]!.value;
+  return { j, at, lastSuccess };
+};
+
+describe('규칙 돌려 보기의 보존', () => {
+  const trial = async (requestedAt: Date, eventId = randomUUID()): Promise<string> => {
+    const id = randomUUID();
+    await seedRow(admin, 'fraud_rule_trial', { id, event_id: eventId, status: 'DONE', result: '{}', finished_at: requestedAt, requested_at: requestedAt, reason: '기준을 바꾸면 어떻게 되는지' });
+    await seedRow(admin, 'fraud_rule_trial_cluster', { trial_id: id, position: 0, members: JSON.stringify([{ accountId: randomUUID(), ticketCount: 1, signals: [] }]) });
+    return id;
+  };
+
+  test('FX-T28 ⑤ 걸린 목록은 90일이 되면 지우고 파기 기록을 남기며, 시험의 수는 2년 동안 남는다', async () => {
+    const young = await trial(new Date(NOW - 90 * DAY + 60_000));
+    const due = await trial(new Date(NOW - 90 * DAY));
+    const old = await trial(new Date(NOW - 731 * DAY));
+    const { j } = job({});
+    await j.runOnce();
+    expect(await ids('fraud_rule_trial_cluster', 'trial_id')).toEqual([young]);
+    expect(await recorded('fraud-rule-trial-list')).toEqual([due, old].sort());
+    expect(await ids('fraud_rule_trial')).toEqual([young, due, old].sort());
+    await run('fraud-rule-trial-retention');
+    expect(await ids('fraud_rule_trial')).toEqual([young, due].sort());
+  });
+
+  test('FX-T27 ⑦ 회차의 조사 기록을 지우는 때에는 90일 전이라도 걸린 목록과 정상 범위를 함께 지운다', async () => {
+    const eventId = randomUUID();
+    const id = await trial(new Date(NOW - DAY), eventId);
+    await seedRow(admin, 'fraud_step_baseline', { event_id: eventId, snapshot_version: 1, step: 'ADMIT' });
+    const store = new FraudRetention(app, clock);
+    expect(await store.eventsWithRecords()).toEqual([eventId]);
+    await store.purgeEvents([eventId]);
+    expect(await store.eventsWithRecords()).toEqual([]);
+    expect([await ids('fraud_rule_trial_cluster', 'trial_id'), await ids('fraud_step_baseline', 'event_id'), await ids('fraud_rule_trial')]).toEqual([[], [], [id]]);
+  });
+});
 
 describe('부정 예매 사건 3년', () => {
   test('V-T32 ⑲ 진행 중이거나 증거 묶음·이의·승인·이용 제한이 끝나지 않은 사건은 3년이 지나도 남긴다', async () => {
@@ -256,20 +302,10 @@ describe('회차 기록 공연일 + 30일', () => {
     const c = o.withCase ? await fraudCase({ eventId }) : undefined;
     return { eventId, loose, linked: c?.clusterId };
   };
-  const job = (ends: Record<string, number>) => {
-    const registry = new Registry();
-    const quiet = { info: () => undefined, warn: () => undefined };
-    const schedule = { get: async (id: string) => (ends[id] === undefined ? undefined : { opensAtMs: 0, saleEndsAtMs: ends[id], entryOpensAtMs: 0, entryClosedAtMs: 0 }) };
-    const at = fakeClock({ now: NOW });
-    const j = new FraudEventRetentionJob({ store: new FraudRetention(app, at), schedule, clock: at, logger: quiet as never, registry });
-    const lastSuccess = async () => (await registry.getSingleMetric('fraud_event_retention_last_success_timestamp_seconds')!.get()).values[0]!.value;
-    return { j, at, lastSuccess };
-  };
-
   test('V-T32 ㉑ 기한이 남았거나 일정을 모르는 회차는 남기고, 하나라도 모르면 성공으로 적지 않는다', async () => {
     const waiting = await event();
     const unknown = await event();
-    const { j, at, lastSuccess } = job({ [waiting.eventId]: NOW - FRAUD_EVENT_KEEP_MS + 60_000 });
+    const { j, at, lastSuccess } = job({ [waiting.eventId]: NOW - KEEP_MS + 60_000 });
     at.advance(1_000);
     expect(await j.runOnce()).toEqual({ purged: 0, kept: 1, unknown: 1 });
     expect(await lastSuccess()).toBe(Math.floor(NOW / 1000));
@@ -279,7 +315,7 @@ describe('회차 기록 공연일 + 30일', () => {
   test('V-T32 ㉑ 기한이 지나면 사건이 없는 회차는 모두, 사건이 있는 회차는 사건에 이어지지 않은 묶음만 지운다', async () => {
     const plain = await event();
     const cased = await event({ withCase: true });
-    const ends = NOW - FRAUD_EVENT_KEEP_MS;
+    const ends = NOW - KEEP_MS;
     const { j, at, lastSuccess } = job({ [plain.eventId]: ends, [cased.eventId]: ends });
     at.advance(1_000);
     expect(await j.runOnce()).toEqual({ purged: 2, kept: 0, unknown: 0 });
@@ -302,12 +338,12 @@ test('[ASVS v5.0.0-13.2.2] ST-T24 ⑲ 조사 저장소 파기 작업의 로그�
   const db = createDatabase({ url: pg.urlFor('it_inv_purge', 'it'), applicationName: 'it-inv-purge', max: 1 });
   try {
     const due = { eventId: randomUUID(), retainUntil: new Date(NOW - 1).toISOString(), counts: {} };
-    await recordPartition(db, due, NOW);
-    await recordPartition(db, due, NOW + DAY);
+    await recordPartition(db, due, STORED_TABLES, NOW);
+    await recordPartition(db, due, STORED_TABLES, NOW + DAY);
     const { rows } = await admin.pool.query('select service, target, basis, ref_kind, refs, ref_count, tables, erased_at from erasure_record');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ service: 'inv-ingest', target: 'inv-partition', basis: 'RETENTION_EXPIRED', ref_kind: 'PARTITION', refs: [due.eventId], ref_count: 1, erased_at: new Date(NOW) });
-    expect(rows[0].tables.map((t: { table: string }) => t.table)).toEqual(['inv.inv_request', 'inv.inv_step', 'inv.inv_behavior', 'inv.inv_link']);
+    expect(rows[0].tables.map((t: { table: string }) => t.table)).toEqual(['inv.inv_request', 'inv.inv_step', 'inv.inv_behavior', 'inv.inv_link', 'inv.inv_request_reduced']);
     for (const text of ['select refs from erasure_record', 'select 1 from fraud_case', 'delete from erasure_record']) await expect(db.pool.query(text), text).rejects.toMatchObject({ code: '42501' });
   } finally {
     await db.close();

@@ -22,7 +22,7 @@ export const CSP_ADDITIONS: Readonly<Record<'E' | 'F', Record<string, string[]>>
 export const CLOUDFRONT_CSP_MAX: number;
 export const REPORTING_ENDPOINTS: string;
 export type PageHeaderSet = Readonly<Record<string, string>>;
-export const PAGE_HEADERS: Readonly<Record<'web' | 'seats' | 'checkout' | 'partner' | 'console' | 'scanner' | 'forensics', PageHeaderSet>>;
+export const PAGE_HEADERS: Readonly<Record<'web' | 'seats' | 'checkout' | 'partner' | 'console' | 'scanner', PageHeaderSet>>;
 export function trustedTypesReportOnly(remotes?: string[]): string;
 export function renderCsp(
   bundle: CspBundle,
@@ -31,12 +31,7 @@ export function renderCsp(
 export function checkoutScriptOriginCsp(o?: { variants?: readonly CspVariant[] | undefined }): string;
 export function staticAssetCsp(connect: readonly string[]): string;
 export function staticAppHeaders(
-  app: 'queue-room' | 'console' | 'scanner' | 'forensics',
+  app: 'queue-room' | 'console' | 'scanner',
   o?: { hashes?: string[]; origins?: Partial<ProdOrigins> & { identity?: string }; remotes?: string[]; variants?: CspVariant[] },
 ): Record<string, string>;
 export function consoleLoginHeaders(o?: { hashes?: string[]; origins?: Partial<ProdOrigins> & { identity?: string }; remotes?: string[] }): Record<string, string>;
-export function consoleForensicsHeaders(o?: {
-  hashes?: string[];
-  origins?: Partial<ProdOrigins> & { identity?: string };
-  remotes?: string[];
-}): Record<string, string>;

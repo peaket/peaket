@@ -7,11 +7,13 @@ import { CoreFraudEventWindows } from './core-fraud-event-windows.js';
 import {
   InvForensicsCli,
   InvForensicsClusterRunner,
+  InvForensicsRuleTrialRunner,
   InvForensicsSnapshotFreezer,
   InvForensicsSnapshotVerifier,
   invForensicsWiringFromEnv,
 } from './inv-forensics-cli.js';
 import { UnavailableFraudForensicsRunner, UnavailableSnapshotVerifier } from './logging-ports.js';
+import type { RuleTrialRunner } from '../domain/rule-trial-ports.js';
 import type { FraudEventWindows, FraudForensicsRunner, FraudSnapshotFreezer, SnapshotVerifier } from '../domain/ports.js';
 
 export interface InvForensicsAssembly {
@@ -20,6 +22,7 @@ export interface InvForensicsAssembly {
   readonly freezer?: FraudSnapshotFreezer;
   readonly windows?: FraudEventWindows;
   readonly ruleVersion?: string;
+  readonly ruleTrialRunner?: RuleTrialRunner;
 }
 
 export function assembleInvForensics(o: {
@@ -53,5 +56,6 @@ export function assembleInvForensics(o: {
         }
       : {}),
     ruleVersion: wiring.ruleVersion,
+    ruleTrialRunner: new InvForensicsRuleTrialRunner({ cli, limitPerPerson: wiring.limitPerPerson, ...(wiring.postsPath ? { postsPath: wiring.postsPath } : {}) }),
   };
 }

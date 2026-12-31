@@ -24,7 +24,20 @@ spec:
             summary: 조사 저장소에 보존 기한이 지난 회차가 하루 넘게 남아 있다
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/forensic-replay.md
             dashboard_url: /d/peaket-svc-ops-svc
-            description: '공연일 + 30일이 지난 회차의 조사 기록(원문 IP)이 지워지지 않았다. 어느 표인지는 지표의 table 라벨로 본다. CronJob inv-partition-purge의 로그에서 INV_PARTITION_PURGE의 result가 FAILED인 회차를 찾는다. 파기 기록(ops DB, 역할 ops_purge_writer)을 적지 못한 회차도 지우지 않는다.'
+            description: '원문 IP가 든 표(inv_request·inv_behavior)는 공연일 + 30일, 나머지 표는 + 1년이 지났는데 지워지지 않았다. 어느 표인지는 지표의 table 라벨로 본다. CronJob inv-partition-purge의 로그에서 INV_PARTITION_PURGE나 INV_REDUCE의 result가 FAILED인 회차를 찾는다. 파기 기록(ops DB, 역할 ops_purge_writer)을 적지 못한 회차도 지우지 않는다.'
+        - alert: inv_reduce_hash_mismatch
+          # 줄이기 전에 다시 계산한 판 해시가 고정할 때와 다르면 SEV2(ADR-0668 결정 5). 원래 기록을 지우지 않고 남겨 둔다
+          expr: |
+            max(inv_reduce_hash_mismatch) > 0
+          for: 1m
+          labels:
+            severity: sev2
+            kind: legal
+          annotations:
+            summary: 고정한 뒤에 바뀐 조사 기록이 있어 원래 IP를 지우지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/forensic-replay.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '공연일 + 30일이 지난 회차의 원래 IP를 바꾼 값으로 줄이려다 고정한 판의 해시와 지금 기록이 달라 멈췄다. CronJob inv-partition-purge 로그에서 INV_REDUCE의 result가 HASH_MISMATCH인 회차를 찾고, 누가 그 표에 썼는지 ClickHouse 질의 기록을 본다. 그 판의 증거 묶음 내보내기는 막혀 있다. 원인을 밝힌 뒤에 지울지 정한다.'
         - alert: inv_partition_purge_stale
           # 마지막 성공이 36시간 [가정]보다 오래되면 SEV3(정본). 켠 뒤 한 번도 성공하지 못한 것도 잡는다. 아직 켜지 않은 환경(suspend, 성공 기록 없음)은 울리지 않는다
           expr: |
@@ -42,7 +55,7 @@ spec:
             summary: 조사 저장소 보존 파기가 36시간 넘게 성공하지 않았다
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/forensic-replay.md
             dashboard_url: /d/peaket-svc-ops-svc
-            description: 'CronJob inv-partition-purge의 마지막 성공이 36시간 [가정]을 넘었거나 켠 뒤 한 번도 성공하지 못했다. 멈춰 있는지(suspend), ClickHouse 자격 inv_purger, ops DB 주소, Pushgateway를 본다. 끝 코드 2는 설정 오류, 3은 지우기 실패다.'
+            description: 'CronJob inv-partition-purge의 마지막 성공이 36시간 [가정]을 넘었거나 켠 뒤 한 번도 성공하지 못했다. 멈춰 있는지(suspend), ClickHouse 자격 inv_purger·inv_reducer, ops DB 주소, Pushgateway를 본다. 끝 코드 2는 설정 오류, 3은 지우기 실패다.'
         - alert: fraud_event_retention_stale
           # 회차 기록 파기(1시간 [가정]마다)가 끝까지 돈 지 26시간 [가정]이 넘으면 SEV3. 회차 일정을 읽지 못한 회차가 하나라도 있으면 성공으로 세지 않는다
           expr: |
@@ -55,4 +68,4 @@ spec:
             summary: 부정 예매 후보 묶음과 고정 기록의 보존 파기가 26시간 넘게 끝나지 않았다
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/forensic-replay.md
             dashboard_url: /d/peaket-svc-ops-svc
-            description: '공연일 + 30일이 지난 후보 묶음·고정 기록을 지우는 일이 끝까지 돌지 못했다. ops-svc 로그의 회차 ID로 core-svc 회차 일정(sale-config)이 답하는지, DB 오류가 있는지 본다.'
+            description: '보존이 지난 후보 묶음·고정 기록과 규칙 돌려 보기의 걸린 목록을 지우는 일이 끝까지 돌지 못했다. ops-svc 로그의 회차 ID로 core-svc 회차 일정(sale-config)이 답하는지, DB 오류가 있는지 본다.'

@@ -15,7 +15,7 @@ const NO_TABLE = /UNKNOWN_TABLE|UNKNOWN_DATABASE|does not exist|doesn't exist/;
 const INV_USERS = ['inv_ingest', 'inv_reader', 'inv_purger'] as const;
 const ANALYTICS_USERS = [
   'bronze_writer', 'an_intake', 'an_transform', 'an_ops_reader', 'an_partner_reader', 'an_ranking_reader',
-  'an_grafana_reader', 'an_forensic_reader', 'an_rt_reader', 'an_audit_reader', 'rt_writer', 'trust_raw_writer',
+  'an_grafana_reader', 'an_rt_reader', 'an_audit_reader', 'rt_writer', 'trust_raw_writer',
 ] as const;
 type User = (typeof INV_USERS)[number] | (typeof ANALYTICS_USERS)[number];
 const SILVER = ['slv_queue_entry', 'slv_purchase_session', 'slv_hold_attempt', 'slv_seat_change', 'slv_payment_attempt', 'slv_ticket', 'slv_trust_label'];
@@ -48,6 +48,7 @@ beforeAll(async () => {
   await migrateInv((sql) => admin.exec(sql), DATA('inv'), 'single', {
     inv_ingest_password: passwordOf('inv_ingest'),
     inv_reader_password: passwordOf('inv_reader'),
+    inv_reducer_password: passwordOf('inv_reducer'),
     inv_purger_password: passwordOf('inv_purger'),
   });
   const analytics = (file: string) =>
@@ -72,18 +73,18 @@ afterAll(() => {
   ch?.stop();
 });
 
-test('ST-T22 교차 거절 — an_forensic_reader는 inv를 읽지 못한다', async () => {
-  const forensic = as('an_forensic_reader');
-  for (const t of INV_TABLES) await expectDenied(forensic, `SELECT count() FROM inv.${t}`);
-  await expectDenied(forensic, `SELECT * FROM inv.inv_request LIMIT 1`);
+test('ST-T22 교차 거절 — 실버를 읽는 an_transform은 inv를 읽지 못한다', async () => {
+  const transform = as('an_transform');
+  for (const t of INV_TABLES) await expectDenied(transform, `SELECT count() FROM inv.${t}`);
+  await expectDenied(transform, `SELECT * FROM inv.inv_request LIMIT 1`);
   // 카탈로그로 엿봐도 inv 표는 보이지 않는다
-  const seen = await forensic.rows<{ c: string }>(`SELECT count() c FROM system.tables WHERE database = 'inv'`);
+  const seen = await transform.rows<{ c: string }>(`SELECT count() c FROM system.tables WHERE database = 'inv'`);
   expect(Number(seen[0]!.c)).toBe(0);
-  const seenColumns = await forensic.rows<{ c: string }>(`SELECT count() c FROM system.columns WHERE database = 'inv'`);
+  const seenColumns = await transform.rows<{ c: string }>(`SELECT count() c FROM system.columns WHERE database = 'inv'`);
   expect(Number(seenColumns[0]!.c)).toBe(0);
 
   // 짝 통과: 같은 계정은 자기 몫인 실버는 읽고, inv는 정말 있고 읽는 계정은 읽는다(표 없음이 아님)
-  expect(await count(forensic, 'silver.slv_queue_entry')).toBe(1);
+  expect(await count(transform, 'silver.slv_queue_entry')).toBe(1);
   expect(await count(as('inv_reader'), 'inv.inv_request')).toBe(1);
 });
 
@@ -136,7 +137,6 @@ test('ST-T22 교차 거절 — 두 갈래의 나머지 사용자도 서로의 DB
 
   // 분석 갈래 사용자: inv 읽기 거절, 짝은 로그인과 자기 DB 접근
   const ownRead: Partial<Record<User, string>> = {
-    an_forensic_reader: 'silver.slv_queue_entry',
     an_ops_reader: 'gold.fct_event_summary',
     an_partner_reader: 'gold.partner_sales_gold',
     an_grafana_reader: 'gold.fct_event_summary',

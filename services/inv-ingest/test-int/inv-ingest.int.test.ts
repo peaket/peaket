@@ -187,6 +187,7 @@ test('ST-T24 ⑤ 실제 ClickHouse에서 지난 회차 파티션이 지워지고
       { table: 'inv.inv_step', rows: 0, result: 'DROPPED' },
       { table: 'inv.inv_behavior', rows: 0, result: 'DROPPED' },
       { table: 'inv.inv_link', rows: 0, result: 'DROPPED' },
+      { table: 'inv.inv_request_reduced', rows: 0, result: 'DROPPED' },
     ],
   });
   expect(dropped.find((d) => d.eventId === movedId)).toBeUndefined();
@@ -207,6 +208,7 @@ test('ST-T24 ⑧ 실제 ClickHouse에서 사용자 권한이 최소 권한이다
   await migrateInv((sql) => admin.exec(sql), fileURLToPath(new URL('../../../data/clickhouse/inv', import.meta.url)), 'single', {
     inv_ingest_password: 'Ingest-Pa55word',
     inv_reader_password: 'Reader-Pa55word',
+    inv_reducer_password: 'Reducer-Pa55word',
     inv_purger_password: 'Purger-Pa55word',
   });
   const ingest = new ClickHouseHttp({ baseUrl: ch.url, user: 'inv_ingest', password: 'Ingest-Pa55word' });
@@ -240,15 +242,15 @@ test('ST-T24 ⑧ 실제 ClickHouse에서 사용자 권한이 최소 권한이다
   // 운영과 같은 자격으로 파기 작업 전체를 돈다: 찾기 → 지우기 → 다시 보기
   const later = Date.parse(await retainUntil(admin, dropId)) + 1;
   const count = () => n(`SELECT count() c FROM inv.inv_request FINAL WHERE event_id = '${dropId}'`);
-  await runPurge({ clickhouse: purger, now: () => later - 1, log: () => undefined });
+  await runPurge({ clickhouse: purger, mode: 'all-30-days', now: () => later - 1, log: () => undefined });
   expect(await count()).toBe(1);
   // 연기된 회차는 같은 자격으로 기한을 고쳐 남긴다(ADR-0627). 다시 앞당기면 그 기한에 지운다
   const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
   const other = async (id: string, date: string) => (id === dropId ? date : null);
-  const postponed = await runPurge({ clickhouse: purger, dateOf: (id) => other(id, dayOf(later)), now: () => later, log: () => undefined });
+  const postponed = await runPurge({ clickhouse: purger, mode: 'all-30-days', dateOf: (id) => other(id, dayOf(later)), now: () => later, log: () => undefined });
   expect(postponed).toMatchObject({ moved: 1, undated: 0 });
   expect(await count()).toBe(1);
-  const done = await runPurge({ clickhouse: purger, dateOf: (id) => other(id, dayOf(later - 60 * 86_400_000)), now: () => later, log: () => undefined });
+  const done = await runPurge({ clickhouse: purger, mode: 'all-30-days', dateOf: (id) => other(id, dayOf(later - 60 * 86_400_000)), now: () => later, log: () => undefined });
   expect(done).toMatchObject({ failed: 0, left: 0 });
   expect(done.events).toBeGreaterThan(0);
   expect(await count()).toBe(0);

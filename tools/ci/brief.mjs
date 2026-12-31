@@ -327,7 +327,6 @@ export const CI_AREAS = [
   [/^apps\/console-host\//, top2, ['web / console-csp', 'web / remotes', 'web / budgets', 'web / seed-css', 'web / reflow', 'node / node']],
   [/^apps\/widgets\//, top2, ['web / remotes', 'web / console-csp', 'node / node']],
   [/^apps\/scanner\//, top2, ['web / budgets', 'web / seed-css', 'web / scanner-enroll', 'web / scanner-scan', 'node / node']],
-  [/^apps\/forensics\//, top2, ['web / budgets', 'web / seed-css', 'node / node']],
   [/^apps\//, top2, ['node / node']],
   [/^packages\/ds\//, top2, ['web / tokens', 'web / visual', 'web / ds', 'node / node']],
   [/^packages\/seatmap\//, top2, ['web / seatmap-pkg', 'node / node']],

@@ -1,5 +1,6 @@
 // 결정 기록 작성·조회·고치기·목록 유스케이스(docs/features/analytics.md §10.3, openapi /v1/ops/decisions*, A-T20 ③·OPS-250).
 // - 작성: commander. 서버가 요구하는 칸을 확인하고(400), 계기 회차·단계의 저장된 판에서 규칙 판정을 읽는다.
+//   규칙 돌려 보기를 계기로 쓰면 그 회차의 끝난 시험인지만 본다(ADR-0701).
 //   판정 보류 409 trigger-deferred, 안 걸림·규칙 없음·판 없음 422 decision-input-invalid, 판을 읽지 못함 503.
 //   판 읽기(버킷)는 트랜잭션 밖에서 먼저 하고, 저장·멱등 기록·감사는 저장소가 한 트랜잭션에 넣는다.
 // - 고치기: If-Match 없음 428, 본문 뜻 없음 422, 없는 결정 404, 판 다름 412, 끝난 기록 409(guidelines §12).
@@ -12,12 +13,14 @@ import {
   ifMatchVersionOf,
   isUuid,
   patchOf,
+  TRIAL_TRIGGER,
   type CheckResult,
+  type DecisionDraft,
   type DecisionRecord,
   type DecisionStatus,
   type PartnerResponse,
 } from '../domain/decision.js';
-import type { DecisionAudit, DecisionIdempotency, DecisionRecordsDeps } from '../domain/ports.js';
+import type { DecisionAudit, DecisionIdempotency, DecisionRecordsDeps, TriggerVerdict } from '../domain/ports.js';
 
 /** limit을 빼면 받는 건수(analytics §10.3 [가정]) */
 export const DECISION_PAGE_DEFAULT = 20;
@@ -68,7 +71,7 @@ export class DecisionRecords {
 
     let verdict;
     try {
-      verdict = await this.d.triggers.verdictOf({ eventId: draft.eventId, stage: draft.triggerStage, rule: draft.triggerRule });
+      verdict = await this.#verdictOf(draft);
     } catch {
       throw triggerUnavailable();
     }
@@ -83,6 +86,7 @@ export class DecisionRecords {
         eventId: record.eventId,
         triggerRule: record.triggerRule,
         triggerStage: record.triggerStage,
+        ...(record.fraudRuleTrialId !== undefined ? { fraudRuleTrialId: record.fraudRuleTrialId } : {}),
         kind: record.kind,
         evidenceStrength: record.evidenceStrength,
         status: record.status,
@@ -93,6 +97,12 @@ export class DecisionRecords {
       nowMs: now,
     };
     return this.d.store.create(record, idem, audit);
+  }
+
+  async #verdictOf(draft: DecisionDraft): Promise<TriggerVerdict | undefined> {
+    const { eventId, triggerStage, triggerRule, fraudRuleTrialId } = draft;
+    if (triggerStage !== TRIAL_TRIGGER) return this.d.triggers.verdictOf({ eventId, stage: triggerStage, rule: triggerRule });
+    return (await this.d.trials?.isFinished({ eventId, trialId: fraudRuleTrialId! })) ? 'TRIGGERED' : undefined;
   }
 
   async get(id: string): Promise<DecisionRecord> {

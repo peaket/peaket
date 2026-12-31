@@ -69,9 +69,9 @@ describe('F-04-19 조사 갈래 용량 외삽', () => {
     const list = m.capacityEstimates([
       measurement({ id: 'snapshot', measuredMs: null }),
       measurement({ id: 'cluster', measuredMs: 100 }),
-      measurement({ id: 'replay-file', measuredMs: null }),
+      measurement({ id: 'step-times', measuredMs: null }),
     ]);
-    expect(list.map((x: any) => x.id)).toEqual(['snapshot', 'cluster', 'replay-file']);
+    expect(list.map((x: any) => x.id)).toEqual(['snapshot', 'cluster', 'step-times']);
     expect(list.map((x: any) => x.verdict)).toEqual(['UNMEASURED', 'PASS_ESTIMATE', 'UNMEASURED']);
     expect(list.every((x: any) => x.extrapolatedMs !== 0)).toBe(true);
   });

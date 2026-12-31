@@ -23,6 +23,11 @@ export const fraudSnapshot = pgTable(
     late: boolean('late').notNull(),
     verifyStatus: text('verify_status').$type<'OK' | 'MISMATCH' | null>(),
     verifiedAt: at('verified_at'),
+    // 원래 IP를 없앤 뒤의 해시. 파기 작업(inv-ingest)이 쓰고 여기서는 읽기만 한다(ops 0146)
+    reducedAt: at('reduced_at'),
+    reducedHash: bytea('reduced_hash'),
+    reducedTableHashes: jsonb('reduced_table_hashes').$type<Record<string, string>>(),
+    reducedRowCounts: jsonb('reduced_row_counts').$type<Record<string, number>>(),
   },
   (t) => [
     primaryKey({ columns: [t.eventId, t.version] }),
@@ -69,6 +74,7 @@ export const fraudCluster = pgTable(
     signals: jsonb('signals').notNull().$type<string[]>(),
     snapshotVersion: integer('snapshot_version').notNull(),
     createdAt: at('created_at').notNull(),
+    ruleTrialId: uuid('rule_trial_id'),
   },
   (t) => [
     check('fraud_cluster_score_band_check', sql`${t.scoreBand} in ('HIGH', 'MEDIUM', 'LOW')`),
@@ -242,3 +248,56 @@ export const evidenceExport = pgTable(
   },
   (t) => [index('evidence_export_actor_created_idx').on(t.actorId, t.createdAt)],
 );
+
+export const fraudStepBaseline = pgTable(
+  'fraud_step_baseline',
+  {
+    eventId: uuid('event_id').notNull(),
+    snapshotVersion: integer('snapshot_version').notNull(),
+    step: text('step').notNull(),
+    journeyCount: integer('journey_count').notNull(),
+    p1Ms: bigint('p1_ms', { mode: 'number' }),
+    p50Ms: bigint('p50_ms', { mode: 'number' }),
+    p99Ms: bigint('p99_ms', { mode: 'number' }),
+    computedAt: at('computed_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.snapshotVersion, t.step] })],
+);
+
+export const fraudRuleTrial = pgTable('fraud_rule_trial', {
+  id: uuid('id').primaryKey(),
+  eventId: uuid('event_id').notNull(),
+  snapshotVersion: integer('snapshot_version').notNull(),
+  baseRuleVersion: text('base_rule_version').notNull(),
+  baseThresholds: jsonb('base_thresholds').notNull().$type<Record<string, number>>(),
+  changedThresholds: jsonb('changed_thresholds').notNull().$type<Record<string, number>>(),
+  reason: text('reason').notNull(),
+  status: text('status').notNull(),
+  failureReason: text('failure_reason'),
+  requestedBy: uuid('requested_by').notNull(),
+  requestedAt: at('requested_at').notNull(),
+  claimedAt: at('claimed_at'),
+  finishedAt: at('finished_at'),
+  result: jsonb('result').$type<Record<string, number>>(),
+  verdictFraud: integer('verdict_fraud').notNull().default(0),
+  verdictNormal: integer('verdict_normal').notNull().default(0),
+  verdictUnknown: integer('verdict_unknown').notNull().default(0),
+});
+
+export const fraudRuleTrialCluster = pgTable('fraud_rule_trial_cluster', {
+  id: uuid('id').primaryKey(),
+  trialId: uuid('trial_id').notNull(),
+  kind: text('kind').notNull(),
+  position: integer('position').notNull(),
+  members: jsonb('members').notNull().$type<{ accountId: string; ticketCount: number; signals: string[] }[]>(),
+  signals: jsonb('signals').notNull().$type<string[]>(),
+  sharedAttributes: jsonb('shared_attributes').notNull().$type<string[]>(),
+  purchaseCount: integer('purchase_count').notNull(),
+  limitPerPerson: integer('limit_per_person').notNull(),
+  scoreBand: text('score_band').notNull(),
+  existingCaseId: uuid('existing_case_id'),
+  createdCaseId: uuid('created_case_id'),
+  verdict: text('verdict'),
+  verdictBy: uuid('verdict_by'),
+  verdictAt: at('verdict_at'),
+});

@@ -59,6 +59,7 @@ export class FraudCaseViews {
       fraudCaseSummary: {
         caseId: c.caseId,
         eventId: c.eventId,
+        ruleTrialId: c.ruleTrialId ?? null,
         reasonCategory: c.reasonCategory,
         accountCount: activeMembers(c).length,
         ticketCount: targets.reduce((n, t) => n + t.ticketIds.length, 0),

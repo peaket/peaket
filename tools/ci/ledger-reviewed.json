@@ -239,8 +239,7 @@
    "tools/ci/ops-data-path.test.mjs"
   ],
   "13.2.2": [
-   "data/tests_int/test_analytics_access.py",
-   "services/ops-svc/test-int/research-silver.int.test.ts"
+   "data/tests_int/test_analytics_access.py"
   ],
   "13.2.3": [
    "tools/ci/ops-data-path.test.mjs"
@@ -356,8 +355,7 @@
    "services/identity-svc/test/legal-access-log.test.ts"
   ],
   "16.3.2": [
-   "services/ops-svc/test/contract-surface.test.ts",
-   "services/ops-svc/test/research-export-http.test.ts"
+   "services/ops-svc/test/contract-surface.test.ts"
   ],
   "16.3.3": [
    "deploy/platform/observability/test/analytics-ingest.test.mjs"

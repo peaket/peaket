@@ -57,8 +57,15 @@ export interface DecisionTriggerSource {
   verdictOf(i: { readonly eventId: string; readonly stage: DecisionStage; readonly rule: string }): Promise<TriggerVerdict | undefined>;
 }
 
+/** 계기로 쓸 수 있는 규칙 돌려 보기인가: 그 회차의, 끝난 시험. 읽지 못하면 던진다 */
+export interface RuleTrialTriggerSource {
+  isFinished(i: { readonly eventId: string; readonly trialId: string }): Promise<boolean>;
+}
+
 export interface DecisionRecordsDeps {
   readonly store: DecisionStore;
   readonly triggers: DecisionTriggerSource;
+  /** 없으면 규칙 돌려 보기를 계기로 받지 않는다 */
+  readonly trials?: RuleTrialTriggerSource;
   readonly clock: DecisionClock;
 }

@@ -383,7 +383,7 @@ jobs:
       - run: >-
           pnpm install --frozen-lockfile
           --filter "@peaket/web..." --filter "@peaket/partner..." --filter "@peaket/console-host..."
-          --filter "@peaket/scanner..." --filter "@peaket/forensics..."
+          --filter "@peaket/scanner..."
       - run: node seed-css/build.mjs
         working-directory: tools/web-checks
       - run: pnpm install --frozen-lockfile
@@ -425,7 +425,7 @@ jobs:
       - run: >-
           pnpm install --frozen-lockfile
           --filter "@peaket/web..." --filter "@peaket/partner..." --filter "@peaket/console-host..."
-          --filter "@peaket/scanner..." --filter "@peaket/forensics..." --filter "@peaket/queue-room..." --filter "@peaket/config"
+          --filter "@peaket/scanner..." --filter "@peaket/queue-room..." --filter "@peaket/config"
       # 정본(docs/frontend.md §5.14.1·§5.8)과 코드 값을 견주는 시험: 문서만 바뀐 PR(바뀐 범위 web)에서도 돈다
       - run: pnpm --filter @peaket/config test
       - run: pnpm --filter @peaket/queue-room test
@@ -467,7 +467,6 @@ jobs:
           node static/assets.mjs --app queue-room --dir ../../apps/web/queue-room/dist --package ../../apps/web/queue-room --out "$o/queue-room" --external https://challenges.cloudflare.com
           node static/assets.mjs --app console --dir ../../apps/console-host/dist --package ../../apps/console-host --out "$o/console"
           node static/assets.mjs --app scanner --dir ../../apps/scanner/dist --package ../../apps/scanner --out "$o/scanner"
-          node static/assets.mjs --app forensics --dir ../../apps/forensics/dist --package ../../apps/forensics --out "$o/forensics"
           node static/assets.mjs --app web --dir ../../apps/web/.next/static --out "$o/web" --external https://challenges.cloudflare.com --external https://js.tosspayments.com --external https://cdn.portone.io
           node static/assets.mjs --app partner --dir ../../apps/partner/.next/static --out "$o/partner"
           # 소비자 웹의 public/(판매 일시 중지 정적 화면 등)도 같은 올리기 규칙을 받는다(구간 1 끝 정리)

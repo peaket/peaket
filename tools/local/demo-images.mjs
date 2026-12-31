@@ -19,7 +19,7 @@ export const DEMO_NGINX_IMAGE = 'nginxinc/nginx-unprivileged:1.29.3-alpine@sha25
 
 /** 새로 만드는 서비스 다섯(이미지가 없던 것) */
 export const DEMO_SERVICE_WORKLOADS = Object.freeze(['identity-svc', 'ticket-svc', 'trust-svc', 'core-svc', 'realtime-gw']);
-/** 새로 만드는 앱 다섯(widgets는 console-host에 묶이고 forensics는 S1~S9 밖이다) */
+/** 새로 만드는 앱 다섯(widgets는 console-host에 묶인다) */
 export const DEMO_APP_WORKLOADS = Object.freeze(['web', 'partner', 'console-host', 'scanner', 'queue-room']);
 /** 새로 만드는 이미지 열 */
 export const DEMO_NEW_WORKLOADS = Object.freeze([...DEMO_SERVICE_WORKLOADS, ...DEMO_APP_WORKLOADS]);

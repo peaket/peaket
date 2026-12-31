@@ -37,6 +37,22 @@ export const fraudCaseGraphQuery = (caseId: string) =>
     ...FRESHNESS.decision,
   });
 
+/** 단계 시각표(⑨). 행동 요약은 들어 있지 않다 */
+export const stepTimesQuery = (caseId: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/ops/fraud-cases/{caseId}/step-times', { params: { caseId } }),
+    queryFn: ({ signal }) => readInvestigations((api) => api.getOpsFraudCaseStepTimes(caseId, { signal })),
+    ...FRESHNESS.decision,
+  });
+
+/** 펼친 계정 하나의 여정. 펼칠 때마다 접속기록이 남는다 */
+export const memberJourneysQuery = (caseId: string, accountId: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/ops/fraud-cases/{caseId}/journeys', { params: { caseId }, query: { accountId } }),
+    queryFn: ({ signal }) => readInvestigations((api) => api.getOpsFraudCaseJourneys(caseId, { accountId }, { signal })),
+    ...FRESHNESS.decision,
+  });
+
 /** 소명·이의·진술의 글 */
 export const fraudCaseAppealsQuery = (caseId: string) =>
   queryOptions({

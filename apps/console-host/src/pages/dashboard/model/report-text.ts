@@ -51,6 +51,7 @@ const METRICS: Record<string, { label: string; unit: Unit }> = {
 const RULES: Record<string, string> = {
   hold_conflict_rate: '홀드 경합 패배율(직접 고르기)',
   payment_card_declined: '결제 실패 가운데 카드사 거절',
+  'fraud-rule-trial': '규칙 돌려 보기(부정 거래 조사)',
 };
 
 export const metricLabel = (name: string | undefined): string => METRICS[name ?? '']?.label ?? '이름을 모르는 지표';

@@ -20,6 +20,11 @@ export interface FraudCase {
   caseId?: string;
   eventId?: string;
   clusterId?: string;
+  /**
+     * 규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 화면은 '아직 채택하지 않은 규칙으로 찾은 묶음입니다'를 함께 보인다(ADR-0668 결정 3)
+     * @nullable
+     */
+  ruleTrialId?: string | null;
   status?: FraudCaseStatus;
   reasonCategory?: FraudReasonCategory;
   /** 담당 조사관 관리 계정 ID */

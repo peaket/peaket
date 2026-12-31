@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 
 const ROOT = new URL('../../../../../', import.meta.url);
-const ROOTS = ['apps/web/app/', 'apps/web/src/', 'apps/web/queue-room/src/', 'apps/partner/app/', 'apps/partner/src/', 'apps/console-host/src/', 'apps/scanner/src/', 'apps/forensics/src/', 'packages/ds/src/', 'packages/seatmap/src/', 'packages/telemetry/src/', 'packages/api-client/src/'];
+const ROOTS = ['apps/web/app/', 'apps/web/src/', 'apps/web/queue-room/src/', 'apps/partner/app/', 'apps/partner/src/', 'apps/console-host/src/', 'apps/scanner/src/', 'packages/ds/src/', 'packages/seatmap/src/', 'packages/telemetry/src/', 'packages/api-client/src/'];
 
 function sources(dir) {
   return readdirSync(new URL(dir, ROOT), { withFileTypes: true }).flatMap((e) => {

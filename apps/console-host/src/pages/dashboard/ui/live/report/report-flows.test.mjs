@@ -95,18 +95,18 @@ test('F-04-21 SCR-029 리포트를 Markdown 파일로 받는다', async (t) => {
   assert.equal(s.downloads[0].name.includes(E), false);
 });
 
-test('F-04-21 SCR-029 조사관과 가명정보 취급자에게만 종료 뒤의 일로 가는 길이 보인다', async (t) => {
+test('F-04-21 SCR-029 조사관에게만 부정 거래 조사로 가는 길이 보인다', async (t) => {
   const hrefs = (s) => s.all((n) => n.tag === 'a').map((a) => a.getAttribute('href'));
   const cases = [
     ['cs_lead', ['FRAUD_INVESTIGATOR'], ['/investigations']],
-    ['commander', ['PSEUDONYM_HANDLER'], ['/research-exports']],
+    ['commander', ['PSEUDONYM_HANDLER'], []],
     ['commander', [], []],
     ['viewer', ['FRAUD_INVESTIGATOR', 'PSEUDONYM_HANDLER'], []],
   ];
   for (const [role, designations, expected] of cases) {
     const s = await openReport(t, { role, designations });
     await s.until(() => /리포트를 볼 권한|결정 규칙 판정/.test(s.text()), role);
-    assert.deepEqual(hrefs(s).filter((h) => h === '/investigations' || h === '/research-exports'), expected, `${role} ${designations}`);
+    assert.deepEqual(hrefs(s).filter((h) => h === '/investigations'), expected, `${role} ${designations}`);
   }
 });
 

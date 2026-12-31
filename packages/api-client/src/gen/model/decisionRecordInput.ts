@@ -19,6 +19,8 @@ import type { DecisionRecordInputTriggerStage } from './decisionRecordInputTrigg
  */
 export interface DecisionRecordInput {
   eventId?: string;
+  /** 규칙 돌려 보기를 계기로 쓰면 그 시험 번호. triggerRule·triggerStage를 보내지 않고 kind는 BOT_POLICY여야 한다. 그 회차의 끝난 시험이 아니면 422 decision-input-invalid다(ADR-0701) */
+  fraudRuleTrialId?: string;
   triggerRule?: string;
   /** 결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record) */
   triggerStage?: DecisionRecordInputTriggerStage;

@@ -1,9 +1,10 @@
 # 조사 저장소(ClickHouse inv, 원문 IP가 있다)의 보존 끝 파기 CronJob(docs/features/forensic-replay.md §6.7.1, ADR-0173 결정 7, ST-T24). 켜는 차례는 deploy/jobs/README.md 'inv-partition-purge'.
-# 공연일 + 30일이 지난 회차의 파티션을 네 표에서 지운다. ops-svc 이미지에 함께 구운 /opt/inv-ingest의 dist/purge-job.js를 부른다.
+# 공연일 + 30일이 지난 회차는 원래 IP와 행동 요약을 없애 줄이고, + 1년이 지난 회차는 남은 표를 지운다(ADR-0668·0700). ops-svc 이미지에 함께 구운 /opt/inv-ingest의 dist/purge-job.js를 부른다.
+# 줄이기 전에 같은 이미지의 조사 계산기 /opt/inv-forensics로 고정한 판의 해시를 확인한다. PEAKET_INV_KEEP_REDUCED를 off로 두면 30일에 모두 지운다. ops-svc와 inv-ingest 작업자에도 같은 값을 준다.
 # 지우기 전에 core-svc에서 지금 공연일을 읽어 기한을 맞춘다. 공연일을 확인하지 못한 회차는 지우지 않는다(ADR-0627).
-# 조사 모듈(inv_reader)과 다른 자격을 쓴다: ClickHouse는 inv_purger, ops DB는 파기 기록 넣기만 되는 ops_purge_writer다.
+# 조사 모듈(inv_reader)과 다른 자격을 쓴다: ClickHouse는 지우기만 되는 inv_purger와 줄인 표에 넣기만 되는 inv_reducer, ops DB는 파기 기록과 줄인 해시만 적는 ops_purge_writer다.
 ---
-# ClickHouse 비밀번호(inv_purger), 내부 호출 토큰(core-svc의 PEAKET_INTERNAL_TOKEN과 같은 값), ops DB 주소. ops DB의 로그인 역할은 ops_purge_writer_login(ops 0091)이고 작업이 ops_purge_writer로 바꿔 파기 기록을 넣기만 한다.
+# ClickHouse 비밀번호 둘(inv_purger·inv_reducer), 내부 호출 토큰(core-svc의 PEAKET_INTERNAL_TOKEN과 같은 값), ops DB 주소. ops DB의 로그인 역할은 ops_purge_writer_login(ops 0091)이고 작업이 ops_purge_writer로 바꿔 파기 기록을 넣고 줄인 해시를 적는다.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -24,6 +25,9 @@ spec:
     - secretKey: PEAKET_INV_PURGE_CLICKHOUSE_PASSWORD
       remoteRef:
         key: peaket/inv-partition-purge/clickhouse-password
+    - secretKey: PEAKET_INV_REDUCER_CLICKHOUSE_PASSWORD
+      remoteRef:
+        key: peaket/inv-partition-purge/reducer-clickhouse-password
     - secretKey: PEAKET_INV_PURGE_OPS_DATABASE_URL
       remoteRef:
         key: peaket/inv-partition-purge/ops-database-url
@@ -58,12 +62,13 @@ spec:
   startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
-  # T4 전에는 멈춰 둔다: 서명된 ops-svc 이미지 다이제스트, 비밀 값 셋, platform → ClickHouse·core-svc·ops DB·Pushgateway 네트워크 허용이 준비되면 푼다(README)
+  # T4 전에는 멈춰 둔다: 서명된 ops-svc 이미지 다이제스트, 비밀 값 넷, platform → ClickHouse·core-svc·ops DB·Pushgateway 네트워크 허용이 준비되면 푼다(README)
   suspend: true
   jobTemplate:
     spec:
       backoffLimit: 1
-      activeDeadlineSeconds: 1800
+      # 판마다 해시를 다시 계산한다(판 하나 10분 상한). 다 못 하면 다음 날 이어서 한다 [가정]
+      activeDeadlineSeconds: 7200
       ttlSecondsAfterFinished: 86400
       template:
         metadata:
@@ -104,6 +109,9 @@ spec:
                 # ClickHouse 서버 인증서를 낸 저장소용 사설 CA(deploy/platform/store-ca, ADR-0577)
                 - { name: NODE_EXTRA_CA_CERTS, value: /etc/peaket/store-ca/ca.crt }
                 - { name: PEAKET_INV_PURGE_CLICKHOUSE_USER, value: inv_purger }
+                - { name: PEAKET_INV_REDUCER_CLICKHOUSE_USER, value: inv_reducer }
+                - { name: PEAKET_INV_FORENSICS_CLI, value: /opt/inv-forensics/dist/main.js }
+                - { name: PEAKET_INV_KEEP_REDUCED, value: "on" }
                 - { name: PEAKET_PUSHGATEWAY_URL, value: "http://prometheus-pushgateway.observability.svc:9091" }
                 - { name: PEAKET_CORE_HTTP_URL, value: "http://core-svc.core.svc.cluster.local:8080" }
                 - name: PEAKET_INTERNAL_TOKEN
@@ -118,6 +126,12 @@ spec:
                       name: inv-partition-purge-secrets
                       key: PEAKET_INV_PURGE_CLICKHOUSE_PASSWORD
                       optional: false
+                - name: PEAKET_INV_REDUCER_CLICKHOUSE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: inv-partition-purge-secrets
+                      key: PEAKET_INV_REDUCER_CLICKHOUSE_PASSWORD
+                      optional: false
                 - name: PEAKET_INV_PURGE_OPS_DATABASE_URL
                   valueFrom:
                     secretKeyRef:
@@ -131,8 +145,9 @@ spec:
                 capabilities:
                   drop: ["ALL"]
               resources:
-                requests: { cpu: 50m, memory: 128Mi }
-                limits: { memory: 256Mi }
+                # 해시 계산기가 판 하나의 행을 메모리에 올린다(ops-svc의 기록 고정과 같은 크기) [가정]
+                requests: { cpu: 200m, memory: 512Mi }
+                limits: { memory: 2Gi }
               volumeMounts:
                 - { name: tmp, mountPath: /tmp }
                 - { name: store-ca, mountPath: /etc/peaket/store-ca, readOnly: true }

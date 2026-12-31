@@ -19,4 +19,6 @@ export type FraudCaseGraphNodesItem = {
   label?: string;
   /** ACCOUNT만. 지금 묶음에 든 계정인지 */
   inCluster?: boolean;
+  /** IP만. 원래 IP가 남아 있어 열 수 있는지. 공연일 + 30일이 지나면 false이고 label은 가린 값이 아니라 구분용 이름이다(ADR-0700) */
+  ipAvailable?: boolean;
 };

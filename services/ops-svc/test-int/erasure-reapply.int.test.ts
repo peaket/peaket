@@ -210,6 +210,12 @@ beforeAll(async () => {
     await seedRow(o, 'booking_restriction', { status: 'LIFTED', ends_at: ago(days) });
     await seedRow(o, 'fraud_snapshot', { event_id: days > 1 ? ENDED_EVENT : randomUUID(), version: 1 });
   }
+  // 규칙 돌려 보기의 걸린 목록: 90일이 지난 시험의 것은 지우고 아직인 것은 남는다
+  for (const days of [91, 1]) {
+    const trialId = randomUUID();
+    await seedRow(live['ops-svc'], 'fraud_rule_trial', { id: trialId, status: 'DONE', result: '{}', reason: '기준을 바꿔 본다', requested_at: ago(days), finished_at: ago(days) });
+    await seedRow(live['ops-svc'], 'fraud_rule_trial_cluster', { trial_id: trialId, position: 0 });
+  }
   // 사건에 쓰이지 않은 외부 게시물 수집본: 끝난 회차의 것은 지우고 다른 회차의 것은 남는다
   for (const eventId of [ENDED_EVENT, randomUUID()]) await seedRow(live['ops-svc'], 'external_post', { event_id: eventId, source: 'MANUAL', scan_status: 'CLEAN' });
   for (const days of [4 * 366, 1]) await seedRow(live['core-svc'], 'takedown_action', { hidden_at: ago(days), restored_at: ago(days) });
@@ -258,7 +264,9 @@ beforeAll(async () => {
   await new RetentionHoldPurger(live['ops-svc'], { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
   await new ProvisionLedgerPurger(live['ops-svc'], { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
   for (const t of fraudRetentionTasks(live['ops-svc'], clock)) await t.run();
-  await new FraudRetention(live['ops-svc'], clock).purgeEvents([ENDED_EVENT]);
+  const fraud = new FraudRetention(live['ops-svc'], clock);
+  await fraud.purgeEvents([ENDED_EVENT]);
+  await fraud.purgeTrialLists(100);
   // 게시물 파기(ExternalPosts.disposeDue)의 DB 몫. 기한과 캡처 파일은 fraud-evidence-http·external-post-retention 시험이 본다
   const posts = new DrizzleFraudEvidenceStore(live['ops-svc']);
   for (const p of await posts.listDisposablePosts(ENDED_EVENT, 10)) await posts.erasePost(p.postId, NOW);

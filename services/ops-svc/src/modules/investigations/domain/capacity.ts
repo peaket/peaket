@@ -2,7 +2,7 @@
 // 정본: docs/features/forensic-replay.md §7.2·§8(FX-T22), docs/planning/02 §3.1 원칙 5.
 // 실제 1/10 측정은 미실행이다. 이 파일은 측정값을 10배로 외삽하고 [추정]/미측정을 구분하는 계산만 둔다.
 
-export type CapacityId = 'snapshot' | 'cluster' | 'replay-file' | 'evidence-bundle';
+export type CapacityId = 'snapshot' | 'cluster' | 'step-times' | 'evidence-bundle';
 export interface CapacityMeasurement {
   id: CapacityId;
   /** 1/10 규모에서 잰 값(ms). null이면 미측정 */

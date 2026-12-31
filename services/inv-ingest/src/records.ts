@@ -5,9 +5,8 @@
 // - 정수 범위·IP 형·열거 값은 여기서 확인하고 어긋난 사건만 버린다(ASVS 1.4.2·1.5.2·2.2.1).
 import { isIP } from 'node:net';
 import type { InvestigationRefs } from './refs.js';
-
-export const INV_TABLES = ['inv.inv_request', 'inv.inv_step', 'inv.inv_behavior', 'inv.inv_link'] as const;
-export type InvTable = (typeof INV_TABLES)[number];
+import { retainUntilOf, type RetentionMode } from './retention.js';
+import type { InvTable } from './tables.js';
 
 /** 원천 이름(계약 레코드 이름 마지막 조각, 투자 요청은 JSON이라 따로 이름을 쓴다) */
 export const RECORD_TARGET: Readonly<Record<string, InvTable | 'progress'>> = {
@@ -77,6 +76,8 @@ export interface InvContext {
   /** 회차 ID → 공연일(YYYY-MM-DD) */
   eventDates: ReadonlyMap<string, string>;
   asnTable: AsnTable;
+  /** 표마다 다른 보존 끝을 정하는 길 */
+  retention: RetentionMode;
   /** 계정 연결 값(identity-svc BatchGetInvestigationRefs). 없으면 링크를 더하지 않는다 */
   refs?: ReadonlyMap<string, InvestigationRefs>;
 }
@@ -112,17 +113,6 @@ export const stepOf = (eventKey: string, step: string) => `${eventKey}:${step}`;
 
 /** 판 칸: UInt64 최댓값 − 적재 시각(밀리초). 합칠 때 가장 이른 행이 남는다 */
 export const ingestRankOf = (ingestedAt: number): string => String(U64_MAX - BigInt(Math.trunc(ingestedAt)));
-
-/** 공연일 + 30일(UTC 자정 기준). 모양이 틀리면 null */
-export function retainUntilOf(performanceDate: string): string | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(performanceDate);
-  if (!m) return null;
-  const t = Date.parse(`${performanceDate}T00:00:00.000Z`);
-  if (!Number.isFinite(t)) return null;
-  const d = new Date(t);
-  if (d.getUTCFullYear() !== Number(m[1]) || d.getUTCMonth() + 1 !== Number(m[2]) || d.getUTCDate() !== Number(m[3])) return null;
-  return new Date(t + 30 * 24 * 60 * 60 * 1000).toISOString();
-}
 
 export function asnClassOf(asn: number, table: AsnTable): NetClass {
   if (!Number.isInteger(asn) || asn <= 0) return 'OTHER';
@@ -179,15 +169,23 @@ interface Base {
   eventId: string;
   ts: number;
   ingestedAt: number;
+  /** 단계와 연결의 보존 끝. 요청·행동 요약은 이보다 짧을 수 있다(Retention.raw) */
   retainUntil: string;
   rank: string;
 }
 
-const baseOf = (eventId: string, ts: number, ctx: InvContext, retainUntil: string): Base => ({
+interface Retention {
+  /** 원래 IP와 행동 요약이 든 표 */
+  raw: string;
+  /** 단계와 연결 */
+  kept: string;
+}
+
+const baseOf = (eventId: string, ts: number, ctx: InvContext, retain: Retention): Base => ({
   eventId,
   ts,
   ingestedAt: ctx.ingestedAt,
-  retainUntil,
+  retainUntil: retain.kept,
   rank: ingestRankOf(ctx.ingestedAt),
 });
 
@@ -282,15 +280,18 @@ export function accountIdsOf(record: string, value: Readonly<Record<string, unkn
 }
 
 /** 공연일로 정한 파기 시각. 모르는 회차·틀린 공연일이면 null */
-const retainFor = (eventId: string, ctx: InvContext): string | null => {
+const retainFor = (eventId: string, ctx: InvContext): Retention | null => {
   const perf = ctx.eventDates.get(eventId);
-  return perf ? retainUntilOf(perf) : null;
+  if (!perf) return null;
+  const raw = retainUntilOf(perf, 'inv.inv_request', ctx.retention);
+  const kept = retainUntilOf(perf, 'inv.inv_step', ctx.retention);
+  return raw && kept ? { raw, kept } : null;
 };
 
 /** 회차와 파기 시각이 정해진 Avro 사건의 공통 입력 */
 interface EventScope {
   eventId: string;
-  retain: string;
+  retain: Retention;
   ctx: InvContext;
 }
 
@@ -486,7 +487,7 @@ function mapBehaviorSignal(v: Record<string, unknown>, scope: EventScope): Mappe
           net_class: net,
           asn,
           ...features,
-          retain_until: retain,
+          retain_until: retain.raw,
           ingest_rank: b.rank,
         },
       },
@@ -567,7 +568,7 @@ interface RequestFields {
   ip: string;
   labels: string[];
   eventId: string;
-  retain: string;
+  retain: Retention;
 }
 
 /** 요청 칸을 확인해 값을 읽는다. 처음 어긋난 칸에서 거절·건너뜀을 돌려준다 */
@@ -622,7 +623,7 @@ function mapRequestFields(v: Record<string, unknown>, ctx: InvContext): MappedEv
       ja4: str(v.ja4, 128),
       edge_bot_labels: labels,
       device_ref: '',
-      retain_until: retain,
+      retain_until: retain.raw,
       ingest_rank: b.rank,
     },
   };

@@ -6,12 +6,12 @@
 // - 후보: R5(입장 토큰 없는 홀드)는 계정 하나도, R3의 다시 쓴 입장 링크·R6은 계정 둘 이상일 때,
 //   그 밖에는 계정 둘 이상이고 구매 수 > 1인 한도일 때다.
 import { canonicalize, sha256Hex } from './canonical.js';
+import { RULE_VERSION, ruleSetOf, type RuleSet, type RuleThresholds } from './rules.js';
 
 /** 근거 신호. 번호는 정본 §6.7.3의 규칙과 같다(LINK_GRAPH=R1, SYNC_STEPS=R2, VELOCITY=R3, TIMING_BASELINE=R4, BYPASS_TRACE=R5, POST_MATCH=R6) */
 export type FraudSignalName = 'LINK_GRAPH' | 'SYNC_STEPS' | 'VELOCITY' | 'TIMING_BASELINE' | 'BYPASS_TRACE' | 'POST_MATCH';
 export type ScoreBand = 'HIGH' | 'MEDIUM' | 'LOW';
 
-export const RULE_VERSION = 'fraud-rules-v1';
 export const SIGNAL_ORDER: readonly FraudSignalName[] = [
   'LINK_GRAPH',
   'SYNC_STEPS',
@@ -28,22 +28,7 @@ export const PURCHASE_SCORE = { ABOVE_LIMIT: 3, TRIPLE_LIMIT: 5 } as const;
 /** 점수 범주 경계: 이 점수 이상이면 HIGH·MEDIUM, 모자라면 LOW */
 export const SCORE_BANDS = { HIGH: 8, MEDIUM: 5 } as const;
 
-/** R2: 같은 단계를 이 시간 안에 밟은 계정들을 동시 행동으로 본다 */
-export const SYNC_WINDOW_MS = 200;
-/** R2: 동시 행동이 이만큼의 단계에서 나와야 신호다 */
-export const SYNC_MIN_STEPS = 3;
-/** R3: 같은 IP·기기의 속도를 재는 창 */
-export const VELOCITY_WINDOW_MS = 10 * 60_000;
-/** R3: 창 안 계정이 이만큼이면 속도 신호다 */
-export const VELOCITY_MIN_ACCOUNTS = 5;
-/** R1 약한 연결: 같은 IP를 이 시간 안에 쓴 계정들을 잇는다 */
-export const IP_WINDOW_MS = 10 * 60_000;
-/** R1 약한 연결: 한 값에 이보다 많은 계정이면 통신사 NAT 같은 공용 값일 수 있어 잇지 않는다 */
-export const WEAK_GROUP_MAX_ACCOUNTS = 20;
-/** R1 강한 연결: 결제 수단 하나를 이만큼의 계정이 쓰면 강한 연결이다(2계정은 약한 연결) */
-export const PAYMENT_STRONG_MIN_ACCOUNTS = 3;
-/** R4: 판매 시작부터 단계까지 걸린 시간의 하위 0.1%를 빠른 기준선으로 본다 */
-export const TIMING_PERCENTILE = 0.001;
+const MINUTE_MS = 60_000;
 /** R4: 표본이 이보다 적은 단계는 기준선을 만들지 않는다 */
 export const TIMING_MIN_SAMPLES = 100;
 /** R4: 빠른 단계가 이만큼이어야 신호다 */
@@ -96,7 +81,8 @@ export interface ExternalPost {
 export interface ClusterInput {
   eventId: string;
   snapshotVersion: number;
-  ruleVersion?: string;
+  /** 적용할 규칙 판. 없으면 배포된 기본 판이다 */
+  rules?: RuleSet;
   limitPerPerson: number;
   saleStartMs: number;
   links: readonly ClusterLink[];
@@ -339,13 +325,11 @@ function weakPairKey(a: string, b: string): string {
   return a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
 }
 
-function checkInputAndResolveRuleVersion(input: ClusterInput): string {
+function checkInput(input: ClusterInput): void {
   if (!input.eventId) throw new Error('후보: 회차 ID가 필요하다');
   assertInt('후보 판(snapshotVersion)', input.snapshotVersion, 1);
   assertInt('1인 한도(limitPerPerson)', input.limitPerPerson, 1);
   assertTime('판매 시작', input.saleStartMs);
-  const ruleVersion = input.ruleVersion ?? RULE_VERSION;
-  if (!ruleVersion) throw new Error('후보: 규칙 판이 필요하다');
   for (const l of input.links) {
     if (!l.accountId) throw new Error('후보: 연결의 계정 ID가 필요하다');
     assertTime('연결 본 시각', l.firstSeenAt);
@@ -359,7 +343,6 @@ function checkInputAndResolveRuleVersion(input: ClusterInput): string {
     if (!s.step) throw new Error('후보: 단계 이름이 필요하다');
     assertTime('단계 시각', s.ts);
   }
-  return ruleVersion;
 }
 
 /** 묶음 대상은 홀드·주문을 시도했거나 구매가 남은 계정이다(신호만 있고 대상이 아닌 계정은 묶지 않는다) */
@@ -416,7 +399,7 @@ function accountsByHostingAsn(requests: readonly ClusterRequest[]): Map<number, 
 }
 
 /** R1 연결 그래프: 강한 연결, 그리고 서로 다른 종류의 약한 연결 둘 이상으로 대상 계정을 잇는다 */
-function buildLinkGraph(targets: ReadonlySet<string>, links: readonly ClusterLink[], requests: readonly ClusterRequest[]) {
+function buildLinkGraph(targets: ReadonlySet<string>, links: readonly ClusterLink[], requests: readonly ClusterRequest[], rules: RuleThresholds) {
   const uf = unionFind(targets);
   const linkAccounts = new Set<string>();
   const strongGroups: StrongGroup[] = [];
@@ -438,7 +421,7 @@ function buildLinkGraph(targets: ReadonlySet<string>, links: readonly ClusterLin
   };
   /** 한 값을 함께 쓴 계정들을 둘씩 약한 연결로 잇는다. 공용 값일 만큼 많으면 잇지 않는다 */
   const addWeakGroup = (kind: string, accounts: string[]): void => {
-    if (accounts.length < 2 || accounts.length > WEAK_GROUP_MAX_ACCOUNTS) return;
+    if (accounts.length < 2 || accounts.length > rules.weakGroupMaxAccounts) return;
     markLinked(accounts);
     for (let i = 0; i < accounts.length; i += 1) {
       for (let j = i + 1; j < accounts.length; j += 1) addWeak(kind, accounts[i]!, accounts[j]!);
@@ -447,24 +430,24 @@ function buildLinkGraph(targets: ReadonlySet<string>, links: readonly ClusterLin
 
   // R1 강한 연결과 결제 수단 약한 연결
   for (const [kind, byValue] of accountsByLink(targets, links)) {
-    const strongMin = kind === 'PAYMENT_METHOD' ? PAYMENT_STRONG_MIN_ACCOUNTS : 2;
+    const strongMin = kind === 'PAYMENT_METHOD' ? rules.paymentStrongMinAccounts : 2;
     for (const accounts of byValue.values()) {
       const list = sortAccounts(accounts);
       if (list.length >= strongMin) {
         addStrong(kind, list);
-      } else if (kind === 'PAYMENT_METHOD' && list.length === 2) {
-        markLinked(list);
-        addWeak('PAYMENT_METHOD', list[0]!, list[1]!);
+      } else if (kind === 'PAYMENT_METHOD') {
+        // 다른 카드가 우연히 같은 값이 될 수 있어, 강한 연결의 수에 못 미치면 약한 연결로만 센다
+        addWeakGroup('PAYMENT_METHOD', list);
       }
     }
   }
 
-  // R1 약한 연결: 10분 창의 같은 IP(20계정 이하), 호스팅·프록시 같은 ASN(20계정 이하)
+  // R1 약한 연결: 창 안의 같은 IP, 호스팅·프록시 같은 ASN
   const byIp = new Map<string, ClusterRequest[]>();
   for (const r of requests) pushTo(byIp, r.ip, r);
   for (const list of byIp.values()) {
     list.sort((a, b) => a.ts - b.ts || cmp(a.accountId, b.accountId));
-    forEachTrailingWindow(list, (r) => r.ts, IP_WINDOW_MS, (window) => addWeakGroup('IP', sortAccounts(new Set(window.map((r) => r.accountId)))));
+    forEachTrailingWindow(list, (r) => r.ts, rules.ipWindowMinutes * MINUTE_MS, (window) => addWeakGroup('IP', sortAccounts(new Set(window.map((r) => r.accountId)))));
   }
   for (const accounts of accountsByHostingAsn(requests).values()) addWeakGroup('ASN', sortAccounts(accounts));
   for (const p of weakPairs.values()) if (p.kinds.size >= 2) uf.union(p.a, p.b);
@@ -472,8 +455,8 @@ function buildLinkGraph(targets: ReadonlySet<string>, links: readonly ClusterLin
   return { uf, linkAccounts, strongGroups, weakPairs };
 }
 
-/** R2 여러 계정이 같은 단계를 200ms 안에 밟은 일이 세 단계 이상 */
-function syncStepAccounts(steps: readonly ClusterStep[]): Set<string> {
+/** R2 여러 계정이 같은 단계를 거의 같은 때에 밟은 일이 여러 단계에서 나옴 */
+function syncStepAccounts(steps: readonly ClusterStep[], rules: RuleThresholds): Set<string> {
   const participants = new Set<string>();
   let syncStepCount = 0;
   const byStep = new Map<string, ClusterStep[]>();
@@ -484,7 +467,7 @@ function syncStepAccounts(steps: readonly ClusterStep[]): Set<string> {
   for (const list of byStep.values()) {
     list.sort((a, b) => a.ts - b.ts || cmp(a.accountId, b.accountId));
     let burst = false;
-    forEachTrailingWindow(list, (s) => s.ts, SYNC_WINDOW_MS, (window) => {
+    forEachTrailingWindow(list, (s) => s.ts, rules.syncWindowMs, (window) => {
       const accounts = new Set(window.map((s) => s.accountId));
       if (accounts.size < 2) return;
       burst = true;
@@ -492,21 +475,22 @@ function syncStepAccounts(steps: readonly ClusterStep[]): Set<string> {
     });
     if (burst) syncStepCount += 1;
   }
-  return syncStepCount >= SYNC_MIN_STEPS ? participants : new Set<string>();
+  return syncStepCount >= rules.syncMinSteps ? participants : new Set<string>();
 }
 
-/** R3 같은 IP·기기에서 10분 안 계정 5개 이상 */
-function velocityWindowAccounts(requests: readonly ClusterRequest[], deviceLinks: readonly ClusterLink[]): Set<string> {
+/** R3 같은 IP·기기에서 창 안에 오간 계정이 기준 이상 */
+function velocityWindowAccounts(requests: readonly ClusterRequest[], deviceLinks: readonly ClusterLink[], rules: RuleThresholds): Set<string> {
   const velocityAccounts = new Set<string>();
+  const windowMs = rules.velocityWindowMinutes * MINUTE_MS;
   const addCrowded = (window: readonly { accountId: string }[]): void => {
     const accounts = new Set(window.map((x) => x.accountId));
-    if (accounts.size >= VELOCITY_MIN_ACCOUNTS) for (const a of accounts) velocityAccounts.add(a);
+    if (accounts.size >= rules.velocityMinAccounts) for (const a of accounts) velocityAccounts.add(a);
   };
   const byVelocityIp = new Map<string, ClusterRequest[]>();
   for (const r of requests) pushTo(byVelocityIp, r.ip, r);
   for (const list of byVelocityIp.values()) {
     list.sort((a, b) => a.ts - b.ts);
-    forEachTrailingWindow(list, (r) => r.ts, VELOCITY_WINDOW_MS, addCrowded);
+    forEachTrailingWindow(list, (r) => r.ts, windowMs, addCrowded);
   }
   // 기기 속도는 처음·마지막으로 본 시각을 모두 쓴다. 한 번 본 시각만 쓰면 오래 함께 쓴 기기를 놓친다.
   const byDeviceUses = new Map<string, { accountId: string; at: number }[]>();
@@ -517,7 +501,7 @@ function velocityWindowAccounts(requests: readonly ClusterRequest[], deviceLinks
   }
   for (const list of byDeviceUses.values()) {
     list.sort((a, b) => a.at - b.at || cmp(a.accountId, b.accountId));
-    forEachTrailingWindow(list, (u) => u.at, VELOCITY_WINDOW_MS, addCrowded);
+    forEachTrailingWindow(list, (u) => u.at, windowMs, addCrowded);
   }
   return velocityAccounts;
 }
@@ -572,8 +556,8 @@ function admissionReuseAccounts(steps: readonly ClusterStep[], deviceLinks: read
   return admissionReuse;
 }
 
-/** R4 판매 시작부터 단계까지 하위 0.1%보다 빠른 단계 둘 이상 */
-function fastTimingAccounts(steps: readonly ClusterStep[], saleStartMs: number): Set<string> {
+/** R4 판매 시작부터 단계까지 걸린 시간이 그 회차에서 유난히 짧은 단계 둘 이상 */
+function fastTimingAccounts(steps: readonly ClusterStep[], saleStartMs: number, rules: RuleThresholds): Set<string> {
   const firstByStepAccount = new Map<string, Map<string, number>>();
   for (const s of steps) {
     if (!s.accountId) continue;
@@ -586,7 +570,7 @@ function fastTimingAccounts(steps: readonly ClusterStep[], saleStartMs: number):
   for (const byAccount of firstByStepAccount.values()) {
     const durations = [...byAccount.entries()].filter(([, d]) => d >= 0).sort((a, b) => a[1] - b[1]);
     if (durations.length < TIMING_MIN_SAMPLES) continue;
-    const threshold = durations[Math.floor(TIMING_PERCENTILE * (durations.length - 1))]![1];
+    const threshold = durations[Math.floor((rules.timingPercent / 100) * (durations.length - 1))]![1];
     for (const [a, d] of durations) {
       if (d < threshold) fastStepCount.set(a, (fastStepCount.get(a) ?? 0) + 1);
     }
@@ -732,17 +716,18 @@ function describeCluster(accounts: string[], evidence: ClusterEvidence): Candida
  * 입력 배열의 순서를 바꿔도 같은 답이 나오게 계정·신호를 정렬한다.
  */
 export function computeClusters(input: ClusterInput): ClusterResult {
-  const ruleVersion = checkInputAndResolveRuleVersion(input);
+  checkInput(input);
+  const { version: ruleVersion, thresholds: rules } = input.rules ?? ruleSetOf(RULE_VERSION);
   const purchases = purchasesOfSteps(input.steps);
   const targets = targetAccounts(input.steps, purchases);
-  const { uf, linkAccounts, strongGroups, weakPairs } = buildLinkGraph(targets, input.links, input.requests);
-  const syncAccounts = syncStepAccounts(input.steps);
+  const { uf, linkAccounts, strongGroups, weakPairs } = buildLinkGraph(targets, input.links, input.requests, rules);
+  const syncAccounts = syncStepAccounts(input.steps, rules);
   const deviceLinks = input.links.filter((l) => l.kind === 'DEVICE');
-  const velocityAccounts = velocityWindowAccounts(input.requests, deviceLinks);
+  const velocityAccounts = velocityWindowAccounts(input.requests, deviceLinks, rules);
   const admissionReuse = admissionReuseAccounts(input.steps, deviceLinks);
   // 다시 쓴 입장 링크도 R3 속도 신호다
   for (const a of admissionReuse) velocityAccounts.add(a);
-  const timingAccounts = fastTimingAccounts(input.steps, input.saleStartMs);
+  const timingAccounts = fastTimingAccounts(input.steps, input.saleStartMs, rules);
   const bypassAccounts = bypassHoldAccounts(input.links, input.steps);
 
   // 묶음(연결 요소) 만들기
@@ -791,6 +776,7 @@ export function computeClusters(input: ClusterInput): ClusterResult {
   return {
     ...body,
     candidateCount: clusters.filter((c) => c.candidate).length,
-    resultFingerprint: sha256Hex(canonicalize(body)),
+    // 이름이 같고 값이 다른 두 규칙이 같은 결과로 보이지 않게 값도 지문에 넣는다
+    resultFingerprint: sha256Hex(canonicalize({ ...body, thresholds: rules })),
   };
 }

@@ -1,16 +1,18 @@
 // 부정 예매 기록의 보존 끝 파기(docs/data.md §6, FR-044, ADR-0173 결정 7, ADR-0089, ADR-0555, ops 0091).
 // - 사건: 닫힌 뒤 3년. 지울 수 있는지는 DB 함수가 정한다(증거 묶음이 남았거나 이의·승인·제한이 끝나지 않으면 남긴다)
 // - 예매 제한: 끝나거나 풀렸거나 회원이 탈퇴한 뒤 3년(가장 이른 때부터 센다). 그 사건의 증거 묶음이 아직 남아 있으면 함께 남긴다
-// - 회차 기록: 사건에 이어지지 않은 후보 묶음과, 사건이 없는 회차의 계산·고정 기록. 공연일 + 30일(원천 보존 끝과 같은 때)
-// 앞의 둘은 릴레이의 정비 역할(ops_maintenance)이, 회차 기록은 회차 일정을 읽을 수 있는 ops-svc 프로세스(ops_app)가 지운다.
+// - 회차 기록: 사건에 이어지지 않은 후보 묶음과, 사건이 없는 회차의 계산·고정 기록. 조사 원천과 같은 때(나눠 두면 공연일 + 1년, 아니면 + 30일)
+// - 규칙 돌려 보기: 걸린 목록은 시험한 날 + 90일, 수는 2년(ADR-0701)
+// 사건·예매 제한과 시험의 수는 릴레이의 정비 역할(ops_maintenance)이, 회차 기록과 걸린 목록은 ops-svc 프로세스(ops_app)가 지운다.
 import { type Clock, type Database, type DbTransaction, deleteInBatches, eraseAndRecord, type MaintenanceTask } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { bookingRestrictionLockKey } from '../../domain/ports.js';
+import { RULE_TRIAL_LIST_KEEP_MS } from '../../domain/rule-trial.js';
 
 /** 한 트랜잭션에서 지우는 수 500 [가정] */
 export const FRAUD_RETENTION_BATCH = 500;
-/** 공연일 + 30일. 판매는 공연 시작 24시간 전에 끝나므로 판매 끝 + 31일이다(investigations.ts의 원천 보존 끝과 같다) */
-export const FRAUD_EVENT_KEEP_MS = 31 * 86_400_000;
+/** 규칙 돌려 보기의 수를 두는 기간 [가정]. 골드 집계와 같다 */
+const RULE_TRIAL_KEEP = '2 years';
 
 const idsOf = (r: unknown): string[] => (r as { rows: { id: string }[] }).rows.map((x) => x.id);
 
@@ -59,8 +61,31 @@ export class FraudRetention {
         select k.event_id::text as id from fraud_cluster k where not exists (select 1 from fraud_case c where c.cluster_id = k.id)
         union select r.event_id::text from fraud_cluster_run r where not exists (select 1 from fraud_case c where c.event_id = r.event_id)
         union select s.event_id::text from fraud_snapshot s where not exists (select 1 from fraud_case c where c.event_id = s.event_id)
+        union select b.event_id::text from fraud_step_baseline b
+        union select t.event_id::text from fraud_rule_trial t where exists (select 1 from fraud_rule_trial_cluster l where l.trial_id = t.id)
         order by 1`),
     );
+  }
+
+  /** 90일이 지난 걸린 목록. 사람을 가리키는 줄이라 파기 기록을 남긴다. 시험의 수는 남는다 */
+  purgeTrialLists(limit: number): Promise<number> {
+    const before = new Date(this.clock.now() - RULE_TRIAL_LIST_KEEP_MS);
+    return this.database.transaction(async (tx) => {
+      const refs = idsOf(
+        await tx.execute(sql`select t.id::text as id from fraud_rule_trial t where t.requested_at <= ${before}::timestamptz and exists (select 1 from fraud_rule_trial_cluster l where l.trial_id = t.id) order by t.id limit ${limit}`),
+      );
+      if (refs.length > 0) await eraseAndRecord(tx, this.clock, { service: 'ops-svc', target: 'fraud-rule-trial-list', basis: 'RETENTION_EXPIRED', refs, erasedAt: this.clock.now() });
+      return refs.length;
+    });
+  }
+
+  /** 2년이 지난 시험의 수. 사람을 가리키는 값이 없어 파기 기록을 남기지 않는다 */
+  async purgeTrials(limit: number): Promise<number> {
+    const rows = await this.database.db.execute(sql`
+      delete from fraud_rule_trial where id in (
+        select id from fraud_rule_trial where requested_at < ${new Date(this.clock.now())}::timestamptz - ${RULE_TRIAL_KEEP}::interval order by requested_at limit ${limit}
+      ) returning id::text as id`);
+    return idsOf(rows).length;
   }
 
   purgeEvents(refs: readonly string[]): Promise<number> {
@@ -76,5 +101,5 @@ export function fraudRetentionTasks(database: Database, clock: Clock): Maintenan
     when: 'daily',
     run: (signal) => deleteInBatches(clock, run, { batchSize: FRAUD_RETENTION_BATCH, ignoreWindow: true, ...(signal ? { signal } : {}) }),
   });
-  return [task('fraud-case-retention', (n) => store.purgeCases(n)), task('booking-restriction-retention', (n) => store.purgeRestrictions(n))];
+  return [task('fraud-case-retention', (n) => store.purgeCases(n)), task('booking-restriction-retention', (n) => store.purgeRestrictions(n)), task('fraud-rule-trial-retention', (n) => store.purgeTrials(n))];
 }

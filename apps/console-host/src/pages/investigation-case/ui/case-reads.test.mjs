@@ -21,6 +21,17 @@ const bundle = (over = {}) => ({ bundleId: 'b-1', caseId: 'case-1', status: 'SEA
 const page = (items) => ok({ items, nextCursor: null });
 const GRAPH = { nodes: [{ nodeId: 'n-1', kind: 'ACCOUNT', label: 'acc-1', inCluster: true }, { nodeId: 'n-9', kind: 'ACCOUNT', label: 'acc-9', inCluster: false }, { nodeId: 'ip-1', kind: 'IP', label: '203.0.113.0/24', inCluster: false }], edges: [{ from: 'n-1', to: 'ip-1', kind: 'IP', firstSeenAt: '2026-12-01T00:00:00.000Z', lastSeenAt: '2026-12-01T01:00:00.000Z', count: 1 }], truncated: false };
 
+const stepAt = (step, atMs, over = {}) => ({ step, atMs, tookMs: null, fast: false, togetherCount: 0, ...over });
+const STEP_TIMES = {
+  saleStartsAt: '2026-12-01T00:00:00.000Z',
+  baselines: [{ step: 'ADMIT', journeyCount: 400, p1Ms: 1_000, p50Ms: 60_000, p99Ms: 180_000 }, { step: 'SALE', journeyCount: 12, p1Ms: null, p50Ms: null, p99Ms: null }],
+  accounts: [
+    { accountId: 'acc-2', purchaseCount: 1, limitPerPerson: 4, journeyCount: 1, steps: [stepAt('HOLD_TRY', 72_800)] },
+    { accountId: 'acc-1', purchaseCount: 3, limitPerPerson: 4, journeyCount: 2, steps: [stepAt('QUEUE_ENTER', -400), stepAt('ADMIT', 72_000, { tookMs: 72_400 }), stepAt('HOLD_TRY', 72_900, { tookMs: 900, fast: true, togetherCount: 5 }), stepAt('SALE', 104_800)] },
+  ],
+  truncated: false,
+};
+
 async function openCase(t, routes = {}, { role = 'cs_lead', me = 'adm-me', wide = true } = {}) {
   const server = serverOf({
     'GET /v1/ops/auth/sessions/me': ok({ adminAccountId: me, displayName: '도윤', role, designations: ['FRAUD_INVESTIGATOR'], sessionId: 's' }),
@@ -28,6 +39,7 @@ async function openCase(t, routes = {}, { role = 'cs_lead', me = 'adm-me', wide 
     [`GET ${ONE}`]: ok(fraudCase()),
     [`GET ${ONE}/appeals`]: ok({ items: [] }),
     [`GET ${ONE}/graph`]: ok(GRAPH),
+    [`GET ${ONE}/step-times`]: ok(STEP_TIMES),
     [`GET ${CLUSTER}`]: ok({ clusterId: 'cluster-1', scoreBand: 'HIGH', purchaseCount: 27, limitPerPerson: 4, sharedAttributes: ['PAYMENT_METHOD', 'DEVICE'], signals: ['VELOCITY'] }),
     [`GET ${BUNDLES}`]: page([]),
     [`GET ${POSTS}`]: page([]),
@@ -69,17 +81,14 @@ test('FE-T50 사건을 열면 자료마다 한 번씩만 묻고(접속기록이 
   await s.change(field(s, '조사관 의견'), '쓰던 의견');
   await leaveAndReturn(s);
   assert.equal(field(s, '조사관 의견').value, '쓰던 의견');
-  assert.deepEqual([ONE, `${ONE}/graph`, `${ONE}/appeals`, CLUSTER, BUNDLES, POSTS].map((path) => s.server.count('GET', path)), [1, 1, 1, 1, 1, 1]);
+  assert.deepEqual([ONE, `${ONE}/graph`, `${ONE}/step-times`, `${ONE}/appeals`, CLUSTER, BUNDLES, POSTS].map((path) => s.server.count('GET', path)), [1, 1, 1, 1, 1, 1, 1]);
 });
 
-test('SCR-071 머리와 요약은 코드·계정 ID 대신 글을 보이고, 리플레이는 조사 원천으로 새 탭에 연다', async (t) => {
+test('SCR-071 머리와 요약은 코드·계정 ID 대신 글을 보인다', async (t) => {
   const s = await openCase(t, { [`GET ${ONE}`]: ok(fraudCase({ members: [member(1)], events: [event(1, 'CREATED', { reasonCategory: 'MACRO_BOT' }), event(2, 'NEW_KIND'), event(3, 'MEMBER_REMOVED', { accountId: 'acc-1', reason: '가족 계정' })] })) });
   const text = s.text();
   for (const shown of ['LUMEN 콘서트', '자동화 프로그램', '구매 27 / 한도 4', '결제 수단·기기', '속도 규칙', '사건을 만들고 조사를 시작함', '계정 1 · 묶음에서 뺌', '가족 계정', '그 밖의 기록']) assert.ok(text.includes(shown), shown);
   for (const code of ['MACRO_BOT', 'VELOCITY', 'NEW_KIND', 'INVESTIGATING', 'acc-1', '2026-12-02T']) assert.ok(!text.includes(code), code);
-  const replay = s.all((n) => n.tag === 'a' && textOf(n).includes('리플레이 열기'))[0];
-  assert.deepEqual([replay.getAttribute('target'), replay.getAttribute('rel')], ['_blank', 'noopener noreferrer']);
-  assert.match(replay.getAttribute('href'), /event=event-1&case=case-1/);
 });
 
 test('LCH-310 그래프·증거 저장소·소명 글을 읽지 못해도 그 자리에만 알리고 사건은 그대로 쓴다', async (t) => {
@@ -289,7 +298,7 @@ test('SCR-071 고소·고발용 요약은 서버가 준 이름으로 내려받�
     [`GET ${BUNDLES}`]: page([bundle()]),
     [EXPORT]: () => new Response(JSON.stringify({ kind: 'COMPLAINT' }), { status: 200, headers: { 'content-type': 'application/json', 'content-disposition': 'attachment; filename="complaint-7.json"' } }),
   });
-  const kind = () => s.all((n) => n.tag === 'select')[0];
+  const kind = () => s.all((n) => n.tag === 'select').find((n) => optionsOf(n).some((o) => o.value === 'COMPLAINT'));
   assert.deepEqual(optionsOf(kind()).map((o) => o.value), ['AUTHORITY', 'PROMOTER', 'COMPLAINT']);
   await s.change(kind(), 'COMPLAINT');
   await s.change(field(s, '내보내기 사유'), '고소장 첨부');
@@ -357,4 +366,60 @@ test('SCR-071 휴대폰에서는 보기만 한다: 고객에게 닿는 일과 �
   for (const name of [/판단|인정$|기각$/, /원문 열기/, /묶음에/, /메모 더하기/, /^정상 종료$/, /^내보내기$/, /소명 요청 보내기/, /조치 승인을/]) assert.equal(s.buttons(name).length, 0, String(name));
   assert.ok(s.text().includes('이의 판단은 태블릿이나 데스크톱에서 합니다'));
   assert.ok(s.text().includes('203.0.113.0/24'));
+});
+
+/** 단계 시각표 구역의 글 */
+const stepSection = (s) => s.all((n) => n.tag === 'section' && textOf(n).includes('단계 시각표')).at(-1);
+const twoMembers = { [`GET ${ONE}`]: ok(fraudCase({ members: [member(1), member(2)] })) };
+
+test('FX-T25 ⑧ 단계 시각표는 그림과 표의 내용이 같고, 표시가 글자로도 나오며, 계정은 이름으로만 보인다', async (t) => {
+  const s = await openCase(t, twoMembers);
+  const picture = stepSection(s);
+  const tracks = picture.querySelectorAll('svg').map((n) => n.getAttribute('aria-label'));
+  assert.deepEqual(tracks, ['첫 좌석 잡기 T+01:12.8', '대기열 진입 T−00:00.4, 입장 확정 T+01:12.0, 첫 좌석 잡기 T+01:12.9, 판매 T+01:44.8']);
+  const pictureText = textOf(picture);
+  await s.click(s.buttons('표로 보기').at(-1));
+  const table = textOf(stepSection(s));
+  for (const text of [pictureText, table]) {
+    for (const shown of ['계정 1', '계정 2', '빠름', '같은 때 5', '구매 3 / 한도 4', '1.0초 · 60.0초 · 180.0초', '표본이 적어 보이지 않습니다', '규칙에 걸렸다는 뜻이 아닙니다']) assert.ok(text.includes(shown), shown);
+    for (const code of ['acc-1', 'HOLD_TRY', 'QUEUE_ENTER']) assert.ok(!text.includes(code), code);
+  }
+  for (const shown of ['T−00:00.4', 'T+01:12.0', '72.4초 걸림', 'T+01:12.9', 'T+01:44.8', '기록 없음']) assert.ok(table.includes(shown), shown);
+});
+
+test('FX-T25 ⑥ 펼치기는 누를 때만 읽고 한 번에 한 계정만 펼치며, 행동 요약이 지워졌으면 그렇게 적는다', async (t) => {
+  const JOURNEYS = `${ONE}/journeys`;
+  const answer = (over = {}) => ok({ accountId: 'x', saleStartsAt: STEP_TIMES.saleStartsAt, behaviorAvailable: true, journeys: [{ holdTryCount: 2, events: [{ step: 'HOLD_TRY', atMs: 1_000, result: 'CONFLICT' }, { step: 'HOLD_TRY', atMs: 1_500, result: 'HELD' }], behaviors: [{ screen: 'SEAT', atMs: 900, windowMs: 5_000, pointerMoves: 3, pointerEntropy: 1.234, inputIntervalMeanMs: 41, inputIntervalStdMs: 2, scrollEvents: 7 }] }], ...over });
+  const s = await openCase(t, { ...twoMembers, [`GET ${JOURNEYS}`]: answer() });
+  const asked = () => s.server.calls.filter((c) => c.path === JOURNEYS).map((c) => /accountId=(acc-\d)/.exec(c.query)?.[1]);
+  assert.deepEqual(asked(), []);
+  const open1 = s.all((n) => n.tag === 'button' && n.getAttribute('aria-label') === '계정 1 펼치기')[0];
+  await s.click(open1);
+  await s.settle();
+  assert.equal(s.all((n) => n.tag === 'button' && n.getAttribute('aria-expanded') === 'true').length, 1);
+  for (const shown of ['좌석 잡기 2번', '이미 잡힌 좌석', '잡음', '좌석 선택', '1.23', '41 ± 2ms', '다른 계정과 견주지 않습니다']) assert.ok(s.text().includes(shown), shown);
+  s.server.routes[`GET ${JOURNEYS}`] = answer({ behaviorAvailable: false, journeys: [{ holdTryCount: 1, events: [], behaviors: [] }] });
+  await s.click(s.all((n) => n.tag === 'button' && n.getAttribute('aria-label') === '계정 2 펼치기')[0]);
+  await s.settle();
+  assert.ok(!s.text().includes('좌석 잡기 2번'));
+  assert.ok(s.text().includes('보존 기간이 지나 지웠습니다'));
+  assert.deepEqual(asked(), ['acc-1', 'acc-2']);
+});
+
+test('FX-T25 ⑦ FX-T27 원천이 만료되면 까닭만 알리고, 원래 IP를 지운 회차에서는 원문 열기를 보이지 않는다', async (t) => {
+  const removed = { ...GRAPH, nodes: GRAPH.nodes.map((n) => (n.kind === 'IP' ? { ...n, label: '주소 Zm9vYm', ipAvailable: false } : n)) };
+  const s = await openCase(t, { ...twoMembers, [`GET ${ONE}/step-times`]: status(410, 'investigation-source-expired'), [`GET ${ONE}/graph`]: ok(removed) });
+  assert.match(s.alerts(), /단계 시각표를 불러오지 못했습니다[^]*보존 기간이 지났습니다/);
+  assert.equal(stepSection(s).querySelectorAll('button').length, 0);
+  assert.ok(s.text().includes('원래 IP는 지웠습니다'));
+  await s.click(s.button('표로 보기'));
+  await s.click(s.button(/주소 Zm9vYm/));
+  assert.equal(s.buttons('원문 열기').length, 0);
+});
+
+test('FX-T28 ③ 규칙 돌려 보기에서 만든 사건에는 출처를 알리고, 그 밖의 사건에는 알리지 않는다', async (t) => {
+  const s = await openCase(t, { [`GET ${ONE}`]: ok(fraudCase({ ruleTrialId: 'trial-1' })), [`GET ${TWO}`]: ok(fraudCase({ caseId: 'case-2', ruleTrialId: null })) });
+  assert.ok(s.text().includes('아직 채택하지 않은 규칙으로 찾은 묶음입니다'));
+  await s.goTo('/investigations/case-2');
+  assert.ok(!s.text().includes('아직 채택하지 않은 규칙'));
 });

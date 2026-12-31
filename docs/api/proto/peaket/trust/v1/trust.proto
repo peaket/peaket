@@ -163,7 +163,7 @@ service TrustLabelService {
   //     (추천 적용 2026-10-30, docs/features/bot-defense.md §12).
   // 라벨은 telemetry.trust-verdicts(TrustVerdict category LABELED_BOT·LABELED_HUMAN)로 낸다. source는 표본 검토가 SAMPLE_REVIEW,
   // 부정구매 확인과 이의 제기 인정이 POST_LABEL이다(추천 적용 2026-10-30). 부정 예매 출처 둘(LABEL_SOURCE_FRAUD_ACTIONED·
-  // FRAUD_APPEAL_ACCEPTED)은 내지 않는다. 조사 갈래의 사람 단위 결과가 분석 실버(연구 갈래)로 가지 않게 하려는 것이다(ADR-0171 결정 2·6, 추천 적용 2026-10-31).
+  // FRAUD_APPEAL_ACCEPTED)은 내지 않는다. 조사 갈래의 사람 단위 결과가 분석 실버로 가지 않게 하려는 것이다(ADR-0171 결정 2·6, 추천 적용 2026-10-31).
   // 이의 제기 기각은 부르지 않는다. 기각은 '봇으로 확정'이 아니라 '판정을 유지함'이다(docs/features/bot-defense.md §12).
   // 추가 검증 실패, 허니팟 적중, 재평가 후보 같은 자동 신호로는 차단 기기 목록에 올리지 않는다(§9). 이 호출 말고는 목록에 올리는 길이 없다.
   rpc ApplyLabel(ApplyLabelRequest) returns (ApplyLabelResponse);
@@ -187,7 +187,7 @@ enum LabelSource {
   // (source_ref, pid, source)이고 source_version은 그 묶음 안에서 견준다. '같은 source_ref에 다른 source면 ALREADY_EXISTS' 규칙은 이 둘에는 쓰지 않는다
   // (docs/features/bot-defense.md §9, 추천 적용 2026-10-31).
   // 이 둘은 차단 기기 목록만 바꾸고 telemetry.trust-verdicts(TrustVerdict LABELED_BOT·LABELED_HUMAN)로 내지 않는다. 사람 단위 라벨이
-  // 분석 실버(연구 갈래)로 가면 조사 갈래와 이어지기 때문이다. 연구 갈래에는 회차 집계 라벨만 간다(ADR-0171 결정 2·6).
+  // 분석 실버로 가면 조사 갈래와 이어지기 때문이다. 분석 저장소에는 회차 집계 라벨만 간다(ADR-0171 결정 2·6).
   // 승인된 부정 예매 조치(표 취소·이용 제한)가 실행됨. label은 BOT만 받는다. 차단 기기 목록에 올리고 확정 출처를 적는다.
   LABEL_SOURCE_FRAUD_ACTIONED = 4;
   // 부정 예매 소명 인정, 또는 조치 뒤 이의 인정(되돌림). label은 HUMAN만 받는다. 판정 근거에 차단 기기 목록이 있었으면 그 키를 지운다.

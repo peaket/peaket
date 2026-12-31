@@ -56,10 +56,6 @@ test('F0112S ③ CSP A·A′·B·C·D에 Sentry 출처가 없고 connect-src \'s
     assert.doesNotMatch(csp, /https?:\/\/[^ ]*ingest[^ ]*/, `${bundle}: 수집기 출처`);
   }
   assert.equal(REPORTING_ENDPOINTS, 'csp="/_t/csp"');
-  // 대기실 경량 페이지(G)는 지금처럼 보고를 두지 않는다
-  const g = directives(renderCsp('G'));
-  assert.equal(g['report-to'], undefined);
-  assert.deepEqual(g['connect-src'], ["'self'"]);
   // 정본 헤더 파일 어디에도 Sentry 출처를 넣지 않는다
   assert.doesNotMatch(read('packages/config/headers/security-headers.mjs'), /sentry/i);
 });

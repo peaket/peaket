@@ -64,15 +64,6 @@ export const APPS = [
     probe: '/poc-seed-css.html',
     pages: [{ path: '/', row: '스캐너' }],
   },
-  {
-    name: 'forensics',
-    pkg: '@peaket/forensics',
-    dir: 'apps/forensics',
-    kind: 'vite',
-    port: 4105,
-    probe: '/poc-seed-css.html',
-    pages: [{ path: '/', row: '포렌식 리플레이(1단계 데모, 2단계 페이지)' }],
-  },
 ];
 
 /**

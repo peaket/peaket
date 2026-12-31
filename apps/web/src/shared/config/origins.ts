@@ -2,7 +2,6 @@
 // - 개발 서버(`next dev`)에서만 앱마다 개발 포트 주소로 잇는다(브리프 공통 규칙 '이동 링크').
 // - 운영 빌드에서 대기실(apps/web/queue-room)은 소비자 웹과 같은 www 출처라 상대 경로다(queue-room/src/config.ts와 같은 방식).
 // - 출처가 다른 앱은 공개 환경값(NEXT_PUBLIC_…_ORIGIN)으로 받고, 값이 없으면 정본 호스트 이름을 쓴다(docs/frontend.md §2.1).
-//   포렌식 2단계는 관제 호스트 아래 `/forensics`로 연다(docs/frontend.md §2.5).
 // `process.env.NODE_ENV`는 빌드 때 글자로 바뀌어, 운영 묶음에는 개발 주소가 남지 않는다.
 const DEV = process.env.NODE_ENV === 'development';
 /** 개발 서버 주소(포트는 design.md 결정 6: 웹 3000 · 파트너 3001 · 관제 3002 · 스캐너 3003 · 대기실 3004 · 포렌식 3005) */
@@ -15,7 +14,6 @@ export const ORIGINS = {
   scanner: process.env.NEXT_PUBLIC_SCANNER_ORIGIN || (DEV ? dev(3003) : 'https://scanner.peaket.example'),
   // 대기실은 운영처럼 같은 출처의 상대 경로다. 개발 서버는 next.config.ts가 대기실 개발 서버로 넘긴다(ADR-0211 결정 5)
   queueRoom: '',
-  forensics: process.env.NEXT_PUBLIC_FORENSICS_ORIGIN || (DEV ? dev(3005) : 'https://console.peaket.example/forensics'),
   /**
    * 팬 API(gw-fan) 출처(docs/frontend.md §2.1 `api`). 개발 서버에서 값이 없으면 비워 두고, 그때 본인확인 버튼은 퍼블리싱용 시험 창을 연다.
    * 로컬에서 실제 흐름을 돌릴 때는 게이트웨이 대역(scripts/local-fan-gateway.mjs) 주소를 넣는다(docs/features/identity.md §5)

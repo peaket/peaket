@@ -10,6 +10,10 @@ export const CHECK_RESULTS = ['MET', 'NOT_MET', 'INCONCLUSIVE'] as const;
 export const PARTNER_RESPONSES = ['ACCEPTED', 'DECLINED', 'NONE'] as const;
 
 export type DecisionStage = (typeof DECISION_STAGES)[number];
+/** 리포트 단계가 아니라 규칙 돌려 보기를 계기로 쓴 결정(ADR-0701). 응답에는 단계로 싣지 않는다 */
+export const TRIAL_TRIGGER = 'TRIAL';
+export const TRIAL_TRIGGER_RULE = 'fraud-rule-trial';
+export type DecisionTrigger = DecisionStage | typeof TRIAL_TRIGGER;
 export type DecisionKind = (typeof DECISION_KINDS)[number];
 export type EvidenceStrength = (typeof EVIDENCE_STRENGTHS)[number];
 export type DecisionStatus = (typeof DECISION_STATUSES)[number];
@@ -26,7 +30,9 @@ export interface DecisionRecord {
   readonly decisionId: string;
   readonly eventId: string;
   readonly triggerRule: string;
-  readonly triggerStage: DecisionStage;
+  readonly triggerStage: DecisionTrigger;
+  /** triggerStage가 TRIAL일 때만 있다 */
+  readonly fraudRuleTrialId?: string;
   readonly kind: DecisionKind;
   readonly summary: string;
   readonly decision: string;
@@ -49,7 +55,8 @@ export interface DecisionRecord {
 export interface DecisionDraft {
   readonly eventId: string;
   readonly triggerRule: string;
-  readonly triggerStage: DecisionStage;
+  readonly triggerStage: DecisionTrigger;
+  readonly fraudRuleTrialId?: string;
   readonly kind: DecisionKind;
   readonly summary: string;
   readonly decision: string;
@@ -87,24 +94,38 @@ const textOf = (v: unknown, max: number = DECISION_TEXT_MAX): string | undefined
   return clean.trim().length > 0 && clean.length <= max ? clean : undefined;
 };
 
+type DraftTrigger = Pick<DecisionDraft, 'triggerRule' | 'triggerStage' | 'fraudRuleTrialId'>;
+
+/** 결정의 계기. 리포트의 규칙과 단계, 아니면 규칙 돌려 보기 하나다. 섞이면 undefined */
+function triggerOf(input: Readonly<Record<string, unknown>>): DraftTrigger | undefined {
+  const { fraudRuleTrialId, triggerStage } = input;
+  if (fraudRuleTrialId === undefined) {
+    const triggerRule = textOf(input.triggerRule);
+    return triggerRule !== undefined && oneOf(DECISION_STAGES, triggerStage) ? { triggerRule, triggerStage } : undefined;
+  }
+  if (typeof fraudRuleTrialId !== 'string' || !isUuid(fraudRuleTrialId)) return undefined;
+  if (input.triggerRule !== undefined || triggerStage !== undefined || input.kind !== 'BOT_POLICY') return undefined;
+  return { triggerRule: TRIAL_TRIGGER_RULE, triggerStage: TRIAL_TRIGGER, fraudRuleTrialId: fraudRuleTrialId.toLowerCase() };
+}
+
 /** 작성 입력(계약 검사를 지난 값)에서 서버가 요구하는 칸을 확인한다. 빠졌거나 글이 상한을 넘거나 회차가 UUID가 아니면 undefined(400) */
 export function draftOf(input: Readonly<Record<string, unknown>>): DecisionDraft | undefined {
   const effect = input.expectedEffect as Record<string, unknown> | undefined;
   if (!nonEmpty(input.eventId) || !isUuid(input.eventId)) return undefined;
-  const [triggerRule, summary, decision, metric, target] = [input.triggerRule, input.summary, input.decision, effect?.metric, effect?.target].map((v) => textOf(v));
-  if (triggerRule === undefined || summary === undefined || decision === undefined || metric === undefined || target === undefined) return undefined;
+  const trigger = triggerOf(input);
+  const [summary, decision, metric, target] = [input.summary, input.decision, effect?.metric, effect?.target].map((v) => textOf(v));
+  if (trigger === undefined || summary === undefined || decision === undefined || metric === undefined || target === undefined) return undefined;
   // 선택 칸은 비어 있어도 되지만, 글이 있으면 같은 규칙이다
   const [revertCondition, ref] = [input.revertCondition, input.ref].map((v) => (nonEmpty(v) ? textOf(v) : null));
   if (revertCondition === undefined || ref === undefined) return undefined;
-  if (!oneOf(DECISION_STAGES, input.triggerStage) || !oneOf(DECISION_KINDS, input.kind) || !oneOf(EVIDENCE_STRENGTHS, input.evidenceStrength)) return undefined;
+  if (!oneOf(DECISION_KINDS, input.kind) || !oneOf(EVIDENCE_STRENGTHS, input.evidenceStrength)) return undefined;
   const partnerNote = nonEmpty(input.partnerNote) ? textOf(input.partnerNote, PARTNER_NOTE_MAX) : null;
   // 파트너에게 보일 글은 파트너 권고에만 붙는다
   if (partnerNote === undefined || (partnerNote !== null && input.kind !== 'PARTNER_RECOMMENDATION')) return undefined;
   const checkAfterEvents = typeof effect?.checkAfterEvents === 'number' ? effect.checkAfterEvents : undefined;
   return {
     eventId: input.eventId.toLowerCase(),
-    triggerRule,
-    triggerStage: input.triggerStage,
+    ...trigger,
     kind: input.kind,
     summary,
     decision,
@@ -167,7 +188,8 @@ export interface DecisionRecordView {
   readonly decisionId: string;
   readonly eventId: string;
   readonly triggerRule: string;
-  readonly triggerStage: DecisionStage;
+  readonly triggerStage?: DecisionStage;
+  readonly fraudRuleTrialId?: string;
   readonly kind: DecisionKind;
   readonly summary: string;
   readonly decision: string;
@@ -188,7 +210,8 @@ export function decisionView(r: DecisionRecord): DecisionRecordView {
     decisionId: r.decisionId,
     eventId: r.eventId,
     triggerRule: r.triggerRule,
-    triggerStage: r.triggerStage,
+    ...(r.triggerStage === TRIAL_TRIGGER ? {} : { triggerStage: r.triggerStage }),
+    ...(r.fraudRuleTrialId !== undefined ? { fraudRuleTrialId: r.fraudRuleTrialId } : {}),
     kind: r.kind,
     summary: r.summary,
     decision: r.decision,

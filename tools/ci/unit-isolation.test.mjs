@@ -252,7 +252,7 @@ const DIRECT = new RegExp(
 const KNOWN_LEAKS = {
   'identity-svc': ['test/outbound-trace.test.ts'],
   'trust-svc': ['test/outbound-trace.test.ts'],
-  'ops-svc': ['test/research-export-http.test.ts'],
+  'ops-svc': ['test/alertmanager-sync.test.ts'],
 };
 
 /** 나누기 전의 목록: include는 test 아래의 모든 .test.ts다. core-svc만 node --test로 도는 migration 시험을 뺀다 */

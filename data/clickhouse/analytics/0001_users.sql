@@ -31,13 +31,6 @@ CREATE SETTINGS PROFILE IF NOT EXISTS an_rt_profile
 CREATE SETTINGS PROFILE IF NOT EXISTS an_transform_profile
   SETTINGS max_memory_usage = 4294967296, max_threads = 4, priority = 10;
 
--- 실버 조회(가명정보 취급자·연구 갈래): 읽기 전용, 60초·4GiB.
--- readonly = 1이면 질의가 설정을 바꿀 수 없다. 연구 내보내기의 Arrow 출력 설정 둘은 프로필 값과 같을 때만 통과하므로 여기 둔다(ADR-0526).
-CREATE SETTINGS PROFILE IF NOT EXISTS an_forensic_profile
-  SETTINGS readonly = 1, max_execution_time = 60 CHANGEABLE_IN_READONLY, max_memory_usage = 4294967296,
-           output_format_arrow_compression_method = 'none', output_format_arrow_low_cardinality_as_dictionary = 0,
-           log_comment = '' CHANGEABLE_IN_READONLY;
-
 -- 3. 사용자
 CREATE USER IF NOT EXISTS bronze_writer IDENTIFIED WITH sha256_password BY '${PEAKET_ANALYTICS_BRONZE_WRITER_PASSWORD}';
 CREATE USER IF NOT EXISTS an_intake IDENTIFIED WITH sha256_password BY '${PEAKET_ANALYTICS_AN_INTAKE_PASSWORD}';
@@ -46,7 +39,6 @@ CREATE USER IF NOT EXISTS an_ops_reader IDENTIFIED WITH sha256_password BY '${PE
 CREATE USER IF NOT EXISTS an_partner_reader IDENTIFIED WITH sha256_password BY '${PEAKET_ANALYTICS_AN_PARTNER_READER_PASSWORD}' SETTINGS PROFILE 'an_readonly_profile';
 CREATE USER IF NOT EXISTS an_ranking_reader IDENTIFIED WITH sha256_password BY '${PEAKET_ANALYTICS_AN_RANKING_READER_PASSWORD}' SETTINGS PROFILE 'an_readonly_profile';
 CREATE USER IF NOT EXISTS an_grafana_reader IDENTIFIED WITH sha256_password BY '${PEAKET_ANALYTICS_AN_GRAFANA_READER_PASSWORD}' SETTINGS PROFILE 'an_readonly_profile';
-CREATE USER IF NOT EXISTS an_forensic_reader IDENTIFIED WITH sha256_password BY '${PEAKET_ANALYTICS_AN_FORENSIC_READER_PASSWORD}' SETTINGS PROFILE 'an_forensic_profile';
 CREATE USER IF NOT EXISTS an_rt_reader IDENTIFIED WITH sha256_password BY '${PEAKET_ANALYTICS_AN_RT_READER_PASSWORD}' SETTINGS PROFILE 'an_rt_profile';
 CREATE USER IF NOT EXISTS an_audit_reader IDENTIFIED WITH sha256_password BY '${PEAKET_ANALYTICS_AN_AUDIT_READER_PASSWORD}' SETTINGS PROFILE 'an_readonly_profile';
 CREATE USER IF NOT EXISTS rt_writer IDENTIFIED WITH sha256_password BY '${PEAKET_ANALYTICS_RT_WRITER_PASSWORD}';

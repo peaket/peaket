@@ -4,7 +4,7 @@
 //   계정 칸은 원문 그대로 두고, 여정으로 짐작한 계정은 journey_account_id에 따로 적는다. 여정의 계정이 여럿이면 비운다.
 // - 파일은 ClickHouse가 만든 Arrow 스트림 바이트 그대로다. 문장은 queries.json에 남는다.
 import type { EvidenceRow } from '../domain/fraud-evidence.js';
-import { problem } from '../domain/investigation.js';
+import { problem, type FraudSnapshotRecord } from '../domain/investigation.js';
 import type { EvidenceInventory, InvestigationStore } from '../domain/ports.js';
 
 /** 기관 제출로 한 표에서 읽는 행 상한 [가정]. 법정 자료 추출의 한 항목 상한과 같다 */
@@ -32,10 +32,16 @@ const TABLES: readonly TableSpec[] = [
   { table: 'inv_link', at: 'last_seen_at', order: 'kind, value, account_id, pid, journey_id', hasAccount: true, columns: ['event_id', 'kind', 'value', 'account_id', 'pid', 'journey_id', 'source', 'first_seen_at', 'last_seen_at', 'ingested_at'] },
 ];
 
+/** 원래 IP와 행동 요약을 없앤 회차에 남은 표(ADR-0668) */
+const REDUCED_TABLES: readonly TableSpec[] = [
+  { table: 'inv_request_reduced', at: 'ts', order: 'request_id', hasAccount: true, columns: ['event_id', 'request_id', 'ts', 'ingested_at', 'journey_id', 'gateway', 'route_kind', 'status', 'account_id', 'pid', 'ip_ref', 'asn', 'net_class', 'device_ref'] },
+  ...TABLES.filter((t) => t.table === 'inv_step' || t.table === 'inv_link'),
+];
+
 /** IPv4는 IPv6 꼴(::ffff:a.b.c.d)로 들어 있어 풀어 적는다 */
 const columnSql = (c: string): string => (c === 'ip' ? `replaceRegexpOne(IPv6NumToString(t.ip), '^::ffff:', '') AS ip` : `t.${c} AS ${c}`);
 
-const tableSql = (s: TableSpec, accounts: string): string =>
+const tableSql = (s: TableSpec, accounts: string, requestTable: string): string =>
   `SELECT ${s.columns.map(columnSql).join(', ')}, j.journey_account_id AS journey_account_id
      FROM inv.${s.table} AS t FINAL
      LEFT JOIN (
@@ -43,7 +49,7 @@ const tableSql = (s: TableSpec, accounts: string): string =>
          FROM (
            SELECT journey_id, account_id FROM inv.inv_step FINAL WHERE event_id = {eventId:String} AND journey_id <> '' AND account_id <> ''
            UNION ALL
-           SELECT journey_id, account_id FROM inv.inv_request FINAL WHERE event_id = {eventId:String} AND journey_id <> '' AND account_id <> ''
+           SELECT journey_id, account_id FROM inv.${requestTable} FINAL WHERE event_id = {eventId:String} AND journey_id <> '' AND account_id <> ''
          )
         GROUP BY journey_id
        HAVING countIf(account_id NOT IN (${accounts})) = 0
@@ -64,7 +70,9 @@ export class ClickHouseEvidenceInventory implements EvidenceInventory {
   }
 
   async read(i: Parameters<EvidenceInventory['read']>[0]): ReturnType<EvidenceInventory['read']> {
-    const snapshots = await this.#snapshots(i.eventId, i.snapshotVersions);
+    const latest = await this.d.snapshots.latestSnapshot(i.eventId);
+    const snapshots = this.#snapshots(latest, i.snapshotVersions);
+    const tables = latest?.reduced ? REDUCED_TABLES : TABLES;
     const accountIds = [...new Set(i.accountIds.filter((a) => a !== ''))];
     // 계정을 모두 뺀 사건은 기록 파일이 없다
     if (accountIds.length === 0) return { files: [], snapshots };
@@ -74,8 +82,8 @@ export class ClickHouseEvidenceInventory implements EvidenceInventory {
 
     const files: { name: string; table: string; sql: string; arrow: Uint8Array; rows: EvidenceRow[] }[] = [];
     // 표 하나가 메모리 상한에 가까울 수 있어 하나씩 읽는다
-    for (const spec of TABLES) {
-      const sql = tableSql(spec, accounts);
+    for (const spec of tables) {
+      const sql = tableSql(spec, accounts, tables[0]!.table);
       try {
         const rows = i.need === 'ARROW' ? [] : await this.#rows(spec, sql, params);
         const arrow = i.need === 'ROWS' ? new Uint8Array() : await this.d.reader.bytes(sql, params, 'ArrowStream');
@@ -98,11 +106,10 @@ export class ClickHouseEvidenceInventory implements EvidenceInventory {
     });
   }
 
-  async #snapshots(eventId: string, versions: readonly number[]): Promise<{ version: number; invHash: string; tableRowCounts: Record<string, number> }[]> {
+  #snapshots(latest: FraudSnapshotRecord | null, versions: readonly number[]): { version: number; invHash: string; tableRowCounts: Record<string, number> }[] {
     if (versions.length === 0) return [];
-    const latest = await this.d.snapshots.latestSnapshot(eventId);
     // 부르는 쪽은 마지막 판만 묻는다. 그사이 새 판이 생겼으면 다음에 다시 읽는다
     if (!latest || versions.some((v) => v !== latest.version)) throw problem('dependency-unavailable', 503, '기록 고정 판이 바뀌었습니다');
-    return [{ version: latest.version, invHash: latest.invHash, tableRowCounts: latest.rowCounts }];
+    return [{ version: latest.version, invHash: latest.invHash, tableRowCounts: latest.reduced?.rowCounts ?? latest.rowCounts }];
   }
 }

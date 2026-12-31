@@ -40,7 +40,6 @@
     "@peaket/onsale-window": "workspace:*",
     "@peaket/platform": "workspace:*",
     "@prometheus-io/client": "^0.16.1",
-    "apache-arrow": "21.2.0",
     "canonicalize": "5.1.0",
     "drizzle-orm": "0.45.4",
     "fastify": "^5.12.7",

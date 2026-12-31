@@ -3,12 +3,13 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { type Clock, CLOCK } from '@peaket/platform';
 import { DecisionRecords } from './application/decision-records.js';
-import type { DecisionStore, DecisionTriggerSource } from './domain/ports.js';
+import type { DecisionStore, DecisionTriggerSource, RuleTrialTriggerSource } from './domain/ports.js';
 import { OpsDecisionsController } from './inbound/ops-decisions.controller.js';
 
 export interface DecisionsModuleDeps {
   readonly store: DecisionStore;
   readonly triggers: DecisionTriggerSource;
+  readonly trials?: RuleTrialTriggerSource;
 }
 
 @Module({})
@@ -20,7 +21,7 @@ export class DecisionsModule {
       providers: [
         {
           provide: DecisionRecords,
-          useFactory: (clock: Clock) => new DecisionRecords({ store: deps.store, triggers: deps.triggers, clock }),
+          useFactory: (clock: Clock) => new DecisionRecords({ store: deps.store, triggers: deps.triggers, ...(deps.trials ? { trials: deps.trials } : {}), clock }),
           inject: [CLOCK],
         },
       ],

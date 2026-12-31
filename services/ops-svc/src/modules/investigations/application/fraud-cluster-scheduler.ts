@@ -61,6 +61,11 @@ export class FraudClusterScheduler {
   readonly #lastRunVersion = new Map<string, number>();
   constructor(private readonly d: FraudClusterSchedulerDeps) {}
 
+  /** 후보 계산이나 기록 고정이 도는 중인가 */
+  get busy(): boolean {
+    return this.#running;
+  }
+
   async tick(): Promise<FraudClusterTickResult> {
     if (this.#running) return { snapshots: 0, runs: 0, errors: 0, skipped: true };
     this.#running = true;
@@ -132,6 +137,8 @@ export class FraudClusterScheduler {
     // 이 판의 후보 계산 시도가 아직 없으면 이어서 부른다(재시작·저장 뒤 중단 복구).
     // 실패 시도가 남아 있으면 자동 재시도를 이어서 한다(프로세스가 시도 사이에 죽은 경우).
     const lastRun = await this.d.store.latestRun(window.eventId);
+    // 새 규칙 판은 배포 뒤에 시작하는 회차부터 쓴다. 회차 중간에 규칙이 바뀌면 판끼리 견줄 수 없다(§3.2)
+    const ruleVersion = lastRun?.ruleVersion ?? this.d.ruleVersion ?? 'fraud-rules-v1';
     if (lastRun && lastRun.snapshotVersion > latest.version) return { snapshots, runs };
     if (lastRun && lastRun.snapshotVersion === latest.version) {
       if (lastRun.status === 'FAILED' && autoRetriesLeftOf(lastRun) > 0 && (this.#lastRunVersion.get(window.eventId) ?? 0) < latest.version) {
@@ -143,7 +150,7 @@ export class FraudClusterScheduler {
           // 후보 계산은 고정 시각까지의 누적 기록을 읽는다. range_from은 판 해시의 증분 범위이지 후보 입력 범위가 아니다.
           rangeFromMs: null,
           limitPerPerson: window.limitPerPerson,
-          ruleVersion: this.d.ruleVersion ?? 'fraud-rules-v1',
+          ruleVersion,
           trigger: 'AUTO_RETRY',
           startAttempt: lastRun.attempt + 1,
         });
@@ -161,7 +168,7 @@ export class FraudClusterScheduler {
       // 후보 계산은 고정 시각까지의 누적 기록을 읽는다. 판 2부터 증분만 읽으면 기존 연결·누적 구매가 사라진다.
       rangeFromMs: null,
       limitPerPerson: window.limitPerPerson,
-      ruleVersion: this.d.ruleVersion ?? 'fraud-rules-v1',
+      ruleVersion,
       trigger: 'SCHEDULED',
     });
     this.#lastRunVersion.set(window.eventId, latest.version);

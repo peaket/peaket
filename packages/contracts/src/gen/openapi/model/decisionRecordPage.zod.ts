@@ -24,6 +24,7 @@ export const DecisionRecordPage = zod.object({
   "items": zod.array(zod.object({
   "decisionId": zod.string().optional(),
   "eventId": zod.string().optional(),
+  "fraudRuleTrialId": zod.uuid().optional().describe('규칙 돌려 보기를 계기로 쓴 결정이면 그 시험 번호. 이때 triggerStage는 없다(ADR-0701)'),
   "triggerRule": zod.string().optional(),
   "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
   "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),

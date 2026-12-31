@@ -206,7 +206,13 @@ export type ProblemType =
   | 'fraud-case-not-found'
   | 'fraud-case-state'
   | 'fraud-report-not-ready'
+  | 'fraud-rule-trial-disabled'
+  | 'fraud-rule-trial-in-progress'
+  | 'fraud-rule-trial-invalid'
+  | 'fraud-rule-trial-list-expired'
+  | 'fraud-rule-trial-rate-limited'
   | 'fraud-run-in-progress'
+  | 'fraud-run-not-done'
   | 'fraud-run-not-failed'
   | 'fraud-run-retrying'
   | 'fraud-summary-not-viewed'
@@ -457,8 +463,6 @@ export type ProblemType =
   | 'promoter-mismatch'
   | 'provider-down'
   | 'proxy-approval-forbidden'
-  | 'pseudonym-handler-required'
-  | 'pseudonymization-review-pending'
   | 'purchase-limit-exceeded'
   | 'purchase-seq-reused'
   | 'purchase-session-ended'
@@ -504,7 +508,6 @@ export type ProblemType =
   | 'rejection-not-allowed'
   | 'reoffer-not-allowed'
   | 'report-limited'
-  | 'research-export-not-ready'
   | 'reserved-seat-invited'
   | 'reserved-seat-schedule-invalid'
   | 'reserved-seat-state-conflict'
@@ -881,7 +884,13 @@ export const PROBLEM_TYPES = {
   'fraud-case-not-found': { status: 404, title: "조사 사건을 찾을 수 없습니다" },
   'fraud-case-state': { status: 409, title: "지금 사건 상태에서는 할 수 없습니다" },
   'fraud-report-not-ready': { status: 404, title: "부정 예매 리포트가 아직 없습니다" },
+  'fraud-rule-trial-disabled': { status: 403, title: "이 환경에서는 규칙 돌려 보기를 쓸 수 없습니다" },
+  'fraud-rule-trial-in-progress': { status: 409, title: "이 회차에서 다른 시험을 계산하고 있습니다" },
+  'fraud-rule-trial-invalid': { status: 422, title: "바꿀 값이 범위를 벗어났거나 지금 값과 같습니다" },
+  'fraud-rule-trial-list-expired': { status: 410, title: "걸린 목록의 보존 기간이 지났습니다" },
+  'fraud-rule-trial-rate-limited': { status: 429, title: "오늘 돌릴 수 있는 횟수를 다 썼습니다" },
   'fraud-run-in-progress': { status: 409, title: "분석이 아직 돌고 있습니다" },
+  'fraud-run-not-done': { status: 409, title: "이 회차의 후보 묶음이 나온 뒤에 돌릴 수 있습니다" },
   'fraud-run-not-failed': { status: 409, title: "다시 돌릴 실패한 분석이 없습니다" },
   'fraud-run-retrying': { status: 409, title: "분석을 자동으로 다시 시도하고 있습니다" },
   'fraud-summary-not-viewed': { status: 409, title: "사건 요약을 먼저 열어 보세요" },
@@ -1132,8 +1141,6 @@ export const PROBLEM_TYPES = {
   'promoter-mismatch': { status: 422, title: "계정의 파트너사와 다릅니다" },
   'provider-down': { status: 503, title: "지금은 본인확인을 할 수 없습니다" },
   'proxy-approval-forbidden': { status: 403, title: "대리 승인은 현장 책임자만 할 수 있습니다" },
-  'pseudonym-handler-required': { status: 403, title: "가명정보 취급자만 할 수 있습니다" },
-  'pseudonymization-review-pending': { status: 403, title: "가명 처리 검토 중입니다" },
   'purchase-limit-exceeded': { status: 422, title: "1인 구매 한도를 넘었습니다" },
   'purchase-seq-reused': { status: 401, title: "이미 받은 요청 번호입니다" },
   'purchase-session-ended': { status: 401, title: "예매 시간이 끝났습니다" },
@@ -1179,7 +1186,6 @@ export const PROBLEM_TYPES = {
   'rejection-not-allowed': { status: 403, title: "판정 전 반려는 commander만 할 수 있습니다" },
   'reoffer-not-allowed': { status: 409, title: "받은 티켓은 다시 양도할 수 없습니다. 결제자에게 돌려주세요" },
   'report-limited': { status: 429, title: "오늘은 더 신고할 수 없습니다" },
-  'research-export-not-ready': { status: 409, title: "연구용 내보내기를 아직 만드는 중입니다" },
   'reserved-seat-invited': { status: 409, title: "초대권이 나간 좌석입니다" },
   'reserved-seat-schedule-invalid': { status: 422, title: "자동으로 풀 시각이 올바르지 않습니다" },
   'reserved-seat-state-conflict': { status: 409, title: "이미 풀렸거나 이 회차의 유보석이 아닙니다" },

@@ -18,6 +18,7 @@ import type {
   InvestigationStore,
 } from '../domain/ports.js';
 import { CaseAlreadyExistsError, InvalidListCursorError } from '../domain/ports.js';
+import type { StepBaseline } from '../domain/step-times.js';
 
 const clone = <T>(v: T): T => structuredClone(v);
 const OPEN: readonly FraudCaseStatus[] = ['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'OBJECTED'];
@@ -37,6 +38,9 @@ export class MemoryInvestigationStore implements InvestigationStore {
   readonly clustersByRun = new Map<string, string[]>();
   readonly clusterRuleVersions = new Map<string, string>();
   readonly cases = new Map<string, FraudCaseRecord>();
+  readonly baselines = new Map<string, StepBaseline[]>();
+  /** 규칙 돌려 보기에서 이미 사건으로 옮긴 줄 → 사건 번호 */
+  readonly casesFromTrial = new Map<string, string>();
   readonly idempotent = new Map<string, MemoryIdempotent>();
   readonly auditsWrites: boolean;
 
@@ -62,6 +66,18 @@ export class MemoryInvestigationStore implements InvestigationStore {
   async latestSnapshot(eventId: string): Promise<FraudSnapshotRecord | null> {
     const rows = [...this.snapshots.values()].filter((s) => s.eventId === eventId).sort((a, b) => b.version - a.version);
     return rows[0] ? clone(rows[0]) : null;
+  }
+  async getSnapshot(eventId: string, version: number): Promise<FraudSnapshotRecord | null> {
+    const s = this.snapshots.get(this.#snapshotKey(eventId, version));
+    return s ? clone(s) : null;
+  }
+  async putStepBaselines(eventId: string, snapshotVersion: number, baselines: readonly StepBaseline[]): Promise<void> {
+    const key = this.#snapshotKey(eventId, snapshotVersion);
+    if (baselines.length > 0 && !this.baselines.has(key)) this.baselines.set(key, clone([...baselines]));
+  }
+  async stepBaselines(eventId: string): Promise<StepBaseline[]> {
+    const latest = Math.max(0, ...[...this.baselines.keys()].filter((k) => k.startsWith(`${eventId}:`)).map((k) => Number(k.slice(eventId.length + 1))));
+    return clone(this.baselines.get(this.#snapshotKey(eventId, latest)) ?? []);
   }
   async verifySnapshot(eventId: string, version: number, status: 'OK' | 'MISMATCH', nowMs: number): Promise<void> {
     const s = this.snapshots.get(this.#snapshotKey(eventId, version));
@@ -108,7 +124,7 @@ export class MemoryInvestigationStore implements InvestigationStore {
     cursor?: string;
     limit: number;
   }): Promise<{ items: FraudClusterRecord[]; nextCursor: string | null }> {
-    const rows = [...this.clusters.values()].filter((c) => c.eventId === q.eventId && c.generation === q.generation);
+    const rows = [...this.clusters.values()].filter((c) => c.eventId === q.eventId && c.generation === q.generation && !c.ruleTrialId);
     rows.sort((a, b) => {
       if (q.sort === 'LATEST') return b.createdAtMs - a.createdAtMs || cmp(a.clusterId, b.clusterId);
       if (q.sort === 'PURCHASE_RATIO_DESC') {
@@ -141,7 +157,7 @@ export class MemoryInvestigationStore implements InvestigationStore {
     return { kind: 'replay', result: clone(found.result) };
   }
 
-  #remember(i: IdempotentWrite, result: unknown): void {
+  rememberResult(i: IdempotentWrite, result: unknown): void {
     this.idempotent.set(this.#idemKey(i), { requestHash: new Uint8Array(i.requestHash), result: clone(result) });
   }
 
@@ -154,10 +170,14 @@ export class MemoryInvestigationStore implements InvestigationStore {
       }
     }
     if ([...this.cases.values()].some((x) => x.clusterId === c.clusterId)) throw new CaseAlreadyExistsError();
-    if (this.cases.has(c.caseId)) throw new CaseAlreadyExistsError();
+    if (this.cases.has(c.caseId) || (o?.fromTrial && this.casesFromTrial.has(o.fromTrial.rowId))) throw new CaseAlreadyExistsError();
     if (o?.audit && this.auditAppend) await this.auditAppend(o.audit);
+    if (o?.fromTrial) {
+      this.casesFromTrial.set(o.fromTrial.rowId, c.caseId);
+      this.clusters.set(c.clusterId, clone(o.fromTrial.cluster));
+    }
     this.cases.set(c.caseId, clone(c));
-    if (o?.idem) this.#remember(o.idem, o.result);
+    if (o?.idem) this.rememberResult(o.idem, o.result);
     return o?.idem ? { replayed: false } : undefined;
   }
 
@@ -201,7 +221,7 @@ export class MemoryInvestigationStore implements InvestigationStore {
     if (o?.audit && this.auditAppend) await this.auditAppend(o.audit);
     const merged: FraudCaseRecord = { ...clone(c), events: [...current.events.map((e) => ({ ...e, detail: e.detail ? { ...e.detail } : null })), ...events.map((e) => ({ ...e, detail: e.detail ? { ...e.detail } : null }))] };
     this.cases.set(c.caseId, merged);
-    if (o?.idem) this.#remember(o.idem, o.result);
+    if (o?.idem) this.rememberResult(o.idem, o.result);
     return { ok: true, replayed: false };
   }
   async markAppealSubmitted(caseId: string, accountId: string, nowMs: number): Promise<boolean> {
@@ -220,6 +240,9 @@ export class MemoryInvestigationStore implements InvestigationStore {
   }
   async hasOpenCase(eventId: string): Promise<boolean> {
     return [...this.cases.values()].some((c) => c.eventId === eventId && c.closedAtMs === null && OPEN.includes(c.status));
+  }
+  async frozenEvents(): Promise<string[]> {
+    return [...new Set([...this.snapshots.values()].map((s) => s.eventId))].sort(cmp);
   }
   async openCaseEvents(): Promise<string[]> {
     return [...new Set([...this.cases.values()].filter((c) => c.closedAtMs === null && OPEN.includes(c.status)).map((c) => c.eventId))];

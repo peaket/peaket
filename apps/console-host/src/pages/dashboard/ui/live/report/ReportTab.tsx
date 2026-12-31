@@ -23,22 +23,13 @@ import { TimelineSection } from './TimelineSection';
 /** 종료 뒤에 이어지는 일. 지정이 있는 사람에게만 보인다(d5 §3.3 '지정 메뉴') */
 function FollowUpLinks({ role, designations }: { role: string; designations: readonly string[] }) {
   const canInvestigate = (role === 'commander' || role === 'cs_lead') && designations.includes('FRAUD_INVESTIGATOR');
-  const canExportResearch = role === 'commander' && designations.includes('PSEUDONYM_HANDLER');
-  if (!canInvestigate && !canExportResearch) return null;
+  if (!canInvestigate) return null;
   return (
     <div className="row wrap" style={{ gap: 16 }}>
-      {canInvestigate ? (
-        <Link className="link-more" to="/investigations">
-          부정 거래 조사
-          <i className="ic ic-chevron-right" aria-hidden="true" />
-        </Link>
-      ) : null}
-      {canExportResearch ? (
-        <Link className="link-more" to="/research-exports">
-          연구 내보내기
-          <i className="ic ic-chevron-right" aria-hidden="true" />
-        </Link>
-      ) : null}
+      <Link className="link-more" to="/investigations">
+        부정 거래 조사
+        <i className="ic ic-chevron-right" aria-hidden="true" />
+      </Link>
     </div>
   );
 }

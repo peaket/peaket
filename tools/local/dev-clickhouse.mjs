@@ -75,6 +75,7 @@ export async function migrateClickhouse({ root, exec, password }) {
     ...migrationStatements(join(dir, 'bronze'), 'single'),
     ...analytics('0001_users.sql').map((s) => fillPasswords(s, password)),
     ...analytics('0002_reader_grants.sql').filter((s) => s.includes(' ON bronze.')),
+    ...analytics('0005_drop_forensic_reader.sql'),
   ];
   for (const s of statements) await exec(s);
 }

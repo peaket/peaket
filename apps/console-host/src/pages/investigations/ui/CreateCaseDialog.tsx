@@ -1,4 +1,4 @@
-// SCR-070 사건 만들기 확인 대화상자. 만들면 그 사건의 작업대(SCR-071)로 간다.
+// SCR-070 사건 만들기 확인 대화상자. 후보 묶음과 규칙 돌려 보기의 걸린 묶음이 함께 쓴다. 만들면 그 사건의 작업대(SCR-071)로 간다.
 import { useId, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type { FraudCaseCreate } from '@peaket/api-client/model';
@@ -6,16 +6,18 @@ import { CaseStatusBadge } from '@peaket/ds/CaseStatusBadge';
 import { toast } from '@peaket/ds/Toast';
 import { REASON_LABEL, linkKindsText, purchaseVsLimit, signalsText } from '@/entities/fraud-case';
 import { Overlay } from '@/shared/ui/Overlay';
-import { createCaseBody, type ClusterRow } from '../model/investigations';
+import { createCaseBody, type CaseSource, type ClusterRow } from '../model/investigations';
 import { investigations, type InvestigationDesk } from '../model/use-investigation-desk';
 
 export interface CreateCaseDialogProps {
-  cluster: ClusterRow;
+  /** 확인해 보일 묶음의 요약 */
+  cluster: Pick<ClusterRow, 'accountCount' | 'purchaseCount' | 'limitPerPerson' | 'sharedAttributes' | 'signals' | 'scoreBand'>;
+  source: CaseSource;
   desk: InvestigationDesk;
   onClose(): void;
 }
 
-export function CreateCaseDialog({ cluster, desk, onClose }: CreateCaseDialogProps) {
+export function CreateCaseDialog({ cluster, source, desk, onClose }: CreateCaseDialogProps) {
   const id = useId();
   const navigate = useNavigate();
   const [reason, setReason] = useState('');
@@ -27,7 +29,7 @@ export function CreateCaseDialog({ cluster, desk, onClose }: CreateCaseDialogPro
     e.preventDefault();
     if (reason === '') return setError('사유 범주를 골라 주세요');
     setError('');
-    const body = createCaseBody(cluster.clusterId, reason) as FraudCaseCreate;
+    const body = createCaseBody(source, reason) as FraudCaseCreate;
     const result = await desk.run(async (send) => {
       const { createOpsFraudCase } = await investigations();
       return (await send(['case', body], (key) => createOpsFraudCase(body, { headers: { 'Idempotency-Key': key } }))).data;
@@ -43,8 +45,9 @@ export function CreateCaseDialog({ cluster, desk, onClose }: CreateCaseDialogPro
 
   /** 거절한 답에는 사건 번호가 없어 묶음을 다시 읽어 찾는다. 목록도 함께 새로 읽어 단추 대신 그 사건이 보이게 한다 */
   const findExisting = async () => {
+    if (!('clusterId' in source)) return desk.reload('cases');
     const { getOpsFraudCluster } = await investigations();
-    const found = await getOpsFraudCluster(cluster.clusterId).catch(() => null);
+    const found = await getOpsFraudCluster(source.clusterId).catch(() => null);
     setExistingId(found?.data.caseId ?? null);
     await desk.reload('overview', 'clusters', 'cases');
   };
@@ -70,6 +73,7 @@ export function CreateCaseDialog({ cluster, desk, onClose }: CreateCaseDialogPro
             {Object.entries(REASON_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
+        {'ruleTrialClusterId' in source ? <p className="banner banner-info" role="note">아직 채택하지 않은 규칙으로 찾은 묶음입니다. 사건과 승인 요약에 그렇게 남습니다</p> : null}
         <p className="t-sm" id={`${id}-d`}>사건을 만들어도 팬 계정·티켓은 바뀌지 않습니다. 양도 잠금은 소명을 요청할 때 겁니다. 만든 사람이 담당이 됩니다</p>
         {error ? (
           <p className="error-msg" role="alert">

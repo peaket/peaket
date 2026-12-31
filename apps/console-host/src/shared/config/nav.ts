@@ -3,7 +3,6 @@
 // 봇 표본 검토(SCR-067)는 commander 보드에 없어(표에서 cs_agent·cs_lead만 검토) 'CS·승인' 묶음 끝에 둔다(추천안).
 // '부정 거래 조사'(SCR-070·071)는 역할이 아니라 지정으로 그린다: commander·cs_lead이면서 부정 거래 조사관 지정(FRAUD_INVESTIGATOR)이 있을 때만,
 // 법정 조치 바로 아래(control-tower §9.2, d5 §3.3 '지정 메뉴'). 캔버스 보드가 없는 항목이다(add-fraud-investigation-screens).
-// '연구 리플레이'도 지정으로 그린다: 가명정보 취급자(PSEUDONYM_HANDLER)로 지정된 commander에게만(forensic-replay §6.8).
 import type { ConsoleNavGroup, ConsoleRole, ConsoleTabItem } from '@peaket/ds/ConsoleShell';
 
 type Key =
@@ -12,7 +11,6 @@ type Key =
   | 'audit'
   | 'compliance'
   | 'investigations'
-  | 'research-exports'
   | 'cs-inbox'
   | 'customers'
   | 'cs-approvals'
@@ -43,7 +41,6 @@ const ITEMS: Record<Key, { label: string; href: string; icon: string }> = {
   audit: { label: '감사·리플레이', href: '/audit', icon: 'history' },
   compliance: { label: '법정 조치', href: '/compliance', icon: 'scale' },
   investigations: { label: '부정 거래 조사', href: '/investigations', icon: 'shield' },
-  'research-exports': { label: '연구 리플레이', href: '/research-exports', icon: 'play' },
   'cs-inbox': { label: 'CS 처리함', href: '/cs/inbox', icon: 'inbox' },
   customers: { label: '팬 조회', href: '/customers', icon: 'search' },
   'cs-approvals': { label: '승인 업무', href: '/cs/approvals', icon: 'stamp' },
@@ -73,7 +70,7 @@ export const BOARD_BADGES: Partial<Record<Key, NavBadge>> = {
 };
 
 const GROUPS: { title?: string; keys: Key[] }[] = [
-  { keys: ['dashboard', 'commands', 'audit', 'compliance', 'investigations', 'research-exports'] },
+  { keys: ['dashboard', 'commands', 'audit', 'compliance', 'investigations'] },
   { title: 'CS·승인', keys: ['cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'bot-review'] },
   { title: '판매·정산', keys: ['sale-reviews', 'production-images', 'search-names', 'settlements', 'partners'] },
   { title: '현장·계정', keys: ['scanner-devices', 'accounts', 'notices', 'notification-templates'] },
@@ -82,10 +79,9 @@ const GROUPS: { title?: string; keys: Key[] }[] = [
 /** 지정이 있어야 보이는 메뉴(역할 표 ALL과 따로 본다) */
 const DESIGNATED: Partial<Record<Key, { roles: readonly ConsoleRole[]; designation: string }>> = {
   investigations: { roles: ['commander', 'cs_lead'], designation: 'FRAUD_INVESTIGATOR' },
-  'research-exports': { roles: ['commander'], designation: 'PSEUDONYM_HANDLER' },
 };
 
-/** 역할이 보는 메뉴 묶음. 지정이 필요한 메뉴(부정 거래 조사·연구 리플레이)는 역할과 지정을 함께 볼 때만 더한다 */
+/** 역할이 보는 메뉴 묶음. 지정이 필요한 메뉴(부정 거래 조사)는 역할과 지정을 함께 볼 때만 더한다 */
 export function navFor(role: ConsoleRole, designations: readonly string[] = [], badges: Partial<Record<Key, NavBadge>> = {}): ConsoleNavGroup[] {
   const allowed = new Set<Key>(ALL[role]);
   for (const [k, rule] of Object.entries(DESIGNATED) as [Key, { roles: readonly ConsoleRole[]; designation: string }][]) {

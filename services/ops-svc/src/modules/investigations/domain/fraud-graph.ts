@@ -22,6 +22,8 @@ export interface FraudGraphScope {
   readonly caseId: string;
   readonly eventId: string;
   readonly accountIds: readonly string[];
+  /** 원래 IP를 없앤 회차인가. 그러면 IP 점은 같은 IP인지만 가르고 원래 값은 열 수 없다(ADR-0700) */
+  readonly ipRemoved?: boolean;
 }
 
 /** fraud_graph_node 한 행. IP는 refValue가 비고 대표 요청 ID가 있으며 그 밖은 그 반대다 */
@@ -163,6 +165,9 @@ interface NodeCandidate {
   readonly inCluster: boolean;
 }
 
+/** 원래 IP가 없는 점의 이름. 바꾼 값의 앞부분으로 점끼리만 구분한다 */
+const removedIpLabel = (ref: string): string => `주소 ${ref.slice(0, 6)}`;
+
 const KIND_ORDER: Record<FraudGraphEdgeKind, number> = { ACCOUNT: 0, IP: 1, ASN: 2, DEVICE: 3, CONTACT: 4, PAYMENT_METHOD: 5, IDENTITY_CONFLICT: 6 };
 
 const compareNodes = (a: NodeCandidate, b: NodeCandidate): number => {
@@ -232,11 +237,12 @@ function createCandidates(scopeAccounts: ReadonlySet<string>) {
 type CandidateGraph = ReturnType<typeof createCandidates>;
 
 /** 요청 행 하나에서 ACCOUNT·IP·ASN 점과 계정→IP·계정→ASN 선 */
-function addRequestRow(graph: CandidateGraph, row: GraphRequestRow): void {
+function addRequestRow(graph: CandidateGraph, row: GraphRequestRow, ipRemoved: boolean): void {
   const accountId = typeof row.account_id === 'string' ? row.account_id : '';
   if (accountId === '' || !graph.scopeAccounts.has(accountId)) return;
   const rawIp = typeof row.ip === 'string' ? row.ip : '';
-  if (rawIp === '' || maskGraphIp(rawIp) === 'unknown') return;
+  const ipLabel = ipRemoved ? removedIpLabel(rawIp) : maskGraphIp(rawIp);
+  if (rawIp === '' || ipLabel === 'unknown') return;
   const asn = Number(row.asn);
   if (!Number.isInteger(asn) || asn < 0 || asn > ASN_MAX) return;
   const firstSeenAtMs = finiteOf(row.first_seen_at_ms);
@@ -248,7 +254,7 @@ function addRequestRow(graph: CandidateGraph, row: GraphRequestRow): void {
   const accountKey = `ACCOUNT:${accountId}`;
   const ipKey = `IP:${rawIp}`;
   graph.addNode('ACCOUNT', accountId, accountId, accountId, null);
-  graph.addNode('IP', rawIp, maskGraphIp(rawIp), '', sourceRequestId);
+  graph.addNode('IP', rawIp, ipLabel, '', sourceRequestId);
   graph.addEdge('IP', accountKey, ipKey, firstSeenAtMs, lastSeenAtMs, count);
   if (asn > 0) {
     graph.addNode('ASN', String(asn), String(asn), String(asn), null);
@@ -327,7 +333,7 @@ export function planFraudGraph(i: {
   readonly newId: () => string;
 }): FraudGraphPlan {
   const graph = createCandidates(new Set(i.scope.accountIds.filter((a) => a !== '')));
-  for (const row of i.requests) addRequestRow(graph, row);
+  for (const row of i.requests) addRequestRow(graph, row, i.scope.ipRemoved === true);
   for (const row of i.links) addLinkRow(graph, row);
 
   const { kept, keptEdges, truncated } = cutToLimits(graph);
@@ -357,7 +363,13 @@ export function graphViewOf(i: {
   readonly scope: FraudGraphScope;
 }): FraudGraphView {
   const nodeIdOf = new Map(i.nodes.map((n) => [n.internalKey, n.nodeId]));
-  const nodes = i.nodes.map((n): FraudGraphNode => ({ nodeId: n.nodeId, kind: n.kind, label: n.label, inCluster: n.inCluster }));
+  const nodes = i.nodes.map((n): FraudGraphNode => ({
+    nodeId: n.nodeId,
+    kind: n.kind,
+    label: n.label,
+    inCluster: n.inCluster,
+    ...(n.kind === 'IP' ? { ipAvailable: i.scope.ipRemoved !== true } : {}),
+  }));
   const edges: FraudGraphEdge[] = [];
   for (const edge of i.edges) {
     const from = nodeIdOf.get(edge.fromKey);

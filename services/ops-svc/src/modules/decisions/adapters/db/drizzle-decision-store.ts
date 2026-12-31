@@ -5,7 +5,7 @@
 import { IdempotencyStore, systemClock, type Clock, type Database, type DbTransaction } from '@peaket/platform';
 import { and, desc, eq, isNotNull, lt, ne, or, type SQL } from 'drizzle-orm';
 import { appendAuditIn } from '../../../audit/index.js';
-import type { CheckResult, DecisionKind, DecisionRecord, DecisionStage, DecisionStatus, EvidenceStrength, PartnerResponse } from '../../domain/decision.js';
+import type { CheckResult, DecisionKind, DecisionRecord, DecisionStage, DecisionTrigger, DecisionStatus, EvidenceStrength, PartnerResponse } from '../../domain/decision.js';
 import type { DecisionAudit, DecisionIdempotency, DecisionListQuery, DecisionStore } from '../../domain/ports.js';
 import { decisionRecord } from './schema.js';
 
@@ -15,7 +15,8 @@ const recordOf = (r: Row): DecisionRecord => ({
   decisionId: r.id,
   eventId: r.eventId,
   triggerRule: r.triggerRule,
-  triggerStage: r.triggerStage as DecisionStage,
+  triggerStage: r.triggerStage as DecisionTrigger,
+  ...(r.fraudRuleTrialId !== null ? { fraudRuleTrialId: r.fraudRuleTrialId } : {}),
   kind: r.kind as DecisionKind,
   summary: r.summary,
   decision: r.decision,
@@ -52,6 +53,7 @@ export class DrizzleDecisionStore implements DecisionStore {
             eventId: record.eventId,
             triggerRule: record.triggerRule,
             triggerStage: record.triggerStage,
+            fraudRuleTrialId: record.fraudRuleTrialId ?? null,
             kind: record.kind,
             summary: record.summary,
             decision: record.decision,

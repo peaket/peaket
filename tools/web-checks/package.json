@@ -41,15 +41,10 @@
     "console-demo": "playwright test -c playwright.console-demo.config.mjs",
     "console-extract": "playwright test -c playwright.console-extract.config.mjs",
     "console-fraud": "playwright test -c playwright.console-fraud.config.mjs",
-    "console-research": "playwright test -c playwright.console-research.config.mjs",
     "console-accounts": "playwright test -c playwright.console-accounts.config.mjs",
     "scanner-enroll": "playwright test -c playwright.scanner-enroll.config.mjs",
     "scanner-scan": "playwright test -c playwright.scanner-scan.config.mjs",
-    "scanner-t1": "playwright test -c playwright.scanner-t1.config.mjs",
-    "forensics": "playwright test -c playwright.forensics.config.mjs",
-    "forensics-seed": "playwright test -c playwright.forensics-seed.config.mjs",
-    "forensics-files": "playwright test -c playwright.forensics-files.config.mjs",
-    "forensics-fx-t5": "node forensics/measure-fx-t5.mjs"
+    "scanner-t1": "playwright test -c playwright.scanner-t1.config.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

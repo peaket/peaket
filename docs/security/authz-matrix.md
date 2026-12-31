@@ -282,7 +282,7 @@ docs/api/openapi.yaml의 모든 작업은 허용 역할 칸 `x-peaket-roles`를 
 | type | 상태 | 뜻 | 남기는 곳 |
 | --- | --- | --- | --- |
 | `investigator-required` | 403 | 조사 경로를 부른 계정에 살아 있는 `FRAUD_INVESTIGATOR` 지정이 없다(identity-svc가 답하지 않아도 같다) | 감사 기록, 관리 계정 접속기록(권한 밖 시도, 점검 규칙 `OUT_OF_SCOPE`) |
-| `fraud-rule-trial-disabled` | 403 | 규칙 돌려 보기를 끈 환경에서 조사관이 불렀다(기본값은 켜짐, ADR-0668 결정 6). `pseudonym-handler-required`는 연구 갈래와 함께 없앤다 | 감사 기록 |
+| `fraud-rule-trial-disabled` | 403 | 규칙 돌려 보기를 끈 환경에서 조사관이 불렀다(기본값은 켜짐, ADR-0668 결정 6). | 감사 기록 |
 | `fraud-approver-ineligible` | 403 | `FRAUD_ACTION`을 가명정보 취급자 지정이 있는 commander가 승인·반려하려 했다 | 감사 기록, 승인 업무 기록 |
 | `designation-target-not-eligible` | 422 | 조사관 지정 대상이 commander·`cs_lead`가 아니다 | 권한 부여 내역(거절) |
 | `designation-conflict` | 409 | 조사관과 가명정보 취급자를 한 계정에 함께 두려 했다 | 권한 부여 내역(거절) |

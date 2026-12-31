@@ -17,6 +17,9 @@ export interface InvestigationsOverview {
   summary: { clusterCount: number; caseCount: number; byStatus: Record<string, number>; actionedTicketCount: number; restrictedAccountCount: number; appealAcceptedRatio: number | null };
   cancelDeadlineAt: string | null;
   sourceExpiresAt: string | null;
+  /** 원래 IP와 행동 요약을 지우는 때. 나눠 두지 않는 환경이면 null */
+  ipExpiresAt: string | null;
+  ipRemovedAt: string | null;
 }
 
 export interface ClusterRow {
@@ -89,6 +92,8 @@ export function mapOverview(raw: Record<string, unknown>, eventId: string): Inve
     },
     cancelDeadlineAt: typeof raw.cancelDeadlineAt === 'string' ? raw.cancelDeadlineAt : null,
     sourceExpiresAt: typeof raw.sourceExpiresAt === 'string' ? raw.sourceExpiresAt : null,
+    ipExpiresAt: typeof raw.ipExpiresAt === 'string' ? raw.ipExpiresAt : null,
+    ipRemovedAt: typeof raw.ipRemovedAt === 'string' ? raw.ipRemovedAt : null,
   };
 }
 
@@ -129,6 +134,24 @@ export function appendRows<T>(rows: readonly T[], more: readonly T[], idOf: (row
 /** 조사용 기록의 보존 기간이 지났는가. 지나면 후보를 다시 셀 수 없고 증거 묶음만 남는다(ADR-0173 결정 7) */
 export const isSourceExpired = (o: InvestigationsOverview, now: string): boolean => o.sourceExpiresAt !== null && Date.parse(o.sourceExpiresAt) <= Date.parse(now);
 
+const DAY_MS = 86_400_000;
+const NOTICE_DAYS = 7;
+
+export interface RemovalNotice {
+  what: string;
+  at: string;
+  /** 7일 안에 지운다 */
+  isSoon: boolean;
+}
+/** 다음에 지울 것과 그때. 다 지웠으면 null이다(ADR-0700) */
+export function nextRemoval(o: InvestigationsOverview, now: string): RemovalNotice | null {
+  const [next] = [
+    ...(o.ipExpiresAt && !o.ipRemovedAt ? [{ what: '원래 IP와 행동 요약', at: o.ipExpiresAt }] : []),
+    ...(o.sourceExpiresAt ? [{ what: '조사 기록 전부', at: o.sourceExpiresAt }] : []),
+  ].filter((x) => Date.parse(x.at) > Date.parse(now));
+  return next ? { ...next, isSoon: Date.parse(next.at) - Date.parse(now) <= NOTICE_DAYS * DAY_MS } : null;
+}
+
 const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 /** 적은 글(건 번호만이거나 CS 처리함 건의 주소)에서 건 번호를 찾는다. 없으면 undefined */
 export const reportCaseIdIn = (text: string): string | undefined => UUID_IN_TEXT.exec(text)?.[0].toLowerCase();
@@ -138,8 +161,10 @@ export function canRerun(o: InvestigationsOverview): boolean {
   return o.rerunAllowed && o.latestRun?.status === 'FAILED' && o.latestRun.autoRetriesLeft === 0;
 }
 
-export function createCaseBody(clusterId: string, reasonCategory: string): { clusterId: string; reasonCategory: string } {
-  return { clusterId: clusterId.trim(), reasonCategory: reasonCategory.trim() };
+/** 사건을 만들 묶음: 후보 묶음이나 규칙 돌려 보기에서 새로 걸린 줄 */
+export type CaseSource = { clusterId: string } | { ruleTrialClusterId: string };
+export function createCaseBody(source: CaseSource, reasonCategory: string): CaseSource & { reasonCategory: string } {
+  return { ...source, reasonCategory };
 }
 
 /**
@@ -264,6 +289,11 @@ const PROBLEM_TEXTS: Readonly<Record<string, string>> = {
   'fraud-run-in-progress': '이미 후보를 다시 계산하고 있습니다',
   'fraud-run-retrying': '자동으로 다시 하고 있습니다. 끝난 뒤에 다시 돌릴 수 있습니다',
   'fraud-run-not-failed': '마지막 계산이 실패하지 않아 다시 돌리지 않습니다. 화면을 새로 고쳐 확인해 주세요',
+  'fraud-run-not-done': '이 회차의 후보 묶음이 나온 뒤에 돌릴 수 있습니다',
+  'fraud-rule-trial-in-progress': '이 회차에서 다른 시험을 계산하고 있습니다. 끝난 뒤 다시 돌려 주세요',
+  'fraud-rule-trial-rate-limited': '오늘 돌릴 수 있는 횟수를 다 썼습니다. 내일 다시 돌릴 수 있습니다',
+  'fraud-rule-trial-invalid': '바꿀 값이 범위를 벗어났거나 지금 값과 같습니다',
+  'fraud-rule-trial-list-expired': '걸린 목록은 보존 기간이 지나 지웠습니다. 결과 수만 남아 있습니다',
   'investigation-source-expired': '이 회차의 조사용 기록은 보존 기간이 지났습니다. 증거 묶음만 볼 수 있습니다',
   'external-post-source-invalid': "신고 출처에는 문의 유형이 '외부 되팔이 게시물 신고'인 건 번호만 넣을 수 있습니다",
   'external-post-capture-type-invalid': 'PNG·JPEG·PDF 파일만 올릴 수 있습니다',

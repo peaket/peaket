@@ -6,11 +6,16 @@
 import { spawn } from 'node:child_process';
 import {
   clustersFromForensics,
+  ruleSetFromForensics,
+  ruleTrialFromForensics,
   snapshotFromForensics,
   verifySnapshotDecision,
   type FraudSnapshotRecord,
+  type ReducedSnapshotRecord,
 } from '../domain/investigation.js';
 import type { FraudForensicsRunner, FraudSnapshotFreezer, SnapshotVerifier } from '../domain/ports.js';
+import { RULE_TRIAL_TIMEOUT_MS, type RuleThresholdChanges, type RuleThresholds } from '../domain/rule-trial.js';
+import type { RuleTrialRunner } from '../domain/rule-trial-ports.js';
 import type { SaleScheduleSource } from '../../readiness/index.js';
 
 /** 후보 계산·기록 고정 한 번의 시간 제한 [가정]. 정본 §7.2의 10분 목표와 같은 값이다. */
@@ -94,6 +99,26 @@ export function clusterArgs(i: InvForensicsClusterInput): string[] {
     '--rule-version',
     i.ruleVersion,
     ...(i.postsPath ? ['--posts', i.postsPath] : []),
+  ];
+}
+
+/** 후보 계산과 같은 입력에 바꿀 기준값만 더한다. 값은 JSON 한 인자로 넘어가 옵션으로 읽히지 않는다 */
+export function ruleTrialArgs(i: InvForensicsClusterInput & { readonly changes: RuleThresholdChanges }): string[] {
+  return ['trial', ...clusterArgs(i).slice(1), '--thresholds', JSON.stringify(i.changes)];
+}
+
+export function reducedSnapshotArgs(s: FraudSnapshotRecord): string[] {
+  return [
+    'reduced-snapshot',
+    '--event',
+    s.eventId,
+    '--version',
+    String(s.version),
+    '--original-hash',
+    s.invHash,
+    '--frozen-at',
+    iso(s.frozenAtMs),
+    ...(s.rangeFromMs === null ? [] : ['--range-from', iso(s.rangeFromMs)]),
   ];
 }
 
@@ -257,8 +282,22 @@ export class InvForensicsCli {
     return freezeDecisionOf(await this.#json(freezeArgs(i)));
   }
 
-  async #json(args: readonly string[]): Promise<unknown> {
-    const timeoutMs = this.c.timeoutMs ?? INV_FORENSICS_CLI_TIMEOUT_MS;
+  async ruleTrial(i: InvForensicsClusterInput & { readonly changes: RuleThresholdChanges }): Promise<unknown> {
+    return this.#json(ruleTrialArgs(i), RULE_TRIAL_TIMEOUT_MS);
+  }
+
+  async rules(ruleVersion: string): Promise<unknown> {
+    return this.#json(['rules', '--rule-version', ruleVersion]);
+  }
+
+  /** 원래 IP를 없앤 판의 해시 */
+  async reducedHash(s: FraudSnapshotRecord): Promise<{ hash: string; tableHashes: Record<string, string> }> {
+    const raw = (await this.#json(reducedSnapshotArgs(s))) as { reducedHash?: unknown; tableHashes?: unknown };
+    if (typeof raw.reducedHash !== 'string' || typeof raw.tableHashes !== 'object' || raw.tableHashes === null) throw new InvForensicsCliError('줄인 판 해시의 모양이 틀렸다', 'OTHER');
+    return { hash: raw.reducedHash, tableHashes: raw.tableHashes as Record<string, string> };
+  }
+
+  async #json(args: readonly string[], timeoutMs = this.c.timeoutMs ?? INV_FORENSICS_CLI_TIMEOUT_MS): Promise<unknown> {
     const result = await this.#spawn({
       command: [this.c.nodePath ?? process.execPath, this.c.scriptPath, ...args],
       env: this.#env,
@@ -338,11 +377,45 @@ export class InvForensicsClusterRunner implements FraudForensicsRunner {
   }
 }
 
+/** 규칙 돌려 보기를 `trial` CLI로 계산한다(ADR-0701) */
+export class InvForensicsRuleTrialRunner implements RuleTrialRunner {
+  /** 배포된 규칙 판은 프로세스가 사는 동안 바뀌지 않는다 */
+  readonly #rules = new Map<string, Promise<RuleThresholds>>();
+
+  constructor(private readonly d: { readonly cli: InvForensicsCli; readonly limitPerPerson: number; readonly postsPath?: string }) {}
+
+  rules(ruleVersion: string): Promise<RuleThresholds> {
+    const known = this.#rules.get(ruleVersion);
+    if (known) return known;
+    const read = this.d.cli.rules(ruleVersion).then(ruleSetFromForensics);
+    this.#rules.set(ruleVersion, read);
+    // 실패를 기억하면 다시 시작할 때까지 화면이 열리지 않는다
+    read.catch(() => this.#rules.delete(ruleVersion));
+    return read;
+  }
+
+  async run(i: Parameters<RuleTrialRunner['run']>[0]): ReturnType<RuleTrialRunner['run']> {
+    const raw = await this.d.cli.ruleTrial({
+      eventId: i.eventId,
+      limitPerPerson: i.limitPerPerson ?? this.d.limitPerPerson,
+      saleStartMs: i.saleStartMs,
+      frozenAtMs: i.frozenAtMs,
+      rangeFromMs: null,
+      snapshotVersion: i.snapshotVersion,
+      ruleVersion: i.ruleVersion,
+      changes: i.changes,
+      ...(this.d.postsPath ? { postsPath: this.d.postsPath } : {}),
+    });
+    return ruleTrialFromForensics(raw, i);
+  }
+}
+
 /** 저장된 판을 `snapshot` CLI로 다시 계산해 표 해시·판 해시·범위를 견준다. */
 export class InvForensicsSnapshotVerifier implements SnapshotVerifier {
   constructor(private readonly d: { readonly cli: InvForensicsCli }) {}
 
   async verify(s: FraudSnapshotRecord): Promise<{ ok: boolean; mismatchedTables: string[] }> {
+    if (s.reduced) return this.#verifyReduced(s, s.reduced);
     const recomputed = await this.d.cli.snapshot({
       eventId: s.eventId,
       version: s.version,
@@ -364,6 +437,13 @@ export class InvForensicsSnapshotVerifier implements SnapshotVerifier {
       s.prevHash === recomputed.prevHash &&
       s.late === recomputed.late;
     return { ok: decision.ok && metadataOk && mismatched.size === 0, mismatchedTables: [...mismatched] };
+  }
+
+  /** 원래 기록은 이미 없으므로 줄일 때 남긴 해시로 견준다(ADR-0668 결정 5) */
+  async #verifyReduced(s: FraudSnapshotRecord, stored: ReducedSnapshotRecord): Promise<{ ok: boolean; mismatchedTables: string[] }> {
+    const now = await this.d.cli.reducedHash(s);
+    const mismatchedTables = Object.keys(stored.tableHashes).filter((table) => stored.tableHashes[table] !== now.tableHashes[table]);
+    return { ok: now.hash === stored.hash && mismatchedTables.length === 0, mismatchedTables };
   }
 }
 

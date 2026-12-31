@@ -9,6 +9,7 @@ import { EvidenceBundles, ExternalPosts, type EvidenceBundlesDeps } from './appl
 import { FraudClusterRunService } from './application/run-cluster.js';
 import { VerifyDailySnapshots } from './application/verify-daily.js';
 import { InvestigationsController } from './inbound/investigations.controller.js';
+import { RuleTrialsController } from './inbound/rule-trials.controller.js';
 import { InvestigatorRoleGuard } from './inbound/investigator-role.guard.js';
 import { FraudAppealsController } from './inbound/fraud-appeals.controller.js';
 import { EvidenceBundlesController } from './inbound/evidence-bundles.controller.js';
@@ -23,13 +24,11 @@ import type {
   FraudOpsEventSink,
   FraudTicketDirectory,
   InvestigationAccessLog,
-  InvestigationReplaySource,
   InvestigationStore,
   RestrictionDispatchSignals,
   SnapshotVerifier,
   TransferLocks,
 } from './domain/ports.js';
-import { UnavailableInvestigationReplaySource } from './adapters/unavailable-replay.js';
 import { UnavailableFraudForensicsRunner } from './adapters/logging-ports.js';
 
 export interface InvestigationsModuleDeps {
@@ -55,14 +54,16 @@ export interface InvestigationsModuleDeps {
   readonly graph?: import('./domain/ports.js').FraudGraphSource;
   /** IP 원문 하루 상한(계정·UTC). 없으면 원문 열기를 503으로 닫는다. */
   readonly graphLimiter?: import('./domain/ports.js').IpRevealLimiter;
+  /** SCR-071 단계 시각표의 원천(ClickHouse inv). 없으면 503이다 */
+  readonly stepTimes?: InvestigationsDeps['stepTimes'];
+  /** SCR-070 규칙 돌려 보기. 없으면 403 fraud-rule-trial-disabled다 */
+  readonly ruleTrials?: InvestigationsDeps['ruleTrials'];
+  /** 조사 기록을 나눠 1년 두는가(PEAKET_INV_KEEP_REDUCED). 없으면 30일로 본다 */
+  readonly keepReduced?: boolean;
   /** F-04-14 증거 묶음·외부 게시물 포트 묶음. 없으면 새 경로를 열지 않는다(기준 트리 404) */
   readonly evidence?: EvidenceBundlesDeps;
   /** AppModule이 FraudActions와 같은 인스턴스를 쓰기 위해 미리 만든 서비스. 없으면 evidence로 만든다 */
   readonly evidenceServices?: { readonly evidence: EvidenceBundles; readonly posts: ExternalPosts };
-  /** F-04-16 조사 원천 리플레이 파일. 실제 ClickHouse inv 연결 전에는 없고, 없으면 닫힌 대역(410)을 쓴다 */
-  readonly replay?: InvestigationReplaySource;
-  /** 관제 콘솔 화면의 출처(PEAKET_OPS_CONSOLE_ORIGIN, ADR-0544). 없으면 파일 받기는 같은 출처의 fetch만 받는다 */
-  readonly consoleOrigin?: string;
   /** F-06-4 예매 제한 보낼 사본 지표(ops_booking_restriction_dispatch_*, ADR-0415). AppModule이 RestrictionDispatch에 넘긴다 */
   readonly restrictionDispatchSignals?: RestrictionDispatchSignals;
   /** 소명 글과 결과(core-svc, ADR-0625) */
@@ -99,8 +100,9 @@ export class InvestigationsModule {
           ...(deps.fraudTickets ? { tickets: deps.fraudTickets } : {}),
           ...(deps.graph ? { graph: deps.graph } : {}),
           ...(deps.graphLimiter ? { graphLimiter: deps.graphLimiter } : {}),
-          replay: deps.replay ?? new UnavailableInvestigationReplaySource(),
-          ...(deps.consoleOrigin ? { consoleOrigin: deps.consoleOrigin } : {}),
+          ...(deps.stepTimes ? { stepTimes: deps.stepTimes } : {}),
+          ...(deps.ruleTrials ? { ruleTrials: deps.ruleTrials } : {}),
+          keepReduced: deps.keepReduced ?? false,
           ...(evidenceServices
             ? {
                 evidence: {
@@ -150,6 +152,7 @@ export class InvestigationsModule {
     }
     const controllers = [
       InvestigationsController,
+      RuleTrialsController,
       ...(deps.fraudActions ? [FraudAppealsController] : []),
       ...(evidenceServices ? [EvidenceBundlesController, ExternalPostsController] : []),
     ];

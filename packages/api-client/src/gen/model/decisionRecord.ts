@@ -23,6 +23,8 @@ import type { DecisionRecordTriggerStage } from './decisionRecordTriggerStage';
 export interface DecisionRecord {
   decisionId?: string;
   eventId?: string;
+  /** 규칙 돌려 보기를 계기로 쓴 결정이면 그 시험 번호. 이때 triggerStage는 없다(ADR-0701) */
+  fraudRuleTrialId?: string;
   triggerRule?: string;
   /** 결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record) */
   triggerStage?: DecisionRecordTriggerStage;

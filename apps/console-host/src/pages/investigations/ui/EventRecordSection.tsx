@@ -4,7 +4,7 @@ import { Skeleton } from '@peaket/ds/Skeleton';
 import { CancelDeadlineBadge, CopyButton, shortHash } from '@/entities/fraud-case';
 import { EventField, useChooseEvent } from '@/features/event-picker';
 import { kstDateTime } from '@/shared/lib/kst';
-import { investigationsProblem, type InvestigationsOverview } from '../model/investigations';
+import { investigationsProblem, nextRemoval, type InvestigationsOverview } from '../model/investigations';
 
 export interface EventRecordSectionProps {
   eventId: string;
@@ -57,10 +57,19 @@ function RecordStatus({ overview, now }: { overview: InvestigationsOverview; now
           </span>
         ) : null}
       </div>
+      <RemovalStatus overview={overview} now={now} />
       {snapshot?.late ? <p className="t-sm tx-warning">적재가 30분 안에 끝나지 않아 그대로 고정했습니다. 늦게 들어온 기록은 다음 판에 들어갑니다</p> : null}
       {isDeadlinePassed ? <p className="banner banner-info" role="note">표 취소는 더 요청할 수 없습니다. 이용 제한만 요청할 수 있습니다</p> : null}
     </>
   );
+}
+
+/** 다음에 무엇을 언제 지우는지. 7일 안이면 필요한 사건의 증거 묶음을 먼저 만들게 알린다 */
+function RemovalStatus({ overview, now }: { overview: InvestigationsOverview; now: string }) {
+  const removal = nextRemoval(overview, now);
+  if (!removal) return null;
+  if (!removal.isSoon) return <p className="t-sm muted">{kstDateTime(removal.at)}에 {removal.what}을 지웁니다</p>;
+  return <p className="banner banner-warning" role="status">{kstDateTime(removal.at)}에 {removal.what}을 지웁니다. 필요한 사건은 그 전에 증거 묶음을 만드세요</p>;
 }
 
 function SnapshotBadge({ snapshot }: { snapshot: InvestigationsOverview['snapshot'] }) {

@@ -113,7 +113,7 @@ function GraphExplorer({ detail, graph, accountIdOf, isTable, desk, patch }: Gra
         <li className="legend-item"><LegendShape kind="ACCOUNT" dashed />묶음 밖 계정(점선 테두리)</li>
       </ul>
       <View graph={graph} selectedId={selectedId} onSelect={setSelectedId} interactive />
-      <p className="t-xs muted">IP는 앞부분만 보입니다. 원문은 사유를 적고 열 때만 보이고, 연 기록은 접속기록에 남습니다</p>
+      <p className="t-xs muted">{graph.nodes.some((n) => n.kind === 'IP' && !n.ipAvailable) ? '공연일에서 30일이 지나 원래 IP는 지웠습니다. 같은 IP였는지만 볼 수 있습니다' : 'IP는 앞부분만 보입니다. 원문은 사유를 적고 열 때만 보이고, 연 기록은 접속기록에 남습니다'}</p>
       {selected ? (
         <NodeInfo
           node={selected}
@@ -172,7 +172,7 @@ function NodeInfo({ node, graph, ip, canChange, onReveal, onHide, onChange }: No
       </dl>
       {ip ? <p className="t-xs tx-warning">이 화면을 떠나면 지웁니다. 원문은 저장하지 않았고, 연 기록과 사유는 접속기록에 남았습니다</p> : null}
       <div className="row wrap" style={{ gap: 8 }}>
-        {node.kind === 'IP' && !ip ? <button className="btn btn-secondary btn-sm" type="button" onClick={onReveal}><i className="ic ic-eye" aria-hidden="true" />원문 열기</button> : null}
+        {node.kind === 'IP' && node.ipAvailable && !ip ? <button className="btn btn-secondary btn-sm" type="button" onClick={onReveal}><i className="ic ic-eye" aria-hidden="true" />원문 열기</button> : null}
         {ip ? <button className="btn btn-outline btn-sm" type="button" onClick={onHide}><i className="ic ic-eye-off" aria-hidden="true" />원문 숨기기</button> : null}
         {isAccount && canChange ? <button className="btn btn-outline btn-sm" type="button" onClick={onChange}>{node.inCluster ? '묶음에서 빼기' : '묶음에 더하기'}</button> : null}
       </div>

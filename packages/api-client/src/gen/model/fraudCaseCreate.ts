@@ -11,7 +11,12 @@
  */
 import type { FraudReasonCategory } from './fraudReasonCategory';
 
+/**
+ * 후보 묶음(clusterId)이나 규칙 돌려 보기의 걸린 줄(ruleTrialClusterId) 가운데 하나만 보낸다. 둘 다 있거나 둘 다 없으면 400 invalid-body다(ADR-0701)
+ */
 export interface FraudCaseCreate {
-  clusterId: string;
+  clusterId?: string;
+  /** 규칙 돌려 보기에서 새로 걸린 묶음의 줄 번호(FraudRuleTrialCluster.rowId) */
+  ruleTrialClusterId?: string;
   reasonCategory?: FraudReasonCategory;
 }

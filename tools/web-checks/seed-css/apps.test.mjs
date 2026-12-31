@@ -14,7 +14,7 @@ test('도구 경로마다 적은 경로 묶음 이름이 docs/frontend.md §5.8 
 });
 
 test('도구 앱 다섯(웹·파트너·관제·스캐너·포렌식)을 모두 보고 포트가 겹치지 않는다', () => {
-  assert.deepEqual(APPS.map((a) => a.name), ['web', 'partner', 'console', 'scanner', 'forensics']);
+  assert.deepEqual(APPS.map((a) => a.name), ['web', 'partner', 'console', 'scanner']);
   const ports = APPS.flatMap((a) => Object.keys(BUILDS).map((b) => portOf(a, b)));
   assert.equal(new Set(ports).size, ports.length);
   // 경로 검사는 운영 빌드(운영과 같은 산출 폴더), 탐침은 PoC 빌드

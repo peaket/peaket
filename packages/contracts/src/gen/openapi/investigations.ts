@@ -62,7 +62,9 @@ export const GetOpsEventFraudOverviewResponse = zod.object({
   "appealAcceptedRatio": zod.number().min(getOpsEventFraudOverviewResponseSummaryAppealAcceptedRatioMin).max(getOpsEventFraudOverviewResponseSummaryAppealAcceptedRatioMax).nullish().describe('소명 판단을 받은 계정이 없으면 null')
 }).optional().describe('회차 요약 집계'),
   "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소 마감(판매 종료 − 2시간 [가정])'),
-  "sourceExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('조사 원천(inv) 보존 끝(그 회차 공연일 + 30일 [가정]. ops-svc 파기 작업 inv-partition-purge가 이때 회차 파티션을 지우고 결과를 남긴다. ClickHouse TTL은 보조다(추천 적용 2026-10-31, ADR-0173)). 지나면 리플레이와 다시 돌리기가 410이고 증거 묶음만 남는다')
+  "sourceExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('조사 원천(inv) 보존 끝(그 회차 공연일 + 30일 [가정]. ops-svc 파기 작업 inv-partition-purge가 이때 회차 파티션을 지우고 결과를 남긴다. ClickHouse TTL은 보조다(추천 적용 2026-10-31, ADR-0173)). 지나면 단계 시각표와 다시 돌리기가 410이고 증거 묶음만 남는다'),
+  "ipExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('원래 IP와 행동 요약을 없애는 때(공연일 + 30일). 나눠 두지 않는 환경이면 null이고 sourceExpiresAt에 모두 지운다(ADR-0668 결정 4)'),
+  "ipRemovedAt": zod.iso.datetime({"offset":true}).nullish().describe('원래 IP를 실제로 없앤 때. 아직이면 null')
 }).describe('회차의 부정 거래 조사 머리(SCR-070 머리·①, d5 §1.6 39번 ①②). 조사관만 보므로 칸을 합치지 않는다(추천 적용 2026-10-31, ADR-0171, FRN-070)')
 
 /**
@@ -196,9 +198,10 @@ export const CreateOpsFraudCaseHeader = zod.object({
 })
 
 export const CreateOpsFraudCaseBody = zod.object({
-  "clusterId": zod.uuid(),
+  "clusterId": zod.uuid().optional(),
+  "ruleTrialClusterId": zod.uuid().optional().describe('규칙 돌려 보기에서 새로 걸린 묶음의 줄 번호(FraudRuleTrialCluster.rowId)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)')
-}).strict()
+}).strict().describe('후보 묶음(clusterId)이나 규칙 돌려 보기의 걸린 줄(ruleTrialClusterId) 가운데 하나만 보낸다. 둘 다 있거나 둘 다 없으면 400 invalid-body다(ADR-0701)')
 
 export const createOpsFraudCaseResponseAccountCountMin = 0;
 
@@ -210,6 +213,7 @@ export const CreateOpsFraudCaseResponse = zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
   "clusterId": zod.uuid().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 화면은 \'아직 채택하지 않은 규칙으로 찾은 묶음입니다\'를 함께 보인다(ADR-0668 결정 3)'),
   "status": zod.enum(['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'CLEARED', 'OBJECTED', 'REVERSED']).optional().describe('사건 상태(docs/data.md fraud_case.status, 상태 모형은 docs/features/forensic-replay.md): 조사 중, 소명 대기, 결정 대기(승인 업무 진행), 조치됨, 정상 종료, 이의 접수, 이의 인정(되돌림). 이의는 계정별이다. OBJECTED는 결정되지 않은 이의가 하나라도 있는 상태이고, 이용 제한 풀기 승인 업무가 진행 중이어도 OBJECTED에 머문다(DECISION_PENDING으로 가지 않는다). 모든 이의가 결정되면 조치받은 계정 모두가 인정되어 되돌림(이용 제한 풀기 Done, 표마다 우선 구매 부여나 보상 건)을 마쳤을 때 REVERSED, 아니면 ACTIONED로 돌아간다. 전이와 조건(C1~C15)의 정본은 docs/features/forensic-replay.md §6.7.4다. 표 취소는 취소 마감 시각(판매 종료 − 재판매 준비 2시간 [가정] = 공연 시작 26시간 전)까지만 요청·승인하고 그 뒤에는 이용 제한만 한다. 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, POL-038 ⑪·POL-046 ⑤). 입장 시작에는 양도 잠금이 모두 풀리고 사건은 이용 제한만 남긴 채 계속한다(상태는 그대로, 추천 적용 2026-10-31, ADR-0171)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "assigneeId": zod.string().optional().describe('담당 조사관 관리 계정 ID'),
@@ -251,6 +255,7 @@ export const ListOpsFraudCasesResponse = zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
   "clusterId": zod.uuid().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 화면은 \'아직 채택하지 않은 규칙으로 찾은 묶음입니다\'를 함께 보인다(ADR-0668 결정 3)'),
   "status": zod.enum(['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'CLEARED', 'OBJECTED', 'REVERSED']).optional().describe('사건 상태(docs/data.md fraud_case.status, 상태 모형은 docs/features/forensic-replay.md): 조사 중, 소명 대기, 결정 대기(승인 업무 진행), 조치됨, 정상 종료, 이의 접수, 이의 인정(되돌림). 이의는 계정별이다. OBJECTED는 결정되지 않은 이의가 하나라도 있는 상태이고, 이용 제한 풀기 승인 업무가 진행 중이어도 OBJECTED에 머문다(DECISION_PENDING으로 가지 않는다). 모든 이의가 결정되면 조치받은 계정 모두가 인정되어 되돌림(이용 제한 풀기 Done, 표마다 우선 구매 부여나 보상 건)을 마쳤을 때 REVERSED, 아니면 ACTIONED로 돌아간다. 전이와 조건(C1~C15)의 정본은 docs/features/forensic-replay.md §6.7.4다. 표 취소는 취소 마감 시각(판매 종료 − 재판매 준비 2시간 [가정] = 공연 시작 26시간 전)까지만 요청·승인하고 그 뒤에는 이용 제한만 한다. 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, POL-038 ⑪·POL-046 ⑤). 입장 시작에는 양도 잠금이 모두 풀리고 사건은 이용 제한만 남긴 채 계속한다(상태는 그대로, 추천 적용 2026-10-31, ADR-0171)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "assigneeId": zod.string().optional().describe('담당 조사관 관리 계정 ID'),
@@ -294,6 +299,7 @@ export const GetOpsFraudCaseResponse = zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
   "clusterId": zod.uuid().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 화면은 \'아직 채택하지 않은 규칙으로 찾은 묶음입니다\'를 함께 보인다(ADR-0668 결정 3)'),
   "status": zod.enum(['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'CLEARED', 'OBJECTED', 'REVERSED']).optional().describe('사건 상태(docs/data.md fraud_case.status, 상태 모형은 docs/features/forensic-replay.md): 조사 중, 소명 대기, 결정 대기(승인 업무 진행), 조치됨, 정상 종료, 이의 접수, 이의 인정(되돌림). 이의는 계정별이다. OBJECTED는 결정되지 않은 이의가 하나라도 있는 상태이고, 이용 제한 풀기 승인 업무가 진행 중이어도 OBJECTED에 머문다(DECISION_PENDING으로 가지 않는다). 모든 이의가 결정되면 조치받은 계정 모두가 인정되어 되돌림(이용 제한 풀기 Done, 표마다 우선 구매 부여나 보상 건)을 마쳤을 때 REVERSED, 아니면 ACTIONED로 돌아간다. 전이와 조건(C1~C15)의 정본은 docs/features/forensic-replay.md §6.7.4다. 표 취소는 취소 마감 시각(판매 종료 − 재판매 준비 2시간 [가정] = 공연 시작 26시간 전)까지만 요청·승인하고 그 뒤에는 이용 제한만 한다. 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, POL-038 ⑪·POL-046 ⑤). 입장 시작에는 양도 잠금이 모두 풀리고 사건은 이용 제한만 남긴 채 계속한다(상태는 그대로, 추천 적용 2026-10-31, ADR-0171)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "assigneeId": zod.string().optional().describe('담당 조사관 관리 계정 ID'),
@@ -422,6 +428,7 @@ export const UpdateOpsFraudCaseResponse = zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
   "clusterId": zod.uuid().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 화면은 \'아직 채택하지 않은 규칙으로 찾은 묶음입니다\'를 함께 보인다(ADR-0668 결정 3)'),
   "status": zod.enum(['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'CLEARED', 'OBJECTED', 'REVERSED']).optional().describe('사건 상태(docs/data.md fraud_case.status, 상태 모형은 docs/features/forensic-replay.md): 조사 중, 소명 대기, 결정 대기(승인 업무 진행), 조치됨, 정상 종료, 이의 접수, 이의 인정(되돌림). 이의는 계정별이다. OBJECTED는 결정되지 않은 이의가 하나라도 있는 상태이고, 이용 제한 풀기 승인 업무가 진행 중이어도 OBJECTED에 머문다(DECISION_PENDING으로 가지 않는다). 모든 이의가 결정되면 조치받은 계정 모두가 인정되어 되돌림(이용 제한 풀기 Done, 표마다 우선 구매 부여나 보상 건)을 마쳤을 때 REVERSED, 아니면 ACTIONED로 돌아간다. 전이와 조건(C1~C15)의 정본은 docs/features/forensic-replay.md §6.7.4다. 표 취소는 취소 마감 시각(판매 종료 − 재판매 준비 2시간 [가정] = 공연 시작 26시간 전)까지만 요청·승인하고 그 뒤에는 이용 제한만 한다. 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, POL-038 ⑪·POL-046 ⑤). 입장 시작에는 양도 잠금이 모두 풀리고 사건은 이용 제한만 남긴 채 계속한다(상태는 그대로, 추천 적용 2026-10-31, ADR-0171)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "assigneeId": zod.string().optional().describe('담당 조사관 관리 계정 ID'),
@@ -498,6 +505,361 @@ export const ListOpsFraudCaseAppealsResponse = zod.object({
 })
 
 /**
+ * FR-071, forensic-replay §2.3·§4.1, FX-T25. 조사 저장소의 고정한 기록만 읽는다. 지정 확인과 기록은 태그 investigations 설명을 따른다(ADR-0702)
+ * @summary 사건 계정의 단계 시각표(SCR-071 ⑨)
+ */
+export const GetOpsFraudCaseStepTimesParams = zod.object({
+  "caseId": zod.uuid()
+})
+
+export const getOpsFraudCaseStepTimesResponseBaselinesItemJourneyCountMin = 0;
+
+export const getOpsFraudCaseStepTimesResponseAccountsItemPurchaseCountMin = 0;
+
+
+export const getOpsFraudCaseStepTimesResponseAccountsItemJourneyCountMin = 0;
+
+export const getOpsFraudCaseStepTimesResponseAccountsItemStepsItemTogetherCountMin = 0;
+
+export const getOpsFraudCaseStepTimesResponseAccountsMax = 200;
+
+
+
+export const GetOpsFraudCaseStepTimesResponse = zod.object({
+  "saleStartsAt": zod.iso.datetime({"offset":true}),
+  "baselines": zod.array(zod.object({
+  "step": zod.string().describe('단계 시각표의 다섯 단계: 대기열 진입, 입장 확정, 첫 좌석 잡기, 첫 결제 시도, 판매(docs/features/forensic-replay.md §4.1)'),
+  "journeyCount": zod.int().min(getOpsFraudCaseStepTimesResponseBaselinesItemJourneyCountMin),
+  "p1Ms": zod.int().nullable().describe('걸린 시간의 1 백분위. 여정이 100개 [가정] 미만이면 null'),
+  "p50Ms": zod.int().nullable(),
+  "p99Ms": zod.int().nullable()
+})).describe('그 회차 모든 여정의 단계별 정상 범위. 후보 계산이 아직이면 빈 배열이다'),
+  "accounts": zod.array(zod.object({
+  "accountId": zod.string(),
+  "purchaseCount": zod.int().min(getOpsFraudCaseStepTimesResponseAccountsItemPurchaseCountMin),
+  "limitPerPerson": zod.int().min(1),
+  "journeyCount": zod.int().min(getOpsFraudCaseStepTimesResponseAccountsItemJourneyCountMin).describe('이 계정의 여정 수. 줄에는 판매까지 간 가장 이른 여정(없으면 가장 뒤 단계까지 간 여정)만 보인다'),
+  "steps": zod.array(zod.object({
+  "step": zod.string().describe('단계 시각표의 다섯 단계: 대기열 진입, 입장 확정, 첫 좌석 잡기, 첫 결제 시도, 판매(docs/features/forensic-replay.md §4.1)'),
+  "atMs": zod.int().describe('판매 시작 기준 밀리초. 시작 전이면 음수'),
+  "tookMs": zod.int().nullable().describe('바로 앞 단계부터 걸린 시간. 앞 단계 기록이 없으면 null'),
+  "fast": zod.boolean().describe('걸린 시간이 1 백분위보다 짧다'),
+  "togetherCount": zod.int().min(getOpsFraudCaseStepTimesResponseAccountsItemStepsItemTogetherCountMin).describe('200ms [가정] 안에 같은 단계를 밟은 사건 안 계정 수(자기 포함). 혼자면 0')
+})).describe('기록이 있는 단계만')
+})).max(getOpsFraudCaseStepTimesResponseAccountsMax).describe('첫 좌석 잡기가 이른 차례. 200개 [가정]까지다'),
+  "truncated": zod.boolean().describe('계정이 상한을 넘어 앞부분만 준다')
+}).describe('사건에 든 계정들이 판매 시작부터 단계마다 언제 움직였는지(SCR-071 ⑨, forensic-replay §2.3, FX-T25). 행동 요약·IP·기기·결제 수단 값은 싣지 않는다. 걸린 시간은 바로 앞 단계와의 차이고, 대기열 진입은 판매 시작부터 잰다')
+
+/**
+ * FR-071, forensic-replay §2.3, ADR-0173 결정 5. 한 번에 한 계정만 준다. 펼친 일은 접속기록에 남는다
+ * @summary 사건 계정 하나의 여정과 행동 요약(SCR-071 ⑨ 펼치기)
+ */
+export const GetOpsFraudCaseJourneysParams = zod.object({
+  "caseId": zod.uuid()
+})
+
+export const GetOpsFraudCaseJourneysQueryParams = zod.object({
+  "accountId": zod.uuid().describe('펼칠 계정 하나')
+})
+
+export const getOpsFraudCaseJourneysResponseJourneysItemHoldTryCountMin = 0;
+
+export const getOpsFraudCaseJourneysResponseJourneysItemBehaviorsItemPointerMovesMin = 0;
+
+export const getOpsFraudCaseJourneysResponseJourneysItemBehaviorsItemScrollEventsMin = 0;
+
+
+
+export const GetOpsFraudCaseJourneysResponse = zod.object({
+  "accountId": zod.string(),
+  "saleStartsAt": zod.iso.datetime({"offset":true}),
+  "behaviorAvailable": zod.boolean().describe('행동 요약이 남아 있는지. 공연일 + 30일이 지나면 false다(ADR-0700)'),
+  "journeys": zod.array(zod.object({
+  "events": zod.array(zod.object({
+  "step": zod.string().describe('단계 시각표의 다섯 단계: 대기열 진입, 입장 확정, 첫 좌석 잡기, 첫 결제 시도, 판매(docs/features/forensic-replay.md §4.1)'),
+  "atMs": zod.int(),
+  "result": zod.string().nullable().describe('좌석 잡기·결제 시도의 결과. 없으면 null')
+})),
+  "holdTryCount": zod.int().min(getOpsFraudCaseJourneysResponseJourneysItemHoldTryCountMin).describe('이 여정에서 좌석 잡기를 시도한 횟수'),
+  "behaviors": zod.array(zod.object({
+  "screen": zod.string(),
+  "atMs": zod.int(),
+  "windowMs": zod.int().optional().describe('이 요약이 센 시간'),
+  "pointerMoves": zod.int().min(getOpsFraudCaseJourneysResponseJourneysItemBehaviorsItemPointerMovesMin).optional(),
+  "pointerEntropy": zod.number().nullish().describe('포인터 움직임이 고르지 않은 정도. 클수록 사람 손에 가깝다'),
+  "inputIntervalMeanMs": zod.number().optional(),
+  "inputIntervalStdMs": zod.number().optional(),
+  "scrollEvents": zod.int().min(getOpsFraudCaseJourneysResponseJourneysItemBehaviorsItemScrollEventsMin).optional()
+}))
+}))
+}).describe('계정 하나의 여정과 화면별 행동 요약(SCR-071 ⑨에서 펼친 줄). 행동 요약은 세션 하나를 볼 때만 쓰고 계정끼리 나란히 놓지 않는다(ADR-0173 결정 5)')
+
+/**
+ * FR-071, forensic-replay §3.3·§6.5, FX-T26, ADR-0701. 뒤에서 계산하고 끝나면 목록에 나온다. 저장된 후보·사건·팬 계정·표는 바뀌지 않는다. 계정마다 하루 10번 [가정], 회차마다 한 번에 하나다
+ * @summary 후보 묶음 규칙을 바꿔 지난 회차에 돌려 보기(SCR-070 ⑥)
+ */
+export const CreateOpsEventFraudRuleTrialParams = zod.object({
+  "eventId": zod.uuid()
+})
+
+export const CreateOpsEventFraudRuleTrialHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsEventFraudRuleTrialBodyReasonMin = 5;
+export const createOpsEventFraudRuleTrialBodyReasonMax = 500;
+
+
+
+export const CreateOpsEventFraudRuleTrialBody = zod.object({
+  "thresholds": zod.object({
+  "syncWindowMs": zod.number().optional(),
+  "syncMinSteps": zod.number().optional(),
+  "velocityMinAccounts": zod.number().optional(),
+  "velocityWindowMinutes": zod.number().optional(),
+  "ipWindowMinutes": zod.number().optional(),
+  "weakGroupMaxAccounts": zod.number().optional(),
+  "paymentStrongMinAccounts": zod.number().optional(),
+  "timingPercent": zod.number().optional()
+}).strict().describe('바꿀 기준값만 싣는다. 지금 값과 같거나 범위(FraudRuleTrialPage.rules)를 벗어나면 422 fraud-rule-trial-invalid다'),
+  "reason": zod.string().min(createOpsEventFraudRuleTrialBodyReasonMin).max(createOpsEventFraudRuleTrialBodyReasonMax).describe('돌리는 까닭. 개인정보를 적지 않는다')
+}).strict()
+
+
+export const createOpsEventFraudRuleTrialResponseResultBaseClusterCountMin = 0;
+
+export const createOpsEventFraudRuleTrialResponseResultChangedClusterCountMin = 0;
+
+export const createOpsEventFraudRuleTrialResponseResultAddedCountMin = 0;
+
+export const createOpsEventFraudRuleTrialResponseResultDroppedCountMin = 0;
+
+export const createOpsEventFraudRuleTrialResponseResultActionedCaseCountMin = 0;
+
+export const createOpsEventFraudRuleTrialResponseResultActionedCaseFoundMin = 0;
+
+export const createOpsEventFraudRuleTrialResponseResultClearedCaseCountMin = 0;
+
+export const createOpsEventFraudRuleTrialResponseResultClearedCaseCaughtMin = 0;
+
+export const createOpsEventFraudRuleTrialResponseResultUnknownAddedCountMin = 0;
+
+export const createOpsEventFraudRuleTrialResponseResultVerdictsFraudMin = 0;
+
+export const createOpsEventFraudRuleTrialResponseResultVerdictsNormalMin = 0;
+
+export const createOpsEventFraudRuleTrialResponseResultVerdictsUnknownMin = 0;
+
+
+
+export const CreateOpsEventFraudRuleTrialResponse = zod.object({
+  "trialId": zod.uuid(),
+  "eventId": zod.string(),
+  "snapshotVersion": zod.int().min(1),
+  "ruleVersion": zod.string().describe('견준 지금 규칙의 이름'),
+  "changes": zod.array(zod.object({
+  "name": zod.string().describe('규칙 돌려 보기에서 바꿀 수 있는 기준값(forensic-replay §4.3)'),
+  "from": zod.number(),
+  "to": zod.number()
+})),
+  "reason": zod.string(),
+  "requestedBy": zod.string().optional(),
+  "requestedAt": zod.iso.datetime({"offset":true}),
+  "finishedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "status": zod.string(),
+  "failureReason": zod.string().nullish().describe('BASE_MISMATCH: 지금 규칙의 결과가 저장된 후보와 달라 견줄 수 없다'),
+  "result": zod.object({
+  "baseClusterCount": zod.int().min(createOpsEventFraudRuleTrialResponseResultBaseClusterCountMin),
+  "changedClusterCount": zod.int().min(createOpsEventFraudRuleTrialResponseResultChangedClusterCountMin),
+  "addedCount": zod.int().min(createOpsEventFraudRuleTrialResponseResultAddedCountMin).describe('지금 규칙의 어느 후보에도 없던 계정이 든 묶음 수'),
+  "droppedCount": zod.int().min(createOpsEventFraudRuleTrialResponseResultDroppedCountMin).describe('바꾼 규칙의 어느 후보에도 없는 계정이 든 묶음 수'),
+  "actionedCaseCount": zod.int().min(createOpsEventFraudRuleTrialResponseResultActionedCaseCountMin),
+  "actionedCaseFound": zod.int().min(createOpsEventFraudRuleTrialResponseResultActionedCaseFoundMin).describe('조치로 끝난 사건 가운데 바꾼 규칙도 찾는 수'),
+  "clearedCaseCount": zod.int().min(createOpsEventFraudRuleTrialResponseResultClearedCaseCountMin).describe('정상으로 끝난 사건 수(되돌린 사건 포함)'),
+  "clearedCaseCaught": zod.int().min(createOpsEventFraudRuleTrialResponseResultClearedCaseCaughtMin).describe('정상으로 끝난 사건 가운데 바꾼 규칙이 다시 거는 수'),
+  "unknownAddedCount": zod.int().min(createOpsEventFraudRuleTrialResponseResultUnknownAddedCountMin).describe('새로 걸렸지만 조사한 적이 없는 묶음 수'),
+  "verdicts": zod.object({
+  "fraud": zod.int().min(createOpsEventFraudRuleTrialResponseResultVerdictsFraudMin),
+  "normal": zod.int().min(createOpsEventFraudRuleTrialResponseResultVerdictsNormalMin),
+  "unknown": zod.int().min(createOpsEventFraudRuleTrialResponseResultVerdictsUnknownMin)
+}).describe('조사관이 확인한 묶음 수')
+}).nullish().describe('DONE일 때만'),
+  "listAvailable": zod.boolean().describe('걸린 목록이 남아 있는지. 90일 [가정]이 지나면 false이고 수만 남는다')
+}).describe('규칙 돌려 보기 한 번(SCR-070 ⑥, docs/data.md fraud_rule_trial). 계정·묶음 ID와 IP·기기·결제 수단 값은 없다')
+
+/**
+ * FR-071. 새것부터. 조사 기록이 지워진 뒤에도 지난 시험의 수는 읽는다
+ * @summary 이 회차에서 돌린 시험과 바꿀 수 있는 값(SCR-070 ⑥)
+ */
+export const ListOpsEventFraudRuleTrialsParams = zod.object({
+  "eventId": zod.uuid()
+})
+
+export const listOpsEventFraudRuleTrialsQueryLimitMax = 100;
+
+
+
+export const ListOpsEventFraudRuleTrialsQueryParams = zod.object({
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsEventFraudRuleTrialsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+
+export const listOpsEventFraudRuleTrialsResponseItemsItemResultBaseClusterCountMin = 0;
+
+export const listOpsEventFraudRuleTrialsResponseItemsItemResultChangedClusterCountMin = 0;
+
+export const listOpsEventFraudRuleTrialsResponseItemsItemResultAddedCountMin = 0;
+
+export const listOpsEventFraudRuleTrialsResponseItemsItemResultDroppedCountMin = 0;
+
+export const listOpsEventFraudRuleTrialsResponseItemsItemResultActionedCaseCountMin = 0;
+
+export const listOpsEventFraudRuleTrialsResponseItemsItemResultActionedCaseFoundMin = 0;
+
+export const listOpsEventFraudRuleTrialsResponseItemsItemResultClearedCaseCountMin = 0;
+
+export const listOpsEventFraudRuleTrialsResponseItemsItemResultClearedCaseCaughtMin = 0;
+
+export const listOpsEventFraudRuleTrialsResponseItemsItemResultUnknownAddedCountMin = 0;
+
+export const listOpsEventFraudRuleTrialsResponseItemsItemResultVerdictsFraudMin = 0;
+
+export const listOpsEventFraudRuleTrialsResponseItemsItemResultVerdictsNormalMin = 0;
+
+export const listOpsEventFraudRuleTrialsResponseItemsItemResultVerdictsUnknownMin = 0;
+
+export const listOpsEventFraudRuleTrialsResponseRulesRemainingTodayMin = 0;
+
+
+
+export const ListOpsEventFraudRuleTrialsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "trialId": zod.uuid(),
+  "eventId": zod.string(),
+  "snapshotVersion": zod.int().min(1),
+  "ruleVersion": zod.string().describe('견준 지금 규칙의 이름'),
+  "changes": zod.array(zod.object({
+  "name": zod.string().describe('규칙 돌려 보기에서 바꿀 수 있는 기준값(forensic-replay §4.3)'),
+  "from": zod.number(),
+  "to": zod.number()
+})),
+  "reason": zod.string(),
+  "requestedBy": zod.string().optional(),
+  "requestedAt": zod.iso.datetime({"offset":true}),
+  "finishedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "status": zod.string(),
+  "failureReason": zod.string().nullish().describe('BASE_MISMATCH: 지금 규칙의 결과가 저장된 후보와 달라 견줄 수 없다'),
+  "result": zod.object({
+  "baseClusterCount": zod.int().min(listOpsEventFraudRuleTrialsResponseItemsItemResultBaseClusterCountMin),
+  "changedClusterCount": zod.int().min(listOpsEventFraudRuleTrialsResponseItemsItemResultChangedClusterCountMin),
+  "addedCount": zod.int().min(listOpsEventFraudRuleTrialsResponseItemsItemResultAddedCountMin).describe('지금 규칙의 어느 후보에도 없던 계정이 든 묶음 수'),
+  "droppedCount": zod.int().min(listOpsEventFraudRuleTrialsResponseItemsItemResultDroppedCountMin).describe('바꾼 규칙의 어느 후보에도 없는 계정이 든 묶음 수'),
+  "actionedCaseCount": zod.int().min(listOpsEventFraudRuleTrialsResponseItemsItemResultActionedCaseCountMin),
+  "actionedCaseFound": zod.int().min(listOpsEventFraudRuleTrialsResponseItemsItemResultActionedCaseFoundMin).describe('조치로 끝난 사건 가운데 바꾼 규칙도 찾는 수'),
+  "clearedCaseCount": zod.int().min(listOpsEventFraudRuleTrialsResponseItemsItemResultClearedCaseCountMin).describe('정상으로 끝난 사건 수(되돌린 사건 포함)'),
+  "clearedCaseCaught": zod.int().min(listOpsEventFraudRuleTrialsResponseItemsItemResultClearedCaseCaughtMin).describe('정상으로 끝난 사건 가운데 바꾼 규칙이 다시 거는 수'),
+  "unknownAddedCount": zod.int().min(listOpsEventFraudRuleTrialsResponseItemsItemResultUnknownAddedCountMin).describe('새로 걸렸지만 조사한 적이 없는 묶음 수'),
+  "verdicts": zod.object({
+  "fraud": zod.int().min(listOpsEventFraudRuleTrialsResponseItemsItemResultVerdictsFraudMin),
+  "normal": zod.int().min(listOpsEventFraudRuleTrialsResponseItemsItemResultVerdictsNormalMin),
+  "unknown": zod.int().min(listOpsEventFraudRuleTrialsResponseItemsItemResultVerdictsUnknownMin)
+}).describe('조사관이 확인한 묶음 수')
+}).nullish().describe('DONE일 때만'),
+  "listAvailable": zod.boolean().describe('걸린 목록이 남아 있는지. 90일 [가정]이 지나면 false이고 수만 남는다')
+}).describe('규칙 돌려 보기 한 번(SCR-070 ⑥, docs/data.md fraud_rule_trial). 계정·묶음 ID와 IP·기기·결제 수단 값은 없다')),
+  "nextCursor": zod.string().nullable(),
+  "rules": zod.object({
+  "ruleVersion": zod.string(),
+  "thresholds": zod.array(zod.object({
+  "name": zod.string().describe('규칙 돌려 보기에서 바꿀 수 있는 기준값(forensic-replay §4.3)'),
+  "current": zod.number(),
+  "min": zod.number(),
+  "max": zod.number(),
+  "integer": zod.boolean()
+})),
+  "remainingToday": zod.int().min(listOpsEventFraudRuleTrialsResponseRulesRemainingTodayMin).describe('오늘 더 돌릴 수 있는 횟수(한국 날짜)'),
+  "startable": zod.string().describe('지금 돌릴 수 있는지와 까닭')
+}).describe('바꿀 수 있는 값과 범위. 조사관에게만 보인다')
+})
+
+/**
+ * FR-071·FR-073, ADR-0668, FX-T28. 내려받기는 없고 본 일이 접속기록에 남는다
+ * @summary 규칙 돌려 보기에서 새로 걸리거나 빠진 묶음(SCR-070 ⑥)
+ */
+export const ListOpsFraudRuleTrialClustersParams = zod.object({
+  "trialId": zod.uuid()
+})
+
+
+export const listOpsFraudRuleTrialClustersResponseItemsItemMembersItemTicketCountMin = 0;
+
+export const listOpsFraudRuleTrialClustersResponseItemsItemPurchaseCountMin = 0;
+
+
+export const listOpsFraudRuleTrialClustersResponseItemsMax = 400;
+
+
+
+export const ListOpsFraudRuleTrialClustersResponse = zod.object({
+  "items": zod.array(zod.object({
+  "rowId": zod.uuid(),
+  "kind": zod.string(),
+  "accountCount": zod.int().min(1),
+  "members": zod.array(zod.object({
+  "accountId": zod.string(),
+  "ticketCount": zod.int().min(listOpsFraudRuleTrialClustersResponseItemsItemMembersItemTicketCountMin)
+})),
+  "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')),
+  "sharedAttributes": zod.array(zod.enum(['DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN', 'IDENTITY_CONFLICT']).describe('묶음 계정이 함께 쓴 연결 값의 종류(FR-072): 기기 가명(deviceRef), 결제 수단 연결값(paymentMethodRef. 카드 지문이 없어 약한 값이다, docs/features/payment.md), 연락처·수령 정보 가명(contactRef), 시간창 안의 같은 IP, 같은 ASN(망 운영자 번호), 같은 본인확인으로 다른 계정에서 시도한 기록(docs/data.md identity_conflict_attempt). 추천 적용 2026-10-31, ADR-0171')),
+  "purchaseCount": zod.int().min(listOpsFraudRuleTrialClustersResponseItemsItemPurchaseCountMin),
+  "limitPerPerson": zod.int().min(1),
+  "scoreBand": zod.enum(['HIGH', 'MEDIUM', 'LOW']),
+  "caseId": zod.uuid().nullable().describe('계정이 겹치는 이미 있는 사건이나 이 줄로 만든 사건'),
+  "verdict": zod.string().nullable(),
+  "verdictAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('바꾼 규칙에서 새로 걸리거나 빠진 묶음 한 줄(ADR-0668). IP·기기·결제 수단 값은 싣지 않는다. rowId는 무작위 값이라 정식 후보 묶음의 ID가 아니다')).max(listOpsFraudRuleTrialClustersResponseItemsMax).describe('새로 걸린 묶음, 빠진 묶음 차례. 종류마다 점수 범주 높은 순으로 200개 [가정]까지')
+})
+
+/**
+ * FR-073, ADR-0668 결정 3, FX-T28. 시험의 수에만 더해지고 팬 계정·표·사건은 바뀌지 않는다. 다시 고르면 앞의 것을 덮고, 같은 것을 다시 골라도 결과가 같다
+ * @summary 걸린 묶음의 확인 결과 고르기(SCR-070 ⑥)
+ */
+export const CreateOpsFraudRuleTrialVerdictParams = zod.object({
+  "rowId": zod.uuid()
+})
+
+export const CreateOpsFraudRuleTrialVerdictBody = zod.object({
+  "verdict": zod.enum(['FRAUD', 'NORMAL', 'UNKNOWN']).describe('부정·정상·모름. 팬 계정·표·사건은 바뀌지 않는다')
+}).strict()
+
+
+export const createOpsFraudRuleTrialVerdictResponseMembersItemTicketCountMin = 0;
+
+export const createOpsFraudRuleTrialVerdictResponsePurchaseCountMin = 0;
+
+
+
+
+export const CreateOpsFraudRuleTrialVerdictResponse = zod.object({
+  "rowId": zod.uuid(),
+  "kind": zod.string(),
+  "accountCount": zod.int().min(1),
+  "members": zod.array(zod.object({
+  "accountId": zod.string(),
+  "ticketCount": zod.int().min(createOpsFraudRuleTrialVerdictResponseMembersItemTicketCountMin)
+})),
+  "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')),
+  "sharedAttributes": zod.array(zod.enum(['DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN', 'IDENTITY_CONFLICT']).describe('묶음 계정이 함께 쓴 연결 값의 종류(FR-072): 기기 가명(deviceRef), 결제 수단 연결값(paymentMethodRef. 카드 지문이 없어 약한 값이다, docs/features/payment.md), 연락처·수령 정보 가명(contactRef), 시간창 안의 같은 IP, 같은 ASN(망 운영자 번호), 같은 본인확인으로 다른 계정에서 시도한 기록(docs/data.md identity_conflict_attempt). 추천 적용 2026-10-31, ADR-0171')),
+  "purchaseCount": zod.int().min(createOpsFraudRuleTrialVerdictResponsePurchaseCountMin),
+  "limitPerPerson": zod.int().min(1),
+  "scoreBand": zod.enum(['HIGH', 'MEDIUM', 'LOW']),
+  "caseId": zod.uuid().nullable().describe('계정이 겹치는 이미 있는 사건이나 이 줄로 만든 사건'),
+  "verdict": zod.string().nullable(),
+  "verdictAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('바꾼 규칙에서 새로 걸리거나 빠진 묶음 한 줄(ADR-0668). IP·기기·결제 수단 값은 싣지 않는다. rowId는 무작위 값이라 정식 후보 묶음의 ID가 아니다')
+
+/**
  * FR-072·073. 계정과 기기 가명·결제 수단 연결값·연락처 가명·IP(가린 값)·ASN을 조사 저장소(ClickHouse inv, inv_reader)에서 읽어 준다. IP 원문은 싣지 않고 ip-reveals로 연다(추천 적용 2026-10-31, ADR-0171). 점이 상한을 넘으면 truncated true다. 지정 확인과 기록은 태그 investigations 설명(추천 적용 2026-10-31, ADR-0171)
  * @summary 사건의 연결 그래프(SCR-071 ②)
  */
@@ -513,7 +875,8 @@ export const GetOpsFraudCaseGraphResponse = zod.object({
   "nodeId": zod.string().optional().describe('사건마다 서버가 만든 무작위 값(UUIDv4)이다. 계정 ID·가명·IP·ASN에서 계산하지 않는다(키 없는 해시와 원문 금지). nodeId와 실제 값의 대응표는 ops-svc가 ops DB fraud_graph_node에 두고, IP 점은 원문 대신 그 IP가 든 조사용 요청 기록 한 줄의 요청 ID를 가리킨다(추천 적용 2026-10-31, ADR-0171)'),
   "kind": zod.enum(['ACCOUNT', 'DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN']).optional(),
   "label": zod.string().optional().describe('계정 ID, 가명 앞 8글자, IP의 가린 값(IPv4 /24, IPv6 /48. 같은 대역의 서로 다른 IP는 nodeId가 다르다), ASN 번호'),
-  "inCluster": zod.boolean().optional().describe('ACCOUNT만. 지금 묶음에 든 계정인지')
+  "inCluster": zod.boolean().optional().describe('ACCOUNT만. 지금 묶음에 든 계정인지'),
+  "ipAvailable": zod.boolean().optional().describe('IP만. 원래 IP가 남아 있어 열 수 있는지. 공연일 + 30일이 지나면 false이고 label은 가린 값이 아니라 구분용 이름이다(ADR-0700)')
 })).optional(),
   "edges": zod.array(zod.object({
   "from": zod.string().optional().describe('nodes의 nodeId(무작위 값)'),
@@ -554,21 +917,6 @@ export const CreateOpsFraudCaseIpRevealResponse = zod.object({
   "ip": zod.string().optional().describe('원문 IP(IPv4는 점 표기, IPv6는 RFC 5952 표기)')
 })).optional()
 }).describe('연 IP 원문. Cache-Control: no-store이고 화면은 메모리에만 둔다')
-
-/**
- * FR-071, docs/features/forensic-replay.md. 그 사건 회차·묶음의 조사용 기록을 리플레이 파일 형식(Apache Arrow IPC 파일)으로 흘려보낸다. 결과는 서버에 남기지 않는다. Cache-Control no-store이고 Content-Disposition은 붙이지 않는다(브라우저 메모리에만 둔다). Sec-Fetch-Mode가 navigate(주소창·링크로 연 요청)이면 403으로 거절하고, 관제 콘솔 화면의 fetch만 받는다(Sec-Fetch-Site same-origin, 또는 same-site이면서 Origin이 정해 둔 콘솔 출처, ADR-0544). 연구 갈래 원천(/v1/ops/research-exports)과 같은 화면에 섞지 않는다. 내려받기는 접속기록과 대량 조회 점검 대상이다(추천 적용 2026-10-31, ADR-0171 결정 7)
- * @summary 조사 원천 리플레이 파일(SCR-069를 사건 작업대에서 열 때)
- */
-export const GetOpsFraudCaseReplayExportParams = zod.object({
-  "caseId": zod.uuid()
-})
-
-export const GetOpsFraudCaseReplayExportQueryParams = zod.object({
-  "fromMs": zod.int().optional().describe('시간창 시작. 판매 시작 기준 밀리초이고 음수면 판매 시작 전이다. toMs와 함께 보내고, 둘 다 없으면 기본값(판매 시작 10분 전부터 20분 뒤까지)이다(docs/features/forensic-replay.md §6.7.1, 연구 갈래의 fromMs·toMs와 같은 이름, 추천 적용 2026-10-31)'),
-  "toMs": zod.int().optional().describe('시간창 끝. toMs − fromMs는 1밀리초 이상 30분(1,800,000) [가정] 이하다(forensic-replay.md §4.3 한도)')
-})
-
-export const GetOpsFraudCaseReplayExportResponse = zod.unknown()
 
 /**
  * FR-073, POL-046 ③. 대상 계정에 알림과 소명 제출 화면(SCR-042, POST /v1/appeals kind FRAUD_CASE)으로 사유 범주와 기한을 알린다. 같은 처리에서 ops-svc가 ticket-svc SetTransferLock으로 그 계정들이 결제한 이 회차 티켓의 양도를 잠그고, 진행 중인 양도 요청은 시스템이 철회한다. 시스템이 거는 조치는 이 잠금뿐이다. INVESTIGATING(C3)과, 묶음에 더한 계정을 위한 APPEAL_PENDING(C14)에서만 받고 그 밖은 409 fraud-case-state다. 입장 시작 뒤에는 보낼 수 없다. 기한이 취소 마감 시각 뒤로 가면 그 계정은 표 취소를 고를 수 없게 되므로 화면이 보내기 전에 알린다(추천 적용 2026-10-31, ADR-0171 결정 3). 잠금에는 최대 기한(그 계정에 처음 소명을 요청한 때 + 14일 [가정], lockExpiresAt)이 있고, 같은 계정에 다시 요청해도 늘지 않는다. 잠금은 일곱 때(소명 인정, 사건 정상 종료, 조치 실행 끝, 묶음에서 빠짐, 입장 시작, 그 계정 대상 조치 요청의 반려·만료, 최대 기한) 가운데 먼저 오는 때에 풀린다. 그 계정들이 결제한 표를 양도로 받아 가진 사람이 있으면 그 사람에게도 같은 기한의 소명 기회를 알린다(core-svc 사본 party HOLDER, 알림 FRAUD_HOLDER_NOTICE). 그 알림에는 결제자의 사유 범주를 싣지 않는다(추천 적용 2026-10-31, ADR-0173)
@@ -755,6 +1103,7 @@ export const CreateOpsFraudCaseActionRequestResponse = zod.object({
   "fraudCaseSummary": zod.union([zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 승인자에게도 출처를 알린다(ADR-0668 결정 3)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "accountCount": zod.int().min(createOpsFraudCaseActionRequestResponseFraudCaseSummaryOneAccountCountMin).optional(),
   "ticketCount": zod.int().min(createOpsFraudCaseActionRequestResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
@@ -846,6 +1195,7 @@ export const CreateOpsFraudCaseClearanceResponse = zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
   "clusterId": zod.uuid().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 화면은 \'아직 채택하지 않은 규칙으로 찾은 묶음입니다\'를 함께 보인다(ADR-0668 결정 3)'),
   "status": zod.enum(['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'CLEARED', 'OBJECTED', 'REVERSED']).optional().describe('사건 상태(docs/data.md fraud_case.status, 상태 모형은 docs/features/forensic-replay.md): 조사 중, 소명 대기, 결정 대기(승인 업무 진행), 조치됨, 정상 종료, 이의 접수, 이의 인정(되돌림). 이의는 계정별이다. OBJECTED는 결정되지 않은 이의가 하나라도 있는 상태이고, 이용 제한 풀기 승인 업무가 진행 중이어도 OBJECTED에 머문다(DECISION_PENDING으로 가지 않는다). 모든 이의가 결정되면 조치받은 계정 모두가 인정되어 되돌림(이용 제한 풀기 Done, 표마다 우선 구매 부여나 보상 건)을 마쳤을 때 REVERSED, 아니면 ACTIONED로 돌아간다. 전이와 조건(C1~C15)의 정본은 docs/features/forensic-replay.md §6.7.4다. 표 취소는 취소 마감 시각(판매 종료 − 재판매 준비 2시간 [가정] = 공연 시작 26시간 전)까지만 요청·승인하고 그 뒤에는 이용 제한만 한다. 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, POL-038 ⑪·POL-046 ⑤). 입장 시작에는 양도 잠금이 모두 풀리고 사건은 이용 제한만 남긴 채 계속한다(상태는 그대로, 추천 적용 2026-10-31, ADR-0171)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "assigneeId": zod.string().optional().describe('담당 조사관 관리 계정 ID'),

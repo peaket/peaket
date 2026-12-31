@@ -42,6 +42,8 @@ export interface CaseDetail {
   caseId: string;
   eventId: string;
   clusterId: string;
+  /** 아직 채택하지 않은 규칙으로 찾은 묶음에서 만든 사건이면 그 시험 번호 */
+  ruleTrialId: string | null;
   status: CaseStatus;
   reasonCategory: string;
   assigneeId: string;
@@ -81,6 +83,8 @@ export interface GraphNode {
   kind: 'ACCOUNT' | 'DEVICE' | 'PAYMENT_METHOD' | 'CONTACT' | 'IP' | 'ASN';
   label: string;
   inCluster: boolean;
+  /** IP만 뜻이 있다. 원래 IP가 남아 있어 열 수 있는가 */
+  ipAvailable: boolean;
 }
 
 export interface GraphView {
@@ -145,6 +149,7 @@ export function mapCaseDetail(raw: Record<string, unknown>): CaseDetail {
     caseId: str(raw.caseId),
     eventId: str(raw.eventId),
     clusterId: str(raw.clusterId),
+    ruleTrialId: textOrNull(raw.ruleTrialId),
     status: STATUSES.find((s) => s === raw.status) ?? 'INVESTIGATING',
     reasonCategory: str(raw.reasonCategory),
     assigneeId: str(raw.assigneeId),
@@ -176,7 +181,7 @@ export function mapGraph(raw: Record<string, unknown>): GraphView {
     nodes: Array.isArray(raw.nodes) ? raw.nodes.map((n) => {
       const o = n as Record<string, any>;
       const kind = o.kind === 'DEVICE' || o.kind === 'PAYMENT_METHOD' || o.kind === 'CONTACT' || o.kind === 'IP' || o.kind === 'ASN' ? o.kind : 'ACCOUNT';
-      return { nodeId: str(o.nodeId), kind, label: str(o.label), inCluster: o.inCluster === true };
+      return { nodeId: str(o.nodeId), kind, label: str(o.label), inCluster: o.inCluster === true, ipAvailable: o.ipAvailable !== false };
     }) : [],
     edges: Array.isArray(raw.edges) ? raw.edges.map((e) => {
       const o = e as Record<string, any>;

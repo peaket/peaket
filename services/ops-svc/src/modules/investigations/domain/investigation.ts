@@ -3,6 +3,8 @@
 // 순수 함수다. 시계·난수를 직접 쓰지 않고 받은 nowMs만 쓴다. 입력을 바꾸지 않는다.
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { JOURNEY_STEPS, type StepBaseline } from './step-times.js';
+import { RULE_THRESHOLD_NAMES, type RuleThresholds, type TrialCandidate } from './rule-trial.js';
 
 export type FraudCaseStatus = 'INVESTIGATING' | 'APPEAL_PENDING' | 'DECISION_PENDING' | 'ACTIONED' | 'CLEARED' | 'OBJECTED' | 'REVERSED';
 export type FraudReasonCategory = 'MACRO_BOT' | 'QUEUE_BYPASS' | 'CAPTCHA_BYPASS' | 'ACCOUNT_LENDING' | 'LIMIT_EVASION';
@@ -33,6 +35,15 @@ export interface FraudSnapshotRecord {
   late: boolean;
   verifyStatus: 'OK' | 'MISMATCH' | null;
   verifiedAtMs: number | null;
+  /** 원래 IP를 없앤 뒤의 해시(ADR-0668 결정 5). 아직 줄이지 않은 판에는 없다 */
+  reduced?: ReducedSnapshotRecord;
+}
+
+export interface ReducedSnapshotRecord {
+  atMs: number;
+  hash: string;
+  tableHashes: Record<string, string>;
+  rowCounts: Record<string, number>;
 }
 
 export interface FraudRunRecord {
@@ -81,6 +92,8 @@ export interface FraudClusterRecord {
   signals: FraudSignal[];
   snapshotVersion: number;
   createdAtMs: number;
+  /** 규칙 돌려 보기에서 옮긴 묶음이면 그 시험 번호. 정식 후보 목록에는 나오지 않는다 */
+  ruleTrialId?: string;
   members: FraudClusterMemberRecord[];
 }
 
@@ -97,6 +110,8 @@ export interface FraudCaseRecord {
   caseId: string;
   eventId: string;
   clusterId: string;
+  /** 아직 채택하지 않은 규칙으로 찾은 묶음에서 만든 사건이면 그 시험 번호(ADR-0668 결정 3) */
+  ruleTrialId?: string;
   status: FraudCaseStatus;
   reasonCategory: FraudReasonCategory;
   assigneeId: string;
@@ -393,6 +408,8 @@ const clusterSchema = z
     candidate: z.boolean(),
   })
   .strict();
+const percentileMs = z.int().nullable();
+const stepBaselineSchema = z.object({ step: z.enum(JOURNEY_STEPS), journeyCount: z.int().min(0), p1Ms: percentileMs, p50Ms: percentileMs, p99Ms: percentileMs }).strict();
 const forensicsClustersSchema = z
   .object({
     eventId: z.string().min(1),
@@ -401,6 +418,7 @@ const forensicsClustersSchema = z
     candidateCount: z.int().min(0),
     resultFingerprint: hash,
     clusters: z.array(clusterSchema),
+    stepBaselines: z.array(stepBaselineSchema).optional(),
   })
   .strict();
 
@@ -408,7 +426,7 @@ const forensicsClustersSchema = z
 export function clustersFromForensics(
   v: unknown,
   run: { eventId: string; generation: number; snapshotVersion: number; createdAtMs: number },
-): { clusters: FraudClusterRecord[]; resultFingerprint: string; ruleVersion: string } {
+): { clusters: FraudClusterRecord[]; resultFingerprint: string; ruleVersion: string; stepBaselines: StepBaseline[] } {
   const p = forensicsClustersSchema.parse(v);
   const clusters = p.clusters
     .filter((c) => c.candidate)
@@ -437,5 +455,36 @@ export function clustersFromForensics(
           lockExpiresAtMs: null,
         })),
     }));
-  return { clusters, resultFingerprint: p.resultFingerprint, ruleVersion: p.ruleVersion };
+  return { clusters, resultFingerprint: p.resultFingerprint, ruleVersion: p.ruleVersion, stepBaselines: p.stepBaselines ?? [] };
 }
+
+const candidateSchema = clusterSchema.transform((c): TrialCandidate => ({
+  members: c.members,
+  signals: c.signals,
+  sharedAttributes: c.sharedAttributes,
+  purchaseCount: c.purchaseCount,
+  limitPerPerson: c.limitPerPerson,
+  scoreBand: c.scoreBand,
+}));
+const ruleTrialSchema = z
+  .object({
+    eventId: z.string().min(1),
+    snapshotVersion: z.int().min(1),
+    ruleVersion: z.string().min(1),
+    baseFingerprint: hash,
+    baseCandidates: z.array(candidateSchema),
+    changedCandidates: z.array(candidateSchema),
+  })
+  .strict();
+
+/** 규칙 돌려 보기 계산 결과. 다른 회차·판의 결과면 던진다 */
+export function ruleTrialFromForensics(v: unknown, expected: { eventId: string; snapshotVersion: number }): { baseFingerprint: string; base: TrialCandidate[]; changed: TrialCandidate[] } {
+  const p = ruleTrialSchema.parse(v);
+  if (p.eventId !== expected.eventId || p.snapshotVersion !== expected.snapshotVersion) throw new Error('규칙 돌려 보기 결과의 회차나 판이 요청과 다르다');
+  return { baseFingerprint: p.baseFingerprint, base: p.baseCandidates, changed: p.changedCandidates };
+}
+
+const ruleSetSchema = z.object({ version: z.string().min(1), thresholds: z.object(Object.fromEntries(RULE_THRESHOLD_NAMES.map((name) => [name, z.number().positive()]))).strict() }).strict();
+
+/** 배포된 규칙 판의 값. 모르는 값이 늘거나 빠졌으면 던진다 */
+export const ruleSetFromForensics = (v: unknown): RuleThresholds => ruleSetSchema.parse(v).thresholds as RuleThresholds;

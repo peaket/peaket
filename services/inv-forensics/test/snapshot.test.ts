@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { canonicalize } from '../src/canonical.js';
 import {
   canAddVersion,
+  buildReducedSnapshot,
   buildSnapshot,
   freezeDecision,
   HASH_COLUMNS,
@@ -191,6 +192,31 @@ describe('고정 대기와 판매 종료', () => {
     expect(canAddVersion({ now: 101, saleEndsAt: 100 })).toBe(false);
     expect(() => freezeDecision({ windowEndsAt: Number.NaN, now: 0, ingestProgressAt: 0 })).toThrow(/시각/);
     expect(() => canAddVersion({ now: 0, saleEndsAt: Number.POSITIVE_INFINITY })).toThrow(/시각/);
+  });
+});
+
+describe('줄인 기록의 해시', () => {
+  const reduced = (o: Record<string, unknown> = {}) => {
+    const { ip: _ip, ja4: _ja4, edge_bot_labels: _labels, ...rest } = req();
+    return { ...rest, ip_ref: 'ref-1', ...o };
+  };
+  const original = 'a'.repeat(64);
+  const build = (o: Partial<Parameters<typeof buildReducedSnapshot>[0]> = {}) =>
+    buildReducedSnapshot({ eventId: 'e1', version: 1, originalHash: original, frozenAt: 2_000, rangeFrom: null, tables: { inv_request_reduced: [reduced()], inv_step: [step()], inv_link: [] }, ...o });
+
+  test('FX-T27 ⑥ 줄인 해시는 원래 판 해시에 이어지고, 바꾼 IP·원래 해시·판 범위가 달라지면 달라진다', () => {
+    const base = build();
+    expect(base).toMatchObject({ eventId: 'e1', version: 1, rowCounts: { inv_request_reduced: 1, inv_step: 1, inv_link: 0 } });
+    expect(build().reducedHash).toBe(base.reducedHash);
+    expect(build({ originalHash: 'b'.repeat(64) }).reducedHash).not.toBe(base.reducedHash);
+    expect(build({ tables: { inv_request_reduced: [reduced({ ip_ref: 'ref-2' })], inv_step: [step()], inv_link: [] } }).reducedHash).not.toBe(base.reducedHash);
+    expect(build({ rangeFrom: 1_500 }).rowCounts.inv_request_reduced).toBe(0);
+    expect(() => build({ originalHash: 'x' })).toThrow(/원래 판 해시/);
+  });
+
+  test('FX-T27 ① 줄인 표의 해시 칸에 원래 IP·암호화 연결 지문·끝단 봇 라벨이 없다', () => {
+    for (const gone of ['ip', 'ja4', 'edge_bot_labels']) expect(HASH_COLUMNS.inv_request_reduced).not.toContain(gone);
+    expect(HASH_COLUMNS.inv_request_reduced).toContain('ip_ref');
   });
 });
 

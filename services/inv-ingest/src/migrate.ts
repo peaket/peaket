@@ -57,7 +57,7 @@ export function migrationStatements(dir: string, topology: Topology, passwords: 
     .sort()
     .flatMap((f) =>
       statementsOf(readFileSync(join(dir, f), 'utf8'))
-        .filter((s) => !(noUsers && /^(CREATE USER|CREATE SETTINGS PROFILE|GRANT)\b/.test(s) && /\binv_(ingest|reader|purger)\b|\binv_reader_profile\b/.test(s)))
+        .filter((s) => !(noUsers && /^(CREATE USER|CREATE SETTINGS PROFILE|GRANT)\b/.test(s) && /\binv_(ingest|reader|purger|reducer)\b|\binv_reader_profile\b/.test(s)))
         .map((s) => applyPasswords(s, passwords))
         .filter((s): s is string => s !== null)
         .map((s) => forTopology(s, topology)),

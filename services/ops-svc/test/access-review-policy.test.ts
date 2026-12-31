@@ -144,7 +144,10 @@ describe('조사 화면 규칙(internal-management-plan §4.2)', () => {
   test('FX-T16 하루에 받은 계정 수 합이 2,000을 넘으면 INV_CASE_VOLUME이고, 목록·내보내기의 줄 수는 세지 않는다', () => {
     const caseId = randomUUID();
     expect(rules([inv({ work: 'FRAUD_CASE_GET', caseId, targetCount: 2_000 }), inv({ work: 'FRAUD_CASE_LIST', targetCount: 9_999 }), inv({ work: 'EVIDENCE_EXPORT', caseId, targetCount: 9_999 })])).toEqual([]);
-    expect(rules([inv({ work: 'FRAUD_CASE_GET', caseId, targetCount: 2_000 }), inv({ work: 'REPLAY_EXPORT', caseId, targetCount: 1 })])).toEqual(['INV_CASE_VOLUME']);
+    expect(rules([inv({ work: 'FRAUD_CASE_GET', caseId, targetCount: 2_000 }), inv({ work: 'FRAUD_CASE_GRAPH', caseId, targetCount: 1 })])).toEqual(['INV_CASE_VOLUME']);
+    for (const work of ['FRAUD_CASE_STEP_TIMES', 'FRAUD_MEMBER_JOURNEYS', 'FRAUD_RULE_TRIAL_CLUSTERS']) expect(rules([inv({ work, targetCount: 2_001 })]), work).toEqual(['INV_CASE_VOLUME']);
+    // 걸린 목록에는 사건 번호가 없어 연 사건 수에는 들지 않는다
+    expect(rules([...Array.from({ length: 30 }, () => inv({ work: 'FRAUD_CASE_GET', caseId: randomUUID(), targetCount: 1 })), inv({ work: 'FRAUD_RULE_TRIAL_CLUSTERS', targetCount: 5 })])).toEqual([]);
   });
 
   test('FX-T20 ⑨ 증거 묶음 내보내기는 하루 5건까지 정상이고 6건째부터 INV_EXPORT_VOLUME이다. 다시 받은 같은 내보내기는 세지 않는다', () => {

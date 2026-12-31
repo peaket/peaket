@@ -72,7 +72,7 @@ export const CreateOpsAuthSessionResponse = zod.union([zod.object({
 }).describe('관리 계정 로그인 완료(2단계 통과). 토큰은 본문이 아니라 Set-Cookie 둘로 준다(추천 적용 2026-11-05)')])
 
 /**
- * FR-028, ADR-0171 결정 7. 관제 콘솔이 지정이 있어야 보이는 메뉴(부정 거래 조사 /investigations, 연구 리플레이)를 보이거나 숨기려고 부른다. 지정은 토큰에 싣지 않으므로 ops-svc가 identity-svc GetAdminDesignations로 읽어 준다(캐시 5초 [가정]). 화면 표시용일 뿐이고, 지정이 필요한 작업은 서버가 요청마다 다시 확인한다. cs_lead는 관리 계정 목록(GET /v1/ops/admin-accounts)을 부르지 못해 이 경로를 따로 둔다(추천 적용 2026-10-31)
+ * FR-028, ADR-0171 결정 7. 관제 콘솔이 지정이 있어야 보이는 메뉴(부정 거래 조사 /investigations)를 보이거나 숨기려고 부른다. 지정은 토큰에 싣지 않으므로 ops-svc가 identity-svc GetAdminDesignations로 읽어 준다(캐시 5초 [가정]). 화면 표시용일 뿐이고, 지정이 필요한 작업은 서버가 요청마다 다시 확인한다. cs_lead는 관리 계정 목록(GET /v1/ops/admin-accounts)을 부르지 못해 이 경로를 따로 둔다(추천 적용 2026-10-31)
  * @summary 내 관리 세션 정보(역할과 살아 있는 지정, 콘솔 메뉴 그리기용)
  */
 export const GetMyOpsAuthSessionResponse = zod.object({
@@ -4115,6 +4115,7 @@ export const CreateOpsCaseSystemRefundResponse = zod.object({
   "fraudCaseSummary": zod.union([zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 승인자에게도 출처를 알린다(ADR-0668 결정 3)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "accountCount": zod.int().min(createOpsCaseSystemRefundResponseFraudCaseSummaryOneAccountCountMin).optional(),
   "ticketCount": zod.int().min(createOpsCaseSystemRefundResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
@@ -4579,6 +4580,7 @@ export const CreateOpsApprovalRequestResponse = zod.object({
   "fraudCaseSummary": zod.union([zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 승인자에게도 출처를 알린다(ADR-0668 결정 3)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "accountCount": zod.int().min(createOpsApprovalRequestResponseFraudCaseSummaryOneAccountCountMin).optional(),
   "ticketCount": zod.int().min(createOpsApprovalRequestResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
@@ -4760,6 +4762,7 @@ export const ListOpsApprovalRequestsResponse = zod.object({
   "fraudCaseSummary": zod.union([zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 승인자에게도 출처를 알린다(ADR-0668 결정 3)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "accountCount": zod.int().min(listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneAccountCountMin).optional(),
   "ticketCount": zod.int().min(listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
@@ -4933,6 +4936,7 @@ export const GetOpsApprovalRequestResponse = zod.object({
   "fraudCaseSummary": zod.union([zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 승인자에게도 출처를 알린다(ADR-0668 결정 3)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "accountCount": zod.int().min(getOpsApprovalRequestResponseFraudCaseSummaryOneAccountCountMin).optional(),
   "ticketCount": zod.int().min(getOpsApprovalRequestResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
@@ -5127,6 +5131,7 @@ export const CreateOpsApprovalRequestApprovalResponse = zod.object({
   "fraudCaseSummary": zod.union([zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 승인자에게도 출처를 알린다(ADR-0668 결정 3)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "accountCount": zod.int().min(createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneAccountCountMin).optional(),
   "ticketCount": zod.int().min(createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
@@ -5324,6 +5329,7 @@ export const CreateOpsApprovalRequestWithdrawalResponse = zod.object({
   "fraudCaseSummary": zod.union([zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 승인자에게도 출처를 알린다(ADR-0668 결정 3)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "accountCount": zod.int().min(createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneAccountCountMin).optional(),
   "ticketCount": zod.int().min(createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
@@ -5374,46 +5380,6 @@ export const CreateOpsApprovalRequestWithdrawalResponse = zod.object({
   "requestedGuaranteeKind": zod.union([zod.literal('DEPOSIT'),zod.literal('PERFORMANCE_BOND'),zod.literal(null)]).nullish()
 }).nullish().describe('CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다')
 }).describe('승인 업무(POL-038)')
-
-/**
- * FR-071, docs/features/forensic-replay.md. 예전 초안 이름 /v1/forensics/exports를 이 이름으로 바꿔 넣었다(추천 적용 2026-10-31, ADR-0171 결정 2). 개인정보 보호책임자가 가명정보 취급자(PSEUDONYM_HANDLER)로 지정한 commander만 부른다(서버가 요청마다 지정 확인, 없으면 403 pseudonym-handler-required). 분석 실버의 회차 가명 사건만 읽고(an_forensic_reader) 조사 저장소 inv는 읽지 못한다. 결과는 다음 회차 봇 판정 규칙 개선에만 쓰고 개인에게 조치하는 데 쓰지 않는다(개인정보 보호법 §28의5). 시간창은 오픈 뒤 30분 [가정] 안, 회차는 실버 보존 기간(90일) 안, 계정당 하루 5회 [가정]이다. 이 갈래는 과학적 연구로, 가명 사건으로 가설을 세우고 다시 재생하며 분석하는 데까지다. 그림자 실행(trust-svc가 실명 세션에 다른 판의 판정을 함께 남기는 운영 처리, POL-006)은 이 갈래가 아니다. 결과는 규칙 값만 내고 세션·기기 목록을 차단 목록으로 넘기지 않는다. 가명처리 적정성 검토 결과서가 승인되기 전이거나, 열 허용 목록·행동 요약·외부 제공이 바뀌어 다시 검토하는 동안에는 403 pseudonymization-review-pending이다. 내보낼 때마다 pseudonymization_log에 목적 SCIENTIFIC_RESEARCH로 남는다(법률 확인 31번(추천 적용 2026-10-31, ADR-0173))
- * @summary 연구 갈래 리플레이 내보내기 만들기(회차 가명 사건, 가명정보 취급자만)
- */
-export const CreateOpsResearchExportHeader = zod.object({
-  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
-})
-
-export const createOpsResearchExportBodyFromMsMin = 0;
-
-export const createOpsResearchExportBodyToMsMin = 0;
-
-export const createOpsResearchExportBodyReasonMax = 500;
-
-
-
-export const CreateOpsResearchExportBody = zod.object({
-  "eventId": zod.string(),
-  "fromMs": zod.int().min(createOpsResearchExportBodyFromMsMin).describe('오픈 기준 시작(밀리초)'),
-  "toMs": zod.int().min(createOpsResearchExportBodyToMsMin).describe('오픈 기준 끝. 시간창은 30분 [가정] 이하'),
-  "reason": zod.string().min(1).max(createOpsResearchExportBodyReasonMax)
-}).strict().describe('연구 갈래 내보내기 본문(회차 가명 사건, docs/features/forensic-replay.md. 예전 초안 이름은 /v1/forensics/exports였다). 목적은 과학적 연구(봇 판정 규칙의 탐지율·사람 오탐률 개선)이고 가명정보 처리 기록(pseudonymization_log)에 목적 SCIENTIFIC_RESEARCH로 통계작성(STATISTICS)과 나눠 남는다(추천 적용 2026-10-31, ADR-0173)')
-
-export const CreateOpsResearchExportResponse = zod.object({
-  "exportId": zod.uuid().optional(),
-  "eventId": zod.string().optional(),
-  "status": zod.enum(['PENDING', 'READY', 'FAILED']).optional(),
-  "createdAt": zod.iso.datetime({"offset":true}).optional()
-})
-
-/**
- * FR-071. READY이면 200 Apache Arrow IPC 파일을 흘려보내고 서버에 남기지 않는다. Cache-Control no-store, Content-Disposition 없음, Sec-Fetch-Mode navigate면 403, 관제 콘솔 화면의 fetch만 받는다(Sec-Fetch-Site same-origin, 또는 same-site이면서 Origin이 정해 둔 콘솔 출처, ADR-0544)(가명정보 파일이 디스크에 저장되지 않게, 추천 적용 2026-10-28 기술 검토 낮음-051을 이어받음). 아직 만드는 중이면 409 research-export-not-ready와 Retry-After다(추천 적용 2026-10-31, ADR-0171)
- * @summary 연구 갈래 리플레이 파일 받기(만든 계정의 세션만)
- */
-export const GetOpsResearchExportParams = zod.object({
-  "exportId": zod.uuid()
-})
-
-export const GetOpsResearchExportResponse = zod.unknown()
 
 /**
  * ADR-0691, docs/features/box-office.md §6.5. 매표소에서 산 종이 표의 표 번호로 찾는다. 다시 뽑아 무효가 된 옛 표 번호는 없는 표와 같다. Cache-Control: no-store
@@ -6713,6 +6679,7 @@ export const CreateOpsPaymentRefundResendResponse = zod.object({
   "fraudCaseSummary": zod.union([zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 승인자에게도 출처를 알린다(ADR-0668 결정 3)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "accountCount": zod.int().min(createOpsPaymentRefundResendResponseFraudCaseSummaryOneAccountCountMin).optional(),
   "ticketCount": zod.int().min(createOpsPaymentRefundResendResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
@@ -6902,6 +6869,7 @@ export const CreateOpsPaymentLedgerCorrectionResponse = zod.object({
   "fraudCaseSummary": zod.union([zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 승인자에게도 출처를 알린다(ADR-0668 결정 3)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "accountCount": zod.int().min(createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneAccountCountMin).optional(),
   "ticketCount": zod.int().min(createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
@@ -7224,6 +7192,7 @@ export const CreateOpsSettlementAdjustmentResponse = zod.object({
   "fraudCaseSummary": zod.union([zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 승인자에게도 출처를 알린다(ADR-0668 결정 3)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "accountCount": zod.int().min(createOpsSettlementAdjustmentResponseFraudCaseSummaryOneAccountCountMin).optional(),
   "ticketCount": zod.int().min(createOpsSettlementAdjustmentResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
@@ -8003,6 +7972,7 @@ export const ListOpsDecisionsResponse = zod.object({
   "items": zod.array(zod.object({
   "decisionId": zod.string().optional(),
   "eventId": zod.string().optional(),
+  "fraudRuleTrialId": zod.uuid().optional().describe('규칙 돌려 보기를 계기로 쓴 결정이면 그 시험 번호. 이때 triggerStage는 없다(ADR-0701)'),
   "triggerRule": zod.string().optional(),
   "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
   "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
@@ -8046,6 +8016,7 @@ export const createOpsDecisionBodyPartnerNoteMax = 500;
 
 export const CreateOpsDecisionBody = zod.object({
   "eventId": zod.string().optional(),
+  "fraudRuleTrialId": zod.uuid().optional().describe('규칙 돌려 보기를 계기로 쓰면 그 시험 번호. triggerRule·triggerStage를 보내지 않고 kind는 BOT_POLICY여야 한다. 그 회차의 끝난 시험이 아니면 422 decision-input-invalid다(ADR-0701)'),
   "triggerRule": zod.string().optional(),
   "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
   "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
@@ -8075,6 +8046,7 @@ export const createOpsDecisionResponsePartnerNoteMax = 500;
 export const CreateOpsDecisionResponse = zod.object({
   "decisionId": zod.string().optional(),
   "eventId": zod.string().optional(),
+  "fraudRuleTrialId": zod.uuid().optional().describe('규칙 돌려 보기를 계기로 쓴 결정이면 그 시험 번호. 이때 triggerStage는 없다(ADR-0701)'),
   "triggerRule": zod.string().optional(),
   "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
   "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
@@ -8117,6 +8089,7 @@ export const getOpsDecisionResponsePartnerNoteMax = 500;
 export const GetOpsDecisionResponse = zod.object({
   "decisionId": zod.string().optional(),
   "eventId": zod.string().optional(),
+  "fraudRuleTrialId": zod.uuid().optional().describe('규칙 돌려 보기를 계기로 쓴 결정이면 그 시험 번호. 이때 triggerStage는 없다(ADR-0701)'),
   "triggerRule": zod.string().optional(),
   "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
   "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
@@ -8169,6 +8142,7 @@ export const updateOpsDecisionResponsePartnerNoteMax = 500;
 export const UpdateOpsDecisionResponse = zod.object({
   "decisionId": zod.string().optional(),
   "eventId": zod.string().optional(),
+  "fraudRuleTrialId": zod.uuid().optional().describe('규칙 돌려 보기를 계기로 쓴 결정이면 그 시험 번호. 이때 triggerStage는 없다(ADR-0701)'),
   "triggerRule": zod.string().optional(),
   "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
   "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
@@ -9785,6 +9759,7 @@ export const CreateOpsPromoterContractTermChangeResponse = zod.object({
   "fraudCaseSummary": zod.union([zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
+  "ruleTrialId": zod.uuid().nullish().describe('규칙 돌려 보기에서 만든 사건이면 그 시험 번호. 승인자에게도 출처를 알린다(ADR-0668 결정 3)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
   "accountCount": zod.int().min(createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneAccountCountMin).optional(),
   "ticketCount": zod.int().min(createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),

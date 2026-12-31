@@ -1,6 +1,6 @@
 // SCR-046 부정 예매 조치(승인 업무 FRAUD_ACTION) 목업 하나(d5 §7.7 '부정 예매 조치', add-fraud-investigation-screens design.md 결정 8).
 // 사건 CASE-2610-0005(entities/fraud-case 목업)를 승인자 사건 요약(openapi FraudCaseSummary)의 칸으로만 옮긴다.
-// 계정 ID·가명 값·IP·연락처·결제 수단 값·연결 그래프·리플레이 파일은 여기에 두지 않는다(docs/security/authz-matrix.md §4.1 '부정 예매 사건 요약',
+// 계정 ID·가명 값·IP·연락처·결제 수단 값·연결 그래프는 여기에 두지 않는다(docs/security/authz-matrix.md §4.1 '부정 예매 사건 요약',
 // docs/features/control-tower.md §9.2 '승인자가 보는 범위'). 데이터 연결 단계에서 GET /v1/ops/approval-requests/{approvalId} 응답으로 바꾼다.
 // 예외는 범위 줄이기용 대상 줄(targets)의 계정 ID·표 ID다. 승인 본문(excludeAccountIds·excludeTicketIds)에만 쓰고 화면에는 '계정 1·2…'로 보인다
 // (openapi FraudCaseSummary.targets, ADR-0173 결정 2, apply-legal-review-to-screens).

@@ -21,12 +21,18 @@ import type {
 } from './fraud-evidence.js';
 import type { FraudGraphScope, GraphNodeRecord } from './fraud-graph.js';
 import type { FraudSummaryCase, FraudSummaryRow } from './fraud-summary.js';
+import type { StepBaseline } from './step-times.js';
 
 export interface InvestigationStore {
   /** 사건·감사 기록이 같은 트랜잭션에 들어가는지. 메모리 판은 감사기를 받았을 때만 참이다 */
   readonly auditsWrites: boolean;
   putSnapshot(s: FraudSnapshotRecord): Promise<void>;
   latestSnapshot(eventId: string): Promise<FraudSnapshotRecord | null>;
+  getSnapshot(eventId: string, version: number): Promise<FraudSnapshotRecord | null>;
+  /** 회차의 단계별 정상 범위(후보 계산이 함께 구한다). 같은 판을 다시 써도 결과가 같다 */
+  putStepBaselines(eventId: string, snapshotVersion: number, baselines: readonly StepBaseline[], nowMs: number): Promise<void>;
+  /** 가장 늦은 판의 정상 범위. 아직 없으면 빈 배열이다 */
+  stepBaselines(eventId: string): Promise<StepBaseline[]>;
   verifySnapshot(eventId: string, version: number, status: 'OK' | 'MISMATCH', nowMs: number): Promise<void>;
   isSnapshotExportBlocked(eventId: string, version: number): Promise<boolean>;
   putRun(run: FraudRunRecord): Promise<void>;
@@ -67,6 +73,8 @@ export interface InvestigationStore {
   countCases(eventId: string): Promise<{ total: number; byStatus: Record<string, number> }>;
   hasOpenCase(eventId: string): Promise<boolean>;
   openCaseEvents(): Promise<string[]>;
+  /** 기록 고정 판이 남아 있는 회차 */
+  frozenEvents(): Promise<string[]>;
 }
 
 /** 부정 예매 요약(ADR-0526)의 원천. 집계에 드는 칸만 돌려준다 */
@@ -108,6 +116,8 @@ export interface CaseWriteOptions {
   readonly idem?: IdempotentWrite;
   /** 처음 요청이 커밋할 때 함께 저장할 응답. 재생은 이 값을 그대로 돌려준다 */
   readonly result?: unknown;
+  /** 규칙 돌려 보기의 걸린 줄에서 만드는 사건. 후보 묶음 넣기와 줄에 사건 번호 적기를 사건과 같은 트랜잭션에 한다 */
+  readonly fromTrial?: { readonly rowId: string; readonly cluster: FraudClusterRecord; readonly ruleVersion: string };
 }
 
 export interface CaseWriteOutcome {
@@ -547,10 +557,21 @@ export interface CancelDeadlineAlert {
   readonly caseCount: number;
 }
 
+/** 보존이 곧 끝나는 회차 하나. 회차와 열린 사건 수, 지우는 때만 싣는다(ADR-0700) */
+export interface SourceExpiryAlert {
+  readonly eventId: string;
+  /** IP: 원래 IP와 행동 요약만, ALL: 조사 기록 전부 */
+  readonly scope: 'IP' | 'ALL';
+  readonly openCaseCount: number;
+  readonly expiresAtMs: number;
+}
+
 export interface FraudAlerts {
   raise(i: { eventId: string; version: number; severity: 'SEV2' | 'SEV3'; kind: string }): Promise<void>;
   /** 지금 걸려 있어야 할 취소 마감 경보 전부. 구현하지 않으면 띄우지 않는다 */
   syncCancelDeadlines?(alerts: readonly CancelDeadlineAlert[]): Promise<void>;
+  /** 지금 걸려 있어야 할 보존 끝 안내 전부 */
+  syncSourceExpiry?(alerts: readonly SourceExpiryAlert[]): Promise<void>;
   /** 승인 없이 기한이 지나 조치 요청이 만료됐다(C-T68 ③). 요청한 사람과 승인할 사람이 함께 보는 관제 경보다 */
   approvalExpired?(i: { eventId: string; approvalId: string; action: import('./fraud-action.js').FraudAction }): Promise<void>;
 }
@@ -575,33 +596,9 @@ export interface InvestigationAccessLog {
   }): Promise<void>;
 }
 
-/**
- * F-04-16 조사 원천 리플레이 파일. 사건의 회차·시간창을 받아 Arrow IPC 파일 바이트를 돌려준다.
- * 실제 ClickHouse `inv` 연결(inv_reader)은 뒤 묶음 몫이고, 원천이 없으면 대역이 만료(410)를 돌려준다.
- * fromMs·toMs는 판매 시작(opensAtMs) 기준 밀리초라 원천이 절대 시각으로 바꾼다(forensic-replay.md §6.7.1).
- */
-export interface InvestigationReplayQuery {
-  readonly caseId: string;
-  readonly eventId: string;
-  readonly opensAtMs: number;
-  readonly fromMs: number;
-  readonly toMs: number;
-  /** 파일의 `member` 칸을 만드는 데 쓰는 사건 계정 목록. IP 원문·계정 ID는 파일에 싣지 않는다 */
-  readonly memberAccountIds: readonly string[];
-}
-
-export type InvestigationReplayRead =
-  | Uint8Array
-  | { readonly bytes: Uint8Array; readonly rowCount: number }
-  | { readonly expired: true };
-
-export interface InvestigationReplaySource {
-  read(i: InvestigationReplayQuery): Promise<InvestigationReplayRead>;
-}
-
 export interface FraudOpsEventSink {
   emit(i: {
-    opsEvent: 'FRAUD_SNAPSHOT' | 'FRAUD_CLUSTER_RUN';
+    opsEvent: 'FRAUD_SNAPSHOT' | 'FRAUD_CLUSTER_RUN' | 'FRAUD_RULE_TRIAL';
     stage: string;
     eventId: string;
     generation?: number;
@@ -609,6 +606,9 @@ export interface FraudOpsEventSink {
     trigger?: string;
     result?: string;
     clusterCount?: number | null;
+    /** 규칙 돌려 보기에서 바꾼 규칙의 후보 수 */
+    changedClusterCount?: number;
+    durationMs?: number;
   }): void;
 }
 
@@ -737,6 +737,8 @@ export interface FraudGraphNode {
   readonly kind: 'ACCOUNT' | 'DEVICE' | 'PAYMENT_METHOD' | 'CONTACT' | 'IP' | 'ASN';
   readonly label: string;
   readonly inCluster: boolean;
+  /** IP만. 원래 IP가 남아 있어 열 수 있는가 */
+  readonly ipAvailable?: boolean;
 }
 export interface FraudGraphEdge {
   readonly from: string;

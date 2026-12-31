@@ -85,4 +85,11 @@ describe('OPS-210 통계작성 가명정보 처리 기록(PostgreSQL)', () => {
       log_truncate: false,
     });
   });
+
+  test('ADR-0666 연구 내보내기의 표와 역할은 남지 않고 가명정보 처리 기록은 남는다', async () => {
+    const names = await raw.query("select relname from pg_class where relname in ('research_export', 'research_export_denial', 'pseudonymization_log') order by 1");
+    expect(names.rows.map((r) => r.relname)).toEqual(['pseudonymization_log']);
+    const roles = await raw.query("select count(*)::int as n from pg_roles where rolname like 'ops_research%'");
+    expect(roles.rows[0].n).toBe(0);
+  });
 });

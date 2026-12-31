@@ -12,6 +12,8 @@ export interface FraudSummaryTarget {
 export interface FraudSummary {
   caseId: string;
   eventId: string;
+  /** 아직 채택하지 않은 규칙으로 찾은 묶음에서 만든 사건인가(ADR-0668 결정 3) */
+  isFromRuleTrial: boolean;
   reasonCategory: string;
   accountCount: number;
   ticketCount: number;
@@ -42,6 +44,7 @@ export function mapFraudSummary(raw: Record<string, unknown>): FraudSummary | nu
   return {
     caseId: raw.caseId,
     eventId: str(raw.eventId),
+    isFromRuleTrial: typeof raw.ruleTrialId === 'string',
     reasonCategory: str(raw.reasonCategory),
     accountCount: num(raw.accountCount),
     ticketCount: num(raw.ticketCount),

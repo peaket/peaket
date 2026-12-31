@@ -9,7 +9,6 @@ import { ACCESS_FINDING_RULES, DATA_REQUEST_APPROVAL_WINDOW_MS, DAY_MS, HOUR_MS,
 import { SAFETY_LIMITS } from '../src/modules/commands/domain/command.js';
 import { ACTION_APPROVAL_BUSINESS_DAYS, CANCEL_NOTICE_LEADS_MS, FRAUD_SUMMARY_MIN_CELL } from '../src/modules/investigations/index.js';
 import { PARTNER_REPORT_MIN_CELL } from '../src/modules/partner-reports/index.js';
-import { RESEARCH_DAILY_LIMIT, RESEARCH_MAX_EVENTS, RESEARCH_MAX_FILE_BYTES } from '../src/modules/research-exports/domain/research-export.js';
 
 const doc = (path: string) => readFileSync(fileURLToPath(new URL(`../../../docs/${path}`, import.meta.url)), 'utf8');
 /** 첫 칸에 그 이름이 든 표 행의 칸들. 없으면 실패한다 */
@@ -98,7 +97,7 @@ describe('보안 문서', () => {
     const control = doc('features/control-tower.md');
     for (const peer of ['ClickHouse', 'Alertmanager', 'control.settings', 'AWS WAF', 'CloudFront', 'AuthorityDataService', 'OpenTimestamps']) expect(control, peer).toContain(peer);
     const forensic = doc('features/forensic-replay.md');
-    for (const peer of ['investigation.requests', 'inv_reader', 'an_forensic_reader', 'ticket-svc']) expect(forensic, peer).toContain(peer);
+    for (const peer of ['investigation.requests', 'inv_reader', 'ticket-svc']) expect(forensic, peer).toContain(peer);
     expect(forensic).toMatch(/주소를 (서버가 )?부르지 않는다|그 주소를 부르지 않/);
     const analytics = doc('features/analytics.md');
     for (const peer of ['Kafka', 'ClickHouse', 'KMS', 'S3']) expect(analytics, peer).toContain(peer);
@@ -155,10 +154,6 @@ describe('보안 문서', () => {
     expect(support).toMatch(/14일/);
     expect(support).toContain('grapheme 5~50자');
     expect(support).toContain('grapheme 10~2,000자');
-    // 연구 내보내기와 리플레이 파일: ADR-0666으로 없애기로 했고 코드는 F-04-24가 지운다. 그 전까지의 한도는 forensic-replay §6.3에 있다
-    expect([RESEARCH_DAILY_LIMIT, RESEARCH_MAX_EVENTS, RESEARCH_MAX_FILE_BYTES / 1024 / 1024]).toEqual([5, 3_000_000, 200]);
-    expect(section(forensic, '6.3')).toMatch(/300만[\s\S]*200MB/);
-    expect(section(forensic, '6.3')).toContain('계정당 하루 5회');
     // 분석 마감: 단계 일정과 한 회차의 실행 시간 상한(analytics §4.1·§4.2)
     const analytics = doc('features/analytics.md');
     for (const stage of ['R0', 'R1', 'R2', 'R3']) expect(section(analytics, '4.2'), stage).toContain(stage);
@@ -187,7 +182,6 @@ describe('보안 문서', () => {
     const data = doc('data.md');
     for (const kind of ['DISPUTE', 'MINOR_CONTRACT_CANCEL', 'INQUIRY']) expect(data, kind).toContain(kind);
     const forensic = doc('features/forensic-replay.md');
-    expect(section(forensic, '6.3')).toContain('| 거절 |');
     expect(section(forensic, '6.7.8')).toContain('/v1/ops/fraud-cases/{caseId}');
     for (const state of ['APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'CLEARED']) expect(section(forensic, '6.7.4'), state).toContain(state);
     const quality = section(doc('features/analytics.md'), '7');

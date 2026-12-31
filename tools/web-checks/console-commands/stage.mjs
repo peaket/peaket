@@ -19,8 +19,6 @@
 // - 부정 예매 승인 무대(PEAKET_CONSOLE_STAGE_FRAUD=1, F-04-15-stage §3.3, 감독 결정 S-3·S-4·S-7): stage-fraud.mjs를 실어 합본 purchase-svc에
 //   업무 gRPC 포트를, ops-svc에 queue·purchase 업무 주소를 주고, 무대 계정 investigator·commander2를 더한다. 적용 확인·데모·추출과 함께면 멈춘다.
 //   상태 칸은 /stage/status의 fraud(꺼져도 늘 있다), 끝점은 POST /stage/fraud/seed다(켜지 않으면 404). core는 필요 없다.
-// - 연구 내보내기 무대(PEAKET_CONSOLE_STAGE_RESEARCH=1, LCH-330): stage-research.mjs를 실어 ClickHouse(실버)와 좌석맵 판 폴더를 더하고, ops-svc에 연구 원천 값을,
-//   미리보기에 포렌식 운영 빌드를 주며, 무대 계정 handler·inspector를 더한다. core 켜기와 함께만 쓴다. 상태 칸은 /stage/status의 research, 끝점은 POST /stage/research/review다.
 // - 이 파일은 시험 도구다. 비밀번호·TOTP 시드·패스키 개인키는 임시 폴더와 이 프로세스 메모리에만 두고 로그·저장소에 남기지 않는다.
 // - HTTPS 무대(PEAKET_CONSOLE_COMMANDS_HTTPS=1): 미리보기와 이 제어 서버를 같은 localhost PFX로 띄운다.
 //   그래야 WebKit이 `__Host-`·Secure 쿠키를 HTTPS에서 저장한다(HTTP 무대에서 WebKit이 로그인하지 못한 한계, F-03-7 T4).
@@ -70,8 +68,6 @@ const EXTRACT_OFF = Object.freeze({ enabled: false, ready: false, opsMissing: nu
 const FRAUD_ENABLED = process.env.PEAKET_CONSOLE_STAGE_FRAUD === '1';
 /** 부정 예매 무대를 켜지 않은 무대의 fraud 칸(계획 §3.3) */
 const FRAUD_OFF = Object.freeze({ enabled: false, ready: false, purchaseGrpc: false, queueGrpc: false, accounts: [] });
-/** 연구 내보내기 무대를 켜나(LCH-330, 기본 꺼짐). 켜지 않으면 /stage/status의 research 칸은 { enabled: false }다 */
-const RESEARCH_ENABLED = process.env.PEAKET_CONSOLE_STAGE_RESEARCH === '1';
 const ISSUER = 'https://identity.peaket.local';
 const ID_PORTS = { app: 0, management: 0, grpc: 0 };
 const bundlePorts = {};
@@ -105,8 +101,6 @@ let demo;
 let extract;
 /** 부정 예매 승인 덧붙임(stage-fraud.mjs의 createFraudStage). 켜지 않으면 undefined */
 let fraud;
-/** 연구 내보내기 덧붙임(stage-research.mjs의 createResearchStage). 켜지 않으면 undefined */
-let research;
 /** core 역할 로그인 주소(멈췄다 다시 띄울 때 같은 로그인을 쓴다) */
 let coreLogins;
 /** 마지막으로 띄운 ops-svc에 준 PEAKET_ENV(/stage/status demo.opsEnv) */
@@ -390,13 +384,6 @@ function buildAccounts() {
     ...(APPLY_CHECK_ENABLED || FRAUD_ENABLED ? [{ key: 'commander2', email: 'gate-f034-commander2@peaket.test', displayName: 'F-03-4 commander2', role: 'commander' }] : []),
     // F-04-15-stage 요청자(cs_lead). 부정 예매 승인 무대를 켤 때만 더한다(감독 결정 S-7)
     ...(FRAUD_ENABLED ? [{ key: 'investigator', email: 'gate-f034-investigator@peaket.test', displayName: 'F-04-15 investigator', role: 'cs_lead' }] : []),
-    // LCH-330 연구 내보내기: 가명정보 취급자와 부정 거래 조사관. 지정은 stage-research.mjs가 붙인다
-    ...(RESEARCH_ENABLED
-      ? [
-          { key: 'handler', email: 'gate-f034-handler@peaket.test', displayName: 'LCH-330 handler', role: 'commander' },
-          { key: 'inspector', email: 'gate-f034-inspector@peaket.test', displayName: 'LCH-330 inspector', role: 'commander' },
-        ]
-      : []),
   ];
   const out = {};
   for (const d of defs) {
@@ -504,8 +491,6 @@ function opsEnvOf(opts = {}) {
     ...(extract ? extract.opsEnv() : {}),
     // 부정 예매 승인: queue·purchase 업무 gRPC 주소. 다시 띄울 때도 같다(감독 결정 S-4)
     ...(fraud ? fraud.opsEnv() : {}),
-    // 연구 내보내기: 실버 읽기 자격·좌석맵 판·승인한 결과서 판. 승인 여부를 바꾸고 다시 띄우면 그 값이 된다
-    ...(research ? research.opsEnv() : {}),
   };
 }
 
@@ -518,7 +503,6 @@ function previewEnv(opsPort, identityPort) {
     // core 켜기: gw-ops가 core-svc로 보내는 관제 경로(판매 승인 목록 등)를 core-svc로 넘긴다(ops-proxy.mjs isCoreOpsPath)
     ...(corePorts ? { PEAKET_CORE_PROXY_TARGET: `http://127.0.0.1:${corePorts.app}` } : {}),
     PEAKET_IDENTITY_ISSUER: ISSUER,
-    ...(research ? research.previewEnv() : {}),
     ...(HTTPS_MODE ? { PEAKET_PREVIEW_TLS_PFX: TLS_PFX, PEAKET_PREVIEW_TLS_PFX_PASSPHRASE: TLS_PASSPHRASE } : {}),
   };
 }
@@ -534,7 +518,6 @@ function assertBuild() {
     ...(demo ? demo.requiredBuild() : []),
     ...(extract ? extract.requiredBuild() : []),
     ...(fraud ? fraud.requiredBuild() : []),
-    ...(research ? research.requiredBuild() : []),
   ];
   for (const f of need) if (!existsSync(f)) throw new Error(`빌드 산출물이 없다: ${f}(먼저 pnpm build, 그리고 PEAKET_OPS_API_ORIGIN=${PREVIEW_ORIGIN} pnpm --filter @peaket/console-host build)`);
   const assets = join(REPO, 'apps', 'console-host', 'dist', 'assets');
@@ -1026,8 +1009,6 @@ function statusView() {
     extract: extract ? extract.statusView({ opsUp: Boolean(opsState && ops && !ops.exited) }) : EXTRACT_OFF,
     // 부정 예매 승인 무대(F-04-15-stage §3.3). 꺼져도 늘 있다. ready는 ops /ready와 queue·purchase 업무 gRPC 두 곳이 열렸을 때 참이다
     fraud: fraud ? fraud.statusView({ opsUp: Boolean(opsState && ops && !ops.exited) }) : FRAUD_OFF,
-    // 연구 내보내기 무대(LCH-330). 꺼져도 늘 있다
-    research: research ? research.statusView({ opsUp: Boolean(opsState && ops && !ops.exited) }) : { enabled: false, ready: false },
     // 접속기록 점검 픽스처는 생성 API가 없어 시험 도구가 psql로 넣는다(잡은 Docker 자리의 이 무대 컨테이너만).
     postgres: postgres ? { containerId: postgres.id, port: postgres.port } : null,
     logs: logs.slice(-50),
@@ -1058,10 +1039,6 @@ async function shutdown() {
   try {
     // 추출 켜기: ClickHouse·moto 컨테이너를 지운다(docker rm -f -v)
     extract?.removeContainersSync();
-  } catch {}
-  try {
-    // 연구 내보내기: ClickHouse 컨테이너를 지운다(docker rm -f -v)
-    research?.removeContainersSync();
   } catch {}
   try {
     webCache?.server.close();
@@ -1134,8 +1111,6 @@ async function startController(urls) {
       if (extract && (await extract.handle(req, res, url, { sendJson, readJson }))) return;
       // 부정 예매 승인 무대 끝점(/stage/fraud/seed, F-04-15-stage §3.3). 켜지 않은 무대는 404다
       if (fraud && (await fraud.handle(req, res, url, { sendJson, readJson }))) return;
-      // 연구 내보내기 무대 끝점(/stage/research/review, LCH-330). 켜지 않은 무대는 404다
-      if (research && (await research.handle(req, res, url, { sendJson, readJson, restartOps: () => restartOps(urls) }))) return;
       // core 켜기 끝점(F-03-5-close §4.5). core를 켜지 않은 무대는 404다
       if (CORE_ENABLED && coreReady) {
         if (req.method === 'POST' && url.pathname === '/stage/core/seed') return sendJson(res, 200, seedCore());
@@ -1208,12 +1183,6 @@ async function main() {
       identityDatabase: () => ({ containerId: postgres?.id }),
     });
   }
-  if (RESEARCH_ENABLED) {
-    // 플래그 조합은 Docker 자리·컨테이너보다 먼저 본다
-    const { assertResearchFlags, createResearchStage } = await import('./stage-research.mjs');
-    assertResearchFlags({ coreEnabled: CORE_ENABLED, others: { applyCheck: APPLY_CHECK_ENABLED, demo: DEMO_ENABLED, extract: EXTRACT_ENABLED, fraud: FRAUD_ENABLED } });
-    research = createResearchStage({ repo: REPO, work, containerPrefix: CONTAINER_PREFIX, docker, log, waitFor });
-  }
   assertDockerSlot();
   assertTls();
   if (APPLY_CHECK_ENABLED) {
@@ -1228,7 +1197,7 @@ async function main() {
   log(apply ? 'PostgreSQL·Valkey·Kafka 컨테이너를 띄운다(적용 확인 덧붙임)' : demo ? 'PostgreSQL·Valkey·Kafka·데모 Valkey 컨테이너를 띄운다(데모 켜기)' : 'PostgreSQL·Valkey 컨테이너를 띄운다');
   if (extract) log('추출 무대: ClickHouse·moto 컨테이너를 함께 띄운다(PEAKET_CONSOLE_STAGE_EXTRACT=1)');
   if (fraud) log('부정 예매 승인 무대: 계정 investigator·commander2와 queue·purchase 업무 gRPC를 쓴다(PEAKET_CONSOLE_STAGE_FRAUD=1)');
-  [postgres, valkey] = await Promise.all([startPostgres(), startValkey(), apply?.startKafka(), demo?.startContainers(), extract?.startContainers(), research?.startContainers()]);
+  [postgres, valkey] = await Promise.all([startPostgres(), startValkey(), apply?.startKafka(), demo?.startContainers(), extract?.startContainers()]);
   createDatabases(['identity', 'ops', 'purchase', 'payment', ...(CORE_ENABLED ? ['core'] : [])]);
   urls = {
     identity: postgres.urlOf('identity'),
@@ -1242,7 +1211,6 @@ async function main() {
   // 데모 켜기: 파트너 경로 로그인은 그룹 역할 ops_partner를 만드는 ops 마이그레이션 뒤에 만든다
   demo?.createPartnerLogin(postgres);
   seedAccounts(urls.identity);
-  research?.designate(postgres.id, accounts);
 
   log('받는 쪽 넷(bundle)과 identity-svc를 띄운다');
   await Promise.all([startBundleReceivers(urls, join(work, 'bundle-env')), startIdentity(urls)]);
@@ -1250,7 +1218,6 @@ async function main() {
     // core-svc는 identity gRPC(관리 계정 권한 확인)를 쓰므로 identity 뒤에, ops-svc는 core 주소를 받으므로 core 뒤에 띄운다
     log('core-svc를 띄운다(PEAKET_CONSOLE_STAGE_CORE=1)');
     await startCore();
-    research?.seedSchedule(postgres.id);
   }
   if (apply) {
     // ops-svc가 적용 확인 질의 주소(PEAKET_PROMETHEUS_URL)를 받으므로 그 앞에: trust-svc 둘의 자리, 실제 Prometheus(받는 파드 모두), ops Outbox 릴레이
@@ -1283,7 +1250,6 @@ async function main() {
     apply?.removeContainersSync();
     demo?.removeContainersSync();
     extract?.removeContainersSync();
-    research?.removeContainersSync();
   });
 }
 

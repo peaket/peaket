@@ -118,8 +118,8 @@ export function detectDownloadFindings(rows: readonly AdminDataAccessRow[], o: {
   return [...findingsOf('BULK_DOWNLOAD', bulk), ...findingsOf('REPEAT_DOWNLOAD', repeat)];
 }
 
-/** 사건·묶음을 여는 일(계획 §4.2 INV_CASE_VOLUME이 세는 넷) */
-const INV_OPEN_WORKS: ReadonlySet<unknown> = new Set(['FRAUD_CLUSTER_GET', 'FRAUD_CASE_GET', 'FRAUD_CASE_APPEALS', 'FRAUD_CASE_GRAPH', 'REPLAY_EXPORT']);
+/** 사건·묶음의 계정을 여는 일(계획 §4.2 INV_CASE_VOLUME이 세는 것) */
+const INV_OPEN_WORKS: ReadonlySet<unknown> = new Set(['FRAUD_CLUSTER_GET', 'FRAUD_CASE_GET', 'FRAUD_CASE_APPEALS', 'FRAUD_CASE_GRAPH', 'FRAUD_CASE_STEP_TIMES', 'FRAUD_MEMBER_JOURNEYS', 'FRAUD_RULE_TRIAL_CLUSTERS']);
 const KST_OFFSET_MS = 9 * HOUR_MS;
 
 /**
@@ -140,7 +140,8 @@ export function detectInvestigationFindings(rows: readonly AdminDataAccessRow[],
   };
   const opened = overDays(
     allowed.filter((r) => INV_OPEN_WORKS.has(r.filter.work)),
-    (day) => new Set(day.map((r) => r.filter.caseId ?? r.filter.clusterId)).size > INV_CASES_PER_DAY || day.reduce((n, r) => n + r.targetCount, 0) > INV_ACCOUNTS_PER_DAY,
+    // 규칙 돌려 보기의 걸린 목록에는 사건이 없다. 계정 수로만 센다
+    (day) => new Set(day.map((r) => r.filter.caseId ?? r.filter.clusterId).filter((id) => id !== undefined)).size > INV_CASES_PER_DAY || day.reduce((n, r) => n + r.targetCount, 0) > INV_ACCOUNTS_PER_DAY,
   );
   const exported = overDays(
     // 같은 멱등 키로 다시 받은 것은 새 내보내기가 아니다

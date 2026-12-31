@@ -292,8 +292,6 @@ import type {
   PutOpsProductionAliasesBody,
   ReceivableAction,
   ReportStage,
-  ResearchExport,
-  ResearchExportCreate,
   RetentionHold,
   RetentionHoldPage,
   ReviewModeration,
@@ -473,7 +471,7 @@ export const getGetMyOpsAuthSessionUrl = () => {
 }
 
 /**
- * FR-028, ADR-0171 결정 7. 관제 콘솔이 지정이 있어야 보이는 메뉴(부정 거래 조사 /investigations, 연구 리플레이)를 보이거나 숨기려고 부른다. 지정은 토큰에 싣지 않으므로 ops-svc가 identity-svc GetAdminDesignations로 읽어 준다(캐시 5초 [가정]). 화면 표시용일 뿐이고, 지정이 필요한 작업은 서버가 요청마다 다시 확인한다. cs_lead는 관리 계정 목록(GET /v1/ops/admin-accounts)을 부르지 못해 이 경로를 따로 둔다(추천 적용 2026-10-31)
+ * FR-028, ADR-0171 결정 7. 관제 콘솔이 지정이 있어야 보이는 메뉴(부정 거래 조사 /investigations)를 보이거나 숨기려고 부른다. 지정은 토큰에 싣지 않으므로 ops-svc가 identity-svc GetAdminDesignations로 읽어 준다(캐시 5초 [가정]). 화면 표시용일 뿐이고, 지정이 필요한 작업은 서버가 요청마다 다시 확인한다. cs_lead는 관리 계정 목록(GET /v1/ops/admin-accounts)을 부르지 못해 이 경로를 따로 둔다(추천 적용 2026-10-31)
  * @summary 내 관리 세션 정보(역할과 살아 있는 지정, 콘솔 메뉴 그리기용)
  */
 export const getMyOpsAuthSession = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getMyOpsAuthSessionResponseSuccess> => {
@@ -6454,127 +6452,6 @@ return orvalFetch<createOpsApprovalRequestWithdrawalResponseSuccess>(getCreateOp
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(createOpsApprovalRequestWithdrawalBody)
-  }
-);}
-
-
-export type createOpsResearchExportResponse202 = {
-  data: ResearchExport
-  status: 202
-}
-
-export type createOpsResearchExportResponse400 = {
-  data: ProblemResponse
-  status: 400
-}
-
-export type createOpsResearchExportResponse403 = {
-  data: ProblemResponse
-  status: 403
-}
-
-export type createOpsResearchExportResponse422 = {
-  data: ProblemResponse
-  status: 422
-}
-
-export type createOpsResearchExportResponse429 = {
-  data: TooManyRequestsResponse
-  status: 429
-}
-
-export type createOpsResearchExportResponseSuccess = (createOpsResearchExportResponse202) & {
-  headers: Headers;
-};
-export type createOpsResearchExportResponseError = (createOpsResearchExportResponse400 | createOpsResearchExportResponse403 | createOpsResearchExportResponse422 | createOpsResearchExportResponse429) & {
-  headers: Headers;
-};
-
-export const getCreateOpsResearchExportUrl = () => {
-
-
-
-
-  return `/v1/ops/research-exports`
-}
-
-/**
- * FR-071, docs/features/forensic-replay.md. 예전 초안 이름 /v1/forensics/exports를 이 이름으로 바꿔 넣었다(추천 적용 2026-10-31, ADR-0171 결정 2). 개인정보 보호책임자가 가명정보 취급자(PSEUDONYM_HANDLER)로 지정한 commander만 부른다(서버가 요청마다 지정 확인, 없으면 403 pseudonym-handler-required). 분석 실버의 회차 가명 사건만 읽고(an_forensic_reader) 조사 저장소 inv는 읽지 못한다. 결과는 다음 회차 봇 판정 규칙 개선에만 쓰고 개인에게 조치하는 데 쓰지 않는다(개인정보 보호법 §28의5). 시간창은 오픈 뒤 30분 [가정] 안, 회차는 실버 보존 기간(90일) 안, 계정당 하루 5회 [가정]이다. 이 갈래는 과학적 연구로, 가명 사건으로 가설을 세우고 다시 재생하며 분석하는 데까지다. 그림자 실행(trust-svc가 실명 세션에 다른 판의 판정을 함께 남기는 운영 처리, POL-006)은 이 갈래가 아니다. 결과는 규칙 값만 내고 세션·기기 목록을 차단 목록으로 넘기지 않는다. 가명처리 적정성 검토 결과서가 승인되기 전이거나, 열 허용 목록·행동 요약·외부 제공이 바뀌어 다시 검토하는 동안에는 403 pseudonymization-review-pending이다. 내보낼 때마다 pseudonymization_log에 목적 SCIENTIFIC_RESEARCH로 남는다(법률 확인 31번(추천 적용 2026-10-31, ADR-0173))
- * @summary 연구 갈래 리플레이 내보내기 만들기(회차 가명 사건, 가명정보 취급자만)
- */
-export const createOpsResearchExport = async (researchExportCreate: ResearchExportCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsResearchExportResponseSuccess> => {
-
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalFetch<createOpsResearchExportResponseSuccess>(getCreateOpsResearchExportUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(researchExportCreate)
-  }
-);}
-
-
-export type getOpsResearchExportResponse200 = {
-  data: Blob
-  status: 200
-}
-
-export type getOpsResearchExportResponse403 = {
-  data: ProblemResponse
-  status: 403
-}
-
-export type getOpsResearchExportResponse404 = {
-  data: ProblemResponse
-  status: 404
-}
-
-export type getOpsResearchExportResponse409 = {
-  data: ProblemResponse
-  status: 409
-}
-
-export type getOpsResearchExportResponseSuccess = (getOpsResearchExportResponse200) & {
-  headers: Headers;
-};
-export type getOpsResearchExportResponseError = (getOpsResearchExportResponse403 | getOpsResearchExportResponse404 | getOpsResearchExportResponse409) & {
-  headers: Headers;
-};
-
-export const getGetOpsResearchExportUrl = (exportId: string,) => {
-
-
-
-
-  return `/v1/ops/research-exports/${encodeURIComponent(String(exportId))}`
-}
-
-/**
- * FR-071. READY이면 200 Apache Arrow IPC 파일을 흘려보내고 서버에 남기지 않는다. Cache-Control no-store, Content-Disposition 없음, Sec-Fetch-Mode navigate면 403, 관제 콘솔 화면의 fetch만 받는다(Sec-Fetch-Site same-origin, 또는 same-site이면서 Origin이 정해 둔 콘솔 출처, ADR-0544)(가명정보 파일이 디스크에 저장되지 않게, 추천 적용 2026-10-28 기술 검토 낮음-051을 이어받음). 아직 만드는 중이면 409 research-export-not-ready와 Retry-After다(추천 적용 2026-10-31, ADR-0171)
- * @summary 연구 갈래 리플레이 파일 받기(만든 계정의 세션만)
- */
-export const getOpsResearchExport = async (exportId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsResearchExportResponseSuccess> => {
-
-  return orvalFetch<getOpsResearchExportResponseSuccess>(getGetOpsResearchExportUrl(exportId),
-  {
-    ...options,
-    method: 'GET'
-
-
   }
 );}
 

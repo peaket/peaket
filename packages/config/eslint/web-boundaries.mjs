@@ -357,7 +357,6 @@ export const WEB_BOUNDARY_APPS = [
   { app: 'apps/partner', layers: FSD, routes: true },
   { app: 'apps/console-host', layers: FSD_PLAIN, routes: false },
   { app: 'apps/scanner', layers: FSD_PLAIN, routes: false },
-  { app: 'apps/forensics', layers: FSD_PLAIN, routes: false },
 ];
 
 /**

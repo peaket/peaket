@@ -22,6 +22,7 @@ import { EvidenceBundleSection } from './EvidenceBundleSection';
 import { EvidenceSection } from './EvidenceSection';
 import { JudgementSection } from './JudgementSection';
 import { OutcomeSection } from './OutcomeSection';
+import { StepTimesSection } from './StepTimesSection';
 
 export interface CaseWorkspaceProps {
   caseId: string;
@@ -81,6 +82,7 @@ function CaseSections({ detail, desk }: { detail: CaseDetail; desk: CaseDesk }) 
 
   const summary = <ClusterSummary detail={detail} isPhone={isPhone} />;
   const graph = <CaseGraphSection detail={detail} desk={desk} isPhone={isPhone} patch={patch} />;
+  const stepTimes = <StepTimesSection detail={detail} isPhone={isPhone} />;
   const evidence = <EvidenceSection detail={detail} isBusy={desk.isBusy} isPhone={isPhone} patch={patch} />;
   const log = <CaseLog detail={detail} />;
   const bundles = <EvidenceBundleSection detail={detail} desk={desk} isPhone={isPhone} />;
@@ -101,12 +103,12 @@ function CaseSections({ detail, desk }: { detail: CaseDetail; desk: CaseDesk }) 
       <CaseHeader detail={detail} desk={desk} now={now} isPhone={isPhone} />
       {layout === 'desktop' ? (
         <div className="grid-12" style={{ alignItems: 'start' }}>
-          <Column span={8}>{summary}{graph}{evidence}{log}</Column>
+          <Column span={8}>{summary}{graph}{stepTimes}{evidence}{log}</Column>
           <Column span={4}>{decision}{bundles}</Column>
         </div>
       ) : (
         // 태블릿·휴대폰은 한 단이고, 판단에 쓰는 차례로 놓는다(d5 §7.19)
-        <>{summary}{graph}{decision}{evidence}{bundles}{log}</>
+        <>{summary}{graph}{stepTimes}{decision}{evidence}{bundles}{log}</>
       )}
     </div>
   );

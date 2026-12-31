@@ -8,6 +8,7 @@ import { createReportingLogger, kafkaAuthFromEnv, onSigterm, systemClock } from 
 import { schemaRegistrySource } from '@peaket/platform/stream-worker';
 import { CLICKHOUSE_WRITER, ClickHouseHttp } from './clickhouse.js';
 import { eventDatesFromEnv } from './events.js';
+import { retentionModeOf } from './retention.js';
 import { INGEST_LAG_SQL, lagSamples, type LagRow } from './lag.js';
 import { migrateInv, type Topology } from './migrate.js';
 import { purgeMain } from './purge-job.js';
@@ -35,6 +36,7 @@ export function loadInvConfig(env: Env) {
   if (env.PEAKET_INV_INGEST_PASSWORD) passwords.inv_ingest_password = env.PEAKET_INV_INGEST_PASSWORD;
   if (env.PEAKET_INV_READER_PASSWORD) passwords.inv_reader_password = env.PEAKET_INV_READER_PASSWORD;
   if (env.PEAKET_INV_PURGER_PASSWORD) passwords.inv_purger_password = env.PEAKET_INV_PURGER_PASSWORD;
+  if (env.PEAKET_INV_REDUCER_PASSWORD) passwords.inv_reducer_password = env.PEAKET_INV_REDUCER_PASSWORD;
   return {
     env: env.PEAKET_ENV!,
     pod: env.PEAKET_POD || 'inv-ingest-0',
@@ -51,6 +53,7 @@ export function loadInvConfig(env: Env) {
     migrationsDir: env.PEAKET_INV_MIGRATIONS_DIR || here('../../../data/clickhouse/inv'),
     asnTablePath: env.PEAKET_INV_ASN_TABLE,
     eventDates: eventDatesFromEnv(env),
+    retention: retentionModeOf(env),
     passwords,
     port: Number(env.PEAKET_ADMIN_PORT || 9465),
   };
@@ -102,6 +105,7 @@ async function main(argv: string[], env: Env): Promise<void> {
     schemas: c.registryUrl ? schemaRegistrySource({ url: c.registryUrl, env: c.env }) : localSchemaSource(),
     clickhouse: new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword, topology: c.topology }),
     eventDates: c.eventDates,
+    retention: c.retention,
     asnTable: c.asnTablePath ? JSON.parse(readFileSync(c.asnTablePath, 'utf8')) : { version: 0, hosting: [], proxy: [] },
     signals: createInvSignals(registry),
     refs: new BatchRefResolver({

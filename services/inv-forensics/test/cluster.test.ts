@@ -4,13 +4,13 @@ import {
   computeClusters,
   purchasesOfSteps,
   resolveClusterRefs,
-  RULE_VERSION,
   type ClusterInput,
   type ClusterLink,
   type ClusterRequest,
   type ClusterStep,
   type ExternalPost,
 } from '../src/cluster.js';
+import { RULE_VERSION, ruleSetOf, withThresholds } from '../src/rules.js';
 
 const LIMIT = 4;
 const link = (kind: ClusterLink['kind'], value: string, accountId: string, journeyId = `j-${accountId}`, firstSeenAt = 0): ClusterLink => ({
@@ -40,7 +40,6 @@ const request = (accountId: string, ip: string, ts: number, extra: Partial<Clust
 const base = (o: Partial<ClusterInput>): ClusterInput => ({
   eventId: '11111111-1111-7111-8111-111111111111',
   snapshotVersion: 1,
-  ruleVersion: RULE_VERSION,
   limitPerPerson: LIMIT,
   saleStartMs: 0,
   links: [],
@@ -427,7 +426,10 @@ describe('지문과 공개 모양', () => {
     expect(b.clusters).toEqual(a.clusters);
     const shuffled = { ...input, links: [...input.links].reverse(), steps: [...input.steps].reverse() };
     expect(computeClusters(shuffled).resultFingerprint).toBe(a.resultFingerprint);
-    expect(computeClusters({ ...input, ruleVersion: 'rules-next' }).resultFingerprint).not.toBe(a.resultFingerprint);
+    const rules = ruleSetOf(RULE_VERSION);
+    expect(computeClusters({ ...input, rules: { ...rules, version: 'rules-next' } }).resultFingerprint).not.toBe(a.resultFingerprint);
+    // 이름이 같아도 값이 다르면 다른 계산이다
+    expect(computeClusters({ ...input, rules: withThresholds(rules, { syncWindowMs: 201 }) }).resultFingerprint).not.toBe(a.resultFingerprint);
     expect(computeClusters({ ...input, snapshotVersion: 2 }).resultFingerprint).not.toBe(a.resultFingerprint);
     expect(computeClusters({ ...input, steps: input.steps.slice(1) }).resultFingerprint).not.toBe(a.resultFingerprint);
   });

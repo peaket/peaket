@@ -634,7 +634,7 @@ message GetAdminAuthzResponse {
   string tenant_id = 3;
 }
 
-// 부르는 쪽: ops-svc만. 지정된 사람만 하는 작업(분석 실버 조회·연구 갈래 리플레이 내보내기의 가명정보 취급자,
+// 부르는 쪽: ops-svc만. 지정된 사람만 하는 작업(분석 실버 조회의 가명정보 취급자,
 // 접속기록 정기 점검의 점검자, 부정 거래 조사 화면·API의 부정 거래 조사관(2026-10-31, ADR-0171)) 앞에서 그 관리 계정의 살아 있는 지정을 묻는다(docs/security/authz-matrix.md §3.1·§3.7).
 // 지정은 토큰에 싣지 않으므로(지정을 거두면 다음 요청부터 막히게) ops-svc가 요청마다 묻고 5초 [가정] 캐시한다.
 // 지정 기록은 identity DB admin_designation이다(revoked_at이 빈 행만 센다). 읽기라 멱등 키가 없다.

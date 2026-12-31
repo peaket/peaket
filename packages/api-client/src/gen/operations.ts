@@ -105,6 +105,7 @@ export type OperationId =
   | 'createOpsEventCancellationRejection'
   | 'createOpsEventCancellationResumption'
   | 'createOpsEventFraudClusterRun'
+  | 'createOpsEventFraudRuleTrial'
   | 'createOpsEventOpenDelay'
   | 'createOpsEventScaleChange'
   | 'createOpsEvidenceBundleExport'
@@ -121,6 +122,7 @@ export type OperationId =
   | 'createOpsFraudCaseClearance'
   | 'createOpsFraudCaseEvidenceBundle'
   | 'createOpsFraudCaseIpReveal'
+  | 'createOpsFraudRuleTrialVerdict'
   | 'createOpsGoNoGoJudgement'
   | 'createOpsHomeLayoutBannerImage'
   | 'createOpsIncident'
@@ -154,7 +156,6 @@ export type OperationId =
   | 'createOpsReceivableCollection'
   | 'createOpsReceivableGuaranteeCollection'
   | 'createOpsReceivableWriteOff'
-  | 'createOpsResearchExport'
   | 'createOpsRetentionHold'
   | 'createOpsRetentionHoldReleaseConfirmation'
   | 'createOpsRetentionHoldReleaseRequest'
@@ -355,7 +356,8 @@ export type OperationId =
   | 'getOpsFanOrderRefundBasis'
   | 'getOpsFraudCase'
   | 'getOpsFraudCaseGraph'
-  | 'getOpsFraudCaseReplayExport'
+  | 'getOpsFraudCaseJourneys'
+  | 'getOpsFraudCaseStepTimes'
   | 'getOpsFraudCluster'
   | 'getOpsHomeLayout'
   | 'getOpsIncidentPostmortem'
@@ -367,7 +369,6 @@ export type OperationId =
   | 'getOpsPayoutBatch'
   | 'getOpsPromoter'
   | 'getOpsProvisionStatistics'
-  | 'getOpsResearchExport'
   | 'getOpsReview'
   | 'getOpsSaleReview'
   | 'getOpsSettlementApprovalBrief'
@@ -448,6 +449,7 @@ export type OperationId =
   | 'listOpsDownloadRecords'
   | 'listOpsEventBotReviewSamples'
   | 'listOpsEventCancellations'
+  | 'listOpsEventFraudRuleTrials'
   | 'listOpsEvents'
   | 'listOpsEvidenceBundles'
   | 'listOpsExternalPosts'
@@ -459,6 +461,7 @@ export type OperationId =
   | 'listOpsFraudCaseAppeals'
   | 'listOpsFraudCases'
   | 'listOpsFraudClusters'
+  | 'listOpsFraudRuleTrialClusters'
   | 'listOpsIncidents'
   | 'listOpsNoticeTemplates'
   | 'listOpsNotificationDeliveries'
@@ -669,6 +672,7 @@ export const OPERATIONS = {
   createOpsEventCancellationRejection: {operationId: "createOpsEventCancellationRejection",method: "POST",path: "/v1/ops/event-cancellations/{requestId}/rejections",host: "ops-api",kind: "write",cookie: true},
   createOpsEventCancellationResumption: {operationId: "createOpsEventCancellationResumption",method: "POST",path: "/v1/ops/event-cancellations/{requestId}/resumptions",host: "ops-api",kind: "write",cookie: true},
   createOpsEventFraudClusterRun: {operationId: "createOpsEventFraudClusterRun",method: "POST",path: "/v1/ops/events/{eventId}/fraud-cluster-runs",host: "ops-api",kind: "write",idempotent: true,cookie: true},
+  createOpsEventFraudRuleTrial: {operationId: "createOpsEventFraudRuleTrial",method: "POST",path: "/v1/ops/events/{eventId}/fraud-rule-trials",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsEventOpenDelay: {operationId: "createOpsEventOpenDelay",method: "POST",path: "/v1/ops/events/{eventId}/open-delays",host: "ops-api",kind: "write",cookie: true},
   createOpsEventScaleChange: {operationId: "createOpsEventScaleChange",method: "POST",path: "/v1/ops/events/{eventId}/scale-changes",host: "ops-api",kind: "write",cookie: true},
   createOpsEvidenceBundleExport: {operationId: "createOpsEvidenceBundleExport",method: "POST",path: "/v1/ops/evidence-bundles/{bundleId}/exports",host: "ops-api",kind: "write",idempotent: true,cookie: true},
@@ -685,6 +689,7 @@ export const OPERATIONS = {
   createOpsFraudCaseClearance: {operationId: "createOpsFraudCaseClearance",method: "POST",path: "/v1/ops/fraud-cases/{caseId}/clearance",host: "ops-api",kind: "write",idempotent: true,cookie: true,ifMatch: true},
   createOpsFraudCaseEvidenceBundle: {operationId: "createOpsFraudCaseEvidenceBundle",method: "POST",path: "/v1/ops/fraud-cases/{caseId}/evidence-bundles",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsFraudCaseIpReveal: {operationId: "createOpsFraudCaseIpReveal",method: "POST",path: "/v1/ops/fraud-cases/{caseId}/ip-reveals",host: "ops-api",kind: "write",cookie: true},
+  createOpsFraudRuleTrialVerdict: {operationId: "createOpsFraudRuleTrialVerdict",method: "POST",path: "/v1/ops/fraud-rule-trial-clusters/{rowId}/verdicts",host: "ops-api",kind: "write",cookie: true},
   createOpsGoNoGoJudgement: {operationId: "createOpsGoNoGoJudgement",method: "POST",path: "/v1/ops/events/{eventId}/go-no-go-judgements",host: "ops-api",kind: "write",cookie: true},
   createOpsHomeLayoutBannerImage: {operationId: "createOpsHomeLayoutBannerImage",method: "POST",path: "/v1/ops/home-layout/banner-images",host: "ops-api",kind: "upload",cookie: true},
   createOpsIncident: {operationId: "createOpsIncident",method: "POST",path: "/v1/ops/incidents",host: "ops-api",kind: "write",idempotent: true,cookie: true},
@@ -718,7 +723,6 @@ export const OPERATIONS = {
   createOpsReceivableCollection: {operationId: "createOpsReceivableCollection",method: "POST",path: "/v1/ops/receivables/{receivableId}/collections",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsReceivableGuaranteeCollection: {operationId: "createOpsReceivableGuaranteeCollection",method: "POST",path: "/v1/ops/receivables/{receivableId}/guarantee-collections",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsReceivableWriteOff: {operationId: "createOpsReceivableWriteOff",method: "POST",path: "/v1/ops/receivables/{receivableId}/write-offs",host: "ops-api",kind: "write",idempotent: true,cookie: true},
-  createOpsResearchExport: {operationId: "createOpsResearchExport",method: "POST",path: "/v1/ops/research-exports",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsRetentionHold: {operationId: "createOpsRetentionHold",method: "POST",path: "/v1/ops/retention-holds",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsRetentionHoldReleaseConfirmation: {operationId: "createOpsRetentionHoldReleaseConfirmation",method: "POST",path: "/v1/ops/retention-holds/{holdId}/release-confirmations",host: "ops-api",kind: "write",cookie: true},
   createOpsRetentionHoldReleaseRequest: {operationId: "createOpsRetentionHoldReleaseRequest",method: "POST",path: "/v1/ops/retention-holds/{holdId}/release-requests",host: "ops-api",kind: "write",cookie: true},
@@ -919,7 +923,8 @@ export const OPERATIONS = {
   getOpsFanOrderRefundBasis: {operationId: "getOpsFanOrderRefundBasis",method: "GET",path: "/v1/ops/fans/{accountId}/refund-bases/{orderId}",host: "ops-api",kind: "read",cookie: true},
   getOpsFraudCase: {operationId: "getOpsFraudCase",method: "GET",path: "/v1/ops/fraud-cases/{caseId}",host: "ops-api",kind: "read",cookie: true},
   getOpsFraudCaseGraph: {operationId: "getOpsFraudCaseGraph",method: "GET",path: "/v1/ops/fraud-cases/{caseId}/graph",host: "ops-api",kind: "read",cookie: true},
-  getOpsFraudCaseReplayExport: {operationId: "getOpsFraudCaseReplayExport",method: "GET",path: "/v1/ops/fraud-cases/{caseId}/replay-export",host: "ops-api",kind: "read",cookie: true,query: ["fromMs","toMs"]},
+  getOpsFraudCaseJourneys: {operationId: "getOpsFraudCaseJourneys",method: "GET",path: "/v1/ops/fraud-cases/{caseId}/journeys",host: "ops-api",kind: "read",cookie: true,query: ["accountId"]},
+  getOpsFraudCaseStepTimes: {operationId: "getOpsFraudCaseStepTimes",method: "GET",path: "/v1/ops/fraud-cases/{caseId}/step-times",host: "ops-api",kind: "read",cookie: true},
   getOpsFraudCluster: {operationId: "getOpsFraudCluster",method: "GET",path: "/v1/ops/fraud-clusters/{clusterId}",host: "ops-api",kind: "read",cookie: true},
   getOpsHomeLayout: {operationId: "getOpsHomeLayout",method: "GET",path: "/v1/ops/home-layout",host: "ops-api",kind: "read",cookie: true},
   getOpsIncidentPostmortem: {operationId: "getOpsIncidentPostmortem",method: "GET",path: "/v1/ops/incidents/{incidentId}/postmortem",host: "ops-api",kind: "read",cookie: true},
@@ -931,7 +936,6 @@ export const OPERATIONS = {
   getOpsPayoutBatch: {operationId: "getOpsPayoutBatch",method: "GET",path: "/v1/ops/payout-batches/{batchId}",host: "ops-api",kind: "read",cookie: true},
   getOpsPromoter: {operationId: "getOpsPromoter",method: "GET",path: "/v1/ops/promoters/{promoterId}",host: "ops-api",kind: "read",cookie: true},
   getOpsProvisionStatistics: {operationId: "getOpsProvisionStatistics",method: "GET",path: "/v1/ops/compliance/provision-statistics/{halfYear}",host: "ops-api",kind: "read",cookie: true},
-  getOpsResearchExport: {operationId: "getOpsResearchExport",method: "GET",path: "/v1/ops/research-exports/{exportId}",host: "ops-api",kind: "read",cookie: true},
   getOpsReview: {operationId: "getOpsReview",method: "GET",path: "/v1/ops/reviews/{reviewId}",host: "ops-api",kind: "read",cookie: true},
   getOpsSaleReview: {operationId: "getOpsSaleReview",method: "GET",path: "/v1/ops/sale-reviews/{productionId}",host: "ops-api",kind: "read",cookie: true},
   getOpsSettlementApprovalBrief: {operationId: "getOpsSettlementApprovalBrief",method: "GET",path: "/v1/ops/settlements/{statementId}/approval-brief",host: "ops-api",kind: "read",cookie: true,cache: "no-store"},
@@ -1012,6 +1016,7 @@ export const OPERATIONS = {
   listOpsDownloadRecords: {operationId: "listOpsDownloadRecords",method: "GET",path: "/v1/ops/download-records",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit"]},
   listOpsEventBotReviewSamples: {operationId: "listOpsEventBotReviewSamples",method: "GET",path: "/v1/ops/events/{eventId}/bot-review-samples",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","reviewKind","status"]},
   listOpsEventCancellations: {operationId: "listOpsEventCancellations",method: "GET",path: "/v1/ops/event-cancellations",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit","status"]},
+  listOpsEventFraudRuleTrials: {operationId: "listOpsEventFraudRuleTrials",method: "GET",path: "/v1/ops/events/{eventId}/fraud-rule-trials",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listOpsEvents: {operationId: "listOpsEvents",method: "GET",path: "/v1/ops/events",host: "ops-api",kind: "read",cookie: true,cache: "no-store",query: ["limit","q"]},
   listOpsEvidenceBundles: {operationId: "listOpsEvidenceBundles",method: "GET",path: "/v1/ops/evidence-bundles",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit"]},
   listOpsExternalPosts: {operationId: "listOpsExternalPosts",method: "GET",path: "/v1/ops/external-posts",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit"]},
@@ -1023,6 +1028,7 @@ export const OPERATIONS = {
   listOpsFraudCaseAppeals: {operationId: "listOpsFraudCaseAppeals",method: "GET",path: "/v1/ops/fraud-cases/{caseId}/appeals",host: "ops-api",kind: "read",cookie: true},
   listOpsFraudCases: {operationId: "listOpsFraudCases",method: "GET",path: "/v1/ops/fraud-cases",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit","status"]},
   listOpsFraudClusters: {operationId: "listOpsFraudClusters",method: "GET",path: "/v1/ops/fraud-clusters",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit","sort"]},
+  listOpsFraudRuleTrialClusters: {operationId: "listOpsFraudRuleTrialClusters",method: "GET",path: "/v1/ops/fraud-rule-trials/{trialId}/clusters",host: "ops-api",kind: "read",cookie: true},
   listOpsIncidents: {operationId: "listOpsIncidents",method: "GET",path: "/v1/ops/incidents",host: "ops-api",kind: "read",cookie: true,query: ["eventId"]},
   listOpsNoticeTemplates: {operationId: "listOpsNoticeTemplates",method: "GET",path: "/v1/ops/notice-templates",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","status"]},
   listOpsNotificationDeliveries: {operationId: "listOpsNotificationDeliveries",method: "GET",path: "/v1/ops/notification-deliveries",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","status"]},

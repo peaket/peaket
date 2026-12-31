@@ -19,7 +19,6 @@ export const OTHER_APP_PREVIEWS: readonly { name: string; href: string }[] = [
   { name: '파트너 콘솔 · 3001', href: `${ORIGINS.partner}/preview` },
   { name: '관제 콘솔 · 3002', href: `${ORIGINS.console}/preview` },
   { name: '스캐너 · 3003', href: `${ORIGINS.scanner}/preview` },
-  { name: '포렌식 데모 · 3005', href: `${ORIGINS.forensics}/preview` },
 ];
 
 export type { WebScreen, ScreenGroup, ScreenOwner } from './screens.types';

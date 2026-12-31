@@ -1,7 +1,7 @@
 // 회차 공연일 배포 값(docs/streaming.md §6.4 '보존', F-04-10 계획 §1.2).
 // 사건 열에는 공연일이 없어 retain_until을 이 파일에서 정한다. 공연 날짜 정비 잡이 이 파일을 갱신한다.
 import { readFileSync } from 'node:fs';
-import { retainUntilOf } from './records.js';
+import { retainUntilOf } from './retention.js';
 
 export type EventDates = ReadonlyMap<string, string>;
 
@@ -17,7 +17,7 @@ export function parseEventDates(json: unknown): EventDates {
   const out = new Map<string, string>();
   for (const [eventId, date] of Object.entries(events)) {
     if (eventId === 'events') continue;
-    if (typeof date !== 'string' || !DATE.test(date) || !retainUntilOf(date)) throw new Error(`공연일 모양이 틀렸다: ${eventId}=${String(date)}`);
+    if (typeof date !== 'string' || !DATE.test(date) || !retainUntilOf(date, 'inv.inv_request', 'split')) throw new Error(`공연일 모양이 틀렸다: ${eventId}=${String(date)}`);
     out.set(eventId, date);
   }
   return out;

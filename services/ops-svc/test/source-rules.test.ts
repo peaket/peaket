@@ -1,4 +1,4 @@
-// 관제·포렌식·분석·봇 방어·고객 지원 코드 전체에 거는 코드 규칙(CLEANUP-ops, 2026-12-24).
+// 관제·조사·분석·봇 방어·고객 지원 코드 전체에 거는 코드 규칙(CLEANUP-ops, 2026-12-24).
 // 정본: docs/security/asvs/control-tower.md·forensic-replay.md·analytics.md·bot-defense.md·support.md의 V1·V3·V11·V14·V15 행.
 // 실행 시험으로는 '쓰지 않는다'를 볼 수 없는 통제만 원본 글자로 본다. 주석은 지우고 본다. ESLint가 막는 것과 겹치는 규칙은 뒤에 막음 주석(eslint-disable)이 들어와도 여기서 잡는다.
 import { readdirSync, readFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
-const SCREENS = ['apps/console-host/src', 'apps/widgets', 'apps/forensics/src', 'apps/web/src/_pages/inquiries', 'apps/web/src/_pages/inquiry-detail', 'apps/web/src/_pages/inquiry-new', 'apps/partner/src/_pages/sales-live'];
+const SCREENS = ['apps/console-host/src', 'apps/widgets', 'apps/web/src/_pages/inquiries', 'apps/web/src/_pages/inquiry-detail', 'apps/web/src/_pages/inquiry-new', 'apps/partner/src/_pages/sales-live'];
 /** 봇 방어 화면(행동 신호·사람 확인)은 팬 웹 전체에 걸쳐 있다 */
 const FAN_WEB = ['apps/web/src'];
 const SERVERS = [
@@ -87,7 +87,7 @@ describe('코드 규칙', () => {
     expect(all.filter((s) => /createHash\(\s*['"](md5|sha1|md4|ripemd160)['"]/i.test(s.text)).map((s) => s.file).sort()).toEqual(['services/ops-svc/src/adapters/http-sale-reopen.ts', 'services/ops-svc/src/modules/audit/ots.ts']);
   });
 
-  test('SRC ⑨ [ASVS v5.0.0-14.3.3] [ASVS v5.0.0-3.3.4] 관제·포렌식·문의 화면이 브라우저 저장소에 두는 것은 관제 화면 설정과 기기 식별값(D25-8 바3) 둘뿐이고 쿠키를 읽거나 쓰지 않는다', () => {
+  test('SRC ⑨ [ASVS v5.0.0-14.3.3] [ASVS v5.0.0-3.3.4] 관제·문의 화면이 브라우저 저장소에 두는 것은 관제 화면 설정과 기기 식별값(D25-8 바3) 둘뿐이고 쿠키를 읽거나 쓰지 않는다', () => {
     expect(hits(screens, /\b(sessionStorage|indexedDB|caches\.open|document\.cookie|cookieStore)\b/)).toEqual([]);
     const storage = screens.filter((s) => /\blocalStorage\b/.test(s.text));
     // docs/frontend.md §3.12 표의 두 키다. 키를 바꾸거나 다른 키를 함께 쓰면 여기서 멈춘다
@@ -113,14 +113,13 @@ describe('코드 규칙', () => {
     expect(all.find((s) => s.file.endsWith('compliance/domain/csv-cell.ts'))!.text).toMatch(/\[=\+\\?-@/);
   });
 
-  test('SRC ⑫ [ASVS v5.0.0-3.5.5] 팬 웹과 관제·포렌식 화면은 다른 창의 메시지를 받는 수신기를 두지 않는다(Worker와 주고받는 것은 창 메시지가 아니다)', () => {
+  test('SRC ⑫ [ASVS v5.0.0-3.5.5] 팬 웹과 관제 화면은 다른 창의 메시지를 받는 수신기를 두지 않는다(Worker와 주고받는 것은 창 메시지가 아니다)', () => {
     expect(hits([...screens, ...fanWeb], /\bwindow\.(addEventListener\(\s*['"]message['"]|onmessage\b)/)).toEqual([]);
   });
 
-  test('SRC ⑬ [ASVS v5.0.0-14.2.3] [ASVS v5.0.0-3.6.1] 관제·포렌식·문의 화면은 다른 출처의 스크립트·스타일과 외부 분석 도구를 싣지 않는다', () => {
+  test('SRC ⑬ [ASVS v5.0.0-14.2.3] [ASVS v5.0.0-3.6.1] 관제·문의 화면은 다른 출처의 스크립트·스타일과 외부 분석 도구를 싣지 않는다', () => {
     expect(hits(screens, /googletagmanager|google-analytics|\bgtag\(|mixpanel|amplitude|hotjar|segment\.(com|io)|fullstory|clarity\.ms/i)).toEqual([]);
     expect(hits(screens, /<(script|link)\b[^>]*\b(src|href)=["'{`]*https?:/)).toEqual([]);
-    for (const page of ['apps/forensics/index.html', 'apps/forensics/operating.html']) expect(readFileSync(join(REPO, page), 'utf8'), page).not.toMatch(/\b(src|href)=["']https?:/);
   });
 
   test('SRC ⑭ [ASVS v5.0.0-11.2.1] 암호 계산은 Node 내장 crypto와 AWS KMS만 쓴다(다른 암호 라이브러리를 들이지 않는다)', () => {
@@ -220,7 +219,7 @@ describe('코드 규칙', () => {
   });
 
   test('SRC ㉖ [ASVS v5.0.0-3.6.1] 사람 확인(Turnstile) 스크립트는 Cloudflare가 정한 주소 그대로 사람 확인 부품에서만 싣는다. 우리 서버로 옮기거나 다른 화면에서 싣지 않는다', () => {
-    const web = sourcesOf(['apps/web/src', 'apps/web/queue-room/src', 'apps/partner/src', 'apps/console-host/src', 'apps/forensics/src', 'apps/scanner/src']);
+    const web = sourcesOf(['apps/web/src', 'apps/web/queue-room/src', 'apps/partner/src', 'apps/console-host/src', 'apps/scanner/src']);
     const lines = hits(web, /turnstile\/v0|turnstile[\w./-]*\.js/i);
     expect(lines.length).toBeGreaterThanOrEqual(3);
     expect(lines.filter((h) => !h.includes('https://challenges.cloudflare.com/turnstile/v0/api.js'))).toEqual([]);

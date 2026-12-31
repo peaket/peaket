@@ -5,7 +5,6 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { LogPseudonymizer } from '@peaket/platform';
 import { MemoryOpsAlertStore } from '../src/modules/alerts/index.js';
 import { cancelDeadlineAlertsOf, LoggingFraudAlerts, LoggingFraudNotifier, LoggingInvestigationAccess, OpsFraudAlerts } from '../src/modules/investigations/index.js';
-import { LoggingResearchAlerts } from '../src/modules/research-exports/index.js';
 
 const HOUR = 3_600_000;
 const NOW = Date.parse('2026-12-24T00:00:00.000Z');
@@ -101,7 +100,7 @@ describe('표준 출력 줄의 식별값', () => {
     expect(lines.join('')).not.toContain(ADMIN);
   });
 
-  test('ADR0053 [ASVS v5.0.0-16.2.5] 조치 알림 줄과 연구 내보내기 거절 줄에 팬·관리 계정 ID 원문이 없다', async () => {
+  test('ADR0053 [ASVS v5.0.0-16.2.5] 조치 알림 줄에 팬·관리 계정 ID 원문이 없다', async () => {
     const lines = captureStdout();
     const n = new LoggingFraudNotifier(ref);
     const base = { eventId: EVENT, caseId: 'case-1', accountId: FAN };
@@ -111,18 +110,11 @@ describe('표준 출력 줄의 식별값', () => {
     await n.objectionDecided({ ...base, decision: 'ACCEPTED', reason: '팬이 적은 소명', restrictionLifted: true });
     await n.restrictionLifted(base);
     await n.transferLockReleased(base);
-    const store = new MemoryOpsAlertStore();
-    const research = new LoggingResearchAlerts({ ref, store });
-    const denial = { kind: 'RESEARCH_EXPORT_DENIALS', accountId: ADMIN, atMs: NOW, severity: 'SEV3' } as const;
-    await research.raise({ ...denial, count: 3 });
-    await research.raise({ ...denial, count: 4 });
-    expect(lines).toHaveLength(8);
-    const text = lines.join('') + JSON.stringify(await store.list({ resolvedSinceMs: 0, limit: 10 }));
+    expect(lines).toHaveLength(6);
+    const text = lines.join('');
     expect(text).not.toContain(FAN);
     expect(text).not.toContain(ADMIN);
     expect(text).not.toContain('팬이 적은 소명');
     expect(text).toContain(ref(FAN));
-    // 같은 사람의 같은 날 거절은 경보 한 건이다
-    expect((await store.list({ resolvedSinceMs: 0, limit: 10 })).map((a) => [a.severity, a.kind])).toEqual([['SEV3', 'research-export-denials']]);
   });
 });

@@ -1,6 +1,6 @@
 # ADR-0666: 좌석 리플레이와 연구 갈래를 없애고, 관제 콘솔의 '공연 사후분석'으로 바꾼다
 
-- **상태**: 채택(2026-12-30, 소유자 결정). 네 질문으로 나눈 틀, 별도 앱을 없애는 것, 연구 내보내기를 없애고 규칙 돌려 보기로 바꾸는 것은 소유자가 정했고, 숫자와 세부는 추천 적용이다. 같은 날 [ADR-0668](0668-rule-trial-list-and-split-retention.md)이 결정 2의 ④ 자리(부정 거래 조사로 옮김)와 결정 4(걸린 목록도 보임, 줄인 기록을 1년 둠), 결정 5(포트폴리오라 법률 확인을 통과한 것으로 가정하고 켬)를 고쳤다. 아래 본문은 고치기 전 글이다.
+- **상태**: 채택(2026-12-30, 소유자 결정). 네 질문으로 나눈 틀, 별도 앱을 없애는 것, 연구 내보내기를 없애고 규칙 돌려 보기로 바꾸는 것은 소유자가 정했고, 숫자와 세부는 추천 적용이다. 같은 날 [ADR-0668](0668-rule-trial-list-and-split-retention.md)이 결정 2의 ④ 자리(부정 거래 조사로 옮김)와 결정 4(걸린 목록도 보임, 줄인 기록을 1년 둠), 결정 5(포트폴리오라 법률 확인을 통과한 것으로 가정하고 켬)를 고쳤다. 아래 본문은 고치기 전 글이다. 코드와 계약은 2026-12-31에 이 결정대로 바꿨다(BUILD_ORDER F-04-24).
 - **관련**: [ADR-0080](0080-forensic-replay-synthetic-demo-first.md)(이 결정이 대신한다), [ADR-0171](0171-post-sale-forensics-in-launch-scope.md)(결정 2의 연구 갈래와 결정 7의 리플레이 화면을 이 결정이 대신한다. 조사 갈래는 그대로다), [ADR-0173](0173-post-sale-forensics-self-legal-review.md)(결정 8을 이 결정이 대신한다), [ADR-0526](0526-research-export-silver-mapping-and-fraud-summary-producer.md), [ADR-0544](0544-console-origin-for-replay-downloads.md), [ADR-0667](0667-partner-event-result-report.md), docs/features/forensic-replay.md, docs/features/analytics.md §8.2
 - **관련 ID**: FR-068, FR-071~074, POL-006, POL-040, POL-046, SCR-029, SCR-069~071
 

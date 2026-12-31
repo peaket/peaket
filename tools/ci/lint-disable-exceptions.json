@@ -55,10 +55,7 @@
         "apps/console-host/src/pages/settlements/ui/board-t.tsx",
         "apps/console-host/src/pages/system/ui/board-d.tsx",
         "apps/console-host/src/pages/system/ui/board-m.tsx",
-        "apps/console-host/src/pages/system/ui/board-t.tsx",
-        "apps/forensics/src/pages/demo/ui/board-d.tsx",
-        "apps/forensics/src/pages/demo/ui/board-m.tsx",
-        "apps/forensics/src/pages/demo/ui/board-t.tsx"
+        "apps/console-host/src/pages/system/ui/board-t.tsx"
       ]
     }
   ]

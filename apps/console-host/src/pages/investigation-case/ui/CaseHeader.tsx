@@ -63,6 +63,7 @@ export function CaseHeader({ detail, desk, now, isPhone }: CaseHeaderProps) {
         </div>
         {canClear ? <button className="btn btn-outline" type="button" disabled={desk.isBusy} onClick={() => setClearing(true)}>정상 종료</button> : null}
       </div>
+      {detail.ruleTrialId ? <p className="banner banner-info" role="note">아직 채택하지 않은 규칙으로 찾은 묶음입니다. 규칙에 걸렸다는 것만으로는 조치할 수 없습니다. 증거를 따로 모아 주세요</p> : null}
       <LockNotice detail={detail} now={now} />
       {isClearing ? <ClearanceDialog detail={detail} desk={desk} onClose={() => setClearing(false)} /> : null}
     </div>

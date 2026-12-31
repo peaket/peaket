@@ -48,7 +48,7 @@ export function DecisionCard({ decision, onChange }: { decision: DecisionRecord;
       </div>
       <dl className="widget-body t-sm">
         <Line label="회차">{decision.eventId ? <EventName eventId={decision.eventId} /> : '—'}</Line>
-        <Line label="계기">{`${ruleLabel(decision.triggerRule)} · 걸림 · ${decision.triggerStage ?? '—'}`}</Line>
+        <Line label="계기">{decision.fraudRuleTrialId ? ruleLabel(decision.triggerRule) : `${ruleLabel(decision.triggerRule)} · 걸림 · ${decision.triggerStage ?? '—'}`}</Line>
         <Line label="분석 요약">
           <span className="dash-prewrap">{decision.summary}</span>
         </Line>

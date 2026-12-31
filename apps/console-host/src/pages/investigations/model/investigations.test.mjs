@@ -16,6 +16,7 @@ import {
   mapCase,
   mapCluster,
   mapOverview,
+  nextRemoval,
   maskRegionOfDrag,
   maskRegionsValid,
   postUrlDisplay,
@@ -131,7 +132,7 @@ test('C-T71 ⑤ [ASVS v5.0.0-8.1.2] 회차 머리·후보·사건 목록은 서�
 });
 
 test('C-T71 ⑤ 사건 만들기·다시 돌리기 가능 판정과 오류 문구는 서버 상태로 갈린다', () => {
-  assert.deepEqual(createCaseBody(` ${UUID} `, 'MACRO_BOT'), { clusterId: UUID, reasonCategory: 'MACRO_BOT' });
+  assert.deepEqual(createCaseBody({ clusterId: UUID }, 'MACRO_BOT'), { clusterId: UUID, reasonCategory: 'MACRO_BOT' });
   assert.match(investigationsProblem({ status: 403, type: 'investigator-required' }), /권한/);
   assert.match(investigationsProblem({ status: 410, type: 'investigation-source-expired' }), /보존 기간/);
   assert.match(investigationsProblem({ status: 409, type: 'fraud-case-exists' }), /이미 있습니다/);
@@ -140,6 +141,16 @@ test('C-T71 ⑤ 사건 만들기·다시 돌리기 가능 판정과 오류 문�
   assert.match(investigationsProblem({ status: 422, type: 'external-post-source-invalid' }), /외부 되팔이 게시물 신고/);
   assert.match(investigationsProblem({ status: 413, type: 'about:blank' }), /10MB/);
   assert.match(investigationsProblem({ status: 415, type: 'external-post-capture-type-invalid' }), /PNG·JPEG·PDF/);
+});
+
+test('FX-T27 다음에 지울 것은 원래 IP, 조사 기록 전부의 차례이고, 7일 안이면 미리 알린다', () => {
+  const at = (days, over = {}) => nextRemoval({ ipExpiresAt: iso(NOW + 30 * 24 * HOUR), ipRemovedAt: null, sourceExpiresAt: iso(NOW + 365 * 24 * HOUR), ...over }, iso(NOW + days * 24 * HOUR));
+  assert.deepEqual([at(22).what, at(22).isSoon], ['원래 IP와 행동 요약', false]);
+  assert.equal(at(23).isSoon, true);
+  assert.deepEqual([at(30).what, at(30).isSoon], ['조사 기록 전부', false]);
+  assert.equal(at(1, { ipRemovedAt: iso(NOW) }).what, '조사 기록 전부');
+  assert.equal(at(1, { ipExpiresAt: null, sourceExpiresAt: iso(NOW + 2 * 24 * HOUR) }).isSoon, true);
+  assert.equal(at(365), null);
 });
 
 test('SCR-070 신고 건은 번호만 적어도 CS 처리함의 주소를 붙여도 찾는다', () => {

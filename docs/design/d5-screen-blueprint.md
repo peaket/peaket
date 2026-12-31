@@ -4135,7 +4135,7 @@ xl 1440 · 탭 [대기실 공지 템플릿] [파트너 긴급 공지] [홈 구�
 | --- | --- | --- | --- | --- | --- |
 | `/investigations`(회차는 `?event=`) | 관제 | 지정 부정 거래 조사관(`FRAUD_INVESTIGATOR` 지정이 있는 commander·cs_lead) | 관제 메뉴 '부정 거래 조사'(법정 조치 아래), SCR-029 종료 후 탭의 바로 가기 | SCR-071 | P1 |
 
-근거: FR-072·073, POL-046 ①②, ADR-0171 결정 6·7, docs/features/forensic-replay.md §6.7.2(기록 고정)·§6.7.3(후보 묶음)·§6.7.4(사건 상태)·§6.7.7(외부 게시물 등록), docs/features/control-tower.md §9.2, docs/security/authz-matrix.md §4.1. 계약은 `GET /v1/ops/fraud-clusters`(`eventId`·`sort`), `GET /v1/ops/fraud-cases`(`eventId`·`status`), `POST /v1/ops/fraud-cases`, `POST /v1/ops/external-posts`, `GET /v1/ops/external-posts`다. 기록 고정 상태·후보 계산 실패·회차 요약은 `GET /v1/ops/events/{eventId}/fraud-overview`, [ 다시 돌리기 ]는 `POST /v1/ops/events/{eventId}/fraud-cluster-runs`다(§1.6 39번, 2026-10-31 FRN-070). 이 그림과 퍼블리싱 화면이 시각 기준이고, 보드는 머리말의 'PEAKET 사후 포렌식 화면 보드' 캔버스에 있다(추천 적용 2026-10-31, BUILD_ORDER FRN-050·FRN-070).
+근거: FR-072·073, POL-046 ①②, ADR-0171 결정 6·7, docs/features/forensic-replay.md §6.7.2(기록 고정)·§6.7.3(후보 묶음)·§6.7.4(사건 상태)·§6.7.7(외부 게시물 등록), docs/features/control-tower.md §9.2, docs/security/authz-matrix.md §4.1. 계약은 `GET /v1/ops/fraud-clusters`(`eventId`·`sort`), `GET /v1/ops/fraud-cases`(`eventId`·`status`), `POST /v1/ops/fraud-cases`, `POST /v1/ops/external-posts`, `GET /v1/ops/external-posts`다. 기록 고정 상태·후보 계산 실패·회차 요약은 `GET /v1/ops/events/{eventId}/fraud-overview`, [ 다시 돌리기 ]는 `POST /v1/ops/events/{eventId}/fraud-cluster-runs`, ⑥은 `/v1/ops/events/{eventId}/fraud-rule-trials`(접수·목록), `GET /v1/ops/fraud-rule-trials/{trialId}/clusters`(걸린 목록), `POST /v1/ops/fraud-rule-trial-clusters/{rowId}/verdicts`(확인 결과)다(§1.6 39번, 2026-10-31 FRN-070). 이 그림과 퍼블리싱 화면이 시각 기준이고, 보드는 머리말의 'PEAKET 사후 포렌식 화면 보드' 캔버스에 있다(추천 적용 2026-10-31, BUILD_ORDER FRN-050·FRN-070).
 
 ```text
 xl 1440 · 관제 셸 · 조사관 도윤(cs_lead, 부정 거래 조사관)
@@ -4182,7 +4182,8 @@ xl 1440 · 관제 셸 · 조사관 도윤(cs_lead, 부정 거래 조사관)
 | 후보 아직 없음 | 빈 화면(CMP-043) "이 회차의 후보 묶음은 온세일 윈도우가 끝난 뒤 2시간 안에 나옵니다" · 기록 고정 <고정 전> | 후보 계산 전이라 목록이 비었다 |
 | 후보 만들기 다시 시도 중 | 정보(CMP-017) "후보 묶음을 만들지 못해 자동으로 다시 하고 있습니다(n/3)". [ 다시 돌리기 ]는 보이지 않는다 | 후보 계산이 실패했고 자동 다시 시도가 남았다(`autoRetriesLeft` > 0(추천 적용 2026-10-31, ADR-0171, FRN-070). 퍼블리싱 화면에는 데이터 연결 때 이 상태를 더한다) |
 | 후보 만들기 실패 | 오류(CMP-045) "후보 묶음을 만들지 못했습니다" [ 다시 돌리기 ] · "자동으로 세 번 다시 했지만 실패해 운영 경보로 알렸습니다" | 자동 다시 시도까지 모두 실패했다(SEV3, `rerunAllowed` true, docs/features/forensic-replay.md §6.7.3) |
-| 원천 만료 | 후보 묶음 자리에 "이 회차의 조사용 기록은 보존 기간이 지났습니다. 증거 묶음만 볼 수 있습니다". 사건 목록에는 조치한 사건만 남고 사건마다 ( 증거 묶음 › ) | 그 회차 공연일 + 30일 [가정](ADR-0173 결정 7) |
+| 곧 지움 | ①에 warning "{때}에 원래 IP와 행동 요약을 지웁니다. 필요한 사건은 그 전에 증거 묶음을 만드세요". 7일 넘게 남았으면 같은 자리에 날짜만 작은 글로 보인다. 원래 IP를 지운 뒤에는 '조사 기록 전부'와 그 날짜다 | 지우기 7일 전부터(ADR-0700 결정 8) |
+| 원천 만료 | 후보 묶음 자리에 "이 회차의 조사용 기록은 보존 기간이 지났습니다. 증거 묶음만 볼 수 있습니다". 사건 목록에는 조치한 사건만 남고 사건마다 ( 증거 묶음 › ) | 그 회차 공연일 + 1년 [가정](ADR-0668. 나눠 두지 않는 환경은 + 30일) |
 | 불러오는 중 | 표마다 줄 스켈레톤(CMP-044) | 첫 받기 |
 | 권한 없음(지정 없음) | "이 화면을 볼 권한이 없습니다" · "부정 거래 조사관 지정이 있는 commander·cs_lead만 엽니다. 지정은 commander가 계정·세션(SCR-064)에서 합니다" · ( 대시보드로 가기 › ) | 지정이 없다. 메뉴에도 없고 서버가 403 `investigator-required`를 돌려준다 |
 
@@ -4194,7 +4195,7 @@ xl 1440 · 관제 셸 · 조사관 도윤(cs_lead, 부정 거래 조사관)
 | --- | --- | --- | --- | --- | --- |
 | `/investigations/[caseId]` | 관제 | 지정 부정 거래 조사관(사건은 지정 조사관 누구나 함께 고친다. 담당은 표시다) | SCR-070의 묶음·사건, SCR-046 부정 예매 조치의 ( 사건 작업대 › )(승인자에게 조사관 지정이 있을 때만) | SCR-046(조치 요청 뒤) | P1 |
 
-근거: FR-034·071·073·074, POL-038 ⑪, POL-046 ③~⑦, ADR-0171 결정 3·7, docs/features/forensic-replay.md §6.7.4~§6.7.7, docs/features/control-tower.md §9.2, docs/security/authz-matrix.md §4.1·§4.3. 계약은 `GET /v1/ops/fraud-cases/{caseId}`(ETag는 사건 판), `PATCH /v1/ops/fraud-cases/{caseId}`(If-Match), `GET /v1/ops/fraud-cases/{caseId}/graph`, `POST /v1/ops/fraud-cases/{caseId}/ip-reveals`, `POST /v1/ops/fraud-cases/{caseId}/appeal-requests`, `POST /v1/ops/fraud-cases/{caseId}/action-requests`, `POST /v1/ops/fraud-cases/{caseId}/evidence-bundles`, `GET /v1/ops/evidence-bundles/{bundleId}`, `POST /v1/ops/evidence-bundles/{bundleId}/exports`다. 작업대가 부를 묶음 ID는 사건 상세의 `evidenceBundleIds`이고, 원천이 만료된 회차의 묶음은 `GET /v1/ops/evidence-bundles?eventId=`로 찾는다(§1.6 39번, 2026-10-31 FRN-070). 이 그림과 퍼블리싱 화면이 시각 기준이고, 보드는 머리말의 'PEAKET 사후 포렌식 화면 보드' 캔버스에 있다(추천 적용 2026-10-31, BUILD_ORDER FRN-050·FRN-070).
+근거: FR-034·071·073·074, POL-038 ⑪, POL-046 ③~⑦, ADR-0171 결정 3·7, docs/features/forensic-replay.md §6.7.4~§6.7.7, docs/features/control-tower.md §9.2, docs/security/authz-matrix.md §4.1·§4.3. 계약은 `GET /v1/ops/fraud-cases/{caseId}`(ETag는 사건 판), `PATCH /v1/ops/fraud-cases/{caseId}`(If-Match), `GET /v1/ops/fraud-cases/{caseId}/graph`, `POST /v1/ops/fraud-cases/{caseId}/ip-reveals`, `POST /v1/ops/fraud-cases/{caseId}/appeal-requests`, `POST /v1/ops/fraud-cases/{caseId}/action-requests`, `POST /v1/ops/fraud-cases/{caseId}/evidence-bundles`, `GET /v1/ops/evidence-bundles/{bundleId}`, `POST /v1/ops/evidence-bundles/{bundleId}/exports`, `GET /v1/ops/fraud-cases/{caseId}/step-times`, `GET /v1/ops/fraud-cases/{caseId}/journeys`다. 작업대가 부를 묶음 ID는 사건 상세의 `evidenceBundleIds`이고, 원천이 만료된 회차의 묶음은 `GET /v1/ops/evidence-bundles?eventId=`로 찾는다(§1.6 39번, 2026-10-31 FRN-070). 이 그림과 퍼블리싱 화면이 시각 기준이고, 보드는 머리말의 'PEAKET 사후 포렌식 화면 보드' 캔버스에 있다(추천 적용 2026-10-31, BUILD_ORDER FRN-050·FRN-070).
 
 ```text
 xl 1440 · 관제 셸 · 조사관 도윤

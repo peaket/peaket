@@ -90,8 +90,8 @@ import {
   RestrictionDispatch,
   type EvidenceBundlesDeps,
   type InvestigationsModuleDeps,
+  type RuleTrialStore,
 } from './modules/investigations/index.js';
-import { ResearchExportsModule, type ResearchExportsModuleDeps } from './modules/research-exports/index.js';
 import { OrderTrailsModule, UnavailableOrderTrails, type OrderTrails } from './modules/order-trails/index.js';
 import { DrizzleRetentionHoldStore, MemoryRetentionHoldStore, RetentionHoldsModule, RoutedRetentionTargets, UnavailableRetentionTargets, type RetentionTargets } from './modules/retention-holds/index.js';
 import { DrizzleStatisticsLogStore, MemoryStatisticsLogStore, StatisticsLogModule, type StatisticsLogStore } from './modules/statistics-log/index.js';
@@ -124,7 +124,7 @@ import { DrizzleIncidentCommands, DrizzleIncidentStore, Incidents, IncidentsModu
 import type { SaleScheduleSource } from './modules/readiness/index.js';
 import { type BoxOfficeClaims, PaperTicketsModule, UnavailableBoxOfficeClaims } from './modules/paper-tickets/index.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
-import { DecisionsModule, PartnerRecommendations, DrizzleDecisionStore, MemoryDecisionStore, ReportTriggerSource, reportDecisionLookup, type DecisionStore } from './modules/decisions/index.js';
+import { DecisionsModule, PartnerRecommendations, DrizzleDecisionStore, MemoryDecisionStore, ReportTriggerSource, reportDecisionLookup, type DecisionStore, type RuleTrialTriggerSource } from './modules/decisions/index.js';
 import type { AdminIdentity, AdminReauth, PromoterDirectory } from './modules/admin-accounts/domain/ports.js';
 import {
   CsCaseEventCancellationCases,
@@ -281,8 +281,6 @@ interface CommonWiring {
   readonly orderTrails?: OrderTrails;
   /** F-04-12 부정 예매 조사 모듈. identity·audit은 AppModule이 채운다 */
   readonly investigations?: Omit<InvestigationsModuleDeps, 'identity' | 'audit'>;
-  /** F-04-19 연구 내보내기 모듈. identity는 AppModule이 채운다. 없으면 그 경로를 열지 않는다(404) */
-  readonly research?: Omit<ResearchExportsModuleDeps, 'identity'>;
   /** OPS-210 통계작성 가명정보 처리 기록. 없으면 DB 조립은 Drizzle, 메모리 조립은 메모리 저장소를 만든다. 시험은 저장소를 넘겨 행을 본다 */
   readonly statisticsLog?: { readonly store?: StatisticsLogStore; readonly keyVersion?: string };
   /**
@@ -626,12 +624,20 @@ function fanLookupModule(o: CommonWiring, accessStore: AdminDataAccessStore): Dy
   });
 }
 
+const finishedTrialsOf = (store: Pick<RuleTrialStore, 'get'>): RuleTrialTriggerSource => ({
+  async isFinished({ eventId, trialId }) {
+    const trial = await store.get(trialId);
+    return trial?.eventId === eventId && trial.status === 'DONE';
+  },
+});
+
 /**
  * F-04-21 관제 공연 리포트와 결정 기록(F-04-21-close): 넘긴 원천·저장소가 먼저이고, 없으면 메모리 기본값이다.
  * 결정 기록 작성은 리포트 저장소의 계기 판정을 읽고, 리포트 생성 작업은 결정 저장소에서 확인 줄·결정 ID를 읽는다.
  */
 function reportsAndDecisionsModules(o: CommonWiring, d: { readonly decisions: DecisionStore; readonly incidents: IncidentsModuleDeps; readonly botReviews: BotReviewStore }): DynamicModule[] {
   const store = o.reports?.store ?? new MemoryReportStore();
+  const trials = o.investigations?.ruleTrials?.store;
   return [
     ReportsModule.register({
       source: o.reports?.source ?? new MemoryReportSource(),
@@ -641,7 +647,7 @@ function reportsAndDecisionsModules(o: CommonWiring, d: { readonly decisions: De
       missedBots: new ReportMissedBots(d.botReviews),
       timeline: new Incidents({ ...d.incidents, clock: systemClock }),
     }),
-    DecisionsModule.register({ store: d.decisions, triggers: new ReportTriggerSource(store) }),
+    DecisionsModule.register({ store: d.decisions, triggers: new ReportTriggerSource(store), ...(trials ? { trials: finishedTrialsOf(trials) } : {}) }),
     IncidentsModule.register(d.incidents),
     partnerReportsModule(o, d.decisions),
   ];
@@ -773,7 +779,6 @@ function databaseImports(input: DatabaseWiring): NonNullable<DynamicModule['impo
     BotReviewModule.register({ database: o.database, ...(o.botReview ?? {}) }),
     ...investigationsModules(o, chain, fraudActions, evidenceServices),
     ...(restriction.abuse && restriction.rows ? [BookingRestrictionsModule.register({ restrictions: restriction.rows, abuse: restriction.abuse })] : []),
-    ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
     ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
     fanLookupModule(o, dataAccess),
     OrderTrailsModule.register(o.orderTrails ?? new UnavailableOrderTrails()),
@@ -895,7 +900,6 @@ function memoryImports(input: CommonWiring): NonNullable<DynamicModule['imports'
     BotReviewModule.register({ ...(o.botReview ?? {}), store: botReviews }),
     ...investigationsModules(o, chain, fraudActions, evidenceServices),
     ...(restriction.abuse && restriction.rows ? [BookingRestrictionsModule.register({ restrictions: restriction.rows, abuse: restriction.abuse })] : []),
-    ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
     ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
     fanLookupModule(o, dataAccess),
     OrderTrailsModule.register(o.orderTrails ?? new UnavailableOrderTrails()),

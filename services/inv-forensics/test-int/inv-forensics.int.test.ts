@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { buildInvSeed, writeInvSeed } from '../../../apps/forensics/scripts/seed-inv.mjs';
+import { buildInvSeed, writeInvSeed } from '../../../tools/local/inv-seed/seed-inv.mjs';
 import { forTopology, migrateInv, statementsOf } from '../../inv-ingest/src/migrate.js';
 import { ClickHouseReader, ingestProgressAt, loadClusterInput, loadSnapshotTables } from '../src/clickhouse.js';
 import { computeClusters } from '../src/cluster.js';

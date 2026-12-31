@@ -6,23 +6,33 @@
 import { canonicalize, sha256Hex } from './canonical.js';
 
 export type SnapshotTable = 'inv_request' | 'inv_step' | 'inv_behavior' | 'inv_link';
+/** 공연일 + 30일에 줄인 뒤 남는 표(ADR-0668) */
+export type ReducedTable = 'inv_request_reduced' | 'inv_step' | 'inv_link';
+export type HashedTable = SnapshotTable | ReducedTable;
 export type Row = Record<string, unknown>;
 
 export const SNAPSHOT_DOMAIN = 'PEAKET-fraud-snapshot-v1';
+export const REDUCED_DOMAIN = 'PEAKET-fraud-reduced-v1';
+export const REDUCED_TABLES: readonly ReducedTable[] = ['inv_request_reduced', 'inv_step', 'inv_link'];
 export const SNAPSHOT_TABLES: readonly SnapshotTable[] = ['inv_request', 'inv_step', 'inv_behavior', 'inv_link'];
 
-const SORT_KEYS: Record<SnapshotTable, readonly string[]> = {
+const SORT_KEYS: Record<HashedTable, readonly string[]> = {
   inv_request: ['event_id', 'request_id'],
+  inv_request_reduced: ['event_id', 'request_id'],
   inv_step: ['event_id', 'source_key'],
   inv_behavior: ['event_id', 'event_key'],
   inv_link: ['event_id', 'kind', 'value', 'account_id', 'pid', 'journey_id'],
 };
 
-/** 해시에 넣는 칸. data/clickhouse/inv/0001_inv_tables.sql의 칸 가운데 저장 전용 ingest_rank·retain_until을 뺀다 */
-export const HASH_COLUMNS: Record<SnapshotTable, readonly string[]> = {
+/** 해시에 넣는 칸. data/clickhouse/inv/0001_inv_tables.sql·0005_inv_request_reduced.sql의 칸 가운데 저장 전용 ingest_rank·retain_until을 뺀다 */
+export const HASH_COLUMNS: Record<HashedTable, readonly string[]> = {
   inv_request: [
     'event_id', 'request_id', 'ts', 'ingested_at', 'journey_id', 'gateway', 'route_kind', 'status',
     'account_id', 'pid', 'ip', 'asn', 'net_class', 'ja4', 'edge_bot_labels', 'device_ref',
+  ],
+  inv_request_reduced: [
+    'event_id', 'request_id', 'ts', 'ingested_at', 'journey_id', 'gateway', 'route_kind', 'status',
+    'account_id', 'pid', 'ip_ref', 'asn', 'net_class', 'device_ref',
   ],
   inv_step: [
     'event_id', 'source_key', 'ts', 'ingested_at', 'journey_id', 'step', 'pid', 'account_id',
@@ -62,7 +72,7 @@ const assertTime = (name: string, value: number): void => {
 };
 
 /** 표의 정렬 키 칸 값을 글자로 바꾼다. 칸이 없으면 던져 해시가 조용히 달라지지 않게 한다 */
-export function sortKeyOf(table: SnapshotTable, row: Row): readonly string[] {
+export function sortKeyOf(table: HashedTable, row: Row): readonly string[] {
   return SORT_KEYS[table].map((c) => {
     const v = row[c];
     if (v === undefined || v === null) throw new Error(`해시: ${table}.${c} 칸이 없다`);
@@ -78,7 +88,7 @@ export function inSnapshotRange(row: Row, from: number | null, to: number): bool
 }
 
 /** 표 행을 정렬 키 순으로 늘어놓고 해시 칸만 정규 JSON으로 적어 이어 붙인 UTF-8의 SHA-256 */
-export function tableHash(table: SnapshotTable, rows: readonly Row[]): string {
+export function tableHash(table: HashedTable, rows: readonly Row[]): string {
   const lines = rows.map((row) => {
     const picked: Record<string, unknown> = {};
     for (const c of HASH_COLUMNS[table]) picked[c] = row[c];
@@ -201,6 +211,36 @@ export function verifySnapshot(
   const invHashMatches = recomputedInvHash === snapshot.invHash;
   const ok = mismatched.length === 0 && invHashMatches;
   return { ok, mismatched, invHashMatches, recomputedInvHash, severity: ok ? null : 'SEV2' };
+}
+
+/** 줄인 판의 표 해시와, 원래 판 해시에 이은 새 해시(ADR-0668 결정 5) */
+export interface ReducedSnapshot {
+  eventId: string;
+  version: number;
+  reducedHash: string;
+  tableHashes: Record<ReducedTable, string>;
+  rowCounts: Record<ReducedTable, number>;
+}
+
+/** 줄인 뒤의 해시. 원래 판 해시를 함께 넣어 어느 판을 줄인 것인지 바꿔 말할 수 없게 한다 */
+export function buildReducedSnapshot(o: {
+  eventId: string;
+  version: number;
+  originalHash: string;
+  frozenAt: number;
+  rangeFrom: number | null;
+  tables: Record<ReducedTable, readonly Row[]>;
+}): ReducedSnapshot {
+  if (!/^[0-9a-f]{64}$/.test(o.originalHash)) throw new Error('줄인 기록: 원래 판 해시의 모양이 틀렸다');
+  const tableHashes = {} as Record<ReducedTable, string>;
+  const rowCounts = {} as Record<ReducedTable, number>;
+  for (const table of REDUCED_TABLES) {
+    const rows = o.tables[table].filter((r) => inSnapshotRange(r, o.rangeFrom, o.frozenAt));
+    tableHashes[table] = tableHash(table, rows);
+    rowCounts[table] = rows.length;
+  }
+  const parts = [REDUCED_DOMAIN, o.eventId, String(o.version), o.originalHash, ...REDUCED_TABLES.map((t) => tableHashes[t])];
+  return { eventId: o.eventId, version: o.version, reducedHash: sha256Hex(parts.join('\n')), tableHashes, rowCounts };
 }
 
 /** 온세일 끝 + 5분까지 적재가 따라오면 바로, 30분을 기다려도 못 따라오면 '늦은 적재'로 고정한다 */

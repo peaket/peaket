@@ -788,7 +788,8 @@ API_EXCEPTIONS = {'/graphql': 'GraphQL(REST 밖)', '/v1/staff/identity/access-to
 API_PLURAL_EXEMPT = {'staff'}  # 집합 명사
 # 문서가 이름을 대도 openapi에 없어도 되는 경로 접두사: 이유
 API_REF_ALLOW = {'/v1/payments/': '토스페이먼츠 API(외부)', '/v1/transactions': '토스페이먼츠 API(외부)',
-                 '/v1/settlements': '토스페이먼츠 API(외부)', '/v1/proto/': '프로토타입 전용 가짜 API', '/v1/forensics/': 'ADR-0080 2단계 초안'}
+                 '/v1/settlements': '토스페이먼츠 API(외부)', '/v1/proto/': '프로토타입 전용 가짜 API',
+                 '/v1/ops/research-exports': '없앤 경로(ADR-0666). 지난 기록과 작업 표가 이름을 댄다'}
 
 
 def api_paths(texts):

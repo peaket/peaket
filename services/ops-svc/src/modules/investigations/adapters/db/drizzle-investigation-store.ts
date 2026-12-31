@@ -1,7 +1,7 @@
 // F-04-12 조사 저장소 Drizzle 판(ops DB, 마이그레이션 0035).
 // 사건 쓰기·감사 기록·멱등 기록은 같은 트랜잭션에 넣는다(IR-10·IR-11).
 import { timingSafeEqual } from 'node:crypto';
-import { and, asc, count, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, max, sql, type SQL } from 'drizzle-orm';
 import { IdempotencyStore, systemClock, type Database, type DbTransaction } from '@peaket/platform';
 import { appendAuditIn } from '../../../audit/index.js';
 import type {
@@ -23,8 +23,9 @@ import type {
   IdempotentWrite,
   InvestigationStore,
 } from '../../domain/ports.js';
-import { InvalidListCursorError } from '../../domain/ports.js';
-import { fraudCase, fraudCaseEvent, fraudCluster, fraudClusterMember, fraudClusterRun, fraudSnapshot } from './schema.js';
+import { CaseAlreadyExistsError, InvalidListCursorError } from '../../domain/ports.js';
+import { JOURNEY_STEPS, type StepBaseline } from '../../domain/step-times.js';
+import { fraudCase, fraudCaseEvent, fraudCluster, fraudClusterMember, fraudClusterRun, fraudRuleTrialCluster, fraudSnapshot, fraudStepBaseline } from './schema.js';
 
 const OPEN: readonly FraudCaseStatus[] = ['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'OBJECTED'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -97,21 +98,27 @@ export class DrizzleInvestigationStore implements InvestigationStore {
   }
   async latestSnapshot(eventId: string): Promise<FraudSnapshotRecord | null> {
     const rows = await this.db.db.select().from(fraudSnapshot).where(eq(fraudSnapshot.eventId, eventId)).orderBy(desc(fraudSnapshot.version)).limit(1);
-    const r = rows[0];
-    if (!r) return null;
-    return {
-      eventId: r.eventId,
-      version: r.version,
-      frozenAtMs: r.frozenAt.getTime(),
-      invHash: r.invHash,
-      prevHash: r.prevHash,
-      tableHashes: r.tableHashes,
-      rowCounts: r.rowCounts,
-      rangeFromMs: ms(r.rangeFrom),
-      late: r.late,
-      verifyStatus: r.verifyStatus,
-      verifiedAtMs: ms(r.verifiedAt),
-    };
+    return rows[0] ? snapshotOf(rows[0]) : null;
+  }
+  async getSnapshot(eventId: string, version: number): Promise<FraudSnapshotRecord | null> {
+    const rows = await this.db.db.select().from(fraudSnapshot).where(and(eq(fraudSnapshot.eventId, eventId), eq(fraudSnapshot.version, version))).limit(1);
+    return rows[0] ? snapshotOf(rows[0]) : null;
+  }
+  async putStepBaselines(eventId: string, snapshotVersion: number, baselines: readonly StepBaseline[], nowMs: number): Promise<void> {
+    if (baselines.length === 0) return;
+    await this.db.db
+      .insert(fraudStepBaseline)
+      .values(baselines.map((b) => ({ eventId, snapshotVersion, step: b.step, journeyCount: b.journeyCount, p1Ms: b.p1Ms, p50Ms: b.p50Ms, p99Ms: b.p99Ms, computedAt: new Date(nowMs) })))
+      .onConflictDoNothing();
+  }
+  async stepBaselines(eventId: string): Promise<StepBaseline[]> {
+    const latest = this.db.db.select({ version: max(fraudStepBaseline.snapshotVersion) }).from(fraudStepBaseline).where(eq(fraudStepBaseline.eventId, eventId));
+    const rows = await this.db.db.select().from(fraudStepBaseline).where(and(eq(fraudStepBaseline.eventId, eventId), eq(fraudStepBaseline.snapshotVersion, latest)));
+    const byStep = new Map(rows.map((r) => [r.step, r]));
+    return JOURNEY_STEPS.flatMap((step) => {
+      const r = byStep.get(step);
+      return r ? [{ step, journeyCount: r.journeyCount, p1Ms: r.p1Ms, p50Ms: r.p50Ms, p99Ms: r.p99Ms }] : [];
+    });
   }
   async verifySnapshot(eventId: string, version: number, status: 'OK' | 'MISMATCH', nowMs: number): Promise<void> {
     await this.db.db.update(fraudSnapshot).set({ verifyStatus: status, verifiedAt: new Date(nowMs) }).where(and(eq(fraudSnapshot.eventId, eventId), eq(fraudSnapshot.version, version)));
@@ -161,23 +168,10 @@ export class DrizzleInvestigationStore implements InvestigationStore {
     await this.db.transaction(async (tx) => {
       // 파드 둘이 같은 (회차, 판)을 동시에 저장해도 한 쪽만 넣도록 트랜잭션 범위 자문 잠금을 잡는다.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${eventId}:${generation}`}, 0))`);
-      const seen = await tx.select({ id: fraudCluster.id }).from(fraudCluster).where(and(eq(fraudCluster.eventId, eventId), eq(fraudCluster.generation, generation))).limit(1);
+      const seen = await tx.select({ id: fraudCluster.id }).from(fraudCluster).where(and(eq(fraudCluster.eventId, eventId), eq(fraudCluster.generation, generation), isNull(fraudCluster.ruleTrialId))).limit(1);
       if (seen[0]) return;
       for (const c of clusters) {
-        await tx.insert(fraudCluster).values({
-          id: c.clusterId,
-          eventId: c.eventId,
-          generation: c.generation,
-          ruleVersion,
-          scoreBand: c.scoreBand,
-          accountCount: c.accountCount,
-          purchaseCount: c.purchaseCount,
-          limitPerPerson: c.limitPerPerson,
-          sharedAttributes: c.sharedAttributes,
-          signals: c.signals,
-          snapshotVersion: c.snapshotVersion,
-          createdAt: new Date(c.createdAtMs),
-        });
+        await tx.insert(fraudCluster).values(clusterValues(c, ruleVersion));
         if (c.members.length > 0) {
           await tx.insert(fraudClusterMember).values(c.members.map((m) => memberValues(c.clusterId, m))).onConflictDoNothing();
         }
@@ -192,7 +186,7 @@ export class DrizzleInvestigationStore implements InvestigationStore {
     limit: number;
   }): Promise<{ items: FraudClusterRecord[]; nextCursor: string | null }> {
     const key = CLUSTER_ORDER[q.sort];
-    const inRun = and(eq(fraudCluster.eventId, q.eventId), eq(fraudCluster.generation, q.generation));
+    const inRun = and(eq(fraudCluster.eventId, q.eventId), eq(fraudCluster.generation, q.generation), isNull(fraudCluster.ruleTrialId));
     if (q.cursor !== undefined) {
       const found = UUID.test(q.cursor) ? await this.db.db.select({ id: fraudCluster.id }).from(fraudCluster).where(and(eq(fraudCluster.id, q.cursor), inRun)).limit(1) : [];
       if (found.length === 0) throw new InvalidListCursorError();
@@ -240,16 +234,19 @@ export class DrizzleInvestigationStore implements InvestigationStore {
 
   async putCase(c: FraudCaseRecord, o?: CaseWriteOptions): Promise<CaseWriteOutcome | undefined> {
     const idem = o?.idem;
-    const audit = o?.audit;
+    const insert = async (tx: DbTransaction): Promise<void> => {
+      if (o?.fromTrial) await this.#insertTrialCluster(tx, c.caseId, o.fromTrial);
+      await this.#insertCase(tx, c, o?.audit);
+    };
     if (!idem) {
-      await this.db.transaction((tx) => this.#insertCase(tx, c, audit));
+      await this.db.transaction(insert);
       return undefined;
     }
     const resultRef = JSON.stringify(o?.result ?? c.caseId);
     return this.db.transaction((tx) =>
       this.#idem.run<CaseWriteOutcome>(tx, idem, {
         execute: async () => {
-          await this.#insertCase(tx, c, audit);
+          await insert(tx);
           return { resultRef, value: { replayed: false } };
         },
         replay: async (ref) => ({ replayed: true, result: parseStoredResult(ref) }),
@@ -257,13 +254,29 @@ export class DrizzleInvestigationStore implements InvestigationStore {
     );
   }
 
+  /** 걸린 줄에 사건 번호를 먼저 적는다. 두 사람이 같은 줄에서 함께 만들어도 한쪽만 적힌다 */
+  async #insertTrialCluster(tx: DbTransaction, caseId: string, from: NonNullable<CaseWriteOptions['fromTrial']>): Promise<void> {
+    const taken = await tx
+      .update(fraudRuleTrialCluster)
+      .set({ createdCaseId: caseId })
+      .where(and(eq(fraudRuleTrialCluster.id, from.rowId), isNull(fraudRuleTrialCluster.createdCaseId)))
+      .returning({ id: fraudRuleTrialCluster.id });
+    if (taken.length === 0) throw new CaseAlreadyExistsError();
+    await tx.insert(fraudCluster).values(clusterValues(from.cluster, from.ruleVersion));
+  }
+
   async getCase(caseId: string): Promise<FraudCaseRecord | null> {
-    const rows = await this.db.db.select().from(fraudCase).where(eq(fraudCase.id, caseId)).limit(1);
-    const r = rows[0];
-    if (!r) return null;
+    const rows = await this.db.db
+      .select({ case: fraudCase, ruleTrialId: fraudCluster.ruleTrialId })
+      .from(fraudCase)
+      .leftJoin(fraudCluster, eq(fraudCluster.id, fraudCase.clusterId))
+      .where(eq(fraudCase.id, caseId))
+      .limit(1);
+    if (!rows[0]) return null;
+    const { case: r, ruleTrialId } = rows[0];
     const members = await this.db.db.select().from(fraudClusterMember).where(eq(fraudClusterMember.clusterId, r.clusterId)).orderBy(asc(fraudClusterMember.accountId));
     const events = await this.db.db.select().from(fraudCaseEvent).where(eq(fraudCaseEvent.caseId, caseId)).orderBy(asc(fraudCaseEvent.seq));
-    return caseOf(r, members, events);
+    return caseOf(r, members, events, ruleTrialId);
   }
   async findCaseByCluster(clusterId: string): Promise<FraudCaseRecord | null> {
     const rows = await this.db.db.select().from(fraudCase).where(eq(fraudCase.clusterId, clusterId)).limit(1);
@@ -352,6 +365,10 @@ export class DrizzleInvestigationStore implements InvestigationStore {
       .limit(1);
     return rows.length > 0;
   }
+  async frozenEvents(): Promise<string[]> {
+    const rows = await this.db.db.selectDistinct({ eventId: fraudSnapshot.eventId }).from(fraudSnapshot).orderBy(asc(fraudSnapshot.eventId));
+    return rows.map((r) => r.eventId);
+  }
   async openCaseEvents(): Promise<string[]> {
     const rows = await this.db.db
       .selectDistinct({ eventId: fraudCase.eventId })
@@ -392,6 +409,21 @@ export class DrizzleInvestigationStore implements InvestigationStore {
   }
 }
 
+const snapshotOf = (r: typeof fraudSnapshot.$inferSelect): FraudSnapshotRecord => ({
+  eventId: r.eventId,
+  version: r.version,
+  frozenAtMs: r.frozenAt.getTime(),
+  invHash: r.invHash,
+  prevHash: r.prevHash,
+  tableHashes: r.tableHashes,
+  rowCounts: r.rowCounts,
+  rangeFromMs: ms(r.rangeFrom),
+  late: r.late,
+  verifyStatus: r.verifyStatus,
+  verifiedAtMs: ms(r.verifiedAt),
+  ...(r.reducedAt && r.reducedHash ? { reduced: { atMs: r.reducedAt.getTime(), hash: r.reducedHash, tableHashes: r.reducedTableHashes ?? {}, rowCounts: r.reducedRowCounts ?? {} } } : {}),
+});
+
 const runOf = (r: typeof fraudClusterRun.$inferSelect): FraudRunRecord => ({
   eventId: r.eventId,
   generation: r.generation,
@@ -419,7 +451,24 @@ const clusterOf = (r: typeof fraudCluster.$inferSelect, members: readonly Member
   signals: r.signals as FraudClusterRecord['signals'],
   snapshotVersion: r.snapshotVersion,
   createdAtMs: r.createdAt.getTime(),
+  ...(r.ruleTrialId ? { ruleTrialId: r.ruleTrialId } : {}),
   members: members.map(memberOf),
+});
+
+const clusterValues = (c: FraudClusterRecord, ruleVersion: string) => ({
+  id: c.clusterId,
+  eventId: c.eventId,
+  generation: c.generation,
+  ruleVersion,
+  scoreBand: c.scoreBand,
+  accountCount: c.accountCount,
+  purchaseCount: c.purchaseCount,
+  limitPerPerson: c.limitPerPerson,
+  sharedAttributes: c.sharedAttributes,
+  signals: c.signals,
+  snapshotVersion: c.snapshotVersion,
+  createdAt: new Date(c.createdAtMs),
+  ruleTrialId: c.ruleTrialId ?? null,
 });
 
 const caseValues = (c: FraudCaseRecord) => ({
@@ -468,10 +517,11 @@ const eventValues = (caseId: string, e: FraudCaseRecord['events'][number]) => ({
   occurredAt: new Date(e.occurredAtMs),
 });
 
-const caseOf = (r: CaseRow, members: readonly MemberRow[], events: readonly (typeof fraudCaseEvent.$inferSelect)[]): FraudCaseRecord => ({
+const caseOf = (r: CaseRow, members: readonly MemberRow[], events: readonly (typeof fraudCaseEvent.$inferSelect)[], ruleTrialId: string | null): FraudCaseRecord => ({
   caseId: r.id,
   eventId: r.eventId,
   clusterId: r.clusterId,
+  ...(ruleTrialId ? { ruleTrialId } : {}),
   status: r.status as FraudCaseRecord['status'],
   reasonCategory: r.reasonCategory as FraudCaseRecord['reasonCategory'],
   assigneeId: r.assigneeId,

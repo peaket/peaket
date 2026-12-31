@@ -1,11 +1,13 @@
 // 조사 저장소 ClickHouse 읽기(docs/features/forensic-replay.md §6.7.1·§6.7.2, F-04-11).
 // 읽기 사용자는 inv_reader다. 질의는 고정 문장이고 회차·범위만 매개변수로 넘긴다(ASVS v5.0.0-1.2.4·15.2.2).
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
-import { resolveClusterRefs, RULE_VERSION, type ClusterInput, type ClusterLink, type ClusterRequest, type ClusterStep, type ExternalPost } from './cluster.js';
-import { HASH_COLUMNS, type Row, type SnapshotTable } from './snapshot.js';
+import { resolveClusterRefs, type ClusterInput, type ClusterLink, type ClusterRequest, type ClusterStep, type ExternalPost } from './cluster.js';
+import type { RuleSet } from './rules.js';
+import { HASH_COLUMNS, REDUCED_TABLES, SNAPSHOT_TABLES, type HashedTable, type ReducedTable, type Row, type SnapshotTable } from './snapshot.js';
 
-const SORT_KEYS: Record<SnapshotTable, readonly string[]> = {
+const SORT_KEYS: Record<HashedTable, readonly string[]> = {
   inv_request: ['event_id', 'request_id'],
+  inv_request_reduced: ['event_id', 'request_id'],
   inv_step: ['event_id', 'source_key'],
   inv_behavior: ['event_id', 'event_key'],
   inv_link: ['event_id', 'kind', 'value', 'account_id', 'pid', 'journey_id'],
@@ -68,28 +70,52 @@ export class ClickHouseReader {
   }
 }
 
-/** 판 범위의 표 넷을 읽는다. DateTime64 칸은 toUnixTimestamp64Milli로 정수 밀리초가 된다 */
-export async function loadSnapshotTables(
-  reader: ClickHouseRows,
-  o: { eventId: string; from: number | null; to: number },
-): Promise<Record<SnapshotTable, Row[]>> {
-  const out = {} as Record<SnapshotTable, Row[]>;
-  for (const table of Object.keys(HASH_COLUMNS) as SnapshotTable[]) {
-    // 안쪽에서 밀리초로 바꾼 칸 이름을 ts_ms처럼 다르게 두어 WHERE의 원래 칸을 가리지 않게 한다.
-    const inner = HASH_COLUMNS[table].map((c) => (DATE_COLUMNS.has(c) ? `toUnixTimestamp64Milli(${c}) AS ${c}_ms` : c)).join(', ');
-    const outer = HASH_COLUMNS[table].map((c) => (DATE_COLUMNS.has(c) ? `${c}_ms AS ${c}` : c)).join(', ');
-    const where = ['event_id = {eventId:String}', 'ingested_at <= fromUnixTimestamp64Milli({toMs:Int64})'];
-    const params: Record<string, string> = { eventId: o.eventId, toMs: String(o.to) };
-    if (o.from !== null) {
-      where.push('ingested_at > fromUnixTimestamp64Milli({fromMs:Int64})');
-      params.fromMs = String(o.from);
-    }
-    out[table] = await reader.rows<Row>(
-      `SELECT ${outer} FROM (SELECT ${inner} FROM inv.${table} FINAL WHERE ${where.join(' AND ')}) ORDER BY ${SORT_KEYS[table].join(', ')}`,
-      params,
-    );
+interface VersionRange {
+  eventId: string;
+  from: number | null;
+  to: number;
+}
+
+/** 표 하나에서 판 범위의 행을 읽는다. DateTime64 칸은 toUnixTimestamp64Milli로 정수 밀리초가 된다 */
+async function loadRange(reader: ClickHouseRows, table: HashedTable, o: VersionRange): Promise<Row[]> {
+  // 안쪽에서 밀리초로 바꾼 칸 이름을 ts_ms처럼 다르게 두어 WHERE의 원래 칸을 가리지 않게 한다.
+  const inner = HASH_COLUMNS[table].map((c) => (DATE_COLUMNS.has(c) ? `toUnixTimestamp64Milli(${c}) AS ${c}_ms` : c)).join(', ');
+  const outer = HASH_COLUMNS[table].map((c) => (DATE_COLUMNS.has(c) ? `${c}_ms AS ${c}` : c)).join(', ');
+  const where = ['event_id = {eventId:String}', 'ingested_at <= fromUnixTimestamp64Milli({toMs:Int64})'];
+  const params: Record<string, string> = { eventId: o.eventId, toMs: String(o.to) };
+  if (o.from !== null) {
+    where.push('ingested_at > fromUnixTimestamp64Milli({fromMs:Int64})');
+    params.fromMs = String(o.from);
   }
+  return reader.rows<Row>(
+    `SELECT ${outer} FROM (SELECT ${inner} FROM inv.${table} FINAL WHERE ${where.join(' AND ')}) ORDER BY ${SORT_KEYS[table].join(', ')}`,
+    params,
+  );
+}
+
+async function loadTables<T extends HashedTable>(reader: ClickHouseRows, tables: readonly T[], o: VersionRange): Promise<Record<T, Row[]>> {
+  const out = {} as Record<T, Row[]>;
+  for (const table of tables) out[table] = await loadRange(reader, table, o);
   return out;
+}
+
+/** 판 범위의 표 넷을 읽는다 */
+export const loadSnapshotTables = (reader: ClickHouseRows, o: VersionRange): Promise<Record<SnapshotTable, Row[]>> => loadTables(reader, SNAPSHOT_TABLES, o);
+
+/** 원래 IP와 행동 요약을 없앤 뒤 남은 판 범위의 표 셋을 읽는다(ADR-0668 결정 5) */
+export const loadReducedTables = (reader: ClickHouseRows, o: VersionRange): Promise<Record<ReducedTable, Row[]>> => loadTables(reader, REDUCED_TABLES, o);
+
+/**
+ * 후보 계산이 읽을 요청 표. 원래 기록을 지운 회차는 줄인 기록을 읽는다. 규칙은 IP가 같은지만 보므로 답이 같다(FX-T27).
+ * 옮기는 동안에는 두 표에 함께 있고, 줄인 뒤에 늦게 온 요청 몇 건만 원래 표에 있을 수도 있어 줄이 많은 쪽을 읽는다.
+ */
+async function requestSource(reader: ClickHouseRows, eventId: string): Promise<{ table: string; ipColumn: string }> {
+  const countOf = async (table: string): Promise<number> => {
+    const rows = await reader.rows<{ n: number | string }>(`SELECT count() AS n FROM inv.${table} WHERE event_id = {eventId:String}`, { eventId });
+    return Number(rows[0]?.n ?? 0);
+  };
+  const [raw, reduced] = [await countOf('inv_request'), await countOf('inv_request_reduced')];
+  return raw >= reduced ? { table: 'inv_request', ipColumn: 'IPv6NumToString(ip)' } : { table: 'inv_request_reduced', ipColumn: 'ip_ref' };
 }
 
 /** 판 읽기 경계를 검사한다. 고정 시각은 유한해야 하고, 범위 시작은 그보다 앞서야 한다 */
@@ -116,7 +142,7 @@ export async function loadClusterInput(
     saleStartMs: number;
     limitPerPerson: number;
     snapshotVersion: number;
-    ruleVersion?: string;
+    rules?: RuleSet;
     posts?: readonly ExternalPost[];
   },
 ): Promise<ClusterInput> {
@@ -149,9 +175,10 @@ export async function loadClusterInput(
       ORDER BY kind, value, account_id`,
     range,
   );
+  const source = await requestSource(reader, eventId);
   const rawRequests = await reader.rows<{ account_id: string; ip: string; net_class: string; asn: number; ts: number }>(
-    `SELECT account_id, IPv6NumToString(ip) AS ip, net_class, asn, toUnixTimestamp64Milli(ts) AS ts
-       FROM inv.inv_request FINAL
+    `SELECT account_id, ${source.ipColumn} AS ip, net_class, asn, toUnixTimestamp64Milli(ts) AS ts
+       FROM inv.${source.table} FINAL
       WHERE event_id = {eventId:String} AND account_id != '' AND ${inRange().join(' AND ')}
       ORDER BY ts, account_id`,
     range,
@@ -216,7 +243,7 @@ export async function loadClusterInput(
   return {
     eventId,
     snapshotVersion: o.snapshotVersion,
-    ruleVersion: o.ruleVersion ?? RULE_VERSION,
+    ...(o.rules ? { rules: o.rules } : {}),
     limitPerPerson: o.limitPerPerson,
     saleStartMs: o.saleStartMs,
     links: [...linksWithAccount, ...resolved.paymentLinks],

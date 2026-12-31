@@ -149,13 +149,13 @@ test('ci.yml의 lint-guard 잡이 이 검사를 부르고 필수 검사(ci-summa
 });
 
 // ---------- 다시 보기 S2(2026-11-10) 재현 시험 ----------
-// 2026-11-10 이름을 단 예외(디자인 캔버스 보드의 /* eslint-disable */ 54곳). 예외 목록은 이것의 부분집합이어야 한다(줄이 늘지 않는다)
+// 2026-11-10 이름을 단 예외(디자인 캔버스 보드의 /* eslint-disable */ 54곳. 포렌식 앱을 없애 51곳이 남았다, ADR-0666). 예외 목록은 이것의 부분집합이어야 한다(줄이 늘지 않는다)
 const BOARD_PAGES = ['accounts', 'audit', 'bot-review', 'cancellation', 'commands', 'compliance', 'cs-approvals', 'cs-inbox', 'customers', 'dashboard', 'login', 'notices', 'partners', 'sale-review', 'scanner-devices', 'settlements', 'system'];
 const FROZEN_EXCEPTIONS = new Set(
-  [...BOARD_PAGES.map((p) => `apps/console-host/src/pages/${p}/ui/board-`), 'apps/forensics/src/pages/demo/ui/board-'].flatMap((base) => ['d', 'm', 't'].map((k) => `/* eslint-disable */|${base}${k}.tsx`)),
+  [...BOARD_PAGES.map((p) => `apps/console-host/src/pages/${p}/ui/board-`)].flatMap((base) => ['d', 'm', 't'].map((k) => `/* eslint-disable */|${base}${k}.tsx`)),
 );
-test('[ASVS v5.0.0-3.2.2] 이름을 단 예외 목록은 2026-11-10 목록(54곳)의 부분집합이다(새 파일·새 주석을 더하지 못한다)', () => {
-  assert.equal(FROZEN_EXCEPTIONS.size, 54);
+test('[ASVS v5.0.0-3.2.2] 이름을 단 예외 목록은 2026-11-10 목록(남은 51곳)의 부분집합이다(새 파일·새 주석을 더하지 못한다)', () => {
+  assert.equal(FROZEN_EXCEPTIONS.size, 51);
   const j = JSON.parse(readFileSync(join(here, 'lint-disable-exceptions.json'), 'utf8'));
   const lines = j.exceptions.flatMap((e) => e.files.map((f) => `${e.directive.replace(/\s+/g, ' ').trim()}|${f}`));
   assert.deepEqual(lines.filter((l) => !FROZEN_EXCEPTIONS.has(l)), [], '2026-11-10 목록에 없던 예외: 보안 규칙 예외는 규칙의 허용 목록(파일과 까닭)으로만 둔다');

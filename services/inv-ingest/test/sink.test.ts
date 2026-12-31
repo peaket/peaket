@@ -37,6 +37,7 @@ describe('진행 표', () => {
         [EVENT, '2030-01-01'],
         [EVENT2, '2030-01-01'],
       ]),
+      retention: 'split',
       asnTable: { version: 0, hosting: [], proxy: [] },
     });
     const record = (value: DecodedInvEvent, offset: string) => ({ topic: 'trade.orders', partition: 2, offset, timestamp: String(T), value });
@@ -113,6 +114,7 @@ describe('정해 두지 않은 칸의 수', () => {
       },
       clock: () => T,
       eventDates: new Map([[EVENT, '2030-01-01']]),
+      retention: 'split',
       asnTable: { version: 0, hosting: [], proxy: [] },
       signals,
     });
@@ -176,6 +178,7 @@ describe('진행 행의 읽은 시각', () => {
         [EVENT, '2030-01-01'],
         [EVENT2, '2030-01-01'],
       ]),
+      retention: 'split',
       asnTable: { version: 0, hosting: [], proxy: [] },
     });
     return { sink, progress };

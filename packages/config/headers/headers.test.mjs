@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CLOUDFRONT_CSP_MAX, CSP, CSP_ADDITIONS, CSP_VARIANTS, consoleForensicsHeaders, consoleLoginHeaders, PAGE_HEADERS, renderCsp, staticAppHeaders, trustedTypesReportOnly } from './security-headers.mjs';
+import { CLOUDFRONT_CSP_MAX, CSP, CSP_ADDITIONS, CSP_VARIANTS, consoleLoginHeaders, PAGE_HEADERS, renderCsp, staticAppHeaders, trustedTypesReportOnly } from './security-headers.mjs';
 import * as headersModule from './security-headers.mjs';
 
 const md = readFileSync(new URL('../../../docs/frontend.md', import.meta.url), 'utf8');
@@ -59,9 +59,9 @@ const asWritten = (bundle, variants) =>
     .replaceAll('{img}', 'https://img.peaket.example')
     .replaceAll('{identity}', '{본인확인기관 출처(연동 계약 때 확정)}');
 
-test('[ASVS v5.0.0-3.4.3] 묶음 A·A′·B·C·D·G의 CSP 본문이 정본 글 상자와 글자까지 같다', () => {
-  assert.deepEqual(Object.keys(canon).sort(), ['A', 'A′', 'B', 'C', 'D', 'E', 'F', 'G']);
-  for (const b of ['A', 'A′', 'B', 'C', 'D', 'G']) assert.equal(asWritten(b), canon[b].body, `묶음 ${b}`);
+test('[ASVS v5.0.0-3.4.3] 묶음 A·A′·B·C·D의 CSP 본문이 정본 글 상자와 글자까지 같다', () => {
+  assert.deepEqual(Object.keys(canon).sort(), ['A', 'A′', 'B', 'C', 'D', 'E', 'F']);
+  for (const b of ['A', 'A′', 'B', 'C', 'D']) assert.equal(asWritten(b), canon[b].body, `묶음 ${b}`);
 });
 
 test('[ASVS v5.0.0-3.4.3] 묶음 E·F는 B에 정본 글 상자가 적은 출처를 더한다', () => {
@@ -85,11 +85,9 @@ test('[ASVS v5.0.0-3.4.6] [ASVS v5.0.0-3.7.1] 모든 묶음에 object-src·base-
   }
 });
 
-test('[ASVS v5.0.0-3.4.7] G(서버 없는 공개 위치)를 뺀 묶음은 같은 출처 /_t/csp로 보고한다', () => {
+test('[ASVS v5.0.0-3.4.7] 모든 묶음은 같은 출처 /_t/csp로 보고한다', () => {
   for (const b of ['A', 'A′', 'B', 'C', 'D']) assert.ok(asWritten(b).endsWith('report-to csp'), b);
-  assert.ok(!asWritten('G').includes('report-to'));
   assert.equal(staticAppHeaders('console')['Reporting-Endpoints'], 'csp="/_t/csp"');
-  assert.equal(staticAppHeaders('forensics')['Reporting-Endpoints'], undefined);
 });
 
 const IDENTITY = { identity: 'https://identity-provider.example' };
@@ -103,11 +101,11 @@ test("[ASVS v5.0.0-3.4.3] 정본 글 상자의 '+' 줄(사람 확인·본인확�
   assert.match(plus, /사람 확인을 싣는 화면\(추가 검증 SCR-009\): script-src와 frame-src에 https:\/\/challenges\.cloudflare\.com/);
   assert.match(asWritten('B', ['humanCheck']), /script-src 'nonce-\{n\}' 'strict-dynamic' https:\/\/challenges\.cloudflare\.com;.*frame-src https:\/\/challenges\.cloudflare\.com;/);
   assert.doesNotMatch(asWritten('B', ['humanCheck']), /frame-src 'none'/);
-  // 관제 콘솔은 로그인 문서에만 연다. 로그인한 뒤의 화면과 포렌식은 그대로다
+  // 관제 콘솔은 로그인 문서에만 연다. 로그인한 뒤의 화면은 그대로다
   assert.match(plus, /관제 로그인 화면\(`\/login`만\): script-src와 frame-src에 https:\/\/challenges\.cloudflare\.com/);
   assert.match(consoleLoginHeaders()['Content-Security-Policy'], /script-src 'self' https:\/\/challenges\.cloudflare\.com;.*frame-src https:\/\/challenges\.cloudflare\.com;/);
   assert.ok(consoleLoginHeaders()['Content-Security-Policy'].length <= CLOUDFRONT_CSP_MAX);
-  for (const h of [staticAppHeaders('console'), consoleForensicsHeaders()]) assert.doesNotMatch(h['Content-Security-Policy'], /cloudflare/);
+  assert.doesNotMatch(staticAppHeaders('console')['Content-Security-Policy'], /cloudflare/);
   // 대기실과 공연 상세는 도구를 싣지 않는다(ADR-0590)
   assert.doesNotMatch(staticAppHeaders('queue-room', { origins: IDENTITY })['Content-Security-Policy'], /cloudflare/);
   assert.match(plus, /본인확인을 여는 화면.*form-action에 본인확인기관 출처/);
@@ -172,13 +170,9 @@ test('[ASVS v5.0.0-3.4.5] [ASVS v5.0.0-3.4.8] Referrer-Policy·COOP·COEP·Permi
   assert.equal(table['Referrer-Policy']['좌석 화면'], '기본');
   assert.equal(PAGE_HEADERS.seats['Referrer-Policy'], PAGE_HEADERS.web['Referrer-Policy']);
   const off = first(table['Permissions-Policy']['소비자 웹']);
-  for (const page of ['web', 'seats', 'checkout', 'partner', 'console', 'forensics']) assert.equal(PAGE_HEADERS[page]['Permissions-Policy'], off, page);
+  for (const page of ['web', 'seats', 'checkout', 'partner', 'console']) assert.equal(PAGE_HEADERS[page]['Permissions-Policy'], off, page);
   assert.ok(table['Permissions-Policy']['스캐너'].startsWith('`camera=(self)`, 나머지는 끈다'));
   assert.equal(PAGE_HEADERS.scanner['Permissions-Policy'], off.replace('camera=()', 'camera=(self)'));
-  // 포렌식 리플레이 데모(묶음 G): no-referrer, COOP same-origin, COEP require-corp
-  const g = section.find((l) => l.startsWith('- **포렌식 리플레이 데모(묶음 G'));
-  for (const v of ['`Referrer-Policy: no-referrer`', '`Cross-Origin-Opener-Policy: same-origin`', '`Cross-Origin-Embedder-Policy: require-corp`']) assert.ok(g.includes(v), v);
-  assert.equal(PAGE_HEADERS.forensics['Cross-Origin-Embedder-Policy'], 'require-corp');
 });
 
 test('nonce·해시·출처 자리 표시를 채우고, 빠지거나 꼴이 틀리면 만들지 않는다', () => {

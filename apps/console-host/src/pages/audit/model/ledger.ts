@@ -63,7 +63,6 @@ const LEDGER_LABELS: Record<string, string> = {
   ADMIN_DATA_ACCESS: '화면 열람',
   ADMIN_DATA_ACCESS_RECORDED: '개인정보 열람·내려받기',
   ADMIN_DATA_ACCESS_PURGED: '접속기록 보존 끝 파기',
-  RESEARCH_EXPORT: '연구용 자료 내보내기',
   RESTRICTION_APPEAL_VIEWED: '예매 제한 소명 열람',
   RECLAIM_APPEAL_VIEWED: '표 회수 소명 열람',
   DATA_REQUEST_CREATED: '자료 요청 등록',

@@ -9,6 +9,7 @@ import type { ClickHouseHttp } from './clickhouse.js';
 import type { EventDates } from './events.js';
 import { isObj, type AsnTable } from './records.js';
 import type { BatchRefResolver } from './refs.js';
+import type { RetentionMode } from './retention.js';
 import { InvSink, type DecodedInvEvent, type InvSignals } from './sink.js';
 
 export const INV_INGEST_WORKER = 'inv-ingest';
@@ -50,6 +51,7 @@ export interface InvIngestOptions {
   readonly schemas: SchemaSource;
   readonly clickhouse: Pick<ClickHouseHttp, 'insert'>;
   readonly eventDates: EventDates;
+  readonly retention: RetentionMode;
   readonly asnTable: AsnTable;
   readonly auth?: KafkaAuth;
   readonly refs?: BatchRefResolver;
@@ -96,6 +98,7 @@ export function startInvIngest(o: InvIngestOptions): { started: Promise<void>; s
     clickhouse: o.clickhouse,
     clock: o.clock ?? Date.now,
     eventDates: o.eventDates,
+    retention: o.retention,
     asnTable: o.asnTable,
     ...(o.refs ? { refs: o.refs } : {}),
     ...(o.signals ? { signals: o.signals } : {}),

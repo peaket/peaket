@@ -32,7 +32,6 @@ const SCREENS = [
   ['/scanner-devices', 'scr-053'],
   ['/investigations', 'scr-070'],
   [`/investigations/${UUID}`, 'scr-071'],
-  ['/research-exports', 'scr-069-research'],
   ['/accounts', 'scr-064'],
   ['/partners', 'scr-065'],
   ['/customers', 'scr-066'],

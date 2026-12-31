@@ -22,10 +22,12 @@ import {
   GetOpsEventFraudOverviewResponse,
   GetOpsFraudCaseGraphParams,
   GetOpsFraudCaseGraphResponse,
+  GetOpsFraudCaseJourneysParams,
+  GetOpsFraudCaseJourneysQueryParams,
+  GetOpsFraudCaseJourneysResponse,
+  GetOpsFraudCaseStepTimesParams,
+  GetOpsFraudCaseStepTimesResponse,
   GetOpsFraudCaseParams,
-  GetOpsFraudCaseReplayExportParams,
-  GetOpsFraudCaseReplayExportQueryParams,
-  GetOpsFraudCaseReplayExportResponse,
   GetOpsFraudCaseResponse,
   GetOpsFraudClusterParams,
   GetOpsFraudClusterResponse,
@@ -40,7 +42,7 @@ import {
 import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, IdempotencyRequest, Idempotent, ProblemError, RequestValidationError, Roles, type Principal } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { OPS_ROLES, type AdminRole } from '../../admin-accounts/index.js';
-import { etag, Investigations, type FraudActor } from '../application/investigations.js';
+import { etag, Investigations, type CaseCreateBody, type FraudActor } from '../application/investigations.js';
 import { bareProblem } from '../application/bare-problem.js';
 import { InvestigatorRoleGuard } from './investigator-role.guard.js';
 
@@ -57,8 +59,6 @@ const reject = (e: unknown): never => {
 
 const ActionBody = CreateOpsFraudCaseActionRequestBody;
 const ClearanceBody = CreateOpsFraudCaseClearanceBody;
-/** 조사 원천 리플레이 파일의 미디어 형식(openapi 200 content). Content-Disposition은 붙이지 않는다. */
-const REPLAY_MEDIA_TYPE = 'application/vnd.apache.arrow.file';
 
 const one = (v: string | string[] | undefined): string | undefined => (typeof v === 'string' ? v : Array.isArray(v) ? v[0] : undefined);
 /** 목록 질의를 계약(openapi listOpsFraudClusters·listOpsFraudCases)대로 본다. 틀린 값이 DB까지 가면 500이나 조용한 빈 목록이 된다 */
@@ -81,7 +81,7 @@ const listOf = (v: string | string[] | undefined): string[] | undefined => {
 };
 
 @Controller('v1/ops')
-// 본문은 @ContractBody만 본다. @ContractRouteSchema에 body를 주면 Fastify가 가드보다 먼저 검사해, 권한 없는 사람이 403이 아니라 400을 받고 거절 기록도 남지 않는다
+// 본문은 @ContractBody만, 질의는 @ContractQuery만 본다. @ContractRouteSchema에 body나 query를 주면 Fastify가 가드보다 먼저 검사해, 권한 없는 사람이 403이 아니라 400을 받고 거절 기록도 남지 않는다
 @UseGuards(InvestigatorRoleGuard)
 export class InvestigationsController {
   constructor(private readonly investigations: Investigations) {}
@@ -156,7 +156,7 @@ export class InvestigationsController {
   @Idempotent({ operation: 'CREATE_FRAUD_CASE' })
   @ContractRouteSchema({ responses: { 201: GetOpsFraudCaseResponse } })
   async createCase(
-    @ContractBody(CreateOpsFraudCaseBody) body: { clusterId: string; reasonCategory?: string },
+    @ContractBody(CreateOpsFraudCaseBody) body: CaseCreateBody,
     @CurrentPrincipal() me: Principal,
     @IdempotencyRequest() idem: IdempotencyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
@@ -220,33 +220,6 @@ export class InvestigationsController {
     }
   }
 
-  @Get('fraud-cases/:caseId/replay-export')
-  @Header('Cache-Control', 'no-store')
-  @Roles([...OPS_ROLES] as AdminRole[])
-  @ContractRouteSchema({
-    params: GetOpsFraudCaseReplayExportParams,
-    query: GetOpsFraudCaseReplayExportQueryParams,
-    responses: { 200: GetOpsFraudCaseReplayExportResponse },
-  })
-  async replayExport(
-    @ContractParams(GetOpsFraudCaseReplayExportParams) params: { caseId: string },
-    @ContractQuery(GetOpsFraudCaseReplayExportQueryParams) query: { fromMs?: number; toMs?: number },
-    @CurrentPrincipal() me: Principal,
-    @Headers() headers: Record<string, string | string[] | undefined>,
-    @Res() reply: FastifyReply,
-  ): Promise<void> {
-    try {
-      const out = await this.investigations.replayExport(actorOf(me), params.caseId, query, {
-        mode: one(headers['sec-fetch-mode']),
-        site: one(headers['sec-fetch-site']),
-        origin: one(headers.origin),
-      });
-      void reply.header('Content-Type', REPLAY_MEDIA_TYPE).header('Cache-Control', 'no-store').send(Buffer.from(out.bytes));
-    } catch (e) {
-      reject(e);
-    }
-  }
-
   @Get('fraud-cases/:caseId/graph')
   @Header('Cache-Control', 'no-store')
   @Roles([...OPS_ROLES] as AdminRole[])
@@ -254,6 +227,34 @@ export class InvestigationsController {
   async graph(@ContractParams(GetOpsFraudCaseGraphParams) params: { caseId: string }, @CurrentPrincipal() me: Principal) {
     try {
       return await this.investigations.graph(actorOf(me), params.caseId);
+    } catch (e) {
+      reject(e);
+    }
+  }
+
+  @Get('fraud-cases/:caseId/step-times')
+  @Header('Cache-Control', 'no-store')
+  @Roles([...OPS_ROLES] as AdminRole[])
+  @ContractRouteSchema({ params: GetOpsFraudCaseStepTimesParams, responses: { 200: GetOpsFraudCaseStepTimesResponse } })
+  async stepTimes(@ContractParams(GetOpsFraudCaseStepTimesParams) params: { caseId: string }, @CurrentPrincipal() me: Principal) {
+    try {
+      return await this.investigations.stepTimes(actorOf(me), params.caseId);
+    } catch (e) {
+      reject(e);
+    }
+  }
+
+  @Get('fraud-cases/:caseId/journeys')
+  @Header('Cache-Control', 'no-store')
+  @Roles([...OPS_ROLES] as AdminRole[])
+  @ContractRouteSchema({ params: GetOpsFraudCaseJourneysParams, responses: { 200: GetOpsFraudCaseJourneysResponse } })
+  async memberJourneys(
+    @ContractParams(GetOpsFraudCaseJourneysParams) params: { caseId: string },
+    @ContractQuery(GetOpsFraudCaseJourneysQueryParams) query: { accountId: string },
+    @CurrentPrincipal() me: Principal,
+  ) {
+    try {
+      return await this.investigations.memberJourneys(actorOf(me), params.caseId, query.accountId);
     } catch (e) {
       reject(e);
     }

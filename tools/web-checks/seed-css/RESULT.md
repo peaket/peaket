@@ -35,7 +35,6 @@
 | partner `/events` | 파트너 콘솔 | 31.7 | 30 |
 | console `/` | 관제 콘솔 | 31.3 | 30 |
 | scanner `/` | 스캐너 | 29.6 | 15 |
-| forensics `/` | 포렌식 리플레이 | 29.5 | 20 |
 
 - 화면마다 쓰는 부품과 상관없이 퍼블리싱 키트(`packages/ds/src/styles/kit.css`, gzip 약 18kB, 부품 전부)와 SEED base(약 8kB)가 모든 화면에 실려서다. 소비자 웹은 모든 경로가 같은 CSS를 싣는다.
 - 그래서 넘은 경로는 예산을 다시 정하는 wbs 7.5.2(BUILD_ORDER LCH-200)까지 이 값(`css-baseline.json`) + 0.5kB [가정]를 넘지 않게만 막는다(추천 적용 2026-11-04). SEED React로 속을 바꾸는 BAS-180에서 바뀐 부품의 키트 CSS를 빼면 이 값을 낮춘다.

@@ -40,7 +40,16 @@ import type {
   FraudEventOverview,
   FraudIpReveal,
   FraudIpRevealCreate,
-  GetOpsFraudCaseReplayExportParams,
+  FraudMemberJourneys,
+  FraudRuleTrial,
+  FraudRuleTrialCluster,
+  FraudRuleTrialClusterList,
+  FraudRuleTrialCreate,
+  FraudRuleTrialPage,
+  FraudRuleTrialVerdict,
+  FraudStepTimes,
+  GetOpsFraudCaseJourneysParams,
+  ListOpsEventFraudRuleTrialsParams,
   ListOpsEvidenceBundlesParams,
   ListOpsExternalPostsParams,
   ListOpsFraudCasesParams,
@@ -552,6 +561,395 @@ export const listOpsFraudCaseAppeals = async (caseId: string, options?: Paramete
 );}
 
 
+export type getOpsFraudCaseStepTimesResponse200 = {
+  data: FraudStepTimes
+  status: 200
+}
+
+export type getOpsFraudCaseStepTimesResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsFraudCaseStepTimesResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsFraudCaseStepTimesResponse410 = {
+  data: ProblemResponse
+  status: 410
+}
+
+export type getOpsFraudCaseStepTimesResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type getOpsFraudCaseStepTimesResponseSuccess = (getOpsFraudCaseStepTimesResponse200) & {
+  headers: Headers;
+};
+export type getOpsFraudCaseStepTimesResponseError = (getOpsFraudCaseStepTimesResponse403 | getOpsFraudCaseStepTimesResponse404 | getOpsFraudCaseStepTimesResponse410 | getOpsFraudCaseStepTimesResponse503) & {
+  headers: Headers;
+};
+
+export const getGetOpsFraudCaseStepTimesUrl = (caseId: string,) => {
+
+
+
+
+  return `/v1/ops/fraud-cases/${encodeURIComponent(String(caseId))}/step-times`
+}
+
+/**
+ * FR-071, forensic-replay §2.3·§4.1, FX-T25. 조사 저장소의 고정한 기록만 읽는다. 지정 확인과 기록은 태그 investigations 설명을 따른다(ADR-0702)
+ * @summary 사건 계정의 단계 시각표(SCR-071 ⑨)
+ */
+export const getOpsFraudCaseStepTimes = async (caseId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsFraudCaseStepTimesResponseSuccess> => {
+
+  return orvalFetch<getOpsFraudCaseStepTimesResponseSuccess>(getGetOpsFraudCaseStepTimesUrl(caseId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type getOpsFraudCaseJourneysResponse200 = {
+  data: FraudMemberJourneys
+  status: 200
+}
+
+export type getOpsFraudCaseJourneysResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsFraudCaseJourneysResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsFraudCaseJourneysResponse410 = {
+  data: ProblemResponse
+  status: 410
+}
+
+export type getOpsFraudCaseJourneysResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type getOpsFraudCaseJourneysResponseSuccess = (getOpsFraudCaseJourneysResponse200) & {
+  headers: Headers;
+};
+export type getOpsFraudCaseJourneysResponseError = (getOpsFraudCaseJourneysResponse403 | getOpsFraudCaseJourneysResponse404 | getOpsFraudCaseJourneysResponse410 | getOpsFraudCaseJourneysResponse503) & {
+  headers: Headers;
+};
+
+export const getGetOpsFraudCaseJourneysUrl = (caseId: string,
+    params: GetOpsFraudCaseJourneysParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/ops/fraud-cases/${encodeURIComponent(String(caseId))}/journeys?${stringifiedParams}` : `/v1/ops/fraud-cases/${encodeURIComponent(String(caseId))}/journeys`
+}
+
+/**
+ * FR-071, forensic-replay §2.3, ADR-0173 결정 5. 한 번에 한 계정만 준다. 펼친 일은 접속기록에 남는다
+ * @summary 사건 계정 하나의 여정과 행동 요약(SCR-071 ⑨ 펼치기)
+ */
+export const getOpsFraudCaseJourneys = async (caseId: string,
+    params: GetOpsFraudCaseJourneysParams, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsFraudCaseJourneysResponseSuccess> => {
+
+  return orvalFetch<getOpsFraudCaseJourneysResponseSuccess>(getGetOpsFraudCaseJourneysUrl(caseId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createOpsEventFraudRuleTrialResponse202 = {
+  data: FraudRuleTrial
+  status: 202
+}
+
+export type createOpsEventFraudRuleTrialResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsEventFraudRuleTrialResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsEventFraudRuleTrialResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsEventFraudRuleTrialResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsEventFraudRuleTrialResponse410 = {
+  data: ProblemResponse
+  status: 410
+}
+
+export type createOpsEventFraudRuleTrialResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createOpsEventFraudRuleTrialResponse429 = {
+  data: ProblemResponse
+  status: 429
+}
+
+export type createOpsEventFraudRuleTrialResponseSuccess = (createOpsEventFraudRuleTrialResponse202) & {
+  headers: Headers;
+};
+export type createOpsEventFraudRuleTrialResponseError = (createOpsEventFraudRuleTrialResponse400 | createOpsEventFraudRuleTrialResponse403 | createOpsEventFraudRuleTrialResponse404 | createOpsEventFraudRuleTrialResponse409 | createOpsEventFraudRuleTrialResponse410 | createOpsEventFraudRuleTrialResponse422 | createOpsEventFraudRuleTrialResponse429) & {
+  headers: Headers;
+};
+
+export const getCreateOpsEventFraudRuleTrialUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/ops/events/${encodeURIComponent(String(eventId))}/fraud-rule-trials`
+}
+
+/**
+ * FR-071, forensic-replay §3.3·§6.5, FX-T26, ADR-0701. 뒤에서 계산하고 끝나면 목록에 나온다. 저장된 후보·사건·팬 계정·표는 바뀌지 않는다. 계정마다 하루 10번 [가정], 회차마다 한 번에 하나다
+ * @summary 후보 묶음 규칙을 바꿔 지난 회차에 돌려 보기(SCR-070 ⑥)
+ */
+export const createOpsEventFraudRuleTrial = async (eventId: string,
+    fraudRuleTrialCreate: FraudRuleTrialCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsEventFraudRuleTrialResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsEventFraudRuleTrialResponseSuccess>(getCreateOpsEventFraudRuleTrialUrl(eventId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(fraudRuleTrialCreate)
+  }
+);}
+
+
+export type listOpsEventFraudRuleTrialsResponse200 = {
+  data: FraudRuleTrialPage
+  status: 200
+}
+
+export type listOpsEventFraudRuleTrialsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type listOpsEventFraudRuleTrialsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsEventFraudRuleTrialsResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type listOpsEventFraudRuleTrialsResponseSuccess = (listOpsEventFraudRuleTrialsResponse200) & {
+  headers: Headers;
+};
+export type listOpsEventFraudRuleTrialsResponseError = (listOpsEventFraudRuleTrialsResponse400 | listOpsEventFraudRuleTrialsResponse403 | listOpsEventFraudRuleTrialsResponse404) & {
+  headers: Headers;
+};
+
+export const getListOpsEventFraudRuleTrialsUrl = (eventId: string,
+    params?: ListOpsEventFraudRuleTrialsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/ops/events/${encodeURIComponent(String(eventId))}/fraud-rule-trials?${stringifiedParams}` : `/v1/ops/events/${encodeURIComponent(String(eventId))}/fraud-rule-trials`
+}
+
+/**
+ * FR-071. 새것부터. 조사 기록이 지워진 뒤에도 지난 시험의 수는 읽는다
+ * @summary 이 회차에서 돌린 시험과 바꿀 수 있는 값(SCR-070 ⑥)
+ */
+export const listOpsEventFraudRuleTrials = async (eventId: string,
+    params?: ListOpsEventFraudRuleTrialsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsEventFraudRuleTrialsResponseSuccess> => {
+
+  return orvalFetch<listOpsEventFraudRuleTrialsResponseSuccess>(getListOpsEventFraudRuleTrialsUrl(eventId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type listOpsFraudRuleTrialClustersResponse200 = {
+  data: FraudRuleTrialClusterList
+  status: 200
+}
+
+export type listOpsFraudRuleTrialClustersResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsFraudRuleTrialClustersResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type listOpsFraudRuleTrialClustersResponse410 = {
+  data: ProblemResponse
+  status: 410
+}
+
+export type listOpsFraudRuleTrialClustersResponseSuccess = (listOpsFraudRuleTrialClustersResponse200) & {
+  headers: Headers;
+};
+export type listOpsFraudRuleTrialClustersResponseError = (listOpsFraudRuleTrialClustersResponse403 | listOpsFraudRuleTrialClustersResponse404 | listOpsFraudRuleTrialClustersResponse410) & {
+  headers: Headers;
+};
+
+export const getListOpsFraudRuleTrialClustersUrl = (trialId: string,) => {
+
+
+
+
+  return `/v1/ops/fraud-rule-trials/${encodeURIComponent(String(trialId))}/clusters`
+}
+
+/**
+ * FR-071·FR-073, ADR-0668, FX-T28. 내려받기는 없고 본 일이 접속기록에 남는다
+ * @summary 규칙 돌려 보기에서 새로 걸리거나 빠진 묶음(SCR-070 ⑥)
+ */
+export const listOpsFraudRuleTrialClusters = async (trialId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsFraudRuleTrialClustersResponseSuccess> => {
+
+  return orvalFetch<listOpsFraudRuleTrialClustersResponseSuccess>(getListOpsFraudRuleTrialClustersUrl(trialId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createOpsFraudRuleTrialVerdictResponse200 = {
+  data: FraudRuleTrialCluster
+  status: 200
+}
+
+export type createOpsFraudRuleTrialVerdictResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsFraudRuleTrialVerdictResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsFraudRuleTrialVerdictResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsFraudRuleTrialVerdictResponse410 = {
+  data: ProblemResponse
+  status: 410
+}
+
+export type createOpsFraudRuleTrialVerdictResponseSuccess = (createOpsFraudRuleTrialVerdictResponse200) & {
+  headers: Headers;
+};
+export type createOpsFraudRuleTrialVerdictResponseError = (createOpsFraudRuleTrialVerdictResponse400 | createOpsFraudRuleTrialVerdictResponse403 | createOpsFraudRuleTrialVerdictResponse404 | createOpsFraudRuleTrialVerdictResponse410) & {
+  headers: Headers;
+};
+
+export const getCreateOpsFraudRuleTrialVerdictUrl = (rowId: string,) => {
+
+
+
+
+  return `/v1/ops/fraud-rule-trial-clusters/${encodeURIComponent(String(rowId))}/verdicts`
+}
+
+/**
+ * FR-073, ADR-0668 결정 3, FX-T28. 시험의 수에만 더해지고 팬 계정·표·사건은 바뀌지 않는다. 다시 고르면 앞의 것을 덮고, 같은 것을 다시 골라도 결과가 같다
+ * @summary 걸린 묶음의 확인 결과 고르기(SCR-070 ⑥)
+ */
+export const createOpsFraudRuleTrialVerdict = async (rowId: string,
+    fraudRuleTrialVerdict: FraudRuleTrialVerdict, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsFraudRuleTrialVerdictResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsFraudRuleTrialVerdictResponseSuccess>(getCreateOpsFraudRuleTrialVerdictUrl(rowId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(fraudRuleTrialVerdict)
+  }
+);}
+
+
 export type getOpsFraudCaseGraphResponse200 = {
   data: FraudCaseGraph
   status: 200
@@ -680,71 +1078,6 @@ return orvalFetch<createOpsFraudCaseIpRevealResponseSuccess>(getCreateOpsFraudCa
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(fraudIpRevealCreate)
-  }
-);}
-
-
-export type getOpsFraudCaseReplayExportResponse200 = {
-  data: Blob
-  status: 200
-}
-
-export type getOpsFraudCaseReplayExportResponse403 = {
-  data: ProblemResponse
-  status: 403
-}
-
-export type getOpsFraudCaseReplayExportResponse404 = {
-  data: ProblemResponse
-  status: 404
-}
-
-export type getOpsFraudCaseReplayExportResponse410 = {
-  data: ProblemResponse
-  status: 410
-}
-
-export type getOpsFraudCaseReplayExportResponse422 = {
-  data: ProblemResponse
-  status: 422
-}
-
-export type getOpsFraudCaseReplayExportResponseSuccess = (getOpsFraudCaseReplayExportResponse200) & {
-  headers: Headers;
-};
-export type getOpsFraudCaseReplayExportResponseError = (getOpsFraudCaseReplayExportResponse403 | getOpsFraudCaseReplayExportResponse404 | getOpsFraudCaseReplayExportResponse410 | getOpsFraudCaseReplayExportResponse422) & {
-  headers: Headers;
-};
-
-export const getGetOpsFraudCaseReplayExportUrl = (caseId: string,
-    params?: GetOpsFraudCaseReplayExportParams,) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/v1/ops/fraud-cases/${encodeURIComponent(String(caseId))}/replay-export?${stringifiedParams}` : `/v1/ops/fraud-cases/${encodeURIComponent(String(caseId))}/replay-export`
-}
-
-/**
- * FR-071, docs/features/forensic-replay.md. 그 사건 회차·묶음의 조사용 기록을 리플레이 파일 형식(Apache Arrow IPC 파일)으로 흘려보낸다. 결과는 서버에 남기지 않는다. Cache-Control no-store이고 Content-Disposition은 붙이지 않는다(브라우저 메모리에만 둔다). Sec-Fetch-Mode가 navigate(주소창·링크로 연 요청)이면 403으로 거절하고, 관제 콘솔 화면의 fetch만 받는다(Sec-Fetch-Site same-origin, 또는 same-site이면서 Origin이 정해 둔 콘솔 출처, ADR-0544). 연구 갈래 원천(/v1/ops/research-exports)과 같은 화면에 섞지 않는다. 내려받기는 접속기록과 대량 조회 점검 대상이다(추천 적용 2026-10-31, ADR-0171 결정 7)
- * @summary 조사 원천 리플레이 파일(SCR-069를 사건 작업대에서 열 때)
- */
-export const getOpsFraudCaseReplayExport = async (caseId: string,
-    params?: GetOpsFraudCaseReplayExportParams, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsFraudCaseReplayExportResponseSuccess> => {
-
-  return orvalFetch<getOpsFraudCaseReplayExportResponseSuccess>(getGetOpsFraudCaseReplayExportUrl(caseId,params),
-  {
-    ...options,
-    method: 'GET'
-
-
   }
 );}
 

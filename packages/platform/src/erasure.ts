@@ -266,8 +266,12 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
         del('fraud_cluster', `id in (select k.id from fraud_cluster k where k.event_id = any($1::uuid[]) and ${NO_CASE_OF_CLUSTER})`),
         del('fraud_cluster_run', `event_id = any($1::uuid[]) and event_id not in (${EVENTS_WITH_CASE})`),
         del('fraud_snapshot', `event_id = any($1::uuid[]) and event_id not in (${EVENTS_WITH_CASE})`),
+        del('fraud_step_baseline', 'event_id = any($1::uuid[])'),
+        del('fraud_rule_trial_cluster', 'trial_id in (select t.id from fraud_rule_trial t where t.event_id = any($1::uuid[]))'),
       ],
     },
+    // ID는 규칙 돌려 보기 시험이다. 시험의 수는 남기고 사람을 가리키는 걸린 목록만 지운다(ADR-0701)
+    'fraud-rule-trial-list': { refKind: 'ROW', steps: [byId('fraud_rule_trial_cluster', 'trial_id')] },
     // 남은 제한이 없는 계정은 보낼 사본도 지운다
     'booking-restriction': {
       refKind: 'ROW',

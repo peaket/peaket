@@ -10,11 +10,14 @@ const ms = (iso: string) => Date.parse(iso);
 const EVENT_ID = '11111111-1111-7111-8111-111111111111';
 const JOURNEY = '22222222-2222-7222-8222-222222222222';
 const INGESTED = '2026-12-01T10:00:00.000Z';
-const RETAIN = '2026-12-31T00:00:00.000Z';
+/** 원래 IP가 든 표는 공연일 + 30일, 단계와 연결은 + 1년(ADR-0668) */
+const RETAIN_RAW = '2026-12-31T00:00:00.000Z';
+const RETAIN_KEPT = '2027-12-01T00:00:00.000Z';
 
 const ctx: InvContext = {
   ingestedAt: ms(INGESTED),
   eventDates: new Map([[EVENT_ID, '2026-12-01']]),
+  retention: 'split',
   asnTable: { version: 1, hosting: [16509], proxy: [9009] },
 };
 
@@ -257,7 +260,7 @@ describe('inv 적재 매핑', () => {
         purchase_session_id: 'ps-1',
         journey_id: JOURNEY,
         ingested_at: INGESTED,
-        retain_until: RETAIN,
+        retain_until: RETAIN_KEPT,
       },
     });
     const [payRow] = rowsOf('PaymentEvent', payment());
@@ -288,7 +291,7 @@ describe('inv 적재 매핑', () => {
       ja4: 't13d1516h2_8daaf6152771_b186095e22b6',
       edge_bot_labels: ['bot:verified'],
       device_ref: '',
-      retain_until: RETAIN,
+      retain_until: RETAIN_RAW,
     });
     const link = rows.find((r) => r.table === 'inv.inv_link' && r.row.kind === 'PID')!;
     expect(link.row).toMatchObject({ event_id: EVENT_ID, kind: 'PID', value: 'pid-1', pid: 'pid-1', account_id: 'acct-1', journey_id: '' });
@@ -357,7 +360,7 @@ describe('inv 적재 매핑', () => {
         first_seen_at: new Date(at).toISOString(),
         last_seen_at: new Date(at).toISOString(),
         ingested_at: INGESTED,
-        retain_until: RETAIN,
+        retain_until: RETAIN_KEPT,
         ingest_rank: expect.any(String),
       },
     ]);
@@ -373,7 +376,7 @@ describe('inv 적재 매핑', () => {
   test('ST-T21 ⑤ 건너뛰는 사건도 진행 위치를 남긴다', async () => {
     const inserts: { table: string; rows: readonly Record<string, unknown>[]; token: string }[] = [];
     const ch = { insert: async (table: string, rows: readonly Record<string, unknown>[], token: string) => void inserts.push({ table, rows, token }) };
-    const sink = new InvSink({ clickhouse: ch, clock: () => ms(INGESTED), eventDates: ctx.eventDates, asnTable: ctx.asnTable });
+    const sink = new InvSink({ clickhouse: ch, clock: () => ms(INGESTED), eventDates: ctx.eventDates, retention: 'split', asnTable: ctx.asnTable });
     const records: DecodedInvEvent[] = [
       { record: 'PipelinePulse', key: null, schemaId: 1, value: {} },
       { record: 'QueueAggregate', key: null, schemaId: 1, value: {} },

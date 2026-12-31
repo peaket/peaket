@@ -42,7 +42,7 @@ export function useSelectedEvent(screen: string, isEnabled = true): string | nul
 }
 
 /** 회차마다 값이 다른 화면. 여기서 고르면 그 자리에서 바뀌고, 다른 화면에서 고르면 대시보드로 간다 */
-const EVENT_SCREENS = ['/dashboard', '/commands', '/audit', '/bot-review', '/investigations', '/research-exports'];
+const EVENT_SCREENS = ['/dashboard', '/commands', '/audit', '/bot-review', '/investigations'];
 
 export function useChooseEvent(): (eventId: string | null) => void {
   const { pathname, search } = useLocation();

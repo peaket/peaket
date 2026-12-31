@@ -9,9 +9,10 @@ import {
   problem,
   rerunDecision,
   type FraudCaseRecord,
+  type FraudClusterRecord,
   type FraudRunRecord,
 } from '../domain/investigation.js';
-import { CaseAlreadyExistsError, type IdempotentWrite } from '../domain/ports.js';
+import { CaseAlreadyExistsError, type CaseWriteOptions, type IdempotentWrite } from '../domain/ports.js';
 import { allItems, withCursorProblem } from './list-pages.js';
 import type {
   FraudAlerts,
@@ -24,16 +25,16 @@ import type {
   FraudOpsEventSink,
   FraudTicketDirectory,
   InvestigationAccessLog,
-  InvestigationReplaySource,
   InvestigationStore,
   IpRevealLimiter,
   SnapshotVerifier,
   TransferLocks,
 } from '../domain/ports.js';
 import { cancelledTicketIdsOf } from '../domain/fraud-summary.js';
-import type { ReplayWindowQuery } from '../domain/replay-export.js';
 import { snapshotView, runView, caseView, clusterView } from './case-views.js';
-import { scheduleOf, sourceExpiresAt, cancelDeadlineAt } from './case-schedule.js';
+import { scheduleOf, sourceExpiresAt, cancelDeadlineAt, ipExpiresAt } from './case-schedule.js';
+import { CaseStepTimes } from './case-step-times.js';
+import { RuleTrials, type RuleTrialsDeps } from './rule-trials.js';
 import { caseReplayOf, isNamedProblem } from './case-idempotency.js';
 import { applyCasePatch, type AccountDecision, type CasePatchBody } from './case-patch.js';
 import { InvestigationAccess } from './investigation-access.js';
@@ -42,10 +43,19 @@ import { CaseAppealCopies } from './case-appeal-copies.js';
 import { CaseSources } from './case-sources.js';
 import { CaseAppeals } from './case-appeals.js';
 import { iso } from './iso.js';
+import type { StepTimeSource } from '../domain/step-times.js';
+import type { RuleThresholdChanges, RuleTrialVerdict } from '../domain/rule-trial.js';
 
 export interface FraudActor {
   readonly accountId: string;
   readonly role: string;
+}
+
+/** clusterId와 ruleTrialClusterId 가운데 하나만 온다 */
+export interface CaseCreateBody {
+  readonly clusterId?: string;
+  readonly ruleTrialClusterId?: string;
+  readonly reasonCategory?: string;
 }
 
 export interface InvestigationsDeps {
@@ -75,13 +85,12 @@ export interface InvestigationsDeps {
   readonly graph?: FraudGraphSource;
   /** IP 원문 하루 상한. 없으면 원문 열기를 503으로 닫는다. */
   readonly graphLimiter?: IpRevealLimiter;
-  /**
-   * F-04-16 조사 원천 리플레이 파일(SCR-069). 실제 ClickHouse `inv` 연결은 뒤 묶음 몫이다.
-   * 없으면 원천 없음으로 보고 410 investigation-source-expired를 낸다(모듈은 닫힌 대역을 넘긴다).
-   */
-  readonly replay?: InvestigationReplaySource;
-  /** 관제 콘솔 화면의 출처(ADR-0544). 없으면 리플레이 파일은 같은 출처의 fetch만 받는다 */
-  readonly consoleOrigin?: string;
+  /** 단계 시각표의 원천. 없으면 503이다 */
+  readonly stepTimes?: StepTimeSource;
+  /** 규칙 돌려 보기. 없으면 꺼진 환경과 같다 */
+  readonly ruleTrials?: RuleTrialsDeps;
+  /** 원래 IP를 바꾼 값으로 줄여 1년 두는가(ADR-0668). 없으면 30일에 모두 지우는 것으로 본다 */
+  readonly keepReduced?: boolean;
 }
 
 const etag = (version: number): string => `"${version}"`;
@@ -99,12 +108,16 @@ export class Investigations {
   readonly #copies: CaseAppealCopies;
   readonly #sources: CaseSources;
   readonly #appeals: CaseAppeals;
+  readonly #stepTimes: CaseStepTimes;
+  readonly #trials: RuleTrials | undefined;
 
   constructor(private readonly d: InvestigationsDeps) {
     this.#access = new InvestigationAccess(d);
     this.#locks = new CaseTransferLocks(d);
     this.#copies = new CaseAppealCopies(d);
     this.#sources = new CaseSources(d, this.#access);
+    this.#stepTimes = new CaseStepTimes(d, this.#access);
+    this.#trials = d.ruleTrials ? new RuleTrials({ ...d, trials: d.ruleTrials }, this.#access) : undefined;
     this.#appeals = new CaseAppeals(d, { access: this.#access, locks: this.#locks, copies: this.#copies });
   }
 
@@ -143,7 +156,7 @@ export class Investigations {
       for (const accountId of (await this.#restrictionsOf(c)).keys()) restrictedAccounts.add(accountId);
     }
     const nowMs = this.d.now();
-    const sourceExpiresAtMs = sourceExpiresAt(schedule);
+    const sourceExpiresAtMs = sourceExpiresAt(schedule, this.d.keepReduced);
     const out = {
       eventId,
       snapshot: snapshotView(snapshot),
@@ -159,6 +172,8 @@ export class Investigations {
       },
       cancelDeadlineAt: iso(cancelDeadlineAt(schedule)),
       sourceExpiresAt: iso(sourceExpiresAtMs),
+      ipExpiresAt: this.d.keepReduced ? iso(ipExpiresAt(schedule)) : null,
+      ipRemovedAt: iso(snapshot?.reduced?.atMs ?? null),
     };
     await this.allow(actor, 'FRAUD_OVERVIEW', { eventId }, counts.total);
     return out;
@@ -194,11 +209,11 @@ export class Investigations {
 
   async createCase(
     actor: FraudActor,
-    body: { clusterId: string; reasonCategory?: string },
+    body: CaseCreateBody,
     idem?: IdempotentWrite,
   ): Promise<{ view: Record<string, unknown>; location: string }> {
     // 지정 확인이 멱등 재생보다 먼저다(IR-01). 재생도 접속기록·감사를 남긴다
-    await this.authorize(actor, 'FRAUD_CASE_CREATE', { clusterId: body.clusterId });
+    await this.authorize(actor, 'FRAUD_CASE_CREATE', body.clusterId ? { clusterId: body.clusterId } : {});
     if (idem) {
       const replay = await caseReplayOf(this.d.store, idem) as { view: Record<string, unknown>; location: string } | undefined;
       if (replay) {
@@ -207,10 +222,7 @@ export class Investigations {
         return replay;
       }
     }
-    const cluster = await this.d.store.getCluster(body.clusterId);
-    if (!cluster) throw problem('not-found', 404, '후보 묶음을 찾을 수 없습니다');
-    const existing = await this.d.store.findCaseByCluster(body.clusterId);
-    if (existing) throw problem('fraud-case-exists', 409, '이 묶음으로 만든 사건이 이미 있습니다');
+    const { cluster, fromTrial } = await this.#clusterToOpen(body);
     const schedule = await scheduleOf(this.d.schedule, cluster.eventId);
     const nowMs = this.d.now();
     const caseId = randomUUID();
@@ -225,6 +237,7 @@ export class Investigations {
       caseId,
       eventId: cluster.eventId,
       clusterId: cluster.clusterId,
+      ...(cluster.ruleTrialId ? { ruleTrialId: cluster.ruleTrialId } : {}),
       status: 'INVESTIGATING',
       reasonCategory: (body.reasonCategory ?? 'MACRO_BOT') as FraudCaseRecord['reasonCategory'],
       assigneeId: actor.accountId,
@@ -237,13 +250,13 @@ export class Investigations {
       createdAtMs: nowMs,
       closedAtMs: null,
       members,
-      events: [{ seq: 1, kind: 'CREATED', actorId: actor.accountId, note: null, detail: { reasonCategory: body.reasonCategory ?? 'MACRO_BOT' }, occurredAtMs: nowMs }],
+      events: [{ seq: 1, kind: 'CREATED', actorId: actor.accountId, note: null, detail: { reasonCategory: body.reasonCategory ?? 'MACRO_BOT', ...(cluster.ruleTrialId ? { ruleTrialId: cluster.ruleTrialId } : {}) }, occurredAtMs: nowMs }],
     };
     const snapshot = await this.d.store.latestSnapshot(cluster.eventId);
     const result = { view: caseView(created, nowMs, snapshot), location: `/v1/ops/fraud-cases/${caseId}` };
     const audit = this.#access.caseAudit(actor, 'FRAUD_CASE_CREATE', { caseId, eventId: cluster.eventId }, members.length);
     try {
-      const write = await this.d.store.putCase(created, { ...(idem ? { idem } : {}), audit, result });
+      const write = await this.d.store.putCase(created, { ...(idem ? { idem } : {}), ...(fromTrial ? { fromTrial } : {}), audit, result });
       if (write?.replayed) {
         await this.allow(actor, 'FRAUD_CASE_CREATE', { caseId, eventId: cluster.eventId }, members.length);
         return write.result as { view: Record<string, unknown>; location: string };
@@ -256,6 +269,55 @@ export class Investigations {
     await this.#access.auditIfStoreCannot(audit);
     await this.allow(actor, 'FRAUD_CASE_CREATE', { caseId, eventId: cluster.eventId }, members.length, { audit: false });
     return result;
+  }
+
+  /** 사건으로 옮길 묶음. 후보 묶음이나 규칙 돌려 보기의 걸린 줄 가운데 하나다 */
+  async #clusterToOpen(body: CaseCreateBody): Promise<{ cluster: FraudClusterRecord; fromTrial?: CaseWriteOptions['fromTrial'] }> {
+    const { clusterId, ruleTrialClusterId: rowId } = body;
+    if ((clusterId === undefined) === (rowId === undefined)) throw problem('invalid-body', 400, '후보 묶음이나 걸린 묶음 가운데 하나를 골라 주세요');
+    if (rowId !== undefined) {
+      const { cluster, ruleVersion } = await this.#ruleTrials().clusterForCase(rowId);
+      return { cluster, fromTrial: { rowId, cluster, ruleVersion } };
+    }
+    const cluster = await this.d.store.getCluster(clusterId!);
+    if (!cluster) throw problem('not-found', 404, '후보 묶음을 찾을 수 없습니다');
+    if (await this.d.store.findCaseByCluster(cluster.clusterId)) throw problem('fraud-case-exists', 409, '이 묶음으로 만든 사건이 이미 있습니다');
+    return { cluster };
+  }
+
+  #ruleTrials(): RuleTrials {
+    if (!this.#trials) throw problem('fraud-rule-trial-disabled', 403, '이 환경에서는 규칙 돌려 보기를 쓸 수 없습니다');
+    return this.#trials;
+  }
+
+  async listRuleTrials(actor: FraudActor, eventId: string, page: { cursor?: string; limit: number }): Promise<Record<string, unknown>> {
+    return (await this.#trialsFor(actor, 'FRAUD_RULE_TRIAL_LIST', eventId)).list(actor, eventId, page);
+  }
+
+  async startRuleTrial(actor: FraudActor, eventId: string, body: { thresholds: RuleThresholdChanges; reason: string }, idem: IdempotentWrite): Promise<Record<string, unknown>> {
+    return (await this.#trialsFor(actor, 'FRAUD_RULE_TRIAL_START', eventId)).start(actor, eventId, body, idem);
+  }
+
+  async ruleTrialClusters(actor: FraudActor, trialId: string): Promise<{ items: Record<string, unknown>[] }> {
+    return (await this.#trialsFor(actor, 'FRAUD_RULE_TRIAL_CLUSTERS')).clusters(actor, trialId);
+  }
+
+  async setRuleTrialVerdict(actor: FraudActor, rowId: string, verdict: RuleTrialVerdict): Promise<Record<string, unknown>> {
+    return (await this.#trialsFor(actor, 'FRAUD_RULE_TRIAL_VERDICT')).setVerdict(actor, rowId, verdict);
+  }
+
+  /** 켜지 않은 환경에서도 지정부터 본다. 지정이 없는 사람에게 기능이 꺼졌는지 알리지 않는다 */
+  async #trialsFor(actor: FraudActor, work: string, eventId?: string): Promise<RuleTrials> {
+    if (!this.#trials) await this.authorize(actor, work, eventId === undefined ? {} : { eventId });
+    return this.#ruleTrials();
+  }
+
+  async stepTimes(actor: FraudActor, caseId: string): Promise<Record<string, unknown>> {
+    return this.#stepTimes.table(actor, caseId);
+  }
+
+  async memberJourneys(actor: FraudActor, caseId: string, accountId: string): Promise<Record<string, unknown>> {
+    return this.#stepTimes.member(actor, caseId, accountId);
   }
 
   async listCases(
@@ -301,20 +363,6 @@ export class Investigations {
         return { appealId: a.appealId, accountId: a.accountId, type: a.type, submittedAt: iso(a.receivedAtMs), body: text?.body ?? null, bodyUnavailable: !text };
       }),
     };
-  }
-
-  /**
-   * F-04-16 조사 원천 리플레이 파일. 사건 존재·조사관 지정·fetch 가드·시간창·보존을 확인한 뒤
-   * 원천의 Arrow IPC 바이트를 그대로 흘려보낸다. 성공은 접속기록(REPLAY_EXPORT) 한 줄로 남는다.
-   * 순서: 지정(403) → 사건(404) → fetch 가드(403) → 회차(404) → 보존(410) → 시간창(422) → 원천(410/503).
-   */
-  async replayExport(
-    actor: FraudActor,
-    caseId: string,
-    query: ReplayWindowQuery,
-    fetch: { mode?: string; site?: string; origin?: string },
-  ): Promise<{ bytes: Uint8Array; rowCount: number }> {
-    return this.#sources.replayExport(actor, caseId, query, fetch);
   }
 
   /** SCR-071 연결 그래프. IP는 가린 label만 주고 원문은 ipReveal로만 연다(IR-01). */
@@ -429,7 +477,7 @@ export class Investigations {
     await this.authorize(actor, 'FRAUD_CLUSTER_RERUN', { eventId });
     const schedule = await scheduleOf(this.d.schedule, eventId);
     const last = await this.d.store.latestRun(eventId);
-    const decision = rerunDecision({ last, nowMs: this.d.now(), sourceExpiresAtMs: sourceExpiresAt(schedule) });
+    const decision = rerunDecision({ last, nowMs: this.d.now(), sourceExpiresAtMs: sourceExpiresAt(schedule, this.d.keepReduced) });
     if (!decision.allowed) throw problem(decision.type, decision.status, decision.type);
     const nowMs = this.d.now();
     const run: FraudRunRecord = {

@@ -41,6 +41,7 @@ function assemble() {
     telemetryBrokers: ['telemetry.test:9092'],
     schemas: localSchemaSource(),
     clickhouse: { insert: async (table, rows) => void inserts.push({ table, rows }) },
+    retention: 'split',
     eventDates: new Map([[EVENT, '2026-12-01']]),
     asnTable: { version: 0, hosting: [], proxy: [] },
     clock: () => NOW,

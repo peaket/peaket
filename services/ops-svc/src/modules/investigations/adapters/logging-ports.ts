@@ -68,7 +68,7 @@ export class LoggingInvestigationAccess implements InvestigationAccessLog {
 
 export class LoggingFraudOpsEvent implements FraudOpsEventSink {
   emit(i: Parameters<FraudOpsEventSink['emit']>[0]): void {
-    line('ops_event', { opsEvent: i.opsEvent, stage: i.stage, eventId: i.eventId, generation: i.generation, attempt: i.attempt, trigger: i.trigger, result: i.result, clusterCount: i.clusterCount });
+    line('ops_event', { opsEvent: i.opsEvent, stage: i.stage, eventId: i.eventId, generation: i.generation, attempt: i.attempt, trigger: i.trigger, result: i.result, clusterCount: i.clusterCount, changedClusterCount: i.changedClusterCount, durationMs: i.durationMs });
   }
 }
 

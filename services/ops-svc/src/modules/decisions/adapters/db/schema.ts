@@ -6,6 +6,7 @@ export const decisionRecord = pgTable('decision_record', {
   eventId: uuid('event_id').notNull(),
   triggerRule: text('trigger_rule').notNull(),
   triggerStage: text('trigger_stage').notNull(),
+  fraudRuleTrialId: uuid('fraud_rule_trial_id'),
   kind: text('kind').notNull(),
   summary: text('summary').notNull(),
   decision: text('decision').notNull(),

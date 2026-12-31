@@ -32,6 +32,9 @@ const base = (o: Partial<Parameters<typeof loadClusterInput>[1]> = {}) => ({
   ...o,
 });
 
+/** 판 범위를 거는 질의. 어느 요청 표를 읽을지 고르는 질의는 회차만 본다 */
+const rangedCalls = (reader: FakeReader) => reader.calls.filter((c) => c.sql.includes('ingested_at'));
+
 describe('판 범위와 연결 시각 읽기', () => {
   test('FX-T11 ⑭ inv_link는 키의 처음·마지막 시각을 모아 읽고 행동 규칙은 FINAL로 접지 않는다', async () => {
     const reader = new FakeReader((sql) =>
@@ -58,18 +61,29 @@ describe('판 범위와 연결 시각 읽기', () => {
     expect(link.params).toMatchObject({ eventId: EVENT, frozenMs: '1000' });
   });
 
+  test('FX-T27 ② 요청이 많은 쪽 표를 읽는다. 줄인 회차는 바꾼 IP로 읽는다', async () => {
+    const readFrom = async (raw: number, reduced: number) => {
+      const reader = new FakeReader((sql) => (sql.includes('count()') ? [{ n: String(sql.includes('_reduced') ? reduced : raw) }] : []));
+      await loadClusterInput(reader, base());
+      return rangedCalls(reader).find((c) => c.sql.includes('inv_request'))!.sql;
+    };
+    expect(await readFrom(5, 5)).toMatch(/IPv6NumToString\(ip\) AS ip[\s\S]*FROM inv\.inv_request FINAL/);
+    expect(await readFrom(1, 5)).toMatch(/ip_ref AS ip[\s\S]*FROM inv\.inv_request_reduced FINAL/);
+  });
+
   test('FX-T11 ⑮ 판 범위는 range_from < ingested_at <= frozen_at이고 두 값이 없으면 그 경계가 없다', async () => {
     const reader = new FakeReader();
     await loadClusterInput(reader, base({ frozenAtMs: 300, rangeFromMs: 100 }));
-    expect(reader.calls).toHaveLength(3);
-    for (const call of reader.calls) {
+    const ranged = rangedCalls(reader);
+    expect(ranged).toHaveLength(3);
+    for (const call of ranged) {
       expect(call.params).toMatchObject({ eventId: EVENT, frozenMs: '300', fromMs: '100' });
       expect(call.sql).toContain('ingested_at <= fromUnixTimestamp64Milli({frozenMs:Int64})');
     }
     const link = reader.calls.find((c) => c.sql.includes('FROM inv.inv_link'))!;
     // 키의 판 소유는 가장 이른 적재 행(min(ingested_at))으로 가른다
     expect(link.sql).toContain('HAVING max(ingested_at) > fromUnixTimestamp64Milli({fromMs:Int64})');
-    for (const call of reader.calls.filter((c) => !c.sql.includes('FROM inv.inv_link'))) {
+    for (const call of ranged.filter((c) => !c.sql.includes('FROM inv.inv_link'))) {
       expect(call.sql).toContain('ingested_at > fromUnixTimestamp64Milli({fromMs:Int64})');
     }
 
@@ -95,7 +109,7 @@ describe('판 범위와 연결 시각 읽기', () => {
 
     const reader = new FakeReader();
     await loadClusterInput(reader, base({ frozenAtMs: range.frozenAtMs, rangeFromMs: range.rangeFromMs }));
-    for (const call of reader.calls) expect(call.params).toMatchObject({ frozenMs: '200', fromMs: '100' });
+    for (const call of rangedCalls(reader)) expect(call.params).toMatchObject({ frozenMs: '200', fromMs: '100' });
     expect(() => snapshotRangeOf({ frozenAt: '틀린 시각', rangeFrom: null })).toThrow(/스냅샷/);
   });
 });

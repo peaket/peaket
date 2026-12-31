@@ -3,8 +3,10 @@
 // 적어도 한 번 전달로 같은 사건이 다시 와도 표의 ReplacingMergeTree 정렬 키가 같아 늘지 않는다.
 import type { BatchSink, ClosedBatch } from '@peaket/platform';
 import type { ClickHouseHttp } from './clickhouse.js';
-import { accountIdsOf, INV_TABLES, invRowKey, mapEvent, type AsnTable, type InvRow, type InvTable } from './records.js';
+import { accountIdsOf, invRowKey, mapEvent, type AsnTable, type InvRow } from './records.js';
 import type { BatchRefResolver } from './refs.js';
+import type { RetentionMode } from './retention.js';
+import { INV_TABLES, type InvTable } from './tables.js';
 
 /** 실행기가 넘기는 값: 레코드 이름 마지막 조각, Kafka 키, 스키마 ID(JSON은 null), 읽은 값 */
 export interface DecodedInvEvent {
@@ -27,6 +29,7 @@ export interface InvSinkOptions {
   readonly clickhouse: Pick<ClickHouseHttp, 'insert'>;
   readonly clock: () => number;
   readonly eventDates: ReadonlyMap<string, string>;
+  readonly retention: RetentionMode;
   readonly asnTable: AsnTable;
   readonly refs?: BatchRefResolver;
   readonly signals?: InvSignals;
@@ -71,6 +74,7 @@ export class InvSink implements BatchSink<DecodedInvEvent> {
       const mapped = mapEvent(r.value.record, r.value.value, {
         ingestedAt,
         eventDates: this.o.eventDates,
+        retention: this.o.retention,
         asnTable: this.o.asnTable,
         ...(resolved.size ? { refs: resolved } : {}),
       });

@@ -73,6 +73,7 @@ export function caseView(
     caseId: c.caseId,
     eventId: c.eventId,
     clusterId: c.clusterId,
+    ruleTrialId: c.ruleTrialId ?? null,
     status: c.status,
     reasonCategory: c.reasonCategory,
     assigneeId: c.assigneeId,

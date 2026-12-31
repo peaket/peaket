@@ -11,12 +11,3 @@ GRANT SELECT ON gold.partner_sales_gold TO an_partner_reader;
 
 -- 관제 실시간 읽기의 잔여석 계산: 회차 기준 자료(개인정보 없음)만 브론즈에서 더 읽는다.
 GRANT SELECT ON bronze.brz_ref_seat_map TO an_rt_reader;
-
--- 포렌식 리플레이 연구 갈래 내보내기: 실버 7표만 읽는다(trust.behavior_raw·inv는 읽지 않는다).
-GRANT SELECT ON silver.slv_queue_entry TO an_forensic_reader;
-GRANT SELECT ON silver.slv_purchase_session TO an_forensic_reader;
-GRANT SELECT ON silver.slv_hold_attempt TO an_forensic_reader;
-GRANT SELECT ON silver.slv_seat_change TO an_forensic_reader;
-GRANT SELECT ON silver.slv_payment_attempt TO an_forensic_reader;
-GRANT SELECT ON silver.slv_ticket TO an_forensic_reader;
-GRANT SELECT ON silver.slv_trust_label TO an_forensic_reader;

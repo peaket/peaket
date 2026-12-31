@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 85ff8e743bc5740836ce31c47b3ea24299288302b59c768b467926e6fd942a2d
+# openapi info.version 1.0.0-draft · 계약 sha256 4b34aec56476baff43cce066690253005d3c18fc281722a299d8102baf0877c6
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -198,6 +198,10 @@ spec:
           method: TRACE
         - path:
             type: RegularExpression
+            value: /v1/ops/events/[^/]+/fraud-rule-trials(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
             value: /v1/ops/events/[^/]+/gate-status(/.*)?
           method: TRACE
         - path:
@@ -254,23 +258,19 @@ spec:
           method: TRACE
         - path:
             type: RegularExpression
+            value: /v1/ops/fraud-rule-trial-clusters(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-rule-trials(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
             value: /v1/ops/home-layout(/.*)?
           method: TRACE
         - path:
             type: RegularExpression
             value: /v1/ops/incidents(/.*)?
-          method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/ops/live(/.*)?
-          method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notice-templates(/.*)?
-          method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-deliveries(/.*)?
           method: TRACE
       filters:
         - type: RequestHeaderModifier
@@ -284,6 +284,18 @@ spec:
             kind: HTTPRouteFilter
             name: peaket-trace-not-allowed
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/live(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notice-templates(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-deliveries(/.*)?
+          method: TRACE
         - path:
             type: RegularExpression
             value: /v1/ops/notification-templates(/.*)?
@@ -335,10 +347,6 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/receivables(/.*)?
-          method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/ops/research-exports(/.*)?
           method: TRACE
         - path:
             type: RegularExpression
@@ -2000,6 +2008,18 @@ spec:
             value: /v1/ops/events/[^/]+/fraud-overview
           method: OPTIONS
         - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/fraud-rule-trials
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/fraud-rule-trials
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/fraud-rule-trials
+          method: OPTIONS
+        - path:
             type: Exact
             value: /v1/ops/evidence-bundles
           method: GET
@@ -2035,18 +2055,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/evidence-bundles/[^/]+/hold-end-confirmations
           method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/evidence-bundles/[^/]+/hold-end-confirmations
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/evidence-bundles/[^/]+/hold-end-requests
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/evidence-bundles/[^/]+/hold-end-requests
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2069,6 +2077,18 @@ spec:
           namespace: core
           port: 8080
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/evidence-bundles/[^/]+/hold-end-confirmations
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/evidence-bundles/[^/]+/hold-end-requests
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/evidence-bundles/[^/]+/hold-end-requests
+          method: OPTIONS
         - path:
             type: Exact
             value: /v1/ops/external-posts
@@ -2251,11 +2271,19 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/replay-export
+            value: /v1/ops/fraud-cases/[^/]+/journeys
           method: GET
         - path:
             type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/replay-export
+            value: /v1/ops/fraud-cases/[^/]+/journeys
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/step-times
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/step-times
           method: OPTIONS
         - path:
             type: Exact
@@ -2272,6 +2300,22 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/fraud-clusters/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-rule-trial-clusters/[^/]+/verdicts
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-rule-trial-clusters/[^/]+/verdicts
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-rule-trials/[^/]+/clusters
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-rule-trials/[^/]+/clusters
           method: OPTIONS
         - path:
             type: Exact
@@ -2289,42 +2333,6 @@ spec:
             type: Exact
             value: /v1/ops/home-layout/banner-images
           method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/home-layout/banner-images
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/incidents
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/incidents
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/incidents
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/incidents/[^/]+/postmortem
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/incidents/[^/]+/postmortem
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/notice-templates
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/notice-templates
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/notice-templates
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2364,6 +2372,42 @@ spec:
   rules:
     - matches:
         - path:
+            type: Exact
+            value: /v1/ops/home-layout/banner-images
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/incidents
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/incidents
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/incidents
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/incidents/[^/]+/postmortem
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/incidents/[^/]+/postmortem
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/notice-templates
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/notice-templates
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/notice-templates
+          method: OPTIONS
+        - path:
             type: RegularExpression
             value: /v1/ops/notice-templates/[^/]+
           method: PATCH
@@ -2583,42 +2627,6 @@ spec:
             type: Exact
             value: /v1/ops/receivables
           method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/billing
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/billing
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/collections
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/collections
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/guarantee-collections
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/guarantee-collections
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/write-offs
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/write-offs
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/research-exports
-          method: POST
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2642,16 +2650,36 @@ spec:
           port: 8080
     - matches:
         - path:
-            type: Exact
-            value: /v1/ops/research-exports
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/billing
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/billing
           method: OPTIONS
         - path:
             type: RegularExpression
-            value: /v1/ops/research-exports/[^/]+
-          method: GET
+            value: /v1/ops/receivables/[^/]+/collections
+          method: POST
         - path:
             type: RegularExpression
-            value: /v1/ops/research-exports/[^/]+
+            value: /v1/ops/receivables/[^/]+/collections
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/guarantee-collections
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/guarantee-collections
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/write-offs
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/write-offs
           method: OPTIONS
         - path:
             type: Exact

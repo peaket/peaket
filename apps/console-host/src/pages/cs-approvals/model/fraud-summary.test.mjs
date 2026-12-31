@@ -58,6 +58,11 @@ const raw = (over = {}) => ({
 
 const summary = () => mapFraudSummary(raw());
 
+test('FX-T28 ③ 규칙 돌려 보기에서 만든 사건이면 승인자의 요약에도 출처가 있다', () => {
+  assert.equal(mapFraudSummary(raw({ ruleTrialId: 'trial-1' })).isFromRuleTrial, true);
+  assert.equal(mapFraudSummary(raw({ ruleTrialId: null })).isFromRuleTrial, false);
+});
+
 test('C-T71 ⑤ 사건 요약은 계약 칸만 읽고 계정 라벨에 내부 ID를 넣지 않는다', () => {
   const s = summary();
   assert.ok(s);

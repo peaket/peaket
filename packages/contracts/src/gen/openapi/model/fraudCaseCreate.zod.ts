@@ -12,9 +12,10 @@
 import * as zod from 'zod';
 
 export const FraudCaseCreate = zod.object({
-  "clusterId": zod.uuid(),
+  "clusterId": zod.uuid().optional(),
+  "ruleTrialClusterId": zod.uuid().optional().describe('규칙 돌려 보기에서 새로 걸린 묶음의 줄 번호(FraudRuleTrialCluster.rowId)'),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)')
-}).strict()
+}).strict().describe('후보 묶음(clusterId)이나 규칙 돌려 보기의 걸린 줄(ruleTrialClusterId) 가운데 하나만 보낸다. 둘 다 있거나 둘 다 없으면 400 invalid-body다(ADR-0701)')
 
 export type FraudCaseCreate = zod.input<typeof FraudCaseCreate>;
 export type FraudCaseCreateOutput = zod.output<typeof FraudCaseCreate>;

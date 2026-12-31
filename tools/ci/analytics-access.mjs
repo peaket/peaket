@@ -30,7 +30,6 @@ const USERS = [
   'an_partner_reader',
   'an_ranking_reader',
   'an_grafana_reader',
-  'an_forensic_reader',
   'an_rt_reader',
   'an_audit_reader',
   'rt_writer',
@@ -40,8 +39,6 @@ const ANALYTICS_DIR = 'data/clickhouse/analytics';
 // trust/0002의 문장은 정확히 이 둘, 이 차례다(ADR-0444 결정 2).
 const RAW_REVOKE = 'REVOKE INSERT ON trust.* FROM trust_raw_writer';
 const RAW_GRANT = 'GRANT INSERT ON trust.behavior_raw TO trust_raw_writer';
-// 조사 담당(an_forensic_reader)이 읽을 수 있는 실버 표. 하나라도 권한이 없거나 목록 밖의 slv_order를 주면 막는다.
-const FORENSIC_TABLES = ['slv_queue_entry', 'slv_purchase_session', 'slv_hold_attempt', 'slv_seat_change', 'slv_payment_attempt', 'slv_ticket', 'slv_trust_label'];
 
 class ReadError extends Error {}
 
@@ -97,10 +94,10 @@ export function checkAnalyticsAccess(root) {
   for (const u of USERS) {
     if (!c.users.includes(`CREATE USER IF NOT EXISTS ${u} `)) add(FILES.users, `${u} 사용자가 없다`);
   }
-  for (const p of ['an_readonly_profile', 'an_rt_profile', 'an_transform_profile', 'an_forensic_profile']) {
+  for (const p of ['an_readonly_profile', 'an_rt_profile', 'an_transform_profile']) {
     if (!c.users.includes(`CREATE SETTINGS PROFILE IF NOT EXISTS ${p}`)) add(FILES.users, `${p} 프로필이 없다`);
   }
-  const transform = c.users.slice(c.users.indexOf('an_transform_profile'), c.users.indexOf('an_forensic_profile'));
+  const transform = c.users.slice(c.users.indexOf('an_transform_profile'), c.users.indexOf('-- 3. 사용자'));
   for (const s of ['max_memory_usage = 4294967296', 'max_threads = 4', 'priority = 10']) {
     if (!transform.includes(s)) add(FILES.users, `an_transform_profile에 '${s}'가 없다(관제 보호 설정)`);
   }
@@ -131,8 +128,7 @@ export function checkAnalyticsAccess(root) {
   // 0002: dbt 뒤 표 단위 읽기 권한
   checkText(bad, FILES.readers, c.readers, 'GRANT SELECT ON gold.partner_sales_gold TO an_partner_reader;');
   checkText(bad, FILES.readers, c.readers, 'GRANT SELECT ON bronze.brz_ref_seat_map TO an_rt_reader;');
-  for (const t of FORENSIC_TABLES) checkText(bad, FILES.readers, c.readers, `GRANT SELECT ON silver.${t} TO an_forensic_reader;`);
-  if (c.readers.includes('GRANT SELECT ON silver.slv_order TO an_forensic_reader')) add(FILES.readers, 'an_forensic_reader에 slv_order를 주면 안 된다');
+  if (/^\s*GRANT SELECT ON silver\./m.test(c.readers)) add(FILES.readers, '사람 단위 실버 표를 읽는 사용자를 두지 않는다(ADR-0666)');
   if (/^\s*GRANT SELECT ON gold\.mtr_genre_ranking_daily/m.test(c.readers)) add(FILES.readers, '아직 없는 랭킹 뷰 GRANT가 살아 있다');
 
   // 0003: 실버 조회 2년 표·materialized view·정의자 권한 뷰

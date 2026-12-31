@@ -467,7 +467,7 @@ test('[ASVS v5.0.0-15.2.1] BAS-010 LOCK ⑨ 잠금 파일의 취약한 전이 �
 // (docs/review/plans/FIX-vite-8.3-2026-12-17.md)
 const VITE_MIN = '8.3.7';
 const VITE_LOCKS = ['.', 'tools/storybook'];
-const VITE_DECLARED = ['apps/forensics', 'apps/scanner', 'apps/web/queue-room', 'packages/seatmap', 'tools/storybook'].map((f) => `${f}/package.json`);
+const VITE_DECLARED = ['apps/scanner', 'apps/web/queue-room', 'packages/seatmap', 'tools/storybook'].map((f) => `${f}/package.json`);
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
 /** 범위가 받는 가장 낮은 판. 가장 낮은 판이 글자 그대로 보이는 꼴(정확한 판, ^, ~, >=)만 받는다 */
 const lowestOf = (range) => {

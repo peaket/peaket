@@ -96,3 +96,18 @@ tests:
         exp_samples:
           - labels: 'ALERTS{alertname="fraud_event_retention_stale",alertstate="firing",kind="legal",severity="sev3"}'
             value: 1
+
+  - name: 'FX-T27 ⑥ 줄이기 전 해시가 다르면 SEV2로 울리고, 맞으면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_reduce_hash_mismatch'
+        values: '0x40 1x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="inv_reduce_hash_mismatch",alertstate="firing"}'
+        eval_time: 9m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="inv_reduce_hash_mismatch",alertstate="firing"}'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_reduce_hash_mismatch",alertstate="firing",kind="legal",severity="sev2"}'
+            value: 1

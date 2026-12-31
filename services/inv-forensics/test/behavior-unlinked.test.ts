@@ -6,6 +6,8 @@ import { expect, test } from 'vitest';
 import { type ClickHouseRows, loadClusterInput } from '../src/clickhouse.js';
 import { computeClusters } from '../src/cluster.js';
 
+/** 펼친 계정 하나의 세션만 보이는 부품. 행동 값을 보이는 자리는 여기뿐이다(ADR-0173 결정 5, FX-T25) */
+const ONE_ACCOUNT_VIEW = 'MemberJourneys.tsx';
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 
 /** 행동 표만 값이 다른 조사 저장소. 물은 질의를 모두 남긴다. 결제 수단 하나를 두 계정이 쓰고, 다른 10계정은 행동만 비슷하다 */
@@ -64,5 +66,5 @@ test('FX-T24 약한 연결 하나뿐인 두 계정도, 행동만 비슷한 10계
   expect(pages.length).toBeGreaterThan(0);
   for (const page of pages)
     for (const f of readdirSync(join(REPO, 'apps/console-host/src/pages', page), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && /\.tsx?$/.test(e.name)))
-      expect(readFileSync(join(f.parentPath, f.name), 'utf8'), f.name).not.toMatch(/유사도|similarit|pointerEntropy|behaviorSummary/i);
+      expect(readFileSync(join(f.parentPath, f.name), 'utf8'), f.name).not.toMatch(f.name === ONE_ACCOUNT_VIEW ? /유사도|similarit/i : /유사도|similarit|pointerEntropy|behaviorSummary/i);
 });

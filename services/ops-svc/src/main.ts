@@ -60,10 +60,17 @@ import { FUNNEL_BASELINE_TICK_MS, ONSALE_WINDOW_TICK_MS, PromOnsaleWindowGauge, 
 import { PromBotReviewSignals } from './modules/bot-review/index.js';
 import { botReviewLabelsFromEnv, botReviewSourceFromEnv } from './bot-review-wiring.js';
 import { realtimeTableFromEnv } from './rt-wiring.js';
-import { DrizzlePseudonymizationLog, DrizzleResearchExportStore, LoggingResearchAlerts, MemoryResearchExportBuffer, ResearchExports, researchSilverFromEnv, researchWiringFromEnv, startResearchExportSweep } from './modules/research-exports/index.js';
 import { HttpCoreContract } from './adapters/http-core-contract.js';
 import {
   DrizzleInvestigationStore,
+  DrizzleRuleTrialStore,
+  eventRecordKeepMs,
+  keepReducedFromEnv,
+  RuleTrialWorker,
+  ruleTrialEnabledFromEnv,
+  SourceExpiryNotice,
+  startRuleTrialSweep,
+  startSourceExpiryNotice,
   DrizzleFraudRestrictions,
   FraudActions,
   FraudClusterRunService,
@@ -104,7 +111,6 @@ import {
   FraudRetention,
   startEvidenceSweep,
   VerifyDailySnapshots,
-  consoleOriginFromEnv,
   startSnapshotVerificationSweep, ClickHouseEvidenceInventory, ComplianceEvidenceRequests, CoreFraudEventInfo, CsFraudCompensationCases, CsFraudInquiryReports, EvidenceSubmissionCsv, evidenceReaderFromEnv, TicketFraudSeats } from './modules/investigations/index.js';
 import { GrantPriority, ResolveFraudObjection, WithdrawPriority } from './modules/priority/index.js';
 import { HttpCoreSaleSchedule, UnavailableSaleSchedule } from './modules/readiness/index.js';
@@ -310,6 +316,7 @@ const fraudPriority = priority
   ? new ResolveFraudObjection(new GrantPriority(priority.purchase, priority.copies), new WithdrawPriority(priority.purchase, priority.copies))
   : undefined;
 const investigationStore = new DrizzleInvestigationStore(database);
+const keepReduced = keepReducedFromEnv(process.env);
 // F-04-15 SCR-071 연결 그래프: inv ClickHouse 원천(자격이 있을 때)과 IP 원문 하루 한도.
 // Redis는 이미 만든 tenantRedis(없으면 reauthRedis)를 그대로 쓰고 새 연결을 열지 않는다. 노드 ID 대응표는 ops DB 0064다.
 const graphRedis = tenantRedis ?? reauthRedis;
@@ -373,8 +380,10 @@ const evidence =
         ...(evidenceDisposer ? { disposer: evidenceDisposer } : {}),
       }
     : undefined;
-// 관제 콘솔 화면의 출처(ADR-0544). 화면(console.)과 API(ops-api.)의 호스트가 달라, 이 값이 없으면 리플레이·연구 파일 받기는 같은 출처만 받는다
-const consoleOrigin = consoleOriginFromEnv(process.env);
+// 규칙 돌려 보기(ADR-0701). 후보 계산기가 없는 환경은 꺼진 것과 같다
+const ruleTrials = invForensics.ruleTrialRunner
+  ? { enabled: ruleTrialEnabledFromEnv(process.env), store: new DrizzleRuleTrialStore(database), runner: invForensics.ruleTrialRunner, deployedRuleVersion: invForensics.ruleVersion ?? 'fraud-rules-v1' }
+  : undefined;
 // 소명 사본과 팬 알림, 소명 요청의 전달 확인(ADR-0558). core-svc 주소가 없으면 전달을 확인할 수 없어 표 취소와 이용 제한이 막힌 채로 남는다
 const fraudCopies = fraudCopySender
   ? new FraudAppealCopySync({
@@ -389,7 +398,6 @@ const fraudCopies = fraudCopySender
   : undefined;
 const investigations = {
   store: investigationStore,
-  ...(consoleOrigin ? { consoleOrigin } : {}),
   schedule: saleSchedule,
   locks: ticketGrpcUrl ? new GrpcTransferLocks(ticketGrpcUrl) : new UnavailableTransferLocks(),
   ...(fraudTickets ? { fraudTickets } : {}),
@@ -413,31 +421,11 @@ const investigations = {
   runner: invForensics.runner,
   graph: fraudGraph.graph,
   graphLimiter: fraudGraph.graphLimiter,
+  ...(fraudGraph.stepTimes ? { stepTimes: fraudGraph.stepTimes } : {}),
+  ...(ruleTrials ? { ruleTrials } : {}),
+  keepReduced,
   now: () => Date.now(),
 };
-// F-04-19 연구 내보내기(동결 로컬). 연결·판·키 환경 값이 없으면 모듈을 만들지 않아 경로가 404다. 승인한 결과서 판만 비면 경로는 열리고 403이다.
-// 실버 원천은 비밀번호·좌석맵 판 폴더까지 있어야 켜지고, 없으면 닫힌 대역이라 내보내기가 FAILED로 끝난다(ADR-0526).
-const researchWiring = researchWiringFromEnv(process.env);
-const researchSilver = researchWiring.enabled
-  ? researchSilverFromEnv(process.env, {
-      schedule: investigations.schedule,
-      onError: (code) => service.logger.warn({ event: 'research-silver-failed', code }, '연구 내보내기 파일을 만들지 못했다'),
-    })
-  : undefined;
-const research = researchSilver
-  ? {
-      store: new DrizzleResearchExportStore(database),
-      buffer: new MemoryResearchExportBuffer(),
-      silver: researchSilver.silver,
-      audit: new DrizzleAuditChain(database),
-      log: new DrizzlePseudonymizationLog(database),
-      config: researchWiring.config!,
-      alerts: new LoggingResearchAlerts({ ref: accountRef, store: new DrizzleOpsAlertStore(database) }),
-      schedule: investigations.schedule,
-      now: () => Date.now(),
-      ...(consoleOrigin ? { consoleOrigin } : {}),
-    }
-  : undefined;
 // 명령·감사 체인 지표(BAT-355): ops_command_dry_run_unavailable_total, ops_audit_mac_lag_seconds, ops_audit_kms_failover_total. 서비스를 만든 뒤 레지스트리에 붙인다
 const commandSignals = new PromCommandSignals();
 const commandMetrics = PrometheusCommandMetrics.fromEnv(process.env);
@@ -504,7 +492,6 @@ const service = await createService({
       ...(tenantRedis ? { unmaskDaily: new RedisUnmaskDailyCounter(tenantRedis) } : {}),
     },
     investigations,
-    ...(research ? { research: research } : {}),
     botReview: {
       source: botReviewSource.source,
       ...(coreUrl ? { events: saleSchedule } : {}),
@@ -561,14 +548,6 @@ const alertWebhook = alertmanager.webhook && alertmanager.webhookListen
     })
   : undefined;
 alertmanager.sync?.start(ALERT_SYNC_INTERVAL_MS);
-for (const reason of researchSilver?.warnings ?? []) service.logger.warn({ event: 'research-silver-wiring', reason }, '연구 실버 원천을 켜지 않았다. 내보내기는 FAILED로 끝난다');
-const researchSweep = research
-  ? startResearchExportSweep({
-      buildDue: (nowMs) => service.app.get(ResearchExports).buildDue(nowMs),
-      now: () => Date.now(),
-      onError: (err) => service.logger.error({ err }, 'research export sweep failed'),
-    })
-  : undefined;
 eventCancellationSignals.register(service.metrics.registry);
 partnerNoticeSignals.register(service.metrics.registry);
 botReviewSignals.register(service.metrics.registry);
@@ -709,11 +688,18 @@ const snapshotVerifySweep = startSnapshotVerificationSweep({
   verify: service.app.get(VerifyDailySnapshots),
   onError: (err: unknown) => service.logger.warn({ err }, 'fraud snapshot verification tick failed'),
 });
-// 사건에 이어지지 않은 후보 묶음과 사건이 없는 회차의 고정 기록을 공연일 + 30일에 지운다(1시간 [가정], docs/data.md §6)
+// 사건에 이어지지 않은 후보 묶음과 사건이 없는 회차의 고정 기록을 조사 원천과 같은 때에 지운다(1시간 [가정], docs/data.md §6)
 const fraudEventRetention = coreUrl
-  ? new FraudEventRetentionJob({ store: new FraudRetention(database, systemClock), schedule: saleSchedule, clock: systemClock, logger: service.logger, registry: service.metrics.registry })
+  ? new FraudEventRetentionJob({ store: new FraudRetention(database, systemClock), schedule: saleSchedule, keepMs: eventRecordKeepMs(keepReduced), clock: systemClock, logger: service.logger, registry: service.metrics.registry })
   : undefined;
 fraudEventRetention?.start();
+// 조사 기록을 지우기 7일 전에 관제 경보 목록에 알린다(1시간 [가정], ADR-0700)
+const sourceExpiryNotice = coreUrl
+  ? startSourceExpiryNotice({
+      notice: new SourceExpiryNotice({ store: investigationStore, schedule: saleSchedule, alerts: fraudAlerts, keepReduced, now: () => Date.now() }),
+      onError: (err: unknown) => service.logger.warn({ err }, '조사 기록 보존 끝 안내를 맞추지 못했다'),
+    })
+  : undefined;
 // F-04-19 후보 계산 스케줄러(1시간 [가정]): T+60분 첫 판, 판매 종료까지 판 더하기, 판매 종료 뒤 중단.
 // 실행기 실패의 자동 재시도 3회는 FraudClusterRunService가 한다. CLI·core 회차 원천이 모두 있을 때만 켠다(T4 실제 ClickHouse).
 const fraudClusterFreezer = invForensics.freezer;
@@ -736,6 +722,13 @@ const fraudClusterSweep = fraudClusterScheduler
   ? startFraudClusterCandidateSweep({
       scheduler: fraudClusterScheduler,
       onError: (err: unknown) => service.logger.warn({ err }, 'fraud cluster schedule tick failed'),
+    })
+  : undefined;
+// 접수한 규칙 돌려 보기를 하나씩 계산한다. 정식 후보 계산이 도는 동안은 시작하지 않는다(ADR-0701)
+const ruleTrialSweep = ruleTrials?.enabled
+  ? startRuleTrialSweep({
+      worker: new RuleTrialWorker({ trials: ruleTrials.store, store: investigationStore, schedule: saleSchedule, runner: ruleTrials.runner, keepReduced, now: () => Date.now(), events: investigations.events, candidateRunBusy: () => fraudClusterScheduler?.busy ?? false }),
+      onError: (err: unknown) => service.logger.warn({ err }, '규칙 돌려 보기를 계산하지 못했다'),
     })
   : undefined;
 
@@ -833,10 +826,11 @@ process.once('SIGTERM', () => {
   if (onsaleWindowStart) clearTimeout(onsaleWindowStart);
   onsaleWindow.refresher?.stop();
   notificationTemplateReconcile?.stop();
-  researchSweep?.stop();
   snapshotVerifySweep.stop();
   fraudEventRetention?.stop();
   fraudClusterSweep?.stop();
+  ruleTrialSweep?.stop();
+  sourceExpiryNotice?.stop();
   approvalTick.stop();
   accessReviewSweep?.stop();
   complianceDocumentScan?.stop();

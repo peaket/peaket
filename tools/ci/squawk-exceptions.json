@@ -721,11 +721,12 @@
     "reason": "F-06-3-s2b 1단계 ops 0061(계획 docs/review/plans/F-06-3-s2b.md §3.2·§6.5). 새 표 payout_batch_approval은 비어 있고, 옛 payout_approval(운영 전)에도 색인을 더하지 않으며, approval_request_payout_idx는 지급 승인 행만 받는 작은 부분 색인이라 트랜잭션 안에서 만든다. 0048·0044·0060과 같은 꼴이고 CONCURRENTLY는 새 표·트랜잭션 원자성과 맞지 않는다",
     "expiresAt": "2027-06-30"
   },
-  "services/ticket-svc/migrations/0028_account_admission_device_client_id.sql": {
+  "services/ops-svc/migrations/0145_drop_research_export.sql": {
     "rules": [
-      "require-concurrent-index-creation"
+      "ban-drop-function",
+      "ban-drop-table"
     ],
-    "reason": "ADR-0493 보완 ticket 0028. 유일 색인을 거는 account_admission_device는 바로 앞 0027이 만드는 표이고 둘 다 처음 함께 나간다. 운영에 적용할 때 표가 비어 있어 막히는 시간이 없다. 소유자 승인 2026-12-25(D25-11)",
+    "reason": "ADR-0666: 연구 내보내기를 거둔다. 이 표와 함수를 읽던 코드는 같은 묶음(F-04-24)이 먼저 지웠고 운영 배포가 없다. 되돌리기 하한은 자기 자신이다",
     "expiresAt": "2027-06-30"
   },
   "services/payment-svc/migrations/0000_payment.sql": {
@@ -1267,6 +1268,13 @@
       "require-concurrent-index-creation"
     ],
     "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0028_account_admission_device_client_id.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "ADR-0493 보완 ticket 0028. 유일 색인을 거는 account_admission_device는 바로 앞 0027이 만드는 표이고 둘 다 처음 함께 나간다. 운영에 적용할 때 표가 비어 있어 막히는 시간이 없다. 소유자 승인 2026-12-25(D25-11)",
     "expiresAt": "2027-06-30"
   },
   "services/ticket-svc/migrations/0040_scan_tables_monthly_partitions.sql": {

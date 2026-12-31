@@ -12,7 +12,7 @@ import { useWriteError } from '../model/use-write-error';
 const WHAT: Record<DesignationKind, string> = {
   FRAUD_INVESTIGATOR: '부정 거래 조사 메뉴를 열고 사건·소명·조치 요청을 다룹니다.',
   ACCESS_REVIEWER: '관리 계정의 접속기록을 정기 점검합니다.',
-  PSEUDONYM_HANDLER: '가명정보로 만든 연구용 자료를 다룹니다.',
+  PSEUDONYM_HANDLER: '분석 저장소의 이름을 가린 기록을 다룹니다.',
 };
 
 export interface DesignationDialogProps {

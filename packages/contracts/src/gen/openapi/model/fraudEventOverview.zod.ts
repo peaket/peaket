@@ -51,7 +51,9 @@ export const FraudEventOverview = zod.object({
   "appealAcceptedRatio": zod.number().min(fraudEventOverviewSummaryAppealAcceptedRatioMin).max(fraudEventOverviewSummaryAppealAcceptedRatioMax).nullish().describe('소명 판단을 받은 계정이 없으면 null')
 }).optional().describe('회차 요약 집계'),
   "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소 마감(판매 종료 − 2시간 [가정])'),
-  "sourceExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('조사 원천(inv) 보존 끝(그 회차 공연일 + 30일 [가정]. ops-svc 파기 작업 inv-partition-purge가 이때 회차 파티션을 지우고 결과를 남긴다. ClickHouse TTL은 보조다(추천 적용 2026-10-31, ADR-0173)). 지나면 리플레이와 다시 돌리기가 410이고 증거 묶음만 남는다')
+  "sourceExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('조사 원천(inv) 보존 끝(그 회차 공연일 + 30일 [가정]. ops-svc 파기 작업 inv-partition-purge가 이때 회차 파티션을 지우고 결과를 남긴다. ClickHouse TTL은 보조다(추천 적용 2026-10-31, ADR-0173)). 지나면 단계 시각표와 다시 돌리기가 410이고 증거 묶음만 남는다'),
+  "ipExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('원래 IP와 행동 요약을 없애는 때(공연일 + 30일). 나눠 두지 않는 환경이면 null이고 sourceExpiresAt에 모두 지운다(ADR-0668 결정 4)'),
+  "ipRemovedAt": zod.iso.datetime({"offset":true}).nullish().describe('원래 IP를 실제로 없앤 때. 아직이면 null')
 }).describe('회차의 부정 거래 조사 머리(SCR-070 머리·①, d5 §1.6 39번 ①②). 조사관만 보므로 칸을 합치지 않는다(추천 적용 2026-10-31, ADR-0171, FRN-070)')
 
 export type FraudEventOverview = zod.input<typeof FraudEventOverview>;
