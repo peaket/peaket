@@ -33,13 +33,23 @@ const PUBLIC_PREFIXES = [
 ];
 const IDENTITY_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:staff|staff-invitations)(?:\/|$)/;
 const TICKET_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:device-placements|flags|gate-status)(?:\/|$)/;
-const OPS_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:cancellation|live-snapshot|fraud-report|report)(?:\/|$)/;
+const OPS_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:cancellation|live-snapshot|fraud-report|report|report-pace|recommendations)(?:\/|$)/;
 /** 매표소 판매 켜기와 판매 기록(ADR-0648·0692) */
 const PURCHASE_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:box-office(?:-sales)?|reserved-seats|reservable-seats|reserved-seat-releases|reserved-seat-schedule|invitations|invitation-cancellations)$/;
-const PAYMENT_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:settlements|settlement-exports)(?:\/|$)/;
+const PAYMENT_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:settlements|settlement-exports|settlement-compensation)(?:\/|$)/;
 const PAYMENT_PREFIXES = ['/v1/partner/payout-account', '/v1/partner/product-settlements', '/v1/partner/settlements'];
 
 const under = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`);
+
+/** 경로를 맡는 서비스. 정본은 deploy/gateways/routes/gw-partner.yaml이다 */
+export function partnerServiceOf(pathname) {
+  if (under(pathname, '/v1/partner/auth') || under(pathname, '/v1/partner/team-accounts') || under(pathname, '/v1/partner/staff') || IDENTITY_EVENT.test(pathname)) return 'identity';
+  if (TICKET_EVENT.test(pathname)) return 'ticket';
+  if (OPS_EVENT.test(pathname)) return 'ops';
+  if (PURCHASE_EVENT.test(pathname)) return 'purchase';
+  if (PAYMENT_EVENT.test(pathname) || PAYMENT_PREFIXES.some((p) => under(pathname, p))) return 'payment';
+  return pathname.startsWith('/v1/partner/') ? 'core' : undefined;
+}
 
 export function isPublicPartnerPath(method, pathname) {
   if (PUBLIC_EXACT.has(pathname) && (method === 'POST' || method === 'HEAD' || method === 'OPTIONS')) return true;
@@ -142,15 +152,8 @@ export function partnerGateway(env = process.env) {
   const issuer = env.PEAKET_IDENTITY_ISSUER?.trim() || IDENTITY_ISSUER;
   const keyOf = jwksReader(identity);
 
-  function targetOf(pathname) {
-    if (under(pathname, '/v1/partner/auth') || under(pathname, '/v1/partner/team-accounts') || under(pathname, '/v1/partner/staff') || IDENTITY_EVENT.test(pathname)) return identity;
-    if (TICKET_EVENT.test(pathname)) return ticket;
-    if (OPS_EVENT.test(pathname)) return ops;
-    if (PURCHASE_EVENT.test(pathname)) return purchase;
-    if (PAYMENT_EVENT.test(pathname) || PAYMENT_PREFIXES.some((p) => under(pathname, p))) return payment;
-    if (pathname.startsWith('/v1/partner/')) return core;
-    return undefined;
-  }
+  const targets = { identity, core, ops, payment, ticket, purchase };
+  const targetOf = (pathname) => targets[partnerServiceOf(pathname)];
 
   function corsHeaders(req) {
     const origin = req.headers.origin;

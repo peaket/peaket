@@ -3,9 +3,11 @@
 // real-time: 게이트웨이가 node:http로 뒤 서비스를 부르는 것이 시험 대상이라 루프백 포트를 실제로 연다(0번 포트, 끝나면 닫는다) SA-13
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { partnerGateway } from './partner-gateway.mjs';
+import { parseAllDocuments } from 'yaml';
+import { partnerGateway, partnerServiceOf } from './partner-gateway.mjs';
 
 const ORIGIN = 'http://localhost:3001';
 const ISSUER = 'https://identity.peaket.example';
@@ -66,4 +68,17 @@ test('BX-T20 ⑩ 로컬 게이트웨이는 매표소의 현황과 판매 기록�
   for (const path of paths) await (await fetch(gateway + path, { headers: { origin: ORIGIN, cookie } })).json();
   assert.deepEqual(seen.purchase.map((r) => r.url), paths);
   assert.deepEqual(seen.core, []);
+});
+
+test('GAT-360 로컬 게이트웨이는 운영 게이트웨이의 파트너 경로를 모두 같은 서비스에 보낸다', () => {
+  const routes = parseAllDocuments(readFileSync(new URL('../../deploy/gateways/routes/gw-partner.yaml', import.meta.url), 'utf8')).flatMap((doc) => doc.toJS()?.spec?.rules ?? []);
+  const expected = routes.flatMap((rule) =>
+    (rule.matches ?? [])
+      .map((m) => m.path?.value)
+      .filter((path) => path?.startsWith('/v1/partner/'))
+      .map((path) => [path, rule.backendRefs[0].name.replace(/-svc$/, '')]),
+  );
+  assert.ok(expected.length > 30);
+  const actual = expected.map(([path]) => [path, partnerServiceOf(path.replace(/\{[^}]+\}/g, randomUUID()))]);
+  assert.deepEqual(actual, expected);
 });
