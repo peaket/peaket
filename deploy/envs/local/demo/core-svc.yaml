@@ -57,6 +57,8 @@ service:
   # 기본 값(deploy/workloads/core-svc/values.yaml)의 service.env가 메시용 주소를 두므로 여기서 덮는다. 위 최상위 env에 두면 뒤에 오는 기본 값이 이긴다
   env:
     PEAKET_IDENTITY_GRPC_URL: identity-svc.core.svc.cluster.local:50051
+    # 데모에는 발송 파드 core-notify-sender가 없어 core-svc가 알림까지 보낸다(기본 값은 off다)
+    PEAKET_NOTIFY_WORKER: "on"
     # 데모는 웹 파드에 내부 토큰을 주지 않아 홈 캐시 비우기를 끈다
     PEAKET_WEB_INTERNAL_URL: ""
     # 후기 자격(티켓 확인, F-07-10)과 할 일 카드의 이상 표시. 없으면 후기 자격이 503이다

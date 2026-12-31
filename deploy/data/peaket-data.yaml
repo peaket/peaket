@@ -403,6 +403,24 @@ mskIam:
       writeTopics: []
       readTopics: [identity.accounts-withdrawn, identity.ad-consents-changed, identity.verifications-expiring, identity.new-device-logins, trade.orders, trade.settlements, trade.tickets, identity.accounts-merged, identity.login-methods-changed, trade.seats, control.settings, control.sessions-terminated]
       consumerGroups: [peaket.core-svc.<env>, peaket.core-svc-notify.<env>, core-svc-<pod>.control.settings, core-svc-<pod>.control.sessions-terminated]
+    # 파트너 웹훅 발송 파드(deploy/workloads/core-webhook-dispatcher). 재시도 미루기 설정만 읽는다
+    - name: core-webhook-dispatcher
+      kind: worker
+      podIdentityRole:
+        name: peaket-core-webhook-dispatcher
+        kafkaActions: []
+      mskRole:
+        name: peaket-msk-core-webhook-dispatcher
+        trust:
+          principal: peaket-core-webhook-dispatcher
+          action: sts:AssumeRole
+        permissions:
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
+            resources: [cluster:trade-control, topic:control.settings, group:core-webhook-dispatcher-<pod>.control.settings]
+      sessionName: core-webhook-dispatcher-<env>
+      writeTopics: []
+      readTopics: [control.settings]
+      consumerGroups: [core-webhook-dispatcher-<pod>.control.settings]
     - name: ops-svc
       kind: api
       podIdentityRole:

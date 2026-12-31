@@ -277,7 +277,7 @@ export { notifyProviderGaugeValues, notifyUsageWindow, type NotifyProviderAccoun
 export { NotifyBudgetGuard, NOTIFY_BUDGET_REFRESH_MS, NOTIFY_BUDGET_SEND_REFRESH_MS, NOTIFY_BUDGET_STALE_MS, type NotifyBudgetGuardDeps } from './application/notify-budget-guard.js';
 export { NotifyUsagePoller, NOTIFY_SOLAPI_BALANCE_FRESH_MS, NOTIFY_USAGE_POLL_MS, type NotifyUsagePollerDeps } from './application/notify-usage-poller.js';
 export { DrizzleNotifyUsageLedger } from './adapters/db/drizzle-notify-usage.js';
-export { PromNotifySignals, type PromNotifySignalsOptions } from './adapters/prom-notify-signals.js';
+export { PromNotifySignals, webhookDeadCounter, type PromNotifySignalsOptions } from './adapters/prom-notify-signals.js';
 
 // 파트너 콘솔 알림함(notify §4.17, SCR-062, ADR-0509). 다른 컨텍스트는 자기 트랜잭션에서 insertPartnerInbox로 넣고, 커밋된 뒤 PartnerInboxSignals로 센다
 export {

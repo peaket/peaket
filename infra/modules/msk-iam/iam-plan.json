@@ -435,6 +435,43 @@
       }
     },
     {
+      "name": "core-webhook-dispatcher",
+      "podIdentityRole": "peaket-core-webhook-dispatcher",
+      "mskRole": "peaket-msk-core-webhook-dispatcher",
+      "trust": {
+        "principal": "pod-identity:peaket-core-webhook-dispatcher",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "core-webhook-dispatcher-{env}",
+      "podIdentityActions": [],
+      "clusters": {
+        "trade-control": [
+          {
+            "cluster": "trade-control",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
+            "topic": "control.settings",
+            "actions": [
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "core-webhook-dispatcher-<pod>.control.settings",
+            "actions": [
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "ops-svc",
       "podIdentityRole": "peaket-ops-svc",
       "mskRole": "peaket-msk-ops-svc",

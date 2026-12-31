@@ -9,6 +9,9 @@ import type { NotifySignals, TextSkipReason } from '../domain/fan-notify-ports.j
 import type { NotifyProviderGaugeValues } from '../domain/notify-usage.js';
 import { NOTIFY_DEFAULT_KRW_PER_USD, notifyUnitCostKrw, type NotifyCostChannel } from '../domain/notify-cost.js';
 
+/** core-svc와 웹훅 발송 전용 파드(webhook-dispatcher/main.ts)가 같은 지표를 낸다 */
+export const webhookDeadCounter = (): Counter => new Counter({ name: 'webhook_delivery_dead_total', help: '재시도를 다 써 DEAD가 된 파트너 웹훅 발송 수(1건이면 SEV3)', registers: [] });
+
 export interface PromNotifySignalsOptions {
   /** SES 이메일 원화 환산에만 쓴다(PEAKET_NOTIFY_KRW_PER_USD, 기본 1,400) */
   krwPerUsd?: number;
@@ -53,7 +56,7 @@ export class PromNotifySignals implements NotifySignals {
     labelNames: ['kind'] as const,
     registers: [],
   });
-  readonly #webhookDead = new Counter({ name: 'webhook_delivery_dead_total', help: '재시도를 다 써 DEAD가 된 파트너 웹훅 발송 수(1건이면 SEV3)', registers: [] });
+  readonly #webhookDead = webhookDeadCounter();
   readonly #suppressed = new Counter({
     name: 'notify_suppressed_total',
     help: '보내지 않기로 한 알림 수(not_confirmed·not_allowed)',

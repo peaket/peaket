@@ -72,6 +72,7 @@ const REQUIRED_WORKLOADS = [
   'admission-ctrl',
   'schema-registry',
   'ops-svc-bot-sample',
+  'core-webhook-dispatcher',
   'ops-rt',
   'analytics-ingest',
   'inv-ingest',

@@ -223,6 +223,33 @@ workloads:
       - peaket.core-svc-notify.<env>
       - core-svc-<pod>.control.settings
       - core-svc-<pod>.control.sessions-terminated
+  - name: core-webhook-dispatcher
+    kind: worker
+    podIdentityRole:
+      name: peaket-core-webhook-dispatcher
+      kafkaActions: []
+    mskRole:
+      name: peaket-msk-core-webhook-dispatcher
+      trust:
+        principal: peaket-core-webhook-dispatcher
+        action: sts:AssumeRole
+      permissions:
+        - actions:
+            - kafka-cluster:Connect
+            - kafka-cluster:DescribeTopic
+            - kafka-cluster:ReadData
+            - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
+          resources:
+            - cluster:trade-control
+            - topic:control.settings
+            - group:core-webhook-dispatcher-<pod>.control.settings
+    sessionName: core-webhook-dispatcher-<env>
+    writeTopics: []
+    readTopics:
+      - control.settings
+    consumerGroups:
+      - core-webhook-dispatcher-<pod>.control.settings
   - name: ops-svc
     kind: api
     podIdentityRole:

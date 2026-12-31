@@ -327,6 +327,65 @@ resource "aws_iam_role_policy_attachment" "core_svc_msk" {
   policy_arn = aws_iam_policy.core_svc_msk.arn
 }
 
+resource "aws_iam_role" "core_webhook_dispatcher_pod_identity" {
+  name = "peaket-core-webhook-dispatcher"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "pods.eks.amazonaws.com" }
+      Action    = ["sts:AssumeRole", "sts:TagSession"]
+    }]
+  })
+}
+
+resource "aws_iam_role" "core_webhook_dispatcher_msk" {
+  name = "peaket-msk-core-webhook-dispatcher"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { AWS = "arn:aws:iam::${var.account_id}:role/peaket-core-webhook-dispatcher" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_policy" "core_webhook_dispatcher_msk" {
+  name = "peaket-msk-core-webhook-dispatcher-policy"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:Connect"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/core-webhook-dispatcher-*.control.settings",
+        ]
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "core_webhook_dispatcher_msk" {
+  role       = aws_iam_role.core_webhook_dispatcher_msk.name
+  policy_arn = aws_iam_policy.core_webhook_dispatcher_msk.arn
+}
+
 resource "aws_iam_role" "ops_svc_pod_identity" {
   name = "peaket-ops-svc"
   assume_role_policy = jsonencode({

@@ -36,6 +36,10 @@ service:
     PEAKET_TICKET_GRPC_URL: ticket-svc-grpc.ticket.svc.cluster.local:50052
     # 배너·공지를 고친 뒤 소비자 웹의 홈 캐시를 비운다(POST /internal/v1/home-cache). 웹 파드도 같은 PEAKET_INTERNAL_TOKEN을 Secret으로 받아야 한다
     PEAKET_WEB_INTERNAL_URL: http://web.web.svc.cluster.local:3000
+    # 파트너 웹훅은 바깥으로 나가는 길을 따로 연 파드 core-webhook-dispatcher만 보낸다(docs/infra.md §9)
+    PEAKET_WEBHOOK_WORKER: "off"
+    # 팬·파트너 알림은 메일 발송 권한(SES)을 가진 파드 core-notify-sender만 보낸다. 켜 두면 권한이 없는 이 파드가 작업을 집어 실패시킨다(ADR-0387 결정 2)
+    PEAKET_NOTIFY_WORKER: "off"
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }

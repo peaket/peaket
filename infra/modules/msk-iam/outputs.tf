@@ -6,6 +6,7 @@ output "pod_identity_role_arns" {
     purchase-svc              = aws_iam_role.purchase_svc_pod_identity.arn
     queue-svc                 = aws_iam_role.queue_svc_pod_identity.arn
     core-svc                  = aws_iam_role.core_svc_pod_identity.arn
+    core-webhook-dispatcher   = aws_iam_role.core_webhook_dispatcher_pod_identity.arn
     ops-svc                   = aws_iam_role.ops_svc_pod_identity.arn
     trust-svc                 = aws_iam_role.trust_svc_pod_identity.arn
     identity-svc              = aws_iam_role.identity_svc_pod_identity.arn
@@ -35,6 +36,7 @@ output "msk_role_arns" {
     purchase-svc              = aws_iam_role.purchase_svc_msk.arn
     queue-svc                 = aws_iam_role.queue_svc_msk.arn
     core-svc                  = aws_iam_role.core_svc_msk.arn
+    core-webhook-dispatcher   = aws_iam_role.core_webhook_dispatcher_msk.arn
     ops-svc                   = aws_iam_role.ops_svc_msk.arn
     trust-svc                 = aws_iam_role.trust_svc_msk.arn
     identity-svc              = aws_iam_role.identity_svc_msk.arn

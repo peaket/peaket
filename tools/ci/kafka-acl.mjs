@@ -110,8 +110,13 @@ function topicsIn(expr, path, constants, seen = new Set()) {
   return uniq(out);
 }
 
-/** 파일이 도는 배포 단위. 릴레이와 봇 표본 적재는 서비스와 다른 파드이고 다른 역할이다 */
-const workloadOf = (service, path) => (/^src\/bot-sample/.test(path) ? 'ops-svc-bot-sample' : /^src\/relay/.test(path) ? `${service}-outbox-relay` : service);
+/** 파일이 도는 배포 단위. 릴레이·봇 표본 적재·웹훅 발송은 서비스와 다른 파드이고 다른 역할이다 */
+const WEBHOOK_DISPATCHER = 'core-webhook-dispatcher';
+const workloadOf = (service, path) => {
+  if (/^src\/bot-sample/.test(path)) return 'ops-svc-bot-sample';
+  if (/^src\/webhook-dispatcher\//.test(path)) return WEBHOOK_DISPATCHER;
+  return /^src\/relay/.test(path) ? `${service}-outbox-relay` : service;
+};
 
 /**
  * 코드가 쓰는 권한: 배포 단위 → { reads, writes, groups }. problems는 뽑는 법이 모르는 것들이다
@@ -167,7 +172,9 @@ export function kafkaUsage(root = ROOT, services = SERVICES) {
       const broadcast = (topics) => {
         for (const t of topics) read.add(t);
         add(workload, 'reads', topics);
-        add(workload, 'groups', topics.map((t) => `${service}-<pod>.${t}`));
+        // 방송형 그룹은 서비스 뼈대에 준 이름으로 시작한다. 웹훅 발송 파드는 제 이름으로 뜬다
+        const name = workload === WEBHOOK_DISPATCHER ? workload : service;
+        add(workload, 'groups', topics.map((t) => `${name}-<pod>.${t}`));
       };
       const sync = /(?<!function )\bstartServiceControlSync\(/.exec(f.text);
       if (sync) broadcast(/sessions: false/.test(expressionAt(f.text, sync.index + sync[0].length - 1)) ? ['control.settings'] : ['control.settings', 'control.sessions-terminated']);
