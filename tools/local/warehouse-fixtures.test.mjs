@@ -1,7 +1,10 @@
 // 분석 저장소 시험 회차의 시험(warehouse-fixtures.mjs, F-04-23). ClickHouse와 dbt는 띄우지 않는다.
 import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { buildRound, differences, fixtureEventIds, kstDateOf, SCENARIOS } from './warehouse-fixtures.mjs';
+import { buildRound, differences, fixtureEventIds, kstDateOf, removeReports, SCENARIOS } from './warehouse-fixtures.mjs';
 
 const NOW = Date.parse('2026-12-30T03:00:00.000Z');
 const rounds = new Map(SCENARIOS.map((s) => [s.key, buildRound(s, NOW)]));
@@ -91,4 +94,17 @@ test('A-T30 ㉑ 이름에 지시문을 심은 회차는 매진 회차와 이름�
   assert.notEqual(planted.eventId, plain.eventId);
   const names = (round) => round.reference.seats.map((x) => x.tier_name);
   assert.equal(names(planted).filter((n) => names(plain).includes(n)).length, 0);
+});
+
+test('A-T28 다시 실은 회차의 옛 공연 리포트만 지운다. ops-svc는 한 번 만든 판을 다시 만들지 않는다', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'fixture-reports-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const fileOf = (eventId) => join(root, '.cache/peaket-dev/analytics-reports/reports', eventId, 'R3.json');
+  for (const id of ['loaded', 'other']) {
+    mkdirSync(dirname(fileOf(id)), { recursive: true });
+    writeFileSync(fileOf(id), '{}');
+  }
+  removeReports(root, 'loaded');
+  removeReports(root, 'never-made');
+  assert.deepEqual([existsSync(fileOf('loaded')), existsSync(fileOf('other'))], [false, true]);
 });

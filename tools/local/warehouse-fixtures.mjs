@@ -493,6 +493,9 @@ async function closerOf(db) {
   };
 }
 
+/** 개발 서버가 이 회차로 만들어 둔 공연 리포트. ops-svc는 한 번 만든 판을 다시 만들지 않으므로, 남겨 두면 새로 실은 숫자가 화면에 나오지 않는다 */
+export const removeReports = (root, eventId) => rmSync(join(root, '.cache', 'peaket-dev', 'analytics-reports', 'reports', eventId), { recursive: true, force: true });
+
 async function load(db, scenarios, nowMs) {
   const { migrateClickhouse } = await import('./dev-clickhouse.mjs');
   await migrateClickhouse({ root: ROOT, exec: db.exec, password: db.password });
@@ -535,6 +538,8 @@ async function load(db, scenarios, nowMs) {
     }
     await send(round.records.slice(before.length));
     await close('R3', r2Run, r2Run);
+    // 싣는 사이에 만들어진 반쪽 리포트도 있을 수 있어 마지막 마감 뒤에 지운다
+    removeReports(ROOT, round.eventId);
     writeFileSync(LOADED_AT, JSON.stringify({ ...loadedAt(), [round.key]: nowMs }));
   }
 }
