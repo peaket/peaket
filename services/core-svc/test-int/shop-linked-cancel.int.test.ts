@@ -161,7 +161,8 @@ describe('게시 조건(POL-037, ADR-0674 결정 1·2)', () => {
     expect(r.verified).toEqual([[PROMOTER, { legalName: '(주)피켓공연', representative: '김대표', verifiedAt }]]);
   });
 
-  test('V-T46 ADR-0674 지급대행이 모두 꺼진 환경에서는 정산 계좌를 요구하지 않는다', async () => {
-    expect(await readiness({ ...REGISTERED, tossEnabled: false, portoneEnabled: false, complete: false }).sellers.prepareToSell(PROMOTER)).toEqual([]);
+  test('V-T46 ADR-0674 예금주를 조회할 수 없어 계좌를 등록할 길이 없는 환경에서는 정산 계좌를 요구하지 않는다', async () => {
+    await admin.pool.query('update promoter set verified_at = now() where id = $1', [PROMOTER]);
+    for (const tossEnabled of [false, true]) expect(await readiness({ ...REGISTERED, tossEnabled, portoneEnabled: false, complete: false }).sellers.prepareToSell(PROMOTER)).toEqual([]);
   });
 });

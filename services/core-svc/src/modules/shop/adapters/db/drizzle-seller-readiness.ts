@@ -43,9 +43,8 @@ export class DrizzleSellerReadiness implements SellerReadiness {
     const missing: SellerMissing[] = [];
     if (!seller) missing.push('SELLER_INFO');
     if (!verifiedAt) missing.push('BUSINESS_VERIFICATION');
-    // 지급대행이 모두 꺼진 환경에는 등록할 곳이 없다(판매 승인 조건과 같은 예외, settlement §3)
-    const hasAgency = registration.tossEnabled || registration.portoneEnabled;
-    if (hasAgency && !registration.complete) missing.push('PAYOUT_ACCOUNT');
+    // 예금주는 포트원으로만 조회한다. 꺼져 있으면 정산 계좌를 등록할 길이 없으므로 요구하지 않는다. 돈은 계좌와 결제사 등록이 끝날 때까지 지급이 보류된다(ADR-0674 결정 3)
+    if (registration.portoneEnabled && !registration.complete) missing.push('PAYOUT_ACCOUNT');
     if (seller && verifiedAt && missing.length === 0) await this.payout.verifySeller(promoterId, { legalName: seller.legalName, representative: seller.representative, verifiedAt });
     return missing;
   }

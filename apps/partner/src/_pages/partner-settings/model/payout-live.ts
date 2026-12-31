@@ -100,7 +100,7 @@ export function payoutProblemMessage(problem: PayoutProblem): string {
   }
   if (problem.status === 409 && type === 'payout-seller-unverified') return '판매자 정보가 덜 채워져 정산 계좌를 받을 수 없습니다. 판매자 정보에서 상호, 대표자, 사업자등록번호, 전자우편, 전화를 모두 채운 뒤 다시 시도해 주세요';
   if (problem.status === 400) return '은행, 계좌번호(숫자 6~20자리), 예금주(100자 안)를 다시 확인해 주세요';
-  if (problem.status === 503 && type === 'payout-holder-lookup-unavailable') return '지금은 예금주를 확인할 수 없습니다. 잠시 뒤 다시 시도해 주세요';
+  if (problem.status === 503 && type === 'payout-holder-lookup-unavailable') return '지금은 예금주를 확인할 수 없어 계좌를 받지 못했습니다. 잠시 뒤 다시 시도하고, 계속되면 파트너 지원에 문의해 주세요';
   if (problem.status >= 500) return '지금은 정산 계좌를 바꿀 수 없습니다. 잠시 뒤 다시 시도해 주세요';
   return '정산 계좌를 바꾸지 못했습니다. 다시 시도해 주세요';
 }

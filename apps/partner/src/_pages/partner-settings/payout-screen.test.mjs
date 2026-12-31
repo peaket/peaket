@@ -134,7 +134,7 @@ test('J-T42 ① 계좌 칸이 모자라면 내지 않고 재인증 토큰을 아
 for (const [what, answer, words, reads] of [
   ['예금주 불일치(422)', status(422, 'payout-account-holder-mismatch'), /예금주가 판매자 상호나 대표자와 같은 계좌만 받습니다/, 1],
   ['재인증 만료(403)', status(403, 'reauth-required'), /재인증이 끝났거나 이미 썼습니다/, 1],
-  ['예금주 확인 불가(503)', status(503, 'payout-holder-lookup-unavailable'), /지금은 예금주를 확인할 수 없습니다/, 2],
+  ['예금주 확인 불가(503)', status(503, 'payout-holder-lookup-unavailable'), /지금은 예금주를 확인할 수 없어.*파트너 지원에 문의/, 2],
 ]) {
   test(`J-T42 ① ${what}이면 계좌번호와 쓴 토큰을 버리고 까닭과 함께 재인증부터 다시 하며, 은행과 예금주는 남긴다`, async (t) => {
     const { s } = await openPayout(t, { [CHANGE]: answer });
