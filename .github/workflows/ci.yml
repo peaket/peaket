@@ -161,28 +161,39 @@ jobs:
           # 분석 마감 실행기(OPS-240, ADR-0526 결정 15). dbt와 모델(data/)을 함께 담는다
           - dockerfile: services/close-runner/Dockerfile
             image: close-runner
+          # 아래 buildOnly 열 개는 빌드와 스모크만 하고 공개 저장소(GHCR)에 게시하지 않는다. 게시는 소유자가 정한 뒤 그 줄을 지운다(2026-12-31)
           # 판매 핵심 서버 셋. 합본(bundle)은 local·ci 전용이라 운영은 저마다의 이미지로 띄운다(docs/devops.md §4.1)
           - dockerfile: services/queue-svc/Dockerfile
             image: queue-svc
+            buildOnly: true
           - dockerfile: services/purchase-svc/Dockerfile
             image: purchase-svc
+            buildOnly: true
           - dockerfile: services/payment-svc/Dockerfile
             image: payment-svc
+            buildOnly: true
           # 스트림 작업자 넷과 심장 박동(docs/streaming.md §1), 경보 티켓 중계(F-01-6), 변경 동결 달력(F-02-3)
           - dockerfile: services/ops-rt/Dockerfile
             image: ops-rt
+            buildOnly: true
           - dockerfile: services/analytics-ingest/Dockerfile
             image: analytics-ingest
+            buildOnly: true
           - dockerfile: services/inv-ingest/Dockerfile
             image: inv-ingest
+            buildOnly: true
           - dockerfile: services/trust-reassess/Dockerfile
             image: trust-reassess
+            buildOnly: true
           - dockerfile: services/rt-pulse/Dockerfile
             image: rt-pulse
+            buildOnly: true
           - dockerfile: services/alert-issue-relay/Dockerfile
             image: alert-issue-relay
+            buildOnly: true
           - dockerfile: services/freeze-calendar/Dockerfile
             image: freeze-calendar
+            buildOnly: true
           - dockerfile: packages/platform/template/Dockerfile
             image: example-svc
           # 한 프로세스 합본(증명 핵심 측정의 무대, BUILD_ORDER PRF-215). 서비스 넷과 릴레이가 같은 이미지다
@@ -194,7 +205,7 @@ jobs:
       image: ${{ matrix.image }}
       # 게시는 develop/main 푸시에서만 한다. 릴리스·핫픽스 가지 푸시는 빌드만 하고,
       # 이미지 게시는 main 병합 뒤의 CI가 맡는다(릴리스 가지 첫 푸시의 GHCR 403을 피한다).
-      publish: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') }}
+      publish: ${{ !matrix.buildOnly && github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') }}
 
   # 규칙 모델 검사(docs/verification.md §2.2): 명세·검사 도구가 바뀌면 시뮬레이션, 명세 목록이 적은 관련 ADR이 바뀌면 TLC 전수 검사(PR에서만 전수 검사, 가지 푸시는 시뮬레이션)
   spec-check:

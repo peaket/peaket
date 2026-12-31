@@ -588,7 +588,10 @@ test('RELEASE-1.0.0 이미지 게시는 develop/main 푸시만 하고 릴리스 
 
 test('RELEASE-1.0.0 ci.yml image 잡은 publish 입력을 넘기고 build-image.yml은 그 입력으로만 게시한다', () => {
   const ci = readFileSync(join(REPO, '.github', 'workflows', 'ci.yml'), 'utf8');
-  assert.match(ci, /publish:\s*\$\{\{ github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/develop' \|\| github\.ref == 'refs\/heads\/main'\) \}\}/);
+  assert.match(ci, /publish:\s*\$\{\{ !matrix\.buildOnly && github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/develop' \|\| github\.ref == 'refs\/heads\/main'\) \}\}/);
+  // 공개 저장소에 게시하는 이미지는 소유자가 정한다. 새 이미지는 buildOnly로 더하고, 게시하기로 하면 여기에도 적는다
+  const published = [...ci.matchAll(/^ {12}image: (\S+)\n(?! {12}buildOnly: true)/gm)].map((m) => m[1]);
+  assert.deepEqual(published.sort(), ['bundle', 'close-runner', 'evidence-collector', 'example-svc', 'inv-forensics', 'ops-svc', 'pg-simulator', 'v0-monolith']);
   const build = readFileSync(join(REPO, '.github', 'workflows', 'build-image.yml'), 'utf8');
   assert.match(build, /publish:\n\s+description:[^\n]*\n\s+type: boolean\n\s+default: false/);
   assert.match(build, /if: \$\{\{ !cancelled\(\) && inputs\.publish \}\}/);
