@@ -2,7 +2,7 @@
 // 읽는 표를 kind로 가른다: REFUND는 환급 대기 취소(order_cancellation), COMPENSATION은 배상(compensation).
 // 계좌 대기 취소와 배상 대기 행을 읽고, count+1·next_at과 Outbox를 한 트랜잭션에 쓴다.
 // claim의 조건(count = 읽을 때 값)이 두 파드의 동시 발송을 막는다: 진 쪽은 0행을 받고 보내지 않는다.
-import { and, eq, isNull, lte, sql } from 'drizzle-orm';
+import { and, eq, isNull, lte, or, sql } from 'drizzle-orm';
 import { DATABASE, type Clock, type Database, writeOutbox } from '@peaket/platform';
 import { orderCancellation, purchaseOrder } from '../../../booking/index.js';
 import type { AccountNoticeRow, AccountNoticeSource } from '../../domain/account-request.js';
@@ -44,7 +44,8 @@ export class DrizzleAccountNoticeSource implements AccountNoticeSource {
             eq(orderCancellation.status, 'REFUND_PENDING'),
             isNull(orderCancellation.refundFailedAt),
             sql`${orderCancellation.refundAccountRequiredAt} is not null`,
-            lte(orderCancellation.refundAccountNoticeNextAt, now),
+            // 보낼 시각이 빈 줄은 예전 회차 취소가 남긴 것이다. 아직 한 번도 묻지 않았으므로 지금 보낸다
+            or(lte(orderCancellation.refundAccountNoticeNextAt, now), isNull(orderCancellation.refundAccountNoticeNextAt)),
           ),
         )
         .limit(limit);

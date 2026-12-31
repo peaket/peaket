@@ -204,6 +204,8 @@ function outcomeOf(status: 'REFUNDED' | 'REFUND_PENDING' | 'FAILED', error: stri
 
 /** 미리보기의 주문별 배상 목록을 확정까지 들고 있는 시간 1시간 [가정]. 그 뒤 확정은 옛 호출과 같이 다시 계산한다 */
 export const EVENT_REFUND_PREVIEW_TTL_MS = 60 * 60_000;
+/** 연기 요청에 늦게 발권된 표를 찾는 간격 [가정] */
+const POSTPONED_SWEEP_INTERVAL_MS = 60_000;
 /** 프로세스 안에 들고 있는 미리보기 수 상한 [가정] */
 const EVENT_REFUND_PREVIEW_CACHE = 100;
 
@@ -219,6 +221,8 @@ export class EventRefundService {
   readonly #onsaleCappedLogged = new Set<string>();
   /** 멈춘 몫(요청·결제사·멈춘 시각)마다 이 프로세스가 마지막으로 다시 알린 시간 수 */
   readonly #pauseReminders = new Map<string, number>();
+  /** 연기 요청마다 늦게 발권된 표를 마지막으로 찾은 시각 */
+  readonly #postponedSweptAtMs = new Map<string, number>();
   /** 지난 틱이 마지막으로 본 진행 중 요청. 다음 틱은 그다음부터 본다(할 일이 없는 요청이 뒤의 환급을 막지 않게) */
   #lastActive: string | undefined;
 
@@ -715,6 +719,7 @@ export class EventRefundService {
   async #runRequest(request: EventCancellationRequest, nowMs: number): Promise<number> {
     if (request.status === 'COMPLETED' || request.status === 'REJECTED') return 0;
     await this.#remindPauses(request, nowMs);
+    if (request.kind === 'POSTPONE') await this.#sweepPostponed(request, nowMs);
     const sweeping = request.kind === 'CANCEL' && this.o.items !== undefined && this.o.openOrders !== undefined;
     let targets: readonly EventRefundTarget[] | undefined;
     if (sweeping && (request.status === 'RUNNING' || request.status === 'PAUSED')) {
@@ -792,6 +797,32 @@ export class EventRefundService {
       outbox,
       ...(compensations.length > 0 ? [{ compensations }] : []),
     );
+  }
+
+  /**
+   * 연기를 확정하기 전에 만든 주문이 나중에 입금·발권을 마치면 신청 대상에 더하고 연기를 알린다(ADR-0671 결정 9, transfer-refund §5 '연기').
+   * 연기 뒤에 산 표는 바뀐 날짜를 보고 산 것이라 더하지 않는다. 입장 시작 뒤 보류한 취소의 표는 이미 환급을 기다리므로 더하지 않는다.
+   * 일찍 닫은 요청(RUNNING)도 보지 않는다.
+   * 신청 기간은 몇 주가 될 수 있어 요청마다 1분 [가정]에 한 번만 대상을 다시 읽는다
+   */
+  async #sweepPostponed(request: EventCancellationRequest, nowMs: number): Promise<void> {
+    if (!this.o.items || request.status === 'RUNNING' || !this.#windowOpen(request)) return;
+    if (nowMs - (this.#postponedSweptAtMs.get(request.requestId) ?? -Infinity) < POSTPONED_SWEEP_INTERVAL_MS) return;
+    const existing = await this.o.store.items(request.requestId);
+    const tickets = new Set(existing.map((i) => i.ticketId));
+    const late = (await this.#targets(request.eventId)).filter((t) => !tickets.has(t.ticketId) && t.pendingCancellationId === undefined && t.bookedAtMs < request.createdAtMs);
+    this.#postponedSweptAtMs.set(request.requestId, nowMs);
+    if (late.length === 0) return;
+    const knownOrders = new Set(existing.map((i) => i.orderId));
+    const newOrderTargets = late.filter((t) => !knownOrders.has(t.orderId));
+    const outbox = newOrderTargets.length > 0 ? (this.o.fanNotifier?.confirmed(request, newOrderTargets, nowMs) ?? []) : [];
+    await this.o.items.addItems(
+      request.requestId,
+      late.map((t) => itemOf(request.requestId, t, 'POSTPONE', nowMs)),
+      outbox,
+    );
+    const items = await this.o.store.items(request.requestId);
+    await this.o.store.updateLocked(request.requestId, (current) => (ended(current) ? undefined : { ...current, progress: progressOf(items, pausedOf(current), this.#windowOpen(current)), updatedAtMs: nowMs }));
   }
 
   async #closeWindowNow(request: EventCancellationRequest, closedBy: string): Promise<void> {

@@ -8,6 +8,7 @@ interface Row {
   request_id: string;
   cancellation_id: string;
   applied: boolean;
+  confirmed_at: Date | string;
   postponed_to: Date | string;
   closes_at: Date | string;
 }
@@ -18,7 +19,7 @@ export class DrizzlePostponementRefunds implements PostponementRefunds {
   async find(q: { readonly eventId: string; readonly ticketId: string; readonly nowMs: number }): Promise<PostponementRefund | undefined> {
     const r = await this.database.db.execute(sql`
       select r.id::text as request_id, i.cancellation_id::text as cancellation_id, i.applied_at is not null as applied,
-             r.postponed_to, r.refund_window_closes_at as closes_at
+             r.created_at as confirmed_at, r.postponed_to, r.refund_window_closes_at as closes_at
         from event_cancellation_request r
         join event_refund_item i on i.request_id = r.id and i.ticket_id = ${q.ticketId}::uuid
        where r.event_id = ${q.eventId}::uuid and r.kind = 'POSTPONE' and r.status in ('APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW')
@@ -32,6 +33,7 @@ export class DrizzlePostponementRefunds implements PostponementRefunds {
       requestId: row.request_id,
       cancellationId: row.cancellation_id,
       applied: row.applied,
+      confirmedAtMs: new Date(row.confirmed_at).getTime(),
       postponedToMs: new Date(row.postponed_to).getTime(),
       refundWindowClosesAtMs: new Date(row.closes_at).getTime(),
     };

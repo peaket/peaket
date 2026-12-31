@@ -215,6 +215,8 @@ export interface PostponementRefund {
   readonly requestId: string;
   /** 연기 확정 때 그 표에 정해 둔 취소 ID. 팬 신청과 뒤에서 도는 실행기가 함께 써서 결제사 취소가 한 번이다 */
   readonly cancellationId: string;
+  /** 연기를 확정한 시각. 그 전의 입장 기록은 바뀌기 전 날짜의 것이다 */
+  readonly confirmedAtMs: number;
   readonly postponedToMs: number;
   readonly refundWindowClosesAtMs: number;
   /** 이미 신청해 처리 중이거나 끝났다 */

@@ -2,8 +2,7 @@
 // 견적을 부르지 않고(공제 0, 권면 전액), 좌석을 되돌리지 않으며(ADR-0280 결정 3), 결제자·보유자·양도·입장·공연 시작과 무관하다.
 // 차례: ① 보류 취소(REQUESTED) 표는 그 행을 조건부로 전환(그사이 집혔으면 cancellation-in-progress) ② 아니면 ticket-svc 표 끝내기 → 취소 행 쓰기
 // ③ 결제사 취소(cancel-{취소 ID}) → 환급 상태. 티켓 단계가 실패하면 결제사로 보내지 않은 실패(NOT_SENT)라 일괄 환불이 결제사 실패로 세지 않고 재시도한다.
-import { eventStartsAtOf } from './quote-cancellation.js';
-import { calendarDaysBefore, type BusinessCalendar } from '../domain/refund-policy.js';
+import { eventStartsAtOf, calendarDaysBefore, type BusinessCalendar } from '../domain/refund-policy.js';
 import type { CancellationOrders, CancellationWrites, PaymentCancellations } from '../domain/ports.js';
 import type { EventRefundTarget } from '../domain/event-refund.js';
 import type { EventRefundCanceller, EventTicketCancellations, PendingCancellationConversions } from '../domain/event-refund-ports.js';

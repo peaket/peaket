@@ -23,6 +23,8 @@ const notPayer = () => new ProblemError({ type: 'not-payer', status: 403, title:
 const conflict = () => new ProblemError({ type: 'cancellation-conflict', status: 409, title: '지금은 취소할 수 없습니다' });
 /** 견적을 본 뒤 환급액이 달라졌다(ADR-0671, openapi createTicketCancellation 409) */
 const refundAmountChanged = () => new ProblemError({ type: 'refund-amount-changed', status: 409, title: '환급액이 달라졌습니다. 다시 확인해 주세요' });
+/** 연기된 공연에 이미 입장한 표(ADR-0671 결정 7) */
+const ticketEntered = () => new ProblemError({ type: 'ticket-entered', status: 409, title: '이미 입장한 티켓은 취소할 수 없습니다' });
 const entryStarted = () => new ProblemError({ type: 'entry-started', status: 409, title: '입장이 시작되어 할 수 없습니다' });
 /** 양도 요청 중이거나 남이 가진 티켓(R-T3, docs/features/transfer-refund.md §9 1번, 돌려받은 뒤 취소한다) */
 const transferPending = () => new ProblemError({ type: 'transfer-pending', status: 409, title: '양도 요청을 철회한 뒤 취소할 수 있습니다' });
@@ -51,6 +53,8 @@ export function problemOf(status: QuoteCancellationResult['status'] | CancelTick
       return notPayer();
     case 'EVENT_STARTED':
       return entryStarted();
+    case 'TICKET_ENTERED':
+      return ticketEntered();
     case 'TRANSFER_PENDING':
     case 'TICKET_NOT_HELD':
       return transferPending();

@@ -130,16 +130,34 @@ describe('쓸어 담기의 목록 밖 값 [BAT-420 검증 살아남은 것]', ()
     expect(confirmedMessages).toHaveLength(1);
   });
 
-  test('R-T37 ⑥ 연기(POSTPONE) 요청은 멈춘 동안에도 쓸어 담지 않는다(대상이 늘어도 항목을 더하지 않는다)', async () => {
+  test('R-T37 연기 확정 전에 만든 주문이 나중에 발권되면 신청 대상에 더하고 한 번 알린다. 연기 뒤에 산 표와 보류 취소 표는 더하지 않는다', async () => {
     const f = fixture();
     await f.startPostpone();
-    expect(await f.store.items(REQUEST)).toHaveLength(1);
+    const late = target(6);
+    const boughtAfter = target(8, { bookedAtMs: NOW + 1 });
+    const pending = target(9, { pendingCancellationId: '0194c400-0000-7000-8000-0000000004fe' });
+    f.world.targets = [target(1), late, boughtAfter, pending];
+    await f.service.runDue();
+    const items = await f.store.items(REQUEST);
+    expect(items.map((i) => i.ticketId).sort()).toEqual([target(1).ticketId, late.ticketId].sort());
+    // 신청은 팬이 한다: 더하기만 하고 환급하지 않는다
+    expect(items.find((i) => i.ticketId === late.ticketId)).toMatchObject({ status: 'PENDING', cancellationId: eventRefundCancellationId(REQUEST, late.ticketId) });
+    expect(items.find((i) => i.ticketId === late.ticketId)?.appliedAtMs).toBeUndefined();
+    expect(f.cancels).toEqual([]);
+    expect(f.confirmedOrders).toEqual([[target(1).orderId], [late.orderId]]);
+    expect(await f.service.get(REQUEST)).toMatchObject({ status: 'REFUND_WINDOW', progress: { total: 2 } });
+    await f.service.runDue();
+    expect(f.confirmedOrders).toHaveLength(2);
+  });
+
+  test('R-T37 멈춘 연기 요청에도 늦게 발권된 표를 더한다(신청 대상만 늘고 상태는 그대로다)', async () => {
+    const f = fixture();
+    await f.startPostpone();
     await f.service.pause({ requestId: REQUEST, reason: '수동 정지' });
-    expect((await f.service.get(REQUEST)).status).toBe('PAUSED');
     f.world.targets = [target(1), target(6)];
     await f.service.runDue();
-    expect((await f.store.items(REQUEST)).map((i) => i.ticketId)).toEqual([target(1).ticketId]);
-    expect(f.confirmedOrders).toHaveLength(1);
+    expect(await f.store.items(REQUEST)).toHaveLength(2);
+    expect((await f.service.get(REQUEST)).status).toBe('PAUSED');
     expect(f.cancels).toEqual([]);
   });
 

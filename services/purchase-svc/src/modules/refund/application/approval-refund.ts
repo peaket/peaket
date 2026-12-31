@@ -13,8 +13,7 @@ import { compensationCancellationId } from '../../booking/index.js';
 import { approvalCancellationId, refundKeyOf, refundRetryDelayMs, type CancellationOrderView, type CancellationRecord } from '../domain/cancellation.js';
 import type { ApprovalCompensations, ApprovalEntryRecords, ApprovalRefundWrites, ApprovalWriteLost, CancellationOrders, CancellationWrites, PaymentCancellations, TicketCancellations } from '../domain/ports.js';
 import type { CancellationReason } from '../domain/cancellation.js';
-import { ENTRY_CLOSE_SAFE_MS } from '../domain/refund-policy.js';
-import { eventStartsAtOf } from './quote-cancellation.js';
+import { eventStartsAtOf, ENTRY_CLOSE_SAFE_MS } from '../domain/refund-policy.js';
 
 export type ApprovalRefundKind = 'SYSTEM_FAULT_REFUND' | 'DISCRETIONARY_WAIVER' | 'MINOR_CONTRACT_CANCEL';
 export type ApprovalRefundStatus = 'REFUNDED' | 'REFUND_PENDING' | 'REQUESTED';

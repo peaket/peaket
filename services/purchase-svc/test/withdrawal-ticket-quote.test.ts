@@ -53,7 +53,7 @@ const eventAt = (eventStartsAtMs: number, entryOpensAtMs?: number): EventConfig 
 /** 기준일(2026-11-19)에서 N일 뒤의 한국 12:00(03:00Z). N=0은 같은 날 12:00이라 아직 공연 전이다 */
 const startDaysAfter = (days: number): number => Date.parse('2026-11-19T03:00:00Z') + days * DAY;
 
-function harness(o: { rows?: WithdrawalTicket[] | Error; configs?: Map<string, EventConfig>; withCancelTicket?: boolean; store?: (q: { accountId: string; statementTimeoutMs: number }) => Promise<WithdrawalTicket[]> } = {}) {
+function harness(o: { rows?: WithdrawalTicket[] | Error; configs?: Map<string, EventConfig>; withCancelTicket?: boolean; postponed?: boolean; store?: (q: { accountId: string; statementTimeoutMs: number }) => Promise<WithdrawalTicket[]> } = {}) {
   const reads: QuoteCall[] = [];
   const cancels: CancelCall[] = [];
   const configs = o.configs ?? new Map<string, EventConfig>();
@@ -70,6 +70,7 @@ function harness(o: { rows?: WithdrawalTicket[] | Error; configs?: Map<string, E
     },
     configs: { config: async (eventId) => configs.get(eventId) },
     calendar: new WeekendBusinessCalendar(),
+    ...(o.postponed ? { postponements: { find: async () => ({ requestId: 'r', cancellationId: 'c', confirmedAtMs: 0, postponedToMs: 0, refundWindowClosesAtMs: 0, applied: false }) } } : {}),
     // 견적은 취소할 수 있는 조립(ticket-svc 주소 있음)에서만 난다
     ...(o.withCancelTicket === false
       ? {}
@@ -94,6 +95,14 @@ async function quoteOne(daysBefore: number, o: { price?: number; nowMs?: number;
   const h = harness({ rows: [row(eventId, { ...(o.price !== undefined ? { price: o.price } : {}) })], configs });
   return { q: await h.quote(o.nowMs ?? NOW), h, eventStartsAtMs };
 }
+
+describe('연기된 회차(ADR-0671)', () => {
+  test('I-T26① 연기 환급을 신청할 수 있는 표는 탈퇴 견적에서도 공제가 0원이다', async () => {
+    const configs = new Map([['ev-postponed', eventAt(startDaysAfter(1))]]);
+    const { quote } = harness({ rows: [row('ev-postponed')], configs, postponed: true });
+    expect(await quote()).toMatchObject({ count: 1, deductionAmount: 0, refundAmount: PRICE });
+  });
+});
 
 describe('POL-032 구간과 끝수(I-T26 ①)', () => {
   const CASES: Array<[number, number, number]> = [

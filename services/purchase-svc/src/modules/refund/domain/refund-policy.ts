@@ -136,6 +136,14 @@ export interface RefundQuote {
   readonly refundAfterEntryClose: boolean;
 }
 
+/** 판매 종료와 공연 시작의 사이(판매는 공연 시작 24시간 전에 끝난다) */
+const EVENT_START_OFFSET_MS = 24 * 60 * 60 * 1000;
+
+/** 공연 시작 = 판매 종료(공연 시작 24시간 전) + 24시간 */
+export function eventStartsAtOf(saleEndsAtMs: number): number {
+  return saleEndsAtMs + EVENT_START_OFFSET_MS;
+}
+
 /** 입장 시작은 공연 시작 24시간 전보다 이를 수 없다(회차 등록 규칙, core-svc checkEventDraft) */
 export const ENTRY_OPENS_EARLIEST_MS = 24 * 60 * 60 * 1000;
 

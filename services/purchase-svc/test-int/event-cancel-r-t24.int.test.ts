@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { startGrpcServer } from '../../ticket-svc/src/grpc-server.js';
 import { DrizzleTicketStore } from '../../ticket-svc/src/modules/ticket/adapters/db/drizzle-ticket-store.js';
 import { DrizzleScannerGateStore } from '../../ticket-svc/src/modules/scanner/adapters/db/drizzle-scanner-gate-store.js';
+import { postponeEvent } from '../../ticket-svc/src/modules/ticket/adapters/db/event-entry-time.js';
 import { TicketService } from '../../ticket-svc/src/modules/ticket/application/ticket-service.js';
 import { ticketPackage, ticketServiceHandlers } from '../../ticket-svc/src/modules/ticket/inbound/ticket.grpc.js';
 import { migrateTicket } from '../../ticket-svc/scripts/migrate.mjs';
@@ -67,7 +68,7 @@ import {
 } from '../../payment-svc/src/modules/payment/server.js';
 import type { PaymentGatewayPort } from '../../payment-svc/src/modules/payment/domain/payment-gateway.js';
 import { migratePayment } from '../../payment-svc/scripts/migrate.mjs';
-import { GrpcPaymentCancellations, HttpRefundAccountNotice } from '../src/modules/refund/index.js';
+import { AccountRequestNotices, DrizzleAccountNoticeSource, GrpcPaymentCancellations, HttpRefundAccountNotice } from '../src/modules/refund/index.js';
 
 const NOW = Date.parse('2026-11-20T18:30:00+09:00');
 const MINUTE = 60_000;
@@ -1220,8 +1221,11 @@ describe('BAT-420 다시 보기 2 N7 연기 신청 환급의 결제사 거절 [P
       concurrency: 2,
     });
   };
-  const startPostpone = (requestId: string, eventId: string) =>
-    postponeService(NOW, requestId).start({ eventId, requestId, kind: 'POSTPONE', fault: 'ORGANIZER', ruledBy: 'commander-1', confirmedBy: 'operator-2', postponedToMs: NOW + 7 * DAY, refundWindowClosesAtMs: NOW + 3 * DAY });
+  const startPostpone = async (requestId: string, eventId: string) => {
+    // 운영에서는 연기 확정이 ticket-svc의 공연 시작을 바꾼다. 옛 시각이 남으면 입장이 시작된 표로 본다
+    await ticketDb.transaction((tx) => postponeEvent(tx, { eventId, postponedToMs: NOW + 7 * DAY, nowMs: NOW }));
+    return postponeService(NOW, requestId).start({ eventId, requestId, kind: 'POSTPONE', fault: 'ORGANIZER', ruledBy: 'commander-1', confirmedBy: 'operator-2', postponedToMs: NOW + 7 * DAY, refundWindowClosesAtMs: NOW + 3 * DAY });
+  };
   const itemOf = async (requestId: string, ticketId: string) =>
     (await purchaseDb.pool.query<{ status: string; last_error: string | null; cancellation_id: string; claim_token: string | null }>('select status, last_error, cancellation_id, claim_token from event_refund_item where request_id = $1 and ticket_id = $2', [requestId, ticketId])).rows[0];
   const rowOf = async (cancellationId: string) =>
@@ -1764,6 +1768,25 @@ describe('R-T40 회차 취소 일괄 환불의 가상계좌 항목 [PostgreSQL·
     expect((await paymentDb.pool.query('select status, cancelled_amount from payment where id = $1', [va.paymentId])).rows[0]).toEqual({ status: 'APPROVED', cancelled_amount: 0 });
     // 일괄 환불 실패 알림은 없다
     expect(notices).toEqual([]);
+  });
+
+  test('R-T40 ⑤ 일괄 환불이 계좌를 기다리게 둔 두 취소마다 계좌를 묻는 알림이 바로 한 번 나가고, 보낼 시각이 빈 예전 줄도 나간다', async () => {
+    const notices = () =>
+      new AccountRequestNotices({
+        refunds: new DrizzleAccountNoticeSource(purchaseDb, clock, 'REFUND'),
+        compensations: new DrizzleAccountNoticeSource(purchaseDb, clock, 'COMPENSATION'),
+        calendar: new WeekendBusinessCalendar(),
+        clock,
+      });
+    const asked = async () => (await purchaseDb.pool.query<{ n: number }>('select refund_account_notice_count as n from order_cancellation where id = any($1::uuid[]) order by id', [vaCancellations])).rows.map((r) => r.n);
+    const dueAt = await purchaseDb.pool.query<{ at: Date | null }>('select refund_account_notice_next_at as at from order_cancellation where id = any($1::uuid[])', [vaCancellations]);
+    expect(dueAt.rows.map((r) => r.at?.getTime())).toEqual([NOW, NOW]);
+    // 보낼 시각을 쓰지 않던 때의 줄
+    await purchaseDb.pool.query('update order_cancellation set refund_account_notice_next_at = null where id = $1', [vaCancellations[0]]);
+    await notices().run();
+    expect(await asked()).toEqual([1, 1]);
+    await notices().run();
+    expect(await asked()).toEqual([1, 1]);
   });
 
   test('R-T40 ③ 계좌 대기 항목은 자동 정지 기록(event_refund_attempt)에 들지 않고(카드 둘만 SUCCESS), 다음 틱 두 번에 결제사로 다시 가지 않는다', async () => {

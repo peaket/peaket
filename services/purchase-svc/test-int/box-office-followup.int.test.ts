@@ -5,7 +5,7 @@ import { createDatabase, type Database, systemClock } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migratePurchase } from '../scripts/migrate.mjs';
-import { DrizzleBookedOrders } from '../src/modules/booking/index.js';
+import { DrizzleBookedOrders, DrizzleOrderStore } from '../src/modules/booking/index.js';
 import { DrizzlePaperCompensations, DrizzleWalkupSaleStore } from '../src/modules/box-office/index.js';
 import { DrizzleCompensations, DrizzleWalkupSalesInEvent } from '../src/modules/refund/index.js';
 import { seat } from '../test/box-office-world.js';
@@ -50,7 +50,8 @@ describe('종이 표 배상 저장소(PostgreSQL)', () => {
   test('BX-T19 ⑨ 맡긴 송금은 온라인 표의 배상과 같은 바퀴가 결과를 확정한다', async () => {
     const { compensationId } = await store().create({ requestId: randomUUID(), saleId: randomUUID(), eventId: randomUUID(), baseAmount: 100_000, amount: 10_000, receivedBy: randomUUID(), nowMs: NOW });
     await store().saveTransfer({ compensationId, status: 'REQUESTED', accountLast4: '4321', transferId: 'tr-1', nowMs: NOW });
-    const shared = new DrizzleCompensations(database);
+    // 실제 조립처럼 주문 알림을 켠다. 종이 표에는 알릴 주문이 없다
+    const shared = new DrizzleCompensations(database, new DrizzleOrderStore({ clock: systemClock }));
     expect((await shared.listRequested(100)).find((c) => c.compensationId === compensationId)).toMatchObject({ transferId: 'tr-1', amount: 10_000 });
     expect(await shared.settleRequested(compensationId, { status: 'PAID', receivableId: randomUUID(), nowMs: NOW })).toBe(true);
     expect((await store().find(compensationId))?.status).toBe('PAID');

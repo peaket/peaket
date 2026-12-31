@@ -2,8 +2,9 @@
 // (architecture §8.6 '자주 놓친 결함': 시작 파일 조립은 시험 조립과 따로).
 // ticket-svc 주소(GrpcTicketCancellations)가 있으면 그것을 쓰고, 없으면 local·ci만 대역(모든 표 found 참·entered 거짓)이며 그 밖 환경은 시작 실패다.
 // 팬 취소의 재인증 확인기 조립(fanReauthGateFromEnv, BAT-415-reauth)도 같은 규칙이다.
+import { readFileSync } from 'node:fs';
 import type { Clock, ReauthJtiStore } from '@peaket/platform';
-import type { EntryRecords, EntryRecordView, ReauthGate } from './modules/refund/index.js';
+import { type EntryRecords, type EntryRecordView, parseHolidayCalendar, type ReauthGate, WeekendBusinessCalendar } from './modules/refund/index.js';
 import { type FanReauthResult, JwksFanReauthGate } from './modules/refund/adapters/jwks-fan-reauth-gate.js';
 
 /** 대역을 받는 환경(ticket-svc 없이 도는 로컬·CI). PEAKET_ENV가 없으면 운영으로 보고 대역을 쓰지 않는다(identity 조립과 같은 fail-closed) */
@@ -31,6 +32,15 @@ export function entryRecordsFromEnv(o: { readonly env: Readonly<Record<string, s
   return {
     lookup: async (ticketIds) => new Map<string, EntryRecordView>(ticketIds.map((id) => [id, { found: true, entered: false }])),
   };
+}
+
+/**
+ * 환급 기한과 계좌 요청이 세는 영업일 달력. 공휴일 파일(PEAKET_HOLIDAY_CALENDAR_FILE)이 없으면 주말만 뺀다.
+ * API와 릴레이가 같은 날짜를 세도록 둘 다 이 함수를 쓴다. @throws 파일을 읽지 못하거나 모양이 틀림
+ */
+export function businessCalendarFromEnv(env: Readonly<Record<string, string | undefined>>): WeekendBusinessCalendar {
+  const file = env.PEAKET_HOLIDAY_CALENDAR_FILE;
+  return present(file) ? parseHolidayCalendar(readFileSync(file!, 'utf8')) : new WeekendBusinessCalendar();
 }
 
 /** local·ci의 발급자 기본값 [가정](재인증을 받는 다른 서비스와 같다, docs/features/transfer-refund.md §3.1 '시작 조립') */

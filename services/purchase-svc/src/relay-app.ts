@@ -109,10 +109,9 @@ import {
   RefundRetryLoop,
   AccountRequestNotices,
   DrizzleAccountNoticeSource,
-  WeekendBusinessCalendar,
 } from './modules/refund/index.js';
 import { compensatedSeatReturns } from './compensated-seats.js';
-import { entryRecordsFromEnv, requireOpsInternalToken } from './refund-wiring.js';
+import { businessCalendarFromEnv, entryRecordsFromEnv, requireOpsInternalToken } from './refund-wiring.js';
 import {
   DrizzleSeatRebuildSource,
   DrizzleSeatSales,
@@ -299,6 +298,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
   const eventRefundBuckets = new PgTokenBuckets({ ratePerSecond: eventRefundPgRate, burst: eventRefundPgRate, clock });
   // GAT-120 잔여(ADR-0404, R-T53): 대형·중형 온세일 윈도우에는 실행기 틱이 새 묶음을 미룬다(이미 시작한 묶음은 끝낸다, 최대 70분).
   // 일정은 core-svc 내부 경로(GET /internal/v1/events/onsale-opens)를 1분 [가정]마다 읽고, 못 읽으면 마지막 일정·SEV3다. 주소가 없으면(local·ci) 미루지 않는다
+  const businessCalendar = businessCalendarFromEnv(o.env ?? {});
   const eventRefundOnsaleCalendar = onsaleCalendarOf(o.env, clock);
   // F-07-8 I-06(R-T47 ③): 틱 끝의 배상 송금 결과 확정. payment-svc 배상 송금 gRPC(GetCompensationTransfer)가 있을 때만 만든다
   const compensationLookup = paymentCancelAddress ? new GrpcCompensationTransfer({ address: paymentCancelAddress }) : undefined;
@@ -393,7 +393,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
               orders: new DrizzleCancellationOrders(o.serviceDatabase, new SeatMapSaleConfigs(o.seatMap)),
               writes: refundWrites,
               payments: paymentCancels,
-              calendar: new WeekendBusinessCalendar(),
+              calendar: businessCalendar,
             }),
             postpone: new CancelTicketEventRefund(
               new CancelTicket({
@@ -402,12 +402,12 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
                 tickets: refundTicketCancels,
                 payments: paymentCancels,
                 seats: new DrizzleSeatReturns(new DrizzleSeatSales(o.serviceDatabase, seatEvents), soldSeatMap, new RedisSeatReturnNotices(o.redis)),
-                calendar: new WeekendBusinessCalendar(),
+                calendar: businessCalendar,
               }),
             ),
           }),
           attempts: new DrizzleEventRefundAttempts(o.serviceDatabase),
-          fanNotifier: new OutboxEventRefundFanNotifier(o.orderEventCodec),
+          fanNotifier: new OutboxEventRefundFanNotifier(o.orderEventCodec, businessCalendar),
           ...(opsClient ? { notice: new HttpRefundFailureNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN), alert: new HttpEventRefundAlert(opsClient) } : {}),
           nowMs: () => clock.now(),
           deadlineMs: () => clock.now() + EVENT_REFUND_TICKET_DEADLINE_MS,
@@ -531,7 +531,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
                 accountRequests: new AccountRequestNotices({
                   refunds: new DrizzleAccountNoticeSource(o.serviceDatabase, ctx.clock, 'REFUND'),
                   compensations: new DrizzleAccountNoticeSource(o.serviceDatabase, ctx.clock, 'COMPENSATION'),
-                  calendar: new WeekendBusinessCalendar(),
+                  calendar: businessCalendar,
                   clock: ctx.clock,
                   ...(o.orderEventCodec ? { codec: o.orderEventCodec } : {}),
                 }),

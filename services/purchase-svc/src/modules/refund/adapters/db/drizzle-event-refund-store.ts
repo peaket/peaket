@@ -449,10 +449,12 @@ export async function finishSideWrites(
 ): Promise<void> {
   const nowMs = clock.now();
   if (w.accountPending) {
-    // 계좌 대기(docs/features/payment.md §6 '계좌 대기'): 재시도 횟수는 그대로, next_refund_at 빔. 이미 쓴 시각은 두고(coalesce) CS '환불 대기' 건은 틱 끝 다시 열기가 연다
+    // 계좌 대기(docs/features/payment.md §6 '계좌 대기'): 팬에게 계좌를 묻는 첫 안내가 바로 나가게 보낼 시각도 함께 쓴다. 재시도 횟수는 그대로, next_refund_at 빔. 이미 쓴 시각은 두고(coalesce) CS '환불 대기' 건은 틱 끝 다시 열기가 연다
     await tx.execute(sql`
       update order_cancellation
-         set refund_account_required_at = coalesce(refund_account_required_at, ${new Date(nowMs)}::timestamptz), next_refund_at = null
+         set refund_account_required_at = coalesce(refund_account_required_at, ${new Date(nowMs)}::timestamptz),
+             refund_account_notice_next_at = coalesce(refund_account_notice_next_at, ${new Date(nowMs)}::timestamptz),
+             next_refund_at = null
        where id = ${w.cancellationId}::uuid
          and event_cancellation_request_id = ${w.requestId}::uuid
          and status = 'REFUND_PENDING'`);

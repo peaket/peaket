@@ -17,7 +17,7 @@ import { eventRefundCancellationId, type EventCancellationRequest, type EventRef
 import type { EventRefundAlert, EventRefundAttemptStore, EventRefundCanceller, EventRefundFailureNotice, EventRefundTargets } from '../src/modules/refund/domain/event-refund-ports.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 // W9-fix1 N3·N8·P3(시험 담당 w9f1-test)
-import { DrizzleEventRefundClaims, eventRefundNoticeKey } from '../src/modules/refund/index.js';
+import { DrizzleEventRefundClaims, DrizzlePostponementRefunds, eventRefundNoticeKey } from '../src/modules/refund/index.js';
 
 const NOW = Date.parse('2026-11-14T08:00:00.000Z');
 const DAY = 86_400_000;
@@ -410,6 +410,32 @@ describe('BAT-420 대상 고르기·쓸어 담기 [PostgreSQL]', () => {
     await s.runDue();
     expect(await count('select count(*) as n from event_refund_item where request_id = $1', [requestId])).toBe(3);
     expect(calls).toHaveLength(3);
+  });
+
+  test('R-T37 연기 전에 만든 주문이 늦게 발권되면 신청 대상에 더하고 연기를 한 번 알린다. 연기 뒤에 만든 주문은 더하지 않는다', async () => {
+    const eventId = randomUUID();
+    const late = await seedRawOrder(eventId, 'AWAITING_DEPOSIT');
+    const after = await seedRawOrder(eventId, 'AWAITING_DEPOSIT');
+    await q('update purchase_order set created_at = $2 where id = $1', [late.orderId, new Date(NOW - DAY)]);
+    await q('update purchase_order set created_at = $2 where id = $1', [after.orderId, new Date(NOW + 1)]);
+    const calls: string[] = [];
+    const s = service(calls);
+    const requestId = randomUUID();
+    await s.start({ eventId, requestId, fault: 'ORGANIZER', ruledBy: 'commander-1', confirmedBy: 'operator-2', kind: 'POSTPONE', postponedToMs: NOW + 7 * DAY });
+    const { ticketId } = await confirmLate(late.orderId, 'AWAITING_DEPOSIT');
+    const bought = await confirmLate(after.orderId, 'AWAITING_DEPOSIT');
+    await s.runDue();
+    await s.runDue();
+    const items = await q<{ ticket_id: string; status: string; applied_at: Date | null }>('select ticket_id, status, applied_at from event_refund_item where request_id = $1', [requestId]);
+    expect(items.rows).toEqual([{ ticket_id: ticketId, status: 'PENDING', applied_at: null }]);
+    expect((await s.get(requestId)).progress.total).toBe(1);
+    expect(calls).toEqual([]);
+    const sent = (await q<{ payload: Buffer }>('select payload from outbox where msg_key = $1', [eventId])).rows.map((r) => JSON.parse(Buffer.from(r.payload).toString('utf8')) as { type: string; orderId: string });
+    expect(sent.map((m) => [m.type, m.orderId])).toEqual([['EVENT_POSTPONED', late.orderId]]);
+    // 더한 표는 신청할 수 있고, 연기 뒤에 산 표는 보통의 취소다
+    const refunds = new DrizzlePostponementRefunds(db);
+    expect(await refunds.find({ eventId, ticketId, nowMs: NOW })).toMatchObject({ requestId, confirmedAtMs: NOW, applied: false });
+    expect(await refunds.find({ eventId, ticketId: bought.ticketId, nowMs: NOW })).toBeUndefined();
   });
 
   test('R-T37 ⑥ 끝나지 않은 주문 수는 일곱 상태만 세고 여섯 끝난 상태는 세지 않는다(실제 SQL 목록)', async () => {

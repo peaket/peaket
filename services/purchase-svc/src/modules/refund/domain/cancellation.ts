@@ -269,6 +269,8 @@ export type CancelTicketResult =
   | { readonly status: 'TICKET_NOT_HELD' }
   | { readonly status: 'TRANSFER_PENDING' }
   | { readonly status: 'EVENT_STARTED' }
+  /** 연기된 공연에 이미 입장한 표다(409 ticket-entered, 아무것도 쓰지 않는다, ADR-0671 결정 7) */
+  | { readonly status: 'TICKET_ENTERED' }
   /** 화면이 보여 준 환급액과 지금 금액이 다르다(409 refund-amount-changed, 아무것도 쓰지 않는다, ADR-0671) */
   | { readonly status: 'REFUND_AMOUNT_CHANGED' }
   /** 그 회차의 회차 취소가 확정됐다(409 event-cancelled, 티켓 단계를 부르지 않는다, BAT-420 리뷰 D5) */

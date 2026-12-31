@@ -187,6 +187,7 @@ services:
       PEAKET_SEAT_REDIS_URL: 좌석 Redis 주소(둘 가운데 하나)
     environment:
       PEAKET_SCANNER_API_ORIGIN: 매표소 기기가 부르는 스캐너 게이트웨이 출처(ticket-svc의 PEAKET_PUBLIC_ORIGIN과 같은 값, ADR-0648). 기기 증명을 견준다. 없으면 요청 머리를 믿게 되므로 staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
+      PEAKET_HOLIDAY_CALENDAR_FILE: 공휴일 달력 파일 자리(ConfigMap 마운트와 함께 넣는다). API와 릴레이가 함께 읽는다. 없으면 취소 공제·환급 기한·계좌 요청이 설·추석을 영업일로 센다
     gap:
       PEAKET_SCHEMA_REGISTRY_URL: 스키마 등록소의 https 주소. 내는 사건을 견주고 결제 결과와 좌석 사건을 읽는다. 없으면 시작하지 않는다(ADR-0357, ADR-0645)
     optional:

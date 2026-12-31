@@ -297,6 +297,14 @@ const valkeyMs = async (): Promise<number> => {
   return Number(t[0]) * 1000 + Math.floor(Number(t[1]) / 1000);
 };
 
+/** 실제 ticket-svc DB의 입장·퇴장 기록 */
+let scanSeq = 5_000_000;
+const scan = (w: World, direction: 'IN' | 'OUT', result: 'PASS' | 'REJECT', atMs: number) =>
+  ticketDb.pool.query(
+    `insert into scan_event (id, event_id, ticket_id, scanner_device_id, direction, method, result, scanned_at_device, known_seq, device_seq, received_at)
+     values ($1, $2, $3, $4, $5, 'QR', $6, $7, 0, $8, $9)`,
+    [randomUUID(), w.eventId, w.ticketId, randomUUID(), direction, result, new Date(atMs), ++scanSeq, new Date(atMs + 1_000)],
+  );
 const cancelOf = (w: World, cancellationId: string, reason: 'USER' | 'FRAUD' | 'EVENT_POSTPONED' = 'USER', nowMs = NOW) =>
   saga.execute({ accountId: w.accountId, ticketId: w.ticketId, cancellationId, reason, nowMs, deadlineMs: 5_000 });
 
@@ -597,18 +605,6 @@ describe('견적·취소 Saga', () => {
     expect(await paymentRow(w.paymentId)).toMatchObject({ status: 'CANCELED', cancelled_amount: PRICE });
   });
 
-  test('GAT080_연기_EVENT_POSTPONED는_입장_시작_뒤에도_공제0원으로_전액환급한다', async () => {
-    const w = await world({ eventStartsAtMs: NOW + 2 * HOUR, entryOpensAtMs: NOW - HOUR });
-    gatewayOutcome = 'CANCELLED';
-    gatewayCalls = [];
-    const cancellationId = randomUUID();
-    await expect(cancelOf(w, cancellationId, 'EVENT_POSTPONED')).resolves.toEqual({ status: 'ACCEPTED', cancellationId, refundAmount: PRICE, refundAfterEntryClose: false });
-    expect(await cancellationRow(cancellationId)).toMatchObject({ status: 'REFUNDED', reason: 'EVENT_POSTPONED', deduction_bp: 0, deduction_amount: 0, refund_amount: PRICE });
-    expect(gatewayCalls).toHaveLength(1);
-    expect(gatewayCalls[0]).toMatchObject({ amount: 'ALL', reason: 'EVENT_POSTPONED' });
-    expect(await paymentRow(w.paymentId)).toMatchObject({ status: 'CANCELED', cancelled_amount: PRICE });
-  });
-
   /** 승인된 연기 요청 하나와 이 표의 환급 항목 */
   const postpone = async (w: World, closesAtMs: number): Promise<{ requestId: string; cancellationId: string }> => {
     const [requestId, cancellationId] = [randomUUID(), randomUUID()];
@@ -627,7 +623,7 @@ describe('견적·취소 Saga', () => {
     return { requestId, cancellationId };
   };
   const postponedSaga = () => {
-    const o = { orders: new DrizzleCancellationOrders(purchaseDb, seatMap), calendar, postponements: new DrizzlePostponementRefunds(purchaseDb) };
+    const o = { orders: new DrizzleCancellationOrders(purchaseDb, seatMap), calendar, postponements: new DrizzlePostponementRefunds(purchaseDb), entries: ticketCancels! };
     const seats = new DrizzleSeatReturns(sales, seatMap, new RedisSeatReturnNotices(redis));
     return { quote: new QuoteCancellation(o), cancel: new CancelTicket({ ...o, tickets: ticketCancels!, payments: paymentCancels!, writes, seats }) };
   };
@@ -649,6 +645,39 @@ describe('견적·취소 Saga', () => {
     // 다시 눌러도 결제사를 또 부르지 않는다
     expect((await cancel.execute({ ...fan, cancellationId: randomUUID(), reason: 'USER', deadlineMs: 5_000 })).status).not.toBe('ACCEPTED');
     expect(gatewayCalls).toHaveLength(1);
+  });
+
+  test('FR-047 바뀐 공연의 입장이 시작된 뒤 신청하면 공제 없이 접수하고, 결제사는 입장 기록을 확인한 뒤에 부르게 남긴다', async () => {
+    const w = await world({ eventStartsAtMs: NOW + 2 * HOUR, entryOpensAtMs: NOW - HOUR });
+    gatewayCalls = [];
+    const { requestId, cancellationId } = await postpone(w, w.eventStartsAtMs);
+    const { quote, cancel } = postponedSaga();
+    const fan = { accountId: w.accountId, ticketId: w.ticketId, nowMs: NOW };
+    expect(await quote.execute(fan)).toMatchObject({ status: 'OK', quote: { deductionAmount: 0, refundAmount: PRICE, refundAfterEntryClose: true } });
+    const mine = randomUUID();
+    const pressed = { ...fan, cancellationId: mine, reason: 'USER' as const, expectedRefundAmount: PRICE, deadlineMs: 5_000 };
+    expect(await cancel.execute(pressed)).toEqual({ status: 'ACCEPTED', cancellationId: mine, refundAmount: PRICE, refundAfterEntryClose: true });
+    expect(await cancellationRow(mine)).toMatchObject({ status: 'REQUESTED', reason: 'USER', deduction_bp: 0, deduction_amount: 0, refund_amount: PRICE });
+    expect(await cancel.execute(pressed)).toMatchObject({ status: 'REPLAYED', cancellationId: mine, refundAfterEntryClose: true });
+    expect(gatewayCalls).toEqual([]);
+    // 연기 요청의 실행기가 이 표를 따로 환급하지 않는다
+    expect(await cancellationRow(cancellationId)).toBeUndefined();
+    expect(await appliedOf(requestId)).toEqual({ applied_at: null, next_attempt_at: null });
+    // 이 파일의 시험은 DB를 함께 쓴다. 뒤 시험의 마감 뒤 환급기가 이 행을 집지 않게 한다
+    await admin.pool.query('update order_cancellation set refund_due_at = null where id = $1', [mine]);
+  });
+
+  test('FR-047 바뀐 공연에 이미 입장한 표는 견적과 취소를 거절하고 티켓을 그대로 둔다', async () => {
+    const w = await world({ eventStartsAtMs: NOW + 2 * HOUR, entryOpensAtMs: NOW - HOUR });
+    gatewayCalls = [];
+    await postpone(w, w.eventStartsAtMs);
+    await scan(w, 'IN', 'PASS', NOW - 10 * 60_000);
+    const { quote, cancel } = postponedSaga();
+    const fan = { accountId: w.accountId, ticketId: w.ticketId, nowMs: NOW };
+    expect(await quote.execute(fan)).toEqual({ status: 'TICKET_ENTERED' });
+    expect(await cancel.execute({ ...fan, cancellationId: randomUUID(), reason: 'USER', deadlineMs: 5_000 })).toEqual({ status: 'TICKET_ENTERED' });
+    expect((await ticketDb.pool.query<{ status: string; n: number }>('select t.status, (select count(*)::int from ticket_cancellation c where c.ticket_id = t.id) as n from ticket t where t.id = $1', [w.ticketId])).rows[0]).toMatchObject({ n: 0 });
+    expect(gatewayCalls).toEqual([]);
   });
 
   test('FR-047 신청 기간이 지난 연기는 보통의 취소로 돌고 연기 항목을 건드리지 않는다', async () => {
@@ -948,13 +977,6 @@ describe('GAT-080 S2 앞 시도가 티켓 단계만 마친 팬 취소 잇기 [�
 // 입장 기록은 실제 ticket-svc DB의 scan_event이고, 실행기는 실제 ticket-svc gRPC GetEntryRecords로 묻는다(ticketCancels).
 // 정본 값: 마감 = 공연 시작 + 50시간(180,000,000ms), 들어감·통과만 입장, 권면 33,333원의 공연 당일 90% 공제 → 공제 29,999·환급 3,334.
 describe('BAT-420 마감 뒤 환급의 입장 기록 대조 [실제 ticket-svc·payment-svc]', () => {
-  let scanSeq = 5_000_000;
-  const scan = (w: World, direction: 'IN' | 'OUT', result: 'PASS' | 'REJECT', atMs: number) =>
-    ticketDb.pool.query(
-      `insert into scan_event (id, event_id, ticket_id, scanner_device_id, direction, method, result, scanned_at_device, known_seq, device_seq, received_at)
-       values ($1, $2, $3, $4, $5, 'QR', $6, $7, 0, $8, $9)`,
-      [randomUUID(), w.eventId, w.ticketId, randomUUID(), direction, result, new Date(atMs), ++scanSeq, new Date(atMs + 1_000)],
-    );
   /** 입장 시작 뒤 팬 취소로 REQUESTED(마감 뒤 환급)를 만든다 */
   const heldCancellation = async () => {
     const w = await world({ eventStartsAtMs: NOW + 2 * HOUR, entryOpensAtMs: NOW - HOUR, ticketPrice: 33_333 });

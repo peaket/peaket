@@ -35,7 +35,6 @@
 // (다름·404는 시작 실패, 닿지 못하면 설정의 ID로 계속하고 schema_startup_check_unavailable 1, 준비 상태에 넣지 않는다, ST-T16 ②).
 // 회차 환급 팬 알림도 같은 trade.orders 코덱으로 만든다(한 토픽 한 형식, ADR-0357 결정 9).
 import 'reflect-metadata';
-import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import type { Writable } from 'node:stream';
 import { isBackgroundWorkPaused, type SettingsStore, CircuitBreaker, createDatabase, createExternalHttpClient, createHotRedis, createService, type Database, errorSummary, FunnelStageSignals, HotPathMetrics, internalGrpcTokenFromEnv, kafkaTelemetrySend, type KafkaTelemetrySender, RedisReauthJtiStore, runbookGateConfigFromProcess, retentionHoldHandlers, systemClock, telemetryDroppedCounter, telemetryKafkaFromEnv, TelemetrySink } from '@peaket/platform';
@@ -109,15 +108,13 @@ import {
   unsentSettlementRecalculation,
   HttpRefundFailureNotice,
   OutboxEventRefundFanNotifier,
-  parseHolidayCalendar,
   PromCsCaseSignals,
   PromRefundAccountSignals,
   RedisSeatReturnNotices,
   type RefundModuleDeps,
-  WeekendBusinessCalendar,
   eventStartsAtOf,
 } from './modules/refund/index.js';
-import { fanReauthGateFromEnv, fanReauthResultLogger, requireOpsInternalToken } from './refund-wiring.js';
+import { businessCalendarFromEnv, fanReauthGateFromEnv, fanReauthResultLogger, requireOpsInternalToken } from './refund-wiring.js';
 import { wireBoxOffice } from './box-office-wiring.js';
 import { wireReservedSeats } from './reserved-seats-wiring.js';
 import { DrizzleWalkupSaleStore, walkupStaffHandlers, walkupStaffServiceDefinition } from './modules/box-office/index.js';
@@ -467,8 +464,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const ticketGrpcAddr = env.PEAKET_TICKET_GRPC_ADDR;
   const paymentGrpcAddr = env.PEAKET_PAYMENT_GRPC_ADDR;
   // 탈퇴 참여자의 미사용 티켓 견적도 같은 달력을 쓴다(공제 없음 24시간 특례의 비영업일 계산). refund가 없으면(주소 없는 local·ci) 여기서 만든다
-  const holidayFile = env.PEAKET_HOLIDAY_CALENDAR_FILE;
-  const withdrawalCalendar = holidayFile ? parseHolidayCalendar(readFileSync(holidayFile, 'utf8')) : new WeekendBusinessCalendar();
+  const withdrawalCalendar = businessCalendarFromEnv(env);
   if (database && ticketGrpcAddr && paymentGrpcAddr) {
     const calendar = withdrawalCalendar;
     // ticket-svc 운영자 취소는 내부 토큰 + 호출자 purchase-svc만 받는다(리뷰 B6)
@@ -494,6 +490,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     refund = {
       orders: new DrizzleCancellationOrders(database, new SeatMapSaleConfigs(seatMap), refundTickets),
       entryRecords: refundTickets,
+      entries: refundTickets,
       accounts: new DrizzleMergedAccounts({ database }),
       writes: cancellationWrites,
       approvalWrites: cancellationWrites,
@@ -1268,6 +1265,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       store: new DrizzleWithdrawalTickets(database),
       configs: new SeatMapSaleConfigs(seatMap),
       calendar: refund?.calendar ?? withdrawalCalendar,
+      postponements: new DrizzlePostponementRefunds(database),
       ...(refund && refundTickets && refundPayments ? { cancelTicket: new CancelTicket(refund) } : {}),
       signals: withdrawalSignals,
       log: { warn: (obj, msg) => service.logger.warn(obj, msg) },

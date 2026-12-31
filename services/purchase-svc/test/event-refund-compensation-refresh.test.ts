@@ -5,7 +5,8 @@
 import { describe, expect, test } from 'vitest';
 import { MemoryEventRefundStore } from '../src/modules/refund/adapters/memory-event-refund-store.js';
 import { EventRefundService } from '../src/modules/refund/application/event-refund-service.js';
-import type { RefreshCompensationTransfers } from '../src/modules/refund/application/refresh-compensation-transfers.js';
+import { RefreshCompensationTransfers } from '../src/modules/refund/application/refresh-compensation-transfers.js';
+import type { CompensationRecord } from '../src/modules/refund/domain/compensation.js';
 import type { EventRefundTarget } from '../src/modules/refund/domain/event-refund.js';
 
 const NOW = Date.parse('2026-11-23T03:00:00.000Z');
@@ -82,5 +83,26 @@ describe('R-T47 ③ 실행기 틱의 배상 송금 결과 확정', () => {
         [target(3).ticketId, 'REFUNDED'],
       ].sort(),
     );
+  });
+});
+
+describe('R-T47 ③ 한 건의 오류', () => {
+  test('R-T47 ③ 한 배상의 결과를 적다 실패해도 뒤에 줄 선 배상은 결과를 적는다', async () => {
+    const settled: string[] = [];
+    const row = (id: string) => ({ compensationId: id, transferId: `tr-${id}`, orderId: id }) as unknown as CompensationRecord;
+    const refresh = new RefreshCompensationTransfers({
+      store: {
+        listRequested: async () => [row('bad'), row('good')],
+        settleRequested: async (id) => {
+          if (id === 'bad') throw new Error('주문이 없다');
+          settled.push(id);
+          return true;
+        },
+      },
+      transfer: { request: async () => Promise.reject(new Error('부르지 않는다')), get: async (transferId) => ({ transferId, status: 'PAID' as const }) },
+      clock: { now: () => NOW, monotonicMs: () => 0 },
+    });
+    expect(await refresh.run()).toEqual({ paid: 1, failed: 0, pending: 1 });
+    expect(settled).toEqual(['good']);
   });
 });

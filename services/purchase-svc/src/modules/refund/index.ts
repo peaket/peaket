@@ -1,5 +1,6 @@
 // 예매 취소·환급 모듈(BUILD_ORDER GAT-070·GAT-080·GAT-120·GAT-130). 도메인·유스케이스·어댑터를 내보낸다.
 export {
+  eventStartsAtOf,
   businessHoursBetween,
   calendarDaysBefore,
   deductionBpFor,
@@ -146,7 +147,7 @@ export { TicketCancellationController, unavailableReauth } from './inbound/ticke
 // BAT-415-reauth(팬 취소의 재인증 확인, docs/features/transfer-refund.md §3.1)
 export { ReauthUnavailable } from './domain/ports.js';
 export { JwksFanReauthGate, type FanReauthResult, type ReauthRejectReason } from './adapters/jwks-fan-reauth-gate.js';
-export { eventStartsAtOf, QuoteCancellation, type CancellationQuoteView, type QuoteCancellationInput, type QuoteCancellationResult } from './application/quote-cancellation.js';
+export { QuoteCancellation, type CancellationQuoteView, type QuoteCancellationInput, type QuoteCancellationResult } from './application/quote-cancellation.js';
 export { RefundAfterEntry, type RefundAfterEntryDeps, refundAfterEntryTask } from './application/refund-after-entry.js';
 export { REFUND_RETRY_TICK_MS, RefundRetryLoop, type RefundRetryLoopDeps, type RefundRetryTick } from './application/refund-retry-loop.js';
 export { AccountRequestNotices, type AccountNoticeCodec, type AccountNoticeRow, type AccountNoticeSource, type AccountRequestNoticesDeps } from './application/account-request-notices.js';

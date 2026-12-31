@@ -204,7 +204,7 @@ describe('예매 취소 HTTP: 재인증을 통과한 뒤의 거절(BAT-415 몫 S
     created.length = 0;
     paid.length = 0;
     const closesAtMs = NOW + 86_400_000;
-    postponement = { requestId: IDEM, cancellationId: randomUUID(), postponedToMs: closesAtMs, refundWindowClosesAtMs: closesAtMs, applied: false };
+    postponement = { requestId: IDEM, cancellationId: randomUUID(), confirmedAtMs: NOW - 86_400_000, postponedToMs: closesAtMs, refundWindowClosesAtMs: closesAtMs, applied: false };
     const quote = await svc2.http.inject({ method: 'GET', url: `/v1/tickets/${TICKET}/cancellation-quote`, headers: { ...fanHeaders, 'x-user-id': ACCOUNT2, 'x-session-id': LOGIN2 } });
     const at = new Date(closesAtMs).toISOString();
     expect(JSON.parse(quote.payload)).toMatchObject({ deductionAmount: 0, refundAmount: 33_333, postponement: { postponedTo: at, refundWindowClosesAt: at } });

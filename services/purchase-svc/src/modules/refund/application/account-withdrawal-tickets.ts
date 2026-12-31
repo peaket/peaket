@@ -5,7 +5,7 @@
 // 행을 만든 뒤 실패한 표는 pendingRefunds가 세므로 pendingUncanceled에 두 번 세지 않는다(취소 ID로 행을 확인한다).
 import { WITHDRAWAL_STATEMENT_TIMEOUT_MS, type UnusedTicketsQuote, type WithdrawalParticipantLogger, type WithdrawalParticipantSignals, WithdrawalOrdersUnavailable, type WithdrawalTickets, type WithdrawalTicketsCancelResult } from '../../booking/index.js';
 import { TRANSFER_CLOSE_BEFORE_START_MS, type WithdrawalTicket, type WithdrawalTicketStore, withdrawalTicketCancellationId } from '../domain/account-withdrawal-tickets.js';
-import type { CancellationConfigs } from '../domain/ports.js';
+import type { CancellationConfigs, PostponementRefunds } from '../domain/ports.js';
 import { type BusinessCalendar, quoteRefund, refundDeferralStartMs } from '../domain/refund-policy.js';
 import type { CancelTicket } from './cancel-ticket.js';
 
@@ -16,6 +16,8 @@ export interface AccountWithdrawalTicketsDeps {
   /** 회차 판매 설정(좌석맵 판의 saleEndsAt·entryOpensAt). 읽지 못한 표가 있으면 견적·취소는 UNAVAILABLE이다 */
   readonly configs: CancellationConfigs;
   readonly calendar: BusinessCalendar;
+  /** 연기 환급을 신청할 수 있는 표는 탈퇴로 취소해도 공제하지 않는다(payment.md §4.1, ADR-0671 결정 8). 없으면 보통의 공제다 */
+  readonly postponements?: PostponementRefunds;
   /** ticket-svc 주소가 없는 조립(local·ci)은 없다: 취소할 표가 있는 탈퇴는 미뤄진다 */
   readonly cancelTicket?: Pick<CancelTicket, 'execute'>;
   readonly signals?: WithdrawalParticipantSignals;
@@ -38,7 +40,7 @@ export class AccountWithdrawalTickets implements WithdrawalTickets {
     const rows = await this.d.store.unusedTicketsOf(q.accountId, { statementTimeoutMs: q.statementTimeoutMs });
     const sums = { count: 0, ticketAmount: 0, deductionAmount: 0, refundAmount: 0, transferableCount: 0, deferredRefundCount: 0 };
     for (const row of rows) {
-      const priced = this.#price(row, await this.#configOf(row.eventId), q.nowMs);
+      const priced = await this.#price(row, await this.#configOf(row.eventId), q.nowMs);
       if (!priced) continue;
       sums.count++;
       sums.ticketAmount += row.ticketPrice;
@@ -77,7 +79,7 @@ export class AccountWithdrawalTickets implements WithdrawalTickets {
         this.d.signals?.ticketCancel?.('skipped');
         continue;
       }
-      const priced = this.#price(row, await this.#configOf(row.eventId), q.nowMs);
+      const priced = await this.#price(row, await this.#configOf(row.eventId), q.nowMs);
       // 공연이 시작됐거나 이미 끝난 표는 그대로 둔다(취소 기록이 생기지 않는다)
       if (!priced) {
         skipped++;
@@ -149,7 +151,8 @@ export class AccountWithdrawalTickets implements WithdrawalTickets {
   }
 
   /** 표 하나의 POL-032 견적과 양도 가능·마감 뒤 환급 여부. 공연이 시작됐으면 undefined(견적에서 빼고, 취소는 건너뛴다) */
-  #price(row: WithdrawalTicket, config: EventConfig, nowMs: number): { deductionAmount: number; refundAmount: number; transferable: boolean; deferred: boolean } | undefined {
+  async #price(row: WithdrawalTicket, config: EventConfig, nowMs: number): Promise<{ deductionAmount: number; refundAmount: number; transferable: boolean; deferred: boolean } | undefined> {
+    const postponement = await this.d.postponements?.find({ eventId: row.eventId, ticketId: row.ticketId, nowMs });
     const r = quoteRefund({
       ticketPrice: row.ticketPrice,
       eventStartsAtMs: config.eventStartsAtMs,
@@ -157,6 +160,7 @@ export class AccountWithdrawalTickets implements WithdrawalTickets {
       nowMs,
       calendar: this.d.calendar,
       refundFees: row.refundFees,
+      zeroDeduction: postponement !== undefined,
       ...(config.entryOpensAtMs !== undefined ? { entryOpensAtMs: config.entryOpensAtMs } : {}),
     });
     if (r.status === 'EVENT_STARTED') return undefined;

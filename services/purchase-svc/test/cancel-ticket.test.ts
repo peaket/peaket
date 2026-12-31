@@ -8,8 +8,10 @@ import {
   type CancellationRecord,
   type CancellationWriteOutcome,
   type CancellationWrites,
+  type EntryRecords,
   type PaymentCancelOutcome,
   type PaymentCancellations,
+  type PostponementRefunds,
   type SeatReturns,
   type TicketCancelAnswer,
   type TicketCancellations,
@@ -259,13 +261,24 @@ describe('취소 Saga', () => {
     expect(writes.updates).toHaveLength(0);
   });
 
-  test('POL-032_연기(EVENT_POSTPONED)는_입장_시작_뒤에도_공제_없이_바로_환급한다', async () => {
-    const { svc, payments, writes } = saga({ ticket: 'REFUND_AFTER_CLOSE' });
-    const r = await svc.execute({ accountId: ACCOUNT, ticketId: TICKET, cancellationId: CANCEL, reason: 'EVENT_POSTPONED', nowMs: kst('2026-11-20T18:30:00'), deadlineMs: 2000 });
+  test('POL-032_연기(EVENT_POSTPONED)는_입장_시작_전이면_공제_없이_바로_환급한다', async () => {
+    const { svc, payments, writes } = saga({ ticket: 'REFUND_NOW' });
+    const r = await svc.execute({ accountId: ACCOUNT, ticketId: TICKET, cancellationId: CANCEL, reason: 'EVENT_POSTPONED', nowMs: kst('2026-11-20T17:30:00'), deadlineMs: 2000 });
     expect(r).toMatchObject({ status: 'ACCEPTED', refundAmount: 33_333, refundAfterEntryClose: false });
     expect(payments.calls[0]).toMatchObject({ amount: 33_333, reason: 'EVENT_POSTPONED' });
     expect(writes.created[0]).toMatchObject({ status: 'REFUND_PENDING', deductionBp: 0, deductionAmount: 0, refundAmount: 33_333 });
-    expect(writes.updates).toEqual([{ cancellationId: CANCEL, status: 'REFUNDED', nowMs: kst('2026-11-20T18:30:00') }]);
+  });
+
+  test('POL-032 연기 신청을 티켓 서버가 입장 뒤로 보면 공제 없이 접수하고 환급은 입장 기록을 확인한 뒤로 미룬다(ADR-0671 결정 7)', async () => {
+    const { svc, payments, writes } = saga({ ticket: 'REFUND_AFTER_CLOSE' });
+    const REQUEST = '01900000-0000-7000-8000-0000000000aa';
+    const r = await svc.execute({ accountId: ACCOUNT, ticketId: TICKET, cancellationId: CANCEL, reason: 'EVENT_POSTPONED', nowMs: kst('2026-11-20T17:30:00'), deadlineMs: 2000, eventCancellationRequestId: REQUEST });
+    expect(r).toMatchObject({ status: 'ACCEPTED', refundAmount: 33_333, refundAfterEntryClose: true });
+    expect(payments.calls).toHaveLength(0);
+    expect(writes.created[0]).toMatchObject({ status: 'REQUESTED', deductionBp: 0, refundAmount: 33_333, refundDueAtMs: EVENT + 50 * 60 * 60_000 });
+    // 연기 요청의 실행기가 아니라 입장 기록을 보는 환급 실행기가 맡는다. 항목과 취소 ID가 겹치면 나중의 회차 취소가 이 행을 넘겨받지 못한다
+    expect(writes.created[0]).not.toHaveProperty('eventCancellationRequestId');
+    expect(writes.created[0]!.cancellationId).not.toBe(CANCEL);
   });
 
   test('GAT080_티켓이_REFUND_AFTER_CLOSE여도_공연_시작_뒤면_견적이_EVENT_STARTED로_먼저_거절한다', async () => {
@@ -556,7 +569,7 @@ describe('연기된 공연의 환급(ADR-0671)', () => {
   const ITEM_CANCEL = '01900000-0000-4000-8000-0000000000c1';
   // 새 공연 날짜의 전날: 보통의 취소라면 30%를 공제한다
   const NOW = kst('2026-11-19T10:00:00');
-  const open = { requestId: REQUEST, cancellationId: ITEM_CANCEL, postponedToMs: EVENT, refundWindowClosesAtMs: EVENT, applied: false };
+  const open = { requestId: REQUEST, cancellationId: ITEM_CANCEL, confirmedAtMs: kst('2026-11-10T10:00:00'), postponedToMs: EVENT, refundWindowClosesAtMs: EVENT, applied: false };
   const postponements = (value: typeof open | undefined) => ({ find: async () => value });
   const cancel = { accountId: ACCOUNT, ticketId: TICKET, cancellationId: CANCEL, reason: 'USER' as const, nowMs: NOW, deadlineMs: 5_000 };
   const world = (value: typeof open | undefined, ticket: TicketCancelAnswer = 'REFUND_NOW') => {
@@ -599,5 +612,69 @@ describe('연기된 공연의 환급(ADR-0671)', () => {
     expect(closed.tickets.calls).toEqual([]);
     expect((await world(undefined).svc.execute({ ...cancel, expectedRefundAmount: 23_334 })).status).toBe('ACCEPTED');
     expect((await world(open).svc.execute({ ...cancel, expectedRefundAmount: 33_333 })).status).toBe('ACCEPTED');
+  });
+});
+
+describe('연기된 회차의 취소(ADR-0671)', () => {
+  const REQUEST = '01900000-0000-7000-8000-0000000000aa';
+  const ITEM_CANCEL = '01900000-0000-5000-8000-0000000000ab';
+  const AFTER_OPEN = kst('2026-11-20T18:30:00');
+  const postponements = (applied = false): PostponementRefunds => ({
+    find: async (q) => (q.nowMs < EVENT ? { requestId: REQUEST, cancellationId: ITEM_CANCEL, confirmedAtMs: kst('2026-11-10T10:00:00'), postponedToMs: EVENT, refundWindowClosesAtMs: EVENT, applied } : undefined),
+  });
+  const entered = (value: boolean): EntryRecords => ({ lookup: async (ids) => new Map(ids.map((ticketId) => [ticketId, { found: true, entered: value }])) });
+  const unreachable: EntryRecords = { lookup: async () => Promise.reject(new Error('ticket-svc UNAVAILABLE')) };
+  const postponed = (o: { entries?: EntryRecords; ticket?: TicketCancelAnswer } = {}) => {
+    const tickets = new Tickets(o.ticket ?? 'REFUND_NOW');
+    const payments = new Payments('CANCELLED');
+    const writes = new Writes(undefined);
+    const deps = { orders: new Orders(order()), calendar, postponements: postponements(), ...(o.entries ? { entries: o.entries } : {}) };
+    return { tickets, payments, writes, quote: new QuoteCancellation(deps), svc: new CancelTicket({ ...deps, tickets, payments, writes, seats: new Seats() }) };
+  };
+  const cancel = { accountId: ACCOUNT, ticketId: TICKET, cancellationId: CANCEL, deadlineMs: 2000 };
+
+  test('POL-032 바뀐 공연의 입장이 시작된 뒤 신청하면 공제 없이 접수하되 입장 기록을 확인한 뒤 환급한다', async () => {
+    const { svc, quote, payments, writes } = postponed({ entries: entered(false), ticket: 'REFUND_AFTER_CLOSE' });
+    expect(await quote.execute({ accountId: ACCOUNT, ticketId: TICKET, nowMs: AFTER_OPEN })).toMatchObject({ status: 'OK', quote: { deductionAmount: 0, refundAmount: 33_333, refundAfterEntryClose: true, refundAccountRequired: false } });
+    const r = await svc.execute({ ...cancel, reason: 'USER', nowMs: AFTER_OPEN, expectedRefundAmount: 33_333 });
+    expect(r).toEqual({ status: 'ACCEPTED', cancellationId: CANCEL, refundAmount: 33_333, refundAfterEntryClose: true });
+    expect(payments.calls).toHaveLength(0);
+    expect(writes.created[0]).toMatchObject({ cancellationId: CANCEL, reason: 'USER', status: 'REQUESTED', deductionBp: 0, refundAmount: 33_333, refundDueAtMs: EVENT + 50 * 60 * 60_000 });
+    expect(writes.created[0]).not.toHaveProperty('eventCancellationRequestId');
+  });
+
+  test('POL-032 바뀐 공연에 이미 입장한 표는 견적과 취소를 모두 거절하고 키를 폐기하지 않는다', async () => {
+    const { svc, quote, tickets, writes } = postponed({ entries: entered(true) });
+    expect(await quote.execute({ accountId: ACCOUNT, ticketId: TICKET, nowMs: AFTER_OPEN })).toEqual({ status: 'TICKET_ENTERED' });
+    expect(await svc.execute({ ...cancel, reason: 'USER', nowMs: AFTER_OPEN })).toEqual({ status: 'TICKET_ENTERED' });
+    expect(tickets.calls).toHaveLength(0);
+    expect(writes.created).toHaveLength(0);
+  });
+
+  test('POL-032 바뀌기 전 날짜에 입장한 기록만 있으면 거절하지 않고 접수한 뒤 확인을 기다린다', async () => {
+    const before: EntryRecords = { lookup: async (ids) => new Map(ids.map((id) => [id, { found: true, entered: true, firstEnteredAtMs: kst('2026-11-09T18:00:00') }])) };
+    const { svc, payments } = postponed({ entries: before, ticket: 'REFUND_AFTER_CLOSE' });
+    expect(await svc.execute({ ...cancel, reason: 'USER', nowMs: AFTER_OPEN })).toMatchObject({ status: 'ACCEPTED', refundAfterEntryClose: true });
+    expect(payments.calls).toHaveLength(0);
+  });
+
+  test('POL-032 입장 기록을 읽지 못하면 접수하고 환급 전에 다시 확인한다', async () => {
+    const { svc, payments } = postponed({ entries: unreachable, ticket: 'REFUND_AFTER_CLOSE' });
+    expect(await svc.execute({ ...cancel, reason: 'USER', nowMs: AFTER_OPEN })).toMatchObject({ status: 'ACCEPTED', refundAfterEntryClose: true });
+    expect(payments.calls).toHaveLength(0);
+  });
+
+  test('POL-032 입장이 시작되기 전의 신청은 연기 항목의 취소 ID로 바로 환급한다', async () => {
+    const { svc, payments, writes } = postponed({ entries: entered(true) });
+    expect(await svc.execute({ ...cancel, reason: 'USER', nowMs: kst('2026-11-20T17:30:00') })).toMatchObject({ status: 'ACCEPTED', cancellationId: ITEM_CANCEL, refundAmount: 33_333, refundAfterEntryClose: false });
+    expect(writes.created[0]).toMatchObject({ reason: 'EVENT_POSTPONED', eventCancellationRequestId: REQUEST });
+    expect(payments.calls).toHaveLength(1);
+  });
+
+  test('I-T26 POL-032 탈퇴로 취소하는 연기된 표도 공제하지 않고, 사유와 취소 ID는 탈퇴의 것이다', async () => {
+    const { svc, writes, payments } = postponed();
+    expect(await svc.execute({ ...cancel, reason: 'ACCOUNT_WITHDRAWAL', nowMs: kst('2026-11-20T10:00:00') })).toMatchObject({ status: 'ACCEPTED', cancellationId: CANCEL, refundAmount: 33_333 });
+    expect(writes.created[0]).toMatchObject({ cancellationId: CANCEL, reason: 'ACCOUNT_WITHDRAWAL', deductionBp: 0, deductionAmount: 0 });
+    expect(payments.calls[0]).toMatchObject({ amount: 33_333 });
   });
 });

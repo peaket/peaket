@@ -2,14 +2,33 @@
 // ① 입장 기록 대조: ticket-svc 주소가 없으면 local·ci만 대역(모든 표 found 참·entered 거짓)이고 그 밖 환경은 시작 실패다.
 // ② relay-app.ts·start.ts가 환급 실행기에 입장 조회·집기·이상 표시를, 일괄 환불에 갈래(회차 취소 전용 취소기·연기 Saga)·쓸어 담기 포트를 꽂는지 글로 본다.
 // 시험 담당이 구현 전에 썼다(ADR-0270).
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import type { EntryRecords } from '../src/modules/refund/index.js';
-import { entryRecordsFromEnv } from '../src/refund-wiring.js';
+import { businessCalendarFromEnv, entryRecordsFromEnv } from '../src/refund-wiring.js';
 
 const source = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
 
 describe('환급 시작 조립 [BAT-420]', () => {
+  test('R-T20 ② API와 릴레이는 같은 공휴일 파일로 영업일을 세고, 파일이 없으면 주말만 뺀다', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'peaket-holidays-'));
+    try {
+      const file = join(dir, 'holidays.json');
+      writeFileSync(file, JSON.stringify(['2027-01-01']));
+      expect(businessCalendarFromEnv({ PEAKET_HOLIDAY_CALENDAR_FILE: file }).isBusinessDay('2027-01-01')).toBe(false);
+      expect(businessCalendarFromEnv({}).isBusinessDay('2027-01-01')).toBe(true);
+      expect(() => businessCalendarFromEnv({ PEAKET_HOLIDAY_CALENDAR_FILE: join(dir, 'none.json') })).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+    for (const file of ['relay-app.ts', 'start.ts']) {
+      expect(source(file), file).toContain('businessCalendarFromEnv(');
+      expect(source(file), file).not.toContain('new WeekendBusinessCalendar()');
+    }
+  });
+
   test('GAT-090 A6 ticket-svc 주소가 없으면 local·ci만 입장 없음 대역이고 운영·스테이징은 시작 실패다', async () => {
     for (const PEAKET_ENV of ['production', 'staging']) {
       expect(() => entryRecordsFromEnv({ env: { PEAKET_ENV } }), PEAKET_ENV).toThrow();

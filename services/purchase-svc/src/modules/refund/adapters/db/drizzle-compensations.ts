@@ -168,6 +168,8 @@ export class DrizzleCompensations implements CompensationStore, CompensationRefr
   }
 
   async #announce(tx: DbTransaction, row: Row, type: 'COMPENSATION_PAID' | 'COMPENSATION_FAILED', nowMs: number): Promise<void> {
+    // 종이 표의 배상은 구매자 계정이 없고 order_id가 매표소 판매 번호라 알릴 주문이 없다(ADR-0691)
+    if (row.account_id === null) return;
     await this.orders?.announce(tx, { orderId: row.order_id, subjectId: row.id, notice: { type, compensationAmount: Number(row.amount) }, nowMs });
   }
 

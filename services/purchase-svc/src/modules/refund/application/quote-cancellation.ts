@@ -4,9 +4,10 @@
 // DEPENDENCY_UNAVAILABLE(503 dependency-unavailable)이다(docs/features/payment.md §6 'purchase-svc 견적', BUILD_ORDER GAT-090).
 import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import { type AccountGroups, ownsOrder } from '../domain/order-owner.js';
-import { type CancellationOrders, type EventCancellationLookup, PAYMENT_METHOD_LOOKUP_DEADLINE_MS, type PaymentMethodLookup, type PostponementRefunds } from '../domain/ports.js';
+import { type CancellationOrders, type EntryRecords, type EventCancellationLookup, PAYMENT_METHOD_LOOKUP_DEADLINE_MS, type PaymentMethodLookup, type PostponementRefunds } from '../domain/ports.js';
 import type { BusinessCalendar, RefundQuote } from '../domain/refund-policy.js';
-import { quoteRefund } from '../domain/refund-policy.js';
+import { eventStartsAtOf, quoteRefund } from '../domain/refund-policy.js';
+import { postponementPathOf } from './postponement-path.js';
 
 export interface QuoteCancellationInput {
   readonly accountId: string;
@@ -36,17 +37,12 @@ export type QuoteCancellationResult =
   | { readonly status: 'ALREADY_ENDED' }
   | { readonly status: 'EVENT_STARTED' }
   | { readonly status: 'INVALID_AMOUNT' }
+  /** 연기된 공연에 이미 입장한 표(409 ticket-entered, ADR-0671 결정 7) */
+  | { readonly status: 'TICKET_ENTERED' }
   /** 그 회차의 회차 취소가 확정됐다(409 event-cancelled, BAT-420 리뷰 D5). 공제 견적을 보여 주지 않는다(일괄 환불이 공제 없이 돌려준다) */
   | { readonly status: 'EVENT_CANCELLED' }
   /** 결제 수단을 읽지 못했다(503 dependency-unavailable, BUILD_ORDER GAT-090) */
   | { readonly status: 'DEPENDENCY_UNAVAILABLE' };
-
-const EVENT_START_OFFSET_MS = 24 * 60 * 60 * 1000;
-
-/** 공연 시작 = 판매 종료(공연 시작 24시간 전) + 24시간 */
-export function eventStartsAtOf(saleEndsAtMs: number): number {
-  return saleEndsAtMs + EVENT_START_OFFSET_MS;
-}
 
 export class QuoteCancellation {
   constructor(
@@ -57,6 +53,8 @@ export class QuoteCancellation {
       readonly eventCancellations?: EventCancellationLookup;
       /** 연기 환급 신청(ADR-0671). 없으면 보통의 취소로만 본다(시험·옛 조립) */
       readonly postponements?: PostponementRefunds;
+      /** 연기된 공연에 이미 입장한 표를 가린다. 없으면 가리지 않는다(환급 전 확인은 환급 실행기가 한다) */
+      readonly entries?: EntryRecords;
       /** 가상계좌 판정. 없으면 refundAccountRequired는 거짓이다(시험·옛 조립) */
       readonly paymentMethods?: PaymentMethodLookup;
       /** 병합한 계정의 옛 주문도 내 주문으로 본다(ADR-0566). 없으면 같은 계정만 본다 */
@@ -71,7 +69,9 @@ export class QuoteCancellation {
     // 결제자 확인 뒤에 본다(남의 표로 회차 상태를 알아내지 못한다)
     if (this.o.eventCancellations && (await this.o.eventCancellations.confirmed(order.eventId))) return { status: 'EVENT_CANCELLED' };
     if (order.orderStatus !== 'CONFIRMED' && order.orderStatus !== 'PARTIALLY_REFUNDED') return { status: 'ALREADY_ENDED' };
-    const postponement = await this.o.postponements?.find({ eventId: order.eventId, ticketId: i.ticketId, nowMs: i.nowMs });
+    const path = await postponementPathOf(this.o, order, i);
+    if (path?.kind === 'ENTERED') return { status: 'TICKET_ENTERED' };
+    const postponement = path?.refund;
     if (postponement?.applied) return { status: 'ALREADY_ENDED' };
     const q = quoteRefund({
       ticketPrice: order.ticketPrice,
@@ -81,8 +81,7 @@ export class QuoteCancellation {
       calendar: this.o.calendar,
       refundFees: order.refundFees,
       ...(postponement ? { zeroDeduction: true, zeroDeductionBasis: POSTPONEMENT_BASIS } : {}),
-      // 연기 환급은 입장 여부를 가리지 않고 바로 돌려준다
-      ...(order.entryOpensAtMs !== undefined && !postponement ? { entryOpensAtMs: order.entryOpensAtMs } : {}),
+      ...(order.entryOpensAtMs !== undefined ? { entryOpensAtMs: order.entryOpensAtMs } : {}),
     });
     if (q.status !== 'OK') return q;
     // 입장 시작 뒤 취소는 환급을 미루므로 계좌를 받지 않는다(ADR-0050 결정 3). 그때는 결제 수단을 읽지 않는다
