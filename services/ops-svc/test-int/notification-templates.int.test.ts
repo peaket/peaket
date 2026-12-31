@@ -3,10 +3,12 @@
 import 'reflect-metadata';
 import { createDatabase, createService, fakeClock, type Database } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
+import { DrizzleNotificationTemplateStore, MemoryNotificationTemplateStore, type NotificationTemplateRecord } from '../src/modules/notice-templates/index.js';
 import { FakeIdentity, quiet } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
@@ -106,5 +108,88 @@ describe('SCR-073 운영 저장소', () => {
     expect(seq.rows[0].name).toBe('public.notification_template_event_seq_seq');
     const sequenceGrant = await admin.query("select has_sequence_privilege('ops_app', 'notification_template_event_seq_seq', 'USAGE') as ok");
     expect(sequenceGrant.rows[0].ok).toBe(true);
+  });
+});
+
+describe('SCR-073 발송기가 읽는 알림톡 템플릿(ADR-0660)', () => {
+  const HOUR = 3_600_000;
+  const recordOf = (over: Partial<NotificationTemplateRecord> & Pick<NotificationTemplateRecord, 'kind' | 'version'>): NotificationTemplateRecord => ({
+    id: randomUUID(),
+    locale: 'ko',
+    status: 'ACTIVE',
+    templateCode: `PEAKET_${over.kind}_KO_V${over.version}`,
+    channelId: 'channel-it',
+    categoryCode: null,
+    messageType: 'BA',
+    emphasizeType: 'NONE',
+    buttons: [],
+    securityFlag: false,
+    contentSha256: 'a'.repeat(64),
+    gitSha: 'it',
+    bodySnapshot: '본문',
+    fallbackBodySnapshot: '대체 본문',
+    provider: 'SOLAPI',
+    providerTemplateId: `KA-${over.kind}-${over.version}`,
+    providerStatus: 'APPROVED',
+    rejectReasonCode: null,
+    reviewChecklistVersion: 'v1',
+    reviewedBy: null,
+    submittedBy: null,
+    activatedBy: null,
+    createdAtMs: NOW - 72 * HOUR,
+    reviewedAtMs: null,
+    submittedAtMs: null,
+    providerDecidedAtMs: null,
+    activatedAtMs: NOW - 48 * HOUR,
+    retiredAtMs: null,
+    ...over,
+  });
+
+  test('N-T36 ㉖ 사용 중·24시간 안팎·긴급 중지·제공자 정지·번호 없음의 답이 실제 DB와 메모리 저장소에서 같다', async () => {
+    const retired = (kind: string, retiredAtMs: number) => recordOf({ kind, version: 1, status: 'RETIRED', retiredAtMs });
+    const cutoff = NOW - 24 * HOUR;
+    const cases: { record: NotificationTemplateRecord; reasonCode?: string; isSendable: boolean; isManaged: boolean }[] = [
+      { record: recordOf({ kind: 'IT_ACTIVE', version: 2 }), isSendable: true, isManaged: true },
+      { record: retired('IT_RECENT', cutoff + 1), reasonCode: 'REPLACED', isSendable: true, isManaged: true },
+      { record: retired('IT_OLD', cutoff), reasonCode: 'REPLACED', isSendable: false, isManaged: true },
+      { record: retired('IT_EMERGENCY', NOW - HOUR), reasonCode: 'EMERGENCY', isSendable: false, isManaged: true },
+      { record: recordOf({ kind: 'IT_SUSPENDED', version: 1, status: 'SUSPENDED', providerStatus: 'SUSPENDED' }), isSendable: false, isManaged: true },
+      { record: recordOf({ kind: 'IT_NO_ID', version: 1, providerTemplateId: null }), isSendable: false, isManaged: true },
+      { record: recordOf({ kind: 'IT_NEVER_ACTIVE', version: 1, status: 'APPROVED', activatedAtMs: null }), isSendable: false, isManaged: false },
+    ];
+    const stores = { postgres: new DrizzleNotificationTemplateStore(db), memory: new MemoryNotificationTemplateStore() };
+    const eventOf = (event: 'REGISTERED' | 'RETIRED', reasonCode: string | null) => ({ eventId: randomUUID(), event, actorId: null, reasonCode, note: null, contentSha256: null, createdAtMs: NOW });
+    for (const store of Object.values(stores)) {
+      for (const { record, reasonCode } of cases) {
+        await store.insert(record, eventOf('REGISTERED', null));
+        if (reasonCode !== undefined) expect(await store.save(record, record.status, [eventOf('RETIRED', reasonCode)])).toBe(true);
+      }
+    }
+    for (const [name, store] of Object.entries(stores)) {
+      const { templates, managed } = await store.sendable(cutoff);
+      const mine = templates.filter((t) => t.kind.startsWith('IT_')).sort((a, b) => a.kind.localeCompare(b.kind));
+      expect(mine, name).toEqual(cases.filter((c) => c.isSendable).map((c) => c.record).sort((a, b) => a.kind.localeCompare(b.kind)));
+      expect(managed.map((m) => `${m.kind}|${m.locale}`).filter((m) => m.startsWith('IT_')).sort(), name).toEqual(cases.filter((c) => c.isManaged).map((c) => `${c.record.kind}|ko`).sort());
+    }
+  });
+
+  test('N-T35 ⑩ 마이그레이션 0135는 이미 있는 회차 취소 템플릿의 종류와 코드를 함께 바꾸고 다른 종류는 그대로 둔다', async () => {
+    const store = new DrizzleNotificationTemplateStore(db);
+    const event = () => ({ eventId: randomUUID(), event: 'REGISTERED' as const, actorId: null, reasonCode: null, note: null, contentSha256: null, createdAtMs: NOW });
+    const old = [
+      recordOf({ kind: 'EVENT_CANCELLED', version: 1, status: 'RETIRED', retiredAtMs: NOW - HOUR }),
+      recordOf({ kind: 'EVENT_CANCELLED', version: 2 }),
+      recordOf({ kind: 'EVENT_CANCELLED', version: 1, locale: 'en', templateCode: 'PEAKET_EVENT_CANCELLED_EN_V1', providerTemplateId: 'KA-EVENT_CANCELLED-EN' }),
+    ];
+    const other = recordOf({ kind: 'IT_OTHER', version: 1 });
+    for (const r of [...old, other]) await store.insert(r, event());
+    // 0135가 오르던 때처럼 옛 이름의 행이 있는 DB에 그 파일의 문장을 그대로 돌린다
+    await admin.query(readFileSync(new URL('../migrations/0135_notification_template_event_cancellation_kind.sql', import.meta.url), 'utf8'));
+    const after = await Promise.all(old.map(async ({ id }) => store.findById(id)));
+    expect(after).toEqual(
+      old.map((r) => ({ ...r, kind: 'EVENT_CANCELLATION_CONFIRMED', templateCode: `PEAKET_EVENT_CANCELLATION_CONFIRMED_${r.locale.toUpperCase()}_V${r.version}` })),
+    );
+    expect(await store.findById(other.id)).toEqual(other);
+    expect((await store.activeOf('EVENT_CANCELLATION_CONFIRMED', 'ko'))?.id).toBe(old[1]!.id);
   });
 });
