@@ -46,6 +46,12 @@ function layoutVersionOf(v: string | undefined): number | undefined {
   return version <= U32_MAX ? version : undefined;
 }
 
+/** 추가 오픈 앞의 멈춤 구간은 선택 칸이다. 없거나 0이거나 모양이 틀리면 그 칸만 버린다(대기열은 연다) */
+function extraOpenOf(f: Record<string, string>): Pick<EventSchedule, 'extraOpen'> {
+  const [holdFromMs, opensAtMs] = [int(f.extraOpenHoldFromMs), int(f.extraOpenAtMs)];
+  return holdFromMs !== null && opensAtMs !== null && holdFromMs < opensAtMs ? { extraOpen: { holdFromMs, opensAtMs } } : {};
+}
+
 export interface ScheduleOptions {
   /** 순수 선착순 시험 값(local·ci만, ADR-0459 결정 6): 로비 셔플도 묶음도 끈 회차를 읽는다 */
   plainFifo?: boolean;
@@ -68,7 +74,7 @@ export function parseSchedule(raw: unknown, o: ScheduleOptions = {}): EventSched
   const lobbyMinutes = int(f.lobbyMinutes);
   // 판매 자격 창·후보 명단은 선택 칸이다. 모양이 틀리면 그 칸만 버리지 않고 INVALID로 두어 로비·진입을 막는다(열린 쪽으로 열지 않는다, ADR-0265 결정 5·6)
   const eligibility = parseEligibility(f.eligGates, f.eligLists);
-  return { opensAtMs, startsAtMs, lobbyShuffle, openBatch, eligibility, ...(windowMs !== undefined ? { batchWindowMs: windowMs } : {}), ...(layoutVersion !== undefined ? { layoutVersion } : {}), ...(lobbyMinutes !== null && lobbyMinutes <= 60 ? { lobbyMinutes } : {}) };
+  return { opensAtMs, startsAtMs, lobbyShuffle, openBatch, eligibility, ...(windowMs !== undefined ? { batchWindowMs: windowMs } : {}), ...(layoutVersion !== undefined ? { layoutVersion } : {}), ...(lobbyMinutes !== null && lobbyMinutes <= 60 ? { lobbyMinutes } : {}), ...extraOpenOf(f) };
 }
 
 @Injectable()

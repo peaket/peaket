@@ -15,7 +15,9 @@ import type { QueueStateSaleStatus } from './queueStateSaleStatus';
  * 구간별 대기 상태 파일(CDN 1초 캐시. 입장 임박 구간 파일은 다음 생성 시각까지만 캐시한다(Expires, 낡은 값 허용 없음, ADR-0110). 차례에서 먼 구간의 수명을 늘리는 방식은 Phase 2에서 정함, queue-admission §4). 사용자별 값 없음. 대기 화면 진행 막대의 '처음 받은 앞 인원'은 브라우저가 처음 계산한 앞 인원을 세션 저장소에 두고 쓰므로 이 파일에 새 값이 없다(추천 적용 2026-10-14, ADR-0063)
  */
 export interface QueueState {
-  /** 입장 일시정지(관제 명령 2 ADMISSION_PAUSE)가 걸려 있다. 대기열은 그대로이고 차례 반영만 멈춘다. 안내 문구와 화면 동작(예상 시간 숨기기, 정지 중 앞 인원 갱신)은 docs/design/d5와 docs/features/queue-admission.md §4를 따르고, 이 칸은 그 판단의 재료다(BAS-042) */
+  /** 추가 오픈을 앞두고 새 입장을 멈춘 동안에만 싣는 추가 오픈 시각(유닉스 밀리초, ADR-0707). 이때 admissionPaused도 참이다. 화면은 왜 멈췄는지와 이 시각을 보인다 */
+  extraOpenAtMs?: number;
+  /** 입장 일시정지(관제 명령 2 ADMISSION_PAUSE)나 추가 오픈 앞의 입장 멈춤(ADR-0707)이 걸려 있다. 대기열은 그대로이고 차례 반영만 멈춘다. 안내 문구와 화면 동작(예상 시간 숨기기, 정지 중 앞 인원 갱신)은 docs/design/d5와 docs/features/queue-admission.md §4를 따르고, 이 칸은 그 판단의 재료다(BAS-042) */
   admissionPaused?: boolean;
   /** 그 회차 팬 좌석맵 파일의 경로(GET /v1/events/{eventId}/seatmap-layouts/{layoutVersion}.json). 대기 중에 미리 받아 두고, 입장 확정 응답의 seatmapLayoutPath와 다르면 다시 받는다(docs/frontend.md §4.2.2, BAS-042). 회차 일정 사본(q:{event:E}:cfg)의 layoutVersion으로 만들고, 그 값이 없으면 이 칸을 싣지 않는다(추천 적용 2026-11-06, HOT-011, ADR-0219 결정 7) */
   seatmapLayoutPath?: string;

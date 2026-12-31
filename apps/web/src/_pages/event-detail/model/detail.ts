@@ -63,6 +63,8 @@ export interface EventDetail {
   openText: string;
   /** 관제가 오픈을 미뤘으면 처음 알린 오픈 시각(ADR-0706) */
   delayedFromText?: string;
+  /** 예정된 추가 오픈(ADR-0707). 시각이 지나면 화면이 감춘다 */
+  extraOpen?: { opensAtMs: number; text: string; holdText: string };
   /** 로비 개방 '19:50'(로비가 없는 선착순은 없음) */
   lobbyText?: string;
   /** 오픈 시각 '20:00'(선착순의 '대기열은 20:00에 열립니다') */
@@ -137,6 +139,11 @@ function toPlace(e: EventPublicSummary): DetailPlace {
   };
 }
 
+function toExtraOpen(e: EventPublicSummary): Pick<EventDetail, 'extraOpen'> {
+  const [opensAtMs, holdFromMs] = [parseTime(e.extraOpenAt), parseTime(e.extraOpenHoldFrom)];
+  return opensAtMs === undefined || holdFromMs === undefined ? {} : { extraOpen: { opensAtMs, text: dateTimeText(opensAtMs), holdText: dateTimeText(holdFromMs) } };
+}
+
 export function toEventDetail(e: EventPublicSummary): EventDetail | undefined {
   const startsAtMs = parseTime(e.startsAt);
   const openAtMs = parseTime(e.openAt);
@@ -200,6 +207,7 @@ export function toEventDetail(e: EventPublicSummary): EventDetail | undefined {
     saleEndsAtMs,
     openText: dateTimeText(openAtMs),
     openTimeText: timeText(openAtMs),
+    ...toExtraOpen(e),
     ...(delayedFromMs !== undefined ? { delayedFromText: dateTimeText(delayedFromMs) } : {}),
     transferDeadlineText: dateTimeText(transferDeadline),
     status,

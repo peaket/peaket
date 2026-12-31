@@ -8,6 +8,7 @@ import { append, cx, h, ic, setVars, type Child } from '../dom';
 import { fmt, queueSentence } from '../queue-math';
 import { announceEveryMinute, countdown } from '../ui/timers';
 import { rollDigits } from '../ui/roll.ts';
+import { heldUntilExtraOpen, kstLabel } from '../live/meta.ts';
 import { steadyNow } from '../live/steady.ts';
 import { clock } from '../queue-math';
 import { bookingHeader, offlineStrip } from './shell';
@@ -53,7 +54,11 @@ export function queueScreen(c: LiveCtx): HTMLElement[] {
     if (v.banner) {
       inQueue.append(h('div', { class: 'banner banner-announce', role: 'status' }, ic('megaphone'), h('div', { class: 'banner-body' }, h('span', { class: 'banner-title' }, '운영 공지'), v.banner)));
     }
-    if (st === 'paused') {
+    const extraOpenAt = v.extraOpenAtMs ?? (st === 'soon' ? heldUntilExtraOpen(ev, Date.now()) : undefined);
+    if (extraOpenAt !== undefined) {
+      const at = kstLabel(new Date(extraOpenAt).toISOString()) ?? '';
+      inQueue.append(h('div', { class: 'banner banner-info', role: 'status' }, ic('clock'), h('div', { class: 'banner-body' }, h('span', { class: 'banner-title' }, `추가 오픈 ${at}`), '좌석을 더 여는 때까지 새 입장을 멈췄습니다. 대기 순서는 그대로이고, 그 시각부터 차례대로 들어갑니다')));
+    } else if (st === 'paused') {
       inQueue.append(h('div', { class: 'banner banner-warning', role: 'status' }, ic('pause'), h('div', { class: 'banner-body fw-b' }, '판매가 잠시 멈췄습니다. 대기 순서는 그대로입니다')));
     }
     if (st === 'all-held') {

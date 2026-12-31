@@ -1,4 +1,4 @@
-// 관제가 회차를 바꾼 기록을 ops 감사로 보내는 저장소의 포트(event_scale_change, event_open_delay).
+// 관제가 회차를 바꾼 기록을 ops 감사로 보내는 저장소의 포트(event_scale_change, event_open_delay, event_extra_open_change).
 
 export interface EventAuditRow {
   id: string;

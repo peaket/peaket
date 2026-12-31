@@ -96,6 +96,7 @@ import type {
   CreateOpsEventCancellationPauseBody,
   CreateOpsEventCancellationRejectionBody,
   CreateOpsEventCancellationResumptionBody,
+  CreateOpsEventExtraOpenCancellationBody,
   CreateOpsEventOpenDelay200,
   CreateOpsEventOpenDelayBody,
   CreateOpsEventScaleChangeBody,
@@ -149,6 +150,7 @@ import type {
   EventCancellationRequestPage,
   EventReport,
   EventReportSummary,
+  ExtraOpen,
   GateStatus,
   GetOpsEventBotReviewParams,
   GetOpsEventLiveParams,
@@ -8201,6 +8203,87 @@ export const getOpsEventDemandForecast = async (eventId: string, options?: Param
     method: 'GET'
 
 
+  }
+);}
+
+
+export type createOpsEventExtraOpenCancellationResponse200 = {
+  data: ExtraOpen
+  status: 200
+}
+
+export type createOpsEventExtraOpenCancellationResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsEventExtraOpenCancellationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsEventExtraOpenCancellationResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsEventExtraOpenCancellationResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsEventExtraOpenCancellationResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsEventExtraOpenCancellationResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsEventExtraOpenCancellationResponseSuccess = (createOpsEventExtraOpenCancellationResponse200) & {
+  headers: Headers;
+};
+export type createOpsEventExtraOpenCancellationResponseError = (createOpsEventExtraOpenCancellationResponse400 | createOpsEventExtraOpenCancellationResponse401 | createOpsEventExtraOpenCancellationResponse403 | createOpsEventExtraOpenCancellationResponse404 | createOpsEventExtraOpenCancellationResponse409 | createOpsEventExtraOpenCancellationResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsEventExtraOpenCancellationUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/ops/events/${encodeURIComponent(String(eventId))}/extra-open-cancellations`
+}
+
+/**
+ * SCR-048, ADR-0707. 파트너가 정한 추가 오픈을 그 시각 전에 거둔다. 입장을 멈춘 동안이면 바로 다시 들여보낸다. 대기열에 닿은 뒤에만 200이고, 503 extra-open-not-reached면 다시 보낸다. 좌석의 자동으로 풀 시각은 바꾸지 않으므로 파트너에게 알려 비우게 한다. 감사 로그에 남긴다
+ * @summary 추가 오픈 취소(commander 1인, 재인증·사유 필수)
+ */
+export const createOpsEventExtraOpenCancellation = async (eventId: string,
+    createOpsEventExtraOpenCancellationBody: CreateOpsEventExtraOpenCancellationBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsEventExtraOpenCancellationResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsEventExtraOpenCancellationResponseSuccess>(getCreateOpsEventExtraOpenCancellationUrl(eventId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createOpsEventExtraOpenCancellationBody)
   }
 );}
 

@@ -1,6 +1,7 @@
 // 회차 판매 상태 판정의 규칙 값·타입·순수 함수(docs/features/seat-hold.md §4 '판정의 첫 구현', ADR-0122 '뒤에 정한 것', ADR-0214 결정 2·3, ADR-0219 결정 5·6, BUILD_ORDER PRF-144, S-T25).
 // 판정 하나의 결과는 decideSale이 정한다. 언제 어떤 셈을 읽고 어떻게 쓰는지는 application/sale-state-judge.ts다. 도메인 층이라 프레임워크·플랫폼 형을 가져오지 않는다.
 import { uuid8 } from './purchase-session.js';
+import type { ExtraOpenHold } from './sale-config.js';
 
 /** 회차 판매 상태 다섯(ADR-0122 결정 1). ENDED 뒤에는 바뀌지 않는다 */
 export type SaleStatus = 'UPCOMING' | 'ON_SALE' | 'ALL_HELD' | 'SOLD_OUT' | 'ENDED';
@@ -26,6 +27,8 @@ export const SALE_TIER_SCAN_PAGE = 1000;
 export const SALE_JUDGE_CONCURRENCY = 4;
 /** 판정 실패 경고 로그를 파드마다 남기는 최소 간격 1분 [가정] */
 export const SALE_WARN_INTERVAL_MS = 60_000;
+/** 추가 오픈 정각 뒤 유보석이 풀리고(최대 5초쯤) 좌석을 다시 셀 때까지 매진으로 보지 않는 시간 [가정](ADR-0707) */
+export const EXTRA_OPEN_GRACE_MS = 60_000;
 /** event_sale 쓰기 트랜잭션의 문장 시간 한도 5초 [가정](요청 밖의 다른 반복과 같다. 멈춘 문장이 다음 틱을 계속 막지 않게) */
 export const SALE_STATEMENT_TIMEOUT_MS = 5000;
 
@@ -117,7 +120,16 @@ export interface SaleDecideInput {
   nowMs: number;
   /** 판매 종료 시각(epoch ms, EventSeatConfig.saleEndsAtMs) */
   saleEndsAtMs: number;
+  /** 예정된 추가 오픈(EventSeatConfig.extraOpen). 없거나 지났으면 매진 판정이 그대로다 */
+  extraOpen?: ExtraOpenHold | undefined;
 }
+
+/**
+ * 곧 좌석이 풀리는 회차인가. 매진이면 대기열이 새 사람을 돌려보내고 기다리던 사람을 끝내므로(ADR-0122), 추가 오픈을 앞두고 입장을 멈춘 때부터는
+ * 매진 대신 일시 매진으로 둔다. 일시 매진이면 대기열이 사람을 받되 들여보내지 않는다(ADR-0707)
+ */
+export const awaitsExtraOpen = (extraOpen: ExtraOpenHold | undefined, nowMs: number): boolean =>
+  extraOpen !== undefined && nowMs >= extraOpen.holdFromMs && nowMs < extraOpen.opensAtMs + EXTRA_OPEN_GRACE_MS;
 
 /** 판정의 까닭(로그·시험용) */
 export type SaleDecisionReason =
@@ -131,6 +143,8 @@ export type SaleDecisionReason =
   | 'REOPENED'
   /** 비었음이 두 번 이어졌다 */
   | 'SOLD_OUT'
+  /** 매진인데 추가 오픈이 가까워 일시 매진으로 바꾼다 */
+  | 'EXTRA_OPEN_NEAR'
   /** ON_SALE에서 가용 0이 5초 이어졌다 */
   | 'ALL_HELD'
   /** ALL_HELD에서 가용이 생겼다 */
@@ -170,6 +184,7 @@ export interface SaleDecision {
  * 2. row가 undefined: ON_SALE, soldOutTiers 빈 배열, reopenCount 0, changed 참, reason NEW_ROW.
  * 3. UPCOMING: openAtMs가 없거나 nowMs ≥ openAtMs면 ON_SALE(OPENED), 아니면 그대로.
  * 4. SOLD_OUT: available ≥ 1이고 counts.reopenBlocked가 아니면 ON_SALE(REOPENED, reopenCount + 1). 0이면 held·paying이 있어도 SOLD_OUT 그대로다.
+ *    다만 추가 오픈이 가까우면(awaitsExtraOpen) ALL_HELD(EXTRA_OPEN_NEAR)다. 그동안은 5번도 하지 않는다.
  *    reopenBlocked면 상태도 매진 등급도 그대로이고 changed 거짓·UNCHANGED다(등급의 가용이 잃은 비트에서 나온 값이라 믿지 않는다).
  * 5. ON_SALE·ALL_HELD에서 갱신한 emptyStreak ≥ 2이고 nowMs − firstEmptyAtMs ≥ SALE_TICK_MS: SOLD_OUT(틱이 몰려 두 번이 1초 안이면 아직이다).
  * 6. ON_SALE에서 availableZeroSinceMs가 있고 nowMs − availableZeroSinceMs ≥ ALL_HELD_AFTER_MS: ALL_HELD.
@@ -182,7 +197,7 @@ export interface SaleDecision {
  * @returns 다음 값. 행을 쓰는 일은 부르는 쪽이 한다
  */
 export function decideSale(input: SaleDecideInput): SaleDecision {
-  const { row, counts, memo, nowMs, saleEndsAtMs } = input;
+  const { row, counts, memo, nowMs, saleEndsAtMs, extraOpen } = input;
   if (nowMs >= saleEndsAtMs || row?.status === 'ENDED') {
     if (!row) return { status: 'ENDED', soldOutTiers: [], reopenCount: 0, memo, changed: false, reason: 'SALE_ENDED' };
     const changed = row.status !== 'ENDED';
@@ -193,7 +208,7 @@ export function decideSale(input: SaleDecideInput): SaleDecision {
   if (row.status === 'SOLD_OUT' && counts.reopenBlocked) return { status: 'SOLD_OUT', soldOutTiers: [...row.soldOutTiers], reopenCount: row.reopenCount, memo: nextMemo, changed: false, reason: 'UNCHANGED' };
 
   const soldOutTiers = nextSoldOutTiers(row.soldOutTiers, counts.tiers, nextMemo.tierEmptyStreak);
-  const transition = transitionOf(row, counts, nextMemo, nowMs);
+  const transition = transitionOf(row, counts, nextMemo, nowMs, awaitsExtraOpen(extraOpen, nowMs));
   if (transition) return { status: transition.status, soldOutTiers, reopenCount: row.reopenCount + (transition.reason === 'REOPENED' ? 1 : 0), memo: nextMemo, changed: true, reason: transition.reason };
   const changed = !sameTiers(row.soldOutTiers, soldOutTiers);
   return { status: row.status, soldOutTiers, reopenCount: row.reopenCount, memo: nextMemo, changed, reason: changed ? 'TIERS_CHANGED' : 'UNCHANGED' };
@@ -214,15 +229,16 @@ function nextMemoOf(counts: SaleCounts, memo: SaleMemo, nowMs: number): SaleMemo
 }
 
 /** 살아 있는 행의 상태 전이(decideSale 머리 주석의 3~7번). 그대로면 undefined */
-function transitionOf(row: SaleRowView, counts: SaleCounts, memo: SaleMemo, nowMs: number): { status: SaleStatus; reason: SaleDecisionReason } | undefined {
+function transitionOf(row: SaleRowView, counts: SaleCounts, memo: SaleMemo, nowMs: number, isExtraOpenNear: boolean): { status: SaleStatus; reason: SaleDecisionReason } | undefined {
   switch (row.status) {
     case 'UPCOMING':
       return row.openAtMs === undefined || nowMs >= row.openAtMs ? { status: 'ON_SALE', reason: 'OPENED' } : undefined;
     case 'SOLD_OUT':
-      return counts.available >= 1 ? { status: 'ON_SALE', reason: 'REOPENED' } : undefined;
+      if (counts.available >= 1) return { status: 'ON_SALE', reason: 'REOPENED' };
+      return isExtraOpenNear ? { status: 'ALL_HELD', reason: 'EXTRA_OPEN_NEAR' } : undefined;
     case 'ON_SALE':
     case 'ALL_HELD': {
-      if (memo.emptyStreak >= EMPTY_TICKS_TO_SOLD_OUT && memo.firstEmptyAtMs !== undefined && nowMs - memo.firstEmptyAtMs >= SALE_TICK_MS) return { status: 'SOLD_OUT', reason: 'SOLD_OUT' };
+      if (!isExtraOpenNear && memo.emptyStreak >= EMPTY_TICKS_TO_SOLD_OUT && memo.firstEmptyAtMs !== undefined && nowMs - memo.firstEmptyAtMs >= SALE_TICK_MS) return { status: 'SOLD_OUT', reason: 'SOLD_OUT' };
       if (row.status === 'ALL_HELD') return counts.available >= 1 ? { status: 'ON_SALE', reason: 'AVAILABLE_AGAIN' } : undefined;
       const since = memo.availableZeroSinceMs;
       return since !== undefined && nowMs - since >= ALL_HELD_AFTER_MS ? { status: 'ALL_HELD', reason: 'ALL_HELD' } : undefined;

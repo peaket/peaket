@@ -3,7 +3,7 @@
 import type { Clock } from '@peaket/platform';
 import { TURN_GRACE_MS } from '../../admission/index.js';
 import { queueEntryIdOf } from '../../entry-record/index.js';
-import { type EventSchedules, saleEndOf, type WithdrawnKeys } from '../../entry/index.js';
+import { type EventSchedules, heldUntilExtraOpen, saleEndOf, type WithdrawnKeys } from '../../entry/index.js';
 import { boundaryOf, saleStatusOf, type StateSnapshots, turnHorizon } from '../../state/index.js';
 import { noTurnAlertSignals, TURN_ALERT_EVERY_MS, TURN_ALERT_LOCK_MS, TURN_ALERT_PAGE, TURN_ALERT_SEND_BATCH, TURN_ALERT_WITHIN_S, type TurnAlert, type TurnAlertEntry, type TurnAlertSender, type TurnAlertSignals, type TurnAlertStore } from '../domain/turn-alert.js';
 
@@ -75,7 +75,7 @@ export class TurnAlertWorker {
     if (await this.d.store.published(eventId)) await this.#number(eventId, deadlineMs);
 
     // 멈춘 줄에는 예상 시각이 없다. 이미 차례가 온 사람만 본다
-    const admitPaused = snapshot.admit?.paused === true && (snapshot.admit.untilMs === null || now < snapshot.admit.untilMs);
+    const admitPaused = heldUntilExtraOpen(schedule, now) !== undefined || (snapshot.admit?.paused === true && (snapshot.admit.untilMs === null || now < snapshot.admit.untilMs));
     const moving = !admitPaused && sale !== 'PAUSED' && sale !== 'ALL_HELD';
     const horizon = moving ? turnHorizon(snapshot, boundaryOf(now), TURN_ALERT_WITHIN_S) : snapshot.serving;
 

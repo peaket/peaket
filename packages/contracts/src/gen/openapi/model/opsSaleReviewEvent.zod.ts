@@ -20,6 +20,7 @@ export const OpsSaleReviewEvent = zod.object({
   "pgPrimary": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish().describe('판매 승인 때 고정한 기본 결제사(R-T19). 승인 전이면 null'),
   "pgFallback": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish().describe('판매 승인 때 고정한 대체 결제사(R-T19). 없으면 null'),
   "added": zod.boolean().optional().describe('재승인 대기 중에 더한 회차인지. 승인 본문 scales는 이 회차도 받는다'),
+  "extraOpenAt": zod.iso.datetime({"offset":true}).optional().describe('취소되지 않은 가장 늦은 추가 오픈 시각(ADR-0707). 지난 것일 수 있다. 없으면 칸도 없다'),
   "nextOpenAt": zod.iso.datetime({"offset":true}).nullish().describe('재승인 대기 중인 바뀐 오픈 시각. 공개된 openAt과 같으면 null'),
   "nextStartsAt": zod.iso.datetime({"offset":true}).nullish().describe('재승인 대기 중인 바뀐 공연 시작 시각. 공개된 startsAt과 같으면 null'),
   "demandForecastPath": zod.string().optional().describe('GET /v1/ops/events/{eventId}/demand-forecast')

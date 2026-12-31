@@ -4,7 +4,7 @@
 // queue-svc용 대기열 Redis 사본과 purchase-svc(BAT-051)용 core DB 사본을 함께 쓴다. 정비 일 `sale-config-publish`가 같은 함수로 다시 시도한다.
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, PLATFORM_LOGGER, type PlatformLogger, ProblemError } from '@peaket/platform';
-import { buildEventSaleConfigs } from '../domain/event-sale-config.js';
+import { buildEventSaleConfigs, type EventSaleConfig } from '../domain/event-sale-config.js';
 import { PG_ASSIGNMENT_PUBLISHER, type PgAssignmentPublisher } from '../domain/pg-assignment-publisher.js';
 import { SALE_CONFIG_FACTS, SALE_CONFIG_STORE, type SaleConfigFactsSource, type SaleConfigStore } from '../domain/sale-config-ports.js';
 import { SALE_OPEN, type SaleOpen, type SaleOpenResult } from '../domain/sale-open-port.js';
@@ -51,16 +51,25 @@ export class PublishSaleConfigs {
    * 사본이 없는 회차(아직 대기열이 닫혀 있다)는 쓸 것이 없어 false다. 닿지 못하면 던진다: 옛 시각에 열릴 수 있어 부른 쪽이 알아야 한다.
    */
   async publishOpenTime(q: { productionId: string; tenantId: string; eventId: string }): Promise<boolean> {
-    if (!(await this.configs.get(q.eventId))) return false;
-    const st = await this.sales.read(q.productionId, q.tenantId);
-    const e = st?.events.find((x) => x.eventId === q.eventId);
-    if (!st || !e) return false;
-    const [config] = buildEventSaleConfigs(st, await this.facts.of([q.eventId]), new Date(this.clock.now())).filter((c) => c.eventId === q.eventId);
-    if (!config) return false;
     // 대기열을 먼저 옮긴다. 옛 시각에 열리는 것을 막는 쪽이다
-    await this.configs.put([config], [{ eventId: config.eventId, startsAtMs: config.startsAtMs }]);
-    await this.saleOpen?.open({ eventId: e.eventId, productionId: q.productionId, openAtMs: e.openAt.getTime(), startsAtMs: e.startsAt.getTime() });
+    const config = await this.#putEvent(q);
+    if (!config) return false;
+    await this.saleOpen?.open({ eventId: config.eventId, productionId: q.productionId, openAtMs: config.opensAtMs, startsAtMs: config.startsAtMs });
     return true;
+  }
+
+  /** 한 회차의 지금 설정을 core DB 사본과 대기열에 바로 쓴다(추가 오픈, ADR-0707). 구매 서버는 core DB 사본을 몇 초마다 읽는다. 답과 던지는 때는 publishOpenTime과 같다 */
+  async publishEvent(q: { productionId: string; tenantId: string; eventId: string }): Promise<boolean> {
+    return (await this.#putEvent(q)) !== undefined;
+  }
+
+  async #putEvent(q: { productionId: string; tenantId: string; eventId: string }): Promise<EventSaleConfig | undefined> {
+    if (!(await this.configs.get(q.eventId))) return undefined;
+    const st = await this.sales.read(q.productionId, q.tenantId);
+    if (!st) return undefined;
+    const config = buildEventSaleConfigs(st, await this.facts.of([q.eventId]), new Date(this.clock.now())).find((c) => c.eventId === q.eventId);
+    if (config) await this.configs.put([config], [{ eventId: config.eventId, startsAtMs: config.startsAtMs }]);
+    return config;
   }
 
   /** 이미 읽은 승인 상태로 쓴다(승인 트랜잭션 직후, 다시 읽지 않는다). reopen은 재승인·정비 때만 참이다 */

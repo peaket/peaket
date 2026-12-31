@@ -9,11 +9,12 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { CLOCK, type Clock, type Database, type DbTransaction, IdempotencyStore, systemClock } from '@peaket/platform';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
-import { and, asc, count, eq, getTableColumns, gt, gte, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, gt, gte, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { insertPartnerInbox, type PartnerInboxKind, type PartnerInboxSignals } from '../../../notify/index.js';
 import { accessibleSeatingOf, type EventStatus, type SaleReview, type SuspensionReasonCode } from '../../domain/production.js';
 import type { RequestOnce } from '../../domain/ports.js';
 import type { KopisFields } from '../../domain/description.js';
+import { EXTRA_OPEN_LIST_MAX, type ExtraOpenRow, type ExtraOpenSide } from '../../domain/extra-open.js';
 import type { ImageKind } from '../../domain/production-image.js';
 import type { PendingEvent } from '../../domain/registration.js';
 import { destroyTime, listEventIds, MEMBER_CHUNK } from '../../domain/sale-eligibility.js';
@@ -27,7 +28,7 @@ import { SEARCH_READ_MODEL_SYNC, type SearchReadModelSync } from '../../domain/s
 import { PARTNER_DATABASE } from './drizzle-catalog-repository.js';
 import { pendingOf, readRowLayout, writeRowLayout } from './layout-rows.js';
 import { eventChangesOf, type Revision, revisionOf, toStoredChange } from './pending-revision.js';
-import { artist, event, eventContractState, eventOpenDelay, eventSaleConfig, eventScaleChange, priceTier, production, productionArtist, productionImage, promoter, promoterContract, saleEligibilityDrop, saleEligibilityList, saleEligibilityMember, saleEligibilityUpload, searchAlias, seat, section, venue, sellerProfileChange } from './schema.js';
+import { artist, event, eventContractState, eventExtraOpen, eventExtraOpenChange, eventOpenDelay, eventSaleConfig, eventScaleChange, priceTier, production, productionArtist, productionImage, promoter, promoterContract, saleEligibilityDrop, saleEligibilityList, saleEligibilityMember, saleEligibilityUpload, searchAlias, seat, section, venue, sellerProfileChange } from './schema.js';
 import { sellerInfoOf } from '../../domain/promoter-contract.js';
 import { decodeSaleReviewCursor, encodeSaleReviewCursor, opsReviewEventsOf, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView } from '../../domain/sale-review.js';
 
@@ -66,7 +67,7 @@ const listRow = (l: typeof saleEligibilityList.$inferSelect): StoredList => ({
   destroyDueAt: l.destroyDueAt,
 });
 
-const eventRow = (e: typeof event.$inferSelect & { commissionRateBp: number | null }): SaleEventRow => ({
+const eventRow = (e: typeof event.$inferSelect & { commissionRateBp: number | null; extraOpenAt: string | Date | null }): SaleEventRow => ({
   eventId: e.id,
   status: e.status as EventStatus,
   version: e.version,
@@ -87,6 +88,7 @@ const eventRow = (e: typeof event.$inferSelect & { commissionRateBp: number | nu
   ...(e.commissionRateBp !== null ? { commissionRateBp: e.commissionRateBp } : {}),
   ...(e.pgPrimary !== null ? { pgPrimary: e.pgPrimary as 'TOSS' | 'PORTONE' } : {}),
   ...(e.pgFallback !== null ? { pgFallback: e.pgFallback as 'TOSS' | 'PORTONE' } : {}),
+  extraOpenAt: e.extraOpenAt === null ? null : new Date(e.extraOpenAt),
 });
 
 /**
@@ -206,10 +208,36 @@ async function readReviewSeller(tx: Tx, tenantId: string, { isLocked }: { isLock
   return { seller, openChange: open?.changes ?? null };
 }
 
+/**
+ * 취소되지 않은 가장 늦은 추가 오픈(ADR-0707). 글자로 와서 Date로 바꾼다.
+ * 바깥 회차는 표 이름까지 적는다: 한 표만 읽는 조회에서 drizzle은 표 이름을 떼어, 안쪽 표의 id로 읽힌다
+ */
+const LATEST_EXTRA_OPEN = sql<string | Date | null>`(select max(x.opens_at) from event_extra_open x where x.event_id = "event"."id" and x.status = 'SCHEDULED')`;
+
+const extraOpenRow = (r: typeof eventExtraOpen.$inferSelect): ExtraOpenRow => ({
+  id: r.id,
+  eventId: r.eventId,
+  promoterId: r.promoterId,
+  opensAt: r.opensAt,
+  createdBy: r.createdBy,
+  createdAt: r.createdAt,
+  cancelled: r.status === 'CANCELLED' ? { at: r.cancelledAt!, by: r.cancelledBy!, side: r.cancelledSide as ExtraOpenSide, reason: r.cancelReason } : null,
+});
+
+async function readExtraOpens(tx: Tx, eventId: string, tenantId: string): Promise<ExtraOpenRow[]> {
+  const rows = await tx
+    .select()
+    .from(eventExtraOpen)
+    .where(and(eq(eventExtraOpen.eventId, eventId), eq(eventExtraOpen.promoterId, tenantId)))
+    .orderBy(desc(eventExtraOpen.createdAt), desc(eventExtraOpen.id))
+    .limit(EXTRA_OPEN_LIST_MAX);
+  return rows.map(extraOpenRow);
+}
+
 /** 잠근(또는 읽기 전용 트랜잭션의) 공연에서 판매 상태를 읽는다. 그림은 imageKinds·takenDownImageKinds로 따로 읽는다 */
 async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<SaleState> {
   const events = await tx
-    .select({ ...getTableColumns(event), commissionRateBp: sql<number | null>`${eventContractState.commissionRateBp}` })
+    .select({ ...getTableColumns(event), commissionRateBp: sql<number | null>`${eventContractState.commissionRateBp}`, extraOpenAt: LATEST_EXTRA_OPEN })
     .from(event)
     .where(and(eq(event.productionId, p.id), eq(event.promoterId, tenantId)))
     .orderBy(asc(event.startsAt), asc(event.id));
@@ -395,6 +423,10 @@ export class DrizzleSaleStore implements SaleStore {
   async eventProduction(eventId: string, tenantId: string): Promise<string | undefined> {
     if (!UUID.test(eventId)) return undefined;
     return this.db.transaction(async (tx) => (await tx.select({ p: event.productionId }).from(event).where(and(eq(event.id, eventId), eq(event.promoterId, tenantId))))[0]?.p, { tenantId });
+  }
+
+  async extraOpensOf(eventId: string, tenantId: string): Promise<ExtraOpenRow[]> {
+    return this.db.transaction((tx) => readExtraOpens(tx, eventId, tenantId), { tenantId });
   }
 
   async productionOfRound(eventId: string, tenantId: string): Promise<string | undefined> {
@@ -640,7 +672,7 @@ export class DrizzleSaleStore implements SaleStore {
       | undefined;
     if (!p) return undefined;
     const ev = await this.db.db.execute(sql`
-      select id, open_at, starts_at, status, scale, pg_primary, pg_fallback
+      select id, open_at, starts_at, status, scale, pg_primary, pg_fallback, ${LATEST_EXTRA_OPEN} as extra_open_at
         from event
        where production_id = ${productionId}::uuid
        order by starts_at asc, id asc`);
@@ -693,7 +725,7 @@ export class DrizzleSaleStore implements SaleStore {
       gateZoneGaps: await readGateZoneGaps(this.db.db, productionId, p.promoter_id),
       youthHarmlessDeclaredAt: p.youth_harmless_declared_at === null ? null : new Date(p.youth_harmless_declared_at),
       events: opsReviewEventsOf(
-        (ev.rows as { id: string; open_at: Date | string; starts_at: Date | string; status: EventStatus; scale: 'LARGE' | 'MEDIUM' | 'SMALL' | null; pg_primary: 'TOSS' | 'PORTONE' | null; pg_fallback: 'TOSS' | 'PORTONE' | null }[]).map((e) => ({
+        (ev.rows as { id: string; open_at: Date | string; starts_at: Date | string; status: EventStatus; scale: 'LARGE' | 'MEDIUM' | 'SMALL' | null; pg_primary: 'TOSS' | 'PORTONE' | null; pg_fallback: 'TOSS' | 'PORTONE' | null; extra_open_at: Date | string | null }[]).map((e) => ({
           eventId: e.id,
           openAt: new Date(e.open_at),
           startsAt: new Date(e.starts_at),
@@ -701,6 +733,7 @@ export class DrizzleSaleStore implements SaleStore {
           ...(e.scale !== null ? { scale: e.scale } : {}),
           pgPrimary: e.pg_primary,
           pgFallback: e.pg_fallback,
+          ...(e.extra_open_at !== null ? { extraOpenAt: new Date(e.extra_open_at) } : {}),
         })),
         eventChangesOf(pending),
         addedEventsOf(pending),
@@ -720,6 +753,11 @@ export class DrizzleSaleStore implements SaleStore {
     const mineProduction = and(eq(production.id, p.id), eq(production.promoterId, tenantId));
     const mineEvent = (eventId: string) => ownedEvent(eventId, p.id, tenantId);
     const mineList = (id: string) => and(eq(saleEligibilityList.id, id), eq(saleEligibilityList.promoterId, tenantId));
+    // 대기열 사본의 판은 회차 판과 판매 정책 판 가운데 큰 값이다(event-sale-config.ts). 둘보다 크게 올려야 대기열이 새 값을 받는다
+    const raiseCopyVersion = async (eventId: string): Promise<void> => {
+      const policyVersion = sql`(select p.sale_policy_version from production p where p.id = ${event.productionId})`;
+      await tx.update(event).set({ version: sql`greatest(${event.version}, ${policyVersion}) + 1` }).where(mineEvent(eventId));
+    };
     const revision = async () => revisionOf((await tx.select({ pendingRevision: production.pendingRevision }).from(production).where(mineProduction))[0] ?? { pendingRevision: null });
     return {
       state: () => readState(tx, p, tenantId),
@@ -900,6 +938,21 @@ export class DrizzleSaleStore implements SaleStore {
         await tx.update(eventSaleConfig).set({ rev: moved!.version, payload: sql`${eventSaleConfig.payload} || ${copy}::jsonb`, updatedAt: row.changedAt }).where(eq(eventSaleConfig.eventId, row.eventId));
         await tx.insert(eventOpenDelay).values(row);
         await this.search?.sync(tx, [p.id], row.changedAt);
+      },
+      extraOpens: (eventId) => readExtraOpens(tx, eventId, tenantId),
+      scheduleExtraOpen: async (row, change) => {
+        await tx.insert(eventExtraOpen).values({ id: row.id, eventId: row.eventId, promoterId: row.promoterId, opensAt: row.opensAt, createdBy: row.createdBy, createdAt: row.createdAt });
+        await tx.insert(eventExtraOpenChange).values(change);
+        await raiseCopyVersion(row.eventId);
+      },
+      cancelExtraOpen: async (row, change) => {
+        const { at: cancelledAt, by: cancelledBy, side: cancelledSide, reason: cancelReason } = row.cancelled!;
+        await tx
+          .update(eventExtraOpen)
+          .set({ status: 'CANCELLED', cancelledAt, cancelledBy, cancelledSide, cancelReason })
+          .where(and(eq(eventExtraOpen.id, row.id), eq(eventExtraOpen.promoterId, tenantId)));
+        await tx.insert(eventExtraOpenChange).values(change);
+        await raiseCopyVersion(row.eventId);
       },
       setEventScale: async (eventId, scale, version) => {
         await tx.update(event).set({ scale, version }).where(mineEvent(eventId));

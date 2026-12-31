@@ -1,5 +1,6 @@
 // 관제가 회차를 바꾼 기록의 감사 보내기 저장소(메모리, 단위 시험). DB 저장소와 같은 답을 낸다.
 import type { EventAuditRow, EventAuditStore } from '../domain/event-audit.js';
+import type { ExtraOpenChangeRow } from '../domain/extra-open.js';
 import type { OpenDelayRow } from '../domain/open-delay.js';
 import type { ScaleChangeRow } from '../domain/scale-change-audit.js';
 import { nextSellerChangeAuditRefusal } from '../domain/seller-change-audit.js';
@@ -49,5 +50,11 @@ export class MemoryScaleChangeAuditStore extends MemoryEventAuditStore<ScaleChan
 export class MemoryOpenDelayAuditStore extends MemoryEventAuditStore<OpenDelayRow> {
   constructor(repo: MemoryCatalogRepository) {
     super(repo.openDelays);
+  }
+}
+
+export class MemoryExtraOpenAuditStore extends MemoryEventAuditStore<ExtraOpenChangeRow> {
+  constructor(repo: MemoryCatalogRepository) {
+    super(repo.extraOpenChanges);
   }
 }

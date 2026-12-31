@@ -17,5 +17,9 @@ export function eventPhaseOf(event: Times, nowMs: number): EventPhase {
 /** 'LUMEN 콘서트 · 10/25(일) 18:00 KST' */
 export const eventLabelOf = (event: Pick<OpsEventItem, 'title' | 'startsAt'>): string => `${event.title} · ${kstDateTime(event.startsAt)}`;
 
+/** 예정된 추가 오픈 시각(ADR-0707). 없거나 지났으면 null */
+export const extraOpenTextOf = (event: Pick<OpsEventItem, 'extraOpenAt'>, nowMs: number): string | null =>
+  event.extraOpenAt !== undefined && nowMs < Date.parse(event.extraOpenAt) ? `추가 오픈 ${kstDateTime(event.extraOpenAt)}` : null;
+
 /** 이름을 아직 모르거나 찾지 못한 회차. ID 전체를 보이지 않고 끝자리만 적는다 */
 export const unknownEventLabel = (eventId: string): string => `회차 …${eventId.slice(-8)}`;

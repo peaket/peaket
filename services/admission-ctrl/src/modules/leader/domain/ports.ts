@@ -15,6 +15,8 @@ export interface EventPlan {
   pgTps?: number;
   /** 묶음 구간의 공시 라운드(q:{event:E}:shuffle의 round:1). 있으면 결과 공개 예정 시각을 정하고, 없으면 구간 끝 + 11초 [가정](ADR-0231 결정 8) */
   batchRound?: number;
+  /** 추가 오픈 앞에 새 입장을 멈추는 구간 [holdFromMs, opensAtMs)(ADR-0707). 지난 구간은 뜻이 없다 */
+  extraOpen?: { holdFromMs: number; opensAtMs: number };
   /** 로비 구간의 공시 라운드(round:lobby). 있으면 로비 결과 공개 예정 시각을 정한다(없으면 늦었다고 보지 않는다, ADR-0232 결정 11) */
   lobbyRound?: number;
 }

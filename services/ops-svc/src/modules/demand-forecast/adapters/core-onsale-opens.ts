@@ -9,7 +9,8 @@ export class CoreOnsaleOpens implements OnsaleOpensSource {
   async opensBetween(fromMs: number, untilMs: number): Promise<readonly { readonly eventId: string; readonly opensAtMs: number }[]> {
     try {
       const rows = await this.source.opensBetween(fromMs, untilMs);
-      return rows.map((r) => ({ eventId: r.eventId, opensAtMs: r.opensAtMs }));
+      // 예측은 처음 오픈만 한다. 추가 오픈 때는 오픈 알림 신청이 이미 지워져 0명으로 다시 계산하면 남긴 예측을 덮는다(ADR-0707)
+      return rows.filter((r) => r.extra !== true).map((r) => ({ eventId: r.eventId, opensAtMs: r.opensAtMs }));
     } catch (e) {
       if (e instanceof Error && e.message === 'onsale-schedule-http-400') throw new TooManyOnsaleOpens();
       throw e;

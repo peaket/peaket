@@ -132,6 +132,18 @@ export const AUDIT_INTAKE_PAYLOADS = {
       partnerConfirmation: z.string().min(1).max(200),
     })
     .strict(),
+  // 추가 오픈의 등록과 취소(core-svc event_extra_open_change, ADR-0707). 까닭은 관제가 취소할 때만 있다
+  EVENT_EXTRA_OPEN_CHANGED: z
+    .object({
+      eventId: z.uuid(),
+      promoterId: z.uuid(),
+      actorAccountId: z.uuid(),
+      role: z.enum(['partner_admin', 'commander']),
+      change: z.enum(['SCHEDULED', 'CANCELLED']),
+      opensAt: z.iso.datetime(),
+      reason: z.string().min(1).max(500).optional(),
+    })
+    .strict(),
 } as const;
 export type AuditIntakeRecordType = keyof typeof AUDIT_INTAKE_PAYLOADS;
 export const AUDIT_INTAKE_RECORD_TYPES = Object.keys(AUDIT_INTAKE_PAYLOADS) as AuditIntakeRecordType[];

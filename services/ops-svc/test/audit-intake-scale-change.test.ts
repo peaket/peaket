@@ -53,3 +53,27 @@ test('S-T62 ⑫ 오픈 미루기의 두 시각·사유·파트너 확인이 감�
   expect(r.statusCode, r.payload).toBeLessThan(300);
   expect(audit.entries.map((e) => e.record.payload)).toEqual([expect.objectContaining(payload)]);
 });
+
+test('XO-T3 ④ 추가 오픈의 등록과 취소가 감사 기록에 한 줄씩 남고, 모르는 역할이나 시각이 아니면 400이다(ADR-0707)', async () => {
+  const token = `it-${randomUUID()}`;
+  vi.stubEnv('PEAKET_INTERNAL_TOKEN', token);
+  const audit = new MemoryAuditChain();
+  const occurredAt = '2026-12-31T10:45:00.000Z';
+  const svc = await createService({ name: 'ops-svc', module: AppModule.register({ memory: true, auditChain: audit }), env: { PEAKET_ENV: 'ci' }, clock: fakeClock({ now: Date.parse(occurredAt) }), logDestination: quiet(), adminAuthz: new FakeIdentity() });
+  opened.push(svc);
+  const common = { eventId: randomUUID(), promoterId: randomUUID(), actorAccountId: randomUUID(), opensAt: '2027-01-02T11:00:00.000Z' };
+  const scheduled = { ...common, role: 'partner_admin', change: 'SCHEDULED' };
+  const cancelled = { ...common, role: 'commander', change: 'CANCELLED', reason: '결제사 점검' };
+  const post = (p: Record<string, unknown>) => {
+    const recordId = randomUUID();
+    return svc.http.inject({
+      method: 'POST',
+      url: '/internal/v1/ops/audit-records',
+      headers: { 'x-peaket-internal-token': token, 'content-type': 'application/json' },
+      payload: JSON.stringify({ eventKey: `event-extra-open:${recordId}`, recordType: 'EVENT_EXTRA_OPEN_CHANGED', recordId, occurredAt, payload: p }),
+    });
+  };
+  for (const bad of [{ ...scheduled, role: 'operator' }, { ...scheduled, change: 'MOVED' }, { ...cancelled, reason: '' }, { ...scheduled, opensAt: '내일' }]) expect((await post(bad)).statusCode).toBe(400);
+  for (const p of [scheduled, cancelled]) expect((await post(p)).statusCode).toBeLessThan(300);
+  expect(audit.entries.map((e) => e.record.payload)).toEqual([expect.objectContaining(scheduled), expect.objectContaining(cancelled)]);
+});

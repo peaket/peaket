@@ -46,7 +46,7 @@ import { useSelectedRound } from './round-context';
  * 브라우저로 넘기는 값(서버 → 클라이언트, 평평한 값만). 버튼을 고르는 값(CtaData: 로그인·가입 주소와 로비 여부 hasLobby)을 넓힌다
  */
 export type BookingData = CtaData &
-  Pick<EventDetail, 'title' | 'status' | 'openAtMs' | 'lobbyOpensAtMs' | 'saleEndsAtMs' | 'openText' | 'delayedFromText' | 'tiers' | 'salePhases' | 'sellerName'> & {
+  Pick<EventDetail, 'title' | 'status' | 'openAtMs' | 'lobbyOpensAtMs' | 'saleEndsAtMs' | 'openText' | 'delayedFromText' | 'extraOpen' | 'tiers' | 'salePhases' | 'sellerName'> & {
   /** en·ja·zh 화면의 구매 조건 알림(POL-001, docs/frontend.md §5.12) */
   domesticPhoneNotice?: string;
   /** 현재 화면 로케일. 한국어는 없다 */
@@ -211,6 +211,15 @@ export function BookingFacts({ prefix, data: given, dividers = false, className 
           </p>
         ) : null}
       </div>
+      {data.extraOpen && now !== undefined && now < data.extraOpen.opensAtMs && phase !== 'cancelled' ? (
+        <div className="col" style={{ gap: 4 }}>
+          <h2 className="eyebrow">추가 오픈</h2>
+          <p className="t-md">
+            <span className="num">{data.extraOpen.text}</span> KST
+          </p>
+          <p className="t-sm muted">이때 좌석이 더 열립니다. {data.extraOpen.holdText}부터 새 입장을 멈추고, 대기열에서 기다리면 정각부터 차례대로 들어갑니다</p>
+        </div>
+      ) : null}
       {presale ? (
         <div className="col" style={{ gap: 4 }}>
           <h2 className="eyebrow">선예매</h2>

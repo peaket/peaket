@@ -22,6 +22,7 @@ export const OpsEventList = zod.object({
   "promoterName": zod.string().describe('파트너사 상호'),
   "placeName": zod.string().nullable().describe('공연장 이름. 승인 때 잇지 않았으면 null'),
   "openAt": zod.iso.datetime({"offset":true}).describe('판매 시작'),
+  "extraOpenAt": zod.iso.datetime({"offset":true}).optional().describe('예정된 추가 오픈 시각(ADR-0707). 지났거나 취소됐으면 없다'),
   "saleEndsAt": zod.iso.datetime({"offset":true}).describe('판매 끝(공연 시작 24시간 전, ADR-0064)'),
   "startsAt": zod.iso.datetime({"offset":true}).describe('공연 시작'),
   "status": zod.enum(['SCHEDULED', 'CANCELLED', 'POSTPONED']),

@@ -1,4 +1,5 @@
 // 메모리 저장소(시험·로컬). 운영은 Drizzle 저장소다. 등록 쓰기는 fn이 끝난 뒤에만 반영해(던지면 버린다) DB 트랜잭션과 같게 답한다.
+import type { ExtraOpenChangeRow, ExtraOpenRow } from '../domain/extra-open.js';
 import type { OpenDelayRow } from '../domain/open-delay.js';
 import type { ScaleChangeRow } from '../domain/scale-change-audit.js';
 import type { WithAudit } from './memory-event-audit-store.js';
@@ -166,10 +167,30 @@ export class MemoryCatalogRepository implements CatalogRepository {
   /** 회차 규모 올리기 기록(event_scale_change) */
   readonly scaleChanges: WithAudit<ScaleChangeRow>[] = [];
   readonly openDelays: WithAudit<OpenDelayRow>[] = [];
+  /** 추가 오픈의 예정과 등록·취소 기록(event_extra_open, event_extra_open_change) */
+  readonly extraOpens: ExtraOpenRow[] = [];
+  readonly extraOpenChanges: WithAudit<ExtraOpenChangeRow>[] = [];
   readonly saleDrops: { productionId: string; promoterId: string; listKey: string; copySeq: number; createdAt: Date }[] = [];
   /** 공연 ID → 올리기 시각(시간당 횟수 한도, 리뷰 S5) */
   readonly saleUploads = new Map<string, Date[]>();
   #copySeq = 0;
+
+  /** 취소되지 않은 가장 늦은 추가 오픈. 없으면 null */
+  latestExtraOpen(eventId: string): Date | null {
+    const times = this.extraOpens.filter((x) => x.eventId === eventId && x.cancelled === null).map((x) => x.opensAt.getTime());
+    return times.length === 0 ? null : new Date(Math.max(...times));
+  }
+
+  /** 공개 중인 다른 공연의 처음 오픈과 예정된 추가 오픈(DB의 public_open_times) */
+  publicOpenTimes(from: Date, to: Date, excludeProductionId: string): Date[] {
+    return [...this.events.values()]
+      .filter((e) => {
+        const p = this.productions.get(e.productionId);
+        return e.productionId !== excludeProductionId && p !== undefined && isPublic(p) && e.status !== 'CANCELLED';
+      })
+      .flatMap((e) => [e.openAt, ...this.extraOpens.filter((x) => x.eventId === e.id && x.cancelled === null).map((x) => x.opensAt)])
+      .filter((t) => t >= from && t <= to);
+  }
 
   /** 사본 판(DB 순번 sale_eligibility_copy_seq와 같은 뜻) */
   nextCopySeq(): number {
@@ -301,7 +322,7 @@ export class MemoryCatalogRepository implements CatalogRepository {
     if (!event || !production || sellerName === undefined) return undefined;
     const d = this.details.get(eventId);
     return {
-      event: { entryOpensAt: null, endsAt: new Date(event.startsAt.getTime() + 2 * 3_600_000), reentryAllowed: false, lobbyMinutes: 10, lobbyShuffle: true, openBatch: true, seatAssignment: 'PICK', perPersonLimit: 4, ...event, ...d?.event },
+      event: { entryOpensAt: null, endsAt: new Date(event.startsAt.getTime() + 2 * 3_600_000), reentryAllowed: false, lobbyMinutes: 10, lobbyShuffle: true, openBatch: true, seatAssignment: 'PICK', perPersonLimit: 4, ...event, extraOpenAt: this.latestExtraOpen(eventId), ...d?.event },
       production: { ageRating: null, runningMinutes: null, description: null, descriptionDoc: null, salePolicy: this.salePolicies.get(production.id)?.rules ?? [], ...production, ...d?.production },
       sellerName,
       seller: { legalName: sellerName, representative: null, address: null, phone: null, email: null, businessRegNo: null, mailOrderReportNo: null, exemptionBasis: null, ...d?.seller },
@@ -329,13 +350,7 @@ export class MemoryCatalogRepository implements CatalogRepository {
     }
     const writes: (() => void)[] = [];
     const tx: RegistrationTx = {
-      otherOpenTimes: async (from, to, exclude) =>
-        [...this.events.values()]
-          .filter((e) => {
-            const p = this.productions.get(e.productionId);
-            return e.productionId !== exclude && p !== undefined && isPublic(p) && e.status !== 'CANCELLED' && e.openAt >= from && e.openAt <= to;
-          })
-          .map((e) => e.openAt),
+      otherOpenTimes: async (from, to, exclude) => this.publicOpenTimes(from, to, exclude),
       placeExists: async (id) => this.places.has(id),
       existingArtists: async (ids) => ids.filter((id) => this.artists.has(id)),
       templateOk: async (id) => this.templates.get(id)?.published === true,

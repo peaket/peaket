@@ -6,8 +6,9 @@ import { saleEndsAt } from '../domain/production.js';
 
 const DEFAULT_LIMIT = 30;
 
-const viewOf = (row: OpsEventRow) => ({
+const viewOf = ({ extraOpenAt, ...row }: OpsEventRow) => ({
   ...row,
+  ...(extraOpenAt ? { extraOpenAt: extraOpenAt.toISOString() } : {}),
   openAt: row.openAt.toISOString(),
   saleEndsAt: saleEndsAt(row).toISOString(),
   startsAt: row.startsAt.toISOString(),

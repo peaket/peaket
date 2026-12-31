@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { OpsEventItem } from '@peaket/api-client/model';
 import { opsEventsQuery } from '@/shared/api/ops-events-query';
 import { kstDateTime } from '@/shared/lib/kst';
-import { eventPhaseOf, type EventPhase } from '../model/event-text';
+import { eventPhaseOf, type EventPhase, extraOpenTextOf } from '../model/event-text';
 
 const PHASE_BADGE: Record<EventPhase, string> = {
   '판매 중': 'badge badge-success',
@@ -17,12 +17,14 @@ const PHASE_BADGE: Record<EventPhase, string> = {
 
 function EventChoice({ event, isSelected, onSelect }: { event: OpsEventItem; isSelected: boolean; onSelect(): void }) {
   const phase = eventPhaseOf(event, Date.now());
+  const extraOpen = extraOpenTextOf(event, Date.now());
   return (
     <button className="event-choice" type="button" aria-pressed={isSelected} onClick={onSelect}>
       <span className="col" style={{ gap: 2, minWidth: 0 }}>
         <span className="t-sm fw-b">{event.title}</span>
         <span className="t-xs muted">
           공연 {kstDateTime(event.startsAt)} · 판매 시작 {kstDateTime(event.openAt)}
+          {extraOpen ? ` · ${extraOpen}` : ''}
         </span>
         <span className="t-xs muted">{[event.placeName, event.promoterName].filter(Boolean).join(' · ')}</span>
       </span>

@@ -542,6 +542,11 @@ x-peaket-problem-types:
     open-delay-time-invalid: { status: 422, title: "미룰 수 없는 오픈 시각입니다" }
     open-delay-breaks-presale: { status: 422, title: "선예매 기간이 사라지는 시각으로는 미룰 수 없습니다" }
     open-delay-not-reached: { status: 503, title: "새 오픈 시각이 대기열에 아직 닿지 못했습니다" }
+    extra-open-not-on-sale: { status: 422, title: "판매 승인되어 이미 오픈한 회차만 추가 오픈을 정할 수 있습니다" }
+    extra-open-time-invalid: { status: 422, title: "추가 오픈으로 정할 수 없는 시각입니다" }
+    extra-open-exists: { status: 409, title: "이미 예정된 추가 오픈이 있습니다" }
+    extra-open-closed: { status: 409, title: "취소할 수 있는 추가 오픈이 없습니다" }
+    extra-open-not-reached: { status: 503, title: "추가 오픈이 대기열에 아직 닿지 못했습니다" }
     scale-change-not-approved: { status: 422, title: "판매 승인된 공연만 규모를 올릴 수 있습니다" }
     scale-change-not-up: { status: 422, title: "지금보다 큰 규모로만 올릴 수 있습니다" }
     box-office-closed: { status: 409, title: "매표소가 열려 있지 않습니다" }
@@ -794,7 +799,8 @@ components:
       type: object
       description: "구간별 대기 상태 파일(CDN 1초 캐시. 입장 임박 구간 파일은 다음 생성 시각까지만 캐시한다(Expires, 낡은 값 허용 없음, ADR-0110). 차례에서 먼 구간의 수명을 늘리는 방식은 Phase 2에서 정함, queue-admission §4). 사용자별 값 없음. 대기 화면 진행 막대의 '처음 받은 앞 인원'은 브라우저가 처음 계산한 앞 인원을 세션 저장소에 두고 쓰므로 이 파일에 새 값이 없다(추천 적용 2026-10-14, ADR-0063)"
       properties:
-        admissionPaused: { type: boolean, description: "입장 일시정지(관제 명령 2 ADMISSION_PAUSE)가 걸려 있다. 대기열은 그대로이고 차례 반영만 멈춘다. 안내 문구와 화면 동작(예상 시간 숨기기, 정지 중 앞 인원 갱신)은 docs/design/d5와 docs/features/queue-admission.md §4를 따르고, 이 칸은 그 판단의 재료다(BAS-042)" }
+        extraOpenAtMs: { type: integer, format: int64, description: "추가 오픈을 앞두고 새 입장을 멈춘 동안에만 싣는 추가 오픈 시각(유닉스 밀리초, ADR-0707). 이때 admissionPaused도 참이다. 화면은 왜 멈췄는지와 이 시각을 보인다" }
+        admissionPaused: { type: boolean, description: "입장 일시정지(관제 명령 2 ADMISSION_PAUSE)나 추가 오픈 앞의 입장 멈춤(ADR-0707)이 걸려 있다. 대기열은 그대로이고 차례 반영만 멈춘다. 안내 문구와 화면 동작(예상 시간 숨기기, 정지 중 앞 인원 갱신)은 docs/design/d5와 docs/features/queue-admission.md §4를 따르고, 이 칸은 그 판단의 재료다(BAS-042)" }
         seatmapLayoutPath: { type: string, description: "그 회차 팬 좌석맵 파일의 경로(GET /v1/events/{eventId}/seatmap-layouts/{layoutVersion}.json). 대기 중에 미리 받아 두고, 입장 확정 응답의 seatmapLayoutPath와 다르면 다시 받는다(docs/frontend.md §4.2.2, BAS-042). 회차 일정 사본(q:{event:E}:cfg)의 layoutVersion으로 만들고, 그 값이 없으면 이 칸을 싣지 않는다(추천 적용 2026-11-06, HOT-011, ADR-0219 결정 7)" }
         remainingSeats: { type: integer, minimum: 0, description: "그 회차의 남은(판매 가능) 좌석 수. 파일을 만들 때 좌석 원장에서 받은 값이라 몇 초 늦을 수 있다. 남은 앞 인원 × avgTicketsPerOrder > remainingSeats이면 화면이 '현재 순번으로는 구매가 어려울 수 있습니다'를 띄운다(POL-015, queue-admission §4, BAS-042). 값은 purchase-svc가 판매 상태 사건(EventSaleChanged)의 다시 내기에 싣는 가용 좌석(available)이다. 그 셈이 파일 생성 시각에서 30초 [가정] 안일 때만 avgTicketsPerOrder와 함께 싣고, 아니면 두 칸 모두 싣지 않는다(추천 적용 2026-11-06, HOT-011, ADR-0219 결정 5)" }
         avgTicketsPerOrder: { type: number, minimum: 0, description: "공연 평균 구매 매수(POL-015, queue-admission §4의 '공연 평균 구매 매수', BAS-042). 그 회차의 이번 판매에서 결제가 끝난 주문이 100건 [가정] 이상이면 그 주문들의 좌석 수 ÷ 주문 수(purchase-svc가 판매 상태 사건에 싣는다)이고, 그 전이나 값이 1~10 밖이면 2 [가정]다. remainingSeats와 함께 싣거나 함께 뺀다(추천 적용 2026-11-06, HOT-011, ADR-0219 결정 6)" }
@@ -1393,17 +1399,17 @@ components:
       required: [notificationId, kind, vars, targetId, createdAt, readAt]
       properties:
         notificationId: { type: string, format: uuid }
-        kind: { type: string, description: "알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청), EVENT_OPEN_DELAYED(관제가 회차의 오픈을 미룸), BOX_OFFICE_UNSETTLED(매표소 판매가 끝나지 않은 채 남음) 열일곱이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682·ADR-0690). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다" }
+        kind: { type: string, description: "알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청), EVENT_OPEN_DELAYED(관제가 회차의 오픈을 미룸), EXTRA_OPEN_CANCELLED(관제가 추가 오픈을 취소함), BOX_OFFICE_UNSETTLED(매표소 판매가 끝나지 않은 채 남음) 열아홉이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682·ADR-0690·ADR-0706·ADR-0707). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다" }
         vars:
           type: object
           description: "그 종류의 글에 넣을 값. 그 종류가 쓰는 칸만 있다"
           properties:
-            productionTitle: { type: string, description: "공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED, EVENT_OPEN_DELAYED)" }
+            productionTitle: { type: string, description: "공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED, EVENT_OPEN_DELAYED, EXTRA_OPEN_CANCELLED)" }
             reason: { type: string, description: "SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED에서도 운영자가 쓴 까닭이다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다. PAYOUT_HELD에서는 보류한 까닭이고 KYC(판매자 확인)·ACCOUNT_MISMATCH(예금주 다름)·BALANCE(지급 준비)·SALE_SUSPENDED(판매 중지)·RECALCULATION(다시 계산) 가운데 하나다" }
             changedAt: { type: string, format: date-time, description: "정산 계좌를 바꾼 시각(PAYOUT_ACCOUNT_CHANGED)" }
             holdUntil: { type: string, format: date-time, description: "새 계좌로 지급하지 않는 기간의 끝(PAYOUT_ACCOUNT_CHANGED)" }
             fromOpenAt: { type: string, format: date-time, description: "미루기 전 오픈 시각(EVENT_OPEN_DELAYED)" }
-            openAt: { type: string, format: date-time, description: "새 오픈 시각(EVENT_OPEN_DELAYED)" }
+            openAt: { type: string, format: date-time, description: "새 오픈 시각(EVENT_OPEN_DELAYED), 취소된 추가 오픈 시각(EXTRA_OPEN_CANCELLED)" }
             orderNumber: { type: string, description: "상품 주문번호(MERCH_RETURN_REQUESTED)" }
             imageKind: { type: string, description: "POSTER(포스터) 또는 DETAIL(상세 이미지)(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED)" }
             basis: { type: string, description: "내린 근거. LEGAL_REPORT·RIGHTS·POLICY 가운데 하나다(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED)" }
@@ -2173,6 +2179,8 @@ components:
             longitude: { type: number, minimum: -180, maximum: 180 }
         openAt: { type: string, format: date-time, description: "티켓 오픈(T=0)" }
         openDelayedFrom: { type: string, format: date-time, description: "관제가 오픈을 미뤘으면 처음 알린 오픈 시각(ADR-0706). 오픈 전에만 준다" }
+        extraOpenAt: { type: string, format: date-time, description: "예정된 추가 오픈 시각(ADR-0707). 기획사가 빼 둔 좌석을 이때 한꺼번에 연다. 지났거나 취소됐으면 없다" }
+        extraOpenHoldFrom: { type: string, format: date-time, description: "추가 오픈을 앞두고 새 입장을 멈추기 시작하는 시각. 이때부터 대기열에서 기다릴 수 있다. extraOpenAt이 있을 때만 준다" }
         lobbyOpensAt: { type: [string, 'null'], format: date-time, description: "로비 개방(오픈 − 로비 분). 로비 셔플을 끈 회차(FIFO)는 null" }
         entryOpensAt: { type: [string, 'null'], format: date-time, description: "입장 시작" }
         endsAt: { type: string, format: date-time, description: "공연 종료 예정" }
@@ -4908,10 +4916,21 @@ components:
         promoterName: { type: string, description: "파트너사 상호" }
         placeName: { type: [string, 'null'], description: "공연장 이름. 승인 때 잇지 않았으면 null" }
         openAt: { type: string, format: date-time, description: "판매 시작" }
+        extraOpenAt: { type: string, format: date-time, description: "예정된 추가 오픈 시각(ADR-0707). 지났거나 취소됐으면 없다" }
         saleEndsAt: { type: string, format: date-time, description: "판매 끝(공연 시작 24시간 전, ADR-0064)" }
         startsAt: { type: string, format: date-time, description: "공연 시작" }
         status: { type: string, enum: [SCHEDULED, CANCELLED, POSTPONED] }
         scale: { type: string, enum: [LARGE, MEDIUM, SMALL], description: "판매 승인 때 정한 규모" }
+    ExtraOpen:
+      type: object
+      description: "회차의 추가 오픈 하나(ADR-0707). 기획사가 빼 둔 좌석을 처음 판매 뒤에 정한 시각에 한꺼번에 연다"
+      required: [opensAt, admissionHoldFrom, status]
+      properties:
+        opensAt: { type: string, format: date-time }
+        admissionHoldFrom: { type: string, format: date-time, description: "새 입장을 멈추기 시작하는 시각. opensAt까지 멈춘다" }
+        status: { type: string, x-extensible-enum: [SCHEDULED, CANCELLED], description: "SCHEDULED 예정됨(시각이 지났으면 열린 것이다), CANCELLED 취소됨" }
+        cancelledBy: { type: string, x-extensible-enum: [PARTNER, PEAKET], description: "취소한 쪽. 취소됐을 때만 있다" }
+        cancelReason: { type: string, maxLength: 500, description: "PEAKET이 취소한 까닭. 운영자가 쓴 글이라 글자로만 그린다" }
     OpsProductionSearch:
       type: object
       description: "관제의 공연 찾기 결과(SCR-048 ⑧)"
@@ -6222,6 +6241,7 @@ components:
         pgPrimary: { type: [string, 'null'], enum: [TOSS, PORTONE, null], description: "판매 승인 때 고정한 기본 결제사(R-T19). 승인 전이면 null" }
         pgFallback: { type: [string, 'null'], enum: [TOSS, PORTONE, null], description: "판매 승인 때 고정한 대체 결제사(R-T19). 없으면 null" }
         added: { type: boolean, description: "재승인 대기 중에 더한 회차인지. 승인 본문 scales는 이 회차도 받는다" }
+        extraOpenAt: { type: string, format: date-time, description: "취소되지 않은 가장 늦은 추가 오픈 시각(ADR-0707). 지난 것일 수 있다. 없으면 칸도 없다" }
         nextOpenAt: { type: [string, 'null'], format: date-time, description: "재승인 대기 중인 바뀐 오픈 시각. 공개된 openAt과 같으면 null" }
         nextStartsAt: { type: [string, 'null'], format: date-time, description: "재승인 대기 중인 바뀐 공연 시작 시각. 공개된 startsAt과 같으면 null" }
         demandForecastPath: { type: string, description: "GET /v1/ops/events/{eventId}/demand-forecast" }
@@ -8093,6 +8113,53 @@ paths:
     get: { operationId: listPartnerPlaces, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "공연장 찾기(공연 등록 1단계)", description: "FR-022, 추천 적용 2026-10-27, ADR-0093. 등록된 공연장을 이름과 다른 이름으로 찾는다. 없으면 공연 등록 본문에 새 공연장(이름·주소)을 요청하고 운영자가 판매 승인 때 잇거나 만든다. 파트너 소속 계정", security: [{ partnerCookie: [] }], parameters: [{ name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 50 } }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }], responses: { '200': { description: 목록, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: object, properties: { placeId: { type: string }, name: { type: string }, address: { type: string } } } }, nextCursor: { type: [string, 'null'] } } } } } } } }
   /v1/partner/events/{eventId}/entry-policy:
     put: { operationId: putPartnerEventEntryPolicy, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "회차 입장 정책(재입장 허용 여부, 기본 불가)", description: "FR-022, POL-018, ADR-0536. If-Match는 공연 상세가 준 그 회차의 version이고 응답 ETag는 새 판이다. 재승인 대상이 아니라 바로 반영한다. 승인 이력이 있는 공연은 오픈 뒤에 불가 → 허용만 되고, 입장 시작(없으면 공연 시작) 뒤에는 어느 쪽으로도 바꾸지 못한다. 지금 값과 같으면 아무것도 바꾸지 않고 200이다. 스캐너 목록 묶음·1분 변경분에 반영", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/EventId' }], requestBody: { content: { application/json: { schema: { additionalProperties: false, type: object, required: [reentryAllowed], properties: { reentryAllowed: { type: boolean } } } } } }, responses: { '412': { $ref: '#/components/responses/Problem', description: "판 불일치(precondition-failed, 다른 사람이 먼저 고침)" }, '428': { $ref: '#/components/responses/Problem', description: "If-Match 없음(precondition-required)" }, '200': { description: 반영, headers: { ETag: { $ref: '#/components/headers/ETag' } } }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차와 다른 파트너 회차(같은 응답). 승인을 기다리는, 뒤에 더한 회차도 같다" }, '409': { $ref: '#/components/responses/Problem', description: "sale-setting-locked: 구매자에게 불리한 변경(확장 칸 reason UNFAVORABLE), 입장이 시작된 뒤(reason ENTRY_STARTED). production-suspended: 판매 중지 중인 공연" } } }
+  /v1/partner/events/{eventId}/extra-opens:
+    get:
+      operationId: listPartnerEventExtraOpens
+      tags: [partner]
+      x-peaket-roles: [partner_admin, partner_member]
+      summary: "회차의 추가 오픈 목록(최근 것부터)"
+      description: "SCR-075, ADR-0707. 최근 20개까지 준다. Cache-Control: no-store"
+      security: [{ partnerCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      responses:
+        '200': { description: "추가 오픈", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/ExtraOpen' } } } } } } }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
+    post:
+      operationId: createPartnerEventExtraOpen
+      tags: [partner]
+      x-peaket-roles: [partner_admin]
+      summary: "추가 오픈 등록(파트너 관리자)"
+      description: "SCR-075, ADR-0707. 이미 처음 오픈이 지난 회차에서, 지금부터 24시간 [가정] 뒤보다 늦고 온라인 판매 종료보다 앞선 5분 단위 시각을 정한다. 한 회차에 예정은 하나다 [가정]. 대기열에 닿은 뒤에만 성공이라고 답한다. 503 extra-open-not-reached면 같은 시각으로 바로 다시 보낸다(등록은 한 번만 된다). 좌석은 이 요청이 풀지 않는다. 유보석의 자동으로 풀 시각을 같은 시각으로 먼저 정한다(putPartnerEventReservedSeatSchedule)"
+      security: [{ partnerCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [opensAt], properties: { opensAt: { type: string, format: date-time } } } } } }
+      responses:
+        '200': { description: "등록했고 대기열에 닿았다", content: { application/json: { schema: { $ref: '#/components/schemas/ExtraOpen' } } } }
+        '400': { $ref: '#/components/responses/Problem', description: "본문 모양 오류" }
+        '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
+        '409': { $ref: '#/components/responses/Problem', description: "extra-open-exists. open-too-close·open-maintenance-window: 다른 공연의 오픈과 5분 안이거나 정비 시간(가능한 시각을 함께 준다)" }
+        '422': { $ref: '#/components/responses/Problem', description: "extra-open-not-on-sale, extra-open-time-invalid" }
+        '503': { $ref: '#/components/responses/Problem', description: "extra-open-not-reached" }
+  /v1/partner/events/{eventId}/extra-open-cancellations:
+    post:
+      operationId: createPartnerEventExtraOpenCancellation
+      tags: [partner]
+      x-peaket-roles: [partner_admin]
+      summary: "추가 오픈 취소(파트너 관리자, 추가 오픈 시각 전까지)"
+      description: "SCR-075, ADR-0707. 입장을 멈춘 동안이면 바로 다시 들여보낸다. 503 extra-open-not-reached면 다시 보낸다. 좌석의 자동으로 풀 시각은 그대로 남으므로 따로 비운다"
+      security: [{ partnerCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      responses:
+        '200': { description: "취소했고 대기열에 닿았다", content: { application/json: { schema: { $ref: '#/components/schemas/ExtraOpen' } } } }
+        '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
+        '409': { $ref: '#/components/responses/Problem', description: "extra-open-closed: 예정된 추가 오픈이 없거나 이미 열렸다" }
+        '503': { $ref: '#/components/responses/Problem', description: "extra-open-not-reached" }
   /v1/partner/events/{eventId}/cancellation:
     post: { operationId: createPartnerEventCancellation, tags: [partner], x-peaket-roles: [partner_admin], summary: "회차 취소·연기 요청(확정은 운영자의 귀책 판정과 2인 승인). 귀책 의견은 참고값", description: "FR-055, POL-032, POL-038, ADR-0046. 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062). ops-svc가 받는다(gw-partner가 이 경로만 ops-svc로 보낸다). 소속은 core-svc 판매 설정의 테넌트와 세션 테넌트로 보고, 판매 설정이 없는 회차와 다른 파트너 회차는 같은 404다. 연기(POSTPONE)는 newStartsAt이 필수이고 지금 공연 시작보다 늦어야 한다. 취소에 newStartsAt을 보내면 400. 사유 1~1,000자 [가정], 증빙 참조는 글 1~200자 [가정]이고 파일은 받지 않는다. 접수하면 CS 처리함 '판정 대기' 건이 생긴다(추천 적용 2026-11-16, BUILD_ORDER GAT-110, docs/features/transfer-refund.md §5 '요청 두 길')", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }, { $ref: '#/components/parameters/IdempotencyKey' }], requestBody: { content: { application/json: { schema: { additionalProperties: false, type: object, required: [kind, reason], properties: { kind: { type: string, enum: [CANCEL, POSTPONE] }, faultOpinion: { type: string, enum: [ORGANIZER, FORCE_MAJEURE, CONTENT_CHANGE] }, reason: { type: string }, evidenceRef: { type: string }, newStartsAt: { type: string, format: date-time } } } } } }, responses: { '202': { description: "요청 접수", content: { application/json: { schema: { $ref: '#/components/schemas/EventCancellationRequest' } } } }, '400': { $ref: '#/components/responses/Problem', description: "invalid-body: 본문 형식 오류, 취소에 바뀐 일시를 보냄. idempotency-key-invalid" }, '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님(partner-admin-required: 파트너 실무자)" }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차, 판매 승인 전 회차, 다른 파트너 회차(같은 응답)" }, '409': { $ref: '#/components/responses/Problem', description: "event-cancellation-active: 같은 회차에 진행 중 요청이 있음(확장 칸 requestId). event-cancelled: 취소가 끝난 회차. 연기가 끝난 회차는 받는다(ADR-0651). event-ended: 공연 종료" }, '422': { $ref: '#/components/responses/Problem', description: "postponement-date-invalid: 연기에 바뀐 일시가 없거나 지금 시작보다 이르다. idempotency-key-reused" }, '503': { $ref: '#/components/responses/Problem', description: "authz-unavailable: 소속을 확인하지 못함(core-svc 무응답). event-refund-unavailable: 취소(CANCEL) 요청인데 purchase-svc에 환급 미룸을 걸지 못함(아무것도 쓰지 않음, 소유자 결정 2026-11-16 OPEN[45])" } } }
     get:
@@ -9447,6 +9514,28 @@ paths:
     get: { operationId: listOpsSearchZeroResultQueries, tags: [ops], x-peaket-roles: [viewer, operator, commander], summary: "결과 0건 검색어 주간 목록(viewer 이상)", description: "docs/features/search.md §11 '0건 검색어 목록', 추천 적용 2026-12-03, ADR-0414. 그 주(KST 월요일 0시부터 7일)에 서로 다른 검색 요청으로 5번 [가정] 이상 결과가 0건이었던 검색어를 많은 차례로 50개 준다. 같은 횟수는 검색어 글자 차례다. 검색어는 search_query 줄과 같은 값(정규화하고 이메일·전화·5자리 이상 숫자를 가린 50자 이하)이고 계정·IP와 잇지 않는다. CDN이 받아 준 검색은 세지 않으므로 횟수는 대략이다. 운영자는 이 목록을 보고 다른 이름을 더한다. 주가 끝나고 30일이 지나면 그 주 목록은 지워진다", security: [{ opsCookie: [] }], parameters: [{ name: weekStart, in: query, required: false, schema: { type: string, format: date }, description: "그 주 월요일(KST 날짜). 없으면 지난주다. 월요일이 아니면 400" }], responses: { '200': { description: 목록, content: { application/json: { schema: { type: object, required: [weekStart, minCount, items], properties: { weekStart: { type: string, format: date, description: "그 주 월요일(KST 날짜)" }, minCount: { type: integer, description: "목록에 오르는 최소 횟수(5 [가정])" }, items: { type: array, maxItems: 50, items: { type: object, required: [query, count], properties: { query: { type: string, description: "가린 정규화 검색어(코드 포인트 50자 이하)" }, count: { type: integer, minimum: 1, description: "그 주에 결과 0건이었던 검색 요청 수(대략)" } } } } } } } } }, '400': { $ref: '#/components/responses/Problem', description: "weekStart가 날짜가 아니거나 월요일이 아님" } } }
   /v1/ops/events/{eventId}/demand-forecast:
     get: { operationId: getOpsEventDemandForecast, tags: [ops], x-peaket-roles: [viewer, operator, commander], summary: "수요 예측 조회(viewer 이상)", description: "POL-030, 추천 적용 2026-10-21, ADR-0078 결정 1. 예상 진입 인원 = 오픈 알림 구독 수 × 구독 대비 진입 비율이다. 비율은 구독 수가 이 회차의 0.5~2배 [가정]인 지난 회차(골드, 최근 2년)의 '실제 진입 ÷ 오픈 30분 전 구독 수' 중앙값과 75번째 백분위이고, 그런 회차가 10개 미만이면 기본 비율(중앙 2.0·상단 3.0 [가정])을 쓴다. 판매 승인 화면을 열 때, 승인 뒤 매일 09:00 [가정], T-30분 점검 때 계산하며 가장 최근 값을 준다. 머신러닝이 아니다. 회차 경로다(판매 승인은 공연 단위, ADR-0093)", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }], responses: { '200': { description: "가장 최근 예측", content: { application/json: { schema: { $ref: '#/components/schemas/DemandForecast' } } } }, '404': { $ref: '#/components/responses/Problem', description: "공연 없음" } } }
+  /v1/ops/events/{eventId}/extra-open-cancellations:
+    post:
+      operationId: createOpsEventExtraOpenCancellation
+      tags: [ops]
+      x-peaket-roles: [commander]
+      x-peaket-trace-rare: true
+      summary: "추가 오픈 취소(commander 1인, 재인증·사유 필수)"
+      description: "SCR-048, ADR-0707. 파트너가 정한 추가 오픈을 그 시각 전에 거둔다. 입장을 멈춘 동안이면 바로 다시 들여보낸다. 대기열에 닿은 뒤에만 200이고, 503 extra-open-not-reached면 다시 보낸다. 좌석의 자동으로 풀 시각은 바꾸지 않으므로 파트너에게 알려 비우게 한다. 감사 로그에 남긴다"
+      security:
+        - opsCookie: []
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+        - { name: X-Reauth-Token, in: header, required: true, description: "guidelines §7", schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 500, description: "취소하는 까닭. 파트너에게도 보인다" } } } } } }
+      responses:
+        '200': { description: "취소했고 대기열에 닿았다", content: { application/json: { schema: { $ref: '#/components/schemas/ExtraOpen' } } } }
+        '400': { $ref: '#/components/responses/Problem', description: "본문 모양 오류" }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "commander가 아님, reauth-required" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차" }
+        '409': { $ref: '#/components/responses/Problem', description: "extra-open-closed: 예정된 추가 오픈이 없거나 이미 열렸다" }
+        '503': { $ref: '#/components/responses/Problem', description: "extra-open-not-reached, reauth-unavailable" }
   /v1/ops/events/{eventId}/open-delays:
     post:
       operationId: createOpsEventOpenDelay

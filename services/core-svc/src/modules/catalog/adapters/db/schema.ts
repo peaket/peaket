@@ -794,6 +794,50 @@ export const eventOpenDelay = pgTable(
   (t) => [index('event_open_delay_event_idx').on(t.eventId, t.changedAt)],
 );
 
+/** 추가 오픈의 예정(0187, ADR-0707). 한 회차에 열리지 않은 예정은 하나다 */
+export const eventExtraOpen = pgTable(
+  'event_extra_open',
+  {
+    id: uuid('id').primaryKey(),
+    eventId: uuid('event_id').notNull().references(() => event.id),
+    promoterId: uuid('promoter_id').notNull(),
+    opensAt: at('opens_at').notNull(),
+    status: text('status').notNull().default('SCHEDULED'),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: at('created_at').notNull(),
+    cancelledBy: uuid('cancelled_by'),
+    cancelledSide: text('cancelled_side'),
+    cancelledAt: at('cancelled_at'),
+    cancelReason: text('cancel_reason'),
+  },
+  (t) => [
+    uniqueIndex('event_extra_open_scheduled_uq').on(t.eventId, t.opensAt).where(sql`${t.status} = 'SCHEDULED'`),
+    index('event_extra_open_opens_idx').on(t.opensAt).where(sql`${t.status} = 'SCHEDULED'`),
+    index('event_extra_open_event_idx').on(t.eventId, t.createdAt),
+  ],
+);
+
+/** 추가 오픈의 등록과 취소 기록(0187). 예정과 같은 트랜잭션에서 남기고 ops 감사로 보낸다 */
+export const eventExtraOpenChange = pgTable(
+  'event_extra_open_change',
+  {
+    id: uuid('id').primaryKey(),
+    extraOpenId: uuid('extra_open_id').notNull().references(() => eventExtraOpen.id),
+    eventId: uuid('event_id').notNull(),
+    promoterId: uuid('promoter_id').notNull(),
+    change: text('change').notNull(),
+    opensAt: at('opens_at').notNull(),
+    reason: text('reason'),
+    changedBy: uuid('changed_by').notNull(),
+    changedByRole: text('changed_by_role').notNull(),
+    changedAt: at('changed_at').notNull(),
+    auditSentAt: at('audit_sent_at'),
+    auditRefusedCount: integer('audit_refused_count').notNull().default(0),
+    auditFailedAt: at('audit_failed_at'),
+  },
+  (t) => [index('event_extra_open_change_open_idx').on(t.extraOpenId)],
+);
+
 /** 파트너가 [임시저장]한 초안(0149, ADR-0607, docs/data.md partner_draft). 계정은 identity 논리 DB라 외래키가 없다 */
 export const partnerDraft = pgTable(
   'partner_draft',

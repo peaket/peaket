@@ -104,6 +104,7 @@ export type OperationId =
   | 'createOpsEventCancellationPause'
   | 'createOpsEventCancellationRejection'
   | 'createOpsEventCancellationResumption'
+  | 'createOpsEventExtraOpenCancellation'
   | 'createOpsEventFraudClusterRun'
   | 'createOpsEventFraudRuleTrial'
   | 'createOpsEventOpenDelay'
@@ -190,6 +191,8 @@ export type OperationId =
   | 'createPartnerAuthUnlockLink'
   | 'createPartnerEventAttendeeExport'
   | 'createPartnerEventCancellation'
+  | 'createPartnerEventExtraOpen'
+  | 'createPartnerEventExtraOpenCancellation'
   | 'createPartnerEventInvitationCancellation'
   | 'createPartnerEventInvitations'
   | 'createPartnerEventReservedSeatRelease'
@@ -487,6 +490,7 @@ export type OperationId =
   | 'listPartnerEventAttendeeExports'
   | 'listPartnerEventAttendees'
   | 'listPartnerEventBoxOfficeSales'
+  | 'listPartnerEventExtraOpens'
   | 'listPartnerEventFlags'
   | 'listPartnerEventInvitations'
   | 'listPartnerEventReservableSeats'
@@ -671,6 +675,7 @@ export const OPERATIONS = {
   createOpsEventCancellationPause: {operationId: "createOpsEventCancellationPause",method: "POST",path: "/v1/ops/event-cancellations/{requestId}/pauses",host: "ops-api",kind: "write",cookie: true},
   createOpsEventCancellationRejection: {operationId: "createOpsEventCancellationRejection",method: "POST",path: "/v1/ops/event-cancellations/{requestId}/rejections",host: "ops-api",kind: "write",cookie: true},
   createOpsEventCancellationResumption: {operationId: "createOpsEventCancellationResumption",method: "POST",path: "/v1/ops/event-cancellations/{requestId}/resumptions",host: "ops-api",kind: "write",cookie: true},
+  createOpsEventExtraOpenCancellation: {operationId: "createOpsEventExtraOpenCancellation",method: "POST",path: "/v1/ops/events/{eventId}/extra-open-cancellations",host: "ops-api",kind: "write",cookie: true},
   createOpsEventFraudClusterRun: {operationId: "createOpsEventFraudClusterRun",method: "POST",path: "/v1/ops/events/{eventId}/fraud-cluster-runs",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsEventFraudRuleTrial: {operationId: "createOpsEventFraudRuleTrial",method: "POST",path: "/v1/ops/events/{eventId}/fraud-rule-trials",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsEventOpenDelay: {operationId: "createOpsEventOpenDelay",method: "POST",path: "/v1/ops/events/{eventId}/open-delays",host: "ops-api",kind: "write",cookie: true},
@@ -757,6 +762,8 @@ export const OPERATIONS = {
   createPartnerAuthUnlockLink: {operationId: "createPartnerAuthUnlockLink",method: "POST",path: "/v1/partner/auth/unlock-links",host: "partner-api",kind: "write",cookie: false},
   createPartnerEventAttendeeExport: {operationId: "createPartnerEventAttendeeExport",method: "POST",path: "/v1/partner/events/{eventId}/attendee-exports",host: "partner-api",kind: "write",cookie: true},
   createPartnerEventCancellation: {operationId: "createPartnerEventCancellation",method: "POST",path: "/v1/partner/events/{eventId}/cancellation",host: "partner-api",kind: "write",idempotent: true,cookie: true},
+  createPartnerEventExtraOpen: {operationId: "createPartnerEventExtraOpen",method: "POST",path: "/v1/partner/events/{eventId}/extra-opens",host: "partner-api",kind: "write",cookie: true},
+  createPartnerEventExtraOpenCancellation: {operationId: "createPartnerEventExtraOpenCancellation",method: "POST",path: "/v1/partner/events/{eventId}/extra-open-cancellations",host: "partner-api",kind: "write",cookie: true},
   createPartnerEventInvitationCancellation: {operationId: "createPartnerEventInvitationCancellation",method: "POST",path: "/v1/partner/events/{eventId}/invitation-cancellations",host: "partner-api",kind: "write",cookie: true},
   createPartnerEventInvitations: {operationId: "createPartnerEventInvitations",method: "POST",path: "/v1/partner/events/{eventId}/invitations",host: "partner-api",kind: "write",cookie: true},
   createPartnerEventReservedSeatRelease: {operationId: "createPartnerEventReservedSeatRelease",method: "POST",path: "/v1/partner/events/{eventId}/reserved-seat-releases",host: "partner-api",kind: "write",cookie: true},
@@ -1054,6 +1061,7 @@ export const OPERATIONS = {
   listPartnerEventAttendeeExports: {operationId: "listPartnerEventAttendeeExports",method: "GET",path: "/v1/partner/events/{eventId}/attendee-exports",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerEventAttendees: {operationId: "listPartnerEventAttendees",method: "GET",path: "/v1/partner/events/{eventId}/attendees",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit","orderId","tier"]},
   listPartnerEventBoxOfficeSales: {operationId: "listPartnerEventBoxOfficeSales",method: "GET",path: "/v1/partner/events/{eventId}/box-office-sales",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
+  listPartnerEventExtraOpens: {operationId: "listPartnerEventExtraOpens",method: "GET",path: "/v1/partner/events/{eventId}/extra-opens",host: "partner-api",kind: "read",cookie: true},
   listPartnerEventFlags: {operationId: "listPartnerEventFlags",method: "GET",path: "/v1/partner/events/{eventId}/flags",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerEventInvitations: {operationId: "listPartnerEventInvitations",method: "GET",path: "/v1/partner/events/{eventId}/invitations",host: "partner-api",kind: "read",cookie: true},
   listPartnerEventReservableSeats: {operationId: "listPartnerEventReservableSeats",method: "GET",path: "/v1/partner/events/{eventId}/reservable-seats",host: "partner-api",kind: "read",cookie: true,query: ["sectionId"]},

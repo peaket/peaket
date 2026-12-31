@@ -187,6 +187,8 @@ export interface OpsSaleReviewEvent {
   /** 판매 승인 때 고정한 결제사 지정(payment §2.2, ADR-0062 결정 33). 승인 전에는 null이다 */
   pgPrimary: 'TOSS' | 'PORTONE' | null;
   pgFallback: 'TOSS' | 'PORTONE' | null;
+  /** 취소되지 않은 가장 늦은 추가 오픈(ADR-0707). 지난 것일 수 있다 */
+  extraOpenAt?: Date;
   /** 재승인 대기 중에 더한 회차. 승인되어야 공개된다 */
   added: boolean;
   /** 재승인 대기 중인 바뀐 시각. 공개된 시각과 같으면 null */

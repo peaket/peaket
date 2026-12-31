@@ -3,6 +3,7 @@
 import { type GateZoneGap, gateZoneGapsOf } from '@peaket/validation/seatmap-checks';
 import type { ApprovalLayout, EventEditable, ListWrite, ReviewRequestWrite, SaleEventRow, SaleOwnerView, SaleState, SaleStore, SaleTx } from '../domain/sale-ports.js';
 import { MemoryPartnerInboxStore } from '../../notify/index.js';
+import { EXTRA_OPEN_LIST_MAX, type ExtraOpenRow } from '../domain/extra-open.js';
 import type { SaleReviewSeller } from '../domain/sale-review-seller.js';
 import { storedItems } from '../domain/seller-profile.js';
 import { applyApproval, type SaleApprovalInput } from '../domain/sale-approval.js';
@@ -114,13 +115,7 @@ export class MemorySaleStore implements SaleStore {
           const l = this.repo.layouts.get(productionId)!;
           this.repo.layouts.set(productionId, { ...l, rows: { version, doc: structuredClone(doc) }, publishedVersion: version, pending: null, templateVenueId: doc.templateVenueId ?? null });
         }),
-      otherOpenTimes: async (from, to, exclude) =>
-        [...this.repo.events.values()]
-          .filter((e) => {
-            const p = this.repo.productions.get(e.productionId);
-            return e.productionId !== exclude && p !== undefined && p.saleApprovedAt !== null && p.saleReview !== 'SUSPENDED' && e.status !== 'CANCELLED' && e.openAt >= from && e.openAt <= to;
-          })
-          .map((e) => e.openAt),
+      otherOpenTimes: async (from, to, exclude) => this.repo.publicOpenTimes(from, to, exclude),
       saveRules: async (rules, version, where, saleReview) =>
         void writes.push(() => {
           const cur = this.repo.salePolicies.get(productionId) ?? { rules: [], version: 1 };
@@ -242,6 +237,19 @@ export class MemorySaleStore implements SaleStore {
           this.repo.eventVersions.set(row.eventId, (this.repo.eventVersions.get(row.eventId) ?? 1) + 1);
           this.repo.openDelays.push(unsentAudit(row));
         }),
+      extraOpens: async (eventId) => this.#extraOpens(eventId),
+      scheduleExtraOpen: async (row, change) =>
+        void writes.push(() => {
+          this.repo.extraOpens.push(row);
+          this.repo.extraOpenChanges.push(unsentAudit(change));
+          this.#raiseCopyVersion(productionId, row.eventId);
+        }),
+      cancelExtraOpen: async (row, change) =>
+        void writes.push(() => {
+          this.repo.extraOpens[this.repo.extraOpens.findIndex((x) => x.id === row.id)] = row;
+          this.repo.extraOpenChanges.push(unsentAudit(change));
+          this.#raiseCopyVersion(productionId, row.eventId);
+        }),
       currentCommissionRateBp: async (promoterId) => this.#commissionRateBp(promoterId),
       largeOpenTimes: async (from, to, exclude) =>
         [...this.repo.events.values()]
@@ -249,6 +257,20 @@ export class MemorySaleStore implements SaleStore {
           .map((e) => e.openAt)
           .filter((t) => t.getTime() >= from.getTime() && t.getTime() <= to.getTime()),
     };
+  }
+
+  async extraOpensOf(eventId: string, tenantId: string): Promise<ExtraOpenRow[]> {
+    return (await this.eventProduction(eventId, tenantId)) ? this.#extraOpens(eventId) : [];
+  }
+
+  #extraOpens(eventId: string): ExtraOpenRow[] {
+    return this.repo.extraOpens.filter((x) => x.eventId === eventId).reverse().slice(0, EXTRA_OPEN_LIST_MAX);
+  }
+
+  /** 대기열 사본의 판(회차 판과 판매 정책 판 가운데 큰 값)보다 크게 올린다 */
+  #raiseCopyVersion(productionId: string, eventId: string): void {
+    const version = Math.max(this.repo.eventVersions.get(eventId) ?? 1, this.repo.salePolicies.get(productionId)?.version ?? 1);
+    this.repo.eventVersions.set(eventId, version + 1);
   }
 
   #patchProduction(productionId: string, patch: Partial<MemoryProduction>): void {
@@ -458,6 +480,7 @@ export class MemorySaleStore implements SaleStore {
       events: opsReviewEventsOf(
         events.map((e) => ({
           eventId: e.id,
+          ...(this.repo.latestExtraOpen(e.id) ? { extraOpenAt: this.repo.latestExtraOpen(e.id)! } : {}),
           openAt: e.openAt,
           startsAt: e.startsAt,
           status: e.status,
@@ -523,6 +546,7 @@ export class MemorySaleStore implements SaleStore {
       ...(this.repo.eventCommissionRates.get(eventId) !== undefined ? { commissionRateBp: this.repo.eventCommissionRates.get(eventId) } : {}),
       ...(e.pgPrimary !== undefined ? { pgPrimary: e.pgPrimary } : {}),
       ...(e.pgFallback !== undefined ? { pgFallback: e.pgFallback } : {}),
+      extraOpenAt: this.repo.latestExtraOpen(eventId),
     };
   }
 

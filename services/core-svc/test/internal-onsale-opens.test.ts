@@ -22,6 +22,7 @@ interface Row {
   readonly openAtMs: number;
   readonly scale: 'LARGE' | 'MEDIUM' | 'SMALL' | null;
   readonly cancelled?: boolean;
+  readonly extra?: boolean;
 }
 
 /** SaleConfigStore 짝 가짜: listOnsaleOpens만 실제로 답한다(나머지는 이 경로가 쓰지 않는다) */
@@ -37,12 +38,12 @@ class FakeSaleConfigs implements SaleConfigStore {
   async commissionRateBp(): Promise<undefined> {
     return undefined;
   }
-  async listOnsaleOpens(from: Date, to: Date, limit: number): Promise<readonly { eventId: string; opensAtMs: number; scale: Row['scale'] }[]> {
+  async listOnsaleOpens(from: Date, to: Date, limit: number): Promise<readonly { eventId: string; opensAtMs: number; scale: Row['scale']; extra: boolean }[]> {
     return this.rows
       .filter((r) => r.cancelled !== true && r.openAtMs >= from.getTime() && r.openAtMs < to.getTime())
       .sort((a, b) => a.openAtMs - b.openAtMs || a.eventId.localeCompare(b.eventId))
       .slice(0, limit)
-      .map((r) => ({ eventId: r.eventId, opensAtMs: r.openAtMs, scale: r.scale }));
+      .map((r) => ({ eventId: r.eventId, opensAtMs: r.openAtMs, scale: r.scale, extra: r.extra === true }));
   }
 }
 
@@ -92,18 +93,18 @@ describe('TR-03 core-svc 온세일 오픈 일정(계획 8.4)', () => {
     }
   });
 
-  test('TR-03 ② [from, to)의 오픈만 회차·오픈 시각·규모 셋으로 주고, 취소 회차·끝 정각·시작 −1ms는 뺀다', async () => {
+  test('TR-03 ② [from, to)의 오픈만 회차·오픈 시각·규모·추가 오픈인지로 주고, 취소 회차·끝 정각·시작 −1ms는 뺀다', async () => {
     const r = await get(svc, `?from=${iso(T)}&to=${iso(T + HOUR)}`);
     expect(r.statusCode).toBe(200);
     expect(r.headers['cache-control']).toBe('no-store');
     const body = JSON.parse(r.payload) as { items: Record<string, unknown>[] };
     expect(body).toEqual({
       items: [
-        { eventId: EXACT, opensAt: iso(T), scale: 'LARGE' },
-        { eventId: INSIDE, opensAt: iso(T + 17 * MINUTE), scale: 'MEDIUM' },
+        { eventId: EXACT, opensAt: iso(T), scale: 'LARGE', extra: false },
+        { eventId: INSIDE, opensAt: iso(T + 17 * MINUTE), scale: 'MEDIUM', extra: false },
       ],
     });
-    for (const item of body.items) expect(Object.keys(item).sort()).toEqual(['eventId', 'opensAt', 'scale']);
+    for (const item of body.items) expect(Object.keys(item).sort()).toEqual(['eventId', 'extra', 'opensAt', 'scale']);
     for (const leaked of ['title', 'promoter', 'production', 'commission', 'price']) expect(r.payload).not.toContain(leaked);
 
     // 끝 정각은 들지 않고, 끝을 1ms 늘리면 든다
@@ -142,7 +143,7 @@ describe('TR-03 core-svc 온세일 오픈 일정(계획 8.4)', () => {
     expect(exact.statusCode).toBe(200);
     const items = (JSON.parse(exact.payload) as { items: { eventId: string; opensAt: string; scale: string }[] }).items;
     expect(items).toHaveLength(200);
-    expect(items[0]).toEqual({ eventId: eventId(0xe000), opensAt: iso(T), scale: 'LARGE' });
-    expect(items.at(-1)).toEqual({ eventId: eventId(0xe000 + 199), opensAt: iso(T + 199), scale: 'LARGE' });
+    expect(items[0]).toEqual({ eventId: eventId(0xe000), opensAt: iso(T), scale: 'LARGE', extra: false });
+    expect(items.at(-1)).toEqual({ eventId: eventId(0xe000 + 199), opensAt: iso(T + 199), scale: 'LARGE', extra: false });
   });
 });

@@ -345,6 +345,12 @@ spec:
             value: /v1/partner/events/{eventId}/entry-policy
         - path:
             type: PathPrefix
+            value: /v1/partner/events/{eventId}/extra-opens
+        - path:
+            type: PathPrefix
+            value: /v1/partner/events/{eventId}/extra-open-cancellations
+        - path:
+            type: PathPrefix
             value: /v1/partner/artists
         - path:
             type: PathPrefix

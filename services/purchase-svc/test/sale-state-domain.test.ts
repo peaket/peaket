@@ -63,6 +63,35 @@ function run(start: SaleRowView, steps: readonly { atMs: number; c: SaleCounts }
 
 const LIVE: SaleStatus[] = ['UPCOMING', 'ON_SALE', 'ALL_HELD', 'SOLD_OUT'];
 
+describe('추가 오픈을 앞둔 회차(ADR-0707)', () => {
+  const HOLD = { holdFromMs: NOW, opensAtMs: NOW + 45 * 60_000 };
+
+  test('XO-T7 ① 매진이어도 입장을 멈추는 때부터 일시 매진으로 바꿔 대기열이 사람을 받게 한다. 매진이 풀린 수로는 세지 않는다', () => {
+    const soldOut = { row: row('SOLD_OUT', { reopenCount: 2, soldOutTiers: ['R'] }), counts: empty(), extraOpen: HOLD };
+    expect(decide({ ...soldOut, nowMs: NOW - 1 })).toMatchObject({ status: 'SOLD_OUT', changed: false });
+    expect(decide(soldOut)).toMatchObject({ status: 'ALL_HELD', changed: true, reason: 'EXTRA_OPEN_NEAR', reopenCount: 2, soldOutTiers: ['R'] });
+  });
+
+  test('XO-T7 ② 멈춘 동안 비어도 매진으로 되돌리지 않고, 유보석이 풀리면 판매 중이 된다', () => {
+    const waiting = { row: row('ALL_HELD'), memo: memo({ emptyStreak: 9, firstEmptyAtMs: NOW - 60_000 }), extraOpen: HOLD };
+    // 풀기와 셈은 몇 초 늦을 수 있어 정각 뒤 1분까지 기다린다
+    for (const nowMs of [NOW + 1, HOLD.opensAtMs, HOLD.opensAtMs + 59_999]) expect(decide({ ...waiting, counts: empty(), nowMs }), String(nowMs)).toMatchObject({ status: 'ALL_HELD', changed: false });
+    expect(decide({ ...waiting, counts: counts({ available: 30 }), nowMs: HOLD.opensAtMs + 3_000 })).toMatchObject({ status: 'ON_SALE', reason: 'AVAILABLE_AGAIN' });
+  });
+
+  test('XO-T7 ③ 정각 1분 뒤에도 남은 좌석이 없거나 추가 오픈을 취소했으면 다시 매진이다', () => {
+    const over = { row: row('ALL_HELD'), counts: empty(), memo: memo({ emptyStreak: 1, firstEmptyAtMs: NOW - 60_000 }) };
+    expect(decide({ ...over, extraOpen: HOLD, nowMs: HOLD.opensAtMs + 60_000 })).toMatchObject({ status: 'SOLD_OUT' });
+    expect(decide({ ...over, nowMs: NOW + 1 })).toMatchObject({ status: 'SOLD_OUT' });
+  });
+
+  test('XO-T7 ④ 판매 중이던 회차도 멈춘 동안에는 매진이 되지 않고, 팔린 좌석의 표시만 잃은 매진은 그대로 둔다', () => {
+    const onSale = { row: row('ON_SALE'), counts: empty(), memo: memo({ emptyStreak: 1, firstEmptyAtMs: NOW - 60_000, availableZeroSinceMs: NOW - 60_000 }), extraOpen: HOLD };
+    expect(decide(onSale)).toMatchObject({ status: 'ALL_HELD' });
+    expect(decide({ row: row('SOLD_OUT'), counts: counts({ available: 3, reopenBlocked: true }), extraOpen: HOLD })).toMatchObject({ status: 'SOLD_OUT', changed: false });
+  });
+});
+
 describe('규칙 값', () => {
   test('ST25_ADR0122_ 정본의 가정 값과 같다(1초 틱, 5초 일시 매진, 5초 다시 내기, 100건 평균, 1분 캐시, 1,000개 쪽, 동시 4개, 1분 경고)', () => {
     expect({ SALE_TICK_MS, ALL_HELD_AFTER_MS, SALE_REPUBLISH_MS, AVG_MIN_ORDERS, AVG_CACHE_MS, SALE_TIER_SCAN_PAGE, SALE_JUDGE_CONCURRENCY, SALE_WARN_INTERVAL_MS }).toEqual({

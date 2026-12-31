@@ -4,7 +4,7 @@
 // 404는 '그 회차 사본 없음'으로 캐시하고(로컬·CI처럼 승인 전 회차는 좌석맵 판 파일 설정을 쓴다), 그 밖의 실패는 던져 홀드를 503으로 닫는다.
 import type { Clock, ExternalHttpClient } from '@peaket/platform';
 import { KEY_PART } from '../domain/hold.js';
-import type { EventSaleConfigOverlay } from '../domain/sale-config.js';
+import type { EventSaleConfigOverlay, ExtraOpenHold } from '../domain/sale-config.js';
 import { SaleConfigUnavailable } from '../domain/sale-config.js';
 
 const DEFAULT_TTL_MS = 5_000;
@@ -39,6 +39,7 @@ export function overlayOf(raw: unknown): EventSaleConfigOverlay {
   if (!isNil(o.entryOpensAtMs) && !isIntBetween(o.entryOpensAtMs, 1)) throw new SaleConfigUnavailable('entryOpensAtMs');
   if (o.title !== undefined && !isTitle(o.title)) throw new SaleConfigUnavailable('title');
   if (o.seatAssignment !== undefined && o.seatAssignment !== 'PICK' && o.seatAssignment !== 'AUTO') throw new SaleConfigUnavailable('seatAssignment');
+  const extraOpen = extraOpenOf(o);
   return {
     rev: o.rev,
     perPersonLimit: o.perPersonLimit,
@@ -51,7 +52,14 @@ export function overlayOf(raw: unknown): EventSaleConfigOverlay {
     ...(typeof o.entryOpensAtMs === 'number' ? { entryOpensAtMs: o.entryOpensAtMs } : {}),
     ...(typeof o.title === 'string' ? { title: o.title } : {}),
     ...(typeof o.startsAtMs === 'number' ? { startsAtMs: o.startsAtMs } : {}),
+    ...(extraOpen ? { extraOpen } : {}),
   };
+}
+
+function extraOpenOf(o: Record<string, unknown>): ExtraOpenHold | undefined {
+  if (o.extraOpenAtMs === undefined && o.extraOpenHoldFromMs === undefined) return undefined;
+  if (!isIntBetween(o.extraOpenAtMs, 1) || !isIntBetween(o.extraOpenHoldFromMs, 1, o.extraOpenAtMs)) throw new SaleConfigUnavailable('extraOpen');
+  return { holdFromMs: o.extraOpenHoldFromMs, opensAtMs: o.extraOpenAtMs };
 }
 
 export interface CoreSaleConfigsOptions {

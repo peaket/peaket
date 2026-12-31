@@ -8,23 +8,24 @@ const matches = (row: OpsEventRow, filter: OpsEventFilter): boolean => {
   return true;
 };
 
-const distance = (row: OpsEventRow, now: Date): number => Math.min(Math.abs(row.openAt.getTime() - now.getTime()), Math.abs(row.startsAt.getTime() - now.getTime()));
+const distance = (row: OpsEventRow, now: Date): number => Math.min(Math.abs(row.openAt.getTime() - now.getTime()), row.extraOpenAt ? row.extraOpenAt.getTime() - now.getTime() : Number.POSITIVE_INFINITY, Math.abs(row.startsAt.getTime() - now.getTime()));
 
 export class MemoryOpsEventList implements OpsEventListStore {
   constructor(private readonly repo: MemoryCatalogRepository) {}
 
   async nearestEvents(input: { filter: OpsEventFilter; now: Date; limit: number }): Promise<OpsEventRow[]> {
-    return this.#approved()
+    return this.#approved(input.now)
       .filter((row) => matches(row, input.filter))
       .sort((a, b) => distance(a, input.now) - distance(b, input.now) || a.eventId.localeCompare(b.eventId))
       .slice(0, input.limit);
   }
 
-  #approved(): OpsEventRow[] {
+  #approved(now: Date): OpsEventRow[] {
     return [...this.repo.events.values()].flatMap((e) => {
       const production = this.repo.productions.get(e.productionId);
       const scale = this.repo.eventScales.get(e.id);
       if (!production || !scale) return [];
+      const extraOpenAt = this.repo.latestExtraOpen(e.id);
       return [
         {
           eventId: e.id,
@@ -33,6 +34,7 @@ export class MemoryOpsEventList implements OpsEventListStore {
           promoterName: this.repo.sellerNames.get(production.promoterId) ?? '',
           placeName: this.repo.placeNames.find((p) => p.id === production.placeId)?.name ?? null,
           openAt: e.openAt,
+          extraOpenAt: extraOpenAt && extraOpenAt > now ? extraOpenAt : null,
           startsAt: e.startsAt,
           status: e.status,
           scale,

@@ -290,6 +290,9 @@ spec:
             value: /v1/ops/events/{eventId}/open-delays
         - path:
             type: PathPrefix
+            value: /v1/ops/events/{eventId}/extra-open-cancellations
+        - path:
+            type: PathPrefix
             value: /v1/ops/reviews
         - path:
             type: PathPrefix

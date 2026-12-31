@@ -165,7 +165,7 @@ ADR-0109의 규칙 그대로다. 사건을 받은 트랜잭션에서 `notificati
 
 인기 회차의 오픈 알림은 신청자가 수십만~100만 명 [가정]이다. 낱건으로 만들면 받는 사람·채널마다 중복 키·작업·기록 세 행을 쓰고 지워야 해서, 로비가 열리는 몇 분 동안 공유 Aurora(AWS가 운영해 주는 PostgreSQL 호환 데이터베이스) 쓰기 인스턴스에 초당 수천 행이 더해진다(§5.3). 그때는 같은 클러스터가 로비 개방의 로그인 몰림(로비에 들어오는 초당 약 1,700명이 각자 로그인·인증을 거치므로 초당 최대 약 1,700건, docs/infra.md, docs/architecture.md §9.1)도 받는다. 그래서 대량 발송은 받는 사람마다 행을 만들지 않는다.
 
-- **발송 한 번**: `notification_broadcast` 행 하나가 '이 회차의 이 단계 알림을 이 판으로 이 창 안에 보낸다'를 적는다. `(event_id, phase, version)`이 유일하다. 그래서 같은 사건을 다시 받거나 계획을 두 번 세워도 발송은 하나다. 단계(`phase`)는 오픈 알림의 셋(OPEN_EMAIL, OPEN_VERIFY_PUSH, OPEN_LOBBY_PUSH, §5.2), 오픈 전에 취소된 회차의 안내(OPEN_CANCELLED_EMAIL, §5.6), 관제가 오픈을 미룬 소식의 둘(OPEN_DELAYED_PUSH, OPEN_DELAYED_EMAIL, §5.6), 취소표 알림의 둘(CANCEL_PUSH, CANCEL_EMAIL, §6)이다.
+- **발송 한 번**: `notification_broadcast` 행 하나가 '이 회차의 이 단계 알림을 이 판으로 이 창 안에 보낸다'를 적는다. `(event_id, phase, version)`이 유일하다. 그래서 같은 사건을 다시 받거나 계획을 두 번 세워도 발송은 하나다. 단계(`phase`)는 오픈 알림의 셋(OPEN_EMAIL, OPEN_VERIFY_PUSH, OPEN_LOBBY_PUSH, §5.2), 오픈 전에 취소된 회차의 안내(OPEN_CANCELLED_EMAIL, §5.6), 관제가 오픈을 미룬 소식의 둘(OPEN_DELAYED_PUSH, OPEN_DELAYED_EMAIL, §5.6), 취소표 알림의 둘(CANCEL_PUSH, CANCEL_EMAIL, §6), 추가 오픈을 미리 알리는 둘(EXTRA_OPEN_EMAIL 하루 전, EXTRA_OPEN_PUSH 20분 전 [가정])이다. 추가 오픈의 둘은 취소표 알림을 신청한 사람에게 가고, 판은 추가 오픈 시각이며, 취소표 알림을 보낸 횟수로 세지 않는다(2026-12-31, ADR-0707, [extra-open.md](extra-open.md)).
 - **조각**: 계획을 세울 때 그 회차·종류의 살아 있는 신청을 신청 ID 순서로 읽어 500개 [가정]마다 경계를 잡고, 조각 행(`notification_broadcast_chunk`: ID 범위, 보낼 시각, 상태)을 만든다. 신청 ID는 만든 차례대로 커지지 않으므로, 어디까지 넣었는지는 ID가 아니라 신청을 만든 시각(`subscribed_until`, 계획 10초 전 [가정])으로 적는다. 그 뒤 신청은 조각에 들지 않고 낱건으로 보낸다(§5.6, ADR-0557).
 - **보낼 시각 흩기**: 조각마다 보낼 시각을 창 안에 흩는다. 시각은 `창 시작 + (HMAC-SHA256(발송 키, 발송 ID ‖ 조각 번호) mod 창 길이)`다. HMAC은 비밀 키로 만든 위조 확인용 값이다. 그래서 신청 순서(먼저 신청한 사람)가 먼저 받지 않고, 발송마다 순서가 달라진다. 조각이 고르게 퍼지므로 전체 속도는 '받는 수 ÷ 창 길이'가 된다. 따로 전역 속도 제한기를 두지 않는다.
 - **임대와 체크포인트**: 워커는 `slot_at <= now()`인 조각을 `ORDER BY slot_at LIMIT 1 FOR UPDATE SKIP LOCKED`로 골라 임대 2분 [가정]을 걸고 커밋한다. 신청을 100개 [가정] 보낼 때마다 짧은 트랜잭션으로 `sent_upto`(마지막으로 보낸 신청 ID)와 조각 합계를 쓰고 임대를 늘린다. 워커가 죽으면 임대가 끝난 뒤 다른 워커가 `sent_upto` 다음부터 보낸다.
@@ -813,6 +813,7 @@ docs/design/d5 §9.1의 '공연 전날·당일 아침 월렛 열기, 입장 24�
 | `URGENT_NOTICE` | 관제가 보낸 긴급 공지(아래 '긴급 공지') | 공지 ID | 말머리, 제목, 본문, 팝업 여부, 이메일 여부 |
 | `BOX_OFFICE_UNSETTLED` | 공연 종료 2시간 뒤에도 끝나지 않은 매표소 판매가 있다고 purchase-svc가 알림(2026-12-31, ADR-0690). 메일도 간다 | 회차 ID | 공연 이름·회차. 누르면 그 회차의 현장 운영을 연다 |
 | `EVENT_OPEN_DELAYED` | 관제가 회차의 오픈을 뒤로 미뤘다(2026-12-31, ADR-0706). 메일은 가지 않는다. 미루기 전에 담당자에게 확인하기 때문이다 | 공연 ID | 공연 이름·회차·새 오픈 시각·사유. 누르면 그 공연 화면으로 간다 |
+| `EXTRA_OPEN_CANCELLED` | 관제가 파트너의 추가 오픈을 취소했다(2026-12-31, ADR-0707). 메일은 가지 않는다 | 공연 ID | 공연 이름·회차·취소된 시각·사유. 누르면 그 공연 화면으로 간다 |
 
 - **다른 서비스에서 오는 알림(추천 적용 2026-12-22, ADR-0517)**:
   - 정산은 core-svc 소비자가 `trade.settlements`를 읽어 적는다. 알림이 되는 사건은 `STATEMENT_NOTIFIED`·`PAYOUT_COMPLETED`·`PAYOUT_FAILED`·`PAYOUT_HELD` 넷이고(뒤 둘은 ADR-0682), 나머지와 모르는 종류, 까닭도 새 지급일도 없는 보류는 읽고 지나간다. 까닭은 사건의 `noticeReason`을 따르고, 없거나 모르는 값이면 판본(`revision`)이 2 이상일 때 정정, 아니면 첫 통지로 본다. 값은 JSON이다. 토픽을 Avro로 옮길 때 이 처리기도 함께 바꾼다.

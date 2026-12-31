@@ -3,6 +3,7 @@
 import type { ContractTerms, ContractTermsChange, PromoterContractPage, PromoterDetail, PromoterPage, PromoterSummary, PromoterContractPeriod } from './promoter-contract.js';
 import type { SellerRow } from './event-detail.js';
 import type { SellerChangeDecision, SellerProfileField, SellerRejectionCategory } from './seller-profile.js';
+import type { ExtraOpenAuditRecord } from './extra-open.js';
 import type { OpenDelayAuditRecord } from './open-delay.js';
 import type { ScaleChangeAuditRecord } from './scale-change-audit.js';
 import type { DecidedSellerChange, SellerChangeAuditRecord } from './seller-change-audit.js';
@@ -179,7 +180,7 @@ export class SellerChangeAuditRefused extends Error {
 /** core-svc → ops-svc 감사 기록 받기(`POST /internal/v1/ops/audit-records`, ADR-0341 결정 7) */
 export interface SellerChangeAuditSink {
   /** 2xx이고 accepted가 참이면 끝. 거절은 SellerChangeAuditRefused, 그 밖(무응답·시간 초과·연결·401·429·5xx)은 다른 Error */
-  send(record: SellerChangeAuditRecord | ScaleChangeAuditRecord | OpenDelayAuditRecord): Promise<void>;
+  send(record: SellerChangeAuditRecord | ScaleChangeAuditRecord | OpenDelayAuditRecord | ExtraOpenAuditRecord): Promise<void>;
 }
 
 /** core-svc가 ops-svc의 내부 승인 생성 경로를 부른다. 같은 승인 ID 재호출은 같은 답이다 */

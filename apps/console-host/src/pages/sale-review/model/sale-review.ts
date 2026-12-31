@@ -57,6 +57,8 @@ export interface SaleReviewEvent {
   /** 재승인 대기 중인 바뀐 시각. 바뀌지 않았으면 null */
   nextOpenAt: string | null;
   nextStartsAt: string | null;
+  /** 취소되지 않은 가장 늦은 추가 오픈(ADR-0707). 지난 것일 수 있다 */
+  extraOpenAt: string | null;
 }
 
 /** 파트너 확인과 서버가 좌석맵으로 다시 센 휠체어석 값(LCH-090, d5 §6.5) */
@@ -305,6 +307,7 @@ export function mapSaleReviewDetail(raw: Record<string, unknown>): SaleReviewDet
         added: x.added === true,
         nextOpenAt: typeof x.nextOpenAt === 'string' ? x.nextOpenAt : null,
         nextStartsAt: typeof x.nextStartsAt === 'string' ? x.nextStartsAt : null,
+        extraOpenAt: typeof x.extraOpenAt === 'string' ? x.extraOpenAt : null,
       };
     }),
     suspensionApprovalPending: raw.suspensionApprovalPending === true,

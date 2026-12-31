@@ -2,6 +2,7 @@
 // 파트너 경로는 행 보안 대상 사용자(core_partner)로 접속하고 트랜잭션에 테넌트를 건다. 조회에도 테넌트 조건을 넣는다(범위 인자, 행 보안은 2차 방어).
 // 쓰기는 공연 행을 FOR NO KEY UPDATE로 잡은 트랜잭션(등록·이미지·좌석맵과 같은 잠금) 안에서 한다.
 import type { LayoutDoc } from './seatmap-layout.js';
+import type { ExtraOpenChangeRow, ExtraOpenRow } from './extra-open.js';
 import type { OpenDelayRow } from './open-delay.js';
 import type { ScaleChangeRow } from './scale-change-audit.js';
 import type { GateZoneGap } from '@peaket/validation/seatmap-checks';
@@ -55,6 +56,8 @@ export interface SaleEventRow extends EventEditable {
   /** 판매 승인 때 고정한 회차 결제사 지정(payment §2.2, ADR-0062 결정 33). 승인 전에는 없다 */
   pgPrimary?: 'TOSS' | 'PORTONE';
   pgFallback?: 'TOSS' | 'PORTONE';
+  /** 취소되지 않은 가장 늦은 추가 오픈 시각(ADR-0707). 지난 것도 그대로 둔다: 읽는 쪽이 지난 값을 무시한다 */
+  extraOpenAt?: Date | null;
 }
 
 /** 저장한 명단 정보(구성원은 싣지 않는다) */
@@ -179,6 +182,12 @@ export interface SaleTx {
   recordScaleChange(row: ScaleChangeRow): Promise<void>;
   /** 오픈을 미룬다(ADR-0706): 회차와 core DB 사본의 오픈 시각, 처음 알린 오픈 시각, 기록 한 줄, 검색 문서를 함께 고친다. 판은 대기열 사본의 판보다 커야 받아진다 */
   delayOpen(row: OpenDelayRow): Promise<void>;
+  /** 그 회차의 추가 오픈(최근 것부터, EXTRA_OPEN_LIST_MAX개까지) */
+  extraOpens(eventId: string): Promise<ExtraOpenRow[]>;
+  /** 추가 오픈과 변경 기록을 넣고 회차의 판을 올린다. 판이 대기열 사본의 판보다 커야 받아진다 */
+  scheduleExtraOpen(row: ExtraOpenRow, change: ExtraOpenChangeRow): Promise<void>;
+  /** 추가 오픈을 취소로 적고 변경 기록을 넣고 회차의 판을 올린다 */
+  cancelExtraOpen(row: ExtraOpenRow, change: ExtraOpenChangeRow): Promise<void>;
   /** from~to에 오픈하는 다른 공연의 대형(LARGE) 회차 오픈 시각. 규모 올리기 간격 검사에 쓴다(ADR-0078) */
   largeOpenTimes(from: Date, to: Date, excludeProductionId: string): Promise<Date[]>;
   /** 판매 승인 반려: 사유를 남기고 상태만 바꾼다. pending_revision은 다음 수정·재요청에 남긴다 */
@@ -257,6 +266,8 @@ export interface SaleStore {
   gateZoneGaps(productionId: string, tenantId: string): Promise<GateZoneGap[]>;
   /** 그 테넌트의 회차가 속한 공연 ID(없는 회차와 남의 회차는 undefined) */
   eventProduction(eventId: string, tenantId: string): Promise<string | undefined>;
+  /** 그 테넌트 회차의 추가 오픈(최근 것부터, EXTRA_OPEN_LIST_MAX개까지) */
+  extraOpensOf(eventId: string, tenantId: string): Promise<ExtraOpenRow[]>;
   /** eventProduction과 같지만, 승인 뒤 더해 변경분에만 있는 회차도 찾는다 */
   productionOfRound(eventId: string, tenantId: string): Promise<string | undefined>;
   /** 관제: 회차가 속한 공연과 판매자. 공개 전(승인 대기) 회차도 본다(수요 예측 LCH-090) */

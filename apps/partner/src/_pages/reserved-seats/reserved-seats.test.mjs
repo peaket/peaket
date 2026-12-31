@@ -15,6 +15,9 @@ const RELEASE = `POST ${BASE}/reserved-seat-releases`;
 const SCHEDULE = `PUT ${BASE}/reserved-seat-schedule`;
 const INVITATIONS = `GET ${BASE}/invitations`;
 const ISSUE = `POST ${BASE}/invitations`;
+const EXTRA = `GET ${BASE}/extra-opens`;
+const REGISTER = `POST ${BASE}/extra-opens`;
+const CANCEL_EXTRA = `POST ${BASE}/extra-open-cancellations`;
 
 const idOf = (n) => `0190f3a1-7c2e-7a00-8000-0000000000${String(n).padStart(2, '0')}`;
 const held = (n, over = {}) => ({ reservationId: idOf(n), seatId: idOf(n + 50), seatLabel: `R구역 1열 ${n}번`, tierId: 'r', tierName: 'R석', reason: 'PROMOTER', invited: false, createdAt: '2026-12-01T00:00:00.000Z', ...over });
@@ -32,7 +35,7 @@ async function openScreen(t, routes = {}) {
     file: 'events/[id]/reserved-seats/page.tsx',
     params: { id: PRODUCTION },
     search: `?round=${R1}`,
-    routes: { [DETAIL]: ok(detailOf()), [BOARD]: ok(board()), [SEATS]: ok({ items: [seat(1), seat(2), seat(3, 'TAKEN'), seat(4, 'RESERVED')] }), ...routes },
+    routes: { [DETAIL]: ok(detailOf()), [BOARD]: ok(board()), [SEATS]: ok({ items: [seat(1), seat(2), seat(3, 'TAKEN'), seat(4, 'RESERVED')] }), [EXTRA]: ok({ items: [] }), ...routes },
   });
   await says(s, '일반 판매에서 빼 둘 좌석을 회차마다 정합니다');
   return s;
@@ -209,4 +212,95 @@ test('RS-T1 ⑫ 판매 승인을 받지 않은 공연은 읽지 않고 까닭을
   const s = await openScreen(t, { [DETAIL]: ok(draftOf()) });
   await says(s, '판매 승인을 받으면 좌석을 유보할 수 있습니다');
   assert.equal(asked(s, BOARD), 0);
+});
+
+/** KST 2099-02-01 20:00 */
+const OPENS_AT = '2099-02-01T11:00:00.000Z';
+const extraOpen = (over = {}) => ({ opensAt: OPENS_AT, admissionHoldFrom: '2099-02-01T10:15:00.000Z', status: 'SCHEDULED', ...over });
+const OPENING = board({ items: [held(1, { releaseAt: OPENS_AT }), held(2, { releaseAt: OPENS_AT }), held(3), held(4, { releaseAt: OPENS_AT, invited: true })] });
+
+test('XO-T12 ① 고른 좌석의 풀 시각을 먼저 맞추고 같은 시각으로 추가 오픈을 정한 뒤, 풀릴 좌석 수와 멈추는 시각을 보인다', async (t) => {
+  const contract = await contractOf('ExtraOpen');
+  assert.deepEqual(contract.parse(extraOpen()), extraOpen());
+  const s = await openScreen(t, { [SCHEDULE]: ok({ items: [] }), [REGISTER]: ok(extraOpen()) });
+  await says(s, '유보석 4석');
+  assert.equal(isOff(button(s, '추가 오픈으로 열기')), true);
+  await s.check(box(s, '1열 1번'), true);
+  await s.check(box(s, '1열 2번'), true);
+  await press(s, '추가 오픈으로 열기');
+  const send = () => button(s, '추가 오픈 정하기', dialog(s));
+  assert.equal(isOff(send()), true);
+  for (const [value, issue] of [['2020-01-01T10:00', /24시간 뒤보다 늦은/], ['2099-02-01T20:01', /5분 단위/], ['2099-02-06T18:00', /온라인 판매가 끝나는 시각/]]) {
+    await fill(s, /^여는 시각/, value, dialog(s));
+    assert.match(s.shownText(), issue);
+    assert.equal(isOff(send()), true);
+  }
+  await fill(s, /^여는 시각/, '2099-02-01T20:00', dialog(s));
+  s.server.routes[BOARD] = ok(OPENING);
+  s.server.routes[EXTRA] = ok({ items: [extraOpen()] });
+  await s.click(send());
+  await says(s, '2석을 엽니다');
+  assert.deepEqual(s.server.writes(), [SCHEDULE, REGISTER]);
+  assert.deepEqual(await sent(s, SCHEDULE, 'PutPartnerEventReservedSeatScheduleBody'), [{ reservationIds: [idOf(1), idOf(2)], releaseAt: '2099-02-01T20:00:00+09:00' }]);
+  assert.deepEqual(await sent(s, REGISTER, 'CreatePartnerEventExtraOpenBody'), [{ opensAt: '2099-02-01T20:00:00+09:00' }]);
+  assert.match(s.shownText(), /19:15 KST부터 새 입장을 멈춥니다/);
+  assert.equal(dialogs(s).length, 0);
+});
+
+test('XO-T12 ② 좌석만 되고 추가 오픈이 거절되면 무엇이 남았는지 알리고, 다시 누르거나 풀 시각을 지울 수 있다', async (t) => {
+  const s = await openScreen(t, { [SCHEDULE]: ok({ items: [] }), [REGISTER]: status(409, 'open-too-close', {}, { suggestedOpenAt: '2099-02-01T11:05:00.000Z' }) });
+  await says(s, '유보석 4석');
+  await s.check(box(s, '1열 1번'), true);
+  await press(s, '추가 오픈으로 열기');
+  assert.equal(buttons(s, '좌석의 풀 시각 지우기').length, 0);
+  await fill(s, /^여는 시각/, '2099-02-01T20:00', dialog(s));
+  await press(s, '추가 오픈 정하기', dialog(s));
+  await s.until(() => /좌석의 풀 시각은 바뀌었지만 추가 오픈은 정하지 못했습니다/.test(alertsShown(s)), '남은 일');
+  assert.match(alertsShown(s), /가장 이른 가능 시각은 .*20:05/);
+  await press(s, '좌석의 풀 시각 지우기', dialog(s));
+  await says(s, '1석의 풀 시각을 지웠습니다');
+  assert.deepEqual((await sent(s, SCHEDULE, 'PutPartnerEventReservedSeatScheduleBody')).at(-1), { reservationIds: [idOf(1)], releaseAt: null });
+});
+
+test('XO-T12 ③ 이미 예정이 있으면 시각을 묻지 않고 좌석만 더한다', async (t) => {
+  const s = await openScreen(t, { [BOARD]: ok(OPENING), [EXTRA]: ok({ items: [extraOpen()] }), [SCHEDULE]: ok({ items: [] }) });
+  await says(s, '2석을 엽니다');
+  await s.check(box(s, '1열 3번'), true);
+  await press(s, '추가 오픈으로 열기');
+  await press(s, '더하기', dialog(s));
+  await says(s, '추가 오픈에 더했습니다');
+  assert.deepEqual(s.server.writes(), [SCHEDULE]);
+  assert.deepEqual(await sent(s, SCHEDULE, 'PutPartnerEventReservedSeatScheduleBody'), [{ reservationIds: [idOf(3)], releaseAt: OPENS_AT }]);
+});
+
+test('XO-T12 ④ 취소하면 그 시각에 풀릴 좌석이 남았다고 알리고, 한 번에 지운다', async (t) => {
+  const s = await openScreen(t, { [BOARD]: ok(OPENING), [EXTRA]: ok({ items: [extraOpen()] }), [CANCEL_EXTRA]: ok(extraOpen({ status: 'CANCELLED', cancelledBy: 'PARTNER' })), [SCHEDULE]: ok({ items: [] }) });
+  await says(s, '2석을 엽니다');
+  await press(s, '추가 오픈 취소');
+  assert.match(s.shownText(), /좌석 2석은 취소한 뒤에도 그 시각에 저절로 풀립니다/);
+  s.server.routes[EXTRA] = ok({ items: [extraOpen({ status: 'CANCELLED', cancelledBy: 'PARTNER' })] });
+  await press(s, '추가 오픈 취소하기', dialog(s));
+  await says(s, '좌석 2석이');
+  assert.match(s.shownText(), /알리지 않은 채 풀립니다/);
+  await press(s, '좌석의 풀 시각 지우기');
+  await s.until(() => s.server.writes().length === 2, '풀 시각 지우기');
+  assert.deepEqual(await sent(s, SCHEDULE, 'PutPartnerEventReservedSeatScheduleBody'), [{ reservationIds: [idOf(1), idOf(2)], releaseAt: null }]);
+});
+
+test('XO-T12 ⑤ 풀릴 좌석이 없는 예정이면 좌석을 더하거나 취소하라고 알린다', async (t) => {
+  const empty = await openScreen(t, { [EXTRA]: ok({ items: [extraOpen()] }) });
+  await says(empty, '이 시각에 풀릴 좌석이 없습니다');
+});
+
+test('XO-T12 ⑦ PEAKET이 취소한 까닭을 보이고, 실무자에게는 버튼이 없다', async (t) => {
+  const member = await openScreen(t, { [SESSION]: ok(MEMBER), [EXTRA]: ok({ items: [extraOpen({ status: 'CANCELLED', cancelledBy: 'PEAKET', cancelReason: '결제사 점검' })] }) });
+  await says(member, '사유: 결제사 점검');
+  assert.equal(buttons(member, /추가 오픈|지우기/).length, 0);
+});
+
+test('XO-T12 ⑥ 추가 오픈을 읽지 못하면 예정이 없다고 하지 않고, 정하는 버튼을 막는다', async (t) => {
+  const s = await openScreen(t, { [EXTRA]: status(503, 'dependency-unavailable') });
+  await says(s, '추가 오픈을 불러오지 못했습니다');
+  await s.check(box(s, '1열 1번'), true);
+  assert.equal(isOff(button(s, '추가 오픈으로 열기')), true);
 });

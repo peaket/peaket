@@ -109,6 +109,8 @@ export interface CatalogEvent {
   openAt: Date;
   /** 관제가 오픈을 미뤘을 때 처음 알린 오픈 시각(ADR-0706) */
   openDelayedFrom?: Date | null;
+  /** 취소되지 않은 가장 늦은 추가 오픈 시각(ADR-0707). 지난 것일 수 있다 */
+  extraOpenAt?: Date | null;
   startsAt: Date;
   status: EventStatus;
   /** 판매 승인 때 고정한 회차 결제사 지정(payment §2.2). 승인 전에는 없다 */

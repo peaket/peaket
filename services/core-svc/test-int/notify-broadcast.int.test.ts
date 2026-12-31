@@ -79,7 +79,7 @@ describe('회차 읽기와 신청 끝내기', () => {
     await seed({ ...soon, status: 'CANCELLED' });
     await subscribe(cancelled, 'OPEN');
     const opening = await events().listOpening(new Date(now), new Date(now + 2 * HOUR));
-    expect(opening).toEqual([{ eventId: ok, title: '겨울 콘서트', openAt: new Date(soon.openAt), startsAt: new Date(soon.startsAt), lobbyShuffle: true, lobbyMinutes: 15, status: 'SCHEDULED', onSale: true, saleState: 'UPCOMING' }]);
+    expect(opening).toEqual([{ eventId: ok, title: '겨울 콘서트', openAt: new Date(soon.openAt), startsAt: new Date(soon.startsAt), lobbyShuffle: true, lobbyMinutes: 15, status: 'SCHEDULED', onSale: true, saleState: 'UPCOMING', extraOpenAt: null }]);
     expect((await events().listCancelledBeforeOpen(new Date(now))).map((e) => e.eventId)).toEqual([cancelled]);
     expect(await events().find(randomUUID())).toBeUndefined();
     const saleState = new DrizzleEventSaleStateStore(app);

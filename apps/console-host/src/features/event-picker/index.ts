@@ -3,6 +3,6 @@ export { eventLabelOf, eventPhaseOf, unknownEventLabel, type EventPhase } from '
 export { useChooseEvent, useSelectedEvent, withEvent } from './model/use-selected-event';
 export { EventChoices } from './ui/EventChoices';
 export { EventField, type EventFieldProps } from './ui/EventField';
-export { EventName, useEventLabel } from './ui/EventName';
+export { EventExtraOpen, EventName, useEventLabel } from './ui/EventName';
 export { EventPickerDialog } from './ui/EventPickerDialog';
 export { EventStart, type EventStartProps } from './ui/EventStart';

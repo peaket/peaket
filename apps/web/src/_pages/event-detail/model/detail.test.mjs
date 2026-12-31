@@ -52,6 +52,9 @@ test('[ASVS v5.0.0-1.2.1] 공연 상세 응답을 한국 시각 글과 화면 �
   assert.equal(d.roundLabel, '12/24(목) 19:00');
   assert.equal(d.openText, '11/20(금) 20:00');
   assert.equal('delayedFromText' in d, false);
+  // XO-T13 ① 추가 오픈과 입장을 멈추는 시각(ADR-0707)
+  assert.equal('extraOpen' in d, false);
+  assert.deepEqual(toEventDetail(api({ extraOpenAt: '2026-12-13T11:00:00.000Z', extraOpenHoldFrom: '2026-12-13T10:15:00.000Z' })).extraOpen, { opensAtMs: Date.parse('2026-12-13T11:00:00.000Z'), text: '12/13(일) 20:00', holdText: '12/13(일) 19:15' });
   assert.equal(toEventDetail(api({ openDelayedFrom: '2026-11-20T10:30:00.000Z' })).delayedFromText, '11/20(금) 19:30');
   assert.equal(d.lobbyText, '19:50');
   assert.equal(d.openTimeText, '20:00');

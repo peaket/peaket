@@ -197,6 +197,7 @@ export class MemoryBroadcastEvents implements BroadcastEvents {
       status: e.status,
       onSale: e.saleApprovedAt !== null && e.saleReview !== 'DRAFT' && e.saleReview !== 'SUSPENDED',
       saleState: null,
+      extraOpenAt: this.repo.latestExtraOpen(eventId),
       ...this.facts.get(eventId),
     };
   }
@@ -214,6 +215,9 @@ export class MemoryBroadcastEvents implements BroadcastEvents {
   async listDelayed(since: Date, now: Date) {
     const all = await this.#all();
     return all.filter((e) => e.onSale && e.status !== 'CANCELLED' && e.openAt > now && this.repo.openDelays.some((d) => d.eventId === e.eventId && d.toOpenAt.getTime() === e.openAt.getTime() && d.changedAt > since));
+  }
+  async listExtraOpening(from: Date, until: Date) {
+    return (await this.#all()).filter((e) => e.onSale && e.status !== 'CANCELLED' && e.extraOpenAt !== null && e.extraOpenAt > from && e.extraOpenAt <= until);
   }
   async endPastSale(now: Date) {
     let n = 0;

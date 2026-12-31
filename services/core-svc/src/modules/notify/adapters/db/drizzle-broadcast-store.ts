@@ -316,6 +316,7 @@ type EventRow = {
   status: BroadcastEvent['status'];
   on_sale: boolean;
   sale_state: BroadcastEvent['saleState'];
+  extra_open_at: Time | null;
 };
 const eventOf = (r: EventRow): BroadcastEvent => ({
   eventId: r.id,
@@ -327,11 +328,13 @@ const eventOf = (r: EventRow): BroadcastEvent => ({
   status: r.status,
   onSale: r.on_sale,
   saleState: r.sale_state,
+  extraOpenAt: dateOrNull(r.extra_open_at),
 });
 // 신청을 받는 조건과 같다(FanSubscriptions.create)
 const ON_SALE = sql`(p.sale_approved_at is not null and p.sale_review not in ('DRAFT', 'SUSPENDED'))`;
 const EVENTS = sql`
-  select e.id, p.title, e.open_at, e.starts_at, e.lobby_shuffle, e.lobby_minutes, e.status, ${ON_SALE} as on_sale, s.status as sale_state
+  select e.id, p.title, e.open_at, e.starts_at, e.lobby_shuffle, e.lobby_minutes, e.status, ${ON_SALE} as on_sale, s.status as sale_state,
+    (select max(x.opens_at) from event_extra_open x where x.event_id = e.id and x.status = 'SCHEDULED') as extra_open_at
   from event e join production p on p.id = e.production_id left join event_sale_state s on s.event_id = e.id`;
 
 /** 회차 읽기와 때가 지난 신청 끝내기. 앱 역할(core_app) 연결로 쓴다(발송기 역할은 catalog 표를 읽지 못한다) */
@@ -357,6 +360,10 @@ export class DrizzleBroadcastEvents implements BroadcastEvents {
   /** since 뒤에 지금의 오픈 시각으로 미룬 회차(event_open_delay, 0185) */
   listDelayed(since: Date, now: Date) {
     return this.#list(sql`e.open_at > ${now} and e.status <> 'CANCELLED' and ${ON_SALE} and exists (select 1 from event_open_delay d where d.event_id = e.id and d.to_open_at = e.open_at and d.changed_at > ${since})`);
+  }
+
+  listExtraOpening(from: Date, until: Date) {
+    return this.#list(sql`e.status <> 'CANCELLED' and ${ON_SALE} and exists (select 1 from event_extra_open x where x.event_id = e.id and x.status = 'SCHEDULED' and x.opens_at > ${from} and x.opens_at <= ${until})`);
   }
 
   async endPastSale(now: Date) {

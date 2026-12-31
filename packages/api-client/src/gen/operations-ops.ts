@@ -78,6 +78,7 @@ export const OPS_OPERATIONS = {
   createOpsEventCancellationPause: {operationId: "createOpsEventCancellationPause",method: "POST",path: "/v1/ops/event-cancellations/{requestId}/pauses",host: "ops-api",kind: "write",cookie: true},
   createOpsEventCancellationRejection: {operationId: "createOpsEventCancellationRejection",method: "POST",path: "/v1/ops/event-cancellations/{requestId}/rejections",host: "ops-api",kind: "write",cookie: true},
   createOpsEventCancellationResumption: {operationId: "createOpsEventCancellationResumption",method: "POST",path: "/v1/ops/event-cancellations/{requestId}/resumptions",host: "ops-api",kind: "write",cookie: true},
+  createOpsEventExtraOpenCancellation: {operationId: "createOpsEventExtraOpenCancellation",method: "POST",path: "/v1/ops/events/{eventId}/extra-open-cancellations",host: "ops-api",kind: "write",cookie: true},
   createOpsEventFraudClusterRun: {operationId: "createOpsEventFraudClusterRun",method: "POST",path: "/v1/ops/events/{eventId}/fraud-cluster-runs",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsEventFraudRuleTrial: {operationId: "createOpsEventFraudRuleTrial",method: "POST",path: "/v1/ops/events/{eventId}/fraud-rule-trials",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsEventOpenDelay: {operationId: "createOpsEventOpenDelay",method: "POST",path: "/v1/ops/events/{eventId}/open-delays",host: "ops-api",kind: "write",cookie: true},

@@ -34,13 +34,13 @@ export class HttpOnsaleScheduleSource implements OnsaleScheduleSource {
     const items = (body as { items?: unknown }).items;
     if (!Array.isArray(items)) throw new Error('onsale-schedule-response');
     return items.map((item) => {
-      const r = item as { eventId?: unknown; opensAt?: unknown; scale?: unknown };
+      const r = item as { eventId?: unknown; opensAt?: unknown; scale?: unknown; extra?: unknown };
       if (typeof r.eventId !== 'string' || r.eventId === '') throw new Error('onsale-schedule-response');
       if (typeof r.opensAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(r.opensAt)) throw new Error('onsale-schedule-response');
       const opensAtMs = Date.parse(r.opensAt);
       if (!Number.isFinite(opensAtMs)) throw new Error('onsale-schedule-response');
       if (r.scale !== null && !(SCALES as readonly unknown[]).includes(r.scale)) throw new Error('onsale-schedule-response');
-      return { eventId: r.eventId, opensAtMs, scale: r.scale as OnsaleOpen['scale'] };
+      return { eventId: r.eventId, opensAtMs, scale: r.scale as OnsaleOpen['scale'], ...(r.extra === true ? { extra: true } : {}) };
     });
   }
 

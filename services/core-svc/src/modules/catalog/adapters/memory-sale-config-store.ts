@@ -1,6 +1,6 @@
 // 시험·로컬용 회차 판매 설정 저장소. 운영은 대기열 Redis와 core DB 두 곳에 쓴다.
 import type { EventSaleConfig } from '../domain/event-sale-config.js';
-import { ONSALE_WINDOW_END_MS, type DueEventConfig, type OnsaleClosedEvent, type SaleConfigStore } from '../domain/sale-config-ports.js';
+import { ONSALE_WINDOW_END_MS, type DueEventConfig, type OnsaleClosedEvent, type OnsaleOpenEvent, type SaleConfigStore } from '../domain/sale-config-ports.js';
 
 export class MemorySaleConfigStore implements SaleConfigStore {
   readonly configs = new Map<string, EventSaleConfig>();
@@ -40,11 +40,14 @@ export class MemorySaleConfigStore implements SaleConfigStore {
   }
 
   /** 온세일이 [from, to) 안에 열리는 설정을 연 시각 차례로 limit개 준다. 규모를 적지 않은 설정은 scale이 null이다 */
-  async listOnsaleOpens(from: Date, to: Date, limit: number): Promise<{ eventId: string; opensAtMs: number; scale: 'LARGE' | 'MEDIUM' | 'SMALL' | null }[]> {
+  async listOnsaleOpens(from: Date, to: Date, limit: number): Promise<OnsaleOpenEvent[]> {
     return [...this.configs.values()]
-      .filter((c) => c.opensAtMs >= from.getTime() && c.opensAtMs < to.getTime())
+      .flatMap((c): OnsaleOpenEvent[] => {
+        const of = (opensAtMs: number, extra: boolean) => ({ eventId: c.eventId, opensAtMs, scale: c.scale ?? null, extra });
+        return [of(c.opensAtMs, false), ...(c.extraOpenAtMs === undefined ? [] : [of(c.extraOpenAtMs, true)])];
+      })
+      .filter((o) => o.opensAtMs >= from.getTime() && o.opensAtMs < to.getTime())
       .sort((a, b) => a.opensAtMs - b.opensAtMs || a.eventId.localeCompare(b.eventId))
-      .slice(0, limit)
-      .map((c) => ({ eventId: c.eventId, opensAtMs: c.opensAtMs, scale: c.scale ?? null }));
+      .slice(0, limit);
   }
 }

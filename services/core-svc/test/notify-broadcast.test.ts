@@ -124,6 +124,64 @@ function harness(o: { openAt?: number; nowMs?: number; sms?: boolean } = {}) {
   return { clock, repo, productionId, eventId, fan, inbox, subscriptions, store, events, recipients, mails, texts, pushes, answers, registry, logs, planner, sender, worker, fanOf, step, runTo, textOf, reopen };
 }
 
+describe('추가 오픈 알림(ADR-0707)', () => {
+  const EXTRA = OPEN + 3 * 24 * HOUR;
+  const reserve = (t: ReturnType<typeof harness>, opensAtMs: number) => {
+    const row = { id: randomUUID(), eventId: t.eventId, promoterId: randomUUID(), opensAt: new Date(opensAtMs), createdBy: randomUUID(), createdAt: new Date(t.clock.now()), cancelled: null };
+    t.repo.extraOpens.push(row);
+    return row;
+  };
+  const cancel = (t: ReturnType<typeof harness>, id: string) => {
+    const i = t.repo.extraOpens.findIndex((x) => x.id === id);
+    t.repo.extraOpens[i] = { ...t.repo.extraOpens[i]!, cancelled: { at: new Date(t.clock.now()), by: randomUUID(), side: 'PARTNER', reason: null } };
+  };
+
+  test('XO-T9 ① 취소표 알림을 신청한 사람에게만 하루 전 이메일과 20분 전 웹 푸시가 한 번씩 간다', async () => {
+    const t = harness({ nowMs: EXTRA - 30 * HOUR });
+    const waiting = await t.fanOf({ kind: 'CANCELLATION' });
+    await t.fanOf({ kind: 'OPEN' });
+    reserve(t, EXTRA);
+    await t.runTo(EXTRA + HOUR);
+    expect(t.mails.map((m) => [m.to, m.subject])).toEqual([[`${waiting}@fan.example`, '[피켓] 겨울 콘서트 추가 오픈은 12/13 20:00입니다']]);
+    expect(t.mails[0]!.at).toBeGreaterThanOrEqual(EXTRA - 24 * HOUR);
+    expect(t.mails[0]!.at).toBeLessThanOrEqual(EXTRA - 23 * HOUR + MIN);
+    expect(t.pushes.map((p) => t.textOf(p).body)).toEqual(['12/13 20:00에 좌석이 더 열립니다. 지금 대기열에서 기다릴 수 있습니다.']);
+    expect(t.pushes[0]!.at).toBeGreaterThanOrEqual(EXTRA - 20 * MIN);
+    expect(t.pushes[0]!.at).toBeLessThanOrEqual(EXTRA - 18 * MIN);
+    // 취소표 알림의 다섯 번에는 세지 않는다
+    expect([...t.fan.subscriptions.values()].find((s) => s.accountId === waiting)).toMatchObject({ sentCount: 0, status: 'ACTIVE' });
+  });
+
+  test('XO-T9 ② 계획 뒤에 신청한 사람도 받고, 발송기가 하루 전을 놓쳤으면 바로 보낸다', async () => {
+    const t = harness({ nowMs: EXTRA - 5 * HOUR });
+    const early = await t.fanOf({ kind: 'CANCELLATION' });
+    t.clock.advance(MIN);
+    reserve(t, EXTRA);
+    await t.runTo(EXTRA - 3 * HOUR);
+    const late = await t.fanOf({ kind: 'CANCELLATION' });
+    await t.runTo(EXTRA - HOUR);
+    expect(t.mails.map((m) => m.to).sort()).toEqual([`${early}@fan.example`, `${late}@fan.example`].sort());
+  });
+
+  test('XO-T9 ③ 취소하면 아직 보내지 않은 것을 거두고, 다른 시각으로 다시 정하면 그 시각에 맞춰 다시 보낸다', async () => {
+    const t = harness({ nowMs: EXTRA - 25 * HOUR });
+    await t.fanOf({ kind: 'CANCELLATION' });
+    const first = reserve(t, EXTRA);
+    await t.runTo(EXTRA - 21 * HOUR);
+    expect(t.mails).toHaveLength(1);
+    cancel(t, first.id);
+    await t.runTo(EXTRA + HOUR);
+    expect(t.pushes).toEqual([]);
+    const next = EXTRA + 30 * HOUR;
+    reserve(t, next);
+    await t.runTo(next);
+    expect(t.mails.map((m) => m.subject).at(-1)).toBe('[피켓] 겨울 콘서트 추가 오픈은 12/15 02:00입니다');
+    expect(t.mails).toHaveLength(2);
+    // 밤이라 웹 푸시는 지금 규칙대로 보내지 않는다
+    expect(t.pushes).toEqual([]);
+  });
+});
+
 describe('오픈 알림', () => {
   test('N-T1 ⑩ 관제가 오픈을 미루면 신청한 사람에게 바로 한 번 알리고, 옛 시각의 안내는 거두고 새 시각에 맞춰 다시 보낸다(ADR-0706)', async () => {
     const t = harness();
@@ -284,7 +342,7 @@ describe('오픈 알림', () => {
   });
 
   test('N-T9 ⑥ 늦게 승인된 회차는 창을 지금부터로 당기고, 오픈이 코앞이면 보내지 않는다', () => {
-    const e: BroadcastEvent = { eventId: randomUUID(), title: '겨울 콘서트', openAt: new Date(OPEN), startsAt: new Date(OPEN + 60 * 24 * HOUR), lobbyShuffle: true, lobbyMinutes: 10, status: 'SCHEDULED', onSale: true, saleState: null };
+    const e: BroadcastEvent = { eventId: randomUUID(), title: '겨울 콘서트', openAt: new Date(OPEN), startsAt: new Date(OPEN + 60 * 24 * HOUR), lobbyShuffle: true, lobbyMinutes: 10, status: 'SCHEDULED', onSale: true, saleState: null , extraOpenAt: null};
     const now = new Date(LOBBY - 30 * MIN);
     // 초당 50통이면 6만 통은 20분이다. 로비 개방 전에 끝난다
     expect(planOpenWindow('OPEN_EMAIL', e, now, 60_000)).toEqual({ start: now, end: new Date(LOBBY - 10 * MIN), expiresAt: new Date(OPEN) });
@@ -306,7 +364,7 @@ describe('오픈 알림', () => {
   });
 
   test('N-T1 ③ 공연 이름에 전화번호·주소 꼴이 있으면 이름 없이 보내고, 문자에는 링크를 싣지 않는다', () => {
-    const e: BroadcastEvent = { eventId: randomUUID(), title: '문의 010-1234-5678', openAt: new Date(OPEN), startsAt: new Date(OPEN), lobbyShuffle: true, lobbyMinutes: 10, status: 'SCHEDULED', onSale: true, saleState: 'ON_SALE' };
+    const e: BroadcastEvent = { eventId: randomUUID(), title: '문의 010-1234-5678', openAt: new Date(OPEN), startsAt: new Date(OPEN), lobbyShuffle: true, lobbyMinutes: 10, status: 'SCHEDULED', onSale: true, saleState: 'ON_SALE' , extraOpenAt: null};
     expect(broadcastVars('OPEN_LOBBY_PUSH', e, { verified: true }).title).toBe('신청하신 공연 대기실이 열렸습니다');
     const vars = broadcastVars('CANCEL_EMAIL', { ...e, title: '겨울 https://bit.ly/x 콘서트' }, { verified: true });
     expect(smsBodyOf(messageOf('CANCELLATION_ALERT', vars))).toMatch(/^\[피켓\] 겨울 콘서트 취소표가 나왔습니다\n/);

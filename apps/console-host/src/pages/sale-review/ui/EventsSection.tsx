@@ -4,6 +4,7 @@ import { isDecidable, type DemandForecastSummary, type SaleReviewDetail, type Sa
 import type { ApprovalDraft } from '../model/use-approval-draft';
 import type { ReviewDesk } from '../model/use-review-desk';
 import { useChosenRole } from '@/features/preview-host';
+import { CancelExtraOpenDialog } from './CancelExtraOpenDialog';
 import { DelayOpenDialog } from './DelayOpenDialog';
 import { EventCard } from './EventCard';
 import { RaiseScaleDialog, type RaiseTarget } from './RaiseScaleDialog';
@@ -20,6 +21,7 @@ export function EventsSection({ detail, forecasts, canSeeForecast, draft, desk }
   const { setNotice, write, busy } = desk;
   const [raiseFor, setRaiseFor] = useState<RaiseTarget | null>(null);
   const [delayFor, setDelayFor] = useState<SaleReviewEvent | null>(null);
+  const [cancelExtraFor, setCancelExtraFor] = useState<{ eventId: string; opensAt: string } | null>(null);
   // 역할을 모르면 막지 않고 서버에 맡긴다
   const isCommander = (useChosenRole() ?? 'commander') === 'commander';
   /** 한 번이라도 승인된 공연인가 */
@@ -54,10 +56,16 @@ export function EventsSection({ detail, forecasts, canSeeForecast, draft, desk }
               setDelayFor(e);
               setNotice(null);
             }}
+            canCancelExtraOpen={isCommander}
+            onCancelExtraOpen={() => {
+              if (e.extraOpenAt) setCancelExtraFor({ eventId: e.eventId, opensAt: e.extraOpenAt });
+              setNotice(null);
+            }}
           />
         );
       })}
       {delayFor !== null ? <DelayOpenDialog event={delayFor} desk={desk} onClose={() => setDelayFor(null)} /> : null}
+      {cancelExtraFor !== null ? <CancelExtraOpenDialog {...cancelExtraFor} desk={desk} onClose={() => setCancelExtraFor(null)} /> : null}
       {raiseFor !== null ? <RaiseScaleDialog target={raiseFor} desk={desk} onClose={() => setRaiseFor(null)} /> : null}
     </>
   );

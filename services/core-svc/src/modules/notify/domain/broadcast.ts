@@ -11,19 +11,25 @@ const DAY = 24 * HOUR;
 export type OpenPhase = 'OPEN_EMAIL' | 'OPEN_VERIFY_PUSH' | 'OPEN_LOBBY_PUSH';
 export type CancelPhase = 'CANCEL_PUSH' | 'CANCEL_EMAIL';
 /** OPEN_CANCELLED_EMAIL: 오픈 전에 회차가 취소됐다는 이메일 한 통(notify §5.6) */
-export type BroadcastPhase = OpenPhase | 'OPEN_CANCELLED_EMAIL' | DelayedPhase | CancelPhase;
+export type BroadcastPhase = OpenPhase | 'OPEN_CANCELLED_EMAIL' | DelayedPhase | ExtraOpenPhase | CancelPhase;
 /** 관제가 오픈을 미뤘다고 바로 알리는 두 단계(ADR-0706). 옛 시각에 기다리는 사람이 있어 이메일만으로는 늦다 */
 export type DelayedPhase = 'OPEN_DELAYED_PUSH' | 'OPEN_DELAYED_EMAIL';
 export const DELAYED_PHASES: readonly DelayedPhase[] = ['OPEN_DELAYED_PUSH', 'OPEN_DELAYED_EMAIL'];
 /** 미룬 지 이만큼 안에서만 알린다 [가정]. 발송기가 오래 멈췄다 살아나 묵은 소식을 보내지 않는다 */
 export const DELAYED_NEWS_MS = 6 * HOUR;
+/** 추가 오픈을 미리 알리는 두 단계(ADR-0707). 취소표 알림을 신청한 사람에게 보낸다: 그 회차의 좌석을 기다리는 사람이다 */
+export type ExtraOpenPhase = 'EXTRA_OPEN_EMAIL' | 'EXTRA_OPEN_PUSH';
+export const EXTRA_OPEN_PHASES: readonly ExtraOpenPhase[] = ['EXTRA_OPEN_EMAIL', 'EXTRA_OPEN_PUSH'];
+const isExtraOpenPhase = (p: BroadcastPhase): p is ExtraOpenPhase => p === 'EXTRA_OPEN_EMAIL' || p === 'EXTRA_OPEN_PUSH';
+/** 추가 오픈 계획이 앞을 내다보는 시간: 하루 전 이메일 + 계획 여유 */
+export const EXTRA_OPEN_LOOKAHEAD_MS = DAY + 10 * MINUTE;
 export const OPEN_PHASES: readonly OpenPhase[] = ['OPEN_EMAIL', 'OPEN_VERIFY_PUSH', 'OPEN_LOBBY_PUSH'];
 export const CANCEL_PHASES: readonly CancelPhase[] = ['CANCEL_PUSH', 'CANCEL_EMAIL'];
 export const isCancelPhase = (p: BroadcastPhase): p is CancelPhase => p === 'CANCEL_PUSH' || p === 'CANCEL_EMAIL';
 export const isPushPhase = (p: BroadcastPhase): boolean => p.endsWith('_PUSH');
-export const subscriptionKindOfPhase = (p: BroadcastPhase): SubscriptionKind => (isCancelPhase(p) ? 'CANCELLATION' : 'OPEN');
+export const subscriptionKindOfPhase = (p: BroadcastPhase): SubscriptionKind => (isCancelPhase(p) || isExtraOpenPhase(p) ? 'CANCELLATION' : 'OPEN');
 /** 낱건 작업·웹 푸시에 쓰는 알림 종류 */
-export const noticeKindOfPhase = (p: BroadcastPhase): FanNoticeKind => (isCancelPhase(p) ? 'CANCELLATION_ALERT' : p === 'OPEN_VERIFY_PUSH' ? 'OPEN_VERIFY' : 'OPEN_LOBBY');
+export const noticeKindOfPhase = (p: BroadcastPhase): FanNoticeKind => (isCancelPhase(p) || isExtraOpenPhase(p) ? 'CANCELLATION_ALERT' : p === 'OPEN_VERIFY_PUSH' ? 'OPEN_VERIFY' : 'OPEN_LOBBY');
 
 /** 조각 하나의 신청 수 [가정] */
 export const CHUNK_SIZE = 500;
@@ -60,6 +66,8 @@ export interface BroadcastEvent {
   onSale: boolean;
   /** purchase-svc가 판정한 회차 판매 상태 사본(trade.seats EventSaleChanged). 아직 없으면 null */
   saleState: 'UPCOMING' | 'ON_SALE' | 'ALL_HELD' | 'SOLD_OUT' | 'ENDED' | null;
+  /** 취소되지 않은 가장 늦은 추가 오픈 시각(ADR-0707). 없으면 null */
+  extraOpenAt: Date | null;
 }
 
 export interface BroadcastWindow {
@@ -128,6 +136,25 @@ export function planOpenDelayedWindow(phase: DelayedPhase, e: BroadcastEvent, no
   return { start: now, end: new Date(end), expiresAt: e.openAt };
 }
 
+/** 추가 오픈 알림의 판. 취소하고 다른 시각으로 다시 정하면 달라진다 */
+export const extraOpenVersionOf = (extraOpenAt: Date): string => String(extraOpenAt.getTime());
+
+/** 이메일은 하루 전, 웹 푸시는 20분 전 [가정]. 늦게 정했으면 지금부터 보낸다. 아직 이르거나 쓸모가 없으면 null */
+export function planExtraOpenWindow(phase: ExtraOpenPhase, extraOpenAt: Date, now: Date, targets: number): BroadcastWindow | null {
+  const isPush = phase === 'EXTRA_OPEN_PUSH';
+  const opens = extraOpenAt.getTime();
+  const sendAt = opens - (isPush ? 20 * MINUTE : DAY);
+  if (now.getTime() < sendAt - (isPush ? 5 * MINUTE : 10 * MINUTE)) return null;
+  const start = Math.max(now.getTime(), sendAt);
+  const last = extraOpenLateUntil(phase, extraOpenAt).getTime();
+  if (start >= last) return null;
+  const spreadMs = isPush ? Math.max(MINUTE, (targets / CANCEL_PUSH_PER_SECOND) * SECOND) : Math.max(HOUR, (targets / EMAIL_PER_SECOND) * SECOND);
+  return { start: new Date(start), end: new Date(Math.min(last, start + spreadMs)), expiresAt: extraOpenAt };
+}
+
+/** 계획 뒤에 신청한 사람에게 이 단계를 보내는 마지막 시각. 이메일은 읽을 틈이 있어야 한다 */
+export const extraOpenLateUntil = (phase: ExtraOpenPhase, extraOpenAt: Date): Date => new Date(extraOpenAt.getTime() - (phase === 'EXTRA_OPEN_PUSH' ? MIN_REMAINING_MS : 5 * MINUTE));
+
 /** 조각의 보낼 시각. 먼저 신청한 사람이 늘 먼저 받지 않게 발송마다 다르게 흩는다(notify §4.2) */
 export function chunkSlotAt(key: string, seed: string, chunkNo: number, w: Pick<BroadcastWindow, 'start' | 'end'>): Date {
   const length = Math.max(1, w.end.getTime() - w.start.getTime());
@@ -143,6 +170,8 @@ export function broadcastVerdict(b: { phase: BroadcastPhase; version: string }, 
   if (!e) return 'cancel';
   if (b.phase === 'OPEN_CANCELLED_EMAIL') return e.status === 'CANCELLED' ? 'send' : 'cancel';
   if (e.status === 'CANCELLED' || !e.onSale) return 'cancel';
+  // 추가 오픈을 취소하거나 다른 시각으로 다시 정했으면 거둔다
+  if (isExtraOpenPhase(b.phase)) return e.extraOpenAt !== null && extraOpenVersionOf(e.extraOpenAt) === b.version ? 'send' : 'cancel';
   if (!isCancelPhase(b.phase)) return openVersionOf(e) === b.version ? 'send' : 'cancel';
   // 판매 종료는 공연 시작 24시간 전이다(ADR-0064)
   if (now.getTime() >= e.startsAt.getTime() - DAY) return 'cancel';
@@ -154,6 +183,9 @@ const kst = (at: Date): Date => new Date(at.getTime() + 9 * HOUR);
 const two = (n: number): string => String(n).padStart(2, '0');
 const clockText = (at: Date): string => `${two(kst(at).getUTCHours())}:${two(kst(at).getUTCMinutes())}`;
 const dayText = (at: Date): string => `${kst(at).getUTCMonth() + 1}/${kst(at).getUTCDate()} ${clockText(at)}`;
+
+/** 보낼지 고를 때 예정이 있는지 이미 봤다(broadcastVerdict) */
+const extraOpenText = (e: BroadcastEvent): string => dayText(e.extraOpenAt ?? e.openAt);
 
 export interface MessageOptions {
   /** 본인확인을 마쳤는가 */
@@ -203,6 +235,13 @@ function textOf(phase: BroadcastPhase, title: string, e: BroadcastEvent, o: Mess
         title: `[피켓] ${title} 오픈이 ${dayText(e.openAt)}로 미뤄졌습니다`,
         body: `신청하신 회차의 새 오픈은 ${dayText(e.openAt)}입니다. 오픈 알림은 새 시각에 맞춰 다시 보냅니다.${e.lobbyShuffle ? ` 대기실은 ${clockText(lobby)}에 열립니다. 이미 대기실에 들어온 분의 추첨 자격은 그대로입니다.` : ''}`,
       };
+    case 'EXTRA_OPEN_EMAIL':
+      return {
+        title: `[피켓] ${title} 추가 오픈은 ${extraOpenText(e)}입니다`,
+        body: `신청하신 ${dayText(e.startsAt)} 회차의 좌석이 ${extraOpenText(e)}에 더 열립니다. 그 전에는 새로 들어가지 못하고 모두 대기열에서 기다리다 정각에 들어갑니다.`,
+      };
+    case 'EXTRA_OPEN_PUSH':
+      return { title: `${title} 추가 오픈`, body: `${extraOpenText(e)}에 좌석이 더 열립니다. 지금 대기열에서 기다릴 수 있습니다.` };
     case 'OPEN_CANCELLED_EMAIL':
       return { title: `[피켓] ${title} 회차가 취소되었습니다`, body: `신청하신 ${dayText(e.startsAt)} 회차는 취소되어 오픈하지 않습니다.` };
     case 'CANCEL_PUSH':
@@ -218,6 +257,6 @@ export const broadcastDedupKey = (b: { phase: BroadcastPhase; eventId: string; v
 
 /** 그 중복 키를 만든 발송. 대량 발송이 만든 작업이 아니면 null */
 export function broadcastOfDedupKey(dedupKey: string): { phase: BroadcastPhase; eventId: string; version: string } | null {
-  const m = /^(OPEN_EMAIL|OPEN_VERIFY_PUSH|OPEN_LOBBY_PUSH|OPEN_CANCELLED_EMAIL|OPEN_DELAYED_PUSH|OPEN_DELAYED_EMAIL|CANCEL_PUSH|CANCEL_EMAIL):([0-9a-f-]{36}):([^:]+):/.exec(dedupKey);
+  const m = /^(OPEN_EMAIL|OPEN_VERIFY_PUSH|OPEN_LOBBY_PUSH|OPEN_CANCELLED_EMAIL|OPEN_DELAYED_PUSH|OPEN_DELAYED_EMAIL|EXTRA_OPEN_EMAIL|EXTRA_OPEN_PUSH|CANCEL_PUSH|CANCEL_EMAIL):([0-9a-f-]{36}):([^:]+):/.exec(dedupKey);
   return m ? { phase: m[1] as BroadcastPhase, eventId: m[2]!, version: m[3]! } : null;
 }

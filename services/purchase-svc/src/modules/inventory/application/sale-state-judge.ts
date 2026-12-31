@@ -15,6 +15,7 @@ import { seatLuaErrorOf } from '../domain/lua-errors.js';
 import { type EventSaleStore, noSaleStateSignals, type SaleCountsReader, type SalePayingSeats, type SaleStateSignals, type SaleTickStage, type SeatExpiries, type SeatMap, type SeatMapTiers, type SweepLeases } from '../domain/ports.js';
 import {
   AVG_CACHE_MS,
+  awaitsExtraOpen,
   decideSale,
   type EventSaleRow,
   NEW_SALE_MEMO,
@@ -288,6 +289,8 @@ export class SaleStateJudge {
     let guardBlocked = false;
     /** 이번 틱이 끝난 뒤의 행(읽었거나 쓴 때만). 틱 끝에 ALL_HELD 시간을 잰다 */
     let current: EventSaleRow | undefined;
+    /** 추가 오픈을 기다리는 일시 매진은 새는 비트가 아니라 재지 않는다 */
+    let isWaitingExtraOpen = false;
     const report = (outcome: SaleTickOutcome, rest: Pick<SaleEventReport, 'status' | 'version' | 'failedStage'> = {}): SaleEventReport => ({ eventId, outcome, ...rest, guardBlocked });
     try {
       const config = await seatMap.config(eventId);
@@ -297,6 +300,7 @@ export class SaleStateJudge {
         this.#memos.delete(eventId);
         return report('NO_CONFIG');
       }
+      isWaitingExtraOpen = awaitsExtraOpen(config.extraOpen, clock.now());
       stage = 'lease';
       if (!(await leases.acquire(eventId, podId, SWEEP_LEASE_TTL_MS, 'sale'))) {
         this.#memos.delete(eventId);
@@ -337,7 +341,7 @@ export class SaleStateJudge {
         this.#guardBlocked(eventId, blocked.activeSales, layout.sellableSeats - seen.available, blocked.message);
       }
 
-      const decision = decideSale({ row, counts: { ...seen, empty, reopenBlocked }, memo: this.#memos.get(eventId) ?? NEW_SALE_MEMO, nowMs, saleEndsAtMs: config.saleEndsAtMs });
+      const decision = decideSale({ row, counts: { ...seen, empty, reopenBlocked }, memo: this.#memos.get(eventId) ?? NEW_SALE_MEMO, nowMs, saleEndsAtMs: config.saleEndsAtMs, extraOpen: config.extraOpen });
       this.#memos.set(eventId, decision.memo);
 
       stage = 'write';
@@ -361,7 +365,7 @@ export class SaleStateJudge {
       return report('FAILED', { failedStage: stage });
     } finally {
       // changed_at은 등급 매진만 바뀌어도 새로 쓰이므로, 그런 판이 끼면 이 값은 짧게 재진다(새는 비트는 등급이 한 번 든 뒤로 바뀌지 않아 경보에는 지장이 없다)
-      if (current?.status === 'ALL_HELD') tally.allHeldMs = Math.max(tally.allHeldMs, clock.now() - current.changedAtMs);
+      if (current?.status === 'ALL_HELD' && !isWaitingExtraOpen) tally.allHeldMs = Math.max(tally.allHeldMs, clock.now() - current.changedAtMs);
     }
   }
 

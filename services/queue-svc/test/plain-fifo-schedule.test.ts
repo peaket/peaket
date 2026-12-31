@@ -8,6 +8,13 @@ const CFG: Record<string, string> = { opensAtMs: '1794000000000', startsAtMs: '1
 const PLAIN = { opensAtMs: 1_794_000_000_000, startsAtMs: 1_794_700_000_000, lobbyShuffle: false, openBatch: false, eligibility: { kind: 'NONE' } };
 const without = (name: string): Record<string, string> => Object.fromEntries(Object.entries(CFG).filter(([k]) => k !== name));
 
+test('XO-T8 ③ 일정 사본의 두 시각이 모두 맞을 때만 추가 오픈의 멈춤 구간으로 읽는다. 틀리면 그 칸만 버리고 대기열은 연다(ADR-0707)', () => {
+  const read = (over: Record<string, string>) => parseSchedule({ ...CFG, openBatch: '1', ...over })!.extraOpen;
+  expect(read({ extraOpenAtMs: '1794600000000', extraOpenHoldFromMs: '1794597300000' })).toEqual({ holdFromMs: 1_794_597_300_000, opensAtMs: 1_794_600_000_000 });
+  const broken: Record<string, string>[] = [{}, { extraOpenAtMs: '0', extraOpenHoldFromMs: '0' }, { extraOpenAtMs: '1794600000000' }, { extraOpenAtMs: 'x', extraOpenHoldFromMs: '1' }, { extraOpenAtMs: '1', extraOpenHoldFromMs: '2' }];
+  for (const over of broken) expect(read(over), JSON.stringify(over)).toBeUndefined();
+});
+
 test('MSR-040 ⑬ 진입은 시험 값이 있을 때만 둘 다 끈 회차를 읽는다', () => {
   expect(parseSchedule(CFG)).toBeNull();
   expect(parseSchedule(CFG, {})).toBeNull();

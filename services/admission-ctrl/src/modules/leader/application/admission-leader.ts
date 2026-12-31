@@ -13,6 +13,7 @@ import {
   DEFAULT_TARGET,
   INITIAL_SALE_STATE,
   INPUT_POLL_MS,
+  isHeldForExtraOpen,
   keepUntilOf,
   MAX_ADVANCE_PER_TICK,
   OPEN_GAP_CHECK_MS,
@@ -100,6 +101,8 @@ export class AdmissionLeader {
   readonly #stopped = new Set<string>();
   /** 회차마다 마지막으로 본 판매 상태(판매 상태 칸이 없을 때 쓴다, ADR-0122) */
   readonly #saleStates = new Map<string, string>();
+  /** 추가 오픈 앞이라 입장을 멈춘 회차 */
+  readonly #held = new Set<string>();
   /** 회차마다 RB-05를 마지막으로 부른 시각(리더 시계) */
   readonly #rb05At = new Map<string, number>();
   readonly #loggedAt = new Map<string, number>();
@@ -226,7 +229,7 @@ export class AdmissionLeader {
       inputs: shared.snapshot.forEvent(eventId),
       slotsUsed: undefined,
       gated: false,
-      paused: ctl.paused || shared.allPaused,
+      paused: ctl.paused || shared.allPaused || isHeldForExtraOpen(plan, now),
       autoStopped: shared.autoStopped,
       operator: operatorOf(ctl),
       upper,
@@ -321,7 +324,11 @@ export class AdmissionLeader {
       if (now < plan.opensAtMs || this.#fencedGen === gen) return null;
       const read = await this.store.control(eventId, now);
       // 전체 범위 판매 일시정지(명령 3 PLATFORM)는 회차 paused와 같다: 모든 회차의 serving 전진 0(ADR-0365 결정 6)
-      const ctl: Control = allPaused ? { ...read, paused: true } : read;
+      // 추가 오픈 앞에서는 차례를 멈추고 동시 입장 목표도 0으로 둔다. 목표가 남아 있으면 이미 불린 사람이 정각 전에 들어가 먼저 자리를 잡는다(ADR-0707)
+      const isHeld = isHeldForExtraOpen(plan, now);
+      this.#logHold(eventId, isHeld);
+      const ctl: Control = allPaused || isHeld ? { ...read, paused: true } : read;
+      const targetOf = (want: number): number => (isHeld ? 0 : want);
       // 결제사 묶음: 회차 ctl > 전체 ctl > cfg, 그리고 낮춘 채널 상한 비율(ADR-0366 결정 4·10). 전진 속도 상한과 동시 입장 상한이 함께 이 값으로 계산된다
       const group = pgGroupOf(ctl, this.#platformPg, plan);
       const pg = group ? pgWithRatio(group, this.#pgRatios) : undefined;
@@ -330,18 +337,26 @@ export class AdmissionLeader {
       if (!this.inputs || !this.#snapshot) {
         // 자동 제어를 끄거나(입력 리더 없음) 첫 읽기 전이다: 운영자 값이나 지난 자기 목표를 그대로 쓴다. 안전 범위는 언제나 지킨다
         const want = Math.max(lower, Math.min(upper, ctl.target ?? storedTarget(raw) ?? DEFAULT_TARGET));
-        return { eventId, plan, ctl, want, fields: {}, control: NO_CONTROL, ...(pg ? { pg } : {}) };
+        return { eventId, plan, ctl, want: targetOf(want), fields: {}, control: NO_CONTROL, ...(pg ? { pg } : {}) };
       }
       // 시작 값은 범위로 깎지 않고 넘긴다: 판단이 깎아야 결제사 상한 감축으로 세어진다. targetNow는 시작 값으로 쓰지 않는다(나눈 값이 자기 목표로 굳는다, ADR-0226 결정 3)
       const memory = memoryFromFields(raw, DEFAULT_TARGET, now);
       const result = decideAimd({ nowMs: now, memory, inputs: this.#snapshot.forEvent(eventId), slotsUsed: this.#last.get(eventId)?.slots, gated: this.#last.get(eventId)?.gated ?? false, paused: ctl.paused, autoStopped, operator: operatorOf(ctl), upper, lower, pgLimited: pg !== undefined });
       for (const d of result.decreases) this.logger?.warn({ eventId, reason: d.reason, journey: d.journey, exposure: d.exposure, from: d.from, to: d.to }, 'admission-ctrl 리더: 동시 입장 목표를 줄였다');
       // 저장된 칸 원문과 견준다: 칸이 없는 새 회차는 처음에 모두 쓰고, 그래야 '시작 때 지금으로 채운 값'이 다음 주기에 그대로 읽힌다
-      return { eventId, plan, ctl, want: result.target, fields: changedFields(raw, memoryToFields(result.memory)), control: { decreases: result.decreases, suppressed: result.suppressed, ignored: result.ignored, staleKinds: result.staleKinds }, ...(pg ? { pg } : {}) };
+      return { eventId, plan, ctl, want: targetOf(result.target), fields: changedFields(raw, memoryToFields(result.memory)), control: { decreases: result.decreases, suppressed: result.suppressed, ignored: result.ignored, staleKinds: result.staleKinds }, ...(pg ? { pg } : {}) };
     } catch (err) {
       this.#logError(eventId, now, err, 'admission-ctrl 리더: 회차 주기 실패(같은 회차는 10초에 한 번 남긴다)');
       return { failed: eventId };
     }
+  }
+
+  /** 멈춤의 시작과 끝을 한 번씩만 남긴다 */
+  #logHold(eventId: string, isHeld: boolean): void {
+    if (this.#held.has(eventId) === isHeld) return;
+    if (isHeld) this.#held.add(eventId);
+    else this.#held.delete(eventId);
+    this.logger?.info({ event: isHeld ? 'extra_open_hold_started' : 'extra_open_hold_ended', eventId }, isHeld ? '추가 오픈을 앞두고 새 입장을 멈췄다' : '추가 오픈 앞의 입장 멈춤이 끝났다');
   }
 
   /** 회차끼리 상한을 나눈다: 결제사 묶음(목표·전진 속도) → 플랫폼 합산 상한(ADR-0226 결정 9·10). 준비가 실패한 회차는 저장소에 남은 목표로 계속 사람을 받으므로 마지막 몫을 합산에 넣는다 */
@@ -634,6 +649,7 @@ export class AdmissionLeader {
       this.#plans.delete(e);
       for (const k of [...this.#stopped]) if (k.startsWith(`${e}:`)) this.#stopped.delete(k);
       this.#saleStates.delete(e);
+      this.#held.delete(e);
       this.#rb05At.delete(e);
       this.#last.delete(e);
       this.#lastTargets.delete(e);

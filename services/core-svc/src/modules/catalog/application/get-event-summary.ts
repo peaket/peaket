@@ -9,6 +9,7 @@ import { refundFeeBandsOf } from '@peaket/validation/refund-fee';
 import { salePhases } from '@peaket/validation/sale-policy';
 import { lobbyOpensAt, MAX_ARTISTS, MAX_DESCRIPTION_TEXT, productionBadges, publicRounds, queueOrder, sellerInfo, type ProductionBadge, type PublicRound, type QueueOrder, type SellerInfo } from '../domain/event-detail.js';
 import type { DescriptionDoc } from '../domain/description.js';
+import { admissionHoldFrom } from '../domain/extra-open.js';
 import { IMAGE_ORIGIN } from '../domain/media-ports.js';
 import { CATALOG_REPOSITORY, type CatalogRepository } from '../domain/ports.js';
 import { DETAIL_MAX, imageBaseUrl } from '../domain/production-image.js';
@@ -34,6 +35,8 @@ export interface EventPublicSummary {
   placeAddress?: string;
   openAt: string;
   openDelayedFrom?: string;
+  extraOpenAt?: string;
+  extraOpenHoldFrom?: string;
   lobbyOpensAt: string | null;
   entryOpensAt: string | null;
   endsAt: string;
@@ -99,6 +102,7 @@ export class GetEventSummary {
       openAt: e.openAt.toISOString(),
       // 오픈이 지난 뒤에는 미뤘던 일을 더 알릴 까닭이 없다
       ...(e.openDelayedFrom && now < e.openAt ? { openDelayedFrom: e.openDelayedFrom.toISOString() } : {}),
+      ...(e.extraOpenAt && now < e.extraOpenAt ? { extraOpenAt: e.extraOpenAt.toISOString(), extraOpenHoldFrom: admissionHoldFrom(e.extraOpenAt).toISOString() } : {}),
       lobbyOpensAt: lobby ? lobby.toISOString() : null,
       entryOpensAt: e.entryOpensAt ? e.entryOpensAt.toISOString() : null,
       endsAt: e.endsAt.toISOString(),

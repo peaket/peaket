@@ -142,6 +142,12 @@ function textOf(n: PartnerNotification): NoticeText {
         details: [...roundDetails(vars), vars.openAt && `새 오픈 ${kstStamp(vars.openAt)}`, vars.reason && `사유: ${vars.reason}`],
         ...(targetId === null ? {} : { href: routes.event(encodeURIComponent(targetId)) }),
       };
+    case 'EXTRA_OPEN_CANCELLED':
+      return {
+        title: 'PEAKET이 추가 오픈을 취소했습니다',
+        details: [...roundDetails(vars), vars.openAt && `취소된 시각 ${kstStamp(vars.openAt)}`, vars.reason && `사유: ${vars.reason}`, '빼 둔 좌석의 풀 시각을 지워 주세요'],
+        ...(targetId === null ? {} : { href: routes.event(encodeURIComponent(targetId)) }),
+      };
     case 'BOX_OFFICE_UNSETTLED':
       return { title: '매표소에 끝나지 않은 판매가 있습니다', details: [...roundDetails(vars), 'PEAKET이 결제사에 확인해 마무리합니다'], ...roundHref('staff', n) };
     case 'URGENT_NOTICE':

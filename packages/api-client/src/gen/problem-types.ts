@@ -190,6 +190,11 @@ export type ProblemType =
   | 'external-post-scan-pending'
   | 'external-post-source-invalid'
   | 'external-post-view-unavailable'
+  | 'extra-open-closed'
+  | 'extra-open-exists'
+  | 'extra-open-not-on-sale'
+  | 'extra-open-not-reached'
+  | 'extra-open-time-invalid'
   | 'fan-access-log-unavailable'
   | 'fan-list-forbidden'
   | 'fan-lookup-limited'
@@ -868,6 +873,11 @@ export const PROBLEM_TYPES = {
   'external-post-scan-pending': { status: 409, title: "악성 코드 검사가 아직 끝나지 않았습니다" },
   'external-post-source-invalid': { status: 422, title: "신고 출처가 올바르지 않습니다" },
   'external-post-view-unavailable': { status: 409, title: "보기용 사본을 만들 수 없는 게시물입니다" },
+  'extra-open-closed': { status: 409, title: "취소할 수 있는 추가 오픈이 없습니다" },
+  'extra-open-exists': { status: 409, title: "이미 예정된 추가 오픈이 있습니다" },
+  'extra-open-not-on-sale': { status: 422, title: "판매 승인되어 이미 오픈한 회차만 추가 오픈을 정할 수 있습니다" },
+  'extra-open-not-reached': { status: 503, title: "추가 오픈이 대기열에 아직 닿지 못했습니다" },
+  'extra-open-time-invalid': { status: 422, title: "추가 오픈으로 정할 수 없는 시각입니다" },
   'fan-access-log-unavailable': { status: 503, title: "접속기록을 남기지 못해 원문을 주지 않습니다" },
   'fan-list-forbidden': { status: 403, title: "팬 조회를 볼 권한이 없습니다" },
   'fan-lookup-limited': { status: 429, title: "팬 찾기 요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요" },

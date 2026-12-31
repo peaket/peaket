@@ -933,6 +933,74 @@ export const PutPartnerEventEntryPolicyBody = zod.object({
 export const PutPartnerEventEntryPolicyResponse = zod.unknown()
 
 /**
+ * SCR-075, ADR-0707. 최근 20개까지 준다. Cache-Control: no-store
+ * @summary 회차의 추가 오픈 목록(최근 것부터)
+ */
+export const ListPartnerEventExtraOpensParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const listPartnerEventExtraOpensResponseItemsItemCancelReasonMax = 500;
+
+export const listPartnerEventExtraOpensResponseItemsMax = 20;
+
+
+
+export const ListPartnerEventExtraOpensResponse = zod.object({
+  "items": zod.array(zod.object({
+  "opensAt": zod.iso.datetime({"offset":true}),
+  "admissionHoldFrom": zod.iso.datetime({"offset":true}).describe('새 입장을 멈추기 시작하는 시각. opensAt까지 멈춘다'),
+  "status": zod.string().describe('SCHEDULED 예정됨(시각이 지났으면 열린 것이다), CANCELLED 취소됨'),
+  "cancelledBy": zod.string().optional().describe('취소한 쪽. 취소됐을 때만 있다'),
+  "cancelReason": zod.string().max(listPartnerEventExtraOpensResponseItemsItemCancelReasonMax).optional().describe('PEAKET이 취소한 까닭. 운영자가 쓴 글이라 글자로만 그린다')
+}).describe('회차의 추가 오픈 하나(ADR-0707). 기획사가 빼 둔 좌석을 처음 판매 뒤에 정한 시각에 한꺼번에 연다')).max(listPartnerEventExtraOpensResponseItemsMax)
+})
+
+/**
+ * SCR-075, ADR-0707. 이미 처음 오픈이 지난 회차에서, 지금부터 24시간 [가정] 뒤보다 늦고 온라인 판매 종료보다 앞선 5분 단위 시각을 정한다. 한 회차에 예정은 하나다 [가정]. 대기열에 닿은 뒤에만 성공이라고 답한다. 503 extra-open-not-reached면 같은 시각으로 바로 다시 보낸다(등록은 한 번만 된다). 좌석은 이 요청이 풀지 않는다. 유보석의 자동으로 풀 시각을 같은 시각으로 먼저 정한다(putPartnerEventReservedSeatSchedule)
+ * @summary 추가 오픈 등록(파트너 관리자)
+ */
+export const CreatePartnerEventExtraOpenParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const CreatePartnerEventExtraOpenBody = zod.object({
+  "opensAt": zod.iso.datetime({"offset":true})
+}).strict()
+
+export const createPartnerEventExtraOpenResponseCancelReasonMax = 500;
+
+
+
+export const CreatePartnerEventExtraOpenResponse = zod.object({
+  "opensAt": zod.iso.datetime({"offset":true}),
+  "admissionHoldFrom": zod.iso.datetime({"offset":true}).describe('새 입장을 멈추기 시작하는 시각. opensAt까지 멈춘다'),
+  "status": zod.string().describe('SCHEDULED 예정됨(시각이 지났으면 열린 것이다), CANCELLED 취소됨'),
+  "cancelledBy": zod.string().optional().describe('취소한 쪽. 취소됐을 때만 있다'),
+  "cancelReason": zod.string().max(createPartnerEventExtraOpenResponseCancelReasonMax).optional().describe('PEAKET이 취소한 까닭. 운영자가 쓴 글이라 글자로만 그린다')
+}).describe('회차의 추가 오픈 하나(ADR-0707). 기획사가 빼 둔 좌석을 처음 판매 뒤에 정한 시각에 한꺼번에 연다')
+
+/**
+ * SCR-075, ADR-0707. 입장을 멈춘 동안이면 바로 다시 들여보낸다. 503 extra-open-not-reached면 다시 보낸다. 좌석의 자동으로 풀 시각은 그대로 남으므로 따로 비운다
+ * @summary 추가 오픈 취소(파트너 관리자, 추가 오픈 시각 전까지)
+ */
+export const CreatePartnerEventExtraOpenCancellationParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const createPartnerEventExtraOpenCancellationResponseCancelReasonMax = 500;
+
+
+
+export const CreatePartnerEventExtraOpenCancellationResponse = zod.object({
+  "opensAt": zod.iso.datetime({"offset":true}),
+  "admissionHoldFrom": zod.iso.datetime({"offset":true}).describe('새 입장을 멈추기 시작하는 시각. opensAt까지 멈춘다'),
+  "status": zod.string().describe('SCHEDULED 예정됨(시각이 지났으면 열린 것이다), CANCELLED 취소됨'),
+  "cancelledBy": zod.string().optional().describe('취소한 쪽. 취소됐을 때만 있다'),
+  "cancelReason": zod.string().max(createPartnerEventExtraOpenCancellationResponseCancelReasonMax).optional().describe('PEAKET이 취소한 까닭. 운영자가 쓴 글이라 글자로만 그린다')
+}).describe('회차의 추가 오픈 하나(ADR-0707). 기획사가 빼 둔 좌석을 처음 판매 뒤에 정한 시각에 한꺼번에 연다')
+
+/**
  * FR-055, POL-032, POL-038, ADR-0046. 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062). ops-svc가 받는다(gw-partner가 이 경로만 ops-svc로 보낸다). 소속은 core-svc 판매 설정의 테넌트와 세션 테넌트로 보고, 판매 설정이 없는 회차와 다른 파트너 회차는 같은 404다. 연기(POSTPONE)는 newStartsAt이 필수이고 지금 공연 시작보다 늦어야 한다. 취소에 newStartsAt을 보내면 400. 사유 1~1,000자 [가정], 증빙 참조는 글 1~200자 [가정]이고 파일은 받지 않는다. 접수하면 CS 처리함 '판정 대기' 건이 생긴다(추천 적용 2026-11-16, BUILD_ORDER GAT-110, docs/features/transfer-refund.md §5 '요청 두 길')
  * @summary 회차 취소·연기 요청(확정은 운영자의 귀책 판정과 2인 승인). 귀책 의견은 참고값
  */
@@ -4916,14 +4984,14 @@ export const ListPartnerNotificationsQueryParams = zod.object({
 export const ListPartnerNotificationsResponse = zod.object({
   "items": zod.array(zod.object({
   "notificationId": zod.uuid(),
-  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청), EVENT_OPEN_DELAYED(관제가 회차의 오픈을 미룸), BOX_OFFICE_UNSETTLED(매표소 판매가 끝나지 않은 채 남음) 열일곱이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682·ADR-0690). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
+  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청), EVENT_OPEN_DELAYED(관제가 회차의 오픈을 미룸), EXTRA_OPEN_CANCELLED(관제가 추가 오픈을 취소함), BOX_OFFICE_UNSETTLED(매표소 판매가 끝나지 않은 채 남음) 열아홉이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682·ADR-0690·ADR-0706·ADR-0707). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
   "vars": zod.object({
-  "productionTitle": zod.string().optional().describe('공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED, EVENT_OPEN_DELAYED)'),
+  "productionTitle": zod.string().optional().describe('공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED, EVENT_OPEN_DELAYED, EXTRA_OPEN_CANCELLED)'),
   "reason": zod.string().optional().describe('SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED에서도 운영자가 쓴 까닭이다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다. PAYOUT_HELD에서는 보류한 까닭이고 KYC(판매자 확인)·ACCOUNT_MISMATCH(예금주 다름)·BALANCE(지급 준비)·SALE_SUSPENDED(판매 중지)·RECALCULATION(다시 계산) 가운데 하나다'),
   "changedAt": zod.iso.datetime({"offset":true}).optional().describe('정산 계좌를 바꾼 시각(PAYOUT_ACCOUNT_CHANGED)'),
   "holdUntil": zod.iso.datetime({"offset":true}).optional().describe('새 계좌로 지급하지 않는 기간의 끝(PAYOUT_ACCOUNT_CHANGED)'),
   "fromOpenAt": zod.iso.datetime({"offset":true}).optional().describe('미루기 전 오픈 시각(EVENT_OPEN_DELAYED)'),
-  "openAt": zod.iso.datetime({"offset":true}).optional().describe('새 오픈 시각(EVENT_OPEN_DELAYED)'),
+  "openAt": zod.iso.datetime({"offset":true}).optional().describe('새 오픈 시각(EVENT_OPEN_DELAYED), 취소된 추가 오픈 시각(EXTRA_OPEN_CANCELLED)'),
   "orderNumber": zod.string().optional().describe('상품 주문번호(MERCH_RETURN_REQUESTED)'),
   "imageKind": zod.string().optional().describe('POSTER(포스터) 또는 DETAIL(상세 이미지)(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED)'),
   "basis": zod.string().optional().describe('내린 근거. LEGAL_REPORT·RIGHTS·POLICY 가운데 하나다(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED)'),
@@ -4965,14 +5033,14 @@ export const GetPartnerNotificationUnreadCountResponse = zod.object({
   "capped": zod.boolean().describe('100 이상이면 true. 화면은 99+로 보인다'),
   "urgent": zod.union([zod.object({
   "notificationId": zod.uuid(),
-  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청), EVENT_OPEN_DELAYED(관제가 회차의 오픈을 미룸), BOX_OFFICE_UNSETTLED(매표소 판매가 끝나지 않은 채 남음) 열일곱이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682·ADR-0690). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
+  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림), PAYOUT_ACCOUNT_CHANGED(정산 계좌가 바뀜), PAYOUT_FAILED(정산금 지급 실패), PAYOUT_HELD(정산금 지급 보류), MERCH_RETURN_REQUESTED(상품 반품 요청), EVENT_OPEN_DELAYED(관제가 회차의 오픈을 미룸), EXTRA_OPEN_CANCELLED(관제가 추가 오픈을 취소함), BOX_OFFICE_UNSETTLED(매표소 판매가 끝나지 않은 채 남음) 열아홉이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582·ADR-0682·ADR-0690·ADR-0706·ADR-0707). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
   "vars": zod.object({
-  "productionTitle": zod.string().optional().describe('공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED, EVENT_OPEN_DELAYED)'),
+  "productionTitle": zod.string().optional().describe('공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED·PAYOUT_FAILED·PAYOUT_HELD, BOX_OFFICE_UNSETTLED, EVENT_OPEN_DELAYED, EXTRA_OPEN_CANCELLED)'),
   "reason": zod.string().optional().describe('SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED에서도 운영자가 쓴 까닭이다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다. PAYOUT_HELD에서는 보류한 까닭이고 KYC(판매자 확인)·ACCOUNT_MISMATCH(예금주 다름)·BALANCE(지급 준비)·SALE_SUSPENDED(판매 중지)·RECALCULATION(다시 계산) 가운데 하나다'),
   "changedAt": zod.iso.datetime({"offset":true}).optional().describe('정산 계좌를 바꾼 시각(PAYOUT_ACCOUNT_CHANGED)'),
   "holdUntil": zod.iso.datetime({"offset":true}).optional().describe('새 계좌로 지급하지 않는 기간의 끝(PAYOUT_ACCOUNT_CHANGED)'),
   "fromOpenAt": zod.iso.datetime({"offset":true}).optional().describe('미루기 전 오픈 시각(EVENT_OPEN_DELAYED)'),
-  "openAt": zod.iso.datetime({"offset":true}).optional().describe('새 오픈 시각(EVENT_OPEN_DELAYED)'),
+  "openAt": zod.iso.datetime({"offset":true}).optional().describe('새 오픈 시각(EVENT_OPEN_DELAYED), 취소된 추가 오픈 시각(EXTRA_OPEN_CANCELLED)'),
   "orderNumber": zod.string().optional().describe('상품 주문번호(MERCH_RETURN_REQUESTED)'),
   "imageKind": zod.string().optional().describe('POSTER(포스터) 또는 DETAIL(상세 이미지)(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED)'),
   "basis": zod.string().optional().describe('내린 근거. LEGAL_REPORT·RIGHTS·POLICY 가운데 하나다(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED)'),

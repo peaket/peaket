@@ -300,6 +300,18 @@ test('FE-T5 창을 닫고 다시 열어도, 5분 끊겨도 같은 대기표와 �
   assert.deepEqual(JSON.parse(world.local.getItem('peaket.queue.e1')).ticket, saved);
 });
 
+test('XO-T8 ⑤ 추가 오픈을 앞두고 멈춘 동안 추가 오픈 시각을 보이고, 정각이 지난 파일부터는 보이지 않는다(ADR-0707)', async () => {
+  let file = stateFile({ serving: 900, saleStatus: 'ALL_HELD', admissionPaused: true, extraOpenAtMs: START + 3_600_000 });
+  const h = harness({ rec: { ticket: { queueTicket: 'qt', seq: 1000, generation: 1, segment: 0 } }, handler: ({ now }) => reply(200, { ...file, generatedAtMs: now }) });
+  await h.start();
+  await h.run(1000);
+  assert.deepEqual([h.last().state, h.last().extraOpenAtMs, h.last().etaSec, h.last().ahead], ['paused', START + 3_600_000, null, 99]);
+  // serving이 작은 파일이 잠깐 섞여도 멈춤이 풀린 것은 바로 받는다
+  file = stateFile({ serving: 890 });
+  await h.run(21_000);
+  assert.deepEqual([h.last().state, 'extraOpenAtMs' in h.last()], ['waiting', false]);
+});
+
 test('SCR-008 대기: 판매 상태(일시정지·일시 매진·매진·판매 종료), 연속 실패 3회면 연결 확인 중, 숨긴 탭은 입장 확정을 보내지 않는다', async () => {
   let file = stateFile({ serving: 900 });
   let fail = false;

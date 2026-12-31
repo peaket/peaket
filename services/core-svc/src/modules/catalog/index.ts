@@ -37,7 +37,8 @@ export { OPS_APPROVAL_CLIENT, PROMOTER_STORE, type OpsApprovalClient, type Promo
 export { SellerChangeAudits } from './application/seller-change-audits.js';
 export { ScaleChangeAudits } from './application/scale-change-audits.js';
 export { OpenDelayAudits } from './application/open-delay-audits.js';
-export { DrizzleOpenDelayAuditStore, DrizzleScaleChangeAuditStore } from './adapters/db/drizzle-event-audit-store.js';
+export { ExtraOpenAudits } from './application/extra-open-audits.js';
+export { DrizzleExtraOpenAuditStore, DrizzleOpenDelayAuditStore, DrizzleScaleChangeAuditStore } from './adapters/db/drizzle-event-audit-store.js';
 export { HttpSellerChangeAuditSink, sellerChangeAuditSinkFromEnv, UnconfiguredSellerChangeAuditSink } from './adapters/http-seller-change-audit.js';
 export { SELLER_CHANGE_AUDIT_RETRY_EVERY_MS } from './domain/seller-change-audit.js';
 export type { ContractTerms, ContractTermsChange, GuaranteeKind, PromoterContractPeriod, PromoterDetail, PromoterPage, PromoterSummary, SellerInfo } from './domain/promoter-contract.js';

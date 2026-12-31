@@ -49,6 +49,8 @@ const SaleConfigResponse = z
     salePolicy: z.array(z.unknown()),
     eligGates: z.array(z.unknown()),
     eligLists: z.array(z.string()),
+    extraOpenAtMs: z.number().optional(),
+    extraOpenHoldFromMs: z.number().optional(),
   })
   .strict();
 
@@ -57,7 +59,7 @@ const DueEventsResponse = z
   .strict();
 const CommissionRateResponse = z.object({ commissionRateBp: z.number() }).strict();
 const OnsaleClosedResponse = z.object({ items: z.array(z.object({ eventId: z.string(), closedAt: z.string() }).strict()) }).strict();
-const OnsaleOpensResponse = z.object({ items: z.array(z.object({ eventId: z.string(), opensAt: z.string(), scale: z.enum(['LARGE', 'MEDIUM', 'SMALL']).nullable() }).strict()) }).strict();
+const OnsaleOpensResponse = z.object({ items: z.array(z.object({ eventId: z.string(), opensAt: z.string(), scale: z.enum(['LARGE', 'MEDIUM', 'SMALL']).nullable(), extra: z.boolean() }).strict()) }).strict();
 
 /**
  * 내부 토큰이 없거나 틀리면 401(공용 InternalTokenGuard의 403과 달리 이 경로의 계약이다).
@@ -115,7 +117,7 @@ export class InternalSaleConfigController {
   @Get('onsale-opens')
   @ContractRouteSchema({ responses: { 200: OnsaleOpensResponse } })
   @Roles(['public'])
-  async onsaleOpens(@Query() q: Record<string, string | undefined>, @Res({ passthrough: true }) reply: FastifyReply): Promise<{ items: { eventId: string; opensAt: string; scale: string | null }[] }> {
+  async onsaleOpens(@Query() q: Record<string, string | undefined>, @Res({ passthrough: true }) reply: FastifyReply): Promise<{ items: { eventId: string; opensAt: string; scale: string | null; extra: boolean }[] }> {
     void reply.header('cache-control', 'no-store');
     const from = typeof q.from === 'string' && ISO_INSTANT.test(q.from) ? Date.parse(q.from) : Number.NaN;
     const to = typeof q.to === 'string' && ISO_INSTANT.test(q.to) ? Date.parse(q.to) : Number.NaN;
@@ -123,7 +125,7 @@ export class InternalSaleConfigController {
     if (!this.configs.listOnsaleOpens) throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 5 });
     const rows = await this.configs.listOnsaleOpens(new Date(from), new Date(to), ONSALE_OPENS_MAX_ROWS + 1);
     if (rows.length > ONSALE_OPENS_MAX_ROWS) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: 'too-many-rows' });
-    return { items: rows.map((r) => ({ eventId: r.eventId, opensAt: new Date(r.opensAtMs).toISOString(), scale: r.scale })) };
+    return { items: rows.map((r) => ({ eventId: r.eventId, opensAt: new Date(r.opensAtMs).toISOString(), scale: r.scale, extra: r.extra })) };
   }
 
   @Get(':eventId/sale-config')

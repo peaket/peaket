@@ -112,7 +112,13 @@ export interface EventSchedule {
   lobbyMinutes?: number;
   /** 판매 자격 창과 후보 명단 키(없으면 창 없음). 모양이 틀리면 INVALID(로비·진입을 모두 막는다, ADR-0265 결정 5·6) */
   eligibility?: EligibilityConfig;
+  /** 추가 오픈 앞에 새 입장을 멈추는 구간 [holdFromMs, opensAtMs)(ADR-0707). 지난 구간은 뜻이 없다. 진입은 이 구간에도 받는다 */
+  extraOpen?: { holdFromMs: number; opensAtMs: number };
 }
+
+/** 추가 오픈을 앞두고 입장을 멈춘 때면 그 추가 오픈 시각. 멈추는 일은 admission-ctrl 리더가 같은 구간으로 한다 */
+export const heldUntilExtraOpen = (s: Pick<EventSchedule, 'extraOpen'>, atMs: number): number | undefined =>
+  s.extraOpen !== undefined && atMs >= s.extraOpen.holdFromMs && atMs < s.extraOpen.opensAtMs ? s.extraOpen.opensAtMs : undefined;
 
 /** 판정 시각의 판매 자격: 창 없음, 창 안(합친 명단 키), 설정 틀림 */
 export function eligibilityAt(s: Pick<EventSchedule, 'eligibility'>, atMs: number): EligibilityConfig {

@@ -124,7 +124,7 @@ export class DrizzleCatalogRepository implements CatalogRepository {
     // 회차 ID는 uuid 칸이다. 모양이 아닌 값은 DB 오류 대신 없음으로 답한다(없는 회차와 같은 404)
     if (!UUID.test(eventId)) return undefined;
     const rows = await this.db.db
-      .select({ e: event, p: production, s: promoter, place })
+      .select({ e: event, p: production, s: promoter, place, extraOpenAt: sql<string | Date | null>`(select max(x.opens_at) from event_extra_open x where x.event_id = "event"."id" and x.status = 'SCHEDULED')` })
       .from(event)
       .innerJoin(production, eq(production.id, event.productionId))
       .innerJoin(promoter, eq(promoter.id, production.promoterId))
@@ -174,6 +174,7 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         venueId: r.e.venueId,
         openAt: r.e.openAt,
         openDelayedFrom: r.e.openDelayedFrom,
+        extraOpenAt: r.extraOpenAt === null ? null : new Date(r.extraOpenAt),
         startsAt: r.e.startsAt,
         status: r.e.status as EventStatus,
         entryOpensAt: r.e.entryOpensAt,

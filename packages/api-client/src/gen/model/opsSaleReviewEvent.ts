@@ -39,6 +39,8 @@ export interface OpsSaleReviewEvent {
   pgFallback?: OpsSaleReviewEventPgFallback;
   /** 재승인 대기 중에 더한 회차인지. 승인 본문 scales는 이 회차도 받는다 */
   added?: boolean;
+  /** 취소되지 않은 가장 늦은 추가 오픈 시각(ADR-0707). 지난 것일 수 있다. 없으면 칸도 없다 */
+  extraOpenAt?: string;
   /**
      * 재승인 대기 중인 바뀐 오픈 시각. 공개된 openAt과 같으면 null
      * @nullable

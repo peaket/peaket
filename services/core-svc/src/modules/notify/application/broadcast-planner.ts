@@ -10,6 +10,10 @@ import {
   CHUNK_SIZE,
   DELAYED_NEWS_MS,
   DELAYED_PHASES,
+  EXTRA_OPEN_LOOKAHEAD_MS,
+  EXTRA_OPEN_PHASES,
+  extraOpenLateUntil,
+  extraOpenVersionOf,
   chunkSlotAt,
   isPushPhase,
   lateUntil,
@@ -18,6 +22,7 @@ import {
   OPEN_PHASES,
   openVersionOf,
   planCancelWindow,
+  planExtraOpenWindow,
   planOpenCancelledWindow,
   planOpenDelayedWindow,
   planOpenWindow,
@@ -26,6 +31,7 @@ import {
   type BroadcastEvent,
   type BroadcastPhase,
   type BroadcastWindow,
+  type ExtraOpenPhase,
   type OpenPhase,
 } from '../domain/broadcast.js';
 import type { Broadcast, BroadcastEvents, BroadcastSignals, BroadcastStore } from '../domain/broadcast-ports.js';
@@ -78,6 +84,9 @@ export class BroadcastPlanner {
     await this.#each(await this.d.events.listDelayed(new Date(now.getTime() - DELAYED_NEWS_MS), now), async (e) => {
       for (const phase of DELAYED_PHASES) await this.#plan(phase, openVersionOf(e), e.eventId, now, (n) => planOpenDelayedWindow(phase, e, now, n));
     });
+    await this.#each(await this.d.events.listExtraOpening(now, new Date(now.getTime() + EXTRA_OPEN_LOOKAHEAD_MS)), async (e) => {
+      for (const phase of EXTRA_OPEN_PHASES) await this.#planExtraOpen(phase, e, now);
+    });
     await this.#each(await this.d.store.listUnplanned(now), (b) => this.#planRound(b, now));
     await this.d.events.endPastSale(now);
     this.d.signals?.broadcastStats?.(await this.d.store.stats(now));
@@ -92,7 +101,14 @@ export class BroadcastPlanner {
       return;
     }
     // 취소와 미루기 소식은 뒤늦게 신청한 사람에게 보내지 않는다
-    if ((OPEN_PHASES as readonly string[]).includes(b.phase)) await this.#late(b, b.phase as OpenPhase, e!, now);
+    const until = lateUntilOf(b.phase, e!);
+    if (until) await this.#late(b, until, e!, now);
+  }
+
+  async #planExtraOpen(phase: ExtraOpenPhase, e: BroadcastEvent, now: Date): Promise<void> {
+    const opensAt = e.extraOpenAt;
+    if (!opensAt || !planExtraOpenWindow(phase, opensAt, now, 0)) return;
+    await this.#plan(phase, extraOpenVersionOf(opensAt), e.eventId, now, (n) => planExtraOpenWindow(phase, opensAt, now, n));
   }
 
   async #planOpen(phase: OpenPhase, e: BroadcastEvent, now: Date): Promise<void> {
@@ -121,8 +137,8 @@ export class BroadcastPlanner {
   }
 
   /** 계획 뒤에 신청한 사람은 낱건으로 받는다(notify §5.6 '늦은 신청'). 중복 키가 있어 다시 돌아도 한 번이다 */
-  async #late(b: Broadcast, phase: OpenPhase, e: BroadcastEvent, now: Date): Promise<void> {
-    if (!b.lateUntil || now >= lateUntil(phase, e)) return;
+  async #late(b: Broadcast, lastAt: Date, e: BroadcastEvent, now: Date): Promise<void> {
+    if (!b.lateUntil || now >= lastAt) return;
     const until = new Date(now.getTime() - SETTLE_MS);
     const rows = await this.d.store.listLateSubscriptions(b, until, LATE_BATCH);
     if (rows.length > 0) {
@@ -130,8 +146,8 @@ export class BroadcastPlanner {
       const at = now > b.start ? now : b.start;
       for (const s of rows) {
         const r = people.get(s.accountId);
-        if (!r || r.status !== 'ACTIVE' || (phase === 'OPEN_VERIFY_PUSH' && r.verified)) continue;
-        await enqueueOne(this.d.ledger, b, s, broadcastVars(phase, e, { verified: r.verified }), at, now, this.d.sms);
+        if (!r || r.status !== 'ACTIVE' || (b.phase === 'OPEN_VERIFY_PUSH' && r.verified)) continue;
+        await enqueueOne(this.d.ledger, b, s, broadcastVars(b.phase, e, { verified: r.verified }), at, now, this.d.sms);
       }
     }
     // 다 읽지 못했으면 마지막 줄의 시각에서 다시 읽는다(같은 시각의 줄은 중복 키가 거른다)
@@ -148,6 +164,14 @@ export class BroadcastPlanner {
       }
     }
   }
+}
+
+/** 뒤늦게 신청한 사람에게도 보내는 단계면 그 마지막 시각. 취소·미루기 소식과 취소표는 아니다 */
+function lateUntilOf(phase: BroadcastPhase, e: BroadcastEvent): Date | undefined {
+  const open = OPEN_PHASES.find((p) => p === phase);
+  if (open) return lateUntil(open, e);
+  const extra = EXTRA_OPEN_PHASES.find((p) => p === phase);
+  return extra && e.extraOpenAt ? extraOpenLateUntil(extra, e.extraOpenAt) : undefined;
 }
 
 /** 신청 하나의 낱건 작업. 웹 푸시 단계는 웹 푸시 하나, 이메일 단계는 이메일과(sms를 켰고 휴대폰을 골랐으면) 문자다. 작업을 만들었거나 이미 있으면 true */

@@ -1,13 +1,15 @@
 // 받는 층: 관제 회차 고르기(openapi listOpsEvents, ADR-0650)와 회차 규모 올리기(openapi POST /v1/ops/events/{eventId}/scale-changes, ADR-0078 결정 1, POL-030).
 // 올리기는 operator 이상, 간격 예외는 재인증한 commander만 쓴다. 수요 예측 조회(GET …/demand-forecast)는 ops-svc가 받는다(ADR-0416 결정 1).
 import { Controller, Get, Header, HttpCode, Post, Req } from '@nestjs/common';
-import { CreateOpsEventOpenDelayBody, CreateOpsEventOpenDelayResponse, CreateOpsEventScaleChangeBody, GetOpsEventDemandForecastParams, ListOpsEventsQueryParams } from '@peaket/contracts/openapi/ops';
+import { CreateOpsEventExtraOpenCancellationBody, CreateOpsEventExtraOpenCancellationResponse, CreateOpsEventOpenDelayBody, CreateOpsEventOpenDelayResponse, CreateOpsEventScaleChangeBody, GetOpsEventDemandForecastParams, ListOpsEventsQueryParams } from '@peaket/contracts/openapi/ops';
 import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, type Principal, Roles } from '@peaket/platform';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { CancelExtraOpenByOps } from '../application/cancel-extra-open.js';
 import { ChangeEventScale } from '../application/change-event-scale.js';
 import { DelayEventOpen } from '../application/delay-event-open.js';
 import { ListOpsEvents } from '../application/list-ops-events.js';
+import { extraOpenView } from './partner-extra-open.controller.js';
 
 const ScaleChangeResponse = z.object({ applied: z.literal(true) }).strict();
 const EventItem = z
@@ -18,6 +20,7 @@ const EventItem = z
     promoterName: z.string(),
     placeName: z.string().nullable(),
     openAt: z.string(),
+    extraOpenAt: z.string().optional(),
     saleEndsAt: z.string(),
     startsAt: z.string(),
     status: z.enum(['SCHEDULED', 'CANCELLED', 'POSTPONED']),
@@ -32,6 +35,7 @@ export class OpsEventController {
     private readonly scaleChange: ChangeEventScale,
     private readonly events: ListOpsEvents,
     private readonly openDelay: DelayEventOpen,
+    private readonly extraOpen: CancelExtraOpenByOps,
   ) {}
 
   @Get()
@@ -73,5 +77,20 @@ export class OpsEventController {
   ) {
     const token = request.headers['x-reauth-token'];
     return this.openDelay.run({ ...body, openAt: new Date(body.openAt), eventId, accountId: me.accountId, sessionId: me.sessionId, reauthToken: typeof token === 'string' ? token : undefined });
+  }
+
+  /** 파트너가 정한 추가 오픈 취소(ADR-0707). 늘 다시 인증한 commander만 한다 */
+  @Post(':eventId/extra-open-cancellations')
+  @ContractRouteSchema({ responses: { 200: CreateOpsEventExtraOpenCancellationResponse } })
+  @Roles(['commander'])
+  @HttpCode(200)
+  async cancelExtraOpen(
+    @ContractParams(GetOpsEventDemandForecastParams) { eventId }: z.output<typeof GetOpsEventDemandForecastParams>,
+    @ContractBody(CreateOpsEventExtraOpenCancellationBody) { reason }: z.output<typeof CreateOpsEventExtraOpenCancellationBody>,
+    @CurrentPrincipal() me: Principal,
+    @Req() request: FastifyRequest,
+  ) {
+    const token = request.headers['x-reauth-token'];
+    return extraOpenView(await this.extraOpen.run({ eventId, reason, accountId: me.accountId, sessionId: me.sessionId, reauthToken: typeof token === 'string' ? token : undefined }));
   }
 }

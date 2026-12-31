@@ -43,6 +43,7 @@ describe('Q-T74 일꾼', () => {
   let sent: { eventId: string; alerts: readonly TurnAlert[] }[];
   let failSend: boolean;
   let worker: TurnAlertWorker;
+  let schedules: MemoryEventSchedules;
   const counts = new Map<string, number>();
 
   const ask = async (pid: string, number: number | null) => {
@@ -60,7 +61,7 @@ describe('Q-T74 일꾼', () => {
     sent = [];
     failSend = false;
     counts.clear();
-    const schedules = new MemoryEventSchedules();
+    schedules = new MemoryEventSchedules();
     await schedules.set(eventId, openSchedule(NOW));
     worker = new TurnAlertWorker({
       store,
@@ -86,6 +87,16 @@ describe('Q-T74 일꾼', () => {
     expect(handed()).toBe(1);
     expect(sent[0]).toMatchObject({ eventId, alerts: [{ accountId: ACCOUNT, validUntilMs: NOW + 15 * MIN }] });
     expect(await store.size(eventId)).toBe(1);
+  });
+
+  test('XO-T8 ② 추가 오픈 앞에서 멈춘 줄에는 곧 차례라고 알리지 않고, 정각이 되면 알린다(ADR-0707)', async () => {
+    await schedules.set(eventId, { ...openSchedule(NOW), extraOpen: { holdFromMs: NOW - MIN, opensAtMs: NOW + 1_000 } });
+    await ask('near', 600);
+    await worker.run();
+    expect(handed()).toBe(0);
+    clock.advance(1_000);
+    await worker.run();
+    expect(handed()).toBe(1);
   });
 
   test('Q-T74 ④ 이미 입장했거나 떠났거나 다시 줄을 선 옛 신청은 넘기지 않고 지운다', async () => {

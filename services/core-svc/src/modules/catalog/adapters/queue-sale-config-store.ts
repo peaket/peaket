@@ -83,6 +83,9 @@ export class QueueSaleConfigStore implements SaleConfigStore {
         ...(c.layoutVersion !== undefined ? { layoutVersion: String(c.layoutVersion) } : {}),
         ...(c.pgKey !== undefined ? { pgKey: c.pgKey } : {}),
         ...(c.pgTps !== undefined ? { pgTps: String(c.pgTps) } : {}),
+        // HSET은 없는 칸을 지우지 않는다. 취소한 추가 오픈이 남지 않게 늘 쓴다(0은 예정이 없다는 뜻, ADR-0707)
+        extraOpenAtMs: String(c.extraOpenAtMs ?? 0),
+        extraOpenHoldFromMs: String(c.extraOpenHoldFromMs ?? 0),
       };
       const key = saleConfigKey(c.eventId);
       const keepUntilMs = c.saleEndsAtMs + CONFIG_KEEP_AFTER_SALE_END_MS;

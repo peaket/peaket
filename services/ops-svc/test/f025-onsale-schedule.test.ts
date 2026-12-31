@@ -8,6 +8,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { afterEach, describe, expect, test } from 'vitest';
 import { HttpOnsaleScheduleSource } from '../src/modules/commands/index.js';
+import { CoreBaselineOnsaleOpens } from '../src/modules/funnel-baseline/adapters/core-onsale-opens.js';
+import { CoreOnsaleOpens } from '../src/modules/demand-forecast/adapters/core-onsale-opens.js';
 
 const TOKEN = 'f025-onsale-opens-token';
 const FROM = Date.parse('2026-12-05T10:50:00.000Z');
@@ -45,6 +47,22 @@ const json = (res: ServerResponse, status: number, body: unknown): void => {
 };
 
 describe('F025-ONSALE core-svc 온세일 오픈 일정 클라이언트(TR-03)', () => {
+  test('XO-T10 ② 추가 오픈은 온세일 창에는 들고 수요 예측에는 들지 않는다. 앞 판 core가 표시를 주지 않으면 처음 오픈으로 읽는다(ADR-0707)', async () => {
+    const at = (minutes: number) => FROM + minutes * 60_000;
+    const { url } = await serve((_req, res) =>
+      json(res, 200, {
+        items: [
+          { eventId: A, opensAt: new Date(at(0)).toISOString(), scale: 'LARGE', extra: true },
+          { eventId: B, opensAt: new Date(at(30)).toISOString(), scale: 'MEDIUM', extra: false },
+          { eventId: B, opensAt: new Date(at(60)).toISOString(), scale: 'MEDIUM' },
+        ],
+      }),
+    );
+    const source = new HttpOnsaleScheduleSource({ baseUrl: url });
+    expect((await new CoreBaselineOnsaleOpens(source).list(FROM, TO)).map((o) => o.opensAtMs)).toEqual([at(0), at(30), at(60)]);
+    expect(await new CoreOnsaleOpens(source).opensBetween(FROM, TO)).toEqual([{ eventId: B, opensAtMs: at(30) }, { eventId: B, opensAtMs: at(60) }]);
+  });
+
   test('F025-ONSALE ① from·to를 ISO로 보내고 토큰을 싣고, 응답의 opensAt(ISO)·scale을 그대로 센다', async () => {
     const { url, calls } = await serve((_req, res) =>
       json(res, 200, {

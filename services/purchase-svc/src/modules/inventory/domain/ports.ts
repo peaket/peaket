@@ -2,6 +2,7 @@
 // 운영 어댑터: 좌석 저장소·만료 저장소는 RedisSeatStore, 만료 임대는 RedisSweepLeases, 구매 세션 저장소는 RedisPurchaseSessionStore(PRF-136),
 // 구매 세션 읽기·플랫폼 요청 인증 포트는 StoredPurchaseSessions(PRF-136). 좌석맵 판은 PRF-130 ①에서 메모리 대역뿐이고(운영 구현은 PRF-137),
 // 홀드 시도 기록의 Kafka·Avro 보내기는 BAS-030이다. 도메인 층이라 프레임워크·플랫폼 형을 가져오지 않는다.
+import type { ExtraOpenHold } from './sale-config.js';
 import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import type { HoldReleaseReason } from './hold-lifecycle.js';
@@ -368,6 +369,8 @@ export interface EventSeatConfig {
   eventTitle?: string;
   /** 회차 시작 시각(epoch ms, core event_sale_config.startsAtMs). 없으면 칸도 없다 */
   eventStartsAtMs?: number;
+  /** 예정된 추가 오픈(ADR-0707). 지난 것일 수 있다. 판매 상태 판정이 매진을 미룬다 */
+  extraOpen?: ExtraOpenHold;
 }
 
 export const SEAT_MAP = Symbol('purchase.SeatMap');

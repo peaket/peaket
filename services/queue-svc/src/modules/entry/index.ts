@@ -12,7 +12,7 @@ export type { WithdrawnKeys } from './domain/ports.js';
 export { QUEUE_PREVIEW_KEYS, PreviewWaiting, type QueuePreviewCount, type QueuePreviewUnavailable, type QueueWaitingReader } from './application/preview-waiting.js';
 export { RedisQueueWaitingReader } from './adapters/redis-preview-waiting.js';
 export { RedisEventSchedules } from './adapters/redis-event-schedules.js';
-export { candidateEligibilityLists, type EligibilityConfig, type EligibilityGate, eligibilityAt, type EventSchedule, keepUntilOf, PLATFORM_SCOPE, QueueStoreUnavailable, REASONS, saleEndOf, seatmapLayoutPathOf, SEGMENT_SIZE, segmentOf } from './domain/queue.js';
+export { candidateEligibilityLists, type EligibilityConfig, type EligibilityGate, eligibilityAt, type EventSchedule, heldUntilExtraOpen, keepUntilOf, PLATFORM_SCOPE, QueueStoreUnavailable, REASONS, saleEndOf, seatmapLayoutPathOf, SEGMENT_SIZE, segmentOf } from './domain/queue.js';
 export { type HeldRecord, parseHeld } from './domain/queue.js';
 export { unavailableRisk } from './adapters/unavailable-risk.js';
 export type { DegradedLimits, EventSchedules, LeaveSignals, LobbySignals, QueueCounts, QueueTokens, RiskPort, SeedSealer } from './domain/ports.js';

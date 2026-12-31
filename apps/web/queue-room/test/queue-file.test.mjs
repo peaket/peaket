@@ -43,6 +43,8 @@ test('예상 대기는 속도 0·일시정지·일시 매진·입장 일시정�
   assert.equal(purchaseUnlikely(10, file()), false);
   assert.equal(purchaseUnlikely(10, file({ remainingSeats: 19, avgTicketsPerOrder: 2 })), true);
   assert.equal(purchaseUnlikely(10, file({ remainingSeats: 20, avgTicketsPerOrder: 2 })), false);
+  // XO-T8 ④ 추가 오픈 앞에서는 곧 열 좌석을 세지 못했으므로 어렵다고 하지 않는다(ADR-0707)
+  assert.equal(purchaseUnlikely(10, file({ remainingSeats: 0, avgTicketsPerOrder: 2, extraOpenAtMs: 5 })), false);
 });
 
 test('단조 읽기: 같거나 이른 생성 시각은 버리고, 새롭지만 serving이 작으면 상태만 받다가 10초 넘으면 새 값', () => {

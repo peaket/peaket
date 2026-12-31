@@ -2,6 +2,12 @@
 // core DB에 직접 접속하지 않고 core-svc의 내부 HTTP 경로가 답한 payload를 좌석맵 판 설정 위에 덮는다.
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 
+/** 추가 오픈과 그 앞에 새 입장을 멈추는 구간 [holdFromMs, opensAtMs)(core가 정한다, ADR-0707) */
+export interface ExtraOpenHold {
+  holdFromMs: number;
+  opensAtMs: number;
+}
+
 /** 회차 판매 설정 사본 가운데 purchase-svc가 쓰는 칸. core-svc EventSaleConfig와 같은 모양이다 */
 export interface EventSaleConfigOverlay {
   /** 판매 승인·설정 고치기의 판. queue-svc처럼 purchase-svc도 판이 클 때만 바꾼다 */
@@ -26,6 +32,8 @@ export interface EventSaleConfigOverlay {
   layoutVersion?: number;
   /** 입장 시작 시각(epoch ms, core 일정 사본). 없으면 undefined(48시간만 쓴다) */
   entryOpensAtMs?: number;
+  /** 예정된 추가 오픈(ADR-0707). 지난 것일 수 있다 */
+  extraOpen?: ExtraOpenHold;
 }
 
 /** core-svc의 판매 설정 사본을 읽지 못했다(네트워크·5xx·모양 오류). 닫힌 쪽으로 홀드를 503으로 답한다 */

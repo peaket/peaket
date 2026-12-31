@@ -1,6 +1,6 @@
 // 실제 값 대시보드의 머리: 고른 회차의 이름(회차 목록, ADR-0650)과 단계·판매 시각(GET /v1/ops/events/{eventId}/readiness).
 import { Link } from 'react-router';
-import { EventName } from '@/features/event-picker';
+import { EventExtraOpen, EventName } from '@/features/event-picker';
 import { stageLabelOf } from '@/features/preview-host';
 import { useLayout } from '@/shared/lib/layout';
 import { kstDateTime } from '@/shared/lib/kst';
@@ -18,6 +18,7 @@ function EventSummary({ eventId }: { eventId: string }) {
       </span>
       <span className="badge">{known ? (stageLabelOf(known.stage) ?? '지금 지켜볼 단계가 아님') : '단계 받지 못함'}</span>
       {opensAt ? <span className="muted">판매 시작 {kstDateTime(opensAt)}</span> : null}
+      <EventExtraOpen eventId={eventId} />
       {saleEndsAt ? <span className="muted">판매 끝 {kstDateTime(saleEndsAt)}</span> : null}
       {entryOpensAt ? <span className="muted">입장 시작 {kstDateTime(entryOpensAt)}</span> : null}
     </div>

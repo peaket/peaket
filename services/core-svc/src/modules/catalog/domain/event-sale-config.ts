@@ -3,6 +3,7 @@
 // core DB 사본을 읽어 홀드 때 같은 판매 정책 규칙을 평가한다. 순수 함수라 저장소를 모른다.
 import { salePhases, type SalePolicyRule } from '@peaket/validation/sale-policy';
 import type { Condition } from '@peaket/validation/sale-policy';
+import { admissionHoldFrom } from './extra-open.js';
 import { saleEndsAt } from './production.js';
 import type { SaleEventRow, SaleState } from './sale-ports.js';
 
@@ -54,6 +55,10 @@ export interface EventSaleConfig {
   eligGates: SaleEligibilityGate[];
   /** 그 회차에 걸리는 규칙이 쓰는 명단 키 모두(입장 토큰 lst의 후보) */
   eligLists: string[];
+  /** 추가 오픈 시각(ADR-0707). 이 시각에 유보석이 풀린다. 지난 값은 뜻이 없다 */
+  extraOpenAtMs?: number;
+  /** 새 입장을 멈추기 시작하는 시각. extraOpenAtMs까지 멈춘다 */
+  extraOpenHoldFromMs?: number;
 }
 
 /** 판매 설정에 곁들이는 값(좌석맵 판·결제사 상한). 저장소가 채운다 */
@@ -129,5 +134,6 @@ function configOf(productionId: string, promoterId: string, e: SaleEventRow, rul
     salePolicy: rules,
     eligGates,
     eligLists: eligibleListKeys(rules, e.eventId),
+    ...(e.extraOpenAt ? { extraOpenAtMs: e.extraOpenAt.getTime(), extraOpenHoldFromMs: admissionHoldFrom(e.extraOpenAt).getTime() } : {}),
   };
 }

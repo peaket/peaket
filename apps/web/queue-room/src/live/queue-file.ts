@@ -17,6 +17,8 @@ export interface QueueState {
   generatedAtMs: number;
   pollHintMs: number;
   admissionPaused: boolean;
+  /** 추가 오픈을 앞두고 새 입장을 멈춘 동안의 추가 오픈 시각(ADR-0707) */
+  extraOpenAtMs?: number;
   remainingSeats?: number;
   avgTicketsPerOrder?: number;
   seatmapLayoutPath?: string;
@@ -64,6 +66,7 @@ export function parseQueueState(raw: unknown): QueueState | null {
     admissionPaused: r.admissionPaused === true,
   };
   if (typeof r.banner === 'string' && r.banner.trim() !== '') s.banner = r.banner;
+  if (int(r.extraOpenAtMs)) s.extraOpenAtMs = r.extraOpenAtMs;
   const seats = opt(r.remainingSeats, int);
   const avg = opt(r.avgTicketsPerOrder, finite);
   if (seats !== undefined) s.remainingSeats = seats;
@@ -118,9 +121,9 @@ export function etaSeconds(ahead: number, f: QueueState): number | null {
   return ahead / f.servingRate;
 }
 
-/** '구매가 어려울 수 있음'(앞 인원 × 평균 구매 매수 > 남은 좌석). 두 값이 없으면 false */
+/** '구매가 어려울 수 있음'(앞 인원 × 평균 구매 매수 > 남은 좌석). 두 값이 없으면 false. 추가 오픈 앞에서는 곧 열 좌석이 남은 좌석에 들지 않아 알리지 않는다 */
 export function purchaseUnlikely(ahead: number, f: QueueState): boolean {
-  if (f.remainingSeats === undefined || f.avgTicketsPerOrder === undefined) return false;
+  if (f.remainingSeats === undefined || f.avgTicketsPerOrder === undefined || f.extraOpenAtMs !== undefined) return false;
   return ahead * f.avgTicketsPerOrder > f.remainingSeats;
 }
 
@@ -146,6 +149,8 @@ export class MonotonicReader {
         const merged: QueueState = { ...last, saleStatus: f.saleStatus, pollHintMs: f.pollHintMs, admissionPaused: f.admissionPaused, generatedAtMs: f.generatedAtMs };
         if (f.banner === undefined) delete merged.banner;
         else merged.banner = f.banner;
+        if (f.extraOpenAtMs === undefined) delete merged.extraOpenAtMs;
+        else merged.extraOpenAtMs = f.extraOpenAtMs;
         this.last = merged;
         return merged;
       }

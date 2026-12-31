@@ -426,6 +426,39 @@ test('SCR-048 휴대폰에서는 승인도 이름 고치기도 하지 못하고,
   assert.equal(s.server.count('GET', LIST), 0, '공연을 고르면 목록은 읽지 않는다');
 });
 
+test('XO-T13 ② 추가 오픈은 회차에 보이고, 총괄 책임자가 사유를 적고 다시 인증한 뒤에만 취소한다. 닿지 못하면 다시 누르라고 알린다(ADR-0707)', async (t) => {
+  const path = '/v1/ops/events/event-1-a/extra-open-cancellations';
+  const opened = (extraOpenAt) => approved(1, { events: [event('event-1-a', { scale: 'SMALL', openAt: '2026-01-10T10:00:00.000Z', extraOpenAt })] });
+  const EXTRA = '2099-01-12T11:00:00.000Z';
+  await t.test('총괄 책임자', async (tt) => {
+    const answers = [status(503, 'extra-open-not-reached'), ok({ opensAt: EXTRA, admissionHoldFrom: '2099-01-12T10:15:00.000Z', status: 'CANCELLED', cancelledBy: 'PEAKET' })];
+    const s = await openReviews(tt, reviewServer(opened(EXTRA), { [`POST ${path}`]: (req) => answers.shift()(req) }), 'commander');
+    assert.match(s.text(), /추가 오픈 1\/12.*20:00/);
+    await s.click(s.buttons('추가 오픈 취소')[0]);
+    const submit = () => s.inDialog('다시 인증하고 취소하기');
+    assert.equal(submit().props.disabled, true, '사유가 없으면 보내지 못한다');
+    await s.change(s.byId('sr-extra-reason'), ' 결제사 점검 ');
+    await s.click(submit());
+    assert.deepEqual(s.sent(path), [], '다시 인증하기 전에는 보내지 않는다');
+    await passReauth(s);
+    await s.until(() => s.text().includes('바로 다시 눌러 주세요'), '닿지 못함');
+    await s.click(submit());
+    await passReauth(s);
+    await s.until(() => s.text().includes('추가 오픈을 취소했습니다'), '취소함');
+    assert.deepEqual(s.sent(path).map(bodyOf), [{ reason: '결제사 점검' }, { reason: '결제사 점검' }]);
+    assert.equal(s.sent(path)[0].headers['x-reauth-token'], 'reauth-token');
+  });
+  await t.test('운영자에게는 단추가 없고 시각은 보인다', async (tt) => {
+    const s = await openReviews(tt, reviewServer(opened(EXTRA)));
+    assert.match(s.text(), /추가 오픈 1\/12/);
+    assert.equal(s.buttons('추가 오픈 취소').length, 0);
+  });
+  await t.test('이미 열린 추가 오픈은 보이지 않는다', async (tt) => {
+    const s = await openReviews(tt, reviewServer(opened('2026-01-12T11:00:00.000Z')), 'commander');
+    assert.equal(s.text().includes('추가 오픈'), false);
+  });
+});
+
 test('S-T62 ⑩ 오픈 미루기는 총괄 책임자가 시각·사유·파트너 확인을 적고 다시 인증한 뒤에만 보내고, 대기열에 닿지 못하면 다시 누르라고 알린다', async (t) => {
   const path = '/v1/ops/events/event-1-a/open-delays';
   await t.test('총괄 책임자', async (tt) => {

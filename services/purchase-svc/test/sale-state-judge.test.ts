@@ -1191,6 +1191,16 @@ describe('리뷰 고침(코드 리뷰 2026-11-09, BUILD_ORDER PRF-144)', () => {
       expect(w.signals.allHeld).toEqual([1500]);
     });
 
+    test('XO-T7 ⑤ 추가 오픈을 앞둔 매진 회차는 일시 매진으로 쓰고, 기다리는 동안 새는 비트로 재지 않는다(ADR-0707)', async () => {
+      const w = world();
+      heldScene(w, E);
+      w.s.config = { ...w.s.config!, extraOpen: { holdFromMs: NOW - 60_000, opensAtMs: NOW + 60_000 } };
+      w.setRow('SOLD_OUT', { changedAtMs: NOW - 9_000_000 });
+      await w.judge().tick();
+      expect(w.writes.apply.map((a) => [a.status, a.previousStatus])).toEqual([['ALL_HELD', 'SOLD_OUT']]);
+      expect(w.signals.allHeld).toEqual([0]);
+    });
+
     test('ST25_ADR0122_ 리뷰 고침 H1: ALL_HELD가 없으면 0이다', async () => {
       const w = world();
       w.setRow('ON_SALE', { changedAtMs: NOW - 9_000_000 });

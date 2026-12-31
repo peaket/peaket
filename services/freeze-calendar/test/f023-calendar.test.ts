@@ -155,6 +155,14 @@ describe('F-02-3 동결 달력 — 일정 꼴', () => {
     expect(() => parseSchedule('not json')).toThrow();
   });
 
+  it('XO-T10 ① 추가 오픈이 있는 회차는 시각이 다른 두 줄로 받아 창을 둘 만들고, 같은 시각이 겹치면 거절한다(ADR-0707)', () => {
+    const extra = '2026-11-27T20:00:00+09:00';
+    const windows = windowsOf(parseSchedule(scheduleText([entry(E_LARGE, OPENS_LARGE, 'large'), entry(E_LARGE, extra, 'large')])), NOW);
+    expect(windows.map((w) => [w.eventId, w.opensAt])).toEqual([[E_LARGE, iso(OPENS_LARGE)], [E_LARGE, iso(extra)]]);
+    // 표기가 달라도 같은 순간이면 겹친 것이다
+    expect(() => parseSchedule(scheduleText([entry(E_LARGE, OPENS_LARGE, 'large'), entry(E_LARGE, iso(OPENS_LARGE), 'large')]))).toThrow();
+  });
+
   it('F023-SCHED 빈 목록은 창 0개이고, 승인 표시가 없으면 승인된 것으로 본다', () => {
     const empty = parseSchedule(scheduleText([]));
     expect(windowsOf(empty, NOW)).toEqual([]);

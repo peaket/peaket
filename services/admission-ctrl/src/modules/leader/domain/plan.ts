@@ -1,6 +1,10 @@
 // 리더 루프의 값(docs/features/queue-admission.md §5, ADR-0058·0104·0181·0182). [가정]은 정본의 처음 값이다.
 import type { EventPlan } from './ports.js';
 
+/** 추가 오픈을 앞두고 새 입장을 멈출 때인가(ADR-0707). 구간은 core-svc가 정해 일정 사본에 싣는다 */
+export const isHeldForExtraOpen = (plan: Pick<EventPlan, 'extraOpen'>, nowMs: number): boolean =>
+  plan.extraOpen !== undefined && nowMs >= plan.extraOpen.holdFromMs && nowMs < plan.extraOpen.opensAtMs;
+
 /** 루프 주기 200ms(정본 §5) */
 export const TICK_MS = 200;
 /** 동시 입장 목표의 처음 값 5,000명 */

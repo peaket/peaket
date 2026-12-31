@@ -29,6 +29,8 @@ export interface OpsEventItem {
   placeName: string | null;
   /** 판매 시작 */
   openAt: string;
+  /** 예정된 추가 오픈 시각(ADR-0707). 지났거나 취소됐으면 없다 */
+  extraOpenAt?: string;
   /** 판매 끝(공연 시작 24시간 전, ADR-0064) */
   saleEndsAt: string;
   /** 공연 시작 */

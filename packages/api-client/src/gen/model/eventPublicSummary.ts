@@ -69,6 +69,10 @@ export interface EventPublicSummary {
   openAt?: string;
   /** 관제가 오픈을 미뤘으면 처음 알린 오픈 시각(ADR-0706). 오픈 전에만 준다 */
   openDelayedFrom?: string;
+  /** 예정된 추가 오픈 시각(ADR-0707). 기획사가 빼 둔 좌석을 이때 한꺼번에 연다. 지났거나 취소됐으면 없다 */
+  extraOpenAt?: string;
+  /** 추가 오픈을 앞두고 새 입장을 멈추기 시작하는 시각. 이때부터 대기열에서 기다릴 수 있다. extraOpenAt이 있을 때만 준다 */
+  extraOpenHoldFrom?: string;
   /**
      * 로비 개방(오픈 − 로비 분). 로비 셔플을 끈 회차(FIFO)는 null
      * @nullable

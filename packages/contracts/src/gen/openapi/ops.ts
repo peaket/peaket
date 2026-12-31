@@ -6262,6 +6262,7 @@ export const ListOpsEventsResponse = zod.object({
   "promoterName": zod.string().describe('파트너사 상호'),
   "placeName": zod.string().nullable().describe('공연장 이름. 승인 때 잇지 않았으면 null'),
   "openAt": zod.iso.datetime({"offset":true}).describe('판매 시작'),
+  "extraOpenAt": zod.iso.datetime({"offset":true}).optional().describe('예정된 추가 오픈 시각(ADR-0707). 지났거나 취소됐으면 없다'),
   "saleEndsAt": zod.iso.datetime({"offset":true}).describe('판매 끝(공연 시작 24시간 전, ADR-0064)'),
   "startsAt": zod.iso.datetime({"offset":true}).describe('공연 시작'),
   "status": zod.enum(['SCHEDULED', 'CANCELLED', 'POSTPONED']),
@@ -6438,6 +6439,38 @@ export const GetOpsEventDemandForecastResponse = zod.object({
   "currentScale": zod.union([zod.literal('LARGE'),zod.literal('MEDIUM'),zod.literal('SMALL'),zod.literal(null)]).nullish().describe('판매 승인 전이면 null'),
   "raiseSuggested": zod.boolean().optional().describe('상단이 지금 등급의 상한을 넘음(\'규모 올리기 검토\' 경보)')
 }).describe('수요 예측(POL-030, ADR-0078 결정 1). 개인정보 없음')
+
+/**
+ * SCR-048, ADR-0707. 파트너가 정한 추가 오픈을 그 시각 전에 거둔다. 입장을 멈춘 동안이면 바로 다시 들여보낸다. 대기열에 닿은 뒤에만 200이고, 503 extra-open-not-reached면 다시 보낸다. 좌석의 자동으로 풀 시각은 바꾸지 않으므로 파트너에게 알려 비우게 한다. 감사 로그에 남긴다
+ * @summary 추가 오픈 취소(commander 1인, 재인증·사유 필수)
+ */
+export const CreateOpsEventExtraOpenCancellationParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const CreateOpsEventExtraOpenCancellationHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('guidelines §7')
+})
+
+export const createOpsEventExtraOpenCancellationBodyReasonMax = 500;
+
+
+
+export const CreateOpsEventExtraOpenCancellationBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsEventExtraOpenCancellationBodyReasonMax).describe('취소하는 까닭. 파트너에게도 보인다')
+}).strict()
+
+export const createOpsEventExtraOpenCancellationResponseCancelReasonMax = 500;
+
+
+
+export const CreateOpsEventExtraOpenCancellationResponse = zod.object({
+  "opensAt": zod.iso.datetime({"offset":true}),
+  "admissionHoldFrom": zod.iso.datetime({"offset":true}).describe('새 입장을 멈추기 시작하는 시각. opensAt까지 멈춘다'),
+  "status": zod.string().describe('SCHEDULED 예정됨(시각이 지났으면 열린 것이다), CANCELLED 취소됨'),
+  "cancelledBy": zod.string().optional().describe('취소한 쪽. 취소됐을 때만 있다'),
+  "cancelReason": zod.string().max(createOpsEventExtraOpenCancellationResponseCancelReasonMax).optional().describe('PEAKET이 취소한 까닭. 운영자가 쓴 글이라 글자로만 그린다')
+}).describe('회차의 추가 오픈 하나(ADR-0707). 기획사가 빼 둔 좌석을 처음 판매 뒤에 정한 시각에 한꺼번에 연다')
 
 /**
  * SCR-048, ADR-0706. 판매 승인된 회차의 오픈을 뒤로 옮긴다. 오픈 1분 전까지만 되고, 새 시각은 지금부터 10분 뒤보다 늦은 5분 단위이며 온라인 판매 종료보다 앞서야 한다. 새 시각이 대기열에 닿은 뒤에만 200이다. 503 open-delay-not-reached면 같은 시각으로 바로 다시 보낸다(시각은 한 번만 옮겨진다). 대기실에 이미 들어온 사람의 추첨 자격은 그대로다. 오픈 알림을 신청한 사람과 파트너에게 알리고 감사 로그에 남긴다
@@ -9328,6 +9361,7 @@ export const GetOpsSaleReviewResponse = zod.object({
   "pgPrimary": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish().describe('판매 승인 때 고정한 기본 결제사(R-T19). 승인 전이면 null'),
   "pgFallback": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish().describe('판매 승인 때 고정한 대체 결제사(R-T19). 없으면 null'),
   "added": zod.boolean().optional().describe('재승인 대기 중에 더한 회차인지. 승인 본문 scales는 이 회차도 받는다'),
+  "extraOpenAt": zod.iso.datetime({"offset":true}).optional().describe('취소되지 않은 가장 늦은 추가 오픈 시각(ADR-0707). 지난 것일 수 있다. 없으면 칸도 없다'),
   "nextOpenAt": zod.iso.datetime({"offset":true}).nullish().describe('재승인 대기 중인 바뀐 오픈 시각. 공개된 openAt과 같으면 null'),
   "nextStartsAt": zod.iso.datetime({"offset":true}).nullish().describe('재승인 대기 중인 바뀐 공연 시작 시각. 공개된 startsAt과 같으면 null'),
   "demandForecastPath": zod.string().optional().describe('GET /v1/ops/events/{eventId}/demand-forecast')

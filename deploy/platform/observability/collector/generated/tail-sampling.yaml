@@ -1,6 +1,6 @@
 # 생성 파일이다. 손으로 고치지 않는다: 원천(docs/api/openapi.yaml의 x-peaket-trace-rare, docs/observability.md §1 꼬리 표본 줄)을 고치고 `node tools/ci/collector-config.mjs --write`
 # 겹쳐 읽는 차례와 규칙은 docs/observability.md §1 '설정 원천과 로컬 확인', 폴더 README.md
-# 본문 sha256: 1d13b225e7ed0be579d7975c3dc3221eec3608db2de8524c4e6750e22b47485a
+# 본문 sha256: cab5b017b30924e7781a2296fc11810c1e7836c8b635467b245e8c7ab78f5bc3
 processors:
   tail_sampling:
     decision_wait: 10s
@@ -515,6 +515,26 @@ processors:
                 key: http.route
                 values:
                   - /v1/ops/event-cancellations/{requestId}/approvals
+            - name: method
+              type: string_attribute
+              string_attribute:
+                key: http.request.method
+                values:
+                  - POST
+            - name: rate
+              type: rate_limiting
+              rate_limiting:
+                spans_per_second: 20
+      - name: rare/POST /v1/ops/events/{eventId}/extra-open-cancellations
+        type: and
+        and:
+          and_sub_policy:
+            - name: route
+              type: string_attribute
+              string_attribute:
+                key: http.route
+                values:
+                  - /v1/ops/events/{eventId}/extra-open-cancellations
             - name: method
               type: string_attribute
               string_attribute:

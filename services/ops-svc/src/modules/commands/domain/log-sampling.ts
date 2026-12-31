@@ -21,6 +21,8 @@ export interface OnsaleOpen {
   readonly eventId: string;
   readonly opensAtMs: number;
   readonly scale: ShowScale | null;
+  /** 추가 오픈인가(ADR-0707). 추가 오픈이 있는 회차는 두 번 나온다 */
+  readonly extra?: boolean;
 }
 
 /** 오픈 일정 읽기 포트(주소·토큰은 어댑터가 맡는다) */

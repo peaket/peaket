@@ -2,14 +2,17 @@
 // 회차 하나의 유보석: 비율, 목록, 유보·풀기·시각 바꾸기·초대권 발행. 바꾸는 일은 파트너 관리자만 한다.
 import { useState } from 'react';
 import { Select } from '@peaket/ds/Select';
-import type { ReservedSeatBoard } from '@peaket/api-client/model';
+import type { ExtraOpen, ReservedSeatBoard } from '@peaket/api-client/model';
 import { useQuery } from '@tanstack/react-query';
 import { ADMIN_ONLY_REASON } from '@/entities/partner-user';
 import { useAdminGate } from '@/features/admin-only';
-import { reservedSeatBoardQuery } from '@/shared/api/queries/reserved-seats';
+import { extraOpensQuery, reservedSeatBoardQuery } from '@/shared/api/queries/reserved-seats';
 import { asyncReadOf, EmptyCard, ErrorCard, LoadingCard, RefreshError } from '@/shared/ui/Async';
+import { upcomingOf } from '../model/extra-open';
 import { reasonLabelOf } from '../model/reasons';
 import { useReservedSeatWork } from '../model/use-reserved-seat-work';
+import { ExtraOpenCard } from './ExtraOpenCard';
+import { ExtraOpenDialog } from './ExtraOpenDialog';
 import { InvitationList } from './InvitationList';
 import { IssueInvitationDialog } from './IssueInvitationDialog';
 import { ReleaseDialog } from './ReleaseDialog';
@@ -20,20 +23,28 @@ import { TierRatios } from './TierRatios';
 
 export function RoundReservedSeats({ eventId }: { eventId: string }) {
   const board = asyncReadOf(useQuery(reservedSeatBoardQuery(eventId)));
+  const extraOpens = asyncReadOf(useQuery(extraOpensQuery(eventId)));
   if (board.status === 'loading') return <LoadingCard label="유보석을 불러오는 중입니다" />;
   if (board.status === 'error') return <ErrorCard title="유보석을 불러오지 못했습니다" error={board.error} onRetry={board.reload} fallback="잠시 뒤 다시 불러와 주세요." />;
   return (
     <>
       <RefreshError read={board} title="유보석을 다시 불러오지 못했습니다" />
-      <ReservedSeatPanel board={board.data} />
+      {extraOpens.status === 'error' ? <ErrorCard title="추가 오픈을 불러오지 못했습니다" error={extraOpens.error} onRetry={extraOpens.reload} fallback="잠시 뒤 다시 불러와 주세요." /> : null}
+      <ReservedSeatPanel board={board.data} extraOpens={extraOpens.status === 'ready' ? extraOpens.data : undefined} />
     </>
   );
 }
 
-type OpenDialog = 'reserve' | 'release' | 'schedule' | 'invite';
+type OpenDialog = 'reserve' | 'release' | 'schedule' | 'extra-open' | 'invite';
 const ALL = '';
 
-function ReservedSeatPanel({ board }: { board: ReservedSeatBoard }) {
+interface ReservedSeatPanelProps {
+  board: ReservedSeatBoard;
+  /** 아직 읽지 못했으면 없다. 예정이 있는지 모르는 채로 추가 오픈을 정하지 않게 한다 */
+  extraOpens: readonly ExtraOpen[] | undefined;
+}
+
+function ReservedSeatPanel({ board, extraOpens }: ReservedSeatPanelProps) {
   const { isMember, pending } = useAdminGate();
   const isAdmin = !isMember && !pending;
   const work = useReservedSeatWork(board.eventId);
@@ -69,6 +80,7 @@ function ReservedSeatPanel({ board }: { board: ReservedSeatBoard }) {
           <div className="banner-body">{work.done}</div>
         </div>
       ) : null}
+      {extraOpens ? <ExtraOpenCard board={board} extraOpens={extraOpens} isAdmin={isAdmin} work={work} /> : null}
       <section className="card col gap-4 p-4 md:p-6" aria-labelledby="rs-list-h">
         <div className="row between wrap" style={{ gap: 8 }}>
           <h3 className="t-md fw-b" id="rs-list-h">
@@ -88,7 +100,7 @@ function ReservedSeatPanel({ board }: { board: ReservedSeatBoard }) {
             <div className="row wrap" style={{ gap: 8, alignItems: 'flex-end' }}>
               <Select id="rs-reason-filter" label="사유로 보기" size="sm" value={reason} onChange={(e) => setReason(e.target.value)} options={[{ value: ALL, label: '전체' }, ...reasons.map((r) => ({ value: r, label: reasonLabelOf(r) }))]} />
               {isAdmin ? (
-                <SeatActions count={chosen.length} onRelease={() => open('release')} onSchedule={() => open('schedule')} onInvite={() => open('invite')} />
+                <SeatActions count={chosen.length} onRelease={() => open('release')} onSchedule={() => open('schedule')} onExtraOpen={extraOpens ? () => open('extra-open') : undefined} onInvite={() => open('invite')} />
               ) : null}
             </div>
             <ReservedSeatTable seats={shown} selection={isAdmin ? selection : undefined} />
@@ -100,6 +112,7 @@ function ReservedSeatPanel({ board }: { board: ReservedSeatBoard }) {
       {dialog === 'reserve' ? <ReserveSeatsDialog board={board} work={work} onDone={finish} onClose={() => setDialog(null)} /> : null}
       {dialog === 'release' ? <ReleaseDialog {...dialogProps} /> : null}
       {dialog === 'schedule' ? <ScheduleDialog {...dialogProps} /> : null}
+      {dialog === 'extra-open' && extraOpens ? <ExtraOpenDialog {...dialogProps} upcoming={upcomingOf(extraOpens, Date.now())} /> : null}
       {dialog === 'invite' ? <IssueInvitationDialog {...dialogProps} /> : null}
     </>
   );
@@ -109,10 +122,11 @@ interface SeatActionsProps {
   count: number;
   onRelease: () => void;
   onSchedule: () => void;
+  onExtraOpen: (() => void) | undefined;
   onInvite: () => void;
 }
 
-function SeatActions({ count, onRelease, onSchedule, onInvite }: SeatActionsProps) {
+function SeatActions({ count, onRelease, onSchedule, onExtraOpen, onInvite }: SeatActionsProps) {
   const isEmpty = count === 0;
   return (
     <div className="row wrap" style={{ gap: 8 }} role="group" aria-label="고른 좌석으로 할 일">
@@ -122,6 +136,9 @@ function SeatActions({ count, onRelease, onSchedule, onInvite }: SeatActionsProp
       </button>
       <button className="btn btn-outline btn-sm" type="button" disabled={isEmpty} onClick={onSchedule}>
         자동으로 풀 시각 바꾸기
+      </button>
+      <button className="btn btn-outline btn-sm" type="button" disabled={isEmpty || onExtraOpen === undefined} onClick={onExtraOpen}>
+        추가 오픈으로 열기
       </button>
       <button className="btn btn-outline btn-sm" type="button" disabled={isEmpty} onClick={onInvite}>
         초대권 발행

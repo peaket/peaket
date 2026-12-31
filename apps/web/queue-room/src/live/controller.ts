@@ -29,6 +29,8 @@ export interface QueueView {
   progress?: number;
   etaSec?: number | null;
   banner?: string;
+  /** 추가 오픈을 앞두고 새 입장을 멈췄으면 그 추가 오픈 시각(유닉스 밀리초, ADR-0707) */
+  extraOpenAtMs?: number;
   purchaseUnlikely?: boolean;
   /** soon: 다시 시도할 시각(이 기기 시계 밀리초, 화면 카운트다운) */
   retryAt?: number;
@@ -807,6 +809,7 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
     const state: LiveState = stale ? 'stale' : f.saleStatus === 'PAUSED' || f.admissionPaused ? 'paused' : f.saleStatus === 'ALL_HELD' ? 'all-held' : 'waiting';
     const v: QueueView = { state, ahead, progress, etaSec: eta, purchaseUnlikely: purchaseUnlikely(ahead, f) };
     if (f.banner) v.banner = f.banner;
+    if (f.extraOpenAtMs !== undefined) v.extraOpenAtMs = f.extraOpenAtMs;
     if (f.soldOutTiers.length > 0) v.soldOutTiers = f.soldOutTiers;
     return v;
   }

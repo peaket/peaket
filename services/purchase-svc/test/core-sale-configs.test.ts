@@ -75,6 +75,12 @@ describe('CoreSaleConfigs: core-svc 판매 설정 사본 읽기', () => {
     expect(() => overlayOf(body({ seatAssignment: 'BEST' }))).toThrow(SaleConfigUnavailable);
   });
 
+  test('XO-T7 ⑥ 추가 오픈의 두 시각을 함께 읽고, 하나만 있거나 앞뒤가 바뀌었으면 닫힌 쪽이다(ADR-0707)', () => {
+    expect(overlayOf(body())).not.toHaveProperty('extraOpen');
+    expect(overlayOf(body({ extraOpenAtMs: NOW + 2, extraOpenHoldFromMs: NOW + 1 })).extraOpen).toEqual({ holdFromMs: NOW + 1, opensAtMs: NOW + 2 });
+    for (const over of [{ extraOpenAtMs: NOW }, { extraOpenHoldFromMs: NOW }, { extraOpenAtMs: NOW, extraOpenHoldFromMs: NOW + 1 }]) expect(() => overlayOf(body(over)), JSON.stringify(over)).toThrow(SaleConfigUnavailable);
+  });
+
   test('BAT051_ 404는 사본 없음으로 1초 기억하고 undefined다(승인 전·로컬은 파일 설정을 쓴다)', async () => {
     const h = harness([() => new Response('{}', { status: 404 })]);
     expect(await h.adapter.get(EVENT)).toBeUndefined();

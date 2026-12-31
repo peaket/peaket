@@ -9,6 +9,8 @@ export interface OpsEventRow {
   promoterName: string;
   placeName: string | null;
   openAt: Date;
+  /** 예정된 추가 오픈(ADR-0707). 없거나 지났으면 null */
+  extraOpenAt: Date | null;
   startsAt: Date;
   status: EventStatus;
   scale: ShowScale;
@@ -18,7 +20,7 @@ export interface OpsEventRow {
 export type OpsEventFilter = { by: 'all' } | { by: 'id'; id: string } | { by: 'title'; text: string };
 
 export interface OpsEventListStore {
-  /** 판매 승인된 적이 있는 회차(규모가 정해진 회차)를 판매 시작·공연 시작 가운데 지금과 가까운 차례로 읽는다 */
+  /** 판매 승인된 적이 있는 회차(규모가 정해진 회차)를 판매 시작·예정된 추가 오픈·공연 시작 가운데 지금과 가까운 차례로 읽는다 */
   nearestEvents(input: { filter: OpsEventFilter; now: Date; limit: number }): Promise<OpsEventRow[]>;
 }
 

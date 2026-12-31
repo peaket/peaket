@@ -38,6 +38,7 @@ import type {
   CreatePartnerAuthTotpConfirmationBody,
   CreatePartnerEventAttendeeExportBody,
   CreatePartnerEventCancellationBody,
+  CreatePartnerEventExtraOpenBody,
   CreatePartnerEventInvitationCancellationBody,
   CreatePartnerEventInvitations201,
   CreatePartnerEventInvitationsBody,
@@ -64,6 +65,7 @@ import type {
   CreatePartnerWebhookBody,
   CreatePartnerWebhookSecretRotation201,
   EventCancellationRequest,
+  ExtraOpen,
   GateFlagPage,
   GateStatus,
   GetPartnerProductionSeatmapParams,
@@ -75,6 +77,7 @@ import type {
   ListPartnerEventAttendeeExportsParams,
   ListPartnerEventAttendeesParams,
   ListPartnerEventBoxOfficeSalesParams,
+  ListPartnerEventExtraOpens200,
   ListPartnerEventFlagsParams,
   ListPartnerEventInvitations200,
   ListPartnerEventReservableSeats200,
@@ -1715,6 +1718,184 @@ return orvalFetch<putPartnerEventEntryPolicyResponseSuccess>(getPutPartnerEventE
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(putPartnerEventEntryPolicyBody)
+  }
+);}
+
+
+export type listPartnerEventExtraOpensResponse200 = {
+  data: ListPartnerEventExtraOpens200
+  status: 200
+}
+
+export type listPartnerEventExtraOpensResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type listPartnerEventExtraOpensResponseSuccess = (listPartnerEventExtraOpensResponse200) & {
+  headers: Headers;
+};
+export type listPartnerEventExtraOpensResponseError = (listPartnerEventExtraOpensResponse404) & {
+  headers: Headers;
+};
+
+export const getListPartnerEventExtraOpensUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/extra-opens`
+}
+
+/**
+ * SCR-075, ADR-0707. 최근 20개까지 준다. Cache-Control: no-store
+ * @summary 회차의 추가 오픈 목록(최근 것부터)
+ */
+export const listPartnerEventExtraOpens = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listPartnerEventExtraOpensResponseSuccess> => {
+
+  return orvalFetch<listPartnerEventExtraOpensResponseSuccess>(getListPartnerEventExtraOpensUrl(eventId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createPartnerEventExtraOpenResponse200 = {
+  data: ExtraOpen
+  status: 200
+}
+
+export type createPartnerEventExtraOpenResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createPartnerEventExtraOpenResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createPartnerEventExtraOpenResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createPartnerEventExtraOpenResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createPartnerEventExtraOpenResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createPartnerEventExtraOpenResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createPartnerEventExtraOpenResponseSuccess = (createPartnerEventExtraOpenResponse200) & {
+  headers: Headers;
+};
+export type createPartnerEventExtraOpenResponseError = (createPartnerEventExtraOpenResponse400 | createPartnerEventExtraOpenResponse403 | createPartnerEventExtraOpenResponse404 | createPartnerEventExtraOpenResponse409 | createPartnerEventExtraOpenResponse422 | createPartnerEventExtraOpenResponse503) & {
+  headers: Headers;
+};
+
+export const getCreatePartnerEventExtraOpenUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/extra-opens`
+}
+
+/**
+ * SCR-075, ADR-0707. 이미 처음 오픈이 지난 회차에서, 지금부터 24시간 [가정] 뒤보다 늦고 온라인 판매 종료보다 앞선 5분 단위 시각을 정한다. 한 회차에 예정은 하나다 [가정]. 대기열에 닿은 뒤에만 성공이라고 답한다. 503 extra-open-not-reached면 같은 시각으로 바로 다시 보낸다(등록은 한 번만 된다). 좌석은 이 요청이 풀지 않는다. 유보석의 자동으로 풀 시각을 같은 시각으로 먼저 정한다(putPartnerEventReservedSeatSchedule)
+ * @summary 추가 오픈 등록(파트너 관리자)
+ */
+export const createPartnerEventExtraOpen = async (eventId: string,
+    createPartnerEventExtraOpenBody: CreatePartnerEventExtraOpenBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerEventExtraOpenResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createPartnerEventExtraOpenResponseSuccess>(getCreatePartnerEventExtraOpenUrl(eventId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createPartnerEventExtraOpenBody)
+  }
+);}
+
+
+export type createPartnerEventExtraOpenCancellationResponse200 = {
+  data: ExtraOpen
+  status: 200
+}
+
+export type createPartnerEventExtraOpenCancellationResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createPartnerEventExtraOpenCancellationResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createPartnerEventExtraOpenCancellationResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createPartnerEventExtraOpenCancellationResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createPartnerEventExtraOpenCancellationResponseSuccess = (createPartnerEventExtraOpenCancellationResponse200) & {
+  headers: Headers;
+};
+export type createPartnerEventExtraOpenCancellationResponseError = (createPartnerEventExtraOpenCancellationResponse403 | createPartnerEventExtraOpenCancellationResponse404 | createPartnerEventExtraOpenCancellationResponse409 | createPartnerEventExtraOpenCancellationResponse503) & {
+  headers: Headers;
+};
+
+export const getCreatePartnerEventExtraOpenCancellationUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/extra-open-cancellations`
+}
+
+/**
+ * SCR-075, ADR-0707. 입장을 멈춘 동안이면 바로 다시 들여보낸다. 503 extra-open-not-reached면 다시 보낸다. 좌석의 자동으로 풀 시각은 그대로 남으므로 따로 비운다
+ * @summary 추가 오픈 취소(파트너 관리자, 추가 오픈 시각 전까지)
+ */
+export const createPartnerEventExtraOpenCancellation = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerEventExtraOpenCancellationResponseSuccess> => {
+
+  return orvalFetch<createPartnerEventExtraOpenCancellationResponseSuccess>(getCreatePartnerEventExtraOpenCancellationUrl(eventId),
+  {
+    ...options,
+    method: 'POST'
+
+
   }
 );}
 

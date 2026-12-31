@@ -1,14 +1,15 @@
-// 관제가 회차를 바꾼 기록의 감사 보내기 저장소(event_scale_change 0127, event_open_delay 0185). 관제 역할(core_ops) 연결로 쓴다.
-// 두 표는 보내기 칸(audit_sent_at, audit_refused_count, audit_failed_at)과 바꾼 시각(changed_at)이 같다.
+// 관제가 회차를 바꾼 기록의 감사 보내기 저장소(event_scale_change 0127, event_open_delay 0185, event_extra_open_change 0187). 관제 역할(core_ops) 연결로 쓴다.
+// 세 표는 보내기 칸(audit_sent_at, audit_refused_count, audit_failed_at)과 바꾼 시각(changed_at)이 같다.
 import type { Database } from '@peaket/platform';
 import { and, asc, count, eq, isNotNull, isNull, min } from 'drizzle-orm';
 import type { EventAuditRow, EventAuditStore } from '../../domain/event-audit.js';
+import type { ExtraOpenChangeRow } from '../../domain/extra-open.js';
 import type { OpenDelayRow } from '../../domain/open-delay.js';
 import type { ScaleChangeRow } from '../../domain/scale-change-audit.js';
 import { nextSellerChangeAuditRefusal } from '../../domain/seller-change-audit.js';
-import { eventOpenDelay, eventScaleChange } from './schema.js';
+import { eventExtraOpenChange, eventOpenDelay, eventScaleChange } from './schema.js';
 
-type AuditTable = typeof eventScaleChange | typeof eventOpenDelay;
+type AuditTable = typeof eventScaleChange | typeof eventOpenDelay | typeof eventExtraOpenChange;
 
 class DrizzleEventAuditStore<T extends AuditTable, Row extends EventAuditRow> implements EventAuditStore<Row> {
   constructor(
@@ -67,5 +68,22 @@ export class DrizzleScaleChangeAuditStore extends DrizzleEventAuditStore<typeof 
 export class DrizzleOpenDelayAuditStore extends DrizzleEventAuditStore<typeof eventOpenDelay, OpenDelayRow> {
   constructor(db: Database) {
     super(db, eventOpenDelay, ({ id, eventId, promoterId, fromOpenAt, toOpenAt, reason, partnerConfirmation, changedBy, changedAt }) => ({ id, eventId, promoterId, fromOpenAt, toOpenAt, reason, partnerConfirmation, changedBy, changedAt }));
+  }
+}
+
+export class DrizzleExtraOpenAuditStore extends DrizzleEventAuditStore<typeof eventExtraOpenChange, ExtraOpenChangeRow> {
+  constructor(db: Database) {
+    super(db, eventExtraOpenChange, ({ id, extraOpenId, eventId, promoterId, change, opensAt, reason, changedBy, changedByRole, changedAt }) => ({
+      id,
+      extraOpenId,
+      eventId,
+      promoterId,
+      change: change as ExtraOpenChangeRow['change'],
+      opensAt,
+      reason,
+      changedBy,
+      changedByRole: changedByRole as ExtraOpenChangeRow['changedByRole'],
+      changedAt,
+    }));
   }
 }

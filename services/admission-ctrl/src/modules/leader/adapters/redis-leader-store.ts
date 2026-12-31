@@ -77,6 +77,12 @@ export interface LeaderStoreOptions {
   plainFifo?: boolean;
 }
 
+/** 추가 오픈 앞의 멈춤 구간. 칸이 없거나 0이거나 앞뒤가 바뀌었으면 멈추지 않는다 */
+function extraOpenOf(f: Record<string, string | undefined>): Pick<EventPlan, 'extraOpen'> {
+  const [holdFromMs, opensAtMs] = [int(f.extraOpenHoldFromMs), int(f.extraOpenAtMs)];
+  return holdFromMs !== null && opensAtMs !== null && holdFromMs < opensAtMs ? { extraOpen: { holdFromMs, opensAtMs } } : {};
+}
+
 @Injectable()
 export class RedisLeaderStore implements LeaderStore {
   constructor(
@@ -114,7 +120,7 @@ export class RedisLeaderStore implements LeaderStore {
     const [round1, roundLobby] = ((await this.redis.command(['HMGET', shuffleKey, 'round:1', 'round:lobby'], { key: shuffleKey })) as unknown[]).map(str);
     const batchRound = int(round1 ?? undefined);
     const lobbyRound = int(roundLobby ?? undefined);
-    return { opensAtMs, startsAtMs, lobbyShuffle: f.lobbyShuffle === '1', openBatch: f.openBatch === '1', ...(window !== undefined ? { batchWindowMs: window } : {}), ...(batchRound !== null ? { batchRound } : {}), ...(lobbyRound !== null ? { lobbyRound } : {}), ...pg };
+    return { opensAtMs, startsAtMs, lobbyShuffle: f.lobbyShuffle === '1', openBatch: f.openBatch === '1', ...(window !== undefined ? { batchWindowMs: window } : {}), ...(batchRound !== null ? { batchRound } : {}), ...(lobbyRound !== null ? { lobbyRound } : {}), ...extraOpenOf(f), ...pg };
   }
 
   async control(eventId: string, nowMs: number): Promise<Control> {

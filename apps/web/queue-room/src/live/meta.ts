@@ -17,6 +17,8 @@ export interface EventMeta {
   openLabel: string;
   /** 관제가 오픈을 미룬 회차인가(ADR-0706) */
   isOpenDelayed: boolean;
+  /** 예정된 추가 오픈과 그 앞에 새 입장을 멈추는 때(ADR-0707) */
+  extraOpen?: { holdFromMs: number; opensAtMs: number };
   /** 좌석 등급(공개 요약 priceTiers, 희망 조건의 등급 목록) */
   tiers: readonly { id: string; name: string }[];
   /** 1인 한도(희망 조건 매수 상한) */
@@ -35,6 +37,10 @@ export function kstLabel(iso: string): string | null {
   const mm = String(d.getUTCMinutes()).padStart(2, '0');
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${DAYS[d.getUTCDay()]}) ${hh}:${mm}`;
 }
+
+/** 입장을 멈춘 때면 그 추가 오픈 시각. '곧 입장'에서는 대기 상태 파일을 읽지 않아 공개 요약으로 안다 */
+export const heldUntilExtraOpen = (m: Pick<EventMeta, 'extraOpen'>, nowMs: number): number | undefined =>
+  m.extraOpen && nowMs >= m.extraOpen.holdFromMs && nowMs < m.extraOpen.opensAtMs ? m.extraOpen.opensAtMs : undefined;
 
 export const emptyMeta = (id: string): EventMeta => ({ id, title: '', when: '', ordering: 'HYBRID', autoAssign: false, rounds: [], currentRound: id, tierStatus: null, openLabel: '', isOpenDelayed: false, tiers: [], perPersonLimit: 4 });
 
@@ -63,6 +69,7 @@ export function metaFromSummary(id: string, raw: unknown): EventMeta | null {
     tierStatus: null,
     openLabel: typeof r.openAt === 'string' ? (kstLabel(r.openAt) ?? '') : '',
     isOpenDelayed: typeof r.openDelayedFrom === 'string',
+    ...(typeof r.extraOpenAt === 'string' && typeof r.extraOpenHoldFrom === 'string' ? { extraOpen: { holdFromMs: Date.parse(r.extraOpenHoldFrom), opensAtMs: Date.parse(r.extraOpenAt) } } : {}),
     tiers: Array.isArray(r.priceTiers)
       ? r.priceTiers.flatMap((t) => {
           const o = t as Record<string, unknown>;

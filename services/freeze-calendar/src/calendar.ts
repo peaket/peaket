@@ -125,7 +125,8 @@ function isoMs(text: string, where: string): number {
 }
 
 /**
- * `ops-calendar/upcoming-onsales.json`을 엄격하게 읽는다. 모르는 칸·겹친 eventId·승인 아님·모르는 규모는 거절한다.
+ * `ops-calendar/upcoming-onsales.json`을 엄격하게 읽는다. 모르는 칸·같은 회차의 같은 시각·승인 아님·모르는 규모는 거절한다.
+ * 추가 오픈이 있는 회차는 시각이 다른 두 줄로 나온다(ADR-0707).
  * 빈 목록은 허용한다(창 0개).
  */
 export function parseSchedule(text: string): OnsaleSchedule {
@@ -152,11 +153,11 @@ export function parseSchedule(text: string): OnsaleSchedule {
     for (const key of Object.keys(raw)) if (!ENTRY_KEYS.has(key)) throw new ScheduleError('shape', `onsales[${i}]에 모르는 칸이 있습니다: ${key}`);
     const eventId = raw.eventId;
     if (typeof eventId !== 'string' || !UUID.test(eventId)) throw new ScheduleError('shape', `onsales[${i}].eventId는 소문자 UUID여야 합니다`);
-    if (seen.has(eventId)) throw new ScheduleError('shape', `eventId ${eventId}가 겹칩니다`);
-    seen.add(eventId);
     const opensAt = raw.opensAt;
     if (typeof opensAt !== 'string') throw new ScheduleError('shape', `onsales[${i}].opensAt이 없습니다`);
-    isoMs(opensAt, `onsales[${i}].opensAt`);
+    const key = `${eventId}:${isoMs(opensAt, `onsales[${i}].opensAt`)}`;
+    if (seen.has(key)) throw new ScheduleError('shape', `eventId ${eventId}의 같은 오픈이 겹칩니다`);
+    seen.add(key);
     const scale = raw.scale;
     if (typeof scale !== 'string' || !(SCALES as readonly string[]).includes(scale)) {
       throw new ScheduleError('shape', `onsales[${i}].scale은 ${SCALES.join('·')} 가운데 하나여야 합니다`);

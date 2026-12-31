@@ -1,6 +1,6 @@
 // 대기 상태 파일의 규칙 값과 만들기(docs/features/queue-admission.md §4 '대기 상태 파일의 첫 구현', openapi QueueState, ADR-0110).
 // 파일 하나가 구간 하나(번호 1,000개)다. 같은 구간의 대기자가 같은 파일을 받으므로 사람별 값은 없다.
-import { type EventSchedule, saleEndOf, SEGMENT_SIZE, segmentOf, seatmapLayoutPathOf } from '../../entry/index.js';
+import { type EventSchedule, heldUntilExtraOpen, saleEndOf, SEGMENT_SIZE, segmentOf, seatmapLayoutPathOf } from '../../entry/index.js';
 import { AVG_TICKETS_MAX, AVG_TICKETS_MIN, SEAT_COUNT_CLOCK_SKEW_MS } from '../../sale/index.js';
 
 /** 차례 진행 속도를 내는 창(1초 칸 수) [가정] */
@@ -91,8 +91,10 @@ export interface QueueStateBody {
   servingRate: number;
   saleStatus: SaleStatus;
   soldOutTiers: string[];
-  /** 입장 일시정지(명령 2, BAS-042) */
+  /** 입장 일시정지(명령 2, BAS-042)나 추가 오픈 앞의 입장 멈춤(ADR-0707) */
   admissionPaused: boolean;
+  /** 추가 오픈 앞에서 멈춘 동안에만 싣는 추가 오픈 시각. 화면이 까닭과 시각을 보인다 */
+  extraOpenAtMs?: number;
   /** 그 회차 좌석맵 파일의 경로(일정 사본에 좌석맵 판이 있을 때만, BAS-042·HOT-011) */
   seatmapLayoutPath?: string;
   /** 남은 좌석 수와 평균 구매 매수(셈이 30초 [가정] 안일 때만 함께, POL-015) */
@@ -255,7 +257,8 @@ export function buildStateFiles(s: StateSnapshot, schedule: EventSchedule, gener
   const saleStatus = saleStatusOf({ saleEnded: generatedAtMs >= saleEndOf(schedule), notice, platform });
   const soldOutTiers = [...(notice.soldOutTiers ?? [])];
   const banner = notice.banner || platform.banner;
-  const admissionPaused = s.admit?.paused === true && (s.admit.untilMs === null || generatedAtMs < s.admit.untilMs);
+  const extraOpenAtMs = heldUntilExtraOpen(schedule, generatedAtMs);
+  const admissionPaused = extraOpenAtMs !== undefined || (s.admit?.paused === true && (s.admit.untilMs === null || generatedAtMs < s.admit.untilMs));
   const seatmapLayoutPath = eventId === undefined ? undefined : seatmapLayoutPathOf(eventId, schedule);
   const seatCounts = seatCountsOf(notice, generatedAtMs);
   const steps = s.calls
@@ -296,6 +299,7 @@ export function buildStateFiles(s: StateSnapshot, schedule: EventSchedule, gener
       saleStatus,
       soldOutTiers,
       admissionPaused,
+      ...(extraOpenAtMs !== undefined ? { extraOpenAtMs } : {}),
       ...(seatmapLayoutPath ? { seatmapLayoutPath } : {}),
       ...seatCounts,
       ...(banner ? { banner } : {}),

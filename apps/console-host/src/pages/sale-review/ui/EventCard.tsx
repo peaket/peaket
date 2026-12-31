@@ -2,6 +2,7 @@
 import { Link } from 'react-router';
 import { useChosenRole, useHost } from '@/features/preview-host';
 import { kstDateTime } from '@/shared/lib/kst';
+import { upcomingExtraOpen } from '../model/extra-open';
 import { canDelayOpen } from '../model/open-delay';
 import { startsAtOf, demandForecastLabel, eventLinks, peopleText, scaleLabel, type DemandForecastSummary, type SaleReviewEvent, type ShowScale } from '../model/sale-review';
 import type { ApprovalDraft } from '../model/use-approval-draft';
@@ -27,6 +28,8 @@ export interface EventCardProps {
   onRaise(): void;
   canDelay: boolean;
   onDelay(): void;
+  canCancelExtraOpen: boolean;
+  onCancelExtraOpen(): void;
 }
 
 function TimeChange({ name, now, next }: { name: string; now: string; next: string | null }) {
@@ -38,10 +41,11 @@ function TimeChange({ name, now, next }: { name: string; now: string; next: stri
   );
 }
 
-export function EventCard({ event: e, forecast, canSeeForecast, isPublished, isChoosing, draft, isLocked, canRaise, onRaise, canDelay, onDelay }: EventCardProps) {
+export function EventCard({ event: e, forecast, canSeeForecast, isPublished, isChoosing, draft, isLocked, canRaise, onRaise, canDelay, onDelay, canCancelExtraOpen, onCancelExtraOpen }: EventCardProps) {
   const chosen = useChosenRole();
   const { session } = useHost();
   const name = kstDateTime(startsAtOf(e));
+  const extraOpenAt = upcomingExtraOpen(e.extraOpenAt, Date.now());
   const isScaleClosed = Date.parse(e.openAt) - SCALE_CLOSE_MS <= Date.now();
   return (
     <div className="card-flat pad col" style={{ gap: 8 }} role="group" aria-label={`${name} 회차`}>
@@ -49,6 +53,7 @@ export function EventCard({ event: e, forecast, canSeeForecast, isPublished, isC
         <span className="col t-sm" style={{ gap: 2 }}>
           <TimeChange name="공연" now={e.startsAt} next={e.nextStartsAt} />
           <TimeChange name="오픈" now={e.openAt} next={e.nextOpenAt} />
+          {extraOpenAt ? <span>추가 오픈 {kstDateTime(extraOpenAt)}</span> : null}
         </span>
         <span className="row wrap" style={{ gap: 6 }}>
           {e.added ? <span className="badge badge-primary">추가 회차</span> : null}
@@ -104,6 +109,13 @@ export function EventCard({ event: e, forecast, canSeeForecast, isPublished, isC
         <div>
           <button className="btn btn-outline btn-sm" type="button" disabled={isLocked} onClick={onDelay}>
             오픈 미루기
+          </button>
+        </div>
+      ) : null}
+      {canCancelExtraOpen && extraOpenAt ? (
+        <div>
+          <button className="btn btn-outline btn-sm" type="button" disabled={isLocked} onClick={onCancelExtraOpen}>
+            추가 오픈 취소
           </button>
         </div>
       ) : null}

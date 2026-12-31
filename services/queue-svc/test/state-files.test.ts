@@ -183,6 +183,16 @@ describe('판매 상태(HOT-010, ADR-0214)', () => {
     expect(statusOf(snap({ seq: 1, admit: { paused: false, untilMs: null } })).admissionPaused).toBe(false);
   });
 
+  test('XO-T8 ① 추가 오픈 앞의 멈춤 구간에만 입장 멈춤과 추가 오픈 시각을 함께 싣는다(ADR-0707)', () => {
+    const extraOpen = { holdFromMs: T, opensAtMs: T + 5_000 };
+    const at = (ms: number) => parse(buildStateFiles(snap({ seq: 1 }), { ...schedule, extraOpen }, ms)[0]!.body);
+    for (const ms of [T, T + 4_000]) expect(at(ms), String(ms)).toMatchObject({ admissionPaused: true, extraOpenAtMs: T + 5_000 });
+    for (const ms of [T - 1_000, T + 5_000]) {
+      expect(at(ms).admissionPaused, String(ms)).toBe(false);
+      expect(at(ms), String(ms)).not.toHaveProperty('extraOpenAtMs');
+    }
+  });
+
   test('전체범위공지는_켤때와매초생성때한번씩읽고_못읽으면앞값을쓴다', async () => {
     const clock = fakeClock({ now: T + 400 });
     const snapshots = new MemoryStateSnapshots();
