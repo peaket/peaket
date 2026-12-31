@@ -15,6 +15,7 @@ import { clearForLogout, serverLogout } from './live/logout.ts';
 import { emptyMeta, metaFromSummary, scheduleFromSummary, type EventMeta } from './live/meta.ts';
 import { createNet } from './live/net.ts';
 import { createTurnPush } from './live/turn-push.ts';
+import { viewShapeOf } from './live/view-shape.ts';
 import { parseRoute } from './route';
 import { goodsQueueScreen } from './screens/goods';
 import { isLobbyView, lobbyScreen } from './screens/lobby';
@@ -262,11 +263,7 @@ function startLive(eventId: string): void {
 
   const render = (): void => {
     // 화면 모양이 같으면 숫자만 고친다(열린 대화상자·초점·낭독을 지킨다)
-    const nextShape = JSON.stringify([
-      view.state, view.phase ?? null, view.via ?? null, view.openAt ?? null, view.joinAt ?? null, view.seedHash ?? null, view.offline ?? false, view.graceUntil ?? null, view.admitFailed ?? false,
-      meta.title, meta.when, meta.openLabel, meta.isOpenDelayed, meta.autoAssign, (view.soldOutTiers ?? []).join(','), view.banner ?? '', view.extraOpenAtMs ?? null, !!view.purchaseUnlikely, view.rejoinAllowed ?? null, view.busyUntil ?? null, view.retryAt ?? null, view.ahead === undefined,
-      view.state === 'offline' || view.offline ? (view.lastSyncAt ?? null) : null,
-    ]);
+    const nextShape = JSON.stringify([viewShapeOf(view), meta.title, meta.when, meta.openLabel, meta.isOpenDelayed, meta.autoAssign]);
     if (nextShape === shape) {
       updateQueueNumbers(root, view);
       updateRestrictedLink(root, view, eventId);
