@@ -17,6 +17,11 @@ export interface ClickHouse {
   insertJsonEachRow(table: string, body: string, settings?: Record<string, string | number>): Promise<number>;
 }
 
+/** 질의 결과를 Parquet 파일 하나의 바이트로 받는다 */
+export interface ParquetSource {
+  parquet(sql: string, params: Record<string, string | number>): Promise<Uint8Array>;
+}
+
 /** ClickHouse가 낸 HTTP 상태와 DB 오류 번호(응답의 `Code: N`)를 함께 담는다 */
 export class ClickHouseError extends Error {
   constructor(
@@ -32,7 +37,7 @@ export class ClickHouseError extends Error {
 const TABLE = /^[a-z_]+\.[a-z_0-9]+$/;
 
 /** ClickHouse HTTP 클라이언트를 만든다. 질의 값은 매개변수로 넘기고, 표 이름만 형식 검사를 거쳐 SQL 글에 넣는다 */
-export function clickHouseHttp(cfg: ClickHouseConfig, fetchImpl?: typeof fetch): ClickHouse {
+export function clickHouseHttp(cfg: ClickHouseConfig, fetchImpl?: typeof fetch): ClickHouse & ParquetSource {
   const client = createExternalHttpClient({ provider: 'clickhouse', baseUrl: cfg.url.replace(/\/$/, ''), timeoutCapMs: cfg.timeoutMs ?? 30_000, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
   const headers = { 'x-clickhouse-user': cfg.user, 'x-clickhouse-key': cfg.password, 'content-type': 'text/plain; charset=utf-8' };
   async function call(sql: string, params: Record<string, string | number>, body?: string, settings: Record<string, string | number> = {}): Promise<Response> {
@@ -51,6 +56,9 @@ export function clickHouseHttp(cfg: ClickHouseConfig, fetchImpl?: typeof fetch):
       const res = await call(`${sql} FORMAT JSON`, params);
       const json = (await res.json()) as { data: T[] };
       return json.data;
+    },
+    async parquet(sql, params) {
+      return new Uint8Array(await (await call(`${sql} FORMAT Parquet`, params)).arrayBuffer());
     },
     async command(sql, params = {}) {
       await (await call(sql, params)).text();

@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type ClickHouse, clickHouseHttp } from './clickhouse.js';
+import { s3AggregateStore, writeBehaviorAggregates } from './behavior-aggregate.js';
+import { type ClickHouse, clickHouseHttp, type ParquetSource } from './clickhouse.js';
 import { spawnDbt } from './dbt.js';
 import { loadIntakeDir } from './intake.js';
 import { intakeFromEnv, runIntake } from './intake-step.js';
@@ -31,8 +32,27 @@ async function loadRef(ch: ClickHouse, argv: readonly string[]): Promise<number>
   return out.some((o) => o.result === 'REJECTED') ? 1 : 0;
 }
 
+/** 행동의 장기 집계를 쓴다. 실패하면 false다: 마감은 이미 끝났고, 다음 실행이 빠진 날부터 다시 한다 */
+async function aggregateBehavior(ch: ParquetSource, now: Date, env: NodeJS.ProcessEnv): Promise<boolean> {
+  const bucket = env.PEAKET_CLOSE_AGGREGATE_BUCKET?.trim();
+  if (!bucket) {
+    log({ kind: 'behavior-aggregate-off', message: 'PEAKET_CLOSE_AGGREGATE_BUCKET이 없어 행동의 장기 집계를 쓰지 않는다' });
+    return true;
+  }
+  const endpoint = env.PEAKET_CLOSE_INTAKE_S3_ENDPOINT?.trim();
+  try {
+    const days = await writeBehaviorAggregates({ ch, store: s3AggregateStore({ bucket, ...(env.AWS_REGION ? { region: env.AWS_REGION } : {}), ...(endpoint ? { endpoint } : {}) }), now });
+    if (days.length > 0) log({ kind: 'behavior-aggregate', days });
+    return true;
+  } catch (e) {
+    // 오류 글에는 주소가 들 수 있어 이름만 남긴다
+    log({ kind: 'behavior-aggregate-failed', error: e instanceof Error ? e.name : 'unknown' });
+    return false;
+  }
+}
+
 /** run-once: 수집 자리가 있으면 먼저 싣고, 마감 단계·매일 쌓기를 처리한다. 설정이 모자라면 아무것도 하지 않고 2를 돌려준다 */
-async function runClose(ch: ClickHouse, argv: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
+async function runClose(ch: ClickHouse & ParquetSource, argv: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
   const nowArg = arg(argv, '--now');
   const fixed = nowArg ? new Date(nowArg) : null;
   if (fixed && Number.isNaN(fixed.getTime())) return 2;
@@ -69,7 +89,10 @@ async function runClose(ch: ClickHouse, argv: readonly string[], env: NodeJS.Pro
     ...(statistics ? { statistics } : {}),
   });
   log({ kind: 'close-run-summary', tasks: outcomes.length, failed: outcomes.filter((o) => o.result !== 'DONE').length });
-  return loaded === 'REJECTED' || outcomes.some((o) => o.result !== 'DONE') ? 1 : 0;
+  const closed = outcomes.every((o) => o.result === 'DONE');
+  // 마감이 실패한 채 세면 덜 쌓인 실버가 그날의 끝 값으로 굳는다
+  const aggregated = closed && (await aggregateBehavior(ch, fixed ?? new Date(), env));
+  return loaded === 'REJECTED' || !closed || !aggregated ? 1 : 0;
 }
 
 async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
