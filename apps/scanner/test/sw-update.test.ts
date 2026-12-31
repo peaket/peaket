@@ -390,6 +390,23 @@ test('GAT-140 IR-04 실제 서비스 워커 조립은 네트워크 실패 때 �
   assert.equal(await (await responded!).text(), 'shell');
 });
 
+test('GAT-140 IR-04 캐시에 없는 파일은 네트워크에서 받는다. 브라우저 fetch를 객체 메서드로 불러 앱 화면(HTML)을 대신 주지 않는다', async () => {
+  const origin = 'https://scanner.peaket.example';
+  const listeners = new Map<string, (event: unknown) => void>();
+  actualSw().createScannerServiceWorker({
+    scope: { location: { origin }, addEventListener: (type: string, fn: (event: unknown) => void) => void listeners.set(type, fn) },
+    caches: { match: async (request: unknown) => (String((request as { url?: string }).url ?? request).endsWith('/index.html') ? new Response('shell') : undefined), open: async () => ({ addAll: async () => undefined }) },
+    // 브라우저의 fetch는 전역에 묶여, 다른 객체의 메서드로 부르면 던진다
+    fetch: async function (this: unknown) {
+      if (this !== undefined) throw new TypeError("Failed to execute 'fetch' on 'ServiceWorkerGlobalScope': Illegal invocation");
+      return new Response('chunk');
+    } as typeof fetch,
+  });
+  let responded: Promise<Response | undefined> | undefined;
+  listeners.get('fetch')?.({ request: { method: 'GET', url: `${origin}/assets/decoder-new.js`, mode: 'cors' }, respondWith: (p: Promise<Response | undefined>) => (responded = p) });
+  assert.equal(await (await responded!)!.text(), 'chunk');
+});
+
 test('[ASVS v5.0.0-3.5.5] 서비스 워커 처리기는 같은 출처의 정해진 메시지만 실제로 실행한다', async () => {
   const s = sw();
   const origin = 'https://scanner.peaket.example';

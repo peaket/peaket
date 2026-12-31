@@ -122,7 +122,8 @@ export function createScannerServiceWorker(o: {
     skipWaiting: () => scope.skipWaiting?.(),
     ...(o.upload ? { upload: o.upload } : {}),
     ...(caches ? { caches: caches as { match(request: unknown): Promise<Response | undefined> } } : {}),
-    ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    // 브라우저의 fetch는 전역에 묶여, 처리기의 deps.fetch(...)로 부르면 던진다(Illegal invocation)
+    ...(fetchImpl ? { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetchImpl(input, init) } : {}),
     ...(clients ? { clients } : {}),
   });
   scope.addEventListener('message', (event) => {
