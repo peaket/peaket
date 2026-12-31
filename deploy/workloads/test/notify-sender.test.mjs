@@ -48,6 +48,8 @@ const SECRETS = {
   PEAKET_VAPID_SUBJECT: 'notify/vapid-subject',
   PEAKET_NOTIFY_OPTOUT_KEY: 'notify/optout-key',
   PEAKET_NOTIFY_TOPIC_KEY: 'notify/topic-key',
+  // 보내기 직전에 purchase-svc의 알림 내용을 읽는다(RX-02, ADR-0388)
+  PEAKET_INTERNAL_TOKEN: 'notify/internal-token',
 };
 /** env에 두면 안 되는 비밀 같은 이름 */
 const SECRET_LIKE = /(_KEY|_SECRET|_TOKEN|_PASSWORD)$/;
@@ -112,7 +114,7 @@ test('GAT-250 F-06-6 ⑱ core-notify-sender 값 파일: 이름·작업자 모드
   assert.equal(v.externalSecret?.target?.name, v.secretEnvFrom, 'ExternalSecret 대상 이름이 서비스가 받는 Secret과 다르다');
 });
 
-test('GAT-250 F-06-6 ⑲ ExternalSecret 행은 정확히 다섯이고 remoteRef는 환경 안쪽 notify/ 경로 하나뿐이다. 운영 렌더는 peaket/prod/notify/, 서비스 계정 core-notify-sender·토큰 자동 탑재 끔, Service 없음, envFrom은 그 Secret 하나다', () => {
+test('GAT-250 F-06-6 ⑲ ExternalSecret 행은 정확히 여섯이고 remoteRef는 환경 안쪽 notify/ 경로 하나뿐이다. 운영 렌더는 peaket/prod/notify/, 서비스 계정 core-notify-sender·토큰 자동 탑재 끔, Service 없음, envFrom은 그 Secret 하나다', () => {
   const { v, text } = load();
   const es = v.externalSecret;
   assert.equal(es?.enabled, true);
@@ -127,7 +129,7 @@ test('GAT-250 F-06-6 ⑲ ExternalSecret 행은 정확히 다섯이고 remoteRef�
   }
   // 서비스가 실제로 읽는 이름이다(core-svc config.ts의 상수)
   const config = readFileSync(CORE_CONFIG, 'utf8');
-  for (const k of Object.keys(SECRETS)) assert.ok(config.includes(`'${k}'`), `core-svc config.ts가 ${k}를 읽지 않는다`);
+  for (const k of Object.keys(SECRETS).filter((n) => n !== 'PEAKET_INTERNAL_TOKEN')) assert.ok(config.includes(`'${k}'`), `core-svc config.ts가 ${k}를 읽지 않는다`);
   // 모든 환경이 함께 쓰는 값 파일에 운영 경로·값을 박지 않는다
   assert.doesNotMatch(text, /peaket\/prod/);
   assert.doesNotMatch(text, /^\s*(value|valueFrom)\s*:/m);

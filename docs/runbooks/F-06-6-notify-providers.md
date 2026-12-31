@@ -72,7 +72,7 @@
    | `PEAKET_VAPID_SUBJECT` | `notify/vapid-subject` | `mailto:` 또는 `https:` 연락 주소(예 `mailto:notify@peaket.example`) |
    | `PEAKET_NOTIFY_OPTOUT_KEY` | `notify/optout-key` | 수신 거부 토큰 키(base64url 32바이트 이상) |
    | `PEAKET_NOTIFY_TOPIC_KEY` | `notify/topic-key` | 웹 푸시 Topic 키(base64url 32바이트 이상) |
-   | `PEAKET_INTERNAL_TOKEN` | `shared/internal-token` | 보내기 직전에 purchase-svc에서 주문의 알림 내용을 읽는 내부 토큰. purchase-svc와 같은 값이다. 틀리면 예매 확정 알림이 나가지 않는다 |
+   | `PEAKET_INTERNAL_TOKEN` | `notify/internal-token` | 보내기 직전에 purchase-svc에서 주문의 알림 내용을 읽는 내부 토큰. purchase-svc와 같은 값이다. 틀리면 예매 확정 알림이 나가지 않는다 |
 
    32바이트 키는 운영자 PC에서 `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`로 만들어 바로 Secrets Manager에 넣고 화면·파일에 남기지 않는다. VAPID 키쌍은 Node `crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' })`로 만든다.
 4. 클러스터가 생겼으면 `enable_notify_pod_identity = true`로 다시 적용해 역할을 `core/core-notify-sender`에 붙인다.

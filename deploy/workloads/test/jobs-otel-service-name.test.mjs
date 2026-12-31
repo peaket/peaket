@@ -113,17 +113,17 @@ test('FIX-OTEL-CRON ① 텔레메트리를 켜는 CronJob 컨테이너는 열세
   );
   assert.equal(
     new Set(found.map((item) => item.file)).size,
-    10,
+    13,
     `텔레메트리 컨테이너가 있는 파일이 열셋이 아니다: ${[...new Set(found.map((item) => item.file))].join(', ')}`,
   );
   assert.equal(
     new Set(found.map((item) => item.cronJob)).size,
-    11,
-    `텔레메트리 CronJob이 열하나가 아니다: ${[...new Set(found.map((item) => item.cronJob))].join(', ')}`,
+    14,
+    `텔레메트리 CronJob이 열넷이 아니다: ${[...new Set(found.map((item) => item.cronJob))].join(', ')}`,
   );
 });
 
-test('FIX-OTEL-CRON ② 열한 컨테이너 모두 OTEL_SERVICE_NAME을 갖는다', () => {
+test('FIX-OTEL-CRON ② 열네 컨테이너 모두 OTEL_SERVICE_NAME을 갖는다', () => {
   const found = requireScope();
   const missing = found
     .filter((item) => entriesNamed(item.container, ENV_NAME).length === 0)

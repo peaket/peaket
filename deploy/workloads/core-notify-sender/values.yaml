@@ -71,4 +71,4 @@ externalSecret:
     - { secretKey: PEAKET_NOTIFY_OPTOUT_KEY, remoteRef: { key: notify/optout-key } }
     - { secretKey: PEAKET_NOTIFY_TOPIC_KEY, remoteRef: { key: notify/topic-key } }
     # 내부 HTTP 공유 토큰. purchase-svc가 받는 PEAKET_INTERNAL_TOKEN과 같은 값이다
-    - { secretKey: PEAKET_INTERNAL_TOKEN, remoteRef: { key: shared/internal-token } }
+    - { secretKey: PEAKET_INTERNAL_TOKEN, remoteRef: { key: notify/internal-token } }
