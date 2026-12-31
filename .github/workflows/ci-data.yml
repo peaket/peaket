@@ -1,0 +1,46 @@
+# 분석 저장소 통합 시험(docs/devops.md §3.1, docs/features/analytics.md §11, F-04-4·F-04-23). ci.yml이 바뀐 범위에 data가 있을 때 부른다.
+# 실제 ClickHouse 컨테이너에 표를 만들고 dbt 모델과 마감 실행기(services/close-runner)를 돌려 숫자를 답과 견준다. 비밀 값이 필요 없다.
+# 시험 파일은 폴더에서 모두 찾는다(discover). 새 파일을 더할 때 이 워크플로를 고치지 않는다.
+name: ci-data
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  warehouse:
+    runs-on: ubuntu-24.04
+    # 목표가 아니라 멈춘 실행을 끊는 값이다
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: pnpm install --frozen-lockfile
+      # 시험이 빌드한 마감 실행기를 프로세스로 띄운다
+      - run: pnpm exec turbo run build --filter=@peaket/close-runner --filter=@peaket/ops-rt
+      # uv 0.11.32. 새 액션을 들이지 않고 services/close-runner/Dockerfile과 같은 고정 이미지에서 실행 파일만 꺼낸다(ADR-0263)
+      - name: dbt 설치(해시가 든 data/uv.lock대로만)
+        env:
+          UV_IMAGE: ghcr.io/astral-sh/uv@sha256:df4cae8f3a96d175e2e5f992e597550000edbe78fdc2594d5cd8de1a217f504c
+        run: |
+          set -euo pipefail
+          id=$(docker create "$UV_IMAGE")
+          docker cp "$id:/uv" "$RUNNER_TEMP/uv"
+          docker rm "$id"
+          cd data
+          "$RUNNER_TEMP/uv" sync --locked
+      - name: 통합 시험
+        working-directory: data
+        env:
+          PYTHONUTF8: '1'
+        run: .venv/bin/python -m unittest discover -s tests_int -t . -v

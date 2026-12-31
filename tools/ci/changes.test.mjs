@@ -556,6 +556,13 @@ test('GV-07 BAT-085 deploy/와 gitops 검사 도구는 gitops를, Kyverno 정책
   assert.deepEqual(scopes({ 'deploy/workloads/queue-svc/values.yaml': 'x\n' }), ['docs', 'deploy', 'gitops', 'tools']);
 });
 
+test('F-04-23 분석 저장소 통합 시험은 표·모델, 마감 실행기, 자기 워크플로가 바뀌면 돈다', () => {
+  for (const file of ['data/models/gold/fct_event_summary.sql', 'services/close-runner/src/main.ts', '.github/workflows/ci-data.yml']) {
+    assert.ok(scopes({ [file]: 'x\n' }).includes('data'), file);
+  }
+  assert.ok(!scopes({ 'services/queue-svc/src/main.ts': 'x\n' }).includes('data'));
+});
+
 // tools-check를 부르는 범위: ci.yml의 tools-check 잡 if 줄에서 읽는다(워크플로를 바꾸면 시험이 따라간다)
 function toolsCheckScopes() {
   const wf = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');

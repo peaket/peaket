@@ -28,7 +28,10 @@ const RULES = [
   // loki-labels·loki-limits·postgres-exporter, V-T50 ③④⑤·V-T30 ④)이 그것으로 실제 저장소를 띄우고, V-T30 ④는 ADR-0125에서 한도·부하를 읽는다(F-01-4)
   [/^(deploy\/platform\/observability\/(loki|tempo|exporters)\/|tools\/ci\/observability-stores\.mjs$|docs\/adr\/0125-)/, ['js']],
   [/^(apps|services|packages)\//, ['js']],
+  // 분석 저장소 통합 시험(ci-data.yml)은 표·모델과, 그 시험이 띄우는 마감 실행기가 바뀌면 돈다
   [/^data\//, ['data']],
+  [/^services\/(close-runner|ops-rt)\//, ['data']],
+  [/^\.github\/workflows\/ci-data\.yml$/, ['data']],
   [/^infra\//, ['infra']],
   // 배포 상태 전체: 메시 정적 시험(deploy/platform/mesh/test, tools-check)이 deploy/ 아래 모든 YAML·템플릿을 훑어 다른 PeerAuthentication·
   // 인가 정책·웨이포인트 라벨·최소 TLS 판을 막으므로(D-T36, ADR-0285 결정 2·10), 운영 오버레이가 놓일 deploy/envs/와 차트·로컬 정의가 바뀌어도 tools를 고른다

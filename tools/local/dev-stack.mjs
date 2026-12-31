@@ -1727,11 +1727,18 @@ async function up(argv) {
     const purchaseToken = envs.purchase.PEAKET_INTERNAL_TOKEN;
     for (const o of devContent.saleOpens) {
       try {
-        const res = await fetch(`http://127.0.0.1:${P.purchaseHttp}/internal/v1/events/${o.eventId}/sale-open`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', ...(purchaseToken ? { 'x-peaket-internal-token': purchaseToken } : {}) },
-          body: JSON.stringify({ openAtMs: o.openAtMs, startsAtMs: o.startsAtMs }),
-        });
+        const open = () =>
+          fetch(`http://127.0.0.1:${P.purchaseHttp}/internal/v1/events/${o.eventId}/sale-open`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', ...(purchaseToken ? { 'x-peaket-internal-token': purchaseToken } : {}) },
+            body: JSON.stringify({ openAtMs: o.openAtMs, startsAtMs: o.startsAtMs }),
+          });
+        let res = await open();
+        // purchase-svc가 core-svc보다 먼저 뜨면 잠깐 503이다. 같은 요청을 다시 보내도 한 번만 연다
+        for (let tries = 0; res.status === 503 && tries < 10; tries += 1) {
+          await sleep(1_000);
+          res = await open();
+        }
         if (!res.ok) console.warn(`[dev-stack] ${o.eventId} 판매 열기 응답 ${res.status}`);
       } catch (e) {
         console.warn(`[dev-stack] ${o.eventId} 판매 열기 실패: ${e instanceof Error ? e.message : String(e)}`);

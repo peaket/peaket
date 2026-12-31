@@ -45,6 +45,7 @@ jobs:
       loadtest: ${{ steps.scope.outputs.loadtest }}
       web: ${{ steps.scope.outputs.web }}
       gitops: ${{ steps.scope.outputs.gitops }}
+      data: ${{ steps.scope.outputs.data }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,6 +105,12 @@ jobs:
     uses: ./.github/workflows/contract-check.yml
     with:
       base: ${{ needs.changes.outputs.base }}
+
+  # 분석 저장소 통합 시험(docs/devops.md §3.1): 표·dbt 모델·마감 실행기를 실제 ClickHouse로 돌려 숫자를 답과 견준다
+  data:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.data == 'true') }}
+    uses: ./.github/workflows/ci-data.yml
 
   # 자바스크립트 작업 공간(apps·services·packages)의 타입 검사·시험·빌드. 넓게 쓰이는 것이 바뀌면 전체(§3.1 2번)
   node:
@@ -225,7 +232,7 @@ jobs:
 
   # 필수 검사. 모든 잡의 결과를 모아 이 워크플로의 하나의 상태로 만든다. 잡이 실패해도 나머지 결과를 모아야 하므로 always()로 돈다
   ci-summary:
-    needs: [changes, docs-check, tools-check, migration-check, loadtest-check, gitops-check, contract-check, node, iac-check, kind, spec-check, image, web, security-scan, lint-guard]
+    needs: [changes, docs-check, tools-check, migration-check, loadtest-check, gitops-check, contract-check, data, node, iac-check, kind, spec-check, image, web, security-scan, lint-guard]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
