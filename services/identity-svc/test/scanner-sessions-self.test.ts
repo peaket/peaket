@@ -125,6 +125,17 @@ describe('GET /v1/identity/scanner-sessions(I-T89 ①②)', () => {
     expect(body.items[0]).toMatchObject({ sessionId: seeded.scannerSessionId, deviceName: null, lastSeenAt: null });
   });
 
+  test('I-T89 ① I-T101 본인 스캐너와 대리로 켠 스캐너 둘이 모두 온다. 늦게 켠 것이 앞이다', async () => {
+    const s = await login('scn-proxies');
+    const own = await seedScanner(s, { deviceName: '동문-01' });
+    clock.advance(1_000);
+    const first = await seedScanner(s, { deviceName: '동문-02', role: 'gate_staff', proxy: true });
+    clock.advance(1_000);
+    const second = await seedScanner(s, { deviceName: '서문-01', role: 'gate_staff', proxy: true });
+    const { items } = JSON.parse((await list(s)).body) as { items: { sessionId: string }[] };
+    expect(items.map((x) => x.sessionId)).toEqual([second, first, own].map((x) => x.scannerSessionId));
+  });
+
   test('I-T89 ② expires_at 1ms 전은 남고 정각이면 빠진다', async () => {
     const s = await login('scn-edge');
     const seeded = await seedScanner(s, { deviceName: '북문-07', expiresInMs: 1 });
