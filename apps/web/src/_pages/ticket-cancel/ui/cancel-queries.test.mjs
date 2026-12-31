@@ -66,6 +66,32 @@ test('SCR-038 회차를 읽지 못해도 환급액을 보이고 취소할 수 �
   await s.until(() => s.text().includes('138,600'), '환급 예상액');
 });
 
+test('SCR-038 양도 요청 중인 표는 견적을 묻지 않고 고르지 못하게 하며, 그 요청으로 가는 길을 보인다', async (t) => {
+  const { getGetTicketCancellationQuoteUrl } = await import('@peaket/api-client/endpoints/tickets');
+  const SECOND = TICKET.slice(0, -2) + 'a2';
+  // 구매 서버의 견적은 양도 요청을 모른다. 표의 pendingTransfer로 가른다
+  const booked = (ticketId, seatLabel, over = {}) => ({ ticketId, seatLabel, bookingNumber: '2026101400123', status: 'ACTIVE', pendingTransfer: null, ...over });
+  const offered = booked(SECOND, 'R구역 12열 8번', { pendingTransfer: { offerId: 'o1', expiresAt: '2026-10-14T10:00:00.000Z' } });
+  const s = await openCancel(t, {
+    [`GET /v1/tickets/${TICKET}`]: ok(booked(TICKET, 'R구역 12열 7번')),
+    'GET /v1/tickets': ok({ items: [booked(TICKET, 'R구역 12열 7번'), offered], nextCursor: null }),
+    [`GET ${getGetTicketCancellationQuoteUrl(SECOND)}`]: ok(quote()),
+  });
+  await s.until(() => s.text().includes('R구역 12열 8번'), '같은 예매의 표');
+  assert.match(s.text(), /양도 요청을 철회한 뒤 취소할 수 있습니다/);
+  assert.equal(s.server.count('GET', getGetTicketCancellationQuoteUrl(SECOND)), 0);
+  const boxes = s.all((n) => n.id?.startsWith('tc-') && n.tag === 'input');
+  assert.deepEqual(boxes.map(({ props }) => props.disabled === true), [false, true]);
+  assert.ok(s.all((n) => n.tag === 'a').some((a) => a.getAttribute('href') === `/my/tickets/${SECOND}/transfer`), '요청 보기');
+});
+
+test('SCR-038 한 장뿐인 표가 양도 요청 중이면 환급액 대신 까닭과 요청 보기를 보인다', async (t) => {
+  const s = await openCancel(t, { [`GET /v1/tickets/${TICKET}`]: ok({ ticketId: TICKET, seatLabel: 'R구역 12열 7번', status: 'ACTIVE', pendingTransfer: { offerId: 'o1' } }) });
+  await s.until(() => s.text().includes('양도 요청을 철회한 뒤 취소할 수 있습니다'), '까닭');
+  assert.ok(!s.text().includes('138,600'));
+  assert.ok(s.all((n) => n.tag === 'a').some((a) => a.getAttribute('href') === `/my/tickets/${TICKET}/transfer`), '요청 보기');
+});
+
 test('FR-047 같은 예매의 표를 함께 보이고, 고른 표의 환급액을 더한다. 취소할 수 없는 표는 까닭을 보이고 고르지 못한다', async (t) => {
   const { getGetTicketCancellationQuoteUrl } = await import('@peaket/api-client/endpoints/tickets');
   const [SECOND, OFFERED, OTHER] = ['a2', 'a3', 'a4'].map((n) => TICKET.slice(0, -2) + n);

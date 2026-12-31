@@ -1,5 +1,6 @@
 'use client';
 // SCR-038 ① 같은 예매의 표에서 취소할 표를 고른다(ADR-0672). 한 장뿐이면 부르지 않는다.
+import Link from 'next/link';
 import type { CancelTarget } from '../model/cancel-tickets';
 
 const won = (n: number) => `₩${new Intl.NumberFormat('ko-KR').format(n)}`;
@@ -26,7 +27,7 @@ export function TicketPicker({ targets, selected, locked, onChange }: TicketPick
         <p className="t-xs muted">취소할 좌석만 고를 수 있습니다. 여러 장을 골라도 다시 로그인은 한 번입니다</p>
       </div>
       <ul className="col gap-1">
-        {targets.map(({ ticketId, seatLabel, quote, blocked }, i) => (
+        {targets.map(({ ticketId, seatLabel, quote, blocked, isTransferPending }, i) => (
           <li className="col gap-0.5" key={ticketId}>
             <label className="check-row" htmlFor={`tc-${ticketId}`}>
               <input
@@ -43,9 +44,20 @@ export function TicketPicker({ targets, selected, locked, onChange }: TicketPick
             <p className="t-xs muted pl-8" id={`tc-${ticketId}-note`}>
               {quote ? `환급 예상액 ${won(quote.refundAmount)}` : blocked}
             </p>
+            {isTransferPending ? <TransferRequestLink ticketId={ticketId} seatLabel={seatLabel} className="ml-8" /> : null}
           </li>
         ))}
       </ul>
     </fieldset>
+  );
+}
+
+/** 취소를 막은 양도 요청을 보고 철회하는 화면으로 간다 */
+export function TransferRequestLink({ ticketId, seatLabel, className = '' }: { ticketId: string; seatLabel: string; className?: string }) {
+  return (
+    <Link className={`link-more self-start ${className}`} href={`/my/tickets/${encodeURIComponent(ticketId)}/transfer`} aria-label={`${seatLabel || '이 티켓'} 양도 요청 보기`}>
+      요청 보기
+      <i className="ic ic-chevron-right" aria-hidden="true" />
+    </Link>
   );
 }

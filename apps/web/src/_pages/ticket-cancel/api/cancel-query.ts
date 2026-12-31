@@ -7,7 +7,7 @@ import type { Ticket } from '@peaket/api-client/model';
 import { queryOptions } from '@tanstack/react-query';
 import { readFan } from '@/shared/api';
 import { eventOfTicket } from '@/shared/api/public-event';
-import { errorOf, type ProblemLike } from '../model/cancel-flow';
+import { errorOf, TRANSFER_TEXT, type ProblemLike } from '../model/cancel-flow';
 import { siblingsOf, type CancelTarget } from '../model/cancel-tickets';
 import { quoteView } from '../model/view';
 
@@ -34,11 +34,14 @@ async function targetOf(ticket: Ticket, signal: AbortSignal): Promise<CancelTarg
   const ticketId = textOf(ticket.ticketId);
   const seatLabel = textOf(ticket.seatLabel);
   if (ENDED.has(ticket.status)) return { ticketId, seatLabel, quote: null, blocked: '이미 취소된 티켓입니다' };
+  // 견적은 구매 서버가 내고, 양도 요청은 티켓 서버만 안다. 견적은 나오지만 취소는 거절된다
+  if (ticket.pendingTransfer) return { ticketId, seatLabel, quote: null, blocked: TRANSFER_TEXT, isTransferPending: true };
   try {
     return { ticketId, seatLabel, quote: await quoteOf(ticketId, signal), blocked: null };
   } catch (e) {
     if (signal.aborted) throw e;
-    return { ticketId, seatLabel, quote: null, blocked: errorOf(e as ProblemLike).text };
+    const { kind, text } = errorOf(e as ProblemLike);
+    return { ticketId, seatLabel, quote: null, blocked: text, isTransferPending: kind === 'transfer' };
   }
 }
 
@@ -51,7 +54,7 @@ export const cancelQuery = (ticketId: string) =>
       const siblings = siblingsOf(ticket, held);
       const event = { eventTitle: found?.title ?? textOf(ticket.eventTitle), placeName: found?.placeName ?? textOf(ticket.placeName) };
       // 한 장뿐이면 견적을 못 읽은 까닭이 곧 이 화면의 오류다(다시 시도를 보인다)
-      if (siblings.length === 0 && !ENDED.has(ticket.status)) {
+      if (siblings.length === 0 && !ENDED.has(ticket.status) && !ticket.pendingTransfer) {
         return { event, targets: [{ ticketId, seatLabel: textOf(ticket.seatLabel), quote: await quoteOf(ticketId, signal), blocked: null }] satisfies CancelTarget[] };
       }
       return { event, targets: await Promise.all([ticket, ...siblings].map((t) => targetOf(t, signal))) };

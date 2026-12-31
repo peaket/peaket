@@ -11,6 +11,8 @@ export interface CancelTarget {
   seatLabel: string;
   quote: QuoteView | null;
   blocked: string | null;
+  /** 양도 요청이 진행 중이라 막혔다. 그 요청으로 가는 길을 함께 보인다 */
+  isTransferPending?: boolean;
 }
 
 interface TicketLike {

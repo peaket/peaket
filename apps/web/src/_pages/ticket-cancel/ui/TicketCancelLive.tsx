@@ -23,7 +23,7 @@ import { errorOf, keyForBody, reauthPurposeOf, sendFailureOf, takePending, write
 import { cancelQuery } from '../api/cancel-query';
 import { ticketResultsOf, totalOf, type TicketResult } from '../model/cancel-tickets';
 import { refundMethodText } from '../model/view';
-import { TicketPicker } from './TicketPicker';
+import { TicketPicker, TransferRequestLink } from './TicketPicker';
 
 const won = (n: number) => `₩${new Intl.NumberFormat('ko-KR').format(n)}`;
 
@@ -227,7 +227,7 @@ function TicketCancel({ ticketId }: TicketCancelProps) {
   const purpose = reauthPurposeOf({ refundAccountRequired: needAccount });
   const accountReady = account.bankCode !== '' && account.accountNumber !== '' && account.holderName !== '';
   const confirming = token !== null && awaitingConfirm;
-  const blockedOnly = targets.length === 1 ? (targets[0]?.blocked ?? null) : null;
+  const blockedOnly = targets.length === 1 && targets[0]?.blocked ? targets[0] : null;
 
   return (
     <AppShell>
@@ -285,7 +285,13 @@ function TicketCancel({ ticketId }: TicketCancelProps) {
                 <>
                   {blockedOnly ? (
                     <NoticeBanner tone="warning" role="alert">
-                      {blockedOnly}. 예매 내역에서 진행 상태를 확인해 주세요
+                      {blockedOnly.isTransferPending ? (
+                        <>
+                          {blockedOnly.blocked} <TransferRequestLink ticketId={blockedOnly.ticketId} seatLabel={blockedOnly.seatLabel} />
+                        </>
+                      ) : (
+                        `${blockedOnly.blocked}. 예매 내역에서 진행 상태를 확인해 주세요`
+                      )}
                     </NoticeBanner>
                   ) : null}
                   {targets.length > 1 ? <TicketPicker targets={targets} selected={selected} locked={confirming || busy} onChange={setSelected} /> : null}
