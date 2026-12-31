@@ -2,6 +2,7 @@
 // core-svc HTTP(주문·결제 시도·결제 접수, 실제 PostgreSQL·Valkey 재고 Lua) → 실제 gRPC PrepareCheckout(payment-svc, ORDER_KIND_MERCH)
 // → 시뮬레이터 인증(/sim/authenticate, 결제창 대신) → 실제 gRPC ConfirmPayment → 승인 실행기 → PG 시뮬레이터 승인
 // → core-svc 결과 당기기(MerchPaymentResults, 실제 BatchGetPayments) → 주문 PAID·FAILED. 미수령 자동 취소는 실제 CancelPayment로 시뮬레이터 결제를 취소한다.
+// 택배 굿즈는 토스 어댑터가 같은 시뮬레이터를 실제 HTTP로 부른다: 예치 맞추기(SyncEscrow)와 구매 확정 뒤의 정산서, 반품 → 부분 취소(P-T91·P-T92·J-T53·P-T86, ADR-0628·0632, 대역은 결제사뿐).
 // 부가 상품의 티켓 보유는 실제 ticket-svc gRPC 서버(ListHeldTickets, 메모리 저장소)로 확인한다.
 // Kafka만 빠진다(이 PC에서 네이티브 모듈이 막혀 있어 Outbox 행의 값을 purchase-svc 결과 처리기에 그대로 넘긴다).
 // 단언 값은 정본에서: docs/features/payment.md §11 P-T56·P-T57·P-T58, docs/verification.md V-T35, ADR-0299 결정 1·3·4, ADR-0300 결정 3~6, ADR-0301 결정 1~5.
@@ -9,15 +10,29 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
+import { createServer } from 'node:http';
 import { Writable } from 'node:stream';
 import { buildSimulatorApp, type SimulatorApp } from '@peaket/pg-simulator';
-import { type Clock, type ConsumedMessage, createDatabase, createHotRedis, createPlatformLogger, createService, type Database, ensureOutboxPartitions, type HotRedis, PlatformMetrics, systemClock } from '@peaket/platform';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { type Clock, type ConsumedMessage, createDatabase, createHotRedis, createPlatformLogger, createService, type Database, ensureOutboxPartitions, fakeClock, type HotRedis, PlatformMetrics, systemClock } from '@peaket/platform';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 // core-svc
 import { migrateCore } from '../../core-svc/scripts/migrate.mjs';
 import { AppModule as CoreAppModule } from '../../core-svc/src/app.module.js';
 import { event as eventTable, place, production, promoter } from '../../core-svc/src/modules/catalog/adapters/db/schema.js';
-import { DrizzleShopOrderStore, GrpcHeldTickets, GrpcMerchPayments, MerchPaymentResults, MerchUnclaimed, RedisMerchStock } from '../../core-svc/src/modules/shop/index.js';
+import {
+  DrizzleMerchEscrowStore,
+  DrizzleMerchReturnStore,
+  DrizzleShopOrderStore,
+  GrpcHeldTickets,
+  GrpcMerchEscrow,
+  GrpcMerchPayments,
+  MerchEscrow,
+  MerchPaymentResults,
+  MerchRefundRetry,
+  MerchReturns,
+  MerchUnclaimed,
+  RedisMerchStock,
+} from '../../core-svc/src/modules/shop/index.js';
 import { payoutAgenciesOff, READY_SELLER } from '../../core-svc/test-int/seller-ready.js';
 import { fan as fanHeaders, FakeIdentity, testMedia } from '../../core-svc/test/support.js';
 import { loginFor } from '../../core-svc/test-int/roles.js';
@@ -59,7 +74,11 @@ import {
   PromPaymentConfirmSignals,
   PromPgCallGuardSignals,
   StaticPaymentGateways,
+  SyncEscrow,
+  TossPaymentGateway,
 } from '../src/modules/payment/server.js';
+import { DrizzleSettlementStore, HttpProductSettlementSource, ManualPortonePayoutGateway, MemoryReauthVerifier, MemorySettlementPaymentSource, Settlements, UnavailableTossPayoutGateway } from '../src/modules/settlement/index.js';
+import { noApprovals, noSaleSuspensions } from '../test/settlement-support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { until, warmHotPool } from './support.js';
 import { paymentEventsReaderFromEnv } from '../../purchase-svc/src/modules/booking/adapters/payment-events-reader.js';
@@ -68,6 +87,7 @@ const WEB = 'https://www.it.example';
 const SIM_KEY = 'sim_sk_merch_e2e';
 const CONSENT = '2026-11-09';
 const LIMITED = 3;
+const INTERNAL_TOKEN = 'merch-e2e-internal';
 
 let pgc: PostgresContainer | undefined;
 let valkey: ValkeyContainer | undefined;
@@ -83,6 +103,8 @@ let core: Awaited<ReturnType<typeof createService>>;
 let confirmRunner: PaymentConfirmRunner;
 let results: MerchPaymentResults;
 let unclaimed: MerchUnclaimed;
+/** 릴레이 하나. 두 파드의 겹침은 둘을 만들어 본다 */
+let relayPod: () => { escrow: MerchEscrow; returns: MerchReturns; refunds: MerchRefundRetry; warned: string[] };
 let tickets: TicketService;
 const closeAll: (() => Promise<void> | void)[] = [];
 const identity = new FakeIdentity();
@@ -114,6 +136,7 @@ const eventPaymentRows = async (eventId: string, paymentId: string) => Number((a
 const orderRow = async (orderId: string) => (await coreAdmin.pool.query<{ status: string; payment_id: string | null; amount: number }>('select status, payment_id, amount from merch_order where id = $1', [orderId])).rows[0];
 
 beforeAll(async () => {
+  vi.stubEnv('PEAKET_INTERNAL_TOKEN', INTERNAL_TOKEN);
   const [p, v] = await Promise.allSettled([startPostgres(), startValkey()]);
   if (p.status === 'fulfilled') pgc = p.value;
   if (v.status === 'fulfilled') valkey = v.value;
@@ -147,7 +170,9 @@ beforeAll(async () => {
   const checkoutSignals = new PromPaymentCheckoutSignals().register(metrics.registry);
   const store = new DrizzlePaymentStore({ database: payHot, batchDatabase: payHot });
   const gateway = new SimulatorPaymentGateway({ baseUrl: simUrl, secretKey: SIM_KEY, clientKey: 'sim_ck_merch_e2e', readTimeoutMs: 2_500 });
-  const gateways = new StaticPaymentGateways([gateway]);
+  // 택배 굿즈의 예치 상점은 토스로만 결제한다. 어댑터는 운영 것이고 주소만 시뮬레이터다
+  const toss = new TossPaymentGateway({ baseUrl: simUrl, secretKey: SIM_KEY, clientKey: 'sim_ck_merch_toss' });
+  const gateways = new StaticPaymentGateways([gateway, toss]);
   const entry = new DrizzleEntryPause({ database: payHot });
   const prepareCheckout = new PrepareCheckout({
     selection: new CachedPgSelectionReader({ reader: new DrizzlePgSelection({ database: payHot }), clock: systemClock }),
@@ -172,6 +197,7 @@ beforeAll(async () => {
       batchGet: new BatchGetPaymentStates({ reader: store, signals: cmdSignals }),
       prepareCheckout,
       cancelPayment,
+      syncEscrow: new SyncEscrow({ reader: store, gateways, guards }),
     },
     () => undefined,
   );
@@ -223,6 +249,18 @@ beforeAll(async () => {
   const orders = new DrizzleShopOrderStore(coreApp, coreClock);
   results = new MerchPaymentResults({ store: orders, stock, payments, clock: coreClock });
   unclaimed = new MerchUnclaimed({ store: orders, payments, clock: coreClock });
+  const escrowClient = new GrpcMerchEscrow(`127.0.0.1:${payGrpc.port}`);
+  closeAll.push(() => escrowClient.close());
+  relayPod = () => {
+    const warned: string[] = [];
+    const logger = { warn: (x: object) => void warned.push(String((x as { kind?: string }).kind)) };
+    return {
+      escrow: new MerchEscrow({ store: new DrizzleMerchEscrowStore(coreApp), escrow: escrowClient, clock: coreClock, logger }),
+      returns: new MerchReturns({ store: new DrizzleMerchReturnStore(coreApp, coreClock), clock: coreClock, logger }),
+      refunds: new MerchRefundRetry({ store: orders, payments, clock: coreClock }),
+      warned,
+    };
+  };
   await warmHotPool(payHot);
 }, 240_000);
 
@@ -233,6 +271,7 @@ afterAll(async () => {
   await Promise.allSettled([redis?.close(), coreApp?.close(), corePartner?.close(), coreAdmin?.close(), adminPay?.close(), payHot?.close()]);
   valkey?.stop();
   pgc?.stop();
+  vi.unstubAllEnvs();
 });
 
 const json = (res: { payload: string }) => {
@@ -593,5 +632,179 @@ describe('굿즈 결제 실제 연결(core-svc → payment-svc → 시뮬레이�
     await runConfirm(orderId, (s) => s === 'APPROVED');
     await pullUntil(orderId, 'PAID');
     expect((await adminPay.pool.query('select count(*)::int as n from payment where order_id = $1', [orderId])).rows[0].n).toBe(1);
+  }, 120_000);
+});
+
+describe('택배 굿즈의 예치와 반품 환급(core-svc ↔ payment-svc ↔ 토스 모양의 시뮬레이터)', () => {
+  const HOUR = 3_600_000;
+  const DAY = 24 * HOUR;
+
+  /** 상품 둘을 담은 택배 주문을 결제까지 끝낸다. 예치는 구매자가 결제창에서 고른 때만 걸린다 */
+  async function paidDelivery(choosesEscrow: boolean) {
+    const products = [await postProduct({ name: '택배 응원봉', price: 20_000, limitedQty: null, fulfillments: ['DELIVERY'] }), await postProduct({ name: '택배 엽서', price: 7_000, limitedQty: null, fulfillments: ['DELIVERY'] })].map((p) => String(p.productId));
+    const account = randomUUID();
+    const made = await fanCall(account, 'POST', '/v1/shop/orders', {
+      fulfillment: 'DELIVERY',
+      items: products.map((productId) => ({ productId, quantity: 1 })),
+      delivery: { recipientName: '김배송', recipientPhone: '01098765432', postalCode: '04524', address: '서울특별시 중구 세종대로 1' },
+      consents: { provisionToSeller: true, consentVersion: CONSENT },
+    });
+    expect(made.statusCode, made.payload).toBe(201);
+    const orderId = String(json(made).orderId);
+    const { amount } = (await orderRow(orderId))!;
+    const started = await fanCall(account, 'POST', `/v1/shop/orders/${orderId}/payments`, {});
+    expect(started.statusCode, started.payload).toBe(201);
+    const { pg, attemptId, checkout } = json(started) as { pg: string; attemptId: string; checkout: { orderId: string; amount: number; escrowProducts: unknown[] } };
+    expect(pg).toBe('TOSS');
+    const paymentKey = await simAuth({ orderId: checkout.orderId, amount: checkout.amount, ...(choosesEscrow ? { escrowProducts: checkout.escrowProducts } : {}) });
+    const accepted = await fanCall(account, 'POST', `/v1/shop/orders/${orderId}/payment-acceptance`, { pg: 'TOSS', paymentKey, amount, attemptId });
+    expect(accepted.statusCode, accepted.payload).toBe(202);
+    await runConfirm(orderId, (status) => status === 'APPROVED');
+    await pullUntil(orderId, 'PAID');
+    const items = (await coreAdmin.pool.query<{ id: string; product_id: string }>('select id, product_id from merch_order_item where order_id = $1', [orderId])).rows;
+    const itemIds = products.map((productId) => items.find((i) => i.product_id === productId)!.id);
+    return { orderId, account, amount, paymentKey, products, itemIds };
+  }
+  type Delivery = Awaited<ReturnType<typeof paidDelivery>>;
+
+  const partner = (method: 'GET' | 'PUT' | 'POST', url: string, body?: unknown) =>
+    core.http.inject({ method, url, headers: { ...identity.partner(PROMOTER), 'idempotency-key': randomUUID(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { payload: JSON.stringify(body) }) });
+  const itemsOf = async (o: Delivery) => {
+    const { rows } = await coreAdmin.pool.query<{ id: string; status: string; delivered_at: Date | null; version: string }>('select id, status, delivered_at, xmin::text as version from merch_order_item where order_id = $1', [o.orderId]);
+    return o.itemIds.map((id) => rows.find((i) => i.id === id)!);
+  };
+  /** 판매자가 주문의 두 상품을 한 상자로 보낸다(ADR-0649) */
+  const ship = async (o: Delivery, trackingNo: string) => {
+    const items = (await itemsOf(o)).map((i) => ({ itemId: i.id, version: Number(i.version) }));
+    const sent = await partner('PUT', `/v1/partner/merch-orders/${o.orderId}/shipment`, { carrier: 'CJ', trackingNo, items });
+    expect(sent.statusCode, sent.payload).toBe(200);
+  };
+  const escrowOf = async (o: Delivery) =>
+    (await coreAdmin.pool.query<{ escrow: boolean; checked: boolean; confirmed: Date | null; next_at: Date | null }>('select escrow, escrow_checked_at is not null as checked, purchase_confirmed_at as confirmed, escrow_next_at as next_at from merch_order where id = $1', [o.orderId])).rows[0]!;
+  const simGet = async (path: string) => {
+    const res = await fetch(`${simUrl}${path}`, { headers: { authorization: `Basic ${Buffer.from(`${SIM_KEY}:`).toString('base64')}` } });
+    expect(res.status, path).toBe(200);
+    return (await res.json()) as Record<string, unknown>;
+  };
+  /** 결제사에 등록된 송장. 상품마다 하나여야 한다 */
+  const trackingAtPg = async (o: Delivery) => {
+    const { escrowKey } = await simGet(`/v1/payments/${o.paymentKey}`);
+    const { deliveryIds } = (await simGet(`/v2/escrows/${String(escrowKey)}`)).entityBody as { deliveryIds: string[] };
+    const deliveries = await Promise.all(deliveryIds.map(async (id) => (await simGet(`/v2/deliveries/${id}`)).entityBody as { targetId: string; shipment: { carrierCode: string; trackingNumber: string } }));
+    expect(new Set(deliveries.map((d) => d.targetId)).size).toBe(deliveries.length);
+    return deliveries.map((d) => `${d.shipment.carrierCode}:${d.shipment.trackingNumber}`);
+  };
+  /** 정산은 결제한 주가 끝난 뒤의 시각으로 한다. 원천은 core-svc의 실제 내부 경로다 */
+  async function settlementsAt(nowMs: number) {
+    const server = createServer((req, res) => {
+      void (async () => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        const r = await core.http.inject({ method: req.method === 'POST' ? 'POST' : 'GET', url: req.url ?? '/', headers: req.headers as Record<string, string>, ...(chunks.length > 0 ? { payload: Buffer.concat(chunks) } : {}) });
+        res.writeHead(r.statusCode, { 'content-type': 'application/json' }).end(r.payload);
+      })();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    closeAll.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const clock = fakeClock({ now: nowMs });
+    await ensureOutboxPartitions(adminPay, clock);
+    return new Settlements({
+      store: new DrizzleSettlementStore(adminPay, clock),
+      payments: new MemorySettlementPaymentSource(),
+      products: new HttpProductSettlementSource(`http://127.0.0.1:${(server.address() as { port: number }).port}`, INTERNAL_TOKEN),
+      eventCommission: { rateBp: async () => 1000 },
+      approvals: noApprovals,
+      saleSuspensions: noSaleSuspensions,
+      gateways: [new ManualPortonePayoutGateway(), new UnavailableTossPayoutGateway()],
+      reauth: new MemoryReauthVerifier(),
+      clock,
+    });
+  }
+
+  test('P-T91 ② P-T92 ①② J-T53 ① 예치를 고른 주문: 두 파드가 함께 돌아도 송장은 상품마다 하나이고, 고치면 바뀌며, 배송 완료와 구매 확정을 받아 상품 정산서에 한 번 든다', async () => {
+    const o = await paidDelivery(true);
+    const [one, two] = [relayPod(), relayPod()];
+    await one.escrow.tick();
+    expect(await escrowOf(o)).toMatchObject({ escrow: true, checked: true, confirmed: null });
+    expect(await trackingAtPg(o)).toEqual([]);
+
+    // 한 시간 뒤에 볼 차례지만 송장을 넣으면 바로 본다
+    await ship(o, '688000005001');
+    const ticks = await Promise.all([one.escrow.tick(), two.escrow.tick()]);
+    expect(ticks.reduce((sum, t) => sum + t.failed, 0)).toBe(0);
+    expect(await trackingAtPg(o)).toEqual(['CJ:688000005001', 'CJ:688000005001']);
+    await ship(o, '688000005002');
+    expect(await one.escrow.tick()).toEqual({ synced: 1, failed: 0 });
+    expect(await trackingAtPg(o)).toEqual(['CJ:688000005002', 'CJ:688000005002']);
+    expect(await one.escrow.tick()).toEqual({ synced: 0, failed: 0 });
+
+    try {
+      await simPost(`/sim/escrows/${o.paymentKey}/delivered`, {});
+      offsetMs = HOUR + 1_000;
+      expect(await one.escrow.tick()).toEqual({ synced: 1, failed: 0 });
+      expect((await itemsOf(o)).map((i) => [i.status, i.delivered_at !== null])).toEqual([['DELIVERED', true], ['DELIVERED', true]]);
+
+      // 확정 전에는 정산하지 않는다
+      const kstNow = new Date(Date.now() + 9 * HOUR);
+      const monday = Date.UTC(kstNow.getUTCFullYear(), kstNow.getUTCMonth(), kstNow.getUTCDate() - ((kstNow.getUTCDay() + 6) % 7));
+      const week = { periodStart: new Date(monday).toISOString().slice(0, 10), periodEnd: new Date(monday + 6 * DAY).toISOString().slice(0, 10) };
+      const settlements = await settlementsAt(monday + 8 * DAY);
+      const gross = async () => (await settlements.listProduct(PROMOTER, { limit: 20 })).items.map((s) => s.grossAmount);
+      await settlements.calculateProduct(week);
+      expect(await gross()).toEqual([]);
+
+      await simPost(`/sim/escrows/${o.paymentKey}/confirmed`, {});
+      offsetMs = 2 * HOUR + 2_000;
+      await Promise.all([one.escrow.tick(), two.escrow.tick()]);
+      const confirmed = await escrowOf(o);
+      expect(confirmed.next_at).toBeNull();
+      expect(Math.abs(confirmed.confirmed!.getTime() - Date.now())).toBeLessThan(60_000);
+
+      // 결제사 흉내로 낸 주문은 정산서를 만들 수 없어 원천에서 빠진다
+      const paidWith = (pg: string) => coreAdmin.pool.query('update merch_order set pg = $2 where id = $1', [o.orderId, pg]);
+      await paidWith('SIMULATOR');
+      await settlements.calculateProduct(week);
+      expect(await gross()).toEqual([]);
+      await paidWith('TOSS');
+      await settlements.calculateProduct(week);
+      await settlements.calculateProduct(week);
+      expect(await gross()).toEqual([o.amount]);
+    } finally {
+      offsetMs = 0;
+    }
+    expect(one.warned).toEqual([]);
+  }, 120_000);
+
+  test('P-T92 ③ P-T86 ① 예치를 고르지 않은 주문: 확인한 뒤부터 일부 반품을 받고, 두 파드가 함께 돌아도 결제사 부분 취소는 반품 배송비를 뺀 금액으로 한 번이다', async () => {
+    const o = await paidDelivery(false);
+    await ship(o, '688000005101');
+    await coreAdmin.pool.query("update merch_order_item set status = 'DELIVERED', delivered_at = now() where order_id = $1", [o.orderId]);
+    const askReturn = () => fanCall(o.account, 'POST', `/v1/shop/orders/${o.orderId}/returns`, { itemIds: [o.itemIds[0]], reason: 'CHANGE_OF_MIND' });
+    const early = await askReturn();
+    expect([early.statusCode, json(early).type]).toEqual([409, 'escrow-partial-not-allowed']);
+
+    const [one, two] = [relayPod(), relayPod()];
+    await one.escrow.tick();
+    expect(await escrowOf(o)).toEqual({ escrow: false, checked: true, confirmed: null, next_at: null });
+    const asked = await askReturn();
+    expect(asked.statusCode, asked.payload).toBe(200);
+    const arrived = await partner('POST', `/v1/partner/merch-order-items/${o.itemIds[0]}/arrival-confirmation`);
+    expect(arrived.statusCode, arrived.payload).toBe(200);
+
+    await Promise.all([one.returns.tick(), two.returns.tick()]);
+    await Promise.all([one.refunds.tick(), two.refunds.tick()]);
+    // 상품 20,000원 − 반품 배송비 3,000원. 남은 상품과 처음 배송비는 그대로다
+    const refunded = 17_000;
+    const atPg = await simPayment(o.paymentKey);
+    expect(atPg.cancels?.map((c) => c.cancelAmount)).toEqual([refunded]);
+    expect(atPg.balanceAmount).toBe(o.amount - refunded);
+    expect((await adminPay.pool.query('select status, cancelled_amount::int as cancelled from payment where order_id = $1', [o.orderId])).rows).toEqual([{ status: 'PARTIAL_CANCELED', cancelled: refunded }]);
+    expect((await itemsOf(o)).map((i) => i.status)).toEqual(['REFUNDED', 'DELIVERED']);
+    expect((await coreAdmin.pool.query('select amount, return_fee, status, kind from merch_refund where order_id = $1', [o.orderId])).rows).toEqual([{ amount: refunded, return_fee: 3_000, status: 'CANCELLED', kind: 'RETURN' }]);
+
+    // 다음 바퀴는 아무것도 하지 않는다
+    expect(await one.returns.tick()).toEqual({ refunds: 0, cases: 0 });
+    expect(await one.refunds.tick()).toMatchObject({ picked: 0 });
+    expect((await simPayment(o.paymentKey)).cancels).toHaveLength(1);
   }, 120_000);
 });
