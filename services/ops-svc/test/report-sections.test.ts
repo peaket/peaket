@@ -69,7 +69,7 @@ describe('공연 리포트의 절(analytics §8.2)', () => {
     expect(report.appeals).toEqual({ openedCount: 3, decidedCount: 2, upheldCount: 1 });
   });
 
-  test('A-T28 ⑨ 운영 기록이 실리지 않은 회차의 이의는 0건이라고 적지 않고 아직 셀 수 없다고 적는다(ADR-0703 결정 2)', async () => {
+  test('A-T28 ④ 운영 기록이 실리지 않은 회차의 이의는 0건이라고 적지 않고 아직 셀 수 없다고 적는다(ADR-0703 결정 2)', async () => {
     const bot = (ROW.bot as [string, number | string, number][]).map(([line, n, ok]) => [line, n, line.startsWith('APPEAL_') ? 0 : ok]);
     const { report, markdown } = await reportOf({ ...ROW, bot });
     expect(report).not.toHaveProperty('appeals');

@@ -39,7 +39,7 @@ test.each([
   ['MEDIUM', 'MEDIUM', 'pass'],
   ['LARGE', 'SMALL', 'pass'],
   [undefined, 'SMALL', 'unknown'],
-] as const)('C-T25 ⑪ 규모 %s 회차의 수요 예측 상단이 %s 등급에 들면 권고 항목은 %s다(ADR-0078)', async (scale, suggestedScale, status) => {
+] as const)('C-T25 ① 규모 %s 회차의 수요 예측 상단이 %s 등급에 들면 권고 항목은 %s다(ADR-0078)', async (scale, suggestedScale, status) => {
   const forecasts = { latest: async () => ({ expectedUpper: 150_000, suggestedScale, computedAtMs: T30 }) };
   const service = new ReadinessService({ schedules: coreAnswer(scale), probe, forecasts, judgements: new MemoryJudgementStore(new MemoryAuditChain()), now: () => T30, accountRef: () => 'ref' });
   const { items } = await service.view(randomUUID());
@@ -47,7 +47,7 @@ test.each([
   expect(items).toHaveLength(READINESS_ITEMS.length);
 });
 
-test('C-T25 ⑪ 예측 줄이 없거나 읽지 못하면 통과로 보이지 않고, 다른 항목은 그대로 보인다', async () => {
+test('C-T25 ① 예측 줄이 없거나 읽지 못하면 통과로 보이지 않고, 다른 항목은 그대로 보인다', async () => {
   const statusWith = async (latest: () => Promise<undefined>) => {
     const service = new ReadinessService({ schedules: coreAnswer('SMALL'), probe, forecasts: { latest }, judgements: new MemoryJudgementStore(new MemoryAuditChain()), now: () => T30, accountRef: () => 'ref' });
     const { items, preview } = await service.view(randomUUID());
