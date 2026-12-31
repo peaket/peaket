@@ -279,7 +279,7 @@ flowchart LR
 
 | 산출물 | 저장 위치 | 식별자 | 증명 |
 | --- | --- | --- | --- |
-| 서비스 이미지 10개, 앱 서버 이미지 2개, 작업 이미지(close-runner, ranking-publisher, rt-pulse, freeze-calendar, evidence-collector, alert-issue-relay(추천 적용 2026-11-23, F-01-6 계획), inv-forensics(조사 계산기 CLI. 후보 계산 스케줄러가 부르는 같은 CLI는 ops-svc 이미지의 `/opt/inv-forensics`에도 굽는다, 추천 적용 2026-12-03, ADR-0403). 마이그레이션 잡, `audit-anchor`·`waf-block-expirer`(ops-svc 이미지), `image-worker`·`seatmap-worker`·`core-webhook-dispatcher`(core-svc 이미지)는 서비스 이미지의 별도 명령이다, §7.2·ADR-0075·0161·0162), 스트림 작업자 이미지 4개(analytics-ingest, ops-rt, trust-reassess, inv-ingest, ADR-0099·0171). 한 프로세스 합본 `peaket/bundle`은 v1 측정 무대의 시험 도구라 게시하지 않는다(로컬·CI에서 푸시 없이만 빌드하고 `PEAKET_ENV` local·ci에서만 시작한다. 추천 적용 2026-11-10, BUILD_ORDER PRF-215, 코드 리뷰) | 운영 설계: ECR(계정별, 태그 변경 금지). 포트폴리오 기간: GHCR(GitHub 컨테이너 레지스트리) 공개 패키지 `ghcr.io/<조직>/<이미지>`. 공개 패키지는 저장·전송이 무료이고 익명으로 받을 수 있으며, cosign 서명과 출처 증명이 ECR과 같은 방식으로 붙는다(GitHub 문서, 2026-10-28 확인). 어느 쪽이든 다이제스트로만 참조한다(추천 적용 2026-10-28, 기술 검토 중간-063) | 다이제스트 | SBOM, 서명, 출처 증명 |
+| 서비스 이미지 10개, 앱 서버 이미지 2개, 작업 이미지(close-runner, rt-pulse, freeze-calendar, evidence-collector, alert-issue-relay(추천 적용 2026-11-23, F-01-6 계획), inv-forensics(조사 계산기 CLI. 후보 계산 스케줄러가 부르는 같은 CLI는 ops-svc 이미지의 `/opt/inv-forensics`에도 굽는다, 추천 적용 2026-12-03, ADR-0403). 마이그레이션 잡, `audit-anchor`·`waf-block-expirer`(ops-svc 이미지), `image-worker`·`seatmap-worker`·`core-webhook-dispatcher`(core-svc 이미지)는 서비스 이미지의 별도 명령이다, §7.2·ADR-0075·0161·0162), 스트림 작업자 이미지 4개(analytics-ingest, ops-rt, trust-reassess, inv-ingest, ADR-0099·0171). 한 프로세스 합본 `peaket/bundle`은 v1 측정 무대의 시험 도구라 게시하지 않는다(로컬·CI에서 푸시 없이만 빌드하고 `PEAKET_ENV` local·ci에서만 시작한다. 추천 적용 2026-11-10, BUILD_ORDER PRF-215, 코드 리뷰) | 운영 설계: ECR(계정별, 태그 변경 금지). 포트폴리오 기간: GHCR(GitHub 컨테이너 레지스트리) 공개 패키지 `ghcr.io/<조직>/<이미지>`. 공개 패키지는 저장·전송이 무료이고 익명으로 받을 수 있으며, cosign 서명과 출처 증명이 ECR과 같은 방식으로 붙는다(GitHub 문서, 2026-10-28 확인). 어느 쪽이든 다이제스트로만 참조한다(추천 적용 2026-10-28, 기술 검토 중간-063) | 다이제스트 | SBOM, 서명, 출처 증명 |
 | 내부 패키지(contracts, platform, ds, telemetry, validation, api-client, console-contract) | 게시하지 않는다. `peaket`의 `packages/`에서 `workspace:`로 잇는다(ADR-0165) | 저장소 태그 | 그 패키지를 담은 이미지·정적 자산의 증명 |
 | 프론트엔드 정적 자산 | S3(AWS의 파일 저장소)의 배포별 경로. 파일 이름에 내용 해시를 넣고, 보존 기간이 지나면 지운다. 허용한 확장자만 올리고 소스 맵은 올리지 않는다 | 빌드 ID(커밋 SHA) | 파일 해시 목록과 출처 증명, 앱마다 정적 자산 묶음의 CycloneDX SBOM(추천 적용 2026-10-21, ADR-0079 결정 22·23) |
 | dbt 프로젝트 | 이미지로 포장(저장 위치는 첫 행과 같다: 운영 설계 ECR, 포트폴리오 GHCR) | 다이제스트 | SBOM, 서명, 출처 증명 |
@@ -523,7 +523,7 @@ flowchart LR
 | Envoy 게이트웨이 프록시 | Envoy Gateway가 관리하는 롤링(Envoy: 요청을 받아 안쪽 서비스로 넘기는 프록시 서버), PDB | 게이트웨이 SLI(실제로 재는 서비스 품질 값) | 이전 버전 | §6.4 |
 | Kafka 소비자·워커(notify, Outbox 릴레이) | 한 파드씩 롤링 | 소비 지연, 오류 | 롤링 | §6.5 |
 | 스트림 작업자 | 롤링(새 파드 1개를 먼저 띄우고 우아한 종료) | 첫 묶음 성공, 관제 실시간 표 신선도(심장 박동), 소비 밀림, 거절 수 | 이전 이미지로 롤링 | §6.5 |
-| CronJob·Job(close-runner, ranking-publisher, 정산 작업, freeze-calendar, audit-anchor, waf-block-expirer) | 다음 실행부터 새 버전 | 실행 결과 | 이전 이미지 | 실행 중인 작업은 옛 버전으로 끝낸다 |
+| CronJob·Job(close-runner, 정산 작업, freeze-calendar, audit-anchor, waf-block-expirer) | 다음 실행부터 새 버전 | 실행 결과 | 이전 이미지 | 실행 중인 작업은 옛 버전으로 끝낸다 |
 | Next.js 앱 서버(web, partner) | 카나리 | 오류·지연·RUM | 중단 | §6.6 |
 | 정적 자산·PWA·MF 원격 | 배포별 경로에 추가만 하고 목록을 바꾼다 | E2E | 목록을 되돌린다 | §6.6 |
 | 엣지 함수 | 개발 단계에서 시험한 뒤 게시 | 시험 이벤트 | 이전 코드 다시 게시 | §6.6 |
