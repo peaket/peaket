@@ -24,7 +24,7 @@ const GATE = '동문';
 /** 탈퇴할 때 바로 지우는 identity-svc의 표(docs/features/identity.md §8) */
 const IDENTITY_TABLES = ['account_provider', 'device', 'consent', 'account_contact_ref', 'identity_verification'];
 /** 탈퇴 사건을 받아 core-svc가 지우는 표 */
-const CORE_TABLES = ['wish', 'push_subscription', 'notification_subscription', 'notification_inbox'];
+const CORE_TABLES = ['wish', 'push_subscription', 'notification_subscription'];
 
 const wish = (fan, event, expected = [204]) => fan.client.call('찜하기', `PUT /v1/productions/${event.productionId}/wish`, { expected });
 const hasRow = (stage, db, table, accountId) => stage.rows(db, `select 1 as found from ${table} where account_id = ${lit(accountId)}`).length > 0;
@@ -70,9 +70,14 @@ async function checkErased({ stage, results, event, leaver }) {
   results.same('구매 서비스: 예매자 정보를 옮길 탈퇴 계정으로 적는다', hasRow(stage, 'purchase', 'retention.withdrawn_account', accountId), true);
 
   let left;
-  const isErased = async () => hasRow(stage, 'core', 'retention.withdrawn_account', accountId) && Object.keys((left = rowsLeft(stage, 'core', CORE_TABLES, accountId))).length === 0;
+  // 탈퇴의 환급이 끝났다는 알림은 탈퇴 사건보다 늦게 올 수 있다. 그것은 정비가 다시 지우므로 탈퇴 전의 알림과 나눠 센다
+  const inbox = () => stage.rows('core', `select i.created_at > w.withdrawn_at as "isLate" from notification_inbox i join retention.withdrawn_account w on w.account_id = i.account_id where i.account_id = ${lit(accountId)}`);
+  const earlier = () => inbox().filter((row) => !row.isLate).length;
+  const isErased = async () => hasRow(stage, 'core', 'retention.withdrawn_account', accountId) && Object.keys((left = rowsLeft(stage, 'core', CORE_TABLES, accountId))).length === 0 && earlier() === 0;
   await waitFor('공연 서비스의 파기', isErased, { timeoutMs: 90_000, everyMs: 3_000 }).catch(() => undefined);
-  results.same('공연 서비스: 찜과 알림함, 알림 신청을 지운다', left, {});
+  results.same('공연 서비스: 찜과 알림함, 알림 신청을 지운다', [left, earlier()], [{}, 0]);
+  const lateCount = inbox().length;
+  if (lateCount > 0) results.skip('공연 서비스: 탈퇴 뒤에 온 환급 알림도 지운다', `${lateCount}건. 정비(withdrawal-separate와 같은 바퀴)가 나중에 지움`);
 
   const [{ hasBuyer }] = stage.rows('purchase', `select buyer_name is not null as "hasBuyer" from purchase_order where id = ${lit(paid.orderId)}`);
   if (hasBuyer) results.skip('구매 서비스: 예매자 이름과 번호를 보존 전용 표로 옮긴다', '하루 한 번 도는 정비(order-buyer-separate)가 옮김');
