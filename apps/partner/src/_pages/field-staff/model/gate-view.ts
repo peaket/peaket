@@ -20,7 +20,7 @@ const REJECT_CANON: readonly { code: string; label: string; verdict: '거부' | 
   { code: 'NO_ENTRY_RECORD', label: '입장 기록 없음', verdict: '확인 필요' },
 ];
 
-/** 계약 밖 사유가 와도 원문 코드를 숨기지 않고 아는 이름만 붙인다 */
+/** 다섯 사유 밖의 이름. 여기에도 없는 사유는 원문 코드를 숨기지 않는다 */
 const REJECT_EXTRA: Record<string, string> = {
   INVALID_QR: '유효하지 않은 QR',
   UNSUPPORTED_VERSION: '지원하지 않는 QR 판',
@@ -229,7 +229,7 @@ function rejectRowsOf({ rejects, checks }: ReasonCounts): OpsRejectRow[] {
   });
   const extra = [...(rejects ?? [])]
     .filter(([code, n]) => n > 0 && !REJECT_CANON.some((r) => r.code === code))
-    .map(([code, n]) => ({ key: code, reason: `${REJECT_EXTRA[code] ?? code}(${code})`, verdict: '거부', count: casesText(n) }));
+    .map(([code, n]) => ({ key: code, reason: REJECT_EXTRA[code] ?? `그 밖의 사유(${code})`, verdict: '거부', count: casesText(n) }));
   return [...known, ...extra];
 }
 
