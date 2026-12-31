@@ -24,7 +24,7 @@ export function AcceptButtons({ seat, path, keep }: { seat: string; path: string
           거절
         </Button>
       </div>
-      <p className="t-xs muted text-center lg:text-right">받은 뒤 입장할 휴대폰에서 등록해야 QR이 나옵니다</p>
+      <p className="t-xs muted text-center lg:text-right">받은 뒤 입장할 휴대폰에서 티켓을 열면 QR이 나옵니다</p>
     </div>
   );
 }
