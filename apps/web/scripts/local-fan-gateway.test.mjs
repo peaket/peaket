@@ -115,6 +115,13 @@ test('I-T45 쓰기 요청은 Origin이 소비자 웹 출처여야 하고, CORS�
   assert.equal(bad.status, 403);
 });
 
+test('I-T45 본문이 있는 DELETE(탈퇴의 남은 표 확인)도 본문을 그대로 넘긴다', async () => {
+  const body = JSON.stringify({ confirmCancelUnusedTickets: true });
+  const r = await call('/v1/identity/account', { method: 'DELETE', headers: { origin: WEB, 'content-type': 'application/json' }, body });
+  assert.equal(r.status, 200);
+  assert.deepEqual([last().method, last().url, last().body], ['DELETE', '/v1/identity/account', body]);
+});
+
 test('I-T45 토큰 갱신 경로에만 쿠키를 넘기고, identity가 준 쿠키 둘을 그대로 돌려준다', async () => {
   const r = await call('/v1/identity/access-tokens', { method: 'POST', headers: { origin: WEB, cookie: '__Secure-peaket_rt=r1; __Secure-peaket_at=old' } });
   assert.equal(r.status, 204);

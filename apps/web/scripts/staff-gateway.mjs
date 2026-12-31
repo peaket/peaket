@@ -59,8 +59,13 @@ function forward(upstream, path, method, headers, body) {
       });
     });
     req.on('error', reject);
-    if (body === undefined) req.end();
-    else req.end(body);
+    if (body === undefined) {
+      req.end();
+      return;
+    }
+    // 길이 머리는 받은 것을 떼고 새로 단다. DELETE는 Node가 스스로 달지 않아 본문이 다음 요청으로 읽힌다
+    req.setHeader('content-length', body.length);
+    req.end(body);
   });
 }
 
