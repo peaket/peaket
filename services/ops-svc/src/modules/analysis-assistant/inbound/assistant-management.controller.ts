@@ -8,7 +8,7 @@ import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, Ro
 import type { FastifyReply } from 'fastify';
 import type { z } from 'zod';
 import { parseIfMatch } from '../../admin-accounts/index.js';
-import { versionMissing } from '../application/problems.js';
+import { emptySettings, versionMissing } from '../application/problems.js';
 import { Reviews } from '../application/reviews.js';
 import { Settings, type SettingsChange } from '../application/settings.js';
 import { actorOf } from './assistant.controller.js';
@@ -48,6 +48,8 @@ export class AssistantManagementController {
   ) {
     const version = parseIfMatch(ifMatch);
     if (version === null) throw versionMissing();
+    // 생성 스키마는 계약의 minProperties를 거르지 못한다
+    if (Object.keys(body).length === 0) throw emptySettings();
     return withVersion(reply, settingsView(await this.settings.change(actorOf(me), { ...body, version } as SettingsChange)));
   }
 

@@ -3,6 +3,7 @@ import { ProblemError } from '@peaket/platform';
 
 export const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
 export const emptyQuestion = (): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail: '질문을 적어 주세요' });
+export const emptySettings = (): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail: '바꿀 설정을 하나 이상 보내 주세요' });
 export const assistantClosed = (): ProblemError => new ProblemError({ type: 'analysis-assistant-closed', status: 503, title: '분석 도우미를 아직 켜지 않았습니다' });
 export const limitReached = (): ProblemError => new ProblemError({ type: 'analysis-limit-reached', status: 429, title: '분석 도우미에 물을 수 있는 횟수를 다 썼습니다' });
 export const questionRunning = (): ProblemError => new ProblemError({ type: 'analysis-question-running', status: 409, title: '앞 질문의 답을 만들고 있습니다' });

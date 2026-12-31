@@ -61,5 +61,9 @@ describe('분석 도우미 API', () => {
     expect((await call('POST', url, commander, { text: '가'.repeat(501) })).statusCode).toBe(400);
     expect((await call('POST', url, commander, { text: '   ' })).statusCode).toBe(400);
     expect((await call('DELETE', `/v1/ops/analysis-pins/${OWN}`, commander)).statusCode).toBe(404);
+    const before = await call('GET', '/v1/ops/analysis-settings', commander);
+    const etag = String(before.headers.etag);
+    expect((await call('PATCH', '/v1/ops/analysis-settings', { ...commander, 'if-match': etag }, {})).statusCode).toBe(400);
+    expect((await call('GET', '/v1/ops/analysis-settings', commander)).headers.etag).toBe(etag);
   });
 });

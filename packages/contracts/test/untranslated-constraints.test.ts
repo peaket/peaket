@@ -33,6 +33,9 @@ describe('못 옮기는 제약의 위치', () => {
   test('중간085_계약에서생성기가못옮기는제약은_적어둔위치뿐이다', () => {
     // 파트너 웹훅 본문(우리가 보내는 값)의 조건부 필수. 웹훅을 만드는 notify 쪽이 보낼 때 맞춘다
     const known = [
+      // 빈 고치기 본문. 분석 도우미 설정(ADR-0714)과 규칙 돌려 보기(ADR-0701)의 처리기가 400과 422로 거른다
+      'openapi:components.schemas.AnalysisSettingsUpdate.minProperties',
+      'openapi:components.schemas.FraudRuleThresholdChanges.minProperties',
       'openapi:components.schemas.PartnerWebhookEvent.properties.data.oneOf[5].if',
       'openapi:components.schemas.PartnerWebhookEvent.properties.data.oneOf[5].then',
       'openapi:components.schemas.PartnerWebhookEvent.properties.data.oneOf[5].else',
