@@ -184,16 +184,18 @@ export class PartnerStaffInvitations {
       accountIds.length === 0 ? undefined : this.scanCounts?.staffScanCounts({ eventId, accountIds }).catch(() => undefined),
       hasSeller ? this.walkupRecords?.staffWalkupSales(eventId).catch(() => undefined) : undefined,
     ]);
-    // 건수는 회차와 계정으로 센 값이다. 다시 초대한 사람은 가장 새 배정(명단의 앞줄)에만 적어 두 번 세어 보이지 않게 한다
-    const counted = new Set<string>();
+    // 건수는 회차와 계정으로 센 값이다. 다시 초대한 사람은 가장 새 배정(명단의 앞줄)에만 적어 두 번 세어 보이지 않게 한다.
+    // 판매 기록은 매표 담당이었던 줄 가운데 가장 새 줄에 적는다. 역할을 바꿔 다시 초대해도 판매와 취소가 사라지지 않는다
+    const scanned = new Set<string>();
+    const sold = new Set<string>();
+    const isFirst = (seen: Set<string>, accountId: string): boolean => !seen.has(accountId) && seen.add(accountId) !== undefined;
     return rows.map(({ accountId, ...view }) => {
-      if (accountId === null || counted.has(accountId)) return view;
-      counted.add(accountId);
+      if (accountId === null) return view;
       const { scans, overrides } = counts?.get(accountId) ?? { scans: 0, overrides: 0 };
       return {
         ...view,
-        ...(counts ? { scanCount: scans, overrideCount: overrides } : {}),
-        ...(walkups && view.role === 'box_office' ? { walkupSales: walkups.get(accountId) ?? NO_WALKUP_SALES } : {}),
+        ...(counts && isFirst(scanned, accountId) ? { scanCount: scans, overrideCount: overrides } : {}),
+        ...(walkups && view.role === 'box_office' && isFirst(sold, accountId) ? { walkupSales: walkups.get(accountId) ?? NO_WALKUP_SALES } : {}),
       };
     });
   }

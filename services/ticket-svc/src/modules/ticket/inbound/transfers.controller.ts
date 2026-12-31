@@ -31,6 +31,7 @@ const OfferResponse = z.object({
   status: z.enum(['OFFERED', 'ACCEPTED', 'REJECTED', 'WITHDRAWN', 'EXPIRED', 'RECLAIMED']),
   expiresAt: z.iso.datetime({ offset: true }),
   eventId: z.string(),
+  seatLabel: z.string().optional(),
   withdrawReason: z.enum(['SENDER', 'EVENT_CANCELLED', 'EVENT_POSTPONED', 'OTHER']).optional(),
   counterpartNickname: z.string().optional(),
 });
@@ -146,7 +147,7 @@ export class TransfersController {
         idempotencyKey: idem.key,
         ...(reauthToken === undefined ? {} : { reauthToken }),
       });
-      return { offerId: v.offerId, ticketId: v.ticketId, role: v.role, status: v.status, expiresAt: v.expiresAt, eventId: v.eventId, ...(v.withdrawReason ? { withdrawReason: v.withdrawReason } : {}) };
+      return { offerId: v.offerId, ticketId: v.ticketId, role: v.role, status: v.status, expiresAt: v.expiresAt, eventId: v.eventId, ...(v.seatLabel === undefined ? {} : { seatLabel: v.seatLabel }), ...(v.withdrawReason ? { withdrawReason: v.withdrawReason } : {}) };
     } catch (e) {
       if (codeOnly(e)) problem(e);
       throw e;
@@ -176,6 +177,7 @@ export class TransfersController {
           status: v.status,
           expiresAt: v.expiresAt,
           eventId: v.eventId,
+          ...(v.seatLabel === undefined ? {} : { seatLabel: v.seatLabel }),
           ...(v.withdrawReason === undefined ? {} : { withdrawReason: v.withdrawReason }),
           ...(v.counterpartNickname === undefined ? {} : { counterpartNickname: v.counterpartNickname }),
         })),

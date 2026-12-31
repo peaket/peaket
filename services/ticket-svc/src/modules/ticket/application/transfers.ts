@@ -91,6 +91,8 @@ export interface TransferOfferView {
   readonly status: TransferStatus;
   readonly expiresAt: string;
   readonly eventId: string;
+  /** 좌석 이름(예 R구역 12열 7번). 여러 장을 넘길 때 어느 표인지 가린다 */
+  readonly seatLabel?: string;
   /** WITHDRAWN일 때만. 받는 사람에게 사유를 가린 공개 값이다 */
   readonly withdrawReason?: PublicWithdrawReason;
   /** 상대(보낸 사람/받는 사람)의 가린 닉네임. identity를 못 부르면 칸이 없다 */
@@ -229,7 +231,7 @@ export class Transfers {
     const items = await Promise.all(
       page.offers.map(async (o) => {
         const counterpart = await this.counterpartNicknameOf(o, accountId);
-        return this.#view(o, accountId, o.eventId, counterpart);
+        return this.#view(o, accountId, o, counterpart);
       }),
     );
     return {
@@ -291,7 +293,7 @@ export class Transfers {
     const out = await this.d.store.createOffer(offer, nowMs);
     if (out.kind === 'REJECTED') throw new TransferError(errorOfCreate(out.reason));
     const counterpart = await this.counterpartNicknameOf(out.offer, accountId);
-    return this.#view(out.offer, accountId, t.eventId, counterpart);
+    return this.#view(out.offer, accountId, t, counterpart);
   }
 
   async getOffer(i: { readonly offerId: string; readonly accountId: string }): Promise<TransferOfferView> {
@@ -301,7 +303,7 @@ export class Transfers {
     if (!offer || (offer.fromAccountId !== accountId && offer.toAccountId !== accountId)) throw new TransferError('NOT_FOUND');
     const t = await this.d.store.ticket(offer.ticketId);
     const counterpart = await this.counterpartNicknameOf(offer, accountId);
-    return this.#view(offer, accountId, t?.eventId ?? '', counterpart);
+    return this.#view(offer, accountId, t, counterpart);
   }
 
   async accept(i: { readonly offerId: string; readonly accountId: string; readonly idempotencyKey?: string }): Promise<TransferOfferView> {
@@ -310,7 +312,7 @@ export class Transfers {
     const out = await this.d.store.accept({ offerId, accountId, nowMs: this.d.clock.now() });
     if (out.kind === 'REJECTED') throw new TransferError(errorOfDecide(out.reason));
     const t = await this.d.store.ticket(out.offer.ticketId);
-    return this.#view(out.offer, accountId, t?.eventId ?? '');
+    return this.#view(out.offer, accountId, t);
   }
 
   async reject(i: { readonly offerId: string; readonly accountId: string; readonly idempotencyKey?: string }): Promise<TransferOfferView> {
@@ -319,7 +321,7 @@ export class Transfers {
     const out = await this.d.store.reject({ offerId, accountId, nowMs: this.d.clock.now() });
     if (out.kind === 'REJECTED') throw new TransferError(errorOfDecide(out.reason));
     const t = await this.d.store.ticket(out.offer.ticketId);
-    return this.#view(out.offer, accountId, t?.eventId ?? '');
+    return this.#view(out.offer, accountId, t);
   }
 
   async withdraw(i: { readonly offerId: string; readonly accountId: string; readonly idempotencyKey?: string }): Promise<TransferOfferView> {
@@ -328,7 +330,7 @@ export class Transfers {
     const out = await this.d.store.withdraw({ offerId, accountId, nowMs: this.d.clock.now() });
     if (out.kind === 'REJECTED') throw new TransferError(errorOfDecide(out.reason));
     const t = await this.d.store.ticket(out.offer.ticketId);
-    return this.#view(out.offer, accountId, t?.eventId ?? '');
+    return this.#view(out.offer, accountId, t);
   }
 
   /** 돌려주기. 재인증(FAN_SENSITIVE/TICKET_RETURN) → 행 잠금 안 판정 */
@@ -441,14 +443,15 @@ export class Transfers {
     }
   }
 
-  #view(offer: TransferOfferRecord, accountId: string, eventId: string, counterpartNickname?: string): TransferOfferView {
+  #view(offer: TransferOfferRecord, accountId: string, ticket: { readonly eventId: string; readonly seatLabel?: string } | undefined, counterpartNickname?: string): TransferOfferView {
     return {
       offerId: offer.offerId,
       ticketId: offer.ticketId,
       role: offer.fromAccountId === accountId ? 'SENDER' : 'RECIPIENT',
       status: offer.status,
       expiresAt: new Date(offer.expiresAtMs).toISOString(),
-      eventId,
+      eventId: ticket?.eventId ?? '',
+      ...(ticket?.seatLabel === undefined ? {} : { seatLabel: ticket.seatLabel }),
       ...(offer.status === 'WITHDRAWN' ? { withdrawReason: publicWithdrawReasonOf(offer.withdrawReason) } : {}),
       ...(counterpartNickname === undefined ? {} : { counterpartNickname }),
     };

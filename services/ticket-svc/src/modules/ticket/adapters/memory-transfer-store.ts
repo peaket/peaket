@@ -154,7 +154,10 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
     const rows = [...this.offers.values()]
       .filter((o) => o.toAccountId === input.recipientAccountId && o.fromAccountId !== o.toAccountId && (wanted === undefined || wanted.has(o.status)))
       .sort((a, b) => b.createdAtMs - a.createdAtMs || b.offerId.localeCompare(a.offerId))
-      .map((o): TransferOfferListRow => ({ ...o, eventId: this.o.tickets.tickets.get(o.ticketId)?.eventId ?? '' }))
+      .map((o): TransferOfferListRow => {
+        const t = this.o.tickets.tickets.get(o.ticketId);
+        return { ...o, eventId: t?.eventId ?? '', ...(t?.seatLabel === undefined ? {} : { seatLabel: t.seatLabel }) };
+      })
       .filter((o) => o.eventId !== '');
     const after =
       input.cursor === undefined

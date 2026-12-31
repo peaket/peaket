@@ -52,6 +52,7 @@ export type RecipientLookupClaim = { readonly kind: 'ALLOWED'; readonly lookupId
 /** 받은 요청 목록 한 줄(회차 ID는 ticket에서 읽어 붙인다) */
 export interface TransferOfferListRow extends TransferOfferRecord {
   readonly eventId: string;
+  readonly seatLabel?: string;
 }
 
 export interface ListTransfersInput {

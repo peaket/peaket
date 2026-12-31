@@ -235,7 +235,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
           ),
     );
     const rows = await this.o.database.db
-      .select({ offer: transferOffer, eventId: ticket.eventId })
+      .select({ offer: transferOffer, eventId: ticket.eventId, seatLabel: ticket.seatLabel })
       .from(transferOffer)
       .innerJoin(ticket, eq(ticket.id, transferOffer.ticketId))
       .where(where)
@@ -244,7 +244,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
     const page = rows.slice(0, input.limit);
     const last = page[page.length - 1];
     return {
-      offers: page.map((r): TransferOfferListRow => ({ ...recordOf(r.offer), eventId: r.eventId })),
+      offers: page.map((r): TransferOfferListRow => ({ ...recordOf(r.offer), eventId: r.eventId, ...(r.seatLabel === null ? {} : { seatLabel: r.seatLabel }) })),
       ...(rows.length > input.limit && last ? { nextCursor: { createdAtMs: last.offer.createdAt.getTime(), offerId: last.offer.id } } : {}),
     };
   }

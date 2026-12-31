@@ -419,6 +419,21 @@ describe('파트너 현장 스태프 초대 서버 [GAT-210, BAT-450B]', () => {
     expect(await listed()).toEqual({ 'a-1': undefined, 'a-2': undefined, 'a-3': undefined });
   });
 
+  test('BX-T20 ⑦ 매표 담당을 해제하고 다른 역할로 다시 초대해도, 판매 기록은 매표 담당이었던 가장 새 줄에 남는다', async () => {
+    const row = (id: string, role: 'box_office' | 'gate_staff', status: 'ASSIGNED' | 'REVOKED') => store.assignments.set(id, { id, accountId: STAFF, role, status, eventId: EVENT, promoterId: TENANT, invitedBy: PA, validFromMs: NOW, validUntilMs: NOW + HOUR });
+    row('a-1', 'box_office', 'REVOKED');
+    row('a-2', 'box_office', 'REVOKED');
+    row('a-3', 'gate_staff', 'ASSIGNED');
+    counts.byAccount.set(STAFF, { scans: 7, overrides: 0 });
+    walkups.byAccount.set(STAFF, { saleCount: 15, canceledCount: 3, reissueCount: 1, needsReview: true });
+    const { items } = json(await list()) as { items: Record<string, unknown>[] };
+    expect(items.map((r) => [r.assignmentId, r.scanCount, (r.walkupSales as { needsReview: boolean } | undefined)?.needsReview])).toEqual([
+      ['a-3', 7, undefined],
+      ['a-2', undefined, true],
+      ['a-1', undefined, undefined],
+    ]);
+  });
+
   test('I-T102 ② ticket-svc가 답하지 않으면 건수 없이 명단을 준다', async () => {
     store.assignments.set('a-1', { id: 'a-1', accountId: STAFF, status: 'ASSIGNED', eventId: EVENT, role: 'gate_staff', promoterId: TENANT, invitedBy: PA, validFromMs: NOW, validUntilMs: NOW + HOUR });
     counts.isDown = true;

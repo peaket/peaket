@@ -148,12 +148,15 @@ describe('양도 HTTP', () => {
   });
 
   test('[ASVS v5.0.0-8.2.2] 양도 요청 조회·수락은 보낸 사람·받는 사람만 한다(남의 요청은 같은 404)', async () => {
-    tickets.tickets.set(TICKET, { ...accountTicketOf(tickets, TICKET), accountId: PAYER, eventStartsAtMs: NOW + 72 * HOUR, transferPending: false, status: 'ACTIVE' });
+    tickets.tickets.set(TICKET, { ...accountTicketOf(tickets, TICKET), accountId: PAYER, eventStartsAtMs: NOW + 72 * HOUR, transferPending: false, status: 'ACTIVE', seatLabel: 'R구역 12열 7번' });
     const created = await post(`/v1/tickets/${TICKET}/transfers`, PAYER, { recipientRef: ref(FRIEND) }, KEY(5), { 'x-reauth-token': 'r' });
     expect(created.statusCode).toBe(201);
     const offerId = (JSON.parse(created.payload) as { offerId: string }).offerId;
     expect((await get(`/v1/transfers/${offerId}`, PAYER)).statusCode).toBe(200);
-    expect((await get(`/v1/transfers/${offerId}`, FRIEND)).statusCode).toBe(200);
+    const received = await get(`/v1/transfers/${offerId}`, FRIEND);
+    expect(received.statusCode).toBe(200);
+    // 받는 사람도 어느 좌석인지 보고 정한다(SCR-041)
+    expect(JSON.parse(received.payload)).toMatchObject({ seatLabel: 'R구역 12열 7번' });
     expect((await get(`/v1/transfers/${offerId}`, OTHER)).statusCode).toBe(404);
     expect((await post(`/v1/transfers/${offerId}/acceptance`, OTHER, {}, KEY(6))).statusCode).toBe(404);
   });
