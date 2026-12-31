@@ -12,6 +12,7 @@ import { AccountError } from '../src/modules/session/application/account-error.j
 import { CheckScannerSession } from '../src/modules/session/application/check-scanner-session.js';
 import { EndScannerSession } from '../src/modules/session/application/end-scanner-session.js';
 import { ListScannerSessions } from '../src/modules/session/application/list-scanner-sessions.js';
+import { ListSignedInDevices } from '../src/modules/session/application/list-signed-in-devices.js';
 import type { ReauthOperation } from '../src/modules/session/domain/session.js';
 import { ISSUER, kit, newKey } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -246,5 +247,32 @@ describe('I-T89 PostgreSQL', () => {
     expect(await terminatedAt(seeded.scannerSessionId)).toEqual(new Date(clock.now()));
     expect(await events(s.accountId)).toEqual([{ accountId: s.accountId, sessionId: seeded.scannerSessionId, reason: 'LOGOUT', terminatedAt: new Date(clock.now()).toISOString() }]);
     expect((await t.check.run({ scannerSessionId: seeded.scannerSessionId, deviceId: seeded.deviceId })).valid).toBe(false);
+  });
+});
+
+describe('관제가 묻는 기기의 스태프 로그인(PostgreSQL, SCR-029, ADR-0653)', () => {
+  test('ADR-0653 끝난 세션과 만료된 세션(정각 포함)은 로그인이 아니고, 별명이 없는 스태프도 로그인이다. 물은 차례대로 한 줄씩 답한다', async () => {
+    const t = await setup();
+    const [named, unnamed, ended, expired] = [await t.login('pg-dev-1'), await t.login('pg-dev-2'), await t.login('pg-dev-3'), await t.login('pg-dev-4')];
+    await q('update account set nickname = $2 where id = $1', [named.accountId, '문지기']);
+    await q('update account set nickname = null where id = $1', [unnamed.accountId]);
+    const [namedDevice, unnamedDevice, endedDevice, expiredDevice] = [
+      (await t.seed(named)).deviceId,
+      (await t.seed(unnamed, { expiresInMs: 1_001 })).deviceId,
+      (await t.seed(ended)).deviceId,
+      (await t.seed(expired, { expiresInMs: 1_000 })).deviceId,
+    ];
+    expect(await t.staff.terminateScannerSessionsByDevice({ deviceId: endedDevice, reason: 'DEVICE_REVOKED', nowMs: clock.now() })).toBe(1);
+    clock.advance(1_000);
+    const neverUsed = uuid(0xffffff);
+
+    const asked = [expiredDevice, unnamedDevice.toUpperCase(), endedDevice, namedDevice, neverUsed];
+    expect(await new ListSignedInDevices(t.staff, clock).run(asked)).toEqual([
+      { deviceId: expiredDevice, isSignedIn: false, nickname: '' },
+      { deviceId: unnamedDevice, isSignedIn: true, nickname: '' },
+      { deviceId: endedDevice, isSignedIn: false, nickname: '' },
+      { deviceId: namedDevice, isSignedIn: true, nickname: '문지기' },
+      { deviceId: neverUsed, isSignedIn: false, nickname: '' },
+    ]);
   });
 });
