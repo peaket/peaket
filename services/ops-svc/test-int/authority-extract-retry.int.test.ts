@@ -250,7 +250,7 @@ const BASE = '/v1/ops/compliance/data-requests';
 const ITEMS = ['POSTS'];
 
 /** 접수 → 추출 요청 → 다른 commander 승인. 승인 응답의 상태를 돌려준다 */
-async function approvedThrough(svc: Ops, subjects: { kind: string; value: string }[] = [{ kind: 'ACCOUNT_ID', value: T1 }]) {
+async function approvedThrough(svc: Ops, subjects: { kind: string; value: string }[] = [{ kind: 'ACCOUNT_ID', value: T1 }], o: { fileSource?: 'EVIDENCE_BUNDLE'; dueInMs?: number } = {}) {
   const operator = identity.ops('operator');
   const commander = identity.ops('commander');
   const created = await post(svc, BASE, operator, {
@@ -258,7 +258,7 @@ async function approvedThrough(svc: Ops, subjects: { kind: string; value: string
     agencyName: '한국콘텐츠진흥원',
     kind: 'REPORT',
     receivedAt: iso(clock.now() - HOUR),
-    dueAt: iso(clock.now() + 72 * HOUR),
+    dueAt: iso(clock.now() + (o.dueInMs ?? 72 * HOUR)),
     legalBasis: '공연법 제4조의3',
     purpose: '부정 판매 조사',
     subjects,
@@ -271,7 +271,7 @@ async function approvedThrough(svc: Ops, subjects: { kind: string; value: string
   const id = json(created).requestId as string;
   const requested = await post(svc, `${BASE}/${id}/extraction-requests`, operator, { dataItems: ITEMS, reason: '필요 최소 범위 CT78' }, { 'x-reauth-token': reauth.issue(operator) });
   expect(requested.statusCode, requested.payload).toBe(202);
-  const approved = await post(svc, `${BASE}/${id}/approvals`, commander, {}, { 'x-reauth-token': reauth.issue(commander) });
+  const approved = await post(svc, `${BASE}/${id}/approvals`, commander, o.fileSource ? { fileSource: o.fileSource } : {}, { 'x-reauth-token': reauth.issue(commander) });
   expect(approved.statusCode, approved.payload).toBe(200);
   return { id, operator, status: json(approved).status as string };
 }
@@ -333,6 +333,31 @@ describe('실패한 뽑기의 다시 뽑기(실제 DB·S3)', () => {
     expect(await extractedAudits(id)).toBe(1);
     expect(await objectsOf(id)).toHaveLength(1);
     expect((await submissionRows(id)).rows).toHaveLength(1);
+  }, 120_000);
+});
+
+describe('증거 묶음으로 내기로 한 요청은 다시 뽑지 않는다(ADR-0620)', () => {
+  test('FX-T20 C-T78 다시 뽑기와 머문 건수는 증거 묶음을 기다리는 요청만 빼고, 고르는 칸이 없던 때의 승인은 그대로 센다', async () => {
+    coreDown = true;
+    const waiting = await approvedThrough(opsA, undefined, { fileSource: 'EVIDENCE_BUNDLE', dueInMs: 24 * HOUR });
+    const stuck = await approvedThrough(opsA);
+    const old = await approvedThrough(opsA);
+    await adminDb.query("update data_request set extraction_scope = extraction_scope - 'fileSource' where id = $1", [old.id]);
+    const scopes = await adminDb.query<{ source: string | null }>("select extraction_scope ->> 'fileSource' as source from data_request where id = any($1::uuid[]) order by array_position($1::uuid[], id)", [[waiting.id, stuck.id, old.id]]);
+    expect(scopes.rows.map((r) => r.source)).toEqual(['EVIDENCE_BUNDLE', 'EXTRACTION', null]);
+
+    // 제출 기한은 묶음을 기다리는 요청도 지켜야 하므로 가장 이른 기한에는 넣는다
+    const approvedAt = clock.now();
+    expect(await records.approvedExtractionBacklog()).toEqual({ count: 2, oldestApprovedAtMs: approvedAt, earliestDueAtMs: approvedAt + 24 * HOUR });
+
+    coreDown = false;
+    clock.advance(PAST_CLAIM_WINDOW_MS);
+    // 기한이 가장 이른 묶음 요청이 한 자리를 차지해 뒤의 요청을 막지 않는다
+    expect(await opsA.app.get(DataRequests).retryExtractions({ limit: 1 })).toEqual({ picked: 1, extracted: 1, failed: 0 });
+    await jobOf(opsA).runOnce();
+    expect(await Promise.all([waiting.id, stuck.id, old.id].map(statusOf))).toEqual(['APPROVED', 'EXTRACTED', 'EXTRACTED']);
+    expect(await objectsOf(waiting.id)).toEqual([]);
+    expect(await records.approvedExtractionBacklog()).toMatchObject({ count: 0, earliestDueAtMs: approvedAt + 24 * HOUR });
   }, 120_000);
 });
 
