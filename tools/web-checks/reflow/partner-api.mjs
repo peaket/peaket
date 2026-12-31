@@ -167,6 +167,7 @@ export const partnerRoutes = {
     onlineSaleEndsAt: '2026-10-25T08:00:00.000Z',
     startsAt: LIVE_EVENT.startsAt,
   },
+  [`${EVENT_PATH}/extra-opens`]: { items: [] },
   [`${EVENT_PATH}/live-snapshot`]: () => ({ asOf: new Date().toISOString(), nextUpdateAt: new Date(Date.now() + 60_000).toISOString(), sold: 1204, remaining: 1196, projectedSoldOutAt: null, waiting: 9214, queueEntries: 48_000, sections: [{ sectionId: 'R1', remaining: 700 }, { sectionId: 'S1', remaining: 496 }], soldPerMinute: [{ minute: '2026-10-14T11:00:00.000Z', sold: 120 }, { minute: '2026-10-14T11:01:00.000Z', sold: 84 }] }),
   [`${EVENT_PATH}/staff`]: { items: [{ assignmentId: '0190f3a1-7c2e-7a00-8000-000000000501', eventId: LIVE_EVENT.eventId, nickname: '도윤', role: 'gate_lead', status: 'ASSIGNED' }], nextCursor: null },
   [`${EVENT_PATH}/gate-status`]: { devices: [{ deviceId: '0190f3a1-7c2e-7a00-8000-000000000801', name: '동문-04', placement: { gateZone: '동문', mode: 'IN', version: 1 }, ready: true, packageSeq: 3, lastSyncAt: '2026-10-25T08:59:00.000Z', pendingUploads: 0, staffLoggedIn: true }, { deviceId: '0190f3a1-7c2e-7a00-8000-000000000802', name: '예비-01', ready: false, pendingUploads: 0 }], ticketsByZone: { 동문: 1200, 서문: 1088 }, entriesByZone: { 동문: 812 }, rejectsByReason: {}, openFlags: 0, boothCount: 2, overrideCount: 1 },

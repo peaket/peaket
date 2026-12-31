@@ -165,6 +165,15 @@ test('D-T8 NOT NULL DEFAULT 추가와 NOT VALID 제약은 통과한다', () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
+test('D-T8 같은 파일에서 막 만든 표의 제약은 통과하고, 이미 있던 표의 제약은 여전히 막는다', () => {
+  const check = (table) => {
+    const root = migrationRoot({ '0000_expand.sql': `CREATE TABLE "invitation" ("id" uuid PRIMARY KEY);\nALTER TABLE "${table}" ADD CONSTRAINT "fk" FOREIGN KEY ("id") REFERENCES "public"."seat"("id");` });
+    return run(['n1', '--root', root, '--files', 'services/core-svc/migrations/0000_expand.sql']).status;
+  };
+  assert.equal(check('invitation'), 0);
+  assert.equal(check('account'), 1);
+});
+
 // 되돌리기 하한(docs/devops.md §7.1 5·§7.2 '되돌리기 하한'·§7.3, ADR-0467 결정 3·4). 실행기 쪽 규칙은 packages/platform/test/migrations.test.ts의 D-T55 ④다.
 const FLOOR = '-- peaket:rollback-floor';
 

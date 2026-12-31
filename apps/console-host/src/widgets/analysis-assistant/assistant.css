@@ -16,6 +16,10 @@
     box-shadow: 0 6px 20px rgb(0 0 0 / 0.2);
     cursor: pointer;
   }
+  /* 떠 있는 단추가 화면 맨 아래의 단추를 덮지 않게, 끝까지 내리면 본문이 단추 위로 올라오게 한다 */
+  html[data-assistant='button'] .cs-main {
+    padding-bottom: 92px;
+  }
   .assistant-window {
     position: fixed;
     right: 24px;

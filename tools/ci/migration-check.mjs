@@ -32,6 +32,7 @@ const errors = [];
 const line = (path, message) => errors.push(`막음: ${path}: ${message}`);
 const rel = (path) => relative(ROOT, path).split('\\').join('/');
 const read = (path) => readFileSync(path, 'utf8');
+const tableKey = (name) => name.replaceAll('"', '').toLowerCase();
 
 /** 파일의 되돌리기 하한: 표시가 없으면 {}, 맞으면 { floor }, 자리나 값이 틀리면 { error } */
 function rollbackFloor(sql, name, names) {
@@ -191,7 +192,10 @@ function n1() {
     if (/\bRENAME\s+COLUMN\b/i.test(sql)) line(rel(path), 'RENAME COLUMN은 N-1 비호환 축소다');
     if (/\bSET\s+NOT\s+NULL\b/i.test(sql)) line(rel(path), 'SET NOT NULL은 N-1 비호환 축소다');
     if (/\bALTER\s+COLUMN\s+\S+\s+TYPE\b/i.test(sql)) line(rel(path), 'ALTER COLUMN TYPE은 N-1 비호환 축소다');
-    for (const match of sql.matchAll(/ADD\s+CONSTRAINT[\s\S]*?(?=;|$)/gi)) {
+    // 같은 파일에서 막 만든 표에는 행이 없어 검사가 오래 잠그지 않는다
+    const created = new Set([...sql.matchAll(/\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?("?\w+"?)\s*\(/gi)].map((m) => tableKey(m[1])));
+    for (const match of sql.matchAll(/ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?("?\w+"?)\s+ADD\s+CONSTRAINT[^;]*|ADD\s+CONSTRAINT[^;]*/gi)) {
+      if (match[1] !== undefined && created.has(tableKey(match[1]))) continue;
       if (!/NOT\s+VALID/i.test(match[0])) line(rel(path), 'ADD CONSTRAINT는 NOT VALID로 먼저 더한다');
     }
   }

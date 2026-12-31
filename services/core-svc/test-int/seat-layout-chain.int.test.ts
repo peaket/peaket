@@ -236,7 +236,8 @@ describe('승인된 좌석맵이 구매 서버까지 간다(실제 PostgreSQL·V
     const wish = { auto: { firstTierId: 'R', count: 2, wheelchair: false, allowSplit: false } };
     const auto = await (await enter(autoShow.eventId)).hold(wish);
     expect([...auto.seatIds].sort()).toEqual(autoShow.seats.filter((s) => s.row === '1' && [5, 6].includes(s.number)).map((s) => s.seatId).sort());
-    // 직접 고르는 회차는 희망 조건을 받지 않는다
+    // 직접 고르는 회차는 희망 조건을 받지 않는다. 승인 전에 본 '설정 없음'은 1초까지 남으므로 승인된 사본을 읽을 때까지 기다린다
+    await expect.poll(async () => (await seatMap.config(show.eventId))?.seatAssignment, { timeout: 5_000 }).toBe('PICK');
     await expect((await enter(show.eventId)).hold(wish)).rejects.toMatchObject({ code: 'AUTO_NOT_FOR_EVENT' });
 
     // 실시간 서버가 묻는 구역 수도 같은 판이다

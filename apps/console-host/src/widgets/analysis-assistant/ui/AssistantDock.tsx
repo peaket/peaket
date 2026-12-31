@@ -11,6 +11,13 @@ const AssistantWindow = lazy(() => import(/* webpackChunkName: "analysis-assista
 /** 계정과 IP를 질문에 옮겨 적어 밖으로 보내는 일을 막는다 */
 const isInvestigation = (pathname: string): boolean => pathname === '/investigations' || pathname.startsWith('/investigations/');
 
+/** 본문이 비켜 줄 자리. 비킬 것이 없으면 undefined */
+function layoutOf({ isShown, isOpen, isWide }: { isShown: boolean; isOpen: boolean; isWide: boolean }): 'button' | 'wide' | undefined {
+  if (!isShown) return undefined;
+  if (!isOpen) return 'button';
+  return isWide ? 'wide' : undefined;
+}
+
 export function AssistantDock() {
   const { session, scope } = useHost();
   const { pathname } = useLocation();
@@ -18,17 +25,17 @@ export function AssistantDock() {
   const isWide = useAssistantStore((s) => s.isWide);
   const isHiddenByScreen = useAssistantStore((s) => s.isHidden);
   const isShown = canUseAssistant(session.role) && !isHiddenByScreen && !isInvestigation(pathname);
-  const isWideOpen = isShown && isOpen && isWide;
+  const layout = layoutOf({ isShown, isOpen, isWide });
   const button = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
 
-  // 넓게 볼 때는 본문을 덮지 않고 옆으로 민다(assistant.css)
+  // 본문이 도우미에 덮이지 않게 자리를 비운다: 단추만 있으면 아래쪽, 넓게 볼 때는 옆쪽(assistant.css)
   useEffect(() => {
-    if (!isWideOpen) return undefined;
+    if (!layout) return undefined;
     const { dataset } = document.documentElement;
-    dataset.assistant = 'wide';
+    dataset.assistant = layout;
     return () => void delete dataset.assistant;
-  }, [isWideOpen]);
+  }, [layout]);
   // 접으면 초점이 단추로 돌아온다
   useEffect(() => {
     if (wasOpen.current && !isOpen) button.current?.focus();

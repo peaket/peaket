@@ -50,7 +50,7 @@ describe('BAT-197 표본 검토 시작 조립', () => {
     // 뿌리 모듈이 표본 검토 모듈을 DB·메모리 두 갈래에 모두 싣는다
     expect(appModule.match(/BotReviewModule\.register\(/g)).toHaveLength(2);
     expect(appModule).toMatch(/BotReviewModule\.register\(\{ database: o\.database, \.\.\.\(o\.botReview \?\? \{\}\) \}\)/);
-    expect(appModule).toMatch(/BotReviewModule\.register\(\{ \.\.\.\(o\.botReview \?\? \{\}\) \}\)/);
+    expect(appModule).toMatch(/BotReviewModule\.register\(\{ \.\.\.\(o\.botReview \?\? \{\}\), store: botReviews \}\)/);
     // 배정 작업 실행 스크립트
     expect(pkg.scripts['assign-bot-review']).toBe('node dist/bot-review-assign.js');
     // 배포 값: trust gRPC·분석 ClickHouse·원천 선택
