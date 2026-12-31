@@ -40,10 +40,11 @@ async function verifyPhone(stage, client, person) {
 
 /**
  * 예매할 수 있는 새 팬
+ * @param {{ provider?: string, phone?: string }} [o] phone은 정해진 번호가 필요할 때만 준다. 없으면 무작위다
  * @returns {Promise<{ person: ReturnType<typeof newPerson>, accountId: string, sessionId: string, client: Client }>}
  */
-export async function createFan(stage, label = 'fan', { provider } = {}) {
-  const person = newPerson(label, provider);
+export async function createFan(stage, label = 'fan', { provider, phone } = {}) {
+  const person = { ...newPerson(label, provider), ...(phone === undefined ? {} : { phone }) };
   const client = new Client({ base: URLS.fanApi, origin: URLS.web, refreshPath: '/v1/identity/access-tokens' });
   const login = async () => {
     const session = await createSession({ ...person, kind: 'fan' }, grpcPortOf(stage));

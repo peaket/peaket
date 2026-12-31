@@ -2,7 +2,7 @@
 // 호스트 개발 스택(2026-12-18): Docker는 PostgreSQL·Valkey·Kafka·ClickHouse·Prometheus만 띄우고, 서비스는 호스트 Node로 실행해
 // 서비스 src/를 고치면 감지해서 그 서비스만 tsc로 다시 굽고 재시작한다. kind/데모 이미지 재빌드는 쓰지 않는다.
 // 데이터는 `.cache/peaket-dev/snapshot/`에 한 번 떠 둔 시드 스냅샷을 쓴다. 없으면 로컬 kind 데모 무대에서 `snapshot`으로 만든다.
-// 쓰는 법(저장소 뿌리): node tools/local/dev-stack.mjs up [--no-frontends] | down [--all] | reset | snapshot | status
+// 쓰는 법(저장소 뿌리): node tools/local/dev-stack.mjs up [--no-frontends] [--solapi-sim] | down [--all] | reset | snapshot | status
 import { randomBytes } from 'node:crypto';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,6 +16,7 @@ import { preparePrometheus, PROMETHEUS_VOLUME } from './dev-prometheus.mjs';
 import { readinessMeasures, startReadinessExporter } from './dev-readiness.mjs';
 import { closeEnv, DBT_INSTALL, dbtBin, grantReaders, ingestEnv, keepClosing } from './dev-warehouse.mjs';
 import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, localTossPayoutEnv, parsePgSecrets, PORTONE_KEYS, PORTONE_PROVIDERS_KEY, portoneTestKeys } from './local-pg.mjs';
+import { localSolapiEnv } from './local-solapi.mjs';
 import { notYetOpenEventIds, staleQueueKeys } from './queue-state.mjs';
 import { prepareSnapshotSql } from './snapshot-sql.mjs';
 import { watchSource } from './source-watch.mjs';
@@ -89,6 +90,7 @@ const P = Object.freeze({
   mockSiteverify: 28921,
   imageHttp: 28922,
   localEdge: 28923,
+  solapiSim: 28924,
   web: 3000,
   partner: 3001,
   consoleHost: 3002,
@@ -116,7 +118,7 @@ const BIN = Object.freeze({
 });
 
 const usage = () => {
-  console.error('쓰는 법: node tools/local/dev-stack.mjs up [--no-frontends] | down [--all] | reset | snapshot | status');
+  console.error('쓰는 법: node tools/local/dev-stack.mjs up [--no-frontends] [--solapi-sim] | down [--all] | reset | snapshot | status');
   process.exit(2);
 };
 
@@ -838,7 +840,7 @@ function ensureDirs(secretsMod) {
 
 // ---------- 환경값 ----------
 
-function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
+function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false } = {}) {
   const { keys, secret } = secretsMod;
   const tossReady = tossTestKeysReady(pgSecrets);
   const schemaIds = join(DEV, 'schema-ids.json');
@@ -884,6 +886,8 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_TURNSTILE_SECRET: 'local-simulator',
     };
 
+    // 문자·알림톡은 --solapi-sim일 때만 Solapi 흉내로 보낸다. 켜지 않으면 보내는 곳이 없다
+    const solapi = solapiSim ? localSolapiEnv({ simulatorPort: P.solapiSim, coreUrl: `http://127.0.0.1:${P.coreHttp}` }) : undefined;
     const coreSecret = adaptEnv(secret('demo-core'));
     const core = {
       ...common,
@@ -921,6 +925,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       // 알림 이메일은 보내지 않고 파일로 남긴다(.cache/peaket-dev/notify-mail)
       PEAKET_NOTIFY_MAIL_PROVIDER: 'file',
       PEAKET_NOTIFY_MAIL_DIR: join(DEV, 'notify-mail'),
+      ...solapi?.core,
       ...(tossReady ? { PEAKET_PG_DEFAULT: 'TOSS', PEAKET_PG_FALLBACK: 'none' } : {}),
     };
 
@@ -1348,7 +1353,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_PURCHASE_HTTP: `http://127.0.0.1:${P.purchaseHttp}`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
     };
-    return { identity, core, payment, purchase, ticket, ops, opsRt, analyticsIngest, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, ticketRelay, coreRelay, opsRelay, pgSimulator, mockIdv, localEdge, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
+    return { identity, core, payment, purchase, ticket, ops, opsRt, analyticsIngest, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, ticketRelay, coreRelay, opsRelay, pgSimulator, mockIdv, localEdge, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc, ...(solapi ? { solapiSim: solapi.simulator } : {}) };
   });
 }
 
@@ -1592,6 +1597,7 @@ function startEdge(envs, withFrontends) {
   start('mock-oidc', process.execPath, [join(ROOT, 'apps/web/scripts/mock-oidc.mjs'), String(P.oidc)], { env: envs.mockOidc });
   start('mock-idv', process.execPath, [join(ROOT, 'services/identity-svc/scripts/mock-idv.mjs'), String(P.mockIdv)], { env: envs.mockIdv });
   start('mock-siteverify', process.execPath, [join(ROOT, 'tools/local/mock-siteverify.mjs'), String(P.mockSiteverify)], { env: { PEAKET_ENV: 'local' } });
+  if (envs.solapiSim) start('solapi-sim', process.execPath, [join(ROOT, 'tools/local/local-solapi.mjs'), String(P.solapiSim)], { env: envs.solapiSim });
   start('local-edge', process.execPath, [join(ROOT, 'tools/local/local-edge.mjs'), String(P.localEdge)], { env: envs.localEdge });
   start('gateway-web', process.execPath, [join(ROOT, 'apps/web/scripts/local-fan-gateway.mjs'), String(P.gatewayWeb)], { env: envs.gatewayWeb });
   start('gateway-queue', process.execPath, [join(ROOT, 'apps/web/scripts/local-fan-gateway.mjs'), String(P.gatewayQueue)], { env: envs.gatewayQueue });
@@ -1629,7 +1635,8 @@ async function startReadiness(envs) {
 
 async function up(argv) {
   const noFrontends = argv.includes('--no-frontends');
-  const unknown = argv.filter((x) => x !== '--no-frontends');
+  const solapiSim = argv.includes('--solapi-sim');
+  const unknown = argv.filter((x) => x !== '--no-frontends' && x !== '--solapi-sim');
   if (unknown.length) throw new Error(`up의 모르는 인자: ${unknown.join(', ')}`);
   mkdirSync(DEV, { recursive: true });
   const staleStacks = stopOtherStacks();
@@ -1690,7 +1697,7 @@ async function up(argv) {
   const pgSecrets = loadPgSecrets();
   await syncLocalPaymentPg(pgSecrets);
 
-  const envs = await buildEnvs(secretsMod, pgSecrets);
+  const envs = await buildEnvs(secretsMod, pgSecrets, { solapiSim });
   mkdirSync(join(DEV, 'env'), { recursive: true });
   for (const [name, env] of Object.entries(envs)) writeFileSync(join(DEV, 'env', `${name}.json`), JSON.stringify(env, null, 2), { mode: 0o600 });
   rmSync(LOGS, { recursive: true, force: true });
@@ -1719,7 +1726,7 @@ async function up(argv) {
         throw e;
       }
     }
-    for (const port of [P.queueMgmt, P.admissionMgmt, P.purchaseHttp, P.purchaseMgmt, P.paymentMgmt, P.ticketMgmt, P.opsMgmt, P.opsRtMgmt, P.trustMgmt, P.trustGrpc, P.realtimeMgmt, P.queueControl, P.admissionControl, P.purchaseControl, P.paymentControl, P.pgSim, P.imageGrpc, P.imageHttp, P.localEdge]) await waitPort(port, 120_000, `포트 ${port}`);
+    for (const port of [P.queueMgmt, P.admissionMgmt, P.purchaseHttp, P.purchaseMgmt, P.paymentMgmt, P.ticketMgmt, P.opsMgmt, P.opsRtMgmt, P.trustMgmt, P.trustGrpc, P.realtimeMgmt, P.queueControl, P.admissionControl, P.purchaseControl, P.paymentControl, P.pgSim, P.imageGrpc, P.imageHttp, P.localEdge, ...(solapiSim ? [P.solapiSim] : [])]) await waitPort(port, 120_000, `포트 ${port}`);
     await registerLocalPayoutHolder(envs.pgSimulator.PG_SIMULATOR_SECRET_KEY);
     await registerLocalPayoutPartner({ simulatorKey: envs.pgSimulator.PG_SIMULATOR_SECRET_KEY, contractId: envs.payment.PEAKET_PAYOUT_PORTONE_CONTRACT_ID });
     await restoreLocalTossSellers(envs.pgSimulator.PG_SIMULATOR_SECRET_KEY);
