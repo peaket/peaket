@@ -10,7 +10,7 @@ export interface MinuteSalesCardProps {
   /** 그래프를 글로 읽은 것 */
   summary: string;
   round: SaleRound;
-  /** 분당 기록이 모이기 전에 이미 팔린 좌석이 있다 */
+  /** 팔린 좌석이 있다. 그런데 분당 기록이 없으면 첫 판매가 있던 분이 끝나지 않았거나 서버가 지난 기록을 읽지 못한 것이다 */
   hasSold: boolean;
   isLoading: boolean;
 }
@@ -50,6 +50,6 @@ function NoSales({ phase, openAtText, hasSold }: { phase: SalePhase; openAtText:
 function noSalesText(phase: SalePhase, openAtText: string, hasSold: boolean): [title: string, detail: string] {
   if (phase === 'ended') return ['판매가 끝났습니다', '확정 숫자는 공연 결과 리포트에서 봅니다'];
   if (phase === 'before') return ['아직 판매 기록이 없습니다', `오픈 ${openAtText}부터 1분마다 쌓입니다`];
-  if (hasSold) return ['분당 판매를 세기 시작했습니다', '1분마다 쌓입니다. 앞서 팔린 좌석은 위의 판매 좌석 수에 들어 있습니다'];
+  if (hasSold) return ['아직 보일 분당 판매가 없습니다', '1분마다 새로 셉니다. 지금까지 팔린 좌석은 위의 판매 좌석 수에 들어 있습니다'];
   return ['아직 판매 기록이 없습니다', '1분마다 쌓입니다'];
 }

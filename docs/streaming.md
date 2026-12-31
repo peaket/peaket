@@ -294,7 +294,7 @@ ORDER BY (topic, kafka_partition, produced_at)
 TTL toDateTime(produced_at) + INTERVAL 7 DAY;
 ```
 
-읽는 규칙은 회차를 매개변수로 받는 매개변수 뷰(조회할 때 값을 넘겨 쓰는 뷰) 셋에 둔다. `rt.v_cumulative(event_id)`는 누적을 지표·차원·값 행으로 돌려준다. `rt.v_bucket(event_id, from_ts)`는 1초 칸을, `rt.v_freshness()`는 신선도를 돌려준다. 판매 좌석과 판매 금액의 요지는 아래와 같다.
+읽는 규칙은 회차를 매개변수로 받는 매개변수 뷰(조회할 때 값을 넘겨 쓰는 뷰) 넷에 둔다. `rt.v_cumulative(event_id)`는 누적을 지표·차원·값 행으로 돌려준다. `rt.v_bucket(event_id, from_ts)`는 1초 칸을, `rt.v_freshness()`는 신선도를 돌려준다. `rt.v_sold_minute(event_id, from_ts)`는 분마다 늘어난 판매 좌석 수와 `from_ts` 앞의 합을 돌려주고, 모든 줄의 합은 `sold_seats`와 같다. 판매 좌석과 판매 금액의 요지는 아래와 같다.
 
 ```sql
 -- eventKey마다 가장 이른 Kafka 위치의 한 줄만 남긴다(다시 보낸 사건과 다시 읽은 행을 지운다)
@@ -322,11 +322,12 @@ FROM sale WHERE source = 'PAYMENT'
 ```
 
 - 퍼널 단계는 '처음' 표시가 true인 사건의 `eventKey` 서로 다른 개수로 센다(`uniqExact`). 대기열 누적은 `eventKey`로 중복을 지운 `QueueAggregate`의 합이다. 1초 칸은 `toStartOfSecond(occurred_at)`로 나누고, 칸마다 `eventKey`의 서로 다른 개수로 센다.
-- ops-svc는 회차마다 0.5초 [가정]에 한 번 세 뷰를 읽고, 결과를 회차마다 한 번만 계산해 여러 화면(콘솔의 SSE 위젯 흐름(ADR-0100), 파트너 판매 현황의 1분 주기 REST 조회)에 나눠 준다. 1초 칸은 끝난 칸(지금보다 1초 앞까지)만 그린다. 이미 그린 칸에 늦은 사건이 들어오면 다음 조회에서 고쳐 그린다.
+- ops-svc는 회차마다 0.5초 [가정]에 한 번 누적·1초 칸·신선도 뷰를 읽고, 결과를 회차마다 한 번만 계산해 여러 화면(콘솔의 SSE 위젯 흐름(ADR-0100), 파트너 판매 현황의 1분 주기 REST 조회)에 나눠 준다. 1초 칸은 끝난 칸(지금보다 1초 앞까지)만 그린다. 이미 그린 칸에 늦은 사건이 들어오면 다음 조회에서 고쳐 그린다.
 - '최근 10초·60초' 같은 이동 합과 10초 단위 보조 지표는 1초 칸을 더해 구한다. 구간별 증가량(분당 주문 등)은 누적 값의 차이로 구한다.
 - 조회 규칙(추천 적용 2026-10-22, ADR-0086): ops-svc의 `rt` 조회 사용자(`an_rt_reader`)는 설정 프로필에 `force_primary_key = 1`을 둔다. 기본 키(정렬 키)를 쓸 조건이 없는 쿼리는 오류로 막힌다(줄이는 효과까지는 검사하지 않는다, ClickHouse 문서). 뷰는 모두 회차 ID로 정렬 키의 앞을 고른다. 조회마다 실행 시간 상한은 1초 [가정]이다. 회차를 넘나드는 골드 비교 조회는 다른 사용자로 둔다.
 - 진단: 조회 종류별로 `system.query_log`의 `read_rows`·`query_duration_ms`·ProfileEvents `SelectedMarks`를 본다. 26.8은 `EXPLAIN indexes = 1`(인덱스별로 고른 파트와 그래뉼(기본 8,192행 묶음) 수)과 `EXPLAIN ANALYZE`(실제 단계별 시간, 분산 실행 쿼리는 안 됨)를 쓸 수 있다. 성능을 잴 때는 조건 캐시(25.4부터 기본 켬)를 끈다. 켜 두면 같은 쿼리를 되풀이해 잴 때 실제보다 빨라 보인다(추천 적용 2026-10-22, ADR-0086).
 - 파트너 판매 현황은 화면이 1분마다 REST로 묻는다(`GET /v1/partner/events/{eventId}/live-snapshot`, 1분 지연, control-tower §11). ops-svc는 회차마다 1분에 한 번 `rt.v_cumulative` 결과로 계산해 둔 값을 돌려준다. 2026-10-28에 SSE에서 바꿨다(기술 검토 낮음-024).
+- 파트너의 분당 판매는 ops-svc가 읽은 누적의 1분 차이다. 처음 보는 회차이거나 1분이 넘게 읽지 않은 틈이 있으면 `rt.v_sold_minute`으로 지난 180분을 한 번 되짚는다. 팔리지 않은 분은 0이고, 180분 앞에 팔린 좌석이 없으면 첫 판매가 있던 분부터다. 되짚지 못하면 그때부터 쌓고 1분 [가정]마다 다시 묻는다. 이 뷰가 없는 ClickHouse에서도 나머지 값은 그대로 나온다(2027-01-01).
 - 누적은 원시 행에서 다시 세므로, 작업자가 재시작해도 숫자가 뒤로 가지 않는다.
 
 ### 4.4 적재 설정(ClickHouse 삽입)

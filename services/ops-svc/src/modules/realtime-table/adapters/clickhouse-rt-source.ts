@@ -1,11 +1,11 @@
-// 관제 실시간 표 읽기 어댑터(ClickHouse rt 매개변수 뷰 셋과 회차 기준 자료, docs/streaming.md §4.3, ADR-0073·0086, F-04-1).
+// 관제 실시간 표 읽기 어댑터(ClickHouse rt 매개변수 뷰 넷과 회차 기준 자료, docs/streaming.md §4.3, ADR-0073·0086, F-04-1).
 // - 사용자는 an_rt_reader(rt 뷰와 bronze.brz_ref_seat_map만 읽는다, analytics §11). 설정 프로필의 force_primary_key = 1은 배포 몫이다.
 // - 조회마다 max_execution_time = 1초 [가정](streaming §4.3)을 URL 설정으로 보내고, HTTP 상한도 짧게(1.5초) 둔다.
 //   (프로필이 readonly=1이면 설정을 바꿀 수 없으니 프로필에 같은 값을 두거나 readonly=2로 둔다, 배포 몫)
 // - SQL은 고정 문장이고 회차 ID·시각만 매개변수(param_*)로 넘긴다. 사용자가 SQL·열 이름을 넘기지 못한다.
 // - 64비트 정수는 FORMAT JSON에서 글자로 오므로 숫자로 바꾼다. 시각은 유닉스 초·밀리초로 받아 시간대에 기대지 않는다.
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
-import { RtSourceFailure, type BucketRow, type CumulativeRow, type FreshnessRow, type SeatMapRow } from '../domain/realtime-table.js';
+import { RtSourceFailure, type BucketRow, type CumulativeRow, type FreshnessRow, type SeatMapRow, type SoldMinuteRow } from '../domain/realtime-table.js';
 import type { RtQuerySource, SeatMapSource } from '../domain/ports.js';
 
 /** ops-svc 실시간 표 읽기 사용자(docs/features/analytics.md §11). 비밀은 Secret에서 온다 */
@@ -27,6 +27,7 @@ const SQL = {
   cumulative: 'SELECT metric, dim, value FROM rt.v_cumulative(event_id = {event_id:String}) FORMAT JSON',
   buckets:
     'SELECT metric, dim, toUnixTimestamp(second) AS second_s, value FROM rt.v_bucket(event_id = {event_id:String}, from_ts = {from_ts:DateTime64(3)}) FORMAT JSON',
+  soldMinutes: 'SELECT toUnixTimestamp(minute) AS minute_s, sold FROM rt.v_sold_minute(event_id = {event_id:String}, from_ts = {from_ts:DateTime64(3)}) FORMAT JSON',
   freshness: 'SELECT topic, kafka_partition, toUnixTimestamp64Milli(last_produced_at) AS last_ms, pulses_2s FROM rt.v_freshness FORMAT JSON',
   seatMap: 'SELECT layout_version, section_id, section_name, tier_id, tier_name, seat_count FROM bronze.brz_ref_seat_map WHERE event_id = {event_id:String} FORMAT JSON',
 } as const;
@@ -68,6 +69,17 @@ export class ClickHouseRtSource implements RtQuerySource, SeatMapSource {
       const second = num(r.second_s);
       const value = num(r.value);
       return typeof r.metric === 'string' && Number.isFinite(second) && Number.isFinite(value) ? [{ metric: r.metric, dim: text(r.dim), secondMs: second * 1_000, value }] : [];
+    });
+  }
+
+  async soldMinutes(eventId: string, fromMs: number): Promise<readonly SoldMinuteRow[]> {
+    const rows = await this.#query(SQL.soldMinutes, { event_id: eventId, from_ts: dateTime64Param(fromMs) });
+    return rows.map((r) => {
+      const minute = num(r.minute_s);
+      const sold = num(r.sold);
+      // 한 줄이라도 빠지면 그 뒤의 누적이 모두 틀린다
+      if (!Number.isFinite(minute) || !Number.isFinite(sold)) throw new RtSourceFailure('v_sold_minute row is malformed');
+      return { minuteMs: minute * 1_000, sold };
     });
   }
 

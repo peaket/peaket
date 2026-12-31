@@ -4,20 +4,26 @@
 // - 신선도: 기대 파티션 전부 가운데 가장 늦은 파티션의 마지막 심장 박동이 기준이다. 회차 조회가 실패하면 그 회차 값은 마지막으로 읽은 때의
 //   기준 시각에 머물러 신선도가 나빠진다(조회 실패도 신선도 악화로 본다). 주기마다 두 길을 rt_freshness_seconds{path}로 낸다.
 // - Degraded: 1분 창 신선도(머리 값) p95가 5초를 넘는 상태가 3분 넘게면 전환, 5초 미만이 5분이면 되돌린다.
+// - 분당 판매 기록은 이 보드가 읽는 동안 쌓는다. 처음 보는 회차이거나 1분이 넘는 틈이 있으면 rt.v_sold_minute으로 지난 180분을 한 번 되짚는다.
+//   실패하면 그때부터 쌓은 기록으로 이어 가고 1분 [가정] 뒤에 다시 묻는다.
 // - 파트너 판매 현황은 회차마다 1분에 한 번만 계산한다(그 사이 묻는 화면은 같은 값을 받는다).
 import {
   FRESHNESS_WINDOW_MS,
   PARTNER_EVERY_MS,
+  RT_BACKFILL_RETRY_MS,
   RT_BUCKET_LOOKBACK_MS,
   RT_KEEP_MS,
   RT_POLL_MS,
   RT_SEAT_MAP_REFRESH_MS,
   RT_WATCH_MS,
   RtSourceFailure,
+  backfillFromMs,
   cumulativeOf,
   finishedBuckets,
   freshnessOf,
+  historyOf,
   initialDegraded,
+  isHistoryBroken,
   lastFinishedSecondMs,
   nextDegraded,
   partnerSnapshotOf,
@@ -97,6 +103,8 @@ interface EventState {
   /** 좌석맵과 유보석을 마지막으로 읽은 시각 */
   seatMapReadAtMs?: number;
   history: readonly MinutePoint[];
+  /** 되짚지 못한 틈이 있다. 이 시각부터 다시 묻는다 */
+  backfillRetryAtMs?: number | undefined;
   partner?: { readonly nextUpdateAtMs: number; readonly view: PartnerLiveSnapshot };
   reading?: Promise<void> | undefined;
   tradeGap: boolean;
@@ -331,15 +339,32 @@ export class RtBoard {
       }
       if (cum.status === 'rejected') throw cum.reason instanceof RtSourceFailure ? cum.reason : new RtSourceFailure('rt cumulative read failed');
       const cumulative = cumulativeOf(cum.value);
+      // 읽은 시각을 먼저 적으면 그 사이 묻는 파트너 화면이 되짚기 전의 기록으로 1분 값을 만든다
+      const history = (await this.#backfilled(s, startedAt)) ?? recordMinute(s.history, startedAt, cumulative.soldSeats);
       s.cumulative = cumulative;
       s.readAtMs = startedAt;
       s.dataAsOfMs = asOfAtStart;
-      s.history = recordMinute(s.history, startedAt, cumulative.soldSeats);
+      s.history = history;
     };
     s.reading = run().finally(() => {
       s.reading = undefined;
     });
     return s.reading;
+  }
+
+  /** 분당 판매 기록에 모르는 틈이 있으면 되짚은 기록. 틈이 없거나, 되짚지 못했거나, 다시 물을 때가 아니면 undefined다 */
+  async #backfilled(s: EventState, atMs: number): Promise<readonly MinutePoint[] | undefined> {
+    const isRetry = s.backfillRetryAtMs !== undefined;
+    if (isRetry ? atMs < s.backfillRetryAtMs! : !isHistoryBroken(s.history, atMs)) return undefined;
+    try {
+      const rows = await this.#timed('v_sold_minute', () => this.#source.soldMinutes(s.eventId, backfillFromMs(atMs)));
+      s.backfillRetryAtMs = undefined;
+      return historyOf(rows, atMs);
+    } catch {
+      s.backfillRetryAtMs = atMs + RT_BACKFILL_RETRY_MS;
+      if (!isRetry) this.#log?.warn({ event: 'rt-sold-minutes-unread', eventId: s.eventId }, '지난 분당 판매를 되짚지 못해 지금부터 센다(1분마다 다시 묻는다)');
+      return undefined;
+    }
   }
 
   /** 회차 값의 신선도: 그 회차를 마지막으로 읽었을 때의 박동 기준 시각에서 잰다(한 번도 못 읽었으면 모름) */

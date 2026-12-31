@@ -336,9 +336,13 @@ describe('F-04-1 RtBoard(0.5초 조회 보드)', () => {
     const h = harness();
     h.source.cumulativeRows.set(E, cumulativeRows());
     h.source.seatMapRows.set(E, SEAT_MAP);
+    // 12석은 180분보다 앞서 팔렸다
+    h.source.soldMinuteRows.set(E, [{ minuteMs: T0 - 300 * MIN, sold: 12 }]);
+    const noSales = Array.from({ length: 180 }, (_, i) => ({ minute: iso(T0 - (179 - i) * MIN), sold: 0 }));
     const views = await Promise.all(Array.from({ length: 300 }, () => h.board.partner(E)));
     expect(h.source.reads.cumulative).toBe(1);
     expect(h.source.reads.seatMap).toBe(1);
+    expect(h.source.reads.soldMinutes).toBe(1);
     const first = views[0]!;
     expect(views.every((v) => v === first)).toBe(true);
     expect(first).toEqual({
@@ -354,7 +358,7 @@ describe('F-04-1 RtBoard(0.5초 조회 보드)', () => {
         { sectionId: 'A', total: 40, remaining: 33 },
         { sectionId: 'B', name: 'B구역', total: 60, remaining: 55 },
       ],
-      soldPerMinute: [],
+      soldPerMinute: noSales,
     });
     expect(Object.keys(first).sort()).toEqual(PARTNER_KEYS);
     // 1분 안: 원천이 바뀌어도 같은 값
@@ -366,7 +370,92 @@ describe('F-04-1 RtBoard(0.5초 조회 보드)', () => {
     h.now = T0 + 60_000;
     const next = await h.board.partner(E);
     expect(h.source.reads.cumulative).toBe(2);
-    expect(next).toMatchObject({ asOf: iso(T0 + 60_000), nextUpdateAt: iso(T0 + 120_000), sold: 13, remaining: 87, soldPerMinute: [{ minute: iso(T0 + 60_000), sold: 1 }] });
+    expect(next).toMatchObject({ asOf: iso(T0 + 60_000), nextUpdateAt: iso(T0 + 120_000), sold: 13, remaining: 87, soldPerMinute: [...noSales.slice(1), { minute: iso(T0 + 60_000), sold: 1 }] });
+    expect(h.source.reads.soldMinutes).toBe(1);
+  });
+
+  /** 판매 누적 하나만 넣는다 */
+  const sellTo = (h: ReturnType<typeof harness>, sold: number) => void h.source.cumulativeRows.set(E, [{ metric: 'sold_seats', dim: '', value: sold }]);
+
+  test('C-T20 ⑱ 판매 도중에 처음 열어도 첫 판매가 있던 분부터 채운다. 팔리지 않은 분은 0, 취소가 많은 분은 음수이고, 끝나지 않은 분은 싣지 않으며, 예상 매진은 최근 5분 속도로 바로 나온다', async () => {
+    const h = harness();
+    h.now = T0 + 30_000;
+    h.source.seatMapRows.set(E, SEAT_MAP);
+    sellTo(h, 45);
+    h.source.soldMinuteRows.set(E, [
+      { minuteMs: T0 - 8 * MIN, sold: 6 },
+      { minuteMs: T0 - 5 * MIN, sold: 24 },
+      { minuteMs: T0 - 3 * MIN, sold: -3 },
+      { minuteMs: T0 - 1 * MIN, sold: 13 },
+      { minuteMs: T0, sold: 5 },
+    ]);
+    const first = await h.board.partner(E);
+    // 이름은 뒤 분이다: T0−8분의 6석은 T0−7분 점에 적힌다
+    expect(first?.soldPerMinute).toEqual([6, 0, 0, 24, 0, -3, 0, 13].map((sold, i) => ({ minute: iso(T0 - (7 - i) * MIN), sold })));
+    // 기준 점은 5분 30초 앞(T0−5분, 누적 6): 330초에 39석 → 남은 55석
+    expect(first?.projectedSoldOutAt).toBe(iso(T0 + 30_000 + Math.ceil((55 * 330_000) / 39)));
+
+    // 끝난 분의 5석은 다음 분 점에 한 번만 적힌다
+    h.now = T0 + 90_000;
+    expect((await h.board.partner(E))?.soldPerMinute.at(-1)).toEqual({ minute: iso(T0 + MIN), sold: 5 });
+    expect(h.source.reads.soldMinutes).toBe(1);
+  });
+
+  test('C-T20 ⑱ 180분 앞에 팔린 좌석이 있으면 180점을 모두 채우고, 첫 판매가 지금 분이면 아직 점이 없다', async () => {
+    const early = harness();
+    early.source.seatMapRows.set(E, SEAT_MAP);
+    sellTo(early, 30);
+    early.source.soldMinuteRows.set(E, [{ minuteMs: T0 - 181 * MIN, sold: 20 }, { minuteMs: T0 - 180 * MIN, sold: 10 }]);
+    const points = (await early.board.partner(E))!.soldPerMinute;
+    expect(points).toHaveLength(180);
+    expect(points[0]).toEqual({ minute: iso(T0 - 179 * MIN), sold: 10 });
+    expect(points.slice(1).every((p) => p.sold === 0)).toBe(true);
+
+    const justNow = harness();
+    justNow.now = T0 + 20_000;
+    justNow.source.seatMapRows.set(E, SEAT_MAP);
+    sellTo(justNow, 4);
+    justNow.source.soldMinuteRows.set(E, [{ minuteMs: T0, sold: 4 }]);
+    expect(await justNow.board.partner(E)).toMatchObject({ soldPerMinute: [], sold: 4, projectedSoldOutAt: null });
+  });
+
+  test('C-T20 ⑲ 이어서 읽는 동안과 1분 틈에는 다시 되짚지 않고, 1분이 넘는 틈이 생기면 한 번 되짚어 사이를 채운다', async () => {
+    const h = harness();
+    h.source.seatMapRows.set(E, SEAT_MAP);
+    sellTo(h, 0);
+    await h.board.partner(E);
+    h.now = T0 + 119_000;
+    await h.board.partner(E);
+    await h.run(2 * MIN, 300);
+    expect(h.source.reads.soldMinutes).toBe(1);
+
+    h.now = T0 + 10 * MIN + 1_000;
+    sellTo(h, 9);
+    h.source.soldMinuteRows.set(E, [{ minuteMs: T0 + 6 * MIN, sold: 7 }, { minuteMs: T0 + 9 * MIN, sold: 2 }]);
+    expect((await h.board.partner(E))?.soldPerMinute).toEqual([7, 0, 0, 2].map((sold, i) => ({ minute: iso(T0 + (7 + i) * MIN), sold })));
+    expect(h.source.reads.soldMinutes).toBe(2);
+  });
+
+  test('C-T20 ⑳ 되짚기가 실패해도 나머지 값을 주고 그때부터 쌓으며, 1분에 한 번만 다시 묻고, 성공하면 지난 분을 채운다', async () => {
+    const h = harness();
+    h.source.seatMapRows.set(E, SEAT_MAP);
+    sellTo(h, 12);
+    h.source.soldMinuteRows.set(E, [{ minuteMs: T0 - 2 * MIN, sold: 12 }]);
+    h.source.failing.add('soldMinutes');
+    expect(await h.board.partner(E)).toMatchObject({ sold: 12, remaining: 88, soldPerMinute: [], projectedSoldOutAt: null });
+    await h.run(59_500, 300);
+    expect(h.source.reads.soldMinutes).toBe(1);
+    await h.run(2 * MIN, 300);
+    expect(h.source.reads.soldMinutes).toBe(3);
+    expect(h.logs.filter((e) => e === 'rt-sold-minutes-unread')).toHaveLength(1);
+    expect(await h.gauge(h.signals.queryFailures, { view: 'v_sold_minute' })).toBe(3);
+    expect((await h.board.partner(E))?.soldPerMinute.map((p) => p.sold)).toEqual([0, 0]);
+
+    h.source.failing.clear();
+    await h.run(MIN, 300);
+    expect((await h.board.partner(E))?.soldPerMinute.map((p) => p.sold)).toEqual([12, 0, 0, 0, 0]);
+    await h.run(2 * MIN, 300);
+    expect(h.source.reads.soldMinutes).toBe(4);
   });
 
   test('C-T20 ⑭ 유보석은 잔여석·구역의 판매 대상·예상 매진에서 빼고 그 수를 따로 준다. 남은 좌석이 모두 유보석이면 매진이다(ADR-0713)', async () => {
@@ -625,6 +714,7 @@ describe('F-04-1 시작 조립과 ClickHouse 어댑터', () => {
     const responses: Record<string, unknown> = {
       v_cumulative: { data: [{ metric: 'sold_seats', dim: '', value: '12' }, { metric: 'sold_seats_section', dim: 'A', value: '7' }] },
       v_bucket: { data: [{ metric: 'hold_result', dim: 'HELD', second_s: 1_795_428_000, value: '3' }] },
+      v_sold_minute: { data: [{ minute_s: 0, sold: '20' }, { minute_s: 1_795_428_000, sold: '-3' }] },
       v_freshness: { data: [{ topic: 'telemetry.queue', kafka_partition: 0, last_ms: '1795428000123', pulses_2s: '2' }] },
       brz_ref_seat_map: { data: [{ layout_version: 2, section_id: 'A', section_name: 'A구역', tier_id: 'R', seat_count: 40 }] },
     };
@@ -648,6 +738,9 @@ describe('F-04-1 시작 조립과 ClickHouse 어댑터', () => {
     expect(calls[0]!.body).not.toContain(evil);
     expect(calls[0]!.url.searchParams.get('param_event_id')).toBe(evil);
     expect(calls[1]!.url.searchParams.get('param_from_ts')).toBe(String(Date.parse('2026-11-23T09:55:00.000Z') / 1_000) + '.000');
+    expect(await src.soldMinutes(evil, Date.parse('2026-11-23T07:00:00.000Z'))).toEqual([{ minuteMs: 0, sold: 20 }, { minuteMs: 1_795_428_000_000, sold: -3 }]);
+    expect(calls.at(-1)!.body).toBe('SELECT toUnixTimestamp(minute) AS minute_s, sold FROM rt.v_sold_minute(event_id = {event_id:String}, from_ts = {from_ts:DateTime64(3)}) FORMAT JSON');
+    expect(calls.at(-1)!.url.searchParams.get('param_from_ts')).toBe(String(Date.parse('2026-11-23T07:00:00.000Z') / 1_000) + '.000');
     for (const c of calls) {
       expect(c.url.searchParams.get('max_execution_time')).toBe('1');
       expect(c.auth).toBe(`Basic ${Buffer.from('an_rt_reader:pw').toString('base64')}`);

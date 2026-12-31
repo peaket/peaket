@@ -9,12 +9,12 @@
 import { Counter, Gauge, Histogram, LATENCY_BUCKETS_SECONDS, type Registry } from '@peaket/platform';
 import type { RtSignals, RtView } from '../domain/ports.js';
 
-const VIEWS: readonly RtView[] = ['v_cumulative', 'v_bucket', 'v_freshness', 'seat_map'];
+const VIEWS: readonly RtView[] = ['v_cumulative', 'v_bucket', 'v_sold_minute', 'v_freshness', 'seat_map'];
 
 export class PromRtSignals implements RtSignals {
   readonly querySeconds = new Histogram({
     name: 'rt_query_seconds',
-    help: '관제 실시간 표 조회 하나의 시간(초, view v_cumulative·v_bucket·v_freshness·seat_map)',
+    help: '관제 실시간 표 조회 하나의 시간(초, view v_cumulative·v_bucket·v_sold_minute·v_freshness·seat_map)',
     labelNames: ['view'] as const,
     buckets: [...LATENCY_BUCKETS_SECONDS],
     registers: [],

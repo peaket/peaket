@@ -272,6 +272,7 @@ identity·core·trust-svc와 게이트웨이, 웹 앱 서버가 함께 쓴다. �
 | `rt.pulse` | 심장 박동(`PipelinePulse`: 토픽, 파티션, 발행 시각) | `rt-pulse`가 1초마다 텔레메트리 토픽 셋의 모든 파티션에 넣은 것을 실어, 신선도와 파티션별 끊김을 잰다 | `ORDER BY (topic, kafka_partition, produced_at)`, `toYYYYMMDD(produced_at)`, 7일 | 같다 | streaming §3·§4.3 |
 | `rt.v_cumulative(event_id)` | 누적을 지표·차원·값 행으로 돌려주는 매개변수 뷰 | 읽는 규칙을 뷰에 모으고 회차 ID로 정렬 키의 앞을 고른다. 파트너 판매 현황의 1분 값도 이 결과로 계산한다 | 뷰 | `an_rt_reader`(`force_primary_key = 1`, 조회마다 1초) | streaming §4.3 |
 | `rt.v_bucket(event_id, from_ts)` | 1초 칸 | 끝난 칸만 그리고, 늦은 사건이 들어오면 다음 조회에서 고쳐 그린다 | 뷰 | 같다 | streaming §4.3 |
+| `rt.v_sold_minute(event_id, from_ts)` | 분마다 늘어난 판매 좌석 수와 `from_ts` 앞의 합 | 파트너가 늦게 열어도 지난 180분의 분당 판매를 채운다. 모든 줄의 합은 누적 판매 좌석과 같다 | 뷰 | 같다 | streaming §4.3 |
 | `rt.v_freshness()` | 신선도 | 심장 박동으로 끝에서 끝까지의 신선도를 잰다 | 뷰 | 같다 | streaming §4.3·§4.5 |
 
 사용자: `rt_writer`(`ops-rt`, `rt` 원시 표 쓰기만), `an_rt_reader`(ops-svc 관제, `rt`와 `bronze.brz_ref_seat_map` 읽기), `an_transform`(마감 대조 읽기와 `rt.sale_event` 다시 채우기).

@@ -170,7 +170,7 @@ function statsOf(points: readonly MinutePoint[]): { average: number | null; peak
 function chartSummaryOf(points: readonly MinutePoint[], average: number | null, peak: MinutePoint | null, last: MinutePoint | null): string {
   if (points.length === 0 || peak === null || last === null) return '아직 분당 판매 기록이 없습니다.';
   const avg = average === null ? '—' : `${Math.round(average)}석`;
-  return `분당 판매 추이 그래프. 오픈 뒤 ${peak.at}에 분당 ${fmt(peak.sold)}석으로 가장 많았고, ${last.at}에는 분당 ${fmt(last.sold)}석입니다. 오픈 뒤 평균은 분당 ${avg}입니다.`;
+  return `분당 판매 추이 그래프. ${peak.at}에 분당 ${fmt(peak.sold)}석으로 가장 많았고, ${last.at}에는 분당 ${fmt(last.sold)}석입니다. 평균은 분당 ${avg}입니다.`;
 }
 
 function projectedOf(snapshot: PartnerLiveSnapshot | null, phase: SalePhase, hasMinutes: boolean): { text: string; reason: string } {
@@ -182,7 +182,7 @@ function projectedOf(snapshot: PartnerLiveSnapshot | null, phase: SalePhase, has
   if (phase === 'before') return { text: '—', reason: '오픈 전입니다' };
   if (phase === 'ended') return { text: '—', reason: '판매가 끝났습니다' };
   if (snapshot.remaining === 0) return { text: '—', reason: '매진되었습니다' };
-  // 서버는 누가 이 화면을 연 뒤부터 분당 기록을 모은다. 그전에 팔린 것이 있으면 판매가 없다고 하지 않는다
+  // 첫 판매가 있던 분이 끝나지 않았거나 서버가 지난 기록을 읽지 못했다. 판매가 없다고 하지 않는다
   if (!hasMinutes && snapshot.sold > 0) return { text: '—', reason: '판매 속도를 세는 중입니다' };
   return { text: '—', reason: '최근 5분 판매가 없습니다' };
 }

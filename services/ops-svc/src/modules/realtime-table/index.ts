@@ -29,6 +29,7 @@ export {
   TRADE_GAP_MS,
   cumulativeOf,
   finishedBuckets,
+  historyOf,
   freshnessOf,
   initialDegraded,
   lastFinishedSecondMs,
@@ -58,6 +59,7 @@ export {
   type RtRemaining,
   type SeatMap,
   type SeatMapRow,
+  type SoldMinuteRow,
   type TelemetryTopic,
 } from './domain/realtime-table.js';
 export type { EventOwners, RtBoardLog, RtQuerySource, RtSignals, RtView, ReservedSeatGroup, ReservedSeatSource, SeatMapSource } from './domain/ports.js';

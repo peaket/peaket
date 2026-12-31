@@ -1,5 +1,5 @@
 // 관제 실시간 표(조회 시점 집계)의 업무 규칙(docs/streaming.md §4.1·§4.3·§4.5, docs/features/control-tower.md §11, OPS-160, F-04-1).
-// 뷰 행(rt.v_cumulative·rt.v_bucket·rt.v_freshness)과 회차 기준 자료(bronze.brz_ref_seat_map)를 회차 스냅숏·신선도·Degraded·
+// 뷰 행(rt.v_cumulative·rt.v_bucket·rt.v_sold_minute·rt.v_freshness)과 회차 기준 자료(bronze.brz_ref_seat_map)를 회차 스냅숏·신선도·Degraded·
 // 거래 사건 끊김·파트너 판매 현황으로 바꾼다. 모두 시각을 인자로 받는 순수 함수다(시계는 부르는 쪽이 주입한다).
 // [가정] 값은 정본이 [가정]으로 둔 값이거나 F-04-1 계획의 '추천 적용 2026-11-23'이다.
 
@@ -19,6 +19,8 @@ export const RT_BUCKET_LOOKBACK_MS = 5 * 60_000;
 export const RT_SEAT_MAP_REFRESH_MS = 60_000;
 /** 파트너 판매 현황은 회차마다 1분에 한 번 계산한다(control-tower §11) */
 export const PARTNER_EVERY_MS = 60_000;
+/** 지난 분당 판매를 되짚지 못했을 때 다시 묻기까지의 시간(1분 [가정]) */
+export const RT_BACKFILL_RETRY_MS = 60_000;
 /** 파트너 분당 판매 점 수(최근 180분 [가정], openapi LiveSnapshot.soldPerMinute maxItems) */
 export const PARTNER_MINUTES = 180;
 /** 예상 매진 시각의 판매 속도 창(최근 5분 [가정], ADR-0062) */
@@ -75,6 +77,11 @@ export interface BucketRow {
   readonly dim: string;
   readonly secondMs: number;
   readonly value: number;
+}
+/** rt.v_sold_minute 한 줄. 그 분에 늘어난 판매 좌석 수이고(취소가 많으면 음수), minuteMs가 0이면 묻는 구간 앞의 합이다 */
+export interface SoldMinuteRow {
+  readonly minuteMs: number;
+  readonly sold: number;
 }
 /** rt.v_freshness 한 줄(파티션마다 마지막 심장 박동) */
 export interface FreshnessRow {
@@ -406,7 +413,9 @@ export interface MinutePoint {
   readonly sold: number;
 }
 
-export const minuteOf = (ms: number): number => Math.floor(ms / 60_000) * 60_000;
+const MINUTE_MS = 60_000;
+
+export const minuteOf = (ms: number): number => Math.floor(ms / MINUTE_MS) * MINUTE_MS;
 
 /** 새 분이면 점을 더하고 오래된 점(181개 넘게)을 버린다. 같은 분이면 그대로 */
 export function recordMinute(history: readonly MinutePoint[], atMs: number, sold: number): readonly MinutePoint[] {
@@ -415,6 +424,33 @@ export function recordMinute(history: readonly MinutePoint[], atMs: number, sold
   if (last && last.minuteMs >= minuteMs) return history;
   const next = [...history, { minuteMs, atMs, sold }];
   return next.length > PARTNER_MINUTES + 1 ? next.slice(next.length - (PARTNER_MINUTES + 1)) : next;
+}
+
+/** 처음 보는 회차이거나 앞 점과 1분이 넘게 벌어졌는가. 그러면 사이의 분당 판매를 모른다 */
+export const isHistoryBroken = (history: readonly MinutePoint[], atMs: number): boolean => {
+  const last = history.at(-1);
+  return last === undefined || minuteOf(atMs) - last.minuteMs > MINUTE_MS;
+};
+
+/** 되짚을 구간의 시작(분 경계). 분당 판매 점 180개가 나온다 */
+export const backfillFromMs = (atMs: number): number => minuteOf(atMs) - PARTNER_MINUTES * MINUTE_MS;
+
+/**
+ * 분별 변화를 분 시작마다의 누적으로 바꾼다. 점은 지금 분의 시작까지라 끝나지 않은 분의 판매는 들지 않는다.
+ * 변화가 없는 분도 점이 있어 분당 판매가 0으로 나온다. 구간 앞에 팔린 좌석이 없으면 첫 판매가 있던 분부터다(오픈 전을 0으로 채우지 않는다)
+ */
+export function historyOf(rows: readonly SoldMinuteRow[], atMs: number): readonly MinutePoint[] {
+  const fromMs = backfillFromMs(atMs);
+  const currentMs = minuteOf(atMs);
+  const changes = new Map(rows.filter((r) => fromMs <= r.minuteMs && r.minuteMs < currentMs).map((r) => [r.minuteMs, r.sold]));
+  let sold = rows.reduce((sum, r) => (r.minuteMs < fromMs ? sum + r.sold : sum), 0);
+  const firstMs = sold === 0 ? Math.min(currentMs, ...changes.keys()) : fromMs;
+  const points: MinutePoint[] = [];
+  for (let minuteMs = firstMs; minuteMs <= currentMs; minuteMs += MINUTE_MS) {
+    points.push({ minuteMs, atMs: minuteMs, sold });
+    sold += changes.get(minuteMs) ?? 0;
+  }
+  return points;
 }
 
 /** 분당 판매 = 판매 좌석 누적의 1분 차이(ADR-0073). 뒤 점의 분을 이름으로 단다. 1분이 아닌 틈(관심이 끊겼던 동안)은 건너뛴다 */
@@ -430,7 +466,7 @@ export function soldPerMinuteOf(history: readonly MinutePoint[]): readonly { rea
 
 /**
  * 예상 매진 시각 = 지금 + 잔여 ÷ 최근 5분 [가정] 판매 속도(ADR-0062, d5 §6.9). 기준 점은 5분 전 또는 그보다 이른 마지막 점이고,
- * 기록이 5분보다 짧으면 가장 이른 점이다. 판매가 없거나(속도 ≤ 0)·이미 매진이거나·기준 점이 없으면 null('—')
+ * 기록이 5분보다 짧으면 가장 이른 점이다. 기록이 1분이 안 되면 몇 초의 판매로 셈하게 되어 null이다. 판매가 없거나(속도 ≤ 0)·이미 매진이거나·기준 점이 없으면 null('—')
  */
 export function projectedSoldOutAtOf(asOfMs: number, soldNow: number, remaining: number, history: readonly MinutePoint[]): number | null {
   if (!(remaining > 0)) return null;
@@ -440,7 +476,7 @@ export function projectedSoldOutAtOf(asOfMs: number, soldNow: number, remaining:
   const base = [...earlier].reverse().find((p) => p.atMs <= from) ?? earlier[0]!;
   const elapsed = asOfMs - base.atMs;
   const rate = (soldNow - base.sold) / elapsed;
-  if (!(elapsed > 0) || !(rate > 0)) return null;
+  if (elapsed < MINUTE_MS || !(rate > 0)) return null;
   return asOfMs + Math.ceil(remaining / rate);
 }
 

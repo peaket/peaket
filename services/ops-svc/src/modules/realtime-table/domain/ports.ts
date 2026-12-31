@@ -1,12 +1,14 @@
 // 관제 실시간 표가 바깥과 닿는 자리(ClickHouse rt 뷰·회차 기준 자료·지표·core 회차 소속).
-import type { BucketRow, CumulativeRow, FreshnessRow, SeatMapRow } from './realtime-table.js';
+import type { BucketRow, CumulativeRow, FreshnessRow, SeatMapRow, SoldMinuteRow } from './realtime-table.js';
 
-/** rt 매개변수 뷰 셋 읽기(docs/streaming.md §4.3). 고정 SQL에 값만 매개변수로 넘긴다. 실패는 RtSourceFailure */
+/** rt 매개변수 뷰 넷 읽기(docs/streaming.md §4.3). 고정 SQL에 값만 매개변수로 넘긴다. 실패는 RtSourceFailure */
 export interface RtQuerySource {
   /** rt.v_cumulative(event_id) */
   cumulative(eventId: string): Promise<readonly CumulativeRow[]>;
   /** rt.v_bucket(event_id, from_ts): fromMs(포함) 뒤의 1초 칸 */
   buckets(eventId: string, fromMs: number): Promise<readonly BucketRow[]>;
+  /** rt.v_sold_minute(event_id, from_ts): fromMs(분의 시작) 뒤의 분별 변화와 그 앞의 합 */
+  soldMinutes(eventId: string, fromMs: number): Promise<readonly SoldMinuteRow[]>;
   /** rt.v_freshness: 텔레메트리 셋 파티션마다 마지막 심장 박동 */
   freshness(): Promise<readonly FreshnessRow[]>;
 }
@@ -28,7 +30,7 @@ export interface ReservedSeatSource {
 }
 
 /** 조회 종류(rt_query_seconds{view}의 값) */
-export type RtView = 'v_cumulative' | 'v_bucket' | 'v_freshness' | 'seat_map';
+export type RtView = 'v_cumulative' | 'v_bucket' | 'v_sold_minute' | 'v_freshness' | 'seat_map';
 
 /** 지표(docs/streaming.md §2.7·§9). 이름표에 회차 ID를 싣지 않는다(카디널리티 규칙, observability §8) */
 export interface RtSignals {

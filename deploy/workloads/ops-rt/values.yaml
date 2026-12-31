@@ -5,7 +5,8 @@
 #
 # 아직 어디에도 배포되지 않는다(환경 값 파일이 없다). 배포할 때 할 것:
 #   1. 환경 값: PEAKET_ENV, PEAKET_SCHEMA_REGISTRY_URL, 아래 자리 표시자(Kafka 주소·계정), externalSecret.environment, diagnose.bucket, 이미지 다이제스트(승격 값)
-#   2. 표 이전: 같은 이미지로 `node dist/main.js migrate`를 먼저 한 번 돌린다(data/clickhouse/rt)
+#   2. 표 이전: 같은 이미지로 `node dist/main.js migrate`를 먼저 한 번 돌린다(data/clickhouse/rt).
+#      이 폴더에 파일이 더해진 판을 올릴 때마다 다시 돌리고, 그 뷰를 읽는 ops-svc는 그다음에 올린다(여러 번 돌려도 같다)
 #   3. MSK IAM: 서비스 계정 data/ops-rt에 Pod Identity peaket-ops-rt과 MSK 전용 역할 peaket-msk-ops-rt(deploy/data/peaket-data.yaml)
 #   4. ConfigMap peaket-store-ca(deploy/platform/store-ca/README.md)
 #   5. ops-svc 값에 PEAKET_RT_CLICKHOUSE_URL을 넣는다(deploy/workloads/start-env.yaml). 심장 박동 rt-pulse도 함께 띄운다

@@ -16,6 +16,7 @@ import { startClickHouse, type ClickHouseContainer } from './clickhouse.js';
 const RT_DIR = fileURLToPath(new URL('../../../data/clickhouse/rt', import.meta.url));
 const E = randomUUID();
 const OTHER_E = randomUUID();
+const MINUTES_E = randomUUID();
 const TENANT = randomUUID();
 const EXPECTED: readonly PartitionRef[] = ['telemetry.queue', 'telemetry.purchase', 'telemetry.trust-verdicts'].flatMap((topic) => [0, 1, 2].map((partition) => ({ topic, partition })));
 const STOPPED: PartitionRef = { topic: 'telemetry.purchase', partition: 1 };
@@ -230,6 +231,66 @@ describe('F-04-1 실제 ClickHouse rt 뷰를 읽는 RtBoard', () => {
     expect((await board.snapshot(E)).freshness.cumulativeSeconds).toBeGreaterThan(5);
     stopped.clear();
     await expect.poll(() => board.health().freshness.headSeconds, { timeout: 5_000, interval: 100 }).toBeLessThan(5);
+  });
+
+  test('C-T20 ㉑ 분별 판매 뷰가 판매·취소·재판매·중복 적재·묻는 구간 앞의 판매를 손으로 센 값과 분마다 같고, 합은 누적 판매 좌석이며, 파트너 분당 판매가 그 값으로 채워진다', async () => {
+    const MIN = 60_000;
+    const now = Date.now();
+    const m0 = Math.floor(now / MIN) * MIN;
+    const minutesAgo = (n: number, seconds = 0) => m0 - n * MIN + seconds * 1_000;
+    let off = 0;
+    const seat = (id: string, type: string, at: number, key?: string) => sale({ eventId: MINUTES_E, source: 'SEAT', type, seat: id, tier: 'R', section: 'A', at, off: (off += 1), ...(key ? { key } : {}) });
+    const resold = randomUUID();
+    const rows = [
+      // a: 구간 앞에 판매. b: 구간 앞에 판매 → 10분 앞에 취소 → 8분 앞에 재판매
+      seat('a', 'SOLD', minutesAgo(200)),
+      seat('b', 'SOLD', minutesAgo(180, -1)),
+      // c: 구간의 첫 순간에 판매
+      seat('c', 'SOLD', minutesAgo(180)),
+      seat('d', 'PENDING', minutesAgo(10)),
+      seat('b', 'RETURNED', minutesAgo(10, 59)),
+      // d·e: 9분 앞에 판매. e는 같은 분에 취소
+      seat('d', 'SOLD', minutesAgo(9)),
+      seat('e', 'SOLD', minutesAgo(9, 10)),
+      seat('e', 'RETURNED', minutesAgo(9, 20)),
+      seat('b', 'PENDING', minutesAgo(8, 1)),
+      seat('b', 'SOLD', minutesAgo(8, 2), resold),
+      // f·g: 5분 앞의 마지막 순간과 4분 앞의 첫 순간
+      seat('f', 'SOLD', minutesAgo(5, 59)),
+      seat('g', 'SOLD', minutesAgo(4)),
+      // h: 끝나지 않은 지금 분
+      seat('h', 'SOLD', m0),
+      // 다른 회차와 좌석이 아닌 사건은 세지 않는다
+      sale({ eventId: OTHER_E, source: 'SEAT', type: 'SOLD', seat: 'z', at: minutesAgo(9) }),
+      sale({ eventId: MINUTES_E, source: 'ORDER', type: 'CONFIRMED', at: minutesAgo(9) }),
+    ];
+    await insert('rt.sale_event', rows);
+    // 다시 읽은 사건(같은 키, 더 늦은 위치)
+    await insert('rt.sale_event', [{ ...rows[9]!, kafka_offset: 900 }, { ...rows[0]!, kafka_offset: 901 }]);
+
+    const source = new ClickHouseRtSource({ baseUrl: ch.url, user: ch.user, password: ch.password });
+    const minutes = [...(await source.soldMinutes(MINUTES_E, minutesAgo(180)))].sort((a, b) => a.minuteMs - b.minuteMs);
+    expect(minutes).toEqual([
+      { minuteMs: 0, sold: 2 },
+      { minuteMs: minutesAgo(180), sold: 1 },
+      { minuteMs: minutesAgo(10), sold: -1 },
+      { minuteMs: minutesAgo(9), sold: 1 },
+      { minuteMs: minutesAgo(8), sold: 1 },
+      { minuteMs: minutesAgo(5), sold: 1 },
+      { minuteMs: minutesAgo(4), sold: 1 },
+      { minuteMs: m0, sold: 1 },
+    ]);
+    const total = (await source.cumulative(MINUTES_E)).find((r) => r.metric === 'sold_seats')?.value;
+    expect(minutes.reduce((sum, r) => sum + r.sold, 0)).toBe(7);
+    expect(total).toBe(7);
+    // 운영 프로필은 정렬 키를 쓰지 않는 조회를 막는다(streaming §4.3)
+    await expect(ch.exec(`SELECT count() FROM rt.v_sold_minute(event_id = '${MINUTES_E}', from_ts = '2000-01-01 00:00:00.000') SETTINGS force_primary_key = 1`)).resolves.toMatch(/^\d+\n$/);
+
+    const late = new RtBoard({ source, seatMaps: { seatMap: async () => [{ layoutVersion: 1, sectionId: 'A', tierId: 'R', seatCount: 10 }] }, now: () => now, expected: [] });
+    const points = (await late.partner(MINUTES_E))!.soldPerMinute;
+    expect(points).toHaveLength(180);
+    const expected = new Map([[179, 1], [9, -1], [8, 1], [7, 1], [4, 1], [3, 1]]);
+    expect(points).toEqual(Array.from({ length: 180 }, (_, i) => ({ minute: new Date(minutesAgo(179 - i)).toISOString(), sold: expected.get(179 - i) ?? 0 })));
   });
 
   test('F-04-1 C-T20 ⑬ 파트너 REST가 관제 보드와 같은 누적·잔여석을 준다', async () => {

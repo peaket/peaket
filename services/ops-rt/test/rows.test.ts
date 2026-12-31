@@ -110,10 +110,10 @@ describe('F-04-1 rt 표·뷰 이전 파일', () => {
     expect(forTopology("CREATE VIEW rt.v ON CLUSTER '{cluster}' AS SELECT 1", 'cluster')).toContain("ON CLUSTER '{cluster}'");
   });
 
-  test('파일에서 표 다섯·뷰 셋을 정본 이름으로 만든다', () => {
+  test('파일에서 표 다섯·뷰 넷을 정본 이름으로 만든다', () => {
     const stmts = migrationStatements(dir, 'single');
     const names = stmts.map((s) => /(?:TABLE|VIEW|DATABASE) (?:IF NOT EXISTS )?([a-z_.]+)/.exec(s)?.[1]);
-    expect(names).toEqual(['rt', 'rt.sale_event', 'rt.queue_aggregate', 'rt.hold_attempt', 'rt.verdict', 'rt.pulse', 'rt.v_cumulative', 'rt.v_bucket', 'rt.v_freshness']);
+    expect(names).toEqual(['rt', 'rt.sale_event', 'rt.queue_aggregate', 'rt.hold_attempt', 'rt.verdict', 'rt.pulse', 'rt.v_cumulative', 'rt.v_bucket', 'rt.v_freshness', 'rt.v_sold_minute']);
     expect(stmts.join('\n')).not.toMatch(/ON CLUSTER|Replicated/);
     // 운영 모양 그대로 남은 문장 수
     expect(statementsOf(readFileSync(`${dir}/0001_rt_tables.sql`, 'utf8'))).toHaveLength(6);
