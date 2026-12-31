@@ -33,9 +33,11 @@ export interface ReturnBody {
  * 실패(403·409·422·5xx·끊김)에는 아무것도 지우지 않는다.
  */
 export async function returnTicket(i: { readonly ticketId: string; readonly eventId: string; readonly reauthToken: string; readonly idempotencyKey: string } & Net): Promise<WalletActionResult<ReturnBody>> {
+  // 브라우저의 fetch는 Window에 묶여 i.fetch(...)로 부르면 던진다(Illegal invocation). 함수만 꺼내 부른다
+  const doFetch = i.fetch;
   let r: Response;
   try {
-    r = await i.fetch(`${i.origin}/v1/tickets/${encodeURIComponent(i.ticketId)}/returns`, {
+    r = await doFetch(`${i.origin}/v1/tickets/${encodeURIComponent(i.ticketId)}/returns`, {
       method: 'POST',
       credentials: 'include',
       cache: 'no-store',
@@ -60,9 +62,11 @@ export async function returnTicket(i: { readonly ticketId: string; readonly even
 }
 
 export async function loadReceivedOffers(i: Net): Promise<WalletActionResult<{ items: ReceivedOfferItem[]; nextCursor?: string | null }>> {
+  // 브라우저의 fetch는 Window에 묶여 i.fetch(...)로 부르면 던진다(Illegal invocation). 함수만 꺼내 부른다
+  const doFetch = i.fetch;
   let r: Response;
   try {
-    r = await i.fetch(`${i.origin}/v1/transfers?status=OFFERED`, {
+    r = await doFetch(`${i.origin}/v1/transfers?status=OFFERED`, {
       method: 'GET',
       credentials: 'include',
       cache: 'no-store',

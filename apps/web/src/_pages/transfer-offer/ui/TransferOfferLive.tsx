@@ -27,7 +27,6 @@ export function TransferOfferLive({ offerId }: { offerId: string }) {
   const [state, setState] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [accepted, setAccepted] = useState(false);
   // 수락·거절의 멱등 키는 화면이 열릴 때 한 번만 만든다. 연결이 끊겨 다시 눌러도 같은 키를 써야
   // 서버가 앞 요청과 같은 요청으로 보고 두 번 처리하지 않는다(frontend §4.1 '멱등키').
   const keyRef = useRef<string | null>(null);
@@ -56,7 +55,6 @@ export function TransferOfferLive({ offerId }: { offerId: string }) {
       }
       setOffer(r.body);
       setState(offerStateOf(r.body, Date.now()));
-      setAccepted(r.body.status === 'ACCEPTED');
       setLoad({ kind: 'ready' });
       if (r.body.eventId) {
         const answer = await createEventSummaryReader({ origin, fetch: globalThis.fetch }).read(r.body.eventId);
@@ -84,8 +82,8 @@ export function TransferOfferLive({ offerId }: { offerId: string }) {
       return;
     }
     setOffer(r.body);
-    setState(offerStateOf(r.body, Date.now()));
-    setAccepted(true);
+    // 방금 받은 것이다. 다시 열었을 때의 '이미 처리된 요청'과 가른다
+    setState('수락 완료');
   };
 
   const reject = async () => {
@@ -185,9 +183,8 @@ export function TransferOfferLive({ offerId }: { offerId: string }) {
               </>
             ) : null}
 
-            {accepted ? (
+            {offer.status === 'ACCEPTED' ? (
               <div className="card col gap-3 p-4 md:p-5" role="status">
-                <p className="t-md fw-b">티켓을 받았습니다</p>
                 <p className="t-sm">입장할 휴대폰에서 마이 티켓을 열면 입장 QR이 나옵니다.</p>
                 <Link className="btn btn-primary btn-lg btn-block" href={`/my/tickets/${encodeURIComponent(offer.ticketId ?? '')}`}>
                   티켓 보기

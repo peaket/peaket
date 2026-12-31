@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { lookupRecipient, transferFailureOf, transferStateOf } from './transfer-flow.ts';
+import { loadLinkedProviders, lookupRecipient, transferFailureOf, transferStateOf } from './transfer-flow.ts';
 
 const API = 'https://api.f0511.test';
 const PROBLEM = 'https://peaket.example/problems/';
@@ -87,4 +87,22 @@ test('F-05-11 T15 받은 표 카드가 receivedFromNickname을 보이고, 없으
   const src = readAll('../../../widgets/ticket-wallet/ui/WalletTicketCard.tsx', '../../../widgets/ticket-wallet/model/transfer-actions.ts', '../../../widgets/ticket-wallet/model/wallet.ts');
   assert.ok(src.includes('receivedFromNickname'), '받은 분 닉네임을 읽지 않는다');
   assert.ok(src.includes('회원'), '닉네임이 없을 때의 대체 값이 없다');
+});
+
+/** Chromium의 fetch는 Window에 묶여, 객체의 메서드로 부르면 던진다. node의 fetch는 this를 보지 않아 단위 시험이 놓친다 */
+function browserFetch(calls, body) {
+  return function (input, init = {}) {
+    if (this !== undefined) throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+    calls.push(`${init.method ?? 'GET'} ${String(input)}`);
+    return Promise.resolve(json(200, body));
+  };
+}
+
+test('F-05-11 T13 ④ 양도 화면은 브라우저 fetch를 객체 메서드로 부르지 않는다(Illegal invocation)', async () => {
+  const calls = [];
+  const looked = await lookupRecipient({ memberCode: 'QZ7-4K2M', origin: API, fetch: browserFetch(calls, { recipientRef: 'ref', nicknameMasked: '지*' }) });
+  assert.equal(looked.kind, 'ok');
+  const providers = await loadLinkedProviders({ origin: API, fetch: browserFetch(calls, { providers: [{ provider: 'KAKAO' }] }) });
+  assert.deepEqual(providers, ['KAKAO']);
+  assert.deepEqual(calls, [`POST ${API}/v1/transfer-recipient-lookups`, `GET ${API}/v1/identity/providers`]);
 });

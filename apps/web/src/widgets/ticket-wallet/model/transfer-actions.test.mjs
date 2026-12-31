@@ -174,3 +174,21 @@ test('IR-24 티켓 반환은 회차를 아는 월렛 카드가 넘긴 x-peaket-e
   assert.match(wallet, /returnTicket\(\{[\s\S]*?eventId: pending\.eventId/);
   assert.match(action, /const pending = \{ ticketId, eventId, key:/);
 });
+
+/** Chromium의 fetch는 Window에 묶여, 객체의 메서드로 부르면 던진다. node의 fetch는 this를 보지 않아 단위 시험이 놓친다 */
+function browserFetch(calls, body) {
+  return function (input, init = {}) {
+    if (this !== undefined) throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+    calls.push(`${init.method ?? 'GET'} ${String(input)}`);
+    return Promise.resolve(json(200, body));
+  };
+}
+
+test('F-05-11 T12 ⑥ 받은 양도 요청과 돌려주기는 브라우저 fetch를 객체 메서드로 부르지 않는다(Illegal invocation)', async () => {
+  const calls = [];
+  const offers = await loadReceivedOffers({ origin: API, fetch: browserFetch(calls, { items: [], nextCursor: null }) });
+  assert.equal(offers.kind, 'ok');
+  const returned = await returnTicket({ ticketId: TICKET, eventId: 'e', reauthToken: TOKEN, idempotencyKey: KEY, origin: API, fetch: browserFetch(calls, { ticketId: TICKET, status: 'RETURNED' }) });
+  assert.equal(returned.kind, 'ok');
+  assert.deepEqual(calls, [`GET ${API}/v1/transfers?status=OFFERED`, `POST ${API}/v1/tickets/${TICKET}/returns`]);
+});

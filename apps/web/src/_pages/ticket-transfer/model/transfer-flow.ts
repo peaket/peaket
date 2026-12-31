@@ -77,7 +77,9 @@ async function send<T>(net: Net, method: 'GET' | 'POST', path: string, o: { body
   const headers: Record<string, string> = { accept: 'application/json', ...(o.headers ?? {}) };
   if (o.body !== undefined) headers['content-type'] = 'application/json';
   try {
-    const r = await net.fetch(`${net.origin}${path}`, {
+    // 브라우저의 fetch는 Window에 묶여 net.fetch(...)로 부르면 던진다(Illegal invocation). 함수만 꺼내 부른다
+    const doFetch = net.fetch;
+    const r = await doFetch(`${net.origin}${path}`, {
       method,
       credentials: 'include',
       cache: 'no-store',
@@ -227,7 +229,8 @@ export function sendTransferRequest(
 /** 연결한 로그인 수단(제공자 이름). 재인증 제공자를 고르는 데 쓴다(I-T54 ④) */
 export async function loadLinkedProviders(net: Net): Promise<string[]> {
   try {
-    const r = await net.fetch(`${net.origin}/v1/identity/providers`, { method: 'GET', credentials: 'include', cache: 'no-store', redirect: 'error', headers: { accept: 'application/json' } });
+    const doFetch = net.fetch;
+    const r = await doFetch(`${net.origin}/v1/identity/providers`, { method: 'GET', credentials: 'include', cache: 'no-store', redirect: 'error', headers: { accept: 'application/json' } });
     if (r.status !== 200) return [];
     const b = (await r.json()) as { providers?: { provider?: unknown }[] };
     return (b.providers ?? []).map((p) => p.provider).filter((p): p is string => typeof p === 'string' && p.length > 0);
