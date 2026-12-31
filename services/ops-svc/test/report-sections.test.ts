@@ -69,6 +69,13 @@ describe('공연 리포트의 절(analytics §8.2)', () => {
     expect(report.appeals).toEqual({ openedCount: 3, decidedCount: 2, upheldCount: 1 });
   });
 
+  test('A-T28 ⑨ 운영 기록이 실리지 않은 회차의 이의는 0건이라고 적지 않고 아직 셀 수 없다고 적는다(ADR-0703 결정 2)', async () => {
+    const bot = (ROW.bot as [string, number | string, number][]).map(([line, n, ok]) => [line, n, line.startsWith('APPEAL_') ? 0 : ok]);
+    const { report, markdown } = await reportOf({ ...ROW, bot });
+    expect(report).not.toHaveProperty('appeals');
+    expect(markdown).toContain('추가 검증 이의: 아직 셀 수 없습니다');
+  });
+
   test('C-11 ADR-0703 실시간 숫자·정산서와의 차이 네 칸을 싣고, 견주지 못한 칸은 비운다', async () => {
     expect((await reportOf(ROW)).report.quality).toEqual({ coverageOk: true, realtimeDiffSeats: 0, realtimeDiffSalesWon: -1500, realtimeDiffFunnelRatio: 0.0005, settlementDiffWon: 0, notes: ['봇 판정과 이어지지 않은 구매 세션 3 / 100'] });
     const early = await reportOf({ ...ROW, stage: 'R1', diffs: ['0', '0', 0, null] });

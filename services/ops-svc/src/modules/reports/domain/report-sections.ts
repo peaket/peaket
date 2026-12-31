@@ -203,6 +203,7 @@ function botReviewOf(counts: ReadonlyMap<string, EventCount>, missed: MissedBots
 export function sectionsOf(s: SectionSource, extras: ReportExtras = {}): ReportSections {
   const counts = new Map(s.counts.map((c) => [c.line, c]));
   const countOf = (line: string): number => counts.get(line)?.count ?? 0;
+  const isAppealCounted = counts.get('APPEAL_OPENED')?.isCounted === true;
   return {
     stageFlow: [...s.stageFlow],
     minuteFlow: [...s.minuteFlow],
@@ -213,7 +214,8 @@ export function sectionsOf(s: SectionSource, extras: ReportExtras = {}): ReportS
     paymentProviders: providersOf(s.breakdowns),
     refunds: s.breakdowns.filter((r) => r.metric === 'refunds').map((r) => ({ route: r.name, count: r.sampleSize ?? 0, amount: r.value ?? 0 })),
     botReview: botReviewOf(counts, extras.missedBots),
-    appeals: { openedCount: countOf('APPEAL_OPENED'), decidedCount: countOf('APPEAL_DECIDED'), upheldCount: countOf('APPEAL_UPHELD') },
+    // 운영 기록이 실리지 않은 회차는 0건인지 모른다(ADR-0703 결정 2)
+    ...(isAppealCounted ? { appeals: { openedCount: countOf('APPEAL_OPENED'), decidedCount: countOf('APPEAL_DECIDED'), upheldCount: countOf('APPEAL_UPHELD') } } : {}),
     ...(s.fraudActions ? { fraudActions: s.fraudActions } : {}),
     ...(extras.timeline ? { timeline: [...extras.timeline.lines], timelineTruncated: extras.timeline.isTruncated } : {}),
   };

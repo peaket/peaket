@@ -137,9 +137,9 @@ metric_rows as (
         from f5 where pg != '' group by event_id, pg
     -- 13 봇 점유율 하한(F16): 봇으로 판정된 주문 ÷ 승인된 주문. 표본 검토 결과가 하나도 없으면 놓친 봇을 모르므로 값을 비운다(analytics §4.2)
     union all select event_id, {{ mrow('bot_order_share_low', 'if(sampled = 0, NULL, ' ~ ratio('bot_orders', 'approved') ~ ')', 'bot_orders', 'approved', 'approved', ok='bot_orders_ok = 1 and sampled > 0') }} from f16
-    -- 16 추가 검증 이의 인용률, 24 운영 명령 수(F16, 원천은 운영 기록 파일 ADR-0703)
-    union all select event_id, {{ mrow('appeal_upheld_rate', ratio('upheld', 'appeals'), 'upheld', 'appeals', 'appeals') }} from f16
-    union all select event_id, {{ mrow('ops_commands', 'commands', sample='commands') }} from f16
+    -- 16 추가 검증 이의 인용률, 24 운영 명령 수(F16, 원천은 운영 기록 파일 ADR-0703). 그 회차의 운영 기록이 한 줄도 실리지 않았으면 0이 아니라 모르는 것이다
+    union all select event_id, {{ mrow('appeal_upheld_rate', ratio('upheld', 'appeals'), 'upheld', 'appeals', 'appeals', ok='appeals_ok') }} from f16
+    union all select event_id, {{ mrow('ops_commands', 'if(appeals_ok = 1, commands, NULL)', sample='commands', ok='appeals_ok') }} from f16
     union all select event_id, {{ mrow('ops_commands', 'n', sample='n', dim='dim') }} from {{ ref('fct_event_count') }} where {{ this_run() }} and line = 'COMMAND'
     -- 14 봇 트래픽 비율: 차단 + 추가 검증 ÷ 진입 시도(진입 + 차단)(F1)
     union all select event_id, {{ mrow('bot_traffic_rate', ratio('bb + ch', 'e + bb'), 'bb + ch', 'e + bb', 'e + bb') }} from f1

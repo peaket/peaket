@@ -74,6 +74,10 @@ appeal as (
     select event_id, count() as opened, countIf(outcome in ('ACCEPTED', 'REJECTED')) as decided, countIf(outcome = 'ACCEPTED') as upheld
     from {{ ref('stg_ops_case') }} where {{ event_filter() }} and kind = 'VERIFICATION_APPEAL' group by event_id
 ),
+-- 명령과 이의는 회차마다 한 번에 내보낸다(ops-record-export). 둘 가운데 하나라도 실렸으면 없는 쪽은 정말 0이고, 둘 다 없으면 내보냈는지 모른다
+ops_record as (
+    select event_id from command union distinct select event_id from appeal
+),
 ev as (
     select event_id from o union distinct select event_id from queue union distinct select event_id from sess union distinct select event_id from ord
 ),
@@ -84,6 +88,7 @@ t as (
            ord.order_events > 0 or pay.payments = 0 as order_ok,
            pay.payments > 0 or ord.accepted_orders = 0 as payment_ok,
            verdict.verdicts > 0 or queue.entries = 0 as verdict_ok,
+           ops_record.event_id != '' as ops_ok,
            queue.people as people, queue.admitted as admitted, queue.turn_missed as turn_missed,
            sess.sessions as sessions, sess.held as held, sess.accepted as accepted, sess.approved as approved, sess.issued as issued,
            sess.bot_orders as bot_orders, sess.unlinked as unlinked, sess.hold_sec as hold_sec, sess.hold_n as hold_n, sess.approve_sec as approve_sec, sess.approve_n as approve_n,
@@ -102,6 +107,7 @@ t as (
     left join appeal on appeal.event_id = ev.event_id
     left join challenge on challenge.event_id = ev.event_id
     left join wanted on wanted.event_id = ev.event_id
+    left join ops_record on ops_record.event_id = ev.event_id
 )
 select l.event_id as event_id, l.line as line, l.dim as dim, toUInt64(l.n) as n, toUInt8(l.source_ok) as source_ok,
        toInt64(l.seconds_sum) as seconds_sum, toUInt64(l.seconds_n) as seconds_n,
@@ -135,9 +141,9 @@ from (
         ('SHADOW_COMPARED', toUInt64(t.compared), t.compared > 0, 0, 0),
         ('SHADOW_DISAGREED', toUInt64(t.disagreed), t.compared > 0, 0, 0),
         -- 추가 검증 이의(지표 16)
-        ('APPEAL_OPENED', toUInt64(t.opened), 1, 0, 0),
-        ('APPEAL_DECIDED', toUInt64(t.decided), 1, 0, 0),
-        ('APPEAL_UPHELD', toUInt64(t.upheld), 1, 0, 0)
+        ('APPEAL_OPENED', toUInt64(t.opened), ops_ok, 0, 0),
+        ('APPEAL_DECIDED', toUInt64(t.decided), ops_ok, 0, 0),
+        ('APPEAL_UPHELD', toUInt64(t.upheld), ops_ok, 0, 0)
     ] as x
     union all
     select event_id, 'COMMAND', command_kind, n, 1, 0, 0 from command

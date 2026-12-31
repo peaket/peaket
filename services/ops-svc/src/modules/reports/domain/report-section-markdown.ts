@@ -116,7 +116,7 @@ function fairnessSection(r: ReportSections): string[] {
   }
   if (bot?.postLabelBotSessions !== undefined) lines.push(`- 판매 뒤 봇으로 확인된 세션: ${countText(bot.postLabelBotSessions)}`);
   lines.push(bot?.shadowComparedSessions === undefined ? '- 새 판정 규칙 시험: 이 회차에는 돌리지 않았습니다.' : `- 새 판정 규칙이 지금 규칙과 다르게 본 세션: ${countText(bot.shadowDisagreedSessions)} / ${countText(bot.shadowComparedSessions)}`);
-  if (r.appeals) lines.push(`- 추가 검증 이의: 접수 ${countText(r.appeals.openedCount)}, 결론 ${countText(r.appeals.decidedCount)}, 인정 ${countText(r.appeals.upheldCount)}`);
+  lines.push(r.appeals ? `- 추가 검증 이의: 접수 ${countText(r.appeals.openedCount)}, 결론 ${countText(r.appeals.decidedCount)}, 인정 ${countText(r.appeals.upheldCount)}` : '- 추가 검증 이의: 아직 셀 수 없습니다.');
   lines.push(
     r.fraudActions
       ? `- 부정 예매 조치: 사건 ${countText(r.fraudActions.caseCount)}, 조치한 계정 ${countText(r.fraudActions.actionedAccounts)}, 조치한 표 ${countText(r.fraudActions.actionedTickets)}, 소명 인정 ${countText(r.fraudActions.appealAcceptedAccounts)}/${countText(r.fraudActions.appealRequestedAccounts)}`

@@ -27,7 +27,7 @@ export function FairnessSection({ report }: { report: EventReport }) {
         <Row label="놓친 봇의 비율(추정)">{missedBotText(bot)}</Row>
         <Row label="판매 뒤 봇으로 확인된 접속">{bot.postLabelBotSessions === undefined ? '아직 셀 수 없습니다' : countText(bot.postLabelBotSessions)}</Row>
         <Row label="새 판정 규칙이 다르게 본 접속">{bot.shadowComparedSessions === undefined ? '이 회차에는 시험하지 않았습니다' : `${countText(bot.shadowDisagreedSessions ?? 0)} ÷ ${countText(bot.shadowComparedSessions)}`}</Row>
-        <Row label="추가 검증 이의">{`접수 ${countText(appeals?.openedCount ?? 0)} · 결론 ${countText(appeals?.decidedCount ?? 0)} · 인정 ${countText(appeals?.upheldCount ?? 0)}`}</Row>
+        <Row label="추가 검증 이의">{appeals ? `접수 ${countText(appeals.openedCount ?? 0)} · 결론 ${countText(appeals.decidedCount ?? 0)} · 인정 ${countText(appeals.upheldCount ?? 0)}` : '아직 셀 수 없습니다'}</Row>
         <Row label="부정 예매 조치">{fraud ? `사건 ${countText(fraud.caseCount ?? 0)} · 조치한 표 ${countText(fraud.actionedTickets ?? 0)} · 소명 인정 ${countText(fraud.appealAcceptedAccounts ?? 0)} ÷ ${countText(fraud.appealRequestedAccounts ?? 0)}` : '아직 집계가 없습니다'}</Row>
       </dl>
       <p className="t-xs muted">표본은 고객지원 담당자가 봇 표본 검토 화면에서 확인합니다. 확인이 늘면 추정의 폭이 좁아집니다.</p>

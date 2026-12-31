@@ -226,6 +226,14 @@ class StageFlow(unittest.TestCase):
         self.assertEqual(value('appeal_upheld_rate'), 0.5)
         self.assertEqual(value('bot_order_share_low'), BOT_BUYERS / BUYERS)
 
+    def test_a_t28_9_ops_records_not_loaded_is_not_zero(self):
+        """A-T28 ⑨ 운영 기록이 한 줄도 실리지 않은 회차의 명령 수와 이의 수는 0이 아니라 모르는 값이다(ADR-0703 결정 2)."""
+        bot = {r[0]: r[1:] for r in self.one(f"SELECT bot FROM gold.mtr_event_report WHERE event_id = '{NO_HOLD}'")[0]}
+        self.assertEqual([bot[k] for k in ['APPEAL_OPENED', 'APPEAL_DECIDED', 'APPEAL_UPHELD']], [(0, 0)] * 3)
+        self.assertEqual(self.one(f"SELECT value, source_ok FROM gold.mtr_event_metric WHERE event_id = '{NO_HOLD}' AND metric = 'ops_commands' AND dim = ''"), (None, 0))
+        bot = {r[0]: r[1:] for r in self.one(f"SELECT bot FROM gold.mtr_event_report WHERE event_id = '{FULL}'")[0]}
+        self.assertEqual(bot['APPEAL_OPENED'][1], 1)
+
     def test_a_t12_open_result_then_final(self):
         """A-T12 ①③④ R2까지는 오픈 결과, R3 뒤에는 최종 결과다. 원한 사람은 사람 수이고, 5석 미만의 칸은 옆 칸과 합친다."""
         read = lambda: self.one(f"SELECT edition, quality_ok, seat_count, stages, tier_pace FROM gold.partner_sales_gold WHERE event_id = '{FULL}'")
