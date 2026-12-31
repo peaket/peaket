@@ -38,6 +38,18 @@ services
 # 관측 보조 이미지 둘: 증거 수집기(F-01-1)와 경보 티켓 중계(F-01-6). 빠지면 Dockerfile의 COPY가 빌드 맥락에서 못 찾는다(2026-12-03)
 !services/evidence-collector
 !services/alert-issue-relay
+# 스트림 작업자와 심장 박동(docs/streaming.md §1), 변경 동결 달력(docs/devops.md §8.2) 이미지. inv-ingest는 위에서 이미 열었다
+!services/ops-rt
+!services/analytics-ingest
+!services/trust-reassess
+!services/rt-pulse
+!services/freeze-calendar
+# 그 작업자들이 담는 표 이전 파일과 읽고 쓰는 스키마. docs·data 전체는 열지 않는다
+!data/clickhouse/rt
+!data/clickhouse/bronze
+!data/clickhouse/inv
+!data/clickhouse/trust
+!docs/api/avro
 # 브라우저 텔레메트리 수집기 이미지(F-01-12, ADR-0439). 빠지면 Dockerfile의 COPY가 빌드 맥락에서 못 찾는다(2026-12-07)
 !services/telemetry-ingest
 # v0 모놀리스의 개발 의존성(작업 공간 연결에 package.json만 있으면 된다)

@@ -26,6 +26,8 @@ schemaIds:
   enabled: true
 
 service:
+  # 차트의 기본 명령은 서비스 뼈대(template/)의 것이라 적지 않으면 뜨지 않는다
+  command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/main.js"]
   # 새 결제 진입 정지 판정자를 뽑는 Lease(ADR-0105 결정 8, BUILD_ORDER PRF-202). 입력을 읽을 클러스터 Prometheus 주소는 위 env의 PEAKET_PROMETHEUS_URL이다
   leaderLease: payment-entry-pause
   # 제어 gRPC 받는 쪽(F-02-1·F-02-8, ADR-0102·0366). 일반 Service가 아니라 헤드리스 payment-svc-control로만 연다

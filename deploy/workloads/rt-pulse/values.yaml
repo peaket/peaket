@@ -14,13 +14,13 @@
 #   - Kafka 인증: 운영·스테이징은 PEAKET_KAFKA_AUTH=msk-iam, PEAKET_KAFKA_MSK_ROLE_ARN(peaket-msk-rt-pulse), AWS_REGION이 필요하다
 #     (kafkaAuthFromEnv, deploy/data/peaket-data.yaml의 rt-pulse). 세션 이름은 rt-pulse-<환경>이다.
 #   - 스키마 파일: PEAKET_AVRO_DIR를 주지 않으면 dist/main.js 기준 ../../../docs/api/avro/peaket/telemetry/PipelinePulse.avsc를 읽는다.
-#     이미지가 그 자리를 담지 않으면 환경 값이 PEAKET_AVRO_DIR를 가리킨다(T4 이미지·배포 몫).
+#     이미지는 그 파일을 /app/avro에 담고 PEAKET_AVRO_DIR를 스스로 정한다(services/rt-pulse/Dockerfile).
 #
 # 아직 어디에도 배포되지 않는다(환경 값 deploy/envs/<환경>/rt-pulse.yaml이 없다). 배포(T4) 때 할 것:
 #   1. 환경 값: PEAKET_ENV, PEAKET_TELEMETRY_KAFKA_BROKERS, PEAKET_SCHEMA_IDS, 위 Kafka IAM 세 값, diagnose.bucket, 이미지 다이제스트(승격 값)
 #   2. MSK IAM: 파드 신원 data/rt-pulse(서비스 계정 rt-pulse)에 Pod Identity peaket-rt-pulse와 MSK 전용 역할 peaket-msk-rt-pulse
 #      (텔레메트리 세 토픽 쓰기만, 읽기·소비자 그룹 없음, deploy/data/peaket-data.yaml)
-#   3. 이미지: rt-pulse 이미지는 아직 Dockerfile·게시 배선이 없다(docs/devops.md 작업 이미지 목록, T4 이미지 몫). 없으면 이 배포 단위를 켜지 않는다.
+#   3. 이미지: services/rt-pulse/Dockerfile로 만든다(CI의 이미지 잡). 서명된 다이제스트를 승격 값이 넣는다.
 #   4. 스트림 작업자(ops-svc-bot-sample)보다 먼저 띄운다. '계속 늘어남' 경보가 rt-pulse가 돈다는 조건에 기댄다(docs/observability.md §5 '스트림 작업자 신호').
 name: rt-pulse
 

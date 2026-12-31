@@ -161,6 +161,28 @@ jobs:
           # 분석 마감 실행기(OPS-240, ADR-0526 결정 15). dbt와 모델(data/)을 함께 담는다
           - dockerfile: services/close-runner/Dockerfile
             image: close-runner
+          # 판매 핵심 서버 셋. 합본(bundle)은 local·ci 전용이라 운영은 저마다의 이미지로 띄운다(docs/devops.md §4.1)
+          - dockerfile: services/queue-svc/Dockerfile
+            image: queue-svc
+          - dockerfile: services/purchase-svc/Dockerfile
+            image: purchase-svc
+          - dockerfile: services/payment-svc/Dockerfile
+            image: payment-svc
+          # 스트림 작업자 넷과 심장 박동(docs/streaming.md §1), 경보 티켓 중계(F-01-6), 변경 동결 달력(F-02-3)
+          - dockerfile: services/ops-rt/Dockerfile
+            image: ops-rt
+          - dockerfile: services/analytics-ingest/Dockerfile
+            image: analytics-ingest
+          - dockerfile: services/inv-ingest/Dockerfile
+            image: inv-ingest
+          - dockerfile: services/trust-reassess/Dockerfile
+            image: trust-reassess
+          - dockerfile: services/rt-pulse/Dockerfile
+            image: rt-pulse
+          - dockerfile: services/alert-issue-relay/Dockerfile
+            image: alert-issue-relay
+          - dockerfile: services/freeze-calendar/Dockerfile
+            image: freeze-calendar
           - dockerfile: packages/platform/template/Dockerfile
             image: example-svc
           # 한 프로세스 합본(증명 핵심 측정의 무대, BUILD_ORDER PRF-215). 서비스 넷과 릴레이가 같은 이미지다

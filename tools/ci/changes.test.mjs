@@ -224,6 +224,13 @@ test('BSL050_이미지에드는곳·작업공간파일·이미지워크플로와
     'services/close-runner/src/main.ts',
     'data/uv.lock',
     'data/models/staging/stg_ops_fraud_summary.sql',
+    // 스트림 작업자 이미지는 표 이전 파일과 Avro 스키마를 담는다
+    'services/ops-rt/src/main.ts',
+    'services/trust-reassess/Dockerfile',
+    'services/freeze-calendar/src/calendar.ts',
+    'services/alert-issue-relay/src/main.ts',
+    'data/clickhouse/rt/0001_rt_tables.sql',
+    'docs/api/avro/peaket/telemetry/PipelinePulse.avsc',
     // 서비스 뼈대 이미지(packages/platform/template/Dockerfile)와 이미지가 담는 공용 패키지
     'packages/platform/template/Dockerfile',
     'packages/platform/src/service.ts',
