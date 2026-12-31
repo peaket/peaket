@@ -2165,7 +2165,7 @@ erDiagram
     scanner_unreported_case {
         uuid event_id PK
         uuid scanner_device_id PK
-        uuid event_key "CaseRequested eventKey(scanner-unreported:{회차}:{기기}의 SHA-256 앞 16바이트)"
+        uuid event_key "CaseRequested eventKey(scanner-unreported:{회차}:{기기}로 만든 UUID 판 8)"
         timestamptz created_at "마감 시각"
         timestamptz opened_at "ops-svc가 accepted true로 받은 시각. 비면 다시 보낸다"
     }

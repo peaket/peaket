@@ -433,7 +433,7 @@ describe('GAT-110 E1 보류 취소 전환 경합 [PostgreSQL]', () => {
 /** sha256(`deduction-gap:${id}`) 앞 16바이트를 8-4-4-4-12로(시험이 직접 계산한다) */
 const gapKey = (id: string) => {
   const h = createHash('sha256').update(`deduction-gap:${id}`).digest('hex').slice(0, 32);
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${'89ab'[Number.parseInt(h[16]!, 16) & 3]}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
 const putHold = (eventId: string, requestId: string) =>
   purchaseDb.pool.query('insert into event_refund_hold (event_id, cancellation_request_id, held_at, expires_at) values ($1, $2, $3, $4)', [eventId, requestId, new Date(NOW - HOUR), new Date(NOW - HOUR + 259_200_000)]);

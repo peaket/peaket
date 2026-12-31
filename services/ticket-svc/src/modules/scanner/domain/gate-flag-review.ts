@@ -1,6 +1,6 @@
 // 현장 확인 결과('부정 의심'·'판단 불가')와 예외 통과의 사후 검토를 CS 처리함으로 넘기는 값(GAT-310, ADR-0532 결정 1·2, offline-gate §7.2·§9.1, transfer-refund §7.1).
 // 공개키·keyId·스태프 계정·기기 ID는 이 값에 싣지 않는다. 키는 그 표 안의 차례 번호로만 가리킨다.
-import { createHash } from 'node:crypto';
+import { hashUuid } from './hash-uuid.js';
 import type { GateFlagAwareness, GateFlagKind, GateFlagStatus } from './scanner-gate.js';
 
 /** CS 처리함으로 보내는 건의 세부. 앞의 둘은 현장 확인 결과이고 OVERRIDE_REVIEW는 예외 통과의 사후 검토다 */
@@ -86,8 +86,7 @@ export interface GateFlagReview {
 
 /** 표시마다 하나인 건 요청 열쇠(`gate-flag-review:{표시 ID}`의 SHA-256 앞 16바이트). 다시 보내거나 결과를 고쳐도 건은 하나다 */
 export function gateFlagCaseEventKey(flagId: string): string {
-  const h = createHash('sha256').update(`gate-flag-review:${flagId}`).digest('hex').slice(0, 32);
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+  return hashUuid(`gate-flag-review:${flagId}`);
 }
 
 /** 저장소가 읽은 그 표의 원본 줄(keyId는 견주는 데만 쓰고 밖으로 내지 않는다) */

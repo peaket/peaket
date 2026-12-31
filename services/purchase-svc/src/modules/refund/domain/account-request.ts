@@ -1,6 +1,6 @@
 // 계좌 입력 요청의 첫 발송·재발송 일정(F-07-15 I-02, transfer-refund §11 R-T20 ②, notify §9).
 // 첫 요청은 계좌 대기가 된 즉시, 다음은 다음 영업일·그다음 영업일 10:00(KST), 그 뒤 7일마다 10:00이다.
-import { createHash } from 'node:crypto';
+import { hashUuid } from './hash-uuid.js';
 import type { EventRefundOutboxMessage } from './event-refund-ports.js';
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -59,8 +59,7 @@ export function nextAccountNoticeAt(input: { requiredAtMs: number; sentCount: nu
 
 /** 같은 대상·같은 회차의 Outbox 중복 제거 키(sequence마다 다르다) */
 export function accountNoticeKey(kind: 'REFUND' | 'COMPENSATION', id: string, sequence: number): string {
-  const h = createHash('sha256').update(`account-notice:${kind}:${id}:${sequence}`).digest('hex');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+  return hashUuid(`account-notice:${kind}:${id}:${sequence}`);
 }
 
 /** 계좌 입력 요청 훑기가 읽는 취소·배상 행 */

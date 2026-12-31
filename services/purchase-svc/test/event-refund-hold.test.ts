@@ -272,7 +272,7 @@ describe('남는 차액 CS 건 어댑터 [BAT-420 몫 D]', () => {
   /** sha256(`deduction-gap:${id}`) 앞 16바이트를 8-4-4-4-12로(시험이 직접 계산한다) */
   const gapKey = (id: string) => {
     const h = createHash('sha256').update(`deduction-gap:${id}`).digest('hex').slice(0, 32);
-    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${'89ab'[Number.parseInt(h[16]!, 16) & 3]}${h.slice(17, 20)}-${h.slice(20, 32)}`;
   };
 
   test('R-T38 ④ 차액 건은 ops CS 처리함에 REFUND_FAILED·DEDUCTION_GAP·그 취소 ID·정해진 eventKey로 내부 토큰과 5,000ms 안에 보내고, 실패는 삼키지 않고 던진다(웨이브 끝 리뷰 S1: 다음 틱에 다시 연다)', async () => {

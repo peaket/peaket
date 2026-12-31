@@ -266,7 +266,7 @@ describe('P-T72 ⑤ HttpRefundAccountNotice', () => {
   const CANCELLATION = '0193a000-0000-7000-8000-0000000004e1';
   const expectedKey = () => {
     const h = createHash('sha256').update(`refund-account:${CANCELLATION}`).digest('hex').slice(0, 32);
-    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${'89ab'[Number.parseInt(h[16]!, 16) & 3]}${h.slice(17, 20)}-${h.slice(20, 32)}`;
   };
   test('P-T72 ⑤ POST /internal/v1/cs-cases에 kind REFUND_ACCOUNT_PENDING·category REFUND·sourceId 취소 ID·eventKey(refund-account:{취소 ID}의 SHA-256 앞 16바이트)와 내부 토큰, 5초 상한으로 보내고 계좌·금액을 싣지 않는다', async () => {
     const seen: Record<string, unknown>[] = [];

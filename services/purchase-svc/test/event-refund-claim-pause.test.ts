@@ -465,7 +465,7 @@ describe('그 밖 실패의 팬 실패 알림 [W9-fix1 GAT-110 P3, transfer-refu
   /** 팬 알림 Outbox의 trade.orders REFUND_FAILED 가운데 그 표의 것(중복 제거 키 = sha256('event-refund-notice:{요청}:{표}:REFUND_FAILED') 앞 16바이트 UUID) */
   const noticeKey = (ticketId: string) => {
     const h = createHash('sha256').update(`event-refund-notice:${REQUEST}:${ticketId}:REFUND_FAILED`).digest('hex');
-    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${'89ab'[Number.parseInt(h[16]!, 16) & 3]}${h.slice(17, 20)}-${h.slice(20, 32)}`;
   };
   const fanFailures = (store: MemoryEventRefundStore, ticketId: string) =>
     store.outbox

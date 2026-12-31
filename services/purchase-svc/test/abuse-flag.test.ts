@@ -32,7 +32,7 @@ const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.met
 /** ADR-0422 결정 4의 eventKey: `abuse-flag:{취소 ID}`의 SHA-256 앞 16바이트를 8-4-4-4-12 UUID 꼴로 */
 const expectedEventKey = (cancellationId: string) => {
   const h = createHash('sha256').update(`abuse-flag:${cancellationId}`).digest('hex').slice(0, 32);
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${'89ab'[Number.parseInt(h[16]!, 16) & 3]}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
 
 type Row = { cancellationId: string; payerAccountId: string; reason: 'USER' | 'EVENT_CANCELLED'; status: 'REFUNDED' | 'VOIDED'; atMs: number };

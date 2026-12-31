@@ -25,7 +25,7 @@ const C = '0190f3a1-7c2e-7a00-8000-0000000f0603';
 /** 정본 'scanner-unreported:{회차 ID}:{기기 ID}의 SHA-256 앞 16바이트로 만든 UUID'를 시험이 따로 계산한다 */
 const unreportedKey = (eventId: string, deviceId: string): string => {
   const h = createHash('sha256').update(`scanner-unreported:${eventId}:${deviceId}`).digest('hex').slice(0, 32);
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${'89ab'[Number.parseInt(h[16]!, 16) & 3]}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
 
 /** 던진 오류를 돌려준다(던지지 않으면 undefined). 단언은 바깥에서 한다 */

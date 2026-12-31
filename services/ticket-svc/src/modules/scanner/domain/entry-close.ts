@@ -3,7 +3,7 @@
 // - 비웠다는 보고: 그 기기의 마지막 큐 비움 보고가 pendingUploads = 0이고 받은 시각이 역할 유효 끝 이상인 것뿐이다.
 // - 판단: 역할 유효 끝 전에는 마감하지 않는다. 모두 보고했으면 ALL_REPORTED, 아니면 역할 유효 끝 + 24시간 [가정] 뒤 TIMEOUT.
 // - 미보고 건 eventKey: scanner-unreported:{회차}:{기기}의 SHA-256 앞 16바이트 UUID(transfer-refund §3.1 ②와 같은 꼴).
-import { createHash } from 'node:crypto';
+import { hashUuid } from './hash-uuid.js';
 import { ScannerGateInputError } from './scanner-gate.js';
 
 /** 역할 유효 끝 = ends_at + 2시간 [가정](offline-gate §7.3) */
@@ -43,8 +43,7 @@ export function decideEntryClose(i: { nowMs: number; endsAtMs: number; devices: 
 
 /** 미보고 스캐너 건의 eventKey. 같은 회차·기기는 늘 같은 키라 다시 보내도 ops-svc에서 한 건이다 */
 export function scannerUnreportedEventKey(eventId: string, deviceId: string): string {
-  const h = createHash('sha256').update(`scanner-unreported:${eventId}:${deviceId}`).digest('hex').slice(0, 32);
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+  return hashUuid(`scanner-unreported:${eventId}:${deviceId}`);
 }
 
 /** 큐 비움 보고 본문(openapi putScannerEventQueueReport). pendingUploads만 있는 0 이상 정수가 아니면 400이다 */

@@ -32,7 +32,7 @@ const POLL = { timeout: 20_000, interval: 100 };
 
 const unreportedKey = (eventId: string, deviceId: string): string => {
   const h = createHash('sha256').update(`scanner-unreported:${eventId}:${deviceId}`).digest('hex').slice(0, 32);
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${'89ab'[Number.parseInt(h[16]!, 16) & 3]}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
 
 // ---- core-svc·ops-svc 자리: 내부 경로 HTTP 대역 ----

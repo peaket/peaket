@@ -1,6 +1,7 @@
 // 부정 예매 운영자 취소의 값·규칙(fraud_cancellation.proto, docs/features/transfer-refund.md §7.4 'purchase-svc·ticket-svc 쪽 세부', POL-032·POL-046, ADR-0171·ADR-0197, BUILD_ORDER GAT-080).
 // 프레임워크·저장소를 모른다.
 import { createHash } from 'node:crypto';
+import { hashUuid } from './hash-uuid.js';
 
 /** 한 승인 업무의 대상 표 상한 500장 [가정] */
 export const FRAUD_CANCEL_MAX_TARGETS = 500;
@@ -69,11 +70,7 @@ const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 /** sha256(`FraudCancel:${approvalId}:${ticketId}`) 앞 16바이트를 UUID 버전 8 모양으로 만든 취소 ID */
 export function fraudCancellationId(approvalId: string, ticketId: string): string {
-  const b = Buffer.from(createHash('sha256').update(`FraudCancel:${approvalId}:${ticketId}`).digest().subarray(0, 16));
-  b[6] = (b[6]! & 0x0f) | 0x80;
-  b[8] = (b[8]! & 0x3f) | 0x80;
-  const h = b.toString('hex');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  return hashUuid(`FraudCancel:${approvalId}:${ticketId}`);
 }
 
 /** 처음 부를 때의 취소 마감 = saleEndsAtMs − 2시간 */

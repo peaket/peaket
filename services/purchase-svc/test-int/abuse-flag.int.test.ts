@@ -25,7 +25,7 @@ let ops: Awaited<ReturnType<typeof startOpsCsDouble>>;
 
 const eventKeyOf = (cancellationId: string) => {
   const h = createHash('sha256').update(`abuse-flag:${cancellationId}`).digest('hex').slice(0, 32);
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${'89ab'[Number.parseInt(h[16]!, 16) & 3]}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
 
 /** 결제자 하나의 확정 주문(취소 행의 외래키 대상). 주문 행과 이력 행(order_event)을 한 트랜잭션에 넣는다(주문 이력 검사, approval-refund.int.test.ts와 같다) */

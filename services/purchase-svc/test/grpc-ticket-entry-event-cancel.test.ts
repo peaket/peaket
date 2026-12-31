@@ -148,7 +148,7 @@ describe('EventCancelTickets 어댑터 [BAT-420 GAT-110 E]', () => {
 /** `${접두어}:${취소 ID}`의 SHA-256 앞 16바이트를 8-4-4-4-12 UUID로(시험이 직접 계산한다, transfer-refund §3.1 ②·asyncapi CaseRequested.eventKey format uuid) */
 const keyOf = (prefix: string, id: string) => {
   const h = createHash('sha256').update(`${prefix}:${id}`).digest('hex').slice(0, 32);
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${'89ab'[Number.parseInt(h[16]!, 16) & 3]}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
 
 describe('이상 표시 CS 건 어댑터 [BAT-420 GAT-090 A]', () => {

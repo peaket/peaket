@@ -2,7 +2,7 @@
 // 회차 취소·연기 확정은 대상 주문마다 한 줄, 환급 완료·실패는 그 티켓의 주문에 한 줄을 남긴다.
 // 값은 주문 사건과 같은 trade.orders OrderEvent다. 운영 조립(start.ts·relay-app.ts)은 공용 Avro 인코더의 코덱(booking avroOrderEventCodec)을 넘긴다
 // (한 토픽 한 형식, ADR-0357 결정 9). 인코딩 오류는 그 트랜잭션을 실패시킨다(결정 8). 코덱을 주지 않으면 JSON 대역이다(시험 조립).
-import { createHash } from 'node:crypto';
+import { hashUuid } from '../domain/hash-uuid.js';
 import type { EventCancellationRequest, EventRefundItem, EventRefundTarget } from '../domain/event-refund.js';
 import { type AccountNoticeCalendar, eventRefundDueAtMs } from '../domain/account-request.js';
 import type { ConfirmedNoticeFacts, EventRefundFanNotifier, EventRefundOutboxMessage } from '../domain/event-refund-ports.js';
@@ -12,8 +12,7 @@ export const TRADE_ORDERS_TOPIC = 'trade.orders';
 
 /** 같은 요청·대상(주문이나 티켓)·사건 종류의 재시도가 같은 중복 제거 키를 쓰게 하는 결정적 UUID */
 export function eventRefundNoticeKey(requestId: string, subjectId: string, type: string): string {
-  const h = createHash('sha256').update(`event-refund-notice:${requestId}:${subjectId}:${type}`).digest('hex');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+  return hashUuid(`event-refund-notice:${requestId}:${subjectId}:${type}`);
 }
 
 /** 팬 알림 값 코덱(asyncapi OrderEvent 모양의 값을 바이트로). 계약을 채우지 못하면 던진다 */

@@ -2,7 +2,7 @@
 // 정본: docs/features/transfer-refund.md §3.2 '예매 제한(남용)' 행(요청 시스템 표시, 승인 cs_lead 확인, 소명 기한 1일 이상), §7.1 '남용 표시' 행,
 // ADR-0422 결정 4(확인·풀기는 시스템이 만드는 승인 업무 BOOKING_RESTRICTION, 제한 30일·소명 기한 실행 + 3일 [가정], 사유 ABUSE).
 // 순수 값과 포트만 둔다. 시계·난수를 쓰지 않는다.
-import { createHash } from 'node:crypto';
+import { hashUuid } from './hash-uuid.js';
 import type { FraudApprovalStatus } from './fraud-action.js';
 import type { RestrictionRowOfApproval } from './ports.js';
 
@@ -105,6 +105,5 @@ export interface ActiveRestrictionReader {
 
 /** 갈래·대상이 정하는 승인 ID(`booking-restriction:{갈래}:{대상}`의 SHA-256 앞 16바이트). 같은 건·같은 소명에 승인 업무가 둘 생기지 않는다 */
 export function bookingRestrictionApprovalId(reason: BookingRestrictionReason, targetRef: string): string {
-  const h = createHash('sha256').update(`booking-restriction:${reason}:${targetRef}`).digest('hex').slice(0, 32);
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+  return hashUuid(`booking-restriction:${reason}:${targetRef}`);
 }
