@@ -44,7 +44,8 @@ export function ApprovalPanel({ detail, status, canWrite, isJudge, desk }: Appro
         </p>
         {isPending && detail.dryRun ? (
           <p className="t-sm fw-b">
-            회차 {kindLabel(detail.kind)} 확정 · 대상 {countOf(detail.dryRun.targetOrders)} · 환급 {won(detail.dryRun.refundTotal)} · 배상 {won(detail.dryRun.compensationTotal)}
+            회차 {kindLabel(detail.kind)} 확정 · 대상 {countOf(detail.dryRun.targetOrders)} · 환급 {won(detail.dryRun.refundTotal)}
+            {detail.kind === 'CANCEL' ? ` · 배상 ${won(detail.dryRun.compensationTotal)}` : ''}
             {detail.dryRun.walkup ? ` · 매표소 환급 ${won(detail.dryRun.walkup.refundTotal)}` : ''}
           </p>
         ) : null}

@@ -74,7 +74,7 @@ const LETTERS: Record<EventChangeKind, (v: Values) => { subject: string; blocks:
       `${v.show} 공연 일정이 바뀌었습니다.`,
       [`원래 일정: ${v.at || '예매 내역에서 확인해 주세요'}${v.at && v.venue ? ` · ${v.venue}` : ''}`, `바뀐 일정: ${kstText(v.text('postponedTo'))}${v.venue ? ` · ${v.venue}` : ''}`, ...reasonLine('바뀐 사유', v)].join('\n'),
       '가지고 계신 티켓은 바뀐 일정에 그대로 쓸 수 있습니다.',
-      `바뀐 일정에 관람하기 어려우시면 ${kstText(v.text('refundWindowClosesAt'))}(바뀐 공연 시작 전)까지 공제 없이 전액 환급을 신청할 수 있습니다. 마이 티켓에서 티켓을 열고 [환급 신청]을 누르세요.`,
+      `바뀐 일정에 관람하기 어려우시면 ${kstText(v.text('refundWindowClosesAt'))}(바뀐 공연 시작 전)까지 공제 없이 전액 환급을 신청할 수 있습니다. 마이 티켓에서 그 티켓의 [예매 취소]를 누르세요.`,
       { label: '환급 신청하기', url: `${v.origin}/my/tickets` },
       ...when(needsAccount(v), '가상계좌로 결제하셨다면 신청할 때 환급받을 계좌를 입력합니다.'),
       ...when(v.text('transferred') === 'true', '다른 분께 양도한 티켓은 받은 분이 결제하신 분께 돌려준 뒤에 환급을 신청할 수 있습니다. 돌려주기는 입장이 시작되기 전까지만 됩니다.'),

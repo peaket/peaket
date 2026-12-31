@@ -192,8 +192,8 @@ function RequestForm({ ctx }: { ctx: Ctx }) {
         <div className="divider" />
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
           <p className="t-sm muted">
-            연기가 확정되면 환급을 원하는 예매자에게 위약금 없이 전액 환급합니다. 신청 기한은 바뀐 공연의 시작 전까지입니다. 주최 측 귀책이나 공연 내용 변경으로
-            판정되면 실제 결제 금액의 10%인 배상금을 PEAKET이 먼저 지급하고, 같은 파트너의 다른 회차 정산금에서 돌려받습니다.
+            연기가 확정되면 환급을 원하는 예매자에게 위약금 없이 전액 환급합니다. 신청 기한은 바뀐 공연의 시작 전까지입니다. 회차 취소가 주최 측 귀책이나 공연 내용
+            변경으로 판정되면 실제 결제 금액의 10%인 배상금을 PEAKET이 먼저 지급하고, 같은 파트너의 다른 회차 정산금에서 돌려받습니다.
           </p>
           <div className="flex-none self-end lg:self-auto">
             <AdminOnly

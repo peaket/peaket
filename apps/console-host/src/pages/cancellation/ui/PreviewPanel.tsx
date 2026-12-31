@@ -52,12 +52,17 @@ function PreviewBlock({ preview, isPostponed }: { preview: Preview; isPostponed:
       <dl className="kv">
         <dt>대상 주문</dt>
         <dd className="num">{preview.targetOrders.toLocaleString('ko-KR')}건</dd>
-        <dt>환급 총액</dt>
+        <dt>{isPostponed ? '환급 총액(모두 신청할 때)' : '환급 총액'}</dt>
         <dd className="num">{won(preview.refundTotal)}</dd>
-        <dt>배상 대상</dt>
-        <dd className="num">{preview.compensationTargets.toLocaleString('ko-KR')}건</dd>
-        <dt>배상 총액</dt>
-        <dd className="num">{won(preview.compensationTotal)}</dd>
+        {/* 배상금은 회차 취소에만 있다(transfer-refund §6) */}
+        {isPostponed ? null : (
+          <>
+            <dt>배상 대상</dt>
+            <dd className="num">{preview.compensationTargets.toLocaleString('ko-KR')}건</dd>
+            <dt>배상 총액</dt>
+            <dd className="num">{won(preview.compensationTotal)}</dd>
+          </>
+        )}
       </dl>
       {preview.walkup ? <WalkupPreview walkup={preview.walkup} isPostponed={isPostponed} /> : null}
       {preview.perPg.length > 0 ? (

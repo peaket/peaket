@@ -192,11 +192,15 @@ test('BX-T23 ⑤ 매표소에서 판 표는 온라인 값과 나눠 보이고, �
 });
 
 test('BX-T23 ⑥ 연기의 미리보기는 매표소 표를 저절로 돌려준다고 하지 않고, 배상도 적지 않는다', async (t) => {
-  const dryRun = { targetOrders: 0, refundTotal: 0, compensationTargets: 0, compensationTotal: 0, perPg: [], walkup: { sales: 2, tickets: 3, refundTotal: 133_333, compensationMax: 13_334 } };
-  const s = await openCancellation(t, cancellationServer(judged({ kind: 'POSTPONE', newStartsAt: '2027-01-20T10:00:00.000Z', dryRun })));
+  const dryRun = { targetOrders: 10, refundTotal: 1_000_000, compensationTargets: 10, compensationTotal: 100_000, perPg: [], walkup: { sales: 2, tickets: 3, refundTotal: 133_333, compensationMax: 13_334 } };
+  const s = await openCancellation(t, cancellationServer(judged({ kind: 'POSTPONE', fault: 'ORGANIZER', newStartsAt: '2027-01-20T10:00:00.000Z', dryRun })));
   assert.match(s.text(), /환급\(모두 신청할 때\)\s*₩133,333/);
   assert.match(s.text(), /종이 표는 바뀐 날짜에 그대로 씁니다/);
-  assert.doesNotMatch(s.text(), /저절로 돌려줍니다|배상\(최대\)/);
+  assert.match(s.text(), /환급 총액\(모두 신청할 때\)\s*₩1,000,000/);
+  // 연기에는 배상금이 없다. 계산해 둔 값이 와도 미리보기·확정·통지 문안 어디에도 보이지 않는다
+  assert.doesNotMatch(s.text(), /저절로 돌려줍니다|배상(금|\(최대\)| 대상| 총액| ₩)/);
+  await s.click(s.button(APPROVE));
+  assert.doesNotMatch(textOf(s.all((n) => n.getAttribute('role') === 'alertdialog')[0]), /배상/);
 });
 
 test('SCR-047 판정한 사람에게는 확정과 반려를 끄고 까닭을 보인다', async (t) => {

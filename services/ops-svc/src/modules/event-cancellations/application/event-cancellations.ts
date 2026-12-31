@@ -314,8 +314,8 @@ export class EventCancellations {
       refundProgress: wantsProgress && job ? { total: job.total, done: job.done, failed: job.failed } : null,
       pausedBy: r.status === 'PAUSED' && job ? pausedByOf(job) : null,
       postponement: wantsPostponement && job?.refundWindowClosesAt !== undefined ? { refundApplicationCount: job.appliedOrders ?? 0, refundDeadlineAt: job.refundWindowClosesAt } : null,
-      // 배상 대상 수·합계는 판정 미리보기의 값이고 확정 뒤에만 보인다(개인 명단은 싣지 않는다, d5 §6.12 ④)
-      compensation: approved && r.dryRun && r.dryRun.compensationTargets > 0 ? { targetCount: r.dryRun.compensationTargets, totalAmount: r.dryRun.compensationTotal } : null,
+      // 배상 대상 수·합계는 판정 미리보기의 값이고 확정 뒤에만 보인다(개인 명단은 싣지 않는다, d5 §6.12 ④). 연기에는 배상금이 없다(ADR-0671 결정 10)
+      compensation: r.kind === 'CANCEL' && approved && r.dryRun && r.dryRun.compensationTargets > 0 ? { targetCount: r.dryRun.compensationTargets, totalAmount: r.dryRun.compensationTotal } : null,
     };
   }
 

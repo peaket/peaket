@@ -20,7 +20,7 @@ export interface FanNoticeInput {
 }
 
 const MISSING_REASON = '(팬 통지 사유를 적으면 여기에 들어갑니다)';
-/** 배상 대상인 귀책(소비자분쟁해결기준) */
+/** 회차 취소의 배상 대상인 귀책(소비자분쟁해결기준). 연기에는 배상금이 없다(transfer-refund §6) */
 const isCompensated = (fault: DetailView['fault']) => fault === 'ORGANIZER' || fault === 'CONTENT_CHANGE';
 
 function cancelNotice(i: FanNoticeInput, audience: FanAudience, title: string, reason: string): FanNotice {
@@ -53,8 +53,7 @@ function postponeNotice(i: FanNoticeInput, audience: FanAudience, title: string,
     subject,
     paragraphs: [
       ...head,
-      '바뀐 일정에 관람하기 어려우시면 바뀐 공연 시작 전까지 공제 없이 전액 환급을 신청할 수 있습니다. 마이 티켓에서 티켓을 열고 [환급 신청]을 누르세요.',
-      ...(isCompensated(i.fault) ? ['이번 일정 변경은 소비자분쟁해결기준의 배상 대상으로 판정되어, 환급 신청과 관계없이 배상금(실제 결제 금액의 10%)을 판매자를 대신해 피켓이 먼저 지급합니다.'] : []),
+      '바뀐 일정에 관람하기 어려우시면 바뀐 공연 시작 전까지 공제 없이 전액 환급을 신청할 수 있습니다. 마이 티켓에서 그 티켓의 [예매 취소]를 누르세요.',
     ],
   };
 }

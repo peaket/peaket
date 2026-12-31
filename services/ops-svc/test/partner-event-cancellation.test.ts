@@ -253,6 +253,8 @@ describe('파트너가 보는 상태 [BAT-420 GAT-110 P]', () => {
       kind: 'POSTPONE',
       newStartsAt,
       postponement: { refundApplicationCount: 9, refundDeadlineAt: newStartsAt },
+      // 귀책이 배상 대상이어도 연기에는 배상금이 없다(ADR-0671 결정 10)
+      compensation: null,
       refundProgress: null,
       judgementSummary: '공연이 연기되었습니다',
     });

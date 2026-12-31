@@ -62,10 +62,14 @@ export function ApproveAction({ detail, label, isDisabled, desk }: ApproveAction
                 <>
                   <dt>대상 주문</dt>
                   <dd>{countOf(detail.dryRun.targetOrders)}</dd>
-                  <dt>환급 총액</dt>
+                  <dt>{isPostponed ? '환급 총액(모두 신청할 때)' : '환급 총액'}</dt>
                   <dd>{won(detail.dryRun.refundTotal)}</dd>
-                  <dt>배상 총액</dt>
-                  <dd>{won(detail.dryRun.compensationTotal)}</dd>
+                  {isPostponed ? null : (
+                    <>
+                      <dt>배상 총액</dt>
+                      <dd>{won(detail.dryRun.compensationTotal)}</dd>
+                    </>
+                  )}
                   {detail.dryRun.walkup ? (
                     <>
                       <dt>매표소 환급</dt>
