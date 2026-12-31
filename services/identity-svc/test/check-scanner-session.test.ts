@@ -61,6 +61,17 @@ describe('CheckScannerSession(GAT-170)', () => {
     expect((await check.run({ scannerSessionId: 'ss-1', deviceId: 'dev-1' })).valid).toBe(false);
   });
 
+  test('O-T26 먼저 끝난 세션의 유효 끝은 끝난 시각이다. ticket-svc가 그 뒤에 찍은 기록을 세션 밖 기록으로 표시한다', async () => {
+    const { check, store } = world();
+    const validUntil = async () => (await check.run({ scannerSessionId: 'ss-1', deviceId: 'dev-1' })).validUntilMs;
+    expect(await validUntil()).toBe(NOW + 2 * HOUR);
+    store.sessions.set('ss-1', { ...store.sessions.get('ss-1')!, terminatedAt: NOW - 1 });
+    expect(await validUntil()).toBe(NOW - 1);
+    // 근무가 끝난 뒤에 정리된 세션은 근무 시간이 끝이다
+    store.sessions.set('ss-1', { ...store.sessions.get('ss-1')!, terminatedAt: NOW + 3 * HOUR });
+    expect(await validUntil()).toBe(NOW + 2 * HOUR);
+  });
+
   test('I-T24 ① 배정이 REVOKED로 해제되면 다음 서버 확인부터 무효이고 16분이 지나도 무효다', async () => {
     const { check, store, clock } = world();
     store.sessions.set('ss-1', { ...store.sessions.get('ss-1')!, assignmentStatus: 'REVOKED' });
@@ -125,7 +136,7 @@ describe('CheckScannerSession(GAT-170)', () => {
       accountId: 'acc-1',
       eventId: 'ev-1',
       validFromMs: NOW - HOUR,
-      validUntilMs: NOW + 2 * HOUR,
+      validUntilMs: NOW,
     });
   });
 
@@ -191,7 +202,7 @@ describe('R-622 C1-11·M5-03 스캐너 세션 계약', () => {
       event_id: 'ev-1',
       account_id: 'acc-1',
       valid_from_ms: NOW - HOUR,
-      valid_until_ms: NOW + 2 * HOUR,
+      valid_until_ms: NOW,
     });
   });
 

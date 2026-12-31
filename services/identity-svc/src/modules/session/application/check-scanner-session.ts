@@ -36,7 +36,8 @@ export class CheckScannerSession {
       eventId: row.eventId,
       assignmentId: row.assignmentId,
       validFromMs: row.validFrom,
-      validUntilMs: row.validUntil,
+      // 해제·폐기·로그아웃으로 먼저 끝난 세션은 그때까지다. 그 뒤에 찍은 기록이 '세션 밖 기록'으로 표시된다(offline-gate §6.5)
+      validUntilMs: row.terminatedAt === null ? row.validUntil : Math.min(row.validUntil, row.terminatedAt),
       proxy: row.proxy,
       ...(row.accountId !== undefined ? { accountId: row.accountId } : {}),
     };
