@@ -191,6 +191,7 @@ node tools/local/dev-stack.mjs status
   - `flows/account-withdrawal.mjs`(5~15분): 표를 가진 팬의 탈퇴(환급 안내·공제·서비스마다의 파기)와 계정 병합 뒤의 QR 입장을 본다.
   - 새 흐름은 `flows/` 아래에 스크립트를 하나 두고 `lib/flow.mjs`의 `runFlow`로 감싼다. 팬(`fan.mjs`), 관리 계정(`admin.mjs`), 회차(`event.mjs`), 예매(`purchase.mjs`), 결제사 흉내(`payment.mjs`), 월렛(`wallet.mjs`), 스캐너(`scanner.mjs`), 판매 숫자(`sales.mjs`), 정산(`settlement.mjs`), 분석(`warehouse.mjs`), 불변식(`invariants.mjs`)을 골라 쓴다. 관리 계정은 비밀번호를 틀리면 잠기므로 로그인이 한 번 실패하면 멈춘다.
   - 팬 알림: `node tools/local/flows/fan-notifications.mjs`가 오픈 알림 신청 → 예매 → 한 장 취소 → 회차 연기마다 알림함, 이메일 파일, 문자·알림톡 발송 기록을 견준다. 서버를 `dev-stack.mjs up --solapi-sim`으로 켜야 하고, 문자·알림톡은 이 PC의 Solapi 흉내(`local-solapi.mjs`)로만 간다. 알림이 밖으로 나갈 수 있는 설정이면 아무것도 만들지 않고 멈춘다. 15분쯤 걸린다. `--solapi-sim`으로 켠 동안에는 관제의 알림톡 템플릿 제출이 되지 않는다.
+  - 굿즈 반품: `node tools/local/flows/merch-return.mjs`가 새 상품 둘을 게시해 택배 주문 → 송장 → 한 상품 반품 → 도착 확인 → 환급, 현장 수령, 굿즈 정산의 셈까지 돌린다. 굿즈의 결제사는 회차처럼 지정할 수 없어, 만든 결제 시도의 결제사만 흉내로 바꿔 적는다. 토스 시험 키로 켠 서버여야 택배 결제가 시작된다. 상품 정산서는 셈만 하고, `--settle-goods`를 붙이면 진짜로 만든다(같은 파트너의 정산되지 않은 다른 굿즈 주문도 함께 들고 지울 수 없다).
   - 관리 계정은 로그인을 둘까지만 유지한다. 흐름이 `stella-admin`·`minho`·`sujin`으로 로그인하면 그 계정으로 열어 둔 가장 오래된 브라우저가 로그아웃될 수 있다. 같은 까닭으로 흐름 여럿을 동시에 돌리지 않는다.
 - 정산서를 바로 보기(LCH-150): 회차 정산서는 회차가 끝난 다음 영업일 06시에, 상품 정산서는 주의 첫 영업일 06시에만 계산한다. `node tools/local/settle-now.mjs`가 그날을 기다리지 않고 같은 계산을 부른다. 서버를 띄운 폴더에서 돌리고, 다른 폴더에서는 `--server-root <서버 폴더>`를 붙인다.
   - 붙이는 것이 없으면 미리 보기다. 만들 때는 `--goods --apply`(굿즈) 또는 `--event <회차 ID> --apply`(티켓 한 회차)다. 만든 정산서는 지울 수 없다.

@@ -913,6 +913,8 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       PEAKET_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
       PEAKET_SHOP_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
       PEAKET_MERCH_CONSENT_VERSION: '2026-10-30',
+      // 현장 수령 교환권의 열쇠. 없으면 교환권이 나오지 않고 파트너의 수령 확인이 503이다. 로컬 전용이라 고정 글이다
+      PEAKET_MERCH_VOUCHER_KEY: 'peaket-local-merch-voucher',
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
       PEAKET_KAFKA_AUTH: 'plaintext',
       PEAKET_TICKET_GRPC_URL: `127.0.0.1:${P.ticketGrpc}`,
