@@ -32,7 +32,10 @@ interface ReservedSeatsProps {
 }
 
 function ReservedSeats({ events, isApproved, round }: ReservedSeatsProps) {
-  const rounds = events.filter((e) => e.status !== 'CANCELLED').sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  const alive = events.filter((e) => e.status !== 'CANCELLED');
+  // 승인 뒤 더해 아직 승인을 기다리는 회차는 좌석맵이 확정되지 않아 읽을 유보석이 없다
+  const hasPending = alive.some((e) => e.pending);
+  const rounds = alive.filter((e) => !e.pending).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   const [picked, setPicked] = useState(round);
   const current = rounds.find((r) => r.eventId === picked) ?? rounds[0];
   return (
@@ -44,6 +47,7 @@ function ReservedSeats({ events, isApproved, round }: ReservedSeatsProps) {
         <p className="t-sm muted">일반 판매에서 빼 둘 좌석을 회차마다 정합니다. 풀면 승인을 다시 받지 않고 바로 판매로 돌아갑니다.</p>
       </div>
       {!isApproved ? <p className="t-sm">판매 승인을 받으면 좌석을 유보할 수 있습니다.</p> : null}
+      {isApproved && hasPending ? <p className="t-sm muted">승인을 기다리는 회차는 판매 승인을 받으면 여기에 나옵니다.</p> : null}
       {isApproved && current === undefined ? <p className="t-sm">유보할 수 있는 회차가 없습니다.</p> : null}
       {isApproved && current !== undefined ? (
         <>

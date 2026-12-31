@@ -22,7 +22,7 @@ const STATEMENT_TITLES: Readonly<Record<string, string>> = {
 /** 알림이 가리키는 회차. 뒤에 붙는 알림 시각과 헷갈리지 않게 '회차'를 붙인다 */
 const roundDetails = (vars: Vars) => [vars.productionTitle, vars.startsAt && `회차 ${kstStamp(vars.startsAt)}`];
 
-function roundHref(tab: 'settlement' | 'cancellation' | 'staff', { vars, targetId }: PartnerNotification): Pick<NoticeText, 'href'> {
+function roundHref(tab: 'settlement' | 'cancellation' | 'staff' | 'reserved-seats', { vars, targetId }: PartnerNotification): Pick<NoticeText, 'href'> {
   if (targetId === null || vars.eventId === undefined) return {};
   return { href: routes.eventRound(encodeURIComponent(targetId), tab, encodeURIComponent(vars.eventId)) };
 }
@@ -146,7 +146,9 @@ function textOf(n: PartnerNotification): NoticeText {
       return {
         title: 'PEAKET이 추가 오픈을 취소했습니다',
         details: [...roundDetails(vars), vars.openAt && `취소된 시각 ${kstStamp(vars.openAt)}`, vars.reason && `사유: ${vars.reason}`, '빼 둔 좌석의 풀 시각을 지워 주세요'],
-        ...(targetId === null ? {} : { href: routes.event(encodeURIComponent(targetId)) }),
+        // 풀 시각을 지우는 단추가 있는 화면이다. 옛 알림에는 회차가 없어 공연의 유보석 화면만 연다
+        ...(targetId === null ? {} : { href: routes.eventTab(encodeURIComponent(targetId), 'reserved-seats') }),
+        ...roundHref('reserved-seats', n),
       };
     case 'BOX_OFFICE_UNSETTLED':
       return { title: '매표소에 끝나지 않은 판매가 있습니다', details: [...roundDetails(vars), 'PEAKET이 결제사에 확인해 마무리합니다'], ...roundHref('staff', n) };

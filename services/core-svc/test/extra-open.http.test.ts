@@ -213,7 +213,7 @@ describe('추가 오픈 취소', () => {
     expect([r.statusCode, r.json()]).toEqual([200, { ...VIEW, status: 'CANCELLED', cancelledBy: 'PEAKET', cancelReason: '결제사 점검' }]);
     expect(await list(eventId)).toEqual([{ ...VIEW, status: 'CANCELLED', cancelledBy: 'PEAKET', cancelReason: '결제사 점검' }]);
     const inbox = (await svc.http.inject({ method: 'GET', url: '/v1/partner/notifications', headers: partner() })).json();
-    expect(inbox.items[0]).toMatchObject({ kind: 'EXTRA_OPEN_CANCELLED', targetId: productionId, vars: { productionTitle: '겨울 콘서트', startsAt: startsAt.toISOString(), openAt: EXTRA.toISOString(), reason: '결제사 점검' } });
+    expect(inbox.items[0]).toMatchObject({ kind: 'EXTRA_OPEN_CANCELLED', targetId: productionId, vars: { productionTitle: '겨울 콘서트', eventId, startsAt: startsAt.toISOString(), openAt: EXTRA.toISOString(), reason: '결제사 점검' } });
     expect(audits.at(-1)).toMatchObject({ payload: { change: 'CANCELLED', role: 'commander', reason: '결제사 점검' } });
   });
 });

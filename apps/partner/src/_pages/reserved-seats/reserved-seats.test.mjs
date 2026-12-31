@@ -214,6 +214,19 @@ test('RS-T1 ⑫ 판매 승인을 받지 않은 공연은 읽지 않고 까닭을
   assert.equal(asked(s, BOARD), 0);
 });
 
+test('RS-T1 ⑬ 더해 놓고 승인을 기다리는 회차는 고르기에 넣지 않고 까닭을 알린다. 그 회차로 열어도 승인된 회차를 읽는다', async (t) => {
+  const detail = detailOf();
+  const [approved] = detail.events.filter((e) => e.eventId === R1);
+  const waiting = { ...approved, eventId: idOf(90), pending: true, saleStatus: null, startsAt: '2027-01-01T09:00:00.000Z' };
+  const s = await openPage(t, {
+    pathname: `/events/${PRODUCTION}/reserved-seats`, file: 'events/[id]/reserved-seats/page.tsx', params: { id: PRODUCTION }, search: `?round=${waiting.eventId}`,
+    routes: { [DETAIL]: ok({ ...detail, events: [waiting, approved] }), [BOARD]: ok(board()), [EXTRA]: ok({ items: [] }) },
+  });
+  await says(s, '승인을 기다리는 회차는 판매 승인을 받으면 여기에 나옵니다');
+  await s.until(() => asked(s, BOARD) === 1, '승인된 회차의 유보석');
+  assert.deepEqual([...select(s, '회차').querySelectorAll('option')].map((o) => o.props.value), [R1]);
+});
+
 /** KST 2099-02-01 20:00 */
 const OPENS_AT = '2099-02-01T11:00:00.000Z';
 const extraOpen = (over = {}) => ({ opensAt: OPENS_AT, admissionHoldFrom: '2099-02-01T10:15:00.000Z', status: 'SCHEDULED', ...over });

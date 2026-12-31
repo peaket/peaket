@@ -73,6 +73,6 @@ export class CancelExtraOpenByOps {
   async #tellPartner(tx: SaleTx, row: ExtraOpenRow, productionId: string, reason: string, now: Date): Promise<void> {
     const st = await tx.state();
     const startsAt = st.events.find((e) => e.eventId === row.eventId)!.startsAt;
-    await tx.notifyPartner(extraOpenCancelledEntry({ extraOpenId: row.id, promoterId: row.promoterId, productionId, productionTitle: st.production.title ?? '', startsAt, openAt: row.opensAt, reason, cancelledAt: now }));
+    await tx.notifyPartner(extraOpenCancelledEntry({ extraOpenId: row.id, eventId: row.eventId, promoterId: row.promoterId, productionId, productionTitle: st.production.title ?? '', startsAt, openAt: row.opensAt, reason, cancelledAt: now }));
   }
 }

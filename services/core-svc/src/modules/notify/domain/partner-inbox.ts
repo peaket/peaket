@@ -150,11 +150,11 @@ export const eventOpenDelayedEntry = (d: { readonly delayId: string; readonly pr
 });
 
 /** 관제가 파트너의 추가 오픈을 취소했다(ADR-0707) */
-export const extraOpenCancelledEntry = (d: { readonly extraOpenId: string; readonly promoterId: string; readonly productionId: string; readonly productionTitle: string; readonly startsAt: Date; readonly openAt: Date; readonly reason: string; readonly cancelledAt: Date }): PartnerInboxEntry => ({
+export const extraOpenCancelledEntry = (d: { readonly extraOpenId: string; readonly eventId: string; readonly promoterId: string; readonly productionId: string; readonly productionTitle: string; readonly startsAt: Date; readonly openAt: Date; readonly reason: string; readonly cancelledAt: Date }): PartnerInboxEntry => ({
   promoterId: d.promoterId,
   logicalKey: `extra-open-cancelled:${d.extraOpenId}`,
   kind: 'EXTRA_OPEN_CANCELLED',
-  vars: { productionTitle: d.productionTitle, startsAt: d.startsAt.toISOString(), openAt: d.openAt.toISOString(), reason: cut(d.reason, REASON_MAX) },
+  vars: { productionTitle: d.productionTitle, eventId: d.eventId, startsAt: d.startsAt.toISOString(), openAt: d.openAt.toISOString(), reason: cut(d.reason, REASON_MAX) },
   targetId: d.productionId,
   createdAt: d.cancelledAt,
 });
