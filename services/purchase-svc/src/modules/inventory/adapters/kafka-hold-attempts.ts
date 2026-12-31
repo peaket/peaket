@@ -47,7 +47,8 @@ export function holdAttemptMessage(a: HoldAttemptRecord, retryNo: number, eventK
     ...(a.heldAtMs !== undefined ? { heldAt: new Date(a.heldAtMs).toISOString() } : {}),
     firstHeldInSession: a.firstHeldInSession === true,
     retryNo,
-    latencyMs: a.latencyMs,
+    // 단조 시계는 소수점 아래까지 잰다. 계약은 정수 밀리초라 반올림하지 않으면 모든 시도를 만들지 못한다
+    latencyMs: Math.round(a.latencyMs),
     occurredAt: new Date(a.occurredAtMs).toISOString(),
     eventKey,
   };

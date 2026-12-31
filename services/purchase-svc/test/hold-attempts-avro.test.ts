@@ -48,8 +48,11 @@ interface Offered {
   value: Buffer;
 }
 
-async function world(o: { storeSessionB?: boolean; override?: (i: { seatIds: string[] }) => HoldResult | undefined } = {}) {
+async function world(o: { storeSessionB?: boolean; override?: (i: { seatIds: string[] }) => HoldResult | undefined; monotonicFraction?: number } = {}) {
   const clock = fakeClock({ now: NOW, monotonic: 50 });
+  // 진짜 단조 시계는 소수점 아래까지 잰다. 벽시계는 정수 밀리초 그대로 둔다
+  let fraction = 0;
+  const useCaseClock = { ...clock, monotonicMs: () => clock.monotonicMs() + fraction };
   const inner = new MemorySeatStore(clock);
   const seatMap = new MemorySeatMap();
   const sessions = new MemoryPurchaseSessions();
@@ -74,11 +77,13 @@ async function world(o: { storeSessionB?: boolean; override?: (i: { seatIds: str
       if (forced) return forced;
       const r = await inner.hold(i, opt);
       clock.advance(HOLD_TAKES_MS);
+      fraction = o.monotonicFraction ?? 0;
       return r;
     },
     holdAuto: async (i, opt) => {
       const r = await inner.holdAuto(i, opt);
       clock.advance(HOLD_TAKES_MS);
+      fraction = o.monotonicFraction ?? 0;
       return r;
     },
     autoCursor: (e, f) => inner.autoCursor(e, f),
@@ -101,7 +106,7 @@ async function world(o: { storeSessionB?: boolean; override?: (i: { seatIds: str
     // 뒤에서 하는 일은 모아 두었다가 flush에서 돌린다(응답 경로에서 기다리지 않는다)
     after: (work) => void pending.push(work),
   });
-  const uc = new HoldSeats(store, seatMap, sessions, attempts, clock, noSeatSignals, undefined, undefined, seatMap);
+  const uc = new HoldSeats(store, seatMap, sessions, attempts, useCaseClock, noSeatSignals, undefined, undefined, seatMap);
   const run = (body: HoldCommand['body'], c: Partial<HoldCommand> = {}) => uc.execute({ eventId, accountId: ACCOUNT_A, purchaseSessionId: 'ps-a', idempotencyKey: randomUUID(), body, ...c });
   const asB = (body: HoldCommand['body'], c: Partial<HoldCommand> = {}) => run(body, { accountId: ACCOUNT_B, purchaseSessionId: 'ps-b', ...c });
   /** 뒤에서 할 일을 차례대로 끝낸다(시도 세기는 차례가 있다) */
@@ -177,6 +182,14 @@ describe('A-T26 ② 홀드 시도(telemetry.purchase)', () => {
     expect(v[0]).toMatchObject({ sectionId: 'SEC-A' });
     // 구매 세션마다 첫 HELD 하나만 참이다(ps-b의 자동 배정은 둘째 HELD다). 계약 칸은 참·거짓뿐이라 거절은 거짓이다
     expect(v.map((x) => x.firstHeldInSession)).toEqual([true, true, false, false, false, false, false, false]);
+  });
+
+  test('A-T26 ② 걸린 시간이 정수 밀리초가 아니어도(진짜 단조 시계) 버리지 않고 반올림해 낸다', async () => {
+    const w = await world({ monotonicFraction: 0.4 });
+    await w.run({ seatIds: ['A01'] });
+    await w.flush();
+    expect([w.dropped, w.warns]).toEqual([[], []]);
+    expect(w.offered.map((o) => judged(o, 'ps-a').latencyMs)).toEqual([7]);
   });
 
   test('A-T26 ② heldAt은 같은 홀드의 SeatEvent HELD occurredAt과 같고 retryNo는 0, 1, 2다', async () => {
