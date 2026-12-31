@@ -169,7 +169,7 @@ export class DrizzleApprovalLifecycleStore implements ApprovalLifecycleStore {
       .select()
       .from(approvalRequest)
       .where(and(...conditions))
-      .orderBy(desc(approvalRequest.createdAt))
+      .orderBy(desc(approvalRequest.createdAt), desc(approvalRequest.id))
       .limit(filter.limit);
     const lifecycle = rows.filter((r) => isLifecycleKind(r.kind));
     if (lifecycle.length === 0) return [];

@@ -106,7 +106,7 @@ export class DrizzleRoleChangeApprovalStore implements RoleChangeApprovalStore {
   async list(filter: { status?: readonly string[]; limit: number }): Promise<RoleChangeApprovalRecord[]> {
     const statuses = filter.status && filter.status.length > 0 ? sql`and r.status in (${sql.join(filter.status.map((s) => sql`${s}`), sql`, `)})` : sql``;
     const rows = (
-      await this.database.db.execute(sql`${SELECT} where r.kind = 'COMMANDER_ROLE_CHANGE' ${statuses} order by r.created_at desc limit ${filter.limit}`)
+      await this.database.db.execute(sql`${SELECT} where r.kind = 'COMMANDER_ROLE_CHANGE' ${statuses} order by r.created_at desc, r.id desc limit ${filter.limit}`)
     ).rows as unknown as Row[];
     return rows.map(toRecord);
   }

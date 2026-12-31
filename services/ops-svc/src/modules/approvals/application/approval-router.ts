@@ -37,7 +37,8 @@ export class ApprovalRouter {
   ) {}
 
   /**
-   * 종류마다 저장소가 달라 한 번에 이어 읽을 수 없다. 원천마다 '지금까지 보인 줄 + 이번 쪽'만큼 최신순으로 받아 합치고, 앞 쪽의 마지막 줄 뒤부터 준다
+   * 종류마다 저장소가 달라 한 번에 이어 읽을 수 없다. 원천마다 '지금까지 보인 줄 + 이번 쪽'만큼 최신순으로 받아 합치고, 앞 쪽의 마지막 줄 뒤부터 준다.
+   * 원천의 차례도 newestFirst와 같아야 한다(같은 때면 번호가 큰 것 먼저). 다르면 같은 때 만든 업무가 쪽 경계에서 빠진다
    */
   async list(
     { cursor, limit, ...conditions }: { status?: readonly string[] | undefined; awaitingMyApproval?: boolean | undefined; requestedByMe?: boolean | undefined; kind?: readonly string[] | undefined; cursor?: string | undefined; limit: number },

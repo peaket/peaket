@@ -202,7 +202,7 @@ export class DrizzleContractApprovalStore implements ContractApprovalStore {
     }
     const rows = await this.#select()
       .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(desc(approvalRequest.createdAt))
+      .orderBy(desc(approvalRequest.createdAt), desc(approvalRequest.id))
       .limit(filter.limit);
     return (rows as Row[]).map(record);
   }
@@ -328,7 +328,7 @@ export class DrizzleSettlementAdjustmentApprovalStore implements SettlementAdjus
       .select()
       .from(approvalRequest)
       .where(and(...conditions))
-      .orderBy(desc(approvalRequest.createdAt))
+      .orderBy(desc(approvalRequest.createdAt), desc(approvalRequest.id))
       .limit(filter.limit);
     const votes = await this.#votes(rows.map((r) => r.id));
     return rows.map((r) => this.#record(r, votes.get(r.id)));
@@ -504,7 +504,7 @@ export class DrizzlePaymentOpsApprovalStore implements PaymentOpsApprovalStore {
       .from(approvalRequest)
       .innerJoin(paymentOpsAction, eq(paymentOpsAction.approvalId, approvalRequest.id))
       .where(and(...conditions))
-      .orderBy(desc(approvalRequest.createdAt))
+      .orderBy(desc(approvalRequest.createdAt), desc(approvalRequest.id))
       .limit(filter.limit);
     if (rows.length === 0) return [];
     const votes = await this.db.db

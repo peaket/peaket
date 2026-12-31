@@ -126,7 +126,7 @@ export class DrizzleFraudApprovalStore implements FraudApprovalStore {
          and ($1::text[] is null or status = any($1))
          and ($2::text is null or requested_by = $2::uuid)
          and ($3::text is null or not exists (select 1 from approval_vote v where v.request_id = approval_request.id and v.approver_id = $3::uuid))
-       order by created_at desc limit $4`,
+       order by created_at desc, id desc limit $4`,
       [q.status ?? null, q.requesterId ?? null, q.awaitingApprover ?? null, q.limit],
     );
     const out: FraudApprovalRecord[] = [];

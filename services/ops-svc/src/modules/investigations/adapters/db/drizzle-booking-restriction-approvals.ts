@@ -73,7 +73,7 @@ export class DrizzleBookingRestrictionApprovals implements BookingRestrictionApp
   async list(q: Parameters<BookingRestrictionApprovalStore['list']>[0]): Promise<BookingRestrictionApproval[]> {
     const status = q.status && q.status.length > 0 ? sql`and status in (${sql.join(q.status.map((s) => sql`${s}`), sql`, `)})` : sql``;
     const requester = q.requesterId === undefined ? sql`` : sql`and requested_by = ${q.requesterId}::uuid`;
-    const rows = rowsOf(await this.database.db.execute(sql`select ${COLUMNS} from approval_request where kind = 'BOOKING_RESTRICTION' ${status} ${requester} order by created_at desc, id limit ${q.limit}`));
+    const rows = rowsOf(await this.database.db.execute(sql`select ${COLUMNS} from approval_request where kind = 'BOOKING_RESTRICTION' ${status} ${requester} order by created_at desc, id desc limit ${q.limit}`));
     return rows.map(recordOf);
   }
 

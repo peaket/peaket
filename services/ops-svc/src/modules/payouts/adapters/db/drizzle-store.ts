@@ -156,7 +156,7 @@ export class DrizzlePayoutApprovalStore implements PayoutApprovalStore {
       await this.db.db.execute(sql`
         ${SELECT}
         where r.kind = 'PAYOUT_BATCH' ${statuses} ${requester}
-        order by r.created_at desc
+        order by r.created_at desc, r.id desc
         limit ${filter.limit}`)
     ).rows as unknown as Row[];
     return rows
