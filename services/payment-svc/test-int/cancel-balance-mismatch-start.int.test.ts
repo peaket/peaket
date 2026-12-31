@@ -150,13 +150,26 @@ const mismatchLines = (p: Paid) =>
   lines.filter((l) => l.kind === 'payment-cancel-balance-mismatch' && l.orderId === p.orderId).map((l) => Object.fromEntries(Object.entries(l).filter(([k]) => !COMMON.has(k))));
 /** 로그는 답보다 조금 늦게 나올 수 있어 기다린다 */
 const expectMismatchLines = (p: Paid, expected: readonly Record<string, unknown>[]) => expect.poll(() => mismatchLines(p), { timeout: 5_000 }).toEqual(expected);
+/**
+ * 취소를 불러 새 어긋남 줄이 하나 나오게 한다. 호출 보호나 시간 제한으로 결제사에 묻지 못한 부름은 답은 같고 줄이 없으므로(견줄 잔액이 없다) 부르는 쪽처럼 다시 부른다.
+ * 묻지 못한 부름은 원장과 결제사를 바꾸지 않아, 줄이 나온 부름은 늘 하나다
+ */
+async function cancelUntilLine(p: Paid, call: () => Promise<unknown>, answer: string): Promise<void> {
+  const before = mismatchLines(p).length;
+  for (let tries = 0; tries < 5; tries += 1) {
+    expect(await call()).toBe(answer);
+    const hasLine = await vi.waitFor(() => expect(mismatchLines(p).length).toBeGreaterThan(before), { timeout: 1_500 }).then(() => true, () => false);
+    if (hasLine) return;
+  }
+}
 const line = (p: Paid, shape: Shape, place: string) => ({ level: 'error', kind: 'payment-cancel-balance-mismatch', severity: 'SEV1', orderId: p.orderId, pg: PG[shape], place });
 
 describe('P-T79 ⑨ 세부 9 잔액 어긋남 SEV1의 운영 조립 [start()·실제 PostgreSQL·HTTP 흉내 서버]', () => {
   test.each(SHAPES)('P-T79 ⑨ 세부 9 ㉮ [ASVS v5.0.0-16.2.5] %s: 닫은 시도로 설명되지 않는 잔액이면 보내지 않고, 서비스 로그에 SEV1 한 줄(자리 before-send, 주문 ID·결제사·자리만)이 나온다', async (shape) => {
     const p = await paid(shape);
     await processedLate(p, 3_000);
-    expect(await cancel(p, randomUUID(), 5_000)).toBe('CANCEL_RESULT_REFUND_ACCOUNT_REQUIRED');
+    const id = randomUUID();
+    await cancelUntilLine(p, () => cancel(p, id, 5_000), 'CANCEL_RESULT_REFUND_ACCOUNT_REQUIRED');
     await expectMismatchLines(p, [line(p, shape, 'before-send')]);
   });
 
@@ -165,9 +178,10 @@ describe('P-T79 ⑨ 세부 9 잔액 어긋남 SEV1의 운영 조립 [start()·�
     const id = randomUUID();
     await putCancel(p, { id, amount: 20_000, status: 'REQUESTED', failReason: null, ageMs: 11 * MINUTE });
     await processedLate(p, 10_000);
-    expect(await cancel(p, id, 20_000, false)).toBe('CANCEL_RESULT_UNKNOWN');
+    await cancelUntilLine(p, () => cancel(p, id, 20_000, false), 'CANCEL_RESULT_UNKNOWN');
     await expectMismatchLines(p, [line(p, shape, 'in-progress')]);
-    expect(await cancel(p, randomUUID(), 5_000)).toBe('CANCEL_RESULT_REFUND_ACCOUNT_REQUIRED');
+    const next = randomUUID();
+    await cancelUntilLine(p, () => cancel(p, next, 5_000), 'CANCEL_RESULT_REFUND_ACCOUNT_REQUIRED');
     await expectMismatchLines(p, [line(p, shape, 'in-progress'), line(p, shape, 'in-progress')]);
   });
 

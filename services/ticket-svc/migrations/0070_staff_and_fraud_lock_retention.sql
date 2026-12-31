@@ -1,9 +1,6 @@
 -- 스캔 기록 속 스태프 계정 ID를 회차가 끝난 뒤 1년에 비우고, 끝난 부정 예매 양도 잠금을 지운다(ADR-0051, ADR-0173, docs/data.md §6).
 -- 정비 역할은 스태프 계정 ID를 읽지 못한다. 비울 회차를 고르는 일과 비우는 일을 표 주인의 함수로만 한다(ADR-0588과 같은 방식).
--- 정비가 비울 회차를 찾는 인덱스. 비운 행은 빠지므로 1년 치만 남는다.
--- 운영에 나가기 전이라 파티션 부모에 바로 만든다. 운영 뒤에는 파티션마다 CONCURRENTLY로 따로 만든다(docs/devops.md §7.2)
-CREATE INDEX IF NOT EXISTS scan_event_staff_idx ON scan_event (event_id) WHERE staff_account_id IS NOT NULL;
---> statement-breakpoint
+-- 비울 회차를 찾는 인덱스는 따로 두지 않는다. 하루 한 번 도는 정비만 쓰고, 두면 현장 스캔을 적을 때마다 하나 더 써야 한다
 -- 비울 회차. 기한의 시작과 남길 조건은 peaket_scan_partition_events(0041)와 같고 기간만 1년이다
 CREATE FUNCTION public.peaket_scan_staff_due()
 RETURNS SETOF uuid
