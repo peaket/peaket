@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
 import { ReceiveCaseRequested, weekendOnlyCalendar } from '../src/modules/cases/index.js';
-import { CsFraudCompensationCases, DrizzleInvestigationStore, type FraudCaseRecord, type InvestigationsModuleDeps } from '../src/modules/investigations/index.js';
+import { CsFraudCompensationCases, DrizzleInvestigationStore, type FraudCaseNotifier, type FraudCaseRecord, type InvestigationsModuleDeps } from '../src/modules/investigations/index.js';
 import { FakeAdminIdentity } from '../test/admin-support.js';
 import { FakeIdentity, quiet } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -28,6 +28,7 @@ let svc: Awaited<ReturnType<typeof createService>>;
 let priority: 'NO_SEAT' | 'ENTRY_STARTED' | 'SAME_SEAT' = 'NO_SEAT';
 
 const nothing = async () => undefined;
+const notifier: FraudCaseNotifier = { holderNotice: nothing, actionNotice: nothing, holderResult: nothing, objectionDecided: nothing, restrictionLifted: nothing, transferLockReleased: nothing, deadlineNotice: nothing };
 
 beforeAll(async () => {
   pg = await startPostgres();
@@ -38,7 +39,7 @@ beforeAll(async () => {
     store,
     schedule: { get: nothing },
     locks: { set: async () => ({ lockedTicketCount: 0, withdrawnOfferCount: 0, holders: [] }), release: nothing },
-    notifier: { holderNotice: nothing, actionNotice: nothing, holderResult: nothing, objectionDecided: nothing, restrictionLifted: nothing, transferLockReleased: nothing, deadlineNotice: nothing },
+    notifier,
     labels: { apply: nothing },
     alerts: { raise: nothing },
     access: { record: nothing },

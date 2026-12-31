@@ -863,6 +863,8 @@ describe('표 취소 다시 승인(R-T33 ②, FIX-server-defects-2026-12-28)', (
   /** 좌석을 돌려놓지 못하는 표의 좌석 */
   const brokenSeats = new Set<string>();
   const seatMap = new MemorySeatMap();
+  /** 표 → 주문 */
+  const orderOf = new Map<string, string>();
 
   /** 실제 purchase-svc의 운영자 취소(PostgreSQL·gRPC). ticket-svc와 좌석 되돌리기(Valkey)만 대역이다 */
   async function startPurchaseCancellation(): Promise<void> {
@@ -877,7 +879,7 @@ describe('표 취소 다시 승인(R-T33 ②, FIX-server-defects-2026-12-28)', (
       tickets: {
         operatorCancel: async (q) => {
           ticketCalls.push(q.targets.map((t) => t.ticketId));
-          return q.targets.map((t) => ({ ticketId: t.ticketId, result: 'CANCELED' as const }));
+          return q.targets.map((t) => ({ ticketId: t.ticketId, orderId: orderOf.get(t.ticketId)!, result: 'CANCELED' as const }));
         },
       },
       orders: new DrizzleCancellationOrders(purchaseDb, seatMap),
@@ -887,6 +889,7 @@ describe('표 취소 다시 승인(R-T33 ②, FIX-server-defects-2026-12-28)', (
       seats: {
         returnSold: async ({ seatId }) => {
           if (brokenSeats.has(seatId)) throw new Error('좌석 저장소 연결 실패(시험 주입)');
+          return 1;
         },
       },
     });
@@ -915,6 +918,7 @@ describe('표 취소 다시 승인(R-T33 ②, FIX-server-defects-2026-12-28)', (
       for (const payer of new Set(targets.map((t) => t.payerAccountId))) {
         const mine = targets.filter((t) => t.payerAccountId === payer);
         const orderId = randomUUID();
+        for (const t of mine) orderOf.set(t.ticketId, orderId);
         await client.query(
           `insert into purchase_order (id, account_id, event_id, status, amount, event_seq, idempotency_key, consent_version, seat_assignment, created_at, hold_id, purchase_session_id)
            values ($1, $2, $3, 'CONFIRMED', $4, 1, $5, 'v1', 'PICK', $6, $7, 'ps-f0415')`,
