@@ -1981,6 +1981,7 @@ export * from './verificationStartWindowFields';
 export * from './verificationStartWindowMethod';
 export * from './verificationStartWindowMode';
 export * from './walkupSale';
+export * from './walkupSaleCustomerRefund';
 export * from './walkupSaleRefundStatus';
 export * from './walkupSaleStatus';
 export * from './walkupTicketPrint';

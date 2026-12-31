@@ -24,7 +24,7 @@ export const BoxOffice = zod.object({
   "closesAt": zod.iso.datetime({"offset":true}).describe('새 좌석을 잡을 수 없게 되는 시각(공연 시작)'),
   "maxSeatsPerSale": zod.int().min(1).describe('한 번에 살 수 있는 좌석 수(1인 한도와 4장 [가정] 중 작은 쪽)'),
   "unsettledCount": zod.int().min(boxOfficeUnsettledCountMin).describe('끝나지 않은 판매 수(HELD·COLLECTING)'),
-  "blockers": zod.array(zod.enum(['ONLINE_SALE_OPEN', 'TOO_EARLY', 'FAN_HOLDS_LEFT', 'ORDERS_IN_PROGRESS', 'SALE_STOPPED', 'EVENT_STARTED', 'PAYMENT_UNAVAILABLE'])).optional().describe('열지 못하는 까닭. READY일 때만 있고, 비어 있으면 열 수 있다')
+  "blockers": zod.array(zod.enum(['ONLINE_SALE_OPEN', 'TOO_EARLY', 'FAN_HOLDS_LEFT', 'ORDERS_IN_PROGRESS', 'SALE_STOPPED', 'EVENT_STARTED', 'PAYMENT_UNAVAILABLE'])).optional().describe('열지 못하는 까닭. READY·CLOSED일 때만 있고, 비어 있으면 열 수 있다(닫은 매표소도 다시 연다)')
 }).describe('회차의 매표소(공연 당일 남은 좌석 판매, ADR-0648). 스캐너 앱의 매표 화면이 읽는다')
 
 export type BoxOffice = zod.input<typeof BoxOffice>;

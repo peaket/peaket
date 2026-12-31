@@ -10,6 +10,7 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 import type { BoxOfficeSeat } from './boxOfficeSeat';
+import type { WalkupSaleCustomerRefund } from './walkupSaleCustomerRefund';
 import type { WalkupSaleRefundStatus } from './walkupSaleRefundStatus';
 import type { WalkupSaleStatus } from './walkupSaleStatus';
 
@@ -47,6 +48,8 @@ export interface WalkupSale {
   cardDeclinedAt?: string;
   /** 요청한 사람이 지금 취소할 수 있는가 */
   cancellable: boolean;
+  /** 고객 사정(CUSTOMER)으로 지금 취소하면 돌려줄 금액. 그렇게 취소할 수 있는 현장 책임자에게만 있다 */
+  customerRefund?: WalkupSaleCustomerRefund;
   /**
      * CANCELED일 때만. 돌려주는 금액(원)
      * @minimum 0

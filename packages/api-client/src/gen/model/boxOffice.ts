@@ -36,6 +36,6 @@ export interface BoxOffice {
      * @minimum 0
      */
   unsettledCount: number;
-  /** 열지 못하는 까닭. READY일 때만 있고, 비어 있으면 열 수 있다 */
+  /** 열지 못하는 까닭. READY·CLOSED일 때만 있고, 비어 있으면 열 수 있다(닫은 매표소도 다시 연다) */
   blockers?: BoxOfficeBlockersItem[];
 }

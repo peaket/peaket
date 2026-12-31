@@ -17,6 +17,8 @@ export const walkupSaleSeatsMax = 10;
 
 export const walkupSaleAmountMin = 0;
 
+export const walkupSaleCustomerRefundAmountMin = 0;
+
 export const walkupSaleRefundAmountMin = 0;
 
 
@@ -40,6 +42,10 @@ export const WalkupSale = zod.object({
   "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
   "cardDeclinedAt": zod.iso.datetime({"offset":true}).optional().describe('COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다'),
   "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
+  "customerRefund": zod.object({
+  "amount": zod.int().min(walkupSaleCustomerRefundAmountMin).describe('원'),
+  "postponed": zod.boolean().describe('연기 전에 산 표라 공제하지 않는다(ADR-0691 결정 3)')
+}).optional().describe('고객 사정(CUSTOMER)으로 지금 취소하면 돌려줄 금액. 그렇게 취소할 수 있는 현장 책임자에게만 있다'),
   "refundAmount": zod.int().min(walkupSaleRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
 }).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다')

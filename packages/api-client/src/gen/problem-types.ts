@@ -654,6 +654,7 @@ export type ProblemType =
   | 'subscription-limit'
   | 'support-unavailable'
   | 'ticket-ended'
+  | 'ticket-entered'
   | 'ticket-issue-not-approved'
   | 'ticket-on-paper'
   | 'too-many-audit-records'
@@ -1348,6 +1349,7 @@ export const PROBLEM_TYPES = {
   'subscription-limit': { status: 422, title: "알림 신청 수를 넘었습니다" },
   'support-unavailable': { status: 503, title: "문의 연결을 사용할 수 없습니다" },
   'ticket-ended': { status: 409, title: "이미 끝난 티켓입니다" },
+  'ticket-entered': { status: 409, title: "이미 입장한 티켓은 취소할 수 없습니다" },
   'ticket-issue-not-approved': { status: 409, title: "발권할 수 있는 주문 상태가 아닙니다" },
   'ticket-on-paper': { status: 409, title: "매표소에서 종이 표로 받은 티켓입니다" },
   'too-many-audit-records': { status: 422, title: "한 번에 내보낼 수 있는 수를 넘었습니다" },

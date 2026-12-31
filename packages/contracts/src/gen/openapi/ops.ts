@@ -6470,7 +6470,7 @@ export const ListOpsSearchZeroResultQueriesResponse = zod.object({
  * @summary 수요 예측 조회(viewer 이상)
  */
 export const GetOpsEventDemandForecastParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const GetOpsEventDemandForecastResponse = zod.object({
@@ -6494,7 +6494,7 @@ export const GetOpsEventDemandForecastResponse = zod.object({
  * @summary 추가 오픈 취소(commander 1인, 재인증·사유 필수)
  */
 export const CreateOpsEventExtraOpenCancellationParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const CreateOpsEventExtraOpenCancellationHeader = zod.object({
@@ -6526,7 +6526,7 @@ export const CreateOpsEventExtraOpenCancellationResponse = zod.object({
  * @summary 오픈 미루기(commander 1인, 재인증·사유·파트너 확인 필수). 앞당기기는 없음
  */
 export const CreateOpsEventOpenDelayParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const CreateOpsEventOpenDelayHeader = zod.object({
@@ -6554,7 +6554,7 @@ export const CreateOpsEventOpenDelayResponse = zod.object({
  * @summary 회차의 공연 규모 올리기(operator 이상, 판매 승인 뒤 T-30분 점검 시작 전까지). 내리기는 없음
  */
 export const CreateOpsEventScaleChangeParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const CreateOpsEventScaleChangeHeader = zod.object({
@@ -7789,7 +7789,7 @@ export const ListOpsPgCircuitsResponse = zod.object({
  * @summary 공연 리포트 판 목록과 마감 상태(SCR-029 ④)
  */
 export const GetOpsEventReportsParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const GetOpsEventReportsResponseItem = zod.object({
@@ -7808,7 +7808,7 @@ export const GetOpsEventReportsResponse = zod.array(GetOpsEventReportsResponseIt
  * @summary 공연 리포트 한 판(JSON 또는 Markdown)
  */
 export const GetOpsEventReportParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다'),
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다'),
   "stage": zod.enum(['R0', 'R1', 'R2', 'R3', 'FROZEN'])
 })
 
@@ -9608,7 +9608,7 @@ export const GetOpsLiveResponse = zod.unknown()
  * @summary 관제 위젯 SSE 흐름(보이는 위젯의 값)
  */
 export const GetOpsEventLiveParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const GetOpsEventLiveQueryParams = zod.object({
@@ -9962,7 +9962,7 @@ export const CreateOpsAuditRecordExportResponse = zod.object({
  * @summary 회차 단계와 T-30분 점검(항목별 결과·지금 판정 미리 보기·마지막 판정)
  */
 export const GetOpsEventReadinessParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const GetOpsEventReadinessResponse = zod.object({
@@ -10006,7 +10006,7 @@ export const GetOpsEventReadinessResponse = zod.object({
  * @summary 입장 탭의 현장 입장 현황(배치한 기기의 준비·동기화, 구역별 입장, 거부·확인 필요 사유, 이상 표시 수, 마감 시각). 개인정보 없음
  */
 export const GetOpsEventGateStatusParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const getOpsEventGateStatusResponseDevicesItemPlacementVersionMin = 0;
@@ -10063,7 +10063,7 @@ export const GetOpsEventGateStatusResponse = zod.object({
  * @summary Go/No-Go 판정 기록(서버가 항목을 다시 계산한다)
  */
 export const CreateOpsGoNoGoJudgementParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const createOpsGoNoGoJudgementBodyRecommendedReasonsMaxOne = 500;
@@ -11291,7 +11291,7 @@ export const ListOpsFanCasesResponse = zod.object({
  * @summary 회차의 봇 표본 검토 진행(건수, 기한, 중간 결과)
  */
 export const GetOpsEventBotReviewParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const getOpsEventBotReviewQueryReviewKindDefault = `PASSED_SAMPLE`;
@@ -11319,7 +11319,7 @@ export const GetOpsEventBotReviewResponse = zod.object({
  * @summary 검토할 세션 표본(개인 식별 정보·판정 가중치 없음)
  */
 export const ListOpsEventBotReviewSamplesParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const listOpsEventBotReviewSamplesQueryReviewKindDefault = `PASSED_SAMPLE`;

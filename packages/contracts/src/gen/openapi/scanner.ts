@@ -176,7 +176,7 @@ export const PutScannerShiftReadinessResponse = zod.void()
  * @summary 회차 목록 전체(티켓별 구역·좌석 표시·상태·유효 키·입장 상태, 폐기 keyId, 마지막 seq). 개인정보 없음
  */
 export const GetScannerEventPackageParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const GetScannerEventPackageResponse = zod.object({
@@ -227,7 +227,7 @@ export const GetScannerEventPackageResponse = zod.object({
  * @summary 변경분(after 다음 서버 일련번호부터: 키 등록·폐기, 티켓 상태, 다른 스캐너 입장 상태, 입장 정책, 기기 배치, 이상 표시, 이 기기 세션 종료)
  */
 export const GetScannerEventChangesParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const getScannerEventChangesQueryLimitMax = 5000;
@@ -331,7 +331,7 @@ export const CreateScannerScanResponse = zod.object({
  * @summary 입장 큐 비움 보고(올리지 못한 기록 수). 입장 기록 마감 판단이 쓴다. 기기 인증만으로도 된다
  */
 export const PutScannerEventQueueReportParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const putScannerEventQueueReportBodyPendingUploadsMin = 0;
@@ -349,7 +349,7 @@ export const PutScannerEventQueueReportResponse = zod.void()
  * @summary 이 회차 같은 파트너 기기 목록과 준비 상태(현장 책임자)
  */
 export const GetScannerEventDevicesParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const getScannerEventDevicesResponseDevicesItemPlacementVersionMin = 0;
@@ -406,7 +406,7 @@ export const GetScannerEventDevicesResponse = zod.object({
  * @summary 내가 한 예외 통과 목록(현장 책임자, 사후 검토 상태)
  */
 export const GetScannerEventOverridePassesParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const getScannerEventOverridePassesQueryLimitDefault = 50;
@@ -435,7 +435,7 @@ export const GetScannerEventOverridePassesResponse = zod.object({
  * @summary 기기 배치(현장 책임자). 같은 파트너 기기만, 온라인에서만
  */
 export const PutScannerEventDevicePlacementParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다'),
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다'),
   "deviceId": zod.string()
 })
 
@@ -455,7 +455,7 @@ export const PutScannerEventDevicePlacementResponse = zod.unknown()
  * @summary 이상 표시 목록(현장 책임자, 기기 배치 구역의 것만)
  */
 export const ListScannerEventFlagsParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const listScannerEventFlagsQueryLimitMax = 100;
@@ -514,7 +514,7 @@ export const CreateScannerFlagResolutionResponse = zod.object({
  * @summary 매표소 상태와 열지 못하는 까닭
  */
 export const GetScannerBoxOfficeParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 
@@ -531,7 +531,7 @@ export const GetScannerBoxOfficeResponse = zod.object({
   "closesAt": zod.iso.datetime({"offset":true}).describe('새 좌석을 잡을 수 없게 되는 시각(공연 시작)'),
   "maxSeatsPerSale": zod.int().min(1).describe('한 번에 살 수 있는 좌석 수(1인 한도와 4장 [가정] 중 작은 쪽)'),
   "unsettledCount": zod.int().min(getScannerBoxOfficeResponseUnsettledCountMin).describe('끝나지 않은 판매 수(HELD·COLLECTING)'),
-  "blockers": zod.array(zod.enum(['ONLINE_SALE_OPEN', 'TOO_EARLY', 'FAN_HOLDS_LEFT', 'ORDERS_IN_PROGRESS', 'SALE_STOPPED', 'EVENT_STARTED', 'PAYMENT_UNAVAILABLE'])).optional().describe('열지 못하는 까닭. READY일 때만 있고, 비어 있으면 열 수 있다')
+  "blockers": zod.array(zod.enum(['ONLINE_SALE_OPEN', 'TOO_EARLY', 'FAN_HOLDS_LEFT', 'ORDERS_IN_PROGRESS', 'SALE_STOPPED', 'EVENT_STARTED', 'PAYMENT_UNAVAILABLE'])).optional().describe('열지 못하는 까닭. READY·CLOSED일 때만 있고, 비어 있으면 열 수 있다(닫은 매표소도 다시 연다)')
 }).describe('회차의 매표소(공연 당일 남은 좌석 판매, ADR-0648). 스캐너 앱의 매표 화면이 읽는다')
 
 /**
@@ -539,7 +539,7 @@ export const GetScannerBoxOfficeResponse = zod.object({
  * @summary 매표소 열기·닫기(현장 책임자)
  */
 export const PutScannerBoxOfficeParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const PutScannerBoxOfficeBody = zod.object({
@@ -560,7 +560,7 @@ export const PutScannerBoxOfficeResponse = zod.object({
   "closesAt": zod.iso.datetime({"offset":true}).describe('새 좌석을 잡을 수 없게 되는 시각(공연 시작)'),
   "maxSeatsPerSale": zod.int().min(1).describe('한 번에 살 수 있는 좌석 수(1인 한도와 4장 [가정] 중 작은 쪽)'),
   "unsettledCount": zod.int().min(putScannerBoxOfficeResponseUnsettledCountMin).describe('끝나지 않은 판매 수(HELD·COLLECTING)'),
-  "blockers": zod.array(zod.enum(['ONLINE_SALE_OPEN', 'TOO_EARLY', 'FAN_HOLDS_LEFT', 'ORDERS_IN_PROGRESS', 'SALE_STOPPED', 'EVENT_STARTED', 'PAYMENT_UNAVAILABLE'])).optional().describe('열지 못하는 까닭. READY일 때만 있고, 비어 있으면 열 수 있다')
+  "blockers": zod.array(zod.enum(['ONLINE_SALE_OPEN', 'TOO_EARLY', 'FAN_HOLDS_LEFT', 'ORDERS_IN_PROGRESS', 'SALE_STOPPED', 'EVENT_STARTED', 'PAYMENT_UNAVAILABLE'])).optional().describe('열지 못하는 까닭. READY·CLOSED일 때만 있고, 비어 있으면 열 수 있다(닫은 매표소도 다시 연다)')
 }).describe('회차의 매표소(공연 당일 남은 좌석 판매, ADR-0648). 스캐너 앱의 매표 화면이 읽는다')
 
 /**
@@ -568,7 +568,7 @@ export const PutScannerBoxOfficeResponse = zod.object({
  * @summary 지금 팔 수 있는 좌석
  */
 export const ListScannerBoxOfficeSeatsParams = zod.object({
-  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const listScannerBoxOfficeSeatsResponseItemsItemPriceMin = 0;
@@ -598,6 +598,8 @@ export const listScannerWalkupSalesResponseItemsItemSeatsMax = 10;
 
 export const listScannerWalkupSalesResponseItemsItemAmountMin = 0;
 
+export const listScannerWalkupSalesResponseItemsItemCustomerRefundAmountMin = 0;
+
 export const listScannerWalkupSalesResponseItemsItemRefundAmountMin = 0;
 
 
@@ -623,6 +625,10 @@ export const ListScannerWalkupSalesResponse = zod.object({
   "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
   "cardDeclinedAt": zod.iso.datetime({"offset":true}).optional().describe('COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다'),
   "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
+  "customerRefund": zod.object({
+  "amount": zod.int().min(listScannerWalkupSalesResponseItemsItemCustomerRefundAmountMin).describe('원'),
+  "postponed": zod.boolean().describe('연기 전에 산 표라 공제하지 않는다(ADR-0691 결정 3)')
+}).optional().describe('고객 사정(CUSTOMER)으로 지금 취소하면 돌려줄 금액. 그렇게 취소할 수 있는 현장 책임자에게만 있다'),
   "refundAmount": zod.int().min(listScannerWalkupSalesResponseItemsItemRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
 }).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다'))
@@ -652,6 +658,8 @@ export const createScannerWalkupSaleResponseSeatsMax = 10;
 
 export const createScannerWalkupSaleResponseAmountMin = 0;
 
+export const createScannerWalkupSaleResponseCustomerRefundAmountMin = 0;
+
 export const createScannerWalkupSaleResponseRefundAmountMin = 0;
 
 
@@ -676,6 +684,10 @@ export const CreateScannerWalkupSaleResponse = zod.object({
   "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
   "cardDeclinedAt": zod.iso.datetime({"offset":true}).optional().describe('COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다'),
   "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
+  "customerRefund": zod.object({
+  "amount": zod.int().min(createScannerWalkupSaleResponseCustomerRefundAmountMin).describe('원'),
+  "postponed": zod.boolean().describe('연기 전에 산 표라 공제하지 않는다(ADR-0691 결정 3)')
+}).optional().describe('고객 사정(CUSTOMER)으로 지금 취소하면 돌려줄 금액. 그렇게 취소할 수 있는 현장 책임자에게만 있다'),
   "refundAmount": zod.int().min(createScannerWalkupSaleResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
 }).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다')
@@ -693,6 +705,8 @@ export const getScannerWalkupSaleResponseSeatsItemPriceMin = 0;
 export const getScannerWalkupSaleResponseSeatsMax = 10;
 
 export const getScannerWalkupSaleResponseAmountMin = 0;
+
+export const getScannerWalkupSaleResponseCustomerRefundAmountMin = 0;
 
 export const getScannerWalkupSaleResponseRefundAmountMin = 0;
 
@@ -718,6 +732,10 @@ export const GetScannerWalkupSaleResponse = zod.object({
   "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
   "cardDeclinedAt": zod.iso.datetime({"offset":true}).optional().describe('COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다'),
   "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
+  "customerRefund": zod.object({
+  "amount": zod.int().min(getScannerWalkupSaleResponseCustomerRefundAmountMin).describe('원'),
+  "postponed": zod.boolean().describe('연기 전에 산 표라 공제하지 않는다(ADR-0691 결정 3)')
+}).optional().describe('고객 사정(CUSTOMER)으로 지금 취소하면 돌려줄 금액. 그렇게 취소할 수 있는 현장 책임자에게만 있다'),
   "refundAmount": zod.int().min(getScannerWalkupSaleResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
 }).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다')
@@ -735,6 +753,8 @@ export const deleteScannerWalkupSaleResponseSeatsItemPriceMin = 0;
 export const deleteScannerWalkupSaleResponseSeatsMax = 10;
 
 export const deleteScannerWalkupSaleResponseAmountMin = 0;
+
+export const deleteScannerWalkupSaleResponseCustomerRefundAmountMin = 0;
 
 export const deleteScannerWalkupSaleResponseRefundAmountMin = 0;
 
@@ -760,6 +780,10 @@ export const DeleteScannerWalkupSaleResponse = zod.object({
   "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
   "cardDeclinedAt": zod.iso.datetime({"offset":true}).optional().describe('COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다'),
   "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
+  "customerRefund": zod.object({
+  "amount": zod.int().min(deleteScannerWalkupSaleResponseCustomerRefundAmountMin).describe('원'),
+  "postponed": zod.boolean().describe('연기 전에 산 표라 공제하지 않는다(ADR-0691 결정 3)')
+}).optional().describe('고객 사정(CUSTOMER)으로 지금 취소하면 돌려줄 금액. 그렇게 취소할 수 있는 현장 책임자에게만 있다'),
   "refundAmount": zod.int().min(deleteScannerWalkupSaleResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
 }).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다')
@@ -777,6 +801,8 @@ export const putScannerWalkupSalePaymentResponseSeatsItemPriceMin = 0;
 export const putScannerWalkupSalePaymentResponseSeatsMax = 10;
 
 export const putScannerWalkupSalePaymentResponseAmountMin = 0;
+
+export const putScannerWalkupSalePaymentResponseCustomerRefundAmountMin = 0;
 
 export const putScannerWalkupSalePaymentResponseRefundAmountMin = 0;
 
@@ -802,6 +828,10 @@ export const PutScannerWalkupSalePaymentResponse = zod.object({
   "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
   "cardDeclinedAt": zod.iso.datetime({"offset":true}).optional().describe('COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다'),
   "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
+  "customerRefund": zod.object({
+  "amount": zod.int().min(putScannerWalkupSalePaymentResponseCustomerRefundAmountMin).describe('원'),
+  "postponed": zod.boolean().describe('연기 전에 산 표라 공제하지 않는다(ADR-0691 결정 3)')
+}).optional().describe('고객 사정(CUSTOMER)으로 지금 취소하면 돌려줄 금액. 그렇게 취소할 수 있는 현장 책임자에게만 있다'),
   "refundAmount": zod.int().min(putScannerWalkupSalePaymentResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
 }).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다')
@@ -843,6 +873,8 @@ export const putScannerWalkupSalePrintConfirmationResponseSeatsMax = 10;
 
 export const putScannerWalkupSalePrintConfirmationResponseAmountMin = 0;
 
+export const putScannerWalkupSalePrintConfirmationResponseCustomerRefundAmountMin = 0;
+
 export const putScannerWalkupSalePrintConfirmationResponseRefundAmountMin = 0;
 
 
@@ -867,6 +899,10 @@ export const PutScannerWalkupSalePrintConfirmationResponse = zod.object({
   "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
   "cardDeclinedAt": zod.iso.datetime({"offset":true}).optional().describe('COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다'),
   "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
+  "customerRefund": zod.object({
+  "amount": zod.int().min(putScannerWalkupSalePrintConfirmationResponseCustomerRefundAmountMin).describe('원'),
+  "postponed": zod.boolean().describe('연기 전에 산 표라 공제하지 않는다(ADR-0691 결정 3)')
+}).optional().describe('고객 사정(CUSTOMER)으로 지금 취소하면 돌려줄 금액. 그렇게 취소할 수 있는 현장 책임자에게만 있다'),
   "refundAmount": zod.int().min(putScannerWalkupSalePrintConfirmationResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
 }).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다')
@@ -926,6 +962,8 @@ export const putScannerWalkupSaleCancellationResponseSeatsMax = 10;
 
 export const putScannerWalkupSaleCancellationResponseAmountMin = 0;
 
+export const putScannerWalkupSaleCancellationResponseCustomerRefundAmountMin = 0;
+
 export const putScannerWalkupSaleCancellationResponseRefundAmountMin = 0;
 
 
@@ -950,6 +988,10 @@ export const PutScannerWalkupSaleCancellationResponse = zod.object({
   "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
   "cardDeclinedAt": zod.iso.datetime({"offset":true}).optional().describe('COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다'),
   "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
+  "customerRefund": zod.object({
+  "amount": zod.int().min(putScannerWalkupSaleCancellationResponseCustomerRefundAmountMin).describe('원'),
+  "postponed": zod.boolean().describe('연기 전에 산 표라 공제하지 않는다(ADR-0691 결정 3)')
+}).optional().describe('고객 사정(CUSTOMER)으로 지금 취소하면 돌려줄 금액. 그렇게 취소할 수 있는 현장 책임자에게만 있다'),
   "refundAmount": zod.int().min(putScannerWalkupSaleCancellationResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
 }).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다')

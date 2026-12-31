@@ -70,6 +70,6 @@ export interface ShopProductSummary {
      * @nullable
      */
   linkedEventStartsAt?: string | null;
-  /** 인기 MD 오픈 상품. 참이면 대기열을 거쳐 주문하고 대기열 식별자는 productId다(GET·POST /v1/queues/{productId}/…, 주문은 입장 토큰 필요). attributes에 둔다 [가정] */
+  /** 뒤 단계: 인기 MD 대기열을 아직 만들지 않아 참이어도 지금은 바로 주문한다. 만들면 참인 상품은 대기열을 거쳐 주문하고 대기열 식별자는 productId다(GET·POST /v1/queues/{productId}/…, 주문은 입장 토큰 필요). attributes에 둔다 [가정] */
   queueRequired?: boolean;
 }
