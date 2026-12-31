@@ -26,7 +26,8 @@ function world(o: { alerts?: TimelineLine[]; triggers?: TriggerCommand[] } = {})
   const incidents = new Incidents({
     store,
     commands: { triggers: async () => triggers, trigger: async (id) => triggers.find((t) => t.commandId === id), events: async () => [commandLine] },
-    alerts: { overlapping: async (q) => (o.alerts ?? []).filter((a) => Date.parse(a.at) >= q.fromMs && Date.parse(a.at) < q.toMs) },
+    // 실제 기록처럼 앞서 울려 아직 풀리지 않은 경보도 준다(recorded-alerts.ts)
+    alerts: { overlapping: async (q) => (o.alerts ?? []).filter((a) => Date.parse(a.at) < q.toMs && (a.endedAt === undefined || Date.parse(a.endedAt) >= q.fromMs)) },
     events: { nameOf: async () => '겨울 콘서트' },
     clock: fakeClock({ now: T0 }),
   });
@@ -55,6 +56,15 @@ describe('C-T34 인시던트 선언', () => {
     expect((await w.declare({ commandId: KILL.commandId, noticedAtMs: KILL.requestedAtMs - 5 * MINUTE })).detectionPath).toBe('HUMAN');
     expect((await w.declare({ commandId: '0194f041-0000-7000-8000-0000000000d2', isReportedFromOutside: true })).detectionPath).toBe('EXTERNAL');
     expect((await world().declare({ eventId: EVENT_A })).detectionPath).toBe('HUMAN');
+  });
+
+  test('C-T34 ②-1 사흘 전에 울려 아직 풀리지 않은 경보는 이 일의 첫 경보가 아니다', async () => {
+    const old = alertAt(KILL.requestedAtMs - 3 * 24 * 60 * MINUTE, 'SEV2');
+    const alone = await world({ alerts: [old] }).declare({ commandId: KILL.commandId });
+    expect(alone).toMatchObject({ detectionPath: 'HUMAN' });
+    expect(alone).not.toHaveProperty('firstAlertAt');
+    const fresh = KILL.requestedAtMs - 60 * MINUTE;
+    expect(await world({ alerts: [old, alertAt(fresh, 'SEV2')] }).declare({ commandId: KILL.commandId })).toMatchObject({ detectionPath: 'ALERT', firstAlertAt: iso(fresh) });
   });
 
   test('C-T34 ③ 같은 명령은 한 번만 선언하고, 할 일이 아닌 명령은 404, 앞날에 알았다는 요청은 400이다', async () => {

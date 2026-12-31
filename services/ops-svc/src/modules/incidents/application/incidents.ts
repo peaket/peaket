@@ -97,8 +97,10 @@ export class Incidents implements TimelineLookup {
   }
 
   async #firstAlertAt(eventId: string | null, noticedAtMs: number, nowMs: number): Promise<number | undefined> {
-    const alerts = await this.d.alerts.overlapping({ ...(eventId !== null ? { eventId } : {}), fromMs: noticedAtMs - ALERT_LOOKBACK_MS, toMs: nowMs, limit: ALERT_SCAN_LIMIT });
-    const first = alerts.find(isPaging);
+    const fromMs = noticedAtMs - ALERT_LOOKBACK_MS;
+    const alerts = await this.d.alerts.overlapping({ ...(eventId !== null ? { eventId } : {}), fromMs, toMs: nowMs, limit: ALERT_SCAN_LIMIT });
+    // 겹친 경보에는 며칠 전에 울려 아직 풀리지 않은 것도 있다. 이 일을 알린 경보는 한 시간 안에 울린 것이다(ADR-0704 결정 4)
+    const first = alerts.find((a) => isPaging(a) && Date.parse(a.at) >= fromMs);
     return first ? Date.parse(first.at) : undefined;
   }
 
