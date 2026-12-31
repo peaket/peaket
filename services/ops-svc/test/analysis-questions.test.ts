@@ -348,6 +348,15 @@ describe('누가 무엇을 볼 수 있는지', () => {
     expect((await h.settings.view()).openness.tally).toEqual({ checked: 1, correct: 1, recentWrong: 0 });
   });
 
+  it('A-T31 스스로 물은 답에 다른 담당자가 나중에 정답을 적어도, 물은 사람은 맞고 틀림을 정하지 못하고 다른 담당자가 정한다(ADR-0714 결정 6)', async () => {
+    const h = harness({ settings: { reviewers: [ASKER, reviewer.accountId] } });
+    const q = await answered(h);
+    await h.reviews.setExpected(reviewer, q.questionId, 'VIP 40');
+    expect(await h.reviews.open(commander, q.questionId)).toMatchObject({ status: 'CANNOT_CHECK' });
+    expect(await codeOf(h.reviews.setVerdict(commander, q.questionId, 'CORRECT'))).toBe('analysis-review-state');
+    expect(await h.reviews.setVerdict(reviewer, q.questionId, 'CORRECT')).toMatchObject({ status: 'DONE' });
+  });
+
   it('A-T31 최근 스무 답 가운데 여덟이 틀리면 조회 SQL 작성이 꺼진다(일곱이면 켜져 있다)', async () => {
     const h = harness({ settings: { reviewers: [ASKER] } });
     for (let i = 1; i <= 8; i += 1) {

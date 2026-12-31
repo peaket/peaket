@@ -27,11 +27,11 @@ export interface ReviewsDeps {
   readonly now: () => number;
 }
 
-/** 묻는 사람은 답을 받을 때 AI의 숫자를 본다. 물을 때 정답을 적지 않았으면 확인할 수 없다 */
+/** 묻는 사람은 답을 받을 때 AI의 숫자를 본다. 물을 때 스스로 정답을 적지 않았으면, 다른 담당자가 나중에 적었어도 확인할 수 없다 */
 function statusOf(q: Question, isMine: boolean): ReviewStatus {
   if (q.review.verdict !== null) return 'DONE';
-  if (q.review.expected !== null) return 'WAITING_VERDICT';
-  return isMine ? 'CANNOT_CHECK' : 'WAITING_EXPECTED';
+  if (isMine && q.review.expectedBy !== q.askedBy) return 'CANNOT_CHECK';
+  return q.review.expected !== null ? 'WAITING_VERDICT' : 'WAITING_EXPECTED';
 }
 
 export class Reviews {
