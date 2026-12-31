@@ -36,6 +36,11 @@
       "types": "./src/refund-fee/index.ts",
       "development": "./src/refund-fee/index.ts",
       "default": "./dist/refund-fee/index.js"
+    },
+    "./zod-browser": {
+      "types": "./src/zod-browser/index.ts",
+      "development": "./src/zod-browser/index.ts",
+      "default": "./dist/zod-browser/index.js"
     }
   },
   "scripts": {

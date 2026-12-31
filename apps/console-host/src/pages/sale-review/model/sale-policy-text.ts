@@ -1,4 +1,5 @@
 // SCR-048 판매 정책 규칙을 읽는 글로 바꾼다(d5 §7.9). 문장은 파트너 콘솔·서버와 같은 규칙 문법 꾸러미가 만든다.
+import '@peaket/validation/zod-browser';
 import { describeSalePolicyRule, readSalePolicyRule, type SalePolicyNaming, type SalePolicyRuleText } from '@peaket/validation/sale-policy';
 import { kstDateTime } from '@/shared/lib/kst';
 import { startsAtOf, type SaleReviewDetail } from './sale-review';

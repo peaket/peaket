@@ -1,6 +1,7 @@
 'use client';
 // SCR-024 시뮬레이션(d5 §6.7). 서버와 같은 평가 함수에 지금 목록의 규칙(저장하지 않은 것 포함)을 넣어 본다.
 // 평가 함수는 한도만 돌려주므로 매수가 한도를 넘는지는 여기서 견준다.
+import '@peaket/validation/zod-browser';
 import { useState } from 'react';
 import { evaluateSalePolicy, type DenyReason, type SalePolicyRule } from '@peaket/validation/sale-policy';
 import { Select } from '@peaket/ds/Select';

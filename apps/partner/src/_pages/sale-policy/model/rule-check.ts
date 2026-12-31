@@ -1,5 +1,6 @@
 // SCR-024 규칙을 넣기 전의 검사와, 서버의 422를 사람 말로 바꾸는 표(ADR-0261 결정 3, d5 §6.7 '입력 오류').
 // 뜻 검사는 서버와 같은 parseSalePolicy다. 여기서는 어느 칸의 무엇인지만 정한다.
+import '@peaket/validation/zod-browser';
 import { parseSalePolicy, type SalePolicyContext, type SalePolicyIssue, type SalePolicyRule } from '@peaket/validation/sale-policy';
 import { ruleFromForm, type FormNumber, type RuleForm } from './form';
 

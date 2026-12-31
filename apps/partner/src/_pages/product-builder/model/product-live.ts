@@ -1,5 +1,6 @@
 // SCR-023 상품 목록·빌더가 계약 값을 화면 값으로 바꾸고, 저장 본문을 화면에서 먼저 검사한다.
 // 서버가 다시 검사한다. 여기 검사는 빈 칸을 바로 보여 주려는 것이다(docs/api/guidelines.md §12).
+import '@peaket/validation/zod-browser';
 import type { Fulfillment, PartnerProductDetail, PartnerProductSummary, PartnerProductUpdateBody, ProductStatus } from '@/shared/api/partner-live';
 import { isForbidden, isProblem, problemMessage } from '../../../shared/api/problem.ts';
 import { PER_ACCOUNT_LIMIT_MAX, PER_ACCOUNT_LIMIT_MIN } from '@peaket/validation/product-types';
