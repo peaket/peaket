@@ -6,7 +6,7 @@
 import 'reflect-metadata';
 import { createDatabase, createHotRedis, createService, ensureOutboxPartitions, fakeClock, systemClock, type Database, type HotRedis } from '@peaket/platform';
 import { createHash, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
 import { event, place, production, promoter } from '../src/modules/catalog/adapters/db/schema.js';
@@ -973,5 +973,78 @@ describe('굿즈 주문·한정 재고 실제 연결(PostgreSQL·Valkey)', () =>
     expect(await counter(p.productId)).toBe('2');
     expect(await resvMembers(p.productId)).toEqual([]);
     expect(await cmd(['HGET', keys(p.productId).qty, orderId])).toBeNull();
+  });
+});
+
+describe('현장 수령 시간대의 쓰기와 주문의 겹침(ADR-0646)', () => {
+  /** 시간대를 1시간 뒤의 새것으로 바꾼다. 옛 시간대는 지워진다 */
+  const replaceSlot = async (productId: string) => {
+    const [row] = (await admin.pool.query<{ version: number }>('select version from product where id = $1', [productId])).rows;
+    return svc.http.inject({
+      method: 'PATCH',
+      url: `/v1/partner/products/${productId}`,
+      headers: { ...identity.partner(SELLER), 'content-type': 'application/json', 'if-match': `"${row!.version}"` },
+      payload: JSON.stringify({ pickupSlots: [{ ...SLOT, startsAt: SLOT.endsAt, endsAt: new Date(Date.parse(SLOT.endsAt) + 3_600_000).toISOString() }] }),
+    });
+  };
+  const slotIds = async (productId: string) => (await admin.pool.query<{ id: string }>('select id from pickup_slot where product_id = $1', [productId])).rows.map((r) => r.id);
+  const waitsForLock = (user: string) =>
+    vi.waitFor(async () => expect((await admin.pool.query("select 1 from pg_stat_activity where usename = $1 and wait_event_type = 'Lock'", [user])).rowCount).toBe(1), { timeout: 10_000, interval: 50 });
+
+  test('ADR-0646 ⑨ 저장이 시간대를 읽은 뒤 끝난 주문이 있으면 시간대를 지우지 않고 409다', async () => {
+    const p = await product();
+    const ordering = await admin.pool.connect();
+    try {
+      // 커밋하지 않은 주문. 저장은 주문이 없다고 읽고 시간대 행의 잠금에서 기다린다
+      await ordering.query('begin');
+      await ordering.query(
+        `insert into merch_order (id, account_id, promoter_id, event_id, fulfillment, status, amount, stock_reserved_until, pg_store, escrow, shipping_fee, pickup_slot_id, ordered_at)
+         values ($1, $2, $3, $4, 'PICKUP', 'CREATED', 12000, $5, 'STANDARD', false, 0, $6, $5)`,
+        [randomUUID(), randomUUID(), SELLER, SLOT_EVENT, new Date(clock.now()), p.slotId],
+      );
+      const saving = replaceSlot(p.productId);
+      await waitsForLock('core_partner_login');
+      await ordering.query('commit');
+      const saved = await saving;
+      expect(saved.statusCode, saved.payload).toBe(409);
+      expect(problem(saved)).toBe('product-pickup-slot-in-use');
+    } finally {
+      await ordering.query('rollback');
+      ordering.release();
+    }
+    expect(await slotIds(p.productId)).toEqual([p.slotId]);
+    expect((await admin.pool.query('select version from product where id = $1', [p.productId])).rows).toEqual([{ version: 1 }]);
+  });
+
+  test('ADR-0646 ⑩ 주문이 시간대를 읽은 뒤 그 시간대가 지워지면 422이고 주문도 재고 예약도 남지 않는다', async () => {
+    const p = await product();
+    const account = randomUUID();
+    const deleting = await admin.pool.connect();
+    try {
+      await deleting.query('begin');
+      await deleting.query('delete from pickup_slot where id = $1', [p.slotId]);
+      const asked = order(account, p);
+      await waitsForLock('core_app_login');
+      await deleting.query('commit');
+      const answer = await asked;
+      expect(answer.statusCode, answer.payload).toBe(422);
+      expect(problem(answer)).toBe('pickup-slot-unavailable');
+    } finally {
+      await deleting.query('rollback');
+      deleting.release();
+    }
+    expect((await admin.pool.query('select 1 from merch_order where account_id = $1', [account])).rowCount).toBe(0);
+    expect(await resvMembers(p.productId)).toEqual([]);
+    expect(await counter(p.productId)).toBe('3');
+  });
+
+  test('ADR-0646 ⑪ 주문이 없는 시간대는 파트너 역할로 바꿔 넣는다', async () => {
+    const p = await product();
+    const saved = await replaceSlot(p.productId);
+    expect(saved.statusCode, saved.payload).toBe(200);
+    const [slot] = JSON.parse(saved.payload).pickupSlots as { pickupSlotId: string; startsAt: string }[];
+    expect(slot!.startsAt).toBe(SLOT.endsAt);
+    expect(await slotIds(p.productId)).toEqual([slot!.pickupSlotId]);
+    expect(slot!.pickupSlotId).not.toBe(p.slotId);
   });
 });

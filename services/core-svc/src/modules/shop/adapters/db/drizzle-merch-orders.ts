@@ -42,6 +42,7 @@ import {
   orderNotFound,
   type PaymentRef,
   type PickupSlotRecord,
+  pickupSlotUnavailable,
   REFUND_ACCOUNT_RETRY_MS,
   planCancellation,
   refundAccountRetryTarget,
@@ -228,19 +229,25 @@ function productOf(r: Row): OrderableProduct {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
- * PostgreSQL 오류 코드(SQLSTATE). Drizzle 0.44는 드라이버 오류를 `DrizzleQueryError`로 감싸므로
- * 실제 코드가 `cause`에 있다. 직접 `code`와 `cause` 사슬을 차례로 본다(다른 오류는 그대로 던진다).
+ * PostgreSQL 오류의 코드(SQLSTATE)와 제약 이름. Drizzle 0.44는 드라이버 오류를 `DrizzleQueryError`로 감싸므로
+ * 실제 코드가 `cause`에 있다. 직접 `code`와 `cause` 사슬을 차례로 본다. PostgreSQL 오류가 아니면 undefined다
  */
-function isUniqueViolation(e: unknown): boolean {
+function pgErrorOf(e: unknown): { code: string; constraint?: unknown } | undefined {
   let cur: unknown = e;
   for (let depth = 0; depth < 5; depth++) {
-    if (typeof cur !== 'object' || cur === null) return false;
-    const code = (cur as { code?: unknown }).code;
-    if (code === '23505') return true;
-    cur = (cur as { cause?: unknown }).cause;
+    if (typeof cur !== 'object' || cur === null) return undefined;
+    const { code, constraint, cause } = cur as { code?: unknown; constraint?: unknown; cause?: unknown };
+    if (typeof code === 'string') return { code, constraint };
+    cur = cause;
   }
-  return false;
+  return undefined;
 }
+const isUniqueViolation = (e: unknown): boolean => pgErrorOf(e)?.code === '23505';
+/** 주문이 가리키는 수령 시간대가 없다: 시간대를 읽은 뒤 판매자가 지웠다(ADR-0646) */
+const isPickupSlotGone = (e: unknown): boolean => {
+  const error = pgErrorOf(e);
+  return error?.code === '23503' && error.constraint === 'merch_order_pickup_slot_id_pickup_slot_id_fk';
+};
 
 /** 커서: 주문 시각(ms):주문 ID */
 const encodeCursor = (o: ShopOrder): string => Buffer.from(`${o.orderedAt.getTime()}:${o.orderId}`).toString('base64url');
@@ -402,7 +409,7 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
   }
 
   async insertOrder(once: IdempotencyRequest, o: NewShopOrder): Promise<{ kind: 'created' } | { kind: 'replay'; resultRef: string }> {
-    const r = await this.db.transaction((tx) =>
+    const inserted = this.db.transaction((tx) =>
       this.#once(tx, once, async () => {
         const x = o.order;
         await tx.execute(sql`
@@ -420,6 +427,9 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
         return { resultRef: x.orderId, value: undefined };
       }),
     );
+    const r = await inserted.catch((e: unknown) => {
+      throw isPickupSlotGone(e) ? pickupSlotUnavailable() : e;
+    });
     return 'replay' in r ? { kind: 'replay', resultRef: r.replay } : { kind: 'created' };
   }
 
