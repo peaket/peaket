@@ -978,13 +978,13 @@ describe('굿즈 주문·한정 재고 실제 연결(PostgreSQL·Valkey)', () =>
 
 describe('현장 수령 시간대의 쓰기와 주문의 겹침(ADR-0646)', () => {
   /** 시간대를 1시간 뒤의 새것으로 바꾼다. 옛 시간대는 지워진다 */
-  const replaceSlot = async (productId: string) => {
+  const replaceSlot = async (productId: string, keep: { pickupSlotId?: string } = {}) => {
     const [row] = (await admin.pool.query<{ version: number }>('select version from product where id = $1', [productId])).rows;
     return svc.http.inject({
       method: 'PATCH',
       url: `/v1/partner/products/${productId}`,
       headers: { ...identity.partner(SELLER), 'content-type': 'application/json', 'if-match': `"${row!.version}"` },
-      payload: JSON.stringify({ pickupSlots: [{ ...SLOT, startsAt: SLOT.endsAt, endsAt: new Date(Date.parse(SLOT.endsAt) + 3_600_000).toISOString() }] }),
+      payload: JSON.stringify({ pickupSlots: [{ ...keep, ...SLOT, startsAt: SLOT.endsAt, endsAt: new Date(Date.parse(SLOT.endsAt) + 3_600_000).toISOString() }] }),
     });
   };
   const slotIds = async (productId: string) => (await admin.pool.query<{ id: string }>('select id from pickup_slot where product_id = $1', [productId])).rows.map((r) => r.id);
@@ -1046,5 +1046,16 @@ describe('현장 수령 시간대의 쓰기와 주문의 겹침(ADR-0646)', () =
     expect(slot!.startsAt).toBe(SLOT.endsAt);
     expect(await slotIds(p.productId)).toEqual([slot!.pickupSlotId]);
     expect(slot!.pickupSlotId).not.toBe(p.slotId);
+  });
+
+  test('ADR-0646 ⑫ 판매자가 시각을 옮기면, 앞 시각을 고른 팬의 주문은 새 시각으로 들어가지 않고 422다', async () => {
+    const p = await product();
+    const moved = await replaceSlot(p.productId, { pickupSlotId: p.slotId });
+    expect(moved.statusCode, moved.payload).toBe(200);
+    const account = randomUUID();
+    const answer = await order(account, p);
+    expect(answer.statusCode, answer.payload).toBe(422);
+    expect(problem(answer)).toBe('pickup-slot-unavailable');
+    expect((await admin.pool.query('select 1 from merch_order where account_id = $1', [account])).rowCount).toBe(0);
   });
 });

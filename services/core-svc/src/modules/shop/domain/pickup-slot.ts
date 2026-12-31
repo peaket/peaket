@@ -68,7 +68,7 @@ const keepsPromise = (before: PickupSlotRecord, after: PickupSlotRecord): boolea
 
 /**
  * 보낸 목록이 저장할 목록 전체다. 빠진 시간대는 지운다. 그대로인 시간대는 지난 것이어도 다시 검사하지 않는다.
- * 주문이 있는 시간대는 넓힐 수만 있다. 다만 공연 날짜가 바뀌어 옛 시간대가 공연 당일이 아니게 됐으면 새 날짜로 옮길 수 있다.
+ * 주문이 없는 시간대를 줄이거나 옮기면 지우고 새로 만든다. 주문이 있는 시간대는 넓힐 수만 있다. 다만 공연 날짜가 바뀌어 옛 시간대가 공연 당일이 아니게 됐으면 새 날짜로 옮길 수 있다.
  * @throws ProductProblem 422 product-pickup-slot-invalid · 409 product-pickup-slot-in-use
  */
 export function planPickupSlots(i: {
@@ -116,9 +116,15 @@ export function planPickupSlots(i: {
       continue;
     }
     const hasEventMoved = before.eventId === slot.eventId && !isWithin(before, days);
-    if (!keepsPromise(before, slot) && !hasEventMoved) {
-      if (before.hasOrders) throw pickupSlotInUse();
-      change.unused.push(before.slotId);
+    if (!keepsPromise(before, slot)) {
+      if (!before.hasOrders) {
+        // 같은 번호로 시각만 옮기면, 앞 시각을 보고 주문하던 팬이 고르지 않은 시각에 묶인다. 새 번호로 바꾸면 그 주문은 422를 받는다
+        change.remove.push(before.slotId);
+        change.unused.push(before.slotId);
+        change.insert.push({ ...slot, slotId: i.newId() });
+        continue;
+      }
+      if (!hasEventMoved) throw pickupSlotInUse();
     }
     change.update.push(slot);
   }

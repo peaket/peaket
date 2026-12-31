@@ -89,8 +89,12 @@ describe('ADR-0646 현장 수령 시간대', () => {
     expect(problem(() => plan([input({ pickupSlotId: 'a', eventId: LATE, startsAt: '2026-12-31T20:00:00+09:00', endsAt: '2026-12-31T22:00:00+09:00' })], ordered))).toBe('product-pickup-slot-in-use');
   });
 
-  test('ADR-0646 ⑦ 주문이 없다고 본 시간대를 줄이면, 저장할 때 다시 볼 시간대로 넘긴다', () => {
-    expect(plan([input({ pickupSlotId: 'a', endsAt: '2026-12-24T18:00:00+09:00' })], [saved('a')])).toMatchObject({ update: [{ slotId: 'a' }], unused: ['a'] });
+  test('ADR-0646 ⑦ 주문이 없다고 본 시간대를 줄이거나 옮기면 새 번호로 바꿔, 앞 시각을 보고 있던 팬의 주문이 새 시각으로 들어가지 않는다', () => {
+    const change = plan([input({ pickupSlotId: 'a', endsAt: '2026-12-24T18:00:00+09:00' })], [saved('a')]);
+    expect(change).toMatchObject({ insert: [{ slotId: 'new-1', endsAt: new Date('2026-12-24T18:00:00+09:00') }], update: [], remove: ['a'], unused: ['a'] });
+    expect(applySlotChange([saved('a')], change).map((s) => s.slotId)).toEqual(['new-1']);
+    // 넓히기만 하면 앞 시각의 약속이 그대로라 번호를 지킨다
+    expect(plan([input({ pickupSlotId: 'a', endsAt: '2026-12-24T20:00:00+09:00' })], [saved('a')])).toMatchObject({ insert: [], update: [{ slotId: 'a' }], remove: [] });
   });
 
   test('ADR-0646 ⑧ 공연 날짜가 바뀌어 옛 시간대가 공연 당일이 아니게 됐으면 주문이 있어도 새 날짜로 옮긴다', () => {
