@@ -19,6 +19,9 @@ export function parseEnvName(env: NodeJS.ProcessEnv): Environment | undefined {
   return value as Environment;
 }
 
+/** 운영 달력에는 28일 예산 잠금이 꼭 있어야 한다. 원천 주소를 빠뜨린 채 도는 것을 시작할 때 막는다 */
+export const needsBudgetLock = (envName: Environment | undefined): boolean => envName === 'prod';
+
 /** `--now <ISO>`를 ms로 읽는다. 인자가 없으면 지금 시각, 값이 깨졌으면 null이다(부르는 쪽이 사용법을 알리고 끝낸다) */
 export function parseNowArg(argv: readonly string[]): number | null {
   const i = argv.indexOf('--now');

@@ -6,7 +6,7 @@
 
 | 파일 | 무엇 |
 | --- | --- |
-| `freeze.json` | 계산한 창 목록. `windows[]`(회차·규모·범위·오픈·시작·끝·자동 중단 시각·ArgoCD 창·Karpenter 예산), `deployableHoursNext7d{all,hotpath}`. 10분마다 다시 그린다 |
+| `freeze.json` | 계산한 창 목록. `windows[]`(회차·규모·범위·오픈·시작·끝·자동 중단 시각·ArgoCD 창·Karpenter 예산), `deployableHoursNext7d{all,hotpath}`, 28일 오류 예산의 승격 잠금 `budgetLock`(ADR-0717). 10분마다 다시 그린다 |
 | `rendered/argocd-windows.json` | AppProject 아홉에 걸 deny 창(UTC 크론·기간·`manualSync: true`). 실제 적용은 `CalendarApplier`(구간 5) |
 | `rendered/karpenter-budgets.json` | 모든 NodePool에 걸 중단 예산 `nodes: "0"`. 실제 적용은 `NodePoolBudgetApplier`(구간 5) |
 | `rendered/.gitkeep` | 산출물 폴더 자리만 남긴다. JSON 내용은 `.gitignore`로 뺀다 |
@@ -25,7 +25,7 @@
 
 - 두 CronJob은 `PEAKET_ENV=prod`·`NODE_OPTIONS=--disable-sigusr1`·관제 풀(`peaket.io/pool=ops`)·`peaket-control`을 쓴다.
 - `deploy/jobs`는 `deploy/projects/applicationsets.yaml`의 `peaket-jobs` Application이 `directory.recurse: true`로 적용한다.
-- 이미지(`ghcr.io/peaket/freeze-calendar:0.1.0`)는 아직 CI가 만들지 않는다. T4에서 Dockerfile·서명된 다이제스트로 고정한다.
+- 이미지는 `services/freeze-calendar/Dockerfile`로 만든다(CI의 이미지 잡). `0.1.0`은 자리 표시이고 T4에서 서명된 다이제스트로 고정한다.
 
 ## 명령
 
@@ -50,6 +50,7 @@ node tools/ci/freeze-gate.mjs --check --env prod --changed deploy/envs/prod/queu
 | `PEAKET_FREEZE_ROOT` | 아니오 | 산출물을 쓸 저장소 루트(기본 현재 폴더) |
 | `PEAKET_FREEZE_CALENDAR_FILE` | 아니오 | `freeze.json` 경로. 달력은 쓰기, 가드는 읽기(기본 `<루트>/deploy/calendar/freeze.json`) |
 | `PEAKET_FREEZE_RENDER_DIR` | 아니오 | `rendered/` 경로(기본 `<루트>/deploy/calendar/rendered`). 절대 경로도 받는다 |
+| `PEAKET_MIMIR_QUERY_URL` | prod | 28일 오류 예산을 읽는 Mimir 조회 주소(raw 테넌트). prod에서 없으면 시작하지 않는다. 다른 환경에서 비우면 잠금을 적지 않는다 |
 | `PEAKET_FREEZE_ROLLOUTS_FILE` | 로컬 가드 | 롤아웃 목록 JSON(운영은 Argo Rollouts API, 구간 5) |
 | `PEAKET_ENV` | 아니오 | `local`·`ci`·`demo`·`staging`·`prod`. 다른 값이면 시작하지 않는다 |
 
@@ -64,7 +65,8 @@ node --test tools/ci/f02-3-t3.test.mjs
 ## 아직 없는 것(구간 5, INF-020)
 
 - S3 일정 파일을 쓰는 ops-svc 쪽 작업과 버킷·KMS·IAM
-- ArgoCD AppProject 창·Karpenter NodePool 예산·Argo Rollouts 중단의 실제 어댑터와 이미지 빌드·서명된 다이제스트
+- ArgoCD AppProject 창·Karpenter NodePool 예산·Argo Rollouts 중단의 실제 어댑터와 서명된 다이제스트
+- `freeze.json`을 Git에 올리는 봇. 예산 잠금은 앞 실행의 `freeze.json`에서 상태를 이어 가므로, 그 봇이 앞의 파일도 작업 폴더에 받아 두어야 한다. 그 전에는 Mimir를 읽지 못한 실행이 늘 '모름'으로 잠근다
 - `deploy/calendar/freeze.json`을 ConfigMap으로 옮기는 어댑터와 두 CronJob의 `suspend` 해제
 - `freeze_*` 지표의 Pushgateway 노출과 실제 Prometheus 계열
 

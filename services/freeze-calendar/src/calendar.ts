@@ -4,6 +4,7 @@
 // 실제 S3·ArgoCD·Karpenter 연결은 포트 뒤에 두고, 이 파일은 계산과 파일 쓰기만 한다(구간 5, INF-020).
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, posix } from 'node:path';
+import { nextBudgetLock, type BudgetLock, type BudgetSource } from './budget.js';
 import { seconds, type FreezeMetric, type FreezeMetrics } from './metrics.js';
 
 export const SCALES = ['large', 'medium', 'small'] as const;
@@ -96,6 +97,8 @@ export interface FreezeCalendar {
   readonly renderedAt: string;
   readonly windows: readonly FreezeWindow[];
   readonly deployableHoursNext7d: { readonly all: number; readonly hotpath: number };
+  /** 28일 오류 예산의 승격 잠금. 예산을 읽지 않는 로컬에는 없다(승격 게이트는 없으면 막는다) */
+  readonly budgetLock?: BudgetLock;
 }
 
 export interface CalendarRender {
@@ -253,7 +256,7 @@ function deployableHours(windows: readonly FreezeWindow[], nowMs: number, scopes
 }
 
 /** 달력 문서와 ArgoCD/Karpenter가 원하는 상태를 만든다. 쓰기는 runCalendarOnce가 한다 */
-export function renderCalendar(schedule: OnsaleSchedule, nowMs: number): CalendarRender {
+export function renderCalendar(schedule: OnsaleSchedule, nowMs: number, budgetLock?: BudgetLock): CalendarRender {
   const windows = windowsOf(schedule, nowMs);
   const calendar: FreezeCalendar = {
     schemaVersion: 1,
@@ -264,6 +267,7 @@ export function renderCalendar(schedule: OnsaleSchedule, nowMs: number): Calenda
       all: deployableHours(windows, nowMs, ['all']),
       hotpath: deployableHours(windows, nowMs, ['all', 'hotpath']),
     },
+    ...(budgetLock ? { budgetLock } : {}),
   };
   return {
     calendar,
@@ -297,6 +301,8 @@ export interface CalendarDeps {
   readonly writer: CalendarWriter;
   readonly applier?: CalendarApplier;
   readonly budgetApplier?: NodePoolBudgetApplier;
+  /** 28일 오류 예산과, 앞서 적어 둔 달력(잠금 상태를 이어 가려고 읽는다). 없으면 잠금을 적지 않는다 */
+  readonly budget?: { readonly source: BudgetSource; readonly previous: () => Promise<FreezeCalendar> };
   /** 그린 뒤의 지표(동결 창 적용 여부 등). 없으면 내지 않는다 */
   readonly metrics?: FreezeMetrics;
   readonly now: () => number;
@@ -333,7 +339,7 @@ export async function runCalendarOnce(deps: CalendarDeps): Promise<CalendarRun> 
     log({ kind: 'deploy', event: 'freeze_calendar_skipped', reason: 'source-stale', ageMs: age, revision: schedule.revision });
     return { result: 'skipped', reason: 'source-stale' };
   }
-  const render = renderCalendar(schedule, nowMs);
+  const render = renderCalendar(schedule, nowMs, deps.budget && (await readBudgetLock(deps.budget, nowMs, log)));
   const calendarFile = deps.calendarFile ?? CALENDAR_FILE;
   const renderDir = deps.renderDir ?? RENDER_DIR;
   await deps.writer.write(calendarFile, `${JSON.stringify(render.calendar, null, 2)}\n`);
@@ -357,6 +363,22 @@ export async function runCalendarOnce(deps: CalendarDeps): Promise<CalendarRun> 
   return { result: 'rendered', render };
 }
 
+/** 앞 상태와 지금 예산으로 잠금을 정한다. 어느 쪽을 읽지 못해도 던지지 않는다(동결 창은 그대로 그려야 한다) */
+async function readBudgetLock(budget: NonNullable<CalendarDeps['budget']>, nowMs: number, log: (line: Record<string, unknown>) => void): Promise<BudgetLock> {
+  const orUndefined = async <T>(what: string, read: Promise<T>): Promise<T | undefined> => {
+    try {
+      return await read;
+    } catch (err) {
+      log({ kind: 'deploy', event: 'budget_lock_read_failed', what, message: err instanceof Error ? err.message : String(err) });
+      return undefined;
+    }
+  };
+  const previous = (await orUndefined('previous-calendar', budget.previous()))?.budgetLock;
+  const lock = nextBudgetLock(previous, await orUndefined('budget', budget.source.read(nowMs)), nowMs);
+  if (lock.locked !== previous?.locked) log({ kind: 'deploy', event: lock.locked ? 'budget_lock_engaged' : 'budget_lock_released', journeys: lock.journeys });
+  return lock;
+}
+
 const SCOPES: readonly Scope[] = ['all', 'hotpath'];
 
 /** 달력을 새로 그린 뒤의 지표 */
@@ -366,6 +388,7 @@ function calendarMetrics(calendar: FreezeCalendar, nowMs: number): FreezeMetric[
     { name: 'freeze_calendar_last_render_timestamp', value: seconds(nowMs) },
     ...SCOPES.map((scope) => ({ name: 'freeze_window_active', scope, value: active.has(scope) ? 1 : 0 })),
     ...SCOPES.map((scope) => ({ name: 'deployable_hours_next_7d', scope, value: calendar.deployableHoursNext7d[scope] })),
+    ...(calendar.budgetLock ? [{ name: 'deploy_budget_lock_active', value: calendar.budgetLock.locked ? 1 : 0 }] : []),
   ];
 }
 

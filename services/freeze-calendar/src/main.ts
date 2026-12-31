@@ -7,12 +7,13 @@
 // 끝 코드: 0 성공, 1 실행 실패, 2 설정·인자 오류(main이 돌려준 값을 process.exitCode로 쓰고, 던진 오류는 ConfigError면 2·그 밖은 1이다).
 import { join } from 'node:path';
 import { CALENDAR_FILE, RENDER_DIR, fsCalendarWriter, runCalendarOnce } from './calendar.js';
-import { ConfigError, DEFAULT_SCHEDULE_KEY, parseEnvName, parseNowArg, requireEnv } from './config.js';
+import { ConfigError, DEFAULT_SCHEDULE_KEY, needsBudgetLock, parseEnvName, parseNowArg, requireEnv } from './config.js';
 import { runGuardOnce } from './guard.js';
 import { FileCalendarSource } from './adapters/file-calendar-source.js';
 import { FileRolloutSource } from './adapters/file-rollout-source.js';
 import { FileScheduleSource } from './adapters/file-schedule-source.js';
 import { LoggingAborter } from './adapters/logging-aborter.js';
+import { MimirBudgetSource } from './adapters/mimir-budget-source.js';
 import { PushgatewayMetrics } from './adapters/pushgateway.js';
 import { S3ScheduleSource } from './adapters/s3-schedule-source.js';
 
@@ -24,8 +25,8 @@ function rootOf(env: NodeJS.ProcessEnv): string {
 
 async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
   const [mode] = argv;
-  // 환경 이름이 아는 값이 아니면 여기서 멈춘다(값 자체는 이 파일에서 쓰지 않는다).
-  parseEnvName(env);
+  // 환경 이름이 아는 값이 아니면 여기서 멈춘다
+  const envName = parseEnvName(env);
   const nowMs = parseNowArg(argv);
   if (nowMs === null) {
     log({ kind: 'usage', message: 'calendar [--now ISO] | guard [--now ISO]' });
@@ -42,11 +43,14 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<nu
           key: env.PEAKET_FREEZE_SCHEDULE_KEY ?? DEFAULT_SCHEDULE_KEY,
           ...(env.PEAKET_FREEZE_S3_ENDPOINT ? { endpoint: env.PEAKET_FREEZE_S3_ENDPOINT } : {}),
         });
+    const calendarFile = env.PEAKET_FREEZE_CALENDAR_FILE ?? join(root, CALENDAR_FILE);
+    const mimirUrl = needsBudgetLock(envName) ? requireEnv(env, 'PEAKET_MIMIR_QUERY_URL') : env.PEAKET_MIMIR_QUERY_URL;
     await runCalendarOnce({
       root,
       source,
+      ...(mimirUrl ? { budget: { source: MimirBudgetSource.fromUrl(mimirUrl), previous: () => new FileCalendarSource(calendarFile).read() } } : {}),
       writer: fsCalendarWriter(root),
-      calendarFile: env.PEAKET_FREEZE_CALENDAR_FILE ?? join(root, CALENDAR_FILE),
+      calendarFile,
       renderDir: env.PEAKET_FREEZE_RENDER_DIR ?? join(root, RENDER_DIR),
       ...(pushgateway ? { metrics: PushgatewayMetrics.fromUrl(pushgateway, 'freeze-calendar') } : {}),
       now: () => nowMs,

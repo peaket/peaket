@@ -64,6 +64,8 @@ spec:
                 - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
                 - { name: PEAKET_FREEZE_ROOT, value: /workspace }
                 - { name: PEAKET_PUSHGATEWAY_URL, value: "http://prometheus-pushgateway.observability.svc:9091" }
+                # 28일 오류 예산의 승격 잠금(raw 테넌트). 없으면 끝 코드 2로 멈춘다
+                - { name: PEAKET_MIMIR_QUERY_URL, value: "http://mimir.observability.svc:8080/prometheus" }
                 # T4에서 Terraform이 만드는 ops 버킷 이름으로 확인한다.
                 - { name: PEAKET_FREEZE_SCHEDULE_BUCKET, value: peaket-ops }
                 - { name: PEAKET_FREEZE_SCHEDULE_KEY, value: ops-calendar/upcoming-onsales.json }
@@ -79,6 +81,7 @@ spec:
                 limits: { memory: 128Mi }
               volumeMounts:
                 # Git writer(T4) 전에는 임시 폴더에 쓴다. 봇 PR writer가 붙으면 이 볼륨을 뺀다.
+                # 예산 잠금은 앞 실행의 freeze.json에서 상태를 이어 간다. 그 writer가 앞의 파일도 여기에 받아 두어야 한다.
                 - { name: calendar, mountPath: /workspace/deploy/calendar }
                 - { name: tmp, mountPath: /tmp }
           volumes:

@@ -21,6 +21,9 @@ const DIGEST_C = `sha256:${'c'.repeat(64)}`;
 const NOW = Date.parse('2026-11-24T10:00:00Z'); // 시험 기준 시각(한국 19:00)
 const OPEN = '2026-11-24T11:00:00.000Z'; // 회차 오픈(한국 20:00, D-T1)
 
+/** 28일 오류 예산이 남아 있는 보통 때의 잠금 상태 */
+const BUDGET_LEFT = { locked: false, journeys: [], since: '2026-11-01T00:00:00.000Z', checkedAt: '2026-11-24T09:00:00.000Z' };
+
 /** 대형(또는 소형) 창 하나를 담은 달력. D-T1의 20:00 KST 회차 */
 const windowOf = (scale, eventId = E_LARGE) => ({
   eventId,
@@ -37,7 +40,7 @@ function rootWithCalendar(windows, renderedAt = '2026-11-24T09:00:00.000Z') {
   mkdirSync(join(root, 'deploy', 'calendar'), { recursive: true });
   writeFileSync(
     join(root, 'deploy', 'calendar', 'freeze.json'),
-    JSON.stringify({ schemaVersion: 1, revision: 3, renderedAt, windows, deployableHoursNext7d: { all: 165.5, hotpath: 165.5 } }),
+    JSON.stringify({ schemaVersion: 1, revision: 3, renderedAt, windows, deployableHoursNext7d: { all: 165.5, hotpath: 165.5 }, budgetLock: BUDGET_LEFT }),
   );
   return root;
 }
@@ -49,7 +52,7 @@ const gate = (root, o = {}) =>
 const valueFile = (digest, extra = '') => `image:\n  repository: ghcr.io/peaket/queue-svc\n  digest: ${digest}\n${extra}`;
 /** 게이트가 읽는 달력 JSON(창 목록과 7일 배포 가능 시간). renderedAt이 30분 넘게 낡으면 D-T4가 경고하고, 2시간 넘게 낡으면 막는다 */
 const calendarJson = (windows, renderedAt = '2026-11-24T09:00:00.000Z') =>
-  JSON.stringify({ schemaVersion: 1, revision: 3, renderedAt, windows, deployableHoursNext7d: { all: 165.5, hotpath: 165.5 } });
+  JSON.stringify({ schemaVersion: 1, revision: 3, renderedAt, windows, deployableHoursNext7d: { all: 165.5, hotpath: 165.5 }, budgetLock: BUDGET_LEFT });
 
 test('D-T2 ① POL-041 대형 창 안의 운영 승격 PR은 막고 코드 병합·태그·데모 승격은 막지 않는다', () => {
   const root = rootWithCalendar([windowOf('large')]);
@@ -99,6 +102,26 @@ test('D-T4 ② 산출물이 없거나 2시간 넘게 낡으면 운영 승격을 
 
   const boundary = rootWithCalendar([], '2026-11-24T08:00:00.000Z'); // 꼭 2시간
   assert.equal(gate(boundary, { changedFiles: ['deploy/envs/prod/queue-svc.yaml'] }).decision, 'allow');
+});
+
+test('C-T44 ④ 28일 오류 예산을 다 쓰면 창 밖에서도 운영 승격을 막고, 회복하면 풀며, 되돌리기는 통과시킨다', () => {
+  const { root, rel } = rollbackRepo(DIGEST_A);
+  const at = (budgetLock) => writeFileSync(join(root, 'deploy', 'calendar', 'freeze.json'), JSON.stringify({ ...JSON.parse(calendarJson([])), budgetLock }));
+  const spent = { ...BUDGET_LEFT, locked: true, journeys: ['hold', 'queue_entry'] };
+
+  at(spent);
+  const locked = gate(root, { changedFiles: [rel] });
+  assert.equal(locked.decision, 'block');
+  assert.deepEqual(locked.reasons, ['error-budget-exhausted:hold,queue_entry']);
+  assert.equal(gate(root, { changedFiles: ['deploy/gateways/routes/fan.yaml', 'infra/stacks/prod/main.tf'] }).decision, 'allow', '기능 배포가 아닌 변경은 막지 않는다');
+  assert.equal(gate(root, { changedFiles: [rel], labels: ['emergency-change'], body: 'INC-9 되돌림' }).decision, 'allow', '긴급 변경(RB-23)');
+
+  at(BUDGET_LEFT);
+  assert.equal(gate(root, { changedFiles: [rel] }).decision, 'allow', '회복하면 저절로 풀린다');
+  at(undefined);
+  assert.deepEqual(gate(root, { changedFiles: [rel] }).reasons, ['error-budget-unknown'], '모르면 막는다');
+  at({ locked: 'no' });
+  assert.deepEqual(gate(root, { changedFiles: [rel] }).reasons, ['calendar-unreadable']);
 });
 
 test('D-T4 ③ 달력 장애 경보와 T-30 기록 규칙이 정본 값으로 있다', () => {
