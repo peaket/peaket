@@ -22,7 +22,7 @@ overrides:                  # 막힌 판을 요구 범위 안의 출처 증명 �
   '@seed-design/react-dismissible-layer': 1.0.1  # 1.0.2는 출처 증명 없음(2026-08-07). react-dialog 2.0.2가 ^1.0.1을 요구
   zod: 4.6.7                # @serwist/build·@serwist/turbopack이 4.6.5를 고정하지만 GHSA-mrhx-c7xc-m3w5(high) 수정 판이 4.6.6이라 올린다(BAT-350, R-560)
   'cross-spawn@^7': 7.1.1   # orval·webpack-cli 등 전이(7.0.6). GHSA-ghv9-86vm-4v8m(critical) 수정 판(CIFIX-2026-12-04 2.4)
-  'ws@^8': 8.23.2           # webpack-dev-server 전이(8.22.0). GHSA-37g9-w4hg-h9qr·GHSA-rx28-c24h-x234·GHSA-w7p6-25gg-jppr(high) 수정 판. 직접 쓰는 realtime-gw·v0-monolith도 같은 판(CIFIX-2026-12-04 2.4)
+  'ws@^8': 8.23.4           # webpack-dev-server 전이(8.22.0). GHSA-37g9-w4hg-h9qr·GHSA-rx28-c24h-x234·GHSA-w7p6-25gg-jppr(high)·GHSA-8862-65x6-997w·GHSA-25qv-j4h4-x525(high, 2026-12-18) 수정 판. 직접 쓰는 realtime-gw·v0-monolith도 같은 판(CIFIX-2026-12-04 2.4)
   'js-yaml@^4': 4.3.3        # eslint 등 전이(4.3.2). GHSA-2xrw-5p2q-h55j(high) 수정 판(CIFIX-2026-12-31)
   'http-proxy-middleware@^4': 4.2.2  # webpack-dev-server 전이(4.2.1). GHSA-hvp5-3mrg-q5hg(high) 수정 판(CIFIX-2026-12-04 2.4)
   es-toolkit: 1.53.1        # @nestjs/swagger 전이(1.52.0). GHSA-mc5p-3gj7-h877(high) 수정 판(CIFIX-2026-12-25)
