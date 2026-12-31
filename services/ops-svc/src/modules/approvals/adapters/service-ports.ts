@@ -30,8 +30,13 @@ export class TicketReclaimClient {
     this.#client = createGrpcClient(ticketPackageLocal(), { host: address.slice(0, at), port, dependency: 'ticket-svc', caller: 'ops-svc', ...(internalToken ? { internalToken } : {}), profile: 'service', timeoutCapMs: 10_000 }) as unknown as { GetReclaimBasis: Unary; ReclaimTransfer: Unary; VoidTickets: Unary };
   }
 
+  /** 없는 표면 undefined */
   async getBasis(ticketId: string): Promise<{ ticketId: string; payerAccountId: string; holderAccountId: string; entryStartsAtMs?: number; entryRecorded: boolean; status: string; eventId?: string; seatLabel?: string } | undefined> {
-    const r = await this.#call('GetReclaimBasis', { ticket_id: ticketId });
+    const r = await this.#call('GetReclaimBasis', { ticket_id: ticketId }).catch((e: Partial<grpc.ServiceError>) => {
+      if (e.code === grpc.status.NOT_FOUND) return undefined;
+      throw e;
+    });
+    if (r === undefined) return undefined;
     return {
       ticketId: String(r.ticket_id ?? ticketId),
       payerAccountId: String(r.payer_account_id ?? ''),
