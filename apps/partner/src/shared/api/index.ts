@@ -72,6 +72,7 @@ export function partnerApi(): ApiClient {
       guardSession(createApiClient({ baseUrls: { 'partner-api': PARTNER_API_ORIGIN } }), {
         refresh: refreshWithLock,
         humanActiveSinceRefresh: () => lastHumanInputAt() > lastRefreshAt,
+        lastRefreshAt: () => lastRefreshAt,
         markRefreshed,
         onNextHumanInput: (fn) => {
           // 조회 주기마다 401이 와도 다음 입력 때 한 번만 해 본다

@@ -34,6 +34,8 @@ export interface SessionGuardDeps {
   refresh(): Promise<RefreshResult>;
   /** 지난 갱신 뒤 사람 입력이 있었는가 */
   humanActiveSinceRefresh(): boolean;
+  /** 마지막으로 갱신에 성공한 때(유닉스 밀리초). 이 탭이 아직 갱신하지 않았으면 0 */
+  lastRefreshAt(): number;
   /** 갱신이 성공했다(사람 입력 기준점을 옮긴다) */
   markRefreshed(): void;
   /** 다음 사람 입력 때 한 번 부른다(이미 걸어 둔 것이 있으면 겹치지 않는다) */
@@ -100,21 +102,25 @@ export function guardSession(client: ApiClient, deps: SessionGuardDeps): ApiClie
   };
 
   async function withGuard<T>(op: Operation, call: () => Promise<T>): Promise<T> {
+    const sentAt = Date.now();
     try {
       return await call();
     } catch (e) {
       if (!isSessionUnauthorized(op, e)) throw e;
-      if (!deps.humanActiveSinceRefresh()) {
-        checkOnNextInput();
-        throw e;
+      // 이 요청을 보낸 뒤 다른 요청이 이미 갱신했으면 옛 토큰의 401이다. 갱신 없이 새 토큰으로 다시 보낸다
+      if (deps.lastRefreshAt() < sentAt) {
+        if (!deps.humanActiveSinceRefresh()) {
+          checkOnNextInput();
+          throw e;
+        }
+        const r = await refreshShared();
+        if (r === 'rejected') {
+          goLoginOnce();
+          throw e;
+        }
+        if (r !== 'ok') throw refreshUnavailableError();
+        deps.markRefreshed();
       }
-      const r = await refreshShared();
-      if (r === 'rejected') {
-        goLoginOnce();
-        throw e;
-      }
-      if (r !== 'ok') throw refreshUnavailableError();
-      deps.markRefreshed();
       try {
         return await call();
       } catch (again) {

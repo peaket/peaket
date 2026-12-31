@@ -31,9 +31,12 @@ function deps({ refresh = 'ok', human = true } = {}) {
       d.refreshes++;
       return typeof refresh === 'function' ? refresh() : refresh;
     },
-    humanActiveSinceRefresh: () => human,
+    refreshedAt: 0,
+    humanActiveSinceRefresh: () => human && d.refreshedAt === 0,
+    lastRefreshAt: () => d.refreshedAt,
     markRefreshed: () => {
       d.marked++;
+      d.refreshedAt = Date.now();
     },
     onNextHumanInput: (fn) => {
       d.pending ??= fn;
@@ -53,6 +56,26 @@ test('ADR-0505 ① 401이면 갱신 한 번 뒤 원래 요청을 한 번 다시 
   assert.equal(calls.length, 2);
   assert.equal(d.refreshes, 1);
   assert.equal(d.marked, 1);
+  assert.equal(d.logins, 0);
+});
+
+test('ADR-0505 ①-1 옛 토큰으로 보낸 요청의 401이 갱신이 끝난 뒤에 오면, 다시 갱신하지 않고 새 토큰으로 한 번 더 보낸다', async () => {
+  // 화면을 열면 요청 여럿이 함께 나간다. 첫 401이 갱신을 끝낸 뒤 둘째 401이 도착하면 그사이 사람 입력이 없다
+  let failLate;
+  const late = new Promise((_resolve, reject) => (failLate = () => reject(err(401))));
+  const answers = { listPartnerProducts: [err(401), { items: [] }], getPartnerProduction: [late, { title: '공연' }] };
+  const request = async (op) => {
+    const a = await answers[op.operationId].shift();
+    if (a instanceof Error) throw a;
+    return a;
+  };
+  const d = deps();
+  const guarded = guardSession({ request, send: request }, d);
+  const second = guarded.request({ ...READ, operationId: 'getPartnerProduction' });
+  assert.deepEqual(await guarded.request(READ), { items: [] });
+  failLate();
+  assert.deepEqual(await second, { title: '공연' });
+  assert.equal(d.refreshes, 1);
   assert.equal(d.logins, 0);
 });
 
