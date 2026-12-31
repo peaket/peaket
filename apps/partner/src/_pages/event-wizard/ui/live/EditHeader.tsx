@@ -31,7 +31,7 @@ export function EditHeader({ productionId, detail }: EditHeaderProps) {
           <h1>{head.name}</h1>
           <div className="row wrap" style={{ gap: 6 }}>
             <span className={SALE_REVIEW_BADGE[review]}>{SALE_REVIEW_LABEL[review]}</span>
-            {detail.hasPendingRevision ? <span className="badge badge-warning">재승인 대기</span> : null}
+            {detail.hasPendingRevision && review !== 'RESUBMITTED' ? <span className="badge badge-warning">재승인 대기</span> : null}
           </div>
         </div>
         <p className="t-sm muted">{[detail.genre, head.firstOpenAt ? `첫 오픈 ${head.firstOpenAt}` : '오픈 일시 미정', `회차 ${detail.events.length}개`].join(' · ')}</p>

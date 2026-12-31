@@ -2,7 +2,7 @@
 // 목업 LUMEN 값을 빌려 쓰지 않고, 없는 값은 null·빈 배열·'—'로 남긴다.
 import type { PartnerHomeEvent, PartnerHomeSaleStatus, PartnerProductionOverview } from '@/shared/api/partner-live';
 import type { Performance, Production, SaleStatus } from '@/entities/production';
-import { kstDayText, kstStamp, kstTime } from '@/shared/lib/kst';
+import { kstDayText, kstStamp, kstTimeBeside } from '@/shared/lib/kst';
 import { SALE_REVIEW_LABEL, saleReviewOf, type SaleReview } from '@/shared/lib/sale-review';
 import { PARTNER_SUPPORT_HREF, routes } from '@/shared/config/routes';
 
@@ -80,8 +80,8 @@ export function eventRowsOf(events: readonly PartnerHomeEvent[]): EventRow[] {
   return events.map((e) => ({
     eventId: e.eventId,
     startsAt: kstStamp(e.startsAt),
-    doorsAt: kstTime(e.entryOpensAt),
-    endsAt: kstTime(e.endsAt),
+    doorsAt: kstTimeBeside(e.entryOpensAt, e.startsAt),
+    endsAt: kstTimeBeside(e.endsAt, e.startsAt),
     saleStatusText: e.saleStatus === null ? '—' : SALE_STATUS_TEXT[e.saleStatus],
     saleRateText: e.soldPercent === null ? '—' : `${e.soldPercent}%`,
     saleStatus: e.saleStatus ?? 'NONE',

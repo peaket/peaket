@@ -33,6 +33,12 @@ export function kstTime(value: string | Date | null | undefined): string {
   return p ? `${pad(p.hour)}:${pad(p.minute)} KST` : '—';
 }
 
+/** 공연 시작 옆에 적는 입장·종료 시각. 공연 시작과 KST 날짜가 같으면 시각만, 다르면(자정 공연의 전날 입장 등) 날짜까지 적는다 */
+export function kstTimeBeside(value: string | Date | null | undefined, startsAt: string | Date): string {
+  if (value === null || value === undefined) return '—';
+  return kstDate(value) === kstDate(startsAt) ? kstTime(value) : kstStamp(value);
+}
+
 /** '2026-11-15'(KST 날짜) */
 export function kstDate(value: string | Date): string {
   const p = parts(value);

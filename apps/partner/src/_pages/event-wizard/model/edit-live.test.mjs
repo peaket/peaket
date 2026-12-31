@@ -81,7 +81,20 @@ test('SCR-021 수정 ③ 회차 표는 서버 값을 KST로 옮기고 없는 값
   assert.equal(rows[0].rateText, '62%');
   assert.equal(rows[1].pending, true);
   assert.equal(rows[1].rateText, '—');
-  assert.equal(pendingFieldsText(detail({ pendingRevisionFields: ['가격', '회차'] })), '가격, 회차');
+});
+
+test('SCR-021 수정 ③-1 입장 시작과 종료가 공연 시작과 다른 날이면 날짜까지 보인다', () => {
+  // 자정에 시작하는 공연: 입장은 하루 전, 종료는 같은 날이다
+  const [row] = roundRowsOf(detail({ events: [event({ startsAt: '2027-01-08T15:00:00.000Z', entryOpensAt: '2027-01-08T13:00:00.000Z', endsAt: '2027-01-08T17:00:00.000Z' })] }));
+  assert.equal(row.doorsText, '1/8(금) 22:00 KST');
+  assert.equal(row.endsText, '02:00 KST');
+});
+
+test('SCR-021 수정 ③-2 재승인을 기다리는 항목은 서버의 칸 이름이 아니라 화면 이름으로 보인다', () => {
+  assert.equal(pendingFieldsText(detail({ pendingRevisionFields: ['addedEvents', 'eventChanges', 'salePolicy'] })), '더한 회차, 회차 일정·설정, 판매 정책');
+  // 화면이 모르는 항목은 코드 이름을 그대로 보이지 않고 뺀다
+  assert.equal(pendingFieldsText(detail({ pendingRevisionFields: ['somethingNew', 'salePolicy'] })), '판매 정책');
+  assert.equal(pendingFieldsText(detail({ pendingRevisionFields: ['somethingNew'] })), '');
 });
 
 test('SCR-021 수정 ④ 404는 없는 공연, 401은 로그인, 5xx는 문의 번호를 남긴다', () => {

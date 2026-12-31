@@ -94,6 +94,14 @@ test('F-07-12 AC-06 UO-03 회차 행은 시작·입장·종료 예정을 KST로,
   assert.equal(rows[2].saleRateText, '—');
 });
 
+test('F-07-12 AC-06 UO-03-1 입장과 종료가 공연 시작과 다른 날이면 날짜까지 적는다', async () => {
+  const { eventRowsOf } = await load();
+  // 자정에 시작하는 공연은 입장이 하루 전이다
+  const [row] = eventRowsOf([event({ startsAt: '2027-01-08T15:00:00.000Z', entryOpensAt: '2027-01-08T13:00:00.000Z', endsAt: '2027-01-08T17:00:00.000Z' })]);
+  assert.equal(row.doorsAt, '1/8(금) 22:00 KST');
+  assert.equal(row.endsAt, '02:00 KST');
+});
+
 test('F-07-12 AC-06 UO-04 공연 문맥 머리는 API 값으로 채우고 없는 값에 목업 LUMEN을 쓰지 않는다', async () => {
   const { productionOfDetail } = await load();
   const p = productionOfDetail(detail());

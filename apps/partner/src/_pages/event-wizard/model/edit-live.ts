@@ -2,7 +2,7 @@
 // 순수 함수만 둔다. 고친 값을 견주고 저장하는 규칙은 edit-draft.ts가 맡는다.
 // 목업 공연은 지금 보드(?state= 미리보기)에만 쓰고, 소문자 UUID 실제 공연은 서버 값을 그린다.
 import type { PartnerProductionOverview } from '@/shared/api/partner-live';
-import { kstStamp, kstTime } from '../../../shared/lib/kst.ts';
+import { kstStamp, kstTimeBeside } from '../../../shared/lib/kst.ts';
 import type { SaleReview } from '../../../shared/lib/sale-review.ts';
 
 const PRODUCTION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -81,8 +81,8 @@ export function roundRowsOf(detail: Pick<PartnerProductionOverview, 'events'>): 
     version: e.version,
     pending: e.pending,
     startsText: kstStamp(e.startsAt),
-    doorsText: kstTime(e.entryOpensAt),
-    endsText: kstTime(e.endsAt),
+    doorsText: kstTimeBeside(e.entryOpensAt, e.startsAt),
+    endsText: kstTimeBeside(e.endsAt, e.startsAt),
     openText: kstStamp(e.openAt),
     lobbyText: e.lobbyMinutes === undefined ? '—' : `${e.lobbyMinutes}분`,
     limitText: e.perPersonLimit === undefined ? '—' : `${e.perPersonLimit}매`,
@@ -98,8 +98,16 @@ export function placeText(detail: Pick<PartnerProductionOverview, 'place' | 'req
   return '공연장 미정';
 }
 
+/** 서버의 pendingRevisionFields가 쓰는 이름과 화면 이름 */
+const PENDING_FIELD_TEXT: ReadonlyMap<string, string> = new Map([
+  ['addedEvents', '더한 회차'],
+  ['eventChanges', '회차 일정·설정'],
+  ['salePolicy', '판매 정책'],
+]);
+
+/** 재승인을 기다리는 항목. 모르는 이름은 코드 이름을 보이지 않으려고 뺀다 */
 export function pendingFieldsText(detail: Pick<PartnerProductionOverview, 'pendingRevisionFields'>): string {
-  return (detail.pendingRevisionFields ?? []).join(', ');
+  return (detail.pendingRevisionFields ?? []).flatMap((field) => PENDING_FIELD_TEXT.get(field) ?? []).join(', ');
 }
 
 export type EditProblemKind = 'notfound' | 'login' | 'forbidden' | 'locked' | 'error';
