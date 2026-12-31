@@ -45,7 +45,9 @@ export class SyncReservedSeats {
 
   /** 맞췄으면 참 */
   async #freeChunk(eventId: string, seats: readonly ReservationSpot[]): Promise<boolean> {
-    if ((await this.d.bits.release({ eventId, seats: seats.map(holdOf) })) === 'OK') return this.#done(seats);
+    const unsold = await this.d.reservations.unsoldSeatIds(eventId, seats.map((s) => s.spot.seatId));
+    const unsoldHoldIds = new Set(seats.filter((s) => unsold.has(s.spot.seatId)).map((s) => s.reservationId));
+    if ((await this.d.bits.release({ eventId, seats: seats.map(holdOf), unsoldHoldIds })) === 'OK') return this.#done(seats);
     // 좌석 저장소에 그 회차가 없다. 판매를 열기 전이거나 공연이 시작됐으면 끌 것이 없다. 아니면 다시 만드는 중이라 기다린다
     const gone = !(await this.d.reservations.saleOpened(eventId)) || (await this.#started(eventId));
     return gone && this.#done(seats);

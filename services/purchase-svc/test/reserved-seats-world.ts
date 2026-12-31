@@ -94,6 +94,8 @@ export function reservedSeatsWorld() {
     reclaim: (invitationId: string) => parts.invitations.reclaim({ eventId: EVENT, tenantId: PROMOTER, invitationId, actor: ADMIN }),
     /** 팬이 결제하려고 잡은 좌석 */
     fanHolds: (n: number) => void bits.taken.set(`${EVENT}/${n}`, 'fan-hold'),
+    /** 원래 공연 시각이 지나 누가 쥐었는지의 기록만 사라진다 */
+    loseRecord: (n: number) => void bits.taken.set(`${EVENT}/${n}`, null),
     /** 홀드는 끝났지만 입금을 기다리는 좌석 */
     awaitingDeposit: (n: number) => void tables.sold.add(`${EVENT}/${spot(n).seatId}`),
     isTaken: (n: number): boolean => bits.taken.has(`${EVENT}/${n}`),

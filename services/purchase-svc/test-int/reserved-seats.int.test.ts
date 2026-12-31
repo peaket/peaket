@@ -47,6 +47,8 @@ afterAll(async () => {
 const seatOf = (n: number): SeatRef => ({ ...spot(n), index: n });
 const bitOf = async (eventId: string, index: number): Promise<boolean> => Number(await redis.command(['GETBIT', seatKeys.bitmap(eventId), String(index)], { key: seatKeys.bitmap(eventId) })) === 1;
 
+const loseRecord = async (eventId: string, index: number): Promise<void> => void (await redis.command(['DEL', seatKeys.hold(eventId, index)], { key: seatKeys.hold(eventId, index) }));
+
 /** 온라인 주문의 판매 예약(Saga가 쓰는 저장소 그대로). 이미 쓰이는 좌석이면 거짓 */
 async function sellOnline(eventId: string, seatId: string): Promise<boolean> {
   const reserved = await new DrizzleSeatSales(database).reserve({ eventId, orderId: randomUUID(), seatIds: [seatId], accountId: randomUUID(), limit: 4 });
@@ -129,7 +131,7 @@ async function openEvent(o: { opened?: boolean; seatCount?: number } = {}) {
 describe('유보석 좌석 저장소(Valkey)', () => {
   reservedSeatBitsContract(async () => {
     const e = await openEvent();
-    return { bits: new RedisReservedSeatBits(redis), eventId: e.eventId, nowMs: e.nowMs, fanHolds: (index) => fanHolds(e.eventId, index, e.nowMs), isTaken: (index) => bitOf(e.eventId, index) };
+    return { bits: new RedisReservedSeatBits(redis), eventId: e.eventId, nowMs: e.nowMs, fanHolds: (index) => fanHolds(e.eventId, index, e.nowMs), isTaken: (index) => bitOf(e.eventId, index), loseRecord: (index) => loseRecord(e.eventId, index) };
   });
 
   test('RS-T3 ⑪ 판매를 열지 않은 회차는 준비되지 않았다고 답하고, 유보는 온라인 만료 인덱스와 사건 Stream에 들지 않는다', async () => {
@@ -292,6 +294,17 @@ describe('판매 열기, 다시 만들기, 매진', () => {
     expect(await Promise.all([1, 2, 3].map((n) => bitOf(e.eventId, n)))).toEqual([true, true, false]);
     const quota = seatKeys.quota(e.eventId, 'none');
     expect(Number(await redis.command(['EXISTS', quota], { key: quota }))).toBe(0);
+    await e.release([1]);
+    expect(await Promise.all([1, 2].map((n) => bitOf(e.eventId, n)))).toEqual([false, true]);
+    expect(await fanHolds(e.eventId, 1, e.nowMs)).toBe(true);
+  });
+
+  test('RS-T3 ⑮ 연기된 회차의 원래 시작 시각이 지나 좌석 기록이 사라져도, 푼 좌석은 팬이 잡고 팔린 좌석은 그대로다', async () => {
+    const e = await openEvent();
+    await e.reserve([1]);
+    expect(await fanHolds(e.eventId, 2, e.nowMs)).toBe(true);
+    expect(await sellOnline(e.eventId, spot(2).seatId)).toBe(true);
+    for (const n of [1, 2]) await loseRecord(e.eventId, n);
     await e.release([1]);
     expect(await Promise.all([1, 2].map((n) => bitOf(e.eventId, n)))).toEqual([false, true]);
     expect(await fanHolds(e.eventId, 1, e.nowMs)).toBe(true);

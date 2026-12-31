@@ -52,6 +52,8 @@ export interface ReservedSeatStore {
   dueEvents(nowMs: number, limit: number): Promise<string[]>;
   /** 매표소가 열려 있고 그 까닭의 유보석이 남은 회차 */
   boxOfficeEvents(reasons: readonly ReservationReason[], limit: number): Promise<string[]>;
+  /** 준 좌석 가운데 판매 표에 살아 있는 줄(결제 중, 팔림, 유보)이 없는 좌석 */
+  unsoldSeatIds(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>>;
   /** 적은 뒤 끝나지 않고 beforeMs보다 오래된 줄의 번호 */
   stalePlacements(beforeMs: number, limit: number): Promise<string[]>;
   /** 판매를 연 회차에서 좌석 저장소와 맞지 않은 줄. eventId를 주면 그 회차만 */

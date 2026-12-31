@@ -9,7 +9,7 @@ const HOLD = redisScript(RESERVED_HOLD_LUA);
 const RELEASE = redisScript(RESERVED_RELEASE_LUA);
 
 const text = (v: unknown): string => (Buffer.isBuffer(v) ? v.toString('utf8') : String(v));
-const seatArgs = (seats: readonly ReservedSeatHold[]): string[] => seats.flatMap(({ holdId, seat }) => [holdId, String(seat.index), String(seat.sectionIndex), String(seat.seatOffset)]);
+const seatArgs = ({ holdId, seat }: ReservedSeatHold): string[] => [holdId, String(seat.index), String(seat.sectionIndex), String(seat.seatOffset)];
 
 export class RedisReservedSeatBits implements ReservedSeatBits {
   constructor(private readonly redis: HotRedis) {}
@@ -18,17 +18,17 @@ export class RedisReservedSeatBits implements ReservedSeatBits {
     assertSeats(q);
     const e = q.eventId;
     const keys = [seatKeys.bitmap(e), seatKeys.epoch(e), seatKeys.secver(e), seatKeys.fence(e), ...q.seats.map((s) => seatKeys.hold(e, s.seat.index))];
-    const [result, ...holdIds] = ((await guard(this.redis.evalScript(HOLD, keys, [String(q.keepUntilMs), seatKeys.section(e, ''), ...seatArgs(q.seats)]))) as unknown[]).map(text);
+    const [result, ...holdIds] = ((await guard(this.redis.evalScript(HOLD, keys, [String(q.keepUntilMs), seatKeys.section(e, ''), ...q.seats.flatMap(seatArgs)]))) as unknown[]).map(text);
     if (result === 'CONFLICT') return { result, holdIds };
     if (result === 'OK' || result === 'EXPIRED' || result === 'NOT_READY') return { result };
     throw new Error(`유보석 Lua가 모르는 값을 돌려줬다: ${result}`);
   }
 
-  async release(q: { eventId: string; seats: readonly ReservedSeatHold[] }): Promise<'OK' | 'NOT_READY'> {
+  async release(q: Parameters<ReservedSeatBits['release']>[0]): Promise<'OK' | 'NOT_READY'> {
     assertSeats(q);
     const e = q.eventId;
     const keys = [seatKeys.bitmap(e), seatKeys.epoch(e), seatKeys.secver(e), ...q.seats.map((s) => seatKeys.hold(e, s.seat.index))];
-    const [result] = (await guard(this.redis.evalScript(RELEASE, keys, [seatKeys.section(e, ''), ...seatArgs(q.seats)]))) as unknown[];
+    const [result] = (await guard(this.redis.evalScript(RELEASE, keys, [seatKeys.section(e, ''), ...q.seats.flatMap((s) => [...seatArgs(s), q.unsoldHoldIds?.has(s.holdId) ? '1' : '0'])]))) as unknown[];
     return text(result) === 'NOT_READY' ? 'NOT_READY' : 'OK';
   }
 }

@@ -9,6 +9,8 @@ export interface ReservedSeatBitsStage {
   /** 팬이 그 좌석을 잡는다. 이미 나간 좌석이면 거짓 */
   fanHolds(index: number): Promise<boolean>;
   isTaken(index: number): Promise<boolean>;
+  /** 좌석은 나간 채로 누가 쥐었는지의 기록만 사라진다(연기된 회차의 원래 시작 시각이 지난 모습) */
+  loseRecord(index: number): Promise<void>;
 }
 
 export const reservedAt = (index: number): ReservedSeatHold => ({ holdId: `0194f065-0000-7000-8000-${String(700_000 + index).padStart(12, '0')}`, seat: { index, sectionIndex: 0, seatOffset: index } });
@@ -38,6 +40,18 @@ export function reservedSeatBitsContract(stage: () => Promise<ReservedSeatBitsSt
     expect(await Promise.all([1, 2].map((i) => s.isTaken(i)))).toEqual([false, true]);
     expect(await s.fanHolds(1)).toBe(true);
     expect(await s.bits.release(holdOf(s, [1]))).toBe('OK');
+    expect(await s.isTaken(1)).toBe(true);
+  });
+
+  test('RS-T3 ⑭ 누가 쥐었는지의 기록이 사라진 좌석은, 팔린 줄이 없다고 확인한 것만 끈다', async () => {
+    const s = await stage();
+    await s.bits.hold(holdOf(s, [1, 2]));
+    for (const index of [1, 2]) await s.loseRecord(index);
+    expect(await s.bits.release({ ...holdOf(s, [1, 2]), unsoldHoldIds: new Set([reservedAt(1).holdId]) })).toBe('OK');
+    expect(await Promise.all([1, 2].map((i) => s.isTaken(i)))).toEqual([false, true]);
+    // 그 뒤 팬이 잡은 좌석에는 기록이 있어 끄지 않는다
+    expect(await s.fanHolds(1)).toBe(true);
+    expect(await s.bits.release({ ...holdOf(s, [1]), unsoldHoldIds: new Set([reservedAt(1).holdId]) })).toBe('OK');
     expect(await s.isTaken(1)).toBe(true);
   });
 

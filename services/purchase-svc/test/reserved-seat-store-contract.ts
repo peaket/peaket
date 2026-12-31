@@ -65,6 +65,14 @@ export function reservedSeatStoreContract(stage: () => Promise<ReservedSeatStore
     expect(await s.sellOnline(s.eventId, spot(1).seatId)).toBe(true);
   });
 
+  test('RS-T3 ⑯ 결제 중이거나 팔렸거나 다시 유보한 좌석을 뺀 나머지만 팔리지 않은 좌석이다', async () => {
+    const s = await onEvent();
+    await s.reserve([1]);
+    await s.sellOnline(s.eventId, spot(2).seatId);
+    const unsold = await s.reservations.unsoldSeatIds(s.eventId, [1, 2, 3].map((n) => spot(n).seatId));
+    expect([...unsold]).toEqual([spot(3).seatId]);
+  });
+
   test('RS-T1 ⑫ 이미 유보했거나 유보하는 중인 좌석은 다시 적지 않고, 회차가 다르면 적는다', async () => {
     const s = await onEvent();
     await s.reserve([1]);

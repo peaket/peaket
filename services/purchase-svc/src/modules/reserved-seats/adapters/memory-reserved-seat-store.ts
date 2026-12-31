@@ -110,6 +110,11 @@ export class MemoryReservedSeatStore implements ReservedSeatStore {
     return eventsOf(this.#releasable().filter((r) => reasons.includes(r.seat.reason) && this.t.openBoxOffices.has(r.seat.eventId)), limit);
   }
 
+  async unsoldSeatIds(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>> {
+    const reserved = new Set(this.#held().filter((r) => r.seat.eventId === eventId).map((r) => r.seat.spot.seatId));
+    return new Set(seatIds.filter((id) => !this.t.sold.has(`${eventId}/${id}`) && !reserved.has(id)));
+  }
+
   async stalePlacements(beforeMs: number, limit: number): Promise<string[]> {
     return this.#all().filter((r) => r.status === 'PLACING' && r.seat.createdAtMs < beforeMs).map((r) => r.seat.reservationId).slice(0, limit);
   }

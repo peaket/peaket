@@ -8,8 +8,10 @@
 //   {'NOT_READY'} · {'EXPIRED'} · {'CONFLICT', holdId…} · {'OK'}
 // RESERVED_RELEASE_LUA
 //   KEYS 1 bitmap 2 epoch 3 secver 4.. hold:{색인}
-//   ARGV 1 구역 채널 앞머리  2.. 좌석마다 4칸
+//   ARGV 1 구역 채널 앞머리  2.. 좌석마다 5칸: 위의 4칸, 팔린 줄이 없다고 확인했으면 '1' 아니면 '0'
 //   {'NOT_READY'} · {'OK', 끈 수}
+//   좌석 기록(hold)은 유보할 때의 공연 시작에 지워진다. 회차가 연기되면 비트만 남으므로, 기록이 없고 팔린 줄도 없는 좌석은 끈다.
+//   팔린 좌석도 같은 까닭으로 기록이 없을 수 있어 확인 없이는 끄지 않는다. 팬의 홀드는 늘 기록이 있어 걸리지 않는다
 import { ENSURE_EPOCH } from './hold-lua.js';
 import { INT_TEXT, PUBLISH } from './walkup-hold-lua.js';
 
@@ -65,7 +67,7 @@ return {'OK'}
 export const RESERVED_RELEASE_LUA = `#!lua
 ${INT_TEXT}${ENSURE_EPOCH}${PUBLISH}
 local n = #KEYS - 3
-if n < 1 or #ARGV ~= 1 + 4 * n then return redis.error_reply('ERR PEAKET_RESERVED_RELEASE_ARGS KEYS ' .. #KEYS .. ' ARGV ' .. #ARGV) end
+if n < 1 or #ARGV ~= 1 + 5 * n then return redis.error_reply('ERR PEAKET_RESERVED_RELEASE_ARGS KEYS ' .. #KEYS .. ' ARGV ' .. #ARGV) end
 local t = redis.call('TIME')
 local nowSec = tonumber(t[1])
 local now = nowSec * 1000 + math.floor(tonumber(t[2]) / 1000)
@@ -74,9 +76,11 @@ if not ep then return {'NOT_READY'} end
 local epoch = ensureEpoch(ep, nowSec)
 local order, offsets, released = {}, {}, 0
 for i = 1, n do
-  local at = 1 + 4 * (i - 1)
+  local at = 1 + 5 * (i - 1)
   local idx, sec = ARGV[at + 2], ARGV[at + 3]
-  if redis.call('HGET', KEYS[3 + i], 'holdId') == ARGV[at + 1] and redis.call('BITFIELD_RO', KEYS[1], 'GET', 'u1', idx)[1] == 1 then
+  local mine = redis.call('HGET', KEYS[3 + i], 'holdId') == ARGV[at + 1]
+  local ownerless = ARGV[at + 5] == '1' and redis.call('EXISTS', KEYS[3 + i]) == 0
+  if (mine or ownerless) and redis.call('BITFIELD_RO', KEYS[1], 'GET', 'u1', idx)[1] == 1 then
     redis.call('BITFIELD', KEYS[1], 'SET', 'u1', idx, '0')
     redis.call('DEL', KEYS[3 + i])
     released = released + 1

@@ -160,6 +160,13 @@ export class DrizzleReservedSeatStore implements ReservedSeatStore {
          and exists (select 1 from seat_reservation r where r.event_id = w.event_id and r.status = 'HELD' and r.reason = any(${sql.param([...reasons])}::text[]) and ${NOT_INVITED}) limit ${limit}`);
   }
 
+  async unsoldSeatIds(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>> {
+    const rows = await this.#rows<{ seat_id: string }>(sql`
+      select seat_id::text as seat_id from seat_sale where event_id = ${eventId}::uuid and seat_id = any(${uuids(seatIds)}) and status <> 'RETURNED'`);
+    const sold = new Set(rows.map((r) => r.seat_id));
+    return new Set(seatIds.filter((id) => !sold.has(id)));
+  }
+
   async stalePlacements(beforeMs: number, limit: number): Promise<string[]> {
     return (await this.#rows<{ id: string }>(sql`select id from seat_reservation where status = 'PLACING' and created_at < ${time(beforeMs)} order by created_at limit ${limit}`)).map((r) => r.id);
   }

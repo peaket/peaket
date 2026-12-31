@@ -14,6 +14,7 @@ describe('유보석 좌석 저장소(메모리)', () => {
       eventId,
       nowMs,
       isTaken,
+      loseRecord: async (index) => void bits.taken.set(`${eventId}/${index}`, null),
       fanHolds: async (index) => {
         if (await isTaken(index)) return false;
         bits.taken.set(`${eventId}/${index}`, 'fan');

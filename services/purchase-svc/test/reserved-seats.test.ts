@@ -106,6 +106,21 @@ describe('도중에 멈춤', () => {
     expect(w.signals.last.unsyncedOldestSeconds).toBe(0);
   });
 
+  test('RS-T3 ③ 연기돼 좌석 기록이 먼저 사라진 좌석도 풀면 빈다. 그사이 팔린 좌석은 실행기가 끄지 않는다', async () => {
+    const seats = await w.reserve([1, 2]);
+    for (const n of [1, 2]) w.loseRecord(n);
+    await w.release(seats.slice(0, 1));
+    expect(w.isTaken(1)).toBe(false);
+
+    w.bits.ready = false;
+    await w.release(seats.slice(1));
+    w.bits.ready = true;
+    w.awaitingDeposit(2);
+    w.at(ON_SALE + 60_000);
+    await w.runner();
+    expect(w.isTaken(2)).toBe(true);
+  });
+
   test('RS-T4 ④ 공연이 시작돼 좌석 저장소에서 회차가 사라졌으면 더 맞추지 않는다', async () => {
     const seats = await w.reserve([1]);
     w.bits.ready = false;

@@ -1218,8 +1218,12 @@ export type ReservedSeatHoldResult = { readonly result: 'OK' | 'EXPIRED' | 'NOT_
 export interface ReservedSeatBits {
   /** 모두 비었을 때만 한꺼번에 켠다. 이미 그 유보가 켠 좌석은 성공으로 본다. CONFLICT는 남이 쥔 자리의 holdId들이다. @throws SeatStoreUnavailable */
   hold(q: { eventId: string; seats: readonly ReservedSeatHold[]; keepUntilMs: number }): Promise<ReservedSeatHoldResult>;
-  /** 그 유보가 켠 좌석만 끄고 좌석 변경을 알린다. 되풀이해도 같다. NOT_READY는 좌석 저장소가 없거나 다시 만드는 중이다. @throws SeatStoreUnavailable */
-  release(q: { eventId: string; seats: readonly ReservedSeatHold[] }): Promise<'OK' | 'NOT_READY'>;
+  /**
+   * 그 유보가 켠 좌석만 끄고 좌석 변경을 알린다. 되풀이해도 같다. NOT_READY는 좌석 저장소가 없거나 다시 만드는 중이다.
+   * unsoldHoldIds는 판매 표에 살아 있는 줄이 없다고 방금 확인한 유보다. 연기된 회차처럼 누가 쥐었는지의 기록이 사라졌으면 이 좌석만 끈다
+   * @throws SeatStoreUnavailable
+   */
+  release(q: { eventId: string; seats: readonly ReservedSeatHold[]; unsoldHoldIds?: ReadonlySet<string> }): Promise<'OK' | 'NOT_READY'>;
 }
 /** 좌석 Redis를 한 번에 붙잡는 시간을 묶는 상한 [가정] */
 export const RESERVED_SEATS_MAX = 200;
