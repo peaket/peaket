@@ -49,10 +49,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   assertDirectDatabaseUrl(url, { requireTls: !['local', 'ci'].includes(env) });
   const result = await migrateCore(url);
   console.log(`core-svc 마이그레이션 끝(${result.applied.length}개 적용, ${result.adopted.length}개 이관)`);
-  // 넣는 코드는 빌드 산출물이라, 스키마만 쓰는 쪽(migrateCore를 가져오는 시험)이 dist 없이도 돌게 여기서만 가져온다
-  const { seedSeatmapTemplatesFromFiles } = await import('../dist/seed/seatmap-templates.js');
+  // 넣는 코드는 빌드 산출물이라, 스키마만 쓰는 쪽(migrateCore를 가져오는 다른 서비스의 시험)이 dist 없이도 돌게 여기서만 가져온다.
+  // 주소를 만들어 가져와, 그 서비스의 타입 검사도 dist를 찾지 않는다
+  const seedModule = (/** @type {string} */ file) => import(new URL(`../dist/seed/${file}`, import.meta.url).href);
+  const { seedSeatmapTemplatesFromFiles } = await seedModule('seatmap-templates.js');
   console.log(`좌석맵 템플릿 ${await seedSeatmapTemplatesFromFiles(url)}종을 넣었다`);
-  const { seedCatalogDirectoryFromFiles } = await import('../dist/seed/catalog-directory.js');
+  const { seedCatalogDirectoryFromFiles } = await seedModule('catalog-directory.js');
   const directory = await seedCatalogDirectoryFromFiles(url);
   console.log(`공연장 ${directory.places}곳, 아티스트 ${directory.artists}팀을 넣었다`);
 }
