@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDatabase, DATA_ERASED_TOPIC, type Database, ensureMonthlyPartitions, ensureOutboxPartitions, ERASURE_TARGETS, type ErasureRecord, fakeClock, maintenanceMetrics, PlatformMetrics, uuidv7 } from '@peaket/platform';
+import { createDatabase, DATA_ERASED_TOPIC, type Database, ensureMonthlyPartitions, ensureOutboxPartitions, ERASURE_TARGETS, type ErasureRecord, fakeClock, maintenanceMetrics, PlatformMetrics, uuidLowerBound, uuidv7 } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../../core-svc/scripts/migrate.mjs';
 import { coreMaintenanceTasks } from '../../core-svc/src/maintenance-tasks.js';
@@ -18,14 +18,17 @@ import { DrizzleInquiryRetentionStore } from '../../core-svc/src/modules/support
 import { migrateIdentity } from '../../identity-svc/scripts/migrate.mjs';
 import { DrizzleSessionStore } from '../../identity-svc/src/modules/session/adapters/db/drizzle-session-store.js';
 import { completeWithdrawal } from '../../identity-svc/src/modules/session/application/withdraw-account.js';
+import { accountRecordRetentionTasks } from '../../identity-svc/src/modules/session/index.js';
 import { DrizzleVerificationStore } from '../../identity-svc/src/modules/verification/adapters/db/drizzle-verification-store.js';
 import { seedRow } from '../../../packages/platform/test-int/seed-row.js';
 import { migratePayment } from '../../payment-svc/scripts/migrate.mjs';
 import { paymentRetentionTasks } from '../../payment-svc/src/maintenance-tasks.js';
 import { migratePurchase } from '../../purchase-svc/scripts/migrate.mjs';
 import { DrizzleOrderBuyerRetention, orderBuyerRetentionTasks } from '../../purchase-svc/src/modules/booking/adapters/db/drizzle-order-buyer-retention.js';
+import { DrizzleSeatHoldRetention, seatHoldPurgeTask } from '../../purchase-svc/src/modules/inventory/index.js';
 import { migrateTicket } from '../../ticket-svc/scripts/migrate.mjs';
 import { DrizzleTransferStore } from '../../ticket-svc/src/modules/ticket/adapters/db/drizzle-transfer-store.js';
+import { entryRecordRetentionTasks } from '../../ticket-svc/src/entry-record-retention.js';
 import { scanPartitionTasks } from '../../ticket-svc/src/scan-partitions.js';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { AGENCY_ORIGINALS, MemoryComplianceDocumentBlobs, ProvisionLedgerPurger, RequestFilePurger, RequestSubjectPurger, RetentionHoldPurger, SUBMISSION_FILES } from '../src/modules/compliance/index.js';
@@ -52,6 +55,10 @@ const oldEvent = (months: number) => {
 };
 /** 입장 기록: 조각째 뗄 회차, 보전 표시가 있는 회차와 같은 달의 지울 회차, 백업 뒤에 조각을 만드는 회차, UUIDv7이 아닌 회차, 남을 회차 */
 const SCANS = { dropped: oldEvent(-3), held: oldEvent(-2), mixed: oldEvent(-2), late: oldEvent(-1), odd: '00000000-0000-4000-8000-0000000000e1', fresh: uuidv7(clock) };
+/** 스캔 기록은 남고 그 안의 스태프 계정 ID만 비우는 회차(끝난 지 1년이 지났다) */
+const STAFFED = '00000000-0000-4000-8000-0000000000e2';
+/** 홀드 원장이 있는 회차: 판매가 끝난 지 90일이 지난 것과 아직인 것 */
+const HELD_SEATS = { ended: uuidv7(fakeClock({ now: NOW - 120 * DAY })), selling: uuidv7(fakeClock({ now: NOW - 119 * DAY })) };
 const EMAIL = 'gone-person@example.com';
 const APPROVED = { requestedBy: randomUUID(), approvedBy: randomUUID() };
 
@@ -182,6 +189,20 @@ beforeAll(async () => {
   for (const e of [SCANS.late, SCANS.odd]) await seedScans(e, 6 * 366 - 120);
   await seedRow(live['ticket-svc'], 'entry_record_hold', { event_id: SCANS.held, reason: 'INVESTIGATION' });
 
+  await seedRow(live['ticket-svc'], 'scan_event', { event_id: STAFFED, staff_account_id: randomUUID(), received_at: ago(400) });
+  for (const locked of [false, true]) await seedRow(live['ticket-svc'], 'fraud_transfer_lock', { locked, expires_at: ago(40) });
+
+  // 현장 스태프 배정과 부스 대조: 1년이 지난 것, 아직인 것
+  for (const days of [400, 1]) {
+    const assignmentId = randomUUID();
+    await seedRow(live['identity-svc'], 'staff_assignment', { id: assignmentId, account_id: KEPT, role: 'gate_staff', status: 'ENDED', valid_from: ago(days + 1), valid_until: ago(days) });
+    await seedRow(live['identity-svc'], 'scanner_session', { staff_assignment_id: assignmentId, role: 'gate_staff', terminated_at: ago(days) });
+    await seedRow(live['identity-svc'], 'booth_reverification', { account_id: KEPT, created_at: ago(days) });
+  }
+  // 홀드 원장: 마이그레이션은 지난달 앞의 파티션을 만들지 않는다
+  await live['purchase-svc'].pool.query(`create table seat_hold_old partition of seat_hold for values from ('${uuidLowerBound(NOW - 125 * DAY)}') to ('${uuidLowerBound(NOW - 115 * DAY)}')`);
+  for (const eventId of Object.values(HELD_SEATS)) await seedRow(live['purchase-svc'], 'seat_hold', { event_id: eventId, status: 'RELEASED' });
+
   // 기관 제공 대장: 기한이 지난 것, 지났지만 보류한 것, 남은 것(파기 역할 권한은 provision-ledger-purge 시험이 본다)
   const hold = (id: string, o: Record<string, unknown> = {}) => seedRow(live['ops-svc'], 'retention_hold', { target_kind: 'DATA_REQUEST', target_id: id, reason: 'DISPUTE', document_ref: 'a', note: 'b', status: 'ACTIVE', release_requested_by: randomUUID(), release_confirmed_by: randomUUID(), ...o });
   for (const [days, held] of [[1, false], [1, true], [-1, false]] as const) {
@@ -238,6 +259,7 @@ beforeAll(async () => {
   await sessions.transaction((tx) => completeWithdrawal(tx, GONE, NOW));
   await verifications.eraseAccount(GONE, NOW);
   await verifications.purgeVerificationRecords(NOW);
+  for (const t of accountRecordRetentionTasks(live['identity-svc'], clock)) await t.run();
   const core = live['core-svc'];
   const reviews = new DrizzleReviewStore(core);
   await reviews.purgeWithdrawnAccount(GONE, { nowMs: NOW, recheckAtMs: NOW + 960_000 });
@@ -254,11 +276,15 @@ beforeAll(async () => {
   await purgeImageViews(core, NOW, 100);
   await new DrizzleOrderBuyerRetention(live['purchase-svc'], clock).add(GONE);
   for (const t of orderBuyerRetentionTasks(live['purchase-svc'], clock)) await t.run();
+  const saleEnds: Record<string, number> = { [HELD_SEATS.ended]: NOW - 91 * DAY, [HELD_SEATS.selling]: NOW };
+  // type-escape: 정비는 판매 종료만 읽는다 V-T32
+  const seatMap = { config: async (eventId: string) => ({ saleEndsAtMs: saleEnds[eventId] }) as never };
+  await seatHoldPurgeTask({ store: new DrizzleSeatHoldRetention(live['purchase-svc'], clock), seatMap, clock, logger: { warn: () => undefined } }).run();
   await paymentRetentionTasks(live['payment-svc'], clock, maintenanceMetrics(new PlatformMetrics('t').registry, 'payment-svc'))[0]!.run();
   const transfers = new DrizzleTransferStore({ database: live['ticket-svc'], clock });
   await transfers.purgeWithdrawalRuns(NOW - 30 * DAY);
   await transfers.purgeSent(NOW - 7 * DAY);
-  for (const t of ticketTasks(/./)) await t.run();
+  for (const t of [...ticketTasks(/./), ...entryRecordRetentionTasks(live['ticket-svc'], clock)]) await t.run();
   for (const files of [SUBMISSION_FILES, AGENCY_ORIGINALS]) await new RequestFilePurger(live['ops-svc'], new MemoryComplianceDocumentBlobs(), files, { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
   await new RequestSubjectPurger(live['ops-svc'], { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
   await new RetentionHoldPurger(live['ops-svc'], { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
@@ -308,7 +334,7 @@ describe('V-T32 파기 기록과 다시 지우기(실제 DB)', () => {
     const before = await contentOf(restored['identity-svc'], 'identity-svc');
     const plan = await job('identity-svc').preview('identity-svc', RESTORED_TO);
     expect(plan.pending).toBeGreaterThan(0);
-    expect(plan).toMatchObject({ records: 3, refs: 3, targets: { account: 1, verification: 1, 'verification-record': 1 } });
+    expect(plan).toMatchObject({ records: 5, refs: 5, targets: { account: 1, 'booth-reverification': 1, 'staff-assignment': 1, verification: 1, 'verification-record': 1 } });
     expect(await contentOf(restored['identity-svc'], 'identity-svc')).toEqual(before);
   });
 
@@ -319,7 +345,7 @@ describe('V-T32 파기 기록과 다시 지우기(실제 DB)', () => {
       expect(refsOf(target!)).toEqual([SCANS.dropped, SCANS.late].map((e) => `${table}_p${monthOf(e)}`).sort());
       expect(refsOf(`${target}-rows`)).toEqual([SCANS.mixed, SCANS.odd].sort());
       const { rows } = await restored['ticket-svc'].pool.query<{ e: string; p: string }>(`select event_id::text as e, tableoid::regclass::text as p from ${table}`);
-      expect(rows.map((r) => r.e).sort()).toEqual(Object.values(SCANS).sort());
+      expect(rows.map((r) => r.e).filter((e) => e !== STAFFED).sort()).toEqual(Object.values(SCANS).sort());
       expect(rows.find((r) => r.e === SCANS.late)!.p).toBe(`${table}_default`);
     }
   });
@@ -354,7 +380,9 @@ describe('V-T32 파기 기록과 다시 지우기(실제 DB)', () => {
     expect((await restored['identity-svc'].pool.query('select 1 from retention.verification_record where account_id = $1', [GONE])).rowCount).toBe(1);
     for (const s of ['core-svc', 'ticket-svc'] as const) expect(await partitions(restored[s]), s).toEqual(await partitions(live[s]));
     // 입장 기록: 보전 표시가 있는 회차와 기한 안의 회차만 남는다
-    for (const t of ['scan_event', 'scanner_change']) expect((await restored['ticket-svc'].pool.query<{ e: string }>(`select event_id::text as e from ${t} order by 1`)).rows.map((r) => r.e), t).toEqual([SCANS.held, SCANS.fresh].sort());
+    for (const t of ['scan_event', 'scanner_change']) expect((await restored['ticket-svc'].pool.query<{ e: string }>(`select event_id::text as e from ${t} where event_id <> $1 order by 1`, [STAFFED])).rows.map((r) => r.e), t).toEqual([SCANS.held, SCANS.fresh].sort());
+    // 스태프 계정 ID는 스캔 기록을 남기고 그 칸만 비운다
+    expect((await restored['ticket-svc'].pool.query('select staff_account_id from scan_event where event_id = $1', [STAFFED])).rows).toEqual([{ staff_account_id: null }]);
     const { rows } = await ops.pool.query<{ result: string; n: number }>('select result, count(*)::int as n from erasure_reapply_run group by result');
     expect(rows).toEqual([{ result: 'SUCCESS', n: services.length * 2 }]);
   });

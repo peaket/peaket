@@ -156,6 +156,16 @@ function notificationDeliveryTasks(database: Database, clock: Clock, maintenance
   ];
 }
 
+const PROVIDER_EVENT_KEEP_MS = 90 * 24 * 60 * 60_000;
+
+async function purgeProviderEvents(database: Database, clock: Clock, limit: number): Promise<number> {
+  const before = new Date(clock.now() - PROVIDER_EVENT_KEEP_MS).toISOString();
+  const r = await database.db.execute(sql`
+    delete from notification_provider_event where (provider, provider_event_id) in (
+      select provider, provider_event_id from notification_provider_event where received_at < ${before}::timestamptz order by received_at limit ${limit})`);
+  return r.rowCount ?? 0;
+}
+
 /** 알림 표에서 보관 기간이 지난 행 지우기 */
 function notificationPurgeTasks(database: Database, clock: Clock, logger: PlatformLogger): MaintenanceTask[] {
   return [
@@ -165,6 +175,12 @@ function notificationPurgeTasks(database: Database, clock: Clock, logger: Platfo
       run: async () => void (await database.db.execute(sql`delete from notification_subscription ns using event e where e.id = ns.event_id and ((ns.kind = 'OPEN' and e.open_at <= now()) or e.ends_at <= now())`)),
     },
     { name: 'notification-dedup-purge', when: 'daily', run: async () => void (await database.db.execute(sql`delete from notification_dedup where created_at < now() - interval '7 days'`)) },
+    // 메일·문자 제공자의 발송 결과 사건. 받은 지 90일 [가정] 뒤 지운다(docs/data.md §6)
+    {
+      name: 'notification-provider-event-purge',
+      when: 'daily',
+      run: (signal) => deleteInBatches(clock, (limit) => purgeProviderEvents(database, clock, limit), { batchSize: RETENTION_BATCH, ignoreWindow: true, ...(signal ? { signal } : {}) }),
+    },
     // 보낸 뒤 바로 지우는 주소다. 발송기가 멈춰 남은 것만 여기서 지운다(ADR-0681)
     { name: 'notification-direct-address-purge', when: 'daily', run: async () => void (await database.db.execute(sql`delete from notification_direct_address where expires_at < now()`)) },
     // ADR-0557: 끝난 대량 발송은 30일 [가정] 뒤 지운다. 조각은 외래 키가 함께 지운다

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (f) => readFileSync(join(ROOT, f), 'utf8').replaceAll('\r\n', '\n');
-const FILES = { core: 'services/core-svc/migrations/0147_production_image_record_retention.sql', payment: 'services/payment-svc/migrations/0052_erasure_record_function.sql', ops: 'services/ops-svc/migrations/0122_erasure_record_retention_hold.sql', ticket: 'services/ticket-svc/migrations/0042_erasure_record_function.sql' };
+const FILES = { core: 'services/core-svc/migrations/0147_production_image_record_retention.sql', payment: 'services/payment-svc/migrations/0052_erasure_record_function.sql', ops: 'services/ops-svc/migrations/0122_erasure_record_retention_hold.sql', ticket: 'services/ticket-svc/migrations/0070_staff_and_fraud_lock_retention.sql' };
 const bare = (sql) => sql.replace(/--[^\n]*/g, '');
 const CREATE = /CREATE (?:OR REPLACE )?FUNCTION public\.peaket_erasure_record\(/;
 const functionOf = (svc) => {
@@ -51,9 +51,11 @@ const SERVICE_ROLE_SITES = {
   'services/core-svc/src/modules/catalog/adapters/db/drizzle-catalog-repository.ts': ['wish'],
   'services/core-svc/src/modules/review/adapters/db/drizzle-review-store.ts': ['review'],
   'services/core-svc/src/withdrawal-retention.ts': ['(변수)', '(변수)', '(변수)'],
+  'services/identity-svc/src/modules/session/adapters/db/drizzle-account-record-retention.ts': ['booth-reverification', 'staff-assignment'],
   'services/identity-svc/src/modules/session/adapters/db/drizzle-session-store.ts': ['account'],
   'services/identity-svc/src/modules/verification/adapters/db/drizzle-verification-store.ts': ['verification', 'verification-record'],
   'services/purchase-svc/src/modules/booking/adapters/db/drizzle-order-buyer-retention.ts': ['order-buyer', 'order-buyer-separate'],
+  'services/purchase-svc/src/modules/inventory/adapters/db/drizzle-seat-hold-retention.ts': ['seat-hold'],
   'services/ops-svc/src/modules/investigations/adapters/db/fraud-retention.ts': ['fraud-event-record', 'fraud-rule-trial-list'],
   'services/ops-svc/src/modules/investigations/adapters/db/drizzle-fraud-evidence-store.ts': ['external-post'],
   'services/ticket-svc/src/modules/ticket/adapters/db/drizzle-transfer-store.ts': ['(변수)'],

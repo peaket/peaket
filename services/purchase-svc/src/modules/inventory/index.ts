@@ -512,6 +512,8 @@ export { SeatHoldLedgerHandler, type LedgerRecord } from './inbound/seat-hold-le
 export { SnapshotController } from './inbound/snapshot.controller.js';
 export { CachedPriorPurchases } from './application/cached-prior-purchases.js';
 export { LinkWithdrawnBuyer, rejoinQuotaEnabled, withdrawnBuyerPurgeTask } from './application/link-withdrawn-buyer.js';
+export { seatHoldPurgeTask } from './application/purge-seat-holds.js';
+export { DrizzleSeatHoldRetention } from './adapters/db/drizzle-seat-hold-retention.js';
 export { DrizzleWithdrawnBuyers } from './adapters/db/drizzle-withdrawn-buyers.js';
 export type { PriorPurchaseCounts } from './domain/withdrawn-buyer.js';
 export { HOLD_OPERATION, HoldHeaders, HoldParams, HoldRequest, HoldResponseBody, HoldsController, SeatLuaFailure, sanitizedStoreError } from './inbound/holds.controller.js';

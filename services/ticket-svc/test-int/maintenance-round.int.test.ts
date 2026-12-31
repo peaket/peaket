@@ -32,7 +32,7 @@ afterAll(async () => {
   container?.stop();
 });
 
-test('[ASVS v5.0.0-13.2.2] BAS-060 FMT ⑥ ticket: 릴레이가 넘긴 정비 일은 Outbox 파티션 일 둘과 입장 기록 파티션 일 넷이고 정비 로그인으로 실패 없이 돈다', async () => {
+test('[ASVS v5.0.0-13.2.2] BAS-060 FMT ⑥ ticket: 릴레이가 넘긴 정비 일은 Outbox 파티션 일 둘, 입장 기록 파티션 일 넷, 계정 ID 보존 기한 일 둘이고 정비 로그인으로 실패 없이 돈다', async () => {
   const clock = fakeClock({ now: kst(s.today, '04:30:00') });
   // type-escape: 조립은 이 연결들을 쓰지 않고 넘기기만 한다. 쓰이면 TypeError로 실패한다 F-09-2
   const unused = {} as never;
@@ -44,5 +44,5 @@ test('[ASVS v5.0.0-13.2.2] BAS-060 FMT ⑥ ticket: 릴레이가 넘긴 정비 �
   const tasks = typeof given === 'function' ? given(metrics) : (given ?? platformMaintenanceTasks(maintenanceDatabase, clock));
   const round = recorded(tasks);
   const { ran, failed } = await new MaintenanceRunner({ service: 'ticket-svc', clock, leader: { isLeader: () => true }, tasks: round.tasks }).tick();
-  expect({ ran: ran.sort(), failed, failures: round.failures }).toEqual({ ran: ['outbox-partitions-drop', 'outbox-partitions-ensure', 'scan_event-partitions-drop', 'scan_event-partitions-ensure', 'scanner_change-partitions-drop', 'scanner_change-partitions-ensure'], failed: [], failures: {} });
+  expect({ ran: ran.sort(), failed, failures: round.failures }).toEqual({ ran: ['fraud-transfer-lock-purge', 'outbox-partitions-drop', 'outbox-partitions-ensure', 'scan-staff-retention', 'scan_event-partitions-drop', 'scan_event-partitions-ensure', 'scanner_change-partitions-drop', 'scanner_change-partitions-ensure'], failed: [], failures: {} });
 }, 60_000);

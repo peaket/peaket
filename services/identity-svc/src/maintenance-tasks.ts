@@ -3,7 +3,7 @@
 // 다른 계정 시도 기록 1년(BOT-020), 보존 전용 표의 연계정보 처리 기록 1년(docs/features/identity.md §5·§8 '탈퇴의 첫 구현', BUILD_ORDER BOT-030)
 import { type Clock, type Database, type MaintenanceTask, platformMaintenanceTasks } from '@peaket/platform';
 import { AdminAccountStoreForMaintenance, DEFAULT_ADMIN_AUTH_CONFIG } from './modules/admin/index.js';
-import { ACCOUNT_HOLD_CLOSED_KEEP_MS, BackfillContactRefs, CloseInvRefBridge, DrizzleSessionStore, DrizzleStaffAssignmentStore, FinishWithdrawals, InvRefKeyRing, PurgeIncompleteSignups, ReconfirmAdConsents, RotateContactRefs } from './modules/session/index.js';
+import { ACCOUNT_HOLD_CLOSED_KEEP_MS, accountRecordRetentionTasks, BackfillContactRefs, CloseInvRefBridge, DrizzleSessionStore, DrizzleStaffAssignmentStore, FinishWithdrawals, InvRefKeyRing, PurgeIncompleteSignups, ReconfirmAdConsents, RotateContactRefs } from './modules/session/index.js';
 import { DrizzleVerificationStore, NotifyVerificationRenewal, VerificationEraser } from './modules/verification/index.js';
 
 /** 관리 재인증 기록을 남기는 기간 [가정](docs/data.md admin_reauth, BOT-122) */
@@ -82,6 +82,8 @@ export function identityMaintenanceTasks(database: Database, clock: Clock, invRe
     { name: 'staff-assignment-expired', when: 'daily', run: () => staff.expireDueAssignments(clock.now()) },
     // promoter_id가 없는 옛 배정은 identity가 회차 판매자를 갖지 않아 백필할 수 없다. 살아 있는 NULL 행을 끝낸다(C2-10, ADR-0007)
     { name: 'staff-promoter-missing', when: 'daily', run: () => staff.closeLegacyAssignments() },
+    // 끝난 세션 90일, 현장 스태프 배정 1년, 부스 본인확인 대조 1년(docs/data.md §6)
+    ...accountRecordRetentionTasks(database, clock),
     // 라벨 키가 없어 가입 때 쓰지 못한 EMAIL 연락처 가명을 account.email로 채운다(identity §9.1 '조사용 값의 첫 구현', BOT-045)
     ...(invRefs
       ? [

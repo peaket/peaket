@@ -26,6 +26,8 @@ GRANT SELECT ("id") ON "content_report" TO "core_maintenance";
 GRANT SELECT ("id", "review_id", "hidden_at"), DELETE ON "takedown_action" TO "core_maintenance";
 
 -- 공연·회차·후기·검색 문서는 정비 역할이 통계만 모으고 지우지 않는다. 후기는 파기도 칸 고치기로 하고 행을 지우지 않는다(0022·0026, I-T83 ⑦⑧).
+-- 발송 결과 사건은 받은 지 90일 뒤 지운다(docs/data.md §6). 결과의 내용은 읽지 않는다
+GRANT SELECT ("provider", "provider_event_id", "received_at"), DELETE ON "notification_provider_event" TO "core_maintenance";
 GRANT MAINTAIN ON "production" TO "core_maintenance";
 GRANT MAINTAIN ON "event" TO "core_maintenance";
 GRANT MAINTAIN ON "review" TO "core_maintenance";

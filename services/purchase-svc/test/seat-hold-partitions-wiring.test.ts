@@ -55,10 +55,10 @@ const run = async (tasks: MaintenanceTask[], name: string): Promise<void> => {
   await task.run();
 };
 
-test('BAS-060 F092F ⑥ 릴레이의 정비 일에 seat_hold-partitions-ensure가 매일 일로 하나 있고 seat_hold를 지우는 일은 없으며, 있던 정비 일은 그대로다', async () => {
+test('BAS-060 F092F ⑥ 릴레이의 정비 일에 seat_hold-partitions-ensure가 매일 일로 하나 있고 파티션을 떼는 일은 없으며(행은 seat-hold-purge가 회차마다 지운다), 있던 정비 일은 그대로다', async () => {
   const { tasks } = await relayTasks({ owns: false });
   expect(tasks.filter((t) => t.name.startsWith('seat_hold')).map((t) => [t.name, t.when])).toEqual([['seat_hold-partitions-ensure', 'daily']]);
-  expect(tasks.map((t) => t.name)).toEqual(expect.arrayContaining(['outbox-partitions-ensure', 'outbox-partitions-drop', 'idempotency-records-delete', 'held-events-delete', 'stat-snapshot']));
+  expect(tasks.map((t) => t.name)).toEqual(expect.arrayContaining(['seat-hold-purge', 'outbox-partitions-ensure', 'outbox-partitions-drop', 'idempotency-records-delete', 'held-events-delete', 'stat-snapshot']));
   expect(new Set(tasks.map((t) => t.name)).size).toBe(tasks.length);
 });
 

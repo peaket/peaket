@@ -91,6 +91,7 @@ export { scannerSessionCheckHandlers } from './inbound/scanner-session-check.grp
 export { scannerSessionQueryHandlers } from './inbound/scanner-session-query.grpc.js';
 export { ListSignedInDevices, SIGNED_IN_DEVICES_MAX } from './application/list-signed-in-devices.js';
 export { STAFF_ASSIGNMENT_STORE, STAFF_PHONE_VERIFICATION, StaffAccountInactive, type ScannerSessionRecord, type StaffAssignmentStore, type StaffPhoneVerification } from './domain/staff.js';
+export { accountRecordRetentionTasks } from './adapters/db/drizzle-account-record-retention.js';
 export { DrizzleStaffAssignmentStore } from './adapters/db/drizzle-staff-assignment-store.js';
 export { GetVerificationStatus } from './application/get-verification-status.js';
 export { JoseTokenSigner, tokenIssuerFromEnv } from './adapters/jose-token-signer.js';

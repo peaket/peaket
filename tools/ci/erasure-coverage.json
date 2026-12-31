@@ -13,6 +13,7 @@
       "identity_verification": "target: verification",
       "verification_attempt": "target: verification",
       "verification_record": "target: verification-record",
+      "session": "gap: 끝난 로그인 세션(계정 ID). 수가 많아 하나씩 기록하지 않는다. 정비가 끝난 때 + 90일로 다시 지운다",
       "reauth_token_use": "none: 한 번 쓴 토큰의 식별자다. 되살아나도 정비가 만료 시각으로 다시 지운다",
       "account_hold": "gap: 닫힌 이의 제기 계류(30일). 정비가 닫은 시각으로 다시 지운다",
       "restricted_ci_hold": "gap: 이용 제한 대조값(연계정보 HMAC). 정비가 until로 다시 지운다",
@@ -41,6 +42,7 @@
       "notification_broadcast": "none: 대량 발송의 회차·합계만 든다. 계정 ID와 받는 주소가 없다",
       "notification_direct_address": "gap: 탈퇴·병합으로 계정에서 지워진 이메일의 암호문. 보내면 바로, 아니면 하루 안에 정비가 다시 지운다. 되살리면 이미 보낸 완료 메일이 한 번 더 나갈 수 있어 복원 절차가 따로 다뤄야 한다(ADR-0681)",
       "notification_dedup": "none: 중복 막기 키다. 정비가 7일로 다시 지운다",
+      "notification_provider_event": "none: 메일·문자 제공자의 발송 결과다. 계정 ID와 받는 주소가 없고 정비가 90일로 다시 지운다",
       "notification_cs_case_job": "none: CS 건 ID만 든 일감이다. 정비가 30일로 다시 지운다",
       "webhook_delivery": "none: 파트너 웹훅 발송 원장이다. 팬의 개인정보가 없고 정비가 끝난 지 30일 뒤 다시 지운다(ADR-0564)",
       "notification_inbox": "none: 계정을 합칠 때 대표 계정에 이미 있는 같은 알림을 지우는 것이다. 보존 기한과 탈퇴 파기는 notification-inbox·notification-inbox-expired 대상이 기록한다",
@@ -91,6 +93,7 @@
       "seat_sale": "none: 예약이 풀린 좌석 행이다. 주문 원장은 남는다",
       "withdrawn_account": "none: 옮길 것이 남은 탈퇴 계정의 목록이다. 되살아나면 정비가 남은 것을 옮기고 다시 뺀다",
       "order_hold": "none: 보전 표시를 푸는 것이다. 개인정보가 없고, 누가 풀었는지는 ops retention_hold에 남는다(ADR-0586)",
+      "seat_hold": "target: seat-hold",
       "withdrawn_buyer": "gap: 탈퇴한 사람의 식별값과 회차(ADR-0633). 정비가 판매 종료 시각으로 다시 지운다"
     },
     "ticket-svc": {

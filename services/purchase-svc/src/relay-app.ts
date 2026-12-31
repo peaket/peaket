@@ -125,7 +125,9 @@ import {
   RedisSeatStore,
   RedisSeatStreamSource,
   retireSeatEventsTask,
+  DrizzleSeatHoldRetention,
   DrizzleWithdrawnBuyers,
+  seatHoldPurgeTask,
   withdrawnBuyerPurgeTask,
   type SaleEventCatalog,
   SeatEpochWatch,
@@ -438,7 +440,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
     stopTimeoutMs: o.stopTimeoutMs,
     logDestination: o.logDestination,
     // 공용 정비 일, 매일 주문 상태·이력 검사(정비 시간 창, docs/features/payment.md §3), 회차 목록 빼기(하루 한 번), 하루 넘은 열린 주문 다시 판정(정비 시간 창, payment §2 안전망 ③)
-    // seat_hold 월 파티션은 만들기만 한다: 지울 때(회차 판매 종료 + 90일)를 정하는 시각이 core DB에 있다(docs/data.md §2 '정비 역할의 파티션 함수')
+    // seat_hold 월 파티션은 만들기만 한다. 행은 seat-hold-purge가 회차마다 지운다(docs/data.md §6)
     maintenanceTasks: (metrics) => [
       ...platformMaintenanceTasks(o.maintenanceDatabase, clock, { idempotencyTable: 'order_idempotency' }),
       ...monthlyPartitionTasks(o.maintenanceDatabase, clock, { table: 'seat_hold', key: 'uuidv7' }, async () => false, metrics).filter((task) => task.name === 'seat_hold-partitions-ensure'),
@@ -452,6 +454,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
       ...orderBuyerRetentionTasks(o.serviceDatabase, clock),
       // 탈퇴한 사람의 한도 잇기 연결은 판매가 끝나면 지운다(ADR-0633)
       withdrawnBuyerPurgeTask(new DrizzleWithdrawnBuyers(o.serviceDatabase), clock),
+      seatHoldPurgeTask({ store: new DrizzleSeatHoldRetention(o.serviceDatabase, clock), seatMap: o.seatMap, clock, logger: taskLogger }),
       orderExpiryStaleTask({
         store: { staleOrderBatch: (r) => bound().orderExpiryStore.staleOrderBatch(r) },
         expiry: { check: (orderId, trigger) => bound().orderExpiry.check(orderId, trigger) },

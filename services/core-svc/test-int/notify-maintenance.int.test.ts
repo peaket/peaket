@@ -85,3 +85,16 @@ describe('F-06-3 NOTICE N-T38 파트너 알림 원장 지우기(실제 DB)', () 
     expect(left).toEqual(['dead-recent', 'pending', 'retrying', 'sent-recent']);
   });
 });
+
+describe('V-T32 알림 제공자 사건 지우기(실제 DB)', () => {
+  test('V-T32 받은 지 90일이 지난 제공자 사건만 정비 역할이 지우고, 그 역할은 결과의 내용을 읽지 못한다', async () => {
+    const DAY = 86_400_000;
+    for (const [id, days] of [['old', 91], ['recent', 89]] as const) {
+      await admin.pool.query("insert into notification_provider_event (provider, provider_event_id, event_type, occurred_at, received_at) values ('ses', $1, 'DELIVERED', $2, $2)", [id, new Date(NOW - days * DAY)]);
+    }
+    const task = coreMaintenanceTasks(maintenance, fakeClock({ now: NOW }), {}).tasks.find((t) => t.name === 'notification-provider-event-purge');
+    await task!.run();
+    expect((await admin.pool.query('select provider_event_id as id from notification_provider_event')).rows).toEqual([{ id: 'recent' }]);
+    await expect(maintenance.pool.query('select result_code from notification_provider_event')).rejects.toMatchObject({ code: '42501' });
+  });
+});

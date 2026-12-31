@@ -765,6 +765,7 @@ describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
         ['notification-delivery-purge', 'window'],
         ['notification-subscription-expired', 'daily'],
         ['notification-dedup-purge', 'daily'],
+        ['notification-provider-event-purge', 'daily'],
         // ADR-0557: 끝난 지 30일 [가정] 지난 대량 발송과 그 조각 파기
         ['notification-direct-address-purge', 'daily'],
         ['notification-broadcast-purge', 'daily'],

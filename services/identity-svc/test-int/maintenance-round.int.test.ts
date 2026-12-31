@@ -33,6 +33,9 @@ const IDENTITY_TASKS = [
   'account-hold-closed',
   'staff-assignment-expired',
   'staff-promoter-missing',
+  'session-ended-purge',
+  'staff-assignment-purge',
+  'booth-reverification-purge',
 ];
 
 type Assemble = (o: { maintenanceDatabase: Database; serviceDatabase: Database; clock: ReturnType<typeof fakeClock> }) => MaintenanceTask[];

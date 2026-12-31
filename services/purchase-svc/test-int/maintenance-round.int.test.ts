@@ -27,7 +27,7 @@ vi.mock(import('@peaket/platform'), async (importOriginal) => {
 });
 
 /** 서비스 역할 연결이나 좌석 Redis로 도는 일. 나머지는 모두 정비 연결로 돌려 본다(새 일이 조용히 빠지지 않게) */
-const SERVICE_ROLE_TASKS = ['retire-seat-events', 'order-expiry-stale', 'order-buyer-separate', 'order-buyer-retention', 'withdrawn-buyer-purge'];
+const SERVICE_ROLE_TASKS = ['retire-seat-events', 'order-expiry-stale', 'order-buyer-separate', 'order-buyer-retention', 'withdrawn-buyer-purge', 'seat-hold-purge'];
 const MAINTENANCE_TASKS = ['outbox-partitions-ensure', 'outbox-partitions-drop', 'idempotency-records-delete', 'held-events-delete', 'stat-snapshot', 'seat_hold-partitions-ensure', 'order-history-check'];
 
 let container: PostgresContainer | undefined;

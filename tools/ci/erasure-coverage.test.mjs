@@ -1,6 +1,8 @@
 // V-T32 ⑨ 개인정보를 지우는 자리마다 파기 기록 여부가 정해져 있다(ADR-0555, FR-044).
 import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { checkCoverage, deletedTables, loadCoverage, recordedTargets, scanDeletes, targetNames } from './erasure-coverage.mjs';
 
 const real = () => ({ deletes: scanDeletes(), coverage: loadCoverage(), targets: targetNames(), recorded: recordedTargets() });
@@ -30,4 +32,13 @@ test('V-T32 ⑨-2 새로 지우는 표, 사라진 표, 기록하지 않는 대�
 test('V-T32 ⑨-3 SQL·drizzle·파티션 떼기를 찾고 주석은 세지 않는다', () => {
   const tables = deletedTables("tx.delete(accountProvider)\nsql`delete from retention.verification_record a`\nthis.db.db.delete(wish)\n// delete from ghost\nspec = { table: 'scan_event', key: 'uuidv7' }; dropMonthlyPartitions(");
   assert.deepEqual([...tables].sort(), ['account_provider', 'scan_event', 'verification_record', 'wish']);
+});
+
+test('V-T32 ⑨-4 docs/data.md §6이 지운다고 적은 정비 일은 모두 서비스 원본에 있다', () => {
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+  const retention = readFileSync(`${root}/docs/data.md`, 'utf8').split('\n## 6.')[1].split('\n## 7.')[0];
+  const promised = new Set([...retention.matchAll(/정비 일 `([a-z_-]+)`/g)].map((m) => m[1]));
+  assert.ok(promised.size >= 8, `§6에서 읽은 정비 일이 ${promised.size}개뿐이다`);
+  const source = globSync('services/*/src/**/*.ts', { cwd: root }).map((f) => readFileSync(`${root}/${f}`, 'utf8')).join('\n');
+  assert.deepEqual([...promised].filter((name) => !source.includes(`'${name}'`)), []);
 });

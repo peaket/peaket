@@ -38,7 +38,7 @@ GRANT SELECT, INSERT, UPDATE ON "priority_grant" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "purchase_order" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "purchase_quota" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "sale_control" TO "purchase_app";
-GRANT SELECT, INSERT, UPDATE ON "seat_hold" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "seat_hold" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "seat_rebuild" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "seat_reservation" TO "purchase_app";
 GRANT INSERT ON "seat_reservation_event" TO "purchase_app"; -- 바뀐 기록이라 앱은 넣기만 한다(ADR-0711)

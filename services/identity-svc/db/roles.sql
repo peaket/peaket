@@ -29,7 +29,7 @@ GRANT SELECT, INSERT, DELETE ON "admin_refresh_token_hash" TO "identity_app";
 GRANT SELECT, INSERT, UPDATE ON "admin_security_notice" TO "identity_app";
 GRANT SELECT, INSERT, UPDATE ON "admin_session" TO "identity_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "admin_unlock_link" TO "identity_app";
-GRANT SELECT, INSERT ON "booth_reverification" TO "identity_app";
+GRANT SELECT, INSERT, DELETE ON "booth_reverification" TO "identity_app"; -- 까닭: 지우기 문장은 packages/platform/src/erasure.ts의 booth-reverification 대상에 있다
 -- 동의한 때(agreed_at)는 앱도 고치지 못한다. 2년마다 확인한 때만 고친다(ADR-0621)
 GRANT SELECT, INSERT, DELETE, UPDATE ("reconfirmed_at") ON "consent" TO "identity_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "device" TO "identity_app";
@@ -41,10 +41,10 @@ GRANT SELECT, INSERT, DELETE ON "reauth_token_use" TO "identity_app";
 GRANT SELECT, INSERT, DELETE ON "refresh_token_hash" TO "identity_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "restricted_ci_hold" TO "identity_app";
 GRANT SELECT ("account_id", "delete_at"), INSERT, DELETE ON "retention"."verification_record" TO "identity_app";
-GRANT SELECT, INSERT, UPDATE ON "scanner_session" TO "identity_app";
-GRANT SELECT, INSERT, UPDATE ON "session" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "scanner_session" TO "identity_app"; -- 까닭: 지우기 문장은 packages/platform/src/erasure.ts의 staff-assignment 대상에 있다
+GRANT SELECT, INSERT, UPDATE, DELETE ON "session" TO "identity_app";
 GRANT SELECT, INSERT, DELETE ON "session_create_key" TO "identity_app";
-GRANT SELECT, INSERT, UPDATE ON "staff_assignment" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "staff_assignment" TO "identity_app"; -- 까닭: 지우기 문장은 packages/platform/src/erasure.ts의 staff-assignment 대상에 있다
 GRANT SELECT, INSERT, UPDATE, DELETE ON "staff_login_provider" TO "identity_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "verification_attempt" TO "identity_app";
 GRANT USAGE ON SEQUENCE "outbox_seq" TO "identity_app";

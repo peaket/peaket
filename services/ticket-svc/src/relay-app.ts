@@ -14,6 +14,7 @@ import {
   type LeaseApi,
 } from '@peaket/platform';
 import { createKafkaProducer, kafkaOutboxPublisher } from '@peaket/platform/stream-worker';
+import { entryRecordRetentionTasks } from './entry-record-retention.js';
 import { scanPartitionTasks } from './scan-partitions.js';
 import { ticketEventCodecFromEnv } from './modules/ticket/adapters/ticket-event-codec.js';
 
@@ -43,10 +44,11 @@ export function startTicketRelay(o: TicketRelayOptions): Promise<OutboxRelayProc
     publisher: o.publisher,
     leaseApi: o.leaseApi,
     clock,
-    // ticket DB에는 공용 멱등 기록·보류 사건·통계 스냅샷 표가 없어 공용 일은 Outbox 일 파티션 둘만 돈다. 입장 기록 두 표의 월 파티션 일을 더한다(ADR-0588)
+    // ticket DB에는 공용 멱등 기록·보류 사건·통계 스냅샷 표가 없어 공용 일은 Outbox 일 파티션 둘만 돈다. 입장 기록 두 표의 월 파티션 일(ADR-0588)과 계정 ID의 보존 기한 일을 더한다
     maintenanceTasks: (metrics) => [
       ...platformMaintenanceTasks(o.maintenanceDatabase, clock).filter((task) => task.name.startsWith('outbox-partitions-')),
       ...scanPartitionTasks(o.maintenanceDatabase, clock, metrics),
+      ...entryRecordRetentionTasks(o.maintenanceDatabase, clock),
     ],
     ...(o.stopTimeoutMs === undefined ? {} : { stopTimeoutMs: o.stopTimeoutMs }),
     ...(o.logDestination === undefined ? {} : { logDestination: o.logDestination }),

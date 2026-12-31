@@ -141,9 +141,18 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
         del('verification_attempt', "account_id = any($1::uuid[]) and status <> 'UNDER_14'"),
       ],
     },
+    // 현장 스태프 배정과 그 배정의 스캐너 세션(회차 종료 뒤 1년, ADR-0051)
+    'staff-assignment': { refKind: 'ROW', steps: [byId('scanner_session', 'staff_assignment_id'), byId('staff_assignment')] },
+    // 부스 본인확인 대조(회차 종료 뒤 1년)
+    'booth-reverification': { refKind: 'ROW', steps: [byId('booth_reverification')] },
     'verification-record': { refKind: 'ACCOUNT', steps: [byAccount('retention.verification_record')] },
   },
   'purchase-svc': {
+    // 홀드 원장(판매 종료 뒤 90일). ID는 회차다. 보전 표시가 걸린 주문의 홀드는 남긴다
+    'seat-hold': {
+      refKind: 'ROW',
+      steps: [del('seat_hold', 'event_id = any($1::uuid[]) and not exists (select 1 from purchase_order o join retention.order_hold h on h.order_id = o.id where o.hold_id = seat_hold.hold_id)')],
+    },
     // 탈퇴 회원의 예매자 이름·연락처를 보존 전용 표로 옮긴다
     'order-buyer-separate': {
       refKind: 'ROW',
@@ -246,6 +255,17 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
     // 입장 스캔 기록(ADR-0588): 파티션째 떼거나, 남길 회차가 섞인 파티션에서는 기한이 지난 회차의 행만 지운다. ID는 회차 ID다
     'scan-event': { refKind: 'PARTITION', steps: eventMonth('scan_event') },
     'scan-event-rows': { refKind: 'ROW', steps: [byId('scan_event', 'event_id')] },
+    // 스캔 기록 속 스태프 계정 ID(회차 종료 뒤 1년, ADR-0051). ID는 회차다. 정비 역할은 그 칸을 읽지 못해 좁은 함수(ticket 0070)가 기한·보전을 다시 보고 비운다
+    'scan-event-staff': {
+      refKind: 'ROW',
+      steps: [{ table: 'scan_event', method: 'CLEAR', apply: 'select public.peaket_scan_staff_clear((select array_agg(x) from unnest($1::uuid[]) as x))', pending: 'select count(*)::int as n from scan_event where event_id = any($1::uuid[]) and staff_account_id is not null' }],
+    },
+    // 끝난 부정 예매 양도 잠금(공연일 + 30일, ADR-0173). ID는 사건과 회차를 이은 값이다. 계정 ID는 기록에 싣지 않는다
+    'fraud-transfer-lock': {
+      refKind: 'ROW',
+      refShape: new RegExp(`^${UUID_TEXT}:${UUID_TEXT}$`),
+      steps: [del('fraud_transfer_lock', "locked = false and (case_id::text || ':' || event_id::text) = any($1::text[])")],
+    },
     // 스캐너에 내려보낸 변경분. 티켓 ID가 들어 있다
     'scanner-change': { refKind: 'PARTITION', steps: eventMonth('scanner_change') },
     'scanner-change-rows': { refKind: 'ROW', steps: [byId('scanner_change', 'event_id')] },

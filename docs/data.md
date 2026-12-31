@@ -1140,7 +1140,7 @@ erDiagram
         text status "HELD|RELEASED|EXPIRED, HELD는 (event_id, seat_id) 유일 부분 인덱스"
         text kind "FAN|PRIORITY. PRIORITY는 우선 구매 보류(부정 예매 이의가 인정된 팬 몫으로 좌석을 48시간 [가정] 잡아 둠, docs/features/seat-hold.md §5 '우선 구매 보류', 추천 적용 2026-10-31, ADR-0171). 구매 세션이 없고 7분 만료 인덱스에 넣지 않는다"
         uuid priority_grant_id "kind PRIORITY일 때 priority_grant.id"
-        timestamptz held_at "좌석을 잡은 시각(SeatEvent HELD의 occurredAt = 홀드 Lua의 Redis TIME). 홀드 원장 적재가 채운다. 부정 예매 사후 조사의 동시 홀드 판정과 리플레이에 쓴다(추천 적용 2026-10-31, ADR-0171 결정 4)"
+        timestamptz held_at "좌석을 잡은 시각(SeatEvent HELD의 occurredAt = 홀드 Lua의 Redis TIME). 홀드 원장 적재가 채운다. 부정 예매 사후 조사의 동시 홀드 판정과 단계 시각표에 쓴다(추천 적용 2026-10-31, ADR-0171 결정 4)"
         timestamptz expires_at
         int hold_limit "홀드 때 쓴 1인 한도(홀드 Hash lim = SeatEvent HELD의 holdLimit, 팬 홀드만, 1 이상). 다시 만들기가 lim으로 되살린다. 빈 값이면 판매 예약이 회차 설정 한도를 쓴다(docs/features/seat-hold.md §6 '1인 한도 되살리기', 추천 적용 2026-11-17, W9-fix2)"
     }
@@ -2396,6 +2396,13 @@ erDiagram
         uuid id PK
         uuid order_id FK
         uuid product_id FK "product.id(같은 core 논리 DB, ADR-0101)"
+        uuid promoter_id "판매자. 주문할 때 상품에서 복사한다"
+        uuid event_id "상품이 딸린 회차. 회차가 없는 상품이면 NULL"
+        timestamptz event_ends_at "그 회차의 종료 시각 사본"
+        text product_name "주문 때의 상품 이름"
+        text fulfillment "DELIVERY|PICKUP|WALLET(택배, 현장 수령, 월렛 이용권)"
+        text seat_label "부가 상품을 산 표의 좌석 이름"
+        boolean ticket_linked "표에 딸린 부가 상품인가"
         int quantity
         int unit_amount "주문 시점 가격 스냅샷. 파트너 DB 역할은 이 표에 넣지도 고치지도 못한다(상품 정산이 읽는 값, ADR-0338 결정 3)"
         int commission_rate_bp "주문 때 상품의 고정 수수료율(만분율)을 복사. 상품 정산의 계산 값(ADR-0101). 파트너 배송·반품 처리 경로가 생겨도 파트너에게 고치기를 주지 않는다(ADR-0338 결정 5)"
@@ -2403,6 +2410,9 @@ erDiagram
         text status "READY|SHIPPED|DELIVERED|PICKED_UP|LOCKED|RETURN_REQUESTED|RETURN_RECEIVED|DISPUTED|CANCELLED|REFUNDED(docs/planning/03 §2.13)"
         text tracking_no "송장(택배사 코드:번호, 판매자 등록). 다른 주문에 쓴 송장인지는 부분 인덱스 merch_order_item_tracking_idx(promoter_id, tracking_no)로 찾는다(0165, ADR-0649)"
         timestamptz delivered_at "배송 완료 기록, 택배 반품 기한의 기준(POL-016 §1.4)"
+        timestamptz shipped_at "송장을 등록해 보낸 때"
+        timestamptz return_requested_at "구매자가 반품을 요청한 때"
+        int refunded_amount "이 줄에서 돌려준 금액(원, 기본 0)"
         timestamptz picked_up_at "교환권 확인(현장 수령), 반품 기한의 기준"
         text return_reason "CHANGE_OF_MIND|DEFECT_OR_MISMATCH(단순 변심, 상품 이상·설명과 다름)"
         text return_tracking_no "반품 송장(선택, 택배사 코드:번호). 판매자가 넣고 팬은 주문 상세에서 본다(ADR-0630)"
@@ -2958,6 +2968,14 @@ erDiagram
         text fault "귀책 판정"
         jsonb dry_run "판정 때 purchase-svc PreviewEventRefund 결과(대상 주문 수·환급 총액·배상 대상·총액·결제사별 주문 수와 예상 시간). 승인자 반려 때 지운다"
         text rejection_reason "판정 전 반려(REJECTED)의 사유"
+        text judgement_reason "귀책을 판정한 까닭"
+        text fan_notice_reason "팬에게 알리는 취소 사유"
+        text requested_by "요청한 관리 계정"
+        timestamptz requested_at
+        timestamptz judged_at
+        timestamptz approved_at
+        text refund_job_state "purchase-svc 일괄 환불 작업의 마지막으로 본 상태"
+        timestamptz updated_at
         text judged_by
         text approved_by "판정자와 다르다"
         bigint version "조건부 갱신"
@@ -3226,11 +3244,19 @@ erDiagram
         text evidence_checked "확인한 증빙 종류만(내용·파일 없음)"
         uuid requested_by
         text requester_role "요청한 관리 계정의 역할(화면 표시, ADR-0320)"
+        text from_role "COMMANDER_ROLE_CHANGE만. 바꾸기 전 역할"
+        int target_version "승인할 때 다시 보는 대상의 판. 그 사이 바뀌었으면 실행하지 않는다"
+        uuid expected_holder_account_id "TRANSFER_RECLAIM만. 표를 갖고 있어야 하는 계정. 실행할 때 ticket-svc에 넘겨 견준다"
+        timestamptz entry_starts_at "TRANSFER_RECLAIM만. 그 회차의 입장 시작"
+        timestamptz appeal_not_before "TRANSFER_RECLAIM만. 소명 기한. 이 시각 뒤에만 실행한다"
+        jsonb related_order_ids "DISCRETIONARY_WAIVER만. 함께 면제하는 주문 ID"
         int required_approvals "요청자를 포함한 승인 관여 인원 수 1~3(POL-038, F-06-3 추천 적용 2026-11-26). 시스템 잘못 환불·재량 면제·미성년자 계약 취소는 요청자 + cs_lead = 2, 재량 면제의 2인(30만 원 초과·여러 주문·90일 안 두 번째)은 요청자 + cs_lead + commander = 3이다. 실제 표는 자식 표 approval_vote(요청자 제외, ADR-0086)"
         uuid target_account_id "재량 면제·예외 환불의 결제자 계정(NFC). 요청할 때 purchase-svc 내부 approval-basis로 읽어 복사한다. 30만 원·90일 두 번째 판정과 승인 화면에만 쓰고 응답·로그에는 싣지 않는다(추천 적용 2026-11-26, F-06-3)"
         text status "REQUESTED|PENDING_APPROVAL|APPROVED|REJECTED|ESCALATED|EXECUTING|DONE|FAILED|WITHDRAWN|EXPIRED. FAILED는 원인을 고친 뒤 승인자가 같은 approve를 다시 부르면(재인증) EXECUTING으로 다시 실행(추천 적용 2026-10-20, ADR-0073). WITHDRAWN은 승인 전 요청자 철회, EXPIRED는 대상 상태가 바뀌었거나 처리 기한(due_at)이 지나 시스템이 끝냄(docs/planning/03 §2.10·POL-038 공통, 추천 적용 2026-10-28, 기술 검토 낮음-087)"
         text close_reason "WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED|DEADLINE_PASSED, FAILED의 적용 실패 사유(낮음-087, ADR-0320)"
         timestamptz due_at "종류별 만료 시각(POL-038 공통). 정하지 않은 종류는 요청 뒤 5영업일 [가정]"
+        timestamptz execution_due_at "예매 제한 승인의 처리 기한(실행 시작 + 1영업일, ADR-0422 결정 1)"
+        timestamptz escalated_at "늦어진 승인을 윗사람에게 알린 때. 한 번만 알린다"
         uuid approver_id "마지막으로 판정한 승인자. 승인 투표 원본은 approval_vote다(ADR-0320)"
         timestamptz created_at
         timestamptz updated_at
@@ -3878,7 +3904,7 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | 여섯 모두(core·identity·ops·payment·purchase·ticket) | `outbox` | 하루, ID(UUIDv7) | 어제부터 14일 [가정] 뒤까지 | 파티션 끝이 오늘 0시 − 3일 [가정]과 같거나 앞이고, 보내지 않은 행이 없을 때 |
 | core | `notification_delivery` | 한 달, 발송 시각 | 지난달부터 6개월 [가정] 뒤까지, 1일만 | 파티션 끝이 지금 − 2,160시간(90일)과 같거나 앞일 때 |
-| purchase | `seat_hold` | 한 달, 회차 ID(UUIDv7) | 지난달부터 6개월 [가정] 뒤까지, 1일만 | 지우지 않는다. 회차 판매 종료 시각이 core DB에 있어 조건을 아직 판단할 수 없다 |
+| purchase | `seat_hold` | 한 달, 회차 ID(UUIDv7) | 지난달부터 6개월 [가정] 뒤까지, 1일만 | 파티션째 지우지 않는다. 행을 회차마다 지운다(§6 '홀드 원장') |
 
 파티션 이름과 경계는 함수가 날짜로 만들고, 허용 표 밖의 이름·범위 밖의 날짜·빈 값은 SQLSTATE 22023으로 거절한다. 지우기가 받는 시작 날짜는 2000-01-01 [가정]부터 오늘(DB 시계, 한국 시각)까지다: 기원전 날짜는 해를 글로 적으면 서기와 같은 이름이 되고, 무한대와 먼 미래는 셈이 넘칠 수 있어 이름과 경계를 만들기 전에 거른다. 부르는 트랜잭션의 격리 수준이 `READ COMMITTED`가 아니면 두 함수 모두 25000으로 거절한다: 더 높은 수준에서는 잠근 뒤에도 옛 화면을 읽어, 그 사이 커밋된 보내지 않은 행을 못 본다. 같은 부모의 지우기는 트랜잭션 advisory 잠금(표가 아니라 정한 숫자에 거는 잠금)으로 줄을 세운다(2026-12-14 고침, 실제 PostgreSQL 18에서 확인). 같은 이름의 표가 보통 표가 아니거나, 주인이 부모와 다르거나, 다른 부모에 붙어 있으면 55000으로 거절한다. 보내지 않은 행 검사는 잠근 뒤에 다시 한다. 이미 떨어져 나간 표도 같은 검사를 거쳐 지우고, 중간에 끊긴 `DETACH … CONCURRENTLY`는 `FINALIZE`로 마친 뒤 지운다. 두 함수의 `search_path`는 `pg_catalog, pg_temp`로 고정하고 실행 권한은 `PUBLIC`에서 거둬 정비 역할에만 준다. `scan_event`·`scanner_change`는 이 목록에 없고 자기 함수를 쓴다(바로 아래). 보존 기간을 바꾸면 함수와 `packages/platform`의 값을 같은 배포에서 바꾼다.
 
@@ -3899,7 +3925,7 @@ erDiagram
 **정비 역할이 도는 일과 권한(추천 적용 2026-12-14, FIX-maintenance-tasks-2026-12-14)**: 릴레이의 정비 리더는 일마다 DB 연결을 둘 가운데서 고른다.
 
 - **정비 역할**: 파티션, 기한 지난 행 지우기, 통계, 읽기만 하는 검사다. 권한은 그 일의 문장이 쓰는 칸만 `services/<서비스>/db/roles.sql`에서 준다. 새 일은 실제 정비 역할로 한 바퀴를 돌리는 통합 시험에 함께 넣는다.
-- **서비스 역할**: 업무 상태를 바꾸는 일이다. identity의 자기 정비 일 전부(탈퇴 뒤 정리, 만료 세션·초대·재인증 기록 등), payment의 대사와 입금 해시 지우기, purchase의 회차 빼기, 주문 다시 판정, 예매자 이름·연락처의 분리 보관과 파기(§6), 탈퇴한 사람의 한도 잇기 연결(`withdrawn_buyer`) 지우기, core의 굿즈 일이 여기에 든다. 개인정보 칸을 고치는 권한을 정비 역할에 또 주지 않으려는 것이다. 릴레이는 `PEAKET_DATABASE_URL`을 따로 받는다.
+- **서비스 역할**: 업무 상태를 바꾸는 일이다. identity의 자기 정비 일 전부(탈퇴 뒤 정리, 만료 세션·초대·재인증 기록 등), payment의 대사와 입금 해시 지우기, purchase의 회차 빼기, 주문 다시 판정, 예매자 이름·연락처의 분리 보관과 파기(§6), 탈퇴한 사람의 한도 잇기 연결(`withdrawn_buyer`) 지우기, 홀드 원장(`seat_hold`) 지우기, core의 굿즈 일이 여기에 든다. 개인정보 칸을 고치는 권한을 정비 역할에 또 주지 않으려는 것이다. 릴레이는 `PEAKET_DATABASE_URL`을 따로 받는다.
 - **공용 일은 표가 있는 서비스만 돈다.** 멱등 기록 지우기는 core·ops(`idempotency_record`)와 purchase(`order_idempotency`), 보류 행 지우기는 core·ops·purchase, 통계 스냅샷은 core·purchase다. 다른 서비스는 그 표를 만드는 마이그레이션과 함께 일을 켠다.
 - core의 멱등 기록은 행 보안 표라 정책도 있어야 한다. 정비 역할은 24시간이 지난 행만 보고 지운다(ADR-0337 결정 3 보충).
 
@@ -4566,12 +4592,12 @@ erDiagram
 | --- | --- | --- |
 | 관리자 계정 비밀번호, 비상 복구 코드 | PBKDF2-HMAC-SHA256 결과에, KMS(암호 키를 안전하게 보관하고 대신 써 주는 클라우드 서비스)의 비밀 키로 만든 위조 확인용 값인 HMAC 페퍼(관리 계정 ID 결합)를 건 PHC 문자열이다. 반복 횟수는 600,000회 이상이다. 문자열에 알고리즘 파라미터와 페퍼 키 버전이 들어 있어, 나중에 방식을 바꿀 때 로그인 시점에 다시 해시하는 점진적 재해시를 지원한다(ADR-0033, ADR-0050). 페퍼 키는 다중 리전 키라, 서울 KMS가 응답하지 않으면 도쿄 복제 키로 확인한다(추천 적용 2026-10-28, ADR-0102) | 관리자 계정을 삭제하면 바로 파기. 비상 복구 코드는 한 번 쓰거나 다시 발급할 때도 바로 파기 |
 | MFA TOTP 시드 | AES-256-GCM 기반 AWS KMS 봉투 암호화를 쓴다(인증 때 복호화 필요). 서울 KMS가 응답하지 않으면 도쿄의 다중 리전 복제 키로 복호한다(추천 적용 2026-10-28, ADR-0102) | MFA 등록을 해제하거나 계정을 삭제하면 바로 파기 |
-| 세션 토큰, 리프레시 토큰 | 데이터베이스에는 원문 저장을 금지하고 SHA-256 단방향 해시값만 저장한다(원문은 HttpOnly 세큐어 쿠키로 단말에 보관) | 세션을 끝내면 토큰 해시(`refresh_hash`·`prev_refresh_hash`·`refresh_token_hash`)를 같은 트랜잭션에서 바로 삭제하고, `session` 행은 `terminated_at` 뒤 90일 [가정] 보존한다(소유자 결정 2026-11-11, open-items 101번) |
+| 세션 토큰, 리프레시 토큰 | 데이터베이스에는 원문 저장을 금지하고 SHA-256 단방향 해시값만 저장한다(원문은 HttpOnly 세큐어 쿠키로 단말에 보관) | 세션을 끝내면 토큰 해시(`refresh_hash`·`prev_refresh_hash`·`refresh_token_hash`)를 같은 트랜잭션에서 바로 삭제하고, `session` 행은 끝난 뒤 90일 [가정] 보존하고 정비 일 `session-ended-purge`가 지운다. 끝난 때는 `terminated_at`, 끝내지 않고 만료된 세션은 유휴·절대 만료 가운데 이른 때다. 이의 제기·소명이 열린 계정(`account_hold` OPEN)의 세션은 닫힐 때까지 남긴다(소유자 결정 2026-11-11, open-items 101번) |
 | 본인확인 연계정보 (CI) | 연계정보(본인확인 기관이 주는, 사람마다 하나인 연계 식별값)는 AWS KMS HMAC 키로 만든 HMAC-SHA256 해시값과 키 버전으로 저장한다(본인확인 때 보존 중인 모든 키 버전으로 중복 조회). pid는 별도 KMS HMAC 키로 본인확인 때 한 번 계산해 키 버전과 함께 저장한다. 발급하는 JWT(서명된 정보 묶음 형식의 토큰) 액세스 토큰에는 이 pid만 넣는다(ADR-0050) | 회원이 탈퇴하면 바로 영구 파기한다(재가입 자체를 막으려는 보관은 하지 않는다, POL-033). 예외는 부정 예매 소명 요청이나 이용 제한 중에 탈퇴한 사람의 CI HMAC 하나다. 이 값은 `restricted_ci_hold`에 남기고, 제한이 걸리면 제한 끝까지(1년 [가정]을 넘지 않는다), 걸리지 않으면 그 회차 공연일 + 30일 [가정]에 지운다(아래 '이용 제한(부정 예매) 중 탈퇴한 사람의 CI HMAC' 행, 2026-11-01 정합 점검, ADR-0171 결정 5). 단, 본인인증 수집 출처·일시·목적·대상자 메타데이터는 1년 이상 보존한다 |
 | 일반 개인정보 (성명, 전화번호, 이메일, 배송지 주소 등 P2 등급) | 스토리지 레벨 AWS KMS 암호화(EBS/RDS KMS 암호화)를 쓴다. 애플리케이션 로그를 남길 때는 pino redact로 마스킹을 강제한다 | 주문·결제 기록은 전자상거래법에 따라 5년, 소비자 불만 및 분쟁 해결 기록은 3년 보존한다. 5년은 그 거래에서 마지막으로 일어난 일부터 센다(ADR-0598). 회원이 탈퇴하면 그 기록의 개인 식별 칸을 서비스 DB마다 둔 보존 전용 스키마로 옮겨 분리해 보관하고(아래 '탈퇴 회원 거래 기록의 보존 전용 스키마', 표준 개인정보 보호지침 제11조의 '물리적 또는 기술적 방법'), 법정 시한이 되면 영구 파기한다 |
 | 시스템 접속기록 (접속 일시, 접속 IP 주소, 단말기 정보) | 전용 접속기록 저장소에 스토리지 암호화를 쓴다. 표 이름은 `access_log`다(소유자 결정 2026-11-11, open-items 101번). 하루 단위 해시 앵커(그날 접속기록 파일 목록과 SHA-256을 감사 앵커 버킷 S3 Object Lock에 남긴다)로 변조를 찾는다(추천 적용 2026-10-20, ADR-0073). 표는 ClickHouse ReplicatedMergeTree, `PARTITION BY toYYYYMMDD(ts)`(일 해시 앵커·3개월 보존과 맞아 파티션 약 92개), `ORDER BY (ts)`, 원문 IP 조회용 bloom filter 건너뛰기 색인 [가정, 4.1.4]이고, 쓰기는 에이전트 수집기의 clickhouse 내보내기이고, 원천은 게이트웨이 접근 로그와 identity-svc의 접속기록 줄(로그인·재인증·로그아웃·토큰 갱신) 둘이다(ADR-0076 결정 7, ADR-0077 결정 8, ADR-0089). 관리 계정의 줄은 ops-svc가 매일 감사 저장소로 옮겨 최소 2년 둔다. 이 읽기는 행 정책(행마다 보이는 조건을 거는 기능)으로 관리 계정 줄만 보이는 전용 사용자로 한다(docs/features/control-tower.md §7). 들어오는 길은 '잃지 않는 갈래'(읽은 위치 저장, 디스크 큐, 끝없는 재시도, 원천 건수 대조)이고, identity-svc 줄에는 파드별 일련번호 `seq`를 싣는다(docs/observability.md §7). 하루 파티션마다 Parquet 사본을 접속기록 사본 버킷(S3 Object Lock 준수 모드)에 내보내, 7일 백업이 덮지 못하는 3개월 안의 날짜를 되살린다(RB-38). 이 DB에는 넣는 사용자와 읽는 사용자만 두고, 지우기·표 바꾸기는 마이그레이션 역할만 한다(추천 적용 2026-10-28, 기술 검토 높음-21). 사용자는 넣는 `al_ingest`(INSERT만), 관리 계정 줄 읽기 `al_admin_reader`(행 정책), 수사 대응 읽기 `al_investigation`(개인 계정, POL-025)이다 [가정](docs/security/secrets-and-keys.md, 추천 적용 2026-10-29, ADR-0146 결정 6). 승인된 수사기관 자료 요청을 시스템이 뽑을 때는 추출 전용 서비스 자격 `al_authority_reader`(ops-svc 추출 어댑터만, `access_log`의 네 칸 `ts`·`client_ip`·`user_agent`·`account_id` SELECT만)를 쓴다(소유자 결정 2026-12-05, [ADR-0430](adr/0430-authority-data-extraction-sources.md), docs/features/control-tower.md §9 '자료 추출·제출 승인') | 최소 3개월 보존 (통신비밀보호법 시행령 §41②2호 준용, 전기통신사업자 간주 POL-025). 하루 사본은 그 날짜의 3개월 보존이 끝난 뒤 7일 [가정]까지 두고 수명 주기 규칙으로 지운다 |
 | 보안 사고·신고·통지 기록, 접속기록 점검 기록 (`security_incident`, `incident_filing`, `access_review`, `access_finding`, `access_finding_evidence`, `access_review_run`) | ops-svc 감사 저장소, 스토리지 암호화와 WORM 사본 | 관리 계정 접속기록과 같이 2년 이상 보존한다 [가정, docs/security/internal-management-plan.md §4.5가 받아 쓴다]. 매일 이상 탐지 규칙과 시작값은 같은 계획 §4.2다(추천 적용 2026-10-30). 개인정보 원문은 넣지 않고 대상 수와 요약만 남긴다(ADR-0049) |
-| 사용자 행동 신호 원시 데이터 | ClickHouse 시계열 테이블에 TTL 적용 | 수집 후 30일이 지나면 자동 파기한다. S3 장기 보존 영역에는 식별자가 없는 비식별 집계 데이터만 옮긴다. 집계는 `close-runner`가 회차 마감 뒤 하루 1회 조회·홀드·구매 수와 구역·시간대만 세어 Parquet로 `s3://peaket-analytics/behavior-aggregate/dt=YYYY-MM-DD/`에 쓰고 1년 보존한다(소유자 결정 2026-11-11, open-items 96번) |
+| 사용자 행동 신호 원시 데이터 | ClickHouse 시계열 테이블에 TTL 적용 | 수집 후 30일이 지나면 자동 파기한다. S3 장기 보존 영역에는 식별자가 없는 비식별 집계 데이터만 옮긴다. 집계는 `close-runner`가 회차 마감 뒤 하루 1회 조회·홀드·구매 수와 구역·시간대만 세어 Parquet로 `s3://peaket-analytics/behavior-aggregate/dt=YYYY-MM-DD/`에 쓰고 1년 보존한다(소유자 결정 2026-11-11, open-items 96번). 하루(한국 날짜)마다 다음 날 오전 6시 [가정] 뒤에 회차 × 시간 × 구역으로 세고, 5건 [가정] 미만인 칸은 싣지 않는다. 조회는 화면 신호의 수라 구역이 없다. 버킷은 `PEAKET_CLOSE_AGGREGATE_BUCKET`이고, 1년 뒤 지우기는 버킷의 수명 주기 규칙이 한다(services/close-runner/src/behavior-aggregate.ts) |
 | 봇 의심 판정 라벨 (허니팟 적중, 표본 검토, 사후 이상 탐지 라벨. ClickHouse 표 이름은 `bot_label`·`bot_sample_review`다(소유자 결정 2026-11-11, open-items 101번)) | ClickHouse 시계열 테이블에 TTL 적용 | 표본 검토 원장(세션 ID와 판정 플래그)은 30일이 지나면 세션 ID를 완전히 지우고, 봇 탐지 등급별 통계 집계치만 보존한다(FR-049). 같은 판정 사건의 사본인 관제 실시간 표 `rt.verdict`(판정 종류만 두고 세션 ID가 없다)와 분석 저장소의 실버 `slv_trust_label`(회차별 가명)은 90일이다(docs/features/bot-defense.md §14, docs/features/analytics.md §5.4, 2026-11-02 정합 점검). `bot_sample_review`는 **표본 후보 원장**이다(BUILD_ORDER BAT-197, 2026-11-21). 칸은 `event_id`·`session_ref`(가명 세션)·`verdict_event_key`·`pid`(신뢰 라벨을 부를 때만 읽고 ops DB에 저장하지 않는다)·`review_batch`(PASSED·SHADOW_CHALLENGED)·`applied_verdict`(ALLOW·CHALLENGE)·`risk_band`·`behavior_summary_band`·`timeline`(JSON)·`evidence_available`(Array(String))·`occurred_at`·`open_at`·`retain_until`이고, 읽기는 ops-svc 표본 검토 모듈의 `an_ops_reader` SELECT만이다. 보존은 `open_at` + 30일 [가정]이다. **적재(추천 적용 2026-12-03, ADR-0406)**: 표는 원문 식별값을 30일만 두는 `trust` 데이터베이스의 `trust.bot_sample_review`이고(`data/clickhouse/analytics/0004_bot_sample_review.sql`), ops-svc `bot-review` 모듈이 판정 사본 `trust.bot_sample_verdict`·대기 기록 사본 `trust.bot_sample_queue`(사건 시각 + 30일 [가정] TTL, 조사 칸 없음)를 싣고 회차마다 한 번 원장을 만든다. 쓰기 사용자는 `bot_sample_writer`(`trust`의 세 표만)다. 30일이 지나면 `TTL … GROUP BY`가 묶음 × 적용 판정마다 한 줄로 접어 세션 가명·pid·판정 키·타임라인·근거를 비우고 세션 수(`sessions`)만 남긴다(등급 = 묶음 × 적용 판정 [가정]) |
 | 분석 저장소 가명 사건 (브론즈·실버: 순번·입장·홀드·주문·결제·발권·봇 판정 사건) | ClickHouse 분석 DB 전용 TTL을 쓴다. 식별값은 적재 때 회차별 가명(HMAC, 분석 가명 키)으로 바꾸고, 이름·연락처·연계정보·IP·결제 토큰은 싣지 않는다. 가명 키는 KMS에 두고 원본 적재 작업만 쓴다(ADR-0052) | 가명정보 처리 기간 90일(개인정보 보호법 §28의4②)이 지나면 파기한다. 실버 TTL은 브론즈 `loaded_at`을 옮긴 `source_loaded_at` + 90일이고, 원본이 없으면 `open_date` + 90일이다(소유자 결정 2026-11-11, open-items 95번). 2년 보존하는 골드와 영구 보존하는 아카이브(회차별 Parquet 파일, ADR-0115)에는 사람 단위 행을 두지 않는다(ADR-0042·0052) |
 | 가명정보 처리 기록 (`pseudonymization_log`) | ops-svc 감사 저장소, 스토리지 암호화와 WORM 사본. 개인정보 원문은 넣지 않고 목적·항목·회차·키 버전·이용 내역만 남긴다. 목적은 통계작성(`STATISTICS`)과 과학적 연구(`SCIENTIFIC_RESEARCH`, 2026-12-30에 없앤 연구 갈래의 지난 기록)를 다른 줄로 남긴다(추천 적용 2026-10-31, ADR-0173) | 가명정보를 파기한 날부터 3년 이상(개인정보 보호법 §28의4③, 시행령 §29의5②) |
@@ -4586,15 +4612,15 @@ erDiagram
 | 주민등록번호, 신용카드 번호, 은행 계좌번호, 생체 인식 정보 | 주민등록번호·신용카드 번호·생체 인식 정보는 받지 않는다. 은행 계좌번호는 환불·배상·정산 때 받아 결제사·송금 요청에 바로 넘기고 저장하지 않는다(아래 '환불·배상·정산 계좌' 행). 결제사가 입금용으로 발급한 가상계좌 번호는 이용자의 계좌가 아니다. 이 번호는 아래 '가상계좌 입금 안내' 행을 따른다 | 일체 저장하지 않는다 |
 | 모바일 월렛 기기 개인키 | 클라이언트 브라우저의 WebCrypto API로 만든 추출 불가(non-exportable) 키로 브라우저 프로필에 저장한다(하드웨어 보관 아님, ADR-0050 결정 1). 서버에는 단말 공개키만 등록한다 | 티켓 재발급, 양도, 돌려주기, 회수, 예매 취소 때 바로 폐기 목록에 올린다. 재발급은 입장 시작 전이면 재인증 뒤 티켓당 24시간에 1회, 입장 시작 뒤면 현장 부스에서만 한다 |
 | 현장 스태프 초대 이메일 | 별도 필드 암호화 없이 스토리지 레벨 암호화(P2)를 쓴다 | 초대를 수락하거나 초대 유효기간이 끝나면 바로 영구 파기 |
-| 현장 스태프 권한 배정 이력 (계정 ID, 할당 역할, 유효 시간대) | 스토리지 레벨 암호화(P2)를 쓴다 | 그 공연 회차가 끝난 때부터 1년간 보존한다(현장 스캔과 입장 분쟁의 소명에 대응하려는 자체 기준). 스캔 기록 속 스태프 계정 ID도 같은 1년 뒤 지운다(ADR-0051) |
-| 부스 본인확인 대조 기록 (계정 ID, 티켓 ID, 일치 여부, 시각) | 스토리지 레벨 암호화(P2). 연계정보 원문은 받자마자 버리고 `ci_hmac` 대조 결과만 남긴다 | 공연 회차 종료 뒤 1년 [가정] (부스 재발급 분쟁 소명용 자체 기준) |
+| 현장 스태프 권한 배정 이력 (계정 ID, 할당 역할, 유효 시간대) | 스토리지 레벨 암호화(P2)를 쓴다 | 그 공연 회차가 끝난 때부터 1년간 보존한다(현장 스캔과 입장 분쟁의 소명에 대응하려는 자체 기준). 스캔 기록 속 스태프 계정 ID도 같은 1년 뒤 지운다(ADR-0051). 배정과 그 스캐너 세션은 identity의 정비 일 `staff-assignment-purge`가 지운다. 회차가 끝난 때를 모르는 DB라 배정의 유효 끝(`valid_until`)부터 센다 [가정]. 스캔 기록의 칸은 ticket의 정비 일 `scan-staff-retention`이 비운다. 입장 마감(없으면 마지막 스캔)부터 세고, 보전 표시(`entry_record_hold`)가 있는 회차는 남긴다 |
+| 부스 본인확인 대조 기록 (계정 ID, 티켓 ID, 일치 여부, 시각) | 스토리지 레벨 암호화(P2). 연계정보 원문은 받자마자 버리고 `ci_hmac` 대조 결과만 남긴다 | 공연 회차 종료 뒤 1년 [가정] (부스 재발급 분쟁 소명용 자체 기준). identity의 정비 일 `booth-reverification-purge`가 지운다. 대조는 공연 당일 현장에서만 하므로 대조한 때 + 1년 하루로 센다 [가정]. 이의 제기·소명이 열린 계정의 기록은 남긴다 |
 | 예매 취소 및 환불 집행 기록 | 스토리지 레벨 암호화(P2)를 쓴다 | 전자상거래법 시행령 §6①2·3에 따라 계약·청약철회 및 대금결제에 관한 기록으로 5년간 보존한다 |
 | 환불·배상·정산 계좌 | 저장하지 않는다. 결제사 취소·송금·지급대행(결제사가 PEAKET 대신 파트너 정산 계좌로 판매 대금을 보내는 서비스) 등록 요청에 바로 넘기고, 은행·끝 4자리와 결과만 남긴다(POL-014, POL-039) | 끝 4자리와 송금 결과는 배상 지급 기록으로 5년 보존한다 |
 | 가상계좌 입금 안내 (`payment.deposit_due_at`·`virtual_account_bank`·`virtual_account_no`) | 결제사가 입금용으로 발급한 번호이고 이용자의 은행 계좌번호가 아니다. 필드 암호화(AES-256-GCM, 보수적으로 P1 기준)를 쓰고, 원문 로그는 금지한다 | 입금이 확정되거나 입금 기한이 지나면 삭제한다(입금 secret 해시와 같은 수명, ADR-0050 결정 4, 추천 적용 2026-10-14, ADR-0062) |
 | 판매 자격 명단 (`sale_eligibility_list`·`sale_eligibility_member`, 대기열 Redis 사본) | 스토리지 레벨 암호화(P2). 올린 파일은 저장하지 않고, 회원 코드를 계정 ID로 바꾼 집합만 둔다. 명단 행과 감사 로그에는 파일의 SHA-256 대신 비밀 키를 섞은 값(HMAC-SHA256)을 두고, 감사 로그에는 그 값과 올린 계정·시각·건수만 남긴다(소유자 결정 2026-12-16, ADR-0471) | 판매 기간 끝 + 1일 [가정]에 DB·Redis에서 파기한다(추천 적용 2026-10-14, ADR-0062) |
 | 미성년자 계약 취소 확인 기록 | 스토리지 레벨 암호화(P2). 계정 ID·주문 ID·확인 방법·결과(계약 당시 만 19세 미만 여부)·확인 일시·확인한 서류 종류와 확인자만 남긴다. 생년월일·연계정보·서류 사본은 저장하지 않는다 | 취소 기록과 함께 5년(전자상거래법 시행령 §6①2호, 추천 적용 2026-10-14, ADR-0062) |
 | 알림 발송 기록 (`notification_delivery`) | 스토리지 레벨 암호화(P2). 중복 키·종류·대상 ID·계정 ID·채널·요청 채널·상태·시각·발송 대행 메시지 ID·제공자 상태·결과 코드·제공자 사건 ID·문안 판만 둔다. 받는 주소·전화번호·본문은 넣지 않는다 | 90일 [가정] 뒤 파기한다. 법정 통지를 보낸 사실은 그 건의 처리 기록에 따로 남는다(추천 적용 2026-10-14, ADR-0062). 발송 시각으로 달마다 나눠 파티션째 지우고, 중복 막기는 7일 [가정] 보존하는 `notification_dedup`이 맡는다(추천 적용 2026-10-22, ADR-0086) |
-| 알림 제공자 이벤트 (`notification_provider_event`) | 스토리지 레벨 암호화(P2). 제공자·사건 ID·메시지 ID·사건 종류·결과 코드·시각만 둔다. 본문·이메일·전화번호·본문 해시는 넣지 않는다 | 90일 [가정] 뒤 지운다. 같은 사건의 재전송을 멱등하게 막고 CS가 제공자 결과를 확인하는 데 쓴다(추천 적용 2026-11-26, ADR-0388) |
+| 알림 제공자 이벤트 (`notification_provider_event`) | 스토리지 레벨 암호화(P2). 제공자·사건 ID·메시지 ID·사건 종류·결과 코드·시각만 둔다. 본문·이메일·전화번호·본문 해시는 넣지 않는다 | 받은 지 90일 [가정] 뒤 core의 정비 일 `notification-provider-event-purge`가 지운다. 같은 사건의 재전송을 멱등하게 막고 CS가 제공자 결과를 확인하는 데 쓴다(추천 적용 2026-11-26, ADR-0388) |
 | 알림 실패 CS 건 열기 대기열 (`notification_cs_case_job`) | 스토리지 레벨 암호화(P2). 원래 배송 ID·까닭·제공자 결과 코드·시각·상태·시도·임대·오류 분류만 둔다. 주소·전화번호·본문·주문 ID는 넣지 않는다 | 끝난(`DONE`·`DEAD`) 행은 완료 시각 + 30일 [가정] 뒤 정비 일 `notification-cs-case-purge`가 지운다. 처리 중(`PENDING`·`RETRYING`) 행은 남긴다(2026-12-06, F-06-9 GAT-252-cs). 관제의 [CS 건 다시 열기]가 `DEAD` 행을 `PENDING`으로 되돌리면 완료 시각을 비워 다시 처리 중 행이 된다(추천 적용 2026-12-08, F-06-9-queue, notify §4.10.1) |
 | 넘겨받은 주소 (`notification_direct_address`) | 응용 암호화(P1). 탈퇴하거나 병합돼 계정에서 지워진 이메일의 암호문과 지울 때만 둔다. 발송기 역할(`core_notify`)만 읽고, 정비 역할은 지울 때만 보고 지운다(core 0167) | 보내면 바로 지운다. 보내지 못해도 넘겨받은 때 + 1일 [가정] 뒤 정비 일 `notification-direct-address-purge`가 지운다(ADR-0681) |
 | 파트너 알림 원장 (`partner_notification`) | 스토리지 레벨 암호화(P2). 중복 열쇠·종류·판매자 ID·미룬 지급일·정산서를 가리키는 한 줄·보류 까닭·상품 주문번호·상태·시각·오류 이름·대행 메시지 ID와, 긴급 공지의 말머리·제목·본문만 둔다. 이메일 주소·상호·금액은 넣지 않는다 | 끝난(`SENT`·`DEAD`·`EXPIRED`) 시각 + 90일 [가정] 뒤 정비 일 `partner-notification-purge`가 지운다. 처리 중인 행은 남긴다(추천 적용 2026-12-14, ADR-0468) |
@@ -4605,7 +4631,7 @@ erDiagram
 | 알림 발송 작업 (`notification_job`)과 파트너 웹훅 발송 원장 (`webhook_delivery`) | 스토리지 레벨 암호화. 알림 작업에는 문구 변수와 문안 판만 두고 받는 주소·전화번호·본문·판매자 정보는 넣지 않는다(보낼 때 읽는다). 웹훅 원장의 본문은 thin 본문(개인정보·계정 ID·좌석 번호 없음, ADR-0062)이다 | 알림 작업은 보내거나 기한이 지나면 같은 트랜잭션에서 지우고 결과는 `notification_delivery`에 남긴다. 웹훅 원장은 성공·최종 실패 뒤 30일 [가정]에 정비 시간의 묶음 삭제로 지운다(추천 적용 2026-10-28, ADR-0109) |
 | 알림 대량 발송 (`notification_broadcast`·`notification_broadcast_chunk`) | 스토리지 레벨 암호화. 회차·단계·판·창·신청 ID 범위·합계만 두고 계정 ID·받는 주소·본문은 넣지 않는다 | 발송이 끝난 뒤 30일 [가정]에 정비 시간의 묶음 삭제로 조각과 함께 지운다(추천 적용 2026-10-30, docs/features/notify.md §12) |
 | 오픈 알림·취소표 알림 신청 (`notification_subscription`: 계정 ID, 회차, 종류, 밤 웹 푸시 여부, 보낸 횟수, 상태) | 스토리지 레벨 암호화(P2). 받는 주소는 두지 않는다. 수요 예측에는 회차별 구독 수만 넘긴다(계정 없음, ADR-0078) | 끄면 바로 지운다. 오픈 알림 신청은 그 회차의 오픈 시각(`open_at`)이 지나면 지우고, 끝난 취소표 알림 신청과 남은 신청은 그 회차의 공연 종료 예정 시각(`ends_at`)이 지나면 지운다. 회원이 탈퇴하면 바로 파기한다(추천 적용 2026-10-26, ADR-0089) |
-| 홀드 원장 (`seat_hold`: 회차, 좌석, 계정 ID, 펜싱 토큰, 상태, 만료 시각) | 스토리지 레벨 암호화(P2) | 회차 판매 종료 + 90일 [가정] 뒤 회차 범위 파티션째 지운다. 홀드 사건은 분석 브론즈에도 가명으로 90일 있다(자체 기준, 추천 적용 2026-10-22, ADR-0086). docs/security/data-classification.md '홀드 원장'·'좌석 홀드와 구매 세션의 Redis 키' 행에 법적 근거와 함께 더했다(추천 적용 2026-10-30, docs/security/internal-management-plan.md §2 제13호) |
+| 홀드 원장 (`seat_hold`: 회차, 좌석, 계정 ID, 펜싱 토큰, 상태, 만료 시각) | 스토리지 레벨 암호화(P2) | 회차 판매 종료 + 90일 [가정] 뒤 purchase의 정비 일 `seat-hold-purge`가 회차마다 지운다. 판매 종료는 회차 판매 설정(core-svc)에서 읽고, 읽지 못하면 지우지 않고 다음 날 다시 본다. 한 달 파티션에 판매 종료가 다른 회차가 섞이고 보전 표시(`retention.order_hold`)가 걸린 주문의 홀드를 남겨야 해서 파티션째 떼지 않는다 [가정]. 홀드 사건은 분석 브론즈에도 가명으로 90일 있다(자체 기준, 추천 적용 2026-10-22, ADR-0086). docs/security/data-classification.md '홀드 원장'·'좌석 홀드와 구매 세션의 Redis 키' 행에 법적 근거와 함께 더했다(추천 적용 2026-10-30, docs/security/internal-management-plan.md §2 제13호) |
 | 정산서(옛 판 포함)·지급 묶음·지급 건·미수금·미수금 이동 기록 | 스토리지 레벨 암호화(P2) | 전자상거래법 시행령 §6①3호의 대금결제 기록으로 5년 보존한다(ADR-0047) |
 | 관람 후기 (`review`: 작성 계정, 회차, 자격 근거 주문, 별점, 본문) | 스토리지 레벨 암호화(P2). 공개 응답에는 닉네임 첫 글자와 '**', 관람 회차 일시, 별점, 본문만 싣는다(추천 적용 2026-10-14, ADR-0063) | 작성자가 지우거나 회원이 탈퇴하면 파기한다. 행은 DELETED로 바꾸며 본문·별점·사진 키·계정 ID를 바로 비우고, 신고 기록이 가리키는 후기 ID·회차·상태·시각만 남긴다(칸은 §2 '후기 파기'). 그 행도 신고 기록 보존이 끝나면 지운다(추천 적용 2026-10-22, ADR-0086). 회원 탈퇴는 탈퇴 사건을 받자마자 파기하고, 탈퇴 시각 + 16분(토큰 최대 15분 + 여유 1분 [가정])에 한 번 더 파기한다(탈퇴 전 토큰으로 그사이 쓴 후기, 소유자 결정 2026-11-16 OPEN[42]·[44], ADR-0278, docs/features/identity.md §8 '후기 파기'). 통보에 따라 숨긴 후기의 법정 차단 조치 증적(`takedown_action`)은 3년 보존한다 |
 | 공연 그림의 조치·열람 기록 (`production_image_takedown`: 근거, 까닭, 내리고 되돌린 관리 계정, `production_image_view`: 열어 본 관리 계정과 때) | 스토리지 레벨 암호화(P2). 관제 역할만 읽고 앱·파트너 역할은 읽지 못한다. 까닭에 신고한 사람을 알 수 있는 말을 적지 않게 화면이 알린다 | 3년 보존한다(소유자 결정 2026-12-25, D25-28, ADR-0582 결정 7). 내린 기록은 되돌린 때나 그림이 지워진 때부터, 열람 기록은 연 때부터 달력으로 센다. 아직 내려가 있는 그림의 기록은 남긴다. core-svc 정비 일 `production-image-record-retention`(매일)이 지우고 파기 기록을 남긴다 |
@@ -4623,7 +4649,7 @@ erDiagram
 | 증거 묶음 (`evidence_bundle`·`evidence_custody_log`, S3 파일) | 증거 버킷(S3 Object Lock: 객체마다 법적 보존, 버킷 기본 보존 준수 모드 30일 [가정], 증거 저장소 KMS 키, docs/infra.md §9·docs/security/secrets-and-keys.md, 추천 적용 2026-10-31)과 관리 연속성 해시 체인 | 분쟁·수사·이의가 끝났다고 기록한 뒤 30일 [가정]에 파기한다. 이의 기간이 지나도록 분쟁·수사가 없으면 조치한 날 + 1년 [가정]이다. 이때 파일을 지우고, 표의 행과 관리 연속성 기록은 부정 예매 사건과 함께 닫힌 뒤 3년에 지운다(D25-12). 분쟁·수사의 끝은 조사관이 요청하고 요청자가 아닌 commander가 확인해야 기록된다(추천 적용 2026-10-31, ADR-0171 결정 5·8). 사건 기록(닫힌 뒤 3년)보다 짧은 까닭은 원문 IP가 든 조사 기록이라서다(ADR-0173 결정 7) |
 | 조사용 연락처 가명·같은 본인확인 시도 (`account_contact_ref`, `identity_conflict_attempt`) | 원문 없이 HMAC 값만(`inv-ref-key`) | 연락처 가명은 번호·이메일이 바뀌면 다시 계산하고 탈퇴 때 지운다. 시도 기록은 1년 [가정] 뒤 지운다 |
 | 이용 제한(부정 예매) 중 탈퇴한 사람의 CI HMAC (`restricted_ci_hold`) | 연계정보 HMAC 값만(identity DB, P1 칸과 같은 접근 통제) | ops-svc가 `SetRestrictedCiHold`로 소명 요청 때 CASE_OPEN, 제한을 걸기 전에 RESTRICTED로 만들고, 탈퇴해도 제한 끝(`until`)까지 남겨 같은 연계정보로 다시 가입한 계정에 제한을 잇는다(그 계정에 `ticket:buy`를 싣지 않는다). 부정 예매 이용 제한은 건 날 + 1년 [가정]을 넘지 못하므로 RESTRICTED 보관도 1년을 넘지 않는다. CASE_OPEN 행도 끝이 있어, 제한이 걸리지 않으면 그 회차 공연일 + 30일 [가정]에 지운다(추천 적용 2026-10-31, ADR-0173). 제한 없이 그 계정의 사건 몫이 끝나거나(RELEASED), 제한이 끝나거나 풀리면 지운다(identity.proto `RestrictedCiHoldService`, POL-046 ⑥, POL-033의 예외, 법률 확인 36번, 추천 적용 2026-10-31, ADR-0171 결정 5). 그 밖의 쓰임은 없다 |
-| 부정 예매 양도 잠금 기록 (`fraud_transfer_lock`) | 계정 ID와 사건 ID뿐, 스토리지 레벨 암호화 | 사건이 끝난 때(`closed_at`)와 그 회차 공연일 + 30일 [가정] 가운데 늦은 때까지 두고 지운다(추천 적용 2026-10-31, ADR-0171. 기준일은 (추천 적용 2026-10-31, ADR-0173)) |
+| 부정 예매 양도 잠금 기록 (`fraud_transfer_lock`) | 계정 ID와 사건 ID뿐, 스토리지 레벨 암호화 | 사건이 끝난 때(`closed_at`)와 그 회차 공연일 + 30일 [가정] 가운데 늦은 때까지 두고 지운다. ticket의 정비 일 `fraud-transfer-lock-purge`가 풀린 잠금을 공연일 + 30일에 지운다. 사건이 끝난 때는 ops DB에 있어 보지 않는다: 입장이 시작되면 잠금이 저절로 풀리고 그 뒤에는 양도가 없다 [가정]. 보전 표시가 있는 회차는 남긴다(추천 적용 2026-10-31, ADR-0171. 기준일은 (추천 적용 2026-10-31, ADR-0173)) |
 | 소명 본문 | 스토리지 레벨 암호화(P2)를 쓴다 | 처리를 마치고 3년(분쟁 처리 기록과 같은 기준)이 지나면 자동 파기한다(웹 보안 단체가 만든 웹 앱 보안 검증 항목 목록인 ASVS의 14.2.7) |
 | 판매자 신원정보(파트너 사업자) | 스토리지 레벨 암호화(P2). 개인사업자 대표자 성명은 개인정보로 다룬다 | 파트너 계약 종료 뒤 5년(계약 기록) |
 | 계정 연동 및 계정 병합 기록 (대표·흡수 계정 ID, 연동 제공자 유형, 이관 항목 통계, 승인 일시) | 스토리지 레벨 암호화(P2)를 쓴다 | 대표 계정이 남아 있는 동안 유지한다. 대표 계정이 탈퇴하면 계정 원장과 함께 파기한다(자체 기준). 흡수된 계정의 원본 이메일과 닉네임은 병합이 끝나는 즉시 영구 파기한다(POL-034) |
