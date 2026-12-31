@@ -15,11 +15,11 @@ const fanCookies = (session) => ({ '__Secure-peaket_at': session.access_token, '
 const staffCookies = (session) => ({ '__Secure-peaket_staff_at': session.access_token, '__Secure-peaket_staff_rt': session.refresh_token });
 
 /** 시험 사람 하나. 010-0000은 배정하지 않는 국번이라 누구의 번호도 아니다 */
-export function newPerson(label) {
+export function newPerson(label, provider = PROVIDER) {
   const tag = randomBytes(5).toString('hex');
   return {
     key: `flow-${label}-${tag}`,
-    provider: PROVIDER,
+    provider,
     providerUserId: `flow-${label}-${tag}`,
     email: `flow-${label}-${tag}@example.test`,
     nickname: `흐름${tag.slice(0, 6)}`,
@@ -42,8 +42,8 @@ async function verifyPhone(stage, client, person) {
  * 예매할 수 있는 새 팬
  * @returns {Promise<{ person: ReturnType<typeof newPerson>, accountId: string, sessionId: string, client: Client }>}
  */
-export async function createFan(stage, label = 'fan') {
-  const person = newPerson(label);
+export async function createFan(stage, label = 'fan', { provider } = {}) {
+  const person = newPerson(label, provider);
   const client = new Client({ base: URLS.fanApi, origin: URLS.web, refreshPath: '/v1/identity/access-tokens' });
   const login = async () => {
     const session = await createSession({ ...person, kind: 'fan' }, grpcPortOf(stage));
@@ -58,6 +58,17 @@ export async function createFan(stage, label = 'fan') {
   // 가입 전에 받은 토큰에는 구매 권한이 없다
   const session = await login();
   if (!canEnterQueue(claimsOf(session.access_token).scope)) throw new Error('가입한 팬의 토큰에 구매 권한이 없습니다');
+  return { person, accountId: session.account_id, sessionId: session.session_id, client };
+}
+
+/**
+ * 이미 정한 사람으로 소셜 로그인만 한다. 처음 보는 사람이면 본인확인도 가입도 하지 않은 새 계정이 된다
+ * @param {ReturnType<typeof newPerson>} person
+ */
+export async function loginFan(stage, person) {
+  const client = new Client({ base: URLS.fanApi, origin: URLS.web, refreshPath: '/v1/identity/access-tokens' });
+  const session = await createSession({ ...person, kind: 'fan' }, grpcPortOf(stage));
+  client.setCookies(fanCookies(session));
   return { person, accountId: session.account_id, sessionId: session.session_id, client };
 }
 

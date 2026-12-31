@@ -188,6 +188,7 @@ node tools/local/dev-stack.mjs status
   - 결제사와 본인확인 기관만 흉내이고 나머지는 진짜 API다. 시험 회차의 자료를 직접 고친 것(결제사 지정, 정산서를 위한 결제사 이름)은 끝에 따로 적는다. 만든 회차와 정산서는 지우지 않는다.
   - `flows/event-cancellation.mjs`(35~45분): 표를 판 회차를 취소해 전액 환불·배상·표 무효를 보고, 다른 회차는 연기해 표 유지와 공제 없는 환급, 입장한 표의 환급 거절을 본다. 하나만 돌리려면 `--only cancel`이나 `--only postpone`을 붙인다.
   - `flows/box-office.mjs`(15~30분): 매표소 켜기·열기, 흉내 단말기 판매, 종이 표 입장·다시 뽑기·취소, 온라인 표의 종이 교환, 초대권을 돌리고 파트너 판매 현황과 견준다. 매표소는 온라인 판매가 끝나야 열려 판매를 6분만 연다.
+  - `flows/account-withdrawal.mjs`(5~15분): 표를 가진 팬의 탈퇴(환급 안내·공제·서비스마다의 파기)와 계정 병합 뒤의 QR 입장을 본다.
   - 새 흐름은 `flows/` 아래에 스크립트를 하나 두고 `lib/flow.mjs`의 `runFlow`로 감싼다. 팬(`fan.mjs`), 관리 계정(`admin.mjs`), 회차(`event.mjs`), 예매(`purchase.mjs`), 결제사 흉내(`payment.mjs`), 월렛(`wallet.mjs`), 스캐너(`scanner.mjs`), 판매 숫자(`sales.mjs`), 정산(`settlement.mjs`), 분석(`warehouse.mjs`), 불변식(`invariants.mjs`)을 골라 쓴다. 관리 계정은 비밀번호를 틀리면 잠기므로 로그인이 한 번 실패하면 멈춘다.
   - 관리 계정은 로그인을 둘까지만 유지한다. 흐름이 `stella-admin`·`minho`·`sujin`으로 로그인하면 그 계정으로 열어 둔 가장 오래된 브라우저가 로그아웃될 수 있다. 같은 까닭으로 흐름 여럿을 동시에 돌리지 않는다.
 - 정산서를 바로 보기(LCH-150): 회차 정산서는 회차가 끝난 다음 영업일 06시에, 상품 정산서는 주의 첫 영업일 06시에만 계산한다. `node tools/local/settle-now.mjs`가 그날을 기다리지 않고 같은 계산을 부른다. 서버를 띄운 폴더에서 돌리고, 다른 폴더에서는 `--server-root <서버 폴더>`를 붙인다.
