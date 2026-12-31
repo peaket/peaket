@@ -141,6 +141,7 @@ node --test "tools/local/*.test.mjs"
 | `demo-auth.mjs` | 데모 인증 도우미: 팬 gRPC `CreateSession`, 관리·파트너 공개 로그인(비밀번호+TOTP), 패스키 CDP 입력, 데모 비밀 생성(`prepare`) |
 | `dev-browser.mjs` | 관리 화면을 그 계정의 시험용 패스키가 든 창으로 연다. 배송·예매자 명단 내려받기처럼 패스키까지 묻는 일을 로컬에서 볼 때 쓴다(기본 `stella-admin`). 인증 앱 코드도 터미널에 이어서 보인다 |
 | `dev-terminal.mjs` | 매표소의 흉내 카드 단말기에 카드를 댄다. 매표소 화면에서 결제를 시작한 뒤 `approve`(기본)나 `decline`으로 돌린다(ADR-0648) |
+| `flows/` | 켜져 있는 로컬 서버에서 서비스 사이를 진짜로 잇는 흐름을 처음부터 끝까지 돌리고, 서비스마다의 숫자가 같은지 표로 낸다(아래 '끝에서 끝 흐름'). 공용 도구는 `flows/lib/` |
 | `settle-now.mjs` | 정산일을 기다리지 않고 정산서를 만들어 본다. 붙이는 것이 없으면 미리 보기(읽기 전용)다(아래 '정산서를 바로 보기') |
 | `fraud-approval-seed.mjs` | F-04-15-stage 합성 `FRAUD_ACTION` 승인 업무 시드(`--check`·`--apply`). ops DB에 묶음·사건·승인 업무를, identity DB에 대상 팬 계정의 `account`·`identity_verification` 행을 넣는다(아래 '합성 승인 업무 시드') |
 | `demo-seed.mjs` | `deploy/envs/demo/seed/base.yaml` 검사(`--check`)·적용(`--apply`). 부트스트랩 Job 뒤 공개·관리 API로 시드하고 개수를 다시 읽습니다. 로컬 데모 예외로 공연장·스태프 배정은 직접 SQL로 넣습니다(README '로컬 데모 전용 예외') |
@@ -182,6 +183,10 @@ node tools/local/dev-stack.mjs status
   - 2026-12-28 전에 JSON으로 낸 `trade.seats`·`trade.payments` 사건이 Kafka에 남아 있으면 ops-rt 로그에 `stream-rejected` 경고가 그 수만큼 남는다. 새 사건은 실린다.
 - 아직 붙지 않은 것: 파트너 공연 결과(야간 집계 `close-runner`와 dbt가 만드는 표가 있어야 해 503이다), Prometheus가 드는 값(나머지 관제 위젯, 자동 입장 조절), 실시간 표의 신선도(심장 박동 `rt-pulse`를 띄우지 않아 관제 위젯이 '3,600초 전'과 저하 상태로 보인다), 팬 메일·문자 발송, ticket의 Outbox 릴레이(쿠버네티스 Lease가 있어야 뜬다). 관제의 설정형 명령(로그 레벨 등)은 `ops-relay`가 내보내지만, 서비스마다 받았는지는 Prometheus로 확인하므로 로컬에서는 '적용 확인'이 끝나지 않는다.
 - 로컬 계정은 시드 스냅샷과 같은 `.cache/peaket-tools/demo-secrets/secrets.json`의 `accounts` 값을 쓴다(비밀번호·TOTP 시드). 파트너 `stella-admin@peaket.test`·`stella-member@peaket.test`, 관제 `sujin@peaket.test`(commander)·`minho@peaket.test`(operator)·`seoyeon@peaket.test`(viewer)·`daeun@peaket.test`(cs_agent)·`jun@peaket.test`(cs_lead)·`second@peaket.test`(commander). 웹 모의 OIDC는 카카오 `jimin`, 구글 `haneul`로 로그인된다. `staff.localhost:3000`에서 같은 구글 계정으로 로그인하면 팬과 분리된 스태프 계정(LUMEN 회차 gate_lead 배정)이다.
+- 끝에서 끝 흐름(LCH-150): `node tools/local/flows/booking-to-settlement.mjs`가 새 팬과 새 회차(제목이 `[흐름 시험]`으로 시작)를 만들어 줄 서기 → 결제 → 발권 → QR 입장 → 한 장 취소 → 판매 현황 → 정산서 → 분석 마감까지 돌리고 숫자를 견준다. 서버를 띄운 폴더에서 돌리고, 다른 폴더에서는 `--server-root <서버 폴더>`를 붙인다. 실패가 하나라도 있으면 끝 코드가 1이다.
+  - 5분에서 20분 걸린다. 서버가 공연끼리 오픈을 5분 넘게 떼어 놓게 하고, 회차 기준 자료는 10분마다 나온다. 분석까지 볼 필요가 없으면 `--skip-warehouse`를 붙이고, 고친 dbt 모델을 서버에 반영하기 전에 보려면 `--model-root <저장소 폴더>`를 준다. 분석 마감에는 dbt가 있어야 한다(`cd data; uv sync --locked`).
+  - 결제사와 본인확인 기관만 흉내이고 나머지는 진짜 API다. 시험 회차의 자료를 직접 고친 것(결제사 지정, 정산서를 위한 결제사 이름)은 끝에 따로 적는다. 만든 회차와 정산서는 지우지 않는다.
+  - 새 흐름은 `flows/` 아래에 스크립트를 하나 두고 `lib/flow.mjs`의 `runFlow`로 감싼다. 팬(`fan.mjs`), 관리 계정(`admin.mjs`), 회차(`event.mjs`), 예매(`purchase.mjs`), 결제사 흉내(`payment.mjs`), 월렛(`wallet.mjs`), 스캐너(`scanner.mjs`), 판매 숫자(`sales.mjs`), 정산(`settlement.mjs`), 분석(`warehouse.mjs`), 불변식(`invariants.mjs`)을 골라 쓴다. 관리 계정은 비밀번호를 틀리면 잠기므로 로그인이 한 번 실패하면 멈춘다.
 - 정산서를 바로 보기(LCH-150): 회차 정산서는 회차가 끝난 다음 영업일 06시에, 상품 정산서는 주의 첫 영업일 06시에만 계산한다. `node tools/local/settle-now.mjs`가 그날을 기다리지 않고 같은 계산을 부른다. 서버를 띄운 폴더에서 돌리고, 다른 폴더에서는 `--server-root <서버 폴더>`를 붙인다.
   - 붙이는 것이 없으면 미리 보기다. 만들 때는 `--goods --apply`(굿즈) 또는 `--event <회차 ID> --apply`(티켓 한 회차)다. 만든 정산서는 지울 수 없다.
   - 주문과 회차의 날짜는 바꾸지 않는다. 굿즈는 정산 기준일(받은 날부터 7일이 지난 다음 날 등, `docs/features/settlement.md` §4.5)이 든 미래의 주를 넘기고, 티켓은 회차의 진짜 끝나는 시각을 넘긴다. 회차가 끝나기 전에 만들면 그 뒤에 팔린 표는 들지 않는다.
