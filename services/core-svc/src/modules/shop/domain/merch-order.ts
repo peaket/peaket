@@ -125,6 +125,8 @@ export interface ShopOrderItem {
   /** 고른 옵션과 상품 이름·유형·스키마 판(ADR-0101 결정 7) */
   optionSnapshot: { options: Record<string, string>; name: string; type: string; schemaVersion: number };
   linkedTicketId: string | null;
+  /** 딸린 표가 입장 시작 전에 취소·무효가 된 때(ADR-0674 결정 6) */
+  linkedTicketEndedAt?: Date | null;
   cancelReason: string | null;
   refundedAmount: number;
   pickedUpAt: Date | null;

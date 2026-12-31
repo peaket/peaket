@@ -2415,6 +2415,7 @@ erDiagram
         timestamptz return_resolved_at "반품 거절 확정 시각. 정산 기준일은 이날과 원래 기준일 가운데 늦은 날이다(ADR-0538 결정 3)"
         uuid statement_id "들어간 상품 정산서. payment-svc가 정산서를 만든 뒤 알려 준 표시이고 정산 원천에서 뺄 때만 쓴다. 한 번만 싣는 일은 payment의 statement_source가 지킨다(ADR-0538 결정 2)"
         uuid linked_ticket_id "티켓 연동 부가 상품만. 그 이용권을 단 티켓(ticket-svc 티켓 ID, 외래키 없음). 월렛 목록이 이 칸으로 찾는다(추천 적용 2026-11-18, BAT-600 계획, ADR-0301)"
+        timestamptz linked_ticket_ended_at "딸린 표가 입장 시작 전에 취소·무효가 된 때. 표를 취소한 뒤에 입금된 부가 상품을 릴레이가 이 칸으로 찾아 환급한다(0200·0201, ADR-0674 결정 6)"
         text cancel_reason "취소 사유(I2): UNCLAIMED(미수령 자동 취소)·USER_CANCEL(구매자 취소). 반품은 return_reason으로 가른다(추천 적용 2026-11-19, BAT-605, ADR-0315)"
     }
     product {

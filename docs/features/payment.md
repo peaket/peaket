@@ -836,7 +836,7 @@ sequenceDiagram
   - **지표·로그**: `shop_escrow_payments_total{result}`·`shop_deposit_total{result}`·`shop_cancellations_total{result}`·`shop_returns_total{result}`·`shop_refund_total{result}`·`shop_reauth_total{result,reason}`. 계좌·결제 키는 싣지 않는다.
 - **우리나 판매자가 시작하는 굿즈 환급(ADR-0674)**: 회차 취소, 표 취소·무효, 판매자의 '보낼 수 없음', 미수령이 한 길(core-svc `shop/application/system-refunds.ts`)을 쓴다.
   - **대상**: 회차 취소는 그 회차의 부가 상품과 현장 수령 굿즈, 표 취소는 그 표의 부가 상품이다. 표 취소는 입장이 시작됐으면 환급하지 않는다. 셋 다 `READY` 항목만 잡고, 진행 중인 환급이 있는 항목은 건너뛴다.
-  - **시작**: 회차 취소는 릴레이가 1분 [가정]마다 취소된 회차를 다시 본다(사건을 놓쳐도 다음 바퀴에 찾는다). 표 취소는 `trade.tickets`의 `REFUNDED`·`VOIDED`를 받는다. 판매자는 `POST /v1/partner/merch-orders/{orderId}/cancellations`로 하고 파트너 관리자만 된다.
+  - **시작**: 회차 취소는 릴레이가 1분 [가정]마다 취소된 회차를 다시 본다(사건을 놓쳐도 다음 바퀴에 찾는다). 표 취소는 `trade.tickets`의 `REFUNDED`·`VOIDED`를 받는다. 그때 입금을 기다리던 부가 상품은 표가 끝난 때를 적어 두고, 입금되면 1분 [가정] 안에 환급한다. 판매자는 `POST /v1/partner/merch-orders/{orderId}/cancellations`로 하고 파트너 관리자만 된다.
   - **금액**: 남은 항목을 모두 덮으면 처음 배송비까지, 일부면 항목 금액이다. 판매자 사정이면 배송비를 늘 돌려준다.
   - **재고**: 회차·표 취소와 판매자 취소는 한정 수량을 되돌리지 않는다.
 

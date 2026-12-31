@@ -508,6 +508,10 @@ export interface ShopOrderStore {
   unclaimedCandidates(nowMs: number, limit: number): Promise<UnclaimedCandidate[]>;
   /** 취소된 회차의 READY 항목(현장 수령 굿즈·부가 상품). 다른 환급이 진행 중인 항목은 뺀다 */
   cancelledEventItems(limit: number): Promise<{ orderId: string; itemIds: string[] }[]>;
+  /** 그 표에 딸린 항목에 표가 끝난 때를 적는다. 결제 전 주문의 항목에도 적고, 입장이 시작된 뒤에 끝난 표면 적지 않는다. 먼저 적은 때를 지킨다 */
+  markLinkedTicketEnded(ticketId: string, endedAtMs: number): Promise<void>;
+  /** 표가 끝난 때가 적힌 결제 끝난 주문의 READY 항목. 다른 환급이 진행 중인 항목은 뺀다. ticketId를 주면 그 표만 */
+  endedTicketItems(q: { limit: number; ticketId?: string }): Promise<{ orderId: string; itemIds: string[] }[]>;
   /**
    * 한 트랜잭션: 항목 READY → CANCELLED(cancel_reason = reason, 조건부)와 환급 행 REQUESTED. 바뀐 항목이 없으면 refund가 없다.
    * 앞 환급이 끝나지 않았거나 끝났거나 결과를 모른 항목은 뺀다(splitByEarlierRefunds). 결과를 몰라 뺀 항목이 있으면 unresolved가 참이다

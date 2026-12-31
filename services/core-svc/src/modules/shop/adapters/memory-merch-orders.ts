@@ -523,6 +523,26 @@ export class MemoryShopOrderStore implements ShopOrderStore {
       .slice(0, limit);
   }
 
+  async markLinkedTicketEnded(ticketId: string, endedAtMs: number): Promise<void> {
+    for (const i of this.items.values()) {
+      if (i.linkedTicketId !== ticketId || i.linkedTicketEndedAt) continue;
+      const eventId = this.orders.get(i.orderId)?.eventId;
+      const entryOpensAt = eventId ? await this.eventEntryOpensAt(eventId) : null;
+      if (entryOpensAt === null || endedAtMs < entryOpensAt.getTime()) i.linkedTicketEndedAt = new Date(endedAtMs);
+    }
+  }
+
+  async endedTicketItems({ limit, ticketId }: { limit: number; ticketId?: string }): Promise<{ orderId: string; itemIds: string[] }[]> {
+    const busy = this.#busyItems();
+    const byOrder = new Map<string, string[]>();
+    for (const i of this.items.values()) {
+      if (!i.linkedTicketEndedAt || i.status !== 'READY' || busy.has(i.itemId) || this.orders.get(i.orderId)?.status !== 'PAID') continue;
+      if (ticketId !== undefined && i.linkedTicketId !== ticketId) continue;
+      byOrder.set(i.orderId, [...(byOrder.get(i.orderId) ?? []), i.itemId]);
+    }
+    return [...byOrder].map(([orderId, itemIds]) => ({ orderId, itemIds })).slice(0, limit);
+  }
+
   /** 구매자 취소·반품이 진행 중인 항목(활성 환급 자리) */
   #busyItems(): Set<string> {
     return new Set([...this.refundItems.values()].filter((c) => c.resolvedAtMs === null).map((c) => c.itemId));

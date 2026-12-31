@@ -807,6 +807,30 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
     return rows.map((r) => ({ orderId: String(r.order_id), itemIds: r.item_ids as string[] }));
   }
 
+  async markLinkedTicketEnded(ticketId: string, endedAtMs: number): Promise<void> {
+    if (!UUID.test(ticketId)) return;
+    const endedAt = new Date(endedAtMs);
+    await this.db.db.execute(sql`
+      update merch_order_item i set linked_ticket_ended_at = ${endedAt}
+      from merch_order o left join event e on e.id = o.event_id
+      where i.linked_ticket_id = ${ticketId} and i.linked_ticket_ended_at is null and o.id = i.order_id
+        and (e.id is null or ${endedAt} < coalesce(e.entry_opens_at, e.starts_at))`);
+  }
+
+  async endedTicketItems({ limit, ticketId }: { limit: number; ticketId?: string }): Promise<{ orderId: string; itemIds: string[] }[]> {
+    if (ticketId !== undefined && !UUID.test(ticketId)) return [];
+    const rows = rowsOf(
+      await this.db.db.execute(sql`
+        select i.order_id, array_agg(i.id::text order by i.id) as item_ids
+        from merch_order_item i
+        join merch_order o on o.id = i.order_id
+        where i.linked_ticket_ended_at is not null and i.status = 'READY' and o.status = 'PAID' ${ticketId === undefined ? sql`` : sql`and i.linked_ticket_id = ${ticketId}`}
+          and not exists (select 1 from merch_refund_item ri where ri.item_id = i.id and ri.resolved_at is null)
+        group by i.order_id order by i.order_id limit ${limit}`),
+    );
+    return rows.map((r) => ({ orderId: String(r.order_id), itemIds: r.item_ids as string[] }));
+  }
+
   async startSystemRefund({ orderId, itemIds, reason, refundId, nowMs }: SystemRefundStart): Promise<{ refund: RefundRow | undefined; unresolved: boolean }> {
     return this.db.transaction(async (tx) => {
       const now = new Date(nowMs);

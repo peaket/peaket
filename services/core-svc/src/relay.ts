@@ -191,6 +191,7 @@ const relay = await startOutboxRelayProcess({
       intervalLoop({ name: 'merch-payment-results', everyMs: MERCH_LOOP_INTERVAL_MS, leader, logger, tick: () => results.tick() }),
       intervalLoop({ name: 'merch-refund-retry', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => systemRefunds.retry() }),
       intervalLoop({ name: 'merch-cancelled-events', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => linkedCancel.cancelledEvents() }),
+      intervalLoop({ name: 'merch-ended-tickets', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => linkedCancel.endedTickets() }),
       intervalLoop({ name: 'merch-user-refund-retry', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => refundRetry.tick() }),
       intervalLoop({ name: 'merch-returns', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => returns.tick() }),
       ...auditLoops,

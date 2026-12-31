@@ -184,6 +184,8 @@ export const merchOrderItem = pgTable(
     eventEndsAt: at('event_ends_at'),
     optionSnapshot: jsonb('option_snapshot').$type<Record<string, unknown>>(),
     linkedTicketId: uuid('linked_ticket_id'),
+    /** 딸린 표가 입장 시작 전에 취소·무효가 된 때(0200, ADR-0674) */
+    linkedTicketEndedAt: at('linked_ticket_ended_at'),
     cancelReason: text('cancel_reason'),
   },
   (t) => [
@@ -195,6 +197,7 @@ export const merchOrderItem = pgTable(
     index('merch_order_item_promoter_event_idx').on(t.promoterId, t.eventId),
     index('merch_order_item_order_idx').on(t.orderId),
     index('merch_order_item_linked_ticket_idx').on(t.linkedTicketId),
+    // 표가 끝났는데 아직 환급하지 않은 부가 상품(0201, ADR-0674)
     // 아직 상품 정산서에 들지 않은 항목(정산 대기 금액·주마다의 계산, 0096, ADR-0538)
     // 다른 주문에 쓴 송장인지 찾는다(0165, ADR-0649)
     // 하루 안의 반품 요청(ADR-0682)

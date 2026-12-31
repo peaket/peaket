@@ -168,6 +168,29 @@ describe('V-T35 ADR-0674 표가 취소되면', () => {
     expect(states(itemIds).map(([s]) => s)).toEqual([status]);
   });
 
+  test('V-T35 P-T58 ADR-0674 표를 취소한 뒤에 입금된 부가 상품도 다음 바퀴에 전액 환급하고, 다른 표의 상품은 그대로 둔다', async () => {
+    const waiting = placed({ status: 'AWAITING_DEPOSIT', items: [{ linkedTicketId: TICKET }] });
+    const others = placed({ items: [{ linkedTicketId: randomUUID() }] });
+    await linked.ticketCancelled(TICKET, NOW);
+    expect(await linked.endedTickets()).toEqual({ orders: 0 });
+    expect(paid()).toEqual([]);
+
+    await store.applyPaid(waiting.orderId, { paymentId: waiting.paymentId, pg: 'SIMULATOR', approvedAtMs: NOW + HOUR });
+    expect(await linked.endedTickets()).toEqual({ orders: 1 });
+    expect(await linked.endedTickets()).toEqual({ orders: 0 });
+    expect(states(waiting.itemIds)).toEqual([['REFUNDED', 'TICKET_CANCELLED', 20_000]]);
+    expect(states(others.itemIds).map(([s]) => s)).toEqual(['READY']);
+    expect(paid()).toEqual([[waiting.paymentId, 20_000, 'TICKET_CANCELLED']]);
+  });
+
+  test('V-T35 ADR-0674 입장이 시작된 뒤 취소한 표의 주문은 나중에 입금돼도 환급하지 않는다', async () => {
+    const waiting = placed({ status: 'AWAITING_DEPOSIT', items: [{ linkedTicketId: TICKET }] });
+    await linked.ticketCancelled(TICKET, ENTRY_OPENS.getTime());
+    await store.applyPaid(waiting.orderId, { paymentId: waiting.paymentId, pg: 'SIMULATOR', approvedAtMs: ENTRY_OPENS.getTime() + 1 });
+    expect(await linked.endedTickets()).toEqual({ orders: 0 });
+    expect(states(waiting.itemIds).map(([s]) => s)).toEqual(['READY']);
+  });
+
   test('V-T35 ADR-0674 소비자는 취소·무효 사건만 처리하고, 발권·입장 사건은 건너뛰며, 모양이 틀리면 던진다', async () => {
     const calls: unknown[] = [];
     const values = new Map<string, Record<string, unknown>>();

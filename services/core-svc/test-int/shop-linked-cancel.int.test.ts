@@ -102,6 +102,31 @@ describe('회차·표 취소에 딸린 환급', () => {
     expect((await items(o.orderId))[0]).toEqual({ status: 'REFUNDED', cancel_reason: 'TICKET_CANCELLED', refunded: 10_000 });
   });
 
+  test('V-T35 P-T58 ADR-0674 표를 취소한 뒤에 입금된 주문은 두 파드가 함께 돌아도 한 번 환급한다', async () => {
+    const waiting = await paidOrder({ items: [{ ticketId: TICKET }] });
+    const late = await paidOrder({ items: [{ ticketId: randomUUID() }] });
+    await admin.pool.query("update merch_order set status = 'AWAITING_DEPOSIT', paid_at = null where id = any($1::uuid[])", [[waiting.orderId, late.orderId]]);
+    const [a, b] = [pod(), pod()];
+    await a.linked.ticketCancelled(TICKET, NOW);
+    expect(await a.linked.endedTickets()).toEqual({ orders: 0 });
+
+    for (const o of [waiting, late]) await a.store.applyPaid(o.orderId, { paymentId: o.paymentId, pg: 'SIMULATOR', approvedAtMs: NOW + 1 });
+    await Promise.all([a.linked.endedTickets(), b.linked.endedTickets()]);
+    expect(a.payments.calls.cancel.length + b.payments.calls.cancel.length).toBe(1);
+    expect(await items(waiting.orderId)).toEqual([{ status: 'REFUNDED', cancel_reason: 'TICKET_CANCELLED', refunded: 20_000 }]);
+    expect(await items(late.orderId)).toEqual([{ status: 'READY', cancel_reason: null, refunded: 0 }]);
+  });
+
+  test('V-T35 ADR-0674 입장이 시작된 뒤 취소한 표의 주문은 나중에 입금돼도 그대로 둔다', async () => {
+    const o = await paidOrder({ items: [{ ticketId: TICKET }] });
+    await admin.pool.query("update merch_order set status = 'AWAITING_DEPOSIT', paid_at = null where id = $1", [o.orderId]);
+    const p = pod();
+    await p.linked.ticketCancelled(TICKET, STARTS.getTime());
+    await p.store.applyPaid(o.orderId, { paymentId: o.paymentId, pg: 'SIMULATOR', approvedAtMs: STARTS.getTime() + 1 });
+    expect(await p.linked.endedTickets()).toEqual({ orders: 0 });
+    expect((await items(o.orderId))[0]).toMatchObject({ status: 'READY' });
+  });
+
   test('P-T61 ADR-0674 판매자가 주문을 모두 취소하면 배송비까지 돌려주고, 송장 등록과 겹치면 하나만 된다', async () => {
     const whole = await paidOrder({ fulfillment: 'DELIVERY', shippingFee: 3_000 });
     expect(await pod().seller.run(PROMOTER, whole.orderId)).toMatchObject({ refundAmount: 23_000, status: 'REFUNDED' });
