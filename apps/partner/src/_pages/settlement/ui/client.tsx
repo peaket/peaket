@@ -16,9 +16,17 @@ const SUB_TABS: readonly { value: SubTab; label: string }[] = [
   { value: 'fraud', label: '부정 예매 조치' },
 ];
 
-export function SubTabs({ initial, panels }: { initial: SubTab; panels: Record<SubTab, ReactNode> }) {
+export interface SubTabsProps {
+  initial: SubTab;
+  /** 다른 탭으로 옮기는 단추가 패널 안에 있으면 부르는 쪽이 고른 탭을 갖는다 */
+  value?: SubTab;
+  onChange?: (tab: SubTab) => void;
+  panels: Record<SubTab, ReactNode>;
+}
+
+export function SubTabs({ initial, value, onChange, panels }: SubTabsProps) {
   return (
-    <Tabs items={SUB_TABS} defaultValue={initial} label="정산·명단 하위 메뉴" size="sm" scroll>
+    <Tabs items={SUB_TABS} defaultValue={initial} value={value} onValueChange={(v) => onChange?.(v as SubTab)} label="정산·명단 하위 메뉴" size="sm" scroll>
       {(v) => panels[v as SubTab]}
     </Tabs>
   );

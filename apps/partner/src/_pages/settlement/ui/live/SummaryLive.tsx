@@ -51,9 +51,10 @@ interface ResultProps {
   report: PartnerSalesReport;
   round: SettlementRound;
   productionId: string;
+  onOpenFraud: LiveSummaryPanelProps['onOpenFraud'];
 }
 
-function Result({ report, round, productionId }: ResultProps) {
+function Result({ report, round, productionId, onOpenFraud }: ResultProps) {
   const isFinal = isFinalEdition(report);
   return (
     <>
@@ -62,7 +63,12 @@ function Result({ report, round, productionId }: ResultProps) {
       <PaceSection key={round.eventId} eventId={round.eventId} productionId={productionId} tierPace={report.tierPace ?? []} soldOutAt={report.soldOutAt} />
       <RecommendationSection eventId={round.eventId} recommendations={report.partnerRecommendations ?? []} />
       <BoxOfficeShare eventId={round.eventId} />
-      <p className="t-xs muted">부정 예매를 조사해 조치한 결과는 [부정 예매 조치] 탭에서 봅니다.</p>
+      {onOpenFraud ? (
+        <button className="btn btn-outline btn-sm" type="button" style={{ alignSelf: 'flex-start' }} onClick={() => onOpenFraud(round.eventId)}>
+          부정 예매 조치 보기
+          <i className="ic ic-chevron-right" aria-hidden="true" />
+        </button>
+      ) : null}
     </>
   );
 }
@@ -71,9 +77,11 @@ export interface LiveSummaryPanelProps {
   rounds: readonly SettlementRound[];
   productionId: string;
   startRound?: string;
+  /** [부정 예매 조치] 탭을 그 회차로 연다. 없으면 단추를 그리지 않는다 */
+  onOpenFraud?: (eventId: string) => void;
 }
 
-export function LiveSummaryPanel({ rounds, productionId, startRound }: LiveSummaryPanelProps) {
+export function LiveSummaryPanel({ rounds, productionId, startRound, onOpenFraud }: LiveSummaryPanelProps) {
   const [selected, setSelected] = useRoundChoice(rounds, startRound);
   const round = rounds.find((r) => r.eventId === selected);
   const page = asyncReadOf(useQuery({ ...salesReportQuery(selected), enabled: round !== undefined && canAsk(round) }));
@@ -120,7 +128,7 @@ export function LiveSummaryPanel({ rounds, productionId, startRound }: LiveSumma
       {kind === 'not-found' ? <EmptyCard title="회차를 찾을 수 없습니다">판매 승인 전이거나 없는 회차입니다.</EmptyCard> : null}
       {kind === 'error' ? <ErrorCard error={page.error} onRetry={page.reload} fallback="공연 결과를 불러오지 못했습니다" /> : null}
 
-      {report ? <Result report={report} round={round} productionId={productionId} /> : null}
+      {report ? <Result report={report} round={round} productionId={productionId} onOpenFraud={onOpenFraud} /> : null}
     </div>
   );
 }

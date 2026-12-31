@@ -783,6 +783,16 @@ test('A-T12 F-07-17 오픈 결과는 수요·떠난 단계·판매 속도를 보
   assert.doesNotMatch(words(s), /순 판매|환불 금액|PEAKET의 권고|봇/);
 });
 
+test('A-T12 F-07-17 [부정 예매 조치 보기]는 그 탭을 보던 회차로 연다', async (t) => {
+  const s = await openResult(t, RESULT, { [`GET ${readOf(R2, 'report')}`]: ok({ ...RESULT, eventId: R2 }) });
+  await s.change(roundSelect(s), R2);
+  await s.until(() => /얼마나 원했나/.test(words(s)), '다른 회차의 결과');
+  await s.click(s.button('부정 예매 조치 보기'));
+  assert.equal(selectedTab(s), '부정 예매 조치');
+  await s.until(() => s.server.count('GET', readOf(R2, 'fraud-report')) === 1, '그 회차의 집계');
+  assert.equal(s.server.count('GET', readOf(R1, 'fraud-report')), 0);
+});
+
 test('A-T12 F-07-19 최종 결과는 환불을 뺀 판매와 매출을 오픈 결과의 내용과 함께 보인다', async (t) => {
   const s = await openResult(t, { ...RESULT, edition: 'FINAL' });
   assert.match(words(s), /최종 결과/);
