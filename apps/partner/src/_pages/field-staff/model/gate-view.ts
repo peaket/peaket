@@ -2,7 +2,8 @@
 // 응답에 없는 칸은 지어내지 않고 null이나 '정보 없음'으로 남긴다. 건수 묶음(구역·사유)에 이름이 없는 것은 서버가 0건을 싣지 않은 것이므로 0이다.
 import { ageTextOf, isoOf, isRecord, kstClockOf, kstTimeOf, NO_SOURCE, numOf, textOf } from './ops-read';
 import type { OpsRound } from './ops-rounds';
-import type { OpsDeviceView, OpsPlacementView, OpsReadinessView, OpsRejectRow, OpsSourceNotes, OpsTileView, OpsView, OpsZoneView } from './ops-view';
+import { recommendedScannersText } from './scanner-capacity';
+import type { OpsDeviceView, OpsPlacementView, OpsReadinessView, OpsRejectRow, OpsSourceNotes, OpsTileView, OpsView, OpsZoneSummaryView, OpsZoneView } from './ops-view';
 
 /** 마지막 동기화가 이만큼 지나면 지연이다. 경보 문장의 '2분'과 같은 값이다 */
 const SYNC_LATE_MS = 2 * 60_000;
@@ -259,6 +260,12 @@ const SOURCE_NOTES: OpsSourceNotes = {
 
 /* ---------- 화면 ---------- */
 
+/** 표가 없는 구역에는 권장 대수를 적지 않는다 */
+function zoneSummaryOf({ zone, count }: { zone: string; count: number }, devices: readonly Pick<OpsDeviceView, 'zone'>[]): OpsZoneSummaryView {
+  const recommend = recommendedScannersText(count);
+  return { zone, tickets: ticketsText(count), ...(recommend === undefined ? {} : { recommend }), placed: `배치 ${devices.filter((d) => d.zone === zone).length}대` };
+}
+
 /** gate-status 응답 → 현장 운영 화면. nowMs는 동기화 경과와 '지금'을 세는 데 쓴다 */
 export function gateViewOf(raw: unknown, round: OpsRound | null, nowMs: number): OpsView {
   const source = isRecord(raw) ? raw : {};
@@ -309,7 +316,7 @@ export function gateViewOf(raw: unknown, round: OpsRound | null, nowMs: number):
     // 입장 기록을 마감하면 배치를 바꿀 일이 없다. 오래된 값 표시(stale)는 LiveOpsPanel이 덮어쓴다
     editPlacements: !closed,
     reentryAllowed: round?.reentryAllowed ?? null,
-    zoneSummary: tickets?.map((t) => ({ zone: t.zone, tickets: ticketsText(t.count), placed: `배치 ${devices.filter((d) => d.zone === t.zone).length}대` })) ?? null,
+    zoneSummary: tickets?.map((t) => zoneSummaryOf(t, devices)) ?? null,
     gateZones: zoneNamesOf(tickets, devices),
     stale: false,
   };

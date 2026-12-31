@@ -214,6 +214,11 @@ export class MemoryTicketStore implements TicketStore {
     return rec && rec.reason === FAN_CANCEL_REASON ? { cancellationId: rec.cancellationId, result: rec.result, cancelledAtMs: rec.cancelledAtMs } : undefined;
   }
 
+  /** 같은 모듈의 다른 메모리 저장소가 표 행을 바꾸는 자리(운영은 저마다 UPDATE를 쓴다) */
+  replace(next: TicketRecord): void {
+    this.#put(next);
+  }
+
   /** 티켓 행과 발권 기록의 사본을 함께 바꾼다 */
   #put(next: TicketRecord): void {
     this.tickets.set(next.ticketId, next);
@@ -365,8 +370,10 @@ export class MemoryTicketStore implements TicketStore {
     const enteredAtMs = lastAt('IN');
     const exitedAtMs = lastAt('OUT');
     const admissionKeyId = this.admissionKeyLookup?.(ticketId);
+    const t = this.tickets.get(ticketId);
     return {
       ...(admissionKeyId === undefined ? {} : { admissionKeyId }),
+      ...(t && isAccountTicket(t) && t.paperIssuedAtMs !== undefined ? { paperIssuedAtMs: t.paperIssuedAtMs } : {}),
       ...(enteredAtMs === undefined ? {} : { enteredAtMs }),
       ...(exitedAtMs === undefined ? {} : { exitedAtMs }),
     };

@@ -327,3 +327,15 @@ test('BX-T8 ① 다른 스캐너가 들여보낸 종이 표는 목록에 없어�
   expectOutcome(await run(await paperQr(), disconnected({ entries: [[SOLD, entered]] }), LATER), { result: 'REJECT', reason: 'ALREADY_IN', lastEntry: entered });
   expectOutcome(await run(await paperQr(), disconnected({ entries: [[SOLD, entered]], reentryAllowed: true }), LATER), { result: 'CHECK', reason: 'NO_EXIT_RECORD' });
 });
+
+// ---- 온라인 표를 종이로 바꾼 표(ADR-0708, box-office §7.4) ----
+test('BX-T27 ④ 온라인 표를 종이로 바꾸면 그 종이는 통과하고 휴대폰 QR은 거절한다. 다시 뽑으면 앞 종이도 거절한다', async () => {
+  const { messageOf } = judge();
+  const exchangedAt = (sec: number) => disconnected({ tickets: [ticketOf(T, undefined, { paperValidFromMs: sec * 1000 })], revoked: [otherKey.keyId] });
+  const paper = await paperQr({ ticketId: T });
+  expectOutcome(await run(paper, exchangedAt(QR_SEC)), { result: 'PASS', ticketId: T });
+  expectOutcome(await run(await qrText(otherKey, { ticketId: T, timestampSec: QR_SEC }), exchangedAt(QR_SEC)), { result: 'REJECT', reason: 'KEY_REVOKED' });
+  const old = await run(paper, exchangedAt(QR_SEC + 1));
+  expectOutcome(old, { result: 'REJECT', reason: 'KEY_REVOKED' });
+  assert.equal(messageOf(old), '양도·취소·재발급된 티켓의 옛 QR입니다');
+});

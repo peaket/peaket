@@ -56,6 +56,7 @@ const snapshotOf = (r: AccountTicketRow, times: EventTimes, entryClosesAtMs?: nu
   eventId: r.eventId,
   status: ticketStatusOf(r.status),
   transferPending: r.transferPending,
+  ...(r.paperIssuedAt ? { onPaper: true } : {}),
   gateZone: r.gateZone,
   ...(r.seatLabel === null ? {} : { seatLabel: r.seatLabel }),
   ...(r.bookingNo === null ? {} : { bookingNo: r.bookingNo }),

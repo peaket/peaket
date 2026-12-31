@@ -36,6 +36,8 @@ export interface NewInquiry {
   readonly accountId: string;
   readonly category: InquiryCategory;
   readonly orderRef: string | null;
+  /** 관련 주문의 회차. 굿즈 주문이거나 주문 없이 물었으면 null */
+  readonly eventId: string | null;
   readonly title: string;
   readonly createdAtMs: number;
 }
@@ -80,6 +82,16 @@ export interface InquiryListQuery {
   readonly page: number;
   readonly limit: number;
 }
+
+/** 답을 기다리는 문의 찾기(ADR-0709). 오래 기다린 차례다 */
+export interface UnansweredQuery {
+  readonly category: InquiryCategory | null;
+  readonly eventId: string | null;
+  readonly limit: number;
+}
+
+/** 답변을 기다리는가. 진행 경과만 남겼거나 답변 뒤 다시 물었으면 IN_PROGRESS다 */
+export const isUnanswered = (status: InquiryStatus): boolean => status === 'RECEIVED' || status === 'IN_PROGRESS';
 
 export interface InquiryListPage {
   readonly items: readonly InquiryRecord[];
@@ -131,8 +143,8 @@ export function validateInquiryMessageBody(input: string): { body: string } | In
 }
 
 /** 접수 기록. 상태는 RECEIVED이고 첫 기록은 FAN·MESSAGE다. */
-export function newInquiry(i: { accountId: string; category: InquiryCategory; orderRef: string | null; title: string; nowMs: number }): NewInquiry {
-  return { id: randomUUID(), accountId: i.accountId, category: i.category, orderRef: i.orderRef, title: i.title, createdAtMs: i.nowMs };
+export function newInquiry(i: { accountId: string; category: InquiryCategory; orderRef: string | null; eventId?: string | null; title: string; nowMs: number }): NewInquiry {
+  return { id: randomUUID(), accountId: i.accountId, category: i.category, orderRef: i.orderRef, eventId: i.eventId ?? null, title: i.title, createdAtMs: i.nowMs };
 }
 
 export function inquiryMessage(i: { inquiryId: string; authorKind: InquiryMessageAuthor; kind: InquiryMessageKind; body: string; nowMs: number }): InquiryMessageRecord {

@@ -177,6 +177,8 @@ import type {
   HomeLayout,
   HomeLayoutInput,
   IncidentFilingCreate,
+  InquiryGroupReply,
+  InquiryGroupReplyResult,
   InquiryMessage,
   InquiryRetention,
   ListOpsAdminAccountPermissionChangesParams,
@@ -229,6 +231,8 @@ import type {
   ListOpsSearchZeroResultQueries200,
   ListOpsSearchZeroResultQueriesParams,
   ListOpsSettlementsParams,
+  ListOpsUnansweredInquiries200,
+  ListOpsUnansweredInquiriesParams,
   NoticeTemplate,
   NoticeTemplateCreate,
   NoticeTemplatePage,
@@ -4866,6 +4870,129 @@ export const listOpsCases = async (params?: ListOpsCasesParams, options?: Parame
     method: 'GET'
 
 
+  }
+);}
+
+
+export type listOpsUnansweredInquiriesResponse200 = {
+  data: ListOpsUnansweredInquiries200
+  status: 200
+}
+
+export type listOpsUnansweredInquiriesResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type listOpsUnansweredInquiriesResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsUnansweredInquiriesResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type listOpsUnansweredInquiriesResponseSuccess = (listOpsUnansweredInquiriesResponse200) & {
+  headers: Headers;
+};
+export type listOpsUnansweredInquiriesResponseError = (listOpsUnansweredInquiriesResponse400 | listOpsUnansweredInquiriesResponse403 | listOpsUnansweredInquiriesResponse503) & {
+  headers: Headers;
+};
+
+export const getListOpsUnansweredInquiriesUrl = (params?: ListOpsUnansweredInquiriesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/ops/unanswered-inquiries?${stringifiedParams}` : `/v1/ops/unanswered-inquiries`
+}
+
+/**
+ * FR-057, FR-069, ADR-0709. 오래 기다린 차례로 50건 [가정]까지 준다. 유형과 회차 가운데 하나는 골라야 한다. 묶어 답할 수 없는 유형(자동화된 결정, 판매자 분쟁, 미성년자 계약 취소, 게시물 조치 이의, 되팔이 게시물 신고)은 나오지 않는다. 회차는 관련 주문을 붙인 문의에만 있다
+ * @summary 답을 기다리는 같은 회차·같은 유형의 문의(묶어 답하기)
+ */
+export const listOpsUnansweredInquiries = async (params?: ListOpsUnansweredInquiriesParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsUnansweredInquiriesResponseSuccess> => {
+
+  return orvalFetch<listOpsUnansweredInquiriesResponseSuccess>(getListOpsUnansweredInquiriesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createOpsInquiryGroupReplyResponse200 = {
+  data: InquiryGroupReplyResult
+  status: 200
+}
+
+export type createOpsInquiryGroupReplyResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsInquiryGroupReplyResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsInquiryGroupReplyResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsInquiryGroupReplyResponseSuccess = (createOpsInquiryGroupReplyResponse200) & {
+  headers: Headers;
+};
+export type createOpsInquiryGroupReplyResponseError = (createOpsInquiryGroupReplyResponse400 | createOpsInquiryGroupReplyResponse403 | createOpsInquiryGroupReplyResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsInquiryGroupReplyUrl = () => {
+
+
+
+
+  return `/v1/ops/inquiry-group-replies`
+}
+
+/**
+ * FR-057, FR-069, ADR-0709. 건마다 createOpsCaseReply의 답변(ANSWER)과 같은 기록·알림·감사가 따로 남고, 받는 사람은 다른 사람에게도 갔는지 알 수 없다. 이미 답했거나 닫힌 문의는 건너뛴다. 일부가 실패해도 200이고 results가 건마다 알린다. 같은 Idempotency-Key와 같은 본문으로 다시 보내면 이미 보낸 건은 그대로이고 실패한 건만 새로 보낸다
+ * @summary 여러 문의에 같은 답변을 한 번에 보내기(CS 담당자)
+ */
+export const createOpsInquiryGroupReply = async (inquiryGroupReply: InquiryGroupReply, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsInquiryGroupReplyResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsInquiryGroupReplyResponseSuccess>(getCreateOpsInquiryGroupReplyUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(inquiryGroupReply)
   }
 );}
 

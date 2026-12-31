@@ -44,6 +44,8 @@ export interface ScannerPackageTicket {
   invitation?: boolean;
   status: string;
   keys: { keyId: string; publicKey: string }[];
+  /** 온라인 표를 종이로 바꿨을 때만. 이보다 앞서 뽑은 종이는 받지 않는다(ADR-0708) */
+  paperValidFrom?: string;
   scanState?: { lastDirection: 'IN' | 'OUT'; lastAt: string; lastDeviceName?: string; lastGateZone?: string };
 }
 
@@ -185,6 +187,19 @@ export interface ScannerInvitation {
   ready: boolean;
   /** 처음 인쇄를 마친 시각. 그 뒤에는 현장 책임자만 다시 뽑는다 */
   printedAt?: string;
+}
+/** 예매를 찾고 예매자를 견주는 값(ADR-0708). 화면이 떠 있는 동안만 메모리에 둔다 */
+export interface BookerClaim {
+  bookingNumber: string;
+  name: string;
+  phoneLast4: string;
+}
+/** 종이로 바꿀 수 있는지 보이는 표 한 장. state는 서버가 늘릴 수 있다 */
+export interface PaperExchangeTicket {
+  ticketId: string;
+  seatLabel: string;
+  gateZone: string;
+  state: string;
 }
 export type WalkupCancelReason = 'MISTAKE' | 'CUSTOMER';
 export type TicketReissueReason = 'LOST' | 'DAMAGED' | 'PRINT_FAILED';
@@ -418,6 +433,27 @@ export class ScannerApi {
   async reissueInvitation(invitationId: string, reason: TicketReissueReason): Promise<PaperTicket[]> {
     return (await this.#json<{ items: PaperTicket[] }>('POST', `/v1/scanner/invitations/${encodeURIComponent(invitationId)}/ticket-reissues`, { reason })).items;
   }
+
+  // ---- 휴대폰을 못 쓰는 온라인 예매자에게 종이 표 주기(ADR-0708) ----
+
+  /** 맞지 않으면 booker-not-matched, 여러 번 틀리면 booker-check-limited로 던진다 */
+  async findBooking(booker: BookerClaim): Promise<PaperExchangeTicket[]> {
+    return (await this.#json<{ items: PaperExchangeTicket[] }>('POST', '/v1/scanner/paper-exchange/lookups', { booker })).items;
+  }
+
+  /** 고른 표를 종이로 바꾼다. reissueReason이 있으면 이미 뽑은 종이를 새 종이로 바꾼다(현장 책임자) */
+  async exchangeForPaper(q: { booker: BookerClaim; ticketIds: readonly string[]; reissueReason?: TicketReissueReason; idempotencyKey: string }): Promise<PaperTicket[]> {
+    const { booker, ticketIds, reissueReason } = q;
+    const path = reissueReason === undefined ? '' : '/reissues';
+    const body = { booker, ticketIds, idChecked: true, ...(reissueReason === undefined ? {} : { reason: reissueReason }) };
+    const res = await this.#send('POST', `/v1/scanner/paper-exchange${path}`, body, { headers: { 'idempotency-key': q.idempotencyKey } });
+    return ((await res.json()) as { items: PaperTicket[] }).items;
+  }
+
+  async confirmExchangedPrint(ticketIds: readonly string[]): Promise<void> {
+    await this.#send('PUT', '/v1/scanner/paper-exchange/print-confirmation', { ticketIds });
+  }
+
   #walkupSale(method: string, saleId: string, action = '', body?: unknown): Promise<WalkupSale> {
     return this.#json(method, `/v1/scanner/walkup-sales/${encodeURIComponent(saleId)}${action}`, body);
   }

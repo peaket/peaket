@@ -164,6 +164,8 @@ export type DeviceKeyRegistrationResult =
   | { readonly kind: 'REISSUE_LIMIT' }
   /** 보유자가 결제자 그대로인데 TRANSFER를 부른 경우(양도 수락 전) */
   | { readonly kind: 'TRANSFER_NOT_ALLOWED' }
+  /** 매표소에서 종이 표로 바꾼 표다. 어떤 까닭으로도 휴대폰 키를 다시 잇지 않는다(ADR-0708) */
+  | { readonly kind: 'ON_PAPER' }
   /** BOOTH인데 그 boothRequestId의 허용이 없거나 지났거나 이미 썼다(403 booth-not-authorized) */
   | { readonly kind: 'BOOTH_NOT_ALLOWED' };
 

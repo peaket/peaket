@@ -274,6 +274,17 @@ describe('실제 DB 위 건 받기 [R-T48 ①②]', () => {
     expect(await q('select case_id from cs_case_request where event_key = $1', [body.eventKey])).toEqual([{ case_id: r.caseId }]);
   });
 
+  test('R-T57 ⑬ 문의 여러 건의 열린 처리함 건을 한 번에 찾고, 해결한 건과 다른 종류는 빠진다', async () => {
+    const [open, resolved] = [caseRequest('INQUIRY', { eventKey: randomUUID(), sourceId: randomUUID() }), caseRequest('INQUIRY', { eventKey: randomUUID(), sourceId: randomUUID() })];
+    const dispute = caseRequest('DISPUTE', { eventKey: randomUUID(), sourceId: randomUUID() });
+    const ids = [];
+    for (const body of [open, resolved, dispute]) ids.push((await intake(body)).caseId);
+    await q("update cs_case set status = 'RESOLVED', resolved_at = now(), result_note = '끝' where id = $1", [ids[1]]);
+    const found = await kit.store.openByTargets('INQUIRY', [open, resolved, dispute].map((b) => String(b.sourceId)));
+    expect(found.map((c) => [c.caseId, c.targetRef])).toEqual([[ids[0], open.sourceId]]);
+    expect(await kit.store.openByTargets('INQUIRY', [])).toEqual([]);
+  });
+
   test('F-06-4 R-T32 ④ APPEAL·FRAUD_CASE 건은 조사관(assignee)을 저장하고 같은 eventKey는 한 건이다', async () => {
     const investigator = identity.ops('cs_lead')['x-user-id']!;
     const body = { ...caseRequest('APPEAL', { category: 'FRAUD_CASE' }), assignee: investigator };

@@ -12,7 +12,7 @@ export async function gateFactsOf(db: Database['db'] | DbTransaction, tickets: r
   if (tickets.length === 0) return new Map();
   const ticketIds = uuids(tickets.map((t) => t.id));
   const r = await db.execute(sql`
-    select t.id as ticket_id, k.key_id, s.entered_at, s.exited_at
+    select t.id as ticket_id, t.paper_issued_at, k.key_id, s.entered_at, s.exited_at
     from ticket t
     left join device_key k on k.ticket_id = t.id and k.revoked_at is null
     left join (
@@ -24,12 +24,13 @@ export async function gateFactsOf(db: Database['db'] | DbTransaction, tickets: r
       group by ticket_id
     ) s on s.ticket_id = t.id
     where t.id in (${ticketIds})`);
-  const rows = r.rows as { ticket_id: string; key_id: Buffer | null; entered_at: Date | string | null; exited_at: Date | string | null }[];
+  const rows = r.rows as { ticket_id: string; paper_issued_at: Date | string | null; key_id: Buffer | null; entered_at: Date | string | null; exited_at: Date | string | null }[];
   return new Map(
     rows.map((row) => [
       row.ticket_id,
       {
         ...(row.key_id === null ? {} : { admissionKeyId: keyIdTextOf(new Uint8Array(row.key_id)) }),
+        ...(row.paper_issued_at === null ? {} : { paperIssuedAtMs: new Date(row.paper_issued_at).getTime() }),
         ...(row.entered_at === null ? {} : { enteredAtMs: new Date(row.entered_at).getTime() }),
         ...(row.exited_at === null ? {} : { exitedAtMs: new Date(row.exited_at).getTime() }),
       },

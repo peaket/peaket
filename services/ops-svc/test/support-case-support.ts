@@ -18,7 +18,7 @@ const pkg = (grpc.loadPackageDefinition(protoLoader.fromJSON(coreV1Core as Def, 
 }).peaket.core.v1;
 
 export const INTERNAL = 'support-case-internal-grpc-token-0000';
-const METHODS = ['GetInquiryRecord', 'AddInquiryReply', 'CloseInquiry', 'SetInquiryRetentionHold'] as const;
+const METHODS = ['GetInquiryRecord', 'AddInquiryReply', 'CloseInquiry', 'SetInquiryRetentionHold', 'ListUnansweredInquiries'] as const;
 
 export const INQUIRY_ID = '0194f065-0000-7000-8000-0000000000a1';
 export const ACCOUNT_ID = '0194f065-0000-7000-8000-0000000000a2';
@@ -36,6 +36,8 @@ interface StoredMessage {
 export interface SupportCaseHarness {
   readonly h: CsHarness;
   readonly stub: StubService;
+  /** 답변을 받지 못하는 문의(그 문의의 답변만 UNAVAILABLE) */
+  readonly downFor: Set<string>;
   /** core 대역이 지금 든 문의 상태(INQUIRY_STATUS_… 접두사 없이) */
   statusOf(inquiryId?: string): string;
   /** core 대역이 실제로 남긴 기록(멱등이면 하나) */
@@ -46,6 +48,7 @@ export interface SupportCaseHarness {
 export async function supportCaseHarness(o: { token?: string; record?: Record<string, unknown> } = {}): Promise<SupportCaseHarness> {
   const messages = new Map<string, Map<string, StoredMessage>>();
   const statuses = new Map<string, string>();
+  const downFor = new Set<string>();
   const defaultStatus = o.record?.status;
   const statusOf = (inquiryId: string): string => statuses.get(inquiryId) ?? String(defaultStatus ?? 'INQUIRY_STATUS_RECEIVED');
   const rowsOf = (inquiryId: string): StoredMessage[] => [...(messages.get(inquiryId)?.values() ?? [])];
@@ -66,6 +69,7 @@ export async function supportCaseHarness(o: { token?: string; record?: Record<st
     }),
     AddInquiryReply: (req) => {
       const inquiryId = String(req.inquiry_id ?? '');
+      if (downFor.has(inquiryId)) return { code: grpc.status.UNAVAILABLE };
       const requestId = String(req.request_id ?? '');
       const kind = String(req.kind ?? '').endsWith('_PROGRESS') ? 'PROGRESS' : 'ANSWER';
       const body = String(req.body ?? '');
@@ -94,6 +98,7 @@ export async function supportCaseHarness(o: { token?: string; record?: Record<st
       };
     },
     SetInquiryRetentionHold: (req) => ({ value: { hold: req.hold, purge_at: ts(RECEIVED_AT_MS) } }),
+    ListUnansweredInquiries: () => ({ value: { items: [], has_more: false } }),
     CloseInquiry: () => ({ value: { status: 'INQUIRY_STATUS_CLOSED', closed_at: ts(RECEIVED_AT_MS + 60 * 60 * 1000) } }),
   });
 
@@ -114,6 +119,7 @@ export async function supportCaseHarness(o: { token?: string; record?: Record<st
   return {
     h,
     stub,
+    downFor,
     statusOf: (inquiryId = INQUIRY_ID) => statusOf(inquiryId),
     messagesOf: (inquiryId = INQUIRY_ID) => rowsOf(inquiryId),
     async close() {

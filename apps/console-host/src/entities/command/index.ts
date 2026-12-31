@@ -3,6 +3,7 @@ export { COMMAND_STATES, COMMAND_TYPES, commandTitleOf, roleLabel, stateLabel, s
 export { BOT_LEVEL_LABELS, FEATURE_LABELS, LOG_SERVICE_LABELS, PG_LABELS, REASSESS_LABELS, paramRowsOf, type ParamRow } from './model/params';
 export { dryRunView, type DryRunView, type RawDryRun } from './model/dry-run';
 export { CommandParams } from './ui/CommandParams';
+export { NextNoticeSelect } from './ui/NextNoticeSelect';
 export { DryRunPanel } from './ui/DryRunPanel';
 
 /** 위 상태 바와 휴대폰 탭의 '내 승인 대기'가 가리키는 곳. 승인할 명령이 하나면 그 명령을, 여럿이면 목록을 연다(SCR-030). 휴대폰 탭 주소는 shared/config/nav.ts에 있다 */

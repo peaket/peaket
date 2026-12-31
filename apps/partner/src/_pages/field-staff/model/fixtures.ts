@@ -108,8 +108,8 @@ export const placements: readonly Placement[] = [
 ];
 
 export const zoneSummary: readonly { zone: Zone; tickets: string; recommend: string; placed: string }[] = [
-  { zone: '동문', tickets: '티켓 1,200장', recommend: '권장 2대 [가정 기반]', placed: '배치 4대' },
-  { zone: '서문', tickets: '티켓 1,088장', recommend: '권장 2대 [가정 기반]', placed: '배치 2대' },
+  { zone: '동문', tickets: '티켓 1,200장', recommend: '권장 3대(예비 1대 포함)', placed: '배치 4대' },
+  { zone: '서문', tickets: '티켓 1,088장', recommend: '권장 3대(예비 1대 포함)', placed: '배치 2대' },
 ];
 
 export interface DeviceReadiness {

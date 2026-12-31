@@ -21,6 +21,8 @@ import {
   type SupportCaseReplyPort,
   type SupportInquiryRecord,
   type SupportInquiryRecordPort,
+  type UnansweredInquiriesPort,
+  type UnansweredInquiry,
 } from '../domain/support-case.js';
 
 const PROTO_LOAD_OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
@@ -116,8 +118,8 @@ const KIND: Readonly<Record<InquiryReplyKind, string>> = {
   PROGRESS: 'INQUIRY_REPLY_KIND_PROGRESS',
 };
 
-/** core SupportCaseService의 네 호출(답변, 기록 읽기, 닫기, 보전 표시) */
-export class GrpcSupportCases implements SupportCaseReplyPort, SupportInquiryRecordPort, SupportInquiryLifecyclePort {
+/** core SupportCaseService의 다섯 호출(답변, 기록 읽기, 닫기, 보전 표시, 답 없는 문의 찾기) */
+export class GrpcSupportCases implements SupportCaseReplyPort, SupportInquiryRecordPort, SupportInquiryLifecyclePort, UnansweredInquiriesPort {
   readonly #client: grpc.Client & Record<string, Unary>;
   readonly #deadlineMs: number;
 
@@ -137,9 +139,10 @@ export class GrpcSupportCases implements SupportCaseReplyPort, SupportInquiryRec
     this.#deadlineMs = o.deadlineMs ?? DEFAULT_DEADLINE_MS;
   }
 
-  async reply(i: { requestId: string; inquiryId: string; kind: InquiryReplyKind; body: string; actedBy: string }): Promise<SupportCaseReplyAnswer> {
-    const v = await this.#call('AddInquiryReply', { request_id: i.requestId, inquiry_id: i.inquiryId, kind: KIND[i.kind], body: i.body, acted_by: i.actedBy });
+  async reply(i: { requestId: string; inquiryId: string; kind: InquiryReplyKind; body: string; actedBy: string; onlyIfUnanswered?: boolean }): Promise<SupportCaseReplyAnswer> {
+    const v = await this.#call('AddInquiryReply', { request_id: i.requestId, inquiry_id: i.inquiryId, kind: KIND[i.kind], body: i.body, acted_by: i.actedBy, only_if_unanswered: i.onlyIfUnanswered === true });
     const result = String(v.result ?? '');
+    if (result.endsWith('_INQUIRY_ANSWERED')) return { result: 'INQUIRY_ANSWERED', status: strip(v.status, 'INQUIRY_STATUS_') };
     if (result.endsWith('_INQUIRY_CLOSED')) return { result: 'INQUIRY_CLOSED', status: strip(v.status, 'INQUIRY_STATUS_') };
     return { result: 'RECORDED', status: strip(v.status, 'INQUIRY_STATUS_'), ...(v.message ? { message: messageOf(v.message) } : {}) };
   }
@@ -156,6 +159,15 @@ export class GrpcSupportCases implements SupportCaseReplyPort, SupportInquiryRec
     return { inquiryId: typeof v.inquiry_id === 'string' && v.inquiry_id !== '' ? v.inquiry_id : i.inquiryId, messages, dropped, retentionHold: holdOf(v.retention_hold), purgeAtMs: msOrNull(v.purge_at) };
   }
 
+  async unanswered(q: { category?: string; eventId?: string; limit: number }): Promise<{ items: UnansweredInquiry[]; hasMore: boolean }> {
+    const v = await this.#call('ListUnansweredInquiries', { category: q.category ?? '', event_id: q.eventId ?? '', limit: q.limit });
+    const rows = Array.isArray(v.items) ? (v.items as Record<string, unknown>[]) : [];
+    return {
+      items: rows.map((r) => ({ inquiryId: String(r.inquiry_id ?? ''), number: String(r.number ?? ''), category: String(r.category ?? ''), title: String(r.title ?? ''), createdAtMs: tsMs(r.created_at), isFollowUp: r.answered_before === true })),
+      hasMore: v.has_more === true,
+    };
+  }
+
   async closeInquiry(i: { requestId: string; inquiryId: string; actedBy: string; generalConfirmed: boolean }): Promise<void> {
     await this.#call('CloseInquiry', { request_id: i.requestId, inquiry_id: i.inquiryId, acted_by: i.actedBy, general_confirmed: i.generalConfirmed });
   }
@@ -170,7 +182,7 @@ export class GrpcSupportCases implements SupportCaseReplyPort, SupportInquiryRec
   }
 
   /** 단항 호출 하나. 실패는 모두 SupportCaseCallError(gRPC 상태 이름)다 */
-  #call(method: 'AddInquiryReply' | 'GetInquiryRecord' | 'CloseInquiry' | 'SetInquiryRetentionHold', req: object): Promise<Reply> {
+  #call(method: 'AddInquiryReply' | 'GetInquiryRecord' | 'CloseInquiry' | 'SetInquiryRetentionHold' | 'ListUnansweredInquiries', req: object): Promise<Reply> {
     return new Promise<Reply>((resolve, reject) => {
       const deadline = new Date(Date.now() + this.#deadlineMs);
       const metadata = new grpc.Metadata();

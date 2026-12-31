@@ -57,6 +57,7 @@ export type TransferErrorCode =
   | 'TRANSFER_LOCKED'
   | 'ENTRY_STARTED'
   | 'TRANSFER_CLOSED'
+  | 'ON_PAPER'
   | 'REOFFER'
   | 'TRANSFER_PENDING'
   | 'ALREADY_ENDED'
@@ -469,6 +470,8 @@ function errorOfCreate(r: CreateOfferRejection): TransferErrorCode {
       return 'ENTRY_STARTED';
     case 'TRANSFER_CLOSED':
       return 'TRANSFER_CLOSED';
+    case 'ON_PAPER':
+      return 'ON_PAPER';
     case 'TRANSFER_LOCKED':
       return 'TRANSFER_LOCKED';
     case 'TRANSFER_PENDING':

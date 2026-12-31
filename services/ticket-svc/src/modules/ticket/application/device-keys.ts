@@ -23,6 +23,7 @@ export type DeviceKeyErrorCode =
   | 'REISSUE_LIMIT'
   | 'BOOTH_NOT_ALLOWED'
   | 'TRANSFER_NOT_ALLOWED'
+  | 'ON_PAPER'
   | 'INVALID_KEY';
 
 export class DeviceKeyError extends Error {
@@ -56,7 +57,8 @@ export type DeviceKeyRegistrationOutcome =
   | 'not_found'
   | 'invalid'
   | 'booth_not_allowed'
-  | 'transfer_not_allowed';
+  | 'transfer_not_allowed'
+  | 'on_paper';
 
 export interface DeviceKeysDeps {
   readonly store: DeviceKeyStore;
@@ -90,6 +92,7 @@ const OUTCOME_OF: Record<DeviceKeyErrorCode, DeviceKeyRegistrationOutcome> = {
   REISSUE_LIMIT: 'limit',
   BOOTH_NOT_ALLOWED: 'booth_not_allowed',
   TRANSFER_NOT_ALLOWED: 'transfer_not_allowed',
+  ON_PAPER: 'on_paper',
   INVALID_KEY: 'invalid',
 };
 
@@ -147,6 +150,8 @@ export class DeviceKeys {
         throw new DeviceKeyError('TRANSFER_NOT_ALLOWED');
       case 'BOOTH_NOT_ALLOWED':
         throw new DeviceKeyError('BOOTH_NOT_ALLOWED');
+      case 'ON_PAPER':
+        throw new DeviceKeyError('ON_PAPER');
     }
   }
 

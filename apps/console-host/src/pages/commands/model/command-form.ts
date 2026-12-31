@@ -36,7 +36,7 @@ export type CommandDraft =
   /** 명령 6 CDN 갈래: 매진 안내를 정적 응답으로 돌린다 */
   | { kind: 'SOLD_OUT_STATIC'; reason: string }
   /** 명령 7: 대기실 공지(승인된 템플릿만). 서버는 회차가 없으면 전체로 읽으므로, 전체는 scope로 직접 고른 때만 보낸다 */
-  | { kind: 'LOBBY_BANNER'; scope: CommandScope; eventId: string; templateId: string; reason: string }
+  | { kind: 'LOBBY_BANNER'; scope: CommandScope; eventId: string; templateId: string; nextNoticeAt?: string; reason: string }
   /** 명령 8: 로그 레벨(서비스 일곱, 올리는 두 수준만) */
   | { kind: 'LOG_LEVEL'; service: string; level: 'DEBUG' | 'TRACE'; reason: string }
   /** 명령 9: 비핵심 기능 끄기 */
@@ -214,7 +214,7 @@ function missingParamsOf(d: CommandDraft): string[] {
     case 'ENTRY_DEGRADED':
       return need(isTime(d.expiresAt), '만료 시각');
     case 'LOBBY_BANNER':
-      return [...need(isTargetChosen(d), '대상 회차'), ...need(TEMPLATE_ID.test(d.templateId.trim()), '승인된 문구 템플릿')];
+      return [...need(isTargetChosen(d), '대상 회차'), ...need(TEMPLATE_ID.test(d.templateId.trim()), '승인된 문구 템플릿'), ...need(!d.nextNoticeAt || Date.parse(d.nextNoticeAt) > Date.now(), '아직 지나지 않은 다음 안내 시각')];
     case 'LOG_LEVEL':
       return [...need(d.service.trim() !== '', '서비스'), ...need(d.level === 'DEBUG' || d.level === 'TRACE', '기록 수준')];
     case 'FEATURE_OFF':
@@ -270,7 +270,7 @@ function paramsOf(d: CommandDraft): Record<string, unknown> | undefined {
     case 'SOLD_OUT_STATIC':
       return { mode: d.kind };
     case 'LOBBY_BANNER':
-      return { templateId: d.templateId.trim(), ...(d.scope === 'EVENT' ? { eventId: d.eventId } : {}) };
+      return { templateId: d.templateId.trim(), ...(d.scope === 'EVENT' ? { eventId: d.eventId } : {}), ...(d.nextNoticeAt ? { nextNoticeAt: d.nextNoticeAt } : {}) };
     case 'LOG_LEVEL':
       return { service: d.service.trim(), level: d.level };
     case 'FEATURE_OFF':

@@ -3,7 +3,7 @@
 import { isBoxOfficeStaff } from "../../../shared/api/staff";
 import { useScannerLayout } from "../../../shared/lib/layout";
 import { Link, useLocation } from "../../../shared/lib/router";
-import { InvitationsLink, LiveShell, ManageLink, useLiveView, useNow, useOnline, withLive } from "../../../widgets/live-session";
+import { InvitationsLink, LiveShell, ManageLink, PaperExchangeLink, useLiveView, useNow, useOnline, withLive } from "../../../widgets/live-session";
 import { useBoxOfficeDesk } from "../model/use-box-office-desk";
 import { BoxOfficeBody, boxOfficeMain } from "./BoxOfficeBody";
 
@@ -21,7 +21,10 @@ export function BoxOfficeScreen() {
       layout={layout}
       bottom={
         isSeller ? (
-          <InvitationsLink />
+          <>
+            <InvitationsLink />
+            <PaperExchangeLink />
+          </>
         ) : (
           <>
             <Link className="btn btn-outline" href={withLive("/scan", search)} style={{ height: 44 }}>
@@ -30,6 +33,7 @@ export function BoxOfficeScreen() {
             </Link>
             <InvitationsLink />
             <ManageLink />
+            <PaperExchangeLink />
           </>
         )
       }

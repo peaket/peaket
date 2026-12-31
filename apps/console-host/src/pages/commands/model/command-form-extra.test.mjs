@@ -174,3 +174,12 @@ test('SCR-030 ⑰-6 명령마다 회차 하나에만 거는지, 전체에도 걸
   assert.deepEqual(by('EVENT_OR_ALL'), ['KILL_SWITCH', 'LOBBY_BANNER', 'PG_FALLBACK', 'STATE_DEGRADED']);
   assert.deepEqual(by('ALL'), ['AUTOMATION_STOP', 'BLOCK_ASN_IP', 'BOT_LEVEL', 'ENTRY_DEGRADED', 'FEATURE_OFF', 'LOG_LEVEL', 'PG_ENTRY_RELEASE', 'SOLD_OUT_STATIC', 'STATE_MIRROR_FIXED']);
 });
+
+test('C-T80 ⑧ 다음 안내 시각은 골랐을 때만 싣고, 지난 시각은 다시 고르게 한다', async () => {
+  const { commandBodyOf, missingOf } = await import('./command-form.ts');
+  const draft = (nextNoticeAt) => ({ kind: 'LOBBY_BANNER', scope: 'EVENT', eventId: E, templateId: 'entry-delay', nextNoticeAt, reason: '지연' });
+  const later = new Date(Date.now() + 20 * 60_000).toISOString();
+  assert.deepEqual(commandBodyOf(draft(later)).params, { templateId: 'entry-delay', eventId: E, nextNoticeAt: later });
+  assert.equal('nextNoticeAt' in commandBodyOf(draft('')).params, false);
+  assert.deepEqual(missingOf(draft(new Date(Date.now() - 1).toISOString())), ['아직 지나지 않은 다음 안내 시각']);
+});

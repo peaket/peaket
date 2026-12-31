@@ -175,6 +175,7 @@ export class IndexedDbPackageStore implements PackageStore {
         ...(t.invitation ? { invitation: true } : {}),
         status: t.status,
         statusVersion: t.statusVersion,
+        ...(t.paperValidFromMs === undefined ? {} : { paperValidFromMs: t.paperValidFromMs }),
         keys: (t.keys ?? []).map((k) => ({ keyId: k.keyId, ...(k.publicKey !== undefined ? { publicKey: k.publicKey } : {}) })),
       });
     }
@@ -295,7 +296,7 @@ const entryRowOf = (ticketId: string, e: EntryState) => ({ ticketId, lastDirecti
 
 function putTicket(tx: IDBTransaction, t: StoredTicket): void {
   const keys = t.keys.map((k) => ({ keyId: k.keyId, ...(k.publicKey !== undefined ? { publicKey: k.publicKey } : {}) }));
-  tx.objectStore(TICKETS).put({ ticketId: t.ticketId, gateZone: t.gateZone, seatLabel: t.seatLabel, ...(t.invitation ? { invitation: true } : {}), status: t.status, statusVersion: t.statusVersion, keys });
+  tx.objectStore(TICKETS).put({ ticketId: t.ticketId, gateZone: t.gateZone, seatLabel: t.seatLabel, ...(t.invitation ? { invitation: true } : {}), status: t.status, statusVersion: t.statusVersion, ...(t.paperValidFromMs === undefined ? {} : { paperValidFromMs: t.paperValidFromMs }), keys });
 }
 
 function writeAllRows(tx: IDBTransaction, state: PackageState): void {
@@ -322,7 +323,7 @@ function writeChangedRows(tx: IDBTransaction, base: PackageState, state: Package
 function sameTicket(a: StoredTicket, b: StoredTicket): boolean {
   if (a === b) return true;
   const sameKeys = a.keys.length === b.keys.length && a.keys.every((k, i) => k.keyId === b.keys[i]!.keyId && k.publicKey === b.keys[i]!.publicKey);
-  return sameKeys && a.gateZone === b.gateZone && a.seatLabel === b.seatLabel && a.invitation === b.invitation && a.status === b.status && a.statusVersion === b.statusVersion;
+  return sameKeys && a.gateZone === b.gateZone && a.seatLabel === b.seatLabel && a.invitation === b.invitation && a.status === b.status && a.statusVersion === b.statusVersion && a.paperValidFromMs === b.paperValidFromMs;
 }
 
 const sameEntry = (a: EntryState | undefined, b: EntryState): boolean =>

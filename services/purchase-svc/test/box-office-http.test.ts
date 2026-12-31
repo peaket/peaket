@@ -6,7 +6,7 @@ import { createService, MemoryDpopReplayStore } from '@peaket/platform';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryPurchaseSessions } from '../src/modules/inventory/index.js';
-import { boxOfficeWorld, ENTRY_OPENS_AT, EVENT, LEAD, OTHER_SELLER, PROMOTER, seatId, SELLER } from './box-office-world.js';
+import { BOOKING, boxOfficeWorld, ENTRY_OPENS_AT, EVENT, LEAD, OTHER_SELLER, PROMOTER, seatId, SELLER } from './box-office-world.js';
 import { Admins, Devices, scannerCaller, Sessions, type Staff } from './scanner-http.js';
 
 const OFFICE = `/v1/scanner/box-offices/${EVENT}`;
@@ -203,6 +203,33 @@ describe('매표소 경로', () => {
     expect((await send('계좌')).status).toBe(400);
     expect(s.world.sender.sent).toEqual([]);
     expect((await send('110123454321')).body).toEqual({ compensationId: compensation.compensationId, amount: 10_000, status: 'REQUESTED', accountLast4: '4321' });
+  });
+
+  test('BX-T28 ⑤ [ASVS v5.0.0-8.2.1] 매표 담당과 현장 책임자만 예매를 찾아 종이로 바꾸고, 다시 뽑기는 책임자만 한다', async () => {
+    const PATH = '/v1/scanner/paper-exchange';
+    const key = () => ({ 'idempotency-key': randomUUID() });
+    expect((await s.call(scanner, 'POST', `${PATH}/lookups`, { booker: BOOKING })).status).toBe(403);
+    // 매표소 판매를 켜지 않은 회차에서도 된다
+    const found = await s.call(seller, 'POST', `${PATH}/lookups`, { booker: BOOKING });
+    expect([found.status, found.headers['cache-control']]).toEqual([200, 'no-store']);
+    expect(JSON.stringify(found.body)).not.toMatch(/길동|5678|1234/);
+    const ticketIds = (found.body.items as { ticketId: string; state: string }[]).map((t) => t.ticketId);
+    const body = { booker: BOOKING, ticketIds, idChecked: true };
+    expect((await s.call(seller, 'POST', PATH, { ...body, idChecked: false }, key())).status).toBe(400);
+    const printed = await s.call(seller, 'POST', PATH, body, key());
+    expect(printed.body.items).toEqual(ticketIds.map((ticketId, i) => ({ ticketId, seatLabel: `R구역 1열 ${i + 1}번`, tierName: 'R석', price: 77_000, gateZone: '서문', qr: `QR:${ticketId}` })));
+    expect((await s.call(seller, 'PUT', `${PATH}/print-confirmation`, { ticketIds })).status).toBe(204);
+    const refused = await s.call(seller, 'POST', PATH, body, key());
+    expect([refused.status, typeOf(refused)]).toEqual([409, 'paper-exchange-not-available']);
+    expect((await s.call(seller, 'POST', `${PATH}/reissues`, { ...body, reason: 'LOST' }, key())).status).toBe(403);
+    expect((await s.call(lead, 'POST', `${PATH}/reissues`, { ...body, reason: 'LOST' }, key())).status).toBe(200);
+  });
+
+  test('BX-T28 ⑥ 여러 번 틀리면 429와 다시 할 수 있는 때를 준다', async () => {
+    const wrong = () => s.call(seller, 'POST', '/v1/scanner/paper-exchange/lookups', { booker: { ...BOOKING, phoneLast4: '0000' } });
+    for (let i = 0; i < 5; i += 1) expect(typeOf(await wrong())).toBe('booker-not-matched');
+    const limited = await wrong();
+    expect([limited.status, typeOf(limited), limited.headers['retry-after']]).toEqual([429, 'booker-check-limited', '600']);
   });
 
   test('BX-T1 ⑥ 단말기 결제가 준비되지 않은 환경에서는 켤 수 없다', async () => {

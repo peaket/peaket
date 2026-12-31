@@ -69,6 +69,9 @@ export const ticket = pgTable(
     /** 그 사건이 이 표에 적은 판(ADR-0171, 0010). 같은 사건의 더 큰 판만 반영한다 */
     fraudLockVersion: bigint('fraud_lock_version', { mode: 'number' }).notNull().default(0),
     version: integer('version').notNull().default(0),
+    /** 온라인 표를 종이로 바꿨으면 지금 유효한 종이의 발권 시각(0054, ADR-0708) */
+    paperIssuedAt: at('paper_issued_at'),
+    paperPrintedAt: at('paper_printed_at'),
     /** 발권 때 받은 공연 시작. 판정은 연기까지 반영하는 event_entry_time을 먼저 본다(ADR-0543) */
     eventStartsAt: at('event_starts_at'),
     createdAt: at('created_at').notNull(),
@@ -87,6 +90,7 @@ export const ticket = pgTable(
       sql`(${t.paper} AND ${t.accountId} IS NULL AND ${t.payerAccountId} IS NULL) OR (NOT ${t.paper} AND ${t.accountId} IS NOT NULL AND ${t.payerAccountId} IS NOT NULL)`,
     ),
     check('ticket_invitation_check', sql`NOT ${t.invitation} OR ${t.paper}`),
+    check('ticket_paper_exchange_check', sql`(${t.paperIssuedAt} IS NULL OR NOT ${t.paper}) AND (${t.paperPrintedAt} IS NULL OR ${t.paperIssuedAt} IS NOT NULL)`),
   ],
 );
 
@@ -95,6 +99,30 @@ export type TicketRow = typeof ticket.$inferSelect;
 export type AccountTicketRow = TicketRow & { readonly accountId: string; readonly payerAccountId: string };
 /** 계정이 있는 표인가. 종이 표는 계정으로 찾는 길에서 '없는 표'다 */
 export const hasAccount = (r: TicketRow): r is AccountTicketRow => r.accountId !== null && r.payerAccountId !== null;
+
+/** 온라인 표를 종이로 바꾸고 뽑은 기록(0054, ADR-0708). 누가 언제 어느 기기에서 했는지 더하기만 한다 */
+export const paperExchangeLog = pgTable(
+  'paper_exchange_log',
+  {
+    id: uuid('id').primaryKey(),
+    ticketId: uuid('ticket_id')
+      .notNull()
+      .references(() => ticket.id),
+    eventId: uuid('event_id').notNull(),
+    action: text('action').$type<'EXCHANGED' | 'REISSUED' | 'PRINTED'>().notNull(),
+    /** REISSUED만 채운다 */
+    reason: text('reason'),
+    staffAccountId: uuid('staff_account_id').notNull(),
+    scannerDeviceId: uuid('scanner_device_id').notNull(),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [
+    index('paper_exchange_log_ticket_idx').on(t.ticketId, t.createdAt),
+    index('paper_exchange_log_event_idx').on(t.eventId, t.createdAt),
+    check('paper_exchange_log_action_check', sql`${t.action} IN ('EXCHANGED', 'REISSUED', 'PRINTED')`),
+    check('paper_exchange_log_reason_check', sql`(${t.action} = 'REISSUED') = (${t.reason} IS NOT NULL) AND (${t.reason} IS NULL OR ${t.reason} IN ('LOST', 'DAMAGED', 'PRINT_FAILED'))`),
+  ],
+);
 
 /** 회차의 공연 시작과 입장 시작(0031, ADR-0543). 발권이 줄을 만들고 배경 작업이 core-svc 값으로 채운다 */
 export const eventEntryTime = pgTable('event_entry_time', {

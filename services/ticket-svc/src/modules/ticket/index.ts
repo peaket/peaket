@@ -36,6 +36,10 @@ export {
   type WalletReminderCandidateRepository,
   type WalletReminderTicket,
 } from './application/wallet-reminder-candidates.js';
+export { PaperExchange, type PaperExchangeDeps } from './application/paper-exchange.js';
+export { DrizzlePaperExchangeStore } from './adapters/db/drizzle-paper-exchange-store.js';
+export { MemoryPaperExchangeStore } from './adapters/memory-paper-exchange-store.js';
+export { paperExchangeHandlers, paperExchangeServiceDefinition } from './inbound/paper-exchange.grpc.js';
 export { GetOrderTransfers } from './application/order-transfers.js';
 export { DrizzleOrderTransferReads } from './adapters/db/drizzle-order-transfers.js';
 export { DrizzleWalletReminderCandidateRepository } from './adapters/db/drizzle-wallet-reminder-candidates.js';

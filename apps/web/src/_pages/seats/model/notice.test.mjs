@@ -209,3 +209,18 @@ test('F035-SB ④ (D-4 (나)) 주소는 {files}/v1/queues/{eventId}/segment-stat
   assert.equal(d.calls[0].init?.method ?? 'GET', 'GET');
   d.reader.stop();
 });
+
+test('C-T80 ⑤ 좌석 화면은 공지와 함께 온 다음 안내 시각을 읽고, 시각이 없는 새 공지가 오면 앞 시각을 버린다. 읽지 못하면 그대로 둔다', async () => {
+  const { nextNoticeOf } = need();
+  const next = { atMs: 1_798_704_000_000, texts: { ko: '다음 안내는 20:00에', en: 'at 20:00', ja: '20:00', zh: '20:00' } };
+  assert.deepEqual(nextNoticeOf(file({ banner: '공지 A', nextNotice: next })), next);
+  assert.equal(nextNoticeOf(file({ nextNotice: next })), null, '공지 글이 없으면 시각도 보이지 않는다');
+  assert.equal(nextNoticeOf(file({ banner: '공지 A', nextNotice: { ...next, texts: { ko: '한국어만' } } })), null);
+  const answers = [{ status: 200, body: file({ banner: '공지 A', nextNotice: next }) }, { status: 503 }, { status: 200, body: file({ banner: '공지 A' }) }];
+  const d = driver({ respond: () => answers.shift() ?? { status: 503 } });
+  const seen = [];
+  d.reader.listen(() => seen.push(d.reader.next()?.atMs ?? null));
+  d.reader.start();
+  await d.time.advance(36_000 * 3);
+  assert.deepEqual(seen, [next.atMs, null], '503은 앞 시각을 남기고, 시각이 없는 공지는 지운다');
+});

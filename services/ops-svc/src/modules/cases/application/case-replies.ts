@@ -31,6 +31,17 @@ export function graphemeLength(input: string): number {
   return n;
 }
 
+/**
+ * 다듬은 답변 글과 그 글자 수
+ * @throws ProblemError 400 invalid-body(1~2,000자 밖)
+ */
+export function assertReplyBody(rawBody: string): { readonly body: string; readonly length: number } {
+  const body = normalizeReplyBody(rawBody);
+  const length = graphemeLength(body);
+  if (length < 1 || length > CASE_REPLY_MAX) throw problem('invalid-body', 400, '답변은 1~2,000자입니다');
+  return { body, length };
+}
+
 const bodySha256 = (body: string): string => createHash('sha256').update(body, 'utf8').digest('hex');
 const iso = (ms: number): string => new Date(ms).toISOString();
 
@@ -46,6 +57,15 @@ export interface CaseReplyAuditPayload {
   readonly bodyLength: number;
   readonly actorAdminAccountId: string;
   readonly actorRole: string;
+  readonly groupKey?: string;
+}
+
+/** 묶어 답하기에서만 나온다. 이미 답한 문의라 남기지 않았다(ADR-0709) */
+export class InquiryAlreadyAnswered extends Error {}
+
+export interface GroupReplyMark {
+  /** 한 번에 보낸 묶음(그 요청의 Idempotency-Key). 감사에 남는다 */
+  readonly groupKey: string;
 }
 
 export interface CaseRepliesDeps {
@@ -78,15 +98,14 @@ const payloadOf = (e: AuditEntry): Record<string, unknown> | undefined => e.payl
 export class CaseReplies {
   constructor(private readonly d: CaseRepliesDeps) {}
 
-  async reply(actor: CsActor, caseId: string, requestId: string, kind: InquiryReplyKind, rawBody: string): Promise<Record<string, unknown>> {
+  /** group이 있으면 아직 답하지 않은 문의에만 남긴다. 이미 답했으면 InquiryAlreadyAnswered를 던진다 */
+  async reply(actor: CsActor, caseId: string, requestId: string, kind: InquiryReplyKind, rawBody: string, group?: GroupReplyMark): Promise<Record<string, unknown>> {
     const c = await this.d.cases.visible(actor, caseId);
     if (!isCsRole(actor.role)) throw problem('case-update-not-allowed', 403, '답변은 CS 담당자가 합니다');
     if (!isInquiryCase(c)) throw problem('case-not-inquiry', 409, '문의가 이어진 건이 아닙니다');
     if (c.status === 'RESOLVED') throw problem('case-already-resolved', 409, '이미 해결한 건입니다');
 
-    const body = normalizeReplyBody(rawBody);
-    const length = graphemeLength(body);
-    if (length < 1 || length > CASE_REPLY_MAX) throw problem('invalid-body', 400, '답변은 1~2,000자입니다');
+    const { body, length } = assertReplyBody(rawBody);
     const hash = bodySha256(body);
 
     // 같은 키의 다시 보내기: 처음 커밋한 응답을 그대로 준다(본문은 지문이 같아 이 요청 값으로 되살린다)
@@ -99,7 +118,7 @@ export class CaseReplies {
     if (!this.d.supportCases) throw problem('support-unavailable', 503, '문의 연결을 사용할 수 없습니다');
     let out: Awaited<ReturnType<SupportCaseReplyPort['reply']>>;
     try {
-      out = await this.d.supportCases.reply({ requestId, inquiryId: c.targetRef, kind, body, actedBy: actor.accountId });
+      out = await this.d.supportCases.reply({ requestId, inquiryId: c.targetRef, kind, body, actedBy: actor.accountId, ...(group ? { onlyIfUnanswered: true } : {}) });
     } catch (err) {
       if (err instanceof SupportCaseCallError) {
         this.d.log?.warn({ event: 'cs-case-reply-core-failed', caseId, code: err.code }, 'core 문의 답변 호출이 실패했다');
@@ -107,6 +126,7 @@ export class CaseReplies {
       }
       throw problem('support-unavailable', 503, '문의 연결을 사용할 수 없습니다');
     }
+    if (out.result === 'INQUIRY_ANSWERED') throw new InquiryAlreadyAnswered();
     if (out.result === 'INQUIRY_CLOSED') throw problem('inquiry-closed', 409, '닫힌 문의입니다');
     const message = out.message;
     if (!message || message.messageId === '') throw problem('support-unavailable', 503, '문의 기록을 받지 못했습니다');
@@ -124,6 +144,7 @@ export class CaseReplies {
       bodyLength: length,
       actorAdminAccountId: actor.accountId,
       actorRole: actor.role,
+      ...(group ? { groupKey: group.groupKey } : {}),
     };
     try {
       await this.d.audit.append({ recordType: 'CS_CASE_REPLIED', recordId: caseId, payload, nowMs });

@@ -58,7 +58,7 @@ ASVS(웹 보안 기준을 만드는 비영리 단체 OWASP가 만든 웹 앱 보
 | 티켓 | 보기·입장용 등록은 보유자(`ticket.account_id`), 예매 취소는 결제자 = 보유자, 돌려주기는 보유자 ≠ 결제자 | transfer-refund §3.1 |
 | 양도 요청 | 철회는 보낸 사람, 수락·거절은 지정된 받는 사람 | transfer-refund §3.1 |
 | 환급·배상 계좌 입력 | 결제자. 재인증은 '확인됨'을 낼 수 있는 제공자로 먼저 한다 | identity §7.1, POL-019 |
-| 문의·게시물 신고 | 작성 계정. 남의 문의와 없는 문의는 같은 404 | support.md 8.2.2 |
+| 문의·게시물 신고 | 작성 계정. 남의 문의와 없는 문의는 같은 404. 관제의 묶어 답하기(답 없는 문의 목록, 한 번에 답하기)는 `cs_agent`만 한다(ADR-0709) | support.md 8.2.2 |
 | 관람 후기 | 읽기는 누구나(숨긴 후기는 작성자만), 고치기·지우기는 작성 계정(남은 403), 사진은 같은 계정이 올린 것만 붙인다 | catalog-review.md 8.1.2·8.2.2 |
 | 로그인 세션·기기 | 그 계정. 다른 기기 세션 끝내기는 제공자 재인증 뒤 | identity §4 |
 | 본인확인 결과 | 시작한 계정(남은 404) | catalog-review.md 8.2.2 |
@@ -100,6 +100,7 @@ ASVS(웹 보안 기준을 만드는 비영리 단체 OWASP가 만든 웹 앱 보
 | 매표소 판매(ADR-0648) | 팔기(잡기·결제 시작)는 `box_office`만, 매표소 열기·닫기와 다시 뽑기는 `gate_lead`만 한다. 판 표의 취소는 `box_office`가 본인이 판 지 10분 [가정] 안의 실수만, 그 뒤는 `gate_lead`가 한다. `gate_staff`와 대리 승인 세션은 매표 경로 모두 403이다. `box_office`는 검표·목록 경로가 모두 403이다. 판매의 회차 = 토큰의 회차이고, 다른 담당자의 판매는 없는 판매와 같은 404다. 매표소 켜기는 `partner_admin`만이고 회차 판매자 = 세션의 테넌트다 | docs/features/box-office.md §8.1 |
 | 유보석·초대권(ADR-0710~0712) | 유보석과 비율 보기는 `partner_admin`·`partner_member`, 유보·풀기·시각 바꾸기와 초대권 보기·발행·거두기는 `partner_admin`만이다. 회차 판매자 = 세션의 테넌트이고 남의 회차와 없는 회차는 같은 404다. 현장의 초대권 목록·표·인쇄 확인은 `gate_lead`·`box_office`, 다시 뽑기는 `gate_lead`만이다. 회차는 세션에서 읽고, 이름은 가려서 준다. `gate_staff`는 모두 403이다 | docs/features/reserved-seats.md §8 |
 | 추가 오픈(ADR-0707) | 보기는 `partner_admin`·`partner_member`, 등록과 취소는 `partner_admin`만이다. 회차 판매자 = 세션의 테넌트이고 남의 회차와 없는 회차는 같은 404다. 관제는 회차 목록에서 시각을 보고 다시 인증한 `commander`만 취소한다 | docs/features/extra-open.md §6 |
+| 온라인 예매의 종이 표 바꾸기(ADR-0708) | 찾기·바꾸기·인쇄 확인은 `box_office`와 `gate_lead`, 인쇄를 확인한 뒤 다시 뽑기는 `gate_lead`만 한다. `gate_staff`와 대리 승인 세션은 403이다. 표의 회차 = 토큰의 회차이고, 요청마다 예매번호·이름·휴대폰 뒤 네 자리를 다시 견준다. 틀리면 없는 예매와 같은 404다. 답에 이름과 번호를 싣지 않는다 | docs/features/box-office.md §7.4·§8.1 |
 | 종이 표 접수(ADR-0691) | 표 찾기, 연기 환불, 배상 접수는 `cs_agent`·`cs_lead`만 한다. 배상 계좌는 `cs_lead`만, 비밀번호·TOTP·패스키로 다시 인증하고(act `APPROVAL`) 넣는다. 그 배상을 접수한 계정이면 403 `approval-self-not-allowed`다. `viewer`·`operator`·`commander`는 모두 403이다. purchase-svc의 내부 경로는 ops-svc만 부른다 | docs/features/box-office.md §6.5 |
 | 초대 만들기·명단·해제·재발송 | 배정의 회차 판매자(core-svc 판매 설정의 `promoterId`) = 요청 세션의 테넌트. 없는 회차·판매 승인 전·다른 파트너 회차는 같은 404다. `partner_admin`·`partner_member`가 할 수 있고, 테넌트는 경로·본문이 아니라 `GetAdminAuthz`가 준 세션 값만 쓴다 | FR-046, ADR-0353, AZ-T2·AZ-T3 |
 

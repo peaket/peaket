@@ -10,6 +10,7 @@ import { BoxOfficeScreen } from "../pages/box-office";
 import { InvitationsScreen } from "../pages/invitations";
 import { EnrollScreen, LoginScreen } from "../pages/login";
 import { ManageScreen } from "../pages/manage";
+import { PaperExchangeScreen } from "../pages/paper-exchange";
 import { ScanScreen } from "../pages/scan";
 import { SetupScreen } from "../pages/setup";
 import { SyncScreen } from "../pages/sync";
@@ -30,6 +31,7 @@ const TITLES: Record<string, string> = {
   "/manage": "현장 관리",
   "/box-office": "매표소",
   "/invitations": "초대권",
+  "/paper-exchange": "예매 찾기",
   "/error": "시스템 안내",
 };
 
@@ -50,6 +52,8 @@ function LiveRoutes({ pathname }: { pathname: string }) {
       return <SignedIn screen={<BoxOfficeScreen />} isBoxOffice />;
     case "/invitations":
       return <SignedIn screen={<InvitationsScreen />} isBoxOffice />;
+    case "/paper-exchange":
+      return <SignedIn screen={<PaperExchangeScreen />} isBoxOffice />;
     case "/error":
       return <SystemScreen />;
     default:
@@ -61,7 +65,7 @@ function LiveRoutes({ pathname }: { pathname: string }) {
 function SignedIn({ screen, isBoxOffice = false }: { screen: ReactNode; isBoxOffice?: boolean }) {
   const { search } = useLocation();
   const { mode, authenticated, staff } = useLiveView();
-  // 매표 담당은 매표소와 초대권만, 검표 담당은 그 밖의 화면만 쓴다(ADR-0648). 막는 것은 서버이고, 여기서는 쓸 수 있는 화면으로 보낸다
+  // 매표 담당은 매표소·초대권·예매 찾기만, 검표 담당은 그 밖의 화면만 쓴다(ADR-0648·0708·0712). 막는 것은 서버이고, 여기서는 쓸 수 있는 화면으로 보낸다
   const isAllowed = isBoxOffice ? isBoxOfficeStaff(staff) || isLeadStaff(staff) : !isBoxOfficeStaff(staff);
   const home = isBoxOffice ? "/setup" : "/box-office";
   const isLost = authenticated && !isAllowed;

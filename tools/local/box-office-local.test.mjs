@@ -16,6 +16,7 @@ test('BX-T15 ① 스캐너 문지기 대역은 매표소 경로를 purchase-svc�
     ['/v1/scanner/invitations', 'purchase'],
     ['/v1/scanner/invitations/i-1/tickets', 'purchase'],
     ['/v1/scanner/walkup-sales-old', 'ticket'],
+    ['/v1/scanner/paper-exchange/lookups', 'purchase'],
     ['/v1/scanner/shift', 'ticket'],
     ['/v1/scanner/token', 'identity'],
     ['/v1/scanner/sessions/s-1', 'identity'],

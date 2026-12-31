@@ -11,6 +11,8 @@ export interface StoredTicket {
   invitation?: true;
   status: string;
   statusVersion: number;
+  /** 온라인 표를 종이로 바꿨으면 지금 유효한 종이의 발권 시각(ADR-0708) */
+  paperValidFromMs?: number;
   keys: { keyId: string; publicKey?: string }[];
 }
 
@@ -77,6 +79,7 @@ export function packageStateOf(pkg: ScannerPackageResponse, placement: Placement
       ...(t.invitation ? { invitation: true } : {}),
       status: t.status,
       statusVersion: 0,
+      ...paperValidFromOf(t.paperValidFrom),
       keys: t.keys.map((k) => ({ keyId: k.keyId, ...(k.publicKey !== undefined ? { publicKey: k.publicKey } : {}) })),
     });
     if (t.scanState) {
@@ -119,6 +122,12 @@ export function withLocalEntry(state: PackageState, ticketId: string, entry: Ent
 const isV1 = (payload: Record<string, unknown>): boolean => payload.v === 1;
 const stringOf = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 const numberish = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+
+/** 읽지 못하는 값이면 칸을 빼 앞의 값을 그대로 둔다 */
+function paperValidFromOf(v: unknown): Pick<StoredTicket, 'paperValidFromMs'> {
+  const ms = typeof v === 'string' ? Date.parse(v) : Number.NaN;
+  return Number.isFinite(ms) ? { paperValidFromMs: ms } : {};
+}
 
 /**
  * 변경분 한 쪽을 반영한다. 저장한 마지막 번호 이하의 변경은 버리고, 모르는 종류·판은 건너뛴다.
@@ -197,7 +206,7 @@ export function applyChangePage(state: PackageState, page: ScannerChangesRespons
         }
         if (version <= ticket.statusVersion) break;
         tickets = new Map(tickets);
-        tickets.set(ticketId, { ...ticket, status, statusVersion: version });
+        tickets.set(ticketId, { ...ticket, status, statusVersion: version, ...paperValidFromOf(payload.paperValidFrom) });
         break;
       }
       case 'SCAN_STATE': {

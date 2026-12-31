@@ -95,11 +95,11 @@ export interface OpsCloseView {
   unreported: string;
 }
 
-/** 미리보기 '기기 배치' 머리의 구역별 티켓·권장 기기 줄 */
+/** '기기 배치' 머리의 구역별 티켓·권장 기기 줄 */
 export interface OpsZoneSummaryView {
   zone: string;
   tickets: string;
-  /** 권장 기기 수(미리보기만) */
+  /** 권장 대수(scanner-capacity.ts). 표가 없는 구역에는 없다 */
   recommend?: string;
   placed: string;
 }

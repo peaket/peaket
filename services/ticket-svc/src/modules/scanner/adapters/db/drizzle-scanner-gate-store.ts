@@ -22,6 +22,7 @@ import type {
   ScannerTicketStatus,
   ScannerVersionVector,
 } from '../../domain/scanner-gate.js';
+import { judgeExchangedPaper, KEY_OK, type KeyVerdict } from '../../domain/key-verdict.js';
 import { gateFlag, gateFlagScan, scanEvent, scannerChange, scannerEventPolicy, scannerSeq } from './schema.js';
 
 interface TicketRow {
@@ -35,6 +36,8 @@ interface TicketRow {
   gate_zone: string;
   invitation?: boolean;
   status: ScannerTicketStatus;
+  /** 종이로 바꾼 온라인 표면 지금 유효한 종이의 발권 시각 */
+  paper_issued_at?: Date | string | null;
   cancelled_at?: Date | string | null;
 }
 
@@ -117,13 +120,6 @@ const flagView = (r: FlagRow): GateFlagView => ({
 });
 
 type AcceptScansInput = Parameters<ScannerGateStore['acceptScans']>[0];
-
-/** 기록에 실린 키의 판정. revokedPass는 폐기된 뒤에 그 사실을 모르는 스캐너를 통과한 옛 QR이다 */
-interface KeyVerdict {
-  readonly bad?: 'INVALID_QR' | 'KEY_REVOKED' | 'KEY_UNKNOWN';
-  readonly revokedPass: boolean;
-}
-const KEY_OK: KeyVerdict = { revokedPass: false };
 
 interface ScanContext {
   readonly scan: ScanEventInput;
@@ -370,7 +366,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
   async package(i: { eventId: string; nowMs: number }): Promise<ScannerPackageSnapshot> {
     return this.database.transaction(
       async (tx) => {
-        const tickets = (await tx.execute(sql`select id, seat_id, seat_label, gate_zone, invitation, status from ticket where event_id = ${i.eventId} order by id`)).rows as unknown as TicketRow[];
+        const tickets = (await tx.execute(sql`select id, seat_id, seat_label, gate_zone, invitation, status, paper_issued_at from ticket where event_id = ${i.eventId} order by id`)).rows as unknown as TicketRow[];
         const seqRows = (await tx.execute(sql`select last_seq from scanner_seq where event_id = ${i.eventId}`)).rows as { last_seq: string | number }[];
         const kindRows = (await tx.execute(sql`select kind, max(seq) as seq from scanner_change where event_id = ${i.eventId} group by kind`)).rows as { kind: string; seq: string | number }[];
         const scans = (
@@ -419,6 +415,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
               ...(t.invitation ? { invitation: true } : {}),
               status: t.status,
               keys: keysByTicket.get(t.id) ?? [],
+              ...(t.paper_issued_at ? { paperValidFrom: iso(t.paper_issued_at) } : {}),
               ...(scan
                 ? {
                     scanState: {
@@ -503,7 +500,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
     const ticket = await this.#scannedTicket(batch, scan.ticketId);
     const records = await this.#entryRecordsOf(batch, scan.ticketId);
     const corrected = Date.parse(scan.scannedAtDevice);
-    const key = await this.#judgeKey(tx, scan, corrected, ticket?.paper === true);
+    const key = await this.#judgeKey(tx, scan, corrected, ticket);
     // 늦게 올라온 기록은 마지막 기록이 아니라 찍은 시각의 바로 앞·뒤 기록과 견준다(offline-gate §7.1 둘째 줄).
     // 이미 '퇴장 기록 없음'이 붙은 입장과 '입장 기록 없음'으로 받은 퇴장도 순서에 든다: 빼면 그 뒤 입장을 놓치거나, 출구 기록이 입구 기록보다 먼저 올라온 정상 관객에게 표시가 붙는다
     const verdict = judgeScan({
@@ -543,7 +540,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
   async #scannedTicket({ tx, i }: ScanBatch, ticketId: string): Promise<TicketRow | undefined> {
     return (
       (await tx.execute(sql`
-            select t.id, t.account_id, t.paper, t.order_id, t.seat_id, t.seat_label, t.gate_zone, t.status,
+            select t.id, t.account_id, t.paper, t.order_id, t.seat_id, t.seat_label, t.gate_zone, t.status, t.paper_issued_at,
                    (select min(c.cancelled_at) from ticket_cancellation c where c.ticket_id = t.id) as cancelled_at
             from ticket t where t.event_id = ${i.eventId} and t.id = ${ticketId} limit 1
           `)).rows as unknown as TicketRow[]
@@ -567,14 +564,14 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
    * 키는 올라온 때가 아니라 찍은 때로 본다(offline-gate §7.1). 폐기 전에 찍었으면 정상이다.
    * 폐기 뒤라도 이미 들여보낸 기록은 버리지 않고 입장으로 세며 '낡은 목록으로 판정' 표시를 단다
    */
-  async #judgeKey(tx: DbTransaction, scan: ScanEventInput, corrected: number, paper: boolean): Promise<KeyVerdict> {
+  async #judgeKey(tx: DbTransaction, scan: ScanEventInput, corrected: number, ticket: TicketRow | undefined): Promise<KeyVerdict> {
     if (scan.keyId === undefined) return KEY_OK;
     const keyId = keyIdBytesOf(scan.keyId);
     if (!keyId) return { bad: 'INVALID_QR', revokedPass: false };
     // 종이 표의 키는 표마다 등록하지 않는다. 서명은 스캐너가 목록의 paperKeys로 확인했고, 올라온 기록에는 QR이 없어 여기서 다시 확인할 수 없다(ADR-0648)
-    if (paper) return KEY_OK;
+    if (ticket?.paper) return KEY_OK;
     const state = await this.#keyState(tx, scan.ticketId, keyId);
-    if (state.kind === 'UNKNOWN') return { bad: 'KEY_UNKNOWN', revokedPass: false };
+    if (state.kind === 'UNKNOWN') return ticket?.paper_issued_at ? judgeExchangedPaper(scan, msOf(ticket.paper_issued_at)) : { bad: 'KEY_UNKNOWN', revokedPass: false };
     if (state.kind !== 'REVOKED' || corrected < state.revokedAtMs) return KEY_OK;
     return scan.result === 'PASS' ? { revokedPass: true } : { bad: 'KEY_REVOKED', revokedPass: false };
   }

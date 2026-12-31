@@ -88,8 +88,14 @@ const statusOf = (v: string): TicketStatus => {
 
 type Row = TicketRow;
 
-const recordOf = (r: Row): TicketRecord =>
-  hasAccount(r) ? { ...factsOf(r), accountId: r.accountId, payerAccountId: r.payerAccountId } : { ...factsOf(r), paper: true, ...(r.invitation ? { invitation: true } : {}), accountId: null, payerAccountId: null };
+/** 같은 모듈의 다른 저장소도 표 행을 이 모양으로 읽는다 */
+export const ticketRecordOf = (r: Row): TicketRecord =>
+  hasAccount(r) ? { ...factsOf(r), accountId: r.accountId, payerAccountId: r.payerAccountId, ...paperOf(r) } : { ...factsOf(r), paper: true, ...(r.invitation ? { invitation: true } : {}), accountId: null, payerAccountId: null };
+
+const paperOf = (r: Row) => ({
+  ...(r.paperIssuedAt ? { paperIssuedAtMs: r.paperIssuedAt.getTime() } : {}),
+  ...(r.paperPrintedAt ? { paperPrintedAtMs: r.paperPrintedAt.getTime() } : {}),
+});
 
 /** 주인이 누구든 같은 칸 */
 const factsOf = (r: Row) => ({
@@ -193,7 +199,7 @@ export class DrizzleTicketStore implements TicketStore {
           .from(ticket)
           .where(and(eq(ticket.orderId, input.orderId), eq(ticket.issueGeneration, input.issueGeneration)))
           .orderBy(ticket.seatId);
-        return { tickets: rows.map(recordOf), replayed: true };
+        return { tickets: rows.map(ticketRecordOf), replayed: true };
       }
       // 부정 예매 양도 잠금이 걸린 계정이 그 회차 표를 새로 사면 발권 때 잠근다(R-T31 ⑬, ADR-0171).
       // 입장 시작은 잠금 행에 없으므로 여기서는 기한만 본다(화면·양도 판정은 activeTransferLock이 입장 시작까지 본다).
@@ -743,7 +749,7 @@ export class DrizzleTicketStore implements TicketStore {
     const openByTicket = new Map(open.map((o) => [o.ticketId, { offerId: o.offerId, expiresAtMs: o.expiresAt.getTime() }]));
     const gateFacts = await gateFactsOf(this.o.database.db, page);
     return {
-      tickets: page.map(recordOf).filter(isAccountTicket).map((t) => {
+      tickets: page.map(ticketRecordOf).filter(isAccountTicket).map((t) => {
         const pendingOffer = openByTicket.get(t.ticketId);
         return walletTicketOf({ ...t, ...(pendingOffer === undefined ? {} : { pendingOffer }) }, gateFacts.get(t.ticketId));
       }),

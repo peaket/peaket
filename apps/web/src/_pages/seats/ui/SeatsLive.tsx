@@ -29,7 +29,8 @@ import type { ListSection, OpenSection } from '../model/seat-list';
 import type { AutoWishFormProps } from './AutoWishForm';
 import { GoneState } from './GoneState';
 import { LiveSummary } from './LiveSummary';
-import { useSeatNotice } from './use-seat-notice';
+import { NextNoticeText } from './NextNoticeText';
+import { type ShownNotice, useSeatNotice } from './use-seat-notice';
 
 type SeatListView = typeof import('./SeatList').SeatList;
 /** 홀드 연장 안내를 띄우는 남은 시간(ms) */
@@ -235,7 +236,7 @@ function SeatNotices({
   liveSections: { visible: number; subscribed: number } | null;
   paused: boolean;
   saleEnded: boolean;
-  notice: string | null;
+  notice: ShownNotice | null;
 }) {
   return (
     <>
@@ -261,7 +262,8 @@ function SeatNotices({
       ) : null}
       {notice ? (
         <NoticeBanner tone="announce" icon="megaphone" role="status" title="운영 공지" className="mx-4 md:mx-0">
-          {notice}
+          {notice.text}
+          {notice.next ? <NextNoticeText next={notice.next} /> : null}
         </NoticeBanner>
       ) : null}
     </>

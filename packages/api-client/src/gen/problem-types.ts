@@ -69,6 +69,8 @@ export type ProblemType =
   | 'auto-assign-not-supported'
   | 'auto-condition-invalid'
   | 'batching'
+  | 'booker-check-limited'
+  | 'booker-not-matched'
   | 'booking-number-exhausted'
   | 'booking-restricted'
   | 'booking-restriction-ended'
@@ -379,6 +381,7 @@ export type ProblemType =
   | 'other-partner-device'
   | 'outside-staff-hours'
   | 'paper-claim-not-available'
+  | 'paper-exchange-not-available'
   | 'paper-receipt-mismatch'
   | 'partner-admin-required'
   | 'partner-draft-limit'
@@ -652,6 +655,7 @@ export type ProblemType =
   | 'support-unavailable'
   | 'ticket-ended'
   | 'ticket-issue-not-approved'
+  | 'ticket-on-paper'
   | 'too-many-audit-records'
   | 'too-many-requests'
   | 'toss-seller-registration-failed'
@@ -759,6 +763,8 @@ export const PROBLEM_TYPES = {
   'auto-assign-not-supported': { status: 400, title: "좌석 자동 배정은 아직 받지 않습니다" },
   'auto-condition-invalid': { status: 400, title: "희망 조건이 올바르지 않습니다" },
   'batching': { status: 503, title: "순서를 정하는 중입니다. 잠시 뒤 다시 시도해 주세요" },
+  'booker-check-limited': { status: 429, title: "예매자 확인을 여러 번 틀렸습니다. 잠시 뒤 다시 해 주세요" },
+  'booker-not-matched': { status: 404, title: "예매번호나 예매자 정보가 맞지 않습니다" },
   'booking-number-exhausted': { status: 503, title: "오늘 예매번호가 모두 소진되어 주문을 받을 수 없습니다" },
   'booking-restricted': { status: 403, title: "예매가 제한된 계정입니다" },
   'booking-restriction-ended': { status: 409, title: "이미 끝난 예매 제한입니다" },
@@ -1069,6 +1075,7 @@ export const PROBLEM_TYPES = {
   'other-partner-device': { status: 403, title: "다른 파트너사의 기기입니다" },
   'outside-staff-hours': { status: 403, title: "근무 시간이 아닙니다" },
   'paper-claim-not-available': { status: 409, title: "이 표로 접수할 수 있는 일이 아닙니다" },
+  'paper-exchange-not-available': { status: 409, title: "종이 표로 바꿀 수 없는 표가 있습니다" },
   'paper-receipt-mismatch': { status: 422, title: "영수증의 금액이나 결제 시각이 판매 기록과 다릅니다" },
   'partner-admin-required': { status: 403, title: "파트너 관리자만 할 수 있습니다" },
   'partner-draft-limit': { status: 409, title: "임시저장은 20개까지 둘 수 있습니다" },
@@ -1342,6 +1349,7 @@ export const PROBLEM_TYPES = {
   'support-unavailable': { status: 503, title: "문의 연결을 사용할 수 없습니다" },
   'ticket-ended': { status: 409, title: "이미 끝난 티켓입니다" },
   'ticket-issue-not-approved': { status: 409, title: "발권할 수 있는 주문 상태가 아닙니다" },
+  'ticket-on-paper': { status: 409, title: "매표소에서 종이 표로 받은 티켓입니다" },
   'too-many-audit-records': { status: 422, title: "한 번에 내보낼 수 있는 수를 넘었습니다" },
   'too-many-requests': { status: 429, title: "24시간 안에 이미 다시 받았습니다" },
   'toss-seller-registration-failed': { status: 502, title: "결제사 셀러 등록에 실패했습니다" },

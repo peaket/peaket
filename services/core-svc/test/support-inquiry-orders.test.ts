@@ -45,10 +45,11 @@ async function caught(p: Promise<unknown>): Promise<ProblemError> {
 
 describe('F-04-15 HttpInquiryOrders', () => {
   test('200이면 예매번호·회차·등급 매수·상태를 한 줄로 만들고 내부 토큰을 붙인다 [ASVS v5.0.0-1.3.6]', async () => {
-    const { client, seen } = clientOf(() => new Response(JSON.stringify(okBody()), { status: 200 }));
+    const eventId = randomUUID();
+    const { client, seen } = clientOf(() => new Response(JSON.stringify(okBody({ eventId })), { status: 200 }));
     const orders = new HttpInquiryOrders(client, 'internal-token');
     const found = await orders.resolve(ACCOUNT, ORDER_REF);
-    expect(found).toEqual({ summary: '겨울 콘서트 · 2026-12-25 19:30 · R석 2매 · 예매 확정' });
+    expect(found).toEqual({ summary: '겨울 콘서트 · 2026-12-25 19:30 · R석 2매 · 예매 확정', eventId });
     expect(seen[0]).toMatchObject({
       method: 'GET',
       path: '/internal/v1/orders/by-number/{orderRef}',
@@ -62,7 +63,7 @@ describe('F-04-15 HttpInquiryOrders', () => {
   test('공연명이 없으면 예매번호로 시작하고, 404는 남의 주문·없는 주문이라 null이다', async () => {
     const { client } = clientOf(() => new Response(JSON.stringify(okBody({ eventTitle: undefined, eventStartsAt: undefined, tiers: [] })), { status: 200 }));
     const orders = new HttpInquiryOrders(client);
-    expect(await orders.resolve(ACCOUNT, ORDER_REF)).toEqual({ summary: '예매번호 2026120100001 · 2매 · 예매 확정' });
+    expect(await orders.resolve(ACCOUNT, ORDER_REF)).toMatchObject({ summary: '예매번호 2026120100001 · 2매 · 예매 확정' });
 
     const missing = clientOf(() => new Response('', { status: 404 }));
     expect(await new HttpInquiryOrders(missing.client).resolve(ACCOUNT, ORDER_REF)).toBeNull();

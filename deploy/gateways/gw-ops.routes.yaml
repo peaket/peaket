@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 f96765e711ccb649becdd2ff06bd28fa940a21afcd1646856d65abc7fef9d1ca
+# openapi info.version 1.0.0-draft · 계약 sha256 147f5022b6f638f5189ce22278f47fa3388eed3db227a682f138ff453c69919c
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -322,6 +322,10 @@ spec:
           method: TRACE
         - path:
             type: RegularExpression
+            value: /v1/ops/inquiry-group-replies(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
             value: /v1/ops/live(/.*)?
           method: TRACE
         - path:
@@ -411,6 +415,10 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/settlements(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/ops/unanswered-inquiries(/.*)?
           method: TRACE
         - path:
             type: RegularExpression
@@ -2577,6 +2585,14 @@ spec:
           method: OPTIONS
         - path:
             type: Exact
+            value: /v1/ops/inquiry-group-replies
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/inquiry-group-replies
+          method: OPTIONS
+        - path:
+            type: Exact
             value: /v1/ops/notice-templates
           method: GET
         - path:
@@ -2663,14 +2679,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/notification-templates/[^/]+/internal-review
           method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/provider-refresh
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/provider-refresh
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2695,6 +2703,14 @@ spec:
     - matches:
         - path:
             type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/provider-refresh
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/provider-refresh
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/notification-templates/[^/]+/retirement
           method: POST
         - path:
@@ -2940,14 +2956,6 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/settlements/[^/]+/adjustments
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/settlements/[^/]+/approval-brief
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/settlements/[^/]+/approval-brief
           method: OPTIONS
       filters:
         - type: RequestHeaderModifier
@@ -2989,11 +2997,27 @@ spec:
     - matches:
         - path:
             type: RegularExpression
+            value: /v1/ops/settlements/[^/]+/approval-brief
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/settlements/[^/]+/approval-brief
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/settlements/[^/]+/dispute-dismissal
           method: POST
         - path:
             type: RegularExpression
             value: /v1/ops/settlements/[^/]+/dispute-dismissal
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/unanswered-inquiries
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/unanswered-inquiries
           method: OPTIONS
         - path:
             type: RegularExpression

@@ -8,7 +8,7 @@
 // - 실패 규칙: 200에 값이 없거나 404면 지우고, 5xx·연결 실패·시간 한도·모양 틀림은 마지막 값을 둔다(처음이면 없음).
 // 이 파일은 읽기와 때만 맡는다. 값을 화면 값에 싣는 일은 상태 기계(controller.ts)가 한다.
 import type { Net, Reply } from './net.ts';
-import { parseQueueState } from './queue-file.ts';
+import { noticeTextOf, parseQueueState, type QueueState } from './queue-file.ts';
 
 /** 보이는 탭의 운영 공지 읽기 하한(60초 [가정], D-2) */
 export const LOBBY_NOTICE_FLOOR_MS = 60_000;
@@ -153,12 +153,23 @@ export function createLobbyNotice(d: LobbyNoticeDeps): LobbyNotice {
       reply = null;
     }
     if (sig.aborted || !reply) return;
-    if (reply.status === 404) return set(undefined, emergency);
+    if (reply.status === 404) return show({}, sig);
     if (reply.status !== 200) return;
     const f = parseQueueState(reply.body);
     if (!f) return;
     pollHintMs = f.pollHintMs;
-    set(f.banner, emergency);
+    show(f, sig);
+  };
+  /** 다음 안내 시각이 지나면 그 문장만 거둔다. 새 파일을 읽으러 가지는 않는다(모두가 그 시각에 몰린다) */
+  let shown: Pick<QueueState, 'banner' | 'nextNotice'> = {};
+  const show = (f: typeof shown, sig: AbortSignal) => {
+    shown = f;
+    set(noticeTextOf(f, d.now()), emergency);
+    const leftMs = f.nextNotice ? f.nextNotice.atMs - d.now() : 0;
+    if (leftMs <= 0) return;
+    void d.sleep(leftMs, sig).then(() => {
+      if (!sig.aborted && shown === f) set(noticeTextOf(f, d.now()), emergency);
+    });
   };
   const readProof = async (sig: AbortSignal) => {
     let reply: Reply | null;

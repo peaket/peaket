@@ -20,6 +20,7 @@ import { BookingRestrictionsPanel } from './BookingRestrictionsPanel';
 import { CaseFilter, NO_FILTER, type CaseFilterValue } from './CaseFilter';
 import { CaseList } from './CaseList';
 import { CaseWorkspace } from './CaseWorkspace';
+import { GroupReplyPanel } from './GroupReplyPanel';
 import { NotificationDeliveriesPanel } from './NotificationDeliveriesPanel';
 import { PaperTicketPanel } from './PaperTicketPanel';
 import { ViewerNotice } from './ViewerNotice';
@@ -160,6 +161,7 @@ export function ConnectedPage() {
         </section>
       </div>
 
+      <GroupReplyPanel role={role} />
       <BookingRestrictionsPanel role={role} />
       <PaperTicketPanel role={role} />
       <NotificationDeliveriesPanel role={role} />

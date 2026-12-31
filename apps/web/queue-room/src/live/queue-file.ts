@@ -14,6 +14,8 @@ export interface QueueState {
   /** 125바이트(구간 1,000번호). 없으면 빈 비트맵 */
   removedBitmap: Uint8Array;
   banner?: string;
+  /** 그 공지의 다음 안내 시각과 문장(ADR-0709). 이 화면은 한국어로만 그리므로 한국어 문장만 둔다 */
+  nextNotice?: { atMs: number; text: string };
   generatedAtMs: number;
   pollHintMs: number;
   admissionPaused: boolean;
@@ -67,6 +69,8 @@ export function parseQueueState(raw: unknown): QueueState | null {
   };
   if (typeof r.banner === 'string' && r.banner.trim() !== '') s.banner = r.banner;
   if (int(r.extraOpenAtMs)) s.extraOpenAtMs = r.extraOpenAtMs;
+  const next = nextNoticeOf(r.nextNotice);
+  if (s.banner !== undefined && next) s.nextNotice = next;
   const seats = opt(r.remainingSeats, int);
   const avg = opt(r.avgTicketsPerOrder, finite);
   if (seats !== undefined) s.remainingSeats = seats;
@@ -77,6 +81,17 @@ export function parseQueueState(raw: unknown): QueueState | null {
     if (steps.length) s.servingSteps = steps.sort((a, b) => a[0] - b[0]);
   }
   return s;
+}
+
+function nextNoticeOf(v: unknown): QueueState['nextNotice'] {
+  const { atMs, texts } = (typeof v === 'object' && v !== null ? v : {}) as { atMs?: unknown; texts?: { ko?: unknown } };
+  const text = texts?.ko;
+  return int(atMs) && typeof text === 'string' && text.trim() !== '' ? { atMs, text } : undefined;
+}
+
+/** 공지 칸에 그릴 글. 다음 안내 시각이 지났으면 그 문장은 뺀다 */
+export function noticeTextOf({ banner, nextNotice }: Pick<QueueState, 'banner' | 'nextNotice'>, nowMs: number): string | undefined {
+  return banner !== undefined && nextNotice && nowMs < nextNotice.atMs ? `${banner} ${nextNotice.text}` : banner;
 }
 
 export const segmentOf = (seq: number): number => Math.floor((seq - 1) / SEGMENT_SIZE);
@@ -151,6 +166,8 @@ export class MonotonicReader {
         else merged.banner = f.banner;
         if (f.extraOpenAtMs === undefined) delete merged.extraOpenAtMs;
         else merged.extraOpenAtMs = f.extraOpenAtMs;
+        if (f.nextNotice === undefined) delete merged.nextNotice;
+        else merged.nextNotice = f.nextNotice;
         this.last = merged;
         return merged;
       }

@@ -19,7 +19,7 @@ const bodyOf = (over: Record<string, unknown> = {}) => ({ category: 'MERCH', tit
 class FakeOrders implements InquiryOrders {
   readonly calls: { accountId: string; orderRef: string }[] = [];
   readonly batches: { accountId: string; orderRefs: readonly string[] }[] = [];
-  readonly known = new Map<string, { summary: string }>();
+  readonly known = new Map<string, { summary: string; eventId?: string }>();
   fail = false;
   async resolve(accountId: string, orderRef: string): Promise<{ summary: string } | null> {
     this.calls.push({ accountId, orderRef });
@@ -283,9 +283,12 @@ describe('R-T27 고객 문의', () => {
   test('R-T27 ⑩ [ASVS v5.0.0-2.2.3] [ASVS v5.0.0-16.5.3] 관련 주문은 이 계정의 것만 붙고 확인 실패는 503이다', async () => {
     const me = randomUUID();
     const other = randomUUID();
-    orders.known.set(`${me}:ORDER-1`, { summary: '겨울 콘서트 · 1층 A열 2매' });
+    const eventId = randomUUID();
+    orders.known.set(`${me}:ORDER-1`, { summary: '겨울 콘서트 · 1층 A열 2매', eventId });
     const ok = await create(me, bodyOf({ orderRef: 'ORDER-1' }));
     expect(ok.statusCode).toBe(201);
+    // 같은 회차의 문의를 묶어 찾을 수 있게 회차가 남는다(ADR-0709)
+    expect((await store.get(json(ok).inquiryId))?.eventId).toBe(eventId);
     const detail = json(await get(me, json(ok).inquiryId));
     expect(detail.orderSummary).toBe('겨울 콘서트 · 1층 A열 2매');
     expect(detail.orderRef).toBe('ORDER-1');

@@ -11,14 +11,17 @@ export class PromWalkupSignals implements WalkupSignals {
   readonly #refused = new Gauge({ name: 'walkup_refund_refused', help: '결제사가 거절해 돌려주지 못한 채 남은 매표소 환불 수', registers: [] });
   readonly #lateToOpen = new Gauge({ name: 'walkup_late_to_open_events', help: '파트너가 켰는데 입장 시작 1시간 전까지 매표소를 열지 못한 회차 수(공연 시작 전까지 센다)', registers: [] });
 
+  readonly #bookerChecks = new Counter({ name: 'paper_exchange_booker_checks_total', help: '종이로 바꾸려고 예매자를 견준 결과(result: matched 맞음, mismatched 틀림, limited 여러 번 틀려 막힘)', labelNames: ['result'] as const, registers: [] });
+
   constructor() {
     // 처음 일이 생기기 전에도 경보식이 값을 보게 한다
     for (const result of ['opened', 'blocked'] as const) this.#opens.inc({ result }, 0);
+    for (const result of ['matched', 'mismatched', 'limited'] as const) this.#bookerChecks.inc({ result }, 0);
     for (const stage of ['hold', 'payment'] as const) this.#conflicts.inc({ stage }, 0);
   }
 
   register(registry: Registry): this {
-    for (const metric of [this.#opens, this.#conflicts, this.#collecting, this.#refunding, this.#refused, this.#lateToOpen]) registry.registerMetric(metric);
+    for (const metric of [this.#opens, this.#conflicts, this.#collecting, this.#refunding, this.#refused, this.#lateToOpen, this.#bookerChecks]) registry.registerMetric(metric);
     return this;
   }
 
@@ -28,6 +31,10 @@ export class PromWalkupSignals implements WalkupSignals {
 
   seatConflict(stage: 'hold' | 'payment'): void {
     this.#conflicts.inc({ stage });
+  }
+
+  bookerChecked(result: 'matched' | 'mismatched' | 'limited'): void {
+    this.#bookerChecks.inc({ result });
   }
 
   backlog(q: Parameters<WalkupSignals['backlog']>[0]): void {

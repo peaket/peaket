@@ -19,6 +19,12 @@ import type {
   CreateScannerFlagResolutionBody,
   CreateScannerInvitationTicketReissue200,
   CreateScannerInvitationTicketReissueBody,
+  CreateScannerPaperExchange200,
+  CreateScannerPaperExchangeBody,
+  CreateScannerPaperExchangeLookup200,
+  CreateScannerPaperExchangeLookupBody,
+  CreateScannerPaperExchangeReissue200,
+  CreateScannerPaperExchangeReissueBody,
   CreateScannerScan200,
   CreateScannerTokenBody,
   CreateScannerWalkupSaleBody,
@@ -42,6 +48,7 @@ import type {
   ProblemResponse,
   PutScannerBoxOfficeBody,
   PutScannerEventQueueReportBody,
+  PutScannerPaperExchangePrintConfirmationBody,
   PutScannerShiftReadinessBody,
   PutScannerWalkupSaleCancellationBody,
   ScanEvent,
@@ -1959,6 +1966,306 @@ return orvalFetch<createScannerInvitationTicketReissueResponseSuccess>(getCreate
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(createScannerInvitationTicketReissueBody)
+  }
+);}
+
+
+export type createScannerPaperExchangeResponse200 = {
+  data: CreateScannerPaperExchange200
+  status: 200
+}
+
+export type createScannerPaperExchangeResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createScannerPaperExchangeResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createScannerPaperExchangeResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createScannerPaperExchangeResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createScannerPaperExchangeResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createScannerPaperExchangeResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createScannerPaperExchangeResponseSuccess = (createScannerPaperExchangeResponse200) & {
+  headers: Headers;
+};
+export type createScannerPaperExchangeResponseError = (createScannerPaperExchangeResponse401 | createScannerPaperExchangeResponse403 | createScannerPaperExchangeResponse404 | createScannerPaperExchangeResponse409 | createScannerPaperExchangeResponse429 | createScannerPaperExchangeResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateScannerPaperExchangeUrl = () => {
+
+
+
+
+  return `/v1/scanner/paper-exchange`
+}
+
+/**
+ * ADR-0708, docs/features/box-office.md §7.4. 고른 표를 모두 바꾸거나 하나도 바꾸지 않는다. 예매자 정보를 다시 견준다. 인쇄를 확인하기 전에 다시 부르면 같은 종이를 준다. 매표소 판매를 켜지 않은 회차에서도 된다
+ * @summary 온라인 표를 종이 표로 바꾸기. 그 표의 휴대폰 QR은 바로 못 쓴다
+ */
+export const createScannerPaperExchange = async (createScannerPaperExchangeBody: CreateScannerPaperExchangeBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createScannerPaperExchangeResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createScannerPaperExchangeResponseSuccess>(getCreateScannerPaperExchangeUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createScannerPaperExchangeBody)
+  }
+);}
+
+
+export type createScannerPaperExchangeLookupResponse200 = {
+  data: CreateScannerPaperExchangeLookup200
+  status: 200
+}
+
+export type createScannerPaperExchangeLookupResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createScannerPaperExchangeLookupResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createScannerPaperExchangeLookupResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createScannerPaperExchangeLookupResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createScannerPaperExchangeLookupResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createScannerPaperExchangeLookupResponseSuccess = (createScannerPaperExchangeLookupResponse200) & {
+  headers: Headers;
+};
+export type createScannerPaperExchangeLookupResponseError = (createScannerPaperExchangeLookupResponse401 | createScannerPaperExchangeLookupResponse403 | createScannerPaperExchangeLookupResponse404 | createScannerPaperExchangeLookupResponse429 | createScannerPaperExchangeLookupResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateScannerPaperExchangeLookupUrl = () => {
+
+
+
+
+  return `/v1/scanner/paper-exchange/lookups`
+}
+
+/**
+ * ADR-0708, docs/features/box-office.md §7.4. 견주기는 서버가 한다. 개인정보가 주소에 남지 않게 POST 본문으로 받는다
+ * @summary 예매번호와 예매자 정보로 예매 찾기. 맞는지만 알리고 예매자 정보는 싣지 않는다
+ */
+export const createScannerPaperExchangeLookup = async (createScannerPaperExchangeLookupBody: CreateScannerPaperExchangeLookupBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createScannerPaperExchangeLookupResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createScannerPaperExchangeLookupResponseSuccess>(getCreateScannerPaperExchangeLookupUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createScannerPaperExchangeLookupBody)
+  }
+);}
+
+
+export type createScannerPaperExchangeReissueResponse200 = {
+  data: CreateScannerPaperExchangeReissue200
+  status: 200
+}
+
+export type createScannerPaperExchangeReissueResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createScannerPaperExchangeReissueResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createScannerPaperExchangeReissueResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createScannerPaperExchangeReissueResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createScannerPaperExchangeReissueResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createScannerPaperExchangeReissueResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createScannerPaperExchangeReissueResponseSuccess = (createScannerPaperExchangeReissueResponse200) & {
+  headers: Headers;
+};
+export type createScannerPaperExchangeReissueResponseError = (createScannerPaperExchangeReissueResponse401 | createScannerPaperExchangeReissueResponse403 | createScannerPaperExchangeReissueResponse404 | createScannerPaperExchangeReissueResponse409 | createScannerPaperExchangeReissueResponse429 | createScannerPaperExchangeReissueResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateScannerPaperExchangeReissueUrl = () => {
+
+
+
+
+  return `/v1/scanner/paper-exchange/reissues`
+}
+
+/**
+ * ADR-0708, docs/features/box-office.md §7.4. 예매자 정보와 신분증을 다시 확인한다. 입장 기록이 있으면 하지 않는다. 새 종이의 인쇄를 확인하기 전에 다시 부르면 같은 종이를 준다
+ * @summary 종이로 바꾼 표 다시 뽑기(현장 책임자). 앞서 뽑은 종이는 바로 못 쓴다
+ */
+export const createScannerPaperExchangeReissue = async (createScannerPaperExchangeReissueBody: CreateScannerPaperExchangeReissueBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createScannerPaperExchangeReissueResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createScannerPaperExchangeReissueResponseSuccess>(getCreateScannerPaperExchangeReissueUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createScannerPaperExchangeReissueBody)
+  }
+);}
+
+
+export type putScannerPaperExchangePrintConfirmationResponse204 = {
+  data: void
+  status: 204
+}
+
+export type putScannerPaperExchangePrintConfirmationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putScannerPaperExchangePrintConfirmationResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type putScannerPaperExchangePrintConfirmationResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type putScannerPaperExchangePrintConfirmationResponseSuccess = (putScannerPaperExchangePrintConfirmationResponse204) & {
+  headers: Headers;
+};
+export type putScannerPaperExchangePrintConfirmationResponseError = (putScannerPaperExchangePrintConfirmationResponse401 | putScannerPaperExchangePrintConfirmationResponse403 | putScannerPaperExchangePrintConfirmationResponse503) & {
+  headers: Headers;
+};
+
+export const getPutScannerPaperExchangePrintConfirmationUrl = () => {
+
+
+
+
+  return `/v1/scanner/paper-exchange/print-confirmation`
+}
+
+/**
+ * ADR-0708. 다시 불러도 같다. 그 회차의 표가 아니거나 종이로 바꾸지 않은 표는 세지 않는다
+ * @summary 종이가 모두 나왔다고 확인. 그 뒤에는 현장 책임자만 다시 뽑는다
+ */
+export const putScannerPaperExchangePrintConfirmation = async (putScannerPaperExchangePrintConfirmationBody: PutScannerPaperExchangePrintConfirmationBody, options?: Parameters<typeof orvalFetch>[1]): Promise<putScannerPaperExchangePrintConfirmationResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<putScannerPaperExchangePrintConfirmationResponseSuccess>(getPutScannerPaperExchangePrintConfirmationUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(putScannerPaperExchangePrintConfirmationBody)
   }
 );}
 

@@ -416,6 +416,9 @@ service SupportCaseService {
   // 분쟁이나 수사가 진행 중인 문의를 보관 기간이 지나도 지우지 않게 표시하거나 푼다(PUT /v1/ops/cases/{caseId}/inquiry-hold, ADR-0551).
   // 같은 값을 다시 보내도 결과가 같다. 이미 지운 문의면 NOT_FOUND다.
   rpc SetInquiryRetentionHold(SetInquiryRetentionHoldRequest) returns (SetInquiryRetentionHoldResponse);
+
+  // 답을 기다리는 문의를 오래된 차례로 읽는다(GET /v1/ops/unanswered-inquiries, ADR-0709). 문의한 계정과 본문은 싣지 않는다.
+  rpc ListUnansweredInquiries(ListUnansweredInquiriesRequest) returns (ListUnansweredInquiriesResponse);
 }
 
 // 문의 상태(openapi `Inquiry.status`).
@@ -530,6 +533,8 @@ message AddInquiryReplyRequest {
   string body = 4;
   // 담당자 관리 계정 ID. 문의 기록과 팬 알림에는 싣지 않는다(docs/data.md 고객 문의).
   string acted_by = 5;
+  // true면 아직 답하지 않은 문의에만 남긴다(묶어 답하기, ADR-0709). 이미 답한 문의면 INQUIRY_ANSWERED다
+  bool only_if_unanswered = 6;
 }
 
 // 답변·진행 경과 남기기의 업무 결과.
@@ -539,6 +544,8 @@ enum InquiryReplyResult {
   INQUIRY_REPLY_RESULT_RECORDED = 1;
   // 닫힌 문의라 남기지 않았다(REST 409)
   INQUIRY_REPLY_RESULT_INQUIRY_CLOSED = 2;
+  // 이미 답한 문의라 남기지 않았다(only_if_unanswered일 때만)
+  INQUIRY_REPLY_RESULT_INQUIRY_ANSWERED = 3;
 }
 
 message AddInquiryReplyResponse {
@@ -547,6 +554,30 @@ message AddInquiryReplyResponse {
   InquiryMessage message = 2;
   // 호출 뒤의 문의 상태
   InquiryStatus status = 3;
+}
+
+message ListUnansweredInquiriesRequest {
+  // 문의 유형 코드(openapi `InquiryCategory`). category와 event_id 가운데 하나는 있어야 한다
+  string category = 1;
+  // 관련 주문의 회차. 0191 앞에 접수한 문의에는 회차가 없다
+  string event_id = 2;
+  // 1~100 [가정]
+  int32 limit = 3;
+}
+
+message UnansweredInquiry {
+  string inquiry_id = 1;
+  string number = 2;
+  string category = 3;
+  string title = 4;
+  google.protobuf.Timestamp created_at = 5;
+  // 한 번 답한 뒤 팬이 다시 물었다
+  bool answered_before = 6;
+}
+
+message ListUnansweredInquiriesResponse {
+  repeated UnansweredInquiry items = 1;
+  bool has_more = 2;
 }
 
 message CloseInquiryRequest {

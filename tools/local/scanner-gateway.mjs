@@ -21,7 +21,7 @@ const IDENTITY_PATHS = new Set(['/v1/scanner/device-authorizations', '/v1/scanne
 /** 기기에서 로그아웃(DELETE /v1/scanner/sessions/{sessionId}). 기기 증명만 받고 identity-svc가 처리한다 */
 const SIGN_OUT_PREFIX = '/v1/scanner/sessions';
 /** 매표소(ADR-0648, deploy/gateways/routes/gw-scanner.yaml과 같은 나눔) */
-const PURCHASE_PREFIXES = ['/v1/scanner/box-offices', '/v1/scanner/walkup-sales', '/v1/scanner/invitations'];
+const PURCHASE_PREFIXES = ['/v1/scanner/box-offices', '/v1/scanner/walkup-sales', '/v1/scanner/invitations', '/v1/scanner/paper-exchange'];
 const UNAUTHORIZED = '{"type":"about:blank","title":"Unauthorized","status":401}';
 
 const under = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`);

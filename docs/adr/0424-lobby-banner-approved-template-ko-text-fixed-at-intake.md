@@ -1,6 +1,6 @@
 # ADR-0424: 명령 7 대기실 공지는 접수 때 승인 템플릿의 ko 문구 하나를 고정해 싣는다
 
-- **상태**: 채택(2026-12-04, 감독 결정 — 계획 [docs/review/plans/F-03-5-close.md](../review/plans/F-03-5-close.md) '감독 결정' 1·2·4). [ADR-0365](0365-apply-control-dispatch-version-ledger-receiver-fields-settings-apply-check.md) 결정 2 '바꿈'이 F-03-5로 넘긴 보류(명령 7의 바라는 상태 꼴과 `q:{event:E}:notice` `banner`에 싣는 것)를 닫는다.
+- **상태**: 채택(2026-12-04, 감독 결정 — 계획 [docs/review/plans/F-03-5-close.md](../review/plans/F-03-5-close.md) '감독 결정' 1·2·4). [ADR-0365](0365-apply-control-dispatch-version-ledger-receiver-fields-settings-apply-check.md) 결정 2 '바꿈'이 F-03-5로 넘긴 보류(명령 7의 바라는 상태 꼴과 `q:{event:E}:notice` `banner`에 싣는 것)를 닫는다. 2026-12-31 [ADR-0709](0709-next-notice-time-and-group-replies.md)가 바라는 상태에 다음 안내 시각 `nextNotice`를 더했다.
 - **관련**: [docs/features/control-tower.md](../features/control-tower.md) §3 명령 7, [docs/data.md](../data.md) §3 `q:{event:E}:notice`, openapi `QueueState.banner`·`listOpsNoticeTemplates`·`updateOpsNoticeTemplate`, `docs/api/proto/peaket/control/v1/control.proto` `CONTROL_KIND_LOBBY_BANNER`, [ADR-0208](0208-queue-room-lobby-tabs-grace-logout.md) 결정 8, [ADR-0340](0340-ops-command-lifecycle-dry-run-expiry-revert-actor-refs.md) 결정 9
 - **관련 ID**: OPS-410, C-T29
 

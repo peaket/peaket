@@ -183,6 +183,7 @@ export const ListTicketsResponse = zod.object({
   "enteredAt": zod.iso.datetime({"offset":true}).nullish().describe('마지막 입장 시각(ScannedIn). 입장 전이면 null'),
   "exitedAt": zod.iso.datetime({"offset":true}).nullish().describe('마지막 기록이 퇴장(ScannedOut)이면 그 시각. 안에 있거나 입장 전이면 null(재입장을 허용하는 회차)'),
   "admissionKeyId": zod.string().nullish().describe('이 표에 지금 이어진 입장 기기 키의 keyId(QR v1에 실리는 공개 값). 이어진 기기가 없으면 null. 월렛은 이 브라우저의 키와 같을 때만 QR을 보인다(ADR-0685)'),
+  "paperIssuedAt": zod.iso.datetime({"offset":true}).nullish().describe('매표소에서 종이 표로 바꾼 시각(ADR-0708). 바꿨으면 휴대폰 QR을 쓸 수 없어 월렛이 QR 대신 안내를 보인다. 아니면 null'),
   "seller": zod.object({
   "legalName": zod.string(),
   "representative": zod.string(),
@@ -667,6 +668,7 @@ export const GetTicketResponse = zod.object({
   "enteredAt": zod.iso.datetime({"offset":true}).nullish().describe('마지막 입장 시각(ScannedIn). 입장 전이면 null'),
   "exitedAt": zod.iso.datetime({"offset":true}).nullish().describe('마지막 기록이 퇴장(ScannedOut)이면 그 시각. 안에 있거나 입장 전이면 null(재입장을 허용하는 회차)'),
   "admissionKeyId": zod.string().nullish().describe('이 표에 지금 이어진 입장 기기 키의 keyId(QR v1에 실리는 공개 값). 이어진 기기가 없으면 null. 월렛은 이 브라우저의 키와 같을 때만 QR을 보인다(ADR-0685)'),
+  "paperIssuedAt": zod.iso.datetime({"offset":true}).nullish().describe('매표소에서 종이 표로 바꾼 시각(ADR-0708). 바꿨으면 휴대폰 QR을 쓸 수 없어 월렛이 QR 대신 안내를 보인다. 아니면 null'),
   "seller": zod.object({
   "legalName": zod.string(),
   "representative": zod.string(),

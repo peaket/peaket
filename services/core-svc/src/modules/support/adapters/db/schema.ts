@@ -40,6 +40,8 @@ export const inquiry = pgTable(
     accountId: uuid('account_id').notNull(),
     category: text('category').notNull(),
     orderRef: text('order_ref'),
+    /** 관련 주문의 회차(0191, ADR-0709). 굿즈 주문이거나 주문 없이 물었으면 비어 있다 */
+    eventId: uuid('event_id'),
     title: text('title').notNull(),
     status: text('status').notNull().default('RECEIVED'),
     caseId: uuid('case_id'),
@@ -71,6 +73,7 @@ export const inquiry = pgTable(
     check('inquiry_close_request_closed_check', sql`${t.closeRequestId} is null or ${t.status} = 'CLOSED'`),
     unique('inquiry_close_request_id_key').on(t.closeRequestId),
     index('inquiry_account_created_idx').on(t.accountId, t.createdAt),
+    index('inquiry_unanswered_idx').on(t.createdAt, t.id).where(sql`${t.status} in ('RECEIVED', 'IN_PROGRESS')`),
   ],
 );
 

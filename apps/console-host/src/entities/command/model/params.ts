@@ -45,6 +45,8 @@ const FIELDS: Record<string, { label: string; text: (v: unknown) => string }> = 
   flag: { label: '끌 기능', text: named(FEATURE_LABELS) },
   templateId: { label: '문구 템플릿', text: textOf },
   banner: { label: '공지 문구', text: (v) => (isObject(v) && typeof v.ko === 'string' ? v.ko : textOf(v)) },
+  nextNoticeAt: { label: '다음 안내 시각', text: (v) => (typeof v === 'string' ? kstDateTime(v) : textOf(v)) },
+  nextNotice: { label: '시각 뒤에 붙는 문장', text: (v) => (isObject(v) && isObject(v.texts) && typeof v.texts.ko === 'string' ? v.texts.ko : textOf(v)) },
   toPg: { label: '보낼 결제사', text: named(PG_LABELS) },
   pg: { label: '다시 열 결제사', text: named(PG_LABELS) },
   primaryPg: { label: '기본 결제사', text: named(PG_LABELS) },

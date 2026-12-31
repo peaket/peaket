@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { QueueStateNextNotice } from './queueStateNextNotice';
 import type { QueueStateSaleStatus } from './queueStateSaleStatus';
 
 /**
@@ -44,6 +45,8 @@ export interface QueueState {
   removedBitmap?: string;
   /** 관제 명령 7의 운영 공지(승인 템플릿의 ko 문구, ADR-0424). 회차 공지, 없으면 전체 범위 공지이고 모든 구간에 같다. 없으면 공지가 없다. 대기 화면뿐 아니라 로비(셔플 전 참가자, SCR-007 ⑤)와 좌석 선택 화면(SCR-010)도 구간 0 파일의 이 칸을 읽는다(소유자 결정 2026-12-05, ADR-0437). 화면은 글자로만 그린다 */
   banner?: string;
+  /** 그 공지의 다음 안내 시각(ADR-0709). 운영자가 시각을 골랐고 아직 지나지 않았을 때만 있다. 문장은 서버가 네 언어 틀에 채운 것이고 다시 시작하는 시각이 아니라고 적혀 있다. 화면은 atMs가 지나면 문장을 거둔다 */
+  nextNotice?: QueueStateNextNotice;
   /** 파일을 만든 서버 시각(유닉스 밀리초). 생성은 매초 경계에 한다(추천 적용 2026-10-28, ADR-0110) */
   generatedAtMs?: number;
   /**

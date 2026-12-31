@@ -414,6 +414,13 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/ops/cases
+        # 묶어 답하기(ADR-0709)
+        - path:
+            type: PathPrefix
+            value: /v1/ops/unanswered-inquiries
+        - path:
+            type: PathPrefix
+            value: /v1/ops/inquiry-group-replies
         - path:
             type: PathPrefix
             value: /v1/ops/command-dry-runs

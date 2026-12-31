@@ -287,6 +287,11 @@ export type createTicketDeviceKeyResponse404 = {
   status: 404
 }
 
+export type createTicketDeviceKeyResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type createTicketDeviceKeyResponse422 = {
   data: ProblemResponse
   status: 422
@@ -305,7 +310,7 @@ export type createTicketDeviceKeyResponse503 = {
 export type createTicketDeviceKeyResponseSuccess = (createTicketDeviceKeyResponse201) & {
   headers: Headers;
 };
-export type createTicketDeviceKeyResponseError = (createTicketDeviceKeyResponse403 | createTicketDeviceKeyResponse404 | createTicketDeviceKeyResponse422 | createTicketDeviceKeyResponse429 | createTicketDeviceKeyResponse503) & {
+export type createTicketDeviceKeyResponseError = (createTicketDeviceKeyResponse403 | createTicketDeviceKeyResponse404 | createTicketDeviceKeyResponse409 | createTicketDeviceKeyResponse422 | createTicketDeviceKeyResponse429 | createTicketDeviceKeyResponse503) & {
   headers: Headers;
 };
 

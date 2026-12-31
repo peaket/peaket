@@ -63,6 +63,7 @@ export {
 export { DrizzleOrderWrites, ORDER_HOLD_KEY, type DrizzleOrderWritesOptions } from './adapters/db/drizzle-order-writes.js';
 export { DrizzleBookingNumbers } from './adapters/db/drizzle-booking-numbers.js';
 export { DrizzleBookingNoticeReader } from './adapters/db/drizzle-booking-notice.js';
+export { DrizzleBookedOrders } from './adapters/db/drizzle-booked-orders.js';
 export { DrizzleOrderLookup } from './adapters/db/drizzle-order-lookup.js';
 export { BOOKING_NOTICE_READER, NoticeViewController, NoticeViewTokenGuard } from './inbound/notice-view.controller.js';
 export { ORDER_LOOKUP_CONFIGS, ORDER_LOOKUP_READER, OrderLookupController, OrderLookupTokenGuard } from './inbound/order-lookup.controller.js';

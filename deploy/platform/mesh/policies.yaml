@@ -1694,6 +1694,14 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/purchase/sa/purchase-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.ticket.v1.PaperExchangeService/*
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/core/sa/core-svc
       to:
         - operation:

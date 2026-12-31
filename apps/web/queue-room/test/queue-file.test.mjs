@@ -1,7 +1,7 @@
 // 대기 상태 파일 읽기·앞 인원·예상 대기·단조 읽기·폴링 주기(docs/frontend.md §3.4·§5.1, queue-admission §4, ADR-0207)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aheadCount, etaSeconds, MonotonicReader, nextDelayMs, parseQueueState, popcountPrefix, purchaseUnlikely, segmentOf } from '../src/live/queue-file.ts';
+import { aheadCount, etaSeconds, MonotonicReader, nextDelayMs, noticeTextOf, parseQueueState, popcountPrefix, purchaseUnlikely, segmentOf } from '../src/live/queue-file.ts';
 
 const bitmapWith = (bits) => {
   const b = Buffer.alloc(125);
@@ -78,4 +78,13 @@ test('FE-T4 폴링 주기: 거리별 0.5·5·20초, 실패 늘림(상한 60초),
   assert.equal(nextDelayMs(at(100, 2), 0, false, null, () => 0), 400, '하한이 없으면 −20%');
   assert.equal(nextDelayMs(at(100, 0, { mySegment: 2, servingSegment: 1 }), 0, false, null, mid), 500, '속도 0, 다음 구간');
   assert.equal(nextDelayMs(at(100, 0, { mySegment: 3, servingSegment: 1 }), 0, false, null, mid), 20_000, '속도 0, 먼 구간');
+});
+
+test('C-T80 ⑥ 대기 화면의 공지에는 다음 안내 문장이 붙고, 그 시각이 되면 문장만 빠진다', () => {
+  const next = { atMs: 5_000, texts: { ko: '다음 안내는 20:00에 이 자리에 올립니다.', en: 'e', ja: 'j', zh: 'z' } };
+  const f = file({ banner: '확인하고 있습니다.', nextNotice: next });
+  assert.equal(noticeTextOf(f, 4_999), '확인하고 있습니다. 다음 안내는 20:00에 이 자리에 올립니다.');
+  assert.equal(noticeTextOf(f, 5_000), '확인하고 있습니다.');
+  assert.equal(noticeTextOf(file({ nextNotice: next }), 0), undefined);
+  assert.equal(noticeTextOf(file({ banner: '공지', nextNotice: { atMs: 'x', texts: {} } }), 0), '공지');
 });

@@ -7,7 +7,7 @@ import { caseRequestFor, firstInquiryMessage, inquiryPurgeable, inquiryRetention
 const NOW = Date.parse('2032-01-10T00:00:00.000Z');
 const at = (iso: string) => Date.parse(iso);
 const closed = (o: Partial<InquiryRecord>): InquiryRecord => ({
-  id: randomUUID(), number: 'Q-2612-0001', accountId: randomUUID(), category: 'OTHER', orderRef: null, title: '보관 기간 시험 문의', createdAtMs: at('2026-12-01T00:00:00Z'),
+  id: randomUUID(), number: 'Q-2612-0001', accountId: randomUUID(), category: 'OTHER', orderRef: null, eventId: null, title: '보관 기간 시험 문의', createdAtMs: at('2026-12-01T00:00:00Z'),
   status: 'CLOSED', caseId: null, answeredAtMs: null, fanViewedAtMs: null, closedAtMs: at('2026-12-20T00:00:00Z'), purgeAtMs: at('2027-12-20T00:00:00Z'), ...o,
 });
 

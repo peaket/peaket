@@ -734,7 +734,7 @@ docs/design/d5 §9.1의 '문의 답변·진행 경과'(거래·안전, 문의한
 - **종류**: `INQUIRY_REPLIED` 하나로 답변(`ANSWER`)과 진행 경과(`PROGRESS`)를 함께 다룬다. 거래·안전 알림이고 밤에도 보낸다(§7.2).
 - **받는 사람·채널**: 문의한 계정이다. 이메일 하나와 그 계정의 살아 있는 웹 푸시 구독마다 작업 하나(§4.3). 알림함에는 답변·진행 경과 하나당 한 줄이 남고 분류는 `SUPPORT`다(§4.11).
 - **문안 변수**: `replyKind`(`ANSWER`·`PROGRESS`), `number`(접수 번호 Q-YYMM-NNNN), `url`(`/help/inquiries/{inquiryId}`) 셋뿐이다. 문의 제목·본문 원문·답변 본문·담당자 계정·계정 표시는 `notification_job.vars`·알림함·로그에 싣지 않는다(§12).
-- **중복 키**: `INQUIRY_REPLIED:{inquiryId}:{requestId}:{accountId}:{채널}`이다. `requestId`는 ops 감사 기록 ID라 같은 요청을 다시 보내도 알림은 하나다. 새 답변·진행 경과는 `requestId`가 달라 각각 한 번 알린다.
+- **중복 키**: `INQUIRY_REPLIED:{inquiryId}:{requestId}:{accountId}:{채널}`이다. `requestId`는 ops 감사 기록 ID라 같은 요청을 다시 보내도 알림은 하나다. 새 답변·진행 경과는 `requestId`가 달라 각각 한 번 알린다. 묶어 답하기(ADR-0709)는 건마다 다른 `requestId`를 쓴다. 그래서 받는 사람마다 알림이 하나씩 간다.
 - **실패**: 기록은 이미 저장됐다. 알림 적재가 실패하면 gRPC가 INTERNAL로 답해 ops가 같은 `request_id`로 다시 보내고, 중복 키가 두 번째 알림을 거른다. 그래서 기록과 알림 사이에 프로세스가 죽어도 다음 재시도에서 알림이 한 번 적힌다(작은 틈은 남는다).
 - **문안**: 답변은 제목 '문의에 답변이 등록되었습니다', 본문 '접수 번호 {number}. 피켓 고객센터가 답변을 남겼습니다. 문의 상세에서 확인해 주세요.'다. 진행 경과는 제목 '문의 진행 경과가 등록되었습니다', 본문의 '답변을'이 '진행 경과를'로 바뀐다. 링크는 그 문의 상세(`/help/inquiries/{inquiryId}`)다.
 - **자동 닫기와의 관계**: 답변 뒤 14일 [가정] 동안 추가 문의가 없으면 support의 주기 작업이 문의를 닫는다(docs/data.md `inquiry.closed_at`). 닫힘은 새 알림을 보내지 않는다.

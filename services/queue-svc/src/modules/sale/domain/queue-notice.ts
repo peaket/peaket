@@ -21,6 +21,15 @@ export const QUEUE_NOTICE_FIELDS: Readonly<Record<QueueNoticeKind, { readonly va
   CONTROL_KIND_STATE_DEGRADED: { value: 'stateDegraded', rev: 'stateDegradedRev', cmd: 'stateDegradedCmd' },
 });
 
+/** 배너와 함께 바뀌는 다음 안내 시각의 칸(JSON, ADR-0709). 배너의 판을 함께 쓴다 */
+export const NEXT_NOTICE_FIELD = 'bannerNext';
+
+/** 다음 안내 시각과 네 언어 문장. 문장은 ops-svc가 틀에 채워 보낸다 */
+export interface NextNotice {
+  readonly atMs: number;
+  readonly texts: { readonly ko: string; readonly en: string; readonly ja: string; readonly zh: string };
+}
+
 /** notice 한 칸 쓰기. value가 null이면 값 칸을 지운다(배너 내리기) */
 export interface QueueNoticeWrite {
   /** 회차 ID 또는 PLATFORM */
@@ -28,9 +37,13 @@ export interface QueueNoticeWrite {
   readonly kind: QueueNoticeKind;
   /** 저장할 글('1'·'0' 또는 배너 글). null은 칸 지움 */
   readonly value: string | null;
+  /** 배너만: 함께 둘 다음 안내 시각(JSON). null이면 지운다 */
+  readonly nextNotice?: string | null;
   readonly revision: number;
   readonly commandId: string;
 }
+
+type NoticeValue = Pick<QueueNoticeWrite, 'value' | 'nextNotice'>;
 
 export const QUEUE_NOTICES = Symbol('queue.QueueNotices');
 /** notice 비교하고 쓰기. 판이 그 종류의 판 칸보다 클 때만 쓰고, 쓴 뒤(또는 지금)의 판을 돌려준다. 실패하면 던진다 */
@@ -52,6 +65,22 @@ function objectOf(json: string): Record<string, unknown> | undefined {
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
 }
 
+/** 한 줄로 그릴 수 있는 글인가: 1~500자, NFC, 제어·양방향 제어 문자 없음 */
+function isLineText(v: unknown): v is string {
+  if (typeof v !== 'string') return false;
+  const length = [...v].length;
+  return length > 0 && length <= LOBBY_BANNER_MAX && v.normalize('NFC') === v && !CONTROL.test(v) && !BIDI.test(v);
+}
+
+/** 저장한 JSON이나 받은 값에서 다음 안내 시각을 읽는다. 모양이 틀리면 undefined */
+export function nextNoticeOf(v: unknown): NextNotice | undefined {
+  if (typeof v !== 'object' || v === null) return undefined;
+  const { atMs, texts } = v as { atMs?: unknown; texts?: unknown };
+  if (typeof atMs !== 'number' || !Number.isSafeInteger(atMs) || atMs <= 0 || typeof texts !== 'object' || texts === null) return undefined;
+  const { ko, en, ja, zh } = texts as Record<string, unknown>;
+  return isLineText(ko) && isLineText(en) && isLineText(ja) && isLineText(zh) ? { atMs, texts: { ko, en, ja, zh } } : undefined;
+}
+
 /** 칸이 key 하나뿐인가 */
 function hasOnly(v: Record<string, unknown>, key: string): boolean {
   const keys = Object.keys(v);
@@ -65,24 +94,24 @@ function flagValueOf(v: Record<string, unknown>, key: string): { readonly value:
   return { value: on ? '1' : '0' };
 }
 
-/** {"banner": 글 | null} → 글 또는 null(배너 내리기) */
-function bannerValueOf(v: Record<string, unknown>): { readonly value: string | null } | undefined {
-  if (!hasOnly(v, 'banner')) return undefined;
-  const banner = v.banner;
-  if (banner === null) return { value: null };
-  if (typeof banner !== 'string') return undefined;
-  const length = [...banner].length;
-  if (length === 0 || length > LOBBY_BANNER_MAX || banner.normalize('NFC') !== banner || CONTROL.test(banner) || BIDI.test(banner)) return undefined;
-  return { value: banner };
+/** {"banner": 글 | null, "nextNotice"?: 다음 안내} → 저장할 두 값. 배너를 내리면 다음 안내도 지운다 */
+function bannerValueOf(v: Record<string, unknown>): NoticeValue | undefined {
+  const { banner, nextNotice, ...others } = v;
+  if (Object.keys(others).length > 0) return undefined;
+  if (banner === null) return nextNotice === undefined ? { value: null, nextNotice: null } : undefined;
+  if (!isLineText(banner)) return undefined;
+  if (nextNotice === undefined) return { value: banner, nextNotice: null };
+  const next = nextNoticeOf(nextNotice);
+  return next && { value: banner, nextNotice: JSON.stringify(next) };
 }
 
 /**
  * 종류마다의 바라는 상태를 저장할 값으로 바꾼다(ADR-0365 결정 2). 모르는 칸·틀린 꼴이면 undefined(받는 층이 INVALID_ARGUMENT, 쓰기 0).
  * - SALE_PAUSE: {"paused": bool} → '1'·'0'
- * - LOBBY_BANNER: {"banner": 글 | null} → 글(1~500자, NFC, 제어·양방향 제어 문자 없음) 또는 null
+ * - LOBBY_BANNER: {"banner": 글 | null, "nextNotice"?} → 글(1~500자, NFC, 제어·양방향 제어 문자 없음) 또는 null과, 다음 안내 시각(ADR-0709)
  * - STATE_DEGRADED: {"stateDegraded": bool} → '1'·'0'
  */
-export function noticeValueOf(kind: QueueNoticeKind, json: string): { readonly value: string | null } | undefined {
+export function noticeValueOf(kind: QueueNoticeKind, json: string): NoticeValue | undefined {
   const v = objectOf(json);
   if (!v) return undefined;
   switch (kind) {

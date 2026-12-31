@@ -1,7 +1,7 @@
 // ops-svc → core-svc SupportCaseService(core.proto)의 응용. 팬 경로와 달리 관리자 본인 확인 없이 ops 내부 호출만 받는다.
 // request_id는 ops 감사 기록 ID이고, 같은 request_id에 같은 내용이면 처음 결과, 다른 내용이면 InquiryRequestConflictError다.
 import { createHash } from 'node:crypto';
-import { graphemeLength, inquiryMessage, normalizeInquiryText, type InquiryMessageRecord, type InquiryRecord, type InquiryRetentionHold } from '../domain/inquiry.js';
+import { graphemeLength, inquiryMessage, normalizeInquiryText, type InquiryCategory, type InquiryMessageRecord, type InquiryRecord, type InquiryRetentionHold } from '../domain/inquiry.js';
 import type { InquiryReplyNotifier, InquiryStore } from '../domain/ports.js';
 
 export type InquiryReplyKind = 'ANSWER' | 'PROGRESS';
@@ -26,7 +26,7 @@ export interface SupportCaseInquiry {
 }
 
 export interface SupportCaseReplyResult {
-  readonly result: 'RECORDED' | 'INQUIRY_CLOSED';
+  readonly result: 'RECORDED' | 'INQUIRY_CLOSED' | 'INQUIRY_ANSWERED';
   readonly inquiry: InquiryRecord;
   readonly message?: InquiryMessageRecord;
 }
@@ -62,7 +62,13 @@ export class SupportCases {
     return { inquiry, messages: await this.d.store.messages(inquiryId) };
   }
 
-  async addReply(i: { inquiryId: string; requestId: string; kind: InquiryReplyKind; body: string; actedBy: string }): Promise<SupportCaseReplyResult> {
+  /** 답을 기다리는 문의를 오래된 차례로 limit건까지 준다. 더 있으면 hasMore가 true다 */
+  async unanswered(q: { category: InquiryCategory | null; eventId: string | null; limit: number }): Promise<{ items: readonly InquiryRecord[]; hasMore: boolean }> {
+    const rows = await this.d.store.listUnanswered({ ...q, limit: q.limit + 1 });
+    return { items: rows.slice(0, q.limit), hasMore: rows.length > q.limit };
+  }
+
+  async addReply(i: { inquiryId: string; requestId: string; kind: InquiryReplyKind; body: string; actedBy: string; onlyIfUnanswered?: boolean }): Promise<SupportCaseReplyResult> {
     const body = normalizeInquiryText(i.body);
     const length = graphemeLength(body);
     if (length < 1 || length > 2_000) throw new SupportCaseInvalidRequest('답변은 1~2,000자여야 합니다');
@@ -73,11 +79,12 @@ export class SupportCases {
       inquiryId: i.inquiryId,
       requestId: i.requestId,
       requestHash: requestHash(['inquiry-reply', i.inquiryId, i.kind, body, i.actedBy]),
+      onlyIfUnanswered: i.onlyIfUnanswered === true,
       message,
       nowMs,
     });
     if (!out) throw new SupportCaseNotFound();
-    if (!out.message) return { result: 'INQUIRY_CLOSED', inquiry: out.inquiry };
+    if (!out.message) return { result: out.inquiry.status === 'CLOSED' ? 'INQUIRY_CLOSED' : 'INQUIRY_ANSWERED', inquiry: out.inquiry };
     // 기록을 저장한 뒤 알린다. 알림 적재가 실패하면 INTERNAL로 답해 ops가 같은 request_id로 다시 보내고,
     // notify의 중복 키가 같은 답변의 알림을 하나로 만든다(응답을 잃은 재시도에도 두 번 가지 않는다).
     await this.#notifier.notify({

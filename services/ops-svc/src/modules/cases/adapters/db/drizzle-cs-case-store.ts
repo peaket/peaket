@@ -265,6 +265,12 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHand
     return rows[0] ? toCase(rows[0]) : undefined;
   }
 
+  async openByTargets(kind: CsCaseKind, targetRefs: readonly string[]): Promise<CsCase[]> {
+    if (targetRefs.length === 0) return [];
+    const { rows } = await this.database.db.execute(sql`select ${COLUMNS} from cs_case where kind = ${kind} and target_ref in (${inList(targetRefs)}) and status <> 'RESOLVED'`);
+    return (rows as unknown as Row[]).map(toCase);
+  }
+
   async countOpen(kinds: readonly CsCaseKind[]): Promise<ReadonlyMap<CsCaseKind, number>> {
     if (kinds.length === 0) return new Map();
     const { rows } = await this.database.db.execute(sql`

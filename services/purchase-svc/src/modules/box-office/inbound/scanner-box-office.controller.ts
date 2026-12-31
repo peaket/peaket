@@ -46,7 +46,7 @@ const SELLER: ['box_office'] = ['box_office'];
 const BOTH: ['gate_lead', 'box_office'] = ['gate_lead', 'box_office'];
 
 /** 세션에서 읽은 요청자. 대리 승인 세션은 gate_staff라 역할 가드가 이미 막았다 */
-function actorOf(me: Principal, eventId?: string): WalkupActor {
+export function boxOfficeActorOf(me: Principal, eventId?: string): WalkupActor {
   const { role, deviceId } = me;
   if ((role !== 'gate_lead' && role !== 'box_office') || !me.eventId || !deviceId) throw new ForbiddenException();
   // 다른 회차의 매표소는 볼 수 없다
@@ -63,7 +63,7 @@ export class ScannerBoxOfficeController {
   @Roles(BOTH)
   @ContractRouteSchema({ params: GetScannerBoxOfficeParams, responses: { 200: GetScannerBoxOfficeResponse } })
   async view(@ContractParams(GetScannerBoxOfficeParams) p: z.output<typeof GetScannerBoxOfficeParams>, @CurrentPrincipal() me: Principal) {
-    return boxOfficeView(await answered(this.office.view(actorOf(me, p.eventId).eventId)));
+    return boxOfficeView(await answered(this.office.view(boxOfficeActorOf(me, p.eventId).eventId)));
   }
 
   @Put(':eventId')
@@ -75,7 +75,7 @@ export class ScannerBoxOfficeController {
     @ContractBody(PutScannerBoxOfficeBody) body: z.output<typeof PutScannerBoxOfficeBody>,
     @CurrentPrincipal() me: Principal,
   ) {
-    const actor = actorOf(me, p.eventId);
+    const actor = boxOfficeActorOf(me, p.eventId);
     return boxOfficeView(await answered(body.status === 'OPEN' ? this.office.open(actor) : this.office.close(actor)));
   }
 
@@ -83,7 +83,7 @@ export class ScannerBoxOfficeController {
   @Roles(BOTH)
   @ContractRouteSchema({ params: ListScannerBoxOfficeSeatsParams, responses: { 200: ListScannerBoxOfficeSeatsResponse } })
   async seats(@ContractParams(ListScannerBoxOfficeSeatsParams) p: z.output<typeof ListScannerBoxOfficeSeatsParams>, @CurrentPrincipal() me: Principal) {
-    return { items: (await answered(this.office.freeSeats(actorOf(me, p.eventId).eventId))).map(seatView) };
+    return { items: (await answered(this.office.freeSeats(boxOfficeActorOf(me, p.eventId).eventId))).map(seatView) };
   }
 }
 
@@ -100,7 +100,7 @@ export class ScannerWalkupSalesController {
   @Roles(BOTH)
   @ContractRouteSchema({ query: ListScannerWalkupSalesQueryParams, responses: { 200: ListScannerWalkupSalesResponse } })
   async list(@ContractQuery(ListScannerWalkupSalesQueryParams) q: z.output<typeof ListScannerWalkupSalesQueryParams>, @CurrentPrincipal() me: Principal) {
-    const actor = actorOf(me);
+    const actor = boxOfficeActorOf(me);
     const [sales, event] = await answered(Promise.all([this.sales.list(actor, q.status), this.office.event(actor.eventId)]));
     return { items: sales.map((s) => saleView(s, actor, this.clock.now(), event.eventStartsAtMs)) };
   }
@@ -111,7 +111,7 @@ export class ScannerWalkupSalesController {
   @Idempotent({ operation: 'CREATE_WALKUP_SALE' })
   @ContractRouteSchema({ headers: CreateScannerWalkupSaleHeader, body: CreateScannerWalkupSaleBody, responses: { 201: CreateScannerWalkupSaleResponse } })
   async hold(@ContractBody(CreateScannerWalkupSaleBody) body: z.output<typeof CreateScannerWalkupSaleBody>, @IdempotencyRequest() idem: IdempotencyRequest, @CurrentPrincipal() me: Principal) {
-    const actor = actorOf(me);
+    const actor = boxOfficeActorOf(me);
     return this.#view(this.sales.hold({ actor, seatIds: body.seatIds, idempotencyKey: idem.key }), actor);
   }
 
@@ -119,7 +119,7 @@ export class ScannerWalkupSalesController {
   @Roles(BOTH)
   @ContractRouteSchema({ params: GetScannerWalkupSaleParams, responses: { 200: GetScannerWalkupSaleResponse } })
   async one(@ContractParams(GetScannerWalkupSaleParams) p: z.output<typeof GetScannerWalkupSaleParams>, @CurrentPrincipal() me: Principal) {
-    const actor = actorOf(me);
+    const actor = boxOfficeActorOf(me);
     return this.#view(this.sales.get(p.saleId, actor), actor);
   }
 
@@ -128,7 +128,7 @@ export class ScannerWalkupSalesController {
   @Roles(BOTH)
   @ContractRouteSchema({ params: DeleteScannerWalkupSaleParams, responses: { 200: DeleteScannerWalkupSaleResponse } })
   async abandon(@ContractParams(DeleteScannerWalkupSaleParams) p: z.output<typeof DeleteScannerWalkupSaleParams>, @CurrentPrincipal() me: Principal) {
-    const actor = actorOf(me);
+    const actor = boxOfficeActorOf(me);
     return this.#view(this.sales.abandon(p.saleId, actor), actor);
   }
 
@@ -137,7 +137,7 @@ export class ScannerWalkupSalesController {
   @Roles(SELLER)
   @ContractRouteSchema({ params: PutScannerWalkupSalePaymentParams, responses: { 202: PutScannerWalkupSalePaymentResponse } })
   async pay(@ContractParams(PutScannerWalkupSalePaymentParams) p: z.output<typeof PutScannerWalkupSalePaymentParams>, @CurrentPrincipal() me: Principal) {
-    const actor = actorOf(me);
+    const actor = boxOfficeActorOf(me);
     return this.#view(this.sales.startPayment(p.saleId, actor), actor);
   }
 
@@ -145,7 +145,7 @@ export class ScannerWalkupSalesController {
   @Roles(BOTH)
   @ContractRouteSchema({ params: ListScannerWalkupSaleTicketsParams, responses: { 200: ListScannerWalkupSaleTicketsResponse } })
   async tickets(@ContractParams(ListScannerWalkupSaleTicketsParams) p: z.output<typeof ListScannerWalkupSaleTicketsParams>, @CurrentPrincipal() me: Principal) {
-    return { items: (await answered(this.sales.tickets(p.saleId, actorOf(me)))).map(printView) };
+    return { items: (await answered(this.sales.tickets(p.saleId, boxOfficeActorOf(me)))).map(printView) };
   }
 
   @Put(':saleId/print-confirmation')
@@ -153,7 +153,7 @@ export class ScannerWalkupSalesController {
   @Roles(BOTH)
   @ContractRouteSchema({ params: PutScannerWalkupSalePrintConfirmationParams, responses: { 200: PutScannerWalkupSalePrintConfirmationResponse } })
   async printed(@ContractParams(PutScannerWalkupSalePrintConfirmationParams) p: z.output<typeof PutScannerWalkupSalePrintConfirmationParams>, @CurrentPrincipal() me: Principal) {
-    const actor = actorOf(me);
+    const actor = boxOfficeActorOf(me);
     return this.#view(this.sales.confirmPrint(p.saleId, actor), actor);
   }
 
@@ -168,7 +168,7 @@ export class ScannerWalkupSalesController {
     @CurrentPrincipal() me: Principal,
   ) {
     // 되풀이해도 한 번만 새로 뽑는다: 인쇄를 확인하기 전에는 같은 세대의 표를 다시 준다
-    return { items: (await answered(this.sales.reissue(p.saleId, actorOf(me), body.reason))).map(printView) };
+    return { items: (await answered(this.sales.reissue(p.saleId, boxOfficeActorOf(me), body.reason))).map(printView) };
   }
 
   @Put(':saleId/cancellation')
@@ -180,7 +180,7 @@ export class ScannerWalkupSalesController {
     @ContractBody(PutScannerWalkupSaleCancellationBody) body: z.output<typeof PutScannerWalkupSaleCancellationBody>,
     @CurrentPrincipal() me: Principal,
   ) {
-    const actor = actorOf(me);
+    const actor = boxOfficeActorOf(me);
     return this.#view(this.sales.cancel({ saleId: p.saleId, actor, reason: body.reason, ...(body.note ? { note: body.note } : {}) }), actor);
   }
 

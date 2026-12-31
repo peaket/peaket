@@ -36,7 +36,7 @@ export const PERSONAL_FIELD = /name|phone|mobile|tel$|email|mail|contact|holder|
 
 export function sampleState() {
   return stateOf({
-    tickets: [ticketOf(T, { keyId: 'ldN7EyqkmYs', publicKey: 'A70f5MAk1-Q6FQ8rhRJlHN-XSrPOqLJdnGxyvW5X2KOb' }), ticketOf(T2, undefined, { gateZone: '서문', status: 'REFUNDED', statusVersion: 4 })],
+    tickets: [ticketOf(T, { keyId: 'ldN7EyqkmYs', publicKey: 'A70f5MAk1-Q6FQ8rhRJlHN-XSrPOqLJdnGxyvW5X2KOb' }), ticketOf(T2, undefined, { gateZone: '서문', status: 'REFUNDED', statusVersion: 4, paperValidFromMs: Date.parse('2026-11-23T09:50:00.000Z') })],
     paperKeys: [{ keyId: 'zjms343TBFw', publicKey: 'AlGCFkhM2_4ke5-mOWhau3KR263eBQiOrdsglECREbNM' }],
     revoked: ['atN7EyqkmYs'],
     entries: [[T, { lastDirection: 'IN', lastAtMs: Date.parse('2026-11-23T09:59:00.000Z'), gateZone: '동문', source: 'LOCAL' }]],

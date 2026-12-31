@@ -194,6 +194,7 @@ export const GetScannerEventPackageResponse = zod.object({
   "keyId": zod.string().optional().describe('base64url 8바이트'),
   "publicKey": zod.string().optional().describe('압축 P-256 공개키 base64url')
 })).optional(),
+  "paperValidFrom": zod.iso.datetime({"offset":true}).optional().describe('온라인 표를 종이로 바꿨을 때만. 지금 유효한 종이의 발권 시각이고, 이보다 앞서 뽑은 종이는 받지 않는다(ADR-0708)'),
   "scanState": zod.object({
   "lastDirection": zod.enum(['IN', 'OUT']).optional(),
   "lastAt": zod.iso.datetime({"offset":true}).optional(),
@@ -1036,6 +1037,136 @@ export const CreateScannerInvitationTicketReissueResponse = zod.object({
   "qr": zod.string().describe('QR v2 글자(base45, docs/features/offline-gate.md §3 \'종이 표 QR\')')
 }).describe('종이 표 한 장에 찍을 값. QR 글자는 이 응답에만 싣는다'))
 })
+
+/**
+ * ADR-0708, docs/features/box-office.md §7.4. 고른 표를 모두 바꾸거나 하나도 바꾸지 않는다. 예매자 정보를 다시 견준다. 인쇄를 확인하기 전에 다시 부르면 같은 종이를 준다. 매표소 판매를 켜지 않은 회차에서도 된다
+ * @summary 온라인 표를 종이 표로 바꾸기. 그 표의 휴대폰 QR은 바로 못 쓴다
+ */
+export const CreateScannerPaperExchangeHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createScannerPaperExchangeBodyBookerBookingNumberRegExp = new RegExp('^[0-9]{13}$');
+export const createScannerPaperExchangeBodyBookerNameMax = 50;
+
+export const createScannerPaperExchangeBodyBookerPhoneLast4RegExp = new RegExp('^[0-9]{4}$');
+export const createScannerPaperExchangeBodyTicketIdsMax = 20;
+
+
+
+export const CreateScannerPaperExchangeBody = zod.object({
+  "booker": zod.object({
+  "bookingNumber": zod.string().regex(createScannerPaperExchangeBodyBookerBookingNumberRegExp).describe('예매번호 13자리'),
+  "name": zod.string().min(1).max(createScannerPaperExchangeBodyBookerNameMax).describe('신분증에 적힌 이름. 빈칸과 대소문자는 견주지 않는다'),
+  "phoneLast4": zod.string().regex(createScannerPaperExchangeBodyBookerPhoneLast4RegExp).describe('예매할 때 쓴 휴대폰 번호의 뒤 네 자리')
+}).strict().describe('예매를 찾고 예매자를 견주는 값(ADR-0708). 저장하거나 로그에 남기지 않는다'),
+  "ticketIds": zod.array(zod.uuid()).min(1).max(createScannerPaperExchangeBodyTicketIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : val)))).size === v.length)).meta({ "uniqueItems": true }),
+  "idChecked": zod.literal(true).describe('신분증의 이름과 얼굴을 눈으로 확인했다')
+}).strict()
+
+export const createScannerPaperExchangeResponseItemsItemPriceMin = 0;
+
+
+
+export const CreateScannerPaperExchangeResponse = zod.object({
+  "items": zod.array(zod.object({
+  "ticketId": zod.string(),
+  "seatLabel": zod.string(),
+  "tierName": zod.string(),
+  "price": zod.int().min(createScannerPaperExchangeResponseItemsItemPriceMin),
+  "gateZone": zod.string(),
+  "qr": zod.string().describe('QR v2 글자(base45, docs/features/offline-gate.md §3 \'종이 표 QR\')')
+}).describe('종이 표 한 장에 찍을 값. QR 글자는 이 응답에만 싣는다'))
+})
+
+/**
+ * ADR-0708, docs/features/box-office.md §7.4. 견주기는 서버가 한다. 개인정보가 주소에 남지 않게 POST 본문으로 받는다
+ * @summary 예매번호와 예매자 정보로 예매 찾기. 맞는지만 알리고 예매자 정보는 싣지 않는다
+ */
+export const createScannerPaperExchangeLookupBodyBookerBookingNumberRegExp = new RegExp('^[0-9]{13}$');
+export const createScannerPaperExchangeLookupBodyBookerNameMax = 50;
+
+export const createScannerPaperExchangeLookupBodyBookerPhoneLast4RegExp = new RegExp('^[0-9]{4}$');
+
+
+export const CreateScannerPaperExchangeLookupBody = zod.object({
+  "booker": zod.object({
+  "bookingNumber": zod.string().regex(createScannerPaperExchangeLookupBodyBookerBookingNumberRegExp).describe('예매번호 13자리'),
+  "name": zod.string().min(1).max(createScannerPaperExchangeLookupBodyBookerNameMax).describe('신분증에 적힌 이름. 빈칸과 대소문자는 견주지 않는다'),
+  "phoneLast4": zod.string().regex(createScannerPaperExchangeLookupBodyBookerPhoneLast4RegExp).describe('예매할 때 쓴 휴대폰 번호의 뒤 네 자리')
+}).strict().describe('예매를 찾고 예매자를 견주는 값(ADR-0708). 저장하거나 로그에 남기지 않는다')
+}).strict()
+
+export const CreateScannerPaperExchangeLookupResponse = zod.object({
+  "items": zod.array(zod.object({
+  "ticketId": zod.string(),
+  "seatLabel": zod.string(),
+  "gateZone": zod.string(),
+  "state": zod.string().describe('READY 바꿀 수 있음, PRINTING 바꿨고 인쇄 확인 전, ON_PAPER 종이로 줌(다시 뽑기만), ENTERED 이미 입장, TRANSFER_PENDING 양도 진행 중, TRANSFERRED 다른 사람에게 넘긴 표, ENDED 취소·환불·무효')
+}).describe('종이로 바꿀 수 있는지 보이는 표 한 장(ADR-0708). 예매자 정보는 없다'))
+})
+
+/**
+ * ADR-0708, docs/features/box-office.md §7.4. 예매자 정보와 신분증을 다시 확인한다. 입장 기록이 있으면 하지 않는다. 새 종이의 인쇄를 확인하기 전에 다시 부르면 같은 종이를 준다
+ * @summary 종이로 바꾼 표 다시 뽑기(현장 책임자). 앞서 뽑은 종이는 바로 못 쓴다
+ */
+export const CreateScannerPaperExchangeReissueHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createScannerPaperExchangeReissueBodyBookerBookingNumberRegExp = new RegExp('^[0-9]{13}$');
+export const createScannerPaperExchangeReissueBodyBookerNameMax = 50;
+
+export const createScannerPaperExchangeReissueBodyBookerPhoneLast4RegExp = new RegExp('^[0-9]{4}$');
+export const createScannerPaperExchangeReissueBodyTicketIdsMax = 20;
+
+
+
+export const CreateScannerPaperExchangeReissueBody = zod.object({
+  "booker": zod.object({
+  "bookingNumber": zod.string().regex(createScannerPaperExchangeReissueBodyBookerBookingNumberRegExp).describe('예매번호 13자리'),
+  "name": zod.string().min(1).max(createScannerPaperExchangeReissueBodyBookerNameMax).describe('신분증에 적힌 이름. 빈칸과 대소문자는 견주지 않는다'),
+  "phoneLast4": zod.string().regex(createScannerPaperExchangeReissueBodyBookerPhoneLast4RegExp).describe('예매할 때 쓴 휴대폰 번호의 뒤 네 자리')
+}).strict().describe('예매를 찾고 예매자를 견주는 값(ADR-0708). 저장하거나 로그에 남기지 않는다'),
+  "ticketIds": zod.array(zod.uuid()).min(1).max(createScannerPaperExchangeReissueBodyTicketIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : val)))).size === v.length)).meta({ "uniqueItems": true }),
+  "idChecked": zod.literal(true).describe('신분증의 이름과 얼굴을 눈으로 확인했다'),
+  "reason": zod.enum(['LOST', 'DAMAGED', 'PRINT_FAILED'])
+}).strict()
+
+export const createScannerPaperExchangeReissueResponseItemsItemPriceMin = 0;
+
+
+
+export const CreateScannerPaperExchangeReissueResponse = zod.object({
+  "items": zod.array(zod.object({
+  "ticketId": zod.string(),
+  "seatLabel": zod.string(),
+  "tierName": zod.string(),
+  "price": zod.int().min(createScannerPaperExchangeReissueResponseItemsItemPriceMin),
+  "gateZone": zod.string(),
+  "qr": zod.string().describe('QR v2 글자(base45, docs/features/offline-gate.md §3 \'종이 표 QR\')')
+}).describe('종이 표 한 장에 찍을 값. QR 글자는 이 응답에만 싣는다'))
+})
+
+/**
+ * ADR-0708. 다시 불러도 같다. 그 회차의 표가 아니거나 종이로 바꾸지 않은 표는 세지 않는다
+ * @summary 종이가 모두 나왔다고 확인. 그 뒤에는 현장 책임자만 다시 뽑는다
+ */
+export const putScannerPaperExchangePrintConfirmationBodyTicketIdsMax = 20;
+
+
+
+export const PutScannerPaperExchangePrintConfirmationBody = zod.object({
+  "ticketIds": zod.array(zod.uuid()).min(1).max(putScannerPaperExchangePrintConfirmationBodyTicketIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : val)))).size === v.length)).meta({ "uniqueItems": true })
+}).strict()
+
+export const PutScannerPaperExchangePrintConfirmationResponse = zod.void()
 
 /**
  * FR-066, ADR-0050 결정 2, ADR-0051 결정 11. 코드는 8자·10분·한 번. 책임자당 10분 5회 실패 제한 [가정]

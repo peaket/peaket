@@ -169,7 +169,7 @@ function degradedDeliveriesOf(params: Command['params'], kind: ControlKindName, 
  * - 1: admission-ctrl 리더. APPLY {"target", "untilMs": 보낸 시각 + 15분}, REVERT {"target": null, "resumeAtMs": 보낸 시각}
  * - 2: admission-ctrl 리더. APPLY {"paused": true, "expiresAtMs": 보낸 시각 + 10분}, EXTEND {"paused": true, "expiresAtMs": 새 만료}, REVERT·EXPIRE {"paused": false, "expiresAtMs": null}
  * - 3: purchase-svc·admission-ctrl·queue-svc 범위마다 {"paused": 참거짓}
- * - 7: queue-svc 범위 하나. APPLY {"banner": 접수 때 고정한 승인 템플릿 ko 문구(params.banner)}, REVERT·EXPIRE {"banner": null}(ADR-0424 결정 1·2)
+ * - 7: queue-svc 범위 하나. APPLY {"banner": 접수 때 고정한 승인 템플릿 ko 문구(params.banner), "nextNotice": 다음 안내 시각과 네 언어 문장(골랐을 때만, ADR-0709)}, REVERT·EXPIRE {"banner": null}(ADR-0424 결정 1·2)
  * - 11: admission-ctrl 리더 PLATFORM {"stopped": 참거짓}
  * - 6 대체 결제사 전환: APPLY는 times.pgRoutes로 범위마다 payment-svc·admission-ctrl(domain/pg-switch.ts), REVERT는 끄기만(해제 둘은 부르는 쪽이 새 판으로 따로 보낸다)
  * - 6 해제: APPLY만 payment-svc PLATFORM {"pg", "actor": times.actorAccountId}. 되돌리지 않는다
@@ -202,7 +202,8 @@ export function controlDeliveriesOf(c: Pick<Command, 'type' | 'params'>, phase: 
       // 고정한 글이 없거나 꼴이 틀리면 템플릿 ID를 공지 글로 보내지 않고 거절한다(RV-01)
       const fixed = c.params.banner;
       if (typeof fixed !== 'string' || lobbyBannerTextOf(fixed) !== fixed) return invalid('banner');
-      return [{ service: 'queue-svc', scope: scopes[0]!, kind, desiredStateJson: json({ banner: fixed }) }];
+      const { nextNotice } = c.params;
+      return [{ service: 'queue-svc', scope: scopes[0]!, kind, desiredStateJson: json({ banner: fixed, ...(nextNotice === undefined ? {} : { nextNotice }) }) }];
     }
     case 'AUTOMATION_STOP':
       return [{ service: 'admission-ctrl', scope: CONTROL_SCOPE_PLATFORM, kind, desiredStateJson: json({ stopped: !undo }) }];

@@ -33,6 +33,6 @@ export class SetQueueNotice {
     if (input.scope !== QUEUE_NOTICE_PLATFORM && !LOWER_UUID.test(input.scope)) throw new QueueNoticeRejected('scope');
     const parsed = noticeValueOf(input.kind, input.desiredStateJson);
     if (!parsed) throw new QueueNoticeRejected('desired_state_json');
-    return this.notices.write({ scope: input.scope, kind: input.kind, value: parsed.value, revision: input.version, commandId: input.commandId });
+    return this.notices.write({ scope: input.scope, kind: input.kind, ...parsed, revision: input.version, commandId: input.commandId });
   }
 }

@@ -8,6 +8,7 @@ import { StatTile } from '@peaket/ds/StatTile';
 import { FLAG_KINDS } from '../model/ops-flags';
 import { NO_SOURCE } from '../model/ops-read';
 import type { OpsDeviceView, OpsFlagRow, OpsPlacementView, OpsReadinessView, OpsView, OpsZoneView } from '../model/ops-view';
+import { SCANNER_ENTRIES_PER_MINUTE } from '../model/scanner-capacity';
 import { DeviceGuide } from './DeviceGuide';
 import { placementDialogId } from './Dialogs';
 
@@ -297,6 +298,9 @@ function Placements({ view, onEdit }: { view: OpsView; onEdit: OpsPanelProps['on
         ) : (
           <p className="t-xs muted">구역별 티켓 수를 받지 못했습니다.</p>
         )}
+        {view.zoneSummary?.some((z) => z.recommend) ? (
+          <p className="t-xs muted">권장 대수는 한 대가 1분에 {SCANNER_ENTRIES_PER_MINUTE}명을 들이고, 관객 절반이 마지막 30분에 온다고 보고 셉니다. 소지품을 검사하는 줄은 따로 셉니다.</p>
+        ) : null}
       </div>
 
       {view.placements.length === 0 ? (

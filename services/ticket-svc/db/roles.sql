@@ -22,6 +22,7 @@ GRANT SELECT, INSERT, UPDATE ON "fraud_transfer_lock" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "gate_flag" TO "ticket_app";
 GRANT SELECT, INSERT ON "gate_flag_scan" TO "ticket_app";
 GRANT INSERT ON "outbox" TO "ticket_app";
+GRANT INSERT ON "paper_exchange_log" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "scan_event" TO "ticket_app";
 GRANT SELECT, INSERT ON "scanner_change" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "scanner_device" TO "ticket_app";

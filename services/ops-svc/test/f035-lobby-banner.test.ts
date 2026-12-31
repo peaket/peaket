@@ -211,6 +211,42 @@ describe('F-03-5 T19 명령 7은 승인 템플릿의 ko 문구를 고정해 queu
     expect(sends[1]!.version).toBeGreaterThan(sends[0]!.version);
   });
 
+  test('C-T80 ② 시각만 골라 보내면 서버가 네 언어 문장을 채워 고정하고, 배너와 함께 보낸다', async () => {
+    const h = await harness();
+    const ko = '시스템을 확인하느라 입장을 잠시 멈췄습니다';
+    const t = await approvedTemplate(h, 'pause-notice', ko);
+    const eventId = randomUUID();
+    const atMs = Math.ceil((NOW + 20 * 60_000) / 300_000) * 300_000;
+    const nextNoticeAt = new Date(atMs).toISOString();
+    const hhmm = new Date(atMs + 9 * 3_600_000).toISOString().slice(11, 16);
+
+    const id = await bannerUp(h, { eventId, templateId: t.templateId, nextNoticeAt });
+    const { nextNotice } = (await detail(h, id)).params as { nextNotice: { atMs: number; texts: Record<string, string> } };
+    expect(nextNotice.atMs).toBe(atMs);
+    expect(Object.keys(nextNotice.texts).sort()).toEqual(['en', 'ja', 'ko', 'zh']);
+    for (const text of Object.values(nextNotice.texts)) expect(text).toContain(hhmm);
+    // 다시 시작하는 시각으로 읽히면 안 된다
+    expect(nextNotice.texts.ko).toContain('다시 시작하는 시각이 아닙니다');
+    expect(nextNotice.texts.en).toContain('not a restart time');
+    expect(queueSends(h)[0]!.state).toStrictEqual({ banner: ko, nextNotice });
+  });
+
+  test('C-T80 ④ 지났거나, 3시간보다 멀거나, 5분 단위가 아닌 시각과, 직접 쓴 문장은 422이고 명령이 남지 않는다', async () => {
+    const h = await harness();
+    const t = await approvedTemplate(h, 'pause-notice', '잠시 멈췄습니다');
+    const params = { eventId: randomUUID(), templateId: t.templateId };
+    const step = 300_000;
+    const later = (Math.floor(NOW / step) + 1) * step;
+    for (const atMs of [later - step, later + 4 * 3_600_000, later + 60_000]) {
+      const r = await h.post('/v1/ops/commands', h.operator, lobby({ ...params, nextNoticeAt: new Date(atMs).toISOString() }));
+      expect(problemOf(r), new Date(atMs).toISOString()).toEqual({ status: 422, type: 'invalid-command', detail: 'nextNoticeAt' });
+    }
+    expect(problemOf(await h.post('/v1/ops/commands', h.operator, lobby({ ...params, nextNoticeAt: '곧' })))).toMatchObject({ detail: 'nextNoticeAt' });
+    const written = await h.post('/v1/ops/commands', h.operator, lobby({ ...params, nextNotice: { atMs: later + step, texts: { ko: '20시에 다시 엽니다' } } }));
+    expect(problemOf(written)).toEqual({ status: 422, type: 'invalid-command', detail: 'nextNotice' });
+    expect(await lobbyCount(h)).toBe(0);
+  });
+
   test('F-03-5 T19 ③ OPS-410 승인 뒤 고쳐 검토 중이 된 템플릿으로는 새 명령 7을 만들지 못한다', async () => {
     const h = await harness();
     const ko = '입장 확인이 늦어지고 있습니다';

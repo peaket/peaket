@@ -18,6 +18,7 @@ import type {
   ScannerTicketStatus,
   ScannerVersionVector,
 } from '../domain/scanner-gate.js';
+import { judgeExchangedPaper, KEY_OK, type KeyVerdict } from '../domain/key-verdict.js';
 
 export interface ScannerGateTicketSeed {
   ticketId: string;
@@ -30,6 +31,8 @@ export interface ScannerGateTicketSeed {
   paper?: boolean;
   /** 초대권인가(ticket.invitation) */
   invitation?: boolean;
+  /** 종이로 바꾼 온라인 표면 지금 유효한 종이의 발권 시각(ticket.paper_issued_at) */
+  paperIssuedAtMs?: number;
   seatId: string;
   /** 사람이 읽는 좌석 이름(없으면 seatId로 물러난다, F-05-12 O-T2 ②) */
   seatLabel?: string;
@@ -97,13 +100,6 @@ const parseCursor = (raw: string): { atMs: number; flagId: string } | undefined 
 
 type AcceptScansInput = Parameters<ScannerGateStore['acceptScans']>[0];
 
-/** 기록에 실린 키의 판정. revokedPass는 폐기된 뒤에 그 사실을 모르는 스캐너를 통과한 옛 QR이다 */
-interface KeyVerdict {
-  readonly bad?: 'INVALID_QR' | 'KEY_REVOKED' | 'KEY_UNKNOWN';
-  readonly revokedPass: boolean;
-}
-const KEY_OK: KeyVerdict = { revokedPass: false };
-
 interface ScanContext {
   readonly scan: ScanEventInput;
   readonly ticket: ScannerGateTicketSeed | undefined;
@@ -139,13 +135,13 @@ const keyIdBytesOf = (raw: string): Buffer | undefined => {
 };
 
 /** 찍은 때의 키로 본다(운영 Drizzle 어댑터와 같은 규칙) */
-function judgeKey(k: { result: ScanResult; corrected: number; hasValidKeyId: boolean; isUnknown: boolean; revokedAtMs: number | undefined; paper: boolean }): KeyVerdict {
+function judgeKey(k: { scan: ScanEventInput; corrected: number; hasValidKeyId: boolean; isUnknown: boolean; revokedAtMs: number | undefined; ticket: ScannerGateTicketSeed | undefined }): KeyVerdict {
   if (!k.hasValidKeyId) return { bad: 'INVALID_QR', revokedPass: false };
   // 종이 표의 키는 표마다 등록하지 않는다. 서명은 스캐너가 목록의 paperKeys로 확인했다(ADR-0648)
-  if (k.paper) return KEY_OK;
-  if (k.isUnknown) return { bad: 'KEY_UNKNOWN', revokedPass: false };
+  if (k.ticket?.paper) return KEY_OK;
+  if (k.isUnknown) return k.ticket?.paperIssuedAtMs === undefined ? { bad: 'KEY_UNKNOWN', revokedPass: false } : judgeExchangedPaper(k.scan, k.ticket.paperIssuedAtMs);
   if (k.revokedAtMs === undefined || !(k.corrected >= k.revokedAtMs)) return KEY_OK;
-  return k.result === 'PASS' ? { revokedPass: true } : { bad: 'KEY_REVOKED', revokedPass: false };
+  return k.scan.result === 'PASS' ? { revokedPass: true } : { bad: 'KEY_REVOKED', revokedPass: false };
 }
 /** 취소 접수 뒤의 입장만 취소다. 취소 시각보다 이른 기록은 정상 판정으로 넘긴다(C1-04). */
 const isCancelledAt = (ticket: ScannerGateTicketSeed, corrected: number): boolean =>
@@ -360,6 +356,7 @@ export class MemoryScannerGateStore implements ScannerGateStore {
         ...(t.invitation ? { invitation: true } : {}),
         status: t.status,
         keys: keysByTicket.get(t.ticketId) ?? [],
+        ...(t.paperIssuedAtMs === undefined ? {} : { paperValidFrom: new Date(t.paperIssuedAtMs).toISOString() }),
         ...(last && last.method !== 'VERIFY'
           ? {
               scanState: {
@@ -415,7 +412,7 @@ export class MemoryScannerGateStore implements ScannerGateStore {
       const keyId = scan.keyId === undefined ? undefined : keyIdBytesOf(scan.keyId);
       const keyState = keyId && this.deviceKeys ? await this.deviceKeys.keyState(scan.ticketId, new Uint8Array(keyId)) : 'UNKNOWN';
       const revokedAtMs = keyId && keyState === 'REVOKED' ? ((await this.deviceKeys?.revokedAtMs(scan.ticketId, new Uint8Array(keyId))) ?? 0) : undefined;
-      const key = scan.keyId === undefined ? KEY_OK : judgeKey({ result: scan.result, corrected, hasValidKeyId: keyId !== undefined, isUnknown: keyState === 'UNKNOWN', revokedAtMs, paper: known?.paper === true });
+      const key = scan.keyId === undefined ? KEY_OK : judgeKey({ scan, corrected, hasValidKeyId: keyId !== undefined, isUnknown: keyState === 'UNKNOWN', revokedAtMs, ticket: known });
       // 늦게 올라온 기록은 찍은 시각의 바로 앞·뒤 기록과 견준다(운영 Drizzle 어댑터와 같은 규칙).
       // 이미 '퇴장 기록 없음'이 붙은 입장과 '입장 기록 없음'으로 받은 퇴장도 순서에 든다: 빼면 그 뒤 입장을 놓치거나, 출구 기록이 입구 기록보다 먼저 올라온 정상 관객에게 표시가 붙는다
       const verdict = judgeScan({

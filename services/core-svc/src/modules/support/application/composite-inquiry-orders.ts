@@ -9,10 +9,10 @@ export class CompositeInquiryOrders implements InquiryOrders {
     private readonly merch?: MerchInquiryOrders,
   ) {}
 
-  async resolve(accountId: string, orderRef: string): Promise<{ summary: string } | null> {
+  async resolve(accountId: string, orderRef: string): Promise<{ summary: string; eventId?: string } | null> {
     // `M` + 12자는 굿즈 주문번호 꼴이라 굿즈를 먼저 본다(티켓 예매번호는 13자리 숫자다). 그 밖은 티켓을 먼저 본다
     const preferMerch = /^M[0-9A-Z]{12}$/i.test(orderRef.trim());
-    const order: { readonly resolve: (accountId: string, orderRef: string) => Promise<{ summary: string } | null> }[] = [];
+    const order: Pick<InquiryOrders, 'resolve'>[] = [];
     if (preferMerch) {
       if (this.merch) order.push(this.merch);
       if (this.purchase) order.push(this.purchase);

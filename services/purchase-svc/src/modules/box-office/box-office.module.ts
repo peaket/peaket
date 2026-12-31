@@ -6,12 +6,15 @@ import { BoxOffice } from './application/box-office.js';
 import { SettleWalkupSale } from './application/settle-walkup-sale.js';
 import { WalkupSaleRunner } from './application/walkup-sale-runner.js';
 import { type CustomerRefund, WalkupSales } from './application/walkup-sales.js';
+import { PaperExchanges } from './application/paper-exchanges.js';
 import { PaperTicketClaims } from './application/paper-ticket-claims.js';
 import { WalkupRefundOps } from './application/walkup-refund-ops.js';
 import { WalkupWatch } from './application/walkup-watch.js';
 import type { BoxOfficeCatalog, BoxOfficeLogger, CompensationSender, EventOwners, OnsitePayments, PaperCompensations, PaperTickets, WalkupCaseNotices, WalkupPartnerNotices, WalkupRefunds, WalkupSaleStore, WalkupSignals } from './domain/ports.js';
+import type { BookedOrders, BookerAttempts, ExchangeTickets } from './domain/paper-exchange.js';
 import { InternalPaperTicketsController, InternalWalkupRefundOpsController } from './inbound/internal-box-office.controller.js';
 import { PartnerBoxOfficeController } from './inbound/partner-box-office.controller.js';
+import { ScannerPaperExchangeController } from './inbound/scanner-paper-exchange.controller.js';
 import { ScannerBoxOfficeController, ScannerWalkupSalesController } from './inbound/scanner-box-office.controller.js';
 
 export interface BoxOfficeModuleDeps {
@@ -21,6 +24,10 @@ export interface BoxOfficeModuleDeps {
   readonly payments: OnsitePayments;
   readonly tickets: PaperTickets;
   readonly refunds: WalkupRefunds;
+  /** 온라인 표를 종이로 바꾸기(ADR-0708) */
+  readonly orders: BookedOrders;
+  readonly exchangeTickets: ExchangeTickets;
+  readonly attempts: BookerAttempts;
   readonly owners: EventOwners;
   readonly customerRefund: CustomerRefund;
   readonly compensations: PaperCompensations;
@@ -38,6 +45,7 @@ export interface BoxOfficeParts {
   readonly office: BoxOffice;
   readonly sales: WalkupSales;
   readonly claims: PaperTicketClaims;
+  readonly exchanges: PaperExchanges;
   readonly refundOps: WalkupRefundOps;
   readonly runner: WalkupSaleRunner;
   readonly watch: WalkupWatch;
@@ -52,6 +60,7 @@ export function createBoxOffice(d: BoxOfficeModuleDeps): BoxOfficeParts {
     office,
     sales,
     claims: new PaperTicketClaims({ ...d, sales, sender: d.compensationSender }),
+    exchanges: new PaperExchanges(d),
     refundOps: new WalkupRefundOps(d),
     runner: new WalkupSaleRunner({ ...d, settle }),
     watch: new WalkupWatch(d),
@@ -60,13 +69,14 @@ export function createBoxOffice(d: BoxOfficeModuleDeps): BoxOfficeParts {
 
 @Module({})
 export class BoxOfficeModule {
-  static register(parts: Pick<BoxOfficeParts, 'office' | 'sales' | 'claims' | 'refundOps'>): DynamicModule {
+  static register(parts: Pick<BoxOfficeParts, 'office' | 'sales' | 'claims' | 'exchanges' | 'refundOps'>): DynamicModule {
     return {
       module: BoxOfficeModule,
-      controllers: [ScannerBoxOfficeController, ScannerWalkupSalesController, PartnerBoxOfficeController, InternalWalkupRefundOpsController, InternalPaperTicketsController],
+      controllers: [ScannerBoxOfficeController, ScannerWalkupSalesController, ScannerPaperExchangeController, PartnerBoxOfficeController, InternalWalkupRefundOpsController, InternalPaperTicketsController],
       providers: [
         { provide: BoxOffice, useValue: parts.office },
         { provide: WalkupSales, useValue: parts.sales },
+        { provide: PaperExchanges, useValue: parts.exchanges },
         { provide: PaperTicketClaims, useValue: parts.claims },
         { provide: WalkupRefundOps, useValue: parts.refundOps },
       ],

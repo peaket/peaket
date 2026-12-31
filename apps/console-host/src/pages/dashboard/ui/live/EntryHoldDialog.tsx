@@ -2,6 +2,7 @@
 // 판정은 아무것도 멈추지 않는다. 멈추려면 사람이 여기서 보내야 하고, 보내지 않으면 오픈은 예정대로다.
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
+import { NextNoticeSelect } from '@/entities/command';
 import { Overlay } from '@/shared/ui/Overlay';
 import { useApprovedNotices, useEntryHold, type HoldStep, type StepResult } from '../../model/use-entry-hold';
 
@@ -30,12 +31,13 @@ export function EntryHoldDialog({ eventId, defaultReason, onClose }: EntryHoldDi
   const { isSending, results, send } = useEntryHold(eventId);
   const [reason, setReason] = useState(defaultReason);
   const [templateId, setTemplateId] = useState('');
+  const [nextNoticeAt, setNextNoticeAt] = useState('');
   const hasTried = Object.keys(results).length > 0;
   const isDone = results.pause?.isSent === true && (templateId === '' || results.notice?.isSent === true);
   const isReady = reason.trim() !== '' && !isSending && !isDone;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (isReady) void send({ reason: reason.trim(), templateId });
+    if (isReady) void send({ reason: reason.trim(), templateId, nextNoticeAt });
   };
   return (
     <Overlay onClose={isSending ? undefined : onClose}>
@@ -67,6 +69,7 @@ export function EntryHoldDialog({ eventId, defaultReason, onClose }: EntryHoldDi
             </span>
           ) : null}
         </label>
+        {templateId ? <NextNoticeSelect value={nextNoticeAt} isDisabled={hasTried} onChange={setNextNoticeAt} /> : null}
         {STEPS.map((step) => (results[step] ? <StepLine key={step} step={step} result={results[step]} /> : null))}
         <div className="dialog-actions">
           <button className="btn btn-secondary" type="button" onClick={onClose} disabled={isSending}>

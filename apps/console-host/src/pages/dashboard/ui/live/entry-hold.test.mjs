@@ -43,6 +43,19 @@ test('C-T25 No-Go를 기록하면 보내는 창이 열리고, 보내기 전에�
   assert.ok(dialog(s));
 });
 
+test('C-T80 ⑩ 문구를 고르면 다음 안내 시각을 함께 고를 수 있고, 고른 시각만 실어 보낸다', async (t) => {
+  const s = await openHold(t);
+  const select = (i) => dialog(s).querySelectorAll('select')[i];
+  await s.until(() => select(0).querySelectorAll('option').length === 2, '승인된 문구');
+  assert.equal(select(1), undefined, '문구가 없으면 시각도 없다');
+  await s.change(select(0), 'open-delay');
+  const at = select(1).querySelectorAll('option')[2].value;
+  await s.change(select(1), at);
+  await s.click(s.button('멈춤과 공지 보내기'));
+  await s.until(() => sent(s).length === 2, '두 명령');
+  assert.deepEqual(bodyOf(sent(s)[1]).params, { eventId: E, templateId: 'open-delay', nextNoticeAt: at });
+});
+
 test('C-T25 단추 하나로 멈춤과 공지를 차례로 보내고, 네 언어가 없는 문구는 고를 수 없다', async (t) => {
   const s = await openHold(t);
   const select = dialog(s).querySelectorAll('select')[0];

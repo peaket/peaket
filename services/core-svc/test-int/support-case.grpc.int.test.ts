@@ -12,6 +12,7 @@ import {
   caseRequestFor,
   DrizzleInquiryStore,
   firstInquiryMessage,
+  inquiryMessage,
   newInquiry,
   SupportCases,
   supportCaseServiceDefinition,
@@ -74,8 +75,8 @@ const call = <T = Record<string, unknown>>(method: string, req: object, md: grpc
   new Promise<T>((resolve, reject) => client[method].call(client, req, md, {}, (e, v) => (e ? reject(e) : resolve(v as T))));
 const rows = async (sql: string, params: unknown[] = []) => (await admin.pool.query(sql, params)).rows as Record<string, unknown>[];
 
-async function seed() {
-  const draft = newInquiry({ accountId: randomUUID(), category: 'MERCH', orderRef: 'ORDER-1', title: '응원봉 배송이 궁금합니다', nowMs: Date.now() });
+async function seed(eventId: string | null = null) {
+  const draft = newInquiry({ accountId: randomUUID(), category: 'MERCH', orderRef: 'ORDER-1', eventId, title: '응원봉 배송이 궁금합니다', nowMs: Date.now() });
   const first = firstInquiryMessage(draft.id, '응원봉 배송 예정일을 알고 싶습니다', draft.createdAtMs);
   await store.createInquiry({ inquiry: draft, message: first, outbox: caseRequestFor(draft, first, false) });
   return { draft, first };
@@ -103,6 +104,31 @@ describe('SupportCaseService 실제 gRPC·PostgreSQL', () => {
     const record = await call<Record<string, any>>('GetInquiryRecord', { inquiry_id: draft.id, acted_by: 'admin-1' }, md);
     expect(record).toMatchObject({ inquiry_id: draft.id, number: expect.stringMatching(/^Q-\d{4}-\d{4}$/), account_id: draft.accountId, category: 'MERCH', order_ref: 'ORDER-1', title: '응원봉 배송이 궁금합니다', status: 'INQUIRY_STATUS_ANSWERED' });
     expect(record.messages.map((m: any) => m.author_kind)).toEqual(['INQUIRY_AUTHOR_KIND_FAN', 'INQUIRY_AUTHOR_KIND_AGENT']);
+  });
+
+  test('R-T57 ③ 아직 답하지 않은 문의에만 남기라고 하면, 그 사이 답한 문의에는 남기지 않고 다시 물은 문의에는 남긴다', async () => {
+    const eventId = randomUUID();
+    const { draft } = await seed(eventId);
+    const other = await seed(eventId);
+    const md = metadata();
+    const reply = (body: string, requestId = randomUUID()) => call<Record<string, any>>('AddInquiryReply', { request_id: requestId, inquiry_id: draft.id, kind: 'INQUIRY_REPLY_KIND_ANSWER', body, acted_by: 'admin-1', only_if_unanswered: true }, md);
+    const waiting = async () => (await call<Record<string, any>>('ListUnansweredInquiries', { event_id: eventId, limit: 50 }, md)).items as { inquiry_id: string; answered_before: boolean }[];
+    expect((await waiting()).map((i) => i.inquiry_id).sort()).toEqual([draft.id, other.draft.id].sort());
+
+    const requestId = randomUUID();
+    const first = await reply('배송은 내일 시작합니다', requestId);
+    expect(first.result).toBe('INQUIRY_REPLY_RESULT_RECORDED');
+    expect(await reply('배송은 내일 시작합니다')).toMatchObject({ result: 'INQUIRY_REPLY_RESULT_INQUIRY_ANSWERED', status: 'INQUIRY_STATUS_ANSWERED' });
+    // 같은 요청을 다시 보내면 건너뜀이 아니라 처음 결과다
+    expect((await reply('배송은 내일 시작합니다', requestId)).message.message_id).toBe(first.message.message_id);
+    expect((await waiting()).map((i) => i.inquiry_id)).toEqual([other.draft.id]);
+
+    const inquiry = (await store.get(draft.id))!;
+    const more = inquiryMessage({ inquiryId: draft.id, authorKind: 'FAN', kind: 'MESSAGE', body: '아직 받지 못했습니다. 확인해 주세요', nowMs: Date.now() });
+    await store.appendMessage({ inquiry: { ...inquiry, status: 'IN_PROGRESS' }, message: more, outbox: caseRequestFor(inquiry, more, true) });
+    expect((await waiting()).find((i) => i.inquiry_id === draft.id)).toMatchObject({ answered_before: true });
+    expect((await reply('다시 확인하고 있습니다')).result).toBe('INQUIRY_REPLY_RESULT_RECORDED');
+    expect(await rows("select count(*)::int as n from inquiry_message where inquiry_id = $1 and author_kind = 'AGENT'", [draft.id])).toEqual([{ n: 2 }]);
   });
 
   test('F-06-5 ③ CloseInquiry는 CLOSED·closed_at·purge_at을 남기고 닫힌 뒤 답변은 INQUIRY_CLOSED다', async () => {

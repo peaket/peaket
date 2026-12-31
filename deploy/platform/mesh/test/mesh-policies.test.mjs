@@ -285,6 +285,8 @@ const GRPC = {
     'peaket.ticket.v1.FanTicketQueryService': ['ops-svc'],
     // 현장 확인 건의 대조 자료: ops-svc만(ticket/v1/gate_flag_review.proto 머리 주석, ADR-0532, GAT-310)
     'peaket.ticket.v1.GateFlagReviewService': ['ops-svc'],
+    // 온라인 표를 종이 표로 바꾸기: purchase-svc만(ticket/v1/paper_exchange.proto 머리 주석, ADR-0708)
+    'peaket.ticket.v1.PaperExchangeService': ['purchase-svc'],
     // 관제 입장 탭의 회차 입장 현황: ops-svc만(ticket/v1/gate_status.proto 머리 주석, SCR-029)
     'peaket.ticket.v1.GateStatusService': ['ops-svc'],
     // 분쟁·수사 보전 표시: ops-svc만(ADR-0586)

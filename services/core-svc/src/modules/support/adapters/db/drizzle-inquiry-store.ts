@@ -5,12 +5,14 @@ import { type Clock, type Database, type DbTransaction, IdempotencyStore, kstDay
 import {
   inquiryNumber,
   inquiryNumberPrefix,
+  isUnanswered,
   DISPUTE_INQUIRY_CATEGORIES, INQUIRY_RETENTION_YEARS, inquiryPurgeAtMs, inquiryRetentionYears,
   type InquiryListPage,
   type InquiryListQuery,
   type InquiryMessageRecord,
   type InquiryRecord,
   type InquiryRetentionHold,
+  type UnansweredQuery,
 } from '../../domain/inquiry.js';
 import {
   InquiryClosedError,
@@ -50,6 +52,7 @@ const rowOf = (r: InquiryRow, lastAgentMessageAtMs: number | null = null): Inqui
   accountId: r.accountId,
   category: r.category as InquiryRecord['category'],
   orderRef: r.orderRef,
+  eventId: r.eventId,
   title: r.title,
   status: r.status as InquiryRecord['status'],
   caseId: r.caseId,
@@ -140,7 +143,8 @@ export class DrizzleInquiryStore implements InquiryStore {
           if (existing.inquiryId !== i.inquiryId || existing.requestHash === null || !sameBytes(Buffer.from(existing.requestHash), i.requestHash)) throw new InquiryRequestConflictError();
           return { inquiry: (await this.#getInTx(tx, i.inquiryId)) ?? rowOf(row), message: messageRowOf(existing), replayed: true };
         }
-        if (row.status === 'CLOSED') return { inquiry: rowOf(row), replayed: false };
+        const current = rowOf(row);
+        if (current.status === 'CLOSED' || (i.onlyIfUnanswered && !isUnanswered(current.status))) return { inquiry: current, replayed: false };
 
         await tx.insert(inquiryMessage).values({
           id: i.message.id,
@@ -232,6 +236,7 @@ export class DrizzleInquiryStore implements InquiryStore {
         accountId: i.inquiry.accountId,
         category: i.inquiry.category,
         orderRef: i.inquiry.orderRef,
+        eventId: i.inquiry.eventId,
         title: i.inquiry.title,
         status: 'RECEIVED',
         caseId: null,
@@ -340,6 +345,17 @@ export class DrizzleInquiryStore implements InquiryStore {
       : [];
     const lastByInquiry = new Map(agents.map((a) => [a.inquiryId, ms(a.at)]));
     return { items: rows.map((r) => rowOf(r, lastByInquiry.get(r.id) ?? null)), total: totals[0]?.n ?? 0 };
+  }
+
+  async listUnanswered(q: UnansweredQuery): Promise<readonly InquiryRecord[]> {
+    const rows = await this.db.db
+      .select()
+      .from(inquiry)
+      // 부분 인덱스 inquiry_unanswered_idx의 조건과 같은 글이어야 그 인덱스를 쓴다
+      .where(and(sql`${inquiry.status} in ('RECEIVED', 'IN_PROGRESS')`, q.category ? eq(inquiry.category, q.category) : undefined, q.eventId ? eq(inquiry.eventId, q.eventId) : undefined))
+      .orderBy(asc(inquiry.createdAt), asc(inquiry.id))
+      .limit(q.limit);
+    return rows.map((r) => rowOf(r));
   }
 
   async messages(inquiryId: string): Promise<readonly InquiryMessageRecord[]> {

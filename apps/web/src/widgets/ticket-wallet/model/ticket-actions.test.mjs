@@ -40,3 +40,8 @@ test('FR-047 오프라인이면 모두 끄고, 시작 시각을 모르면 서버
   assert.deepEqual(usable(at(STARTS - 48 * HOUR, {}, true)), [false, false, false]);
   assert.deepEqual(usable(at(STARTS, { startsAt: null })), [true, true, true]);
 });
+
+test('BX-T26 ⑧ 종이 표로 받은 티켓은 양도만 막고, 취소와 부가 상품은 온라인 표와 같다', () => {
+  for (const badge of ['종이 표', '일정 변경']) assert.deepEqual(usable(at(STARTS - 48 * HOUR, { badge, onPaper: true })), [false, true, true], badge);
+  assert.deepEqual(usable(at(STARTS, { badge: '종이 표', onPaper: true })), [false, true, false]);
+});

@@ -14,7 +14,7 @@ export type WalletSyncResult =
   | { kind: 'failed'; reason: WalletSyncFailure };
 
 /** 카드 배지(frontend §4.2.4 '상태별 카드'의 글 그대로) */
-export type WalletBadge = '사용 가능' | '받은 티켓' | '양도 요청 중' | '취소 접수됨' | '환급됨' | '확인 중' | '무효' | '지난 공연' | '공연 취소됨' | '일정 변경' | '입장함' | '퇴장함';
+export type WalletBadge = '사용 가능' | '받은 티켓' | '양도 요청 중' | '취소 접수됨' | '환급됨' | '확인 중' | '무효' | '지난 공연' | '공연 취소됨' | '일정 변경' | '입장함' | '퇴장함' | '종이 표';
 
 export interface WalletCard {
   ticketId: string;
@@ -33,6 +33,8 @@ export interface WalletCard {
   note: string | null;
   /** QR 자리(이 기기 키가 없으면 입장용 등록 버튼, 등록된 키가 있으면 회전 QR) */
   showQr: boolean;
+  /** 매표소에서 종이 표로 받았다(ADR-0708). 화면은 QR 자리에 종이를 보이라고 안내하고, 양도 버튼을 끈다 */
+  onPaper?: true;
   /** QR·등록 버튼의 대체 글. 그 표의 티켓 ID를 싣는다(§3.7) */
   qrLabel: string;
   /** 저장된 티켓 상태(돌려주기 버튼이 끝난 표를 가른다) */
@@ -81,11 +83,18 @@ function postponedNoteOf(startsAt: string | null, received: boolean): string {
 /** QR·등록 버튼 대체 글(데모가 `aria-label^="입장 QR"`로 찾는다) */
 export const walletQrLabel = (ticketId: string): string => `입장 QR, 티켓 ${ticketId}, 15초마다 바뀝니다`;
 
+/** 저장된 스냅샷 하나 → 카드. 종이 표로 받은 티켓은 게이트에서 거절될 QR을 보이지 않는다 */
+export function walletCardOf(snapshot: WalletTicketSnapshot, nowMs: number): WalletCard {
+  const card = phoneCardOf(snapshot, nowMs);
+  if (snapshot.paperIssuedAt === undefined || !card.showQr) return card;
+  return { ...card, badge: card.badge === '사용 가능' ? '종이 표' : card.badge, showQr: false, onPaper: true };
+}
+
 /**
- * 저장된 스냅샷 하나 → 카드. ISSUED·ACTIVE만 QR 자리가 있고, 받은 표는 <받은 티켓>이다.
+ * 휴대폰으로 들어가는 표의 카드. ISSUED·ACTIVE만 QR 자리가 있고, 받은 표는 <받은 티켓>이다.
  * 회차 공개 요약의 공연 종료가 지난 유효 표는 <지난 공연>이고 QR 자리가 없다(종료 시각과 같으면 아직 지나지 않았다)
  */
-export function walletCardOf(snapshot: WalletTicketSnapshot, nowMs: number): WalletCard {
+function phoneCardOf(snapshot: WalletTicketSnapshot, nowMs: number): WalletCard {
   const base = {
     ticketId: snapshot.ticketId,
     eventId: snapshot.eventId ?? '',

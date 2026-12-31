@@ -3,6 +3,7 @@ import { BoxOfficePreview } from "./BoxOfficePreview";
 import { InvitationsPreview } from "./InvitationsPreview";
 import { LoginPreview } from "./LoginPreview";
 import { ManagePreview } from "./ManagePreview";
+import { PaperExchangePreview } from "./PaperExchangePreview";
 import { PreviewCatalogScreen } from "./PreviewCatalogScreen";
 import { ScanPreview } from "./ScanPreview";
 import { SetupPreview } from "./SetupPreview";
@@ -28,6 +29,8 @@ export default function PreviewRoutes({ pathname }: { pathname: string }) {
       return <BoxOfficePreview />;
     case "/invitations":
       return <InvitationsPreview />;
+    case "/paper-exchange":
+      return <PaperExchangePreview />;
     case "/error":
       return <SystemPreview />;
     case "/preview":

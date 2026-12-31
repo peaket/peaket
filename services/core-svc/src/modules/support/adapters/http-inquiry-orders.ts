@@ -47,7 +47,9 @@ interface TierBody {
   quantity?: unknown;
 }
 
-function parsed(res: unknown): { orderId?: string; bookingNo: string; status: string; itemCount: number; eventTitle?: string; eventStartsAt?: string; tiers?: { tierName: string; quantity: number }[] } {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function parsed(res: unknown): { orderId?: string; eventId?: string; bookingNo: string; status: string; itemCount: number; eventTitle?: string; eventStartsAt?: string; tiers?: { tierName: string; quantity: number }[] } {
   const b = res as LookupBody;
   if (
     typeof b.bookingNo !== 'string' ||
@@ -69,6 +71,8 @@ function parsed(res: unknown): { orderId?: string; bookingNo: string; status: st
     : undefined;
   return {
     ...(typeof b.orderId === 'string' ? { orderId: b.orderId } : {}),
+    // 회차는 묶어 답하기에만 쓴다. 모양이 달라도 접수를 막지 않는다
+    ...(typeof b.eventId === 'string' && UUID.test(b.eventId) ? { eventId: b.eventId } : {}),
     bookingNo: b.bookingNo,
     status: b.status,
     itemCount: b.itemCount,
@@ -122,7 +126,7 @@ export class HttpInquiryOrders implements InquiryOrders {
     };
   }
 
-  async resolve(accountId: string, orderRef: string): Promise<{ summary: string } | null> {
+  async resolve(accountId: string, orderRef: string): Promise<{ summary: string; eventId?: string } | null> {
     let res: Response;
     try {
       res = await this.client.request({
@@ -143,7 +147,8 @@ export class HttpInquiryOrders implements InquiryOrders {
       throw unavailable();
     });
     try {
-      return { summary: summaryOf(parsed(body)) };
+      const order = parsed(body);
+      return { summary: summaryOf(order), ...(order.eventId ? { eventId: order.eventId } : {}) };
     } catch {
       throw unavailable();
     }

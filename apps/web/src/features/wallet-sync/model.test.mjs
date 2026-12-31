@@ -245,3 +245,15 @@ test('O-T59 ③ 들어간 표는 <입장함 시각 게이트>, 나온 표는 <�
   assert.deepEqual(seen(inside), { badge: '입장함', badgeDetail: '19:02 동문', showQr: true, admissionKeyId: 'AAAAAAAAAAA' });
   assert.deepEqual(seen(outside), { badge: '퇴장함', badgeDetail: undefined, showQr: true, admissionKeyId: null });
 });
+
+test('BX-T26 ⑦ 종이 표로 받은 티켓은 QR을 그리지 않고 종이로 받았다고 표시하며, 일정이 바뀌거나 들어간 뒤에도 QR을 그리지 않는다', () => {
+  const card = (over) => walletCardOf({ ticketId: 't1', updatedAt: 0, status: 'ISSUED', received: false, paperIssuedAt: '2026-12-31T08:00:00.000Z', ...over }, 0);
+  const plain = card({});
+  assert.deepEqual([plain.badge, plain.showQr, plain.onPaper], ['종이 표', false, true]);
+  const postponed = card({ eventStatus: 'POSTPONED', startsAt: '2027-01-07T10:00:00.000Z' });
+  assert.deepEqual([postponed.badge, postponed.showQr, postponed.onPaper], ['일정 변경', false, true]);
+  assert.match(postponed.note, /바뀌었습니다/);
+  assert.deepEqual([card({ enteredAt: '2026-12-31T09:00:00.000Z' }).badge, card({ enteredAt: '2026-12-31T09:00:00.000Z' }).showQr], ['입장함', false]);
+  // 끝난 표의 까닭은 그대로 보인다
+  assert.equal(card({ status: 'REFUNDED' }).badge, '환급됨');
+});

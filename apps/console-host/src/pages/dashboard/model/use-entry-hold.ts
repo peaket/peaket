@@ -35,11 +35,11 @@ export function useEntryHold(eventId: string) {
   const [isSending, setSending] = useState(false);
   const [results, setResults] = useState<Partial<Record<HoldStep, StepResult>>>({});
 
-  /** templateId를 비우면 공지는 보내지 않는다. 이미 보낸 명령은 다시 보내지 않는다 */
-  const send = async ({ reason, templateId }: { reason: string; templateId: string }): Promise<void> => {
+  /** templateId를 비우면 공지는 보내지 않는다. nextNoticeAt을 비우면 다음 안내 시각 없이 보낸다. 이미 보낸 명령은 다시 보내지 않는다 */
+  const send = async ({ reason, templateId, nextNoticeAt }: { reason: string; templateId: string; nextNoticeAt: string }): Promise<void> => {
     const commands: [HoldStep, Command][] = [
       ['pause', { type: 'ADMISSION_PAUSE', reason, params: { eventId } }],
-      ...(templateId ? [['notice', { type: 'LOBBY_BANNER', reason, params: { eventId, templateId } }] as [HoldStep, Command]] : []),
+      ...(templateId ? [['notice', { type: 'LOBBY_BANNER', reason, params: { eventId, templateId, ...(nextNoticeAt === '' ? {} : { nextNoticeAt }) } }] as [HoldStep, Command]] : []),
     ];
     setSending(true);
     for (const [step, command] of commands) {

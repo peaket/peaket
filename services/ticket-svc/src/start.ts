@@ -24,7 +24,7 @@ import { DrizzleTransferStore } from './modules/ticket/adapters/db/drizzle-trans
 import { EntryTimes } from './modules/ticket/application/entry-times.js';
 import { GrpcMemberCodeDirectory } from './modules/ticket/adapters/identity-member-codes.js';
 import { DrizzleFanTicketReads } from './modules/ticket/adapters/db/drizzle-fan-ticket-reads.js';
-import { AccountMergeCheck, accountMergeCheckHandlers, DrizzleAccountMergeReads, DrizzleOrderTransferReads, DrizzleWalletReminderCandidateRepository, FanTicketQuery, fanTicketQueryHandlers, GetOrderTransfers, ListWalletReminderCandidates } from './modules/ticket/index.js';
+import { AccountMergeCheck, accountMergeCheckHandlers, DrizzleAccountMergeReads, DrizzleOrderTransferReads, DrizzlePaperExchangeStore, DrizzleWalletReminderCandidateRepository, FanTicketQuery, fanTicketQueryHandlers, GetOrderTransfers, ListWalletReminderCandidates, PaperExchange, paperExchangeHandlers, paperExchangeServiceDefinition } from './modules/ticket/index.js';
 import { JwksFanReauthGate } from './modules/ticket/adapters/jwks-fan-reauth-gate.js';
 import { Transfers, type TransferReauthGate } from './modules/ticket/application/transfers.js';
 import { TransferWithdrawal } from './modules/ticket/application/account-withdrawal.js';
@@ -190,6 +190,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     // 퍼널 단계 issued(처리량 급감 경보의 원천, OPS-140). 서비스 지표 묶음은 createService 뒤에 생기므로 그때 붙인다
     const funnel = new FunnelStageSignals({ stages: ['issued'] });
     const ticket = new TicketService({ store, clock: systemClock, funnel, ...(paperKeys.signer ? { paperSigner: paperKeys.signer } : {}) });
+    const paperExchange = new PaperExchange({ store: new DrizzlePaperExchangeStore({ database, changes: gateStore, deviceKeys: deviceKeyStore }), clock: systemClock, ...(paperKeys.signer ? { signer: paperKeys.signer } : {}) });
     const scannerStore = new DrizzleScannerDeviceStore(database);
     const scannerCommands = new DrizzleScannerDeviceCommandStore(database);
     redis = config.redisUrl ? await createHotRedis({ url: config.redisUrl, deadlineMs: REDIS_GENERAL_DEADLINE_MS }) : undefined;
@@ -527,6 +528,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         ...(internalGrpcToken ? { internalGrpcToken } : {}),
         ticket,
         walletReminderCandidates,
+        paperExchange,
         orderTransfers: new GetOrderTransfers(new DrizzleOrderTransferReads(database)),
         scannerStore,
         scannerDevices: service.app.get(ScannerDevices),
@@ -848,8 +850,9 @@ function ticketGrpcServices(d: {
   gateStore: DrizzleScannerGateStore;
   partnerGate: PartnerGate;
   accountMergeCheck: AccountMergeCheck;
+  paperExchange: PaperExchange;
 }): GrpcServiceBinding[] {
-  const { database, logger, internalGrpcToken, ticket, walletReminderCandidates, orderTransfers, scannerStore, scannerDevices, transfers, transferWithdrawal, fanTickets, gateStore, partnerGate, accountMergeCheck } = d;
+  const { database, logger, internalGrpcToken, ticket, walletReminderCandidates, orderTransfers, scannerStore, scannerDevices, transfers, transferWithdrawal, fanTickets, gateStore, partnerGate, accountMergeCheck, paperExchange } = d;
   return [
     {
       definition: ticketPackage().TicketService.service,
@@ -859,6 +862,17 @@ function ticketGrpcServices(d: {
           logger.error({ method, ...(orderId ? { orderId } : {}), err }, 'TicketService 처리 실패');
         },
         // 운영자 취소·회차 취소 표 끝내기·입장 기록 대조는 내부 토큰 + 호출자 purchase-svc만 받는다(리뷰 B6, BAT-420 리뷰 D4)
+        { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+      ),
+    },
+    {
+      // 온라인 표를 종이 표로 바꾸기(purchase-svc만, ADR-0708)
+      definition: paperExchangeServiceDefinition(),
+      handlers: paperExchangeHandlers(
+        paperExchange,
+        (method, err) => {
+          logger.error({ method, err: errorSummary(err) }, 'PaperExchangeService 처리 실패');
+        },
         { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
       ),
     },

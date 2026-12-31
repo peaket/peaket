@@ -96,7 +96,7 @@ export class DrizzleAdmissionDeviceStore implements AdmissionDeviceStore {
     const tickets = (await tx.execute(sql`
       select t.id, t.event_id, coalesce(e.starts_at, t.event_starts_at) as event_starts_at, e.entry_opens_at
       from ticket t left join event_entry_time e on e.event_id = t.event_id
-      where t.account_id = ${accountId} and t.status in ('ISSUED', 'ACTIVE')
+      where t.account_id = ${accountId} and t.status in ('ISSUED', 'ACTIVE') and t.paper_issued_at is null
       order by t.id asc
       for update of t
     `)).rows as unknown as TicketRow[];

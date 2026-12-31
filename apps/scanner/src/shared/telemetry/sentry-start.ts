@@ -4,7 +4,7 @@ import { startBrowserErrorReporting } from '@peaket/telemetry/sentry';
 import type { TakeQueuedErrors } from '@peaket/telemetry/sentry-lazy';
 
 /** 경로 템플릿. 실제 주소·쿼리·조각은 싣지 않는다 */
-const SCANNER_ROUTES: readonly string[] = ['/', '/box-office', '/enroll', '/error', '/invitations', '/login', '/manage', '/scan', '/setup', '/sync'];
+const SCANNER_ROUTES: readonly string[] = ['/', '/box-office', '/enroll', '/error', '/invitations', '/login', '/manage', '/paper-exchange', '/scan', '/setup', '/sync'];
 
 export function start(take: TakeQueuedErrors): void {
   startBrowserErrorReporting({

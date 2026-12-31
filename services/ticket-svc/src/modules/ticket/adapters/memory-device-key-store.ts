@@ -28,12 +28,15 @@ function memoryDeviceKeyTicketOf(ticketId: string): MemoryDeviceKeyTicket | unde
         eventId: t.eventId,
         accountId: t.accountId,
         payerAccountId: t.payerAccountId,
+        ...(t.paperIssuedAtMs === undefined ? {} : { onPaper: true }),
         ...(t.eventStartsAtMs === undefined ? {} : { eventStartsAtMs: t.eventStartsAtMs }),
         ...(t.entryOpensAtMs === undefined ? {} : { entryOpensAtMs: t.entryOpensAtMs }),
       };
 }
 
 export interface MemoryDeviceKeyTicket {
+  /** 매표소에서 종이 표로 바꿨다(ticket.paper_issued_at) */
+  onPaper?: boolean;
   ticketId: string;
   eventId: string;
   accountId: string;
@@ -122,6 +125,7 @@ export class MemoryDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeStor
     const ticket = this.tickets.get(i.ticketId) ?? memoryDeviceKeyTicketOf(i.ticketId);
     if (!ticket) return reissueUnverified ? { kind: 'REISSUE_REQUIRED' } : { kind: 'NOT_FOUND' };
     if (ticket.accountId !== i.accountId) return reissueUnverified ? { kind: 'REISSUE_REQUIRED' } : { kind: 'NOT_HOLDER' };
+    if (ticket.onPaper) return { kind: 'ON_PAPER' };
     const list = this.keys.get(i.ticketId) ?? [];
     const active = list.find((k) => k.revokedAtMs === undefined);
     // 같은 키 다시 등록(offline-gate §2, ADR-0336 결정 4): 보유자 확인 바로 뒤, 입장 시작·TRANSFER·재인증 확인보다 앞에서 본다.

@@ -2,6 +2,7 @@
 import type { BoxOfficeView } from '../application/box-office.js';
 import type { PaperTicketPrint } from '../application/walkup-sales.js';
 import type { PaperTicketRecord } from '../application/paper-ticket-claims.js';
+import type { ExchangeTicket } from '../domain/paper-exchange.js';
 import type { PaperCompensation } from '../domain/paper-claim.js';
 import { canCancel, ticketsReady, type WalkupActor, type WalkupSale, type WalkupSeat } from '../domain/walkup-sale.js';
 
@@ -72,5 +73,8 @@ export function paperTicketView(r: PaperTicketRecord) {
     claims: [...r.claims],
   };
 }
+
+/** 종이로 바꿀 표(ADR-0708). 예매자 정보는 싣지 않는다 */
+export const exchangeTicketView = (t: ExchangeTicket) => ({ ticketId: t.ticketId, seatLabel: t.seatLabel, gateZone: t.gateZone, state: t.state });
 
 export const printView = (t: PaperTicketPrint) => ({ ticketId: t.ticketId, seatLabel: t.label, tierName: t.tierName, price: t.price, gateZone: t.gateZone, qr: t.qr });

@@ -24,6 +24,7 @@ function problem(e: unknown): never {
     if (e.code === 'REAUTH_UNAVAILABLE') throw new ProblemError({ type: 'reauth-unavailable', status: 503, title: '재인증 검증기를 쓸 수 없습니다', retryAfterSeconds: 5 });
     if (e.code === 'REISSUE_LIMIT') throw new ProblemError({ type: 'too-many-requests', status: 429, title: '24시간 안에 이미 다시 받았습니다', retryAfterSeconds: 86_400 });
     if (e.code === 'BOOTH_NOT_ALLOWED') throw new ProblemError({ type: 'booth-not-authorized', status: 403, title: '부스 재발급 허용이 없거나 10분이 지났습니다' });
+    if (e.code === 'ON_PAPER') throw new ProblemError({ type: 'ticket-on-paper', status: 409, title: '매표소에서 종이 표로 받은 티켓입니다' });
     if (e.code === 'TRANSFER_NOT_ALLOWED') throw new ProblemError({ type: 'transfer-not-allowed', status: 403, title: '양도로 보유자가 바뀐 티켓만 새 기기를 등록할 수 있습니다' });
   }
   throw e;

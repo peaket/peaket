@@ -4,6 +4,7 @@ import { ProblemError } from '@peaket/platform';
 import {
   inquiryNumber,
   inquiryNumberPrefix,
+  isUnanswered,
   inquiryPurgeable, inquiryPurgeAtMs, inquiryRetentionYears,
   type InquiryCaseRequest,
   type InquiryListPage,
@@ -12,6 +13,7 @@ import {
   type InquiryRecord,
   type InquiryRetentionHold,
   type NewInquiry,
+  type UnansweredQuery,
 } from '../domain/inquiry.js';
 import {
   InquiryClosedError,
@@ -95,7 +97,7 @@ export class MemoryInquiryStore implements InquiryStore {
       if (!message) throw new Error('멱등 결과의 문의 기록이 없다');
       return { inquiry: current, message, replayed: true };
     }
-    if (current.status === 'CLOSED') return { inquiry: current, replayed: false };
+    if (current.status === 'CLOSED' || (i.onlyIfUnanswered && !isUnanswered(current.status))) return { inquiry: current, replayed: false };
 
     const next: InquiryRecord = {
       ...current,
@@ -171,6 +173,13 @@ export class MemoryInquiryStore implements InquiryStore {
       items: all.slice(start, start + q.limit).map((r) => ({ ...r, lastAgentMessageAtMs: this.#lastAgent(r.id) })),
       total: all.length,
     };
+  }
+
+  async listUnanswered(q: UnansweredQuery): Promise<readonly InquiryRecord[]> {
+    return [...this.rows.values()]
+      .filter((r) => isUnanswered(r.status) && (q.category === null || r.category === q.category) && (q.eventId === null || r.eventId === q.eventId))
+      .sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id))
+      .slice(0, q.limit);
   }
 
   async messages(inquiryId: string): Promise<readonly InquiryMessageRecord[]> {

@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Dialog } from "@peaket/ds/Dialog";
-import { invitationTicketNotices, paperTicketNotices, won } from "../model/box-office-text.ts";
+import { paperTicketNotices, won } from "../model/box-office-text.ts";
 import type { BoxOfficeInfo, PaperTicket } from "../../../shared/api/client";
 import { qrDataUrlOf } from "../../../shared/api/device-login";
 import { kstDateTime } from "../../../shared/lib/time";
@@ -18,13 +18,15 @@ export interface PrintDialogProps {
   /** 돈을 받지 않은 초대권인가 */
   isInvitation?: boolean;
   tickets: readonly PaperTicket[];
+  /** 표 아래에 적는 안내. 없으면 매표소에서 판 표의 안내다 */
+  notices?: readonly string[];
   isLocked: boolean;
   /** 표가 모두 나왔다 */
   onPrinted(): void;
   onClose(): void;
 }
 
-export function PrintDialog({ office, isInvitation = false, tickets, isLocked, onPrinted, onClose }: PrintDialogProps) {
+export function PrintDialog({ office, isInvitation = false, tickets, notices = paperTicketNotices(office.sellerName), isLocked, onPrinted, onClose }: PrintDialogProps) {
   const [printable, setPrintable] = useState<readonly PrintableTicket[] | "failed">();
 
   useEffect(() => {
@@ -66,7 +68,7 @@ export function PrintDialog({ office, isInvitation = false, tickets, isLocked, o
           나중에 인쇄
         </button>
       </Dialog>
-      {isReady ? <PaperSheet office={office} isInvitation={isInvitation} tickets={printable} onReady={() => window.print()} /> : null}
+      {isReady ? <PaperSheet office={office} isInvitation={isInvitation} tickets={printable} notices={notices} onReady={() => window.print()} /> : null}
     </>
   );
 }
@@ -78,8 +80,7 @@ async function withQrImages(tickets: readonly PaperTicket[]): Promise<PrintableT
 }
 
 /** 화면에는 보이지 않고 인쇄할 때만 나온다(app/styles의 .paper-sheet) */
-function PaperSheet({ office, isInvitation, tickets, onReady }: { office: BoxOfficeInfo; isInvitation: boolean; tickets: readonly PrintableTicket[]; onReady(): void }) {
-  const notices = isInvitation ? invitationTicketNotices() : paperTicketNotices(office.sellerName);
+function PaperSheet({ office, isInvitation, tickets, notices, onReady }: { office: BoxOfficeInfo; isInvitation: boolean; tickets: readonly PrintableTicket[]; notices: readonly string[]; onReady(): void }) {
   const sheet = useRef<HTMLDivElement>(null);
   const ready = useRef(onReady);
 

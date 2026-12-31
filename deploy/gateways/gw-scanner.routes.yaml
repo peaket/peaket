@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-scanner.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 f96765e711ccb649becdd2ff06bd28fa940a21afcd1646856d65abc7fef9d1ca
+# openapi info.version 1.0.0-draft · 계약 sha256 147f5022b6f638f5189ce22278f47fa3388eed3db227a682f138ff453c69919c
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -43,6 +43,10 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/scanner/invitations(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/paper-exchange(/.*)?
           method: TRACE
         - path:
             type: RegularExpression
@@ -403,6 +407,38 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/scanner/invitations/[^/]+/tickets
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/scanner/paper-exchange
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/scanner/paper-exchange
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/scanner/paper-exchange/lookups
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/scanner/paper-exchange/lookups
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/scanner/paper-exchange/print-confirmation
+          method: PUT
+        - path:
+            type: Exact
+            value: /v1/scanner/paper-exchange/print-confirmation
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/scanner/paper-exchange/reissues
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/scanner/paper-exchange/reissues
           method: OPTIONS
         - path:
             type: Exact

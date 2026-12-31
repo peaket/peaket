@@ -596,3 +596,14 @@ test('F035-LB ⑨ banner가 HTML 모양 글이면 글자 그대로 보이고 img
   assert.equal(elements(root).some((e) => e.tagName === 'IMG'), false, 'img 요소가 없다');
   assert.equal(htmlWrites, 0, 'innerHTML·outerHTML·insertAdjacentHTML을 쓰지 않는다');
 });
+
+test('C-T80 ⑦ 로비에서 다음 안내 시각이 지나면 새로 읽지 않고 그 문장만 거둔다', async () => {
+  const atMs = START + 20_000;
+  const NEXT = '다음 안내는 20:00에 이 자리에 올립니다.';
+  const t = lobbyTab({ seg0: () => reply(200, file0('확인하고 있습니다.', { nextNotice: { atMs, texts: { ko: NEXT, en: 'e', ja: 'j', zh: 'z' } } })) });
+  await t.h.start();
+  assertNotice(render(t.h.last()), `확인하고 있습니다. ${NEXT}`, '시각 전');
+  await t.h.run(20_000);
+  assertNotice(render(t.h.last()), '확인하고 있습니다.', '시각 뒤');
+  assert.equal(t.log.seg0.length, 1, '그 시각에 새로 읽지 않는다');
+});

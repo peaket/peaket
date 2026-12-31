@@ -639,6 +639,10 @@ export const coreV1Core: Record<string, unknown> = {
                     "SetInquiryRetentionHold": {
                       "requestType": "SetInquiryRetentionHoldRequest",
                       "responseType": "SetInquiryRetentionHoldResponse"
+                    },
+                    "ListUnansweredInquiries": {
+                      "requestType": "ListUnansweredInquiriesRequest",
+                      "responseType": "ListUnansweredInquiriesResponse"
                     }
                   }
                 },
@@ -823,6 +827,10 @@ export const coreV1Core: Record<string, unknown> = {
                     "acted_by": {
                       "type": "string",
                       "id": 5
+                    },
+                    "only_if_unanswered": {
+                      "type": "bool",
+                      "id": 6
                     }
                   }
                 },
@@ -830,7 +838,8 @@ export const coreV1Core: Record<string, unknown> = {
                   "values": {
                     "INQUIRY_REPLY_RESULT_UNSPECIFIED": 0,
                     "INQUIRY_REPLY_RESULT_RECORDED": 1,
-                    "INQUIRY_REPLY_RESULT_INQUIRY_CLOSED": 2
+                    "INQUIRY_REPLY_RESULT_INQUIRY_CLOSED": 2,
+                    "INQUIRY_REPLY_RESULT_INQUIRY_ANSWERED": 3
                   }
                 },
                 "AddInquiryReplyResponse": {
@@ -846,6 +855,63 @@ export const coreV1Core: Record<string, unknown> = {
                     "status": {
                       "type": "InquiryStatus",
                       "id": 3
+                    }
+                  }
+                },
+                "ListUnansweredInquiriesRequest": {
+                  "fields": {
+                    "category": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "limit": {
+                      "type": "int32",
+                      "id": 3
+                    }
+                  }
+                },
+                "UnansweredInquiry": {
+                  "fields": {
+                    "inquiry_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "number": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "category": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "title": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "created_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 5
+                    },
+                    "answered_before": {
+                      "type": "bool",
+                      "id": 6
+                    }
+                  }
+                },
+                "ListUnansweredInquiriesResponse": {
+                  "fields": {
+                    "items": {
+                      "rule": "repeated",
+                      "type": "UnansweredInquiry",
+                      "id": 1
+                    },
+                    "has_more": {
+                      "type": "bool",
+                      "id": 2
                     }
                   }
                 },

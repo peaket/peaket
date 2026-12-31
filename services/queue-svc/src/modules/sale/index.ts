@@ -55,6 +55,9 @@ export { RedisQueueNotices } from './adapters/redis-queue-notices.js';
 export { MemoryQueueNotices } from './adapters/memory-queue-notices.js';
 export {
   LOBBY_BANNER_MAX,
+  NEXT_NOTICE_FIELD,
+  type NextNotice,
+  nextNoticeOf,
   QUEUE_NOTICE_FIELDS,
   QUEUE_NOTICE_KINDS,
   QUEUE_NOTICE_PLATFORM,

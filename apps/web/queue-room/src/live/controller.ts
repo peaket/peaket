@@ -10,7 +10,7 @@ import { createLobbyNotice, LOBBY_NOTICE_FLOOR_MS, type LobbyNoticeMode } from '
 import type { Net, Reply } from './net.ts';
 import { resultRetryDelayMs, spreadDelayMs } from './net.ts';
 import { seatmapPath } from './preload.ts';
-import { aheadCount, etaSeconds, MonotonicReader, nextDelayMs, parseQueueState, purchaseUnlikely, segmentOf, turnAtOf, type QueueState } from './queue-file.ts';
+import { aheadCount, etaSeconds, MonotonicReader, nextDelayMs, noticeTextOf, parseQueueState, purchaseUnlikely, segmentOf, turnAtOf, type QueueState } from './queue-file.ts';
 import type { Batching, Lobby, Resume, Store, Ticket } from './store.ts';
 
 /** 공연 상세가 '명단 밖 알림'으로 읽는 주소 조각(ADR-0272 결정 4). 공연 상세 model/sale.ts의 같은 값과 글자가 같아야 한다 */
@@ -808,7 +808,8 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
     const progress = first <= 0 ? 100 : Math.min(100, Math.max(0, ((first - ahead) / first) * 100));
     const state: LiveState = stale ? 'stale' : f.saleStatus === 'PAUSED' || f.admissionPaused ? 'paused' : f.saleStatus === 'ALL_HELD' ? 'all-held' : 'waiting';
     const v: QueueView = { state, ahead, progress, etaSec: eta, purchaseUnlikely: purchaseUnlikely(ahead, f) };
-    if (f.banner) v.banner = f.banner;
+    const notice = noticeTextOf(f, clock.now());
+    if (notice) v.banner = notice;
     if (f.extraOpenAtMs !== undefined) v.extraOpenAtMs = f.extraOpenAtMs;
     if (f.soldOutTiers.length > 0) v.soldOutTiers = f.soldOutTiers;
     return v;

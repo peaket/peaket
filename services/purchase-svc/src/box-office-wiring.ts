@@ -12,6 +12,7 @@ import {
   DrizzlePaperCompensations,
   DrizzleWalkupSaleStore,
   GrpcAdminAuthz,
+  GrpcExchangeTickets,
   GrpcOnsitePayments,
   GrpcPaperTickets,
   GrpcScannerDevices,
@@ -22,8 +23,10 @@ import {
   LayoutBoxOfficeCatalog,
   PaperCompensationSender,
   PromWalkupSignals,
+  RedisBookerAttempts,
   RedisDpopReplay,
 } from './modules/box-office/index.js';
+import { DrizzleBookedOrders } from './modules/booking/index.js';
 import { type LayoutSeatMap, type OutboxSeatSaleEvents, RedisSaleCounts, RedisWalkupSeats } from './modules/inventory/index.js';
 import { type BusinessCalendar, eventStartsAtOf, GrpcCompensationTransfer, GrpcPaymentCancellations, quoteRefund } from './modules/refund/index.js';
 
@@ -62,6 +65,7 @@ export function wireBoxOffice(o: BoxOfficeWiringOptions): BoxOfficeWiring | unde
   const payments = new GrpcOnsitePayments({ address: payment });
   const refunds = new GrpcPaymentCancellations({ address: payment });
   const tickets = new GrpcPaperTickets({ address: ticket });
+  const exchangeTickets = new GrpcExchangeTickets({ address: ticket });
   const devices = new GrpcScannerDevices({ address: ticket });
   const sessions = new GrpcScannerSessions({ address: identity });
   const adminAuthz = new GrpcAdminAuthz({ address: identity });
@@ -76,6 +80,9 @@ export function wireBoxOffice(o: BoxOfficeWiringOptions): BoxOfficeWiring | unde
     seats: new RedisWalkupSeats(o.redis),
     payments,
     tickets,
+    exchangeTickets,
+    orders: new DrizzleBookedOrders(o.database),
+    attempts: new RedisBookerAttempts(o.redis),
     refunds,
     owners,
     compensations: new DrizzlePaperCompensations({ database: o.database, clock: o.clock }),
@@ -96,7 +103,7 @@ export function wireBoxOffice(o: BoxOfficeWiringOptions): BoxOfficeWiring | unde
     tickets,
     registerMetrics: (registry) => void signals.register(registry),
     close: () => {
-      for (const c of [payments, refunds, transfers, tickets, devices, sessions, adminAuthz]) c.close();
+      for (const c of [payments, refunds, transfers, tickets, exchangeTickets, devices, sessions, adminAuthz]) c.close();
     },
   };
 }

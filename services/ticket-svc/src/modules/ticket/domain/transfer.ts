@@ -51,6 +51,8 @@ export interface TransferTicketSnapshot {
   readonly eventId: string;
   readonly status: TicketStatus;
   readonly transferPending: boolean;
+  /** 매표소에서 종이 표로 바꿨다(ADR-0708). 종이를 든 사람이 들어가므로 넘기지 못한다 */
+  readonly onPaper?: boolean;
   readonly eventStartsAtMs?: number;
   /** 회차의 입장 시작. 모르면 비운다 */
   readonly entryOpensAtMs?: number;
@@ -117,6 +119,7 @@ export function ticketDetailOf(
     beforeStart &&
     (close === undefined || o.nowMs < close) &&
     !t.transferPending &&
+    !t.onPaper &&
     t.status !== 'TRANSFER_PENDING' &&
     !o.lockActive &&
     pendingOffer === undefined;
@@ -191,6 +194,7 @@ export type CreateOfferRejection =
   | 'TRANSFER_CLOSED'
   | 'TRANSFER_LOCKED'
   | 'TRANSFER_PENDING'
+  | 'ON_PAPER'
   | 'ALREADY_ENDED';
 
 /**
@@ -208,6 +212,7 @@ export function createOfferRejectionOf(
   // 자기 양도는 받는 사람 참조가 자기 계정이어도 막는다(수락이 자기 키를 폐기하고 ISSUE 첫 등록으로 재인증·24시간 통제를 우회하는 길)
   if (o.recipientAccountId !== undefined && o.recipientAccountId === o.callerAccountId) return 'SELF_TRANSFER';
   if (ENDED_STATUSES.has(t.status)) return 'ALREADY_ENDED';
+  if (t.onPaper) return 'ON_PAPER';
   if (!beforeEntryStart(t, o.nowMs)) return 'ENTRY_STARTED';
   // 이미 들어간 표는 수락될 수 없으므로 요청도 만들지 않는다(offline-gate §5 '양도 요청·수락·…·스캔 수신 중 하나만')
   if (o.entryRecorded === true) return 'ENTRY_STARTED';

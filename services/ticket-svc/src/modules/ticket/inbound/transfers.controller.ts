@@ -59,6 +59,8 @@ function problem(e: unknown): never {
         throw new ProblemError({ type: 'reoffer-not-allowed', status: 409, title: '받은 티켓은 다시 양도할 수 없습니다. 결제자에게 돌려주세요' });
       case 'TRANSFER_PENDING':
         throw new ProblemError({ type: 'transfer-pending', status: 409, title: '양도 요청을 철회한 뒤 취소할 수 있습니다', detail: '이미 진행 중인 양도 요청이 있습니다' });
+      case 'ON_PAPER':
+        throw new ProblemError({ type: 'ticket-on-paper', status: 409, title: '매표소에서 종이 표로 받은 티켓입니다' });
       case 'ALREADY_ENDED':
         throw new ProblemError({ type: 'ticket-ended', status: 409, title: '이미 끝난 티켓입니다' });
       case 'EXPIRED':

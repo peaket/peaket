@@ -131,6 +131,7 @@ export type OperationId =
   | 'createOpsGoNoGoJudgement'
   | 'createOpsHomeLayoutBannerImage'
   | 'createOpsIncident'
+  | 'createOpsInquiryGroupReply'
   | 'createOpsNoticeTemplate'
   | 'createOpsNoticeTemplateApproval'
   | 'createOpsNotificationCsCaseRetry'
@@ -244,6 +245,9 @@ export type OperationId =
   | 'createScannerDeviceEnrollment'
   | 'createScannerFlagResolution'
   | 'createScannerInvitationTicketReissue'
+  | 'createScannerPaperExchange'
+  | 'createScannerPaperExchangeLookup'
+  | 'createScannerPaperExchangeReissue'
   | 'createScannerScan'
   | 'createScannerToken'
   | 'createScannerWalkupSale'
@@ -498,6 +502,7 @@ export type OperationId =
   | 'listOpsScannerDevices'
   | 'listOpsSearchZeroResultQueries'
   | 'listOpsSettlements'
+  | 'listOpsUnansweredInquiries'
   | 'listOrders'
   | 'listPartnerArtists'
   | 'listPartnerDrafts'
@@ -568,6 +573,7 @@ export type OperationId =
   | 'putScannerEventDevicePlacement'
   | 'putScannerEventQueueReport'
   | 'putScannerInvitationPrintConfirmation'
+  | 'putScannerPaperExchangePrintConfirmation'
   | 'putScannerShiftReadiness'
   | 'putScannerWalkupSaleCancellation'
   | 'putScannerWalkupSalePayment'
@@ -720,6 +726,7 @@ export const OPERATIONS = {
   createOpsGoNoGoJudgement: {operationId: "createOpsGoNoGoJudgement",method: "POST",path: "/v1/ops/events/{eventId}/go-no-go-judgements",host: "ops-api",kind: "write",cookie: true},
   createOpsHomeLayoutBannerImage: {operationId: "createOpsHomeLayoutBannerImage",method: "POST",path: "/v1/ops/home-layout/banner-images",host: "ops-api",kind: "upload",cookie: true},
   createOpsIncident: {operationId: "createOpsIncident",method: "POST",path: "/v1/ops/incidents",host: "ops-api",kind: "write",idempotent: true,cookie: true},
+  createOpsInquiryGroupReply: {operationId: "createOpsInquiryGroupReply",method: "POST",path: "/v1/ops/inquiry-group-replies",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsNoticeTemplate: {operationId: "createOpsNoticeTemplate",method: "POST",path: "/v1/ops/notice-templates",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsNoticeTemplateApproval: {operationId: "createOpsNoticeTemplateApproval",method: "POST",path: "/v1/ops/notice-templates/{templateId}/approvals",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   createOpsNotificationCsCaseRetry: {operationId: "createOpsNotificationCsCaseRetry",method: "POST",path: "/v1/ops/notification-deliveries/{deliveryId}/cs-case-retries",host: "ops-api",kind: "write",cookie: true},
@@ -833,6 +840,9 @@ export const OPERATIONS = {
   createScannerDeviceEnrollment: {operationId: "createScannerDeviceEnrollment",method: "POST",path: "/v1/scanner/device-enrollments",host: "scanner-api",kind: "write",cookie: false},
   createScannerFlagResolution: {operationId: "createScannerFlagResolution",method: "POST",path: "/v1/scanner/flags/{flagId}/resolution",host: "scanner-api",kind: "write",cookie: false},
   createScannerInvitationTicketReissue: {operationId: "createScannerInvitationTicketReissue",method: "POST",path: "/v1/scanner/invitations/{invitationId}/ticket-reissues",host: "scanner-api",kind: "write",cookie: false},
+  createScannerPaperExchange: {operationId: "createScannerPaperExchange",method: "POST",path: "/v1/scanner/paper-exchange",host: "scanner-api",kind: "write",idempotent: true,cookie: false},
+  createScannerPaperExchangeLookup: {operationId: "createScannerPaperExchangeLookup",method: "POST",path: "/v1/scanner/paper-exchange/lookups",host: "scanner-api",kind: "write",cookie: false},
+  createScannerPaperExchangeReissue: {operationId: "createScannerPaperExchangeReissue",method: "POST",path: "/v1/scanner/paper-exchange/reissues",host: "scanner-api",kind: "write",idempotent: true,cookie: false},
   createScannerScan: {operationId: "createScannerScan",method: "POST",path: "/v1/scanner/scans",host: "scanner-api",kind: "write",cookie: false},
   createScannerToken: {operationId: "createScannerToken",method: "POST",path: "/v1/scanner/token",host: "scanner-api",kind: "write",cookie: false},
   createScannerWalkupSale: {operationId: "createScannerWalkupSale",method: "POST",path: "/v1/scanner/walkup-sales",host: "scanner-api",kind: "write",idempotent: true,cookie: false},
@@ -1087,6 +1097,7 @@ export const OPERATIONS = {
   listOpsScannerDevices: {operationId: "listOpsScannerDevices",method: "GET",path: "/v1/ops/scanner-devices",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listOpsSearchZeroResultQueries: {operationId: "listOpsSearchZeroResultQueries",method: "GET",path: "/v1/ops/search/zero-result-queries",host: "ops-api",kind: "read",cookie: true,query: ["weekStart"]},
   listOpsSettlements: {operationId: "listOpsSettlements",method: "GET",path: "/v1/ops/settlements",host: "ops-api",kind: "read",cookie: true,query: ["cursor","kind","limit","payoutDate","pg","pgStore","status"]},
+  listOpsUnansweredInquiries: {operationId: "listOpsUnansweredInquiries",method: "GET",path: "/v1/ops/unanswered-inquiries",host: "ops-api",kind: "read",cookie: true,query: ["category","eventId"]},
   listOrders: {operationId: "listOrders",method: "GET",path: "/v1/orders",host: "api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerArtists: {operationId: "listPartnerArtists",method: "GET",path: "/v1/partner/artists",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit","q"]},
   listPartnerDrafts: {operationId: "listPartnerDrafts",method: "GET",path: "/v1/partner/drafts",host: "partner-api",kind: "read",cookie: true},
@@ -1157,6 +1168,7 @@ export const OPERATIONS = {
   putScannerEventDevicePlacement: {operationId: "putScannerEventDevicePlacement",method: "PUT",path: "/v1/scanner/events/{eventId}/device-placements/{deviceId}",host: "scanner-api",kind: "write",cookie: false,ifMatch: true},
   putScannerEventQueueReport: {operationId: "putScannerEventQueueReport",method: "PUT",path: "/v1/scanner/queue-reports/{eventId}",host: "scanner-api",kind: "write",cookie: false},
   putScannerInvitationPrintConfirmation: {operationId: "putScannerInvitationPrintConfirmation",method: "PUT",path: "/v1/scanner/invitations/{invitationId}/print-confirmation",host: "scanner-api",kind: "write",cookie: false},
+  putScannerPaperExchangePrintConfirmation: {operationId: "putScannerPaperExchangePrintConfirmation",method: "PUT",path: "/v1/scanner/paper-exchange/print-confirmation",host: "scanner-api",kind: "write",cookie: false},
   putScannerShiftReadiness: {operationId: "putScannerShiftReadiness",method: "PUT",path: "/v1/scanner/shift/readiness",host: "scanner-api",kind: "write",cookie: false},
   putScannerWalkupSaleCancellation: {operationId: "putScannerWalkupSaleCancellation",method: "PUT",path: "/v1/scanner/walkup-sales/{saleId}/cancellation",host: "scanner-api",kind: "write",cookie: false},
   putScannerWalkupSalePayment: {operationId: "putScannerWalkupSalePayment",method: "PUT",path: "/v1/scanner/walkup-sales/{saleId}/payment",host: "scanner-api",kind: "write",cookie: false},

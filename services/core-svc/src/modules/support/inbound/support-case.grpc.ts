@@ -5,7 +5,7 @@ import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { coreV1Core } from '@peaket/contracts/proto';
 import { INTERNAL_GRPC_CALLER_HEADER, INTERNAL_GRPC_TOKEN_HEADER } from '@peaket/platform';
-import { INQUIRY_RETENTION_HOLDS, type InquiryRecord, type InquiryRetentionHold, type InquiryStatus } from '../domain/inquiry.js';
+import { INQUIRY_CATEGORIES, INQUIRY_RETENTION_HOLDS, type InquiryRecord, type InquiryRetentionHold, type InquiryStatus } from '../domain/inquiry.js';
 import { InquiryClosedError, InquiryRequestConflictError } from '../domain/ports.js';
 import { SupportCaseInvalidRequest, SupportCaseNotFound, type InquiryReplyKind, type SupportCases } from '../application/support-cases.js';
 
@@ -25,6 +25,9 @@ export function supportCaseServiceDefinition(): grpc.ServiceDefinition {
   }
   return loaded.SupportCaseService.service;
 }
+
+/** ListUnansweredInquiries 한 번에 주는 건수의 상한 [가정] */
+const UNANSWERED_LIMIT_MAX = 100;
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 const timestampOf = (ms: number | null): { seconds: number; nanos: number } | undefined => {
@@ -89,7 +92,7 @@ function authorized(call: grpc.ServerUnaryCall<Req, Res>, token?: string): grpc.
 }
 
 export interface SupportCaseGrpcOptions {
-  readonly cases: Pick<SupportCases, 'get' | 'addReply' | 'close' | 'setRetentionHold'>;
+  readonly cases: Pick<SupportCases, 'get' | 'unanswered' | 'addReply' | 'close' | 'setRetentionHold'>;
   /** 내부 공유 토큰. 없으면 검사하지 않는다(local·ci) */
   readonly token?: string;
   readonly onError?: (method: string, err: unknown) => void;
@@ -111,6 +114,32 @@ export function supportCaseServiceHandlers(o: SupportCaseGrpcOptions): grpc.Unty
         });
     },
 
+    ListUnansweredInquiries: (call: grpc.ServerUnaryCall<Req, Res>, cb: grpc.sendUnaryData<Res>) => {
+      const denied = authorized(call, o.token);
+      if (denied) return cb(denied);
+      const eventId = text(call.request.event_id);
+      const categoryName = text(call.request.category);
+      const category = INQUIRY_CATEGORIES.find((c) => c === categoryName) ?? null;
+      const limit = Number(call.request.limit);
+      if (eventId !== '' && !UUID.test(eventId)) return invalid(cb, 'event_id는 UUID여야 합니다');
+      if (categoryName !== '' && category === null) return invalid(cb, 'category가 올바르지 않습니다');
+      if (eventId === '' && category === null) return invalid(cb, 'category와 event_id 가운데 하나는 있어야 합니다');
+      if (!Number.isInteger(limit) || limit < 1 || limit > UNANSWERED_LIMIT_MAX) return invalid(cb, `limit은 1~${UNANSWERED_LIMIT_MAX}입니다`);
+
+      void o.cases
+        .unanswered({ category, eventId: eventId || null, limit })
+        .then(({ items, hasMore }) =>
+          cb(null, {
+            items: items.map((i) => ({ inquiry_id: i.id, number: i.number, category: i.category, title: i.title, created_at: timestampOf(i.createdAtMs), answered_before: i.answeredAtMs !== null })),
+            has_more: hasMore,
+          }),
+        )
+        .catch((e: unknown) => {
+          o.onError?.('ListUnansweredInquiries', e);
+          cb({ code: grpc.status.INTERNAL, details: '문의 목록을 읽지 못했습니다' } as grpc.ServiceError);
+        });
+    },
+
     AddInquiryReply: (call: grpc.ServerUnaryCall<Req, Res>, cb: grpc.sendUnaryData<Res>) => {
       const denied = authorized(call, o.token);
       if (denied) return cb(denied);
@@ -122,10 +151,10 @@ export function supportCaseServiceHandlers(o: SupportCaseGrpcOptions): grpc.Unty
       if (kind !== 'ANSWER' && kind !== 'PROGRESS') return invalid(cb, 'kind는 ANSWER 또는 PROGRESS여야 합니다');
 
       void o.cases
-        .addReply({ inquiryId, requestId, kind: kind as InquiryReplyKind, body: text(call.request.body), actedBy: text(call.request.acted_by) })
+        .addReply({ inquiryId, requestId, kind: kind as InquiryReplyKind, body: text(call.request.body), actedBy: text(call.request.acted_by), onlyIfUnanswered: call.request.only_if_unanswered === true })
         .then((out) => {
-          if (out.result === 'INQUIRY_CLOSED') {
-            cb(null, { result: 'INQUIRY_REPLY_RESULT_INQUIRY_CLOSED', status: STATUS[out.inquiry.status] });
+          if (out.result !== 'RECORDED') {
+            cb(null, { result: `INQUIRY_REPLY_RESULT_${out.result}`, status: STATUS[out.inquiry.status] });
             return;
           }
           cb(null, { result: 'INQUIRY_REPLY_RESULT_RECORDED', status: STATUS[out.inquiry.status], message: out.message ? messageOf(out.message) : undefined });

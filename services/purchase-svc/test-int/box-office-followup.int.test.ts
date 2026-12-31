@@ -5,6 +5,7 @@ import { createDatabase, type Database, systemClock } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migratePurchase } from '../scripts/migrate.mjs';
+import { DrizzleBookedOrders } from '../src/modules/booking/index.js';
 import { DrizzlePaperCompensations, DrizzleWalkupSaleStore } from '../src/modules/box-office/index.js';
 import { DrizzleCompensations, DrizzleWalkupSalesInEvent } from '../src/modules/refund/index.js';
 import { seat } from '../test/box-office-world.js';
@@ -62,6 +63,25 @@ describe('종이 표 배상 저장소(PostgreSQL)', () => {
     await expect(insert(null, null)).rejects.toThrow();
     await expect(insert(randomUUID(), randomUUID())).rejects.toThrow();
     await expect(insert(randomUUID(), null)).resolves.toMatchObject({ rowCount: 1 });
+  });
+});
+
+describe('예매번호로 온라인 주문 찾기(ADR-0708)', () => {
+  test('BX-T28 ⑯ 그 회차의 주문만 예매자와 좌석 값으로 찾고, 다른 회차나 없는 번호는 찾지 못한다', async () => {
+    const [orderId, eventId] = [randomUUID(), randomUUID()];
+    const bookingNumber = '2026123100077';
+    const seats = [randomUUID(), randomUUID()];
+    // 주문 상태와 이력은 한 트랜잭션에서 맞아야 한다
+    await database.transaction(async (tx) => {
+      await tx.execute(sql`insert into purchase_order (id, account_id, event_id, status, booking_no, amount, event_seq, buyer_name, buyer_phone, idempotency_key, consent_version, seat_assignment, created_at, hold_id, purchase_session_id)
+      values (${orderId}::uuid, ${randomUUID()}::uuid, ${eventId}::uuid, 'CONFIRMED', ${bookingNumber}, 154000, 1, '홍길동', '01012345678', ${randomUUID()}, 'v1', 'PICK', now(), ${randomUUID()}::uuid, ${randomUUID()})`);
+      await tx.execute(sql`insert into order_event (order_id, seq, from_status, to_status, cause, actor, occurred_at) values (${orderId}::uuid, 1, null, 'CONFIRMED', 'T1', 'test', now())`);
+      for (const [i, seatId] of seats.entries()) await tx.execute(sql`insert into order_item (order_id, line_no, seat_id, tier, section_id, unit_price) values (${orderId}::uuid, ${i + 1}, ${seatId}::uuid, 'R', 'S1', ${77_000 + i})`);
+    });
+    const orders = new DrizzleBookedOrders(database);
+    expect(await orders.find({ eventId, bookingNumber })).toEqual({ orderId, buyerName: '홍길동', buyerPhone: '01012345678', prices: new Map([[seats[0], 77_000], [seats[1], 77_001]]) });
+    expect(await orders.find({ eventId: randomUUID(), bookingNumber })).toBeUndefined();
+    expect(await orders.find({ eventId, bookingNumber: '2026123100078' })).toBeUndefined();
   });
 });
 

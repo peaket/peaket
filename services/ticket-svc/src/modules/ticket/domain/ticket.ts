@@ -74,6 +74,10 @@ export interface AccountTicketRecord extends TicketRecordBase {
   readonly paper?: false;
   readonly accountId: string;
   readonly payerAccountId: string;
+  /** 매표소에서 종이로 바꾼 표면 지금 유효한 종이의 발권 시각(ADR-0708). 그보다 앞선 종이와 휴대폰 QR은 쓸 수 없다 */
+  readonly paperIssuedAtMs?: number;
+  /** 그 종이가 다 나왔다고 확인한 시각 */
+  readonly paperPrintedAtMs?: number;
 }
 
 /**
@@ -483,6 +487,8 @@ export interface WalletTicket {
 export interface WalletGateFacts {
   /** 지금 이어진 입장 기기 키의 keyId. 이어진 기기가 없으면 비운다 */
   readonly admissionKeyId?: string;
+  /** 종이 표로 바꾼 시각(ADR-0708). 바꿨으면 휴대폰 QR을 보이지 않는다 */
+  readonly paperIssuedAtMs?: number;
   /** 마지막 정상 입장·퇴장 시각 */
   readonly enteredAtMs?: number;
   readonly exitedAtMs?: number;
@@ -517,13 +523,16 @@ export interface GateFields {
   readonly enteredAt: string | null;
   /** 마지막 기록이 퇴장이면 그 시각. 다시 들어가면 null이다 */
   readonly exitedAt: string | null;
+  /** 매표소에서 종이 표로 바꾼 시각(ADR-0708) */
+  readonly paperIssuedAt: string | null;
 }
 
-export function gateFieldsOf({ admissionKeyId: keyId, enteredAtMs, exitedAtMs }: WalletGateFacts): GateFields {
+export function gateFieldsOf({ admissionKeyId: keyId, enteredAtMs, exitedAtMs, paperIssuedAtMs }: WalletGateFacts): GateFields {
   const admissionKeyId = keyId ?? null;
-  if (enteredAtMs === undefined) return { admissionKeyId, enteredAt: null, exitedAt: null };
+  const paperIssuedAt = paperIssuedAtMs === undefined ? null : new Date(paperIssuedAtMs).toISOString();
+  if (enteredAtMs === undefined) return { admissionKeyId, enteredAt: null, exitedAt: null, paperIssuedAt };
   const isOutside = exitedAtMs !== undefined && exitedAtMs >= enteredAtMs;
-  return { admissionKeyId, enteredAt: new Date(enteredAtMs).toISOString(), exitedAt: isOutside ? new Date(exitedAtMs).toISOString() : null };
+  return { admissionKeyId, paperIssuedAt, enteredAt: new Date(enteredAtMs).toISOString(), exitedAt: isOutside ? new Date(exitedAtMs).toISOString() : null };
 }
 
 /** 목록과 상세가 함께 싣는 좌석 이름과 예매번호. 예매번호는 결제자가 보유한 표에만 있고 받은 표는 null이다(POL-017) */

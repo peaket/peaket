@@ -31,6 +31,7 @@ interface TicketRow {
   /** 종이 표는 두 계정이 비어 있어 어떤 요청자와도 맞지 않는다 */
   account_id: string | null;
   payer_account_id: string | null;
+  paper_issued_at: Date | string | null;
   event_starts_at: Date | string | null;
   entry_opens_at: Date | string | null;
 }
@@ -65,10 +66,11 @@ export class DrizzleDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeSto
     return this.o.database.transaction(async (tx) => {
       // 재인증 없는 REISSUE는 보유자 확인보다 403이 먼저다(offline-gate §2, RV350-1). 이름은 reissue-required(ADR-0363 결정 2)
       const reissueUnverified = i.reason === 'REISSUE' && !i.reauthVerified;
-      const rows = (await tx.execute(sql`select t.id, t.event_id, t.account_id, t.payer_account_id, coalesce(e.starts_at, t.event_starts_at) as event_starts_at, e.entry_opens_at from ticket t left join event_entry_time e on e.event_id = t.event_id where t.id = ${i.ticketId} for update of t`)).rows as unknown as TicketRow[];
+      const rows = (await tx.execute(sql`select t.id, t.event_id, t.account_id, t.payer_account_id, t.paper_issued_at, coalesce(e.starts_at, t.event_starts_at) as event_starts_at, e.entry_opens_at from ticket t left join event_entry_time e on e.event_id = t.event_id where t.id = ${i.ticketId} for update of t`)).rows as unknown as TicketRow[];
       const ticket = rows[0];
       if (!ticket) return reissueUnverified ? { kind: 'REISSUE_REQUIRED' } : { kind: 'NOT_FOUND' };
       if (ticket.account_id !== i.accountId) return reissueUnverified ? { kind: 'REISSUE_REQUIRED' } : { kind: 'NOT_HOLDER' };
+      if (ticket.paper_issued_at !== null) return { kind: 'ON_PAPER' };
       // BOOTH는 키 저장과 같은 트랜잭션에서 부스 허용(used_at)을 소모한다. 허용이 없으면 아무것도 저장하지 않는다(TR-03)
       if (i.reason === 'BOOTH' && !(await this.#consumeBoothAllowance(tx, i))) return { kind: 'BOOTH_NOT_ALLOWED' };
       const activeRows = (await tx.execute(sql`select key_id from device_key where ticket_id = ${i.ticketId} and revoked_at is null limit 1`)).rows as { key_id: Buffer }[];

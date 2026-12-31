@@ -1,0 +1,93 @@
+// ticket-svc가 제공하는 '온라인 표를 종이 표로 바꾸기' 계약(ADR-0708, docs/features/box-office.md §7.4).
+// 부르는 쪽: purchase-svc만. 예매번호와 예매자 정보를 견준 뒤에 부른다. 이 계약은 예매자를 다시 확인하지 않는다.
+// 내부 gRPC 공유 토큰(x-peaket-internal-grpc-token)이나 호출자 머리 값(purchase-svc)이 틀리면 PERMISSION_DENIED다.
+// 이름·전화번호·예매번호는 싣지 않는다. QR 글자(paper_qr)는 로그에 남기지 않는다. 데드라인은 호출 한 번 2초 [가정]이다.
+syntax = "proto3";
+
+package peaket.ticket.v1;
+
+service PaperExchangeService {
+  // 주문의 표가 종이로 바꿀 수 있는 상태인지 읽는다. 다시 발권한 주문은 좌석마다 마지막 표만 준다.
+  rpc ListExchangeableTickets(ListExchangeableTicketsRequest) returns (ListExchangeableTicketsResponse);
+  // 고른 표를 모두 종이로 바꾸거나, 하나라도 바꿀 수 없으면 아무것도 바꾸지 않는다.
+  // 인쇄를 확인하기 전에 다시 부르면 같은 종이 표를 다시 준다(답을 잃어도 옛 표가 늘지 않는다).
+  rpc ExchangeForPaper(ExchangeForPaperRequest) returns (ExchangeForPaperResponse);
+  // 종이가 모두 나왔다고 적는다. 그 뒤에는 reissue_reason이 있어야 다시 뽑는다. 다시 불러도 같다.
+  rpc ConfirmPaperPrint(ConfirmPaperPrintRequest) returns (ConfirmPaperPrintResponse);
+}
+
+enum PaperExchangeState {
+  PAPER_EXCHANGE_STATE_UNSPECIFIED = 0;
+  // 종이로 바꿀 수 있다
+  PAPER_EXCHANGE_STATE_READY = 1;
+  // 종이로 바꿨고 아직 인쇄를 확인하지 않았다
+  PAPER_EXCHANGE_STATE_PRINTING = 2;
+  // 종이로 바꾸고 인쇄까지 끝났다. 다시 뽑기만 할 수 있다
+  PAPER_EXCHANGE_STATE_ON_PAPER = 3;
+  // 이미 입장했다
+  PAPER_EXCHANGE_STATE_ENTERED = 4;
+  // 양도 요청이 진행 중이다
+  PAPER_EXCHANGE_STATE_TRANSFER_PENDING = 5;
+  // 다른 사람에게 넘어간 표다
+  PAPER_EXCHANGE_STATE_TRANSFERRED = 6;
+  // 취소·환불·무효로 끝난 표다
+  PAPER_EXCHANGE_STATE_ENDED = 7;
+}
+
+message ExchangeableTicket {
+  string ticket_id = 1;
+  string seat_id = 2;
+  // 사람이 읽는 좌석 이름. 이름 없이 발권한 옛 표는 seat_id다
+  string seat_label = 3;
+  string gate_zone = 4;
+  PaperExchangeState state = 5;
+}
+
+message ListExchangeableTicketsRequest {
+  // 온라인 주문 ID와 회차 ID(UUID). 둘이 맞지 않으면 빈 목록이다
+  string order_id = 1;
+  string event_id = 2;
+}
+
+message ListExchangeableTicketsResponse {
+  repeated ExchangeableTicket tickets = 1;
+}
+
+message ExchangeForPaperRequest {
+  string order_id = 1;
+  string event_id = 2;
+  // 그 주문의 표 1~20장. 주문에 없는 표가 있으면 INVALID_ARGUMENT
+  repeated string ticket_ids = 3;
+  // 바꾼 스태프 계정과 스캐너 기기. 기록에 남긴다
+  string staff_account_id = 4;
+  string scanner_device_id = 5;
+  // 비면 처음 바꾸기, 있으면 이미 뽑은 종이를 무효로 하고 다시 뽑기(LOST·DAMAGED·PRINT_FAILED)
+  string reissue_reason = 6;
+}
+
+message ExchangedTicket {
+  string ticket_id = 1;
+  string seat_id = 2;
+  string seat_label = 3;
+  string gate_zone = 4;
+  // QR v2 글자(base45 170자)
+  string paper_qr = 5;
+}
+
+message ExchangeForPaperResponse {
+  // 바꾼 표. 하나라도 지금 상태에서 바꿀 수 없으면 비어 있고 blocked에 그 표를 싣는다
+  repeated ExchangedTicket tickets = 1;
+  repeated ExchangeableTicket blocked = 2;
+}
+
+message ConfirmPaperPrintRequest {
+  string event_id = 1;
+  repeated string ticket_ids = 2;
+  string staff_account_id = 3;
+  string scanner_device_id = 4;
+}
+
+message ConfirmPaperPrintResponse {
+  // 이번에 인쇄를 확인한 표의 수. 이미 확인했으면 0이다
+  int32 confirmed = 1;
+}

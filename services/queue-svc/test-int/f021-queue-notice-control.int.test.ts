@@ -86,6 +86,20 @@ describe('F021-Q queue-svc 대기 상태 파일 사본 (B17)', () => {
     expect(await hash(notice(e))).toMatchObject({ paused: '1', pausedRev: '1700000000123', pausedCmd: cmd, version: '1700000000123', commandId: cmd });
   });
 
+  test('C-T80 ③ 다음 안내 시각은 배너와 함께 쓰고, 시각이 없는 새 배너나 내리기는 앞 시각을 지운다', async () => {
+    const e = randomUUID();
+    const nextNotice = { atMs: 1_798_704_000_000, texts: { ko: '다음 안내는 20:00에 올립니다.', en: 'Next update at 20:00.', ja: '次は20:00です。', zh: '下次20:00。' } };
+    const send = (version: number, state: object) => control.apply({ commandId: randomUUID(), scope: e, kind: 'CONTROL_KIND_LOBBY_BANNER', version, desiredStateJson: JSON.stringify(state) });
+    await send(3_001, { banner: '확인하고 있습니다', nextNotice });
+    expect(JSON.parse((await hash(notice(e))).bannerNext!)).toEqual(nextNotice);
+    await send(3_002, { banner: '아직 확인하고 있습니다' });
+    expect(await hash(notice(e))).toMatchObject({ banner: '아직 확인하고 있습니다', bannerRev: '3002' });
+    expect((await hash(notice(e))).bannerNext).toBeUndefined();
+    await send(3_003, { banner: '확인하고 있습니다', nextNotice });
+    await send(3_004, { banner: null });
+    expect((await hash(notice(e))).bannerNext).toBeUndefined();
+  });
+
   test('F021-Q ② 명령 7은 banner·bannerRev·bannerCmd를 쓰고 명령 3 칸은 그대로다. 배너 null은 banner 칸을 지운다', async () => {
     const e = randomUUID();
     const pauseCmd = randomUUID();

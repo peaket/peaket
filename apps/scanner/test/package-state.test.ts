@@ -340,3 +340,14 @@ test('RS-T12 ④ 초대권은 목록으로 받든 변경분으로 받든 초대 
   const paid = m().applyChangePage(m().packageStateOf(pkg(), IN_PLACEMENT), pageOf([issuedChange(41)]), DEVICE);
   assert.equal('invitation' in paid.tickets.get(SOLD)!, false);
 });
+
+test('BX-T27 ⑤ 종이로 바꾼 시각은 목록과 상태 변경분에서 읽고, 그 칸이 없는 뒤 변경은 앞의 값을 지우지 않는다', () => {
+  const at = '2026-11-23T09:50:00.000Z';
+  const listed = m().packageStateOf(packageOf({ tickets: [{ ticketId: T, gateZone: '동문', seatLabel: 'A', status: 'ISSUED', keys: [], paperValidFrom: at }] }), IN_PLACEMENT);
+  assert.equal(listed.tickets.get(T)?.paperValidFromMs, Date.parse(at));
+  const change = (seq: number, payload: object) => ({ seq, kind: 'TICKET_STATUS', payload: { v: 1, ticketId: T, status: 'ISSUED', ...payload } });
+  const first = listed.lastSeq + 1;
+  const later = '2026-11-23T09:55:00.000Z';
+  const next = m().applyChangePage(listed, pageOf([change(first, { version: 1, paperValidFrom: later }), change(first + 1, { version: 2 })]), DEVICE);
+  assert.equal(next.tickets.get(T)?.paperValidFromMs, Date.parse(later));
+});

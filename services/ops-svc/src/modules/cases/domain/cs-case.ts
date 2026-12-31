@@ -116,6 +116,14 @@ export const acceptsCase = (kind: CsCaseKind, category: string): boolean => ACCE
 export const INQUIRY_LINKED_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>(['INQUIRY', 'DISPUTE', 'MINOR_CONTRACT_CANCEL']);
 
 /**
+ * 묶어 답할 수 있는 문의 유형(ADR-0709). 자동화된 결정은 그 사람의 결정을 따로 설명해야 하고(개인정보 보호법 §37의2),
+ * 분쟁과 미성년자 계약 취소는 건마다 확인하고 기한 안에 결과를 알려야 해서 뺀다. 게시물 조치 이의와 되팔이 신고도 답이 건마다 다르다.
+ */
+export const GROUP_REPLY_CATEGORIES = ['BOOKING_PAYMENT', 'CANCEL_REFUND', 'TRANSFER', 'ENTRY', 'ACCOUNT', 'MERCH', 'OTHER'] as const;
+export type GroupReplyCategory = (typeof GROUP_REPLY_CATEGORIES)[number];
+export const canGroupReply = (c: Pick<CsCase, 'kind' | 'category'>): boolean => c.kind === 'INQUIRY' && GROUP_REPLY_CATEGORIES.some((category) => category === c.category);
+
+/**
  * 지급·대사·KYC 건(open-items 72번, openapi listOpsCases 설명). CS 담당자(cs_agent·cs_lead)의 목록·상세에 없고(404),
  * operator·commander만 보고 갱신한다(ADR-0364 결정 5)
  */
@@ -308,6 +316,8 @@ export interface CsCaseStore {
   find(caseId: string): Promise<CsCase | undefined>;
   /** 같은 (종류, 대상)의 열린 건 */
   findOpen(kind: CsCaseKind, targetRef: string): Promise<CsCase | undefined>;
+  /** 이 대상들의 열린 건(차례는 정하지 않는다) */
+  openByTargets(kind: CsCaseKind, targetRefs: readonly string[]): Promise<CsCase[]>;
   list(q: CsCaseListQuery): Promise<CsCase[]>;
   /** 끝나지 않은 건을 종류마다 센다(그 종류의 열린 건이 없으면 싣지 않는다) */
   countOpen(kinds: readonly CsCaseKind[]): Promise<ReadonlyMap<CsCaseKind, number>>;

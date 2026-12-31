@@ -29,6 +29,21 @@ export function nextSeatNotice(prev: string | null, httpStatus: number, body: un
   return typeof b.banner === 'string' && b.banner.trim() !== '' ? b.banner : null;
 }
 
+/** 다음 안내 시각과 네 언어 문장(openapi QueueState.nextNotice, ADR-0709). 문장은 서버가 채웠다 */
+export interface NextNotice {
+  readonly atMs: number;
+  readonly texts: Readonly<Record<'ko' | 'en' | 'ja' | 'zh', string>>;
+}
+
+/** 공지가 있을 때만 읽는다. 네 언어가 모두 있지 않으면 없는 것으로 본다 */
+export function nextNoticeOf(body: unknown): NextNotice | null {
+  const { banner, nextNotice } = (typeof body === 'object' && body !== null ? body : {}) as { banner?: unknown; nextNotice?: { atMs?: unknown; texts?: Record<string, unknown> } | null };
+  if (typeof banner !== 'string' || banner.trim() === '' || !isInt(nextNotice?.atMs)) return null;
+  const { ko, en, ja, zh } = nextNotice?.texts ?? {};
+  if (typeof ko !== 'string' || typeof en !== 'string' || typeof ja !== 'string' || typeof zh !== 'string') return null;
+  return { atMs: nextNotice!.atMs as number, texts: { ko, en, ja, zh } };
+}
+
 export interface SeatNoticeDeps {
   eventId: string;
   filesOrigin: string;
@@ -49,6 +64,8 @@ export interface SeatNotice {
   /** 화면을 떠나면 부른다. 그 뒤로는 읽지 않는다 */
   stop(): void;
   get(): string | null;
+  /** 지금 공지의 다음 안내 시각. 지났는지는 그리는 쪽이 본다 */
+  next(): NextNotice | null;
   listen(l: () => void): () => void;
 }
 
@@ -60,6 +77,7 @@ export function createSeatNotice(d: SeatNoticeDeps): SeatNotice {
   const url = seatNoticeUrl(d.filesOrigin, d.eventId);
   const listeners = new Set<() => void>();
   let value: string | null = null;
+  let nextNotice: NextNotice | null = null;
   let running = false;
   let last: number | null = null;
   let next = 0;
@@ -69,9 +87,10 @@ export function createSeatNotice(d: SeatNoticeDeps): SeatNotice {
     cancel?.();
     cancel = null;
   };
-  const set = (v: string | null) => {
-    if (v === value) return;
+  const set = (v: string | null, next: NextNotice | null) => {
+    if (v === value && next?.atMs === nextNotice?.atMs) return;
     value = v;
+    nextNotice = next;
     for (const l of [...listeners]) l();
   };
   const schedule = (at: number) => {
@@ -91,12 +110,12 @@ export function createSeatNotice(d: SeatNoticeDeps): SeatNotice {
     }
     void call
       .then(
-        (r) => nextSeatNotice(value, r.status, r.body),
-        () => nextSeatNotice(value, 0, undefined),
+        (r) => ({ text: nextSeatNotice(value, r.status, r.body), following: r.status === 200 ? nextNoticeOf(r.body) : r.status === 404 ? null : nextNotice }),
+        () => ({ text: nextSeatNotice(value, 0, undefined), following: nextNotice }),
       )
-      .then((v) => {
+      .then(({ text, following }) => {
         if (!running) return;
-        set(v);
+        set(text, following);
         if (!d.hidden()) schedule(next);
       });
   }
@@ -125,6 +144,7 @@ export function createSeatNotice(d: SeatNoticeDeps): SeatNotice {
       clear();
     },
     get: () => value,
+    next: () => nextNotice,
     listen(l) {
       listeners.add(l);
       return () => {

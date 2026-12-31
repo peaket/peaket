@@ -29,11 +29,13 @@ function transferClosesAt(card: Pick<WalletCard, 'startsAt' | 'entryOpensAt'>): 
 export function ticketActionsOf(card: WalletCard, { nowMs, offline }: { nowMs: number; offline: boolean }): TicketActions | undefined {
   if (card.received) return undefined;
   if (card.badge === '양도 요청 중') return { transfer: false, addons: !offline, cancel: false, note: '양도 요청을 철회한 뒤 취소할 수 있습니다' };
-  if (card.badge !== '사용 가능' && card.badge !== '일정 변경') return undefined;
+  if (card.badge !== '사용 가능' && card.badge !== '일정 변경' && card.badge !== '종이 표') return undefined;
   if (offline) return { transfer: false, addons: false, cancel: false, note: '인터넷에 연결되면 양도·부가 상품·예매 취소를 할 수 있습니다' };
 
   const startsAt = timeOf(card.startsAt);
   if (startsAt !== undefined && nowMs >= startsAt) return { transfer: false, addons: true, cancel: false, note: '공연이 시작되어 양도와 예매 취소를 할 수 없습니다' };
+
+  if (card.onPaper) return { transfer: false, addons: true, cancel: true, note: '종이 표로 받은 티켓은 양도할 수 없습니다. 예매 취소는 공연 시작 전까지 할 수 있습니다' };
 
   const closesAt = transferClosesAt(card);
   if (closesAt === undefined) return { transfer: true, addons: true, cancel: true, note: '예매 취소는 공연 시작 전까지 할 수 있습니다' };

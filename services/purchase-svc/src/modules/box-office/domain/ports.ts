@@ -281,6 +281,8 @@ export interface WalkupPartnerNotices {
 export interface WalkupSignals {
   opened(result: 'opened' | 'blocked'): void;
   seatConflict(stage: 'hold' | 'payment'): void;
+  /** 종이로 바꾸려고 예매자를 견준 결과(ADR-0708) */
+  bookerChecked(result: 'matched' | 'mismatched' | 'limited'): void;
   backlog(q: { readonly collectingOldestSeconds: number; readonly refundOldestSeconds: number; readonly refusedRefunds: number; readonly lateToOpenEvents: number }): void;
 }
 

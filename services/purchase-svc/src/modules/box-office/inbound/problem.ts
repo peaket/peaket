@@ -1,9 +1,10 @@
 // 매표소의 거절 → HTTP 문제 응답(openapi x-peaket-problem-types의 상태와 제목).
 import { ProblemError } from '@peaket/platform';
 import { SeatStoreUnavailable } from '../../inventory/index.js';
+import { BOOKER_FAILURE_WINDOW_MS } from '../domain/paper-exchange.js';
 import { BoxOfficeProblem, type BoxOfficeProblemType } from '../domain/problems.js';
 
-const PROBLEMS: Readonly<Record<BoxOfficeProblemType, { status: number; title: string }>> = {
+const PROBLEMS: Readonly<Record<BoxOfficeProblemType, { status: number; title: string; retryAfterSeconds?: number }>> = {
   'not-found': { status: 404, title: '찾을 수 없습니다' },
   'box-office-closed': { status: 409, title: '매표소가 열려 있지 않습니다' },
   'box-office-disabled': { status: 409, title: '이 회차는 매표소 판매를 켜지 않았습니다' },
@@ -17,6 +18,9 @@ const PROBLEMS: Readonly<Record<BoxOfficeProblemType, { status: number; title: s
   'walkup-sale-in-progress': { status: 409, title: '진행 중인 판매를 먼저 끝내 주세요' },
   'walkup-sale-not-cancellable': { status: 409, title: '취소할 수 없는 판매입니다' },
   'walkup-sale-state-conflict': { status: 409, title: '지금 상태에서는 할 수 없습니다' },
+  'booker-not-matched': { status: 404, title: '예매번호나 예매자 정보가 맞지 않습니다' },
+  'booker-check-limited': { status: 429, title: '예매자 확인을 여러 번 틀렸습니다. 잠시 뒤 다시 해 주세요', retryAfterSeconds: BOOKER_FAILURE_WINDOW_MS / 1_000 },
+  'paper-exchange-not-available': { status: 409, title: '종이 표로 바꿀 수 없는 표가 있습니다' },
   'paper-receipt-mismatch': { status: 422, title: '영수증의 금액이나 결제 시각이 판매 기록과 다릅니다' },
   'paper-claim-not-available': { status: 409, title: '이 표로 접수할 수 있는 일이 아닙니다' },
   'approval-self-not-allowed': { status: 403, title: '접수한 사람은 계좌를 넣을 수 없습니다' },

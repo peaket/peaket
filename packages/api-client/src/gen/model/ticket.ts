@@ -72,6 +72,11 @@ export interface Ticket {
      * @nullable
      */
   admissionKeyId?: string | null;
+  /**
+     * 매표소에서 종이 표로 바꾼 시각(ADR-0708). 바꿨으면 휴대폰 QR을 쓸 수 없어 월렛이 QR 대신 안내를 보인다. 아니면 null
+     * @nullable
+     */
+  paperIssuedAt?: string | null;
   /** 상세(GET /v1/tickets/{ticketId})에만. 판매자 정보(CMP-058 receipt) */
   seller?: SellerInfo;
 }

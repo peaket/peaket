@@ -95,6 +95,7 @@ export { DrizzleCsCaseStore } from './adapters/db/drizzle-cs-case-store.js';
 export { IdentityCsAssigneeDirectory } from './adapters/cs-assignee-directory.js';
 export { PromCsCaseSignals } from './adapters/prom-cs-case-signals.js';
 export { CasesModule, CsCaseDeadlineJob, CsCaseDispatchJob, csCaseKit, type CasesModuleOptions, type CsCaseKit, type CsCaseKitOptions } from './cases.module.js';
+export { InquiryGroupsController } from './inbound/inquiry-groups.controller.js';
 export { CaseRequestedBody, CasesController } from './inbound/cases.controller.js';
 export { OpsCasesController } from './inbound/ops-cases.controller.js';
 export type { AppealResultCode, AppealResultStore, AppealSource, AppealVerdict, UnreportedAppeal } from './domain/appeal-result.js';

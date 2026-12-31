@@ -125,6 +125,8 @@ async function judgePaperQr(i: JudgeScanInput, qr: PaperQr): Promise<JudgeOutcom
   if (signed.qrTimestampMs - correctedMsOf(i) > PAPER_ISSUED_AHEAD_MS) return { result: 'REJECT', reason: 'QR_EXPIRED', ...signed };
   const ended = ticket && endedOutcomeOf(ticket, signed);
   if (ended) return ended;
+  // 온라인 표를 종이로 바꾼 뒤 다시 뽑았으면 앞서 뽑은 종이는 폐기된 휴대폰 QR과 같다(ADR-0708)
+  if (ticket?.paperValidFromMs !== undefined && signed.qrTimestampMs < ticket.paperValidFromMs) return { result: 'REJECT', reason: 'KEY_REVOKED', ...signed };
   if (gateZone !== state.placement.gateZone) return { result: 'REJECT', reason: 'WRONG_ZONE', ...signed, ...(gateZone !== undefined ? { ticketGateZone: gateZone } : {}) };
   return entryOutcomeOf(i, signed);
 }

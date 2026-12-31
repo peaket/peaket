@@ -116,6 +116,10 @@ export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHando
     return this.#openOf(kind, targetRef);
   }
 
+  async openByTargets(kind: CsCaseKind, targetRefs: readonly string[]): Promise<CsCase[]> {
+    return [...this.cases.values()].filter((c) => c.kind === kind && c.status !== 'RESOLVED' && targetRefs.includes(c.targetRef));
+  }
+
   async countOpen(kinds: readonly CsCaseKind[]): Promise<ReadonlyMap<CsCaseKind, number>> {
     const counts = new Map<CsCaseKind, number>();
     for (const c of this.cases.values()) if (c.status !== 'RESOLVED' && kinds.includes(c.kind)) counts.set(c.kind, (counts.get(c.kind) ?? 0) + 1);

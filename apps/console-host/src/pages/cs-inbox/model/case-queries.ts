@@ -2,7 +2,7 @@
 // 건 상세에는 팬이 쓴 문의 글이 들어 있다: 화면을 떠나면 바로 버리고, 창을 오가는 것만으로 다시 묻지 않는다(FRESHNESS.decision).
 import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
-import type { CsCasePage, ListOpsCasesParams, ListOpsNotificationDeliveries200, ListOpsNotificationDeliveriesParams } from '@peaket/api-client/model';
+import type { CsCasePage, ListOpsCasesParams, ListOpsNotificationDeliveries200, ListOpsNotificationDeliveriesParams, ListOpsUnansweredInquiriesParams } from '@peaket/api-client/model';
 import { infiniteQueryOptions, queryOptions, type InfiniteData, type QueryClient } from '@tanstack/react-query';
 import { approvalsQuery } from '@/shared/api/approvals-query';
 import { cursorParam, nextCursorOf, readOps } from '@/shared/api/ops-read';
@@ -16,6 +16,7 @@ import { casePageOf, caseViewOf, reviewDetailOf, verificationAppealOf, versionOf
 
 const CASES = '/v1/ops/cases';
 const DELIVERIES = '/v1/ops/notification-deliveries';
+const UNANSWERED = '/v1/ops/unanswered-inquiries';
 
 const caseRowsOf = ({ pages }: InfiniteData<CsCasePage>): CaseView[] => pages.flatMap((page) => casePageOf(page).items);
 
@@ -125,6 +126,16 @@ export async function caseChanged(client: QueryClient, caseId: string): Promise<
 }
 
 export const caseListChanged = (client: QueryClient): Promise<void> => client.invalidateQueries({ queryKey: apiKey(CASES) });
+
+/** 답을 기다리는 같은 회차·같은 유형의 문의(ADR-0709). 제목이 팬이 쓴 글이라 화면을 떠나면 버린다 */
+export const unansweredQuery = (query: ListOpsUnansweredInquiriesParams) =>
+  queryOptions({
+    queryKey: apiKey(UNANSWERED, { query }),
+    queryFn: ({ signal }) => readOps((ops) => ops.listOpsUnansweredInquiries(query, { signal })),
+    ...FRESHNESS.decision,
+  });
+
+export const unansweredChanged = (client: QueryClient): Promise<void> => client.invalidateQueries({ queryKey: apiKey(UNANSWERED) });
 
 const deliveryRowsOf = ({ pages }: InfiniteData<ListOpsNotificationDeliveries200>): DeliveryView[] => pages.flatMap((page) => deliveryPageOf(page).items);
 

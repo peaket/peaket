@@ -125,6 +125,7 @@ function snapshotOf(t: ListedTicket, order: number, answer: EventSummaryAnswer |
     ...(typeof t.bookingNumber === 'string' && t.bookingNumber !== '' ? { bookingNumber: t.bookingNumber } : {}),
     ...(typeof t.eventStartsAt === 'string' ? { eventStartsAt: t.eventStartsAt } : {}),
     ...(t.admissionKeyId === undefined ? {} : { admissionKeyId: t.admissionKeyId }),
+    ...(typeof t.paperIssuedAt === 'string' ? { paperIssuedAt: t.paperIssuedAt } : {}),
     ...(typeof t.enteredAt === 'string' ? { enteredAt: t.enteredAt } : {}),
     ...(typeof t.exitedAt === 'string' ? { exitedAt: t.exitedAt } : {}),
     // 결제자가 보유한 표만 receivedFromNickname이 null이다(칸이 없거나 닉네임이 있으면 받은 표)

@@ -28,6 +28,7 @@ function badgeClass(card: WalletCard): string {
   switch (card.badge) {
     case '사용 가능':
     case '받은 티켓':
+    case '종이 표':
     case '입장함':
       return 'badge badge-success';
     case '양도 요청 중':
@@ -109,6 +110,7 @@ export function TicketCard({ card, qrFallback, admission, offline }: TicketCardP
         <span className={badgeClass(card)}>{card.badgeDetail ? `${card.badge} ${card.badgeDetail}` : card.badge}</span>
       </div>
       {card.note ? <p className="t-sm">{card.note}</p> : null}
+      {card.onPaper ? <p className="t-sm">매표소에서 종이 표로 받았습니다. 입장할 때 종이 표를 보여 주세요. 이 티켓의 휴대폰 QR은 쓸 수 없습니다.</p> : null}
       {card.received ? <p className="t-sm muted">보낸 분 {card.receivedFromNickname ?? '회원'}</p> : null}
       {card.showQr ? (
         <DeviceQrLazy

@@ -7,6 +7,11 @@ import {
   createBoxOffice,
   type EventInfo,
   type EventOwners,
+  type BookedOrder,
+  type BookedOrders,
+  type ExchangeTickets,
+  type ExchangeTicketState,
+  MemoryBookerAttempts,
   MemoryPaperCompensations,
   MemoryWalkupSaleStore,
   type OnsitePaymentReading,
@@ -108,6 +113,45 @@ export class TicketDouble implements PaperTickets {
   }
 }
 
+/** 온라인 예매 한 건. 좌석은 1번과 2번이다 */
+export const BOOKING = { bookingNumber: '2026120100123', name: '홍 길동', phoneLast4: '5678' };
+export class BookedOrdersDouble implements BookedOrders {
+  readonly order: BookedOrder = { orderId: uuid('b001'), buyerName: '홍길동', buyerPhone: '010-1234-5678', prices: new Map([1, 2].map((n) => [seatId(n), 77_000])) };
+  async find(q: Parameters<BookedOrders['find']>[0]): Promise<BookedOrder | undefined> {
+    return q.eventId === EVENT && q.bookingNumber === BOOKING.bookingNumber ? this.order : undefined;
+  }
+}
+
+/** ticket-svc의 종이로 바꾸기 대역: 표마다 상태 하나를 두고, 하나라도 바꿀 수 없으면 아무것도 바꾸지 않는다 */
+export class ExchangeDouble implements ExchangeTickets {
+  readonly states = new Map<string, ExchangeTicketState>([1, 2].map((n) => [uuid(`a00${n}`), 'READY']));
+  readonly calls: Parameters<ExchangeTickets['exchange']>[0][] = [];
+  down = false;
+
+  async list(): ReturnType<ExchangeTickets['list']> {
+    this.#reachable();
+    return [...this.states].map(([ticketId, state], i) => ({ ticketId, state, seatLabel: seat(i + 1).label, gateZone: '서문' }));
+  }
+  async exchange(q: Parameters<ExchangeTickets['exchange']>[0]): ReturnType<ExchangeTickets['exchange']> {
+    this.#reachable();
+    this.calls.push(q);
+    const from: readonly ExchangeTicketState[] = q.reissueReason ? ['ON_PAPER', 'PRINTING'] : ['READY', 'PRINTING'];
+    if (q.ticketIds.some((id) => !from.includes(this.states.get(id)!))) return undefined;
+    for (const id of q.ticketIds) this.states.set(id, 'PRINTING');
+    return q.ticketIds.map((ticketId) => {
+      const n = [...this.states.keys()].indexOf(ticketId) + 1;
+      return { ticketId, seatId: seatId(n), seatLabel: seat(n).label, gateZone: '서문', qr: `QR:${ticketId}` };
+    });
+  }
+  async confirmPrint(q: Parameters<ExchangeTickets['confirmPrint']>[0]): Promise<void> {
+    this.#reachable();
+    for (const id of q.ticketIds) if (this.states.get(id) === 'PRINTING') this.states.set(id, 'ON_PAPER');
+  }
+  #reachable(): void {
+    if (this.down) throw new PaperTicketsUnavailable();
+  }
+}
+
 export class RefundDouble implements WalkupRefunds {
   readonly calls: { orderId: string; amount: number; cancellationId: string; refundAttempt: number }[] = [];
   answer: Awaited<ReturnType<WalkupRefunds['cancel']>> = 'CANCELLED';
@@ -163,6 +207,10 @@ export class SignalsDouble implements WalkupSignals {
   readonly opens: string[] = [];
   readonly conflicts: string[] = [];
   latest: Parameters<WalkupSignals['backlog']>[0] | undefined;
+  readonly bookerChecks: string[] = [];
+  bookerChecked(result: 'matched' | 'mismatched' | 'limited'): void {
+    this.bookerChecks.push(result);
+  }
   opened(result: 'opened' | 'blocked'): void {
     this.opens.push(result);
   }
@@ -192,6 +240,8 @@ export function boxOfficeWorld(o: Partial<BoxOfficeEvent> = {}) {
   const payments = new TerminalDouble();
   const tickets = new TicketDouble();
   const refunds = new RefundDouble();
+  const orders = new BookedOrdersDouble();
+  const exchangeTickets = new ExchangeDouble();
   const all = [1, 2, 3, 4, 5, 6].map(seat);
   const owners = new OwnersDouble();
   const notices = new NoticesDouble();
@@ -217,6 +267,9 @@ export function boxOfficeWorld(o: Partial<BoxOfficeEvent> = {}) {
     payments,
     tickets,
     refunds,
+    orders,
+    exchangeTickets,
+    attempts: new MemoryBookerAttempts(clock),
     owners,
     compensations,
     compensationSender: sender,
@@ -237,6 +290,7 @@ export function boxOfficeWorld(o: Partial<BoxOfficeEvent> = {}) {
     payments,
     tickets,
     refunds,
+    exchangeTickets,
     owners,
     notices,
     signals,

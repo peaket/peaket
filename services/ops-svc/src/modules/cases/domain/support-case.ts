@@ -16,7 +16,7 @@ export interface SupportCaseMessage {
 
 /** AddInquiryReply의 업무 결과 */
 export interface SupportCaseReplyAnswer {
-  readonly result: 'RECORDED' | 'INQUIRY_CLOSED';
+  readonly result: 'RECORDED' | 'INQUIRY_CLOSED' | 'INQUIRY_ANSWERED';
   readonly status: string;
   readonly message?: SupportCaseMessage;
 }
@@ -29,7 +29,25 @@ export interface SupportCaseReplyPort {
     readonly kind: InquiryReplyKind;
     readonly body: string;
     readonly actedBy: string;
+    /** true면 아직 답하지 않은 문의에만 남긴다(ADR-0709) */
+    readonly onlyIfUnanswered?: boolean;
   }): Promise<SupportCaseReplyAnswer>;
+}
+
+/** 답을 기다리는 문의 한 건. 문의한 계정은 받지 않는다 */
+export interface UnansweredInquiry {
+  readonly inquiryId: string;
+  readonly number: string;
+  readonly category: string;
+  readonly title: string;
+  readonly createdAtMs: number;
+  /** 한 번 답한 뒤 팬이 다시 물었다 */
+  readonly isFollowUp: boolean;
+}
+
+/** core SupportCaseService.ListUnansweredInquiries 포트. 오래된 차례다. 실패는 SupportCaseCallError다 */
+export interface UnansweredInquiriesPort {
+  unanswered(q: { readonly category?: string; readonly eventId?: string; readonly limit: number }): Promise<{ readonly items: readonly UnansweredInquiry[]; readonly hasMore: boolean }>;
 }
 
 /**

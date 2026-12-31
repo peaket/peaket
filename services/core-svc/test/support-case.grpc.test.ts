@@ -37,8 +37,8 @@ const grpcCall = (method: string, request: Record<string, unknown>, headers: Rec
   );
 };
 
-async function seed(o: { category?: InquiryCategory; orderRef?: string | null } = {}) {
-  const draft = newInquiry({ accountId: randomUUID(), category: o.category ?? 'MERCH', orderRef: o.orderRef ?? null, title: '응원봉 배송이 궁금합니다', nowMs: NOW });
+async function seed(o: { category?: InquiryCategory; orderRef?: string | null; eventId?: string; atMs?: number } = {}) {
+  const draft = newInquiry({ accountId: randomUUID(), category: o.category ?? 'MERCH', orderRef: o.orderRef ?? null, eventId: o.eventId ?? null, title: '응원봉 배송이 궁금합니다', nowMs: o.atMs ?? NOW });
   const first = firstInquiryMessage(draft.id, '응원봉 배송 예정일을 알고 싶습니다', NOW);
   await store.createInquiry({ inquiry: draft, message: first, outbox: caseRequestFor(draft, first, false) });
   return { draft, first };
@@ -55,6 +55,29 @@ describe('SupportCaseService gRPC', () => {
     expect(r.v.messages[0]).not.toHaveProperty('account_id');
 
     expect((await grpcCall('GetInquiryRecord', { inquiry_id: randomUUID() })).e).toMatchObject({ code: 5 });
+  });
+
+  test('R-T57 ① 답을 기다리는 문의만 오래된 차례로 주고, 유형과 회차로 좁힌다. 문의한 계정은 싣지 않는다', async () => {
+    const eventId = randomUUID();
+    const later = await seed({ category: 'ENTRY', eventId, atMs: NOW + 2 });
+    const first = await seed({ category: 'ENTRY', eventId, atMs: NOW + 1 });
+    const merch = await seed({ category: 'MERCH', eventId, atMs: NOW + 3 });
+    const answered = await seed({ category: 'ENTRY', eventId, atMs: NOW });
+    await seed({ category: 'ENTRY', eventId: randomUUID(), atMs: NOW + 4 });
+    await grpcCall('AddInquiryReply', { request_id: 'r-1', inquiry_id: answered.draft.id, kind: 'INQUIRY_REPLY_KIND_ANSWER', body: '답변입니다', acted_by: 'admin-1' });
+    const idsOf = async (request: Record<string, unknown>) => (await grpcCall('ListUnansweredInquiries', { limit: 50, ...request })).v.items.map((i: { inquiry_id: string }) => i.inquiry_id);
+    expect(await idsOf({ category: 'ENTRY', event_id: eventId })).toEqual([first.draft.id, later.draft.id]);
+    expect(await idsOf({ event_id: eventId })).toEqual([first.draft.id, later.draft.id, merch.draft.id]);
+    const { v } = await grpcCall('ListUnansweredInquiries', { category: 'ENTRY', event_id: eventId, limit: 1 });
+    expect(v).toMatchObject({ has_more: true, items: [{ inquiry_id: first.draft.id, category: 'ENTRY', title: '응원봉 배송이 궁금합니다', answered_before: false }] });
+    expect(JSON.stringify(v)).not.toContain(first.draft.accountId);
+  });
+
+  test('R-T57 ② [ASVS v5.0.0-2.2.1] 조건이 없거나 모르는 유형·UUID가 아닌 회차·범위 밖 건수면 거절한다', async () => {
+    for (const request of [{ limit: 50 }, { category: 'WHAT', limit: 50 }, { event_id: 'x', limit: 50 }, { category: 'ENTRY', limit: 0 }, { category: 'ENTRY', limit: 101 }]) {
+      expect((await grpcCall('ListUnansweredInquiries', request)).e, JSON.stringify(request)).toMatchObject({ code: 3 });
+    }
+    expect((await grpcCall('ListUnansweredInquiries', { category: 'ENTRY', limit: 1 }, { [INTERNAL_GRPC_TOKEN_HEADER]: TOKEN, [INTERNAL_GRPC_CALLER_HEADER]: 'purchase-svc' })).e).toMatchObject({ code: 7 });
   });
 
   test('F-06-5 ① AddInquiryReply ANSWER는 AGENT 기록을 남기고 상태를 ANSWERED로 바꾼다', async () => {

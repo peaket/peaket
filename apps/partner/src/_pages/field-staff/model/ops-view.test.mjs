@@ -121,7 +121,7 @@ test('SCR-037 ⑥ 배치하지 않은 기기는 배치 표에만 나오고 준�
   assert.equal(v.readiness.spareCount, 1);
   assert.equal(v.close.unreported, '1대');
   assert.deepEqual(v.gateZones, ['동문', '북문', '서문']);
-  assert.deepEqual(v.zoneSummary, [{ zone: '동문', tickets: '티켓 1,200장', placed: '배치 2대' }, { zone: '북문', tickets: '티켓 30장', placed: '배치 0대' }]);
+  assert.deepEqual(v.zoneSummary, [{ zone: '동문', tickets: '티켓 1,200장', recommend: '권장 3대(예비 1대 포함)', placed: '배치 2대' }, { zone: '북문', tickets: '티켓 30장', recommend: '권장 2대(예비 1대 포함)', placed: '배치 0대' }]);
 });
 
 test('SCR-037 ① 응답에 없는 값은 0으로 만들지 않고 정보 없음으로 둔다', async () => {

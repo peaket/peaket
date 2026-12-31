@@ -26,6 +26,7 @@ export const ScannerPackage = zod.object({
   "keyId": zod.string().optional().describe('base64url 8바이트'),
   "publicKey": zod.string().optional().describe('압축 P-256 공개키 base64url')
 })).optional(),
+  "paperValidFrom": zod.iso.datetime({"offset":true}).optional().describe('온라인 표를 종이로 바꿨을 때만. 지금 유효한 종이의 발권 시각이고, 이보다 앞서 뽑은 종이는 받지 않는다(ADR-0708)'),
   "scanState": zod.object({
   "lastDirection": zod.enum(['IN', 'OUT']).optional(),
   "lastAt": zod.iso.datetime({"offset":true}).optional(),

@@ -4,6 +4,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { type HotRedis, redisScript } from '@peaket/platform';
 import { guard, keys, PLATFORM_SCOPE, QUEUE_REDIS } from '../../entry/index.js';
+import { nextNoticeOf } from '../../sale/index.js';
 import type { StateSnapshots } from '../domain/ports.js';
 import { CALLS_TAIL, LOG_TAIL, type NoticeFields, type PlatformNotice, type StateSnapshot } from '../domain/state.js';
 
@@ -15,7 +16,7 @@ local bits = redis.call('GETRANGE', KEYS[3], 0, math.floor(seq / 8))
 local skipped = redis.call('LRANGE', KEYS[4], 0, -1)
 local log = redis.call('ZRANGE', KEYS[5], -tonumber(ARGV[1]), -1, 'WITHSCORES')
 local calls = redis.call('ZRANGE', KEYS[6], -tonumber(ARGV[2]), -1, 'WITHSCORES')
-local notice = redis.call('HMGET', KEYS[7], 'saleState', 'soldOutTiers', 'paused', 'suspended', 'banner', 'remainingSeats', 'seatsAtMs', 'avgTicketsPerOrder', 'stateDegraded')
+local notice = redis.call('HMGET', KEYS[7], 'saleState', 'soldOutTiers', 'paused', 'suspended', 'banner', 'remainingSeats', 'seatsAtMs', 'avgTicketsPerOrder', 'stateDegraded', 'bannerNext')
 local admit = redis.call('HMGET', KEYS[8], 'admitPaused', 'admitPausedUntil')
 return {seq, serving, bits, skipped, log, calls, notice, admit}
 `);
@@ -37,6 +38,18 @@ function tiersOf(v: string | undefined): string[] {
   }
 }
 
+/** 배너와 그 다음 안내 시각. 다음 안내 칸의 모양이 틀리면 배너만 싣는다 */
+function bannerOf(banner: string | undefined, bannerNext: string | undefined): Pick<NoticeFields, 'banner' | 'nextNotice'> {
+  if (!banner) return {};
+  if (!bannerNext) return { banner };
+  try {
+    const nextNotice = nextNoticeOf(JSON.parse(bannerNext));
+    return nextNotice ? { banner, nextNotice } : { banner };
+  } catch {
+    return { banner };
+  }
+}
+
 /** 0 이상 정수 글(남은 좌석 수·셈 시각). 모양이 틀리면 없는 것으로 본다 */
 const count = (v: string | undefined): number | undefined => (v !== undefined && /^\d{1,15}$/.test(v) ? Number(v) : undefined);
 /** 유한한 수 글(평균 구매 매수). 범위는 파일을 만들 때 본다 */
@@ -45,9 +58,9 @@ const decimal = (v: string | undefined): number | undefined => {
   return Number.isFinite(n) ? n : undefined;
 };
 
-/** notice의 [saleState, soldOutTiers, paused, suspended, banner, remainingSeats, seatsAtMs, avgTicketsPerOrder, stateDegraded] */
+/** notice의 [saleState, soldOutTiers, paused, suspended, banner, remainingSeats, seatsAtMs, avgTicketsPerOrder, stateDegraded, bannerNext] */
 function noticeOf(r: unknown): NoticeFields {
-  const [saleState, tiers, paused, suspended, banner, left, at, avg, stateDegraded] = ((r as unknown[]) ?? []).map(opt);
+  const [saleState, tiers, paused, suspended, banner, left, at, avg, stateDegraded, bannerNext] = ((r as unknown[]) ?? []).map(opt);
   const remainingSeats = count(left);
   const seatsAtMs = count(at);
   const avgTicketsPerOrder = decimal(avg);
@@ -57,7 +70,7 @@ function noticeOf(r: unknown): NoticeFields {
     paused: paused === '1',
     suspended: suspended === '1',
     stateDegraded: stateDegraded === '1',
-    ...(banner ? { banner } : {}),
+    ...bannerOf(banner, bannerNext),
     ...(remainingSeats !== undefined ? { remainingSeats } : {}),
     ...(seatsAtMs !== undefined ? { seatsAtMs } : {}),
     ...(avgTicketsPerOrder !== undefined ? { avgTicketsPerOrder } : {}),
@@ -108,8 +121,8 @@ export class RedisStateSnapshots implements StateSnapshots {
 
   async readPlatform(): Promise<PlatformNotice> {
     const k = keys.notice(PLATFORM_SCOPE);
-    const r = await guard(this.redis.command(['HMGET', k, 'paused', 'suspended', 'banner', 'stateDegraded'], { key: k }));
-    const [paused, suspended, banner, stateDegraded] = ((r as unknown[]) ?? []).map(opt);
-    return { paused: paused === '1', suspended: suspended === '1', stateDegraded: stateDegraded === '1', ...(banner ? { banner } : {}) };
+    const r = await guard(this.redis.command(['HMGET', k, 'paused', 'suspended', 'banner', 'stateDegraded', 'bannerNext'], { key: k }));
+    const [paused, suspended, banner, stateDegraded, bannerNext] = ((r as unknown[]) ?? []).map(opt);
+    return { paused: paused === '1', suspended: suspended === '1', stateDegraded: stateDegraded === '1', ...bannerOf(banner, bannerNext) };
   }
 }

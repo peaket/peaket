@@ -46,10 +46,10 @@ export class SupportInquiries {
     if ('status' in checked) throw problem(checked.type, checked.status, checked.title);
 
     const orderRef = body.orderRef === undefined ? null : body.orderRef.trim();
-    if (orderRef !== null && orderRef.length > 0) await this.#verifyOrder(actor.accountId, orderRef);
+    const eventId = orderRef !== null && orderRef.length > 0 ? await this.#eventOfOrder(actor.accountId, orderRef) : null;
 
     const nowMs = this.d.now();
-    const inquiry = newInquiry({ accountId: actor.accountId, category: body.category, orderRef: orderRef === '' ? null : orderRef, title: checked.title, nowMs });
+    const inquiry = newInquiry({ accountId: actor.accountId, category: body.category, orderRef: orderRef === '' ? null : orderRef, eventId, title: checked.title, nowMs });
     const message = firstInquiryMessage(inquiry.id, checked.body, nowMs);
     const made = await this.d.store.createInquiry({ inquiry, message, outbox: caseRequestFor(inquiry, message, false) }, idem);
     return inquiryCreatedResponse(made.inquiry);
@@ -108,12 +108,13 @@ export class SupportInquiries {
     }
   }
 
-  /** 접수할 때 관련 주문이 이 계정의 것인지 확인한다. 확인하지 못하면 접수를 받지 않는다(503). */
-  async #verifyOrder(accountId: string, orderRef: string): Promise<void> {
+  /** 접수할 때 관련 주문이 이 계정의 것인지 확인하고 그 회차를 준다(굿즈 주문이면 null). 확인하지 못하면 접수를 받지 않는다(503). */
+  async #eventOfOrder(accountId: string, orderRef: string): Promise<string | null> {
     if (!this.d.orders) throw problem('order-lookup-unavailable', 503, '관련 주문을 확인할 수 없습니다');
     try {
       const found = await this.d.orders.resolve(accountId, orderRef);
       if (!found) throw problem('order-ref-invalid', 422, '관련 주문을 확인할 수 없습니다');
+      return found.eventId ?? null;
     } catch (e) {
       if (e instanceof ProblemError) throw e;
       throw problem('order-lookup-unavailable', 503, '관련 주문을 확인할 수 없습니다');

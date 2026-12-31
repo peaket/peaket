@@ -1,7 +1,7 @@
 // 대기 상태 파일의 규칙 값과 만들기(docs/features/queue-admission.md §4 '대기 상태 파일의 첫 구현', openapi QueueState, ADR-0110).
 // 파일 하나가 구간 하나(번호 1,000개)다. 같은 구간의 대기자가 같은 파일을 받으므로 사람별 값은 없다.
 import { type EventSchedule, heldUntilExtraOpen, saleEndOf, SEGMENT_SIZE, segmentOf, seatmapLayoutPathOf } from '../../entry/index.js';
-import { AVG_TICKETS_MAX, AVG_TICKETS_MIN, SEAT_COUNT_CLOCK_SKEW_MS } from '../../sale/index.js';
+import { AVG_TICKETS_MAX, AVG_TICKETS_MIN, type NextNotice, SEAT_COUNT_CLOCK_SKEW_MS } from '../../sale/index.js';
 
 /** 차례 진행 속도를 내는 창(1초 칸 수) [가정] */
 export const RATE_SLOTS = 10;
@@ -58,6 +58,8 @@ export interface NoticeFields {
   suspended?: boolean;
   /** 공지 배너 글(명령 7) */
   banner?: string;
+  /** 그 배너와 함께 고른 다음 안내 시각(ADR-0709) */
+  nextNotice?: NextNotice;
   /** 남은 좌석 수와 그 셈 시각(유닉스 밀리초), 평균 구매 매수(판매 상태 사건의 셈, HOT-011, ADR-0219) */
   remainingSeats?: number;
   seatsAtMs?: number;
@@ -67,7 +69,7 @@ export interface NoticeFields {
 }
 
 /** 전체 범위 q:{event:PLATFORM}:notice(일시정지·판매 중지·공지 배너·상태 조회 Degraded) */
-export type PlatformNotice = Pick<NoticeFields, 'paused' | 'suspended' | 'banner' | 'stateDegraded'>;
+export type PlatformNotice = Pick<NoticeFields, 'paused' | 'suspended' | 'banner' | 'nextNotice' | 'stateDegraded'>;
 
 export type SaleStatus = 'ON_SALE' | 'PAUSED' | 'ALL_HELD' | 'TIER_SOLD_OUT' | 'SOLD_OUT' | 'ENDED';
 
@@ -102,6 +104,8 @@ export interface QueueStateBody {
   avgTicketsPerOrder?: number;
   /** 공지 배너 글(있을 때만) */
   banner?: string;
+  /** 다음 안내 시각과 문장(아직 지나지 않았을 때만) */
+  nextNotice?: NextNotice;
   removedUpToServing: number;
   removedBeforeSegment: number;
   removedBitmap: string;
@@ -256,7 +260,9 @@ export function buildStateFiles(s: StateSnapshot, schedule: EventSchedule, gener
   const notice = s.notice ?? {};
   const saleStatus = saleStatusOf({ saleEnded: generatedAtMs >= saleEndOf(schedule), notice, platform });
   const soldOutTiers = [...(notice.soldOutTiers ?? [])];
-  const banner = notice.banner || platform.banner;
+  // 다음 안내 시각은 보이는 배너의 것만 싣는다. 전체 공지의 시각이 회차 공지에 붙지 않게 한다
+  const { banner, nextNotice: chosen } = notice.banner ? notice : platform;
+  const nextNotice = chosen && generatedAtMs < chosen.atMs ? chosen : undefined;
   const extraOpenAtMs = heldUntilExtraOpen(schedule, generatedAtMs);
   const admissionPaused = extraOpenAtMs !== undefined || (s.admit?.paused === true && (s.admit.untilMs === null || generatedAtMs < s.admit.untilMs));
   const seatmapLayoutPath = eventId === undefined ? undefined : seatmapLayoutPathOf(eventId, schedule);
@@ -302,7 +308,7 @@ export function buildStateFiles(s: StateSnapshot, schedule: EventSchedule, gener
       ...(extraOpenAtMs !== undefined ? { extraOpenAtMs } : {}),
       ...(seatmapLayoutPath ? { seatmapLayoutPath } : {}),
       ...seatCounts,
-      ...(banner ? { banner } : {}),
+      ...(banner ? { banner, ...(nextNotice ? { nextNotice } : {}) } : {}),
       removedUpToServing,
       removedBeforeSegment: removed.before(seg),
       removedBitmap: Buffer.from(removed.bitsOf(seg)).toString('base64'),

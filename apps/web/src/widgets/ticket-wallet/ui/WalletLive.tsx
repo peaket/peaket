@@ -21,7 +21,8 @@ import { ORIGINS } from '@/shared/config/origins';
 import { lazyPart } from '@/shared/lib/lazy-part';
 import { OfflineBannerLazy } from './wallet-lazy';
 import { ADMISSION_DEVICE_LIMIT, type AdmissionDeviceLiveState } from '@/entities/admission-device';
-import type * as WalletTicketCardModule from './WalletTicketCard';
+import { ticketsShownTogether } from '../model/shown-together';
+import type * as WalletCardsModule from './wallet-cards';
 
 /** 등록 한도·지원하지 않는 브라우저 안내는 그때만 받는다 */
 const AdmissionDeviceLimitDialog = lazyPart(() => import('@/features/admission-device/ui/AdmissionDeviceLimitDialog').then((m) => m.AdmissionDeviceLimitDialog));
@@ -59,10 +60,12 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
   const [cards, setCards] = useState<WalletCard[] | null>(null);
   const [sync, setSync] = useState<'pending' | WalletSyncResult>('pending');
   const [returnNotice, setReturnNotice] = useState<string | null>(null);
+  /** 한 장씩 보이는 표. 목록에서 [한 장씩 보이기]를 눌렀거나 펼침 화면에서 넘긴 표다 */
+  const [shownId, setShownId] = useState<string | null>(null);
   const [offers, setOffers] = useState<{ offerId: string; eventId: string; expiresAt: string; href: string }[]>([]);
   const syncModule = useRef<SyncModule | null>(null);
   /** 표 카드 조각. 목록보다 먼저 받아 두므로 표가 있으면 늘 있다 */
-  const cardModule = useRef<typeof WalletTicketCardModule | null>(null);
+  const cardModule = useRef<typeof WalletCardsModule | null>(null);
   const admissionModule = useRef<AdmissionModule | null>(null);
   const [admission, setAdmission] = useState<AdmissionDeviceLiveState>({ phase: 'loading' });
   const admissionMounted = useRef(true);
@@ -233,7 +236,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
   useEffect(() => {
     let cancelled = false;
     const cancel = afterLoad(() => {
-      void Promise.all([loadSyncModule(), import('./WalletTicketCard')])
+      void Promise.all([loadSyncModule(), import('./wallet-cards')])
         .then(async ([m, ui]) => {
           if (cancelled) return;
           syncModule.current = m;
@@ -271,9 +274,11 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
   }, [session.status]);
 
   const retry = () => void resync();
-  const found = ticketId === null ? null : (cards?.find((c) => c.ticketId === ticketId) ?? null);
+  const found = cards?.find((c) => c.ticketId === (shownId ?? ticketId)) ?? null;
+  // 게이트에서 이어서 보일 표들. 저장된 표로만 고르므로 인터넷이 없어도 넘어간다
+  const together = found ? ticketsShownTogether(cards ?? [], found.eventId) : [];
 
-  const TicketCard = cardModule.current?.TicketCard;
+  const { TicketCard, TicketPager, ShowTogetherList } = cardModule.current ?? {};
   let body: ReactNode;
   // 카드가 없는 상태(오류·빈 목록·없는 표)도 '불러오는 중'의 높이를 지킨다. 낮아지면 바닥글이 위로 뛴다(CLS 0.083, 한도 0.1, 2026-12-26)
   let isShort = false;
@@ -284,6 +289,18 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
   } else if (screen === 'error') {
     isShort = true;
     body = <ErrorState title="티켓을 불러오지 못했습니다" description="인터넷 연결을 확인한 뒤 다시 시도해 주세요." onRetry={retry} />;
+  } else if (found && TicketPager && together.length > 1 && together.includes(found)) {
+    body = (
+      <TicketPager
+        cards={together}
+        current={found}
+        onShow={setShownId}
+        onClose={detail ? undefined : () => setShownId(null)}
+        qrFallback={qrFallback}
+        admission={admission}
+        offline={offline}
+      />
+    );
   } else if (detail) {
     if (found && TicketCard) body = <TicketCard card={found} qrFallback={qrFallback} admission={admission} offline={offline} />;
     else if (sync === 'pending') body = loading;
@@ -325,6 +342,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
         <h2 className={H2} id="h-tickets">
           내 티켓
         </h2>
+        {ShowTogetherList ? <ShowTogetherList cards={cards ?? []} onShow={setShownId} /> : null}
         <div className="grid gap-3 md:grid-cols-2 md:items-start md:gap-x-4 lg:gap-x-6 lg:gap-y-4">
           {TicketCard ? (cards ?? []).map((c) => <TicketCard key={c.ticketId} card={c} qrFallback={qrFallback} admission={admission} offline={offline} />) : null}
         </div>

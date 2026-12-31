@@ -55,6 +55,16 @@ export function InvitationsLink() {
   );
 }
 
+/** 아래 바의 [예매 찾기]. 휴대폰을 못 쓰는 예매자에게 종이 표를 준다. 매표 담당과 현장 책임자가 쓴다(ADR-0708) */
+export function PaperExchangeLink() {
+  const { search } = useLocation();
+  return (
+    <Link className="btn btn-outline" href={withLive("/paper-exchange", search)} style={{ height: 44 }}>
+      예매 찾기
+    </Link>
+  );
+}
+
 /** 실제 연결의 상태 띠. 모르는 값은 자리를 비운다 */
 export function LiveStrip({ view, badges, queueCurrent }: { view: LiveView; badges?: ReactNode; queueCurrent?: boolean }) {
   const { search } = useLocation();

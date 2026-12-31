@@ -15,7 +15,7 @@ interface Row {
 const PAGE_SQL = `select t.id as ticket_id, t.account_id, (dk.id is not null) as key_registered, t.status
   from ticket t
   left join device_key dk on dk.ticket_id = t.id and dk.revoked_at is null
-  where t.event_id = $1 and t.account_id is not null and t.status in ('ISSUED', 'ACTIVE')
+  where t.event_id = $1 and t.account_id is not null and t.paper_issued_at is null and t.status in ('ISSUED', 'ACTIVE')
     and ($2::uuid is null or t.id > $2::uuid)
   order by t.id limit $3`;
 

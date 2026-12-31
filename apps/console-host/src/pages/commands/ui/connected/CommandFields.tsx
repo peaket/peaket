@@ -1,6 +1,6 @@
 // 명령마다 다른 매개변수 칸(d5 §7.3 명령 표 '파라미터'). 고를 수 있는 값은 서버가 받는 것만 둔다(openapi Command.params).
 import { useQuery } from '@tanstack/react-query';
-import { BOT_LEVEL_LABELS, FEATURE_LABELS, LOG_SERVICE_LABELS, PG_LABELS, REASSESS_LABELS } from '@/entities/command';
+import { BOT_LEVEL_LABELS, FEATURE_LABELS, LOG_SERVICE_LABELS, NextNoticeSelect, PG_LABELS, REASSESS_LABELS } from '@/entities/command';
 import { EventField } from '@/features/event-picker';
 import { noticeTemplatesQuery } from '@/shared/api/notice-templates-query';
 import { fromKstInput, toKstInput } from '@/shared/lib/kst-input';
@@ -203,6 +203,7 @@ export function CommandFields({ draft, onChange, onChooseEvent, currentTarget, a
         <>
           <ScopeFields scope={draft.scope} eventId={draft.eventId} onScope={(scope) => onChange({ ...draft, scope })} onChooseEvent={onChooseEvent} />
           <LobbyTemplateField value={draft.templateId} isDisabled={isLocked} onChange={(templateId) => onChange({ ...draft, templateId })} />
+          <NextNoticeSelect value={draft.nextNoticeAt ?? ''} isDisabled={isLocked} onChange={(nextNoticeAt) => onChange({ ...draft, nextNoticeAt })} />
         </>
       );
     case 'LOG_LEVEL':

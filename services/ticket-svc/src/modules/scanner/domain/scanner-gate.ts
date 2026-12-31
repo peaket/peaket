@@ -43,6 +43,8 @@ export interface ScannerPackageTicket {
   status: ScannerTicketStatus;
   /** 그 표의 지금 유효한 기기 키(keyId와 압축 공개키). 등록된 키가 없으면 빈 배열이다 */
   keys: ScannerKeyView[];
+  /** 온라인 표를 종이로 바꿨으면 지금 유효한 종이의 발권 시각(ADR-0708). 그보다 앞서 뽑은 종이는 받지 않는다 */
+  paperValidFrom?: string;
   scanState?: {
     lastDirection: ScannerDirection;
     lastAt: string;

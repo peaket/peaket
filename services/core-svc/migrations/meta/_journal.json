@@ -1079,6 +1079,20 @@
       "when": 1796000000188,
       "tag": "0188_event_extra_open_validate",
       "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "7",
+      "when": 1796000000191,
+      "tag": "0191_inquiry_event",
+      "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1796000000192,
+      "tag": "0192_inquiry_unanswered_idx",
+      "breakpoints": true
     }
   ]
 }

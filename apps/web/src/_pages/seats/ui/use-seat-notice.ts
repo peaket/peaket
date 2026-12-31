@@ -3,13 +3,18 @@
 // 대기 상태 파일 구간 0을 쿠키 없이·브라우저 캐시 없이 읽는다(공연 상세 sale-live.ts와 같은 요청). 화면을 떠나거나 꺼지면 멈춘다.
 import { useEffect, useState } from 'react';
 import { ORIGINS } from '@/shared/config/origins';
-import { createSeatNotice } from '../model/notice';
+import { createSeatNotice, type NextNotice } from '../model/notice';
 
 /** 한 번 받기의 시간 한도 [가정](넘으면 연결 실패와 같다: 직전 공지를 둔다) */
 const SEAT_NOTICE_TIMEOUT_MS = 5000;
 
-export function useSeatNotice(eventId: string, enabled: boolean): string | null {
-  const [notice, setNotice] = useState<string | null>(null);
+export interface ShownNotice {
+  text: string;
+  next: NextNotice | null;
+}
+
+export function useSeatNotice(eventId: string, enabled: boolean): ShownNotice | null {
+  const [notice, setNotice] = useState<ShownNotice | null>(null);
   useEffect(() => {
     if (!enabled) return;
     const reader = createSeatNotice({
@@ -28,7 +33,10 @@ export function useSeatNotice(eventId: string, enabled: boolean): string | null 
       random: Math.random,
       hidden: () => document.visibilityState === 'hidden',
     });
-    const off = reader.listen(() => setNotice(reader.get()));
+    const off = reader.listen(() => {
+      const text = reader.get();
+      setNotice(text === null ? null : { text, next: reader.next() });
+    });
     const onVisibility = () => reader.onVisibility();
     document.addEventListener('visibilitychange', onVisibility);
     reader.start();

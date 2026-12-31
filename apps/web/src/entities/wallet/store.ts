@@ -63,6 +63,8 @@ export interface WalletTicketSnapshot {
   receivedFromNickname?: string | null;
   /** 이 표에 이어진 입장 기기 키의 keyId. null은 이어진 기기 없음, 칸이 없으면 그 칸이 생기기 전에 저장한 표다(ADR-0685) */
   admissionKeyId?: string | null;
+  /** 매표소에서 종이 표로 바꾼 시각(ISO). 바꾼 표의 휴대폰 QR은 게이트에서 거절된다(ADR-0708) */
+  paperIssuedAt?: string;
   /** 마지막 입장·퇴장 시각(ISO) */
   enteredAt?: string;
   exitedAt?: string;

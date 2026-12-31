@@ -175,6 +175,16 @@ describe('판매 상태(HOT-010, ADR-0214)', () => {
     expect('banner' in statusOf(snap({ seq: 1 }))).toBe(false);
   });
 
+  test('C-T80 ① 다음 안내 시각은 보이는 배너의 것만, 그 시각이 되기 전까지만 싣는다', () => {
+    const next = (atMs: number) => ({ atMs, texts: { ko: '한', en: 'e', ja: '日', zh: '中' } });
+    const fileOf = (atMs: number) => statusOf(snap({ seq: 1, notice: { banner: '회차 공지', nextNotice: next(atMs) } }));
+    expect(fileOf(T + 1).nextNotice).toEqual(next(T + 1));
+    expect('nextNotice' in fileOf(T)).toBe(false);
+    // 회차 공지가 전체 공지를 가리면 전체 공지의 시각도 보이지 않는다
+    expect('nextNotice' in statusOf(snap({ seq: 1, notice: { banner: '회차 공지' } }), T, { banner: '전체 공지', nextNotice: next(T + 60_000) })).toBe(false);
+    expect(statusOf(snap({ seq: 1 }), T, { banner: '전체 공지', nextNotice: next(T + 60_000) }).nextNotice).toEqual(next(T + 60_000));
+  });
+
   test('BAS-042_admissionPaused는_ctl의admitPaused가켜졌고만료전일때만참이다(리더와같은규칙)', () => {
     expect(statusOf(snap({ seq: 1 })).admissionPaused).toBe(false);
     expect(statusOf(snap({ seq: 1, admit: { paused: true, untilMs: null } })).admissionPaused).toBe(true);

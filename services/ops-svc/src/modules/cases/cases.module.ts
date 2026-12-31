@@ -31,7 +31,9 @@ import { weekendOnlyCalendar, type BusinessCalendar } from './domain/business-ca
 import type { AppealResultStore } from './domain/appeal-result.js';
 import { INQUIRY_LINKED_KINDS, type CsAssigneeDirectory, type CsCaseDetailReader, type CsCaseKind, type CsCaseSignals, type CsCaseStore } from './domain/cs-case.js';
 import { TICKET_ISSUE_REQUEUE, type TicketIssueRequeue } from './domain/ticket-reissue.js';
-import type { SupportCaseReplyPort, SupportInquiryLifecyclePort, SupportInquiryRecordPort } from './domain/support-case.js';
+import type { SupportCaseReplyPort, SupportInquiryLifecyclePort, SupportInquiryRecordPort, UnansweredInquiriesPort } from './domain/support-case.js';
+import { GroupReplies } from './application/group-replies.js';
+import { InquiryGroupsController } from './inbound/inquiry-groups.controller.js';
 import { CS_CASE_DISPATCH_TICK_MS, type CsAppealPorts, type CsAppealStore } from './domain/verification-appeal.js';
 import { CasesController } from './inbound/cases.controller.js';
 import { SETTLEMENT_CASE_COUNTS, SettlementCaseCountsController } from './inbound/settlement-case-counts.controller.js';
@@ -118,6 +120,9 @@ const CS_CASE_DISPATCH_BACKGROUND = Symbol.for('peaket.ops.cs-case-dispatch-back
 
 const hasInquiryRecord = (p: SupportCaseReplyPort | undefined): p is SupportCaseReplyPort & SupportInquiryRecordPort =>
   typeof (p as Partial<SupportInquiryRecordPort> | undefined)?.record === 'function';
+
+const hasUnanswered = (p: SupportCaseReplyPort | undefined): p is SupportCaseReplyPort & UnansweredInquiriesPort =>
+  typeof (p as Partial<UnansweredInquiriesPort> | undefined)?.unanswered === 'function';
 
 const inquiryLifecycleOf = (p: SupportCaseReplyPort | undefined): SupportInquiryLifecyclePort | undefined =>
   typeof (p as Partial<SupportInquiryLifecyclePort> | undefined)?.closeInquiry === 'function' ? (p as unknown as SupportInquiryLifecyclePort) : undefined;
@@ -216,7 +221,7 @@ export class CasesModule {
     const inquiries = inquiryLifecycleOf(o.supportCases);
     return {
       module: CasesModule,
-      controllers: [CasesController, OpsCasesController, SettlementCaseCountsController],
+      controllers: [CasesController, OpsCasesController, InquiryGroupsController, SettlementCaseCountsController],
       providers: [
         { provide: SETTLEMENT_CASE_COUNTS, useValue: kit.store },
         { provide: CS_CASE_KIT, useValue: kit },
@@ -259,6 +264,11 @@ export class CasesModule {
               ...(o.supportCases ? { supportCases: o.supportCases } : {}),
               ...(logger ? { log: { warn: (obj: object, msg: string) => logger.warn(obj, msg) } } : {}),
             }),
+        },
+        {
+          provide: GroupReplies,
+          inject: [CsCases, CaseReplies],
+          useFactory: (cases: CsCases, replies: CaseReplies) => new GroupReplies({ cases, replies, store: kit.store, ...(hasUnanswered(o.supportCases) ? { inquiries: o.supportCases } : {}) }),
         },
         {
           provide: MerchReturnDecision,

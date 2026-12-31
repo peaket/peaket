@@ -2,7 +2,7 @@
 import type { AppealKind, AppealRecord, AppealResult, FraudAppealViewRecord } from './appeal.js';
 import type { ReclaimAppealViewRecord } from './reclaim-appeal.js';
 import type { BookingRestrictionViewRecord } from './booking-restriction.js';
-import type { InquiryCaseRequest, InquiryListPage, InquiryListQuery, InquiryMessageRecord, InquiryRecord, InquiryRetentionHold, NewInquiry } from './inquiry.js';
+import type { InquiryCaseRequest, InquiryListPage, InquiryListQuery, InquiryMessageRecord, InquiryRecord, InquiryRetentionHold, NewInquiry, UnansweredQuery } from './inquiry.js';
 
 export interface IdempotentWrite {
   readonly accountRef: string;
@@ -156,6 +156,8 @@ export interface InquiryStore {
   closeByRequest(i: CloseInquiryInput): Promise<{ inquiry: InquiryRecord; replayed: boolean } | null>;
   get(inquiryId: string): Promise<InquiryRecord | null>;
   listByAccount(accountId: string, q: InquiryListQuery): Promise<InquiryListPage>;
+  /** 답을 기다리는 문의를 오래된 차례로 준다 */
+  listUnanswered(q: UnansweredQuery): Promise<readonly InquiryRecord[]>;
   messages(inquiryId: string): Promise<readonly InquiryMessageRecord[]>;
   /** 팬이 상세를 열었다. 이미 더 늦은 시각이면 되돌리지 않는다. */
   markViewed(inquiryId: string, nowMs: number): Promise<void>;
@@ -184,12 +186,14 @@ export interface AgentReplyInput {
   readonly requestId: string;
   /** 요청 내용의 SHA-256(32바이트). 같은 request_id에 다른 값이면 ALREADY_EXISTS다. */
   readonly requestHash: Uint8Array;
+  /** true면 아직 답하지 않은 문의에만 남긴다(ADR-0709) */
+  readonly onlyIfUnanswered: boolean;
   readonly message: InquiryMessageRecord;
   readonly nowMs: number;
 }
 
 export interface AgentReplyResult {
-  /** 닫힌 문의면 message가 없고 inquiry.status가 CLOSED다. */
+  /** 남기지 않았으면 message가 없다. 닫힌 문의면 inquiry.status가 CLOSED, 이미 답한 문의면 ANSWERED다 */
   readonly inquiry: InquiryRecord;
   readonly message?: InquiryMessageRecord;
   readonly replayed: boolean;
@@ -222,7 +226,8 @@ export class InquiryClosedError extends Error {
 
 /** 관련 주문 확인(purchase-svc). 이 계정의 주문이 아니거나 없으면 null이다. */
 export interface InquiryOrders {
-  resolve(accountId: string, orderRef: string): Promise<{ summary: string } | null>;
+  /** eventId는 티켓 주문에만 있다 */
+  resolve(accountId: string, orderRef: string): Promise<{ summary: string; eventId?: string } | null>;
   /**
    * 한 페이지의 서로 다른 예매번호·주문 UUID를 한 번에 읽는다(F-06-5 목록 N+1 제거).
    * 요청한 번호 가운데 이 계정의 주문이 아니거나 없는 것은 결과에서 빠진다.
