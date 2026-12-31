@@ -67,7 +67,6 @@ export function OfflineBanner({ forceOffline = false, fallbackLastSyncText }: Of
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
     update();
-    void loadLastSyncedAt().then(setLastSyncedAt);
     window.addEventListener('online', update);
     window.addEventListener('offline', update);
     return () => {
@@ -76,8 +75,14 @@ export function OfflineBanner({ forceOffline = false, fallbackLastSyncText }: Of
     };
   }, []);
 
+  const isShown = forceOffline || !online;
+  // 화면을 연 뒤 목록을 새로 받으므로 배너를 띄우는 때에 읽는다. 열 때 읽으면 지난 방문의 시각이 보인다
+  useEffect(() => {
+    if (isShown) void loadLastSyncedAt().then(setLastSyncedAt);
+  }, [isShown]);
+
   // 배너가 나타나고 사라져도 아래 QR이 밀리지 않게 자리를 늘 40px 잡아 둔다(R-562, CLS).
-  if (!forceOffline && online) {
+  if (!isShown) {
     return (
       <>
         <WalletPwa />
