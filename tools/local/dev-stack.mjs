@@ -1060,6 +1060,9 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_ANALYTICS_CLICKHOUSE_URL: CLICKHOUSE_URL,
       PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD: keys.clickhousePassword,
       PEAKET_ANALYTICS_REPORT_DIR: REPORT_DIR,
+      // 분석 도우미: 실제 AI를 부르지 않고 정해 둔 답을 주는 흉내로 돈다. 관제에서 총괄 책임자가 [설정]에서 켠다
+      PEAKET_ANALYSIS_ASSISTANT: 'rehearsal',
+      PEAKET_ASSISTANT_CLICKHOUSE_PASSWORD: keys.clickhousePassword,
     };
     const analyticsIngest = ingestEnv({ common, kafka: `127.0.0.1:${P.kafka}`, clickhouse: CLICKHOUSE_URL, password: keys.clickhousePassword, adminPort: P.analyticsIngestMgmt });
     // 좌석 판매·결제·주문·대기열 사건을 Kafka에서 읽어 실시간 표에 싣는다. 없으면 파트너 판매 현황이 늘 0이다

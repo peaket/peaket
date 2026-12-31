@@ -431,6 +431,24 @@ spec:
             value: /v1/ops/incidents
         - path:
             type: PathPrefix
+            value: /v1/ops/analysis-assistant
+        - path:
+            type: PathPrefix
+            value: /v1/ops/analysis-conversations
+        - path:
+            type: PathPrefix
+            value: /v1/ops/analysis-pins
+        - path:
+            type: PathPrefix
+            value: /v1/ops/analysis-questions
+        - path:
+            type: PathPrefix
+            value: /v1/ops/analysis-reviews
+        - path:
+            type: PathPrefix
+            value: /v1/ops/analysis-settings
+        - path:
+            type: PathPrefix
             value: /v1/ops/download-records
         - path:
             type: PathPrefix
@@ -445,6 +463,12 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/ops/events/{eventId}/fraud-rule-trials
+        - path:
+            type: PathPrefix
+            value: /v1/ops/events/{eventId}/analysis-pins
+        - path:
+            type: PathPrefix
+            value: /v1/ops/events/{eventId}/analysis-questions
         - path:
             type: PathPrefix
             value: /v1/ops/evidence-bundles

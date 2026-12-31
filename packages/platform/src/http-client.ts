@@ -46,6 +46,8 @@ interface ExternalRequestBase {
   body?: string | Uint8Array;
   /** 이 호출만의 상한(ms) */
   timeoutCapMs?: number;
+  /** 부른 쪽이 도중에 그만둘 때(사람이 [중지]를 누름). 시간 초과와 함께 본다 */
+  signal?: AbortSignal;
 }
 
 /**
@@ -108,6 +110,8 @@ export function createExternalHttpClient(o: ExternalHttpClientOptions): External
       // 1ms가 안 남았으면 보내지 않는다(2026-11-03 kind e2e에서 드러난 결함, BUILD_ORDER BSL-050)
       const timeoutMs = Math.floor(ctx ? ctx.deadline.budgetFor(cap) : cap);
       if (timeoutMs <= 0) throw deadlineExceeded();
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const signal = r.signal ? AbortSignal.any([r.signal, timeout]) : timeout;
 
       const headers = new Headers(r.headers);
       for (const h of TRACE_PROPAGATION_HEADERS) headers.delete(h);
@@ -130,7 +134,7 @@ export function createExternalHttpClient(o: ExternalHttpClientOptions): External
           const started = clock.monotonicMs();
           try {
             const res = await withoutTracePropagation(() =>
-              doFetch(url, { method: r.method, headers, body: r.body, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) }),
+              doFetch(url, { method: r.method, headers, body: r.body, redirect: 'manual', signal }),
             );
             span.setAttribute('http.response.status_code', res.status);
             if (res.status >= 500) span.setStatus({ code: SpanStatusCode.ERROR });

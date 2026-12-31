@@ -13,6 +13,8 @@ const READS = [
   'data/clickhouse/analytics/0002_reader_grants.sql',
   'data/clickhouse/analytics/0003_silver_access.sql',
   'data/clickhouse/analytics/0004_bot_sample_review.sql',
+  'data/clickhouse/analytics/0006_assistant_users.sql',
+  'data/clickhouse/analytics/0007_assistant_views.sql',
   'data/clickhouse/analytics/README.md',
   'data/clickhouse/trust/0001_behavior_raw.sql',
   'data/clickhouse/trust/0002_trust_raw_grants.sql',
@@ -92,6 +94,21 @@ function cleanFixture() {
 
 /** rel 파일을 짚고, 파일 이름 밖에서도 'trust'를 말하는 막힘이 있다 */
 const blocksTrust = (bad, rel) => bad.some((b) => b.includes(rel) && b.replace(rel, '').includes('trust'));
+
+test('A-T33 ⑥ [ASVS v5.0.0-8.1.2] 분석 도우미 사용자가 전용 뷰 밖을 읽거나, 회차를 거르는 정책이나 실행 상한이 빠지면 막는다', () => {
+  let dir = fixture();
+  set(dir, 'data/clickhouse/analytics/0007_assistant_views.sql', 'GRANT SELECT ON gold.ast_event TO an_assistant_reader;', 'GRANT SELECT ON gold.dim_event TO an_assistant_reader;');
+  assert.ok(has(checkAnalyticsAccess(dir), 'gold.ast_* 뷰만'));
+
+  dir = fixture();
+  set(dir, 'data/clickhouse/analytics/0007_assistant_views.sql', 'TO ALL EXCEPT an_transform', 'TO an_assistant_reader');
+  // 나머지 뷰의 정책이 옳아도, 하나라도 사용자에게만 걸면 막는다
+  assert.ok(has(checkAnalyticsAccess(dir), '행 정책'));
+
+  dir = fixture();
+  set(dir, 'data/clickhouse/analytics/0006_assistant_users.sql', 'max_result_rows = 1000, ', '');
+  assert.ok(has(checkAnalyticsAccess(dir), 'max_result_rows'));
+});
 
 test('A-T27 ④ [ASVS v5.0.0-13.2.2] 분석 권한 파일이 trust 데이터베이스 단위 권한이나 trust_raw_writer 권한을 주면 막는다', () => {
   // (가) 0001에 옛 데이터베이스 단위 권한을 되살린다

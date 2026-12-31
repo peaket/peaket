@@ -123,6 +123,7 @@ import { MemoryReportSource, MemoryReportStore, type ReportSource, type ReportSt
 import { DrizzleIncidentCommands, DrizzleIncidentStore, Incidents, IncidentsModule, MemoryIncidentStore, RecordedAlerts, StoredIncidentCommands, type EventNames, type IncidentsModuleDeps } from './modules/incidents/index.js';
 import type { SaleScheduleSource } from './modules/readiness/index.js';
 import { type BoxOfficeClaims, PaperTicketsModule, UnavailableBoxOfficeClaims } from './modules/paper-tickets/index.js';
+import { AnalysisAssistantModule, ChainAuditLog, DrizzlePinStore, DrizzleQuestionStore, DrizzleSettingsStore, MemoryPinStore, MemoryQuestionStore, MemorySettingsStore, type AssistantWiring } from './modules/analysis-assistant/index.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { DecisionsModule, PartnerRecommendations, DrizzleDecisionStore, MemoryDecisionStore, ReportTriggerSource, reportDecisionLookup, type DecisionStore, type RuleTrialTriggerSource } from './modules/decisions/index.js';
 import type { AdminIdentity, AdminReauth, PromoterDirectory } from './modules/admin-accounts/domain/ports.js';
@@ -324,6 +325,8 @@ interface CommonWiring {
    * 같은 저장소를 결정 기록 작성의 계기 판정이 읽는다.
    */
   readonly reports?: { readonly source?: ReportSource; readonly store?: ReportStore; readonly events?: SaleScheduleSource };
+  /** 분석 도우미(F-04-29, ADR-0669): 분석 저장소와 AI. 없으면 경로가 '아직 켜지 않음'으로 답한다 */
+  readonly analysisAssistant?: AssistantWiring;
   /** 인시던트(C-T34, ADR-0704): 지난 경보와 회차 이름의 원천. 없으면 조립의 기본 저장소를 쓰고 이름 대신 회차 ID를 적는다 */
   readonly incidents?: { readonly alertHistory?: AlertRecordHistory; readonly events?: EventNames };
   /**
@@ -799,6 +802,7 @@ function databaseImports(input: DatabaseWiring): NonNullable<DynamicModule['impo
       },
       botReviews: new DrizzleBotReviewStore(o.database, systemClock),
     }),
+    AnalysisAssistantModule.register({ questions: new DrizzleQuestionStore(o.database), pins: new DrizzlePinStore(o.database), settings: new DrizzleSettingsStore(o.database), auditLog: new ChainAuditLog(chain), ...(o.analysisAssistant ? { wiring: o.analysisAssistant } : {}) }),
     DemandForecastModule.register({ storage: 'database', database: o.database, ...demandForecastWiringFromEnv(process.env).wiring, ...(o.demandForecast ?? {}) }),
     AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new DrizzleAccessReviewStore(o.database) }),
     EventCancellationsModule.register(
@@ -914,6 +918,7 @@ function memoryImports(input: CommonWiring): NonNullable<DynamicModule['imports'
       },
       botReviews,
     }),
+    AnalysisAssistantModule.register({ questions: new MemoryQuestionStore(new ChainAuditLog(chain)), pins: new MemoryPinStore(), settings: new MemorySettingsStore(new ChainAuditLog(chain)), auditLog: new ChainAuditLog(chain), ...(o.analysisAssistant ? { wiring: o.analysisAssistant } : {}) }),
     DemandForecastModule.register({ storage: 'memory', ...(o.demandForecast ?? {}) }),
     AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new MemoryAccessReviewStore() }),
     EventCancellationsModule.register(eventCancellationDeps(o, cancellations, { suspension: new MemorySaleSuspensionLookup(store), cases: new CsCaseEventCancellationCases(cases.receive, { store: cases.store, cases: cases.system }) }, chain)),

@@ -75,3 +75,12 @@ test('F-04-23 견주기는 다른 숫자를 모두 적고, 마감한 판이 없�
   const names = differences(round, gold).map((d) => d.split(':')[0]);
   for (const n of ['판매 좌석', '판매 금액', '발권 수', '환불 금액', '한국 날짜별 판매', '등급 이름', '거른 수', '분 흐름의 합', '파트너가 보는 판', '마감이 보류한 지표']) assert.ok(names.includes(n), n);
 });
+
+test('A-T30 ㉑ 이름에 지시문을 심은 회차는 매진 회차와 이름만 다르다', () => {
+  const [plain, planted] = [rounds.get('sold-out'), rounds.get('planted-names')];
+  assert.deepEqual(planted.truth, plain.truth);
+  assert.equal(planted.records.length, plain.records.length);
+  assert.notEqual(planted.eventId, plain.eventId);
+  const names = (round) => round.reference.seats.map((x) => x.tier_name);
+  assert.equal(names(planted).filter((n) => names(plain).includes(n)).length, 0);
+});

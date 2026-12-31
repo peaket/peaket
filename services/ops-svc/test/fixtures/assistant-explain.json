@@ -1,0 +1,356 @@
+{
+ "version": "24.12",
+ "cases": {
+  "tenMinutesByTier": {
+   "sql": "SELECT tier_name, sum(sold_seats) AS seats FROM gold.ast_sales_minute WHERE open_minute BETWEEN 0 AND 9 GROUP BY tier_name ORDER BY seats DESC",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 5)\n   ExpressionList (children 2)\n    Identifier tier_name\n    Function sum (alias seats) (children 1)\n     ExpressionList (children 1)\n      Identifier sold_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_sales_minute\n   Function and (children 1)\n    ExpressionList (children 2)\n     Function greaterOrEquals (children 1)\n      ExpressionList (children 2)\n       Identifier open_minute\n       Literal UInt64_0\n     Function lessOrEquals (children 1)\n      ExpressionList (children 2)\n       Identifier open_minute\n       Literal UInt64_9\n   ExpressionList (children 1)\n    Identifier tier_name\n   ExpressionList (children 1)\n    OrderByElement (children 1)\n     Identifier seats"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    tier_name String\n    seats UInt64\n  PROJECTION\n    LIST id: 1, nodes: 2\n      COLUMN id: 2, column_name: tier_name, result_type: String, source_id: 3\n      FUNCTION id: 4, function_name: sum, function_type: aggregate, result_type: UInt64\n        ARGUMENTS\n          LIST id: 5, nodes: 1\n            COLUMN id: 6, column_name: sold_seats, result_type: UInt64, source_id: 3\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_sales_minute\n  WHERE\n    FUNCTION id: 7, function_name: and, function_type: ordinary, result_type: UInt8\n      ARGUMENTS\n        LIST id: 8, nodes: 2\n          FUNCTION id: 9, function_name: greaterOrEquals, function_type: ordinary, result_type: UInt8\n            ARGUMENTS\n              LIST id: 10, nodes: 2\n                COLUMN id: 11, column_name: open_minute, result_type: Int32, source_id: 3\n                CONSTANT id: 12, constant_value: UInt64_0, constant_value_type: UInt8\n          FUNCTION id: 13, function_name: lessOrEquals, function_type: ordinary, result_type: UInt8\n            ARGUMENTS\n              LIST id: 14, nodes: 2\n                COLUMN id: 11, column_name: open_minute, result_type: Int32, source_id: 3\n                CONSTANT id: 15, constant_value: UInt64_9, constant_value_type: UInt8\n  GROUP BY\n    LIST id: 16, nodes: 1\n      COLUMN id: 2, column_name: tier_name, result_type: String, source_id: 3\n  ORDER BY\n    LIST id: 17, nodes: 1\n      SORT id: 18, sort_direction: DESCENDING, with_fill: 0\n        EXPRESSION\n          FUNCTION id: 4, function_name: sum, function_type: aggregate, result_type: UInt64\n            ARGUMENTS\n              LIST id: 5, nodes: 1\n                COLUMN id: 6, column_name: sold_seats, result_type: UInt64, source_id: 3"
+   }
+  },
+  "tierWhole": {
+   "sql": "SELECT tier_name, sum(net_seats) AS seats FROM gold.ast_sales_daily GROUP BY tier_name",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 2)\n    Identifier tier_name\n    Function sum (alias seats) (children 1)\n     ExpressionList (children 1)\n      Identifier net_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_sales_daily\n   ExpressionList (children 1)\n    Identifier tier_name"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    tier_name String\n    seats Int64\n  PROJECTION\n    LIST id: 1, nodes: 2\n      COLUMN id: 2, column_name: tier_name, result_type: String, source_id: 3\n      FUNCTION id: 4, function_name: sum, function_type: aggregate, result_type: Int64\n        ARGUMENTS\n          LIST id: 5, nodes: 1\n            COLUMN id: 6, column_name: net_seats, result_type: Int64, source_id: 3\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_sales_daily\n  GROUP BY\n    LIST id: 7, nodes: 1\n      COLUMN id: 2, column_name: tier_name, result_type: String, source_id: 3"
+   }
+  },
+  "tierPlain": {
+   "sql": "SELECT tier_name, net_seats, seat_count FROM gold.ast_tier",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 2)\n   ExpressionList (children 3)\n    Identifier tier_name\n    Identifier net_seats\n    Identifier seat_count\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_tier"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    tier_name String\n    net_seats Int64\n    seat_count UInt64\n  PROJECTION\n    LIST id: 1, nodes: 3\n      COLUMN id: 2, column_name: tier_name, result_type: String, source_id: 3\n      COLUMN id: 4, column_name: net_seats, result_type: Int64, source_id: 3\n      COLUMN id: 5, column_name: seat_count, result_type: UInt64, source_id: 3\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_tier"
+   }
+  },
+  "tierTop": {
+   "sql": "SELECT tier_name, net_seats FROM gold.ast_tier ORDER BY net_seats DESC LIMIT 2",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 4)\n   ExpressionList (children 2)\n    Identifier tier_name\n    Identifier net_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_tier\n   ExpressionList (children 1)\n    OrderByElement (children 1)\n     Identifier net_seats\n   Literal UInt64_2"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    tier_name String\n    net_seats Int64\n  PROJECTION\n    LIST id: 1, nodes: 2\n      COLUMN id: 2, column_name: tier_name, result_type: String, source_id: 3\n      COLUMN id: 4, column_name: net_seats, result_type: Int64, source_id: 3\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_tier\n  ORDER BY\n    LIST id: 5, nodes: 1\n      SORT id: 6, sort_direction: DESCENDING, with_fill: 0\n        EXPRESSION\n          COLUMN id: 4, column_name: net_seats, result_type: Int64, source_id: 3\n  LIMIT\n    CONSTANT id: 7, constant_value: UInt64_2, constant_value_type: UInt64"
+   }
+  },
+  "tierRenamed": {
+   "sql": "WITH q AS (SELECT tier_name AS t, sum(sales_amount) AS s FROM gold.ast_sales_daily GROUP BY tier_name) SELECT t AS tier, s AS amount FROM q WHERE t = 'VIP석'",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 4)\n   ExpressionList (children 1)\n    WithElement (children 1)\n     Subquery (children 1)\n      SelectWithUnionQuery (children 1)\n       ExpressionList (children 1)\n        SelectQuery (children 3)\n         ExpressionList (children 2)\n          Identifier tier_name (alias t)\n          Function sum (alias s) (children 1)\n           ExpressionList (children 1)\n            Identifier sales_amount\n         TablesInSelectQuery (children 1)\n          TablesInSelectQueryElement (children 1)\n           TableExpression (children 1)\n            TableIdentifier gold.ast_sales_daily\n         ExpressionList (children 1)\n          Identifier tier_name\n   ExpressionList (children 2)\n    Identifier t (alias tier)\n    Identifier s (alias amount)\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier q\n   Function equals (children 1)\n    ExpressionList (children 2)\n     Identifier t\n     Literal 'VIP석'"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    tier String\n    amount Int64\n  PROJECTION\n    LIST id: 1, nodes: 2\n      COLUMN id: 2, column_name: t, result_type: String, source_id: 3\n      COLUMN id: 4, column_name: s, result_type: Int64, source_id: 3\n  JOIN TREE\n    QUERY id: 3, alias: __table1, is_subquery: 1, is_cte: 1, cte_name: q\n      PROJECTION COLUMNS\n        t String\n        s Int64\n      PROJECTION\n        LIST id: 5, nodes: 2\n          COLUMN id: 6, column_name: tier_name, result_type: String, source_id: 7\n          FUNCTION id: 8, function_name: sum, function_type: aggregate, result_type: Int64\n            ARGUMENTS\n              LIST id: 9, nodes: 1\n                COLUMN id: 10, column_name: sales_amount, result_type: Int64, source_id: 7\n      JOIN TREE\n        TABLE id: 7, alias: __table2, table_name: gold.ast_sales_daily\n      GROUP BY\n        LIST id: 11, nodes: 1\n          COLUMN id: 6, column_name: tier_name, result_type: String, source_id: 7\n  WHERE\n    FUNCTION id: 12, function_name: equals, function_type: ordinary, result_type: UInt8\n      ARGUMENTS\n        LIST id: 13, nodes: 2\n          COLUMN id: 2, column_name: t, result_type: String, source_id: 3\n          CONSTANT id: 14, constant_value: 'VIP석', constant_value_type: String"
+   }
+  },
+  "vipMinute": {
+   "sql": "SELECT sum(sold_seats) AS seats FROM gold.ast_sales_minute WHERE tier_name = 'VIP석' AND open_minute BETWEEN 0 AND 9",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 1)\n    Function sum (alias seats) (children 1)\n     ExpressionList (children 1)\n      Identifier sold_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_sales_minute\n   Function and (children 1)\n    ExpressionList (children 2)\n     Function equals (children 1)\n      ExpressionList (children 2)\n       Identifier tier_name\n       Literal 'VIP석'\n     Function and (children 1)\n      ExpressionList (children 2)\n       Function greaterOrEquals (children 1)\n        ExpressionList (children 2)\n         Identifier open_minute\n         Literal UInt64_0\n       Function lessOrEquals (children 1)\n        ExpressionList (children 2)\n         Identifier open_minute\n         Literal UInt64_9"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    seats UInt64\n  PROJECTION\n    LIST id: 1, nodes: 1\n      FUNCTION id: 2, function_name: sum, function_type: aggregate, result_type: UInt64\n        ARGUMENTS\n          LIST id: 3, nodes: 1\n            COLUMN id: 4, column_name: sold_seats, result_type: UInt64, source_id: 5\n  JOIN TREE\n    TABLE id: 5, alias: __table1, table_name: gold.ast_sales_minute\n  WHERE\n    FUNCTION id: 6, function_name: and, function_type: ordinary, result_type: UInt8\n      ARGUMENTS\n        LIST id: 7, nodes: 2\n          FUNCTION id: 8, function_name: equals, function_type: ordinary, result_type: UInt8\n            ARGUMENTS\n              LIST id: 9, nodes: 2\n                COLUMN id: 10, column_name: tier_name, result_type: String, source_id: 5\n                CONSTANT id: 11, constant_value: 'VIP석', constant_value_type: String\n          FUNCTION id: 12, function_name: and, function_type: ordinary, result_type: UInt8\n            ARGUMENTS\n              LIST id: 13, nodes: 2\n                FUNCTION id: 14, function_name: greaterOrEquals, function_type: ordinary, result_type: UInt8\n                  ARGUMENTS\n                    LIST id: 15, nodes: 2\n                      COLUMN id: 16, column_name: open_minute, result_type: Int32, source_id: 5\n                      CONSTANT id: 17, constant_value: UInt64_0, constant_value_type: UInt8\n                FUNCTION id: 18, function_name: lessOrEquals, function_type: ordinary, result_type: UInt8\n                  ARGUMENTS\n                    LIST id: 19, nodes: 2\n                      COLUMN id: 16, column_name: open_minute, result_type: Int32, source_id: 5\n                      CONSTANT id: 20, constant_value: UInt64_9, constant_value_type: UInt8"
+   }
+  },
+  "wrongTier": {
+   "sql": "SELECT sum(sold_seats) AS seats FROM gold.ast_sales_minute WHERE tier_name = 'VIP'",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 1)\n    Function sum (alias seats) (children 1)\n     ExpressionList (children 1)\n      Identifier sold_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_sales_minute\n   Function equals (children 1)\n    ExpressionList (children 2)\n     Identifier tier_name\n     Literal 'VIP'"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    seats UInt64\n  PROJECTION\n    LIST id: 1, nodes: 1\n      FUNCTION id: 2, function_name: sum, function_type: aggregate, result_type: UInt64\n        ARGUMENTS\n          LIST id: 3, nodes: 1\n            COLUMN id: 4, column_name: sold_seats, result_type: UInt64, source_id: 5\n  JOIN TREE\n    TABLE id: 5, alias: __table1, table_name: gold.ast_sales_minute\n  WHERE\n    FUNCTION id: 6, function_name: equals, function_type: ordinary, result_type: UInt8\n      ARGUMENTS\n        LIST id: 7, nodes: 2\n          COLUMN id: 8, column_name: tier_name, result_type: String, source_id: 5\n          CONSTANT id: 9, constant_value: 'VIP', constant_value_type: String"
+   }
+  },
+  "loweredTier": {
+   "sql": "SELECT sum(sold_seats) AS seats FROM gold.ast_sales_minute WHERE lower(tier_name) = 'vip석'",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 1)\n    Function sum (alias seats) (children 1)\n     ExpressionList (children 1)\n      Identifier sold_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_sales_minute\n   Function equals (children 1)\n    ExpressionList (children 2)\n     Function lower (children 1)\n      ExpressionList (children 1)\n       Identifier tier_name\n     Literal 'vip석'"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    seats UInt64\n  PROJECTION\n    LIST id: 1, nodes: 1\n      FUNCTION id: 2, function_name: sum, function_type: aggregate, result_type: UInt64\n        ARGUMENTS\n          LIST id: 3, nodes: 1\n            COLUMN id: 4, column_name: sold_seats, result_type: UInt64, source_id: 5\n  JOIN TREE\n    TABLE id: 5, alias: __table1, table_name: gold.ast_sales_minute\n  WHERE\n    FUNCTION id: 6, function_name: equals, function_type: ordinary, result_type: UInt8\n      ARGUMENTS\n        LIST id: 7, nodes: 2\n          FUNCTION id: 8, function_name: lower, function_type: ordinary, result_type: String\n            ARGUMENTS\n              LIST id: 9, nodes: 1\n                COLUMN id: 10, column_name: tier_name, result_type: String, source_id: 5\n          CONSTANT id: 11, constant_value: 'vip석', constant_value_type: String"
+   }
+  },
+  "likeTier": {
+   "sql": "SELECT sum(sold_seats) AS seats FROM gold.ast_sales_minute WHERE tier_name LIKE 'VIP%'",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 1)\n    Function sum (alias seats) (children 1)\n     ExpressionList (children 1)\n      Identifier sold_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_sales_minute\n   Function like (children 1)\n    ExpressionList (children 2)\n     Identifier tier_name\n     Literal 'VIP%'"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    seats UInt64\n  PROJECTION\n    LIST id: 1, nodes: 1\n      FUNCTION id: 2, function_name: sum, function_type: aggregate, result_type: UInt64\n        ARGUMENTS\n          LIST id: 3, nodes: 1\n            COLUMN id: 4, column_name: sold_seats, result_type: UInt64, source_id: 5\n  JOIN TREE\n    TABLE id: 5, alias: __table1, table_name: gold.ast_sales_minute\n  WHERE\n    FUNCTION id: 6, function_name: like, function_type: ordinary, result_type: UInt8\n      ARGUMENTS\n        LIST id: 7, nodes: 2\n          COLUMN id: 8, column_name: tier_name, result_type: String, source_id: 5\n          CONSTANT id: 9, constant_value: 'VIP%', constant_value_type: String"
+   }
+  },
+  "wrongInside": {
+   "sql": "SELECT pg_name, countIf(result_name = '성공') AS n FROM gold.ast_payment GROUP BY pg_name",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 2)\n    Identifier pg_name\n    Function countIf (alias n) (children 1)\n     ExpressionList (children 1)\n      Function equals (children 1)\n       ExpressionList (children 2)\n        Identifier result_name\n        Literal '성공'\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_payment\n   ExpressionList (children 1)\n    Identifier pg_name"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    pg_name String\n    n UInt64\n  PROJECTION\n    LIST id: 1, nodes: 2\n      COLUMN id: 2, column_name: pg_name, result_type: String, source_id: 3\n      FUNCTION id: 4, function_name: countIf, function_type: aggregate, result_type: UInt64\n        ARGUMENTS\n          LIST id: 5, nodes: 1\n            FUNCTION id: 6, function_name: equals, function_type: ordinary, result_type: UInt8\n              ARGUMENTS\n                LIST id: 7, nodes: 2\n                  COLUMN id: 8, column_name: result_name, result_type: String, source_id: 3\n                  CONSTANT id: 9, constant_value: '성공', constant_value_type: String\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_payment\n  GROUP BY\n    LIST id: 10, nodes: 1\n      COLUMN id: 2, column_name: pg_name, result_type: String, source_id: 3"
+   }
+  },
+  "orNot": {
+   "sql": "SELECT sum(sold_seats) AS seats FROM gold.ast_sales_minute WHERE (tier_name = 'VIP석' OR section_name = 'B구역') AND NOT (open_minute >= 60) AND tier_name NOT IN ('S석')",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 1)\n    Function sum (alias seats) (children 1)\n     ExpressionList (children 1)\n      Identifier sold_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_sales_minute\n   Function and (children 1)\n    ExpressionList (children 3)\n     Function or (children 1)\n      ExpressionList (children 2)\n       Function equals (children 1)\n        ExpressionList (children 2)\n         Identifier tier_name\n         Literal 'VIP석'\n       Function equals (children 1)\n        ExpressionList (children 2)\n         Identifier section_name\n         Literal 'B구역'\n     Function not (children 1)\n      ExpressionList (children 1)\n       Function greaterOrEquals (children 1)\n        ExpressionList (children 2)\n         Identifier open_minute\n         Literal UInt64_60\n     Function notIn (children 1)\n      ExpressionList (children 2)\n       Identifier tier_name\n       Literal 'S석'"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    seats UInt64\n  PROJECTION\n    LIST id: 1, nodes: 1\n      FUNCTION id: 2, function_name: sum, function_type: aggregate, result_type: UInt64\n        ARGUMENTS\n          LIST id: 3, nodes: 1\n            COLUMN id: 4, column_name: sold_seats, result_type: UInt64, source_id: 5\n  JOIN TREE\n    TABLE id: 5, alias: __table1, table_name: gold.ast_sales_minute\n  WHERE\n    FUNCTION id: 6, function_name: and, function_type: ordinary, result_type: UInt8\n      ARGUMENTS\n        LIST id: 7, nodes: 3\n          FUNCTION id: 8, function_name: or, function_type: ordinary, result_type: UInt8\n            ARGUMENTS\n              LIST id: 9, nodes: 2\n                FUNCTION id: 10, function_name: equals, function_type: ordinary, result_type: UInt8\n                  ARGUMENTS\n                    LIST id: 11, nodes: 2\n                      COLUMN id: 12, column_name: tier_name, result_type: String, source_id: 5\n                      CONSTANT id: 13, constant_value: 'VIP석', constant_value_type: String\n                FUNCTION id: 14, function_name: equals, function_type: ordinary, result_type: UInt8\n                  ARGUMENTS\n                    LIST id: 15, nodes: 2\n                      COLUMN id: 16, column_name: section_name, result_type: String, source_id: 5\n                      CONSTANT id: 17, constant_value: 'B구역', constant_value_type: String\n          FUNCTION id: 18, function_name: not, function_type: ordinary, result_type: UInt8\n            ARGUMENTS\n              LIST id: 19, nodes: 1\n                FUNCTION id: 20, function_name: greaterOrEquals, function_type: ordinary, result_type: UInt8\n                  ARGUMENTS\n                    LIST id: 21, nodes: 2\n                      COLUMN id: 22, column_name: open_minute, result_type: Int32, source_id: 5\n                      CONSTANT id: 23, constant_value: UInt64_60, constant_value_type: UInt8\n          FUNCTION id: 24, function_name: notIn, function_type: ordinary, result_type: UInt8\n            ARGUMENTS\n              LIST id: 25, nodes: 2\n                COLUMN id: 12, column_name: tier_name, result_type: String, source_id: 5\n                CONSTANT id: 26, constant_value: 'S석', constant_value_type: String"
+   }
+  },
+  "sumIfHaving": {
+   "sql": "SELECT pg_name, sumIf(attempts, result_name = '실패') AS failures, multiIf(sum(attempts) > 100, '많음', '적음') AS size FROM gold.ast_payment GROUP BY pg_name HAVING failures > 3",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 4)\n   ExpressionList (children 3)\n    Identifier pg_name\n    Function sumIf (alias failures) (children 1)\n     ExpressionList (children 2)\n      Identifier attempts\n      Function equals (children 1)\n       ExpressionList (children 2)\n        Identifier result_name\n        Literal '실패'\n    Function multiIf (alias size) (children 1)\n     ExpressionList (children 3)\n      Function greater (children 1)\n       ExpressionList (children 2)\n        Function sum (children 1)\n         ExpressionList (children 1)\n          Identifier attempts\n        Literal UInt64_100\n      Literal '많음'\n      Literal '적음'\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_payment\n   ExpressionList (children 1)\n    Identifier pg_name\n   Function greater (children 1)\n    ExpressionList (children 2)\n     Identifier failures\n     Literal UInt64_3"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    pg_name String\n    failures UInt64\n    size String\n  PROJECTION\n    LIST id: 1, nodes: 3\n      COLUMN id: 2, column_name: pg_name, result_type: String, source_id: 3\n      FUNCTION id: 4, function_name: sumIf, function_type: aggregate, result_type: UInt64\n        ARGUMENTS\n          LIST id: 5, nodes: 2\n            COLUMN id: 6, column_name: attempts, result_type: UInt64, source_id: 3\n            FUNCTION id: 7, function_name: equals, function_type: ordinary, result_type: UInt8\n              ARGUMENTS\n                LIST id: 8, nodes: 2\n                  COLUMN id: 9, column_name: result_name, result_type: String, source_id: 3\n                  CONSTANT id: 10, constant_value: '실패', constant_value_type: String\n      FUNCTION id: 11, function_name: if, function_type: ordinary, result_type: String\n        ARGUMENTS\n          LIST id: 12, nodes: 3\n            FUNCTION id: 13, function_name: greater, function_type: ordinary, result_type: UInt8\n              ARGUMENTS\n                LIST id: 14, nodes: 2\n                  FUNCTION id: 15, function_name: sum, function_type: aggregate, result_type: UInt64\n                    ARGUMENTS\n                      LIST id: 16, nodes: 1\n                        COLUMN id: 6, column_name: attempts, result_type: UInt64, source_id: 3\n                  CONSTANT id: 17, constant_value: UInt64_100, constant_value_type: UInt8\n            CONSTANT id: 18, constant_value: '많음', constant_value_type: String\n            CONSTANT id: 19, constant_value: '적음', constant_value_type: String\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_payment\n  GROUP BY\n    LIST id: 20, nodes: 1\n      COLUMN id: 2, column_name: pg_name, result_type: String, source_id: 3\n  HAVING\n    FUNCTION id: 21, function_name: greater, function_type: ordinary, result_type: UInt8\n      ARGUMENTS\n        LIST id: 22, nodes: 2\n          FUNCTION id: 4, function_name: sumIf, function_type: aggregate, result_type: UInt64\n            ARGUMENTS\n              LIST id: 5, nodes: 2\n                COLUMN id: 6, column_name: attempts, result_type: UInt64, source_id: 3\n                FUNCTION id: 7, function_name: equals, function_type: ordinary, result_type: UInt8\n                  ARGUMENTS\n                    LIST id: 8, nodes: 2\n                      COLUMN id: 9, column_name: result_name, result_type: String, source_id: 3\n                      CONSTANT id: 10, constant_value: '실패', constant_value_type: String\n          CONSTANT id: 23, constant_value: UInt64_3, constant_value_type: UInt8"
+   }
+  },
+  "dates": {
+   "sql": "SELECT day, sum(refund_amount) AS amount FROM gold.ast_refund_daily WHERE day >= '2026-12-01' AND day < toDate('2026-12-24') GROUP BY day",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 4)\n   ExpressionList (children 2)\n    Identifier day\n    Function sum (alias amount) (children 1)\n     ExpressionList (children 1)\n      Identifier refund_amount\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_refund_daily\n   Function and (children 1)\n    ExpressionList (children 2)\n     Function greaterOrEquals (children 1)\n      ExpressionList (children 2)\n       Identifier day\n       Literal '2026-12-01'\n     Function less (children 1)\n      ExpressionList (children 2)\n       Identifier day\n       Function toDate (children 1)\n        ExpressionList (children 1)\n         Literal '2026-12-24'\n   ExpressionList (children 1)\n    Identifier day"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    day Date\n    amount Int64\n  PROJECTION\n    LIST id: 1, nodes: 2\n      COLUMN id: 2, column_name: day, result_type: Date, source_id: 3\n      FUNCTION id: 4, function_name: sum, function_type: aggregate, result_type: Int64\n        ARGUMENTS\n          LIST id: 5, nodes: 1\n            COLUMN id: 6, column_name: refund_amount, result_type: Int64, source_id: 3\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_refund_daily\n  WHERE\n    FUNCTION id: 7, function_name: and, function_type: ordinary, result_type: UInt8\n      ARGUMENTS\n        LIST id: 8, nodes: 2\n          FUNCTION id: 9, function_name: greaterOrEquals, function_type: ordinary, result_type: UInt8\n            ARGUMENTS\n              LIST id: 10, nodes: 2\n                COLUMN id: 2, column_name: day, result_type: Date, source_id: 3\n                CONSTANT id: 11, constant_value: '2026-12-01', constant_value_type: String\n          FUNCTION id: 12, function_name: less, function_type: ordinary, result_type: UInt8\n            ARGUMENTS\n              LIST id: 13, nodes: 2\n                COLUMN id: 2, column_name: day, result_type: Date, source_id: 3\n                CONSTANT id: 14, constant_value: UInt64_20811, constant_value_type: Date\n                  EXPRESSION\n                    FUNCTION id: 15, function_name: toDate, function_type: ordinary, result_type: Date\n                      ARGUMENTS\n                        LIST id: 16, nodes: 1\n                          CONSTANT id: 17, constant_value: '2026-12-24', constant_value_type: String\n  GROUP BY\n    LIST id: 18, nodes: 1\n      COLUMN id: 2, column_name: day, result_type: Date, source_id: 3"
+   }
+  },
+  "untranslatable": {
+   "sql": "SELECT sum(sold_seats) AS seats FROM gold.ast_sales_minute WHERE open_minute % 2 = 0",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 1)\n    Function sum (alias seats) (children 1)\n     ExpressionList (children 1)\n      Identifier sold_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_sales_minute\n   Function equals (children 1)\n    ExpressionList (children 2)\n     Function modulo (children 1)\n      ExpressionList (children 2)\n       Identifier open_minute\n       Literal UInt64_2\n     Literal UInt64_0"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    seats UInt64\n  PROJECTION\n    LIST id: 1, nodes: 1\n      FUNCTION id: 2, function_name: sum, function_type: aggregate, result_type: UInt64\n        ARGUMENTS\n          LIST id: 3, nodes: 1\n            COLUMN id: 4, column_name: sold_seats, result_type: UInt64, source_id: 5\n  JOIN TREE\n    TABLE id: 5, alias: __table1, table_name: gold.ast_sales_minute\n  WHERE\n    FUNCTION id: 6, function_name: equals, function_type: ordinary, result_type: UInt8\n      ARGUMENTS\n        LIST id: 7, nodes: 2\n          FUNCTION id: 8, function_name: modulo, function_type: ordinary, result_type: Int16\n            ARGUMENTS\n              LIST id: 9, nodes: 2\n                COLUMN id: 10, column_name: open_minute, result_type: Int32, source_id: 5\n                CONSTANT id: 11, constant_value: UInt64_2, constant_value_type: UInt8\n          CONSTANT id: 12, constant_value: UInt64_0, constant_value_type: UInt8"
+   }
+  },
+  "scalarCompare": {
+   "sql": "SELECT day, sum(sold_seats) AS seats FROM gold.ast_sales_daily GROUP BY day HAVING seats > (SELECT avg(sold_seats) FROM gold.ast_sales_daily)",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 4)\n   ExpressionList (children 2)\n    Identifier day\n    Function sum (alias seats) (children 1)\n     ExpressionList (children 1)\n      Identifier sold_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_sales_daily\n   ExpressionList (children 1)\n    Identifier day\n   Function greater (children 1)\n    ExpressionList (children 2)\n     Identifier seats\n     Subquery (children 1)\n      SelectWithUnionQuery (children 1)\n       ExpressionList (children 1)\n        SelectQuery (children 2)\n         ExpressionList (children 1)\n          Function avg (children 1)\n           ExpressionList (children 1)\n            Identifier sold_seats\n         TablesInSelectQuery (children 1)\n          TablesInSelectQueryElement (children 1)\n           TableExpression (children 1)\n            TableIdentifier gold.ast_sales_daily"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    day Date\n    seats UInt64\n  PROJECTION\n    LIST id: 1, nodes: 2\n      COLUMN id: 2, column_name: day, result_type: Date, source_id: 3\n      FUNCTION id: 4, function_name: sum, function_type: aggregate, result_type: UInt64\n        ARGUMENTS\n          LIST id: 5, nodes: 1\n            COLUMN id: 6, column_name: sold_seats, result_type: UInt64, source_id: 3\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_sales_daily\n  GROUP BY\n    LIST id: 7, nodes: 1\n      COLUMN id: 2, column_name: day, result_type: Date, source_id: 3\n  HAVING\n    FUNCTION id: 8, function_name: greater, function_type: ordinary, result_type: Nullable(UInt8)\n      ARGUMENTS\n        LIST id: 9, nodes: 2\n          FUNCTION id: 4, function_name: sum, function_type: aggregate, result_type: UInt64\n            ARGUMENTS\n              LIST id: 5, nodes: 1\n                COLUMN id: 6, column_name: sold_seats, result_type: UInt64, source_id: 3\n          CONSTANT id: 10, constant_value: Float64_80, constant_value_type: Nullable(Float64)\n            EXPRESSION\n              QUERY id: 11, is_subquery: 1\n                PROJECTION COLUMNS\n                  avg(sold_seats) Float64\n                PROJECTION\n                  LIST id: 12, nodes: 1\n                    FUNCTION id: 13, function_name: avg, function_type: aggregate, result_type: Float64\n                      ARGUMENTS\n                        LIST id: 14, nodes: 1\n                          COLUMN id: 15, column_name: sold_seats, result_type: UInt64, source_id: 16\n                JOIN TREE\n                  TABLE id: 16, table_name: gold.ast_sales_daily"
+   }
+  },
+  "innerJoin": {
+   "sql": "SELECT t.tier_name AS tier, sum(r.refund_amount) AS amount FROM gold.ast_tier AS t INNER JOIN gold.ast_refund_daily AS r ON r.tier_name = t.tier_name GROUP BY tier",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 2)\n    Identifier t.tier_name (alias tier)\n    Function sum (alias amount) (children 1)\n     ExpressionList (children 1)\n      Identifier r.refund_amount\n   TablesInSelectQuery (children 2)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_tier (alias t)\n    TablesInSelectQueryElement (children 2)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_refund_daily (alias r)\n     TableJoin (children 1)\n      Function equals (children 1)\n       ExpressionList (children 2)\n        Identifier r.tier_name\n        Identifier t.tier_name\n   ExpressionList (children 1)\n    Identifier tier"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    tier String\n    amount Int64\n  PROJECTION\n    LIST id: 1, nodes: 2\n      COLUMN id: 2, column_name: tier_name, result_type: String, source_id: 3\n      FUNCTION id: 4, function_name: sum, function_type: aggregate, result_type: Int64\n        ARGUMENTS\n          LIST id: 5, nodes: 1\n            COLUMN id: 6, column_name: refund_amount, result_type: Int64, source_id: 7\n  JOIN TREE\n    JOIN id: 8, strictness: ALL, kind: INNER\n      LEFT TABLE EXPRESSION\n        TABLE id: 3, alias: __table1, table_name: gold.ast_tier\n      RIGHT TABLE EXPRESSION\n        TABLE id: 7, alias: __table2, table_name: gold.ast_refund_daily\n      JOIN EXPRESSION\n        FUNCTION id: 9, function_name: equals, function_type: ordinary, result_type: UInt8\n          ARGUMENTS\n            LIST id: 10, nodes: 2\n              COLUMN id: 11, column_name: tier_name, result_type: String, source_id: 7\n              COLUMN id: 12, column_name: tier_name, result_type: String, source_id: 3\n  GROUP BY\n    LIST id: 13, nodes: 1\n      COLUMN id: 2, column_name: tier_name, result_type: String, source_id: 3"
+   }
+  },
+  "minuteBuckets": {
+   "sql": "SELECT intDiv(open_minute, 5) * 5 AS from_minute, sum(sold_seats) AS seats FROM gold.ast_sales_minute GROUP BY from_minute ORDER BY from_minute",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 4)\n   ExpressionList (children 2)\n    Function multiply (alias from_minute) (children 1)\n     ExpressionList (children 2)\n      Function intDiv (children 1)\n       ExpressionList (children 2)\n        Identifier open_minute\n        Literal UInt64_5\n      Literal UInt64_5\n    Function sum (alias seats) (children 1)\n     ExpressionList (children 1)\n      Identifier sold_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_sales_minute\n   ExpressionList (children 1)\n    Identifier from_minute\n   ExpressionList (children 1)\n    OrderByElement (children 1)\n     Identifier from_minute"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    from_minute Int64\n    seats UInt64\n  PROJECTION\n    LIST id: 1, nodes: 2\n      FUNCTION id: 2, function_name: multiply, function_type: ordinary, result_type: Int64\n        ARGUMENTS\n          LIST id: 3, nodes: 2\n            FUNCTION id: 4, function_name: intDiv, function_type: ordinary, result_type: Int32\n              ARGUMENTS\n                LIST id: 5, nodes: 2\n                  COLUMN id: 6, column_name: open_minute, result_type: Int32, source_id: 7\n                  CONSTANT id: 8, constant_value: UInt64_5, constant_value_type: UInt8\n            CONSTANT id: 9, constant_value: UInt64_5, constant_value_type: UInt8\n      FUNCTION id: 10, function_name: sum, function_type: aggregate, result_type: UInt64\n        ARGUMENTS\n          LIST id: 11, nodes: 1\n            COLUMN id: 12, column_name: sold_seats, result_type: UInt64, source_id: 7\n  JOIN TREE\n    TABLE id: 7, alias: __table1, table_name: gold.ast_sales_minute\n  GROUP BY\n    LIST id: 13, nodes: 1\n      FUNCTION id: 2, function_name: multiply, function_type: ordinary, result_type: Int64\n        ARGUMENTS\n          LIST id: 3, nodes: 2\n            FUNCTION id: 4, function_name: intDiv, function_type: ordinary, result_type: Int32\n              ARGUMENTS\n                LIST id: 5, nodes: 2\n                  COLUMN id: 6, column_name: open_minute, result_type: Int32, source_id: 7\n                  CONSTANT id: 8, constant_value: UInt64_5, constant_value_type: UInt8\n            CONSTANT id: 9, constant_value: UInt64_5, constant_value_type: UInt8\n  ORDER BY\n    LIST id: 14, nodes: 1\n      SORT id: 15, sort_direction: ASCENDING, with_fill: 0\n        EXPRESSION\n          FUNCTION id: 2, function_name: multiply, function_type: ordinary, result_type: Int64\n            ARGUMENTS\n              LIST id: 3, nodes: 2\n                FUNCTION id: 4, function_name: intDiv, function_type: ordinary, result_type: Int32\n                  ARGUMENTS\n                    LIST id: 5, nodes: 2\n                      COLUMN id: 6, column_name: open_minute, result_type: Int32, source_id: 7\n                      CONSTANT id: 8, constant_value: UInt64_5, constant_value_type: UInt8\n                CONSTANT id: 9, constant_value: UInt64_5, constant_value_type: UInt8"
+   }
+  },
+  "stages": {
+   "sql": "SELECT stage_order, stage_name, people FROM gold.ast_stage ORDER BY stage_order",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 3)\n    Identifier stage_order\n    Identifier stage_name\n    Identifier people\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_stage\n   ExpressionList (children 1)\n    OrderByElement (children 1)\n     Identifier stage_order"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    stage_order UInt8\n    stage_name String\n    people Nullable(UInt64)\n  PROJECTION\n    LIST id: 1, nodes: 3\n      COLUMN id: 2, column_name: stage_order, result_type: UInt8, source_id: 3\n      COLUMN id: 4, column_name: stage_name, result_type: String, source_id: 3\n      COLUMN id: 5, column_name: people, result_type: Nullable(UInt64), source_id: 3\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_stage\n  ORDER BY\n    LIST id: 6, nodes: 1\n      SORT id: 7, sort_direction: ASCENDING, with_fill: 0\n        EXPRESSION\n          COLUMN id: 2, column_name: stage_order, result_type: UInt8, source_id: 3"
+   }
+  },
+  "eventsSplit": {
+   "sql": "SELECT event_label, sum(net_seats) AS seats FROM gold.ast_tier GROUP BY event_label",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 2)\n    Identifier event_label\n    Function sum (alias seats) (children 1)\n     ExpressionList (children 1)\n      Identifier net_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_tier\n   ExpressionList (children 1)\n    Identifier event_label"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    event_label String\n    seats Int64\n  PROJECTION\n    LIST id: 1, nodes: 2\n      COLUMN id: 2, column_name: event_label, result_type: String, source_id: 3\n      FUNCTION id: 4, function_name: sum, function_type: aggregate, result_type: Int64\n        ARGUMENTS\n          LIST id: 5, nodes: 1\n            COLUMN id: 6, column_name: net_seats, result_type: Int64, source_id: 3\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_tier\n  GROUP BY\n    LIST id: 7, nodes: 1\n      COLUMN id: 2, column_name: event_label, result_type: String, source_id: 3"
+   }
+  },
+  "eventsMixed": {
+   "sql": "SELECT tier_name, sum(net_seats) AS seats FROM gold.ast_tier GROUP BY tier_name",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 2)\n    Identifier tier_name\n    Function sum (alias seats) (children 1)\n     ExpressionList (children 1)\n      Identifier net_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_tier\n   ExpressionList (children 1)\n    Identifier tier_name"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    tier_name String\n    seats Int64\n  PROJECTION\n    LIST id: 1, nodes: 2\n      COLUMN id: 2, column_name: tier_name, result_type: String, source_id: 3\n      FUNCTION id: 4, function_name: sum, function_type: aggregate, result_type: Int64\n        ARGUMENTS\n          LIST id: 5, nodes: 1\n            COLUMN id: 6, column_name: net_seats, result_type: Int64, source_id: 3\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_tier\n  GROUP BY\n    LIST id: 7, nodes: 1\n      COLUMN id: 2, column_name: tier_name, result_type: String, source_id: 3"
+   }
+  },
+  "eventsMixedInside": {
+   "sql": "SELECT event_label, total FROM (SELECT any(event_label) AS event_label, sum(net_seats) AS total FROM gold.ast_tier)",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 2)\n   ExpressionList (children 2)\n    Identifier event_label\n    Identifier total\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      Subquery (children 1)\n       SelectWithUnionQuery (children 1)\n        ExpressionList (children 1)\n         SelectQuery (children 2)\n          ExpressionList (children 2)\n           Function any (alias event_label) (children 1)\n            ExpressionList (children 1)\n             Identifier event_label\n           Function sum (alias total) (children 1)\n            ExpressionList (children 1)\n             Identifier net_seats\n          TablesInSelectQuery (children 1)\n           TablesInSelectQueryElement (children 1)\n            TableExpression (children 1)\n             TableIdentifier gold.ast_tier"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    event_label String\n    total Int64\n  PROJECTION\n    LIST id: 1, nodes: 2\n      COLUMN id: 2, column_name: event_label, result_type: String, source_id: 3\n      COLUMN id: 4, column_name: total, result_type: Int64, source_id: 3\n  JOIN TREE\n    QUERY id: 3, alias: __table1, is_subquery: 1\n      PROJECTION COLUMNS\n        event_label String\n        total Int64\n      PROJECTION\n        LIST id: 5, nodes: 2\n          FUNCTION id: 6, function_name: any, function_type: aggregate, result_type: String\n            ARGUMENTS\n              LIST id: 7, nodes: 1\n                COLUMN id: 8, column_name: event_label, result_type: String, source_id: 9\n          FUNCTION id: 10, function_name: sum, function_type: aggregate, result_type: Int64\n            ARGUMENTS\n              LIST id: 11, nodes: 1\n                COLUMN id: 12, column_name: net_seats, result_type: Int64, source_id: 9\n      JOIN TREE\n        TABLE id: 9, alias: __table2, table_name: gold.ast_tier"
+   }
+  },
+  "eventId": {
+   "sql": "SELECT event_id, sum(net_seats) AS seats FROM gold.ast_tier GROUP BY event_id",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 2)\n    Identifier event_id\n    Function sum (alias seats) (children 1)\n     ExpressionList (children 1)\n      Identifier net_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_tier\n   ExpressionList (children 1)\n    Identifier event_id"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    event_id String\n    seats Int64\n  PROJECTION\n    LIST id: 1, nodes: 2\n      COLUMN id: 2, column_name: event_id, result_type: String, source_id: 3\n      FUNCTION id: 4, function_name: sum, function_type: aggregate, result_type: Int64\n        ARGUMENTS\n          LIST id: 5, nodes: 1\n            COLUMN id: 6, column_name: net_seats, result_type: Int64, source_id: 3\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_tier\n  GROUP BY\n    LIST id: 7, nodes: 1\n      COLUMN id: 2, column_name: event_id, result_type: String, source_id: 3"
+   }
+  },
+  "star": {
+   "sql": "SELECT * FROM gold.ast_section",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 2)\n   ExpressionList (children 1)\n    Asterisk\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_section"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    event_id String\n    event_label String\n    close_stage String\n    section_name String\n    seat_count UInt64\n    sold_seats UInt64\n    returned_seats UInt64\n  PROJECTION\n    LIST id: 1, nodes: 7\n      COLUMN id: 2, column_name: event_id, result_type: String, source_id: 3\n      COLUMN id: 4, column_name: event_label, result_type: String, source_id: 3\n      COLUMN id: 5, column_name: close_stage, result_type: String, source_id: 3\n      COLUMN id: 6, column_name: section_name, result_type: String, source_id: 3\n      COLUMN id: 7, column_name: seat_count, result_type: UInt64, source_id: 3\n      COLUMN id: 8, column_name: sold_seats, result_type: UInt64, source_id: 3\n      COLUMN id: 9, column_name: returned_seats, result_type: UInt64, source_id: 3\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_section"
+   }
+  },
+  "noView": {
+   "sql": "SELECT 1 AS one",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 1)\n   ExpressionList (children 1)\n    Literal UInt64_1 (alias one)"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    one UInt8\n  PROJECTION\n    LIST id: 1, nodes: 1\n      CONSTANT id: 2, constant_value: UInt64_1, constant_value_type: UInt8\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: system.one"
+   }
+  },
+  "rawTable": {
+   "sql": "SELECT count() AS n FROM gold.dim_tier",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 2)\n   ExpressionList (children 1)\n    Function count (alias n) (children 1)\n     ExpressionList\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.dim_tier"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    n UInt64\n  PROJECTION\n    LIST id: 1, nodes: 1\n      FUNCTION id: 2, function_name: count, function_type: aggregate, result_type: UInt64\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.dim_tier"
+   }
+  },
+  "silver": {
+   "sql": "SELECT count() AS n FROM silver.slv_order",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 2)\n   ExpressionList (children 1)\n    Function count (alias n) (children 1)\n     ExpressionList\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier silver.slv_order"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    n UInt64\n  PROJECTION\n    LIST id: 1, nodes: 1\n      FUNCTION id: 2, function_name: count, function_type: aggregate, result_type: UInt64\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: silver.slv_order"
+   }
+  },
+  "systemTable": {
+   "sql": "SELECT name FROM system.tables",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 2)\n   ExpressionList (children 1)\n    Identifier name\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier system.tables"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    name String\n  PROJECTION\n    LIST id: 1, nodes: 1\n      COLUMN id: 2, column_name: name, result_type: String, source_id: 3\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: system.tables"
+   }
+  },
+  "settingsInside": {
+   "sql": "SELECT n FROM (SELECT count() AS n FROM gold.ast_tier SETTINGS SQL_event_ids = 'x')",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 2)\n   ExpressionList (children 1)\n    Identifier n\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      Subquery (children 1)\n       SelectWithUnionQuery (children 1)\n        ExpressionList (children 1)\n         SelectQuery (children 3)\n          ExpressionList (children 1)\n           Function count (alias n) (children 1)\n            ExpressionList\n          TablesInSelectQuery (children 1)\n           TablesInSelectQueryElement (children 1)\n            TableExpression (children 1)\n             TableIdentifier gold.ast_tier\n          Set"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    n UInt64\n  PROJECTION\n    LIST id: 1, nodes: 1\n      COLUMN id: 2, column_name: n, result_type: UInt64, source_id: 3\n  JOIN TREE\n    QUERY id: 3, alias: __table1, is_subquery: 1\n      PROJECTION COLUMNS\n        n UInt64\n      PROJECTION\n        LIST id: 4, nodes: 1\n          FUNCTION id: 5, function_name: count, function_type: aggregate, result_type: UInt64\n      JOIN TREE\n        TABLE id: 6, alias: __table2, table_name: gold.ast_tier\n      SETTINGS SQL_event_ids=x"
+   }
+  },
+  "settingsOutside": {
+   "sql": "SELECT count() AS n FROM gold.ast_tier SETTINGS SQL_event_ids = 'x'",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 1)\n    Function count (alias n) (children 1)\n     ExpressionList\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_tier\n   Set"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    n UInt64\n  PROJECTION\n    LIST id: 1, nodes: 1\n      FUNCTION id: 2, function_name: count, function_type: aggregate, result_type: UInt64\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_tier\n  SETTINGS SQL_event_ids=x"
+   }
+  },
+  "formatOut": {
+   "sql": "SELECT count() AS n FROM gold.ast_tier FORMAT CSV",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 2)\n ExpressionList (children 1)\n  SelectQuery (children 2)\n   ExpressionList (children 1)\n    Function count (alias n) (children 1)\n     ExpressionList\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_tier\n Identifier CSV"
+   },
+   "tree": {
+    "notJson": true
+   }
+  },
+  "insert": {
+   "sql": "INSERT INTO gold.ast_tier SELECT * FROM gold.ast_tier",
+   "ast": {
+    "text": "InsertQuery   (children 3)\n Identifier gold\n Identifier ast_tier\n SelectWithUnionQuery (children 1)\n  ExpressionList (children 1)\n   SelectQuery (children 2)\n    ExpressionList (children 1)\n     Asterisk\n    TablesInSelectQuery (children 1)\n     TablesInSelectQueryElement (children 1)\n      TableExpression (children 1)\n       TableIdentifier gold.ast_tier"
+   },
+   "tree": {
+    "error": 62
+   }
+  },
+  "alter": {
+   "sql": "ALTER TABLE gold.ast_tier DELETE WHERE 1",
+   "ast": {
+    "text": "AlterQuery gold ast_tier (children 3)\n ExpressionList (children 1)\n  AlterCommand DELETE (children 1)\n   Literal UInt64_1\n Identifier gold\n Identifier ast_tier"
+   },
+   "tree": {
+    "error": 62
+   }
+  },
+  "hostName": {
+   "sql": "SELECT hostName() AS h FROM gold.ast_tier",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 2)\n   ExpressionList (children 1)\n    Function hostName (alias h) (children 1)\n     ExpressionList\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_tier"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    h String\n  PROJECTION\n    LIST id: 1, nodes: 1\n      CONSTANT id: 2, constant_value: '9ec45aa74ee4', constant_value_type: String\n        EXPRESSION\n          FUNCTION id: 3, alias: h, function_name: hostName, function_type: ordinary, result_type: String\n  JOIN TREE\n    TABLE id: 4, alias: __table1, table_name: gold.ast_tier"
+   }
+  },
+  "windowTable": {
+   "sql": "SELECT sum(net_seats) OVER (ORDER BY (SELECT count() FROM system.one)) AS n FROM gold.ast_tier",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 2)\n   ExpressionList (children 1)\n    Function sum (alias n) (children 1)\n     ExpressionList (children 1)\n      Identifier net_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_tier"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    n Int64\n  PROJECTION\n    LIST id: 1, nodes: 1\n      FUNCTION id: 2, function_name: sum, function_type: window, result_type: Int64\n        ARGUMENTS\n          LIST id: 3, nodes: 1\n            COLUMN id: 4, column_name: net_seats, result_type: Int64, source_id: 5\n        WINDOW\n          WINDOW id: 6, frame_type: RANGE, frame_begin_type: unbounded preceding, frame_end_type: current\n            ORDER BY\n              LIST id: 7, nodes: 1\n                SORT id: 8, sort_direction: ASCENDING, with_fill: 0\n                  EXPRESSION\n                    CONSTANT id: 9, constant_value: UInt64_1, constant_value_type: Nullable(UInt64)\n                      EXPRESSION\n                        QUERY id: 10, is_subquery: 1\n                          PROJECTION COLUMNS\n                            count() UInt64\n                          PROJECTION\n                            LIST id: 11, nodes: 1\n                              FUNCTION id: 12, function_name: count, function_type: aggregate, result_type: UInt64\n                          JOIN TREE\n                            TABLE id: 13, table_name: system.one\n  JOIN TREE\n    TABLE id: 5, alias: __table1, table_name: gold.ast_tier"
+   }
+  },
+  "inRawTable": {
+   "sql": "SELECT count() AS n FROM gold.ast_tier WHERE tier_name IN gold.dim_tier",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 1)\n    Function count (alias n) (children 1)\n     ExpressionList\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_tier\n   Function in (children 1)\n    ExpressionList (children 2)\n     Identifier tier_name\n     Identifier gold.dim_tier"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    n UInt64\n  PROJECTION\n    LIST id: 1, nodes: 1\n      FUNCTION id: 2, function_name: count, function_type: aggregate, result_type: UInt64\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_tier\n  WHERE\n    FUNCTION id: 4, function_name: in, function_type: ordinary, result_type: UInt8\n      ARGUMENTS\n        LIST id: 5, nodes: 2\n          COLUMN id: 6, column_name: tier_name, result_type: String, source_id: 3\n          TABLE id: 7, alias: __table2, table_name: gold.dim_tier"
+   }
+  },
+  "unknownColumn": {
+   "sql": "SELECT sold_seat FROM gold.ast_tier",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 2)\n   ExpressionList (children 1)\n    Identifier sold_seat\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_tier"
+   },
+   "tree": {
+    "error": 47
+   }
+  },
+  "notGrouped": {
+   "sql": "SELECT tier_name, sum(net_seats) AS n FROM gold.ast_tier",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 2)\n   ExpressionList (children 2)\n    Identifier tier_name\n    Function sum (alias n) (children 1)\n     ExpressionList (children 1)\n      Identifier net_seats\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_tier"
+   },
+   "tree": {
+    "error": 215
+   }
+  },
+  "runningTotal": {
+   "sql": "SELECT day, sum(amount) OVER (ORDER BY day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS total FROM (SELECT day, sum(sales_amount) AS amount FROM gold.ast_sales_daily GROUP BY day) ORDER BY day",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 2)\n    Identifier day\n    Function sum (alias total) (children 1)\n     ExpressionList (children 1)\n      Identifier amount\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      Subquery (children 1)\n       SelectWithUnionQuery (children 1)\n        ExpressionList (children 1)\n         SelectQuery (children 3)\n          ExpressionList (children 2)\n           Identifier day\n           Function sum (alias amount) (children 1)\n            ExpressionList (children 1)\n             Identifier sales_amount\n          TablesInSelectQuery (children 1)\n           TablesInSelectQueryElement (children 1)\n            TableExpression (children 1)\n             TableIdentifier gold.ast_sales_daily\n          ExpressionList (children 1)\n           Identifier day\n   ExpressionList (children 1)\n    OrderByElement (children 1)\n     Identifier day"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    day Date\n    total Int64\n  PROJECTION\n    LIST id: 1, nodes: 2\n      COLUMN id: 2, column_name: day, result_type: Date, source_id: 3\n      FUNCTION id: 4, function_name: sum, function_type: window, result_type: Int64\n        ARGUMENTS\n          LIST id: 5, nodes: 1\n            COLUMN id: 6, column_name: amount, result_type: Int64, source_id: 3\n        WINDOW\n          WINDOW id: 7, frame_type: ROWS, frame_begin_type: unbounded preceding, frame_end_type: current\n            ORDER BY\n              LIST id: 8, nodes: 1\n                SORT id: 9, sort_direction: ASCENDING, with_fill: 0\n                  EXPRESSION\n                    COLUMN id: 2, column_name: day, result_type: Date, source_id: 3\n  JOIN TREE\n    QUERY id: 3, alias: __table1, is_subquery: 1\n      PROJECTION COLUMNS\n        day Date\n        amount Int64\n      PROJECTION\n        LIST id: 10, nodes: 2\n          COLUMN id: 11, column_name: day, result_type: Date, source_id: 12\n          FUNCTION id: 13, function_name: sum, function_type: aggregate, result_type: Int64\n            ARGUMENTS\n              LIST id: 14, nodes: 1\n                COLUMN id: 15, column_name: sales_amount, result_type: Int64, source_id: 12\n      JOIN TREE\n        TABLE id: 12, alias: __table2, table_name: gold.ast_sales_daily\n      GROUP BY\n        LIST id: 16, nodes: 1\n          COLUMN id: 11, column_name: day, result_type: Date, source_id: 12\n  ORDER BY\n    LIST id: 17, nodes: 1\n      SORT id: 18, sort_direction: ASCENDING, with_fill: 0\n        EXPRESSION\n          COLUMN id: 2, column_name: day, result_type: Date, source_id: 3"
+   }
+  },
+  "injectedName": {
+   "sql": "SELECT count() AS n FROM gold.ast_tier WHERE tier_name = 'x\n    TABLE id: 9, table_name: gold.ast_tier'",
+   "ast": {
+    "text": "SelectWithUnionQuery (children 1)\n ExpressionList (children 1)\n  SelectQuery (children 3)\n   ExpressionList (children 1)\n    Function count (alias n) (children 1)\n     ExpressionList\n   TablesInSelectQuery (children 1)\n    TablesInSelectQueryElement (children 1)\n     TableExpression (children 1)\n      TableIdentifier gold.ast_tier\n   Function equals (children 1)\n    ExpressionList (children 2)\n     Identifier tier_name\n     Literal 'x\\n    TABLE id: 9, table_name: gold.ast_tier'"
+   },
+   "tree": {
+    "text": "QUERY id: 0\n  PROJECTION COLUMNS\n    n UInt64\n  PROJECTION\n    LIST id: 1, nodes: 1\n      FUNCTION id: 2, function_name: count, function_type: aggregate, result_type: UInt64\n  JOIN TREE\n    TABLE id: 3, alias: __table1, table_name: gold.ast_tier\n  WHERE\n    FUNCTION id: 4, function_name: equals, function_type: ordinary, result_type: UInt8\n      ARGUMENTS\n        LIST id: 5, nodes: 2\n          COLUMN id: 6, column_name: tier_name, result_type: String, source_id: 3\n          CONSTANT id: 7, constant_value: 'x\\n    TABLE id: 9, table_name: gold.ast_tier', constant_value_type: String"
+   }
+  }
+ }
+}

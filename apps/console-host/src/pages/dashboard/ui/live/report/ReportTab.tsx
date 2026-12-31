@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { EventReport } from '@peaket/api-client/model';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
+import { PinnedCharts } from '@/widgets/analysis-assistant';
 import { useHost } from '@/features/preview-host';
 import { failureOf } from '@/shared/api/ops-read';
 import { kstDateTime } from '@/shared/lib/kst';
@@ -135,6 +136,7 @@ export function ReportTab({ eventId }: { eventId: string }) {
         <>
           <ReportReader key={eventId} eventId={eventId} role={role} />
           <IncidentSection eventId={eventId} role={role} />
+          <PinnedCharts eventId={eventId} />
         </>
       ) : (
         <section className="widget">

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import clickhouse_connect
 
-from tests_int.test_dbt_models import DATA, DBT, IMAGE, PASSWORD, USER, free_port, statements
+from tests_int.test_dbt_models import DATA, DBT, IMAGE, PASSWORD, USER, free_port, make_assistant_owner, statements
 
 E = str(uuid.uuid4())
 RUN = str(uuid.uuid4())
@@ -45,6 +45,7 @@ class ReportViews(unittest.TestCase):
                 if time.time() > end:
                     raise
                 time.sleep(0.5)
+        make_assistant_owner(cls.ch)
         for f in sorted((DATA / 'clickhouse' / 'bronze').glob('*.sql')):
             for s in statements(f.read_text(encoding='utf-8')):
                 cls.ch.command(s)

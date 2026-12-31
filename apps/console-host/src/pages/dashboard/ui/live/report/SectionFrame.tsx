@@ -1,5 +1,6 @@
 // 리포트 한 절의 틀과 표. 표는 좁은 화면에서 옆으로 민다.
 import type { ReactNode } from 'react';
+import { AskAboutButton } from '@/widgets/analysis-assistant';
 
 export interface SectionFrameProps {
   id: string;
@@ -16,6 +17,7 @@ export function SectionFrame({ id, title, hint, children }: SectionFrameProps) {
           {title}
         </h2>
         {hint ? <span className="t-xs muted">{hint}</span> : null}
+        <AskAboutButton title={title} />
       </div>
       <div className="widget-body">{children}</div>
     </section>

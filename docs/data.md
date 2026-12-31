@@ -2799,6 +2799,7 @@ erDiagram
     event ||--o{ decision_record : "결정 기록(ADR-0052)"
     admin_account ||--o{ decision_record : "결정자"
     ops_command |o--o| ops_incident : "선언(ADR-0704)"
+    analysis_conversation ||--o{ analysis_question : "분석 도우미(ADR-0669)"
     event ||--o{ pseudonymization_log : "가명정보 처리 기록"
     event ||--o{ demand_forecast : "수요 예측(ADR-0078)"
     approval_request ||--o{ approval_vote : "승인(ADR-0086)"
@@ -3393,6 +3394,59 @@ erDiagram
         uuid declared_by "identity 논리 DB라 외래키 없음"
         timestamptz declared_at
         timestamptz alert_sent_at "IncidentDeclared 경보를 보낸 때. NULL이면 보낼 것이 남았다. 앱 역할이 고칠 수 있는 칸은 이것뿐이다"
+    }
+    analysis_conversation {
+        uuid id PK "분석 도우미의 대화(ADR-0669·0715, ops 0165). 물은 사람만 본다"
+        uuid owner_id "identity 논리 DB라 외래키 없음"
+        timestamptz last_asked_at "마지막 질문 + 90일 뒤 정비 역할이 지운다"
+    }
+    analysis_question {
+        uuid id PK
+        uuid conversation_id FK
+        uuid asked_by "도는 질문은 계정마다 하나(부분 유일 색인)"
+        timestamptz asked_at "+ 90일 뒤 정비 역할이 지운다"
+        uuid event_id "core 논리 DB라 외래키 없음"
+        text question_text "전화번호·이메일·긴 번호 모양을 가린 글(ADR-0715)"
+        text status "RUNNING|ANSWERED|ASK_BACK|CANNOT_ANSWER|UNAVAILABLE|FAILED|CANCELLED. RUNNING이 120초를 넘으면 실패로 본다"
+        text step "RUNNING일 때 지금 하는 일"
+        boolean is_pilot "조회 SQL 작성이 시범이던 때 물었는지"
+        text ai_version "지시문 판과 두 모델 이름의 지문. 확인 결과를 이 값으로 나눠 센다"
+        text route "METRIC|SQL. 답이 있을 때만"
+        jsonb calculation "고른 지표나 검사를 지난 SQL. 고정할 때 쓴다"
+        jsonb answer "화면에 보인 답과 결과 표(집계, 1,000줄·256KiB까지)"
+        jsonb ask_back
+        jsonb cannot_answer
+        jsonb run_notes "부를 때마다의 모델·토큰·사용료, 거절된 SQL과 까닭"
+        integer router_cost_micros "지표 고르기 AI 사용료(백만분의 1달러)"
+        integer sql_cost_micros "조회 SQL 작성 AI 사용료"
+        text feedback "GOOD|BAD"
+        text expected_answer "확인 담당자가 AI의 답을 보기 전에 적은 정답"
+        timestamptz expected_at
+        uuid expected_by
+        text verdict "CORRECT|WRONG|UNKNOWN. 앞의 둘은 정답을 먼저 적은 답에만 적힌다(CHECK)"
+        timestamptz verdict_at
+        uuid verdict_by
+        timestamptz finished_at
+    }
+    analysis_pin {
+        uuid id PK "고정한 차트(ADR-0669 결정 11). 결론과 설명은 담지 않는다"
+        uuid owner_id "만든 사람에게만 보인다. 한 사람 30개까지 [가정]"
+        text title "40자까지"
+        jsonb calculation
+        jsonb block "그림 하나의 설정값"
+        boolean needs_check
+        timestamptz created_at
+    }
+    analysis_setting {
+        integer id PK "늘 1. 한 줄뿐이다(ADR-0714)"
+        integer version "ETag로 준다. 함께 고치면 뒤에 저장한 사람이 412"
+        boolean enabled "처음에는 거짓"
+        text sql_mode "OFF|PILOT|GENERAL"
+        text stopped_reason "WRONG_ANSWERS면 틀린 답이 많아 저절로 꺼진 것"
+        uuid_array pilot_members
+        uuid_array reviewers "확인 담당자"
+        jsonb evaluation "정답 질문의 결과. 지시문 판과 모델 이름이 지금과 다르면 없는 것으로 본다"
+        timestamptz changed_at
     }
     ops_alert_record {
         uuid id PK "UUIDv7. ops-svc가 Alertmanager 웹훅(메시 신원 alertmanager만)으로 받은 경보(ADR-0145 결정 9)"
@@ -4508,6 +4562,8 @@ erDiagram
 | 분석 저장소 가명 사건 (브론즈·실버: 순번·입장·홀드·주문·결제·발권·봇 판정 사건) | ClickHouse 분석 DB 전용 TTL을 쓴다. 식별값은 적재 때 회차별 가명(HMAC, 분석 가명 키)으로 바꾸고, 이름·연락처·연계정보·IP·결제 토큰은 싣지 않는다. 가명 키는 KMS에 두고 원본 적재 작업만 쓴다(ADR-0052) | 가명정보 처리 기간 90일(개인정보 보호법 §28의4②)이 지나면 파기한다. 실버 TTL은 브론즈 `loaded_at`을 옮긴 `source_loaded_at` + 90일이고, 원본이 없으면 `open_date` + 90일이다(소유자 결정 2026-11-11, open-items 95번). 2년 보존하는 골드와 영구 보존하는 아카이브(회차별 Parquet 파일, ADR-0115)에는 사람 단위 행을 두지 않는다(ADR-0042·0052) |
 | 가명정보 처리 기록 (`pseudonymization_log`) | ops-svc 감사 저장소, 스토리지 암호화와 WORM 사본. 개인정보 원문은 넣지 않고 목적·항목·회차·키 버전·이용 내역만 남긴다. 목적은 통계작성(`STATISTICS`)과 과학적 연구(`SCIENTIFIC_RESEARCH`, 2026-12-30에 없앤 연구 갈래의 지난 기록)를 다른 줄로 남긴다(추천 적용 2026-10-31, ADR-0173) | 가명정보를 파기한 날부터 3년 이상(개인정보 보호법 §28의4③, 시행령 §29의5②) |
 | 인시던트 선언 (`ops_incident`) | ops-svc 논리 DB, 스토리지 레벨 암호화. 요약에 개인정보를 쓰지 않는다 | 운영 명령 기록과 같이 5년 [가정] 보존한다. 앱 역할에는 지우기 권한이 없다(ADR-0704) |
+| 분석 도우미의 대화와 질문 (`analysis_conversation`, `analysis_question`) | ops-svc 논리 DB, 스토리지 레벨 암호화. 질문은 개인정보 모양을 가린 글이고 결과는 집계다 | 물은 날에서 90일 [가정] 뒤 정비 역할이 지운다(ADR-0715) |
+| 분석 도우미의 고정한 차트와 설정 (`analysis_pin`, `analysis_setting`) | ops-svc 논리 DB, 스토리지 레벨 암호화. 개인정보가 없다 | 고정한 차트는 만든 사람이 지울 때까지, 설정은 고쳐 쓴다 |
 | 결정 기록 (`decision_record`) | ops-svc 논리 DB, 스토리지 레벨 암호화. 분석 요약에 개인정보를 쓰지 않는다 | 결정이 유효한 동안 유지하고, 철회·대체된 기록은 5년 [가정] 뒤 파기한다(자체 기준, POL-040) |
 | 수사기관 제공 대장 및 통신자료 요청서 | 감사 로그 전용 저장소(WORM 사본과 키 건 해시 체인으로 변조를 찾는다, ADR-0053) | 통신사실확인자료 제공 대장은 7년 보존, 통신이용자정보 제공 대장은 1년 보존. 신고기관에 낸 기록의 대장은 처리한 뒤 3년(ADR-0579 결정 14) |
 | 관리자 계정 접속 로그 및 시스템 권한 변경 이력 | 감사 로그 전용 저장소. 개인정보 열람·내려받기 기록(`admin_data_access`, §2 ⑦)에는 사유·대상 건수와 함께 명단을 다시 만들 수 있는 조건(회차 ID, 거른 조건, 시각)을 남긴다. 여러 사람이 든 명단에서 '처리한 정보주체 정보'를 사람마다 적어야 하는지 정해지기 전까지의 방법이다(고시 제2조 제3호, [확인 필요], 추천 적용 2026-10-30, docs/security/internal-management-plan.md §4.5). 접속기록 점검자·가명정보 취급자의 지정·해제(`admin_designation`)도 권한 변경 이력이다. 파트너의 예매자 명단 보기·내려받기 기록도 같은 저장소(`admin_data_access`)에 같은 조건(회차, `filter`, 시각)과 접속지와 함께 남긴다. core-svc가 Outbox 사건 `audit.data-accessed`로 보내고 ops-svc가 감사 체인과 한 트랜잭션에 쓴다(소유자 결정 2026-11-16 OPEN[43], ADR-0278, §2 '관리 계정 개인정보 열람·내려받기 기록'. 2026-11-16 W7-audit의 core `attendee_export_audit`은 더 쓰지 않는다) | 관리자 접속 기록은 최소 2년 이상, 관리자 권한 부여·회수 이력(지정·해제 포함)은 3년 이상 보존 |

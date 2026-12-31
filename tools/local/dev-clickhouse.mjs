@@ -76,6 +76,8 @@ export async function migrateClickhouse({ root, exec, password }) {
     ...analytics('0001_users.sql').map((s) => fillPasswords(s, password)),
     ...analytics('0002_reader_grants.sql').filter((s) => s.includes(' ON bronze.')),
     ...analytics('0005_drop_forensic_reader.sql'),
+    // 뷰의 주인이 먼저 있어야 마감의 dbt가 분석 도우미 뷰를 만든다
+    ...analytics('0006_assistant_users.sql').map((s) => fillPasswords(s, password)),
   ];
   for (const s of statements) await exec(s);
 }

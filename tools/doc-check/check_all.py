@@ -881,6 +881,10 @@ IF_MATCH_EXEMPT = {('PUT', '/v1/productions/{productionId}/wish'): '내 찜',
                    # 두 답 가운데 하나로 보내기만 한다. 확인이 끝난 권고는 409다(ADR-0705)
                    ('PUT', '/v1/partner/events/{eventId}/recommendations/{recommendationId}'): '권고에 대한 파트너의 답',
                    ('PUT', '/v1/scanner/invitations/{invitationId}/print-confirmation'): '초대권 표 인쇄 확인',
+                   # 물은 사람만 고르는 값, 한 번만 적는 값이다. 두 번째는 409다(ADR-0714)
+                   ('PUT', '/v1/ops/analysis-questions/{questionId}/feedback'): '내 질문의 맞아요·틀려요',
+                   ('PUT', '/v1/ops/analysis-reviews/{questionId}/expected-answer'): '확인 담당자가 한 번 적는 정답',
+                   ('PUT', '/v1/ops/analysis-reviews/{questionId}/verdict'): '확인 담당자가 한 번 정하는 결과',
                    ('PUT', '/v1/partner/events/{eventId}/reserved-seat-schedule'): '고른 유보석 여럿의 풀 시각(마지막 저장이 이긴다, ADR-0711)'}
 
 

@@ -11,7 +11,7 @@ import unittest
 import uuid
 from datetime import datetime, timedelta
 
-from tests_int.test_dbt_models import DATA, E, OPEN, RUN1, RUN2, DbtModels, ms, statements
+from tests_int.test_dbt_models import DATA, E, OPEN, RUN1, RUN2, DbtModels, make_assistant_owner, ms, statements
 
 ROWS_JS = (DATA.parent / 'services' / 'ops-rt' / 'dist' / 'rows.js').as_uri()
 TO_ROWS = f"""
@@ -35,6 +35,7 @@ class RealtimeGold(DbtModels):
 
     @classmethod
     def seed(cls):
+        make_assistant_owner(cls.ch)
         for f in sorted((DATA / 'clickhouse' / 'rt').glob('*.sql')):
             for s in statements(f.read_text(encoding='utf-8')):
                 cls.ch.command(s)

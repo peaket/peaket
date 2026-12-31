@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 import clickhouse_connect
 import yaml
 
-from tests_int.test_dbt_models import DATA, DBT, IMAGE, PASSWORD, USER, free_port, named, ms, statements
+from tests_int.test_dbt_models import DATA, DBT, IMAGE, PASSWORD, USER, free_port, make_assistant_owner, ms, named, statements
 
 OPEN = datetime(2026, 8, 1, 11, 0, tzinfo=timezone.utc)
 E1, E2, E3, L1 = (str(uuid.uuid4()) for _ in range(4))
@@ -48,6 +48,7 @@ class MetricsRules(unittest.TestCase):
                 if time.time() > end:
                     raise
                 time.sleep(0.5)
+        make_assistant_owner(cls.ch)
         for f in sorted((DATA / 'clickhouse' / 'bronze').glob('*.sql')):
             for s in statements(f.read_text(encoding='utf-8')):
                 cls.ch.command(s)

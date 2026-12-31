@@ -55,8 +55,10 @@ export function closeEnv({ root, dbt, clickhousePort, password, intakeDir, outpu
 
 /** 골드·실버 표의 읽기 권한. 표가 생긴 뒤에만 줄 수 있어 마감이 한 번 끝난 뒤에 준다 */
 export async function grantReaders({ root, exec }) {
-  const sql = readFileSync(join(root, 'data', 'clickhouse', 'analytics', '0002_reader_grants.sql'), 'utf8').replace(/^--.*$/gm, '');
-  for (const statement of sql.split(';').map((s) => s.trim()).filter(Boolean)) await exec(statement);
+  for (const file of ['0002_reader_grants.sql', '0007_assistant_views.sql']) {
+    const sql = readFileSync(join(root, 'data', 'clickhouse', 'analytics', file), 'utf8').replace(/^--.*$/gm, '');
+    for (const statement of sql.split(';').map((s) => s.trim()).filter(Boolean)) await exec(statement);
+  }
 }
 
 /**

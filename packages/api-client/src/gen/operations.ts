@@ -35,6 +35,10 @@ export type OperationId =
   | 'createOpsAdminAccountDesignation'
   | 'createOpsAdminAccountInvitation'
   | 'createOpsAdminAccountRemoval'
+  | 'createOpsAnalysisCancellation'
+  | 'createOpsAnalysisExport'
+  | 'createOpsAnalysisPin'
+  | 'createOpsAnalysisQuestion'
   | 'createOpsApprovalRequest'
   | 'createOpsApprovalRequestApproval'
   | 'createOpsApprovalRequestRejection'
@@ -282,6 +286,7 @@ export type OperationId =
   | 'deleteOpsAdminAccountDesignation'
   | 'deleteOpsAdminAccountSession'
   | 'deleteOpsAdminAccountSessions'
+  | 'deleteOpsAnalysisPin'
   | 'deleteOpsAuthPasskey'
   | 'deleteOpsAuthSession'
   | 'deletePartnerAuthPasskey'
@@ -326,6 +331,11 @@ export type OperationId =
   | 'getMyPartnerAuthSession'
   | 'getNotificationUnreadCount'
   | 'getOpsAdminAccount'
+  | 'getOpsAnalysisAssistant'
+  | 'getOpsAnalysisConversation'
+  | 'getOpsAnalysisQuestion'
+  | 'getOpsAnalysisReview'
+  | 'getOpsAnalysisSettings'
   | 'getOpsApprovalRequest'
   | 'getOpsAuditAnchor'
   | 'getOpsAuditAnchorVerification'
@@ -344,6 +354,7 @@ export type OperationId =
   | 'getOpsComplianceIncident'
   | 'getOpsComplianceNotice'
   | 'getOpsDecision'
+  | 'getOpsEventAnalysisPin'
   | 'getOpsEventBotReview'
   | 'getOpsEventCancellation'
   | 'getOpsEventDemandForecast'
@@ -437,6 +448,9 @@ export type OperationId =
   | 'listOpsAdminAccounts'
   | 'listOpsAlertRecords'
   | 'listOpsAlerts'
+  | 'listOpsAnalysisConversations'
+  | 'listOpsAnalysisPins'
+  | 'listOpsAnalysisReviews'
   | 'listOpsApprovalRequests'
   | 'listOpsArtists'
   | 'listOpsAuditCheckpoints'
@@ -527,6 +541,9 @@ export type OperationId =
   | 'putIdentityConsent'
   | 'putIdentityHumanCheckConsent'
   | 'putOpsAdminAccountRole'
+  | 'putOpsAnalysisExpectedAnswer'
+  | 'putOpsAnalysisFeedback'
+  | 'putOpsAnalysisVerdict'
   | 'putOpsArtistAliases'
   | 'putOpsCaseInquiryHold'
   | 'putOpsHomeLayout'
@@ -561,6 +578,7 @@ export type OperationId =
   | 'receiveTossWebhook'
   | 'updateHoldSeats'
   | 'updateIdentityProfile'
+  | 'updateOpsAnalysisSettings'
   | 'updateOpsCase'
   | 'updateOpsDecision'
   | 'updateOpsFraudCase'
@@ -606,6 +624,10 @@ export const OPERATIONS = {
   createOpsAdminAccountDesignation: {operationId: "createOpsAdminAccountDesignation",method: "POST",path: "/v1/ops/admin-accounts/{adminAccountId}/designations",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsAdminAccountInvitation: {operationId: "createOpsAdminAccountInvitation",method: "POST",path: "/v1/ops/admin-accounts/{adminAccountId}/invitation",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsAdminAccountRemoval: {operationId: "createOpsAdminAccountRemoval",method: "POST",path: "/v1/ops/admin-accounts/{adminAccountId}/removal",host: "ops-api",kind: "write",cookie: true},
+  createOpsAnalysisCancellation: {operationId: "createOpsAnalysisCancellation",method: "POST",path: "/v1/ops/analysis-questions/{questionId}/cancellation",host: "ops-api",kind: "write",cookie: true},
+  createOpsAnalysisExport: {operationId: "createOpsAnalysisExport",method: "POST",path: "/v1/ops/analysis-questions/{questionId}/exports",host: "ops-api",kind: "write",cookie: true},
+  createOpsAnalysisPin: {operationId: "createOpsAnalysisPin",method: "POST",path: "/v1/ops/analysis-pins",host: "ops-api",kind: "write",cookie: true},
+  createOpsAnalysisQuestion: {operationId: "createOpsAnalysisQuestion",method: "POST",path: "/v1/ops/events/{eventId}/analysis-questions",host: "ops-api",kind: "write",cookie: true},
   createOpsApprovalRequest: {operationId: "createOpsApprovalRequest",method: "POST",path: "/v1/ops/approval-requests",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsApprovalRequestApproval: {operationId: "createOpsApprovalRequestApproval",method: "POST",path: "/v1/ops/approval-requests/{approvalId}/approvals",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   createOpsApprovalRequestRejection: {operationId: "createOpsApprovalRequestRejection",method: "POST",path: "/v1/ops/approval-requests/{approvalId}/rejections",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
@@ -853,6 +875,7 @@ export const OPERATIONS = {
   deleteOpsAdminAccountDesignation: {operationId: "deleteOpsAdminAccountDesignation",method: "DELETE",path: "/v1/ops/admin-accounts/{adminAccountId}/designations/{kind}",host: "ops-api",kind: "write",cookie: true},
   deleteOpsAdminAccountSession: {operationId: "deleteOpsAdminAccountSession",method: "DELETE",path: "/v1/ops/admin-accounts/{adminAccountId}/sessions/{sessionId}",host: "ops-api",kind: "write",cookie: true},
   deleteOpsAdminAccountSessions: {operationId: "deleteOpsAdminAccountSessions",method: "DELETE",path: "/v1/ops/admin-accounts/{adminAccountId}/sessions",host: "ops-api",kind: "write",cookie: true},
+  deleteOpsAnalysisPin: {operationId: "deleteOpsAnalysisPin",method: "DELETE",path: "/v1/ops/analysis-pins/{pinId}",host: "ops-api",kind: "write",cookie: true},
   deleteOpsAuthPasskey: {operationId: "deleteOpsAuthPasskey",method: "DELETE",path: "/v1/ops/auth/passkeys/{passkeyId}",host: "ops-api",kind: "write",cookie: true},
   deleteOpsAuthSession: {operationId: "deleteOpsAuthSession",method: "DELETE",path: "/v1/ops/auth/sessions/{sessionId}",host: "ops-api",kind: "write",cookie: true},
   deletePartnerAuthPasskey: {operationId: "deletePartnerAuthPasskey",method: "DELETE",path: "/v1/partner/auth/passkeys/{passkeyId}",host: "partner-api",kind: "write",cookie: true},
@@ -897,6 +920,11 @@ export const OPERATIONS = {
   getMyPartnerAuthSession: {operationId: "getMyPartnerAuthSession",method: "GET",path: "/v1/partner/auth/sessions/me",host: "partner-api",kind: "read",cookie: true},
   getNotificationUnreadCount: {operationId: "getNotificationUnreadCount",method: "GET",path: "/v1/notification-unread-count",host: "api",kind: "read",cookie: true},
   getOpsAdminAccount: {operationId: "getOpsAdminAccount",method: "GET",path: "/v1/ops/admin-accounts/{adminAccountId}",host: "ops-api",kind: "read",cookie: true},
+  getOpsAnalysisAssistant: {operationId: "getOpsAnalysisAssistant",method: "GET",path: "/v1/ops/analysis-assistant",host: "ops-api",kind: "read",cookie: true},
+  getOpsAnalysisConversation: {operationId: "getOpsAnalysisConversation",method: "GET",path: "/v1/ops/analysis-conversations/{conversationId}",host: "ops-api",kind: "read",cookie: true},
+  getOpsAnalysisQuestion: {operationId: "getOpsAnalysisQuestion",method: "GET",path: "/v1/ops/analysis-questions/{questionId}",host: "ops-api",kind: "read",cookie: true},
+  getOpsAnalysisReview: {operationId: "getOpsAnalysisReview",method: "GET",path: "/v1/ops/analysis-reviews/{questionId}",host: "ops-api",kind: "read",cookie: true},
+  getOpsAnalysisSettings: {operationId: "getOpsAnalysisSettings",method: "GET",path: "/v1/ops/analysis-settings",host: "ops-api",kind: "read",cookie: true},
   getOpsApprovalRequest: {operationId: "getOpsApprovalRequest",method: "GET",path: "/v1/ops/approval-requests/{approvalId}",host: "ops-api",kind: "read",cookie: true},
   getOpsAuditAnchor: {operationId: "getOpsAuditAnchor",method: "GET",path: "/v1/ops/audit-anchors/{checkpointId}",host: "ops-api",kind: "read",cookie: false},
   getOpsAuditAnchorVerification: {operationId: "getOpsAuditAnchorVerification",method: "GET",path: "/v1/ops/audit-anchors/{checkpointId}/verification",host: "ops-api",kind: "read",cookie: false},
@@ -915,6 +943,7 @@ export const OPERATIONS = {
   getOpsComplianceIncident: {operationId: "getOpsComplianceIncident",method: "GET",path: "/v1/ops/compliance/incidents/{incidentId}",host: "ops-api",kind: "read",cookie: true},
   getOpsComplianceNotice: {operationId: "getOpsComplianceNotice",method: "GET",path: "/v1/ops/compliance/notices/{noticeId}",host: "ops-api",kind: "read",cookie: true},
   getOpsDecision: {operationId: "getOpsDecision",method: "GET",path: "/v1/ops/decisions/{decisionId}",host: "ops-api",kind: "read",cookie: true},
+  getOpsEventAnalysisPin: {operationId: "getOpsEventAnalysisPin",method: "GET",path: "/v1/ops/events/{eventId}/analysis-pins/{pinId}",host: "ops-api",kind: "read",cookie: true},
   getOpsEventBotReview: {operationId: "getOpsEventBotReview",method: "GET",path: "/v1/ops/events/{eventId}/bot-review",host: "ops-api",kind: "read",cookie: true,query: ["reviewKind"]},
   getOpsEventCancellation: {operationId: "getOpsEventCancellation",method: "GET",path: "/v1/ops/event-cancellations/{requestId}",host: "ops-api",kind: "read",cookie: true},
   getOpsEventDemandForecast: {operationId: "getOpsEventDemandForecast",method: "GET",path: "/v1/ops/events/{eventId}/demand-forecast",host: "ops-api",kind: "read",cookie: true},
@@ -1008,6 +1037,9 @@ export const OPERATIONS = {
   listOpsAdminAccounts: {operationId: "listOpsAdminAccounts",method: "GET",path: "/v1/ops/admin-accounts",host: "ops-api",kind: "read",cookie: true,query: ["cursor","group","limit","promoterId","status"]},
   listOpsAlertRecords: {operationId: "listOpsAlertRecords",method: "GET",path: "/v1/ops/alert-records",host: "ops-api",kind: "read",cookie: true,query: ["eventId","from","to"]},
   listOpsAlerts: {operationId: "listOpsAlerts",method: "GET",path: "/v1/ops/alerts",host: "ops-api",kind: "read",cookie: true,query: ["eventId"]},
+  listOpsAnalysisConversations: {operationId: "listOpsAnalysisConversations",method: "GET",path: "/v1/ops/analysis-conversations",host: "ops-api",kind: "read",cookie: true},
+  listOpsAnalysisPins: {operationId: "listOpsAnalysisPins",method: "GET",path: "/v1/ops/analysis-pins",host: "ops-api",kind: "read",cookie: true},
+  listOpsAnalysisReviews: {operationId: "listOpsAnalysisReviews",method: "GET",path: "/v1/ops/analysis-reviews",host: "ops-api",kind: "read",cookie: true},
   listOpsApprovalRequests: {operationId: "listOpsApprovalRequests",method: "GET",path: "/v1/ops/approval-requests",host: "ops-api",kind: "read",cookie: true,query: ["awaitingMyApproval","cursor","kind","limit","requestedByMe","status"]},
   listOpsArtists: {operationId: "listOpsArtists",method: "GET",path: "/v1/ops/artists",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","q"]},
   listOpsAuditCheckpoints: {operationId: "listOpsAuditCheckpoints",method: "GET",path: "/v1/ops/audit-checkpoints",host: "ops-api",kind: "read",cookie: true,query: ["limit","publicOnly"]},
@@ -1098,6 +1130,9 @@ export const OPERATIONS = {
   putIdentityConsent: {operationId: "putIdentityConsent",method: "PUT",path: "/v1/identity/consents/{kind}",host: "api",kind: "write",cookie: true},
   putIdentityHumanCheckConsent: {operationId: "putIdentityHumanCheckConsent",method: "PUT",path: "/v1/identity/human-check-consent",host: "api",kind: "write",cookie: true},
   putOpsAdminAccountRole: {operationId: "putOpsAdminAccountRole",method: "PUT",path: "/v1/ops/admin-accounts/{adminAccountId}/role",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
+  putOpsAnalysisExpectedAnswer: {operationId: "putOpsAnalysisExpectedAnswer",method: "PUT",path: "/v1/ops/analysis-reviews/{questionId}/expected-answer",host: "ops-api",kind: "write",cookie: true},
+  putOpsAnalysisFeedback: {operationId: "putOpsAnalysisFeedback",method: "PUT",path: "/v1/ops/analysis-questions/{questionId}/feedback",host: "ops-api",kind: "write",cookie: true},
+  putOpsAnalysisVerdict: {operationId: "putOpsAnalysisVerdict",method: "PUT",path: "/v1/ops/analysis-reviews/{questionId}/verdict",host: "ops-api",kind: "write",cookie: true},
   putOpsArtistAliases: {operationId: "putOpsArtistAliases",method: "PUT",path: "/v1/ops/artists/{artistId}/aliases",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   putOpsCaseInquiryHold: {operationId: "putOpsCaseInquiryHold",method: "PUT",path: "/v1/ops/cases/{caseId}/inquiry-hold",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   putOpsHomeLayout: {operationId: "putOpsHomeLayout",method: "PUT",path: "/v1/ops/home-layout",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
@@ -1132,6 +1167,7 @@ export const OPERATIONS = {
   receiveTossWebhook: {operationId: "receiveTossWebhook",method: "POST",path: "/v1/webhooks/toss",host: "partner-api",kind: "write",cookie: false},
   updateHoldSeats: {operationId: "updateHoldSeats",method: "PATCH",path: "/v1/holds/{holdId}/seats",host: "api",kind: "write",cookie: true,purchaseSigned: true},
   updateIdentityProfile: {operationId: "updateIdentityProfile",method: "PATCH",path: "/v1/identity/profile",host: "api",kind: "write",cookie: true},
+  updateOpsAnalysisSettings: {operationId: "updateOpsAnalysisSettings",method: "PATCH",path: "/v1/ops/analysis-settings",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   updateOpsCase: {operationId: "updateOpsCase",method: "PATCH",path: "/v1/ops/cases/{caseId}",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   updateOpsDecision: {operationId: "updateOpsDecision",method: "PATCH",path: "/v1/ops/decisions/{decisionId}",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   updateOpsFraudCase: {operationId: "updateOpsFraudCase",method: "PATCH",path: "/v1/ops/fraud-cases/{caseId}",host: "ops-api",kind: "write",cookie: true,ifMatch: true},

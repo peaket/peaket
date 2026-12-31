@@ -21,7 +21,7 @@ from pathlib import Path
 
 import clickhouse_connect
 
-from tests_int.test_dbt_models import DATA, DBT, IMAGE, PASSWORD, USER, free_port, named, statements
+from tests_int.test_dbt_models import DATA, DBT, IMAGE, PASSWORD, USER, free_port, make_assistant_owner, named, statements
 
 ROOT = DATA.parent
 RUNNER = ROOT / 'services' / 'close-runner' / 'dist' / 'main.js'
@@ -64,6 +64,7 @@ class CloseRunner(unittest.TestCase):
                 if time.time() > end:
                     raise
                 time.sleep(0.5)
+        make_assistant_owner(cls.ch)
         for f in sorted((DATA / 'clickhouse' / 'bronze').glob('*.sql')):
             for s in statements(f.read_text(encoding='utf-8')):
                 cls.ch.command(s)

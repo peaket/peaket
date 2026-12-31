@@ -18,6 +18,7 @@ import {
 import { DrizzleCsCaseStore } from './modules/cases/index.js';
 import { alertRecordRetentionTask } from './modules/alerts/index.js';
 import { erasureRefsPurgeTask } from './modules/erasure/index.js';
+import { analysisRetentionTask } from './modules/analysis-assistant/index.js';
 import { fraudRetentionTasks } from './modules/investigations/index.js';
 
 export const OPS_RELAY_SERVICE = 'ops-svc';
@@ -48,6 +49,7 @@ export const APPEAL_ACCOUNT_PURGE_BATCH = 10_000;
 /**
  * 릴레이 정비 리더의 일 목록: 플랫폼 공용 일(Outbox 일 파티션, 멱등 기록·보류 사건 지우기)과 소명 계정 링크 파기(하루 한 번, 1만 건씩 나눠 지운다),
  * 경보 기록 표(ops_alert_record)의 13개월 보존 지우기(F-01-11-close, OPS-140), 닫힌 지 3년 지난 부정 예매 사건과 끝난 지 3년 지난 예매 제한 파기(docs/data.md §6).
+ * 물은 지 90일이 지난 분석 도우미의 질문(ADR-0715).
  * 통계 스냅샷은 ops DB에 표가 없어 넣지 않는다. 지표는 정비 일 공통(maintenance_task_last_success_timestamp_seconds{task} 등)이다.
  * metrics는 프로세스가 만든 정비 지표를 작업 공장(relay-process의 maintenanceTasks 공장형)이 넘긴다. 없으면 지우기만 한다(기존 시험).
  */
@@ -58,6 +60,7 @@ export function opsMaintenanceTasks(maintenanceDatabase: Database, clock: Clock,
     alertRecordRetentionTask(maintenanceDatabase, clock, metrics),
     erasureRefsPurgeTask(maintenanceDatabase, clock),
     ...fraudRetentionTasks(maintenanceDatabase, clock),
+    analysisRetentionTask(maintenanceDatabase, clock),
     {
       name: 'appeal-account-purge',
       when: 'daily',

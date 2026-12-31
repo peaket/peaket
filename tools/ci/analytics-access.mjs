@@ -14,6 +14,8 @@ const FILES = {
   users: 'data/clickhouse/analytics/0001_users.sql',
   readers: 'data/clickhouse/analytics/0002_reader_grants.sql',
   silver: 'data/clickhouse/analytics/0003_silver_access.sql',
+  assistantUsers: 'data/clickhouse/analytics/0006_assistant_users.sql',
+  assistantViews: 'data/clickhouse/analytics/0007_assistant_views.sql',
   readme: 'data/clickhouse/analytics/README.md',
   rawGrants: 'data/clickhouse/trust/0002_trust_raw_grants.sql',
   analytics: 'docs/features/analytics.md',
@@ -68,6 +70,8 @@ export function canonFrom(root) {
   const users = read(root, FILES.users);
   const readers = read(root, FILES.readers);
   const silver = read(root, FILES.silver);
+  const assistantUsers = read(root, FILES.assistantUsers);
+  const assistantViews = read(root, FILES.assistantViews);
   const readme = read(root, FILES.readme);
   const analytics = read(root, FILES.analytics);
   const data = read(root, FILES.data);
@@ -78,7 +82,7 @@ export function canonFrom(root) {
     .filter((f) => f.endsWith('.sql'))
     .sort()
     .map((f) => [`${ANALYTICS_DIR}/${f}`, read(root, `${ANALYTICS_DIR}/${f}`)]);
-  return { users, readers, silver, readme, analytics, data, classification, rawGrants, sqlFiles };
+  return { users, readers, silver, assistantUsers, assistantViews, readme, analytics, data, classification, rawGrants, sqlFiles };
 }
 
 /**
@@ -140,6 +144,15 @@ export function checkAnalyticsAccess(root) {
   checkText(bad, FILES.silver, c.silver, 'CREATE OR REPLACE VIEW audit.silver_read SQL SECURITY DEFINER');
   checkText(bad, FILES.silver, c.silver, 'GRANT SELECT ON audit.silver_read TO an_audit_reader;');
   checkText(bad, FILES.silver, c.silver, "positionCaseInsensitive(query, 'silver.slv_') > 0");
+
+  // 0006·0007: 분석 도우미는 전용 뷰만, 넘긴 회차의 줄만, 정한 양까지만 읽는다(ADR-0669 결정 9, A-T33 ⑥)
+  for (const s of ['readonly = 1', 'max_execution_time = 10 MAX 10', 'max_result_rows = 1000']) checkText(bad, FILES.assistantUsers, c.assistantUsers, s);
+  if (!/CREATE USER IF NOT EXISTS an_assistant_owner HOST NONE/.test(c.assistantUsers)) add(FILES.assistantUsers, '뷰의 주인이 로그인할 수 있다');
+  const assistantGrants = [...statementsOf(c.assistantUsers), ...statementsOf(c.assistantViews)].filter((s) => /^GRANT\b.*\ban_assistant_reader\b/i.test(s));
+  if (assistantGrants.length === 0) add(FILES.assistantViews, '분석 도우미 뷰의 읽기 권한이 없다');
+  for (const s of assistantGrants) if (!/^GRANT SELECT ON gold\.ast_\w+ TO an_assistant_reader$/i.test(s)) add(FILES.assistantViews, `'${s}': an_assistant_reader는 gold.ast_* 뷰만 읽는다(ADR-0669)`);
+  const guarded = new Set([...c.assistantViews.matchAll(/CREATE ROW POLICY OR REPLACE assistant_events ON (gold\.ast_\w+) USING has\(splitByChar\(',', getSetting\('SQL_event_ids'\)\), event_id\) TO ALL EXCEPT an_transform;/g)].map((m) => m[1]));
+  for (const [, view] of c.assistantViews.matchAll(/GRANT SELECT ON (gold\.\w+) TO an_assistant_reader/g)) if (!guarded.has(view)) add(FILES.assistantViews, `${view}에 넘긴 회차의 줄만 보이게 하는 행 정책이 없다`);
 
   // 정본과 구현 위치
   checkText(bad, FILES.analytics, c.analytics, '`an_audit_reader`');

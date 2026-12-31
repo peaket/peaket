@@ -76,6 +76,11 @@ service:
     PEAKET_BOT_REVIEW_SOURCE: clickhouse
     PEAKET_ANALYTICS_CLICKHOUSE_URL: https://clickhouse.data.svc.cluster.local:8443
     PEAKET_ANALYTICS_CLICKHOUSE_USER: an_ops_reader
+    # 분석 도우미(ADR-0669·0714·0716): 비밀 셋(PEAKET_ASSISTANT_CLICKHOUSE_PASSWORD, 접속 키 PEAKET_ASSISTANT_API_KEY·PEAKET_ASSISTANT_SQL_API_KEY)은 Secret(ops-svc-secrets)에서 온다.
+    # 비밀을 넣어도 총괄 책임자가 콘솔에서 켜기 전에는 부르지 않는다. 통째로 끄려면 off로 바꾼다. 한 달 상한(달러)은 넘으면 다음 달까지 부르지 않는 값이다
+    PEAKET_ANALYSIS_ASSISTANT: "on"
+    PEAKET_ASSISTANT_MONTHLY_USD: "10"
+    PEAKET_ASSISTANT_SQL_MONTHLY_USD: "8"
     # ClickHouse 서버 인증서를 낸 저장소용 사설 CA(deploy/platform/store-ca, ADR-0577). Node가 공인 CA 목록에 더해 믿는다
     NODE_EXTRA_CA_CERTS: /etc/peaket/store-ca/ca.crt
     # 수사기관 자료 추출(F-03-8-ops, control-tower §9, 계획 docs/review/plans/F-03-8-ops.md §3.7 감독 결정 O-8): ops-svc가 자료 주인 넷과

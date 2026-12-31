@@ -1,0 +1,191 @@
+/* 분석 도우미(d5 §7.2 '분석 도우미'): 단추 52px, 창 420px, 넓은 패널 560px */
+@layer components {
+  .assistant-button {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    border: 0;
+    background: var(--primary);
+    color: var(--text-on-primary);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.2);
+    cursor: pointer;
+  }
+  .assistant-window {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    width: 420px;
+    height: min(80vh, 760px);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    box-shadow: 0 12px 40px rgb(0 0 0 / 0.24);
+    overflow: hidden;
+  }
+  .assistant-window.is-wide {
+    inset: 0 0 0 auto;
+    width: 560px;
+    height: 100vh;
+    border-width: 0 0 0 1px;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .assistant-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+    padding: 12px 16px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .assistant-head h2:focus-visible {
+    outline: none;
+  }
+  .assistant-scroll {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    padding: 16px;
+    overflow-y: auto;
+  }
+  .assistant-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+  }
+  .assistant-form .textarea {
+    flex: 1;
+    min-height: 56px;
+  }
+  .assistant-list {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .assistant-ask {
+    align-self: end;
+    max-width: 85%;
+    padding: 8px 12px;
+    border-radius: var(--r-lg);
+    background: var(--fill-weak);
+    overflow-wrap: anywhere;
+  }
+  .assistant-answer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  /* AI가 쓴 계산은 글(표지)과 함께 테두리로도 나눈다 */
+  .assistant-answer.is-ai-query {
+    padding: 12px;
+    border: 2px solid var(--warning);
+    border-radius: var(--r-lg);
+  }
+  .assistant-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .assistant-block {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    min-width: 0;
+  }
+  .assistant-table {
+    max-height: 320px;
+    overflow: auto;
+  }
+  .assistant-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 12px;
+    margin: 0;
+  }
+  .assistant-stats dd {
+    margin: 0;
+  }
+  .assistant-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .assistant-bar {
+    display: block;
+    height: 8px;
+    margin-top: 4px;
+    border-radius: 4px;
+    background: var(--fill-weak);
+    overflow: hidden;
+  }
+  .assistant-bar > span {
+    display: block;
+    height: 100%;
+    background: var(--primary);
+  }
+  .assistant-points {
+    margin: 0;
+    padding-left: 18px;
+    list-style: disc;
+  }
+  .assistant-sql {
+    margin: 0;
+    padding: 12px;
+    border-radius: var(--r-md);
+    background: var(--fill-weak);
+    font-size: 12px;
+    line-height: 18px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  @media (min-width: 1280px) {
+    html[data-assistant='wide'] .cs-main {
+      margin-right: 560px;
+    }
+  }
+  @media (max-width: 767px) {
+    .assistant-button {
+      right: 16px;
+      bottom: calc(72px + env(safe-area-inset-bottom));
+    }
+    .assistant-window,
+    .assistant-window.is-wide {
+      inset: 0;
+      width: auto;
+      height: auto;
+      border: 0;
+      border-radius: 0;
+    }
+  }
+}

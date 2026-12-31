@@ -14,7 +14,7 @@ function ownClasses(file) {
 }
 
 test('FE-T36 한 클래스의 모양은 공용 파일이나 화면 파일 하나에만 있다', () => {
-  const pages = globSync(['pages/*/*.css', 'shared/ui/*.css'], { cwd: SRC }).map((f) => f.replaceAll('\\', '/'));
+  const pages = globSync(['pages/*/*.css', 'widgets/*/*.css', 'shared/ui/*.css'], { cwd: SRC }).map((f) => f.replaceAll('\\', '/'));
   assert.ok(pages.length > 10, '화면 모양 파일을 찾지 못했다');
   const owners = new Map();
   for (const file of ['app/styles.css', ...pages]) for (const name of ownClasses(file)) owners.set(name, [...(owners.get(name) ?? []), file]);

@@ -53,6 +53,7 @@ import { RestrictionDispatchJob } from './jobs/restriction-dispatch.js';
 import { DemandForecastJob } from './jobs/demand-forecast.js';
 import { EventReportGenerateJob } from './jobs/event-report-generate.js';
 import { DemandForecasts, demandForecastWiringFromEnv } from './modules/demand-forecast/index.js';
+import { assistantFromEnv } from './modules/analysis-assistant/index.js';
 import { GenerateEventReports, reportsFromEnv } from './modules/reports/index.js';
 import { AlertmanagerIncidentAlarm, DrizzleIncidentStore, SendIncidentAlarms } from './modules/incidents/index.js';
 import { IncidentAlarmJob } from './jobs/incident-alarm.js';
@@ -449,6 +450,8 @@ const dataRequestSignals = new PromDataRequestSignals(new DrizzleComplianceRecor
 const payoutExpirySignals = new PromPayoutExpirySignals(new DrizzleExpiryLedger(database), { onError: (err: unknown) => service.logger.warn({ err }, '지급 만료 밀림 지표를 읽지 못했다') });
 // 관제 공연 리포트(F-04-21-close, analytics §8.2): 분석 ClickHouse dbt gold 원천·리포트 버킷 S3 저장소. 없으면 local·ci는 메모리, 그 밖은 503·작업 끔
 const eventReports = reportsFromEnv(process.env);
+// 분석 도우미(F-04-29, ADR-0669). 접속 키가 없으면 AI만 꺼지고, 분석 저장소가 없으면 '아직 켜지 않음'으로 답한다
+const analysisAssistant = assistantFromEnv(process.env, { storeErrorText: (code, text) => service.logger.warn({ kind: 'analysis_store_error_text', code, text }, '분석 저장소의 오류 글') });
 /** 포스트모템 초안의 회차 이름 */
 const eventInfo = coreUrl ? new CoreFraudEventInfo(createExternalHttpClient({ provider: 'core-svc', baseUrl: coreUrl, timeoutCapMs: 5_000 }), internalToken) : undefined;
 const service = await createService({
@@ -460,6 +463,7 @@ const service = await createService({
     database,
     partnerDatabase,
     executor,
+    ...(analysisAssistant ? { analysisAssistant } : {}),
     ...(priority ? { priority } : {}),
     ...(scannerDevices ? { scannerDevices } : {}),
     ...(payouts ? { payouts } : {}),

@@ -341,6 +341,7 @@ test('FIXDBR ③ 데모 오버레이는 gw-ops API 라우트 정책 둘의 원�
     ['gw-ops-api-2', 'gw-ops-api-edge'],
     ['gw-ops-api-3', 'gw-ops-api-edge'],
     ['gw-ops-api-4', 'gw-ops-api-edge'],
+    ['gw-ops-api-5', 'gw-ops-api-edge'],
     ['gw-ops-public', 'gw-ops-public-edge'],
   ]) {
     const hits = extensions.filter((o) => (o.spec?.targetRefs ?? []).some((t) => t.kind === 'HTTPRoute' && t.name === route));

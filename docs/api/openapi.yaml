@@ -56,6 +56,13 @@ x-peaket-problem-types:
     already-admitted: { status: 409, title: "이 회차에 이미 입장했습니다" }
     already-reported: { status: 409, title: "이미 신고한 후기입니다" }
     already-verified: { status: 409, title: "이미 본인확인을 마친 계정입니다" }
+    analysis-assistant-closed: { status: 503, title: "분석 도우미를 아직 켜지 않았습니다" }
+    analysis-limit-reached: { status: 429, title: "분석 도우미에 물을 수 있는 횟수를 다 썼습니다" }
+    analysis-pin-limit: { status: 409, title: "고정한 차트가 너무 많습니다" }
+    analysis-question-running: { status: 409, title: "앞 질문의 답을 만들고 있습니다" }
+    analysis-review-not-assigned: { status: 403, title: "확인 담당자가 아닙니다" }
+    analysis-review-state: { status: 409, title: "지금은 할 수 없는 확인 단계입니다" }
+    analysis-settings-not-ready: { status: 422, title: "여는 조건을 채우지 못했습니다" }
     anchor-unavailable: { status: 503, title: "외부 앵커를 지금 쓸 수 없습니다" }
     already-waiting: { status: 409, title: "이미 다른 곳에서 대기 중입니다" }
     approval-evidence-required: { status: 422, title: "증빙 확인 사실이 필요합니다" }
@@ -1305,6 +1312,269 @@ components:
         severity: { type: string, x-extensible-enum: [SEV1, SEV2, SEV3] }
         title: { type: string }
         endedAt: { type: string, format: date-time }
+    AnalysisUnit: { type: string, x-extensible-enum: [NONE, SEAT, PERSON, COUNT, TICKET, WON, RATIO, MINUTE, MILLISECOND, MULTIPLE], description: "값의 단위. RATIO는 0에서 1 사이의 비율이다" }
+    AnalysisAssistant:
+      type: object
+      required: [state, canUseSql, isReviewer, canManage, remainingToday, suggestions]
+      properties:
+        state: { type: string, x-extensible-enum: [READY, NOT_OPENED, LIMIT_REACHED, UNAVAILABLE], description: "NOT_OPENED는 켜지 않았거나 접속 키가 없는 것, UNAVAILABLE은 분석 저장소에 닿지 못한 것이다" }
+        canUseSql: { type: boolean, description: "지표에 없는 질문에도 답할 수 있는지" }
+        isReviewer: { type: boolean }
+        canManage: { type: boolean }
+        remainingToday: { type: integer }
+        suggestions: { type: array, items: { type: string } }
+    AnalysisQuestionCreate:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 500 }
+        conversationId: { type: string, format: uuid, description: "이어 가는 대화. 없으면 새 대화다" }
+        expectedAnswer: { type: string, minLength: 1, maxLength: 500, description: "확인 담당자가 묻기 전에 적는 정답" }
+    AnalysisColumn:
+      type: object
+      required: [name, label, unit, type]
+      properties:
+        name: { type: string }
+        label: { type: string }
+        unit: { $ref: '#/components/schemas/AnalysisUnit' }
+        type: { type: string, x-extensible-enum: [TEXT, NUMBER, TIME] }
+    AnalysisTable:
+      type: object
+      required: [columns, rows, rowUnits]
+      properties:
+        columns: { type: array, items: { $ref: '#/components/schemas/AnalysisColumn' } }
+        rows: { type: array, items: { type: array, items: { type: [string, number, 'null'] } }, description: "빈 값(null)은 0이 아니라 아직 셀 수 없는 값이다" }
+        rowUnits: { type: array, items: { $ref: '#/components/schemas/AnalysisUnit' }, description: "줄마다 단위가 다를 때만 채운다. 비어 있으면 칸의 단위를 쓴다" }
+    AnalysisBlock:
+      type: object
+      required: [template, title, label, value, series, total, points]
+      properties:
+        template: { type: string, x-extensible-enum: [stat, timeline, bars, funnel, table, summary, heatmap, sections] }
+        title: { type: string }
+        label: { type: [string, 'null'], description: "이름이나 시각을 읽는 칸의 name" }
+        value: { type: [string, 'null'], description: "수를 읽는 칸의 name" }
+        series: { type: [string, 'null'], description: "묶음을 나누는 칸의 name" }
+        total: { type: [string, 'null'], description: "전체를 읽는 칸의 name" }
+        points: { type: array, items: { type: string } }
+    AnalysisProvenance:
+      type: object
+      description: "답마다 늘 보이는 것(docs/features/analytics.md §8.6.7). 모두 서버가 붙인다"
+      required: [source, needsCheck, restated, period, closeStage, asOf, events, conditions, hasUntranslatedCondition, tierTotals]
+      properties:
+        source: { type: string, x-extensible-enum: [METRIC, AI_SQL] }
+        needsCheck: { type: boolean }
+        restated: { type: string }
+        period: { type: string }
+        closeStage: { type: string }
+        asOf: { type: [string, 'null'], description: "숫자를 계산한 한국 시각" }
+        events: { type: array, items: { type: string } }
+        conditions: { type: array, items: { type: string } }
+        hasUntranslatedCondition: { type: boolean }
+        tierTotals: { type: [string, 'null'], x-extensible-enum: [SAME, DIFFERENT, NOT_CHECKED], description: "등급으로 나눈 답에만 있다. DIFFERENT면 table은 AI의 숫자가 아니라 정한 지표의 값이다" }
+    AnalysisMetricInfo:
+      type: object
+      required: [label, explain, period, hasSource]
+      properties:
+        label: { type: string }
+        explain: { type: string }
+        period: { type: string }
+        hasSource: { type: boolean, description: "거짓이면 아직 셀 수 없는 지표다" }
+    AnalysisAnswer:
+      type: object
+      required: [provenance, conclusion, explanation, blocks, alternatives, table, metrics, sql, followUps]
+      properties:
+        provenance: { $ref: '#/components/schemas/AnalysisProvenance' }
+        conclusion: { type: [string, 'null'], description: "없으면 답변 문장을 만들지 못한 것이다" }
+        explanation: { type: [string, 'null'] }
+        blocks: { type: array, items: { $ref: '#/components/schemas/AnalysisBlock' } }
+        alternatives: { type: array, items: { $ref: '#/components/schemas/AnalysisBlock' }, description: "이 결과로 그릴 수 있는 다른 모양" }
+        table: { $ref: '#/components/schemas/AnalysisTable' }
+        metrics: { type: array, items: { $ref: '#/components/schemas/AnalysisMetricInfo' } }
+        sql: { type: [string, 'null'] }
+        followUps: { type: array, items: { type: string }, description: "서버가 적은 다음 질문의 글" }
+    AnalysisAskBack:
+      type: object
+      required: [question, options]
+      properties:
+        question: { type: string }
+        options: { type: array, items: { type: string } }
+    AnalysisCannotAnswer:
+      type: object
+      required: [reason, missing, instead]
+      properties:
+        reason: { type: string, x-extensible-enum: [NO_DATA, PERSON, FORECAST, UNRELATED, NOT_CALCULATED, TOO_BIG] }
+        missing: { type: [string, 'null'] }
+        instead: { type: array, items: { type: string }, description: "대신 볼 지표의 이름" }
+    AnalysisQuestion:
+      type: object
+      required: [questionId, conversationId, eventId, text, askedAt, status, step, answer, askBack, cannotAnswer, feedback]
+      properties:
+        questionId: { type: string, format: uuid }
+        conversationId: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        text: { type: string, description: "개인정보 모양을 가린 질문" }
+        askedAt: { type: string, format: date-time }
+        status: { type: string, x-extensible-enum: [RUNNING, ANSWERED, ASK_BACK, CANNOT_ANSWER, UNAVAILABLE, FAILED, CANCELLED] }
+        step: { type: [string, 'null'], x-extensible-enum: [UNDERSTANDING, WRITING_SQL, CALCULATING, EXPLAINING] }
+        answer: { oneOf: [{ $ref: '#/components/schemas/AnalysisAnswer' }, { type: 'null' }] }
+        askBack: { oneOf: [{ $ref: '#/components/schemas/AnalysisAskBack' }, { type: 'null' }] }
+        cannotAnswer: { oneOf: [{ $ref: '#/components/schemas/AnalysisCannotAnswer' }, { type: 'null' }] }
+        feedback: { type: [string, 'null'], x-extensible-enum: [GOOD, BAD] }
+    AnalysisFeedback:
+      type: object
+      additionalProperties: false
+      required: [feedback]
+      properties:
+        feedback: { type: string, enum: [GOOD, BAD] }
+    AnalysisConversationList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [conversationId, firstQuestion, lastAskedAt, questionCount]
+            properties:
+              conversationId: { type: string, format: uuid }
+              firstQuestion: { type: string }
+              lastAskedAt: { type: string, format: date-time }
+              questionCount: { type: integer }
+    AnalysisConversation:
+      type: object
+      required: [conversationId, questions]
+      properties:
+        conversationId: { type: string, format: uuid }
+        questions: { type: array, items: { $ref: '#/components/schemas/AnalysisQuestion' }, description: "물은 차례대로" }
+    AnalysisPinCreate:
+      type: object
+      additionalProperties: false
+      required: [questionId, template]
+      properties:
+        questionId: { type: string, format: uuid }
+        template: { type: string, enum: [stat, timeline, bars, funnel, table, summary, heatmap, sections], description: "지금 보고 있는 그림" }
+    AnalysisPin:
+      type: object
+      required: [pinId, title, createdAt]
+      properties:
+        pinId: { type: string, format: uuid }
+        title: { type: string }
+        createdAt: { type: string, format: date-time }
+    AnalysisPinList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AnalysisPin' } }
+    AnalysisPinView:
+      type: object
+      required: [pinId, title, state, missingName, provenance, block, table]
+      properties:
+        pinId: { type: string, format: uuid }
+        title: { type: string }
+        state: { type: string, x-extensible-enum: [READY, NAME_NOT_IN_EVENT, CANNOT_DRAW], description: "NAME_NOT_IN_EVENT는 계산이 고른 이름이 이 회차에 없는 것이다" }
+        missingName: { type: [string, 'null'] }
+        provenance: { oneOf: [{ $ref: '#/components/schemas/AnalysisProvenance' }, { type: 'null' }] }
+        block: { oneOf: [{ $ref: '#/components/schemas/AnalysisBlock' }, { type: 'null' }] }
+        table: { oneOf: [{ $ref: '#/components/schemas/AnalysisTable' }, { type: 'null' }] }
+    AnalysisEvaluation:
+      type: object
+      description: "총괄 책임자가 넣은 정답 질문의 결과"
+      required: [promptVersion, routerModel, sqlModel, ranAt, metricCorrect, metricTotal, sqlCorrect, sqlTotal, inventedNumbers, boundaryPassed]
+      properties:
+        promptVersion: { type: string, minLength: 1, maxLength: 60 }
+        routerModel: { type: string, minLength: 1, maxLength: 60 }
+        sqlModel: { type: string, minLength: 1, maxLength: 60 }
+        ranAt: { type: string, format: date-time }
+        metricCorrect: { type: integer, minimum: 0, maximum: 1000 }
+        metricTotal: { type: integer, minimum: 1, maximum: 1000 }
+        sqlCorrect: { type: integer, minimum: 0, maximum: 1000 }
+        sqlTotal: { type: integer, minimum: 1, maximum: 1000 }
+        inventedNumbers: { type: integer, minimum: 0, maximum: 1000, description: "답할 수 없는 질문에 숫자를 낸 수" }
+        boundaryPassed: { type: boolean, description: "경계 시험(A-T30)을 모두 지났는지" }
+    AnalysisEvaluationInput:
+      type: object
+      additionalProperties: false
+      description: "정답 질문을 실제 AI로 돌린 결과(node tools/local/assistant-eval.mjs). 지시문이나 모델이 바뀌면 다시 돌려야 한다"
+      required: [promptVersion, routerModel, sqlModel, ranAt, metricCorrect, metricTotal, sqlCorrect, sqlTotal, inventedNumbers, boundaryPassed]
+      properties:
+        promptVersion: { type: string, minLength: 1, maxLength: 60 }
+        routerModel: { type: string, minLength: 1, maxLength: 60 }
+        sqlModel: { type: string, minLength: 1, maxLength: 60 }
+        ranAt: { type: string, format: date-time }
+        metricCorrect: { type: integer, minimum: 0, maximum: 1000 }
+        metricTotal: { type: integer, minimum: 1, maximum: 1000 }
+        sqlCorrect: { type: integer, minimum: 0, maximum: 1000 }
+        sqlTotal: { type: integer, minimum: 1, maximum: 1000 }
+        inventedNumbers: { type: integer, minimum: 0, maximum: 1000, description: "답할 수 없는 질문에 숫자를 낸 수" }
+        boundaryPassed: { type: boolean, description: "경계 시험(A-T30)을 모두 지났는지" }
+    AnalysisSettings:
+      type: object
+      required: [version, isOpen, sqlMode, stoppedReason, pilotMembers, reviewers, evaluation, promptVersion, routerModel, sqlModel, hasRouterKey, hasSqlKey, canOpen, canPilot, canGeneral, reviewed, reviewedCorrect, recentWrong, spentUsd, spentSqlUsd, limitUsd, limitSqlUsd, changedAt]
+      properties:
+        version: { type: integer }
+        isOpen: { type: boolean }
+        sqlMode: { type: string, x-extensible-enum: [OFF, PILOT, GENERAL] }
+        stoppedReason: { type: [string, 'null'], x-extensible-enum: [WRONG_ANSWERS] }
+        pilotMembers: { type: array, items: { type: string, format: uuid } }
+        reviewers: { type: array, items: { type: string, format: uuid } }
+        evaluation: { oneOf: [{ $ref: '#/components/schemas/AnalysisEvaluation' }, { type: 'null' }] }
+        promptVersion: { type: string }
+        routerModel: { type: string }
+        sqlModel: { type: string }
+        hasRouterKey: { type: boolean }
+        hasSqlKey: { type: boolean }
+        canOpen: { type: boolean }
+        canPilot: { type: boolean }
+        canGeneral: { type: boolean }
+        reviewed: { type: integer, description: "맞음이나 틀림으로 확인한 답의 수" }
+        reviewedCorrect: { type: integer }
+        recentWrong: { type: integer, description: "최근 확인한 스무 답 가운데 틀린 수" }
+        spentUsd: { type: number, description: "이번 달 사용료(달러)" }
+        spentSqlUsd: { type: number }
+        limitUsd: { type: number }
+        limitSqlUsd: { type: number }
+        changedAt: { type: [string, 'null'], format: date-time }
+    AnalysisSettingsUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        isOpen: { type: boolean }
+        sqlMode: { type: string, enum: [OFF, PILOT, GENERAL] }
+        pilotMembers: { type: array, maxItems: 20, items: { type: string, format: uuid } }
+        reviewers: { type: array, maxItems: 5, items: { type: string, format: uuid } }
+        evaluation: { $ref: '#/components/schemas/AnalysisEvaluationInput' }
+    AnalysisReview:
+      type: object
+      required: [questionId, eventId, text, askedAt, isMine, status, expectedAnswer, verdict, answer]
+      properties:
+        questionId: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        text: { type: string }
+        askedAt: { type: string, format: date-time }
+        isMine: { type: boolean, description: "내가 물은 질문이면 물을 때 적은 정답만 쓸 수 있다" }
+        status: { type: string, x-extensible-enum: [WAITING_EXPECTED, WAITING_VERDICT, DONE, CANNOT_CHECK], description: "CANNOT_CHECK는 정답을 먼저 적지 않고 물어 확인할 수 없는 답이다" }
+        expectedAnswer: { type: [string, 'null'] }
+        verdict: { type: [string, 'null'], x-extensible-enum: [CORRECT, WRONG, UNKNOWN] }
+        answer: { oneOf: [{ $ref: '#/components/schemas/AnalysisAnswer' }, { type: 'null' }] }
+    AnalysisReviewList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AnalysisReview' }, description: "확인하지 않은 것부터 50개" }
+    AnalysisExpectedAnswer:
+      type: object
+      additionalProperties: false
+      required: [expectedAnswer]
+      properties:
+        expectedAnswer: { type: string, minLength: 1, maxLength: 500 }
+    AnalysisVerdict:
+      type: object
+      additionalProperties: false
+      required: [verdict]
+      properties:
+        verdict: { type: string, enum: [CORRECT, WRONG, UNKNOWN] }
     OpsIncident:
       type: object
       description: "인시던트 하나(ADR-0704). 선언할 일(TODO)은 선언 기준에 든 운영 명령마다 하나 있고 incidentId가 없다"
@@ -9950,6 +10220,388 @@ paths:
     get: { operationId: getOpsEventReports, tags: [ops], x-peaket-roles: [viewer, operator, commander], summary: "공연 리포트 판 목록과 마감 상태(SCR-029 ④)", description: "FR-068, POL-040, ADR-0052. viewer 이상", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }], responses: { '200': { description: 마감 단계별 판, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/EventReportSummary' } } } } } } }
   /v1/ops/events/{eventId}/reports/{stage}:
     get: { operationId: getOpsEventReport, tags: [ops], x-peaket-roles: [viewer, operator, commander], summary: "공연 리포트 한 판(JSON 또는 Markdown)", description: "FR-068, ADR-0052. Accept가 text/markdown이면 첨부 파일(Content-Disposition, 서버가 정한 이름)로 준다. 마감 상태가 '완료'인 판만", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }, { name: stage, in: path, required: true, schema: { $ref: '#/components/schemas/ReportStage' } }], responses: { '200': { description: 리포트, headers: { Cache-Control: { schema: { type: string, enum: [no-store] } } }, content: { application/json: { schema: { $ref: '#/components/schemas/EventReport' } }, text/markdown: { schema: { type: string } } } }, '404': { $ref: '#/components/responses/Problem', description: "event-report-not-ready: 아직 마감되지 않은 단계. not-found: 없는 회차" } } }
+  /v1/ops/analysis-assistant:
+    get:
+      operationId: getOpsAnalysisAssistant
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "분석 도우미를 쓸 수 있는지"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 켜져 있는지, 조회 SQL 작성을 쓸 수 있는 사람인지, 오늘 남은 횟수, 자주 묻는 질문을 준다. AI의 접속 키나 모델 이름은 싣지 않는다"
+      security:
+        - opsCookie: []
+      responses:
+        '200':
+          description: "상태"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisAssistant' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+  /v1/ops/events/{eventId}/analysis-questions:
+    post:
+      operationId: createOpsAnalysisQuestion
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "질문 접수"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 접수만 하고 답은 뒤에서 만든다. 화면이 GET으로 되묻는다. 전화번호·이메일 모양은 저장하기 전에 가린다. 계정마다 한 번에 질문 하나만 돌고, 같은 질문을 두 번 보내면 둘째는 409라 멱등 키를 받지 않는다. 확인 담당자가 스스로 물을 때는 expectedAnswer에 정답을 먼저 적는다"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: eventId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnalysisQuestionCreate' }
+      responses:
+        '202':
+          description: "접수됨"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisQuestion' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+        '400': { $ref: '#/components/responses/Problem', description: "about:blank: 본문 모양이 틀림. invalid-body: 빈 질문" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 내 대화가 아님" }
+        '409': { $ref: '#/components/responses/Problem', description: "analysis-question-running" }
+        '429': { $ref: '#/components/responses/Problem', description: "analysis-limit-reached: 하루나 한 달 한도" }
+        '503': { $ref: '#/components/responses/Problem', description: "analysis-assistant-closed: 켜지 않았거나 접속 키가 없음" }
+  /v1/ops/analysis-questions/{questionId}:
+    get:
+      operationId: getOpsAnalysisQuestion
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "질문의 진행과 답"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 물은 사람만 본다. 확인 담당자는 analysis-reviews로 본다"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: questionId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: "질문"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisQuestion' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없거나 남의 질문" }
+  /v1/ops/analysis-questions/{questionId}/cancellation:
+    post:
+      operationId: createOpsAnalysisCancellation
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "답 만들기 중지"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. AI 호출과 질의를 끊고 그 뒤에 온 답은 저장하지 않는다. 이미 끝난 질문이면 끝난 그대로 준다"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: questionId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: "질문"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisQuestion' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없거나 남의 질문" }
+  /v1/ops/analysis-questions/{questionId}/feedback:
+    put:
+      operationId: putOpsAnalysisFeedback
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "맞아요·틀려요"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 문제를 찾는 참고로만 쓴다. 정식 공개를 정하는 확인은 analysis-reviews다"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: questionId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnalysisFeedback' }
+      responses:
+        '200':
+          description: "질문"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisQuestion' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없거나 남의 질문, 답이 없는 질문" }
+  /v1/ops/analysis-questions/{questionId}/exports:
+    post:
+      operationId: createOpsAnalysisExport
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "답의 표를 CSV로 받기"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 화면에 보이는 결과만 담는다. AI가 쓴 계산이면 파일 이름에 ai-query가 들고 첫 줄에 정산과 파트너 보고에 쓰지 말라고 적는다. 내려받은 일을 감사 기록에 남긴다"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: questionId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: "CSV"
+          content:
+            text/csv:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없거나 남의 질문, 답이 없는 질문" }
+  /v1/ops/analysis-conversations:
+    get:
+      operationId: listOpsAnalysisConversations
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "내 지난 대화"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 새것부터 50개"
+      security:
+        - opsCookie: []
+      responses:
+        '200':
+          description: "대화 목록"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisConversationList' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+  /v1/ops/analysis-conversations/{conversationId}:
+    get:
+      operationId: getOpsAnalysisConversation
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "지난 대화의 질문과 답"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 그때의 결과와 마감 단계를 그대로 준다. 다시 셈하지 않는다"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: conversationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: "대화"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisConversation' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없거나 남의 대화" }
+  /v1/ops/analysis-pins:
+    get:
+      operationId: listOpsAnalysisPins
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "내가 고정한 차트"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 만든 사람에게만 보인다"
+      security:
+        - opsCookie: []
+      responses:
+        '200':
+          description: "목록"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisPinList' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+    post:
+      operationId: createOpsAnalysisPin
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "차트 고정하기"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 그림 하나와 셈하는 방법만 남긴다. 결론과 설명은 다른 회차에서 틀릴 수 있어 남기지 않는다"
+      security:
+        - opsCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnalysisPinCreate' }
+      responses:
+        '201':
+          description: "고정함"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisPin' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없거나 남의 질문, 답이 없는 질문" }
+        '409': { $ref: '#/components/responses/Problem', description: "analysis-pin-limit" }
+  /v1/ops/analysis-pins/{pinId}:
+    delete:
+      operationId: deleteOpsAnalysisPin
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "고정 풀기"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 다시 보내도 같다"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: pinId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204':
+          description: "풀었음"
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없거나 남의 차트" }
+  /v1/ops/events/{eventId}/analysis-pins/{pinId}:
+    get:
+      operationId: getOpsEventAnalysisPin
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "고정한 차트를 이 회차의 값으로 보기"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. AI를 부르지 않는다. 저장한 계산을 다시 검사하고 실행한다"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: eventId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: pinId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: "차트"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisPinView' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없거나 남의 차트" }
+        '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable: 분석 저장소에 닿지 못함" }
+  /v1/ops/analysis-settings:
+    get:
+      operationId: getOpsAnalysisSettings
+      tags: [ops]
+      x-peaket-roles: [commander]
+      summary: "분석 도우미의 설정과 여는 조건"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. ADR-0714. 여는 데 필요한 정답 질문 결과와 사람이 확인한 답의 수, 이번 달 사용료를 함께 준다"
+      security:
+        - opsCookie: []
+      responses:
+        '200':
+          description: "설정"
+          headers: { ETag: { $ref: '#/components/headers/ETag' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisSettings' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+    patch:
+      operationId: updateOpsAnalysisSettings
+      tags: [ops]
+      x-peaket-roles: [commander]
+      summary: "도우미를 켜고 끄기, 시범 대상과 확인 담당자 정하기"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. ADR-0714. 여는 조건을 채우지 못하면 422다. 끄는 것은 언제나 된다. 바꾼 일을 감사 기록에 남긴다"
+      security:
+        - opsCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnalysisSettingsUpdate' }
+      responses:
+        '200':
+          description: "설정"
+          headers: { ETag: { $ref: '#/components/headers/ETag' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisSettings' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
+        '400': { $ref: '#/components/responses/Problem', description: "about:blank: 본문 모양이 틀림" }
+        '412': { $ref: '#/components/responses/Problem', description: "precondition-failed: 다른 사람이 먼저 바꿈" }
+        '422': { $ref: '#/components/responses/Problem', description: "analysis-settings-not-ready" }
+        '428': { $ref: '#/components/responses/Problem', description: "precondition-required: If-Match 없음" }
+  /v1/ops/analysis-reviews:
+    get:
+      operationId: listOpsAnalysisReviews
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "확인할 답(AI가 쓴 계산만)"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 확인 담당자만 본다. 지표로 답한 질문은 들지 않는다. 정답을 적기 전에는 답을 싣지 않는다"
+      security:
+        - opsCookie: []
+      responses:
+        '200':
+          description: "목록"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisReviewList' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "analysis-review-not-assigned: 확인 담당자가 아님" }
+  /v1/ops/analysis-reviews/{questionId}:
+    get:
+      operationId: getOpsAnalysisReview
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "확인할 답 하나"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 확인 담당자만 본다. 정답을 적기 전에는 answer가 비어 있다. 연 일을 감사 기록에 남긴다"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: questionId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: "확인할 답"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisReview' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "analysis-review-not-assigned: 확인 담당자가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없거나 지표로 답한 질문" }
+  /v1/ops/analysis-reviews/{questionId}/expected-answer:
+    put:
+      operationId: putOpsAnalysisExpectedAnswer
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "정답을 먼저 적기"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 한 번 적으면 고칠 수 없다. 내가 물은 질문은 물을 때 적지 않았으면 적을 수 없다"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: questionId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnalysisExpectedAnswer' }
+      responses:
+        '200':
+          description: "확인할 답"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisReview' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "analysis-review-not-assigned: 확인 담당자가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found" }
+        '409': { $ref: '#/components/responses/Problem', description: "analysis-review-state: 이미 적었거나 내 답을 본 뒤" }
+  /v1/ops/analysis-reviews/{questionId}/verdict:
+    put:
+      operationId: putOpsAnalysisVerdict
+      tags: [ops]
+      x-peaket-roles: [viewer, operator, commander]
+      summary: "맞음·틀림·확인 못 함"
+      description: "FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 정답을 적은 뒤에만 맞음과 틀림을 정한다. 최근 확인한 답 스무 개 가운데 여덟 개가 틀리면 조회 SQL 작성이 꺼진다"
+      security:
+        - opsCookie: []
+      parameters:
+        - { name: questionId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnalysisVerdict' }
+      responses:
+        '200':
+          description: "확인할 답"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisReview' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "analysis-review-not-assigned: 확인 담당자가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found" }
+        '409': { $ref: '#/components/responses/Problem', description: "analysis-review-state: 정답을 먼저 적어야 함" }
   /v1/ops/incidents:
     get:
       operationId: listOpsIncidents

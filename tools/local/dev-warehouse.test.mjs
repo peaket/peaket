@@ -24,7 +24,8 @@ test('F-04-7 읽기 권한은 주석을 뺀 GRANT 문장만 보낸다', async ()
   const sent = [];
   await grantReaders({ root: ROOT, exec: async (sql) => sent.push(sql) });
   assert.ok(sent.length > 0);
-  assert.ok(sent.every((sql) => sql.startsWith('GRANT SELECT ON ')), sent.join('\n'));
+  // 분석 도우미 뷰는 권한과 함께 회차를 거르는 행 정책을 건다
+  assert.ok(sent.every((sql) => sql.startsWith('GRANT SELECT ON ') || sql.startsWith('CREATE ROW POLICY OR REPLACE assistant_events ON gold.ast_')), sent.join('\n'));
 });
 
 test('F-04-6 마감은 앞 실행이 끝난 뒤에 다시 부르고, 권한은 처음 성공한 뒤 한 번만 주며, 같은 실패는 한 번만 적는다', async () => {

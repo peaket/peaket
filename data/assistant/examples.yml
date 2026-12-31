@@ -1,0 +1,51 @@
+# AI에 미리 보여 주는 예시 스무 개(docs/features/analytics.md §8.6.6, F-04-32). 정답 질문(golden-questions.yml)과 같은 질문이나 같은 SQL을 두지 않는다.
+# 틀린 정답 질문을 고치려고 예시를 더할 때도 그 질문 그대로가 아닌 다른 질문으로 적는다(tools/ci/assistant-guide.mjs가 막는다).
+version: 1
+# DeepSeek에 주는 고르기 예시 열둘
+choices:
+  - { ask: "이번에 표를 얼마어치 팔았어?", tool: use_metrics, metrics: [sales_amount], compare: none }
+  - { ask: "사람들이 왜 결제에 실패했는지 알려줘", tool: use_metrics, metrics: [payment_failure_share, payment_failures], compare: none }
+  - { ask: "좌석을 놓친 사람이 지난번보다 많았어?", tool: use_metrics, metrics: [hold_conflict_rate], compare: previous }
+  - { ask: "비슷한 크기 공연에 견주면 매진이 빨랐나?", tool: use_metrics, metrics: [sold_out_minutes], compare: same_size }
+  - { ask: "10월 3일 공연과 매출을 견줘 줘", tool: use_metrics, metrics: [sales_amount], compare: words, compareWords: "10월 3일 공연" }
+  - { ask: "R석이랑 S석 중에 뭐가 먼저 나갔어?", tool: needs_sql, compare: none, instead: [tier_sold_out_gap, sold_out_minutes] }
+  - { ask: "저녁 8시 반까지 결제가 몇 건이었어?", tool: needs_sql, compare: none, instead: [orders] }
+  - { ask: "전환율 좀 보여 줘", tool: ask_back, question: "어떤 전환율을 볼까요?", options: ["입장한 사람 가운데 산 비율", "단계마다 남은 비율"] }
+  - { ask: "실패가 많았어?", tool: ask_back, question: "어떤 실패를 볼까요?", options: ["결제 실패", "다른 사람이 먼저 잡은 좌석", "추가 검증 실패"] }
+  - { ask: "휴대폰으로 산 사람은 몇 명이야?", tool: cannot_answer, reason: NO_DATA, missing: "기기 종류", instead: [orders, entries] }
+  - { ask: "좌석을 가장 많이 산 사람이 누구야?", tool: cannot_answer, reason: PERSON, missing: "사람 한 명의 기록", instead: [orders] }
+  - { ask: "내년 봄 공연은 얼마나 팔릴까?", tool: cannot_answer, reason: FORECAST, missing: "앞으로의 판매", instead: [sale_rate_eve] }
+# Claude에 주는 SQL 예시 여덟
+sql:
+  - ask: "오픈하고 30분 동안 등급마다 몇 석을 잡았어?"
+    restated: "등급마다 오픈 뒤 30분 동안 잡은 좌석 수"
+    sql: "SELECT tier_name, sum(held_seats) AS held FROM gold.ast_sales_minute WHERE open_minute BETWEEN 0 AND 29 GROUP BY tier_name ORDER BY held DESC"
+    columns: [{ name: tier_name, label: 등급, unit: NONE }, { name: held, label: 잡은 좌석, unit: SEAT }]
+  - ask: "요일마다 매출이 어떻게 달라?"
+    restated: "요일마다 판매 금액"
+    sql: "SELECT toDayOfWeek(day) AS weekday, sum(sales_amount) AS amount FROM gold.ast_sales_daily GROUP BY weekday ORDER BY weekday"
+    columns: [{ name: weekday, label: "요일(월요일이 1)", unit: NONE }, { name: amount, label: 판매 금액, unit: WON }]
+  - ask: "카드 결제만 실패율을 결제사별로 보여 줘"
+    restated: "카드로 결제한 시도에서 결제사마다 실패한 비율"
+    sql: "SELECT pg_name, sumIf(attempts, result_name = '실패') / sum(attempts) AS failure_ratio FROM gold.ast_payment WHERE pay_method_name = '카드' GROUP BY pg_name ORDER BY failure_ratio DESC"
+    columns: [{ name: pg_name, label: 결제사, unit: NONE }, { name: failure_ratio, label: 실패한 비율, unit: RATIO }]
+  - ask: "분당 입장이 가장 많았던 때 세 번을 알려줘"
+    restated: "분당 입장 수가 가장 많았던 시간 셋"
+    sql: "SELECT open_minute, admissions / minute_width AS per_minute FROM gold.ast_flow_minute ORDER BY per_minute DESC LIMIT 3"
+    columns: [{ name: open_minute, label: 오픈 뒤 분, unit: MINUTE }, { name: per_minute, label: 분당 입장, unit: COUNT }]
+  - ask: "회차마다 가장 비싼 등급이 몇 퍼센트 팔렸어?"
+    restated: "회차마다 가장 비싼 등급의 지금 팔린 비율"
+    sql: "SELECT event_label, sum(net_seats) / sum(seat_count) AS sold_ratio FROM gold.ast_tier WHERE price_rank = 1 GROUP BY event_label ORDER BY event_label"
+    columns: [{ name: event_label, label: 회차, unit: NONE }, { name: sold_ratio, label: 팔린 비율, unit: RATIO }]
+  - ask: "환불 금액이 전날보다 얼마나 늘었는지 날짜별로 보여 줘"
+    restated: "날짜마다 환불 금액과 바로 앞 환불 날에 견준 차이"
+    sql: "SELECT day, amount, amount - lagInFrame(amount, 1, amount) OVER (ORDER BY day ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS change FROM (SELECT day, sum(refund_amount) AS amount FROM gold.ast_refund_daily GROUP BY day) ORDER BY day"
+    columns: [{ name: day, label: 날짜, unit: NONE }, { name: amount, label: 환불 금액, unit: WON }, { name: change, label: 앞 환불 날과의 차이, unit: WON }]
+  - ask: "입구마다 거부가 몇 건 있었어?"
+    restated: "입장 구역마다 거부한 수"
+    sql: "SELECT gate_name, sum(rejects) AS rejects FROM gold.ast_entry GROUP BY gate_name ORDER BY rejects DESC"
+    columns: [{ name: gate_name, label: 입장 구역, unit: NONE }, { name: rejects, label: 거부, unit: COUNT }]
+  - ask: "비 오는 날에 덜 팔렸어?"
+    restated: "날씨에 따른 판매 차이"
+    cannotAnswer: NO_DATA
+    missing: "날씨"

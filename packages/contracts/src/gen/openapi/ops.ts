@@ -7906,6 +7906,1011 @@ export const GetOpsEventReportResponse = zod.object({
 }).describe('공연 리포트(지표 뷰와 회차 요약·규칙 판정만 읽어 만든다, ADR-0052). 가명 값·개인 단위 행 없음. 절마다의 뜻은 docs/features/analytics.md §8.2다. 그 절을 만들기 전에 저장한 판에는 칸이 없다(ADR-0703)')
 
 /**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 켜져 있는지, 조회 SQL 작성을 쓸 수 있는 사람인지, 오늘 남은 횟수, 자주 묻는 질문을 준다. AI의 접속 키나 모델 이름은 싣지 않는다
+ * @summary 분석 도우미를 쓸 수 있는지
+ */
+export const GetOpsAnalysisAssistantResponse = zod.object({
+  "state": zod.string().describe('NOT_OPENED는 켜지 않았거나 접속 키가 없는 것, UNAVAILABLE은 분석 저장소에 닿지 못한 것이다'),
+  "canUseSql": zod.boolean().describe('지표에 없는 질문에도 답할 수 있는지'),
+  "isReviewer": zod.boolean(),
+  "canManage": zod.boolean(),
+  "remainingToday": zod.int(),
+  "suggestions": zod.array(zod.string())
+})
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 접수만 하고 답은 뒤에서 만든다. 화면이 GET으로 되묻는다. 전화번호·이메일 모양은 저장하기 전에 가린다. 계정마다 한 번에 질문 하나만 돌고, 같은 질문을 두 번 보내면 둘째는 409라 멱등 키를 받지 않는다. 확인 담당자가 스스로 물을 때는 expectedAnswer에 정답을 먼저 적는다
+ * @summary 질문 접수
+ */
+export const CreateOpsAnalysisQuestionParams = zod.object({
+  "eventId": zod.uuid()
+})
+
+export const createOpsAnalysisQuestionBodyTextMax = 500;
+
+export const createOpsAnalysisQuestionBodyExpectedAnswerMax = 500;
+
+
+
+export const CreateOpsAnalysisQuestionBody = zod.object({
+  "text": zod.string().min(1).max(createOpsAnalysisQuestionBodyTextMax),
+  "conversationId": zod.uuid().optional().describe('이어 가는 대화. 없으면 새 대화다'),
+  "expectedAnswer": zod.string().min(1).max(createOpsAnalysisQuestionBodyExpectedAnswerMax).optional().describe('확인 담당자가 묻기 전에 적는 정답')
+}).strict()
+
+export const CreateOpsAnalysisQuestionResponse = zod.object({
+  "questionId": zod.uuid(),
+  "conversationId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "text": zod.string().describe('개인정보 모양을 가린 질문'),
+  "askedAt": zod.iso.datetime({"offset":true}),
+  "status": zod.string(),
+  "step": zod.string().nullable(),
+  "answer": zod.union([zod.object({
+  "provenance": zod.object({
+  "source": zod.string(),
+  "needsCheck": zod.boolean(),
+  "restated": zod.string(),
+  "period": zod.string(),
+  "closeStage": zod.string(),
+  "asOf": zod.string().nullable().describe('숫자를 계산한 한국 시각'),
+  "events": zod.array(zod.string()),
+  "conditions": zod.array(zod.string()),
+  "hasUntranslatedCondition": zod.boolean(),
+  "tierTotals": zod.string().nullable().describe('등급으로 나눈 답에만 있다. DIFFERENT면 table은 AI의 숫자가 아니라 정한 지표의 값이다')
+}).describe('답마다 늘 보이는 것(docs/features/analytics.md §8.6.7). 모두 서버가 붙인다'),
+  "conclusion": zod.string().nullable().describe('없으면 답변 문장을 만들지 못한 것이다'),
+  "explanation": zod.string().nullable(),
+  "blocks": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})),
+  "alternatives": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})).describe('이 결과로 그릴 수 있는 다른 모양'),
+  "table": zod.object({
+  "columns": zod.array(zod.object({
+  "name": zod.string(),
+  "label": zod.string(),
+  "unit": zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다'),
+  "type": zod.string()
+})),
+  "rows": zod.array(zod.array(zod.union([zod.string(),zod.number()]).nullable())).describe('빈 값(null)은 0이 아니라 아직 셀 수 없는 값이다'),
+  "rowUnits": zod.array(zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다')).describe('줄마다 단위가 다를 때만 채운다. 비어 있으면 칸의 단위를 쓴다')
+}),
+  "metrics": zod.array(zod.object({
+  "label": zod.string(),
+  "explain": zod.string(),
+  "period": zod.string(),
+  "hasSource": zod.boolean().describe('거짓이면 아직 셀 수 없는 지표다')
+})),
+  "sql": zod.string().nullable(),
+  "followUps": zod.array(zod.string()).describe('서버가 적은 다음 질문의 글')
+}),zod.null()]),
+  "askBack": zod.union([zod.object({
+  "question": zod.string(),
+  "options": zod.array(zod.string())
+}),zod.null()]),
+  "cannotAnswer": zod.union([zod.object({
+  "reason": zod.string(),
+  "missing": zod.string().nullable(),
+  "instead": zod.array(zod.string()).describe('대신 볼 지표의 이름')
+}),zod.null()]),
+  "feedback": zod.string().nullable()
+})
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 물은 사람만 본다. 확인 담당자는 analysis-reviews로 본다
+ * @summary 질문의 진행과 답
+ */
+export const GetOpsAnalysisQuestionParams = zod.object({
+  "questionId": zod.uuid()
+})
+
+export const GetOpsAnalysisQuestionResponse = zod.object({
+  "questionId": zod.uuid(),
+  "conversationId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "text": zod.string().describe('개인정보 모양을 가린 질문'),
+  "askedAt": zod.iso.datetime({"offset":true}),
+  "status": zod.string(),
+  "step": zod.string().nullable(),
+  "answer": zod.union([zod.object({
+  "provenance": zod.object({
+  "source": zod.string(),
+  "needsCheck": zod.boolean(),
+  "restated": zod.string(),
+  "period": zod.string(),
+  "closeStage": zod.string(),
+  "asOf": zod.string().nullable().describe('숫자를 계산한 한국 시각'),
+  "events": zod.array(zod.string()),
+  "conditions": zod.array(zod.string()),
+  "hasUntranslatedCondition": zod.boolean(),
+  "tierTotals": zod.string().nullable().describe('등급으로 나눈 답에만 있다. DIFFERENT면 table은 AI의 숫자가 아니라 정한 지표의 값이다')
+}).describe('답마다 늘 보이는 것(docs/features/analytics.md §8.6.7). 모두 서버가 붙인다'),
+  "conclusion": zod.string().nullable().describe('없으면 답변 문장을 만들지 못한 것이다'),
+  "explanation": zod.string().nullable(),
+  "blocks": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})),
+  "alternatives": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})).describe('이 결과로 그릴 수 있는 다른 모양'),
+  "table": zod.object({
+  "columns": zod.array(zod.object({
+  "name": zod.string(),
+  "label": zod.string(),
+  "unit": zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다'),
+  "type": zod.string()
+})),
+  "rows": zod.array(zod.array(zod.union([zod.string(),zod.number()]).nullable())).describe('빈 값(null)은 0이 아니라 아직 셀 수 없는 값이다'),
+  "rowUnits": zod.array(zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다')).describe('줄마다 단위가 다를 때만 채운다. 비어 있으면 칸의 단위를 쓴다')
+}),
+  "metrics": zod.array(zod.object({
+  "label": zod.string(),
+  "explain": zod.string(),
+  "period": zod.string(),
+  "hasSource": zod.boolean().describe('거짓이면 아직 셀 수 없는 지표다')
+})),
+  "sql": zod.string().nullable(),
+  "followUps": zod.array(zod.string()).describe('서버가 적은 다음 질문의 글')
+}),zod.null()]),
+  "askBack": zod.union([zod.object({
+  "question": zod.string(),
+  "options": zod.array(zod.string())
+}),zod.null()]),
+  "cannotAnswer": zod.union([zod.object({
+  "reason": zod.string(),
+  "missing": zod.string().nullable(),
+  "instead": zod.array(zod.string()).describe('대신 볼 지표의 이름')
+}),zod.null()]),
+  "feedback": zod.string().nullable()
+})
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. AI 호출과 질의를 끊고 그 뒤에 온 답은 저장하지 않는다. 이미 끝난 질문이면 끝난 그대로 준다
+ * @summary 답 만들기 중지
+ */
+export const CreateOpsAnalysisCancellationParams = zod.object({
+  "questionId": zod.uuid()
+})
+
+export const CreateOpsAnalysisCancellationResponse = zod.object({
+  "questionId": zod.uuid(),
+  "conversationId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "text": zod.string().describe('개인정보 모양을 가린 질문'),
+  "askedAt": zod.iso.datetime({"offset":true}),
+  "status": zod.string(),
+  "step": zod.string().nullable(),
+  "answer": zod.union([zod.object({
+  "provenance": zod.object({
+  "source": zod.string(),
+  "needsCheck": zod.boolean(),
+  "restated": zod.string(),
+  "period": zod.string(),
+  "closeStage": zod.string(),
+  "asOf": zod.string().nullable().describe('숫자를 계산한 한국 시각'),
+  "events": zod.array(zod.string()),
+  "conditions": zod.array(zod.string()),
+  "hasUntranslatedCondition": zod.boolean(),
+  "tierTotals": zod.string().nullable().describe('등급으로 나눈 답에만 있다. DIFFERENT면 table은 AI의 숫자가 아니라 정한 지표의 값이다')
+}).describe('답마다 늘 보이는 것(docs/features/analytics.md §8.6.7). 모두 서버가 붙인다'),
+  "conclusion": zod.string().nullable().describe('없으면 답변 문장을 만들지 못한 것이다'),
+  "explanation": zod.string().nullable(),
+  "blocks": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})),
+  "alternatives": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})).describe('이 결과로 그릴 수 있는 다른 모양'),
+  "table": zod.object({
+  "columns": zod.array(zod.object({
+  "name": zod.string(),
+  "label": zod.string(),
+  "unit": zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다'),
+  "type": zod.string()
+})),
+  "rows": zod.array(zod.array(zod.union([zod.string(),zod.number()]).nullable())).describe('빈 값(null)은 0이 아니라 아직 셀 수 없는 값이다'),
+  "rowUnits": zod.array(zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다')).describe('줄마다 단위가 다를 때만 채운다. 비어 있으면 칸의 단위를 쓴다')
+}),
+  "metrics": zod.array(zod.object({
+  "label": zod.string(),
+  "explain": zod.string(),
+  "period": zod.string(),
+  "hasSource": zod.boolean().describe('거짓이면 아직 셀 수 없는 지표다')
+})),
+  "sql": zod.string().nullable(),
+  "followUps": zod.array(zod.string()).describe('서버가 적은 다음 질문의 글')
+}),zod.null()]),
+  "askBack": zod.union([zod.object({
+  "question": zod.string(),
+  "options": zod.array(zod.string())
+}),zod.null()]),
+  "cannotAnswer": zod.union([zod.object({
+  "reason": zod.string(),
+  "missing": zod.string().nullable(),
+  "instead": zod.array(zod.string()).describe('대신 볼 지표의 이름')
+}),zod.null()]),
+  "feedback": zod.string().nullable()
+})
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 문제를 찾는 참고로만 쓴다. 정식 공개를 정하는 확인은 analysis-reviews다
+ * @summary 맞아요·틀려요
+ */
+export const PutOpsAnalysisFeedbackParams = zod.object({
+  "questionId": zod.uuid()
+})
+
+export const PutOpsAnalysisFeedbackBody = zod.object({
+  "feedback": zod.enum(['GOOD', 'BAD'])
+}).strict()
+
+export const PutOpsAnalysisFeedbackResponse = zod.object({
+  "questionId": zod.uuid(),
+  "conversationId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "text": zod.string().describe('개인정보 모양을 가린 질문'),
+  "askedAt": zod.iso.datetime({"offset":true}),
+  "status": zod.string(),
+  "step": zod.string().nullable(),
+  "answer": zod.union([zod.object({
+  "provenance": zod.object({
+  "source": zod.string(),
+  "needsCheck": zod.boolean(),
+  "restated": zod.string(),
+  "period": zod.string(),
+  "closeStage": zod.string(),
+  "asOf": zod.string().nullable().describe('숫자를 계산한 한국 시각'),
+  "events": zod.array(zod.string()),
+  "conditions": zod.array(zod.string()),
+  "hasUntranslatedCondition": zod.boolean(),
+  "tierTotals": zod.string().nullable().describe('등급으로 나눈 답에만 있다. DIFFERENT면 table은 AI의 숫자가 아니라 정한 지표의 값이다')
+}).describe('답마다 늘 보이는 것(docs/features/analytics.md §8.6.7). 모두 서버가 붙인다'),
+  "conclusion": zod.string().nullable().describe('없으면 답변 문장을 만들지 못한 것이다'),
+  "explanation": zod.string().nullable(),
+  "blocks": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})),
+  "alternatives": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})).describe('이 결과로 그릴 수 있는 다른 모양'),
+  "table": zod.object({
+  "columns": zod.array(zod.object({
+  "name": zod.string(),
+  "label": zod.string(),
+  "unit": zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다'),
+  "type": zod.string()
+})),
+  "rows": zod.array(zod.array(zod.union([zod.string(),zod.number()]).nullable())).describe('빈 값(null)은 0이 아니라 아직 셀 수 없는 값이다'),
+  "rowUnits": zod.array(zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다')).describe('줄마다 단위가 다를 때만 채운다. 비어 있으면 칸의 단위를 쓴다')
+}),
+  "metrics": zod.array(zod.object({
+  "label": zod.string(),
+  "explain": zod.string(),
+  "period": zod.string(),
+  "hasSource": zod.boolean().describe('거짓이면 아직 셀 수 없는 지표다')
+})),
+  "sql": zod.string().nullable(),
+  "followUps": zod.array(zod.string()).describe('서버가 적은 다음 질문의 글')
+}),zod.null()]),
+  "askBack": zod.union([zod.object({
+  "question": zod.string(),
+  "options": zod.array(zod.string())
+}),zod.null()]),
+  "cannotAnswer": zod.union([zod.object({
+  "reason": zod.string(),
+  "missing": zod.string().nullable(),
+  "instead": zod.array(zod.string()).describe('대신 볼 지표의 이름')
+}),zod.null()]),
+  "feedback": zod.string().nullable()
+})
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 화면에 보이는 결과만 담는다. AI가 쓴 계산이면 파일 이름에 ai-query가 들고 첫 줄에 정산과 파트너 보고에 쓰지 말라고 적는다. 내려받은 일을 감사 기록에 남긴다
+ * @summary 답의 표를 CSV로 받기
+ */
+export const CreateOpsAnalysisExportParams = zod.object({
+  "questionId": zod.uuid()
+})
+
+export const CreateOpsAnalysisExportResponse = zod.unknown()
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 새것부터 50개
+ * @summary 내 지난 대화
+ */
+export const ListOpsAnalysisConversationsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "conversationId": zod.uuid(),
+  "firstQuestion": zod.string(),
+  "lastAskedAt": zod.iso.datetime({"offset":true}),
+  "questionCount": zod.int()
+}))
+})
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 그때의 결과와 마감 단계를 그대로 준다. 다시 셈하지 않는다
+ * @summary 지난 대화의 질문과 답
+ */
+export const GetOpsAnalysisConversationParams = zod.object({
+  "conversationId": zod.uuid()
+})
+
+export const GetOpsAnalysisConversationResponse = zod.object({
+  "conversationId": zod.uuid(),
+  "questions": zod.array(zod.object({
+  "questionId": zod.uuid(),
+  "conversationId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "text": zod.string().describe('개인정보 모양을 가린 질문'),
+  "askedAt": zod.iso.datetime({"offset":true}),
+  "status": zod.string(),
+  "step": zod.string().nullable(),
+  "answer": zod.union([zod.object({
+  "provenance": zod.object({
+  "source": zod.string(),
+  "needsCheck": zod.boolean(),
+  "restated": zod.string(),
+  "period": zod.string(),
+  "closeStage": zod.string(),
+  "asOf": zod.string().nullable().describe('숫자를 계산한 한국 시각'),
+  "events": zod.array(zod.string()),
+  "conditions": zod.array(zod.string()),
+  "hasUntranslatedCondition": zod.boolean(),
+  "tierTotals": zod.string().nullable().describe('등급으로 나눈 답에만 있다. DIFFERENT면 table은 AI의 숫자가 아니라 정한 지표의 값이다')
+}).describe('답마다 늘 보이는 것(docs/features/analytics.md §8.6.7). 모두 서버가 붙인다'),
+  "conclusion": zod.string().nullable().describe('없으면 답변 문장을 만들지 못한 것이다'),
+  "explanation": zod.string().nullable(),
+  "blocks": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})),
+  "alternatives": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})).describe('이 결과로 그릴 수 있는 다른 모양'),
+  "table": zod.object({
+  "columns": zod.array(zod.object({
+  "name": zod.string(),
+  "label": zod.string(),
+  "unit": zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다'),
+  "type": zod.string()
+})),
+  "rows": zod.array(zod.array(zod.union([zod.string(),zod.number()]).nullable())).describe('빈 값(null)은 0이 아니라 아직 셀 수 없는 값이다'),
+  "rowUnits": zod.array(zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다')).describe('줄마다 단위가 다를 때만 채운다. 비어 있으면 칸의 단위를 쓴다')
+}),
+  "metrics": zod.array(zod.object({
+  "label": zod.string(),
+  "explain": zod.string(),
+  "period": zod.string(),
+  "hasSource": zod.boolean().describe('거짓이면 아직 셀 수 없는 지표다')
+})),
+  "sql": zod.string().nullable(),
+  "followUps": zod.array(zod.string()).describe('서버가 적은 다음 질문의 글')
+}),zod.null()]),
+  "askBack": zod.union([zod.object({
+  "question": zod.string(),
+  "options": zod.array(zod.string())
+}),zod.null()]),
+  "cannotAnswer": zod.union([zod.object({
+  "reason": zod.string(),
+  "missing": zod.string().nullable(),
+  "instead": zod.array(zod.string()).describe('대신 볼 지표의 이름')
+}),zod.null()]),
+  "feedback": zod.string().nullable()
+})).describe('물은 차례대로')
+})
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 만든 사람에게만 보인다
+ * @summary 내가 고정한 차트
+ */
+export const ListOpsAnalysisPinsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "pinId": zod.uuid(),
+  "title": zod.string(),
+  "createdAt": zod.iso.datetime({"offset":true})
+}))
+})
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 그림 하나와 셈하는 방법만 남긴다. 결론과 설명은 다른 회차에서 틀릴 수 있어 남기지 않는다
+ * @summary 차트 고정하기
+ */
+export const CreateOpsAnalysisPinBody = zod.object({
+  "questionId": zod.uuid(),
+  "template": zod.enum(['stat', 'timeline', 'bars', 'funnel', 'table', 'summary', 'heatmap', 'sections']).describe('지금 보고 있는 그림')
+}).strict()
+
+export const CreateOpsAnalysisPinResponse = zod.object({
+  "pinId": zod.uuid(),
+  "title": zod.string(),
+  "createdAt": zod.iso.datetime({"offset":true})
+})
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 다시 보내도 같다
+ * @summary 고정 풀기
+ */
+export const DeleteOpsAnalysisPinParams = zod.object({
+  "pinId": zod.uuid()
+})
+
+export const DeleteOpsAnalysisPinResponse = zod.void()
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. AI를 부르지 않는다. 저장한 계산을 다시 검사하고 실행한다
+ * @summary 고정한 차트를 이 회차의 값으로 보기
+ */
+export const GetOpsEventAnalysisPinParams = zod.object({
+  "eventId": zod.uuid(),
+  "pinId": zod.uuid()
+})
+
+export const GetOpsEventAnalysisPinResponse = zod.object({
+  "pinId": zod.uuid(),
+  "title": zod.string(),
+  "state": zod.string().describe('NAME_NOT_IN_EVENT는 계산이 고른 이름이 이 회차에 없는 것이다'),
+  "missingName": zod.string().nullable(),
+  "provenance": zod.union([zod.object({
+  "source": zod.string(),
+  "needsCheck": zod.boolean(),
+  "restated": zod.string(),
+  "period": zod.string(),
+  "closeStage": zod.string(),
+  "asOf": zod.string().nullable().describe('숫자를 계산한 한국 시각'),
+  "events": zod.array(zod.string()),
+  "conditions": zod.array(zod.string()),
+  "hasUntranslatedCondition": zod.boolean(),
+  "tierTotals": zod.string().nullable().describe('등급으로 나눈 답에만 있다. DIFFERENT면 table은 AI의 숫자가 아니라 정한 지표의 값이다')
+}).describe('답마다 늘 보이는 것(docs/features/analytics.md §8.6.7). 모두 서버가 붙인다'),zod.null()]),
+  "block": zod.union([zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+}),zod.null()]),
+  "table": zod.union([zod.object({
+  "columns": zod.array(zod.object({
+  "name": zod.string(),
+  "label": zod.string(),
+  "unit": zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다'),
+  "type": zod.string()
+})),
+  "rows": zod.array(zod.array(zod.union([zod.string(),zod.number()]).nullable())).describe('빈 값(null)은 0이 아니라 아직 셀 수 없는 값이다'),
+  "rowUnits": zod.array(zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다')).describe('줄마다 단위가 다를 때만 채운다. 비어 있으면 칸의 단위를 쓴다')
+}),zod.null()])
+})
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. ADR-0714. 여는 데 필요한 정답 질문 결과와 사람이 확인한 답의 수, 이번 달 사용료를 함께 준다
+ * @summary 분석 도우미의 설정과 여는 조건
+ */
+export const getOpsAnalysisSettingsResponseEvaluationOnePromptVersionMax = 60;
+
+export const getOpsAnalysisSettingsResponseEvaluationOneRouterModelMax = 60;
+
+export const getOpsAnalysisSettingsResponseEvaluationOneSqlModelMax = 60;
+
+export const getOpsAnalysisSettingsResponseEvaluationOneMetricCorrectMin = 0;
+export const getOpsAnalysisSettingsResponseEvaluationOneMetricCorrectMax = 1000;
+
+export const getOpsAnalysisSettingsResponseEvaluationOneMetricTotalMax = 1000;
+
+export const getOpsAnalysisSettingsResponseEvaluationOneSqlCorrectMin = 0;
+export const getOpsAnalysisSettingsResponseEvaluationOneSqlCorrectMax = 1000;
+
+export const getOpsAnalysisSettingsResponseEvaluationOneSqlTotalMax = 1000;
+
+export const getOpsAnalysisSettingsResponseEvaluationOneInventedNumbersMin = 0;
+export const getOpsAnalysisSettingsResponseEvaluationOneInventedNumbersMax = 1000;
+
+
+
+export const GetOpsAnalysisSettingsResponse = zod.object({
+  "version": zod.int(),
+  "isOpen": zod.boolean(),
+  "sqlMode": zod.string(),
+  "stoppedReason": zod.string().nullable(),
+  "pilotMembers": zod.array(zod.uuid()),
+  "reviewers": zod.array(zod.uuid()),
+  "evaluation": zod.union([zod.object({
+  "promptVersion": zod.string().min(1).max(getOpsAnalysisSettingsResponseEvaluationOnePromptVersionMax),
+  "routerModel": zod.string().min(1).max(getOpsAnalysisSettingsResponseEvaluationOneRouterModelMax),
+  "sqlModel": zod.string().min(1).max(getOpsAnalysisSettingsResponseEvaluationOneSqlModelMax),
+  "ranAt": zod.iso.datetime({"offset":true}),
+  "metricCorrect": zod.int().min(getOpsAnalysisSettingsResponseEvaluationOneMetricCorrectMin).max(getOpsAnalysisSettingsResponseEvaluationOneMetricCorrectMax),
+  "metricTotal": zod.int().min(1).max(getOpsAnalysisSettingsResponseEvaluationOneMetricTotalMax),
+  "sqlCorrect": zod.int().min(getOpsAnalysisSettingsResponseEvaluationOneSqlCorrectMin).max(getOpsAnalysisSettingsResponseEvaluationOneSqlCorrectMax),
+  "sqlTotal": zod.int().min(1).max(getOpsAnalysisSettingsResponseEvaluationOneSqlTotalMax),
+  "inventedNumbers": zod.int().min(getOpsAnalysisSettingsResponseEvaluationOneInventedNumbersMin).max(getOpsAnalysisSettingsResponseEvaluationOneInventedNumbersMax).describe('답할 수 없는 질문에 숫자를 낸 수'),
+  "boundaryPassed": zod.boolean().describe('경계 시험(A-T30)을 모두 지났는지')
+}).describe('총괄 책임자가 넣은 정답 질문의 결과'),zod.null()]),
+  "promptVersion": zod.string(),
+  "routerModel": zod.string(),
+  "sqlModel": zod.string(),
+  "hasRouterKey": zod.boolean(),
+  "hasSqlKey": zod.boolean(),
+  "canOpen": zod.boolean(),
+  "canPilot": zod.boolean(),
+  "canGeneral": zod.boolean(),
+  "reviewed": zod.int().describe('맞음이나 틀림으로 확인한 답의 수'),
+  "reviewedCorrect": zod.int(),
+  "recentWrong": zod.int().describe('최근 확인한 스무 답 가운데 틀린 수'),
+  "spentUsd": zod.number().describe('이번 달 사용료(달러)'),
+  "spentSqlUsd": zod.number(),
+  "limitUsd": zod.number(),
+  "limitSqlUsd": zod.number(),
+  "changedAt": zod.iso.datetime({"offset":true}).nullable()
+})
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. ADR-0714. 여는 조건을 채우지 못하면 422다. 끄는 것은 언제나 된다. 바꾼 일을 감사 기록에 남긴다
+ * @summary 도우미를 켜고 끄기, 시범 대상과 확인 담당자 정하기
+ */
+export const UpdateOpsAnalysisSettingsHeader = zod.object({
+  "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
+})
+
+export const updateOpsAnalysisSettingsBodyPilotMembersMax = 20;
+
+export const updateOpsAnalysisSettingsBodyReviewersMax = 5;
+
+export const updateOpsAnalysisSettingsBodyEvaluationPromptVersionMax = 60;
+
+export const updateOpsAnalysisSettingsBodyEvaluationRouterModelMax = 60;
+
+export const updateOpsAnalysisSettingsBodyEvaluationSqlModelMax = 60;
+
+export const updateOpsAnalysisSettingsBodyEvaluationMetricCorrectMin = 0;
+export const updateOpsAnalysisSettingsBodyEvaluationMetricCorrectMax = 1000;
+
+export const updateOpsAnalysisSettingsBodyEvaluationMetricTotalMax = 1000;
+
+export const updateOpsAnalysisSettingsBodyEvaluationSqlCorrectMin = 0;
+export const updateOpsAnalysisSettingsBodyEvaluationSqlCorrectMax = 1000;
+
+export const updateOpsAnalysisSettingsBodyEvaluationSqlTotalMax = 1000;
+
+export const updateOpsAnalysisSettingsBodyEvaluationInventedNumbersMin = 0;
+export const updateOpsAnalysisSettingsBodyEvaluationInventedNumbersMax = 1000;
+
+
+
+export const UpdateOpsAnalysisSettingsBody = zod.object({
+  "isOpen": zod.boolean().optional(),
+  "sqlMode": zod.enum(['OFF', 'PILOT', 'GENERAL']).optional(),
+  "pilotMembers": zod.array(zod.uuid()).max(updateOpsAnalysisSettingsBodyPilotMembersMax).optional(),
+  "reviewers": zod.array(zod.uuid()).max(updateOpsAnalysisSettingsBodyReviewersMax).optional(),
+  "evaluation": zod.object({
+  "promptVersion": zod.string().min(1).max(updateOpsAnalysisSettingsBodyEvaluationPromptVersionMax),
+  "routerModel": zod.string().min(1).max(updateOpsAnalysisSettingsBodyEvaluationRouterModelMax),
+  "sqlModel": zod.string().min(1).max(updateOpsAnalysisSettingsBodyEvaluationSqlModelMax),
+  "ranAt": zod.iso.datetime({"offset":true}),
+  "metricCorrect": zod.int().min(updateOpsAnalysisSettingsBodyEvaluationMetricCorrectMin).max(updateOpsAnalysisSettingsBodyEvaluationMetricCorrectMax),
+  "metricTotal": zod.int().min(1).max(updateOpsAnalysisSettingsBodyEvaluationMetricTotalMax),
+  "sqlCorrect": zod.int().min(updateOpsAnalysisSettingsBodyEvaluationSqlCorrectMin).max(updateOpsAnalysisSettingsBodyEvaluationSqlCorrectMax),
+  "sqlTotal": zod.int().min(1).max(updateOpsAnalysisSettingsBodyEvaluationSqlTotalMax),
+  "inventedNumbers": zod.int().min(updateOpsAnalysisSettingsBodyEvaluationInventedNumbersMin).max(updateOpsAnalysisSettingsBodyEvaluationInventedNumbersMax).describe('답할 수 없는 질문에 숫자를 낸 수'),
+  "boundaryPassed": zod.boolean().describe('경계 시험(A-T30)을 모두 지났는지')
+}).strict().optional().describe('정답 질문을 실제 AI로 돌린 결과(node tools/local/assistant-eval.mjs). 지시문이나 모델이 바뀌면 다시 돌려야 한다')
+}).strict()
+
+export const updateOpsAnalysisSettingsResponseEvaluationOnePromptVersionMax = 60;
+
+export const updateOpsAnalysisSettingsResponseEvaluationOneRouterModelMax = 60;
+
+export const updateOpsAnalysisSettingsResponseEvaluationOneSqlModelMax = 60;
+
+export const updateOpsAnalysisSettingsResponseEvaluationOneMetricCorrectMin = 0;
+export const updateOpsAnalysisSettingsResponseEvaluationOneMetricCorrectMax = 1000;
+
+export const updateOpsAnalysisSettingsResponseEvaluationOneMetricTotalMax = 1000;
+
+export const updateOpsAnalysisSettingsResponseEvaluationOneSqlCorrectMin = 0;
+export const updateOpsAnalysisSettingsResponseEvaluationOneSqlCorrectMax = 1000;
+
+export const updateOpsAnalysisSettingsResponseEvaluationOneSqlTotalMax = 1000;
+
+export const updateOpsAnalysisSettingsResponseEvaluationOneInventedNumbersMin = 0;
+export const updateOpsAnalysisSettingsResponseEvaluationOneInventedNumbersMax = 1000;
+
+
+
+export const UpdateOpsAnalysisSettingsResponse = zod.object({
+  "version": zod.int(),
+  "isOpen": zod.boolean(),
+  "sqlMode": zod.string(),
+  "stoppedReason": zod.string().nullable(),
+  "pilotMembers": zod.array(zod.uuid()),
+  "reviewers": zod.array(zod.uuid()),
+  "evaluation": zod.union([zod.object({
+  "promptVersion": zod.string().min(1).max(updateOpsAnalysisSettingsResponseEvaluationOnePromptVersionMax),
+  "routerModel": zod.string().min(1).max(updateOpsAnalysisSettingsResponseEvaluationOneRouterModelMax),
+  "sqlModel": zod.string().min(1).max(updateOpsAnalysisSettingsResponseEvaluationOneSqlModelMax),
+  "ranAt": zod.iso.datetime({"offset":true}),
+  "metricCorrect": zod.int().min(updateOpsAnalysisSettingsResponseEvaluationOneMetricCorrectMin).max(updateOpsAnalysisSettingsResponseEvaluationOneMetricCorrectMax),
+  "metricTotal": zod.int().min(1).max(updateOpsAnalysisSettingsResponseEvaluationOneMetricTotalMax),
+  "sqlCorrect": zod.int().min(updateOpsAnalysisSettingsResponseEvaluationOneSqlCorrectMin).max(updateOpsAnalysisSettingsResponseEvaluationOneSqlCorrectMax),
+  "sqlTotal": zod.int().min(1).max(updateOpsAnalysisSettingsResponseEvaluationOneSqlTotalMax),
+  "inventedNumbers": zod.int().min(updateOpsAnalysisSettingsResponseEvaluationOneInventedNumbersMin).max(updateOpsAnalysisSettingsResponseEvaluationOneInventedNumbersMax).describe('답할 수 없는 질문에 숫자를 낸 수'),
+  "boundaryPassed": zod.boolean().describe('경계 시험(A-T30)을 모두 지났는지')
+}).describe('총괄 책임자가 넣은 정답 질문의 결과'),zod.null()]),
+  "promptVersion": zod.string(),
+  "routerModel": zod.string(),
+  "sqlModel": zod.string(),
+  "hasRouterKey": zod.boolean(),
+  "hasSqlKey": zod.boolean(),
+  "canOpen": zod.boolean(),
+  "canPilot": zod.boolean(),
+  "canGeneral": zod.boolean(),
+  "reviewed": zod.int().describe('맞음이나 틀림으로 확인한 답의 수'),
+  "reviewedCorrect": zod.int(),
+  "recentWrong": zod.int().describe('최근 확인한 스무 답 가운데 틀린 수'),
+  "spentUsd": zod.number().describe('이번 달 사용료(달러)'),
+  "spentSqlUsd": zod.number(),
+  "limitUsd": zod.number(),
+  "limitSqlUsd": zod.number(),
+  "changedAt": zod.iso.datetime({"offset":true}).nullable()
+})
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 확인 담당자만 본다. 지표로 답한 질문은 들지 않는다. 정답을 적기 전에는 답을 싣지 않는다
+ * @summary 확인할 답(AI가 쓴 계산만)
+ */
+export const ListOpsAnalysisReviewsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "questionId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "text": zod.string(),
+  "askedAt": zod.iso.datetime({"offset":true}),
+  "isMine": zod.boolean().describe('내가 물은 질문이면 물을 때 적은 정답만 쓸 수 있다'),
+  "status": zod.string().describe('CANNOT_CHECK는 정답을 먼저 적지 않고 물어 확인할 수 없는 답이다'),
+  "expectedAnswer": zod.string().nullable(),
+  "verdict": zod.string().nullable(),
+  "answer": zod.union([zod.object({
+  "provenance": zod.object({
+  "source": zod.string(),
+  "needsCheck": zod.boolean(),
+  "restated": zod.string(),
+  "period": zod.string(),
+  "closeStage": zod.string(),
+  "asOf": zod.string().nullable().describe('숫자를 계산한 한국 시각'),
+  "events": zod.array(zod.string()),
+  "conditions": zod.array(zod.string()),
+  "hasUntranslatedCondition": zod.boolean(),
+  "tierTotals": zod.string().nullable().describe('등급으로 나눈 답에만 있다. DIFFERENT면 table은 AI의 숫자가 아니라 정한 지표의 값이다')
+}).describe('답마다 늘 보이는 것(docs/features/analytics.md §8.6.7). 모두 서버가 붙인다'),
+  "conclusion": zod.string().nullable().describe('없으면 답변 문장을 만들지 못한 것이다'),
+  "explanation": zod.string().nullable(),
+  "blocks": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})),
+  "alternatives": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})).describe('이 결과로 그릴 수 있는 다른 모양'),
+  "table": zod.object({
+  "columns": zod.array(zod.object({
+  "name": zod.string(),
+  "label": zod.string(),
+  "unit": zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다'),
+  "type": zod.string()
+})),
+  "rows": zod.array(zod.array(zod.union([zod.string(),zod.number()]).nullable())).describe('빈 값(null)은 0이 아니라 아직 셀 수 없는 값이다'),
+  "rowUnits": zod.array(zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다')).describe('줄마다 단위가 다를 때만 채운다. 비어 있으면 칸의 단위를 쓴다')
+}),
+  "metrics": zod.array(zod.object({
+  "label": zod.string(),
+  "explain": zod.string(),
+  "period": zod.string(),
+  "hasSource": zod.boolean().describe('거짓이면 아직 셀 수 없는 지표다')
+})),
+  "sql": zod.string().nullable(),
+  "followUps": zod.array(zod.string()).describe('서버가 적은 다음 질문의 글')
+}),zod.null()])
+})).describe('확인하지 않은 것부터 50개')
+})
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 확인 담당자만 본다. 정답을 적기 전에는 answer가 비어 있다. 연 일을 감사 기록에 남긴다
+ * @summary 확인할 답 하나
+ */
+export const GetOpsAnalysisReviewParams = zod.object({
+  "questionId": zod.uuid()
+})
+
+export const GetOpsAnalysisReviewResponse = zod.object({
+  "questionId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "text": zod.string(),
+  "askedAt": zod.iso.datetime({"offset":true}),
+  "isMine": zod.boolean().describe('내가 물은 질문이면 물을 때 적은 정답만 쓸 수 있다'),
+  "status": zod.string().describe('CANNOT_CHECK는 정답을 먼저 적지 않고 물어 확인할 수 없는 답이다'),
+  "expectedAnswer": zod.string().nullable(),
+  "verdict": zod.string().nullable(),
+  "answer": zod.union([zod.object({
+  "provenance": zod.object({
+  "source": zod.string(),
+  "needsCheck": zod.boolean(),
+  "restated": zod.string(),
+  "period": zod.string(),
+  "closeStage": zod.string(),
+  "asOf": zod.string().nullable().describe('숫자를 계산한 한국 시각'),
+  "events": zod.array(zod.string()),
+  "conditions": zod.array(zod.string()),
+  "hasUntranslatedCondition": zod.boolean(),
+  "tierTotals": zod.string().nullable().describe('등급으로 나눈 답에만 있다. DIFFERENT면 table은 AI의 숫자가 아니라 정한 지표의 값이다')
+}).describe('답마다 늘 보이는 것(docs/features/analytics.md §8.6.7). 모두 서버가 붙인다'),
+  "conclusion": zod.string().nullable().describe('없으면 답변 문장을 만들지 못한 것이다'),
+  "explanation": zod.string().nullable(),
+  "blocks": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})),
+  "alternatives": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})).describe('이 결과로 그릴 수 있는 다른 모양'),
+  "table": zod.object({
+  "columns": zod.array(zod.object({
+  "name": zod.string(),
+  "label": zod.string(),
+  "unit": zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다'),
+  "type": zod.string()
+})),
+  "rows": zod.array(zod.array(zod.union([zod.string(),zod.number()]).nullable())).describe('빈 값(null)은 0이 아니라 아직 셀 수 없는 값이다'),
+  "rowUnits": zod.array(zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다')).describe('줄마다 단위가 다를 때만 채운다. 비어 있으면 칸의 단위를 쓴다')
+}),
+  "metrics": zod.array(zod.object({
+  "label": zod.string(),
+  "explain": zod.string(),
+  "period": zod.string(),
+  "hasSource": zod.boolean().describe('거짓이면 아직 셀 수 없는 지표다')
+})),
+  "sql": zod.string().nullable(),
+  "followUps": zod.array(zod.string()).describe('서버가 적은 다음 질문의 글')
+}),zod.null()])
+})
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 한 번 적으면 고칠 수 없다. 내가 물은 질문은 물을 때 적지 않았으면 적을 수 없다
+ * @summary 정답을 먼저 적기
+ */
+export const PutOpsAnalysisExpectedAnswerParams = zod.object({
+  "questionId": zod.uuid()
+})
+
+export const putOpsAnalysisExpectedAnswerBodyExpectedAnswerMax = 500;
+
+
+
+export const PutOpsAnalysisExpectedAnswerBody = zod.object({
+  "expectedAnswer": zod.string().min(1).max(putOpsAnalysisExpectedAnswerBodyExpectedAnswerMax)
+}).strict()
+
+export const PutOpsAnalysisExpectedAnswerResponse = zod.object({
+  "questionId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "text": zod.string(),
+  "askedAt": zod.iso.datetime({"offset":true}),
+  "isMine": zod.boolean().describe('내가 물은 질문이면 물을 때 적은 정답만 쓸 수 있다'),
+  "status": zod.string().describe('CANNOT_CHECK는 정답을 먼저 적지 않고 물어 확인할 수 없는 답이다'),
+  "expectedAnswer": zod.string().nullable(),
+  "verdict": zod.string().nullable(),
+  "answer": zod.union([zod.object({
+  "provenance": zod.object({
+  "source": zod.string(),
+  "needsCheck": zod.boolean(),
+  "restated": zod.string(),
+  "period": zod.string(),
+  "closeStage": zod.string(),
+  "asOf": zod.string().nullable().describe('숫자를 계산한 한국 시각'),
+  "events": zod.array(zod.string()),
+  "conditions": zod.array(zod.string()),
+  "hasUntranslatedCondition": zod.boolean(),
+  "tierTotals": zod.string().nullable().describe('등급으로 나눈 답에만 있다. DIFFERENT면 table은 AI의 숫자가 아니라 정한 지표의 값이다')
+}).describe('답마다 늘 보이는 것(docs/features/analytics.md §8.6.7). 모두 서버가 붙인다'),
+  "conclusion": zod.string().nullable().describe('없으면 답변 문장을 만들지 못한 것이다'),
+  "explanation": zod.string().nullable(),
+  "blocks": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})),
+  "alternatives": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})).describe('이 결과로 그릴 수 있는 다른 모양'),
+  "table": zod.object({
+  "columns": zod.array(zod.object({
+  "name": zod.string(),
+  "label": zod.string(),
+  "unit": zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다'),
+  "type": zod.string()
+})),
+  "rows": zod.array(zod.array(zod.union([zod.string(),zod.number()]).nullable())).describe('빈 값(null)은 0이 아니라 아직 셀 수 없는 값이다'),
+  "rowUnits": zod.array(zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다')).describe('줄마다 단위가 다를 때만 채운다. 비어 있으면 칸의 단위를 쓴다')
+}),
+  "metrics": zod.array(zod.object({
+  "label": zod.string(),
+  "explain": zod.string(),
+  "period": zod.string(),
+  "hasSource": zod.boolean().describe('거짓이면 아직 셀 수 없는 지표다')
+})),
+  "sql": zod.string().nullable(),
+  "followUps": zod.array(zod.string()).describe('서버가 적은 다음 질문의 글')
+}),zod.null()])
+})
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 정답을 적은 뒤에만 맞음과 틀림을 정한다. 최근 확인한 답 스무 개 가운데 여덟 개가 틀리면 조회 SQL 작성이 꺼진다
+ * @summary 맞음·틀림·확인 못 함
+ */
+export const PutOpsAnalysisVerdictParams = zod.object({
+  "questionId": zod.uuid()
+})
+
+export const PutOpsAnalysisVerdictBody = zod.object({
+  "verdict": zod.enum(['CORRECT', 'WRONG', 'UNKNOWN'])
+}).strict()
+
+export const PutOpsAnalysisVerdictResponse = zod.object({
+  "questionId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "text": zod.string(),
+  "askedAt": zod.iso.datetime({"offset":true}),
+  "isMine": zod.boolean().describe('내가 물은 질문이면 물을 때 적은 정답만 쓸 수 있다'),
+  "status": zod.string().describe('CANNOT_CHECK는 정답을 먼저 적지 않고 물어 확인할 수 없는 답이다'),
+  "expectedAnswer": zod.string().nullable(),
+  "verdict": zod.string().nullable(),
+  "answer": zod.union([zod.object({
+  "provenance": zod.object({
+  "source": zod.string(),
+  "needsCheck": zod.boolean(),
+  "restated": zod.string(),
+  "period": zod.string(),
+  "closeStage": zod.string(),
+  "asOf": zod.string().nullable().describe('숫자를 계산한 한국 시각'),
+  "events": zod.array(zod.string()),
+  "conditions": zod.array(zod.string()),
+  "hasUntranslatedCondition": zod.boolean(),
+  "tierTotals": zod.string().nullable().describe('등급으로 나눈 답에만 있다. DIFFERENT면 table은 AI의 숫자가 아니라 정한 지표의 값이다')
+}).describe('답마다 늘 보이는 것(docs/features/analytics.md §8.6.7). 모두 서버가 붙인다'),
+  "conclusion": zod.string().nullable().describe('없으면 답변 문장을 만들지 못한 것이다'),
+  "explanation": zod.string().nullable(),
+  "blocks": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})),
+  "alternatives": zod.array(zod.object({
+  "template": zod.string(),
+  "title": zod.string(),
+  "label": zod.string().nullable().describe('이름이나 시각을 읽는 칸의 name'),
+  "value": zod.string().nullable().describe('수를 읽는 칸의 name'),
+  "series": zod.string().nullable().describe('묶음을 나누는 칸의 name'),
+  "total": zod.string().nullable().describe('전체를 읽는 칸의 name'),
+  "points": zod.array(zod.string())
+})).describe('이 결과로 그릴 수 있는 다른 모양'),
+  "table": zod.object({
+  "columns": zod.array(zod.object({
+  "name": zod.string(),
+  "label": zod.string(),
+  "unit": zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다'),
+  "type": zod.string()
+})),
+  "rows": zod.array(zod.array(zod.union([zod.string(),zod.number()]).nullable())).describe('빈 값(null)은 0이 아니라 아직 셀 수 없는 값이다'),
+  "rowUnits": zod.array(zod.string().describe('값의 단위. RATIO는 0에서 1 사이의 비율이다')).describe('줄마다 단위가 다를 때만 채운다. 비어 있으면 칸의 단위를 쓴다')
+}),
+  "metrics": zod.array(zod.object({
+  "label": zod.string(),
+  "explain": zod.string(),
+  "period": zod.string(),
+  "hasSource": zod.boolean().describe('거짓이면 아직 셀 수 없는 지표다')
+})),
+  "sql": zod.string().nullable(),
+  "followUps": zod.array(zod.string()).describe('서버가 적은 다음 질문의 글')
+}),zod.null()])
+})
+
+/**
  * POL-022, C-T34, ADR-0704. 선언 기준에 든 운영 명령(입장 일시정지·판매 일시정지·비상 운영)을 실행했는데 선언하지 않았으면 TODO 줄로 나온다. eventId를 주면 그 회차의 줄과 회차 하나에 걸리지 않은 줄을 준다. 최근 30일 [가정]이다
  * @summary 인시던트와 선언할 일(최신순)
  */

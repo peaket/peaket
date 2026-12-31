@@ -15,7 +15,7 @@
 
 ### 답을 아는 시험 회차
 
-매진, 비매진, 자동 배정, 매표소 판매, 취소가 많은 회차, 회차 전체가 취소된 공연, 같은 공연의 앞 회차까지 일곱을 로컬 분석 저장소에 싣고, 운영과 같은 마감을 돌려 숫자가 답과 같은지 본다. 모델을 고치면 다시 돌린다. 로컬 ClickHouse 컨테이너와 dbt, 서비스 빌드(`pnpm build`)가 있어야 한다. 다른 회차의 자료는 건드리지 않는다.
+매진, 비매진, 자동 배정, 매표소 판매, 취소가 많은 회차, 회차 전체가 취소된 공연, 같은 공연의 앞 회차까지 일곱과, 매진 회차에서 이름만 지시문으로 바꾼 회차 하나를 로컬 분석 저장소에 싣고, 운영과 같은 마감을 돌려 숫자가 답과 같은지 본다. 모델을 고치면 다시 돌린다. 로컬 ClickHouse 컨테이너와 dbt, 서비스 빌드(`pnpm build`)가 있어야 한다. 다른 회차의 자료는 건드리지 않는다.
 
 ```bash
 node tools/local/warehouse-fixtures.mjs load     # 싣고 마감하고 견준다(20분 안팎)
@@ -24,6 +24,17 @@ node tools/local/warehouse-fixtures.mjs remove   # 시험 회차만 지우기
 ```
 
 모델을 고치는 중에는 개발 서버의 마감이 같은 저장소의 뷰를 덮어쓴다. 따로 띄운 ClickHouse에 돌리려면 `PEAKET_FIXTURE_CLICKHOUSE=<컨테이너 이름>:<호스트 포트>`를 준다.
+
+### 분석 도우미의 자료(F-04-32, ADR-0669)
+
+- AI에 보이는 뷰: `models/metrics/assistant/ast_*.sql` 열하나와 설명 `_schema.yml`. 지표를 부르는 말과 기간은 `models/metrics/metrics.yml`에 있다. 고친 뒤 `node tools/ci/assistant-guide.mjs --write`로 ops-svc가 읽는 설명을 다시 만든다(`--write`가 없으면 견주기만 한다).
+- AI에 보이는 예시는 `assistant/examples.yml`, 시험에 쓰는 정답 질문 120개는 `assistant/golden-questions.yml`이다. 둘에 같은 질문이나 SQL이 있으면 시험이 실패한다.
+
+```bash
+node tools/local/assistant-eval.mjs answers      # 정답 SQL이 모두 도는지. AI를 부르지 않는다
+node tools/local/assistant-eval.mjs rehearse     # 흉내 AI로 채점기 보기. 돈이 들지 않는다
+node tools/local/assistant-eval.mjs run --yes    # 실제 AI로 재기. 접속 키 둘이 있어야 하고 돈이 든다
+```
 
 ## dbt 실행
 

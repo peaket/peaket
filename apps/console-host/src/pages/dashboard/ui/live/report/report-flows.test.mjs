@@ -297,3 +297,31 @@ test('C-T34 SCR-029 운영자에게는 할 일만 보이고 선언 단추가 없
   assert.equal(s.buttons('선언하기').length, 0);
   assert.equal(s.buttons('인시던트 선언').length, 0);
 });
+
+test('A-T31 SCR-029 리포트 아래에 고정한 차트가 이 회차의 값으로 보이고, 이 회차에 없는 이름이면 그렇다고 알린다', async (t) => {
+  const [P1, P2] = ['aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002'];
+  const pin = (pinId, title) => ({ pinId, title, createdAt: '2026-12-31T00:00:00.000Z' });
+  const drawn = {
+    pinId: P1, title: '등급별 판 좌석', state: 'READY', missingName: null,
+    provenance: { source: 'AI_SQL', needsCheck: true, restated: '등급마다 판 좌석', period: '오픈 뒤 0~9분', closeStage: '최종(R3)', asOf: null, events: ['겨울 콘서트'], conditions: ['오픈 뒤 0~9분'], hasUntranslatedCondition: false, tierTotals: null },
+    block: { template: 'bars', title: '등급별 판 좌석', label: 't', value: 'n', series: null, total: null, points: [] },
+    table: { columns: [{ name: 't', label: '등급', unit: 'NONE', type: 'TEXT' }, { name: 'n', label: '판 좌석', unit: 'SEAT', type: 'NUMBER' }], rows: [['VIP석', 31]], rowUnits: [] },
+  };
+  const s = await openReport(t, {
+    'GET /v1/ops/analysis-assistant': ok({ state: 'READY', canUseSql: false, isReviewer: false, canManage: false, remainingToday: 50, suggestions: [] }),
+    'GET /v1/ops/analysis-pins': ok({ items: [pin(P1, '등급별 판 좌석'), pin(P2, 'VIP 판매')] }),
+    [`GET /v1/ops/events/${E}/analysis-pins/${P1}`]: ok(drawn),
+    [`GET /v1/ops/events/${E}/analysis-pins/${P2}`]: ok({ pinId: P2, title: 'VIP 판매', state: 'NAME_NOT_IN_EVENT', missingName: 'VIP석', provenance: null, block: null, table: null }),
+  });
+  await s.until(() => s.text().includes('31석') && s.text().includes("이 회차에는 'VIP석'이(가) 없습니다"), '고정한 차트');
+  assert.match(s.text(), /AI가 쓴 계산확인 필요/);
+});
+
+test('A-T31 SCR-029 급한 탭(T=0·판매 중)에서는 분석 도우미를 숨기고 종료 후 탭에서는 보인다', async (t) => {
+  const { useAssistantStore } = await import('../../../../../widgets/analysis-assistant/model/assistant-store.ts');
+  for (const [tab, isHidden] of [['t0', true], ['live', true], ['after', false]]) {
+    const s = await openReport(t, { url: `/dashboard?event=${E}&tab=${tab}` });
+    await s.settle();
+    assert.equal(useAssistantStore.getState().isHidden, isHidden, tab);
+  }
+});

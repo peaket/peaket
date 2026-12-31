@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useSearchParams } from 'react-router';
 import { EventStart, useSelectedEvent } from '@/features/event-picker';
+import { useHideAssistant } from '@/widgets/analysis-assistant';
 import { useHost } from '@/features/preview-host';
 import { reloadAlerts } from '@/shared/api/live';
 import { readinessQuery } from '@/shared/api/readiness-query';
@@ -92,6 +93,8 @@ function EventBoard({ eventId, role }: { eventId: string; role: string }) {
   const byStage = data ? now : 't0';
   const tab = isTabKey(asked) ? asked : byStage;
   const isDeciding = !isTabKey(asked) && isPending;
+  // 급한 조작과 경보를 가리지 않게, 어느 탭인지 정해지기 전에도 숨긴다(ADR-0669 결정 1)
+  useHideAssistant(isDeciding || tab === 't0' || tab === 'live');
   return (
     <>
       <LiveTabs selected={isDeciding ? null : tab} now={now} />

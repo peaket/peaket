@@ -56,6 +56,12 @@ def statements(sql: str) -> list[str]:
     return out
 
 
+def make_assistant_owner(ch) -> None:
+    """분석 도우미 뷰(ast_*)의 주인. 운영에서는 data/clickhouse/analytics/0006이 dbt보다 먼저 만든다. 주인이 없으면 뷰를 만들지 못한다"""
+    ch.command('CREATE USER IF NOT EXISTS an_assistant_owner HOST NONE')
+    ch.command('GRANT SELECT ON gold.* TO an_assistant_owner')
+
+
 def ms(dt: datetime) -> int:
     return int(dt.timestamp() * 1000)
 
@@ -82,6 +88,7 @@ class DbtModels(unittest.TestCase):
                 if time.time() > end:
                     raise
                 time.sleep(0.5)
+        make_assistant_owner(cls.ch)
         for f in sorted((DATA / 'clickhouse' / 'bronze').glob('*.sql')):
             for s in statements(f.read_text(encoding='utf-8')):
                 cls.ch.command(s)

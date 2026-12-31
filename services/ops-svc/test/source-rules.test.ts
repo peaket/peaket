@@ -40,7 +40,7 @@ const screens = sourcesOf(SCREENS);
 const servers = sourcesOf(SERVERS);
 const all = [...screens, ...servers];
 /** 서버 코드가 글로 적은 바깥 호스트(배포 값으로 받지 않는 것) */
-const EXTERNAL_HOSTS: readonly string[] = ['api.github.com', 'challenges.cloudflare.com'];
+const EXTERNAL_HOSTS: readonly string[] = ['api.anthropic.com', 'api.deepseek.com', 'api.github.com', 'challenges.cloudflare.com'];
 const fanWeb = sourcesOf(FAN_WEB);
 const hits = (list: readonly Source[], re: RegExp) => list.flatMap((s) => s.text.split('\n').flatMap((l, i) => (re.test(l) ? [`${s.file}:${i + 1} ${l.trim().slice(0, 120)}`] : [])));
 
@@ -164,7 +164,7 @@ describe('코드 규칙', () => {
   test('SRC ⑲ [ASVS v5.0.0-13.2.4] 서버 코드에 적힌 바깥 호스트는 정한 목록뿐이다. 나머지 주소는 배포 값에서만 온다', () => {
     const hosts = new Set(servers.flatMap((s) => [...s.text.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1]!.toLowerCase())));
     const outside = [...hosts].filter((h) => !/^(127\.0\.0\.1|localhost|[\w-]+)$|\.(invalid|local|example|svc)$/.test(h) || /\.com$|\.org$|\.kr$|\.net$/.test(h));
-    // GitHub는 CI 신호 읽기, Cloudflare는 사람 확인 결과의 서버 검증이다
+    // GitHub는 CI 신호 읽기, Cloudflare는 사람 확인 결과의 서버 검증, Anthropic과 DeepSeek는 분석 도우미의 AI다(ADR-0669·0716)
     expect(outside.sort()).toEqual(EXTERNAL_HOSTS);
   });
 

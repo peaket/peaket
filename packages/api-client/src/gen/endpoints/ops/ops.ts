@@ -47,6 +47,22 @@ import type {
   AdminSessionSelf,
   AdminUnlockCreate,
   AdminUnlockLinkCreate,
+  AnalysisAssistant,
+  AnalysisConversation,
+  AnalysisConversationList,
+  AnalysisExpectedAnswer,
+  AnalysisFeedback,
+  AnalysisPin,
+  AnalysisPinCreate,
+  AnalysisPinList,
+  AnalysisPinView,
+  AnalysisQuestion,
+  AnalysisQuestionCreate,
+  AnalysisReview,
+  AnalysisReviewList,
+  AnalysisSettings,
+  AnalysisSettingsUpdate,
+  AnalysisVerdict,
   ApprovalDecisionBody,
   ApprovalRequest,
   ApprovalRequestInput,
@@ -9664,6 +9680,1044 @@ export const getOpsEventReport = async (eventId: string,
     method: 'GET'
 
 
+  }
+);}
+
+
+export type getOpsAnalysisAssistantResponse200 = {
+  data: AnalysisAssistant
+  status: 200
+}
+
+export type getOpsAnalysisAssistantResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsAnalysisAssistantResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsAnalysisAssistantResponseSuccess = (getOpsAnalysisAssistantResponse200) & {
+  headers: Headers;
+};
+export type getOpsAnalysisAssistantResponseError = (getOpsAnalysisAssistantResponse401 | getOpsAnalysisAssistantResponse403) & {
+  headers: Headers;
+};
+
+export const getGetOpsAnalysisAssistantUrl = () => {
+
+
+
+
+  return `/v1/ops/analysis-assistant`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 켜져 있는지, 조회 SQL 작성을 쓸 수 있는 사람인지, 오늘 남은 횟수, 자주 묻는 질문을 준다. AI의 접속 키나 모델 이름은 싣지 않는다
+ * @summary 분석 도우미를 쓸 수 있는지
+ */
+export const getOpsAnalysisAssistant = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsAnalysisAssistantResponseSuccess> => {
+
+  return orvalFetch<getOpsAnalysisAssistantResponseSuccess>(getGetOpsAnalysisAssistantUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createOpsAnalysisQuestionResponse202 = {
+  data: AnalysisQuestion
+  status: 202
+}
+
+export type createOpsAnalysisQuestionResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsAnalysisQuestionResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsAnalysisQuestionResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsAnalysisQuestionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsAnalysisQuestionResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsAnalysisQuestionResponse429 = {
+  data: ProblemResponse
+  status: 429
+}
+
+export type createOpsAnalysisQuestionResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsAnalysisQuestionResponseSuccess = (createOpsAnalysisQuestionResponse202) & {
+  headers: Headers;
+};
+export type createOpsAnalysisQuestionResponseError = (createOpsAnalysisQuestionResponse400 | createOpsAnalysisQuestionResponse401 | createOpsAnalysisQuestionResponse403 | createOpsAnalysisQuestionResponse404 | createOpsAnalysisQuestionResponse409 | createOpsAnalysisQuestionResponse429 | createOpsAnalysisQuestionResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsAnalysisQuestionUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/ops/events/${encodeURIComponent(String(eventId))}/analysis-questions`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 접수만 하고 답은 뒤에서 만든다. 화면이 GET으로 되묻는다. 전화번호·이메일 모양은 저장하기 전에 가린다. 계정마다 한 번에 질문 하나만 돌고, 같은 질문을 두 번 보내면 둘째는 409라 멱등 키를 받지 않는다. 확인 담당자가 스스로 물을 때는 expectedAnswer에 정답을 먼저 적는다
+ * @summary 질문 접수
+ */
+export const createOpsAnalysisQuestion = async (eventId: string,
+    analysisQuestionCreate: AnalysisQuestionCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsAnalysisQuestionResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsAnalysisQuestionResponseSuccess>(getCreateOpsAnalysisQuestionUrl(eventId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(analysisQuestionCreate)
+  }
+);}
+
+
+export type getOpsAnalysisQuestionResponse200 = {
+  data: AnalysisQuestion
+  status: 200
+}
+
+export type getOpsAnalysisQuestionResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsAnalysisQuestionResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsAnalysisQuestionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsAnalysisQuestionResponseSuccess = (getOpsAnalysisQuestionResponse200) & {
+  headers: Headers;
+};
+export type getOpsAnalysisQuestionResponseError = (getOpsAnalysisQuestionResponse401 | getOpsAnalysisQuestionResponse403 | getOpsAnalysisQuestionResponse404) & {
+  headers: Headers;
+};
+
+export const getGetOpsAnalysisQuestionUrl = (questionId: string,) => {
+
+
+
+
+  return `/v1/ops/analysis-questions/${encodeURIComponent(String(questionId))}`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 물은 사람만 본다. 확인 담당자는 analysis-reviews로 본다
+ * @summary 질문의 진행과 답
+ */
+export const getOpsAnalysisQuestion = async (questionId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsAnalysisQuestionResponseSuccess> => {
+
+  return orvalFetch<getOpsAnalysisQuestionResponseSuccess>(getGetOpsAnalysisQuestionUrl(questionId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createOpsAnalysisCancellationResponse200 = {
+  data: AnalysisQuestion
+  status: 200
+}
+
+export type createOpsAnalysisCancellationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsAnalysisCancellationResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsAnalysisCancellationResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsAnalysisCancellationResponseSuccess = (createOpsAnalysisCancellationResponse200) & {
+  headers: Headers;
+};
+export type createOpsAnalysisCancellationResponseError = (createOpsAnalysisCancellationResponse401 | createOpsAnalysisCancellationResponse403 | createOpsAnalysisCancellationResponse404) & {
+  headers: Headers;
+};
+
+export const getCreateOpsAnalysisCancellationUrl = (questionId: string,) => {
+
+
+
+
+  return `/v1/ops/analysis-questions/${encodeURIComponent(String(questionId))}/cancellation`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. AI 호출과 질의를 끊고 그 뒤에 온 답은 저장하지 않는다. 이미 끝난 질문이면 끝난 그대로 준다
+ * @summary 답 만들기 중지
+ */
+export const createOpsAnalysisCancellation = async (questionId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsAnalysisCancellationResponseSuccess> => {
+
+  return orvalFetch<createOpsAnalysisCancellationResponseSuccess>(getCreateOpsAnalysisCancellationUrl(questionId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+export type putOpsAnalysisFeedbackResponse200 = {
+  data: AnalysisQuestion
+  status: 200
+}
+
+export type putOpsAnalysisFeedbackResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putOpsAnalysisFeedbackResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type putOpsAnalysisFeedbackResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putOpsAnalysisFeedbackResponseSuccess = (putOpsAnalysisFeedbackResponse200) & {
+  headers: Headers;
+};
+export type putOpsAnalysisFeedbackResponseError = (putOpsAnalysisFeedbackResponse401 | putOpsAnalysisFeedbackResponse403 | putOpsAnalysisFeedbackResponse404) & {
+  headers: Headers;
+};
+
+export const getPutOpsAnalysisFeedbackUrl = (questionId: string,) => {
+
+
+
+
+  return `/v1/ops/analysis-questions/${encodeURIComponent(String(questionId))}/feedback`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 문제를 찾는 참고로만 쓴다. 정식 공개를 정하는 확인은 analysis-reviews다
+ * @summary 맞아요·틀려요
+ */
+export const putOpsAnalysisFeedback = async (questionId: string,
+    analysisFeedback: AnalysisFeedback, options?: Parameters<typeof orvalFetch>[1]): Promise<putOpsAnalysisFeedbackResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<putOpsAnalysisFeedbackResponseSuccess>(getPutOpsAnalysisFeedbackUrl(questionId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(analysisFeedback)
+  }
+);}
+
+
+export type createOpsAnalysisExportResponse200 = {
+  data: string
+  status: 200
+}
+
+export type createOpsAnalysisExportResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsAnalysisExportResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsAnalysisExportResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsAnalysisExportResponseSuccess = (createOpsAnalysisExportResponse200) & {
+  headers: Headers;
+};
+export type createOpsAnalysisExportResponseError = (createOpsAnalysisExportResponse401 | createOpsAnalysisExportResponse403 | createOpsAnalysisExportResponse404) & {
+  headers: Headers;
+};
+
+export const getCreateOpsAnalysisExportUrl = (questionId: string,) => {
+
+
+
+
+  return `/v1/ops/analysis-questions/${encodeURIComponent(String(questionId))}/exports`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 화면에 보이는 결과만 담는다. AI가 쓴 계산이면 파일 이름에 ai-query가 들고 첫 줄에 정산과 파트너 보고에 쓰지 말라고 적는다. 내려받은 일을 감사 기록에 남긴다
+ * @summary 답의 표를 CSV로 받기
+ */
+export const createOpsAnalysisExport = async (questionId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsAnalysisExportResponseSuccess> => {
+
+  return orvalFetch<createOpsAnalysisExportResponseSuccess>(getCreateOpsAnalysisExportUrl(questionId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+export type listOpsAnalysisConversationsResponse200 = {
+  data: AnalysisConversationList
+  status: 200
+}
+
+export type listOpsAnalysisConversationsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listOpsAnalysisConversationsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsAnalysisConversationsResponseSuccess = (listOpsAnalysisConversationsResponse200) & {
+  headers: Headers;
+};
+export type listOpsAnalysisConversationsResponseError = (listOpsAnalysisConversationsResponse401 | listOpsAnalysisConversationsResponse403) & {
+  headers: Headers;
+};
+
+export const getListOpsAnalysisConversationsUrl = () => {
+
+
+
+
+  return `/v1/ops/analysis-conversations`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 새것부터 50개
+ * @summary 내 지난 대화
+ */
+export const listOpsAnalysisConversations = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsAnalysisConversationsResponseSuccess> => {
+
+  return orvalFetch<listOpsAnalysisConversationsResponseSuccess>(getListOpsAnalysisConversationsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type getOpsAnalysisConversationResponse200 = {
+  data: AnalysisConversation
+  status: 200
+}
+
+export type getOpsAnalysisConversationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsAnalysisConversationResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsAnalysisConversationResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsAnalysisConversationResponseSuccess = (getOpsAnalysisConversationResponse200) & {
+  headers: Headers;
+};
+export type getOpsAnalysisConversationResponseError = (getOpsAnalysisConversationResponse401 | getOpsAnalysisConversationResponse403 | getOpsAnalysisConversationResponse404) & {
+  headers: Headers;
+};
+
+export const getGetOpsAnalysisConversationUrl = (conversationId: string,) => {
+
+
+
+
+  return `/v1/ops/analysis-conversations/${encodeURIComponent(String(conversationId))}`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 그때의 결과와 마감 단계를 그대로 준다. 다시 셈하지 않는다
+ * @summary 지난 대화의 질문과 답
+ */
+export const getOpsAnalysisConversation = async (conversationId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsAnalysisConversationResponseSuccess> => {
+
+  return orvalFetch<getOpsAnalysisConversationResponseSuccess>(getGetOpsAnalysisConversationUrl(conversationId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type listOpsAnalysisPinsResponse200 = {
+  data: AnalysisPinList
+  status: 200
+}
+
+export type listOpsAnalysisPinsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listOpsAnalysisPinsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsAnalysisPinsResponseSuccess = (listOpsAnalysisPinsResponse200) & {
+  headers: Headers;
+};
+export type listOpsAnalysisPinsResponseError = (listOpsAnalysisPinsResponse401 | listOpsAnalysisPinsResponse403) & {
+  headers: Headers;
+};
+
+export const getListOpsAnalysisPinsUrl = () => {
+
+
+
+
+  return `/v1/ops/analysis-pins`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 만든 사람에게만 보인다
+ * @summary 내가 고정한 차트
+ */
+export const listOpsAnalysisPins = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsAnalysisPinsResponseSuccess> => {
+
+  return orvalFetch<listOpsAnalysisPinsResponseSuccess>(getListOpsAnalysisPinsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createOpsAnalysisPinResponse201 = {
+  data: AnalysisPin
+  status: 201
+}
+
+export type createOpsAnalysisPinResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsAnalysisPinResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsAnalysisPinResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsAnalysisPinResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsAnalysisPinResponseSuccess = (createOpsAnalysisPinResponse201) & {
+  headers: Headers;
+};
+export type createOpsAnalysisPinResponseError = (createOpsAnalysisPinResponse401 | createOpsAnalysisPinResponse403 | createOpsAnalysisPinResponse404 | createOpsAnalysisPinResponse409) & {
+  headers: Headers;
+};
+
+export const getCreateOpsAnalysisPinUrl = () => {
+
+
+
+
+  return `/v1/ops/analysis-pins`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 그림 하나와 셈하는 방법만 남긴다. 결론과 설명은 다른 회차에서 틀릴 수 있어 남기지 않는다
+ * @summary 차트 고정하기
+ */
+export const createOpsAnalysisPin = async (analysisPinCreate: AnalysisPinCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsAnalysisPinResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsAnalysisPinResponseSuccess>(getCreateOpsAnalysisPinUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(analysisPinCreate)
+  }
+);}
+
+
+export type deleteOpsAnalysisPinResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteOpsAnalysisPinResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type deleteOpsAnalysisPinResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type deleteOpsAnalysisPinResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type deleteOpsAnalysisPinResponseSuccess = (deleteOpsAnalysisPinResponse204) & {
+  headers: Headers;
+};
+export type deleteOpsAnalysisPinResponseError = (deleteOpsAnalysisPinResponse401 | deleteOpsAnalysisPinResponse403 | deleteOpsAnalysisPinResponse404) & {
+  headers: Headers;
+};
+
+export const getDeleteOpsAnalysisPinUrl = (pinId: string,) => {
+
+
+
+
+  return `/v1/ops/analysis-pins/${encodeURIComponent(String(pinId))}`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 다시 보내도 같다
+ * @summary 고정 풀기
+ */
+export const deleteOpsAnalysisPin = async (pinId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deleteOpsAnalysisPinResponseSuccess> => {
+
+  return orvalFetch<deleteOpsAnalysisPinResponseSuccess>(getDeleteOpsAnalysisPinUrl(pinId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+export type getOpsEventAnalysisPinResponse200 = {
+  data: AnalysisPinView
+  status: 200
+}
+
+export type getOpsEventAnalysisPinResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsEventAnalysisPinResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsEventAnalysisPinResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsEventAnalysisPinResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type getOpsEventAnalysisPinResponseSuccess = (getOpsEventAnalysisPinResponse200) & {
+  headers: Headers;
+};
+export type getOpsEventAnalysisPinResponseError = (getOpsEventAnalysisPinResponse401 | getOpsEventAnalysisPinResponse403 | getOpsEventAnalysisPinResponse404 | getOpsEventAnalysisPinResponse503) & {
+  headers: Headers;
+};
+
+export const getGetOpsEventAnalysisPinUrl = (eventId: string,
+    pinId: string,) => {
+
+
+
+
+  return `/v1/ops/events/${encodeURIComponent(String(eventId))}/analysis-pins/${encodeURIComponent(String(pinId))}`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. AI를 부르지 않는다. 저장한 계산을 다시 검사하고 실행한다
+ * @summary 고정한 차트를 이 회차의 값으로 보기
+ */
+export const getOpsEventAnalysisPin = async (eventId: string,
+    pinId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsEventAnalysisPinResponseSuccess> => {
+
+  return orvalFetch<getOpsEventAnalysisPinResponseSuccess>(getGetOpsEventAnalysisPinUrl(eventId,pinId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type getOpsAnalysisSettingsResponse200 = {
+  data: AnalysisSettings
+  status: 200
+}
+
+export type getOpsAnalysisSettingsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsAnalysisSettingsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsAnalysisSettingsResponseSuccess = (getOpsAnalysisSettingsResponse200) & {
+  headers: Headers;
+};
+export type getOpsAnalysisSettingsResponseError = (getOpsAnalysisSettingsResponse401 | getOpsAnalysisSettingsResponse403) & {
+  headers: Headers;
+};
+
+export const getGetOpsAnalysisSettingsUrl = () => {
+
+
+
+
+  return `/v1/ops/analysis-settings`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. ADR-0714. 여는 데 필요한 정답 질문 결과와 사람이 확인한 답의 수, 이번 달 사용료를 함께 준다
+ * @summary 분석 도우미의 설정과 여는 조건
+ */
+export const getOpsAnalysisSettings = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsAnalysisSettingsResponseSuccess> => {
+
+  return orvalFetch<getOpsAnalysisSettingsResponseSuccess>(getGetOpsAnalysisSettingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type updateOpsAnalysisSettingsResponse200 = {
+  data: AnalysisSettings
+  status: 200
+}
+
+export type updateOpsAnalysisSettingsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type updateOpsAnalysisSettingsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type updateOpsAnalysisSettingsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type updateOpsAnalysisSettingsResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
+export type updateOpsAnalysisSettingsResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type updateOpsAnalysisSettingsResponse428 = {
+  data: ProblemResponse
+  status: 428
+}
+
+export type updateOpsAnalysisSettingsResponseSuccess = (updateOpsAnalysisSettingsResponse200) & {
+  headers: Headers;
+};
+export type updateOpsAnalysisSettingsResponseError = (updateOpsAnalysisSettingsResponse400 | updateOpsAnalysisSettingsResponse401 | updateOpsAnalysisSettingsResponse403 | updateOpsAnalysisSettingsResponse412 | updateOpsAnalysisSettingsResponse422 | updateOpsAnalysisSettingsResponse428) & {
+  headers: Headers;
+};
+
+export const getUpdateOpsAnalysisSettingsUrl = () => {
+
+
+
+
+  return `/v1/ops/analysis-settings`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. ADR-0714. 여는 조건을 채우지 못하면 422다. 끄는 것은 언제나 된다. 바꾼 일을 감사 기록에 남긴다
+ * @summary 도우미를 켜고 끄기, 시범 대상과 확인 담당자 정하기
+ */
+export const updateOpsAnalysisSettings = async (analysisSettingsUpdate: AnalysisSettingsUpdate, options?: Parameters<typeof orvalFetch>[1]): Promise<updateOpsAnalysisSettingsResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<updateOpsAnalysisSettingsResponseSuccess>(getUpdateOpsAnalysisSettingsUrl(),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(analysisSettingsUpdate)
+  }
+);}
+
+
+export type listOpsAnalysisReviewsResponse200 = {
+  data: AnalysisReviewList
+  status: 200
+}
+
+export type listOpsAnalysisReviewsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listOpsAnalysisReviewsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsAnalysisReviewsResponseSuccess = (listOpsAnalysisReviewsResponse200) & {
+  headers: Headers;
+};
+export type listOpsAnalysisReviewsResponseError = (listOpsAnalysisReviewsResponse401 | listOpsAnalysisReviewsResponse403) & {
+  headers: Headers;
+};
+
+export const getListOpsAnalysisReviewsUrl = () => {
+
+
+
+
+  return `/v1/ops/analysis-reviews`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 확인 담당자만 본다. 지표로 답한 질문은 들지 않는다. 정답을 적기 전에는 답을 싣지 않는다
+ * @summary 확인할 답(AI가 쓴 계산만)
+ */
+export const listOpsAnalysisReviews = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsAnalysisReviewsResponseSuccess> => {
+
+  return orvalFetch<listOpsAnalysisReviewsResponseSuccess>(getListOpsAnalysisReviewsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type getOpsAnalysisReviewResponse200 = {
+  data: AnalysisReview
+  status: 200
+}
+
+export type getOpsAnalysisReviewResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsAnalysisReviewResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsAnalysisReviewResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsAnalysisReviewResponseSuccess = (getOpsAnalysisReviewResponse200) & {
+  headers: Headers;
+};
+export type getOpsAnalysisReviewResponseError = (getOpsAnalysisReviewResponse401 | getOpsAnalysisReviewResponse403 | getOpsAnalysisReviewResponse404) & {
+  headers: Headers;
+};
+
+export const getGetOpsAnalysisReviewUrl = (questionId: string,) => {
+
+
+
+
+  return `/v1/ops/analysis-reviews/${encodeURIComponent(String(questionId))}`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 확인 담당자만 본다. 정답을 적기 전에는 answer가 비어 있다. 연 일을 감사 기록에 남긴다
+ * @summary 확인할 답 하나
+ */
+export const getOpsAnalysisReview = async (questionId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsAnalysisReviewResponseSuccess> => {
+
+  return orvalFetch<getOpsAnalysisReviewResponseSuccess>(getGetOpsAnalysisReviewUrl(questionId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type putOpsAnalysisExpectedAnswerResponse200 = {
+  data: AnalysisReview
+  status: 200
+}
+
+export type putOpsAnalysisExpectedAnswerResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putOpsAnalysisExpectedAnswerResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type putOpsAnalysisExpectedAnswerResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putOpsAnalysisExpectedAnswerResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type putOpsAnalysisExpectedAnswerResponseSuccess = (putOpsAnalysisExpectedAnswerResponse200) & {
+  headers: Headers;
+};
+export type putOpsAnalysisExpectedAnswerResponseError = (putOpsAnalysisExpectedAnswerResponse401 | putOpsAnalysisExpectedAnswerResponse403 | putOpsAnalysisExpectedAnswerResponse404 | putOpsAnalysisExpectedAnswerResponse409) & {
+  headers: Headers;
+};
+
+export const getPutOpsAnalysisExpectedAnswerUrl = (questionId: string,) => {
+
+
+
+
+  return `/v1/ops/analysis-reviews/${encodeURIComponent(String(questionId))}/expected-answer`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 한 번 적으면 고칠 수 없다. 내가 물은 질문은 물을 때 적지 않았으면 적을 수 없다
+ * @summary 정답을 먼저 적기
+ */
+export const putOpsAnalysisExpectedAnswer = async (questionId: string,
+    analysisExpectedAnswer: AnalysisExpectedAnswer, options?: Parameters<typeof orvalFetch>[1]): Promise<putOpsAnalysisExpectedAnswerResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<putOpsAnalysisExpectedAnswerResponseSuccess>(getPutOpsAnalysisExpectedAnswerUrl(questionId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(analysisExpectedAnswer)
+  }
+);}
+
+
+export type putOpsAnalysisVerdictResponse200 = {
+  data: AnalysisReview
+  status: 200
+}
+
+export type putOpsAnalysisVerdictResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putOpsAnalysisVerdictResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type putOpsAnalysisVerdictResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putOpsAnalysisVerdictResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type putOpsAnalysisVerdictResponseSuccess = (putOpsAnalysisVerdictResponse200) & {
+  headers: Headers;
+};
+export type putOpsAnalysisVerdictResponseError = (putOpsAnalysisVerdictResponse401 | putOpsAnalysisVerdictResponse403 | putOpsAnalysisVerdictResponse404 | putOpsAnalysisVerdictResponse409) & {
+  headers: Headers;
+};
+
+export const getPutOpsAnalysisVerdictUrl = (questionId: string,) => {
+
+
+
+
+  return `/v1/ops/analysis-reviews/${encodeURIComponent(String(questionId))}/verdict`
+}
+
+/**
+ * FR-068, SCR-029, ADR-0669, docs/features/analytics.md §8.6. 정답을 적은 뒤에만 맞음과 틀림을 정한다. 최근 확인한 답 스무 개 가운데 여덟 개가 틀리면 조회 SQL 작성이 꺼진다
+ * @summary 맞음·틀림·확인 못 함
+ */
+export const putOpsAnalysisVerdict = async (questionId: string,
+    analysisVerdict: AnalysisVerdict, options?: Parameters<typeof orvalFetch>[1]): Promise<putOpsAnalysisVerdictResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<putOpsAnalysisVerdictResponseSuccess>(getPutOpsAnalysisVerdictUrl(questionId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(analysisVerdict)
   }
 );}
 

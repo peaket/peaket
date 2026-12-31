@@ -9,6 +9,7 @@ import { isDesignationChoice, isRole, operatorOfSession } from '@/entities/opera
 import { BOARD_BADGES, liveBadges, navFor, navKeyFor, tabKeyFor, tabsFor } from '@/shared/config/nav';
 import { useLayout } from '@/shared/lib/layout';
 import { clearUiPrefs, useBodyTheme, useResolvedTheme, useUiPrefs } from '@/shared/lib/theme';
+import { AssistantDock, assistant } from '@/widgets/analysis-assistant';
 import { EventPickerDialog, useChooseEvent, useEventLabel } from '@/features/event-picker';
 import { useBoardHost, useHost, useHostStore } from '@/features/preview-host';
 import { hostActions, useLiveHost } from '@/shared/model/live-host';
@@ -175,6 +176,7 @@ export function ConsoleLayout() {
       onIdentityChange(() => {
         stopLive();
         hostActions.forgetPerson();
+        assistant.forget();
       }),
     [],
   );
@@ -358,6 +360,7 @@ export function ConsoleLayout() {
         >
           <Outlet />
         </ConsoleShell>
+        {board ? null : <AssistantDock />}
         {isPickingEvent ? (
           <EventPickerDialog
             selectedId={host.scope.eventId}

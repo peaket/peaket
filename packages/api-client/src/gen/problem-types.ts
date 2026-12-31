@@ -26,6 +26,13 @@ export type ProblemType =
   | 'already-reported'
   | 'already-verified'
   | 'already-waiting'
+  | 'analysis-assistant-closed'
+  | 'analysis-limit-reached'
+  | 'analysis-pin-limit'
+  | 'analysis-question-running'
+  | 'analysis-review-not-assigned'
+  | 'analysis-review-state'
+  | 'analysis-settings-not-ready'
   | 'anchor-unavailable'
   | 'appeal-body-too-long'
   | 'appeal-content-invalid'
@@ -709,6 +716,13 @@ export const PROBLEM_TYPES = {
   'already-reported': { status: 409, title: "이미 신고한 후기입니다" },
   'already-verified': { status: 409, title: "이미 본인확인을 마친 계정입니다" },
   'already-waiting': { status: 409, title: "이미 다른 곳에서 대기 중입니다" },
+  'analysis-assistant-closed': { status: 503, title: "분석 도우미를 아직 켜지 않았습니다" },
+  'analysis-limit-reached': { status: 429, title: "분석 도우미에 물을 수 있는 횟수를 다 썼습니다" },
+  'analysis-pin-limit': { status: 409, title: "고정한 차트가 너무 많습니다" },
+  'analysis-question-running': { status: 409, title: "앞 질문의 답을 만들고 있습니다" },
+  'analysis-review-not-assigned': { status: 403, title: "확인 담당자가 아닙니다" },
+  'analysis-review-state': { status: 409, title: "지금은 할 수 없는 확인 단계입니다" },
+  'analysis-settings-not-ready': { status: 422, title: "여는 조건을 채우지 못했습니다" },
   'anchor-unavailable': { status: 503, title: "외부 앵커를 지금 쓸 수 없습니다" },
   'appeal-body-too-long': { status: 400, title: "소명 내용은 2,000자까지 쓸 수 있습니다" },
   'appeal-content-invalid': { status: 422, title: "소명 내용을 확인해 주세요" },
