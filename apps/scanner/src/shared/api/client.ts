@@ -163,6 +163,8 @@ export interface WalkupSale {
   /** 결제 중일 때만. 단말기가 마지막으로 카드를 거절한 시각 */
   cardDeclinedAt?: string;
   cancellable: boolean;
+  /** 고객 사정으로 지금 취소하면 돌려줄 금액. 현장 책임자에게만 온다 */
+  customerRefund?: { amount: number; postponed: boolean };
   refundAmount?: number;
   refundStatus?: 'PENDING' | 'DONE' | 'FAILED';
 }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BoxOfficeDesk, IDLE_POLL_MS, WAITING_POLL_MS, type BoxOfficeApi } from '../src/features/box-office/model/box-office-desk.ts';
-import { paperTicketNotices, saleStatusOf } from '../src/features/box-office/model/box-office-text.ts';
+import { cancelReasonsOf, paperTicketNotices, saleStatusOf } from '../src/features/box-office/model/box-office-text.ts';
 import { ScannerApiError, type BoxOfficeInfo, type BoxOfficeSeat, type WalkupSale } from '../src/shared/api/client.ts';
 import { isBoxOfficeStaff, isLeadStaff, scannerStaffOf } from '../src/shared/api/staff.ts';
 
@@ -265,4 +265,14 @@ test('BX-T9 ⑮ 승인 응답의 매표 담당 역할을 읽고, 매표 담당�
   const staff = scannerStaffOf({ role: 'box_office', proxy: false, eventId: 'ev-1', validFrom: NOW, validUntil: NOW });
   assert.deepEqual([staff?.role, isBoxOfficeStaff(staff), isLeadStaff(staff)], ['box_office', true, false]);
   assert.equal(scannerStaffOf({ role: 'cashier', proxy: false, eventId: 'ev-1', validFrom: NOW, validUntil: NOW }), undefined);
+});
+
+test('BX-T12 ⑤ 취소 창은 고객 사정일 때 돌려줄 금액을 보이고, 연기 전에 산 표에는 수수료를 뺀다고 말하지 않는다', () => {
+  const detailOf = (customerRefund?: WalkupSale['customerRefund']) => cancelReasonsOf({ amount: 50_000, customerRefund }, false).find((r) => r.code === 'CUSTOMER')?.detail;
+  assert.equal(detailOf({ amount: 5_000, postponed: false }), '취소 수수료 45,000원을 빼고 5,000원을 돌려줍니다');
+  assert.equal(detailOf({ amount: 50_000, postponed: false }), '취소 수수료 없이 50,000원을 모두 돌려줍니다');
+  assert.equal(detailOf({ amount: 50_000, postponed: true }), '공연 날짜가 바뀌기 전에 산 표라 50,000원을 모두 돌려줍니다');
+  // 금액을 받지 못했으면 단정하지 않는다
+  assert.equal(detailOf(), '취소 수수료가 있으면 빼고 돌려줍니다');
+  assert.deepEqual(cancelReasonsOf({ amount: 50_000 }, true).map((r) => r.code), ['MISTAKE']);
 });

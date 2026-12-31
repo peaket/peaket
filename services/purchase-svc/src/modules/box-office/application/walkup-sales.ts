@@ -2,8 +2,8 @@
 import { type Clock, uuidv7 } from '@peaket/platform';
 import type { WalkupSeats } from '../../inventory/index.js';
 import { BoxOfficeProblem } from '../domain/problems.js';
-import { type AuditActor, OnsitePaymentUnavailable, type OnsitePayments, type PaperTicket, type PaperTickets, PaperTicketsUnavailable, toSeatRef, type WalkupSaleStore, type WalkupSignals } from '../domain/ports.js';
-import { canCancel, canRefundForPostponement, canSee, fullRefundOf, maxSeatsOf, resalableAfterCancel, type SeatRefunds, ticketsReady, WALKUP_HOLD_MS, type WalkupCancelReason, type WalkupActor, type WalkupSale, type WalkupSaleStatus, type WalkupSeat } from '../domain/walkup-sale.js';
+import { type AuditActor, type BoxOfficeEvent, OnsitePaymentUnavailable, type OnsitePayments, type PaperTicket, type PaperTickets, PaperTicketsUnavailable, toSeatRef, type WalkupSaleStore, type WalkupSignals } from '../domain/ports.js';
+import { canCancel, canRefundForPostponement, canSee, type CustomerRefundQuote, type EventPostponement, fullRefundOf, maxSeatsOf, refundTotalOf, resalableAfterCancel, type SeatRefunds, ticketsReady, WALKUP_HOLD_MS, type WalkupCancelReason, type WalkupActor, type WalkupSale, type WalkupSaleStatus, type WalkupSeat } from '../domain/walkup-sale.js';
 import type { BoxOffice } from './box-office.js';
 import type { SettleWalkupSale } from './settle-walkup-sale.js';
 
@@ -159,11 +159,30 @@ export class WalkupSales {
     const event = await this.d.boxOffice.event(sale.eventId);
     const nowMs = this.d.clock.now();
     if (!canCancel(sale, actor, q.reason, nowMs, event.eventStartsAtMs)) throw new BoxOfficeProblem('walkup-sale-not-cancellable');
-    // 바뀐 날짜의 매표소로 온 관객도 신청 기간 안이면 공제하지 않는다
-    const isForPostponement = q.reason === 'CUSTOMER' && canRefundForPostponement(sale, await this.d.store.postponement(sale.eventId), nowMs);
-    const reason = isForPostponement ? 'EVENT_POSTPONED' : q.reason;
-    const refunds = reason === 'CUSTOMER' ? this.d.customerRefund({ seats: sale.seats, soldAtMs: sale.soldAtMs ?? nowMs, eventStartsAtMs: event.eventStartsAtMs, nowMs, refundFees: sale.refundFees }) : fullRefundOf(sale);
+    const { reason, refunds } = q.reason === 'CUSTOMER' ? this.#customerRefund(sale, event, await this.d.store.postponement(sale.eventId), nowMs) : { reason: q.reason, refunds: fullRefundOf(sale) };
     return this.#endSale({ sale, reason, refunds, actor, nowMs, entryOpensAtMs: event.entryOpensAtMs, ...(q.note ? { note: q.note } : {}) });
+  }
+
+  /** 고객 사정으로 지금 취소하면 돌려줄 금액. 요청자가 그렇게 취소할 수 있는 판매만 담는다 */
+  async customerRefundQuotes(sales: readonly WalkupSale[], actor: WalkupActor): Promise<ReadonlyMap<string, CustomerRefundQuote>> {
+    if (sales.length === 0) return new Map();
+    const nowMs = this.d.clock.now();
+    const event = await this.d.boxOffice.event(actor.eventId);
+    const cancellable = sales.filter((s) => canCancel(s, actor, 'CUSTOMER', nowMs, event.eventStartsAtMs));
+    if (cancellable.length === 0) return new Map();
+    const postponement = await this.d.store.postponement(actor.eventId);
+    return new Map(
+      cancellable.map((sale) => {
+        const { reason, refunds } = this.#customerRefund(sale, event, postponement, nowMs);
+        return [sale.saleId, { amount: refundTotalOf(refunds), postponed: reason === 'EVENT_POSTPONED' }];
+      }),
+    );
+  }
+
+  /** 고객 사정의 환불. 바뀐 날짜의 매표소로 온 관객도 신청 기간 안이면 공제하지 않는다 */
+  #customerRefund(sale: WalkupSale, event: BoxOfficeEvent, postponement: EventPostponement | undefined, nowMs: number): { reason: 'CUSTOMER' | 'EVENT_POSTPONED'; refunds: SeatRefunds } {
+    if (canRefundForPostponement(sale, postponement, nowMs)) return { reason: 'EVENT_POSTPONED', refunds: fullRefundOf(sale) };
+    return { reason: 'CUSTOMER', refunds: this.d.customerRefund({ seats: sale.seats, soldAtMs: sale.soldAtMs ?? nowMs, eventStartsAtMs: event.eventStartsAtMs, nowMs, refundFees: sale.refundFees }) };
   }
 
   /** 연기된 회차의 표를 산 카드로 전액 돌려준다(CS 접수, ADR-0691). 부르는 쪽이 신청 기간과 영수증을 확인했다 */

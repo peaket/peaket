@@ -119,6 +119,19 @@ describe('매표소 경로', () => {
     expect((await s.call(seller, 'PUT', `${url}/cancellation`, { reason: 'MISTAKE', paperReturned: true })).body).toMatchObject({ status: 'CANCELED', refundAmount: 100_000, refundStatus: 'DONE' });
   });
 
+  test('BX-T12 ④ 현장 책임자는 고객 사정으로 취소할 때 돌려줄 금액을 미리 받고, 연기 전에 산 표는 전액이다. 매표 담당에게는 주지 않는다', async () => {
+    await s.world.openOffice();
+    const { saleId } = await s.world.sell([1]);
+    const refundOf = async (staff: Staff) => ((await s.call(staff, 'GET', SALES)).body.items as { saleId: string; customerRefund?: object }[]).find((i) => i.saleId === saleId)?.customerRefund;
+    expect(await refundOf(lead)).toEqual({ amount: 5_000, postponed: false });
+    expect(await refundOf(seller)).toBeUndefined();
+    s.world.clock.advance(1);
+    s.world.postpone(7 * 86_400_000);
+    expect(await refundOf(lead)).toEqual({ amount: 50_000, postponed: true });
+    expect((await s.call(lead, 'GET', `${SALES}/${saleId}`)).body).toMatchObject({ customerRefund: { amount: 50_000, postponed: true } });
+    expect((await s.call(lead, 'PUT', `${SALES}/${saleId}/cancellation`, { reason: 'CUSTOMER', paperReturned: true })).body).toMatchObject({ refundAmount: 50_000 });
+  });
+
   test('BX-T1 ⑤ 열지 못하면 409와 까닭을 준다', async () => {
     await s.partner('PUT', { enabled: true });
     s.world.seats.holds.set(EVENT, 2);

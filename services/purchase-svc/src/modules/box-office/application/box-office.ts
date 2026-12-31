@@ -51,8 +51,8 @@ export class BoxOffice {
       closesAtMs: event.eventStartsAtMs,
       maxSeatsPerSale: maxSeatsOf(event.perAccountLimit),
       unsettledCount,
-      // 열기 확인은 주문 표를 읽으므로 아직 열지 않은 때만 한다
-      ...(status === 'READY' ? { blockers: await this.#blockers(event) } : {}),
+      // 열기 확인은 주문 표를 읽으므로 지금 열 수 있는 때만 한다. 닫은 매표소도 다시 열 수 있다(연기된 회차, 잘못 닫은 매표소)
+      ...(status === 'READY' || status === 'CLOSED' ? { blockers: await this.#blockers(event) } : {}),
     };
   }
 

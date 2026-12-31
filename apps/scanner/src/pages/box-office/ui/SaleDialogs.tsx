@@ -1,12 +1,11 @@
 // 판매 취소와 표 다시 뽑기의 확인 창(현장에서 되돌릴 수 없는 일이라 먼저 묻는다)
 import { useState } from "react";
 import { Dialog } from "@peaket/ds/Dialog";
-import { CANCEL_REASONS, REISSUE_REASONS, seatNamesOf } from "../../../features/box-office";
+import { cancelReasonsOf, REISSUE_REASONS, seatNamesOf } from "../../../features/box-office";
 import type { TicketReissueReason, WalkupCancelReason, WalkupSale } from "../../../shared/api/client";
 
 export function CancelDialog({ sale, isSeller, isLocked, onClose, onSubmit }: { sale: WalkupSale; isSeller: boolean; isLocked: boolean; onClose(): void; onSubmit(reason: WalkupCancelReason): void }) {
-  // 매표 담당은 자기가 방금 잘못 판 것만 취소한다
-  const reasons = isSeller ? CANCEL_REASONS.filter((r) => r.code === "MISTAKE") : CANCEL_REASONS;
+  const reasons = cancelReasonsOf(sale, isSeller);
   const [reason, setReason] = useState<WalkupCancelReason>("MISTAKE");
   const [isPaperReturned, setIsPaperReturned] = useState(false);
   return (

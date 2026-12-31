@@ -102,7 +102,8 @@ export class ScannerWalkupSalesController {
   async list(@ContractQuery(ListScannerWalkupSalesQueryParams) q: z.output<typeof ListScannerWalkupSalesQueryParams>, @CurrentPrincipal() me: Principal) {
     const actor = boxOfficeActorOf(me);
     const [sales, event] = await answered(Promise.all([this.sales.list(actor, q.status), this.office.event(actor.eventId)]));
-    return { items: sales.map((s) => saleView(s, actor, this.clock.now(), event.eventStartsAtMs)) };
+    const refunds = await answered(this.sales.customerRefundQuotes(sales, actor));
+    return { items: sales.map((s) => saleView(s, actor, this.clock.now(), event.eventStartsAtMs, refunds.get(s.saleId))) };
   }
 
   @Post()
@@ -186,7 +187,7 @@ export class ScannerWalkupSalesController {
 
   async #view(work: Promise<WalkupSale>, actor: WalkupActor) {
     const sale = await answered(work);
-    const event = await answered(this.office.event(sale.eventId));
-    return saleView(sale, actor, this.clock.now(), event.eventStartsAtMs);
+    const [event, refunds] = await answered(Promise.all([this.office.event(sale.eventId), this.sales.customerRefundQuotes([sale], actor)]));
+    return saleView(sale, actor, this.clock.now(), event.eventStartsAtMs, refunds.get(sale.saleId));
   }
 }

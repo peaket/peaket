@@ -4,7 +4,7 @@ import type { PaperTicketPrint } from '../application/walkup-sales.js';
 import type { PaperTicketRecord } from '../application/paper-ticket-claims.js';
 import type { ExchangeTicket } from '../domain/paper-exchange.js';
 import type { PaperCompensation } from '../domain/paper-claim.js';
-import { canCancel, ticketsReady, type WalkupActor, type WalkupSale, type WalkupSeat } from '../domain/walkup-sale.js';
+import { canCancel, type CustomerRefundQuote, ticketsReady, type WalkupActor, type WalkupSale, type WalkupSeat } from '../domain/walkup-sale.js';
 
 const iso = (atMs: number): string => new Date(atMs).toISOString();
 
@@ -23,7 +23,7 @@ export const boxOfficeView = (v: BoxOfficeView) => ({
 });
 
 /** @param eventStartsAtMs 취소할 수 있는지 가르는 공연 시작 */
-export function saleView(sale: WalkupSale, actor: WalkupActor, nowMs: number, eventStartsAtMs: number) {
+export function saleView(sale: WalkupSale, actor: WalkupActor, nowMs: number, eventStartsAtMs: number, customerRefund?: CustomerRefundQuote) {
   return {
     saleId: sale.saleId,
     eventId: sale.eventId,
@@ -39,6 +39,7 @@ export function saleView(sale: WalkupSale, actor: WalkupActor, nowMs: number, ev
     stopRequested: sale.stopRequestedAtMs !== undefined,
     ...(sale.status === 'COLLECTING' && sale.cardDeclinedAtMs !== undefined ? { cardDeclinedAt: iso(sale.cardDeclinedAtMs) } : {}),
     cancellable: canCancel(sale, actor, 'MISTAKE', nowMs, eventStartsAtMs),
+    ...(customerRefund ? { customerRefund: { ...customerRefund } } : {}),
     ...(sale.cancellation ? { refundAmount: sale.cancellation.refundAmount, refundStatus: sale.cancellation.refundStatus } : {}),
   };
 }

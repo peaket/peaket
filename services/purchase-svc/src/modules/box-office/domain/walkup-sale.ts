@@ -146,6 +146,12 @@ export function canRefundForPostponement(sale: Pick<WalkupSale, 'soldAtMs'>, pos
 /** 좌석 ID → 돌려줄 금액(원). 좌석마다 두어야 웨어하우스가 등급으로 나눠 센다(ADR-0670) */
 export type SeatRefunds = ReadonlyMap<string, number>;
 
+/** 고객 사정으로 취소할 때 돌려줄 금액. postponed면 연기 전에 산 표라 전액이다 */
+export interface CustomerRefundQuote {
+  readonly amount: number;
+  readonly postponed: boolean;
+}
+
 /** 좌석값을 모두 돌려준다(담당자의 실수, 회차 취소·연기) */
 export const fullRefundOf = (sale: Pick<WalkupSale, 'seats'>): SeatRefunds => new Map(sale.seats.map((s) => [s.seatId, s.price]));
 

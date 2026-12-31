@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Dialog } from "@peaket/ds/Dialog";
-import { paperTicketNotices, won } from "../model/box-office-text.ts";
+import { invitationTicketNotices, paperTicketNotices, won } from "../model/box-office-text.ts";
 import type { BoxOfficeInfo, PaperTicket } from "../../../shared/api/client";
 import { qrDataUrlOf } from "../../../shared/api/device-login";
 import { kstDateTime } from "../../../shared/lib/time";
@@ -18,7 +18,7 @@ export interface PrintDialogProps {
   /** 돈을 받지 않은 초대권인가 */
   isInvitation?: boolean;
   tickets: readonly PaperTicket[];
-  /** 표 아래에 적는 안내. 없으면 매표소에서 판 표의 안내다 */
+  /** 표 아래에 적는 안내. 없으면 초대권이나 매표소에서 판 표의 안내다 */
   notices?: readonly string[];
   isLocked: boolean;
   /** 표가 모두 나왔다 */
@@ -26,7 +26,7 @@ export interface PrintDialogProps {
   onClose(): void;
 }
 
-export function PrintDialog({ office, isInvitation = false, tickets, notices = paperTicketNotices(office.sellerName), isLocked, onPrinted, onClose }: PrintDialogProps) {
+export function PrintDialog({ office, isInvitation = false, tickets, notices = isInvitation ? invitationTicketNotices() : paperTicketNotices(office.sellerName), isLocked, onPrinted, onClose }: PrintDialogProps) {
   const [printable, setPrintable] = useState<readonly PrintableTicket[] | "failed">();
 
   useEffect(() => {

@@ -156,7 +156,10 @@ describe('연기', () => {
     for (let i = 0; i < 12; i += 1) await w.advance(1_000);
     await expect(w.office.open(LEAD)).rejects.toMatchObject({ type: 'box-office-not-ready', detail: 'SALE_STOPPED' });
     w.moveEvent(7 * DAY);
+    // 닫힌 매표소도 다시 열지 못하는 까닭을 준다. 바뀐 날짜가 되면 까닭이 사라진다
+    expect(await w.office.view(EVENT)).toMatchObject({ status: 'CLOSED', blockers: ['ONLINE_SALE_OPEN', 'TOO_EARLY'] });
     w.clock.advance(7 * DAY);
+    expect(await w.office.view(EVENT)).toMatchObject({ status: 'CLOSED', blockers: [] });
     await w.office.open(LEAD);
     for (let i = 0; i < 12; i += 1) await w.advance(1_000);
     expect((await w.office.view(EVENT)).status).toBe('OPEN');

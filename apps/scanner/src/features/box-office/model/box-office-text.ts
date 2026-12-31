@@ -63,10 +63,19 @@ function canceledStatusOf(refund: WalkupSale['refundStatus']): { label: string; 
   return { label: '취소 · 환불 중', tone: 'warning' };
 }
 
-export const CANCEL_REASONS: readonly { code: WalkupCancelReason; label: string; detail: string }[] = [
-  { code: 'MISTAKE', label: '잘못 팔았습니다', detail: '받은 돈을 모두 돌려줍니다' },
-  { code: 'CUSTOMER', label: '관객의 마음이 바뀌었습니다', detail: '온라인과 같은 취소 수수료를 뺍니다(공연 당일 90%)' },
-];
+/** 고를 수 있는 취소 까닭과 돌려줄 금액. 매표 담당은 자기가 방금 잘못 판 것만 취소한다 */
+export function cancelReasonsOf(sale: Pick<WalkupSale, 'amount' | 'customerRefund'>, isSeller: boolean): readonly { code: WalkupCancelReason; label: string; detail: string }[] {
+  const mistake = { code: 'MISTAKE', label: '잘못 팔았습니다', detail: `받은 돈 ${won(sale.amount)}을 모두 돌려줍니다` } as const;
+  return isSeller ? [mistake] : [mistake, { code: 'CUSTOMER', label: '관객의 마음이 바뀌었습니다', detail: customerRefundTextOf(sale) }];
+}
+
+function customerRefundTextOf({ amount, customerRefund }: Pick<WalkupSale, 'amount' | 'customerRefund'>): string {
+  if (customerRefund === undefined) return '취소 수수료가 있으면 빼고 돌려줍니다';
+  const refund = won(customerRefund.amount);
+  if (customerRefund.postponed) return `공연 날짜가 바뀌기 전에 산 표라 ${refund}을 모두 돌려줍니다`;
+  const fee = amount - customerRefund.amount;
+  return fee === 0 ? `취소 수수료 없이 ${refund}을 모두 돌려줍니다` : `취소 수수료 ${won(fee)}을 빼고 ${refund}을 돌려줍니다`;
+}
 
 export const REISSUE_REASONS: readonly { code: TicketReissueReason; label: string }[] = [
   { code: 'LOST', label: '잃어버림' },
