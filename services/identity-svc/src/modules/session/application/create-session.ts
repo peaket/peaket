@@ -271,7 +271,6 @@ export class CreateSession {
       const account = await tx.findStaffAccountByProvider(i.provider, i.providerUserId);
       if (account) {
         if (account.status !== 'ACTIVE') throw new SessionError('FAILED_PRECONDITION', `스태프 계정 상태 ${account.status}`);
-        await tx.touchStaffProviderLogin(i.provider, i.providerUserId, now);
         return this.#open(tx, i, account.id, now, refresh, { isNew: false, kind: 'staff' });
       }
       const accountId = uuidv7(this.clock);
@@ -442,8 +441,10 @@ export class CreateSession {
       newAccount = true;
       await tx.lockAccount(accountId);
     }
-    // 이 (제공자, sub)의 마지막 로그인 시각(SCR-040 '최근 로그인', BOT-041). 스태프는 전용 표에 적는다
-    if (kind === 'fan') await tx.touchProviderLogin(i.provider, i.providerUserId, now);
+    // 이 (제공자, sub)의 마지막 로그인 시각(SCR-040 '최근 로그인', BOT-041). 스태프는 전용 표에 적는다.
+    // 계정 삭제가 계정 → 로그인 수단 순으로 잠그므로 여기서도 계정을 잠근 뒤에 적는다(거꾸로면 교착한다)
+    if (kind === 'staff') await tx.touchStaffProviderLogin(i.provider, i.providerUserId, now);
+    else await tx.touchProviderLogin(i.provider, i.providerUserId, now);
     const ref = i.deviceId === null ? undefined : this.devices.ref(i.deviceId);
     const bound = ref === undefined || i.deviceId === null ? null : await tx.bindDevice(accountId, ref, now, this.devices.prevRef?.(i.deviceId));
     const deviceId = bound?.id ?? null;

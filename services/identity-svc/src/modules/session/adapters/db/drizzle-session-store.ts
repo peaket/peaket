@@ -610,6 +610,7 @@ export class DrizzleSessionStore implements SessionStore {
           .set({ status: 'DELETED', deletedAt: date(now), nickname: null, nicknameKey: null, email: null, emailVerified: false, phone: null, memberCode: null, savedBookerName: null, savedBookerPhone: null, closureReason: null, closureStartedAt: null, closureNextCheckAt: null })
           .where(eq(account.id, accountId));
         await tx.delete(accountProvider).where(eq(accountProvider.accountId, accountId));
+        await tx.delete(staffLoginProvider).where(eq(staffLoginProvider.accountId, accountId));
         await tx.delete(device).where(eq(device.accountId, accountId));
         await tx.execute(sql`delete from session_create_key where session_id in (select id from session where account_id = ${accountId})`);
         // 조사용 연락처 가명도 지운다(docs/data.md account_contact_ref '탈퇴 때 지운다', BOT-045)

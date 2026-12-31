@@ -674,6 +674,7 @@ export class MemorySessionStore implements SessionStore {
         if (!a) return;
         s.accounts.set(accountId, { id: a.id, status: 'DELETED', email: null, emailVerified: false, createdAt: a.createdAt, deletedAt: now });
         for (const [k, p] of s.providers) if (p.accountId === accountId) s.providers.delete(k);
+        for (const [k, p] of s.staffProviders) if (p.accountId === accountId) s.staffProviders.delete(k);
         for (const [k, d] of s.devices) if (d.accountId === accountId) s.devices.delete(k);
         for (const [k, c] of s.keys) if (s.sessions.get(c.sessionId)?.accountId === accountId) s.keys.delete(k);
         // 대표 계정이 탈퇴하면 그 계정의 병합 이력도 지운다(data-classification '계정 연결 및 병합 감사 원장', 새 맥락 리뷰 중간 6)
