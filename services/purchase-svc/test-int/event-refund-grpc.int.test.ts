@@ -101,6 +101,8 @@ describe('BAT425 refund.proto gRPC', () => {
     expect(started).toMatchObject({ job_id: requestId, state: 'REFUND_JOB_STATE_REFUND_WINDOW' });
     const applied = await call('ApplyEventRefund', { request_id: requestId, ticket_id: T1, application_id: '0193a000-0000-7000-8000-000000000031', applied_at: ts(NOW) });
     expect(applied).toMatchObject({ accepted: true, total_orders: 2, done_orders: 1, not_applied_orders: 0 });
+    // 신청 기간 중에도 신청한 표만 센다(파트너 화면의 '환급 신청 수')
+    expect(await call('GetEventRefundJob', { job_id: requestId })).toMatchObject({ state: 'REFUND_JOB_STATE_REFUND_WINDOW', total_orders: 2, applied_orders: 1 });
     const closed = await call('CloseEventRefundWindow', { request_id: requestId, closed_by: 'commander-1', reason: '기한 종료' });
     expect(closed).toMatchObject({ state: 'REFUND_JOB_STATE_COMPLETED', not_applied_orders: 1 });
   });

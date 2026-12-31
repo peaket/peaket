@@ -210,6 +210,8 @@ export interface EventRefundProgress {
   readonly done: number;
   readonly failed: number;
   readonly notApplied: number;
+  /** 환급을 신청한 항목 수. 신청 기간 중의 신청하지 않은 항목은 notApplied에 아직 들지 않아, 뺄셈으로는 셀 수 없다. 작업을 조회할 때만 싣는다 */
+  readonly applied?: number;
   /** 계좌 대기 항목 수(BUILD_ORDER GAT-090, R-T40). 옛 진행률(JSON)에는 없을 수 있다 */
   readonly accountPending?: number;
   readonly perPg: readonly EventRefundPgProgress[];

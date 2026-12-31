@@ -1166,4 +1166,21 @@ describe('여러 회차의 일괄 환불을 고르는 SQL [PostgreSQL]', () => {
     expect(due).not.toContain(closed);
     expect(due).not.toContain(notYet);
   });
+
+  test('R-T9 팬 취소의 길이 먼저 환급을 끝낸 연기 항목은 보낼 것으로 다시 고르지 않는다', async () => {
+    const store = new DrizzleEventRefundStore(db);
+    const r = requestOf('POSTPONE', 'REFUND_WINDOW', { refundWindowClosesAtMs: NOW + DAY });
+    const itemOf = async (): Promise<EventRefundItem> => {
+      const seeded = await seedOrder({ eventId: r.eventId, accountId: randomUUID(), amount: 10_000, pg: 'TOSS' });
+      return { requestId: r.requestId, orderId: seeded.orderId, ticketId: seeded.ticketId, cancellationId: eventRefundCancellationId(r.requestId, seeded.ticketId), pg: 'TOSS', status: 'PENDING', attempts: 0, appliedAtMs: NOW - 1, nextAttemptAtMs: NOW - 1 };
+    };
+    const [refunded, waiting] = [await itemOf(), await itemOf()];
+    await store.create(r, [refunded, waiting]);
+    await q(
+      `insert into order_cancellation (id, order_id, ticket_id, reason, days_before, within_24h, deduction_bp, deduction_amount, refund_amount, status, created_at, status_changed_at)
+       values ($1, $2, $3, 'EVENT_POSTPONED', 30, false, 0, 0, 10000, 'REFUNDED', $4, $4)`,
+      [refunded.cancellationId, refunded.orderId, refunded.ticketId, new Date(NOW)],
+    );
+    expect((await store.dueItems(r.requestId, NOW, 10)).map((i) => i.ticketId)).toEqual([waiting.ticketId]);
+  });
 });

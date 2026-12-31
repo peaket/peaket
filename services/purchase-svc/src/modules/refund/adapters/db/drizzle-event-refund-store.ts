@@ -359,6 +359,8 @@ export class DrizzleEventRefundStore implements EventRefundStore, EventRefundIte
        where i.request_id = ${requestId}::uuid
          and i.status in ('PENDING', 'UNKNOWN')
          and i.applied_at is not null
+         -- 팬 취소의 길이 먼저 끝낸 항목은 취소 행이 결과를 가진다(toItem). 잡기(claimOrders)도 집지 않으므로 여기서도 뺀다
+         and (c.id is null or (c.status not in ('REFUNDED', 'VOIDED') and c.refund_failed_at is null))
          and (i.next_attempt_at is null or i.next_attempt_at <= ${new Date(nowMs)}::timestamptz)
        order by i.ticket_id
        limit ${limit}`);

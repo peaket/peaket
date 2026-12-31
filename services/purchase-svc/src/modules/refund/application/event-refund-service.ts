@@ -562,7 +562,7 @@ export class EventRefundService {
     if (!request) throw new EventRefundError('NOT_FOUND', '회차 취소 요청을 찾을 수 없습니다');
     const items = await this.o.store.items(requestId);
     const progress = await this.#withRecentCalls(requestId, progressOf(items, pausedOf(request), this.#windowOpen(request)));
-    return { ...request, progress };
+    return { ...request, progress: { ...progress, applied: items.filter((x) => x.appliedAtMs !== undefined).length } };
   }
 
   /** 결제사 몫마다 지난 5분의 호출 수·실패 수를 붙인다(업무 거절은 세지 않는다). 읽지 못하면 붙이지 않고 경고만 남긴다 */
