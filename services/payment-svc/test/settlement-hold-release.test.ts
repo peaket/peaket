@@ -123,6 +123,18 @@ describe('J-T35 놓친 지급일(ADR-0673)', () => {
     expect(h.store.statementAudits.filter((a) => a.statementId === future.statementId)).toEqual([]);
   });
 
+  test('J-T38 ADR-0682 옮긴 정산서마다 새 지급일을 실은 사건을 한 번 낸다. 풀린 보류도 지급일이 바뀌면 알린다', async () => {
+    const late = await confirmed('2026-11-25');
+    const releasedHold = await held('KYC');
+    await confirmed('2026-12-01');
+    const before = h.store.outbox.length;
+    await halfHourly();
+    await halfHourly();
+    const moved = h.store.outbox.slice(before).map((r) => r.value).filter((e) => e.type === 'PAYOUT_HELD');
+    expect(moved.map((e) => [e.statementId, e.postponedTo, e.amount, e.holdReason]).sort()).toEqual([late, releasedHold].map((s) => [s.statementId, '2026-12-01', 4_000_000, undefined]).sort());
+    expect(new Set(moved.map((e) => e.eventKey)).size).toBe(2);
+  });
+
   test('그날 09시 묶음을 이미 만든 뒤면 하루 더 뒤의 지급일이고, 공휴일을 건너뛴다', async () => {
     clock.advance(30 * 60_000);
     const s = await confirmed('2026-11-25');

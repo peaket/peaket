@@ -28,7 +28,7 @@ export const SettlementEvent = zod.object({
   "payoutAmount": zod.int().optional().describe('STATEMENT_NOTIFIED 때 지급액(원, 0 아래면 미수금). 파트너 웹훅 statement.notified에 싣는다(ADR-0564, 2026-12-25). 이 칸이 없는 옛 사건은 웹훅을 만들지 않는다'),
   "disputeDueAt": zod.iso.datetime({"offset":true}).optional().describe('STATEMENT_NOTIFIED 때 이의 기한(ADR-0564, 2026-12-25). payoutAmount와 함께 싣는다'),
   "holdReason": zod.enum(['KYC', 'ACCOUNT_CHANGE', 'BALANCE', 'ACCOUNT_MISMATCH', 'SALE_SUSPENDED', 'RECALCULATION']).optional().describe('지급을 보류한 까닭. 보류 상태(HELD)로 간 PAYOUT_HELD에만 싣는다(ADR-0682)'),
-  "postponedTo": zod.iso.date().optional().describe('자동 전송 마감을 넘겨 지급일을 미룬 PAYOUT_HELD의 새 지급일(KST). 사람의 승인이 늦어 미룬 것에는 싣지 않는다(그 알림은 ops-svc가 보낸다, ADR-0682)')
+  "postponedTo": zod.iso.date().optional().describe('자동 전송 마감을 넘겼거나 묶음에 들지 못해 지급일을 미룬 PAYOUT_HELD의 새 지급일(KST). 사람의 승인이 늦어 미룬 것에는 싣지 않는다(그 알림은 ops-svc가 보낸다, ADR-0682)')
 })
 
 export type SettlementEvent = zod.input<typeof SettlementEvent>;

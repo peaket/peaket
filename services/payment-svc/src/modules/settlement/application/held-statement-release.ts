@@ -3,7 +3,7 @@
 import { ProblemError } from '@peaket/platform';
 import { earliestPayoutDate } from '../domain/bank-calendar.js';
 import { kstDateKey } from '../domain/business-calendar.js';
-import { type Pg, PG_STORES, type PgStore, SettlementProblem, type StatementRecord } from '../domain/settlement.js';
+import { payoutEvent, type Pg, PG_STORES, type PgStore, SettlementProblem, type StatementRecord } from '../domain/settlement.js';
 import type { EventRecalculations } from './event-recalculation.js';
 import { availablePayoutBalance } from './payout-balance.js';
 import { payoutHoldReason, sum, suspendedEventIds } from './payout-batch-rules.js';
@@ -68,14 +68,14 @@ export class HeldStatementRelease {
     }
   }
 
-  /** 지급일이 오늘이거나 지났는데 어느 묶음에도 들지 못한 확정 정산서의 지급일을 옮긴다. 묶음은 지급일이 꼭 맞는 정산서만 모은다 */
+  /** 지급일이 오늘이거나 지났는데 어느 묶음에도 들지 못한 확정 정산서의 지급일을 옮기고 새 지급일을 알린다(ADR-0682 결정 4). 묶음은 지급일이 꼭 맞는 정산서만 모은다 */
   async movePastPayoutDates(limit = 500): Promise<{ moved: number }> {
     const now = new Date(this.d.clock.now());
     const payoutDate = earliestPayoutDate(now, holidaysOf(this.d));
     let moved = 0;
     for (const s of await this.d.store.listMissedPayouts(kstDateKey(now), limit)) {
       const audit = statementAudit(this.d.clock, s.statementId, 'CONFIRMED', 'CONFIRMED', 'payout-date-moved', 'system', now);
-      const written = await this.d.store.transitionStatement({ statementId: s.statementId, from: ['CONFIRMED'], to: 'CONFIRMED', set: { payoutDate }, expect: { unbatched: true }, updatedAt: now, audits: [audit], events: [] });
+      const written = await this.d.store.transitionStatement({ statementId: s.statementId, from: ['CONFIRMED'], to: 'CONFIRMED', set: { payoutDate }, expect: { unbatched: true }, updatedAt: now, audits: [audit], events: [{ ...payoutEvent({ ...s, payoutDate, updatedAt: now }, 'PAYOUT_HELD', s.payoutAmount, now, audit.auditId), postponedTo: payoutDate }] });
       if (written) moved += 1;
     }
     return { moved };

@@ -1100,7 +1100,7 @@ export interface SettlementEventValue {
   disputeDueAt?: string;
   /** 보류 상태로 간 PAYOUT_HELD에만 있다(ADR-0682) */
   holdReason?: NonNullable<StatementRecord['holdReason']>;
-  /** 자동 전송 마감을 넘겨 지급일을 미룬 PAYOUT_HELD에만 있다. 새 지급일(YYYY-MM-DD) */
+  /** 자동 전송 마감을 넘겼거나 묶음에 들지 못해 지급일을 미룬 PAYOUT_HELD에만 있다. 새 지급일(YYYY-MM-DD) */
   postponedTo?: string;
 }
 
