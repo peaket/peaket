@@ -1,0 +1,59 @@
+# trust-reassess 배포 단위 기본 값(봇 대기 중 재평가, docs/streaming.md §1·§5, OPS-250). 환경 값은 deploy/envs/<환경>/trust-reassess.yaml에 둔다.
+# 앱 포트·Service가 없는 작업자 모드다. 관리 포트 9464에 /ready·/livez·/metrics만 있고 관측 네임스페이스만 그 포트에 닿는다(docs/streaming.md §2.3).
+# 시작 명령은 services/trust-reassess/package.json의 start와 같다. 자원은 docs/streaming.md §2.5의 표다 [가정].
+# trust 네임스페이스·trust AppProject·일반 노드 풀(온디맨드)이다. 이 파드가 없으면 대기 중에 드러난 자동화 신호로 다시 판정하지 않는다.
+#
+# 아직 어디에도 배포되지 않는다(환경 값 파일이 없다). 배포할 때 할 것:
+#   1. 환경 값: PEAKET_ENV, PEAKET_SCHEMA_REGISTRY_URL, 아래 자리 표시자(Kafka 주소·계정), externalSecret.environment, diagnose.bucket, 이미지 다이제스트(승격 값)
+#   2. 표 이전: 같은 이미지로 `node dist/main.js migrate`를 먼저 한 번 돌린다(data/clickhouse/trust. 0002 권한은 사용자를 만든 뒤 따로 적용한다)
+#   3. MSK IAM: 서비스 계정 trust/trust-reassess에 Pod Identity peaket-trust-reassess과 MSK 전용 역할 peaket-msk-trust-reassess(deploy/data/peaket-data.yaml)
+#   4. ConfigMap peaket-store-ca(deploy/platform/store-ca/README.md)
+#   5. ConfigMap schema-ids에 telemetry.trust-candidates 주제의 스키마 번호가 있어야 한다(없으면 시작하지 않는다)
+name: trust-reassess
+
+secretEnvFrom: trust-reassess-secrets
+
+# 앱의 관리 포트(PEAKET_ADMIN_PORT)와 같아야 한다
+managementPort: 9464
+
+worker:
+  enabled: true
+
+# 재평가 후보(telemetry.trust-candidates)를 Avro로 낸다. 스키마 번호 파일을 붙인다(ADR-0357 결정 4)
+schemaIds:
+  enabled: true
+
+service:
+  replicas: 2
+  nodeSelector:
+    karpenter.sh/capacity-type: on-demand
+    peaket.io/pool: general
+  command: ["node", "dist/main.js"]
+  env:
+    # 부트스트랩 주소와 계정은 환경 값(deploy/envs/<환경>/trust-reassess.yaml)이 자리 표시자를 덮는다. 덮지 않은 승격은 gitops-check가 막는다(D-T32 ⑤)
+    PEAKET_TELEMETRY_KAFKA_BROKERS: "<telemetry-msk-bootstrap-brokers>"
+    PEAKET_KAFKA_AUTH: msk-iam
+    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-trust-reassess"
+    AWS_REGION: ap-northeast-2
+    PEAKET_TRUST_CLICKHOUSE_URL: https://clickhouse.data.svc.cluster.local:8443
+    PEAKET_TRUST_CLICKHOUSE_USER: trust_raw_writer
+    # ClickHouse 서버 인증서를 낸 저장소용 사설 CA(deploy/platform/store-ca, ADR-0577). Node가 공인 CA 목록에 더해 믿는다
+    NODE_EXTRA_CA_CERTS: /etc/peaket/store-ca/ca.crt
+  volumes:
+    - { name: store-ca, configMap: { name: peaket-store-ca } }
+  volumeMounts:
+    - { name: store-ca, mountPath: /etc/peaket/store-ca, readOnly: true }
+  resources:
+    requests: { cpu: 500m, memory: 512Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+
+# 비밀은 env에 두지 않고 ExternalSecret이 Secrets Manager peaket/<환경>/...에서 가져온다(차트가 환경을 붙인다). 값은 저장소에 두지 않는다.
+externalSecret:
+  enabled: true
+  secretStoreRef: { name: peaket-secrets, kind: ClusterSecretStore }
+  target: { name: trust-reassess-secrets }
+  data:
+    - { secretKey: PEAKET_TRUST_CLICKHOUSE_PASSWORD, remoteRef: { key: stream/trust-raw-writer-password } }
+    - { secretKey: PEAKET_TRUST_REDIS_CLUSTER_URLS, remoteRef: { key: stream/trust-reassess-redis-urls } }
+    - { secretKey: PEAKET_SCHEMA_REGISTRY_USER, remoteRef: { key: stream/schema-registry-user } }
+    - { secretKey: PEAKET_SCHEMA_REGISTRY_PASSWORD, remoteRef: { key: stream/schema-registry-password } }

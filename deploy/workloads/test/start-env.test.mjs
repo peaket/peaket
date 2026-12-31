@@ -20,20 +20,51 @@ const SERVICES = Object.keys(LIST.services).sort();
 function sources(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sources(join(dir, e.name)) : /\.ts$/.test(e.name) ? [join(dir, e.name)] : []));
 }
-const code = (f) => readFileSync(f, 'utf8').replace(/\/\*[^]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+const code = (f) => readFileSync(f, 'utf8').replace(/\/\*[^]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/(\s)\/\/ .*$/gm, '$1');
+const NAME = /PEAKET_[A-Z0-9_]+/g;
+/** 모든 배포 단위의 환경 값 파일이 넣는 이름. 배포 값에 따로 적지 않는다 */
+const EVERY_UNIT = new Set(['PEAKET_ENV', ...Object.keys(LIST.common)]);
 
-/** 원본 글에서 '없으면 던진다'는 이름과 안쪽 주소 이름을 찾는다 */
-export function demandedEnv(text) {
+/** 이름을 상수로 감싼 것(const X_ENV = 'PEAKET_X')을 모은다. 한 서비스의 원본 전체에서 찾는다 */
+export function envConstants(texts) {
+  return new Map(texts.flatMap((text) => [...text.matchAll(/\bconst (\w+)(?:: string)? = '(PEAKET_[A-Z0-9_]+)'/g)].map((m) => [m[1], m[2]])));
+}
+
+/**
+ * 원본 글에서 '없으면 던진다'는 이름과, 비면 기능이 닫히는 안쪽 주소·저장소·버킷·키 이름을 찾는다
+ * @param {string} text @param {Map<string, string>} [constants] 상수 이름 → 환경 값 이름
+ */
+export function demandedEnv(text, constants = envConstants([text])) {
   const names = new Set();
-  for (const m of text.matchAll(/\bneed\(\s*'(PEAKET_[A-Z0-9_]+)'/g)) names.add(m[1]);
-  // 던지는 글의 '…이 없다' 앞에 적힌 이름 모두('A나 B가 없다', 'A·B가 없다')
-  for (const m of text.matchAll(/throw new Error\(\s*[`'"]([^`'"]*?)(?:이|가)? 없(?:다|어)/g)) for (const n of m[1].matchAll(/PEAKET_[A-Z0-9_]+/g)) names.add(n[0]);
-  for (const m of text.matchAll(/\bPEAKET_[A-Z0-9_]+_(?:HTTP_URL|GRPC_URL|GRPC_ADDR|JWKS_URL|PROMETHEUS_URL)\b|\bPEAKET_PROMETHEUS_URL\b/g)) names.add(m[0]);
+  const addAll = (part) => {
+    for (const n of part.matchAll(NAME)) names.add(n[0]);
+  };
+  const resolved = (part) => part.replace(/\$\{(\w+)\}/g, (_, k) => constants.get(k) ?? '');
+  // 값을 요구하는 함수: need('X'), required('X'), value('X')
+  for (const m of text.matchAll(/\b(?:need|required|requireEnv|value)\(\s*(?:env,\s*)?'(PEAKET_[A-Z0-9_]+)'/g)) names.add(m[1]);
+  // 빠진 값의 목록: const need = [...], const missing = [...].filter(...), missing.push(...)
+  for (const m of text.matchAll(/\b(?:need|missing|REQUIRED)(?:: [^=\n]+)? = \[([^\]]*)\]/g)) addAll(m[1]);
+  for (const m of text.matchAll(/\b(?:need|missing)\.push\(([^)]*)\)/g)) addAll(m[1]);
+  // 던지는 글의 '…이 없다' 앞에 적힌 이름 모두('A나 B가 없다', 'A·B가 없다', `${X_ENV}가 없다`)
+  for (const m of text.matchAll(/throw new \w*Error\(\s*(?:`([^`]*)`|'([^'\n]*)')/g)) {
+    const said = /^(.*?) 없(?:다|어|거나)/s.exec(m[1] ?? m[2]);
+    if (said) addAll(resolved(said[1]));
+  }
+  // 없으면 그 기능이 503이거나 조용히 닫히는 주소와 자원 이름
+  for (const m of text.matchAll(/\bPEAKET_(?:[A-Z0-9_]+_)?(?:HTTP_URL|GRPC_URL|GRPC_ADDR|JWKS_URL|PROMETHEUS_URL|CLICKHOUSE_URL|BUCKET|KMS_KEY_ID|FORENSICS_CLI)\b/g)) names.add(m[0]);
+  for (const n of EVERY_UNIT) names.delete(n);
   return names;
 }
 
+const demandedOf = (files, all = files) => {
+  const constants = envConstants(all.map(code));
+  return new Set(files.flatMap((f) => [...demandedEnv(code(f), constants)]));
+};
+const sourcesOf = (svc) => sources(join(REPO, 'services', svc, 'src'));
+
 const valuesOf = (svc) => parse(readFileSync(join(WORKLOADS, svc, 'values.yaml'), 'utf8'));
-const givenEnv = (v) => new Set([...Object.keys(v.env ?? {}), ...Object.keys(v.service?.env ?? {})]);
+/** 배포 값이 주는 이름: env와, ExternalSecret이 만드는 Secret의 키 */
+const givenEnv = (v) => new Set([...Object.keys(v.env ?? {}), ...Object.keys(v.service?.env ?? {}), ...(v.externalSecret?.data ?? []).map((d) => d.secretKey)]);
 const listed = (svc) => new Map(KINDS.flatMap((k) => Object.keys(LIST.services[svc]?.[k] ?? {}).map((n) => [n, k])));
 
 test('찾는 규칙이 던지는 글과 주소 이름을 잡는다', () => {
@@ -45,19 +76,32 @@ test('찾는 규칙이 던지는 글과 주소 이름을 잡는다', () => {
   assert.deepEqual([...found].sort(), ['PEAKET_A_DIR', 'PEAKET_B_REDIS_CLUSTER_URLS', 'PEAKET_B_REDIS_URL', 'PEAKET_C_HTTP_URL']);
 });
 
+test('RX-04 상수로 감싼 이름과 목록으로 모은 이름도 잡는다', () => {
+  const found = demandedEnv(`
+    export const KEY_ENV = 'PEAKET_E_KMS_KEY';
+    if (!key) throw new PlatformConfigError(\`\${KEY_ENV}가 없다(키)\`);
+    const need = ['PEAKET_ENV', 'PEAKET_F_BROKERS'];
+    if (!fixed) need.push('PEAKET_G_URL');
+    const missing = ['PEAKET_H'].filter((k) => !env[k]);
+    const url = value('PEAKET_I_PASSWORD');
+    const BUCKET = 'PEAKET_J_BUCKET';
+    throw new Error(\`\${KEY_ENV}는 여러 리전 키여야 한다\`);`);
+  assert.deepEqual([...found].sort(), ['PEAKET_E_KMS_KEY', 'PEAKET_F_BROKERS', 'PEAKET_G_URL', 'PEAKET_H', 'PEAKET_I_PASSWORD', 'PEAKET_J_BUCKET']);
+});
+
 test('앱 서버로 뜨는 서비스는 모두 목록에 있다', () => {
   const deployed = readdirSync(WORKLOADS, { withFileTypes: true })
     .filter((e) => e.isDirectory() && existsSync(join(WORKLOADS, e.name, 'values.yaml')) && existsSync(join(REPO, 'services', e.name, 'src')))
     .map((e) => e.name);
   assert.deepEqual(SERVICES, deployed.sort());
   // 원본을 실제로 훑었는지: 서비스 열을 넘는 곳에서 이름을 찾는다
-  const found = SERVICES.filter((svc) => sources(join(REPO, 'services', svc, 'src')).some((f) => demandedEnv(code(f)).size > 0));
+  const found = SERVICES.filter((svc) => demandedOf(sourcesOf(svc)).size > 0);
   assert.ok(found.length >= 10, `이름을 찾은 서비스 ${found.length}`);
 });
 
 for (const svc of SERVICES) {
   test(`${svc}: 시작에 필요한 환경 값과 안쪽 주소가 배포 값이나 까닭을 적은 목록에 있다`, () => {
-    const demanded = new Set(sources(join(REPO, 'services', svc, 'src')).flatMap((f) => [...demandedEnv(code(f))]));
+    const demanded = demandedOf(sourcesOf(svc));
     const given = givenEnv(valuesOf(svc));
     const known = listed(svc);
     assert.deepEqual([...demanded].filter((n) => !given.has(n) && !known.has(n)).sort(), [], '배포 값에 넣거나 start-env.yaml에 까닭과 함께 적는다');
@@ -70,6 +114,22 @@ for (const svc of SERVICES) {
     for (const k of KINDS) for (const [n, why] of Object.entries(LIST.services[svc][k] ?? {})) assert.ok(typeof why === 'string' && why.length >= 4, `${n}: 까닭이 없다`);
   });
 }
+
+test('RX-02 같은 시작점으로 뜨는 배포 단위는 원래 단위가 받는 값을 모두 받거나, 빠진 까닭이 적혀 있다', () => {
+  const mainOf = (v) => v.service?.command?.at(-1);
+  const units = readdirSync(WORKLOADS).filter((n) => existsSync(join(WORKLOADS, n, 'values.yaml')) && !SERVICES.includes(n));
+  // 그림자(admission-ctrl-shadow)는 스스로 갈래를 좁혀 뜬다(PEAKET_ADMISSION_SHADOW)
+  const shared = units.filter((n) => mainOf(valuesOf(n)) === 'dist/main.js' && n !== 'admission-ctrl-shadow');
+  assert.deepEqual(shared, Object.keys(LIST.sameMain));
+  for (const [unit, { of, neededToStart, notUsedHere }] of Object.entries(LIST.sameMain)) {
+    const reasons = { ...neededToStart, ...notUsedHere };
+    const given = givenEnv(valuesOf(unit));
+    const original = new Set([...givenEnv(valuesOf(of)), ...['secret', 'environment', 'gap'].flatMap((k) => Object.keys(LIST.services[of][k] ?? {}))]);
+    assert.deepEqual([...original].filter((n) => !given.has(n) && !reasons[n]).sort(), [], `${unit}: ${of}가 받는 값이 빠졌다`);
+    assert.deepEqual(Object.keys(reasons).filter((n) => given.has(n) || !original.has(n)), [], `${unit}: 목록에서 지운다`);
+  }
+  assert.match(valuesOf('core-notify-sender').service.env.PEAKET_PURCHASE_HTTP_URL, /^http:\/\/purchase-svc\.purchase\./);
+});
 
 test('환경별 값 파일이 있으면 그 환경이 넣어야 하는 값을 모두 적는다', () => {
   for (const env of ['demo', 'staging', 'prod']) {
@@ -94,8 +154,8 @@ test('D25-6 릴레이가 있는 서비스는 배포 값에서 켜져 있거나 �
     // 릴레이 파드는 위쪽 env와 outboxRelay.env만 받는다(service.env는 서비스 파드만 받는다)
     const given = new Set([...Object.keys(v.env ?? {}), ...Object.keys(v.outboxRelay.env ?? {})]);
     const dir = join(REPO, 'services', svc, 'src');
-    const demanded = new Set(['relay.ts', 'relay-app.ts'].filter((f) => existsSync(join(dir, f))).flatMap((f) => [...demandedEnv(code(join(dir, f)))]));
-    assert.deepEqual([...demanded].filter((n) => !given.has(n) && listed(svc).get(n) !== 'secret').sort(), [], `${svc} 릴레이`);
+    const demanded = demandedOf(['relay.ts', 'relay-app.ts'].map((f) => join(dir, f)).filter((f) => existsSync(f)), sourcesOf(svc));
+    assert.deepEqual([...demanded].filter((n) => !given.has(n) && !['secret', 'gap'].includes(listed(svc).get(n))).sort(), [], `${svc} 릴레이`);
   }
 });
 

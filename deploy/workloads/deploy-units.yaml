@@ -1,0 +1,44 @@
+# 배포 단위와 이미지의 짝, 그리고 아직 배포하지 않거나 CI가 만들지 않는 것의 까닭. deploy/workloads/test/deploy-units.test.mjs가 견준다.
+# 서버나 작업자를 새로 만들고 배포 정의를 빠뜨리면 그 시험이 실패한다. 배포 값(deploy/workloads/<이름>)이나 작업(deploy/jobs)을 만들거나 여기에 까닭을 적는다.
+
+# 이름이 services/·apps/ 폴더와 다른 배포 단위가 쓰는 이미지
+sharedImages:
+  admission-ctrl-shadow: admission-ctrl
+  core-notify-sender: core-svc
+  core-webhook-dispatcher: core-svc
+  image-worker: core-svc
+  ops-svc-bot-sample: ops-svc
+
+# 운영에 배포하지 않는 서비스
+notDeployed:
+  bundle: local·ci 전용 한 프로세스 합본이다
+  v0-monolith: v1과 견주는 단순한 기준 서버다
+  pg-simulator: 결제사 흉내 서버다. 로컬과 데모만 쓴다
+  invariant-checker: 시험 뒤 DB를 대조하는 명령줄 도구다
+  edge-flag-writer: AWS Lambda로 배포한다(infra/modules/edge-flag-writer)
+  inv-forensics: ops-svc 이미지의 /opt/inv-forensics로 함께 굽는다(ADR-0403 결정 1)
+
+# 띄우는 곳이 없는 시작점(서비스 이름 → dist 아래 파일)
+notScheduled:
+  core-svc:
+    seatmap-worker/main.js: 배포 값이 아직 없다. 없으면 좌석맵 파일 가져오기만 꺼진다(start-env.yaml의 PEAKET_SEATMAP_GRPC_URL)
+    seed/seatmap-templates.cli.js: DB 준비 작업(scripts/migrate.mjs)이 앱보다 먼저 부른다(ADR-0611)
+    seed/catalog-directory.cli.js: 위와 같은 작업이 공연장·아티스트 이름도 함께 넣는다
+  ops-svc:
+    jobs/runbook-anchor-import.js: 비상 런북을 쓴 뒤 손으로 부른다(RB-08)
+
+# CI(ci.yml의 image)가 아직 만들어 올리지 않는 이미지. 올리지 않으면 서명한 다이제스트가 없어 승격하지 못한다.
+# 이미지 하나가 CI 작업 둘(amd64·arm64)이고 공개 저장소(GHCR)에 올라간다. 언제 더할지는 소유자가 정한다
+notPublished:
+  - admission-ctrl
+  - core-svc
+  - identity-svc
+  - realtime-gw
+  - telemetry-ingest
+  - ticket-svc
+  - trust-svc
+  - web
+  - partner
+  - console-host
+  - scanner
+  - queue-room

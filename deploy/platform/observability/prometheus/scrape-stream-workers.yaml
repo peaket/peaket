@@ -3,7 +3,7 @@
 # 읽는 쪽: alerts/bot-review.yaml. 작업자 파드는 공용 차트의 작업자 모드(worker.enabled)로 떠서 관리 포트 이름이 management다.
 # - 이름표 app.kubernetes.io/name을 app으로 옮긴다. '지표 없음' 경보의 up{app="…"}이 이 값에 기댄다.
 # - honorLabels는 켜지 않는다. 작업자는 app 라벨을 내지 않아 대상 이름표를 덮을 까닭이 없다.
-# - 다른 스트림 작업자는 배포 단위를 만들 때 아래 목록에 이름을 더한다.
+# - 스트림 작업자를 더하면 아래 목록과 scrape-general.yaml의 빼는 목록에 이름을 더한다.
 # 적용(Prometheus Operator가 PodMonitor를 읽는다)은 INF-020이다.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
@@ -20,7 +20,7 @@ spec:
     matchExpressions:
       - key: app.kubernetes.io/name
         operator: In
-        values: [ops-svc-bot-sample]
+        values: [ops-svc-bot-sample, ops-rt, analytics-ingest, inv-ingest, trust-reassess]
   podMetricsEndpoints:
     - port: management
       path: /metrics

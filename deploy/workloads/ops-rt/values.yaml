@@ -1,0 +1,54 @@
+# ops-rt 배포 단위 기본 값(관제 실시간 표의 원시 사건 적재, docs/streaming.md §1·§4, OPS-160). 환경 값은 deploy/envs/<환경>/ops-rt.yaml에 둔다.
+# 앱 포트·Service가 없는 작업자 모드다. 관리 포트 9464에 /ready·/livez·/metrics만 있고 관측 네임스페이스만 그 포트에 닿는다(docs/streaming.md §2.3).
+# 시작 명령은 services/ops-rt/package.json의 start와 같다. 자원은 docs/streaming.md §2.5의 표다 [가정].
+# data 네임스페이스·data AppProject·데이터 노드 풀(온디맨드)이다. 이 파드가 없으면 판매 중 탭의 잔여석과 파트너 판매 현황이 503이다.
+#
+# 아직 어디에도 배포되지 않는다(환경 값 파일이 없다). 배포할 때 할 것:
+#   1. 환경 값: PEAKET_ENV, PEAKET_SCHEMA_REGISTRY_URL, 아래 자리 표시자(Kafka 주소·계정), externalSecret.environment, diagnose.bucket, 이미지 다이제스트(승격 값)
+#   2. 표 이전: 같은 이미지로 `node dist/main.js migrate`를 먼저 한 번 돌린다(data/clickhouse/rt)
+#   3. MSK IAM: 서비스 계정 data/ops-rt에 Pod Identity peaket-ops-rt과 MSK 전용 역할 peaket-msk-ops-rt(deploy/data/peaket-data.yaml)
+#   4. ConfigMap peaket-store-ca(deploy/platform/store-ca/README.md)
+#   5. ops-svc 값에 PEAKET_RT_CLICKHOUSE_URL을 넣는다(deploy/workloads/start-env.yaml). 심장 박동 rt-pulse도 함께 띄운다
+name: ops-rt
+
+secretEnvFrom: ops-rt-secrets
+
+# 앱의 관리 포트(PEAKET_ADMIN_PORT)와 같아야 한다
+managementPort: 9464
+
+worker:
+  enabled: true
+
+service:
+  replicas: 2
+  nodeSelector:
+    peaket.io/pool: data
+  command: ["node", "dist/main.js"]
+  env:
+    # 부트스트랩 주소와 계정은 환경 값(deploy/envs/<환경>/ops-rt.yaml)이 자리 표시자를 덮는다. 덮지 않은 승격은 gitops-check가 막는다(D-T32 ⑤)
+    PEAKET_KAFKA_BROKERS: "<trade-control-msk-bootstrap-brokers>"
+    PEAKET_TELEMETRY_KAFKA_BROKERS: "<telemetry-msk-bootstrap-brokers>"
+    PEAKET_KAFKA_AUTH: msk-iam
+    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-ops-rt"
+    AWS_REGION: ap-northeast-2
+    PEAKET_RT_CLICKHOUSE_URL: https://clickhouse.data.svc.cluster.local:8443
+    PEAKET_RT_CLICKHOUSE_USER: rt_writer
+    # ClickHouse 서버 인증서를 낸 저장소용 사설 CA(deploy/platform/store-ca, ADR-0577). Node가 공인 CA 목록에 더해 믿는다
+    NODE_EXTRA_CA_CERTS: /etc/peaket/store-ca/ca.crt
+  volumes:
+    - { name: store-ca, configMap: { name: peaket-store-ca } }
+  volumeMounts:
+    - { name: store-ca, mountPath: /etc/peaket/store-ca, readOnly: true }
+  resources:
+    requests: { cpu: "1", memory: 1Gi }
+    limits: { cpu: "1", memory: 1Gi }
+
+# 비밀은 env에 두지 않고 ExternalSecret이 Secrets Manager peaket/<환경>/...에서 가져온다(차트가 환경을 붙인다). 값은 저장소에 두지 않는다.
+externalSecret:
+  enabled: true
+  secretStoreRef: { name: peaket-secrets, kind: ClusterSecretStore }
+  target: { name: ops-rt-secrets }
+  data:
+    - { secretKey: PEAKET_RT_CLICKHOUSE_PASSWORD, remoteRef: { key: stream/rt-writer-password } }
+    - { secretKey: PEAKET_SCHEMA_REGISTRY_USER, remoteRef: { key: stream/schema-registry-user } }
+    - { secretKey: PEAKET_SCHEMA_REGISTRY_PASSWORD, remoteRef: { key: stream/schema-registry-password } }

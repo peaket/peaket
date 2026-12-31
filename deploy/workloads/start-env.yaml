@@ -15,6 +15,16 @@ services:
       PEAKET_SHUFFLE_SEED_KMS_KEY: 셔플 시드를 감싸는 KMS 키. 없으면 시작하지 않는다
       PEAKET_DRAND_RELAYS: 공개 난수(drand) 중계 주소 둘 이상. 없으면 시작하지 않는다
       PEAKET_RUNBOOK_COMMANDER_KEYS: 비상 절차 승인자 공개키 둘 이상(JSON). 없으면 시작하지 않는다
+    optional:
+      PEAKET_RUNBOOK_AUDIT_BUCKET: 비상 런북 명령줄(deploy/charts/runbook-job)만 읽는다. 서비스는 읽지 않는다
+      PEAKET_TEST_BATCH_RANDOMNESS: 시험용 고정 난수 스위치. 운영에서 켜면 시작하지 않는다
+  alert-issue-relay: {}
+  analytics-ingest:
+    gap:
+      PEAKET_SCHEMA_REGISTRY_URL: 스키마 등록소의 https 주소. 없으면 시작하지 않는다
+      PEAKET_ANALYTICS_KMS_KEY_ID: 회차별 가명을 만드는 KMS HMAC 키. 없으면 시작하지 않는다
+    optional:
+      PEAKET_ANALYTICS_PSEUDONYM_KEY: local·ci가 KMS 대신 쓰는 키
   core-svc:
     secret:
       PEAKET_VAPID_SUBJECT: 웹 푸시 서비스가 연락할 메일 주소. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
@@ -24,6 +34,9 @@ services:
       PEAKET_PARTNER_DATABASE_URL: core_partner 역할 주소
       PEAKET_SEARCH_DATABASE_URL: core_search 역할 주소
       PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰
+      PEAKET_VAPID_PRIVATE_KEY: 웹 푸시 개인키. 알림을 보내지 않아도 staging·prod는 없으면 시작하지 않는다(시작할 때 발송 설정을 모두 확인한다)
+      PEAKET_VAPID_PUBLIC_KEY: 웹 푸시 공개키. 개인키와 짝이 맞지 않아도 시작하지 않는다
+      PEAKET_NOTIFY_OPTOUT_KEY: 메일의 한 번 누름 수신 거부 토큰 키(base64url 32바이트 이상). staging·prod는 없으면 시작하지 않는다
     environment:
       PEAKET_PUBLIC_ORIGIN: 팬 웹 출처. 메일·알림톡의 화면 링크를 만든다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
       PEAKET_PUBLIC_API_ORIGIN: 팬 API 출처. 메일의 한 번 누름 수신 거부 주소를 만든다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
@@ -37,18 +50,23 @@ services:
       PEAKET_PUBLIC_FILE_DIR: 없으면 회차가 있는 공연의 좌석맵 저장만 끄고 뜬다(D25-6). 팬 좌석맵 파일을 S3에 두는 어댑터가 아직 없다
       PEAKET_IMAGE_STORE_DIR: PEAKET_IMAGE_BUCKET이 없을 때만 필요하다. 운영은 버킷을 넣는다
       PEAKET_ANALYTICS_INTAKE_BUCKET: 릴레이가 회차 기준 자료를 넘기는 분석 수집 버킷(ADR-0664). 버킷과 릴레이의 쓰기 권한이 아직 없다. 없으면 넘기지 않고 경고를 남기며 확정 집계가 만들어지지 않는다
+      PEAKET_NOTIFY_MAIL_PROVIDER: staging·prod는 ses가 아니면 시작하지 않는다. ses로 켜면 PEAKET_SES_REGION·PEAKET_NOTIFY_MAIL_FROM·PEAKET_NOTIFY_MAIL_FROM_DOMAIN·PEAKET_SES_CONFIGURATION_SET·PEAKET_NOTIFY_MAIL_RATE_PER_SEC도 함께 있어야 한다. 값은 core-notify-sender와 같다. 메일을 실제로 보내는 것은 그 파드다
+      PEAKET_NOTIFY_SMS_PROVIDER: staging·prod는 solapi나 off가 아니면 시작하지 않는다. 문자를 켜기 전에는 off를 넣는다
+      PEAKET_NOTIFY_ALIMTALK_PROVIDER: staging·prod는 solapi나 off가 아니면 시작하지 않는다. 알림톡을 켜기 전에는 off를 넣는다
+      PEAKET_KOPIS_URL: 공연예술통합전산망 연동 주소. 운영기관의 규격과 자격을 받은 뒤 정한다. 없으면 1일 전송을 등록하지 않는다
     optional:
       PEAKET_ANALYTICS_INTAKE_DIR: 로컬이 버킷 대신 쓰는 폴더. 운영은 버킷을 넣는다. 둘을 함께 주면 릴레이가 시작하지 않는다
       PEAKET_NOTIFY_FRAUD_SMS: on이면 소명 요청 이메일이 반송된 사람에게 문자를 한 번 더 보낸다(ADR-0558 결정 8). 건마다 돈이 들어 기본은 꺼짐이다
       PEAKET_PURCHASE_GRPC_ADDR: 릴레이만 읽는다. 배포 값의 outboxRelay.env에 있다(공연예술통합전산망 1일 전송)
       PEAKET_NOTIFY_SENDER_MODE: 시험용 가짜 발송 스위치. 운영에서 켜면 시작하지 않는다
+      PEAKET_NOTIFY_ALIMTALK_TEMPLATES: 알림톡 템플릿 번호를 배포 값으로 줄 때만. 비우면 관제 장부에서 읽는다(ADR-0660)
+      PEAKET_SOLAPI_TEMPLATE_IDS: 위와 같은 값의 옛 이름
+      PEAKET_IMAGE_S3_KMS_KEY_ID: 이미지 버킷을 전용 KMS 키로 암호화할 때만
+      PEAKET_IMAGE_S3_REGION: 같은 이미지의 image-worker만 읽는다. 그 배포 값에 있다
+      PEAKET_GRPC_PORT: 없으면 50051이다. 꼭 받아야 하는 것은 같은 이미지의 image-worker·seatmap-worker다
   evidence-collector:
     environment:
       PEAKET_DIAG_BUCKET: 진단 증거 버킷(차트가 evidence 값으로 넣는다)
-    secret:
-      PEAKET_EVIDENCE_WEBHOOK_TOKEN: 경보 웹훅 공유 토큰(없으면 시작하지 않는다)
-      PEAKET_EVIDENCE_POSTGRES_URL: 증거를 모을 PostgreSQL 읽기 주소(없으면 시작하지 않는다)
-      PEAKET_EVIDENCE_REDIS_URL: 증거를 모을 Redis 읽기 주소(없으면 시작하지 않는다)
   identity-svc:
     secret:
       PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰(회차 소유·주문 확인을 부를 때 싣는다)
@@ -72,6 +90,25 @@ services:
       PEAKET_SES_CONFIGURATION_SET: PEAKET_ADMIN_MAIL_PROVIDER=ses일 때만
       PEAKET_NOTIFY_MAIL_RATE_PER_SEC: PEAKET_ADMIN_MAIL_PROVIDER=ses일 때만. core-notify-sender와 합쳐 계정의 초당 한도를 넘지 않게 나눈다
       PEAKET_KMS_FAILOVER_REGION: 후추 KMS 키의 복제 리전. 없으면 시작하지 않는다. 키도 여러 리전에서 쓰는 키(mrk-)여야 한다
+      PEAKET_CI_HMAC_KMS_KEYS: 연계정보(본인확인 기관이 주는 사람 고유값)를 바꾸는 KMS HMAC 키 판 목록(JSON). 본인확인을 켜는 staging·prod는 없으면 시작하지 않는다
+      PEAKET_PID_HMAC_KMS_KEY: 사람 가명(pid)을 만드는 KMS HMAC 키. 위와 함께 넣는다
+    optional:
+      PEAKET_PID_HMAC_KEY: local·ci·demo가 KMS 대신 쓰는 설정값 키. staging·prod는 있으면 시작하지 않는다
+      PEAKET_CI_HMAC_KEYS: 위와 같다(연계정보 키 판 목록)
+      PEAKET_CI_HMAC_KEY: 위와 같다(판이 하나일 때)
+      PEAKET_TEST_VERIFICATION_URL: 본인확인 모의 기관 주소. local·ci·demo만 쓴다. 실제 기관 연동은 계약 뒤다
+  inv-ingest:
+    gap:
+      PEAKET_SCHEMA_REGISTRY_URL: 스키마 등록소의 https 주소. 없으면 시작하지 않는다
+    optional:
+      PEAKET_INV_EVENT_DATES: 공연일 목록을 파일 대신 글로 줄 때만. 배포 값은 파일(ConfigMap inv-event-dates)을 쓴다. 그 ConfigMap을 만드는 일이 아직 없어 손으로 만들어야 파드가 뜬다
+      PEAKET_INV_PURGE_CLICKHOUSE_URL: 파기 작업(deploy/jobs/inv-partition-purge.yaml)만 읽는다
+      PEAKET_CORE_HTTP_URL: 위와 같다
+      PEAKET_CLICKHOUSE_URL: 위와 같다(고정한 판의 해시를 확인하는 조사 계산기에 넘긴다)
+      PEAKET_INV_FORENSICS_CLI: 파기 작업(deploy/jobs/inv-partition-purge.yaml)만 읽는다
+  ops-rt:
+    gap:
+      PEAKET_SCHEMA_REGISTRY_URL: 스키마 등록소의 https 주소. 없으면 시작하지 않는다
   ops-svc:
     secret:
       PEAKET_REAUTH_REDIS_URL: 재인증 토큰 한 번 쓰기 Redis 주소(없으면 시작하지 않는다)
@@ -80,12 +117,23 @@ services:
       PEAKET_PARTNER_DATABASE_URL: ops_partner 역할 주소
       PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD: 봇 표본 적재 작업자(ops-svc-bot-sample)만 읽는다
       PEAKET_ERASURE_TARGET_DATABASE_URL: 복원 뒤 다시 지우는 작업(deploy/jobs/erasure-reapply.yaml)만 읽는다. 서비스는 읽지 않는다. 되살린 서비스의 DB 주소
+      PEAKET_AL_AUTHORITY_READER_PASSWORD: 수사기관 자료 추출이 접속기록 저장소를 읽는 사용자의 비밀번호. staging·prod·demo는 없으면 시작하지 않는다
+      PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰. core-svc·purchase-svc·payment-svc·queue-svc와 같은 값이다
     environment:
       PEAKET_PUBLIC_ORIGIN: 팬 웹 출처(core-svc와 같은 값). 알림톡 템플릿 버튼 주소가 되고 승인 뒤에는 고칠 수 없다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
       PEAKET_HOLIDAY_CALENDAR_FILE: 공휴일 달력 파일 자리(ConfigMap 마운트와 함께 넣는다)
       PEAKET_KAFKA_BROKERS: 거래·제어 MSK 주소(없으면 시작하지 않는다). PEAKET_KAFKA_AUTH·PEAKET_KAFKA_MSK_ROLE_ARN·AWS_REGION과 함께 넣는다
     gap:
       PEAKET_COMPLIANCE_BUCKET: 법정 원본 버킷(docs/infra.md, ADR-0579). 수사기관 자료 추출 설정이라 없으면 시작하지 않고, 파기 작업(deploy/jobs/access-log-purge.yaml)도 실패로 끝난다. 버킷을 만든 뒤 넣는다
+      PEAKET_AUDIT_CHAIN_KMS_KEY_ID: 감사 기록의 이음을 지키는 KMS HMAC 키(여러 리전에서 쓰는 키 mrk-). staging·prod는 없으면 시작하지 않는다. 확인 작업(deploy/jobs/verify-audit-chain.yaml)과 같은 값이다
+      PEAKET_KMS_FAILOVER_REGION: 위 키의 복제 리전. 키를 넣고 이것을 빼면 시작하지 않는다
+      PEAKET_AUDIT_ANCHOR_BUCKET: 감사 앵커 버킷(지울 수 없는 잠금 S3 Object Lock). staging·prod는 없으면 시작하지 않는다. 감사 작업 둘과 같은 값이다
+      PEAKET_ERASURE_COPY_BUCKET: 파기 기록 사본 버킷(지울 수 없는 잠금 S3 Object Lock). staging·prod는 없으면 시작하지 않는다. 다시 지우기 작업(deploy/jobs/erasure-reapply.yaml)도 같다
+      PEAKET_ANALYTICS_REPORT_BUCKET: 마감 실행기가 쓰는 리포트 버킷. 없으면 공연 리포트와 파트너 공연 결과가 503이다
+      PEAKET_INV_FORENSICS_CLI: 조사 계산기 자리 /opt/inv-forensics/dist/main.js. 조사 저장소의 읽기 비밀번호 PEAKET_INV_READER_PASSWORD를 넣은 뒤 함께 넣는다. 없으면 후보 계산과 규칙 돌려 보기가 꺼진다
+      PEAKET_EVIDENCE_BUCKET: 차트의 evidence.bucket이 넣는다. 셋을 비우면 부정 예매 증거 경로가 404다
+      PEAKET_EVIDENCE_KMS_KEY_ID: 차트의 evidence.kmsKeyId가 넣는다. 위와 함께 채운다
+      PEAKET_EVIDENCE_QUARANTINE_BUCKET: 차트의 evidence.quarantineBucket이 넣는다. 위와 함께 채운다
     optional:
       PEAKET_SCHEMA_REGISTRY_URL: 봇 표본 적재 작업자(ops-svc-bot-sample)만 읽는다
       PEAKET_ERASURE_SERVICE: 복원 뒤 다시 지우는 작업(deploy/jobs/erasure-reapply.yaml)만 읽는다. 서비스는 읽지 않는다
@@ -93,6 +141,17 @@ services:
       PEAKET_ERASURE_PLAN: 복원 뒤 다시 지우는 작업(deploy/jobs/erasure-reapply.yaml)만 읽는다. 서비스는 읽지 않는다. 실행할 때만
       PEAKET_ERASURE_REQUESTED_BY: 복원 뒤 다시 지우는 작업(deploy/jobs/erasure-reapply.yaml)만 읽는다. 서비스는 읽지 않는다. 실행할 때만
       PEAKET_ERASURE_APPROVED_BY: 복원 뒤 다시 지우는 작업(deploy/jobs/erasure-reapply.yaml)만 읽는다. 서비스는 읽지 않는다. 실행할 때만
+      PEAKET_COMPLIANCE_KMS_KEY_ID: 법정 원본 버킷을 전용 KMS 키로 암호화할 때만. 없으면 버킷의 기본 암호화를 쓴다
+      PEAKET_BOT_SAMPLE_CLICKHOUSE_URL: 봇 표본 작업이 다른 주소로 쓸 때만. 없으면 PEAKET_ANALYTICS_CLICKHOUSE_URL이다
+      PEAKET_TELEMETRY_KAFKA_BROKERS: 봇 표본 적재 작업자(ops-svc-bot-sample)만 읽는다. 그 배포 값에 있다
+      PEAKET_PUSHGATEWAY_URL: 지표를 미는 작업(deploy/jobs)만 읽는다
+      PEAKET_ANALYTICS_INTAKE_BUCKET: 내보내기 작업(deploy/jobs/fraud-summary-export.yaml·ops-record-export.yaml)만 읽는다
+      PEAKET_RUNBOOK_AUDIT_BUCKET: 런북 앵커를 옮기는 손 작업(package.json runbook-anchor:import)만 읽는다
+      PEAKET_WAF_LOG_BUCKET: 보안 로그 검사 작업(deploy/jobs/security-log-scan.yaml)만 읽는다
+      PEAKET_AUDIT_CHECKPOINT_KMS_KEY_ID: 감사 공개 작업(deploy/jobs/audit-anchor.yaml)만 읽는다
+      PEAKET_AUDIT_PUBLIC_BUCKET: 위와 같다
+      PEAKET_OTS_CALENDAR_URLS: 위와 같다
+      PEAKET_CI_SIGNAL_TOKEN: 비밀. CI 신호 작업(deploy/jobs/ci-signal-scan.yaml)만 읽는다
   payment-svc:
     secret:
       PEAKET_TENANT_REDIS_URL: 파트너 테넌트 한도 Redis 주소(없으면 시작하지 않는다)
@@ -118,6 +177,7 @@ services:
       PEAKET_PG_ONSITE_URL: 매표소 단말기 결제를 흉내 서버로 받는 local·ci·demo만. 그 밖에서는 있으면 시작하지 않는다(ADR-0648)
       PEAKET_PG_ONSITE_SECRET_KEY: 비밀. PEAKET_PG_ONSITE_URL과 함께 넣는다
       PEAKET_PG_ONSITE_CHANNEL: 없으면 토스다
+      PEAKET_PG_FALLBACK: 없으면 대체 결제사를 두지 않는다
   purchase-svc:
     secret:
       PEAKET_PURCHASE_ECDH_KEY: 구매 세션 서버 개인키 JWK(없으면 시작하지 않는다)
@@ -129,6 +189,9 @@ services:
       PEAKET_SCANNER_API_ORIGIN: 매표소 기기가 부르는 스캐너 게이트웨이 출처(ticket-svc의 PEAKET_PUBLIC_ORIGIN과 같은 값, ADR-0648). 기기 증명을 견준다. 없으면 요청 머리를 믿게 되므로 staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
     gap:
       PEAKET_SCHEMA_REGISTRY_URL: 스키마 등록소의 https 주소. 내는 사건을 견주고 결제 결과와 좌석 사건을 읽는다. 없으면 시작하지 않는다(ADR-0357, ADR-0645)
+    optional:
+      PEAKET_SEATMAP_DIR: local·ci·demo가 좌석맵 판 파일을 읽는 폴더. 운영은 있으면 시작하지 않는다(ADR-0610)
+      PEAKET_ADMISSION_JWKS: local·ci가 주소 대신 쓰는 고정 공개키 묶음. 배포 값은 PEAKET_ADMISSION_JWKS_URL을 쓴다
   queue-svc:
     secret:
       PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰(셔플 확정값 감사 기록을 부를 때 싣는다)
@@ -136,10 +199,15 @@ services:
       PEAKET_ADMISSION_TOKEN_KEY: 입장 토큰 서명 개인키 JWK(없으면 시작하지 않는다)
       PEAKET_QUEUE_REDIS_CLUSTER_URLS: 대기열 Redis 주소(둘 가운데 하나)
       PEAKET_QUEUE_REDIS_URL: 대기열 Redis 주소(둘 가운데 하나)
+      PEAKET_ARRIVAL_COOKIE_KEY: 도착 시각 쿠키의 서명 키. staging·prod는 없으면 시작하지 않는다
     environment:
       PEAKET_WEB_ORIGIN: 팬 웹 출처. 대기 상태 파일의 교차 출처 허용이다. 다르면 브라우저가 대기 순번을 읽지 못한다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
     gap:
       PEAKET_SCHEMA_REGISTRY_URL: 회차 판매 상태(trade.seats)를 읽을 스키마 등록소의 https 주소. 없으면 시작하지 않는다(ADR-0645)
+      PEAKET_SHUFFLE_SEED_KMS_KEY: 셔플 시드를 감싸는 KMS 키. admission-ctrl과 같은 키다. 없으면 셔플 회차의 시드를 만들지 못한다
+    optional:
+      PEAKET_ADMISSION_TOKEN_KEY_PREVIOUS: 비밀. 입장 토큰 서명 키를 바꾸는 동안 함께 받는 옛 키의 공개 부분
+      PEAKET_ADMISSION_TOKEN_KEY_PREVIOUS_UNTIL: 옛 키를 받는 끝 시각. 위와 함께 넣는다
   realtime-gw:
     secret:
       PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰(purchase-svc에 구역 수를 물을 때 싣는다. 없으면 시작하지 않는다)
@@ -147,6 +215,8 @@ services:
       PEAKET_SEAT_REDIS_URL: 좌석 Redis 주소(둘 가운데 하나)
     environment:
       PEAKET_ADMISSION_JWKS: 입장 토큰 공개키 묶음(키를 바꿀 때마다 고쳐야 한다. 주기 읽기로 바꾸는 일이 남아 있다)
+    optional:
+      PEAKET_SEATMAP_DIR: local·ci·demo가 좌석맵 판 파일을 읽는 폴더. 운영은 있으면 시작하지 않는다(ADR-0610)
   rt-pulse:
     gap:
       PEAKET_TELEMETRY_KAFKA_BROKERS: 텔레메트리 Kafka 주소. 없으면 시작하지 않는다
@@ -166,6 +236,12 @@ services:
       PEAKET_PAPER_TICKET_SIGNING_KEY: 비밀. 매표소 종이 표의 QR 서명 키(개인 JWK). 없으면 매표소 표만 발권하지 못한다. 매표소 판매를 여는 환경에는 꼭 넣는다(ADR-0648)
       PEAKET_SCANNER_MIN_APP_VERSION: 스캐너 앱 최소 지원 판(예 1.5.0). 새 판을 꼭 받게 할 때만 올린다. 이보다 낮은 앱은 근무 준비에서 막힌다. 없으면 종이 표를 읽는 첫 판(1.5.0)이다
       PEAKET_PAPER_TICKET_VERIFY_KEYS: 서명 키를 바꾸는 동안 함께 받는 옛 키·다음 키의 공개 JWK 배열. 바꾸지 않을 때는 비운다
+  trust-reassess:
+    gap:
+      PEAKET_SCHEMA_REGISTRY_URL: 스키마 등록소의 https 주소. 없으면 시작하지 않는다
+      PEAKET_SCHEMA_IDS_FILE: 차트의 schemaIds가 넣는다. ConfigMap schema-ids를 만드는 등록 Job이 아직 없어 파드가 기다린다. payment-svc와 같다
+    optional:
+      PEAKET_TRUST_REDIS_URL: 세션·캐시 Redis가 클러스터가 아닐 때만. 배포 값은 Secret으로 PEAKET_TRUST_REDIS_CLUSTER_URLS를 받는다
   trust-svc:
     secret:
       PEAKET_TRUST_REDIS_CLUSTER_URLS: 봇 판정 Redis 주소(둘 가운데 하나)
@@ -184,3 +260,41 @@ common:
 # 릴레이 파드(서비스가 적어 둔 사건을 Kafka로 보내고 정비 일을 도는 따로 뜨는 파드)를 아직 켜지 않은 서비스와 까닭.
 # 켜려면 그 서비스 값 파일에 outboxRelay.enabled: true와 릴레이가 읽는 값을 넣고 여기서 지운다. 켜기 전에는 그 서비스의 사건이 나가지 않는다.
 relaysOff: {}
+
+# 다른 배포 단위와 같은 시작점(dist/main.js)으로 뜨는 단위. 같은 값을 요구하므로, 그 단위에 있는데 여기에는 없는 값을 까닭과 함께 적는다.
+# 한쪽에만 주소를 더하면 다른 쪽에서 기능이 조용히 닫힌다(RX-02: 발송 파드에 구매 서버 주소가 빠져 예매 확정 알림을 버렸다).
+sameMain:
+  core-notify-sender:
+    of: core-svc
+    # 발송만 도는 시작점을 만들면(F-09-2) 아래 묶음은 대부분 필요 없어진다. 그 전에는 이것들이 없으면 파드가 뜨지 않는다
+    neededToStart:
+      PEAKET_DATABASE_URL: core DB 앱 역할 주소(Secret)
+      PEAKET_NOTIFY_DATABASE_URL: core_notify 역할 주소(Secret)
+      PEAKET_OPS_DATABASE_URL: core_ops 역할 주소(Secret)
+      PEAKET_PARTNER_DATABASE_URL: core_partner 역할 주소(Secret)
+      PEAKET_SEARCH_DATABASE_URL: core_search 역할 주소(Secret)
+      PEAKET_SALE_ELIGIBILITY_FILE_KEY: 판매 자격 명단 파일 확인 키(Secret)
+      PEAKET_PUBLIC_ORIGIN: 환경 값이 넣는다(core-svc와 같은 값)
+      PEAKET_PUBLIC_API_ORIGIN: 환경 값이 넣는다(core-svc와 같은 값)
+      PEAKET_KAFKA_BROKERS: 거래·제어 MSK 주소. 이 단위의 MSK 역할이 아직 없다
+      PEAKET_SCHEMA_REGISTRY_URL: 스키마 등록소 주소
+      PEAKET_IMAGE_BUCKET: 이미지 버킷
+      PEAKET_IMAGE_STORE_DIR: 위 버킷이 없을 때만
+      PEAKET_PAYMENT_HTTP_URL: 지급대행 등록 주소. 메시는 이 단위의 호출을 열지 않는다
+      PEAKET_IDENTITY_FAN_JWKS_URL: 팬 재인증 공개키 주소
+      PEAKET_IDENTITY_ISSUER: 토큰 발급자
+    # 없어도 뜨고, 이 파드가 그 일을 하지 않는다
+    notUsedHere:
+      PEAKET_OPS_HTTP_URL: 알림톡을 켤 때 메시 허용과 함께 넣는다(값 파일 머리 주석)
+      PEAKET_PAYMENT_GRPC_ADDR: 굿즈 결제와 정산 할 일 카드
+      PEAKET_IDENTITY_JWKS_URL: 관제 재인증 확인
+      PEAKET_TICKET_GRPC_URL: 월렛 안내 예약과 파트너 할 일 카드(core-svc가 돈다)
+      PEAKET_WEB_INTERNAL_URL: 홈 캐시 비우기
+      PEAKET_MERCH_VOUCHER_KEY: 현장 수령 교환권
+      PEAKET_IMAGE_BASE_URL: 이미지 주소 만들기
+      PEAKET_IMAGE_GRPC_URL: 이미지 올리기
+      PEAKET_SEATMAP_GRPC_URL: 좌석맵 파일 가져오기
+      PEAKET_PUBLIC_FILE_DIR: 팬 좌석맵 파일
+      PEAKET_KOPIS_URL: 릴레이의 1일 전송
+      PEAKET_ANALYTICS_INTAKE_BUCKET: 릴레이의 분석 자료 넘기기
+      PEAKET_NOTIFY_WORKER: core-svc만 off다. 여기서는 켜 두어야 보낸다

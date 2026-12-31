@@ -1,0 +1,54 @@
+# analytics-ingest 배포 단위 기본 값(분석 원본 적재, docs/streaming.md §1·§6, OPS-200). 환경 값은 deploy/envs/<환경>/analytics-ingest.yaml에 둔다.
+# 앱 포트·Service가 없는 작업자 모드다. 관리 포트 9464에 /ready·/livez·/metrics만 있고 관측 네임스페이스만 그 포트에 닿는다(docs/streaming.md §2.3).
+# 시작 명령은 services/analytics-ingest/package.json의 start와 같다. 자원은 docs/streaming.md §2.5의 표다 [가정].
+# data 네임스페이스·data AppProject·데이터 노드 풀이다. 이 파드가 없으면 브론즈가 비어 마감 리포트와 확정 집계가 만들어지지 않는다.
+#
+# 아직 어디에도 배포되지 않는다(환경 값 파일이 없다). 배포할 때 할 것:
+#   1. 환경 값: PEAKET_ENV, PEAKET_SCHEMA_REGISTRY_URL, 아래 자리 표시자(Kafka 주소·계정), externalSecret.environment, diagnose.bucket, 이미지 다이제스트(승격 값)
+#   2. 표 이전: 같은 이미지로 `node dist/main.js migrate`를 먼저 한 번 돌린다(data/clickhouse/bronze)
+#   3. MSK IAM: 서비스 계정 data/analytics-ingest에 Pod Identity peaket-analytics-ingest과 MSK 전용 역할 peaket-msk-analytics-ingest(deploy/data/peaket-data.yaml)
+#   4. ConfigMap peaket-store-ca(deploy/platform/store-ca/README.md)
+#   5. 분석 가명 키(KMS HMAC)를 만들고 PEAKET_ANALYTICS_KMS_KEY_ID를 환경 값에 넣는다. Pod Identity 역할에는 그 키의 kms:GenerateMac만 준다
+name: analytics-ingest
+
+secretEnvFrom: analytics-ingest-secrets
+
+# 앱의 관리 포트(PEAKET_ADMIN_PORT)와 같아야 한다
+managementPort: 9464
+
+worker:
+  enabled: true
+
+service:
+  replicas: 2
+  nodeSelector:
+    peaket.io/pool: data
+  command: ["node", "dist/main.js"]
+  env:
+    # 부트스트랩 주소와 계정은 환경 값(deploy/envs/<환경>/analytics-ingest.yaml)이 자리 표시자를 덮는다. 덮지 않은 승격은 gitops-check가 막는다(D-T32 ⑤)
+    PEAKET_KAFKA_BROKERS: "<trade-control-msk-bootstrap-brokers>"
+    PEAKET_TELEMETRY_KAFKA_BROKERS: "<telemetry-msk-bootstrap-brokers>"
+    PEAKET_KAFKA_AUTH: msk-iam
+    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-analytics-ingest"
+    AWS_REGION: ap-northeast-2
+    PEAKET_ANALYTICS_CLICKHOUSE_URL: https://clickhouse.data.svc.cluster.local:8443
+    PEAKET_ANALYTICS_CLICKHOUSE_USER: bronze_writer
+    # ClickHouse 서버 인증서를 낸 저장소용 사설 CA(deploy/platform/store-ca, ADR-0577). Node가 공인 CA 목록에 더해 믿는다
+    NODE_EXTRA_CA_CERTS: /etc/peaket/store-ca/ca.crt
+  volumes:
+    - { name: store-ca, configMap: { name: peaket-store-ca } }
+  volumeMounts:
+    - { name: store-ca, mountPath: /etc/peaket/store-ca, readOnly: true }
+  resources:
+    requests: { cpu: "1", memory: 1Gi }
+    limits: { cpu: "1", memory: 1Gi }
+
+# 비밀은 env에 두지 않고 ExternalSecret이 Secrets Manager peaket/<환경>/...에서 가져온다(차트가 환경을 붙인다). 값은 저장소에 두지 않는다.
+externalSecret:
+  enabled: true
+  secretStoreRef: { name: peaket-secrets, kind: ClusterSecretStore }
+  target: { name: analytics-ingest-secrets }
+  data:
+    - { secretKey: PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD, remoteRef: { key: stream/bronze-writer-password } }
+    - { secretKey: PEAKET_SCHEMA_REGISTRY_USER, remoteRef: { key: stream/schema-registry-user } }
+    - { secretKey: PEAKET_SCHEMA_REGISTRY_PASSWORD, remoteRef: { key: stream/schema-registry-password } }

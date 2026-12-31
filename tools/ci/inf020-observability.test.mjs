@@ -579,7 +579,7 @@ test('INF020-OBS ⑨ 일반 15초 긁기·긁기/규칙 Application·Mimir 규�
   const ex = expr.find((e) => e.key === 'app.kubernetes.io/name');
   assert.ok(ex, 'name selector');
   assert.equal(ex.operator, 'NotIn');
-  assert.deepEqual([...ex.values].sort(), ['admission-ctrl', 'ops-svc-bot-sample', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'telemetry-ingest']);
+  assert.deepEqual([...ex.values].sort(), ['admission-ctrl', 'analytics-ingest', 'inv-ingest', 'ops-rt', 'ops-svc-bot-sample', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'telemetry-ingest', 'trust-reassess']);
   assert.equal(pm.spec.podMetricsEndpoints.length, 1);
   const ep = pm.spec.podMetricsEndpoints[0];
   assert.deepEqual([ep.port, ep.path, ep.interval], ['management', '/metrics', '15s']);
@@ -593,10 +593,10 @@ test('INF020-OBS ⑨ 일반 15초 긁기·긁기/규칙 Application·Mimir 규�
       if (e.operator === 'In') return has && e.values.includes(labels[e.key]);
       return true;
     });
-  for (const n of ['queue-svc', 'purchase-svc', 'payment-svc', 'admission-ctrl', 'realtime-gw', 'telemetry-ingest', 'ops-svc-bot-sample']) {
+  for (const n of ['queue-svc', 'purchase-svc', 'payment-svc', 'admission-ctrl', 'realtime-gw', 'telemetry-ingest', 'ops-svc-bot-sample', 'ops-rt', 'analytics-ingest', 'inv-ingest', 'trust-reassess']) {
     assert.equal(selects({ 'app.kubernetes.io/component': 'service', 'app.kubernetes.io/name': n }), false, `${n}은 일반 긁기에서 빠진다`);
   }
-  for (const n of ['core-svc', 'ops-svc', 'identity-svc', 'ticket-svc', 'trust-svc']) {
+  for (const n of ['core-svc', 'ops-svc', 'identity-svc', 'ticket-svc', 'trust-svc', 'core-webhook-dispatcher', 'alert-issue-relay']) {
     assert.equal(selects({ 'app.kubernetes.io/component': 'service', 'app.kubernetes.io/name': n }), true, `${n}은 일반 긁기에 든다`);
   }
 

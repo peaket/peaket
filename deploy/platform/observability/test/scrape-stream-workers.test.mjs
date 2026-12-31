@@ -75,7 +75,7 @@ test('F112M ③ PodMonitor stream-workers가 렌더한 작업자 파드를 이�
   const [pm] = docs;
   assert.equal(pm.kind, 'PodMonitor');
   assert.deepEqual([pm.metadata.name, pm.metadata.namespace], ['stream-workers', 'observability']);
-  assert.deepEqual(pm.spec.selector, { matchExpressions: [{ key: 'app.kubernetes.io/name', operator: 'In', values: [NAME] }] });
+  assert.deepEqual(pm.spec.selector, { matchExpressions: [{ key: 'app.kubernetes.io/name', operator: 'In', values: [NAME, 'ops-rt', 'analytics-ingest', 'inv-ingest', 'trust-reassess'] }] });
 
   const pod = one(await render(), 'Deployment').spec.template;
   assert.ok(selects(pm.spec.selector, pod.metadata.labels), `고르개가 파드를 고르지 않는다: ${JSON.stringify(pod.metadata.labels)}`);
