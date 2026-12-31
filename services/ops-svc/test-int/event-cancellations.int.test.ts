@@ -461,6 +461,37 @@ describe('파트너 회차 취소·연기 요청 실제 DB [BAT-420 GAT-110 P]',
     expect(json(other)).toMatchObject({ type: expect.stringMatching(/event-cancellation-active$/), requestId: json(a).requestId });
   });
 
+  test('R-T36 ADR-0651 취소가 끝난 회차에는 파트너도 commander도 다시 요청하지 못하고(409 event-cancelled) 흔적이 남지 않는다. 연기가 끝난 회차와 반려된 회차는 받는다', async () => {
+    const partner = identity.partner(TENANT);
+    const finished = async (kind: 'CANCEL' | 'POSTPONE', status: 'COMPLETED' | 'REJECTED') => {
+      const eventId = own();
+      const body = kind === 'CANCEL' ? CANCEL : { kind, reason: '출연자 건강 문제', newStartsAt: new Date(FAR_STARTS_AT + 7 * 86_400_000).toISOString() };
+      const first = await partnerPost(eventId, partner, body);
+      expect(first.statusCode, first.payload).toBe(202);
+      await admin.query('update event_cancellation_request set status = $2 where request_id = $1', [json(first).requestId, status]);
+      await suspend(eventId);
+      return eventId;
+    };
+    const commanderPost = (eventId: string) => post('/v1/ops/event-cancellations', signed(identity.ops('commander')), { eventId, reason: '공연 취소' });
+    const requests = (eventId: string) => count('select count(*) as n from event_cancellation_request where event_id = $1', [eventId]);
+
+    const cancelled = await finished('CANCEL', 'COMPLETED');
+    const cases = () => count("select count(*) as n from cs_case where kind = 'JUDGEMENT_PENDING'", []);
+    const [casesBefore, key] = [await cases(), randomUUID()];
+    for (const refused of [await partnerPost(cancelled, partner, CANCEL, key), await partnerPost(cancelled, partner, { kind: 'POSTPONE', reason: '다시 연기', newStartsAt: new Date(FAR_STARTS_AT + 86_400_000).toISOString() }), await commanderPost(cancelled)]) {
+      expect(refused.statusCode, refused.payload).toBe(409);
+      expect(json(refused).type).toMatch(/event-cancelled$/);
+    }
+    expect([await requests(cancelled), await cases()]).toEqual([1, casesBefore]);
+    expect(await count('select count(*) as n from idempotency_record where idempotency_key = $1', [key])).toBe(0);
+
+    for (const [kind, status] of [['POSTPONE', 'COMPLETED'], ['CANCEL', 'REJECTED']] as const) {
+      const [byPartner, byCommander] = [await finished(kind, status), await finished(kind, status)];
+      expect((await partnerPost(byPartner, partner, CANCEL)).statusCode, `${kind} ${status}`).toBe(202);
+      expect((await commanderPost(byCommander)).statusCode, `${kind} ${status}`).toBe(201);
+    }
+  });
+
   test('GAT-110 P2 파트너 연기 요청을 확정하면 판매를 멈추지 않고 바뀐 일시로 신청 창을 연다(실제 DB)', async () => {
     const partner = identity.partner(TENANT);
     const eventId = own();

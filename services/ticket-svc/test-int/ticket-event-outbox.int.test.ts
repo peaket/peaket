@@ -8,6 +8,8 @@ import { migrateTicket } from '../scripts/migrate.mjs';
 import { DrizzleEntryCloseStore } from '../src/modules/scanner/adapters/db/drizzle-entry-close-store.js';
 import { DrizzleScannerGateStore } from '../src/modules/scanner/adapters/db/drizzle-scanner-gate-store.js';
 import { DrizzleTicketStore, ticketEventKeyOf, type TransferEventCodec } from '../src/modules/ticket/index.js';
+import { TicketService } from '../src/modules/ticket/application/ticket-service.js';
+import { newPaperKeys } from '../test/paper-ticket-key.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 
 const NOW = Date.parse('2026-12-03T10:00:00.000Z');
@@ -15,6 +17,7 @@ const ROLE_END_AFTER_ENDS_MS = 7_200_000;
 const ACCOUNT = '0190f3a1-7c2e-7a00-8000-000000000201';
 const ORDER = '0190f3a1-7c2e-7a00-8000-000000000202';
 const SESSION = '0190f3a1-7c2e-7a00-8000-000000000203';
+const SEAT = '0190f3a1-7c2e-7a00-8000-000000000204';
 const jsonCodec: TransferEventCodec = { encode: (message) => Buffer.from(JSON.stringify(message)) };
 
 let pg: PostgresContainer;
@@ -221,6 +224,69 @@ describe('GAT-180 trade.tickets Outbox(PostgreSQL)', () => {
     expect(rows.map((r) => r.body)).toEqual([
       expect.objectContaining({ type: 'TICKET_RECLAIMED', ticketId, orderId: ORDER, accountId: payer, gateZone: null, occurredAt: NOW, eventKey: ticketEventKeyOf('TICKET_RECLAIMED', approvalId) }),
     ]);
+  });
+
+  describe('F-04-23 ADR-0670 발권과 무효의 사건', () => {
+    const issuing = () => {
+      const service = new TicketService({ store: new DrizzleTicketStore({ database, outboxCodec: jsonCodec, clock }), clock, paperSigner: newPaperKeys().signer });
+      const order = { orderId: randomUUID(), eventId: randomUUID() };
+      return { service, ...order, issue: (seats: number, issueGeneration = 1) => service.issue({ ...order, payerAccountId: ACCOUNT, seatIds: Array.from({ length: seats }, () => randomUUID()), issueGeneration }) };
+    };
+    const lifecycle = async (eventId: string) => (await outboxOf(eventId)).filter((r) => r.body.type === 'ISSUED' || r.body.type === 'VOIDED').map((r) => `${String(r.body.type)} ${String(r.body.ticketId)}`);
+    const said = (type: 'ISSUED' | 'VOIDED', ids: readonly (string | undefined)[]) => ids.map((id) => `${type} ${id}`);
+    const enter = (eventId: string, ticketId: string) => new DrizzleScannerGateStore(database, { outboxCodec: jsonCodec, clock }).acceptScans({ eventId, deviceId: randomUUID(), sessionId: SESSION, scans: [scanOf(eventId, ticketId)], nowMs: NOW });
+
+    test('F-04-23 발권은 표마다 ISSUED 한 줄이고, 같은 요청이 겹치거나 다시 와도 늘지 않는다', async () => {
+      const t = issuing();
+      const seatIds = [randomUUID(), randomUUID()];
+      const request = { orderId: t.orderId, eventId: t.eventId, payerAccountId: ACCOUNT, seatIds, issueGeneration: 1 };
+      const answers = await Promise.all(Array.from({ length: 4 }, () => t.service.issue(request)));
+      const ids = answers[0]!.tickets.map((x) => x.ticketId);
+      await t.service.issue(request);
+      expect((await lifecycle(t.eventId)).sort()).toEqual(said('ISSUED', ids).sort());
+      expect((await outboxOf(t.eventId))[0]).toMatchObject({ topic: 'trade.tickets', key: t.eventId, body: { orderId: t.orderId, accountId: ACCOUNT, eventKey: ticketEventKeyOf('ISSUED', (await outboxOf(t.eventId))[0]!.body.ticketId as string) } });
+    });
+
+    test('F-04-23 다시 뽑기는 앞 세대를 무효로, 새 세대를 발권으로 남기고, 다시 불러도 늘지 않는다', async () => {
+      const t = issuing();
+      const paper = (issueGeneration: number) => t.service.issue({ orderId: t.orderId, eventId: t.eventId, payerAccountId: '', seatIds: [SEAT], issueGeneration, paper: true });
+      const old = (await paper(1)).tickets[0]!.ticketId;
+      const reissue = async () => {
+        await t.service.voidBeforeEntry({ orderId: t.orderId, eventId: t.eventId, issueGeneration: 1 });
+        return (await paper(2)).tickets[0]!.ticketId;
+      };
+      const fresh = await reissue();
+      expect(await reissue()).toBe(fresh);
+      expect(await lifecycle(t.eventId)).toEqual([...said('ISSUED', [old]), ...said('VOIDED', [old]), ...said('ISSUED', [fresh])]);
+      // 종이 표는 주인 계정이 없다
+      expect((await outboxOf(t.eventId)).map((r) => r.body.accountId)).toEqual(['', '', '']);
+    });
+
+    test('F-04-23 발권 막기는 아직 끝나지 않은 표만 VOIDED로 남기고, 다시 막아도 늘지 않으며, 막힌 주문의 발권은 아무것도 남기지 않는다', async () => {
+      const t = issuing();
+      const [refunded, left] = (await t.issue(2)).tickets.map((x) => x.ticketId);
+      await t.service.cancel({ orderId: t.orderId, ticketIds: [refunded!], requestedByAccountId: ACCOUNT, cancellationId: randomUUID(), nowMs: NOW, reason: 'USER' });
+      for (let n = 0; n < 2; n += 1) await t.service.blockIssue({ orderId: t.orderId, reason: 'COMPENSATED' });
+      await expect(t.issue(1, 2)).rejects.toThrow();
+      expect((await lifecycle(t.eventId)).sort()).toEqual([...said('ISSUED', [refunded, left]), ...said('VOIDED', [left])].sort());
+    });
+
+    test('F-04-23 공연이 시작된 뒤의 취소와 입장한 표의 무효도 VOIDED 한 줄씩이고, 발권에서 무효를 뺀 수가 무효가 아닌 표의 수와 같다', async () => {
+      const t = issuing();
+      const ids = (await t.issue(3)).tickets.map((x) => x.ticketId);
+      const [cancelled, entered] = ids;
+      await database.pool.query('update ticket set event_starts_at = $2 where event_id = $1', [t.eventId, new Date(NOW - 60_000)]);
+      await enter(t.eventId, entered!);
+      const cancellationId = randomUUID();
+      for (let n = 0; n < 2; n += 1) {
+        expect(await t.service.cancel({ orderId: t.orderId, ticketIds: [cancelled!], requestedByAccountId: ACCOUNT, cancellationId, nowMs: NOW, reason: 'USER' })).toEqual([{ ticketId: cancelled, result: 'REFUND_AFTER_CLOSE' }]);
+        await t.service.voidOrderTickets({ orderId: t.orderId, eventId: t.eventId, issueGeneration: 1, ticketIds: [entered!] });
+      }
+      const events = await lifecycle(t.eventId);
+      expect(events.toSorted()).toEqual([...said('ISSUED', ids), ...said('VOIDED', [cancelled, entered])].sort());
+      const valid = await database.pool.query<{ n: number }>("select count(*)::int n from ticket where event_id = $1 and status <> 'VOIDED'", [t.eventId]);
+      expect(events.filter((e) => e.startsWith('ISSUED')).length - events.filter((e) => e.startsWith('VOIDED')).length).toBe(valid.rows[0]!.n);
+    });
   });
 
   test('GAT-180 ⑧ Outbox 쓰기가 실패하면 스캔 저장도 같은 트랜잭션에서 되돌아간다', async () => {

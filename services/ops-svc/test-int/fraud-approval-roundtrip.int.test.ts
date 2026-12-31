@@ -11,6 +11,7 @@ import {
   createDatabase,
   createHotRedis,
   createService,
+  ensureOutboxPartitions,
   fakeClock,
   RedisReauthJtiStore,
   startGrpcServer,
@@ -71,7 +72,19 @@ import { applyFraudApprovalSeed, identitySeedRowsFor, syntheticFraudApprovals } 
 // queue-svc·purchase-svc 원본(예매 제한 사본 처리기)
 import { bookingRestrictionHandlers as queueRestrictionHandlers, MemoryBookingRestrictions as QueueRestrictions } from '../../queue-svc/src/modules/admission/index.js';
 import { queuePackage } from '../../queue-svc/src/grpc-package.js';
-import { bookingRestrictionHandlers as purchaseRestrictionHandlers, bookingRestrictionPackage, MemoryBookingRestrictions as PurchaseRestrictions } from '../../purchase-svc/src/modules/booking/index.js';
+import { bookingRestrictionHandlers as purchaseRestrictionHandlers, bookingRestrictionPackage, DrizzleOrderStore, MemoryBookingRestrictions as PurchaseRestrictions } from '../../purchase-svc/src/modules/booking/index.js';
+import { migratePurchase } from '../../purchase-svc/scripts/migrate.mjs';
+import { MemorySeatMap } from '../../purchase-svc/src/modules/inventory/index.js';
+import {
+  CancelFraudTickets,
+  DrizzleCancellationOrders,
+  DrizzleCancellationWrites,
+  DrizzleFraudCancellationStore,
+  fraudCancellationHandlers,
+  fraudCancellationPackage,
+  GetFraudCancellation,
+  WeekendBusinessCalendar,
+} from '../../purchase-svc/src/modules/refund/index.js';
 
 const MS = 1;
 const SEC = 1_000;
@@ -95,6 +108,10 @@ let purchaseServer: StartedGrpcServer | undefined;
 let idGrpc: StartedGrpcServer | undefined;
 let idAuthzGrpc: StartedGrpcServer | undefined;
 let idGrpcPort = 0;
+/** 표 취소를 보낼 곳. 비어 있으면 닫힌 포트로 가서 끊긴 것과 같다 */
+let liveCancellations: GrpcFraudCancellations | undefined;
+let cancelServer: StartedGrpcServer | undefined;
+let purchaseDb: Database | undefined;
 let queueStore: QueueRestrictions;
 let purchaseStore: PurchaseRestrictions;
 const clients: { close(): void }[] = [];
@@ -455,7 +472,7 @@ beforeAll(async () => {
     ...investigationsBase,
     calendar: weekendOnlyCalendar,
     fraudRestrictions,
-    fraudCancellations,
+    fraudCancellations: { cancel: (i: Parameters<GrpcFraudCancellations['cancel']>[0]) => (liveCancellations ?? fraudCancellations).cancel(i) },
     fraudApproverIdentity: new AuditFraudApproverIdentity({ identity: adminIdentity, database: opsDb }),
     fraudApproverDirectory: new AdminFraudApproverDirectory(adminIdentity),
   };
@@ -479,13 +496,14 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const c of clients) c.close();
-  await Promise.all([queueServer?.close(), purchaseServer?.close(), idGrpc?.close(), idAuthzGrpc?.close()]);
+  await Promise.all([queueServer?.close(), purchaseServer?.close(), idGrpc?.close(), idAuthzGrpc?.close(), cancelServer?.close()]);
   await opsSvc?.close().catch(() => undefined);
   await idSvc?.close().catch(() => undefined);
   await admin?.end().catch(() => undefined);
   await identityAdmin?.end().catch(() => undefined);
   await opsDb?.close();
   await idDb?.close();
+  await purchaseDb?.close();
   await redis?.close();
   valkey?.stop();
   container?.stop();
@@ -836,4 +854,115 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     );
     expect(rows.rows[0]!.event_id).toBe(EVENT);
   });
+});
+
+describe('표 취소 다시 승인(R-T33 ②, FIX-server-defects-2026-12-28)', () => {
+  const PRICE = 33_000;
+  /** ticket-svc가 받은 표(부를 때마다) */
+  const ticketCalls: string[][] = [];
+  /** 좌석을 돌려놓지 못하는 표의 좌석 */
+  const brokenSeats = new Set<string>();
+  const seatMap = new MemorySeatMap();
+
+  /** 실제 purchase-svc의 운영자 취소(PostgreSQL·gRPC). ticket-svc와 좌석 되돌리기(Valkey)만 대역이다 */
+  async function startPurchaseCancellation(): Promise<void> {
+    await admin.query('create database purchase');
+    const url = container!.url.replace(/\/peaket$/, '/purchase');
+    await migratePurchase(url);
+    purchaseDb = createDatabase({ url, applicationName: 'purchase-f0415-stage-int', max: 6 });
+    await ensureOutboxPartitions(purchaseDb, opsClock);
+    const store = new DrizzleFraudCancellationStore(purchaseDb);
+    const cancel = new CancelFraudTickets({
+      store,
+      tickets: {
+        operatorCancel: async (q) => {
+          ticketCalls.push(q.targets.map((t) => t.ticketId));
+          return q.targets.map((t) => ({ ticketId: t.ticketId, result: 'CANCELED' as const }));
+        },
+      },
+      orders: new DrizzleCancellationOrders(purchaseDb, seatMap),
+      configs: seatMap,
+      writes: new DrizzleCancellationWrites(purchaseDb, new DrizzleOrderStore({ clock: opsClock })),
+      calendar: new WeekendBusinessCalendar(),
+      seats: {
+        returnSold: async ({ seatId }) => {
+          if (brokenSeats.has(seatId)) throw new Error('좌석 저장소 연결 실패(시험 주입)');
+        },
+      },
+    });
+    cancelServer = await startGrpcServer({
+      host: '127.0.0.1',
+      port: 0,
+      profile: 'service',
+      drainMs: 0,
+      services: [{ definition: fraudCancellationPackage().FraudCancellationService.service, handlers: fraudCancellationHandlers({ cancel, get: new GetFraudCancellation(store), nowMs: () => opsClock.now() }) }],
+    });
+    liveCancellations = new GrpcFraudCancellations({ address: `127.0.0.1:${cancelServer.port}` });
+    clients.push(liveCancellations);
+  }
+
+  /** 승인 대상 표를 결제자마다 주문 하나로 넣고 표마다의 좌석을 돌려준다 */
+  async function sellTargets(targets: readonly { ticketId: string; payerAccountId: string }[]): Promise<Map<string, string>> {
+    const seatOf = new Map(targets.map((t) => [t.ticketId, randomUUID()]));
+    seatMap.put(
+      { eventId: EVENT, layoutVersion: 'v1', seatCount: 10, perAccountLimit: 4, saleEndsAtMs: opsClock.now() + 10 * DAY, tierPrices: { R: PRICE } },
+      targets.map((t, index) => ({ seatId: seatOf.get(t.ticketId)!, index, sectionId: 'A', sectionIndex: 0, seatOffset: index, tierId: 'R' })),
+    );
+    const paidAt = new Date(opsClock.now() - DAY);
+    const client = await purchaseDb!.pool.connect();
+    try {
+      await client.query('begin');
+      for (const payer of new Set(targets.map((t) => t.payerAccountId))) {
+        const mine = targets.filter((t) => t.payerAccountId === payer);
+        const orderId = randomUUID();
+        await client.query(
+          `insert into purchase_order (id, account_id, event_id, status, amount, event_seq, idempotency_key, consent_version, seat_assignment, created_at, hold_id, purchase_session_id)
+           values ($1, $2, $3, 'CONFIRMED', $4, 1, $5, 'v1', 'PICK', $6, $7, 'ps-f0415')`,
+          [orderId, payer, EVENT, PRICE * mine.length, randomUUID(), paidAt, randomUUID()],
+        );
+        await client.query("insert into order_event (order_id, seq, from_status, to_status, cause, actor, occurred_at) values ($1, 1, null, 'CONFIRMED', 'T1', 'test', $2)", [orderId, paidAt]);
+        for (const [n, t] of mine.entries()) await client.query("insert into order_item (order_id, line_no, seat_id, tier, section_id, unit_price, ticket_id) values ($1, $2, $3, 'R', 'A', $4, $5)", [orderId, n + 1, seatOf.get(t.ticketId), PRICE, t.ticketId]);
+      }
+      await client.query('commit');
+    } finally {
+      client.release();
+    }
+    return seatOf;
+  }
+  const cancelledTickets = async (approvalId: string) =>
+    (await purchaseDb!.pool.query<{ ticket_id: string; refund_amount: number; status: string }>('select ticket_id, refund_amount, status from order_cancellation where approval_id = $1', [approvalId])).rows;
+
+  test('R-T33 ② 표 둘 가운데 하나가 실패한 승인을 다른 commander가 다시 승인하면 purchase-svc가 같은 대상을 받아 실패한 표만 다시 하고, 끝난 표의 저장된 결과와 함께 DONE이 된다', async () => {
+    await startPurchaseCancellation();
+    const s = await first('r-t33-2', ['cancel']);
+    const targets = s.approval.targets as readonly { ticketId: string; payerAccountId: string }[];
+    const seatOf = await sellTargets(targets);
+    // 셋째 표는 양도받은 사람이 소명 기회를 받지 못해 보내지 않는다. 보내는 표 둘 가운데 뒤의 것이 실패한다
+    const [finished, broken] = [targets[0]!.ticketId, targets[1]!.ticketId];
+    const sent = [finished, broken].toSorted();
+    brokenSeats.add(seatOf.get(broken)!);
+
+    const [e, f] = [accounts[0]!, accounts[1]!];
+    await getApproval(s.approvalId, e);
+    const one = await approve(s.approvalId, e, await reauth(e, 'APPROVAL'));
+    expect([one.statusCode, json(one).status], one.payload).toEqual([200, 'FAILED']);
+    expect((await cancelledTickets(s.approvalId)).map((r) => r.ticket_id)).toEqual([finished]);
+    expect((await caseRow(s.caseId))!.status).not.toBe('ACTIONED');
+    const noticesBefore = notifier.calls;
+
+    brokenSeats.clear();
+    await getApproval(s.approvalId, f);
+    const two = await approve(s.approvalId, f, await reauth(f, 'APPROVAL'));
+    expect([two.statusCode, json(two).status], two.payload).toEqual([200, 'DONE']);
+    expect(ticketCalls.map((x) => x.toSorted())).toEqual([sent, [broken]]);
+    const rows = await cancelledTickets(s.approvalId);
+    expect(rows.map((r) => r.ticket_id).sort()).toEqual(sent);
+    expect(new Set(rows.map((r) => `${r.refund_amount}/${r.status}`))).toEqual(new Set([`${PRICE}/REFUND_PENDING`]));
+
+    expect((await caseRow(s.caseId))!.status).toBe('ACTIONED');
+    const executed = await admin.query<{ detail: { results: { ticketId: string; outcome: string; refundAmount: number }[] } }>("select detail from fraud_case_event where case_id = $1 and kind = 'ACTION_EXECUTED'", [s.caseId]);
+    expect(executed.rows).toHaveLength(1);
+    expect(new Map(executed.rows[0]!.detail.results.map((r) => [r.ticketId, [r.outcome, r.refundAmount]]))).toEqual(new Map(sent.map((id) => [id, ['ACCEPTED', PRICE]])));
+    expect(notifier.calls).toBeGreaterThan(noticesBefore);
+  }, 120_000);
 });
