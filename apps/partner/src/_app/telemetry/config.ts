@@ -10,6 +10,7 @@ export const PARTNER_ROUTES: readonly string[] = [
   '/events/[id]/edit',
   '/events/[id]/live',
   '/events/[id]/policy',
+  '/events/[id]/reserved-seats',
   '/events/[id]/sale-review',
   '/events/[id]/seatmap',
   '/events/[id]/settlement',

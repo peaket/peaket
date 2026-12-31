@@ -149,10 +149,10 @@ async function main(argv) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2)).then(
-    (code) => process.exit(code),
+    (code) => { process.exitCode = code; },
     (e) => {
       console.error(`grafana-access: ${e.message}`);
-      process.exit(1);
+      process.exitCode = 1;
     },
   );
 }
