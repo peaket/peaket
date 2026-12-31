@@ -198,7 +198,7 @@ export class TransfersController {
   ): Promise<z.output<typeof GetTransferResponse>> {
     try {
       const v = await this.transfers.getOffer({ offerId: params.offerId, accountId: me.accountId });
-      return { offerId: v.offerId, ticketId: v.ticketId, role: v.role, status: v.status, expiresAt: v.expiresAt, eventId: v.eventId, ...(v.withdrawReason ? { withdrawReason: v.withdrawReason } : {}), ...(v.counterpartNickname ? { counterpartNickname: v.counterpartNickname } : {}) };
+      return { offerId: v.offerId, ticketId: v.ticketId, role: v.role, status: v.status, expiresAt: v.expiresAt, eventId: v.eventId, ...(v.seatLabel === undefined ? {} : { seatLabel: v.seatLabel }), ...(v.withdrawReason ? { withdrawReason: v.withdrawReason } : {}), ...(v.counterpartNickname ? { counterpartNickname: v.counterpartNickname } : {}) };
     } catch (e) {
       if (codeOnly(e)) problem(e);
       throw e;
