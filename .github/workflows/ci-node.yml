@@ -306,6 +306,13 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.group == 'd' }}
         env:
           PEAKET_TEST_REPORT: test-report-int.json
+      # 견줄 기준인 v0-monolith의 대기열·좌석·판매를 실제 PostgreSQL·Valkey로 본다
+      - run: pnpm exec turbo run build --filter=@peaket/v0-monolith^...
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.group == 'd' }}
+      - run: pnpm --filter @peaket/v0-monolith test:integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.group == 'd' }}
+        env:
+          PEAKET_TEST_REPORT: test-report-int.json
       # 소비자 웹 공유 캐시 처리기를 실제 Valkey 클러스터로: 처리기 인스턴스 둘(다른 파드처럼)이 같은 클러스터를 나눠 쓰고 태그 무효화를 서로 보는지,
       # 쓴 키마다 TTL이 있는지, 멈춤·장애 조치·끊김에서 회복하는지(BUILD_ORDER HOT-390, docs/frontend.md §5.18, BAT-170 T14·W7L2-K1·K2).
       # 이 단계는 Valkey만 쓰는 *.int.test.mjs만 돈다. 운영 빌드가 필요한 *.build.test.mjs는 ci-web reflow 잡이, 둘 다 필요한 *.heavy.test.mjs는

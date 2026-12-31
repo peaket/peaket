@@ -236,19 +236,19 @@ describe('불변식 검사기(peaket-invariants)', () => {
 // payment_event는 검사기 칸·형대로 둔 빈 뷰(v0에는 RESOLVED 사건이 없다). v0에 없는 표는 정산·대사 여섯뿐이다.
   // v0에는 환불이 없어 P7·P8이 읽는 칸도 v0의 뜻으로 고정이다(payment.cancelled_amount=0, failure_category=null, 빈 order_cancellation.refund_amount, D18-3).
   // 위 세 시험의 개수에 섞이지 않게 맨 뒤에 둔다
-  test('CIFIX2 ①ⓐ K7 v0 검사 뷰(v0_check)는 검사기 SOURCE_TABLES의 같은 이름 표 칸을 모두 내고, 뷰가 없는 것은 v0에 없는 정산·대사 표 여섯뿐이다', async () => {
+  test('CIFIX2 ①ⓐ K7 v0 검사 뷰(v0_check)는 검사기 SOURCE_TABLES의 같은 이름 표 칸을 모두 내고, 뷰가 없는 것은 v0에 없는 정산·대사·매표소·초대권 표 아홉뿐이다', async () => {
     const cols = (await h.inspect.query<{ table_name: string; column_name: string }>("select table_name, column_name from information_schema.columns where table_schema = 'v0_check'")).rows;
     const views = new Map<string, Set<string>>();
     for (const c of cols) views.set(c.table_name, (views.get(c.table_name) ?? new Set()).add(c.column_name));
     // 뷰마다 검사기 칸 가운데 빠진 것(없어야 한다)
     const missing = SOURCE_TABLES.filter((t) => views.has(t.name)).flatMap((t) => t.columns.filter((c) => !views.get(t.name)!.has(c)).map((c) => `${t.name}.${c}`));
     expect(missing).toEqual([]);
-    // 건너뛴 표가 늘어 위 대조가 조용히 비지 않게, 뷰가 없는 표를 정확히 본다(v0에는 정산·대사가 없다). P3이 읽는 payment_event는 뷰가 있어야 한다
+    // 건너뛴 표가 늘어 위 대조가 조용히 비지 않게, 뷰가 없는 표를 정확히 본다(v0에는 정산·대사와 매표소 판매·초대권이 없다). P3이 읽는 payment_event는 뷰가 있어야 한다
     // (없으면 P3이 SKIPPED라 K7의 PASS 기대가 깨진다, 시험 리뷰 TRC2-01)
     expect(SOURCE_TABLES.filter((t) => !views.has(t.name)).map((t) => t.name).sort()).toEqual(
-      ['partner_receivable', 'payout', 'receivable_movement', 'reconciliation_run', 'settlement_statement', 'statement_source'],
+      ['invitation', 'partner_receivable', 'payout', 'receivable_movement', 'reconciliation_run', 'settlement_statement', 'statement_source', 'walkup_sale', 'walkup_sale_item'],
     );
-    expect(views.size).toBe(SOURCE_TABLES.length - 6);
+    expect(views.size).toBe(SOURCE_TABLES.length - 9);
     // P7·P8이 읽는 새 칸: v0_check.payment의 cancelled_amount는 늘 0이고 failure_category는 빈 값이며, 빈 order_cancellation 뷰에도 refund_amount 칸이 있다
     const refundCols = (
       await h.inspect.query<{ table_name: string; column_name: string }>(
