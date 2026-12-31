@@ -51,6 +51,13 @@ test('ET-12 ④ 갓 오픈한 회차가 0으로 답하면 실패가 아니라 �
   assert.doesNotMatch(s.shownText(), FAILED);
 });
 
+test('ET-12 ④-1 이미 팔렸는데 분당 기록만 아직 없으면 판매가 없다고 하지 않는다', async (t) => {
+  const s = await openLive(t, ok(snapshot({ sold: 6, remaining: 58 })));
+  await says(s, '분당 판매를 세기 시작했습니다');
+  assert.ok(!s.shownText().includes(NONE_YET));
+  assert.doesNotMatch(s.shownText(), /최근 5분 판매가 없습니다/);
+});
+
 for (const [n, what, detail, title, when] of [
   ['⑤', '승인받은 적 없는 공연', draftOf(), '판매 승인 전입니다', '승인되면 2027년 1월 10일(일) 20:00에 판매를 시작합니다.'],
   ['⑥', '승인 뒤 더해 아직 승인 전인 회차', detailOf({ saleReview: 'SUBMITTED', hasPendingRevision: true, events: [{ ...EVENTS[0], pending: true, saleStatus: null }, EVENTS[1]] }), '판매 승인 전입니다', '승인되면 2027년 1월 10일(일) 20:00에 판매를 시작합니다.'],

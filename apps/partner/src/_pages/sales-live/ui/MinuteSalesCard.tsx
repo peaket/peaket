@@ -10,15 +10,17 @@ export interface MinuteSalesCardProps {
   /** 그래프를 글로 읽은 것 */
   summary: string;
   round: SaleRound;
+  /** 분당 기록이 모이기 전에 이미 팔린 좌석이 있다 */
+  hasSold: boolean;
   isLoading: boolean;
 }
 
-export function MinuteSalesCard({ points, summary, round, isLoading }: MinuteSalesCardProps) {
+export function MinuteSalesCard({ points, summary, round, hasSold, isLoading }: MinuteSalesCardProps) {
   const roundLabel = `${round.startsAtText} 회차`;
   /** 그릴 기록이 없을 때 두 보기의 자리에 대신 둘 것 */
   const placeholder = () => {
     if (isLoading) return <Skeleton className="h-[184px] md:h-[200px]" />;
-    return points.length === 0 ? <NoSales phase={round.phase} openAtText={round.openAtText} /> : null;
+    return points.length === 0 ? <NoSales phase={round.phase} openAtText={round.openAtText} hasSold={hasSold} /> : null;
   };
   return (
     <ToggleCard
@@ -26,7 +28,7 @@ export function MinuteSalesCard({ points, summary, round, isLoading }: MinuteSal
       title="분당 판매"
       sub={
         <>
-          <span className="xl:hidden">{roundLabel} · </span>오픈부터 1분 단위 판매 매수 · 최근 180분까지
+          <span className="xl:hidden">{roundLabel} · </span>1분 단위 판매 매수 · 최근 180분까지
         </>
       }
       chart={placeholder() ?? <MinuteChart points={points} summary={summary} />}
@@ -35,13 +37,19 @@ export function MinuteSalesCard({ points, summary, round, isLoading }: MinuteSal
   );
 }
 
-function NoSales({ phase, openAtText }: { phase: SalePhase; openAtText: string }) {
-  const ended = phase === 'ended';
-  const startText = phase === 'before' ? `오픈 ${openAtText}부터 1분마다 쌓입니다` : '1분마다 쌓입니다';
+function NoSales({ phase, openAtText, hasSold }: { phase: SalePhase; openAtText: string; hasSold: boolean }) {
+  const [title, detail] = noSalesText(phase, openAtText, hasSold);
   return (
     <div className="col center h-[184px] md:h-[200px]" style={{ gap: 6, textAlign: 'center' }}>
-      <span className="t-sm muted">{ended ? '판매가 끝났습니다' : '아직 판매 기록이 없습니다'}</span>
-      <span className="t-xs muted">{ended ? '확정 숫자는 공연 결과 리포트에서 봅니다' : startText}</span>
+      <span className="t-sm muted">{title}</span>
+      <span className="t-xs muted">{detail}</span>
     </div>
   );
+}
+
+function noSalesText(phase: SalePhase, openAtText: string, hasSold: boolean): [title: string, detail: string] {
+  if (phase === 'ended') return ['판매가 끝났습니다', '확정 숫자는 공연 결과 리포트에서 봅니다'];
+  if (phase === 'before') return ['아직 판매 기록이 없습니다', `오픈 ${openAtText}부터 1분마다 쌓입니다`];
+  if (hasSold) return ['분당 판매를 세기 시작했습니다', '1분마다 쌓입니다. 앞서 팔린 좌석은 위의 판매 좌석 수에 들어 있습니다'];
+  return ['아직 판매 기록이 없습니다', '1분마다 쌓입니다'];
 }

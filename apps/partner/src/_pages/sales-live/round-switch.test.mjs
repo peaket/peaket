@@ -54,7 +54,7 @@ test('SCR-026 보기 ① [표로 보기]는 누른 카드만 바꾸고, 기록�
   await s.click(sections);
   assert.equal(tables(), 2);
   assert.deepEqual(buttons(s, '표로 보기').map((b) => [nameOf(b), b.getAttribute('aria-pressed')]), [['표로 보기', 'true'], ['표로 보기', 'true']]);
-  s.server.routes[LIVE(R2)] = snapshot({ sections: [], soldPerMinute: [] });
+  s.server.routes[LIVE(R2)] = snapshot({ sold: 0, sections: [], soldPerMinute: [] });
   await s.go(`?round=${R2}`);
   await says(s, '아직 판매 기록이 없습니다');
   assert.ok(s.shownText().includes('구역별 잔여석 집계가 없습니다'));

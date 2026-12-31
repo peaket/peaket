@@ -115,7 +115,7 @@ export function MinuteTable({ points, roundLabel }: { points: readonly MinutePoi
   return (
     <div className="table-wrap table-scroll" role="region" aria-label="분당 판매 표" tabIndex={0} style={{ maxHeight: 320, overflowY: 'auto' }}>
       <table className="table dense">
-        <caption className="sr-only">{roundLabel} 분당 판매 매수(잠정). 오픈부터 1분 단위</caption>
+        <caption className="sr-only">{roundLabel} 분당 판매 매수(잠정)</caption>
         <thead>
           <tr>
             <th scope="col">시각(KST)</th>

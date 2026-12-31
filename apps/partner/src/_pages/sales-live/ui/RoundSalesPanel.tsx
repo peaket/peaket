@@ -91,7 +91,7 @@ function RoundTally({ productionId, rounds, selected, keep }: RoundTallyProps) {
       ) : (
         <>
           <div className="flex flex-col gap-4 xl:grid xl:grid-cols-2 xl:items-start xl:gap-5">
-            <MinuteSalesCard points={values.minutes} summary={values.chartSummary} round={selected} isLoading={firstLoading} />
+            <MinuteSalesCard points={values.minutes} summary={values.chartSummary} round={selected} hasSold={(values.sold ?? 0) > 0} isLoading={firstLoading} />
             <SectionsCard sections={values.sections} total={values.sectionsTotal} phase={selected.phase} isLoading={firstLoading} />
           </div>
 

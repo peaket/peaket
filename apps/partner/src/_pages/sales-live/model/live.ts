@@ -173,7 +173,7 @@ function chartSummaryOf(points: readonly MinutePoint[], average: number | null, 
   return `분당 판매 추이 그래프. 오픈 뒤 ${peak.at}에 분당 ${fmt(peak.sold)}석으로 가장 많았고, ${last.at}에는 분당 ${fmt(last.sold)}석입니다. 오픈 뒤 평균은 분당 ${avg}입니다.`;
 }
 
-function projectedOf(snapshot: PartnerLiveSnapshot | null, phase: SalePhase): { text: string; reason: string } {
+function projectedOf(snapshot: PartnerLiveSnapshot | null, phase: SalePhase, hasMinutes: boolean): { text: string; reason: string } {
   const projected = snapshot?.projectedSoldOutAt ?? null;
   if (projected !== null && Number.isFinite(Date.parse(projected))) {
     return { text: kstTime(projected), reason: '최근 5분 판매 속도로 계산 [가정]' };
@@ -182,6 +182,8 @@ function projectedOf(snapshot: PartnerLiveSnapshot | null, phase: SalePhase): { 
   if (phase === 'before') return { text: '—', reason: '오픈 전입니다' };
   if (phase === 'ended') return { text: '—', reason: '판매가 끝났습니다' };
   if (snapshot.remaining === 0) return { text: '—', reason: '매진되었습니다' };
+  // 서버는 누가 이 화면을 연 뒤부터 분당 기록을 모은다. 그전에 팔린 것이 있으면 판매가 없다고 하지 않는다
+  if (!hasMinutes && snapshot.sold > 0) return { text: '—', reason: '판매 속도를 세는 중입니다' };
   return { text: '—', reason: '최근 5분 판매가 없습니다' };
 }
 
@@ -214,10 +216,10 @@ export function liveValuesOf(snapshot: PartnerLiveSnapshot | null, phase: SalePh
   const percent = sold !== null && saleTarget !== null && saleTarget > 0 ? (sold / saleTarget) * 100 : null;
   const percentText = percent === null ? '—' : `${Math.round(percent * 10) / 10}%`;
   const asOfText = snapshot === null ? '—' : kstTime(snapshot.asOf);
-  const projected = projectedOf(snapshot, phase);
   const waiting = numberOrNull(snapshot?.waiting);
   const queueEntries = numberOrNull(snapshot?.queueEntries);
   const minutes = minutesOf(snapshot);
+  const projected = projectedOf(snapshot, phase, minutes.length > 0);
   const { average, peak, last } = statsOf(minutes);
   const sections = sectionsOf(snapshot);
   const sectionsTotal = sections.length === 0 ? null : sections.reduce((sum, s) => sum + s.remaining, 0);
