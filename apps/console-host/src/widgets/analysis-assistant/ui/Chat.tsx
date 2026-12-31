@@ -55,7 +55,9 @@ export function Chat({ screenEventId, status }: ChatProps) {
   const canAsk = status.state === 'READY' && !isRunning && !isSending;
   const end = useRef<HTMLDivElement>(null);
   const last = questions.at(-1);
-  useEffect(() => end.current?.scrollIntoView?.({ block: 'end' }), [last?.questionId, last?.status]);
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: 'end' });
+  }, [last?.questionId, last?.status]);
 
   const ask = async (text: string, expectedAnswer?: string) => {
     setProblem('');

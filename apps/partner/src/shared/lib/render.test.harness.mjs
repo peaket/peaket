@@ -131,7 +131,8 @@ class Node {
   getBoundingClientRect() {
     return { height: 0, width: 0, top: 0, left: 0, right: 0, bottom: 0 };
   }
-  scrollIntoView() {}
+  /** 새 크롬은 스크롤이 끝나는 Promise를 준다. 효과가 이 값을 그대로 돌려주면 React가 치우는 함수로 알고 불러 화면이 멈춘다 */
+  async scrollIntoView() {}
   addEventListener(type, fn) {
     this.#listeners.set(type, new Set([...(this.#listeners.get(type) ?? []), fn]));
   }
