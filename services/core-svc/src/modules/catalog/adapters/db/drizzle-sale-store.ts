@@ -234,6 +234,19 @@ async function readExtraOpens(tx: Tx, eventId: string, tenantId: string): Promis
   return rows.map(extraOpenRow);
 }
 
+/** 승인하면 쓰일 좌석맵의 등급. 재승인 대기 판이 있으면 그 판의 것이다 */
+async function readGrades(tx: Tx, productionId: string, tenantId: string): Promise<{ tierId: string; name: string }[]> {
+  const vid = layoutVenueId(productionId);
+  const [v] = await tx.select({ pendingLayout: venue.pendingLayout }).from(venue).where(and(eq(venue.id, vid), eq(venue.promoterId, tenantId)));
+  const pending = pendingOf(v);
+  if (pending) return pending.doc.priceTiers.map(({ tierId, name }) => ({ tierId, name }));
+  return tx
+    .select({ tierId: priceTier.tierId, name: priceTier.name })
+    .from(priceTier)
+    .where(and(eq(priceTier.venueId, vid), eq(priceTier.promoterId, tenantId)))
+    .orderBy(asc(priceTier.displayOrder));
+}
+
 /** 잠근(또는 읽기 전용 트랜잭션의) 공연에서 판매 상태를 읽는다. 그림은 imageKinds·takenDownImageKinds로 따로 읽는다 */
 async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<SaleState> {
   const events = await tx
@@ -241,12 +254,7 @@ async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<Sa
     .from(event)
     .where(and(eq(event.productionId, p.id), eq(event.promoterId, tenantId)))
     .orderBy(asc(event.startsAt), asc(event.id));
-  const vid = layoutVenueId(p.id);
-  const [v] = await tx.select({ pendingLayout: venue.pendingLayout }).from(venue).where(and(eq(venue.id, vid), eq(venue.promoterId, tenantId)));
-  const pending = pendingOf(v);
-  const grades = pending
-    ? pending.doc.priceTiers.map((t) => t.tierId)
-    : (await tx.select({ tierId: priceTier.tierId }).from(priceTier).where(and(eq(priceTier.venueId, vid), eq(priceTier.promoterId, tenantId))).orderBy(asc(priceTier.displayOrder))).map((t) => t.tierId);
+  const grades = await readGrades(tx, p.id, tenantId);
   const lists = await tx
     .select()
     .from(saleEligibilityList)
@@ -282,7 +290,7 @@ async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<Sa
     events: events.map(eventRow),
     eventChanges: eventChangesOf(rev),
     addedEvents: addedEventsOf(rev),
-    grades,
+    grades: grades.map((g) => g.tierId),
     lists: lists.map(listRow),
   };
 }
@@ -580,6 +588,7 @@ export class DrizzleSaleStore implements SaleStore {
              coalesce(p.sale_submitted_at, p.sale_approved_at, p.created_at) as sort_at,
              (select min(e.open_at) from event e where e.production_id = p.id and e.status <> 'CANCELLED') as first_open_at,
              (select count(*)::int from event e where e.production_id = p.id and e.status <> 'CANCELLED') as event_count,
+             jsonb_array_length(coalesce(p.pending_revision -> 'addedEvents', '[]'::jsonb)) as added_event_count,
              (select coalesce(array_agg(e.id::text order by e.id), '{}'::text[]) from event e where e.production_id = p.id and e.status <> 'CANCELLED') as event_ids,
              exists (select 1 from event e
                        join section s on s.venue_id = e.venue_id and ${sectionGateBlank}
@@ -601,6 +610,7 @@ export class DrizzleSaleStore implements SaleStore {
       sort_at: Date | string;
       first_open_at: Date | string | null;
       event_count: number;
+      added_event_count: number;
       event_ids: string[] | null;
       gate_zone_missing: boolean;
     }[];
@@ -615,6 +625,7 @@ export class DrizzleSaleStore implements SaleStore {
       submittedAt: x.sale_submitted_at === null ? null : new Date(x.sale_submitted_at),
       firstOpenAt: x.first_open_at === null ? null : new Date(x.first_open_at),
       eventCount: x.event_count,
+      addedEventCount: x.added_event_count,
       suspensionApprovalPending: false,
       eventIds: x.event_ids ?? [],
       gateZoneMissing: x.gate_zone_missing,
@@ -688,6 +699,11 @@ export class DrizzleSaleStore implements SaleStore {
       .sort((a, b) => a.sortOrder - b.sortOrder || (a.name < b.name ? -1 : 1))
       .map(({ artistId, name }) => ({ artistId, name }));
     const pending = revisionOf({ pendingRevision: p.pending_revision });
+    const lists = await this.db.db
+      .select({ key: saleEligibilityList.key, name: saleEligibilityList.name })
+      .from(saleEligibilityList)
+      .where(and(eq(saleEligibilityList.productionId, productionId), eq(saleEligibilityList.promoterId, p.promoter_id)))
+      .orderBy(asc(saleEligibilityList.key));
     const aliases = await this.db.db
       .select({ alias: searchAlias.alias })
       .from(searchAlias)
@@ -715,6 +731,7 @@ export class DrizzleSaleStore implements SaleStore {
       sellerChangeFields: storedItems(p.seller_changes).map((item) => item.field),
       verifiedAt: p.verified_at === null ? null : new Date(p.verified_at),
       salePolicy: Array.isArray(pending.salePolicy) ? pending.salePolicy : rulesOf(p.sale_policy),
+      salePolicyNames: { grades: await readGrades(this.db.db, productionId, p.promoter_id), lists },
       placeId: p.place_id,
       placeName: p.place_name ?? (typeof p.requested_place?.name === 'string' ? p.requested_place.name : null),
       requestedPlace: p.place_id === null && p.requested_place !== null,

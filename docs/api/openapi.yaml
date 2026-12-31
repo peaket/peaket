@@ -6547,7 +6547,8 @@ components:
         reapproval: { type: boolean, description: "승인 이력이 있는 공연의 변경 재승인인지(docs/planning/03 §2.14)" }
         submittedAt: { type: [string, 'null'], format: date-time }
         firstOpenAt: { type: [string, 'null'], format: date-time, description: "회차 가운데 가장 이른 오픈 시각" }
-        eventCount: { type: integer }
+        eventCount: { type: integer, description: "취소되지 않은 회차 수. 재승인 대기 중에 더한 회차는 세지 않는다" }
+        addedEventCount: { type: integer, description: "재승인 대기 중에 더한 회차 수. 승인해야 공개된다" }
         suspensionApprovalPending: { type: boolean, description: "승인 업무 SALE_SUSPENSION이 대기 중인지(ADR-0123)" }
         gateZoneMissing: { type: boolean, description: "지금 파는 좌석맵에 입장 게이트 구역이 빠진 판매 대상 좌석이 있는지(ADR-0554). 이미 승인된 공연의 판매는 멈추지 않는다" }
     GateZoneGap:
@@ -6649,6 +6650,19 @@ components:
           type: array
           description: "확인 패널이 보는 판매 정책 규칙(재승인 대기 변경분이 있으면 그 규칙). 읽기 전용이다"
           items: { type: object, additionalProperties: true }
+        salePolicyNames:
+          type: object
+          description: "판매 정책 규칙이 ID와 키로 가리키는 것의 이름(SCR-048이 규칙을 문장으로 적는 데 쓴다)"
+          required: [grades, lists]
+          properties:
+            grades:
+              type: array
+              description: "승인하면 쓰일 좌석맵의 좌석 등급"
+              items: { type: object, required: [tierId, name], properties: { tierId: { type: string }, name: { type: string } } }
+            lists:
+              type: array
+              description: "이 공연에 올린 판매 자격 명단"
+              items: { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string } } }
         events:
           type: array
           items: { $ref: '#/components/schemas/OpsSaleReviewEvent' }

@@ -3,7 +3,7 @@
 // 명단 키가 지금 명단으로 있는지는 보지 않는다(명단을 규칙보다 나중에 올릴 수 있다. 판매 승인이 본다).
 import { parseJsonSafe, UnsafeKeyError } from '../safe-json.js';
 import { bandCap } from './pol032.js';
-import { type Condition, type FactCondition, type Outcome, RulesSchema, type SalePolicyRule } from './schema.js';
+import { type Condition, type FactCondition, type Outcome, RuleSchema, RulesSchema, type SalePolicyRule } from './schema.js';
 
 export type SalePolicyCode =
   | 'UNKNOWN_FACT'
@@ -117,6 +117,17 @@ export function parseSalePolicy(input: string | unknown, ctx: SalePolicyContext)
     checkBandCount(rules, i, add, roundLimits);
   });
   return errors.length === 0 ? { ok: true, rules } : { ok: false, errors: errors.slice(0, MAX_ERRORS) };
+}
+
+/** 이미 저장된 규칙 하나를 보여 주려고 읽는다. 문법 1판의 모양이 아니면 null이다(회차·등급·한도가 맞는지는 보지 않는다) */
+export function readSalePolicyRule(value: unknown): SalePolicyRule | null {
+  try {
+    guard(value);
+  } catch {
+    return null;
+  }
+  const shaped = RuleSchema.safeParse(value);
+  return shaped.success ? lowerRounds(shaped.data as SalePolicyRule) : null;
 }
 
 type Add = (path: string, code: SalePolicyCode) => void;

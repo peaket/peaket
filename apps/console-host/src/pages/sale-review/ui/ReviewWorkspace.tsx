@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { useChosenRole } from '@/features/preview-host';
 import { BigScreenNote } from '@/features/screen-access';
 import { kstDateTime } from '@/shared/lib/kst';
-import { canAct, isDecidable, statusLabel, type DemandForecastSummary, type SaleReviewDetail, type SaleReviewStatus } from '../model/sale-review';
+import { canAct, isDecidable, statusLabel, type ForecastRead, type SaleReviewDetail, type SaleReviewStatus } from '../model/sale-review';
 import { useApprovalDraft, type ReviewCheckKey } from '../model/use-approval-draft';
 import type { ReviewDesk } from '../model/use-review-desk';
 import type { SentSuspension, suspensionPendingOf } from '../model/use-suspension-request';
@@ -16,6 +16,7 @@ import { PayoutFacts } from './PayoutFacts';
 import { PlaceSection } from './PlaceSection';
 import { ProductionNames } from './ProductionNames';
 import { ReviewCheck } from './ReviewCheck';
+import { SalePolicyRules } from './SalePolicyRules';
 import { SellerChangeNotice, SellerFacts } from './SellerFacts';
 import { SuspensionActions } from './SuspensionActions';
 
@@ -29,7 +30,7 @@ export interface ReviewWorkspaceProps {
   detail: SaleReviewDetail;
   readAt: number;
   staleIssue: string | null;
-  forecasts: Record<string, DemandForecastSummary | null>;
+  forecasts: Readonly<Record<string, ForecastRead>>;
   canSeeForecast: boolean;
   isPhone: boolean;
   desk: ReviewDesk;
@@ -100,11 +101,7 @@ export function ReviewWorkspace({ detail, readAt, staleIssue, forecasts, canSeeF
         {check('pg')}
       </ReviewSection>
       <ReviewSection title="판매 정책 규칙(읽기 전용)">
-        {detail.salePolicy.length === 0 ? (
-          <p className="t-sm muted">파트너가 정한 판매 정책 규칙이 없습니다.</p>
-        ) : (
-          <pre className="t-xs" style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{JSON.stringify(detail.salePolicy, null, 2)}</pre>
-        )}
+        <SalePolicyRules detail={detail} />
         {check('policy')}
       </ReviewSection>
 

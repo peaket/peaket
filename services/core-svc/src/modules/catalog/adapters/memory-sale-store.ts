@@ -435,6 +435,7 @@ export class MemorySaleStore implements SaleStore {
       submittedAt: p.saleSubmittedAt ?? null,
       firstOpenAt: events.length > 0 ? events[0]!.openAt : null,
       eventCount: events.length,
+      addedEventCount: (this.repo.pending.get(p.id) ?? []).length,
       suspensionApprovalPending: false,
       eventIds: events.map((e) => e.id),
       gateZoneMissing: gateZoneGapsOf(this.repo.layouts.get(p.id)?.rows?.doc.sections ?? []).length > 0,
@@ -447,6 +448,7 @@ export class MemorySaleStore implements SaleStore {
     const p = this.repo.productions.get(productionId);
     if (!p || p.saleReview === 'DRAFT') return undefined;
     const policy = this.repo.salePolicies.get(productionId);
+    const layout = this.repo.layouts.get(productionId);
     const events = this.#events(productionId, true);
     const requested = p.requestedPlace as { name?: string; address?: string } | null | undefined;
     return {
@@ -462,6 +464,10 @@ export class MemorySaleStore implements SaleStore {
       sellerChangeFields: storedItems((await this.repo.partnerSeller(p.promoterId))?.pendingChange?.changes).map((item) => item.field),
       verifiedAt: this.repo.promoters.get(p.promoterId)?.verifiedAt ?? null,
       salePolicy: policy?.pending ?? policy?.rules ?? [],
+      salePolicyNames: {
+        grades: (layout?.pending?.doc ?? layout?.rows?.doc)?.priceTiers.map(({ tierId, name }) => ({ tierId, name })) ?? [],
+        lists: this.#state(productionId).lists.map(({ key, name }) => ({ key, name })),
+      },
       placeId: p.placeId,
       placeName: p.placeId !== null ? (this.repo.placeNames.find((x) => x.id === p.placeId)?.name ?? null) : (requested?.name ?? null),
       requestedPlace: p.placeId === null && p.requestedPlace != null,

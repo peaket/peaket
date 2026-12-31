@@ -186,9 +186,12 @@ describe('관제 판매 승인 목록·상세·반려·CDN(S-T41 ④⑤⑩)', ()
       expect.objectContaining({ eventId: published, added: false, openAt: new Date(NOW_MS + 3_600_000).toISOString(), nextOpenAt: openAt.toISOString(), nextStartsAt: null }),
       expect.objectContaining({ eventId: added, added: true, openAt: openAt.toISOString(), startsAt: startsAt.toISOString(), nextOpenAt: null }),
     ]);
+    const itemOf = async (q = '') => (JSON.parse((await list(ops(), `?limit=100${q}`)).payload).items as { productionId: string }[]).find((x) => x.productionId === p.id);
+    expect(await itemOf()).toMatchObject({ eventCount: 1, addedEventCount: 1 });
     const r = await approval(ops(), p.id, { scales: before.map((e) => ({ eventId: e.eventId, scale: 'SMALL' })), placeId: PLACE });
     expect(r.statusCode, r.payload).toBe(200);
     // 승인하면 바뀐 값이 공개본이 되고 대기 값은 비워진다
+    expect(await itemOf('&status=APPROVED')).toMatchObject({ eventCount: 2, addedEventCount: 0 });
     const after = JSON.parse((await detail(ops(), p.id)).payload).events as Record<string, unknown>[];
     expect(after.map((e) => [e.added, e.nextOpenAt, e.openAt])).toEqual([[false, null, openAt.toISOString()], [false, null, openAt.toISOString()]]);
   });

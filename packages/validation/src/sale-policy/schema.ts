@@ -70,7 +70,7 @@ const BandSchema = z
   })
   .strict();
 
-const RuleSchema = z
+export const RuleSchema = z
   .object({
     version: z.literal(1),
     name: z.string().refine((s) => codePoints(s) >= 1 && codePoints(s) <= 40, '이름은 1~40자'),

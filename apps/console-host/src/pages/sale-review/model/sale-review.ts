@@ -30,7 +30,9 @@ export interface SaleReviewListItem {
   reapproval: boolean;
   submittedAt: string | null;
   firstOpenAt: string | null;
+  /** 취소되지 않은 회차 수. 재승인 대기 중에 더한 회차는 addedEventCount가 센다 */
   eventCount: number;
+  addedEventCount: number;
   suspensionApprovalPending: boolean;
   /** 지금 파는 좌석맵에 입장 게이트가 빠진 좌석이 있다(ADR-0554) */
   gateZoneMissing: boolean;
@@ -74,6 +76,9 @@ export interface AccessibleSeatingSummary {
   /** 판매 승인 때 운영자가 이 줄을 확인했는지(ADR-0401 결정 1). 승인 전·새 요청 뒤면 null */
   opsChecked: boolean | null;
 }
+
+/** 회차 하나의 수요 예측 읽기. unpublished는 승인 전의 추가 회차라 오픈 알림을 받은 적이 없는 것이다 */
+export type ForecastRead = { status: 'ready'; forecast: DemandForecastSummary } | { status: 'loading' | 'failed' | 'unpublished' };
 
 /** 수요 예측 응답의 화면 값(ADR-0078 결정 1) */
 export interface DemandForecastSummary {
@@ -125,6 +130,8 @@ export interface SaleReviewDetail {
   /** 등록할 때 청소년 유해 공연이 아니라고 답한 시각. null이면 묻지 않은 공연이다(ADR-0584) */
   youthHarmlessDeclaredAt: string | null;
   salePolicy: unknown[];
+  /** 규칙이 ID와 키로 가리키는 것의 이름 */
+  salePolicyNames: SalePolicyNames;
   events: SaleReviewEvent[];
   /** 판매 중지나 재개 명령이 2인 승인을 기다린다 */
   suspensionApprovalPending: boolean;
@@ -135,6 +142,12 @@ export interface SaleReviewDetail {
   /** F-07-7이 주는 지급대행 등록 읽기. CS 두 역할이면 서버가 계좌를 null로 준다 */
   payoutAccount: PayoutAccountSummary | null;
   pgRegistration: PgRegistration | null;
+}
+
+/** 등급 ID와 명단 키마다의 이름 */
+export interface SalePolicyNames {
+  grades: ReadonlyMap<string, string>;
+  lists: ReadonlyMap<string, string>;
 }
 
 export interface SaleReviewArtist {
@@ -177,6 +190,7 @@ export function mapSaleReviewList(page: { items?: unknown[]; nextCursor?: string
       submittedAt: typeof r.submittedAt === 'string' ? r.submittedAt : null,
       firstOpenAt: typeof r.firstOpenAt === 'string' ? r.firstOpenAt : null,
       eventCount: N(r.eventCount),
+      addedEventCount: N(r.addedEventCount),
       suspensionApprovalPending: r.suspensionApprovalPending === true,
       gateZoneMissing: r.gateZoneMissing === true,
     };
@@ -293,6 +307,7 @@ export function mapSaleReviewDetail(raw: Record<string, unknown>): SaleReviewDet
     accessibleSeating: mapAccessibleSeating(raw.accessibleSeating),
     ...mapPayout(raw),
     salePolicy: Array.isArray(raw.salePolicy) ? raw.salePolicy : [],
+    salePolicyNames: mapSalePolicyNames(raw.salePolicyNames),
     events: (Array.isArray(raw.events) ? raw.events : []).map((e) => {
       const x = e as Record<string, unknown>;
       const scale = x.scale === 'LARGE' || x.scale === 'MEDIUM' || x.scale === 'SMALL' ? x.scale : null;
@@ -318,6 +333,15 @@ export function mapSaleReviewDetail(raw: Record<string, unknown>): SaleReviewDet
     gateZoneGaps: (Array.isArray(raw.gateZoneGaps) ? raw.gateZoneGaps : []).map((g) => ({ name: S((g as Record<string, unknown>).name), missingSeats: N((g as Record<string, unknown>).missingSeats) })),
   };
 }
+
+function mapSalePolicyNames(raw: unknown): SalePolicyNames {
+  const { grades, lists } = (raw ?? {}) as { grades?: { tierId: string; name: string }[]; lists?: { key: string; name: string }[] };
+  return { grades: new Map(grades?.map((g) => [g.tierId, g.name])), lists: new Map(lists?.map((l) => [l.key, l.name])) };
+}
+
+/** 목록의 회차 수. 더한 회차는 승인해야 공개되므로 따로 적는다 */
+export const roundCountText = ({ eventCount, addedEventCount }: Pick<SaleReviewListItem, 'eventCount' | 'addedEventCount'>): string =>
+  addedEventCount > 0 ? `${eventCount}회차 · ${addedEventCount}회차 추가` : `${eventCount}회차`;
 
 /** 입장 게이트가 빠진 구역 줄. 없으면 null */
 export function gateZoneLabel(gaps: readonly GateZoneGap[]): string | null {
@@ -445,6 +469,20 @@ export const peopleText = (n: number): string => (n >= 10_000 ? `${(Math.round(n
 /** 예측 한 줄(d5 §7.9 그림). 기본 비율로 계산했다는 표시는 화면이 따로 붙인다 */
 export function demandForecastLabel(f: DemandForecastSummary): string {
   return `오픈 알림 구독 ${f.subscribers.toLocaleString('ko-KR')}명 × 구독 대비 진입 비율(중앙 ${f.ratioMedian.toFixed(1)}·상단 ${f.ratioUpper.toFixed(1)}, 비슷한 지난 회차 ${f.sampleCount}개) → 예상 진입 ${peopleText(f.expectedMedian)}~${peopleText(f.expectedUpper)}명 · 제안 ${scaleLabel(f.suggestedScale)}`;
+}
+
+/** 수요 예측 줄의 글 */
+export function forecastText(read: ForecastRead): string {
+  switch (read.status) {
+    case 'loading':
+      return '불러오는 중…';
+    case 'failed':
+      return '읽지 못했습니다';
+    case 'unpublished':
+      return '아직 예측할 자료가 없습니다. 추가 회차는 승인해서 공개한 뒤부터 오픈 알림 신청을 받습니다';
+    case 'ready':
+      return demandForecastLabel(read.forecast);
+  }
 }
 
 /** 규모 올리기 화면 막힘. 서버가 같은 규칙을 다시 보고, 화면은 이유를 먼저 보인다(ADR-0078) */

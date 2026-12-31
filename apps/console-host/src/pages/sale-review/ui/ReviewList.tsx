@@ -2,7 +2,7 @@
 import { Link } from 'react-router';
 import { countText } from '@/shared/lib/count';
 import { kstDateTime } from '@/shared/lib/kst';
-import { statusLabel, type SaleReviewFilter, type SaleReviewListItem } from '../model/sale-review';
+import { roundCountText, statusLabel, type SaleReviewFilter, type SaleReviewListItem } from '../model/sale-review';
 
 const FILTERS: readonly { status: SaleReviewFilter; label: string; empty: string }[] = [
   { status: 'SUBMITTED', label: '승인 대기', empty: '승인 대기 공연이 없습니다' },
@@ -57,7 +57,7 @@ export function ReviewList({ filter, onFilter, items, isLoading, errorText, onRe
                   <strong className="t-sm">{item.title || '이름 없는 공연'}</strong>
                   <span className="badge">{statusLabel(item.status, item.reapproval)}</span>
                 </span>
-                <span className="t-xs muted">{item.promoterName} · 회차 {item.eventCount}개</span>
+                <span className="t-xs muted">{item.promoterName} · {roundCountText(item)}</span>
                 <span className="t-xs muted">
                   {item.submittedAt ? `요청 ${kstDateTime(item.submittedAt)}` : `첫 오픈 ${kstDateTime(item.firstOpenAt)}`}
                 </span>

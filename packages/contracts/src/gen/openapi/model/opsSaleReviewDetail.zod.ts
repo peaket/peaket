@@ -61,6 +61,16 @@ export const OpsSaleReviewDetail = zod.object({
 }).describe('판매자 신원정보(전자상거래법 §20②, POL-037)'),zod.null()]).optional().describe('판매자 신원정보. 아직 받지 않았으면 null'),
   "verifiedAt": zod.iso.datetime({"offset":true}).nullish(),
   "salePolicy": zod.array(zod.record(zod.string(), zod.unknown())).optional().describe('확인 패널이 보는 판매 정책 규칙(재승인 대기 변경분이 있으면 그 규칙). 읽기 전용이다'),
+  "salePolicyNames": zod.object({
+  "grades": zod.array(zod.object({
+  "tierId": zod.string(),
+  "name": zod.string()
+})).describe('승인하면 쓰일 좌석맵의 좌석 등급'),
+  "lists": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string()
+})).describe('이 공연에 올린 판매 자격 명단')
+}).optional().describe('판매 정책 규칙이 ID와 키로 가리키는 것의 이름(SCR-048이 규칙을 문장으로 적는 데 쓴다)'),
   "events": zod.array(zod.object({
   "eventId": zod.string().optional(),
   "openAt": zod.iso.datetime({"offset":true}).optional(),

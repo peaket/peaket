@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createElement } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { freshQueryClient, ok, offline, open, serverOf, status } from '../../../shared/lib/test-render.mjs';
+import { freshQueryClient, ok, offline, open, serverOf, status, textOf } from '../../../shared/lib/test-render.mjs';
 
 const LIST = '/v1/ops/sale-reviews';
 const item = (n, over = {}) => ({ productionId: `prod-${n}`, title: `가짜 공연 ${n}`, status: 'SUBMITTED', submittedAt: '2026-12-20T00:00:00.000Z', promoterId: 'p-1', ...over });
@@ -86,6 +86,38 @@ test('SCR-048 CS에게는 수요 예측을 묻지 않고 누가 보는지를 적
   const s = await openReviews(t, reviewServer(), '/sale-reviews/prod-1', 'cs_agent');
   assert.equal(s.server.count('GET', forecast(1)), 0);
   assert.ok(s.text().includes('수요 예측: 열람자·운영자·총괄 책임자만 봅니다'));
+});
+
+test('SCR-048 승인 전의 추가 회차는 수요 예측을 묻지 않고 자료가 없다고 적으며, 읽기에 실패한 회차와 가른다', async (t) => {
+  const events = [{ eventId: 'event-1', startsAt: '2027-02-01T10:00:00.000Z', scale: null }, { eventId: 'event-2', startsAt: '2027-02-02T10:00:00.000Z', scale: null, added: true }];
+  const s = await openReviews(t, reviewServer({ [`GET ${LIST}/prod-1`]: ok(detail(1, { reapproval: true, events })), [`GET ${forecast(1)}`]: status(503, 'dependency-unavailable') }));
+  await s.until(() => s.text().includes('수요 예측: 읽지 못했습니다'), '실패한 회차');
+  assert.ok(s.text().includes('수요 예측: 아직 예측할 자료가 없습니다'));
+  assert.equal(s.server.count('GET', forecast(2)), 0);
+});
+
+test('SCR-048 목록은 재승인으로 더한 회차를 회차 수와 따로 적는다', async (t) => {
+  const items = [item(1, { eventCount: 3, addedEventCount: 1 }), item(2, { eventCount: 2, addedEventCount: 0 })];
+  const s = await openReviews(t, reviewServer({ [`GET ${LIST}`]: ok({ items, nextCursor: null }) }));
+  const rows = s.all((n) => n.props?.className === 'sr-row').map((row) => textOf(row));
+  assert.match(rows[0], /3회차 · 1회차 추가/);
+  assert.match(rows[1], /2회차(?! ·)/);
+});
+
+test('SCR-048 판매 정책을 등급·명단·회차의 이름을 넣은 문장으로 적고, 읽지 못하는 규칙은 원문 없이 알린다', async (t) => {
+  const salePolicy = [
+    { version: 1, name: '팬클럽 선예매', rounds: ['event-1'], during: { from: '2026-10-13T20:00:00+09:00', to: '2026-10-13T22:00:00+09:00' }, rule: { if: { all: [{ fact: 'buyer.lists', has: 'fan-key' }, { fact: 'grade', eq: 'tier-id-1' }] }, then: { limitPerPerson: 2 }, else: { deny: 'PRESALE_ONLY' } } },
+    { version: 1, name: '올리기 전', rounds: 'ALL', rule: { if: { fact: 'buyer.lists', has: 'late-key' }, then: { allow: true } } },
+    { version: 9, name: '새 판', secretField: 'raw-value' },
+  ];
+  const salePolicyNames = { grades: [{ tierId: 'tier-id-1', name: 'R석' }], lists: [{ key: 'fan-key', name: '루멘 팬클럽' }] };
+  const s = await openReviews(t, reviewServer({ [`GET ${LIST}/prod-1`]: ok(detail(1, { salePolicy, salePolicyNames })) }));
+  const text = textOf(s.all((n) => n.getAttribute?.('aria-label') === '판매 정책 규칙')[0]);
+  assert.ok(text.includes('적용 회차: 2/1(월) 19:00 KST · 적용 기간: 10/13(화) 20:00 KST부터 10/13(화) 22:00 KST 전까지'), text);
+  assert.ok(text.includes("'루멘 팬클럽' 명단에 있고 R석 등급인 경우 한 사람이 2매까지 살 수 있습니다"), text);
+  assert.ok(text.includes('아직 올리지 않은 명단에 있는 경우 살 수 있습니다'), text);
+  assert.ok(text.includes('이 화면이 읽지 못하는 규칙입니다'), text);
+  assert.doesNotMatch(s.text(), /tier-id-1|fan-key|late-key|raw-value|refundFee|limitPerPerson|PRESALE_ONLY/);
 });
 
 test('SCR-048 요청한 이름으로 찾아 하나도 없으면 없다고 알린다', async (t) => {

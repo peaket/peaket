@@ -14,7 +14,7 @@ import { layoutVenueId } from '../src/modules/catalog/domain/seatmap-layout.js';
 import { RecordingPayoutRegistration, type RegisterInput } from '../test/payout-registration-double.js';
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
-import { publishLayoutRow } from '../test/published-layout.js';
+import { layoutDoc, publishLayoutRow } from '../test/published-layout.js';
 import { loginFor } from './roles.js';
 
 const NOW = Date.parse('2026-11-21T00:00:00Z');
@@ -480,6 +480,28 @@ describe('판매 승인 요청·승인의 이미지와 오픈 시각(실제 Post
     const ok = await approveAll(live.productionId, live.eventId);
     expect(ok.statusCode, ok.payload).toBe(200);
     expect((await productionRow(live.productionId)).sale_review).toBe('APPROVED');
+  });
+});
+
+describe('재승인 대기 공연의 목록과 상세 실제 PostgreSQL 경로(SCR-048)', () => {
+  test('SCR-048 관제 역할이 더한 회차 수와, 규칙이 가리키는 등급·명단의 이름을 읽는다. 등급은 승인하면 쓰일 좌석맵의 것이다', async () => {
+    const p = await makeProduction({ saleReview: 'SUBMITTED', approvedAt: new Date(NOW - 86_400_000), submittedAt: new Date(NOW), cancelled: true });
+    const venueId = layoutVenueId(p.productionId);
+    const read = async () => {
+      const { items } = JSON.parse((await list(opsViewer(), '?limit=100')).payload) as { items: { productionId: string }[] };
+      return { item: items.find((x) => x.productionId === p.productionId), names: JSON.parse((await detail(opsViewer(), p.productionId)).payload).salePolicyNames };
+    };
+    expect(await read()).toMatchObject({ item: { eventCount: 1, addedEventCount: 0 }, names: { grades: [], lists: [] } });
+
+    await admin.pool.query("insert into price_tier (venue_id, tier_id, promoter_id, name, price, display_order) values ($1, 'g2', $2, 'S석', 90000, 1), ($1, 'g1', $2, 'R석', 150000, 0)", [venueId, TENANT]);
+    await admin.db.insert(saleEligibilityList).values({ id: randomUUID(), productionId: p.productionId, promoterId: TENANT, key: 'fan-key', name: '루멘 팬클럽', memberCount: 1, fileSha256: Buffer.alloc(32, 1), version: 1, uploadedAt: new Date(NOW), uploadedBy: randomUUID(), lockedAt: null, destroyDueAt: new Date(NOW + 1) });
+    const added = { eventId: randomUUID(), openAt: '2026-12-22T10:00:00.000Z', startsAt: '2026-12-25T10:00:00.000Z', endsAt: '2026-12-25T12:30:00.000Z', entryOpensAt: null, lobbyMinutes: 10, lobbyShuffle: true, openBatch: true, seatAssignment: 'PICK', perPersonLimit: 4, reentryAllowed: false, addedAt: '2026-11-15T00:00:00.000Z', venueId: null };
+    await admin.db.update(production).set({ pendingRevision: { addedEvents: [added] } }).where(eq(production.id, p.productionId));
+    const lists = [{ key: 'fan-key', name: '루멘 팬클럽' }];
+    expect(await read()).toMatchObject({ item: { eventCount: 1, addedEventCount: 1 }, names: { grades: [{ tierId: 'g1', name: 'R석' }, { tierId: 'g2', name: 'S석' }], lists } });
+
+    await admin.db.update(venue).set({ pendingLayout: { version: 2, doc: layoutDoc({ priceTiers: [{ tierId: 'g3', name: 'VIP석', price: 200_000 }] }) } }).where(eq(venue.id, venueId));
+    expect((await read()).names).toEqual({ grades: [{ tierId: 'g3', name: 'VIP석' }], lists });
   });
 });
 

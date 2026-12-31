@@ -1,6 +1,6 @@
 // SCR-048 회차와 규모. 규모는 승인 전에는 고르고, 승인 뒤에는 올리기만 한다.
 import { useState } from 'react';
-import { isDecidable, type DemandForecastSummary, type SaleReviewDetail, type SaleReviewEvent } from '../model/sale-review';
+import { isDecidable, type ForecastRead, type SaleReviewDetail, type SaleReviewEvent } from '../model/sale-review';
 import type { ApprovalDraft } from '../model/use-approval-draft';
 import type { ReviewDesk } from '../model/use-review-desk';
 import { useChosenRole } from '@/features/preview-host';
@@ -11,7 +11,7 @@ import { RaiseScaleDialog, type RaiseTarget } from './RaiseScaleDialog';
 
 export interface EventsSectionProps {
   detail: SaleReviewDetail;
-  forecasts: Record<string, DemandForecastSummary | null>;
+  forecasts: Readonly<Record<string, ForecastRead>>;
   canSeeForecast: boolean;
   draft: ApprovalDraft;
   desk: ReviewDesk;
@@ -40,7 +40,7 @@ export function EventsSection({ detail, forecasts, canSeeForecast, draft, desk }
           <EventCard
             key={e.eventId}
             event={e}
-            forecast={forecasts[e.eventId] ?? null}
+            forecastRead={forecasts[e.eventId]!}
             canSeeForecast={canSeeForecast}
             isPublished={wasApproved && !e.added}
             isChoosing={write && isDecidable(detail.status)}

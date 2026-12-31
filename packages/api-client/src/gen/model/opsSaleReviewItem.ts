@@ -30,7 +30,10 @@ export interface OpsSaleReviewItem {
      * @nullable
      */
   firstOpenAt?: string | null;
+  /** 취소되지 않은 회차 수. 재승인 대기 중에 더한 회차는 세지 않는다 */
   eventCount?: number;
+  /** 재승인 대기 중에 더한 회차 수. 승인해야 공개된다 */
+  addedEventCount?: number;
   /** 승인 업무 SALE_SUSPENSION이 대기 중인지(ADR-0123) */
   suspensionApprovalPending?: boolean;
   /** 지금 파는 좌석맵에 입장 게이트 구역이 빠진 판매 대상 좌석이 있는지(ADR-0554). 이미 승인된 공연의 판매는 멈추지 않는다 */

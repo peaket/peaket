@@ -39,6 +39,7 @@ const SaleReviewItemView = z
     submittedAt: z.unknown().nullable(),
     firstOpenAt: z.unknown().nullable(),
     eventCount: z.number(),
+    addedEventCount: z.number(),
     suspensionApprovalPending: z.boolean(),
   })
   .passthrough();
@@ -56,6 +57,7 @@ const SaleReviewDetailView = z
     seller: z.record(z.string(), z.unknown()).nullable(),
     verifiedAt: z.unknown().nullable(),
     salePolicy: z.array(z.record(z.string(), z.unknown())),
+    salePolicyNames: z.object({ grades: z.array(z.object({ tierId: z.string(), name: z.string() })), lists: z.array(z.object({ key: z.string(), name: z.string() })) }),
     events: z.array(z.record(z.string(), z.unknown())),
     placeId: z.string().nullable(),
     placeName: z.string().nullable(),

@@ -160,7 +160,9 @@ export interface OpsSaleReviewItem {
   reapproval: boolean;
   submittedAt: Date | null;
   firstOpenAt: Date | null;
+  /** 취소되지 않은 회차 수. 재승인 대기 중에 더한 회차는 addedEventCount가 센다 */
   eventCount: number;
+  addedEventCount: number;
   /** SALE_STOP·SALE_RESUME가 2인 승인 대기 중인가(ADR-0123, F-07-4). ops 명령 기록을 읽지 못하면 false다 */
   suspensionApprovalPending: boolean;
   /**
@@ -227,6 +229,12 @@ export interface OpsSaleSuspension {
   suspendedAt: Date;
 }
 
+/** 판매 정책 규칙이 ID와 키로 가리키는 것의 이름. 등급은 승인하면 쓰일 좌석맵의 것이다 */
+export interface SalePolicyNames {
+  grades: { tierId: string; name: string }[];
+  lists: { key: string; name: string }[];
+}
+
 /** 관제 판매 승인 상세(openapi OpsSaleReviewDetail) */
 export interface OpsSaleReviewDetail {
   productionId: string;
@@ -243,6 +251,7 @@ export interface OpsSaleReviewDetail {
   verifiedAt: Date | null;
   /** 확인 패널의 판매 정책(재승인 대기 변경분이 있으면 그 규칙). 읽기 전용이다 */
   salePolicy: SalePolicyRule[];
+  salePolicyNames: SalePolicyNames;
   events: OpsSaleReviewEvent[];
   /** 등록된 공연장. 새 공연장 요청이면 placeId는 null이고 placeName은 요청한 이름이다(BAT-617) */
   placeId: string | null;

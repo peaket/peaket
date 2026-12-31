@@ -15,6 +15,7 @@ import type { OpsPgRegistration } from './opsPgRegistration';
 import type { OpsSaleReviewAccessibleSeating } from './opsSaleReviewAccessibleSeating';
 import type { OpsSaleReviewArtist } from './opsSaleReviewArtist';
 import type { OpsSaleReviewDetailSalePolicyItem } from './opsSaleReviewDetailSalePolicyItem';
+import type { OpsSaleReviewDetailSalePolicyNames } from './opsSaleReviewDetailSalePolicyNames';
 import type { OpsSaleReviewDetailSellerChangeFieldsItem } from './opsSaleReviewDetailSellerChangeFieldsItem';
 import type { OpsSaleReviewDetailStatus } from './opsSaleReviewDetailStatus';
 import type { OpsSaleReviewDetailSuspension } from './opsSaleReviewDetailSuspension';
@@ -80,6 +81,8 @@ export interface OpsSaleReviewDetail {
   verifiedAt?: string | null;
   /** 확인 패널이 보는 판매 정책 규칙(재승인 대기 변경분이 있으면 그 규칙). 읽기 전용이다 */
   salePolicy?: OpsSaleReviewDetailSalePolicyItem[];
+  /** 판매 정책 규칙이 ID와 키로 가리키는 것의 이름(SCR-048이 규칙을 문장으로 적는 데 쓴다) */
+  salePolicyNames?: OpsSaleReviewDetailSalePolicyNames;
   events?: OpsSaleReviewEvent[];
   /** 판매 중지·재개 명령이 2인 승인을 기다리는지(ADR-0123). ops 명령 기록을 읽지 못하면 false다 */
   suspensionApprovalPending?: boolean;

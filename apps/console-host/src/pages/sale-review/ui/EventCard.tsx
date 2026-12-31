@@ -4,7 +4,7 @@ import { useChosenRole, useHost } from '@/features/preview-host';
 import { kstDateTime } from '@/shared/lib/kst';
 import { upcomingExtraOpen } from '../model/extra-open';
 import { canDelayOpen } from '../model/open-delay';
-import { startsAtOf, demandForecastLabel, eventLinks, peopleText, scaleLabel, type DemandForecastSummary, type SaleReviewEvent, type ShowScale } from '../model/sale-review';
+import { startsAtOf, eventLinks, forecastText, peopleText, scaleLabel, type ForecastRead, type SaleReviewEvent, type ShowScale } from '../model/sale-review';
 import type { ApprovalDraft } from '../model/use-approval-draft';
 
 const SCALES: readonly ShowScale[] = ['LARGE', 'MEDIUM', 'SMALL'];
@@ -14,8 +14,7 @@ const SCALE_CLOSE_MS = 30 * 60_000;
 
 export interface EventCardProps {
   event: SaleReviewEvent;
-  /** 읽지 못했으면 null */
-  forecast: DemandForecastSummary | null;
+  forecastRead: ForecastRead;
   /** CS는 수요 예측을 읽지 못한다 */
   canSeeForecast: boolean;
   /** 승인되어 다른 관제 화면에서 열 수 있는 회차인가 */
@@ -41,7 +40,8 @@ function TimeChange({ name, now, next }: { name: string; now: string; next: stri
   );
 }
 
-export function EventCard({ event: e, forecast, canSeeForecast, isPublished, isChoosing, draft, isLocked, canRaise, onRaise, canDelay, onDelay, canCancelExtraOpen, onCancelExtraOpen }: EventCardProps) {
+export function EventCard({ event: e, forecastRead, canSeeForecast, isPublished, isChoosing, draft, isLocked, canRaise, onRaise, canDelay, onDelay, canCancelExtraOpen, onCancelExtraOpen }: EventCardProps) {
+  const forecast = forecastRead.status === 'ready' ? forecastRead.forecast : null;
   const chosen = useChosenRole();
   const { session } = useHost();
   const name = kstDateTime(startsAtOf(e));
@@ -63,7 +63,7 @@ export function EventCard({ event: e, forecast, canSeeForecast, isPublished, isC
         </span>
       </div>
       <p className="t-xs muted">
-        수요 예측: {canSeeForecast ? (forecast ? demandForecastLabel(forecast) : '읽지 못했습니다') : '열람자·운영자·총괄 책임자만 봅니다'}
+        수요 예측: {canSeeForecast ? forecastText(forecastRead) : '열람자·운영자·총괄 책임자만 봅니다'}
         {forecast?.defaultRatioUsed ? (
           <>
             {' '}

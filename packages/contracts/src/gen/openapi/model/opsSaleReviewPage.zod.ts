@@ -21,7 +21,8 @@ export const OpsSaleReviewPage = zod.object({
   "reapproval": zod.boolean().optional().describe('승인 이력이 있는 공연의 변경 재승인인지(docs/planning/03 §2.14)'),
   "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
   "firstOpenAt": zod.iso.datetime({"offset":true}).nullish().describe('회차 가운데 가장 이른 오픈 시각'),
-  "eventCount": zod.int().optional(),
+  "eventCount": zod.int().optional().describe('취소되지 않은 회차 수. 재승인 대기 중에 더한 회차는 세지 않는다'),
+  "addedEventCount": zod.int().optional().describe('재승인 대기 중에 더한 회차 수. 승인해야 공개된다'),
   "suspensionApprovalPending": zod.boolean().optional().describe('승인 업무 SALE_SUSPENSION이 대기 중인지(ADR-0123)'),
   "gateZoneMissing": zod.boolean().optional().describe('지금 파는 좌석맵에 입장 게이트 구역이 빠진 판매 대상 좌석이 있는지(ADR-0554). 이미 승인된 공연의 판매는 멈추지 않는다')
 }).describe('판매 승인 목록의 한 줄(공연 단위, ADR-0093). 확인 패널의 내용은 싣지 않는다')),
