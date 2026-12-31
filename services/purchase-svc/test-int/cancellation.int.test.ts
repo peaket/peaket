@@ -40,6 +40,7 @@ import {
   DrizzleCancellationWrites,
   DrizzleEventRefundHolds,
   DrizzlePostponementRefunds,
+  DrizzleRefundOps,
   DrizzleSeatReturns,
   GrpcPaymentCancellations,
   GrpcTicketCancellations,
@@ -797,6 +798,27 @@ describe('견적·취소 Saga', () => {
     const retry = new RefundAfterEntry({ writes, payments: paymentCancels!, entries: ticketCancels!, claims: writes, nowMs: () => NOW + 24 * HOUR });
     await expect(retry.run()).resolves.toEqual({ refunded: 0, pending: 0, failed: 0, entryRecorded: 0, unverified: 0, held: 0 });
     expect(gatewayCalls).toHaveLength(1);
+  });
+
+  test('F-04-23 운영 도구가 원장에서 확인한 환급을 적으면 REFUND_COMPLETED가 한 줄 남고, 겹치거나 다시 온 승인은 더 남기지 않는다', async () => {
+    const w = await world();
+    gatewayOutcome = 'REJECTED';
+    const cancellationId = randomUUID();
+    await expect(cancelOf(w, cancellationId)).resolves.toMatchObject({ status: 'REFUND_PENDING', payment: 'REJECTED' });
+    const { refund_amount: amount } = (await admin.pool.query<{ refund_amount: number }>('select refund_amount from order_cancellation where id = $1', [cancellationId])).rows[0]!;
+    const completed = async () =>
+      (await admin.pool.query<{ payload: Buffer }>('select payload from outbox where msg_key = $1', [w.eventId])).rows
+        .map((r) => JSON.parse(r.payload.toString('utf8')) as { type: string; orderId: string; refundAmount?: number; refundReason?: string; seatIds: string[] })
+        .filter((e) => e.type === 'REFUND_COMPLETED');
+    expect(await completed()).toEqual([]);
+
+    const ops = new DrizzleRefundOps(purchaseDb, new DrizzleOrderStore({ clock: fakeClock({ now: NOW }) }));
+    const record = { approvalId: randomUUID(), requestedBy: randomUUID(), approvedBy: randomUUID(), cancellationId, orderId: w.orderId, attempt: 0, amount, nowMs: NOW };
+    const [first, second] = await Promise.all([ops.confirm(record), ops.confirm(record)]);
+    expect(first).toMatchObject({ status: 'OK', result: { outcome: 'REFUNDED', amount, orderStatus: 'REFUNDED' } });
+    expect(second).toEqual(first);
+    expect(await ops.confirm({ ...record, approvalId: randomUUID() })).toMatchObject({ status: 'OK', result: { outcome: 'ALREADY_REFUNDED' } });
+    expect(await completed()).toEqual([expect.objectContaining({ orderId: w.orderId, seatIds: [w.seatId], refundAmount: amount, refundReason: 'USER' })]);
   });
 
   test('GAT090_재시도_상한을_넘으면_refund_failed_at을_남긴다', async () => {
