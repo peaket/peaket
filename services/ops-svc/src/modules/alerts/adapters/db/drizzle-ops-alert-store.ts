@@ -76,7 +76,7 @@ export class DrizzleOpsAlertStore implements OpsAlertStore, OpsAlertList, OpsAle
   }
 
   async overlapping(q: Parameters<OpsAlertHistory['overlapping']>[0]): Promise<readonly OpsAlert[]> {
-    const ofEvent = q.eventId === undefined ? sql`` : sql`and (starts_with(event_key, ${q.eventId}) or event_key !~ ${EVENT_BOUND_KEY})`;
+    const ofEvent = q.eventId === undefined ? sql`` : sql`and (starts_with(event_key, ${q.eventId}) or event_key !~ ${EVENT_BOUND_KEY.source})`;
     const rows = (
       await this.database.db.execute(sql`
         select * from ops_alert

@@ -53,7 +53,7 @@ export class MemoryOpsAlertStore implements OpsAlertStore, OpsAlertList, OpsAler
   }
 
   async overlapping(q: Parameters<OpsAlertHistory['overlapping']>[0]): Promise<readonly OpsAlert[]> {
-    const isOfEvent = (key: string) => q.eventId === undefined || key.startsWith(q.eventId) || !new RegExp(EVENT_BOUND_KEY).test(key);
+    const isOfEvent = (key: string) => q.eventId === undefined || key.startsWith(q.eventId) || !EVENT_BOUND_KEY.test(key);
     return this.alerts
       .filter((a) => isOfEvent(a.eventKey) && a.createdAtMs < q.toMs && (a.resolvedAtMs === undefined || a.resolvedAtMs > q.fromMs))
       .sort((a, b) => a.createdAtMs - b.createdAtMs || (a.alertId < b.alertId ? -1 : 1))

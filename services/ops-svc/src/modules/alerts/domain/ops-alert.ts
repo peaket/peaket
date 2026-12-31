@@ -44,7 +44,7 @@ export interface OpsAlertHistory {
 }
 
 /** 경보 키는 회차 ID이거나 '회차 ID:기기 ID'처럼 회차 ID로 시작한다. UUID로 시작하지 않는 키는 회차에 매이지 않은 경보다 */
-export const EVENT_BOUND_KEY = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+export const EVENT_BOUND_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
 /** 목록 차례: 걸린 경보(최근에 열린 것부터) → 풀린 경보(최근에 풀린 것부터) */
 export function compareAlertsForList(a: OpsAlert, b: OpsAlert): number {
