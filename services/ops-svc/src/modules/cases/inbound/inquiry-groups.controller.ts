@@ -26,7 +26,7 @@ export class InquiryGroupsController {
   @ContractRouteSchema({ responses: { 200: ListOpsUnansweredInquiriesResponse } })
   async candidates(@Query() query: unknown) {
     const parsed = CandidatesQuery.safeParse(query);
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-query', status: 400, title: '문의 유형이나 회차를 골라 주세요' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: '문의 유형이나 회차를 골라 주세요' });
     const { category, eventId } = parsed.data;
     return this.groups.candidates({ ...(category ? { category } : {}), ...(eventId ? { eventId } : {}) });
   }

@@ -55,7 +55,7 @@ export class ExtraOpens {
     const upcoming = upcomingExtraOpen(await tx.extraOpens(at.eventId), now);
     // 앞선 요청이 적었지만 대기열에 닿지 못했을 때의 다시 누르기다
     if (upcoming?.opensAt.getTime() === q.opensAt.getTime()) return upcoming;
-    if (upcoming) throw new ProblemError({ type: 'extra-open-exists', status: 409, title: '이미 예정된 추가 오픈이 있습니다. 시각을 바꾸려면 먼저 취소해 주세요' });
+    if (upcoming) throw new ProblemError({ type: 'extra-open-exists', status: 409, title: '이미 예정된 추가 오픈이 있습니다', detail: '이미 예정된 추가 오픈이 있습니다. 시각을 바꾸려면 먼저 취소해 주세요' });
     const problem = checkExtraOpen({ isOnSale: isOnSale(st), status: e.status, openAt: e.openAt, startsAt: e.startsAt, opensAt: q.opensAt, now });
     if (problem) throw new ProblemError(problem);
     await assertOpenSlot(tx, slotDraft(e, q.opensAt), 0, at.productionId);

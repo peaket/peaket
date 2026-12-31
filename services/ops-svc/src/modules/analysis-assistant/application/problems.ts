@@ -13,4 +13,4 @@ export const versionMissing = (): ProblemError => new ProblemError({ type: 'prec
 export const settingsChanged = (): ProblemError => new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
 export const settingsNotReady = (): ProblemError => new ProblemError({ type: 'analysis-settings-not-ready', status: 422, title: '여는 조건을 채우지 못했습니다' });
 export const notReviewer = (): ProblemError => new ProblemError({ type: 'analysis-review-not-assigned', status: 403, title: '확인 담당자가 아닙니다' });
-export const storeUnavailable = (): ProblemError => new ProblemError({ type: 'dependency-unavailable', status: 503, title: '잠시 뒤 다시 시도해 주세요' });
+export const storeUnavailable = (): ProblemError => new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', detail: '잠시 뒤 다시 시도해 주세요' });

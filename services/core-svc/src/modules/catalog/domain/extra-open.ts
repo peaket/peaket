@@ -57,7 +57,7 @@ export interface ExtraOpenChangeRow {
 }
 export type ExtraOpenAuditStore = EventAuditStore<ExtraOpenChangeRow>;
 
-export type ExtraOpenProblem = { type: string; status: number; title: string };
+export type ExtraOpenProblem = { type: string; status: number; title: string; detail?: string };
 
 /** 아직 열리지 않은 예정. 최근 것부터 준 목록에서 찾는다 */
 export const upcomingExtraOpen = (rows: readonly ExtraOpenRow[], now: Date): ExtraOpenRow | undefined => rows.find((r) => r.cancelled === null && r.opensAt > now);
@@ -65,11 +65,11 @@ export const upcomingExtraOpen = (rows: readonly ExtraOpenRow[], now: Date): Ext
 /** 위에서부터 먼저 걸리는 까닭 하나를 돌려준다. 다른 공연과의 간격과 정비 창은 부르는 쪽이 공연 등록과 같은 규칙으로 본다 */
 export function checkExtraOpen(i: { isOnSale: boolean; status: string; openAt: Date; startsAt: Date; opensAt: Date; now: Date }): ExtraOpenProblem | undefined {
   const [opens, now] = [i.opensAt.getTime(), i.now.getTime()];
-  if (!i.isOnSale || i.status === 'CANCELLED') return { type: 'extra-open-not-on-sale', status: 422, title: '판매 승인되어 팬에게 열린 회차만 추가 오픈을 정할 수 있습니다' };
-  if (now < i.openAt.getTime()) return { type: 'extra-open-not-on-sale', status: 422, title: '아직 처음 오픈 전입니다. 처음 오픈이 지난 뒤에 추가 오픈을 정할 수 있습니다' };
-  if (opens % EXTRA_OPEN_STEP_MS !== 0) return { type: 'extra-open-time-invalid', status: 422, title: '5분 단위로 골라 주세요' };
-  if (opens <= now + EXTRA_OPEN_NOTICE_MS) return { type: 'extra-open-time-invalid', status: 422, title: '지금부터 24시간 뒤보다 늦은 시각을 골라 주세요' };
-  if (opens >= saleEndsAt(i).getTime()) return { type: 'extra-open-time-invalid', status: 422, title: '온라인 판매가 끝나는 시각보다 앞서야 합니다' };
+  if (!i.isOnSale || i.status === 'CANCELLED') return { type: 'extra-open-not-on-sale', status: 422, title: '판매 승인되어 이미 오픈한 회차만 추가 오픈을 정할 수 있습니다', detail: '판매 승인되어 팬에게 열린 회차만 추가 오픈을 정할 수 있습니다' };
+  if (now < i.openAt.getTime()) return { type: 'extra-open-not-on-sale', status: 422, title: '판매 승인되어 이미 오픈한 회차만 추가 오픈을 정할 수 있습니다', detail: '아직 처음 오픈 전입니다. 처음 오픈이 지난 뒤에 추가 오픈을 정할 수 있습니다' };
+  if (opens % EXTRA_OPEN_STEP_MS !== 0) return { type: 'extra-open-time-invalid', status: 422, title: '추가 오픈으로 정할 수 없는 시각입니다', detail: '5분 단위로 골라 주세요' };
+  if (opens <= now + EXTRA_OPEN_NOTICE_MS) return { type: 'extra-open-time-invalid', status: 422, title: '추가 오픈으로 정할 수 없는 시각입니다', detail: '지금부터 24시간 뒤보다 늦은 시각을 골라 주세요' };
+  if (opens >= saleEndsAt(i).getTime()) return { type: 'extra-open-time-invalid', status: 422, title: '추가 오픈으로 정할 수 없는 시각입니다', detail: '온라인 판매가 끝나는 시각보다 앞서야 합니다' };
   return undefined;
 }
 

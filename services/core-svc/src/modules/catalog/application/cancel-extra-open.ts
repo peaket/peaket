@@ -25,7 +25,7 @@ interface Canceller {
  */
 export async function cancelExtraOpen(tx: SaleTx, eventId: string, by: Canceller): Promise<{ row: ExtraOpenRow; isNew: boolean }> {
   const [latest] = await tx.extraOpens(eventId);
-  if (!latest || latest.opensAt <= by.now) throw new ProblemError({ type: 'extra-open-closed', status: 409, title: '예정된 추가 오픈이 없거나 이미 열렸습니다' });
+  if (!latest || latest.opensAt <= by.now) throw new ProblemError({ type: 'extra-open-closed', status: 409, title: '취소할 수 있는 추가 오픈이 없습니다', detail: '예정된 추가 오픈이 없거나 이미 열렸습니다' });
   if (latest.cancelled) return { row: latest, isNew: false };
   const row: ExtraOpenRow = { ...latest, cancelled: { at: by.now, by: by.accountId, side: by.side, reason: by.reason } };
   await tx.cancelExtraOpen(row, {

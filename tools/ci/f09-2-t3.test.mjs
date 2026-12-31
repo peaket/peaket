@@ -59,7 +59,8 @@ test('FR-023 ADR-0611 ④ core-svc 마이그레이션 명령은 스키마 다음
   const migrated = main.indexOf('await migrateCore(url)');
   const seeded = main.indexOf('await seedSeatmapTemplatesFromFiles(url)');
   assert.ok(migrated > 0 && seeded > migrated, '명령이 마이그레이션 뒤에 템플릿을 넣지 않는다');
-  assert.match(main, /import\('\.\.\/dist\/seed\/seatmap-templates\.js'\)/);
+  assert.match(main, /import\(new URL\(`\.\.\/dist\/seed\/\$\{file\}`, import\.meta\.url\)\.href\)/);
+  assert.match(main, /seedModule\('seatmap-templates\.js'\)/);
   assert.ok(existsSync(join(REPO, 'services', 'core-svc', 'src', 'seed', 'seatmap-templates.ts')), '가져오는 dist 파일의 원본이 없다');
   const removed = read('services/core-svc/Dockerfile').split('\n').filter((line) => line.includes('rm -rf')).join(' ');
   assert.doesNotMatch(removed, /\b(seed|scripts|dist)\b/, '이미지에서 템플릿 파일이나 스크립트를 지운다');

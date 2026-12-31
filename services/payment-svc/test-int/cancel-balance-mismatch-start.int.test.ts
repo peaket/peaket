@@ -148,6 +148,8 @@ const COMMON = new Set(['ts', 'service', 'env', 'version', 'az', 'pod', 'msg', '
 /** 그 주문의 잔액 어긋남 줄(공용 칸은 뺀다) */
 const mismatchLines = (p: Paid) =>
   lines.filter((l) => l.kind === 'payment-cancel-balance-mismatch' && l.orderId === p.orderId).map((l) => Object.fromEntries(Object.entries(l).filter(([k]) => !COMMON.has(k))));
+/** 로그는 답보다 조금 늦게 나올 수 있어 기다린다 */
+const expectMismatchLines = (p: Paid, expected: readonly Record<string, unknown>[]) => expect.poll(() => mismatchLines(p), { timeout: 5_000 }).toEqual(expected);
 const line = (p: Paid, shape: Shape, place: string) => ({ level: 'error', kind: 'payment-cancel-balance-mismatch', severity: 'SEV1', orderId: p.orderId, pg: PG[shape], place });
 
 describe('P-T79 ⑨ 세부 9 잔액 어긋남 SEV1의 운영 조립 [start()·실제 PostgreSQL·HTTP 흉내 서버]', () => {
@@ -155,7 +157,7 @@ describe('P-T79 ⑨ 세부 9 잔액 어긋남 SEV1의 운영 조립 [start()·�
     const p = await paid(shape);
     await processedLate(p, 3_000);
     expect(await cancel(p, randomUUID(), 5_000)).toBe('CANCEL_RESULT_REFUND_ACCOUNT_REQUIRED');
-    expect(mismatchLines(p)).toEqual([line(p, shape, 'before-send')]);
+    await expectMismatchLines(p, [line(p, shape, 'before-send')]);
   });
 
   test.each(SHAPES)('P-T79 ⑨ 세부 9 ㉯ %s: 만든 지 10분이 지난 진행 중인 취소를 가를 수 없으면 부를 때마다 SEV1 한 줄(자리 in-progress)이 나온다', async (shape) => {
@@ -164,9 +166,9 @@ describe('P-T79 ⑨ 세부 9 잔액 어긋남 SEV1의 운영 조립 [start()·�
     await putCancel(p, { id, amount: 20_000, status: 'REQUESTED', failReason: null, ageMs: 11 * MINUTE });
     await processedLate(p, 10_000);
     expect(await cancel(p, id, 20_000, false)).toBe('CANCEL_RESULT_UNKNOWN');
-    expect(mismatchLines(p)).toEqual([line(p, shape, 'in-progress')]);
+    await expectMismatchLines(p, [line(p, shape, 'in-progress')]);
     expect(await cancel(p, randomUUID(), 5_000)).toBe('CANCEL_RESULT_REFUND_ACCOUNT_REQUIRED');
-    expect(mismatchLines(p)).toEqual([line(p, shape, 'in-progress'), line(p, shape, 'in-progress')]);
+    await expectMismatchLines(p, [line(p, shape, 'in-progress'), line(p, shape, 'in-progress')]);
   });
 
   test('P-T79 ⑨ 세부 9 ㉰ 토스 모양: 새 취소를 보내는 사이 닫은 시도가 나갔으면 그 취소는 끝나고 SEV1 한 줄(자리 after-send)이 나온다', async () => {
@@ -177,6 +179,6 @@ describe('P-T79 ⑨ 세부 9 잔액 어긋남 SEV1의 운영 조립 [start()·�
     await processedLate(p, 10_000);
     held.shift()!();
     expect(await answer).toBe('CANCEL_RESULT_CANCELLED');
-    expect(mismatchLines(p)).toEqual([line(p, '토스 모양', 'after-send')]);
+    await expectMismatchLines(p, [line(p, '토스 모양', 'after-send')]);
   });
 });
