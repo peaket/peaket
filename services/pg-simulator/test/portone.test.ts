@@ -174,7 +174,7 @@ describe('포트원 취소', () => {
     const p = await s.cancel(a.paymentId, { reason: '고객 요청', amount: 3_000, currentCancellableAmount: 10_000 }, 'cancel-c1-0123456789');
     expect(p.status).toBe(200);
     expect(p.body).toMatchObject({ cancellation: { status: 'SUCCEEDED', totalAmount: 3_000, reason: '고객 요청' } });
-    expect((await s.call('GET', `/payments/${a.paymentId}`)).body).toMatchObject({ status: 'PARTIAL_CANCELLED', amount: { paid: 10_000, cancelled: 3_000 } });
+    expect((await s.call('GET', `/payments/${a.paymentId}`)).body).toMatchObject({ status: 'PARTIAL_CANCELLED', amount: { paid: 10_000, cancelled: 3_000 }, cancellations: [{ status: 'SUCCEEDED', totalAmount: 3_000 }] });
     const all = await s.cancel(a.paymentId, { reason: '회차 취소', currentCancellableAmount: 7_000 }, 'cancel-c2-0123456789');
     expect(all.body).toMatchObject({ cancellation: { status: 'SUCCEEDED', totalAmount: 7_000 } });
     expect((await s.call('GET', `/payments/${a.paymentId}`)).body).toMatchObject({ status: 'CANCELLED', amount: { cancelled: 10_000 } });

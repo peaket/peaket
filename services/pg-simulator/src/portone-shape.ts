@@ -76,13 +76,22 @@ export function portoneAuthenticateResponse(r: SimResponse): SimResponse {
 export function portoneCancelResponse(r: SimResponse): SimResponse {
   return translate(
     r,
-    (v) => {
-      const last = v.cancels?.at(-1) ?? {};
-      return { cancellation: { status: 'SUCCEEDED', id: last.transactionKey, pgCancellationId: last.transactionKey, totalAmount: last.cancelAmount, taxFreeAmount: 0, vatAmount: 0, reason: last.cancelReason, requestedAt: last.canceledAt, cancelledAt: last.canceledAt } };
-    },
+    (v) => ({ cancellation: portoneCancellation(v.cancels?.at(-1) ?? {}) }),
     'INVALID_REQUEST',
   );
 }
+
+const portoneCancellation = (cancel: Record<string, unknown>): Record<string, unknown> => ({
+  status: 'SUCCEEDED',
+  id: cancel.transactionKey,
+  pgCancellationId: cancel.transactionKey,
+  totalAmount: cancel.cancelAmount,
+  taxFreeAmount: 0,
+  vatAmount: 0,
+  reason: cancel.cancelReason,
+  requestedAt: cancel.canceledAt,
+  cancelledAt: cancel.canceledAt,
+});
 
 /** 조회 답을 포트원 Payment 모양으로 바꾼다(채널 표로 하위 결제사를 채운다) */
 export function portoneQueryResponse(r: SimResponse, channels: PortoneChannelTable = new Map()): SimResponse {
@@ -144,6 +153,7 @@ function portoneView(v: TossView, channels: PortoneChannelTable): Record<string,
     origin: {},
     disputes: [],
     ...(approved ? { paidAt: v.approvedAt, pgTxId: v.lastTransactionKey } : {}),
+    ...(v.cancels?.length ? { cancellations: v.cancels.map(portoneCancellation) } : {}),
     method: METHOD_TYPE.has(v.method) ? { type: METHOD_TYPE.get(v.method), ...portoneVirtualAccount(v) } : { type: 'PaymentMethodCard', ...(card ? { card: portoneCard(card) } : {}) },
   };
 }

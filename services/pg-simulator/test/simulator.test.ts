@@ -266,8 +266,9 @@ describe('취소(payment §2.1 결제 취소 API)', () => {
     expect((await s.cancel(key, { cancelReason: '고객 요청', cancelAmount: 8_000 }, 'cancel-c2')).body).toMatchObject({ code: 'NOT_CANCELABLE_AMOUNT' });
     const all = await s.cancel(key, { cancelReason: '회차 취소' }, 'cancel-c3');
     expect(all.body).toMatchObject({ status: 'CANCELED', balanceAmount: 0 });
-    const b = all.body as { cancels: Array<{ cancelAmount: number; canceledAt: string }> };
-    expect(b.cancels.map((c) => c.cancelAmount)).toEqual([3_000, 7_000]);
+    const b = all.body as { cancels: Array<{ cancelAmount: number; canceledAt: string; cancelStatus: string }> };
+    // 취소의 끝난 상태는 취소 건마다 온다. 운영 결제 도구가 이 값으로 성공한 취소만 센다(ADR-0477)
+    expect(b.cancels.map((c) => [c.cancelAmount, c.cancelStatus])).toEqual([[3_000, 'DONE'], [7_000, 'DONE']]);
     expect(b.cancels[1]!.canceledAt).toMatch(KST);
     expect((await s.cancel(key, { cancelReason: '다시' }, 'cancel-c4')).body).toMatchObject({ code: 'ALREADY_CANCELED_PAYMENT' });
   });

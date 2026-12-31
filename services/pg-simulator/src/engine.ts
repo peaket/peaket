@@ -837,7 +837,7 @@ export class PgSimulatorEngine {
       useEscrow: p.escrowProducts !== undefined,
       escrowKey: p.escrow?.id ?? null,
       cancels: p.cancels.length
-        ? p.cancels.map((c) => ({ cancelAmount: c.cancelAmount, cancelReason: c.cancelReason, canceledAt: kstIso(c.canceledAt), transactionKey: c.transactionKey }))
+        ? p.cancels.map((c) => ({ cancelAmount: c.cancelAmount, cancelReason: c.cancelReason, canceledAt: kstIso(c.canceledAt), transactionKey: c.transactionKey, cancelStatus: 'DONE' }))
         : null,
       lastTransactionKey: p.lastTransactionKey ?? null,
       ...(p.onsite === undefined ? {} : { onsite: { lastDeclineCode: p.onsite.lastDeclineCode ?? null, lastDeclinedAt: p.onsite.lastDeclinedAt === undefined ? null : kstIso(p.onsite.lastDeclinedAt) } }),
