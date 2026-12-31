@@ -55,7 +55,7 @@ export function startTicketRelay(o: TicketRelayOptions): Promise<OutboxRelayProc
 
 /**
  * 운영·로컬 진입점에서 Kafka에 연결한 발행기와 Lease를 만든다(시험은 가짜를 startTicketRelay에 넣는다). leaseApi를 주지 않으면 쿠버네티스 Lease를 쓴다.
- * 연결하지 않은 발행기는 모든 묶음에서 실패해 발권·무효·입장 사건이 하나도 나가지 않는다. 그래서 연결을 마친 발행기만 돌려주고, 연결하지 못하면 던진다.
+ * 연결하지 않은 발행기는 모든 묶음에서 실패해 발권·무효·입장 사건이 하나도 나가지 않는다. 그래서 연결을 마친 발행기만 돌려준다. 브로커에 닿지 않으면 닿을 때까지 기다린다(다른 서비스의 릴레이와 같다).
  */
 export async function ticketRelayPublisher(env: Record<string, string | undefined>, leaseApi?: LeaseApi): Promise<{ publisher: OutboxPublisher; leaseApi: LeaseApi; stop(): Promise<void> }> {
   const config = loadOutboxRelayProcessConfig(SERVICE, env);
