@@ -1,4 +1,4 @@
-// /v1/ops/priority-grants(GAT-135): purchase-svc 발급·회수 뒤 queue-svc 사본을 같은 판 번호·만료로 잇는다.
+// 우선 구매 권리(GAT-135): 이의 판단이 purchase-svc에 발급·회수하고 queue-svc 사본을 같은 판 번호·만료로 잇는다.
 // 소명 인정은 취소표마다 권리를 발급하고 기각은 회수한다. 한쪽 서비스가 답하지 않으면 503이다.
 import 'reflect-metadata';
 import { createService, fakeClock } from '@peaket/platform';
@@ -53,26 +53,7 @@ afterAll(async () => {
 const post = (url: string, headers: Record<string, string>, body: unknown = {}) =>
   svc.http.inject({ method: 'POST', url, headers: { ...headers, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
 
-describe('/v1/ops/priority-grants [GAT-135]', () => {
-  test('operator가 발급하면 purchase-svc 결과와 queue-svc OFFERED 사본(같은 판·만료)을 남긴다', async () => {
-    copies.length = 0;
-    fail = undefined;
-    const op = identity.ops('operator');
-    const r = await post('/v1/ops/priority-grants', op, { fraudCaseId: CASE, eventId: EVENT, accountId: ACCOUNT, cancelledTicketId: TICKET });
-    expect(r.statusCode).toBe(201);
-    expect(JSON.parse(r.payload)).toMatchObject({ result: 'SAME_SEAT', grantId: GRANT, price: 110_000, expiresAt: EXPIRES, version: 1 });
-    expect(copies).toEqual([{ accountId: ACCOUNT, eventId: EVENT, grantId: GRANT, state: 'OFFERED', expiresAt: EXPIRES, version: 1 }]);
-  });
-
-  test('회수는 purchase-svc WITHDRAWN 판 번호를 queue-svc 사본에 그대로 잇는다', async () => {
-    copies.length = 0;
-    fail = undefined;
-    const r = await post(`/v1/ops/priority-grants/${GRANT}/withdrawals`, identity.ops('commander'));
-    expect(r.statusCode).toBe(200);
-    expect(JSON.parse(r.payload)).toMatchObject({ grantId: GRANT, status: 'WITHDRAWN', version: 2 });
-    expect(copies).toEqual([{ accountId: ACCOUNT, eventId: EVENT, grantId: GRANT, state: 'WITHDRAWN', expiresAt: EXPIRES, version: 2 }]);
-  });
-
+describe('우선 구매 권리 발급·회수 [GAT-135]', () => {
   test('소명 인정은 취소표마다 발급을, 기각은 그 권리 회수를 자동 호출한다', async () => {
     copies.length = 0;
     fail = undefined;
@@ -101,15 +82,12 @@ describe('/v1/ops/priority-grants [GAT-135]', () => {
     expect(copies).toEqual([{ accountId: ACCOUNT, eventId: EVENT, grantId: GRANT, state: 'WITHDRAWN', expiresAt: EXPIRES, version: 2 }]);
   });
 
-  test('viewer는 발급·회수하지 못하고, 의존 서비스가 답하지 않으면 503 dependency-unavailable이다', async () => {
-    const viewer = identity.ops('viewer');
-    expect((await post('/v1/ops/priority-grants', viewer, { fraudCaseId: CASE, eventId: EVENT, accountId: ACCOUNT, cancelledTicketId: TICKET })).statusCode).toBe(403);
-    expect((await post(`/v1/ops/priority-grants/${GRANT}/withdrawals`, viewer)).statusCode).toBe(403);
-
+  test('의존 서비스가 답하지 않으면 503 dependency-unavailable이고, 이의 판단을 거치지 않는 관제 경로는 없다', async () => {
     fail = 'queue';
-    const r = await post('/v1/ops/priority-grants', identity.ops('operator'), { fraudCaseId: CASE, eventId: EVENT, accountId: ACCOUNT, cancelledTicketId: TICKET });
+    const r = await post(`/internal/v1/fraud-objections/${CASE}/decisions`, {}, { accountId: ACCOUNT, eventId: EVENT, cancelledTicketIds: [TICKET], decision: 'ACCEPTED', actedBy: 'operator-1' });
+    fail = undefined;
     expect(r.statusCode).toBe(503);
     expect((JSON.parse(r.payload) as { type: string }).type).toMatch(/dependency-unavailable$/);
-    fail = undefined;
+    expect((await post('/v1/ops/priority-grants', identity.ops('commander'), { fraudCaseId: CASE, eventId: EVENT, accountId: ACCOUNT, cancelledTicketId: TICKET })).statusCode).toBe(404);
   });
 });

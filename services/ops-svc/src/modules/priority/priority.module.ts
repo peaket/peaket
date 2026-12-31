@@ -7,7 +7,6 @@ import { ResolveFraudObjection } from './application/resolve-fraud-objection.js'
 import { WithdrawPriority } from './application/withdraw-priority.js';
 import type { PurchasePriorityGrants, QueuePriorityGrantCopies } from './domain/priority.js';
 import { FraudObjectionsController } from './inbound/fraud-objections.controller.js';
-import { PriorityGrantsController } from './inbound/priority-grants.controller.js';
 
 export interface PriorityModuleDeps {
   readonly purchase: PurchasePriorityGrants;
@@ -21,7 +20,7 @@ export class PriorityModule {
   static register(deps: PriorityModuleDeps): DynamicModule {
     return {
       module: PriorityModule,
-      controllers: [PriorityGrantsController, FraudObjectionsController],
+      controllers: [FraudObjectionsController],
       providers: [
         { provide: GrantPriority, useFactory: () => new GrantPriority(deps.purchase, deps.copies, deps.audit) },
         { provide: WithdrawPriority, useFactory: () => new WithdrawPriority(deps.purchase, deps.copies, deps.audit) },
