@@ -158,10 +158,10 @@ interface Show {
 
 /** 공연마다 오픈 날을 하루씩 띄운다(다른 공연과 5분 안이면 등록되지 않는다). 11:00Z는 정비 시간이 아니다 */
 let days = 10;
-async function register(): Promise<Show> {
+async function register(over: Record<string, unknown> = {}): Promise<Show> {
   const openAt = new Date(new Date(Date.now() + days++ * DAY).setUTCHours(11, 0, 0, 0));
   const startsAt = new Date(openAt.getTime() + 30 * DAY);
-  const r = await send('POST', '/v1/partner/productions', { ...partner(), 'idempotency-key': randomUUID() }, productionBody(PLACE, { kopisFields: { producer: '피켓 기획' }, events: [eventBody({ openAt: openAt.toISOString(), startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 7_200_000).toISOString() })] }));
+  const r = await send('POST', '/v1/partner/productions', { ...partner(), 'idempotency-key': randomUUID() }, productionBody(PLACE, { kopisFields: { producer: '피켓 기획' }, events: [eventBody({ openAt: openAt.toISOString(), startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 7_200_000).toISOString(), ...over })] }));
   expect(r.status, JSON.stringify(r.body)).toBe(201);
   const show = { productionId: r.body!.productionId as string, eventId: r.body!.eventIds[0] as string };
   const at = new Date();
@@ -179,8 +179,8 @@ const SELLER = { legalName: '(주)피켓공연', representative: '홍길동', ad
 const requestReview = (show: Show) => send('POST', `/v1/partner/productions/${show.productionId}/sale-review`, { ...partner(), 'idempotency-key': randomUUID() }, { seller: SELLER, payoutAccount: { bankCode: '88', accountNumber: '1002-345-678901', holderName: '홍길동' }, accessibleSeating: { confirmed: true } });
 const approve = (show: Show) => send('POST', `/v1/ops/sale-reviews/${show.productionId}/approvals`, identity.ops('operator'), { scales: [{ eventId: show.eventId, scale: 'SMALL' }], placeId: PLACE });
 
-async function approved(rowSeats: number): Promise<Show & { seats: { seatId: string; row: string; number: number }[] }> {
-  const show = await register();
+async function approved(rowSeats: number, over: Record<string, unknown> = {}): Promise<Show & { seats: { seatId: string; row: string; number: number }[] }> {
+  const show = await register(over);
   const saved = await saveSeatmap(show, layoutBody(rowSeats), 0);
   expect((await requestReview(show)).status).toBe(202);
   const r = await approve(show);
@@ -227,12 +227,17 @@ describe('승인된 좌석맵이 구매 서버까지 간다(실제 PostgreSQL·V
     expect(fan.snapshot.status, await fan.snapshot.clone().text()).toBe(200);
     expect(decodeSnapshot(Buffer.from(await fan.snapshot.arrayBuffer())).layoutVersion).toBe(saved.layoutVersion);
 
-    // 무대 앞줄 가운데 두 자리(5·6번)를 먼저 준다. 좌석 차례대로였다면 1·2번이다
-    const auto = await fan.hold({ auto: { firstTierId: 'R', count: 2, wheelchair: false, allowSplit: false } });
-    expect([...auto.seatIds].sort()).toEqual([at('1', 5), at('1', 6)].sort());
-    const picked = await (await enter(show.eventId)).hold({ seatIds: [at('2', 1)] });
+    const picked = await fan.hold({ seatIds: [at('2', 1)] });
     expect(picked.seatIds).toEqual([at('2', 1)]);
     expect(picked.seats).toEqual([{ seatId: at('2', 1), label: 'A구역 2열 1번', tierId: 'R', tierName: 'R석', price: 150_000 }]);
+
+    // 자동 배정 회차는 무대 앞줄 가운데 두 자리(5·6번)를 먼저 준다. 좌석 차례대로였다면 1·2번이다
+    const autoShow = await approved(10, { seatAssignment: 'AUTO' });
+    const wish = { auto: { firstTierId: 'R', count: 2, wheelchair: false, allowSplit: false } };
+    const auto = await (await enter(autoShow.eventId)).hold(wish);
+    expect([...auto.seatIds].sort()).toEqual(autoShow.seats.filter((s) => s.row === '1' && [5, 6].includes(s.number)).map((s) => s.seatId).sort());
+    // 직접 고르는 회차는 희망 조건을 받지 않는다
+    await expect((await enter(show.eventId)).hold(wish)).rejects.toMatchObject({ code: 'AUTO_NOT_FOR_EVENT' });
 
     // 실시간 서버가 묻는 구역 수도 같은 판이다
     const sections = purchaseSections(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseUrl, timeoutCapMs: 2_000 }), TOKEN);
