@@ -4,7 +4,7 @@ import { FRESHNESS } from '@peaket/api-client/query';
 import { getCancellation } from '@peaket/api-client/endpoints/tickets';
 import { getShopOrder } from '@peaket/api-client/endpoints/shop';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { publicEventQuery } from '@/shared/api/public-event';
+import { eventOfTicket } from '@/shared/api/public-event';
 import { readFan } from '@/shared/api';
 import { cancellationViewOf, goodsRefundViewOf, type CancellationView } from '../model/live';
 
@@ -25,7 +25,7 @@ export const refundQuery = (cancellationId: string, goodsOrderId?: string) =>
       const view = cancellationViewOf(await readFan(() => getCancellation(cancellationId, { signal })));
       if (!view) throw new UnreadableCancellation();
       // 회차 이름은 없어도 환급 계좌 입력은 계속한다
-      const event = view.eventId ? await client.fetchQuery(publicEventQuery(view.eventId)).catch(() => null) : null;
+      const event = await eventOfTicket(client, view.eventId);
       return { view, eventTitle: event?.title ?? '' };
     },
     ...FRESHNESS.decision,

@@ -2,6 +2,7 @@
 import { apiKey } from '@peaket/api-client/query/key';
 import { FRESHNESS } from '@peaket/api-client/query';
 import { queryOptions } from '@tanstack/react-query';
+import { eventOfTicket } from '@/shared/api/public-event';
 import { purchasedAddonOf, ticketViewOf } from '../model/live';
 import { loadAddonDetail, loadAddonProducts, loadAddonTicket, loadPurchasedAddons } from './client';
 
@@ -9,11 +10,11 @@ import { loadAddonDetail, loadAddonProducts, loadAddonTicket, loadPurchasedAddon
 export const addonsQuery = (ticketId: string) =>
   queryOptions({
     queryKey: [...apiKey('/v1/tickets/{ticketId}/addons', { params: { ticketId } }), 'with-products'],
-    queryFn: async () => {
+    queryFn: async ({ client }) => {
       const ticket = ticketViewOf(await loadAddonTicket(ticketId), ticketId);
       if (!ticket) throw new Error('ticket-shape');
-      const [products, { items }] = await Promise.all([loadAddonProducts(ticket.eventId), loadPurchasedAddons(ticketId)]);
-      return { ticket, products, purchased: (items ?? []).flatMap((addon) => purchasedAddonOf(addon) ?? []) };
+      const [products, { items }, event] = await Promise.all([loadAddonProducts(ticket.eventId), loadPurchasedAddons(ticketId), eventOfTicket(client, ticket.eventId)]);
+      return { ticket: { ...ticket, title: event?.title ?? ticket.title }, products, purchased: (items ?? []).flatMap((addon) => purchasedAddonOf(addon) ?? []) };
     },
     ...FRESHNESS.decision,
   });

@@ -4,7 +4,7 @@ import { apiKey } from '@peaket/api-client/query/key';
 import { FRESHNESS, lateSource, type LateSource } from '@peaket/api-client/query';
 import { getEvent } from '@peaket/api-client/endpoints/catalog';
 import type { EventPublicSummary } from '@peaket/api-client/model';
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { ensureBrowserApi } from '.';
 import { webQueryClient } from './query-client';
 
@@ -21,3 +21,7 @@ export const publicEventQuery = (eventId: string) =>
   });
 
 export const latePublicEvent = (eventId: string): LateSource<EventPublicSummary> => lateSource(webQueryClient(), publicEventQuery(eventId));
+
+/** 티켓 화면에 적을 회차의 공연 정보. 표의 응답에는 회차 번호만 있다. 읽지 못해도 화면은 계속되므로 던지지 않고 null을 준다 */
+export const eventOfTicket = (client: QueryClient, eventId: string | undefined): Promise<EventPublicSummary | null> =>
+  eventId ? client.fetchQuery(publicEventQuery(eventId)).catch(() => null) : Promise.resolve(null);

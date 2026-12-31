@@ -52,6 +52,20 @@ test('FE-T50 웹 ㉞ 다른 탭에서 계정이 바뀌면 앞 사람의 표와 �
   next.release();
 });
 
+const EVENT = '0190f3a1-7c2e-7a00-8000-0000000000e1';
+/** 서버의 표에는 공연 이름이 없다. ticket-svc는 회차 번호만 안다 */
+const nameless = ok({ ticketId: TICKET, eventId: EVENT, seatLabel: 'R구역 12열 7번', status: 'ACTIVE' });
+
+test('SCR-038 공연 이름과 장소는 표가 아니라 회차에서 읽어 보인다', async (t) => {
+  const s = await openCancel(t, { [`GET /v1/tickets/${TICKET}`]: nameless, [`GET /v1/events/${EVENT}`]: ok({ eventId: EVENT, title: '바다의 노래', placeName: '피켓홀' }) });
+  await s.until(() => s.text().includes('바다의 노래 · 피켓홀 · R구역 12열 7번'), '공연 이름');
+});
+
+test('SCR-038 회차를 읽지 못해도 환급액을 보이고 취소할 수 있다', async (t) => {
+  const s = await openCancel(t, { [`GET /v1/tickets/${TICKET}`]: nameless, [`GET /v1/events/${EVENT}`]: status(503) });
+  await s.until(() => s.text().includes('138,600'), '환급 예상액');
+});
+
 test('FR-047 같은 예매의 표를 함께 보이고, 고른 표의 환급액을 더한다. 취소할 수 없는 표는 까닭을 보이고 고르지 못한다', async (t) => {
   const { getGetTicketCancellationQuoteUrl } = await import('@peaket/api-client/endpoints/tickets');
   const [SECOND, OFFERED, OTHER] = ['a2', 'a3', 'a4'].map((n) => TICKET.slice(0, -2) + n);

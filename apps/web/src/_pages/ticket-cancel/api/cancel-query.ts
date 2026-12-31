@@ -6,6 +6,7 @@ import { getTicket, getTicketCancellationQuote, listTickets } from '@peaket/api-
 import type { Ticket } from '@peaket/api-client/model';
 import { queryOptions } from '@tanstack/react-query';
 import { readFan } from '@/shared/api';
+import { eventOfTicket } from '@/shared/api/public-event';
 import { errorOf, type ProblemLike } from '../model/cancel-flow';
 import { siblingsOf, type CancelTarget } from '../model/cancel-tickets';
 import { quoteView } from '../model/view';
@@ -44,10 +45,11 @@ async function targetOf(ticket: Ticket, signal: AbortSignal): Promise<CancelTarg
 export const cancelQuery = (ticketId: string) =>
   queryOptions({
     queryKey: [...apiKey('/v1/tickets/{ticketId}', { params: { ticketId } }), 'cancel'],
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ client, signal }) => {
       const ticket = await readFan(() => getTicket(ticketId, { signal }));
-      const siblings = ticket.bookingNumber ? siblingsOf(ticket, await heldTickets(signal)) : [];
-      const event = { eventTitle: textOf(ticket.eventTitle), placeName: textOf(ticket.placeName) };
+      const [held, found] = await Promise.all([ticket.bookingNumber ? heldTickets(signal) : [], eventOfTicket(client, ticket.eventId)]);
+      const siblings = siblingsOf(ticket, held);
+      const event = { eventTitle: found?.title ?? textOf(ticket.eventTitle), placeName: found?.placeName ?? textOf(ticket.placeName) };
       // 한 장뿐이면 견적을 못 읽은 까닭이 곧 이 화면의 오류다(다시 시도를 보인다)
       if (siblings.length === 0 && !ENDED.has(ticket.status)) {
         return { event, targets: [{ ticketId, seatLabel: textOf(ticket.seatLabel), quote: await quoteOf(ticketId, signal), blocked: null }] satisfies CancelTarget[] };
