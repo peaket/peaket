@@ -589,7 +589,7 @@ test('GAT-250 F-06-6 ⑰ 런북이 켜기·구독 확인·문자·데모·키 �
   assert.ok(existsSync(SENDER_VALUES), 'deploy/workloads/core-notify-sender/values.yaml이 없다');
   const values = parseYaml(readFileSync(SENDER_VALUES, 'utf8'));
   const paths = (values?.externalSecret?.data ?? []).map((d) => d?.remoteRef?.key);
-  assert.equal(paths.length, 5, `값 파일의 ExternalSecret 경로 수 ${paths.length}`);
+  assert.equal(paths.length, 6, `값 파일의 ExternalSecret 경로 수 ${paths.length}`);
   for (const p of paths) assert.ok(text.includes(p), `런북에 비밀 경로 ${p}가 없다`);
   // 구독 확인 절은 운영자 CLI와 로그 줄을 잇는다
   const s3 = section(3);
