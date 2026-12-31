@@ -15,6 +15,8 @@ test('M46_start.ts는_배상_송금_gRPC_클라이언트와_서킷_HTTP_읽기�
   const s = source('start.ts');
   expect(s, '배상 송금은 같은 payment-svc gRPC 주소로 만든다').toContain('new GrpcCompensationTransfer({ address: paymentGrpcAddr })');
   expect(s, '배상 송금 클라이언트를 환급 모듈 조립에 꽂는다').toContain('compensationTransfer: compensationTransfers');
+  expect(s, '배상금을 돌려받을 파트너를 회차에서 읽는다').toContain('eventOwners?.promoterOf(eventId)');
+  expect(s, '파트너 읽기를 매표소 조립의 것으로 묶는다').toContain('eventOwners = boxOffice?.owners');
   expect(s, '배상 행 저장소도 함께 꽂고, 송금 결과를 주문 사건으로 낸다(ADR-0680)').toContain('compensationStore: new DrizzleCompensations(database, new DrizzleOrderStore(orderStoreOptions))');
   expect(s, '계좌 다시 받기 쓰기는 같은 취소 쓰기를 쓴다').toContain('refundAccountWrites: cancellationWrites');
   expect(s, '서킷 읽기 클라이언트를 만든다').toContain('new HttpPgCircuits({');

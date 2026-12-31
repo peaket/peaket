@@ -4,9 +4,9 @@
 // payment-svc RequestCompensationTransfer(compensation_id 멱등)가 REQUESTED·PAID면 202, FAILED면 422 + CS '배상 대기'(COMPENSATION_PENDING) 한 건,
 // UNAVAILABLE이면 503 compensation-transfer-unavailable이다.
 import { refundAccountShape } from '@peaket/validation/refund-account';
-import { accountLast4Of, CompensationNotAccountPending, CompensationNotFound, CompensationTransferRejected, type CompensationPage, type CompensationView } from '../domain/compensation.js';
+import { accountLast4Of, CompensationNotAccountPending, CompensationNotFound, CompensationTransferRejected, CompensationTransferUnavailable, type CompensationPage, type CompensationView } from '../domain/compensation.js';
 import { ReauthRequired } from '../domain/cancellation.js';
-import { ReauthUnavailable, type CompensationCaseNotice, type CompensationStore, type CompensationTransfer, type ReauthGate } from '../domain/ports.js';
+import { ReauthUnavailable, type CompensationCaseNotice, type CompensationPromoters, type CompensationStore, type CompensationTransfer, type ReauthGate } from '../domain/ports.js';
 import type { RefundAccount } from '../domain/cancellation.js';
 import { InvalidRefundAccount } from './request-refund-account.js';
 
@@ -37,6 +37,8 @@ export interface RequestCompensationAccountInput {
 export interface RequestCompensationAccountDeps {
   readonly store: CompensationStore;
   readonly transfer: CompensationTransfer;
+  /** 보낸 배상금을 돌려받을 파트너. 모른 채 보내면 미수금을 적을 곳이 없어 payment-svc가 송금을 끝내지 못한다 */
+  readonly promoters: CompensationPromoters;
   /** 송금 FAILED일 때 CS '배상 대기' 건을 연다. 없으면 건을 열지 않는다(시험 대역) */
   readonly notice?: CompensationCaseNotice;
   /** 없으면 재인증을 확인하지 않는다(단위 대역). 운영 조립은 늘 꽂는다 */
@@ -72,11 +74,12 @@ export class RequestCompensationAccount {
     }
     const nowMs = i.nowMs ?? this.o.nowMs?.() ?? Date.now();
     const last4 = accountLast4Of(i.account.accountNumber);
+    const promoterId = record.promoterId ?? (await this.#promoterOf(record.eventId));
     const result = await this.o.transfer.request({
       compensationId: record.compensationId,
       orderId: record.orderId,
       accountId: i.accountId,
-      ...(record.promoterId !== undefined ? { promoterId: record.promoterId } : {}),
+      promoterId,
       eventId: record.eventId,
       amount: record.amount,
       account: i.account,
@@ -104,5 +107,17 @@ export class RequestCompensationAccount {
     const view = saved === undefined ? undefined : await this.o.store.get(i.accountId, record.compensationId);
     if (!view) throw new CompensationNotFound();
     return view;
+  }
+
+  /** 돈을 보내기 전에 돌려받을 파트너를 정한다. 못 읽으면 보내지 않고, 팬은 같은 계좌로 다시 낸다 */
+  async #promoterOf(eventId: string): Promise<string> {
+    let promoterId: string | undefined;
+    try {
+      promoterId = await this.o.promoters.promoterOf(eventId);
+    } catch (cause) {
+      throw new CompensationTransferUnavailable(undefined, { cause });
+    }
+    if (promoterId === undefined) throw new CompensationTransferUnavailable();
+    return promoterId;
   }
 }

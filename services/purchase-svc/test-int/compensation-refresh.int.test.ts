@@ -120,6 +120,8 @@ const noticesOf = async (orderId: string) =>
 
 const refresher = (database: Database, transfer: TransferDouble, cases: RecordingCases) => new RefreshCompensationTransfers({ store: new DrizzleCompensations(database, new DrizzleOrderStore({ clock })), transfer, cases, clock });
 
+const PROMOTERS = { promoterOf: async () => randomUUID() };
+
 describe('R-T47 ③ 배상 송금 결과 확정(purchase) [실제 PostgreSQL]', () => {
   test('R-T47 ③ REQUESTED → 조회 PAID면 PAID·receivable_id를 저장하고, 다시 돌려도 쓰기·조회가 늘지 않는다', async () => {
     const c = await seed({ status: 'REQUESTED', transferId: 'tr-f078-1' });
@@ -150,7 +152,7 @@ describe('R-T47 ③ 배상 송금 결과 확정(purchase) [실제 PostgreSQL]', 
     const failing = new TransferDouble();
     failing.requestAnswer = { status: 'FAILED', transferId: 'tr-f078-entry-failed' };
     const other = await seed({ status: 'ACCOUNT_PENDING' });
-    await new RequestCompensationAccount({ store: new DrizzleCompensations(db1), transfer: failing, notice: entryFailCases, nowMs: () => NOW })
+    await new RequestCompensationAccount({ store: new DrizzleCompensations(db1), transfer: failing, promoters: PROMOTERS, notice: entryFailCases, nowMs: () => NOW })
       .run({ accountId: other.accountId, compensationId: other.id, account: { bankCode: '88', accountNumber: ACCOUNT_NO, holderName: '김배상' }, reauthToken: undefined, idempotencyKey: randomUUID() })
       .catch(() => undefined);
     expect(entryFailCases.opened.map((o) => compensationCaseEventKey(o.compensationId))).toEqual([compensationCaseEventKey(other.id)]);
@@ -199,7 +201,7 @@ describe('R-T47 ③ 배상 송금 결과 확정(purchase) [실제 PostgreSQL]', 
     const transfer = new TransferDouble();
     const cases = new RecordingCases();
     const store = new DrizzleCompensations(db1);
-    const entry = new RequestCompensationAccount({ store, transfer, notice: cases, nowMs: () => NOW });
+    const entry = new RequestCompensationAccount({ store, transfer, promoters: PROMOTERS, notice: cases, nowMs: () => NOW });
     const account = { bankCode: '88', accountNumber: ACCOUNT_NO, holderName: '김배상' };
     await entry.run({ accountId: c.accountId, compensationId: c.id, account, reauthToken: undefined, idempotencyKey: randomUUID() });
     expect(await row(c.id)).toMatchObject({ status: 'REQUESTED', transfer_id: 'tr-f078-entry', account_last4: '4321' });

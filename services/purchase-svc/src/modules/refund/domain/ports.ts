@@ -430,6 +430,11 @@ export interface CompensationTransfer {
   }): Promise<CompensationTransferResult>;
 }
 
+/** 회차를 올린 파트너. 모르는 회차면 undefined, 읽지 못하면 던진다 */
+export interface CompensationPromoters {
+  promoterOf(eventId: string): Promise<string | undefined>;
+}
+
 /**
  * F-07-8 I-06(R-T47 ③, transfer-refund §6 '송금 결과 확정'): payment-svc GetCompensationTransfer로 송금 결과를 다시 본다.
  * 모르는 송금 ID는 undefined, 조회 실패는 던진다

@@ -115,7 +115,7 @@ import {
   eventStartsAtOf,
 } from './modules/refund/index.js';
 import { businessCalendarFromEnv, fanReauthGateFromEnv, fanReauthResultLogger, requireOpsInternalToken } from './refund-wiring.js';
-import { wireBoxOffice } from './box-office-wiring.js';
+import { type BoxOfficeWiring, wireBoxOffice } from './box-office-wiring.js';
 import { wireReservedSeats } from './reserved-seats-wiring.js';
 import { DrizzleWalkupSaleStore, walkupStaffHandlers, walkupStaffServiceDefinition } from './modules/box-office/index.js';
 import { startPurchaseGrpcServer } from './grpc-server.js';
@@ -460,6 +460,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
   /** BAT-425 지표: 계좌 다시 받기·배상·서킷 멈춤. 서비스를 만든 뒤 레지스트리에 붙인다 */
   const refundSignals = new PromRefundAccountSignals();
   let compensationTransfers: GrpcCompensationTransfer | undefined;
+  /** 회차의 파트너 읽기. 매표소 조립(아래)이 만드는 core-svc 클라이언트를 함께 써 늦게 묶는다. 그 전이면 배상을 보내지 않는다(503) */
+  let eventOwners: BoxOfficeWiring['owners'] | undefined;
   let pgCircuits: HttpPgCircuits | undefined;
   const ticketGrpcAddr = env.PEAKET_TICKET_GRPC_ADDR;
   const paymentGrpcAddr = env.PEAKET_PAYMENT_GRPC_ADDR;
@@ -507,6 +509,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       refundAccountWrites: cancellationWrites,
       compensationStore: new DrizzleCompensations(database, new DrizzleOrderStore(orderStoreOptions)),
       compensationTransfer: compensationTransfers,
+      compensationPromoters: { promoterOf: async (eventId) => eventOwners?.promoterOf(eventId) },
       ...(refundOpsClient ? { compensationNotice: new HttpCompensationCaseNotice(refundOpsClient, env.PEAKET_INTERNAL_TOKEN) } : {}),
       refundAccountSignals: { inc: (result) => refundSignals.refundAccount(result) },
       compensationSignals: { inc: (result) => refundSignals.compensation(result) },
@@ -794,6 +797,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         logger: { info: (obj, msg) => log?.info(obj, msg), warn: (obj, msg) => log?.warn(obj, msg), error: (obj, msg) => log?.error(obj, msg) },
       })
     : undefined;
+  eventOwners = boxOffice?.owners;
   // 유보석과 초대권(ADR-0710~0712)
   const reservedSeats =
     database && boxOffice

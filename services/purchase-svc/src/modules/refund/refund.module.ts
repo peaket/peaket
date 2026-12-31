@@ -13,7 +13,7 @@ import { QuoteCancellation } from './application/quote-cancellation.js';
 import { RequestRefundAccount } from './application/request-refund-account.js';
 import { GetCancellationDetail } from './application/get-cancellation-detail.js';
 import { RefundOps } from './application/refund-ops.js';
-import { REAUTH_GATE, type ApprovalCompensations, type CancellationOrders, type CancellationWrites, type CompensationCaseNotice, type CompensationStore, type CompensationTransfer, type ApprovalEntryRecords, ApprovalRefundWrites, type EntryRecords, type EventCancellationLookup, type PaymentCancellations, type PaymentMethodLookup, type PostponementRefunds, type ReauthGate, type RefundAccountWrites, type RefundOpsStore, type SeatReturns, type TicketCancellations } from './domain/ports.js';
+import { REAUTH_GATE, type ApprovalCompensations, type CancellationOrders, type CancellationWrites, type CompensationCaseNotice, type CompensationStore, type CompensationPromoters, CompensationTransfer, type ApprovalEntryRecords, ApprovalRefundWrites, type EntryRecords, type EventCancellationLookup, type PaymentCancellations, type PaymentMethodLookup, type PostponementRefunds, type ReauthGate, type RefundAccountWrites, type RefundOpsStore, type SeatReturns, type TicketCancellations } from './domain/ports.js';
 import type { BusinessCalendar } from './domain/refund-policy.js';
 import { CancellationAccountController, CompensationController } from './inbound/compensation.controller.js';
 import { EventRefundController } from './inbound/event-refund.controller.js';
@@ -47,6 +47,8 @@ export interface RefundModuleDeps {
   compensationStore?: CompensationStore;
   /** payment-svc 배상 송금(ADR-0317). compensationStore와 함께 있어야 배상 경로를 연다 */
   compensationTransfer?: CompensationTransfer;
+  /** 배상금을 돌려받을 파트너를 회차에서 읽는다. 없으면 계좌 입력이 503이다 */
+  compensationPromoters?: CompensationPromoters;
   /** 송금 FAILED일 때 CS '배상 대기' 건. 없으면 건을 열지 않는다(로그 대역) */
   compensationNotice?: CompensationCaseNotice;
   /** purchase_refund_account_total{result} */
@@ -154,6 +156,7 @@ export class RefundModule {
                 new RequestCompensationAccount({
                   store: deps.compensationStore!,
                   transfer: deps.compensationTransfer!,
+                  promoters: deps.compensationPromoters ?? { promoterOf: async () => undefined },
                   ...(deps.compensationNotice ? { notice: deps.compensationNotice } : {}),
                   ...(deps.reauth ? { reauth: deps.reauth } : {}),
                   ...(deps.compensationSignals ? { signals: deps.compensationSignals } : {}),

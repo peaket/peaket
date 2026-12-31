@@ -9,7 +9,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { createService, fakeClock, RedisReauthJtiStore } from '@peaket/platform';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryPurchaseSessions } from '../src/modules/inventory/index.js';
 import {
@@ -107,6 +107,10 @@ const transfer: CompensationTransfer = {
   },
 };
 
+const PROMOTER = randomUUID();
+/** core-svc의 회차 → 파트너 */
+const promoters = { promoterOf: async (_eventId: string): Promise<string | undefined> => PROMOTER };
+
 const notice: CompensationCaseNotice = { open: async (q) => void notices.push(q) };
 
 const inertOrders = {
@@ -153,6 +157,7 @@ beforeAll(async () => {
         calendar: new WeekendBusinessCalendar(),
         compensationStore: store,
         compensationTransfer: transfer,
+        compensationPromoters: { promoterOf: (eventId) => promoters.promoterOf(eventId) },
         compensationNotice: notice,
         reauth,
       },
@@ -337,6 +342,25 @@ describe('R-T47 ① 배상 계좌 입력(202·409·403·503)', () => {
     expect(problem(res).type).toContain('compensation-transfer-unavailable');
     expect(res.headers['retry-after']).toBe('5');
     expect(records.get(r.compensationId)!.status).toBe('ACCOUNT_PENDING');
+  });
+
+  test('R-T47 ①_배상_행에_파트너가_없으면_회차에서_읽어_송금에_싣고_모르거나_못_읽으면_보내지_않고_503이다', async () => {
+    const found = seed();
+    expect(records.get(found.compensationId)).not.toHaveProperty('promoterId');
+    expect((await postAccount(found.compensationId, { token: accountToken() })).statusCode).toBe(202);
+    expect(transfers.at(-1)).toMatchObject({ compensationId: found.compensationId, promoterId: PROMOTER });
+
+    const sent = transfers.length;
+    for (const promoterOf of [async () => undefined, async () => Promise.reject(new Error('core-svc 없음'))]) {
+      const missing = seed();
+      const lookup = vi.spyOn(promoters, 'promoterOf').mockImplementationOnce(promoterOf);
+      const res = await postAccount(missing.compensationId, { token: accountToken() });
+      expect([res.statusCode, problem(res).type]).toEqual([503, expect.stringContaining('compensation-transfer-unavailable')]);
+      expect(lookup).toHaveBeenCalledWith(EVENT);
+      expect(records.get(missing.compensationId)!.status).toBe('ACCOUNT_PENDING');
+      lookup.mockRestore();
+    }
+    expect(transfers).toHaveLength(sent);
   });
 
   test('R-T47 ②_REQUESTED·PAID는_저장하고_FAILED는_422_compensation-transfer-failed에_CS_배상_대기_한_건이다', async () => {

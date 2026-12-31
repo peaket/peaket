@@ -384,6 +384,7 @@ sequenceDiagram
 
 **송금 결과 확정(추천 적용, 2026-11-23, 기능 F-07-8 계획, settlement §4.1 '회차 취소 배상 지급의 막힘', R-T47 ③)**: 송금 답이 `REQUESTED`이면 그 뒤의 결과를 다음처럼 확정한다. 은행 이체 어댑터는 계약 단계에서 고르므로(§6 위 문단) 지금은 가짜 어댑터가 같은 길을 돈다.
 
+- **돌려받을 파트너(2026-12-31 고침)**: 계좌를 받으면 송금을 맡기기 전에 회차를 올린 파트너를 core-svc에서 읽어 함께 보낸다. 모르거나 읽지 못하면 돈을 보내지 않고 503 `compensation-transfer-unavailable`이며, 팬은 같은 계좌로 다시 낸다. 파트너 없이 맡기면 미수금을 적을 곳이 없어 송금이 `REQUESTED`에 머문다. 매표소 표의 배상(ADR-0691)과 같은 길이다.
 - payment-svc의 리더 하나가 1분 [가정]마다 `REQUESTED`이고 송금 ID가 있는 `compensation_transfer`를 50건 [가정]까지 읽어 배상 송금 포트의 조회(`get`)로 결과를 본다. `PAID`·`FAILED`면 조건부 갱신(`status = 'REQUESTED'`)으로 상태를 쓰고, `PAID`는 같은 트랜잭션에 `COMPENSATION_ADVANCE` 미수금 한 행을 만들어 `receivable_id`를 적는다(위 문단과 같은 부분 유일). 조회가 실패하거나 아직 `REQUESTED`면 그대로 두고 다음 바퀴에 본다. 0행이면(다른 쪽이 먼저 씀) 아무것도 하지 않는다.
 - purchase-svc의 일괄 환불 실행기 틱이 `REQUESTED`인 `compensation`을 50건 [가정]까지 `GetCompensationTransfer`로 읽어, `PAID`면 상태·`receivable_id`를, `FAILED`면 상태와 CS `COMPENSATION_PENDING` 한 건(계좌 입력 송금 실패와 같은 사건 키)을 쓴다. 조건부 갱신(`status = 'REQUESTED'`)이라 계좌 입력 답과 겹쳐도 한 번이다.
 - 조회 답은 `PAID`일 때 미수금 번호(`receivable_id`)를 함께 준다(ADR-0652).
