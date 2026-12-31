@@ -5,8 +5,8 @@
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 10 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 12 |
-| B | 439 | 0 | 0 | 1 | 1 | 6 | 0 | 7 | 0 | 454 |
-| 합계 | 449 | 0 | 0 | 1 | 3 | 6 | 0 | 7 | 0 | 466 |
+| B | 479 | 1 | 0 | 1 | 1 | 6 | 0 | 7 | 0 | 495 |
+| 합계 | 489 | 1 | 0 | 1 | 3 | 6 | 0 | 7 | 0 | 507 |
 
 ## docs/features/identity.md
 
@@ -29,10 +29,10 @@
 | I-T8 | — | 주문 생성 시 본인확인 상태 재검증 | 탈퇴·병합되었거나 본인확인 기록이 없는 계정의 주문 생성 요청(`POST /v1/orders`)은 서버 재확인에서 바로 막힌다(identity-svc가 응답하지… | 자동 시험 | B | 시험: services/identity-svc/test/withdrawal.test.ts |
 | I-T9 | — | 1인 1순번 가명 식별자 무결성 | 같은 사람이 계정을 여러 개 만들려 하면 거부되고, 게이트웨이가 넣은 pid를 기준으로 대기 순번은 1개만 발급된다. | 자동 시험 | B | 시험: services/queue-svc/test/entry-cases.ts |
 | I-T10 | — | 관리자 TOTP 2차 인증 강제 | 유효한 비밀번호를 입력해도 TOTP 검증이 빠지면 로그인이 전혀 되지 않는다. 패스키만으로 하는 로그인도, 패스키로 TOTP를 건너뛰는 로그인도 허용하지… | 자동 시험 | B | 시험: services/identity-svc/test/admin-login-http.test.ts, services/identity-svc/test/admin-totp.test.ts 외 1곳 |
-| I-T11 | ① | 로그인 연속 실패 잠금(추천 적용 2026-10-28, 기술 검토… | ①은 계정과 그 묶음이 15분 잠기고 계정 주인에게 해제 링크가 간다. | 자동 시험 | B | 시험: services/identity-svc/test/admin-login.test.ts, services/identity-svc/test/admin-unlock.test.ts |
+| I-T11 | ① | 로그인 연속 실패 잠금(추천 적용 2026-10-28, 기술 검토… | ①은 계정이 본인이 풀 때까지(ADR-0571), 그 묶음은 15분 잠기고 계정 주인에게 해제 링크가 간다. | 자동 시험 | B | 시험: services/identity-svc/test/admin-login.test.ts, services/identity-svc/test/admin-unlock.test.ts |
 | I-T11 | ② | 로그인 연속 실패 잠금(추천 적용 2026-10-28, 기술 검토… | ②는 운영자 없이 바로 풀린다. | 자동 시험 | B | 시험: services/identity-svc/test/admin-unlock.test.ts |
 | I-T11 | ③ | 로그인 연속 실패 잠금(추천 적용 2026-10-28, 기술 검토… | ③은 그 출발지 묶음 잠금으로 거부되고 계정은 다시 잠기지 않는다. | 자동 시험 | B | 시험: services/identity-svc/test/admin-unlock.test.ts |
-| I-T11 | ④ | 로그인 연속 실패 잠금(추천 적용 2026-10-28, 기술 검토… | ④는 1시간 잠금이다. | 자동 시험 | B | 시험: services/identity-svc/test/admin-login.test.ts |
+| I-T11 | ④ | 로그인 연속 실패 잠금(추천 적용 2026-10-28, 기술 검토… | ④는 계정이 다시 잠기고 그 묶음은 1시간 잠긴다. | 자동 시험 | B | 시험: services/identity-svc/test/admin-login.test.ts |
 | I-T11 | ⑤ | 로그인 연속 실패 잠금(추천 적용 2026-10-28, 기술 검토… | ⑤는 보호 잠금이고 본인 해제가 막혀 운영자 재초대로만 풀린다(파트너 계정은 operator 이상, 운영자·CS 계정은 commander). | 자동 시험 | B | 시험: services/identity-svc/test/admin-unlock.test.ts |
 | I-T11 | ⑥ | 로그인 연속 실패 잠금(추천 적용 2026-10-28, 기술 검토… | ⑥은 보안 경보와 계정 주인 알림이 나오고 모든 로그인에 사람 확인이 걸리며, 보호 잠금은 걸리지 않는다 | 자동 시험 | B | 시험: services/identity-svc/test/admin-login.test.ts |
 | I-T12 | — | 관리 계정 1시간 유휴 만료 | 61분간 활동이 없는 관리자 세션은 바로 무효가 되고, 비밀번호와 TOTP 입력을 모두 다시 요구한다. | 자동 시험 | B | 시험: services/identity-svc/test/admin-password-change.test.ts, services/identity-svc/test/admin-token-refresh-http.test.t… |
@@ -60,7 +60,7 @@
 | I-T21 | ⑨ | 현장 스태프 초대 및 수락 통제 | ⑨ 재발송은 새 토큰·새 24시간으로 바꾸고 옛 토큰을 즉시 410으로 만들며, 이미 수락한 배정은 409다 | 자동 시험 | B | 시험: services/identity-svc/test-int/staff-invitations.int.test.ts, services/identity-svc/test/partner-staff-invitations.t… |
 | I-T21 | ⑩ | 현장 스태프 초대 및 수락 통제 | ⑩만료된 초대 토큰은 조회·수락이 410이고 만료된 INVITED의 재발송은 새 24시간을 준다 | 자동 시험 | B | 시험: services/identity-svc/test/partner-staff-invitations.test.ts |
 | I-T21 | ⑪ | 현장 스태프 초대 및 수락 통제 | ⑪ 역할 밖·테넌트 없는 세션은 403, 본문 모양 오류는 400, 응답은 no-store다. | 자동 시험 | B | 시험: services/identity-svc/test/partner-staff-invitations.test.ts |
-| I-T21 | ⑫ | 현장 스태프 초대 및 수락 통제 | ⑫ 검증 이메일이 초대 이메일과 다른 계정, 본인확인을 마치지 않은 계정, 네이버만 연결한 계정(검증 표시 없음)의 수락 시도는 403으로 거절되고 배정·동의가… | 자동 시험 | B | 시험: services/identity-svc/test/staff-invitations.test.ts |
+| I-T21 | ⑫ | 현장 스태프 초대 및 수락 통제 | ⑫ 검증 이메일이 초대 이메일과 다른 계정, 본인확인을 마치지 않은 계정, 네이버만 연결한 계정(검증 표시 없음)의 수락 시도는 403으로 거절되고 배정·동의가… | 자동 시험 | B | 시험: services/identity-svc/test/ses-staff-mail.test.ts, services/identity-svc/test/staff-invitations.test.ts |
 | I-T86 | ① | 파트너 초대의 회차 소유 확인 계약(identity-svc →… | ① core-svc 내부 판매 설정 `GET /internal/v1/events/{eventId}/sale-config`가 identity에… | 자동 시험 | B | 시험: services/core-svc/test/internal-sale-config-identity-caller.test.ts |
 | I-T86 | ② | 파트너 초대의 회차 소유 확인 계약(identity-svc →… | ② identity 어댑터는 404를 없음으로, 401·403·5xx·시간 초과·모양 틀림을 던짐으로 바꾸고 내부 토큰 머리를 싣는다 | 자동 시험 | B | 시험: services/identity-svc/test/http-core-event-owners.test.ts |
 | I-T86 | ③ | 파트너 초대의 회차 소유 확인 계약(identity-svc →… | ③ 파트너 경로는 core 404를 404로, 나머지 실패를 503 `authz-unavailable`로 사상하고 초대 행을 만들지 않는다 | 자동 시험 | B | 시험: services/identity-svc/test/partner-staff-invitations.test.ts |
@@ -105,6 +105,32 @@
 | I-T95 | ③ | 새 기기 로그인 알림(추천 적용 2026-12-24, POL-019… | ③은 새 기기로 보아 하나를 적고 | 자동 시험 | B | 시험: services/identity-svc/test/device-sessions.test.ts |
 | I-T95 | ④ | 새 기기 로그인 알림(추천 적용 2026-12-24, POL-019… | ④는 더 적지 않는다. | 자동 시험 | B | 시험: services/identity-svc/test/device-sessions.test.ts |
 | I-T95 | ⑤ | 새 기기 로그인 알림(추천 적용 2026-12-24, POL-019… | ⑤는 세션 종료 사건 뒤에 적는다. 기기 식별값·이메일·IP는 싣지 않는다 | 자동 시험 | B | 시험: services/identity-svc/test/device-sessions.test.ts |
+| I-T96 | ① | 광고 수신 동의의 처리 결과 사건(2026-12-27… | ① 동의와 철회 사건이 하나씩이고 계약과 맞는다 | 자동 시험 | B | 시험: services/identity-svc/test/identity-profile-http.test.ts |
+| I-T96 | ② | 광고 수신 동의의 처리 결과 사건(2026-12-27… | ② 사건이 없다 | 자동 시험 | B | 시험: services/identity-svc/test/identity-profile-http.test.ts |
+| I-T96 | ③ | 광고 수신 동의의 처리 결과 사건(2026-12-27… | ③ 동의한 계정만 하나다 | 자동 시험 | B | 시험: services/identity-svc/test/identity-profile-http.test.ts |
+| I-T96 | ④ | 광고 수신 동의의 처리 결과 사건(2026-12-27… | ④ 철회 하나다 | 자동 시험 | B | 시험: services/identity-svc/test/identity-profile-http.test.ts |
+| I-T97 | ① | 광고 수신 동의 2년마다 확인(2026-12-27, ADR-0621):… | ① 때가 된 뒤 한 번, 다음 2년에 또 한 번 | 자동 시험 | B | 시험: services/identity-svc/test/ad-consent-reconfirm-contract.ts |
+| I-T97 | ② | 광고 수신 동의 2년마다 확인(2026-12-27, ADR-0621):… | ② 다시 동의한 때부터 세고 나머지는 적지 않는다 | 자동 시험 | B | 시험: services/identity-svc/test/ad-consent-reconfirm-contract.ts |
+| I-T97 | ③ | 광고 수신 동의 2년마다 확인(2026-12-27, ADR-0621):… | ③ 모두 적는다 | 자동 시험 | B | 시험: services/identity-svc/test/ad-consent-reconfirm-contract.ts |
+| I-T97 | ④ | 광고 수신 동의 2년마다 확인(2026-12-27, ADR-0621):… | ④ 늘 2년이 되기 전이다 | 자동 시험 | B | 시험: services/identity-svc/test/ad-consent-reconfirm.test.ts |
+| I-T97 | ⑤ | 광고 수신 동의 2년마다 확인(2026-12-27, ADR-0621):… | ⑤ 나머지는 적고 실패를 알린다 | 자동 시험 | B | 시험: services/identity-svc/test/ad-consent-reconfirm.test.ts |
+| I-T98 | ① | 가입 때 본인확인과 1년 유효기간(ADR-0631): ① 본인확인… | ① 모두 403 `identity-verification-required`이고, 마친 뒤에는 200이며 본문의 번호는 저장하지 않는다 | 자동 시험 | B | 시험: services/identity-svc/test/fan-account-http.test.ts, services/identity-svc/test/fan-account.test.ts |
+| I-T98 | ② | 가입 때 본인확인과 1년 유효기간(ADR-0631): ① 본인확인… | ② 유효기간이 그때부터 1년이고 알린 시각이 비워진다 | 자동 시험 | B | 시험: services/identity-svc/test/verification-validity-contract.ts |
+| I-T98 | ③ | 가입 때 본인확인과 1년 유효기간(ADR-0631): ① 본인확인… | ③ 지나면 `ticket:buy`와 `idv:expired`가 함께 있다 | 자동 시험 | B | 시험: services/identity-svc/test/verification-validity-contract.ts |
+| I-T98 | ④ | 가입 때 본인확인과 1년 유효기간(ADR-0631): ① 본인확인… | ④ 유효기간이 그대로다 | 자동 시험 | B | 시험: services/identity-svc/test/verification-validity-contract.ts |
+| I-T98 | ⑤ | 가입 때 본인확인과 1년 유효기간(ADR-0631): ① 본인확인… | ⑤ 422와 400이고 번호가 남는다 | 자동 시험 | B | 시험: services/identity-svc/test/identity-profile-http.test.ts |
+| I-T98 | ⑥ | 가입 때 본인확인과 1년 유효기간(ADR-0631): ① 본인확인… | ⑥ 31일 전에는 없고, 그 뒤로는 사건이 한 번만 적힌다 | 자동 시험 | B | 시험: services/identity-svc/test/verification-validity-contract.ts, services/identity-svc/test/verification-validity.test… |
+| I-T99 | ① | 해제하거나 끝난 스태프 다시 초대(2026-12-31… | ① 새 역할로 배정된다 | 자동 시험 | B | 시험: services/identity-svc/test/staff-assignment-store-contract.ts |
+| I-T99 | ② | 해제하거나 끝난 스태프 다시 초대(2026-12-31… | ② 맡고 있으면 409, 끝난 뒤에는 배정된다 | 자동 시험 | B | 시험: services/identity-svc/test/staff-assignment-store-contract.ts |
+| I-T100 | ① | 회차 시각을 따라가는 권한 시간(2026-12-31… | ① 초대 중·매표 담당을 포함한 수락 배정이 새 시각으로 옮겨지고, 해제한 배정과 다른 회차는 그대로다 | 자동 시험 | B | 시험: services/identity-svc/test/staff-assignment-store-contract.ts |
+| I-T100 | ② | 회차 시각을 따라가는 권한 시간(2026-12-31… | ② 읽지 못한 회차만 옛 시간을 두고, 다음 차례가 나머지를 본다 | 자동 시험 | B | 시험: services/identity-svc/test/staff-assignment-store.test.ts |
+| I-T101 | — | 대리 승인과 본인 세션(2026-12-31, ADR-0686):… | 남의 기기를 켜도 본인 스캐너와 앞서 켠 기기가 남는다. 본인이 옮기면 앞 본인 세션만, 같은 기기를 다시 켜면 그 기기의 앞 세션만 끝난다 | 자동 시험 | B | 시험: services/identity-svc/test/staff-assignment-store-contract.ts |
+| I-T102 | ① | 스태프마다의 스캔 건수(2026-12-31, ADR-0688): ①… | ① 건수, 0, 새 배정에만, 없음 | 자동 시험 | B | 시험: services/identity-svc/test/partner-staff-invitations.test.ts |
+| I-T102 | ② | 스태프마다의 스캔 건수(2026-12-31, ADR-0688): ①… | ② 건수 없이 명단을 준다 | 자동 시험 | B | 시험: services/identity-svc/test/partner-staff-invitations.test.ts |
+| I-T102 | ③ | 스태프마다의 스캔 건수(2026-12-31, ADR-0688): ①… | ③ 확인 스캔과 다른 회차는 세지 않고 틀린 요청은 거절한다 | ID만 | B | 시험: apps/partner/src/_pages/field-staff/staff-panel.test.mjs, services/identity-svc/test-int/staff-scan-counts-wire.int… |
+| I-T102 | ④ | 스태프마다의 스캔 건수(2026-12-31, ADR-0688): ①… | ④ 확인 스캔과 다른 회차는 세지 않고 틀린 요청은 거절한다 | 자동 시험 | B | 시험: services/ticket-svc/test/scanner-device-lookup.test.ts |
+| I-T102 | ⑤ | 스태프마다의 스캔 건수(2026-12-31, ADR-0688): ①… | ⑤ 확인 스캔과 다른 회차는 세지 않고 틀린 요청은 거절한다 | 자동 시험 | B | 시험: services/ticket-svc/test/scanner-device-lookup.test.ts |
+| I-T102 | ⑥ | 스태프마다의 스캔 건수(2026-12-31, ADR-0688): ①… | ⑥ 스캔 수와 예외 통과 수가 보인다 | 자동 시험 | B | 시험: apps/partner/src/_pages/field-staff/staff-panel.test.mjs |
 | I-T22 | — | 기기 승인 피싱 방지 검증 | 스캐너 단말기와 휴대폰의 확인 코드(8자)가 대조 화면에 함께 보인다. 등록되지 않았거나 폐기된 기기의 승인 코드 발급 요청과, 다른 파트너 기기의 승인은… | 자동 시험 | B | 시험: packages/platform/test/scanner-auth.test.ts, services/identity-svc/test/device-approval.test.ts |
 | I-T23 | — | 현장 스태프 세션 역할 유효시간 통제 | 입장 시작 3시간 전 이전이나 공연 종료 2시간 이후에는 로그인이 막힌다. 오프라인 스캐너도 유효시간이 지나는 즉시 스스로 종료된다. | 자동 시험 | B | 시험: apps/scanner/test/live.test.ts, services/identity-svc/test/device-approval.test.ts |
 | I-T24 | — | 현장 스태프 권한 해제 즉시 반영 | 파트너 콘솔에서 현장 스태프 배정을 해제하면 그 스캐너의 다음 서버 요청부터 거부되고(해제 16분 뒤 요청도 거부), 다음 변경분을 받을 때 스캐너가 자동으로… | 자동 시험 | B | 시험: apps/scanner/test/live.test.ts, services/identity-svc/test-int/device-approval.int.test.ts 외 2곳 |
@@ -163,8 +189,22 @@
 | I-T53 | ① | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ①은 활성화되지 않는다. | 자동 시험 | B | 시험: apps/partner/src/_pages/settlement/model/roster-live.test.mjs |
 | I-T53 | ② | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ②는 403 `reauth-required`이고 실행되지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/export.test.ts, services/identity-svc/test/partner-account-security-http.test.ts 외 3곳 |
 | I-T53 | ③ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ③은 통과하고 재인증 기록에 `factors` 셋이 남는다. | 자동 시험 | B | 시험: apps/partner/src/_pages/partner-settings/account-security.test.mjs, apps/partner/src/_pages/partner-settings/model/a… |
-| I-T53 | ④ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ④는 RP ID가 맞지 않아 거부된다. 2026-11-27 F-07-13은 같은 재인증 차례(그 세션·jti 한 번·패스키가 있으면 passkey 요소)를… | 자동 시험 | B | 시험: services/identity-svc/test/admin-passkey-http.test.ts, services/identity-svc/test/passkey-cases.ts |
+| I-T53 | ④ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ④는 RP ID가 맞지 않아 거부된다. | 자동 시험 | B | 시험: services/identity-svc/test/admin-passkey-http.test.ts, services/identity-svc/test/passkey-cases.ts |
 | I-T53 | ⑤ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑤는 403 `reauth-required`이고 실행되지 않는다. | 자동 시험 | B | 시험: apps/partner/src/_pages/settlement/model/roster-live.test.mjs, services/ops-svc/test/admin-command-reauth.test.ts 외… |
+| I-T53 | ⑥ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑥은 비밀번호와 인증 앱 코드를 다시 확인한 뒤에만 등록되고 본인에게 메일이 간다. | 자동 시험 | B | 시험: apps/console-host/src/pages/login/ui/passkey-section.test.mjs |
+| I-T53 | ⑦ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑦은 등록되지 않는다. | 자동 시험 | B | 시험: apps/console-host/src/pages/login/ui/passkey-section.test.mjs |
+| I-T53 | ⑧ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑧은 모두 보이고 비밀번호 바꾸기 필요 세션은 403이다. … 은 ADR-0602, services/identity-svc/test/ops-account-sec… | 자동 시험 | B | 시험: services/identity-svc/test/ops-account-security-http.test.ts |
+| I-T53 | ⑨ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑨는 새 앱의 코드로 확인한 뒤에만 바뀌고 옛 앱·옛 복구 코드는 못 쓰며 지금 세션은 남는다. … 은 ADR-0602… | 자동 시험 | B | 시험: services/identity-svc/test/ops-account-security-http.test.ts |
+| I-T53 | ⑩ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑩은 새 10개를 한 번 주고 옛 코드는 못 쓴다. … 은 ADR-0602, services/identity-svc/test/ops-account-securit… | 자동 시험 | B | 시험: services/identity-svc/test/ops-account-security-http.test.ts |
+| I-T53 | ⑪ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑪은 자기의 다른 기기만 끝나고 나머지는 404다. … 은 ADR-0602, services/identity-svc/test/ops-account-securit… | 자동 시험 | B | 시험: services/identity-svc/test/ops-account-security-http.test.ts |
+| I-T53 | ⑫ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑫는 403 `reauth-required`이고 아무것도 바뀌지 않는다. … 은 ADR-0602, services/identity-svc/test/ops-acc… | 자동 시험 | B | 시험: services/identity-svc/test/ops-account-security-http.test.ts |
+| I-T53 | ⑬ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑬은 세션이면 401, 토큰이면 403이다( … 은 ADR-0602, services/identity-svc/test/ops-account-security-ht… | 자동 시험 | B | 시험: services/identity-svc/test/ops-account-security-http.test.ts |
+| I-T53 | ⑭ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑭는 ADR-0605, `apps/console-host/src/app/layout/must-change.test.mjs`). 2026-11-27… | 자동 시험 | B | 시험: apps/console-host/src/app/layout/must-change.test.mjs |
+| I-T53 | ⑮ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑮는 ADR-0605, `apps/console-host/src/app/layout/must-change.test.mjs`). 2026-11-27… | 자동 시험 | B | 시험: apps/console-host/src/app/layout/must-change.test.mjs |
+| I-T53 | ⑯ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑯는 ADR-0605, `apps/console-host/src/app/layout/must-change.test.mjs`). 2026-11-27… | 자동 시험 | B | 시험: apps/console-host/src/app/layout/must-change.test.mjs |
+| I-T53 | ⑰ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑰는 ADR-0605, `apps/console-host/src/app/layout/must-change.test.mjs`). 2026-11-27… | 자동 시험 | B | 시험: apps/console-host/src/app/layout/must-change.test.mjs |
+| I-T53 | ⑱ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑱는 ADR-0605, `apps/console-host/src/app/layout/must-change.test.mjs`). 2026-11-27… | 자동 시험 | B | 시험: apps/console-host/src/app/layout/must-change.test.mjs |
+| I-T53 | ⑲ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑲는 ADR-0605, `apps/console-host/src/app/layout/must-change.test.mjs`). 2026-11-27… | 자동 시험 | B | 시험: apps/console-host/src/app/layout/must-change.test.mjs |
 | I-T54 | ① | 제공자별 재인증 강도(추천 적용 2026-10-28, 기술 검토… | ①은 '확인됨' 재인증 토큰이다. | 자동 시험 | B | 시험: apps/web/src/features/social-login/server/login-routes.test.mjs, apps/web/src/features/social-login/server/reauth-st… |
 | I-T54 | ② | 제공자별 재인증 강도(추천 적용 2026-10-28, 기술 검토… | ②는 거부되고 '제공자 계정에서 로그아웃한 뒤 다시 시도'를 안내한다. | 자동 시험 | B | 시험: apps/web/src/features/login-methods/flow.test.mjs, apps/web/src/features/social-login/server/login-routes.test.mjs… |
 | I-T54 | ③ | 제공자별 재인증 강도(추천 적용 2026-10-28, 기술 검토… | ③은 '요청만 함'이다. | 자동 시험 | B | 시험: apps/web/src/features/social-login/server/login-routes.test.mjs, apps/web/src/features/social-login/server/reauth-st… |
@@ -320,6 +360,7 @@
 | I-T82 | ④ | 가입 전 계정 치우기(추천 적용 2026-11-09… | ④ 본인확인을 마친 계정은 지우지 않는다 | 자동 시험 | B | 시험: services/identity-svc/test/fan-account.test.ts |
 | I-T82 | ⑤ | 가입 전 계정 치우기(추천 적용 2026-11-09… | ⑤ 본인확인 여부를 모르면 지우지 않는다 | 자동 시험 | B | 시험: services/identity-svc/test/fan-account.test.ts |
 | I-T82 | ⑥ | 가입 전 계정 치우기(추천 적용 2026-11-09… | ⑥ 한 계정이 실패해도 나머지를 다루고 끝에 실패를 알린다 | 자동 시험 | B | 시험: services/identity-svc/test/fan-account.test.ts |
+| I-T82 | ⑦ | 가입 전 계정 치우기(추천 적용 2026-11-09… | ⑦ 스태프 계정은 지우지 않는다 | 자동 시험 | B | 시험: services/identity-svc/test/fan-account.test.ts |
 | I-T83 | ① | 관람 후기 파기와 탈퇴 15분 뒤 다시 정리(소유자 결정… | ① A의 후기가 모두 docs/data.md §2 '후기 파기'의 칸대로 비워지고 DELETED가 된다. 이미 지운 후기의 지운 시각은 처음 값 그대로이고 B의… | 자동 시험 | B | 시험: services/core-svc/test-int/review-withdrawn-consumer.int.test.ts, services/core-svc/test-int/review-withdrawn.int.te… |
 | I-T83 | ② | 관람 후기 파기와 탈퇴 15분 뒤 다시 정리(소유자 결정… | ② 파기한 후기는 공연 후기 목록·요약(평균 별점·후기 수)에서 빠지고 상세는 404다 | 자동 시험 | B | 시험: services/core-svc/test/review-purge.test.ts |
 | I-T83 | ③ | 관람 후기 파기와 탈퇴 15분 뒤 다시 정리(소유자 결정… | ③ 같은 사건을 다시 받거나 내부 경로 `/purge`를 다시 불러도 0건이고 행이 그대로다 | 자동 시험 | B | 시험: services/core-svc/test/review-withdrawn.test.ts |
@@ -390,7 +431,7 @@
 | v5.0.0-6.4.1 | — | L1 | 시스템이 자동 발급하는 초기 비밀번호 및 활성화 코드는 CSPRNG 난수와 짧은 만료 기한을 적용한다. | 자동 시험 | B | 시험: services/identity-svc/test/admin-account-management.test.ts |
 | v5.0.0-6.4.2 | — | L1 | 비밀번호 힌트 기능이나 비밀 질문 복구 방식을 일절 사용하지 않는다. | 자동 시험 | B | 시험: services/identity-svc/test/crypto-algorithms.test.ts |
 | v5.0.0-6.4.3 | — | L2 | 비밀번호 재설정 절차가 기존 다중 요소 인증(MFA) 검증 단계를 우회하지 않도록 보장한다. | 자동 시험 | B | 시험: services/identity-svc/test/admin-invitation-acceptance-http.test.ts |
-| v5.0.0-6.4.4 | — | L2 | 다중 인증 수단을 분실한 경우 최초 등록 단계와 동등한 수준으로 신원을 재검증한다. | 자동 시험 | B | 시험: services/identity-svc/test-int/partner-account-security.int.test.ts, services/identity-svc/test/partner-account-secu… |
+| v5.0.0-6.4.4 | — | L2 | 다중 인증 수단을 분실한 경우 최초 등록 단계와 동등한 수준으로 신원을 재검증한다. | 자동 시험 | B | 시험: services/identity-svc/test-int/partner-account-security.int.test.ts, services/identity-svc/test/admin-break-glass.te… |
 | v5.0.0-6.5.1 | — | L2 | 조회용 비밀값, 대역 외 인증 요청·코드, TOTP는 한 번만 성공적으로 쓸 수 있다. | 자동 시험 | B | 시험: services/identity-svc/test-int/admin-unlock.int.test.ts, services/identity-svc/test/admin-totp.test.ts 외 2곳 |
 | v5.0.0-6.5.2 | — | L2 | 엔트로피가 112비트 미만인 조회용 비밀값은 백엔드에 저장할 때 32비트 난수 솔트를 넣은 승인된 비밀번호 저장용 해시로 저장하고, 112비트 이상이면 일반… | 자동 시험 | B | 시험: services/identity-svc/test/admin-totp.test.ts |
 | v5.0.0-6.5.3 | — | L2 | 조회용 비밀값, 대역 외 인증 코드, TOTP 시드는 CSPRNG로 만든다. | 자동 시험 | B | 시험: services/identity-svc/test/device-approval.test.ts, services/identity-svc/test/partner-staff-invitations.test.ts |
@@ -419,8 +460,8 @@
 | v5.0.0-7.4.3 | — | L2 | 인증 요소를 바꾸거나 지운 뒤 다른 세션을 모두 끝낼 수 있게 한다. | 자동 시험 | B | 시험: services/identity-svc/test-int/device-sessions.int.test.ts, services/identity-svc/test-int/link-proposal.int.test.ts… |
 | v5.0.0-7.4.4 | — | L2 | 로그인이 필요한 모든 화면에서 로그아웃 기능이 잘 보이고 쉽게 닿게 한다. | 자동 시험 | B | 시험: apps/partner/src/widgets/partner-shell/logout.test.mjs |
 | v5.0.0-7.4.5 | — | L2 | 관리자가 사용자별·전체 활성 세션을 끝낼 수 있다. | 자동 시험 | B | 시험: services/identity-svc/test-int/admin-session-termination.int.test.ts… |
-| v5.0.0-7.5.1 | — | L2 | 인증에 영향을 주는 민감 계정 정보를 바꾸기 전에 전체 재인증을 요구한다. | 자동 시험 | B | 시험: apps/partner/src/_pages/partner-settings/model/account-live.test.mjs… |
-| v5.0.0-7.5.2 | — | L2 | 사용자가 지금 활성인 세션을 보고, 인증 요소 하나 이상으로 다시 인증한 뒤 일부나 전부를 끝낼 수 있게 한다. | 자동 시험 | B | 시험: apps/web/src/_pages/settings/model/state.test.mjs, apps/web/src/features/device-sessions/flow.test.mjs 외 9곳 |
+| v5.0.0-7.5.1 | — | L2 | 인증에 영향을 주는 민감 계정 정보를 바꾸기 전에 전체 재인증을 요구한다. | 자동 시험 | B | 시험: apps/console-host/src/pages/login/ui/account-security.test.mjs |
+| v5.0.0-7.5.2 | — | L2 | 사용자가 지금 활성인 세션을 보고, 인증 요소 하나 이상으로 다시 인증한 뒤 일부나 전부를 끝낼 수 있게 한다. | 자동 시험 | B | 시험: apps/web/src/_pages/settings/model/state.test.mjs, apps/web/src/features/device-sessions/flow.test.mjs 외 10곳 |
 | v5.0.0-7.6.1 | — | L2 | 신뢰 당사자와 IdP 사이의 세션 수명·종료가 문서대로 동작하고, IdP 인증 간격이 최대 시간에 이를 때처럼 필요하면 재인증을 요구한다. | 자동 시험 | B | 시험: services/identity-svc/test/refresh-cases.ts, services/identity-svc/test/scanner-token-signer.test.ts |
 | v5.0.0-7.6.2 | — | L2 | 사용자 동의나 명시적 동작 없이 세션을 만들지 않는다. | 자동 시험 | B | 시험: apps/web/src/features/staff-approval/flow.test.mjs |
 | v5.0.0-8.1.1 | — | L1 | 인가 문서에 호출자 권한과 자원 속성에 따라 기능 수준·데이터 수준 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: apps/console-host/src/pages/notices/model/notice-actions.test.mjs, apps/console-host/src/pages/notices/model/notices… |
@@ -481,5 +522,5 @@
 | v5.0.0-14.2.6 | — | L3 | 기능에 필요한 최소한의 민감 데이터만 돌려주고, 전체가 필요하면 사용자가 일부러 볼 때가 아니면 화면에서 가린다. | 자동 시험 | B | 시험: services/identity-svc/test/partner-session-self-http.test.ts |
 | v5.0.0-14.3.1 | — | L1 | 클라이언트나 세션이 끝나면 브라우저 DOM 같은 클라이언트 저장소에서 인증 뒤 받은 데이터를 지우고, 서버에 연결되지 않을 때도 클라이언트가 스스로 지울 수… | 자동 시험 | B | 시험: apps/console-host/src/pages/investigation-case/model/investigation-case.test.mjs… |
 | v5.0.0-14.3.2 | — | L2 | 민감 데이터가 브라우저에 캐시되지 않게 `Cache-Control: no-store` 등 캐시 방지 헤더를 둔다. | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/sw-rules.test.mjs, services/identity-svc/test-int/fan-account.int.test.ts 외… |
-| v5.0.0-14.3.3 | — | L2 | 브라우저 저장소(localStorage, sessionStorage, IndexedDB, 쿠키)에 세션 토큰 말고는 민감 데이터를 두지 않는다. | 자동 시험 | B | 시험: apps/console-host/src/pages/settlements/storage.test.mjs, apps/partner/src/_pages/partner-auth/ui/invite-wiring.test… |
+| v5.0.0-14.3.3 | — | L2 | 브라우저 저장소(localStorage, sessionStorage, IndexedDB, 쿠키)에 세션 토큰 말고는 민감 데이터를 두지 않는다. | 자동 시험 | B | 시험: apps/console-host/src/pages/settlements/storage.test.mjs, apps/partner/src/_pages/partner-auth/invite-screen.test.mj… |
 | v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | 자동 시험 | B | 시험: packages/platform/test-int/control-sync.int.test.ts, packages/platform/test-int/kafka.int.test.ts 외 11곳 |

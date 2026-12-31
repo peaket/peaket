@@ -18,7 +18,7 @@
 | D-T5 | — | 동결 중에 `emergency-change` 라벨과 인시던트 번호가… | 이전 다이제스트로 바꾸는 변경이면 게이트를 통과하고, commander만 수동 동기화할 수 있다. 새 다이제스트를 넣으면 거부된다… | 자동 시험 | B | 시험: tools/ci/freeze-gate.test.mjs |
 | D-T6 | — | 서버 오류 2%를 내는 카나리(구간 요청 1,000건, 오류 20건)… | 앞의 것은 분석이 실패해 자동 중단되고 안정판이 100%가 된다. SEV2 경보에는 RB-23 링크가 붙는다. 뒤의 것은 오류 5건 [가정]에 못 미쳐 실패로… | 자동 시험 | B | 시험: deploy/platform/test/f0911-canary.test.mjs |
 | D-T7 | — | 분석 구간의 카나리 요청이 200건 미만. 요청이 200~999건인… | 200건 미만이면 판정 불가로 멈추고 사람의 결정을 기다린다. 200~999건이면 p99 대신 p95로 지연을 비교한다. 5% 단계에서는 지연을 비교하지 않아… | 자동 시험 | B | 시험: deploy/platform/test/f0911-canary.test.mjs |
-| D-T8 | — | 확장 마이그레이션을 적용한 DB에서 N-1 앱 시험 묶음을 실행한다 | 통과한다. 옛 열을 지우는 축소 마이그레이션을 같은 배포에 넣으면 N-1 시험이 실패해 PR이 막힌다 | 자동 시험 | B | 시험: packages/platform/test-int/migrations.int.test.ts, services/identity-svc/test-int/n1-compat.int.test.ts 외 2곳 |
+| D-T8 | — | 확장 마이그레이션을 적용한 DB에서 N-1 앱 시험 묶음을 실행한다 | 통과한다. 옛 열을 지우는 축소 마이그레이션을 같은 배포에 넣으면 N-1 시험이 실패해 PR이 막힌다 | 자동 시험 | B | 시험: packages/platform/test-int/migrations.int.test.ts, services/identity-svc/test-int/n1-compat.int.test.ts 외 3곳 |
 | D-T9 | — | `-- peaket:no-transaction` 표시가 있는 파일의… | 트랜잭션 밖에서 성공하고 기록 표에 남는다. 표시가 없는 파일에 같은 문장이 있으면 Squawk가 막는다 | 자동 시험 | B | 시험: packages/platform/test/migrations.test.ts, tools/ci/migration-check.test.mjs |
 | D-T10 | — | 핫 테이블에 긴 트랜잭션이 열린 상태에서 그 표를 바꾸는 마이그레이션 | 3초 뒤 물러나 5회 다시 시도한 뒤 잡이 실패한다. 롤아웃은 시작되지 않는다. 그동안 핫패스 p99는 변하지 않는다 | 자동 시험 | B | 시험: packages/platform/test-int/migrations.int.test.ts, packages/platform/test/migrations.test.ts |
 | D-T11 | — | 서명이나 출처 증명이 없는 이미지 배포 | 스테이징·운영에서는 기동이 거부되고, 데모에서는 위반이 기록된다. 구현(추천 적용 2026-11-20, BAT-085, ADR-0318):… | 자동 시험 | B | 시험: deploy/policies/test/f028k-leader-pod-mark.test.mjs, deploy/policies/test/kyverno-policies.test.mjs 외 1곳 |
@@ -101,7 +101,7 @@
 | D-T38 | — | 서비스를 바꾼 PR에서 계약에 없는 응답 필드를 가진 컨트롤러와… | 두 PR 모두 `contract-check`의 OpenAPI 차이 검사가 실패해 병합되지 않는다. 계약과 같은 판은 통과한다. 운영 이미지에는 문서 경로가 없어… | 자동 시험 | B | 시험: packages/platform/test/contract-sweep.test.ts, packages/platform/test/metrics.test.ts 외 4곳 |
 | D-T39 | ① | 스키마 등록 Job(추천 적용 2026-10-28, 기술 검토… | ① : PreSync Job이 실패해 동기화가 멈추고 생산자는 배포되지 않는다. | 자동 시험 | B | 시험: tools/ci/avro-schema.test.mjs |
 | D-T39 | ② | 스키마 등록 Job(추천 적용 2026-10-28, 기술 검토… | ② : 주제별 ID가 ConfigMap에 쓰이고, 생산자는 실행 중 레지스트리 호출 0건으로 Outbox 바이트를 만든다. | 자동 시험 | B | 시험: tools/ci/avro-schema.test.mjs |
-| D-T39 | ③ | 스키마 등록 Job(추천 적용 2026-10-28, 기술 검토… | ③ : 생산자가 시작하지 않아 카나리가 멈춘다. | 자동 시험 | B | 시험: packages/platform/test/avro.test.ts, packages/platform/test/producer-schemas.test.ts |
+| D-T39 | ③ | 스키마 등록 Job(추천 적용 2026-10-28, 기술 검토… | ③ : 생산자가 시작하지 않아 카나리가 멈춘다. | 자동 시험 | B | 시험: packages/platform/test/avro.test.ts, packages/platform/test/producer-schemas.test.ts 외 1곳 |
 | D-T39 | ④ | 스키마 등록 Job(추천 적용 2026-10-28, 기술 검토… | ④ : 같은 ID가 돌아와 ConfigMap이 그대로다. 정적·단위 시험은 `tools/ci/avro-schema.test.mjs`의 D-T39… | 자동 시험 | B | 시험: tools/ci/avro-schema.test.mjs |
 | D-T37 | ① | WAF 규칙표 정적 검사(추천 적용 2026-10-28, 기술 검토… | ① 모두 검사가 실패해 PR이 막힌다. 규칙표와 같은 정상 판은 통과한다 | 자동 시험 | B | 시험: tools/ci/platform-security.test.mjs |
 | D-T37 | ② | WAF 규칙표 정적 검사(추천 적용 2026-10-28, 기술 검토… | ② 모두 검사가 실패해 PR이 막힌다. 규칙표와 같은 정상 판은 통과한다 | 자동 시험 | B | 시험: tools/ci/platform-security.test.mjs |

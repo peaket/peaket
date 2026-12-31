@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 211 | 0 | 5 | 0 | 4 | 10 | 0 | 0 | 0 | 230 |
+| A | 272 | 0 | 5 | 0 | 4 | 10 | 0 | 0 | 0 | 291 |
 | B | 60 | 0 | 0 | 0 | 0 | 29 | 0 | 0 | 0 | 89 |
-| 합계 | 271 | 0 | 5 | 0 | 4 | 39 | 0 | 0 | 0 | 319 |
+| 합계 | 332 | 0 | 5 | 0 | 4 | 39 | 0 | 0 | 0 | 380 |
 
 ## docs/features/payment.md
 
@@ -108,7 +108,7 @@
 | P-T50 | ② | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ② `paymentMethodRef`가 다르다 … 과 원장·로그·사건의 0건)은 `test-int/payment-method-ref.int.test.ts`가… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-method-ref.int.test.ts |
 | P-T50 | ③ | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ③ 두 칸이 없다 … 과 원장·로그·사건의 0건)은 `test-int/payment-method-ref.int.test.ts`가 돈다. | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-method-ref.int.test.ts |
 | P-T50 | ④ | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ④ `cardBin`은 앞 6자리다. `issuer`가 빠지면 그 자리를 빈 글자로 두고 계산한 `paymentMethodRef`와 `cardBin`이 함께… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-method-ref.int.test.ts |
-| P-T50 | ⑤ | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ⑤ 취소 사건에 승인 때와 같은 두 값이 있다 … 는 취소 단계가 만든다. | 미검증 | A | 소유자 결정 · payment-svc가 환불의 취소 사건을 내지 않아 볼 사건이 없다(CLEANUP-money ⑤-1) |
+| P-T50 | ⑤ | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ⑤ (취소 사건의 두 값)는 환불이 결제 사건을 내지 않기로 해 없앴다(D25-8 라1). | 미검증 | A | 소유자 결정 · payment-svc가 환불의 취소 사건을 내지 않아 볼 사건이 없다(CLEANUP-money ⑤-1) |
 | P-T50 | ⑥ | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ⑥ 조회 응답의 카드 정보로 같은 값이 나온다 … 과 원장·로그·사건의 0건)은 `test-int/payment-method-ref.int.test.ts`가… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-method-ref.int.test.ts |
 | P-T50 | ⑦ | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ⑦ 보이는 자리 수가 기록과 다르면 스모크가 실패로 남고 계산식을 다시 본다. 결제 원장·로그·사건에 가린 번호와 카드 번호 원문이 0건이고, 분석 저장소… | 다른 단계 | A | 결제사 시험 계정 · 토스가 가린 번호의 실물이 있어야 한다 |
 | P-T51 | ① | 결제 화면 행동 요약(추천 적용 2026-10-31, ADR-0171… | ① `BehaviorSignal`(screen `PAYMENT`, `journeyId`, pid, 회차) 1건이고 `netClass`·`asn`·기기 가명이… | 자동 시험 | A | 시험: services/purchase-svc/test/grpc-payment-checkout.test.ts, services/purchase-svc/test/start-payment.test.ts |
@@ -242,6 +242,67 @@
 | P-T82 | ① | 굿즈 택배 받는 분 연락처는 계정 등록 번호다(ADR-0503… | ① 본문 번호를 다르게 보내거나 빼고 택배 주문한다 … 주문의 `recipient_phone`이 계정 번호(숫자만)다 | 자동 시험 | A | 시험: services/core-svc/test/merch-order-contact.test.ts |
 | P-T82 | ② | 굿즈 택배 받는 분 연락처는 계정 등록 번호다(ADR-0503… | ② 계정 등록 번호가 없거나 identity-svc가 답하지 않는다 … 422 `contact-required`·503… | 자동 시험 | A | 시험: services/core-svc/test/merch-order-contact.test.ts |
 | P-T82 | ③ | 굿즈 택배 받는 분 연락처는 계정 등록 번호다(ADR-0503… | ③ `BatchGetRecipients` 답이 병합·없는 계정이거나 빈 번호다 … 번호 없음으로 본다 연결: FR-014, POL-023 | 자동 시험 | A | 시험: services/core-svc/test/merch-order-contact.test.ts |
+| P-T83 | — | 금액이 다른 결제의 자동 취소(2026-12-25, 소유자 결정… | 금액이 다른 결제의 자동 취소(2026-12-25, 소유자 결정 D25-9, ADR-0565, §2) 결과 모름 결제에 대해 단독 조회의 답을 바꿔 주입한다:… | 자동 시험 | A | 시험: deploy/platform/observability/test/payment-mismatch-cancel.test.mjs, services/core-svc/test/merch-payment-results.te… |
+| P-T84 | — | 병합한 계정의 옛 주문 취소(2026-12-25, 소유자 결정… | 병합한 계정의 옛 주문 취소(2026-12-25, 소유자 결정 D25-9, ADR-0566) 흡수된 옛 계정이 산 표를 대표 계정·옛 계정·남의 계정으로… | 자동 시험 | A | 시험: services/purchase-svc/test-int/withdrawal-participant.int.test.ts, services/purchase-svc/test/merged-account-cancel… |
+| P-T85 | — | 승인 중에 멈춘 결제의 경보(2026-12-25, 소유자 결정… | 승인 중에 멈춘 결제의 경보(2026-12-25, 소유자 결정 D25-8 라4, §2) `ACCEPTED`인 채 59분·61분이 지난 결제를 두고 1분 반복을… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-unknown-resolver.int.test.ts, services/payment-svc/test/stuck-approval.test.ts |
+| P-T86 | ① | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ① 단순 변심으로 주문 전체를 반품하고 두 번 돈다 … 처음 배송비를 더하고 반품 배송비를 뺀 환급 하나 | 자동 시험 | A | 시험: services/core-svc/test-int/shop-returns.int.test.ts, services/core-svc/test/merch-returns.test.ts 외 1곳 |
+| P-T86 | ② | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ② 상품 이상, 구매자가 택배비를 냄 … 빼지 않는다 | 자동 시험 | A | 시험: services/core-svc/test/merch-returns.test.ts |
+| P-T86 | ③ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ③ 한 상자의 두 상품을 따로 확인 … 한 번만 뺀다 | 자동 시험 | A | 시험: services/core-svc/test/merch-returns.test.ts |
+| P-T86 | ④ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ④ 배송비가 상품값보다 큼 … 1원을 남긴다 | 자동 시험 | A | 시험: services/core-svc/test/merch-returns.test.ts |
+| P-T86 | ⑤ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑤ 구매 확정 전 예치 주문 … 모두 확인된 뒤 한 번에 | 자동 시험 | A | 시험: services/core-svc/test/merch-returns.test.ts |
+| P-T86 | ⑥ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑥ 결제사가 계좌를 요구 … 항목은 그대로이고 주문 상세가 계좌를 묻는다 | 자동 시험 | A | 시험: services/core-svc/test/merch-returns.test.ts |
+| P-T86 | ⑦ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑦ 판매자 거절 뒤 CS 인정·거절 확정 … 환급하거나 받은 상태로 돌아간다 | 자동 시험 | A | 시험: services/core-svc/test/merch-returns.test.ts |
+| P-T86 | ⑧ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑧ 판매자 거절 뒤 CS 인정·거절 확정 … 환급하거나 받은 상태로 돌아간다 | 자동 시험 | A | 시험: services/core-svc/test/merch-returns.test.ts |
+| P-T86 | ⑨ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑨ 요청 뒤 7일 … CS에 한 번 넘긴다 | 자동 시험 | A | 시험: services/core-svc/test-int/shop-returns.int.test.ts, services/core-svc/test/merch-returns.test.ts |
+| P-T86 | ⑩ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑩ 요청하지 않은 항목, 알림 실패 … 판단할 수 없고, 나머지는 알린다 | 자동 시험 | A | 시험: services/core-svc/test/merch-returns.test.ts |
+| P-T86 | ⑪ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑪ 팬 화면 … 예상 금액, 고를 수 있는 사유, 같은 요청의 멱등 키, 계좌 입력 연결 POL-016 §1.4, FR-015 | 자동 시험 | A | 시험: apps/web/src/_pages/order-detail/ui/return-request.test.mjs |
+| P-T86 | ⑫ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑫ 팬 화면 … 예상 금액, 고를 수 있는 사유, 같은 요청의 멱등 키, 계좌 입력 연결 POL-016 §1.4, FR-015 | 자동 시험 | A | 시험: apps/web/src/_pages/order-detail/ui/return-request.test.mjs |
+| P-T86 | ⑬ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑬ 팬 화면 … 예상 금액, 고를 수 있는 사유, 같은 요청의 멱등 키, 계좌 입력 연결 POL-016 §1.4, FR-015 | 자동 시험 | A | 시험: apps/web/src/_pages/order-detail/ui/return-request.test.mjs |
+| P-T86 | ⑭ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑭ 팬 화면 … 예상 금액, 고를 수 있는 사유, 같은 요청의 멱등 키, 계좌 입력 연결 POL-016 §1.4, FR-015 | 자동 시험 | A | 시험: apps/web/src/_pages/order-detail/ui/return-request.test.mjs |
+| P-T86 | ⑮ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑮ 팬 화면 … 예상 금액, 고를 수 있는 사유, 같은 요청의 멱등 키, 계좌 입력 연결 POL-016 §1.4, FR-015 | 자동 시험 | A | 시험: apps/web/src/_pages/order-detail/ui/return-request.test.mjs |
+| P-T87 | ① | CS의 굿즈 반품 판단(2026-12-28, ADR-0628) | ① 거절된 반품과 늦은 반품을 인정 … core에 적고 건을 해결한다 | 자동 시험 | A | 시험: services/ops-svc/test/merch-return-cases.test.ts |
+| P-T87 | ② | CS의 굿즈 반품 판단(2026-12-28, ADR-0628) | ② 판·본문·역할이 틀림 … core를 부르지 않는다 | 자동 시험 | A | 시험: services/ops-svc/test/merch-return-cases.test.ts |
+| P-T87 | ③ | CS의 굿즈 반품 판단(2026-12-28, ADR-0628) | ③ core-svc가 답하지 않음 … 503이고 건은 열린 채다 | 자동 시험 | A | 시험: services/ops-svc/test/merch-return-cases.test.ts |
+| P-T87 | ④ | CS의 굿즈 반품 판단(2026-12-28, ADR-0628) | ④ 반품 상태가 바뀜, 판단이 남은 채 해결 … 409 | 자동 시험 | A | 시험: services/ops-svc/test/merch-return-cases.test.ts |
+| P-T87 | ⑤ | CS의 굿즈 반품 판단(2026-12-28, ADR-0628) | ⑤ 문의에서 온 분쟁 … 반품 판단을 받지 않는다 | 자동 시험 | A | 시험: services/ops-svc/test/merch-return-cases.test.ts |
+| P-T87 | ⑥ | CS의 굿즈 반품 판단(2026-12-28, ADR-0628) | ⑥ 관제 화면 … 내용과 근거를 보이고, 읽지 못하면 판단을 막는다 POL-016 §1.4, FR-015 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/ui/merch-return.test.mjs |
+| P-T87 | ⑦ | CS의 굿즈 반품 판단(2026-12-28, ADR-0628) | ⑦ 관제 화면 … 내용과 근거를 보이고, 읽지 못하면 판단을 막는다 POL-016 §1.4, FR-015 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/ui/merch-return.test.mjs |
+| P-T87 | ⑧ | CS의 굿즈 반품 판단(2026-12-28, ADR-0628) | ⑧ 관제 화면 … 내용과 근거를 보이고, 읽지 못하면 판단을 막는다 POL-016 §1.4, FR-015 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/ui/merch-return.test.mjs |
+| P-T88 | ① | 팬이 하는 발송 전 굿즈 취소 화면(2026-12-28, d5… | ① 모두 발송 전, 일부 발송 … 배송비까지, 남은 상품 값만 | 자동 시험 | A | 시험: apps/web/src/_pages/order-detail/ui/cancel-request.test.mjs |
+| P-T88 | ② | 팬이 하는 발송 전 굿즈 취소 화면(2026-12-28, d5… | ② 결제 전, 모두 발송, 구매 확정 전 예치 주문의 일부 … 취소할 것이 없다 | 자동 시험 | A | 시험: apps/web/src/_pages/order-detail/ui/cancel-request.test.mjs |
+| P-T88 | ③ | 팬이 하는 발송 전 굿즈 취소 화면(2026-12-28, d5… | ③ 계좌 필요·재인증 만료·상태 바뀜·답 잃음 … 까닭을 가르고, 답을 잃으면 한 번만 취소됨을 알린다 | 자동 시험 | A | 시험: apps/web/src/_pages/order-detail/ui/cancel-request.test.mjs |
+| P-T88 | ④ | 팬이 하는 발송 전 굿즈 취소 화면(2026-12-28, d5… | ④ 주문 상세의 버튼 … 취소할 상품이 있을 때만 [주문 취소]가 있다 POL-016 §1.4, FR-015 | 자동 시험 | A | 시험: apps/web/src/_pages/order-detail/ui/cancel-request.test.mjs |
+| P-T89 | ① | 현장에서 받은 상품의 수거지와 반품 송장(2026-12-28… | ① 수거지·동의가 없거나 판이 다름 … 422이고 상태는 그대로다 | 자동 시험 | A | 시험: services/core-svc/test-int/shop-returns.int.test.ts, services/core-svc/test/merch-returns.test.ts |
+| P-T89 | ② | 현장에서 받은 상품의 수거지와 반품 송장(2026-12-28… | ② 반품이 끝남 … 판매자가 수거지를 볼 수 없다(404) | 자동 시험 | A | 시험: services/core-svc/test-int/shop-returns.int.test.ts, services/core-svc/test/merch-returns.test.ts |
+| P-T89 | ③ | 현장에서 받은 상품의 수거지와 반품 송장(2026-12-28… | ③ 택배 주문에 수거지를 보냄 … 배송지를 그대로 둔다 | 자동 시험 | A | 시험: services/core-svc/test/merch-returns.test.ts |
+| P-T89 | ④ | 현장에서 받은 상품의 수거지와 반품 송장(2026-12-28… | ④ 반품 송장을 넣고, 옛 판으로 고치고, 도착 뒤에 넣음 … 함께 요청한 상품에 적히고 412, 409 | 자동 시험 | A | 시험: services/core-svc/test-int/shop-returns.int.test.ts, services/core-svc/test/merch-returns.test.ts |
+| P-T89 | ⑤ | 현장에서 받은 상품의 수거지와 반품 송장(2026-12-28… | ⑤ 팬 화면 … 빠진 칸과 동의를 알린다 POL-016 §1.4, POL-023 | 자동 시험 | A | 시험: apps/web/src/_pages/order-detail/ui/return-request.test.mjs |
+| P-T90 | ① | 기한을 넘긴 반품 환급의 지연배상금(2026-12-28… | ① 3영업일 안, 넘긴 환급 … 넘긴 환급만 건을 한 번 연다 | 자동 시험 | A | 시험: services/core-svc/test-int/shop-returns.int.test.ts, services/core-svc/test/merch-returns.test.ts |
+| P-T90 | ② | 기한을 넘긴 반품 환급의 지연배상금(2026-12-28… | ② 주말 … 세지 않는다 | 자동 시험 | A | 시험: services/core-svc/test/merch-returns.test.ts |
+| P-T90 | ③ | 기한을 넘긴 반품 환급의 지연배상금(2026-12-28… | ③ 금액 계산과 공휴일 … 기한 다음 날부터 연 15%, 올림 | 자동 시험 | A | 시험: services/ops-svc/test/merch-return-cases.test.ts |
+| P-T90 | ④ | 기한을 넘긴 반품 환급의 지연배상금(2026-12-28… | ④ CS 건 … 늦은 날과 금액을 싣고 결과를 적어 닫는다 | 자동 시험 | A | 시험: services/ops-svc/test/merch-return-cases.test.ts |
+| P-T90 | ⑤ | 기한을 넘긴 반품 환급의 지연배상금(2026-12-28… | ⑤ 관제 화면 … 늦지 않았으면 줄 돈이 없다고 알린다 POL-016 §1.4, 전자상거래법 §18② | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/ui/merch-return.test.mjs |
+| P-T91 | ① | 결제사의 예치 거래 맞추기(2026-12-28, ADR-0632, 흉내… | ① 예치를 고르지 않음 … 송장을 보내지 않는다 | 자동 시험 | A | 시험: services/payment-svc/test/sync-escrow.test.ts |
+| P-T91 | ② | 결제사의 예치 거래 맞추기(2026-12-28, ADR-0632, 흉내… | ② 송장을 등록·다시·고침, 배송이 끝남 … 한 번만 등록하고, 끝난 뒤에는 고치지 않는다 | 자동 시험 | A | 시험: services/payment-svc/test-int/merch-path-e2e.int.test.ts, services/payment-svc/test/sync-escrow.test.ts |
+| P-T91 | ③ | 결제사의 예치 거래 맞추기(2026-12-28, ADR-0632, 흉내… | ③ 확정·취소 신청 … 상태를 읽고 송장을 보내지 않는다 | 자동 시험 | A | 시험: services/payment-svc/test/sync-escrow.test.ts |
+| P-T91 | ④ | 결제사의 예치 거래 맞추기(2026-12-28, ADR-0632, 흉내… | ④ 모르는 택배사 … 그 상품만 까닭을 돌려준다 | 자동 시험 | A | 시험: services/payment-svc/test/sync-escrow.test.ts |
+| P-T91 | ⑤ | 결제사의 예치 거래 맞추기(2026-12-28, ADR-0632, 흉내… | ⑤ 결제 전, 읽지 못하는 답, 틀린 입력 … UNAVAILABLE, INVALID_ARGUMENT | 자동 시험 | A | 시험: services/payment-svc/test/sync-escrow.test.ts |
+| P-T91 | ⑥ | 결제사의 예치 거래 맞추기(2026-12-28, ADR-0632, 흉내… | ⑥ 같은 상품 두 줄 … 송장이 같은 것끼리 먼저 짝짓는다 POL-014 | 자동 시험 | A | 시험: services/payment-svc/test/sync-escrow.test.ts |
+| P-T92 | ① | 예치 결과의 반영(2026-12-28, ADR-0632) | ① 진행 중, 배송 완료 … 받은 때를 적고 한 시간 뒤에 다시 본다 | 자동 시험 | A | 시험: services/core-svc/test/merch-escrow.test.ts, services/payment-svc/test-int/merch-path-e2e.int.test.ts |
+| P-T92 | ② | 예치 결과의 반영(2026-12-28, ADR-0632) | ② 구매 확정 … 더 보지 않는다. 반품 중인 상품의 상태는 그대로다 | 자동 시험 | A | 시험: services/core-svc/test/merch-escrow.test.ts, services/payment-svc/test-int/merch-path-e2e.int.test.ts |
+| P-T92 | ③ | 예치 결과의 반영(2026-12-28, ADR-0632) | ③ 예치를 고르지 않음 … 한 번만 묻고 일부 취소·반품을 연다 | 자동 시험 | A | 시험: services/core-svc/test/merch-escrow.test.ts, services/payment-svc/test-int/merch-path-e2e.int.test.ts |
+| P-T92 | ④ | 예치 결과의 반영(2026-12-28, ADR-0632) | ④ 답 없음, 볼 것이 없는 주문 … 바꾸지 않고 10분 뒤에 다시 한다 | 자동 시험 | A | 시험: services/core-svc/test/merch-escrow.test.ts |
+| P-T92 | ⑤ | 예치 결과의 반영(2026-12-28, ADR-0632) | ⑤ 송장 거절·취소 신청·모르는 취소 … 사람이 볼 기록을 남긴다 POL-014, POL-016 §1.4 | 자동 시험 | A | 시험: services/core-svc/test/merch-escrow.test.ts |
+| P-T100 | ① | 판매자가 낮춘 취소 공제율(2026-12-31, ADR-0695) | ① 구간의 첫날·끝날, 구간에 없는 날, 기본보다 높은 구간 … 구간 안은 판매자 공제율, 밖은 기본, 높은 값은 기본으로 낮춘다 | 자동 시험 | A | 시험: packages/validation/test/refund-fee.test.ts |
+| P-T100 | ② | 판매자가 낮춘 취소 공제율(2026-12-31, ADR-0695) | ② 공제표 줄 묶기 … 공제율이 같은 이웃한 날은 한 줄, 당일은 따로 | 자동 시험 | A | 시험: packages/validation/test/refund-fee.test.ts |
+| P-T100 | ③ | 판매자가 낮춘 취소 공제율(2026-12-31, ADR-0695) | ③ 주문·매표소 판매를 만들 때 적기 … 승인된 구간이 그대로 적힌다 | 자동 시험 | A | 시험: packages/validation/test/refund-fee.test.ts |
+| P-T100 | ④ | 판매자가 낮춘 취소 공제율(2026-12-31, ADR-0695) | ④ 산 뒤 규칙 변경, 칸이 빈 옛 주문 … 적힌 값으로 계산하고, 비었으면 기본 공제표 | 자동 시험 | A | 시험: packages/validation/test/refund-fee.test.ts |
+| P-T100 | ⑤ | 판매자가 낮춘 취소 공제율(2026-12-31, ADR-0695) | ⑤ 예매 확정 이메일 … 같은 공제율을 보인다 POL-032 | 자동 시험 | A | 시험: services/core-svc/test/booking-confirmed-email.test.ts, services/purchase-svc/test/refund-policy.test.ts |
+| P-T100 | ⑥ | 판매자가 낮춘 취소 공제율(2026-12-31, ADR-0695) | ⑥ 팬 화면의 공제표 … 같은 공제율을 보인다 POL-032 | 자동 시험 | A | 시험: apps/web/src/entities/payment/cancel-fee.test.mjs, services/purchase-svc/test/create-order.test.ts 외 1곳 |
+| P-T100 | ⑦ | 판매자가 낮춘 취소 공제율(2026-12-31, ADR-0695) | ⑦ 팬 화면의 공제표 … 같은 공제율을 보인다 POL-032 | 자동 시험 | A | 시험: apps/web/src/entities/payment/cancel-fee.test.mjs, services/purchase-svc/test/box-office.test.ts 외 1곳 |
+| P-T101 | ① | 회차마다 가상계좌 받기(2026-12-31, ADR-0696… | ① 승인 전·승인 뒤 끄기 … 승인 전은 바로, 승인 뒤는 승인될 때 바뀐다 | 자동 시험 | A | 시험: services/core-svc/test-int/production-edit.int.test.ts |
+| P-T101 | ② | 회차마다 가상계좌 받기(2026-12-31, ADR-0696… | ② 대형으로 승인 … 켜 두어도 구매 서버에 받지 않는다고 준다 | 자동 시험 | A | 시험: services/core-svc/test-int/production-edit.int.test.ts |
+| P-T101 | ③ | 회차마다 가상계좌 받기(2026-12-31, ADR-0696… | ③ 승인된 회차를 파트너 역할로 바로 고침 … 데이터베이스가 막는다 POL-014 | 자동 시험 | A | 시험: services/core-svc/test-int/production-edit.int.test.ts |
 
 ## docs/security/asvs/payment.md
 
@@ -297,7 +358,7 @@
 | v5.0.0-13.2.1 | — | L2 | 표준 사용자 세션을 쓰지 않는 백엔드 구성 요소 사이 통신을 개별 서비스 계정·단기 토큰·인증서로 인증하고, 바뀌지 않는 비밀번호·API 키를 쓰지 않는다. | 자동 시험 | B | 시험: services/payment-svc/test-int/portone-gateway.int.test.ts, services/payment-svc/test-int/toss-gateway.int.test.ts 외… |
 | v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | 자동 시험 | B | 시험: services/payment-svc/test-int/app-role-grants.int.test.ts, services/payment-svc/test-int/maintenance-round.int.test… |
 | v5.0.0-13.2.3 | — | L2 | 서비스 인증에 기본 자격 증명을 쓰지 않는다. | 자동 시험 | B | 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts |
-| v5.0.0-13.2.4 | — | L2 | 애플리케이션이 통신할 수 있는 외부 자원의 허용 목록을 정의한다. | 자동 시험 | B | 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts |
+| v5.0.0-13.2.4 | — | L2 | 애플리케이션이 통신할 수 있는 외부 자원의 허용 목록을 정의한다. | 자동 시험 | B | 시험: deploy/workloads/test/deploy-units.test.mjs, services/payment-svc/test/portone-config.test.ts 외 1곳 |
 | v5.0.0-13.2.5 | — | L2 | 서버가 요청을 보내거나 자원을 불러올 수 있는 대상의 허용 목록을 설정한다. | 자동 시험 | B | 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts |
 | v5.0.0-13.3.1 | — | L2 | 키 보관소 같은 비밀 관리 도구로 백엔드 비밀을 안전하게 만들고 저장·접근 통제·폐기하며, 소스 코드와 빌드 산출물에 비밀을 넣지 않고, L3는 HSM 같은… | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-kms.int.test.ts, services/payment-svc/test-int/payment-process.int.test.ts 외… |
 | v5.0.0-13.3.2 | — | L2 | 비밀 자산 접근은 최소 권한 원칙을 따른다. | 자동 시험 | B | 시험: tools/ci/edge-flag-writer.test.mjs, tools/ci/f027t3-iac.test.mjs 외 2곳 |

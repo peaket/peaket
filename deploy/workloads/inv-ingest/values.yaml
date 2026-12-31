@@ -40,6 +40,8 @@ service:
     # 밀림 지표(inv_ingest_lag_seconds)를 읽는 자리. 없으면 밀림 경보가 울리지 않는다
     PEAKET_INV_READER_CLICKHOUSE_URL: https://clickhouse.data.svc.cluster.local:8443
     PEAKET_INV_READER_CLICKHOUSE_USER: inv_reader
+    # 계정의 기기·연락처·결제수단 연결 값을 묻는 곳(BatchGetInvestigationRefs)
+    PEAKET_IDENTITY_GRPC_URL: identity-svc-grpc.core.svc.cluster.local:50051
     PEAKET_INV_EVENT_DATES_FILE: /etc/peaket/inv/event-dates.json
     # ClickHouse 서버 인증서를 낸 저장소용 사설 CA(deploy/platform/store-ca, ADR-0577). Node가 공인 CA 목록에 더해 믿는다
     NODE_EXTRA_CA_CERTS: /etc/peaket/store-ca/ca.crt

@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 153 | 0 | 0 | 0 | 1 | 5 | 0 | 0 | 0 | 159 |
-| 합계 | 153 | 0 | 0 | 0 | 1 | 5 | 0 | 0 | 0 | 159 |
+| B | 164 | 0 | 0 | 0 | 1 | 5 | 0 | 0 | 0 | 170 |
+| 합계 | 164 | 0 | 0 | 0 | 1 | 5 | 0 | 0 | 0 | 170 |
 
 ## docs/features/bot-defense.md
 
@@ -137,21 +137,32 @@
 | B-T28 | ⑤ | CS 처리함의 이의 심사(추천 적용, 2026-11-23, 기능… | ⑤ 건이 열리면 identity-svc `SetAccountHold`(`VERIFICATION_APPEAL`, 건 ID, OPEN)가, 해결되면 더 큰 판으로… | 자동 시험 | B | 시험: services/ops-svc/test-int/verification-appeal.int.test.ts, services/ops-svc/test/verification-appeal-holds.test.ts |
 | B-T28 | ⑥ | CS 처리함의 이의 심사(추천 적용, 2026-11-23, 기능… | ⑥ queue-svc·trust-svc·identity-svc를 하나씩 멈춘 채 결정해도 결정은 저장되고 202이며, 되살린 뒤 배경 작업이 같은 건… | 자동 시험 | B | 시험: services/ops-svc/test-int/cs-case-dispatch.int.test.ts, services/ops-svc/test-int/verification-appeal.int.test.ts 외… |
 | B-T28 | ⑦ | CS 처리함의 이의 심사(추천 적용, 2026-11-23, 기능… | ⑦ SCR-045 이의 심사 패널에서 인정·기각하면 실제 ops-svc에 결정이 가고 패널이 결과로 바뀐다. 이의 글은 글자 노드로만 그린다. 연결:… | 자동 시험 | B | 시험: apps/console-host/src/pages/cs-inbox/model/live.test.mjs, apps/console-host/src/pages/cs-inbox/ui/wiring.test.mjs 외… |
+| B-T29 | ① | 사람 확인 토큰이 없는 판정(소유자 결정 2026-12-25… | ① 사람 확인 가중치가 있어야만 기준에 닿는 규칙 판은 읽지 않는다 | 자동 시험 | B | 시험: services/trust-svc/test/rules.test.ts |
+| B-T29 | ② | 사람 확인 토큰이 없는 판정(소유자 결정 2026-12-25… | ②로비 입장·사전 검증에 토큰이 없으면 `HumanCheck`는 값 없음(`absent`)이고 다른 신호로만 판정하며, 차단 기기는 그대로 `CHALLENGE`다 | 자동 시험 | B | 시험: services/trust-svc/test/score-risk.test.ts |
+| B-T29 | ③ | 사람 확인 토큰이 없는 판정(소유자 결정 2026-12-25… | ③ 토큰 없는 판정의 계정도 기기 집합에 넣고, 토큰이 실패하거나 보류면 넣지 않는다 | 자동 시험 | B | 시험: services/trust-svc/test/score-risk.test.ts |
+| B-T30 | ① | 사람 확인 도구의 동의(소유자 결정 2026-12-25… | ① 동의를 거부한 제출은 trust-svc를 부르지 않고 본인확인 재통과만으로 `PASSED`이며 따로 센다 | 자동 시험 | B | 시험: services/queue-svc/test/verification-cases.ts |
+| B-T30 | ② | 사람 확인 도구의 동의(소유자 결정 2026-12-25… | ② 재통과가 없거나 다른 사람이면 통과하지 않는다 | 자동 시험 | B | 시험: services/queue-svc/test/verification-cases.ts |
+| B-T30 | ③ | 사람 확인 도구의 동의(소유자 결정 2026-12-25… | ③ HTTP 본문은 셋 가운데 하나만 받는다 | 자동 시험 | B | 시험: services/queue-svc/test/verification-http.test.ts |
+| B-T30 | ④ | 사람 확인 도구의 동의(소유자 결정 2026-12-25… | ④ 동의는 지금 판으로 한 번 남고 다시 보내도 처음 일시를 지키며 계정 설정에는 보이지 않는다 | 자동 시험 | B | 시험: services/identity-svc/test-int/identity-profile.int.test.ts, services/identity-svc/test/identity-profile-http.test.t… |
+| B-T30 | ⑤ | 사람 확인 도구의 동의(소유자 결정 2026-12-25… | ⑤ 세션이 없으면 401이다 | 자동 시험 | B | 시험: services/identity-svc/test/identity-profile-http.test.ts |
+| B-T30 | ⑥ | 사람 확인 도구의 동의(소유자 결정 2026-12-25… | ⑥ 관리자가 동의하지 않으면 잠기기 전에도 해제 링크를 받고, 링크에서 본인을 확인하면 30분 동안 사람 확인 없이 로그인한다 | 자동 시험 | B | 시험: services/identity-svc/test/admin-unlock.test.ts |
+| B-T30 | ⑦ | 사람 확인 도구의 동의(소유자 결정 2026-12-25… | ⑦ 30분이 지나면 다시 묻고 그동안에도 다섯 번 틀리면 잠긴다 | 자동 시험 | B | 시험: services/identity-svc/test/admin-unlock.test.ts |
+| B-T30 | ⑧ | 사람 확인 도구의 동의(소유자 결정 2026-12-25… | ⑧ 막히지 않은 계정에는 메일을 보내지 않는다. 화면은 동의하기 전에 도구를 띄우지 않는다 | 자동 시험 | B | 시험: services/identity-svc/test/admin-unlock.test.ts |
 
 ## docs/security/asvs/bot-defense.md
 
 | 항목 | 세부 | 제목 | 판정 기준 앞부분 | 상태 | 등급 | 근거 |
 | --- | --- | --- | --- | --- | --- | --- |
 | v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | 자동 시험 | B | 시험: services/ops-svc/test/security-documents.test.ts |
-| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/purchase-svc/test-int/accept-e2e.int.test.ts, services/purchase-svc/test-int/consumers.int.test.ts 외 42곳 |
-| v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | 자동 시험 | B | 시험: services/purchase-svc/test/auto-assign.test.ts, services/purchase-svc/test/hold-seats.test.ts 외 2곳 |
+| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/purchase-svc/test-int/accept-e2e.int.test.ts, services/purchase-svc/test-int/consumers.int.test.ts 외 43곳 |
+| v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | 자동 시험 | B | 시험: services/purchase-svc/test/auto-assign.test.ts, services/purchase-svc/test/box-office-http.test.ts 외 3곳 |
 | v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/hold-list.int.test.ts, services/purchase-svc/test-int/order-store.int.test.ts 외 10곳 |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/consumers.int.test.ts, services/purchase-svc/test-int/order-accepts.int.test.ts 외 28곳 |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/admission-ctrl/test/admission-leader.test.ts, services/admission-ctrl/test/aimd.test.ts 외 24곳 |
-| v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | 자동 시험 | B | 시험: services/identity-svc/test/login-verdict.test.ts, services/identity-svc/test/trust-login-risk.test.ts 외 14곳 |
+| v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | 자동 시험 | B | 시험: services/identity-svc/test/login-verdict.test.ts, services/identity-svc/test/trust-login-risk.test.ts 외 13곳 |
 | v5.0.0-2.4.2 | — | L3 | 비즈니스 업무 로직 흐름이 물리적 인간의 현실적인 동작 타이밍을 요구하도록 설계하여 비정상적으로 빠른 기계적 제출을 방어한다. | 자동 시험 | B | 시험: services/trust-svc/test/scorers.test.ts |
 | v5.0.0-6.1.1 | — | L1 | 레이트 리밋·자동화 방지·적응형 대응 같은 통제가 크리덴셜 스터핑과 비밀번호 무차별 대입을 어떻게 막는지 문서에 정한다. 통제를 어떻게 설정하는지와 악의적 계정… | 자동 시험 | B | 시험: services/ops-svc/test/security-documents.test.ts |
-| v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/ops-svc/test/bot-review-http.test.ts, services/ops-svc/test/event-report-http.test.ts 외 5곳 |
+| v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/ops-svc/test/bot-review-http.test.ts, services/ops-svc/test/event-report-http.test.ts 외 3곳 |
 | v5.0.0-3.2.2 | — | L1 | HTML이 아니라 글로 보일 내용은 `textContent` 같은 안전한 렌더링 함수로 다룬다. | 자동 시험 | B | 시험: apps/console-host/src/pages/bot-review/ui/wiring.test.mjs, apps/console-host/src/pages/cancellation/model/live.test… |
 | v5.0.0-3.3.1 | — | L1 | 쿠키에 `Secure`를 두고, `__Host-`를 쓰지 않으면 이름에 `__Secure-` 접두사를 붙인다. | 자동 시험 | B | 시험: services/queue-svc/test/edge-entry-function.test.ts, services/queue-svc/test/edge-first-visit-function.test.ts |
 | v5.0.0-3.3.2 | — | L2 | 쿠키마다 목적에 맞는 `SameSite`를 둬 CSRF 같은 공격 노출을 줄인다. | 자동 시험 | B | 시험: services/queue-svc/test/edge-first-visit-function.test.ts |

@@ -365,7 +365,7 @@ export class FanNotificationWorker {
     if (job.kind === 'WALLET_OPEN_REMINDER' && !(await this.#passesWalletRecheck(job, now, out))) return;
     if (job.kind === 'AD' && !(await this.#passesAdRules(job, now, out))) return;
 
-    if (job.kind === 'DEPOSIT_DUE_SOON' && (await this.d.noticeReader?.get(job.targetId))?.status !== 'AWAITING_DEPOSIT') {
+    if (job.kind === 'DEPOSIT_DUE_SOON' && (await this.#noticeOf(job))?.status !== 'AWAITING_DEPOSIT') {
       // 그사이 입금했거나 취소된 주문이다
       await this.#suppress(job, out, 'deposit_settled');
       return;
@@ -373,7 +373,7 @@ export class FanNotificationWorker {
 
     let notice: BookingNoticeView | undefined;
     if (job.kind === 'BOOKING_CONFIRMED') {
-      notice = await this.d.noticeReader?.get(job.targetId);
+      notice = await this.#noticeOf(job);
       if (!notice || !notice.noticeAllowed) {
         await this.#suppress(job, out, 'not_allowed');
         return;
@@ -780,6 +780,12 @@ export class FanNotificationWorker {
     if (err.kind === 'PERMANENT') await this.#terminate(job, now, 'DEAD', out);
     else if (err.kind === 'UNKNOWN') await this.#retryUnknown(job, now, out, err.message);
     else await this.#retry(job, now, out, err.message, err.retryAfterMs);
+  }
+
+  /** 주문의 알림 내용. 읽는 길이 없는 것은 설정 오류라, 보내지 않아도 되는 주문으로 보지 않고 던져서 다음 바퀴에 다시 한다 */
+  async #noticeOf(job: NotificationJob): Promise<BookingNoticeView | undefined> {
+    if (!this.d.noticeReader) throw new Error('booking-notice-reader-missing');
+    return this.d.noticeReader.get(job.targetId);
   }
 
   /** 주문의 예매자 번호(notify §4.8·§4.19). 이 조회가 실패하면 그 작업만 다음 바퀴에 다시 집는다 */

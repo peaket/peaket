@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 209 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 209 |
+| A | 230 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 230 |
 | B | 126 | 1 | 0 | 0 | 1 | 2 | 0 | 23 | 0 | 153 |
-| 합계 | 335 | 1 | 0 | 0 | 1 | 2 | 0 | 23 | 0 | 362 |
+| 합계 | 356 | 1 | 0 | 0 | 1 | 2 | 0 | 23 | 0 | 383 |
 
 ## docs/features/settlement.md
 
@@ -18,7 +18,7 @@
 | J-T4 | — | 토스페이먼츠 분할 | 25억 원 정산서는 10억 원 미만 3건으로 나눈다. 요청당 20건을 넘으면 요청을 나눈다 | 자동 시험 | A | 시험: services/payment-svc/test/settlement-toss-payout.test.ts |
 | J-T5 | — | 멱등 | 같은 지급 건을 다시 보내도 중복 지급이 없다. 오류 응답 뒤 자동 재시도가 멱등키를 바꾸지 않는다(시뮬레이터). 지급 API가 응답하지 않게 하면(시간 초과)… | 자동 시험 | A | 시험: services/payment-svc/test-int/settlement-toss-payout.int.test.ts, services/payment-svc/test/settlement-toss-execute… |
 | J-T6 | — | 지급 웹훅 서명 | 서명 불일치는 버리고 보안 이벤트로 남긴다. 키 교체 중에는 서명 4개 중 하나가 맞으면 받는다. 받은 뒤에도 단건 조회로 확정한다 | 자동 시험 | A | 시험: services/payment-svc/test/payout-adapters.test.ts, services/payment-svc/test/settlement-toss-webhook.test.ts 외 1곳 |
-| J-T7 | — | KYC 보류 | 시뮬레이터 셀러가 KYC_REQUIRED면 토스페이먼츠 결제분만 HELD가 되고 CS 처리함 건이 생긴다. APPROVED 웹훅 뒤 다시 요청한다. 연결:… | 자동 시험 | A | 시험: services/payment-svc/test/settlement-payout-failure.test.ts, services/payment-svc/test/settlement-toss-seller.test.t… |
+| J-T7 | — | KYC 보류 | 시뮬레이터 셀러가 KYC_REQUIRED면 토스페이먼츠 결제분만 HELD가 되고 CS 처리함 건이 생긴다. APPROVED 웹훅 뒤 다시 요청한다. 연결:… | 자동 시험 | A | 시험: services/payment-svc/test/settlement-hold-release.test.ts, services/payment-svc/test/settlement-payout-failure.test… |
 | J-T8 | — | 정산 계좌 변경 | 예금주가 다르면 거부하고 계좌를 남기지 않는다. 같으면 두 결제사 정보를 수정하고, 등록 이메일·전화로 알리고, 3영업일 지급을 보류한다. 표기 차이(추천 적용… | 자동 시험 | A | 시험: services/payment-svc/test/settlement-holder-name.test.ts |
 | J-T9 | — | 포트원 지급 | 수기 정산건 아이디 중복 생성이 없다. 지급일에 '포트원 일괄 지급 실행' 건이 생기고, 실행을 기록한 뒤 지급 내역 조회로 PAID가 된다 | 자동 시험 | A | 시험: services/ops-svc/test/payout-approval.test.ts, services/payment-svc/test/settlement-portone-execute.test.ts |
 | J-T10 | — | 테넌트 격리 | 파트너 A가 B의 정산서 ID로 이의하면 없는 정산서 ID와 같은 404이고, B의 회차 정산서 목록을 부르면 없는 회차와 같은 200 빈 목록이다. 둘 다… | 자동 시험 | A | 시험: services/payment-svc/test/settlement-notify-dispute.test.ts |
@@ -49,7 +49,7 @@
 | J-T22 | ② | 포트원 잔액 대조와 대사 멈춤(추천 적용 2026-10-28… | ②이체 원장 조회를 1시간 넘게 실패하게 한다 … 는 SEV2가 뜨고, 실행 건에 'commander 확인 필요'가 붙는다. | 자동 시험 | A | 시험: services/payment-svc/test/settlement-portone-recon.test.ts |
 | J-T22 | ③ | 포트원 잔액 대조와 대사 멈춤(추천 적용 2026-10-28… | ③ 녹화한 원장 응답의 칸 이름을 바꿔 어댑터 계약 시험에 넣는다. … 은 계약 시험(payment P-T16)이 실패한다 | 자동 시험 | A | 시험: services/payment-svc/test/settlement-portone-recon.test.ts, services/payment-svc/test/settlement-portone-transport.t… |
 | J-T26 | ① | 정산 리포트·관람객 명단 내려받기(추천 적용 2026-10-28, 기술… | ① 사유가 없으면 거절되고, 사유를 넣으면 내려받은 건수와 함께 접속기록에 남는다(control-tower C-T19). | 자동 시험 | A | 시험: apps/partner/src/_pages/settlement/model/roster-live.test.mjs, services/core-svc/test/export.test.ts |
-| J-T26 | ② | 정산 리포트·관람객 명단 내려받기(추천 적용 2026-10-28, 기술… | ② 스트리밍으로 보내 내려받는 동안 서버 RSS 증가가 100MB 이하 [가정]이고 첫 바이트가 2초 [가정] 안에 온다. | 자동 시험 | A | 시험: apps/partner/src/_pages/settlement/model/roster-live.test.mjs, services/core-svc/test/export.test.ts |
+| J-T26 | ② | 정산 리포트·관람객 명단 내려받기(추천 적용 2026-10-28, 기술… | ② 스트리밍으로 보내 내려받는 동안 서버 RSS 증가가 100MB 이하 [가정]이고 첫 바이트가 2초 [가정] 안에 온다. | 자동 시험 | A | 시험: apps/partner/src/_pages/settlement/model/roster-live.test.mjs, services/core-svc/test/export-file.test.ts 외 2곳 |
 | J-T26 | ③ | 정산 리포트·관람객 명단 내려받기(추천 적용 2026-10-28, 기술… | ③ 410과 보유 기간 끝 안내가 나온다. | 자동 시험 | A | 시험: apps/partner/src/_pages/settlement/model/roster-live.test.mjs, services/core-svc/test/export.test.ts |
 | J-T26 | ④ | 정산 리포트·관람객 명단 내려받기(추천 적용 2026-10-28, 기술… | ④ 내려받기는 2,000건을 모두 싣고 원천이 `nextCursor` null을 줄 때만 멈춘다. 보기 응답의 `nextCursor`는 원천 값 그대로다(짧은… | 자동 시험 | A | 시험: services/core-svc/test/export-paging-limit.test.ts, services/core-svc/test/export.test.ts 외 1곳 |
 | J-T26 | ⑤ | 정산 리포트·관람객 명단 내려받기(추천 적용 2026-10-28, 기술… | ⑤ 보인 건수·행위자(계정 ID·역할)·파트너·회차·조건·접속지(요청의 클라이언트 IP)를 실은 `LIST` 사건 하나가 core Outbox(토픽… | 자동 시험 | A | 시험: services/core-svc/test-int/export-audit.int.test.ts, services/core-svc/test/export-audit.test.ts 외 1곳 |
@@ -69,7 +69,7 @@
 | J-T25 | ③ | 지급대행 잔액 대사(추천 적용 2026-10-28, 기술 검토… | ③ 끝수 차이 1원만 나는 상점을 둔 채 지급 묶음을 만들고 월말 대사를 돌린다. 결과: … 건이 생기고 '설명된 차이'로 닫을 수 있다. 정산 불변식… | 자동 시험 | A | 시험: services/payment-svc/test/settlement-pg-balance-recon.test.ts |
 | J-T27 | — | 정산 화면의 역할(소유자 결정 2026-10-30, open-items… | `cs_agent`·`cs_lead`로 정산서 목록·미수금 목록·지급 묶음 경로를 부르면 403이다. CS 처리함 목록에는 정산 건 가운데 '정산 이의'만… | 자동 시험 | A | 시험: services/ops-svc/test/money-routes-role-first.test.ts, services/ops-svc/test/ops-cases-http.test.ts 외 1곳 |
 | J-T28 | — | 배상금 미리 지급의 미수금 생성·상계(추천 적용, 2026-11-20… | `PAID`일 때만 `partner_receivable` 1행(`COMPENSATION_ADVANCE`·`pg NULL`·remaining =… | 자동 시험 | A | 시험: services/payment-svc/test-int/compensation-transfer.int.test.ts, services/payment-svc/test-int/settlement-a1v.int.te… |
-| J-T29 | ① | 계약 조건 변경의 2인 승인(2026-11-20, BAT-615… | ① `POST /v1/ops/promoters`로 상호와 첫 계약(수수료율 875bp·보증 700bp·`PERFORMANCE_BOND`)을 넣으면 201이고… | 자동 시험 | A | 시험: services/core-svc/test/ops-promoter.http.test.ts |
+| J-T29 | ① | 계약 조건 변경의 2인 승인(2026-11-20, BAT-615… | ① `POST /v1/ops/promoters`로 상호와 첫 계약(수수료율 875bp·보증 700bp·`PERFORMANCE_BOND`)을 넣으면 201이고… | 자동 시험 | A | 시험: services/core-svc/test/business-reg-no.test.ts, services/core-svc/test/ops-promoter.http.test.ts |
 | J-T29 | ② | 계약 조건 변경의 2인 승인(2026-11-20, BAT-615… | ② operator가 875→900bp·보증 700→650bp를 요청하면 202 `PENDING_APPROVAL`이고… | 자동 시험 | A | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test/ops-promoter.http.test.ts 외 1곳 |
 | J-T29 | ③ | 계약 조건 변경의 2인 승인(2026-11-20, BAT-615… | ③ 반려하면 `REJECTED`이고 지금 계약·기간 수가 그대로이며 대기 표시가 지워진다. 곧바로 새 요청이 202다. 요청자 철회는 `WITHDRAWN`이고… | 자동 시험 | A | 시험: services/core-svc/test/ops-promoter.http.test.ts, services/ops-svc/test/contract-approval.test.ts |
 | J-T29 | ④ | 계약 조건 변경의 2인 승인(2026-11-20, BAT-615… | ④ 같은 파트너의 두 번째 요청은 409이고, 동시에 넣으면 하나만 202·다른 하나 409다(부분 유일 인덱스). 같은 승인을 동시에 두 commander가… | 자동 시험 | A | 시험: services/core-svc/test/ops-promoter.http.test.ts, services/ops-svc/test-int/approval-request.int.test.ts |
@@ -83,7 +83,7 @@
 | J-T30 | ③ | 판매 승인·상품 게시 때 수수료율 고정(2026-11-20… | ③ 재승인에서 회차 하나를 더하면 기존 회차는 875, 더한 회차는 그때의 900이다. | 자동 시험 | A | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test/product-commission.test.ts |
 | J-T30 | ④ | 판매 승인·상품 게시 때 수수료율 고정(2026-11-20… | ④ database 조립의 `COMMISSION_RATE_SOURCE`가 계약 표를 읽는다. 첫 게시 875bp, 같은 상품을 고쳐도 875, 900bp 계약… | 자동 시험 | A | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test/product-commission.test.ts |
 | J-T30 | ⑤ | 판매 승인·상품 게시 때 수수료율 고정(2026-11-20… | ⑤ 마이그레이션 뒤 기존 파트너마다 계약 한 기간(1000bp·1000bp·`DEPOSIT`)과 `promoter.commission_rate_bp=1000`이… | 자동 시험 | A | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test/product-commission.test.ts |
-| J-T32 | ① | SCR-049 정산 지급 화면(2026-11-22, BAT-630… | ① 지급일 탭이 `GET /v1/ops/payout-batches`로 묶음 목록(지급일·결제사·상점·건수·합계·상태·승인 기한)을 보이고, GET… | 자동 시험 | A | 시험: apps/console-host/src/pages/settlements/ui/wiring.test.mjs |
+| J-T32 | ① | SCR-049 정산 지급 화면(2026-11-22, BAT-630… | ① 지급일 탭이 `GET /v1/ops/payout-batches`로 묶음 목록(지급일·결제사·상점·건수·합계·상태·승인 기한)을 보이고, GET… | 자동 시험 | A | 시험: apps/console-host/src/pages/settlements/ui/payout-reads.test.mjs, apps/console-host/src/pages/settlements/ui/wiring… |
 | J-T32 | ② | SCR-049 정산 지급 화면(2026-11-22, BAT-630… | ② 상세가 `GET /v1/ops/payout-batches/{batchId}`로 묶인 정산서·지급 건·HELD 제외 목록·KYC 예고를 보이며 계좌는 은행·끝… | 자동 시험 | A | 시험: apps/console-host/src/pages/settlements/ui/wiring.test.mjs |
 | J-T32 | ③ | SCR-049 정산 지급 화면(2026-11-22, BAT-630… | ③ viewer는 읽기, operator는 확인 요청·포트원 실행 기록, commander는 재인증 뒤 승인·반려하고 요청자 본인·viewer·CS는… | 자동 시험 | A | 시험: apps/console-host/src/pages/settlements/ui/wiring.test.mjs |
 | J-T32 | ④ | SCR-049 정산 지급 화면(2026-11-22, BAT-630… | ④ 디자인 보드는 `?state=` 미리보기에만 남는다. | 자동 시험 | A | 시험: apps/console-host/src/pages/settlements/ui/wiring.test.mjs |
@@ -116,9 +116,9 @@
 | J-T35 | ⑧ | 정산서 통지·이의·확정(2026-11-23, F-07-5… | ⑧ 상품 정산서 일꾼은 주의 첫 영업일 06시(KST)에 지난주 월~일 상품 정산서를 계산·통지하고, 같은 날 다시 돌아도 같은 주를 두 번 만들지 않는다… | 자동 시험 | A | 시험: services/payment-svc/test/settlement-notify-dispute.test.ts |
 | J-T35 | ⑨ | 정산서 통지·이의·확정(2026-11-23, F-07-5… | ⑨ 판매 중지·KYC·계좌 변경·계좌 불일치로 확정 정산서가 모두 빠진 지급 묶음 요청은 409이고, 그 정산서들은 `HELD`·그 사유로… | 자동 시험 | A | 시험: services/payment-svc/test-int/settlement-flow.int.test.ts, services/payment-svc/test/settlement-sale-suspension.test… |
 | J-T35 | ⑩ | 정산서 통지·이의·확정(2026-11-23, F-07-5… | ⑩ 기각 응답에는 정산서 ID·종류·회차·기간·금액 항목·상태·이의 기한만 있고 `pg`·`pgStore`·`payoutBankCode`·payoutAccoun… | 자동 시험 | A | 시험: services/ops-svc/test/settlement-dispute-dismissal.test.ts |
-| J-T35 | ⑪ | 정산서 통지·이의·확정(2026-11-23, F-07-5… | ⑪이의를 커밋하고 CS 건을 연 뒤 `case_requested_at` 쓰기가 실패해도 이의 응답은 202이고 정산서는 `DISPUTED`이며, 다음 점검에서… | 자동 시험 | A | 시험: services/payment-svc/test/settlement-notify-dispute.test.ts |
+| J-T35 | ⑪ | 정산서 통지·이의·확정(2026-11-23, F-07-5… | ⑪이의를 커밋하고 CS 건을 연 뒤 `case_requested_at` 쓰기가 실패해도 이의 응답은 202이고 정산서는 `DISPUTED`이며, 다음 점검에서… | 자동 시험 | A | 시험: services/ops-svc/test/cs-case-statement-dispute-detail.test.ts, services/payment-svc/test/settlement-dispute-case.te… |
 | J-T36 | ① | 정산서 수기 조정의 2인 승인(2026-11-23, F-07-5… | ① `cs_lead`가 조정을 요청하면 202이고 승인 업무(`SETTLEMENT_ADJUSTMENT`, 대상 = 정산서 ID, 금액·사유 코드)와… | 자동 시험 | A | 시험: services/ops-svc/test-int/settlement-adjustment-approval.int.test.ts… |
-| J-T36 | ② | 정산서 수기 조정의 2인 승인(2026-11-23, F-07-5… | ② 사유 코드 8종 밖은 400이다. 이의 코드 다섯은 그 정산서에 같은 코드의 열린 이의가 있을 때만 받고, 이의가 없거나 코드가 다르면 422다… | 자동 시험 | A | 시험: services/ops-svc/test-int/settlement-adjustment-approval.int.test.ts… |
+| J-T36 | ② | 정산서 수기 조정의 2인 승인(2026-11-23, F-07-5… | ② 사유 코드 8종 밖은 400이다. 이의 코드 다섯은 그 정산서에 같은 코드의 열린 이의가 있을 때만 받고, 정산서가 이의 중이 아니거나 열린 이의가 아니면… | 자동 시험 | A | 시험: services/ops-svc/test-int/settlement-adjustment-approval.int.test.ts… |
 | J-T36 | ③ | 정산서 수기 조정의 2인 승인(2026-11-23, F-07-5… | ③ `SCHEDULED`·`PAID`·`FAILED`·`CARRIED_OVER`·`SUPERSEDED`·`HELD` 정산서는 요청도 적용도 409… | 자동 시험 | A | 시험: services/ops-svc/test/settlement-adjustment-approval.test.ts, services/payment-svc/test-int/settlement-flow.int.test… |
 | J-T36 | ④ | 정산서 수기 조정의 2인 승인(2026-11-23, F-07-5… | ④ 요청자 본인·`cs_lead`·재인증 없는 commander의 승인은 403이고, 다른 commander가 `act=APPROVAL` 재인증 뒤 승인해야… | 자동 시험 | A | 시험: services/ops-svc/test-int/settlement-adjustment-approval.int.test.ts… |
 | J-T36 | ⑤ | 정산서 수기 조정의 2인 승인(2026-11-23, F-07-5… | ⑤ 적용하면 한 트랜잭션에 조정 행 `APPLIED`, 정산서 조정 합계·지급액(계산 칸은 그대로), 감사, `STATEMENT_NOTIFIED`가 남는다… | 자동 시험 | A | 시험: services/ops-svc/test/settlement-adjustment-approval.test.ts, services/payment-svc/test-int/settlement-flow.int.test… |
@@ -161,7 +161,7 @@
 | J-T41 | ② | 포트원 결제분 지급 실행(2026-11-23, F-07-7… | ② 지급일 08:59:59.999 KST에는 실행 건이 없고 09:00 KST에 `PORTONE_PAYOUT_EXECUTION` 한 건(대상 = 묶음 ID)이… | 자동 시험 | A | 시험: services/ops-svc/test/cases.test.ts, services/ops-svc/test/cs-case-detail.test.ts 외 4곳 |
 | J-T41 | ③ | 포트원 결제분 지급 실행(2026-11-23, F-07-7… | ③ 일괄 지급 ID를 적은 뒤 30분 동기화가 지급 내역 `SUCCEEDED`를 읽으면 지급 건 `COMPLETED`·정산서… | 자동 시험 | A | 시험: services/payment-svc/test/settlement-portone-execute.test.ts, services/payment-svc/test/settlement-portone-transport… |
 | J-T41 | ④ | 포트원 결제분 지급 실행(2026-11-23, F-07-7… | ④ 포트원 플랫폼이 꺼진 조립에서는 실행이 지금처럼 일괄 지급 기록만 받고 수기 정산건 호출이 0번이다. 연결: FR-062, settlement §5.3… | 자동 시험 | A | 시험: services/payment-svc/test/settlement-portone-execute.test.ts |
-| J-T42 | ① | SCR-020 정산 계좌와 SCR-027 정산서… | ① '정산 계좌'가 `GET /v1/partner/payout-account`로 은행 이름·끝 4자리·예금주 확인·보류 끝을 보이고, [계좌 바꾸기] →… | 자동 시험 | A | 시험: apps/partner/src/_pages/partner-settings/model/payout-live.test.mjs, apps/partner/src/_pages/partner-settings/ui/wir… |
+| J-T42 | ① | SCR-020 정산 계좌와 SCR-027 정산서… | ① '정산 계좌'가 `GET /v1/partner/payout-account`로 은행 이름·끝 4자리·예금주 확인·보류 끝을 보이고, [계좌 바꾸기] →… | 자동 시험 | A | 시험: apps/partner/src/_pages/partner-settings/model/payout-live.test.mjs, apps/partner/src/_pages/partner-settings/payout… |
 | J-T42 | ② | SCR-020 정산 계좌와 SCR-027 정산서… | ② SCR-027 '정산서' 탭이 회차의 정산서를 결제사별로 보이고(금액 항목·상태·이의 기한·지급 예정일·보류 사유·KYC 예고), 파트너 관리자는 이의 제기… | 자동 시험 | A | 시험: apps/partner/src/_pages/settlement/model/settle-live.test.mjs, apps/partner/src/shared/api/partner-live.test.mjs |
 | J-T42 | ③ | SCR-020 정산 계좌와 SCR-027 정산서… | ③ 실제 화면에는 목업 값이 0건이고 디자인 보드는 `?state=` 미리보기에만 남는다. 계좌는 은행·끝 4자리만 보인다. 연결: FR-062… | 자동 시험 | A | 시험: apps/partner/src/_pages/partner-settings/ui/wiring.test.mjs, apps/partner/src/_pages/settlement/model/settle-live.te… |
 | J-T43 | ① | 판매자 정보 변경 결정의 감사 기록(추천 적용 2026-12-08… | ① operator·commander가 검토 중 요청을 승인·반려하면 결정 칸이 남고 감사 보낸 시각·영구 실패 시각은 비어 있다(미전송). 같은 결정… | 자동 시험 | A | 시험: services/core-svc/test/seller-change-audit.http.test.ts |
@@ -221,6 +221,27 @@
 | J-T49 | ⑤ | 늦게 들어온 상품 항목(2026-12-24, ADR-0538, §4.5) | ⑤ 새 내부 경로는 내부 토큰이 없으면 403, 꼴이 틀리면 400이다 | 자동 시험 | A | 시험: services/payment-svc/test-int/merch-settlement-chain.int.test.ts |
 | J-T49 | ⑥ | 늦게 들어온 상품 항목(2026-12-24, ADR-0538, §4.5) | ⑥ 기준일은 거절 확정일(KST)과 표의 기준일 가운데 늦은 날이다 | 자동 시험 | A | 시험: services/core-svc/test/merch-settlement.test.ts |
 | J-T49 | ⑦ | 늦게 들어온 상품 항목(2026-12-24, ADR-0538, §4.5) | ⑦에스크로 주문은 구매 확정 전에는 들지 않는다. 연결: FR-062 | 자동 시험 | A | 시험: services/core-svc/test/merch-settlement.test.ts |
+| J-T50 | ① | 토스 지급대행을 켜기 전의 두 조건(2026-12-25, 소유자 결정… | ① 정산서가 `FAILED`가 되고 사람이 그 조각만 다시 보낸다 | 자동 시험 | A | 시험: services/payment-svc/test/settlement-payout-failure.test.ts |
+| J-T50 | ② | 토스 지급대행을 켜기 전의 두 조건(2026-12-25, 소유자 결정… | ② `CONFIRMED` 그대로이고 다시 보내기는 409다 | 자동 시험 | A | 시험: services/payment-svc/test/settlement-payout-failure.test.ts |
+| J-T50 | ③ | 토스 지급대행을 켜기 전의 두 조건(2026-12-25, 소유자 결정… | ③ 실패한 쪽만 새 순번으로 나가 `SCHEDULED`가 된다 | 자동 시험 | A | 시험: services/payment-svc/test/settlement-payout-failure.test.ts |
+| J-T50 | ④ | 토스 지급대행을 켜기 전의 두 조건(2026-12-25, 소유자 결정… | ④ 보내지 않고 CS `PAYOUT_DELAYED`가 한 건 열린다 | 자동 시험 | A | 시험: services/payment-svc/test/settlement-payout-failure.test.ts |
+| J-T51 | ① | 답을 모르는 지급 요청은 처음 보낸 그대로만 다시… | ① 같은 키이고 결제사의 지급은 하나다 | 자동 시험 | A | 시험: services/payment-svc/test/settlement-toss-execute.test.ts |
+| J-T51 | ② | 답을 모르는 지급 요청은 처음 보낸 그대로만 다시… | ② 날짜 오류를 받은 뒤에만 새 키이고, 지급일은 지금 예약할 수 있는 첫 날이다 | 자동 시험 | A | 시험: services/payment-svc/test/settlement-toss-execute.test.ts |
+| J-T51 | ③ | 답을 모르는 지급 요청은 처음 보낸 그대로만 다시… | ③ 그 요청은 같은 구성·키로 따로 나간다 | 자동 시험 | A | 시험: services/payment-svc/test/settlement-toss-execute.test.ts |
+| J-T51 | ④ | 답을 모르는 지급 요청은 처음 보낸 그대로만 다시… | ④ 보내지 않고 409다 | 자동 시험 | A | 시험: services/payment-svc/test/settlement-toss-execute.test.ts |
+| J-T51 | ⑤ | 답을 모르는 지급 요청은 처음 보낸 그대로만 다시… | ⑤ CS '지급 실패' 건이 하나이고 정산서는 `FAILED`다 | 자동 시험 | A | 시험: services/payment-svc/test/settlement-toss-execute.test.ts |
+| J-T51 | ⑥ | 답을 모르는 지급 요청은 처음 보낸 그대로만 다시… | ⑥ 결제사를 부르지 않고 키도 적지 않는다 | 자동 시험 | A | 시험: services/payment-svc/test/settlement-toss-execute.test.ts |
+| J-T51 | ⑦ | 답을 모르는 지급 요청은 처음 보낸 그대로만 다시… | ⑦ 새 지급일·새 키로 나간다. 연결: FR-062 | 자동 시험 | A | 시험: services/payment-svc/test-int/settlement-toss-payout.int.test.ts, services/payment-svc/test/settlement-toss-execute… |
+| J-T52 | — | 상품 정산서의 반품 배송비(2026-12-28, ADR-0628… | 수수료 없이 `returnFeeAmount` 한 줄로 실려 지급액에 더해진다. 항목이 없는 주도 정산서가 된다. 다시 계산해도 한 번만 싣는다 | 자동 시험 | A | 시험: services/payment-svc/test/settlement.test.ts |
+| J-T53 | ① | 택배 굿즈의 정산 기준일(2026-12-28, ADR-0632… | ① 확정 전과 모르는 주문은 넣지 않고, 확정했으면 확정일이다 | 자동 시험 | A | 시험: services/core-svc/test/merch-escrow.test.ts, services/payment-svc/test-int/merch-path-e2e.int.test.ts |
+| J-T53 | ② | 택배 굿즈의 정산 기준일(2026-12-28, ADR-0632… | ② 받은 날부터 7일이 지난 다음 날, 기록이 없으면 보낸 날부터 15일째다 | 자동 시험 | A | 시험: services/core-svc/test/merch-escrow.test.ts |
+| J-T54 | ① | 사업자 확인을 남기고 풀기(2026-12-30, ADR-0665… | ① 누가 언제가 남고 두 번째는 처음 기록이다 | 자동 시험 | A | 시험: services/core-svc/test-int/f079-seller-profile-review.int.test.ts, services/core-svc/test/business-verification.http… |
+| J-T54 | ② | 사업자 확인을 남기고 풀기(2026-12-30, ADR-0665… | ② 409 `business-info-changed`, 422 `business-info-incomplete`, 403이고 확인 전 그대로다 | 자동 시험 | A | 시험: services/core-svc/test-int/f079-seller-profile-review.int.test.ts, services/core-svc/test/business-verification.http… |
+| J-T54 | ③ | 사업자 확인을 남기고 풀기(2026-12-30, ADR-0665… | ③ 세 값 가운데 하나라도 바뀌면 풀리고, 다른 칸의 변경과 반려는 그대로 둔다 | 자동 시험 | A | 시험: services/core-svc/test-int/f079-seller-profile-review.int.test.ts, services/core-svc/test/business-verification.http… |
+| J-T54 | ④ | 사업자 확인을 남기고 풀기(2026-12-30, ADR-0665… | ④ 쓰지 않음, 바로 채움, 변경 요청 만들기, 409 `seller-change-pending`이다 | 자동 시험 | A | 시험: services/core-svc/test/sale-review-seller.test.ts |
+| J-T54 | ⑤ | 사업자 확인을 남기고 풀기(2026-12-30, ADR-0665… | ⑤ 공연은 심사로 가고 저장된 번호와 확인은 그대로이며, 지급대행 등록도 저장된 값으로 한다 | 자동 시험 | A | 시험: services/core-svc/test-int/sale-review-db.int.test.ts, services/core-svc/test/business-verification.http.test.ts |
+| J-T54 | ⑥ | 사업자 확인을 남기고 풀기(2026-12-30, ADR-0665… | ⑥ 확인 시각과 사람, 확인 전일 때만 단추, 승인하면 풀린다는 안내가 보인다 | 자동 시험 | A | 시험: apps/console-host/src/pages/partners/ui/business-verification.test.mjs |
+| J-T54 | ⑦ | 사업자 확인을 남기고 풀기(2026-12-30, ADR-0665… | ⑦ 검토로 갈 항목을 보내기 전에 알린다 | 자동 시험 | A | 시험: apps/partner/src/_pages/event-wizard/ui/sale-review-flow.test.mjs |
 
 ## docs/security/asvs/settlement.md
 
@@ -231,14 +252,14 @@
 | v5.0.0-1.2.1 | — | L1 | HTTP 응답·HTML·XML 출력은 문맥(HTML 요소·속성·주석, CSS, HTTP 헤더)에 맞게 인코딩해 메시지·문서 구조가 바뀌지 않게 한다. | 자동 시험 | B | 시험: apps/console-host/src/pages/audit/ui/audit-ui.test.mjs, apps/console-host/src/pages/commands/ui/connected/apply-stat… |
 | v5.0.0-1.2.2 | — | L1 | URL을 동적으로 만들 때 신뢰하지 않는 값을 문맥에 맞게 인코딩하고 안전한 프로토콜만 허용한다(`javascript:`·`data:` 금지). | 자동 시험 | B | 시험: services/core-svc/test/notify-webhook.http.test.ts |
 | v5.0.0-1.2.3 | — | L1 | JavaScript·JSON을 동적으로 만들 때 인코딩·이스케이프해 구조가 바뀌지 않게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/support-inquiry-security.http.test.ts… |
-| v5.0.0-1.2.4 | — | L1 | 데이터 조회·DB 쿼리는 파라미터 쿼리, ORM 등으로 SQL 등 DB 주입을 막는다(저장 프로시저 포함). | 자동 시험 | B | 시험: services/ops-svc/test/ops-cases-http.test.ts, services/ops-svc/test/report-adapters.test.ts 외 1곳 |
+| v5.0.0-1.2.4 | — | L1 | 데이터 조회·DB 쿼리는 파라미터 쿼리, ORM 등으로 SQL 등 DB 주입을 막는다(저장 프로시저 포함). | 자동 시험 | B | 시험: services/ops-svc/test/ops-cases-http.test.ts, services/ops-svc/test/report-adapters.test.ts |
 | v5.0.0-1.2.5 | — | L1 | OS 명령 주입을 막고 OS 호출은 파라미터화하거나 명령줄 인코딩을 쓴다. | 해당 없음 | B | 해당 없음(OS 명령을 부르지 않는다. PDF는 라이브러리로 만든다) |
 | v5.0.0-1.2.6 | — | L2 | LDAP 주입을 막는다. | 해당 없음 | B | 해당 없음(LDAP을 쓰지 않는다) |
 | v5.0.0-1.2.7 | — | L2 | XPath 주입을 쿼리 파라미터화·사전 컴파일로 막는다. | 해당 없음 | B | 해당 없음(XPath를 쓰지 않는다) |
 | v5.0.0-1.2.8 | — | L2 | LaTeX 처리기를 안전하게 설정하고(`--shell-escape` 금지) 명령 허용 목록을 쓴다. | 해당 없음 | B | 해당 없음(LaTeX을 쓰지 않는다) |
 | v5.0.0-1.2.9 | — | L2 | 정규식의 특수 문자를 이스케이프해 메타 문자로 해석되지 않게 한다. | 해당 없음 | B | 해당 없음(사용자 값을 정규식에 넣지 않는다. 예금주 비교는 정해 둔 법인 표기 목록과 문자열 비교로 한다, settlement §3) |
 | v5.0.0-1.3.1 | — | L1 | WYSIWYG 편집기 등에서 오는 신뢰하지 않는 HTML 입력은 모두 잘 알려진 안전한 HTML 정화 라이브러리나 프레임워크 기능으로 정화한다. | 해당 없음 | B | 해당 없음(이의 설명·조정 근거는 HTML을 받지 않는 평문이다) |
-| v5.0.0-1.3.2 | — | L1 | `eval()` 같은 동적 코드 실행을 피하고, 불가피하면 사용자 입력을 실행 전에 정화한다. | 자동 시험 | B | 시험: apps/partner/src/_pages/seatmap-editor/security.test.mjs |
+| v5.0.0-1.3.2 | — | L1 | `eval()` 같은 동적 코드 실행을 피하고, 불가피하면 사용자 입력을 실행 전에 정화한다. | 자동 시험 | B | 시험: apps/partner/src/widgets/seatmap-editor/security.test.mjs |
 | v5.0.0-1.3.3 | — | L2 | 위험할 수 있는 문맥에 넘기는 데이터는 그 문맥에 안전한 문자만 허용하고 너무 긴 입력을 자르는 등 미리 정화한다. | 자동 시험 | B | 시험: services/core-svc/test/notify-asvs.test.ts, services/core-svc/test/review-images.http.test.ts 외 8곳 |
 | v5.0.0-1.3.4 | — | L2 | 사용자가 준 SVG는 애플리케이션에 안전한 태그·속성만 담도록 검증하거나 정화한다(`script`·`foreignObject` 제외). | 해당 없음 | B | 해당 없음(SVG나 파일을 받지 않는다) |
 | v5.0.0-1.3.5 | — | L2 | 사용자가 넣은 Markdown·CSS·XSL·BBCode 같은 스크립트·표현식 템플릿 내용을 정화하거나 끈다. | 해당 없음 | B | 해당 없음(이의 설명·조정 근거를 Markdown 같은 형식으로 해석하지 않고 평문으로만 보인다) |
@@ -252,18 +273,18 @@
 | v5.0.0-1.4.2 | — | L2 | 부호·범위·입력 검증으로 정수 오버플로를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test/media-rules.test.ts 외 2곳 |
 | v5.0.0-1.4.3 | — | L2 | 할당한 메모리와 자원을 해제하고 해제된 참조를 지워 use-after-free를 막는다. | 해당 없음 | B | 해당 없음(메모리 관리 언어만 쓴다) |
 | v5.0.0-1.5.1 | — | L1 | XML 파서를 제한적으로 설정하고 외부 엔터티 해석 같은 위험 기능을 꺼 XXE를 막는다. | 해당 없음 | B | 해당 없음(XML을 파싱하지 않는다. XLSX는 만들기만 한다) |
-| v5.0.0-1.5.2 | — | L2 | 신뢰하지 않는 데이터의 역직렬화는 허용 객체 타입 목록 등으로 안전하게 처리하고, 안전하지 않다고 알려진 방식은 쓰지 않는다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/sale-policy.http.test.ts 외 5곳 |
+| v5.0.0-1.5.2 | — | L2 | 신뢰하지 않는 데이터의 역직렬화는 허용 객체 타입 목록 등으로 안전하게 처리하고, 안전하지 않다고 알려진 방식은 쓰지 않는다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/cpu-tasks.test.ts 외 6곳 |
 | v5.0.0-2.1.1 | — | L1 | 데이터 항목이 기대 구조에 맞는지 확인하는 입력 검증 규칙을 문서에 정의한다. | 자동 시험 | B | 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/sale-eligibility.http.test.ts 외 3곳 |
-| v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test-int/sale-policy.int.test.ts 외 19곳 |
-| v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | 자동 시험 | B | 시험: services/core-svc/test-int/home.int.test.ts, services/core-svc/test/fan-notify-http.test.ts 외 13곳 |
+| v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test-int/sale-policy.int.test.ts 외 18곳 |
+| v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | 자동 시험 | B | 시험: services/core-svc/test-int/home.int.test.ts, services/core-svc/test/fan-notify-http.test.ts 외 12곳 |
 | v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/core-svc/test-int/f079-partner-result.int.test.ts, services/core-svc/test-int/seatmap-import.int.test.ts 외… |
 | v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | 자동 시험 | B | 시험: services/ops-svc/test/contract-surface.test.ts, services/payment-svc/test/settlement-payout-registration.test.ts |
-| v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/core-svc/test-int/catalog.int.test.ts, services/core-svc/test-int/production-image.int.test.ts 외 40곳 |
+| v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/core-svc/test-int/catalog.int.test.ts, services/core-svc/test-int/production-image.int.test.ts 외 39곳 |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/core-svc/test/notify-webhook.http.test.ts, services/core-svc/test/shop-order.http.test.ts 외 8곳 |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-call-guard.int.test.ts, services/payment-svc/test-int/payment-entry-pause-judg… |
 | v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/partner-inbox.int.test.ts, services/core-svc/test-int/partner-urgent-notice.int.test.ts… |
 | v5.0.0-2.3.4 | — | L2 | 한정 수량 자원이 로직 조작으로 이중 예약되지 않도록 업무 수준 잠금을 쓴다. | 자동 시험 | B | 시험: services/core-svc/test-int/notify-partner.int.test.ts, services/core-svc/test-int/partner-inbox-settle.int.test.ts… |
-| v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | 자동 시험 | B | 시험: services/core-svc/test-int/search-read-model.int.test.ts, services/core-svc/test/review-images.http.test.ts 외 21곳 |
+| v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | 자동 시험 | B | 시험: services/core-svc/test-int/search-read-model.int.test.ts, services/core-svc/test/review-images.http.test.ts 외 20곳 |
 | v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/payment-svc/test/settlement-export.test.ts |
 | v5.0.0-3.2.2 | — | L1 | HTML이 아니라 글로 보일 내용은 `textContent` 같은 안전한 렌더링 함수로 다룬다. | 자동 시험 | B | 시험: apps/console-host/src/pages/bot-review/ui/wiring.test.mjs, apps/console-host/src/pages/cancellation/model/live.test… |
 | v5.0.0-3.3.1 | — | L1 | 쿠키에 `Secure`를 두고, `__Host-`를 쓰지 않으면 이름에 `__Secure-` 접두사를 붙인다. | 자동 시험 | B | 시험: services/identity-svc/test/admin-login-http.test.ts, services/identity-svc/test/http.test.ts 외 1곳 |
@@ -276,12 +297,12 @@
 | v5.0.0-3.4.4 | — | L2 | 모든 응답에 `X-Content-Type-Options: nosniff`를 둔다. | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs |
 | v5.0.0-3.4.5 | — | L2 | 리퍼러 정책을 둬 URL 경로·쿼리 같은 기술적 민감 데이터가 `Referer` 헤더로 제3자 서비스에 새지 않게 한다. | 자동 시험 | B | 시험: packages/config/headers/headers.test.mjs |
 | v5.0.0-3.4.6 | — | L2 | 모든 HTTP 응답에 CSP `frame-ancestors`를 둬 기본적으로 끼워 넣을 수 없게 하고, 필요한 자원만 끼워 넣기를… | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs |
-| v5.0.0-3.5.1 | — | L1 | CORS 사전 요청에 기대지 않는다면 민감 기능 요청이 애플리케이션에서 왔는지 확인한다(위조 방지 토큰, safelisted가 아닌 헤더 요구 등). | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts |
+| v5.0.0-3.5.1 | — | L1 | CORS 사전 요청에 기대지 않는다면 민감 기능 요청이 애플리케이션에서 왔는지 확인한다(위조 방지 토큰, safelisted가 아닌 헤더 요구 등). | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test/seatmap-warnings.http.test.ts |
 | v5.0.0-3.5.2 | — | L1 | CORS 사전 요청에 기댄다면 사전 요청을 일으키지 않는 요청으로 그 기능을 부를 수 없게 한다(`Origin`·`Content-Type` 확인 등). | 자동 시험 | B | 시험: services/ops-svc/test/contract-surface.test.ts, services/payment-svc/test/settlement-payout-account.http.test.ts |
-| v5.0.0-3.5.3 | — | L1 | 민감 기능은 GET·HEAD·OPTIONS 같은 안전 메서드가 아닌 POST·PUT·PATCH·DELETE 같은 메서드로 부르거나, `Sec-Fetch-*`… | 자동 시험 | B | 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/seatmap-templates.http.test.ts 외 6곳 |
+| v5.0.0-3.5.3 | — | L1 | 민감 기능은 GET·HEAD·OPTIONS 같은 안전 메서드가 아닌 POST·PUT·PATCH·DELETE 같은 메서드로 부르거나, `Sec-Fetch-*`… | 자동 시험 | B | 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/seatmap-templates.http.test.ts 외 3곳 |
 | v5.0.0-3.5.4 | — | L2 | 서로 다른 애플리케이션을 다른 호스트 이름에 둬 동일 출처 정책의 제한을 쓴다. | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs |
 | v5.0.0-3.5.5 | — | L2 | `postMessage`로 받은 메시지는 출처를 믿을 수 없거나 형식이 틀리면 버린다. | 해당 없음 | B | 해당 없음: 정산 화면은 창 메시지(`postMessage`)를 받지 않는다. 토스페이먼츠 상점관리자와 포트원 콘솔은 운영자가 따로 연다 |
-| v5.0.0-3.7.1 | — | L2 | 지원이 끝났거나 안전하지 않은 클라이언트 기술(플러그인, Flash 등)을 쓰지 않는다. | 자동 시험 | B | 시험: tools/web-checks/console-csp/console.spec.mjs, tools/web-checks/console-csp/partner.spec.mjs 외 1곳 |
+| v5.0.0-3.7.1 | — | L2 | 지원이 끝났거나 안전하지 않은 클라이언트 기술(플러그인, Flash 등)을 쓰지 않는다. | 자동 시험 | B | 시험: tools/web-checks/console-csp/console.spec.mjs, tools/web-checks/console-csp/partner.spec.mjs |
 | v5.0.0-3.7.2 | — | L2 | 애플리케이션이 통제하지 않는 다른 호스트로 자동 이동시킬 때는 허용 목록에 있는 곳으로만 보낸다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-checkout.int.test.ts, services/payment-svc/test-int/payment-merch-grpc.int.tes… |
 | v5.0.0-4.1.1 | — | L1 | 본문이 있는 모든 HTTP 응답에 실제 내용과 맞는 `Content-Type`을 두고, 텍스트·XML처럼 IANA 미디어 타입이 정하는 경우 안전한 문자… | 자동 시험 | B | 시험: services/core-svc/test-int/image-store-s3.int.test.ts, services/core-svc/test/support-inquiry-security.http.test.ts… |
 | v5.0.0-4.1.2 | — | L2 | 브라우저로 직접 여는 사용자 화면만 HTTP에서 HTTPS로 자동 리디렉션하고, 그 밖의 서비스·엔드포인트는 리디렉션하지 않는다. | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs |
@@ -295,7 +316,7 @@
 | v5.0.0-4.4.4 | — | L2 | 전용 WebSocket 세션 토큰은 인증된 HTTPS 세션으로 처음 받거나 검증한다. | 해당 없음 | B | 해당 없음(WebSocket 미사용) |
 | v5.0.0-8.1.1 | — | L1 | 인가 문서에 호출자 권한과 자원 속성에 따라 기능 수준·데이터 수준 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: services/core-svc/test-int/search-read-model.int.test.ts, services/core-svc/test-int/search-zero-queries.int.test.ts… |
 | v5.0.0-8.1.2 | — | L2 | 인가 문서에 호출자 권한과 자원 속성(상태 등)에 따라 필드 수준 읽기·쓰기 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: services/core-svc/test/notify-webhook.http.test.ts, services/ops-svc/test-int/fraud-graph-clickhouse.int.test.ts 외… |
-| v5.0.0-8.2.1 | — | L1 | 기능 접근을 명시적 권한이 있는 호출자로 제한한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/admin-accounts.int.test.ts, services/ops-svc/test-int/provision-ledger-purge.int.test.ts… |
+| v5.0.0-8.2.1 | — | L1 | 기능 접근을 명시적 권한이 있는 호출자로 제한한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/admin-accounts.int.test.ts, services/ops-svc/test-int/fraud-retention.int.test.ts 외 32곳 |
 | v5.0.0-8.2.2 | — | L1 | 데이터 접근을 그 데이터 항목에 명시적 권한이 있는 호출자로 제한해 IDOR·BOLA를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/fraud-appeal-notice.int.test.ts, services/core-svc/test-int/idempotency-rls.int.test.ts… |
 | v5.0.0-8.2.3 | — | L2 | 필드 수준 접근을 그 필드에 명시적 권한이 있는 호출자로 제한해 BOPLA를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/f073-seller-alias.int.test.ts, services/core-svc/test-int/f079-partner-result.int.test.ts… |
 | v5.0.0-8.3.1 | — | L1 | 인가 규칙을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 쪽 제어에 기대지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/merch-refund-ops.test.ts, services/core-svc/test/notify-asvs.test.ts 외 10곳 |
@@ -306,8 +327,8 @@
 | v5.0.0-11.2.2 | — | L2 | 난수·인증 암호화·MAC·해시 알고리즘, 키 길이, 라운드, 암호와 운용 모드를 언제든 바꿀 수 있고 키·비밀번호 교체와 데이터 재암호화도 할 수 있게… | 자동 시험 | B | 시험: services/core-svc/test/notify-webhook.http.test.ts, services/ops-svc/test/audit-mac.test.ts 외 2곳 |
 | v5.0.0-11.2.3 | — | L2 | 모든 암호 기본 요소가 최소 128비트 보안 강도를 갖는다. | 자동 시험 | B | 시험: services/core-svc/test/push-crypto.test.ts, services/ops-svc/test/audit-checkpoint-bytes.test.ts 외 2곳 |
 | v5.0.0-11.3.1 | — | L1 | ECB 같은 안전하지 않은 블록 모드와 PKCS#1 v1.5 같은 약한 패딩을 쓰지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/notify-asvs.test.ts, services/ops-svc/test/source-rules.test.ts 외 4곳 |
-| v5.0.0-11.3.2 | — | L1 | AES-GCM처럼 승인된 암호와 운용 모드만 쓴다. | 자동 시험 | B | 시험: services/core-svc/test/notify-asvs.test.ts, services/ops-svc/test/source-rules.test.ts 외 2곳 |
-| v5.0.0-11.3.3 | — | L2 | 암호화한 데이터를 인증 암호화(또는 승인된 암호와 MAC의 조합)로 무단 변경에서 보호한다. | 자동 시험 | B | 시험: services/core-svc/test/notify-asvs.test.ts, services/ops-svc/test-int/audit-chain-mac.int.test.ts 외 6곳 |
+| v5.0.0-11.3.2 | — | L1 | AES-GCM처럼 승인된 암호와 운용 모드만 쓴다. | 자동 시험 | B | 시험: services/core-svc/test-int/missing-notices.int.test.ts, services/core-svc/test/notify-asvs.test.ts 외 3곳 |
+| v5.0.0-11.3.3 | — | L2 | 암호화한 데이터를 인증 암호화(또는 승인된 암호와 MAC의 조합)로 무단 변경에서 보호한다. | 자동 시험 | B | 시험: services/core-svc/test-int/missing-notices.int.test.ts, services/core-svc/test/notify-asvs.test.ts 외 7곳 |
 | v5.0.0-11.4.1 | — | L1 | 서명·HMAC·KDF·난수 생성 등 일반 암호 용도에는 승인된 해시 함수만 쓰고 MD5 같은 금지 함수는 쓰지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/webhook-dispatcher.test.ts, services/ops-svc/test/audit-mac.test.ts 외 4곳 |
 | v5.0.0-11.4.2 | — | L2 | 비밀번호는 현재 권고 파라미터를 적용한 승인된 비밀번호 해시 함수로 저장한다. | 해당 없음 | B | 해당 없음(이 기능은 비밀번호를 저장하지 않는다. 관리자 비밀번호는 계정·인증 추적 표에서 다룬다) |
 | v5.0.0-11.4.3 | — | L2 | 서명·데이터 인증·무결성에 쓰는 해시는 충돌 저항성과 알맞은 출력 길이를 갖추고, 출력은 충돌 저항이 필요하면 256비트 이상, 제2 역상 저항만 필요하면… | 자동 시험 | B | 시험: services/core-svc/test/webhook-dispatcher.test.ts, services/ops-svc/test/audit-checkpoint-bytes.test.ts 외 1곳 |
@@ -330,7 +351,7 @@
 | v5.0.0-13.2.4 | — | L2 | 애플리케이션이 통신할 수 있는 외부 자원의 허용 목록을 정의한다. | 자동 시험 | B | 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts |
 | v5.0.0-13.2.5 | — | L2 | 서버가 요청을 보내거나 자원을 불러올 수 있는 대상의 허용 목록을 설정한다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/https-transport.test.ts 외 4곳 |
 | v5.0.0-13.3.1 | — | L2 | 키 보관소 같은 비밀 관리 도구로 백엔드 비밀을 안전하게 만들고 저장·접근 통제·폐기하며, 소스 코드와 빌드 산출물에 비밀을 넣지 않고, L3는 HSM 같은… | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-kms.int.test.ts, services/payment-svc/test-int/payment-process.int.test.ts 외… |
-| v5.0.0-13.3.2 | — | L2 | 비밀 자산 접근은 최소 권한 원칙을 따른다. | ID만 | B | 다른 곳 시험: deploy/workloads/test/workloads.test.mjs, packages/platform/test/public-object-store.test.ts 외 17곳 (영역:… |
+| v5.0.0-13.3.2 | — | L2 | 비밀 자산 접근은 최소 권한 원칙을 따른다. | ID만 | B | 다른 곳 시험: deploy/workloads/test/workloads.test.mjs, packages/platform/test/public-object-store.test.ts 외 18곳 (영역:… |
 | v5.0.0-13.4.1 | — | L1 | 배포물에 `.git`·`.svn` 같은 소스 관리 메타데이터가 없거나, 있어도 외부와 애플리케이션 모두 접근할 수 없다. | 자동 시험 | B | 시험: tools/ci/image-smoke.test.mjs |
 | v5.0.0-13.4.2 | — | L2 | 운영 환경의 모든 구성요소에서 디버그 모드를 끈다. | 자동 시험 | B | 시험: packages/platform/test/problem.test.ts |
 | v5.0.0-13.4.3 | — | L2 | 의도한 경우가 아니면 웹 서버가 디렉터리 목록을 보여 주지 않는다. | 자동 시험 | B | 시험: services/payment-svc/test/settlement-security-baseline.test.ts |
@@ -339,19 +360,19 @@
 | v5.0.0-14.1.1 | — | L2 | 애플리케이션이 만들고 처리하는 민감 데이터를 Base64·JWT 본문처럼 인코딩만 된 것까지 모두 찾아, 따라야 할 데이터 보호·개인정보 법규와 표준을 반영한… | 자동 시험 | B | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/ops-svc/test/security-documents.test.ts |
 | v5.0.0-14.1.2 | — | L2 | 보호 등급마다 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, DB 수준 암호화, 개인정보 보호 기술 같은 보호 요구사항을… | 자동 시험 | B | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/core-svc/test/notify-canon-rules.test.ts 외 2곳 |
 | v5.0.0-14.2.1 | — | L1 | 민감 데이터는 HTTP 본문이나 헤더로만 서버에 보내고 URL·쿼리 문자열에 넣지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/notify-worker.test.ts 외 2곳 |
-| v5.0.0-14.2.2 | — | L2 | 민감 데이터가 로드밸런서·애플리케이션 캐시 같은 서버 구성요소에 캐시되지 않게 하거나 사용 뒤 안전하게 지운다. | 자동 시험 | B | 시험: services/core-svc/test-int/partner-home.int.test.ts, services/core-svc/test-int/seatmap-save.int.test.ts 외 8곳 |
+| v5.0.0-14.2.2 | — | L2 | 민감 데이터가 로드밸런서·애플리케이션 캐시 같은 서버 구성요소에 캐시되지 않게 하거나 사용 뒤 안전하게 지운다. | 자동 시험 | B | 시험: services/core-svc/test-int/partner-home.int.test.ts, services/core-svc/test-int/seatmap-save.int.test.ts 외 7곳 |
 | v5.0.0-14.2.3 | — | L2 | 정의된 민감 데이터를 신뢰하지 않는 제3자(사용자 추적 도구 등)에게 보내지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/notify-asvs.test.ts, services/core-svc/test/search.http.test.ts 외 3곳 |
-| v5.0.0-14.2.4 | — | L2 | 보호 등급 문서에 정한 대로 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, 개인정보 보호 기술을 구현한다. | 자동 시험 | B | 시험: services/core-svc/test-int/notify-partner.int.test.ts, services/core-svc/test-int/sale-eligibility.int.test.ts 외 16곳 |
+| v5.0.0-14.2.4 | — | L2 | 보호 등급 문서에 정한 대로 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, 개인정보 보호 기술을 구현한다. | 자동 시험 | B | 시험: services/core-svc/test-int/missing-notices.int.test.ts, services/core-svc/test-int/notify-partner.int.test.ts 외 19곳 |
 | v5.0.0-14.3.1 | — | L1 | 클라이언트나 세션이 끝나면 브라우저 DOM 같은 클라이언트 저장소에서 인증 뒤 받은 데이터를 지우고, 서버에 연결되지 않을 때도 클라이언트가 스스로 지울 수… | 미검증 | B | 콘솔 · 관제 로그아웃 뒤 화면 자료가 지워지는지 보는 시험이 없다. 파트너는 SA-08이 본다 |
-| v5.0.0-14.3.2 | — | L2 | 민감 데이터가 브라우저에 캐시되지 않게 `Cache-Control: no-store` 등 캐시 방지 헤더를 둔다. | 자동 시험 | B | 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/notify-asvs.test.ts 외 6곳 |
-| v5.0.0-14.3.3 | — | L2 | 브라우저 저장소(localStorage, sessionStorage, IndexedDB, 쿠키)에 세션 토큰 말고는 민감 데이터를 두지 않는다. | 자동 시험 | B | 시험: apps/console-host/src/pages/settlements/storage.test.mjs, apps/partner/src/_pages/partner-auth/ui/invite-wiring.test… |
+| v5.0.0-14.3.2 | — | L2 | 민감 데이터가 브라우저에 캐시되지 않게 `Cache-Control: no-store` 등 캐시 방지 헤더를 둔다. | 자동 시험 | B | 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/notify-asvs.test.ts 외 7곳 |
+| v5.0.0-14.3.3 | — | L2 | 브라우저 저장소(localStorage, sessionStorage, IndexedDB, 쿠키)에 세션 토큰 말고는 민감 데이터를 두지 않는다. | 자동 시험 | B | 시험: apps/console-host/src/pages/settlements/storage.test.mjs, apps/partner/src/_pages/partner-auth/invite-screen.test.mj… |
 | v5.0.0-15.1.1 | — | L1 | 취약한 서드파티 구성요소와 라이브러리 갱신의 위험 기반 조치 기한을 문서에 정한다. | 자동 시험 | B | 시험: tools/ci/audit-locks.test.mjs, tools/ci/vuln-deadline.test.mjs |
 | v5.0.0-15.1.2 | — | L2 | 모든 서드파티 라이브러리의 목록(SBOM)을 유지하고, 미리 정한 믿을 수 있고 계속 관리되는 저장소에서 오는지 확인한다. | 자동 시험 | B | 시험: tools/ci/sbom-find.test.mjs |
 | v5.0.0-15.1.3 | — | L2 | 시간이 오래 걸리거나 자원을 많이 쓰는 기능을 문서에 밝히고, 그 남용으로 가용성을 잃지 않는 방법과 응답 만들기가 호출자의 시간 초과보다 길어지지 않게 하는… | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/ops-svc/test-int/f021-review-deadline.int.test.ts 외… |
 | v5.0.0-15.2.1 | — | L1 | 문서에 정한 갱신·조치 기한을 넘긴 구성요소가 없다. | 자동 시험 | B | 시험: tools/ci/audit-locks.test.mjs, tools/ci/min-versions.test.mjs |
 | v5.0.0-15.2.2 | — | L2 | 시간이 오래 걸리거나 자원을 많이 쓰는 기능에 문서대로 가용성 방어를 구현한다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/https-transport.test.ts 외 3곳 |
 | v5.0.0-15.2.3 | — | L2 | 운영 환경에는 필요한 기능만 두고 시험 코드·예제·개발 기능을 노출하지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/notify-provider-config.test.ts, services/ops-svc/test/contract-surface.test.ts 외 3곳 |
-| v5.0.0-15.3.1 | — | L1 | 데이터 객체에서 필요한 필드만 돌려준다. | 자동 시험 | B | 시험: services/core-svc/test/notify-webhook.http.test.ts, services/ops-svc/test/compliance-canon-scenarios.test.ts 외 4곳 |
+| v5.0.0-15.3.1 | — | L1 | 데이터 객체에서 필요한 필드만 돌려준다. | 자동 시험 | B | 시험: services/core-svc/test/notify-webhook.http.test.ts, services/ops-svc/test/compliance-canon-scenarios.test.ts 외 5곳 |
 | v5.0.0-15.3.2 | — | L2 | 백엔드가 외부 URL을 부를 때 의도하지 않은 리디렉션을 따라가지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/https-transport.test.ts, services/core-svc/test/notify-canon-rules.test.ts 외 3곳 |
 | v5.0.0-15.3.3 | — | L2 | 컨트롤러·액션마다 허용 필드를 제한해 대량 할당 공격을 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-save.int.test.ts, services/core-svc/test/notify-asvs.test.ts 외 5곳 |
 | v5.0.0-15.3.4 | — | L2 | 모든 프록시·미들웨어가 사용자의 원래 IP를 최종 사용자가 조작할 수 없는 신뢰 필드로 넘기고, 애플리케이션·웹 서버는 그 값을 로그와 레이트 리밋 같은 보안… | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs |
@@ -359,7 +380,7 @@
 | v5.0.0-15.3.6 | — | L2 | 프로토타입 오염을 막도록 JavaScript를 작성한다(객체 리터럴 대신 `Set`·`Map` 등). | 자동 시험 | B | 시험: services/ops-svc/test/contract-surface.test.ts, services/payment-svc/test/portone-gateway.test.ts 외 1곳 |
 | v5.0.0-15.3.7 | — | L2 | HTTP 파라미터 오염 공격을 막는다. | 자동 시험 | B | 시험: services/ops-svc/test/contract-surface.test.ts, services/ops-svc/test/receivable-list.test.ts 외 2곳 |
 | v5.0.0-16.1.1 | — | L2 | 기술 스택의 계층마다 어떤 이벤트를 어떤 형식으로 기록하는지, 로그를 어디에 두고 어디에 쓰는지, 접근을 어떻게 통제하는지, 얼마나 보관하는지를 적은 로그… | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/search-removal.test.ts 외 2곳 |
-| v5.0.0-16.2.1 | — | L2 | 로그 항목에 언제, 어디서, 누가, 무엇을 같은 조사용 메타데이터를 넣는다. | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test/support-inquiry-security.http.test.t… |
+| v5.0.0-16.2.1 | — | L2 | 로그 항목에 언제, 어디서, 누가, 무엇을 같은 조사용 메타데이터를 넣는다. | 자동 시험 | B | 시험: services/core-svc/test-int/production-image-moderation.int.test.ts, services/core-svc/test-int/production-image.int… |
 | v5.0.0-16.2.2 | — | L2 | 로그 구성요소의 시각을 동기화하고 UTC 또는 시간대 오프셋을 쓴다. | 자동 시험 | B | 시험: services/ops-svc/test-int/ops-readiness.int.test.ts, services/ops-svc/test/readiness-http.test.ts |
 | v5.0.0-16.2.3 | — | L2 | 로그 목록에 적힌 파일과 서비스로만 로그를 저장·전송한다. | 다른 단계 | B | 구간 5(인프라 구축) · 위와 같다 |
 | v5.0.0-16.2.4 | — | L2 | 쓰고 있는 로그 처리기가 로그를 읽고 서로 연관 지을 수 있게 하고, 되도록 공통 로그 형식을 쓴다. | 자동 시험 | B | 시험: services/core-svc/test/support-inquiry-security.http.test.ts, services/ops-svc/test/ops-event-log.test.ts |
@@ -371,10 +392,10 @@
 | v5.0.0-16.4.1 | — | L2 | 모든 로그 구성요소가 로그 주입을 막도록 데이터를 인코딩한다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/notify-asvs.test.ts 외 2곳 |
 | v5.0.0-16.4.2 | — | L2 | 로그를 권한 없는 접근과 수정에서 보호한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/access-log-retention.int.test.ts, services/ops-svc/test-int/audit-chain-mac.int.test.ts 외… |
 | v5.0.0-16.4.3 | — | L2 | 로그를 분석·탐지·경보용으로 논리적으로 분리된 시스템에 안전하게 보낸다. | 자동 시험 | B | 시험: services/ops-svc/test-int/access-log-retention.int.test.ts, services/ops-svc/test/audit-admin-access.test.ts |
-| v5.0.0-16.5.1 | — | L2 | 예상하지 못한 오류나 보안상 민감한 오류에는 일반 메시지를 돌려주고 내부 정보를 드러내지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/support-inquiry-security.http.test.ts 외 2곳 |
+| v5.0.0-16.5.1 | — | L2 | 예상하지 못한 오류나 보안상 민감한 오류에는 일반 메시지를 돌려주고 내부 정보를 드러내지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/support-inquiry-security.http.test.ts 외 1곳 |
 | v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | 자동 시험 | B | 시험: services/core-svc/test-int/partner-inbox-settle.int.test.ts, services/core-svc/test/home-cache.test.ts 외 42곳 |
 | v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/image-job.int.test.ts, services/core-svc/test-int/image-worker.int.test.ts 외 65곳 |
-| v5.0.0-2.3.5 | — | L3 | 고가치 업무 흐름에는 여러 사람의 승인을 요구한다. | 자동 시험 | B | 시험: services/ops-svc/test/command-lifecycle-http.test.ts |
+| v5.0.0-2.3.5 | — | L3 | 고가치 업무 흐름에는 여러 사람의 승인을 요구한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/event-cancellations.int.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts |
 | v5.0.0-11.2.4 | — | L3 | 모든 암호 연산을 상수 시간으로 하고 비교·계산·반환에서 조기 종료하지 않아 정보가 새지 않게 한다. | 자동 시험 | B | 시험: services/core-svc/test/internal-sale-config-token-boot.test.ts, services/core-svc/test/notify-asvs.test.ts |
 | v5.0.0-13.1.4 | — | L3 | 보안에 핵심인 비밀과 그 교체 일정을 위협 모델에 따라 문서로 정한다. | 자동 시험 | B | 시험: services/payment-svc/test/settlement-security-baseline.test.ts |
 | v5.0.0-14.2.6 | — | L3 | 기능에 필요한 최소한의 민감 데이터만 돌려주고, 전체가 필요하면 사용자가 일부러 볼 때가 아니면 화면에서 가린다. | 자동 시험 | B | 시험: services/core-svc/test-int/partner-inbox-settle.int.test.ts, services/core-svc/test-int/partner-inbox.int.test.ts 외… |

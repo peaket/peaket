@@ -5,8 +5,8 @@
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 2 |
-| B | 281 | 0 | 2 | 2 | 1 | 5 | 0 | 19 | 0 | 310 |
-| 합계 | 281 | 0 | 2 | 2 | 3 | 5 | 0 | 19 | 0 | 312 |
+| B | 324 | 3 | 2 | 2 | 1 | 5 | 0 | 19 | 0 | 356 |
+| 합계 | 324 | 3 | 2 | 2 | 3 | 5 | 0 | 19 | 0 | 358 |
 
 ## docs/features/offline-gate.md
 
@@ -51,9 +51,19 @@
 | O-T29 | ⑥ | 입장 기록 마감(규칙은 §7.3 'GAT-180 마감 규칙', 추천… | ⑥ core-svc 내부 입구가 503이면 마감은 ticket-svc에 남고 되살린 뒤 다시 보내 채워진다. core-svc 판매 설정을 읽지 못하면 그 회차는… | 자동 시험 | B | 시험: services/ticket-svc/test-int/entry-close-start.int.test.ts, services/ticket-svc/test-int/entry-close.int.test.ts 외… |
 | O-T30 | — | 변경분 일련번호 | 같은 회차에 동시에 들어온 두 변경 트랜잭션도 `scanner_seq` 카운터 행에서 차례로 번호를 받아 번호 순서와 커밋 순서가 같고, 스캐너가 둘 다… | 자동 시험 | B | 시험: services/ticket-svc/test-int/scanner-gate.int.test.ts |
 | O-T31 | — | 기기 배치 권한 | 일반 스태프가 배치를 바꾸면 403이다. 재입장을 허용하지 않는 회차에 퇴장 모드로 배치하면 422다. | 자동 시험 | B | 시험: apps/console-host/test/scanner-devices-phone.test.ts |
-| O-T32 | — | 입장용 휴대폰 등록 | 데스크톱으로 보이는 브라우저에서 월렛을 열면 키를 만들지 않고 휴대폰 등록을 안내한다. 휴대폰에서 등록하면 QR이 나온다. | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/platform.test.mjs, tools/web-checks/reflow/wallet-enroll.spec.mjs |
+| O-T32 | — | 입장 기기 자동 등록(2026-12-19 ADR-0493이 티켓마다… | 데스크톱 브라우저에서 월렛을 열면 누르지 않아도 이 브라우저가 계정 입장 기기로 한 번 등록되고(`platform` desktop), 꺼낼 수 없는 키 하나가… | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/platform.test.mjs |
 | O-T33 | — | QR v1 형식 | 지원하지 않는 형식 버전은 '유효하지 않은 QR', 폐기된 keyId는 '옛 QR', 서명이 맞지 않으면 '위조 의심'으로 사유가 나뉜다. | 자동 시험 | B | 시험: apps/scanner/test/judge.test.ts, apps/scanner/test/qr-v1.test.ts |
-| O-T34 | — | 예외 통과 | 책임자 세션만 예외 통과를 할 수 있다. 사유·메모·책임자 계정이 기록되고, CS 처리함의 사후 검토에 오른다. 대리 승인 세션에는 버튼이 없고, API로… | 자동 시험 | B | 시험: services/ticket-svc/test/scanner-gate-http.test.ts |
+| O-T34 | ③ | 예외 통과 | ③ 입장 기록을 마감하기 전에는 CS 건이 없고, 마감 뒤 표시마다 건 하나가 생기며, 끊겼다 이어져도 하나다 | 자동 시험 | B | 시험: services/ticket-svc/test/override-review-store-contract.ts, services/ticket-svc/test/override-review.test.ts |
+| O-T34 | ④ | 예외 통과 | ④ '정상'·'부적정'을 적으면 미처리 수에서 빠진다 | 자동 시험 | B | 시험: services/ticket-svc/test/override-review-store-contract.ts |
+| O-T34 | ⑤ | 예외 통과 | ⑤ 같은 결과는 다시 받고 다른 결과는 덮지 않는다 | 자동 시험 | B | 시험: services/ticket-svc/test/override-review-store-contract.ts |
+| O-T34 | ⑥ | 예외 통과 | ⑥ 대조 자료에 사유·메모·책임자 차례가 있고 계정은 없다 | 자동 시험 | B | 시험: services/ticket-svc/test/override-review-store-contract.ts |
+| O-T34 | ⑦ | 예외 통과 | ⑦ 결과 적기는 ops-svc만 부른다 | 자동 시험 | B | 시험: services/ticket-svc/test/gate-flag-review-grpc.test.ts |
+| O-T34 | ⑧ | 예외 통과 | ⑧ 예외 통과를 한 책임자는 자기 표시를 처리하지 못하고(404), '내 예외 통과'에는 기록마다 한 줄로 검토 결과가 보인다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/gate-flag-review.int.test.ts |
+| O-T34 | ⑨ | 예외 통과 | ⑨ 건의 기한은 마감 뒤 3영업일이고 결과가 건·감사 기록에 남는다 | 자동 시험 | B | 시험: services/ops-svc/test-int/abuse-handover.int.test.ts, services/ops-svc/test/override-review-cases.test.ts |
+| O-T34 | ⑩ | 예외 통과 | ⑩ ticket-svc에 닿지 못하면 건은 열린 채고, 이어진 뒤 같은 결과로 끝난다 | 자동 시험 | B | 시험: services/ops-svc/test-int/abuse-handover.int.test.ts, services/ops-svc/test/override-review-cases.test.ts |
+| O-T34 | ⑪ | 예외 통과 | ⑪ operator·commander·viewer는 403이다 | 자동 시험 | B | 시험: services/ops-svc/test/override-review-cases.test.ts |
+| O-T34 | ⑫ | 예외 통과 | ⑫ 결과를 고르지 않으면 닫을 수 없다 | 자동 시험 | B | 시험: services/ops-svc/test/override-review-cases.test.ts |
+| O-T34 | ⑬ | 예외 통과 | ⑬ 관제 화면에서 결과를 골라 닫는다 | 자동 시험 | B | 시험: apps/console-host/src/pages/cs-inbox/ui/entry-review.test.mjs |
 | O-T35 | ① | 기기 인증만 요구하는 쓰기 경로(기기 승인 요청·토큰·스캔 올리기·기기… | ①는 403이다. 확인 코드가 만들어지지 않고 기록도 저장되지 않는다. | 자동 시험 | B | 시험: packages/platform/test/scanner-auth-f055.test.ts, services/identity-svc/test/scanner-authorization-http.test.ts 외 1곳 |
 | O-T35 | ② | 기기 인증만 요구하는 쓰기 경로(기기 승인 요청·토큰·스캔 올리기·기기… | ②는 403이다. 확인 코드가 만들어지지 않고 기록도 저장되지 않는다. | 자동 시험 | B | 시험: packages/platform/test/scanner-auth-f055.test.ts, services/identity-svc/test/scanner-authorization-http.test.ts 외 1곳 |
 | O-T35 | ③ | 기기 인증만 요구하는 쓰기 경로(기기 승인 요청·토큰·스캔 올리기·기기… | ③은 415다. | 자동 시험 | B | 시험: services/identity-svc/test/scanner-authorization-http.test.ts, services/ticket-svc/test/scanner-origin.test.ts |
@@ -113,11 +123,11 @@
 | O-T49 | ⑤ | 월렛 재발급 화면 흐름(추천 적용 2026-11-23, ADR-0363… | ⑤ '저장소 유실, 입장 시작 뒤' 안내 글이 보이고 키는 이 기기에 남지 않는다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/reauth-return.test.mjs |
 | O-T49 | ⑥ | 월렛 재발급 화면 흐름(추천 적용 2026-11-23, ADR-0363… | ⑥ `reason: ISSUE`와 토큰으로 한 번 나간다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/reauth-return.test.mjs |
 | O-T49 | ⑦ | 월렛 재발급 화면 흐름(추천 적용 2026-11-23, ADR-0363… | ⑦ 표시가 없어 다시 보내지 않는다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/reauth-return.test.mjs |
-| O-T50 | ① | iOS·홈 화면 안내와 영속 저장소(추천 적용 2026-11-23… | ① 키를 만들지 않고 "홈 화면에 추가한 앱에서 등록하세요"와 [ 방법 보기 ]·( 그래도 이 브라우저에 등록 › )가 보이며 등록 요청이 0건이다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/platform.test.mjs, tools/web-checks/reflow/wallet-enroll.spec.mjs |
-| O-T50 | ② | iOS·홈 화면 안내와 영속 저장소(추천 적용 2026-11-23… | ② 안내 없이 등록한다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/platform.test.mjs |
-| O-T50 | ③ | iOS·홈 화면 안내와 영속 저장소(추천 적용 2026-11-23… | ③ 등록하고 `persist()`를 한 번 부른다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/platform.test.mjs, tools/web-checks/reflow/wallet-enroll.spec.mjs |
-| O-T50 | ④ | iOS·홈 화면 안내와 영속 저장소(추천 적용 2026-11-23… | ④ SCR-058로 보낸다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/platform.test.mjs |
-| O-T50 | ⑤ | iOS·홈 화면 안내와 영속 저장소(추천 적용 2026-11-23… | ⑤ 열 때마다 `persist()`를 부르고 결과가 `meta.persistGranted`에 남는다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/platform.test.mjs |
+| O-T50 | ① | 브라우저마다의 자동 등록과 영속 저장소(2026-12-19… | ① 묻지 않고 한 번 등록하고 QR이 나온다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/platform.test.mjs |
+| O-T50 | ② | 브라우저마다의 자동 등록과 영속 저장소(2026-12-19… | ② 키를 만들지 않고 등록 요청도 0건이며 까닭과 지원 브라우저를 알리고 주소를 복사하게 한다. 티켓은 그대로 보인다 … 와 같되 SCR-058로 가는 길을 준다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/platform.test.mjs |
+| O-T50 | ③ | 브라우저마다의 자동 등록과 영속 저장소(2026-12-19… | ③ `persist()`를 부르고 답을 기다리지 않고 등록을 마친다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/platform.test.mjs, tools/web-checks/reflow/wallet-enroll.spec.mjs |
+| O-T50 | ④ | 브라우저마다의 자동 등록과 영속 저장소(2026-12-19… | ④와 같되 SCR-058로 가는 길을 준다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/platform.test.mjs |
+| O-T50 | ⑤ | 브라우저마다의 자동 등록과 영속 저장소(2026-12-19… | ⑤ 같은 키와 같은 `clientDeviceId`로 확인만 하고 기기 수가 늘지 않는다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/platform.test.mjs, tools/web-checks/reflow/wallet-enroll.spec.mjs |
 | O-T51 | ① | 월렛 목록 서버(감독 결정 2026-11-23… | ① A가 지금 보유한 표만 최신 발권순(발권 시각 내림차순, 같으면 티켓 ID 내림차순)으로 오고 B의 표는 없다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/wallet-tickets.int.test.ts, services/ticket-svc/test/wallet-tickets-http.test.ts |
 | O-T51 | ② | 월렛 목록 서버(감독 결정 2026-11-23… | ② 2·2·1장이고 겹치거나 빠진 표가 없으며 마지막 쪽에서만 `nextCursor`가 null이다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/wallet-tickets.int.test.ts, services/ticket-svc/test/wallet-tickets-http.test.ts |
 | O-T51 | ③ | 월렛 목록 서버(감독 결정 2026-11-23… | ③ 뺀 것은 20장 [가정]까지, 0·101은 400, 풀리지 않는 커서는 400 `invalid-query`, B의 표 자리 커서는 A의 표만 준다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/wallet-tickets.int.test.ts, services/ticket-svc/test/wallet-tickets-http.test.ts |
@@ -131,7 +141,7 @@
 | O-T52 | ③ | 월렛 화면의 실제 목록(감독 결정 2026-11-23… | ③ "티켓을 불러오지 못했습니다"와 [ 다시 시도 ]가 보이고, 누르면 다시 부른다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-sync/sync.test.mjs, tools/web-checks/reflow/wallet-live.spec.mjs |
 | O-T52 | ④ | 월렛 화면의 실제 목록(감독 결정 2026-11-23… | ④ 저장된 표를 그대로 보이고 오프라인 배너에 마지막 동기화 시각이 있다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-sync/sync.test.mjs, tools/web-checks/reflow/wallet-live.spec.mjs |
 | O-T52 | ⑤ | 월렛 화면의 실제 목록(감독 결정 2026-11-23… | ⑤ 저장된 표를 그리지 않고 로그인 화면(SCR-004)으로 간다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-sync/sync.test.mjs, tools/web-checks/reflow/wallet-live.spec.mjs |
-| O-T52 | ⑥ | 월렛 화면의 실제 목록(감독 결정 2026-11-23… | ⑥ 앞의 두 상태만 QR 자리가 있다(이 기기에 키가 없으면 입장용 등록 버튼, 등록된 키가 있으면 회전 QR이고 그 대체 글에 그 티켓 ID). 나머지는 QR… | 자동 시험 | B | 시험: apps/web/src/features/wallet-sync/model.test.mjs, tools/web-checks/reflow/wallet-live.spec.mjs |
+| O-T52 | ⑥ | 월렛 화면의 실제 목록(감독 결정 2026-11-23… | ⑥ 앞의 두 상태만 QR 자리가 있다(이 기기가 활성 입장 기기면 회전 QR이고 그 대체 글에 그 티켓 ID, 예비 기기면 [ 이 기기를 입장 기기로 변경 ]… | 자동 시험 | B | 시험: apps/web/src/features/wallet-sync/model.test.mjs, tools/web-checks/reflow/wallet-live.spec.mjs |
 | O-T52 | ⑦ | 월렛 화면의 실제 목록(감독 결정 2026-11-23… | ⑦ 200인 회차는 공연명·장소·시각을 그 요약 값으로 그리고, 실패한 회차의 표도 그대로 보이며 공연명 자리에 "공연 정보를 불러오지 못했습니다"가 있다… | 자동 시험 | B | 시험: apps/web/src/features/wallet-sync/sync.test.mjs, tools/web-checks/reflow/wallet-live.spec.mjs |
 | O-T52 | ⑧ | 월렛 화면의 실제 목록(감독 결정 2026-11-23… | ⑧ 그 표의 표시 값을 저장소에서 지우고 그리지 않는다(그 표의 기기 키는 지우지 않는다) | 자동 시험 | B | 시험: apps/web/src/features/wallet-sync/sync.test.mjs |
 | O-T52 | ⑨ | 월렛 화면의 실제 목록(감독 결정 2026-11-23… | ⑨ "티켓을 찾을 수 없습니다"(남의 표와 없는 표를 가르지 않는다) | 자동 시험 | B | 시험: tools/web-checks/reflow/wallet-live.spec.mjs |
@@ -149,6 +159,42 @@
 | O-T55 | ⑦ | 입장 게이트 구역이 빠진 좌석맵(소유자 결정 2026-12-24… | ⑦ 실제 PostgreSQL에서 같고 관제 역할은 세는 칸만 읽는다 | 자동 시험 | B | 시험: services/core-svc/test-int/sale-review-db.int.test.ts |
 | O-T55 | ⑧ | 입장 게이트 구역이 빠진 좌석맵(소유자 결정 2026-12-24… | ⑧ 파트너·관제 화면이 고칠 곳을 알린다 | 자동 시험 | B | 시험: apps/partner/src/_pages/event-wizard/model/sale-review-live.test.mjs |
 | O-T55 | ⑨ | 입장 게이트 구역이 빠진 좌석맵(소유자 결정 2026-12-24… | ⑨ 파트너·관제 화면이 고칠 곳을 알린다 | 자동 시험 | B | 시험: apps/console-host/src/pages/sale-review/model/sale-review.test.mjs |
+| O-T56 | ① | 스캔 기록의 월 파티션(소유자 결정 2026-12-25… | ① 모두 저장된다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/scan-partitions.int.test.ts |
+| O-T56 | ② | 스캔 기록의 월 파티션(소유자 결정 2026-12-25… | ② 한 번만 센다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/scan-partitions.int.test.ts |
+| O-T56 | ③ | 스캔 기록의 월 파티션(소유자 결정 2026-12-25… | ③ 앞선 입장만 통과이고 뒤의 것이 중복이다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/scan-partitions.int.test.ts |
+| O-T56 | ④ | 스캔 기록의 월 파티션(소유자 결정 2026-12-25… | ④ 실패와 잃은 기록이 0건이다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/scan-partitions.int.test.ts |
+| O-T56 | ⑤ | 스캔 기록의 월 파티션(소유자 결정 2026-12-25… | ⑤ 옛 달의 행이 그 달로 가고 남은 수가 지표에 나온다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/scan-partitions.int.test.ts |
+| O-T56 | ⑥ | 스캔 기록의 월 파티션(소유자 결정 2026-12-25… | ⑥ 통째로 떼기, 그 회차만 남기기, 두기로 갈리고 파기 기록이 남는다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/scan-partitions.int.test.ts |
+| O-T56 | ⑦ | 스캔 기록의 월 파티션(소유자 결정 2026-12-25… | ⑦ 거절된다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/scan-partitions.int.test.ts |
+| O-T56 | ⑧ | 스캔 기록의 월 파티션(소유자 결정 2026-12-25… | ⑧ 행이 그대로이고 앱이 바로 저장한다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/scan-partitions.int.test.ts |
+| O-T56 | ⑪ | 스캔 기록의 월 파티션(소유자 결정 2026-12-25… | ⑪ SEV3 | ID만 | B | 시험: services/ticket-svc/test-int/scan-partitions.int.test.ts |
+| O-T57 | ① | 표마다 이어진 입장 기기(소유자 결정 2026-12-30… | ① 시작 전에 폐기됐으면 열리고, 시작 때 유효했으면 403 `reissue-at-booth`다 | 자동 시험 | B | 시험: services/ticket-svc/test/device-keys.test.ts |
+| O-T57 | ② | 표마다 이어진 입장 기기(소유자 결정 2026-12-30… | ② 활성 기기가 바로 이어지고 스캐너 변경분이 남는다. 없으면 잇지 않는다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/admission-device.int.test.ts |
+| O-T57 | ③ | 표마다 이어진 입장 기기(소유자 결정 2026-12-30… | ③ 앞 보유자 키의 `KEY_REVOKED` 뒤에 새 보유자 키의 `KEY_REGISTERED`가 남는다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/admission-device.int.test.ts |
+| O-T57 | ④ | 표마다 이어진 입장 기기(소유자 결정 2026-12-30… | ④ 부스로 보낸다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/admission-device.int.test.ts |
+| O-T57 | ⑤ | 표마다 이어진 입장 기기(소유자 결정 2026-12-30… | ⑤이어진 기기만 QR이다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/ticket-connect.test.mjs |
+| O-T57 | ⑥ | 표마다 이어진 입장 기기(소유자 결정 2026-12-30… | ⑥이 기기의 키를 한 번만 보낸다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/ticket-connect.test.mjs |
+| O-T57 | ⑦ | 표마다 이어진 입장 기기(소유자 결정 2026-12-30… | ⑦ 같은 부스 요청으로 보내고, 아직 찍지 않았으면 이어서 기다린다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/ticket-connect.test.mjs |
+| O-T58 | ① | 현장에서 바뀌는 배치와 늦은 발권(2026-12-31… | ① 옮기기 전 구역의 입장은 통과로 남고, 맡은 적 없는 것은 거절된다 | 자동 시험 | B | 시험: services/ticket-svc/test/scanner-gate.test.ts |
+| O-T58 | ② | 현장에서 바뀌는 배치와 늦은 발권(2026-12-31… | ② 옮기기 전 구역의 입장은 통과로 남고, 맡은 적 없는 것은 거절된다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/scanner-shift.int.test.ts |
+| O-T58 | ③ | 현장에서 바뀌는 배치와 늦은 발권(2026-12-31… | ③ 기기와 고를 구역이 나오고, 이상 표시·내 예외 통과는 부르지 않는다 | 자동 시험 | B | 시험: services/ticket-svc/test/scanner-gate-devices-contract.ts |
+| O-T58 | ④ | 현장에서 바뀌는 배치와 늦은 발권(2026-12-31… | ④ 늦은 보고의 수를 보인다 | 자동 시험 | B | 시험: services/ticket-svc/test/scanner-gate-devices-contract.ts |
+| O-T58 | ⑤ | 현장에서 바뀌는 배치와 늦은 발권(2026-12-31… | ⑤ 기본 1.5.0이고 판 모양이 아니면 시작하지 않는다 | 자동 시험 | B | 시험: services/ticket-svc/test/config.test.ts |
+| O-T58 | ⑥ | 현장에서 바뀌는 배치와 늦은 발권(2026-12-31… | ⑥ 기기와 고를 구역이 나오고, 이상 표시·내 예외 통과는 부르지 않는다 | 자동 시험 | B | 시험: apps/scanner/test/manage-controller.test.ts |
+| O-T58 | ⑦ | 현장에서 바뀌는 배치와 늦은 발권(2026-12-31… | ⑦ 목록을 다시 받은 뒤의 답은 새로 알린다 | 자동 시험 | B | 시험: apps/scanner/test/uploader.test.ts |
+| O-T58 | ⑧ | 현장에서 바뀌는 배치와 늦은 발권(2026-12-31… | ⑧ 전체 목록을 다시 받게 표시한다 | 자동 시험 | B | 시험: apps/scanner/test/package-state.test.ts |
+| O-T59 | — | 마이 티켓의 입장함·퇴장함(2026-12-30): 거절만 있는 표… | 거절과 확인 스캔은 세지 않는다. 들어간 표는 <입장함 시각 게이트>, 나온 표는 <퇴장함>이고 QR은 그대로 나온다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-sync/model.test.mjs, services/ticket-svc/test-int/wallet-tickets.int.test.ts 외 1곳 |
+| O-T60 | ① | 되찾은 스캐너 다시 등록(2026-12-31, ADR-0687): ①②… | ① 폐기 뒤 코드로만 같은 기기 ID가 ACTIVE로 돌아온다. 코드를 만들기만 해서는 돌아오지 않는다 | 자동 시험 | B | 시험: services/ticket-svc/test/scanner-device.test.ts |
+| O-T60 | ② | 되찾은 스캐너 다시 등록(2026-12-31, ADR-0687): ①②… | ② 폐기 뒤 코드로만 같은 기기 ID가 ACTIVE로 돌아온다. 코드를 만들기만 해서는 돌아오지 않는다 | ID만 | B | 시험: apps/console-host/src/pages/scanner-devices/ui/device-flow.test.mjs, services/ticket-svc/test/scanner-device.test.ts |
+| O-T60 | ③ | 되찾은 스캐너 다시 등록(2026-12-31, ADR-0687): ①②… | ③ 폐기한 기기에만 [되찾은 기기 다시 등록하기]가 있다 | 자동 시험 | B | 시험: apps/console-host/src/pages/scanner-devices/ui/device-flow.test.mjs |
+| O-T61 | ① | 파트너 현장 현황의 로그인 여부(2026-12-31… | ①로그인 칸 없이 현황을 준다 | ID만 | B | 시험: services/ticket-svc/test-int/signed-in-devices-wire.int.test.ts, services/ticket-svc/test/partner-gate-http.test.ts |
+| O-T61 | ② | 파트너 현장 현황의 로그인 여부(2026-12-31… | ② 100대씩 나눠 묻고 로그인한 기기만 표시한다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/signed-in-devices-wire.int.test.ts |
+| O-T62 | ① | 한 휴대폰의 여러 표 넘겨 보이기(2026-12-31… | ① QR을 보일 수 있는 표만 넘기고 들어간 표는 뒤로 간다 | 자동 시험 | B | 시험: apps/web/src/widgets/ticket-wallet/model/shown-together.test.mjs |
+| O-T62 | ② | 한 휴대폰의 여러 표 넘겨 보이기(2026-12-31… | ② 넘길 것이 없다 | 자동 시험 | B | 시험: apps/web/src/widgets/ticket-wallet/model/shown-together.test.mjs |
+| O-T62 | ③ | 한 휴대폰의 여러 표 넘겨 보이기(2026-12-31… | ③ 옆으로 민 것만 넘어간다 | 자동 시험 | B | 시험: apps/web/src/widgets/ticket-wallet/model/shown-together.test.mjs |
+| O-T63 | ① | 구역별 권장 스캐너 대수(2026-12-31, ADR-0708): ①… | ① 79대가 일하고 예비 8대를 더한다. 78대는 10분을 넘긴다 | 자동 시험 | B | 시험: apps/partner/src/_pages/field-staff/model/scanner-capacity.test.mjs |
+| O-T63 | ② | 구역별 권장 스캐너 대수(2026-12-31, ADR-0708): ①… | ② 줄이 10분을 넘지 않는 가장 작은 대수에 적어도 한 대를 더한다 | 자동 시험 | B | 시험: apps/partner/src/_pages/field-staff/model/scanner-capacity.test.mjs |
+| O-T63 | ③ | 구역별 권장 스캐너 대수(2026-12-31, ADR-0708): ①… | ③ 권장 대수가 없다 | 자동 시험 | B | 시험: apps/partner/src/_pages/field-staff/model/scanner-capacity.test.mjs |
 
 ## docs/security/asvs/offline-gate.md
 
@@ -213,13 +259,13 @@
 | v5.0.0-7.4.3 | — | L2 | 인증 요소를 바꾸거나 지운 뒤 다른 세션을 모두 끝낼 수 있게 한다. | 자동 시험 | B | 시험: services/identity-svc/test-int/device-sessions.int.test.ts, services/identity-svc/test-int/link-proposal.int.test.ts… |
 | v5.0.0-7.4.4 | — | L2 | 로그인이 필요한 모든 화면에서 로그아웃 기능이 잘 보이고 쉽게 닿게 한다. | 자동 시험 | B | 시험: apps/scanner/test/uploader.test.ts |
 | v5.0.0-7.4.5 | — | L2 | 관리자가 사용자별·전체 활성 세션을 끝낼 수 있다. | 자동 시험 | B | 시험: services/identity-svc/test-int/admin-session-termination.int.test.ts… |
-| v5.0.0-7.5.1 | — | L2 | 인증에 영향을 주는 민감 계정 정보를 바꾸기 전에 전체 재인증을 요구한다. | 자동 시험 | B | 시험: services/identity-svc/test-int/partner-account-security.int.test.ts, services/identity-svc/test/partner-account-secu… |
-| v5.0.0-7.5.2 | — | L2 | 사용자가 지금 활성인 세션을 보고, 인증 요소 하나 이상으로 다시 인증한 뒤 일부나 전부를 끝낼 수 있게 한다. | 자동 시험 | B | 시험: apps/web/src/_pages/settings/model/state.test.mjs, apps/web/src/features/device-sessions/flow.test.mjs 외 9곳 |
+| v5.0.0-7.5.1 | — | L2 | 인증에 영향을 주는 민감 계정 정보를 바꾸기 전에 전체 재인증을 요구한다. | 자동 시험 | B | 시험: services/identity-svc/test-int/partner-account-security.int.test.ts, services/identity-svc/test/ops-account-security… |
+| v5.0.0-7.5.2 | — | L2 | 사용자가 지금 활성인 세션을 보고, 인증 요소 하나 이상으로 다시 인증한 뒤 일부나 전부를 끝낼 수 있게 한다. | 자동 시험 | B | 시험: apps/web/src/_pages/settings/model/state.test.mjs, apps/web/src/features/device-sessions/flow.test.mjs 외 10곳 |
 | v5.0.0-7.6.1 | — | L2 | 신뢰 당사자와 IdP 사이의 세션 수명·종료가 문서대로 동작하고, IdP 인증 간격이 최대 시간에 이를 때처럼 필요하면 재인증을 요구한다. | 자동 시험 | B | 시험: services/identity-svc/test/refresh-cases.ts, services/identity-svc/test/scanner-token-signer.test.ts |
 | v5.0.0-7.6.2 | — | L2 | 사용자 동의나 명시적 동작 없이 세션을 만들지 않는다. | 자동 시험 | B | 시험: apps/web/src/features/staff-approval/flow.test.mjs |
 | v5.0.0-8.1.1 | — | L1 | 인가 문서에 호출자 권한과 자원 속성에 따라 기능 수준·데이터 수준 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: services/ticket-svc/test/contract-roles.test.ts |
 | v5.0.0-8.1.2 | — | L2 | 인가 문서에 호출자 권한과 자원 속성(상태 등)에 따라 필드 수준 읽기·쓰기 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: services/identity-svc/test/partner-staff-invitations.test.ts, services/ticket-svc/test/partner-gate-http.test.ts |
-| v5.0.0-8.2.1 | — | L1 | 기능 접근을 명시적 권한이 있는 호출자로 제한한다. | 자동 시험 | B | 시험: packages/platform/test/auth-guard.test.ts, packages/platform/test/bulkhead-auth.test.ts 외 24곳 |
+| v5.0.0-8.2.1 | — | L1 | 기능 접근을 명시적 권한이 있는 호출자로 제한한다. | 자동 시험 | B | 시험: packages/platform/test/auth-guard.test.ts, packages/platform/test/bulkhead-auth.test.ts 외 38곳 |
 | v5.0.0-8.2.2 | — | L1 | 데이터 접근을 그 데이터 항목에 명시적 권한이 있는 호출자로 제한해 IDOR·BOLA를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/fraud-appeal-notice.int.test.ts, services/core-svc/test-int/idempotency-rls.int.test.ts… |
 | v5.0.0-8.2.3 | — | L2 | 필드 수준 접근을 그 필드에 명시적 권한이 있는 호출자로 제한해 BOPLA를 막는다. | 자동 시험 | B | 시험: services/identity-svc/test/partner-staff-invitations.test.ts, services/ticket-svc/test/partner-gate-http.test.ts |
 | v5.0.0-8.3.1 | — | L1 | 인가 규칙을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 쪽 제어에 기대지 않는다. | 자동 시험 | B | 시험: services/ticket-svc/test/scanner-gate-regression.test.ts, services/ticket-svc/test/transfer-reclaim-grpc.test.ts |
@@ -263,7 +309,7 @@
 | v5.0.0-11.4.3 | — | L2 | 서명·데이터 인증·무결성에 쓰는 해시는 충돌 저항성과 알맞은 출력 길이를 갖추고, 출력은 충돌 저항이 필요하면 256비트 이상, 제2 역상 저항만 필요하면… | 자동 시험 | B | 시험: apps/scanner/test/security.test.ts |
 | v5.0.0-11.4.4 | — | L2 | 비밀번호에서 비밀 키를 만들 때 키 스트레칭 파라미터가 있는 승인된 KDF를 쓰고, 그 파라미터는 무차별 대입으로 키가 뚫리지 않게 보안과 성능을 맞춰 정한다. | 해당 없음 | B | 해당 없음: 비밀번호에서 키를 만들지 않는다 |
 | v5.0.0-11.5.1 | — | L2 | 추측되면 안 되는 모든 난수와 문자열은 CSPRNG로 만들고 128비트 이상의 엔트로피를 갖는다(UUID는 이 조건을 만족하지 않는다). | 자동 시험 | B | 시험: services/identity-svc/test/partner-staff-invitations.test.ts |
-| v5.0.0-11.6.1 | — | L2 | 키 생성·시드 생성과 디지털 서명 생성·검증에는 승인된 알고리즘과 운용 모드만 쓰고, 알려진 공격에 약한 키(페르마 인수분해에 약한 RSA 키 등)를 만들지… | 자동 시험 | B | 시험: apps/scanner/test/security.test.ts |
+| v5.0.0-11.6.1 | — | L2 | 키 생성·시드 생성과 디지털 서명 생성·검증에는 승인된 알고리즘과 운용 모드만 쓰고, 알려진 공격에 약한 키(페르마 인수분해에 약한 RSA 키 등)를 만들지… | 자동 시험 | B | 시험: apps/scanner/test/judge.test.ts, apps/scanner/test/security.test.ts |
 | v5.0.0-12.1.1 | — | L1 | TLS 1.2와 1.3처럼 권장되는 최신 버전만 켜고 가장 최신 버전을 우선한다. | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs |
 | v5.0.0-12.1.2 | — | L2 | 권장 암호 스위트만 켜고 가장 강한 스위트를 우선하며, L3는 순방향 비밀성을 주는 스위트만 지원한다. | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs |
 | v5.0.0-12.1.3 | — | L2 | mTLS 클라이언트 인증서가 신뢰된 것인지 확인한 뒤에만 그 신원으로 인증·인가한다. | 해당 없음 | B | 해당 없음: 기본안(기기 키와 DPoP)은 클라이언트 인증서로 인증하지 않는다. DPoP 키가 등록된 기기 키인지와 기기 상태(ACTIVE)는 10.3.5와 7.2.1이 판정한다(추천 적용 2026-10-28… |
@@ -275,7 +321,7 @@
 | v5.0.0-12.3.4 | — | L2 | 내부 서비스 사이 TLS는 신뢰한 인증서를 쓰고, 내부 발급·자체 서명 인증서를 쓰면 받는 서비스가 지정한 내부 CA와 지정한 자체 서명 인증서만 신뢰하게 한다. | 자동 시험 | B | 시험: deploy/platform/mesh/test/mesh-policies.test.mjs |
 | v5.0.0-13.1.1 | — | L2 | 애플리케이션의 통신 필요(의존하는 외부 서비스, 사용자가 외부 위치를 줄 수 있는 경우 포함)를 모두 문서화한다. | 자동 시험 | B | 시험: deploy/platform/mesh/test/mesh-policies.test.mjs |
 | v5.0.0-13.2.1 | — | L2 | 표준 사용자 세션을 쓰지 않는 백엔드 구성 요소 사이 통신을 개별 서비스 계정·단기 토큰·인증서로 인증하고, 바뀌지 않는 비밀번호·API 키를 쓰지 않는다. | 자동 시험 | B | 시험: deploy/platform/mesh/test/mesh-policies.test.mjs |
-| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | 자동 시험 | B | 시험: services/ticket-svc/test-int/app-role-grants.int.test.ts, services/ticket-svc/test-int/maintenance-round.int.test.ts… |
+| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | 자동 시험 | B | 시험: services/ticket-svc/test-int/app-role-grants.int.test.ts, services/ticket-svc/test-int/entry-record-retention.int.te… |
 | v5.0.0-13.2.3 | — | L2 | 서비스 인증에 기본 자격 증명을 쓰지 않는다. | 자동 시험 | B | 시험: tools/ci/ops-data-path.test.mjs, tools/ci/staging-infra.test.mjs |
 | v5.0.0-13.2.4 | — | L2 | 애플리케이션이 통신할 수 있는 외부 자원의 허용 목록을 정의한다. | 미검증 | A | 배포 단계 · 시험은 공용 차트의 규칙을 본다. identity-svc와 ticket-svc의 배포 값에는 나가는 통신 목록이 없어 규칙이 걸리지 않는다 (이름을 단 시험도 있다) |
 | v5.0.0-13.2.5 | — | L2 | 서버가 요청을 보내거나 자원을 불러올 수 있는 대상의 허용 목록을 설정한다. | 미검증 | A | 배포 단계 · 위와 같다 (이름을 단 시험도 있다) |
@@ -314,7 +360,7 @@
 | v5.0.0-16.2.3 | — | L2 | 로그 목록에 적힌 파일과 서비스로만 로그를 저장·전송한다. | 다른 단계 | B | 구간 5(인프라 구축) · 로그가 정한 저장소로만 가는지는 수집기와 저장소가 떠 있어야 본다 |
 | v5.0.0-16.2.4 | — | L2 | 쓰고 있는 로그 처리기가 로그를 읽고 서로 연관 지을 수 있게 하고, 되도록 공통 로그 형식을 쓴다. | 자동 시험 | B | 시험: packages/platform/test-int/loki-labels.int.test.ts, packages/platform/test/request-log.test.ts 외 1곳 |
 | v5.0.0-16.2.5 | — | L2 | 민감 데이터는 보호 등급에 따라 로그에 남긴다(자격 증명·결제 정보는 남기지 않고, 일부는 해시·마스킹). | 자동 시험 | B | 시험: services/ticket-svc/test-int/wallet-tickets.int.test.ts, services/ticket-svc/test/wallet-tickets-http.test.ts |
-| v5.0.0-16.3.1 | — | L2 | 성공·실패를 포함한 모든 인증 작업을 기록하고, 인증 방식이나 쓴 인증 요소 같은 메타데이터도 남긴다. | 미검증 | B | 소유자 결정 · 스캐너 로그인 승인과 초대 수락을 접속기록에 남길지 정하지 않았다(CLEANUP-gate §5-3) |
+| v5.0.0-16.3.1 | — | L2 | 성공·실패를 포함한 모든 인증 작업을 기록하고, 인증 방식이나 쓴 인증 요소 같은 메타데이터도 남긴다. | 미검증 | B | 소유자 결정 · 스캐너 로그인 승인과 초대 수락을 접속기록에 남길지 정하지 않았다(CLEANUP-gate §5-3) (이름을 단 시험도 있다) |
 | v5.0.0-16.3.2 | — | L2 | 실패한 인가 시도를 기록하고, L3는 민감 데이터 접근을 포함한 모든 인가 결정을 그 데이터는 빼고 기록한다. | 자동 시험 | B | 시험: packages/platform/test/scanner-auth-f055.test.ts |
 | v5.0.0-16.3.3 | — | L2 | 문서화한 보안 이벤트와 보안 통제를 우회하려는 시도를 기록한다. | 자동 시험 | B | 시험: services/ticket-svc/test/scanner-gate.test.ts |
 | v5.0.0-16.3.4 | — | L2 | 예상하지 못한 오류와 보안 통제 실패를 기록한다. | 자동 시험 | B | 시험: packages/platform/test/control-codec.test.ts, packages/platform/test/migrations.test.ts 외 4곳 |

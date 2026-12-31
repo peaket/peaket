@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 197 | 0 | 15 | 0 | 5 | 5 | 0 | 0 | 0 | 222 |
+| A | 197 | 2 | 15 | 0 | 5 | 5 | 0 | 0 | 0 | 224 |
 | B | 54 | 0 | 0 | 0 | 0 | 3 | 0 | 2 | 0 | 59 |
-| 합계 | 251 | 0 | 15 | 0 | 5 | 8 | 0 | 2 | 0 | 281 |
+| 합계 | 251 | 2 | 15 | 0 | 5 | 8 | 0 | 2 | 0 | 283 |
 
 ## docs/features/queue-admission.md
 
@@ -17,7 +17,7 @@
 | Q-T3 | — | 도메인 서비스 분리 효과 | (다)는 진입 폭주 100% 중에도 결제 접수 트랜잭션(결제를 받아 처리하는 작업 한 건)의 p99 지연 시간과 가용성 SLO(NFR-005)를 지킨다… | 측정 | A | HOT-500 · 세 구성을 같은 자원으로 견준다. 잰 기록이 없다 |
 | Q-T4 | — | 1인 1순번 보장 | 정상 순번은 단 1개만 발급되고, 뒤이은 요청은 409 Conflict를 돌려받고 번호를 받지 않는다(선점이 순번 발급보다 먼저다, §3. 장애 전환으로 생긴… | 자동 시험 | A | 시험: services/queue-svc/test/entry-cases.ts, services/v0-monolith/test-int/queue.int.test.ts |
 | Q-T5 | — | 단일 키 `INCR` 20만/s 한계 | 단일 샤드 직접 호출로 p99 ≤ 200ms를 충족하면 배치 로직을 빼고, 초과하면 배치 모드를 채택한다. Redis TLS를 켠 상태(운영과 같음)와 끈… | 측정 | A | PRF-220 · `numberbatch` TLS 켬 3·끔 1(2026-11-11-numberbatch-tls-r1~r3·notls-r1). 켬 p99 4.308·4.308·4.265ms, 끔 4.181ms… |
-| Q-T6 | — | 100만 건 셔플 연산 검증 | 공시한 drand 라운드를 받은 뒤 5초 이내에 파일 게시를 마친다 [가정, PoC 0.5.3에서 확정]. 라운드는 T=0에서 3초 이상 지나서 나오므로 기준은… | 자동 시험 | A | 시험: packages/shuffle/test/packed.test.ts, packages/shuffle/test/shuffle.test.ts 외 10곳 |
+| Q-T6 | — | 100만 건 셔플 연산 검증 | 공시한 drand 라운드를 받은 뒤 5초 이내에 파일 게시를 마친다 [가정, PoC 0.5.3에서 확정]. 라운드는 T=0에서 3초 이상 지나서 나오므로 기준은… | 자동 시험 | A | 시험: packages/shuffle/test/packed.test.ts, packages/shuffle/test/shuffle.test.ts 외 11곳 |
 | Q-T7 | — | 앞 인원 계산 정밀도 | 파일 생성 시점 기준으로 앞 인원 오차가 정확히 0건임을 검증한다. | 자동 시험 | A | 시험: services/queue-svc/test/state-files.test.ts |
 | Q-T8 | — | 입장 비율 보정 로직 | serving 번호가 정확히 100개 증가함을 확인한다. 도착 전의 다음 주기에는 오는 중 80명을 빼서 더 올리지 않는다(ADR-0104). 불린 지 10초… | 자동 시험 | A | 시험: services/admission-ctrl/test-int/leader-store.int.test.ts |
 | Q-T9 | — | '곧 입장' 번호 순 배정 | 동시 입장 목표 초과가 0건이다. 200 SOON과 본문 `retryAfterSeconds`(openapi `AdmissionResult`)를 돌려준다… | 자동 시험 | A | 시험: services/queue-svc/test/admission-cases.ts |
@@ -56,7 +56,7 @@
 | Q-T34 | ⑧ | 추가 검증 통과자의 입장 | ⑧ `verify` 칸이 지워지고 다음 입장 확정은 410이다. 모든 경우에 다른 대기자의 앞 인원이 바뀌지 않고, 차례 전 입장은 0건이다 | 자동 시험 | A | 시험: services/queue-svc/test/admission-cases.ts |
 | Q-T35 | ① | 만료 뒤 다시 줄 서기 | ① 410(rejoinAllowed=true) 뒤 맨 뒤 새 번호 | 자동 시험 | A | 시험: services/queue-svc/test/rejoin-cases.ts |
 | Q-T35 | ② | 만료 뒤 다시 줄 서기 | ② 409(이미 대기 중), 대기 취소 뒤 맨 뒤 새 번호 | 자동 시험 | A | 시험: services/queue-svc/test-int/admission-store.int.test.ts, services/queue-svc/test/leave-cases.ts 외 1곳 |
-| Q-T35 | ③ | 만료 뒤 다시 줄 서기 | ③ 409 ALREADY_ADMITTED, 번호 발급 없음 | 자동 시험 | A | 시험: services/queue-svc/test-int/admission-store.int.test.ts |
+| Q-T35 | ③ | 만료 뒤 다시 줄 서기 | ③ 진행 중이면 409 ALREADY_ADMITTED와 번호 발급 없음, 끝난 뒤에는 맨 뒤 새 번호(ADR-0486, Q-T73) | 자동 시험 | A | 시험: services/queue-svc/test-int/admission-store.int.test.ts |
 | Q-T35 | ④ | 만료 뒤 다시 줄 서기 | ④ 410(rejoinAllowed=true) 뒤 맨 뒤 새 번호(ADR-0064) | 자동 시험 | A | 시험: services/queue-svc/test/rejoin-cases.ts |
 | Q-T36 | ① | 판매 자격 명단 | ① 없는 사람은 로비 참가(오픈 전 참가도 오픈 시각으로 판정)와 진입 모두 대기열에 들지 않고(번호 발급 0) 403… | 자동 시험 | A | 시험: services/queue-svc/test/eligibility-cases.ts, services/queue-svc/test/eligibility-schedule.test.ts |
 | Q-T36 | ② | 판매 자격 명단 | ② 있는 사람은 입장 토큰 클레임 `lst`에 그 사람이 든 명단 키만 실린다(든 명단이 없으면 `lst`가 없다) | 자동 시험 | A | 시험: services/queue-svc/test/eligibility-cases.ts |
@@ -234,6 +234,8 @@
 | Q-T74 | ③ | 차례 임박 웹 푸시(2026-12-24, ADR-0533, §4) | ③로비에서 신청하면 셔플 결과의 번호로, 추가 검증은 통과한 뒤에 넘긴다 | 자동 시험 | A | 시험: services/queue-svc/test/turn-alert.test.ts |
 | Q-T74 | ④ | 차례 임박 웹 푸시(2026-12-24, ADR-0533, §4) | ④ core가 받지 못하면 신청이 남아 다음 바퀴가 넘긴다 | 자동 시험 | A | 시험: services/queue-svc/test/turn-alert.test.ts |
 | Q-T74 | ⑤ | 차례 임박 웹 푸시(2026-12-24, ADR-0533, §4) | ⑤ 참여가 없으면 404, 입장했으면 409, 알림 서비스가 없으면 503이다 | 자동 시험 | A | 시험: services/queue-svc/test/turn-alert.test.ts |
+| Q-T79 | ① | 본인확인 유효기간이 끝난 팬(2026-12-28, ADR-0631) | ①은 둘 다 403 `identity-verification-expired`다 | ID만 | A | 시험: services/queue-svc/test/http.test.ts |
+| Q-T79 | ② | 본인확인 유효기간이 끝난 팬(2026-12-28, ADR-0631) | ②는 막지 않는다(201, 204) | ID만 | A | 시험: services/queue-svc/test/http.test.ts |
 
 ## docs/security/asvs/queue-admission.md
 

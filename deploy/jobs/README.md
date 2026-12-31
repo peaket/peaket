@@ -110,6 +110,7 @@ WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지�
 | 값 | 뜻 |
 | --- | --- |
 | `PEAKET_CLOSE_INTAKE_BUCKET` | 수집 버킷 `peaket-analytics-intake`. local·ci 밖에서 없으면 끝 코드 2로 멈춘다. 폴더 `PEAKET_CLOSE_INTAKE_DIR`은 local용이고 버킷과 함께 줄 수 없다 |
+| `PEAKET_CLOSE_AGGREGATE_BUCKET` | 행동 신호의 하루 집계(Parquet)를 쓰는 버킷 `peaket-analytics`. 없으면 집계만 쓰지 않고 로그 `behavior-aggregate-off`를 남긴다. 역할에 `behavior-aggregate/*`의 읽기·쓰기와 그 접두사의 목록 권한, 버킷에 그 접두사의 1년 수명 규칙이 있어야 한다 |
 | `PEAKET_ANALYTICS_CLICKHOUSE_USER`·`_PASSWORD` | 마감 사용자 `an_transform`. 브론즈 쓰기 권한이 없다 |
 | `PEAKET_CLOSE_INTAKE_CLICKHOUSE_USER`·`_PASSWORD` | 브론즈에 싣는 사용자 `an_intake` |
 | `PEAKET_OPS_HTTP_URL`·`PEAKET_INTERNAL_TOKEN` | ops-svc 가명정보 처리 기록 경로. 메시 허용은 `deploy/platform/mesh/port-allow.yaml`의 `close-runner`다 |

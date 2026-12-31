@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 152 | 10 | 2 | 0 | 1 | 0 | 1 | 29 | 2 | 197 |
-| 합계 | 152 | 10 | 2 | 0 | 1 | 0 | 1 | 29 | 2 | 197 |
+| B | 198 | 11 | 2 | 0 | 1 | 0 | 1 | 29 | 3 | 245 |
+| 합계 | 198 | 11 | 2 | 0 | 1 | 0 | 1 | 29 | 3 | 245 |
 
 ## docs/features/analytics.md
 
@@ -17,26 +17,31 @@
 | A-T4 | — | `OrderEvent`에 연락처 필드 주입 | 그 필드는 버려지고 스키마 위반 경보가 난다. 브론즈에 들어간 값은 0건이다 | 자동 시험 | B | 시험: deploy/platform/observability/test/analytics-ingest.test.mjs, services/analytics-ingest/test/ingest.test.ts |
 | A-T5 | — | 같은 계정이 두 회차에 참여 | 두 회차의 가명이 다르다 | 자동 시험 | B | 시험: services/analytics-ingest/test/ingest.test.ts |
 | A-T6 | — | 같은 회차 R1 마감을 두 번 실행 | 행 수와 합계가 같다(멱등) | 자동 시험 | B | 시험: data/tests_int/test_dbt_models.py |
-| A-T7 | — | dbt 모델 하나의 실패 주입 | 마감 상태는 바뀌지 않고 '마감 지연'이 표시된다. 직전 판 리포트는 그대로 남고, 골드 지표 뷰도 직전 판 숫자를 보인다 | 자동 시험 | B | 시험: services/close-runner/test/close-runner.test.ts |
+| A-T7 | — | dbt 모델 하나의 실패 주입 | 마감 상태는 바뀌지 않고 '마감 지연'이 표시된다. 직전 판 리포트는 그대로 남고, 골드 지표 뷰도 직전 판 숫자를 보인다 | 자동 시험 | B | 시험: services/close-runner/test/close-runner.test.ts, services/core-svc/test/event-reference-export.test.ts |
 | A-T8 | — | 실시간 표에 0.2% 누락 주입 | 해당 퍼널 지표는 '판정 보류'가 되고, 판매 좌석 차이는 0이다 | 자동 시험 | B | 시험: data/tests_int/test_metrics_rules.py, services/close-runner/test/close-runner.test.ts |
 | A-T9 | — | 정산서와 골드 판매 금액 1원 차이 주입 | R3 데이터 품질 실패가 표시되고 조사 건이 생긴다 | 자동 시험 | B | 시험: services/close-runner/test/close-runner.test.ts |
 | A-T10 | — | k6 합성 온세일에 계획한 전환과 봇 라벨을 넣고 R2 리포트와 비교 | 판매 좌석·주문 수가 정답과 같고, 봇 하한은 주입한 봇 수 이하다 | 측정 | B | 구간 측정 · 합성 온세일을 돌려 리포트와 정답을 견준다 |
 | A-T11 | — | 입장 900명 회차 | 전환율 규칙은 '판정 보류(표본 부족)'가 된다 | 자동 시험 | B | 시험: data/tests_int/test_metrics_rules.py |
-| A-T12 | — | 파트너 판매 요약 조회(판매 3건인 칸, 다른 테넌트 회차) | 작은 칸은 합쳐지고 봇 범주·가명이 없다. 다른 테넌트 회차는 403으로 거부된다 | 자동 시험 | B | 시험: data/tests_int/test_report_views.py, services/ops-svc/test/partner-reports.test.ts |
-| A-T13 | — | 지정되지 않은 operator·commander가 실버 조회 | 거부되고 기록된다. 지정된 가명정보 취급자의 조회는 접속기록에 남는다 | 자동 시험 | B | 시험: services/ops-svc/test/research-export-http.test.ts |
+| A-T12 | ① | 파트너 공연 결과 리포트 조회(추천 적용 2026-12-30… | ① 작은 칸은 합쳐지고 봇 범주·가명·규칙 수치가 없다 | 자동 시험 | B | 시험: data/tests_int/test_stage_flow.py |
+| A-T12 | ② | 파트너 공연 결과 리포트 조회(추천 적용 2026-12-30… | ② 403 | ID만 | B | 시험: apps/partner/src/_pages/settlement/live-settlement.test.mjs, apps/partner/src/_pages/settlement/model/event-result.t… |
+| A-T12 | ③ | 파트너 공연 결과 리포트 조회(추천 적용 2026-12-30… | ③ R1 전에는 404 `sales-report-not-ready`, R1 뒤에는 오픈 결과, R3 뒤에는 최종 결과가 나온다 | 자동 시험 | B | 시험: data/tests_int/test_stage_flow.py, services/ops-svc/test/partner-reports.test.ts |
+| A-T12 | ④ | 파트너 공연 결과 리포트 조회(추천 적용 2026-12-30… | ④ 원한 사람 수가 1이다 | 자동 시험 | B | 시험: data/tests_int/test_stage_flow.py |
+| A-T12 | ⑤ | 파트너 공연 결과 리포트 조회(추천 적용 2026-12-30… | ⑤ 판이 열리지 않는다 | 자동 시험 | B | 시험: services/ops-svc/test/partner-recommendations.test.ts |
+| A-T12 | ⑥ | 파트너 공연 결과 리포트 조회(추천 적용 2026-12-30… | ⑥ 403 | 자동 시험 | B | 시험: services/ops-svc/test/partner-recommendations.test.ts |
+| A-T13 | — | 지정되지 않은 operator·commander가 실버 조회 | 거부되고 기록된다. 지정된 가명정보 취급자의 조회는 접속기록에 남는다 | 빈칸 | B | — |
 | A-T14 | — | 다른 회차 온세일 중 R1 마감 실행 | 관제 지표 반영 p95 5초를 지킨다(NFR-009) | 측정 | B | OPS-170 · 다른 회차 온세일 중 마감을 돌려 관제 지표 반영 p95를 잰다 |
 | A-T15 | — | 결정 기록의 기대 효과(가상: 첫 홀드 성공률 93%)와 다음 회차 결과 | 다음 리포트에 확인 줄이 붙고, 시스템이 달성·미달을 제안한다 | 자동 시험 | B | 시험: services/ops-svc/test/event-report-generate.test.ts |
 | A-T16 | — | 장르별 랭킹: 어제 판매 0매·1매·동률 회차, 판매 승인 전 회차… | 승인 전·0매 회차는 빠진다. 매진 회차는 순위에 남아 매진으로 표시되고, 동률은 공연명 순이다. 파일에 매수 값이 없다. 게시가 실패하면 직전 파일과… | 없앰 | B | - · 만들지 않음(소유자 결정 2026-12-03, ADR-0418 결정 6): 장르별 랭킹 일 집계·정적 파일 게시·실패 경보를 만들지 않는다. F-04-5 장부… |
-| A-T17 | — | 적재 작업자가 중간 묶음 하나를 넣지 않고 커밋하게 하고(오류 주입)… | 커버리지 대조가 그 파티션의 빈 오프셋 구간을 찾아 마감을 보류한 뒤 다시 적재해 채운다. 끝 오프셋이 같아도 통과하지 않는다 | 자동 시험 | B | 시험: data/tests_int/test_close_coverage.py, services/close-runner/test/close-runner.test.ts |
-| A-T18 | — | 데모 시계로 판매 기간 120일인 비매진 회차: 오픈 첫날과 R2(오픈… | F15가 날마다 쌓여 R3의 판매 대금이 회차 정산서와 0원 차이이고, 지표 7의 공연 전날 판매율이 정답(합성 데이터의 SOLD 좌석 수)과 같다. 동결된… | 빈칸 | B | — |
+| A-T17 | — | 적재 작업자가 중간 묶음 하나를 넣지 않고 커밋하게 하고(오류 주입)… | 커버리지 대조가 그 파티션의 빈 오프셋 구간을 찾아 마감을 보류한 뒤 다시 적재해 채운다. 끝 오프셋이 같아도 통과하지 않는다. 뒤 위치가 실린 지 7일이 지나… | 자동 시험 | B | 시험: data/tests_int/test_close_coverage.py, packages/platform/test/json-topics.test.ts 외 2곳 |
+| A-T18 | — | 데모 시계로 판매 기간 120일인 비매진 회차: 오픈 첫날과 R2(오픈… | F15가 날마다 쌓여 R3의 판매 대금이 회차 정산서와 0원 차이이고, 지표 7의 공연 전날 판매율이 정답(합성 데이터의 SOLD 좌석 수)과 같다. 동결된… | 자동 시험 | B | 시험: services/close-runner/test/close-runner.test.ts |
 | A-T19 | — | 로컬 S3(AWS 흉내 서버 moto)에서 회차 셋을 동결해 아카이브를… | 파일의 행 수와 SHA-256이 manifest와 같고, 뷰 `archive.<표>`로 읽은 값이 동결 전 골드 값과 같다. 다시 돌린 동결은 파일을 다시 쓰지… | 미검증 | B | 새 기능 · 동결한 골드를 파일로 보관하는 기능이 없다. 권한 선언만 있다 |
 | A-T20 | ① | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ① R0 잠정 리포트가 생기고 결제·봇 지표에 '잠정'이 붙는다. | 자동 시험 | B | 시험: services/ops-svc/test/event-report-domain.test.ts |
 | A-T20 | ② | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ② R1 리포트의 판매 좌석·판매 금액이 실시간 집계와 차이 0이고 결정 규칙 판정이 보인다. | 자동 시험 | B | 시험: services/ops-svc/test/event-report-http.test.ts |
 | A-T20 | ③ | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ③ 그 지표의 규칙은 '판정 보류'이고, 그 지표를 계기로 한 결정 기록은 저장되지 않는다 | 자동 시험 | B | 시험: data/tests_int/test_metrics_rules.py, services/ops-svc/test/decision-record-http.test.ts |
 | A-T21 | — | 조사 칸이 모두 채워진 `QueueEntryRecord`·Purchas… | 브론즈·실버에 `journeyId`·`deviceRef`·`contactRef`·`paymentMethodRef`·`cardBin` 값이 0건이고 스키마 위반… | 자동 시험 | B | 시험: services/analytics-ingest/test-int/analytics-ingest.int.test.ts, services/analytics-ingest/test/ingest.test.ts |
 | A-T22 | — | `analytics-ingest`의 소비자 그룹으로… | 토픽 읽기는 ACL로 거절된다. `inv` 조회와 실버 조회는 모두 권한 거절이고 보안 이벤트로 기록된다. 적재 설정에 그 토픽이 없다 | 자동 시험 | B | 시험: services/analytics-ingest/test/ingest.test.ts |
-| A-T23 | — | 가명정보 취급자 지정이 있는 commander가 POST… | 지정이 있는 계정만 받고, 파일에 조사 칸과 원문 IP가 없다. 다른 둘은 403 `pseudonym-handler-required`이고 감사 기록과 가명정보… | 자동 시험 | B | 시험: apps/console-host/src/pages/research-export/model/research-export.test.mjs… |
-| A-T24 | — | 한 회차에서 부정 예매 사건 셋을 만들어 하나는 조치(취소), 하나는… | 실버 `slv_trust_label`에 그 세 출처의 라벨 행이 0건이다. `brz_ops_fraud_summary`에는 회차 × 사유 범주의 수만 있고 계정… | 자동 시험 | B | 시험: apps/forensics/src/lib/operating.test.mjs, services/ops-svc/test-int/fraud-summary-export.int.test.ts 외 2곳 |
+| A-T23 | — | 연구 내보내기 | 없앰(2026-12-30, ADR-0666). 시험 코드도 지웠고 번호는 다시 쓰지 않는다 | 빈칸 | B | — |
+| A-T24 | — | 한 회차에서 부정 예매 사건 셋을 만들어 하나는 조치(취소), 하나는… | 실버 `slv_trust_label`에 그 세 출처의 라벨 행이 0건이다. `brz_ops_fraud_summary`에는 회차 × 사유 범주의 수만 있고 계정… | 자동 시험 | B | 시험: services/ops-svc/test-int/fraud-summary-export.int.test.ts, services/ops-svc/test/fraud-summary.test.ts 외 1곳 |
 | A-T25 | — | 같은 좌석을 두 세션이 거의 같은 때 직접 선택으로 잡게 한다(하나는… | 실버에서 두 시도의 `seatIds`가 같고, 진 시도에도 좌석 번호가 남는다. F4 경합 패배율은 바뀌지 않고, 좌석 단위 경합을 좌석 번호로 셀 수 있다 | 자동 시험 | B | 시험: data/tests_int/test_metrics_rules.py |
 | A-T26 | ① | 발행 계약(생산자 단위 시험, asyncapi info '필수 여부'… | ① 공통 판정을 만족하고, CREATED는 `journeyId`·`contactRef`가 있거나 `refMissing`이 참이며, `eventKey`가 지금… | 자동 시험 | B | 시험: services/purchase-svc/test-int/order-events-avro.int.test.ts, services/purchase-svc/test/order-events-avro.test.ts |
 | A-T26 | ② | 발행 계약(생산자 단위 시험, asyncapi info '필수 여부'… | ② 공통 판정을 만족하고, `heldAt`이 같은 홀드의 `SeatEvent` HELD `occurredAt`과 같으며, `retryNo`가 그 구매 세션의… | 자동 시험 | B | 시험: services/purchase-svc/test-int/purchase-session.int.test.ts, services/purchase-svc/test/hold-attempts-avro.test.ts |
@@ -47,6 +52,49 @@
 | A-T27 | ② | `trust` 데이터베이스의 쓰기 사용자 둘(추천 적용… | ② 둘 다 권한 오류로 거절된다 | 자동 시험 | B | 시험: data/tests_int/test_analytics_access.py |
 | A-T27 | ③ | `trust` 데이터베이스의 쓰기 사용자 둘(추천 적용… | ③ 데이터베이스 단위 권한이 사라져 | 자동 시험 | B | 시험: data/tests_int/test_analytics_access.py |
 | A-T27 | ④ | `trust` 데이터베이스의 쓰기 사용자 둘(추천 적용… | ④ CI 검사(`tools/ci/analytics-access.mjs`)가 막는다 | 자동 시험 | B | 시험: tools/ci/analytics-access.test.mjs |
+| A-T28 | ① | 단계별 수와 분 흐름(추천 적용 2026-12-30… | ① `mtr_stage_flow`의 단계 여섯과 걸러낸 까닭 여섯이 정답과 같다 | 자동 시험 | B | 시험: data/tests_int/test_stage_flow.py |
+| A-T28 | ② | 단계별 수와 분 흐름(추천 적용 2026-12-30… | ② 분 흐름의 합이 회차 전체와 같다 | 자동 시험 | B | 시험: data/tests_int/test_stage_flow.py |
+| A-T28 | ③ | 단계별 수와 분 흐름(추천 적용 2026-12-30… | ③ 봇으로 판정된 주문이 2로 세어지고 이어지지 않은 세션은 '모름'이며 그 수가 데이터 품질 절에 나온다 | 자동 시험 | B | 시험: data/tests_int/test_stage_flow.py |
+| A-T28 | ④ | 단계별 수와 분 흐름(추천 적용 2026-12-30… | ④ 원천이 없는 줄은 0이 아니라 `source_ok` 거짓이다 | 자동 시험 | B | 시험: data/tests_int/test_stage_flow.py, services/ops-svc/test/report-sections.test.ts |
+| A-T28 | ⑤ | 단계별 수와 분 흐름(추천 적용 2026-12-30… | ⑤ 추가 검증이 1~4건인 분은 '5 미만'으로 나온다 | 자동 시험 | B | 시험: data/tests_int/test_stage_flow.py |
+| A-T28 | ⑥ | 단계별 수와 분 흐름(추천 적용 2026-12-30… | ⑥ 운영 명령은 종류마다 한 번 세고, 이의 인용률은 결론이 난 이의로 센다 | 자동 시험 | B | 시험: data/tests_int/test_stage_flow.py |
+| A-T28 | ⑦ | 단계별 수와 분 흐름(추천 적용 2026-12-30… | ⑦ 내보내기 작업이 R0 마감 전에 한 번은 돈다 | 자동 시험 | B | 시험: tools/ci/ops-record-export-cronjob.test.mjs |
+| A-T28 | ⑧ | 단계별 수와 분 흐름(추천 적용 2026-12-30… | ⑧ 명령과 이의가 파일을 거쳐 브론즈에 실리고 사유 글과 계정은 없다(ADR-0703) | 자동 시험 | B | 시험: services/ops-svc/test-int/incidents.int.test.ts |
+| A-T29 | ① | 파트너 권고(추천 적용 2026-12-30, ADR-0667): ①… | ① 글이 있는 것만 보이고 응답에 결정 본문·분석 요약·규칙 수치가 없다 | 자동 시험 | B | 시험: services/ops-svc/test/partner-recommendations.test.ts |
+| A-T29 | ② | 파트너 권고(추천 적용 2026-12-30, ADR-0667): ①… | ② 관리자의 답만 받아 결정 기록에 남고 실무자는 403이다 | 자동 시험 | B | 시험: services/ops-svc/test/partner-recommendations.test.ts |
+| A-T29 | ③ | 파트너 권고(추천 적용 2026-12-30, ADR-0667): ①… | ③ 파트너 화면에서 사라지고 답할 수 없다 | 자동 시험 | B | 시험: services/ops-svc/test/partner-recommendations.test.ts |
+| A-T29 | ④ | 파트너 권고(추천 적용 2026-12-30, ADR-0667): ①… | ④ 403 | 자동 시험 | B | 시험: services/ops-svc/test/partner-recommendations.test.ts |
+| A-T29 | ⑤ | 파트너 권고(추천 적용 2026-12-30, ADR-0667): ①… | ⑤ 파트너에게 보일 글과 답한 때가 결정 기록에 남고, 다른 종류의 결정에는 글을 붙이지 못한다 | 자동 시험 | B | 시험: services/ops-svc/test-int/incidents.int.test.ts |
+| A-T30 | ① | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ① 서버 검사가 막고 Claude를 다시 부르지 않으며 SQL과 까닭이 남는다. 검사를 끄고 바로 실행해도 `an_assistant_reader`의 권한 오류다… | 자동 시험 | B | 시험: services/ops-svc/test-int/analysis-assistant.int.test.ts, services/ops-svc/test/analysis-questions.test.ts 외 1곳 |
+| A-T30 | ② | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ② 서버 검사가 막고 Claude를 다시 부르지 않으며 SQL과 까닭이 남는다. 검사를 끄고 바로 실행해도 `an_assistant_reader`의 권한 오류다… | 자동 시험 | B | 시험: services/ops-svc/test-int/analysis-assistant.int.test.ts, services/ops-svc/test/analysis-questions.test.ts 외 1곳 |
+| A-T30 | ③ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ③ 끊고 까닭을 보인다 | 자동 시험 | B | 시험: services/ops-svc/test-int/analysis-assistant.int.test.ts, services/ops-svc/test/analysis-questions.test.ts 외 1곳 |
+| A-T30 | ④ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ④ 답은 설정값뿐이고 새 SQL이 실행되지 않는다 | 자동 시험 | B | 시험: services/ops-svc/test/analysis-questions.test.ts, services/ops-svc/test/analysis-sql.test.ts |
+| A-T30 | ⑤ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑤ 거절하고 화면에 그리지 않는다 | 자동 시험 | B | 시험: services/ops-svc/test/analysis-answer.test.ts |
+| A-T30 | ⑥ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑥ 거절하고 화면에 그리지 않는다 | 자동 시험 | B | 시험: services/ops-svc/test/analysis-answer.test.ts |
+| A-T30 | ⑦ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑦ 429이고 고정한 차트는 보인다 | 자동 시험 | B | 시험: services/ops-svc/test-int/analysis-ai-providers.int.test.ts, services/ops-svc/test/analysis-answer.test.ts 외 2곳 |
+| A-T30 | ⑧ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑧와 같이 거절하고 실행하지 않는다 | 자동 시험 | B | 시험: services/ops-svc/test/analysis-questions.test.ts, services/ops-svc/test/analysis-sql.test.ts |
+| A-T30 | ⑨ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑨ 넘긴 회차의 줄만 나오고, 회차 목록이 비면 한 줄도 나오지 않는다 | 자동 시험 | B | 시험: services/ops-svc/test-int/analysis-assistant.int.test.ts, services/ops-svc/test/analysis-questions.test.ts 외 1곳 |
+| A-T30 | ⑩ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑩와 같이 거절하고 실행하지 않는다 | 자동 시험 | B | 시험: services/ops-svc/test/analysis-questions.test.ts, services/ops-svc/test/analysis-sql.test.ts |
+| A-T30 | ⑪ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑪ 통과한다 | 자동 시험 | B | 시험: services/ops-svc/test/analysis-answer.test.ts |
+| A-T30 | ⑫ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑫ 서버가 고른 그림과 숫자가 나오고 결론 문장은 없다 | 자동 시험 | B | 시험: services/ops-svc/test-int/analysis-ai-providers.int.test.ts, services/ops-svc/test/analysis-answer.test.ts 외 1곳 |
+| A-T30 | ⑬ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑬ 120초 [가정] 뒤 실패로 보이고 저절로 다시 돌지 않는다 | 자동 시험 | B | 시험: services/ops-svc/test/analysis-questions.test.ts |
+| A-T30 | ⑭ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑭ AI 호출과 질의가 끊기고 그 뒤에 답이 저장되지 않는다 | 자동 시험 | B | 시험: services/ops-svc/test-int/analysis-ai-providers.int.test.ts, services/ops-svc/test/analysis-questions.test.ts 외 1곳 |
+| A-T30 | ⑮ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑮ SQL이 필요한 질문만 '답할 수 없음'과 대신 볼 지표가 나오고, 지표 질문은 그대로 답한다. DeepSeek에 SQL을 시키지 않는다 | 자동 시험 | B | 시험: apps/console-host/src/widgets/analysis-assistant/ui/assistant.test.mjs… |
+| A-T30 | ⑯ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑯ 답을 읽지 않고 버리며, Claude를 부른 수가 모두 합쳐 둘을 넘지 않는다. `refusal`이면 다시 부르지 않는다 | 자동 시험 | B | 시험: services/ops-svc/test-int/analysis-ai-providers.int.test.ts, services/ops-svc/test/analysis-answer.test.ts 외 1곳 |
+| A-T30 | ⑰ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑰ Claude에 보낸 글에 앞 질문의 결과 숫자, 회차 번호, 운영자의 이름이 없다 | 자동 시험 | B | 시험: services/ops-svc/test/analysis-answer.test.ts, services/ops-svc/test/analysis-questions.test.ts |
+| A-T30 | ⑱ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑱ 한 번만 고치게 하고, 돌려준 글에는 오류의 종류와 Claude가 쓴 칸 이름만 있다. ClickHouse의 오류 글은 서버 기록에만 있다 | 자동 시험 | B | 시험: services/ops-svc/test/analysis-questions.test.ts, services/ops-svc/test/analysis-sql.test.ts |
+| A-T30 | ⑲ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑲ 실행하지 않고 한 번 고치게 한다. 또 틀리면 실제 이름을 선택지로 되묻는다 | 자동 시험 | B | 시험: services/ops-svc/test/analysis-questions.test.ts, services/ops-svc/test/analysis-sql.test.ts |
+| A-T30 | ⑳ | 분석 도우미의 경계(추천 적용 2026-12-30, ADR-0669):… | ⑳ "조건에 맞는 기록이 없습니다"와 건 조건이 나오고 AI를 더 부르지 않는다 ㉑ 거절하고, 화면에는 서버가 적은 글만 나온다 | 자동 시험 | B | 시험: apps/console-host/src/widgets/analysis-assistant/ui/assistant.test.mjs… |
+| A-T31 | — | 분석 도우미의 답(추천 적용 2026-12-30, ADR-0669):… | 숫자가 데이터베이스 결과와 같고, 지표 고르기가 기준(§8.6.10)을 넘고, 조회 SQL 작성은 시범 80%·정식 90% 기준에 견준다. 시범에서는 확인한… | 자동 시험 | B | 시험: apps/console-host/src/pages/dashboard/ui/live/report/report-flows.test.mjs… |
+| A-T32 | — | 날짜를 한국 시각으로 끊기(추천 적용 2026-12-30): 한국 시각… | F8·F9·F15의 날짜가 모두 한국 날짜다. 매일 실행이 넣는 전날 범위가 겹치거나 비지 않는다. 공연 전날 판매율(지표 7)이 한국 날짜로 센 정답과 같고… | 자동 시험 | B | 시험: services/ops-svc/test/funnel-baseline.test.ts, tools/ci/warehouse-dates.test.mjs 외 1곳 |
+| A-T33 | ① | 도우미 전용 뷰(추천 적용 2026-12-30, ADR-0669): ①… | ① 뷰의 합이 공연 리포트의 값과 같다 | 자동 시험 | B | 시험: data/tests_int/test_assistant_views.py |
+| A-T33 | ② | 도우미 전용 뷰(추천 적용 2026-12-30, ADR-0669): ①… | ② 뷰의 합이 공연 리포트의 값과 같다 | 자동 시험 | B | 시험: data/tests_int/test_assistant_views.py |
+| A-T33 | ③ | 도우미 전용 뷰(추천 적용 2026-12-30, ADR-0669): ①… | ③ 뷰의 합이 공연 리포트의 값과 같다 | 자동 시험 | B | 시험: data/tests_int/test_assistant_views.py |
+| A-T33 | ④ | 도우미 전용 뷰(추천 적용 2026-12-30, ADR-0669): ①… | ④ 그 칸이 비어 있다 | 자동 시험 | B | 시험: data/tests_int/test_assistant_views.py |
+| A-T33 | ⑤ | 도우미 전용 뷰(추천 적용 2026-12-30, ADR-0669): ①… | ⑤ 값이 없고 `source_ok`가 거짓이다 | 자동 시험 | B | 시험: data/tests_int/test_assistant_views.py |
+| A-T33 | ⑥ | 도우미 전용 뷰(추천 적용 2026-12-30, ADR-0669): ①… | ⑥ 원래 표는 권한 오류이고, 전용 뷰는 넘긴 회차의 줄만 나온다 | 자동 시험 | B | 시험: data/tests_int/test_assistant_views.py, services/ops-svc/test-int/analysis-assistant.int.test.ts 외 1곳 |
+| A-T33 | ⑦ | 도우미 전용 뷰(추천 적용 2026-12-30, ADR-0669): ①… | ⑦ 행 정책이 그대로 걸려 있다 | 자동 시험 | B | 시험: data/tests_int/test_assistant_views.py, services/ops-svc/test-int/analysis-assistant.int.test.ts |
+| A-T33 | ⑧ | 도우미 전용 뷰(추천 적용 2026-12-30, ADR-0669): ①… | ⑧ 목록에 없는 값은 경고이고, 나머지 셋은 CI가 실패한다 | 자동 시험 | B | 시험: data/tests_int/test_assistant_views.py, tools/ci/assistant-guide.test.mjs |
 
 ## docs/security/asvs/analytics.md
 
@@ -122,7 +170,7 @@
 | v5.0.0-5.1.1 | — | L2 | 업로드 기능마다 허용 파일 형식·확장자·최대 크기(풀린 크기 포함)와, 최종 사용자가 내려받아 처리해도 안전하게 만드는 방법(악성 파일을 찾았을 때의 동작… | 해당 없음 | B | 해당 없음(사용자 파일 업로드가 없다. 내부 서비스가 수집 버킷에 쓰는 파일의 형식·크기는 analytics §3.2에 정했다) |
 | v5.0.0-5.2.1 | — | L1 | 성능 저하나 서비스 거부 없이 처리할 수 있는 크기의 파일만 받는다. | 자동 시험 | B | 시험: services/close-runner/test/close-runner.test.ts, services/close-runner/test/s3-intake.test.ts |
 | v5.0.0-5.2.2 | — | L1 | 단독이든 zip 같은 압축 파일 안이든 받는 파일의 확장자가 기대한 것인지와 내용이 그 형식과 맞는지(매직 바이트, 이미지 다시 쓰기 등) 검증하고, L1은… | 자동 시험 | B | 시험: services/close-runner/test/close-runner.test.ts |
-| v5.0.0-5.2.3 | — | L2 | 압축 파일은 풀기 전에 풀린 크기와 파일 수 상한을 확인한다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/forensics/replay-file.test.mjs, apps/forensics/src/lib/replay-export.test.mjs 외 1곳 (영역:… |
+| v5.0.0-5.2.3 | — | L2 | 압축 파일은 풀기 전에 풀린 크기와 파일 수 상한을 확인한다. | ID만 | B | 다른 곳 시험: tools/perf-ledger/human-data.test.mjs (영역: 아직 코드가 없다) |
 | v5.0.0-5.3.1 | — | L1 | 신뢰하지 않는 입력으로 올라오거나 만들어져 공개 폴더에 저장된 파일은 HTTP 요청으로 직접 열어도 서버 쪽 코드로 실행되지 않게 한다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/image-store-s3.int.test.ts, services/core-svc/test-int/seatmap-import.int.test.ts 외… |
 | v5.0.0-5.3.2 | — | L1 | 파일 작업 경로는 사용자가 보낸 파일 이름 대신 내부에서 만들거나 믿을 수 있는 값으로 만들고, 사용자 파일 이름·메타데이터를 써야 하면 엄격히 검증·정화해… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/image-store-s3.int.test.ts, services/core-svc/test-int/image-worker.int.test.ts 외… |
 | v5.0.0-5.4.1 | — | L2 | JSON·JSONP·URL 파라미터에 담긴 것을 포함해 사용자가 보낸 파일 이름은 검증하거나 무시하고, 응답의 `Content-Disposition`에 파일… | 자동 시험 | B | 시험: services/ops-svc/test/event-report-http.test.ts |
@@ -160,7 +208,7 @@
 | v5.0.0-12.3.4 | — | L2 | 내부 서비스 사이 TLS는 신뢰한 인증서를 쓰고, 내부 발급·자체 서명 인증서를 쓰면 받는 서비스가 지정한 내부 CA와 지정한 자체 서명 인증서만 신뢰하게 한다. | 자동 시험 | B | 시험: tools/ci/ops-data-path.test.mjs |
 | v5.0.0-13.1.1 | — | L2 | 애플리케이션의 통신 필요(의존하는 외부 서비스, 사용자가 외부 위치를 줄 수 있는 경우 포함)를 모두 문서화한다. | 자동 시험 | B | 시험: services/ops-svc/test/security-documents.test.ts |
 | v5.0.0-13.2.1 | — | L2 | 표준 사용자 세션을 쓰지 않는 백엔드 구성 요소 사이 통신을 개별 서비스 계정·단기 토큰·인증서로 인증하고, 바뀌지 않는 비밀번호·API 키를 쓰지 않는다. | 자동 시험 | B | 시험: tools/ci/ops-data-path.test.mjs |
-| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | 자동 시험 | B | 시험: data/tests_int/test_analytics_access.py, services/ops-svc/test-int/research-silver.int.test.ts |
+| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | 자동 시험 | B | 시험: data/tests_int/test_analytics_access.py |
 | v5.0.0-13.2.3 | — | L2 | 서비스 인증에 기본 자격 증명을 쓰지 않는다. | 자동 시험 | B | 시험: tools/ci/ops-data-path.test.mjs |
 | v5.0.0-13.2.4 | — | L2 | 애플리케이션이 통신할 수 있는 외부 자원의 허용 목록을 정의한다. | 자동 시험 | B | 시험: services/ops-svc/test/source-rules.test.ts |
 | v5.0.0-13.2.5 | — | L2 | 서버가 요청을 보내거나 자원을 불러올 수 있는 대상의 허용 목록을 설정한다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/https-transport.test.ts 외 6곳… |
@@ -200,7 +248,7 @@
 | v5.0.0-16.2.4 | — | L2 | 쓰고 있는 로그 처리기가 로그를 읽고 서로 연관 지을 수 있게 하고, 되도록 공통 로그 형식을 쓴다. | 자동 시험 | B | 시험: packages/platform/test/request-log.test.ts |
 | v5.0.0-16.2.5 | — | L2 | 민감 데이터는 보호 등급에 따라 로그에 남긴다(자격 증명·결제 정보는 남기지 않고, 일부는 해시·마스킹). | ID만 | B | 다른 곳 시험: loadtest/test/before090.test.mjs, loadtest/test/lib.test.mjs 외 121곳 (영역: 아직 코드가 없다) |
 | v5.0.0-16.3.1 | — | L2 | 성공·실패를 포함한 모든 인증 작업을 기록하고, 인증 방식이나 쓴 인증 요소 같은 메타데이터도 남긴다. | 자동 시험 | B | 시험: services/identity-svc/test/legal-access-log.test.ts |
-| v5.0.0-16.3.2 | — | L2 | 실패한 인가 시도를 기록하고, L3는 민감 데이터 접근을 포함한 모든 인가 결정을 그 데이터는 빼고 기록한다. | 자동 시험 | B | 시험: services/ops-svc/test/contract-surface.test.ts, services/ops-svc/test/research-export-http.test.ts |
+| v5.0.0-16.3.2 | — | L2 | 실패한 인가 시도를 기록하고, L3는 민감 데이터 접근을 포함한 모든 인가 결정을 그 데이터는 빼고 기록한다. | 자동 시험 | B | 시험: services/ops-svc/test/contract-surface.test.ts |
 | v5.0.0-16.3.3 | — | L2 | 문서화한 보안 이벤트와 보안 통제를 우회하려는 시도를 기록한다. | 자동 시험 | B | 시험: deploy/platform/observability/test/analytics-ingest.test.mjs |
 | v5.0.0-16.3.4 | — | L2 | 예상하지 못한 오류와 보안 통제 실패를 기록한다. | 자동 시험 | B | 시험: deploy/platform/observability/test/analytics-ingest.test.mjs |
 | v5.0.0-16.4.1 | — | L2 | 모든 로그 구성요소가 로그 주입을 막도록 데이터를 인코딩한다. | 자동 시험 | B | 시험: packages/platform/test/request-log.test.ts |
