@@ -40,13 +40,13 @@ export function simulatorOf(stage) {
 
 /**
  * 이 회차만 결제사 흉내로 결제하게 한다. 관제의 결제사 지정은 토스·포트원만 받아서(진짜 결제창은 휴대폰 인증을 묻는다) 결제 DB의 사본에 바로 쓴다.
- * core-svc가 다시 보내는 지정은 더 늦은 시각일 때만 덮으므로 지금 시각으로 쓰면 남는다. 회차를 승인한 뒤에 부른다.
+ * core-svc는 승인 직후 지정을 되풀이해 보내고 더 늦은 시각의 것만 덮는다. 뒤늦은 지정이 덮지 않게 하루 뒤 시각으로 쓴다. 회차를 승인한 뒤에 부른다.
  */
 export function useSimulator(stage, results, eventId) {
   stage.write(
     'payment',
-    `insert into event_pg_config (event_id, pg_primary, pg_fallback, updated_at) values (${lit(eventId)}, 'SIMULATOR', null, now())
-     on conflict (event_id) do update set pg_primary = 'SIMULATOR', pg_fallback = null, updated_at = now();`,
+    `insert into event_pg_config (event_id, pg_primary, pg_fallback, updated_at) values (${lit(eventId)}, 'SIMULATOR', null, now() + interval '1 day')
+     on conflict (event_id) do update set pg_primary = 'SIMULATOR', pg_fallback = null, updated_at = excluded.updated_at;`,
   );
   results.adjusted('결제 DB event_pg_config: 이 회차의 결제사를 흉내(SIMULATOR)로 지정');
 }
