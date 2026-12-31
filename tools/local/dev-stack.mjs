@@ -15,7 +15,7 @@ import { CLICKHOUSE_VOLUME, clickhouseClient, clickhouseRunArgs, dropSyncedSeatM
 import { preparePrometheus, PROMETHEUS_VOLUME } from './dev-prometheus.mjs';
 import { readinessMeasures, startReadinessExporter } from './dev-readiness.mjs';
 import { closeEnv, DBT_INSTALL, dbtBin, grantReaders, ingestEnv, keepClosing } from './dev-warehouse.mjs';
-import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, localTossPayoutEnv, parsePgSecrets, PORTONE_KEYS, PORTONE_PROVIDERS_KEY, portoneTestKeys } from './local-pg.mjs';
+import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, localTossPayoutEnv, localVirtualAccountEnv, parsePgSecrets, PORTONE_KEYS, PORTONE_PROVIDERS_KEY, portoneTestKeys } from './local-pg.mjs';
 import { localSolapiEnv } from './local-solapi.mjs';
 import { notYetOpenEventIds, staleQueueKeys } from './queue-state.mjs';
 import { prepareSnapshotSql } from './snapshot-sql.mjs';
@@ -968,6 +968,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       PEAKET_PG_ONSITE_CHANNEL: tossReady ? 'TOSS' : 'SIMULATOR',
       ...(tossReady ? localPortoneEnv(pgSecrets, { url: `http://127.0.0.1:${P.pgSim}`, secret: keys.pgSim.secretKey }) : {}),
       ...tossPayout.payment,
+      ...localVirtualAccountEnv({ secret: keys.pgSim.secretKey }),
       PEAKET_PG_FALLBACK: 'none',
       // 배상금은 실제 지급대행이 없어 흉내로 접수한다(ADR-0317 결정 7). 없으면 배상 계좌 입력이 늘 503이다
       PEAKET_COMPENSATION_TRANSFER_MODE: 'fake',
@@ -1115,6 +1116,8 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       ...trustLink,
       ...controlHost,
       PEAKET_QUEUE_CONTROL_GRPC_PORT: String(P.queueControl),
+      // 입장 확정 전에 1인 한도를 다 쓴 사람을 가른다. 없으면 자리에 들어간 뒤 좌석을 고를 때에야 막힌다
+      PEAKET_PURCHASE_GRPC_ADDR: `127.0.0.1:${P.purchaseGrpc}`,
       // 차례 임박 웹 푸시(ADR-0533)
       PEAKET_CORE_GRPC_URL: `127.0.0.1:${P.coreGrpc}`,
       PEAKET_BATCH_RESULT_DIR: join(DEV, 'batch-results'),

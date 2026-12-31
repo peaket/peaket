@@ -1,7 +1,7 @@
 // 호스트 개발 스택이 결제사 시험 키를 읽어 어느 결제사를 켜고 회차에 무엇을 지정하는지(local-pg.mjs) 본다(2026-12-28).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, localTossPayoutEnv, parsePgSecrets, portoneTestKeys } from './local-pg.mjs';
+import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, localTossPayoutEnv, localVirtualAccountEnv, parsePgSecrets, portoneTestKeys } from './local-pg.mjs';
 
 const TOSS = { PEAKET_PG_TOSS_SECRET_KEY: 'test_sk_a', PEAKET_PG_TOSS_CLIENT_KEY: 'test_ck_a' };
 const PORTONE = {
@@ -59,6 +59,13 @@ test('LCH-150 로컬 결제사 ⑧ 토스 지급대행은 두 상점 모두 결�
     PEAKET_PG_TOSS_PAYOUT_SECRET_KEY_ESCROW: 'sim_sk_x',
     PEAKET_PG_TOSS_PAYOUT_SECURITY_KEYS_ESCROW: key,
   });
+});
+
+test('LCH-150 로컬 결제사 ⑥-1 가상계좌 번호를 잠그는 32바이트 키를 늘 같은 값으로 준다', () => {
+  const { PEAKET_PAYMENT_VA_FIELD_KEY: key } = localVirtualAccountEnv(SIM);
+  assert.equal(Buffer.from(key, 'base64').length, 32);
+  assert.equal(localVirtualAccountEnv(SIM).PEAKET_PAYMENT_VA_FIELD_KEY, key);
+  assert.notEqual(localVirtualAccountEnv({ ...SIM, secret: 'other' }).PEAKET_PAYMENT_VA_FIELD_KEY, key);
 });
 
 test('LCH-150 로컬 결제사 ⑦ 원본(core)과 사본(payment)에 같은 지정을 쓴다: 포트원이 켜지면 한 회차만 PORTONE이다', () => {

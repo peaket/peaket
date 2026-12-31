@@ -65,6 +65,11 @@ export function localTossPayoutEnv(simulator) {
   };
 }
 
+/** 가상계좌 번호를 잠그는 키. 이 값이 없으면 가상계좌를 받는 회차의 주문서에도 가상계좌가 나오지 않는다. 서버를 다시 켜도 앞서 잠근 번호를 열도록 늘 같은 값을 만든다 */
+export function localVirtualAccountEnv(simulator) {
+  return { PEAKET_PAYMENT_VA_FIELD_KEY: createHash('sha256').update(`payment-va:${simulator.secret}`).digest('base64') };
+}
+
 /** 회차 결제사 지정을 맞추는 SQL. core의 event가 원본이고 payment의 event_pg_config가 사본이다. 지정이 없는 회차는 그대로 둔다(플랫폼 기본값인 토스로 간다) */
 export function localPgAssignmentSql(portoneReady) {
   const primary = (id) => (portoneReady ? `case when ${id} = '${LOCAL_PORTONE_EVENT_ID}'::uuid then 'PORTONE' else 'TOSS' end` : `'TOSS'`);
