@@ -78,8 +78,7 @@ async function checkErased({ stage, results, event, leaver }) {
   if (hasBuyer) results.skip('구매 서비스: 예매자 이름과 번호를 보존 전용 표로 옮긴다', '하루 한 번 도는 정비(order-buyer-separate)가 옮김');
   else results.check('구매 서비스: 예매자 이름과 번호를 보존 전용 표로 옮긴다', true, '이미 옮김');
   const [{ n: devices }] = stage.rows('ticket', `select count(*)::int as n from account_admission_device where account_id = ${lit(accountId)}`);
-  if (devices === 0) results.check('티켓 서비스: 입장 기기가 없다', true, '0대');
-  else results.skip('티켓 서비스: 입장 기기를 지운다', `기기 ${devices}대의 이름과 공개키가 남아 있음. 정본에 탈퇴 때의 파기 규칙이 없어 통과나 실패로 정하지 않음`);
+  results.same('티켓 서비스: 입장 기기의 이름과 공개키를 지운다', devices, 0);
   results.skip('대기열 서비스: 본인확인 가명으로 묶은 대기열 키를 지운다', '가명(pid)이 계정과 함께 지워져 어느 키였는지 밖에서 알 수 없음');
   results.skip('관제: 예매 제한 기록에 탈퇴한 때를 적는다', '이 팬에게는 제한 기록이 없음');
 

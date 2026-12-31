@@ -58,7 +58,7 @@ const SERVICE_ROLE_SITES = {
   'services/purchase-svc/src/modules/inventory/adapters/db/drizzle-seat-hold-retention.ts': ['seat-hold'],
   'services/ops-svc/src/modules/investigations/adapters/db/fraud-retention.ts': ['fraud-event-record', 'fraud-rule-trial-list'],
   'services/ops-svc/src/modules/investigations/adapters/db/drizzle-fraud-evidence-store.ts': ['external-post'],
-  'services/ticket-svc/src/modules/ticket/adapters/db/drizzle-transfer-store.ts': ['(변수)'],
+  'services/ticket-svc/src/modules/ticket/adapters/db/drizzle-transfer-store.ts': ['(변수)', 'admission-device'],
 };
 
 test('[ASVS v5.0.0-13.2.2] V-T32 ⑰-4 파기를 기록하는 모든 자리는 함수 길이거나 서비스 역할로 도는 것이 정해져 있다', () => {

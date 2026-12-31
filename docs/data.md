@@ -2070,7 +2070,7 @@ erDiagram
         text client_device_id "브라우저 프로필 영구 식별자(마이그레이션 0028). 계정별 유효 행끼리 유니크. 키가 새로 만들어져도 같은 기기 행의 키만 교체한다"
         bytea key_id "공개키 SPKI SHA-256 앞 8바이트, 8바이트"
         bytea public_key "압축 P-256 공개키 33바이트"
-        text name "사용자에게 보이는 기기 이름(브라우저·OS, 최대 60자)"
+        text name "사용자에게 보이는 기기 이름(브라우저·OS, 최대 60자). 탈퇴 처리가 끝나면 이 계정의 행을 모두 지운다"
         text platform "mobile|tablet|desktop(목록 아이콘용, 인증 판정에 쓰지 않는다)"
         boolean active "활성 입장 기기 여부. 계정당 활성 1대 부분 유니크"
         timestamptz created_at

@@ -250,6 +250,8 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
     payment: { refKind: 'ROW', steps: [byId('payment_event', 'payment_id'), byId('payment_confirm_job', 'payment_id'), byId('payment_cancel', 'payment_id'), byId('payment')] },
   },
   'ticket-svc': {
+    // 탈퇴한 계정의 입장 기기 이름과 공개키(ADR-0493 보완)
+    'admission-device': { refKind: 'ACCOUNT', steps: [byAccount('account_admission_device')] },
     'transfer-withdrawal-run': { refKind: 'ROW', steps: [byId('transfer_withdrawal_run')] },
     'transfer-notice': { refKind: 'ROW', steps: [byId('transfer_notice')] },
     // 입장 스캔 기록(ADR-0588): 파티션째 떼거나, 남길 회차가 섞인 파티션에서는 기한이 지난 회차의 행만 지운다. ID는 회차 ID다

@@ -64,6 +64,11 @@ const viewOf = (r: DeviceRow): AdmissionDevice => ({
   lastUsedAt: iso(r.last_used_at),
 });
 
+/** 계정의 입장 기기를 한 번에 하나만 바꾸게 잠근다. 등록·전환·삭제와 탈퇴 때의 파기가 함께 쓰고, 티켓 행보다 먼저 잡는다 */
+export async function lockAdmissionDevices(tx: DbTransaction, accountId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${accountId}), 0)`);
+}
+
 export class DrizzleAdmissionDeviceStore implements AdmissionDeviceStore {
   constructor(private readonly o: { database: Database; changes?: ScannerChangeWriter }) {}
 
@@ -75,10 +80,6 @@ export class DrizzleAdmissionDeviceStore implements AdmissionDeviceStore {
       order by created_at asc, device_id asc
     `)).rows as unknown as DeviceRow[];
     return rows.map(viewOf);
-  }
-
-  private async lockAccount(tx: DbTransaction, accountId: string): Promise<void> {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${accountId}), 0)`);
   }
 
   private async devicesForUpdate(tx: DbTransaction, accountId: string): Promise<DeviceRow[]> {
@@ -151,7 +152,7 @@ export class DrizzleAdmissionDeviceStore implements AdmissionDeviceStore {
 
   async register(i: AdmissionDeviceRegistrationInput): Promise<AdmissionDeviceRegistrationResult> {
     return this.o.database.transaction(async (tx) => {
-      await this.lockAccount(tx, i.accountId);
+      await lockAdmissionDevices(tx, i.accountId);
       const alive = await this.devicesForUpdate(tx, i.accountId);
 
       const existing = alive.find((d) => sameBytes(new Uint8Array(d.key_id), i.keyId));
@@ -230,7 +231,7 @@ export class DrizzleAdmissionDeviceStore implements AdmissionDeviceStore {
 
   async activate(i: AdmissionDeviceActivationInput): Promise<AdmissionDeviceActivationResult> {
     return this.o.database.transaction(async (tx) => {
-      await this.lockAccount(tx, i.accountId);
+      await lockAdmissionDevices(tx, i.accountId);
       const alive = await this.devicesForUpdate(tx, i.accountId);
       const target = alive.find((d) => d.device_id === i.deviceId);
       if (!target) return { kind: 'NOT_FOUND' as const };
@@ -251,7 +252,7 @@ export class DrizzleAdmissionDeviceStore implements AdmissionDeviceStore {
 
   async remove(i: AdmissionDeviceRemovalInput): Promise<AdmissionDeviceRemovalResult> {
     return this.o.database.transaction(async (tx) => {
-      await this.lockAccount(tx, i.accountId);
+      await lockAdmissionDevices(tx, i.accountId);
       const alive = await this.devicesForUpdate(tx, i.accountId);
       const target = alive.find((d) => d.device_id === i.deviceId);
       if (!target) return { kind: 'NOT_FOUND' as const };

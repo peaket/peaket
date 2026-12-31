@@ -2,6 +2,7 @@
 import { createDatabase, fakeClock, type Database } from '@peaket/platform';
 import { exportJWK, generateKeyPair } from 'jose';
 import { randomUUID } from 'node:crypto';
+import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateTicket } from '../scripts/migrate.mjs';
 import { DrizzleScannerGateStore } from '../src/modules/scanner/adapters/db/drizzle-scanner-gate-store.js';
@@ -130,6 +131,32 @@ describe('계정 입장 기기 PostgreSQL [ADR-0493]', () => {
     expect(out.frozenTicketCount).toBe(1);
     expect(out.reboundTicketCount).toBe(0);
     expect(await activeKey(ticketId)).toBeUndefined();
+  });
+
+  test('탈퇴 처리가 끝나면 폐기한 것까지 그 계정의 입장 기기만 모두 지우고 파기 기록을 남긴다', async () => {
+    const [account, other] = [randomUUID(), randomUUID()];
+    const first = await devices.register(account, { publicKeyJwk: await jwk(), name: '옛 휴대폰', platform: 'mobile' });
+    await devices.register(account, { publicKeyJwk: await jwk(), name: '새 휴대폰', platform: 'mobile' });
+    await devices.remove(account, first.device.deviceId);
+    await devices.register(other, { publicKeyJwk: await jwk(), name: '다른 사람', platform: 'mobile' });
+    // 서비스 연결은 Outbox를 읽지 못한다. 관리 연결로 본다
+    const recordsOf = async () => {
+      const admin = new Client({ connectionString: pg.url });
+      await admin.connect();
+      try {
+        const { rows } = await admin.query<{ payload: Buffer }>("select payload from outbox where topic = 'audit.data-erased' order by seq");
+        return rows.map((row) => JSON.parse(row.payload.toString('utf8')) as { target: string; refs: string[] }).filter((r) => r.refs.includes(account));
+      } finally {
+        await admin.end();
+      }
+    };
+
+    expect(await transfers.processAccountWithdrawal({ accountId: account, nowMs: NOW })).toMatchObject({ state: 'DONE' });
+    await transfers.processAccountWithdrawal({ accountId: account, nowMs: NOW + 1_000 });
+
+    const left = await database.pool.query('select account_id from account_admission_device where account_id = any($1)', [[account, other]]);
+    expect(left.rows).toEqual([{ account_id: other }]);
+    expect(await recordsOf()).toMatchObject([{ service: 'ticket-svc', target: 'admission-device', basis: 'WITHDRAWAL', refs: [account] }]);
   });
 
   const issueOne = async (account: string, eventId: string, eventStartsAtMs: number): Promise<{ ticketId: string; orderId: string }> => {

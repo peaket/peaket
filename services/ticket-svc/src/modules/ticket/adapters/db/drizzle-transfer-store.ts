@@ -38,6 +38,7 @@ import {
 import type { TicketStatus, WalletGateFacts } from '../../domain/ticket.js';
 import { gateFactsOf } from './gate-facts.js';
 import type { EventTimes } from '../../domain/entry-time.js';
+import { lockAdmissionDevices } from './drizzle-admission-device-store.js';
 import type { HolderDeviceConnector } from './drizzle-ticket-store.js';
 import { eventTimes, postponeEvent } from './event-entry-time.js';
 import { type AccountTicketRow, fraudTransferLock, hasAccount, ticket, type TicketRow, ticketReturn, transferNotice, transferOffer, transferRecipientLookup, transferWithdrawalRun } from './schema.js';
@@ -649,10 +650,11 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
 
   /**
    * 탈퇴 참여자의 정리(IR-15): 받은 표 돌려주기·보낸 요청 철회·받은 요청 거절을 한 트랜잭션으로 한다.
-   * 동결이면 키만 폐기하고 PENDING, 입장 기록이면 손대지 않고 PENDING이다.
+   * 동결이면 키만 폐기하고 PENDING, 입장 기록이면 손대지 않고 PENDING이다. 모두 끝나면 계정의 입장 기기도 지운다(ADR-0493 보완).
    */
   async processAccountWithdrawal(i: { accountId: string; nowMs: number; deadlineAtMs?: number }): Promise<TransferWithdrawalResult> {
     return this.o.database.transaction(async (tx) => {
+      await lockAdmissionDevices(tx, i.accountId);
       await this.#lockTickets(
         tx,
         or(
@@ -734,6 +736,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
         }
       }
       const state = pendingReceivedTickets === 0 ? 'DONE' : 'PENDING';
+      if (state === 'DONE') await this.#eraseAdmissionDevices(tx, i.accountId);
       await tx.insert(transferWithdrawalRun).values({
         id: randomUUID(),
         accountId: i.accountId,
@@ -749,6 +752,14 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
       });
       return { state, returnedTickets, withdrawnOffers, rejectedOffers, pendingReceivedTickets, pendingSentOffers: 0, pendingReceivedOffers: 0 };
     });
+  }
+
+  /** 계정의 입장 기기(이름·공개키)를 폐기한 것까지 모두 지운다. 티켓별 device_key는 입장 원장의 일부라 티켓과 함께 남는다 */
+  async #eraseAdmissionDevices(tx: DbTransaction, accountId: string): Promise<void> {
+    const gone = await tx.execute(sql`delete from account_admission_device where account_id = ${accountId} returning device_id`);
+    if (gone.rows.length === 0) return;
+    const clock = this.#clock();
+    await recordErasure(tx, clock, { service: 'ticket-svc', target: 'admission-device', basis: 'WITHDRAWAL', refs: [accountId], erasedAt: clock.now() });
   }
 
   /** 가장 오래된 탈퇴 PENDING(계정별 마지막 호출이 PENDING)의 나이(초). 없으면 undefined */
