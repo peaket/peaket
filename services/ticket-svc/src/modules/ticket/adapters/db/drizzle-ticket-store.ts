@@ -143,10 +143,12 @@ const lifecycleOf = (r: Row): TicketLifecycleRecord => ({ ticketId: r.id, eventI
 const FRAUD_TICKETS_BY_PAYER_SQL = `select t.id, t.payer_account_id, t.account_id, t.status, t.seat_label,
               exists(select 1 from scan_event s where s.event_id = t.event_id and s.ticket_id = t.id and s.direction = 'IN' and s.result = 'PASS') as entry_recorded
          from ticket t where t.event_id = $1 and t.payer_account_id = any($2::uuid[]) order by t.id`;
+/** 자바스크립트의 \s가 빈칸으로 보는 글자. PostgreSQL의 \s는 전각 빈칸·줄바꿈 없는 빈칸을 DB 언어 설정에 따라 빼기도 한다 */
+const ANY_SPACE = String.raw`[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]`;
 /** 조사용 표를 좌석 이름으로 찾는다. 견주는 식은 도메인의 seatKeyOf와 같아야 한다 */
 const FRAUD_TICKETS_BY_SEAT_SQL = `select t.id, t.payer_account_id, t.account_id, t.status, t.seat_label,
               exists(select 1 from scan_event s where s.event_id = t.event_id and s.ticket_id = t.id and s.direction = 'IN' and s.result = 'PASS') as entry_recorded
-         from ticket t where t.event_id = $1 and not t.paper and upper(regexp_replace(t.seat_label, '\\s', '', 'g')) = any($2::text[]) order by t.id`;
+         from ticket t where t.event_id = $1 and not t.paper and upper(regexp_replace(t.seat_label, '${ANY_SPACE}', '', 'g')) = any($2::text[]) order by t.id`;
 
 export class DrizzleTicketStore implements TicketStore {
   readonly #outbox: TransferOutbox;

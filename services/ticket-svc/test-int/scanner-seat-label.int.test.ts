@@ -23,6 +23,15 @@ const LABEL_A = 'R구역 12열 7번';
 
 interface Client {
   IssueTickets(req: Record<string, unknown>, cb: (err: grpc.ServiceError | null, res: { tickets: { ticket_id: string; seat_id: string }[] }) => void): void;
+  ListFraudTickets(req: { event_id: string; seat_labels: readonly string[] }, cb: (err: grpc.ServiceError | null, res: { tickets: FraudTicket[] }) => void): void;
+}
+interface FraudTicket {
+  ticket_id: string;
+  payer_account_id: string;
+  holder_account_id: string;
+  status: string;
+  entry_recorded: boolean;
+  seat_label: string;
 }
 let pg: PostgresContainer;
 let database: Database;
@@ -97,5 +106,54 @@ describe('O-T3 실제 PostgreSQL 게이트 구역 복사(ADR-0524)', () => {
     const pkg = await gate.package({ eventId: event, nowMs: NOW });
     expect(Object.fromEntries(pkg.tickets.map((x) => [seatOf.get(x.ticketId), x.gateZone]))).toEqual({ [east]: '동문', [west]: '서문', [none]: '' });
     expect([...pkg.gateZones].sort()).toEqual(['동문', '서문']);
+  });
+});
+
+describe('FX-T19 게시물이 말하는 좌석의 표 찾기(ListFraudTickets seat_labels, ADR-0619)', () => {
+  const seated = async (eventId: string, label: string | null, o: { status?: string; holder?: string; paper?: boolean } = {}) => {
+    const [ticketId, payer] = [randomUUID(), randomUUID()];
+    await database.pool.query(
+      `insert into ticket (id, account_id, payer_account_id, order_id, event_id, seat_id, seat_label, gate_zone, status, issue_generation, qr_payload, key_hash, created_at, paper)
+       values ($1, $2, $3, $4, $5, $6, $7, '동문', $8, 0, 'qr', 'hash', now(), $9)`,
+      [ticketId, o.paper ? null : (o.holder ?? payer), o.paper ? null : payer, randomUUID(), eventId, randomUUID(), label, o.status ?? 'ACTIVE', o.paper ?? false],
+    );
+    return { ticketId, payer };
+  };
+  const find = (eventId: string, labels: readonly string[]) => call<{ tickets: FraudTicket[] }>((cb) => client.ListFraudTickets({ event_id: eventId, seat_labels: labels }, cb)).then((r) => r.tickets);
+
+  test('FX-T19 빈칸의 종류와 영문 대소문자가 달라도 같은 좌석의 표를 찾고, 다른 회차·다른 좌석·이름 없는 표·종이 표는 찾지 않는다', async () => {
+    const [eventId, otherEvent, holder] = [randomUUID(), randomUUID(), randomUUID()];
+    const plain = await seated(eventId, 'a구역 3열 14번', { holder });
+    // 좌석 이름은 기획사가 적은 글이라 전각 빈칸이나 줄바꿈 없는 빈칸이 섞일 수 있다
+    const odd = await seated(eventId, 'A\u3000구역\u00a03열\t14번', { status: 'REFUNDED' });
+    await seated(eventId, 'A구역 3열 140번');
+    await seated(eventId, null);
+    await seated(eventId, 'A구역 3열 14번', { paper: true });
+    await seated(otherEvent, 'A구역 3열 14번');
+
+    const found = await find(eventId, ['A구역 3열 14번', 'B구역 1열 1번']);
+    expect(new Map(found.map((t) => [t.ticket_id, [t.payer_account_id, t.holder_account_id, t.status, t.seat_label]]))).toEqual(
+      new Map([
+        [plain.ticketId, [plain.payer, holder, 'TICKET_STATUS_ACTIVE', 'a구역 3열 14번']],
+        [odd.ticketId, [odd.payer, odd.payer, 'TICKET_STATUS_REFUNDED', 'A\u3000구역\u00a03열\t14번']],
+      ]),
+    );
+  });
+
+  test('FX-T19 표가 5만 장인 회차에서도 이름 스무 개를 ops-svc가 기다리는 5초 안에 찾는다', async () => {
+    const eventId = randomUUID();
+    await database.pool.query(
+      `insert into ticket (id, account_id, payer_account_id, order_id, event_id, seat_id, seat_label, gate_zone, status, issue_generation, qr_payload, key_hash, created_at)
+       select gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), $1, gen_random_uuid(), format('%s구역 %s열 %s번', chr(65 + n / 5000), n % 5000 / 100 + 1, n % 100 + 1), '동문', 'ACTIVE', 0, 'qr', 'hash', now()
+         from generate_series(0, 49999) n`,
+      [eventId],
+    );
+    const labels = Array.from({ length: 20 }, (_, n) => `J구역 50열 ${n + 81}번`);
+    const startedAt = performance.now();
+    const found = await find(eventId, labels);
+    const elapsedMs = performance.now() - startedAt;
+    console.log(`FX-T19 표 5만 장에서 좌석 이름 20개: ${Math.round(elapsedMs)}ms`);
+    expect(found.map((t) => t.seat_label).sort()).toEqual([...labels].sort());
+    expect(elapsedMs).toBeLessThan(5_000);
   });
 });
