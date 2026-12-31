@@ -115,15 +115,17 @@ describe('V-T32 ⑬ 소명 본문 처리 뒤 3년', () => {
     const account = randomUUID();
     const first = await appeal({ account_id: account, target_id: 'case-1' });
     const second = await appeal({ account_id: account, target_id: 'case-1', status: 'SUBMITTED', decided_at: null });
-    const held = await appeal();
+    const held = await appeal({ result_note: '남길 사유' });
     await seedRow(admin, 'retention.record_hold', { appeal_id: held, reason: 'INVESTIGATION' });
     const tomorrow = await appeal({ decided_at: at(3, 1) });
-    const due = await appeal();
+    const due = await appeal({ result: 'KEPT', result_note: '같은 카드로 여러 계정이 예매했습니다' });
     expect(await run('appeal-body-retention')).toMatchObject({ deleted: 1 });
     expect(await bodies()).toEqual([waiting, first, second, held, tomorrow].sort());
     expect(await recorded('appeal-body')).toEqual([due]);
-    // 소명 행과 결과는 남는다
-    expect((await admin.pool.query("select status from appeal where id = $1", [due])).rows).toEqual([{ status: 'DECIDED' }]);
+    // 소명 행과 결과는 남고, 팬에게 보이던 사유는 소명 글과 함께 지운다(ADR-0625 결정 3)
+    const kept = async (id: string) => (await admin.pool.query('select status, result, result_note from appeal where id = $1', [id])).rows;
+    expect(await kept(due)).toEqual([{ status: 'DECIDED', result: 'KEPT', result_note: null }]);
+    expect(await kept(held)).toMatchObject([{ result_note: '남길 사유' }]);
     expect(await run('appeal-body-retention')).toMatchObject({ deleted: 0 });
   });
 });
@@ -157,7 +159,7 @@ describe('V-T32 ⑭ 탈퇴', () => {
     const recent = await merch({ account: gone, orderedAt: at(0, -30) });
     const returning = await merch({ account: gone, orderedAt: at(1), item: { status: 'RETURN_REQUESTED' } });
     const others = await merch({ orderedAt: at(1) });
-    const decided = await appeal({ account_id: gone, decided_at: at(1) });
+    const decided = await appeal({ account_id: gone, decided_at: at(1), result_note: '예매 기록과 맞지 않습니다' });
     const waiting = await appeal({ account_id: gone, status: 'SUBMITTED', decided_at: null });
     await store.handle(gone);
     expect(await run('withdrawal-separate')).toMatchObject({ recipients: 1, appeals: 1, forgotten: 0 });
@@ -166,6 +168,7 @@ describe('V-T32 ⑭ 탈퇴', () => {
     const kept = await admin.pool.query('select order_id::text as id, recipient_name, recipient_phone, delivery_address, delete_at from retention.merch_order_recipient');
     expect(kept.rows).toEqual([{ id: done, recipient_name: '홍길동', recipient_phone: '+821000000000', delivery_address: '서울시 어딘가 1', delete_at: at(-4) }]);
     expect((await admin.pool.query('select appeal_id::text as id, body, delete_at from retention.appeal_body')).rows).toEqual([{ id: decided, body: '사정이 있었습니다', delete_at: at(-2) }]);
+    expect((await admin.pool.query('select result_note from appeal where id = $1', [decided])).rows).toEqual([{ result_note: null }]);
     await expect(app.pool.query('select delivery_address from retention.merch_order_recipient')).rejects.toThrow(/permission denied/);
     await expect(app.pool.query('select body from retention.appeal_body')).rejects.toThrow(/permission denied/);
   });

@@ -5,7 +5,7 @@ import 'reflect-metadata';
 import { createDatabase, createService, ensureOutboxPartitions, fakeClock, systemClock, type Database } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
 import { promoter, sellerProfileChange } from '../src/modules/catalog/adapters/db/schema.js';
@@ -95,6 +95,24 @@ const decide = (requestId: string, decision: 'APPLIED' | 'REJECTED', reason = '�
     headers: { ...identity.ops(role), 'content-type': 'application/json' },
     payload: JSON.stringify({ decision, reason, ...(reasonCategory ? { reasonCategory } : {}) }),
   });
+
+/** 판매자 행을 잠근 채 두 요청을 차례로 세우고 한꺼번에 푼다. 먼저 기다린 쪽이 먼저 잠근다 */
+async function queued<T>(promoterId: string, requests: readonly (() => Promise<T>)[]): Promise<T[]> {
+  const holder = await admin.pool.connect();
+  try {
+    await holder.query('begin');
+    await holder.query('select 1 from promoter where id = $1 for update', [promoterId]);
+    const running: Promise<T>[] = [];
+    for (const [n, start] of requests.entries()) {
+      running.push(start());
+      await vi.waitFor(async () => expect((await admin.pool.query("select 1 from pg_stat_activity where usename in ('core_ops_login', 'core_partner_login') and wait_event_type = 'Lock'")).rowCount).toBe(n + 1), { timeout: 10_000, interval: 50 });
+    }
+    await holder.query('rollback');
+    return await Promise.all(running);
+  } finally {
+    holder.release();
+  }
+}
 
 describe('F-07-9 T2 실제 PostgreSQL(0068)', () => {
   test('F-07-9 T2-09 0068의 core_ops promoter 7항목 UPDATE 권한이 실제로 있다', async () => {
@@ -199,5 +217,58 @@ describe('F-07-9 T2 실제 PostgreSQL(0068)', () => {
     const after = await svc.http.inject({ method: 'GET', url: `/v1/ops/promoters/${A}`, headers: identity.ops('operator') });
     expect(body(after).pendingSellerChange).toBeNull();
     expect((body(after).seller as Record<string, unknown>).phone).toBe('02-1111-2222');
+  });
+});
+
+describe('J-T54 사업자 확인과 변경 승인의 겹침(ADR-0665, 0166)', () => {
+  const SEEN = { businessRegNo: '222-33-44444', legalName: '(주)겹침공연', representative: '이대표' };
+  const CHANGED_NO = '222-33-55555';
+
+  /** 확인 전이고, 사업자등록번호를 바꾸는 요청이 검토 중인 파트너사 */
+  async function promoterInReview() {
+    const promoterId = randomUUID();
+    await admin.db.insert(promoter).values({ id: promoterId, ...SEEN, address: '서울 1', phone: '02-0000-0002', email: 'b@example.test', mailOrderReportNo: '2026-서울-0002', exemptionBasis: null });
+    const asked = await svc.http.inject({
+      method: 'POST',
+      url: '/v1/partner/seller-profile/change-requests',
+      headers: { ...identity.partner(promoterId), 'content-type': 'application/json', 'idempotency-key': randomUUID() },
+      payload: JSON.stringify({ changes: [{ field: 'businessRegNo', newValue: CHANGED_NO }], evidenceRef: '사업자등록증 2026-12' }),
+    });
+    expect(asked.statusCode, asked.payload).toBe(202);
+    const post = (path: string, payload: object) => svc.http.inject({ method: 'POST', url: `/v1/ops/promoters/${promoterId}/${path}`, headers: { ...identity.ops('operator'), 'content-type': 'application/json' }, payload: JSON.stringify(payload) });
+    return {
+      promoterId,
+      verify: (seen: Partial<typeof SEEN> = {}) => post('business-verification', { ...SEEN, ...seen }),
+      approve: () => post(`seller-profile-change-decisions/${String(body(asked).requestId)}`, { decision: 'APPLIED', reason: '등록증과 대조했습니다' }),
+      row: async () =>
+        (await admin.pool.query<{ businessRegNo: string; verifiedAt: Date | null; verifiedBy: string | null }>('select business_reg_no as "businessRegNo", verified_at as "verifiedAt", verified_by as "verifiedBy" from promoter where id = $1', [promoterId])).rows[0]!,
+    };
+  }
+
+  test('J-T54 ②③ 변경 승인이 먼저 끝나면 옛 값을 본 확인은 409이고, 확인이 먼저 끝나면 승인이 확인을 푼다', async () => {
+    const first = await promoterInReview();
+    const [approved, late] = await queued(first.promoterId, [first.approve, () => first.verify()]);
+    expect(approved!.statusCode, approved!.payload).toBe(200);
+    expect(late!.statusCode, late!.payload).toBe(409);
+    expect(String(body(late!).type)).toContain('business-info-changed');
+    expect(await first.row()).toMatchObject({ businessRegNo: CHANGED_NO, verifiedAt: null, verifiedBy: null });
+    // 새 값을 보고 다시 누르면 남는다
+    expect((await first.verify({ businessRegNo: CHANGED_NO })).statusCode).toBe(200);
+    expect((await first.row()).verifiedAt).toEqual(new Date(NOW));
+
+    const second = await promoterInReview();
+    const answers = await queued(second.promoterId, [() => second.verify(), second.approve]);
+    expect(answers.map((r) => r.statusCode)).toEqual([200, 200]);
+    expect(await second.row()).toMatchObject({ businessRegNo: CHANGED_NO, verifiedAt: null, verifiedBy: null });
+  });
+
+  test('J-T54 ① 두 사람이 함께 눌러도 먼저 누른 한 사람만 남고, core_partner는 확인 두 칸을 고치지도 읽지도 못한다', async () => {
+    const p = await promoterInReview();
+    const [one, two] = await queued(p.promoterId, [() => p.verify(), () => p.verify()]);
+    expect(body(two!)).toEqual(body(one!));
+    expect((await p.row()).verifiedBy).toBe(body(one!).verifiedBy);
+    for (const statement of [sql`select verified_at from promoter`, sql`select verified_by from promoter`, sql`update promoter set verified_at = now()`, sql`update promoter set verified_by = null`]) {
+      await expect(partner.db.execute(statement)).rejects.toMatchObject({ cause: { code: '42501' } });
+    }
   });
 });

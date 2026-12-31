@@ -92,6 +92,21 @@ describe('0048 소명 표(실제 PostgreSQL)', () => {
     expect(await store.decide({ ...decision, appealId: randomUUID() })).toBe(false);
   });
 
+  test('ADR-0625 두 파드가 같은 소명의 결정을 함께 보내면 하나만 적히고, 결과와 사유는 이긴 쪽의 것이며, 사유는 1,000자까지다', async () => {
+    const appealId = randomUUID();
+    await store.put({ id: appealId, accountId: randomUUID(), kind: 'RESTRICTION', targetId: 'restriction-race', body: '사정', status: 'SUBMITTED', result: null, resultNote: null, caseId: null, submittedAtMs: NOW, decidedAtMs: null });
+    await rejects(q("update appeal set status = 'DECIDED', result = 'KEPT', result_note = $2, decided_at = now() where id = $1", [appealId, '가'.repeat(1_001)]), '23514');
+    const longest = '가'.repeat(1_000);
+    const decisions = [
+      { appealId, result: 'KEPT', note: longest, decidedAtMs: NOW + 1_000 },
+      { appealId, result: 'LIFTED', note: '본인 기기로 확인했습니다', decidedAtMs: NOW + 2_000 },
+    ] as const;
+    const written = await Promise.all(decisions.map((d) => store.decide(d)));
+    expect([...written].sort()).toEqual([false, true]);
+    const winner = decisions[written.indexOf(true)]!;
+    expect(await store.get(appealId)).toMatchObject({ status: 'DECIDED', result: winner.result, resultNote: winner.note, decidedAtMs: winner.decidedAtMs });
+  });
+
   test('IR-06 소명 멱등은 idempotency_record로 남아 재시작·다중 인스턴스에서 재생하고 DB 실패는 남지 않는다', async () => {
     const me = randomUUID();
     const key = randomUUID();

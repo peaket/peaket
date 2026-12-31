@@ -26,6 +26,7 @@ let admin: Database;
 let appDb: Database;
 let partnerDb: Database;
 let svc: Awaited<ReturnType<typeof createService>>;
+const sentTracking: { text: string; values: unknown[] }[] = [];
 
 beforeAll(async () => {
   pg = await startPostgres();
@@ -34,6 +35,18 @@ beforeAll(async () => {
   await ensureOutboxPartitions(admin, systemClock);
   await ensureOutboxPartitions(admin, clock); // 서비스가 쓰는 시각(NOW)의 날 파티션
   appDb = await loginFor(admin, pg, 'core_app_login', 'core_app', 8);
+  // 다른 주문에 쓴 송장을 찾는 문장을 적어 둔다(ADR-0649 ③이 그대로 EXPLAIN한다)
+  appDb.pool.on('connect', (client) => {
+    const send = client.query.bind(client) as (...a: unknown[]) => unknown;
+    // type-escape: pg의 query는 겹쳐 적은 꼴이 많아 감싼 함수의 타입을 맞출 수 없다(merch-settlement-chain과 같은 꼴) FEAT-docker-tests-commerce-2026-12-31
+    (client as unknown as { query: unknown }).query = (...a: unknown[]) => {
+      const first = a[0] as string | { text?: string; values?: unknown[] };
+      const text = typeof first === 'string' ? first : (first.text ?? '');
+      const values = typeof first === 'string' ? a[1] : (first.values ?? a[1]);
+      if (text.includes('i.tracking_no = $')) sentTracking.push({ text, values: Array.isArray(values) ? values : [] });
+      return send(...a);
+    };
+  });
   partnerDb = await loginFor(admin, pg, 'core_partner_login', 'core_partner', 4);
   await admin.db.insert(promoter).values([{ id: SELLER, legalName: '(주)시험굿즈' }, { id: OTHER, legalName: '(주)다른굿즈' }]);
   svc = await createService({
@@ -257,6 +270,36 @@ describe('파트너 굿즈 배송·반품(실제 PostgreSQL)', () => {
     expect((await ship(second.orderId, { carrier: 'CJ', trackingNo: '688000009001', items: other, sharedBox: true })).statusCode).toBe(200);
   });
 
+  test('ADR-0649 ③ 다른 주문에 쓴 송장 찾기는 판매자의 송장이 많아도 송장 인덱스로 읽는다', async () => {
+    const seller = randomUUID();
+    await admin.db.insert(promoter).values({ id: seller, legalName: '(주)송장많음' });
+    await admin.pool.query(
+      `with o as (
+         insert into merch_order (id, account_id, promoter_id, fulfillment, status, amount, stock_reserved_until, pg, pg_store, escrow, shipping_fee, ordered_at)
+         select gen_random_uuid(), gen_random_uuid(), $1, 'DELIVERY', 'PAID', 10000, $2, 'SIMULATOR', 'ESCROW', true, 0, $2 from generate_series(1, 5000) returning id)
+       insert into merch_order_item (id, order_id, promoter_id, product_id, product_name, quantity, unit_amount, commission_rate_bp, status, fulfillment, ticket_linked, option_snapshot, tracking_no, shipped_at)
+       select gen_random_uuid(), o.id, $1, gen_random_uuid(), '응원봉', 1, 10000, 1000, 'SHIPPED', 'DELIVERY', false, '{"options":{},"name":"응원봉","type":"MERCH","schemaVersion":1}'::jsonb,
+         'CJ:7' || lpad((row_number() over ())::text, 11, '0'), $2 from o`,
+      [seller, new Date(NOW - 60_000)],
+    );
+    await admin.pool.query('analyze merch_order_item; analyze merch_order');
+    const target = await seedDelivery(seller, [{}]);
+    sentTracking.length = 0;
+    const res = await svc.http.inject({
+      method: 'PUT',
+      url: `/v1/partner/merch-orders/${target.orderId}/shipment`,
+      headers: headers(identity.partner(seller)),
+      payload: JSON.stringify({ carrier: 'CJ', trackingNo: '700000000777', items: [{ itemId: target.itemIds[0], version: Number((await rowOf(target.itemIds[0]!)).xmin) }] }),
+    });
+    expect(res.statusCode, res.payload).toBe(409);
+    // 서비스가 실제로 보낸 문장을 그대로 EXPLAIN한다
+    const sent = [...sentTracking];
+    expect(sent).toHaveLength(1);
+    const plan = JSON.stringify((await admin.pool.query(`explain (format json) ${sent[0]!.text}`, sent[0]!.values)).rows);
+    expect(plan).toContain('merch_order_item_tracking_idx');
+    expect(plan).not.toContain('"Node Type":"Seq Scan"');
+  });
+
   test('ADR-0649 ② 주문 번호 파일은 미리 보기가 행을 바꾸지 않고, 등록이 같은 답을 준다', async () => {
     const h = identity.partner(SELLER);
     const seeded = await seedDelivery(SELLER, [{}, {}]);
@@ -331,6 +374,33 @@ describe('파트너 굿즈 배송·반품(실제 PostgreSQL)', () => {
       payload: JSON.stringify({ reason: '배송 준비', format: 'CSV' }),
     });
     expect(noReauth.statusCode).toBe(403);
+  });
+
+  test('FR-064 J-T26 같은 시각의 주문이 1,000건을 넘어도 배송 명단에 모든 항목이 꼭 한 번씩 든다', async () => {
+    const seller = randomUUID();
+    await admin.db.insert(promoter).values({ id: seller, legalName: '(주)큰명단' });
+    const total = 2_001; // 1,000건씩 세 쪽
+    const orderedAt = new Date(NOW - 60_000);
+    await admin.pool.query(
+      `with o as (
+         insert into merch_order (id, account_id, promoter_id, fulfillment, status, amount, stock_reserved_until, pg, pg_store, escrow, shipping_fee, recipient_name, recipient_phone, delivery_address, ordered_at)
+         select gen_random_uuid(), gen_random_uuid(), $1, 'DELIVERY', 'PAID', 10000, $2, 'SIMULATOR', 'ESCROW', true, 0, '김민수', '010-1234-5678', '서울특별시 마포구 와우산로 1', $2
+         from generate_series(1, $3::int) returning id)
+       insert into merch_order_item (id, order_id, promoter_id, product_id, product_name, quantity, unit_amount, commission_rate_bp, status, fulfillment, ticket_linked, option_snapshot)
+       select gen_random_uuid(), o.id, $1, gen_random_uuid(), '응원봉', 1, 10000, 1000, 'READY', 'DELIVERY', false, '{"options":{},"name":"응원봉","type":"MERCH","schemaVersion":1}'::jsonb from o`,
+      [seller, orderedAt, total],
+    );
+    const res = await svc.http.inject({
+      method: 'POST',
+      url: '/v1/partner/merch-delivery-exports',
+      headers: { ...headers(identity.partner(seller)), 'x-reauth-token': 'reauth-ok' },
+      payload: JSON.stringify({ reason: '배송 준비', format: 'CSV' }),
+    });
+    expect(res.statusCode).toBe(200);
+    const written = res.payload.trimEnd().split('\r\n').slice(1).map((line) => line.split(',').at(-1)!.replaceAll('"', ''));
+    expect(written).toHaveLength(total);
+    const stored = (await admin.pool.query<{ id: string }>('select id from merch_order_item where promoter_id = $1', [seller])).rows.map((r) => r.id);
+    expect(written.sort()).toEqual(stored.sort());
   });
 
   // ADR-0531: 접속기록과 배송지를 한 트랜잭션으로 묶는 일은 실제 Outbox 표로만 볼 수 있다

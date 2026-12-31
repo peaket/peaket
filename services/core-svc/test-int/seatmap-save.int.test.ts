@@ -22,7 +22,7 @@ import { event, place, priceTier, production, promoter, seat, section, venue } f
 import { LocalFolderPublicFileStore } from '../src/modules/catalog/index.js';
 import type { PublicFileStore, PublishLimits } from '../src/modules/catalog/domain/seatmap-ports.js';
 import { layoutVenueId } from '../src/modules/catalog/domain/seatmap-layout.js';
-import { FakeIdentity, NOW_MS, testMedia } from '../test/support.js';
+import { eventBody, FakeIdentity, NOW_MS, productionBody, testMedia } from '../test/support.js';
 import { buildDist, freePort, logSink, multipart, SERVICE_DIR, until, waitReady } from './media-support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { ensureNotifyLogin, ensureSearchLogin, loginFor } from './roles.js';
@@ -769,6 +769,51 @@ describe('S-T38 배치본 저장과 팬 좌석맵 파일', () => {
     const full = await put(m.id, memberOf(A), layoutBody(), '"1"');
     expect(json(full)).toMatchObject({ layoutVersion: 2, fanFilePublished: true });
     for (const e of m.events) expect(await files(e)).toEqual(['2.json']);
+  });
+});
+
+describe('공연과 첫 좌석맵을 한 트랜잭션으로 등록(ADR-0637)', () => {
+  const register = (body: Record<string, unknown>, key: string, who: Record<string, string>) =>
+    svc.http.inject({ method: 'POST', url: '/v1/partner/productions', headers: { ...who, 'content-type': 'application/json', 'idempotency-key': key }, payload: JSON.stringify(body) });
+  const written = async (tenant: string) => {
+    const n = async (table: string) => Number((await admin.pool.query<{ n: number }>(`select count(*)::int as n from ${table} where promoter_id = $1`, [tenant])).rows[0]!.n);
+    return { productions: await n('production'), events: await n('event'), venues: await n('venue'), sections: await n('section'), seats: await n('seat'), tiers: await n('price_tier') };
+  };
+  const NOTHING = { productions: 0, events: 0, venues: 0, sections: 0, seats: 0, tiers: 0 };
+
+  test('ADR-0637 S-T38 ④ 좌석맵 행을 넣다 실패하면 공연·회차도 남지 않고 팬 파일을 지우며, 같은 키로 다시 보내면 앱 역할로 모두 한 번 등록한다', async () => {
+    const tenant = randomUUID();
+    await admin.db.insert(promoter).values({ id: tenant, legalName: '(주)한번에' });
+    const who = adminOf(tenant);
+    const key = randomUUID();
+    // 다른 시험의 승인된 공연과 오픈이 겹치지 않는 시각이다(오픈은 5분 넘게 떨어져야 한다)
+    const openAt = '2026-11-23T04:00:00Z';
+    const body = productionBody(PLACE, { events: [eventBody({ openAt }), eventBody({ openAt })], seatmap: { layoutVersion: 0, ...layoutBody() } });
+    // 등록 트랜잭션의 맨 뒤 쪽(가격 등급·좌석)을 DB가 거절한다. 공연·회차 행은 이미 쓴 뒤다
+    for (const table of ['price_tier', 'seat']) {
+      store.reset();
+      await admin.pool.query(`
+        create function int_refuse_layout() returns trigger language plpgsql as $$ begin raise exception 'int-refused'; end $$;
+        create trigger int_refuse_layout before insert on ${table} for each row execute function int_refuse_layout()`);
+      try {
+        expect((await register(body, key, who)).statusCode).toBe(500);
+      } finally {
+        await admin.pool.query(`drop trigger int_refuse_layout on ${table}; drop function int_refuse_layout()`);
+      }
+      expect(await written(tenant)).toEqual(NOTHING);
+      expect(store.puts).toHaveLength(2);
+      expect([...store.deletes].sort()).toEqual(store.puts.map((p) => p.key).sort());
+    }
+
+    const done = await register(body, key, who);
+    expect(done.statusCode, done.payload).toBe(201);
+    const { productionId, eventIds } = JSON.parse(done.payload) as { productionId: string; eventIds: string[] };
+    const all = { productions: 1, events: 2, venues: 1, sections: 2, seats: 5, tiers: 3 };
+    expect(await written(tenant)).toEqual(all);
+    for (const id of eventIds) expect(await files(id)).toEqual(['1.json']);
+    const again = await register(body, key, who);
+    expect(JSON.parse(again.payload)).toMatchObject({ productionId });
+    expect(await written(tenant)).toEqual(all);
   });
 });
 

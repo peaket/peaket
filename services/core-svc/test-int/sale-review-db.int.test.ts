@@ -4,7 +4,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { type Clock, createDatabase, createService, type Database } from '@peaket/platform';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
 import { artist, event, place, production, productionArtist, productionImage, promoter, saleEligibilityList, seat, section, venue } from '../src/modules/catalog/adapters/db/schema.js';
@@ -168,6 +168,24 @@ async function makeProduction(
 async function productionRow(productionId: string) {
   const r = await admin.pool.query('select sale_review, sale_submitted_at, rejection_reason from production where id = $1', [productionId]);
   return r.rows[0] as { sale_review: string; sale_submitted_at: Date | null; rejection_reason: string | null };
+}
+
+/** 판매자 행을 잠근 채 두 요청을 차례로 세우고 한꺼번에 푼다. 먼저 기다린 쪽이 먼저 잠근다 */
+async function queued<T>(promoterId: string, requests: readonly (() => Promise<T>)[]): Promise<T[]> {
+  const holder = await admin.pool.connect();
+  try {
+    await holder.query('begin');
+    await holder.query('select 1 from promoter where id = $1 for update', [promoterId]);
+    const running: Promise<T>[] = [];
+    for (const [n, start] of requests.entries()) {
+      running.push(start());
+      await vi.waitFor(async () => expect((await admin.pool.query("select 1 from pg_stat_activity where usename in ('core_ops_login', 'core_partner_login') and wait_event_type = 'Lock'")).rowCount).toBe(n + 1), { timeout: 10_000, interval: 50 });
+    }
+    await holder.query('rollback');
+    return await Promise.all(running);
+  } finally {
+    holder.release();
+  }
 }
 
 describe('관제 판매 승인 실제 PostgreSQL 경로(S-T41 ①③④⑤)', () => {
@@ -556,5 +574,45 @@ describe('판매 승인 뒤의 관제 쓰기 실제 PostgreSQL 경로(ADR-0583, 
     await store.markSent(row.id, new Date(NOW + 2));
     expect((await admin.pool.query('select audit_sent_at, audit_refused_count from event_scale_change where id = $1', [row.id])).rows[0]).toEqual({ audit_sent_at: new Date(NOW + 1), audit_refused_count: 1 });
     expect((await store.unsent(100)).some((x) => x.id === row.id)).toBe(false);
+  });
+});
+
+describe('J-T54 판매 승인 요청과 변경 승인의 겹침(ADR-0665)', () => {
+  test('J-T54 ⑤ 어느 쪽이 먼저 끝나도 검토를 마친 상호가 남고, 요청의 옛 상호는 덮지 않으며 확인은 풀려 있다', async () => {
+    const reviewed = '(주)검토마친상호';
+    const inReview = async () => {
+      await admin.pool.query('delete from seller_profile_change where promoter_id = $1', [TENANT]);
+      await admin.pool.query('update promoter set legal_name = $2, representative = $3, address = $4, phone = $5, email = $6, business_reg_no = $7, mail_order_report_no = $8, verified_at = $9, verified_by = $10 where id = $1', [
+        TENANT, SELLER.legalName, SELLER.representative, SELLER.address, SELLER.phone, SELLER.email, SELLER.businessRegNo, SELLER.mailOrderReportNo, new Date(NOW - 86_400_000), randomUUID(),
+      ]);
+      const asked = await svc.http.inject({
+        method: 'POST',
+        url: '/v1/partner/seller-profile/change-requests',
+        headers: { ...partnerAdmin(), 'content-type': 'application/json', 'idempotency-key': randomUUID() },
+        payload: JSON.stringify({ changes: [{ field: 'legalName', newValue: reviewed }], evidenceRef: '사업자등록증' }),
+      });
+      expect(asked.statusCode, asked.payload).toBe(202);
+      const { requestId } = JSON.parse(asked.payload) as { requestId: string };
+      return () => svc.http.inject({ method: 'POST', url: `/v1/ops/promoters/${TENANT}/seller-profile-change-decisions/${requestId}`, headers: { ...identity.ops('operator'), 'content-type': 'application/json' }, payload: JSON.stringify({ decision: 'APPLIED', reason: '등록증과 대조했습니다' }) });
+    };
+    const stored = async () => (await admin.pool.query('select legal_name, verified_at, verified_by from promoter where id = $1', [TENANT])).rows;
+    const open = async () => (await admin.pool.query<{ changes: unknown }>("select changes from seller_profile_change where promoter_id = $1 and status = 'IN_REVIEW'", [TENANT])).rows.map((r) => JSON.stringify(r.changes));
+    const submit = (productionId: string) => () => request(partnerAdmin(), productionId);
+
+    // 변경 승인이 먼저: 요청에 적힌 옛 상호는 새 변경 요청으로만 남는다
+    const approveFirst = await inReview();
+    const late = await makeProduction();
+    const afterApproval = await queued(TENANT, [approveFirst, submit(late.productionId)]);
+    expect(afterApproval.map((r) => r.statusCode), afterApproval.map((r) => r.payload).join()).toEqual([200, 202]);
+    expect(await stored()).toEqual([{ legal_name: reviewed, verified_at: null, verified_by: null }]);
+    expect(await open()).toEqual([expect.stringContaining(SELLER.legalName)]);
+
+    // 판매 승인 요청이 먼저: 저장된 값과 같아 아무것도 쓰지 않는다
+    const approveLater = await inReview();
+    const early = await makeProduction();
+    const beforeApproval = await queued(TENANT, [submit(early.productionId), approveLater]);
+    expect(beforeApproval.map((r) => r.statusCode), beforeApproval.map((r) => r.payload).join()).toEqual([202, 200]);
+    expect(await stored()).toEqual([{ legal_name: reviewed, verified_at: null, verified_by: null }]);
+    expect(await open()).toEqual([]);
   });
 });
