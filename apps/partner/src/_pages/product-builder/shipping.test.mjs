@@ -681,6 +681,42 @@ test('POL-016 ADR-0674 보내기 전의 상품을 보낼 수 없다고 하면 �
   await s.until(() => !listed(s).includes(2), '다시 읽은 목록');
 });
 
+const cancelAnswer = (itemIds) => new Response(JSON.stringify({ itemIds, refundAmount: 45_000, status: 'REFUND_PENDING' }), { headers: { 'content-type': 'application/json' } });
+const scopes = (s) => s.shown((n) => n.tag === 'input' && n.props.type === 'radio' && dialog(s).contains(n));
+
+test('POL-016 ADR-0674 이 주문의 상품을 모두 고르면 항목을 적지 않고 주문 전체를 취소한다', async (t) => {
+  const s = await open(t);
+  s.server.routes[CANCEL(2)] = () => cancelAnswer([itemId(2)]);
+  await askedFirst(s, rowButton(s, 2, /보낼 수 없음/));
+  assert.deepEqual(scopes(s).map((r) => r.props.checked), [true, false]);
+  await s.check(scopes(s)[1]);
+  await s.click(button(s, '취소하고 환급하기', dialog(s)));
+  await s.until(() => /주문을 취소했습니다/.test(doneSaid(s)), '취소했다는 글');
+  assert.deepEqual(callsOf(s, CANCEL(2)).map((c) => JSON.parse(c.body)), [{}]);
+});
+
+test('POL-016 ADR-0674 결제대금예치 주문은 모두 취소만 고를 수 있다', async (t) => {
+  const s = await open(t, { items: [{ ...itemOf(2), escrow: true }] });
+  s.server.routes[CANCEL(2)] = () => cancelAnswer([itemId(2)]);
+  const box = await askedFirst(s, rowButton(s, 2, /보낼 수 없음/));
+  assert.equal(scopes(s).length, 0);
+  assert.match(textOf(box), /상품을 나눠 취소할 수 없/);
+  await s.click(button(s, '취소하고 환급하기', dialog(s)));
+  await s.until(() => /주문을 취소했습니다/.test(doneSaid(s)), '취소했다는 글');
+  assert.deepEqual(callsOf(s, CANCEL(2)).map((c) => JSON.parse(c.body)), [{}]);
+});
+
+test('POL-016 ADR-0674 예치인 줄 모르고 하나만 취소하려다 거절되면 창을 닫지 않고 모두 취소를 권한다', async (t) => {
+  const s = await open(t);
+  s.server.routes[CANCEL(2)] = (req) => (JSON.parse(req.body).itemIds ? status(409, 'escrow-partial-not-allowed')() : cancelAnswer([itemId(2)]));
+  await askedFirst(s, rowButton(s, 2, /보낼 수 없음/));
+  await s.click(button(s, '취소하고 환급하기', dialog(s)));
+  await s.until(() => dialog(s) && /상품을 나눠 취소할 수 없/.test(textOf(dialog(s))), '모두 취소를 권하는 글');
+  await s.click(button(s, '취소하고 환급하기', dialog(s)));
+  await s.until(() => /주문을 취소했습니다/.test(doneSaid(s)), '취소했다는 글');
+  assert.deepEqual(callsOf(s, CANCEL(2)).map((c) => JSON.parse(c.body)), [{ itemIds: [itemId(2)] }, {}]);
+});
+
 test('POL-016 ADR-0674 그사이 보냈거나 팬이 먼저 취소했으면(409) 까닭을 알리고 목록을 다시 읽는다', async (t) => {
   const s = await open(t);
   s.server.routes[CANCEL(2)] = status(409, 'merch-cancel-not-allowed');

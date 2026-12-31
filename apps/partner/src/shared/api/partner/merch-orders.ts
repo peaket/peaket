@@ -200,8 +200,8 @@ export async function createDeliveryExport(
   return { blob: asBlob(r.data, r.headers), filename: filenameOf(r.headers, `배송명단.${body.format.toLowerCase()}`) };
 }
 
-/** 보낼 수 없는 항목을 취소하고 환급을 시작한다. 같은 항목을 다시 보내면 지금 상태를 준다 */
-export async function cancelUnavailableItem(orderId: string, itemId: string): Promise<{ status: 'REFUNDED' | 'REFUND_PENDING' }> {
+/** 보낼 수 없는 항목을 취소하고 환급을 시작한다. itemIds가 없으면 아직 보내지 않은 항목 모두다. 같은 항목을 다시 보내면 지금 상태를 준다 */
+export async function cancelUnavailableItems(orderId: string, itemIds?: readonly string[]): Promise<{ status: 'REFUNDED' | 'REFUND_PENDING' }> {
   const { partnerApi, OPERATIONS } = await load();
-  return partnerApi().request(OPERATIONS.createPartnerMerchOrderCancellation, { params: { orderId }, body: { itemIds: [itemId] } });
+  return partnerApi().request(OPERATIONS.createPartnerMerchOrderCancellation, { params: { orderId }, body: itemIds ? { itemIds } : {} });
 }
