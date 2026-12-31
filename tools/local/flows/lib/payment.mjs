@@ -29,6 +29,10 @@ export function simulatorOf(stage) {
     },
     /** 걸어 둔 장애를 모두 지운다 */
     clearFaults: () => send('DELETE', '/sim/faults'),
+    /** 단말기에서 카드를 기다리는 결제. 매표소 결제의 orderId는 판매 번호다 */
+    onsiteWaiting: async () => JSON.parse(await send('GET', '/sim/onsite/payments')).items,
+    /** 단말기에 카드를 댄다. @param {'APPROVE' | 'DECLINE'} result */
+    tapOnsite: (paymentKey, result) => send('POST', `/sim/onsite/payments/${encodeURIComponent(paymentKey)}/tap`, { result }),
     /** 결제사 쪽 원장(승인된 결제마다 한 줄) */
     ledger: async () => (await send('GET', '/sim/ledger')).split('\n').filter(Boolean).map((line) => JSON.parse(line)),
   };

@@ -18,10 +18,14 @@ const PRODUCER = '(주)스텔라엔터테인먼트';
 
 const iso = (ms) => new Date(ms).toISOString();
 
-/** 회차 일정. 판매는 한 시간 동안 열리고, 판매가 끝나는 때가 입장 시작이다 */
-export function scheduleOf(openAtMs) {
-  const entryOpensAt = openAtMs + HOUR;
-  const startsAt = entryOpensAt + 24 * HOUR;
+/**
+ * 회차 일정. 판매는 한 시간 동안 열리고, 판매가 끝나는 때가 입장 시작이다
+ * @param {{ saleMs?: number, entryAfterSaleMs?: number }} [o] 매표소처럼 판매가 끝난 뒤를 볼 때만 줄인다. 공연 시작은 늘 판매 종료 + 24시간이다
+ */
+export function scheduleOf(openAtMs, { saleMs = HOUR, entryAfterSaleMs = 0 } = {}) {
+  const saleEndsAt = openAtMs + saleMs;
+  const entryOpensAt = saleEndsAt + entryAfterSaleMs;
+  const startsAt = saleEndsAt + 24 * HOUR;
   return { openAt: iso(openAtMs), entryOpensAt: iso(entryOpensAt), startsAt: iso(startsAt), endsAt: iso(startsAt + 2 * HOUR) };
 }
 
@@ -82,7 +86,7 @@ export function solidPng(width, height, [r, g, b]) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-async function registerProduction(stage, partner, { title, openInMs, perPersonLimit, eventOptions }) {
+async function registerProduction(stage, partner, { title, openInMs, perPersonLimit, eventOptions, schedule }) {
   const [place] = stage.rows('core', `select id from place where name = '피켓 아레나' limit 1`);
   if (place === undefined) throw new Error("공연장 '피켓 아레나'가 없습니다");
   const register = (openAtMs) =>
@@ -97,7 +101,7 @@ async function registerProduction(stage, partner, { title, openInMs, perPersonLi
         artists: [],
         kopisFields: { producer: PRODUCER },
         // 오픈 직후 묶음은 끈다. 켜면 오픈하고 몇 초 동안 진입이 미뤄져 흐름이 그만큼 길어진다
-        events: [{ ...scheduleOf(openAtMs), perPersonLimit, seatAssignment: 'PICK', lobbyShuffle: true, openBatch: false, ...eventOptions }],
+        events: [{ ...scheduleOf(openAtMs, schedule), perPersonLimit, seatAssignment: 'PICK', lobbyShuffle: true, openBatch: false, ...eventOptions }],
       },
     });
   const wanted = Date.now() + openInMs;
@@ -132,12 +136,12 @@ function sellerOf(stage, productionId) {
 
 /**
  * 판매 승인까지 끝난 새 회차. 오픈은 아직이다(waitForOpen).
- * @param {{ stage: any, partner: any, ops: any, title: string, tiers?: typeof DEFAULT_TIERS, openInMs?: number, perPersonLimit?: number, eventOptions?: object }} o
- *   partner는 stella-admin, ops는 operator 이상(minho)의 로그인. eventOptions는 회차 등록 본문에 덮어쓸 칸이다
+ * @param {{ stage: any, partner: any, ops: any, title: string, tiers?: typeof DEFAULT_TIERS, openInMs?: number, perPersonLimit?: number, eventOptions?: object, schedule?: { saleMs?: number, entryAfterSaleMs?: number } }} o
+ *   partner는 stella-admin, ops는 operator 이상(minho)의 로그인. eventOptions는 회차 등록 본문에 덮어쓸 칸이고, schedule은 scheduleOf의 선택지다
  */
-export async function createSellableEvent({ stage, partner, ops, title, tiers = DEFAULT_TIERS, openInMs = OPEN_IN_MS, perPersonLimit = 4, eventOptions = {} }) {
+export async function createSellableEvent({ stage, partner, ops, title, tiers = DEFAULT_TIERS, openInMs = OPEN_IN_MS, perPersonLimit = 4, eventOptions = {}, schedule = {} }) {
   const fullTitle = `${TITLE_PREFIX} ${title}`;
-  const { productionId, eventIds, openAtMs } = await registerProduction(stage, partner, { title: fullTitle, openInMs, perPersonLimit, eventOptions });
+  const { productionId, eventIds, openAtMs } = await registerProduction(stage, partner, { title: fullTitle, openInMs, perPersonLimit, eventOptions, schedule });
   await partner.client.call('좌석맵 저장', `PUT /v1/partner/productions/${productionId}/seatmap`, { headers: { 'if-match': '"0"' }, body: seatmapOf(tiers) });
   await uploadImages(partner, productionId);
   await partner.client.call('판매 승인 요청', `POST /v1/partner/productions/${productionId}/sale-review`, {
@@ -147,7 +151,7 @@ export async function createSellableEvent({ stage, partner, ops, title, tiers = 
   });
   const eventId = eventIds[0];
   await ops.client.call('판매 승인', `POST /v1/ops/sale-reviews/${productionId}/approvals`, { body: { scales: [{ eventId, scale: 'SMALL' }] } });
-  return { productionId, eventId, promoterId: promoterOf(stage, eventId), title: fullTitle, tiers, ...scheduleOf(openAtMs), openAtMs };
+  return { productionId, eventId, promoterId: promoterOf(stage, eventId), title: fullTitle, tiers, ...scheduleOf(openAtMs, schedule), openAtMs };
 }
 
 const promoterOf = (stage, eventId) => stage.rows('core', `select promoter_id as id from event where id = ${lit(eventId)}`)[0].id;

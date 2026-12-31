@@ -28,7 +28,7 @@ class DeviceClient {
   call(step, request, o = {}) {
     const [method, path] = request.split(' ');
     const proof = dpopProof(this.#key, method, `${URLS.scannerWeb}${path.split('?')[0]}`, this.accessToken);
-    return this.#http.call(step, request, { ...o, headers: { dpop: proof, ...(this.accessToken === undefined ? {} : { authorization: `DPoP ${this.accessToken}` }) } });
+    return this.#http.call(step, request, { ...o, headers: { ...o.headers, dpop: proof, ...(this.accessToken === undefined ? {} : { authorization: `DPoP ${this.accessToken}` }) } });
   }
 }
 

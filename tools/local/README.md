@@ -186,6 +186,7 @@ node tools/local/dev-stack.mjs status
 - 끝에서 끝 흐름(LCH-150): `node tools/local/flows/booking-to-settlement.mjs`가 새 팬과 새 회차(제목이 `[흐름 시험]`으로 시작)를 만들어 줄 서기 → 결제 → 발권 → QR 입장 → 한 장 취소 → 판매 현황 → 정산서 → 분석 마감까지 돌리고 숫자를 견준다. 서버를 띄운 폴더에서 돌리고, 다른 폴더에서는 `--server-root <서버 폴더>`를 붙인다. 실패가 하나라도 있으면 끝 코드가 1이다.
   - 5분에서 20분 걸린다. 서버가 공연끼리 오픈을 5분 넘게 떼어 놓게 하고, 회차 기준 자료는 10분마다 나온다. 분석까지 볼 필요가 없으면 `--skip-warehouse`를 붙이고, 고친 dbt 모델을 서버에 반영하기 전에 보려면 `--model-root <저장소 폴더>`를 준다. 분석 마감에는 dbt가 있어야 한다(`cd data; uv sync --locked`).
   - 결제사와 본인확인 기관만 흉내이고 나머지는 진짜 API다. 시험 회차의 자료를 직접 고친 것(결제사 지정, 정산서를 위한 결제사 이름)은 끝에 따로 적는다. 만든 회차와 정산서는 지우지 않는다.
+  - `flows/event-cancellation.mjs`(35~45분): 표를 판 회차를 취소해 전액 환불·배상·표 무효를 보고, 다른 회차는 연기해 표 유지와 공제 없는 환급, 입장한 표의 환급 거절을 본다. 하나만 돌리려면 `--only cancel`이나 `--only postpone`을 붙인다.
   - 새 흐름은 `flows/` 아래에 스크립트를 하나 두고 `lib/flow.mjs`의 `runFlow`로 감싼다. 팬(`fan.mjs`), 관리 계정(`admin.mjs`), 회차(`event.mjs`), 예매(`purchase.mjs`), 결제사 흉내(`payment.mjs`), 월렛(`wallet.mjs`), 스캐너(`scanner.mjs`), 판매 숫자(`sales.mjs`), 정산(`settlement.mjs`), 분석(`warehouse.mjs`), 불변식(`invariants.mjs`)을 골라 쓴다. 관리 계정은 비밀번호를 틀리면 잠기므로 로그인이 한 번 실패하면 멈춘다.
   - 관리 계정은 로그인을 둘까지만 유지한다. 흐름이 `stella-admin`·`minho`·`sujin`으로 로그인하면 그 계정으로 열어 둔 가장 오래된 브라우저가 로그아웃될 수 있다. 같은 까닭으로 흐름 여럿을 동시에 돌리지 않는다.
 - 정산서를 바로 보기(LCH-150): 회차 정산서는 회차가 끝난 다음 영업일 06시에, 상품 정산서는 주의 첫 영업일 06시에만 계산한다. `node tools/local/settle-now.mjs`가 그날을 기다리지 않고 같은 계산을 부른다. 서버를 띄운 폴더에서 돌리고, 다른 폴더에서는 `--server-root <서버 폴더>`를 붙인다.
