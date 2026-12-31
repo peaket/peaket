@@ -47,7 +47,7 @@ entry as (
 open_of as (
     select event_id, {{ kst_date('open_at') }} as open_day from {{ ref('stg_ref_event') }} where {{ event_filter() }}
 )
-select s.event_id as event_id, s.purchase_session_ref as purchase_session_ref, s.admission_ref, s.started_at, s.ended_at, s.end_reason,
+select s.event_id as event_id, s.purchase_session_ref as purchase_session_ref, s.admission_ref as admission_ref, s.started_at, s.ended_at, s.end_reason,
        h.hold_attempts, h.first_hold_at, h.first_hold_result, h.assignment,
        o.order_created_at, o.payment_accepted_at, o.approved_at, o.confirmed_at, o.tickets,
        en.entry_ref as queue_entry_ref, if(en.entry_class = '', 'UNKNOWN', en.entry_class) as bot_class,

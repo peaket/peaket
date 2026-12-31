@@ -190,6 +190,8 @@ class DbtModels(unittest.TestCase):
         # 매표소 세 석은 한국 날짜 10월 28일에 들고, 취소한 한 석은 반환으로 센다(A-T32, ADR-0670)
         self.assertEqual(f15[('2026-10-28', 'S', 'TOSS')][:2], (3, 300_000))
         self.assertEqual(f15[('2026-10-28', 'S', '')][4], 1)
+        # 잇기(join)한 모델이 칸 이름에 별칭을 빼먹으면 's.칸'으로 만들어져, 표가 이미 있는 저장소에서는 마감이 멈춘다
+        self.assertEqual(self.q("SELECT table, name FROM system.columns WHERE database IN ('silver', 'gold') AND position(name, '.') > 0"), [])
         sales, reversed_ = self.q(f"SELECT sum(sales_amount), sum(reversed_amount) FROM gold.fct_sales_daily WHERE event_id = '{E}' AND run_id = '{RUN1}'")[0]
         # R3 판매 대금 = 판매 금액 합 − 되돌림 금액 합 = 결제 승인 − 입금 되돌림(F11, 지표 26)
         f11 = self.q(f"SELECT sold_seats, sales_amount, sold_out_at IS NOT NULL, sold_out_releases, close_stage FROM gold.fct_event_summary WHERE event_id = '{E}' AND run_id = '{RUN1}'")[0]

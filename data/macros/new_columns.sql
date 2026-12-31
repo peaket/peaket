@@ -10,6 +10,7 @@
     {'schema': 'silver', 'table': 'slv_order', 'column': 'refund_reason', 'type': 'String', 'after': 'refund_amount'},
     {'schema': 'silver', 'table': 'slv_settlement', 'column': 'pg_store', 'type': 'String', 'after': 'pg'},
     {'schema': 'silver', 'table': 'slv_trust_label', 'column': 'paired_event_key', 'type': 'String', 'after': 'review_batch'},
+    {'schema': 'silver', 'table': 'slv_purchase_session', 'column': 'admission_ref', 'type': 'String', 'after': 'purchase_session_ref'},
     {'schema': 'silver', 'table': 'slv_purchase_session', 'column': 'queue_entry_ref', 'type': 'String', 'after': 'tickets'},
     {'schema': 'silver', 'table': 'slv_purchase_session', 'column': 'bot_class', 'type': 'String', 'after': 'queue_entry_ref'},
     {'schema': 'gold', 'table': 'fct_hold_attempt', 'column': 'auto_result', 'type': 'String', 'after': 'result'},
