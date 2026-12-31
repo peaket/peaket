@@ -60,6 +60,8 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
   const [cards, setCards] = useState<WalletCard[] | null>(null);
   const [sync, setSync] = useState<'pending' | WalletSyncResult>('pending');
   const [returnNotice, setReturnNotice] = useState<string | null>(null);
+  /** 이 화면에서 방금 돌려준 표다. 목록에 없는 까닭을 잘못된 주소와 가른다 */
+  const [isReturned, setIsReturned] = useState(false);
   /** 한 장씩 보이는 표. 목록에서 [한 장씩 보이기]를 눌렀거나 펼침 화면에서 넘긴 표다 */
   const [shownId, setShownId] = useState<string | null>(null);
   const [offers, setOffers] = useState<{ offerId: string; eventId: string; expiresAt: string; href: string }[]>([]);
@@ -221,6 +223,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
       }
       const out = await returnTicket({ ticketId: pending.ticketId as string, eventId: pending.eventId as string, reauthToken: r.token, idempotencyKey: pending.key as string, origin: ORIGINS.api, fetch: globalThis.fetch });
       if (out.kind === 'ok') {
+        setIsReturned(true);
         setReturnNotice('결제한 분에게 돌려주었습니다');
         await resync();
       } else {
@@ -309,7 +312,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
       body = (
         <EmptyState
           icon="ticket"
-          title="티켓을 찾을 수 없습니다"
+          title={isReturned ? '이제 내 티켓이 아닙니다' : '티켓을 찾을 수 없습니다'}
           style={{ padding: '56px 16px' }}
           actions={
             <Link className="link-more" href="/my/tickets">

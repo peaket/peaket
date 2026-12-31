@@ -20,7 +20,7 @@ export interface OfferView {
 }
 
 const BANNERS: Partial<Record<Scr041State, OfferView['banner']>> = {
-  '수락 완료': { tone: 'success', title: '티켓을 받았습니다', body: '입장할 휴대폰에서 등록해야 QR이 나옵니다' },
+  '수락 완료': { tone: 'success', title: '티켓을 받았습니다', body: '이제 내 티켓입니다' },
   '기한 만료': {
     tone: 'danger',
     title: '기한이 지난 요청입니다',

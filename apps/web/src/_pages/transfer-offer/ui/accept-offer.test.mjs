@@ -26,6 +26,8 @@ test('SCR-041 방금 받은 사람에게는 티켓을 받았다고만 알리고,
   await s.until(() => s.text().includes('티켓을 받았습니다'), '받은 뒤');
   assert.ok(!s.text().includes('이미 처리된 요청입니다'));
   assert.ok(s.text().includes('티켓 보기'));
+  // 마이 티켓을 열면 휴대폰이 저절로 등록된다. 따로 등록하라고 하지 않는다
+  assert.ok(!s.text().includes('등록해야'));
 });
 
 test('SCR-041 받은 요청을 나중에 다시 열면 이미 처리된 요청이라고 알린다', async (t) => {
