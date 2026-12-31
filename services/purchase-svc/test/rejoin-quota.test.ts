@@ -160,6 +160,31 @@ describe('S-T47 ⑥ 앞 계정 목록 읽기', () => {
     expect(await prior.countOf(ENDED, [PID])).toBe(0);
   });
 
+  test('S-T47 ⑥-1 한동안 아무도 묻지 않아 목록이 오래됐으면 옛 답을 쓰지 않고 새 목록을 기다린다', async () => {
+    const clock = fakeClock({ now: NOW });
+    let rows: PriorPurchase[] = [];
+    let broken = false;
+    const prior = new CachedPriorPurchases({
+      store: {
+        priorPurchasesOf: async () => {
+          if (broken) throw new Error('DB 장애');
+          return rows;
+        },
+      },
+      clock,
+      onError: () => undefined,
+    });
+    // 한산한 회차: 목록을 읽은 뒤 누군가 네 장을 양도하고 탈퇴했다가 한 시간 뒤 다시 가입해 첫 좌석을 잡는다
+    expect(await prior.countOf(EVENT, [PID])).toBe(0);
+    rows = [{ pid: PID, accountId: OLD_ACCOUNT, used: 4 }];
+    clock.advance(60 * 60_000);
+    expect(await prior.countOf(EVENT, [PID])).toBe(4);
+    // 읽지 못하면 아는 값으로 답한다: 판매를 멈추지 않는다
+    broken = true;
+    clock.advance(60 * 60_000);
+    expect(await prior.countOf(EVENT, [PID])).toBe(4);
+  });
+
   test('S-T47 ⑦ 스위치가 없으면 local·ci·demo에서만 켜지고, 모르는 값이면 시작하지 않는다', () => {
     for (const env of ['local', 'ci', 'demo']) expect(rejoinQuotaEnabled({ PEAKET_ENV: env })).toBe(true);
     for (const env of ['staging', 'prod', undefined]) expect(rejoinQuotaEnabled({ PEAKET_ENV: env })).toBe(false);
