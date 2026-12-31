@@ -179,6 +179,14 @@ export class RedisDeviceAuthorizations implements DeviceAuthorizationStore {
   }
 }
 
+const approvalKey = (accountId: string): string => `id:devrate:approve:${accountId}`;
+
+/** 창이 이미 끝나 키가 없으면 그대로 둔다. 새로 만들면 만료 없는 음수가 남아 한도가 늘어난다 */
+const RETURN_ATTEMPT = redisScript(`
+if redis.call('EXISTS', KEYS[1]) == 1 then return redis.call('DECR', KEYS[1]) end
+return 0
+`);
+
 export class RedisDeviceApprovalLimits {
   constructor(private readonly redis: HotRedis) {}
 
@@ -195,8 +203,13 @@ export class RedisDeviceApprovalLimits {
     return this.allow(`id:devrate:issue:${deviceId}`, 60 * 60_000, 10, nowMs);
   }
 
-  /** 계정당 10분에 승인 화면 조회·결정 5번 [가정](identity §6.1). 짧은 사용자 확인 코드를 하나씩 넣어 보는 대입을 막는다 */
+  /** 계정당 10분에 실패한 조회·결정 5번 [가정](identity §6.1). 짧은 사용자 확인 코드를 하나씩 넣어 보는 대입을 막는다 */
   async allowApproval(accountId: string, nowMs: number): Promise<{ allowed: true } | { allowed: false; retryAfterMs: number }> {
-    return this.allow(`id:devrate:approve:${accountId}`, 10 * 60_000, 5, nowMs);
+    return this.allow(approvalKey(accountId), 10 * 60_000, 5, nowMs);
+  }
+
+  async returnApproval(accountId: string): Promise<void> {
+    const key = approvalKey(accountId);
+    await guard(this.redis.evalScript(RETURN_ATTEMPT, [key], []));
   }
 }

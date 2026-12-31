@@ -68,6 +68,15 @@ function chooseAssignment(active: readonly StaffAssignmentRecord[], assignmentId
   return only;
 }
 
+export interface DeviceDecision {
+  userCode: unknown;
+  accountId: string;
+  sessionId: string;
+  decision: 'APPROVE' | 'DENY';
+  assignmentId?: string;
+  proxy?: boolean;
+}
+
 @Injectable()
 export class DeviceApprovals {
   constructor(
@@ -79,9 +88,12 @@ export class DeviceApprovals {
   ) {}
 
   /** 승인 화면에 보일 기기 이름·확인 코드·이 기기 파트너 회차의 내 배정. 하나도 없으면 403이다 */
-  async lookup(i: { userCode: unknown; accountId: string }): Promise<DeviceApprovalView> {
-    const now = this.clock.now();
-    const auth = await this.#authorizationOf(i, now);
+  lookup(i: { userCode: unknown; accountId: string }): Promise<DeviceApprovalView> {
+    return this.#countingFailures(i.accountId, (now) => this.#lookup(i, now));
+  }
+
+  async #lookup(i: { userCode: unknown; accountId: string }, now: number): Promise<DeviceApprovalView> {
+    const auth = await this.#authorizationOf(i);
     const active = await this.#activeAssignments(i.accountId, auth, now);
     return {
       deviceName: auth.deviceName,
@@ -92,16 +104,12 @@ export class DeviceApprovals {
   }
 
   /** 승인·거부. 승인하면 같은 기기·같은 계정의 이전 세션을 끝내고 새 스캐너 세션을 만든다 */
-  async decide(i: {
-    userCode: unknown;
-    accountId: string;
-    sessionId: string;
-    decision: 'APPROVE' | 'DENY';
-    assignmentId?: string;
-    proxy?: boolean;
-  }): Promise<void> {
-    const now = this.clock.now();
-    const auth = await this.#authorizationOf(i, now);
+  decide(i: DeviceDecision): Promise<void> {
+    return this.#countingFailures(i.accountId, (now) => this.#decide(i, now));
+  }
+
+  async #decide(i: DeviceDecision, now: number): Promise<void> {
+    const auth = await this.#authorizationOf(i);
     if (auth.status !== 'PENDING') throw new DeviceApprovalError('ALREADY_HANDLED');
 
     if (i.decision === 'DENY') {
@@ -138,10 +146,22 @@ export class DeviceApprovals {
     }
   }
 
-  /** 시도 한도를 세고 확인 코드로 요청을 찾는다(없거나 만료면 NOT_FOUND) */
-  async #authorizationOf(i: { userCode: unknown; accountId: string }, now: number): Promise<DeviceAuthorizationRecord> {
-    const allowed = await this.limits.allowApproval(i.accountId, now);
+  /**
+   * 실패만 10분에 다섯 번까지 받는다(identity §6.1). 먼저 세고 성공하면 돌려준다.
+   * 책임자는 문을 열기 전에 스캐너 여러 대를 이어서 켜므로, 성공까지 세면 두 대 만에 막힌다
+   */
+  async #countingFailures<T>(accountId: string, work: (now: number) => Promise<T>): Promise<T> {
+    const now = this.clock.now();
+    const allowed = await this.limits.allowApproval(accountId, now);
     if (!allowed.allowed) throw new DeviceApprovalError('RATE_LIMITED', allowed.retryAfterMs);
+    const done = await work(now);
+    // 돌려주지 못해도 승인은 끝났다. 실패로 답하면 이미 켜진 스캐너를 다시 켜게 된다
+    await this.limits.returnApproval(accountId).catch(() => undefined);
+    return done;
+  }
+
+  /** 확인 코드로 요청을 찾는다(없거나 만료면 NOT_FOUND) */
+  async #authorizationOf(i: { userCode: unknown }): Promise<DeviceAuthorizationRecord> {
     const code = normalizeUserCode(i.userCode);
     if (!code) throw new DeviceApprovalError('NOT_FOUND');
     const auth = await this.store.findByUserCode(code);

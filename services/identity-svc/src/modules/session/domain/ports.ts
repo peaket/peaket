@@ -631,8 +631,10 @@ export const DEVICE_APPROVAL_LIMITS = Symbol('identity.DeviceApprovalLimits');/*
 export interface DeviceApprovalLimits {
   /** 기기당 시간당 코드 발급. 넘으면 남은 시간(ms) */
   allowIssue(deviceId: string, nowMs: number): Promise<{ allowed: true } | { allowed: false; retryAfterMs: number }>;
-  /** 계정당 10분 승인 시도. 넘으면 남은 시간(ms) */
+  /** 계정당 10분에 틀릴 수 있는 횟수. 먼저 한 번으로 세고, 성공하면 returnApproval로 돌려준다(동시에 여러 코드를 넣어 봐도 한도를 넘지 못한다). 넘으면 남은 시간(ms) */
   allowApproval(accountId: string, nowMs: number): Promise<{ allowed: true } | { allowed: false; retryAfterMs: number }>;
+  /** 성공한 시도 하나를 세지 않은 것으로 돌린다 */
+  returnApproval(accountId: string): Promise<void>;
 }
 
 export const SCANNER_DPOP_REPLAY = Symbol('identity.ScannerDpopReplay');

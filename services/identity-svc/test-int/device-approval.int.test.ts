@@ -289,7 +289,7 @@ describe('기기 승인 PostgreSQL·Valkey [GAT-220]', () => {
     registry.answer = { ...registry.answer, status: 'ACTIVE' };
   });
 
-  test('I-T37 ④ 승인 시도는 계정당 10분 5회로 제한하고 거부·만료·slow_down을 구분한다', async () => {
+  test('I-T37 ④ 실패한 승인은 계정당 10분 5회로 제한하고 거부·만료·slow_down을 구분한다', async () => {
     clock.advance(HOUR);
     const r = await started();
     await expect(poll.run({ deviceCode: r.deviceCode, jkt: JKT })).rejects.toMatchObject({ code: 'authorization_pending' });
@@ -299,11 +299,24 @@ describe('기기 승인 PostgreSQL·Valkey [GAT-220]', () => {
 
     const expired = await started();
 
-    for (let i = 0; i < 4; i++) await approvals.decide({ userCode: r.userCode, accountId: ACCOUNT, sessionId: FAN_SESSION, decision: 'DENY' }).catch(() => undefined);
+    for (let i = 0; i < 5; i++) await approvals.decide({ userCode: r.userCode, accountId: ACCOUNT, sessionId: FAN_SESSION, decision: 'DENY' }).catch(() => undefined);
     await expect(approvals.decide({ userCode: r.userCode, accountId: ACCOUNT, sessionId: FAN_SESSION, decision: 'DENY' })).rejects.toMatchObject({ code: 'RATE_LIMITED' });
 
     clock.advance(5 * 60_000 + 1);
     await expect(poll.run({ deviceCode: expired.deviceCode, jkt: JKT })).rejects.toMatchObject({ code: 'expired_token' });
+  });
+
+  test('I-T37 ④-1 성공한 시도는 실제 Valkey에서 돌려주고, 창이 끝난 뒤 돌려줘도 시도가 늘지 않는다', async () => {
+    const limits = new RedisDeviceApprovalLimits(redis);
+    const account = randomUUID();
+    const allowed = async () => (await limits.allowApproval(account, clock.now())).allowed;
+    await limits.returnApproval(account);
+    for (let i = 0; i < 8; i++) {
+      expect(await allowed()).toBe(true);
+      await limits.returnApproval(account);
+    }
+    for (let i = 0; i < 5; i++) expect(await allowed()).toBe(true);
+    expect(await allowed()).toBe(false);
   });
 
   test('C2-06 ① 실제 Valkey에서 같은 사용자 코드 색인은 SET NX로 거절하고 첫 레코드를 지킨다', async () => {

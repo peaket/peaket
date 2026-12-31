@@ -95,7 +95,11 @@ export class MemoryDeviceApprovalLimits {
   }
 
   async allowApproval(accountId: string, nowMs: number): Promise<{ allowed: true } | { allowed: false; retryAfterMs: number }> {
-    // 계정당 10분에 5회(domain/device-approval.ts의 DEVICE_APPROVAL_ATTEMPTS·DEVICE_APPROVAL_WINDOW_MS와 같은 값)
+    // 계정당 10분에 실패 5회(domain/device-approval.ts의 DEVICE_APPROVAL_ATTEMPTS·DEVICE_APPROVAL_WINDOW_MS와 같은 값)
     return MemoryDeviceApprovalLimits.allow(this.#approvals, accountId, nowMs, 10 * 60_000, 5);
+  }
+
+  async returnApproval(accountId: string): Promise<void> {
+    this.#approvals.get(accountId)?.pop();
   }
 }

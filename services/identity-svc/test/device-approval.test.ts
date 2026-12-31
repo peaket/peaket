@@ -260,15 +260,31 @@ describe('기기 승인 화면·승인 [GAT-220, I-T22]', () => {
     expect(await w.poll.run({ deviceCode: s.deviceCode, jkt: JKT })).toMatchObject({ token_type: 'DPoP' });
   });
 
-  test('I-T37 ② 승인 시도는 계정당 10분 5회로 제한한다 [ASVS v5.0.0-6.1.1] [ASVS v5.0.0-6.6.3]', async () => {
+  test('I-T37 ② 실패한 승인은 계정당 10분 5회로 제한한다 [ASVS v5.0.0-6.1.1] [ASVS v5.0.0-6.6.3]', async () => {
     const w = world();
     const s = await started(w);
-    for (let i = 0; i < 5; i++) {
+    // 첫 거부는 성공이라 세지 않는다. 뒤의 다섯은 이미 처리된 코드라 실패다
+    for (let i = 0; i < 6; i++) {
       await w.approvals.decide({ userCode: s.userCode, accountId: ACCOUNT, sessionId: 'fan-session', decision: 'DENY' }).catch(() => undefined);
     }
     await expect(w.approvals.decide({ userCode: s.userCode, accountId: ACCOUNT, sessionId: 'fan-session', decision: 'DENY' })).rejects.toMatchObject({
       code: 'RATE_LIMITED',
     });
+  });
+
+  test('I-T37 ②-1 I-T101 성공한 조회와 승인은 세지 않아 책임자가 스캐너 여러 대를 이어서 켠다. 틀린 코드는 성공이 섞여도 다섯 번까지다', async () => {
+    const w = world();
+    const approve = async () => {
+      const s = await started(w);
+      await w.approvals.lookup({ userCode: s.userCode, accountId: ACCOUNT });
+      await w.approvals.decide({ userCode: s.userCode, accountId: ACCOUNT, sessionId: 'fan-session', decision: 'APPROVE' });
+    };
+    const guess = () => w.approvals.lookup({ userCode: 'BCDF-GHJK', accountId: ACCOUNT });
+    for (let i = 0; i < 4; i++) await approve();
+    for (let i = 0; i < 4; i++) await expect(guess()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await approve();
+    await expect(guess()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(guess()).rejects.toMatchObject({ code: 'RATE_LIMITED' });
   });
 
   test('배정이 둘 이상이면 assignmentId를 요구하고 두 번째 승인은 ALREADY_HANDLED다 [ASVS v5.0.0-2.3.1]', async () => {
