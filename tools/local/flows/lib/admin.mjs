@@ -7,6 +7,8 @@ import { lit, URLS } from './stage.mjs';
 import { waitUntilTime } from './wait.mjs';
 
 const TOTP_STEP_MS = 30_000;
+/** 서버는 지금 칸의 코드만 받는다. 칸이 이만큼 안 남았으면 보내는 사이 넘어갈 수 있어 다음 칸을 쓴다 */
+const TOTP_MARGIN_MS = 3_000;
 /** 로컬 패스키의 소속 이름. 콘솔 주소가 localhost다 */
 const PASSKEY_RP_ID = 'localhost';
 const APPS = {
@@ -17,11 +19,19 @@ const APPS = {
 const appOf = (accountKey) => (accountKey.startsWith('stella-') ? 'partner' : 'ops');
 const emailOf = (accountKey) => `${accountKey === 'second-commander' ? 'second' : accountKey}@peaket.test`;
 
-/** 서버는 같은 30초 칸의 코드를 한 번만 받는다. 마지막으로 쓴 칸을 DB에서 읽고, 지금 칸을 이미 썼으면 다음 칸까지 기다린다 */
+/** 코드를 새로 낼 수 있는 가장 이른 시각. 같은 30초 칸의 코드는 한 번만 쓸 수 있고, 곧 끝나는 칸은 건너뛴다 */
+export function nextTotpAt(lastStep, nowMs) {
+  const step = Math.floor(nowMs / TOTP_STEP_MS);
+  const isEnding = (step + 1) * TOTP_STEP_MS - nowMs < TOTP_MARGIN_MS;
+  const usable = Math.max(lastStep + 1, isEnding ? step + 1 : step);
+  return usable === step ? nowMs : usable * TOTP_STEP_MS + 200;
+}
+
+/** 이 계정이 마지막으로 쓴 칸을 DB에서 읽고, 쓸 수 있는 칸까지 기다려 코드를 낸다. 틀린 코드도 잠금 횟수로 센다 */
 async function freshTotp(stage, accountKey) {
   const [row] = stage.rows('identity', `select coalesce(totp_last_step, 0) as last from admin_account where email = ${lit(emailOf(accountKey))}`);
   if (row === undefined) throw new Error(`관리 계정이 없습니다: ${accountKey}`);
-  await waitUntilTime((Number(row.last) + 1) * TOTP_STEP_MS + 200);
+  await waitUntilTime(nextTotpAt(Number(row.last), Date.now()));
   return totpAt(stage.secrets.accounts[accountKey].totpSeed);
 }
 
@@ -40,6 +50,9 @@ export async function loginAdmin(stage, accountKey) {
   await client.call(`${accountKey} 로그인(인증 앱)`, `POST ${auth}/sessions`, { body: { loginStep, code: await freshTotp(stage, accountKey) } });
   return { accountKey, app, client };
 }
+
+/** 로그아웃한다. 관리 계정은 세션을 둘까지만 가져, 남겨 두면 다음 로그인이 다른 창의 로그인을 끝낸다 */
+export const signOutAdmin = (admin) => admin.client.call(`${admin.accountKey} 로그아웃`, `DELETE ${APPS[admin.app].auth}/sessions/me`);
 
 /**
  * 재인증 토큰(패스키까지). 한 번만 쓸 수 있다. 시드 패스키가 있는 sujin·second-commander·stella-admin만 된다

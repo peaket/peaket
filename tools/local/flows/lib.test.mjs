@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { inflateSync } from 'node:zlib';
+import { nextTotpAt } from './lib/admin.mjs';
 import { parseFlowArgs } from './lib/args.mjs';
 import { DEFAULT_TIERS, scheduleOf, seatmapOf, solidPng } from './lib/event.mjs';
 import { readSetCookie } from './lib/http.mjs';
@@ -101,4 +102,13 @@ test('LCH-150 기다리기: 값이 나오면 돌려주고, 오류는 바로 던�
   assert.equal(await waitFor('셋', async () => ((n += 1) === 3 ? n : undefined), { everyMs: 1 }), 3);
   await assert.rejects(waitFor('오류', async () => { throw new Error('끊김'); }, { everyMs: 1 }), /끊김/);
   await assert.rejects(waitFor('판매 시작', async () => false, { timeoutMs: 5, everyMs: 1, detail: () => 'PAUSED' }), /판매 시작.*PAUSED/);
+});
+
+test('LCH-150 인증 앱 코드: 이미 쓴 칸과 곧 끝나는 칸을 건너뛴다(틀린 코드는 계정을 잠근다)', () => {
+  const step = 100;
+  const start = step * 30_000;
+  assert.equal(nextTotpAt(step - 1, start + 10_000), start + 10_000);
+  assert.equal(nextTotpAt(step, start + 10_000), start + 30_200);
+  assert.equal(nextTotpAt(step - 1, start + 28_500), start + 30_200);
+  assert.equal(nextTotpAt(step + 1, start + 10_000), start + 60_200);
 });

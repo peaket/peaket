@@ -4,7 +4,7 @@
 // 만든 회차와 정산서는 지우지 않는다(제목이 '[흐름 시험]'으로 시작한다).
 // 쓰는 법: node tools/local/flows/booking-to-settlement.mjs [--server-root <서버를 켠 폴더>] [--skip-warehouse | --model-root <dbt 모델이 든 저장소 폴더>]
 import { randomUUID } from 'node:crypto';
-import { loginAdmin } from './lib/admin.mjs';
+import { loginAdmin, signOutAdmin } from './lib/admin.mjs';
 import { createSellableEvent, publishedSeats, waitForOpen } from './lib/event.mjs';
 import { createFan } from './lib/fan.mjs';
 import { runFlow } from './lib/flow.mjs';
@@ -206,6 +206,8 @@ async function checkEventInvariants({ stage, results, simulator, event }) {
 async function flow({ stage, results, step, values, cleanup }) {
   const simulator = simulatorOf(stage);
   const [partner, operator, commander] = await step('관리 계정 로그인', () => Promise.all(['stella-admin', 'minho', 'sujin'].map((key) => loginAdmin(stage, key))));
+  // 뒷정리는 거꾸로 돈다. 로그아웃이 맨 마지막이다
+  for (const admin of [partner, operator, commander]) cleanup(() => signOutAdmin(admin));
   const fans = await step('새 팬 둘', () => Promise.all([createFan(stage, 'pair'), createFan(stage, 'single')]));
   const event = await step('판매 승인된 새 회차', () => createSellableEvent({ stage, partner, ops: operator, title: `예매에서 정산까지 ${new Date().toISOString().slice(0, 16)}` }));
   console.log(`  회차 ${event.eventId}, 오픈 ${event.openAt}`);
