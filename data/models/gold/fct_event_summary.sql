@@ -41,8 +41,9 @@ frozen as (
     {%- endif %}
 ),
 tk as (
-    select event_id, toInt64(countIf(type = 'ISSUED')) - toInt64(countIf(type = 'VOIDED')) as tickets_issued,
-           toInt64(countIf(type = 'ISSUED' and admission = 'INVITATION')) - toInt64(countIf(type = 'VOIDED' and admission = 'INVITATION')) as invitations_issued
+    -- 표가 끝나는 종류는 둘이다: 입장 시작 전의 취소는 REFUNDED, 그 밖의 무효는 VOIDED(docs/api/avro TicketEvent)
+    select event_id, toInt64(countIf(type = 'ISSUED')) - toInt64(countIf(type in ('REFUNDED', 'VOIDED'))) as tickets_issued,
+           toInt64(countIf(type = 'ISSUED' and admission = 'INVITATION')) - toInt64(countIf(type in ('REFUNDED', 'VOIDED') and admission = 'INVITATION')) as invitations_issued
     from {{ ref('slv_ticket') }} where {{ event_filter() }} group by event_id
 ),
 fraud as (

@@ -129,11 +129,11 @@ class RealtimeGold(DbtModels):
         # o3의 두 장 가운데 A-3만 취소한다(판매 금액 정의는 환불을 빼지 않는다)
         cls.event('brz_order_event', 'OrderEvent', d2 + timedelta(hours=2), {'orderId': 'o3', 'type': 'REFUND_COMPLETED', 'amount': 300_000, 'refundAmount': 150_000, 'refundReason': 'USER', 'items': [item('A-3', 'R')], 'firstInStage': False})
         cls.event('brz_seat_event', 'SeatEvent', d2 + timedelta(hours=2), {'seatId': 'A-3', 'tierId': 'R', 'sectionId': 'A', 'type': 'RETURNED'})
-        cls.event('brz_ticket_event', 'TicketEvent', d2 + timedelta(hours=2), {'ticketId': 't-o3-A-3', 'orderId': 'o3', 'type': 'VOIDED'})
+        cls.event('brz_ticket_event', 'TicketEvent', d2 + timedelta(hours=2), {'ticketId': 't-o3-A-3', 'orderId': 'o3', 'type': 'REFUNDED'})
         cls.flush()
         self.dbt('build', run_id=RUN2)
         rt = self.realtime()
-        # 정답: 좌석 A-1·A-2·A-4·B-1, 금액 = 승인 800,000 + 다시 입금 100,000 − 되돌림 200,000, 확정 주문 o1·o2·o3, 티켓 = 발권 7 − 무효 3
+        # 정답: 좌석 A-1·A-2·A-4·B-1, 금액 = 승인 800,000 + 다시 입금 100,000 − 되돌림 200,000, 확정 주문 o1·o2·o3, 티켓 = 발권 7 − 무효 2 − 취소 1
         self.assertEqual((rt['sold_seats'], rt['sales_amount'], rt['orders_confirmed'], rt['tickets_issued']), (4, 700_000, 3, 4))
         self.assertEqual((rt['sold_seats_tier:R'], rt['sold_seats_tier:S'], rt['sold_seats_section:A'], rt['sold_seats_section:B']), (3, 1, 3, 1))
         f11 = self.q(f"SELECT sold_seats, sales_amount, tickets_issued FROM gold.fct_event_summary WHERE event_id = '{E}' AND run_id = '{RUN2}'")[0]

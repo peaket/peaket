@@ -94,7 +94,7 @@ ADR-0042의 1층(원시 비즈니스 이벤트)은 브론즈, 2층(공연 리포
 | `trade.payments` | `PaymentEvent` | 결제 시도, 실패 사유, 결제사별 |
 | `trade.seats` | `SeatEvent`, `EventSaleChanged`(회차 판매 상태, ADR-0122) | 판매 시각, 홀드 만료, 매진 시각(처음 SOLD_OUT 판정)·매진 풀림 횟수, 매표소 판매와 취소(`saleChannel` `WALKUP`, 주문 사건이 없어 여기서 센다, ADR-0670) |
 | `trade.purchase-sessions` | `PurchaseSessionStarted`·`Ended` | 구매 세션 누적 스냅샷 |
-| `trade.tickets` | `TicketEvent` | 발권(`ISSUED`)·무효(`VOIDED`, 둘 다 표마다 한 번, ADR-0670), 양도, 입장 스캔 결과(`ENTRY_SCANNED`: 통과·거부 사유), 입장 이상 표시 |
+| `trade.tickets` | `TicketEvent` | 발권(`ISSUED`)·취소(`REFUNDED`, 입장 시작 전)·무효(`VOIDED`)(표마다 한 번, ADR-0670·0674), 양도, 입장 스캔 결과(`ENTRY_SCANNED`: 통과·거부 사유), 입장 이상 표시 |
 | `trade.settlements` | `SettlementEvent` | 정산서 대조, 수수료 |
 | `telemetry.queue` | `QueueEntryRecord`(사람별 대기 기록) | 진입 인원, 대기 오차, 차례 뒤 미입장. `QueueAggregate`는 실시간 표만 쓴다 |
 | `telemetry.purchase` | `HoldAttempt` | 홀드 경합 패배율, 자동 배정 결과 |
@@ -397,7 +397,7 @@ ADR-0042의 1층(원시 비즈니스 이벤트)은 브론즈, 2층(공연 리포
 | 판매 좌석 `sold_seats` | 좌석마다 마지막 판매 상태가 SOLD인 좌석 수(docs/streaming.md §4.3 규칙). §7 '실시간 대비'의 판매 좌석이다 | F2(R1), F15(R3) | 전체, 등급, 구역 |
 | 판매 금액 `sales_amount` | 26번과 같다 | F2(R1), F15(R3) | 전체 |
 | 확정 주문 `orders_confirmed` | 확정(CONFIRMED) 주문 수 − 입금 되돌림(DEPOSIT_REVERSED) 수. 지금 확정된 주문 수다 | F2·F15(주문) | 전체 |
-| 발권 티켓 `tickets_issued` | 발권(ISSUED) 수 − 무효(VOIDED) 수. 지금 유효한 티켓 수다(초대권 포함) | F1(발권 수) | 전체 |
+| 발권 티켓 `tickets_issued` | 발권(ISSUED) 수 − 취소(REFUNDED) 수 − 무효(VOIDED) 수. 지금 유효한 티켓 수다(초대권 포함) | F1(발권 수) | 전체 |
 | 퍼널 단계 누적 `funnel_admitted`·`funnel_first_hold`·`funnel_payment_accepted`·`funnel_approved`·`funnel_issued` | 입장, 첫 홀드 성공, 결제 접수, 승인, 발권에 처음 닿은 수. 주문·구매 세션마다 한 번만 세고, 입금 되돌림 뒤 다시 확정되어도 다시 세지 않는다(4번의 분자·분모) | F3 | 전체, 등급(첫 홀드만) |
 | 대기열 누적 `queue_entries`·`queue_admissions`·`queue_removed` | 대기열 진입·입장·빠진 번호의 누적 수. 지금 대기 인원은 진입 − 입장 − 빠진 번호다. 1번 진입 인원은 사람 가명으로 중복을 빼므로 `queue_entries`와 다를 수 있다 | F1 | 전체 |
 

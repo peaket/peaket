@@ -34,6 +34,14 @@ test('F-04-23 매표소 판매는 주문 사건을 내지 않고, 정산서는 �
   assert.equal(Object.values(round.truth.statements).reduce((n, s) => n + s.sales, 0), round.truth.salesAmount);
 });
 
+test('F-04-23 발권 수의 답은 발권에서 취소와 무효를 뺀 수이고, 취소는 실제 서버처럼 REFUNDED로 온다', () => {
+  for (const [key, round] of rounds) {
+    const count = (types) => round.records.filter((r) => r.record === 'TicketEvent' && types.includes(r.value.type)).length;
+    assert.equal(count(['ISSUED']) - count(['REFUNDED', 'VOIDED']), round.truth.tickets, key);
+  }
+  assert.ok(rounds.get('many-refunds').records.some((r) => r.record === 'TicketEvent' && r.value.type === 'REFUNDED'));
+});
+
 test('F-04-23 환불의 답은 환급이 끝난 사건과 발권하지 못한 주문·매표소 취소의 합이고, 정산서의 환급과 같다', () => {
   for (const [key, round] of rounds) {
     const sum = (record, match, value) => round.records.filter((r) => r.record === record && match(r.value)).reduce((n, r) => n + value(r.value), 0);
@@ -44,7 +52,7 @@ test('F-04-23 환불의 답은 환급이 끝난 사건과 발권하지 못한 �
     assert.equal(Object.values(round.truth.statements).reduce((n, s) => n + s.refund, 0), round.truth.refundAmount, key);
   }
   // 주문이 끝날 때의 REFUNDED만 더하면 일부 취소가 빠지고, 회차 취소는 알림이 겹쳐 더 많다. 두 회차가 그 잘못을 잡는다
-  const byRefunded = (key) => rounds.get(key).records.filter((r) => r.value.type === 'REFUNDED').reduce((n, r) => n + r.value.refundAmount, 0);
+  const byRefunded = (key) => rounds.get(key).records.filter((r) => r.record === 'OrderEvent' && r.value.type === 'REFUNDED').reduce((n, r) => n + r.value.refundAmount, 0);
   assert.ok(byRefunded('many-refunds') < rounds.get('many-refunds').truth.refundAmount);
   assert.ok(byRefunded('cancelled-event') > rounds.get('cancelled-event').truth.refundAmount);
   assert.equal(rounds.get('cancelled-event').truth.soldSeats, 0);

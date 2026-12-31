@@ -27,7 +27,7 @@ const UNRECOGNIZED = 'UNRECOGNIZED';
 const SEAT_TYPES = new Set(['PENDING', 'SOLD', 'RETURNED', UNRECOGNIZED]);
 const ORDER_TYPES = new Set(['ACCEPTED', 'APPROVED', 'CONFIRMED', 'DEPOSIT_REVERSED', UNRECOGNIZED]);
 const PAYMENT_TYPES = new Set(['APPROVED', 'DEPOSIT_REVERSED', UNRECOGNIZED]);
-const TICKET_TYPES = new Set(['ISSUED', 'VOIDED', UNRECOGNIZED]);
+const TICKET_TYPES = new Set(['ISSUED', 'REFUNDED', 'VOIDED', UNRECOGNIZED]);
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const bool = (v: unknown): boolean => v === true;

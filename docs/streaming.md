@@ -182,7 +182,7 @@
 | --- | --- | --- | --- |
 | 판매 좌석(`sold_seats`) | 누적 | 좌석마다 마지막 판매 상태(`SeatEvent`의 PENDING·SOLD·RETURNED, §4.3 규칙) | 전체, 등급, 구역 |
 | 판매 금액(`sales_amount`) | 누적 | `PaymentEvent`(승인은 +, 입금 되돌림은 −. 취소·부분 취소·환불은 빼지 않는다. 지표 사전 26번·정산서 '판매 대금'과 같은 총액이다. 추천 적용 2026-10-20, ADR-0073) | 전체 |
-| 확정 주문(`orders_confirmed`), 발권 티켓(`tickets_issued`) | 누적 | `OrderEvent` CONFIRMED(입금 되돌림 DEPOSIT_REVERSED는 −), `TicketEvent` ISSUED(무효 VOIDED는 −). 지금 확정·유효한 수다 | 전체 |
+| 확정 주문(`orders_confirmed`), 발권 티켓(`tickets_issued`) | 누적 | `OrderEvent` CONFIRMED(입금 되돌림 DEPOSIT_REVERSED는 −), `TicketEvent` ISSUED(취소 REFUNDED와 무효 VOIDED는 −). 지금 확정·유효한 수다 | 전체 |
 | 잔여석 | 조회 때 계산 | 판매 대상 좌석 수(회차 기준 자료, analytics §3.2 `brz_ref_seat_map`) − 판매 좌석. 홀드 중이거나 결제 진행 중인 좌석은 빼지 않는다(좌석맵 화면이 따로 보여 준다) | 전체, 등급, 구역 |
 | 퍼널 단계 누적(`funnel_admitted`, `funnel_first_hold`, `funnel_payment_accepted`, `funnel_approved`, `funnel_issued`) | 누적 | `QueueAggregate.admissions`, `HoldAttempt` HELD 가운데 `firstHeldInSession`이 true인 것, `OrderEvent` ACCEPTED·APPROVED·CONFIRMED 가운데 `firstInStage`가 true인 것. 입금 되돌림 뒤 다시 확정되어도 다시 세지 않는다. 콘솔 판매 중 탭의 다섯 단계 퍼널 위젯은 같은 단계의 Prometheus 카운터를 보여 준다(observability §8, ADR-0071 결정 4). 이 누적은 등급별 상세·파트너 화면·마감 대조에 쓴다 | 전체, 등급(첫 홀드만) |
 | 대기열 진입·입장·빠진 번호 누적(`queue_entries`, `queue_admissions`, `queue_removed`), 지금 대기 인원(조회 때 진입 − 입장 − 빠진 번호) | 누적 | `QueueAggregate` | 전체 |
@@ -200,7 +200,7 @@
 | `SeatEvent` PENDING·SOLD·RETURNED(매표소 판매도 같은 사건이라 함께 센다) | 홀드 쪽(HELD·RELEASED·EXPIRED)과 판매 예약 삭제(AVAILABLE, 판매 좌석 수를 바꾸지 않는다)는 거른다 | `rt.sale_event`(원천 SEAT) | 좌석 ID, 등급, 구역, 종류 |
 | `OrderEvent` ACCEPTED·APPROVED·CONFIRMED·DEPOSIT_REVERSED | 나머지 종류는 거른다 | `rt.sale_event`(원천 ORDER) | 종류, `firstInStage` |
 | `PaymentEvent` APPROVED·DEPOSIT_REVERSED | 나머지 종류는 거른다 | `rt.sale_event`(원천 PAYMENT) | 종류, 금액 |
-| `TicketEvent` ISSUED·VOIDED | 나머지 종류는 거른다 | `rt.sale_event`(원천 TICKET) | 종류 |
+| `TicketEvent` ISSUED·REFUNDED·VOIDED | 나머지 종류는 거른다 | `rt.sale_event`(원천 TICKET) | 종류 |
 | `QueueAggregate` | 없다 | `rt.queue_aggregate` | 파드(메시지 키 '회차:파드'의 ':' 뒤. 계약에는 `pod` 필드가 없다, 추천 적용 2026-10-29, ADR-0146 결정 8), 초, 진입·입장·빠진 수 |
 | `HoldAttempt` | 없다 | `rt.hold_attempt` | 결과, 등급, `firstHeldInSession` |
 | `TrustVerdict` | `shadow` true는 거른다 | `rt.verdict` | 판정 종류 |
@@ -221,7 +221,7 @@ CREATE TABLE rt.sale_event ON CLUSTER '{cluster}'
     event_id        LowCardinality(String),
     event_key       UUID,
     source          LowCardinality(String),   -- SEAT·ORDER·PAYMENT·TICKET
-    type            LowCardinality(String),   -- PENDING·SOLD·RETURNED·ACCEPTED·APPROVED·CONFIRMED·DEPOSIT_REVERSED·ISSUED·VOIDED
+    type            LowCardinality(String),   -- PENDING·SOLD·RETURNED·ACCEPTED·APPROVED·CONFIRMED·DEPOSIT_REVERSED·ISSUED·REFUNDED·VOIDED
     seat_id         String,                   -- 좌석 사건만, 그 밖은 ''
     tier_id         LowCardinality(String),
     section_id      LowCardinality(String),

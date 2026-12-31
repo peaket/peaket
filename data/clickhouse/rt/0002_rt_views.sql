@@ -40,7 +40,7 @@ SELECT 'sales_amount', '', toInt64(sumIf(amount, type = 'APPROVED') - sumIf(amou
 UNION ALL
 SELECT 'orders_confirmed', '', toInt64(countIf(type = 'CONFIRMED')) - toInt64(countIf(type = 'DEPOSIT_REVERSED')) FROM sale WHERE source = 'ORDER'
 UNION ALL
-SELECT 'tickets_issued', '', toInt64(countIf(type = 'ISSUED')) - toInt64(countIf(type = 'VOIDED')) FROM sale WHERE source = 'TICKET'
+SELECT 'tickets_issued', '', toInt64(countIf(type = 'ISSUED')) - toInt64(countIf(type IN ('REFUNDED', 'VOIDED'))) FROM sale WHERE source = 'TICKET'
 UNION ALL
 SELECT 'funnel_payment_accepted', '', toInt64(uniqExactIf(event_key, type = 'ACCEPTED' AND first_in_stage)) FROM sale WHERE source = 'ORDER'
 UNION ALL

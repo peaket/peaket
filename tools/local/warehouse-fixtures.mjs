@@ -209,6 +209,7 @@ export function buildRound(scenario, nowMs) {
       seatEvents('RETURNED', when, [seat]);
       returned.push(seat);
       if (returned.length === sale.seats.length) orderEvent('REFUNDED', when + 3_000, sale, { refundAmount: refund });
+      ticketEvents('REFUNDED', when, { ...sale, seats: [seat] });
       orderEvent('REFUND_COMPLETED', when + 3_000, { ...sale, seats: [seat] }, { refundAmount: refund, refundReason: reason });
       // 회차 취소는 팬 알림으로 같은 금액의 REFUNDED를 한 번 더 낸다
       if (reason === 'EVENT_CANCELLED') orderEvent('REFUNDED', when + 4_000, { ...sale, seats: [seat] }, { amount: seat.price, refundAmount: refund });
@@ -257,7 +258,7 @@ export function buildRound(scenario, nowMs) {
   const cancelWalkup = (sale, at) => {
     ticketEvents('VOIDED', at, sale);
     seatEvents('RETURNED', at, sale.seats, (x) => ({ saleChannel: 'WALKUP', orderId: sale.orderId, price: x.price, refundAmount: x.price }));
-    ledger.push({ ...sale, kind: 'REFUND', refund: sale.amount, at, voided: true });
+    ledger.push({ ...sale, kind: 'REFUND', refund: sale.amount, at });
   };
 
   // ---- 온라인 판매
@@ -365,7 +366,7 @@ function truthOf(ledger) {
     salesAmount: sum([...sales, ...compensations], (x) => x.amount) - sum(reversals, (x) => x.amount),
     walkupSeats: sum(sales.filter((x) => x.channel === 'WALKUP'), seatsOf),
     refundAmount: sum([...refunds, ...compensations], (x) => x.refund),
-    tickets: sum(sales, seatsOf) - sum(refunds.filter((x) => x.voided), seatsOf) - sum(reversals, seatsOf),
+    tickets: sum(sales, seatsOf) - sum(refunds, seatsOf) - sum(reversals, seatsOf),
     days,
     statements,
   };

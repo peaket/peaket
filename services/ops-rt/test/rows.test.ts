@@ -50,8 +50,8 @@ describe('F-04-1 §4.2 거르기와 옮기기', () => {
     // 상품 결제와 회차 없는 결제는 회차 판매 금액이 아니다
     expect(rowsOf(rec('PaymentEvent', { eventId: EVENT, type: 'APPROVED', amount: 1, orderKind: 'MERCH', occurredAt: T, eventKey: KEY }), new Set())).toEqual([]);
     expect(rowsOf(rec('PaymentEvent', { eventId: null, type: 'APPROVED', amount: 1, orderKind: 'TICKET', occurredAt: T, eventKey: KEY }), new Set())).toEqual([]);
-    const ticket = ['ISSUED', 'TRANSFERRED', 'VOIDED'].flatMap((type) => rowsOf(rec('TicketEvent', { eventId: EVENT, type, occurredAt: T, eventKey: KEY }), new Set()));
-    expect(ticket.map((r) => r.row.type)).toEqual(['ISSUED', 'VOIDED']);
+    const ticket = ['ISSUED', 'TRANSFERRED', 'REFUNDED', 'VOIDED'].flatMap((type) => rowsOf(rec('TicketEvent', { eventId: EVENT, type, occurredAt: T, eventKey: KEY }), new Set()));
+    expect(ticket.map((r) => r.row.type)).toEqual(['ISSUED', 'REFUNDED', 'VOIDED']);
   });
 
   test('사람 식별값(계정·주문·구매 세션·티켓 ID)은 어떤 행에도 실리지 않는다', () => {
