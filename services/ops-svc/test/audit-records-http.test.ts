@@ -76,6 +76,16 @@ test('SCR-031 ①-1 명령 아닌 기록도 최근 것부터 주고, 누가 했�
   ]);
 });
 
+test('SCR-031 ①-1b 다른 서비스가 보낸 기록은 받은 시스템이 아니라 그 일을 한 사람과 역할로 보이고 그 사람으로 걸러진다', async () => {
+  await append('EVENT_OPEN_DELAYED', { actorAccountId: KIM, role: 'commander', reason: '장애', actorRef: SYSTEM, actorRole: 'system' }, NOW - 1_000);
+  await append('PAYOUT_ACCOUNT_CHANGED', { actorAccountId: KIM, actorRef: SYSTEM, actorRole: 'system' });
+  const { items } = await listed({ actorId: KIM });
+  expect(items.map((r) => [r.recordType, r.actorKind, r.actorId, r.actorRole])).toEqual([
+    ['PAYOUT_ACCOUNT_CHANGED', 'PERSON', KIM, null],
+    ['EVENT_OPEN_DELAYED', 'PERSON', KIM, 'commander'],
+  ]);
+});
+
 test('SCR-031 ①-2 원문은 싣지 않고, 조사·법정 조치·접속 기록은 사유도 비운다', async () => {
   for (const type of ['FRAUD_ACTION_REQUESTED', 'DATA_REQUEST_APPROVED', 'ADMIN_DATA_ACCESS']) await append(type, { actorId: KIM, role: 'commander', reason: '피의자 홍길동', secret: '원문-비밀' });
   const res = await get();

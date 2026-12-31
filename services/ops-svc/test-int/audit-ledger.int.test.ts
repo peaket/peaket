@@ -37,6 +37,7 @@ const RECORDS: AuditRecord[] = (
     ['NOTICE_TEMPLATE_CREATED', { actorId: KIM, role: 'operator', actorRef: '' }],
     ['NOTICE_CREATED', { actorId: KIM, role: 'operator', reason: '권리 침해' }],
     ['SOMETHING_NEW', {}],
+    ['EVENT_OPEN_DELAYED', { actorAccountId: KIM, role: 'commander', reason: '장애', actorRef: SYSTEM, actorRole: 'system' }],
     ['COMMAND_ACKED', { state: 'ACKED' }],
   ] as const
 ).map(([recordType, payload], i) => ({ recordType, recordId: randomUUID(), payload: { ...payload }, nowMs: NOW - (i % 3) * 1_000 }));

@@ -34,9 +34,14 @@ export function auditCategoryOf(recordType: string): AuditCategory {
 /** 사유에 조사 대상이나 요청 대상자의 이야기가 섞이는 종류. 목록에는 사유를 싣지 않는다(조사관 지정과 자료 화면의 권한이 따로 있다) */
 const REASON_HIDDEN: readonly AuditCategory[] = ['INVESTIGATION', 'LEGAL', 'ACCESS'];
 
-/** 행위자를 적는 칸의 이름이 기록마다 다르다. 앞에서부터 있는 것을 쓴다. 메모리와 DB가 같은 차례를 쓴다 */
-const ACTOR_KEYS = ['actorRef', 'actorId', 'actorAdminAccountId', 'actorAccountId', 'actedBy', 'requesterRef', 'requestedBy', 'requesterId', 'approverRef', 'approverId', 'submitterRef', 'reviewerRef', 'createdBy'] as const;
+/**
+ * 행위자를 적는 칸의 이름이 기록마다 다르다. 앞에서부터 있는 것을 쓴다. 메모리와 DB가 같은 차례를 쓴다.
+ * 다른 서비스가 보낸 기록은 actorRef가 받은 시스템이고 그 일을 한 사람은 actorAccountId에 있다. 그래서 actorAccountId가 가장 앞이다
+ */
+const ACTOR_KEYS = ['actorAccountId', 'actorRef', 'actorId', 'actorAdminAccountId', 'actedBy', 'requesterRef', 'requestedBy', 'requesterId', 'approverRef', 'approverId', 'submitterRef', 'reviewerRef', 'createdBy'] as const;
 const ROLE_KEYS = ['actorRole', 'requesterRole', 'requestedRole', 'approverRole'] as const;
+/** 받은 시스템의 역할. 사람이 한 기록에서는 역할로 치지 않고 다음 칸을 본다 */
+const SYSTEM_ROLE = 'system';
 
 export type AuditActorKind = 'PERSON' | 'SYSTEM';
 
@@ -100,6 +105,11 @@ const textAt = (payload: Record<string, unknown>, keys: readonly string[]): stri
   return null;
 };
 
+function personRoleOf(s: LedgerSource): string | null {
+  const written = textAt(s.payload, ROLE_KEYS);
+  return (written === SYSTEM_ROLE ? null : written) ?? s.accessActorRole ?? textAt(s.payload, ['role']);
+}
+
 function rowOf(s: LedgerSource): AuditLedgerRow {
   const category = auditCategoryOf(s.recordType);
   const actor = textAt(s.payload, ACTOR_KEYS) ?? s.accessActorId;
@@ -112,7 +122,7 @@ function rowOf(s: LedgerSource): AuditLedgerRow {
     recordId: s.recordId,
     actorKind: isPerson ? 'PERSON' : 'SYSTEM',
     actorId: isPerson ? actor : null,
-    actorRole: isPerson ? (textAt(s.payload, ROLE_KEYS) ?? s.accessActorRole ?? textAt(s.payload, ['role'])) : null,
+    actorRole: isPerson ? personRoleOf(s) : null,
     reason: REASON_HIDDEN.includes(category) ? null : textAt(s.payload, ['reason']),
   };
 }
