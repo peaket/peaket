@@ -165,7 +165,7 @@ settings:
 overrides:
   puppeteer-core: 25.12.0
   ws@^7: 7.5.14
-  ws@^8: 8.23.1
+  ws@^8: 8.23.2
   chromium-bidi>zod: 4.6.7
 
 importers:
@@ -787,8 +787,8 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
+  ws@8.23.2:
+    resolution: {integrity: sha512-k8Zc7HsqpROHbKpQHKLrwhmxCjtQjinQaM0+9KTmMvwl+kKvLKS3DZWvJYcBVcc1bRX0lo9T0zgVwmmclQ9V7g==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -1301,7 +1301,7 @@ snapshots:
       devtools-protocol: 0.0.1687809
       typed-query-selector: 2.12.3
       webdriver-bidi-protocol: 0.4.3
-      ws: 8.23.1
+      ws: 8.23.2
     transitivePeerDependencies:
       - bufferutil
       - proxy-agent
@@ -1420,7 +1420,7 @@ snapshots:
 
   ws@7.5.14: {}
 
-  ws@8.23.1: {}
+  ws@8.23.2: {}
 
   xdg-basedir@5.1.0: {}
 
