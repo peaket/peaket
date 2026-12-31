@@ -1,0 +1,128 @@
+# 감사 기록의 공개 확인 지점을 내는 CronJob(ADR-0075·0348, docs/features/control-tower.md §7 '공개 앵커'). 켜는 차례는 deploy/jobs/README.md 'audit-anchor'.
+# 5분마다 할 일이 있는지 본다: 하루 한 번과 온세일 윈도우가 끝난 뒤 확인 지점을 만들고, 서명하고, 공개 버킷과 앵커 버킷에 올리고, 공개 시각 증명을 채운다.
+# 겹쳐 돌아도 DB 잠금이 하나만 남긴다. 끝 코드 1은 이미 공개한 것과 어긋났다는 뜻이다(SEV2).
+---
+# DB 로그인 역할은 ops_audit_anchor의 멤버다(감사 사슬 읽기와 확인 지점 쓰기만). 내부 토큰은 core-svc의 PEAKET_INTERNAL_TOKEN과 같은 값이다.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: audit-anchor-secrets
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: audit-anchor
+    app.kubernetes.io/part-of: peaket
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: peaket-secrets
+  target:
+    name: audit-anchor-secrets
+    creationPolicy: Owner
+  data:
+    - secretKey: PEAKET_DATABASE_URL
+      remoteRef:
+        key: peaket/audit-anchor/ops-database-url
+    - secretKey: PEAKET_INTERNAL_TOKEN
+      remoteRef:
+        key: peaket/audit-anchor/internal-token
+---
+# Pod Identity 역할: 서명 키의 kms:Sign·kms:GetPublicKey와 버킷 둘의 s3:PutObject·s3:GetObject만. 메시 주체는 cluster.local/ns/platform/sa/audit-anchor다.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: audit-anchor
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: audit-anchor
+    app.kubernetes.io/part-of: peaket
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: audit-anchor
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: audit-anchor
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 5분마다 [가정](ADR-0348)
+  schedule: "*/5 * * * *"
+  timeZone: "Etc/UTC"
+  # 앞 실행이 끝나지 않았으면 건너뛴다
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # T4 전에는 멈춰 둔다: 서명 키, 버킷 둘, 비밀 둘, 이미지 다이제스트, 네트워크 허용이 준비되면 푼다(README)
+  suspend: true
+  jobTemplate:
+    spec:
+      # 같은 실행 안에서 다시 하지 않는다. 다음 주기가 이어서 한다
+      backoffLimit: 0
+      activeDeadlineSeconds: 270
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: audit-anchor
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: Never
+          serviceAccountName: audit-anchor
+          automountServiceAccountToken: false
+          priorityClassName: peaket-control
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: audit-anchor
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288)
+              image: ghcr.io/peaket/ops-svc:0.1.0
+              imagePullPolicy: IfNotPresent
+              command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/jobs/audit-anchor.js"]
+              env:
+                # Kyverno peaket-pod-baseline은 PEAKET_ENV를 env에 직접 둔 값으로 본다
+                - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                - { name: AWS_REGION, value: ap-northeast-2 }
+                # 아래 셋은 계정마다 달라 비워 둔다. 하나라도 비면 끝 코드 2로 멈춘다
+                - { name: PEAKET_AUDIT_CHECKPOINT_KMS_KEY_ID, value: "" }
+                - { name: PEAKET_AUDIT_PUBLIC_BUCKET, value: "" }
+                - { name: PEAKET_AUDIT_ANCHOR_BUCKET, value: "" }
+                # 공개 시각 증명(OpenTimestamps)을 받는 캘린더. 쉼표로 나눈 https 주소이고 어느 곳을 쓸지는 켤 때 정한다. 비면 끝 코드 2로 멈춘다
+                - { name: PEAKET_OTS_CALENDAR_URLS, value: "" }
+                # 끝난 회차 목록(GET /internal/v1/events/onsale-closed)
+                - { name: PEAKET_CORE_HTTP_URL, value: "http://core-svc.core.svc.cluster.local:8080" }
+                - name: PEAKET_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef: { name: audit-anchor-secrets, key: PEAKET_DATABASE_URL, optional: false }
+                - name: PEAKET_INTERNAL_TOKEN
+                  valueFrom:
+                    secretKeyRef: { name: audit-anchor-secrets, key: PEAKET_INTERNAL_TOKEN, optional: false }
+                - { name: HOME, value: /tmp }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: {}

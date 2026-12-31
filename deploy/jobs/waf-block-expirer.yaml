@@ -1,0 +1,119 @@
+# 기한이 지난 대역 차단을 푸는 CronJob(ADR-0162·0349 결정 9, docs/features/control-tower.md §5 'AWS WAF API' 행). 켜는 차례는 deploy/jobs/README.md 'waf-block-expirer'.
+# 관제 명령 4가 건 차단 가운데 기한이 지났고 다른 살아 있는 차단이 덮지 않는 대역을 WAF IP 집합 둘에서 뺀다. ops-svc가 멈춰도 돈다.
+# 끝 코드 0 끝(뺄 것 없음 포함), 1 이번 실행 실패(다음 실행이 다시 한다), 2 설정 오류.
+---
+# DB 로그인 역할은 waf_block_expirer의 멤버다(보기 waf_block_expiry_v 읽기만).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: waf-block-expirer-secrets
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: waf-block-expirer
+    app.kubernetes.io/part-of: peaket
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: peaket-secrets
+  target:
+    name: waf-block-expirer-secrets
+    creationPolicy: Owner
+  data:
+    - secretKey: PEAKET_DATABASE_URL
+      remoteRef:
+        key: peaket/waf-block-expirer/ops-database-url
+---
+# Pod Identity 역할은 infra/modules/ops-edge-control이 만든다: 관제용 IP 집합 둘의 wafv2:GetIPSet·wafv2:UpdateIPSet만
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: waf-block-expirer
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: waf-block-expirer
+    app.kubernetes.io/part-of: peaket
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: waf-block-expirer
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: waf-block-expirer
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 1분마다 [가정]
+  schedule: "* * * * *"
+  timeZone: "Etc/UTC"
+  # 앞 실행이 끝나지 않았으면 건너뛴다
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 30
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # T4 전에는 멈춰 둔다: IP 집합 둘과 IAM 역할, 비밀 하나, 이미지 다이제스트, 네트워크 허용이 준비되면 푼다(README)
+  suspend: true
+  jobTemplate:
+    spec:
+      # 같은 실행 안에서 다시 하지 않는다. 다음 주기가 이어서 한다
+      backoffLimit: 0
+      activeDeadlineSeconds: 55
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: waf-block-expirer
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: Never
+          serviceAccountName: waf-block-expirer
+          automountServiceAccountToken: false
+          priorityClassName: peaket-control
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: waf-block-expirer
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288)
+              image: ghcr.io/peaket/ops-svc:0.1.0
+              imagePullPolicy: IfNotPresent
+              command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/jobs/waf-block-expirer.js"]
+              env:
+                # Kyverno peaket-pod-baseline은 PEAKET_ENV를 env에 직접 둔 값으로 본다
+                - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                - { name: AWS_REGION, value: ap-northeast-2 }
+                # '<이름>|<ID>' 꼴. Terraform 출력 waf_ipset_v4·waf_ipset_v6에서 옮긴다. 비면 끝 코드 2로 멈춘다
+                - { name: PEAKET_WAF_IPSET_V4, value: "" }
+                - { name: PEAKET_WAF_IPSET_V6, value: "" }
+                # 관제용 IP 집합은 CloudFront 웹 ACL이 쓰므로 CLOUDFRONT다(리전 us-east-1)
+                - { name: PEAKET_WAF_SCOPE, value: "CLOUDFRONT" }
+                - name: PEAKET_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef: { name: waf-block-expirer-secrets, key: PEAKET_DATABASE_URL, optional: false }
+                - { name: HOME, value: /tmp }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: {}

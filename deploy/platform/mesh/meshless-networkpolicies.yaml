@@ -62,6 +62,12 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: platform
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: audit-anchor
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: envoy-gateway-system
           podSelector:
             matchLabels:
@@ -750,6 +756,13 @@ spec:
     - Ingress
   ingress:
     - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: core
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: core-notify-sender
+              app.kubernetes.io/component: service
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: core

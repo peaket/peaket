@@ -141,6 +141,8 @@ const INTERNAL_HTTP = [
   ['core-svc', 'web'],
   // ADR-0610 결정 8: realtime-gw가 지금 파는 좌석맵 판의 구역 수를 묻는다(GET /internal/v1/events/{eventId}/seat-sections)
   ['realtime-gw', 'purchase-svc'],
+  // ADR-0388: 알림 발송 파드가 보내기 직전에 주문의 알림 내용을 읽는다(GET /internal/v1/orders/{orderId}/notice-view, docs/architecture.md §3.2 REST 행)
+  ['core-notify-sender', 'purchase-svc'],
 ];
 /** 릴레이 파드가 REST 포트를 부르는 쌍(ADR-0560). 코드가 부르는 곳은 tools/ci/mesh-callers.test.mjs가 원본에서 뽑아 견준다 */
 const RELAY_HTTP = [
@@ -153,8 +155,8 @@ const RELAY_HTTP = [
 ];
 const RELAY_CALLERS = ['core-svc-outbox-relay', 'payment-svc-outbox-relay', 'purchase-svc-outbox-relay'];
 /** ADR-0285 결정 9 표(20쌍) 밖에서 REST 포트를 부르는 Job 신원(F-01-11-close, port-allow.yaml:188 ops-svc rest.callers).
- * 표와 섞지 않아 INTERNAL_HTTP.length === 26 단언(MS-19)을 지킨다. */
-const REST_JOB_CALLERS = { 'core-svc': ['inv-partition-purge'], 'ops-svc': ['alert-hygiene-report', 'close-runner'] };
+ * 표와 섞지 않아 INTERNAL_HTTP.length === 27 단언(MS-19)을 지킨다. */
+const REST_JOB_CALLERS = { 'core-svc': ['audit-anchor', 'inv-partition-purge'], 'ops-svc': ['alert-hygiene-report', 'close-runner'] };
 /**
  * 업무 gRPC 부르는 쪽(받는 워크로드 → proto 서비스 → 부르는 쪽, 메서드마다 다르면 { 메서드: 부르는 쪽 }).
  * docs/api/proto/README.md:39 '부르는 쪽 확인', §3 '호출 목록'(:65-122) 첫 칸, docs/architecture.md:743·:290, docs/features/payment.md:720.
@@ -376,6 +378,8 @@ const JOB_IDENTITY = {
   'alert-hygiene-report': { principal: 'cluster.local/ns/platform/sa/alert-hygiene-report', namespace: 'platform', podLabels: { 'app.kubernetes.io/name': 'alert-hygiene-report' } },
   // 조사 저장소 파기 CronJob(deploy/jobs/inv-partition-purge.yaml, ADR-0627)
   'inv-partition-purge': { principal: 'cluster.local/ns/platform/sa/inv-partition-purge', namespace: 'platform', podLabels: { 'app.kubernetes.io/name': 'inv-partition-purge' } },
+  // 감사 공개 확인 지점 CronJob(deploy/jobs/audit-anchor.yaml, ADR-0348 결정 9)
+  'audit-anchor': { principal: 'cluster.local/ns/platform/sa/audit-anchor', namespace: 'platform', podLabels: { 'app.kubernetes.io/name': 'audit-anchor' } },
   // 분석 마감 실행기 CronJob(deploy/jobs-data/close-runner.yaml, ADR-0526 결정 15). data는 앰비언트지만 T4 전 suspend: true다
   'close-runner': { principal: 'cluster.local/ns/data/sa/close-runner', namespace: 'data', podLabels: { 'app.kubernetes.io/name': 'close-runner' } },
 };
@@ -1314,10 +1318,10 @@ test('MS-18 메시 없는 출처 칸의 꼴: 다른 네임스페이스의 부르
   assert.ok(peers > 50, `출처 칸이 너무 적다(${peers})`);
 });
 
-test('MS-19 내부 HTTP 부르는 쪽: ADR-0285 결정 9 표의 17쌍(2026-11-22 보충·2026-11-23 ADR-0370 포함)과 ADR-0288 결정 8·ADR-0353·F-07-4의 세 쌍, D25-7의 네 쌍, ADR-0560의 core-svc → web, ADR-0610의 realtime-gw → purchase-svc(26쌍)과 릴레이 여섯 쌍마다 받는 쪽 REST 규칙에 부르는 쪽이 있고, 표에 없는 서비스 신원은 REST 규칙에 없다(게이트웨이 빼고)', () => {
+test('MS-19 내부 HTTP 부르는 쪽: ADR-0285 결정 9 표의 17쌍(2026-11-22 보충·2026-11-23 ADR-0370 포함)과 ADR-0288 결정 8·ADR-0353·F-07-4의 세 쌍, D25-7의 네 쌍, ADR-0560의 core-svc → web, ADR-0610의 realtime-gw → purchase-svc, ADR-0388의 core-notify-sender → purchase-svc(27쌍)과 릴레이 여섯 쌍마다 받는 쪽 REST 규칙에 부르는 쪽이 있고, 표에 없는 서비스 신원은 REST 규칙에 없다(게이트웨이 빼고)', () => {
   const mesh = meshObjects();
   const meshless = meshlessObjects();
-  assert.equal(INTERNAL_HTTP.length, 26);
+  assert.equal(INTERNAL_HTTP.length, 27);
   assert.equal(RELAY_HTTP.length, 6);
   for (const [from, to] of [...INTERNAL_HTTP, ...RELAY_HTTP]) {
     assert.ok(allowedOn(meshNodeAllow(mesh, to), REST_PORT(to)).has(principalOf(from)), `policies.yaml ${to} REST에 ${from}가 없다`);

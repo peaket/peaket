@@ -128,3 +128,28 @@ WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지�
 - 결과: 로그 줄 `ops_event`(`INV_REDUCE`·`INV_PARTITION_PURGE`), ops DB `erasure_record` 한 줄과 `fraud_snapshot`의 줄인 해시, 지표 셋. 경보는 `deploy/platform/observability/alerts/fraud-retention.yaml`이다.
 - **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) Secrets Manager `peaket/inv-partition-purge/clickhouse-password`(`inv_purger`), `reducer-clickhouse-password`(`inv_reducer`), `ops-database-url`(로그인 역할 `ops_purge_writer_login`의 멤버), `internal-token`(core-svc의 `PEAKET_INTERNAL_TOKEN`과 같은 값) 채우기 (3) platform → ClickHouse(8443)·core-svc(8080)·ops DB·Pushgateway(9091) 네트워크 허용 (4) 손으로 한 번 띄워 끝 코드 0과 지표를 확인한다. 조사 적재를 켜는 배포와 함께 풀어야 한다: 적재만 돌면 원문 IP가 TTL(공연일 + 60일)까지 남는다. 보존 설정을 바꿀 때는 이 작업, ops-svc, inv-ingest 작업자에 같은 값을 준다.
 - 시험: `services/inv-ingest/test/purge-job.test.ts`·`reduce.test.ts`, 실제 ClickHouse `services/inv-ingest/test-int/inv-ingest.int.test.ts` ST-T24 ⑧, 실제 PostgreSQL `services/ops-svc/test-int/fraud-retention.int.test.ts` ST-T24 ⑲.
+
+# audit-anchor — 감사 기록의 공개 확인 지점(ADR-0075·0348)
+
+감사 기록을 묶어 서명한 확인 지점을 만들고 공개 버킷과 앵커 버킷에 올리는 CronJob이다. 정본은 [docs/features/control-tower.md](../../docs/features/control-tower.md) §7 '공개 앵커'다.
+
+- 파일: `audit-anchor.yaml`(ExternalSecret `audit-anchor-secrets`, ServiceAccount, CronJob, 5분마다 [가정]). 명령은 ops-svc 이미지의 `dist/jobs/audit-anchor.js`(package.json `audit:anchor`).
+- 끝 코드: 0 성공(다른 실행이 돌고 있어 건너뛴 것 포함), 1 이미 공개한 것과 어긋남(SEV2로 다룬다), 2 설정 오류.
+- **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) 감사 체크포인트 서명 키(ECDSA P-256)와 그 키의 `kms:Sign`·`kms:GetPublicKey`만 가진 Pod Identity 역할 (3) 서로 다른 버킷 둘(공개 게시, 감사 앵커)과 이름 (4) 공개 시각 증명 캘린더 주소를 정해 `PEAKET_OTS_CALENDAR_URLS`에 넣기 (5) Secrets Manager `peaket/audit-anchor/ops-database-url`(`ops_audit_anchor`의 멤버)·`internal-token` (6) platform → core-svc(8080)·ops DB·KMS·S3·캘린더(443) 허용.
+
+# verify-audit-chain — 감사 기록이 바뀌지 않았는지 확인(ADR-0341 결정 6)
+
+감사 기록의 이음을 1시간마다 다시 계산해 보는 CronJob이다. 정본은 control-tower §7 '감사 체인 mac의 첫 구현'이다.
+
+- 파일: `verify-audit-chain.yaml`(ExternalSecret `verify-audit-chain-secrets`, ServiceAccount, CronJob, 매시 7분 [가정]). 명령은 `dist/jobs/verify-audit-chain.js`(package.json `audit:verify`).
+- 끝 코드: 0 맞음, 1 어긋남(작업이 SEV2 `audit-chain-mismatch`를 낸다), 2 확인하지 못함.
+- **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 이미지 다이제스트 (2) ops-svc와 같은 감사 체인 키·복제 리전·앵커 버킷 값 (3) 두 리전의 `kms:VerifyMac`과 앵커 버킷 읽기만 가진 Pod Identity 역할. 새 값을 만드는 `GenerateMac`은 주지 않는다 (4) Secrets Manager `peaket/verify-audit-chain/ops-database-url`(`ops_app`의 멤버) (5) platform → ops DB·KMS·S3 허용.
+
+# waf-block-expirer — 기한이 지난 차단 풀기(ADR-0162·0349)
+
+관제 명령 4가 건 IP 대역 차단 가운데 기한이 지난 것을 푸는 CronJob이다. 정본은 control-tower §5 'AWS WAF API' 행이다. ops-svc가 멈춰도 돈다.
+
+- 파일: `waf-block-expirer.yaml`(ExternalSecret `waf-block-expirer-secrets`, ServiceAccount, CronJob, 1분마다 [가정]). 명령은 `dist/jobs/waf-block-expirer.js`(package.json `waf:expire`).
+- 끝 코드: 0 성공(풀 것 없음 포함), 1 이번 실행 실패(다음 실행이 다시 한다), 2 설정 오류.
+- **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 이미지 다이제스트 (2) `infra/modules/ops-edge-control` 적용과 출력 `waf_ipset_v4`·`waf_ipset_v6`을 이 작업과 ops-svc 값에 넣기 (3) Pod Identity 연결 (4) Secrets Manager `peaket/waf-block-expirer/ops-database-url`(`waf_block_expirer`의 멤버) (5) platform → ops DB·WAF API(공인 443) 허용.
+- 셋의 경보는 `deploy/platform/observability/alerts/control-jobs.yaml`, 정적 시험은 `node --test tools/ci/control-cronjobs.test.mjs`다.

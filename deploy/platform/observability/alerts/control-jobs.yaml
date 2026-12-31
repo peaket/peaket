@@ -1,0 +1,76 @@
+# 관제가 맡긴 정기 작업이 멈췄을 때의 경보(RC-03, 시험 C-T61 ⑦·OPS-270). 작업은 deploy/jobs/의 waf-block-expirer·verify-audit-chain·audit-anchor다.
+# 정본: docs/features/control-tower.md §5 'AWS WAF API' 행(5분, SEV2)·§7 '감사 체인 mac의 첫 구현', docs/observability.md §5.
+# 확인 결과가 어긋난 것은 작업이 ops-svc 경보 audit-chain-mismatch(SEV2)로 바로 알린다. 여기서는 확인 자체가 돌지 않는 것을 본다.
+# 규칙 시험: deploy/platform/observability/test/control-jobs.test.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: control-jobs
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: control-jobs
+      interval: 30s
+      rules:
+        - alert: waf_block_expirer_stale
+          # 마지막 성공이 5분 [가정]보다 오래됐거나, 켠 뒤 그동안 한 번도 성공하지 못했다. 멈춰 둔 환경(suspend)은 울리지 않는다
+          expr: |
+            (
+              time() - max(kube_cronjob_status_last_successful_time{namespace="platform",cronjob="waf-block-expirer"}) > 300
+              or on() (
+                time() - max(kube_cronjob_created{namespace="platform",cronjob="waf-block-expirer"}) > 300
+                unless on() max(kube_cronjob_status_last_successful_time{namespace="platform",cronjob="waf-block-expirer"})
+              )
+            )
+            and on() (max(kube_cronjob_spec_suspend{namespace="platform",cronjob="waf-block-expirer"}) == 0)
+          for: 1m
+          labels:
+            severity: sev2
+            kind: control
+          annotations:
+            summary: 기한이 지난 대역 차단을 5분 넘게 풀지 못하고 있다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-08.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'CronJob waf-block-expirer가 5분 [가정] 넘게 성공하지 못했다. 기한이 지난 차단이 남아 정상 손님이 막힐 수 있다. 작업 로그에서 끝 코드(1 WAF·DB 오류, 2 설정)를 보고, 급하면 긴급 접근으로 WAF IP 집합에서 그 대역을 뺀다.'
+        - alert: audit_chain_verify_stale
+          # 마지막 성공이 3시간 [가정]보다 오래됐거나, 켠 뒤 그동안 한 번도 성공하지 못했다. 멈춰 둔 환경(suspend)은 울리지 않는다
+          expr: |
+            (
+              time() - max(kube_cronjob_status_last_successful_time{namespace="platform",cronjob="verify-audit-chain"}) > 10800
+              or on() (
+                time() - max(kube_cronjob_created{namespace="platform",cronjob="verify-audit-chain"}) > 10800
+                unless on() max(kube_cronjob_status_last_successful_time{namespace="platform",cronjob="verify-audit-chain"})
+              )
+            )
+            and on() (max(kube_cronjob_spec_suspend{namespace="platform",cronjob="verify-audit-chain"}) == 0)
+          for: 10m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 감사 기록 확인이 3시간 넘게 돌지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-08.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'CronJob verify-audit-chain이 3시간 [가정] 넘게 끝 코드 0으로 끝나지 않았다. 어긋남이면 audit-chain-mismatch 경보가 따로 있다. 없으면 KMS 키·앵커 버킷·ops DB 설정을 본다.'
+        - alert: audit_anchor_stale
+          # 마지막 성공이 30분 [가정]보다 오래됐거나, 켠 뒤 그동안 한 번도 성공하지 못했다. 멈춰 둔 환경(suspend)은 울리지 않는다
+          expr: |
+            (
+              time() - max(kube_cronjob_status_last_successful_time{namespace="platform",cronjob="audit-anchor"}) > 1800
+              or on() (
+                time() - max(kube_cronjob_created{namespace="platform",cronjob="audit-anchor"}) > 1800
+                unless on() max(kube_cronjob_status_last_successful_time{namespace="platform",cronjob="audit-anchor"})
+              )
+            )
+            and on() (max(kube_cronjob_spec_suspend{namespace="platform",cronjob="audit-anchor"}) == 0)
+          for: 10m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 감사 확인 지점 공개 작업이 30분 넘게 성공하지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-08.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'CronJob audit-anchor가 30분 [가정] 넘게 성공하지 못했다. 로그의 결과 줄에서 어긋남(mismatches·invalidSignatures·conflicts)이 있으면 SEV2로 올린다. 없으면 서명 키·버킷·캘린더·core-svc 주소를 본다.'

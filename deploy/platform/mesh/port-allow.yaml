@@ -113,6 +113,10 @@ callers:
   inv-partition-purge:
     principal: cluster.local/ns/platform/sa/inv-partition-purge
     meshless: { namespace: platform, podLabels: { app.kubernetes.io/name: inv-partition-purge } }
+  # 감사 공개 확인 지점 CronJob(deploy/jobs/audit-anchor.yaml, ADR-0348 결정 9). core-svc의 끝난 회차 목록만 읽는다
+  audit-anchor:
+    principal: cluster.local/ns/platform/sa/audit-anchor
+    meshless: { namespace: platform, podLabels: { app.kubernetes.io/name: audit-anchor } }
   # 분석 마감 실행기 CronJob(deploy/jobs-data/close-runner.yaml, ADR-0526 결정 15). ops-svc 가명정보 처리 기록 경로만 부른다
   close-runner:
     principal: cluster.local/ns/data/sa/close-runner
@@ -150,11 +154,11 @@ workloads:
     podLabels: { app.kubernetes.io/name: core-svc, app.kubernetes.io/component: service }
     ports:
       # ops-svc는 판매 설정 사본·회차 규모 변경과 회차 취소·연기의 core 회차 상태 반영(/internal/v1/events/{eventId}/cancellation-status, 2026-11-19 GAT-110), 판정 알림(/internal/v1/notify/event-cancellation-decisions, 2026-12-22 ADR-0517), 파트너 긴급 공지(/internal/v1/notify/partner-urgent-notices, 2026-12-23 ADR-0518)를 부른다(ADR-0285 결정 9 표)
-      # 감사 체크포인트 게시 작업(ops-svc 이미지)은 끝난 회차 목록 GET /internal/v1/events/onsale-closed를 읽는다(BAT-360, 감독 결정 2026-11-22, ADR-0348 결정 9. 같은 쌍이라 규칙은 그대로)
+      # 감사 체크포인트 게시 작업 audit-anchor는 끝난 회차 목록 GET /internal/v1/events/onsale-closed를 읽는다(BAT-360, ADR-0348 결정 9). ops-svc와 서비스 계정이 다르다
       # identity-svc는 파트너 현장 스태프 초대의 회차 소유 확인에 판매 설정 사본을 읽는다(BAT-450B, ADR-0353. ADR-0285 결정 9 표 보충)
       # 릴레이 둘(ADR-0560): payment-svc 릴레이는 일일 대사의 온세일 일정, purchase-svc 릴레이는 판매 설정 사본·온세일 일정·입장 기록 마감 시각을 읽는다
       # inv-partition-purge는 조사 기록의 기한을 맞추려고 공연 시작 시각을 읽는다(GET /internal/v1/events/{eventId}/sale-config, ADR-0627)
-      rest: { port: 8080, callers: [identity-svc, inv-partition-purge, ops-svc, payment-svc, payment-svc-outbox-relay, purchase-svc, purchase-svc-outbox-relay, ticket-svc] }
+      rest: { port: 8080, callers: [audit-anchor, identity-svc, inv-partition-purge, ops-svc, payment-svc, payment-svc-outbox-relay, purchase-svc, purchase-svc-outbox-relay, ticket-svc] }
       grpc:
         port: 50051
         services:
@@ -318,7 +322,8 @@ workloads:
     podLabels: { app.kubernetes.io/name: purchase-svc, app.kubernetes.io/component: service }
     ports:
       # core-svc 릴레이는 판매 설정을 다시 맞출 때 판매 열기·다시 열기를 부른다(ADR-0560). realtime-gw는 지금 파는 판의 구역 수를 읽는다(ADR-0610)
-      rest: { port: 8080, callers: [core-svc, core-svc-outbox-relay, identity-svc, ops-svc, realtime-gw] }
+      # core-notify-sender는 보내기 직전에 주문의 알림 내용을 읽는다(GET /internal/v1/orders/{orderId}/notice-view, ADR-0388)
+      rest: { port: 8080, callers: [core-notify-sender, core-svc, core-svc-outbox-relay, identity-svc, ops-svc, realtime-gw] }
       grpc:
         port: 50051
         services:

@@ -1,0 +1,71 @@
+# 관제가 맡긴 정기 작업이 멈췄을 때의 경보 시험(alerts/control-jobs.yaml). 실행: node tools/ci/prom-rules.mjs test
+rule_files:
+  - deploy/platform/observability/alerts/control-jobs.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'C-T61 ⑦ 켠 차단 정리 작업의 마지막 성공이 5분을 넘으면 SEV2가 울린다'
+    interval: 15s
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="platform",cronjob="waf-block-expirer"}'
+        values: '1x200'
+      - series: 'kube_cronjob_spec_suspend{namespace="platform",cronjob="waf-block-expirer"}'
+        values: '0x200'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="waf_block_expirer_stale",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="waf_block_expirer_stale",alertstate="firing"}'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'ALERTS{alertname="waf_block_expirer_stale",alertstate="firing",kind="control",severity="sev2"}'
+            value: 1
+
+  - name: 'C-T61 ⑦ 켠 뒤 한 번도 성공하지 못해도 울리고, 멈춰 둔 환경은 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'kube_cronjob_created{namespace="platform",cronjob="waf-block-expirer"}'
+        values: '0x1200'
+      - series: 'kube_cronjob_spec_suspend{namespace="platform",cronjob="waf-block-expirer"}'
+        values: '0x1200'
+      - series: 'kube_cronjob_created{namespace="platform",cronjob="verify-audit-chain"}'
+        values: '0x1200'
+      - series: 'kube_cronjob_spec_suspend{namespace="platform",cronjob="verify-audit-chain"}'
+        values: '1x1200'
+      - series: 'kube_cronjob_created{namespace="platform",cronjob="audit-anchor"}'
+        values: '0x1200'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="platform",cronjob="audit-anchor"}'
+        values: '0+15x1200'
+      - series: 'kube_cronjob_spec_suspend{namespace="platform",cronjob="audit-anchor"}'
+        values: '0x1200'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="waf_block_expirer_stale",alertstate="firing"}'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'ALERTS{alertname="waf_block_expirer_stale",alertstate="firing",kind="control",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"audit_.*",alertstate="firing"}'
+        eval_time: 4h
+        exp_samples: []
+
+  - name: 'OPS-270 감사 확인이 3시간, 공개 작업이 30분 넘게 성공하지 않으면 SEV3이 울린다'
+    interval: 15s
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="platform",cronjob="verify-audit-chain"}'
+        values: '1x1200'
+      - series: 'kube_cronjob_spec_suspend{namespace="platform",cronjob="verify-audit-chain"}'
+        values: '0x1200'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="platform",cronjob="audit-anchor"}'
+        values: '1x1200'
+      - series: 'kube_cronjob_spec_suspend{namespace="platform",cronjob="audit-anchor"}'
+        values: '0x1200'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"audit_.*",alertstate="firing"}'
+        eval_time: 45m
+        exp_samples:
+          - labels: 'ALERTS{alertname="audit_anchor_stale",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="audit_chain_verify_stale",alertstate="firing"}'
+        eval_time: 3h15m
+        exp_samples:
+          - labels: 'ALERTS{alertname="audit_chain_verify_stale",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
