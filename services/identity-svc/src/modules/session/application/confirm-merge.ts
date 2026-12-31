@@ -62,12 +62,13 @@ export class ConfirmMerge {
       if (e instanceof MergeCheckUnavailable) throw new MergeError('UNAVAILABLE', e.message);
       throw e;
     }
-    if (plan.invariantViolated) throw new MergeError('INVARIANT', '흡수 계정에 티켓이나 후기가 있다');
     if (plan.blockers.length > 0) {
       // 끝난 계정(탈퇴·병합됨)이 있으면 막는 사유보다 먼저 없는 제안이다(트랜잭션 안의 차례와 같게, 재검토 2026-11-05)
       if (await this.#ended(p.primaryAccountId, p.absorbedAccountId)) await this.#stale(p.id, '병합할 수 있는 계정이 아니다');
       throw new MergeError('BLOCKED', '병합을 막는 사유가 있다', plan.blockers, plan.sameKindProviders);
     }
+    // 막는 사유를 먼저 답한다: 둘 다 본인확인을 마쳤으면 흡수될 쪽에도 티켓이 있는 것이 정상이다(identity §2.1 '확정')
+    if (plan.invariantViolated) throw new MergeError('INVARIANT', '흡수 계정에 티켓이나 후기가 있다');
     const now = this.clock.now();
     const mergeId = uuidv7(this.clock);
     let ended = 0;

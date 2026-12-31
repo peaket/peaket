@@ -1,6 +1,6 @@
 // 메모리 계정 병합 읽기(단위 시험·계약 짝 전용). 운영 start()는 adapters/db/drizzle-account-merge-reads.ts만 쓴다.
 // 같은 계약(test/account-merge-reads-contract.ts)을 두 짝이 통과한다.
-import { type AccountMergeReads, MERGE_PAYMENT_PENDING_STATUSES, type MergeHeldHold, type MergePendingOrder, type MergeSessionCandidate } from '../domain/account-merge.js';
+import { type AccountMergeReads, MERGE_PAYMENT_PENDING_STATUSES, MERGE_SOLD_STATUSES, type MergeHeldHold, type MergePendingOrder, type MergeSessionCandidate } from '../domain/account-merge.js';
 import type { OrderStatus } from '../domain/order.js';
 import { historyVisible } from '../domain/order-history.js';
 
@@ -13,12 +13,14 @@ interface MemoryMergeHold {
   readonly heldAtMs: number | null;
   readonly expiresAtMs: number;
   readonly sessionId?: string;
+  readonly holdId?: string;
 }
 
 interface MemoryMergeOrder {
   readonly orderId: string;
   readonly accountId: string;
   readonly status: OrderStatus;
+  readonly holdId?: string;
 }
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -28,12 +30,12 @@ export class MemoryAccountMergeReads implements AccountMergeReads {
   readonly #orders = new Map<string, MemoryMergeOrder>();
 
   /** 시험이 홀드 한 줄을 심는다(heldAtMs가 null이면 held_at이 빈 옛 행) */
-  putHold(h: { accountId: string; eventId: string; status: 'HELD' | 'RELEASED' | 'EXPIRED'; kind: 'FAN' | 'PRIORITY'; heldAtMs: number | null; expiresAtMs: number; sessionId?: string }): void {
+  putHold(h: { accountId: string; eventId: string; status: 'HELD' | 'RELEASED' | 'EXPIRED'; kind: 'FAN' | 'PRIORITY'; heldAtMs: number | null; expiresAtMs: number; sessionId?: string; holdId?: string }): void {
     this.#holds.push({ ...h });
   }
 
   /** 시험이 주문 한 줄을 심는다(같은 주문 ID는 덮어쓴다) */
-  putOrder(o: { orderId: string; accountId: string; status: OrderStatus }): void {
+  putOrder(o: { orderId: string; accountId: string; status: OrderStatus; holdId?: string }): void {
     this.#orders.set(o.orderId, { ...o });
   }
 
@@ -45,8 +47,9 @@ export class MemoryAccountMergeReads implements AccountMergeReads {
   /** 계정·회차마다 아직 살아 있는(FAN·HELD) 홀드 가운데 가장 늦은 만료만 준다 */
   async heldHolds(i: { readonly accountIds: readonly string[]; readonly sinceMs: number }): Promise<readonly MergeHeldHold[]> {
     const latest = new Map<string, MergeHeldHold>();
+    const soldHolds = new Set([...this.#orders.values()].filter((o) => MERGE_SOLD_STATUSES.includes(o.status)).flatMap((o) => o.holdId ?? []));
     for (const h of this.#windowed(i.accountIds, i.sinceMs)) {
-      if (h.status !== 'HELD' || h.kind !== 'FAN') continue;
+      if (h.status !== 'HELD' || h.kind !== 'FAN' || (h.holdId !== undefined && soldHolds.has(h.holdId))) continue;
       const key = `${h.accountId}/${h.eventId}`;
       const seen = latest.get(key);
       if (seen === undefined || seen.latestExpiresAtMs < h.expiresAtMs) latest.set(key, { accountId: h.accountId, eventId: h.eventId, latestExpiresAtMs: h.expiresAtMs });

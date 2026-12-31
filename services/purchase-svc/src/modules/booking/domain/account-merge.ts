@@ -20,6 +20,9 @@ export interface MergeBlock {
 /** 결제 대기로 세는 주문 상태 여섯(결제 승인 전 다섯과 가상계좌 입금 대기) */
 export const MERGE_PAYMENT_PENDING_STATUSES: readonly OrderStatus[] = ['CREATED', 'AUTHENTICATED', 'ACCEPTED', 'RESERVED', 'UNKNOWN', 'AWAITING_DEPOSIT'];
 
+/** 결제가 끝난 주문. 그 주문의 홀드는 이미 산 좌석이라 병합을 막지 않는다(홀드 원장에는 팔렸다는 상태가 없어 만료까지 HELD로 남는다) */
+export const MERGE_SOLD_STATUSES: readonly OrderStatus[] = ['APPROVED', 'CONFIRMED', 'PARTIALLY_REFUNDED', 'REFUNDED'];
+
 /** 사유마다 돌려주는 블록 수 상한 [가정]. 두 계정을 합친 수이고, identity는 사유가 있는지만 쓴다 */
 export const MERGE_BLOCKS_PER_REASON_MAX = 100;
 
@@ -59,7 +62,7 @@ export interface MergeSessionReads {
 
 /** 읽기 포트(메모리·Drizzle 둘이 같은 계약을 통과한다, test/account-merge-reads-contract.ts). 계정 ID는 소문자 UUID */
 export interface AccountMergeReads {
-  /** held_at > sinceMs이고 HELD·FAN인 행을 (계정, 회차)로 묶어 가장 늦은 expires_at. 계정·회차 오름차순. 만료는 판정하지 않는다 */
+  /** held_at > sinceMs이고 HELD·FAN이며 결제가 끝난 주문(MERGE_SOLD_STATUSES)의 것이 아닌 행을 (계정, 회차)로 묶어 가장 늦은 expires_at. 계정·회차 오름차순. 만료는 판정하지 않는다 */
   heldHolds(i: { readonly accountIds: readonly string[]; readonly sinceMs: number }): Promise<readonly MergeHeldHold[]>;
   /** held_at > sinceMs이고 FAN이며 purchase_session_id가 있는 행의 겹침 없는 (계정, 회차, 세션). 상태 무관 */
   sessionCandidates(i: { readonly accountIds: readonly string[]; readonly sinceMs: number }): Promise<readonly MergeSessionCandidate[]>;

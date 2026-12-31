@@ -23,12 +23,15 @@ export interface SeedHold {
   readonly expiresAtMs: number;
   /** 없으면 purchase_session_id가 빈 행 */
   readonly sessionId?: string;
+  /** 주문이 가리키는 홀드. 없으면 아무 주문과도 이어지지 않는다 */
+  readonly holdId?: string;
 }
 
 export interface SeedOrder {
   readonly orderId: string;
   readonly accountId: string;
   readonly status: OrderStatus;
+  readonly holdId?: string;
 }
 
 export interface AccountMergeReadsHarness {
@@ -70,6 +73,7 @@ export function accountMergeReadsContract(name: string, tag: 'T8' | 'T9', make: 
       heldAtMs: s.heldAtMs === undefined ? NOW - 5 * MINUTE : s.heldAtMs,
       expiresAtMs: s.expiresAtMs ?? NOW + 4 * MINUTE,
       ...(s.sessionId !== undefined ? { sessionId: s.sessionId } : {}),
+      ...(s.holdId !== undefined ? { holdId: s.holdId } : {}),
     });
   }
   async function order(h: AccountMergeReadsHarness, accountId: string, status: OrderStatus): Promise<string> {
@@ -99,6 +103,19 @@ export function accountMergeReadsContract(name: string, tag: 'T8' | 'T9', make: 
       await hold(h, { accountId: a, eventId: e3, status: 'EXPIRED' });
       await hold(h, { accountId: b, eventId: e3, kind: 'PRIORITY' });
       expect(await h.reads.heldHolds({ accountIds: [b, a], sinceMs: SINCE })).toEqual([held(a, e1, NOW + 3 * MINUTE), held(a, e2, NOW + 2 * MINUTE), held(b, e1, NOW + 7 * MINUTE)]);
+    });
+
+    test(`${id('①-2')} heldHolds는 결제가 끝난 주문의 홀드를 내지 않고, 결제 전이거나 실패한 주문의 홀드는 낸다`, async () => {
+      const h = await make();
+      const accountId = randomUUID();
+      const blocked: string[] = [];
+      for (const status of [...PENDING, ...NOT_PENDING]) {
+        const [eventId, holdId] = [newEvent(), randomUUID()];
+        await hold(h, { accountId, eventId, holdId });
+        await h.putOrder({ orderId: randomUUID(), accountId, status, holdId });
+        if (!['APPROVED', 'CONFIRMED', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(status)) blocked.push(eventId);
+      }
+      expect((await h.reads.heldHolds({ accountIds: [accountId], sinceMs: SINCE })).map((x) => x.eventId)).toEqual(blocked.sort());
     });
 
     test(`${id('②')} heldHolds는 held_at > since인 행만 본다(= since 제외, since + 1ms 포함, held_at 빈 행 제외)`, async () => {

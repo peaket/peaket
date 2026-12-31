@@ -5,7 +5,7 @@
 // 읽기마다 짧은 읽기 전용 트랜잭션 하나에 문장 시간 한도를 건다(기본 400ms [가정], 탈퇴 참여자와 같은 꼴). 부르는 쪽이 차례로 부르므로 연결은 한 번에 하나다.
 import type { Database } from '@peaket/platform';
 import { type SQL, sql } from 'drizzle-orm';
-import { type AccountMergeReads, MERGE_PAYMENT_PENDING_STATUSES, type MergeHeldHold, type MergePendingOrder, type MergeSessionCandidate } from '../../domain/account-merge.js';
+import { type AccountMergeReads, MERGE_PAYMENT_PENDING_STATUSES, MERGE_SOLD_STATUSES, type MergeHeldHold, type MergePendingOrder, type MergeSessionCandidate } from '../../domain/account-merge.js';
 import { ORDER_STATUSES } from '../../domain/order.js';
 import { historyVisible } from '../../domain/order-history.js';
 
@@ -17,6 +17,7 @@ export interface DrizzleAccountMergeReadsOptions {
 
 const DEFAULT_STATEMENT_TIMEOUT_MS = 400;
 const PENDING = [...MERGE_PAYMENT_PENDING_STATUSES];
+const SOLD = [...MERGE_SOLD_STATUSES];
 const VISIBLE = ORDER_STATUSES.filter(historyVisible);
 
 const at = (v: Date | string): number => new Date(v).getTime();
@@ -33,9 +34,10 @@ export class DrizzleAccountMergeReads implements AccountMergeReads {
   async heldHolds(i: { readonly accountIds: readonly string[]; readonly sinceMs: number }): Promise<readonly MergeHeldHold[]> {
     if (i.accountIds.length === 0) return [];
     const rows = await this.#read<{ account_id: string; event_id: string; latest: Date | string }>(sql`
-      select account_id, event_id, max(expires_at) as latest from seat_hold
+      select account_id, event_id, max(expires_at) as latest from seat_hold h
        where account_id = any(${sql.param([...i.accountIds])}::uuid[]) and held_at > ${new Date(i.sinceMs).toISOString()}::timestamptz
          and status = 'HELD' and kind = 'FAN'
+         and not exists (select 1 from purchase_order o where o.hold_id = h.hold_id and o.status = any(${sql.param(SOLD)}::text[]))
        group by account_id, event_id order by account_id, event_id`);
     return rows.map((r) => ({ accountId: r.account_id, eventId: r.event_id, latestExpiresAtMs: at(r.latest) }));
   }

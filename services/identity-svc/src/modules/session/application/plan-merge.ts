@@ -73,7 +73,8 @@ export class MergePlanner {
     // 세 서비스를 함께 부른다(각 1초 기한은 어댑터가 건다). 하나라도 답하지 않으면 그 오류를 던진다
     const checks = await Promise.all(this.checkers.map((c) => c.check({ primaryAccountId: primary, absorbedAccountId: absorbed })));
     const s = summarize({ checks, identityBlockers, absorbedProviders: facts.providers.length });
-    if (s.invariantViolated) {
+    // 둘 다 본인확인을 마쳤으면 흡수될 쪽에도 티켓이나 후기가 있을 수 있다. 어차피 막으므로 장애로 알리지 않는다
+    if (s.invariantViolated && !both) {
       this.logger?.error({ primaryAccountId: primary, absorbedAccountId: absorbed }, '병합 불변식 위반: 흡수 계정에 티켓이나 후기가 있다(SEV3)');
       this.signals?.mergeInvariantViolated();
     }

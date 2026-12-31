@@ -42,7 +42,7 @@ accountMergeReadsContract('실제 PostgreSQL', 'T9', async () => ({
     await database.pool.query(
       `insert into seat_hold (event_id, seat_id, account_id, fencing_token, status, kind, held_at, expires_at, hold_id, purchase_session_id)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [h.eventId, randomUUID(), h.accountId, String(++fencing), h.status, h.kind, h.heldAtMs === null ? null : new Date(h.heldAtMs), new Date(h.expiresAtMs), randomUUID(), h.sessionId ?? null],
+      [h.eventId, randomUUID(), h.accountId, String(++fencing), h.status, h.kind, h.heldAtMs === null ? null : new Date(h.heldAtMs), new Date(h.expiresAtMs), h.holdId ?? randomUUID(), h.sessionId ?? null],
     );
   },
   putOrder: async (o) => {
@@ -52,7 +52,7 @@ accountMergeReadsContract('실제 PostgreSQL', 'T9', async () => ({
       await c.query(
         `insert into purchase_order (id, account_id, event_id, status, amount, event_seq, idempotency_key, consent_version, seat_assignment, created_at, hold_id, purchase_session_id)
          values ($1, $2, $3, $4, 77000, 1, $5, 'f0511-merge-v1', 'PICK', now(), $6, 'ps-f0511-merge')`,
-        [o.orderId, o.accountId, randomUUID(), o.status, randomUUID(), randomUUID()],
+        [o.orderId, o.accountId, randomUUID(), o.status, randomUUID(), o.holdId ?? randomUUID()],
       );
       await c.query(`insert into order_event (order_id, seq, from_status, to_status, cause, actor, occurred_at) values ($1, 1, null, $2, 'T1', 'test', now())`, [o.orderId, o.status]);
       await c.query('commit');

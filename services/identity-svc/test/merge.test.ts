@@ -180,6 +180,16 @@ describe('병합 확정(I-T32·I-T34)', () => {
     expect(t.sessions.accountOf(b.accountId)?.status).toBe('ACTIVE');
   });
 
+  test('I-T31_둘다본인확인을마쳤으면_흡수될쪽에티켓이있어도불변식위반이아니라BOTH_VERIFIED로막고장애로알리지않는다', async () => {
+    const t = await setup();
+    const { a, b, r } = await t.propose();
+    t.verified.add(a.accountId).add(b.accountId);
+    t.results.ticket = { blocks: [{ service: 'ticket', reason: 'ABSORBED_HAS_TICKETS' }], counts: {} };
+    const e = await t.confirm.run({ accountId: a.accountId, sessionId: a.sessionId, proposalId: r.mergeProposalId!, reauthToken: await t.token(a, 'ACCOUNT_MERGE') }).catch((x: unknown) => x);
+    expect(e instanceof MergeError && [e.code, e.blockers]).toEqual(['BLOCKED', ['BOTH_VERIFIED']]);
+    expect(t.k.signals.seen).not.toContain('merge-invariant');
+  });
+
   test('대표나흡수계정이탈퇴유예중이면_확정은404가아니라BLOCKED(WITHDRAWAL_IN_PROGRESS)이고_제안을지우지않으며병합하지않는다(BOT-042가넘긴것)', async () => {
     const t = await setup();
     const { a, b, r } = await t.propose();
