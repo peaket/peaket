@@ -53,8 +53,11 @@ export function startTicketRelay(o: TicketRelayOptions): Promise<OutboxRelayProc
   });
 }
 
-/** 운영·로컬 진입점에서 Kafka 발행기와 Lease를 만든다(시험은 가짜를 startTicketRelay에 넣는다). leaseApi를 주지 않으면 쿠버네티스 Lease를 쓴다 */
-export function ticketRelayPublisher(env: Record<string, string | undefined>, leaseApi?: LeaseApi): { publisher: OutboxPublisher; leaseApi: LeaseApi; stop(): Promise<void> } {
+/**
+ * 운영·로컬 진입점에서 Kafka에 연결한 발행기와 Lease를 만든다(시험은 가짜를 startTicketRelay에 넣는다). leaseApi를 주지 않으면 쿠버네티스 Lease를 쓴다.
+ * 연결하지 않은 발행기는 모든 묶음에서 실패해 발권·무효·입장 사건이 하나도 나가지 않는다. 그래서 연결을 마친 발행기만 돌려주고, 연결하지 못하면 던진다.
+ */
+export async function ticketRelayPublisher(env: Record<string, string | undefined>, leaseApi?: LeaseApi): Promise<{ publisher: OutboxPublisher; leaseApi: LeaseApi; stop(): Promise<void> }> {
   const config = loadOutboxRelayProcessConfig(SERVICE, env);
   const producer = createKafkaProducer({
     kind: 'outbox-relay',
@@ -62,6 +65,7 @@ export function ticketRelayPublisher(env: Record<string, string | undefined>, le
     clientId: `${SERVICE}-${env.PEAKET_ENV ?? 'local'}-${config.pod}`,
     auth: kafkaAuthFromEnv(`${SERVICE}-outbox-relay`),
   });
+  await producer.connect();
   return {
     publisher: kafkaOutboxPublisher(producer),
     leaseApi: leaseApi ?? inClusterLeaseApi(config.leaseName),
