@@ -5,12 +5,13 @@
 // - S1·S3·S4·S6은 구매 세션 서명(ECDH+HKDF)으로 실제 API를 끝까지 부른다. PG는 데모 무대의 시뮬레이터다.
 //   S2·S5·S7·S8·S9는 화면을 열고, 아직 자동화하지 못한 판정은 '실패'로 남긴다(까닭을 적는다).
 import { spawnSync } from 'node:child_process';
-import { createHash, createPrivateKey, generateKeyPairSync, randomUUID, sign as signBytes } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { demoAccountSecrets, demoAuth, httpsJson, issueFanReauthToken, prepareDemoSecrets, readSeed, totpAt } from '../demo-auth.mjs';
+import { dpopProof, newDeviceKey, webauthnAssertion } from '../demo-proofs.mjs';
 import { demoReviewImagesSql, purchaseSeatMapFile, renewedOpenAt, resolveSeedTimes } from '../demo-seed.mjs';
 import { DEMO_GATEWAY_PORTS, DEMO_HOSTS, demoExpectedWorkloads } from '../demo-objects.mjs';
 import { V1_CONSENT_VERSION } from '../v1-stage.mjs';
@@ -536,8 +537,6 @@ async function waitUntil(ctx, what, fn, o = {}) {
   }
 }
 
-const b64u = (b) => Buffer.from(b).toString('base64url');
-
 /** JWT의 payload(로그에 싣지 않는다) */
 function jwtPayload(token) {
   const part = String(token ?? '').split('.')[1];
@@ -654,39 +653,6 @@ async function adminReauth(ctx, accountKey, act) {
 }
 
 /**
- * 시드 패스키로 WebAuthn assertion 하나. simple-webauthn의 verifyAuthenticationResponse가 보는 것을 그대로 만든다:
- * clientDataJSON(type webauthn.get, challenge, origin), authenticatorData(rpIdHash·UP|UV·서명 횟수 0), ES256 서명(raw R||S).
- */
-function webauthnAssertion(passkey, publicKey, origin) {
-  const challenge = String(publicKey?.challenge ?? '');
-  if (!challenge) throw new Error('패스키 챌린지가 없다');
-  origin = origin ?? `https://${passkey.rpId}`;
-  const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge, origin, crossOrigin: false }), 'utf8');
-  const authenticatorData = Buffer.concat([
-    createHash('sha256').update(passkey.rpId, 'utf8').digest(),
-    Buffer.from([0x05]), // UP(0x01) | UV(0x04)
-    Buffer.alloc(4), // 서명 횟수 0(시드 패스키 저장값도 0)
-  ]);
-  const clientHash = createHash('sha256').update(clientDataJSON).digest();
-  // WebAuthn(ES256)의 서명은 ASN.1 DER이다(@simplewebauthn/server의 unwrapEC2Signature). JWS(DPoP)의 raw R||S와 다르다
-  const signature = signBytes('sha256', Buffer.concat([authenticatorData, clientHash]), {
-    key: createPrivateKey({ key: Buffer.from(passkey.privateKey, 'base64'), format: 'der', type: 'pkcs8' }),
-  });
-  return {
-    id: passkey.credentialId,
-    rawId: passkey.credentialId,
-    type: 'public-key',
-    clientExtensionResults: {},
-    response: {
-      clientDataJSON: b64u(clientDataJSON),
-      authenticatorData: b64u(authenticatorData),
-      signature: b64u(signature),
-      ...(passkey.userHandle ? { userHandle: passkey.userHandle } : {}),
-    },
-  };
-}
-
-/**
  * 스캐너 기기 키(DPoP). .cache에 보존해 다시 실행해도 같은 기기 자격을 쓴다(등록 코드는 1회용이라 매번 새로 발급).
  * jkt는 RFC 7638 SHA-256(공개 JWK의 crv·kty·x·y).
  */
@@ -696,31 +662,10 @@ function deviceKey(ctx) {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
     if (saved.privateKeyPkcs8 && saved.jwk && saved.jkt) return saved;
   }
-  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  const jwk = publicKey.export({ format: 'jwk' });
-  const jkt = b64u(createHash('sha256').update(JSON.stringify({ crv: 'P-256', kty: 'EC', x: jwk.x, y: jwk.y })).digest());
-  const out = { privateKeyPkcs8: privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'), jwk: { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y }, jkt };
+  const out = newDeviceKey();
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(out, null, 2)}\n`, { mode: 0o600 });
   return out;
-}
-
-/** DPoP 증명 하나(RFC 9449). 서명은 ES256 raw(R||S)이고 jose가 검증하는 꼴과 같다 */
-function dpopProof(key, method, url, accessToken) {
-  const header = { typ: 'dpop+jwt', alg: 'ES256', jwk: key.jwk };
-  const payload = {
-    jti: randomUUID(),
-    htm: String(method).toUpperCase(),
-    htu: url,
-    iat: Math.floor(Date.now() / 1000),
-    ...(accessToken ? { ath: b64u(createHash('sha256').update(accessToken).digest()) } : {}),
-  };
-  const signingInput = `${b64u(Buffer.from(JSON.stringify(header)))}.${b64u(Buffer.from(JSON.stringify(payload)))}`;
-  const signature = signBytes('sha256', Buffer.from(signingInput), {
-    key: createPrivateKey({ key: Buffer.from(key.privateKeyPkcs8, 'base64'), format: 'der', type: 'pkcs8' }),
-    dsaEncoding: 'ieee-p1363',
-  });
-  return `${signingInput}.${b64u(signature)}`;
 }
 
 /**

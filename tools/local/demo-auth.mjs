@@ -409,15 +409,19 @@ export async function adminLogin(aud, email, password, totpSeed) {
   return { ok: false, reason: '2단계 401' };
 }
 
-/** gRPC CreateSession 클라이언트(팬). @grpc 모듈은 뿌리 개발 의존성이다 */
-async function createSession(account) {
+/**
+ * gRPC CreateSession 클라이언트(팬·스태프). @grpc 모듈은 뿌리 개발 의존성이다.
+ * grpcPort를 주면 데모 무대 대신 그 포트의 identity-svc를 부른다(로컬 흐름 시험, flows/lib)
+ * @param {{ key: string, provider: string, providerUserId: string, email: string, kind?: string, deviceId?: string }} account
+ * @param {{ grpcPort?: number }} [o]
+ */
+export async function createSession(account, o = {}) {
   const grpc = await import('@grpc/grpc-js');
   const loader = await import('@grpc/proto-loader');
   const def = loader.loadSync(join(REPO, 'docs', 'api', 'proto', 'peaket', 'identity', 'v1', 'identity.proto'), { keepCase: true, longs: String, enums: String, defaults: true, oneofs: true });
   const pkg = grpc.loadPackageDefinition(def);
   const SessionService = pkg.peaket.identity.v1.SessionService;
-  const c = readContract();
-  const client = new SessionService(`127.0.0.1:${c.grpcPort ?? 19051}`, grpc.credentials.createInsecure());
+  const client = new SessionService(`127.0.0.1:${o.grpcPort ?? readContract().grpcPort ?? 19051}`, grpc.credentials.createInsecure());
   try {
     const res = await new Promise((resolve, reject) => {
       const call = client.CreateSession ?? client.createSession;
@@ -429,6 +433,7 @@ async function createSession(account) {
           provider_user_id: account.providerUserId,
           email: account.email,
           email_verified: true,
+          ...(account.deviceId === undefined ? {} : { device_id: account.deviceId }),
           ...(account.kind === 'staff' ? { staff: true } : {}),
         },
         (err, value) => (err ? reject(err) : resolve(value)),
@@ -520,15 +525,15 @@ export function demoAccountSecrets(accountKey) {
  * 팬 재인증 토큰 하나(identity gRPC IssueReauthToken). 앱 서버가 제공자 재인증을 마친 뒤 부르는 자리와 같은 RPC다.
  * 데모에는 OIDC 제공자가 없으므로 그 앞 단계만 생략하고, 세션·제공자 연결·강도 판정·토큰 발급은 실제 경로를 쓴다.
  * @param {{ sessionId: string, accountId: string, provider: string, providerUserId: string, operation: string }} i
+ * @param {{ grpcPort?: number }} [o]
  */
-export async function issueFanReauthToken(i) {
+export async function issueFanReauthToken(i, o = {}) {
   const grpc = await import('@grpc/grpc-js');
   const loader = await import('@grpc/proto-loader');
   const def = loader.loadSync(join(REPO, 'docs', 'api', 'proto', 'peaket', 'identity', 'v1', 'identity.proto'), { keepCase: true, longs: String, enums: String, defaults: true, oneofs: true });
   const pkg = grpc.loadPackageDefinition(def);
   const SessionService = pkg.peaket.identity.v1.SessionService;
-  const c = readContract();
-  const client = new SessionService(`127.0.0.1:${c.grpcPort ?? 19051}`, grpc.credentials.createInsecure());
+  const client = new SessionService(`127.0.0.1:${o.grpcPort ?? readContract().grpcPort ?? 19051}`, grpc.credentials.createInsecure());
   try {
     const res = await new Promise((resolve, reject) => {
       const call = client.IssueReauthToken ?? client.issueReauthToken;

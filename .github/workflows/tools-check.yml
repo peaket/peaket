@@ -46,7 +46,7 @@ jobs:
       - run: pnpm exec turbo run build --filter=@peaket/identity-svc... --filter=@peaket/core-svc...
         id: build-identity
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-      - run: node --test "tools/local/*.test.mjs" "tools/local/inv-seed/*.test.mjs"
+      - run: node --test "tools/local/*.test.mjs" "tools/local/inv-seed/*.test.mjs" "tools/local/flows/*.test.mjs"
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.build-identity.outcome == 'success' }}
       # 게이트웨이 다섯의 정의 정적 시험(docs/infra.md §4.1 'Envoy 게이트웨이의 첫 구현', BUILD_ORDER HOT-400)
       - run: node --test "deploy/gateways/test/*.test.mjs"
