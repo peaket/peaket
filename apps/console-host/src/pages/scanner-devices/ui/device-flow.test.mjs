@@ -213,7 +213,9 @@ test('SCR053_ 등록의 답을 듣지 못하면 하지 못했다고 적지 않�
 
 test('SCR053_ 거르기에 맞는 기기가 없으면 등록된 기기가 없다고 적지 않는다', async (t) => {
   const s = await openDevices(t, deviceServer());
-  await s.change(s.all((n) => n.id === 'f-st')[0], 'RETIRED');
+  await s.change(s.all((n) => n.id === 'f-st')[0], 'REVOKED');
+  // 만들 길이 없는 상태는 거르기에 없다
+  assert.deepEqual(s.all((n) => n.tag === 'option' && n.parent?.id === 'f-st').map(textOf).includes('퇴역'), false);
   assert.ok(s.text().includes('조건에 맞는 기기가 없습니다'));
   assert.ok(!s.text().includes('등록된 기기가 없습니다'));
 });

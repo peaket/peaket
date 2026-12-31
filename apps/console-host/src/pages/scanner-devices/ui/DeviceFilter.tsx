@@ -36,7 +36,6 @@ export function DeviceFilter({ filter, onFilter, promoters, isPartnerUnknown }: 
           <option value="ALL">전체 상태</option>
           <option value="ACTIVE">사용 중</option>
           <option value="REVOKED">폐기됨</option>
-          <option value="RETIRED">퇴역</option>
         </select>
         <i className="ic ic-chevron-down ic-16" aria-hidden="true" />
       </div>
