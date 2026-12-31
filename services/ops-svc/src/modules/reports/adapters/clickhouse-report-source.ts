@@ -33,12 +33,13 @@ WHERE event_id = {event_id:String} AND kind = 'STAGE'
 ORDER BY finished_at
 LIMIT 1000
 FORMAT JSON`,
+  // r.metrics로 적는다. metrics만 적으면 ClickHouse가 바로 앞에서 거른 새 이름의 metrics를 읽어 절의 값이 모두 빈다
   current: `SELECT event_id, stage, toString(toUnixTimestamp64Milli(generated_at)) AS generated_ms,
-       arrayFilter(m -> tupleElement(m, 2) = '', metrics) AS metrics,
-       arrayFilter(m -> tupleElement(m, 2) != '', metrics) AS breakdowns,
+       arrayFilter(m -> tupleElement(m, 2) = '', r.metrics) AS metrics,
+       arrayFilter(m -> tupleElement(m, 2) != '', r.metrics) AS breakdowns,
        rule_checks, quality_coverage_ok, quality_coverage_detail,
        stage_flow, minute_flow, sales_curve, contention, fraud, diffs, bot, arrayMap(w -> tupleElement(w, 2), quality_warnings) AS quality_notes
-FROM gold.mtr_event_report
+FROM gold.mtr_event_report AS r
 WHERE event_id = {event_id:String}
 LIMIT 1
 FORMAT JSON`,
