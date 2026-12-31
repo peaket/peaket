@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
 import { closedShopReauthGate, DrizzleShopOrderStore, MemoryHeldTickets, MemoryMerchStock, MerchReturns, type MerchPayments } from '../src/modules/shop/index.js';
+import { DrizzleMerchReturnStore } from '../src/modules/shop/adapters/db/drizzle-merch-returns.js';
 import { FakeIdentity, fan, quiet, returnPickup, testMedia } from '../test/support.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 import { loginFor } from './roles.js';
@@ -143,6 +144,15 @@ const recipientOf = (orderId: string) => rows('select recipient_name, delivery_a
 const itemsOf = (orderId: string) => rows('select id, status, return_tracking_no from merch_order_item where order_id = $1 order by id', [orderId]);
 
 describe('P-T89 현장에서 받은 상품의 수거지와 반품 송장(PostgreSQL)', () => {
+  test('P-T86 ⑩ 거절 사유가 JSON이 아닌 옛 줄이 하나 섞여도 다른 사람의 반품 소식을 읽는다', async () => {
+    const [old, rejected] = [await seedReturn('RETURN_RECEIVED'), await seedReturn('RETURN_RECEIVED')];
+    const refuse = (itemId: string, reason: string) => admin.pool.query("update merch_order_item set status = 'DISPUTED', reject_reason = $2, return_received_at = $3 where id = $1", [itemId, reason, new Date(T0)]);
+    await refuse(old.itemId, '사용한 흔적이 있습니다');
+    await refuse(rejected.itemId, JSON.stringify({ reasonCode: 'DAMAGED_BY_BUYER', evidence: '사용한 흔적', rejectedAt: new Date(T0).toISOString() }));
+    const updates = await new DrizzleMerchReturnStore(appDb, clock).updatesSince(T0 - DAY, 10);
+    expect(updates.map((u) => [u.targetId, u.result])).toEqual([[rejected.itemId, 'REJECTED']]);
+  });
+
   test('P-T89 ① 수거지를 적지 못하면 반품 접수도 남지 않고, 겹친 두 접수는 하나만 되어 그 수거지가 남는다', async () => {
     const o = await seedPickedUp();
     await admin.pool.query(`

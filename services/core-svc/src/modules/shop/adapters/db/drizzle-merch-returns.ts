@@ -116,7 +116,7 @@ export class DrizzleMerchReturnStore implements MerchReturnStore {
     const r = await this.db.db.execute(sql`
       select u.*, o.account_id from (
         select i.id, i.order_id, 'REJECTED' as result, i.return_received_at as at from merch_order_item i
-          where i.status = 'DISPUTED' and i.return_accepted_at is null and i.reject_reason is not null and (i.reject_reason::jsonb ->> 'rejectedAt')::timestamptz >= ${since}
+          where i.status = 'DISPUTED' and i.return_accepted_at is null and case when i.reject_reason is json object then (i.reject_reason::jsonb ->> 'rejectedAt')::timestamptz >= ${since} end
         union all
         select i.id, i.order_id, 'DENIED', i.return_resolved_at from merch_order_item i where i.return_resolved_at >= ${since}
         union all

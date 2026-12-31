@@ -383,7 +383,7 @@ function merchTables(w, refs) {
     return {
       id: returnItemId(r), order_id: uid('merch-order', r.key), promoter_id: p.promoterId, product_id: p.id, product_name: p.name, quantity: 1, unit_amount: p.price, commission_rate_bp: 1000, status: r.status, fulfillment: 'DELIVERY',
       shipped_at: iso(requested - 5 * DAY), delivered_at: iso(requested - 3 * DAY), tracking_no: `00000000${r.key.slice(-1)}`, return_reason: r.reason, return_tracking_no: `00000001${r.key.slice(-1)}`, return_requested_at: iso(requested),
-      return_received_at: r.status === 'RETURN_REQUESTED' ? null : iso(requested + 3 * DAY), return_case_at: iso(requested + 4 * DAY), reject_reason: r.status === 'DISPUTED' ? '받은 상품에 사용한 흔적이 있습니다' : null,
+      return_received_at: r.status === 'RETURN_REQUESTED' ? null : iso(requested + 3 * DAY), return_case_at: iso(requested + 4 * DAY), reject_reason: r.status === 'DISPUTED' ? JSON.stringify({ reasonCode: 'DAMAGED_BY_BUYER', evidence: '받은 상품에 사용한 흔적이 있습니다', rejectedAt: iso(requested + 4 * DAY) }) : null,
     };
   });
   return [table('merch_order', orders), table('merch_order_item', items)];
