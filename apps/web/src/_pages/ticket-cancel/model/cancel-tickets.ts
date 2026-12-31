@@ -56,6 +56,7 @@ const STATUS_OF: Readonly<Record<string, number>> = {
   'not-found': 404,
   'transfer-pending': 409,
   'entry-started': 409,
+  'ticket-entered': 409,
   'event-cancelled': 409,
   'refund-amount-changed': 409,
   'cancellation-conflict': 409,

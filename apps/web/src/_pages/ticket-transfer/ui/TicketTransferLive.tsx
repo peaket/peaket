@@ -264,6 +264,7 @@ export function TicketTransferLive({ ticketId }: { ticketId: string }) {
             <div className="col grow gap-1">
               <p className="t-md fw-b lg:text-lg">{title}</p>
               <p className="t-sm muted">{summary?.placeName ?? ''}</p>
+              {ticket.seatLabel ? <p className="t-sm">{ticket.gateZone ? `${ticket.seatLabel} · 게이트 ${ticket.gateZone}` : ticket.seatLabel}</p> : null}
               <p className="t-sm">지금 보유자: 나</p>
             </div>
             {v.fraudLocked ? <Badge tone="warning">양도 잠김</Badge> : v.badgeOk ? <Badge tone="success">사용 가능</Badge> : null}

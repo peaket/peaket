@@ -46,6 +46,7 @@ test('SCR038_403·503·422·409를_정본_문구로_가른다', () => {
     [{ status: 400, type: 'invalid-body' }, 'account-invalid', '은행과 계좌번호, 예금주를 다시 확인해 주세요'],
     [{ status: 409, type: 'transfer-pending' }, 'transfer', '양도 요청을 철회한 뒤 취소할 수 있습니다'],
     [{ status: 409, type: 'entry-started' }, 'entry-started', '공연이 시작되어 취소할 수 없습니다'],
+    [{ status: 409, type: 'ticket-entered' }, 'ticket-entered', '이미 입장한 티켓은 취소할 수 없습니다'],
     [{ status: 409, type: 'event-cancelled' }, 'event-cancelled', '회차 취소가 확정되어 공제 없이 일괄 환불합니다. 예매 내역에서 진행 상태를 확인해 주세요'],
     [{ status: 409, type: 'cancellation-conflict' }, 'conflict', '이미 처리 중입니다. 예매 내역에서 확인해 주세요'],
     [{ status: 404, type: 'not-found' }, 'not-found', '찾을 수 없습니다'],

@@ -63,8 +63,15 @@ export function TicketPager({ cards, current, onShow, onClose, qrFallback, admis
 }
 
 /** 표가 여러 장인 회차마다 [한 장씩 보이기]. 없으면 아무것도 그리지 않는다 */
-export function ShowTogetherList({ cards, onShow }: { cards: readonly WalletCard[]; onShow(ticketId: string): void }) {
-  const groups = groupsShownTogether(cards);
+export interface ShowTogetherListProps {
+  cards: readonly WalletCard[];
+  /** 이 기기의 입장 키. 아직 읽지 못했으면 없다 */
+  deviceKeyId?: string | undefined;
+  onShow(ticketId: string): void;
+}
+
+export function ShowTogetherList({ cards, deviceKeyId, onShow }: ShowTogetherListProps) {
+  const groups = groupsShownTogether(cards, deviceKeyId);
   if (groups.length === 0) return null;
   return (
     <ul className="col gap-2">

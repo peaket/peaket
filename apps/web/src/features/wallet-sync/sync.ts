@@ -137,6 +137,7 @@ function snapshotOf(t: ListedTicket, order: number, answer: EventSummaryAnswer |
       ? {
           title: s.title,
           startsAt: s.startsAt,
+          sellerName: s.sellerName,
           ...(s.placeName === undefined ? {} : { placeName: s.placeName }),
           ...(s.entryOpensAt === undefined ? {} : { entryOpensAt: s.entryOpensAt }),
           ...(s.endsAt === undefined ? {} : { endsAt: s.endsAt }),

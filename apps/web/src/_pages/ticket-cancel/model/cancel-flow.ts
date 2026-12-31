@@ -40,6 +40,7 @@ export type CancelErrorKind =
   | 'account-invalid'
   | 'transfer'
   | 'entry-started'
+  | 'ticket-entered'
   | 'event-cancelled'
   | 'refund-changed'
   | 'conflict'
@@ -67,6 +68,7 @@ const ACCOUNT_INVALID_TEXT = '은행과 계좌번호, 예금주를 다시 확인
 const DEPENDENCY_TEXT = '환급액을 계산하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
 const TRANSFER_TEXT = '양도 요청을 철회한 뒤 취소할 수 있습니다';
 const ENTRY_STARTED_TEXT = '공연이 시작되어 취소할 수 없습니다';
+const TICKET_ENTERED_TEXT = '이미 입장한 티켓은 취소할 수 없습니다';
 const EVENT_CANCELLED_TEXT = '회차 취소가 확정되어 공제 없이 일괄 환불합니다. 예매 내역에서 진행 상태를 확인해 주세요';
 const REFUND_CHANGED_TEXT = '환급액이 달라져 취소하지 않았습니다. 아래 금액을 확인한 뒤 다시 로그인해 주세요';
 const CONFLICT_TEXT = '이미 처리 중입니다. 예매 내역에서 확인해 주세요';
@@ -81,7 +83,7 @@ function typeOf(v: unknown): string {
 
 /**
  * ApiError(또는 같은 모양)를 화면 문구로 바꾼다. 차례: 403 reauth-required → 403 not-payer → 503
- * reauth-unavailable → 503 dependency-unavailable → 422/400 계좌 → 409 넷 → 404 → 그 밖.
+ * reauth-unavailable → 503 dependency-unavailable → 422/400 계좌 → 409 다섯 → 404 → 그 밖.
  * 5xx는 문의용 traceId만 함께 싣고 서버 title·detail은 어디에도 옮기지 않는다(G3, frontend §4.1).
  */
 export function errorOf(e: ProblemLike | null | undefined): CancelError {
@@ -97,6 +99,7 @@ export function errorOf(e: ProblemLike | null | undefined): CancelError {
   if (status === 400 && type === 'invalid-body') return withTrace({ kind: 'account-invalid', text: ACCOUNT_INVALID_TEXT });
   if (status === 409 && type === 'transfer-pending') return withTrace({ kind: 'transfer', text: TRANSFER_TEXT });
   if (status === 409 && type === 'entry-started') return withTrace({ kind: 'entry-started', text: ENTRY_STARTED_TEXT });
+  if (status === 409 && type === 'ticket-entered') return withTrace({ kind: 'ticket-entered', text: TICKET_ENTERED_TEXT });
   if (status === 409 && type === 'event-cancelled') return withTrace({ kind: 'event-cancelled', text: EVENT_CANCELLED_TEXT });
   if (status === 409 && type === 'refund-amount-changed') return withTrace({ kind: 'refund-changed', text: REFUND_CHANGED_TEXT });
   if (status === 409) return withTrace({ kind: 'conflict', text: CONFLICT_TEXT });

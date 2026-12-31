@@ -135,6 +135,15 @@ export function TicketCard({ card, qrFallback, admission, offline }: TicketCardP
           <i className="ic ic-chevron-right" aria-hidden="true" />
         </Link>
       )}
+      {/* 받은 사람에게는 예매 내역이 없으므로 판매자와 공연 정보로 가는 길을 여기에 둔다 */}
+      {card.received && card.sellerName ? (
+        <p className="t-sm muted">
+          판매자 {card.sellerName}{' '}
+          <Link className="link" href={`/events/${encodeURIComponent(card.eventId)}`} prefetch={false}>
+            공연 정보와 판매자 연락처 보기
+          </Link>
+        </p>
+      ) : null}
       {card.received &&
       card.badge === '받은 티켓' &&
       canReturn({ ticketId: card.ticketId, status: card.status, received: card.received, eventStartsAt: card.startsAt ?? undefined, entryOpensAt: card.entryOpensAt ?? undefined }, Date.now()) ? (

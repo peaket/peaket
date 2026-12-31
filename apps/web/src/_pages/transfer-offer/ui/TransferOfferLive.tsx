@@ -148,6 +148,7 @@ export function TransferOfferLive({ offerId }: { offerId: string }) {
                 <div className="col gap-1">
                   <h2 className="t-lg lg:text-xl">{title}</h2>
                   {when ? <p className="t-sm muted">{when}</p> : null}
+                  {offer.seatLabel ? <p className="t-sm">{offer.seatLabel}</p> : null}
                 </div>
               }
               deadline={

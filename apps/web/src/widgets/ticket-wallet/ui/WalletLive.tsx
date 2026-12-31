@@ -276,7 +276,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
   const retry = () => void resync();
   const found = cards?.find((c) => c.ticketId === (shownId ?? ticketId)) ?? null;
   // 게이트에서 이어서 보일 표들. 저장된 표로만 고르므로 인터넷이 없어도 넘어간다
-  const together = found ? ticketsShownTogether(cards ?? [], found.eventId) : [];
+  const together = found ? ticketsShownTogether(cards ?? [], found.eventId, admission.key?.keyId) : [];
 
   const { TicketCard, TicketPager, ShowTogetherList } = cardModule.current ?? {};
   let body: ReactNode;
@@ -342,7 +342,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
         <h2 className={H2} id="h-tickets">
           내 티켓
         </h2>
-        {ShowTogetherList ? <ShowTogetherList cards={cards ?? []} onShow={setShownId} /> : null}
+        {ShowTogetherList ? <ShowTogetherList cards={cards ?? []} deviceKeyId={admission.key?.keyId} onShow={setShownId} /> : null}
         <div className="grid gap-3 md:grid-cols-2 md:items-start md:gap-x-4 lg:gap-x-6 lg:gap-y-4">
           {TicketCard ? (cards ?? []).map((c) => <TicketCard key={c.ticketId} card={c} qrFallback={qrFallback} admission={admission} offline={offline} />) : null}
         </div>

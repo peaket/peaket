@@ -72,6 +72,8 @@ export interface WalletTicketSnapshot {
   pendingTransfer?: { readonly offerId: string };
   /** 회차 공개 요약(GET /v1/events/{eventId})의 표시 값. 그 회차 요약을 못 읽었으면 없다 */
   title?: string;
+  /** 판매자 상호 */
+  sellerName?: string;
   placeName?: string;
   startsAt?: string;
   entryOpensAt?: string;

@@ -16,8 +16,13 @@ test('HOT-370 대기실 경로를 로케일 셸로 바꾼다', () => {
   assert.equal(call('/en/queue/evt-1'), '/_q/shell.en.html');
   assert.equal(call('/ja/queue/evt-1/'), '/_q/shell.ja.html');
   assert.equal(call('/zh/queue/evt-1'), '/_q/shell.zh.html');
-  assert.equal(call('/shop/md-lumen/queue'), '/_q/shell.ko.html');
-  assert.equal(call('/shop/md-lumen/queue/'), '/_q/shell.ko.html');
+});
+
+test('FR-015 만들지 않은 인기 굿즈 대기열 주소는 상품 화면으로 돌린다', () => {
+  for (const uri of ['/shop/md-lumen/queue', '/shop/md-lumen/queue/']) {
+    const answer = handler({ request: { uri, querystring: {} } });
+    assert.deepEqual([answer.statusCode, answer.headers.location.value], [302, '/shop/md-lumen'], uri);
+  }
 });
 
 test('HOT-370 edge 함수의 로케일 셸 이름이 빌드 설정과 같다', () => {

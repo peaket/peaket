@@ -43,6 +43,8 @@ export interface WalletCard {
   received: boolean;
   /** 받은 표의 보낸 분 가린 닉네임(없으면 '회원') */
   receivedFromNickname?: string | null;
+  /** 판매자 상호. 공개 요약을 읽었을 때만 있다 */
+  sellerName?: string;
   /** 입장 시작(공개 요약이 알면 그것, 없으면 null). 돌려주기 버튼 경계 */
   entryOpensAt: string | null;
   /** 진행 중인 양도 요청 ID(결제자 표). 있으면 SCR-014 ⑥로 잇는다 */
@@ -73,11 +75,22 @@ const clockTime = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hou
 
 const enteredTextOf = (enteredAt: string, gateZone: string | undefined): string => [clockTime.format(new Date(enteredAt)), gateZone].filter(Boolean).join(' ');
 
-/** 연기된 회차의 문장. 환급은 결제한 사람만 신청하므로 받은 표에는 새 일정만 적는다 */
+/**
+ * 연기된 회차의 문장. 환급은 결제한 사람만 신청하므로 받은 표에는 새 일정만 적는다.
+ * 이 표를 연기 전에 샀는지, 신청 기간이 남았는지는 목록에 없다. 금액은 예매 취소 화면이 보인다
+ */
 function postponedNoteOf(startsAt: string | null, received: boolean): string {
   const at = startsAt === null ? Number.NaN : Date.parse(startsAt);
   const schedule = Number.isNaN(at) ? '공연 일정이 바뀌었습니다' : `공연 일정이 ${newSchedule.format(new Date(at))}으로 바뀌었습니다`;
-  return received ? schedule : `${schedule}. 원하면 예매 취소에서 공제 없이 전액 환급받을 수 있습니다`;
+  return received ? schedule : `${schedule}. 바뀌기 전에 산 티켓은 신청 기간 안에 [예매 취소]에서 공제 없이 환급받을 수 있습니다`;
+}
+
+/** 입장은 공연 시작 24시간 전보다 일찍 시작하지 않는다(ADR-0543). 연기된 공연에서 그보다 이른 기록은 바뀌기 전 날짜의 것이다 */
+const ENTRY_OPENS_EARLIEST_MS = 24 * 60 * 60 * 1000;
+
+function isForThisSchedule(recordedAt: string, startsAt: string | null): boolean {
+  const start = startsAt === null ? Number.NaN : Date.parse(startsAt);
+  return Number.isNaN(start) || Date.parse(recordedAt) >= start - ENTRY_OPENS_EARLIEST_MS;
 }
 
 /** QR·등록 버튼 대체 글(데모가 `aria-label^="입장 QR"`로 찾는다) */
@@ -106,6 +119,7 @@ function phoneCardOf(snapshot: WalletTicketSnapshot, nowMs: number): WalletCard 
     ...(snapshot.status === undefined ? {} : { status: snapshot.status }),
     received: snapshot.received === true,
     ...(typeof snapshot.receivedFromNickname === 'string' ? { receivedFromNickname: snapshot.receivedFromNickname } : {}),
+    ...(snapshot.sellerName === undefined ? {} : { sellerName: snapshot.sellerName }),
     entryOpensAt: snapshot.entryOpensAt ?? null,
     ...(snapshot.pendingTransfer === undefined ? {} : { pendingOfferId: snapshot.pendingTransfer.offerId }),
     ...(snapshot.admissionKeyId === undefined ? {} : { admissionKeyId: snapshot.admissionKeyId }),
@@ -115,10 +129,13 @@ function phoneCardOf(snapshot: WalletTicketSnapshot, nowMs: number): WalletCard 
     const ended = snapshot.endsAt !== undefined && Date.parse(snapshot.endsAt) < nowMs;
     if (snapshot.eventStatus === 'CANCELLED') return { ...base, badge: '공연 취소됨', note: snapshot.received ? '환급은 결제한 분에게 갑니다' : '환급이 진행 중입니다', showQr: false };
     if (ended) return { ...base, badge: '지난 공연', note: null, showQr: false };
-    if (snapshot.eventStatus === 'POSTPONED') return { ...base, badge: snapshot.received ? '받은 티켓' : '일정 변경', note: postponedNoteOf(base.startsAt, base.received), showQr: status !== undefined };
-    // 재입장을 허용하는 회차는 나갈 때와 다시 들어갈 때도 QR을 찍으므로 들어간 뒤에도 그린다
-    if (snapshot.exitedAt !== undefined) return { ...base, badge: '퇴장함', note: null, showQr: true };
-    if (snapshot.enteredAt !== undefined) return { ...base, badge: '입장함', badgeDetail: enteredTextOf(snapshot.enteredAt, snapshot.gateZone), note: null, showQr: true };
+    // 재입장을 허용하는 회차는 나갈 때와 다시 들어갈 때도 QR을 찍으므로 들어간 뒤에도 그린다.
+    // 연기된 공연도 들어갔으면 먼저 가린다. 들어간 표는 취소할 수 없다(ADR-0671 결정 7)
+    const isPostponed = snapshot.eventStatus === 'POSTPONED';
+    const isRecorded = (at: string | undefined): at is string => at !== undefined && (!isPostponed || isForThisSchedule(at, base.startsAt));
+    if (isRecorded(snapshot.exitedAt)) return { ...base, badge: '퇴장함', note: null, showQr: true };
+    if (isRecorded(snapshot.enteredAt)) return { ...base, badge: '입장함', badgeDetail: enteredTextOf(snapshot.enteredAt, snapshot.gateZone), note: null, showQr: true };
+    if (isPostponed) return { ...base, badge: snapshot.received ? '받은 티켓' : '일정 변경', note: postponedNoteOf(base.startsAt, base.received), showQr: status !== undefined };
     return { ...base, badge: snapshot.received ? '받은 티켓' : '사용 가능', note: null, showQr: status !== undefined };
   }
   return { ...base, ...CLOSED[status], showQr: false };

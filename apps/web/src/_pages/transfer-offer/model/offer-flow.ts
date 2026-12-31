@@ -14,6 +14,7 @@ export interface OfferBody {
   readonly status: string;
   readonly expiresAt?: string;
   readonly eventId?: string;
+  readonly seatLabel?: string;
   readonly withdrawReason?: string;
   /** 상대의 가린 닉네임. 없으면 화면이 '회원'으로 둔다 */
   readonly counterpartNickname?: string;

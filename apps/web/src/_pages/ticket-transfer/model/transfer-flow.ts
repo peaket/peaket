@@ -12,6 +12,8 @@ export type TransferResult<T> =
 export interface TransferTicketBody {
   readonly ticketId?: string;
   readonly eventId?: string;
+  readonly seatLabel?: string;
+  readonly gateZone?: string;
   readonly status?: string;
   readonly transferable?: boolean;
   readonly transferLocked?: boolean;

@@ -207,19 +207,35 @@ test('O-T52 ⑥ 회전 QR: 등록된 키의 QR v1은 목록의 ticketId·이 기
   assert.equal(dump.includes(next.text), false);
 });
 
-test('FR-047 취소된 공연의 표는 QR 없이 <공연 취소됨>이고, 연기된 공연의 표는 새 일정과 공제 없는 환급을 알린다', () => {
+test('FR-047 취소된 공연의 표는 QR 없이 <공연 취소됨>이고, 연기된 공연의 표는 새 일정과 환급받을 수 있는 표를 알린다', () => {
   const snapshot = { ticketId: 't1', updatedAt: 0, eventId: 'e1', status: 'ISSUED', received: false, startsAt: '2026-10-31T09:00:00.000Z', endsAt: '2026-10-31T12:00:00.000Z' };
   const at = Date.parse('2026-10-20T00:00:00.000Z');
   const card = (over) => walletCardOf({ ...snapshot, ...over }, at);
   assert.deepEqual([card({ eventStatus: 'CANCELLED' }).badge, card({ eventStatus: 'CANCELLED' }).showQr], ['공연 취소됨', false]);
   const postponed = card({ eventStatus: 'POSTPONED' });
   assert.deepEqual([postponed.badge, postponed.showQr], ['일정 변경', true]);
-  assert.match(postponed.note, /10\. 31\. \(토\) 18:00.*공제 없이/);
+  // 연기 뒤에 산 표도 같은 회차에 있으므로, 모든 표가 전액을 받는다고 말하지 않는다
+  assert.match(postponed.note, /10\. 31\. \(토\) 18:00.*바뀌기 전에 산 티켓은 신청 기간 안에 \[예매 취소\]에서 공제 없이/);
   // 받은 사람은 환급을 신청할 수 없으므로 새 일정만 알린다
   const received = card({ eventStatus: 'POSTPONED', received: true });
   assert.deepEqual([received.badge, /공제/.test(received.note)], ['받은 티켓', false]);
   assert.equal(card({ eventStatus: 'POSTPONED', status: 'REFUNDED' }).badge, '환급됨');
   assert.equal(card({ eventStatus: 'SCHEDULED' }).badge, '사용 가능');
+});
+
+test('SCR-013 연기된 공연에 들어간 표는 <입장함>이고, 바뀌기 전 날짜에 들어갔던 기록은 새 공연의 입장으로 보지 않는다', () => {
+  const startsAt = '2026-10-31T09:00:00.000Z';
+  const at = Date.parse('2026-10-31T08:30:00.000Z');
+  const card = (over) => walletCardOf({ ticketId: 't1', updatedAt: 0, eventId: 'e1', status: 'ISSUED', received: false, eventStatus: 'POSTPONED', startsAt, gateZone: '동문', ...over }, at);
+  assert.deepEqual([card({ enteredAt: '2026-10-31T08:02:00.000Z' }).badge, card({ enteredAt: '2026-10-31T08:02:00.000Z' }).badgeDetail], ['입장함', '17:02 동문']);
+  assert.equal(card({ enteredAt: '2026-10-31T08:02:00.000Z', exitedAt: '2026-10-31T08:10:00.000Z' }).badge, '퇴장함');
+  assert.equal(card({ enteredAt: '2026-10-20T08:02:00.000Z' }).badge, '일정 변경');
+});
+
+test('SCR-013 ⑫ 받은 표에는 판매자와 공연 상세로 가는 길이 있다', () => {
+  const card = (over) => walletCardOf({ ticketId: 't1', updatedAt: 0, eventId: 'e1', status: 'ISSUED', sellerName: '(주)스텔라', ...over }, 0);
+  assert.equal(card({ received: true }).sellerName, '(주)스텔라');
+  assert.equal(card({ received: true, sellerName: undefined }).sellerName, undefined);
 });
 
 test('SCR-013 좌석·게이트·예매번호는 아는 것만 한 줄로 잇는다', () => {
