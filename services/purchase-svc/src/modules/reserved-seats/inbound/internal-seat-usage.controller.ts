@@ -22,7 +22,7 @@ export class InternalSeatUsageController {
   @ContractRouteSchema({ responses: { 200: Answer } })
   async read(@Query('eventIds') raw: unknown): Promise<{ items: SeatUsage[] }> {
     const eventIds = EventIds.safeParse(raw);
-    if (!eventIds.success) throw new ProblemError({ type: 'invalid-query', status: 400, title: '요청 값이 올바르지 않습니다' });
+    if (!eventIds.success) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
     return { items: await this.usage.run(eventIds.data.map((id) => id.toLowerCase())) };
   }
 }
