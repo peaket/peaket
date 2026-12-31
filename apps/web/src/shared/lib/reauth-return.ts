@@ -1,7 +1,7 @@
 // 소비자 웹 앱 서버의 재인증 왕복(identity §7.1): POST /reauth/{provider} 양식을 이 창에서 보내고,
 // 돌아온 뒤 POST /reauth/token으로 토큰을 한 번 받는다. 둘 다 같은 출처(앱 서버)라 API 클라이언트가 아니라 fetch를 쓴다.
 // 토큰은 메모리에만 두고 부르는 화면이 요청 머리(X-Reauth-Token)에 한 번 쓴다. 저장소·주소·로그에 남기지 않는다.
-import { reauthFailureOf, type ReauthFailure } from './reauth-failure';
+import { reauthFailureOf, type ReauthFailure } from './reauth-failure.ts';
 
 export type ReauthPickup = { kind: 'token'; token: string } | { kind: 'failed'; reason: ReauthFailure };
 

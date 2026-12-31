@@ -183,53 +183,26 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
     return cancel;
   }, []);
 
-  // 돌려주기 재인증에서 돌아오면: 표시를 한 번 꺼내 토큰을 받고 POST한 뒤 동기화한다
+  // 돌려주기 재인증에서 돌아오면: 표시를 한 번 꺼내고, 이어 하는 코드를 그때만 받아 마친 뒤 동기화한다
   useEffect(() => {
     let raw: string | null = null;
     try {
       raw = sessionStorage.getItem('peaket.return.reauth');
-    } catch {
-      raw = null;
-    }
-    if (raw === null) return;
-    let pending: { ticketId?: unknown; eventId?: unknown; key?: unknown };
-    try {
-      pending = JSON.parse(raw) as { ticketId?: unknown; eventId?: unknown; key?: unknown };
-    } catch {
-      return;
-    }
-    try {
       sessionStorage.removeItem('peaket.return.reauth');
     } catch {
-      // 위와 같다
+      // 저장소를 쓸 수 없다. 읽었으면 이어 하고, 못 읽었으면 할 일이 없다
     }
-    if (typeof pending.ticketId !== 'string' || typeof pending.eventId !== 'string' || typeof pending.key !== 'string') return;
-    if (ORIGINS.api === '') {
-      setReturnNotice('지금은 돌려줄 수 없습니다. 잠시 뒤 다시 시도해 주세요');
-      return;
-    }
-    const lost = () => setReturnNotice('지금은 돌려줄 수 없습니다. 잠시 뒤 다시 시도해 주세요');
-    void (async () => {
-      const [{ pickupReauthToken }, { reauthFailureText }, { returnTicket }, { returnFailureOf }] = await Promise.all([
-        import('@/shared/lib/reauth-return'),
-        import('@/shared/lib/reauth-failure'),
-        import('../model/transfer-actions'),
-        import('../model/transfer-rules'),
-      ]);
-      const r = await pickupReauthToken();
-      if (r.kind !== 'token') {
-        setReturnNotice(`다시 로그인하지 못했습니다: ${reauthFailureText(r.reason)}`);
-        return;
-      }
-      const out = await returnTicket({ ticketId: pending.ticketId as string, eventId: pending.eventId as string, reauthToken: r.token, idempotencyKey: pending.key as string, origin: ORIGINS.api, fetch: globalThis.fetch });
-      if (out.kind === 'ok') {
-        setIsReturned(true);
-        setReturnNotice('결제한 분에게 돌려주었습니다');
-        await resync();
-      } else {
-        setReturnNotice(returnFailureOf(out).text);
-      }
-    })().catch(lost);
+    if (raw === null) return;
+    const mark = raw;
+    void import('../model/finish-return')
+      .then(({ finishReturn }) => finishReturn(mark, { origin: ORIGINS.api, fetch: globalThis.fetch }))
+      .then(async (out) => {
+        if (!out) return;
+        setIsReturned(out.returned);
+        setReturnNotice(out.text);
+        if (out.returned) await resync();
+      })
+      .catch(() => setReturnNotice('지금은 돌려줄 수 없습니다. 잠시 뒤 다시 시도해 주세요'));
   }, [resync]);
 
   useEffect(() => {
@@ -365,7 +338,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
         <div className="col mx-auto w-full max-w-[1040px] gap-6 px-4 pt-5 pb-10 md:gap-7 md:px-6 md:pb-12 lg:gap-8 lg:px-8 lg:pt-8 lg:pb-16">
           <h1 className="t-xl lg:text-[32px] lg:leading-[42px]">{detail ? '티켓 상세' : '마이 티켓'}</h1>
           {returnNotice ? (
-            <NoticeBanner tone={returnNotice.includes('돌려주었습니다') ? 'success' : 'danger'} role="status">
+            <NoticeBanner tone={isReturned ? 'success' : 'danger'} role="status">
               {returnNotice}
             </NoticeBanner>
           ) : null}

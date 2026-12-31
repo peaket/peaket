@@ -167,11 +167,9 @@ test('IR-24 티켓 반환은 회차를 아는 월렛 카드가 넘긴 x-peaket-e
   const r = await returnTicket({ ticketId: TICKET, eventId: 'event-return-1', reauthToken: TOKEN, idempotencyKey: KEY, origin: API, fetch: api.fetch });
   assert.deepEqual(r, { kind: 'ok', body: { ticketId: TICKET, status: 'RETURNED' } });
   assert.equal(api.calls[0].headers['x-peaket-event-id'], 'event-return-1');
-  const wallet = readFileSync(new URL('../ui/WalletLive.tsx', import.meta.url), 'utf8');
   const action = readFileSync(new URL('../ui/return-action.tsx', import.meta.url), 'utf8');
   const card = readFileSync(new URL('../ui/WalletTicketCard.tsx', import.meta.url), 'utf8');
   assert.match(card, /<ReturnAction ticketId=\{card\.ticketId\} eventId=\{card\.eventId\}/);
-  assert.match(wallet, /returnTicket\(\{[\s\S]*?eventId: pending\.eventId/);
   assert.match(action, /const pending = \{ ticketId, eventId, key:/);
 });
 
