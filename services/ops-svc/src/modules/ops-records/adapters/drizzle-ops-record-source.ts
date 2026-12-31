@@ -15,16 +15,19 @@ export class DrizzleOpsRecordSource implements OpsRecordSource {
     const rows = await this.#rows<{ event_id: string }>(sql`
       select event_id::text as event_id from ops_command where event_id is not null and created_at >= ${since}::timestamptz
       union
+      select lower(e.id) from ops_command c, jsonb_array_elements_text(case when jsonb_typeof(c.params -> 'eventIds') = 'array' then c.params -> 'eventIds' else '[]'::jsonb end) as e(id) where c.created_at >= ${since}::timestamptz
+      union
       select event_id::text from verification_case where event_id is not null and updated_at >= ${since}::timestamptz
       order by event_id`);
     return rows.map((r) => r.event_id);
   }
 
+  /** 회차를 여럿 고른 명령은 event_id에 첫 회차만 있어 params.eventIds도 본다 */
   async commands(eventId: string): Promise<readonly CommandRecordRow[]> {
     const rows = await this.#rows<{ command_id: string; seq: number; kind: string; type: string; actor_role: string; at: Date | string; state: string }>(sql`
       select c.id::text as command_id, e.seq, c.type as kind, e.type, e.actor_role, e.created_at as at, c.state
       from ops_command c join command_event e on e.command_id = c.id
-      where c.event_id = ${eventId}::uuid
+      where c.event_id = ${eventId}::uuid or strpos(lower(c.params ->> 'eventIds'), ${eventId}) > 0
       order by c.created_at, c.id, e.seq`);
     return rows.map((r) => ({ command_id: r.command_id, seq: Number(r.seq), command_kind: r.kind, type: r.type, actor_role: r.actor_role, event_id: eventId, reason_code: '', occurred_at: isoOf(r.at), result: r.state, dry_run: 0 }));
   }

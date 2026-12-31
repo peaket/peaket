@@ -55,6 +55,12 @@ export function eventIdOf(params: Record<string, unknown>): string | undefined {
   return undefined;
 }
 
+/** 그 명령이 미친 회차 전부. 회차를 여럿 고른 명령도 표의 event_id에는 첫 회차만 있다 */
+export function eventIdsOf(params: Record<string, unknown>): readonly string[] {
+  const ids = Array.isArray(params.eventIds) ? params.eventIds : [params.eventId];
+  return ids.filter((v): v is string => typeof v === 'string').map((v) => v.toLowerCase());
+}
+
 const invalidCommand = (): ProblemError => new ProblemError({ type: 'invalid-command', status: 422, title: '명령 값이 올바르지 않습니다' });
 const roleForbidden = (): ProblemError => new ProblemError({ type: 'command-role-forbidden', status: 403, title: '이 명령을 할 수 있는 역할이 아닙니다' });
 

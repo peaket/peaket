@@ -797,7 +797,7 @@ function databaseImports(input: DatabaseWiring): NonNullable<DynamicModule['impo
       incidents: {
         store: new DrizzleIncidentStore(o.database, systemClock),
         commands: new DrizzleIncidentCommands(o.database),
-        alerts: new RecordedAlerts(o.incidents?.alertHistory ?? new DrizzleAlertRecordStore(o.database)),
+        alerts: new RecordedAlerts(o.incidents?.alertHistory ?? new DrizzleAlertRecordStore(o.database), new DrizzleOpsAlertStore(o.database)),
         ...(o.incidents?.events ? { events: o.incidents.events } : {}),
       },
       botReviews: new DrizzleBotReviewStore(o.database, systemClock),
@@ -913,7 +913,7 @@ function memoryImports(input: CommonWiring): NonNullable<DynamicModule['imports'
       incidents: {
         store: new MemoryIncidentStore(chain),
         commands: new StoredIncidentCommands(store),
-        alerts: new RecordedAlerts(o.incidents?.alertHistory ?? new MemoryAlertRecordStore()),
+        alerts: new RecordedAlerts(o.incidents?.alertHistory ?? new MemoryAlertRecordStore(), memoryAlerts),
         ...(o.incidents?.events ? { events: o.incidents.events } : {}),
       },
       botReviews,

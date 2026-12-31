@@ -35,6 +35,17 @@ export interface OpsAlertList {
   list(q: { eventKey?: string; resolvedSinceMs: number; limit: number }): Promise<readonly OpsAlert[]>;
 }
 
+/**
+ * 지난 경보 읽기(인시던트의 첫 경보와 시간순 기록, ADR-0704 결정 4). [fromMs, toMs)와 겹쳐 열려 있던 경보를 열린 차례로 limit건까지 준다.
+ * eventId를 주면 그 회차의 경보와 회차에 매이지 않은 경보를 함께 준다(AlertRecordHistory와 같은 규칙)
+ */
+export interface OpsAlertHistory {
+  overlapping(q: { fromMs: number; toMs: number; eventId?: string; limit: number }): Promise<readonly OpsAlert[]>;
+}
+
+/** 경보 키는 회차 ID이거나 '회차 ID:기기 ID'처럼 회차 ID로 시작한다. UUID로 시작하지 않는 키는 회차에 매이지 않은 경보다 */
+export const EVENT_BOUND_KEY = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
 /** 목록 차례: 걸린 경보(최근에 열린 것부터) → 풀린 경보(최근에 풀린 것부터) */
 export function compareAlertsForList(a: OpsAlert, b: OpsAlert): number {
   const af = a.resolvedAtMs === undefined;

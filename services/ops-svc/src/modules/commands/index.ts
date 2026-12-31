@@ -1,6 +1,6 @@
 // 운영 명령 모듈의 공개 면(BAT-355 계획 8.3: BAT-365·BAT-360·BAT-370이 기댄다).
 export { CommandsModule, COMMAND_STORE, COMMAND_EXECUTOR, COMMAND_REAUTH, COMMAND_SECURITY_EVENTS, COMMAND_SIGNALS, COMMAND_MAINTENANCE_OPTIONS, type CommandsModuleExtras } from './commands.module.js';
-export { CreateCommand, PreviewCommand, eventIdOf, problemOfRejection, type CreateCommandInput, type PreparedCommand } from './application/create-command.js';
+export { CreateCommand, PreviewCommand, eventIdOf, eventIdsOf, problemOfRejection, type CreateCommandInput, type PreparedCommand } from './application/create-command.js';
 export { ComputeDryRun, type ComputeDryRunDeps } from './application/compute-dry-run.js';
 export {
   CommandEventBody,

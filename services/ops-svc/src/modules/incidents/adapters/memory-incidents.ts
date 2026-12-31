@@ -1,7 +1,7 @@
 // 메모리 구현(시험·local 메모리 조립). Drizzle 구현과 같은 규칙을 지킨다.
 import { idempotencyKeyReused } from '@peaket/platform';
 import type { AuditChain } from '../../audit/index.js';
-import type { Command, CommandStore } from '../../commands/index.js';
+import { eventIdsOf, type Command, type CommandStore } from '../../commands/index.js';
 import type { TimelineLine } from '../../reports/index.js';
 import { declaredAuditOf } from '../domain/incident-audit.js';
 import { INCIDENT_COMMAND_TYPES, TIMELINE_STAGES, type Incident, type IncidentCommandType, type TriggerCommand } from '../domain/incident.js';
@@ -51,7 +51,8 @@ export class MemoryIncidentStore implements IncidentStore {
 const NOT_EXECUTED: ReadonlySet<string> = new Set(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'REJECTED']);
 const isTrigger = (c: Command): boolean =>
   (INCIDENT_COMMAND_TYPES as readonly string[]).includes(c.type) && !NOT_EXECUTED.has(c.state) && c.requestedRole !== 'system' && (c.params as { mode?: unknown }).mode !== 'PAYMENT_ENTRY_RELEASE';
-const triggerOf = (c: Command): TriggerCommand => ({ commandId: c.commandId, type: c.type as IncidentCommandType, eventId: c.eventId ?? null, requestedAtMs: c.createdAtMs });
+const isCommandOf = (eventId: string | undefined, c: Command): boolean => isOf(eventId, c.eventId) || (eventId !== undefined && eventIdsOf(c.params).includes(eventId));
+const triggerOf = (c: Command, askedEventId?: string): TriggerCommand => ({ commandId: c.commandId, type: c.type as IncidentCommandType, eventId: c.eventId === undefined ? null : (askedEventId ?? c.eventId), requestedAtMs: c.createdAtMs });
 
 const STORE_MAX = 1_000;
 
@@ -61,7 +62,7 @@ export class StoredIncidentCommands implements IncidentCommands {
 
   async triggers(q: { sinceMs: number; eventId?: string }): Promise<readonly TriggerCommand[]> {
     const { items } = await this.store.list({ limit: STORE_MAX });
-    return items.filter((c) => isTrigger(c) && c.createdAtMs >= q.sinceMs && isOf(q.eventId, c.eventId)).map(triggerOf);
+    return items.filter((c) => isTrigger(c) && c.createdAtMs >= q.sinceMs && isCommandOf(q.eventId, c)).map((c) => triggerOf(c, q.eventId));
   }
 
   async trigger(commandId: string): Promise<TriggerCommand | undefined> {
@@ -72,7 +73,7 @@ export class StoredIncidentCommands implements IncidentCommands {
   async events(q: { eventId?: string; fromMs: number; toMs: number; limit: number }): Promise<readonly TimelineLine[]> {
     const { items } = await this.store.list({ limit: STORE_MAX });
     const lines: TimelineLine[] = [];
-    for (const c of items.filter((x) => isOf(q.eventId, x.eventId))) {
+    for (const c of items.filter((x) => isCommandOf(q.eventId, x))) {
       for (const e of (await this.store.timelineOf?.(c.commandId)) ?? []) {
         if (TIMELINE_STAGES.includes(e.type) && e.createdAtMs >= q.fromMs && e.createdAtMs < q.toMs) lines.push({ kind: 'COMMAND', at: new Date(e.createdAtMs).toISOString(), commandId: c.commandId, commandType: c.type, stage: e.type, actorRole: e.actorRole });
       }

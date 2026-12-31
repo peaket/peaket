@@ -1,7 +1,7 @@
 // 운영 경보 모듈(BAT-425 GAT-130, F-01-11-s5 Alertmanager 받는 길).
 export { AlertsModule, OPS_ALERT_STORE } from './alerts.module.js';
 export { RecordOpsAlert, type OpsAlertInput } from './application/record-alert.js';
-export { OPS_ALERT_SEVERITIES, compareAlertsForList, type OpsAlert, type OpsAlertList, type OpsAlertSeverity, type OpsAlertStore } from './domain/ops-alert.js';
+export { OPS_ALERT_SEVERITIES, compareAlertsForList, type OpsAlert, type OpsAlertHistory, type OpsAlertList, type OpsAlertSeverity, type OpsAlertStore } from './domain/ops-alert.js';
 export {
   ALERT_RECORD_JOURNEYS,
   ALERT_WEBHOOK_PATH,

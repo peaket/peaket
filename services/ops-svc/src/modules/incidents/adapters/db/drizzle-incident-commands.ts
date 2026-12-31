@@ -35,10 +35,12 @@ const isTrigger = (): SQL | undefined =>
     sql`${command.requestedRole} <> 'system'`,
     sql`coalesce(${command.params} ->> 'mode', '') <> 'PAYMENT_ENTRY_RELEASE'`,
   );
-const ofEvent = (eventId: string | undefined): SQL | undefined => (eventId === undefined ? undefined : or(eq(command.eventId, eventId), isNull(command.eventId)));
+/** 회차를 여럿 고른 명령은 event_id에 첫 회차만 있다. 나머지는 params.eventIds에서 찾는다 */
+const ofEvent = (eventId: string | undefined): SQL | undefined => (eventId === undefined ? undefined : or(eq(command.eventId, eventId), isNull(command.eventId), sql`strpos(lower(${command.params} ->> 'eventIds'), ${eventId.toLowerCase()}) > 0`));
 
 const TRIGGER_COLUMNS = { id: command.id, type: command.type, eventId: command.eventId, createdAt: command.createdAt };
-const triggerOf = (r: { id: string; type: string; eventId: string | null; createdAt: Date }): TriggerCommand => ({ commandId: r.id, type: r.type as IncidentCommandType, eventId: r.eventId, requestedAtMs: r.createdAt.getTime() });
+/** 회차를 묻고 읽었으면 그 회차의 할 일로 보인다 */
+const triggerOf = (r: { id: string; type: string; eventId: string | null; createdAt: Date }, askedEventId?: string): TriggerCommand => ({ commandId: r.id, type: r.type as IncidentCommandType, eventId: r.eventId === null ? null : (askedEventId ?? r.eventId), requestedAtMs: r.createdAt.getTime() });
 
 export class DrizzleIncidentCommands implements IncidentCommands {
   constructor(private readonly database: Database) {}
@@ -50,7 +52,7 @@ export class DrizzleIncidentCommands implements IncidentCommands {
       .where(and(isTrigger(), gte(command.createdAt, new Date(q.sinceMs)), ofEvent(q.eventId)))
       .orderBy(desc(command.createdAt), desc(command.id))
       .limit(TRIGGERS_MAX);
-    return rows.map(triggerOf);
+    return rows.map((r) => triggerOf(r, q.eventId));
   }
 
   async trigger(commandId: string): Promise<TriggerCommand | undefined> {

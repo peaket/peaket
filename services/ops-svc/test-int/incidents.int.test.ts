@@ -12,7 +12,7 @@ import { clickHouseHttp } from '../../close-runner/src/clickhouse.js';
 import { loadIntakeDir } from '../../close-runner/src/intake.js';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { DrizzleIncidentCommands, DrizzleIncidentStore, Incidents, RecordedAlerts } from '../src/modules/incidents/index.js';
-import { DrizzleAlertRecordStore } from '../src/modules/alerts/index.js';
+import { DrizzleAlertRecordStore, DrizzleOpsAlertStore } from '../src/modules/alerts/index.js';
 import { DrizzleDecisionStore } from '../src/modules/decisions/index.js';
 import { DrizzleOpsRecordSource, exportOpsRecords, FileOpsRecordIntake } from '../src/modules/ops-records/index.js';
 import { type ClickHouseContainer, startClickHouse } from './clickhouse.js';
@@ -60,7 +60,7 @@ beforeAll(async () => {
   database = createDatabase({ url: postgres.urlFor('ops_it', APP_PASSWORD), applicationName: 'incidents-it', max: 4 });
   const clock = fakeClock({ now: NOW });
   store = new DrizzleIncidentStore(database, clock);
-  incidents = new Incidents({ store, commands: new DrizzleIncidentCommands(database), alerts: new RecordedAlerts(new DrizzleAlertRecordStore(database)), clock });
+  incidents = new Incidents({ store, commands: new DrizzleIncidentCommands(database), alerts: new RecordedAlerts(new DrizzleAlertRecordStore(database), new DrizzleOpsAlertStore(database)), clock });
   folder = mkdtempSync(join(tmpdir(), 'agent-a067-ops-records-'));
 }, 240_000);
 
@@ -105,6 +105,21 @@ describe('C-T34 실제 PostgreSQL 인시던트', () => {
     expect(draft).not.toContain(FREE_TEXT);
   });
 
+  test('C-T34 ⑦-2 회차를 여럿 고른 판매 일시정지는 고른 회차마다 할 일과 시간순 기록과 내보낼 기록에 든다(ADR-0703 결정 8, ADR-0704 결정 1)', async () => {
+    const [first, second] = [randomUUID(), randomUUID()];
+    const both = await command('KILL_SWITCH', first, 10, { params: { scope: 'EVENT', eventIds: [first, second.toUpperCase()] } });
+    for (const eventId of [first, second]) {
+      expect((await incidents.list(eventId)).filter((i) => i.commandId === both), eventId).toMatchObject([{ status: 'TODO', eventId }]);
+      const lines = await incidents.between({ eventId, fromMs: at(11).getTime(), toMs: NOW, limit: 50 });
+      expect(lines.filter((l) => l.commandId === both).map((l) => l.stage), eventId).toEqual(['CREATED', 'ACKED']);
+    }
+    const source = new DrizzleOpsRecordSource(database);
+    expect(await source.changedEvents(at(11).getTime())).toEqual(expect.arrayContaining([first, second]));
+    expect((await source.commands(second)).map((r) => [r.command_id, r.event_id, r.type])).toEqual([[both, second, 'CREATED'], [both, second, 'ACKED']]);
+    await admin.query('DELETE FROM command_event WHERE command_id = $1', [both]);
+    await admin.query('DELETE FROM ops_command WHERE id = $1', [both]);
+  });
+
   test('C-T34 ⑨ 경보를 보낸 때만 고칠 수 있고 선언을 고치거나 지울 권한은 없다 [ASVS v5.0.0-13.2.2]', async () => {
     const [waiting] = await store.unsent(10);
     await store.markSent(waiting!.incidentId, NOW);
@@ -117,6 +132,21 @@ describe('C-T34 실제 PostgreSQL 인시던트', () => {
     } finally {
       await app.end();
     }
+  });
+
+  test('C-T34 ⑧-2 서비스가 직접 연 경보가 먼저 울렸어도 탐지 경로는 경보이고 초안에 실린다. 다른 회차의 경보는 세지 않는다(ADR-0704 결정 4)', async () => {
+    const eventId = randomUUID();
+    // 앞 시험이 넣은, 회차에 매이지 않은 경보가 먼저 잡히지 않게 한다
+    await admin.query('DELETE FROM ops_alert_record');
+    const alerts = new DrizzleOpsAlertStore(database);
+    const open = (eventKey: string, minutesAgo: number, reason: string) => alerts.open({ alertId: randomUUID(), eventKey, kind: `it_${reason}`, severity: 'SEV2', source: 'purchase-svc', reason, detail: {}, nowMs: at(minutesAgo).getTime() });
+    await open(randomUUID(), 14, '다른 회차 경보');
+    await open(`${eventId}:gate-1`, 12, '환불이 자동으로 멈춤');
+    const declared = await declare({ eventId, noticedAtMs: at(5).getTime() });
+    expect(declared).toMatchObject({ detectionPath: 'ALERT', firstAlertAt: at(12).toISOString() });
+    const draft = await incidents.draft(declared.incidentId!);
+    expect(draft).toContain('경보 SEV2 · 환불이 자동으로 멈춤');
+    expect(draft).not.toContain('다른 회차 경보');
   });
 });
 

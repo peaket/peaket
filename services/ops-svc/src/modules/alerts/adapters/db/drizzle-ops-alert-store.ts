@@ -3,7 +3,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type Database } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
-import type { OpsAlert, OpsAlertList, OpsAlertSeverity, OpsAlertStore } from '../../domain/ops-alert.js';
+import { EVENT_BOUND_KEY, type OpsAlert, type OpsAlertHistory, type OpsAlertList, type OpsAlertSeverity, type OpsAlertStore } from '../../domain/ops-alert.js';
 
 interface Row {
   id: string;
@@ -32,7 +32,7 @@ const toAlert = (r: Row): OpsAlert => ({
 });
 
 @Injectable()
-export class DrizzleOpsAlertStore implements OpsAlertStore, OpsAlertList {
+export class DrizzleOpsAlertStore implements OpsAlertStore, OpsAlertList, OpsAlertHistory {
   constructor(@Inject(DATABASE) private readonly database: Database) {}
 
   async open(input: Parameters<OpsAlertStore['open']>[0]): Promise<OpsAlert> {
@@ -71,6 +71,18 @@ export class DrizzleOpsAlertStore implements OpsAlertStore, OpsAlertList {
           and (resolved_at is null or resolved_at >= ${new Date(q.resolvedSinceMs)}::timestamptz)
         order by (resolved_at is null) desc, resolved_at desc, created_at desc
         limit ${Math.max(0, Math.floor(q.limit))}`)
+    ).rows as unknown as Row[];
+    return rows.map(toAlert);
+  }
+
+  async overlapping(q: Parameters<OpsAlertHistory['overlapping']>[0]): Promise<readonly OpsAlert[]> {
+    const ofEvent = q.eventId === undefined ? sql`` : sql`and (starts_with(event_key, ${q.eventId}) or event_key !~ ${EVENT_BOUND_KEY})`;
+    const rows = (
+      await this.database.db.execute(sql`
+        select * from ops_alert
+        where created_at < ${new Date(q.toMs)}::timestamptz and (resolved_at is null or resolved_at > ${new Date(q.fromMs)}::timestamptz) ${ofEvent}
+        order by created_at, id
+        limit ${q.limit}`)
     ).rows as unknown as Row[];
     return rows.map(toAlert);
   }
