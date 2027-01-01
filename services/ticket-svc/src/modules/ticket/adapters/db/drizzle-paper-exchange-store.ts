@@ -1,11 +1,12 @@
 // 온라인 표를 종이로 바꾸는 PostgreSQL 저장소(ADR-0708, 마이그레이션 0054).
 // 스캔 저장·취소·양도도 같은 표의 행 잠금을 잡으므로, 확인한 뒤 바꾸는 사이에 입장이나 취소가 끼어들지 못한다.
 import { randomUUID } from 'node:crypto';
-import type { Database, DbTransaction } from '@peaket/platform';
+import { type Clock, type Database, type DbTransaction, systemClock, writeOutbox } from '@peaket/platform';
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import {
   type ExchangeableTicket,
   exchangeableTicketOf,
+  firstExchanged,
   latestAccountTickets,
   nextPaperIssuedAtMs,
   type PaperExchangeActor,
@@ -15,6 +16,8 @@ import {
   paperExchangeStepOf,
 } from '../../domain/paper-exchange.js';
 import { type AccountTicketRecord, TicketInputError } from '../../domain/ticket.js';
+import { TicketEventOutbox } from '../../domain/ticket-event-outbox.js';
+import type { TransferEventCodec } from '../../domain/transfer-events.js';
 import { type HolderDeviceConnector, type ScannerChangeWriter, ticketRecordOf } from './drizzle-ticket-store.js';
 import { paperExchangeLog, ticket } from './schema.js';
 
@@ -22,10 +25,17 @@ export interface DrizzlePaperExchangeStoreOptions {
   readonly database: Database;
   readonly changes: ScannerChangeWriter;
   readonly deviceKeys: Pick<HolderDeviceConnector, 'revokeAndNotifyInTx'>;
+  readonly clock?: Clock;
+  /** trade.tickets 값의 부호기. 없으면 JSON(시험) */
+  readonly outboxCodec?: TransferEventCodec;
 }
 
 export class DrizzlePaperExchangeStore implements PaperExchangeStore {
-  constructor(private readonly o: DrizzlePaperExchangeStoreOptions) {}
+  readonly #events: TicketEventOutbox;
+
+  constructor(private readonly o: DrizzlePaperExchangeStoreOptions) {
+    this.#events = new TicketEventOutbox(o.outboxCodec === undefined ? {} : { codec: o.outboxCodec });
+  }
 
   async exchangeable(q: { orderId: string; eventId: string }): Promise<readonly ExchangeableTicket[]> {
     const rows = await this.o.database.db.select().from(ticket).where(ofOrder(q));
@@ -48,6 +58,9 @@ export class DrizzlePaperExchangeStore implements PaperExchangeStore {
       if (blocked.length > 0) return { kind: 'BLOCKED', tickets: blocked.map((x) => x.view) };
       const tickets: AccountTicketRecord[] = [];
       for (const { ticket: t, step } of steps) tickets.push(step === 'REPEAT' ? t : await this.#issuePaper(tx, t, q));
+      const first = firstExchanged(steps, q);
+      // Outbox는 트랜잭션의 마지막 문장이다(ADR-0116 결정 3)
+      if (first.length > 0) await writeOutbox(tx, this.o.clock ?? systemClock, this.#events.exchangedToPaper(first, q.nowMs));
       return { kind: 'EXCHANGED', tickets };
     });
   }

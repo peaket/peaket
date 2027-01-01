@@ -12,6 +12,7 @@ import {
   smsFallbackDedupKey,
   SMS_ALLOWED_KINDS,
   TICKET_KEY_NOTICE_KINDS,
+  ORDER_ALIMTALK_KINDS,
   ticketKeyNoticeDedupKey,
   TURN_ALERT_BATCH_MAX,
   TURN_ALERT_SEND_WITHIN_MS,
@@ -248,17 +249,17 @@ export class NotificationIntake {
   }
 
   /**
-   * 주문·결제·환급·배상과 회차 취소·연기 알림(notify §4.19·§4.20). 회차 취소·연기는 공연 이름과 양도 상황을 읽어 싣고,
+   * 주문·결제·환급·배상, 회차 취소·연기, 종이로 바꾸기 알림(notify §4.19·§4.20·§4.22). 회차 취소·연기와 종이로 바꾸기는 공연 이름을 읽어 싣고,
    * 읽지 못하면 던진다(사건을 다시 받으면 처음부터 다시 적는다. 같은 알림은 중복 키가 하나로 만든다)
    */
   async tradeEvent(e: TradeNoticeEvent): Promise<'created' | 'duplicate'> {
     if (!isUuid(e.orderId) || !isUuid(e.eventId) || !isUuid(e.accountId)) throw new FanNotifyProblem('INVALID', 'ID 모양이 올바르지 않습니다');
     if (!TRADE_NOTICE_TYPES.includes(e.type)) throw new FanNotifyProblem('INVALID', '알 수 없는 알림 종류입니다');
-    const facts = isEventChange(e.type) ? await this.#eventChangeFacts(e) : {};
+    const facts = isEventChange(e.type) || e.type === 'TICKET_EXCHANGED_TO_PAPER' ? await this.#eventChangeFacts(e) : {};
     const planned = planOrderNotices(e, facts, this.d.clock.now());
     const requests: EnqueueRequest[] = [];
     for (const notice of planned) requests.push(...(await this.#requestsOf(e.orderId, notice)));
-    if (e.type === 'EVENT_CANCELLATION_CONFIRMED' && facts.show) requests.push(cancellationAlimtalk(e, facts.show));
+    if (ORDER_ALIMTALK_KINDS.has(e.type) && facts.show) requests.push(orderAlimtalk(e, facts.show));
     const [first] = await this.enqueueMany(requests);
     return first ?? 'duplicate';
   }
@@ -742,14 +743,14 @@ interface EnqueueRequest {
   templateVersion?: string;
 }
 
-/** 회차 취소 확정의 알림톡(notify §4.19, ADR-0661). 예매자 번호로 보내고 공연 이름과 일시만 싣는다 */
-const cancellationAlimtalk = (e: TradeNoticeEvent, show: { productionName: string; eventStartsAt: string }): EnqueueRequest => ({
-  kind: 'EVENT_CANCELLATION_CONFIRMED',
+/** 회차 취소 확정과 종이로 바꾸기의 알림톡(notify §4.19·§4.22). 예매자 번호로 보내고 공연 이름과 일시만 싣는다. 취소는 주문에 한 번뿐이라 사건 키를 붙이지 않는다 */
+const orderAlimtalk = (e: TradeNoticeEvent, show: { productionName: string; eventStartsAt: string }): EnqueueRequest => ({
+  kind: e.type,
   targetId: e.orderId,
   accountId: e.accountId,
   channel: 'ALIMTALK',
   vars: { productionName: show.productionName, eventStartsAt: show.eventStartsAt },
-  dedupKey: `EVENT_CANCELLATION_CONFIRMED:${e.orderId}:${e.accountId}:ALIMTALK`,
+  dedupKey: [e.type, e.orderId, ...(e.type === 'TICKET_EXCHANGED_TO_PAPER' && e.eventKey !== undefined ? [e.eventKey] : []), e.accountId, 'ALIMTALK'].join(':'),
 });
 
 /** 웹 푸시만 쓰는 새 ID. 시험이 값 모양을 본다 */

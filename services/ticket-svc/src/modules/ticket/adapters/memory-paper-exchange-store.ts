@@ -2,6 +2,7 @@
 import {
   type ExchangeableTicket,
   exchangeableTicketOf,
+  firstExchanged,
   latestAccountTickets,
   nextPaperIssuedAtMs,
   type PaperExchangeActor,
@@ -21,8 +22,17 @@ export interface PaperExchangeLogEntry {
   readonly atMs: number;
 }
 
+/** '종이로 바꿈'으로 낸 표 사건(Outbox의 대역) */
+export interface PaperExchangeAnnouncement {
+  readonly orderId: string;
+  readonly ticketId: string;
+  readonly accountId: string;
+  readonly occurredAtMs: number;
+}
+
 export class MemoryPaperExchangeStore implements PaperExchangeStore {
   readonly log: PaperExchangeLogEntry[] = [];
+  readonly announced: PaperExchangeAnnouncement[] = [];
 
   constructor(
     private readonly tickets: MemoryTicketStore,
@@ -43,6 +53,7 @@ export class MemoryPaperExchangeStore implements PaperExchangeStore {
     });
     const blocked = steps.filter((x) => x.step === 'BLOCKED');
     if (blocked.length > 0) return { kind: 'BLOCKED', tickets: blocked.map((x) => x.view) };
+    this.announced.push(...firstExchanged(steps, q).map(({ orderId, ticketId, accountId }) => ({ orderId, ticketId, accountId, occurredAtMs: q.nowMs })));
     return { kind: 'EXCHANGED', tickets: steps.map(({ ticket, step }) => (step === 'REPEAT' ? ticket : this.#issuePaper(ticket, q))) };
   }
 

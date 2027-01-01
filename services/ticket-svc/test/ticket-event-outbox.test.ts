@@ -149,6 +149,14 @@ describe('F-04-23 발권과 무효를 분석이 셀 수 있게 알린다(ADR-067
     expect(admissionOf('ISSUED', false)).toBeNull();
   });
 
+  test('BX-T29 ③ 종이로 바꾼 사건은 계약 판의 값으로 표마다 하나이고, 같은 표의 사건 키는 늘 같다', () => {
+    const outbox = new TicketEventOutbox({ codec });
+    const messages = outbox.exchangedToPaper([1, 2].map((n) => ({ ticketId: ticketId(n), eventId: EVENT, orderId: ORDER, accountId: ACCOUNT })), AT);
+    const decoded = messages.map((m) => decodeProduced(m.payload, 'peaket.trade.TicketEvent'));
+    expect(decoded.map((d) => d.violations)).toEqual([[], []]);
+    expect(decoded.map((d) => d.value)).toMatchObject([1, 2].map((n) => ({ type: 'EXCHANGED_TO_PAPER', ticketId: ticketId(n), eventId: EVENT, orderId: ORDER, accountId: ACCOUNT, occurredAt: AT, eventKey: ticketEventKeyOf('EXCHANGED_TO_PAPER', ticketId(n)) })));
+  });
+
   test('F-04-23 무효 ③ 발권과 무효의 사건 키는 다르고, 같은 표의 같은 사건은 늘 같다', () => {
     const outbox = new TicketEventOutbox({ codec });
     const one = { ticketId: ticketId(1), eventId: EVENT, orderId: ORDER, accountId: null };

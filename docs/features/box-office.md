@@ -250,8 +250,9 @@
 - **바꾸지 않는 표**: 이미 입장한 표, 양도 중인 표, 취소를 접수했거나 환불·무효가 된 표. 공연이 끝난 회차는 따로 막지 않는다. 스태프 권한이 종료 2시간 뒤에 끝나고, 그 표를 쓸 곳도 없다.
 - **바꾼 뒤의 취소·환불·회차 취소·연기**: 온라인 표의 규칙 그대로다. 표의 주인이 바뀌지 않았기 때문이다. 연기되면 종이를 새 날짜에 그대로 쓴다. 양도는 할 수 없다.
 - **이 길을 못 쓰는 사람**: 양도받은 사람(예매자 정보를 모른다), 주문에 적은 이름이 신분증과 다른 사람. 지금처럼 현장 책임자가 예외 통과시킨다(docs/features/offline-gate.md §9.1).
+- **알림**: 바꾸면 예매자에게 이메일, 웹 푸시, 알림톡으로 한 통을 보낸다. 본인이 아니면 현장 직원에게 알려 달라고 적는다. 여러 장을 한 번에 바꿔도 한 통이고 다시 뽑기에는 보내지 않는다(ADR-0722, docs/features/notify.md §4.22).
 - **기록**: 누가, 어느 기기로, 언제 바꾸고 다시 뽑고 인쇄를 확인했는지를 `paper_exchange_log`에 남긴다. 고치거나 지우지 못한다.
-- **막지 못하는 것**: 이름, 번호 뒤 네 자리, 예매번호를 모두 아는 사람이 신분증 확인까지 속이는 것. 끊긴 스캐너가 옛 휴대폰 QR을 통과시키는 것. 둘 다 기록과 중복 입장으로 찾는다.
+- **막지 못하는 것**: 이름, 번호 뒤 네 자리, 예매번호를 모두 아는 사람이 신분증 확인까지 속이는 것. 끊긴 스캐너가 옛 휴대폰 QR을 통과시키는 것. 둘 다 기록과 중복 입장으로 찾는다. 앞의 것은 예매자가 알림을 보고 알려 줄 수도 있다.
 
 ## 8. 누가 팔고 어떻게 남기나
 
@@ -328,6 +329,7 @@
 | 판 표가 게이트에서 읽힌다 | 스캔 거절 까닭 × 표 종류, `scanner_paper_unlisted_pass_total` | 종이 표의 잘못된 거절 0.5% [가정] 이하 | 입장 패널 | 5분에 거절 10건 [가정]이면 SEV3 | 스캐너의 통신을 끊고 방금 판 표를 찍는다 |
 | 결제와 판매 기록이 맞는다 | 대사 불일치 × 상점 `ONSITE` | 불일치 0건 | 대사 패널 | 지금의 대사 경보 | 흉내 서버에 판매 번호 없는 결제를 넣고 다음 대사에서 찾는지 본다 |
 | 현장 매출이 파트너에게 간다 | `ONSITE` 정산서의 지급액, 결제사 원장 합 | 차이 0원 | 정산 패널 | 지금의 잔액 경보 | 현장 결제가 있는 회차의 정산서 합이 두 상점 원장의 합과 같은지 본다 |
+| 바꾼 것을 예매자가 안다 | `notification_delivery`의 `TICKET_EXCHANGED_TO_PAPER`, `held_event`의 `trade.tickets` | 한 번 바꿀 때마다 이메일 한 통 | 없음(발송 원장) | 지금의 알림 최종 실패 경보 | 표 두 장을 한 번에 바꾸고 예매자 계정의 알림함에 한 줄이 오는지 본다 |
 | 예매자가 아닌 사람이 표를 바꿔 가지 못한다 | `paper_exchange_booker_checks_total{result}`(맞음·틀림·막힘), 로그가 아니라 `paper_exchange_log` | 틀린 시도 비율 | 없음(지표만) | 없음. 첫 운영에서 평소 비율을 본 뒤 정한다 | 틀린 번호를 여섯 번 넣어 막히는지 본다 |
 
 ## 11. 시험 포인트
@@ -363,6 +365,7 @@
 | BX-T26 | 종이로 바꾼 표를 휴대폰에 다시 잇고, 양도하고, 취소한다. 마이 티켓과 기록을 본다 | 휴대폰 키가 폐기되어 다시 이어지지 않고 양도는 막힌다. 취소는 온라인 표와 같다. 마이 티켓은 QR 대신 종이 표라고 보인다. 누가 언제 어느 기기로 바꾸고 다시 뽑았는지 남는다 | §7.4, ADR-0708 |
 | BX-T27 | 스캐너가 바꾼 종이와 앞서 뽑은 종이, 옛 휴대폰 QR을 읽는다. 끊긴 스캐너의 기록이 뒤늦게 온다 | 지금 종이만 통과한다. 목록과 변경분이 지금 종이의 발권 시각을 준다. 끊긴 스캐너가 통과시킨 옛 종이에는 표시를 단다 | §7.4, offline-gate §6.4 |
 | BX-T28 | 예매자 정보를 맞게, 틀리게, 여러 번 틀리게 넣는다. 역할마다 부르고, 세는 저장소를 멈추고, 화면에서 끝까지 해 본다 | 틀리면 까닭 없이 없는 예매와 같은 답이다. 다섯 번 뒤에는 그 담당자와 그 예매번호를 막는다. 저장소가 멈추면 바꾸지 않는다. 검표 담당은 403이다. 신분증을 확인했다고 표시해야 보낸다. 답에 이름과 번호가 없다 | §7.4·§8.1 |
+| BX-T29 | 표 세 장을 나눠 바꾸고, 같은 요청을 되풀이하고, 인쇄를 확인하고, 다시 뽑고, 입장한 표를 바꿔 본다 | 처음 바꾼 표마다 사건 하나가 예매자 계정으로 나가고, 한 번에 바꾼 표는 시각이 같다. 나머지는 사건을 내지 않는다 | §7.4, ADR-0722 |
 | BX-T15 | 로컬에서 스캐너 앱으로 매표소를 쓰고, 흉내 단말기에 카드를 댄다 | 문지기 대역이 매표소 경로를 purchase-svc로 보내고, 기다리는 결제마다 카드를 한 번씩 댄다 | §15, FR-075 |
 
 ## 12. 알려진 한계와 미결정
@@ -403,6 +406,7 @@
 | 파트너의 켜기 | `apps/partner/src/_pages/field-staff/`(SCR-037 [매표소] 탭) |
 | 거절된 환불·끝나지 않은 판매 알리기, 지표 | `services/purchase-svc/src/modules/box-office/application/walkup-watch.ts`, 다시 보내기 `walkup-refund-ops.ts`, 경보 `deploy/platform/observability/alerts/box-office.yaml` |
 | 온라인 예매를 종이 표로 바꾸기 | purchase-svc `box-office/application/paper-exchanges.ts`(확인과 시도 세기), ticket-svc `src/modules/ticket/application/paper-exchange.ts`(바꾸기와 서명), 화면 `apps/scanner/src/pages/paper-exchange/` |
+| 종이로 바꾼 알림 | ticket-svc `src/modules/ticket/adapters/db/drizzle-paper-exchange-store.ts`(사건), core-svc `src/modules/notify/inbound/paper-exchange-notice.handler.ts`, 문안 `notify/domain/order-notices.ts` |
 | 종이 표 접수(연기 환불, 배상) | purchase-svc `box-office/application/paper-ticket-claims.ts`, ops-svc `src/modules/paper-tickets/`, 화면 `apps/console-host/src/pages/cs-inbox/` |
 | 판매 기록 내려받기, 온라인·매표소 나눠 보기 | `apps/partner/src/_pages/field-staff/`, `apps/partner/src/widgets/box-office-share/` |
 | 로컬에서 카드 대기 | `node tools/local/dev-terminal.mjs [approve·decline]` |

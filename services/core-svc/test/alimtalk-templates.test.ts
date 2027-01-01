@@ -277,6 +277,6 @@ describe('알림톡 템플릿 설정과 이름', () => {
   });
 
   test('N-T35 ⑩ 장부에 등록할 수 있는 종류(ops-svc 카탈로그)는 모두 발송기가 아는 이름이다', () => {
-    expect(FAN_NOTICE_KINDS).toEqual(expect.arrayContaining(['BOOKING_CONFIRMED', 'EVENT_CANCELLATION_CONFIRMED']));
+    expect(FAN_NOTICE_KINDS).toEqual(expect.arrayContaining(['BOOKING_CONFIRMED', 'EVENT_CANCELLATION_CONFIRMED', 'TICKET_EXCHANGED_TO_PAPER']));
   });
 });

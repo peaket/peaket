@@ -25,7 +25,7 @@ export const tradeTicketEvent: Readonly<Record<string, unknown>> = {
     },
     {
       "name": "type",
-      "doc": "양도 요청 수명주기와 돌려주기·회수(POL-017, ADR-0046). 다음 넷은 내지 않는다: KEY_REGISTERED·KEY_REVOKED·TRANSFERRED·CANCEL_REQUESTED. 열거 기호는 지우지 않으므로 이름만 남겼다(ADR-0689, avro/README.md §3). ISSUED는 표를 만든 때, REFUNDED는 입장 시작 전의 취소(팬 취소·회차 취소·연기 환급·운영자 취소)로 표가 끝난 때(ADR-0674), VOIDED는 표가 무효가 된 때 표마다 한 번 낸다(입금 오류·발권 막기·매표소의 다시 뽑기와 취소·공연 시작 뒤의 취소, ADR-0062·0670). 입금 오류로 무효가 된 표는 재입금하면 새로 발권한다. 계정 ID만 싣고 연락처는 싣지 않는다",
+      "doc": "양도 요청 수명주기와 돌려주기·회수(POL-017, ADR-0046). 다음 넷은 내지 않는다: KEY_REGISTERED·KEY_REVOKED·TRANSFERRED·CANCEL_REQUESTED. 열거 기호는 지우지 않으므로 이름만 남겼다(ADR-0689, avro/README.md §3). ISSUED는 표를 만든 때, REFUNDED는 입장 시작 전의 취소(팬 취소·회차 취소·연기 환급·운영자 취소)로 표가 끝난 때(ADR-0674), VOIDED는 표가 무효가 된 때 표마다 한 번 낸다(입금 오류·발권 막기·매표소의 다시 뽑기와 취소·공연 시작 뒤의 취소, ADR-0062·0670). 입금 오류로 무효가 된 표는 재입금하면 새로 발권한다. EXCHANGED_TO_PAPER는 온라인 표를 현장에서 처음 종이로 바꾼 때 표마다 한 번 내고, 한 번에 바꾼 표는 occurredAt이 같다(다시 뽑기에는 내지 않는다, ADR-0722). 계정 ID만 싣고 연락처는 싣지 않는다",
       "type": {
         "type": "enum",
         "name": "TicketEventType",
@@ -49,7 +49,8 @@ export const tradeTicketEvent: Readonly<Record<string, unknown>> = {
           "ENTRY_SCANNED",
           "SCAN_FLAGGED",
           "SCAN_FLAG_RESOLVED",
-          "ENTRY_CLOSED"
+          "ENTRY_CLOSED",
+          "EXCHANGED_TO_PAPER"
         ]
       }
     },

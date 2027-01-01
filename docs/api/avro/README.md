@@ -54,6 +54,7 @@
 - **바꿈(2026-12-30, ADR-0680)**: `trade/OrderEvent.avsc`의 `OrderEventType` 끝에 `CANCELLATION_REQUESTED`·`CANCELLATION_VOIDED`·`COMPENSATION_FAILED`를 더하고, 알림이 쓰는 선택 칸 여섯(`failedFrom`(새 열거 `OrderEventFailedFrom`)·`depositDueAt`·`originalStartsAt`·`refundDueAt`·`refundAccountRequired`·`compensationAmount`)을 더했다. 모두 null 첫 갈래와 기본값 null이라 옛 값도 새 값도 읽힌다.
 - **바꿈(2026-12-30, ADR-0682)**: `trade/SettlementEvent.avsc` 끝에 지급을 보류한 까닭 `holdReason`(새 열거 `SettlementEventHoldReason`)과 미룬 새 지급일 `postponedTo`(date)를 더했다. 둘 다 null 첫 갈래와 기본값 null이다. 이제 파일 26개, 레코드 37개, 열거 57개다.
 - **바꿈(2026-12-31, ADR-0712·0713)**: `trade/TicketEvent.avsc` 끝에 초대권 표시 `admission`(새 열거 `TicketEventAdmission` = `UNRECOGNIZED`·`INVITATION`, null 첫 갈래와 기본값 null)을 더했다. 옛 데이터는 유료 표로 읽힌다. `audit/DataAccessed.avsc`의 `DataAccessedTargetKind` 끝에 `INVITATION_LIST`를 더하고 `promoterId`·`eventId`의 조건에도 넣었다. 받는 쪽(ops-svc)을 먼저 배포한다. 이제 파일 26개, 레코드 37개, 열거 58개다.
+- **바꿈(2027-01-01, ADR-0722)**: `trade/TicketEvent.avsc`의 `TicketEventType` 끝에 `EXCHANGED_TO_PAPER`(온라인 표를 현장에서 처음 종이로 바꿈)를 더했다. 칸은 그대로다. 새 기호를 모르는 옛 읽는 쪽은 `UNRECOGNIZED`로 읽으므로 읽는 쪽을 먼저 올린다.
 
 ## 2. 옮긴 규칙(추천 적용 2026-10-22)
 
@@ -98,7 +99,7 @@
 | `trade.payments` | `PaymentEvent` | `eventId`(굿즈 `orderKind` MERCH는 `orderId`, ADR-0299) | payment-svc(Outbox) | purchase-svc 주문 Saga, ops-rt, inv-ingest |
 | `trade.seats` | `SeatEvent`, `EventSaleChanged`(회차 판매 상태, ADR-0122) | `eventId` | purchase-svc(좌석 Redis Stream 릴레이, `seat_sale`·`event_sale` Outbox) | purchase-svc 홀드 원장 적재, ops-rt(`SeatEvent`), queue-svc·core-svc(`EventSaleChanged`), analytics-ingest, inv-ingest(`SeatEvent`) |
 | `trade.purchase-sessions` | `PurchaseSessionStarted`, `PurchaseSessionEnded` | `eventId` | purchase-svc(Redis Stream 릴레이) | queue-svc, inv-ingest(`PurchaseSessionStarted`) |
-| `trade.tickets` | `TicketEvent` | `eventId` | ticket-svc(Outbox) | core-svc 알림(양도 알림, 추천 적용 2026-10-30), ops-rt, inv-ingest |
+| `trade.tickets` | `TicketEvent` | `eventId` | ticket-svc(Outbox) | core-svc(취소된 표의 부가 상품 환급, 종이 표로 바꾼 알림 ADR-0722), ops-rt, inv-ingest |
 | `trade.settlements` | `SettlementEvent` | 파트너 ID | payment-svc(Outbox) | core-svc(파트너 콘솔 알림함 ADR-0517, 파트너 웹훅 ADR-0564), analytics-ingest |
 | `control.settings` | `SettingChanged` | `<범위>:<종류>:<대상>`(압축 토픽, §5) | ops-svc | 모든 서비스의 모든 파드(파드마다 따로) |
 | `control.sessions-terminated` | `SessionTerminated` | `accountId` | identity-svc | 모든 서비스의 모든 파드(파드마다 따로, 뜰 때 15분 되감기) |

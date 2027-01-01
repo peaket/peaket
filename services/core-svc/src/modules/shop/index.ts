@@ -27,7 +27,7 @@ export { MerchRefundAccount, type MerchRefundAccountDeps, type MerchRefundAccoun
 export { MerchLinkedCancel, type MerchLinkedCancelDeps } from './application/merch-linked-cancel.js';
 export { MerchSellerCancel, type SellerCancellationView } from './application/merch-seller-cancel.js';
 export { SystemRefunds, type SystemRefundDeps } from './application/system-refunds.js';
-export { TicketEndedHandler, TICKETS_TOPIC } from './inbound/ticket-ended.handler.js';
+export { TicketEndedHandler, type TicketEndedRecord, TICKETS_TOPIC } from './inbound/ticket-ended.handler.js';
 export { MerchReturn, type MerchReturnDeps, type ReturnBody } from './application/merch-return.js'
 export { MerchEscrow } from './application/merch-escrow.js';
 export { DrizzleMerchEscrowStore } from './adapters/db/drizzle-merch-escrow.js';

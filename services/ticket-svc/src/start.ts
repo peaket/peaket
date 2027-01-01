@@ -190,7 +190,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     // 퍼널 단계 issued(처리량 급감 경보의 원천, OPS-140). 서비스 지표 묶음은 createService 뒤에 생기므로 그때 붙인다
     const funnel = new FunnelStageSignals({ stages: ['issued'] });
     const ticket = new TicketService({ store, clock: systemClock, funnel, ...(paperKeys.signer ? { paperSigner: paperKeys.signer } : {}) });
-    const paperExchange = new PaperExchange({ store: new DrizzlePaperExchangeStore({ database, changes: gateStore, deviceKeys: deviceKeyStore }), clock: systemClock, ...(paperKeys.signer ? { signer: paperKeys.signer } : {}) });
+    const paperExchange = new PaperExchange({ store: new DrizzlePaperExchangeStore({ database, changes: gateStore, deviceKeys: deviceKeyStore, clock: systemClock, outboxCodec: transferEventCodec }), clock: systemClock, ...(paperKeys.signer ? { signer: paperKeys.signer } : {}) });
     const scannerStore = new DrizzleScannerDeviceStore(database);
     const scannerCommands = new DrizzleScannerDeviceCommandStore(database);
     redis = config.redisUrl ? await createHotRedis({ url: config.redisUrl, deadlineMs: REDIS_GENERAL_DEADLINE_MS }) : undefined;

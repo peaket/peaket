@@ -123,6 +123,7 @@ export { FraudAppealNotices } from './application/fraud-appeal-notices.js';
 export { AppealNotices, type AppealNoticesDeps } from './application/appeal-notices.js';
 export { DrizzleFraudNoticeStore } from './adapters/db/drizzle-fraud-notice-store.js';
 export { NotificationIntake, type AccountMergedInput, type BookingConfirmedEvent, type BookingIntakeResult, type InquiryReplyNoticeEvent, type LoginMethodChangedInput, type NoticeInput, type TicketKeyNoticeEvent, type TradeNoticeEvent, type TransferNoticeEvent, type TransferNoticeParty, type TransferNoticeType } from './application/notification-intake.js';
+export { PaperExchangeNoticeHandler, type PaperExchangeRecord } from './inbound/paper-exchange-notice.handler.js';
 export { NotifyEventHandler, type NotifyKafkaEvent } from './inbound/notify-events.handler.js';
 export { mergeNoticeHandlers, mergeNoticeServiceDefinition } from './inbound/merge-notice.grpc.js';
 export { InternalNotifyTicketController, TicketKeyNoticeBody, TicketKeyNoticeResponse } from './inbound/internal-notify-ticket.controller.js';

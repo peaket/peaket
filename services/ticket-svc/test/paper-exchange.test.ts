@@ -23,13 +23,15 @@ const change = (tickets: MemoryTicketStore, t: TicketRecord, over: object) => {
 };
 
 const contractTickets = new MemoryTicketStore();
+const contractStore = new MemoryPaperExchangeStore(contractTickets);
 paperExchangeStoreContract('메모리', () => ({
   tickets: contractTickets,
-  store: new MemoryPaperExchangeStore(contractTickets),
+  store: contractStore,
   signer: newPaperKeys().signer,
   enter: async (t) => contractTickets.recordEntry(t.ticketId),
   handOver: async (t, toAccountId) => change(contractTickets, t, { accountId: toAccountId }),
   offerTransfer: async (t) => change(contractTickets, t, { status: 'TRANSFER_PENDING', transferPending: true }),
+  announced: async (orderId) => contractStore.announced.filter((e) => e.orderId === orderId),
 }));
 
 const clock = fakeClock({ now: EXCHANGE_NOW });

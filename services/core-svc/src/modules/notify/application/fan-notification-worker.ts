@@ -6,6 +6,7 @@ import {
   alimtalkSmsFallbackDedupKey,
   bookingSmsBodyOf,
   cancellationSmsBodyOf,
+  paperExchangeSmsBodyOf,
   ORDER_ALIMTALK_KINDS,
   orderTemplateVariables,
   subscriptionChannelsOf,
@@ -188,6 +189,7 @@ const isReachable = (r: Recipient | undefined): r is Recipient => r !== undefine
 const textMessageOf = (job: NotificationJob): string => {
   if (job.kind === 'BOOKING_CONFIRMED') return bookingSmsBodyOf(job.vars);
   if (job.kind === 'EVENT_CANCELLATION_CONFIRMED') return cancellationSmsBodyOf(job.vars);
+  if (job.kind === 'TICKET_EXCHANGED_TO_PAPER') return paperExchangeSmsBodyOf(job.vars);
   return smsBodyOf(messageOf(job.kind as FanNoticeKind, job.vars));
 };
 

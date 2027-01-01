@@ -1,6 +1,6 @@
 // 발권·무효(F-04-23, ADR-0670)와 GAT-180 입장 스캔·입장 기록 마감의 trade.tickets Outbox 값(offline-gate §7.1·§7.3, docs/api/avro/peaket/trade/TicketEvent.avsc).
-// 이상 표시(SCAN_FLAGGED·SCAN_FLAG_RESOLVED)와 양도 회수(TICKET_RECLAIMED)도 여기서 만든다(ADR-0689).
-// 같은 사건을 다시 만들면 같은 eventKey를 쓴다(ADR-0052·ADR-0357 결정 6): ISSUED·REFUNDED·VOIDED는 표 ID, ENTRY_SCANNED는 스캔 ID, ENTRY_CLOSED는 회차 ID,
+// 이상 표시(SCAN_FLAGGED·SCAN_FLAG_RESOLVED)와 양도 회수(TICKET_RECLAIMED, ADR-0689), 종이로 바꾸기(EXCHANGED_TO_PAPER, ADR-0722)도 여기서 만든다.
+// 같은 사건을 다시 만들면 같은 eventKey를 쓴다(ADR-0052·ADR-0357 결정 6): ISSUED·REFUNDED·VOIDED·EXCHANGED_TO_PAPER는 표 ID, ENTRY_SCANNED는 스캔 ID, ENTRY_CLOSED는 회차 ID,
 // SCAN_FLAGGED는 표시 ID, SCAN_FLAG_RESOLVED는 표시 ID와 결과, TICKET_RECLAIMED는 승인 ID가 업무 키다.
 // ENTRY_CLOSED는 회차 사건이라 티켓 칸이 없으므로 계약의 필수 문자열 칸을 빈 값으로 둔다(분석은 회차·시각만 쓴다).
 import { createHash } from 'node:crypto';
@@ -52,7 +52,7 @@ export interface TicketIncidentRecord extends TicketLifecycleRecord {
   readonly occurredAtMs: number;
 }
 
-export type TicketEventType = TicketLifecycleType | 'ENTRY_SCANNED' | 'ENTRY_CLOSED' | 'SCAN_FLAGGED' | 'SCAN_FLAG_RESOLVED' | 'TICKET_RECLAIMED';
+export type TicketEventType = TicketLifecycleType | 'ENTRY_SCANNED' | 'ENTRY_CLOSED' | 'SCAN_FLAGGED' | 'SCAN_FLAG_RESOLVED' | 'TICKET_RECLAIMED' | 'EXCHANGED_TO_PAPER';
 
 const jsonCodec: TransferEventCodec = { encode: (message) => new TextEncoder().encode(JSON.stringify(message)) };
 
@@ -140,6 +140,11 @@ export class TicketEventOutbox {
   /** 운영자가 양도한 표를 결제자에게 돌려놓았다. accountId는 돌려주기(TICKET_RETURNED)처럼 돌아간 뒤의 보유자다 */
   ticketReclaimed(t: TicketIncidentRecord, approvalId: string): readonly TransferOutboxMessage[] {
     return this.#incident('TICKET_RECLAIMED', approvalId, t);
+  }
+
+  /** 처음 종이로 바꾼 표마다 하나. 한 번에 바꾼 표는 시각이 같고, 알림은 그 시각으로 한 통을 만든다(ADR-0722) */
+  exchangedToPaper(tickets: readonly TicketLifecycleRecord[], exchangedAtMs: number): readonly TransferOutboxMessage[] {
+    return tickets.flatMap((t) => this.#incident('EXCHANGED_TO_PAPER', t.ticketId, { ...t, occurredAtMs: exchangedAtMs }));
   }
 
   #incident(type: TicketEventType, identity: string, t: TicketIncidentRecord, gateZone: string | null = null): readonly TransferOutboxMessage[] {

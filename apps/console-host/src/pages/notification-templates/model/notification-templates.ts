@@ -10,9 +10,9 @@ export type NotificationLocale = OpsNotificationTemplate['locale'];
 export type NotificationAction = 'create' | 'review' | 'submit' | 'refresh' | 'activate' | 'retire';
 
 /** 코드에 문안이 있는 알림 종류의 이름. 새 종류는 코드 이름 그대로 보인다(그 종류를 등록·검토하는 사람이 알아봐야 한다) */
-export const KIND_LABEL: Readonly<Record<string, string>> = { BOOKING_CONFIRMED: '예매 확정', EVENT_CANCELLATION_CONFIRMED: '회차 취소' };
+export const KIND_LABEL: Readonly<Record<string, string>> = { BOOKING_CONFIRMED: '예매 확정', EVENT_CANCELLATION_CONFIRMED: '회차 취소', TICKET_EXCHANGED_TO_PAPER: '종이 표로 바꿈' };
 /** 그 알림이 언제 누구에게 가는지 */
-const KIND_WHEN: Readonly<Record<string, string>> = { BOOKING_CONFIRMED: '결제가 끝나 예매가 확정되면 예매한 팬에게', EVENT_CANCELLATION_CONFIRMED: '회차 취소가 확정되면 그 회차를 예매한 팬에게' };
+const KIND_WHEN: Readonly<Record<string, string>> = { BOOKING_CONFIRMED: '결제가 끝나 예매가 확정되면 예매한 팬에게', EVENT_CANCELLATION_CONFIRMED: '회차 취소가 확정되면 그 회차를 예매한 팬에게', TICKET_EXCHANGED_TO_PAPER: '공연장에서 모바일 표를 종이로 바꾸면 예매한 팬에게' };
 export const kindWhen = (kind: string): string => KIND_WHEN[kind] ?? '보내는 때를 확인해 주세요';
 export const kindLabel = (kind: string): string => KIND_LABEL[kind] ?? kind;
 

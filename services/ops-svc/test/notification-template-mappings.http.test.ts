@@ -103,6 +103,6 @@ describe('알림톡 템플릿 번호 읽기', () => {
 
   test('N-T35 ⑨ 등록할 수 있는 종류의 이름은 발송기가 쓰는 이름(core-svc FanNoticeKind)과 같다', () => {
     const kinds = new Set(CodeNotificationTemplateCatalog.fromEnv({}).list().map((d) => d.kind));
-    expect([...kinds].sort()).toEqual(['BOOKING_CONFIRMED', 'EVENT_CANCELLATION_CONFIRMED']);
+    expect([...kinds].sort()).toEqual(['BOOKING_CONFIRMED', 'EVENT_CANCELLATION_CONFIRMED', 'TICKET_EXCHANGED_TO_PAPER']);
   });
 });

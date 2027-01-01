@@ -11,6 +11,7 @@ import { type GrpcServiceBinding, startGrpcServer } from './grpc-server.js';
 import { assertCoreGrpcServices, CORE_INTERNAL_TOKEN_GRPC_SERVICES, grpcServiceNameOf } from './grpc-services.js';
 import { CoreAccountEventHandler, CoreEventsHandler, kafkaConsumersFromEnv } from './consumers/index.js';
 import type { CoreConsumers } from './consumers/start.js';
+import { TicketEventsHandler } from './consumers/ticket-events.js';
 import {
   CompositeSaleConfigStore,
   CoreEventSaleChangedHandler,
@@ -115,6 +116,7 @@ import {
   NotificationTemplateSubmissions,
   NotifyBudgetGuard,
   NotifyEventHandler,
+  PaperExchangeNoticeHandler,
   NotifyUsagePoller,
   PartnerNotificationWorker,
   PromNotifySignals,
@@ -172,7 +174,7 @@ const kafka = kafkaConsumersFromEnv(process.env);
 // 레지스트리 주소(PEAKET_SCHEMA_REGISTRY_URL) 없이 PEAKET_ENV가 local·ci가 아니면 서비스를 만들기 전에 여기서 시작에 실패한다(고정 스키마 번호로 조용히 읽지 않는다)
 const orderReader = kafka.enabled ? (await import('./consumers/order-event-reader.js')).orderEventReaderFromEnv(process.env) : undefined;
 /** 회차 판매 상태(trade.seats) 읽개. 만드는 때와 시작 실패 규칙은 주문 읽개와 같다(ADR-0645) */
-// 표가 취소되면 그 표의 부가 상품을 환급한다(ADR-0674)
+// 표가 취소되면 그 표의 부가 상품을 환급하고(ADR-0674), 종이로 바꾸면 예매자에게 알린다(ADR-0722)
 const ticketsReader = kafka.enabled ? (await import('./consumers/tickets-event-reader.js')).ticketsEventReaderFromEnv(process.env) : undefined;
 const seatsReader = kafka.enabled ? (await import('./consumers/seats-event-reader.js')).seatsEventReaderFromEnv(process.env) : undefined;
 /** 파트너 경로의 풀 크기 [가정](핫패스가 아니다, ADR-0241) */
@@ -804,7 +806,10 @@ else {
         new PartnerInboxSources({ subjects: new DrizzlePartnerInboxSubjects(consumerDatabase), writer: new DrizzlePartnerInboxWriter(notifyDatabase, partnerInboxSignals), mails: new DrizzlePartnerNoticeStore(notifyDatabase, partnerInboxSignals), clock: systemClock }),
         webhookSources,
       ),
-      tickets: new TicketEndedHandler(new MerchLinkedCancel({ store: consumerOrders, refunds: new SystemRefunds({ store: consumerOrders, payments: grpcPayments ?? unavailableMerchPayments, clock: systemClock, signals: shopSignals, logger: service.logger }) }), ticketsReader!),
+      tickets: new TicketEventsHandler(
+        new TicketEndedHandler(new MerchLinkedCancel({ store: consumerOrders, refunds: new SystemRefunds({ store: consumerOrders, payments: grpcPayments ?? unavailableMerchPayments, clock: systemClock, signals: shopSignals, logger: service.logger }) }), ticketsReader!),
+        new PaperExchangeNoticeHandler(bookingConsumerIntake, ticketsReader!),
+      ),
     }),
     notify: new NotifyEventHandler({ intake: bookingConsumerIntake, logger: service.logger, orderReader, webhooks: webhookSources }),
     booking: { intake: bookingConsumerIntake, reader: orderReader, alerts: new DrizzleBroadcastEvents(consumerDatabase) },

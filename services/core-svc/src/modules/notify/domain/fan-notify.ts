@@ -183,6 +183,7 @@ export const ALIMTALK_ALLOWED_KINDS: ReadonlySet<FanNoticeKind> = new Set([
   'BOOKING_CONFIRMED',
   'WALLET_OPEN_REMINDER',
   'EVENT_CANCELLATION_CONFIRMED',
+  'TICKET_EXCHANGED_TO_PAPER',
   'EVENT_POSTPONED',
   'REFUNDED',
   'REFUND_FAILED',
@@ -211,8 +212,8 @@ export const smsFallbackDedupKey = (o: { kind: string; targetId: string; account
 export const isSmsFallbackJob = (dedupKey: string): boolean => dedupKey.endsWith(SMS_FALLBACK_SUFFIX);
 /** 예매 확정 알림톡 작업의 중복 키(§4.8). 문자 대체여도 채널 자리는 ALIMTALK 그대로다 */
 export const bookingAlimtalkDedupKey = (o: { orderId: string; accountId: string }): string => `BOOKING_CONFIRMED:${o.orderId}:CONFIRMED:${o.accountId}:ALIMTALK`;
-/** 주문의 예매자 번호로 알림톡을 보내고, 보낼 수 없으면 문자로 대신하는 종류(§4.8 예매 확정, §4.19 회차 취소 확정) */
-export const ORDER_ALIMTALK_KINDS: ReadonlySet<string> = new Set<FanNoticeKind>(['BOOKING_CONFIRMED', 'EVENT_CANCELLATION_CONFIRMED']);
+/** 주문의 예매자 번호로 알림톡을 보내고, 보낼 수 없으면 문자로 대신하는 종류(§4.8 예매 확정, §4.19 회차 취소 확정, §4.22 종이로 바꾸기) */
+export const ORDER_ALIMTALK_KINDS: ReadonlySet<string> = new Set<FanNoticeKind>(['BOOKING_CONFIRMED', 'EVENT_CANCELLATION_CONFIRMED', 'TICKET_EXCHANGED_TO_PAPER']);
 /** 대행사가 한 요청에서 대체하지 못했을 때 만드는 문자 작업(§4.8). 알림톡·문자가 둘 다 가지 않게 한다 */
 export const alimtalkSmsFallbackDedupKey = (alimtalkDedupKey: string): string => `${alimtalkDedupKey}:SMS`;
 /** 주문 알림의 문자는 알림톡을 대신하는 것뿐이라, 그 종류의 `:SMS`로 끝나는 작업은 모두 대체다 */
@@ -730,6 +731,9 @@ export const cancellationSmsBodyOf = (vars: Vars): string => {
   const { 공연명, 회차일시 } = orderTemplateVariables(vars);
   return `피켓: ${smsText(공연명).trim() || '공연'} ${회차일시} 회차 취소. 환불은 결제 수단으로 처리됩니다.`;
 };
+
+/** 종이로 바꾸기 문자 대체 본문(notify §4.22). 관제에서 검토한 문안(ops-svc 카탈로그 TICKET_EXCHANGED_TO_PAPER ko의 문자 대체)과 같은 글이다 */
+export const paperExchangeSmsBodyOf = (vars: Vars): string => `피켓: ${smsText(orderTemplateVariables(vars).공연명).trim() || '공연'} 표를 종이로 바꿨습니다. 본인이 아니면 현장에 알려 주세요.`;
 
 /** 알림톡 템플릿 변수(§4.10.2). 템플릿의 `#{공연명}`·`#{회차일시}`와 이름이 같아야 한다. 좌석·금액·예매번호·링크는 넣지 않는다 */
 export const orderTemplateVariables = (vars: Vars): { 공연명: string; 회차일시: string } => ({

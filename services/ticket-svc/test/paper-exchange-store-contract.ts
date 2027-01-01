@@ -22,6 +22,8 @@ export interface PaperExchangeWorld {
   handOver(ticket: TicketRecord, toAccountId: string): Promise<void>;
   /** 양도 요청을 보낸 상태로 만든다 */
   offerTransfer(ticket: TicketRecord): Promise<void>;
+  /** 그 주문에 '종이로 바꿈'으로 낸 표 사건 */
+  announced(orderId: string): Promise<readonly { readonly ticketId: string; readonly accountId: string; readonly occurredAtMs: number }[]>;
 }
 
 /** QR에 실린 발권 시각(초). 휴대폰 QR과 달리 종이를 뽑은 때다 */
@@ -132,6 +134,28 @@ export function paperExchangeStoreContract(name: string, world: () => PaperExcha
       const ended = await b.service.eventCancel({ cancellationRequestId: randomUUID(), eventId: b.eventId, targets: [{ ticketId: eventWide!.ticketId, cancellationId: randomUUID() }], nowMs: EXCHANGE_NOW });
       expect(ended.map((c) => c.result)).toEqual(['CANCELED']);
       expect(await b.states()).toEqual(['ENDED', 'ENDED']);
+    });
+
+    test(`BX-T29 ① 처음 바꾼 표마다 사건 하나를 예매자 계정으로 낸다. 한 번에 바꾼 표는 시각이 같다(${name})`, async () => {
+      const b = await booking(3);
+      const [first, second, third] = b.tickets;
+      await b.exchange([first!, second!]);
+      b.clock.advance(60_000);
+      await b.exchange([third!]);
+      const events = (await b.announced(b.orderId)).map((e) => `${e.ticketId} ${e.accountId} ${e.occurredAtMs}`);
+      expect(events.sort()).toEqual([`${first!.ticketId} ${b.buyer} ${EXCHANGE_NOW}`, `${second!.ticketId} ${b.buyer} ${EXCHANGE_NOW}`, `${third!.ticketId} ${b.buyer} ${EXCHANGE_NOW + 60_000}`].sort());
+    });
+
+    test(`BX-T29 ② 되풀이한 요청, 인쇄 확인, 다시 뽑기, 바꾸지 못한 요청은 사건을 내지 않는다(${name})`, async () => {
+      const b = await booking(2);
+      const [mine, free] = b.tickets;
+      await b.exchange([mine!]);
+      await b.exchange([mine!]);
+      await b.confirm([mine!]);
+      await b.exchange([mine!], 'LOST');
+      await b.enter(free!);
+      await b.exchange([free!]);
+      expect((await b.announced(b.orderId)).map((e) => e.ticketId)).toEqual([mine!.ticketId]);
     });
 
     test(`BX-T25 ⑧ 다시 발권한 주문은 좌석마다 마지막 표만 보인다(${name})`, async () => {

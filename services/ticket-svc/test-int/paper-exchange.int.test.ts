@@ -34,7 +34,7 @@ beforeAll(async () => {
   gate = new DrizzleScannerGateStore(database, { clock });
   keys = new DrizzleDeviceKeyStore({ database, changes: gate });
   tickets = new DrizzleTicketStore({ database, changes: gate, deviceKeys: keys, clock });
-  store = new DrizzlePaperExchangeStore({ database, changes: gate, deviceKeys: keys });
+  store = new DrizzlePaperExchangeStore({ database, changes: gate, deviceKeys: keys, clock });
 }, 180_000);
 afterAll(async () => {
   await database?.close().catch(() => {});
@@ -62,6 +62,12 @@ const accept = (t: TicketRecord, over: { paperIssuedAtMs?: number; scannedAtMs?:
   return gate.acceptScans({ eventId: t.eventId, deviceId: STAFF.deviceId, placements: [{ gateZone: '동문', mode: 'IN' }], sessionId: scannerSessionId, scans: [scan], nowMs: EXCHANGE_NOW });
 };
 const query = async <T extends object>(sql: string, args: unknown[]) => (await database.pool.query<T>(sql, args)).rows;
+/** 앱 역할은 기록과 Outbox를 넣기만 하고 읽지 못한다. 주인으로 읽는다 */
+const asOwner = async <T extends object>(sql: string, args: unknown[] = []) => {
+  const owner = new pg.Client({ connectionString: container.url });
+  await owner.connect();
+  return (await owner.query<T>(sql, args).finally(() => owner.end())).rows;
+};
 
 paperExchangeStoreContract('PostgreSQL', () => ({
   tickets,
@@ -77,6 +83,11 @@ paperExchangeStoreContract('PostgreSQL', () => ({
   },
   offerTransfer: async (t) => {
     await query(`update ticket set status = 'TRANSFER_PENDING', transfer_pending = true where id = $1`, [t.ticketId]);
+  },
+  announced: async (orderId) => {
+    const rows = await asOwner<{ payload: Buffer }>(`select payload from outbox where topic = 'trade.tickets'`);
+    const events = rows.map((r) => JSON.parse(r.payload.toString('utf8')) as Record<string, unknown>);
+    return events.filter((e) => e.type === 'EXCHANGED_TO_PAPER' && e.orderId === orderId).map((e) => ({ ticketId: String(e.ticketId), accountId: String(e.accountId), occurredAtMs: Number(e.occurredAt) }));
   },
 }));
 
@@ -117,10 +128,7 @@ describe('종이로 바꾼 표와 키·스캐너(PostgreSQL)', () => {
     await t.exchange();
     await t.confirm();
     await t.exchange(EXCHANGE_NOW + 60_000, true);
-    // 앱 역할은 기록을 넣기만 하고 읽지 못한다. 주인으로 읽는다
-    const owner = new pg.Client({ connectionString: container.url });
-    await owner.connect();
-    const { rows } = await owner.query('select action, reason, staff_account_id, scanner_device_id from paper_exchange_log where ticket_id = $1 order by created_at, action', [t.ticket.ticketId]).finally(() => owner.end());
+    const rows = await asOwner('select action, reason, staff_account_id, scanner_device_id from paper_exchange_log where ticket_id = $1 order by created_at, action', [t.ticket.ticketId]);
     const who = { staff_account_id: STAFF.staffAccountId, scanner_device_id: STAFF.deviceId };
     expect(rows).toEqual([
       { action: 'EXCHANGED', reason: null, ...who },

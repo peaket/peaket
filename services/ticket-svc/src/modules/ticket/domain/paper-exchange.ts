@@ -56,7 +56,7 @@ export interface PaperExchangeStore {
   exchangeable(q: { readonly orderId: string; readonly eventId: string }): Promise<readonly ExchangeableTicket[]>;
   /**
    * 한 트랜잭션에서 표를 잠그고 다시 본 뒤, 휴대폰 키를 폐기하고 종이의 발권 시각을 적고 스캐너와 기록에 남긴다.
-   * 인쇄를 확인하기 전에 되풀이하면 아무것도 바꾸지 않고 같은 종이를 준다. @throws TicketInputError 그 주문의 표가 아님
+   * 처음 바꾼 표는 예매자에게 알리도록 사건을 낸다(ADR-0722). 인쇄를 확인하기 전에 되풀이하면 아무것도 바꾸지 않고 같은 종이를 준다. @throws TicketInputError 그 주문의 표가 아님
    */
   exchange(q: PaperExchangeRequest): Promise<PaperExchangeOutcome>;
   /** 인쇄를 확인한 표의 수. 이미 확인했거나 종이로 바꾸지 않은 표는 세지 않는다 */
@@ -87,6 +87,10 @@ export function paperExchangeStepOf(state: PaperExchangeState, isReissue: boolea
   if (state === 'ON_PAPER') return isReissue ? 'ISSUE' : 'BLOCKED';
   return 'BLOCKED';
 }
+
+/** 이번에 처음 종이가 된 표. 되풀이한 요청과 다시 뽑기는 뺀다: 예매자에게는 바꾼 때 한 번만 알린다 */
+export const firstExchanged = (steps: readonly { readonly ticket: AccountTicketRecord; readonly step: PaperExchangeStep }[], q: Pick<PaperExchangeRequest, 'reissueReason'>): AccountTicketRecord[] =>
+  q.reissueReason === undefined ? steps.filter((x) => x.step === 'ISSUE').map((x) => x.ticket) : [];
 
 /** QR은 발권 시각을 초로 싣는다. 앞 종이보다 적어도 1초 뒤여야 스캐너가 둘을 가른다 */
 export function nextPaperIssuedAtMs(previousMs: number | undefined, nowMs: number): number {

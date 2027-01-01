@@ -87,6 +87,16 @@ const TEXT = {
       },
     },
   },
+  // 발송기는 한국어 템플릿만 쓴다(ADR-0722)
+  paperExchange: {
+    ko: {
+      v1: {
+        body: '[피켓] #{공연명} 표를 공연장에서 종이 표로 바꿨습니다.\n#{회차일시}\n바꾼 표의 휴대폰 QR은 더 쓸 수 없습니다.\n본인이 아니면 바로 현장 직원에게 알려 주세요.',
+        fallback: '피켓: #{공연명} 표를 종이로 바꿨습니다. 본인이 아니면 현장에 알려 주세요.',
+        variables: ['공연명', '회차일시'],
+      },
+    },
+  },
 } as const;
 
 type TextEntry = { body: string; fallback: string; variables: readonly string[] };
@@ -118,6 +128,7 @@ function definitions(env: Env): NotificationTemplateDefinition[] {
   for (const [version, entry] of Object.entries(TEXT.booking.ko) as [string, TextEntry][]) add('BOOKING_CONFIRMED', 'ko', Number(version.slice(1)), entry, bookingButtons, bookingCategory);
   for (const locale of ['en', 'ja', 'zh'] as const) add('BOOKING_CONFIRMED', locale, 1, TEXT.booking[locale].v1, bookingButtons, bookingCategory);
   for (const locale of ['ko', 'en', 'ja', 'zh'] as const) add('EVENT_CANCELLATION_CONFIRMED', locale, 1, TEXT.cancel[locale].v1, cancelButtons, null);
+  add('TICKET_EXCHANGED_TO_PAPER', 'ko', 1, TEXT.paperExchange.ko.v1, bookingButtons, null);
   return out;
 }
 

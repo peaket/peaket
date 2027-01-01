@@ -1,4 +1,4 @@
-// 주문·결제·취소·환급·배상과 회차 취소·연기 알림의 규칙: 어떤 사건이 어떤 알림이 되고 무엇을 싣는가(ADR-0680, notify §4.19·§4.20).
+// 주문·결제·취소·환급·배상, 종이 표로 바꾸기, 회차 취소·연기 알림의 규칙: 어떤 사건이 어떤 알림이 되고 무엇을 싣는가(ADR-0680, notify §4.19·§4.20).
 // 문안의 정본은 docs/design/d5 §9.1(짧은 알림)과 §9.3(회차 취소·연기 이메일)이다. 계좌번호·좌석 번호·결제 수단은 싣지 않는다.
 import { kstText, type NoticeMessage, type TextVar, type Vars, withLink, wonText } from './notice-text.js';
 import type { NotificationChannel } from './fan-notify.js';
@@ -25,6 +25,8 @@ export const ORDER_NOTICE_KINDS = [
   'COMPENSATION_ACCOUNT_REQUESTED',
   'COMPENSATION_PAID',
   'COMPENSATION_FAILED',
+  // 현장에서 모바일 표를 종이로 바꿨다(ADR-0722). 이것만 trade.tickets에서 온다
+  'TICKET_EXCHANGED_TO_PAPER',
 ] as const;
 export type OrderNoticeKind = (typeof ORDER_NOTICE_KINDS)[number];
 
@@ -52,6 +54,7 @@ export const ORDER_NOTICE_VARS: Record<OrderNoticeKind, readonly string[]> = {
   COMPENSATION_ACCOUNT_REQUESTED: ['refundAmount', 'url'],
   COMPENSATION_PAID: ['orderId', 'compensationAmount'],
   COMPENSATION_FAILED: ['orderId', 'compensationAmount'],
+  TICKET_EXCHANGED_TO_PAPER: ['orderId', 'productionName', 'eventStartsAt', 'exchangedAt'],
 };
 
 /** 알림이 되는 사건 종류. REFUNDED는 표 한 장의 환급이 끝난 것이다(trade.orders REFUND_COMPLETED) */
@@ -83,7 +86,7 @@ export interface TradeNoticeEvent {
   refundAccountRequired?: boolean;
 }
 
-/** 회차 취소·연기 알림을 만들 때 다른 곳에서 읽어 오는 값 */
+/** 회차 취소·연기와 종이 교환 알림을 만들 때 다른 곳에서 읽어 오는 값 */
 export interface EventChangeFacts {
   /** 공연 이름과 시작 시각. 회차가 없으면 없다 */
   readonly show?: { readonly productionName: string; readonly eventStartsAt: string };
@@ -115,10 +118,20 @@ export const isEventChange = (type: TradeNoticeType): type is 'EVENT_CANCELLATIO
 /** 사건 하나로 보낼 알림들 */
 export function planOrderNotices(e: TradeNoticeEvent, facts: EventChangeFacts, nowMs: number): readonly PlannedNotice[] {
   if (isEventChange(e.type)) return eventChangeNotices(e, facts);
+  if (e.type === 'TICKET_EXCHANGED_TO_PAPER') return [paperExchangeNotice(e, facts)];
   const notice: PlannedNotice = { kind: e.type, accountId: e.accountId, channels: REACH, vars: varsOf(e), ...(e.eventKey !== undefined ? { discriminator: e.eventKey } : {}) };
   const reminder = e.type === 'DEPOSIT_REQUESTED' || e.type === 'DEPOSIT_REVERSED' ? depositReminder(e, notice, nowMs) : undefined;
   return reminder ? [notice, reminder] : [notice];
 }
+
+/** 예매 확정처럼 받는다(알림톡은 tradeEvent가 더한다). 사건 키는 바꾼 시각이라, 한 번에 바꾼 표 여러 장이 한 통이 된다 */
+const paperExchangeNotice = (e: TradeNoticeEvent, { show }: EventChangeFacts): PlannedNotice => ({
+  kind: 'TICKET_EXCHANGED_TO_PAPER',
+  accountId: e.accountId,
+  channels: REACH,
+  vars: { orderId: e.orderId, ...present({ productionName: show?.productionName, eventStartsAt: show?.eventStartsAt, exchangedAt: e.occurredAtMs === undefined ? undefined : new Date(e.occurredAtMs).toISOString() }) },
+  ...(e.eventKey !== undefined ? { discriminator: e.eventKey } : {}),
+});
 
 function varsOf(e: TradeNoticeEvent): Vars {
   const order = { orderId: e.orderId };
@@ -246,6 +259,10 @@ export function orderNoticeMessageOf(kind: OrderNoticeKind, text: TextVar, vars:
       return withLink('배상금을 보냈습니다', `${won('compensationAmount') ?? '배상금'}을 입력하신 계좌로 보냈습니다. 은행에 따라 조금 뒤에 보일 수 있습니다.`, order);
     case 'COMPENSATION_FAILED':
       return withLink('배상금을 보내지 못했습니다', `입력하신 계좌로 ${won('compensationAmount') ?? '배상금'}을 보내지 못했습니다. 고객센터가 확인하고 연락드립니다.`, order);
+    case 'TICKET_EXCHANGED_TO_PAPER': {
+      const at = kstText(text('exchangedAt'));
+      return withLink('예매하신 표를 종이 표로 바꿨습니다', `${showText(text)}${at ? `${at}에 ` : ''}공연장에서 이 예매의 표를 종이 표로 바꿨습니다. 바꾼 표의 휴대폰 QR은 더 쓸 수 없습니다. 본인이 아니면 바로 현장 직원에게 알려 주세요.`, order);
+    }
   }
 }
 
