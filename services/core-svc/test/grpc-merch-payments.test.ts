@@ -31,6 +31,11 @@ beforeAll(async () => {
   });
   port = await new Promise<number>((res, rej) => server.bindAsync('127.0.0.1:0', grpc.ServerCredentials.createInsecure(), (e, p) => (e ? rej(e) : res(p))));
   client = new GrpcMerchPayments(`127.0.0.1:${port}`);
+  // 첫 호출에는 연결을 맺는 시간이 든다. 바쁜 CI에서는 그것만으로 호출 마감(0.4초)을 넘으므로 연결을 맺은 뒤 시험을 시작한다
+  const giveUpAt = Date.now() + 10_000;
+  const connected = () => client.getPayment(orderId(0), 1_000).then(() => true, () => false);
+  while (!(await connected())) if (Date.now() > giveUpAt) throw new Error('결제 시험 서버에 연결하지 못했다');
+  seen.length = 0;
 });
 
 afterAll(() => {
