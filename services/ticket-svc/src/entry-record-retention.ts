@@ -1,7 +1,8 @@
 // 입장에 딸린 계정 ID의 보존 기한 정비(docs/data.md §6, FR-044). 정비 역할로 돌고 파기 기록(ADR-0555)을 같은 트랜잭션에 적는다.
 // - 스캔 기록 속 스태프 계정 ID: 회차가 끝난 뒤 1년(ADR-0051). 스캔 기록 자체는 5년이라 칸만 비운다. 비울 회차는 DB 함수가 정한다(migrations/0070).
+// - 종이 교환 기록 속 스태프 계정 ID: 같은 1년(ADR-0719 결정 10). 바꾼 시각·기기·표는 남기고 칸만 비운다(migrations/0073).
 // - 부정 예매 양도 잠금: 풀린 잠금을 공연일 + 30일 [가정]에 지운다(ADR-0173).
-// 관제가 보전 표시(entry_record_hold)를 건 회차는 둘 다 남긴다(ADR-0586).
+// 관제가 보전 표시(entry_record_hold)를 건 회차는 모두 남긴다(ADR-0586).
 import { type BatchDeleteOptions, type Clock, type Database, type DbTransaction, deleteInBatches, eraseAndRecord, type MaintenanceTask } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { lockEntryRecordHolds } from './modules/scanner/index.js';
@@ -30,6 +31,14 @@ const clearScanStaff = (database: Database, clock: Clock, limit: number): Promis
     database,
     (tx) => idsOf(tx, sql`select d.event_id::text as id from public.peaket_scan_staff_due() as d(event_id) limit ${limit}`),
     (tx, refs) => eraseAndRecord(tx, clock, { service: 'ticket-svc', target: 'scan-event-staff', basis: 'RETENTION_EXPIRED', refs, erasedAt: clock.now() }, 'function'),
+  );
+
+/** 종이 교환 기록의 스태프 계정 ID를 비운 회차 수를 돌려준다 */
+const clearPaperExchangeStaff = (database: Database, clock: Clock, limit: number): Promise<number> =>
+  eraseUnderHoldLock(
+    database,
+    (tx) => idsOf(tx, sql`select d.event_id::text as id from public.peaket_paper_exchange_staff_due() as d(event_id) limit ${limit}`),
+    (tx, refs) => eraseAndRecord(tx, clock, { service: 'ticket-svc', target: 'paper-exchange-staff', basis: 'RETENTION_EXPIRED', refs, erasedAt: clock.now() }, 'function'),
   );
 
 /**
@@ -61,6 +70,7 @@ export function entryRecordRetentionTasks(database: Database, clock: Clock): Mai
   const batches = (o: BatchDeleteOptions, signal?: AbortSignal): BatchDeleteOptions => ({ ...o, ...(signal ? { signal } : {}) });
   return [
     { name: 'scan-staff-retention', when: 'window', run: (signal) => deleteInBatches(clock, (n) => clearScanStaff(database, clock, n), batches({ batchSize: EVENTS_PER_BATCH }, signal)) },
+    { name: 'paper-exchange-staff-retention', when: 'window', run: (signal) => deleteInBatches(clock, (n) => clearPaperExchangeStaff(database, clock, n), batches({ batchSize: EVENTS_PER_BATCH }, signal)) },
     { name: 'fraud-transfer-lock-purge', when: 'daily', run: (signal) => deleteInBatches(clock, (n) => purgeFraudLocks(database, clock, n), batches({ batchSize: LOCKS_PER_BATCH, ignoreWindow: true }, signal)) },
   ];
 }

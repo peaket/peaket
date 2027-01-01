@@ -85,6 +85,9 @@ GRANT SELECT ("event_id") ON "entry_record_hold" TO "ticket_maintenance";
 -- 스캔 기록의 스태프 계정 ID 비우기(회차 종료 뒤 1년). 비울 회차는 함수가 정하고 정비 역할은 그 칸을 읽지 못한다
 REVOKE ALL ON FUNCTION public.peaket_scan_staff_due(), public.peaket_scan_staff_clear(uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.peaket_scan_staff_due(), public.peaket_scan_staff_clear(uuid[]) TO "ticket_maintenance";
+-- 종이 교환 기록의 스태프 계정 ID 비우기(회차 종료 뒤 1년). 표에 바로 고치는 권한은 주지 않는다: 그 칸 말고는 비울 수 없게 함수로만 한다
+REVOKE ALL ON FUNCTION public.peaket_paper_exchange_staff_due(), public.peaket_paper_exchange_staff_clear(uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.peaket_paper_exchange_staff_due(), public.peaket_paper_exchange_staff_clear(uuid[]) TO "ticket_maintenance";
 -- 끝난 부정 예매 양도 잠금 지우기(공연일 + 30일). 어느 계정인지는 읽지 않는다
 GRANT SELECT ("case_id", "event_id", "locked", "expires_at"), DELETE ON "fraud_transfer_lock" TO "ticket_maintenance";
 GRANT SELECT ("event_id", "starts_at") ON "event_entry_time", "ticket_event_start" TO "ticket_maintenance";

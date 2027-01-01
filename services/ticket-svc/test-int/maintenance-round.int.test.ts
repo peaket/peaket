@@ -44,5 +44,5 @@ test('[ASVS v5.0.0-13.2.2] BAS-060 FMT ⑥ ticket: 릴레이가 넘긴 정비 �
   const tasks = typeof given === 'function' ? given(metrics) : (given ?? platformMaintenanceTasks(maintenanceDatabase, clock));
   const round = recorded(tasks);
   const { ran, failed } = await new MaintenanceRunner({ service: 'ticket-svc', clock, leader: { isLeader: () => true }, tasks: round.tasks }).tick();
-  expect({ ran: ran.sort(), failed, failures: round.failures }).toEqual({ ran: ['fraud-transfer-lock-purge', 'outbox-partitions-drop', 'outbox-partitions-ensure', 'scan-staff-retention', 'scan_event-partitions-drop', 'scan_event-partitions-ensure', 'scanner_change-partitions-drop', 'scanner_change-partitions-ensure'], failed: [], failures: {} });
+  expect({ ran: ran.sort(), failed, failures: round.failures }).toEqual({ ran: ['fraud-transfer-lock-purge', 'outbox-partitions-drop', 'outbox-partitions-ensure', 'paper-exchange-staff-retention', 'scan-staff-retention', 'scan_event-partitions-drop', 'scan_event-partitions-ensure', 'scanner_change-partitions-drop', 'scanner_change-partitions-ensure'], failed: [], failures: {} });
 }, 60_000);

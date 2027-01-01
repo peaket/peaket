@@ -262,6 +262,11 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
       refKind: 'ROW',
       steps: [{ table: 'scan_event', method: 'CLEAR', apply: 'select public.peaket_scan_staff_clear((select array_agg(x) from unnest($1::uuid[]) as x))', pending: 'select count(*)::int as n from scan_event where event_id = any($1::uuid[]) and staff_account_id is not null' }],
     },
+    // 종이 교환 기록 속 스태프 계정 ID(회차 종료 뒤 1년, ADR-0719 결정 10). 스캔 기록과 같은 방식이다(ticket 0073)
+    'paper-exchange-staff': {
+      refKind: 'ROW',
+      steps: [{ table: 'paper_exchange_log', method: 'CLEAR', apply: 'select public.peaket_paper_exchange_staff_clear((select array_agg(x) from unnest($1::uuid[]) as x))', pending: 'select count(*)::int as n from paper_exchange_log where event_id = any($1::uuid[]) and staff_account_id is not null' }],
+    },
     // 끝난 부정 예매 양도 잠금(공연일 + 30일, ADR-0173). ID는 사건과 회차를 이은 값이다. 계정 ID는 기록에 싣지 않는다
     'fraud-transfer-lock': {
       refKind: 'ROW',

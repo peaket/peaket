@@ -112,7 +112,8 @@ export const paperExchangeLog = pgTable(
     action: text('action').$type<'EXCHANGED' | 'REISSUED' | 'PRINTED'>().notNull(),
     /** REISSUED만 채운다 */
     reason: text('reason'),
-    staffAccountId: uuid('staff_account_id').notNull(),
+    /** 회차가 끝나고 1년 뒤 정비가 비운다(0073) */
+    staffAccountId: uuid('staff_account_id'),
     scannerDeviceId: uuid('scanner_device_id').notNull(),
     createdAt: at('created_at').notNull(),
   },

@@ -27,7 +27,7 @@ afterAll(async () => {
   container?.stop();
 });
 beforeEach(async () => {
-  await s.admin.query('delete from scan_event; delete from entry_close; delete from entry_record_hold; delete from fraud_transfer_lock; delete from event_entry_time; delete from outbox');
+  await s.admin.query('delete from ticket; delete from scan_event; delete from entry_close; delete from entry_record_hold; delete from fraud_transfer_lock; delete from event_entry_time; delete from outbox');
 });
 
 const run = (name: string) => entryRecordRetentionTasks(maintenance, clock).find((t) => t.name === name)!.run();
@@ -96,6 +96,51 @@ test('[ASVS v5.0.0-13.2.2] V-T32 정비 역할은 스태프·잠긴 계정의 ID
   expect(appCode).toBe('42501');
   expect(await erasureFunctionAttempts(s.maintenance, { clock, service: 'ticket-svc', target: 'scan-event-staff', ref: anyRef() })).toEqual(EXPECTED_ERASURE_ATTEMPTS);
   expect(await erasureFunctionAttempts(s.maintenance, { clock, service: 'ticket-svc', target: 'fraud-transfer-lock', ref: `${anyRef()}:${anyRef()}` })).toEqual(EXPECTED_ERASURE_ATTEMPTS);
+});
+
+/** 종이로 바꿔 기록 한 줄이 있는 표. 회차를 돌려준다 */
+async function exchangedEvent(loggedDaysAgo: number, eventId: string = randomUUID()): Promise<string> {
+  const at = new Date(clock.now() - loggedDaysAgo * DAY);
+  const ticketId = randomUUID();
+  await s.admin.query(
+    `insert into ticket (id, order_id, event_id, account_id, payer_account_id, seat_id, gate_zone, status, issue_generation, qr_payload, key_hash, transfer_pending, version, created_at, paper_issued_at)
+     values ($1, $2, $3, $4, $4, $5, '동문', 'ISSUED', 0, 'q', 'k', false, 1, $6, $6)`,
+    [ticketId, randomUUID(), eventId, randomUUID(), randomUUID(), at],
+  );
+  await s.app.query("insert into paper_exchange_log (id, ticket_id, event_id, action, staff_account_id, scanner_device_id, created_at) values ($1, $2, $3, 'EXCHANGED', $4, $5, $6)", [randomUUID(), ticketId, eventId, randomUUID(), randomUUID(), at]);
+  return eventId;
+}
+const closeEvent = (eventId: string, daysAgo: number) => s.admin.query("insert into entry_close (event_id, closed_at, reason, role_ends_at) values ($1, $2, 'TIMEOUT', $2)", [eventId, new Date(clock.now() - daysAgo * DAY)]);
+const exchangeLogs = async () => (await s.admin.query('select event_id, action, scanner_device_id, created_at, ticket_id, staff_account_id from paper_exchange_log order by event_id')).rows as { event_id: string; staff_account_id: string | null }[];
+
+test('V-T32 종이 교환 기록의 스태프 ID ① 입장 마감(없으면 마지막 스캔, 그것도 없으면 마지막 기록) 뒤 1년이 지난 회차만 비우고 나머지 칸은 남긴다. 보전 표시가 있으면 남긴다', async () => {
+  const closed = await exchangedEvent(367);
+  await closeEvent(closed, 367);
+  const neverClosed = await exchangedEvent(367);
+  const scannedLater = await exchangedEvent(400, await scannedEvent({ receivedDaysAgo: 360 }));
+  const recent = await exchangedEvent(367);
+  await closeEvent(recent, 360);
+  const held = await exchangedEvent(400);
+  await hold(held);
+  const before = await exchangeLogs();
+  await run('paper-exchange-staff-retention');
+  const due = new Set([closed, neverClosed]);
+  expect(await exchangeLogs()).toEqual(before.map((r) => (due.has(r.event_id) ? { ...r, staff_account_id: null } : r)));
+  expect([scannedLater, recent, held].some((id) => due.has(id))).toBe(false);
+  expect(await records()).toEqual([['paper-exchange-staff', [...due].sort()]]);
+  // 이미 비운 회차는 다시 적지 않는다
+  await run('paper-exchange-staff-retention');
+  expect(await records()).toHaveLength(1);
+});
+
+test('[ASVS v5.0.0-13.2.2] V-T32 종이 교환 기록의 스태프 ID ② 정비 역할은 그 칸을 읽거나 바로 고치지 못하고 함수로 기한이 지난 회차만 비운다. 앱 역할은 함수도 부르지 못한다', async () => {
+  const codeOf = (work: Promise<unknown>) => work.then(() => 'ok', (e: { code?: string }) => e.code);
+  const recent = await exchangedEvent(10);
+  for (const text of ['select staff_account_id from paper_exchange_log', 'update paper_exchange_log set staff_account_id = null', 'update paper_exchange_log set action = action']) expect(await codeOf(s.maintenance.query(text)), text).toBe('42501');
+  expect((await s.maintenance.query('select public.peaket_paper_exchange_staff_clear($1::uuid[])', [[recent]])).rows).toEqual([]);
+  for (const text of ['select public.peaket_paper_exchange_staff_due()', `select public.peaket_paper_exchange_staff_clear(array['${recent}']::uuid[])`, 'update paper_exchange_log set staff_account_id = null']) expect(await codeOf(s.app.query(text)), text).toBe('42501');
+  expect((await exchangeLogs()).every((r) => r.staff_account_id !== null)).toBe(true);
+  expect(await erasureFunctionAttempts(s.maintenance, { clock, service: 'ticket-svc', target: 'paper-exchange-staff', ref: anyRef() })).toEqual(EXPECTED_ERASURE_ATTEMPTS);
 });
 
 test('[ASVS v5.0.0-13.2.2] BX-T31 종이로 바꾼 기록은 정비 역할이 그 표를 지울 때만 함께 지워진다. 앱 역할은 기록도 표도 고치거나 지우지 못한다', async () => {
