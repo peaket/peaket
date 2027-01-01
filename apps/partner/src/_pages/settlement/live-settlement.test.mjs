@@ -790,8 +790,10 @@ test('A-T34 ⑧ 등급마다 매진된 때를 보이고, 유보석 기록이 없
     { tier: 'A', tierName: 'A석', seatCount: 100, isSoldOutUnknown: true, points: [{ minuteTo: 10, soldSeats: 9 }] },
     { tier: 'B', tierName: 'B석', seatCount: 100, points: [{ minuteTo: 10, soldSeats: 9 }] },
   ];
-  const s = await openResult(t, { ...RESULT, tierPace });
+  const s = await openResult(t, { ...RESULT, soldOutAt: undefined, tierPace });
   assert.match(words(s), /R석 오픈 1시간 15분 뒤 매진 · S석 매진되지 않음 · A석 셀 수 없음 · B석 셀 수 없음/);
+  assert.match(words(s), /모두 매진되었는지 셀 수 없습니다/);
+  assert.doesNotMatch(words(s), /매진되지 않았습니다/);
 });
 
 test('A-T12 F-07-17 [부정 예매 조치 보기]는 그 탭을 보던 회차로 연다', async (t) => {

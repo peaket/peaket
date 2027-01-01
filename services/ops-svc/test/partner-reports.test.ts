@@ -357,12 +357,16 @@ describe('SCR-027 계산·원천 단위', () => {
     const seen: { url: string; init?: RequestInit }[] = [];
     const fakeFetch: typeof fetch = async (input, init) => {
       seen.push({ url: String(input), ...(init ? { init } : {}) });
+      // 저장소처럼 질의가 고른 칸만 그 차례로 준다. 뷰에 있어도 고르지 않은 칸은 오지 않는다
+      const tierLambda = /arrayMap\(t -> \((.*)\), by_tier\)/.exec(`${String(input)} ${String(init?.body)}`)?.[1] ?? '';
+      const chosen = [...new Set([...tierLambda.matchAll(/t\.(\d+)/g)].map((m) => Number(m[1])))];
+      const tierOf = (...cells: (string | number | null)[]) => chosen.map((n) => cells[n - 1]);
       const data = [
         {
           event_id: E,
           sold_seats: '2400',
           sold_out_ms: '1793002140000',
-          by_tier: [['R', '600', '24', '66000000', null, 'R석', '600', 1, 12, 1], ['S', '900', '41', '72000000', null, 'S석', '1800', 2, null, 1], ['A', '10', '0', '500000', null, 'A석', '900', 3, null, 0]],
+          by_tier: [tierOf('R', '600', '24', '66000000', null, 'R석', '600', 1, 12, 1), tierOf('S', '900', '41', '72000000', null, 'S석', '1800', 2, null, 1), tierOf('A', '10', '0', '500000', null, 'A석', '900', 3, null, 0)],
           sales_curve: [['R1', '0', '9', '35', '0']],
           refund_count: '112',
           refund_amount: '2684000',

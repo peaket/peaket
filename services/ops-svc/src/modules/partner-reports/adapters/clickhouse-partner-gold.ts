@@ -27,7 +27,7 @@ const SQL = {
   report: `SELECT event_id,
        toUInt64(sold_seats) AS sold_seats,
        if(isNull(sold_out_at), NULL, toUnixTimestamp64Milli(assumeNotNull(sold_out_at))) AS sold_out_ms,
-       arrayMap(t -> (toString(t.1), toUInt64(t.2), toUInt64(t.3), toInt64(t.4), if(isNull(t.5), NULL, toUnixTimestamp64Milli(assumeNotNull(t.5))), toString(t.6), toUInt64(t.7), toUInt32(t.8)), by_tier) AS by_tier,
+       arrayMap(t -> (toString(t.1), toUInt64(t.2), toUInt64(t.3), toInt64(t.4), if(isNull(t.5), NULL, toUnixTimestamp64Milli(assumeNotNull(t.5))), toString(t.6), toUInt64(t.7), toUInt32(t.8), t.9, t.10), by_tier) AS by_tier,
        arrayMap(c -> (toString(c.1), toInt32(c.2), toInt32(c.3), toUInt64(c.4), toUInt8(c.5)), sales_curve) AS sales_curve,
        toUInt64(tupleElement(refunds, 1)) AS refund_count,
        toInt64(tupleElement(refunds, 2)) AS refund_amount,

@@ -7,7 +7,7 @@ import type { PartnerTierPace } from '@/shared/api/partner-live';
 import { problemType } from '@/shared/api/problem';
 import { salesPaceQuery } from '@/shared/api/queries/events';
 import { kstDateTimeText } from '../../../model/report-live';
-import { comparedPaceChartOf, tierPaceChartOf, tierSoldOutText } from '../../../model/event-result';
+import { comparedPaceChartOf, soldOutText, tierPaceChartOf, tierSoldOutText } from '../../../model/event-result';
 import { PastRoundPicker, type PastRound } from './PastRoundPicker';
 
 export interface PaceSectionProps {
@@ -22,13 +22,12 @@ export function PaceSection({ eventId, productionId, tierPace, soldOutAt }: Pace
   const pastPace = useQuery({ ...salesPaceQuery(past?.eventId ?? ''), enabled: past !== null });
   const isCompared = past !== null && pastPace.data !== undefined;
   const chart = isCompared ? comparedPaceChartOf(tierPace, pastPace.data.tierPace) : tierPaceChartOf(tierPace);
-  const soldOut = kstDateTimeText(soldOutAt);
   return (
     <section className="card pad col" style={{ gap: 12 }} aria-labelledby="res-pace-h">
       <h3 className="t-md fw-b" id="res-pace-h">
         얼마나 빨리 팔렸나
       </h3>
-      <p className="t-sm">{soldOut ? `${soldOut}에 매진되었습니다.` : '매진되지 않았습니다.'}</p>
+      <p className="t-sm">{soldOutText(kstDateTimeText(soldOutAt), tierPace)}</p>
       {tierPace.length > 0 ? <p className="t-sm">{tierPace.map(tierSoldOutText).join(' · ')}</p> : null}
       <PastRoundPicker eventId={eventId} productionId={productionId} chosen={past} onChoose={setPast} />
       {past && pastPace.isPending ? (

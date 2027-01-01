@@ -45,6 +45,13 @@ export function tierSoldOutText({ tier, tierName = tier, soldOutMinute, isSoldOu
   return `${tierName} ${isSoldOutUnknown === false ? '매진되지 않음' : '셀 수 없음'}`;
 }
 
+/** 회차가 모두 매진된 때(KST 글). 셀 수 없는 등급이 있으면 매진되지 않았다고 말하지 않는다 */
+export function soldOutText(soldOutAt: string | null, tierPace: readonly PartnerTierPace[]): string {
+  if (soldOutAt) return `${soldOutAt}에 매진되었습니다.`;
+  const isUnknown = tierPace.some((t) => t.soldOutMinute === undefined && t.isSoldOutUnknown !== false);
+  return isUnknown ? '모두 매진되었는지 셀 수 없습니다.' : '매진되지 않았습니다.';
+}
+
 type LineTone = 'primary' | 'success' | 'warning' | 'danger' | 'baseline';
 /** 등급의 선 색. 다섯을 넘으면 처음부터 다시 쓴다. 그때는 표로 본다 */
 const TIER_TONES: readonly LineTone[] = ['primary', 'success', 'warning', 'danger', 'baseline'];
