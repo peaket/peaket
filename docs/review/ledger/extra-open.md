@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 19 | 15 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 34 |
-| 합계 | 19 | 15 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 34 |
+| B | 20 | 15 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 35 |
+| 합계 | 20 | 15 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 35 |
 
 ## docs/features/extra-open.md
 
@@ -24,6 +24,7 @@
 | XO-T11 | — | 실제 PostgreSQL과 대기열 Redis로 등록과 취소를 함께 여러… | 실제 PostgreSQL과 대기열 Redis로 등록과 취소를 함께 여러 번 보내고, 역할마다 읽고 써 본다 예정은 하나 이하이고 두 사본이 그 결과와 같다… | 자동 시험 | B | 시험: services/core-svc/test-int/extra-open.int.test.ts |
 | XO-T12 | — | 파트너 화면에서 정하고, 한쪽만 되게 하고, 취소하고 지운다 | 파트너 화면에서 정하고, 한쪽만 되게 하고, 취소하고 지운다 §5와 §4의 안내대로다 §5 | 자동 시험 | B | 시험: apps/partner/src/_pages/reserved-seats/reserved-seats.test.mjs |
 | XO-T13 | — | 공연 상세와 관제 화면에서 예정을 보고 취소한다 | 공연 상세와 관제 화면에서 예정을 보고 취소한다 지난 시각은 보이지 않고 총괄 책임자만 취소한다 §5 | 자동 시험 | B | 시험: apps/console-host/src/features/event-picker/model/event-picker.test.mjs… |
+| XO-T14 | — | 추가 오픈의 앞뒤에서 점검을 보고 판정한다. 첫 오픈의 판정과 수요… | 추가 오픈의 앞뒤에서 점검을 보고 판정한다. 첫 오픈의 판정과 수요 예측이 남아 있다 단계·판정 시간이 추가 오픈의 것이고, 첫 오픈의 판정과 예측을 쓰지… | 자동 시험 | B | 시험: apps/console-host/src/pages/dashboard/ui/live/entry-hold.test.mjs, services/ops-svc/test/readiness-extra-open.test.t… |
 
 ## docs/security/asvs/extra-open.md
 

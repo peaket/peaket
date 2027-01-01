@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 232 | 1 | 1 | 0 | 3 | 3 | 0 | 0 | 0 | 240 |
+| A | 245 | 1 | 1 | 0 | 3 | 3 | 0 | 0 | 0 | 253 |
 | B | 107 | 0 | 0 | 0 | 1 | 1 | 0 | 20 | 0 | 129 |
-| 합계 | 339 | 1 | 1 | 0 | 4 | 4 | 0 | 20 | 0 | 369 |
+| 합계 | 352 | 1 | 1 | 0 | 4 | 4 | 0 | 20 | 0 | 382 |
 
 ## docs/features/transfer-refund.md
 
@@ -73,6 +73,19 @@
 | R-T57 | ⑪ | 몰린 문의 묶어 답하기(2026-12-31, ADR-0709): ①②… | ⑪ 몇 건인지 확인한 뒤에만 보내고, CS 담당자에게만 보인다 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/ui/group-reply.test.mjs |
 | R-T57 | ⑫ | 몰린 문의 묶어 답하기(2026-12-31, ADR-0709): ①②… | ⑫ 몇 건인지 확인한 뒤에만 보내고, CS 담당자에게만 보인다 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/ui/group-reply.test.mjs |
 | R-T57 | ⑬ | 몰린 문의 묶어 답하기(2026-12-31, ADR-0709): ①②… | ⑬ 제목의 계좌번호를 가린다. 503이다. 해결한 건은 나오지 않는다 | 자동 시험 | A | 시험: services/ops-svc/test-int/cs-cases.int.test.ts |
+| R-T58 | ① | 판정한 회차 취소·연기 요청의 최종 반려(2027-01-01… | ① REJECTED이고 사유가 보이며 미룸이 풀리고 건이 닫힌다. 새 요청을 낼 수 있다 | 자동 시험 | A | 시험: services/ops-svc/test/event-cancellation-final-rejection.test.ts |
+| R-T58 | ② | 판정한 회차 취소·연기 요청의 최종 반려(2027-01-01… | ② REJECTED이고 사유가 보이며 미룸이 풀리고 건이 닫힌다. 새 요청을 낼 수 있다 | 자동 시험 | A | 시험: services/ops-svc/test/event-cancellation-final-rejection.test.ts |
+| R-T58 | ③ | 판정한 회차 취소·연기 요청의 최종 반려(2027-01-01… | ③ REJECTED이고 사유가 보이며 미룸이 풀리고 건이 닫힌다. 새 요청을 낼 수 있다 | 자동 시험 | A | 시험: services/ops-svc/test/event-cancellation-final-rejection.test.ts |
+| R-T58 | ④ | 판정한 회차 취소·연기 요청의 최종 반려(2027-01-01… | ④ 거절하고 그대로다 | 자동 시험 | A | 시험: services/ops-svc/test/event-cancellation-final-rejection.test.ts |
+| R-T58 | ⑤ | 판정한 회차 취소·연기 요청의 최종 반려(2027-01-01… | ⑤ 거절하고 그대로다 | 자동 시험 | A | 시험: services/ops-svc/test/event-cancellation-final-rejection.test.ts |
+| R-T58 | ⑥ | 판정한 회차 취소·연기 요청의 최종 반려(2027-01-01… | ⑥ 거절하고 그대로다 | 자동 시험 | A | 시험: services/ops-svc/test/event-cancellation-final-rejection.test.ts |
+| R-T58 | ⑦ | 판정한 회차 취소·연기 요청의 최종 반려(2027-01-01… | ⑦ 하나만 되고 미룸이 남지 않는다 | 자동 시험 | A | 시험: services/ops-svc/test/event-cancellation-final-rejection.test.ts |
+| R-T58 | ⑧ | 판정한 회차 취소·연기 요청의 최종 반려(2027-01-01… | ⑧ 진행 중으로 맞추고 409 | 자동 시험 | A | 시험: services/ops-svc/test/event-cancellation-final-rejection.test.ts |
+| R-T58 | ⑨ | 판정한 회차 취소·연기 요청의 최종 반려(2027-01-01… | ⑨ 끝나고 경고를 남긴다 | 자동 시험 | A | 시험: services/ops-svc/test/event-cancellation-final-rejection.test.ts |
+| R-T58 | ⑩ | 판정한 회차 취소·연기 요청의 최종 반려(2027-01-01… | ⑩ commander만, 400 | 자동 시험 | A | 시험: services/ops-svc/test/event-cancellations-http.test.ts |
+| R-T58 | ⑪ | 판정한 회차 취소·연기 요청의 최종 반려(2027-01-01… | ⑪만들지 않거나 하나만 이긴다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/event-refund.int.test.ts |
+| R-T58 | ⑫ | 판정한 회차 취소·연기 요청의 최종 반려(2027-01-01… | ⑫만들지 않거나 하나만 이긴다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/event-refund.int.test.ts |
+| R-T58 | ⑬ | 판정한 회차 취소·연기 요청의 최종 반려(2027-01-01… | ⑬ 총괄 책임자에게만 보인다 | 자동 시험 | A | 시험: apps/console-host/src/pages/cancellation/ui/cancellation-writes.test.mjs |
 | R-T14 | — | 판매 승인 전 공연 URL 직접 접근 | 404 또는 비공개 안내가 나오고, 대기열에 들어갈 수 없다 | 자동 시험 | A | 시험: services/core-svc/test/event-summary.http.test.ts, services/queue-svc/test/entry-cases.ts |
 | R-T15 | — | 결제 직전 화면 | 판매자 이름과 중개자 고지 문장이 보이고, 글씨 크기 규칙을 통과한다 | 자동 시험 | A | 시험: apps/web/src/_pages/checkout/model/checkout-seller-notice.test.mjs, apps/web/src/shared/config/broker-notice.test.mj… |
 | R-T16 | ⑲ | 공연예술통합전산망 시뮬레이터 하루 장애 | ⑲ ). 같은 판 번호로 다시 돌아도 늘지 않고, 새 판 번호·재개·멈춤 아님·멈춤 여부 모름에서는 그 규칙대로 다시 재거나 내지 않는다( | 자동 시험 | A | 시험: services/core-svc/test/f0716-g3b-kopis-pause-alert.test.ts |

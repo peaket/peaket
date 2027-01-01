@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 312 | 7 | 5 | 0 | 6 | 7 | 0 | 24 | 2 | 363 |
-| 합계 | 312 | 7 | 5 | 0 | 6 | 7 | 0 | 24 | 2 | 363 |
+| B | 326 | 9 | 5 | 0 | 6 | 7 | 0 | 24 | 2 | 379 |
+| 합계 | 326 | 9 | 5 | 0 | 6 | 7 | 0 | 24 | 2 | 379 |
 
 ## docs/features/control-tower.md
 
@@ -213,6 +213,22 @@
 | C-T80 | ⑧ | 대기실 공지의 다음 안내 시각(2026-12-31, ADR-0709):… | ⑧ 고른 시각만 실리고, 지난 시각은 다시 고르게 한다 | 자동 시험 | B | 시험: apps/console-host/src/pages/commands/model/command-form-extra.test.mjs |
 | C-T80 | ⑨ | 대기실 공지의 다음 안내 시각(2026-12-31, ADR-0709):… | ⑨ 고른 시각만 실리고, 지난 시각은 다시 고르게 한다 | 자동 시험 | B | 시험: apps/console-host/src/entities/command/model/next-notice.test.mjs |
 | C-T80 | ⑩ | 대기실 공지의 다음 안내 시각(2026-12-31, ADR-0709):… | ⑩ 고른 시각만 실리고, 지난 시각은 다시 고르게 한다 | 자동 시험 | B | 시험: apps/console-host/src/pages/dashboard/ui/live/entry-hold.test.mjs |
+| C-T81 | ① | 입장 일시정지는 정상일 때만 저절로 풀린다(2027-01-01… | ① 풀기를 보낸 뒤 AUTO_EXPIRED | 자동 시험 | B | 시험: services/ops-svc/test/pause-release.test.ts |
+| C-T81 | ② | 입장 일시정지는 정상일 때만 저절로 풀린다(2027-01-01… | ② 멈춘 채이고 까닭이 남으며, 나으면 연다 | 자동 시험 | B | 시험: services/ops-svc/test/pause-release.test.ts |
+| C-T81 | ③ | 입장 일시정지는 정상일 때만 저절로 풀린다(2027-01-01… | ③ 멈춘 채이고 까닭이 남으며, 나으면 연다 | 자동 시험 | B | 시험: services/ops-svc/test/pause-release.test.ts |
+| C-T81 | ④ | 입장 일시정지는 정상일 때만 저절로 풀린다(2027-01-01… | ④ 멈춘 채이고 까닭이 남으며, 나으면 연다 | 자동 시험 | B | 시험: services/ops-svc/test/pause-release.test.ts |
+| C-T81 | ⑤ | 입장 일시정지는 정상일 때만 저절로 풀린다(2027-01-01… | ⑤ 사람 쪽이 남는다 | 자동 시험 | B | 시험: services/ops-svc/test/pause-release.test.ts |
+| C-T81 | ⑥ | 입장 일시정지는 정상일 때만 저절로 풀린다(2027-01-01… | ⑥ 사람 쪽이 남는다 | 자동 시험 | B | 시험: services/ops-svc/test/pause-release.test.ts |
+| C-T81 | ⑦ | 입장 일시정지는 정상일 때만 저절로 풀린다(2027-01-01… | ⑦ 앞 명령은 풀지 않고 끝난다 | 자동 시험 | B | 시험: services/ops-svc/test/pause-release.test.ts |
+| C-T81 | ⑧ | 입장 일시정지는 정상일 때만 저절로 풀린다(2027-01-01… | ⑧ 필수 항목이 통과해야 연다 | 자동 시험 | B | 시험: services/ops-svc/test/pause-release.test.ts |
+| C-T81 | ⑨ | 입장 일시정지는 정상일 때만 저절로 풀린다(2027-01-01… | ⑨ 없으면 정상이 아니다 | 자동 시험 | B | 시험: services/ops-svc/test/pause-release.test.ts |
+| C-T81 | ⑩ | 입장 일시정지는 정상일 때만 저절로 풀린다(2027-01-01… | ⑩ 멈춘 채이고 지난 시간을 낸다 | 자동 시험 | B | 시험: services/admission-ctrl/test-int/leader-store.int.test.ts, services/admission-ctrl/test/pause-overdue.test.ts |
+| C-T81 | ⑪ | 입장 일시정지는 정상일 때만 저절로 풀린다(2027-01-01… | ⑪ ops-svc가 살아 있으면 바로, 죽었으면 60초 뒤 울린다 | ID만 | B | 시험: services/admission-ctrl/test-int/leader-store.int.test.ts, services/admission-ctrl/test/pause-overdue.test.ts 외 2곳 |
+| C-T81 | ⑫ | 입장 일시정지는 정상일 때만 저절로 풀린다(2027-01-01… | ⑫ 한 번만 남고 늘리면 비운다 | 자동 시험 | B | 시험: services/ops-svc/test-int/f021-control-ledger.int.test.ts |
+| C-T82 | ① | 오픈 중의 결제·입장 SEV2만 호출한다(2027-01-01… | ① 규모와 관계없이 진행 중이고, 읽은 시각이 그대로다 | 자동 시험 | B | 시험: services/ops-svc/test/onsale-window.test.ts |
+| C-T82 | ② | 오픈 중의 결제·입장 SEV2만 호출한다(2027-01-01… | ② 오픈 중이거나 신호를 믿지 못할 때 결제·입장만 울린다 | ID만 | B | 시험: services/ops-svc/test/onsale-window.test.ts, tools/ci/alertmanager-config.test.mjs 외 1곳 |
+| C-T82 | ③ | 오픈 중의 결제·입장 SEV2만 호출한다(2027-01-01… | ③ 빠지거나 없는 이름이 0개다 | 자동 시험 | B | 시험: tools/ci/paging-alerts.test.mjs |
+| C-T82 | ④ | 오픈 중의 결제·입장 SEV2만 호출한다(2027-01-01… | ④ 온콜로만 간다 | 자동 시험 | B | 시험: tools/ci/alertmanager-config.test.mjs |
 
 ## docs/security/asvs/control-tower.md
 
