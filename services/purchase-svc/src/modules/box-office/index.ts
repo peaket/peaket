@@ -5,6 +5,7 @@ export { type CustomerRefund, type PaperTicketPrint, WalkupSales } from './appli
 export { WalkupSaleRunner } from './application/walkup-sale-runner.js';
 export { SettleWalkupSale } from './application/settle-walkup-sale.js';
 export { DrizzleWalkupSaleStore, walkupSalePresence } from './adapters/db/drizzle-walkup-sale-store.js';
+export { boxOfficeStaffRetentionTask } from './adapters/db/drizzle-box-office-staff-retention.js';
 export { MemoryWalkupSaleStore } from './adapters/memory-walkup-sale-store.js';
 export { GrpcOnsitePayments } from './adapters/grpc-onsite-payments.js';
 export { GrpcExchangeTickets } from './adapters/grpc-exchange-tickets.js';

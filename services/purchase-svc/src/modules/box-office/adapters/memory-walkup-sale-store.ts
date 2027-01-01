@@ -296,7 +296,7 @@ export class MemoryWalkupSaleStore implements WalkupSaleStore {
 
   async sellerTallies(eventId: string): Promise<SellerTally[]> {
     const ended = this.#of(eventId).filter((s) => s.status === 'SOLD' || s.status === 'CANCELED');
-    return [...new Set(ended.map((s) => s.sellerAccountId))].sort().map((sellerAccountId) => {
+    return [...new Set(ended.flatMap((s) => s.sellerAccountId ?? []))].sort().map((sellerAccountId) => {
       const own = ended.filter((s) => s.sellerAccountId === sellerAccountId);
       return {
         sellerAccountId,

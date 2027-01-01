@@ -1078,7 +1078,7 @@ erDiagram
         text kind "RESERVED|RELEASED|RESCHEDULED|INVITED|TICKET_ISSUED|PRINTED|REISSUED|RECLAIMED|EVENT_CANCELLED|PERSONAL_DATA_CLEARED"
         uuid_array reservation_ids
         uuid invitation_id
-        uuid actor_account_id "서버가 스스로 한 것이면 비움"
+        uuid actor_account_id "서버가 스스로 한 것이면 비움. 직원이 뽑은 기록(PRINTED·REISSUED)은 회차가 끝나고 1년 뒤 정비가 비운다(0073)"
         text device_id
         text detail "까닭 코드"
         timestamptz occurred_at
@@ -1093,7 +1093,7 @@ erDiagram
     walkup_sale {
         uuid id PK "매표소 판매 한 건. seat_sale.order_id, 결제 원장의 order_id, 티켓의 order_id가 이 값이다"
         uuid event_id "색인 walkup_sale_event_idx (event_id, created_at)"
-        uuid seller_account_id "판 매표 담당. 잡아 둔(HELD) 판매는 회차와 담당자마다 하나(부분 유일 색인 walkup_sale_held_key)"
+        uuid seller_account_id "판 매표 담당. 잡아 둔(HELD) 판매는 회차와 담당자마다 하나(부분 유일 색인 walkup_sale_held_key). 회차가 끝나고 1년 뒤 정비가 비운다(0073, ADR-0719 결정 6)"
         text device_id "매표 기기"
         text status "HELD|COLLECTING|SOLD|RELEASED|CANCELED"
         int amount "서버가 계산한 금액(원)"
@@ -1132,7 +1132,7 @@ erDiagram
         uuid event_id
         uuid sale_id "켜기·열기·닫기면 비움"
         text kind "ENABLED|DISABLED|OPENED|CLOSED|HELD|COLLECTING|STOP_REQUESTED|SOLD|RELEASED|TICKETS_ISSUED|PRINTED|REISSUED|CANCELED|REFUND_DONE|REFUND_FAILED|REFUND_RESENT|REFUND_CONFIRMED(끝의 둘은 결제 도구, 0060)"
-        uuid actor_account_id "서버가 스스로 한 것이면 비움"
+        uuid actor_account_id "서버가 스스로 한 것이면 비움. 직원이 한 것(ENABLED·DISABLED 말고)은 회차가 끝나고 1년 뒤 정비가 비운다(0073)"
         text device_id
         int amount
         text detail "까닭 코드"
@@ -4653,7 +4653,7 @@ erDiagram
 | 주민등록번호, 신용카드 번호, 은행 계좌번호, 생체 인식 정보 | 주민등록번호·신용카드 번호·생체 인식 정보는 받지 않는다. 은행 계좌번호는 환불·배상·정산 때 받아 결제사·송금 요청에 바로 넘기고 저장하지 않는다(아래 '환불·배상·정산 계좌' 행). 결제사가 입금용으로 발급한 가상계좌 번호는 이용자의 계좌가 아니다. 이 번호는 아래 '가상계좌 입금 안내' 행을 따른다 | 일체 저장하지 않는다 |
 | 모바일 월렛 기기 개인키 | 클라이언트 브라우저의 WebCrypto API로 만든 추출 불가(non-exportable) 키로 브라우저 프로필에 저장한다(하드웨어 보관 아님, ADR-0050 결정 1). 서버에는 단말 공개키만 등록한다 | 티켓 재발급, 양도, 돌려주기, 회수, 예매 취소 때 바로 폐기 목록에 올린다. 재발급은 입장 시작 전이면 재인증 뒤 티켓당 24시간에 1회, 입장 시작 뒤면 현장 부스에서만 한다 |
 | 현장 스태프 초대 이메일 | 별도 필드 암호화 없이 스토리지 레벨 암호화(P2)를 쓴다 | 초대를 수락하거나 초대 유효기간이 끝나면 바로 영구 파기 |
-| 현장 스태프 권한 배정 이력 (계정 ID, 할당 역할, 유효 시간대) | 스토리지 레벨 암호화(P2)를 쓴다 | 그 공연 회차가 끝난 때부터 1년간 보존한다(현장 스캔과 입장 분쟁의 소명에 대응하려는 자체 기준). 스캔 기록(ADR-0051)과 종이 교환 기록(`paper_exchange_log`, ADR-0719 결정 10) 속 스태프 계정 ID도 같은 1년 뒤 지운다. 배정과 그 스캐너 세션은 identity의 정비 일 `staff-assignment-purge`가 지운다. 회차가 끝난 때를 모르는 DB라 배정의 유효 끝(`valid_until`)부터 센다 [가정]. 스캔 기록의 칸은 ticket의 정비 일 `scan-staff-retention`이, 종이 교환 기록의 칸은 `paper-exchange-staff-retention`이 비운다. 입장 마감(없으면 마지막 스캔, 종이 교환 기록은 그것도 없으면 마지막 기록)부터 세고, 보전 표시(`entry_record_hold`)가 있는 회차는 남긴다 |
+| 현장 스태프 권한 배정 이력 (계정 ID, 할당 역할, 유효 시간대) | 스토리지 레벨 암호화(P2)를 쓴다 | 그 공연 회차가 끝난 때부터 1년간 보존한다(현장 스캔과 입장 분쟁의 소명에 대응하려는 자체 기준). 스캔 기록(ADR-0051)과 종이 교환 기록(`paper_exchange_log`, ADR-0719 결정 10), 매표소 기록(purchase의 `walkup_sale`·`walkup_sale_event`·`seat_reservation_event`, ADR-0719 결정 6) 속 스태프 계정 ID도 같은 1년 뒤 지운다. 배정과 그 스캐너 세션은 identity의 정비 일 `staff-assignment-purge`가 지운다. 회차가 끝난 때를 모르는 DB라 배정의 유효 끝(`valid_until`)부터 센다 [가정]. 스캔 기록의 칸은 ticket의 정비 일 `scan-staff-retention`이, 종이 교환 기록의 칸은 `paper-exchange-staff-retention`이 비운다. 입장 마감(없으면 마지막 스캔, 종이 교환 기록은 그것도 없으면 마지막 기록)부터 세고, 보전 표시(`entry_record_hold`)가 있는 회차는 남긴다. 매표소 기록의 칸은 purchase의 정비 일 `box-office-staff-retention`이 비운다. purchase DB는 회차가 끝난 때를 몰라 직원의 마지막 기록부터 세고(직원은 종료 2시간 뒤까지만 일할 수 있다 [가정]), 연기한 회차는 바뀐 시작부터 센다. 끝나지 않은 결제·환불·종이 표 배상·회차 취소가 있거나 그 회차의 주문에 보전 표시(`retention.order_hold`)가 있으면 남긴다. 입장 기록의 보전 표시는 ticket DB에 있어 보지 않는다. 기획사 관리자의 계정(매표소 켜기, 유보석·초대권 만들기)과 배상을 접수한 관리 계정은 현장 스태프가 아니라 비우지 않는다 |
 | 부스 본인확인 대조 기록 (계정 ID, 티켓 ID, 일치 여부, 시각) | 스토리지 레벨 암호화(P2). 연계정보 원문은 받자마자 버리고 `ci_hmac` 대조 결과만 남긴다 | 공연 회차 종료 뒤 1년 [가정] (부스 재발급 분쟁 소명용 자체 기준). identity의 정비 일 `booth-reverification-purge`가 지운다. 대조는 공연 당일 현장에서만 하므로 대조한 때 + 1년 하루로 센다 [가정]. 이의 제기·소명이 열린 계정의 기록은 남긴다 |
 | 예매 취소 및 환불 집행 기록 | 스토리지 레벨 암호화(P2)를 쓴다 | 전자상거래법 시행령 §6①2·3에 따라 계약·청약철회 및 대금결제에 관한 기록으로 5년간 보존한다 |
 | 환불·배상·정산 계좌 | 저장하지 않는다. 결제사 취소·송금·지급대행(결제사가 PEAKET 대신 파트너 정산 계좌로 판매 대금을 보내는 서비스) 등록 요청에 바로 넘기고, 은행·끝 4자리와 결과만 남긴다(POL-014, POL-039) | 끝 4자리와 송금 결과는 배상 지급 기록으로 5년 보존한다 |

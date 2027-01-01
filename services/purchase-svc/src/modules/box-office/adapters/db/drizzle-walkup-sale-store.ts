@@ -28,7 +28,7 @@ class Rollback<T> extends Error {
 interface SaleRow {
   id: string;
   event_id: string;
-  seller_account_id: string;
+  seller_account_id: string | null;
   device_id: string;
   status: WalkupSaleStatus;
   amount: number;
@@ -86,7 +86,7 @@ function saleOf(r: SaleRow): WalkupSale {
   return {
     saleId: r.id,
     eventId: r.event_id,
-    sellerAccountId: r.seller_account_id,
+    ...(r.seller_account_id !== null ? { sellerAccountId: r.seller_account_id } : {}),
     deviceId: r.device_id,
     status: r.status,
     seats: r.seats.map(seatOf),
@@ -493,7 +493,7 @@ export class DrizzleWalkupSaleStore implements WalkupSaleStore {
   async sellerTallies(eventId: string): Promise<SellerTally[]> {
     const r = await this.#db.execute(sql`
       select seller_account_id, count(*)::int as sales, count(*) filter (where cancel_reason in ('MISTAKE', 'CUSTOMER'))::int as canceled, sum(issue_generation - 1)::int as reissues
-        from walkup_sale where event_id = ${eventId}::uuid and status in ('SOLD', 'CANCELED') group by seller_account_id order by seller_account_id`);
+        from walkup_sale where event_id = ${eventId}::uuid and seller_account_id is not null and status in ('SOLD', 'CANCELED') group by seller_account_id order by seller_account_id`);
     return (r.rows as { seller_account_id: string; sales: number; canceled: number; reissues: number }[]).map((x) => ({ sellerAccountId: x.seller_account_id, saleCount: x.sales, canceledCount: x.canceled, reissueCount: x.reissues }));
   }
 

@@ -93,6 +93,11 @@ GRANT SELECT ("reprocessed_at"), DELETE ON "held_event" TO "purchase_maintenance
 GRANT SELECT ("account_ref", "operation", "idempotency_key", "created_at"), DELETE ON "order_idempotency" TO "purchase_maintenance";
 -- 통계 스냅샷은 하루 한 번 넣고 90일 지난 행을 지운다(docs/data.md §2 '정비 역할이 도는 일과 권한'). 읽는 칸은 찍은 시각뿐이다.
 GRANT SELECT ("taken_at"), INSERT, DELETE ON "stat_snapshot" TO "purchase_maintenance";
+-- 매표소 기록의 직원 계정 ID 비우기(회차 종료 뒤 1년, ADR-0719 결정 6). 비울 회차는 함수가 정하고, 정비 역할은 그 칸을 읽거나 바로 고치지 못한다
+REVOKE ALL ON FUNCTION public.peaket_box_office_staff_due(), public.peaket_box_office_staff_clear(uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.peaket_box_office_staff_due(), public.peaket_box_office_staff_clear(uuid[]) TO "purchase_maintenance";
+REVOKE ALL ON FUNCTION public.peaket_erasure_record(uuid, jsonb, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.peaket_erasure_record(uuid, jsonb, jsonb) TO "purchase_maintenance";
 
 -- 부푼 인덱스 확인용 pgstattuple은 슈퍼유저만 설치할 수 있고 함수의 실행 권한도 슈퍼유저만 줄 수 있다.
 -- 권한이 없으면(42501) 이 둘만 건너뛰고 알림을 남긴다. 다른 오류는 잡지 않는다(docs/devops.md §7.2 '도구 판정과 실행기 계약').

@@ -26,7 +26,8 @@ export const walkupSale = pgTable(
     // 결제 원장(payment-svc)의 주문 ID이고 seat_sale.order_id다
     id: uuid('id').primaryKey(),
     eventId: uuid('event_id').notNull(),
-    sellerAccountId: uuid('seller_account_id').notNull(),
+    // 회차가 끝나고 1년 뒤 정비가 비운다(0073). 그 전에는 꼭 있다
+    sellerAccountId: uuid('seller_account_id'),
     deviceId: text('device_id').notNull(),
     status: text('status').notNull(),
     amount: integer('amount').notNull(),
@@ -111,7 +112,7 @@ export const walkupSaleEvent = pgTable(
     // 켜기·열기·닫기는 판매가 없다
     saleId: uuid('sale_id'),
     kind: text('kind').notNull(),
-    // 실행기가 한 일은 비운다
+    // 실행기가 한 일은 비운다. 직원이 한 일은 회차가 끝나고 1년 뒤 정비가 비운다(0073)
     actorAccountId: uuid('actor_account_id'),
     deviceId: text('device_id'),
     amount: integer('amount'),

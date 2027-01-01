@@ -54,6 +54,7 @@ import {
   StartCompensation,
   type AvroOrderEventCodec,
 } from './modules/booking/index.js';
+import { boxOfficeStaffRetentionTask } from './modules/box-office/index.js';
 import {
   CancelTicket,
   CancelTicketEventRefund,
@@ -454,6 +455,8 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
       ...orderBuyerRetentionTasks(o.serviceDatabase, clock),
       // 탈퇴한 사람의 한도 잇기 연결은 판매가 끝나면 지운다(ADR-0633)
       withdrawnBuyerPurgeTask(new DrizzleWithdrawnBuyers(o.serviceDatabase), clock),
+      // 매표소 기록의 직원 계정 ID는 회차가 끝나고 1년 뒤 비운다(ADR-0719 결정 6)
+      boxOfficeStaffRetentionTask(o.maintenanceDatabase, clock),
       seatHoldPurgeTask({ store: new DrizzleSeatHoldRetention(o.serviceDatabase, clock), seatMap: o.seatMap, clock, logger: taskLogger }),
       orderExpiryStaleTask({
         store: { staleOrderBatch: (r) => bound().orderExpiryStore.staleOrderBatch(r) },

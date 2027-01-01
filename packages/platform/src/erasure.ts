@@ -93,6 +93,14 @@ const SEPARATED_INQUIRY_BODY = '분리 보관한 문의 내용입니다';
 const NO_CASE_OF_CLUSTER = 'not exists (select 1 from fraud_case c where c.cluster_id = k.id)';
 const EVENTS_WITH_CASE = 'select c.event_id from fraud_case c where c.event_id = any($1::uuid[])';
 
+/** 첫 단계가 세 표를 모두 비우고 나머지 단계는 비울 것이 없다. 표마다 나눈 것은 기록과 남은 행 세기를 위해서다 */
+const boxOfficeStaff = (table: string, has: string): ErasureStep => ({
+  table,
+  method: 'CLEAR',
+  apply: 'select public.peaket_box_office_staff_clear((select array_agg(x) from unnest($1::uuid[]) as x))',
+  pending: `select count(*)::int as n from ${table} where event_id = any($1::uuid[]) and ${has}`,
+});
+
 const SESSIONS_OF = '(select id from session where account_id = any($1::uuid[]))';
 
 /** 서비스마다 다시 지울 수 있는 대상. 단계는 적힌 차례로 한 트랜잭션에서 돈다 */
@@ -162,6 +170,15 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
     'order-buyer': {
       refKind: 'ROW',
       steps: [clear('purchase_order', 'buyer_name = null, buyer_phone = null', `id = any($1::uuid[]) and ${HAS_BUYER}`), byId('retention.order_buyer', 'order_id')],
+    },
+    // 매표소 기록 속 직원 계정 ID(회차 종료 뒤 1년, ADR-0719 결정 6). ID는 회차다. 정비 역할은 그 칸을 읽지 못해 좁은 함수(purchase 0073)가 기한·보전을 다시 보고 세 표를 한꺼번에 비운다
+    'box-office-staff': {
+      refKind: 'ROW',
+      steps: [
+        boxOfficeStaff('walkup_sale', 'seller_account_id is not null'),
+        boxOfficeStaff('walkup_sale_event', "actor_account_id is not null and kind not in ('ENABLED', 'DISABLED')"),
+        boxOfficeStaff('seat_reservation_event', "actor_account_id is not null and kind in ('PRINTED', 'REISSUED')"),
+      ],
     },
   },
   'core-svc': {

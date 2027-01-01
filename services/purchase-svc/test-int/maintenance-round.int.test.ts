@@ -28,7 +28,7 @@ vi.mock(import('@peaket/platform'), async (importOriginal) => {
 
 /** 서비스 역할 연결이나 좌석 Redis로 도는 일. 나머지는 모두 정비 연결로 돌려 본다(새 일이 조용히 빠지지 않게) */
 const SERVICE_ROLE_TASKS = ['retire-seat-events', 'order-expiry-stale', 'order-buyer-separate', 'order-buyer-retention', 'withdrawn-buyer-purge', 'seat-hold-purge'];
-const MAINTENANCE_TASKS = ['outbox-partitions-ensure', 'outbox-partitions-drop', 'idempotency-records-delete', 'held-events-delete', 'stat-snapshot', 'seat_hold-partitions-ensure', 'order-history-check'];
+const MAINTENANCE_TASKS = ['outbox-partitions-ensure', 'outbox-partitions-drop', 'idempotency-records-delete', 'held-events-delete', 'stat-snapshot', 'seat_hold-partitions-ensure', 'order-history-check', 'box-office-staff-retention'];
 
 let container: PostgresContainer | undefined;
 let s: ServiceStage;
@@ -87,7 +87,7 @@ async function relayTasks(clock: Clock, databases: { maintenanceDatabase: Databa
   return { relay, tasks: given(maintenanceMetrics(new PlatformMetrics('purchase-svc').registry, 'purchase-svc')) };
 }
 
-test('[ASVS v5.0.0-13.2.2] BAS-060 FMT ⑤ purchase: 릴레이가 넘긴 정비 연결의 일 일곱이 정비 로그인으로 실패 없이 돌아 기한 지난 주문 멱등 기록·통계 스냅샷을 지우고, 어제 이력이 어긋난 주문 하나를 찾으며, 정비 로그인은 예매자 칸을 읽지 못한다', async () => {
+test('[ASVS v5.0.0-13.2.2] BAS-060 FMT ⑤ purchase: 릴레이가 넘긴 정비 연결의 일 여덟이 정비 로그인으로 실패 없이 돌아 기한 지난 주문 멱등 기록·통계 스냅샷을 지우고, 어제 이력이 어긋난 주문 하나를 찾으며, 정비 로그인은 예매자 칸을 읽지 못한다', async () => {
   await insertIdempotency(s.owner, 'order_idempotency', 'CREATE_ORDER', '3 days');
   const keptKey = await insertIdempotency(s.owner, 'order_idempotency', 'CREATE_ORDER', '1 hour');
   await insertSnapshot(s.owner, 'fmt_old', '91 days');

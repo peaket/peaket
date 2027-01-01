@@ -39,7 +39,8 @@ export interface WalkupSeat {
 export interface WalkupSale {
   readonly saleId: string;
   readonly eventId: string;
-  readonly sellerAccountId: string;
+  /** 판 담당자. 회차가 끝나고 1년이 지나 비웠으면 없다(ADR-0719 결정 6) */
+  readonly sellerAccountId?: string;
   readonly deviceId: string;
   readonly status: WalkupSaleStatus;
   readonly seats: readonly WalkupSeat[];

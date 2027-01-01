@@ -1,4 +1,4 @@
-// BAS-060 V-T32 ⑰ 정비·파기 역할은 Outbox에 파기 기록만 적는다(ADR-0555, ADR-0458). 실제 DB의 거절은 네 서비스의 통합 시험이 본다.
+// BAS-060 V-T32 ⑰ 정비·파기 역할은 Outbox에 파기 기록만 적는다(ADR-0555, ADR-0458). 실제 DB의 거절은 다섯 서비스의 통합 시험이 본다.
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (f) => readFileSync(join(ROOT, f), 'utf8').replaceAll('\r\n', '\n');
-const FILES = { core: 'services/core-svc/migrations/0147_production_image_record_retention.sql', payment: 'services/payment-svc/migrations/0052_erasure_record_function.sql', ops: 'services/ops-svc/migrations/0122_erasure_record_retention_hold.sql', ticket: 'services/ticket-svc/migrations/0073_paper_exchange_staff_retention.sql' };
+const FILES = { core: 'services/core-svc/migrations/0147_production_image_record_retention.sql', payment: 'services/payment-svc/migrations/0052_erasure_record_function.sql', ops: 'services/ops-svc/migrations/0122_erasure_record_retention_hold.sql', ticket: 'services/ticket-svc/migrations/0073_paper_exchange_staff_retention.sql', purchase: 'services/purchase-svc/migrations/0073_box_office_staff_retention.sql' };
 const bare = (sql) => sql.replace(/--[^\n]*/g, '');
 const CREATE = /CREATE (?:OR REPLACE )?FUNCTION public\.peaket_erasure_record\(/;
 const functionOf = (svc) => {
@@ -17,10 +17,11 @@ const functionOf = (svc) => {
 };
 const common = (svc) => functionOf(svc).replace(/-- 허용 대상 시작[\s\S]*?-- 허용 대상 끝/, '').replaceAll(`'${svc}-svc`, "'x-svc");
 
-test('[ASVS v5.0.0-13.2.2] V-T32 ⑰ 네 서비스의 함수는 허용 대상만 다르고, 주인 권한·고정 경로로 돌며 PUBLIC에서 거둔다', () => {
+test('[ASVS v5.0.0-13.2.2] V-T32 ⑰ 다섯 서비스의 함수는 허용 대상만 다르고, 주인 권한·고정 경로로 돌며 PUBLIC에서 거둔다', () => {
   assert.equal(common('payment'), common('core'));
   assert.equal(common('ops'), common('core'));
   assert.equal(common('ticket'), common('core'));
+  assert.equal(common('purchase'), common('core'));
   assert.match(common('core'), /SECURITY DEFINER\nSET search_path = pg_catalog, pg_temp\n/);
   assert.doesNotMatch(common('core'), /\bEXECUTE\b/, '받은 값으로 문장을 만들지 않는다');
   assert.deepEqual([...common('core').matchAll(/INSERT INTO (\S+)/g)].map((m) => m[1]), ['public.outbox']);

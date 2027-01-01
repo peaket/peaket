@@ -449,6 +449,13 @@
       "when": 1798200000072,
       "tag": "0072_reserved_seats_validate",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798786800000,
+      "tag": "0073_box_office_staff_retention",
+      "breakpoints": true
     }
   ]
 }
