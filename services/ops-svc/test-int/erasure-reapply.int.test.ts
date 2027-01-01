@@ -25,6 +25,7 @@ import { migratePayment } from '../../payment-svc/scripts/migrate.mjs';
 import { paymentRetentionTasks } from '../../payment-svc/src/maintenance-tasks.js';
 import { migratePurchase } from '../../purchase-svc/scripts/migrate.mjs';
 import { DrizzleOrderBuyerRetention, orderBuyerRetentionTasks } from '../../purchase-svc/src/modules/booking/adapters/db/drizzle-order-buyer-retention.js';
+import { boxOfficeStaffRetentionTask } from '../../purchase-svc/src/modules/box-office/index.js';
 import { DrizzleSeatHoldRetention, seatHoldPurgeTask } from '../../purchase-svc/src/modules/inventory/index.js';
 import { migrateTicket } from '../../ticket-svc/scripts/migrate.mjs';
 import { DrizzleTransferStore } from '../../ticket-svc/src/modules/ticket/adapters/db/drizzle-transfer-store.js';
@@ -57,6 +58,8 @@ const oldEvent = (months: number) => {
 const SCANS = { dropped: oldEvent(-3), held: oldEvent(-2), mixed: oldEvent(-2), late: oldEvent(-1), odd: '00000000-0000-4000-8000-0000000000e1', fresh: uuidv7(clock) };
 /** 스캔 기록은 남고 그 안의 스태프 계정 ID만 비우는 회차(끝난 지 1년이 지났다) */
 const STAFFED = '00000000-0000-4000-8000-0000000000e2';
+/** 매표소에서 판 회차(끝난 지 1년이 지났다). 판매는 남고 직원 계정 ID만 비운다 */
+const BOX_OFFICE_SOLD = randomUUID();
 /** 홀드 원장이 있는 회차: 판매가 끝난 지 90일이 지난 것과 아직인 것 */
 const HELD_SEATS = { ended: uuidv7(fakeClock({ now: NOW - 120 * DAY })), selling: uuidv7(fakeClock({ now: NOW - 119 * DAY })) };
 const EMAIL = 'gone-person@example.com';
@@ -191,6 +194,12 @@ beforeAll(async () => {
   await seedRow(live['ticket-svc'], 'entry_record_hold', { event_id: SCANS.held, reason: 'INVESTIGATION' });
 
   await seedRow(live['ticket-svc'], 'scan_event', { event_id: STAFFED, staff_account_id: randomUUID(), received_at: ago(400) });
+  const exchangedTicketId = randomUUID();
+  await seedRow(live['ticket-svc'], 'ticket', { id: exchangedTicketId, event_id: STAFFED, account_id: KEPT, payer_account_id: KEPT, status: 'ISSUED', created_at: ago(400) });
+  await seedRow(live['ticket-svc'], 'paper_exchange_log', { ticket_id: exchangedTicketId, event_id: STAFFED, action: 'EXCHANGED', staff_account_id: randomUUID(), created_at: ago(400) });
+  await seedRow(live['purchase-svc'], 'walkup_sale', { event_id: BOX_OFFICE_SOLD, status: 'SOLD', seller_account_id: randomUUID(), sold_at: ago(400), created_at: ago(400) });
+  await seedRow(live['purchase-svc'], 'walkup_sale_event', { event_id: BOX_OFFICE_SOLD, kind: 'PRINTED', actor_account_id: randomUUID(), device_id: 'device-1', occurred_at: ago(400) });
+  await seedRow(live['purchase-svc'], 'seat_reservation_event', { event_id: BOX_OFFICE_SOLD, kind: 'PRINTED', reservation_ids: [], actor_account_id: randomUUID(), device_id: 'device-1', occurred_at: ago(400) });
   for (const locked of [false, true]) await seedRow(live['ticket-svc'], 'fraud_transfer_lock', { locked, expires_at: ago(40) });
 
   // 현장 스태프 배정과 부스 대조: 1년이 지난 것, 아직인 것
@@ -277,6 +286,7 @@ beforeAll(async () => {
   await purgeImageViews(core, NOW, 100);
   await new DrizzleOrderBuyerRetention(live['purchase-svc'], clock).add(GONE);
   for (const t of orderBuyerRetentionTasks(live['purchase-svc'], clock)) await t.run();
+  await boxOfficeStaffRetentionTask(live['purchase-svc'], clock).run();
   const saleEnds: Record<string, number> = { [HELD_SEATS.ended]: NOW - 91 * DAY, [HELD_SEATS.selling]: NOW };
   // type-escape: 정비는 판매 종료만 읽는다 V-T32
   const seatMap = { config: async (eventId: string) => ({ saleEndsAtMs: saleEnds[eventId] }) as never };
@@ -387,6 +397,9 @@ describe('V-T32 파기 기록과 다시 지우기(실제 DB)', () => {
     for (const t of ['scan_event', 'scanner_change']) expect((await restored['ticket-svc'].pool.query<{ e: string }>(`select event_id::text as e from ${t} where event_id <> $1 order by 1`, [STAFFED])).rows.map((r) => r.e), t).toEqual([SCANS.held, SCANS.fresh].sort());
     // 스태프 계정 ID는 스캔 기록을 남기고 그 칸만 비운다
     expect((await restored['ticket-svc'].pool.query('select staff_account_id from scan_event where event_id = $1', [STAFFED])).rows).toEqual([{ staff_account_id: null }]);
+    expect((await restored['ticket-svc'].pool.query('select staff_account_id from paper_exchange_log where event_id = $1', [STAFFED])).rows).toEqual([{ staff_account_id: null }]);
+    const boxOfficeStaff = await restored['purchase-svc'].pool.query('select seller_account_id as who from walkup_sale where event_id = $1 union all select actor_account_id from walkup_sale_event where event_id = $1 union all select actor_account_id from seat_reservation_event where event_id = $1', [BOX_OFFICE_SOLD]);
+    expect(boxOfficeStaff.rows).toEqual([{ who: null }, { who: null }, { who: null }]);
     const { rows } = await ops.pool.query<{ result: string; n: number }>('select result, count(*)::int as n from erasure_reapply_run group by result');
     expect(rows).toEqual([{ result: 'SUCCESS', n: services.length * 2 }]);
   });

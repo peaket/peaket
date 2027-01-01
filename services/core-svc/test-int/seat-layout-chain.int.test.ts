@@ -306,7 +306,7 @@ describe('승인된 좌석맵이 구매 서버까지 간다(실제 PostgreSQL·V
     await expect((await enter(show.eventId)).hold({ seatIds: [show.seats[0]!.seatId] })).rejects.toThrow();
     const held = await (await enter(show.eventId)).hold({ seatIds: [show.seats[1]!.seatId, show.seats[2]!.seatId] });
     // FE-T51: 파트너가 적은 시야 제한이 DB와 구매 서버를 지나 팬의 답에 그 좌석에만 실린다
-    expect(held.seats?.map((s) => [s.seatId, s.restrictedView])).toEqual([[show.seats[1]!.seatId, true], [show.seats[2]!.seatId, undefined]]);
+    expect(new Map(held.seats?.map((s) => [s.seatId, s.restrictedView]))).toEqual(new Map([[show.seats[1]!.seatId, true], [show.seats[2]!.seatId, undefined]]));
   });
 
   test('LCH-080 ⑥ 두 운영자가 같은 재승인을 함께 눌러도 하나만 되고, 진 쪽이 공개된 팬 파일을 지우지 않는다', async () => {

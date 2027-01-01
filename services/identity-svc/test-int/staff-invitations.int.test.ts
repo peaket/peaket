@@ -138,8 +138,10 @@ describe('staff 초대 PostgreSQL [GAT-210]', () => {
     const [id, eventId, token] = ['0190f3a1-7c2e-7a00-8000-00000000002c', '0190f3a1-7c2e-7a00-8000-00000000000c', 'db-invite-box-office'];
     const made = await store.createInvitations([{ assignmentId: id, eventId, promoterId: PROMOTER, role: 'box_office', email: 'other@example.com', tokenHash: hash(token), expiresAtMs: NOW + HOUR, invitedBy: ADMIN, validFromMs: NOW - HOUR, validUntilMs: NOW + 3 * HOUR }]);
     expect(made.result).toBe('OK');
-    expect(await invitations.lookup(token)).toMatchObject({ role: 'box_office' });
-    expect(await invitations.accept(accept({ inviteToken: token, accountId: OTHER }))).toMatchObject({ assignmentId: id, eventId, status: 'ASSIGNED' });
+    const shown = await invitations.lookup(token);
+    expect(shown).toMatchObject({ role: 'box_office' });
+    // 매표 담당의 동의 글은 판이 따로 있다. 초대 화면이 보인 판에 동의한다(ADR-0719 결정 6)
+    expect(await invitations.accept(accept({ inviteToken: token, accountId: OTHER, consentVersion: shown.consents.consentVersion }))).toMatchObject({ assignmentId: id, eventId, status: 'ASSIGNED' });
     expect((await invitations.listSelf({ accountId: OTHER, limit: 10 })).items).toEqual([expect.objectContaining({ assignmentId: id, role: 'box_office', status: 'ASSIGNED' })]);
   });
 
