@@ -390,7 +390,7 @@ test('FE-T46 ⑦ 422는 오류 표, 429·503은 Retry-After 동안 [좌석맵 �
 
 test('FE-T46 ⑫ geometryLocked 공연은 도형·좌석 편집과 가격 등급이 꺼지고 속성만 바뀐다', async ({ page }) => {
   const { calls } = await open(page, P1, { load: (_id, reply) => reply(200, { ...fixtureJson('load-response.json'), geometryLocked: true }, { etag: '"1"' }) });
-  await expect(page.getByRole('status').filter({ hasText: '판매가 시작돼 도형과 좌석은 바꿀 수 없습니다. 판매 제외·휠체어석·입장 게이트만 바꿀 수 있습니다' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: '판매가 시작돼 도형과 좌석은 바꿀 수 없습니다. 판매 제외·휠체어석·시야 제한·입장 게이트만 바꿀 수 있습니다' })).toBeVisible();
   await expect(page.getByRole('button', { name: '사각형 구역' })).toBeDisabled();
   await expect(page.getByRole('button', { name: '등급 더하기' })).toBeDisabled();
   await expect(page.locator('#tier-S-price')).toBeDisabled();
@@ -766,7 +766,7 @@ test('FE-T46 ⑫ 저장이 409(잠김)로 끝나면 화면을 잠그고 배너�
   await put(page.locator('#tier-S-price'), '98000');
   queue.push((_c, reply) => reply(409, { type: 'https://peaket.example/problems/sale-setting-locked', status: 409 }));
   await page.getByRole('button', { name: '좌석맵 저장' }).click();
-  const banner = page.getByRole('alert').filter({ hasText: '다시 불러온 뒤 판매 제외·휠체어석·입장 게이트만 고쳐 저장하세요' });
+  const banner = page.getByRole('alert').filter({ hasText: '다시 불러온 뒤 판매 제외·휠체어석·시야 제한·입장 게이트만 고쳐 저장하세요' });
   await expect(banner).toBeVisible();
   await expect(banner.getByRole('button', { name: 'JSON으로 내보내기' })).toBeVisible();
   await expect(banner.getByRole('button', { name: '다시 불러오기' })).toBeVisible();
