@@ -9,6 +9,8 @@ export const TELEMETRY_QUEUE_TOPIC = 'telemetry.queue';
 export const QUEUE_AGGREGATE_RECORD = 'peaket.telemetry.QueueAggregate';
 /** 칸 길이 1초(계약 second) */
 const SECOND_MS = 1_000;
+/** 로비 번호 집계의 메시지 키 뒤쪽. 파드 이름 자리에 이 값을 둔다 */
+const LOBBY_SOURCE = 'lobby';
 /** 들고 있는 칸 상한(회차 × 칸). 보내기가 오래 멈춰도 메모리가 끝없이 늘지 않게 [가정] */
 const MAX_BUCKETS = 10_000;
 
@@ -64,6 +66,14 @@ export class QueueAggregator {
     this.#add(eventId, 'soon');
   }
 
+  /**
+   * 오픈 때 로비가 한꺼번에 받은 번호를 진입으로 낸다. 키·시각·eventKey가 파드와 상관없이 같아, 여러 파드가 내거나 다시 켠 뒤 또 내도 실시간 표는 한 번만 센다.
+   * 내지 못했으면 false
+   */
+  lobbyNumbered(i: { eventId: string; size: number; openedAtMs: number }): boolean {
+    return this.#send(LOBBY_SOURCE, i.eventId, Math.floor(i.openedAtMs / SECOND_MS) * SECOND_MS, { entries: i.size, removed: 0, admissions: 0, soon: 0 });
+  }
+
   #add(eventId: string, field: keyof Bucket): void {
     try {
       const second = Math.floor(this.o.now() / SECOND_MS) * SECOND_MS;
@@ -93,23 +103,28 @@ export class QueueAggregator {
       if (!all && second >= current) continue;
       this.#buckets.delete(k);
       const eventId = k.slice(sep + 1);
-      try {
-        const value = this.o.encode({
-          eventId,
-          second: new Date(second).toISOString(),
-          entries: b.entries,
-          removed: b.removed,
-          admissions: b.admissions,
-          soonResponses: b.soon,
-          eventKey: aggregateEventKey(this.o.pod, eventId, second),
-        });
-        this.o.offer(TELEMETRY_QUEUE_TOPIC, { key: `${eventId}:${this.o.pod}`, value });
-        sent += 1;
-      } catch {
-        this.o.dropped?.(1);
-      }
+      if (this.#send(this.o.pod, eventId, second, b)) sent += 1;
     }
     return sent;
+  }
+
+  #send(source: string, eventId: string, second: number, b: Bucket): boolean {
+    try {
+      const value = this.o.encode({
+        eventId,
+        second: new Date(second).toISOString(),
+        entries: b.entries,
+        removed: b.removed,
+        admissions: b.admissions,
+        soonResponses: b.soon,
+        eventKey: aggregateEventKey(source, eventId, second),
+      });
+      this.o.offer(TELEMETRY_QUEUE_TOPIC, { key: `${eventId}:${source}`, value });
+      return true;
+    } catch {
+      this.o.dropped?.(1);
+      return false;
+    }
   }
 
   start(): void {

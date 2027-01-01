@@ -13,12 +13,13 @@ import { kafkaConsumersFromEnv } from './consumers/index.js';
 import { queueAggregateWiring } from './queue-aggregate-wiring.js';
 import { QueueEntryRecorder, RedisQueueEntryLedger } from './modules/entry-record/index.js';
 import { entryLedgerFailureSignal } from './queue-entry-record.js';
+import { LobbyEntryCounter } from './lobby-entry-counter.js';
 import { QueueEntrySweeper } from './queue-entry-sweeper.js';
 import { type QueueConsumers, startQueueConsumers } from './consumers/start.js';
 import { startGrpcServer } from './grpc-server.js';
 import { startQueueControlServer } from './control/control-server.js';
 import { BOOKING_RESTRICTIONS, Es256AdmissionTokens, GrpcPurchaseQuotas, priorityGrantHandlers, bookingRestrictionHandlers, PromAdmissionSignals, PurchaseSessionHandler, PurchaseSessionSlots, SetPriorityGrant } from './modules/admission/index.js';
-import { AccountWithdrawnHandler, GrpcTrustRisk, kmsSealClient, MemoryDegradedLimits, PreviewWaiting, PromRiskSignals, RedisQueueWaitingReader, seedSealerFromEnv, HmacArrivalCookies, HmacFirstVisitCookies, HmacQueueTokens, PromArrivalSignals, PromEligibilitySignals, PromFirstVisitSignals, PromLeaveSignals, PromLobbySignals, PurgeWithdrawnKeys, RedisEventSchedules, RedisWithdrawnKeys, ShuffleCommits, ShuffleCommitWorker, TRUST_BREAKER, unavailableRisk } from './modules/entry/index.js';
+import { AccountWithdrawnHandler, GrpcTrustRisk, kmsSealClient, MemoryDegradedLimits, PreviewWaiting, PromRiskSignals, RedisQueueWaitingReader, seedSealerFromEnv, HmacArrivalCookies, HmacFirstVisitCookies, HmacQueueTokens, PromArrivalSignals, PromEligibilitySignals, PromFirstVisitSignals, PromLeaveSignals, PromLobbySignals, PurgeWithdrawnKeys, RedisEventSchedules, RedisLobbyMarks, RedisWithdrawnKeys, ShuffleCommits, ShuffleCommitWorker, TRUST_BREAKER, unavailableRisk } from './modules/entry/index.js';
 import { ApplySaleChange, type EdgeFlagSync, edgeSaleFlagsFromEnv, edgeSyncPausedFromEnv, EventSaleChangedHandler, PromEdgeWriterSignals, RedisQueueNotices, RedisSaleStates, seatsEventReaderFromEnv, SetQueueNotice, SetSaleSuspensionCopy } from './modules/sale/index.js';
 import { MIRROR_KEY, PromStateMirrorSignals, RedisStateSnapshots, DEFAULT_WEB_ORIGIN } from './modules/state/index.js';
 import { IsolateWaiting, isolateWaitingHandlers, PromReassessSignals } from './modules/reassess/index.js';
@@ -252,6 +253,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     sink: queueAggregate.entryRecord,
     clock: systemClock,
     onDropped: queueAggregate.entryDropped,
+    onWaitEnded: (eventId) => queueAggregate.counts.removed(eventId),
   });
   // 차례 임박 웹 푸시(ADR-0533): core-svc 알림으로 넘긴다. 주소가 없으면 신청은 503이고 일꾼을 띄우지 않는다(화면은 탭 안 알림만 쓴다)
   const coreGrpc = env.PEAKET_CORE_GRPC_URL;
@@ -313,6 +315,15 @@ export async function start(o: StartOptions): Promise<StartedService> {
     logger: service.logger,
   });
   entrySweeper.start();
+  const lobbyEntries = new LobbyEntryCounter({
+    events: new RedisWithdrawnKeys(redis),
+    schedules: new RedisEventSchedules(redis, systemClock, { plainFifo }),
+    marks: new RedisLobbyMarks(redis),
+    report: (i) => queueAggregate.counts.lobbyNumbered(i),
+    clock: systemClock,
+    logger: service.logger,
+  });
+  lobbyEntries.start();
   turnAlertSignals.register(service.metrics.registry);
   const turnAlertWorker = turnAlertSender
     ? new TurnAlertWorker({ store: turnAlertStore, sender: turnAlertSender, snapshots: new RedisStateSnapshots(redis), schedules: turnAlertSchedules, events: new RedisWithdrawnKeys(redis), clock: systemClock, signals: turnAlertSignals, logger: service.logger })
@@ -353,6 +364,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const closeAfterFailedStart = async (): Promise<void> => {
     asnTable.stop();
     entrySweeper.stop();
+    lobbyEntries.stop();
     entryRecorder.stop();
     await service.close().catch(() => undefined);
     await queueAggregate.close().catch(() => undefined);
@@ -480,6 +492,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         .catch((err: unknown) => service.logger.error({ err: errorSummary(err) }, 'Kafka 소비자 멈추기 실패(나머지는 그대로 끝낸다)'))
         .then(() => {
           entrySweeper.stop();
+          lobbyEntries.stop();
           entryRecorder.stop();
           return turnAlertWorker?.stop();
         })

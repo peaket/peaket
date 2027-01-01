@@ -71,15 +71,16 @@ export class LeaveQueue {
     const held = await this.#claim(i, () => true);
     if (held.length === 0) return;
     const seen = new Set<string>();
+    let numbersLeft = 0;
     for (const { rec } of held) {
       if (seen.has(idOf(rec))) continue;
       seen.add(idOf(rec));
-      await this.#leave(i.eventId, schedule, rec);
+      if (await this.#leave(i.eventId, schedule, rec)) numbersLeft += 1;
     }
     await this.#finish(i.eventId, held);
     await this.#emitLeft(i.eventId, held);
     this.signals.left(ENTRY_ROUTE);
-    for (const id of seen) if (id.startsWith('N:')) this.counts.removed(i.eventId);
+    for (let n = 0; n < numbersLeft; n += 1) this.counts.removed(i.eventId);
   }
 
   /**
@@ -125,18 +126,22 @@ export class LeaveQueue {
     return out;
   }
 
-  /** 회차 슬롯의 일. 목록을 고정한 뒤의 참가는 표시를 쓴 뒤 결과 키를 읽는다(게시는 결과 키를 쓴 뒤 표시를 읽어 어떻게 겹쳐도 둘 중 하나가 번호를 돌린다) */
-  async #leave(eventId: string, schedule: EventSchedule, rec: HeldRecord): Promise<void> {
+  /**
+   * 관제 집계가 진입으로 센 번호가 빠졌으면 true. 로비는 목록을 고정할 때 모두 세고, 묶음은 결과를 받으러 돌아올 때 세므로 아직 번호 기록이 없는 묶음 참가는 false다.
+   * 회차 슬롯의 일. 목록을 고정한 뒤의 참가는 표시를 쓴 뒤 결과 키를 읽는다(게시는 결과 키를 쓴 뒤 표시를 읽어 어떻게 겹쳐도 둘 중 하나가 번호를 돌린다)
+   */
+  async #leave(eventId: string, schedule: EventSchedule, rec: HeldRecord): Promise<boolean> {
     const expireAtMs = keepUntilOf(schedule);
     if (rec.kind === 'NUMBER') {
       await this.store.leaveNumber({ eventId, seq: rec.seq, ...(rec.ticketHash ? { ticketHash: rec.ticketHash } : {}), expireAtMs });
-      return;
+      return true;
     }
     const group: ShuffleGroup = rec.kind === 'LOBBY' ? 'lobby' : 1;
     const r = await this.store.leaveMember({ eventId, group, tokenHash: rec.tokenHash, verifyExpireAtMs: saleEndOf(schedule) });
-    if (r !== 'FIXED') return;
+    if (r !== 'FIXED') return false;
     const seat = await this.store.resultSeat({ group, tokenHash: rec.tokenHash });
     if (seat) await this.store.leaveNumber({ eventId, seq: seat.seq, ticketHash: rec.tokenHash, expireAtMs });
+    return group === 'lobby';
   }
 
   /** 회차 슬롯의 일을 마친 뒤 취소 끝 표지로 바꾼다. 다른 요청 ID의 다시 참가에는 빈 키와 같고, 같은 요청 ID의 재전송에는 '취소됨'이다 */

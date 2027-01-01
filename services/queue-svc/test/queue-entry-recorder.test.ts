@@ -28,6 +28,7 @@ function harness(perSecond = 2_000) {
   const ledger = new MemoryQueueEntryLedger();
   const records: QueueEntryRecord[] = [];
   const dropped: number[] = [];
+  const waitEnded: string[] = [];
   const sink: QueueEntryRecordSink = {
     offer(record) {
       records.push(record);
@@ -35,8 +36,8 @@ function harness(perSecond = 2_000) {
     },
   };
   const clock = fakeClock({ now: NOW });
-  const recorder = new QueueEntryRecorder({ ledger, sink, clock, perSecond, tickMs: 100, onDropped: (n) => dropped.push(n) });
-  return { ledger, records, dropped, clock, recorder };
+  const recorder = new QueueEntryRecorder({ ledger, sink, clock, perSecond, tickMs: 100, onDropped: (n) => dropped.push(n), onWaitEnded: (eventId) => void waitEnded.push(eventId) });
+  return { ledger, records, dropped, waitEnded, clock, recorder };
 }
 
 describe('OPS-190 QueueEntryRecorder', () => {
@@ -53,6 +54,30 @@ describe('OPS-190 QueueEntryRecorder', () => {
       expect.objectContaining({ eventId: EVENT, queueEntryId: m.queueEntryId, admittedAt: NOW, admissionJti: 'jti-1', firstEtaSec: 12, turnAt: NOW - 1_000, removeReason: null, verifyRoute: 'CHALLENGE_PASSED', eventKey: m.queueEntryId }),
     ]);
     expect(await h.ledger.size(EVENT)).toBe(0);
+  });
+
+  test('F-04-20 입장 없이 끝난 대기만 지금 대기에서 한 번씩 뺀다', async () => {
+    const h = harness();
+    const [noShow, blocked, admitted, left, duplicate] = [1, 2, 3, 4, 5].map((n) => meta(n)) as [QueueEntryMeta, QueueEntryMeta, QueueEntryMeta, QueueEntryMeta, QueueEntryMeta];
+    for (const m of [noShow, blocked, admitted, left, duplicate]) h.ledger.seed(m);
+    await h.recorder.endOne(EVENT, noShow.queueEntryId, { atMs: NOW, reason: 'NO_CONFIRM' });
+    await h.recorder.endOne(EVENT, noShow.queueEntryId, { atMs: NOW, reason: 'NO_CONFIRM' });
+    await h.recorder.endOne(EVENT, blocked.queueEntryId, { atMs: NOW, reason: 'BLOCKED' });
+    expect(h.waitEnded).toEqual([EVENT, EVENT]);
+    // 입장은 입장 수로, 취소와 중복은 그 일을 한 곳에서 센다
+    await h.recorder.endOne(EVENT, admitted.queueEntryId, { atMs: NOW, reason: null, admissionJti: 'jti-3' });
+    await h.recorder.endOne(EVENT, left.queueEntryId, { atMs: NOW, reason: 'LEFT' });
+    await h.recorder.endOne(EVENT, duplicate.queueEntryId, { atMs: NOW, reason: 'DUPLICATE' });
+    expect(h.waitEnded).toHaveLength(2);
+  });
+
+  test('F-04-20 판매 종료로 끝난 대기는 로비에서 번호를 받은 사람까지 빼고, 번호를 받아 가지 않은 묶음 참가는 빼지 않는다', async () => {
+    const h = harness();
+    h.ledger.seed(meta(1));
+    h.ledger.seed(meta(2, { number: null, entryMode: 'LOBBY' }));
+    h.ledger.seed(meta(3, { number: null }));
+    expect(await h.recorder.endMany({ eventId: EVENT, reason: 'SALE_END', atMs: NOW, maxNumber: null })).toBe(3);
+    expect(h.waitEnded).toHaveLength(2);
   });
 
   test('OPS-190 ② 매진은 soldOutLastSeq 이하만, 판매 종료는 남은 전부를 끝낸다', async () => {

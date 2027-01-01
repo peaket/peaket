@@ -120,6 +120,11 @@ export interface QueueCounts {
 }
 export const noQueueCounts: QueueCounts = { entered: () => undefined, removed: () => undefined };
 
+/** 오픈 때 로비가 한꺼번에 받은 번호 수. 아직 정해지지 않았으면 null */
+export interface LobbyMarks {
+  numbered(eventId: string): Promise<number | null>;
+}
+
 /** 최초 방문 쿠키에서 읽은 칸(ADR-0249 결정 1) */
 export interface FirstVisitClaims {
   kid: string;

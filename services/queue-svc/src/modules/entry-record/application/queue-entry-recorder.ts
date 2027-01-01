@@ -14,6 +14,8 @@ export interface QueueEntryRecorderOptions {
   readonly sink: QueueEntryRecordSink;
   readonly clock: Clock;
   readonly onDropped?: (count: number) => void;
+  /** 번호를 받은 대기가 입장 없이 끝났다(차례를 놓침·매진·판매 종료·차단). 원장에서 집어 간 파드 하나만 부른다. 취소·중복은 그 일을 한 곳이 따로 센다 */
+  readonly onWaitEnded?: (eventId: string) => void;
   readonly logger?: { warn(obj: object, msg?: string): void };
   /** 파드마다 초당 보내는 수 [가정](docs/streaming.md §8) */
   readonly perSecond?: number;
@@ -21,6 +23,9 @@ export interface QueueEntryRecorderOptions {
   /** 메모리에 들고 있는 최대 기록 수. 넘으면 버린다 */
   readonly queueLimit?: number;
 }
+
+/** 이 기록기가 끝을 처음 아는 까닭 */
+const ENDED_HERE: ReadonlySet<QueueEntryEndReason> = new Set(['NO_CONFIRM', 'SOLD_OUT', 'SALE_END', 'BLOCKED']);
 
 export class QueueEntryRecorder {
   readonly #perSecond: number;
@@ -41,7 +46,7 @@ export class QueueEntryRecorder {
   async endOne(eventId: string, queueEntryId: string, end: QueueEntryEnd): Promise<boolean> {
     const meta = await this.o.ledger.claimOne(eventId, queueEntryId);
     if (!meta) return false;
-    this.#enqueue(await this.#recordOf(meta.eventId, meta, end));
+    await this.#end(meta, end);
     return true;
   }
 
@@ -53,7 +58,7 @@ export class QueueEntryRecorder {
       const metas = await this.o.ledger.claimMany({ eventId: i.eventId, maxNumber: i.maxNumber, limit });
       for (const meta of metas) {
         if (await this.#admitted(meta.eventId, meta.pid)) continue;
-        this.#enqueue(await this.#recordOf(meta.eventId, meta, { atMs: i.atMs, reason: i.reason }));
+        await this.#end(meta, { atMs: i.atMs, reason: i.reason });
       }
       total += metas.length;
       if (metas.length < limit) break;
@@ -67,7 +72,7 @@ export class QueueEntryRecorder {
     let ended = 0;
     for (const meta of metas) {
       if (await this.#admitted(meta.eventId, meta.pid)) continue;
-      this.#enqueue(await this.#recordOf(meta.eventId, meta, { atMs: nowMs, reason: 'NO_CONFIRM' }));
+      await this.#end(meta, { atMs: nowMs, reason: 'NO_CONFIRM' });
       ended += 1;
     }
     return ended;
@@ -139,6 +144,13 @@ export class QueueEntryRecorder {
   /** 시험·지표: 아직 보내지 않은 수 */
   size(): number {
     return this.#queue.length;
+  }
+
+  async #end(meta: Parameters<typeof queueEntryRecordOf>[0], end: QueueEntryEnd): Promise<void> {
+    // 로비 참가자는 원장에 번호가 없어도 오픈 때 모두 번호를 받는다. 번호 없는 묶음 참가는 진입으로 센 적이 없다
+    const numbered = meta.number !== null || meta.entryMode === 'LOBBY';
+    if (numbered && end.reason !== null && ENDED_HERE.has(end.reason)) this.o.onWaitEnded?.(meta.eventId);
+    this.#enqueue(await this.#recordOf(meta.eventId, meta, end));
   }
 
   /** 입장 여부 확인 실패는 '아직 입장하지 않음'으로 본다(원장에서 이미 집어 간 기록을 잃지 않게) */

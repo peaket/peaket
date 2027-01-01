@@ -8,7 +8,7 @@ import { EntryError } from '../src/modules/entry/application/entry-error.js';
 import { JoinLobby } from '../src/modules/entry/application/join-lobby.js';
 import { LeaveQueue } from '../src/modules/entry/application/leave-queue.js';
 import { ShuffleCommits } from '../src/modules/entry/application/shuffle-commits.js';
-import type { EntryStore, EventSchedules, ShuffleCommitStore } from '../src/modules/entry/domain/ports.js';
+import type { EntryStore, EventSchedules, QueueCounts, ShuffleCommitStore } from '../src/modules/entry/domain/ports.js';
 import { type EventSchedule, QueueStoreUnavailable } from '../src/modules/entry/domain/queue.js';
 import { ACCOUNT, DEVICE, newEvent, newRequest, openSchedule, PID, preverifyToken, recordingRisk, tokens } from './support.js';
 
@@ -126,6 +126,37 @@ export function leaveCases(name: string, setup: () => Promise<LeaveWorld>): void
     const again = await a.join();
     expect(again.lobbyToken).not.toBe(first.lobbyToken);
     expect(await a.w.lobbyMembers(a.eventId)).toEqual([tokens.hash(again.lobbyToken)]);
+  });
+
+  /** 관제 집계가 센 빠진 번호 수 */
+  const countingRemoved = (w: LeaveWorld) => {
+    const removed: string[] = [];
+    const counts: QueueCounts = { entered: () => undefined, removed: (eventId) => void removed.push(eventId) };
+    return { removed, leave: new LeaveQueue(w.store, w.schedules, undefined, counts) };
+  };
+
+  test(`[${name}] F-04-20 로비가 번호를 받은 뒤 대기를 취소하면 빠진 번호로 한 번 센다`, async () => {
+    const a = await inLobby();
+    await a.join();
+    await a.w.closeList(a.eventId, 'lobby', '1:1:1');
+    const { removed, leave } = countingRemoved(a.w);
+    await leave.entry({ eventId: a.eventId, pid: PID });
+    await leave.entry({ eventId: a.eventId, pid: PID });
+    expect(removed).toEqual([a.eventId]);
+  });
+
+  test(`[${name}] F-04-20 번호가 정해지기 전의 로비 취소와 번호를 받아 가지 않은 묶음 취소는 빠진 번호로 세지 않는다`, async () => {
+    const lobby = await inLobby();
+    await lobby.join();
+    const fromLobby = countingRemoved(lobby.w);
+    await fromLobby.leave.entry({ eventId: lobby.eventId, pid: PID });
+    expect(fromLobby.removed).toEqual([]);
+
+    const batch = await inBatch();
+    await batch.w.closeList(batch.eventId, '1', '1:1:1');
+    const fromBatch = countingRemoved(batch.w);
+    await fromBatch.leave.entry({ eventId: batch.eventId, pid: PID });
+    expect(fromBatch.removed).toEqual([]);
   });
 
   test(`[${name}] Q-T52⑤ Q-T68② [ASVS v5.0.0-15.4.2] 표시가 선 뒤의 로비 참가 취소는 409이고 목록·사람 키가 그대로다`, async () => {
