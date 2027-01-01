@@ -22,6 +22,9 @@ export const SEATMAP_VERSIONS = [2, 3];
 /** 매진으로 그릴 구역 */
 const SOLD_OUT = 5;
 
+/** 시야 제한석인가(열과 번호는 1부터) */
+export const isRestrictedView = (row, number) => row === 3 && number > PER_ROW - 2;
+
 export function seatmapLayoutV(layoutVersion) {
   const width = COLS * SECTION_W + (COLS + 1) * GAP;
   const height = TOP + 2 * (SECTION_H + GAP);
@@ -38,8 +41,8 @@ export function seatmapLayoutV(layoutVersion) {
         c.x.push(x0 + n * PITCH + PITCH / 2);
         c.y.push(y0 + r * PITCH + PITCH / 2);
         c.tier.push(tier);
-        // 첫 줄 앞 두 자리는 휠체어석, 맨 뒷줄 끝 자리는 판매 제외
-        c.flags.push(r === 0 && n < 2 ? 1 : r === ROWS - 1 && n === PER_ROW - 1 ? 2 : 0);
+        // 첫 줄 앞 두 자리는 휠체어석, 맨 뒷줄 끝 자리는 판매 제외, 셋째 줄 끝 두 자리는 시야 제한
+        c.flags.push(r === 0 && n < 2 ? 1 : r === ROWS - 1 && n === PER_ROW - 1 ? 2 : isRestrictedView(r + 1, n + 1) ? 4 : 0);
       }
     }
     const count = ROWS * PER_ROW;

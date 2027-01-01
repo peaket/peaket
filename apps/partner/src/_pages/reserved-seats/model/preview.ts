@@ -23,6 +23,6 @@ export const PREVIEW_BOARD = {
   items: [
     seat(1, 'R구역 1열 1번', { note: '협찬사 자리', releaseAt: '2026-10-20T03:00:00Z' }),
     seat(2, 'R구역 1열 2번', { reason: 'GUEST', invited: true }),
-    seat(3, 'R구역 9열 14번', { reason: 'OBSTRUCTED_VIEW', note: '왼쪽 기둥에 무대 일부가 가림' }),
+    seat(3, 'R구역 9열 14번', { reason: 'OBSTRUCTED_VIEW', restrictedView: true, note: '왼쪽 기둥에 무대 일부가 가림' }),
   ],
 };

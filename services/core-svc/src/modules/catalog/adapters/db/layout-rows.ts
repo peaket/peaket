@@ -50,6 +50,7 @@ const seatDoc = (r: typeof seat.$inferSelect): DocSeat => ({
   ...opt('tierId', r.tierId),
   ...(r.wheelchair ? { wheelchair: true as const } : {}),
   ...(r.unavailable ? { unavailable: true as const } : {}),
+  ...(r.restrictedView ? { restrictedView: true as const } : {}),
   ...opt('gateZone', r.gateZone),
 });
 
@@ -157,6 +158,7 @@ export async function writeRowLayout(tx: DbTransaction, vid: string, tenantId: s
       tierId: x.tierId ?? null,
       unavailable: x.unavailable === true,
       wheelchair: x.wheelchair === true,
+      restrictedView: x.restrictedView === true,
       gateZone: x.gateZone ?? null,
       x: x.x,
       y: x.y,

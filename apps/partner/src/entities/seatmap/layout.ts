@@ -43,6 +43,7 @@ function seatOf(v: unknown): Seat {
     ...(tierId !== undefined ? { tierId } : {}),
     ...(o.wheelchair === true ? { wheelchair: true as const } : {}),
     ...(o.unavailable === true ? { unavailable: true as const } : {}),
+    ...(o.restrictedView === true ? { restrictedView: true as const } : {}),
     ...(gateZone !== undefined ? { gateZone } : {}),
   };
 }
@@ -127,6 +128,7 @@ function seatBody(x: Seat): Obj {
     ...(x.tierId !== undefined ? { tierId: x.tierId } : {}),
     ...(x.wheelchair ? { wheelchair: true } : {}),
     ...(x.unavailable ? { unavailable: true } : {}),
+    ...(x.restrictedView ? { restrictedView: true } : {}),
     ...(x.gateZone !== undefined ? { gateZone: x.gateZone } : {}),
   };
 }

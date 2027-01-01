@@ -15,7 +15,7 @@ import {
   type SeatRef,
   SeatStoreUnavailable,
 } from '../domain/hold.js';
-import { holdSeatsView } from '../domain/hold-lifecycle.js';
+import { type HoldSeatView, holdSeatsView } from '../domain/hold-lifecycle.js';
 import { type AutoAssignResult, type AutoCondition, AUTO_CANDIDATE_PAGE, AUTO_CURSOR_PAGES, AUTO_LEFTOVER_PAGES, autoConditionProblem, autoFingerprint, type AutoCandidateGroup, type AutoHoldResult, leftoverPicks } from '../domain/auto.js';
 import { seatLuaErrorOf } from '../domain/lua-errors.js';
 import {
@@ -98,7 +98,7 @@ export interface HoldResponse {
   /** 펜싱 토큰(양의 안전한 정수, 지금 시각으로 16자리. openapi Hold.fencingToken integer) */
   fencingToken: number;
   /** 좌석 표시 값과 정가 합(가격이 없는 등급이 있으면 뺀다, BUILD_ORDER HOT-070) */
-  seats?: { seatId: string; label: string; tierId: string; tierName?: string; price: number }[];
+  seats?: HoldSeatView[];
   totalAmount?: number;
   /** 자동 배정 결과 유형(직접 선택이면 없다, BUILD_ORDER HOT-080) */
   assignResult?: AutoAssignResult;

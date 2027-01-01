@@ -354,6 +354,8 @@ export const seat = pgTable(
     tierId: text('tier_id'),
     unavailable: boolean('unavailable').notNull().default(false),
     wheelchair: boolean('wheelchair').notNull().default(false),
+    /** 시야 제한(0202, ADR-0720) */
+    restrictedView: boolean('restricted_view').notNull().default(false),
     gateZone: text('gate_zone'),
     x: integer('x').notNull(),
     y: integer('y').notNull(),

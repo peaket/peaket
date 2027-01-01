@@ -3,7 +3,7 @@
 import type { Clock, Deadline, PlatformLogger } from '@peaket/platform';
 import { type DenyReason, evaluateSalePolicy } from '@peaket/validation/sale-policy';
 import { admissionKeysFor, AdmissionKeysUnavailable, AdmissionTokenRejected, type AdmissionKeys, type AdmissionKeySource, verifyAdmissionToken } from '../domain/admission-token.js';
-import { type HoldLifecycle, type HoldListChanged, type HoldReleaseReason, type HoldTarget, holdSeatsView, LIST_CHANGED_MAX_TRIES, type SessionHoldEntry } from '../domain/hold-lifecycle.js';
+import { type HoldLifecycle, type HoldListChanged, type HoldReleaseReason, type HoldSeatView, type HoldTarget, holdSeatsView, LIST_CHANGED_MAX_TRIES, type SessionHoldEntry } from '../domain/hold-lifecycle.js';
 import { KEEP_AFTER_SALE_END_MS, KEY_PART, MAX_SEATS, SEAT_CALL_CAP_MS, SEAT_CALL_MIN_REMAINING_MS, SeatStoreUnavailable, type SeatRef } from '../domain/hold.js';
 import type { EventSeatConfig, PurchaseSessionStore, SeatCallOptions, SeatMap, SeatSignals } from '../domain/ports.js';
 import type { StoredSession } from '../domain/purchase-session.js';
@@ -22,7 +22,7 @@ export interface HoldBody {
   sessionExpiresAt?: string;
   /** 시간이 흐르지 않는다(결제 정지로 멈췄거나 결제 접수 뒤 묶였다). 화면은 타이머로 만료 처리하지 않는다 */
   frozen?: boolean;
-  seats?: { seatId: string; label: string; tierId: string; tierName?: string; price: number }[];
+  seats?: HoldSeatView[];
   totalAmount?: number;
 }
 

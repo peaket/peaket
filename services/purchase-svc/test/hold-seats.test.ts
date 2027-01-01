@@ -1285,6 +1285,14 @@ describe('HoldSeats.execute: 자동 배정(BUILD_ORDER HOT-080) [S-T19] [S-T20] 
     expect([...w.ev().bits].sort((a, b) => a - b)).toEqual([0, 1]);
   });
 
+  test('FE-T51 ⑫ 자동 배정으로 잡은 좌석도 시야 제한인지 알린다', async () => {
+    const w = await world();
+    const config = (await w.seatMap.config(w.eventId))!;
+    w.seatMap.put({ ...config, tierPrices: { R: 150_000, S: 90_000 } }, SEAT_DEFS.map((s) => (s.seatId === 'A02' ? { ...s, restrictedView: true } : s)));
+    const r = await w.run(undefined, { body: { auto: auto() } });
+    expect(r.seats?.map((s) => [s.seatId, s.restrictedView])).toEqual([['A01', undefined], ['A02', true]]);
+  });
+
   test('1순위가 모두 차면 2순위 등급으로 내려간다', async () => {
     const w = await world();
     for (let i = 0; i < 20; i++) w.ev().bits.add(i);

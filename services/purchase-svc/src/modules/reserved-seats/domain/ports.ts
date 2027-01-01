@@ -132,6 +132,8 @@ export interface ReservedSeatCatalog {
   sections(eventId: string): Promise<{ sectionId: string; name: string }[]>;
   /** 구역의 판매 대상 좌석. 모르는 구역이면 빈 목록 */
   sectionSpots(eventId: string, sectionId: string): Promise<SeatSpot[]>;
+  /** 지금 좌석맵에서 팔지만 '시야 제한'이 적혀 있지 않은 좌석의 ID(ADR-0720). 판매 제외로 바뀐 좌석은 팔리지 않으므로 넣지 않는다. 좌석맵을 읽지 못하면 던진다 */
+  unmarkedViewSeatIds(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>>;
   /** 좌석 저장소에서 비지 않은 좌석의 ID. 읽지 못하면 undefined */
   takenSeatIds(eventId: string, spots: readonly SeatSpot[]): Promise<ReadonlySet<string> | undefined>;
 }

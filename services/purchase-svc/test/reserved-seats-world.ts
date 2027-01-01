@@ -29,6 +29,8 @@ export const LEAD: InvitationStaff = { accountId: uuid(9001), deviceId: 'device-
 export class CatalogDouble implements ReservedSeatCatalog {
   times: ReservedSeatEvent = { eventId: EVENT, onlineSaleEndsAtMs: SALE_ENDS_AT, entryOpensAtMs: ENTRY_OPENS_AT, eventStartsAtMs: STARTS_AT };
   totalSeats = 100;
+  /** 좌석맵에 '시야 제한'을 적은 좌석의 번호 */
+  readonly restrictedView = new Set<number>();
 
   constructor(private readonly bits: MemoryReservedSeatBits) {}
 
@@ -47,6 +49,9 @@ export class CatalogDouble implements ReservedSeatCatalog {
   }
   async sectionSpots(_eventId: string, sectionId: string): Promise<SeatSpot[]> {
     return sectionId === 'S1' ? Array.from({ length: this.totalSeats }, (_, n) => spot(n)) : [];
+  }
+  async unmarkedViewSeatIds(_eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>> {
+    return new Set(seatIds.filter((id) => !this.restrictedView.has(Number(id.slice(-12)))));
   }
   async takenSeatIds(eventId: string, spots: readonly SeatSpot[]): Promise<ReadonlySet<string> | undefined> {
     if (!this.bits.ready) return undefined;

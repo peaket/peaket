@@ -114,6 +114,7 @@ export async function CheckoutPreview({ params, searchParams }: Props) {
                 title: d.production.title,
                 line: `${d.perf.label} · ${d.venue.name}`,
                 seatText: CHECKOUT_DEMO.seatText,
+                seats: [],
                 grades: [{ grade: CHECKOUT_DEMO.grade, price: CHECKOUT_DEMO.unitPrice, quantity: CHECKOUT_DEMO.quantity }],
                 totalText,
                 sellerName: d.seller.name,

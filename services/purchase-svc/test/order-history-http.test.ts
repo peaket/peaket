@@ -70,7 +70,7 @@ const merged = new FakeMergedAccounts();
 /** 서비스가 이 객체를 잡으므로, 시험은 메서드를 바꿔 끼운다(변수를 다시 대입하면 서비스에 닿지 않는다) */
 const seats: OrderSeatLabels = {
   async resolve(_eventId, seatIds) {
-    return seatIds.map((id) => ({ label: id === 'seat-1' ? 'A구역 3열 12' : 'A구역 3열 13', tierName: 'R석' }));
+    return seatIds.map((id) => (id === 'seat-1' ? { label: 'A구역 3열 12', tierName: 'R석' } : { label: 'A구역 3열 13', tierName: 'R석', restrictedView: true }));
   },
 };
 const labelsOk = seats.resolve;
@@ -208,7 +208,7 @@ describe('F-07-2 주문 내역 받는 층', () => {
     });
     expect(detail.seats).toEqual([
       { seatLabel: 'A구역 3열 12', tierName: 'R석', unitPrice: 66_000, gateZone: null, ticketId: 'tkt-1' },
-      { seatLabel: 'A구역 3열 13', tierName: 'R석', unitPrice: 66_000, gateZone: null, ticketId: 'tkt-2' },
+      { seatLabel: 'A구역 3열 13', tierName: 'R석', unitPrice: 66_000, gateZone: null, ticketId: 'tkt-2', restrictedView: true },
     ]);
     expect(detail.cancellations).toEqual([
       { cancellationId: 'can-1', ticketId: 'tkt-1', requestedAt: '2026-10-15T00:00:00.000Z', deductionAmount: 6_600, refundAmount: 59_400, refundDueAt: null, status: 'REQUESTED', refundAccountRequired: false },

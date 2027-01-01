@@ -34,7 +34,7 @@ export const PATTERN_MIN_PX = 6;
 /**
  * Worker 상태·플래그·내 선택 → 토큰 상태 이름. 판매 제외(EXCLUDED)가 가장 먼저이고, 판매·선택 불가(스냅샷 점유, 3)는 내가 골랐어도 판매 모양이다
  * (고른 사이 남이 판 좌석에 체크를 남기지 않는다). 내 좌석(mine)은 가능·다른 분 선택(서버는 내 홀드도 홀드로 보낸다)보다 앞선다.
- * 휠체어석은 가능할 때 wheelchair로 칠하고, 다른 상태에서는 그 상태로 칠한 뒤 휠체어 표시를 겹친다(drawSeat의 wheelchair, CMP-023).
+ * 휠체어석은 가능할 때 wheelchair로 칠하고, 다른 상태에서는 그 상태로 칠한 뒤 휠체어 표시를 겹친다(drawSeat의 marks, CMP-023).
  */
 export function seatState(state: number, attr: number, mine: boolean, recentlyReleased = false): SeatState {
   const flags = attr >> 4;
@@ -134,6 +134,28 @@ function wheelchairMark(ctx: Ctx2D, ink: string, sx: number, sy: number, q: numb
   ctx.stroke();
 }
 
+/** 시야 제한 표시: 채운 세모. 색을 못 가려도 모양으로 안다. 가운데에 다른 표시가 있으면 오른쪽 아래에 작게 둔다 */
+function restrictedViewMark(ctx: Ctx2D, st: SeatStyle, sx: number, sy: number, q: number): void {
+  const isCenterFree = st.pattern === 'solid' || st.pattern === 'outline';
+  const h = isCenterFree ? q * 0.9 : q * 0.5;
+  const x = isCenterFree ? sx : sx + q * 0.7;
+  const y = isCenterFree ? sy : sy + q * 0.7;
+  ctx.fillStyle = st.ink;
+  ctx.beginPath();
+  ctx.moveTo(x, y - h);
+  ctx.lineTo(x + h, y + h * 0.7);
+  ctx.lineTo(x - h, y + h * 0.7);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** 좌석의 속성 표시(상태와 겹쳐 그린다) */
+export interface SeatMarks {
+  /** 휠체어석인데 다른 상태로 칠했다 */
+  readonly wheelchair?: boolean;
+  readonly restrictedView?: boolean;
+}
+
 /** 투명한 구역 비트맵에서 좌석 하나를 지운다. 가장자리 반투명 화소가 덧칠할 때마다 진해지지 않게 반 화소 넓게 지운다 */
 export function eraseSeat(ctx: Ctx2D, sx: number, sy: number, size: number): void {
   ctx.globalCompositeOperation = 'destination-out';
@@ -149,9 +171,9 @@ export function eraseSeat(ctx: Ctx2D, sx: number, sy: number, size: number): voi
  * 좌석 하나를 화면 좌표(sx, sy 중심, 지름 size CSS px)에 원으로 그린다(ctx는 DPR이 반영된 변환 상태여야 한다).
  * 사각형이 아니라 원인 까닭은 좌석이 50cm 칸의 80%(지름 40cm)일 때 이웃 좌석과 틈이 보이고, 상태가 색·무늬·글리프로
  * 구분되는 점 모양이 좌석 범례(CMP-023)·편집 캔버스(CMP-051)와 같기 때문이다.
- * wheelchair가 참이면(휠체어석인데 다른 상태로 칠한 경우) 휠체어 표시를 겹친다
+ * marks는 상태 위에 겹쳐 그리는 속성이다
  */
-export function drawSeat(ctx: Ctx2D, st: SeatStyle, sx: number, sy: number, size: number, wheelchair = false): void {
+export function drawSeat(ctx: Ctx2D, st: SeatStyle, sx: number, sy: number, size: number, marks: SeatMarks = {}): void {
   const r = size / 2;
   const lw = Math.max(1, Math.min(2.5, size * 0.12));
   // 1) 연한 안쪽 배경
@@ -200,7 +222,8 @@ export function drawSeat(ctx: Ctx2D, st: SeatStyle, sx: number, sy: number, size
       case 'outline':
         break;
     }
-    if (wheelchair && st.pattern !== 'solid-with-icon') wheelchairMark(ctx, st.ink, sx, sy, q);
+    if (marks.wheelchair && st.pattern !== 'solid-with-icon') wheelchairMark(ctx, st.ink, sx, sy, q);
+    if (marks.restrictedView) restrictedViewMark(ctx, st, sx, sy, q);
   }
   // 3) 진한 테두리
   ctx.strokeStyle = st.color;

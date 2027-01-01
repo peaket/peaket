@@ -4,6 +4,7 @@ export type ReservedSeatProblemType =
   | 'reserved-seats-closed'
   | 'seat-not-reservable'
   | 'reserved-seat-invited'
+  | 'restricted-view-not-marked'
   | 'reserved-seat-state-conflict'
   | 'reserved-seat-schedule-invalid'
   | 'invitation-not-allowed'

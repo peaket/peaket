@@ -5,6 +5,7 @@ import type { ReservedSeatBits } from '../../inventory/index.js';
 import type { NewReservations, ReservedSeatCatalog, ReservedSeatStore } from '../domain/ports.js';
 import { ReservedSeatProblem } from '../domain/problems.js';
 import { isValidReleaseTime, type ReservationActor, type ReservationReason, type ReservedSeat, type ReservedSeatEvent, seatNamesOf, type SeatSpot } from '../domain/reserved-seat.js';
+import { assertViewMarked } from './restricted-view.js';
 import type { SeatEvents } from './seat-events.js';
 import { holdOf, type SyncReservedSeats } from './sync-reserved-seats.js';
 
@@ -24,7 +25,7 @@ export class ReserveSeats {
       readonly events: SeatEvents;
       readonly reservations: ReservedSeatStore;
       readonly bits: ReservedSeatBits;
-      readonly catalog: Pick<ReservedSeatCatalog, 'spots'>;
+      readonly catalog: Pick<ReservedSeatCatalog, 'spots' | 'unmarkedViewSeatIds'>;
       readonly sync: SyncReservedSeats;
       readonly clock: Clock;
     },
@@ -36,6 +37,8 @@ export class ReserveSeats {
     if (q.releaseAtMs !== undefined && !isValidReleaseTime(q.releaseAtMs, nowMs, event)) throw new ReservedSeatProblem('reserved-seat-schedule-invalid');
     const spots = await this.d.catalog.spots(q.eventId, q.seatIds);
     if (!spots) throw new ReservedSeatProblem('seat-not-reservable');
+    // 저절로 풀려 팔릴 좌석이므로 팬에게 보일 표시가 미리 있어야 한다
+    if (q.releaseAtMs !== undefined && q.reason === 'OBSTRUCTED_VIEW') await assertViewMarked(this.d.catalog, q.eventId, spots);
 
     const seats = spots.map((spot) => ({ reservationId: uuidv7(this.d.clock), spot }));
     const { eventId, reason, note, releaseAtMs, actor } = q;

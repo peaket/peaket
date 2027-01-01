@@ -115,3 +115,9 @@ test('Worker 일: 채우기 결과는 형식 배열로 넘기고 다듬기는 �
   const ex = runJob({ id: 11, type: 'export', format: 'CSV', doc: { canvas, stage, order: ['s1'], sections: { s1: section }, priceTiers: [] }, productionId: '0b8f1f2e-0000', version: 4 });
   assert.equal(ex.reply.result.name, 'seatmap-0b8f1f2e-v4.csv');
 });
+
+test('FE-T51 ⑭ Worker에 넘겼다 돌려받아도 좌석의 속성 셋이 저마다 남는다', () => {
+  const seat = (number, over = {}) => ({ seatId: `1-${number}`, row: '1', number, x: 100 * number, y: 100, ...over });
+  const section = { sectionId: 's1', name: 'A', shape: { kind: 'RECT', points: rectPoints(0, 0, 1000, 1000) }, seats: [seat(1, { restrictedView: true }), seat(2, { wheelchair: true }), seat(3, { unavailable: true }), seat(4)] };
+  assert.deepEqual(unpackSection(packSection(section)).seats, section.seats);
+});

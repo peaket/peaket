@@ -18,6 +18,7 @@ import { browserClock } from '@/shared/lib/clock';
 import { holdClock, purchaseClock } from '@/shared/lib/hold-clock';
 import { CHECKOUT_GRACE_MS, clearQueueResume, clearSelectionDeadline, selectionDeadlineMs, writeSelectionDeadline } from '@/shared/lib/queue-session';
 import { useStickyInset } from '@/shared/lib/sticky-inset';
+import { RestrictedViewNote } from '@/shared/ui/RestrictedViewNote';
 import { AppShell } from '@/widgets/app-shell';
 import { admissionExpiryMs, canPick, clearAdmission, connectionBanner, createGesture, createHoverTracker, errorPhase, readAdmission, seatmapLayoutUrl, snapshotUrl, streamUrl, tierNames, tierRank, wheelFactor, type GestureCommand, type SeatsPhase } from '../model/live';
 import { defaultWish, validWish } from '../model/auto-wish';
@@ -192,6 +193,7 @@ function AutoResult({
           {tierNames.length > 0 ? <span className="t-sm muted">{tierNames.join(' · ')}</span> : null}
           <strong className="t-xl">{labels.join(', ')}</strong>
         </div>
+        <RestrictedViewNote seats={held.seats ?? []} />
         <dl className="kv">
           {held.totalAmount !== undefined ? (
             <>
@@ -328,6 +330,7 @@ export function SeatsLive({ eventId }: { eventId: string }) {
   const sessionRef = useRef<PurchaseSigner | null>(null);
   const presenceStopRef = useRef<PresenceHandle | null>(null);
   const bookingRef = useRef<Booking | null>(null);
+  const [restrictedViewSeats, setRestrictedViewSeats] = useState(0);
   const [booking, setBooking] = useState<{ value: string; picks: SeatPick[]; notice: BookingNotice | null; limit: number; extended: boolean } | null>(null);
   const [auto, setAuto] = useState<'assigning' | 'done' | AutoFailure | null>(null);
   /** 자동 배정 결과 반납 요청이 가는 중인가 */
@@ -642,6 +645,7 @@ export function SeatsLive({ eventId }: { eventId: string }) {
             if (!drawn) void b.restore();
             drawn = true;
             startPresenceNow();
+            setRestrictedViewSeats(m.restrictedViewSeats);
             if (!streamSent) {
               streamSent = true;
               // 숨긴 탭에서 열었으면 5초 갱신부터 멈춘다(§5.2 숨긴 탭 규칙)
@@ -670,7 +674,7 @@ export function SeatsLive({ eventId }: { eventId: string }) {
             baseCursor = m.selectable ? 'pointer' : m.overSeat ? '' : 'grab';
             applyCursor();
           } else if (m.type === 'hit' && m.seatIndex >= 0 && m.seatId && m.label) {
-            if (m.selectable) void b.pick({ seatId: m.seatId, label: m.label, tier: m.tier }, m.seatIndex);
+            if (m.selectable) void b.pick({ seatId: m.seatId, label: m.label, tier: m.tier, ...(m.restrictedView ? { restrictedView: true } : {}) }, m.seatIndex);
             else if (m.recent) b.recent(m.seatId);
           } else if (m.type === 'sectionList') setListSections(m.sections);
           else if (m.type === 'sectionState') {
@@ -924,12 +928,14 @@ export function SeatsLive({ eventId }: { eventId: string }) {
           label: p.label,
           price: p.tier ? (prices.get(p.tier) ?? 0) : 0,
           ...(p.tier && listTierNames.get(p.tier) ? { tierName: listTierNames.get(p.tier)! } : {}),
+          ...(p.restrictedView ? { restrictedView: true } : {}),
         }))
       : (heldNow?.seats ?? heldNow?.seatIds.map((seatId) => ({ seatId, label: seatId, price: 0 })) ?? []).map((seat) => ({
           seatId: seat.seatId,
           label: seat.label,
           price: seat.price,
           ...('tierName' in seat && typeof seat.tierName === 'string' && seat.tierName ? { tierName: seat.tierName } : {}),
+          ...('restrictedView' in seat && seat.restrictedView ? { restrictedView: true } : {}),
         }));
 
   // 세션 또는 홀드 남은 시간이 2분 이하가 되면 연장할지 묻는 대화상자를 한 번 띄운다.
@@ -1093,6 +1099,12 @@ export function SeatsLive({ eventId }: { eventId: string }) {
               {head && head.tiers.length > 0 ? <PriceTierLegend tiers={head.tiers} variant="plain" /> : null}
               <SeatLegend statuses={SEAT_LEGEND} />
             </div>
+            {restrictedViewSeats > 0 ? (
+              <p className="t-sm px-4 md:px-0">
+                <span aria-hidden="true">▲ </span>
+                시야 제한 좌석이 {restrictedViewSeats.toLocaleString('ko-KR')}석 있습니다. 세모 표시가 있는 자리는 무대 일부가 보이지 않을 수 있습니다.
+              </p>
+            ) : null}
             <div className="col" style={{ gap: 8 }}>
               {/* 좌석맵은 두 방향으로 미는 예외 상자다(FE-T31, docs/frontend.md §5.17 '예외 상자') */}
               <div className="relative" data-reflow-exception="">

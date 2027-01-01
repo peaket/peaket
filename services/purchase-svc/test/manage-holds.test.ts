@@ -360,6 +360,17 @@ describe('응답 칸', () => {
     expect(await w.uc.read(get)).not.toHaveProperty('frozen');
     expect((await w.uc.read(get)).frozen).toBe(true);
   });
+  test('FE-T51 ⑪ 홀드한 좌석 가운데 시야 제한 좌석에만 표시를 싣는다', async () => {
+    const w = await world();
+    const config = (await w.seatMap.config(EVENT))!;
+    w.seatMap.put(config, SEATS.map((s) => (s.seatId === 'B01' ? { ...s, restrictedView: true } : s)));
+    const b = await w.uc.read(get);
+    expect(b.seats).toEqual([
+      { seatId: 'A01', label: 'A구역 1번', tierId: 'R', tierName: 'R석', price: R_PRICE },
+      { seatId: 'B01', label: 'B구역 1번', tierId: 'S', tierName: 'S석', price: S_PRICE, restrictedView: true },
+    ]);
+  });
+
   test('좌석이 여럿이면 totalAmount는 좌석 정가의 합이고 좌석마다 이름·등급 이름·정가를 싣는다', async () => {
     const w = await world();
     const b = await w.uc.read(get);

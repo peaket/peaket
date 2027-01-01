@@ -35,7 +35,7 @@ export function packSeats(seats: readonly Seat[]): PackedSeats {
     p.numbers[i] = x.number;
     p.xs[i] = x.x;
     p.ys[i] = x.y;
-    p.flags[i] = (x.wheelchair ? 1 : 0) | (x.unavailable ? 2 : 0);
+    p.flags[i] = (x.wheelchair ? 1 : 0) | (x.unavailable ? 2 : 0) | (x.restrictedView ? 4 : 0);
     p.tiers[i] = x.tierId ?? null;
     p.gates[i] = x.gateZone ?? null;
   });
@@ -57,6 +57,7 @@ export function unpackSeats(p: PackedSeats): Seat[] {
       ...(tier !== null && tier !== undefined ? { tierId: tier } : {}),
       ...(f & 1 ? { wheelchair: true as const } : {}),
       ...(f & 2 ? { unavailable: true as const } : {}),
+      ...(f & 4 ? { restrictedView: true as const } : {}),
       ...(gate !== null && gate !== undefined ? { gateZone: gate } : {}),
     };
   }

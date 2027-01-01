@@ -91,7 +91,7 @@ export const HoldResponseBody = z.object({
   fencingToken: z.int().min(1),
   assignResult: z.enum(['FIRST', 'FIRST_SPLIT', 'SECOND', 'SECOND_SPLIT']).optional(),
   frozen: z.boolean().optional(),
-  seats: z.array(z.object({ seatId: z.string(), label: z.string(), tierId: z.string(), tierName: z.string().optional(), price: z.int().min(0) })).optional(),
+  seats: z.array(z.object({ seatId: z.string(), label: z.string(), tierId: z.string(), tierName: z.string().optional(), price: z.int().min(0), restrictedView: z.boolean().optional() })).optional(),
   totalAmount: z.int().min(0).optional(),
 });
 

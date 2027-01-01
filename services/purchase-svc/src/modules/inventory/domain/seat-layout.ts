@@ -218,7 +218,7 @@ function parseSection(sec: unknown, sectionIndex: number): ParsedSection | undef
 /** 좌석의 필수 칸과 불리언 선택 칸이 모양에 맞는가 */
 function isSeatShape(v: unknown): v is Record<string, unknown> & { seatId: string; index: number } {
   const isOptionalBoolean = (x: unknown): boolean => x === undefined || typeof x === 'boolean';
-  return isObject(v) && isId(v.seatId) && isNonNegInt(v.index) && isOptionalBoolean(v.unavailable) && isOptionalBoolean(v.wheelchair);
+  return isObject(v) && isId(v.seatId) && isNonNegInt(v.index) && isOptionalBoolean(v.unavailable) && isOptionalBoolean(v.wheelchair) && isOptionalBoolean(v.restrictedView);
 }
 
 /** 좌석 하나 → SeatRef. 등급·게이트 구역이 없으면 구역의 것을 쓴다 */
@@ -239,6 +239,7 @@ function seatRefOf(seat: Record<string, unknown> & { seatId: string; index: numb
     ...(label !== undefined ? { label } : {}),
     ...(gateZone !== undefined ? { gateZone } : {}),
     ...(seat.wheelchair === true ? { wheelchair: true } : {}),
+    ...(seat.restrictedView === true ? { restrictedView: true } : {}),
   };
 }
 

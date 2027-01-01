@@ -2,7 +2,7 @@
 import type { RefundFeeBand } from '@peaket/validation/refund-fee';
 import type { ChargedClosedCaseTarget, ChargedClosedEventType } from './charged-closed-order-case.js';
 import type { OrderEventMessage, OrderItem, OrderStatus, OrderRow, CreatedExtras, SeatAssignment, TransitionId } from './order.js';
-import type { OrderHistoryOrder, OrderHistoryOrderDetail } from './order-history.js';
+import type { OrderHistoryOrder, OrderHistoryOrderDetail, OrderSeatLabel } from './order-history.js';
 import type { OrderExpiryNotYetReason, OrderExpiryStage, OrderExpiryTransition, OrderExpiryTrigger } from './order-expiry.js';
 import type { OrderPaymentState, PaymentLedgerStatus, PaymentPullFailureCode, PaymentPullIgnoreReason, PaymentPullRunStage } from './payment-pull.js';
 import type {
@@ -519,7 +519,7 @@ export interface OrderHistoryReads {
 
 /** 좌석맵 판에서 온 좌석 이름·등급 이름·입장 게이트 구역(선택 포트). 없거나 읽지 못하면 저장 값으로 떨어진다 */
 export interface OrderSeatLabels {
-  resolve(eventId: string, seatIds: readonly string[]): Promise<readonly ({ label?: string; tierName?: string; gateZone?: string } | undefined)[]>;
+  resolve(eventId: string, seatIds: readonly string[]): Promise<readonly (OrderSeatLabel | undefined)[]>;
 }
 
 /** 주문 생성의 보안·설정 로그(서비스 로그 한 줄씩. 번호 원문·토큰은 싣지 않는다). 던지지 않는다 */

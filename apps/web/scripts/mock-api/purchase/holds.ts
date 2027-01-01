@@ -1,5 +1,6 @@
 // 좌석 홀드 규칙(seat-hold, ADR-0254). HTTP도 MSW도 모른다
 import { randomUUID } from 'node:crypto';
+import { isRestrictedView } from '../fixtures/seatmap.mjs';
 import { reject } from '../shared/rejection.ts';
 
 const HOLD_MS = 7 * 60_000;
@@ -7,7 +8,7 @@ const EXTENSION_MS = 3 * 60_000;
 /** 방금 놓은 좌석은 이만큼 다시 잡지 못한다 */
 const REHOLD_MS = 30_000;
 
-type Seat = { seatId: string; label: string; tierId: string; price: number };
+type Seat = { seatId: string; label: string; tierId: string; price: number; restrictedView?: boolean };
 export type Hold = { holdId: string; seatIds: string[]; expiresAt: string; extendable: boolean; fencingToken: number; seats: Seat[]; totalAmount: number; assignResult?: 'FIRST' };
 export type PriceOf = (eventId: string, tierId: string) => number;
 
@@ -80,5 +81,5 @@ export function createHolds({ now, priceOf }: { now: () => number; priceOf: Pric
 function seatOf(seatId: string, eventId: string, priceOf: PriceOf): Seat {
   const [section = '', row, number] = seatId.split('-');
   const tierId = section === 'B' ? 'tier-r' : section === 'D' || section === 'F' ? 'tier-a' : 'tier-s';
-  return { seatId, label: `${section}구역 ${row}열 ${number}번`, tierId, price: priceOf(eventId, tierId) };
+  return { seatId, label: `${section}구역 ${row}열 ${number}번`, tierId, price: priceOf(eventId, tierId), ...(isRestrictedView(Number(row), Number(number)) ? { restrictedView: true } : {}) };
 }

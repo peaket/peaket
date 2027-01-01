@@ -346,6 +346,7 @@ export function purchaseSeatMapFile(seed, event, map, eventId, coreLayout) {
               ...(seat.tierId !== undefined ? { tierId: seat.tierId } : {}),
               ...(seat.wheelchair === true ? { wheelchair: true } : {}),
               ...(seat.unavailable === true ? { unavailable: true } : {}),
+              ...(seat.restrictedView === true ? { restrictedView: true } : {}),
               ...(seat.gateZone !== undefined ? { gateZone: seat.gateZone } : {}),
             };
           }),

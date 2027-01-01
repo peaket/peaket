@@ -76,7 +76,7 @@ test('ADR-0608 SM-22 채우기로 만든 곡선 행도 휜 정도를 읽어 이�
 });
 
 test('ADR-0608 SM-23 좌석 수를 늘리면 번호가 큰 쪽에 잇고, 줄이면 그쪽에서 뺀다. 휠체어석과 판매 제외는 따라가지 않는다', () => {
-  const doc = docOf(rowSeats(5).map((x) => (x.number === 5 ? { ...x, tierId: 'R', wheelchair: true, unavailable: true } : x)));
+  const doc = docOf(rowSeats(5).map((x) => (x.number === 5 ? { ...x, tierId: 'R', wheelchair: true, unavailable: true, restrictedView: true } : x)));
   let n = 0;
   const more = applied(doc, resizeRow(doc, REF, 7, () => `new-${++n}`));
   assert.deepEqual(seatsOf(more).slice(5), [

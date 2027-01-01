@@ -91,9 +91,18 @@ export interface OrderHistorySummary {
   createdAt: string;
 }
 
+/** 좌석맵 판에서 읽은 좌석의 표시 값 */
+export interface OrderSeatLabel {
+  label?: string;
+  tierName?: string;
+  gateZone?: string;
+  /** 시야 제한 좌석에만 있다(ADR-0720) */
+  restrictedView?: boolean;
+}
+
 export interface OrderHistoryDetail extends OrderHistorySummary {
   entryOpensAt: string | null;
-  seats: { seatLabel: string; tierName: string; unitPrice: number; gateZone: string | null; ticketId: string | null }[];
+  seats: { seatLabel: string; tierName: string; unitPrice: number; gateZone: string | null; ticketId: string | null; restrictedView?: boolean }[];
   cancellations: {
     cancellationId: string;
     ticketId: string | null;
@@ -118,7 +127,7 @@ export interface OrderHistorySummaryOptions {
   /** 회차 판매 설정에서 온 표시 값. 없으면 칸을 싣지 않는다 */
   readonly contextOf?: (eventId: string) => OrderHistoryContext | undefined;
   /** 좌석 ID와 같은 차례의 좌석 이름·등급 이름(상세만) */
-  readonly seatLabels?: readonly ({ label?: string; tierName?: string; gateZone?: string } | undefined)[];
+  readonly seatLabels?: readonly (OrderSeatLabel | undefined)[];
 }
 
 /** 키셋 커서: createdAt + 주문 ID. 불투명 글자(base64url)로만 나간다 */
@@ -201,6 +210,7 @@ export function orderHistoryDetailOf(order: OrderHistoryOrderDetail, o: OrderHis
       unitPrice: item.unitPrice,
       gateZone: label?.gateZone ?? null,
       ticketId: item.ticketId,
+      ...(label?.restrictedView === true ? { restrictedView: true } : {}),
     };
   });
   return {

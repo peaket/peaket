@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { LIST_STATE_NAMES, flatten, navigate, rowsOf, seatLabel, seatName, seatRowText, seatSelectable, stateName, typeahead } from './seat-list.ts';
+import { LIST_STATE_NAMES, flatten, navigate, rowsOf, seatLabel, seatName, seatRowText, seatSelectable, seatTraits, stateName, typeahead } from './seat-list.ts';
 
 const code = (s) => LIST_STATE_NAMES.indexOf(s);
 const sections = [
@@ -13,7 +13,7 @@ const open = {
   section: 0,
   baseIndex: 100,
   states: Uint8Array.from([code('available'), code('sold'), code('mine'), code('available')]),
-  seats: { seatId: ['a', 'b', 'c', 'd'], row: ['1', '1', '2', '2'], number: ['1', '2', '1', '2'], tier: [0, 0, 1, 1], wheelchair: [3] },
+  seats: { seatId: ['a', 'b', 'c', 'd'], row: ['1', '1', '2', '2'], number: ['1', '2', '1', '2'], tier: [0, 0, 1, 1], wheelchair: [3], restrictedView: [0, 3] },
   tiers: ['R', 'S'],
 };
 const rows = rowsOf(open);
@@ -81,15 +81,22 @@ test('FE-T18 CMP-022 글자로 찾기는 지금 줄의 다음부터 한 바퀴 �
 });
 
 test('FE-T18 CMP-022 낭독 이름은 위치·상태·등급·가격을 글자로 담고, 표시 이름은 지도와 같다', () => {
-  assert.equal(seatName('A구역', open, 0, 'R석', 150000, false), 'A구역 1열 1번, 예매 가능, R석 ₩150,000');
-  assert.equal(seatName('A구역', open, 3, 'S석', 110000, true), 'A구역 2열 2번, 예매 가능, S석 ₩110,000, 휠체어석');
+  assert.equal(seatName('A구역', open, 0, 'R석', 150000, []), 'A구역 1열 1번, 예매 가능, R석 ₩150,000');
+  assert.equal(seatName('A구역', open, 3, 'S석', 110000, ['휠체어석']), 'A구역 2열 2번, 예매 가능, S석 ₩110,000, 휠체어석');
   // 회차 가격표가 오기 전
-  assert.equal(seatName('A구역', open, 1, undefined, undefined, false), 'A구역 1열 2번, 판매됨·선택 불가');
+  assert.equal(seatName('A구역', open, 1, undefined, undefined, []), 'A구역 1열 2번, 판매됨·선택 불가');
   assert.equal(seatLabel('A구역', open, 2), 'A구역 2열 1번');
   // 줄에 보이는 글은 낭독 이름에 그대로 들어 있다(WCAG 2.5.3, axe label-content-name-mismatch)
-  const text = seatRowText(open, 3, 'S석', 110000, true);
+  const text = seatRowText(open, 3, 'S석', 110000, ['휠체어석']);
   assert.equal(text, '2번, 예매 가능, S석 ₩110,000, 휠체어석');
-  assert.ok(seatName('A구역', open, 3, 'S석', 110000, true).includes(text));
+  assert.ok(seatName('A구역', open, 3, 'S석', 110000, ['휠체어석']).includes(text));
+});
+
+test('FE-T51 ⑩ 목록의 보이는 글과 낭독 이름이 시야 제한을 글자로 말한다', () => {
+  const traits = seatTraits(open);
+  assert.deepEqual([0, 1, 3].map((offset) => traits(offset)), [['시야 제한'], [], ['휠체어석', '시야 제한']]);
+  assert.equal(seatRowText(open, 0, 'R석', 150000, traits(0)), '1번, 예매 가능, R석 ₩150,000, 시야 제한');
+  assert.equal(seatName('A구역', open, 0, 'R석', 150000, traits(0)), 'A구역 1열 1번, 예매 가능, R석 ₩150,000, 시야 제한');
 });
 
 test('FE-T18 CMP-022 고를 수 있는 것은 가능과 내 선택뿐이다', () => {

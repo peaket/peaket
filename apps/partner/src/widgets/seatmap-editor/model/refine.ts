@@ -197,11 +197,12 @@ export function insertSeat(doc: EditorDoc, sectionId: string, p: Pt, seatId: str
   return { changes: { [sectionId]: { ...s, seats } }, seat };
 }
 
-/** 좌석 속성 바꾸기(잠긴 배치본에서는 판매 제외·휠체어석·게이트만, ADR-0264 결정 13) */
+/** 좌석 속성 바꾸기(잠긴 배치본에서는 판매 제외·휠체어석·시야 제한·게이트만, ADR-0264 결정 13) */
 export interface SeatPatch {
   tierId?: string | null;
   wheelchair?: boolean;
   unavailable?: boolean;
+  restrictedView?: boolean;
   gateZone?: string | null;
 }
 
@@ -223,6 +224,10 @@ export function patchSeats(doc: EditorDoc, ids: Ids, patch: SeatPatch): SectionC
     if (patch.unavailable !== undefined) {
       if (patch.unavailable) out.unavailable = true;
       else delete out.unavailable;
+    }
+    if (patch.restrictedView !== undefined) {
+      if (patch.restrictedView) out.restrictedView = true;
+      else delete out.restrictedView;
     }
     return out;
   };

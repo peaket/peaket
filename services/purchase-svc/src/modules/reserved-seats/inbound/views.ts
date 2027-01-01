@@ -19,7 +19,7 @@ export const reservedSeatView = (s: ReservedSeat) => ({
 
 export const boardView = (b: BoardView) => ({
   eventId: b.event.eventId,
-  items: b.seats.map(reservedSeatView),
+  items: b.seats.map((s) => ({ ...reservedSeatView(s), restrictedView: !b.unmarkedViewSeatIds.has(s.spot.seatId) })),
   tiers: b.tiers.map((t) => ({ tierId: t.tierId, tierName: t.tierName, totalSeats: t.totalSeats, reservedSeats: t.reservedSeats, salePercent: t.salePercent, belowGuide: t.belowGuide })),
   sections: b.sections.map(({ sectionId, name }) => ({ sectionId, name })),
   invitationCount: b.invitationCount,

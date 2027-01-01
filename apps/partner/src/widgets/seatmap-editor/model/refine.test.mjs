@@ -89,8 +89,8 @@ test('FE-T46 ⑤ 누름·상자·행·Shift 고르기와 다듬기 일곱의 좌
   assert.equal(seatAt(buildSeatIndex(st.getState().doc), 3000, 2000), null);
   assert.equal(st.getState().doc.sections.s1.seats.length, 18);
   // 속성: 판매 제외·휠체어석·게이트는 켜고 끄며, 등급 null은 구역 등급으로 돌아간다
-  const p = apply(d, patchSeats(d, new Set(['1-1']), { unavailable: true, wheelchair: true, gateZone: 'G1', tierId: 'R' }));
-  assert.deepEqual(seatOf(p, '1-1'), { seatId: '1-1', row: '1', number: 1, x: 3000, y: 2000, tierId: 'R', wheelchair: true, unavailable: true, gateZone: 'G1' });
-  const q = apply(p, patchSeats(p, new Set(['1-1']), { unavailable: false, gateZone: null, tierId: null }));
+  const p = apply(d, patchSeats(d, new Set(['1-1']), { unavailable: true, wheelchair: true, restrictedView: true, gateZone: 'G1', tierId: 'R' }));
+  assert.deepEqual(seatOf(p, '1-1'), { seatId: '1-1', row: '1', number: 1, x: 3000, y: 2000, tierId: 'R', wheelchair: true, unavailable: true, restrictedView: true, gateZone: 'G1' });
+  const q = apply(p, patchSeats(p, new Set(['1-1']), { unavailable: false, restrictedView: false, gateZone: null, tierId: null }));
   assert.deepEqual(seatOf(q, '1-1'), { seatId: '1-1', row: '1', number: 1, x: 3000, y: 2000, wheelchair: true });
 });

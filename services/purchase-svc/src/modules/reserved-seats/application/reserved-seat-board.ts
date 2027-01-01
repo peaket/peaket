@@ -8,6 +8,8 @@ import type { SeatEvents } from './seat-events.js';
 export interface BoardView {
   readonly event: ReservedSeatEvent;
   readonly seats: readonly ReservedSeat[];
+  /** 좌석맵에 '시야 제한'이 없는 유보석의 좌석 ID */
+  readonly unmarkedViewSeatIds: ReadonlySet<string>;
   readonly tiers: readonly TierShare[];
   readonly sections: readonly { readonly sectionId: string; readonly name: string }[];
   readonly invitationCount: number;
@@ -22,7 +24,8 @@ export class ReservedSeatBoard {
   async view(eventId: string, tenantId: string): Promise<BoardView> {
     const event = await this.d.events.owned(eventId, tenantId);
     const [seats, tiers, sections, invitationCount] = await Promise.all([this.d.reservations.list(eventId), this.d.catalog.tiers(eventId), this.d.catalog.sections(eventId), this.d.invitations.activeCount(eventId)]);
-    return { event, seats, tiers: tierSharesOf(tiers, seats), sections, invitationCount, invitationLimit: invitationLimitOf(sellableSeatsOf(tiers)) };
+    const unmarkedViewSeatIds = await this.d.catalog.unmarkedViewSeatIds(eventId, seats.map((s) => s.spot.seatId));
+    return { event, seats, unmarkedViewSeatIds, tiers: tierSharesOf(tiers, seats), sections, invitationCount, invitationLimit: invitationLimitOf(sellableSeatsOf(tiers)) };
   }
 
   /** 구역의 좌석과 지금 상태. 보여 주기용이고 유보할 때 다시 본다 */

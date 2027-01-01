@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { scheduleReservedSeats } from '@/shared/api/partner-live';
 import { kstInputToIso, kstInputValue, kstStamp } from '@/shared/lib/kst';
+import { unmarkedViewText } from '../model/restricted-view';
 import { ReleaseTimeField } from './ReleaseTimeField';
 import type { SeatWorkProps } from './seat-work';
 import { WorkDialog } from './WorkDialog';
@@ -19,7 +20,7 @@ export function ScheduleDialog({ board, seats, work, onDone, onClose }: Schedule
   }
 
   return (
-    <WorkDialog title={`유보석 ${seats.length}석의 풀 시각`} submitLabel="저장" blockedText={null} work={work} onSubmit={() => work.run(schedule, onDone)} onClose={onClose}>
+    <WorkDialog title={`유보석 ${seats.length}석의 풀 시각`} submitLabel="저장" blockedText={releaseAt ? unmarkedViewText(seats) : null} work={work} onSubmit={() => work.run(schedule, onDone)} onClose={onClose}>
       <ReleaseTimeField id="rs-schedule-at" value={releaseAt} startsAt={board.startsAt} onChange={setReleaseAt} />
       <p className="t-sm muted">그 시각에 초대권이 나가 있는 좌석은 풀리지 않습니다.</p>
     </WorkDialog>

@@ -5,12 +5,12 @@
 // 좌석은 원(지름 44cm)으로 그리고 상태 색은 진한 테두리+연한 배경으로 칠한다. overview에서도 hover·선택이 된다.
 // seats에서 좌석이 32 CSS px 미만이면 구역 비트맵(캐시)을 늘려 그리고, 32px 이상이면 보이는 좌석만 바로 그린다.
 // 확대·축소는 카메라 행렬만 바꾼다(seat-hold §10). 미니맵(지금 보는 범위)은 seats 단계에서 캔버스 오른쪽 아래에 그린다.
-import { color } from '@peaket/ds/tokens';
+import { color, type SeatState } from '@peaket/ds/tokens';
 import { BitmapCache, scaleBucket } from './bitmaps';
 import { buildGrids, cameraFit, hitAtScreen, type Camera, type SectionGrid } from './grid';
-import { FLAG, decodeLayout, sectionOf, seatIdOf, type DecodedLayout, type SeatMapColumnsFile } from './layout';
+import { FLAG, decodeLayout, isRestrictedView, sectionOf, seatIdOf, type DecodedLayout, type SeatMapColumnsFile } from './layout';
 import { overviewPalette, pointInPolygon, sectionTierMask, sectionTiers } from './overview';
-import { drawSeat, eraseSeat, seatState, seatStyle, type ColorMode, type Ctx2D } from './paint';
+import { drawSeat, eraseSeat, PATTERN_MIN_PX, seatState, seatStyle, type ColorMode, type Ctx2D } from './paint';
 import { applyDelta, applySnapshot, decodeSnapshot, STATE, type DeltaDecision, type Frame, type SectionVersions, type Snapshot } from './wire';
 
 /** 좌석 한 칸(피치) cm. 좌석은 이 칸 안에 지름 SEAT_DIAMETER_CM인 원으로 그린다 */
@@ -19,6 +19,10 @@ export const SEAT_CM = 50;
 export const SEAT_DIAMETER_CM = 44;
 /** 이 크기(CSS px) 이상이면 좌석을 그린다(그보다 작으면 너무 작아 그리지 않는다) */
 export const SEAT_DRAW_MIN_PX = 1.5;
+/** 시야 제한 표시를 읽을 수 있게 키울 때의 좌석 지름(CSS px) [가정] */
+const REVEAL_SEAT_PX = 24;
+/** 지금 고를 수 없어 속성 표시를 겹치지 않는 모양 */
+const NOT_PICKABLE: ReadonlySet<SeatState> = new Set<SeatState>(['sold', 'unavailable', 'held-by-others']);
 /** 구역 비트맵을 쓰지 않고 좌석을 바로 그리는 최소 좌석 크기(CSS px) */
 export const DIRECT_DRAW_MIN_PX = 32;
 /** 보이는 구역이 화면 폭의 이 비율 이상이면 좌석 단계 [가정](CMP-021, seat-hold §10) */
@@ -461,12 +465,22 @@ export class SeatMapEngine {
   }
 
   /** 화면 점 → 좌석(없으면 -1)과 ID·표시 이름·등급. overview에서도 좌석을 찾는다 */
-  hit(px: number, py: number): { seatIndex: number; seatId: string | null; label: string | null; tier: string | null } {
+  hit(px: number, py: number): { seatIndex: number; seatId: string | null; label: string | null; tier: string | null; restrictedView?: true } {
     const k = this.selectable() ? this.seatAt(px, py) : -1;
     if (k < 0) return { seatIndex: -1, seatId: null, label: null, tier: null };
     const { section, offset } = sectionOf(this.L, k);
     const sec = this.L.file.sections[section]!;
-    return { seatIndex: k, seatId: seatIdOf(this.L, k), label: `${sec.name} ${sec.seats.row[offset]}열 ${sec.seats.number[offset]}번`, tier: this.L.file.tiers[this.L.attr[k]! & 15]! };
+    return { seatIndex: k, seatId: seatIdOf(this.L, k), label: `${sec.name} ${sec.seats.row[offset]}열 ${sec.seats.number[offset]}번`, tier: this.L.file.tiers[this.L.attr[k]! & 15]!, ...(isRestrictedView(this.L, k) ? { restrictedView: true as const } : {}) };
+  }
+
+  /** 시야 제한 좌석인데 좌석이 작아 표시를 그리지 못했는가 */
+  hidesRestrictedView(k: number): boolean {
+    return isRestrictedView(this.L, k) && this.cam.scale * SEAT_DIAMETER_CM < PATTERN_MIN_PX;
+  }
+
+  /** 좌석 k를 가운데에 두고 표시가 잘 보이게 키운다 */
+  revealSeat(k: number): void {
+    this.place(REVEAL_SEAT_PX / SEAT_DIAMETER_CM, this.L.x[k]!, this.L.y[k]!, this.o.width / 2, this.o.height / 2);
   }
 
   /** 화면 점이 든 구역(없으면 -1). 전체 배치도에서 구역을 누르면 그 구역으로 확대한다 */
@@ -685,7 +699,8 @@ export class SeatMapEngine {
   private paintSeat(ctx: Ctx2D, k: number, sx: number, sy: number, size: number, theme: ColorMode): void {
     const st = seatStyle(seatState(this.state[k]!, this.L.attr[k]!, this.isMine(k), this.isRecentlyReleased(k, Date.now())), theme);
     const wheelchair = ((this.L.attr[k]! >> 4) & FLAG.WHEELCHAIR) !== 0 && st.state !== 'wheelchair';
-    drawSeat(ctx, st, sx, sy, size, wheelchair);
+    const restrictedView = isRestrictedView(this.L, k) && !NOT_PICKABLE.has(st.state);
+    drawSeat(ctx, st, sx, sy, size, { wheelchair, restrictedView });
   }
 
   /** 구역 하나를 비트맵으로 그린다(없으면 만든다). 8MB를 넘어 만들 수 없으면 false */

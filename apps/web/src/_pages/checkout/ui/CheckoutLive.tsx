@@ -67,6 +67,7 @@ interface HoldSeat {
   tierId: string;
   tierName?: string;
   price: number;
+  restrictedView?: boolean;
 }
 interface HoldView {
   holdId: string;
@@ -893,6 +894,7 @@ function Ready({ eventId, hold, event, seatsHref, queueHref, canRetrySeats, expi
     title: event.title,
     line: event.line,
     seatText,
+    seats,
     grades: gradeLines(seats),
     totalText,
     sellerName: event.sellerName,

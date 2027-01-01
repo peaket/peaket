@@ -61,6 +61,7 @@ export function readJson(text: string): { layout: ParsedLayout; builder: LayoutB
         ...(seat.tierId !== undefined ? { tierId: seat.tierId } : {}),
         ...(seat.wheelchair !== undefined ? { wheelchair: seat.wheelchair } : {}),
         ...(seat.unavailable !== undefined ? { unavailable: seat.unavailable } : {}),
+        ...(seat.restrictedView !== undefined ? { restrictedView: seat.restrictedView } : {}),
         ...(seat.gateZone !== undefined ? { gateZone: seat.gateZone } : {}),
       });
     }

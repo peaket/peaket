@@ -89,9 +89,11 @@ export const FromWorker = z.discriminatedUnion('type', [
     layoutVersion: nonNeg,
     seatCount: nonNeg,
     sectionCount: nonNeg,
+    /** 파는 좌석 가운데 시야 제한 좌석 수(ADR-0720). 0이 아니면 화면이 표시의 뜻을 알린다 */
+    restrictedViewSeats: nonNeg,
   }),
   /** 누른 좌석. 고를 수 없는 배율이거나 좌석이 없으면 seatIndex -1. 가격은 회차 가격표가 있는 좌석 화면(HOT-350)이 등급으로 찾는다 */
-  z.object({ type: z.literal('hit'), seatIndex: int, seatId: z.string().nullable(), label: z.string().nullable(), tier: z.string().nullable(), selectable: z.boolean().optional(), recent: z.boolean().optional() }),
+  z.object({ type: z.literal('hit'), seatIndex: int, seatId: z.string().nullable(), label: z.string().nullable(), tier: z.string().nullable(), selectable: z.boolean().optional(), recent: z.boolean().optional(), restrictedView: z.boolean().optional() }),
   z.object({ type: z.literal('selection'), seatIndexes: z.array(nonNeg) }),
   /** 마우스가 고를 수 있는 좌석 위에 있는지, 좌석 위에 있는지(바뀔 때만, 화면이 커서를 바꾼다, ADR-0236) */
   z.object({ type: z.literal('hover'), selectable: z.boolean(), overSeat: z.boolean() }),
@@ -108,14 +110,14 @@ export const FromWorker = z.discriminatedUnion('type', [
   }),
   /** 접근성 목록의 구역(이름과 남은 좌석 상태) */
   z.object({ type: z.literal('sectionList'), sections: z.array(z.object({ section: nonNeg, name: z.string(), status: z.enum(['plenty', 'few', 'soldout']) })) }),
-  /** 목록이 구역을 열 때 한 번. 메인 스레드에는 좌석맵 파일이 없어 그 구역의 열·좌석 이름을 함께 싣는다(ADR-0227). tier는 tiers의 색인, wheelchair는 휠체어석의 구역 안 거리 */
+  /** 목록이 구역을 열 때 한 번. 메인 스레드에는 좌석맵 파일이 없어 그 구역의 열·좌석 이름을 함께 싣는다(ADR-0227). tier는 tiers의 색인, wheelchair와 restrictedView는 휠체어석과 시야 제한석의 구역 안 거리 */
   z.object({
     type: z.literal('sectionState'),
     section: nonNeg,
     version: nonNeg,
     baseIndex: nonNeg,
     states: Bytes,
-    seats: z.object({ seatId: z.array(z.string()), row: z.array(z.string()), number: z.array(z.string()), tier: z.array(nonNeg), wheelchair: z.array(nonNeg) }),
+    seats: z.object({ seatId: z.array(z.string()), row: z.array(z.string()), number: z.array(z.string()), tier: z.array(nonNeg), wheelchair: z.array(nonNeg), restrictedView: z.array(nonNeg) }),
     tiers: z.array(z.string()),
   }),
   /** 목록이 연 구역에서 바뀐 좌석만. 두 배열은 복사하지 않고 넘긴다(§5.2) */

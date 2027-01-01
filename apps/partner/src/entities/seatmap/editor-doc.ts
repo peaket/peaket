@@ -34,6 +34,8 @@ export interface Seat {
   tierId?: string;
   wheelchair?: true;
   unavailable?: true;
+  /** 시야 제한. 팬이 좌석을 고르기 전에 보인다(ADR-0720) */
+  restrictedView?: true;
   gateZone?: string;
 }
 

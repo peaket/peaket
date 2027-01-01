@@ -373,6 +373,13 @@ function SeatProps({ store }: { store: EditorStore }) {
         <input className="cb" type="checkbox" checked={all((x) => x.unavailable === true)} onChange={(e) => patch({ unavailable: e.target.checked }, false)} />
         판매 제외
       </label>
+      <label className="check-row t-sm">
+        <input className="cb" type="checkbox" checked={all((x) => x.restrictedView === true)} aria-describedby="seat-view-help" onChange={(e) => patch({ restrictedView: e.target.checked }, false)} />
+        시야 제한
+      </label>
+      <p className="t-xs muted" id="seat-view-help">
+        기둥이나 장비에 무대 일부가 가리는 자리에 표시합니다. 팬이 좌석을 고르기 전과 주문할 때 보입니다.
+      </p>
       <TextField id="seat-gate" label="입장 게이트" value={gate} onCommit={(v) => patch({ gateZone: v === '' ? null : v }, false)} />
       {one ? (
         <div className="row" style={{ gap: 6 }}>

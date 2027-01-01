@@ -10,6 +10,8 @@ export interface HeldSeat {
   tierId: string;
   tierName?: string;
   price: number;
+  /** 시야 제한 좌석에만 있다(ADR-0720) */
+  restrictedView?: boolean;
 }
 
 export interface HoldResult {
@@ -170,7 +172,8 @@ export function createBooking(d: BookingDeps) {
     return ids.map((seatId) => {
       const s = seats.get(seatId);
       const prev = fallback.find((p) => p.seatId === seatId);
-      return { seatId, label: s?.label ?? prev?.label ?? seatId, tier: s?.tierId ?? prev?.tier ?? null };
+      const restrictedView = s?.restrictedView ?? prev?.restrictedView;
+      return { seatId, label: s?.label ?? prev?.label ?? seatId, tier: s?.tierId ?? prev?.tier ?? null, ...(restrictedView ? { restrictedView } : {}) };
     });
   };
 

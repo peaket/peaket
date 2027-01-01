@@ -8,7 +8,7 @@ import { deltaE2eMs } from './clock';
 import { createSeatConnection, type SeatSocket, type StateDetail } from './connection';
 import { createDeltaSync } from './delta-sync';
 import { SeatMapEngine, type BitmapFactory } from './engine';
-import { FLAG, sectionOf, type SeatMapColumnsFile } from './layout';
+import { type DecodedLayout, FLAG, isRestrictedView, sectionOf, type SeatMapColumnsFile } from './layout';
 import { sectionStatus } from './overview';
 import { seatState, type Ctx2D } from './paint';
 import { FromWorker, LIST_STATES, ToWorker } from './protocol';
@@ -82,6 +82,13 @@ const FULL_SNAPSHOT_MAX_AGE_MS = 30_000;
 function layoutUrlAt(url: string, version: number): string | undefined {
   const m = /\/\d+\.json(?=$|[?#])/.exec(url);
   return m ? `${url.slice(0, m.index)}/${version}.json${url.slice(m.index + m[0].length)}` : undefined;
+}
+
+/** 파는 좌석 가운데 시야 제한 좌석 수 */
+function restrictedViewSeatsOf(L: DecodedLayout): number {
+  let count = 0;
+  for (let k = 0; k < L.N; k++) if (isRestrictedView(L, k) && !((L.attr[k]! >> 4) & FLAG.EXCLUDED)) count++;
+  return count;
 }
 
 /** 좌석 하나의 목록 상태 코드(지도와 같은 판정, 휠체어·방금 놓은 좌석은 목록에서 가능으로 본다) */
@@ -299,12 +306,9 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     const states = new Uint8Array(e.L.sectionEnd[section]! - start + 1);
     for (let i = 0; i < states.length; i++) states[i] = listStateOf(e, start + i);
     toldStates = states.slice();
-    const wheelchair: number[] = [];
-    sec.seats.flags.forEach((f, i) => {
-      if (f & FLAG.WHEELCHAIR) wheelchair.push(i);
-    });
+    const offsetsOf = (flag: number): number[] => sec.seats.flags.flatMap((f, i) => (f & flag ? [i] : []));
     host.post(
-      { type: 'sectionState', section, version: e.versions.version[section]!, baseIndex: start, states, seats: { seatId: sec.seats.seatId, row: sec.seats.row, number: sec.seats.number, tier: sec.seats.tier, wheelchair }, tiers: e.L.file.tiers },
+      { type: 'sectionState', section, version: e.versions.version[section]!, baseIndex: start, states, seats: { seatId: sec.seats.seatId, row: sec.seats.row, number: sec.seats.number, tier: sec.seats.tier, wheelchair: offsetsOf(FLAG.WHEELCHAIR), restrictedView: offsetsOf(FLAG.RESTRICTED_VIEW) }, tiers: e.L.file.tiers },
       [states.buffer],
     );
   }
@@ -561,7 +565,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
         const drawnAt = host.now();
         // 그린 것이 화면에 나간 시각: 다음 화면 갱신 뒤를 첫 그림 시각으로 본다(성능 추적의 화면 제시와 맞춰 보는 일은 HOT-120)
         await host.nextFrame();
-        host.post({ type: 'ready', firstPaintAt: host.now(), drawnAt, layoutVersion: engine.L.layoutVersion, seatCount: engine.L.N, sectionCount: engine.L.S });
+        host.post({ type: 'ready', firstPaintAt: host.now(), drawnAt, layoutVersion: engine.L.layoutVersion, seatCount: engine.L.N, sectionCount: engine.L.S, restrictedViewSeats: restrictedViewSeatsOf(engine.L) });
         notifyView();
         return;
       }
@@ -736,6 +740,15 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
           // 전체 배치도에서도 좌석을 먼저 찾아 바로 고른다. 좌석이 아닌 구역 빈 곳을 누르면 그 구역으로 확대한다
           {
             const h = engine.hit(m.x, m.y);
+            // 표시를 보지 못한 채 고르지 않게, 시야 제한 좌석은 먼저 키워 보인다(ADR-0720)
+            if (h.seatIndex >= 0 && engine.canSelect(h.seatIndex) && engine.hidesRestrictedView(h.seatIndex)) {
+              engine.revealSeat(h.seatIndex);
+              zoomedAt = host.now();
+              draw();
+              evaluate();
+              host.post({ type: 'hit', seatIndex: -1, seatId: null, label: null, tier: null });
+              break;
+            }
             if (h.seatIndex >= 0) {
               // 화면이 한도를 세려면 고를 수 있는 좌석인지 알아야 한다(판매·선택 불가·판매 제외는 select를 무시한다)
               host.post({ type: 'hit', ...h, selectable: engine.canSelect(h.seatIndex), ...(engine.isRecentlyReleased(h.seatIndex, Date.now()) ? { recent: true } : {}) });

@@ -48,7 +48,7 @@ export function previewColumns(doc: EditorDoc, version: number): Obj | undefined
       cols.x.push(x.x);
       cols.y.push(x.y);
       cols.tier.push(tierIndex.get(seatTier(s, x) ?? '') ?? 0);
-      cols.flags.push((x.wheelchair ? 1 : 0) | (x.unavailable ? 2 : 0));
+      cols.flags.push((x.wheelchair ? 1 : 0) | (x.unavailable ? 2 : 0) | (x.restrictedView ? 4 : 0));
     }
     const from = next;
     next += s.seats.length;

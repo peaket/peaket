@@ -9,6 +9,7 @@ const PROBLEMS: Readonly<Record<ReservedSeatProblemType, { status: number; title
   'reserved-seats-closed': { status: 409, title: '이 회차는 좌석을 유보할 수 없습니다' },
   'seat-not-reservable': { status: 409, title: '유보할 수 없는 좌석이 있습니다' },
   'reserved-seat-invited': { status: 409, title: '초대권이 나간 좌석입니다' },
+  'restricted-view-not-marked': { status: 409, title: '좌석맵에 시야 제한을 적지 않은 좌석이 있습니다' },
   'reserved-seat-state-conflict': { status: 409, title: '이미 풀렸거나 이 회차의 유보석이 아닙니다' },
   'reserved-seat-schedule-invalid': { status: 422, title: '자동으로 풀 시각이 올바르지 않습니다' },
   'invitation-not-allowed': { status: 409, title: '초대권으로 쓸 수 없는 좌석입니다' },

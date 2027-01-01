@@ -79,6 +79,7 @@ export interface LayoutSeat {
   tierId?: string;
   wheelchair?: boolean;
   unavailable?: boolean;
+  restrictedView?: boolean;
   gateZone?: string;
 }
 

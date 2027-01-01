@@ -15,6 +15,7 @@ import { isUnauthorizedError } from '@/shared/api/refresh';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
 import { AppShell } from '@/widgets/app-shell';
 import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
+import { RestrictedViewNote } from '@/shared/ui/RestrictedViewNote';
 import { VoucherQr } from '@/shared/ui/VoucherQr';
 import { badgeClass } from '@/widgets/order-history';
 import {
@@ -204,6 +205,7 @@ function TicketView({ d }: { d: OrderDetail }) {
         </div>
       ) : null}
 
+      <RestrictedViewNote seats={(d.seats ?? []).map((s) => ({ ...(s.seatLabel ? { label: s.seatLabel } : {}), ...(s.restrictedView ? { restrictedView: true } : {}) }))} />
       <dl className="kv">
         {seats ? (
           <>

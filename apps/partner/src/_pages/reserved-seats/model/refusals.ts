@@ -24,6 +24,7 @@ export function reservedSeatRefusalOf(e: unknown): string {
   const name = problemName(e) ?? '';
   // 막힌 좌석의 이름은 서버만 안다
   if (name === 'seat-not-reservable') return `이미 팔렸거나 다른 사람이 잡고 있는 좌석이 있습니다${seatNamesOf(e)}. 한 좌석도 유보하지 않았습니다.`;
+  if (name === 'restricted-view-not-marked') return `좌석맵에 '시야 제한'을 적지 않은 좌석이 있습니다${seatNamesOf(e)}. 좌석맵 에디터에서 표시해 승인을 받은 뒤 다시 해 주세요.`;
   if (name === 'open-too-close' || name === 'open-maintenance-window') return `${name === 'open-too-close' ? '다른 공연의 오픈과 5분 이상 떨어져야 합니다.' : '정비 시간에는 열 수 없습니다.'}${possibleTimeOf(e)}`;
   if (REFUSALS[name]) return REFUSALS[name];
   if (isAnswerLost(e)) return '답을 받지 못했습니다. 목록에서 처리됐는지 확인한 뒤 다시 해 주세요.';

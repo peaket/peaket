@@ -7,7 +7,7 @@
 export const LAYOUT_FORMAT = 'peaket.seatmap.columns.v1' as const;
 
 /** 좌석 플래그 비트(attr 위 4비트) */
-export const FLAG = { WHEELCHAIR: 1, EXCLUDED: 2 } as const;
+export const FLAG = { WHEELCHAIR: 1, EXCLUDED: 2, RESTRICTED_VIEW: 4 } as const;
 
 /** 구역 65,535개 이하, 좌석 1,000,000 [가정] 이하(seat-hold §2). 델타의 seatOffset이 u16이라 구역 하나는 65,536석 이하 */
 export const LIMITS = { sections: 65_535, seats: 1_000_000, seatsPerSection: 65_536, tiers: 16, canvasCm: 100_000 } as const;
@@ -163,6 +163,9 @@ export function sectionOf(L: DecodedLayout, seatIndex: number): { section: numbe
   }
   return { section: lo, offset: seatIndex - L.sectionStart[lo]! };
 }
+
+/** 시야 제한 좌석인가(ADR-0720) */
+export const isRestrictedView = (L: DecodedLayout, seatIndex: number): boolean => ((L.attr[seatIndex]! >> 4) & FLAG.RESTRICTED_VIEW) !== 0;
 
 /** 좌석 하나의 ID(홀드 요청을 만들 때) */
 export function seatIdOf(L: DecodedLayout, seatIndex: number): string {

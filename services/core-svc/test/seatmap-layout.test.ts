@@ -19,6 +19,7 @@ import {
   tierIssues,
   versionOfEtag,
 } from '../src/modules/catalog/domain/seatmap-layout.js';
+import { layoutFields } from '../src/modules/catalog/domain/purchase-seat-layout.js';
 import { decodeLayout } from '../../../packages/seatmap/src/layout.js';
 
 const sq = (x: number, y: number, w = 100): [number, number][] => [
@@ -159,6 +160,18 @@ describe('팬 좌석맵 파일(ADR-0260 결정 6)', () => {
     expect(Object.keys(f).sort()).toEqual(['canvas', 'format', 'layoutVersion', 'seatCount', 'sections', 'stage', 'tiers']);
     expect(Object.keys(f.sections[0]!).sort()).toEqual(['label', 'name', 'seatIndexRange', 'seats', 'sectionId', 'shape']);
     expect(Object.keys(f.sections[0]!.seats).sort()).toEqual(['flags', 'number', 'row', 'seatId', 'tier', 'x', 'y']);
+  });
+
+  test('FE-T51 ⑬ 시야 제한은 팬 파일에 플래그 4로, 구매 서버 문서에 참으로 실리고, 오픈 뒤에도 바꿀 수 있다', () => {
+    const plain = doc(layout());
+    const marked = structuredClone(plain);
+    marked.sections[0]!.seats[0]!.restrictedView = true;
+    marked.sections[0]!.seats[1]!.restrictedView = true;
+    marked.sections[0]!.seats[1]!.wheelchair = true;
+    expect(fanFile(marked, 1)!.sections[0]!.seats.flags).toEqual([4, 5, 0]);
+    const sent = JSON.parse(`{${layoutFields(marked, 1)}}`) as { layout: { sections: { seats: { restrictedView?: boolean }[] }[] } };
+    expect(sent.layout.sections[0]!.seats.map((s) => s.restrictedView)).toEqual([true, true, undefined]);
+    expect(geometryChanges(plain, marked)).toEqual([]);
   });
 
   test('라벨이 없는 구역은 도형 꼭짓점 평균(반올림)이고 한 칸만 있으면 없는 칸만 채운다', () => {

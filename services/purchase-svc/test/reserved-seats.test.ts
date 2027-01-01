@@ -192,6 +192,35 @@ describe('풀기', () => {
     expect(w.isTaken(1)).toBe(true);
   });
 
+  test('RS-T21 ① 시야 제한으로 유보한 좌석은 좌석맵에 적기 전에는 풀거나 풀 시각을 정하지 못하고, 적으면 된다', async () => {
+    const seats = await w.reserve([1, 2], { reason: 'OBSTRUCTED_VIEW' });
+    const schedule = () => w.parts.manage.reschedule({ eventId: EVENT, tenantId: PROMOTER, reservationIds: seats.map((s) => s.reservationId), releaseAtMs: ON_SALE + HOUR, actor: ADMIN });
+    w.catalog.restrictedView.add(1);
+    const refused = refusal('restricted-view-not-marked', 'R구역 1열 2번');
+    await expect(w.release(seats)).rejects.toEqual(refused);
+    await expect(schedule()).rejects.toEqual(refused);
+    await expect(w.reserve([3], { reason: 'OBSTRUCTED_VIEW', releaseAtMs: ON_SALE + HOUR })).rejects.toEqual(refusal('restricted-view-not-marked', 'R구역 1열 3번'));
+    expect(await w.reservedNumbers()).toEqual([1, 2]);
+
+    w.catalog.restrictedView.add(2);
+    expect(await schedule()).toHaveLength(2);
+    expect(await w.release(seats)).toBe(2);
+  });
+
+  test('RS-T21 ② 다른 까닭의 유보석은 좌석맵의 표시와 상관없이 풀린다', async () => {
+    expect(await w.release(await w.reserve([1], { reason: 'GUEST' }))).toBe(1);
+  });
+
+  test('RS-T21 ③ 풀 시각을 정한 뒤 표시를 지운 좌석은 그 시각에 팔지 않고, 손으로 풀게 남긴다', async () => {
+    for (const n of [1, 2]) w.catalog.restrictedView.add(n);
+    await w.reserve([1, 2], { reason: 'OBSTRUCTED_VIEW', releaseAtMs: ON_SALE + HOUR });
+    w.catalog.restrictedView.delete(2);
+    w.at(ON_SALE + HOUR);
+    await w.runner();
+    expect([w.isTaken(1), w.isTaken(2)]).toEqual([false, true]);
+    expect((await w.reservations.list(EVENT)).map((s) => s.releaseAtMs)).toEqual([undefined]);
+  });
+
   test('RS-T7 ① 매표소가 열려 있으면 기획사 보유와 현장 판매용만 풀린다', async () => {
     const reasons = ['PROMOTER', 'ON_SITE', 'GUEST', 'GROUP', 'OBSTRUCTED_VIEW', 'EQUIPMENT', 'OTHER_OUTLET', 'OTHER'] as const;
     for (const [n, reason] of reasons.entries()) await w.reserve([n], { reason });

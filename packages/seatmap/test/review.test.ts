@@ -137,7 +137,7 @@ describe('새 맥락 리뷰 재현(HOT-110)', () => {
     const plain = fakeCtx();
     drawSeat(plain, seatStyle('sold', 'light'), 50, 50, 24);
     const marked = fakeCtx();
-    drawSeat(marked, seatStyle('sold', 'light'), 50, 50, 24, true);
+    drawSeat(marked, seatStyle('sold', 'light'), 50, 50, 24, { wheelchair: true });
     expect(marked.calls.filter(([n]) => n === 'arc').length).toBeGreaterThan(plain.calls.filter(([n]) => n === 'arc').length);
   });
 

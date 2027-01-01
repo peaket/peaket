@@ -12,6 +12,7 @@ export function Summary({ store }: { store: EditorStore }) {
   const total = seatTotal(doc);
   const tiers = tierSummary(doc);
   const wheel = doc.order.reduce((n, id) => n + doc.sections[id]!.seats.filter((x) => x.wheelchair).length, 0);
+  const restricted = doc.order.reduce((n, id) => n + doc.sections[id]!.seats.filter((x) => x.restrictedView).length, 0);
   const revenue = tiers.reduce((n, t) => n + t.revenue, 0);
   // 서버 저장 전에 같은 검사기로 화면에서도 경고를 보인다(ADR-0264 결정 15). 저장을 막지 않는다
   // gateGaps는 입장 게이트가 빠진 판매 대상 좌석이다. 저장은 되지만 판매 승인을 요청할 수 없다(ADR-0554)
@@ -26,6 +27,7 @@ export function Summary({ store }: { store: EditorStore }) {
       ))}
       <span className="t-sm">{`예상 매출 ₩${revenue.toLocaleString('ko-KR')}`}</span>
       <span className="t-sm">{`휠체어석 ${wheel.toLocaleString('ko-KR')}`}</span>
+      {restricted > 0 ? <span className="t-sm">{`시야 제한 ${restricted.toLocaleString('ko-KR')}`}</span> : null}
       {warnings.length > 0 ? <span className="t-sm fw-b" role="status">{`확인 필요 ${warnings.length}`}</span> : null}
       {outside > 0 ? <span className="t-sm fw-b" role="status">{`위치 확인 ${outside.toLocaleString('ko-KR')}석`}</span> : null}
       {gateGaps.length > 0 ? (

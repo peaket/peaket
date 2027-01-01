@@ -23,7 +23,7 @@ const idOf = (n) => `0190f3a1-7c2e-7a00-8000-0000000000${String(n).padStart(2, '
 const held = (n, over = {}) => ({ reservationId: idOf(n), seatId: idOf(n + 50), seatLabel: `R구역 1열 ${n}번`, tierId: 'r', tierName: 'R석', reason: 'PROMOTER', invited: false, createdAt: '2026-12-01T00:00:00.000Z', ...over });
 const tier = (over = {}) => ({ tierId: 'r', tierName: 'R석', totalSeats: 10, reservedSeats: 2, salePercent: 80, belowGuide: false, ...over });
 const board = (over = {}) => ({
-  eventId: R1, items: [held(1), held(2, { reason: 'OBSTRUCTED_VIEW' }), held(3, { reason: 'EQUIPMENT' }), held(4, { reason: 'GUEST', invited: true })],
+  eventId: R1, items: [held(1), held(2, { reason: 'OBSTRUCTED_VIEW', restrictedView: true }), held(3, { reason: 'EQUIPMENT' }), held(4, { reason: 'GUEST', invited: true })],
   tiers: [tier()], sections: [{ sectionId: 'a', name: 'A구역' }], invitationCount: 1, invitationLimit: 3, onlineSaleEndsAt: '2099-02-06T08:00:00.000Z', startsAt: '2099-02-06T09:00:00.000Z', ...over,
 });
 const seat = (n, state = 'FREE') => ({ seatId: idOf(n + 70), seatLabel: `A구역 2열 ${n}번`, tierId: 'r', tierName: 'R석', state });
@@ -92,14 +92,14 @@ test('RS-T1 ⑪ 그사이 팔린 좌석이 있으면 어느 좌석인지 말하�
   assert.deepEqual([dialogs(s).length, box(s, '2열 1번').props.checked], [1, true]);
 });
 
-test('RS-T3 ⑭ 풀기는 승인 없이 바로 팔린다고 알리고, 시야 제한 좌석이 있으면 한 번 더 알린다', async (t) => {
+test('RS-T3 ⑭ 풀기는 승인 없이 바로 팔린다고 알리고, 시야 제한 좌석은 팬에게 그렇게 보인다고 알린다', async (t) => {
   const s = await openScreen(t, { [RELEASE]: ok({ releasedCount: 2 }) });
   await says(s, '유보석 4석');
   await s.check(box(s, '1열 1번'), true);
   await s.check(box(s, '1열 2번'), true);
   await press(s, '풀기');
   assert.match(s.shownText(), /승인을 다시 받지 않고, 누르는 순간 팬이 살 수 있는 좌석이 됩니다/);
-  assert.match(s.shownText(), /시야 제한 좌석 1석이 들어 있습니다/);
+  assert.match(s.shownText(), /시야 제한 좌석 1석은 팬이 좌석을 고르기 전과 주문할 때 '시야 제한'으로 보입니다/);
   await press(s, '풀기', dialog(s));
   await says(s, '2석을 풀었습니다.');
   assert.deepEqual(await sent(s, RELEASE, 'CreatePartnerEventReservedSeatReleaseBody'), [{ reservationIds: [idOf(1), idOf(2)] }]);
@@ -113,6 +113,33 @@ test('RS-T3 ⑮ 온라인 판매가 끝난 회차는 매표소에서만 팔 수 
   assert.match(s.shownText(), /푼 좌석은 매표소에서만 팔 수 있습니다/);
   assert.match(s.shownText(), /초대권이 나간 좌석 1석이 들어 있습니다/);
   assert.deepEqual([isOff(button(s, '풀기', dialog(s))), s.server.writes()], [true, []]);
+});
+
+test('RS-T21 ④ 좌석맵에 시야 제한을 적지 않은 좌석은 풀기, 풀 시각, 추가 오픈을 모두 막고 어디서 적는지 알린다', async (t) => {
+  const unmarked = board({ items: [held(1), held(2, { reason: 'OBSTRUCTED_VIEW', restrictedView: false })] });
+  const s = await openScreen(t, { [BOARD]: ok(unmarked) });
+  await says(s, '유보석 2석');
+  await s.check(box(s, '1열 2번'), true);
+  const says1 = /좌석맵에 '시야 제한'을 적지 않은 좌석 1석이 들어 있습니다\. 좌석맵 에디터에서 표시해 승인을 받은 뒤 다시 해 주세요/;
+  await press(s, '풀기');
+  assert.match(s.shownText(), says1);
+  assert.equal(isOff(button(s, '풀기', dialog(s))), true);
+  await press(s, '취소', dialog(s));
+  await press(s, '자동으로 풀 시각 바꾸기');
+  assert.equal(isOff(button(s, '저장', dialog(s))), false);
+  await fill(s, /^자동으로 풀 시각/, '2099-02-01T10:00', dialog(s));
+  assert.match(s.shownText(), says1);
+  assert.equal(isOff(button(s, '저장', dialog(s))), true);
+  assert.deepEqual(s.server.writes(), []);
+});
+
+test('RS-T21 ⑤ 서버가 표시가 없는 좌석을 거절하면 어느 좌석인지 말한다', async (t) => {
+  const s = await openScreen(t, { [RELEASE]: status(409, 'restricted-view-not-marked', {}, { detail: 'R구역 1열 2번' }) });
+  await says(s, '유보석 4석');
+  await s.check(box(s, '1열 2번'), true);
+  await press(s, '풀기');
+  await press(s, '풀기', dialog(s));
+  await s.until(() => /좌석맵에 '시야 제한'을 적지 않은 좌석이 있습니다\(R구역 1열 2번\)/.test(alertsShown(s)), '막힌 좌석');
 });
 
 test('RS-T6 ⑦ 풀 시각을 KST로 바꾸고, 비우면 직접 풀 때까지 유보한다', async (t) => {

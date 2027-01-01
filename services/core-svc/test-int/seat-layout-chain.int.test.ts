@@ -281,7 +281,7 @@ describe('승인된 좌석맵이 구매 서버까지 간다(실제 PostgreSQL·V
     expect((await (await enter(show.eventId)).hold({ seatIds: [last.seatId] })).seatIds).toEqual([last.seatId]);
   });
 
-  test('LCH-080 ④ 오픈이 지난 뒤에는 좌석이 바뀐 대기 판을 승인하지 않고(409), 판매 제외만 바꾼 판은 승인한다. 변경 취소는 대기 판과 준비 파일을 버린다', async () => {
+  test('LCH-080 ④ 오픈이 지난 뒤에는 좌석이 바뀐 대기 판을 승인하지 않고(409), 판매 제외와 시야 제한만 바꾼 판은 승인한다. 변경 취소는 대기 판과 준비 파일을 버린다', async () => {
     const show = await approved(4);
     await saveSeatmap(show, layoutBody(5), 1);
     await admin.pool.query('update event set open_at = $2 where id = $1', [show.eventId, new Date(Date.now() + 2 * 60_000)]);
@@ -296,15 +296,17 @@ describe('승인된 좌석맵이 구매 서버까지 간다(실제 PostgreSQL·V
     expect(await fileOf(show.eventId, 2, 'staging/')).toBe(false);
 
     const body = layoutBody(4);
-    const section = (body.sections as { seats: { seatId: string; unavailable?: boolean }[] }[])[0]!;
-    section.seats = show.seats.map((s, i) => ({ ...section.seats[i]!, seatId: s.seatId, ...(i === 0 ? { unavailable: true } : {}) }));
+    const section = (body.sections as { seats: { seatId: string; unavailable?: boolean; restrictedView?: boolean }[] }[])[0]!;
+    section.seats = show.seats.map((s, i) => ({ ...section.seats[i]!, seatId: s.seatId, ...(i === 0 ? { unavailable: true } : {}), ...(i === 1 ? { restrictedView: true } : {}) }));
     await admin.pool.query('update event set open_at = $2 where id = $1', [show.eventId, new Date(Date.now() - 60_000)]);
     await saveSeatmap(show, body, 1);
     const ok = await approve(show);
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     expect(await venueRow(show.productionId)).toEqual({ layout_version: 3, published_version: 3, pending: false });
     await expect((await enter(show.eventId)).hold({ seatIds: [show.seats[0]!.seatId] })).rejects.toThrow();
-    expect((await (await enter(show.eventId)).hold({ seatIds: [show.seats[1]!.seatId] })).seatIds).toEqual([show.seats[1]!.seatId]);
+    const held = await (await enter(show.eventId)).hold({ seatIds: [show.seats[1]!.seatId, show.seats[2]!.seatId] });
+    // FE-T51: 파트너가 적은 시야 제한이 DB와 구매 서버를 지나 팬의 답에 그 좌석에만 실린다
+    expect(held.seats?.map((s) => [s.seatId, s.restrictedView])).toEqual([[show.seats[1]!.seatId, true], [show.seats[2]!.seatId, undefined]]);
   });
 
   test('LCH-080 ⑥ 두 운영자가 같은 재승인을 함께 눌러도 하나만 되고, 진 쪽이 공개된 팬 파일을 지우지 않는다', async () => {

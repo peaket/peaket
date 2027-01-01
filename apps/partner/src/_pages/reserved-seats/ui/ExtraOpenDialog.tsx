@@ -6,6 +6,7 @@ import type { ExtraOpen } from '@peaket/api-client/model';
 import { registerExtraOpen, scheduleReservedSeats } from '@/shared/api/partner-live';
 import { kstInputToIso, kstInputValue, kstStamp } from '@/shared/lib/kst';
 import { extraOpenTimeIssue, openSeatsAt, scheduleSeats } from '../model/extra-open';
+import { unmarkedViewText } from '../model/restricted-view';
 import type { SeatWorkProps } from './seat-work';
 import { WorkDialog } from './WorkDialog';
 
@@ -39,7 +40,7 @@ export function ExtraOpenDialog({ board, seats, work, upcoming, onDone, onClose 
     <WorkDialog
       title={upcoming ? `유보석 ${seats.length}석을 추가 오픈에 더합니다` : `유보석 ${seats.length}석을 추가 오픈으로 엽니다`}
       submitLabel={upcoming ? '더하기' : '추가 오픈 정하기'}
-      blockedText={invited > 0 ? `초대권이 나간 좌석 ${invited}석은 풀리지 않습니다. 빼거나 초대권을 먼저 거둬 주세요.` : upcoming ? null : extraOpenTimeIssue(Date.parse(opensAt), Date.now(), board.onlineSaleEndsAt)}
+      blockedText={invited > 0 ? `초대권이 나간 좌석 ${invited}석은 풀리지 않습니다. 빼거나 초대권을 먼저 거둬 주세요.` : (unmarkedViewText(seats) ?? (upcoming ? null : extraOpenTimeIssue(Date.parse(opensAt), Date.now(), board.onlineSaleEndsAt)))}
       work={work}
       onSubmit={() => work.run(submit, onDone)}
       onClose={onClose}

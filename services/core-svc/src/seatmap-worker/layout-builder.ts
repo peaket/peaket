@@ -48,6 +48,7 @@ export interface SeatInput {
   tierId?: string;
   wheelchair?: boolean;
   unavailable?: boolean;
+  restrictedView?: boolean;
   gateZone?: string;
   index?: number;
 }
@@ -73,6 +74,7 @@ interface BuiltSeat {
   tierId?: string;
   wheelchair?: boolean;
   unavailable?: boolean;
+  restrictedView?: boolean;
   gateZone?: string;
 }
 
@@ -215,6 +217,7 @@ export class LayoutBuilder {
       ...(tierId !== undefined ? { tierId } : {}),
       ...(s.wheelchair !== undefined ? { wheelchair: s.wheelchair } : {}),
       ...(s.unavailable !== undefined ? { unavailable: s.unavailable } : {}),
+      ...(s.restrictedView !== undefined ? { restrictedView: s.restrictedView } : {}),
       ...(gateZone !== undefined ? { gateZone } : {}),
     };
   }

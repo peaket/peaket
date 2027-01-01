@@ -94,16 +94,26 @@ export interface HoldAmendInput {
 /** 옮기기·되돌리기 한 묶음의 결과 */
 export type HoldFreezeResult = { kind: 'OK'; moved: number; dropped: number; corrupt: number } | { kind: 'NOT_READY' };
 
+export interface HoldSeatView {
+  seatId: string;
+  label: string;
+  tierId: string;
+  tierName?: string;
+  price: number;
+  /** 시야 제한 좌석에만 있다(ADR-0720) */
+  restrictedView?: boolean;
+}
+
 /** 응답의 좌석 표시 값(openapi Hold.seats·totalAmount). 가격이 없는 등급이 있으면 undefined(두 칸을 뺀다) */
-export function holdSeatsView(refs: readonly SeatRef[], config: EventSeatConfig): { seats: { seatId: string; label: string; tierId: string; tierName?: string; price: number }[]; totalAmount: number } | undefined {
-  const seats = [];
+export function holdSeatsView(refs: readonly SeatRef[], config: EventSeatConfig): { seats: HoldSeatView[]; totalAmount: number } | undefined {
+  const seats: HoldSeatView[] = [];
   let totalAmount = 0;
   for (const r of refs) {
     const price = config.tierPrices?.[r.tierId];
     if (price === undefined) return undefined;
     totalAmount += price;
     const tierName = config.tierNames?.[r.tierId];
-    seats.push({ seatId: r.seatId, label: r.label ?? r.seatId, tierId: r.tierId, ...(tierName !== undefined ? { tierName } : {}), price });
+    seats.push({ seatId: r.seatId, label: r.label ?? r.seatId, tierId: r.tierId, ...(tierName !== undefined ? { tierName } : {}), price, ...(r.restrictedView === true ? { restrictedView: true } : {}) });
   }
   return { seats, totalAmount };
 }

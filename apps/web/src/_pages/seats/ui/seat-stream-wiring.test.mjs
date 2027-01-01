@@ -64,7 +64,7 @@ test('FE-T11 화면은 연결 부품(createSeatConnection·WebSocket)을 직접 
 });
 
 test('SCR-010 좌석 클릭이 곧바로 홀드·해제이고 요약은 확정된 held에서만 결제하기로 이동한다', () => {
-  assert.match(code, /if \(m\.selectable\) void b\.pick\(\{ seatId: m\.seatId, label: m\.label, tier: m\.tier \}, m\.seatIndex\)/);
+  assert.match(code, /if \(m\.selectable\) void b\.pick\(\{ seatId: m\.seatId, label: m\.label, tier: m\.tier, \.\.\.\(m\.restrictedView \? \{ restrictedView: true \} : \{\}\) \}, m\.seatIndex\)/);
   assert.match(code, /onSeat=\{\(seat, seatIndex\) => void bookingRef\.current\?\.pick\(seat, seatIndex\)\}/);
   assert.doesNotMatch(code, /onHold=/);
   assert.doesNotMatch(summarySource, /좌석 홀드하기/);

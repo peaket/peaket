@@ -222,7 +222,7 @@ describe('Worker 처리기(메인 스레드 대체와 같은 코드)', () => {
     const ctx = fakeCtx();
     const handle = createHandler(host, () => ctx);
     await handle(init);
-    expect(posted).toEqual([{ type: 'ready', firstPaintAt: 1000, drawnAt: 1000, layoutVersion: 3, seatCount: 800, sectionCount: 4 }, expect.objectContaining({ type: 'view', level: 'overview', zoom: 1, selectable: true })]);
+    expect(posted).toEqual([{ type: 'ready', firstPaintAt: 1000, drawnAt: 1000, layoutVersion: 3, seatCount: 800, sectionCount: 4, restrictedViewSeats: 0 }, expect.objectContaining({ type: 'view', level: 'overview', zoom: 1, selectable: true })]);
     // 구역마다 '이름 등급'만 쓰고 남은 상태 글자(많음·적음·매진)는 쓰지 않는다
     const texts = ctx.calls.filter(([n]) => n === 'fillText').map((c) => c[1]);
     expect(texts).toEqual(['1구역 VIP', '2구역 R', '3구역 S', '4구역 VIP']);

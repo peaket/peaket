@@ -1,6 +1,7 @@
 // 유보석이 쓰는 회차 시각과 좌석(좌석맵 판 + 좌석 저장소의 비트맵, docs/features/reserved-seats.md §3.1).
 import type { SaleCountsReader, SeatMap, SeatMapIndex, SeatMapSections, SeatMapTiers, SeatRef } from '../../inventory/index.js';
 import type { ReservedSeatCatalog } from '../domain/ports.js';
+import { ReservedSeatProblem } from '../domain/problems.js';
 import type { ReservedSeatEvent, SeatSpot, TierSeats } from '../domain/reserved-seat.js';
 
 export class LayoutReservedSeatCatalog implements ReservedSeatCatalog {
@@ -43,6 +44,13 @@ export class LayoutReservedSeatCatalog implements ReservedSeatCatalog {
     const seats = (await this.d.seatMap.byIndex(eventId, indexes)).flatMap((ref) => ref ?? []);
     // byIndex는 판매 제외석도 준다. resolve가 판매 대상만 남긴다
     return this.#spotsOf(eventId, await this.d.seatMap.resolve(eventId, seats.map((s) => s.seatId)));
+  }
+
+  /** 좌석맵을 읽지 못했으면 표시가 없는 것으로 보지 않고 던진다 */
+  async unmarkedViewSeatIds(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>> {
+    if (!(await this.d.seatMap.config(eventId))) throw new ReservedSeatProblem('seat-store-unavailable');
+    const refs = await this.d.seatMap.resolve(eventId, seatIds);
+    return new Set(refs.flatMap((ref) => (ref && ref.restrictedView !== true ? [ref.seatId] : [])));
   }
 
   async takenSeatIds(eventId: string, spots: readonly SeatSpot[]): Promise<ReadonlySet<string> | undefined> {

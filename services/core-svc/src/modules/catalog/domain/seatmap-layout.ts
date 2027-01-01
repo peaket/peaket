@@ -43,6 +43,7 @@ export const FAN_FILE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 /** 팬 파일 flags 비트(openapi SeatMapColumns.seats.flags) */
 export const FLAG_WHEELCHAIR = 1;
 export const FLAG_UNAVAILABLE = 2;
+export const FLAG_RESTRICTED_VIEW = 4;
 
 export interface PriceTier {
   tierId: string;
@@ -61,6 +62,8 @@ export interface DocSeat {
   tierId?: string;
   wheelchair?: true;
   unavailable?: true;
+  /** 시야 제한(ADR-0720) */
+  restrictedView?: true;
   gateZone?: string;
 }
 
@@ -124,6 +127,7 @@ const docSeatOf = (seat: InputSeat, index: number): DocSeat => ({
   ...(seat.tierId !== undefined ? { tierId: seat.tierId } : {}),
   ...(seat.wheelchair === true ? { wheelchair: true as const } : {}),
   ...(seat.unavailable === true ? { unavailable: true as const } : {}),
+  ...(seat.restrictedView === true ? { restrictedView: true as const } : {}),
   ...(seat.gateZone !== undefined ? { gateZone: seat.gateZone } : {}),
 });
 
@@ -275,7 +279,7 @@ export function fanFile(doc: LayoutDoc, version: number): FanFile | undefined {
       cols.x.push(seat.x);
       cols.y.push(seat.y);
       cols.tier.push(tierIndex.get(seatTier(s, seat) ?? '') ?? 0);
-      cols.flags.push((seat.wheelchair ? FLAG_WHEELCHAIR : 0) | (seat.unavailable ? FLAG_UNAVAILABLE : 0));
+      cols.flags.push((seat.wheelchair ? FLAG_WHEELCHAIR : 0) | (seat.unavailable ? FLAG_UNAVAILABLE : 0) | (seat.restrictedView ? FLAG_RESTRICTED_VIEW : 0));
     }
     const range = s.seatIndexRange!;
     seatCount = range.to + 1;
@@ -352,7 +356,7 @@ const stable = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (x 
 const same = (a: unknown, b: unknown) => stable(a) === stable(b);
 
 /**
- * 잠긴 뒤 승인된 판과 견줘 바뀐 갈래(ADR-0260 결정 7). 빈 목록이면 받는 변경(좌석의 unavailable·wheelchair·gateZone과 구역의 gateZone)뿐이다.
+ * 잠긴 뒤 승인된 판과 견줘 바뀐 갈래(ADR-0260 결정 7). 빈 목록이면 받는 변경(좌석의 unavailable·wheelchair·restrictedView·gateZone과 구역의 gateZone)뿐이다.
  * 갈래 코드: CANVAS, STAGE, SECTION_SET(구역 집합·차례), SECTION_GEOMETRY(구역 도형·이름·층·라벨), SEAT_SET(좌석 집합·색인), SEAT_GEOMETRY(열·번호·좌표·실제 등급).
  * 등급은 표기가 아니라 실제 등급(좌석 tierId ?? 구역 tierId)으로 견준다(표기만 옮긴 저장을 막지 않는다, 추천 적용 2026-11-10 리뷰 A3).
  * 채우기 규칙(fillRule)은 에디터 값이라 견주지 않는다 [가정]

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryPurchaseSessions } from '../src/modules/inventory/index.js';
 import { EVENT, PROMOTER } from './box-office-world.js';
-import { ADMIN, reservedSeatsWorld, spot } from './reserved-seats-world.js';
+import { ADMIN, ON_SALE, reservedSeatsWorld, spot } from './reserved-seats-world.js';
 import { Admins, Devices, scannerCaller, Sessions, type Staff } from './scanner-http.js';
 
 const BASE = `/v1/partner/events/${EVENT}`;
@@ -69,6 +69,14 @@ describe('파트너 경로', () => {
     expect(board).toMatchObject({ status: 200, cache: 'no-store', body: { items: [{}, {}], tiers: [{ totalSeats: 100, reservedSeats: 2, salePercent: 98, belowGuide: false }], invitationCount: 0, invitationLimit: 10 } });
     const { items } = (await s.partner('GET', '/reservable-seats?sectionId=S1')).body;
     expect([1, 3, 4].map((n) => items[n]!.state)).toEqual(['RESERVED', 'TAKEN', 'FREE']);
+  });
+
+  test('RS-T21 ⑥ 유보석 보기가 좌석맵에 시야 제한을 적었는지 알려 주고, 적지 않은 좌석의 풀기는 이름과 함께 409다', async () => {
+    s.world.catalog.restrictedView.add(1);
+    const { items } = (await s.reserve([1, 2], { reason: 'OBSTRUCTED_VIEW' })).body;
+    expect((await s.partner('GET', '/reserved-seats')).body.items.map((i) => i.restrictedView)).toEqual([true, false]);
+    const refused = await s.partner('POST', '/reserved-seat-releases', { reservationIds: items.map((i) => i.reservationId) });
+    expect([refused.status, typeOf(refused), refused.body.detail]).toEqual([409, 'restricted-view-not-marked', 'R구역 1열 2번']);
   });
 
   test('RS-T18 ① [ASVS v5.0.0-8.2.1] 실무자는 유보석을 보기만 하고, 유보·풀기·시각 바꾸기·초대권은 모두 403이다', async () => {

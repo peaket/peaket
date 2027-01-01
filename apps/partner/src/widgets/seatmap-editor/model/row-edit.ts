@@ -180,7 +180,7 @@ export function resizeRow(doc: EditorDoc, ref: RowRef, count: number, newId: () 
   const kept = shape.seats.slice(0, count).map((x) => x.seat);
   const last = shape.seats.at(-1)!;
   const spacing = rowSpacing(shape) ?? sectionOf(doc, ref.sectionId)?.fillRule?.seatSpacingCm ?? FILL_DEFAULTS.seatSpacingCm;
-  const { wheelchair: _wheelchair, unavailable: _unavailable, ...template } = last.seat;
+  const { wheelchair: _wheelchair, unavailable: _unavailable, restrictedView: _restrictedView, ...template } = last.seat;
   const added = Array.from({ length: Math.max(0, count - shape.seats.length) }, (_, i) =>
     moved({ ...template, seatId: newId(), number: last.seat.number + i + 1 }, pointOn(shape.curve, last.along + spacing * (i + 1), 0)),
   );

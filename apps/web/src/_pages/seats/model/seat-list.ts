@@ -26,7 +26,7 @@ export interface OpenSection {
   section: number;
   baseIndex: number;
   states: Uint8Array;
-  seats: { seatId: string[]; row: string[]; number: string[]; tier: number[]; wheelchair: number[] };
+  seats: { seatId: string[]; row: string[]; number: string[]; tier: number[]; wheelchair: number[]; restrictedView: number[] };
   tiers: string[];
 }
 
@@ -157,12 +157,18 @@ export const rowName = (n: RowNode): string => `${n.row}열, 남은 좌석 ${n.a
 /** 좌석의 표시 이름(지도에서 고른 좌석과 같은 글자) */
 export const seatLabel = (sectionTitle: string, o: OpenSection, offset: number): string => `${sectionTitle} ${o.seats.row[offset]}열 ${o.seats.number[offset]}번`;
 
+/** 좌석의 속성 글. 색이나 그림만으로 알리지 않는다 */
+export function seatTraits(o: OpenSection): (offset: number) => string[] {
+  const [wheelchair, restrictedView] = [new Set(o.seats.wheelchair), new Set(o.seats.restrictedView)];
+  return (offset) => [...(wheelchair.has(offset) ? ['휠체어석'] : []), ...(restrictedView.has(offset) ? ['시야 제한'] : [])];
+}
+
 /** 줄에 보이는 글: "12번, 예매 가능, R석 ₩150,000". 낭독 이름이 이 글을 그대로 담아 말로 조작할 때도 찾을 수 있다(WCAG 2.5.3) */
-export function seatRowText(o: OpenSection, offset: number, tierName: string | undefined, price: number | undefined, wheelchair: boolean): string {
+export function seatRowText(o: OpenSection, offset: number, tierName: string | undefined, price: number | undefined, traits: readonly string[]): string {
   const tier = [tierName, typeof price === 'number' ? `₩${price.toLocaleString('ko-KR')}` : undefined].filter(Boolean).join(' ');
-  return [`${o.seats.number[offset]}번`, STATE_LABEL[stateName(o, offset)], tier, wheelchair ? '휠체어석' : ''].filter(Boolean).join(', ');
+  return [`${o.seats.number[offset]}번`, STATE_LABEL[stateName(o, offset)], tier, ...traits].filter(Boolean).join(', ');
 }
 
 /** 낭독 이름: "A구역 3열 12번, 예매 가능, R석 ₩150,000"(CMP-022). 등급 이름이나 가격을 아직 모르면 뺀다 */
-export const seatName = (sectionTitle: string, o: OpenSection, offset: number, tierName: string | undefined, price: number | undefined, wheelchair: boolean): string =>
-  `${sectionTitle} ${o.seats.row[offset]}열 ${seatRowText(o, offset, tierName, price, wheelchair)}`;
+export const seatName = (sectionTitle: string, o: OpenSection, offset: number, tierName: string | undefined, price: number | undefined, traits: readonly string[]): string =>
+  `${sectionTitle} ${o.seats.row[offset]}열 ${seatRowText(o, offset, tierName, price, traits)}`;

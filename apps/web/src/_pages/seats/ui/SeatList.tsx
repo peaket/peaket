@@ -6,7 +6,7 @@ import { SeatSwatch } from '@peaket/ds/SeatStatusBadge';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { SeatPick } from '../model/booking-machine';
-import { flatten, navigate, rowName, rowsOf, seatLabel, seatName, seatRowText, seatSelectable, sectionName, stateName, typeahead, type ListAction, type ListNode, type ListSection, type OpenSection } from '../model/seat-list';
+import { flatten, navigate, rowName, rowsOf, seatLabel, seatName, seatRowText, seatSelectable, seatTraits, sectionName, stateName, typeahead, type ListAction, type ListNode, type ListSection, type OpenSection } from '../model/seat-list';
 
 /** 줄 높이(CSS px). 누를 수 있는 크기 44px을 넘긴다 */
 const ROW_PX = 48;
@@ -40,6 +40,7 @@ export function SeatList({ sections, open, tierNames, prices, onOpenSection, onS
   const nodes = useMemo(() => flatten(sections ?? [], open, rows, openRows), [sections, open, rows, openRows]);
   const title = sections?.find((s) => s.section === open?.section)?.name ?? '';
   const wheelchair = useMemo(() => new Set(open?.seats.wheelchair ?? []), [open?.seats]);
+  const traitsOf = useMemo(() => (open ? seatTraits(open) : () => []), [open?.seats]); // eslint-disable-line react-hooks/exhaustive-deps -- 상태 배열이 바뀌어도 속성은 그대로다
 
   // 지금 줄이 없으면(접혔거나 구역이 바뀌었다) 그린 첫 줄이 tabindex를 갖는다. 초점을 옮기는 일은 아래 효과가 한다
   const found = nodes.findIndex((n) => n.id === activeId);
@@ -107,7 +108,8 @@ export function SeatList({ sections, open, tierNames, prices, onOpenSection, onS
 
   const pickSeat = (offset: number) => {
     if (!open || !seatSelectable(stateName(open, offset))) return;
-    onSeat({ seatId: open.seats.seatId[offset]!, label: seatLabel(title, open, offset), tier: open.tiers[open.seats.tier[offset]!] ?? null }, open.baseIndex + offset);
+    const restrictedView = open.seats.restrictedView.includes(offset);
+    onSeat({ seatId: open.seats.seatId[offset]!, label: seatLabel(title, open, offset), tier: open.tiers[open.seats.tier[offset]!] ?? null, ...(restrictedView ? { restrictedView } : {}) }, open.baseIndex + offset);
   };
 
   const run = (a: ListAction) => {
@@ -155,7 +157,7 @@ export function SeatList({ sections, open, tierNames, prices, onOpenSection, onS
               : n.kind === 'row'
                 ? rowName(n)
                 : open && seat
-                  ? seatName(title, open, n.offset, tierNames.get(seat.tierId), prices.get(seat.tierId), wheelchair.has(n.offset))
+                  ? seatName(title, open, n.offset, tierNames.get(seat.tierId), prices.get(seat.tierId), traitsOf(n.offset))
                   : '';
           return (
             <div
@@ -188,7 +190,7 @@ export function SeatList({ sections, open, tierNames, prices, onOpenSection, onS
               ) : n.kind === 'row' ? (
                 <span className="t-sm">{rowName(n)}</span>
               ) : open && seat ? (
-                <span className="t-sm num">{seatRowText(open, n.offset, tierNames.get(seat.tierId), prices.get(seat.tierId), wheelchair.has(n.offset))}</span>
+                <span className="t-sm num">{seatRowText(open, n.offset, tierNames.get(seat.tierId), prices.get(seat.tierId), traitsOf(n.offset))}</span>
               ) : null}
             </div>
           );

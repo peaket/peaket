@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 import type { BookingNotice, SeatPick } from '../model/booking-machine';
 import { noticeText } from '../model/hold-notice';
+import { RestrictedViewNote } from '@/shared/ui/RestrictedViewNote';
 
 const won = (n: number): string => `₩${n.toLocaleString('ko-KR')}`;
 
@@ -29,7 +30,7 @@ export interface SummaryProps {
   /** 홀드한 좌석(서버가 준 이름·금액) */
   held: { labels: string[]; total: number } | null;
   /** 선점한 좌석 카드(있으면 좌석별 카드와 X를 보인다) */
-  heldSeats?: readonly { seatId: string; label: string; tierName?: string; price: number }[];
+  heldSeats?: readonly { seatId: string; label: string; tierName?: string; price: number; restrictedView?: boolean }[];
   /** 예매 세션 남은 시간(선점 전·후 모두 표시) */
   sessionTimer: TimerText | null;
   /** 홀드 남은 시간 */
@@ -50,12 +51,15 @@ export function LiveSummary({ picks, prices, limit, phase, notice, held, heldSea
     if (phase === 'held') payRef.current?.focus();
   }, [phase]);
   const total = held?.total ?? picks.reduce((n, p) => n + (p.tier ? (prices.get(p.tier) ?? 0) : 0), 0);
+  const chosen = heldSeats.length > 0 ? heldSeats : picks;
+  const hasRestrictedView = chosen.some((s) => s.restrictedView);
+  const heldStatus = hasRestrictedView ? '좌석을 잡았습니다. 시야 제한 좌석이 들어 있습니다. 시간 안에 결제해 주세요' : '좌석을 잡았습니다. 시간 안에 결제해 주세요';
   const labels = held?.labels ?? picks.map((p) => p.label);
   const left = Math.max(0, limit - picks.length);
   const blocked = phase === 'paused' ? '판매가 잠시 멈춰 좌석을 잡을 수 없습니다' : phase === 'saleEnded' ? '판매 시간이 끝났습니다' : null;
   const message = notice ? noticeText(notice, limit) : '';
   // 낭독 영역은 미리 두고 글만 바꾼다(글과 함께 새로 끼워 넣으면 읽히지 않을 수 있다)
-  const status = notice && notice.kind !== 'limit' ? message : phase === 'held' ? (oneMinute ? '홀드 남은 시간이 1분입니다' : '좌석을 잡았습니다. 시간 안에 결제해 주세요') : '';
+  const status = notice && notice.kind !== 'limit' ? message : phase === 'held' ? (oneMinute ? '홀드 남은 시간이 1분입니다' : heldStatus) : '';
   return (
     <div className="card pad col rounded-none lg:rounded-(--r-xl)" style={{ gap: 8 }}>
       <p className="sr-only" role="status">
@@ -78,7 +82,7 @@ export function LiveSummary({ picks, prices, limit, phase, notice, held, heldSea
               <span className="col grow" style={{ gap: 2, minWidth: 0 }}>
                 <strong className="t-sm">{seat.label}</strong>
                 <span className="t-xs muted num">
-                  {[seat.tierName, seat.price > 0 ? won(seat.price) : ''].filter(Boolean).join(' · ')}
+                  {[seat.tierName, seat.price > 0 ? won(seat.price) : '', seat.restrictedView ? '시야 제한' : ''].filter(Boolean).join(' · ')}
                 </span>
               </span>
               <button
@@ -93,6 +97,7 @@ export function LiveSummary({ picks, prices, limit, phase, notice, held, heldSea
           ))}
         </ul>
       ) : null}
+      <RestrictedViewNote seats={chosen} />
       <div className="row wrap between" style={{ gap: 8 }}>
         <div className="col" style={{ gap: 2, minWidth: 0 }}>
           {labels.length > 0 ? (

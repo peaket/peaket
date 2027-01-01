@@ -6,6 +6,8 @@ export interface SeatPick {
   label: string;
   /** 등급 ID(회차 가격표에서 가격을 찾는다) */
   tier: string | null;
+  /** 시야 제한 좌석에만 있다(ADR-0720) */
+  restrictedView?: boolean;
 }
 
 /** 판매 정책이 거절한 까닭(openapi 403 sale-policy-denied의 확장 칸 reason) */

@@ -7,6 +7,8 @@ import type { ReactNode } from 'react';
 import { cancelFeeRows, thirdPartyRows } from '@/entities/payment/browser';
 import { formatWon, type SortMode } from '@/entities/production';
 import { SORT_NOTICE } from '@/shared/config/sort-notice';
+import type { SeatWithView } from '@/shared/lib/restricted-view';
+import { RestrictedViewNote } from '@/shared/ui/RestrictedViewNote';
 import { CancelFeeTable, type CancelFeeTableProps } from '@/widgets/cancel-fee-table';
 import type { GradeLine } from '../model/order';
 import { brokerNotice, MINOR_NOTICE } from '../model/view';
@@ -27,6 +29,8 @@ export interface CheckoutFormData {
   /** 회차·장소 한 줄 */
   line: string;
   seatText: string;
+  /** 시야 제한 좌석을 가리는 데 쓴다 */
+  seats: readonly SeatWithView[];
   grades: GradeLine[];
   totalText: string;
   sellerName: string;
@@ -71,6 +75,7 @@ export function CheckoutForm({ data, payPanel, top, buyer, lockNote, payment }: 
               <span className="badge badge-primary">홀드 중</span>
             </div>
             <p className="t-lg">{seatText}</p>
+            <RestrictedViewNote seats={data.seats} />
             <dl className="kv">
               {grades.map((l) => (
                 <div key={`${l.grade}|${l.price}`} className="contents">
@@ -220,6 +225,7 @@ export function CheckoutForm({ data, payPanel, top, buyer, lockNote, payment }: 
               {data.title} · {data.line}
             </p>
             <p className="t-lg">{seatText}</p>
+            <RestrictedViewNote seats={data.seats} />
             <dl className="kv">
               <dt className="kv-total">합계</dt>
               <dd className="kv-total num">{totalText}</dd>

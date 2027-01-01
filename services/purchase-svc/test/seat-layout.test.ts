@@ -91,6 +91,7 @@ describe('parseEventSeatMapFile: 정상 판', () => {
     ]);
     expect([...p.byId.keys()].sort()).toEqual(['A01', 'A02', 'B01', 'B02']);
     expect(p.byId.get('A01')).toEqual(A01);
+    expect(p.byId.get('A01')).not.toHaveProperty('restrictedView');
     expect(p.byId.get('A02')).toEqual(A02);
     expect(p.byId.get('B01')).toEqual(B01);
     expect(p.byId.get('B02')).toEqual(B02);
