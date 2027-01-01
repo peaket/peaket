@@ -1,4 +1,4 @@
-// 날짜별 판매표가 판매 장부에서 세는 규칙(ADR-0720 결정 3, C-T81). 실제 PostgreSQL 18에 주문, 취소, 매표소 판매, 초대권을 넣는다.
+// 날짜별 판매표가 판매 장부에서 세는 규칙(ADR-0720 결정 3, C-T83). 실제 PostgreSQL 18에 주문, 취소, 매표소 판매, 초대권을 넣는다.
 // 파트너 판매 현황과 공연 개요가 쓰는 좌석 쓰임(seatCounts)과 합이 맞는지도 본다.
 import { randomUUID } from 'node:crypto';
 import { createDatabase, type Database, systemClock } from '@peaket/platform';
@@ -107,14 +107,14 @@ const day = (date: string, sold: [number, number], canceled: [number, number] = 
 const netOf = (rows: Awaited<ReturnType<typeof read>>) => rows.reduce((n, r) => n + r.soldCount - r.canceledCount, 0);
 
 describe('날짜별 판매표의 장부 읽기', () => {
-  test('C-T81 ⑨ 한국 시각 0시로 날을 끊고, 다른 회차의 판매는 세지 않는다', async () => {
+  test('C-T83 ⑨ 한국 시각 0시로 날을 끊고, 다른 회차의 판매는 세지 않는다', async () => {
     await buy(kst('2027-01-01T23:59'), [150_000, 150_000]);
     await buy(kst('2027-01-02T00:00'), [100_000]);
     await buy(kst('2027-01-02T10:00'), [999_000], OTHER_EVENT);
     expect(await read()).toEqual([day('2027-01-01', [2, 300_000]), day('2027-01-02', [1, 100_000])]);
   });
 
-  test('C-T81 ⑩ 취소는 받은 날에 팔 때의 가격으로 센다. 환급이 끝나지 않아도 세고, 무효로 끝난 취소는 세지 않는다', async () => {
+  test('C-T83 ⑩ 취소는 받은 날에 팔 때의 가격으로 센다. 환급이 끝나지 않아도 세고, 무효로 끝난 취소는 세지 않는다', async () => {
     const [first, second] = await buy(kst('2027-01-01T10:00'), [150_000, 100_000]);
     const [third] = await buy(kst('2027-01-01T11:00'), [80_000]);
     await cancel(first!, kst('2027-01-02T10:00'), 'REFUNDED');
@@ -125,7 +125,7 @@ describe('날짜별 판매표의 장부 읽기', () => {
     expect(netOf(rows)).toBe(await soldNow());
   });
 
-  test('C-T81 ⑪ 매표소 판매와 취소를 함께 세고, 돌려받은 금액이 아니라 팔 때의 가격을 쓴다', async () => {
+  test('C-T83 ⑪ 매표소 판매와 취소를 함께 세고, 돌려받은 금액이 아니라 팔 때의 가격을 쓴다', async () => {
     await sellAtBoxOffice(kst('2027-01-05T18:00'), 120_000);
     await sellAtBoxOffice(kst('2027-01-05T18:10'), 90_000, kst('2027-01-05T18:20'));
     const rows = await read();
@@ -133,7 +133,7 @@ describe('날짜별 판매표의 장부 읽기', () => {
     expect(netOf(rows)).toBe(await soldNow());
   });
 
-  test('C-T81 ⑫ 되돌려진 입금과 발권하지 못한 주문은 판매에서 뺀다. 다시 입금되면 다시 센다', async () => {
+  test('C-T83 ⑫ 되돌려진 입금과 발권하지 못한 주문은 판매에서 뺀다. 다시 입금되면 다시 센다', async () => {
     const [reversed] = await buy(kst('2027-01-01T10:00'), [100_000]);
     await history(reversed!.orderId, 3, 'AWAITING_DEPOSIT', 'T21', kst('2027-01-02T10:00'));
     await setSeats(reversed!.orderId, 'PENDING');
@@ -150,20 +150,20 @@ describe('날짜별 판매표의 장부 읽기', () => {
     expect(netOf(after)).toBe(await soldNow());
   });
 
-  test('C-T81 ⑬ 회차 취소로 끝난 발권 전 주문도 취소로 센다', async () => {
+  test('C-T83 ⑬ 회차 취소로 끝난 발권 전 주문도 취소로 센다', async () => {
     const [ticket] = await buy(kst('2027-01-01T10:00'), [100_000]);
     await compensate(ticket!.orderId, 'EVENT_CANCELLED', kst('2027-01-04T09:00'), null);
     expect((await read()).at(-1)).toEqual(day('2027-01-04', [0, 0], [1, 100_000]));
   });
 
-  test('C-T81 ⑭ 초대권은 나간 수와 거둔 수를 따로 세고 판매에 넣지 않는다. 표를 만들기 전이면 세지 않는다', async () => {
+  test('C-T83 ⑭ 초대권은 나간 수와 거둔 수를 따로 세고 판매에 넣지 않는다. 표를 만들기 전이면 세지 않는다', async () => {
     await invite(kst('2027-01-01T10:00'));
     await invite(kst('2027-01-01T10:00'), kst('2027-01-02T10:00'));
     await invite(null);
     expect(await read()).toEqual([day('2027-01-01', [0, 0], [0, 0], [2, 0]), day('2027-01-02', [0, 0], [0, 0], [0, 1])]);
   });
 
-  test('C-T81 ⑮ 판 것이 없으면 빈 목록이다', async () => {
+  test('C-T83 ⑮ 판 것이 없으면 빈 목록이다', async () => {
     expect(await read()).toEqual([]);
   });
 });

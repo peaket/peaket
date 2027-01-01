@@ -17,12 +17,12 @@ const open = (t, routes = {}, events = EVENTS.map((e) => ({ ...e, saleStatus: 'O
 const table = (s) => s.shown((n) => n.tag === 'tr' && n.closest('table[aria-labelledby="ds-h"]') !== null).map((tr) => s.shown((n) => ['td', 'th'].includes(n.tag) && n.closest('tr') === tr).map(nameOf));
 const queries = (s) => s.server.calls.filter((c) => c.path.endsWith('/daily-sales')).map((c) => c.query);
 
-test('C-T81 ⑯ 대역의 답은 계약의 꼴이다', async () => {
+test('C-T83 ⑯ 대역의 답은 계약의 꼴이다', async () => {
   const contract = await contractOf('PartnerDailySales');
   assert.deepEqual(contract.parse(sales()), sales());
 });
 
-test('C-T81 ⑰ 날짜마다 판매와 취소의 수와 금액, 취소를 뺀 값을 보이고 합계를 낸다', async (t) => {
+test('C-T83 ⑰ 날짜마다 판매와 취소의 수와 금액, 취소를 뺀 값을 보이고 합계를 낸다', async (t) => {
   const s = await open(t);
   await says(s, '날짜별 판매');
   await says(s, '1/2(토)');
@@ -36,7 +36,7 @@ test('C-T81 ⑰ 날짜마다 판매와 취소의 수와 금액, 취소를 뺀 �
   assert.doesNotMatch(s.shownText(), /초대권은/);
 });
 
-test('C-T81 ⑱ 기간을 고르면 그 기간을 묻고, [전체 기간]으로 되돌린다. 거꾸로 된 기간은 묻지 않는다', async (t) => {
+test('C-T83 ⑱ 기간을 고르면 그 기간을 묻고, [전체 기간]으로 되돌린다. 거꾸로 된 기간은 묻지 않는다', async (t) => {
   const s = await open(t);
   await says(s, '1/2(토)');
   s.server.routes[DAILY] = ok(sales({ days: sales().days.slice(1), total: counts(5, 500_000, 2, 300_000) }));
@@ -52,29 +52,29 @@ test('C-T81 ⑱ 기간을 고르면 그 기간을 묻고, [전체 기간]으로 
   assert.equal(queries(s).length, 2);
 });
 
-test('C-T81 ⑲ 초대권이 있으면 판매와 나눠 따로 알린다', async (t) => {
+test('C-T83 ⑲ 초대권이 있으면 판매와 나눠 따로 알린다', async (t) => {
   const s = await open(t, { [DAILY]: ok(sales({ total: counts(35, 5_000_000, 2, 300_000, 7, 1) })) });
   await says(s, '초대권은 7장이 나가고 1장을 거뒀습니다. 판매에는 들지 않습니다');
 });
 
-test('C-T81 ⑳ 판 것이 없으면 그렇게 적는다', async (t) => {
+test('C-T83 ⑳ 판 것이 없으면 그렇게 적는다', async (t) => {
   await says(await open(t, { [DAILY]: ok(sales({ days: [], total: counts(0, 0), allTime: counts(0, 0) })) }), '이 기간에는 판매와 취소가 없습니다');
 });
 
-test('C-T81 ㉓ 실시간 집계를 읽지 못해도 날짜별 판매표는 보인다', async (t) => {
+test('C-T83 ㉓ 실시간 집계를 읽지 못해도 날짜별 판매표는 보인다', async (t) => {
   const s = await open(t, { [LIVE(R1)]: status(503, 'dependency-unavailable') });
   await says(s, '실시간 집계를 불러오지 못했습니다');
   await says(s, '1/2(토)');
 });
 
-test('C-T81 ㉒ 읽지 못했으면 실패로 알린다. 다른 카드는 그대로다', async (t) => {
+test('C-T83 ㉒ 읽지 못했으면 실패로 알린다. 다른 카드는 그대로다', async (t) => {
   const failed = await open(t, { [DAILY]: status(503, 'dependency-unavailable') });
   await failed.until(() => /날짜별 판매를 불러오지 못했습니다/.test(alertsShown(failed)), '실패');
   assert.doesNotMatch(failed.shownText(), /이 기간에는 판매와 취소가 없습니다/);
   assert.match(failed.shownText(), /분당 판매/);
 });
 
-test('C-T81 ㉑ 판매를 시작하지 않은 회차는 묻지 않는다', async (t) => {
+test('C-T83 ㉑ 판매를 시작하지 않은 회차는 묻지 않는다', async (t) => {
   const s = await open(t, {}, EVENTS.map((e) => ({ ...e, openAt: '2099-01-01T00:00:00.000Z', saleStatus: 'UPCOMING' })));
   await s.settle();
   assert.equal(asked(s, DAILY), 0);

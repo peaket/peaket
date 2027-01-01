@@ -57,13 +57,13 @@ afterEach(() => s.svc.close());
 const counts = (soldCount: number, soldAmount: number, canceledCount: number, canceledAmount: number, invitationIssuedCount = 0, invitationEndedCount = 0) => ({ soldCount, soldAmount, canceledCount, canceledAmount, invitationIssuedCount, invitationEndedCount });
 
 describe('날짜별 판매표', () => {
-  test('C-T81 ① 기간을 주지 않으면 모든 날과 합계를 준다. 실무자도 본다', async () => {
+  test('C-T83 ① 기간을 주지 않으면 모든 날과 합계를 준다. 실무자도 본다', async () => {
     s.admins.answer = { valid: true, role: 'partner_member', tenantId: PROMOTER };
     const total = counts(4, 550_000, 3, 400_000, 2, 1);
     expect(await s.get()).toEqual({ status: 200, cache: 'no-store', body: { eventId: EVENT, asOf: '2027-01-03T03:00:00.000Z', days: ROWS, total, allTime: total } });
   });
 
-  test('C-T81 ② 기간을 고르면 첫날과 마지막 날을 넣어 그 날들만 합하고, 전체 합계는 그대로다', async () => {
+  test('C-T83 ② 기간을 고르면 첫날과 마지막 날을 넣어 그 날들만 합하고, 전체 합계는 그대로다', async () => {
     const { body } = await s.get('?from=2027-01-02&to=2027-01-02');
     expect(body).toMatchObject({ days: [ROWS[1]], total: counts(1, 100_000, 2, 300_000), allTime: counts(4, 550_000, 3, 400_000, 2, 1) });
     expect((await s.get('?from=2027-01-02')).body.days).toEqual(ROWS.slice(1));
@@ -71,12 +71,12 @@ describe('날짜별 판매표', () => {
     expect((await s.get('?from=2026-01-01&to=2026-12-31')).body).toMatchObject({ days: [], total: counts(0, 0, 0, 0) });
   });
 
-  test.each(['?from=2027-01-03&to=2027-01-02', '?from=2027-02-30', '?from=20270101', '?to=어제'])('C-T81 ③ [ASVS v5.0.0-2.2.1] 틀린 기간(%s)은 400이고 장부를 읽지 않는다', async (query) => {
+  test.each(['?from=2027-01-03&to=2027-01-02', '?from=2027-02-30', '?from=20270101', '?to=어제'])('C-T83 ③ [ASVS v5.0.0-2.2.1] 틀린 기간(%s)은 400이고 장부를 읽지 않는다', async (query) => {
     expect((await s.get(encodeURI(query))).status).toBe(400);
     expect(s.reader.reads).toBe(0);
   });
 
-  test('C-T81 ④ [ASVS v5.0.0-8.2.2] 남의 회차와 없는 회차는 같은 404다. 남이 먼저 읽어 기억한 값도 주지 않는다', async () => {
+  test('C-T83 ④ [ASVS v5.0.0-8.2.2] 남의 회차와 없는 회차는 같은 404다. 남이 먼저 읽어 기억한 값도 주지 않는다', async () => {
     expect((await s.get()).status).toBe(200);
     s.admins.answer = { valid: true, role: 'partner_admin', tenantId: '0194f065-0000-7000-8000-00000000eeee' };
     const [others, missing] = [await s.get(), await s.get('', OTHER_EVENT)];
@@ -86,13 +86,13 @@ describe('날짜별 판매표', () => {
     expect(s.reader.reads).toBe(1);
   });
 
-  test('C-T81 ⑤ [ASVS v5.0.0-8.2.1] 파트너가 아닌 역할은 403이다', async () => {
+  test('C-T83 ⑤ [ASVS v5.0.0-8.2.1] 파트너가 아닌 역할은 403이다', async () => {
     s.admins.answer = { valid: true, role: 'cs_agent', tenantId: PROMOTER };
     expect((await s.get()).status).toBe(403);
     expect(s.reader.reads).toBe(0);
   });
 
-  test('C-T81 ⑥ 회차의 주인을 확인하지 못하면 503이고 값을 주지 않는다', async () => {
+  test('C-T83 ⑥ 회차의 주인을 확인하지 못하면 503이고 값을 주지 않는다', async () => {
     s.owners.promoterOf = async () => {
       throw new BoxOfficeProblem('dependency-unavailable');
     };
@@ -100,7 +100,7 @@ describe('날짜별 판매표', () => {
     expect(s.reader.reads).toBe(0);
   });
 
-  test('C-T81 ⑦ 1분 안에는 장부를 다시 읽지 않고, 1분이 지나면 새로 센다', async () => {
+  test('C-T83 ⑦ 1분 안에는 장부를 다시 읽지 않고, 1분이 지나면 새로 센다', async () => {
     await Promise.all([s.get(), s.get('?from=2027-01-02')]);
     s.clock.advance(59_999);
     await s.get();
@@ -110,7 +110,7 @@ describe('날짜별 판매표', () => {
     expect((await s.get()).body).toMatchObject({ asOf: '2027-01-03T03:01:00.000Z', allTime: counts(3, 450_000, 0, 0, 2) });
   });
 
-  test('C-T81 ⑧ 장부를 읽지 못한 답은 기억하지 않는다', async () => {
+  test('C-T83 ⑧ 장부를 읽지 못한 답은 기억하지 않는다', async () => {
     const read = s.reader.read.bind(s.reader);
     s.reader.read = async () => {
       throw new Error('연결 끊김');
