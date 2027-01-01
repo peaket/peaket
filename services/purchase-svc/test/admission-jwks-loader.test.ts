@@ -5,7 +5,7 @@
 // 판정은 바깥 경계(대역 서버가 받은 요청 수와 시각, 마지막 묶음으로 실제 토큰을 확인한 결과, 지표 글)로 본다.
 import { randomUUID } from 'node:crypto';
 import { PlatformMetrics } from '@peaket/platform';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { AdmissionJwksLoader, admissionKeysFromEnv, AdmissionKeysUnavailable, AdmissionTokenRejected, verifyAdmissionToken } from '../src/modules/inventory/index.js';
 import { claimsOf, ISS, newKey, signAdmission, type TestKey } from './admission-fixtures.js';
 
@@ -319,9 +319,14 @@ describe('Q-T69 ④ PRF-137 시작 설정(정적 묶음은 local·ci만)', () =>
     expect(s.calls.map((c) => c.url)).toEqual([URL]);
   });
 
+  let start: typeof import('../src/start.js').start;
+  // 서버 전체를 불러오므로 붐비면 기본 제한(5초)을 넘을 수 있어 준비만 60초로 둔다(payment-svc settlement-portone-transport.test.ts와 같다)
+  beforeAll(async () => {
+    ({ start } = await import('../src/start.js'));
+  }, 60_000);
+
   test('Q-T69 ④ PRF-137 시작 파일 start()도 같은 규칙으로 좌석 Redis에 닿기 전에 멈춘다: 운영에서 주소 없음, 주소와 정적 묶음을 함께 둠', async () => {
     // 시작 파일은 시험 조립과 따로 본다(계획 §11). 발급자·좌석맵 폴더는 일부러 주지 않는다: 묶음 규칙보다 뒤에서 멈추면 그 문구가 묶음 이름을 담지 않아 이 시험이 실패한다
-    const { start } = await import('../src/start.js');
     const base = { PEAKET_SEAT_REDIS_URL: 'redis://127.0.0.1:1' };
     const cases: [string, Record<string, string>][] = [
       ['prod 정적만', { ...base, PEAKET_ENV: 'prod', [STATIC_ENV]: STATIC }],

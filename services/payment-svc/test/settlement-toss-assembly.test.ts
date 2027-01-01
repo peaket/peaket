@@ -7,7 +7,7 @@
 import 'reflect-metadata';
 import { createService, fakeClock } from '@peaket/platform';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { assembleTossPayout } from '../src/start.js';
 import { PaymentModule } from '../src/modules/payment/payment.module.js';
 import type { PaymentCommandLog, PaymentCommandSignals, PaymentCommandStore, PaymentGateways, PaymentStateReader, PaymentWebhookLog, PaymentWebhookSignals, PaymentWebhookStore } from '../src/modules/payment/domain/ports.js';
@@ -126,8 +126,12 @@ function paymentModuleDeps(settlementWebhook: { receive(headers: Record<string, 
 describe('J-T37 ⑤ start()가 반쯤 된 설정을 듣기 전에 거부한다(시험 리뷰 TR-01 (가))', () => {
   // J-T35 ⑦(settlement-business-calendar.test.ts)과 같이 닿지 않는 DB 주소로 띄운다. 설정 검사가 DB·포트보다 먼저여야 한다
   const base = { PEAKET_ENV: 'ci', PEAKET_DATABASE_URL: 'postgres://peaket@127.0.0.1:1/never' };
+  let start: typeof import('../src/start.js').start;
+  // 서버 전체를 불러오므로 붐비면 기본 제한(5초)을 넘을 수 있어 준비만 60초로 둔다(settlement-portone-transport.test.ts와 같다)
+  beforeAll(async () => {
+    ({ start } = await import('../src/start.js'));
+  }, 60_000);
   const failureOf = async (env: Record<string, string>): Promise<string> => {
-    const { start } = await import('../src/start.js');
     return start({ env: { ...base, ...env }, logDestination: quiet() }).then(
       async (svc) => {
         await svc.close();

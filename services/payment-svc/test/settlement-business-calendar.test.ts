@@ -85,12 +85,16 @@ describe('J-T35 ⑦ 정산서 흐름이 달력을 쓴다', () => {
 
 describe('J-T35 ⑦ 시작 파일 조립', () => {
   const dirs: string[] = [];
+  let start: typeof import('../src/start.js').start;
+  // 서버 전체를 불러오므로 붐비면 기본 제한(5초)을 넘을 수 있어 준비만 60초로 둔다(settlement-portone-transport.test.ts와 같다)
+  beforeAll(async () => {
+    ({ start } = await import('../src/start.js'));
+  }, 60_000);
   afterEach(() => {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
   });
 
   test('J-T35 ⑦ start()는 형식이 틀린 PEAKET_HOLIDAY_CALENDAR_FILE이면 듣기 전에 실패한다', async () => {
-    const { start } = await import('../src/start.js');
     const dir = mkdtempSync(join(tmpdir(), 'peaket-holidays-'));
     dirs.push(dir);
     const file = join(dir, 'holidays.json');
