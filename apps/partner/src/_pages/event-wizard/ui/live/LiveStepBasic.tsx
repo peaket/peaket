@@ -80,6 +80,19 @@ function AliasField({ draft, update, errorOf }: StepProps) {
   );
 }
 
+/** 좌석 하나에 표 하나를 파는 바탕이라 받지 못하는 공연. 다 적은 뒤에 알지 않게 맨 앞에서 알린다 */
+function NotSupportedNotice() {
+  return (
+    <div className="banner banner-info" role="note" aria-label="등록할 수 없는 공연">
+      <i className="ic ic-info" aria-hidden="true" />
+      <div>
+        <span className="banner-title">스탠딩(자유석) 공연은 등록할 수 없습니다</span>
+        <div className="banner-body">모든 좌석을 지정석으로 팝니다. 번호순으로 입장하는 공연과, 입장할 때 예매자와 관람자가 같은 사람인지 확인해야 하는 공연도 받지 못합니다.</div>
+      </div>
+    </div>
+  );
+}
+
 /** 위저드가 들고 있는 이미지 파일 상태(탭 메모리) */
 export type ImageMedia = Pick<ImageFieldProps, 'files' | 'attach' | 'drop'>;
 
@@ -95,6 +108,7 @@ export function LiveStepBasic(props: StepProps & { onApiError: (e: unknown) => v
         <div className="section-title">
           <h2 id="h-basic">기본 정보</h2>
         </div>
+        <NotSupportedNotice />
         <div className="grid grid-cols-2" style={{ gap: 16 }}>
           <TextField className="field col-span-2" id="w-title" label="공연명" required value={draft.title} error={errorOf('title')} onChange={(title) => update({ title }, 'title')} />
           <PlaceField

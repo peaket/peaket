@@ -217,3 +217,10 @@ test("WI-15 ⑥ 서버만 거절한 회차는 시각 칸이 아니라 그 회차
   const target = /href="#([^"]+)"/.exec(summary)?.[1];
   assert.ok(target && second.slice(0, second.indexOf('<input')).includes(`id="${target}"`), `요약 링크 ${target}`);
 });
+
+test('SCR-021 1단계는 받지 못하는 공연(스탠딩·번호순 입장·입장 때 본인확인)을 첫 입력 칸보다 먼저 알린다', () => {
+  const html = basic();
+  const notice = html.indexOf('스탠딩(자유석) 공연은 등록할 수 없습니다');
+  assert.ok(notice >= 0 && notice < html.indexOf('id="w-title"'));
+  assert.match(textOf(html), /번호순으로 입장하는 공연과, 입장할 때 예매자와 관람자가 같은 사람인지 확인해야 하는 공연도 받지 못합니다/);
+});
