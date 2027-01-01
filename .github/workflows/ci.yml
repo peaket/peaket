@@ -161,7 +161,7 @@ jobs:
           # 분석 마감 실행기(OPS-240, ADR-0526 결정 15). dbt와 모델(data/)을 함께 담는다
           - dockerfile: services/close-runner/Dockerfile
             image: close-runner
-          # 아래 buildOnly 열 개는 빌드와 스모크만 하고 공개 저장소(GHCR)에 게시하지 않는다. 게시는 소유자가 정한 뒤 그 줄을 지운다(2026-12-31)
+          # 아래 buildOnly 열 개는 빌드와 스모크만 하고 공개 저장소(GHCR)에 게시하지 않는다. 배포하지 않는 포트폴리오라 올리지 않기로 했다(소유자 결정 2027-01-01, ADR-0719 결정 15)
           # 판매 핵심 서버 셋. 합본(bundle)은 local·ci 전용이라 운영은 저마다의 이미지로 띄운다(docs/devops.md §4.1)
           - dockerfile: services/queue-svc/Dockerfile
             image: queue-svc
