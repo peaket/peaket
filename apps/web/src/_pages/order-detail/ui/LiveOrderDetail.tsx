@@ -155,6 +155,7 @@ function LoadError({ traceId, onRetry }: { traceId: string | undefined; onRetry:
 }
 
 function TicketView({ d }: { d: OrderDetail }) {
+  const payment = paymentText(d.payment);
   const title = ticketTitleOf(d);
   const badges = ticketBadgesOf(d);
   const seats = seatsText(d.seats);
@@ -215,8 +216,12 @@ function TicketView({ d }: { d: OrderDetail }) {
         ) : null}
         <dt>매수</dt>
         <dd>{tiersText(d.tiers) || `${quantityOf(d)}매`}</dd>
-        <dt>결제 수단</dt>
-        <dd>{paymentText(d.payment)}</dd>
+        {payment === null ? null : (
+          <>
+            <dt>결제 수단</dt>
+            <dd>{payment}</dd>
+          </>
+        )}
         <dt>결제 금액</dt>
         <dd className="kv-total">{won(d.amount)}</dd>
         <dt>주문일</dt>

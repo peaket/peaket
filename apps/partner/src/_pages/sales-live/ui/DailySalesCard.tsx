@@ -31,9 +31,9 @@ export function DailySalesCard({ eventId }: { eventId: string }) {
           마지막 날은 첫날과 같거나 뒤여야 합니다
         </p>
       ) : null}
-      {read.status === 'loading' ? <Skeleton height={160} /> : null}
-      {read.status === 'error' ? <ErrorCard title="날짜별 판매를 불러오지 못했습니다" error={read.error} onRetry={read.reload} fallback="잠시 뒤 다시 시도해 주세요." /> : null}
-      {read.status === 'ready' ? <SalesTable sales={read.data} /> : null}
+      {!isBackwards && read.status === 'loading' ? <Skeleton height={160} /> : null}
+      {!isBackwards && read.status === 'error' ? <ErrorCard title="날짜별 판매를 불러오지 못했습니다" error={read.error} onRetry={read.reload} fallback="잠시 뒤 다시 시도해 주세요." /> : null}
+      {!isBackwards && read.status === 'ready' ? <SalesTable sales={read.data} /> : null}
     </section>
   );
 }

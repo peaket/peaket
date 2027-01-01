@@ -113,6 +113,8 @@ test('WEB-ORD ⑨ 좌석·매수·결제 수단은 계약 칸만으로 그린다
   assert.equal(quantityOf(ticket({ tiers: [] })), 2);
   assert.equal(paymentText({ method: '카드', cardLast4: '1234' }), '카드(끝 1234)');
   assert.equal(paymentText(null), '결제 전');
+  // 서버가 결제 수단을 주지 않은 주문을 결제 전이라고 하지 않는다
+  assert.equal(paymentText(undefined), null);
 });
 
 test('WEB-ORD ⑩ 굿즈 항목 배지는 수령 방식과 함께 고르고, 취소 이력은 계약 칸을 그대로 옮긴다', () => {

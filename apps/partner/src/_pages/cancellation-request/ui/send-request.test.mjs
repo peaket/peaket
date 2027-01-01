@@ -133,6 +133,14 @@ for (const [n, what, over, words] of [
     for (const word of words) assert.ok(s.shownText().includes(word), `'${word}'이(가) 없다: ${s.shownText()}`);
   });
 
+for (const [when, over] of [['판정한 뒤', { fault: 'ORGANIZER', judgementSummary: '출연자 사정' }], ['판정하기 전에', {}]])
+  test(`SCR-044 상태 ⑭ ${when} 반려된 요청은 끝난 것으로 보이고, 확정을 기다린다고 하지 않는다(R-T58)`, async (t) => {
+    const s = await openEvent(t, 'cancellation', { search: `?round=${R1}`, routes: { [DETAIL]: ok(detailOf()), [CANCELLATION(R1)]: ok(statusOf(R1, { status: 'REJECTED', rejectionReason: '공연을 그대로 합니다', ...over })) } });
+    await says(s, '공연을 그대로 합니다');
+    assert.match(s.shownText(), /반려 · 요청 끝남/);
+    assert.doesNotMatch(s.shownText(), /확정 · 대기|귀책 판정 · 대기|판정 결과를 기다리고/);
+  });
+
 test('SCR-044 보내기 ⑫ 반려된 뒤 같은 내용으로 다시 요청하면 새 멱등 키로 보낸다. 앞 키면 서버가 반려된 첫 요청의 답을 돌려준다', async (t) => {
   const s = await openFilledCancel(t, { [POST(R1)]: accepted(R1) });
   await press(s, '요청 보내기');

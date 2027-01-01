@@ -46,6 +46,7 @@ test('C-T83 ⑱ 기간을 고르면 그 기간을 묻고, [전체 기간]으로 
   await fill(s, /^마지막 날/, '2027-01-01');
   await says(s, '마지막 날은 첫날과 같거나 뒤여야 합니다');
   assert.equal(queries(s).length, 2);
+  assert.deepEqual(table(s), [], '거꾸로 고른 기간 아래에 앞 기간의 숫자가 남는다');
   // 방금 받은 전체 기간은 다시 묻지 않고 보인다
   await press(s, '전체 기간');
   await says(s, '1/1(금)');

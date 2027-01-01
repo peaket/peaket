@@ -47,6 +47,8 @@ test('FE-T46 ⑦ 저장 본문은 If-Match "0"·색인과 응답 전용 칸 없�
   const now = 1_000_000;
   assert.deepEqual(failedAnswer({ status: 412, type: 'precondition-failed' }, now), { kind: 'conflict', text: '다른 곳에서 좌석맵이 바뀌었습니다. 지금 변경을 JSON으로 내보낸 뒤 다시 불러오세요' });
   assert.deepEqual(failedAnswer({ status: 409, type: 'seatmap-geometry-locked' }, now), { kind: 'locked', text: TEXT.locked });
+  // 판매를 시작한 뒤에도 바꿀 수 있는 것을 빠짐없이 적는다(ADR-0720)
+  for (const text of [TEXT.locked, TEXT.lockedGuide]) assert.match(text, /판매 제외·휠체어석·시야 제한·입장 게이트만/);
   assert.deepEqual(failedAnswer({ status: 409, type: 'sale-setting-locked' }, now), { kind: 'locked', text: TEXT.tiersLocked });
   assert.deepEqual(failedAnswer({ status: 409, type: 'production-suspended' }, now), { kind: 'message', text: TEXT.suspended });
   assert.deepEqual(failedAnswer({ status: 403, type: 'partner-admin-required' }, now), { kind: 'message', text: '판매 승인을 받은 공연의 좌석맵은 파트너 관리자만 저장할 수 있습니다' });

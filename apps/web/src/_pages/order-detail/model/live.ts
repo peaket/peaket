@@ -74,9 +74,10 @@ const inKst = (iso: string | null | undefined): string => {
   return ms === undefined ? '' : dateTimeText(ms);
 };
 
-/** 결제 수단. 카드 끝 4자리만 보이고 전체 번호는 계약에도 없다(d5 §5.29). */
-export function paymentText(p: OrderDetail['payment']): string {
-  if (!p) return '결제 전';
+/** 결제 수단. 카드 끝 4자리만 보이고 전체 번호는 계약에도 없다(d5 §5.29). 서버가 이 칸을 주지 않으면 모르는 것이라 null이다 */
+export function paymentText(p: OrderDetail['payment']): string | null {
+  if (p === undefined) return null;
+  if (p === null) return '결제 전';
   const method = p.method?.trim() || '결제 수단 확인 중';
   return p.cardLast4 ? `${method}(끝 ${p.cardLast4})` : method;
 }

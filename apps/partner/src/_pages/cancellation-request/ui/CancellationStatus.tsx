@@ -17,6 +17,7 @@ export interface CancellationStatusProps {
 export function CancellationStatus({ status, startsAt }: CancellationStatusProps) {
   const sv = statusView(status);
   const isConfirmed = status.status === 'APPROVED' || status.status === 'RUNNING' || status.status === 'COMPLETED';
+  const isRejected = status.status === 'REJECTED';
   return (
     <section className="card col gap-4 p-4 md:gap-[18px] md:p-6" aria-labelledby="cx-status-h">
       <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-start md:justify-between">
@@ -36,12 +37,16 @@ export function CancellationStatus({ status, startsAt }: CancellationStatusProps
 
       <ol className="timeline" aria-label="요청 진행 단계">
         <Step dot="ok" title="요청 접수 · 완료" meta={kstText(status.requestedAt)} />
-        <JudgementStep status={status} />
-        <Step
-          dot={isConfirmed ? 'ok' : undefined}
-          title={isConfirmed ? '확정 · 완료' : '확정 · 대기'}
-          meta={status.status === 'PENDING_APPROVAL' ? '판정한 사람 말고 1명이 더 승인해야 확정됩니다' : '확정되면 예매자 전원에게 환불 일정이 안내됩니다'}
-        />
+        {isRejected && !status.fault ? null : <JudgementStep status={status} />}
+        {isRejected ? (
+          <Step title="반려 · 요청 끝남" meta="확정하지 않고 끝냈습니다. 필요하면 새로 요청할 수 있습니다" />
+        ) : (
+          <Step
+            dot={isConfirmed ? 'ok' : undefined}
+            title={isConfirmed ? '확정 · 완료' : '확정 · 대기'}
+            meta={status.status === 'PENDING_APPROVAL' ? '판정한 사람 말고 1명이 더 승인해야 확정됩니다' : '확정되면 예매자 전원에게 환불 일정이 안내됩니다'}
+          />
+        )}
       </ol>
 
       {status.rejectionReason ? (
