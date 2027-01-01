@@ -493,6 +493,41 @@ describe('환급 미룸 저장소 [BAT-420 몫 D]', () => {
     expect(await holdOf(eventId)).toEqual([{ cancellation_request_id: next, held_at: new Date(NOW + DAY), expires_at: new Date(EXPIRES + DAY), released_at: null }]);
   });
 
+  test('R-T58 ⑪ 최종 반려로 미룸이 풀린 요청은 늦게 온 확정을 거절하고 아무 행도 남기지 않는다. 다시 걸면 받고, 이미 만든 요청은 그대로 준다', async () => {
+    const holds = new DrizzleEventRefundHolds(db);
+    const store = new DrizzleEventRefundStore(db, fakeClock({ now: NOW }));
+    const progress = { total: 0, done: 0, failed: 0, notApplied: 0, perPg: [] };
+    for (const kind of ['CANCEL', 'POSTPONE'] as const) {
+      const [eventId, requestId] = [randomUUID(), randomUUID()];
+      const start = () => store.create({ requestId, eventId, kind, status: kind === 'CANCEL' ? 'RUNNING' : 'REFUND_WINDOW', targetOrders: 0, refundTotal: 0, compensationTargets: 0, compensationTotal: 0, progress, createdAtMs: NOW, updatedAtMs: NOW }, []);
+      const rows = async () => (await q<{ id: string }>('select id from event_cancellation_request where id = $1', [requestId])).rows.length;
+      await holds.set({ eventId, cancellationRequestId: requestId, held: true, expiresAtMs: EXPIRES, nowMs: NOW });
+      await holds.set({ eventId, cancellationRequestId: requestId, held: false, nowMs: NOW });
+      await expect(start(), kind).rejects.toMatchObject({ name: 'EventRefundRequestClosed' });
+      expect(await rows(), kind).toBe(0);
+      await holds.set({ eventId, cancellationRequestId: requestId, held: true, expiresAtMs: EXPIRES, nowMs: NOW });
+      await start();
+      await holds.set({ eventId, cancellationRequestId: requestId, held: false, nowMs: NOW });
+      expect((await start()).requestId, kind).toBe(requestId);
+    }
+  });
+
+  test('R-T58 ⑫ 확정과 미룸 풀기가 실제로 겹치면 하나만 이긴다: 거절이면 요청 행이 없고, 받았으면 행이 있다', async () => {
+    const holds = new DrizzleEventRefundHolds(db);
+    const store = new DrizzleEventRefundStore(db, fakeClock({ now: NOW }));
+    const progress = { total: 0, done: 0, failed: 0, notApplied: 0, perPg: [] };
+    for (let i = 0; i < 10; i += 1) {
+      const [eventId, requestId] = [randomUUID(), randomUUID()];
+      await holds.set({ eventId, cancellationRequestId: requestId, held: true, expiresAtMs: EXPIRES, nowMs: NOW });
+      const [started, released] = await Promise.allSettled([
+        store.create({ requestId, eventId, kind: 'CANCEL', status: 'RUNNING', targetOrders: 0, refundTotal: 0, compensationTargets: 0, compensationTotal: 0, progress, createdAtMs: NOW, updatedAtMs: NOW }, []),
+        holds.set({ eventId, cancellationRequestId: requestId, held: false, nowMs: NOW }),
+      ]);
+      expect(released.status).toBe('fulfilled');
+      expect((await q<{ id: string }>('select id from event_cancellation_request where id = $1', [requestId])).rows.length).toBe(started.status === 'fulfilled' ? 1 : 0);
+    }
+  });
+
   test('R-T38 ⑤ 기한 지난 미룸 풀기는 기한 = 지금인 줄부터 풀고(1ms 앞은 아님) 한 번만 돌려주며, 기한이 지난 미룸은 다른 요청이 걸 수 있다', async () => {
     const holds = new DrizzleEventRefundHolds(db);
     const eventId = randomUUID();

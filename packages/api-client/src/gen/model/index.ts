@@ -308,6 +308,7 @@ export * from './createOpsComplianceNoticeTakedownBody';
 export * from './createOpsComplianceNoticeWithdrawalBody';
 export * from './createOpsEventCancellationBody';
 export * from './createOpsEventCancellationBodyKind';
+export * from './createOpsEventCancellationFinalRejectionBody';
 export * from './createOpsEventCancellationJudgementBody';
 export * from './createOpsEventCancellationJudgementBodyFault';
 export * from './createOpsEventCancellationPauseBody';

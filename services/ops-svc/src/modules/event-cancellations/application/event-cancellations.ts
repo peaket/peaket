@@ -160,6 +160,7 @@ const active = (requestId: string) =>
   requestId === ''
     ? new EventCancellationProblem('event-cancellation-active', 409, '이미 진행 중인 회차 취소 요청이 있습니다')
     : new EventCancellationProblem('event-cancellation-active', 409, '이미 진행 중인 회차 취소 요청이 있습니다', { requestId });
+const alreadyApproved = () => new EventCancellationProblem('already-approved', 409, '이미 확정된 요청입니다');
 const eventCancelled = () => new EventCancellationProblem('event-cancelled', 409, '취소가 확정된 회차입니다');
 const refundUnavailable = () => new EventCancellationProblem('event-refund-unavailable', 503, '일괄 환불 실행기를 쓸 수 없습니다');
 const saleStopUnavailable = () => new EventCancellationProblem('sale-stop-unavailable', 503, '판매를 멈추지 못해 확정하지 않았습니다');
@@ -431,7 +432,7 @@ export class EventCancellations {
       updatedAt: new Date(nowMs),
     };
     const judgedAudit = audit('EVENT_CANCELLATION_JUDGED', judged.requestId, { ...eventBase(judged), status: judged.status, fault: judged.fault, reason: judged.judgementReason, fanNoticeReason: judged.fanNoticeReason }, nowMs);
-    if (!(await this.store.save(judged, judgedAudit))) throw conflict();
+    if (!(await this.store.save(judged, judgedAudit))) throw await this.#lostAfterExtending(r);
     await this.#judgementCase('done', judged, '판정했습니다', nowMs);
     if (!this.extra.reader) throw refundUnavailable();
     const dryRun = await this.extra.reader.preview({ eventId: judged.eventId, requestId: judged.requestId, fault: input.fault }).catch(() => {
@@ -469,7 +470,7 @@ export class EventCancellations {
     // 외부 호출 전에 RUNNING으로 조건부 저장해, 확정 중복과 외부 실패 뒤 재시도를 함께 다룬다(OPS-07). 다시 확정도 판 번호 조건부 저장이라 겹친 다시 확정은 하나만 이어 간다
     const running: EventCancellationRecord = { ...r, status: 'RUNNING', approvedBy: actor.accountId, approvedAt: new Date(nowMs), version: r.version + 1, updatedAt: new Date(nowMs) };
     const approvedAudit = audit('EVENT_CANCELLATION_APPROVED', running.requestId, { ...eventBase(running), status: running.status, fault: running.fault, ...(stuck ? { reapproval: true } : {}) }, nowMs);
-    if (!(await this.store.save(running, approvedAudit))) throw conflict();
+    if (!(await this.store.save(running, approvedAudit))) throw await this.#lostAfterExtending(r);
     if (r.kind === 'CANCEL' && stopper) {
       try {
         // 판매 중지 집행의 명령 ID·중지 참조는 요청 ID다. 다시 확정하면 같은 ID로 다시 부른다(받는 쪽 멱등, ADR-0280 결정 1)
@@ -594,7 +595,7 @@ export class EventCancellations {
    */
   async reject(requestId: string, actor: OpsActor, reason: string): Promise<EventCancellationView> {
     const r = await this.#find(requestId);
-    if (APPROVED_STATUSES.has(r.status)) throw new EventCancellationProblem('already-approved', 409, '이미 확정된 요청입니다');
+    if (APPROVED_STATUSES.has(r.status)) throw alreadyApproved();
     if (r.status === 'REJECTED') throw conflict();
     const nowMs = this.now();
     const now = new Date(nowMs);
@@ -612,6 +613,47 @@ export class EventCancellations {
     if (next.status === 'REJECTED') await this.#judgementCase('done', next, '반려했습니다', nowMs);
     else await this.#judgementCase('again', next, '', nowMs);
     return eventCancellationDetailView(next);
+  }
+
+  /**
+   * 판정한 요청을 commander가 끝낸다(ADR-0719 결정 7, ADR-0721 결정 4, transfer-refund §5 '최종 반려'). 다시 판정하게 돌려보내는 reject와 달리 REJECTED가 끝이다.
+   * 일괄 환불이 시작됐으면 409, 시작했는지 모르면 503이고 아무것도 바꾸지 않는다. 확정과 겹치면 판 번호 조건부 저장으로 하나만 된다
+   */
+  async rejectFinally(requestId: string, actor: OpsActor, reason: string, reauthToken?: string): Promise<EventCancellationView> {
+    const r = await this.#find(requestId);
+    if (APPROVED_STATUSES.has(r.status)) throw alreadyApproved();
+    if (r.status === 'REJECTED') throw conflict();
+    if (r.status === 'REQUESTED') throw new EventCancellationProblem('judgement-required', 409, '판정 전에는 요청을 바로 반려합니다');
+    await this.#verifyReauth(actor, reauthToken);
+    if (!this.extra.holds) throw refundUnavailable();
+    // 답을 잃고 PENDING_APPROVAL로 돌아온 확정이 purchase-svc에서는 시작됐을 수 있다
+    await this.#requireMissingJob(r);
+    const nowMs = this.now();
+    const next: EventCancellationRecord = { ...r, status: 'REJECTED', rejectionReason: reason, version: r.version + 1, updatedAt: new Date(nowMs) };
+    const payload = { ...eventBase(next), status: next.status, fault: next.fault, reason, rejectedBy: actor.accountId };
+    if (!(await this.store.save(next, audit('EVENT_CANCELLATION_FINALLY_REJECTED', next.requestId, payload, nowMs)))) throw conflict();
+    await this.#closeToLateStart(next, nowMs);
+    const lateJob = await this.#job(requestId);
+    if (lateJob) return this.#undoFinalRejection(r, next, lateJob);
+    await this.#judgementCase('done', next, '최종 반려했습니다', nowMs);
+    return eventCancellationDetailView(next);
+  }
+
+  /** 미룸을 푼다. purchase-svc는 푼 요청 ID의 일괄 환불을 새로 시작하지 않는다. 연기는 미룸을 걸지 않아 그 표시를 남기려고 걸었다 푼다 */
+  async #closeToLateStart(r: EventCancellationRecord, nowMs: number): Promise<void> {
+    if (r.kind === 'POSTPONE') {
+      await this.#extendHold(r, nowMs).catch((err: unknown) => this.extra.log?.warn({ eventId: r.eventId, requestId: r.requestId, err: err instanceof Error ? err.name : 'unknown' }, 'event-refund-late-start-not-closed'));
+    }
+    await this.#releaseHold(r);
+  }
+
+  /** 반려를 적는 사이 늦은 확정이 일괄 환불을 시작했다. 환불은 되돌릴 수 없으므로 요청을 환불의 상태로 맞추고 반려하지 못했다고 답한다 */
+  async #undoFinalRejection(before: EventCancellationRecord, rejected: EventCancellationRecord, job: EventRefundJobProgress): Promise<never> {
+    const nowMs = this.now();
+    const back: EventCancellationRecord = { ...before, status: statusOfRefundJob(job.state) ?? 'RUNNING', refundJobState: job.state, version: rejected.version + 1, updatedAt: new Date(nowMs) };
+    await this.store.save(back, audit('EVENT_CANCELLATION_REFUND_STATE_CHANGED', back.requestId, { ...eventBase(back), status: back.status, refundJobState: job.state }, nowMs));
+    this.extra.log?.error?.({ event: 'event-cancellation-final-rejection-undone', requestId: back.requestId }, 'event-cancellation-final-rejection-undone: 최종 반려 중에 일괄 환불이 시작돼 반려를 거뒀다');
+    throw alreadyApproved();
   }
 
   /** CS '판정 대기' 건을 판정 상태에 맞춘다. 실패해도 판정은 이미 저장됐으므로 경고만 남긴다 */
@@ -836,6 +878,12 @@ export class EventCancellations {
     }
   }
 
+  /** 기한을 늘리는 사이 다른 사람이 먼저 처리했다. 그것이 반려였으면 반려가 푼 미룸이 다시 걸렸으므로 또 푼다 */
+  async #lostAfterExtending(r: EventCancellationRecord): Promise<EventCancellationProblem> {
+    if (r.kind === 'CANCEL' && (await this.store.find(r.requestId))?.status === 'REJECTED') await this.#releaseHold(r);
+    return conflict();
+  }
+
   /** 같은 요청 ID로 미룸을 푼다. 실패는 경고만 남긴다(기한에 저절로 풀리고 purchase-svc가 SEV2를 남긴다) */
   async #releaseHold(r: EventCancellationRecord): Promise<void> {
     if (!this.extra.holds) return;
@@ -865,7 +913,7 @@ export class EventCancellations {
     } catch {
       throw new EventCancellationProblem('event-refund-unavailable', 503, '일괄 환불이 있는지 확인하지 못했습니다');
     }
-    if (job) throw new EventCancellationProblem('already-approved', 409, '이미 확정된 요청입니다');
+    if (job) throw alreadyApproved();
   }
 
   /**

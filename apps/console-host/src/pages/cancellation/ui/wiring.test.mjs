@@ -28,9 +28,10 @@ test('[ASVS v5.0.0-3.5.3] transfer-refund:v5.0.0-3.5.3 SCR047_판정·확정은_
   assert.equal(methodOf(ops, 'createOpsEventCancellationJudgement'), 'POST');
   assert.equal(methodOf(ops, 'createOpsEventCancellationApproval'), 'POST');
   assert.equal(methodOf(ops, 'createOpsEventCancellationRejection'), 'POST');
+  assert.equal(methodOf(ops, 'createOpsEventCancellationFinalRejection'), 'POST');
   // 실행부는 공용 ops 생성 호출로만 지나고 화면이 fetch를 만들지 않는다
-  // 쓰기 넷(판정·반려·확정·일시정지와 재개)이 바로 부르고, 읽기 둘은 공용 readOps를 지난다
-  assert.equal(count(connected, /import\('@peaket\/api-client\/endpoints\/ops'\)/g), 4, 'ops 실행부 늦은 import');
+  // 쓰기 다섯(판정·반려·최종 반려·확정·일시정지와 재개)이 바로 부르고, 읽기 둘은 공용 readOps를 지난다
+  assert.equal(count(connected, /import\('@peaket\/api-client\/endpoints\/ops'\)/g), 5, 'ops 실행부 늦은 import');
   assert.equal(count(queries, /readOps\(/g), 2, '읽기 둘');
   assert.doesNotMatch(connected + queries, /\bfetch\s*\(/);
   assert.match(read('../../../shared/api/ops-read.ts'), /ensureConsoleApi\(\)/);

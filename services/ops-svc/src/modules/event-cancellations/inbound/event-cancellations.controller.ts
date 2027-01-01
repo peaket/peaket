@@ -11,6 +11,7 @@ import { FAULTS, Page, View, fail } from './views.js';
 const RequestBody = z.object({ eventId: z.uuid(), kind: z.literal('CANCEL').optional(), reason: z.string().min(1) }).strict();
 const JudgeBody = z.object({ fault: z.enum(FAULTS), reason: z.string().min(1), fanNoticeReason: z.string().min(1).max(200) }).strict();
 const RejectBody = z.object({ reason: z.string().min(1) }).strict();
+const FinalRejectBody = z.object({ reason: z.string().trim().min(1).max(1000) }).strict();
 /** pg를 비우거나 null로 보내면 작업 전체다(openapi createOpsEventCancellationPause) */
 const PauseBody = z.object({ pg: z.enum(['TOSS', 'PORTONE', 'SIMULATOR']).nullish(), reason: z.string().min(1) }).strict();
 const jobActionOf = ({ pg, reason }: z.output<typeof PauseBody>) => ({ reason, ...(pg ? { pg } : {}) });
@@ -103,6 +104,18 @@ export class EventCancellationsController {
   async reject(@ContractParams(Params) params: z.output<typeof Params>, @ContractBody(RejectBody) body: z.output<typeof RejectBody>, @CurrentPrincipal() me: Principal) {
     try {
       return await this.cancellations.reject(params.requestId, actorOf(me), body.reason);
+    } catch (err) {
+      return fail(err);
+    }
+  }
+
+  @Post(':requestId/final-rejections')
+  @HttpCode(200)
+  @Roles(['commander'])
+  @ContractRouteSchema({ params: Params, body: FinalRejectBody, responses: { 200: View } })
+  async rejectFinally(@ContractParams(Params) params: z.output<typeof Params>, @ContractBody(FinalRejectBody) body: z.output<typeof FinalRejectBody>, @CurrentPrincipal() me: Principal, @Req() request: FastifyRequest) {
+    try {
+      return await this.cancellations.rejectFinally(params.requestId, actorOf(me), body.reason, reauthTokenOf(request));
     } catch (err) {
       return fail(err);
     }

@@ -13,6 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   EventRefundActiveConflict,
+  EventRefundRequestClosed,
   eventRefundCancellationId,
   eventRefundPreviewOf,
   walkupRefundEstimateOf,
@@ -362,6 +363,7 @@ export class EventRefundService {
       return await this.o.store.create(...args);
     } catch (err) {
       if (err instanceof EventRefundActiveConflict) throw new EventRefundError('CONFLICT', `같은 회차에 진행 중인 회차 취소 요청이 있습니다: ${err.requestId}`);
+      if (err instanceof EventRefundRequestClosed) throw new EventRefundError('CONFLICT', err.message);
       throw err;
     }
   }

@@ -108,6 +108,7 @@ import type {
   CreateOpsComplianceNoticeTakedownBody,
   CreateOpsComplianceNoticeWithdrawalBody,
   CreateOpsEventCancellationBody,
+  CreateOpsEventCancellationFinalRejectionBody,
   CreateOpsEventCancellationJudgementBody,
   CreateOpsEventCancellationPauseBody,
   CreateOpsEventCancellationRejectionBody,
@@ -7202,6 +7203,87 @@ return orvalFetch<createOpsEventCancellationRejectionResponseSuccess>(getCreateO
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(createOpsEventCancellationRejectionBody)
+  }
+);}
+
+
+export type createOpsEventCancellationFinalRejectionResponse200 = {
+  data: EventCancellationRequest
+  status: 200
+}
+
+export type createOpsEventCancellationFinalRejectionResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsEventCancellationFinalRejectionResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsEventCancellationFinalRejectionResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsEventCancellationFinalRejectionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsEventCancellationFinalRejectionResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsEventCancellationFinalRejectionResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsEventCancellationFinalRejectionResponseSuccess = (createOpsEventCancellationFinalRejectionResponse200) & {
+  headers: Headers;
+};
+export type createOpsEventCancellationFinalRejectionResponseError = (createOpsEventCancellationFinalRejectionResponse400 | createOpsEventCancellationFinalRejectionResponse401 | createOpsEventCancellationFinalRejectionResponse403 | createOpsEventCancellationFinalRejectionResponse404 | createOpsEventCancellationFinalRejectionResponse409 | createOpsEventCancellationFinalRejectionResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsEventCancellationFinalRejectionUrl = (requestId: string,) => {
+
+
+
+
+  return `/v1/ops/event-cancellations/${encodeURIComponent(String(requestId))}/final-rejections`
+}
+
+/**
+ * FR-055, POL-038, ADR-0719 결정 7, ADR-0721. 판정 뒤(JUDGED·PENDING_APPROVAL) 요청을 REJECTED로 끝낸다. 미뤄 둔 환급을 풀고, 사유를 기획사에 알리며, 그 회차에 새 요청을 낼 수 있다. 다시 판정하게 돌려보내는 것은 /rejections다. 일괄 환불이 시작된 요청은 거절하고, 확정과 겹치면 하나만 된다. 확정을 시도하다 멈춘 판매는 다시 열지 않는다(판매 재개 명령)
+ * @summary 판정한 회차 취소·연기 요청의 최종 반려(commander, 사유 필수, 재인증)
+ */
+export const createOpsEventCancellationFinalRejection = async (requestId: string,
+    createOpsEventCancellationFinalRejectionBody: CreateOpsEventCancellationFinalRejectionBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsEventCancellationFinalRejectionResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsEventCancellationFinalRejectionResponseSuccess>(getCreateOpsEventCancellationFinalRejectionUrl(requestId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createOpsEventCancellationFinalRejectionBody)
   }
 );}
 

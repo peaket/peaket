@@ -5,6 +5,7 @@ import { DATABASE, type Clock, type Database, type DbTransaction, systemClock, w
 import { sql } from 'drizzle-orm';
 import {
   EventRefundActiveConflict,
+  EventRefundRequestClosed,
   type EventCancellationRequest,
   type EventRefundFault,
   type EventRefundItem,
@@ -121,6 +122,12 @@ export class DrizzleEventRefundStore implements EventRefundStore, EventRefundIte
     extra: { readonly deductionGaps?: readonly string[]; readonly compensations?: readonly CompensationRow[] } = {},
   ): Promise<EventCancellationRequest> {
     return this.database.transaction(async (tx) => {
+      // 미룸 줄을 먼저 잠가, 최종 반려의 풀기와 이 확정 가운데 먼저 온 쪽이 이긴다(ADR-0721)
+      const hold = await tx.execute(sql`
+        select released_at from event_refund_hold
+         where event_id = ${request.eventId}::uuid and cancellation_request_id = ${request.requestId}::uuid
+         for update`);
+      const isClosed = ((hold.rows[0] as { released_at: Date | string | null } | undefined)?.released_at ?? null) !== null;
       const inserted = await tx.execute(sql`
         insert into event_cancellation_request
           (id, event_id, kind, status, fault, fan_notice_reason, postponed_to, refund_window_closes_at, ruled_by, confirmed_by, target_orders, refund_total, compensation_targets, compensation_total, progress, created_at, updated_at)
@@ -144,6 +151,8 @@ export class DrizzleEventRefundStore implements EventRefundStore, EventRefundIte
         if (row) throw new EventRefundActiveConflict(row.id, row.event_id);
         throw new Error('event_cancellation_request를 쓰지 못했고 기존 요청도 없다');
       }
+      // 확정은 시작하기 전에 미룸을 다시 건다. 풀려 있으면 그사이 반려된 요청이라 넣은 행까지 되돌린다
+      if (isClosed) throw new EventRefundRequestClosed(request.requestId);
       for (const item of items) {
         await tx.execute(sql`
           insert into event_refund_item (request_id, ticket_id, order_id, cancellation_id, pg, status, attempts, last_error, applied_at, next_attempt_at, updated_at)

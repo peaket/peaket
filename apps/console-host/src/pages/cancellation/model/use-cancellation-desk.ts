@@ -11,7 +11,7 @@ export interface DeskNotice {
   tone: 'ok' | 'bad';
   text: string;
 }
-export type Decision = 'judge' | 'reject' | 'approve';
+export type Decision = 'judge' | 'reject' | 'approve' | 'final-reject';
 export type JobAction = 'pause' | 'resume';
 
 export function useCancellationDesk(requestId: string, { isPicking, refetchList, refetchDetail }: CancellationRead) {

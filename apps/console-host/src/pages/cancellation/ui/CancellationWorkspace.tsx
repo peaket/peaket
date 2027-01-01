@@ -32,7 +32,7 @@ export function CancellationWorkspace({ detail, status, role, canWrite, desk }: 
         <JudgementPanel key={desk.refreshCount} detail={detail} status={status} role={role} isPhone={isPhone} desk={desk} />
         <PreviewPanel preview={detail.dryRun} isPostponed={detail.kind === 'POSTPONE'} />
       </div>
-      {hasProgress ? null : <ApprovalPanel detail={detail} status={status} canWrite={canWrite} isJudge={isJudge} desk={desk} />}
+      {hasProgress ? null : <ApprovalPanel detail={detail} status={status} canWrite={canWrite} isCommander={role === 'commander'} isJudge={isJudge} desk={desk} />}
     </>
   );
 }

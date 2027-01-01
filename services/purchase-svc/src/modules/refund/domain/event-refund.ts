@@ -15,6 +15,14 @@ export class EventRefundActiveConflict extends Error {
   }
 }
 
+/** 관제가 최종 반려한 요청의 늦은 시작(미룸이 그 요청 ID로 풀려 있다, ADR-0721) */
+export class EventRefundRequestClosed extends Error {
+  constructor(readonly requestId: string) {
+    super('반려된 회차 취소 요청입니다');
+    this.name = 'EventRefundRequestClosed';
+  }
+}
+
 export const EVENT_REFUND_KINDS = ['CANCEL', 'POSTPONE'] as const;
 export type EventRefundKind = (typeof EVENT_REFUND_KINDS)[number];
 

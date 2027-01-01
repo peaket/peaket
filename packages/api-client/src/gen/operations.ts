@@ -104,6 +104,7 @@ export type OperationId =
   | 'createOpsDecision'
   | 'createOpsEventCancellation'
   | 'createOpsEventCancellationApproval'
+  | 'createOpsEventCancellationFinalRejection'
   | 'createOpsEventCancellationJudgement'
   | 'createOpsEventCancellationPause'
   | 'createOpsEventCancellationRejection'
@@ -699,6 +700,7 @@ export const OPERATIONS = {
   createOpsDecision: {operationId: "createOpsDecision",method: "POST",path: "/v1/ops/decisions",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsEventCancellation: {operationId: "createOpsEventCancellation",method: "POST",path: "/v1/ops/event-cancellations",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsEventCancellationApproval: {operationId: "createOpsEventCancellationApproval",method: "POST",path: "/v1/ops/event-cancellations/{requestId}/approvals",host: "ops-api",kind: "write",cookie: true},
+  createOpsEventCancellationFinalRejection: {operationId: "createOpsEventCancellationFinalRejection",method: "POST",path: "/v1/ops/event-cancellations/{requestId}/final-rejections",host: "ops-api",kind: "write",cookie: true},
   createOpsEventCancellationJudgement: {operationId: "createOpsEventCancellationJudgement",method: "POST",path: "/v1/ops/event-cancellations/{requestId}/judgement",host: "ops-api",kind: "write",cookie: true},
   createOpsEventCancellationPause: {operationId: "createOpsEventCancellationPause",method: "POST",path: "/v1/ops/event-cancellations/{requestId}/pauses",host: "ops-api",kind: "write",cookie: true},
   createOpsEventCancellationRejection: {operationId: "createOpsEventCancellationRejection",method: "POST",path: "/v1/ops/event-cancellations/{requestId}/rejections",host: "ops-api",kind: "write",cookie: true},

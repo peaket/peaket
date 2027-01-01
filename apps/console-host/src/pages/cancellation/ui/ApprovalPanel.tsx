@@ -1,9 +1,10 @@
-// SCR-047 ④ 2인 확정과 판정 뒤 반려. 할 수 없으면 단추를 끄고 까닭을 적는다.
+// SCR-047 ④ 2인 확정, 판정 뒤 반려, 총괄 책임자의 최종 반려. 할 수 없으면 단추를 끄고 까닭을 적는다.
 import { useState } from 'react';
 import { countOf, kindLabel, won } from '../model/labels';
 import type { DetailView } from '../model/live';
 import type { CancellationDesk } from '../model/use-cancellation-desk';
 import { ApproveAction } from './ApproveAction';
+import { FinalRejectAction } from './FinalRejectAction';
 import { RejectDialog } from './RejectDialog';
 import { JudgeName } from './RequestFacts';
 
@@ -12,6 +13,8 @@ export interface ApprovalPanelProps {
   /** 결정에 쓰는 상태. 다시 읽지 못했으면 UNKNOWN이다 */
   status: string;
   canWrite: boolean;
+  /** 총괄 책임자인가. 최종 반려는 총괄 책임자만 한다 */
+  isCommander: boolean;
   /** 판정한 사람이 보고 있는가 */
   isJudge: boolean;
   desk: CancellationDesk;
@@ -26,10 +29,11 @@ function blockedReason({ status, canWrite, isJudge }: Pick<ApprovalPanelProps, '
   return null;
 }
 
-export function ApprovalPanel({ detail, status, canWrite, isJudge, desk }: ApprovalPanelProps) {
+export function ApprovalPanel({ detail, status, canWrite, isCommander, isJudge, desk }: ApprovalPanelProps) {
   const [isRejecting, setRejecting] = useState(false);
   const blocked = blockedReason({ status, canWrite, isJudge });
   const isPending = status === 'PENDING_APPROVAL';
+  const canRejectFinally = isCommander && (isPending || status === 'JUDGED');
   return (
     <section className="widget" aria-labelledby="h-approve">
       <div className="widget-head">
@@ -60,6 +64,7 @@ export function ApprovalPanel({ detail, status, canWrite, isJudge, desk }: Appro
             <ApproveAction detail={detail} label="확정" isDisabled={blocked !== null} desk={desk} />
           </div>
         ) : null}
+        {canRejectFinally ? <FinalRejectAction detail={detail} desk={desk} /> : null}
       </div>
       {isRejecting ? <RejectDialog requestId={detail.requestId} isJudged desk={desk} onClose={() => setRejecting(false)} /> : null}
     </section>

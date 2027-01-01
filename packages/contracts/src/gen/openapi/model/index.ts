@@ -252,6 +252,8 @@ export * from './createOpsDecisionBody.zod.js';
 export * from './createOpsDecisionHeaders.zod.js';
 export * from './createOpsEventCancellationApprovalHeaders.zod.js';
 export * from './createOpsEventCancellationBody.zod.js';
+export * from './createOpsEventCancellationFinalRejectionBody.zod.js';
+export * from './createOpsEventCancellationFinalRejectionHeaders.zod.js';
 export * from './createOpsEventCancellationHeaders.zod.js';
 export * from './createOpsEventCancellationJudgementBody.zod.js';
 export * from './createOpsEventCancellationPauseBody.zod.js';

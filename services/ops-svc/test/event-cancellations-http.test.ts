@@ -22,7 +22,7 @@ const executor: CommandExecutor = {
 };
 const started: string[] = [];
 const stopped: string[] = [];
-const behaviour = { jobFails: false, accountPending: undefined as number | undefined, onsaleDeferral: undefined as { since: string; until: string } | undefined };
+const behaviour = { jobFails: false, jobMissing: false, accountPending: undefined as number | undefined, onsaleDeferral: undefined as { since: string; until: string } | undefined };
 const refunds: EventRefundStarter = {
   start: async (i) => (started.push(i.requestId), { jobId: i.requestId, state: 'RUNNING' }),
   pause: async (i) => ({ jobId: i.requestId, state: 'PAUSED' }),
@@ -32,6 +32,7 @@ const reader: EventRefundReader = {
   preview: async () => DRY_RUN,
   job: async () => {
     if (behaviour.jobFails) throw new Error('job down');
+    if (behaviour.jobMissing) return undefined;
     // BAT-420-rest 리뷰 반영 RV-05(시험 담당 l3-b420-test): purchase 진행 답의 계좌 대기 수를 읽은 값(어댑터가 accountPending으로 싣는다)
     const answer = behaviour.accountPending === undefined ? JOB : { ...JOB, accountPending: behaviour.accountPending };
     // R-T53 ⑫(F-07-15-defer): 어댑터가 GetEventRefundJob의 미룸 두 칸을 옮긴 값. 기준 트리 포트 타입에는 아직 칸이 없어 펼쳐 붙인다
@@ -91,6 +92,24 @@ async function running(eventId: string, commander: Headers = identity.ops('comma
   expect(json(a).status).toBe('RUNNING');
   return requestId;
 }
+
+describe('/v1/ops/event-cancellations/{requestId}/final-rejections', () => {
+  test('R-T58 ⑩ 총괄 책임자만 재인증하고 끝낼 수 있다. 사유가 비었거나 1,000자를 넘으면 400이다(HTTP)', async () => {
+    const eventId = randomUUID();
+    await suspend(eventId);
+    const commander = identity.ops('commander');
+    const requestId = json(await post('/v1/ops/event-cancellations', withReauth(commander), { eventId, reason: '공연 취소' })).requestId as string;
+    await post(`/v1/ops/event-cancellations/${requestId}/judgement`, commander, { fault: 'ORGANIZER', reason: '주최 측 귀책', fanNoticeReason: '공연이 취소되었습니다' });
+    const send = (who: Headers, body: unknown) => post(`/v1/ops/event-cancellations/${requestId}/final-rejections`, who, body);
+    expect((await send(withReauth(identity.ops('operator')), { reason: '유지' })).statusCode).toBe(403);
+    expect(json(await send(commander, { reason: '유지' })).type).toMatch(/reauth-required$/);
+    for (const reason of ['  ', '가'.repeat(1_001)]) expect((await send(withReauth(commander), { reason })).statusCode).toBe(400);
+    behaviour.jobMissing = true;
+    const done = await send(withReauth(commander), { reason: '대관 계약이 유지됩니다' });
+    behaviour.jobMissing = false;
+    expect([done.statusCode, json(done).status, json(done).rejectionReason]).toEqual([200, 'REJECTED', '대관 계약이 유지됩니다']);
+  });
+});
 
 describe('/v1/ops/event-cancellations [BAT-420 GAT-110]', () => {
   test('GAT-110 Q4 [ASVS v5.0.0-8.2.1] commander 요청은 연기를 받지 않고 operator는 403이다(HTTP)', async () => {

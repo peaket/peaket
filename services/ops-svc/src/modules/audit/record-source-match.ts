@@ -207,6 +207,7 @@ export async function recordSourceMatches(database: SourceDatabase, record: Audi
     case 'EVENT_CANCELLATION_JUDGED':
     case 'EVENT_CANCELLATION_APPROVED':
     case 'EVENT_CANCELLATION_REJECTED':
+    case 'EVENT_CANCELLATION_FINALLY_REJECTED':
     case 'EVENT_CANCELLATION_PAUSED':
     case 'EVENT_CANCELLATION_RESUMED':
       return eventCancellationMatches(database, id, p);

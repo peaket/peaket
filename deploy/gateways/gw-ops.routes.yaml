@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 83fc19428d6b5067366368390b2470594ca298cc89d2506d7b0e1698923f12f3
+# openapi info.version 1.0.0-draft · 계약 sha256 1c2ce894771b0fca1032c2a81660b253e13e0e8ac8ccc49db7e90f3f32852586
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -2155,6 +2155,14 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
+            value: /v1/ops/event-cancellations/[^/]+/final-rejections
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/event-cancellations/[^/]+/final-rejections
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/event-cancellations/[^/]+/judgement
           method: POST
         - path:
@@ -2377,14 +2385,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/fans/[^/]+/unmaskings
           method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/fraud-cases
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/fraud-cases
-          method: POST
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2423,6 +2423,14 @@ spec:
     - ops-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: Exact
+            value: /v1/ops/fraud-cases
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/fraud-cases
+          method: POST
         - path:
             type: Exact
             value: /v1/ops/fraud-cases
@@ -2671,14 +2679,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/notification-templates/[^/]+/activation
           method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/internal-review
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/internal-review
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2703,6 +2703,14 @@ spec:
     - matches:
         - path:
             type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/internal-review
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/internal-review
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/notification-templates/[^/]+/provider-refresh
           method: POST
         - path:
@@ -2948,14 +2956,6 @@ spec:
         - path:
             type: Exact
             value: /v1/ops/settlements
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/settlements/[^/]+/adjustments
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/settlements/[^/]+/adjustments
           method: OPTIONS
       filters:
         - type: RequestHeaderModifier
@@ -2995,6 +2995,14 @@ spec:
     - ops-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/settlements/[^/]+/adjustments
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/settlements/[^/]+/adjustments
+          method: OPTIONS
         - path:
             type: RegularExpression
             value: /v1/ops/settlements/[^/]+/approval-brief

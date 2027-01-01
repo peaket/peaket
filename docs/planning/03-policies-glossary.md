@@ -793,6 +793,8 @@ stateDiagram-v2
     Running --> Paused: T13 모든 몫 멈춤·일시정지
     Paused --> Running: T14 commander 재개
     Running --> Completed: T15 모든 환급 완료
+    Judged --> Rejected: T16 최종 반려
+    PendingApproval --> Rejected: T17 최종 반려
     Rejected --> [*]
     Completed --> [*]
 ```
@@ -816,6 +818,8 @@ stateDiagram-v2
 | T13 | Running | Paused | 모든 결제사 몫이 멈춤, 1분 창 업무 거절률 5% [가정] 이상(작업 전체), 또는 commander 일시정지(전체) |
 | T14 | Paused | Running | commander 재개(결제사 몫마다 가능, 결과 모름 건은 조회 먼저. 자동 정지 기준은 재개 뒤에도 그대로) |
 | T15 | Running | Completed | 모든 환급 완료(실패 건은 CS 처리함) |
+| T16 | Judged | Rejected | commander의 최종 반려(사유, 재인증). 일괄 환불이 시작되지 않았을 때만(소유자 결정 2027-01-01, ADR-0719 결정 7) |
+| T17 | PendingApproval | Rejected | commander의 최종 반려(T16과 같은 조건) |
 
 일괄 환불 작업은 결제사마다 몫을 나눠 돌리고, 결제사 몫이 스스로 멈추는 기준·수동 일시정지·재개 조건은 docs/features/transfer-refund.md §5에 있다(추천 적용 2026-10-28, 기술 검토 중간-045). 연기는 일괄 환불이 아니라, 바뀐 공연이 시작하기 전까지 환급을 원하는 결제자의 신청을 받아 그 주문만 환급하는 흐름이다(RefundWindow, 추천 적용 2026-10-28, 기술 검토 중간-044). 판매 중지(§2.14)된 공연은 파트너의 요청을 기다리지 않고 commander가 회차 취소를 요청할 수 있고, 그 뒤 판정·2인 확정·일괄 환불은 같다(추천 적용 2026-10-28, ADR-0123).
 

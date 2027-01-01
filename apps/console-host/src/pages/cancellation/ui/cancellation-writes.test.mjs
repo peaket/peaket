@@ -231,6 +231,38 @@ test('SCR-047 판정 뒤 반려하면 사유가 남아, 다시 판정할 command
   assert.deepEqual(s.sent(`${ONE}/rejections`).map(bodyOf), [{ reason: '배상 대상이 빠졌습니다' }]);
 });
 
+test('R-T58 ⑬ 최종 반려는 총괄 책임자에게만 보이고, 사유와 재인증을 거쳐 한 번 보낸다. 거절되면 까닭을 알리고 쓰던 사유를 남긴다', async (t) => {
+  const path = `${ONE}/final-rejections`;
+  let answer = status(409, 'already-approved');
+  const s = await openCancellation(t, cancellationServer(judged(), { [`POST ${path}`]: (req) => answer(req) }));
+  await s.click(s.button('최종 반려'));
+  await s.click(s.button('다시 인증하고 최종 반려합니다'));
+  assert.equal(s.alerts(), '반려 사유를 적어 주세요');
+  await s.change(s.field('반려 사유'), ' 대관 계약이 유지됩니다 ');
+  await s.click(s.button('다시 인증하고 최종 반려합니다'));
+  assert.equal(s.sent(path).length, 0, '재인증 전에는 보내지 않는다');
+  await passReauth(s);
+  await s.until(() => s.sent(path).length === 1, '보내기');
+  assert.deepEqual([bodyOf(s.sent(path)[0]), s.sent(path)[0].headers['x-reauth-token']], [{ reason: '대관 계약이 유지됩니다' }, 'reauth-token']);
+  await s.until(() => s.alerts() !== '', '거절 까닭');
+  assert.match(s.alerts(), /이미/);
+  await s.click(s.button('최종 반려'));
+  assert.equal(s.field('반려 사유').props.value, ' 대관 계약이 유지됩니다 ');
+  answer = ok(judged({ status: 'REJECTED', rejectionReason: '대관 계약이 유지됩니다' }));
+  s.server.routes[`GET ${ONE}`] = answer;
+  await s.click(s.button('다시 인증하고 최종 반려합니다'));
+  await passReauth(s);
+  await s.until(() => s.text().includes('요청을 반려한 사유'), '끝난 요청');
+  assert.equal(s.buttons('최종 반려').length, 0);
+});
+
+for (const [who, role, first] of [['운영자', 'operator', judged()], ['판정 전 요청을 보는 총괄 책임자', 'commander', request()]]) {
+  test(`R-T58 ⑬ ${who}에게는 최종 반려가 없다`, async (t) => {
+    const s = await openCancellation(t, cancellationServer(first), role);
+    assert.equal(s.buttons('최종 반려').length, 0);
+  });
+}
+
 test('SCR-047 반려가 거절되면 창 안에 까닭을 보이고 쓰던 사유를 남긴다', async (t) => {
   const s = await openCancellation(t, cancellationServer(request(), { [`POST ${ONE}/rejections`]: status(409, 'already-approved') }));
   await reject(s, '파트너가 거둬들였습니다');

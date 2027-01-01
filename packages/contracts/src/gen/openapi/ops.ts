@@ -5918,6 +5918,96 @@ export const CreateOpsEventCancellationRejectionBody = zod.object({
 export const CreateOpsEventCancellationRejectionResponse = zod.unknown()
 
 /**
+ * FR-055, POL-038, ADR-0719 결정 7, ADR-0721. 판정 뒤(JUDGED·PENDING_APPROVAL) 요청을 REJECTED로 끝낸다. 미뤄 둔 환급을 풀고, 사유를 기획사에 알리며, 그 회차에 새 요청을 낼 수 있다. 다시 판정하게 돌려보내는 것은 /rejections다. 일괄 환불이 시작된 요청은 거절하고, 확정과 겹치면 하나만 된다. 확정을 시도하다 멈춘 판매는 다시 열지 않는다(판매 재개 명령)
+ * @summary 판정한 회차 취소·연기 요청의 최종 반려(commander, 사유 필수, 재인증)
+ */
+export const CreateOpsEventCancellationFinalRejectionParams = zod.object({
+  "requestId": zod.string()
+})
+
+export const CreateOpsEventCancellationFinalRejectionHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
+})
+
+export const createOpsEventCancellationFinalRejectionBodyReasonMax = 1000;
+
+
+
+export const CreateOpsEventCancellationFinalRejectionBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsEventCancellationFinalRejectionBodyReasonMax).describe('기획사에 보이는 반려 사유')
+}).strict()
+
+export const createOpsEventCancellationFinalRejectionResponseFanNoticeReasonMax = 200;
+
+export const createOpsEventCancellationFinalRejectionResponseProgressAccountPendingMin = 0;
+
+export const createOpsEventCancellationFinalRejectionResponseProgressPerPgItemResumeCallsMin = 0;
+
+export const createOpsEventCancellationFinalRejectionResponseProgressPerPgItemResumeFailuresMin = 0;
+
+export const createOpsEventCancellationFinalRejectionResponseProgressPerPgItemResumeFailureRateBpMin = 0;
+
+
+
+export const CreateOpsEventCancellationFinalRejectionResponse = zod.object({
+  "requestId": zod.string().optional(),
+  "eventId": zod.string().optional(),
+  "kind": zod.enum(['CANCEL', 'POSTPONE']).optional(),
+  "status": zod.enum(['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW', 'COMPLETED', 'REJECTED']).optional().describe('REFUND_WINDOW는 연기(POSTPONE) 확정 뒤 바뀐 공연 시작 전까지 환급 신청을 받는 때(docs/planning/03 §2.11, 기술 검토 중간-044)'),
+  "fault": zod.enum(['ORGANIZER', 'FORCE_MAJEURE', 'CONTENT_CHANGE']).optional(),
+  "fanNoticeReason": zod.string().max(createOpsEventCancellationFinalRejectionResponseFanNoticeReasonMax).optional().describe('팬 통지의 사유 요약(200자 [가정], 판정자가 통지 문안 미리보기에서 씀, docs/design/d5 §9.3). 내부 판정 사유와 따로 둔다(ADR-0062)'),
+  "dryRun": zod.looseObject({
+
+}).optional().describe('대상 주문 수, 환급 총액, 배상 대상 수와 총액, 결제사별 건수와 예상 소요 시간'),
+  "progress": zod.object({
+  "total": zod.int().optional(),
+  "done": zod.int().optional(),
+  "failed": zod.int().optional(),
+  "accountPending": zod.int().min(createOpsEventCancellationFinalRejectionResponseProgressAccountPendingMin).optional().describe('가상계좌 결제라 환불 계좌를 기다리는 항목 수(ACCOUNT_PENDING, 다시 보내지 않고 COMPLETED 셈에서는 끝난 항목). 있을 때만 싣고 결제사별 몫에는 없다(docs/features/payment.md §6 \'계좌 대기\', 추천 적용 2026-11-19, BAT-420-rest 리뷰 반영 RV-05, R-T40 ⑤)'),
+  "perPg": zod.array(zod.object({
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "state": zod.enum(['RUNNING', 'PAUSED', 'COMPLETED']).optional(),
+  "pauseReason": zod.union([zod.literal('AUTO_FAILURE_RATE'),zod.literal('AUTO_FAILED_AMOUNT'),zod.literal('AUTO_CONSECUTIVE_FAILURES'),zod.literal('AUTO_CIRCUIT_OPEN'),zod.literal('AUTO_REJECT_RATE'),zod.literal('MANUAL'),zod.literal(null)]).nullish().describe('PAUSED일 때만. AUTO_로 시작하면 스스로 멈춤'),
+  "done": zod.int().optional(),
+  "failed": zod.int().optional(),
+  "resume": zod.object({
+  "circuitState": zod.union([zod.literal('closed'),zod.literal('half_open'),zod.literal('open'),zod.literal(null)]).nullish(),
+  "calls": zod.int().min(createOpsEventCancellationFinalRejectionResponseProgressPerPgItemResumeCallsMin).optional(),
+  "failures": zod.int().min(createOpsEventCancellationFinalRejectionResponseProgressPerPgItemResumeFailuresMin).optional(),
+  "failureRateBp": zod.int().min(createOpsEventCancellationFinalRejectionResponseProgressPerPgItemResumeFailureRateBpMin).nullish(),
+  "windowSeconds": zod.literal(300).optional(),
+  "state": zod.enum(['ELIGIBLE', 'NO_SAMPLE', 'FAILURE_RATE_HIGH', 'CIRCUIT_OPEN', 'CIRCUIT_UNAVAILABLE']).optional()
+}).optional().describe('SCR-047 결제사 몫의 재개 조건(F-07-15 I-06). calls=0이면 NO_SAMPLE, 서킷 open은 CIRCUIT_OPEN, 서킷을 읽지 못하면 CIRCUIT_UNAVAILABLE, 실패율 500bp 이상은 FAILURE_RATE_HIGH, 그 밖은 ELIGIBLE'),
+  "unknown": zod.int().optional().describe('결과 모름으로 재시도 큐에 있는 건')
+})).optional().describe('결제사 몫마다의 진행과 멈춘 이유(transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045)'),
+  "onsaleDeferral": zod.object({
+  "since": zod.iso.datetime({"offset":true}),
+  "until": zod.iso.datetime({"offset":true})
+}).optional().describe('온세일 윈도우 미룸(지금 미루는 중일 때만 싣는다, transfer-refund §5 \'관제 진행률에 싣기\', R-T53 ⑫). since는 미룸 시작, until은 다시 볼 시각. 파트너 응답에는 싣지 않는다')
+}).optional(),
+  "promoterId": zod.string().optional(),
+  "title": zod.string().optional().describe('공연 제목'),
+  "startsAt": zod.iso.datetime({"offset":true}).optional().describe('그 회차의 공연 시작 시각. 관제 응답에만 싣고, 판매 설정을 읽지 못하면 없다'),
+  "requestedVia": zod.enum(['PARTNER', 'COMMANDER']).optional().describe('요청이 들어온 길. 관제 상세에만 싣는다'),
+  "judgementReason": zod.string().nullish().describe('내부 판정 사유. 관제 상세에만 싣고 파트너에게는 싣지 않는다'),
+  "rejectionReason": zod.string().nullish().describe('마지막 반려의 사유(판정 전 반려와 판정 뒤 반려). 다시 판정하면 비운다. 관제 상세에만 싣는다'),
+  "postponement": zod.object({
+  "refundApplicationCount": zod.int(),
+  "refundDeadlineAt": zod.iso.datetime({"offset":true})
+}).optional().describe('연기 확정 뒤 환급 신청 수와 신청 기한. 관제 상세에만 싣는다'),
+  "partnerReason": zod.string().nullish().describe('파트너가 적은 사유(docs/data.md partner_reason). commander가 직접 낸 요청이면 그 사유'),
+  "faultOpinion": zod.union([zod.literal('ORGANIZER'),zod.literal('FORCE_MAJEURE'),zod.literal('CONTENT_CHANGE'),zod.literal(null)]).nullish().describe('파트너의 귀책 의견(참고값)'),
+  "evidenceRef": zod.string().nullish().describe('증빙 참조값'),
+  "newStartsAt": zod.iso.datetime({"offset":true}).nullish().describe('연기일 때 바뀐 공연 시작 시각'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "judgedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional().describe('판정한 commander. 관제 GET에만 싣고 파트너 응답에는 싣지 않는다')
+}).describe('회차 취소 요청(ADR-0046 결정 4)')
+
+/**
  * FR-055. 작업 전체나 결제사 몫 하나를 멈춘다(pg를 비우면 전체). 이미 보낸 결제사 취소 호출의 답은 기다리고 새 호출만 보내지 않는다. 수동으로 멈춘 몫은 재개로만 다시 시작한다. 결제사 몫이 스스로 멈추는 기준(1분 창 실패율 5% [가정]·연속 실패 20건 [가정]·서킷 열림, 거절률 5% [가정]이면 전체)은 transfer-refund §5다(추천 적용 2026-10-28, 기술 검토 중간-045)
  * @summary 일괄 환불 작업 일시정지(commander, 사유 필수)
  */

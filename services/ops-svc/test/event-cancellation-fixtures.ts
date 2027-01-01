@@ -139,6 +139,7 @@ export function fixture(o: FixtureOptions = {}) {
   const startCalls: EventRefundStartInput[] = [];
   const jobCalls: string[] = [];
   const caseCalls: Array<{ requestId: string; nowMs: number }> = [];
+  const caseDone: Array<{ requestId: string; resultNote: string }> = [];
   const suspensionCalls: string[] = [];
   const ownerCalls: string[] = [];
   /** BAT-420 몫 D: purchase-svc SetEventRefundHold 호출(차례대로) */
@@ -228,6 +229,7 @@ export function fixture(o: FixtureOptions = {}) {
       caseCalls.push({ requestId, nowMs });
       if (behaviour.casesFail) throw new Error('cs down');
     },
+    judgementDone: async (requestId, resultNote) => void caseDone.push({ requestId, resultNote }),
   };
   const holds: EventRefundHolds = {
     hold: async (q) => {
@@ -254,7 +256,7 @@ export function fixture(o: FixtureOptions = {}) {
     revertFailures: { inc: () => void revertFailures.n++ },
     ...(o.partnerStore ? { partnerStore: o.partnerStore } : {}),
   });
-  return { app, store, audit, log, warns, errors, revertFailures, previewCalls, stopCalls, startCalls, jobCalls, caseCalls, suspensionCalls, ownerCalls, holdCalls, behaviour, clock };
+  return { app, store, audit, log, warns, errors, revertFailures, previewCalls, stopCalls, startCalls, jobCalls, caseCalls, caseDone, suspensionCalls, ownerCalls, holdCalls, behaviour, clock };
 }
 
 export type Fixture = ReturnType<typeof fixture>;
