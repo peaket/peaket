@@ -168,7 +168,21 @@ workloads:
           # 예매 제한·부정 예매 소명의 글과 결정(ADR-0625)
           peaket.core.v1.AppealRecordService: [ops-svc]
           peaket.core.v1.BookingRestrictionViewService: [ops-svc]
-          peaket.core.v1.CatalogAdminService: [ops-svc]
+          # 빈 메서드는 부르는 코드가 없다(docs/api/proto/README.md §3의 쓰지 않음). 쓰기 시작하면 부르는 쪽을 적는다
+          peaket.core.v1.CatalogAdminService:
+            methods:
+              CompleteBannerUpload: [ops-svc]
+              CreateArtist: []
+              CreateBannerUpload: [ops-svc]
+              CreatePlace: []
+              GetHomeLayout: []
+              PublishHomeLayout: [ops-svc]
+              SearchArtists: []
+              SearchPlaces: []
+              SetArtistAliases: []
+              SetPlaceAliases: []
+              SetProductionAliases: []
+              UpdatePlace: []
           peaket.core.v1.FraudAppealViewService: [ops-svc]
           # 계정 병합 확정의 흡수 계정 완료 통지(core.proto 머리 주석 '부르는 쪽: identity-svc만', POL-034, 2026-12-03)
           peaket.core.v1.MergeNoticeService: [identity-svc]
@@ -180,8 +194,9 @@ workloads:
           peaket.core.v1.ReclaimAppealService: [ops-svc]
           # 분쟁·수사 보전 표시(ADR-0586)
           peaket.core.v1.RetentionHoldService: [ops-svc]
-          peaket.core.v1.ReviewModerationService: [ops-svc]
-          peaket.core.v1.SaleReviewService: [ops-svc]
+          # 둘은 여는 서버도 부르는 코드도 없다(docs/api/proto/README.md §3의 쓰지 않음)
+          peaket.core.v1.ReviewModerationService: []
+          peaket.core.v1.SaleReviewService: []
           peaket.core.v1.SupportCaseService: [ops-svc]
           # 차례 임박 웹 푸시(core.proto 머리 주석 '부르는 쪽: queue-svc만', ADR-0533, 2026-12-24)
           peaket.core.v1.TurnAlertService: [queue-svc]
@@ -292,7 +307,7 @@ workloads:
           peaket.payment.v1.PartnerTodoQueryService: [core-svc]
           peaket.payment.v1.PaymentService:
             methods:
-              ApprovePayoutBatch: [ops-svc]
+              ApprovePayoutBatch: []
               # core-svc 릴레이는 굿즈 결제 결과를 당겨 보고, 승인 명령과 환급을 다시 보낸다(ADR-0560)
               BatchGetPayments: [core-svc-outbox-relay, purchase-svc]
               CancelPayment: [core-svc, core-svc-outbox-relay, purchase-svc, purchase-svc-outbox-relay]
@@ -307,7 +322,7 @@ workloads:
               # 공연예술통합전산망 1일 전송의 대사 완료 원장(F-07-16 G-1, ADR-0434 결정 1·8: 그 일을 도는 core-svc 릴레이만 부른다, ADR-0560)
               GetReconciledLedgerDay: [core-svc-outbox-relay]
               PrepareCheckout: [core-svc, purchase-svc]
-              RegisterPayoutSeller: [core-svc]
+              RegisterPayoutSeller: []
               # 명령 6 대체 결제사 전환을 보내기 직전에 회차마다 갈 결제사·승인 상한을 묻는다(읽기 전용, ADR-0366 결정 5)
               ResolvePgSwitch: [ops-svc]
               # 굿즈 택배의 결제대금예치 맞추기(ADR-0632)
@@ -331,8 +346,21 @@ workloads:
           # 수사기관 자료 추출 원천(ADR-0430, docs/api/proto/README.md §3, F-03-8 2026-12-05)
           peaket.purchase.v1.AuthorityDataService: [ops-svc]
           peaket.purchase.v1.BookingRestrictionService: [ops-svc]
-          peaket.purchase.v1.EventRefundService: [ops-svc]
-          peaket.purchase.v1.FraudCancellationService: [ops-svc]
+          # 연기 환급은 예매 취소로 받고(ADR-0671) 신청 창은 기한에 저절로 닫혀, 두 메서드는 부르는 코드가 없다
+          peaket.purchase.v1.EventRefundService:
+            methods:
+              ApplyEventRefund: []
+              CloseEventRefundWindow: []
+              GetEventRefundJob: [ops-svc]
+              PauseEventRefundJob: [ops-svc]
+              PreviewEventRefund: [ops-svc]
+              ResumeEventRefundJob: [ops-svc]
+              SetEventRefundHold: [ops-svc]
+              StartEventRefund: [ops-svc]
+          peaket.purchase.v1.FraudCancellationService:
+            methods:
+              CancelFraudTickets: [ops-svc]
+              GetFraudCancellation: []
           # 주문 하나가 겪은 일 찾기(SCR-031 ③, ADR-0679)
           peaket.purchase.v1.OrderTrailService: [ops-svc]
           peaket.purchase.v1.PriorityPurchaseService: [ops-svc]
@@ -436,7 +464,7 @@ workloads:
           peaket.ticket.v1.PartnerTodoQueryService: [core-svc]
           peaket.ticket.v1.ScannerDeviceLookupService: [identity-svc, purchase-svc]
           peaket.ticket.v1.ScannerDeviceService: [ops-svc]
-          peaket.ticket.v1.TicketReclaimService: [ops-svc]
+          peaket.ticket.v1.TicketReclaimService: []
           peaket.ticket.v1.TicketService:
             methods:
               # purchase-svc 릴레이는 보상(발권 막기)과 회차 취소·연기 일괄 환불, 환급 전 입장 기록 대조를 이어서 돈다(ADR-0560)

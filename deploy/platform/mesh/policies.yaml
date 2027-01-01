@@ -1,7 +1,7 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/platform/mesh/port-allow.yaml과 deploy/gateways/*.yaml의 라우트·공개키 묶음 주소, docs/api/proto에서 node tools/ci/mesh-policies.mjs --write가 만든다, ADR-0285 결정 2)
 # 운영 오버레이 몫: 받는 쪽 노드 프록시 인가 정책 <워크로드>-ports(포트마다 허용 주체, 업무 gRPC 포트는 그 워크로드의 웨이포인트 하나), 업무 gRPC 워크로드의
 # 웨이포인트 <워크로드>-waypoint와 업무 gRPC Service <워크로드>-grpc, 웨이포인트 인가 정책 <워크로드>-waypoint-callers(서비스·메서드 경로마다 부르는 쪽, docs/architecture.md §5 '포트별 허용 표')
-# 부르는 쪽이 없어 규칙을 만들지 않은 업무 gRPC(아무도 부르지 못함): peaket.ticket.v1.TicketService/ListTickets
+# 부르는 쪽이 없어 규칙을 만들지 않은 업무 gRPC(아무도 부르지 못함): peaket.core.v1.CatalogAdminService/CreateArtist, peaket.core.v1.CatalogAdminService/CreatePlace, peaket.core.v1.CatalogAdminService/GetHomeLayout, peaket.core.v1.CatalogAdminService/SearchArtists, peaket.core.v1.CatalogAdminService/SearchPlaces, peaket.core.v1.CatalogAdminService/SetArtistAliases, peaket.core.v1.CatalogAdminService/SetPlaceAliases, peaket.core.v1.CatalogAdminService/SetProductionAliases, peaket.core.v1.CatalogAdminService/UpdatePlace, peaket.core.v1.ReviewModerationService, peaket.core.v1.SaleReviewService, peaket.payment.v1.PaymentService/ApprovePayoutBatch, peaket.payment.v1.PaymentService/RegisterPayoutSeller, peaket.purchase.v1.EventRefundService/ApplyEventRefund, peaket.purchase.v1.EventRefundService/CloseEventRefundWindow, peaket.purchase.v1.FraudCancellationService/GetFraudCancellation, peaket.ticket.v1.TicketReclaimService, peaket.ticket.v1.TicketService/ListTickets
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
@@ -178,7 +178,23 @@ spec:
       to:
         - operation:
             paths:
-              - /peaket.core.v1.CatalogAdminService/*
+              - /peaket.core.v1.CatalogAdminService/CompleteBannerUpload
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.core.v1.CatalogAdminService/CreateBannerUpload
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.core.v1.CatalogAdminService/PublishHomeLayout
     - from:
         - source:
             principals:
@@ -227,22 +243,6 @@ spec:
         - operation:
             paths:
               - /peaket.core.v1.RetentionHoldService/*
-    - from:
-        - source:
-            principals:
-              - cluster.local/ns/core/sa/ops-svc
-      to:
-        - operation:
-            paths:
-              - /peaket.core.v1.ReviewModerationService/*
-    - from:
-        - source:
-            principals:
-              - cluster.local/ns/core/sa/ops-svc
-      to:
-        - operation:
-            paths:
-              - /peaket.core.v1.SaleReviewService/*
     - from:
         - source:
             principals:
@@ -900,14 +900,6 @@ spec:
     - from:
         - source:
             principals:
-              - cluster.local/ns/core/sa/ops-svc
-      to:
-        - operation:
-            paths:
-              - /peaket.payment.v1.PaymentService/ApprovePayoutBatch
-    - from:
-        - source:
-            principals:
               - cluster.local/ns/core/sa/core-svc-outbox-relay
               - cluster.local/ns/purchase/sa/purchase-svc
       to:
@@ -986,14 +978,6 @@ spec:
         - operation:
             paths:
               - /peaket.payment.v1.PaymentService/PrepareCheckout
-    - from:
-        - source:
-            principals:
-              - cluster.local/ns/core/sa/core-svc
-      to:
-        - operation:
-            paths:
-              - /peaket.payment.v1.PaymentService/RegisterPayoutSeller
     - from:
         - source:
             principals:
@@ -1166,7 +1150,7 @@ spec:
       to:
         - operation:
             paths:
-              - /peaket.purchase.v1.EventRefundService/*
+              - /peaket.purchase.v1.EventRefundService/GetEventRefundJob
     - from:
         - source:
             principals:
@@ -1174,7 +1158,47 @@ spec:
       to:
         - operation:
             paths:
-              - /peaket.purchase.v1.FraudCancellationService/*
+              - /peaket.purchase.v1.EventRefundService/PauseEventRefundJob
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.purchase.v1.EventRefundService/PreviewEventRefund
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.purchase.v1.EventRefundService/ResumeEventRefundJob
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.purchase.v1.EventRefundService/SetEventRefundHold
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.purchase.v1.EventRefundService/StartEventRefund
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.purchase.v1.FraudCancellationService/CancelFraudTickets
     - from:
         - source:
             principals:
@@ -1734,14 +1758,6 @@ spec:
         - operation:
             paths:
               - /peaket.ticket.v1.ScannerDeviceService/*
-    - from:
-        - source:
-            principals:
-              - cluster.local/ns/core/sa/ops-svc
-      to:
-        - operation:
-            paths:
-              - /peaket.ticket.v1.TicketReclaimService/*
     - from:
         - source:
             principals:

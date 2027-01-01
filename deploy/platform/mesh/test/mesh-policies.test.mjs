@@ -170,7 +170,20 @@ const GRPC = {
     // 수사기관 자료 추출 원천: ops-svc만(F-03-8, 계획 docs/review/plans/F-03-8-canon.md §4.2, authority_data.proto 머리 주석·docs/api/proto/README.md §3)
     'peaket.core.v1.AuthorityDataService': ['ops-svc'],
     'peaket.core.v1.BookingRestrictionViewService': ['ops-svc'],
-    'peaket.core.v1.CatalogAdminService': ['ops-svc'],
+    'peaket.core.v1.CatalogAdminService': {
+      CompleteBannerUpload: ['ops-svc'],
+      CreateArtist: [],
+      CreateBannerUpload: ['ops-svc'],
+      CreatePlace: [],
+      GetHomeLayout: [],
+      PublishHomeLayout: ['ops-svc'],
+      SearchArtists: [],
+      SearchPlaces: [],
+      SetArtistAliases: [],
+      SetPlaceAliases: [],
+      SetProductionAliases: [],
+      UpdatePlace: [],
+    },
     'peaket.core.v1.FraudAppealViewService': ['ops-svc'],
     // 흡수 계정 완료 통지: identity-svc만(core.proto 머리 주석, POL-034, docs/features/identity.md §2.1·§22, 2026-12-03 메시 원천 맞추기)
     'peaket.core.v1.MergeNoticeService': ['identity-svc'],
@@ -183,8 +196,8 @@ const GRPC = {
     'peaket.core.v1.ReclaimAppealService': ['ops-svc'],
     // 분쟁·수사 보전 표시: ops-svc만(retention_hold.proto 머리 주석, ADR-0586)
     'peaket.core.v1.RetentionHoldService': ['ops-svc'],
-    'peaket.core.v1.ReviewModerationService': ['ops-svc'],
-    'peaket.core.v1.SaleReviewService': ['ops-svc'],
+    'peaket.core.v1.ReviewModerationService': [],
+    'peaket.core.v1.SaleReviewService': [],
     'peaket.core.v1.SupportCaseService': ['ops-svc'],
     // 차례 임박 웹 푸시: queue-svc만(ADR-0533)
     'peaket.core.v1.TurnAlertService': ['queue-svc'],
@@ -241,8 +254,8 @@ const GRPC = {
       GetReconciledLedgerDay: ['core-svc-outbox-relay'],
       CancelPayment: ['purchase-svc', 'core-svc', 'purchase-svc-outbox-relay', 'core-svc-outbox-relay'],
       GetNewPaymentPause: ['purchase-svc'],
-      RegisterPayoutSeller: ['core-svc'],
-      ApprovePayoutBatch: ['ops-svc'],
+      RegisterPayoutSeller: [],
+      ApprovePayoutBatch: [],
       // 명령 12 하위 결제사 사전 판정: ops-svc만 부른다(docs/api/proto/README.md §3 'ops-svc → payment-svc CheckEventPgAssignment', ADR-0349 결정 3)
       CheckEventPgAssignment: ['ops-svc'],
       // 명령 6 대체 결제사 전환의 갈 곳 묻기: ops-svc만 부른다(docs/api/proto/README.md §3 'ops-svc → payment-svc ResolvePgSwitch', ADR-0366 결정 5)
@@ -258,8 +271,20 @@ const GRPC = {
     // 수사기관 자료 추출 원천: ops-svc만(F-03-8, 계획 docs/review/plans/F-03-8-canon.md §4.2, authority_data.proto 머리 주석·docs/api/proto/README.md §3)
     'peaket.purchase.v1.AuthorityDataService': ['ops-svc'],
     'peaket.purchase.v1.BookingRestrictionService': ['ops-svc'],
-    'peaket.purchase.v1.EventRefundService': ['ops-svc'],
-    'peaket.purchase.v1.FraudCancellationService': ['ops-svc'],
+    'peaket.purchase.v1.EventRefundService': {
+      ApplyEventRefund: [],
+      CloseEventRefundWindow: [],
+      GetEventRefundJob: ['ops-svc'],
+      PauseEventRefundJob: ['ops-svc'],
+      PreviewEventRefund: ['ops-svc'],
+      ResumeEventRefundJob: ['ops-svc'],
+      SetEventRefundHold: ['ops-svc'],
+      StartEventRefund: ['ops-svc'],
+    },
+    'peaket.purchase.v1.FraudCancellationService': {
+      CancelFraudTickets: ['ops-svc'],
+      GetFraudCancellation: [],
+    },
     'peaket.purchase.v1.PriorityPurchaseService': ['ops-svc'],
     // 입장 확정 전 1인 구매 한도 확인: queue-svc만(purchase/v1/quota.proto 머리 주석, ADR-0498 결정 1, F-02-1)
     // 주문 하나가 겪은 일 찾기: ops-svc만(order_trail.proto 머리 주석, ADR-0679)
@@ -298,7 +323,7 @@ const GRPC = {
     // 기기 승인 로그인(identity-svc)과 매표소 경로 가드(purchase-svc, ADR-0648)의 기기 찾기
     'peaket.ticket.v1.ScannerDeviceLookupService': ['identity-svc', 'purchase-svc'],
     'peaket.ticket.v1.ScannerDeviceService': ['ops-svc'],
-    'peaket.ticket.v1.TicketReclaimService': ['ops-svc'],
+    'peaket.ticket.v1.TicketReclaimService': [],
     // 연기 확정 시작의 양도 요청 철회: purchase-svc만(ticket.proto 머리 주석, F-05-11, docs/features/transfer-refund.md §5)
     'peaket.ticket.v1.TicketTransferService': ['purchase-svc', 'purchase-svc-outbox-relay'],
     // 탈퇴 참여자(ticket 몫): identity-svc만(ticket.proto 머리 주석, docs/features/identity.md §8)
@@ -953,8 +978,8 @@ test('MS-09 [ASVS v5.0.0-13.1.1] 부르는 쪽 표 대조: proto 메서드마다
   assert.ok(!t('IssueTickets').includes(principalOf('web')), 'IssueTickets에 web이 있다(메서드 단위를 버렸다)');
   assert.deepEqual(t('VoidTickets'), sorted([principalOf('purchase-svc'), principalOf('ops-svc')]));
   const pay = (m) => sorted(waypointAllowed(mesh, 'payment-svc', `/peaket.payment.v1.PaymentService/${m}`));
-  assert.deepEqual(pay('ApprovePayoutBatch'), [principalOf('ops-svc')]);
-  assert.deepEqual(pay('RegisterPayoutSeller'), [principalOf('core-svc')]);
+  assert.deepEqual(pay('ApprovePayoutBatch'), []);
+  assert.deepEqual(pay('RegisterPayoutSeller'), []);
   assert.ok(!pay('ConfirmPayment').includes(principalOf('ops-svc')), 'ConfirmPayment에 ops-svc가 있다');
   // 명령 12 판정(BAT-360, ADR-0349 결정 3): ops-svc 하나만 받고 결제를 만드는 쪽(purchase-svc·core-svc)은 받지 않는다
   assert.deepEqual(pay('CheckEventPgAssignment'), [principalOf('ops-svc')]);
