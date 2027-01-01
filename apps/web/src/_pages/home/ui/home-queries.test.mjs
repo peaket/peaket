@@ -1,9 +1,9 @@
-// 홈의 개인 값과 랭킹이 서버 값 캐시로 읽는지 본다(FE-T50 웹 ①~④, docs/frontend.md §3.1.1, ADR-0600).
+// 홈의 개인 값이 서버 값 캐시로 읽는지 본다(FE-T50 웹 ①~③, docs/frontend.md §3.1.1, ADR-0600).
 // 부품·api-client·TanStack Query는 진짜이고 바꾼 것은 네트워크와 브라우저 전역뿐이다. 요청은 서버 대역이 받은 것을 센다.
 import assert from 'node:assert/strict';
 import { createElement, useState } from 'react';
 import { test } from 'node:test';
-import { FAN_API, fanServer, held, ok, open, serverOf, status } from '../../../shared/lib/test-render.mjs';
+import { FAN_API, fanServer, held, ok, open, status } from '../../../shared/lib/test-render.mjs';
 
 process.env.NEXT_PUBLIC_API_ORIGIN = FAN_API;
 
@@ -91,28 +91,4 @@ test('FE-T50 웹 ③ 다른 탭에서 계정이 바뀌면 앞 사람의 찜과 �
   wishes.release();
   alerts.release();
   await s.until(() => s.text().includes('숲의 노래'), '새 사람의 찜');
-});
-
-test('FE-T50 웹 ④ 장르별 랭킹은 섹션을 다시 열어도 파일을 한 번만 받고, 못 받으면 섹션을 숨긴다', async (t) => {
-  const entry = (genre) => ({ rank: 1, productionId: `p-${genre}`, eventId: EVENT, title: `${genre} 1위`, placeName: '올림픽홀' });
-  const day = new Date(Date.now() + 9 * 3_600_000 - 86_400_000).toISOString().slice(0, 10);
-  // 랭킹 파일은 이 문서와 같은 출처에 있다(시험의 문서 주소는 실행부가 정한다)
-  const server = serverOf({ 'GET /v1/home/rankings.json': ok({ basisDate: day, generatedAt: new Date().toISOString(), overall: [entry('콘서트')], genres: [{ genre: '콘서트', items: [entry('콘서트')] }] }) }, 'https://partner.peaket.example');
-  const s = await open(t, {
-    pathname: '/',
-    server,
-    screen: async () => {
-      const { RankingSection } = await import('./RankingSection.tsx');
-      function Page() {
-        const [isShown, setIsShown] = useState(true);
-        return createElement('div', null, createElement('button', { type: 'button', onClick: () => setIsShown(!isShown) }, '여닫기'), isShown ? createElement(RankingSection) : null);
-      }
-      return createElement(Page);
-    },
-  });
-  await s.until(() => s.text().includes('콘서트 1위'), '랭킹');
-  await s.click(s.button('여닫기'));
-  await s.click(s.button('여닫기'));
-  assert.ok(s.text().includes('콘서트 1위'));
-  assert.equal(server.calls.length, 1);
 });

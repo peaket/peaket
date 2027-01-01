@@ -457,7 +457,7 @@ deploy/
   | `trust` | trust | trust-svc, 재평가 작업자 `trust-reassess`, 조사 적재 작업자 `inv-ingest` | 일반 | 없다 |
   | `core` | core | identity-svc, core-svc와 notify 워커·이미지 처리 작업 `image-worker`·좌석맵 해석 작업 `seatmap-worker`, 웹훅 발송 `core-webhook-dispatcher`, ops-svc | 일반(notify 워커는 Spot 허용). ops-svc만 관제·시스템 풀(ADR-0102) | 없다 |
   | `web` | frontend | 웹 앱 서버·파트너 앱 서버(Next.js, 추천 적용 2026-10-21, ADR-0079 결정 27) | 웹 앱 서버는 핫패스, 파트너 앱 서버는 일반 | 없다 |
-  | `data` | data | 스트림 작업자 `ops-rt`·`analytics-ingest`, `rt-pulse`, ClickHouse, 마감 실행기·dbt Job·랭킹 게시 잡 | 데이터 | Karpenter(필요한 만큼 서버를 붙이고 떼는 도구) NodePool `limits`의 80% [가정] |
+  | `data` | data | 스트림 작업자 `ops-rt`·`analytics-ingest`, `rt-pulse`, ClickHouse, 마감 실행기·dbt Job | 데이터 | Karpenter(필요한 만큼 서버를 붙이고 떼는 도구) NodePool `limits`의 80% [가정] |
   | `observability` | observability | Prometheus·Mimir·Loki·Tempo·Pyroscope·Alertmanager·Grafana | 관측 | Karpenter NodePool `limits`의 80% [가정] |
   | `otel` | platform | OTel 수집기 3종(에이전트는 모든 노드의 DaemonSet, ADR-0076)과 exporter | 관측, 에이전트는 모든 노드 | 없다 |
   | Envoy Gateway(차트 기본값) | platform | 컨트롤러와 gw-queue·gw-fan·gw-partner·gw-ops·gw-scanner 프록시 | 프록시는 핫패스(gw-ops는 관제·시스템), 컨트롤러는 관제·시스템 | 없다 |
@@ -714,7 +714,7 @@ flowchart LR
 - **자동 중단**: `freeze-guard`가 1분마다 창을 확인하고, §8.1 표의 자동 중단 시각(대형·중형은 T-30분 점검 15분 전인 T-45분, 소형은 T-15분)에 진행 중인 Rollout을 `abort`한다. 이 도구의 권한은 Rollout 읽기와 중단 패치뿐이다.
 - **닫힘 실패**: `freeze-calendar`가 일정 파일을 읽지 못하거나 파일이 30분 [가정] 넘게 낡았으면 파일을 바꾸지 않는다(이미 걸린 7일 창은 그대로 둔다). 30분 넘게 갱신되지 않으면 SEV2를 내고, 2시간 넘게 낡으면 `gitops-check`가 운영 승격을 막는다 [가정].
 - **T-30분 점검 연결**: control-tower §2의 오픈 30분 전 필수 항목에 '진행 중 배포(롤아웃·마이그레이션) 0건', '그 회차의 동결 창 적용(ArgoCD·Karpenter)', '동결 창에 겹치는 예정 관리형 유지보수 없음'을 더한다.
-- **배경 작업 미루기(ADR-0069)**: 배경 작업 일정기는 같은 온세일 일정 파일(`ops-calendar/upcoming-onsales.json`)로 대형·중형 온세일 윈도우(T-10분~T+60분)를 계산한다. 그 윈도우에는 일괄 환불의 새 묶음, 정산 지급 묶음 실행, 파트너 웹훅(일이 생기면 상대 서버의 주소를 불러 알려 주는 방식) 재시도, 광고성 알림 묶음, 공연예술통합전산망 재전송, 홈 랭킹 게시를 미룬다(POL-028). 일정을 읽지 못하면 마지막으로 읽은 일정을 쓰고 SEV3를 낸다 [가정]. 일괄 환불은 이 파일을 쓰는 쪽이 생기기 전까지 같은 원천인 core-svc 내부 경로 `GET /internal/v1/events/onsale-opens`로 창을 계산한다(추천 적용 2026-12-03, ADR-0404, docs/features/transfer-refund.md §5 '온세일 윈도우 미루기').
+- **배경 작업 미루기(ADR-0069)**: 배경 작업 일정기는 같은 온세일 일정 파일(`ops-calendar/upcoming-onsales.json`)로 대형·중형 온세일 윈도우(T-10분~T+60분)를 계산한다. 그 윈도우에는 일괄 환불의 새 묶음, 정산 지급 묶음 실행, 파트너 웹훅(일이 생기면 상대 서버의 주소를 불러 알려 주는 방식) 재시도, 광고성 알림 묶음, 공연예술통합전산망 재전송을 미룬다(POL-028). 일정을 읽지 못하면 마지막으로 읽은 일정을 쓰고 SEV3를 낸다 [가정]. 일괄 환불은 이 파일을 쓰는 쪽이 생기기 전까지 같은 원천인 core-svc 내부 경로 `GET /internal/v1/events/onsale-opens`로 창을 계산한다(추천 적용 2026-12-03, ADR-0404, docs/features/transfer-refund.md §5 '온세일 윈도우 미루기').
 - **봇 쓰기 범위**: 달력 봇(GitHub 앱)은 `peaket`에 `calendar/*` 가지로 `develop`에 가는 PR만 열 수 있다(ADR-0169). 그 PR이 `deploy/calendar/` 밖을 바꾸면 `gitops-check`가 자동 병합하지 않는다.
 - **지표**: 달력과 자동 중단 작업이 Pushgateway에 민다(2026-12-31, ADR-0677 결정 1). `freeze_calendar_last_render_timestamp`, `freeze_window_active{scope}`, `freeze_rollouts_in_progress`·`freeze_guard_last_check_timestamp_seconds`(동결 창 안에서 1분마다 센 진행 중 배포와 센 시각), `freeze_rollout_aborted_total`, `freeze_override_total`, `deployable_hours_next_7d{scope}`(scope는 hotpath·all).
 - **28일 오류 예산 잠금(2026-12-31, ADR-0717 결정 2)**: 같은 실행이 Mimir에서 남은 예산을 읽어 `freeze.json`의 `budgetLock`(잠금 여부, 여정, 시작 시각, 마지막으로 읽은 시각)에 적는다. 하나라도 0 이하면 잠그고 모두 0보다 커지면 푼다. 읽지 못하면 앞의 상태를 그대로 두고, 앞의 상태도 없으면 잠근다. `freeze-gate`는 잠겼거나 상태를 모르면 `deploy/envs/prod/`의 승격을 막는다(긴급 변경은 §8.4대로 통과한다). 지표는 `deploy_budget_lock_active`다. 신뢰성을 고치는 새 이미지를 통과시키는 절차와 commander의 연장은 아직 없다.

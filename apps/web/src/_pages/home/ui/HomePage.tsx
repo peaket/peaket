@@ -1,8 +1,8 @@
 // SCR-001 홈(d5 §5.1, d3 SCR-001 행, 캔버스 보드 SCR-001-m·t·d를 한 페이지 반응형으로 합쳤다).
-// 섹션: 배너 슬라이드 → 장르 바로가기 → 오픈 예정 → 찜한 공연(로그인) → 장르별 랭킹 → 지금 판매 중 → 굿즈 스토어 띠 → 테마 추천 → 공연장.
+// 섹션: 배너 슬라이드 → 장르 바로가기 → 오픈 예정 → 찜한 공연(로그인) → 지금 판매 중 → 굿즈 스토어 띠 → 테마 추천 → 공연장.
 // 휴대폰 먼저, md 768(태블릿)·lg 1280(데스크톱, 본문 최대 1280에 바깥 여백 32 = 1216)에서 바뀐다.
 // 데이터(ADR-0199 결정 3, BUILD_ORDER HOT-300): 홈 피드는 서버가 빌드·ISR 때 받는다(loadHome, 요청 값을 읽지 않아 빌드 때 그려진다).
-// 랭킹 파일·찜·알림 상태는 브라우저가 따로 받는다. 비어 있는 섹션은 숨긴다(오픈 예정만 '예정된 공연이 없습니다'를 보인다).
+// 찜·알림 상태는 브라우저가 따로 받는다. 비어 있는 섹션은 숨긴다(오픈 예정만 '예정된 공연이 없습니다'를 보인다).
 import Link from 'next/link';
 import { formatWon } from '@/entities/production';
 import { HOME_GENRE_TILES, searchHref } from '@/shared/config/genres';
@@ -15,7 +15,6 @@ import { HOME_PLACES_MAX, type HomeCard, type HomePlace, type HomeTheme } from '
 import { BannerCarousel } from './BannerCarousel';
 import { HomeAlertToggle, HomeOpenAlertProvider, HomePersonalProvider, LikesSection } from './HomePersonal';
 import { RailNextButton } from './RailNextButton';
-import { RankingLazy } from './RankingLazy';
 
 /** 가로 스크롤 카드 줄(CMP-071 rail): 휴대폰·태블릿은 손가락으로 넘기고, 데스크톱은 같은 줄을 열 수에 맞춰 나눈다.
  *  relative: 안의 sr-only(absolute) 글이 줄 밖 조상을 기준으로 잡혀 페이지 가로 스크롤을 만들지 않게 한다 */
@@ -42,7 +41,6 @@ export async function HomePage() {
             <GenreTiles />
             <UpcomingSection cards={home.upcoming} />
             <LikesSection sectionClass={SECTION} railClass={RAIL} headClass={GUTTER} />
-            <RankingLazy />
             {home.onSale.length > 0 ? <OnSaleSection cards={home.onSale} /> : null}
             <GoodsBand />
             {home.themes.length > 0 ? <ThemesSection themes={home.themes} /> : null}

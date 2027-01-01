@@ -5,7 +5,7 @@ import { request } from 'node:http';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { GetEventResponse, GetHomeRankingsResponse, GetHomeResponse } from '@peaket/contracts/openapi/catalog';
+import { GetEventResponse, GetHomeResponse } from '@peaket/contracts/openapi/catalog';
 import {
   CreateIdentityNicknameCheckBody,
   CreateIdentityNicknameCheckResponse,
@@ -31,7 +31,7 @@ import { CreateTicketDeviceKeyBody, CreateTicketDeviceKeyResponse } from '@peake
 import { startMockApi } from './mock-api.mjs';
 import { ARTISTS, fixtureWeeks, movedCards } from './mock-api/fixtures/cards.ts';
 import { eventDetail, reviewSummary } from './mock-api/catalog/event-detail.ts';
-import { homeFeed, rankingFile } from './mock-api/catalog/home.ts';
+import { homeFeed } from './mock-api/catalog/home.ts';
 import { placeholderSvg } from './mock-api/catalog/placeholder.ts';
 import { searchResults, suggestions, suggestQueryOk } from './mock-api/catalog/search.ts';
 import { INITIAL_WISHES, subscriptionPage, wishPage } from './mock-api/interests/rules.ts';
@@ -41,9 +41,8 @@ import { decodeFrame, encodeSubscribe, encodeTimeSync } from '../../../packages/
 const ORIGIN = 'http://127.0.0.1:4010';
 const NOW = new Date('2026-11-05T03:00:00Z');
 
-test('가짜 API의 홈 피드·랭킹 파일·찜·알림 상태가 계약 Zod를 지난다', () => {
+test('가짜 API의 홈 피드·찜·알림 상태가 계약 Zod를 지난다', () => {
   for (const s of ['normal', 'empty']) GetHomeResponse.parse(homeFeed(ORIGIN, s, NOW));
-  for (const s of ['normal', 'stale', 'old']) GetHomeRankingsResponse.parse(rankingFile(ORIGIN, s, NOW));
   ListWishesResponse.parse(wishPage(ORIGIN));
   ListSubscriptionsResponse.parse(subscriptionPage(['e1'], new Set(['e1'])));
   assert.equal(eventDetail(ORIGIN, 'no-such-event'), undefined);

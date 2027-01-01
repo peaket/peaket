@@ -13,7 +13,6 @@ import { notificationHandlers } from './demo-notifications.mjs';
 import { createReviewStore } from './demo-review-store.mjs';
 import { createDemoSearch } from './demo-search.mjs';
 import { createDemoShop } from './demo-shop.mjs';
-import { rankingFile } from './catalog/home.ts';
 import { subscriptionState } from './interests/rules.ts';
 import { fanOnly, readJson } from './shared/request.ts';
 
@@ -122,7 +121,6 @@ export function createDemo({ now, options, seller, webOrigin, accountOf, interes
     /** 홈·검색·공연 상세(catalog/)가 고정 자료 대신 읽는 원천 @type {import('./catalog/source.ts').CatalogSource} */
     source: {
       homeFeed: () => model.homeFeed(now()),
-      rankings: (freshness) => ({ ...rankingFile('{MOCK}', freshness, new Date(now())), ...model.rankings(now()) }),
       eventDetail: (eventId, openAt) => model.eventDetail(eventId, now(), openAt),
       search: (filters) => search.results(filters, now()),
       suggestions: (q) => search.suggestions(q, now()),

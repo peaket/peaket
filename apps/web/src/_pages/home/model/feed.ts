@@ -1,7 +1,7 @@
-// SCR-001 홈 피드를 화면 값으로 바꾼다(d5 §5.1, openapi HomeFeed·ProductionCard·RankingFile, ADR-0199, BUILD_ORDER HOT-300).
+// SCR-001 홈 피드를 화면 값으로 바꾼다(d5 §5.1, openapi HomeFeed·ProductionCard, ADR-0199, BUILD_ORDER HOT-300).
 // 계약의 칸은 모두 선택이라, 화면에 꼭 필요한 칸(대표 회차·공연명)이 없는 카드는 빼고 그린다. 날짜·시각은 한국 시각으로 쓴다.
 // 이 파일은 순수 함수만 둔다(node --test가 바로 불러 본다).
-import type { HomeFeed, ProductionCard, RankingFile } from '@peaket/api-client/model';
+import type { HomeFeed, ProductionCard } from '@peaket/api-client/model';
 
 export type CardStatus = 'upcoming' | 'on_sale' | 'sold_out' | 'ended';
 export type Genre = NonNullable<ProductionCard['genre']>;
@@ -60,15 +60,13 @@ export interface HomeData {
   onSale: HomeCard[];
   themes: HomeTheme[];
   places: HomePlace[];
-  rankingsPath: string;
 }
 
-export const RANKINGS_PATH = '/v1/home/rankings.json';
 /** 홈 공연장 줄의 최대 개수(서버 home-feed 상한과 같다) */
 export const HOME_PLACES_MAX = 10;
 
 /** 원본에 닿지 못했을 때(빌드에 원본이 없을 때)의 빈 피드: 섹션이 모두 숨는다(SCR-001 '섹션 비어 있음') */
-export const EMPTY_HOME: HomeData = { banners: [], upcoming: [], onSale: [], themes: [], places: [], rankingsPath: RANKINGS_PATH };
+export const EMPTY_HOME: HomeData = { banners: [], upcoming: [], onSale: [], themes: [], places: [] };
 
 const KST = 9 * 60 * 60_000;
 const DAY = 24 * 60 * 60_000;
@@ -158,7 +156,7 @@ const initialOf = (name: string, initial?: string) => initial || Array.from(name
 
 /**
  * 홈 피드 응답 → 화면 값. 계약 칸이 비었거나 카드에 꼭 필요한 값이 없는 항목은 조용히 빼고,
- * 섹션이 비면 화면이 그 섹션을 숨긴다(오픈 예정만 빈 안내를 보인다). 랭킹 주소는 피드가 준 값이 아니라 같은 출처의 고정 경로를 쓴다.
+ * 섹션이 비면 화면이 그 섹션을 숨긴다(오픈 예정만 빈 안내를 보인다).
  */
 export function toHomeData(feed: HomeFeed, now: Date): HomeData {
   const banners = (feed.banners ?? []).flatMap((b): BannerSlide[] =>
@@ -182,67 +180,12 @@ export function toHomeData(feed: HomeFeed, now: Date): HomeData {
   const places = (feed.places ?? []).slice(0, HOME_PLACES_MAX).flatMap((p): HomePlace[] =>
     p.placeId && p.name ? [{ id: p.placeId, name: p.name, initial: initialOf(p.name, p.initial), ...(p.imageUrl ? { imageUrl: p.imageUrl } : {}), href: `/search?placeId=${encodeURIComponent(p.placeId)}` }] : [],
   );
-  // 랭킹 파일 경로는 같은 출처의 정해진 경로만 받는다(피드 값이 다른 곳을 가리켜도 그곳에서 받지 않는다)
-  return { banners, upcoming: cards(feed.upcoming, now), onSale: cards(feed.onSale, now), themes, places, rankingsPath: RANKINGS_PATH };
-}
-
-/** 랭킹 한 칸 */
-export interface RankCard extends HomeCard {
-  rank: number;
-}
-
-export interface Rankings {
-  /** 집계한 판매일(KST 'YYYY-MM-DD') */
-  basisDate: string;
-  overall: RankCard[];
-  byGenre: Partial<Record<Genre, RankCard[]>>;
-}
-
-const rankCards = (list: (ProductionCard & { rank?: number })[] | undefined, now: Date): RankCard[] =>
-  (list ?? [])
-    .flatMap((c) => {
-      const card = toCard(c, now);
-      return card && typeof c.rank === 'number' ? [{ ...card, rank: c.rank }] : [];
-    })
-    .sort((a, b) => a.rank - b.rank)
-    .slice(0, 10);
-
-/**
- * 랭킹 파일 → 화면 값. 집계일이 없으면 그릴 수 없어 undefined이고, 장르별 목록은 있는 장르만 남긴다.
- * 각 목록은 순위 숫자가 있는 카드만 순위대로 최대 10개 자른다.
- */
-export function toRankings(f: RankingFile, now: Date): Rankings | undefined {
-  if (!f.basisDate) return undefined;
-  const byGenre: Rankings['byGenre'] = {};
-  for (const g of f.genres ?? []) if (g.genre) byGenre[g.genre] = rankCards(g.items, now);
-  return { basisDate: f.basisDate, overall: rankCards(f.overall, now), byGenre };
+  return { banners, upcoming: cards(feed.upcoming, now), onSale: cards(feed.onSale, now), themes, places };
 }
 
 /** 한국 날짜 'YYYY-MM-DD' */
 export function kstDate(now: Date): string {
   return new Date(now.getTime() + KST).toISOString().slice(0, 10);
-}
-
-/** 받아야 할 판매일보다 2일 [가정] 밀린 파일(게시 뒤 2일 넘게 묵은 파일)이면 섹션을 숨긴다(d5 §5.1, analytics 홈 랭킹 절, POL-043) */
-export const RANKING_HIDE_AFTER_DAYS = 2;
-
-/** 랭킹 파일 게시 시각(한국 시각 10:00 [가정]). 그 전에는 그제 판매분 파일이 정상이다 */
-export const RANKING_PUBLISH_HOUR_KST = 10;
-
-/**
- * 랭킹 기준 문구: 지금 받아야 할 판매일(10시 전에는 그제, 뒤에는 어제)의 파일이면 늘 쓰는 기준 문구, 그보다 앞이면 '10/12 판매 기준',
- * 2일 [가정] 넘게 밀렸으면 숨김(undefined). 기준 문구의 날짜는 늘 집계한 판매일이다(d5 §5.1 '랭킹 갱신 실패')
- */
-export function rankingBasis(basisDate: string, now: Date): { stale: boolean; text: string } | undefined {
-  const today = Date.parse(`${kstDate(now)}T00:00:00Z`);
-  const basis = Date.parse(`${basisDate}T00:00:00Z`);
-  if (Number.isNaN(basis)) return undefined;
-  const age = Math.round((today - basis) / DAY);
-  const expected = new Date(now.getTime() + KST).getUTCHours() < RANKING_PUBLISH_HOUR_KST ? 2 : 1;
-  if (age <= expected) return { stale: false, text: '어제 판매 매수 기준, 매일 오전 10시 갱신' };
-  if (age - expected >= RANKING_HIDE_AFTER_DAYS) return undefined;
-  const [, m, d] = basisDate.split('-');
-  return { stale: true, text: `${Number(m)}/${Number(d)} 판매 기준` };
 }
 
 /** 찜한 공연 카드의 둘째 줄 */

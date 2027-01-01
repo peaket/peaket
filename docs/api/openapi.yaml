@@ -738,7 +738,7 @@ tags:
   - { name: orders, description: 주문·결제 (gw-fan) }
   - { name: tickets, description: 월렛·양도·티켓 연동 부가 상품 (gw-fan) }
   - { name: shop, description: 굿즈 (gw-fan) }
-  - { name: catalog, description: "홈 피드·장르별 랭킹 파일·검색·자동완성 (gw-fan, 인증 없음, CDN 캐시, ADR-0063·0094)" }
+  - { name: catalog, description: "홈 피드·검색·자동완성 (gw-fan, 인증 없음, CDN 캐시, ADR-0063·0094)" }
   - { name: reviews, description: "관람 후기·후기 사진·게시물 신고 (gw-fan, ADR-0063·0066)" }
   - { name: support, description: "고객 문의·소명·예매 제한 상태 (gw-fan, core-svc support 모듈, ADR-0066. 소명·예매 제한 상태는 추천 적용 2026-10-30)" }
   - { name: identity, description: 본인확인·세션·토큰 (gw-fan·gw-partner·gw-ops) }
@@ -4447,7 +4447,7 @@ components:
         badges: { type: array, description: "대표 회차의 피켓 판매 정보 배지 코드. 문구는 화면이 정한다. PREQUEUE_SHUFFLE·HYBRID·FIFO는 회차의 정렬 설정 두 값(lobbyShuffle·openBatch)의 조합에서 계산한 이름이다(ADR-0118)", items: { type: string, enum: [PREQUEUE_SHUFFLE, HYBRID, FIFO, PRESALE, AUTO_SEAT] } }
     HomeFeed:
       type: object
-      description: "홈 피드(SCR-001, 소유자 결정 2026-10-14, ADR-0063). 개인 값(찜한 공연, 오픈 알림 상태)은 싣지 않는다. 비어 있는 섹션은 빈 배열이고 화면은 그 섹션만 숨긴다. 장르 바로가기는 정본 장르 목록이라 피드에 없고, 장르별 랭킹은 랭킹 파일로 따로 받는다"
+      description: "홈 피드(SCR-001, 소유자 결정 2026-10-14, ADR-0063). 개인 값(찜한 공연, 오픈 알림 상태)은 싣지 않는다. 비어 있는 섹션은 빈 배열이고 화면은 그 섹션만 숨긴다. 장르 바로가기는 정본 장르 목록이라 피드에 없고, 장르별 랭킹은 만들지 않는다(ADR-0418 결정 6)"
       properties:
         banners:
           type: array
@@ -4463,11 +4463,11 @@ components:
           type: array
           description: "공연장 줄(오픈 예정·판매 중 공연이 있는 공연장, 추천 적용 2026-10-14, ADR-0063. 실제 공연장 place, ADR-0093). 누르면 /v1/search?placeId="
           items: { type: object, properties: { placeId: { type: string }, name: { type: string }, initial: { type: string, description: "원형 이니셜 글자(사진이 없을 때 보인다)" }, imageUrl: { type: string, format: uri, description: "공연장 사진 파생본 묶음의 기준 주소(파생본 이름은 posterUrl과 같은 규칙, ADR-0199 결정 4). 없으면 화면이 이니셜을 보인다(소유자 결정 2026-12-14, ADR-0461)" } } }
-        rankingsPath: { type: string, description: "장르별 랭킹 파일 경로(/v1/home/rankings.json)" }
+        rankingsPath: { type: string, description: "장르별 랭킹 파일 경로(/v1/home/rankings.json). 랭킹은 만들지 않아 그 파일이 없다(ADR-0418 결정 6). 홈은 이 값을 쓰지 않는다" }
         generatedAt: { type: string, format: date-time }
     RankingFile:
       type: object
-      description: "장르별 랭킹 파일(SCR-001 ⑧, 추천 적용 2026-10-14, ADR-0063). 어제(KST) 확정 판매 매수 순위이고 매수 값은 싣지 않는다. 공연 단위다(그 공연 회차들의 판매 매수 합, 추천 적용 2026-10-27, ADR-0093). docs/features/analytics.md §8.5"
+      description: "만들지 않는다(소유자 결정 2026-12-03, ADR-0418 결정 6). 처음 설계의 모양만 남긴다: 장르별 랭킹 파일(SCR-001 ⑧, 추천 적용 2026-10-14, ADR-0063). 어제(KST) 확정 판매 매수 순위이고 매수 값은 싣지 않는다. 공연 단위다(그 공연 회차들의 판매 매수 합, 추천 적용 2026-10-27, ADR-0093). docs/features/analytics.md §8.5"
       properties:
         basisDate: { type: string, format: date, description: "집계한 날(어제, KST)" }
         generatedAt: { type: string, format: date-time }
@@ -8155,8 +8155,8 @@ paths:
       x-peaket-cdn-cache: true
       x-peaket-roles: [public]
       security: []
-      summary: "장르별 랭킹 파일(어제 확정 판매 매수 순, 매일 10:00 [가정] 게시, 인증 없음)"
-      description: "SCR-001 ⑧, docs/features/analytics.md §8.5(추천 적용 2026-10-14, ADR-0063). 판매 승인된 공연만 넣고 매진·판매 종료 공연도 넣어 saleStatus로 '매진'을 보인다. 장르 칩을 바꿔도 다시 받지 않도록 모든 장르를 한 파일에 싣는다. 게시 때 이 경로를 무효화하고 Cache-Control: public, max-age=3600 [가정]이다. 게시가 실패하면 직전 파일이 남고 basisDate로 알 수 있다"
+      summary: "장르별 랭킹 파일(만들지 않는다, ADR-0418 결정 6)"
+      description: "만들지 않는다(소유자 결정 2026-12-03, ADR-0418 결정 6). 게시하는 작업이 없어 늘 404이고 홈은 부르지 않는다. 처음 설계는 이렇다: SCR-001 ⑧, docs/features/analytics.md §8.5(추천 적용 2026-10-14, ADR-0063). 판매 승인된 공연만 넣고 매진·판매 종료 공연도 넣어 saleStatus로 '매진'을 보인다. 장르 칩을 바꿔도 다시 받지 않도록 모든 장르를 한 파일에 싣는다. 게시 때 이 경로를 무효화하고 Cache-Control: public, max-age=3600 [가정]이다. 게시가 실패하면 직전 파일이 남고 basisDate로 알 수 있다"
       responses: { '200': { description: 랭킹, content: { application/json: { schema: { $ref: '#/components/schemas/RankingFile' } } } } }
   /v1/search:
     get:

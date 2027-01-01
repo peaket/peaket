@@ -234,15 +234,5 @@ export function createDemoModel({ startedAt, seller }) {
     };
   }
 
-  /** 랭킹 파일의 순위 두 칸(계약 RankingFile의 overall·genres). 팔린 적이 있는 공연(판매 중·매진)만 든다 */
-  function rankings(now) {
-    const sold = productions.filter((p) => ['ON_SALE', 'SOLD_OUT'].includes(saleStatusAt(p, now))).sort((a, b) => a.rank - b.rank);
-    const ranked = (list) => list.slice(0, 10).map((p, i) => ({ ...card(p, now), rank: i + 1 }));
-    return {
-      overall: ranked(sold),
-      genres: GENRES.map((genre) => ({ genre, items: ranked(sold.filter((p) => p.genre === genre)) })).filter((g) => g.items.length > 0),
-    };
-  }
-
-  return { day0, productions, artists, places, byKey, find, card, eventDetail, homeFeed, rankings, at: (days, hour = 0, minute = 0) => day0 + days * DAY + hour * HOUR + minute * 60_000 };
+  return { day0, productions, artists, places, byKey, find, card, eventDetail, homeFeed, at: (days, hour = 0, minute = 0) => day0 + days * DAY + hour * HOUR + minute * 60_000 };
 }

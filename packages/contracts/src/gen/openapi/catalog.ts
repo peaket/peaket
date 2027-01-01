@@ -89,13 +89,13 @@ export const GetHomeResponse = zod.object({
   "initial": zod.string().optional().describe('원형 이니셜 글자(사진이 없을 때 보인다)'),
   "imageUrl": zod.url().optional().describe('공연장 사진 파생본 묶음의 기준 주소(파생본 이름은 posterUrl과 같은 규칙, ADR-0199 결정 4). 없으면 화면이 이니셜을 보인다(소유자 결정 2026-12-14, ADR-0461)')
 })).optional().describe('공연장 줄(오픈 예정·판매 중 공연이 있는 공연장, 추천 적용 2026-10-14, ADR-0063. 실제 공연장 place, ADR-0093). 누르면 /v1/search?placeId='),
-  "rankingsPath": zod.string().optional().describe('장르별 랭킹 파일 경로(/v1/home/rankings.json)'),
+  "rankingsPath": zod.string().optional().describe('장르별 랭킹 파일 경로(/v1/home/rankings.json). 랭킹은 만들지 않아 그 파일이 없다(ADR-0418 결정 6). 홈은 이 값을 쓰지 않는다'),
   "generatedAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('홈 피드(SCR-001, 소유자 결정 2026-10-14, ADR-0063). 개인 값(찜한 공연, 오픈 알림 상태)은 싣지 않는다. 비어 있는 섹션은 빈 배열이고 화면은 그 섹션만 숨긴다. 장르 바로가기는 정본 장르 목록이라 피드에 없고, 장르별 랭킹은 랭킹 파일로 따로 받는다')
+}).describe('홈 피드(SCR-001, 소유자 결정 2026-10-14, ADR-0063). 개인 값(찜한 공연, 오픈 알림 상태)은 싣지 않는다. 비어 있는 섹션은 빈 배열이고 화면은 그 섹션만 숨긴다. 장르 바로가기는 정본 장르 목록이라 피드에 없고, 장르별 랭킹은 만들지 않는다(ADR-0418 결정 6)')
 
 /**
- * SCR-001 ⑧, docs/features/analytics.md §8.5(추천 적용 2026-10-14, ADR-0063). 판매 승인된 공연만 넣고 매진·판매 종료 공연도 넣어 saleStatus로 '매진'을 보인다. 장르 칩을 바꿔도 다시 받지 않도록 모든 장르를 한 파일에 싣는다. 게시 때 이 경로를 무효화하고 Cache-Control: public, max-age=3600 [가정]이다. 게시가 실패하면 직전 파일이 남고 basisDate로 알 수 있다
- * @summary 장르별 랭킹 파일(어제 확정 판매 매수 순, 매일 10:00 [가정] 게시, 인증 없음)
+ * 만들지 않는다(소유자 결정 2026-12-03, ADR-0418 결정 6). 게시하는 작업이 없어 늘 404이고 홈은 부르지 않는다. 처음 설계는 이렇다: SCR-001 ⑧, docs/features/analytics.md §8.5(추천 적용 2026-10-14, ADR-0063). 판매 승인된 공연만 넣고 매진·판매 종료 공연도 넣어 saleStatus로 '매진'을 보인다. 장르 칩을 바꿔도 다시 받지 않도록 모든 장르를 한 파일에 싣는다. 게시 때 이 경로를 무효화하고 Cache-Control: public, max-age=3600 [가정]이다. 게시가 실패하면 직전 파일이 남고 basisDate로 알 수 있다
+ * @summary 장르별 랭킹 파일(만들지 않는다, ADR-0418 결정 6)
  */
 
 export const getHomeRankingsResponseOverallMax = 10;
@@ -149,7 +149,7 @@ export const GetHomeRankingsResponse = zod.object({
   "rank": zod.int().min(1)
 }))).max(getHomeRankingsResponseGenresItemItemsMax).optional().describe('최대 10위 [가정]')
 })).optional()
-}).describe('장르별 랭킹 파일(SCR-001 ⑧, 추천 적용 2026-10-14, ADR-0063). 어제(KST) 확정 판매 매수 순위이고 매수 값은 싣지 않는다. 공연 단위다(그 공연 회차들의 판매 매수 합, 추천 적용 2026-10-27, ADR-0093). docs/features/analytics.md §8.5')
+}).describe('만들지 않는다(소유자 결정 2026-12-03, ADR-0418 결정 6). 처음 설계의 모양만 남긴다: 장르별 랭킹 파일(SCR-001 ⑧, 추천 적용 2026-10-14, ADR-0063). 어제(KST) 확정 판매 매수 순위이고 매수 값은 싣지 않는다. 공연 단위다(그 공연 회차들의 판매 매수 합, 추천 적용 2026-10-27, ADR-0093). docs/features/analytics.md §8.5')
 
 /**
  * FR-003, SCR-003(소유자 결정 2026-10-14, ADR-0063), docs/features/search.md(추천 적용 2026-10-27, ADR-0094). 한 줄은 공연(ADR-0093)이고 판매 승인된 공연만 나온다. q는 정규화(NFKC·소문자·제로폭 문자 지움·공백 정리)한 뒤 공연명·아티스트·공연장과 그 다른 이름의 앞부분·낱자·초성·중간 일치로 찾는다. 로마자만인 q가 0건이면 한/영 변환 값으로 다시 찾는다. LIKE 패턴의 특수 문자는 이스케이프한다. 검색 읽기 모델(search_document·search_term)을 읽기 전용 복제본과 검색 전용 연결 묶음으로 읽는다. 기본 범위는 판매 중·오픈 예정·매진이고 includePast=true면 끝난 공연도 넣는다. 정렬 기본은 q가 있으면 RELEVANCE, 없으면 OPEN_SOON이고, 모든 정렬의 마지막은 공연 ID다. 결과는 페이지 번호로 나눈다(주소 ?q=&page=로 공유·뒤로 가기, guidelines §3 예외). 한 쪽은 20개로 고정하고(limit는 20만), page × 20이 1,000 [가정]을 넘으면 400이다. 인기순은 랭킹 잡이 함께 내는 공연별 최근 7일 확정 판매 매수 [가정] 순위(비공개 값, POL-043)를 쓰고 순위가 없는 공연은 뒤에 오픈 임박 순으로 둔다. 개인화·유료 노출은 없다(POL-045). 캐시 키는 정규화한 q와 정해진 순서의 매개변수뿐이고 쿠키는 넣지 않는다(Cache-Control: public, max-age=30, stale-while-revalidate=30, stale-if-error=600 [가정]). 판매 승인 취소·회차 전부 취소 때 CDN 경로 /v1/search*를 무효화한다

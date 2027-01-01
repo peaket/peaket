@@ -112,7 +112,7 @@ const config: NextConfig = {
     return [{ source: '/shop/:productId/queue', destination: '/shop/:productId', permanent: false }];
   },
   // 개발 서버에서만:
-  // - 같은 출처 정적 파일(랭킹 파일)을 계약 모양 가짜 API(scripts/mock-api.mjs)로 넘긴다(ADR-0199 결정 2)
+  // - 같은 출처 정적 파일(좌석맵 파일)을 계약 모양 가짜 API(scripts/mock-api.mjs)로 넘긴다(ADR-0199 결정 2)
   // - 대기실 경로(`/queue/{id}`)와 대기실 자산(`/_q/*`)을 대기실 개발 서버로 넘긴다. 운영의 CloudFront 경로 나눔처럼
   //   같은 출처가 되어 공연 상세가 쓴 사전 검증 토큰을 대기실이 읽는다(ADR-0211 결정 5). `/queue/{id}/verify`(추가 검증)는 이 앱의 화면이다
   async rewrites() {
@@ -120,7 +120,6 @@ const config: NextConfig = {
     const mock = process.env.PEAKET_DEV_STATIC_ORIGIN;
     const queueRoom = process.env.PEAKET_DEV_QUEUE_ROOM_ORIGIN || 'http://localhost:3004';
     return [
-      ...(mock ? [{ source: '/v1/home/rankings.json', destination: `${mock}/v1/home/rankings.json` }] : []),
       // 좌석맵 파일(www 출처 정적 파일, 대기실이 차례 전에 미리 받는다, ADR-0216)
       ...(mock ? [{ source: '/v1/events/:eventId/seatmap-layouts/:file', destination: `${mock}/v1/events/:eventId/seatmap-layouts/:file` }] : []),
       { source: '/queue/:eventId', destination: `${queueRoom}/queue/:eventId` },

@@ -15,7 +15,7 @@ import type { HomeFeedThemesItem } from './homeFeedThemesItem';
 import type { ProductionCard } from './productionCard';
 
 /**
- * 홈 피드(SCR-001, 소유자 결정 2026-10-14, ADR-0063). 개인 값(찜한 공연, 오픈 알림 상태)은 싣지 않는다. 비어 있는 섹션은 빈 배열이고 화면은 그 섹션만 숨긴다. 장르 바로가기는 정본 장르 목록이라 피드에 없고, 장르별 랭킹은 랭킹 파일로 따로 받는다
+ * 홈 피드(SCR-001, 소유자 결정 2026-10-14, ADR-0063). 개인 값(찜한 공연, 오픈 알림 상태)은 싣지 않는다. 비어 있는 섹션은 빈 배열이고 화면은 그 섹션만 숨긴다. 장르 바로가기는 정본 장르 목록이라 피드에 없고, 장르별 랭킹은 만들지 않는다(ADR-0418 결정 6)
  */
 export interface HomeFeed {
   /** 운영자가 [홈 구성]에서 정한 순서. 노출 기간 안이고 판매 승인된 공연만 */
@@ -28,7 +28,7 @@ export interface HomeFeed {
   themes?: HomeFeedThemesItem[];
   /** 공연장 줄(오픈 예정·판매 중 공연이 있는 공연장, 추천 적용 2026-10-14, ADR-0063. 실제 공연장 place, ADR-0093). 누르면 /v1/search?placeId= */
   places?: HomeFeedPlacesItem[];
-  /** 장르별 랭킹 파일 경로(/v1/home/rankings.json) */
+  /** 장르별 랭킹 파일 경로(/v1/home/rankings.json). 랭킹은 만들지 않아 그 파일이 없다(ADR-0418 결정 6). 홈은 이 값을 쓰지 않는다 */
   rankingsPath?: string;
   generatedAt?: string;
 }

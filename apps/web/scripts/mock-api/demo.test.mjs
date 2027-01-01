@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GetEventResponse, GetFanSaleEligibilityResponse, GetHomeRankingsResponse, GetHomeResponse, GetSearchSuggestionsResponse, ListSearchResultsResponse } from '@peaket/contracts/openapi/catalog';
+import { GetEventResponse, GetFanSaleEligibilityResponse, GetHomeResponse, GetSearchSuggestionsResponse, ListSearchResultsResponse } from '@peaket/contracts/openapi/catalog';
 import { GetIdentityProfileResponse, GetIdentityProvidersResponse, GetIdentitySessionsResponse, GetNotificationUnreadCountResponse, ListNotificationsResponse, ListSubscriptionsResponse, ListWishesResponse } from '@peaket/contracts/openapi/identity';
 import { GetOrderResponse, ListOrdersResponse } from '@peaket/contracts/openapi/orders';
 import { CreateEventReviewResponse, CreateReviewImageResponse, GetEventReviewEligibilityResponse, GetEventReviewSummaryResponse, GetReviewResponse, ListEventReviewsResponse } from '@peaket/contracts/openapi/reviews';
@@ -75,7 +75,7 @@ const conforms = (schema, body) => assert.deepEqual(schema.parse(body), body);
 
 const problemName = (r) => r.body.type.split('/').pop();
 
-demoTest('DEMO-API ① 홈 피드와 랭킹이 계약 Zod를 지나고 배너 6·오픈 예정 10·판매 중 9·테마 3·공연장 8이다', async ({ base, get }) => {
+demoTest('DEMO-API ① 홈 피드가 계약 Zod를 지나고 배너 6·오픈 예정 10·판매 중 9·테마 3·공연장 8이다', async ({ base, get }) => {
   const home = await get('/v1/home');
   conforms(GetHomeResponse, home);
   assert.deepEqual([home.banners.length, home.upcoming.length, home.onSale.length, home.themes.length, home.places.length], [6, 10, 9, 3, 8]);
@@ -84,10 +84,6 @@ demoTest('DEMO-API ① 홈 피드와 랭킹이 계약 Zod를 지나고 배너 6�
   assert.ok(home.onSale.every((c) => c.saleStatus === 'ON_SALE'));
   assert.ok(home.themes.every((t) => t.productions.length >= 5));
   assert.equal(home.places.find((v) => v.name === '클럽 피크').imageUrl, `${base}/img/venue-club`);
-  const ranking = await get('/v1/home/rankings.json');
-  conforms(GetHomeRankingsResponse, ranking);
-  assert.deepEqual(ranking.overall.map((c) => c.rank), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-  assert.deepEqual(ranking.genres.map((g) => g.genre), ['콘서트', '뮤지컬', '연극', '클래식', '페스티벌', '팬미팅', '기타']);
 });
 
 demoTest('DEMO-API ② 공연 34개의 모든 회차 상세가 계약 Zod를 지나고 카탈로그의 값·상태와 맞으며 회차 ID가 겹치지 않는다', async ({ base, get }) => {
@@ -591,10 +587,9 @@ demoTest('DEMO-API ⑱ 그림: 파일이 있으면 폭·확장자와 상관없�
   assert.equal(body.banners[0].imageUrl, `http://localhost:${port}/img/banner-lumen-orbit`);
 });
 
-demoTest('DEMO-API ⑲ 상태 바꾸기: 시연 모드에서도 home=empty·ranking=missing·queueOpenIn이 듣는다', async ({ base, call, get, eventOf }) => {
-  await fetch(`${base}/__mock/state?home=empty&ranking=missing&queueOpenIn=600`);
+demoTest('DEMO-API ⑲ 상태 바꾸기: 시연 모드에서도 home=empty·queueOpenIn이 듣는다', async ({ base, get, eventOf }) => {
+  await fetch(`${base}/__mock/state?home=empty&queueOpenIn=600`);
   assert.deepEqual((await get('/v1/home')).banners, []);
-  assert.equal((await call('GET', '/v1/home/rankings.json')).status, 404);
   const detail = await get(`/v1/events/${await eventOf('재즈 나이트 인 서울')}`);
   assert.equal(Date.parse(detail.openAt), NOON + 600_000);
   assert.equal(new Date(Date.parse(detail.startsAt) + KST).toISOString().slice(0, 10), '2026-12-20');

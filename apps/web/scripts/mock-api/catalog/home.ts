@@ -1,6 +1,5 @@
-// 홈 피드와 랭킹 파일
+// 홈 피드
 import { type Card, CARDS, cards, withOrigin } from '../fixtures/cards.ts';
-import { DAY, KST } from '../shared/time.ts';
 
 /** 배너에 쓰는 기간 글: 12/24 · 12/24(목) · 12월 24일 */
 const md = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8))}`;
@@ -30,33 +29,6 @@ export function homeFeed(origin: string, state = 'normal', now = new Date()) {
       ],
       rankingsPath: '/v1/home/rankings.json',
       generatedAt: now.toISOString(),
-    },
-    origin,
-  );
-}
-
-/** 한국 날짜 'YYYY-MM-DD'에서 days일 앞 */
-function kstDaysAgo(now: Date, days: number) {
-  return new Date(now.getTime() + KST - days * DAY).toISOString().slice(0, 10);
-}
-
-/** 장르별 랭킹 파일(openapi RankingFile). 받아야 할 판매일(10시 전에는 그제, 뒤에는 어제)에서 stale은 하루, old는 2일 밀린 파일(화면이 숨긴다) */
-export function rankingFile(origin: string, state = 'normal', now = new Date()) {
-  const expected = new Date(now.getTime() + KST).getUTCHours() < 10 ? 2 : 1;
-  const lag = expected + (state === 'stale' ? 1 : state === 'old' ? 2 : 0);
-  const ranked = (keys: string[]) => cards(keys).map((c, i) => ({ ...c, rank: i + 1 }));
-  return withOrigin(
-    {
-      basisDate: kstDaysAgo(now, lag),
-      generatedAt: now.toISOString(),
-      overall: ranked(['musical', 'fest', 'orchestra', 'play', 'lumen', 'jazz']),
-      genres: [
-        { genre: '콘서트', items: ranked(['lumen', 'jazz']) },
-        { genre: '뮤지컬', items: ranked(['musical']) },
-        { genre: '연극', items: ranked(['play']) },
-        { genre: '클래식', items: ranked(['orchestra']) },
-        { genre: '페스티벌', items: ranked(['fest']) },
-      ],
     },
     origin,
   );

@@ -13,8 +13,6 @@ import type { CatalogSource } from './source.ts';
 export type CatalogOptions = {
   /** normal | empty */
   home: string;
-  /** normal | stale | old | missing */
-  ranking: string;
   /** normal | suspended(410) | rich(서식 있는 설명) */
   detail: string;
   /** none | presale-before | presale-now(정한 순간부터 1시간 뒤까지 선예매) */
@@ -24,7 +22,7 @@ export type CatalogOptions = {
   /** 오픈까지 남은 초. 정한 순간에 고정한다. 빈 값이면 자료의 일정 */
   queueOpenIn: string;
 };
-export const CATALOG_DEFAULTS: CatalogOptions = { home: 'normal', ranking: 'normal', detail: 'normal', detailSale: 'none', eligibility: 'eligible', queueOpenIn: '' };
+export const CATALOG_DEFAULTS: CatalogOptions = { home: 'normal', detail: 'normal', detailSale: 'none', eligibility: 'eligible', queueOpenIn: '' };
 
 const HOUR = 60 * 60_000;
 const EVENT_ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -54,8 +52,6 @@ export function createCatalogMock({ now, options, source, isSignedIn }: { now: (
 
   const handlers = [
     http.get('/v1/home', ({ request }) => HttpResponse.json(options.home === 'empty' ? homeFeed('', 'empty', new Date(now())) : withRequestOrigin(source.homeFeed(), request))),
-
-    http.get('/v1/home/rankings.json', ({ request }) => (options.ranking === 'missing' ? notFound() : HttpResponse.json(withRequestOrigin(source.rankings(options.ranking), request)))),
 
     http.get<{ eventId: string }>('/v1/events/:eventId', ({ request, params }) => {
       const detail = eventDetail(params.eventId);

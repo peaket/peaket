@@ -62,7 +62,7 @@ export const RankingFile = zod.object({
   "rank": zod.int().min(1)
 }))).max(rankingFileGenresItemItemsMax).optional().describe('최대 10위 [가정]')
 })).optional()
-}).describe('장르별 랭킹 파일(SCR-001 ⑧, 추천 적용 2026-10-14, ADR-0063). 어제(KST) 확정 판매 매수 순위이고 매수 값은 싣지 않는다. 공연 단위다(그 공연 회차들의 판매 매수 합, 추천 적용 2026-10-27, ADR-0093). docs/features/analytics.md §8.5')
+}).describe('만들지 않는다(소유자 결정 2026-12-03, ADR-0418 결정 6). 처음 설계의 모양만 남긴다: 장르별 랭킹 파일(SCR-001 ⑧, 추천 적용 2026-10-14, ADR-0063). 어제(KST) 확정 판매 매수 순위이고 매수 값은 싣지 않는다. 공연 단위다(그 공연 회차들의 판매 매수 합, 추천 적용 2026-10-27, ADR-0093). docs/features/analytics.md §8.5')
 
 export type RankingFile = zod.input<typeof RankingFile>;
 export type RankingFileOutput = zod.output<typeof RankingFile>;

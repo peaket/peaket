@@ -178,7 +178,7 @@ flowchart LR
     end
     subgraph TB1["경계 1: 엣지(CloudFront·WAF·엣지 함수)"]
         CF["배포 여덟(API·화면 호스트)<br/>대기 상태·셔플 결과 파일 캐시"]
-        S3P["S3 공개 원본<br/>좌석맵·랭킹·매진 페이지"]
+        S3P["S3 공개 원본<br/>좌석맵·매진 페이지"]
     end
     subgraph TB2["경계 2: 입구(NLB · Envoy 게이트웨이 · 웹 앱 서버)"]
         GW["gw-queue · gw-fan · gw-partner · gw-ops"]

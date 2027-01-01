@@ -85,8 +85,8 @@ export const getGetHomeRankingsUrl = () => {
 }
 
 /**
- * SCR-001 ⑧, docs/features/analytics.md §8.5(추천 적용 2026-10-14, ADR-0063). 판매 승인된 공연만 넣고 매진·판매 종료 공연도 넣어 saleStatus로 '매진'을 보인다. 장르 칩을 바꿔도 다시 받지 않도록 모든 장르를 한 파일에 싣는다. 게시 때 이 경로를 무효화하고 Cache-Control: public, max-age=3600 [가정]이다. 게시가 실패하면 직전 파일이 남고 basisDate로 알 수 있다
- * @summary 장르별 랭킹 파일(어제 확정 판매 매수 순, 매일 10:00 [가정] 게시, 인증 없음)
+ * 만들지 않는다(소유자 결정 2026-12-03, ADR-0418 결정 6). 게시하는 작업이 없어 늘 404이고 홈은 부르지 않는다. 처음 설계는 이렇다: SCR-001 ⑧, docs/features/analytics.md §8.5(추천 적용 2026-10-14, ADR-0063). 판매 승인된 공연만 넣고 매진·판매 종료 공연도 넣어 saleStatus로 '매진'을 보인다. 장르 칩을 바꿔도 다시 받지 않도록 모든 장르를 한 파일에 싣는다. 게시 때 이 경로를 무효화하고 Cache-Control: public, max-age=3600 [가정]이다. 게시가 실패하면 직전 파일이 남고 basisDate로 알 수 있다
+ * @summary 장르별 랭킹 파일(만들지 않는다, ADR-0418 결정 6)
  */
 export const getHomeRankings = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getHomeRankingsResponseSuccess> => {
 
