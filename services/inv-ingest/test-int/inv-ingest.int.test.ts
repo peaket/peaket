@@ -11,8 +11,9 @@ import { startKafka, type KafkaContainer } from '../../../packages/platform/test
 import { ClickHouseHttp } from '../src/clickhouse.js';
 import { INGEST_LAG_SQL, type LagRow } from '../src/lag.js';
 import { migrateInv, migrationStatements } from '../src/migrate.js';
-import { purgeExpired } from '../src/purge.js';
+import { followPerformanceDates, purgeExpired } from '../src/purge.js';
 import { runPurge } from '../src/purge-job.js';
+import { STORED_TABLES } from '../src/tables.js';
 import { invGroupId, localSchemaSource, startInvIngest } from '../src/worker.js';
 import { CH_PASSWORD, CH_USER, startClickHouse, type ClickHouseContainer } from './clickhouse.js';
 
@@ -258,6 +259,29 @@ test('ST-T24 ⑧ 실제 ClickHouse에서 사용자 권한이 최소 권한이다
   await admin.exec('CREATE DATABASE IF NOT EXISTS it_other');
   await admin.exec('CREATE TABLE IF NOT EXISTS it_other.t (x UInt8) ENGINE = Memory');
   await expect(purger.exec('SELECT count() FROM it_other.t')).rejects.toThrow(/Not enough privileges|ACCESS_DENIED/);
+}, 120_000);
+
+test('ST-T24 ⑳ 공연 날짜가 바뀌어 기한을 고치면 ClickHouse가 저절로 지우는 때도 다섯 표 모두 새 기한을 따른다', async () => {
+  const [postponed, advanced] = [randomUUID(), randomUUID()];
+  const now = Date.now();
+  const daysFrom = (days: number) => new Date(now + days * 86_400_000).toISOString();
+  for (const table of STORED_TABLES)
+    for (const eventId of [postponed, advanced])
+      await ch.query(`INSERT INTO ${table} (event_id, retain_until) SETTINGS date_time_input_format = 'best_effort' FORMAT JSONEachRow\n${JSON.stringify({ event_id: eventId, retain_until: daysFrom(10) })}\n`);
+  // 앞당긴 회차는 1년 두는 표까지 기한이 지나도록 400일 전 공연으로 고친다
+  const dates: Record<string, string> = { [postponed]: daysFrom(60).slice(0, 10), [advanced]: daysFrom(-400).slice(0, 10) };
+  const moved = await followPerformanceDates({ clickhouse: { rows: (sql, p) => ch.rows(sql, p), exec: (sql) => ch.query(`${sql} SETTINGS mutations_sync = 2`) }, dateOf: async (id) => dates[id] ?? null, mode: 'split' });
+  expect([...moved.moved].sort()).toEqual([postponed, advanced].sort());
+
+  for (const table of STORED_TABLES) {
+    // ClickHouse는 묶음에 적힌 이 시각으로 저절로 지울 때를 정한다. 새 공연일에서 원래 IP가 든 두 표는 30일, 나머지는 1년이고 거기에 30일이 더 붙는다
+    const keptDays = ['inv.inv_request', 'inv.inv_behavior'].includes(table) ? 30 : 365;
+    const parts = await ch.rows<{ day: string }>(`SELECT toString(toDate(delete_ttl_info_max)) AS day FROM system.parts WHERE concat(database, '.', table) = '${table}' AND partition = '${postponed}' AND active AND rows > 0`);
+    expect(parts, table).toEqual([{ day: daysFrom(60 + keptDays + 30).slice(0, 10) }]);
+    // 병합을 기다리지 않고 바로 시킨다
+    for (const eventId of [postponed, advanced]) await ch.query(`OPTIMIZE TABLE ${table} PARTITION '${eventId}' FINAL`);
+    expect(await ch.rows(`SELECT event_id FROM ${table} WHERE event_id IN ('${postponed}', '${advanced}')`), table).toEqual([{ event_id: postponed }]);
+  }
 }, 120_000);
 
 test('[ASVS v5.0.0-1.5.2] ST-T21 ⑬-9 객체가 아닌 조사 요청이 섞여도 실제 Kafka에서 나머지가 실리고 파티션이 멈추지 않는다', async () => {

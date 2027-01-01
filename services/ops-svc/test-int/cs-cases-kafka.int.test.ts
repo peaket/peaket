@@ -1,6 +1,7 @@
 // CS 처리함 건 요청 Kafka 소비(F-06-2 GAT-280, R-T48 ④). 실제 PostgreSQL 18·Kafka(KRaft) 위에서 startOpsConsumers(main.ts와 같은 조립)를 띄운다.
 // 시험 담당 lane3-f062-test. 정본: ADR-0364 결정 4(support.cases-requested를 지금 소비자 그룹 peaket.ops-svc.<환경>에서 읽고 내부 HTTP와 같은 처리기,
 // 받지 않는 종류는 보류하지 않고 넘김), docs/features/transfer-refund.md §11 R-T48 ④(HTTP로 보낸 것과 합쳐 건 하나, 받지 않는 종류도 보류 행 0).
+// 같은 소비자가 읽는 탈퇴 사건(identity.accounts-withdrawn, V-T32 ㉝)이 예매 제한 기록에 적히는 것도 여기서 본다(ADR-0627).
 // 이 PC에서는 Kafka 네이티브 모듈이 응용 프로그램 제어에 막힐 수 있다(계획 §5 2). 컨테이너는 afterAll에서 지운다.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
@@ -8,11 +9,13 @@ import { createDatabase, createService, fakeClock, type Database } from '@peaket
 import { createKafkaProducer, type KafkaProducer } from '@peaket/platform/stream-worker';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { seedRow } from '../../../packages/platform/test-int/seed-row.js';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
-import { CS_CASES_REQUESTED_TOPIC, OPS_COMMAND_EVENTS_TOPIC, startOpsConsumers, type OpsConsumers } from '../src/consumers/index.js';
+import { ACCOUNTS_WITHDRAWN_TOPIC, CS_CASES_REQUESTED_TOPIC, OPS_COMMAND_EVENTS_TOPIC, startOpsConsumers, type OpsConsumers } from '../src/consumers/index.js';
 import { ReceiveCaseRequested } from '../src/modules/cases/index.js';
 import type { HandleCommandEvent } from '../src/modules/commands/index.js';
+import { FraudRetention } from '../src/modules/investigations/index.js';
 import { BD10, BD3, caseRequest, testCalendar } from '../test/cs-support.js';
 import { FakeIdentity, quiet } from '../test/support.js';
 import { type KafkaContainer, startKafka } from './kafka.js';
@@ -21,6 +24,7 @@ import { type PostgresContainer, startPostgres } from './postgres.js';
 let pgc: PostgresContainer | undefined;
 let kafka: KafkaContainer | undefined;
 let db: Database;
+let appDb: Database | undefined;
 let admin: pg.Client;
 let svc: Awaited<ReturnType<typeof createService>>;
 let producer: KafkaProducer | undefined;
@@ -33,9 +37,13 @@ beforeAll(async () => {
   await migrateOps(pgc.url);
   await kafka.createTopic(CS_CASES_REQUESTED_TOPIC, 1);
   await kafka.createTopic(OPS_COMMAND_EVENTS_TOPIC, 1);
+  await kafka.createTopic(ACCOUNTS_WITHDRAWN_TOPIC, 1);
   admin = new pg.Client({ connectionString: pgc.url });
   await admin.connect();
   db = createDatabase({ url: pgc.url, applicationName: 'ops-svc-cs-kafka-it' });
+  // 제한 기록은 운영과 같은 역할로 고친다
+  await admin.query("create role it_cs_kafka_app login password 'it' in role ops_app");
+  appDb = createDatabase({ url: pgc.urlFor('it_cs_kafka_app', 'it'), applicationName: 'ops-svc-cs-kafka-app-it', max: 2 });
   svc = await createService({
     name: 'ops-svc',
     module: AppModule.register({ database: db, calendar: testCalendar(), background: false, onCommandEvent: (h) => (commandEvents = h) }),
@@ -51,6 +59,7 @@ beforeAll(async () => {
     database: db,
     handler: commandEvents!,
     cases: svc.app.get(ReceiveCaseRequested),
+    withdrawn: new FraudRetention(appDb, clock),
     clock,
     startAt: 'earliest',
     commitEveryMs: 100,
@@ -64,14 +73,15 @@ afterAll(async () => {
   await consumers?.stop().catch(() => undefined);
   await producer?.disconnect().catch(() => undefined);
   await svc?.close();
+  await appDb?.close();
   await db?.close();
   await admin?.end().catch(() => undefined);
   kafka?.stop();
   pgc?.stop();
 });
 
-const send = (value: unknown) =>
-  producer!.send({ topic: CS_CASES_REQUESTED_TOPIC, messages: [{ key: randomUUID(), value: Buffer.from(typeof value === 'string' ? value : JSON.stringify(value), 'utf8'), headers: {} }] });
+const send = (value: unknown, topic = CS_CASES_REQUESTED_TOPIC) =>
+  producer!.send({ topic, messages: [{ key: randomUUID(), value: Buffer.from(typeof value === 'string' ? value : JSON.stringify(value), 'utf8'), headers: {} }] });
 const casesOf = (sourceId: string) => admin.query<{ id: string; kind: string; progress_due_at: Date | null; result_due_at: Date | null }>('select id, kind, progress_due_at, result_due_at from cs_case where target_ref = $1', [sourceId]).then((r) => r.rows);
 const iso = (d: Date | null) => (d === null ? null : d.toISOString());
 
@@ -102,4 +112,24 @@ describe('R-T48 ④ support.cases-requested', () => {
     await expect.poll(async () => (await casesOf(inquiry.sourceId)).map((c) => [c.kind, iso(c.result_due_at)]), { timeout: 30_000, interval: 200 }).toEqual([['INQUIRY', BD3]]);
     expect(Number((await admin.query<{ n: string }>('select count(*)::text as n from held_event')).rows[0]!.n)).toBe(heldBefore);
   }, 60_000);
+});
+
+describe('V-T32 ㉝ identity.accounts-withdrawn', () => {
+  const withdrawal = (accountId: string, withdrawnAt: string) => ({ eventKey: randomUUID(), accountId, pids: ['pid-secret-0001'], withdrawnAt, purgeBy: '2026-11-25T01:00:00.000Z' });
+  const restrict = async (accountId: string): Promise<void> => seedRow({ pool: admin }, 'booking_restriction', { id: randomUUID(), account_id: accountId, status: 'LIFTED' });
+  const withdrawnAtOf = (accountId: string) =>
+    admin.query<{ at: Date | null }>('select account_withdrawn_at as at from booking_restriction where account_id = $1', [accountId]).then((r) => r.rows.map((x) => iso(x.at)));
+
+  test('V-T32 ㉝-5 탈퇴 사건이 Kafka를 지나 그 계정의 제한 기록 모두에 처음 탈퇴한 때로 적히고, 다른 계정은 그대로다. 읽지 못한 사건은 사람 식별자 없이 보류되고 뒤 사건을 막지 않는다', async () => {
+    const [left, stays, last] = [randomUUID(), randomUUID(), randomUUID()];
+    for (const account of [left, left, stays, last]) await restrict(account);
+    await send({ ...withdrawal(left, '2026-11-19T01:00:00.000Z'), accountId: left.toUpperCase() }, ACCOUNTS_WITHDRAWN_TOPIC);
+    await send(withdrawal(left, '2026-11-20T01:00:00.000Z'), ACCOUNTS_WITHDRAWN_TOPIC);
+    await send({ ...withdrawal(stays, '2026-11-20T01:00:00.000Z'), withdrawnAt: '어제' }, ACCOUNTS_WITHDRAWN_TOPIC);
+    await send(withdrawal(last, '2026-11-20T02:00:00.000Z'), ACCOUNTS_WITHDRAWN_TOPIC);
+    await expect.poll(() => withdrawnAtOf(last), { timeout: 30_000, interval: 200 }).toEqual(['2026-11-20T02:00:00.000Z']);
+    await expect.poll(async () => (await admin.query<{ value: Buffer | null }>('select value from held_event where topic = $1', [ACCOUNTS_WITHDRAWN_TOPIC])).rows, { timeout: 30_000, interval: 200 }).toEqual([{ value: null }]);
+    expect(await withdrawnAtOf(left)).toEqual(['2026-11-19T01:00:00.000Z', '2026-11-19T01:00:00.000Z']);
+    expect(await withdrawnAtOf(stays)).toEqual([null]);
+  }, 90_000);
 });

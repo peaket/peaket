@@ -8,7 +8,7 @@
 // - 결제 결과 쪽 조립: Saga는 payment-result-e2e.int.test.ts와 같고(DrizzleSaga·OrderSagaRunner(승인 명령 기록 대역·손으로 부르는 타이머)), 반영 쓰임새는
 //   운영 main.ts와 같은 조립 함수 paymentResultApply(src/consumers.ts, 리뷰 고침 변이 검토)로 만든다. onOrderChanged는 불린 주문 ID를 적는 대역이다
 //   (운영 main.ts는 기다림 표 notify를 넘긴다).
-// - Kafka 메시지는 시험의 생산자가 직접 보낸다(trade.payments: 키 = 회차 ID, 값 = PaymentEvent JSON / trade.seats: 키 = 회차 ID, 값 = SeatEvent JSON).
+// - Kafka 메시지는 시험의 생산자가 직접 보낸다(trade.payments: 키 = 회차 ID, 값 = PaymentEvent JSON. 섞인 값 시험만 payment-svc의 인코더로 만든 Avro도 보낸다 / trade.seats: 키 = 회차 ID, 값 = SeatEvent JSON).
 // - 소비 진행은 브로커의 소비자 그룹 커밋 위치로 본다. 그룹 이름은 정본 글(peaket.purchase-svc-hold-ledger.<환경>·peaket.purchase-svc-order-saga.<환경>)을
 //   시험이 따로 적는다(운영 상수를 기대 값으로 쓰지 않는다).
 // - 소비자는 파일 전체가 하나를 나눠 쓴다(처음 부른 시험이 켠다). 시험 준비(주문 만들기 등)를 끝낸 뒤 켠다(뼈대 단계에서도 준비가 맞는지 드러나게).
@@ -59,6 +59,7 @@ import { accountActor, iso, newOrderInput } from './order-fixtures.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { seatEventKeyOf } from './seat-stream.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
+import { PAYMENT_EVENT_RECORD, paymentEventEncoderFromEnv } from '../../payment-svc/src/modules/payment/adapters/payment-events.js';
 import { paymentEventsReaderFromEnv } from '../src/modules/booking/adapters/payment-events-reader.js';
 import { seatEventsReaderFromEnv } from '../src/modules/inventory/adapters/seat-events-reader.js';
 
@@ -318,7 +319,10 @@ function directHeld(eventId: string, seatId: string, heldAtMs: number): Record<s
   };
 }
 
-const send = (topic: string, key: string, value: object) => producer.send({ topic, messages: [{ key, value: Buffer.from(JSON.stringify(value), 'utf8') }] });
+const send = (topic: string, key: string, value: object | Uint8Array) => producer.send({ topic, messages: [{ key, value: Buffer.from(value instanceof Uint8Array ? value : JSON.stringify(value)) }] });
+/** 지금 payment-svc가 내는 값 */
+const paymentEncoder = paymentEventEncoderFromEnv({ PEAKET_ENV: 'ci' });
+const avroPayment = (value: Record<string, unknown>) => paymentEncoder.encode(PAYMENTS, PAYMENT_EVENT_RECORD, value);
 
 const orderRow = async (id: string) =>
   (await q<{ status: string; failure_reason: string | null; payment_event_seq: string }>('select status, failure_reason, payment_event_seq::text as payment_event_seq from purchase_order where id = $1', [id]))[0];
@@ -423,6 +427,32 @@ describe('다시 온 사건·처리할 수 없는 사건', () => {
     expect(changed.filter((id) => id === p.o.id)).toHaveLength(0);
     expect(await heldOf(PAYMENTS, p.o.id)).toEqual([]);
     expect(await seatHoldRows(seatEvent)).toHaveLength(1);
+  }, 90_000);
+
+  test('ADR-0645 INT 옛 JSON 결제 사건과 새 Avro 사건이 한 파티션에 섞여 있어도 차례대로 이어서 반영한다. 한 주문의 사건이 두 꼴로 나뉘거나 같은 사건이 두 꼴로 와도 한 번씩이고 보류가 없다', async () => {
+    const w = await world();
+    const waiting = await reservedOrder(w, [w.refs[0]!, w.refs[1]!]);
+    const paid = await reservedOrder(w, [w.refs[2]!, w.refs[3]!]);
+    const declined = await reservedOrder(w, [w.refs[4]!]);
+    const approved = paymentEvent(paid);
+    await running();
+
+    // 회차 키가 같아 모두 한 파티션에 이 차례로 실린다
+    await send(PAYMENTS, w.eventId, paymentEvent(waiting, { type: 'AWAITING_DEPOSIT', result: 'WAITING_FOR_DEPOSIT', eventSeq: 1 }));
+    await send(PAYMENTS, w.eventId, avroPayment(approved));
+    await send(PAYMENTS, w.eventId, approved);
+    await send(PAYMENTS, w.eventId, avroPayment(paymentEvent(waiting, { eventSeq: 2 })));
+    await send(PAYMENTS, w.eventId, paymentEvent(declined, { type: 'FAILED', result: 'DECLINED', failureCategory: 'CARD_DECLINED' }));
+    await until(async () => (await orderRow(declined.o.id))?.status === 'FAILED', '마지막 사건의 주문 FAILED', 30_000, 100);
+    await until(() => drained(SAGA_GROUP, PAYMENTS), '결제 결과 그룹이 끝까지 커밋', 30_000, 500);
+
+    expect(await orderRow(waiting.o.id)).toEqual({ status: 'APPROVED', failure_reason: null, payment_event_seq: '2' });
+    expect(await historyCauses(waiting.o.id)).toEqual(['T1', 'T3', 'T4', 'T7', 'T10', 'T16']);
+    expect(await orderRow(paid.o.id)).toEqual({ status: 'APPROVED', failure_reason: null, payment_event_seq: '1' });
+    expect(await historyCauses(paid.o.id)).toEqual(['T1', 'T3', 'T4', 'T7', 'T9']);
+    expect(await issueJobs(paid.o.id)).toHaveLength(1);
+    expect(await orderRow(declined.o.id)).toEqual({ status: 'FAILED', failure_reason: 'CARD_DECLINED', payment_event_seq: '1' });
+    for (const { o } of [waiting, paid, declined]) expect(await heldOf(PAYMENTS, o.id)).toEqual([]);
   }, 90_000);
 
   test('처리할 수 없는 사건(amount가 빠진 결제 사건, accountId가 빠진 HELD)은 5회 [가정] 해 본 뒤 purchase DB held_event에 보류되고(결제는 주문 ID 키, HELD는 회차:좌석 키), 같은 회차의 바른 HELD(다른 좌석)는 막히지 않는다. 주문은 RESERVED 그대로 [ASVS v5.0.0-2.2.1] [ASVS v5.0.0-16.3.3]', async () => {
