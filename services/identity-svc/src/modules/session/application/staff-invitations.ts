@@ -5,22 +5,38 @@ import { CLOCK, type Clock } from '@peaket/platform';
 import { createHash } from 'node:crypto';
 import { STAFF_ASSIGNMENT_STORE, STAFF_PHONE_VERIFICATION, type StaffAssignmentRecord, type StaffAssignmentSelfView, type StaffAssignmentStore, type StaffPhoneVerification, type StaffRole } from '../domain/staff.js';
 
-// 두 동의 고지 문안과 그 판(ADR-0089, ADR-0362 결정 2). 줄마다 `이름: 내용`이고 줄바꿈으로 나눈다.
+// 두 동의 고지 문안과 그 판(ADR-0089, ADR-0362 결정 2). 이 판은 검표 담당과 현장 책임자의 것이다. 줄마다 `이름: 내용`이고 줄바꿈으로 나눈다.
 // 줄의 이름과 내용의 정본은 docs/planning/04-ia-flows-screens.md §3 SCR-050 ③④다. 문안을 바꾸면 판도 올린다(옛 판의 수락은 422 consent-version-outdated).
 export const STAFF_CONSENT_VERSION = 'staff-2026-11-23';
-export const STAFF_COLLECTION_NOTICE = [
+const STAFF_COLLECTION_NOTICE = [
   '목적: 현장 검표 배정과 스캔 기록',
   '항목: 계정 ID·닉네임·역할·스캔 기록',
   '보유: 회차 종료 뒤 1년',
   '거부권과 불이익: 배정 불가',
 ].join('\n');
-export const STAFF_PROVISION_NOTICE = [
-  '받는 자: 그 회차의 파트너',
-  '목적: 현장 인력 관리',
-  '항목: 닉네임·역할·수락 여부·스캔·예외 통과 건수',
-  '보유: 회차가 끝나고 1년까지(배정 원장과 같다)',
-  '거부권과 불이익: 배정 불가',
-].join('\n');
+const provisionNotice = (...roleRecords: readonly string[]): string =>
+  [
+    '받는 자: 그 회차의 파트너',
+    '목적: 현장 인력 관리',
+    '항목: 닉네임·역할·수락 여부·스캔·예외 통과 건수',
+    ...roleRecords,
+    '보유: 회차가 끝나고 1년까지(배정 원장과 같다)',
+    '거부권과 불이익: 배정 불가',
+  ].join('\n');
+
+export interface StaffConsents {
+  collection: string;
+  provision: string;
+  consentVersion: string;
+}
+const GATE_CONSENTS: StaffConsents = { collection: STAFF_COLLECTION_NOTICE, provision: provisionNotice(), consentVersion: STAFF_CONSENT_VERSION };
+/** 매표 담당만 판매 기록이 기획사에 보인다(ADR-0719 결정 6). 판을 따로 두어 나머지 역할의 글과 판은 그대로다 */
+const BOX_OFFICE_CONSENTS: StaffConsents = {
+  collection: STAFF_COLLECTION_NOTICE,
+  provision: provisionNotice('매표 기록: 처리한 판매·취소·재발권 수가 기획사에 보입니다'),
+  consentVersion: 'staff-box-2027-01-01',
+};
+const consentsFor = (role: StaffRole): StaffConsents => (role === 'box_office' ? BOX_OFFICE_CONSENTS : GATE_CONSENTS);
 
 export class StaffInvitationError extends Error {
   constructor(readonly code: 'INVITATION_INVALID' | 'EMAIL_MISMATCH' | 'EMAIL_UNVERIFIED' | 'PHONE_UNVERIFIED' | 'PHONE_UNAVAILABLE' | 'ASSIGNMENT_EXISTS' | 'CONSENT_REQUIRED' | 'CONSENT_OUTDATED' | 'LIMIT') {
@@ -36,7 +52,7 @@ export interface StaffInvitationView {
   validFrom: string;
   validUntil: string;
   invitedEmailMasked?: string;
-  consents: { collection: string; provision: string; consentVersion: string };
+  consents: StaffConsents;
 }
 
 export interface StaffAssignmentView {
@@ -86,7 +102,7 @@ export class StaffInvitations {
       validFrom: new Date(a.validFromMs).toISOString(),
       validUntil: new Date(a.validUntilMs).toISOString(),
       ...(maskEmail(a.inviteEmail) !== undefined ? { invitedEmailMasked: maskEmail(a.inviteEmail)! } : {}),
-      consents: { collection: STAFF_COLLECTION_NOTICE, provision: STAFF_PROVISION_NOTICE, consentVersion: STAFF_CONSENT_VERSION },
+      consents: consentsFor(a.role),
     };
   }
 
@@ -108,12 +124,13 @@ export class StaffInvitations {
     if (phone === 'UNAVAILABLE') throw new StaffInvitationError('PHONE_UNAVAILABLE');
     if (phone !== 'VERIFIED') throw new StaffInvitationError('PHONE_UNVERIFIED');
     if (i.consentCollection !== true || i.consentProvision !== true) throw new StaffInvitationError('CONSENT_REQUIRED');
-    if (i.consentVersion !== STAFF_CONSENT_VERSION) throw new StaffInvitationError('CONSENT_OUTDATED');
+    const { consentVersion } = consentsFor(invitation.role);
+    if (i.consentVersion !== consentVersion) throw new StaffInvitationError('CONSENT_OUTDATED');
     const r = await this.store.acceptInvitation({
       tokenHash: tokenHash(i.inviteToken),
       accountId: i.accountId,
       email: me.email,
-      consentVersion: STAFF_CONSENT_VERSION,
+      consentVersion,
       nowMs: this.clock.now(),
     });
     if (r.result === 'INVITATION_INVALID') throw new StaffInvitationError('INVITATION_INVALID');
