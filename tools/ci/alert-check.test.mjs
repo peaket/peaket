@@ -344,11 +344,15 @@ test('V-T16 표준 칸 목록에서 0.2를 빼거나 Envoy 설정에만 다른 �
   pushRule(secOn, SLO28D, 'slo-28d', alert('vt16_le_seconds_on', 'sum(rate(http_server_request_duration_seconds_bucket{le="0.2"}[5m])) / sum(rate(http_server_request_duration_seconds_count[5m])) < 0.99'));
   assertPass(secOn, '초 칸 0.2');
   const msOn = fixture(t);
-  pushRule(msOn, SLO28D, 'slo-28d', alert('vt16_le_ms_on', 'sum(rate(realtime_gw_batch_wait_ms_bucket{le="150"}[5m])) / sum(rate(realtime_gw_batch_wait_ms_count[5m])) < 0.99'));
+  pushRule(msOn, SLO28D, 'slo-28d', alert('vt16_le_ms_on', 'sum(rate(realtime_gw_batch_wait_ms_bucket{le="150.0"}[5m])) / sum(rate(realtime_gw_batch_wait_ms_count[5m])) < 0.99'));
   assertPass(msOn, '밀리초 칸 150(0.15초)');
   const msOff = fixture(t);
-  pushRule(msOff, SLO28D, 'slo-28d', alert('vt16_le_ms_off', 'sum(rate(realtime_gw_batch_wait_ms_bucket{le="151"}[5m])) / sum(rate(realtime_gw_batch_wait_ms_count[5m])) < 0.99'));
+  pushRule(msOff, SLO28D, 'slo-28d', alert('vt16_le_ms_off', 'sum(rate(realtime_gw_batch_wait_ms_bucket{le="151.0"}[5m])) / sum(rate(realtime_gw_batch_wait_ms_count[5m])) < 0.99'));
   assertBlocked(msOff, SLO28D, { name: 'vt16_le_ms_off', has: ['151'], only: true });
+  // Prometheus 3은 정수 칸을 "150.0"으로 바꿔 쌓는다. "150"으로 찾으면 아무 줄도 없어 실패 비율이 늘 0이 된다
+  const msWhole = fixture(t);
+  pushRule(msWhole, SLO28D, 'slo-28d', alert('vt16_le_whole', 'sum(rate(realtime_gw_batch_wait_ms_bucket{le="150"}[5m])) / sum(rate(realtime_gw_batch_wait_ms_count[5m])) < 0.99'));
+  assertBlocked(msWhole, SLO28D, { name: 'vt16_le_whole', has: ['150.0'], only: true });
   const bytes = fixture(t);
   pushRule(bytes, SLO28D, 'slo-28d', alert('vt16_le_bytes', 'sum(rate(http_response_size_bytes_bucket{le="1234"}[5m])) > 0'));
   assertPass(bytes, '바이트 히스토그램은 보지 않는다');

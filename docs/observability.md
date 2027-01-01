@@ -384,8 +384,8 @@ flowchart LR
   | --- | --- | --- | --- |
   | `hold` | purchase-svc `http_server_request_duration_seconds`(`route="/v1/events/{eventId}/holds"`, `method="POST"`) | `status_class="5xx"` | 99.95% |
   | `payment_accept` | 같은 지표(`route="/v1/orders/{orderId}/payment-acceptance"`, `method="POST"`) | `status_class="5xx"` | 99.95% |
-  | `payment_confirm` | payment-svc `payment_confirm_resolution_seconds`(경로 둘 모두) | 3초 넘김(전체 − `le="3"` 칸) | 99.95% |
-  | `seat_status` | realtime-gw `realtime_gw_batch_wait_ms` | 300ms 넘김(전체 − `le="300"` 칸). 서버의 묶음 대기만 보므로 화면까지 걸린 시간의 하한이다 | 99%(p99 300ms) |
+  | `payment_confirm` | payment-svc `payment_confirm_resolution_seconds`(경로 둘 모두) | 3초 넘김(전체 − `le="3.0"` 칸) | 99.95% |
+  | `seat_status` | realtime-gw `realtime_gw_batch_wait_ms` | 300ms 넘김(전체 − `le="300.0"` 칸). 서버의 묶음 대기만 보므로 화면까지 걸린 시간의 하한이다 | 99%(p99 300ms) |
   | `queue_entry` | queue-svc `http_server_request_duration_seconds`(`route="/v1/queues/{eventId}/entries"`, `method="POST"`) | `status_class="5xx"` | 99.9% |
   | `detail`·`queue_state` | 없음. CloudFront·CDN 지표를 가져오는 수집(INF-020)이 생기면 더한다. 그때까지 두 여정의 규칙·경보는 값이 없다 | — | 99.99%·99.95% |
 

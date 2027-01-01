@@ -425,6 +425,8 @@ export function inspect(root) {
         if (!Number.isFinite(v) || !canon.standard.some((x) => sameNumber(x, sec))) {
           add(`${where}: ${b.metric}의 le="${b.le}"가 표준 칸 목록(docs/observability.md §8 '히스토그램 버킷 구성')에 없다`);
         }
+        // Prometheus 3은 정수 칸을 "3.0"으로 바꿔 쌓는다. "3"으로 찾으면 한 줄도 잡지 못해 늦은 요청이 없는 것으로 셈한다
+        if (/^\d+$/.test(b.le)) add(`${where}: ${b.metric}의 le="${b.le}"는 저장소에 "${b.le}.0"으로 쌓여 잡히지 않는다. le="${b.le}.0"으로 적는다`);
       }
 
       // 이용자 식별값: labels 이름, by (…)·without (…) 이름, 라벨 값·주석 틀의 $labels

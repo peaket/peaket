@@ -64,7 +64,7 @@ spec:
         - record: peaket:slo_error_ratio:rate20s
           expr: |
             (
-                (sum(rate(payment_confirm_resolution_seconds_count[20s])) - sum(rate(payment_confirm_resolution_seconds_bucket{le="3"}[20s])))
+                (sum(rate(payment_confirm_resolution_seconds_count[20s])) - sum(rate(payment_confirm_resolution_seconds_bucket{le="3.0"}[20s])))
               / (sum(rate(payment_confirm_resolution_seconds_count[20s])) > 0)
               or vector(0)
             )
@@ -74,7 +74,7 @@ spec:
         - record: peaket:slo_error_ratio:rate20s
           expr: |
             (
-                (sum(rate(realtime_gw_batch_wait_ms_count[20s])) - sum(rate(realtime_gw_batch_wait_ms_bucket{le="300"}[20s])))
+                (sum(rate(realtime_gw_batch_wait_ms_count[20s])) - sum(rate(realtime_gw_batch_wait_ms_bucket{le="300.0"}[20s])))
               / (sum(rate(realtime_gw_batch_wait_ms_count[20s])) > 0)
               or vector(0)
             )
@@ -115,7 +115,7 @@ spec:
         - record: peaket:slo_error_ratio:rate25s
           expr: |
             (
-                (sum(rate(payment_confirm_resolution_seconds_count[25s])) - sum(rate(payment_confirm_resolution_seconds_bucket{le="3"}[25s])))
+                (sum(rate(payment_confirm_resolution_seconds_count[25s])) - sum(rate(payment_confirm_resolution_seconds_bucket{le="3.0"}[25s])))
               / (sum(rate(payment_confirm_resolution_seconds_count[25s])) > 0)
               or vector(0)
             )
@@ -125,7 +125,7 @@ spec:
         - record: peaket:slo_error_ratio:rate25s
           expr: |
             (
-                (sum(rate(realtime_gw_batch_wait_ms_count[25s])) - sum(rate(realtime_gw_batch_wait_ms_bucket{le="300"}[25s])))
+                (sum(rate(realtime_gw_batch_wait_ms_count[25s])) - sum(rate(realtime_gw_batch_wait_ms_bucket{le="300.0"}[25s])))
               / (sum(rate(realtime_gw_batch_wait_ms_count[25s])) > 0)
               or vector(0)
             )
@@ -166,7 +166,7 @@ spec:
         - record: peaket:slo_error_ratio:rate2m
           expr: |
             (
-                (sum(rate(payment_confirm_resolution_seconds_count[2m])) - sum(rate(payment_confirm_resolution_seconds_bucket{le="3"}[2m])))
+                (sum(rate(payment_confirm_resolution_seconds_count[2m])) - sum(rate(payment_confirm_resolution_seconds_bucket{le="3.0"}[2m])))
               / (sum(rate(payment_confirm_resolution_seconds_count[2m])) > 0)
               or vector(0)
             )
@@ -176,7 +176,7 @@ spec:
         - record: peaket:slo_error_ratio:rate2m
           expr: |
             (
-                (sum(rate(realtime_gw_batch_wait_ms_count[2m])) - sum(rate(realtime_gw_batch_wait_ms_bucket{le="300"}[2m])))
+                (sum(rate(realtime_gw_batch_wait_ms_count[2m])) - sum(rate(realtime_gw_batch_wait_ms_bucket{le="300.0"}[2m])))
               / (sum(rate(realtime_gw_batch_wait_ms_count[2m])) > 0)
               or vector(0)
             )
@@ -217,7 +217,7 @@ spec:
         - record: peaket:slo_error_ratio:rate5m
           expr: |
             (
-                (sum(rate(payment_confirm_resolution_seconds_count[5m])) - sum(rate(payment_confirm_resolution_seconds_bucket{le="3"}[5m])))
+                (sum(rate(payment_confirm_resolution_seconds_count[5m])) - sum(rate(payment_confirm_resolution_seconds_bucket{le="3.0"}[5m])))
               / (sum(rate(payment_confirm_resolution_seconds_count[5m])) > 0)
               or vector(0)
             )
@@ -227,7 +227,7 @@ spec:
         - record: peaket:slo_error_ratio:rate5m
           expr: |
             (
-                (sum(rate(realtime_gw_batch_wait_ms_count[5m])) - sum(rate(realtime_gw_batch_wait_ms_bucket{le="300"}[5m])))
+                (sum(rate(realtime_gw_batch_wait_ms_count[5m])) - sum(rate(realtime_gw_batch_wait_ms_bucket{le="300.0"}[5m])))
               / (sum(rate(realtime_gw_batch_wait_ms_count[5m])) > 0)
               or vector(0)
             )
@@ -268,7 +268,7 @@ spec:
         - record: peaket:slo_error_ratio:rate70m
           expr: |
             (
-                (sum(rate(payment_confirm_resolution_seconds_count[70m])) - sum(rate(payment_confirm_resolution_seconds_bucket{le="3"}[70m])))
+                (sum(rate(payment_confirm_resolution_seconds_count[70m])) - sum(rate(payment_confirm_resolution_seconds_bucket{le="3.0"}[70m])))
               / (sum(rate(payment_confirm_resolution_seconds_count[70m])) > 0)
               or vector(0)
             )
@@ -278,7 +278,7 @@ spec:
         - record: peaket:slo_error_ratio:rate70m
           expr: |
             (
-                (sum(rate(realtime_gw_batch_wait_ms_count[70m])) - sum(rate(realtime_gw_batch_wait_ms_bucket{le="300"}[70m])))
+                (sum(rate(realtime_gw_batch_wait_ms_count[70m])) - sum(rate(realtime_gw_batch_wait_ms_bucket{le="300.0"}[70m])))
               / (sum(rate(realtime_gw_batch_wait_ms_count[70m])) > 0)
               or vector(0)
             )
@@ -646,7 +646,7 @@ spec:
                   (
                     (
                         sum by (pg) (rate(payment_confirm_seconds_count[1m]))
-                      - sum by (pg) (rate(payment_confirm_seconds_bucket{le="2"}[1m]))
+                      - sum by (pg) (rate(payment_confirm_seconds_bucket{le="2.0"}[1m]))
                     ) / sum by (pg) (rate(payment_confirm_seconds_count[1m])) >= 0.01
                   )
                   or
@@ -864,7 +864,7 @@ spec:
               (
                 (
                     sum by (pg) (rate(payment_confirm_seconds_count[1m]))
-                  - sum by (pg) (rate(payment_confirm_seconds_bucket{le="2"}[1m]))
+                  - sum by (pg) (rate(payment_confirm_seconds_bucket{le="2.0"}[1m]))
                 ) / sum by (pg) (rate(payment_confirm_seconds_count[1m])) >= 0.01
               )
               or

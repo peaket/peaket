@@ -3,7 +3,7 @@
 // - realtime_gw_degraded == 1이면 for 0m으로 바로 SEV2
 // - realtime_gw_buffer_slow_connections / realtime_gw_connections >= 0.05가 30초면 SEV2(분모는 realtime_gw_connections)
 // - 묶음 대기 p99 150ms 경보는 경고(5분)이고, docs/observability.md §5 512행대로 histogram_quantile 대신
-//   le="150" 경계 칸의 비율(150ms 넘는 비율 > 1%)로 계산한다. Degraded 동안에는 realtime_gw_degraded가 갈음한다
+//   le="150.0" 경계 칸의 비율(150ms 넘는 비율 > 1%)로 계산한다. Degraded 동안에는 realtime_gw_degraded가 갈음한다
 // 실행(저장소 뿌리): node --test tools/ci/alert-rules.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -83,7 +83,7 @@ test('RG-02 묶음대기p99경보는_histogram_quantile대신_le150경계칸비�
   assert.equal(r.labels.severity, 'sev3', '묶음 대기 p99 경보는 SEV3 sev3다(SEV2 아님)');
   // 정본 docs/observability.md §5 512행: 지연 경보는 histogram_quantile 대신 경계 칸(le=150)의 비율로 쓴다
   assert.doesNotMatch(r.expr, /histogram_quantile/, 'histogram_quantile을 썼다(경계 칸 비율로 계산해야 한다)');
-  assert.match(r.expr, /realtime_gw_batch_wait_ms_bucket\{[^}]*le\s*=\s*["']150["']/, 'le="150" 경계 칸이 없다');
+  assert.match(r.expr, /realtime_gw_batch_wait_ms_bucket\{[^}]*le\s*=\s*["']150\.0["']/, 'le="150.0" 경계 칸이 없다');
   assert.match(r.expr, /realtime_gw_batch_wait_ms_count/, '분모가 realtime_gw_batch_wait_ms_count가 아니다');
   assert.match(r.expr, /\/\s*sum\(/, '경계 칸 비율(나눗셈)이 아니다');
   // 150ms 넘는 비율 > 1% (또는 150ms 이하 비율 < 99%)
