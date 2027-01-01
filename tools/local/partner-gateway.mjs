@@ -34,8 +34,8 @@ const PUBLIC_PREFIXES = [
 const IDENTITY_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:staff|staff-invitations)(?:\/|$)/;
 const TICKET_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:device-placements|flags|gate-status)(?:\/|$)/;
 const OPS_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:cancellation|live-snapshot|fraud-report|report|report-pace|recommendations)(?:\/|$)/;
-/** 매표소 판매 켜기와 판매 기록(ADR-0648·0692) */
-const PURCHASE_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:box-office(?:-sales)?|reserved-seats|reservable-seats|reserved-seat-releases|reserved-seat-schedule|invitations|invitation-cancellations)$/;
+/** 매표소 판매 켜기와 판매 기록(ADR-0648·0692), 유보석, 날짜별 판매표(ADR-0720) */
+const PURCHASE_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:box-office(?:-sales)?|daily-sales|reserved-seats|reservable-seats|reserved-seat-releases|reserved-seat-schedule|invitations|invitation-cancellations)$/;
 const PAYMENT_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:settlements|settlement-exports|settlement-compensation)(?:\/|$)/;
 const PAYMENT_PREFIXES = ['/v1/partner/payout-account', '/v1/partner/product-settlements', '/v1/partner/settlements'];
 
