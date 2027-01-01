@@ -7,6 +7,7 @@ import {
   ONSALE_WINDOW_BEFORE_MS,
   ONSALE_WINDOW_TICK_MS,
   ONSALE_WINDOW_UPCOMING_MS,
+  isTicketOpenInProgress,
   type OnsaleWindowGauge,
   onsaleWindowState,
 } from '../domain/onsale-window.js';
@@ -40,6 +41,7 @@ export class OnsaleWindowRefresher {
       const opens = await this.#deps.opens.list(now - (ONSALE_WINDOW_BEFORE_MS + ONSALE_WINDOW_AFTER_MS), now + ONSALE_WINDOW_UPCOMING_MS + ONSALE_WINDOW_BEFORE_MS + ONSALE_WINDOW_AFTER_MS + 1);
       const state = onsaleWindowState(opens, now);
       this.#deps.gauge.set(state.active, state.upcoming);
+      this.#deps.gauge.setOpen(isTicketOpenInProgress(opens, now) ? 1 : 0, now);
     } catch {
       // 다음 틱에 다시 한다(이전 게이지 유지)
     } finally {

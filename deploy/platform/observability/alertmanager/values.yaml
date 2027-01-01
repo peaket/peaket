@@ -71,6 +71,23 @@ config:
       - alertname
       group_wait: 0s
     - matchers:
+      - alertname="OnsaleSev2Page"
+      receiver: irm-oncall
+      group_by:
+      - event_id
+      - journey
+      - dependency
+      group_wait: 5s
+      group_interval: 1m
+    - matchers:
+      - alertname="AdmissionPauseHeld"
+      receiver: irm-oncall
+      group_by:
+      - alertname
+      group_wait: 5s
+      group_interval: 1m
+      repeat_interval: 10m
+    - matchers:
       - severity="sev1"
       receiver: evidence-collector
       continue: true
@@ -166,6 +183,16 @@ config:
     - journey=~".+"
     target_matchers:
     - severity="sev2"
+    equal:
+    - event_id
+    - journey
+  - source_matchers:
+    - severity="sev1"
+    - kind="slo"
+    - event_id=~".+"
+    - journey=~".+"
+    target_matchers:
+    - alertname="OnsaleSev2Page"
     equal:
     - event_id
     - journey

@@ -50,7 +50,7 @@ const STANDARD_BUCKETS_MS = [5, 10, 20, 50, 100, 150, 200, 250, 300, 500, 600, 8
 
 /**
  * Alertmanager 설정의 정본 꼴 대역(docs/observability.md §4 간격 표 SEV1·SEV2 group_wait 5초·group_interval 1분, SEV3 기본값,
- * §5 '첫 구현'의 묶기·억제·승인 대기 경로, 계획 §5 'Alertmanager 설정 꼴'). 경보 이름 경로는 Watchdog·OpsApprovalPending·OncallChannelTest 셋이다.
+ * §5 '첫 구현'의 묶기·억제·승인 대기 경로, 계획 §5 'Alertmanager 설정 꼴'). 경보 이름 경로는 Watchdog·OpsApprovalPending·OncallChannelTest·OnsaleSev2Page·AdmissionPauseHeld 다섯이다.
  */
 const ALERTMANAGER = {
   route: {
@@ -59,6 +59,8 @@ const ALERTMANAGER = {
       { matchers: ['alertname="Watchdog"'], receiver: 'deadman' },
       { matchers: ['alertname="OpsApprovalPending"'], receiver: 'irm-oncall' },
       { matchers: ['alertname="OncallChannelTest"'], receiver: 'irm-oncall' },
+      { matchers: ['alertname="OnsaleSev2Page"'], receiver: 'irm-oncall' },
+      { matchers: ['alertname="AdmissionPauseHeld"'], receiver: 'irm-oncall' },
       { matchers: ['severity="sev1"'], receiver: 'irm-oncall', group_by: ['event_id', 'journey', 'severity'], group_wait: '5s', group_interval: '1m' },
       { matchers: ['severity="sev2"'], receiver: 'slack-ops', group_by: ['event_id', 'journey', 'severity'], group_wait: '5s', group_interval: '1m' },
       { matchers: ['severity="sev3"'], receiver: 'github-tickets', group_by: ['kind', 'severity'] },

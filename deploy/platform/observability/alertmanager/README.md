@@ -31,7 +31,8 @@
 ## 묶기·억제·승인 대기
 
 - 경로마다 `group_by`를 둔다: SEV1·SEV2의 회차 경보는 `[event_id, journey, severity]`, 의존성 원인은 `[dependency, severity]`, 그 밖은 `[kind, severity]`. 경보 이름은 묶기 기준에 넣지 않는다(같은 회차·여정의 다른 경보를 한 알림으로 모은다).
-- `inhibit_rules` 하나: 예산 SEV1(`kind="slo"`, `event_id`·`journey`가 비어 있지 않음)이 같은 회차·여정의 SEV2를 누른다. 누르는 쪽의 `event_id`·`journey` 조건이 없으면 라벨 없는 SEV1이 라벨 없는 SEV2를 누르는 함정이 생긴다.
+- 온콜만 부르는 이름 경로 둘이 더 있다(ADR-0721): 오픈 중의 결제·입장 SEV2 `OnsaleSev2Page`, 풀리지 않은 입장 멈춤 `AdmissionPauseHeld`(10분마다 다시). 규칙은 `alerts/paging.yaml`이다.
+- `inhibit_rules` 둘. 첫째: 예산 SEV1(`kind="slo"`, `event_id`·`journey`가 비어 있지 않음)이 같은 회차·여정의 SEV2를 누른다. 누르는 쪽의 `event_id`·`journey` 조건이 없으면 라벨 없는 SEV1이 라벨 없는 SEV2를 누르는 함정이 생긴다.
 - `OpsApprovalPending`은 `Watchdog` 바로 뒤에서 IRM으로만 간다(2인 승인 대기 알림). `Watchdog`은 데드맨으로만 간다.
 - 심각도 sev1·sev2·sev3 경보는 `ops-svc` 받는 곳으로도 간다(Watchdog 바로 뒤, 경보 하나씩, 이어 감). ops-svc 콘솔 경보 기록이 이 웹훅과 목록 동기화로 접힌 줄(`foldedUnder`)을 채운다. 억제된 경보는 어느 받는 곳에도 오지 않으므로 목록 API를 30초마다 읽는다.
 - Slack 문구 틀은 `runbook_url`이 빈 경보에 '런북 없음'을 적고 알림은 그대로 보낸다.

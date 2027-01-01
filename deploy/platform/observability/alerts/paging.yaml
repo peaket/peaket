@@ -1,0 +1,51 @@
+# 담당자를 부르는 경보(ADR-0719 결정 2·3, ADR-0721). 정본: docs/observability.md §5 '호출하는 경보'.
+# 여기 둘은 severity none이고 Alertmanager가 이름으로 온콜에만 보낸다. 콘솔과 Slack에는 원래 경보나 관제 기록이 따로 간다.
+# 평가 간격 15초. 규칙 시험: deploy/platform/observability/test/paging.test.yaml, 경로 시험: tools/ci/alertmanager-config.test.mjs.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: paging
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: paging
+      interval: 15s
+      rules:
+        - alert: OnsaleSev2Page
+          # 결제와 입장에 생긴 SEV2만 고른다. 새 SEV2를 더할 때 결제·입장이면 여기에도 이름을 더한다(tools/ci/paging-alerts.test.mjs가 본다).
+          # 오픈이 진행 중이 아니라고 5분 [가정] 안에 확인했을 때만 부르지 않는다. 그 신호가 없거나 낡았으면 부른다
+          expr: |
+            max by (source_alert, event_id, journey, dependency) (label_replace(
+              ALERTS{alertstate="firing",severity="sev2",alertname=~"admission_leader_absent|admission_budget_reduction_executed|payment_confirm_pg_cause|payment_pg_throttled_first|payment_result_pull_failed|consumer_held_events_trade|throughput_drop_payment_accept"}
+              or ALERTS{alertstate="firing",severity="sev2",alertname=~"slo_onsale_slow_burn|slo_onsale_budget_exhausted",journey=~"queue_entry|payment_accept|payment_confirm"}
+              or ALERTS{alertstate="firing",severity="sev2",alertname="external_dependency_error_ratio_high",dependency=~"payment-gateway|human-check"}
+              or ALERTS{alertstate="firing",severity="sev2",alertname="gateway_pods_halved",deployment=~".+-gw-(queue|fan)-.+"},
+              "source_alert", "$1", "alertname", "(.+)"))
+            unless on () (
+              (max(onsale_open_active) == 0)
+              and on () (time() - max(onsale_open_checked_timestamp_seconds) < 300)
+            )
+          for: 0m
+          labels:
+            severity: none
+            kind: control
+          annotations:
+            summary: '티켓 오픈 중에 결제·입장 경보가 울렸다({{ $labels.source_alert }})'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/incident-criteria.md
+            dashboard_url: /d/peaket-onsale
+            description: 관제 콘솔의 경보 목록에서 같은 이름의 SEV2를 열어 그 경보의 런북을 따른다. 오픈 일정을 읽지 못해 부른 것일 수도 있다.
+        - alert: AdmissionPauseHeld
+          # 앞은 ops-svc가 지표를 보고 멈춘 채 둔 회차, 뒤는 입장 제어가 스스로 재는 지난 시간이다. ops-svc가 죽으면 뒤의 것으로 부른다.
+          # 60초 [가정]는 ops-svc가 확인하고(30초마다) 푸는 데 드는 시간이다
+          expr: max by (event_id) (ops_admission_pause_held) == 1 or max by (event_id) (admission_pause_overdue_seconds) > 60
+          for: 0m
+          labels:
+            severity: none
+            kind: control
+          annotations:
+            summary: 입장 멈춤이 끝날 시각이 지났는데 풀리지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-46.md
+            dashboard_url: /d/peaket-svc-admission-ctrl
+            description: 서버와 결제가 정상으로 보이지 않거나 확인하지 못해 멈춘 채로 두었다. 사람이 까닭을 보고 풀거나 늘린다(RB-46). 풀릴 때까지 다시 부른다.

@@ -1,0 +1,114 @@
+# 담당자를 부르는 경보의 합성 시계열 시험(C-T82 ②·C-T81 ⑪, ADR-0719 결정 2·3, ADR-0721).
+# 정본: docs/observability.md §5 '호출하는 경보'. 실행: node tools/ci/prom-rules.mjs test
+rule_files:
+  - deploy/platform/observability/alerts/paging.yaml
+evaluation_interval: 15s
+tests:
+  - name: 'C-T82 ② 오픈 중에 생긴 결제·입장 SEV2만 부르고, 좌석 잡기 SEV2와 SEV1은 여기서 부르지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'onsale_open_active{pod="a"}'
+        values: '1x8'
+      - series: 'onsale_open_checked_timestamp_seconds{pod="a"}'
+        values: '0+15x8'
+      - series: 'ALERTS{alertname="payment_pg_throttled_first",alertstate="firing",severity="sev2",kind="cause",dependency="payment-gateway",pg="TOSS"}'
+        values: '1x8'
+      - series: 'ALERTS{alertname="slo_onsale_slow_burn",alertstate="firing",severity="sev2",kind="slo",event_id="e1",journey="queue_entry"}'
+        values: '1x8'
+      - series: 'ALERTS{alertname="slo_onsale_slow_burn",alertstate="firing",severity="sev2",kind="slo",event_id="e1",journey="hold"}'
+        values: '1x8'
+      - series: 'ALERTS{alertname="slo_onsale_slow_burn",alertstate="pending",severity="sev2",kind="slo",event_id="e2",journey="queue_entry"}'
+        values: '1x8'
+      - series: 'ALERTS{alertname="external_dependency_error_ratio_high",alertstate="firing",severity="sev2",kind="cause",dependency="social-login"}'
+        values: '1x8'
+      - series: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing",severity="sev2",kind="cause",deployment="envoy-envoy-gateway-system-gw-queue-1a2b"}'
+        values: '1x8'
+      - series: 'ALERTS{alertname="ops_svc_unavailable",alertstate="firing",severity="sev1",kind="control"}'
+        values: '1x8'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: OnsaleSev2Page
+        exp_alerts:
+          - exp_labels: { severity: none, kind: control, source_alert: payment_pg_throttled_first, dependency: payment-gateway }
+            exp_annotations:
+              summary: '티켓 오픈 중에 결제·입장 경보가 울렸다(payment_pg_throttled_first)'
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/incident-criteria.md
+              dashboard_url: /d/peaket-onsale
+              description: 관제 콘솔의 경보 목록에서 같은 이름의 SEV2를 열어 그 경보의 런북을 따른다. 오픈 일정을 읽지 못해 부른 것일 수도 있다.
+          - exp_labels: { severity: none, kind: control, source_alert: slo_onsale_slow_burn, event_id: e1, journey: queue_entry }
+            exp_annotations:
+              summary: '티켓 오픈 중에 결제·입장 경보가 울렸다(slo_onsale_slow_burn)'
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/incident-criteria.md
+              dashboard_url: /d/peaket-onsale
+              description: 관제 콘솔의 경보 목록에서 같은 이름의 SEV2를 열어 그 경보의 런북을 따른다. 오픈 일정을 읽지 못해 부른 것일 수도 있다.
+          - exp_labels: { severity: none, kind: control, source_alert: gateway_pods_halved }
+            exp_annotations:
+              summary: '티켓 오픈 중에 결제·입장 경보가 울렸다(gateway_pods_halved)'
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/incident-criteria.md
+              dashboard_url: /d/peaket-onsale
+              description: 관제 콘솔의 경보 목록에서 같은 이름의 SEV2를 열어 그 경보의 런북을 따른다. 오픈 일정을 읽지 못해 부른 것일 수도 있다.
+
+  - name: 'C-T82 ② 오픈 중이 아니라고 방금 확인했으면 부르지 않고, 확인한 지 5분이 지나면 부른다'
+    interval: 15s
+    input_series:
+      - series: 'onsale_open_active{pod="a"}'
+        values: '0x40'
+      # 0초에 한 번 확인한 뒤 일정을 읽지 못한다
+      - series: 'onsale_open_checked_timestamp_seconds{pod="a"}'
+        values: '0x40'
+      - series: 'ALERTS{alertname="admission_leader_absent",alertstate="firing",severity="sev2",kind="control"}'
+        values: '1x40'
+    promql_expr_test:
+      - expr: 'count(ALERTS{alertname="OnsaleSev2Page",alertstate="firing"})'
+        eval_time: 4m45s
+        exp_samples: []
+      - expr: 'count(ALERTS{alertname="OnsaleSev2Page",alertstate="firing"})'
+        eval_time: 5m
+        exp_samples:
+          - value: 1
+
+  - name: 'C-T82 ② 오픈 신호가 아예 없어도 부른다'
+    interval: 15s
+    input_series:
+      - series: 'ALERTS{alertname="admission_leader_absent",alertstate="firing",severity="sev2",kind="control"}'
+        values: '1x4'
+    promql_expr_test:
+      - expr: 'count(ALERTS{alertname="OnsaleSev2Page",alertstate="firing"})'
+        eval_time: 30s
+        exp_samples:
+          - value: 1
+
+  - name: 'C-T81 ⑪ ops-svc가 멈춘 채 두었다고 알리면 바로 부르고, 풀리면 꺼진다'
+    interval: 15s
+    input_series:
+      - series: 'ops_admission_pause_held{pod="a",event_id="e1"}'
+        values: '_ _ 1 1 stale'
+      - series: 'admission_pause_overdue_seconds{pod="c",event_id="e1"}'
+        values: '0 0 15 30 0 0'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="AdmissionPauseHeld",alertstate="firing"}'
+        eval_time: 15s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="AdmissionPauseHeld",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="AdmissionPauseHeld",alertstate="firing",event_id="e1",kind="control",severity="none"}'
+            value: 1
+      - expr: 'ALERTS{alertname="AdmissionPauseHeld",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples: []
+
+  - name: 'C-T81 ⑪ ops-svc가 죽어 지표가 없으면 입장 제어가 잰 시간이 60초를 넘을 때 부른다'
+    interval: 15s
+    input_series:
+      - series: 'admission_pause_overdue_seconds{pod="c",event_id="e1"}'
+        values: '0 15 30 45 60 75'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="AdmissionPauseHeld",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="AdmissionPauseHeld",alertstate="firing"}'
+        eval_time: 1m15s
+        exp_samples:
+          - labels: 'ALERTS{alertname="AdmissionPauseHeld",alertstate="firing",event_id="e1",kind="control",severity="none"}'
+            value: 1

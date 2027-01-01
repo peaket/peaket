@@ -2,7 +2,7 @@
 # docs/verification.md V-T53 ①③⑤·V-T54 ③④⑥, docs/security/secrets-and-keys.md(주소·토큰은 설정에 적지 않고 파일에서 읽는다).
 # 받는 곳 여섯(irm-oncall·slack-ops·github-issues·deadman·evidence-collector·ops-svc)과 비밀 파일 아홉은
 # /etc/alertmanager/secrets/ 아래에 있다(INF-020·INF-040이 ExternalSecret으로 넣는다).
-# 경로 차례: Watchdog(데드맨) → ops-svc(콘솔 경보 기록, F-01-11-s5) → OpsApprovalPending(온콜) → 증거 수집기(SEV1·SEV2 cause·IncidentDeclared, 이어 감)
+# 경로 차례: Watchdog(데드맨) → ops-svc(콘솔 경보 기록, F-01-11-s5) → OpsApprovalPending·OncallChannelTest·OnsaleSev2Page·AdmissionPauseHeld(온콜) → 증거 수집기(SEV1·SEV2 cause·IncidentDeclared, 이어 감)
 #   → SEV1(IRM·Slack) → SEV2(Slack) → SEV3(티켓 중계). 심각도가 없거나 모르는 값은 맨 위 받는 곳(Slack)으로 간다.
 # ops-svc는 심각도 sev1·sev2·sev3만 받고 경보 하나씩(group_by ['...']) 이어 간다. Watchdog·OpsApprovalPending·심각도 없는 경보는 가지 않는다.
 # 억제된 경보는 Alertmanager가 어느 받는 곳에도 보내지 않는다. ops-svc가 목록 API를 30초마다 읽어 접힌 줄을 채운다(F-01-11-s5).
@@ -44,6 +44,21 @@ route:
       receiver: irm-oncall
       group_by: [alertname]
       group_wait: 0s
+    # 3-3. 티켓 오픈 중의 결제·입장 SEV2(ADR-0721): 온콜로만 보내고 여기서 멈춘다. 원래 SEV2 경보는 아래 경로로 콘솔과 Slack에 따로 간다.
+    - matchers:
+        - alertname="OnsaleSev2Page"
+      receiver: irm-oncall
+      group_by: [event_id, journey, dependency]
+      group_wait: 5s
+      group_interval: 1m
+    # 3-4. 끝날 시각이 지났는데 풀리지 않은 입장 멈춤(ADR-0721): 온콜로만 보내고, 풀릴 때까지 10분 [가정]마다 다시 부른다.
+    - matchers:
+        - alertname="AdmissionPauseHeld"
+      receiver: irm-oncall
+      group_by: [alertname]
+      group_wait: 5s
+      group_interval: 1m
+      repeat_interval: 10m
     # 4. 증거 수집기: SEV1, kind cause인 SEV2, 인시던트 선언 셋. 아래 경로로도 이어 간다(continue).
     - matchers:
         - severity="sev1"
@@ -118,6 +133,15 @@ inhibit_rules:
       - journey=~".+"
     target_matchers:
       - severity="sev2"
+    equal: [event_id, journey]
+  # 같은 일로 SEV1이 이미 사람을 불렀으면 SEV2로 또 부르지 않는다(ADR-0721)
+  - source_matchers:
+      - severity="sev1"
+      - kind="slo"
+      - event_id=~".+"
+      - journey=~".+"
+    target_matchers:
+      - alertname="OnsaleSev2Page"
     equal: [event_id, journey]
 
 # 받는 곳 여섯. 주소·토큰은 파일에서만 읽는다(글 주소·토큰 키를 쓰지 않는다).

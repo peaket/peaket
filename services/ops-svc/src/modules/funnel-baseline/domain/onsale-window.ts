@@ -18,6 +18,8 @@ export const ONSALE_WINDOW_UPCOMING_MS = 24 * 60 * 60_000;
 /** 게이지 포트(라벨 없음, 0/1) */
 export interface OnsaleWindowGauge {
   set(active: 0 | 1, upcoming: 0 | 1): void;
+  /** 티켓 오픈이 진행 중인지와 그것을 읽은 시각. 경보를 호출로 보낼지 가른다(ADR-0721). 읽은 시각이 낡으면 규칙이 호출하는 쪽으로 본다 */
+  setOpen(active: 0 | 1, checkedAtMs: number): void;
 }
 
 export interface OnsaleWindowState {
@@ -30,12 +32,12 @@ export const onsaleWindowStartMs = (opensAtMs: number): number => opensAtMs - ON
 
 /** 지금이 어느 대형·중형 회차의 반열린 창 [T−10분, T+60분) 안인가. scale=null·SMALL은 보지 않는다 */
 export function isOnsaleWindowActive(opens: readonly BaselineOnsaleOpen[], nowMs: number): boolean {
-  for (const o of opens) {
-    if (o.scale !== 'LARGE' && o.scale !== 'MEDIUM') continue;
-    const start = onsaleWindowStartMs(o.opensAtMs);
-    if (nowMs >= start && nowMs < o.opensAtMs + ONSALE_WINDOW_AFTER_MS) return true;
-  }
-  return false;
+  return isTicketOpenInProgress(opens.filter((o) => o.scale === 'LARGE' || o.scale === 'MEDIUM'), nowMs);
+}
+
+/** 지금이 어느 회차의 오픈·추가 오픈 창 안인가. 작은 회차도 결제와 입장이 막히면 사람이 바로 봐야 해서 규모를 가리지 않는다(ADR-0721) */
+export function isTicketOpenInProgress(opens: readonly BaselineOnsaleOpen[], nowMs: number): boolean {
+  return opens.some((o) => nowMs >= onsaleWindowStartMs(o.opensAtMs) && nowMs < o.opensAtMs + ONSALE_WINDOW_AFTER_MS);
 }
 
 /**

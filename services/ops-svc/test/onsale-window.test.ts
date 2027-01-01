@@ -136,6 +136,22 @@ describe('F011C ⑧ 온세일 윈도우 게이지', () => {
     expect(await h.values()).toEqual({ active: 0, upcoming: 0 });
   });
 
+  test('C-T82 ① 호출을 가르는 게이지는 규모와 관계없이 티켓 오픈이 진행 중인지와, 일정을 마지막으로 읽은 시각을 낸다. 읽지 못하면 시각이 그대로다', async () => {
+    const h = harness();
+    const read = async () => Object.fromEntries([...(await h.registry.metrics()).matchAll(/^onsale_open_(\w+) (\S+)$/gm)].map((m) => [m[1], Number(m[2])]));
+    expect(await read()).toEqual({ active: 0, checked_timestamp_seconds: 0 });
+    h.core.events = [open(1, NOW - 30 * MIN, 'SMALL')];
+    await h.refresher.tick();
+    expect(await read()).toEqual({ active: 1, checked_timestamp_seconds: NOW / 1000 });
+    h.core.events = [open(1, NOW - 60 * MIN, null)];
+    await h.refresher.tick();
+    expect(await read()).toEqual({ active: 0, checked_timestamp_seconds: NOW / 1000 });
+    h.core.fail = true;
+    h.clock.advance(MIN);
+    await h.refresher.tick();
+    expect(await read()).toEqual({ active: 0, checked_timestamp_seconds: NOW / 1000 });
+  });
+
   test('F011C ⑧-5 60초마다 한 번 돌고, 59_999ms에는 돌지 않으며 stop 뒤에는 돌지 않는다', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {

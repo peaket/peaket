@@ -58,7 +58,7 @@
 5. **경보 규칙과 경로를 시험한다(추천 적용)**: Workbook 4장의 세 층을 따른다.
    - 지표 시험: 서비스 템플릿 단위 시험에서 5xx 응답이 오류 카운터를, 409 경합 패배가 정상 분기 카운터를 올리는지 본다.
    - 규칙 시험: `promtool test rules`로 경보마다 경계 사례를 고정한다. 10배 바로 아래는 안 울림, 2분 창만 넘고 10초 창은 안 넘으면 안 울림, 둘 다 넘으면 울림, 결제 임박 원인, 위생 기준(20ms·26시간·30일·7일), 차례 전 입장 1건, 입력 없음, 차단 비율 경보를 넣는다.
-   - 경로 시험: `amtool config routes test`로 SEV1 → 온콜 호출·Slack, SEV2 → Slack·콘솔, SEV3 → GitHub Issues를 확인한다. 억제는 시험용 Alertmanager에 경보를 넣어 억제 결과를 본다 [보완].
+   - 경로 시험: `amtool config routes test`로 SEV1 → 온콜 호출·Slack, SEV2 → Slack·콘솔, SEV3 → GitHub Issues를 확인한다(2027-01-01부터 오픈 중의 결제·입장 SEV2는 온콜도, ADR-0719 결정 3·ADR-0721). 억제는 시험용 Alertmanager에 경보를 넣어 억제 결과를 본다 [보완].
    - 모든 경보 규칙에 `runbook_url`·`dashboard_url`이, SLO 경보에는 `explore_url`(결정 13)도 있는지 검사한다.
    - 경보 규칙과 Alertmanager 설정이 바뀌는 PR마다 CI에서 돌린다. 시험이 살아 있는지는 배수를 바꾸면 실패하는지로 본다(V-T9).
 6. **인시던트 선언 기준과 포스트모템 기준을 미리 정한다(소유자 결정 '명령 2·3·6부터', 나머지는 추천 적용)**:

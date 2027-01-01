@@ -278,16 +278,30 @@ test('OPS-140-S5-C1 ③ 경로 흉내: 심각도 있는 경보는 원래 받는 
     [{ alertname: 'S5Sev2', severity: 'sev2', kind: 'flow', event_id: 'e1', journey: 'hold' }, ['ops-svc', 'slack-ops']],
     [{ alertname: 'S5Sev3', severity: 'sev3', kind: 'hygiene' }, ['github-issues', 'ops-svc']],
     [{ alertname: 'IncidentDeclared', severity: 'sev1', kind: 'control' }, ['evidence-collector', 'irm-oncall', 'ops-svc', 'slack-ops']],
+    // 호출만 하는 두 경보(ADR-0721). 콘솔과 Slack에는 원래 경보와 관제 기록이 따로 간다
+    [{ alertname: 'OnsaleSev2Page', severity: 'none', kind: 'control', source_alert: 'payment_pg_throttled_first' }, ['irm-oncall']],
+    [{ alertname: 'AdmissionPauseHeld', severity: 'none', kind: 'control', event_id: 'e1' }, ['irm-oncall']],
   ];
   for (const [labels, want] of cases) assert.deepEqual(receiversOf(c, labels), want, labels.alertname);
 });
 
-test('OPS-140-S5-C1 ④ 억제 규칙은 그대로다(예산 SEV1이 같은 회차·여정의 SEV2를 누른다)', () => {
+test('OPS-140-S5-C1 ④ 예산 SEV1이 같은 회차·여정의 SEV2와 그 SEV2의 호출을 누른다', () => {
   assert.deepEqual(config().inhibit_rules, [
     {
       source_matchers: ['severity="sev1"', 'kind="slo"', 'event_id=~".+"', 'journey=~".+"'],
       target_matchers: ['severity="sev2"'],
       equal: ['event_id', 'journey'],
     },
+    {
+      source_matchers: ['severity="sev1"', 'kind="slo"', 'event_id=~".+"', 'journey=~".+"'],
+      target_matchers: ['alertname="OnsaleSev2Page"'],
+      equal: ['event_id', 'journey'],
+    },
   ]);
+});
+
+test('C-T82 ④ 풀리지 않은 입장 멈춤은 경보 이름으로 한데 묶어 10분마다 다시 부른다', () => {
+  const route = config().route.routes.find((r) => (r.matchers ?? []).some((m) => matcher(m)[2] === 'AdmissionPauseHeld'));
+  assert.deepEqual(route.group_by, ['alertname']);
+  assert.equal(route.repeat_interval, '10m');
 });
