@@ -44,6 +44,7 @@ export function readinessView(v: ReadinessView) {
     eventId: v.eventId,
     stage: v.stage,
     ...(v.schedule ? { schedule: scheduleView(v.schedule) } : {}),
+    ...(v.opening ? { opening: { opensAt: iso(v.opening.atMs), isExtra: v.opening.isExtra } } : {}),
     items: v.items.map((i) => ({ ...i })),
     preview: { ...v.preview },
     ...(v.window ? { judgeableFrom: iso(v.window.fromMs), judgeableUntil: iso(v.window.untilMs) } : {}),

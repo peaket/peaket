@@ -18,6 +18,7 @@ export {
   T0_FOCUS_MS,
   judgementAuditPayload,
   judgementWindowOf,
+  openingOf,
   previewOf,
   stageOf,
   type GoNoGoJudgement,

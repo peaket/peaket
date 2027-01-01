@@ -43,6 +43,16 @@ test('C-T25 No-Go를 기록하면 보내는 창이 열리고, 보내기 전에�
   assert.ok(dialog(s));
 });
 
+test('XO-T14 ⑤ 추가 오픈 앞에는 어느 오픈의 점검인지 알리고, 멈춰도 산 표와 순번이 그대로라고 적는다', async (t) => {
+  const extra = { ...noGo, opening: { opensAt: '2026-12-30T11:00:00.000Z', isExtra: true } };
+  const s = await openPage(t, { url: T30, role: 'operator', [`GET /v1/ops/events/${E}/readiness`]: ok(extra) });
+  await s.until(() => s.buttons('Go/No-Go 판정하기').length === 1, '판정 단추');
+  assert.match(s.text(), /12\/30\(수\) 20:00 KST 추가 오픈을 앞두고 첫 오픈과 같은 항목을 봅니다/);
+  assert.match(s.text(), /No-Go여도 추가 오픈은 저절로 멈추지 않습니다/);
+  assert.match(s.text(), /이미 산 표와 줄 선 사람의 순번은 그대로입니다/);
+  assert.match(s.text(), /이번 추가 오픈의 판정이 아직 없습니다/);
+});
+
 test('C-T80 ⑩ 문구를 고르면 다음 안내 시각을 함께 고를 수 있고, 고른 시각만 실어 보낸다', async (t) => {
   const s = await openHold(t);
   const select = (i) => dialog(s).querySelectorAll('select')[i];

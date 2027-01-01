@@ -26,6 +26,6 @@ export interface OpsReadinessItem {
   unit?: string;
   /** 값을 읽은 시각 */
   at?: string;
-  /** 확인할 수 없음의 까닭(source-unavailable·source-not-built·no-sample) */
+  /** 확인할 수 없음의 까닭(source-unavailable·source-not-built·no-sample·extra-open-not-forecast) */
   reason?: string;
 }

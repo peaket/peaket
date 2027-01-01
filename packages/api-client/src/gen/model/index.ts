@@ -1205,6 +1205,7 @@ export * from './opsReadiness';
 export * from './opsReadinessItem';
 export * from './opsReadinessItemGroup';
 export * from './opsReadinessItemStatus';
+export * from './opsReadinessOpening';
 export * from './opsReadinessPreview';
 export * from './opsReadinessPreviewVerdict';
 export * from './opsReadinessSchedule';

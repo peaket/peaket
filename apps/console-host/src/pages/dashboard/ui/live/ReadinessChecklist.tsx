@@ -37,6 +37,8 @@ export interface Readiness {
   eventId: string;
   stage: string;
   schedule?: { opensAt: string; saleEndsAt: string; entryOpensAt?: string; entryClosedAt?: string };
+  /** 점검하고 판정하는 오픈. 첫 오픈 뒤에는 추가 오픈이다(있을 때) */
+  opening?: { opensAt: string; isExtra: boolean };
   items: ReadinessItem[];
   preview: ReadinessPreview;
   judgeableFrom?: string;
@@ -85,6 +87,7 @@ const REASON_TEXT: Record<string, string> = {
   'source-unavailable': '값을 받지 못했습니다',
   'source-not-built': '저절로 확인하는 기능이 아직 없습니다. 담당자에게 직접 확인해 주세요',
   'no-sample': '최근 5분 표본이 없습니다',
+  'extra-open-not-forecast': '추가 오픈은 수요를 예측하지 않습니다',
 };
 
 function valueText(i: ReadinessItem): string {
@@ -125,10 +128,15 @@ function judgeWindowOf({ judgeableFrom, judgeableUntil }: Readiness, nowMs: numb
   return 'open';
 }
 
-function windowText({ judgeableFrom, judgeableUntil }: Readiness, state: JudgeWindow): string {
-  if (state === 'before') return `판정은 ${kstDateTime(judgeableFrom)}(오픈 30분 전)부터 할 수 있습니다.`;
-  if (state === 'closed') return `판정을 받는 시간이 ${kstDateTime(judgeableUntil)}(오픈 20분 전)에 끝났습니다. 판정이 없으면 No-Go로 봅니다. 그래도 오픈은 예정대로 열립니다.`;
-  return judgeableUntil ? `판정은 ${kst(judgeableUntil)}(오픈 20분 전)까지 받습니다. 그때까지 판정이 없으면 No-Go로 봅니다.` : '판정을 받는 시간을 알 수 없습니다.';
+/** 점검하는 오픈을 부르는 말 */
+const openingName = ({ opening }: Readiness): string => (opening?.isExtra ? '추가 오픈' : '오픈');
+
+function windowText(readiness: Readiness, state: JudgeWindow): string {
+  const { judgeableFrom, judgeableUntil } = readiness;
+  const name = openingName(readiness);
+  if (state === 'before') return `판정은 ${kstDateTime(judgeableFrom)}(${name} 30분 전)부터 할 수 있습니다.`;
+  if (state === 'closed') return `판정을 받는 시간이 ${kstDateTime(judgeableUntil)}(${name} 20분 전)에 끝났습니다. 판정이 없으면 No-Go로 봅니다. 그래도 ${name}은 예정대로 열립니다.`;
+  return judgeableUntil ? `판정은 ${kst(judgeableUntil)}(${name} 20분 전)까지 받습니다. 그때까지 판정이 없으면 No-Go로 봅니다.` : '판정을 받는 시간을 알 수 없습니다.';
 }
 
 function LastJudgement({ judgement }: { judgement: JudgementSummary }) {
@@ -167,13 +175,14 @@ function isNoGoStanding({ stage, preview, lastJudgement }: Readiness, judgeWindo
   return preview.verdict === 'no-go' || lastJudgement?.verdict === 'no-go';
 }
 
-function HoldNotice({ role, onHold }: Pick<ReadinessChecklistProps, 'role' | 'onHold'>) {
+function HoldNotice({ readiness, role, onHold }: Pick<ReadinessChecklistProps, 'readiness' | 'role' | 'onHold'>) {
   const isPhone = useLayout() === 'phone';
   return (
     <div className="col t-xs" style={{ gap: 8 }}>
       <p>
-        No-Go여도 오픈은 저절로 멈추지 않습니다. 늦추려면 대기열 들여보내기 멈춤과 대기실 공지를 보내야 합니다. 보낸 명령은 <Link to="/commands">운영 명령</Link>에서 봅니다.
+        No-Go여도 {openingName(readiness)}은 저절로 멈추지 않습니다. 늦추려면 대기열 들여보내기 멈춤과 대기실 공지를 보내야 합니다. 보낸 명령은 <Link to="/commands">운영 명령</Link>에서 봅니다.
       </p>
+      {readiness.opening?.isExtra ? <p>멈춰도 이미 산 표와 줄 선 사람의 순번은 그대로입니다. 빼 둔 좌석은 정한 시각에 풀리고, 멈춤이 풀릴 때까지 아무도 잡지 못합니다.</p> : null}
       {canJudge(role) && !isPhone ? (
         <button className="btn btn-danger btn-block" type="button" onClick={onHold}>
           들여보내기 멈춤과 공지 보내기
@@ -215,6 +224,7 @@ export function ReadinessChecklist({ readiness, role, onJudge, onHold, range, no
           </div>
         </div>
         <div className="widget-body" style={{ gap: 4 }}>
+          {r.opening?.isExtra ? <p className="t-sm">{`${kstDateTime(r.opening.opensAt)} 추가 오픈을 앞두고 첫 오픈과 같은 항목을 봅니다.`}</p> : null}
           {GROUPS.map(({ group, title }) => {
             const list = r.items.filter((i) => i.group === group);
             if (list.length === 0) return null;
@@ -258,10 +268,10 @@ export function ReadinessChecklist({ readiness, role, onJudge, onHold, range, no
           <p className="t-xs muted" id="w-gng-window">
             {windowText(r, judgeWindow)}
           </p>
-          {isNoGoStanding(r, judgeWindow) ? <HoldNotice role={role} onHold={onHold} /> : null}
+          {isNoGoStanding(r, judgeWindow) ? <HoldNotice readiness={r} role={role} onHold={onHold} /> : null}
           <div className="divider" />
           <h3 className="eyebrow">판정 기록</h3>
-          {r.lastJudgement ? <LastJudgement judgement={r.lastJudgement} /> : <p className="t-sm muted">이 회차의 판정이 아직 없습니다. 판정과 사유는 감사 로그에 남습니다.</p>}
+          {r.lastJudgement ? <LastJudgement judgement={r.lastJudgement} /> : <p className="t-sm muted">{r.opening?.isExtra ? '이번 추가 오픈의' : '이 회차의'} 판정이 아직 없습니다. 판정과 사유는 감사 로그에 남습니다.</p>}
         </div>
       </aside>
     </div>

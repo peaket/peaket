@@ -18,14 +18,29 @@ export interface SaleSchedule {
   readonly saleEndsAtMs: number;
   readonly entryOpensAtMs: number | null;
   readonly entryClosedAtMs: number | null;
+  /** 추가 오픈 시각(ADR-0707). 지난 것도 그대로 온다. 없거나 취소했으면 없다 */
+  readonly extraOpensAtMs?: number;
   /** 규모 등급. 원천이 주지 않으면 없다 */
   readonly scale?: 'LARGE' | 'MEDIUM' | 'SMALL';
   /** 회차별 1인 구매 한도. 원천이 주지 않으면 없다(부르는 쪽 기본값) */
   readonly perPersonLimit?: number;
 }
 
+/** 점검과 판정의 대상이 되는 오픈 하나 */
+export interface Opening {
+  readonly atMs: number;
+  /** 추가 오픈인가. 회차의 첫 오픈이면 거짓이다 */
+  readonly isExtra: boolean;
+}
+
+/** 지금 준비하거나 지켜보는 오픈. 첫 오픈의 집중 단계가 끝나면 추가 오픈이다(추가 오픈은 첫 오픈 뒤에만 정할 수 있다) */
+export function openingOf(s: SaleSchedule, nowMs: number): Opening {
+  const isExtra = s.extraOpensAtMs !== undefined && nowMs >= s.opensAtMs + T0_FOCUS_MS;
+  return isExtra ? { atMs: s.extraOpensAtMs!, isExtra } : { atMs: s.opensAtMs, isExtra: false };
+}
+
 /**
- * 지금 단계. 입장 창(entryOpensAt 이상·entryClosedAt 미만)이 먼저이고, 그 밖은 판매 시각으로 정한다.
+ * 지금 단계. 추가 오픈의 30분 전부터 10분 뒤까지는 첫 오픈과 같은 단계다. 입장 창(entryOpensAt 이상·entryClosedAt 미만)이 먼저이고, 그 밖은 판매 시각으로 정한다.
  * 판매 시작 30분 전보다 앞이거나 입장이 끝난 뒤는 활성 회차가 아니다(none, d5 §7.2 '대상 없음').
  */
 export function stageOf(s: SaleSchedule, nowMs: number): Stage {
@@ -33,17 +48,21 @@ export function stageOf(s: SaleSchedule, nowMs: number): Stage {
     if (s.entryClosedAtMs === null || nowMs < s.entryClosedAtMs) return 'entry';
     return 'none';
   }
-  if (nowMs < s.opensAtMs - READINESS_CHECK_FROM_MS) return 'none';
-  if (nowMs < s.opensAtMs) return 't30';
-  if (nowMs < s.opensAtMs + T0_FOCUS_MS) return 't0';
+  const { atMs, isExtra } = openingOf(s, nowMs);
+  if (nowMs < atMs - READINESS_CHECK_FROM_MS) return isExtra ? 'live' : 'none';
+  if (nowMs < atMs) return 't30';
+  if (nowMs < atMs + T0_FOCUS_MS) return 't0';
   if (nowMs < s.saleEndsAtMs) return 'live';
   return 'after';
 }
 
-/** 판정 창 [판매 시작 − 30분, 판매 시작 − 20분](두 끝 포함) */
-export function judgementWindowOf(s: SaleSchedule): { fromMs: number; untilMs: number } {
-  return { fromMs: s.opensAtMs - READINESS_CHECK_FROM_MS, untilMs: s.opensAtMs - JUDGE_UNTIL_BEFORE_MS };
+/** 판정 창 [그 오픈 − 30분, 그 오픈 − 20분](두 끝 포함) */
+export function judgementWindowOf({ atMs }: Opening): { fromMs: number; untilMs: number } {
+  return { fromMs: atMs - READINESS_CHECK_FROM_MS, untilMs: atMs - JUDGE_UNTIL_BEFORE_MS };
 }
+
+/** 그 오픈을 두고 한 판정인가. 첫 오픈의 Go가 추가 오픈의 판정으로 보이면 점검하지 않은 오픈을 점검한 것으로 읽는다 */
+export const isJudgementOf = (opening: Opening, judgedAtMs: number): boolean => !opening.isExtra || judgedAtMs >= judgementWindowOf(opening).fromMs;
 
 export const ITEM_GROUPS = ['required', 'recommended', 'display'] as const;
 export type ItemGroup = (typeof ITEM_GROUPS)[number];
@@ -58,7 +77,7 @@ export interface ReadinessItem {
   readonly value?: number;
   readonly unit?: string;
   readonly at?: string;
-  /** 확인할 수 없음의 까닭: source-unavailable(원천을 못 읽음)·source-not-built(원천 기능 전)·no-sample(빈 결과·NaN·5분 넘게 표본 없음) */
+  /** 확인할 수 없음의 까닭: source-unavailable(원천을 못 읽음)·source-not-built(원천 기능 전)·no-sample(빈 결과·NaN·5분 넘게 표본 없음)·extra-open-not-forecast(추가 오픈은 수요를 예측하지 않는다) */
   readonly reason?: string;
 }
 
@@ -128,6 +147,9 @@ export function demandForecastItem(forecast: Forecast, scale: SaleSchedule['scal
   const fits = SCALE_ORDER.indexOf(forecast.suggestedScale) <= SCALE_ORDER.indexOf(scale);
   return { ...base, status: fits ? 'pass' : 'fail', value: forecast.expectedUpper, at: new Date(forecast.computedAtMs).toISOString() };
 }
+
+/** 추가 오픈은 수요를 예측하지 않는다. 첫 오픈의 예측으로 재면 이미 지난 몰림을 두고 판정한다 */
+export const EXTRA_OPEN_FORECAST_ITEM: ReadinessItem = { key: 'demand-forecast', group: 'recommended', status: 'unknown', reason: 'extra-open-not-forecast' };
 
 export interface ReadinessPreview {
   readonly verdict: 'go' | 'no-go';

@@ -11,12 +11,13 @@
  */
 import type { OpsGoNoGoJudgementSummary } from './opsGoNoGoJudgementSummary';
 import type { OpsReadinessItem } from './opsReadinessItem';
+import type { OpsReadinessOpening } from './opsReadinessOpening';
 import type { OpsReadinessPreview } from './opsReadinessPreview';
 import type { OpsReadinessSchedule } from './opsReadinessSchedule';
 import type { OpsReadinessStage } from './opsReadinessStage';
 
 /**
- * 회차 단계와 T-30분 점검(F-03-3 OPS-380, ADR-0371). stage: t30 T-30분 점검(판매 시작 30분 전부터), t0 T=0 집중(시작부터 10분), live 판매 진행 중, after 온세일 종료 후, entry 공연 당일 입장, none 활성 회차 아님(판매 설정 없음 포함). judgeableUntil은 판정 창의 끝(판매 시작 20분 전)이고 그때까지 판정이 없으면 No-Go로 본다
+ * 회차 단계와 T-30분 점검(F-03-3 OPS-380, ADR-0371). stage: t30 T-30분 점검(판매 시작이나 추가 오픈 30분 전부터), t0 T=0 집중(그 시각부터 10분), live 판매 진행 중, after 온세일 종료 후, entry 공연 당일 입장, none 활성 회차 아님(판매 설정 없음 포함). judgeableUntil은 판정 창의 끝(판매 시작 20분 전)이고 그때까지 판정이 없으면 No-Go로 본다
  */
 export interface OpsReadiness {
   eventId: string;
@@ -24,9 +25,11 @@ export interface OpsReadiness {
   schedule?: OpsReadinessSchedule;
   items: OpsReadinessItem[];
   preview: OpsReadinessPreview;
-  /** 판정 창의 시작(판매 시작 30분 전) */
+  /** 지금 점검하고 판정하는 오픈. 첫 오픈 10분 뒤부터는 추가 오픈이다(있을 때). 판정 창과 마지막 판정도 이 오픈의 것이다(ADR-0719 결정 4, ADR-0721). 판매 설정이 없으면 없다 */
+  opening?: OpsReadinessOpening;
+  /** 판정 창의 시작(그 오픈 30분 전) */
   judgeableFrom?: string;
-  /** 판정 창의 끝(판매 시작 20분 전) */
+  /** 판정 창의 끝(그 오픈 20분 전) */
   judgeableUntil?: string;
   lastJudgement?: OpsGoNoGoJudgementSummary;
 }

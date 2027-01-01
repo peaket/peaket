@@ -3,14 +3,18 @@
 import { randomUUID } from 'node:crypto';
 import {
   demandForecastItem,
+  EXTRA_OPEN_FORECAST_ITEM,
+  isJudgementOf,
   itemsForScale,
   judgementWindowOf,
+  openingOf,
   previewOf,
   ReadinessSourceUnavailable,
   stageOf,
   type GoNoGoJudgement,
   type JudgementStore,
   type LatestForecasts,
+  type Opening,
   type ReadinessItem,
   type ReadinessPreview,
   type ReadinessProbe,
@@ -23,6 +27,8 @@ export interface ReadinessView {
   readonly eventId: string;
   readonly stage: Stage;
   readonly schedule?: SaleSchedule;
+  /** 점검하고 판정하는 오픈(첫 오픈이나 추가 오픈) */
+  readonly opening?: Opening;
   readonly items: readonly ReadinessItem[];
   readonly preview: ReadinessPreview;
   readonly window?: { fromMs: number; untilMs: number };
@@ -62,13 +68,14 @@ export class ReadinessService {
   /** 위젯 흐름의 점검 항목. 판매 설정을 못 읽으면 규모를 모르는 회차로 본다(항목을 빼 주지 않는다) */
   async checklist(eventId: string, nowMs: number): Promise<{ items: ReadinessItem[]; preview: ReadinessPreview }> {
     const [items, schedule] = await Promise.all([this.deps.probe.check(nowMs), this.deps.schedules.get(eventId).catch(() => undefined)]);
-    return checklistOf(await this.#withForecast(items, eventId, schedule), schedule);
+    return checklistOf(await this.#withForecast(items, { eventId, schedule, nowMs }), schedule);
   }
 
   /** 예측을 읽지 못해도 나머지 점검은 보인다 */
-  async #withForecast(items: readonly ReadinessItem[], eventId: string, schedule: SaleSchedule | undefined): Promise<readonly ReadinessItem[]> {
+  async #withForecast(items: readonly ReadinessItem[], { eventId, schedule, nowMs }: { eventId: string; schedule: SaleSchedule | undefined; nowMs: number }): Promise<readonly ReadinessItem[]> {
     if (!this.deps.forecasts) return items;
-    const item = await this.deps.forecasts.latest(eventId).then(
+    const isExtraOpen = schedule !== undefined && openingOf(schedule, nowMs).isExtra;
+    const item = isExtraOpen ? EXTRA_OPEN_FORECAST_ITEM : await this.deps.forecasts.latest(eventId).then(
       (forecast) => demandForecastItem(forecast, schedule?.scale),
       (): ReadinessItem => ({ key: 'demand-forecast', group: 'recommended', status: 'unknown', reason: 'source-unavailable' }),
     );
@@ -79,12 +86,14 @@ export class ReadinessService {
   async view(eventId: string): Promise<ReadinessView> {
     const nowMs = this.deps.now();
     const [schedule, items, lastJudgement] = await Promise.all([this.deps.schedules.get(eventId), this.deps.probe.check(nowMs), this.deps.judgements.last(eventId)]);
+    const opening = schedule ? openingOf(schedule, nowMs) : undefined;
     return {
       eventId,
       stage: schedule ? stageOf(schedule, nowMs) : 'none',
-      ...(schedule ? { schedule, window: judgementWindowOf(schedule) } : {}),
-      ...checklistOf(await this.#withForecast(items, eventId, schedule), schedule),
-      ...(lastJudgement ? { lastJudgement } : {}),
+      ...(schedule ? { schedule } : {}),
+      ...(opening ? { opening, window: judgementWindowOf(opening) } : {}),
+      ...checklistOf(await this.#withForecast(items, { eventId, schedule, nowMs }), schedule),
+      ...(lastJudgement && (!opening || isJudgementOf(opening, lastJudgement.judgedAtMs)) ? { lastJudgement } : {}),
     };
   }
 
@@ -96,9 +105,9 @@ export class ReadinessService {
     const nowMs = this.deps.now();
     const schedule = await this.deps.schedules.get(eventId);
     if (!schedule) throw new JudgementRejected('not-found', '판매 설정이 없는 회차입니다');
-    const w = judgementWindowOf(schedule);
-    if (nowMs < w.fromMs || nowMs > w.untilMs) throw new JudgementRejected('judgement-window-closed', '판정은 판매 시작 30분 전부터 20분 전까지 받습니다');
-    const { items, preview } = checklistOf(await this.#withForecast(await this.deps.probe.check(nowMs), eventId, schedule), schedule);
+    const w = judgementWindowOf(openingOf(schedule, nowMs));
+    if (nowMs < w.fromMs || nowMs > w.untilMs) throw new JudgementRejected('judgement-window-closed', '판정은 오픈이나 추가 오픈의 30분 전부터 20분 전까지 받습니다');
+    const { items, preview } = checklistOf(await this.#withForecast(await this.deps.probe.check(nowMs), { eventId, schedule, nowMs }), schedule);
     const reasons: Record<string, string> = {};
     for (const key of preview.failedRecommended) {
       const r = input.recommendedReasons[key]?.trim();

@@ -27,15 +27,19 @@ export const OpsReadiness = zod.object({
   "value": zod.number().optional().describe('잰 값(있을 때)'),
   "unit": zod.string().optional().describe('값의 단위(ms·ratio·requests 등)'),
   "at": zod.iso.datetime({"offset":true}).optional().describe('값을 읽은 시각'),
-  "reason": zod.string().optional().describe('확인할 수 없음의 까닭(source-unavailable·source-not-built·no-sample)')
+  "reason": zod.string().optional().describe('확인할 수 없음의 까닭(source-unavailable·source-not-built·no-sample·extra-open-not-forecast)')
 }).describe('T-30분 점검 항목 하나(F-03-3 OPS-380, ADR-0371 결정 2·3). key는 영문 소문자·-이고 화면 글자는 화면이 만든다. 기준 숫자는 싣지 않는다(정본 docs/features/control-tower.md §2를 따른 서버 상수). status: pass 통과, fail 실패, unknown 확인할 수 없음(원천을 못 읽음·빈 결과·NaN·5분 넘게 표본 없음, 필수면 실패로 센다), not-in-env 이 환경에 없음(local·ci·demo의 클라우드 전용 항목, 판정에서 뺀다), deferred 판정 보류(CDN 적중률의 요청 수 부족), display-only 표시만(판정에 들지 않는다)')),
   "preview": zod.object({
   "verdict": zod.enum(['go', 'no-go']),
   "failedRequired": zod.array(zod.string()),
   "failedRecommended": zod.array(zod.string())
 }).describe('지금 판정 미리 보기. 필수 중 fail·unknown은 failedRequired, 권고 중 fail은 failedRecommended, failedRequired가 있으면 no-go(ADR-0371 결정 3)'),
-  "judgeableFrom": zod.iso.datetime({"offset":true}).optional().describe('판정 창의 시작(판매 시작 30분 전)'),
-  "judgeableUntil": zod.iso.datetime({"offset":true}).optional().describe('판정 창의 끝(판매 시작 20분 전)'),
+  "opening": zod.object({
+  "opensAt": zod.iso.datetime({"offset":true}),
+  "isExtra": zod.boolean().describe('추가 오픈이면 참')
+}).optional().describe('지금 점검하고 판정하는 오픈. 첫 오픈 10분 뒤부터는 추가 오픈이다(있을 때). 판정 창과 마지막 판정도 이 오픈의 것이다(ADR-0719 결정 4, ADR-0721). 판매 설정이 없으면 없다'),
+  "judgeableFrom": zod.iso.datetime({"offset":true}).optional().describe('판정 창의 시작(그 오픈 30분 전)'),
+  "judgeableUntil": zod.iso.datetime({"offset":true}).optional().describe('판정 창의 끝(그 오픈 20분 전)'),
   "lastJudgement": zod.object({
   "judgementId": zod.uuid(),
   "verdict": zod.enum(['go', 'no-go']),
@@ -45,7 +49,7 @@ export const OpsReadiness = zod.object({
   "judgedAt": zod.iso.datetime({"offset":true}),
   "sequence": zod.int().describe('같은 회차 안에서 1씩 느는 판정 순번(재판정은 다음 순번)')
 }).optional().describe('회차의 마지막 Go/No-Go 판정(판정자는 싣지 않는다)')
-}).describe('회차 단계와 T-30분 점검(F-03-3 OPS-380, ADR-0371). stage: t30 T-30분 점검(판매 시작 30분 전부터), t0 T=0 집중(시작부터 10분), live 판매 진행 중, after 온세일 종료 후, entry 공연 당일 입장, none 활성 회차 아님(판매 설정 없음 포함). judgeableUntil은 판정 창의 끝(판매 시작 20분 전)이고 그때까지 판정이 없으면 No-Go로 본다')
+}).describe('회차 단계와 T-30분 점검(F-03-3 OPS-380, ADR-0371). stage: t30 T-30분 점검(판매 시작이나 추가 오픈 30분 전부터), t0 T=0 집중(그 시각부터 10분), live 판매 진행 중, after 온세일 종료 후, entry 공연 당일 입장, none 활성 회차 아님(판매 설정 없음 포함). judgeableUntil은 판정 창의 끝(판매 시작 20분 전)이고 그때까지 판정이 없으면 No-Go로 본다')
 
 export type OpsReadiness = zod.input<typeof OpsReadiness>;
 export type OpsReadinessOutput = zod.output<typeof OpsReadiness>;

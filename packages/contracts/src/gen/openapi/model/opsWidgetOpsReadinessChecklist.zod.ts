@@ -23,7 +23,7 @@ export const OpsWidgetOpsReadinessChecklist = zod.object({
   "value": zod.number().optional().describe('잰 값(있을 때)'),
   "unit": zod.string().optional().describe('값의 단위(ms·ratio·requests 등)'),
   "at": zod.iso.datetime({"offset":true}).optional().describe('값을 읽은 시각'),
-  "reason": zod.string().optional().describe('확인할 수 없음의 까닭(source-unavailable·source-not-built·no-sample)')
+  "reason": zod.string().optional().describe('확인할 수 없음의 까닭(source-unavailable·source-not-built·no-sample·extra-open-not-forecast)')
 }).describe('T-30분 점검 항목 하나(F-03-3 OPS-380, ADR-0371 결정 2·3). key는 영문 소문자·-이고 화면 글자는 화면이 만든다. 기준 숫자는 싣지 않는다(정본 docs/features/control-tower.md §2를 따른 서버 상수). status: pass 통과, fail 실패, unknown 확인할 수 없음(원천을 못 읽음·빈 결과·NaN·5분 넘게 표본 없음, 필수면 실패로 센다), not-in-env 이 환경에 없음(local·ci·demo의 클라우드 전용 항목, 판정에서 뺀다), deferred 판정 보류(CDN 적중률의 요청 수 부족), display-only 표시만(판정에 들지 않는다)')),
   "preview": zod.object({
   "verdict": zod.enum(['go', 'no-go']),

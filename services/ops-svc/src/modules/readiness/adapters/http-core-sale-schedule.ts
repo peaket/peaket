@@ -19,6 +19,8 @@ export function scheduleOf(body: unknown): SaleSchedule | undefined {
   const entryOpensAtMs = optionalMs(b.entryOpensAtMs);
   const entryClosedAtMs = optionalMs(b.entryClosedAtMs);
   if (!finiteMs(b.opensAtMs) || !finiteMs(b.saleEndsAtMs) || entryOpensAtMs === false || entryClosedAtMs === false) return undefined;
+  const extraOpensAtMs = optionalMs(b.extraOpenAtMs);
+  if (extraOpensAtMs === false) return undefined;
   const limit = b.perPersonLimit;
   // 원천이 없으면 기본값을 쓰고, 있는데 양의 정수가 아니면 모양 오류로 닫는다.
   if (limit !== undefined && limit !== null && !(Number.isInteger(limit) && (limit as number) > 0)) return undefined;
@@ -27,6 +29,7 @@ export function scheduleOf(body: unknown): SaleSchedule | undefined {
     saleEndsAtMs: b.saleEndsAtMs,
     entryOpensAtMs,
     entryClosedAtMs,
+    ...(extraOpensAtMs !== null ? { extraOpensAtMs } : {}),
     ...(b.scale === 'LARGE' || b.scale === 'MEDIUM' || b.scale === 'SMALL' ? { scale: b.scale } : {}),
     ...(typeof limit === 'number' ? { perPersonLimit: limit } : {}),
   };
