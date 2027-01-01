@@ -7,6 +7,7 @@ import { saleNotStartedText, type SaleNotStarted } from '@/shared/lib/sale-start
 import { BoxOfficeShare } from '@/widgets/box-office-share';
 import { freshnessOf, LIVE_STALE_FAILURES } from '../model/live-poll';
 import { liveValuesOf, type SaleRound } from '../model/live';
+import { DailySalesCard } from './DailySalesCard';
 import { MinuteSalesCard } from './MinuteSalesCard';
 import { RefreshBadge } from './RefreshBadge';
 import { RoundSection } from './RoundSection';
@@ -101,6 +102,7 @@ function RoundTally({ productionId, rounds, selected, keep }: RoundTallyProps) {
           </p>
         </>
       )}
+      {hasNoTallyYet ? null : <DailySalesCard key={selected.eventId} eventId={selected.eventId} />}
     </RoundSection>
   );
 }

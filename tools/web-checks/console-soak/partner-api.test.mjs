@@ -62,6 +62,16 @@ test('FE-T27 ⑨-2 판매 현황은 계약에 있는 칸만 쓰고 필수 칸의
   }
 });
 
+test('FE-T27 ⑨-7 날짜별 판매표도 계약의 필수 칸을 채운다', async () => {
+  for (const { eventId } of (await overview()).events) {
+    const res = await ask(`/v1/partner/events/${eventId}/daily-sales`);
+    assert.equal(res.status, 200, eventId);
+    const body = await res.json();
+    assert.deepEqual(Object.keys(body).sort(), propertiesOf('PartnerDailySales').sort());
+    for (const key of requiredOf('PartnerDailySalesRow')) assert.ok(key in body.days[0], key);
+  }
+});
+
 test('FE-T27 ⑨-3 분당 판매는 처음부터 계약의 상한만큼이고 1분씩 이어져 지금에 닿는다', async () => {
   const points = (await snapshot(NOW)).soldPerMinute;
   assert.equal(points.length, canon.minutePoints);

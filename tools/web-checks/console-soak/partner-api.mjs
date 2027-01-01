@@ -75,6 +75,12 @@ function snapshot(eventIndex, nowMs) {
   };
 }
 
+/** 날짜별 판매표. 화면을 연 때 한 번만 묻는다 */
+const dailySales = (eventId, nowMs) => {
+  const counts = { soldCount: 120, soldAmount: 18_000_000, canceledCount: 4, canceledAmount: 600_000, invitationIssuedCount: 0, invitationEndedCount: 0 };
+  return { eventId, asOf: new Date(nowMs).toISOString(), days: [{ date: '2026-12-16', ...counts }], total: counts, allTime: counts };
+};
+
 /**
  * 공연 개요와 회차의 판매 현황. 그 밖의 경로·회차·공연은 맡지 않아 503이 된다
  * @param {() => number} [now] 지금 시각(ms)
@@ -82,4 +88,5 @@ function snapshot(eventIndex, nowMs) {
 export const partnerLiveHandlers = (now = Date.now) => [
   http.get(`*/v1/partner/productions/${PARTNER_PRODUCTION_ID}`, () => HttpResponse.json(overview)),
   ...EVENT_IDS.map((eventId, index) => http.get(`*/v1/partner/events/${eventId}/live-snapshot`, () => HttpResponse.json(snapshot(index, now())))),
+  ...EVENT_IDS.map((eventId) => http.get(`*/v1/partner/events/${eventId}/daily-sales`, () => HttpResponse.json(dailySales(eventId, now())))),
 ];

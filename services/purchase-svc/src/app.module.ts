@@ -4,6 +4,7 @@
 import { type DynamicModule, type MiddlewareConsumer, Module, type NestModule, RequestMethod } from '@nestjs/common';
 import type { Database, HotPathMetrics, HotRedis } from '@peaket/platform';
 import { BoxOfficeModule, type BoxOfficeParts } from './modules/box-office/index.js';
+import { type DailySales, DailySalesModule } from './modules/daily-sales/index.js';
 import { ReservedSeatsModule, type ReservedSeatsParts } from './modules/reserved-seats/index.js';
 import { AttendeeExportModule } from './modules/booking/attendee-export.module.js';
 import { FanReadModule } from './modules/fan-read/index.js';
@@ -95,6 +96,8 @@ export class AppModule implements NestModule {
       boxOffice?: Pick<BoxOfficeParts, 'office' | 'sales' | 'claims' | 'exchanges' | 'refundOps'>;
       /** 유보석과 초대권(ADR-0710~0712). 매표소와 같은 조건에서 연다 */
       reservedSeats?: Pick<ReservedSeatsParts, 'board' | 'usage' | 'reserve' | 'manage' | 'invitations' | 'tickets'>;
+      /** 날짜별 판매표(ADR-0720). 회차의 주인을 읽는 길이 매표소와 같아 같은 조건에서 연다 */
+      dailySales?: DailySales;
       /** 핫패스 구간 진단(BAT-027). 없으면 계측하지 않는다 */
       hotPath?: HotPathMetrics;
       /**
@@ -153,6 +156,7 @@ export class AppModule implements NestModule {
         ...(o.fanRead ? [FanReadModule.register(o.fanRead)] : []),
         ...(o.boxOffice ? [BoxOfficeModule.register(o.boxOffice)] : []),
         ...(o.reservedSeats ? [ReservedSeatsModule.register(o.reservedSeats)] : []),
+        ...(o.dailySales ? [DailySalesModule.register(o.dailySales)] : []),
       ],
     };
   }

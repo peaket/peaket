@@ -117,6 +117,7 @@ import {
 import { businessCalendarFromEnv, fanReauthGateFromEnv, fanReauthResultLogger, requireOpsInternalToken } from './refund-wiring.js';
 import { type BoxOfficeWiring, wireBoxOffice } from './box-office-wiring.js';
 import { wireReservedSeats } from './reserved-seats-wiring.js';
+import { DailySales, DrizzleDailySales } from './modules/daily-sales/index.js';
 import { DrizzleWalkupSaleStore, walkupStaffHandlers, walkupStaffServiceDefinition } from './modules/box-office/index.js';
 import { startPurchaseGrpcServer } from './grpc-server.js';
 import { AuthorityDataReads, authorityDataHandlers, DrizzleAuthorityOrders, purchaseAuthorityPackage } from './modules/authority-data/index.js';
@@ -838,6 +839,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       ...(database ? { fanRead: { database } } : {}),
       ...(boxOffice ? { boxOffice: boxOffice.parts } : {}),
       ...(reservedSeats ? { reservedSeats: reservedSeats.parts } : {}),
+      ...(database && boxOffice ? { dailySales: new DailySales({ owners: boxOffice.owners, reader: new DrizzleDailySales({ database }), clock: systemClock }) } : {}),
       hotPath,
       funnel,
       admission: {

@@ -2,7 +2,7 @@
 import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
 import { queryOptions } from '@tanstack/react-query';
-import type { PartnerEventCancellationStatus } from '@/shared/api/partner-live';
+import type { PartnerEventCancellationStatus, SalesPeriod } from '@/shared/api/partner-live';
 import { isProblem, problemName } from '@/shared/api/problem';
 
 const live = () => import('@/shared/api/partner-live');
@@ -37,6 +37,14 @@ export const eventCompensationQuery = (eventId: string) =>
     queryKey: apiKey('/v1/partner/events/{eventId}/settlement-compensation', { params: { eventId } }),
     queryFn: async ({ signal }) => (await live()).getEventCompensation(eventId, signal),
     ...FRESHNESS.decision,
+  });
+
+/** 날짜별 판매표. 서버가 1분마다 새로 센다 */
+export const dailySalesQuery = (eventId: string, period: SalesPeriod) =>
+  queryOptions({
+    queryKey: apiKey('/v1/partner/events/{eventId}/daily-sales', { params: { eventId }, query: { ...period } }),
+    queryFn: async ({ signal }) => (await live()).getPartnerEventDailySales(eventId, period, signal),
+    ...FRESHNESS.account,
   });
 
 /** 공연 결과(확정 집계) */

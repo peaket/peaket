@@ -18,6 +18,10 @@ export const SAVE = `PUT ${BASE}/sale-policy`;
 export const LISTS = `GET ${BASE}/sale-eligibility-lists`;
 export const UPLOAD = `POST ${BASE}/sale-eligibility-lists`;
 export const REMOVE = (key) => `DELETE ${BASE}/sale-eligibility-lists/${key}`;
+export const DAILY_SALES = (eventId) => `GET /v1/partner/events/${eventId}/daily-sales`;
+export const salesCountsOf = (soldCount = 0, soldAmount = 0, canceledCount = 0, canceledAmount = 0, invitationIssuedCount = 0, invitationEndedCount = 0) => ({ soldCount, soldAmount, canceledCount, canceledAmount, invitationIssuedCount, invitationEndedCount });
+/** 아직 판 것이 없는 회차의 날짜별 판매표. 판매 현황을 여는 시험의 바탕 답이다 */
+const noSalesYet = (eventId) => ok({ eventId, asOf: '2027-01-02T03:00:00.000Z', days: [], total: salesCountsOf(), allTime: salesCountsOf() });
 export const LIVE = (eventId) => `GET /v1/partner/events/${eventId}/live-snapshot`;
 export const CANCELLATION = (eventId) => `GET /v1/partner/events/${eventId}/cancellation`;
 /** 이 서버 요청이 몇 번 갔는가 */
@@ -96,9 +100,10 @@ export async function openPage(t, { pathname, file, params = {}, search = '', ro
   };
   return s;
 }
-export function openEvent(t, tab, { id = PRODUCTION, ...rest } = {}) {
+export function openEvent(t, tab, { id = PRODUCTION, routes = {}, ...rest } = {}) {
   const [path, file] = PAGES[tab];
-  return openPage(t, { pathname: `/events/${id}${path}`, file: `events/[id]/${file}`, params: { id }, ...rest });
+  const dailySales = tab === 'live' ? { [DAILY_SALES(R1)]: noSalesYet(R1), [DAILY_SALES(R2)]: noSalesYet(R2) } : {};
+  return openPage(t, { pathname: `/events/${id}${path}`, file: `events/[id]/${file}`, params: { id }, routes: { ...dailySales, ...routes }, ...rest });
 }
 
 /* ---------- 찾기 ---------- */

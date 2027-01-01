@@ -1,8 +1,8 @@
 // 실시간 판매 현황(SCR-026)과 공연 결과·부정 예매 조치(SCR-027).
-import type { PartnerRecommendation, PartnerSalesPace, PartnerSalesStage, PartnerTierPace } from '@peaket/api-client/model';
+import type { PartnerDailySales, PartnerRecommendation, PartnerSalesPace, PartnerSalesStage, PartnerTierPace } from '@peaket/api-client/model';
 import { load } from './files.ts';
 
-export type { PartnerRecommendation, PartnerSalesPace, PartnerSalesStage, PartnerTierPace };
+export type { PartnerDailySales, PartnerRecommendation, PartnerSalesPace, PartnerSalesStage, PartnerTierPace };
 
 /** GET /v1/partner/events/{eventId}/live-snapshot 200(openapi LiveSnapshot). 응답마다 전체 상태다 */
 export interface PartnerLiveSnapshot {
@@ -32,6 +32,17 @@ export interface PartnerLiveSnapshot {
 export async function getPartnerLiveSnapshot(eventId: string, signal?: AbortSignal): Promise<PartnerLiveSnapshot> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request<PartnerLiveSnapshot>(OPERATIONS.getPartnerEventLiveSnapshot, { params: { eventId }, signal });
+}
+
+/** 날짜별 판매표의 기간. 첫날과 마지막 날을 넣는다(YYYY-MM-DD, 한국 시각). 비우면 그쪽 끝이 없다 */
+export interface SalesPeriod {
+  from?: string;
+  to?: string;
+}
+
+export async function getPartnerEventDailySales(eventId: string, period: SalesPeriod, signal?: AbortSignal): Promise<PartnerDailySales> {
+  const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request<PartnerDailySales>(OPERATIONS.getPartnerEventDailySales, { params: { eventId }, query: { ...period }, signal });
 }
 
 /** openapi PartnerSalesReport.byTier[] */

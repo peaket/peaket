@@ -73,6 +73,7 @@ const SCHEMAS = {
   '/v1/partner/productions/{id}/sale-eligibility-lists': 'ListPartnerSaleEligibilityListsResponse',
   '/v1/partner/events/{id}/reserved-seats': 'GetPartnerEventReservedSeatsResponse',
   '/v1/partner/events/{id}/extra-opens': 'ListPartnerEventExtraOpensResponse',
+  '/v1/partner/events/{id}/daily-sales': 'GetPartnerEventDailySalesResponse',
   '/v1/partner/events/{id}/live-snapshot': 'GetPartnerEventLiveSnapshotResponse',
   '/v1/partner/events/{id}/staff': 'ListPartnerEventStaffResponse',
   '/v1/partner/events/{id}/gate-status': 'GetPartnerEventGateStatusResponse',

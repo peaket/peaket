@@ -95,6 +95,8 @@ export const layoutOf = () => ({
 
 const PRODUCTION_PATH = `/v1/partner/productions/${LIVE_PRODUCTION}`;
 const EVENT_PATH = `/v1/partner/events/${LIVE_EVENT.eventId}`;
+/** 날짜별 판매표의 하루와 합계(자릿수가 많은 값으로 표의 폭을 본다) */
+const DAILY_COUNTS = { soldCount: 1204, soldAmount: 180_600_000, canceledCount: 21, canceledAmount: 3_150_000, invitationIssuedCount: 12, invitationEndedCount: 1 };
 const id = (n) => `0190f3a1-7c2e-7a00-8000-000000000${n}`;
 
 const production = (over) => ({ productionId: LIVE_PRODUCTION, title: 'LUMEN 라이브 공연', eventCount: 1, saleReview: 'APPROVED', hasApprovalHistory: true, rejectionReason: null, suspensionReasonCode: null, firstOpenAt: '2026-10-14T11:00:00.000Z', saleStatus: 'ON_SALE', pgPrimary: 'TOSS', payoutHoldReason: null, ...over });
@@ -168,6 +170,7 @@ export const partnerRoutes = {
     startsAt: LIVE_EVENT.startsAt,
   },
   [`${EVENT_PATH}/extra-opens`]: { items: [] },
+  [`${EVENT_PATH}/daily-sales`]: () => ({ eventId: LIVE_EVENT.eventId, asOf: new Date().toISOString(), days: [{ date: '2026-10-14', ...DAILY_COUNTS }], total: DAILY_COUNTS, allTime: DAILY_COUNTS }),
   [`${EVENT_PATH}/live-snapshot`]: () => ({ asOf: new Date().toISOString(), nextUpdateAt: new Date(Date.now() + 60_000).toISOString(), sold: 1204, remaining: 1196, projectedSoldOutAt: null, waiting: 9214, queueEntries: 48_000, sections: [{ sectionId: 'R1', remaining: 700 }, { sectionId: 'S1', remaining: 496 }], soldPerMinute: [{ minute: '2026-10-14T11:00:00.000Z', sold: 120 }, { minute: '2026-10-14T11:01:00.000Z', sold: 84 }] }),
   [`${EVENT_PATH}/staff`]: { items: [{ assignmentId: '0190f3a1-7c2e-7a00-8000-000000000501', eventId: LIVE_EVENT.eventId, nickname: '도윤', role: 'gate_lead', status: 'ASSIGNED' }], nextCursor: null },
   [`${EVENT_PATH}/gate-status`]: { devices: [{ deviceId: '0190f3a1-7c2e-7a00-8000-000000000801', name: '동문-04', placement: { gateZone: '동문', mode: 'IN', version: 1 }, ready: true, packageSeq: 3, lastSyncAt: '2026-10-25T08:59:00.000Z', pendingUploads: 0, staffLoggedIn: true }, { deviceId: '0190f3a1-7c2e-7a00-8000-000000000802', name: '예비-01', ready: false, pendingUploads: 0 }], ticketsByZone: { 동문: 1200, 서문: 1088 }, entriesByZone: { 동문: 812 }, rejectsByReason: {}, openFlags: 0, boothCount: 2, overrideCount: 1 },
