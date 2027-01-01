@@ -151,6 +151,13 @@ describe('오류의 err', () => {
     expect(busy).toMatchObject({ level: 'warn', status: 429, err: { type: 'server-busy' }, sampleRate: 1 });
   });
 
+  test('NFR001_정한대로기다리게한503도_정상분기라info이고_표시없는503은error다', async () => {
+    s = await start();
+    await s.inject({ method: 'GET', url: '/v1/demo/planned-wait' });
+    await s.inject({ method: 'GET', url: '/v1/demo/unavailable/given' });
+    expect(s.requests().map((l) => [l.level, l.status])).toEqual([['info', 503], ['error', 503]]);
+  });
+
   test('ADR0069_라우터앞에서끝난요청도_unmatched줄하나를_응답과같은traceId로남긴다', async () => {
     s = await start();
     const res = await s.inject({ method: 'GET', url: '/v1/x/%E0%A4%A' });

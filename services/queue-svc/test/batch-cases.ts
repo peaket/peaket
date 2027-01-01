@@ -317,7 +317,8 @@ export function batchCases(label: string, make: () => Promise<BatchWorld>) {
       await w.passWindow();
       await w.publishNone(eventId);
       const e = await failure(run({ preverifyToken: early(), entryRequestId: rq }));
-      expect(e.code).toBe('BATCHING');
+      // 정한 기다림이 아니라 잃은 결과를 되살리는 장애다. 화면의 답은 같고 실패로 센다
+      expect(e.code).toBe('BATCH_REPAIRING');
       expect(e.retryAfterSeconds).toBeGreaterThanOrEqual(1);
       expect(await w.marker(eventId, 'repair:1')).not.toBeNull();
       expect((await w.dupOf(PID, eventId)).value).toMatch(/^BATCH:1:/);

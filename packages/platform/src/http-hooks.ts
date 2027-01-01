@@ -191,8 +191,9 @@ export function installHttpHooks(
       ? { traceId: state.ctx.traceId, ...(state.ctx.spanId ? { spanId: state.ctx.spanId } : {}) }
       : undefined;
     observeRequestDuration(metrics, labels, Math.max(0, now - state.startedMs) / 1000, exemplar);
-    if (status >= 500) metrics.errors.inc(labels);
-    else if (state.normalBranch) metrics.businessRejections.inc(labels);
+    // 낸 곳이 정상 분기라고 표시한 5xx(오픈 직후 묶음의 정한 기다림)는 오류가 아니다. SLI가 이 카운터로 가른다(docs/observability.md §4 NFR-001)
+    if (state.normalBranch) metrics.businessRejections.inc(labels);
+    else if (status >= 500) metrics.errors.inc(labels);
     if (state.onSendMs !== undefined) hotPath?.observe('http.serialize', Math.max(0, now - state.onSendMs) / 1000);
     hotPath?.observe('http.total', Math.max(0, now - state.startedMs) / 1000);
   };

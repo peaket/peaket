@@ -135,7 +135,7 @@ export class PlatformMetrics {
   readonly requestDuration: Histogram<(typeof DONE_LABELS)[number]>;
   /** 처리 중 요청 수(OTel http.server.active_requests). 처리 중에는 상태 코드를 모른다 */
   readonly activeRequests: Gauge<(typeof ACTIVE_LABELS)[number]>;
-  /** 5xx 응답 */
+  /** 5xx 응답. 정상 분기로 표시한 것은 businessRejections다 */
   readonly errors: Counter<(typeof DONE_LABELS)[number]>;
   /** 정상 분기로 표시한 Problem으로 답한 응답(예: 좌석 경합 409, guidelines §2) */
   readonly businessRejections: Counter<(typeof DONE_LABELS)[number]>;
@@ -165,7 +165,7 @@ export class PlatformMetrics {
     });
     this.errors = new Counter({
       name: 'http_server_errors_total',
-      help: '5xx로 답한 HTTP 요청 수',
+      help: '5xx로 답한 HTTP 요청 수. 정상 분기로 표시한 것은 뺀다',
       labelNames: DONE_LABELS,
       registers,
     });

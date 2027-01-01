@@ -101,6 +101,10 @@ test('V-T51 ⑤ 회차 상태는 진행 회차마다 여정별 0·1이고 원천
   runGroups('slo-onsale.test.yaml', 'V-T51 ⑤', { evaluation: '5s', interval: '5s' });
 });
 
+test('V-T51 ⑨ 정한 대로 기다리게 한 503은 진입 실패가 아니고, 그 사이의 진짜 503은 희석되지 않는다', () => {
+  runGroups('slo-onsale.test.yaml', 'V-T51 ⑨', { evaluation: '5s', interval: '5s' });
+});
+
 test('V-T20 ④ 긁기 흔들림과 빠진 표본이 있어도 20초 창이 비지 않고 10배 경계를 지킨다', () => {
   // 1초 칸은 흔들림(±1초)을 놓을 자리다. 표본은 5초 ±1초마다 하나이고, 빠진 자리는 '_'다
   const [g] = runGroups('slo-onsale.test.yaml', 'V-T20 ④', { evaluation: '5s', interval: '1s' });

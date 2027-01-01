@@ -4,13 +4,13 @@ import { createService, fakeClock } from '@peaket/platform';
 import { createHmac } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { TestSeedSealer } from '@peaket/shuffle';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { HmacArrivalCookies } from '../src/modules/entry/adapters/arrival-cookie.js';
 import { HmacQueueTokens } from '../src/modules/entry/adapters/hmac-tokens.js';
 import { type MemoryEntryStore, MemoryEventSchedules } from '../src/modules/entry/adapters/memory-entry-store.js';
 import { ENTRY_STORE } from '../src/modules/entry/domain/ports.js';
-import type { EventSchedule } from '../src/modules/entry/domain/queue.js';
+import { type EventSchedule, QueueStoreUnavailable } from '../src/modules/entry/domain/queue.js';
 import { ACCOUNT, DEVICE, newEvent, newRequest, OTHER_ACCOUNT, openSchedule, PID, preverifyToken, recordingRisk, tokens } from './support.js';
 
 let svc: Awaited<ReturnType<typeof createService>>;
@@ -374,5 +374,33 @@ describe('Q-T41 ⑥ 사전 검증 토큰이 없거나 남의 것이면 대기표
       nothingLeft(id, label);
     }
     await firstNumberStillFree(id);
+  });
+});
+
+describe('진입의 503과 SLI(NFR-001, docs/observability.md §4)', () => {
+  const COUNTERS = ['http_server_errors_total', 'http_server_business_rejections_total'] as const;
+  /** 진입 경로의 5xx를 오류와 정상 분기로 나눈 수 */
+  async function entry5xx(): Promise<number[]> {
+    const text = (await svc.management.inject({ method: 'GET', url: '/metrics' })).payload;
+    return COUNTERS.map((name) => {
+      const line = text.split('\n').find((l) => l.startsWith(`${name}{`) && l.includes('route="/v1/queues/{eventId}/entries"') && l.includes('status_class="5xx"'));
+      return Number(line?.split(' ').at(-1) ?? 0);
+    });
+  }
+
+  test('V-T51 오픈 직후 묶음 구간에 기다리게 한 503은 오류가 아니고, 저장소 장애의 503은 오류다', async () => {
+    const before = await entry5xx();
+    const waiting = await event({ openBatch: true, opensAtMs: NOW - 500 });
+    const r = await enter(waiting, entryBody(waiting));
+    expect([r.statusCode, JSON.parse(r.payload).type.split('/').pop(), Number(r.headers['retry-after']) >= 1]).toEqual([503, 'batching', true]);
+    expect((await entry5xx()).map((n, i) => n - before[i]!)).toEqual([0, 1]);
+
+    const store = svc.app.get<MemoryEntryStore>(ENTRY_STORE);
+    const down = vi.spyOn(store, 'preempt').mockRejectedValue(new QueueStoreUnavailable(new Error('down')));
+    const open = await event({ openBatch: false });
+    const failed = await enter(open, entryBody(open));
+    down.mockRestore();
+    expect([failed.statusCode, JSON.parse(failed.payload).type.split('/').pop()]).toEqual([503, 'dependency-unavailable']);
+    expect((await entry5xx()).map((n, i) => n - before[i]!)).toEqual([1, 1]);
   });
 });

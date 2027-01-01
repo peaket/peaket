@@ -39,13 +39,15 @@ const EntryBody = z.object({ preverifyToken: z.string().max(4096), deviceId: z.s
 /** Redis 키의 해시 태그 안에 들어가는 값(회차 ID·pid)의 모양 */
 const KEY_PART = /^[A-Za-z0-9_-]{1,64}$/;
 
-const PROBLEM: Record<EntryError['code'], { status: number; type: string; title: string }> = {
+const PROBLEM: Record<EntryError['code'], { status: number; type: string; title: string; normalBranch?: true }> = {
   NOT_FOUND: { status: 404, type: 'queue-not-found', title: '이 회차의 대기열이 열리지 않았습니다' },
   NOT_OPEN: { status: 409, type: 'queue-not-open', title: '아직 예매가 열리지 않았습니다' },
   SALE_ENDED: { status: 410, type: 'sale-ended', title: '판매 시간이 끝났습니다' },
   // 엣지 응답이 퍼지기 전에 원본에 온 진입(HOT-010, ADR-0122·0214)
   SOLD_OUT: { status: 410, type: 'sold-out', title: '매진되었습니다' },
-  BATCHING: { status: 503, type: 'batching', title: '순서를 정하는 중입니다. 잠시 뒤 다시 시도해 주세요' },
+  // 정한 기다림이라 진입 실패로 세지 않는다(docs/observability.md §4 NFR-001)
+  BATCHING: { status: 503, type: 'batching', title: '순서를 정하는 중입니다. 잠시 뒤 다시 시도해 주세요', normalBranch: true },
+  BATCH_REPAIRING: { status: 503, type: 'batching', title: '순서를 정하는 중입니다. 잠시 뒤 다시 시도해 주세요' },
   QUEUE_RECOVERING: { status: 503, type: 'queue-recovering', title: '대기열을 다시 맞추는 중입니다. 잠시 뒤 다시 시도해 주세요' },
   PREVERIFY_INVALID: { status: 403, type: 'preverify-invalid', title: '사람 확인을 다시 해 주세요' },
   ALREADY_ADMITTED: { status: 409, type: 'already-admitted', title: '이 회차에 이미 입장했습니다' },

@@ -356,7 +356,7 @@ export class EnterQueue {
     const res = await timeHotPath(this.hotPath, 'queue.entry.batch_result', () => this.store.batchResult({ eventId: i.eventId, tokenHash: rec.tokenHash }));
     if (res.kind === 'PENDING') return this.#batching(c, rec.tokenHash);
     // 묶음 기록은 그대로 두고 잠시 뒤 다시 오게 한다. admission-ctrl이 같은 입력으로 결과를 다시 쓴다
-    if (res.kind === 'REPAIRING') throw new EntryError('BATCHING', '묶음 결과를 다시 쓰는 중이다', BATCH_REPAIR_RETRY_SEC);
+    if (res.kind === 'REPAIRING') throw new EntryError('BATCH_REPAIRING', '묶음 결과를 다시 쓰는 중이다', BATCH_REPAIR_RETRY_SEC);
     if (res.kind === 'RESULT') {
       const conv = await this.store.convertBatch({ pid: c.pid, eventId: i.eventId, requestId, tokenHash: rec.tokenHash, seq: res.seq, gen: res.gen, expireAtMs: saleEnd, ticketHash: this.tokens.hash(this.#ticket(c, res.seq, res.gen, rec.jny, rec.vr)) });
       if (conv.kind === 'RECORDED') return this.#counted(c, await this.#issue(c, conv.seq, conv.gen, conv.jny, conv.vr));
@@ -500,6 +500,7 @@ function entryOutcomeOf(err: unknown): HotPathOutcome {
     case 'SOLD_OUT':
       return 'sold_out';
     case 'BATCHING':
+    case 'BATCH_REPAIRING':
       return 'batching';
     case 'QUEUE_RECOVERING':
       return 'queue_recovering';

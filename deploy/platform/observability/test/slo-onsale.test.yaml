@@ -823,6 +823,54 @@ tests:
       - expr: 'peaket:slo:onsale_used{journey="seat_status"}'
         eval_time: 81m
         exp_samples: []
+  # V-T51 ⑨(docs/observability.md §4 NFR-001 줄): 오픈 직후 묶음이 정한 대로 기다리게 한 503은 분자와 분모에서 모두 뺀다.
+  # 5초마다 번호 1,000건과 기다림 900건. 5분 뒤부터는 진짜 503 20건이 더해진다: 20 ÷ 1,020 ≈ 1.96%(허용의 19.6배)
+  - name: 'V-T51 ⑨ 정한 대로 기다리게 한 503은 진입 실패가 아니고, 그 사이의 진짜 503은 희석되지 않는다'
+    interval: 5s
+    input_series:
+      - series: 'up{app="purchase-svc",pod="purchase-svc-0",namespace="peaket",job="kubernetes-pods"}'
+        values: '1x120'
+      - series: 'up{app="payment-svc",pod="payment-svc-0",namespace="peaket",job="kubernetes-pods"}'
+        values: '1x120'
+      - series: 'up{app="queue-svc",pod="queue-svc-0",namespace="peaket",job="kubernetes-pods"}'
+        values: '1x120'
+      - series: 'up{app="realtime-gw",pod="realtime-gw-0",namespace="peaket",job="kubernetes-pods"}'
+        values: '1x120'
+      - series: 'admission_target{app="admission-ctrl",pod="admission-ctrl-0",namespace="peaket",event_id="E1"}'
+        values: '5000x120'
+      - series: 'http_server_request_duration_seconds_count{app="queue-svc",pod="queue-svc-0",namespace="peaket",service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="2xx"}'
+        values: '1000000+1000x120'
+      - series: 'http_server_request_duration_seconds_count{app="queue-svc",pod="queue-svc-0",namespace="peaket",service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}'
+        values: '1000000+900x60 1054920+920x59'
+      - series: 'http_server_business_rejections_total{app="queue-svc",pod="queue-svc-0",namespace="peaket",service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}'
+        values: '900000+900x120'
+      - series: 'http_server_errors_total{app="queue-svc",pod="queue-svc-0",namespace="peaket",service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}'
+        values: '100000x60 100020+20x59'
+    promql_expr_test:
+      - expr: 'max by (journey) ({__name__=~"peaket:slo_error_ratio:rate(20s|25s|2m|5m|70m)",journey="queue_entry"})'
+        eval_time: 5m
+        exp_samples:
+          - labels: '{journey="queue_entry"}'
+            value: 0
+      - expr: 'ALERTS{journey="queue_entry"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'abs(peaket:slo_error_ratio:rate2m{journey="queue_entry"} - 20 / 1020) <= bool 1e-9'
+        eval_time: 10m
+        exp_samples:
+          - labels: '{journey="queue_entry"}'
+            value: 1
+      - expr: 'count(ALERTS{alertname="slo_onsale_fast_burn",journey="queue_entry",alertstate="firing"})'
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      # 70분 허용 건수의 분모도 기다림을 뺀 요청이다. 원 규칙과 같은 외삽을 거치므로 비로 견준다
+      - expr: 'abs(peaket:slo_requests:increase70m{journey="queue_entry"} / scalar(sum(increase(http_server_request_duration_seconds_count{service="queue-svc"}[70m])) - sum(increase(http_server_business_rejections_total{service="queue-svc"}[70m]))) - 1) <= bool 1e-9'
+        eval_time: 10m
+        exp_samples:
+          - labels: '{journey="queue_entry"}'
+            value: 1
   # V-T20 ④(docs/verification.md V-T20, §2.7 '시험 입력의 간격'). 운영 긁기 5초를 1초 칸에 ±1초 흔들어 놓고(0,+1,−1,+1,0,−1,−1,+1 차례), 2분 30초·5분 표본을 뺀다.
   # 이 묶음만 interval 1초다: 1초 칸은 흔들림을 놓을 자리이고 표본은 5초 ±1초마다 하나다(V-T20 ③의 간격 검사는 이 묶음을 운영 간격으로 본다, F-01-7에 알림).
   # hold 5초마다 4,000건(409 1,000건), 5xx 3분까지 19건(9.5배) 뒤 21건(10.5배). 평가 5초.

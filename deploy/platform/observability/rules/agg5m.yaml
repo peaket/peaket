@@ -101,7 +101,7 @@ spec:
         - record: agg5m:slo_errors:increase5m
           expr: |
             (
-              sum(increase(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[5m]))
+              sum(increase(http_server_errors_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[5m]))
               or vector(0)
             )
             and on() (max(up{app="queue-svc"}) == 1)
@@ -110,7 +110,7 @@ spec:
         - record: agg5m:slo_requests:increase5m
           expr: |
             (
-              sum(increase(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[5m]))
+              sum(increase(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[5m])) - (sum(increase(http_server_business_rejections_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[5m])) or vector(0))
               or vector(0)
             )
             and on() (max(up{app="queue-svc"}) == 1)

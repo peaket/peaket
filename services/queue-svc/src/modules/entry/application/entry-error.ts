@@ -4,7 +4,10 @@ export type EntryErrorCode =
   | 'NOT_OPEN'
   | 'SALE_ENDED'
   | 'SOLD_OUT'
+  /** 오픈 직후 묶음 구간이라 구간이 닫힐 때까지 기다리게 한다. 서버는 정상이다 */
   | 'BATCHING'
+  /** 잃은 묶음 결과를 다시 쓰는 중이다(장애 전환 뒤). 화면의 답은 BATCHING과 같지만 실패로 센다 */
+  | 'BATCH_REPAIRING'
   | 'QUEUE_RECOVERING'
   | 'PREVERIFY_INVALID'
   | 'ALREADY_ADMITTED'

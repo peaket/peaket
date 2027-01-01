@@ -79,6 +79,12 @@ export class DemoController {
     });
   }
 
+  /** 정한 때까지 기다리게 하는 답. 서버는 정상이다 */
+  @Get('planned-wait')
+  plannedWait() {
+    throw new ProblemError({ type: 'batching', status: 503, title: '순서를 정하는 중입니다', retryAfterSeconds: 2, normalBranch: true });
+  }
+
   @Post('replays')
   inProgress() {
     throw new ProblemError({ type: 'idempotency-request-in-progress', status: 409, title: '같은 요청을 처리하고 있습니다', retryAfterSeconds: 1 });

@@ -255,7 +255,7 @@ export class CanonicalLog {
     if (i.error) line.err = i.error;
 
     const status = i.status ?? 0;
-    const level = status >= 500 ? 'error' : status >= 400 && !i.normalBranch ? 'warn' : 'info';
+    const level = i.normalBranch || status < 400 ? 'info' : status >= 500 ? 'error' : 'warn';
     this.logger[level](line, i.aborted ? REQUEST_ABORTED_MSG : REQUEST_MSG);
   }
 }

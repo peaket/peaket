@@ -17,7 +17,7 @@ export interface ProblemInit {
   detail?: string;
   /** 그 응답에만 싣는 확장 필드(openapi의 Problem 확장 칸) */
   extensions?: Record<string, unknown>;
-  /** 업무상 정상 분기(예: 좌석 경합 409). 오류가 아니라 정상 분기 카운터로 센다(guidelines §2, NFR-003) */
+  /** 업무상 정상 분기(예: 좌석 경합 409). 오류가 아니라 정상 분기 카운터로 센다(guidelines §2, NFR-003). 5xx에는 서버가 정상인데 정한 때까지 기다리게 하는 답에만 단다. 과부하와 의존성 장애에 달면 SLO가 실패를 보지 못한다 */
   normalBranch?: boolean;
   /** Retry-After 머리(초, guidelines §2·§5) */
   retryAfterSeconds?: number;

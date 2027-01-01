@@ -171,8 +171,8 @@ flowchart LR
 | --- | --- | --- | --- |
 | `http_server_request_duration_seconds` | 히스토그램(§8 표준 칸) | `service`·`route`·`method`·`status_class` | 처리 시간(OpenTelemetry `http.server.request.duration`). `status_class`로 성공과 실패의 지연을 나눠 본다 |
 | `http_server_active_requests` | 게이지 | `service`·`route`·`method` | 처리 중 요청 수. 처리 중에는 응답 코드를 모르므로 `status_class`는 없다. 위 문단의 '라벨은 지연 히스토그램과 같다'는 '처리 중에 알 수 있는 라벨은 같다'로 읽는다(해석) |
-| `http_server_errors_total` | 카운터 | 히스토그램과 같다 | 5xx로 답한 요청(명시적 오류, 위 규칙 3) |
-| `http_server_business_rejections_total` | 카운터 | 히스토그램과 같다 | 업무상 정상 분기로 표시한 오류 응답(예: 좌석 경합 409). 오류 카운터에 넣지 않고 따로 센다(docs/api/guidelines.md §2, NFR-003). 정상 분기 표시는 오류를 내는 코드가 Problem에 단다. 같은 409라도 처리 중 재요청(`idempotency-request-in-progress`)은 정상 분기가 아니어서 상태 코드만으로는 가를 수 없기 때문이다 |
+| `http_server_errors_total` | 카운터 | 히스토그램과 같다 | 5xx로 답한 요청(명시적 오류, 위 규칙 3). 정상 분기로 표시한 5xx는 뺀다(아래 줄) |
+| `http_server_business_rejections_total` | 카운터 | 히스토그램과 같다 | 업무상 정상 분기로 표시한 오류 응답(예: 좌석 경합 409). 오류 카운터에 넣지 않고 따로 센다(docs/api/guidelines.md §2, NFR-003). 정상 분기 표시는 오류를 내는 코드가 Problem에 단다. 같은 409라도 처리 중 재요청(`idempotency-request-in-progress`)은 정상 분기가 아니어서 상태 코드만으로는 가를 수 없기 때문이다. 5xx에는 서버가 정상인데 정한 때까지 기다리게 하는 답에만 단다. 지금은 오픈 직후 묶음 구간의 503 `batching` 하나다(2027-01-01) |
 | Node 기본 지표(`nodejs_eventloop_lag_seconds` 등) | 여럿 | 없음 | 포화도(이벤트 루프 지연, 힙, GC). `@prometheus-io/client`의 기본 지표 모음이다 |
 
 **테넌트 레이트 리밋 지표(추천 적용 2026-11-20, BAT-173)**: 파트너 API를 받는 서비스의 공용 가드가 테넌트 카운터 판정 결과를 센다. 테넌트 ID는 라벨에 싣지 않는다(§8).
@@ -324,7 +324,7 @@ flowchart LR
 
 | NFR 식별자 | 서비스 수준 지표 (SLI: 유효 정상 이벤트 ÷ 전체 요청 이벤트) | 수집 데이터 소스 | 서비스 수준 목표 (SLO) |
 | --- | --- | --- | --- |
-| NFR-001 대기열 진입 | 지연시간: 200ms 이내에 응답을 마친 진입 요청 비율. 가용성(서비스를 멈춤 없이 쓸 수 있는 정도): 5xx 서버 오류와 게이트웨이 시간 초과가 아닌 정상 응답 비율(단, 의도한 봇 차단 HTTP 403, 429 응답은 분모에서 아예 뺀다. 그래서 사람을 잘못 막아도 이 SLI에는 드러나지 않는다. 명령 4·5의 효과 줄과 차단 효과 신호(§5)가 이 사각지대를 본다, ADR-0069) | gw-queue 히스토그램 | p99 200ms 이내, 가용성 99.9% 달성 |
+| NFR-001 대기열 진입 | 지연시간: 200ms 이내에 응답을 마친 진입 요청 비율. 가용성(서비스를 멈춤 없이 쓸 수 있는 정도): 5xx 서버 오류와 게이트웨이 시간 초과가 아닌 정상 응답 비율(단, 의도한 봇 차단 HTTP 403, 429 응답과, 오픈 직후 묶음(ADR-0041)이 구간이 닫힐 때까지 정한 대로 기다리게 한 503은 분모에서 아예 뺀다. 과부하, 저장소 장애, 잃은 묶음 결과를 되살리는 동안의 503은 실패다. 그래서 사람을 잘못 막아도 이 SLI에는 드러나지 않는다. 명령 4·5의 효과 줄과 차단 효과 신호(§5)가 이 사각지대를 본다, ADR-0069) | gw-queue 히스토그램 | p99 200ms 이내, 가용성 99.9% 달성 |
 | NFR-002 대기 상태 전파 | 컨트롤러가 serving 번호를 올려 그 사람의 번호를 넘긴 때부터 입장이 임박한(보이는 탭) 사용자의 화면에 차례가 그려질 때까지의 시간 ≤ 3초(대기 상태 파일의 밀리초 전진 기록 `servingSteps`로 넘긴 시각을 찾는다, ADR-0110. 처음 2초, 2026-11-04 소유자 결정으로 3초, ADR-0185). 대기 순번 조회 가용성: CDN 엣지의 정상 2xx 응답 비율 | RUM 클라이언트 보고(`queue_reflect_seconds`, 대기열 API의 밀리초 서버 시각으로 보정, 차례마다 한 건 모두), CDN 지표. 서버 쪽 보조: `admission_arrival_delay_seconds`(차례 → 입장 확정 요청 도착, ADR-0104) | p99 3초 이내, 가용성 99.95% 달성 |
 | NFR-003 좌석 홀드 | 요청 뒤 50ms 이내에 HTTP 201 Created(홀드 성공)나 409 Conflict(경합 패배)로 응답한 비율(경합 패배는 정상 비즈니스 이벤트로 본다. 판매 일시정지(명령 3)로 거절한 423은 분모에서 뺀다. 추천 적용 2026-10-14, ADR-0062) | gw-fan 히스토그램, 백엔드 불변식 검사기 | p99 50ms, p99.9 150ms 이내, 가용성 99.95%, 초과 판매(오버셀) 0건 |
 | NFR-004 좌석 상태 전파 | 서버가 좌석 홀드 변경을 확정한 때(홀드 Lua의 변경 시각)부터 클라이언트 화면에 그려질 때까지 ≤ 300ms. 묶음 대기를 넣어 잰다(델타 묶음 머리의 `serverTimeMs` − `maxWaitMs`, ADR-0110). 버전 갭이 생기면 30초 이내에 전체 스냅샷(어느 시점의 전체 상태를 찍어 둔 것)으로 자가 치유를 마친다 | 클라이언트 WebSocket RUM 보고(`seat_delta_e2e_ms`, WebSocket 왕복 `TimeSync`로 맞춘 시계) | p99 300ms 이내, 30초 안 자가 치유 비율 99.9% 이상 |
@@ -386,7 +386,7 @@ flowchart LR
   | `payment_accept` | 같은 지표(`route="/v1/orders/{orderId}/payment-acceptance"`, `method="POST"`) | `status_class="5xx"` | 99.95% |
   | `payment_confirm` | payment-svc `payment_confirm_resolution_seconds`(경로 둘 모두) | 3초 넘김(전체 − `le="3.0"` 칸) | 99.95% |
   | `seat_status` | realtime-gw `realtime_gw_batch_wait_ms` | 300ms 넘김(전체 − `le="300.0"` 칸). 서버의 묶음 대기만 보므로 화면까지 걸린 시간의 하한이다 | 99%(p99 300ms) |
-  | `queue_entry` | queue-svc `http_server_request_duration_seconds`(`route="/v1/queues/{eventId}/entries"`, `method="POST"`) | `status_class="5xx"` | 99.9% |
+  | `queue_entry` | queue-svc `http_server_request_duration_seconds`(`route="/v1/queues/{eventId}/entries"`, `method="POST"`)에서 정상 분기로 표시한 5xx(`http_server_business_rejections_total{status_class="5xx"}`)를 뺀 수 | `http_server_errors_total{status_class="5xx"}` | 99.9% |
   | `detail`·`queue_state` | 없음. CloudFront·CDN 지표를 가져오는 수집(INF-020)이 생기면 더한다. 그때까지 두 여정의 규칙·경보는 값이 없다 | — | 99.99%·99.95% |
 
 - **2층, 회차 상태**: 진행 중인 회차는 admission-ctrl이 다루는 회차(`admission_target{event_id}`가 있는 회차)다. 1층에 회차 라벨이 없어 여정 상태를 진행 중인 회차마다 같은 값으로 붙인다(ADR-0382 결정 2). 두 회차가 함께 온세일이면 한 회차의 실패가 다른 회차의 상태도 켠다(입장 목표를 줄이는 쪽이라 안전하다). 원천에 `event_id`가 생기면 회차별로 바꾼다. 상태 규칙은 모두 5초 묶음에 둔다. admission-ctrl은 30초보다 낡은 표본을 입력 없음으로 본다(docs/features/queue-admission.md §5).

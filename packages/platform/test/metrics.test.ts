@@ -80,6 +80,20 @@ describe('오류와 정상 분기', () => {
   });
 });
 
+describe('정한 대로 기다리게 하는 503(NFR-001)', () => {
+  test('V-T51 정상 분기로 표시한 503은 정상 분기 카운터만 올린다. 표시가 없는 503은 그대로 오류다', async () => {
+    s = await start();
+    await s.inject({ method: 'GET', url: '/v1/demo/planned-wait' });
+    await s.inject({ method: 'GET', url: '/v1/demo/unavailable/given' });
+    const text = await s.metrics();
+    const planned = { route: '/v1/demo/planned-wait', status_class: '5xx' };
+    expect(sample(text, 'http_server_business_rejections_total', planned)).toBe(1);
+    expect(sample(text, 'http_server_errors_total', planned)).toBeUndefined();
+    expect(sample(text, `${H}_count`, planned)).toBe(1);
+    expect(sample(text, 'http_server_errors_total', { route: '/v1/demo/unavailable/{kind}', status_class: '5xx' })).toBe(1);
+  });
+});
+
 describe('처리 중 요청과 포화도', () => {
   test('ADR0077_처리중요청게이지는_처리기안에서1이고_끝나면0', async () => {
     s = await start();

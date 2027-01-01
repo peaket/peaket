@@ -84,8 +84,8 @@ spec:
         - record: peaket:slo_error_ratio:rate20s
           expr: |
             (
-                sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[20s]))
-              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[20s])) > 0)
+                sum(rate(http_server_errors_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[20s]))
+              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[20s])) - (sum(rate(http_server_business_rejections_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[20s])) or vector(0)) > 0)
               or vector(0)
             )
             and on() (max(up{app="queue-svc"}) == 1)
@@ -135,8 +135,8 @@ spec:
         - record: peaket:slo_error_ratio:rate25s
           expr: |
             (
-                sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[25s]))
-              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[25s])) > 0)
+                sum(rate(http_server_errors_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[25s]))
+              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[25s])) - (sum(rate(http_server_business_rejections_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[25s])) or vector(0)) > 0)
               or vector(0)
             )
             and on() (max(up{app="queue-svc"}) == 1)
@@ -186,8 +186,8 @@ spec:
         - record: peaket:slo_error_ratio:rate2m
           expr: |
             (
-                sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[2m]))
-              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[2m])) > 0)
+                sum(rate(http_server_errors_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[2m]))
+              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[2m])) - (sum(rate(http_server_business_rejections_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[2m])) or vector(0)) > 0)
               or vector(0)
             )
             and on() (max(up{app="queue-svc"}) == 1)
@@ -237,8 +237,8 @@ spec:
         - record: peaket:slo_error_ratio:rate5m
           expr: |
             (
-                sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[5m]))
-              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[5m])) > 0)
+                sum(rate(http_server_errors_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[5m]))
+              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[5m])) - (sum(rate(http_server_business_rejections_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[5m])) or vector(0)) > 0)
               or vector(0)
             )
             and on() (max(up{app="queue-svc"}) == 1)
@@ -288,8 +288,8 @@ spec:
         - record: peaket:slo_error_ratio:rate70m
           expr: |
             (
-                sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[70m]))
-              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[70m])) > 0)
+                sum(rate(http_server_errors_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[70m]))
+              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[70m])) - (sum(rate(http_server_business_rejections_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[70m])) or vector(0)) > 0)
               or vector(0)
             )
             and on() (max(up{app="queue-svc"}) == 1)
@@ -322,7 +322,7 @@ spec:
             journey: seat_status
         - record: peaket:slo_requests:increase70m
           expr: |
-            (sum(increase(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[70m])) or vector(0))
+            (sum(increase(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[70m])) - (sum(increase(http_server_business_rejections_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[70m])) or vector(0)) or vector(0))
             and on() (max(up{app="queue-svc"}) == 1)
           labels:
             journey: queue_entry
@@ -776,10 +776,10 @@ spec:
             journey: queue_entry
           annotations:
             summary: '대기열 진입(queue_entry) 실패가 온세일 예산을 10배 속도로 쓴다(회차 {{ $labels.event_id }})'
-            description: '2m 창과 20s 창의 실패 비율이 모두 허용 실패 비율(1 − 목표 0.999)의 10배를 넘는다. 임시 원천(ADR-0382 결정 1): queue-svc POST /v1/queues/{eventId}/entries, 실패는 5xx. 1층에 회차 라벨이 없어 진행 중인 회차마다 같은 값으로 낸다(ADR-0382 결정 2). 배포 직후면 RB-23, 결제사 원인이면 RB-07.'
+            description: '2m 창과 20s 창의 실패 비율이 모두 허용 실패 비율(1 − 목표 0.999)의 10배를 넘는다. 임시 원천(ADR-0382 결정 1): queue-svc POST /v1/queues/{eventId}/entries, 실패는 5xx(오픈 직후 묶음이 정한 대로 기다리게 한 503은 뺀다). 1층에 회차 라벨이 없어 진행 중인 회차마다 같은 값으로 낸다(ADR-0382 결정 2). 배포 직후면 RB-23, 결제사 원인이면 RB-07.'
             runbook_url: 'https://github.com/peaket/peaket/blob/develop/docs/infra.md#10-런북-목차-예정-runbooks-작성-대상'
             dashboard_url: '/explore?orgId=1&left=%7B%22datasource%22%3A%22prometheus%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22expr%22%3A%22peaket%3Aslo_error_ratio%3Arate2m%7Bjourney%3D%5C%22queue_entry%5C%22%7D%20%2F%20peaket%3Aslo_error_budget%3Aratio%7Bjourney%3D%5C%22queue_entry%5C%22%7D%20or%20peaket%3Aslo_error_ratio%3Arate20s%7Bjourney%3D%5C%22queue_entry%5C%22%7D%20%2F%20peaket%3Aslo_error_budget%3Aratio%7Bjourney%3D%5C%22queue_entry%5C%22%7D%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D'
-            explore_url: '/explore?orgId=1&left=%7B%22datasource%22%3A%22prometheus%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22expr%22%3A%22sum%20by%20(route%2C%20status_class)%20(rate(http_server_request_duration_seconds_count%7Bservice%3D%5C%22queue-svc%5C%22%2Croute%3D%5C%22%2Fv1%2Fqueues%2F%7BeventId%7D%2Fentries%5C%22%2Cmethod%3D%5C%22POST%5C%22%2Cstatus_class%3D%5C%225xx%5C%22%7D%5B1m%5D))%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D'
+            explore_url: '/explore?orgId=1&left=%7B%22datasource%22%3A%22prometheus%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22expr%22%3A%22sum%20by%20(route%2C%20status_class)%20(rate(http_server_errors_total%7Bservice%3D%5C%22queue-svc%5C%22%2Croute%3D%5C%22%2Fv1%2Fqueues%2F%7BeventId%7D%2Fentries%5C%22%2Cmethod%3D%5C%22POST%5C%22%2Cstatus_class%3D%5C%225xx%5C%22%7D%5B1m%5D))%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D'
         # SEV2 3배: 5분·25초 두 창. 결제 확정은 허용 실패가 적어 원인 경보(payment_confirm_pg_cause)로 갈음한다
         - alert: slo_onsale_slow_burn
           expr: |
@@ -853,10 +853,10 @@ spec:
             journey: queue_entry
           annotations:
             summary: '대기열 진입(queue_entry) 실패가 온세일 예산을 3배 속도로 쓴다(회차 {{ $labels.event_id }})'
-            description: '5m 창과 25s 창의 실패 비율이 모두 허용 실패 비율(1 − 목표 0.999)의 3배를 넘는다. 임시 원천(ADR-0382 결정 1): queue-svc POST /v1/queues/{eventId}/entries, 실패는 5xx. 1층에 회차 라벨이 없어 진행 중인 회차마다 같은 값으로 낸다(ADR-0382 결정 2). 배포 직후면 RB-23, 결제사 원인이면 RB-07.'
+            description: '5m 창과 25s 창의 실패 비율이 모두 허용 실패 비율(1 − 목표 0.999)의 3배를 넘는다. 임시 원천(ADR-0382 결정 1): queue-svc POST /v1/queues/{eventId}/entries, 실패는 5xx(오픈 직후 묶음이 정한 대로 기다리게 한 503은 뺀다). 1층에 회차 라벨이 없어 진행 중인 회차마다 같은 값으로 낸다(ADR-0382 결정 2). 배포 직후면 RB-23, 결제사 원인이면 RB-07.'
             runbook_url: 'https://github.com/peaket/peaket/blob/develop/docs/infra.md#10-런북-목차-예정-runbooks-작성-대상'
             dashboard_url: '/explore?orgId=1&left=%7B%22datasource%22%3A%22prometheus%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22expr%22%3A%22peaket%3Aslo_error_ratio%3Arate5m%7Bjourney%3D%5C%22queue_entry%5C%22%7D%20%2F%20peaket%3Aslo_error_budget%3Aratio%7Bjourney%3D%5C%22queue_entry%5C%22%7D%20or%20peaket%3Aslo_error_ratio%3Arate25s%7Bjourney%3D%5C%22queue_entry%5C%22%7D%20%2F%20peaket%3Aslo_error_budget%3Aratio%7Bjourney%3D%5C%22queue_entry%5C%22%7D%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D'
-            explore_url: '/explore?orgId=1&left=%7B%22datasource%22%3A%22prometheus%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22expr%22%3A%22sum%20by%20(route%2C%20status_class)%20(rate(http_server_request_duration_seconds_count%7Bservice%3D%5C%22queue-svc%5C%22%2Croute%3D%5C%22%2Fv1%2Fqueues%2F%7BeventId%7D%2Fentries%5C%22%2Cmethod%3D%5C%22POST%5C%22%2Cstatus_class%3D%5C%225xx%5C%22%7D%5B1m%5D))%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D'
+            explore_url: '/explore?orgId=1&left=%7B%22datasource%22%3A%22prometheus%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22expr%22%3A%22sum%20by%20(route%2C%20status_class)%20(rate(http_server_errors_total%7Bservice%3D%5C%22queue-svc%5C%22%2Croute%3D%5C%22%2Fv1%2Fqueues%2F%7BeventId%7D%2Fentries%5C%22%2Cmethod%3D%5C%22POST%5C%22%2Cstatus_class%3D%5C%225xx%5C%22%7D%5B1m%5D))%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D'
         # SEV2 결제 확정 원인(결제사마다, 회차와 상관없이 낸다)
         - alert: payment_confirm_pg_cause
           expr: |

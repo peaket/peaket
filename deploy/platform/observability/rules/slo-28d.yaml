@@ -60,8 +60,8 @@ spec:
         - record: peaket:slo_error_ratio:rate30m
           expr: |
             (
-                sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[30m]))
-              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[30m])) > 0)
+                sum(rate(http_server_errors_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[30m]))
+              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[30m])) - (sum(rate(http_server_business_rejections_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[30m])) or vector(0)) > 0)
               or vector(0)
             )
             and on() (max(up{app="queue-svc"}) == 1)
@@ -111,8 +111,8 @@ spec:
         - record: peaket:slo_error_ratio:rate1h
           expr: |
             (
-                sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[1h]))
-              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[1h])) > 0)
+                sum(rate(http_server_errors_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[1h]))
+              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[1h])) - (sum(rate(http_server_business_rejections_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[1h])) or vector(0)) > 0)
               or vector(0)
             )
             and on() (max(up{app="queue-svc"}) == 1)
@@ -162,8 +162,8 @@ spec:
         - record: peaket:slo_error_ratio:rate6h
           expr: |
             (
-                sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[6h]))
-              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[6h])) > 0)
+                sum(rate(http_server_errors_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[6h]))
+              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[6h])) - (sum(rate(http_server_business_rejections_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[6h])) or vector(0)) > 0)
               or vector(0)
             )
             and on() (max(up{app="queue-svc"}) == 1)
@@ -213,8 +213,8 @@ spec:
         - record: peaket:slo_error_ratio:rate3d
           expr: |
             (
-                sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[3d]))
-              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[3d])) > 0)
+                sum(rate(http_server_errors_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[3d]))
+              / (sum(rate(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[3d])) - (sum(rate(http_server_business_rejections_total{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST",status_class="5xx"}[3d])) or vector(0)) > 0)
               or vector(0)
             )
             and on() (max(up{app="queue-svc"}) == 1)
