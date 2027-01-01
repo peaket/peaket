@@ -1,7 +1,7 @@
 // PS-07 정산서를 알린 까닭(asyncapi SettlementEvent.noticeReason, ADR-0517 결정 2, SCR-062). 계획 docs/review/plans/FEAT-partner-inbox-settle-2026-12-22.md §2.
 // 장면마다 진짜 유스케이스로 사건을 만들고(test/support/settlement-notices.ts), Outbox에 적힌 값을 통째로 본다: 다른 칸과 사건 키는 바뀌지 않는다.
 import { createHash } from 'node:crypto';
-import { describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
 import { adjustedNotice, dismissedNotice, firstNotice, firstProductNotice, paidNotice, recalculatedNotice, type Scene } from './support/settlement-notices.js';
 
 /** 사건 키(asyncapi eventKey, ADR-0368): sha256('<정산서 ID>:<종류>:<전이 감사 ID>') 앞 16바이트를 UUID 꼴로. 구현을 부르지 않고 다시 센다 */
@@ -19,6 +19,11 @@ const last = (s: Scene) => ({
 const reasons = (s: Scene) => s.events.map((e) => [e.type, (e as { noticeReason?: string }).noticeReason]);
 
 describe('PS-07 정산서 통지의 까닭', () => {
+  // 서버 조립을 처음 불러오는 데 드는 시간이 첫 시험의 제한(5초)에 들지 않게 한 번 돌려 둔다. 준비만 60초다(settlement-portone-transport.test.ts와 같다)
+  beforeAll(async () => {
+    await firstNotice();
+  }, 60_000);
+
   test('PS-07 ① 첫 통지는 FIRST이고 나머지 칸과 사건 키는 그대로다', async () => {
     const s = await firstNotice();
     const { event, auditId } = last(s);

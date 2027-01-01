@@ -306,6 +306,9 @@ test('ADR-0607 PD-16 등록만 끝난 초안을 다시 열면 남은 일만 보�
   await press(s, '좌석맵 다시 저장');
   await s.until(() => /좌석맵과 가격 등급을 저장했습니다/.test(s.text()), '저장된 것으로 봄');
   assert.equal(s.server.count('POST', '/v1/partner/productions'), 0);
+  // 끝난 초안은 화면이 뒤에서 지운다. 기다리지 않으면 늦은 지우기가 다음 시험의 같은 초안을 지운다
+  await s.settle();
+  assert.ok(await emptied());
 });
 
 test('ADR-0607 PD-17 가격이 빈 등급처럼 저장할 수 없는 좌석맵이면 공연을 만들기 전에 3단계에서 막는다', async (t) => {
