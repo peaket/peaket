@@ -16,7 +16,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { migratePayment } from '../scripts/migrate.mjs';
 import { start, type StartedService } from '../src/start.js';
-import { type ApplyRequest, controlClient, type ControlClient, freePort, status, until } from '../../queue-svc/test-int/control-client.js';
+import { type ApplyRequest, controlClient, type ControlClient, controlPortOutsideEphemeralRange, status, until } from '../../queue-svc/test-int/control-client.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { failure, newId, paymentClient, type PaymentClient, unary } from './support.js';
 
@@ -42,8 +42,9 @@ interface Pod {
 const pods: Pod[] = [];
 
 async function envOf(name: string): Promise<{ env: Record<string, string>; controlPort: number; managementPort: number }> {
-  const controlPort = await freePort();
-  const managementPort = await freePort();
+  // 서버가 열 때까지 비어 있는 포트라, 다른 프로세스가 저절로 받지 않는 대역에서 고른다
+  const controlPort = await controlPortOutsideEphemeralRange();
+  const managementPort = await controlPortOutsideEphemeralRange();
   return {
     controlPort,
     managementPort,
@@ -52,10 +53,10 @@ async function envOf(name: string): Promise<{ env: Record<string, string>; contr
       PEAKET_POD: name,
       HOSTNAME: name,
       PEAKET_DATABASE_URL: pgc!.url,
-      PORT: String(await freePort()),
+      PORT: '0',
       PEAKET_MANAGEMENT_PORT: String(managementPort),
       PEAKET_GRPC_HOST: '127.0.0.1',
-      PEAKET_GRPC_PORT: String(await freePort()),
+      PEAKET_GRPC_PORT: '0',
       PEAKET_CONTROL_GRPC_HOST: '127.0.0.1',
       PEAKET_PAYMENT_CONTROL_GRPC_PORT: String(controlPort),
       PEAKET_LOG_PSEUDONYM_KEY: Buffer.alloc(32, 7).toString('base64'),

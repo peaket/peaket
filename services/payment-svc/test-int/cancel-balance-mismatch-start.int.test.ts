@@ -162,6 +162,17 @@ async function cancelUntilLine(p: Paid, call: () => Promise<unknown>, answer: st
     if (hasLine) return;
   }
 }
+/** 새 취소가 결제사에 닿아 멈춰 있게 한다. 보내기 전에 결제사에 묻지 못한 부름은 보내지 않고 답하므로 cancelUntilLine처럼 다시 부른다 */
+async function cancelUntilHeld(p: Paid, id: string, amount: number): Promise<{ readonly result: Promise<unknown> }> {
+  for (let tries = 0; tries < 5; tries += 1) {
+    const result = cancel(p, id, amount);
+    const answered = result.then(() => 'answered' as const);
+    const arrived = vi.waitFor(() => expect(held).toHaveLength(1), { timeout: 4_000 }).then(() => 'held' as const);
+    if ((await Promise.race([arrived, answered])) === 'held') return { result };
+    await arrived.catch(() => undefined);
+  }
+  throw new Error('취소가 결제사에 닿지 않았다');
+}
 const line = (p: Paid, shape: Shape, place: string) => ({ level: 'error', kind: 'payment-cancel-balance-mismatch', severity: 'SEV1', orderId: p.orderId, pg: PG[shape], place });
 
 describe('P-T79 ⑨ 세부 9 잔액 어긋남 SEV1의 운영 조립 [start()·실제 PostgreSQL·HTTP 흉내 서버]', () => {
@@ -188,11 +199,10 @@ describe('P-T79 ⑨ 세부 9 잔액 어긋남 SEV1의 운영 조립 [start()·�
   test('P-T79 ⑨ 세부 9 ㉰ 토스 모양: 새 취소를 보내는 사이 닫은 시도가 나갔으면 그 취소는 끝나고 SEV1 한 줄(자리 after-send)이 나온다', async () => {
     const p = await paid('토스 모양');
     await simCall('POST', '/sim/faults', { op: 'cancel', times: 1, orderId: p.simOrderId, kind: 'delay', ms: HELD_MS });
-    const answer = cancel(p, randomUUID(), 5_000);
-    await vi.waitFor(() => expect(held).toHaveLength(1), { timeout: 4_000 });
+    const answer = await cancelUntilHeld(p, randomUUID(), 5_000);
     await processedLate(p, 10_000);
     held.shift()!();
-    expect(await answer).toBe('CANCEL_RESULT_CANCELLED');
+    expect(await answer.result).toBe('CANCEL_RESULT_CANCELLED');
     await expectMismatchLines(p, [line(p, '토스 모양', 'after-send')]);
   });
 });
