@@ -218,7 +218,7 @@ describe('I-T91 ⑤ 초대 조회·수락의 서버 몫(BUILD_ORDER F-05-7, ADR-
     ]);
   });
 
-  test('I-T91 ⑦ 매표 담당의 초대에만 판매 기록이 기획사에 보인다는 줄과 새 판이 있고, 현장 책임자의 글은 검표 담당과 같다(ADR-0719 결정 6)', async () => {
+  test('I-T91 ⑦ 매표 담당의 초대에만 판매 기록을 수집하고 기획사에 보인다는 줄과 새 판이 있고, 현장 책임자의 글은 검표 담당과 같다(ADR-0719 결정 6)', async () => {
     const consentsOf = async (role: 'box_office' | 'gate_lead') => {
       store.assignments.set('a-1', { ...store.assignments.get('a-1')!, role });
       return (await invitations.lookup(TOKEN)).consents;
@@ -226,8 +226,14 @@ describe('I-T91 ⑤ 초대 조회·수락의 서버 몫(BUILD_ORDER F-05-7, ADR-
     const gateStaff = (await invitations.lookup(TOKEN)).consents;
     expect(await consentsOf('gate_lead')).toEqual(gateStaff);
     const boxOffice = await consentsOf('box_office');
-    expect(boxOffice.consentVersion).toBe('staff-box-2027-01-01');
-    expect(boxOffice.collection).toBe(gateStaff.collection);
+    expect(boxOffice.consentVersion).toBe('staff-box-2027-01-01b');
+    expect(boxOffice.collection.split('\n')).toEqual([
+      '목적: 현장 검표 배정과 스캔 기록',
+      '항목: 계정 ID·닉네임·역할·스캔 기록',
+      '매표 기록: 처리한 판매·취소·재발권 기록을 수집합니다',
+      '보유: 회차 종료 뒤 1년',
+      '거부권과 불이익: 배정 불가',
+    ]);
     expect(boxOffice.provision.split('\n')).toEqual([
       '받는 자: 그 회차의 파트너',
       '목적: 현장 인력 관리',
@@ -239,12 +245,13 @@ describe('I-T91 ⑤ 초대 조회·수락의 서버 몫(BUILD_ORDER F-05-7, ADR-
   });
 
   test('I-T91 ⑧ 매표 담당은 옛 판으로 수락하지 못하고 새 판으로만 수락한다. 검표 담당은 매표 담당의 판으로 수락하지 못한다', async () => {
-    await expect(invitations.accept(accept({ consentVersion: 'staff-box-2027-01-01' }))).rejects.toMatchObject({ code: 'CONSENT_OUTDATED' });
+    await expect(invitations.accept(accept({ consentVersion: 'staff-box-2027-01-01b' }))).rejects.toMatchObject({ code: 'CONSENT_OUTDATED' });
     store.assignments.set('a-1', { ...store.assignments.get('a-1')!, role: 'box_office' });
-    await expect(invitations.accept(accept({ consentVersion: 'staff-2026-11-23' }))).rejects.toMatchObject({ code: 'CONSENT_OUTDATED' });
+    // 수집 동의에 판매 기록이 없던 판도 옛 판이다
+    for (const old of ['staff-2026-11-23', 'staff-box-2027-01-01']) await expect(invitations.accept(accept({ consentVersion: old }))).rejects.toMatchObject({ code: 'CONSENT_OUTDATED' });
     expect(store.assignments.get('a-1')).toMatchObject({ status: 'INVITED', accountId: null });
-    await expect(invitations.accept(accept({ consentVersion: 'staff-box-2027-01-01' }))).resolves.toMatchObject({ role: 'box_office', status: 'ASSIGNED' });
-    expect(store.assignments.get('a-1')).toMatchObject({ consentVersion: 'staff-box-2027-01-01' });
+    await expect(invitations.accept(accept({ consentVersion: 'staff-box-2027-01-01b' }))).resolves.toMatchObject({ role: 'box_office', status: 'ASSIGNED' });
+    expect(store.assignments.get('a-1')).toMatchObject({ consentVersion: 'staff-box-2027-01-01b' });
   });
 
   test('I-T91 ⑤ 옛 판 staff-2026-11-13으로 보낸 수락은 CONSENT_OUTDATED이고 배정은 INVITED로 남으며, 새 판이면 수락된다', async () => {

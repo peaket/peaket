@@ -8,12 +8,8 @@ import { STAFF_ASSIGNMENT_STORE, STAFF_PHONE_VERIFICATION, type StaffAssignmentR
 // 두 동의 고지 문안과 그 판(ADR-0089, ADR-0362 결정 2). 이 판은 검표 담당과 현장 책임자의 것이다. 줄마다 `이름: 내용`이고 줄바꿈으로 나눈다.
 // 줄의 이름과 내용의 정본은 docs/planning/04-ia-flows-screens.md §3 SCR-050 ③④다. 문안을 바꾸면 판도 올린다(옛 판의 수락은 422 consent-version-outdated).
 export const STAFF_CONSENT_VERSION = 'staff-2026-11-23';
-const STAFF_COLLECTION_NOTICE = [
-  '목적: 현장 검표 배정과 스캔 기록',
-  '항목: 계정 ID·닉네임·역할·스캔 기록',
-  '보유: 회차 종료 뒤 1년',
-  '거부권과 불이익: 배정 불가',
-].join('\n');
+const collectionNotice = (...roleRecords: readonly string[]): string =>
+  ['목적: 현장 검표 배정과 스캔 기록', '항목: 계정 ID·닉네임·역할·스캔 기록', ...roleRecords, '보유: 회차 종료 뒤 1년', '거부권과 불이익: 배정 불가'].join('\n');
 const provisionNotice = (...roleRecords: readonly string[]): string =>
   [
     '받는 자: 그 회차의 파트너',
@@ -29,12 +25,12 @@ export interface StaffConsents {
   provision: string;
   consentVersion: string;
 }
-const GATE_CONSENTS: StaffConsents = { collection: STAFF_COLLECTION_NOTICE, provision: provisionNotice(), consentVersion: STAFF_CONSENT_VERSION };
-/** 매표 담당만 판매 기록이 기획사에 보인다(ADR-0719 결정 6). 판을 따로 두어 나머지 역할의 글과 판은 그대로다 */
+const GATE_CONSENTS: StaffConsents = { collection: collectionNotice(), provision: provisionNotice(), consentVersion: STAFF_CONSENT_VERSION };
+/** 매표 담당만 판매 기록을 수집하고 그 수가 기획사에 보인다(ADR-0719 결정 6). 판을 따로 두어 나머지 역할의 글과 판은 그대로다 */
 const BOX_OFFICE_CONSENTS: StaffConsents = {
-  collection: STAFF_COLLECTION_NOTICE,
+  collection: collectionNotice('매표 기록: 처리한 판매·취소·재발권 기록을 수집합니다'),
   provision: provisionNotice('매표 기록: 처리한 판매·취소·재발권 수가 기획사에 보입니다'),
-  consentVersion: 'staff-box-2027-01-01',
+  consentVersion: 'staff-box-2027-01-01b',
 };
 const consentsFor = (role: StaffRole): StaffConsents => (role === 'box_office' ? BOX_OFFICE_CONSENTS : GATE_CONSENTS);
 
