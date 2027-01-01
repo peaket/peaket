@@ -30,13 +30,14 @@ tier as (
 ),
 tier_time as (
     select t.event_id as event_id, t.tier_id as tier_id,
-           if(t.sold_out_minute is null, NULL, e.open_at + toIntervalMinute(assumeNotNull(t.sold_out_minute))) as sold_out_at
+           if(t.sold_out_minute is null, NULL, e.open_at + toIntervalMinute(assumeNotNull(t.sold_out_minute))) as sold_out_at,
+           t.sold_out_minute as sold_out_minute, t.reserved_known as reserved_known
     from {{ ref('mtr_tier_sold_out') }} as t
     inner join (select event_id, open_at from {{ ref('dim_event') }} where {{ current_run() }}) as e on e.event_id = t.event_id
 ),
 tier_agg as (
     select t.event_id as event_id,
-           groupArray(tuple(t.tier_id, t.sold_seats, t.refunded_seats, t.sales_amount, tt.sold_out_at, d.tier_name, d.seat_count, d.tier_rank)) as by_tier
+           groupArray(tuple(t.tier_id, t.sold_seats, t.refunded_seats, t.sales_amount, tt.sold_out_at, d.tier_name, d.seat_count, d.tier_rank, tt.sold_out_minute, tt.reserved_known)) as by_tier
     from tier as t
     left join tier_time as tt on tt.event_id = t.event_id and tt.tier_id = t.tier_id
     left join tier_dim as d on d.event_id = t.event_id and d.tier_id = t.tier_id

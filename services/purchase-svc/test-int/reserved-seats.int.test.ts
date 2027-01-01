@@ -82,6 +82,7 @@ async function openEvent(o: { opened?: boolean; seatCount?: number } = {}) {
       tiers: async () => [{ tierId: 'R', tierName: 'R석', totalSeats: seatCount }],
       sections: async () => [],
       sectionSpots: async () => [],
+      unmarkedViewSeatIds: async () => new Set(),
       takenSeatIds: async () => new Set(),
     },
     owners: { promoterOf: async () => PROMOTER, eventInfo: async () => ({ promoterId: PROMOTER, endsAtMs: times.eventStartsAtMs + 7_200_000 }) },
@@ -316,6 +317,19 @@ describe('판매 열기, 다시 만들기, 매진', () => {
     for (const n of [2, 3]) await sellOnline(e.eventId, spot(n).seatId);
     await inspect.db.execute(sql`update seat_sale set status = 'SOLD' where event_id = ${e.eventId}::uuid and seat_id = ${spot(2).seatId}::uuid`);
     expect(await e.reservations.seatCounts([e.eventId])).toEqual([{ eventId: e.eventId, soldSeats: 1, reserved: [{ sectionId: 'S1', tierId: 'R', seats: 1 }] }]);
+  });
+
+  test('RS-T22 ② 유보석이 바뀐 기록에서 등급마다의 늘고 준 수를 읽는다. 막혀서 되돌린 유보는 넣지 않는다', async () => {
+    const e = await openEvent();
+    const seats = await e.reserve([1, 2, 3]);
+    await sellOnline(e.eventId, spot(4).seatId);
+    await expect(e.reserve([4, 5])).rejects.toMatchObject({ type: 'seat-not-reservable' });
+    await e.parts.manage.release({ eventId: e.eventId, tenantId: PROMOTER, reservationIds: seats.slice(0, 2).map((s) => s.reservationId), actor });
+    const never = randomUUID();
+    const [changed, none] = await e.reservations.seatChanges([e.eventId, never]);
+    expect(changed).toMatchObject({ eventId: e.eventId, revision: 2, changes: [{ tierId: 'R', change: 3 }, { tierId: 'R', change: -2 }] });
+    expect(changed!.changes[1]!.atMs).toBeGreaterThanOrEqual(changed!.changes[0]!.atMs);
+    expect(none).toEqual({ eventId: never, revision: 0, changes: [] });
   });
 
   test('RS-T9 ① 매진 판정의 활성 줄 수에 유보석이 들고, 풀면 빠진다', async () => {

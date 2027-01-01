@@ -39,6 +39,12 @@ export function elapsedText(minutes: number): string {
   return [days > 0 ? `${days}일` : '', hours > 0 ? `${hours}시간` : '', rest > 0 ? `${rest}분` : ''].filter(Boolean).join(' ');
 }
 
+/** 등급과 처음 매진된 때. 유보석 기록이 없는 회차는 매진되지 않았다고 말할 수 없다(ADR-0720) */
+export function tierSoldOutText({ tier, tierName = tier, soldOutMinute, isSoldOutUnknown }: PartnerTierPace): string {
+  if (soldOutMinute !== undefined) return `${tierName} 오픈 ${elapsedText(soldOutMinute)} 뒤 매진`;
+  return `${tierName} ${isSoldOutUnknown === false ? '매진되지 않음' : '셀 수 없음'}`;
+}
+
 type LineTone = 'primary' | 'success' | 'warning' | 'danger' | 'baseline';
 /** 등급의 선 색. 다섯을 넘으면 처음부터 다시 쓴다. 그때는 표로 본다 */
 const TIER_TONES: readonly LineTone[] = ['primary', 'success', 'warning', 'danger', 'baseline'];

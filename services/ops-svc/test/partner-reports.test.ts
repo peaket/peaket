@@ -69,8 +69,8 @@ const REPORT: PartnerSalesGoldRow = {
   soldSeats: 2_400,
   soldOutAtMs: Date.parse('2026-10-24T12:09:00.000Z'),
   byTier: [
-    { tier: 'R', tierName: 'R석', seatCount: 600, rank: 1, soldSeats: 600, refundedSeats: 24, salesAmount: 66_000_000, soldOutAtMs: Date.parse('2026-10-24T12:00:00.000Z') },
-    { tier: 'S', tierName: 'S석', seatCount: 1_800, rank: 2, soldSeats: 900, refundedSeats: 41, salesAmount: 72_000_000, soldOutAtMs: null },
+    { tier: 'R', tierName: 'R석', seatCount: 600, rank: 1, soldSeats: 600, refundedSeats: 24, salesAmount: 66_000_000, soldOutAtMs: Date.parse('2026-10-24T12:00:00.000Z'), soldOut: { minute: 12 } },
+    { tier: 'S', tierName: 'S석', seatCount: 1_800, rank: 2, soldSeats: 900, refundedSeats: 41, salesAmount: 72_000_000, soldOutAtMs: null, soldOut: { isUnknown: true } },
   ],
   salesCurve: [
     { section: 'R1', minuteFrom: 0, minuteTo: 9, soldSeats: 35, merged: false },
@@ -222,8 +222,8 @@ describe('SCR-027 파트너 판매 요약(GET /v1/partner/events/{eventId}/repor
         wantedPeople: 11_482,
         stages: [{ stage: 'WANTED', count: 11_482 }, { stage: 'ADMITTED', count: 8_960 }, { stage: 'FIRST_HOLD' }],
         tierPace: [
-          { tier: 'R', tierName: 'R석', seatCount: 600, points: [{ minuteTo: 10, soldSeats: 210 }, { minuteTo: 30, soldSeats: 600 }] },
-          { tier: 'S', tierName: 'S석', seatCount: 1_800, points: [{ minuteTo: 20, soldSeats: 410 }] },
+          { tier: 'R', tierName: 'R석', seatCount: 600, soldOutMinute: 12, points: [{ minuteTo: 10, soldSeats: 210 }, { minuteTo: 30, soldSeats: 600 }] },
+          { tier: 'S', tierName: 'S석', seatCount: 1_800, isSoldOutUnknown: true, points: [{ minuteTo: 20, soldSeats: 410 }] },
         ],
         partnerRecommendations: [],
       });
@@ -362,7 +362,7 @@ describe('SCR-027 계산·원천 단위', () => {
           event_id: E,
           sold_seats: '2400',
           sold_out_ms: '1793002140000',
-          by_tier: [['R', '600', '24', '66000000', null, 'R석', '600', 1]],
+          by_tier: [['R', '600', '24', '66000000', null, 'R석', '600', 1, 12, 1], ['S', '900', '41', '72000000', null, 'S석', '1800', 2, null, 1], ['A', '10', '0', '500000', null, 'A석', '900', 3, null, 0]],
           sales_curve: [['R1', '0', '9', '35', '0']],
           refund_count: '112',
           refund_amount: '2684000',
@@ -382,7 +382,11 @@ describe('SCR-027 계산·원천 단위', () => {
       eventId: E,
       soldSeats: 2_400,
       soldOutAtMs: 1_793_002_140_000,
-      byTier: [{ tier: 'R', soldSeats: 600, refundedSeats: 24, salesAmount: 66_000_000, soldOutAtMs: null, tierName: 'R석', seatCount: 600, rank: 1 }],
+      byTier: [
+        { tier: 'R', soldSeats: 600, refundedSeats: 24, salesAmount: 66_000_000, soldOutAtMs: null, tierName: 'R석', seatCount: 600, rank: 1, soldOut: { minute: 12 } },
+        { tier: 'S', soldSeats: 900, refundedSeats: 41, salesAmount: 72_000_000, soldOutAtMs: null, tierName: 'S석', seatCount: 1_800, rank: 2, soldOut: { isUnknown: false } },
+        { tier: 'A', soldSeats: 10, refundedSeats: 0, salesAmount: 500_000, soldOutAtMs: null, tierName: 'A석', seatCount: 900, rank: 3, soldOut: { isUnknown: true } },
+      ],
       salesCurve: [{ section: 'R1', minuteFrom: 0, minuteTo: 9, soldSeats: 35, merged: false }],
       refunds: { count: 112, amount: 2_684_000 },
       edition: 'OPEN',

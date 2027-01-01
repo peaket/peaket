@@ -1,7 +1,7 @@
 // 판매 곡선·좌석 경합·결제·환불(analytics §8.2 3·5·6·9번, F-04-25).
 import { TimeSeriesChart } from '@peaket/ds/TimeSeriesChart';
 import type { EventReport, EventReportShare } from '@peaket/api-client/model';
-import { countText, curveChartOf, minuteLabel, nameLabel, percentText, wonText } from '../../../model/report-sections';
+import { countText, curveChartOf, nameLabel, percentText, tierSoldOutText, wonText } from '../../../model/report-sections';
 import { NumberTable, SectionFrame } from './SectionFrame';
 
 const shareRows = (shares: readonly EventReportShare[]) => shares.map((s) => [nameLabel(s.name), countText(s.count), s.share === undefined ? '—' : percentText(s.share)]);
@@ -17,11 +17,11 @@ function SalesCurve({ tiers }: { tiers: NonNullable<EventReport['salesCurve']> }
         series={chart.series}
         unit="%"
         labelHeader="판매 시작 기준"
-        summary={`등급마다 누적 판매율. ${tiers.map((t) => `${t.tierName ?? t.tier} ${t.soldOutMinute === undefined ? '매진되지 않음' : `${t.soldOutMinute}분에 매진`}`).join(', ')}`}
+        summary={`등급마다 누적 판매율. ${tiers.map(tierSoldOutText).join(', ')}`}
         state={chart.series.length === 0 ? 'empty' : 'ready'}
         emptyText="오픈 뒤 60분 안에 팔린 좌석이 없습니다"
       />
-      <p className="t-sm">{tiers.map((t) => `${t.tierName ?? t.tier} ${t.soldOutMinute === undefined ? '매진되지 않음' : `${minuteLabel(t.soldOutMinute)}에 매진`}`).join(' · ')}</p>
+      <p className="t-sm">{tiers.map(tierSoldOutText).join(' · ')}</p>
       <p className="t-xs muted">같은 규모 공연과의 비교는 아래 지표의 오픈 60분 뒤 판매율과 매진 소요 시간에서 봅니다.</p>
     </SectionFrame>
   );

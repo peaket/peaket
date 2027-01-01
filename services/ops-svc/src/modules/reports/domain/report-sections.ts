@@ -24,6 +24,8 @@ export interface TierCurve {
   tierName?: string;
   seats: number;
   soldOutMinute?: number;
+  /** 매진 분이 없을 때만 있다. 참이면 유보석 기록이 없어 셀 수 없고, 거짓이면 매진되지 않았다(ADR-0720) */
+  isSoldOutUnknown?: boolean;
   points: { minute: number; soldSeats: number }[];
 }
 

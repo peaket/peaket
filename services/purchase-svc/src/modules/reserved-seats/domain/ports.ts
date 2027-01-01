@@ -32,6 +32,15 @@ export interface EventSeatCounts {
   readonly reserved: readonly { readonly sectionId: string; readonly tierId: string; readonly seats: number }[];
 }
 
+/** 회차의 유보석이 바뀐 기록. 등급마다 그때 늘거나 준 좌석 수다 */
+export interface ReservedSeatChanges {
+  readonly eventId: string;
+  /** 바뀐 횟수. 기록은 더하기만 하므로 클수록 새것이고, 한 번도 바뀌지 않았으면 0이다 */
+  readonly revision: number;
+  /** 이른 것부터 */
+  readonly changes: readonly { readonly tierId: string; readonly atMs: number; readonly change: number }[];
+}
+
 /**
  * 유보 저장소. 상태를 바꾸는 연산은 유보 줄, 판매 표(seat_sale), 바뀐 기록을 한 트랜잭션에 쓴다.
  * 좌석 저장소와 아직 맞지 않은 줄은 따로 표시해 두고 markSynced가 지운다
@@ -60,6 +69,8 @@ export interface ReservedSeatStore {
   boxOfficeEvents(reasons: readonly ReservationReason[], limit: number): Promise<string[]>;
   /** 준 차례대로 회차마다 팔린 좌석(결제가 끝난 줄)과 구역·등급별 유보석 수 */
   seatCounts(eventIds: readonly string[]): Promise<EventSeatCounts[]>;
+  /** 준 차례대로 회차마다 유보석이 바뀐 기록. 끝까지 하지 못하고 되돌린 유보는 넣지 않는다 */
+  seatChanges(eventIds: readonly string[]): Promise<ReservedSeatChanges[]>;
   /** 준 좌석 가운데 판매 표에 살아 있는 줄(결제 중, 팔림, 유보)이 없는 좌석 */
   unsoldSeatIds(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>>;
   /** 적은 뒤 끝나지 않고 beforeMs보다 오래된 줄의 번호 */

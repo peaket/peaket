@@ -17,8 +17,11 @@ function minuteOf([minute, entries, admissions, approvals, challenges, hidden]: 
   return known({ minute: num(minute), entries: num(entries), admissions: num(admissions), approvals: num(approvals), challenges: isChallengeHidden ? undefined : optionalNum(challenges), isChallengeHidden }) as MinuteFlow;
 }
 
-function curveOf([tier, tierName, , seats, soldOutMinute, points]: unknown[]): TierCurve {
-  return known({ tier: text(tier), tierName: text(tierName), seats: num(seats), soldOutMinute: optionalNum(soldOutMinute), points: tuples(points).map(([minute, soldSeats]) => ({ minute: num(minute), soldSeats: num(soldSeats) })) }) as TierCurve;
+function curveOf([tier, tierName, , seats, soldOut, points, reservedKnown]: unknown[]): TierCurve {
+  const soldOutMinute = optionalNum(soldOut);
+  // 유보석을 아는지의 칸이 없는 옛 판도 모르는 것이다
+  const isSoldOutUnknown = soldOutMinute === undefined ? num(reservedKnown) !== 1 : undefined;
+  return known({ tier: text(tier), tierName: text(tierName), seats: num(seats), soldOutMinute, isSoldOutUnknown, points: tuples(points).map(([minute, soldSeats]) => ({ minute: num(minute), soldSeats: num(soldSeats) })) }) as TierCurve;
 }
 
 function contentionOf([tier, tierName, , minuteFrom, attempts, conflicts]: unknown[]): Contention {

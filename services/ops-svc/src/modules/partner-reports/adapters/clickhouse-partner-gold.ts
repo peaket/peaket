@@ -5,7 +5,7 @@
 // - 64비트 정수·시각은 FORMAT JSON에서 글자로 오므로 숫자로 바꾼다. 배열 원소(tuple)도 같은 규칙이다.
 // - 읽지 못하면 PartnerGoldFailure다(받는 층이 503 dependency-unavailable + Retry-After 60으로 답한다).
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
-import type { PartnerPacePoint, PartnerSalesCurveCell, PartnerSalesGoldRow, PartnerSalesTier, PartnerStage, PartnerTierPace } from '../domain/partner-reports.js';
+import type { PartnerPacePoint, PartnerSalesCurveCell, PartnerSalesGoldRow, PartnerSalesTier, PartnerStage, PartnerTierPace, TierSoldOut } from '../domain/partner-reports.js';
 import { PartnerGoldFailure, type PartnerSalesGoldSource } from '../domain/ports.js';
 
 /** ops-svc 분석 ClickHouse 읽기 사용자(docs/features/analytics.md §11). 비밀은 Secret에서 온다 */
@@ -50,6 +50,12 @@ const rowsOf = (v: unknown): Record<string, unknown>[] =>
 const tuplesOf = (v: unknown): unknown[][] => (Array.isArray(v) ? v.filter((x): x is unknown[] => Array.isArray(x)) : []);
 const tupleOf = (v: unknown): unknown[] | null => (Array.isArray(v) ? v : null);
 
+/** 유보석을 아는지의 칸이 없는 옛 판도 모르는 것이다 */
+function soldOutOf(minute: unknown, reservedKnown: unknown): TierSoldOut {
+  const at = nullableNum(minute);
+  return at !== null ? { minute: at } : { isUnknown: num(reservedKnown) !== 1 };
+}
+
 function tiersOf(v: unknown): PartnerSalesTier[] {
   if (!Array.isArray(v)) return [];
   const out: PartnerSalesTier[] = [];
@@ -60,7 +66,7 @@ function tiersOf(v: unknown): PartnerSalesTier[] {
     const refundedSeats = num(t[2]);
     const salesAmount = num(t[3]);
     if (!Number.isFinite(soldSeats) || !Number.isFinite(refundedSeats) || !Number.isFinite(salesAmount)) continue;
-    out.push({ tier: text(t[0]), soldSeats, refundedSeats, salesAmount, soldOutAtMs: nullableNum(t[4]), ...(text(t[5]) ? { tierName: text(t[5]) } : {}), seatCount: num(t[6]), rank: num(t[7]) });
+    out.push({ tier: text(t[0]), soldSeats, refundedSeats, salesAmount, soldOutAtMs: nullableNum(t[4]), ...(text(t[5]) ? { tierName: text(t[5]) } : {}), seatCount: num(t[6]), rank: num(t[7]), soldOut: soldOutOf(t[8], t[9]) });
   }
   return out;
 }

@@ -7,7 +7,7 @@ import type { PartnerTierPace } from '@/shared/api/partner-live';
 import { problemType } from '@/shared/api/problem';
 import { salesPaceQuery } from '@/shared/api/queries/events';
 import { kstDateTimeText } from '../../../model/report-live';
-import { comparedPaceChartOf, tierPaceChartOf } from '../../../model/event-result';
+import { comparedPaceChartOf, tierPaceChartOf, tierSoldOutText } from '../../../model/event-result';
 import { PastRoundPicker, type PastRound } from './PastRoundPicker';
 
 export interface PaceSectionProps {
@@ -29,6 +29,7 @@ export function PaceSection({ eventId, productionId, tierPace, soldOutAt }: Pace
         얼마나 빨리 팔렸나
       </h3>
       <p className="t-sm">{soldOut ? `${soldOut}에 매진되었습니다.` : '매진되지 않았습니다.'}</p>
+      {tierPace.length > 0 ? <p className="t-sm">{tierPace.map(tierSoldOutText).join(' · ')}</p> : null}
       <PastRoundPicker eventId={eventId} productionId={productionId} chosen={past} onChoose={setPast} />
       {past && pastPace.isPending ? (
         <p className="t-sm muted" role="status">

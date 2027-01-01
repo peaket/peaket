@@ -236,7 +236,12 @@ const sections = {
     { kind: 'FILTERED', line: 'BOT_ORDER', count: 2, isCounted: true },
   ],
   minuteFlow: [],
-  salesCurve: [{ tier: 'R', tierName: 'R석', seats: 40, soldOutMinute: 12, points: [{ minute: 12, soldSeats: 40 }] }],
+  salesCurve: [
+    { tier: 'R', tierName: 'R석', seats: 40, soldOutMinute: 12, points: [{ minute: 12, soldSeats: 40 }] },
+    { tier: 'S', tierName: 'S석', seats: 60, isSoldOutUnknown: false, points: [] },
+    { tier: 'A', tierName: 'A석', seats: 80, isSoldOutUnknown: true, points: [] },
+    { tier: 'B', tierName: 'B석', seats: 80, points: [] },
+  ],
   seatContention: [{ tier: 'R', tierName: 'R석', minuteFrom: 0, attempts: 20, conflicts: 5 }],
   paymentFailures: [{ name: 'CARD_DECLINED', count: 3, share: 0.75 }],
   paymentProviders: [{ pg: 'TOSS', approvalRate: 0.9, approvedCount: 90, attemptCount: 100, p99Ms: 2000 }],
@@ -255,7 +260,8 @@ test('F-04-25 C-09·C-10·C-11 종료 후 탭은 거른 수·판매·결제·공
   assert.match(textIn(rowOf(s, '첫 좌석 잡기')), /아직 셀 수 없습니다.*좌석 잡기 기록이 없습니다/);
   assert.match(textIn(rowOf(s, '토스페이먼츠')), /90%.*90 ÷ 100.*2초 안/);
   assert.match(textIn(rowOf(s, '본인 취소')), /135,000원/);
-  assert.match(s.text(), /R석 12분에 매진/);
+  // 유보석 기록이 없는 옛 회차와 이 칸이 생기기 전의 리포트는 매진되지 않았다고 말하지 않는다
+  assert.match(s.text(), /R석 12분에 매진 · S석 매진되지 않음 · A석 셀 수 없음 · B석 셀 수 없음/);
   assert.match(s.text(), /2% \(95% 구간 0\.8%~5%\) · 표본 200\/200건 확인/);
   assert.match(s.text(), /판매 일시정지 · 적용 확인/);
   assert.match(s.text(), /결제 승인이 느림/);

@@ -31,17 +31,31 @@
      NULL)
 {%- endmacro %}
 
-{# 등급별 매진 시각(지표 6, analytics §6.3): 등급 누적 판매 좌석(F2)이 등급 좌석 수(dim_tier)에 닿은 첫 오픈 기준 분.
+{# 등급별 매진 시각(지표 6, analytics §6.3, ADR-0720): 팔 수 있는 좌석(등급 좌석 − 그때의 유보석)이 처음 모두 나간 오픈 기준 분.
+   나간 좌석은 판매(F2)에서 돌아온 좌석(released − expired)을 뺀 수라, 취소표가 다시 팔려도 두 번 세지 않는다.
+   sold_seats는 돌아온 좌석을 빼지 않은 누적 판매다. reserved_known이 0이면 유보석 기록이 없는 회차이고, 매진 시각이 비어도 매진되지 않았다고 말할 수 없다.
    filter는 this_run() 또는 current_run()이다 #}
 {% macro tier_sold_out(filter) -%}
   select t.event_id as event_id, t.tier_id as tier_id, t.tier_rank as tier_rank, t.seat_count as seat_count,
-         max(ifNull(c.cum, 0)) as sold_seats,
-         if(countIf(c.cum >= t.seat_count and t.seat_count > 0) = 0, CAST(NULL AS Nullable(Int32)), CAST(minIf(c.open_minute, c.cum >= t.seat_count and t.seat_count > 0) AS Nullable(Int32))) as sold_out_minute
+         toUInt64(max(ifNull(c.cum_sold, 0))) as sold_seats,
+         if(countIf(c.is_sold_out = 1) = 0, CAST(NULL AS Nullable(Int32)), CAST(minIf(c.open_minute, c.is_sold_out = 1) AS Nullable(Int32))) as sold_out_minute,
+         toUInt8(t.event_id in (select event_id from {{ ref('fct_reserved_seat_change') }} where {{ filter }} and tier_id = '')) as reserved_known
   from (select event_id, tier_id, tier_rank, seat_count from {{ ref('dim_tier') }} where {{ filter }}) as t
   left join (
-      select event_id, tier_id, open_minute,
-             sum(sold) over (partition by event_id, tier_id order by open_minute rows between unbounded preceding and current row) as cum
-      from (select event_id, tier_id, open_minute, sum(sold_seats) as sold from {{ ref('fct_sales_minute') }} where {{ filter }} and tier_id != '' group by event_id, tier_id, open_minute)
+      select m.event_id as event_id, m.tier_id as tier_id, m.open_minute as open_minute,
+             sum(m.sold) over upto as cum_sold, sum(m.taken) over upto as cum_taken, sum(m.reserved) over upto as cum_reserved,
+             toUInt8(cum_taken > 0 and d.seat_count > 0 and cum_taken + cum_reserved >= toInt64(d.seat_count)) as is_sold_out
+      from (
+          select event_id, tier_id, open_minute, sum(sold) as sold, sum(taken) as taken, sum(reserved) as reserved from (
+              select event_id, tier_id, open_minute, toInt64(sold_seats) as sold, toInt64(sold_seats) - (toInt64(released_seats) - toInt64(expired_seats)) as taken, toInt64(0) as reserved
+              from {{ ref('fct_sales_minute') }} where {{ filter }} and tier_id != ''
+              union all
+              select event_id, tier_id, open_minute, toInt64(0), toInt64(0), reserved_change
+              from {{ ref('fct_reserved_seat_change') }} where {{ filter }} and tier_id != ''
+          ) group by event_id, tier_id, open_minute
+      ) as m
+      inner join (select event_id, tier_id, seat_count from {{ ref('dim_tier') }} where {{ filter }}) as d on d.event_id = m.event_id and d.tier_id = m.tier_id
+      window upto as (partition by m.event_id, m.tier_id order by m.open_minute rows between unbounded preceding and current row)
   ) as c on c.event_id = t.event_id and c.tier_id = t.tier_id
   group by event_id, tier_id, tier_rank, seat_count
 {%- endmacro %}

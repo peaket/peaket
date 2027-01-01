@@ -26,6 +26,7 @@ import {
   ELIGIBILITY_COPY_EVERY_MS,
   EVENT_REFERENCE_EXPORT_EVERY_MS,
   ExportEventReferences,
+  HttpReservedSeatChanges,
   HttpPurchaseSaleOpen,
   QueueSaleConfigStore,
   QueueSaleEligibilityCopy,
@@ -135,7 +136,9 @@ if (!sellerChangeAudits) shopLogger.warn({ kind: 'seller-change-audit-relay' }, 
 else if (!process.env.PEAKET_OPS_HTTP_URL || !process.env.PEAKET_INTERNAL_TOKEN) shopLogger.warn({ kind: 'seller-change-audit-relay' }, 'PEAKET_OPS_HTTP_URL·PEAKET_INTERNAL_TOKEN이 없어 판매자 정보 결정 감사 기록이 미전송으로 남는다');
 // 회차 기준 자료를 분석 수집 자리에 넘긴다(ADR-0664). 수집 자리나 core_ops 주소가 없으면 돌리지 않는다. 그러면 확정 집계가 만들어지지 않으므로 경고를 남긴다
 const analyticsIntake = analyticsIntakeFromEnv(process.env);
-const eventReferences = analyticsIntake && opsDatabase ? new ExportEventReferences(new DrizzleEventReferenceSource(opsDatabase), analyticsIntake, systemClock) : undefined;
+// 유보석 기록은 등급별 매진 시각에만 쓴다(ADR-0720). 주소가 없으면 그 값만 '셀 수 없음'이다
+const reservedSeatChanges = saleOpenUrl ? new HttpReservedSeatChanges(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: saleOpenUrl, timeoutCapMs: 5_000 }), process.env.PEAKET_INTERNAL_TOKEN) : undefined;
+const eventReferences = analyticsIntake && opsDatabase ? new ExportEventReferences(new DrizzleEventReferenceSource(opsDatabase), analyticsIntake, systemClock, reservedSeatChanges) : undefined;
 if (!eventReferences) shopLogger.warn({ kind: 'event-reference-export' }, 'PEAKET_ANALYTICS_INTAKE_BUCKET·_DIR이나 PEAKET_OPS_DATABASE_URL이 없어 회차 기준 자료를 분석 저장소에 넘기지 않는다');
 // 공용 정비 일과 core-svc의 일(판매 자격 명단 파기·사본 다시 넘기기·회차 판매 설정 다시 쓰기, ADR-0261 결정 7·9, LCH-080).
 // F-01-11-s2 OPS-140: notification-delivery-partitions가 partitions_ahead를 적으려면 릴레이가 만든 MaintenanceMetrics가 필요해

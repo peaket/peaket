@@ -4,7 +4,7 @@
 -- metrics: (지표, 차원, 값, 분자, 분모, 표본, 기준선 중앙값, 기준선 1사분위, 기준선 3사분위, 확정 여부, 기준선 회차 수, 기준선 최솟값, 기준선 최댓값)
 -- rule_checks: (규칙, TRIGGERED|NOT_TRIGGERED|DEFERRED, 보류 사유, 결정 기록 ID, 경계 여부, 지표, 차원, 값, 걸리는 기준 글, 95% 구간 아래, 95% 구간 위)
 -- stage_flow: (종류, 줄, 차례, 수, 원천 여부, 걸린 초의 합, 그 사람 수), minute_flow: (분, 진입, 입장, 결제 승인, 추가 검증, 추가 검증을 가렸는지)
--- sales_curve: (등급, 이름, 순위, 좌석 수, 매진 분, [(분, 누적 판매 좌석)])로 오픈 60분까지만, contention: (등급, 이름, 순위, 시작 분, 시도, 경합 패배)
+-- sales_curve: (등급, 이름, 순위, 좌석 수, 매진 분, [(분, 누적 판매 좌석)], 유보석을 아는지)로 오픈 60분까지만, contention: (등급, 이름, 순위, 시작 분, 시도, 경합 패배)
 -- fraud: 부정 예매 조치 집계 여섯(집계가 없으면 NULL), diffs: 실시간·정산서와의 차이 넷, bot: (줄, 수, 원천 여부), quality_warnings: 판정을 막지 않는 경고 글(F-04-25, ADR-0703)
 -- 칸은 뒤에만 더한다: ops-svc는 자리로 읽고, 뒤 칸이 없는 옛 판도 읽는다. 경계(BORDER)는 걸림으로 세지 않아 NOT_TRIGGERED이고 다섯째 칸으로 가린다(analytics §6.4)
 with ev as (
@@ -46,7 +46,7 @@ tier_curve as (
     from {{ ref('mtr_sales_curve') }} where open_minute <= 60 group by event_id, tier_id
 ),
 curve_agg as (
-    select t.event_id as event_id, arraySort(x -> x.3, groupArray(tuple(t.tier_id, t.tier_name, t.tier_rank, t.seat_count, so.sold_out_minute, c.points))) as sales_curve
+    select t.event_id as event_id, arraySort(x -> x.3, groupArray(tuple(t.tier_id, t.tier_name, t.tier_rank, t.seat_count, so.sold_out_minute, c.points, so.reserved_known))) as sales_curve
     from (select event_id, tier_id, tier_name, tier_rank, seat_count from {{ ref('dim_tier') }} where {{ current_run() }}) as t
     left join {{ ref('mtr_tier_sold_out') }} as so on so.event_id = t.event_id and so.tier_id = t.tier_id
     left join tier_curve as c on c.event_id = t.event_id and c.tier_id = t.tier_id

@@ -17,7 +17,7 @@ const OTHER_TENANT = '0194f041-0000-7000-8000-00000000cc02';
 const NOTE = '다음 회차에는 자동 배정을 쓰시길 권합니다.';
 
 const goldRow = (eventId: string, over: Partial<PartnerSalesGoldRow> = {}): PartnerSalesGoldRow => ({
-  eventId, soldSeats: 30, soldOutAtMs: null, byTier: [{ tier: 'R', tierName: 'R석', seatCount: 40, rank: 1, soldSeats: 30, refundedSeats: 0, salesAmount: 3_000_000, soldOutAtMs: null }], salesCurve: [], refunds: { count: 0, amount: 0 },
+  eventId, soldSeats: 30, soldOutAtMs: null, byTier: [{ tier: 'R', tierName: 'R석', seatCount: 40, rank: 1, soldSeats: 30, refundedSeats: 0, salesAmount: 3_000_000, soldOutAtMs: null, soldOut: { isUnknown: false } }], salesCurve: [], refunds: { count: 0, amount: 0 },
   edition: 'OPEN', closedAtMs: T0, isQualityOk: true, seatCount: 40, stages: [{ stage: 'WANTED', count: 1 }], tierPace: [{ tier: 'R', points: [{ minuteTo: 10, soldSeats: 30 }] }], ...over,
 });
 
@@ -129,7 +129,7 @@ describe('A-T12 공연 결과의 판과 겹쳐 보기', () => {
   test('A-T12 ⑥ 겹쳐 볼 회차도 같은 파트너의 것만 준다 [ASVS v5.0.0-8.2.2]', async () => {
     const own = await call('GET', `/v1/partner/events/${EVENT_A}/report-pace`, admin);
     expect(own.status, own.raw).toBe(200);
-    expect(own.body).toEqual({ eventId: EVENT_A, seatCount: 40, closedAt: new Date(T0).toISOString(), tierPace: [{ tier: 'R', tierName: 'R석', seatCount: 40, points: [{ minuteTo: 10, soldSeats: 30 }] }] });
+    expect(own.body).toEqual({ eventId: EVENT_A, seatCount: 40, closedAt: new Date(T0).toISOString(), tierPace: [{ tier: 'R', tierName: 'R석', seatCount: 40, isSoldOutUnknown: false, points: [{ minuteTo: 10, soldSeats: 30 }] }] });
     expect((await call('GET', `/v1/partner/events/${EVENT_B}/report-pace`, admin)).status).toBe(403);
   });
 });

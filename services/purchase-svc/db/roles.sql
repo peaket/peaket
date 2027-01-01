@@ -41,7 +41,7 @@ GRANT SELECT, INSERT, UPDATE ON "sale_control" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "seat_hold" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "seat_rebuild" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "seat_reservation" TO "purchase_app";
-GRANT INSERT ON "seat_reservation_event" TO "purchase_app"; -- 바뀐 기록이라 앱은 넣기만 한다(ADR-0711)
+GRANT SELECT ("event_id", "occurred_at", "kind", "reservation_ids"), INSERT ON "seat_reservation_event" TO "purchase_app"; -- 바뀐 기록이라 고치거나 지우지 못한다(ADR-0711). 등급별 매진 시각을 낼 네 칸만 읽고, 한 사람과 까닭은 읽지 못한다(ADR-0720)
 GRANT SELECT, INSERT, UPDATE, DELETE ON "seat_sale" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "ticket_issue_job" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "ticket_void_job" TO "purchase_app";

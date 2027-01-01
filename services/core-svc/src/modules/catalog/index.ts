@@ -160,6 +160,8 @@ export { DrizzleSaleConfigMaintenanceStore } from './adapters/db/drizzle-sale-co
 export type { CardSaleStatus, CatalogEvent, EventSaleState, Production, SaleReview } from './domain/production.js';
 export { CATALOG_REPOSITORY, type CatalogRepository } from './domain/ports.js';
 export { HttpSoldPercents } from './adapters/http-sold-percents.js';
+export { HttpReservedSeatChanges } from './adapters/http-reserved-seat-changes.js';
+export type { ReservedSeatHistory } from './domain/event-reference.js';
 export type { SoldPercents } from './domain/sold-percents.js';
 export { PARTNER_TODO_SOURCES, PARTNER_TODO_SOURCE_LIMIT_MS, type PartnerTodoSources } from './domain/partner-todo-sources.js';
 export { GrpcPartnerTodoSources, partnerTodoSourcesFromEnv } from './adapters/grpc-partner-todo-sources.js';

@@ -115,7 +115,7 @@ WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지�
 | `PEAKET_CLOSE_INTAKE_CLICKHOUSE_USER`·`_PASSWORD` | 브론즈에 싣는 사용자 `an_intake` |
 | `PEAKET_OPS_HTTP_URL`·`PEAKET_INTERNAL_TOKEN` | ops-svc 가명정보 처리 기록 경로. 메시 허용은 `deploy/platform/mesh/port-allow.yaml`의 `close-runner`다 |
 | `PEAKET_HOLIDAY_CALENDAR_FILE` | 공휴일 달력. ConfigMap `peaket-holiday-calendar`의 `holidays.json`(ops-svc·purchase-svc와 같은 꼴) |
-| Pod Identity 역할 | 읽기만: `ref-event/*`·`ref-seat-map/*`·`ops-forecast/*`·`ops-fraud-summary/*`·`ops-command/*`·`ops-case/*`의 `s3:GetObject`와, 같은 접두사 조건을 건 `s3:ListBucket`. 쓰기·지우기는 주지 않는다 |
+| Pod Identity 역할 | 읽기만: `ref-event/*`·`ref-seat-map/*`·`ref-reserved-seat/*`·`ops-forecast/*`·`ops-fraud-summary/*`·`ops-command/*`·`ops-case/*`의 `s3:GetObject`와, 같은 접두사 조건을 건 `s3:ListBucket`. 쓰기·지우기는 주지 않는다 |
 
 - **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 close-runner 이미지 다이제스트 고정 (2) 위 표의 Pod Identity 역할 (3) Secrets Manager `peaket/close-runner/an-transform-password`·`an-intake-password`·`internal-token` 채우기 (4) `data` 네임스페이스에 ConfigMap `peaket-holiday-calendar` 만들기 (5) ClickHouse에 `data/clickhouse/`의 표와 사용자 적용 (6) ClickHouse·S3 네트워크 허용 (7) 첫 실행 뒤 `gold.close_run_log`와 끝 코드 확인.
 - 정적 시험: `node --test tools/ci/close-runner-deploy.test.mjs`. 끝에서 끝까지: `data/tests_int/test_close_runner.py`(이미지로 돌리려면 `PEAKET_CLOSE_RUNNER_IMAGE`에 이미지 이름을 준다).

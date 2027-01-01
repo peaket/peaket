@@ -226,7 +226,7 @@ describe('OPS-250-C ⑩ 실제 ClickHouse·흉내 S3 리포트', () => {
     expect(body.quality).not.toHaveProperty('settlementDiffWon');
     expect(body.stageFlow).toEqual([{ kind: 'STAGE', line: 'ENTERED', count: 200, isCounted: true }, { kind: 'STAGE', line: 'ADMITTED', isCounted: false }]);
     expect(body.minuteFlow).toEqual([{ minute: 0, entries: 200, admissions: 90, approvals: 40, isChallengeHidden: true }]);
-    expect(body.salesCurve).toEqual([{ tier: 'R', tierName: 'R석', seats: 40, points: [{ minute: 1, soldSeats: 10 }, { minute: 3, soldSeats: 30 }] }]);
+    expect(body.salesCurve).toEqual([{ tier: 'R', tierName: 'R석', seats: 40, isSoldOutUnknown: true, points: [{ minute: 1, soldSeats: 10 }, { minute: 3, soldSeats: 30 }] }]);
     expect(body.seatContention).toEqual([{ tier: 'R', tierName: 'R석', minuteFrom: 0, attempts: 20, conflicts: 5 }]);
     expect(body).not.toHaveProperty('fraudActions');
     // FR-1: 차원이 있는 줄(grade=VIP)은 옮기지 않는다(analytics §10.3 'observed는 차원이 빈 같은 이름 지표의 값', F-04-21 계획 §4.2). 위 R1 toEqual도 dim 빈 두 줄만 본다

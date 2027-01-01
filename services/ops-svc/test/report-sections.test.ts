@@ -25,7 +25,8 @@ const ROW = {
     ['FILTERED', 'SEAT_CONFLICT', 3, null, 0, '0', '0'], ['FILTERED', 'BOT_ORDER', 6, '2', 1, '0', '0'],
   ],
   minute_flow: [[0, '50', '10', '3', null, 1], [61, '150', '90', '37', '12', 0]],
-  sales_curve: [['R', 'R석', 1, '40', 12, [[0, '10'], [12, '40']]], ['S', '', 2, '60', null, []]],
+  // 매진된 등급, 매진되지 않은 등급, 유보석 기록이 없어 셀 수 없는 등급, 이 칸이 생기기 전의 판
+  sales_curve: [['R', 'R석', 1, '40', 12, [[0, '10'], [12, '40']], 1], ['S', '', 2, '60', null, [], 1], ['A', '', 3, '80', null, [], 0], ['B', '', 4, '80', null, []]],
   contention: [['R', 'R석', 1, 0, '20', '5']],
   fraud: ['1', '3', '1', '0', '2', '4'],
   diffs: ['0', '-1500', 0.0005, '0'],
@@ -63,7 +64,12 @@ describe('공연 리포트의 절(analytics §8.2)', () => {
       { kind: 'FILTERED', line: 'BOT_ORDER', count: 2, isCounted: true },
     ]);
     expect(report.minuteFlow?.[0]).toEqual({ minute: 0, entries: 50, admissions: 10, approvals: 3, isChallengeHidden: true });
-    expect(report.salesCurve?.[1]).toEqual({ tier: 'S', seats: 60, points: [] });
+    expect(report.salesCurve?.[0]).not.toHaveProperty('isSoldOutUnknown');
+    expect(report.salesCurve?.slice(1)).toEqual([
+      { tier: 'S', seats: 60, isSoldOutUnknown: false, points: [] },
+      { tier: 'A', seats: 80, isSoldOutUnknown: true, points: [] },
+      { tier: 'B', seats: 80, isSoldOutUnknown: true, points: [] },
+    ]);
     expect(report.paymentProviders).toEqual([{ pg: 'TOSS', approvalRate: 0.9, approvedCount: 90, attemptCount: 100, p99Ms: 2000 }]);
     expect(report.refunds).toEqual([{ route: 'SELF', count: 2, amount: 135_000 }]);
     expect(report.appeals).toEqual({ openedCount: 3, decidedCount: 2, upheldCount: 1 });

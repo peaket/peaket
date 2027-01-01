@@ -4,7 +4,7 @@
 // - 팔린 좌석과의 겹침은 seat_sale_taken_key가 막는다. 겹치면 표지를 던져 트랜잭션째 되돌린다.
 import type { Clock, Database, DbTransaction } from '@peaket/platform';
 import { sql, type SQL } from 'drizzle-orm';
-import type { EventSeatCounts, NewReservations, ReservationRefusal, ReservationSpot, ReservedSeatStore, SeatClaim, UnsyncedReservation } from '../../domain/ports.js';
+import type { EventSeatCounts, NewReservations, ReservationRefusal, ReservationSpot, ReservedSeatChanges, ReservedSeatStore, SeatClaim, UnsyncedReservation } from '../../domain/ports.js';
 import type { ReleaseCause, ReservationActor, ReservationReason, ReservedSeat, SeatSpot } from '../../domain/reserved-seat.js';
 import { logReservation, msOf, time, uuids } from './reservation-log.js';
 
@@ -173,6 +173,21 @@ export class DrizzleReservedSeatStore implements ReservedSeatStore {
       soldSeats: soldByEvent.get(eventId) ?? 0,
       reserved: reserved.filter((r) => r.event_id === eventId).map((r) => ({ sectionId: r.section_id, tierId: r.tier_id, seats: r.seats })),
     }));
+  }
+
+  async seatChanges(eventIds: readonly string[]): Promise<ReservedSeatChanges[]> {
+    const rows = await this.#rows<{ event_id: string; tier_id: string; at: Date | string; change: number; revision: number }>(sql`
+      with logged as (
+        select event_id, occurred_at, kind, reservation_ids, count(*) over (partition by event_id)::int as revision
+          from seat_reservation_event where event_id = any(${uuids(eventIds)}) and kind in ('RESERVED', 'RELEASED')
+      )
+      select l.event_id, r.tier_id, l.occurred_at as at, sum(case l.kind when 'RESERVED' then 1 else -1 end)::int as change, max(l.revision) as revision
+        from logged l cross join unnest(l.reservation_ids) as changed(id) join seat_reservation r on r.id = changed.id
+       group by l.event_id, l.occurred_at, r.tier_id order by l.occurred_at, r.tier_id`);
+    return eventIds.map((eventId) => {
+      const own = rows.filter((r) => r.event_id === eventId);
+      return { eventId, revision: own[0]?.revision ?? 0, changes: own.map((r) => ({ tierId: r.tier_id, atMs: msOf(r.at), change: r.change })) };
+    });
   }
 
   async unsoldSeatIds(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>> {

@@ -783,6 +783,17 @@ test('A-T12 F-07-17 오픈 결과는 수요·떠난 단계·판매 속도를 보
   assert.doesNotMatch(words(s), /순 판매|환불 금액|PEAKET의 권고|봇/);
 });
 
+test('A-T34 ⑧ 등급마다 매진된 때를 보이고, 유보석 기록이 없는 회차는 셀 수 없다고 적는다', async (t) => {
+  const tierPace = [
+    { tier: 'R', tierName: 'R석', seatCount: 100, soldOutMinute: 75, points: [{ minuteTo: 10, soldSeats: 90 }] },
+    { tier: 'S', tierName: 'S석', seatCount: 100, isSoldOutUnknown: false, points: [{ minuteTo: 10, soldSeats: 9 }] },
+    { tier: 'A', tierName: 'A석', seatCount: 100, isSoldOutUnknown: true, points: [{ minuteTo: 10, soldSeats: 9 }] },
+    { tier: 'B', tierName: 'B석', seatCount: 100, points: [{ minuteTo: 10, soldSeats: 9 }] },
+  ];
+  const s = await openResult(t, { ...RESULT, tierPace });
+  assert.match(words(s), /R석 오픈 1시간 15분 뒤 매진 · S석 매진되지 않음 · A석 셀 수 없음 · B석 셀 수 없음/);
+});
+
 test('A-T12 F-07-17 [부정 예매 조치 보기]는 그 탭을 보던 회차로 연다', async (t) => {
   const s = await openResult(t, RESULT, { [`GET ${readOf(R2, 'report')}`]: ok({ ...RESULT, eventId: R2 }) });
   await s.change(roundSelect(s), R2);

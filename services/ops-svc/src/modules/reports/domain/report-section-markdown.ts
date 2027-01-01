@@ -86,7 +86,7 @@ function saleSections(r: ReportSections): string[] {
   if (r.salesCurve?.length) {
     out.push('## 등급별 판매', '');
     const at = (points: { minute: number; soldSeats: number }[], minute: number): number => points.filter((p) => p.minute <= minute).at(-1)?.soldSeats ?? 0;
-    out.push(...table(['등급', '판매 대상', '5분', '10분', '30분', '60분', '매진'], r.salesCurve.map((t) => [t.tierName ?? t.tier, countText(t.seats), ...[5, 10, 30, 60].map((m) => (t.seats > 0 ? percentText(at(t.points, m) / t.seats) : '—')), t.soldOutMinute === undefined ? '—' : `${t.soldOutMinute}분`])));
+    out.push(...table(['등급', '판매 대상', '5분', '10분', '30분', '60분', '매진'], r.salesCurve.map((t) => [t.tierName ?? t.tier, countText(t.seats), ...[5, 10, 30, 60].map((m) => (t.seats > 0 ? percentText(at(t.points, m) / t.seats) : '—')), t.soldOutMinute !== undefined ? `${t.soldOutMinute}분` : t.isSoldOutUnknown === false ? '매진되지 않음' : countText(undefined)])));
   }
   if (r.seatContention?.length) {
     out.push('## 좌석 경합', '', ...table(['등급', '오픈 뒤', '시도', '먼저 잡힌 좌석', '비율'], r.seatContention.map((c) => [c.tierName ?? (c.tier || '정하지 못함'), c.minuteFrom >= 60 ? '60분 뒤' : `${c.minuteFrom}~${c.minuteFrom + 9}분`, countText(c.attempts), countText(c.conflicts), c.attempts > 0 ? percentText(c.conflicts / c.attempts) : '—'])));

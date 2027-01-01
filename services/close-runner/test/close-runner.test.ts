@@ -308,6 +308,16 @@ describe('OPS-210 가명정보 처리 기록', () => {
 });
 
 describe('회차 기준 자료 파일 싣기(analytics §3.2)', () => {
+  it('A-T34 ⑨ 유보석 기록 파일을 그 표에 싣는다', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'intake-'));
+    mkdirSync(join(dir, 'ref-reserved-seat'));
+    const body = '{"event_id":"e1","revision":0,"tier_id":"","changed_at":"1970-01-01T00:00:00.000Z","change":0}\n';
+    writeFileSync(join(dir, 'ref-reserved-seat', 'e1-r0.jsonl'), body);
+    const { ch, inserts } = fakeCh(() => [{ n: '0' }]);
+    expect((await loadIntakeDir(ch, dir)).map((o) => [o.path, o.result])).toEqual([['ref-reserved-seat/e1-r0.jsonl', 'LOADED']]);
+    expect(inserts[0]).toMatchObject({ table: 'bronze.brz_ref_reserved_seat', body });
+  });
+
   it('ASVS 5.2.1 ① 크기 상한·확장자를 넘기면 싣지 않고, 맞지 않는 줄이 있으면 파일 전체를 거절하며, 실은 파일은 다시 싣지 않는다 [ASVS v5.0.0-5.2.2]', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'intake-'));
     mkdirSync(join(dir, 'ref-event'));

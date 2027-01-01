@@ -179,6 +179,18 @@ describe('내부 경로', () => {
     expect(await usage(`${EVENT},${OTHER_EVENT}`)).toEqual({ status: 200, body: { items: [{ eventId: EVENT, totalSeats: 100, soldSeats: 1, reserved: [{ sectionId: 'S1', tierId: 'R', seats: 2 }] }] } });
   });
 
+  test('RS-T22 ① 회차마다 등급의 유보석이 늘고 준 때를 차례로 준다. 유보한 적이 없는 회차도 판 0으로 준다', async () => {
+    const seats = await s.world.reserve([1, 2, 3]);
+    s.world.clock.advance(60_000);
+    await s.world.release(seats.slice(0, 2));
+    const r = await s.svc.http.inject({ method: 'GET', url: `/internal/v1/seat-usage/reserved-changes?eventIds=${EVENT},${OTHER_EVENT}` });
+    const at = (ms: number) => new Date(ON_SALE + ms).toISOString();
+    expect([r.statusCode, JSON.parse(r.payload)]).toEqual([200, { items: [
+      { eventId: EVENT, revision: 2, changes: [{ tierId: 'R', at: at(0), change: 3 }, { tierId: 'R', at: at(60_000), change: -2 }] },
+      { eventId: OTHER_EVENT, revision: 0, changes: [] },
+    ] }]);
+  });
+
   test('RS-T20 ④ 회차 번호가 아니거나 50개를 넘으면 400이다', async () => {
     expect((await usage('nope')).status).toBe(400);
     expect((await usage(Array.from({ length: 51 }, () => EVENT).join(','))).status).toBe(400);

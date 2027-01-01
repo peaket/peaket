@@ -17,6 +17,8 @@ sources:
       - name: brz_trust_verdict
       - name: brz_ref_event
       - name: brz_ref_seat_map
+      # 유보석이 바뀐 기록(analytics §3.2, ADR-0720). 마감 실행기가 수집 폴더 ref-reserved-seat/에서 싣는다
+      - name: brz_ref_reserved_seat
       # ops-svc 수요 예측 줄(analytics §3.2, ADR-0416). 마감 실행기가 수집 폴더 ops-forecast/에서 싣는다
       - name: brz_ops_forecast
       # 부정 예매 사건 집계(analytics §3.2, ADR-0470). 마감 실행기가 수집 폴더 ops-fraud-summary/에서 싣는다

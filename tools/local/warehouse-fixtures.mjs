@@ -500,7 +500,7 @@ async function load(db, scenarios, nowMs) {
   const { migrateClickhouse } = await import('./dev-clickhouse.mjs');
   await migrateClickhouse({ root: ROOT, exec: db.exec, password: db.password });
   await remove(db, scenarios);
-  const { eventReferenceFiles } = await dist('services/core-svc/dist/modules/catalog/domain/event-reference.js');
+  const { eventReferenceFiles, reservedSeatFile } = await dist('services/core-svc/dist/modules/catalog/domain/event-reference.js');
   const closer = await closerOf(db);
   const stamp = Date.now();
   const rounds = scenarios.map((s) => buildRound(s, nowMs));
@@ -508,7 +508,9 @@ async function load(db, scenarios, nowMs) {
   const intake = mkdtempSync(join(tmpdir(), 'warehouse-fixtures-'));
   try {
     for (const round of rounds) {
-      for (const file of eventReferenceFiles(round.reference.event, round.reference.seats)) {
+      // 시험 회차에는 유보석이 없다. 없다는 기록이 있어야 등급별 매진 시각을 셀 수 있다
+      const noReservedSeats = reservedSeatFile({ eventId: round.eventId, revision: 0, changes: [] });
+      for (const file of [...eventReferenceFiles(round.reference.event, round.reference.seats), noReservedSeats]) {
         // 같은 이름이면 이미 실은 파일로 보고 건너뛰므로 실을 때마다 이름을 바꾼다
         const path = join(intake, file.path.replace(/\.jsonl$/, `-${stamp}.jsonl`));
         mkdirSync(dirname(path), { recursive: true });

@@ -72,6 +72,13 @@ describe('purchase-svc 앱 역할의 표 권한(FIX-app-role-grants-2026-12-14)'
     expect(left.rows).toEqual([{ actor: 'fag' }]);
   });
 
+  test('[ASVS v5.0.0-13.2.2] RS-T22 ③ 앱 로그인은 유보석이 바뀐 기록에서 회차·때·종류·유보 번호만 읽고, 한 사람과 까닭은 읽지도 고치지도 못한다', async () => {
+    const counted = 'select event_id, occurred_at, kind, reservation_ids, count(*) over (partition by event_id) from seat_reservation_event';
+    expect(await sqlstate(s.app, counted)).toBe('ok');
+    for (const column of ['actor_account_id', 'device_id', 'detail', 'invitation_id']) expect(await sqlstate(s.app, `select ${column} from seat_reservation_event`), column).toBe('42501');
+    expect(await sqlstate(s.app, "update seat_reservation_event set kind = 'RELEASED'")).toBe('42501');
+  });
+
   // 이 DB의 권한과 서버의 역할을 바꾸므로 마지막에 둔다
   test('[ASVS v5.0.0-13.2.2] BAS-060 FAG ④ purchase: 손으로 준 권한은 대기 파일이 없는 다음 마이그레이션이 거두고, 그동안 도는 연결은 읽기가 끊기지 않는다', async () => {
     await s.owner.query('grant select, delete, truncate on public.outbox to "purchase_app"; grant update on public.peaket_migration to "purchase_app"');

@@ -76,6 +76,12 @@ const EDGE_MINUTE = 60;
 /** 판매 시작 기준 분의 이름. 60분 밖은 서버가 한 줄로 모아 준다 */
 export const minuteLabel = (minute: number): string => (minute < -EDGE_MINUTE ? '60분보다 앞' : minute > EDGE_MINUTE ? '60분 뒤 전부' : `${minute}분`);
 
+/** 등급과 처음 매진된 때. 유보석 기록이 없는 회차는 매진되지 않았다고 말할 수 없다(ADR-0720) */
+export function tierSoldOutText({ tier, tierName = tier, soldOutMinute, isSoldOutUnknown }: EventReportTierCurve): string {
+  if (soldOutMinute !== undefined) return `${tierName} ${minuteLabel(soldOutMinute)}에 매진`;
+  return `${tierName} ${isSoldOutUnknown === false ? '매진되지 않음' : '셀 수 없음'}`;
+}
+
 type LineTone = 'primary' | 'success' | 'warning' | 'danger' | 'baseline';
 /** 등급의 선 색. 다섯을 넘으면 처음부터 다시 쓴다. 그때는 표로 본다 */
 const TIER_TONES: readonly LineTone[] = ['primary', 'success', 'warning', 'danger', 'baseline'];

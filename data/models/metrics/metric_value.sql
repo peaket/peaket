@@ -76,13 +76,16 @@ tier_cum as (
 gap as (
     -- 등급별 매진 시각 차이(규칙 '등급별 매진 시각 차이'): 최상위 등급이 매진된 분에 아래 등급들의 미판매 비율 가운데 가장 큰 값.
     -- 짝이 없는 줄(판매가 없는 등급)은 cum = 0이다(ClickHouse 왼쪽 결합 기본값)
-    select event_id, max(1 - least(sold_at_top, cap) / cap) as unsold from (
-        select lo.event_id as event_id, lo.tier_id as tier_id, any(lo.cap) as cap, maxIf(c.cum, c.open_minute <= lo.m) as sold_at_top
+    -- 미판매 비율의 밑은 그 분에 팔 수 있던 좌석(등급 좌석 − 유보석)이다(ADR-0720). 모두 유보했으면 팔지 못한 좌석이 없는 것이다
+    select event_id, max(if(cap <= 0, 0, 1 - least(toInt64(sold_at_top), cap) / cap)) as unsold from (
+        select lo.event_id as event_id, lo.tier_id as tier_id, toInt64(any(lo.cap)) - any(lo.reserved) as cap, maxIf(c.cum, c.open_minute <= lo.m) as sold_at_top
         from (
-            select l.event_id as event_id, l.tier_id as tier_id, l.seat_count as cap, assumeNotNull(t.sold_out_minute) as m
+            select l.event_id as event_id, l.tier_id as tier_id, l.seat_count as cap, assumeNotNull(t.sold_out_minute) as m, sumIf(r.reserved_change, r.open_minute <= m) as reserved
             from tiers as l
             inner join (select event_id, sold_out_minute from tiers where tier_rank = 1 and sold_out_minute is not null) as t on t.event_id = l.event_id
+            left join (select event_id, tier_id, open_minute, reserved_change from {{ ref('fct_reserved_seat_change') }} where {{ this_run() }} and tier_id != '') as r on r.event_id = l.event_id and r.tier_id = l.tier_id
             where l.tier_rank > 1 and l.seat_count > 0
+            group by event_id, tier_id, cap, m
         ) as lo
         left join tier_cum as c on c.event_id = lo.event_id and c.tier_id = lo.tier_id
         group by event_id, tier_id

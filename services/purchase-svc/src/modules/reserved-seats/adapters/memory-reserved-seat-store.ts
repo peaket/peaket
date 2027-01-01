@@ -1,7 +1,7 @@
 // 유보석·초대권 저장소의 메모리 구현(시험용). purchase DB 구현과 같은 시험 묶음(test/reserved-seat-store-contract.ts)을 지난다.
 import type { InvitationListAccess } from '../domain/invitation-access.js';
 import type { Invitation } from '../domain/invitation.js';
-import type { EventSeatCounts, InvitationRefusal, InvitationStore, NewInvitations, NewReservations, ReservationRefusal, ReservationSpot, ReservedSeatStore, SeatClaim, UnsyncedReservation } from '../domain/ports.js';
+import type { EventSeatCounts, InvitationRefusal, InvitationStore, NewInvitations, NewReservations, ReservationRefusal, ReservationSpot, ReservedSeatChanges, ReservedSeatStore, SeatClaim, UnsyncedReservation } from '../domain/ports.js';
 import { canInvite, type ReleaseCause, type ReservationReason, type ReservedSeat } from '../domain/reserved-seat.js';
 
 interface StoredReservation {
@@ -29,6 +29,8 @@ export class MemoryReservedSeatTables {
   readonly cancelledEvents = new Set<string>();
   readonly openBoxOffices = new Set<string>();
   readonly accesses: InvitationListAccess[] = [];
+  /** 유보하고 푼 기록(회차마다 한 번의 일이 한 줄) */
+  readonly changes: { readonly eventId: string; readonly atMs: number; readonly tierIds: readonly string[]; readonly sign: 1 | -1 }[] = [];
 
   invited(reservationId: string): boolean {
     return [...this.invitations.values()].some(({ invitation: i }) => i.reservationId === reservationId && isActive(i));
@@ -70,6 +72,7 @@ export class MemoryReservedSeatStore implements ReservedSeatStore {
       r.status = 'HELD';
       if (!q.storeHeld) this.#unsync(r, q.nowMs);
     }
+    this.t.changes.push({ eventId: q.eventId, atMs: q.nowMs, tierIds: rows.map((r) => r.seat.spot.tierId), sign: 1 });
     return { ok: true };
   }
 
@@ -124,6 +127,14 @@ export class MemoryReservedSeatStore implements ReservedSeatStore {
     });
   }
 
+  async seatChanges(eventIds: readonly string[]): Promise<ReservedSeatChanges[]> {
+    return eventIds.map((eventId) => {
+      const own = this.t.changes.filter((c) => c.eventId === eventId);
+      const changes = own.flatMap(({ atMs, tierIds, sign }) => [...new Set(tierIds)].map((tierId) => ({ tierId, atMs, change: sign * tierIds.filter((id) => id === tierId).length })));
+      return { eventId, revision: own.length, changes };
+    });
+  }
+
   async unsoldSeatIds(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>> {
     const reserved = new Set(this.#held().filter((r) => r.seat.eventId === eventId).map((r) => r.seat.spot.seatId));
     return new Set(seatIds.filter((id) => !this.t.sold.has(`${eventId}/${id}`) && !reserved.has(id)));
@@ -165,6 +176,8 @@ export class MemoryReservedSeatStore implements ReservedSeatStore {
       r.cause = cause;
       this.#unsync(r, nowMs);
     }
+    const [first] = rows;
+    if (first && cause !== 'NOT_PLACED') this.t.changes.push({ eventId: first.seat.eventId, atMs: nowMs, tierIds: rows.map((r) => r.seat.spot.tierId), sign: -1 });
     return rows.map(spotOnly);
   }
   #unsync(r: StoredReservation, nowMs: number): void {

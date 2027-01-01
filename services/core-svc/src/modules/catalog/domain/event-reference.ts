@@ -1,4 +1,4 @@
-// 분석 저장소에 넘기는 회차 기준 자료(docs/features/analytics.md §3.2, ADR-0664). 칸은 브론즈 brz_ref_event·brz_ref_seat_map과 같다.
+// 분석 저장소에 넘기는 회차 기준 자료(docs/features/analytics.md §3.2, ADR-0664). 칸은 브론즈 brz_ref_event·brz_ref_seat_map·brz_ref_reserved_seat와 같다.
 // 개인정보는 없다. 파일 이름이 내용을 가리키므로 같은 내용을 두 번 넘기지 않는다.
 import { createHash } from 'node:crypto';
 
@@ -52,7 +52,28 @@ export interface AnalyticsIntake {
   put(file: ReferenceFile): Promise<void>;
 }
 
+/** 회차의 유보석이 바뀐 기록(purchase-svc). revision은 바뀐 횟수라 클수록 새것이다 */
+export interface ReservedSeatHistory {
+  readonly eventId: string;
+  readonly revision: number;
+  readonly changes: readonly { readonly tierId: string; readonly at: string; readonly change: number }[];
+}
+
+export interface ReservedSeatHistorySource {
+  /** 준 회차를 모두 답한다. 읽지 못하면 던진다 */
+  read(eventIds: readonly string[]): Promise<readonly ReservedSeatHistory[]>;
+}
+
 const jsonLines = (rows: readonly object[]): string => rows.map((row) => `${JSON.stringify(row)}\n`).join('');
+
+/**
+ * 유보석 기록 한 판의 파일. 등급이 빈 첫 줄은 늘 든다: 유보한 적이 없는 회차와 기록을 받지 못한 회차를 웨어하우스가 가린다(ADR-0720 결정 5)
+ */
+export function reservedSeatFile({ eventId: event_id, revision, changes }: ReservedSeatHistory): ReferenceFile {
+  const known = { event_id, revision, tier_id: '', changed_at: new Date(0).toISOString(), change: 0 };
+  const rows = changes.map(({ tierId, at, change }) => ({ event_id, revision, tier_id: tierId, changed_at: at, change }));
+  return { path: `ref-reserved-seat/${event_id}-r${revision}.jsonl`, body: jsonLines([known, ...rows]) };
+}
 
 /** 회차 하나의 두 파일. 회차 자료는 내용이 바뀌면 새 파일이 되고, 좌석 자료는 좌석맵 판마다 하나다(같은 판을 두 번 실으면 좌석 수가 두 배로 세어진다) */
 export function eventReferenceFiles(event: EventReference, seats: readonly SeatReference[]): ReferenceFile[] {

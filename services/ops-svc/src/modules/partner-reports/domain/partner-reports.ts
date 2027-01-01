@@ -13,7 +13,11 @@ export interface PartnerSalesTier {
   seatCount?: number;
   /** 비싼 등급이 1 */
   rank?: number;
+  soldOut: TierSoldOut;
 }
+
+/** 처음 매진된 때(오픈 뒤 분). 없으면 매진되지 않았거나, 유보석 기록이 없어 셀 수 없다(ADR-0720) */
+export type TierSoldOut = { readonly minute: number } | { readonly isUnknown: boolean };
 
 /** 단계 하나의 수. 셀 수 없으면 count가 없다 */
 export interface PartnerStage {
@@ -30,6 +34,8 @@ export interface PartnerTierPace {
   tier: string;
   tierName?: string;
   seatCount?: number;
+  soldOutMinute?: number;
+  isSoldOutUnknown?: boolean;
   points: PartnerPacePoint[];
 }
 
@@ -162,7 +168,7 @@ function paceOf(row: PartnerSalesGoldRow): PartnerTierPace[] {
   const pace = new Map(row.tierPace.map((p) => [p.tier, p.points]));
   return byRank(row.byTier).flatMap((t) => {
     const points = pace.get(t.tier);
-    return points ? [{ tier: t.tier, ...(t.tierName ? { tierName: t.tierName } : {}), ...(t.seatCount !== undefined ? { seatCount: t.seatCount } : {}), points: points.map((p) => ({ ...p })) }] : [];
+    return points ? [{ tier: t.tier, ...(t.tierName ? { tierName: t.tierName } : {}), ...(t.seatCount !== undefined ? { seatCount: t.seatCount } : {}), ...('minute' in t.soldOut ? { soldOutMinute: t.soldOut.minute } : { isSoldOutUnknown: t.soldOut.isUnknown }), points: points.map((p) => ({ ...p })) }] : [];
   });
 }
 
