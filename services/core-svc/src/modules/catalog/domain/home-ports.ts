@@ -53,6 +53,7 @@ export interface HomeBannerSeed {
   title?: string | null;
   subtitle?: string | null;
   imageUrl: string;
+  imageMaxWidth?: number;
   alt: string;
   displayFrom: Date | string;
   displayUntil: Date | string;

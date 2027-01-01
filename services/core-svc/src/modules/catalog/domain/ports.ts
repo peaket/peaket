@@ -47,7 +47,7 @@ export interface EventSummaryRow {
   /** 같은 공연의 회차(취소 포함, 시작 순이 아니어도 된다) */
   rounds: RoundRow[];
   /** 공연 이미지(포스터 하나와 상세 이미지, 차례는 정하지 않는다, ADR-0257 결정 3) */
-  images: { id: string; kind: 'POSTER' | 'DETAIL'; alt: string; order: number }[];
+  images: { id: string; kind: 'POSTER' | 'DETAIL'; alt: string; order: number; width: number }[];
   /** 회차 배치본의 가격 등급(행 = 마지막 승인 내용, 보이는 순서). 배치본이 없으면 빈 목록(ADR-0260 결정 12) */
   priceTiers: PriceTier[];
 }

@@ -60,6 +60,7 @@ export const EventPublicSummary = zod.object({
   "ageRating": zod.string().optional().describe('관람 연령(예: 만 7세 이상)'),
   "runningMinutes": zod.int().optional().describe('러닝타임(분)'),
   "posterUrl": zod.url().optional().describe('포스터 파생본 묶음의 기준 주소(ProductionCard.posterUrl과 같은 규칙, ADR-0199 결정 4)'),
+  "posterMaxWidth": zod.int().optional().describe('포스터에서 가장 넓은 파생본의 폭(px, 320·640·960·1280 가운데 하나). 원본보다 넓은 파생본은 만들지 않으므로 이보다 넓은 것을 부르면 404다. 없으면 모르는 것이고, 모든 그림에 있는 640까지만 부른다'),
   "posterAlt": zod.string().optional(),
   "descriptionText": zod.string().max(eventPublicSummaryDescriptionTextMax).optional().describe('공연 설명 글의 글자판(줄바꿈만, 20,000자 [가정]). 서식은 description이다. 이 칸은 글자로만 그린다(ADR-0200 결정 1)'),
   "description": zod.object({
@@ -96,7 +97,8 @@ export const EventPublicSummary = zod.object({
 }).optional().describe('공연 설명 구조 문서(CMP-070). HTML이 아니라 허용 노드 다섯(문단·줄바꿈·강조·목록·제목)만 담는다(asvs/catalog-review 1.3.1, ADR-0204). 합계 상한은 글자판(블록 사이 빈 줄 포함) 20,000자, 노드 5,000개 [가정]이고 넘으면 400이다(ADR-0244)'),
   "detailImages": zod.array(zod.object({
   "url": zod.url().describe('파생본 묶음의 기준 주소'),
-  "alt": zod.string()
+  "alt": zod.string(),
+  "maxWidth": zod.int().optional().describe('가장 넓은 파생본의 폭(px, 320·640·960·1280 가운데 하나). 원본보다 넓은 파생본은 만들지 않으므로 이보다 넓은 것을 부르면 404다. 없으면 모르는 것이고, 모든 그림에 있는 640까지만 부른다')
 })).max(eventPublicSummaryDetailImagesMax).optional().describe('상세 이미지 0~10장(ADR-0062 결정 38). 이미지에만 있는 정보는 설명 글에도 있다'),
   "artists": zod.array(zod.object({
   "artistId": zod.string().optional(),

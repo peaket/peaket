@@ -12,7 +12,7 @@ import type { DescriptionDoc } from '../domain/description.js';
 import { admissionHoldFrom } from '../domain/extra-open.js';
 import { IMAGE_ORIGIN } from '../domain/media-ports.js';
 import { CATALOG_REPOSITORY, type CatalogRepository } from '../domain/ports.js';
-import { DETAIL_MAX, imageBaseUrl } from '../domain/production-image.js';
+import { DETAIL_MAX, imageBaseUrl, widestDerivative } from '../domain/production-image.js';
 import { type EventStatus, type Genre, isPublic, saleEndsAt } from '../domain/production.js';
 
 export interface EventPublicSummary {
@@ -25,10 +25,12 @@ export interface EventPublicSummary {
   ageRating?: string;
   runningMinutes?: number;
   posterUrl?: string;
+  /** 가장 넓은 파생본의 폭 */
+  posterMaxWidth?: number;
   posterAlt?: string;
   descriptionText?: string;
   description?: DescriptionDoc;
-  detailImages: { url: string; alt: string }[];
+  detailImages: { url: string; alt: string; maxWidth?: number }[];
   artists: { artistId: string; name: string }[];
   placeId?: string;
   placeName?: string;
@@ -57,6 +59,12 @@ export interface EventPublicSummary {
   refundFees: { daysLeft: { gte: number; lte: number }; rate: number }[];
 }
 
+/** 가장 작은 파생본보다 좁은 그림은 폭을 싣지 않는다 */
+function maxWidthOf<K extends string>(key: K, sourceWidth: number): Partial<Record<K, number>> {
+  const widest = widestDerivative(sourceWidth);
+  return widest === undefined ? {} : ({ [key]: widest } as Record<K, number>);
+}
+
 @Injectable()
 export class GetEventSummary {
   constructor(
@@ -83,7 +91,7 @@ export class GetEventSummary {
       .filter((i) => i.kind === 'DETAIL')
       .sort((a, b) => a.order - b.order)
       .slice(0, DETAIL_MAX)
-      .map((i) => ({ url: imageBaseUrl(this.imageOrigin, i.id), alt: i.alt }));
+      .map((i) => ({ url: imageBaseUrl(this.imageOrigin, i.id), alt: i.alt, ...maxWidthOf('maxWidth', i.width) }));
     return {
       eventId: e.id,
       productionId: p.id,
@@ -93,7 +101,7 @@ export class GetEventSummary {
       genre: p.genre,
       ...(p.ageRating ? { ageRating: p.ageRating } : {}),
       ...(p.runningMinutes ? { runningMinutes: p.runningMinutes } : {}),
-      ...(poster ? { posterUrl: imageBaseUrl(this.imageOrigin, poster.id), posterAlt: poster.alt } : {}),
+      ...(poster ? { posterUrl: imageBaseUrl(this.imageOrigin, poster.id), ...maxWidthOf('posterMaxWidth', poster.width), posterAlt: poster.alt } : {}),
       ...(p.description ? { descriptionText: p.description.slice(0, MAX_DESCRIPTION_TEXT) } : {}),
       ...(p.descriptionDoc ? { description: p.descriptionDoc } : {}),
       detailImages: details,

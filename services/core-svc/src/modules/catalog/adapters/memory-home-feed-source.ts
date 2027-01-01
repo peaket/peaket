@@ -16,6 +16,7 @@ export class MemoryHomeFeedSource implements HomeFeedSource {
       bannerId: b.bannerId,
       productionId: b.productionId,
       imageUrl: b.imageUrl,
+      ...(b.imageMaxWidth !== undefined ? { imageMaxWidth: b.imageMaxWidth } : {}),
       alt: b.alt,
       ...(b.title !== undefined ? { title: b.title } : {}),
       ...(b.subtitle !== undefined ? { subtitle: b.subtitle } : {}),

@@ -742,6 +742,8 @@ describe('F-07-12 SCR-063 공연 개요 읽기', () => {
     const images = d.images as Record<string, unknown>[];
     expect(images).toHaveLength(1);
     expect(images[0]).toMatchObject({ imageId: posterId, kind: 'POSTER', alt: 'LUMEN 포스터', order: 0, width: 1000, height: 1400 });
+    // 원본보다 넓은 1280은 만들지 않았으므로 주지 않는다. 주면 공연 등록 화면의 큰 그림이 깨진다
+    expect(Object.keys(images[0]!.derivatives as object)).toEqual(['320.avif', '320.webp', '640.avif', '640.webp', '960.avif', '960.webp']);
     expect(images[0]!.version).toBe(1);
     expect(images[0]!.url).toMatch(new RegExp(`/production/${posterId}$`));
     expect(extraKeys(d, ALLOWED_DETAIL)).toEqual([]);

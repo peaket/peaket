@@ -38,6 +38,7 @@ const HomeBannerResponse = z.object({
   title: z.string().optional(),
   subtitle: z.string().optional(),
   imageUrl: z.string().optional(),
+  imageMaxWidth: z.number().int().optional(),
   alt: z.string().optional(),
   displayUntil: z.string().optional(),
 });

@@ -83,6 +83,14 @@ test('화면에 꼭 필요한 칸(회차·공연·공연명·시작·오픈·판
   assert.equal(toEventDetail(api({ openAt: 'not-a-date' })), undefined);
 });
 
+test('그림마다 만들어진 가장 넓은 폭을 함께 옮기고, 서버가 모르면 비운다(ADR-0257 결정 3)', () => {
+  const image = { url: 'https://img.peaket.example/d/1', alt: '출연진 소개' };
+  const d = toEventDetail(api({ posterMaxWidth: 640, detailImages: [{ ...image, maxWidth: 960 }, image] }));
+  assert.equal(d.posterMaxWidth, 640);
+  assert.deepEqual(d.detailImages, [{ ...image, maxWidth: 960 }, image]);
+  assert.equal('posterMaxWidth' in toEventDetail(api()), false);
+});
+
 test('빠진 칸은 화면의 기본값이다: 회차 목록이 없으면 이 회차만, 로비가 없으면(선착순) 로비 글 없음, 판매자 정보가 없으면 상호만', () => {
   const d = toEventDetail(api({ rounds: undefined, lobbyOpensAt: null, queueOrder: 'FIFO', seller: undefined, descriptionText: '', detailImages: [], ageRating: undefined, runningMinutes: undefined, entryOpensAt: null }));
   assert.deepEqual(d.rounds.map((r) => r.eventId), [EV]);

@@ -151,7 +151,7 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         .limit(MAX_PUBLIC_ROUNDS),
       // 포스터 하나와 상세 이미지 열 장까지(ADR-0257 결정 3)
       this.db.db
-        .select({ id: productionImage.id, kind: productionImage.kind, alt: productionImage.alt, order: productionImage.displayOrder })
+        .select({ id: productionImage.id, kind: productionImage.kind, alt: productionImage.alt, order: productionImage.displayOrder, width: productionImage.width })
         .from(productionImage)
         .where(and(eq(productionImage.productionId, r.p.id), isNull(productionImage.takenDownAt)))
         .orderBy(productionImage.kind, productionImage.displayOrder)

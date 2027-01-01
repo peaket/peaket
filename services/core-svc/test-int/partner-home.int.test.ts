@@ -296,7 +296,8 @@ describe('F-07-12 실제 PostgreSQL', () => {
       [DETAIL_IMAGE, 'DETAIL', 3],
     ]);
     expect(images[0]?.url).toBe(`https://img.peaket.test/production/${POSTER}`);
-    expect(Object.keys(images[0]?.derivatives as object)).toHaveLength(8);
+    // 원본(1,000px)보다 넓은 1280은 없다(ADR-0257 결정 3)
+    expect(Object.keys(images[0]?.derivatives as object)).toHaveLength(6);
     for (const key of ['key', 'storageKey', 'quarantineKey', 'originalName', 'uploadedBy']) expect(images[0]).not.toHaveProperty(key);
 
     expect((await get(`/v1/partner/productions/${PROD_ON}`, identity.partner(B))).statusCode).toBe(404);

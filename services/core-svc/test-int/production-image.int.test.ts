@@ -671,18 +671,19 @@ describe('공연 상세의 이미지 칸', () => {
     const r = await svc.http.inject({ method: 'GET', url: `/v1/events/${PA_EVENT}` });
     expect(r.statusCode).toBe(200);
     const body = GetEventResponse.parse(json(r));
-    expect({ posterUrl: body.posterUrl, posterAlt: body.posterAlt, detailImages: body.detailImages }).toEqual({
+    expect({ posterUrl: body.posterUrl, posterMaxWidth: body.posterMaxWidth, posterAlt: body.posterAlt, detailImages: body.detailImages }).toEqual({
       posterUrl: `${ORIGIN}/production/${p}`,
+      posterMaxWidth: 960,
       posterAlt: '포스터 대체',
       detailImages: [
-        { url: `${ORIGIN}/production/${d2}`, alt: '상세 둘' },
-        { url: `${ORIGIN}/production/${d1}`, alt: '상세 하나' },
+        { url: `${ORIGIN}/production/${d2}`, alt: '상세 둘', maxWidth: 960 },
+        { url: `${ORIGIN}/production/${d1}`, alt: '상세 하나', maxWidth: 960 },
       ],
     });
     expect(r.headers['x-peaket-cache-tag']).toContain(`production:${PA}`);
     await remove(d2);
     const after = json(await svc.http.inject({ method: 'GET', url: `/v1/events/${PA_EVENT}` }));
-    expect(after.detailImages).toEqual([{ url: `${ORIGIN}/production/${d1}`, alt: '상세 하나' }]);
+    expect(after.detailImages).toEqual([{ url: `${ORIGIN}/production/${d1}`, alt: '상세 하나', maxWidth: 960 }]);
   });
 
   test('올리기 기록에 언제·누가·무엇(공연·이미지·종류·결과)을 남기고 대체 텍스트·파일 이름은 싣지 않는다 [ASVS v5.0.0-16.2.1]', async () => {

@@ -53,6 +53,8 @@ export interface EventDetail {
   /** '피켓 아레나 · 150분 · 만 7세 이상'(없는 칸은 뺀다) */
   infoLine: string;
   posterUrl?: string;
+  /** 가장 넓은 파생본의 폭. 이보다 넓은 것은 없다 */
+  posterMaxWidth?: number;
   posterAlt: string;
   place: DetailPlace;
   startsAtMs: number;
@@ -92,7 +94,7 @@ export interface EventDetail {
   description: string[];
   /** 구조 문서로 그릴 설명. 없거나 모르는 내용이 있으면 null이고 글자판 문단을 그린다(ADR-0247) */
   descriptionBlocks: DescriptionBlock[] | null;
-  detailImages: { url: string; alt: string }[];
+  detailImages: { url: string; alt: string; maxWidth?: number }[];
   artists: string[];
   /** 상세정보 섹션을 보이는가(설명 글·상세 이미지가 모두 없으면 숨긴다, d5 §5.2 '상세정보 없음') */
   hasDetail: boolean;
@@ -187,7 +189,7 @@ export function toEventDetail(e: EventPublicSummary): EventDetail | undefined {
   const place = toPlace(e);
   const description = paragraphs(e.descriptionText);
   const descriptionBlocks = toDescriptionBlocks(e.description);
-  const detailImages = (e.detailImages ?? []).filter((i) => i.url && i.alt).map((i) => ({ url: i.url, alt: i.alt }));
+  const detailImages = (e.detailImages ?? []).filter((i) => i.url && i.alt).map((i) => ({ url: i.url, alt: i.alt, ...(i.maxWidth ? { maxWidth: i.maxWidth } : {}) }));
   const transferDeadline = Math.min(startsAtMs - 2 * HOUR, entryOpensAtMs ?? Number.POSITIVE_INFINITY);
   const s = seller(e.seller);
 
@@ -199,6 +201,7 @@ export function toEventDetail(e: EventPublicSummary): EventDetail | undefined {
     ...(e.genre ? { genre: e.genre } : {}),
     infoLine: [place.name, e.runningMinutes ? `${e.runningMinutes}분` : '', e.ageRating ?? ''].filter(Boolean).join(' · '),
     ...(e.posterUrl ? { posterUrl: e.posterUrl } : {}),
+    ...(e.posterMaxWidth ? { posterMaxWidth: e.posterMaxWidth } : {}),
     posterAlt: e.posterAlt || `${e.title} 포스터`,
     place,
     startsAtMs,

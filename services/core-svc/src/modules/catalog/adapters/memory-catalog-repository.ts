@@ -329,7 +329,7 @@ export class MemoryCatalogRepository implements CatalogRepository {
       place: d?.place ?? null,
       artists: d?.artists ?? [],
       rounds: [...this.events.values()].filter((e) => e.productionId === event.productionId).map((e) => ({ id: e.id, startsAt: e.startsAt, openAt: e.openAt, status: e.status })),
-      images: [...this.images.values()].filter((i) => i.productionId === event.productionId).map((i) => ({ id: i.id, kind: i.kind, alt: i.alt, order: i.order })),
+      images: [...this.images.values()].filter((i) => i.productionId === event.productionId).map((i) => ({ id: i.id, kind: i.kind, alt: i.alt, order: i.order, width: i.width })),
       priceTiers: event.venueId ? ([...this.layouts.values()].find((l) => l.venueId === event.venueId)?.rows?.doc.priceTiers.map((t) => ({ ...t })) ?? []) : [],
     };
   }

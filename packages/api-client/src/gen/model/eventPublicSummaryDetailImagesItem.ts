@@ -14,4 +14,6 @@ export type EventPublicSummaryDetailImagesItem = {
   /** 파생본 묶음의 기준 주소 */
   url: string;
   alt: string;
+  /** 가장 넓은 파생본의 폭(px, 320·640·960·1280 가운데 하나). 원본보다 넓은 파생본은 만들지 않으므로 이보다 넓은 것을 부르면 404다. 없으면 모르는 것이고, 모든 그림에 있는 640까지만 부른다 */
+  maxWidth?: number;
 };

@@ -115,6 +115,7 @@ export class DrizzleHomeFeedSource implements HomeFeedSource {
       bannerId: r.id,
       productionId: r.productionId,
       imageUrl: bannerImageUrl(this.origin, r.imageKey),
+      ...bannerMaxWidth(r.imageKey),
       alt: r.altText,
       ...(r.title !== null ? { title: r.title } : {}),
       ...(r.subtitle !== null ? { subtitle: r.subtitle } : {}),
@@ -158,6 +159,12 @@ export class DrizzleHomeFeedSource implements HomeFeedSource {
       displayUntil: t.displayUntil,
     }));
   }
+}
+
+/** 게시할 때 가장 넓은 파생본의 키를 적어 둔다(bannerPublicKey). 그 파일 이름이 부를 수 있는 가장 넓은 폭이다 */
+export function bannerMaxWidth(imageKey: string): { imageMaxWidth?: number } {
+  const width = /^\/*banner\/[^/]+\/(\d+)\.\w+$/.exec(imageKey)?.[1];
+  return width === undefined ? {} : { imageMaxWidth: Number(width) };
 }
 
 /**

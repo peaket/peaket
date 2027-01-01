@@ -2,10 +2,9 @@
 // SCR-002의 작은 클라이언트 조각: 섹션 바로가기 탭(⑬), 상세정보 더보기(⑭), 상세 이미지(실패하면 대체 텍스트), 찜 버튼(⑫).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LikeToggle } from '@/features/like-production';
-import { derivativeUrl } from '@/shared/lib/image-loader';
+import { derivativeSrcSet, derivativeUrl } from '@/shared/lib/image-loader';
 import { cx } from '@/shared/lib/cx';
 import { useStickyInset } from '@/shared/lib/sticky-inset';
-import { derivativeSrcSet } from '@/shared/ui/PicturePoster';
 import { useDetailPersonal } from './DetailPersonal';
 import { useRoundLoginHref } from './round-context';
 
@@ -135,7 +134,7 @@ export function DetailCollapse({ defaultOpen = false, children }: { defaultOpen?
  * ⑭ 상세 이미지 한 장(파생본 <picture>, ADR-0199 결정 4). 크기를 모르는 세로로 긴 그림이라 폭만 맞춘다.
  * 응답이 실패하면 그 자리에 대체 텍스트를 글로 보인다(d5 §5.2 '상세 이미지 실패').
  */
-export function DetailImage({ url, alt, index, total }: { url: string; alt: string; index: number; total: number }) {
+export function DetailImage({ url, maxWidth, alt, index, total }: { url: string; maxWidth?: number | undefined; alt: string; index: number; total: number }) {
   const [failed, setFailed] = useState(false);
   if (failed) {
     return (
@@ -147,11 +146,11 @@ export function DetailImage({ url, alt, index, total }: { url: string; alt: stri
   const sizes = '(min-width: 1280px) 800px, 100vw';
   return (
     <picture style={{ display: 'block' }}>
-      <source type="image/avif" srcSet={derivativeSrcSet(url, 'avif')} sizes={sizes} />
-      <source type="image/webp" srcSet={derivativeSrcSet(url, 'webp')} sizes={sizes} />
+      <source type="image/avif" srcSet={derivativeSrcSet(url, 'avif', maxWidth)} sizes={sizes} />
+      <source type="image/webp" srcSet={derivativeSrcSet(url, 'webp', maxWidth)} sizes={sizes} />
       {/* eslint-disable-next-line @next/next/no-img-element -- 파생본을 CDN에서 바로 받는다(이미지 최적화 경로를 쓰지 않는다) */}
       <img
-        src={derivativeUrl(url, 960, 'webp')}
+        src={derivativeUrl(url, 960, 'webp', maxWidth)}
         alt={`상세 이미지 ${index + 1}/${total}: ${alt}`}
         loading="lazy"
         decoding="async"

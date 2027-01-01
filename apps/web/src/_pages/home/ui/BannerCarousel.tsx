@@ -171,6 +171,7 @@ export function BannerCarousel({ slides }: { slides: readonly BannerSlide[] }) {
                     <Link href={slide.href} draggable={false} className="relative block rounded-(--r-lg) md:overflow-hidden md:rounded-(--r-xl) lg:rounded-[20px]" style={{ color: 'inherit' }}>
                       <PicturePoster
                         src={slide.imageUrl}
+                        maxWidth={slide.imageMaxWidth}
                         alt={slide.alt}
                         width={1240}
                         height={400}

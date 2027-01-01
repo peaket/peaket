@@ -33,6 +33,8 @@ export interface BannerSlide {
   id: string;
   href: string;
   imageUrl?: string;
+  /** 가장 넓은 파생본의 폭. 이보다 넓은 것은 없다 */
+  imageMaxWidth?: number;
   alt: string;
   title?: string;
   subtitle?: string;
@@ -166,6 +168,7 @@ export function toHomeData(feed: HomeFeed, now: Date): HomeData {
             id: b.bannerId ?? b.eventId,
             href: `/events/${encodeURIComponent(b.eventId)}`,
             ...(b.imageUrl ? { imageUrl: b.imageUrl } : {}),
+            ...(b.imageMaxWidth ? { imageMaxWidth: b.imageMaxWidth } : {}),
             alt: b.alt,
             ...(b.title ? { title: b.title } : {}),
             ...(b.subtitle ? { subtitle: b.subtitle } : {}),

@@ -14,6 +14,8 @@ export interface HomeBannerRow {
   bannerId: string;
   productionId: string;
   imageUrl: string;
+  /** 가장 넓은 파생본의 폭. 모르면 없다 */
+  imageMaxWidth?: number;
   alt: string;
   title?: string | null;
   subtitle?: string | null;
@@ -38,6 +40,7 @@ export interface HomeBanner {
   title?: string;
   subtitle?: string;
   imageUrl: string;
+  imageMaxWidth?: number;
   alt: string;
   displayUntil: string;
 }
@@ -116,6 +119,7 @@ export function assembleHomeFeed(input: {
         ...(b.title !== undefined && b.title !== null ? { title: b.title } : {}),
         ...(b.subtitle !== undefined && b.subtitle !== null ? { subtitle: b.subtitle } : {}),
         imageUrl: b.imageUrl,
+        ...(b.imageMaxWidth !== undefined ? { imageMaxWidth: b.imageMaxWidth } : {}),
         alt: b.alt,
         displayUntil: b.displayUntil.toISOString(),
       };

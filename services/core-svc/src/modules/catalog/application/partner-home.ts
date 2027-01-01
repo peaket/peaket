@@ -224,7 +224,7 @@ export class PartnerHomeRead {
         height: i.height,
         version: i.version,
         url: imageBaseUrl(this.imageOrigin, i.id),
-        derivatives: i.isPrivate ? {} : derivativeUrls(this.imageOrigin, i.id),
+        derivatives: i.isPrivate ? {} : derivativeUrls(this.imageOrigin, i.id, i.width),
         takenDownAt: i.takenDownAt?.toISOString() ?? null,
       })),
       events: s.events.map((e) => ({

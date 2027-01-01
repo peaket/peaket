@@ -125,7 +125,7 @@ export async function EventDetailPage({ params, locale }: Props & { locale?: Loc
                               ))
                             )}
                             {d.detailImages.map((img, i) => (
-                              <DetailImage key={img.url} url={img.url} alt={img.alt} index={i} total={d.detailImages.length} />
+                              <DetailImage key={img.url} url={img.url} maxWidth={img.maxWidth} alt={img.alt} index={i} total={d.detailImages.length} />
                             ))}
                           </DetailCollapse>
                         </section>
@@ -214,10 +214,11 @@ function Hero({ d, loginHref }: { d: EventDetail; loginHref: string }) {
   return (
     <div className="md:grid md:grid-cols-[240px_minmax(0,1fr)] md:items-start md:gap-7 md:px-6 md:py-7 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8 lg:p-0 lg:pb-8">
       <div className="center px-4 py-6 md:hidden" style={{ background: 'var(--surface-muted)' }}>
-        <PicturePoster src={d.posterUrl} alt={d.posterAlt} width={300} height={400} sizes="192px" priority fallbackLabel={d.title} style={{ width: 192, borderRadius: 'var(--r-md)' }} />
+        <PicturePoster src={d.posterUrl} maxWidth={d.posterMaxWidth} alt={d.posterAlt} width={300} height={400} sizes="192px" priority fallbackLabel={d.title} style={{ width: 192, borderRadius: 'var(--r-md)' }} />
       </div>
       <PicturePoster
         src={d.posterUrl}
+        maxWidth={d.posterMaxWidth}
         alt=""
         width={300}
         height={400}
@@ -272,7 +273,7 @@ function EventJsonLd({ d, atMs }: { d: EventDetail; atMs: number }) {
       d.status === 'CANCELLED' ? 'https://schema.org/EventCancelled' : d.status === 'POSTPONED' ? 'https://schema.org/EventPostponed' : 'https://schema.org/EventScheduled',
     eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
     location: { '@type': 'Place', name: d.place.name, ...(d.place.address ? { address: d.place.address } : {}) },
-    ...(d.posterUrl ? { image: [derivativeUrl(d.posterUrl, 1280, 'webp')] } : {}),
+    ...(d.posterUrl ? { image: [derivativeUrl(d.posterUrl, 1280, 'webp', d.posterMaxWidth)] } : {}),
     organizer: { '@type': 'Organization', name: d.sellerName },
     ...(d.artists.length > 0 ? { performer: d.artists.map((name) => ({ '@type': 'PerformingGroup', name })) } : {}),
     ...(minPrice !== undefined
