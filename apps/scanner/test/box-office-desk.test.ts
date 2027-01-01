@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BoxOfficeDesk, IDLE_POLL_MS, WAITING_POLL_MS, type BoxOfficeApi } from '../src/features/box-office/model/box-office-desk.ts';
-import { cancelReasonsOf, paperTicketNotices, saleStatusOf } from '../src/features/box-office/model/box-office-text.ts';
+import { cancelReasonsOf, invitationTicketNotices, paperTicketNotices, saleStatusOf } from '../src/features/box-office/model/box-office-text.ts';
+import { exchangedPaperNotices } from '../src/features/paper-exchange/model/paper-exchange-text.ts';
+import { supportContactOf } from '../src/shared/lib/support-contact.ts';
 import { ScannerApiError, type BoxOfficeInfo, type BoxOfficeSeat, type WalkupSale } from '../src/shared/api/client.ts';
 import { isBoxOfficeStaff, isLeadStaff, scannerStaffOf } from '../src/shared/api/staff.ts';
 
@@ -99,6 +101,18 @@ test('BX-T24 ③ 종이 표에 판매자 상호와, 미뤄지거나 취소됐을
   assert.equal(notices.at(-1), '판매자 주식회사 겨울기획. 영수증이 아닙니다. 결제 내용은 카드 영수증에 있습니다.');
   assert.ok(notices.some((n) => n.includes('바뀐 날짜에 이 표를 그대로 씁니다') && n.includes('카드 영수증')));
   assert.equal(paperTicketNotices(undefined).at(-1), '영수증이 아닙니다. 판매자와 결제 내용은 카드 영수증에 있습니다.');
+});
+
+test('BX-T30 ① 매표소에서 판 표, 온라인 표를 바꾼 종이, 초대권에 모두 고객센터 번호와 운영 시간을 적는다', () => {
+  const contact = '문의는 PEAKET 고객센터 02-0000-0000(평일 10:00~18:00)';
+  for (const notices of [paperTicketNotices('주식회사 겨울기획'), paperTicketNotices(undefined), exchangedPaperNotices('주식회사 겨울기획'), exchangedPaperNotices(undefined), invitationTicketNotices()]) {
+    assert.equal(notices.filter((n) => n === contact).length, 1);
+  }
+});
+
+test('BX-T30 ② 번호와 시간은 빌드 설정값을 따르고, 비어 있으면 실제로 걸리지 않는 예시 번호를 쓴다', () => {
+  assert.equal(supportContactOf({ VITE_SUPPORT_PHONE: '02-0000-0001', VITE_SUPPORT_HOURS: '매일 09:00~21:00' }), 'PEAKET 고객센터 02-0000-0001(매일 09:00~21:00)');
+  assert.equal(supportContactOf({ VITE_SUPPORT_PHONE: '', VITE_SUPPORT_HOURS: ' ' }), 'PEAKET 고객센터 02-0000-0000(평일 10:00~18:00)');
 });
 
 test('BX-T4 ④ 좌석을 잡고 결제가 확인되고 표를 뽑을 때까지 창구가 서버의 상태를 그대로 따라간다', async () => {

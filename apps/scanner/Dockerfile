@@ -14,8 +14,13 @@ COPY apps/scanner apps/scanner
 # 포트를 옮긴 kind 무대(예: 19441)는 이 출처를 빌드 인자로 바꾼다
 ARG VITE_SCANNER_API_ORIGIN=https://scanner-api.peaket.example:18445
 ARG PEAKET_ENV=local
+# 종이 표에 적는 고객센터 번호와 운영 시간. 비우면 실제로 걸리지 않는 예시 값이다(src/shared/lib/support-contact.ts)
+ARG VITE_SUPPORT_PHONE=
+ARG VITE_SUPPORT_HOURS=
 ENV PEAKET_ENV=$PEAKET_ENV \
     VITE_SCANNER_API_ORIGIN=$VITE_SCANNER_API_ORIGIN \
+    VITE_SUPPORT_PHONE=$VITE_SUPPORT_PHONE \
+    VITE_SUPPORT_HOURS=$VITE_SUPPORT_HOURS \
     VITE_SCANNER_LIVE=1
 # 운영 빌드에 자리 표시 도메인이 들어가면 멈춘다(U-20, ADR-0563). 이 값은 화면 묶음에 굳어 실행할 때 바꿀 수 없다
 RUN case "$PEAKET_ENV" in staging|prod) if env | grep -E '^(NEXT_PUBLIC_|VITE_|PEAKET_)[A-Z0-9_]*=.*(\.example([:/]|$)|//localhost)'; then echo '위 값에 자리 표시 도메인이 남았다. --build-arg로 실제 출처를 넣는다' >&2; exit 1; fi;; esac

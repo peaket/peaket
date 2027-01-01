@@ -1,5 +1,6 @@
 // 예매 찾기 화면의 글(ADR-0708)
 import type { PaperExchangeTicket } from '../../../shared/api/client.ts';
+import { supportContactOf } from '../../../shared/lib/support-contact.ts';
 
 interface TicketStateText {
   label: string;
@@ -27,5 +28,6 @@ export const exchangedPaperNotices = (sellerName: string | undefined): string[] 
   '잃어버리면 신분증을 들고 매표소로 오세요.',
   '취소와 환불은 온라인에서 예매한 표와 같습니다. PEAKET의 예매 내역에서 확인해 주세요.',
   '공연이 미뤄지면 바뀐 날짜에 이 표를 그대로 씁니다.',
+  `문의는 ${supportContactOf()}`,
   sellerName === undefined ? '산 값보다 비싸게 되팔 수 없습니다. 영수증이 아닙니다.' : `산 값보다 비싸게 되팔 수 없습니다. 판매자 ${sellerName}. 영수증이 아닙니다.`,
 ];
