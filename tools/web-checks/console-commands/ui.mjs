@@ -19,13 +19,13 @@ export async function openCommands(page, eventId) {
   await expect(commandHistory(page)).toBeVisible({ timeout: 30_000 });
 }
 
-/** 명령 내기 목록에서 그 이름의 단추. 명령 6의 모드는 'Degraded 전환'을 펼친 뒤에 보인다 */
+/** 명령 내기 목록에서 그 이름의 단추. 명령 6의 모드는 '장애 대응 전환'을 펼친 뒤에 보인다 */
 export const catalogButton = (page, name) =>
   catalog(page)
     .getByRole('button')
     .filter({ has: page.getByText(name, { exact: true }) });
 
-export const openDegradedModes = (page) => catalog(page).locator('summary').filter({ hasText: 'Degraded 전환' }).click();
+export const openDegradedModes = (page) => catalog(page).locator('summary').filter({ hasText: '장애 대응 전환' }).click();
 
 /** 명령 내기 목록에서 명령을 골라 작성 판을 연다 */
 export async function pickCommand(page, name) {
@@ -64,7 +64,7 @@ export async function confirmKillSwitch(page, reason) {
 export async function reauthenticate(page, account) {
   const dialog = reauthDialog(page);
   await expect(dialog).toBeVisible({ timeout: 20_000 });
-  await expect(dialog).toContainText('admin');
+  await expect(dialog).toContainText('관제 계정');
   for (let attempt = 0; attempt < 3; attempt += 1) {
     // 앞 시도의 오류 글이 남아 있으면 submit이 지울 때까지 기다린다(다음 시도의 성공을 오류로 읽지 않게)
     if (attempt > 0) await dialog.locator('[role="alert"]').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined);

@@ -248,7 +248,7 @@ test('F-03-4 T15 ② 실제 서버로 명령 1 dry-run 응답과 화면이 같�
   await expect(panel).toBeVisible();
   // 서버 값은 openapi 그대로 NONE·ONE·TWO다. 화면은 d5 §7.3의 글이다
   const approvalKey = { NONE: 'none', ONE: 'one', TWO: 'two' }[dry.approvalMode] ?? 'two';
-  const approvalText = { none: '승인 없이 바로 실행합니다(commander 1인)', one: '1인 실행입니다', two: '2인 승인입니다(요청자가 아닌 운영자가 승인해야 실행됩니다)' }[approvalKey];
+  const approvalText = { none: '승인 없이 바로 실행합니다(총괄 책임자 1인)', one: '1인 실행입니다', two: '2인 승인입니다(요청자가 아닌 운영자가 승인해야 실행됩니다)' }[approvalKey];
   expect(approvalText, `approvalMode ${dry.approvalMode}`).toBeTruthy();
   await expect(panel).toContainText(approvalText);
   if (dry.reauthRequired) await expect(panel).toContainText('보내기 전에 다시 인증합니다');

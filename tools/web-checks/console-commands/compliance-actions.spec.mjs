@@ -28,7 +28,7 @@ const CORE_REQUIRED = 'core를 켠 무대가 아니다 — PEAKET_CONSOLE_STAGE_
 /** d5 SCR-032 요청자 본인 승인 막힘 이유(정본 글의 앞부분) */
 const SELF_APPROVAL_TEXT = '요청한 분은 승인할 수 없습니다';
 /** d5 SCR-032 ⑧ 운영 환경의 본인 이상 건 이유 */
-const SELF_FINDING_TEXT = '본인 접속기록은 다른 commander가 점검하고 종결합니다.';
+const SELF_FINDING_TEXT = '본인 접속기록은 다른 총괄 책임자가 점검하고 종결합니다.';
 /** 엔진마다 다른 이상 건 규칙(같은 점검·같은 대상의 유일 색인 access_finding_review_rule_subject_uq를 엔진끼리 나눈다)과 그 화면 이름 */
 const SELF_RULE = { chromium: ['MANUAL_REVIEW', '수동 검토'], firefox: ['OUT_OF_SCOPE', '권한 밖 조회'], webkit: ['INV_CASE_VOLUME', '조사 사건 대량 조회'] };
 

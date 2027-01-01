@@ -69,7 +69,7 @@ const PODS = {
   trustLag: 'gate-f025-trust-lag',
 };
 /** dry-run 승인 방식 → 화면 글(d5 §7.3, commands.spec T15 ②와 같은 표) */
-const APPROVAL_TEXT = { NONE: '승인 없이 바로 실행합니다(commander 1인)', ONE: '1인 실행입니다', TWO: '2인 승인입니다(요청자가 아닌 운영자가 승인해야 실행됩니다)' };
+const APPROVAL_TEXT = { NONE: '승인 없이 바로 실행합니다(총괄 책임자 1인)', ONE: '1인 실행입니다', TWO: '2인 승인입니다(요청자가 아닌 운영자가 승인해야 실행됩니다)' };
 /** 서버 상태를 다시 읽는 간격(1초 안쪽) */
 const SAMPLE_MS = 500;
 const REAUTH_TIMEOUT = 150_000;

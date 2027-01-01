@@ -115,7 +115,8 @@ async function makeFixtures(prefix) {
     return out.split(/\r?\n/).map((line) => line.trim()).find((line) => /^[0-9a-f-]{36}$/.test(line)) ?? '';
   };
   // 지난 실행의 사고를 지워 목록에서 이번 픽스처를 바로 고를 수 있게 한다(무대 DB는 실행마다 버려진다).
-  psql('delete from incident_filing; delete from security_incident');
+  // 접속기록 점검은 달마다 하나라, 앞 엔진이 완료한 이번 달 점검도 지워야 다음 엔진이 완료를 눌러 볼 수 있다.
+  psql('delete from incident_filing; delete from security_incident; delete from access_finding; delete from access_review');
 
   // ① 감사 원장: 실제 명령 1 접수(commander). 응답이 오면 감사 체인이 함께 커밋된다.
   const commandReason = `F-03-7 T2 ${tag} 감사 원장 명령 1`;
@@ -422,7 +423,7 @@ test.describe.serial('F-03-7 T2 데이터 있는 감사·법정 조치', () => {
     await openAuditRow(auditRow(commanderPage, fixtures.commandReason));
     const detail = commanderPage.locator('section[aria-labelledby="audit-detail-h"]');
     const send = detail.getByRole('button', { name: '검증 묶음 내보내기' });
-    await expect(detail.getByRole('status')).toHaveText('내보낼 감사 기록을 고르세요');
+    await expect(send).toHaveAccessibleDescription('내보낼 감사 기록을 고르세요');
     await expect(send).toBeDisabled();
 
     const expected = psql(`select seq || '|' || record_type from audit_chain where record_id = '${fixtures.commandId}' order by seq`).split(/\r?\n/).map((line) => line.split('|'));

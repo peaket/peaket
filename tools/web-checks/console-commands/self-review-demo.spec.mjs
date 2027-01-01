@@ -27,7 +27,7 @@ const DEMO_BUILD_REQUIRED = '데모 빌드 콘솔이 아니다 — PEAKET_CONSOL
 /** d5 SCR-032 '접속기록 점검 · 데모 환경'의 본인 이상 건 안내 글 */
 const DEMO_NOTICE = "데모 환경에서만 본인 기록을 종결할 수 있습니다. 종결 기록과 점검 보고 요약에 '자기 점검(시연)'이 남습니다. 운영 환경에서는 다른 commander가 점검하고 종결합니다.";
 /** d5 SCR-032 ⑧ 운영 환경의 본인 이상 건 이유(데모 환경에서는 보이지 않는다) */
-const PROD_SELF_TEXT = '본인 접속기록은 다른 commander가 점검하고 종결합니다.';
+const PROD_SELF_TEXT = '본인 접속기록은 다른 총괄 책임자가 점검하고 종결합니다.';
 const SELF_REVIEW_DEMO = '자기 점검(시연)';
 const SELF_BUTTON = '자기 점검(시연)으로 종결';
 const RESOLVE_BUTTON = '이상 건 종결';
