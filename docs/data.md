@@ -1995,7 +1995,7 @@ erDiagram
     }
     paper_exchange_log {
         uuid id PK "온라인 표를 종이로 바꾼 기록. 더하기만 한다(ticket 0054, ADR-0708). 예매자 이름·번호와 확인 결과는 적지 않는다"
-        uuid ticket_id FK
+        uuid ticket_id FK "표를 지우면 이 줄도 함께 지워진다(ON DELETE CASCADE, 0071, ADR-0719 결정 10). 앱 역할은 더하기만 하고, 표를 지울 수 있는 것은 정비 역할뿐이다"
         uuid event_id
         text action "EXCHANGED(바꿈)|REISSUED(다시 뽑음)|PRINTED(나온 것을 확인)"
         text reason "REISSUED일 때만 LOST|DAMAGED|PRINT_FAILED"
@@ -3975,7 +3975,7 @@ erDiagram
 - **회차 기준 표는 회차 ID 범위로 나눈다.** `scan_event`·`seat_hold`·`scanner_change`는 회차 ID(UUIDv7)의 범위로 한 달씩 나눈다(회차를 만든 달). 회차마다 파티션 하나면 1년에 약 2,100~4,800개가 생겨(docs/architecture.md §9.5 연간 공연 수) 계획 시간과 메모리가 늘기 때문이다. `scan_event`의 5년 보존은 파티션 달이 아니라 그 파티션에 든 회차들의 입장 기록 마감 가운데 가장 늦은 때부터 센다(공연은 회차를 만든 달보다 몇 달 뒤일 수 있다). 마감 행이 없는 회차는 마지막 기록부터 센다(ADR-0588). 티켓 행은 그 티켓을 가리키는 `scan_event` 파티션을 지운 뒤에 나눠 지운다(추천 적용 2026-10-23, 나눠 지우기는 2026-10-28 ADR-0114).
 - **부모 표 통계**: PostgreSQL 자동 청소는 파티션 부모 표의 ANALYZE를 하지 않는다(18 문서). 정비 잡이 새 파티션을 만든 직후와 매일 한 번 부모 표에 `ANALYZE`를 돌린다.
 - **인덱스 만들기**: 부모 표에는 `CREATE INDEX CONCURRENTLY`를 쓸 수 없다(18 문서). 파티션마다 동시 생성을 하고, 부모에 `CREATE INDEX … ON ONLY`로 만든 뒤 `ALTER INDEX … ATTACH PARTITION`으로 붙인다(docs/devops.md §7.2).
-- **커지는 원장 표의 보존**(기간은 [가정, wbs 0.3.2에서 확정]): `order_event`·`payment_event`는 부모와 같은 5년이고, 부모와 같은 묶음에서 나눠 지운다(ADR-0114). `seat_hold`는 회차 판매 종료 + 90일 [가정] 뒤 지운다(홀드 사건은 분석 브론즈에도 90일 있다). `scanner_change`는 입장 기록 마감 + 1년 [가정] 뒤 지운다(개인정보 없음, 현장 스태프 배정 기록과 같은 기간). `scan_event`는 지금처럼 5년이다(docs/security/data-classification.md). `notification_delivery`는 `sent_at` 범위로 한 달씩 나누고 기본 키를 `(dedup_key, sent_at)`으로 바꾼다. 중복 막기는 7일 [가정] 보존하는 유일 확인 표 `notification_dedup`이 맡고, 90일 파기는 파티션째 지우기가 된다.
+- **커지는 원장 표의 보존**(기간은 [가정, wbs 0.3.2에서 확정]): `order_event`·`payment_event`는 부모와 같은 5년이고, 부모와 같은 묶음에서 나눠 지운다(ADR-0114). `paper_exchange_log`는 그 표와 함께 지워진다(ADR-0719 결정 10). 표를 기한에 맞춰 지우는 정비 일은 아직 없다. 그 일을 만들 때 파기 기록의 지운 표 목록에 `paper_exchange_log`를 넣는다. `seat_hold`는 회차 판매 종료 + 90일 [가정] 뒤 지운다(홀드 사건은 분석 브론즈에도 90일 있다). `scanner_change`는 입장 기록 마감 + 1년 [가정] 뒤 지운다(개인정보 없음, 현장 스태프 배정 기록과 같은 기간). `scan_event`는 지금처럼 5년이다(docs/security/data-classification.md). `notification_delivery`는 `sent_at` 범위로 한 달씩 나누고 기본 키를 `(dedup_key, sent_at)`으로 바꾼다. 중복 막기는 7일 [가정] 보존하는 유일 확인 표 `notification_dedup`이 맡고, 90일 파기는 파티션째 지우기가 된다.
 
 기본 키·유일·검사 규칙(추천 적용 2026-10-22, ADR-0086):
 

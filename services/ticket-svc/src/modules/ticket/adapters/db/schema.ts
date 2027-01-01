@@ -100,14 +100,14 @@ export type AccountTicketRow = TicketRow & { readonly accountId: string; readonl
 /** 계정이 있는 표인가. 종이 표는 계정으로 찾는 길에서 '없는 표'다 */
 export const hasAccount = (r: TicketRow): r is AccountTicketRow => r.accountId !== null && r.payerAccountId !== null;
 
-/** 온라인 표를 종이로 바꾸고 뽑은 기록(0054, ADR-0708). 누가 언제 어느 기기에서 했는지 더하기만 한다 */
+/** 온라인 표를 종이로 바꾸고 뽑은 기록(0054, ADR-0708). 누가 언제 어느 기기에서 했는지 더하기만 하고, 표를 지우면 함께 지워진다(0071) */
 export const paperExchangeLog = pgTable(
   'paper_exchange_log',
   {
     id: uuid('id').primaryKey(),
     ticketId: uuid('ticket_id')
       .notNull()
-      .references(() => ticket.id),
+      .references(() => ticket.id, { onDelete: 'cascade' }),
     eventId: uuid('event_id').notNull(),
     action: text('action').$type<'EXCHANGED' | 'REISSUED' | 'PRINTED'>().notNull(),
     /** REISSUED만 채운다 */

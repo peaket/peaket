@@ -97,3 +97,23 @@ test('[ASVS v5.0.0-13.2.2] V-T32 정비 역할은 스태프·잠긴 계정의 ID
   expect(await erasureFunctionAttempts(s.maintenance, { clock, service: 'ticket-svc', target: 'scan-event-staff', ref: anyRef() })).toEqual(EXPECTED_ERASURE_ATTEMPTS);
   expect(await erasureFunctionAttempts(s.maintenance, { clock, service: 'ticket-svc', target: 'fraud-transfer-lock', ref: `${anyRef()}:${anyRef()}` })).toEqual(EXPECTED_ERASURE_ATTEMPTS);
 });
+
+test('[ASVS v5.0.0-13.2.2] BX-T31 종이로 바꾼 기록은 정비 역할이 그 표를 지울 때만 함께 지워진다. 앱 역할은 기록도 표도 고치거나 지우지 못한다', async () => {
+  const [ticketId, eventId, accountId, at] = [randomUUID(), randomUUID(), randomUUID(), new Date(clock.now())];
+  await s.admin.query(
+    `insert into ticket (id, order_id, event_id, account_id, payer_account_id, seat_id, gate_zone, status, issue_generation, qr_payload, key_hash, transfer_pending, version, created_at, paper_issued_at)
+     values ($1, $2, $3, $4, $4, $5, '동문', 'ISSUED', 0, 'q', 'k', false, 1, $6, $6)`,
+    [ticketId, randomUUID(), eventId, accountId, randomUUID(), at],
+  );
+  const addLog = (action: string) => s.app.query('insert into paper_exchange_log (id, ticket_id, event_id, action, staff_account_id, scanner_device_id, created_at) values ($1, $2, $3, $4, $5, $6, $7)', [randomUUID(), ticketId, eventId, action, randomUUID(), randomUUID(), at]);
+  await addLog('EXCHANGED');
+  await addLog('PRINTED');
+  const codeOf = (work: Promise<unknown>) => work.then(() => 'ok', (e: { code?: string }) => e.code);
+  for (const text of ['delete from paper_exchange_log', "update paper_exchange_log set action = 'PRINTED'", 'delete from ticket']) expect(await codeOf(s.app.query(text)), text).toBe('42501');
+  expect(await codeOf(s.maintenance.query('delete from paper_exchange_log'))).toBe('42501');
+  const logs = async () => (await s.admin.query('select 1 from paper_exchange_log where ticket_id = $1', [ticketId])).rows.length;
+  expect(await logs()).toBe(2);
+  // 이 무대의 표는 하나뿐이다. 정비 역할은 표의 칸을 읽지 못해 조건을 걸 수 없다
+  expect((await s.maintenance.query('delete from ticket')).rowCount).toBe(1);
+  expect(await logs()).toBe(0);
+});
