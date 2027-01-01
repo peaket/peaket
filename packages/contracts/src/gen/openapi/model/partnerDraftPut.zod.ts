@@ -324,6 +324,7 @@ export const PartnerDraftPut = zod.object({
   "tierId": zod.string().optional(),
   "wheelchair": zod.boolean().optional(),
   "unavailable": zod.boolean().optional().describe('판매 제외'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한. 기둥이나 장비에 무대 일부가 가리는 자리다(ADR-0720)'),
   "gateZone": zod.string().optional()
 }).strict()).optional()
 }).strict())

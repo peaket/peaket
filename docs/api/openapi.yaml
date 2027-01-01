@@ -569,6 +569,7 @@ x-peaket-problem-types:
     reserved-seats-closed: { status: 409, title: "이 회차는 좌석을 유보할 수 없습니다" }
     seat-not-reservable: { status: 409, title: "유보할 수 없는 좌석이 있습니다" }
     reserved-seat-invited: { status: 409, title: "초대권이 나간 좌석입니다" }
+    restricted-view-not-marked: { status: 409, title: "좌석맵에 시야 제한을 적지 않은 좌석이 있습니다" }
     reserved-seat-state-conflict: { status: 409, title: "이미 풀렸거나 이 회차의 유보석이 아닙니다" }
     reserved-seat-schedule-invalid: { status: 422, title: "자동으로 풀 시각이 올바르지 않습니다" }
     invitation-not-allowed: { status: 409, title: "초대권으로 쓸 수 없는 좌석입니다" }
@@ -914,7 +915,7 @@ components:
       properties:
         add: { type: array, items: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }, minItems: 1, maxItems: 10, uniqueItems: true, description: "추가할 좌석 ID(직접 선택). 이미 이 홀드가 잡은 좌석이면 no-op, 다른 홀드가 잡은 좌석이면 409 seat-already-held, 30초 안에 놓은 좌석이면 409 seat-recently-released다" }
         remove: { type: array, items: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }, minItems: 1, maxItems: 10, uniqueItems: true, description: "제거할 좌석 ID. 이 홀드가 잡지 않은 좌석이면 no-op다. 제거한 좌석은 기존 해제와 같이 30초 동안 같은 계정이 다시 잡지 못한다" }
-    Hold: { type: object, required: [holdId, seatIds, expiresAt, extendable, fencingToken], properties: { seats: { type: array, description: "홀드한 좌석의 표시 값(좌석 이름·등급·가격). 새로고침과 좌석 ↔ 결제 화면을 오갈 때 다시 그린다(docs/design/d5 §1.6 26번, BAS-042)", items: { type: object, required: [seatId, label, tierId, price], properties: { seatId: { type: string }, label: { type: string, description: "구역·열·번호(예 A구역 3열 12)" }, tierId: { type: string }, tierName: { type: string }, price: { type: integer, description: "원 단위 정가(할인 전)" } } } }, totalAmount: { type: integer, description: "좌석 정가 합(원). 할인·수수료가 붙은 결제 금액은 주문(Order.amount)이 정한다" }, holdId: { type: string }, seatIds: { type: array, items: { type: string } }, expiresAt: { type: string, format: date-time }, extendable: { type: boolean }, fencingToken: { type: integer, minimum: 1 }, sessionExpiresAt: { type: string, format: date-time, description: "예매 세션 TTL 만료 시각(첫 사용 + 25분에 1회 연장·1회 결제 진입 3분이 더해질 수 있다). 화면의 세션 타이머는 이 값으로 맞춘다" }, frozen: { type: boolean, description: "참이면 시간이 흐르지 않는다(새 결제 일시 정지로 멈췄거나 결제 접수 뒤 묶였다). 화면은 타이머로 만료 처리하지 않고 다시 읽는다(ADR-0254, BUILD_ORDER HOT-358 리뷰 H3)" }, assignResult: { type: string, enum: [FIRST, FIRST_SPLIT, SECOND, SECOND_SPLIT], description: "좌석 자동 배정 결과 유형(ADR-0043). 직접 선택 공연은 없음" } } }
+    Hold: { type: object, required: [holdId, seatIds, expiresAt, extendable, fencingToken], properties: { seats: { type: array, description: "홀드한 좌석의 표시 값(좌석 이름·등급·가격). 새로고침과 좌석 ↔ 결제 화면을 오갈 때 다시 그린다(docs/design/d5 §1.6 26번, BAS-042)", items: { type: object, required: [seatId, label, tierId, price], properties: { seatId: { type: string }, label: { type: string, description: "구역·열·번호(예 A구역 3열 12)" }, tierId: { type: string }, tierName: { type: string }, price: { type: integer, description: "원 단위 정가(할인 전)" }, restrictedView: { type: boolean, description: "시야 제한 좌석이면 참. 아니면 칸이 없다(ADR-0720)" } } } }, totalAmount: { type: integer, description: "좌석 정가 합(원). 할인·수수료가 붙은 결제 금액은 주문(Order.amount)이 정한다" }, holdId: { type: string }, seatIds: { type: array, items: { type: string } }, expiresAt: { type: string, format: date-time }, extendable: { type: boolean }, fencingToken: { type: integer, minimum: 1 }, sessionExpiresAt: { type: string, format: date-time, description: "예매 세션 TTL 만료 시각(첫 사용 + 25분에 1회 연장·1회 결제 진입 3분이 더해질 수 있다). 화면의 세션 타이머는 이 값으로 맞춘다" }, frozen: { type: boolean, description: "참이면 시간이 흐르지 않는다(새 결제 일시 정지로 멈췄거나 결제 접수 뒤 묶였다). 화면은 타이머로 만료 처리하지 않고 다시 읽는다(ADR-0254, BUILD_ORDER HOT-358 리뷰 H3)" }, assignResult: { type: string, enum: [FIRST, FIRST_SPLIT, SECOND, SECOND_SPLIT], description: "좌석 자동 배정 결과 유형(ADR-0043). 직접 선택 공연은 없음" } } }
     Order: { type: object, properties: { orderId: { type: string }, amount: { type: integer }, status: { type: string, enum: [CREATED, AUTHENTICATED, ACCEPTED, RESERVED, AWAITING_DEPOSIT, APPROVED, UNKNOWN, CONFIRMED, FAILED, COMPENSATED, PARTIALLY_REFUNDED, REFUNDED, EXPIRED], description: "주문 상태(docs/planning/03 §2.4). 결제 시도 상태와 결제 원장 상태는 따로다(payment §3). EXPIRED는 결제를 접수하지 않고 끝난 주문이다(과금 없음, 추천 적용 2026-10-28, ADR-0107)" }, bookingNumber: { type: string, description: "예매번호. 한국 시각 날짜 8자리 + 5자리 일련번호(화면 예 2026101400123). purchase_order.booking_no(UNIQUE)이고 고객 문의의 orderRef와 같은 값이다(추천 적용 2026-11-26, ADR-0388). 옛 주문은 없을 수 있다" }, items: { type: array, items: { type: object } } } }
     PaymentStatus: { type: object, properties: { status: { type: string, enum: [ACCEPTED, RESERVED, AWAITING_DEPOSIT, APPROVED, CONFIRMED, FAILED, UNKNOWN, COMPENSATED] }, issueDelayed: { type: boolean, description: "APPROVED에서 승인 뒤 첫 발권 시도가 실패해 같은 주문 ID로 다시 발권하는 중이거나(발권 재시도 큐 행의 시도 수 1 이상이고 마지막 오류 있음), 그 큐 행을 만든 지(purchase가 승인을 반영한 때부터) 60초 [가정]가 지났을 때 참. 60초 조건은 trade.orders ISSUE_DELAYED를 내는 기준과 같다. 화면은 '결제 완료, 티켓 발급 중'(payment §2·§3, 추천 적용 2026-10-28, ADR-0106. 60초 조건은 BUILD_ORDER PRF-166, 그 뜻은 추천 적용 2026-11-05, BUILD_ORDER PRF-170)" }, virtualAccount: { type: object, description: "가상계좌 안내(입금 대기일 때만, docs/planning/03 §2.4, ADR-0062). 입금처 번호라 구매자의 계좌가 아니다. payment-svc에서 읽어 응답에만 싣고, 안내가 없으면 칸이 없다. 일시적으로 읽지 못하면 입금 대기 대신 처리 중인 RESERVED로 답한다(payment §6, 추천 적용 2026-11-09, BUILD_ORDER HOT-151, 코드 리뷰)", properties: { bank: { type: string }, accountNumber: { type: string }, dueAt: { type: string, format: date-time } } }, reason: { type: string }, pg: { type: string, enum: [TOSS, PORTONE, SIMULATOR], description: 결제 접수에서 고정된 결제사(ADR-0044) } } }
     LiveSnapshot:
@@ -1262,7 +1263,8 @@ components:
         tier: { type: string }
         tierName: { type: string }
         seats: { type: integer, description: "판매 대상 좌석" }
-        soldOutMinute: { type: integer }
+        soldOutMinute: { type: integer, description: "팔 수 있는 좌석(유보석을 뺀 좌석)이 처음 모두 나간 분. 매진되지 않았거나 셀 수 없으면 없다" }
+        isSoldOutUnknown: { type: boolean, description: "soldOutMinute가 없을 때만 있다. 참이면 유보석 기록이 없어 매진됐는지 셀 수 없고, 거짓이면 매진되지 않았다. 둘 다 없으면 이 칸이 생기기 전의 자료라 셀 수 없는 것으로 본다(ADR-0720)" }
         points: { type: array, items: { type: object, required: [minute, soldSeats], properties: { minute: { type: integer }, soldSeats: { type: integer, description: "그 분까지 누적" } } } }
     EventReportContention:
       type: object
@@ -3139,6 +3141,8 @@ components:
         tier: { type: string }
         tierName: { type: string }
         seatCount: { type: integer }
+        soldOutMinute: { type: integer, description: "팔 수 있는 좌석(유보석을 뺀 좌석)이 처음 모두 나간 때(오픈 뒤 분). 매진되지 않았거나 셀 수 없으면 없다" }
+        isSoldOutUnknown: { type: boolean, description: "soldOutMinute가 없을 때만 있다. 참이면 유보석 기록이 없어 매진됐는지 셀 수 없고, 거짓이면 매진되지 않았다. 둘 다 없으면 이 칸이 생기기 전의 자료라 셀 수 없는 것으로 본다(ADR-0720)" }
         points: { type: array, items: { type: object, required: [minuteTo, soldSeats], properties: { minuteTo: { type: integer, description: "그 칸이 끝나는 때(오픈 뒤 분)" }, soldSeats: { type: integer, description: "그때까지 누적" } } } }
     PartnerRecommendation:
       type: object
@@ -3320,6 +3324,39 @@ components:
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/PartnerWalkupSale' } }
         nextCursor: { type: [string, 'null'] }
+    PartnerSalesCounts:
+      type: object
+      description: "한 기간의 판매와 취소(ADR-0720)"
+      required: [soldCount, soldAmount, canceledCount, canceledAmount, invitationIssuedCount, invitationEndedCount]
+      properties:
+        soldCount: { type: integer, minimum: 0, description: "그날 팔린 표. 매표소 판매도 센다" }
+        soldAmount: { type: integer, format: int64, minimum: 0, description: "그 표들의 판매 가격 합(원)" }
+        canceledCount: { type: integer, minimum: 0, description: "그날 취소된 표" }
+        canceledAmount: { type: integer, format: int64, minimum: 0, description: "취소된 표들의 판매 가격 합(원). 수수료를 뺀 환불액은 정산서가 정한다" }
+        invitationIssuedCount: { type: integer, minimum: 0, description: "그날 나간 초대권. 판매에는 들지 않는다(ADR-0713)" }
+        invitationEndedCount: { type: integer, minimum: 0, description: "그날 거뒀거나 회차 취소로 끝난 초대권" }
+    PartnerDailySalesRow:
+      type: object
+      description: "날짜 하나의 판매와 취소. 날짜는 한국 시각이다(ADR-0720)"
+      required: [date, soldCount, soldAmount, canceledCount, canceledAmount, invitationIssuedCount, invitationEndedCount]
+      properties:
+        date: { type: string, format: date }
+        soldCount: { type: integer, minimum: 0, description: "그날 팔린 표. 매표소 판매도 센다" }
+        soldAmount: { type: integer, format: int64, minimum: 0, description: "그 표들의 판매 가격 합(원)" }
+        canceledCount: { type: integer, minimum: 0, description: "그날 취소된 표" }
+        canceledAmount: { type: integer, format: int64, minimum: 0, description: "취소된 표들의 판매 가격 합(원). 수수료를 뺀 환불액은 정산서가 정한다" }
+        invitationIssuedCount: { type: integer, minimum: 0, description: "그날 나간 초대권. 판매에는 들지 않는다(ADR-0713)" }
+        invitationEndedCount: { type: integer, minimum: 0, description: "그날 거뒀거나 회차 취소로 끝난 초대권" }
+    PartnerDailySales:
+      type: object
+      description: "날짜별 판매표(SCR-026, ADR-0720). 판매에서 취소를 뺀 수는 실시간 판매 현황의 판매 좌석과 같다(그 화면은 1분 늦다)"
+      required: [eventId, asOf, days, total, allTime]
+      properties:
+        eventId: { type: string }
+        asOf: { type: string, format: date-time, description: "센 시각" }
+        days: { type: array, description: "고른 기간에서 판매·취소·초대권이 있던 날만, 이른 날부터", items: { $ref: '#/components/schemas/PartnerDailySalesRow' } }
+        total: { $ref: '#/components/schemas/PartnerSalesCounts', description: "고른 기간의 합계" }
+        allTime: { $ref: '#/components/schemas/PartnerSalesCounts', description: "판매를 시작한 때부터 지금까지의 합계" }
     ReservedSeat:
       type: object
       description: "유보석 한 자리(ADR-0710). 받는 사람의 이름은 싣지 않는다"
@@ -3334,6 +3371,7 @@ components:
         note: { type: string, description: "파트너가 적은 메모" }
         releaseAt: { type: string, format: date-time, description: "자동으로 풀 시각. 없으면 손으로 푼다" }
         invited: { type: boolean, description: "살아 있는 초대권이 있는가" }
+        restrictedView: { type: boolean, description: "유보석 보기에서만: 좌석맵에 '시야 제한'이 적혀 있는가. 시야 제한으로 유보한 좌석은 이 값이 참이어야 풀 수 있다(ADR-0720)" }
         createdAt: { type: string, format: date-time }
     ReservedSeatTier:
       type: object
@@ -4868,7 +4906,7 @@ components:
         priceTiers: { type: array, maxItems: 16, description: "가격 등급(보이는 순서, 배치본 단위 = 공연 단위, 추천 적용 2026-11-10, ADR-0260 결정 2·4). 팬 좌석맵 파일 tiers와 공연 상세 priceTiers의 차례다", items: { $ref: '#/components/schemas/SeatMapPriceTier' } }
         autoAssignFocus: { type: object, required: [x, y], properties: { x: { type: integer }, y: { type: integer } }, description: "자동 배정이 먼저 주는 자리의 기준점(cm, 캔버스 안). 저장할 때 보내지 않으면 무대의 무게중심이고, 무대도 없으면 비운다. 좌석의 차례는 @peaket/validation/auto-order가 이 점과 좌석 좌표로 정한다. 없는 옛 판은 구역 차례대로 준다(ADR-0608 결정 4, POL-035)" }
         fanFilePublished: { type: boolean, description: "저장 응답에서만: 이 판의 팬 좌석맵 파일을 회차마다 게시했는지. 좌석이 없는 구역이 있으면 false다(ADR-0260 결정 6)" }
-        geometryLocked: { type: boolean, description: "불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13)" }
+        geometryLocked: { type: boolean, description: "불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·시야 제한·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13, ADR-0720)" }
         warnings: { type: array, description: "저장 응답에서만: 저장한 배치의 업무 경고(휠체어석 W1~W3, 좌석 겹침, 도형 밖 좌석). 가져오기 결과와 같은 검사기·같은 모양이고 저장을 막지 않는다(추천 적용 2026-11-10, ADR-0264 결정 15, BUILD_ORDER HOT-230)", items: { $ref: '#/components/schemas/SeatMapWarning' } }
         canvas: { type: object, required: [width, height], properties: { width: { type: integer }, height: { type: integer } } }
         stage: { type: array, description: "무대·통로 등 판매하지 않는 도형", items: { $ref: '#/components/schemas/SeatMapShape' } }
@@ -4889,7 +4927,7 @@ components:
               fillRule: { $ref: '#/components/schemas/SeatFillRule', description: "파트너 에디터 전용 좌석 채우기 규칙(section.editor_meta). 팬 좌석맵 파일에는 싣지 않는다(ADR-0066)" }
               seats:
                 type: array
-                items: { type: object, required: [seatId, row, number, x, y], properties: { seatId: { type: string }, index: { type: integer, description: "비트맵 인덱스" }, row: { type: string }, number: { type: integer }, x: { type: integer }, y: { type: integer }, tierId: { type: string }, wheelchair: { type: boolean }, unavailable: { type: boolean, description: "판매 제외" }, gateZone: { type: string } } }
+                items: { type: object, required: [seatId, row, number, x, y], properties: { seatId: { type: string }, index: { type: integer, description: "비트맵 인덱스" }, row: { type: string }, number: { type: integer }, x: { type: integer }, y: { type: integer }, tierId: { type: string }, wheelchair: { type: boolean }, unavailable: { type: boolean, description: "판매 제외" }, restrictedView: { type: boolean, description: "시야 제한. 기둥이나 장비에 무대 일부가 가리는 자리다(ADR-0720)" }, gateZone: { type: string } } }
     SeatMapLayoutInput:
       type: object
       additionalProperties: false
@@ -4966,6 +5004,7 @@ components:
                     tierId: {type: string}
                     wheelchair: {type: boolean}
                     unavailable: {type: boolean, description: 판매 제외}
+                    restrictedView: {type: boolean, description: '시야 제한. 기둥이나 장비에 무대 일부가 가리는 자리다(ADR-0720)'}
                     gateZone: {type: string}
     SeatMapPriceTier:
       type: object
@@ -5019,7 +5058,7 @@ components:
                   x: { type: array, items: { type: integer }, description: "공연장 좌표(1단위 = 1cm [가정])" }
                   y: { type: array, items: { type: integer } }
                   tier: { type: array, items: { type: integer, minimum: 0, maximum: 15 }, description: "tiers 색인" }
-                  flags: { type: array, items: { type: integer, minimum: 0, maximum: 15 }, description: "값 1 휠체어석, 값 2 판매 제외(둘 다면 3. 맨 아래 비트부터 0번·1번 비트)" }
+                  flags: { type: array, items: { type: integer, minimum: 0, maximum: 15 }, description: "값 1 휠체어석, 값 2 판매 제외, 값 4 시야 제한(ADR-0720). 여럿이면 더한 값이다(맨 아래 비트부터 0번·1번·2번 비트)" }
     SeatMapImportResult:
       type: object
       description: "좌석맵 가져오기 검증 결과. 오류가 하나라도 있으면 반영하지 않는다(FR-023)"
@@ -5443,6 +5482,7 @@ components:
                   tierName: { type: string }
                   unitPrice: { type: integer, description: "주문 때 가격(원)" }
                   gateZone: { type: [string, 'null'], description: "입장 게이트 구역" }
+                  restrictedView: { type: boolean, description: "시야 제한 좌석이면 참. 아니면 칸이 없다(ADR-0720)" }
                   ticketId: { type: [string, 'null'] }
             payment:
               type: [object, 'null']
@@ -8687,6 +8727,22 @@ paths:
       responses:
         '200': { description: "판매 기록 한 쪽", content: { application/json: { schema: { $ref: '#/components/schemas/PartnerWalkupSalePage' } } } }
         '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
+  /v1/partner/events/{eventId}/daily-sales:
+    get:
+      operationId: getPartnerEventDailySales
+      tags: [partner]
+      x-peaket-roles: [partner_admin, partner_member]
+      summary: "날짜별 판매표(SCR-026)"
+      description: "FR-026, ADR-0720. purchase-svc가 판매 장부에서 센다. 날짜는 한국 시각으로 끊는다. from과 to를 빼면 전체 기간이다. 값은 1분 [가정]까지 늦을 수 있다. 산 사람의 정보는 없다. Cache-Control: no-store"
+      security: [{ partnerCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+        - { name: from, in: query, required: false, description: "첫날(포함)", schema: { type: string, format: date } }
+        - { name: to, in: query, required: false, description: "마지막 날(포함). from보다 이르면 400", schema: { type: string, format: date } }
+      responses:
+        '200': { description: "날짜별 판매", content: { application/json: { schema: { $ref: '#/components/schemas/PartnerDailySales' } } } }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
+        '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable: 회차의 주인을 확인하지 못함" }
   /v1/partner/events/{eventId}/reserved-seats:
     get:
       operationId: getPartnerEventReservedSeats
@@ -8715,7 +8771,7 @@ paths:
         '201': { description: "유보한 좌석", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/ReservedSeat' } } } } } } }
         '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님" }
         '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
-        '409': { $ref: '#/components/responses/Problem', description: "seat-not-reservable: 팔렸거나 잡힌 좌석(detail에 이름). reserved-seats-closed: 공연이 시작됐거나 취소된 회차" }
+        '409': { $ref: '#/components/responses/Problem', description: "seat-not-reservable: 팔렸거나 잡힌 좌석(detail에 이름). reserved-seats-closed: 공연이 시작됐거나 취소된 회차. restricted-view-not-marked: 시야 제한으로 유보하며 풀 시각을 정했는데 좌석맵에 적지 않은 좌석(detail에 이름)" }
         '422': { $ref: '#/components/responses/Problem', description: "reserved-seat-schedule-invalid" }
         '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable·seat-store-unavailable. 확인하지 못하면 바꾸지 않는다" }
   /v1/partner/events/{eventId}/reserved-seat-releases:
@@ -8733,7 +8789,7 @@ paths:
         '200': { description: "푼 좌석 수", content: { application/json: { schema: { type: object, required: [releasedCount], properties: { releasedCount: { type: integer, minimum: 0 } } } } } }
         '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님" }
         '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
-        '409': { $ref: '#/components/responses/Problem', description: "reserved-seat-invited·reserved-seat-state-conflict" }
+        '409': { $ref: '#/components/responses/Problem', description: "reserved-seat-invited·reserved-seat-state-conflict. restricted-view-not-marked: 시야 제한으로 유보했는데 좌석맵에 적지 않은 좌석(detail에 이름, ADR-0720)" }
         '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable·seat-store-unavailable. 확인하지 못하면 바꾸지 않는다" }
   /v1/partner/events/{eventId}/reserved-seat-schedule:
     put:
@@ -8750,7 +8806,7 @@ paths:
         '200': { description: "바꾼 좌석", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/ReservedSeat' } } } } } } }
         '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님" }
         '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차이거나 남의 회차" }
-        '409': { $ref: '#/components/responses/Problem', description: "reserved-seat-invited·reserved-seat-state-conflict" }
+        '409': { $ref: '#/components/responses/Problem', description: "reserved-seat-invited·reserved-seat-state-conflict. restricted-view-not-marked: 시야 제한으로 유보했는데 좌석맵에 적지 않은 좌석(detail에 이름, ADR-0720)" }
         '422': { $ref: '#/components/responses/Problem', description: "reserved-seat-schedule-invalid: 지났거나 공연 시작 뒤의 시각" }
         '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable·seat-store-unavailable. 확인하지 못하면 바꾸지 않는다" }
   /v1/partner/events/{eventId}/reservable-seats:

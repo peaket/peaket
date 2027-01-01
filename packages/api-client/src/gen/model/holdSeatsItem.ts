@@ -18,4 +18,6 @@ export type HoldSeatsItem = {
   tierName?: string;
   /** 원 단위 정가(할인 전) */
   price: number;
+  /** 시야 제한 좌석이면 참. 아니면 칸이 없다(ADR-0720) */
+  restrictedView?: boolean;
 };

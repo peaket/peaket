@@ -81,6 +81,7 @@ export const PARTNER_OPERATIONS = {
   getPartnerEventBoxOffice: {operationId: "getPartnerEventBoxOffice",method: "GET",path: "/v1/partner/events/{eventId}/box-office",host: "partner-api",kind: "read",cookie: true},
   getPartnerEventCancellation: {operationId: "getPartnerEventCancellation",method: "GET",path: "/v1/partner/events/{eventId}/cancellation",host: "partner-api",kind: "read",cookie: true},
   getPartnerEventCompensationSummary: {operationId: "getPartnerEventCompensationSummary",method: "GET",path: "/v1/partner/events/{eventId}/settlement-compensation",host: "partner-api",kind: "read",cookie: true},
+  getPartnerEventDailySales: {operationId: "getPartnerEventDailySales",method: "GET",path: "/v1/partner/events/{eventId}/daily-sales",host: "partner-api",kind: "read",cookie: true,query: ["from","to"]},
   getPartnerEventFraudReport: {operationId: "getPartnerEventFraudReport",method: "GET",path: "/v1/partner/events/{eventId}/fraud-report",host: "partner-api",kind: "read",cookie: true},
   getPartnerEventGateStatus: {operationId: "getPartnerEventGateStatus",method: "GET",path: "/v1/partner/events/{eventId}/gate-status",host: "partner-api",kind: "read",cookie: true},
   getPartnerEventLiveSnapshot: {operationId: "getPartnerEventLiveSnapshot",method: "GET",path: "/v1/partner/events/{eventId}/live-snapshot",host: "partner-api",kind: "read",cookie: true},

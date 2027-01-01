@@ -527,6 +527,7 @@ export type ProblemType =
   | 'reserved-seat-schedule-invalid'
   | 'reserved-seat-state-conflict'
   | 'reserved-seats-closed'
+  | 'restricted-view-not-marked'
   | 'restriction-too-long'
   | 'retention-ended'
   | 'retention-hold-access-log-unavailable'
@@ -1222,6 +1223,7 @@ export const PROBLEM_TYPES = {
   'reserved-seat-schedule-invalid': { status: 422, title: "자동으로 풀 시각이 올바르지 않습니다" },
   'reserved-seat-state-conflict': { status: 409, title: "이미 풀렸거나 이 회차의 유보석이 아닙니다" },
   'reserved-seats-closed': { status: 409, title: "이 회차는 좌석을 유보할 수 없습니다" },
+  'restricted-view-not-marked': { status: 409, title: "좌석맵에 시야 제한을 적지 않은 좌석이 있습니다" },
   'restriction-too-long': { status: 422, title: "이용 제한은 1년을 넘길 수 없습니다" },
   'retention-ended': { status: 410, title: "보관 기간이 끝났습니다" },
   'retention-hold-access-log-unavailable': { status: 503, title: "접속기록을 남기지 못해 보전 표시를 다루지 못했습니다" },

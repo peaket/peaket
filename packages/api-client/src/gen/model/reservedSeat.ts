@@ -28,5 +28,7 @@ export interface ReservedSeat {
   releaseAt?: string;
   /** 살아 있는 초대권이 있는가 */
   invited: boolean;
+  /** 유보석 보기에서만: 좌석맵에 '시야 제한'이 적혀 있는가. 시야 제한으로 유보한 좌석은 이 값이 참이어야 풀 수 있다(ADR-0720) */
+  restrictedView?: boolean;
   createdAt: string;
 }

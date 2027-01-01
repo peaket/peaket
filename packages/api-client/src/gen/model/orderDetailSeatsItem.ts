@@ -20,6 +20,8 @@ export type OrderDetailSeatsItem = {
      * @nullable
      */
   gateZone?: string | null;
+  /** 시야 제한 좌석이면 참. 아니면 칸이 없다(ADR-0720) */
+  restrictedView?: boolean;
   /** @nullable */
   ticketId?: string | null;
 };

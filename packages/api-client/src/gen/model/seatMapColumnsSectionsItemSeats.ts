@@ -28,7 +28,7 @@ export type SeatMapColumnsSectionsItemSeats = {
      */
   tier: number[];
   /**
-     * 값 1 휠체어석, 값 2 판매 제외(둘 다면 3. 맨 아래 비트부터 0번·1번 비트)
+     * 값 1 휠체어석, 값 2 판매 제외, 값 4 시야 제한(ADR-0720). 여럿이면 더한 값이다(맨 아래 비트부터 0번·1번·2번 비트)
      * @items.minimum 0
      * @items.maximum 15
      */

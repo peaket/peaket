@@ -23,5 +23,7 @@ export type SeatMapLayoutInputSectionsItemSeatsItem = {
   wheelchair?: boolean;
   /** 판매 제외 */
   unavailable?: boolean;
+  /** 시야 제한. 기둥이나 장비에 무대 일부가 가리는 자리다(ADR-0720) */
+  restrictedView?: boolean;
   gateZone?: string;
 };

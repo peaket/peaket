@@ -133,7 +133,7 @@ export const GetEventSeatmapLayoutResponse = zod.object({
   "x": zod.array(zod.int()).describe('공연장 좌표(1단위 = 1cm [가정])'),
   "y": zod.array(zod.int()),
   "tier": zod.array(zod.int().min(getEventSeatmapLayoutResponseSectionsItemSeatsTierItemMin).max(getEventSeatmapLayoutResponseSectionsItemSeatsTierItemMax)).describe('tiers 색인'),
-  "flags": zod.array(zod.int().min(getEventSeatmapLayoutResponseSectionsItemSeatsFlagsItemMin).max(getEventSeatmapLayoutResponseSectionsItemSeatsFlagsItemMax)).describe('값 1 휠체어석, 값 2 판매 제외(둘 다면 3. 맨 아래 비트부터 0번·1번 비트)')
+  "flags": zod.array(zod.int().min(getEventSeatmapLayoutResponseSectionsItemSeatsFlagsItemMin).max(getEventSeatmapLayoutResponseSectionsItemSeatsFlagsItemMax)).describe('값 1 휠체어석, 값 2 판매 제외, 값 4 시야 제한(ADR-0720). 여럿이면 더한 값이다(맨 아래 비트부터 0번·1번·2번 비트)')
 }).describe('열마다 길이가 그 구역 좌석 수(to − from + 1)와 같다')
 })).min(1).max(getEventSeatmapLayoutResponseSectionsMax)
 }).describe('팬 화면 좌석맵 파일(seatmap-layouts/{layoutVersion}.json, 2026-11-04 BUILD_ORDER HOT-110). SeatMapLayout과 같은 두 층(배치 층: 캔버스·무대·구역 도형·라벨 위치·등급, 좌석 층: 좌석 ID·행·번호·좌표·등급·플래그)을 구역마다 열 단위 배열로 낸다. 좌석 색인은 구역 순서대로 이어 붙인 위치(seatIndexRange.from부터)이고 스냅샷 비트맵의 차례·델타 seatOffset과 같다(seat-hold §2). 에디터 전용 fillRule·gateZone은 싣지 않는다. 브라우저는 @peaket/seatmap의 decodeLayout으로 검사하고 형식 배열로 푼다')
@@ -209,7 +209,8 @@ export const CreateEventHoldResponse = zod.object({
   "label": zod.string().describe('구역·열·번호(예 A구역 3열 12)'),
   "tierId": zod.string(),
   "tierName": zod.string().optional(),
-  "price": zod.int().describe('원 단위 정가(할인 전)')
+  "price": zod.int().describe('원 단위 정가(할인 전)'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참. 아니면 칸이 없다(ADR-0720)')
 })).optional().describe('홀드한 좌석의 표시 값(좌석 이름·등급·가격). 새로고침과 좌석 ↔ 결제 화면을 오갈 때 다시 그린다(docs/design/d5 §1.6 26번, BAS-042)'),
   "totalAmount": zod.int().optional().describe('좌석 정가 합(원). 할인·수수료가 붙은 결제 금액은 주문(Order.amount)이 정한다'),
   "holdId": zod.string(),
@@ -281,7 +282,8 @@ export const GetHoldResponse = zod.object({
   "label": zod.string().describe('구역·열·번호(예 A구역 3열 12)'),
   "tierId": zod.string(),
   "tierName": zod.string().optional(),
-  "price": zod.int().describe('원 단위 정가(할인 전)')
+  "price": zod.int().describe('원 단위 정가(할인 전)'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참. 아니면 칸이 없다(ADR-0720)')
 })).optional().describe('홀드한 좌석의 표시 값(좌석 이름·등급·가격). 새로고침과 좌석 ↔ 결제 화면을 오갈 때 다시 그린다(docs/design/d5 §1.6 26번, BAS-042)'),
   "totalAmount": zod.int().optional().describe('좌석 정가 합(원). 할인·수수료가 붙은 결제 금액은 주문(Order.amount)이 정한다'),
   "holdId": zod.string(),
@@ -354,7 +356,8 @@ export const UpdateHoldSeatsResponse = zod.object({
   "label": zod.string().describe('구역·열·번호(예 A구역 3열 12)'),
   "tierId": zod.string(),
   "tierName": zod.string().optional(),
-  "price": zod.int().describe('원 단위 정가(할인 전)')
+  "price": zod.int().describe('원 단위 정가(할인 전)'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참. 아니면 칸이 없다(ADR-0720)')
 })).optional().describe('홀드한 좌석의 표시 값(좌석 이름·등급·가격). 새로고침과 좌석 ↔ 결제 화면을 오갈 때 다시 그린다(docs/design/d5 §1.6 26번, BAS-042)'),
   "totalAmount": zod.int().optional().describe('좌석 정가 합(원). 할인·수수료가 붙은 결제 금액은 주문(Order.amount)이 정한다'),
   "holdId": zod.string(),
@@ -392,7 +395,8 @@ export const CreateHoldExtensionResponse = zod.object({
   "label": zod.string().describe('구역·열·번호(예 A구역 3열 12)'),
   "tierId": zod.string(),
   "tierName": zod.string().optional(),
-  "price": zod.int().describe('원 단위 정가(할인 전)')
+  "price": zod.int().describe('원 단위 정가(할인 전)'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참. 아니면 칸이 없다(ADR-0720)')
 })).optional().describe('홀드한 좌석의 표시 값(좌석 이름·등급·가격). 새로고침과 좌석 ↔ 결제 화면을 오갈 때 다시 그린다(docs/design/d5 §1.6 26번, BAS-042)'),
   "totalAmount": zod.int().optional().describe('좌석 정가 합(원). 할인·수수료가 붙은 결제 금액은 주문(Order.amount)이 정한다'),
   "holdId": zod.string(),
@@ -430,7 +434,8 @@ export const CreateHoldCheckoutGraceResponse = zod.object({
   "label": zod.string().describe('구역·열·번호(예 A구역 3열 12)'),
   "tierId": zod.string(),
   "tierName": zod.string().optional(),
-  "price": zod.int().describe('원 단위 정가(할인 전)')
+  "price": zod.int().describe('원 단위 정가(할인 전)'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참. 아니면 칸이 없다(ADR-0720)')
 })).optional().describe('홀드한 좌석의 표시 값(좌석 이름·등급·가격). 새로고침과 좌석 ↔ 결제 화면을 오갈 때 다시 그린다(docs/design/d5 §1.6 26번, BAS-042)'),
   "totalAmount": zod.int().optional().describe('좌석 정가 합(원). 할인·수수료가 붙은 결제 금액은 주문(Order.amount)이 정한다'),
   "holdId": zod.string(),

@@ -68,6 +68,7 @@ import type {
   ExtraOpen,
   GateFlagPage,
   GateStatus,
+  GetPartnerEventDailySalesParams,
   GetPartnerProductionSeatmapParams,
   GetPartnerSeatmapTemplates200,
   Invitation,
@@ -101,6 +102,7 @@ import type {
   PartnerAttendeePage,
   PartnerBoxOffice,
   PartnerCompensationSummary,
+  PartnerDailySales,
   PartnerDeviceSessionList,
   PartnerDraft,
   PartnerDraftImage,
@@ -3462,6 +3464,61 @@ export const listPartnerEventBoxOfficeSales = async (eventId: string,
     params?: ListPartnerEventBoxOfficeSalesParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listPartnerEventBoxOfficeSalesResponseSuccess> => {
 
   return orvalFetch<listPartnerEventBoxOfficeSalesResponseSuccess>(getListPartnerEventBoxOfficeSalesUrl(eventId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type getPartnerEventDailySalesResponse200 = {
+  data: PartnerDailySales
+  status: 200
+}
+
+export type getPartnerEventDailySalesResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getPartnerEventDailySalesResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type getPartnerEventDailySalesResponseSuccess = (getPartnerEventDailySalesResponse200) & {
+  headers: Headers;
+};
+export type getPartnerEventDailySalesResponseError = (getPartnerEventDailySalesResponse404 | getPartnerEventDailySalesResponse503) & {
+  headers: Headers;
+};
+
+export const getGetPartnerEventDailySalesUrl = (eventId: string,
+    params?: GetPartnerEventDailySalesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/partner/events/${encodeURIComponent(String(eventId))}/daily-sales?${stringifiedParams}` : `/v1/partner/events/${encodeURIComponent(String(eventId))}/daily-sales`
+}
+
+/**
+ * FR-026, ADR-0720. purchase-svc가 판매 장부에서 센다. 날짜는 한국 시각으로 끊는다. from과 to를 빼면 전체 기간이다. 값은 1분 [가정]까지 늦을 수 있다. 산 사람의 정보는 없다. Cache-Control: no-store
+ * @summary 날짜별 판매표(SCR-026)
+ */
+export const getPartnerEventDailySales = async (eventId: string,
+    params?: GetPartnerEventDailySalesParams, options?: Parameters<typeof orvalFetch>[1]): Promise<getPartnerEventDailySalesResponseSuccess> => {
+
+  return orvalFetch<getPartnerEventDailySalesResponseSuccess>(getGetPartnerEventDailySalesUrl(eventId,params),
   {
     ...options,
     method: 'GET'

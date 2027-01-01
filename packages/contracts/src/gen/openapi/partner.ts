@@ -762,6 +762,7 @@ export const CreatePartnerProductionBody = zod.object({
   "tierId": zod.string().optional(),
   "wheelchair": zod.boolean().optional(),
   "unavailable": zod.boolean().optional().describe('판매 제외'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한. 기둥이나 장비에 무대 일부가 가리는 자리다(ADR-0720)'),
   "gateZone": zod.string().optional()
 }).strict()).optional()
 }).strict())
@@ -1399,6 +1400,8 @@ export const GetPartnerEventReportResponse = zod.object({
   "tier": zod.string(),
   "tierName": zod.string().optional(),
   "seatCount": zod.int().optional(),
+  "soldOutMinute": zod.int().optional().describe('팔 수 있는 좌석(유보석을 뺀 좌석)이 처음 모두 나간 때(오픈 뒤 분). 매진되지 않았거나 셀 수 없으면 없다'),
+  "isSoldOutUnknown": zod.boolean().optional().describe('soldOutMinute가 없을 때만 있다. 참이면 유보석 기록이 없어 매진됐는지 셀 수 없고, 거짓이면 매진되지 않았다. 둘 다 없으면 이 칸이 생기기 전의 자료라 셀 수 없는 것으로 본다(ADR-0720)'),
   "points": zod.array(zod.object({
   "minuteTo": zod.int().describe('그 칸이 끝나는 때(오픈 뒤 분)'),
   "soldSeats": zod.int().describe('그때까지 누적')
@@ -1429,6 +1432,8 @@ export const GetPartnerEventSalesPaceResponse = zod.object({
   "tier": zod.string(),
   "tierName": zod.string().optional(),
   "seatCount": zod.int().optional(),
+  "soldOutMinute": zod.int().optional().describe('팔 수 있는 좌석(유보석을 뺀 좌석)이 처음 모두 나간 때(오픈 뒤 분). 매진되지 않았거나 셀 수 없으면 없다'),
+  "isSoldOutUnknown": zod.boolean().optional().describe('soldOutMinute가 없을 때만 있다. 참이면 유보석 기록이 없어 매진됐는지 셀 수 없고, 거짓이면 매진되지 않았다. 둘 다 없으면 이 칸이 생기기 전의 자료라 셀 수 없는 것으로 본다(ADR-0720)'),
   "points": zod.array(zod.object({
   "minuteTo": zod.int().describe('그 칸이 끝나는 때(오픈 뒤 분)'),
   "soldSeats": zod.int().describe('그때까지 누적')
@@ -1903,6 +1908,87 @@ export const ListPartnerEventBoxOfficeSalesResponse = zod.object({
 })
 
 /**
+ * FR-026, ADR-0720. purchase-svc가 판매 장부에서 센다. 날짜는 한국 시각으로 끊는다. from과 to를 빼면 전체 기간이다. 값은 1분 [가정]까지 늦을 수 있다. 산 사람의 정보는 없다. Cache-Control: no-store
+ * @summary 날짜별 판매표(SCR-026)
+ */
+export const GetPartnerEventDailySalesParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열(뒤 단계, 아직 만들지 않았다)은 상품 ID(product.id)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const GetPartnerEventDailySalesQueryParams = zod.object({
+  "from": zod.iso.date().optional().describe('첫날(포함)'),
+  "to": zod.iso.date().optional().describe('마지막 날(포함). from보다 이르면 400')
+})
+
+export const getPartnerEventDailySalesResponseDaysItemSoldCountMin = 0;
+
+export const getPartnerEventDailySalesResponseDaysItemSoldAmountMin = 0;
+
+export const getPartnerEventDailySalesResponseDaysItemCanceledCountMin = 0;
+
+export const getPartnerEventDailySalesResponseDaysItemCanceledAmountMin = 0;
+
+export const getPartnerEventDailySalesResponseDaysItemInvitationIssuedCountMin = 0;
+
+export const getPartnerEventDailySalesResponseDaysItemInvitationEndedCountMin = 0;
+
+export const getPartnerEventDailySalesResponseTotalSoldCountMin = 0;
+
+export const getPartnerEventDailySalesResponseTotalSoldAmountMin = 0;
+
+export const getPartnerEventDailySalesResponseTotalCanceledCountMin = 0;
+
+export const getPartnerEventDailySalesResponseTotalCanceledAmountMin = 0;
+
+export const getPartnerEventDailySalesResponseTotalInvitationIssuedCountMin = 0;
+
+export const getPartnerEventDailySalesResponseTotalInvitationEndedCountMin = 0;
+
+export const getPartnerEventDailySalesResponseAllTimeSoldCountMin = 0;
+
+export const getPartnerEventDailySalesResponseAllTimeSoldAmountMin = 0;
+
+export const getPartnerEventDailySalesResponseAllTimeCanceledCountMin = 0;
+
+export const getPartnerEventDailySalesResponseAllTimeCanceledAmountMin = 0;
+
+export const getPartnerEventDailySalesResponseAllTimeInvitationIssuedCountMin = 0;
+
+export const getPartnerEventDailySalesResponseAllTimeInvitationEndedCountMin = 0;
+
+
+
+export const GetPartnerEventDailySalesResponse = zod.object({
+  "eventId": zod.string(),
+  "asOf": zod.iso.datetime({"offset":true}).describe('센 시각'),
+  "days": zod.array(zod.object({
+  "date": zod.iso.date(),
+  "soldCount": zod.int().min(getPartnerEventDailySalesResponseDaysItemSoldCountMin).describe('그날 팔린 표. 매표소 판매도 센다'),
+  "soldAmount": zod.int().min(getPartnerEventDailySalesResponseDaysItemSoldAmountMin).describe('그 표들의 판매 가격 합(원)'),
+  "canceledCount": zod.int().min(getPartnerEventDailySalesResponseDaysItemCanceledCountMin).describe('그날 취소된 표'),
+  "canceledAmount": zod.int().min(getPartnerEventDailySalesResponseDaysItemCanceledAmountMin).describe('취소된 표들의 판매 가격 합(원). 수수료를 뺀 환불액은 정산서가 정한다'),
+  "invitationIssuedCount": zod.int().min(getPartnerEventDailySalesResponseDaysItemInvitationIssuedCountMin).describe('그날 나간 초대권. 판매에는 들지 않는다(ADR-0713)'),
+  "invitationEndedCount": zod.int().min(getPartnerEventDailySalesResponseDaysItemInvitationEndedCountMin).describe('그날 거뒀거나 회차 취소로 끝난 초대권')
+}).describe('날짜 하나의 판매와 취소. 날짜는 한국 시각이다(ADR-0720)')).describe('고른 기간에서 판매·취소·초대권이 있던 날만, 이른 날부터'),
+  "total": zod.object({
+  "soldCount": zod.int().min(getPartnerEventDailySalesResponseTotalSoldCountMin).describe('그날 팔린 표. 매표소 판매도 센다'),
+  "soldAmount": zod.int().min(getPartnerEventDailySalesResponseTotalSoldAmountMin).describe('그 표들의 판매 가격 합(원)'),
+  "canceledCount": zod.int().min(getPartnerEventDailySalesResponseTotalCanceledCountMin).describe('그날 취소된 표'),
+  "canceledAmount": zod.int().min(getPartnerEventDailySalesResponseTotalCanceledAmountMin).describe('취소된 표들의 판매 가격 합(원). 수수료를 뺀 환불액은 정산서가 정한다'),
+  "invitationIssuedCount": zod.int().min(getPartnerEventDailySalesResponseTotalInvitationIssuedCountMin).describe('그날 나간 초대권. 판매에는 들지 않는다(ADR-0713)'),
+  "invitationEndedCount": zod.int().min(getPartnerEventDailySalesResponseTotalInvitationEndedCountMin).describe('그날 거뒀거나 회차 취소로 끝난 초대권')
+}).describe('고른 기간의 합계'),
+  "allTime": zod.object({
+  "soldCount": zod.int().min(getPartnerEventDailySalesResponseAllTimeSoldCountMin).describe('그날 팔린 표. 매표소 판매도 센다'),
+  "soldAmount": zod.int().min(getPartnerEventDailySalesResponseAllTimeSoldAmountMin).describe('그 표들의 판매 가격 합(원)'),
+  "canceledCount": zod.int().min(getPartnerEventDailySalesResponseAllTimeCanceledCountMin).describe('그날 취소된 표'),
+  "canceledAmount": zod.int().min(getPartnerEventDailySalesResponseAllTimeCanceledAmountMin).describe('취소된 표들의 판매 가격 합(원). 수수료를 뺀 환불액은 정산서가 정한다'),
+  "invitationIssuedCount": zod.int().min(getPartnerEventDailySalesResponseAllTimeInvitationIssuedCountMin).describe('그날 나간 초대권. 판매에는 들지 않는다(ADR-0713)'),
+  "invitationEndedCount": zod.int().min(getPartnerEventDailySalesResponseAllTimeInvitationEndedCountMin).describe('그날 거뒀거나 회차 취소로 끝난 초대권')
+}).describe('판매를 시작한 때부터 지금까지의 합계')
+}).describe('날짜별 판매표(SCR-026, ADR-0720). 판매에서 취소를 뺀 수는 실시간 판매 현황의 판매 좌석과 같다(그 화면은 1분 늦다)')
+
+/**
  * ADR-0710, docs/features/reserved-seats.md §3. Cache-Control: no-store
  * @summary 유보석과 등급별 일반 판매 비율(SCR-075)
  */
@@ -1935,6 +2021,7 @@ export const GetPartnerEventReservedSeatsResponse = zod.object({
   "note": zod.string().optional().describe('파트너가 적은 메모'),
   "releaseAt": zod.iso.datetime({"offset":true}).optional().describe('자동으로 풀 시각. 없으면 손으로 푼다'),
   "invited": zod.boolean().describe('살아 있는 초대권이 있는가'),
+  "restrictedView": zod.boolean().optional().describe('유보석 보기에서만: 좌석맵에 \'시야 제한\'이 적혀 있는가. 시야 제한으로 유보한 좌석은 이 값이 참이어야 풀 수 있다(ADR-0720)'),
   "createdAt": zod.iso.datetime({"offset":true})
 }).describe('유보석 한 자리(ADR-0710). 받는 사람의 이름은 싣지 않는다')),
   "tiers": zod.array(zod.object({
@@ -1989,6 +2076,7 @@ export const CreatePartnerEventReservedSeatsResponse = zod.object({
   "note": zod.string().optional().describe('파트너가 적은 메모'),
   "releaseAt": zod.iso.datetime({"offset":true}).optional().describe('자동으로 풀 시각. 없으면 손으로 푼다'),
   "invited": zod.boolean().describe('살아 있는 초대권이 있는가'),
+  "restrictedView": zod.boolean().optional().describe('유보석 보기에서만: 좌석맵에 \'시야 제한\'이 적혀 있는가. 시야 제한으로 유보한 좌석은 이 값이 참이어야 풀 수 있다(ADR-0720)'),
   "createdAt": zod.iso.datetime({"offset":true})
 }).describe('유보석 한 자리(ADR-0710). 받는 사람의 이름은 싣지 않는다'))
 })
@@ -2049,6 +2137,7 @@ export const PutPartnerEventReservedSeatScheduleResponse = zod.object({
   "note": zod.string().optional().describe('파트너가 적은 메모'),
   "releaseAt": zod.iso.datetime({"offset":true}).optional().describe('자동으로 풀 시각. 없으면 손으로 푼다'),
   "invited": zod.boolean().describe('살아 있는 초대권이 있는가'),
+  "restrictedView": zod.boolean().optional().describe('유보석 보기에서만: 좌석맵에 \'시야 제한\'이 적혀 있는가. 시야 제한으로 유보한 좌석은 이 값이 참이어야 풀 수 있다(ADR-0720)'),
   "createdAt": zod.iso.datetime({"offset":true})
 }).describe('유보석 한 자리(ADR-0710). 받는 사람의 이름은 싣지 않는다'))
 })
@@ -2305,7 +2394,7 @@ export const GetPartnerProductionSeatmapResponse = zod.object({
   "y": zod.int()
 }).optional().describe('자동 배정이 먼저 주는 자리의 기준점(cm, 캔버스 안). 저장할 때 보내지 않으면 무대의 무게중심이고, 무대도 없으면 비운다. 좌석의 차례는 @peaket/validation/auto-order가 이 점과 좌석 좌표로 정한다. 없는 옛 판은 구역 차례대로 준다(ADR-0608 결정 4, POL-035)'),
   "fanFilePublished": zod.boolean().optional().describe('저장 응답에서만: 이 판의 팬 좌석맵 파일을 회차마다 게시했는지. 좌석이 없는 구역이 있으면 false다(ADR-0260 결정 6)'),
-  "geometryLocked": zod.boolean().optional().describe('불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13)'),
+  "geometryLocked": zod.boolean().optional().describe('불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·시야 제한·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13, ADR-0720)'),
   "warnings": zod.array(zod.object({
   "code": zod.enum(['W1', 'W2', 'W3', 'SEAT_OVERLAP', 'SEAT_OUTSIDE_SHAPE', 'SVG_IGNORED']).optional(),
   "seatIds": zod.array(zod.string()).optional().describe('걸린 좌석 ID(경고마다 100개까지 [가정], ADR-0264 결정 15)'),
@@ -2381,6 +2470,7 @@ export const GetPartnerProductionSeatmapResponse = zod.object({
   "tierId": zod.string().optional(),
   "wheelchair": zod.boolean().optional(),
   "unavailable": zod.boolean().optional().describe('판매 제외'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한. 기둥이나 장비에 무대 일부가 가리는 자리다(ADR-0720)'),
   "gateZone": zod.string().optional()
 })).optional()
 }))
@@ -2546,6 +2636,7 @@ export const PutPartnerProductionSeatmapBody = zod.object({
   "tierId": zod.string().optional(),
   "wheelchair": zod.boolean().optional(),
   "unavailable": zod.boolean().optional().describe('판매 제외'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한. 기둥이나 장비에 무대 일부가 가리는 자리다(ADR-0720)'),
   "gateZone": zod.string().optional()
 }).strict()).optional()
 }).strict())
@@ -2591,7 +2682,7 @@ export const PutPartnerProductionSeatmapResponse = zod.object({
   "y": zod.int()
 }).optional().describe('자동 배정이 먼저 주는 자리의 기준점(cm, 캔버스 안). 저장할 때 보내지 않으면 무대의 무게중심이고, 무대도 없으면 비운다. 좌석의 차례는 @peaket/validation/auto-order가 이 점과 좌석 좌표로 정한다. 없는 옛 판은 구역 차례대로 준다(ADR-0608 결정 4, POL-035)'),
   "fanFilePublished": zod.boolean().optional().describe('저장 응답에서만: 이 판의 팬 좌석맵 파일을 회차마다 게시했는지. 좌석이 없는 구역이 있으면 false다(ADR-0260 결정 6)'),
-  "geometryLocked": zod.boolean().optional().describe('불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13)'),
+  "geometryLocked": zod.boolean().optional().describe('불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·시야 제한·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13, ADR-0720)'),
   "warnings": zod.array(zod.object({
   "code": zod.enum(['W1', 'W2', 'W3', 'SEAT_OVERLAP', 'SEAT_OUTSIDE_SHAPE', 'SVG_IGNORED']).optional(),
   "seatIds": zod.array(zod.string()).optional().describe('걸린 좌석 ID(경고마다 100개까지 [가정], ADR-0264 결정 15)'),
@@ -2667,6 +2758,7 @@ export const PutPartnerProductionSeatmapResponse = zod.object({
   "tierId": zod.string().optional(),
   "wheelchair": zod.boolean().optional(),
   "unavailable": zod.boolean().optional().describe('판매 제외'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한. 기둥이나 장비에 무대 일부가 가리는 자리다(ADR-0720)'),
   "gateZone": zod.string().optional()
 })).optional()
 }))
@@ -2730,7 +2822,7 @@ export const CreatePartnerProductionSeatmapResponse = zod.object({
   "y": zod.int()
 }).optional().describe('자동 배정이 먼저 주는 자리의 기준점(cm, 캔버스 안). 저장할 때 보내지 않으면 무대의 무게중심이고, 무대도 없으면 비운다. 좌석의 차례는 @peaket/validation/auto-order가 이 점과 좌석 좌표로 정한다. 없는 옛 판은 구역 차례대로 준다(ADR-0608 결정 4, POL-035)'),
   "fanFilePublished": zod.boolean().optional().describe('저장 응답에서만: 이 판의 팬 좌석맵 파일을 회차마다 게시했는지. 좌석이 없는 구역이 있으면 false다(ADR-0260 결정 6)'),
-  "geometryLocked": zod.boolean().optional().describe('불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13)'),
+  "geometryLocked": zod.boolean().optional().describe('불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·시야 제한·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13, ADR-0720)'),
   "warnings": zod.array(zod.object({
   "code": zod.enum(['W1', 'W2', 'W3', 'SEAT_OVERLAP', 'SEAT_OUTSIDE_SHAPE', 'SVG_IGNORED']).optional(),
   "seatIds": zod.array(zod.string()).optional().describe('걸린 좌석 ID(경고마다 100개까지 [가정], ADR-0264 결정 15)'),
@@ -2806,6 +2898,7 @@ export const CreatePartnerProductionSeatmapResponse = zod.object({
   "tierId": zod.string().optional(),
   "wheelchair": zod.boolean().optional(),
   "unavailable": zod.boolean().optional().describe('판매 제외'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한. 기둥이나 장비에 무대 일부가 가리는 자리다(ADR-0720)'),
   "gateZone": zod.string().optional()
 })).optional()
 }))
@@ -2870,7 +2963,7 @@ export const CreatePartnerProductionSeatmapImportResponse = zod.object({
   "y": zod.int()
 }).optional().describe('자동 배정이 먼저 주는 자리의 기준점(cm, 캔버스 안). 저장할 때 보내지 않으면 무대의 무게중심이고, 무대도 없으면 비운다. 좌석의 차례는 @peaket/validation/auto-order가 이 점과 좌석 좌표로 정한다. 없는 옛 판은 구역 차례대로 준다(ADR-0608 결정 4, POL-035)'),
   "fanFilePublished": zod.boolean().optional().describe('저장 응답에서만: 이 판의 팬 좌석맵 파일을 회차마다 게시했는지. 좌석이 없는 구역이 있으면 false다(ADR-0260 결정 6)'),
-  "geometryLocked": zod.boolean().optional().describe('불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13)'),
+  "geometryLocked": zod.boolean().optional().describe('불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·시야 제한·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13, ADR-0720)'),
   "warnings": zod.array(zod.object({
   "code": zod.enum(['W1', 'W2', 'W3', 'SEAT_OVERLAP', 'SEAT_OUTSIDE_SHAPE', 'SVG_IGNORED']).optional(),
   "seatIds": zod.array(zod.string()).optional().describe('걸린 좌석 ID(경고마다 100개까지 [가정], ADR-0264 결정 15)'),
@@ -2946,6 +3039,7 @@ export const CreatePartnerProductionSeatmapImportResponse = zod.object({
   "tierId": zod.string().optional(),
   "wheelchair": zod.boolean().optional(),
   "unavailable": zod.boolean().optional().describe('판매 제외'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한. 기둥이나 장비에 무대 일부가 가리는 자리다(ADR-0720)'),
   "gateZone": zod.string().optional()
 })).optional()
 }))
@@ -3344,6 +3438,7 @@ export const PutPartnerDraftBody = zod.object({
   "tierId": zod.string().optional(),
   "wheelchair": zod.boolean().optional(),
   "unavailable": zod.boolean().optional().describe('판매 제외'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한. 기둥이나 장비에 무대 일부가 가리는 자리다(ADR-0720)'),
   "gateZone": zod.string().optional()
 }).strict()).optional()
 }).strict())
@@ -3533,7 +3628,7 @@ export const CreatePartnerSeatmapImportResponse = zod.object({
   "y": zod.int()
 }).optional().describe('자동 배정이 먼저 주는 자리의 기준점(cm, 캔버스 안). 저장할 때 보내지 않으면 무대의 무게중심이고, 무대도 없으면 비운다. 좌석의 차례는 @peaket/validation/auto-order가 이 점과 좌석 좌표로 정한다. 없는 옛 판은 구역 차례대로 준다(ADR-0608 결정 4, POL-035)'),
   "fanFilePublished": zod.boolean().optional().describe('저장 응답에서만: 이 판의 팬 좌석맵 파일을 회차마다 게시했는지. 좌석이 없는 구역이 있으면 false다(ADR-0260 결정 6)'),
-  "geometryLocked": zod.boolean().optional().describe('불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13)'),
+  "geometryLocked": zod.boolean().optional().describe('불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·시야 제한·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13, ADR-0720)'),
   "warnings": zod.array(zod.object({
   "code": zod.enum(['W1', 'W2', 'W3', 'SEAT_OVERLAP', 'SEAT_OUTSIDE_SHAPE', 'SVG_IGNORED']).optional(),
   "seatIds": zod.array(zod.string()).optional().describe('걸린 좌석 ID(경고마다 100개까지 [가정], ADR-0264 결정 15)'),
@@ -3609,6 +3704,7 @@ export const CreatePartnerSeatmapImportResponse = zod.object({
   "tierId": zod.string().optional(),
   "wheelchair": zod.boolean().optional(),
   "unavailable": zod.boolean().optional().describe('판매 제외'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한. 기둥이나 장비에 무대 일부가 가리는 자리다(ADR-0720)'),
   "gateZone": zod.string().optional()
 })).optional()
 }))
@@ -4204,7 +4300,7 @@ export const GetPartnerSeatmapTemplateResponse = zod.object({
   "y": zod.int()
 }).optional().describe('자동 배정이 먼저 주는 자리의 기준점(cm, 캔버스 안). 저장할 때 보내지 않으면 무대의 무게중심이고, 무대도 없으면 비운다. 좌석의 차례는 @peaket/validation/auto-order가 이 점과 좌석 좌표로 정한다. 없는 옛 판은 구역 차례대로 준다(ADR-0608 결정 4, POL-035)'),
   "fanFilePublished": zod.boolean().optional().describe('저장 응답에서만: 이 판의 팬 좌석맵 파일을 회차마다 게시했는지. 좌석이 없는 구역이 있으면 false다(ADR-0260 결정 6)'),
-  "geometryLocked": zod.boolean().optional().describe('불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13)'),
+  "geometryLocked": zod.boolean().optional().describe('불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·시야 제한·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13, ADR-0720)'),
   "warnings": zod.array(zod.object({
   "code": zod.enum(['W1', 'W2', 'W3', 'SEAT_OVERLAP', 'SEAT_OUTSIDE_SHAPE', 'SVG_IGNORED']).optional(),
   "seatIds": zod.array(zod.string()).optional().describe('걸린 좌석 ID(경고마다 100개까지 [가정], ADR-0264 결정 15)'),
@@ -4280,6 +4376,7 @@ export const GetPartnerSeatmapTemplateResponse = zod.object({
   "tierId": zod.string().optional(),
   "wheelchair": zod.boolean().optional(),
   "unavailable": zod.boolean().optional().describe('판매 제외'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한. 기둥이나 장비에 무대 일부가 가리는 자리다(ADR-0720)'),
   "gateZone": zod.string().optional()
 })).optional()
 }))

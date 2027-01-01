@@ -22,6 +22,7 @@ export const PutPartnerEventReservedSeatSchedule200 = zod.object({
   "note": zod.string().optional().describe('파트너가 적은 메모'),
   "releaseAt": zod.iso.datetime({"offset":true}).optional().describe('자동으로 풀 시각. 없으면 손으로 푼다'),
   "invited": zod.boolean().describe('살아 있는 초대권이 있는가'),
+  "restrictedView": zod.boolean().optional().describe('유보석 보기에서만: 좌석맵에 \'시야 제한\'이 적혀 있는가. 시야 제한으로 유보한 좌석은 이 값이 참이어야 풀 수 있다(ADR-0720)'),
   "createdAt": zod.iso.datetime({"offset":true})
 }).describe('유보석 한 자리(ADR-0710). 받는 사람의 이름은 싣지 않는다'))
 })

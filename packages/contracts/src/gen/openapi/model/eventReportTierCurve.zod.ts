@@ -15,7 +15,8 @@ export const EventReportTierCurve = zod.object({
   "tier": zod.string(),
   "tierName": zod.string().optional(),
   "seats": zod.int().describe('판매 대상 좌석'),
-  "soldOutMinute": zod.int().optional(),
+  "soldOutMinute": zod.int().optional().describe('팔 수 있는 좌석(유보석을 뺀 좌석)이 처음 모두 나간 분. 매진되지 않았거나 셀 수 없으면 없다'),
+  "isSoldOutUnknown": zod.boolean().optional().describe('soldOutMinute가 없을 때만 있다. 참이면 유보석 기록이 없어 매진됐는지 셀 수 없고, 거짓이면 매진되지 않았다. 둘 다 없으면 이 칸이 생기기 전의 자료라 셀 수 없는 것으로 본다(ADR-0720)'),
   "points": zod.array(zod.object({
   "minute": zod.int(),
   "soldSeats": zod.int().describe('그 분까지 누적')

@@ -743,6 +743,7 @@ erDiagram
         text tier_id "좌석 등급. 없으면 구역 default_tier. 가격 등급에 있어야 한다(ADR-0260 결정 4)"
         bool unavailable "판매 제외"
         bool wheelchair
+        bool restricted_view "시야 제한(core 0202, ADR-0720). 팬의 좌석맵 파일과 구매 서버 문서에 실린다"
         text gate_zone
         int x "좌석 중심 x(공연장 좌표계)"
         int y "좌석 중심 y"
@@ -1072,7 +1073,7 @@ erDiagram
         timestamptz personal_data_until "이름과 번호를 지울 때. 회차가 연기되면 다시 센다"
     }
     seat_reservation_event {
-        uuid id PK "바뀐 기록. 앱 역할은 더하기만 한다. 이름과 번호를 싣지 않는다"
+        uuid id PK "바뀐 기록. 앱 역할은 더하고, 회차·때·종류·유보 번호만 읽는다(ADR-0720). 이름과 번호를 싣지 않는다"
         uuid event_id
         text kind "RESERVED|RELEASED|RESCHEDULED|INVITED|TICKET_ISSUED|PRINTED|REISSUED|RECLAIMED|EVENT_CANCELLED|PERSONAL_DATA_CLEARED"
         uuid_array reservation_ids

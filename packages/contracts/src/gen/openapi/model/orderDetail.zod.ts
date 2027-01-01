@@ -45,6 +45,7 @@ export const OrderDetail = zod.object({
   "tierName": zod.string().optional(),
   "unitPrice": zod.int().optional().describe('주문 때 가격(원)'),
   "gateZone": zod.string().nullish().describe('입장 게이트 구역'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참. 아니면 칸이 없다(ADR-0720)'),
   "ticketId": zod.string().nullish()
 })).max(orderDetailTwoSeatsMax).optional().describe('좌석별 줄(order_item). ticketId는 발권 뒤에만 있다. 20개 상한은 [가정]'),
   "payment": zod.object({

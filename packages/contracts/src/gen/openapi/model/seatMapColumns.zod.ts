@@ -98,7 +98,7 @@ export const SeatMapColumns = zod.object({
   "x": zod.array(zod.int()).describe('공연장 좌표(1단위 = 1cm [가정])'),
   "y": zod.array(zod.int()),
   "tier": zod.array(zod.int().min(seatMapColumnsSectionsItemSeatsTierItemMin).max(seatMapColumnsSectionsItemSeatsTierItemMax)).describe('tiers 색인'),
-  "flags": zod.array(zod.int().min(seatMapColumnsSectionsItemSeatsFlagsItemMin).max(seatMapColumnsSectionsItemSeatsFlagsItemMax)).describe('값 1 휠체어석, 값 2 판매 제외(둘 다면 3. 맨 아래 비트부터 0번·1번 비트)')
+  "flags": zod.array(zod.int().min(seatMapColumnsSectionsItemSeatsFlagsItemMin).max(seatMapColumnsSectionsItemSeatsFlagsItemMax)).describe('값 1 휠체어석, 값 2 판매 제외, 값 4 시야 제한(ADR-0720). 여럿이면 더한 값이다(맨 아래 비트부터 0번·1번·2번 비트)')
 }).describe('열마다 길이가 그 구역 좌석 수(to − from + 1)와 같다')
 })).min(1).max(seatMapColumnsSectionsMax)
 }).describe('팬 화면 좌석맵 파일(seatmap-layouts/{layoutVersion}.json, 2026-11-04 BUILD_ORDER HOT-110). SeatMapLayout과 같은 두 층(배치 층: 캔버스·무대·구역 도형·라벨 위치·등급, 좌석 층: 좌석 ID·행·번호·좌표·등급·플래그)을 구역마다 열 단위 배열로 낸다. 좌석 색인은 구역 순서대로 이어 붙인 위치(seatIndexRange.from부터)이고 스냅샷 비트맵의 차례·델타 seatOffset과 같다(seat-hold §2). 에디터 전용 fillRule·gateZone은 싣지 않는다. 브라우저는 @peaket/seatmap의 decodeLayout으로 검사하고 형식 배열로 푼다')
