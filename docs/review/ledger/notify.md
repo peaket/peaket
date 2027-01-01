@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 189 | 28 | 1 | 9 | 0 | 1 | 0 | 21 | 1 | 250 |
-| 합계 | 189 | 28 | 1 | 9 | 0 | 1 | 0 | 21 | 1 | 250 |
+| B | 190 | 28 | 1 | 9 | 0 | 1 | 0 | 21 | 1 | 251 |
+| 합계 | 190 | 28 | 1 | 9 | 0 | 1 | 0 | 21 | 1 | 251 |
 
 ## docs/features/notify.md
 
@@ -107,6 +107,7 @@
 | N-T54 | — | 탈퇴 완료 통지(2026-12-30, ADR-0681): 바로 끝난… | 지운 것이 확정된 뒤 한 번 알린다. 미룬 탈퇴는 끝났을 때 알린다. 알리지 못해도 탈퇴는 끝나고 실패를 센다 | 자동 시험 | B | 시험: services/identity-svc/test/withdrawal-notice.test.ts |
 | N-T55 | — | 추가 확인 이의의 결과 알리기(2026-12-30, ADR-0681):… | 대기열에 반영한 뒤에만 알리고 결과가 맞다. 받지 못하면 다시 보낸다 | 자동 시험 | B | 시험: services/ops-svc/test/cs-case-dispatch.test.ts |
 | N-T56 | — | 부정 예매 조치 요청의 만료 경보(2026-12-30, C-T68… | 관제 경보가 한 번 열리고 이제 할 수 있는 일을 말한다. 요청한 사람과 사건 ID는 없다 | 자동 시험 | B | 시험: services/ops-svc/test/fraud-action-http.test.ts, services/ops-svc/test/fraud-alerts-and-log-lines.test.ts |
+| N-T57 | — | 종이 표로 바꾼 알림(2027-01-01, ADR-0722… | 이메일·웹 푸시·알림톡이 한 통씩 가고, 나중에 바꾼 것은 한 통 더 간다. 바꾼 시각과 본인이 아니면 현장에 알리라는 말이 있고 좌석·예매번호는 없다… | 자동 시험 | B | 시험: services/core-svc/test/notify-paper-exchange.test.ts |
 
 ## docs/security/asvs/notify.md
 

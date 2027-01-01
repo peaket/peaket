@@ -4,7 +4,7 @@
 
 ## 완성 판정
 
-- 항목 5103개: 시험 시나리오(세부 단위) 2966, 시나리오가 가리키지 않는 요구사항·정책 16, ASVS 추적 표의 행 2121
+- 항목 5120개: 시험 시나리오(세부 단위) 2983, 시나리오가 가리키지 않는 요구사항·정책 16, ASVS 추적 표의 행 2121
 - 빈칸 27, ID만 164: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
 - ID만의 뜻: 시나리오는 이름에 ID만 있고 그 세부 번호가 없는 시험만 있다. ASVS는 다른 곳 시험만 있는 경우도 ID만이다(같은 ID의 태그가 그 행의 코드 영역 밖 시험 파일에만 있다)
 - 미검증 40(모두 사유가 있다): 완료로 세지 않고 따로 센다
@@ -15,27 +15,27 @@
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 1134 | 3 | 34 | 2 | 20 | 24 | 1 | 0 | 0 | 1218 |
-| B | 3274 | 161 | 55 | 19 | 20 | 77 | 2 | 248 | 27 | 3883 |
+| B | 3291 | 161 | 55 | 19 | 20 | 77 | 2 | 248 | 27 | 3900 |
 | C | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 2 |
-| 합계 | 4409 | 164 | 89 | 22 | 40 | 101 | 3 | 248 | 27 | 5103 |
+| 합계 | 4426 | 164 | 89 | 22 | 40 | 101 | 3 | 248 | 27 | 5120 |
 
 ## 분야별 상태
 
 | 분야 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| analytics | B | 198 | 11 | 2 | 0 | 1 | 0 | 1 | 29 | 3 | 245 |
+| analytics | B | 199 | 11 | 2 | 0 | 1 | 0 | 1 | 29 | 3 | 246 |
 | bot-defense | B | 164 | 0 | 0 | 0 | 1 | 5 | 0 | 0 | 0 | 170 |
-| box-office | B | 38 | 31 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 69 |
+| box-office | B | 41 | 31 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 72 |
 | catalog-review | B | 99 | 0 | 0 | 0 | 0 | 1 | 0 | 16 | 0 | 116 |
-| control-tower | B | 326 | 9 | 5 | 0 | 6 | 7 | 0 | 24 | 2 | 379 |
+| control-tower | B | 333 | 9 | 5 | 0 | 6 | 7 | 0 | 24 | 2 | 386 |
 | delivery | B | 70 | 0 | 0 | 2 | 0 | 2 | 0 | 3 | 0 | 77 |
 | devops | B | 137 | 0 | 3 | 0 | 2 | 3 | 0 | 0 | 1 | 146 |
 | extra-open | B | 20 | 15 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 35 |
 | forensic-replay | B | 176 | 8 | 3 | 0 | 0 | 3 | 0 | 22 | 8 | 220 |
-| frontend | B | 154 | 21 | 10 | 4 | 2 | 2 | 0 | 22 | 4 | 219 |
+| frontend | B | 155 | 21 | 10 | 4 | 2 | 2 | 0 | 22 | 4 | 220 |
 | identity | A | 10 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 12 |
-| identity | B | 479 | 1 | 0 | 1 | 1 | 6 | 0 | 7 | 0 | 495 |
-| notify | B | 189 | 28 | 1 | 9 | 0 | 1 | 0 | 21 | 1 | 250 |
+| identity | B | 481 | 1 | 0 | 1 | 1 | 6 | 0 | 7 | 0 | 497 |
+| notify | B | 190 | 28 | 1 | 9 | 0 | 1 | 0 | 21 | 1 | 251 |
 | offline-gate | A | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 2 |
 | offline-gate | B | 325 | 3 | 2 | 2 | 1 | 5 | 0 | 19 | 0 | 357 |
 | payment | A | 272 | 0 | 5 | 0 | 4 | 10 | 0 | 0 | 0 | 291 |
@@ -45,7 +45,7 @@
 | requirements | A | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | requirements | B | 6 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 6 | 13 |
 | requirements | C | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 2 |
-| reserved-seats | B | 26 | 25 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 51 |
+| reserved-seats | B | 28 | 25 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 53 |
 | search | B | 20 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 23 |
 | seat-hold | A | 176 | 0 | 13 | 2 | 4 | 6 | 1 | 0 | 0 | 202 |
 | seat-hold | B | 137 | 0 | 0 | 0 | 0 | 4 | 0 | 15 | 0 | 156 |
@@ -60,7 +60,7 @@
 | verification | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | verification | B | 136 | 0 | 24 | 1 | 3 | 2 | 1 | 0 | 2 | 169 |
 | verification-tools | B | 15 | 1 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 18 |
-| 합계 |  | 4409 | 164 | 89 | 22 | 40 | 101 | 3 | 248 | 27 | 5103 |
+| 합계 |  | 4426 | 164 | 89 | 22 | 40 | 101 | 3 | 248 | 27 | 5120 |
 
 ## 다시 볼 notes
 
@@ -126,6 +126,19 @@
 - C-T71 ⑤: apps/console-host/src/pages/cs-approvals/model/fraud-summary.test.mjs, apps/console-host/src/pages/investigations/model/investigations.test.mjs, services/ops-svc/test/fraud-action-http.test.ts 외 1곳
 - C-T71 ⑥: apps/console-host/src/pages/investigation-case/model/investigation-case.test.mjs, services/ops-svc/test/fraud-evidence-http.test.ts
 - C-T71 ⑦: services/core-svc/test/support-appeal.http.test.ts
+- C-T83 ⑩: services/purchase-svc/test-int/daily-sales.int.test.ts
+- C-T83 ⑪: services/purchase-svc/test-int/daily-sales.int.test.ts
+- C-T83 ⑫: services/purchase-svc/test-int/daily-sales.int.test.ts
+- C-T83 ⑬: services/purchase-svc/test-int/daily-sales.int.test.ts
+- C-T83 ⑭: services/purchase-svc/test-int/daily-sales.int.test.ts
+- C-T83 ⑮: services/purchase-svc/test-int/daily-sales.int.test.ts
+- C-T83 ⑯: apps/partner/src/_pages/sales-live/daily-sales.test.mjs
+- C-T83 ⑰: apps/partner/src/_pages/sales-live/daily-sales.test.mjs
+- C-T83 ⑱: apps/partner/src/_pages/sales-live/daily-sales.test.mjs
+- C-T83 ⑲: apps/partner/src/_pages/sales-live/daily-sales.test.mjs
+- C-T83 ⑳: apps/partner/src/_pages/sales-live/daily-sales.test.mjs
+- C-T83 ⑧: services/purchase-svc/test/daily-sales.test.ts
+- C-T83 ⑨: services/purchase-svc/test-int/daily-sales.int.test.ts
 - D-T32 ⑤: tools/ci/gitops-check.test.mjs
 - D-T32 ⑥: tools/ci/gitops-check.test.mjs
 - I-T102 ⑦: services/identity-svc/test-int/staff-scan-counts-wire.int.test.ts
@@ -284,17 +297,17 @@
 
 ## 표 읽기 경고
 
-- docs/features/box-office.md:337: 표 머리(ID \| 시나리오 \| 기대 \| 근거)에서 판정 칸(합격 판정 기준·통과 기준·합격 기준·판정 기준·기대 결과·확인할 것·확인)을 찾지 못해 행 전체를 판정 기준으로 본다
+- docs/features/box-office.md:342: 표 머리(ID \| 시나리오 \| 기대 \| 근거)에서 판정 칸(합격 판정 기준·통과 기준·합격 기준·판정 기준·기대 결과·확인할 것·확인)을 찾지 못해 행 전체를 판정 기준으로 본다
 - docs/features/extra-open.md:118: 표 머리(번호 \| 시험 \| 기대 \| 근거)에서 판정 칸(합격 판정 기준·통과 기준·합격 기준·판정 기준·기대 결과·확인할 것·확인)을 찾지 못해 행 전체를 판정 기준으로 본다
 - docs/features/identity.md:816: I-T102 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/identity.md:845: I-T51 시나리오 칸의 ①⑥이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/identity.md:867: I-T73 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/notify.md:1254: N-T41 시나리오 칸의 ①②⑥이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/notify.md:1266: N-T41 시나리오 칸의 ①②⑥이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/payment.md:1013: P-T73 시나리오 칸의 ⑥이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/payment.md:1014: P-T74 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/payment.md:1031: 표 머리(P-T80 \| 운영 결제 도구 셋(결제사 원문 보기·환불 재전송·원장 정리)과 2인 승인(소유자 결정 D18-2, 2026-12-18, ADR-0477, §4.1 '운영 결제 도구'·§8) \| 단위·메모리·HTTP 대역 시험(Docker 없이 실행). ① 토스 모양·포트원·시뮬레이터 어댑터의 200 JSON 원문·취소 요약·없음·실패 ② 민감 키 재귀 가림·32KiB 상한 ③ ops 원문 조회 권한·no-store·열람 감사·감사 실패 닫힘 ④ 도구 요청의 결정적 승인 ID·멱등 키·열린 요청 409·사전 확인 422·일반 생성 422·역할 ⑤ 요청자≠승인자 commander 패스키 재인증·반려·철회 없음·가시성 ⑥ 실행 결과 DONE/FAILED·재승인 멱등·감사 ⑦ 환불 재전송 payment 사전 확인(REQUESTED·24시간·가상계좌 제외·사슬/진행 중·expected_balance·PG known/no-pending/합/잔액) ⑧ 티켓 재장전·기존 실행기 같은 키·op 멱등 ⑨ 굿즈 사슬 끝 되살림·항목 자리·두 재시도 루프 같은 첫 ID/시도·충돌 ⑩ 원장 정리 payment 사전 확인(비-CANCELED 행·PG 합/잔액·차이 범위·명시 시도) ⑪ payment 원장 보정의 ops 승인 사실 대조·한 번만 반영·멱등/충돌 ⑫ 티켓 확인의 행·주문 T23/T24·Outbox·승인 환급 맞춤·op ⑬ 굿즈 확인의 사슬 끝 CANCELLED·항목 REFUNDED·자리 해제·op ⑭ 도구 실행 차례(도구 2 도메인만, 도구 3 도메인 check→payment→도메인 confirm) ⑮ 원장 정리 실패 격리와 재승인 시 저장 결과 재사용 ⑯ 사전 확인·결과·감사·로그의 원문/개인정보 0건. 회귀: 기존 결제 취소·환불·정산 승인 시험 통과 \| 각 세부 시험이 eligible·상태·호출 수·저장 행·감사 기록을 정확히 본다. 어댑터는 200 JSON만 raw를 남기고 정해진 404는 NOT_FOUND, 그 밖 실패·차단기 열림은 UNAVAILABLE/CIRCUIT_OPEN이다. 가림은 [REDACTED], 32KiB 초과는 raw 없음·rawTruncated 참이다. 열람 감사 실패는 503이고 원문이 없다. 2인 승인은 commander·요청자 아님·패스키 재인증·서버 역할 검사로만 실행되고 cs_*·viewer는 403/404다. 도구 2는 결제사를 직접 부르지 않고 같은 취소 ID·시도·멱등키로 기존 루프만 보내며 결과는 REARMED다. 도구 3은 도메인 check 뒤 payment가 승인 사실·PG 원문을 다시 보고 원장·행을 한 번만 바꾸며, 도메인 확인은 한 트랜잭션으로 행·주문/항목·Outbox·op를 닫는다. 실패하면 안전한 이름표만 남고 재승인은 새 투표 없이 저장 결과를 재사용해 원장·도메인을 두 번 바꾸지 않는다. 원문·PII·사유 글은 감사에 없고 승인 보기 밖으로 새지 않는다 \| FR-047, FR-015, FR-058, POL-014, POL-032, POL-038, ADR-0477)에서 판정 칸(합격 판정 기준·통과 기준·합격 기준·판정 기준·기대 결과·확인할 것·확인)을 찾지 못해 행 전체를 판정 기준으로 본다
 - docs/features/queue-admission.md:744: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/reserved-seats.md:186: 표 머리(번호 \| 시험 \| 기대 \| 근거)에서 판정 칸(합격 판정 기준·통과 기준·합격 기준·판정 기준·기대 결과·확인할 것·확인)을 찾지 못해 행 전체를 판정 기준으로 본다
+- docs/features/reserved-seats.md:189: 표 머리(번호 \| 시험 \| 기대 \| 근거)에서 판정 칸(합격 판정 기준·통과 기준·합격 기준·판정 기준·기대 결과·확인할 것·확인)을 찾지 못해 행 전체를 판정 기준으로 본다
 - docs/features/seat-hold.md:634: S-T30 시나리오 칸의 ①②③④이 판정 칸에 없어 세부로 세지 않는다
 - docs/frontend.md:1822: FE-T29 시나리오 칸의 ①②④이 판정 칸에 없어 세부로 세지 않는다
 - docs/frontend.md:1827: FE-T34 시나리오 칸의 ②이 판정 칸에 없어 세부로 세지 않는다

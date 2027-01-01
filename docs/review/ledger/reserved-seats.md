@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 26 | 25 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 51 |
-| 합계 | 26 | 25 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 51 |
+| B | 28 | 25 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 53 |
+| 합계 | 28 | 25 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 53 |
 
 ## docs/features/reserved-seats.md
 
@@ -31,6 +31,8 @@
 | RS-T18 | — | 다른 파트너의 회차, 실무자의 유보·풀기·발행을 시도한다 | 다른 파트너의 회차, 실무자의 유보·풀기·발행을 시도한다 404와 403이다 §8, FR-076 | 자동 시험 | B | 시험: apps/partner/src/_pages/reserved-seats/reserved-seats.test.mjs, services/purchase-svc/test/reserved-seats-http.test… |
 | RS-T19 | — | 불변식 검사에 유보 줄과 판매 줄이 겹친 좌석, 유보 줄이 없는… | 불변식 검사에 유보 줄과 판매 줄이 겹친 좌석, 유보 줄이 없는 초대권을 넣는다 둘 다 찾는다. 정상 자료는 0건이다 §10, ADR-0713 | 자동 시험 | B | 시험: services/invariant-checker/test-int/invariants.int.test.ts, services/purchase-svc/test-int/reserved-seats.int.test.t… |
 | RS-T20 | — | 유보, 풀림, 결제 중, 팔린 좌석이 섞인 회차의 좌석 쓰임을 읽는다… | 유보, 풀림, 결제 중, 팔린 좌석이 섞인 회차의 좌석 쓰임을 읽는다. 회차 번호가 틀리거나 50개를 넘긴 요청도 보낸다 팔린 좌석은 결제가 끝난 것만… | 자동 시험 | B | 시험: services/purchase-svc/test-int/reserved-seats.int.test.ts, services/purchase-svc/test/reserved-seat-store-contract.t… |
+| RS-T21 | — | 시야 제한으로 유보한 좌석을 좌석맵에 표시하기 전과 뒤에 푼다. 풀… | 시야 제한으로 유보한 좌석을 좌석맵에 표시하기 전과 뒤에 푼다. 풀 시각을 정한 뒤 표시를 지운다 표시하기 전에는 풀기와 풀 시각이 409이고 어느 좌석인지… | 자동 시험 | B | 시험: apps/partner/src/_pages/reserved-seats/reserved-seats.test.mjs, services/purchase-svc/test/reserved-seats-http.test… |
+| RS-T22 | — | 유보하고 일부를 푼 회차, 막혀서 되돌린 유보, 유보한 적이 없는… | 유보하고 일부를 푼 회차, 막혀서 되돌린 유보, 유보한 적이 없는 회차의 바뀐 기록을 읽는다 등급마다 늘고 준 때와 수가 차례로 온다. 되돌린 유보는 없다… | 자동 시험 | B | 시험: services/purchase-svc/test-int/app-role-grants.int.test.ts, services/purchase-svc/test-int/reserved-seats.int.test.t… |
 
 ## docs/security/asvs/reserved-seats.md
 
@@ -39,7 +41,7 @@
 | v5.0.0-2.1.1 | — | L1 | 데이터 항목이 기대 구조에 맞는지 확인하는 입력 검증 규칙을 문서에 정의한다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/notices/model/notices.test.mjs, apps/console-host/src/pages/notices/ui/connected/co… |
 | v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | ID만 | B | 다른 곳 시험: apps/scanner/test/judge.test.ts, packages/validation/test/sale-policy.test.ts 외 21곳 (영역: 아직 코드가 없다) |
 | v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/home.int.test.ts, services/core-svc/test/fan-notify-http.test.ts 외 15곳 (영역: 아직 코드가… |
-| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/purchase-svc/test-int/accept-e2e.int.test.ts, services/purchase-svc/test-int/consumers.int.test.ts 외 40곳 |
+| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/purchase-svc/test-int/accept-e2e.int.test.ts, services/purchase-svc/test-int/consumers.int.test.ts 외 41곳 |
 | v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | 자동 시험 | B | 시험: services/purchase-svc/test/auto-assign.test.ts, services/purchase-svc/test/box-office-http.test.ts 외 3곳 |
 | v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/hold-list.int.test.ts, services/purchase-svc/test-int/order-store.int.test.ts 외 10곳 |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | ID만 | B | 다른 곳 시험: services/close-runner/test/close-runner.test.ts, services/core-svc/test/notify-webhook.http.test.ts 외 43곳 (영역:… |

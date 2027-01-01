@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 38 | 31 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 69 |
-| 합계 | 38 | 31 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 69 |
+| B | 41 | 31 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 72 |
+| 합계 | 41 | 31 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 72 |
 
 ## docs/features/box-office.md
 
@@ -38,6 +38,9 @@
 | BX-T26 | — | 종이로 바꾼 표를 휴대폰에 다시 잇고, 양도하고, 취소한다. 마이… | 종이로 바꾼 표를 휴대폰에 다시 잇고, 양도하고, 취소한다. 마이 티켓과 기록을 본다 휴대폰 키가 폐기되어 다시 이어지지 않고 양도는 막힌다. 취소는 온라인… | 자동 시험 | B | 시험: apps/web/src/features/wallet-sync/model.test.mjs, apps/web/src/widgets/ticket-wallet/model/ticket-actions.test.mjs… |
 | BX-T27 | — | 스캐너가 바꾼 종이와 앞서 뽑은 종이, 옛 휴대폰 QR을 읽는다. 끊긴… | 스캐너가 바꾼 종이와 앞서 뽑은 종이, 옛 휴대폰 QR을 읽는다. 끊긴 스캐너의 기록이 뒤늦게 온다 지금 종이만 통과한다. 목록과 변경분이 지금 종이의 발권… | 자동 시험 | B | 시험: apps/scanner/test/judge.test.ts, apps/scanner/test/package-state.test.ts 외 2곳 |
 | BX-T28 | — | 예매자 정보를 맞게, 틀리게, 여러 번 틀리게 넣는다. 역할마다… | 예매자 정보를 맞게, 틀리게, 여러 번 틀리게 넣는다. 역할마다 부르고, 세는 저장소를 멈추고, 화면에서 끝까지 해 본다 틀리면 까닭 없이 없는 예매와 같은… | 자동 시험 | B | 시험: apps/scanner/test/paper-exchange-desk.test.ts, services/purchase-svc/test-int/box-office-followup.int.test.ts 외 2곳 |
+| BX-T29 | — | 표 세 장을 나눠 바꾸고, 같은 요청을 되풀이하고, 인쇄를 확인하고… | 표 세 장을 나눠 바꾸고, 같은 요청을 되풀이하고, 인쇄를 확인하고, 다시 뽑고, 입장한 표를 바꿔 본다 처음 바꾼 표마다 사건 하나가 예매자 계정으로 나가고… | 자동 시험 | B | 시험: services/ticket-svc/test/paper-exchange-store-contract.ts, services/ticket-svc/test/ticket-event-outbox.test.ts |
+| BX-T30 | — | 매표소 표, 온라인 표를 바꾼 종이, 초대권을 뽑는다. 설정값을 바꾸고… | 매표소 표, 온라인 표를 바꾼 종이, 초대권을 뽑는다. 설정값을 바꾸고 비워 본다 셋 모두 고객센터 번호와 운영 시간이 한 번씩 있다. 비우면 예시 번호다… | 자동 시험 | B | 시험: apps/scanner/test/box-office-desk.test.ts |
+| BX-T31 | — | 종이로 바꾼 표와 기록을 서비스 계정과 정비 계정으로 지워 본다 | 종이로 바꾼 표와 기록을 서비스 계정과 정비 계정으로 지워 본다 서비스 계정은 기록도 표도 고치거나 지우지 못한다. 정비 계정이 표를 지우면 기록이 함께… | 자동 시험 | B | 시험: services/ticket-svc/test-int/entry-record-retention.int.test.ts |
 | BX-T15 | — | 로컬에서 스캐너 앱으로 매표소를 쓰고, 흉내 단말기에 카드를 댄다 | 로컬에서 스캐너 앱으로 매표소를 쓰고, 흉내 단말기에 카드를 댄다 문지기 대역이 매표소 경로를 purchase-svc로 보내고, 기다리는 결제마다 카드를 한… | 자동 시험 | B | 시험: tools/local/box-office-local.test.mjs |
 
 ## docs/security/asvs/box-office.md
@@ -47,7 +50,7 @@
 | v5.0.0-2.1.1 | — | L1 | 데이터 항목이 기대 구조에 맞는지 확인하는 입력 검증 규칙을 문서에 정의한다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/notices/model/notices.test.mjs, apps/console-host/src/pages/notices/ui/connected/co… |
 | v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | ID만 | B | 다른 곳 시험: apps/scanner/test/judge.test.ts, packages/validation/test/sale-policy.test.ts 외 21곳 (영역: 아직 코드가 없다) |
 | v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/home.int.test.ts, services/core-svc/test/fan-notify-http.test.ts 외 15곳 (영역: 아직 코드가… |
-| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/purchase-svc/test-int/accept-e2e.int.test.ts, services/purchase-svc/test-int/consumers.int.test.ts 외 40곳 |
+| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/purchase-svc/test-int/accept-e2e.int.test.ts, services/purchase-svc/test-int/consumers.int.test.ts 외 41곳 |
 | v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | 자동 시험 | B | 시험: services/purchase-svc/test/auto-assign.test.ts, services/purchase-svc/test/box-office-http.test.ts 외 3곳 |
 | v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/hold-list.int.test.ts, services/purchase-svc/test-int/order-store.int.test.ts 외 10곳 |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/consumers.int.test.ts, services/purchase-svc/test-int/order-accepts.int.test.ts 외 26곳 |

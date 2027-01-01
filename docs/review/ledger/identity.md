@@ -5,8 +5,8 @@
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 10 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 12 |
-| B | 479 | 1 | 0 | 1 | 1 | 6 | 0 | 7 | 0 | 495 |
-| 합계 | 489 | 1 | 0 | 1 | 3 | 6 | 0 | 7 | 0 | 507 |
+| B | 481 | 1 | 0 | 1 | 1 | 6 | 0 | 7 | 0 | 497 |
+| 합계 | 491 | 1 | 0 | 1 | 3 | 6 | 0 | 7 | 0 | 509 |
 
 ## docs/features/identity.md
 
@@ -86,6 +86,8 @@
 | I-T91 | ④ | 초대 수락·거절 화면 SCR-050(BUILD_ORDER F-05-7… | ④ [수락하지 않기]는 확인 줄을 열고, [거절]이면 `POST /v1/staff-invitation-rejections`를 보내 204는 '거절함', 410은… | 자동 시험 | B | 시험: apps/web/src/features/staff-invitation/flow.test.mjs |
 | I-T91 | ⑤ | 초대 수락·거절 화면 SCR-050(BUILD_ORDER F-05-7… | ⑤ 서버: 검증 이메일이 없는 계정(네이버만 연결)의 수락은 403 `staff-invitation-email-unverified`, 검증 이메일이 다른 계정은… | 자동 시험 | B | 시험: services/identity-svc/test-int/staff-invitations.int.test.ts, services/identity-svc/test/staff-invitation-http.test… |
 | I-T91 | ⑥ | 초대 수락·거절 화면 SCR-050(BUILD_ORDER F-05-7… | ⑥ 실제 identity-svc까지 잇는 연결 시험: 실제 DB에 둔 초대를 화면 흐름 모듈로 조회 → 수락하면 내 배정 목록에 `ASSIGNED`로 오고… | 자동 시험 | B | 시험: services/identity-svc/test-int/staff-screens-wiring.int.test.ts |
+| I-T91 | ⑦ | 초대 수락·거절 화면 SCR-050(BUILD_ORDER F-05-7… | ⑦ 매표 담당의 초대에만 판매 기록을 수집한다는 줄과 기획사에 보인다는 줄이 있고 판은 `staff-box-2027-01-01b`다. 검표 담당과 현장 책임자의… | 자동 시험 | B | 시험: services/identity-svc/test/staff-invitations.test.ts |
+| I-T91 | ⑧ | 초대 수락·거절 화면 SCR-050(BUILD_ORDER F-05-7… | ⑧ 매표 담당은 옛 판 `staff-2026-11-23`·`staff-box-2027-01-01`로 수락하지 못하고, 검표 담당은 매표 담당의 판으로 수락하지… | 자동 시험 | B | 시험: services/identity-svc/test/staff-invitations.test.ts |
 | I-T92 | ① | 스캐너 승인 화면 SCR-051(BUILD_ORDER F-05-7 =… | ① 조회 200이면 기기 이름·확인 코드(낭독 이름은 한 글자씩)·배정마다 회차 공개 요약의 상호·공연명을 보인다. 배정이 둘 이상이면 고르기이고 승인은 고른… | 자동 시험 | B | 시험: apps/web/src/features/staff-approval/flow.test.mjs |
 | I-T92 | ② | 스캐너 승인 화면 SCR-051(BUILD_ORDER F-05-7 =… | ② 조회 403의 세 종류(`staff-assignment-missing`·`other-partner-device`·`outside-staff-hours`)는… | 자동 시험 | B | 시험: apps/web/src/features/staff-approval/flow.test.mjs |
 | I-T92 | ③ | 스캐너 승인 화면 SCR-051(BUILD_ORDER F-05-7 =… | ③ 승인 204는 '승인됨', 거부 204는 '거부함', 403 `proxy-approval-forbidden`은 '권한 없음 · 대리 승인'의 '대리 승인은… | 자동 시험 | B | 시험: apps/web/src/features/staff-approval/flow.test.mjs |

@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 326 | 9 | 5 | 0 | 6 | 7 | 0 | 24 | 2 | 379 |
-| 합계 | 326 | 9 | 5 | 0 | 6 | 7 | 0 | 24 | 2 | 379 |
+| B | 333 | 9 | 5 | 0 | 6 | 7 | 0 | 24 | 2 | 386 |
+| 합계 | 333 | 9 | 5 | 0 | 6 | 7 | 0 | 24 | 2 | 386 |
 
 ## docs/features/control-tower.md
 
@@ -229,6 +229,13 @@
 | C-T82 | ② | 오픈 중의 결제·입장 SEV2만 호출한다(2027-01-01… | ② 오픈 중이거나 신호를 믿지 못할 때 결제·입장만 울린다 | ID만 | B | 시험: services/ops-svc/test/onsale-window.test.ts, tools/ci/alertmanager-config.test.mjs 외 1곳 |
 | C-T82 | ③ | 오픈 중의 결제·입장 SEV2만 호출한다(2027-01-01… | ③ 빠지거나 없는 이름이 0개다 | 자동 시험 | B | 시험: tools/ci/paging-alerts.test.mjs |
 | C-T82 | ④ | 오픈 중의 결제·입장 SEV2만 호출한다(2027-01-01… | ④ 온콜로만 간다 | 자동 시험 | B | 시험: tools/ci/alertmanager-config.test.mjs |
+| C-T83 | ① | 날짜별 판매표(2027-01-01, ADR-0720): ① 자정 앞뒤의… | ① 한국 시각으로 날이 갈린다 | 자동 시험 | B | 시험: services/purchase-svc/test/daily-sales.test.ts |
+| C-T83 | ② | 날짜별 판매표(2027-01-01, ADR-0720): ① 자정 앞뒤의… | ② 그 날들만 합하고 전체 합계는 그대로다. 거꾸로면 400이고 화면이 먼저 막는다 | 자동 시험 | B | 시험: services/purchase-svc/test/daily-sales.test.ts |
+| C-T83 | ③ | 날짜별 판매표(2027-01-01, ADR-0720): ① 자정 앞뒤의… | ③ 판매에서 취소를 뺀 수가 지금 팔린 좌석과 같다 | 자동 시험 | B | 시험: services/purchase-svc/test/daily-sales.test.ts |
+| C-T83 | ④ | 날짜별 판매표(2027-01-01, ADR-0720): ① 자정 앞뒤의… | ④ 따로 세고 판매에 넣지 않는다 | 자동 시험 | B | 시험: services/purchase-svc/test/daily-sales.test.ts |
+| C-T83 | ⑤ | 날짜별 판매표(2027-01-01, ADR-0720): ① 자정 앞뒤의… | ⑤ 404와 403이고, 기억한 값도 주지 않는다 | 자동 시험 | B | 시험: services/purchase-svc/test/daily-sales.test.ts |
+| C-T83 | ⑥ | 날짜별 판매표(2027-01-01, ADR-0720): ① 자정 앞뒤의… | ⑥ 장부를 다시 읽지 않는다 | 자동 시험 | B | 시험: services/purchase-svc/test/daily-sales.test.ts |
+| C-T83 | ⑦ | 날짜별 판매표(2027-01-01, ADR-0720): ① 자정 앞뒤의… | ⑦ 표는 그대로 나온다 | 자동 시험 | B | 시험: services/purchase-svc/test/daily-sales.test.ts |
 
 ## docs/security/asvs/control-tower.md
 

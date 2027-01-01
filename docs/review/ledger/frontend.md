@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 154 | 21 | 10 | 4 | 2 | 2 | 0 | 22 | 4 | 219 |
-| 합계 | 154 | 21 | 10 | 4 | 2 | 2 | 0 | 22 | 4 | 219 |
+| B | 155 | 21 | 10 | 4 | 2 | 2 | 0 | 22 | 4 | 220 |
+| 합계 | 155 | 21 | 10 | 4 | 2 | 2 | 0 | 22 | 4 | 220 |
 
 ## docs/frontend.md
 
@@ -107,6 +107,7 @@
 | FE-T49 | ② | 예매 시간 만료와 대기열 재입장(2026-12-18… | ② 같은 토큰은 새로고침 뒤에도 같은 시한이고 다른 토큰은 새로 계산하며, `peaket.selection.{eventId}`·peaket.queue.{even… | 자동 시험 | B | 시험: apps/web/src/shared/lib/queue-session.test.mjs |
 | FE-T49 | ③ | 예매 시간 만료와 대기열 재입장(2026-12-18… | ③ 410 뒤 `resume` 키가 지워지고 새 대기열 절차로 간다 | 자동 시험 | B | 시험: apps/web/queue-room/test/controller.test.mjs |
 | FE-T50 | — | 서버 값 캐시(2026-12-25, ADR-0600, §3.1.1) | 같은 값을 여러 화면이 읽어도 요청 1번, 쓰기 뒤 다시 받기, 다시 보내기가 곱해지지 않음, `Retry-After`를 지킴, 로그아웃·계정·역할 바뀜 뒤 앞… | 자동 시험 | B | 시험: apps/console-host/src/app/layout/session-queries.test.mjs, apps/console-host/src/app/layout/shared-reads.test.mjs 외… |
+| FE-T51 | — | 시야 제한석(2027-01-01, ADR-0720… | FR-022, FR-023 | 자동 시험 | B | 시험: apps/partner/src/widgets/seatmap-editor/model/worker.test.mjs, apps/web/src/_pages/seats/model/seat-list.test.mjs 외… |
 
 ## docs/security/asvs/frontend.md
 

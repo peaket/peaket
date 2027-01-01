@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 198 | 11 | 2 | 0 | 1 | 0 | 1 | 29 | 3 | 245 |
-| 합계 | 198 | 11 | 2 | 0 | 1 | 0 | 1 | 29 | 3 | 245 |
+| B | 199 | 11 | 2 | 0 | 1 | 0 | 1 | 29 | 3 | 246 |
+| 합계 | 199 | 11 | 2 | 0 | 1 | 0 | 1 | 29 | 3 | 246 |
 
 ## docs/features/analytics.md
 
@@ -95,6 +95,7 @@
 | A-T33 | ⑥ | 도우미 전용 뷰(추천 적용 2026-12-30, ADR-0669): ①… | ⑥ 원래 표는 권한 오류이고, 전용 뷰는 넘긴 회차의 줄만 나온다 | 자동 시험 | B | 시험: data/tests_int/test_assistant_views.py, services/ops-svc/test-int/analysis-assistant.int.test.ts 외 1곳 |
 | A-T33 | ⑦ | 도우미 전용 뷰(추천 적용 2026-12-30, ADR-0669): ①… | ⑦ 행 정책이 그대로 걸려 있다 | 자동 시험 | B | 시험: data/tests_int/test_assistant_views.py, services/ops-svc/test-int/analysis-assistant.int.test.ts |
 | A-T33 | ⑧ | 도우미 전용 뷰(추천 적용 2026-12-30, ADR-0669): ①… | ⑧ 목록에 없는 값은 경고이고, 나머지 셋은 CI가 실패한다 | 자동 시험 | B | 시험: data/tests_int/test_assistant_views.py, tools/ci/assistant-guide.test.mjs |
+| A-T34 | — | 등급 하나 4석인 회차들: 유보석을 처음부터 둔 회차, 매진 전과 매진… | 팔 수 있는 좌석이 처음 모두 나간 분이 매진 시각이다. 나중에 풀어도 바뀌지 않는다. 판을 두 번 더하지 않는다. 기록이 없고 좌석이 남았으면 리포트와 파트너… | 자동 시험 | B | 시험: apps/partner/src/_pages/settlement/live-settlement.test.mjs, data/tests_int/test_tier_sold_out.py 외 2곳 |
 
 ## docs/security/asvs/analytics.md
 
