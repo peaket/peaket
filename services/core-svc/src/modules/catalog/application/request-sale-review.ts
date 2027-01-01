@@ -121,7 +121,12 @@ export class RequestSaleReview {
       // 잠금 밖에서 먼저 보고(없는 공연·판매 중지·이미 요청함은 등록을 부르지 않는다), 등록이 끝난 뒤 잠금 안에서 다시 본다
       const before = await this.store.read(q.productionId, q.tenantId);
       if (!before) throw notFound();
-      if (await this.store.wasSent(once, q.tenantId)) return RequestSaleReview.firstAnswer(before.production.saleReview);
+      if (await this.store.wasSent(once, q.tenantId)) {
+        // before를 읽은 뒤 앞 요청이 접수를 마쳤을 수 있어 상태를 다시 읽는다. before로 답하면 방금 접수된 요청을 지난 답이라고 한다
+        const now = await this.store.read(q.productionId, q.tenantId);
+        if (!now) throw notFound();
+        return RequestSaleReview.firstAnswer(now.production.saleReview);
+      }
       RequestSaleReview.check(before);
       assertSaleReviewImages(await this.store.imageKinds(q.productionId, q.tenantId));
       assertProducer(before);

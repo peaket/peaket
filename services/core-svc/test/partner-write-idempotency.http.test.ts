@@ -8,14 +8,16 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { derivativeNames, stagingKey } from '../src/modules/catalog/domain/production-image.js';
-import { MemoryCatalogRepository, MemoryImageObjectStore } from '../src/modules/catalog/index.js';
+import { MemorySaleStore } from '../src/modules/catalog/adapters/memory-sale-store.js';
+import type { RequestOnce } from '../src/modules/catalog/domain/ports.js';
+import { MemoryCatalogRepository, MemoryImageObjectStore, RequestSaleReview } from '../src/modules/catalog/index.js';
 import { MemoryWebhookStore } from '../src/modules/notify/index.js';
 import { multipart } from '../test-int/media-support.js';
 import { RecordingPayoutRegistration } from './payout-registration-double.js';
 import { seedProducer } from './producer.js';
 import { seedImages } from './production-images.js';
 import { publishLayout } from './published-layout.js';
-import { FakeIdentity, NOW_MS, quiet, testMedia } from './support.js';
+import { FakeIdentity, NOW_MS, onceOf, quiet, testMedia } from './support.js';
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0]);
 const OTHER_PNG = Uint8Array.from([...PNG, 1]);
@@ -212,7 +214,7 @@ describe('판매 승인 요청', () => {
   const BODY = {
     seller: { legalName: '(주)피켓공연', representative: '대표자', address: '서울 어딘가 1', phone: '02-0000-0000', email: 'seller@example.test', businessRegNo: '123-45-67890', mailOrderReportNo: '2026-서울-0001' },
     payoutAccount: { bankCode: '88', accountNumber: '1002-345-678901', holderName: '홍길동' },
-    accessibleSeating: { confirmed: true },
+    accessibleSeating: { confirmed: true as const },
   };
   const urlOf = (id: string) => `/v1/partner/productions/${id}/sale-review`;
   const submittable = () => {
@@ -259,6 +261,26 @@ describe('판매 승인 요청', () => {
     publishLayout(repo, id);
     expect((await post(urlOf(id), key, BODY)).statusCode).toBe(202);
     expect(refused(await post(urlOf(id), key, { ...BODY, seller: { ...BODY.seller, phone: '02-1111-1111' } }))).toEqual([422, 'idempotency-key-reused']);
+  });
+
+  test('ADR-0616 ⑯ 심사 상태를 읽은 바로 뒤에 앞의 같은 요청이 접수를 마쳐도, 재전송은 지난 답이라고 하지 않고 같은 202다', async () => {
+    const id = submittable();
+    /** 멱등 기록을 찾기 바로 전에 끼어드는 일 */
+    let beforeLookup: (() => Promise<unknown>) | undefined;
+    class InterruptedStore extends MemorySaleStore {
+      override async wasSent(once: RequestOnce): Promise<boolean> {
+        const interrupt = beforeLookup;
+        beforeLookup = undefined;
+        await interrupt?.();
+        return super.wasSent(once);
+      }
+    }
+    const reviews = new RequestSaleReview(new InterruptedStore(repo), clock, payout);
+    const send = () => reviews.request({ productionId: id, tenantId: TENANT, body: BODY, once });
+    const once = onceOf('REQUEST_SALE_REVIEW');
+    beforeLookup = send;
+    expect(await send()).toEqual({ status: 'SUBMITTED' });
+    expect(payout.registers).toHaveLength(1);
   });
 
   test('ADR-0616 ⑭ 멱등 기록에 남는 지문에는 계좌번호가 들어가지 않는다', async () => {
