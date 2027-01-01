@@ -2,7 +2,7 @@
 import { type Clock, uuidv7 } from '@peaket/platform';
 import type { WalkupSeats } from '../../inventory/index.js';
 import { BoxOfficeProblem } from '../domain/problems.js';
-import { type AuditActor, type BoxOfficeEvent, OnsitePaymentUnavailable, type OnsitePayments, type PaperTicket, type PaperTickets, PaperTicketsUnavailable, toSeatRef, type WalkupSaleStore, type WalkupSignals } from '../domain/ports.js';
+import { type AuditActor, type BoxOfficeCatalog, type BoxOfficeEvent, OnsitePaymentUnavailable, type OnsitePayments, type PaperTicket, type PaperTickets, PaperTicketsUnavailable, toSeatRef, type WalkupSaleStore, type WalkupSignals } from '../domain/ports.js';
 import { canCancel, canRefundForPostponement, canSee, type CustomerRefundQuote, type EventPostponement, fullRefundOf, maxSeatsOf, refundTotalOf, resalableAfterCancel, type SeatRefunds, ticketsReady, WALKUP_HOLD_MS, type WalkupCancelReason, type WalkupActor, type WalkupSale, type WalkupSaleStatus, type WalkupSeat } from '../domain/walkup-sale.js';
 import type { BoxOffice } from './box-office.js';
 import type { SettleWalkupSale } from './settle-walkup-sale.js';
@@ -18,7 +18,7 @@ export interface WalkupSalesDeps {
   readonly settle: SettleWalkupSale;
   readonly store: WalkupSaleStore;
   readonly seats: Pick<WalkupSeats, 'hold'>;
-  readonly seatsOf: (eventId: string, seatIds: readonly string[]) => Promise<WalkupSeat[] | undefined>;
+  readonly catalog: Pick<BoxOfficeCatalog, 'seats' | 'restrictedViewSeatIds'>;
   readonly payments: Pick<OnsitePayments, 'start'>;
   readonly tickets: PaperTickets;
   readonly customerRefund: CustomerRefund;
@@ -26,7 +26,7 @@ export interface WalkupSalesDeps {
   readonly clock: Clock;
 }
 
-export type PaperTicketPrint = PaperTicket & Pick<WalkupSeat, 'label' | 'tierName' | 'price' | 'gateZone'>;
+export type PaperTicketPrint = PaperTicket & Pick<WalkupSeat, 'label' | 'tierName' | 'price' | 'gateZone' | 'restrictedView'>;
 
 export class WalkupSales {
   constructor(private readonly d: WalkupSalesDeps) {}
@@ -43,7 +43,7 @@ export class WalkupSales {
     const nowMs = this.d.clock.now();
     if ((await this.d.store.window(eventId))?.status !== 'OPEN' || nowMs >= event.eventStartsAtMs) throw new BoxOfficeProblem('box-office-closed');
     if (q.seatIds.length > maxSeatsOf(event.perAccountLimit)) throw new BoxOfficeProblem('purchase-limit-exceeded', `한 번에 ${maxSeatsOf(event.perAccountLimit)}장까지 살 수 있습니다`);
-    const seats = await this.d.seatsOf(eventId, q.seatIds);
+    const seats = await this.d.catalog.seats(eventId, q.seatIds);
     const blocked = await this.d.store.blockedSeatIds({ eventId, entryOpensAtMs: event.entryOpensAtMs });
     if (!seats || seats.some((s) => blocked.has(s.seatId))) throw new BoxOfficeProblem('walkup-seat-unavailable');
 
@@ -120,6 +120,12 @@ export class WalkupSales {
 
   async list(actor: WalkupActor, status?: WalkupSaleStatus): Promise<WalkupSale[]> {
     return this.d.store.list({ eventId: actor.eventId, limit: LIST_LIMIT, ...(actor.role === 'box_office' ? { sellerAccountId: actor.accountId } : {}), ...(status ? { status } : {}) });
+  }
+
+  /** 화면에 보일 판매. 판매 기록에 없는 시야 제한 표시를 지금 좌석맵에서 채운다. 모두 같은 회차여야 한다 */
+  async withViewMarks(eventId: string, sales: readonly WalkupSale[]): Promise<WalkupSale[]> {
+    const restricted = await this.d.catalog.restrictedViewSeatIds(eventId, sales.flatMap((sale) => sale.seats.map((s) => s.seatId)));
+    return sales.map((sale) => ({ ...sale, seats: sale.seats.map((s) => (restricted.has(s.seatId) ? { ...s, restrictedView: true } : s)) }));
   }
 
   /** 처음 인쇄를 마치기 전까지 표에 찍을 값을 준다(부를 때마다 새로 서명한다) */
@@ -215,13 +221,14 @@ export class WalkupSales {
 
   async #prints(sale: WalkupSale): Promise<PaperTicketPrint[]> {
     const event = await this.d.boxOffice.event(sale.eventId);
+    const restricted = await this.d.catalog.restrictedViewSeatIds(sale.eventId, sale.seats.map((s) => s.seatId));
     try {
       const issued = await this.d.tickets.issue({ saleId: sale.saleId, eventId: sale.eventId, generation: sale.issueGeneration, seats: sale.seats, eventStartsAtMs: event.eventStartsAtMs });
       const seatOf = new Map(sale.seats.map((s) => [s.seatId, s]));
       return issued.map((t) => {
         const seat = seatOf.get(t.seatId);
         if (!seat) throw new PaperTicketsUnavailable(new Error('판매에 없는 좌석의 표가 왔다'));
-        return { ...t, label: seat.label, tierName: seat.tierName, price: seat.price, gateZone: seat.gateZone };
+        return { ...t, label: seat.label, tierName: seat.tierName, price: seat.price, gateZone: seat.gateZone, ...(restricted.has(t.seatId) ? { restrictedView: true } : {}) };
       });
     } catch (err) {
       if (err instanceof PaperTicketsUnavailable) throw new BoxOfficeProblem('dependency-unavailable');

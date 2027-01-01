@@ -146,6 +146,8 @@ export interface BoxOfficeSeat {
   label: string;
   tierName: string;
   price: number;
+  /** 시야 제한 좌석에만 있다 */
+  restrictedView?: boolean;
 }
 export interface WalkupSale {
   saleId: string;
@@ -175,6 +177,8 @@ export interface PaperTicket {
   tierName: string;
   price: number;
   gateZone: string;
+  /** 시야 제한 좌석에만 있다 */
+  restrictedView?: boolean;
   qr: string;
 }
 /** 현장에서 종이 표로 줄 초대권(ADR-0712). 이름은 서버가 가려서 준다 */

@@ -88,6 +88,15 @@ export const REISSUE_REASONS: readonly { code: TicketReissueReason; label: strin
 
 export const seatNamesOf = (sale: Pick<WalkupSale, 'seats'>): string => sale.seats.map((s) => s.label).join(', ');
 
+/** 시야 제한 좌석을 팔기 전에 손님에게 말하게 한다(ADR-0720). 그런 좌석이 없으면 undefined */
+export function restrictedViewNotice(seats: readonly Pick<BoxOfficeSeat, 'label' | 'restrictedView'>[]): string | undefined {
+  const labels = seats.filter((s) => s.restrictedView).map((s) => s.label);
+  return labels.length === 0 ? undefined : `시야 제한 좌석: ${labels.join(', ')}. 무대 일부가 보이지 않을 수 있다고 먼저 알려 주세요`;
+}
+
+/** 종이 표의 좌석 이름 아래에 적는 글 */
+export const RESTRICTED_VIEW_PAPER = '시야 제한 좌석입니다. 무대 일부가 보이지 않을 수 있습니다.';
+
 /** 좌석이 있는 등급. 비싼 등급이 앞이다 */
 export function tiersOf(seats: readonly BoxOfficeSeat[]): { name: string; price: number; count: number }[] {
   const tiers = new Map<string, { name: string; price: number; count: number }>();

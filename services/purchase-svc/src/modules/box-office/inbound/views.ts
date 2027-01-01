@@ -8,7 +8,7 @@ import { canCancel, type CustomerRefundQuote, ticketsReady, type WalkupActor, ty
 
 const iso = (atMs: number): string => new Date(atMs).toISOString();
 
-export const seatView = (s: WalkupSeat) => ({ seatId: s.seatId, label: s.label, tierName: s.tierName, price: s.price });
+export const seatView = (s: WalkupSeat) => ({ seatId: s.seatId, label: s.label, tierName: s.tierName, price: s.price, ...(s.restrictedView ? { restrictedView: true } : {}) });
 
 export const boxOfficeView = (v: BoxOfficeView) => ({
   eventId: v.eventId,
@@ -78,4 +78,4 @@ export function paperTicketView(r: PaperTicketRecord) {
 /** 종이로 바꿀 표(ADR-0708). 예매자 정보는 싣지 않는다 */
 export const exchangeTicketView = (t: ExchangeTicket) => ({ ticketId: t.ticketId, seatLabel: t.seatLabel, gateZone: t.gateZone, state: t.state });
 
-export const printView = (t: PaperTicketPrint) => ({ ticketId: t.ticketId, seatLabel: t.label, tierName: t.tierName, price: t.price, gateZone: t.gateZone, qr: t.qr });
+export const printView = (t: PaperTicketPrint) => ({ ticketId: t.ticketId, seatLabel: t.label, tierName: t.tierName, price: t.price, gateZone: t.gateZone, ...(t.restrictedView ? { restrictedView: true } : {}), qr: t.qr });

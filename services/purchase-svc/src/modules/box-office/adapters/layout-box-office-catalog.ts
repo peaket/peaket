@@ -1,5 +1,5 @@
 // 매표소가 쓰는 회차 설정과 좌석(좌석맵 판 + 좌석 저장소의 비트맵, docs/features/box-office.md §3).
-import { type SaleCountsReader, type SeatMap, type SeatMapIndex, type SeatMapTiers, type SeatRef } from '../../inventory/index.js';
+import { restrictedViewSeatIds, type SaleCountsReader, type SeatMap, type SeatMapForSold, type SeatMapIndex, type SeatMapTiers, type SeatRef } from '../../inventory/index.js';
 import type { BoxOfficeCatalog, BoxOfficeEvent } from '../domain/ports.js';
 import type { WalkupSeat } from '../domain/walkup-sale.js';
 
@@ -8,7 +8,7 @@ type EventConfig = NonNullable<Awaited<ReturnType<SeatMap['config']>>>;
 export class LayoutBoxOfficeCatalog implements BoxOfficeCatalog {
   constructor(
     private readonly d: {
-      readonly seatMap: SeatMap & SeatMapIndex & SeatMapTiers;
+      readonly seatMap: SeatMap & SeatMapForSold & SeatMapIndex & SeatMapTiers;
       readonly counts: Pick<SaleCountsReader, 'read'>;
       /** 회차 시작이 설정에 없을 때 판매 종료에서 되돌려 계산한다(ADR-0064) */
       readonly startsAtOf: (saleEndsAtMs: number) => number;
@@ -47,6 +47,10 @@ export class LayoutBoxOfficeCatalog implements BoxOfficeCatalog {
     const seats = refs.flatMap((ref) => walkupSeatOf(config, ref) ?? []);
     return seats.length === seatIds.length ? seats : undefined;
   }
+
+  restrictedViewSeatIds(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>> {
+    return restrictedViewSeatIds(this.d.seatMap, eventId, seatIds);
+  }
 }
 
 /** 가격이 없거나 0원인 좌석은 단말기로 팔 수 없어 뺀다 */
@@ -64,5 +68,6 @@ function walkupSeatOf(config: EventConfig, ref: SeatRef | undefined): WalkupSeat
     tierName: config.tierNames?.[ref.tierId] ?? ref.tierId,
     gateZone: ref.gateZone ?? '',
     price,
+    ...(ref.restrictedView ? { restrictedView: true } : {}),
   };
 }

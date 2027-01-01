@@ -119,6 +119,19 @@ describe('매표소 경로', () => {
     expect((await s.call(seller, 'PUT', `${url}/cancellation`, { reason: 'MISTAKE', paperReturned: true })).body).toMatchObject({ status: 'CANCELED', refundAmount: 100_000, refundStatus: 'DONE' });
   });
 
+  test('BX-T32 ① 남은 좌석, 잡은 판매, 판매 목록, 종이 표가 시야 제한 좌석을 알린다', async () => {
+    await s.world.openOffice();
+    s.world.restrictedView.add(2);
+    const marks = (items: unknown) => (items as { restrictedView?: boolean }[]).map((i) => i.restrictedView);
+    expect(marks((await s.call(seller, 'GET', `${OFFICE}/seats`)).body.items)).toEqual([undefined, true, undefined, undefined, undefined, undefined]);
+    expect(marks((await s.hold(seller, [1, 2])).body.seats)).toEqual([undefined, true]);
+    const { saleId } = await s.world.sell([3], OTHER_SELLER);
+    s.world.restrictedView.add(3);
+    const sales = (await s.call(lead, 'GET', SALES)).body.items as { saleId: string; seats: unknown }[];
+    expect(marks(sales.find((i) => i.saleId === saleId)?.seats)).toEqual([true]);
+    expect(marks((await s.call(lead, 'GET', `${SALES}/${saleId}/tickets`)).body.items)).toEqual([true]);
+  });
+
   test('BX-T12 ④ 현장 책임자는 고객 사정으로 취소할 때 돌려줄 금액을 미리 받고, 연기 전에 산 표는 전액이다. 매표 담당에게는 주지 않는다', async () => {
     await s.world.openOffice();
     const { saleId } = await s.world.sell([1]);

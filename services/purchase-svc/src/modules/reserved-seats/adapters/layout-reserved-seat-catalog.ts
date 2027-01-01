@@ -1,5 +1,5 @@
 // 유보석이 쓰는 회차 시각과 좌석(좌석맵 판 + 좌석 저장소의 비트맵, docs/features/reserved-seats.md §3.1).
-import type { SaleCountsReader, SeatMap, SeatMapIndex, SeatMapSections, SeatMapTiers, SeatRef } from '../../inventory/index.js';
+import { restrictedViewSeatIds, type SaleCountsReader, type SeatMap, type SeatMapForSold, type SeatMapIndex, type SeatMapSections, type SeatMapTiers, type SeatRef } from '../../inventory/index.js';
 import type { ReservedSeatCatalog } from '../domain/ports.js';
 import { ReservedSeatProblem } from '../domain/problems.js';
 import type { ReservedSeatEvent, SeatSpot, TierSeats } from '../domain/reserved-seat.js';
@@ -7,7 +7,7 @@ import type { ReservedSeatEvent, SeatSpot, TierSeats } from '../domain/reserved-
 export class LayoutReservedSeatCatalog implements ReservedSeatCatalog {
   constructor(
     private readonly d: {
-      readonly seatMap: SeatMap & SeatMapIndex & SeatMapTiers & SeatMapSections;
+      readonly seatMap: SeatMap & SeatMapForSold & SeatMapIndex & SeatMapTiers & SeatMapSections;
       readonly counts: Pick<SaleCountsReader, 'read'>;
       /** 회차 시작이 설정에 없을 때 판매 종료에서 되돌려 계산한다(ADR-0064) */
       readonly startsAtOf: (saleEndsAtMs: number) => number;
@@ -51,6 +51,10 @@ export class LayoutReservedSeatCatalog implements ReservedSeatCatalog {
     if (!(await this.d.seatMap.config(eventId))) throw new ReservedSeatProblem('seat-store-unavailable');
     const refs = await this.d.seatMap.resolve(eventId, seatIds);
     return new Set(refs.flatMap((ref) => (ref && ref.restrictedView !== true ? [ref.seatId] : [])));
+  }
+
+  restrictedViewSeatIds(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>> {
+    return restrictedViewSeatIds(this.d.seatMap, eventId, seatIds);
   }
 
   async takenSeatIds(eventId: string, spots: readonly SeatSpot[]): Promise<ReadonlySet<string> | undefined> {

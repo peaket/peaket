@@ -82,6 +82,7 @@ async function openEvent(o: { opened?: boolean; seatCount?: number } = {}) {
       tiers: async () => [{ tierId: 'R', tierName: 'R석', totalSeats: seatCount }],
       sections: async () => [],
       sectionSpots: async () => [],
+      restrictedViewSeatIds: async () => new Set<string>(),
       unmarkedViewSeatIds: async () => new Set(),
       takenSeatIds: async () => new Set(),
     },

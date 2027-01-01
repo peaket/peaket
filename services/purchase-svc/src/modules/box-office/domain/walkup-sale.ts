@@ -33,6 +33,8 @@ export interface WalkupSeat {
   readonly gateZone: string;
   /** 원 */
   readonly price: number;
+  /** 시야 제한 좌석이면 참. 판매 기록에는 적지 않고 좌석맵에서 읽는다(ADR-0720) */
+  readonly restrictedView?: boolean;
   readonly ticketId?: string;
 }
 

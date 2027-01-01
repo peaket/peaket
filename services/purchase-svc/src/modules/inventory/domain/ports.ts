@@ -400,6 +400,12 @@ export interface SeatMapForSold {
   forSold(): SeatMap;
 }
 
+/** 좌석맵에 '시야 제한'을 적은 좌석의 ID. 판 좌석이 나중에 판매 제외가 돼도 표에 적는다(ADR-0720) */
+export async function restrictedViewSeatIds(seatMap: SeatMapForSold, eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>> {
+  const refs = await seatMap.forSold().resolve(eventId, seatIds);
+  return new Set(refs.flatMap((ref) => (ref?.restrictedView ? [ref.seatId] : [])));
+}
+
 export interface SeatMapVersions {
   /** 그 회차의 판이 없으면 undefined */
   version(eventId: string): Promise<SeatMapVersion | undefined>;

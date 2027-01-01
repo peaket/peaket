@@ -23,4 +23,6 @@ export interface BoxOfficeSeat {
      * @minimum 0
      */
   price: number;
+  /** 시야 제한 좌석이면 참이다. 아니면 이 칸이 없다(ADR-0720) */
+  restrictedView?: boolean;
 }

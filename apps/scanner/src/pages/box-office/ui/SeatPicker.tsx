@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { tiersOf, won } from "../../../features/box-office";
 import type { BoxOfficeSeat } from "../../../shared/api/client";
+import { RestrictedViewNote } from "./RestrictedViewNote";
 
 /** 한 번에 그리는 좌석 수 [가정]. 더 있으면 이름으로 찾게 한다 */
 const SHOWN_MAX = 60;
@@ -61,7 +62,7 @@ export function SeatPicker({ seats, picked, max, isLocked, onToggle, onHold }: S
               disabled={isLocked || (isFull && !isPicked(seat))}
               onClick={() => onToggle(seat)}
             >
-              {seat.label}
+              {seat.restrictedView ? `${seat.label} · 시야 제한` : seat.label}
             </button>
           </li>
         ))}
@@ -71,6 +72,7 @@ export function SeatPicker({ seats, picked, max, isLocked, onToggle, onHold }: S
       <p className="t-md fw-b num" role="status">
         {picked.length === 0 ? `한 번에 ${max}석까지 고를 수 있습니다` : `${picked.map((s) => s.label).join(", ")} · ${won(total)}`}
       </p>
+      <RestrictedViewNote seats={picked} />
       <button className="btn btn-primary btn-xl btn-block" type="button" disabled={isLocked || picked.length === 0} onClick={onHold}>
         {picked.length === 0 ? "좌석을 골라 주세요" : `${picked.length}석 잡기`}
       </button>

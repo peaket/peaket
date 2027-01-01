@@ -243,6 +243,8 @@ export function boxOfficeWorld(o: Partial<BoxOfficeEvent> = {}) {
   const orders = new BookedOrdersDouble();
   const exchangeTickets = new ExchangeDouble();
   const all = [1, 2, 3, 4, 5, 6].map(seat);
+  /** 좌석맵에 '시야 제한'을 적은 좌석의 번호 */
+  const restrictedView = new Set<number>();
   const owners = new OwnersDouble();
   const notices = new NoticesDouble();
   const signals = new SignalsDouble();
@@ -251,7 +253,8 @@ export function boxOfficeWorld(o: Partial<BoxOfficeEvent> = {}) {
   let event: BoxOfficeEvent = { eventId: EVENT, title: '겨울 콘서트', perAccountLimit: 6, saleEndsAtMs: SALE_ENDS_AT, entryOpensAtMs: ENTRY_OPENS_AT, eventStartsAtMs: STARTS_AT, ...o };
   const catalog: BoxOfficeCatalog = {
     event: async (id) => (id === EVENT ? event : undefined),
-    freeSeats: async () => all.filter((s) => !seats.taken.has(`${EVENT}/${s.index}`)),
+    freeSeats: async () => all.filter((s) => !seats.taken.has(`${EVENT}/${s.index}`)).map((s) => (restrictedView.has(s.index) ? { ...s, restrictedView: true } : s)),
+    restrictedViewSeatIds: async (_id, ids) => new Set(all.filter((s) => restrictedView.has(s.index) && ids.includes(s.seatId)).map((s) => s.seatId)),
     seats: async (_id, ids) => {
       const found = all.filter((s) => ids.includes(s.seatId));
       return found.length === ids.length ? found : undefined;
@@ -287,6 +290,7 @@ export function boxOfficeWorld(o: Partial<BoxOfficeEvent> = {}) {
     clock,
     store,
     seats,
+    restrictedView,
     payments,
     tickets,
     refunds,

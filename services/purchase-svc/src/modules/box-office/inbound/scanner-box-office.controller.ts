@@ -103,7 +103,7 @@ export class ScannerWalkupSalesController {
     const actor = boxOfficeActorOf(me);
     const [sales, event] = await answered(Promise.all([this.sales.list(actor, q.status), this.office.event(actor.eventId)]));
     const refunds = await answered(this.sales.customerRefundQuotes(sales, actor));
-    return { items: sales.map((s) => saleView(s, actor, this.clock.now(), event.eventStartsAtMs, refunds.get(s.saleId))) };
+    return { items: (await answered(this.sales.withViewMarks(actor.eventId, sales))).map((s) => saleView(s, actor, this.clock.now(), event.eventStartsAtMs, refunds.get(s.saleId))) };
   }
 
   @Post()
@@ -187,7 +187,7 @@ export class ScannerWalkupSalesController {
 
   async #view(work: Promise<WalkupSale>, actor: WalkupActor) {
     const sale = await answered(work);
-    const [event, refunds] = await answered(Promise.all([this.office.event(sale.eventId), this.sales.customerRefundQuotes([sale], actor)]));
-    return saleView(sale, actor, this.clock.now(), event.eventStartsAtMs, refunds.get(sale.saleId));
+    const [event, refunds, [shown]] = await answered(Promise.all([this.office.event(sale.eventId), this.sales.customerRefundQuotes([sale], actor), this.sales.withViewMarks(sale.eventId, [sale])]));
+    return saleView(shown ?? sale, actor, this.clock.now(), event.eventStartsAtMs, refunds.get(sale.saleId));
   }
 }

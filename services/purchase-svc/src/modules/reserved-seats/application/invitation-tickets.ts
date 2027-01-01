@@ -9,7 +9,7 @@ export class InvitationTickets {
   constructor(
     private readonly d: {
       readonly invitations: InvitationStore;
-      readonly catalog: Pick<ReservedSeatCatalog, 'event'>;
+      readonly catalog: Pick<ReservedSeatCatalog, 'event' | 'restrictedViewSeatIds'>;
       readonly tickets: PaperTickets;
       readonly clock: Clock;
       readonly logger: ReservedSeatLogger;
@@ -67,8 +67,10 @@ export class InvitationTickets {
   }
 
   async #printOf(invitation: Invitation): Promise<PaperTicketPrint> {
-    const { label, tierName, gateZone } = invitation.spot;
-    return { ...(await answered(this.#sign(invitation))), label, tierName, gateZone, price: 0 };
+    const { seatId, label, tierName, gateZone } = invitation.spot;
+    const ticket = await answered(this.#sign(invitation));
+    const restricted = await this.d.catalog.restrictedViewSeatIds(invitation.eventId, [seatId]);
+    return { ...ticket, label, tierName, gateZone, price: 0, ...(restricted.has(seatId) ? { restrictedView: true } : {}) };
   }
 
   /** 초대권과 세대로 멱등하다. @throws PaperTicketsUnavailable */

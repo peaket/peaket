@@ -580,7 +580,8 @@ export const ListScannerBoxOfficeSeatsResponse = zod.object({
   "seatId": zod.string(),
   "label": zod.string().describe('사람이 읽는 좌석 이름'),
   "tierName": zod.string(),
-  "price": zod.int().min(listScannerBoxOfficeSeatsResponseItemsItemPriceMin).describe('원')
+  "price": zod.int().min(listScannerBoxOfficeSeatsResponseItemsItemPriceMin).describe('원'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 아니면 이 칸이 없다(ADR-0720)')
 }).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다'))
 })
 
@@ -613,7 +614,8 @@ export const ListScannerWalkupSalesResponse = zod.object({
   "seatId": zod.string(),
   "label": zod.string().describe('사람이 읽는 좌석 이름'),
   "tierName": zod.string(),
-  "price": zod.int().min(listScannerWalkupSalesResponseItemsItemSeatsItemPriceMin).describe('원')
+  "price": zod.int().min(listScannerWalkupSalesResponseItemsItemSeatsItemPriceMin).describe('원'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 아니면 이 칸이 없다(ADR-0720)')
 }).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다')).min(1).max(listScannerWalkupSalesResponseItemsItemSeatsMax),
   "amount": zod.int().min(listScannerWalkupSalesResponseItemsItemAmountMin).describe('서버가 계산한 금액(원)'),
   "createdAt": zod.iso.datetime({"offset":true}),
@@ -672,7 +674,8 @@ export const CreateScannerWalkupSaleResponse = zod.object({
   "seatId": zod.string(),
   "label": zod.string().describe('사람이 읽는 좌석 이름'),
   "tierName": zod.string(),
-  "price": zod.int().min(createScannerWalkupSaleResponseSeatsItemPriceMin).describe('원')
+  "price": zod.int().min(createScannerWalkupSaleResponseSeatsItemPriceMin).describe('원'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 아니면 이 칸이 없다(ADR-0720)')
 }).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다')).min(1).max(createScannerWalkupSaleResponseSeatsMax),
   "amount": zod.int().min(createScannerWalkupSaleResponseAmountMin).describe('서버가 계산한 금액(원)'),
   "createdAt": zod.iso.datetime({"offset":true}),
@@ -720,7 +723,8 @@ export const GetScannerWalkupSaleResponse = zod.object({
   "seatId": zod.string(),
   "label": zod.string().describe('사람이 읽는 좌석 이름'),
   "tierName": zod.string(),
-  "price": zod.int().min(getScannerWalkupSaleResponseSeatsItemPriceMin).describe('원')
+  "price": zod.int().min(getScannerWalkupSaleResponseSeatsItemPriceMin).describe('원'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 아니면 이 칸이 없다(ADR-0720)')
 }).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다')).min(1).max(getScannerWalkupSaleResponseSeatsMax),
   "amount": zod.int().min(getScannerWalkupSaleResponseAmountMin).describe('서버가 계산한 금액(원)'),
   "createdAt": zod.iso.datetime({"offset":true}),
@@ -768,7 +772,8 @@ export const DeleteScannerWalkupSaleResponse = zod.object({
   "seatId": zod.string(),
   "label": zod.string().describe('사람이 읽는 좌석 이름'),
   "tierName": zod.string(),
-  "price": zod.int().min(deleteScannerWalkupSaleResponseSeatsItemPriceMin).describe('원')
+  "price": zod.int().min(deleteScannerWalkupSaleResponseSeatsItemPriceMin).describe('원'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 아니면 이 칸이 없다(ADR-0720)')
 }).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다')).min(1).max(deleteScannerWalkupSaleResponseSeatsMax),
   "amount": zod.int().min(deleteScannerWalkupSaleResponseAmountMin).describe('서버가 계산한 금액(원)'),
   "createdAt": zod.iso.datetime({"offset":true}),
@@ -816,7 +821,8 @@ export const PutScannerWalkupSalePaymentResponse = zod.object({
   "seatId": zod.string(),
   "label": zod.string().describe('사람이 읽는 좌석 이름'),
   "tierName": zod.string(),
-  "price": zod.int().min(putScannerWalkupSalePaymentResponseSeatsItemPriceMin).describe('원')
+  "price": zod.int().min(putScannerWalkupSalePaymentResponseSeatsItemPriceMin).describe('원'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 아니면 이 칸이 없다(ADR-0720)')
 }).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다')).min(1).max(putScannerWalkupSalePaymentResponseSeatsMax),
   "amount": zod.int().min(putScannerWalkupSalePaymentResponseAmountMin).describe('서버가 계산한 금액(원)'),
   "createdAt": zod.iso.datetime({"offset":true}),
@@ -855,6 +861,7 @@ export const ListScannerWalkupSaleTicketsResponse = zod.object({
   "tierName": zod.string(),
   "price": zod.int().min(listScannerWalkupSaleTicketsResponseItemsItemPriceMin),
   "gateZone": zod.string(),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 종이에 적는다. 아니면 이 칸이 없다(ADR-0720)'),
   "qr": zod.string().describe('QR v2 글자(base45, docs/features/offline-gate.md §3 \'종이 표 QR\')')
 }).describe('종이 표 한 장에 찍을 값. QR 글자는 이 응답에만 싣는다'))
 })
@@ -887,7 +894,8 @@ export const PutScannerWalkupSalePrintConfirmationResponse = zod.object({
   "seatId": zod.string(),
   "label": zod.string().describe('사람이 읽는 좌석 이름'),
   "tierName": zod.string(),
-  "price": zod.int().min(putScannerWalkupSalePrintConfirmationResponseSeatsItemPriceMin).describe('원')
+  "price": zod.int().min(putScannerWalkupSalePrintConfirmationResponseSeatsItemPriceMin).describe('원'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 아니면 이 칸이 없다(ADR-0720)')
 }).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다')).min(1).max(putScannerWalkupSalePrintConfirmationResponseSeatsMax),
   "amount": zod.int().min(putScannerWalkupSalePrintConfirmationResponseAmountMin).describe('서버가 계산한 금액(원)'),
   "createdAt": zod.iso.datetime({"offset":true}),
@@ -934,6 +942,7 @@ export const CreateScannerWalkupSaleTicketReissueResponse = zod.object({
   "tierName": zod.string(),
   "price": zod.int().min(createScannerWalkupSaleTicketReissueResponseItemsItemPriceMin),
   "gateZone": zod.string(),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 종이에 적는다. 아니면 이 칸이 없다(ADR-0720)'),
   "qr": zod.string().describe('QR v2 글자(base45, docs/features/offline-gate.md §3 \'종이 표 QR\')')
 }).describe('종이 표 한 장에 찍을 값. QR 글자는 이 응답에만 싣는다'))
 })
@@ -976,7 +985,8 @@ export const PutScannerWalkupSaleCancellationResponse = zod.object({
   "seatId": zod.string(),
   "label": zod.string().describe('사람이 읽는 좌석 이름'),
   "tierName": zod.string(),
-  "price": zod.int().min(putScannerWalkupSaleCancellationResponseSeatsItemPriceMin).describe('원')
+  "price": zod.int().min(putScannerWalkupSaleCancellationResponseSeatsItemPriceMin).describe('원'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 아니면 이 칸이 없다(ADR-0720)')
 }).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다')).min(1).max(putScannerWalkupSaleCancellationResponseSeatsMax),
   "amount": zod.int().min(putScannerWalkupSaleCancellationResponseAmountMin).describe('서버가 계산한 금액(원)'),
   "createdAt": zod.iso.datetime({"offset":true}),
@@ -1031,6 +1041,7 @@ export const ListScannerInvitationTicketsResponse = zod.object({
   "tierName": zod.string(),
   "price": zod.int().min(listScannerInvitationTicketsResponseItemsItemPriceMin),
   "gateZone": zod.string(),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 종이에 적는다. 아니면 이 칸이 없다(ADR-0720)'),
   "qr": zod.string().describe('QR v2 글자(base45, docs/features/offline-gate.md §3 \'종이 표 QR\')')
 }).describe('종이 표 한 장에 찍을 값. QR 글자는 이 응답에만 싣는다'))
 })
@@ -1076,6 +1087,7 @@ export const CreateScannerInvitationTicketReissueResponse = zod.object({
   "tierName": zod.string(),
   "price": zod.int().min(createScannerInvitationTicketReissueResponseItemsItemPriceMin),
   "gateZone": zod.string(),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 종이에 적는다. 아니면 이 칸이 없다(ADR-0720)'),
   "qr": zod.string().describe('QR v2 글자(base45, docs/features/offline-gate.md §3 \'종이 표 QR\')')
 }).describe('종이 표 한 장에 찍을 값. QR 글자는 이 응답에만 싣는다'))
 })
@@ -1119,6 +1131,7 @@ export const CreateScannerPaperExchangeResponse = zod.object({
   "tierName": zod.string(),
   "price": zod.int().min(createScannerPaperExchangeResponseItemsItemPriceMin),
   "gateZone": zod.string(),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 종이에 적는다. 아니면 이 칸이 없다(ADR-0720)'),
   "qr": zod.string().describe('QR v2 글자(base45, docs/features/offline-gate.md §3 \'종이 표 QR\')')
 }).describe('종이 표 한 장에 찍을 값. QR 글자는 이 응답에만 싣는다'))
 })
@@ -1190,6 +1203,7 @@ export const CreateScannerPaperExchangeReissueResponse = zod.object({
   "tierName": zod.string(),
   "price": zod.int().min(createScannerPaperExchangeReissueResponseItemsItemPriceMin),
   "gateZone": zod.string(),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 종이에 적는다. 아니면 이 칸이 없다(ADR-0720)'),
   "qr": zod.string().describe('QR v2 글자(base45, docs/features/offline-gate.md §3 \'종이 표 QR\')')
 }).describe('종이 표 한 장에 찍을 값. QR 글자는 이 응답에만 싣는다'))
 })

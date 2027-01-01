@@ -21,6 +21,7 @@ export const ListScannerWalkupSaleTickets200 = zod.object({
   "tierName": zod.string(),
   "price": zod.int().min(listScannerWalkupSaleTickets200ItemsItemPriceMin),
   "gateZone": zod.string(),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 종이에 적는다. 아니면 이 칸이 없다(ADR-0720)'),
   "qr": zod.string().describe('QR v2 글자(base45, docs/features/offline-gate.md §3 \'종이 표 QR\')')
 }).describe('종이 표 한 장에 찍을 값. QR 글자는 이 응답에만 싣는다'))
 })

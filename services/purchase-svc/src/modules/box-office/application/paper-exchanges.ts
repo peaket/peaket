@@ -11,7 +11,7 @@ export interface PaperExchangesDeps {
   readonly orders: BookedOrders;
   readonly exchangeTickets: ExchangeTickets;
   readonly attempts: BookerAttempts;
-  readonly catalog: Pick<BoxOfficeCatalog, 'seats'>;
+  readonly catalog: Pick<BoxOfficeCatalog, 'seats' | 'restrictedViewSeatIds'>;
   readonly signals: Pick<WalkupSignals, 'bookerChecked'>;
 }
 
@@ -34,8 +34,9 @@ export class PaperExchanges {
     if (ticketIds.some((id) => !own.has(id))) throw new BoxOfficeProblem('paper-exchange-not-available');
     const exchanged = await reachable(this.d.exchangeTickets.exchange({ orderId: order.orderId, eventId, ticketIds, actor, ...(reissueReason ? { reissueReason } : {}) }));
     if (!exchanged) throw new BoxOfficeProblem('paper-exchange-not-available');
-    const tierNames = await this.#tierNames(eventId, exchanged.map((t) => t.seatId));
-    return exchanged.map((t) => ({ seatId: t.seatId, ticketId: t.ticketId, qr: t.qr, label: t.seatLabel, gateZone: t.gateZone, tierName: tierNames.get(t.seatId) ?? '', price: order.prices.get(t.seatId) ?? 0 }));
+    const seatIds = exchanged.map((t) => t.seatId);
+    const [tierNames, restricted] = await Promise.all([this.#tierNames(eventId, seatIds), this.#restrictedView(eventId, seatIds)]);
+    return exchanged.map((t) => ({ seatId: t.seatId, ticketId: t.ticketId, qr: t.qr, label: t.seatLabel, gateZone: t.gateZone, tierName: tierNames.get(t.seatId) ?? '', price: order.prices.get(t.seatId) ?? 0, ...(restricted.has(t.seatId) ? { restrictedView: true } : {}) }));
   }
 
   async confirmPrint(actor: WalkupActor, ticketIds: readonly string[]): Promise<void> {
@@ -66,6 +67,11 @@ export class PaperExchanges {
   async #tierNames(eventId: string, seatIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
     const seats = await this.d.catalog.seats(eventId, seatIds).catch(() => undefined);
     return new Map((seats ?? []).map((s) => [s.seatId, s.tierName]));
+  }
+
+  /** 예매자는 살 때 이미 알고 샀다. 좌석맵을 읽지 못해도 이미 바꾼 표를 내준다 */
+  async #restrictedView(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>> {
+    return this.d.catalog.restrictedViewSeatIds(eventId, seatIds).catch(() => new Set<string>());
   }
 }
 

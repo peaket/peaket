@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BoxOfficeDesk, IDLE_POLL_MS, WAITING_POLL_MS, type BoxOfficeApi } from '../src/features/box-office/model/box-office-desk.ts';
-import { cancelReasonsOf, invitationTicketNotices, paperTicketNotices, saleStatusOf } from '../src/features/box-office/model/box-office-text.ts';
+import { cancelReasonsOf, invitationTicketNotices, paperTicketNotices, restrictedViewNotice, saleStatusOf } from '../src/features/box-office/model/box-office-text.ts';
 import { exchangedPaperNotices } from '../src/features/paper-exchange/model/paper-exchange-text.ts';
 import { supportContactOf } from '../src/shared/lib/support-contact.ts';
 import { ScannerApiError, type BoxOfficeInfo, type BoxOfficeSeat, type WalkupSale } from '../src/shared/api/client.ts';
@@ -289,4 +289,9 @@ test('BX-T12 ⑤ 취소 창은 고객 사정일 때 돌려줄 금액을 보이�
   // 금액을 받지 못했으면 단정하지 않는다
   assert.equal(detailOf(), '취소 수수료가 있으면 빼고 돌려줍니다');
   assert.deepEqual(cancelReasonsOf({ amount: 50_000 }, true).map((r) => r.code), ['MISTAKE']);
+});
+
+test('BX-T32 ⑤ 시야 제한 좌석이 있을 때만, 어느 좌석인지와 손님에게 알릴 말을 준다', () => {
+  assert.equal(restrictedViewNotice(SEATS), undefined);
+  assert.equal(restrictedViewNotice([seat(1), { ...seat(2), restrictedView: true }]), '시야 제한 좌석: R구역 1열 2번. 무대 일부가 보이지 않을 수 있다고 먼저 알려 주세요');
 });

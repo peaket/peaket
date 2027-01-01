@@ -5,8 +5,8 @@
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| B | 136 | 0 | 24 | 1 | 3 | 2 | 1 | 0 | 2 | 169 |
-| 합계 | 139 | 0 | 24 | 1 | 3 | 2 | 1 | 0 | 2 | 172 |
+| B | 137 | 0 | 24 | 1 | 3 | 2 | 1 | 0 | 2 | 170 |
+| 합계 | 140 | 0 | 24 | 1 | 3 | 2 | 1 | 0 | 2 | 173 |
 
 ## docs/verification.md
 
@@ -43,6 +43,7 @@
 | V-T51 | ⑥ | SLO 기록 규칙과 번 레이트 경보(추천 적용 2026-11-23… | ⑥ 바로 아래는 울리지 않고 두 창 모두 위면 울린다(1배는 SEV3) | 자동 시험 | B | 시험: deploy/platform/observability/test/slo-rules.test.mjs |
 | V-T51 | ⑦ | SLO 기록 규칙과 번 레이트 경보(추천 적용 2026-11-23… | ⑦ 남은 예산이 1 − (실패 합 ÷ 전체 합) ÷ (1 − 목표)와 같다 | 자동 시험 | B | 시험: deploy/platform/observability/test/slo-rules.test.mjs |
 | V-T51 | ⑧ | SLO 기록 규칙과 번 레이트 경보(추천 적용 2026-11-23… | ⑧ 온세일·상태 묶음은 5초, 28일 경보 묶음은 30초, `agg5m:` 묶음은 5분, `slo-fast`는 5초다 | 자동 시험 | B | 시험: deploy/platform/observability/test/slo-rules.test.mjs, tools/ci/prom-rules.test.mjs |
+| V-T51 | ⑨ | SLO 기록 규칙과 번 레이트 경보(추천 적용 2026-11-23… | ⑨ 기다림만 있으면 실패 비율이 0이고 경보가 없다. 진짜 503을 더하면 기다림을 뺀 요청을 분모로 한 비율이 나오고 SEV1이 울린다 | 자동 시험 | B | 시험: deploy/platform/observability/test/slo-rules.test.mjs |
 | V-T52 | ① | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ① 1.1%·첫 429·81%만 울리고 0.9%·재전송 429·79%는 울리지 않는다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
 | V-T52 | ② | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ② 21ms·27시간·갱신 예정 뒤 절반 아래만 울리고 그 아래는 울리지 않는다(인증서는 갱신 예정 전·절반 위가 SEV3, 절반 아래가 SEV2) | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
 | V-T52 | ③ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ③ 121초·11건만 울린다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |

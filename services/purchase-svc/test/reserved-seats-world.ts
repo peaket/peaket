@@ -53,6 +53,9 @@ export class CatalogDouble implements ReservedSeatCatalog {
   async unmarkedViewSeatIds(_eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>> {
     return new Set(seatIds.filter((id) => !this.restrictedView.has(Number(id.slice(-12)))));
   }
+  async restrictedViewSeatIds(_eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>> {
+    return new Set(seatIds.filter((id) => this.restrictedView.has(Number(id.slice(-12)))));
+  }
   async takenSeatIds(eventId: string, spots: readonly SeatSpot[]): Promise<ReadonlySet<string> | undefined> {
     if (!this.bits.ready) return undefined;
     return new Set(spots.filter((s) => this.bits.taken.has(`${eventId}/${s.index}`)).map((s) => s.seatId));

@@ -227,6 +227,8 @@ export interface BoxOfficeCatalog {
   freeSeats(eventId: string): Promise<WalkupSeat[] | undefined>;
   /** 팔 수 있는 좌석으로 바꾼다. 하나라도 판매 대상이 아니거나 가격이 없으면 undefined */
   seats(eventId: string, seatIds: readonly string[]): Promise<WalkupSeat[] | undefined>;
+  /** 시야 제한 좌석의 ID. 이미 판 좌석도 본다 */
+  restrictedViewSeatIds(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>>;
 }
 
 /** 회차를 올린 파트너와 일정(core-svc) */

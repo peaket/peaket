@@ -91,7 +91,7 @@ export {
 export { RecordingHoldAttempts, discardHoldAttempts } from './adapters/recording-hold-attempts.js';
 export { HOLD_ATTEMPT_RECORD, holdAttemptMessage, KafkaHoldAttempts, type KafkaHoldAttemptsOptions, TELEMETRY_PURCHASE_TOPIC } from './adapters/kafka-hold-attempts.js';
 export { AvroBehaviorSignals, type AvroBehaviorSignalsOptions } from './adapters/avro-behavior-signals.js';
-export { BEHAVIOR_SIGNALS, type BehaviorSignalRecord, type BehaviorSignals, discardBehaviorSignals } from './domain/ports.js';
+export { BEHAVIOR_SIGNALS, type BehaviorSignalRecord, type BehaviorSignals, discardBehaviorSignals, restrictedViewSeatIds } from './domain/ports.js';
 export { SeatBehaviorReporter, type SeatBehaviorDeps } from './application/seat-behavior.js';
 export { RedisPurchaseSessionStore, RedisSessionEndedLog, RedisSessionIndex, RedisSessionStartedLog, sessionKeys } from './adapters/redis-purchase-sessions.js';
 export { RedisSeatStore, SEAT_REDIS, seatKeys } from './adapters/redis-seat-store.js';

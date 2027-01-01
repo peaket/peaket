@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Dialog } from "@peaket/ds/Dialog";
-import { invitationTicketNotices, paperTicketNotices, won } from "../model/box-office-text.ts";
+import { invitationTicketNotices, paperTicketNotices, RESTRICTED_VIEW_PAPER, won } from "../model/box-office-text.ts";
 import type { BoxOfficeInfo, PaperTicket } from "../../../shared/api/client";
 import { qrDataUrlOf } from "../../../shared/api/device-login";
 import { kstDateTime } from "../../../shared/lib/time";
@@ -101,6 +101,7 @@ function PaperSheet({ office, isInvitation, tickets, notices, onReady }: { offic
           <h1>{office.eventTitle ?? "공연 입장권"}</h1>
           <p>{kstDateTime(office.closesAt)} 시작</p>
           <p className="paper-seat">{t.seatLabel}</p>
+          {t.restrictedView ? <p className="paper-view">{RESTRICTED_VIEW_PAPER}</p> : null}
           <p>
             {t.gateZone ? `입장 게이트 ${t.gateZone} · ` : ""}
             {t.tierName} {isInvitation ? "초대권 0원" : won(t.price)}

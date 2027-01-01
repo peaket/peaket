@@ -1,7 +1,7 @@
 // 휴대폰을 못 쓰는 온라인 예매자에게 종이 표 주기(ADR-0708, docs/features/box-office.md §7.4): 예매자 견주기, 시도 제한, 바꾸기.
 import { describe, expect, test } from 'vitest';
 import { isBooker, RedisBookerAttempts, PaperTicketsUnavailable } from '../src/modules/box-office/index.js';
-import { BOOKING, boxOfficeWorld, LEAD, OTHER_SELLER, SELLER } from './box-office-world.js';
+import { BOOKING, boxOfficeWorld, LEAD, OTHER_SELLER, seatId, SELLER } from './box-office-world.js';
 
 const TEN_MINUTES = 10 * 60_000;
 const wrong = { ...BOOKING, phoneLast4: '0000' };
@@ -52,6 +52,15 @@ describe('예매 찾기와 바꾸기', () => {
     expect(w.exchangeTickets.calls).toEqual([]);
     await w.exchanges.exchange({ actor: SELLER, claim: BOOKING, ticketIds: [ticketIds[0]!] });
     expect(w.exchangeTickets.calls.map((c) => [c.ticketIds, c.actor.accountId, c.reissueReason])).toEqual([[[ticketIds[0]], SELLER.accountId, undefined]]);
+  });
+
+  test('BX-T32 ② 온라인 표를 바꾼 종이에도 시야 제한을 싣는다', async () => {
+    const w = boxOfficeWorld();
+    const [first, second] = (await find(w)).map((t) => t.ticketId);
+    const exchange = () => w.exchanges.exchange({ actor: SELLER, claim: BOOKING, ticketIds: [first!, second!] });
+    expect((await exchange()).map((t) => t.restrictedView)).toEqual([undefined, undefined]);
+    w.restrictedView.add(1);
+    expect((await exchange()).filter((t) => t.restrictedView).map((t) => t.seatId)).toEqual([seatId(1)]);
   });
 
   test('BX-T28 ⑧ 티켓 서비스나 시도 수를 세는 저장소가 답하지 않으면 바꾸지 않는다', async () => {

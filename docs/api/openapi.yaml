@@ -3227,6 +3227,7 @@ components:
         label: { type: string, description: "사람이 읽는 좌석 이름" }
         tierName: { type: string }
         price: { type: integer, minimum: 0, description: "원" }
+        restrictedView: { type: boolean, description: "시야 제한 좌석이면 참이다. 아니면 이 칸이 없다(ADR-0720)" }
     WalkupSale:
       type: object
       description: "매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다"
@@ -3265,6 +3266,7 @@ components:
         tierName: { type: string }
         price: { type: integer, minimum: 0 }
         gateZone: { type: string }
+        restrictedView: { type: boolean, description: "시야 제한 좌석이면 참이다. 종이에 적는다. 아니면 이 칸이 없다(ADR-0720)" }
         qr: { type: string, description: "QR v2 글자(base45, docs/features/offline-gate.md §3 '종이 표 QR')" }
     PaperExchangeBooker:
       type: object

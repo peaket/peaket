@@ -55,7 +55,7 @@ export interface BoxOfficeParts {
 export function createBoxOffice(d: BoxOfficeModuleDeps): BoxOfficeParts {
   const office = new BoxOffice(d);
   const settle = new SettleWalkupSale(d);
-  const sales = new WalkupSales({ ...d, boxOffice: office, settle, seatsOf: (eventId, seatIds) => d.catalog.seats(eventId, seatIds) });
+  const sales = new WalkupSales({ ...d, boxOffice: office, settle });
   return {
     office,
     sales,

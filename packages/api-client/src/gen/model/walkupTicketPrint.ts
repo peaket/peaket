@@ -20,6 +20,8 @@ export interface WalkupTicketPrint {
   /** @minimum 0 */
   price: number;
   gateZone: string;
+  /** 시야 제한 좌석이면 참이다. 종이에 적는다. 아니면 이 칸이 없다(ADR-0720) */
+  restrictedView?: boolean;
   /** QR v2 글자(base45, docs/features/offline-gate.md §3 '종이 표 QR') */
   qr: string;
 }

@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { type BoxOfficeDesk, saleStatusOf, seatNamesOf, won } from "../../../features/box-office";
 import type { WalkupSale } from "../../../shared/api/client";
 import { kstTime } from "../../../shared/lib/time";
+import { RestrictedViewNote } from "./RestrictedViewNote";
 import { CancelDialog, ReissueDialog } from "./SaleDialogs";
 import { StatusBadge } from "./StatusBadge";
 
@@ -25,6 +26,7 @@ export function SalePanel(props: SalePanelProps) {
         <StatusBadge {...saleStatusOf(sale)} />
       </div>
       <p className="t-2xl num">{won(sale.amount)}</p>
+      {sale.status === "HELD" ? <RestrictedViewNote seats={sale.seats} /> : null}
       <SaleStep {...props} />
       {sale.status === "HELD" ? null : (
         <button className="btn btn-outline btn-lg btn-block" type="button" onClick={() => desk.openSale(undefined)}>

@@ -2,6 +2,7 @@
 import { fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import { LayoutSeatMap } from '../src/modules/inventory/index.js';
+import { LayoutBoxOfficeCatalog } from '../src/modules/box-office/index.js';
 import { LayoutReservedSeatCatalog } from '../src/modules/reserved-seats/index.js';
 
 const EVENT = 'ev-1';
@@ -26,6 +27,17 @@ const catalogOf = (bitmap?: Buffer) =>
     counts: { read: async () => (bitmap ? { kind: 'OK', bitmap, held: 0 } : { kind: 'NOT_READY' }) },
     startsAtOf: (saleEndsAtMs) => saleEndsAtMs + HOUR,
   });
+
+/** 매표소와 초대권이 종이에 적을 표시. 판 좌석은 나중에 판매 제외가 돼도 읽는다 */
+test('BX-T32 ④ 시야 제한을 좌석맵에서 읽고, 판 뒤 판매 제외가 된 좌석도 놓치지 않는다', async () => {
+  const marked = structuredClone(layout);
+  for (const s of marked.layout.sections[0]!.seats) if (s.seatId !== 'A1') Object.assign(s, { restrictedView: true });
+  const seatMap = new LayoutSeatMap({ source: { load: async () => ({ ...marked, tierPrices: { R: 10_000, VIP: 20_000 } }) }, clock: fakeClock({ now: Date.parse('2026-11-01T00:00:00Z') }) });
+  const deps = { seatMap, counts: { read: async () => ({ kind: 'OK' as const, bitmap: Buffer.alloc(2), held: 0 }) }, startsAtOf: (ms: number) => ms };
+  const boxOffice = new LayoutBoxOfficeCatalog(deps);
+  expect((await boxOffice.freeSeats(EVENT))?.map((s) => [s.seatId, s.restrictedView])).toEqual([['A1', undefined], ['A2', true], ['B1', undefined], ['B2', undefined]]);
+  for (const catalog of [boxOffice, new LayoutReservedSeatCatalog(deps)]) expect(await catalog.restrictedViewSeatIds(EVENT, ['A1', 'A2', 'A3'])).toEqual(new Set(['A2', 'A3']));
+});
 
 describe('LayoutReservedSeatCatalog', () => {
   test('RS-T1 ⑭ 회차 시작이 설정에 없으면 판매 종료에서 계산하고, 입장 시작도 없으면 회차 시작으로 본다. 모르는 회차는 없다', async () => {

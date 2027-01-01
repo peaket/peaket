@@ -68,6 +68,13 @@ describe('현장에서 주기', () => {
     expect([...w.tickets.voided]).toEqual([`${i!.invitationId}/1`]);
   });
 
+  test('BX-T32 ③ 시야 제한 좌석의 초대권이면 종이에 적을 값을 준다', async () => {
+    w.catalog.restrictedView.add(2);
+    const marks = [];
+    for (const i of await invited([1, 2])) marks.push((await w.parts.tickets.print(i.invitationId, LEAD)).restrictedView);
+    expect(marks).toEqual([undefined, true]);
+  });
+
   test('RS-T11 ② 입장한 표는 다시 뽑지 않고, 다시 뽑다 멈추면 같은 세대를 잇는다', async () => {
     const [entered, stuck] = await invited([1, 2]);
     for (const i of [entered!, stuck!]) await w.parts.tickets.confirmPrint(i.invitationId, LEAD);

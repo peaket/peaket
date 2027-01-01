@@ -30,7 +30,8 @@ export const WalkupSale = zod.object({
   "seatId": zod.string(),
   "label": zod.string().describe('사람이 읽는 좌석 이름'),
   "tierName": zod.string(),
-  "price": zod.int().min(walkupSaleSeatsItemPriceMin).describe('원')
+  "price": zod.int().min(walkupSaleSeatsItemPriceMin).describe('원'),
+  "restrictedView": zod.boolean().optional().describe('시야 제한 좌석이면 참이다. 아니면 이 칸이 없다(ADR-0720)')
 }).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다')).min(1).max(walkupSaleSeatsMax),
   "amount": zod.int().min(walkupSaleAmountMin).describe('서버가 계산한 금액(원)'),
   "createdAt": zod.iso.datetime({"offset":true}),

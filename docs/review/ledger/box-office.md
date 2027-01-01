@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 41 | 31 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 72 |
-| 합계 | 41 | 31 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 72 |
+| B | 42 | 31 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 73 |
+| 합계 | 42 | 31 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 73 |
 
 ## docs/features/box-office.md
 
@@ -41,6 +41,7 @@
 | BX-T29 | — | 표 세 장을 나눠 바꾸고, 같은 요청을 되풀이하고, 인쇄를 확인하고… | 표 세 장을 나눠 바꾸고, 같은 요청을 되풀이하고, 인쇄를 확인하고, 다시 뽑고, 입장한 표를 바꿔 본다 처음 바꾼 표마다 사건 하나가 예매자 계정으로 나가고… | 자동 시험 | B | 시험: services/ticket-svc/test/paper-exchange-store-contract.ts, services/ticket-svc/test/ticket-event-outbox.test.ts |
 | BX-T30 | — | 매표소 표, 온라인 표를 바꾼 종이, 초대권을 뽑는다. 설정값을 바꾸고… | 매표소 표, 온라인 표를 바꾼 종이, 초대권을 뽑는다. 설정값을 바꾸고 비워 본다 셋 모두 고객센터 번호와 운영 시간이 한 번씩 있다. 비우면 예시 번호다… | 자동 시험 | B | 시험: apps/scanner/test/box-office-desk.test.ts |
 | BX-T31 | — | 종이로 바꾼 표와 기록을 서비스 계정과 정비 계정으로 지워 본다 | 종이로 바꾼 표와 기록을 서비스 계정과 정비 계정으로 지워 본다 서비스 계정은 기록도 표도 고치거나 지우지 못한다. 정비 계정이 표를 지우면 기록이 함께… | 자동 시험 | B | 시험: services/ticket-svc/test-int/entry-record-retention.int.test.ts |
+| BX-T32 | — | 시야 제한을 적은 좌석이 섞인 회차에서 남은 좌석을 보고, 팔고, 표… | 시야 제한을 적은 좌석이 섞인 회차에서 남은 좌석을 보고, 팔고, 표 세 가지를 뽑는다. 판 좌석을 판매 제외로 바꾼 뒤 다시 뽑는다 좌석 목록, 잡은 판매… | 자동 시험 | B | 시험: apps/scanner/test/box-office-desk.test.ts, services/purchase-svc/test/box-office-http.test.ts 외 3곳 |
 | BX-T15 | — | 로컬에서 스캐너 앱으로 매표소를 쓰고, 흉내 단말기에 카드를 댄다 | 로컬에서 스캐너 앱으로 매표소를 쓰고, 흉내 단말기에 카드를 댄다 문지기 대역이 매표소 경로를 purchase-svc로 보내고, 기다리는 결제마다 카드를 한… | 자동 시험 | B | 시험: tools/local/box-office-local.test.mjs |
 
 ## docs/security/asvs/box-office.md
