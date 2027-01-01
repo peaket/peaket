@@ -55,8 +55,11 @@ export function demoUuid(label) {
   return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20)}`;
 }
 
+/** 관리 계정 하나의 비밀번호와 인증 앱 시드 */
+export const newAdminSecrets = () => ({ password: randomBytes(18).toString('base64url'), totpSeed: base32(randomBytes(20)) });
+
 /** EC P-256 키 한 쌍을 CDP WebAuthn.addCredential 입력으로 만든다 */
-function passkeyMaterial(name) {
+export function newPasskey(name) {
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const jwk = /** @type {{ x: string, y: string }} */ (publicKey.export({ format: 'jwk' }));
   const x = Buffer.from(jwk.x, 'base64url');
@@ -150,13 +153,13 @@ export function prepareDemoSecrets(o = {}) {
     secrets.passkeys ??= {};
     for (const a of seed.accounts) {
       if (a.kind === 'admin' && !secrets.accounts[a.key]) {
-        secrets.accounts[a.key] = { password: randomBytes(18).toString('base64url'), totpSeed: base32(randomBytes(20)) };
+        secrets.accounts[a.key] = newAdminSecrets();
         changed = true;
       }
     }
     for (const p of seed.adminPasskeys ?? []) {
       if (!secrets.passkeys[p.accountKey]) {
-        secrets.passkeys[p.accountKey] = passkeyMaterial(p.name);
+        secrets.passkeys[p.accountKey] = newPasskey(p.name);
         changed = true;
       }
     }
@@ -207,9 +210,9 @@ export function prepareDemoSecrets(o = {}) {
     passkeys: {},
   };
   for (const a of seed.accounts) {
-    if (a.kind === 'admin') secrets.accounts[a.key] = { password: randomBytes(18).toString('base64url'), totpSeed: base32(randomBytes(20)) };
+    if (a.kind === 'admin') secrets.accounts[a.key] = newAdminSecrets();
   }
-  for (const p of seed.adminPasskeys ?? []) secrets.passkeys[p.accountKey] = passkeyMaterial(p.name);
+  for (const p of seed.adminPasskeys ?? []) secrets.passkeys[p.accountKey] = newPasskey(p.name);
   writeSecretJson(secretsFile, secrets);
   return { secrets, bootstrap: bootstrapOf(seed, secrets, seedFile) };
 }

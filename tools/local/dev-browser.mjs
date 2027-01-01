@@ -2,13 +2,14 @@
 // 로컬 개발 서버(dev-stack)의 관리 화면을, 그 계정의 시험용 패스키가 든 브라우저 창으로 연다(LCH-150). 로컬 전용이다.
 // 배송 명단·예매자 명단 내려받기처럼 패스키까지 묻는 일은 보통 창에서는 끝낼 수 없다. 시드가 넣은 패스키의 열쇠가 어느 브라우저에도 없기 때문이다.
 // 화면과 서버는 그대로 둔다. 창만 크롬의 개발자 기능(WebAuthn 가상 인증기)으로 그 열쇠를 갖고, 지문 대신 저절로 답한다.
-// 쓰는 법(로컬 서버 폴더에서): node tools/local/dev-browser.mjs [계정]   계정을 적지 않으면 stella-admin
+// 쓰는 법(로컬 서버 폴더에서): node tools/local/dev-browser.mjs [계정]   계정을 적지 않으면 stella-admin. hana는 dev-accounts.mjs가 더한 CS 책임자다
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { demoAccountSecrets, demoAuth, totpAt } from './demo-auth.mjs';
+import { DEMO_SECRETS_FILE, demoAccountSecrets, demoAuth, totpAt } from './demo-auth.mjs';
+import { LOCAL_ACCOUNTS, localAccountSecrets } from './dev-accounts.mjs';
 
 const PARTNER = 'http://localhost:3001';
 const CONSOLE = 'http://localhost:3002';
@@ -106,10 +107,16 @@ export async function openWithPasskey(origin, passkey, { args = [] } = {}) {
   return { browser, closed, send };
 }
 
+/** 시드 계정은 데모 시드에서, dev-accounts.mjs가 더한 계정은 그 도구에서 값을 찾는다 */
+async function secretsOf(accountKey) {
+  if (Object.hasOwn(LOCAL_ACCOUNTS, accountKey)) return localAccountSecrets(DEMO_SECRETS_FILE, accountKey);
+  const { passkey } = await demoAuth('passkey', accountKey);
+  return { ...demoAccountSecrets(accountKey), passkey };
+}
+
 async function main() {
   const accountKey = process.argv[2] ?? 'stella-admin';
-  const { password, totpSeed } = demoAccountSecrets(accountKey);
-  const { passkey } = await demoAuth('passkey', accountKey);
+  const { password, totpSeed, passkey } = await secretsOf(accountKey);
   const origin = originOf(accountKey);
   const { closed } = await openWithPasskey(origin, passkey);
   console.log(`창을 열었습니다: ${origin}/login`);
