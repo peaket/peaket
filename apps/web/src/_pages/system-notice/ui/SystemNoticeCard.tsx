@@ -6,9 +6,6 @@ import Link from 'next/link';
 import type { Scr059State } from '@/shared/config/screens.discovery';
 import { CARD, H1, ICON, P, ServerErrorCard } from './ServerErrorCard';
 
-/** 클러스터 밖(GitHub Pages)에 두는 공개 상태 페이지(ADR-0032, Upptime). 주소는 [가정] — 배포 단계에서 정한다 */
-export const STATUS_PAGE_URL = 'https://status.peaket.example/';
-
 /** 429·503의 Retry-After 예시(보드·d5 §9.2와 같은 18초) */
 export const RETRY_AFTER_EXAMPLE_SEC = 18;
 
@@ -32,19 +29,7 @@ export function SystemNoticeCard({ variant, onRetry, retryAfterSec = RETRY_AFTER
           </span>
           <h1 className={H1}>지금은 예매를 잠시 멈췄습니다</h1>
           <p className={P}>마이 티켓의 입장 QR은 그대로 열립니다</p>
-          <div className="col items-center" style={{ gap: 2 }}>
-            <a
-              className={LINK}
-              href={STATUS_PAGE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="복구 소식 보기, 피켓 상태 안내 페이지, 새 창"
-            >
-              복구 소식 보기
-              <i className="ic ic-external" aria-hidden="true" />
-            </a>
-            <p className="t-xs muted">피켓이 멈춰도 열리는 별도 안내 페이지에서 복구 진행 상황을 알려 드립니다(새 창)</p>
-          </div>
+          <StatusPageLink />
         </div>
       );
     case '404':
@@ -101,4 +86,19 @@ export function SystemNoticeCard({ variant, onRetry, retryAfterSec = RETRY_AFTER
         </div>
       );
   }
+}
+
+/** 피켓 밖에 두는 공개 상태 페이지(ADR-0032)로 가는 링크. 페이지가 아직 없으므로 빌드 때 주소를 넣은 환경에서만 보인다 */
+function StatusPageLink() {
+  const url = process.env.NEXT_PUBLIC_STATUS_PAGE_URL;
+  if (!url) return null;
+  return (
+    <div className="col items-center" style={{ gap: 2 }}>
+      <a className={LINK} href={url} target="_blank" rel="noopener noreferrer" aria-label="복구 소식 보기, 피켓 상태 안내 페이지, 새 창">
+        복구 소식 보기
+        <i className="ic ic-external" aria-hidden="true" />
+      </a>
+      <p className="t-xs muted">피켓이 멈춰도 열리는 별도 안내 페이지에서 복구 진행 상황을 알려 드립니다(새 창)</p>
+    </div>
+  );
 }

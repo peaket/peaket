@@ -32,11 +32,6 @@ main{flex:1 0 auto;display:flex;flex-direction:column;justify-content:center;pad
 .icon svg{width:30px;height:30px}
 h1{font-size:20px;line-height:27px;font-weight:700}
 .sub{font-size:14px;line-height:19px;color:var(--text-muted)}
-.more{display:flex;flex-direction:column;align-items:center;gap:2px}
-.more a{display:inline-flex;align-items:center;gap:2px;min-height:44px;color:var(--link);font-weight:700;font-size:14px;line-height:19px;text-decoration:none}
-.more a:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px;border-radius:4px}
-.more svg{width:16px;height:16px}
-.note{font-size:12px;line-height:16px;color:var(--text-muted)}
 @media (min-width:768px){
   header{padding:0 24px}
   main{align-items:center;padding:48px 24px}
@@ -49,7 +44,6 @@ h1{font-size:20px;line-height:27px;font-weight:700}
   header{height:64px;padding:0 32px}
   main{padding:56px 32px}
   .card{width:520px;padding:44px 40px}
-  .more a{min-height:32px}
 }
 </style>
 </head>
@@ -63,11 +57,7 @@ h1{font-size:20px;line-height:27px;font-weight:700}
     <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg></span>
     <h1>지금은 예매를 잠시 멈췄습니다</h1>
     <p class="sub">마이 티켓의 입장 QR은 그대로 열립니다</p>
-    <div class="more">
-      <!-- 공개 상태 페이지(클러스터 밖 GitHub Pages, ADR-0032). 주소는 [가정] — 앱의 STATUS_PAGE_URL과 같게 둔다 -->
-      <a href="https://status.peaket.example/" target="_blank" rel="noopener noreferrer" aria-label="복구 소식 보기, 피켓 상태 안내 페이지, 새 창">복구 소식 보기<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg></a>
-      <p class="note">피켓이 멈춰도 열리는 별도 안내 페이지에서 복구 진행 상황을 알려 드립니다(새 창)</p>
-    </div>
+    <!-- 바깥 상태 페이지(ADR-0032)는 아직 없다. 만들면 앱의 안내 카드처럼 [복구 소식 보기] 링크를 여기에 둔다 -->
   </div>
 </main>
 </body>

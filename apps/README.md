@@ -65,6 +65,7 @@ pnpm --filter @peaket/web demo      # http://localhost:3000
 | `PEAKET_CSP_ORIGINS` | CSP 자리 출처 바꾸기(JSON). 이미지 파생본 출처는 `img`(운영 기본 `https://img.peaket.example` [가정]) |
 | `NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY` | 웹 푸시 구독에 쓰는 VAPID 공개키(base64url 비압축 P-256 점, 공개 빌드 값, ADR-0363 결정 7). core-svc의 `PEAKET_VAPID_PUBLIC_KEY`와 같은 값이다. local·ci는 core-svc 고정 시험 키 `BPRK55IiAXYr6CC6I2ZUWyTZHxynq9qTIcpa74BEWw1K3HrMx_LNzk5VudZTbzxH3KArrpOSG5RZ6nhphlvXgpI`(core-svc `notify/adapters/config.ts` `localVapidKey`)를 넣는다. 없거나 틀린 꼴이면 웹 푸시를 켜지 않고 "이메일로 알려 드립니다"를 보인다 |
 | `VITE_PEAKET_VAPID_PUBLIC_KEY` | 대기실의 차례 임박 웹 푸시 구독에 쓰는 공개키. 위 `NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY`와 같은 값이다. 없으면 차례 알림은 탭 안 알림만 쓴다(ADR-0533) |
+| `NEXT_PUBLIC_STATUS_PAGE_URL` | 피켓 밖에 두는 공개 상태 페이지의 주소(ADR-0032). 없으면 '판매 일시 중단' 안내(SCR-059)가 '복구 소식 보기' 링크를 그리지 않는다 |
 | `PEAKET_WALLET_SW_MODE` | 웹 앱 서버 실행 값(빌드 값이 아니다). `kill`이면 `/my/tickets/sw.js`가 빌드 때 함께 묶은 월렛 킬 스위치 워커를 낸다(RB-23, ADR-0363 결정 6). 없으면 보통 워커 |
 
 ## 소셜 로그인을 로컬에서 돌려 보기(BUILD_ORDER PRF-020)
