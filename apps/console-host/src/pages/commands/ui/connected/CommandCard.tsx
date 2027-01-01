@@ -5,7 +5,7 @@
 import type { ReactNode } from 'react';
 import { Badge } from '@peaket/ds/Badge';
 import { Stepper } from '@peaket/ds/Stepper';
-import { CommandParams, commandTitleOf, dryRunView, DryRunPanel, paramRowsOf, roleLabel, stateLabel, stateTone, typeLabel } from '@/entities/command';
+import { CommandParams, commandTitleOf, dryRunView, DryRunPanel, PauseHoldReasons, paramRowsOf, roleLabel, stateLabel, stateTone, typeLabel } from '@/entities/command';
 import { EventName } from '@/features/event-picker';
 import { StaffName } from '@/features/staff-name';
 import { kstDateTime, kstExact } from '@/shared/lib/kst';
@@ -97,10 +97,11 @@ function StateLine({ detail, state }: { detail: CommandDetail; state: CardState 
         </div>
       );
     case 'acked':
+      if (detail.releaseHold) return <PauseHoldReasons hold={detail.releaseHold} />;
       return (
         <p className="t-sm">
           적용 확인{ackText(state)}
-          {detail.expiresAt ? ` · ${kstDateTime(detail.expiresAt)}에 자동으로 풀립니다` : ''}
+          {detail.expiresAt ? ` · ${kstDateTime(detail.expiresAt)}에 ${detail.type === 'ADMISSION_PAUSE' ? '정상이면' : '자동으로'} 풀립니다` : ''}
         </p>
       );
     case 'reverted':

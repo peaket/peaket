@@ -146,7 +146,7 @@ describe('F-03-3 제어 입력 없음(실제 ops-svc·PostgreSQL·Valkey)', () =
 
 describe('F-03-3 자동 제어 다섯 값의 우선순위(실제 Valkey 칸)', () => {
   test(
-    'F-03-3 T6 C-T31 ①-2 입력 없음 > 일시정지(입장·판매·판매 중지) > 자동 증액 멈춤 > 정상이고, 틀린 칸·지난 만료는 없는 것으로 보며, 회차 키가 없으면 unknown이다',
+    'F-03-3 T6 C-T31 ①-2 입력 없음 > 일시정지(입장·판매·판매 중지) > 자동 증액 멈춤 > 정상이고, 틀린 칸은 없는 것으로 보며, 회차 키가 없으면 unknown이다',
     async () => {
       const now = Date.now();
       const cases: [string, Record<string, string> | null, string][] = [
@@ -155,7 +155,7 @@ describe('F-03-3 자동 제어 다섯 값의 우선순위(실제 Valkey 칸)', (
         ['입장 일시정지(만료 전)', { targetNow: '900', inputStale: '0', admitPaused: '1', admitPausedUntil: String(now + 10 * 60_000) }, 'paused'],
         ['판매 일시정지(명령 3)', { targetNow: '900', inputStale: '0', paused: '1' }, 'paused'],
         ['판매 중지', { targetNow: '900', inputStale: '0', suspended: '1' }, 'paused'],
-        ['입장 일시정지 만료가 지남', { targetNow: '900', inputStale: '0', admitPaused: '1', admitPausedUntil: String(now - 1_000) }, 'ok'],
+        ['입장 일시정지의 끝날 시각이 지났지만 풀리지 않음(ADR-0721)', { targetNow: '900', inputStale: '0', admitPaused: '1', admitPausedUntil: String(now - 1_000) }, 'paused'],
         ['버짓 연동 감축 뒤 자동 증액 멈춤', { targetNow: '900', inputStale: '0', budgetHoldAt: String(now - 5_000) }, 'raise-stopped'],
         ['정상', { targetNow: '900', inputStale: '0' }, 'ok'],
         ['뜻이 틀린 칸(1·0이 아님)', { targetNow: '900', inputStale: 'yes', admitPaused: 'true', paused: '2' }, 'ok'],

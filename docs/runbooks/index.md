@@ -7,7 +7,7 @@
 | 서비스·영역 | 먼저 볼 런북 |
 | --- | --- |
 | queue-svc | [RB-03](RB-03.md)·[RB-04](RB-04.md)·[RB-05](RB-05.md)·[RB-14](RB-14.md) |
-| admission-ctrl | [RB-12](RB-12.md)·[RB-35](RB-35.md) |
+| admission-ctrl | [RB-12](RB-12.md)·[RB-35](RB-35.md)·[RB-46](RB-46.md) |
 | purchase-svc | [RB-06](RB-06.md)·[RB-45](RB-45.md) |
 | payment-svc | [RB-07](RB-07.md)·[RB-19](RB-19.md) |
 | ticket-svc | [RB-36](RB-36.md)·[RB-33](RB-33.md)·[RB-01](RB-01.md)·[RB-10](RB-10.md)·[RB-11](RB-11.md)·[RB-18](RB-18.md)·[RB-23](RB-23.md)·[RB-31](RB-31.md)·[RB-32](RB-32.md)·[RB-39](RB-39.md) |
@@ -26,7 +26,7 @@
 
 | 증상 분류 | 런북 |
 | --- | --- |
-| 가용성 | [RB-01](RB-01.md)·[RB-04](RB-04.md)·[RB-08](RB-08.md)·[RB-12](RB-12.md)·[RB-13](RB-13.md)·[RB-18](RB-18.md)·[RB-33](RB-33.md)·[RB-40](RB-40.md)·[RB-41](RB-41.md) |
+| 가용성 | [RB-01](RB-01.md)·[RB-04](RB-04.md)·[RB-08](RB-08.md)·[RB-12](RB-12.md)·[RB-13](RB-13.md)·[RB-18](RB-18.md)·[RB-33](RB-33.md)·[RB-40](RB-40.md)·[RB-41](RB-41.md)·[RB-46](RB-46.md) |
 | 지연 | [RB-03](RB-03.md)·[RB-07](RB-07.md)·[RB-19](RB-19.md)·[RB-32](RB-32.md) |
 | 오류·정합성 | [RB-11](RB-11.md)·[RB-14](RB-14.md)·[RB-15](RB-15.md)·[RB-17](RB-17.md)·[RB-35](RB-35.md)·[RB-36](RB-36.md)·[RB-39](RB-39.md)·[RB-45](RB-45.md) |
 | 포화·용량 | [RB-02](RB-02.md)·[RB-30](RB-30.md) |
@@ -47,9 +47,9 @@
 | 데이터 | [RB-10](RB-10.md)·[RB-24](RB-24.md)·[RB-36](RB-36.md)·[RB-38](RB-38.md) |
 | 보안 | [RB-44](RB-44.md)·[RB-20](RB-20.md)·[RB-22](RB-22.md)·[RB-26](RB-26.md) |
 | 운영 조작 | [RB-15](RB-15.md)·[RB-33](RB-33.md) |
-| 기반 | [RB-08](RB-08.md)·[RB-09](RB-09.md)·[RB-12](RB-12.md)·[RB-13](RB-13.md)·[RB-18](RB-18.md)·[RB-37](RB-37.md)·[RB-41](RB-41.md) |
+| 기반 | [RB-08](RB-08.md)·[RB-09](RB-09.md)·[RB-12](RB-12.md)·[RB-13](RB-13.md)·[RB-18](RB-18.md)·[RB-37](RB-37.md)·[RB-41](RB-41.md)·[RB-46](RB-46.md) |
 
-## 45종 목록
+## 46종 목록
 
 | ID | 제목 | 서비스·영역 | 증상 분류 | 심각도 |
 | --- | --- | --- | --- | --- |
@@ -98,3 +98,4 @@
 | [RB-43](RB-43.md) | CI 가지 깨짐·CI 신호 끊김 대응 | 관측 | 변경·배포 | SEV3 |
 | [RB-44](RB-44.md) | 총괄 관리 계정이 모두 잠겼을 때 | identity-svc | 보안·법정 | SEV2 |
 | [RB-45](RB-45.md) | 매표소가 열리지 않거나 결제·환불이 끝나지 않을 때 | purchase-svc | 오류·정합성 | SEV3 |
+| [RB-46](RB-46.md) | 입장 멈춤이 끝날 시각에 풀리지 않을 때 | admission-ctrl | 가용성 | SEV2 |

@@ -4,7 +4,7 @@ export const INCIDENT_COMMAND_TYPES = ['ADMISSION_PAUSE', 'KILL_SWITCH', 'DEGRAD
 export type IncidentCommandType = (typeof INCIDENT_COMMAND_TYPES)[number];
 
 /** 시간순 기록에 남기는 명령 사건. 모의 실행·보냄·사후 검토는 명령의 효과를 되짚는 데 쓸모가 없어 뺀다 */
-export const TIMELINE_STAGES: readonly string[] = ['CREATED', 'APPROVED', 'REJECTED', 'ACKED', 'SUCCEEDED', 'FAILED', 'EXTENDED', 'REVERT_REQUESTED', 'REVERTED', 'AUTO_EXPIRED'];
+export const TIMELINE_STAGES: readonly string[] = ['CREATED', 'APPROVED', 'REJECTED', 'ACKED', 'SUCCEEDED', 'FAILED', 'EXTENDED', 'REVERT_REQUESTED', 'REVERTED', 'AUTO_EXPIRED', 'RELEASE_HELD'];
 
 export type DetectionPath = 'ALERT' | 'HUMAN' | 'EXTERNAL';
 

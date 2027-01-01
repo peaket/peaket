@@ -43,8 +43,8 @@ export interface StateSnapshot {
   calls: { atMs: number; last: number }[];
   /** q:{event:E}:notice의 판매 상태 칸(HOT-010, ADR-0214). 없으면 판매 중이고 일시정지·공지가 없다 */
   notice?: NoticeFields;
-  /** q:{event:E}:ctl의 입장 일시정지(admitPaused가 1)와 그 만료(admitPausedUntil, 없으면 null). 리더와 같은 규칙으로 읽는다 */
-  admit?: { paused: boolean; untilMs: number | null };
+  /** q:{event:E}:ctl의 입장 일시정지(admitPaused가 1). 리더와 같이 끝날 시각이 지나도 풀기가 올 때까지 멈춘 것이다(ADR-0721) */
+  admit?: { paused: boolean };
 }
 
 /** notice의 칸 가운데 파일이 쓰는 것(docs/data.md §3) */
@@ -264,7 +264,7 @@ export function buildStateFiles(s: StateSnapshot, schedule: EventSchedule, gener
   const { banner, nextNotice: chosen } = notice.banner ? notice : platform;
   const nextNotice = chosen && generatedAtMs < chosen.atMs ? chosen : undefined;
   const extraOpenAtMs = heldUntilExtraOpen(schedule, generatedAtMs);
-  const admissionPaused = extraOpenAtMs !== undefined || (s.admit?.paused === true && (s.admit.untilMs === null || generatedAtMs < s.admit.untilMs));
+  const admissionPaused = extraOpenAtMs !== undefined || s.admit?.paused === true;
   const seatmapLayoutPath = eventId === undefined ? undefined : seatmapLayoutPathOf(eventId, schedule);
   const seatCounts = seatCountsOf(notice, generatedAtMs);
   const steps = s.calls

@@ -129,7 +129,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | v5.0.0-2.1.1 | L1 | 데이터 항목이 기대 구조에 맞는지 확인하는 입력 검증 규칙을 문서에 정의한다. | 적용 | openapi `Command`·`CommandState`, 되돌리기·연장·사후 검토 본문, 제어 gRPC의 protobuf(docs/api/proto/), 법정 조치·보안 사고 경로의 본문 `ComplianceNoticeCreate`·`DataRequestCreate`·`SecurityIncidentCreate`·`IncidentFilingCreate`(필수 칸, 열거 값, 길이 상한 [가정], `additionalProperties: false`)와 원본 올리기 `ComplianceDocumentUpload`(PDF만, 403·404·413·415). 2026-10-30에 본문 스키마가 openapi에 들어가 '부분 적용'에서 바꿨다. 같은 날 자료 추출 요청·거부·제출 기록 본문 `DataRequestExtractionCreate`·`DataRequestRejectionCreate`·`DataRequestSubmissionCreate`가 더해졌다(open-items 68번, 추천 적용 2026-10-30). 제어 gRPC 받는 쪽 `admission-ctrl`·`purchase-svc`·`queue-svc`는 종류마다 바라는 상태 JSON 꼴과 범위(회차 ID는 소문자 UUID)를 검사하고 맞지 않으면 쓰지 않는다(F-02-1, ADR-0365) | 통과(F-02-1, 2026-11-23): 제어 gRPC 받는 쪽 셋의 바라는 상태 꼴 검사 — admission-ctrl `test-int/f021-leader-control.int.test.ts` ASVS v5.0.0-2.1.1 ⑥⑦, purchase-svc `test-int/f021-sale-pause-control.int.test.ts` ⑧, queue-svc `test-int/f021-queue-notice-control.int.test.ts`(INVALID_ARGUMENT·UNIMPLEMENTED이고 쓰기 0) | — |
 | v5.0.0-2.1.2 | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | 적용 | 명령 종류마다 정한 매개변수·범위·전달 경로(control-tower §3·§5), 승인자 ≠ 요청자(docs/planning/03 §2.6), 명령 12는 온세일 윈도우 밖에서만, 명령 4의 2인 조건(대역 크기·보호 대역), 통신사실확인자료 요청은 법원 허가서가 있어야 한다, 보안 사고 기한은 입력한 인지 시각부터 계산한다(§9) 서버 구현: `services/ops-svc`(명령 12의 온세일 윈도우, 2026-11-22 BAT-360 계획) | 미실행 | — |
-| v5.0.0-2.1.3 | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | 적용 | POL-021 B의 안전 허용 범위(목표 상·하한, 차단 최대 24시간, 로그 레벨 30분, 입장 일시정지 10분), 승인 대기 10분, 재인증 토큰 5분, 서명 묶음 유효 5분, 법정 기한(24시간·10시간·72시간·14일), `gw-ops` 경로 한도(docs/api/guidelines.md §6) | 미실행 | — |
+| v5.0.0-2.1.3 | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | 적용 | POL-021 B의 안전 허용 범위(목표 상·하한, 차단 최대 24시간, 로그 레벨 30분, 입장 일시정지 10분(정상일 때만 풀린다, ADR-0721)), 승인 대기 10분, 재인증 토큰 5분, 서명 묶음 유효 5분, 법정 기한(24시간·10시간·72시간·14일), `gw-ops` 경로 한도(docs/api/guidelines.md §6) | 미실행 | — |
 | v5.0.0-2.2.1 | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에 집중해도 되지만 L2부터는 모든 입력에 적용한다. | 적용 | `ops-svc`: 명령 종류·봇 판정 강도(완화·기본·강화)·Degraded 모드(POL-029 표)·기능 플래그 목록·공지 템플릿 ID는 열거값으로, 대역은 IP 주소 해석기와 보호 대역 목록으로, 목표는 결제사 상한을 반영한 범위로 검사한다(C-T3). 보안 사고 종류·의무 종류·통지 방법도 열거값이다 | 미실행 | — |
 | v5.0.0-2.2.2 | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | 적용 | 서버 검증이 기준이다. CommandCard의 허용 범위 표시, dry-run, 휴대폰 화면의 명령 제한은 안내와 잘못 누름 방지용이다(ADR-0061) | 미실행 | — |
 | v5.0.0-2.2.3 | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 적용 | 명령 종류 × 범위 × 매개변수 조합, 기본·대체 결제사가 하위 결제사까지 다른지(명령 12, 422), 판매 재개·자동 제어 재개는 그 명령이 ACKED일 때만, 통보의 게시물 ID가 실제 후기인지, 신고·통지 기록의 의무 종류가 그 사고에 생긴 의무인지, 자료 추출 범위가 요청서의 항목·기간 안인지, 제출 기록의 SHA-256이 승인 뒤 만든 파일과 같은지(둘 다 아니면 422, open-items 68번, 추천 적용 2026-10-30) 본다 서버 구현: `services/ops-svc`(명령 12의 하위 결제사 판정을 payment-svc에 묻는다, 2026-11-22 BAT-360 계획) | 미실행 | — |
@@ -352,3 +352,13 @@
 | --- | --- | --- | --- | --- |
 | v5.0.0-8.2.1 | L1 | 기능 접근을 명시적 권한이 있는 호출자로 제한한다. | 적용 | 사업자 확인(`POST /v1/ops/promoters/{promoterId}/business-verification`)은 operator·commander만 한다. CS 두 역할과 viewer는 403이다. |
 | v5.0.0-2.3.1 | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 적용 | 판매 승인 요청이 관제의 판매자 정보 검토를 건너뛰지 못한다. 저장된 값과 다른 항목은 변경 요청이 된다. 확인은 화면에서 본 값과 저장된 값이 같을 때만 남는다. |
+
+## 2027-01-01에 더한 기능(ADR-0721)
+
+입장 일시정지를 확인한 뒤에만 풀기와 오픈 중의 SEV2 호출이다. 해당하는 항목만 적는다. 구현은 ops-svc `modules/commands`(`release-pauses.ts`, `pause-release.ts`)·`modules/readiness`(`no-go-recheck.ts`), admission-ctrl `modules/leader`, `deploy/platform/observability/alerts/paging.yaml`이다.
+
+- V2.1.3: 확인하는 값과 기준, 다시 부르는 간격을 control-tower §3과 observability §5에 적었다.
+- V2.3.3: 입장 제어가 풀기를 받았다고 답한 뒤에만 끝난 것으로 적는다. 보내지 못하면 명령은 그대로 걸려 있다. C-T81 ④
+- V15.4.2: 여는 것과 사람이 늘리거나 푸는 것이 겹치면 명령 행을 잠근 채 판 번호를 매겨 하나만 남긴다. C-T81 ⑥
+- V16.3.3: 멈춘 채 둔 사실과 까닭을 감사 체인 `COMMAND_RELEASE_HELD`에 한 번 남긴다. 사람 이름과 계정은 없다.
+- V16.5.3: 지표를 읽지 못하거나 ops-svc가 죽으면 열지 않는다. 오픈 일정을 읽지 못하면 호출하는 쪽으로 둔다. C-T81 ③⑩⑪, C-T82 ②

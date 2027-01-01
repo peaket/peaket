@@ -114,6 +114,8 @@ const HELD_STATES = new Set(['ACKED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRE
 
 function ownEndOf(r: AuditRow, appliedAtMs: number): number | null {
   if (r.state === 'REVERTED' || r.state === 'AUTO_EXPIRED') return r.updatedAtMs ?? r.atMs;
+  // 정상으로 확인돼 풀리면 AUTO_EXPIRED가 된다. 그 전에는 끝날 시각이 지나도 걸려 있다(ADR-0721)
+  if (r.type === 'ADMISSION_PAUSE') return null;
   if (r.type === 'ADMISSION_TARGET') return appliedAtMs + TARGET_HOLD_MS;
   return r.expiresAtMs ?? null;
 }

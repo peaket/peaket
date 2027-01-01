@@ -90,6 +90,6 @@ test('아무것도없는회차는_seq·serving0과빈비트맵이고_판매상�
     servingLog: [],
     calls: [],
     notice: { soldOutTiers: [], paused: false, suspended: false, stateDegraded: false },
-    admit: { paused: false, untilMs: null },
+    admit: { paused: false },
   });
 });

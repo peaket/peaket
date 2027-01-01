@@ -10,7 +10,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
-import { type Command, type CommandType, ControlDispatcher, ControlFanout, type ControlTargets, type ControlTransport, DrizzleCommandStore, DrizzleControlDeliveries } from '../src/modules/commands/index.js';
+import { type Command, type CommandType, ControlDispatcher, ControlFanout, type ControlTargets, type ControlTransport, DrizzleCommandStore, DrizzleControlDeliveries, ReleaseDuePauses } from '../src/modules/commands/index.js';
 
 type ControlRequest = Parameters<ControlTransport['apply']>[2];
 import { FakeIdentity, quiet } from '../test/support.js';
@@ -112,6 +112,28 @@ describe('F021-VER 원장 규칙의 진짜 저장소 짝 (B1·B2, PostgreSQL)', 
     const resumed = await w.dispatcher.resume(c.commandId);
     expect(resumed?.state).toBe('ACKED');
     expect(versionsOf(w.sent, c.commandId)).toEqual([T + 3_600_000]);
+  });
+});
+
+describe('C-T81 ⑫ 입장 일시정지를 멈춘 채 둔 까닭의 진짜 저장소 짝(마이그레이션 0166)', () => {
+  test('C-T81 ⑫ 까닭을 적고 다시 읽으며, 늘리면 비운다. 사건과 감사는 처음 한 번만 남는다', async () => {
+    const at = T + 7_200_000;
+    const w = world({ targets: { 'admission-ctrl': ['10.9.0.1:50061'] }, start: at });
+    const e = randomUUID();
+    const { commandId } = await w.dispatcher.dispatch(await w.dispatched('ADMISSION_PAUSE', { eventId: e }, e));
+    const due = at + 600_000;
+    const pauses = new ReleaseDuePauses({ store, send: async () => ({ status: 'FAILED', error: 'unreachable' }), signals: { pausesHeld: () => undefined } });
+    await pauses.runOnce(due);
+    await pauses.runOnce(due + 30_000);
+    const unread = ['SERVERS', 'DATASTORES', 'PAYMENT_PROVIDER', 'ERROR_RATE', 'INCIDENTS'].map((key) => ({ key, status: 'UNKNOWN' }));
+    expect((await store.find(commandId))?.releaseHold).toEqual({ sinceMs: due, problems: unread });
+    const { rows } = await admin.query<{ events: string; audits: string }>(
+      "select (select count(*) from command_event where command_id = $1 and type = 'RELEASE_HELD') as events, (select count(*) from audit_chain where record_id = $1 and record_type = 'COMMAND_RELEASE_HELD') as audits",
+      [commandId],
+    );
+    expect(rows[0]).toEqual({ events: '1', audits: '1' });
+    await store.mutate(commandId, (writer) => writer.patch({ expiresAtMs: due + 600_000, releaseHold: null, nowMs: due }));
+    expect((await store.find(commandId))?.releaseHold).toBeUndefined();
   });
 });
 

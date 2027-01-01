@@ -2670,7 +2670,7 @@ export const getCreateOpsCommandExtensionUrl = (commandId: string,) => {
 }
 
 /**
- * FR-030, POL-021, 추천 적용 2026-10-14, ADR-0062. operator 이상, 재인증 없음(명령 2와 같음). 새 명령이 아니라 같은 명령에 연장 기록(EXTENDED: 사유, 행위자, 새 만료 시각)을 더한다. admission-ctrl에 바뀐 만료 시각을 보내 ack를 받은 뒤 200. 연장 횟수는 묶지 않는다. 연장하지 않으면 리더가 만료 시각에 입장을 다시 시작하고 명령은 AUTO_EXPIRED(행위자 SYSTEM)가 된다
+ * FR-030, POL-021, 추천 적용 2026-10-14, ADR-0062. operator 이상, 재인증 없음(명령 2와 같음). 새 명령이 아니라 같은 명령에 연장 기록(EXTENDED: 사유, 행위자, 새 만료 시각)을 더한다. admission-ctrl에 바뀐 만료 시각을 보내 ack를 받은 뒤 200. 연장 횟수는 묶지 않는다. 끝날 시각이 지나 멈춘 채 둔 동안에도 된다. 연장하지 않으면 끝날 시각에 핵심 지표가 정상일 때만 입장을 다시 시작하고 명령은 AUTO_EXPIRED(행위자 SYSTEM)가 된다. 아니면 멈춘 채 두고 담당자를 부른다(releaseHold, ADR-0721)
  * @summary 입장 일시정지 10분 연장(명령 2만, 사유 필수). 새 만료 = 지금 + 10분
  */
 export const createOpsCommandExtension = async (commandId: string,

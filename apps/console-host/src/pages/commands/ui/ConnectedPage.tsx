@@ -204,7 +204,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
           myAccountId={myAccountId}
           busy={busy}
           decisions={decisions}
-          onExtend={() => detail?.commandId && detail.expiresAt && pause.ask({ commandId: detail.commandId, eventId: detail.eventId ?? null, expiresAt: detail.expiresAt })}
+          onExtend={() => detail?.commandId && detail.expiresAt && pause.ask({ commandId: detail.commandId, eventId: detail.eventId ?? null, expiresAt: detail.expiresAt, hold: detail.releaseHold })}
           onPostReview={review.open}
           onReload={refresh}
           onBack={openOverview}
@@ -287,7 +287,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
       ) : null}
       {isStopOpen ? <AutomationStopSheet busy={busy} error={stopError} onConfirm={(reason) => void stopAutomation(reason)} onClose={() => setStopOpen(false)} /> : null}
       {pause.open ? (
-        <PauseDialog key={pause.open.commandId} eventId={pause.open.eventId} endsAtMs={pause.open.endsAtMs} isExpiring={pause.open.isExpiring} isPhone={isPhone} busy={busy} onExtend={pause.extend} onResume={pause.resume} onClose={pause.close} />
+        <PauseDialog key={pause.open.commandId} eventId={pause.open.eventId} endsAtMs={pause.open.endsAtMs} isExpiring={pause.open.isExpiring} hold={pause.open.hold} isPhone={isPhone} busy={busy} onExtend={pause.extend} onResume={pause.resume} onClose={pause.close} />
       ) : null}
       {detail ? <CommandDialogs detail={detail} role={viewRole} layout={layout} myAccountId={myAccountId} busy={busy} decisions={decisions} review={review} /> : null}
       <AutoResumePrompt onSetTarget={canSetTarget ? setTargetInstead : null} />

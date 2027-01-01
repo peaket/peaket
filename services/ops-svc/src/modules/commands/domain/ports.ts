@@ -3,6 +3,7 @@
 import type { Command, CommandDeliveryView, CommandExecutionActor, CommandExecutionResult, CommandIdempotency, CommandState, CommandType, NewCommand } from './command.js';
 import type { EffectMeasurement, TimeRange } from './command-effect.js';
 import type { StopImpact, StopRange } from './stop-impact.js';
+import type { PauseReleaseHold } from './pause-release.js';
 import type { PostReviewAlertKind, PostReviewRow, PostReviewWriter } from './post-review.js';
 
 export interface CommandListQuery {
@@ -70,6 +71,8 @@ export interface CommandPatch {
   /** 지금 보내는 제어 판 번호와 그 판을 보내기 시작한 시각(ADR-0365 결정 1·4) */
   readonly controlVersion?: number | null;
   readonly controlSentAtMs?: number | null;
+  /** 명령 2를 열지 못한 까닭(ADR-0721) */
+  readonly releaseHold?: PauseReleaseHold | null;
   readonly nowMs: number;
 }
 
@@ -378,7 +381,7 @@ export interface CancelledEventGuard {
 }
 
 /** 되돌림·연장을 보낸 결과(ADR-0340 결정 5). 실패면 명령은 ACKED·원래 만료 그대로다 */
-export type CommandSendResult = { readonly status: 'ACKED'; readonly ackedAtMs?: number } | { readonly status: 'FAILED'; readonly error: string };
+export type CommandSendResult = { readonly status: 'ACKED'; readonly ackedAtMs?: number; /** 제어 gRPC로 보낸 판 */ readonly controlVersion?: number } | { readonly status: 'FAILED'; readonly error: string };
 
 /** 승인된 명령을 실제 대상에 실행하는 포트. 카탈로그 명령의 전송은 OPS-300·310이 잇는다 */
 export interface CommandExecutor {
@@ -392,8 +395,10 @@ export interface CommandExecutor {
 /** 운영 명령 지표(ops_command_dry_run_unavailable_total{type,key}) */
 export interface CommandSignals {
   dryRunUnavailable(type: CommandType, key: string): void;
+  /** 끝날 시각이 지났지만 멈춘 채 둔 회차 전부(ops_admission_pause_held{event_id}). 빠진 회차는 지운다 */
+  pausesHeld(eventIds: readonly string[]): void;
 }
-export const noCommandSignals: CommandSignals = { dryRunUnavailable: () => undefined };
+export const noCommandSignals: CommandSignals = { dryRunUnavailable: () => undefined, pausesHeld: () => undefined };
 
 /**
  * 보안 사건 로그(정규 로그 한 줄). 사람 이름·관리 계정 ID는 싣지 않는다.

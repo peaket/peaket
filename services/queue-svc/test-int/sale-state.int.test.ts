@@ -85,8 +85,8 @@ test('대기상태파일읽기는_notice의제어칸(paused·suspended·banner)�
   const r = new RedisStateSnapshots(redis);
   const snap = await r.read(eventId);
   expect(snap.notice).toEqual({ soldOutTiers: [], paused: true, suspended: false, stateDegraded: false, banner: '안내' });
-  expect(snap.admit).toEqual({ paused: true, untilMs: 1893456000000 });
-  expect((await r.read(newEvent())).admit).toEqual({ paused: false, untilMs: null });
+  expect(snap.admit).toEqual({ paused: true });
+  expect((await r.read(newEvent())).admit).toEqual({ paused: false });
 
   expect(await r.readPlatform()).toEqual({ paused: false, suspended: false, stateDegraded: false });
   const pk = keys.notice(PLATFORM_SCOPE);

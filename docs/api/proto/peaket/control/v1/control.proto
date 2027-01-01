@@ -33,7 +33,7 @@ enum ControlKind {
   CONTROL_KIND_UNSPECIFIED = 0;
   // 명령 1 동시 입장 목표 조정(admission-ctrl)
   CONTROL_KIND_ADMISSION_TARGET = 1;
-  // 명령 2 입장 일시정지(admission-ctrl, 만료 있음)
+  // 명령 2 입장 일시정지(admission-ctrl). 끝날 시각이 지나도 풀기가 올 때까지 멈춘 채다(ADR-0721)
   CONTROL_KIND_ADMISSION_PAUSE = 2;
   // 명령 3 판매 일시정지(admission-ctrl·purchase-svc·queue-svc, 만료 없음)
   CONTROL_KIND_SALE_PAUSE = 3;

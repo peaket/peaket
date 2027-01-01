@@ -21,6 +21,7 @@ import {
   type CommandExecutionResult,
   type CommandExecutor,
   type CommandSendResult,
+  type CoreMetrics,
   type ProtectedRangeList,
 } from '../src/modules/commands/index.js';
 import { reauthKit, type ReauthKit } from './admin-support.js';
@@ -67,6 +68,9 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
+/** 핵심 지표가 모두 정상(C-T81이 정상이 아닐 때를 본다) */
+const HEALTHY: CoreMetrics = { healthy: async () => new Map((['SERVERS', 'DATASTORES', 'PAYMENT_PROVIDER', 'ERROR_RATE', 'INCIDENTS'] as const).map((key) => [key, true])) };
+
 /** 시험마다 새 서비스(메모리 조립). 실행 포트는 받은 명령 ID만 적고 ACKED를 준다(카탈로그 명령의 성공은 ACKED, ADR-0340 결정 1) */
 async function harness(o: { protectedRanges?: ProtectedRangeList; result?: (c: Command) => CommandExecutionResult } = {}): Promise<Harness> {
   const clock = fakeClock({ now: NOW });
@@ -93,7 +97,7 @@ async function harness(o: { protectedRanges?: ProtectedRangeList; result?: (c: C
       executor,
       auditChain: audit,
       adminAccounts: { identity: new UnavailableAdminIdentity(), reauth: kit.verifier },
-      ...(o.protectedRanges ? { commandExtras: { protectedRanges: o.protectedRanges } } : {}),
+      commandExtras: { pauseRelease: { metrics: HEALTHY }, ...(o.protectedRanges ? { protectedRanges: o.protectedRanges } : {}) },
     }),
     env: { PEAKET_ENV: 'ci' },
     clock,
@@ -699,7 +703,7 @@ describe('되돌리기·연장·자동 만료(OPS-260, ADR-0340 결정 5)', () =
     expect((await h.post(`/v1/ops/commands/${id}/reversions`, op, { reason: '또' })).statusCode).toBe(409);
   });
 
-  test('OPS-260 명령 2는 첫 ack + 10분에 만료되고, 만료 전 연장은 지금 + 10분이며(실패면 만료 그대로·502), 만료 − 1ms에는 아니고 만료 시각에 AUTO_EXPIRED(SYSTEM)다', async () => {
+  test('OPS-260 명령 2는 첫 ack + 10분에 만료되고, 만료 전 연장은 지금 + 10분이며(실패면 만료 그대로·502), 만료 − 1ms에는 아니고 만료 시각에 지표가 정상이면 풀기를 보낸 뒤 AUTO_EXPIRED(SYSTEM)다', async () => {
     const h = await harness();
     const op = h.identity.ops('operator');
     const eventId = randomUUID();
@@ -715,9 +719,10 @@ describe('되돌리기·연장·자동 만료(OPS-260, ADR-0340 결정 5)', () =
     const extended = await h.post(`/v1/ops/commands/${id}/extensions`, op, { reason: '연장' });
     expect([extended.statusCode, json(extended).expiresAt]).toEqual([200, iso(NOW + 4 * MIN + 10 * MIN)]);
     const expiry = NOW + 14 * MIN;
-    expect(await h.maintain.runOnce(expiry - 1)).toMatchObject({ autoExpired: 0 });
+    expect(await h.maintain.runOnce(expiry - 1)).not.toHaveProperty('pausesReleased');
     expect((await h.store.find(id))?.state).toBe('ACKED');
-    expect(await h.maintain.runOnce(expiry)).toMatchObject({ autoExpired: 1 });
+    expect(await h.maintain.runOnce(expiry)).toMatchObject({ pausesReleased: 1 });
+    expect(h.calls.revert).toEqual([id]);
     expect((await h.store.find(id))?.state).toBe('AUTO_EXPIRED');
     expect(h.store.eventsOf(id).at(-1)).toMatchObject({ type: 'AUTO_EXPIRED', actorRef: SYSTEM_REF, actorRole: 'system' });
     // 끝난 명령은 연장하지 못한다

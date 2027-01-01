@@ -26,6 +26,7 @@ import { degradedAuditOf } from './degraded-modes.js';
 import { settingDraftOf, settingExpiryMs, settingLedgerKindOf, settingReceiverOf, type SettingPhase } from './setting-commands.js';
 import { settingMessageKey } from './setting-commands.js';
 import type { CommandDecision, CommandWriter, NewCommandEvent } from './ports.js';
+import { isPauseDue, sameProblems, type PauseReleaseProblem } from './pause-release.js';
 import { isPostReviewType, POST_REVIEW_DUE_MS } from './post-review.js';
 
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -397,10 +398,10 @@ export type ExtendStart =
   | { readonly status: 'ROLE_FORBIDDEN' }
   | { readonly status: 'DISPATCH'; readonly command: Command; readonly expiresAtMs: number; readonly actorRef: string; readonly actorRole: string };
 
-/** 연장 요청(명령 2만, ACKED이고 만료 전, ADR-0340 결정 5). 새 만료 = 지금 + 10분. EXTENDED를 남기고 부르는 쪽이 보낸다 */
+/** 연장 요청(명령 2만, ACKED, ADR-0340 결정 5). 끝날 시각이 지나 멈춘 채 둔 동안에도 된다(ADR-0721). 새 만료 = 지금 + 10분. EXTENDED를 남기고 부르는 쪽이 보낸다 */
 export async function writeExtendStart(w: CommandWriter, q: { accountId: string; role: string; reason: string; nowMs: number }): Promise<ExtendStart> {
   const c = w.current;
-  if (c.type !== 'ADMISSION_PAUSE' || c.state !== 'ACKED' || c.expiresAtMs === undefined || q.nowMs >= c.expiresAtMs) return { status: 'NOT_EXTENDABLE' };
+  if (c.type !== 'ADMISSION_PAUSE' || c.state !== 'ACKED' || c.expiresAtMs === undefined) return { status: 'NOT_EXTENDABLE' };
   if (!requesterRolesOf(c.type).includes(q.role)) return { status: 'ROLE_FORBIDDEN' };
   const expiresAtMs = q.nowMs + SAFETY_LIMITS.admissionPauseMs;
   const ref = await w.actor('ACTOR', c.round ?? 0, q.accountId, q.nowMs);
@@ -415,7 +416,7 @@ export async function writeExtendResult(w: CommandWriter, q: { ok: boolean; erro
   if (q.ok && c.state === 'ACKED') {
     await w.audit('COMMAND_EXTEND_ACKED', { actorRef: q.actorRef, expiresAt: iso(q.expiresAtMs) }, q.nowMs);
     await w.event({ type: 'EXTEND_ACKED', actorRef: SYSTEM_ACTOR_REF, actorRole: SYSTEM_ROLE, reason: c.reason, ackedAtMs: q.ackedAtMs ?? q.nowMs, detail: { expiresAt: iso(q.expiresAtMs) }, nowMs: q.nowMs });
-    await w.patch({ expiresAtMs: q.expiresAtMs, nowMs: q.nowMs });
+    await w.patch({ expiresAtMs: q.expiresAtMs, releaseHold: null, nowMs: q.nowMs });
     return true;
   }
   const error = q.ok ? 'state-changed' : (q.error ?? 'extend-failed');
@@ -433,6 +434,23 @@ export async function writeAutoExpired(w: CommandWriter, q: { reason: string; no
   await w.event({ type: 'AUTO_EXPIRED', actorRef: SYSTEM_ACTOR_REF, actorRole: SYSTEM_ROLE, reason: q.reason, nowMs: q.nowMs });
   await w.patch({ state: to, nowMs: q.nowMs });
   return true;
+}
+
+/**
+ * 끝날 시각이 지난 명령 2를 열지 못해 멈춘 채 둔다(ADR-0721). 처음 한 번만 사건과 감사를 남기고, 까닭이 바뀌면 까닭만 고친다.
+ * 그사이 사람이 늘리거나 풀었으면 하지 않는다
+ */
+export async function writeReleaseHeld(w: CommandWriter, q: { problems: readonly PauseReleaseProblem[]; nowMs: number }): Promise<void> {
+  const c = w.current;
+  if (!isPauseDue(c, q.nowMs)) return;
+  const held = c.releaseHold;
+  if (held && sameProblems(held.problems, q.problems)) return;
+  const detail = { problems: q.problems };
+  if (!held) {
+    await w.audit('COMMAND_RELEASE_HELD', detail, q.nowMs);
+    await w.event({ type: 'RELEASE_HELD', actorRef: SYSTEM_ACTOR_REF, actorRole: SYSTEM_ROLE, reason: 'release-held', detail, nowMs: q.nowMs });
+  }
+  await w.patch({ releaseHold: { sinceMs: held?.sinceMs ?? q.nowMs, problems: q.problems }, nowMs: q.nowMs });
 }
 
 /** 실행 뒤 비교(ADR-0340 결정 3). 때가 됐을 때만 DRY_RUN_COMPARED(예측·실제·센 시각·차이)를 남기고 비교 때를 비운다. 적었으면 참 */

@@ -13,7 +13,7 @@ export const OpsControl = zod.object({
   "inputStaleKinds": zod.array(zod.string()).optional().describe('없는 입력 이름(downstream_latency·downstream_errors·seat_store·budget_burn 등, admission-ctrl inputStaleKinds)'),
   "targetNow": zod.int().optional().describe('지금 쓰는 동시 입장 목표'),
   "budgetHoldAt": zod.iso.datetime({"offset":true}).optional().describe('버짓 연동 감축으로 자동 증액을 멈춘 시각'),
-  "pausedUntil": zod.iso.datetime({"offset":true}).optional().describe('저절로 풀리는 입장 일시정지(명령 2)의 끝 시각. 사람이 풀어야 하는 정지(판매 일시정지·판매 중지)가 함께 걸렸으면 없다'),
+  "pausedUntil": zod.iso.datetime({"offset":true}).optional().describe('입장 일시정지(명령 2)의 끝날 시각. 이때 핵심 지표가 정상이면 풀고, 지났는데도 kind가 paused면 정상이 아니라 멈춘 채 둔 것이다(ADR-0721). 사람이 풀어야 하는 정지(판매 일시정지·판매 중지)가 함께 걸렸으면 없다'),
   "lastDecrease": zod.object({
   "reason": zod.string().optional(),
   "journey": zod.string().optional(),

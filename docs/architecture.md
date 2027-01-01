@@ -2363,7 +2363,7 @@ ADR-0062(미정 항목 추천 적용, 결정 52개)
 | 12 굿즈·부가 상품 취소·반품(K20) | docs/planning/03 §1.4·§2.13 | ADR-0107(굿즈 주문 Created → Expired, 재고 예약 유효 시간) |
 | 13 판매자 제3자 제공 동의(K5, SCR-011) | docs/security/data-classification.md '개인정보 상세 목록', docs/planning/04 §3.1 | — |
 | 14 부스 재발급 대조 동의(K5) | docs/design/d5 §5.13, docs/features/offline-gate.md §9.1 | — |
-| 15 명령 2 입장 일시정지는 10분 뒤 자동 만료(K10) | docs/features/control-tower.md §3, docs/design/d5 §7.3 | — |
+| 15 명령 2 입장 일시정지는 10분 뒤 정상일 때만 자동 만료(K10, ADR-0721) | docs/features/control-tower.md §3, docs/design/d5 §7.3 | — |
 | 16 명령 3 판매 일시정지의 범위(K10) | docs/features/control-tower.md §3, docs/features/seat-hold.md §3 | ADR-0095(명령 3은 commander 1인이 바로 실행, 재개만 2인) |
 | 17 명령 11 사후 검토 보고서(K10) | docs/features/control-tower.md §3·§6 | ADR-0095(판매 일시정지에도 사후 검토 보고서) |
 | 18 대기실 공지 템플릿(명령 7) | docs/design/d5 §7.16 | — |

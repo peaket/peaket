@@ -1,5 +1,6 @@
 // SCR-030 운영 명령 목록의 화면 모델(BAT-465 GAT-300·GAT-310, d5 §7.3).
 // API 값을 화면 표기로 바꾸는 순수 함수만 둔다. 실제 호출은 command-sync.ts·command-actions.ts가 @peaket/api-client로 한다.
+import type { CommandReleaseHold } from '@peaket/api-client/model';
 import { COMMAND_STATES, COMMAND_TYPES, typeLabel, type CommandStateValue } from '@/entities/command';
 
 export interface RawCommand {
@@ -16,6 +17,8 @@ export interface RawCommand {
   ackedAt?: string | null;
   /** 만료가 있는 명령(2·4·8)의 만료 시각. 명령 2는 연장하면 바뀐다 */
   expiresAt?: string | null;
+  /** 명령 2를 끝날 시각에 열지 않고 멈춘 채 둔 까닭 */
+  releaseHold?: CommandReleaseHold;
   approvalExpiresAt?: string | null;
   approvals?: readonly string[];
   attempts?: number;
@@ -34,6 +37,7 @@ export interface CommandRow {
   createdAt: string;
   executedAt?: string;
   expiresAt?: string;
+  releaseHold?: CommandReleaseHold;
 }
 
 export interface CommandPage {
@@ -56,6 +60,7 @@ export function mapCommandList(raw: { items?: readonly RawCommand[]; nextCursor?
         ...(c.eventId ? { eventId: c.eventId } : {}),
         ...(c.executedAt ? { executedAt: c.executedAt } : {}),
         ...(c.expiresAt ? { expiresAt: c.expiresAt } : {}),
+        ...(c.releaseHold ? { releaseHold: c.releaseHold } : {}),
       } satisfies CommandRow,
     ];
   });

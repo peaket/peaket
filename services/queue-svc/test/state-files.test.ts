@@ -185,12 +185,10 @@ describe('판매 상태(HOT-010, ADR-0214)', () => {
     expect(statusOf(snap({ seq: 1 }), T, { banner: '전체 공지', nextNotice: next(T + 60_000) }).nextNotice).toEqual(next(T + 60_000));
   });
 
-  test('BAS-042_admissionPaused는_ctl의admitPaused가켜졌고만료전일때만참이다(리더와같은규칙)', () => {
+  test('BAS-042_admissionPaused는_ctl의admitPaused가켜졌을때만참이다(리더와같은규칙)', () => {
     expect(statusOf(snap({ seq: 1 })).admissionPaused).toBe(false);
-    expect(statusOf(snap({ seq: 1, admit: { paused: true, untilMs: null } })).admissionPaused).toBe(true);
-    expect(statusOf(snap({ seq: 1, admit: { paused: true, untilMs: T + 1 } })).admissionPaused).toBe(true);
-    expect(statusOf(snap({ seq: 1, admit: { paused: true, untilMs: T } })).admissionPaused).toBe(false);
-    expect(statusOf(snap({ seq: 1, admit: { paused: false, untilMs: null } })).admissionPaused).toBe(false);
+    expect(statusOf(snap({ seq: 1, admit: { paused: true } })).admissionPaused).toBe(true);
+    expect(statusOf(snap({ seq: 1, admit: { paused: false } })).admissionPaused).toBe(false);
   });
 
   test('XO-T8 ① 추가 오픈 앞의 멈춤 구간에만 입장 멈춤과 추가 오픈 시각을 함께 싣는다(ADR-0707)', () => {
@@ -226,7 +224,7 @@ describe('판매 상태(HOT-010, ADR-0214)', () => {
   });
 
   test('[ASVS v5.0.0-14.3.2] 판매상태·매진등급·공지·입장일시정지를더해도_공개파일은회차값만싣는다', () => {
-    const f = statusOf(snap({ seq: 1, notice: { saleState: 'ON_SALE', soldOutTiers: ['R'], banner: '안내' }, admit: { paused: true, untilMs: null } }));
+    const f = statusOf(snap({ seq: 1, notice: { saleState: 'ON_SALE', soldOutTiers: ['R'], banner: '안내' }, admit: { paused: true } }));
     expect(Object.keys(f).sort()).toEqual(
       ['admissionPaused', 'banner', 'generatedAtMs', 'pollHintMs', 'removedBeforeSegment', 'removedBitmap', 'removedUpToServing', 'saleStatus', 'serving', 'servingRate', 'servingSteps', 'soldOutTiers'].sort(),
     );

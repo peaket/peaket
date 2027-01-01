@@ -54,17 +54,18 @@ test('SCR-031 ⑨-4 그 시각에 걸려 있는 경보는 시작한 순간부터
   assert.deepEqual(firingAt(T0 + 10 * MIN), ['b']);
 });
 
-test('SCR-031 ⑨-5 명령은 적용된 때부터 되돌림·만료까지 걸려 있다. 한 번 하면 끝인 명령과 적용되지 않은 명령은 세지 않는다', () => {
+test('SCR-031 ⑨-5 명령은 적용된 때부터 되돌림·만료까지 걸려 있다. 입장 일시정지는 끝날 시각이 지나도 풀릴 때까지다(ADR-0721). 한 번 하면 끝인 명령과 적용되지 않은 명령은 세지 않는다', () => {
   const held = heldCommandsOf([
     command('stop', 0),
     command('reverted', 1, { state: 'REVERTED', updatedAt: at(7) }),
-    command('expiring', 2, { type: 'ADMISSION_PAUSE', expiresAt: at(12) }),
+    command('expiring', 2, { type: 'LOG_LEVEL', expiresAt: at(12) }),
+    command('held', 2, { type: 'ADMISSION_PAUSE', expiresAt: at(12) }),
     command('target', 3, { type: 'ADMISSION_TARGET' }),
     command('once', 4, { type: 'SALE_STOP', state: 'SUCCEEDED' }),
     command('failed', 5, { state: 'FAILED' }),
     command('waiting', 6, { state: 'PENDING_APPROVAL', executedAt: null, ackedAt: null }),
   ]);
-  assert.deepEqual(held.map((c) => [c.commandId, minutes(c.fromMs), minutes(c.toMs)]), [['stop', 0, null], ['reverted', 1, 7], ['expiring', 2, 12], ['target', 3, 18]]);
+  assert.deepEqual(held.map((c) => [c.commandId, minutes(c.fromMs), minutes(c.toMs)]), [['stop', 0, null], ['reverted', 1, 7], ['expiring', 2, 12], ['held', 2, null], ['target', 3, 18]]);
 });
 
 test('SCR-031 ⑨-6 뒤에 낸 같은 회차의 명령이 앞의 것을 덮으면 앞의 것은 거기서 끝난다. 다른 회차의 것은 덮지 않는다', () => {

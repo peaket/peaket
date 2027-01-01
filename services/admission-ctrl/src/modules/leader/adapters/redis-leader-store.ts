@@ -133,9 +133,11 @@ export class RedisLeaderStore implements LeaderStore {
     const operator = { value: t, untilMs: int(until), resumeAtMs: int(resumeAt) };
     const manualEndedAt = int(memory.manualEndedAt);
     // 입장 일시정지·판매 일시정지(명령 3)·판매 중지 가운데 하나라도 참이면 serving 전진을 멈춘다(ADR-0123)
+    // 입장 일시정지는 끝날 시각이 지나도 풀기가 올 때까지 이어진다. 지표를 보고 푸는 것은 ops-svc나 사람이다(ADR-0721)
+    const admit = admitPaused === '1';
     const au = int(admitUntil);
-    const admit = admitPaused === '1' && (au === null || nowMs < au);
-    return { ...(t !== null && isManualFixed(operator, manualEndedAt, nowMs) ? { target: t } : {}), paused: admit || salePaused === '1' || suspended === '1', operator, memory, ...pgOf(pgKey ?? null, pgTps ?? null) };
+    const pauseOverdueMs = admit && au !== null && nowMs >= au ? nowMs - au : undefined;
+    return { ...(t !== null && isManualFixed(operator, manualEndedAt, nowMs) ? { target: t } : {}), paused: admit || salePaused === '1' || suspended === '1', ...(pauseOverdueMs !== undefined ? { pauseOverdueMs } : {}), operator, memory, ...pgOf(pgKey ?? null, pgTps ?? null) };
   }
 
   async platformControl(): Promise<{ autoStopped: boolean; allPaused: boolean; pgKey?: string; pgTps?: number }> {

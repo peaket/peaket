@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { AuditRecordRef } from '../../audit/index.js';
 import type { CommandEffect } from '../domain/command-effect.js';
 import { COMMAND_STATES, COMMAND_TYPES, REVERT_APPROVER_ROLES, approverRolesOf, type Command } from '../domain/command.js';
+import { PAUSE_RELEASE_PROBLEM_KEYS } from '../domain/pause-release.js';
 import { runbookCommandLine } from '../domain/runbook-command-line.js';
 
 export const CommandIdParams = z.object({ commandId: z.uuid() }).strict();
@@ -59,6 +60,8 @@ export const CommandView = z.object({
   canApprove: z.boolean(),
   /** 명령 3·11 사후 검토 보고서 작성 기한(ADR-0349 결정 7, openapi CommandState.postReviewDueAt) */
   postReviewDueAt: z.string().nullable().optional(),
+  /** 명령 2를 끝날 시각에 열지 못한 까닭(openapi CommandReleaseHold, ADR-0721) */
+  releaseHold: z.object({ since: z.string(), problems: z.array(z.object({ key: z.enum(PAUSE_RELEASE_PROBLEM_KEYS), status: z.enum(['BAD', 'UNKNOWN']) })) }).optional(),
   /** 전파 상태(openapi CommandState.delivery, 상세에만, F-02-1 ADR-0365 결정 4) */
   delivery: z
     .object({ kind: z.enum(['ACK', 'APPLY_CHECK']), ackedCount: z.number(), targetCount: z.number(), unackedTargets: z.array(z.string()), applyStatus: z.string().nullable().optional() })
@@ -111,6 +114,7 @@ export const baseViewOf = (c: Command, me?: Principal): z.output<typeof CommandB
   ...(c.result !== undefined ? { result: c.result } : {}),
   canApprove: canApproveOf(c, me),
   ...(c.postReviewDueAtMs !== undefined ? { postReviewDueAt: new Date(c.postReviewDueAtMs).toISOString() } : {}),
+  ...(c.state === 'ACKED' && c.releaseHold !== undefined ? { releaseHold: { since: new Date(c.releaseHold.sinceMs).toISOString(), problems: c.releaseHold.problems.map((p) => ({ ...p })) } } : {}),
 });
 export const auditRecordsViewOf = (records: readonly AuditRecordRef[] | undefined): Pick<z.output<typeof CommandView>, 'auditRecords'> =>
   records === undefined ? {} : { auditRecords: records.map(({ createdAtMs, ...r }) => ({ ...r, createdAt: new Date(createdAtMs).toISOString() })) };

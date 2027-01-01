@@ -3,6 +3,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { idempotencyKeyReused, IDEMPOTENCY_RETENTION_MS } from '@peaket/platform';
 import type { AuditChain } from '../../audit/audit.js';
+import type { PauseReleaseHold } from '../domain/pause-release.js';
 import { AUTO_EXPIRE_TYPES, SALE_STOP_IN_FLIGHT_STATES, type Command, type CommandIdempotency, type CommandState, type CommandType, type NewCommand } from '../domain/command.js';
 import { planCreation } from '../domain/command-writes.js';
 import {
@@ -55,6 +56,7 @@ interface MemRow {
   result?: Record<string, unknown>;
   controlVersion?: number;
   controlSentAtMs?: number;
+  releaseHold?: PauseReleaseHold;
 }
 
 /** 시험이 읽는 사건 한 줄(command_event와 같은 칸) */
@@ -230,6 +232,7 @@ export class MemoryCommandStore extends CommandStoreBase {
       ...(postReviewDueAtMs !== undefined ? { postReviewDueAtMs } : {}),
       ...(r.controlVersion !== undefined ? { controlVersion: r.controlVersion } : {}),
       ...(r.controlSentAtMs !== undefined ? { controlSentAtMs: r.controlSentAtMs } : {}),
+      ...(r.releaseHold !== undefined ? { releaseHold: r.releaseHold } : {}),
     };
   }
 
@@ -393,7 +396,7 @@ export class MemoryCommandStore extends CommandStoreBase {
       },
       async patch(p: CommandPatch) {
         if (p.state !== undefined) draft.state = p.state;
-        const optional = <K extends 'approvalExpiresAtMs' | 'expiresAtMs' | 'compareDueAtMs' | 'executedAtMs' | 'lastError' | 'result' | 'controlVersion' | 'controlSentAtMs'>(k: K, v: MemRow[K] | null | undefined) => {
+        const optional = <K extends 'approvalExpiresAtMs' | 'expiresAtMs' | 'compareDueAtMs' | 'executedAtMs' | 'lastError' | 'result' | 'controlVersion' | 'controlSentAtMs' | 'releaseHold'>(k: K, v: MemRow[K] | null | undefined) => {
           if (v === undefined) return;
           if (v === null) delete draft[k];
           else draft[k] = v;
@@ -406,6 +409,7 @@ export class MemoryCommandStore extends CommandStoreBase {
         optional('result', p.result);
         optional('controlVersion', p.controlVersion);
         optional('controlSentAtMs', p.controlSentAtMs);
+        optional('releaseHold', p.releaseHold);
         if (p.attempts !== undefined) draft.attempts = p.attempts;
         if (p.round !== undefined) draft.round = p.round;
         draft.updatedAtMs = p.nowMs;

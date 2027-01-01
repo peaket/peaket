@@ -12,6 +12,7 @@ import { appendAuditIn } from '../../../audit/audit.js';
 import { CommandStoreBase, decodeCursor, encodeCursor } from '../command-store-base.js';
 import { publishSetting } from '../settings-outbox.js';
 import type { SettingChange } from '../../domain/ports.js';
+import type { PauseReleaseHold } from '../../domain/pause-release.js';
 import type { PostReviewAlertKind, PostReviewRow, PostReviewWriter } from '../../domain/post-review.js';
 import type { CommandTimelineEntry } from '../../domain/ports.js';
 import { DbPostReviewWriter, postReviewRowOf, postReviewsDueOf, postReviewsToOpenOf, timelineOfDb } from './drizzle-post-reviews.js';
@@ -42,6 +43,8 @@ interface Row {
   /** 지금 보내는 제어 판과 보내기 시작한 시각(마이그레이션 0025, ADR-0365 결정 1·4) */
   control_version?: number | string | null;
   control_sent_at?: Date | string | null;
+  /** 명령 2를 열지 못한 까닭(마이그레이션 0166, ADR-0721) */
+  release_hold?: PauseReleaseHold | string | null;
 }
 
 /** 같은 사람 두 번·요청자 본인 승인을 막는 부분 유일 색인(마이그레이션 0021) */
@@ -88,6 +91,7 @@ const toCommand = (r: Row, extra: { approvals?: readonly string[]; revertRequest
   ...(r.post_review_due_at !== undefined && r.post_review_due_at !== null ? { postReviewDueAtMs: ms(r.post_review_due_at)! } : {}),
   ...(r.control_version !== undefined && r.control_version !== null ? { controlVersion: Number(r.control_version) } : {}),
   ...(r.control_sent_at !== undefined && r.control_sent_at !== null ? { controlSentAtMs: ms(r.control_sent_at)! } : {}),
+  ...(r.release_hold !== undefined && r.release_hold !== null ? { releaseHold: json(r.release_hold) } : {}),
 });
 
 /** 글자 칸을 UUID로 읽는다(옛 행의 글자 값은 null이 되어 결합에서 빠진다). 대응 표 기본 키 색인을 쓰게 한다 */
@@ -212,6 +216,7 @@ class DbCommandWriter implements CommandWriter {
     if (p.round !== undefined) sets.push(sql`round = ${p.round}::smallint`);
     if (p.controlVersion !== undefined) sets.push(sql`control_version = ${p.controlVersion}::bigint`);
     if (p.controlSentAtMs !== undefined) sets.push(sql`control_sent_at = ${at(p.controlSentAtMs)}::timestamptz`);
+    if (p.releaseHold !== undefined) sets.push(sql`release_hold = ${p.releaseHold === null ? null : JSON.stringify(p.releaseHold)}::jsonb`);
     await this.tx.execute(sql`update ops_command set ${sql.join(sets, sql`, `)} where id = ${this.#current.commandId}::uuid`);
     const c = { ...this.#current } as Record<string, unknown>;
     const opt = (k: string, v: unknown) => {
@@ -228,6 +233,7 @@ class DbCommandWriter implements CommandWriter {
     opt('result', p.result);
     opt('controlVersion', p.controlVersion);
     opt('controlSentAtMs', p.controlSentAtMs);
+    opt('releaseHold', p.releaseHold);
     if (p.attempts !== undefined) c.attempts = p.attempts;
     if (p.round !== undefined) c.round = p.round;
     c.updatedAtMs = p.nowMs;

@@ -11,6 +11,7 @@
  */
 import * as zod from 'zod';
 
+
 export const commandStatePageItemsItemEffectOneBeforeBlockedRatioMin = 0;
 export const commandStatePageItemsItemEffectOneBeforeBlockedRatioMax = 1;
 
@@ -88,6 +89,13 @@ export const CommandStatePage = zod.object({
 }).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
   "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "releaseHold": zod.object({
+  "since": zod.iso.datetime({"offset":true}).describe('멈춘 채 두기 시작한 시각'),
+  "problems": zod.array(zod.object({
+  "key": zod.enum(['SERVERS', 'DATASTORES', 'PAYMENT_PROVIDER', 'ERROR_RATE', 'INCIDENTS', 'READINESS', 'SENDING']).describe('SERVERS 대기·구매·결제 서버, DATASTORES 저장소, PAYMENT_PROVIDER 결제사, ERROR_RATE 입장부터 결제까지의 실패 비율, INCIDENTS 걸린 SEV1 경보, READINESS 진행 불가로 판정한 판매 전 점검의 필수 항목, SENDING 여는 명령이 입장 제어에 닿지 않음'),
+  "status": zod.enum(['BAD', 'UNKNOWN']).describe('BAD는 나쁜 값을 읽었다. UNKNOWN은 읽지 못했다')
+})).min(1)
+}).optional().describe('명령 2만: 끝날 시각이 지났는데 정상이 아니라 멈춘 채 둔 까닭. 아직 끝날 시각이 아니거나 이미 풀렸으면 없다(ADR-0721)'),
   "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
   "delivery": zod.object({
   "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),

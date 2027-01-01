@@ -12,6 +12,8 @@ export interface ControlEvent {
   suppressed: number;
   ignored: Journey[];
   staleKinds: string[];
+  /** 입장 일시정지가 끝날 시각을 지난 시간(지나지 않았으면 없다) */
+  pauseOverdueMs?: number;
 }
 
 export class LeaderMetrics {
@@ -35,6 +37,7 @@ export class LeaderMetrics {
 
   readonly #slots = new Gauge({ name: 'admission_slots_used', help: '예매 단계 지금 인원(입장 자리 수, 지난 자리를 뺀 값)', labelNames: ['event_id'] as const, registers: [] });
   readonly #target = new Gauge({ name: 'admission_target', help: '지금 쓰는 동시 입장 목표(결제사·합산 나누기 뒤, targetNow와 같다)', labelNames: ['event_id'] as const, registers: [] });
+  readonly #pauseOverdue = new Gauge({ name: 'admission_pause_overdue_seconds', help: '입장 일시정지가 끝날 시각을 지났는데 풀리지 않은 시간(초). 지나지 않았으면 0', labelNames: ['event_id'] as const, registers: [] });
   readonly #stale = new Gauge({ name: 'admission_control_input_stale', help: '제어 입력 없음(입력별 1/0)', labelNames: ['event_id', 'input'] as const, registers: [] });
   readonly #decrease = new Counter({ name: 'admission_target_decrease_total', help: '동시 입장 목표 감축 수(사유별, 예산 감축은 여정 포함)', labelNames: ['reason', 'journey'] as const, registers: [] });
   readonly #suppressed = new Counter({ name: 'admission_decrease_suppressed_total', help: '감축 확인 시간 동안 막은 AIMD 감축 수', registers: [] });
@@ -45,13 +48,14 @@ export class LeaderMetrics {
   readonly #shadowTarget = new Gauge({ name: 'admission_shadow_target', help: '그림자가 같은 입력으로 계산한 AIMD 목표', labelNames: ['event_id'] as const, registers: [] });
 
   register(registry: Registry): this {
-    for (const m of [this.#inFlight, this.#ratio, this.#soon, this.#dropped, this.#loop, this.#leader, this.#fenced, this.#leaseFailures, this.#publish, this.#seedReveal, this.#beaconStopped, this.#rootDisclose, this.#rb35, this.#arrivalSlots, this.#arrivalNumbers, this.#slots, this.#target, this.#stale, this.#decrease, this.#suppressed, this.#ignored, this.#autoActions, this.#openGaps, this.#shadowDiff, this.#shadowTarget]) registry.registerMetric(m);
+    for (const m of [this.#inFlight, this.#ratio, this.#soon, this.#dropped, this.#loop, this.#leader, this.#fenced, this.#leaseFailures, this.#publish, this.#seedReveal, this.#beaconStopped, this.#rootDisclose, this.#rb35, this.#arrivalSlots, this.#arrivalNumbers, this.#slots, this.#target, this.#pauseOverdue, this.#stale, this.#decrease, this.#suppressed, this.#ignored, this.#autoActions, this.#openGaps, this.#shadowDiff, this.#shadowTarget]) registry.registerMetric(m);
     return this;
   }
 
   /** 한 주기의 자동 제어 결과(입력 없음·감축·막은 감축·무시한 예산 신호) */
   control(eventId: string, e: ControlEvent): void {
     this.#target.set({ event_id: eventId }, e.target);
+    this.#pauseOverdue.set({ event_id: eventId }, (e.pauseOverdueMs ?? 0) / 1000);
     const stale = new Set(e.staleKinds);
     for (const input of INPUT_KINDS) this.#stale.set({ event_id: eventId, input }, stale.has(input) ? 1 : 0);
     for (const d of e.decreases) this.#decrease.inc({ reason: d.reason, journey: d.journey ?? '' });
@@ -113,6 +117,8 @@ export class LeaderMetrics {
 
   leader(v: boolean): void {
     this.#leader.set(v ? 1 : 0);
+    // 리더를 내려놓은 파드의 옛 값이 담당자를 계속 부르지 않게 지운다
+    if (!v) this.#pauseOverdue.reset();
   }
 
   fenced(): void {
@@ -134,6 +140,7 @@ export class LeaderMetrics {
     this.#ratio.remove({ event_id: eventId });
     this.#slots.remove({ event_id: eventId });
     this.#target.remove({ event_id: eventId });
+    this.#pauseOverdue.remove({ event_id: eventId });
     this.#shadowDiff.remove({ event_id: eventId });
     this.#shadowTarget.remove({ event_id: eventId });
     for (const input of INPUT_KINDS) this.#stale.remove({ event_id: eventId, input });

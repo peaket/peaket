@@ -1,5 +1,6 @@
-// SCR-030 입장 일시정지(명령 2) 지켜보기: 끝나기 1분 전에 이어서 멈출지 묻고, 자동으로 끝나면 알린다(d5 §7.3, ADR-0062).
+// SCR-030 입장 일시정지(명령 2) 지켜보기: 끝나기 1분 전과 끝날 시각에 풀리지 않았을 때 어떻게 할지 묻고, 풀리면 알린다(d5 §7.3, ADR-0062·0721).
 import { useEffect, useState } from 'react';
+import type { CommandReleaseHold } from '@peaket/api-client/model';
 import { onLive } from '@/shared/api/live';
 import { kstDateTime } from '@/shared/lib/kst';
 import { expiringPauseOf } from './applied-commands';
@@ -22,17 +23,20 @@ export interface OpenPause {
   eventId: string | null;
   endsAtMs: number;
   isExpiring: boolean;
+  /** 끝날 시각이 지났는데 풀리지 않은 까닭 */
+  hold?: CommandReleaseHold | undefined;
 }
 
-/** 연장하면 만료 시각이 바뀌므로 다음 만료 때 다시 묻는다 */
-const keyOf = (p: { commandId: string; endsAtMs: number | null }): string => `${p.commandId}:${p.endsAtMs}`;
+/** 연장하면 만료 시각이 바뀌므로 다음 만료 때 다시 묻는다. 만료 전에 창을 닫았어도 풀리지 않으면 한 번 더 묻는다 */
+const keyOf = (p: { commandId: string; endsAtMs: number | null; hold?: unknown }): string => `${p.commandId}:${p.endsAtMs}:${p.hold ? 'held' : ''}`;
 
 export function usePauseWatch({ active, eventId, myAccountId, actions, run, notify }: PauseWatchDeps) {
   const [dismissed, setDismissed] = useState<string | null>(null);
   /** 상세에서 연 연장 창 */
   const [manual, setManual] = useState<OpenPause | null>(null);
   const expiring = actions ? expiringPauseOf(active.lines, { nowMs: active.nowMs, eventId, myAccountId }) : null;
-  const prompt: OpenPause | null = expiring?.endsAtMs && keyOf(expiring) !== dismissed ? { commandId: expiring.commandId, eventId: expiring.eventId ?? null, endsAtMs: expiring.endsAtMs, isExpiring: true } : null;
+  const candidate: OpenPause | null = expiring?.endsAtMs ? { commandId: expiring.commandId, eventId: expiring.eventId ?? null, endsAtMs: expiring.endsAtMs, isExpiring: true, hold: expiring.releaseHold } : null;
+  const prompt = candidate && keyOf(candidate) !== dismissed ? candidate : null;
   const open = manual ?? prompt;
 
   useEffect(
@@ -52,7 +56,7 @@ export function usePauseWatch({ active, eventId, myAccountId, actions, run, noti
 
   return {
     open,
-    ask: ({ commandId, eventId: at, expiresAt }: { commandId: string; eventId: string | null; expiresAt: string }) => setManual({ commandId, eventId: at, endsAtMs: Date.parse(expiresAt), isExpiring: false }),
+    ask: ({ commandId, eventId: at, expiresAt, hold }: { commandId: string; eventId: string | null; expiresAt: string; hold?: CommandReleaseHold | undefined }) => setManual({ commandId, eventId: at, endsAtMs: Date.parse(expiresAt), isExpiring: false, hold }),
     close,
     extend: (reason: string) => {
       if (open && actions) void run('extend', () => actions.extend(open.commandId, reason), close);

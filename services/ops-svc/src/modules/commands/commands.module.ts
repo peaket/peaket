@@ -17,11 +17,13 @@ import { MaintainCommands, type MaintainCommandsOptions } from './application/ma
 import { CheckSettingsApply } from './application/check-settings-apply.js';
 import { PublishOnsaleLogSampling, type OnsaleScheduleSource } from './domain/log-sampling.js';
 import { PostReviews } from './application/post-review.js';
+import { ReleaseDuePauses, type ReleaseDuePausesDeps } from './application/release-pauses.js';
 import { RetryCommand } from './application/retry-command.js';
 import { MeasureCommandEffect, WatchCommandEffects } from './application/watch-command-effects.js';
 import { ExtendCommand, RevertCommand } from './application/revert-command.js';
-import { COMMAND_MAINTENANCE_INTERVAL_MS, type CommandType } from './domain/command.js';
+import { COMMAND_MAINTENANCE_INTERVAL_MS, SYSTEM_ROLE, type CommandType } from './domain/command.js';
 import type { DryRunSource } from './domain/dry-run.js';
+import type { CoreMetrics, NoGoCheck } from './domain/pause-release.js';
 import type { CdnEdgeSettings, EntryModeStore, WafBlocks } from './domain/edge-ports.js';
 import type { ApplyCheckStore, CancelledEventGuard, CommandExecutor, CommandSignals, CommandStore, ControlDeliveries, LobbyBannerTemplates, OnsaleStartSource, PgAssignmentCheck, PgAssignmentTarget, PgSwitchResolver, SaleReopenPort, SettingsApplyProbe } from './domain/ports.js';
 import { SALE_REOPEN } from './domain/ports.js';
@@ -65,6 +67,8 @@ export interface CommandsModuleExtras {
   readonly postReviews?: { readonly commanders?: ActiveCommanders; readonly alerts?: OpsAlertStore };
   /** 명령 4·5의 효과와 명령 3·11 정지 구간의 영향을 세는 지표(ADR-0678). 없으면 그 칸은 비어 있고 차단 효과 경보도 돌지 않는다 */
   readonly metrics?: CommandMetrics;
+  /** 끝날 시각이 지난 명령 2를 열어도 되는지 보는 원천(ADR-0721). 없으면 지표를 읽지 못한 것으로 보고 멈춘 채 둔다 */
+  readonly pauseRelease?: { readonly metrics?: CoreMetrics; readonly noGo?: NoGoCheck };
   /** 명령 4 만료 확인이 읽는 WAF IP 집합 둘(ADR-0349 결정 10). 없으면 명령 4는 정비가 AUTO_EXPIRED로 적지 않는다 */
   readonly blockIpSets?: BlockIpSetReader;
   /**
@@ -114,6 +118,12 @@ function settingsApplyOf(extras: CommandsModuleExtras, store: ApplyCheckStore | 
   if (!extras.settingsApply || !store) return undefined;
   const { probe, alerts } = extras.settingsApply;
   return new CheckSettingsApply({ store, probe, ...(alerts ? { alerts: new RecordOpsAlert(alerts, clock.now) } : {}), clock });
+}
+
+/** 입장 일시정지를 푸는 길. 제어 gRPC가 없는 조립은 되돌리기·연장처럼 실행기가 보낸다 */
+function releaseSenderOf(dispatcher: ControlDispatcher | undefined, executor: CommandExecutor | undefined): ReleaseDuePausesDeps['send'] {
+  if (dispatcher) return (command, onlyIf) => dispatcher.sendNew(command, 'EXPIRE', { onlyIf });
+  return async (command) => executor?.revert?.(command, { accountId: '', sessionId: '', role: SYSTEM_ROLE }) ?? { status: 'FAILED', error: 'target-not-wired' };
 }
 
 /** 온세일 로그 표본 생산 바퀴(C-T75 ①④, ADR-0334) */
@@ -175,7 +185,8 @@ export class CommandsModule {
     const effect = extras.metrics ? new MeasureCommandEffect(extras.metrics) : undefined;
     const effectAlerts = extras.postReviews?.alerts;
     const effectWatch = effect && effectAlerts ? new WatchCommandEffects({ store, effect, alerts: effectAlerts, ...(applyCheckStore ? { applyChecks: applyCheckStore } : {}) }) : undefined;
-    const maintain = new MaintainCommands(store, dryRun, extras.maintenance ?? {}, { postReviews, ...(extras.blockIpSets ? { blockIpSets: extras.blockIpSets } : {}), ...(extras.edge?.waf ? { waf: extras.edge.waf } : {}), ...(dispatcher ? { control: dispatcher } : {}) });
+    const pauses = new ReleaseDuePauses({ store, send: releaseSenderOf(dispatcher, sender), signals, ...extras.pauseRelease, ...(effectAlerts ? { alerts: effectAlerts } : {}) });
+    const maintain = new MaintainCommands(store, dryRun, extras.maintenance ?? {}, { postReviews, pauses, ...(extras.blockIpSets ? { blockIpSets: extras.blockIpSets } : {}), ...(extras.edge?.waf ? { waf: extras.edge.waf } : {}), ...(dispatcher ? { control: dispatcher } : {}) });
     const maintenance: CommandMaintenanceOptions = {
       enabled: extras.maintenance?.enabled ?? false,
       intervalMs: extras.maintenance?.intervalMs ?? COMMAND_MAINTENANCE_INTERVAL_MS,

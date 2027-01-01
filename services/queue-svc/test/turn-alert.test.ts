@@ -153,11 +153,11 @@ describe('Q-T74 일꾼', () => {
     await ask('next', 200);
     snapshots.set(eventId, { notice: { paused: true } });
     await worker.run();
-    snapshots.set(eventId, { notice: {}, admit: { paused: true, untilMs: null } });
+    snapshots.set(eventId, { notice: {}, admit: { paused: true } });
     await worker.run();
     expect(handed()).toBe(0);
     expect(await store.size(eventId)).toBe(1);
-    snapshots.set(eventId, { admit: { paused: false, untilMs: null }, notice: { saleState: 'SOLD_OUT' } });
+    snapshots.set(eventId, { admit: { paused: false }, notice: { saleState: 'SOLD_OUT' } });
     await worker.run();
     expect(handed()).toBe(0);
     expect(await store.size(eventId)).toBe(0);

@@ -16,6 +16,8 @@ export { EdgeCommandExecutor, type EdgeCommandExecutorDeps, type EdgeCommandResu
 export { GetCommand } from './application/get-command.js';
 export { ListCommands } from './application/list-commands.js';
 export { MaintainCommands, type MaintainCommandsExtras, type MaintainCommandsOptions, type MaintenanceRound } from './application/maintain-commands.js';
+export { PAUSE_HELD_ALERT, ReleaseDuePauses, type ReleaseDuePausesDeps } from './application/release-pauses.js';
+export { type CoreMetricKey, type CoreMetrics, type NoGoCheck, type PauseReleaseHold, type PauseReleaseProblem } from './domain/pause-release.js';
 export { RetryCommand } from './application/retry-command.js';
 export { ExtendCommand, RevertCommand } from './application/revert-command.js';
 export {

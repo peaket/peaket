@@ -296,7 +296,8 @@ test('SCR-030 ⑬ 입장 일시정지가 끝나기 1분 전이면 묻고, 연장
   const longer = pause('2099-01-01T11:00:00.000Z');
   const s = await openCommands(t, { role: 'operator', commands: [soon], [`POST ${path}`]: () => ((s.server.routes[`GET ${COMMANDS}`] = ok({ items: [longer], nextCursor: null })), ok(longer)()) });
   await s.until(() => byId(s, 'pause-h'), '만료 확인 창');
-  assert.equal(textOf(byId(s, 'pause-h')), '대기열 들여보내기 멈춤이 1분 뒤 끝납니다');
+  assert.equal(textOf(byId(s, 'pause-h')), '대기열 들여보내기 멈춤이 곧 끝납니다');
+  assert.match(textOf(byId(s, 'pause-d')), /정상이면 다시 들입니다\. 정상이 아니면 멈춘 채로 두고 담당자를 부릅니다/);
   assert.ok(isOff(s.button('10분 더 멈추기')), '사유가 필수다');
   await s.change(byId(s, 'pause-reason'), '결제 지연이 이어집니다');
   await s.click(s.button('10분 더 멈추기'));
@@ -304,6 +305,20 @@ test('SCR-030 ⑬ 입장 일시정지가 끝나기 1분 전이면 묻고, 연장
   assert.match(toast(s), /^대기열 들여보내기 멈춤을 연장했습니다\. 1\/1\(목\) 20:00 KST/);
   assert.deepEqual(sent(s, 'POST', path).map((c) => [JSON.parse(c.body), c.headers['x-reauth-token']]), [[{ reason: '결제 지연이 이어집니다' }, undefined]]);
   assert.equal(byId(s, 'pause-h'), undefined);
+});
+
+test('SCR-030 ⑬-2 끝날 시각이 지났는데 풀리지 않은 멈춤은 목록에 남고, 까닭을 보인 채 바로 풀 수 있다(ADR-0721)', async (t) => {
+  const path = `${COMMANDS}/${C1}/reversions`;
+  const releaseHold = { since: '2026-12-28T11:00:00.000Z', problems: [{ key: 'PAYMENT_PROVIDER', status: 'BAD' }, { key: 'DATASTORES', status: 'UNKNOWN' }] };
+  const held = pending(C1, { type: 'ADMISSION_PAUSE', state: 'ACKED', eventId: E, params: { eventId: E }, expiresAt: '2026-12-28T11:00:00.000Z', releaseHold });
+  const s = await openCommands(t, { role: 'operator', commands: [held], [`POST ${path}`]: ok(pending(C1, { type: 'ADMISSION_PAUSE', state: 'REVERTED' })) });
+  await s.until(() => byId(s, 'pause-h'), '풀리지 않음 창');
+  assert.equal(textOf(byId(s, 'pause-h')), '대기열 들여보내기가 아직 멈춰 있습니다');
+  const why = textOf(byId(s, 'pause-d'));
+  assert.ok(why.includes('결제사 호출이 막혔거나 한도를 넘었습니다') && why.includes('저장소의 상태를 읽지 못했습니다'), why);
+  assert.ok(s.text().includes('정상으로 보이지 않아 멈춘 채로 둠'), '적용 중 명령에 남는다');
+  await s.click(s.button('지금 입장 재개하기'));
+  await s.until(() => sent(s, 'POST', path).length === 1, '재개');
 });
 
 test('SCR-030 ⑭ 같은 회차·같은 유형 명령이 진행 중이면 누가 냈는지 알리고 새로 내지 못하게 한다. 판매 일시정지는 막지 않는다', async (t) => {

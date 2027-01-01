@@ -29,7 +29,7 @@ export interface ControlValue {
   readonly inputStaleKinds?: readonly string[];
   readonly targetNow?: number;
   readonly budgetHoldAt?: string;
-  /** 저절로 풀리는 일시정지(명령 2)의 끝. 사람이 풀어야 하는 정지가 함께 걸렸으면 싣지 않는다 */
+  /** 입장 일시정지(명령 2)의 끝날 시각. 지났으면 정상이 아니라 멈춘 채 둔 것이다(ADR-0721). 사람이 풀어야 하는 정지가 함께 걸렸으면 싣지 않는다 */
   readonly pausedUntil?: string;
   readonly lastDecrease?: LastDecrease;
   readonly updatedAt: string;
@@ -77,7 +77,7 @@ export function controlOf(eventId: string, fields: Readonly<Record<string, strin
     ...(lastDecrease ? { lastDecrease } : {}),
   };
   const admitPausedUntil = ms(fields.admitPausedUntil);
-  const admitPaused = flag(fields.admitPaused) && (admitPausedUntil === undefined || admitPausedUntil > nowMs);
+  const admitPaused = flag(fields.admitPaused);
   let kind: ControlKind;
   // 차례가 중요하다: 긴급 정지 > 입력 없음 > 일시정지 > 자동 증액 멈춤 > 정상(control-tower §6의 6). 앞의 것이 이기면 뒤 칸은 보지 않는다
   const heldByOperator = flag(fields.paused) || flag(fields.suspended) || flag(platform.allPaused);

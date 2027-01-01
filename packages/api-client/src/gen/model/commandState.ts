@@ -12,6 +12,7 @@
 import type { CommandAuditRecord } from './commandAuditRecord';
 import type { CommandDryRun } from './commandDryRun';
 import type { CommandEffect } from './commandEffect';
+import type { CommandReleaseHold } from './commandReleaseHold';
 import type { CommandStateDelivery } from './commandStateDelivery';
 import type { CommandStateParams } from './commandStateParams';
 import type { CommandStateResult } from './commandStateResult';
@@ -72,6 +73,8 @@ export interface CommandState {
      * @nullable
      */
   postReviewDueAt?: string | null;
+  /** 명령 2만: 끝날 시각이 지났는데 정상이 아니라 멈춘 채 둔 까닭. 아직 끝날 시각이 아니거나 이미 풀렸으면 없다(ADR-0721) */
+  releaseHold?: CommandReleaseHold;
   /** ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다 */
   runbookCommand?: string;
   /**

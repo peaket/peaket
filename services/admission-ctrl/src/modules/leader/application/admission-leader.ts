@@ -400,7 +400,7 @@ export class AdmissionLeader {
       // 모르는 판매 상태는 전진 0이 된다. 조용히 멈추지 않게 남긴다
       if (!KNOWN_SALE_STATES.has(r.saleState)) this.#logError(`${eventId}:state`, now, undefined, `모르는 판매 상태(${r.saleState})라 전진하지 않는다`);
       this.metrics?.event(eventId, r);
-      this.metrics?.control(eventId, { ...p.control, target: share.target });
+      this.metrics?.control(eventId, { ...p.control, target: share.target, ...(p.ctl.pauseOverdueMs !== undefined ? { pauseOverdueMs: p.ctl.pauseOverdueMs } : {}) });
       // 오픈이 지났는데 로비 표시가 없거나, 구간 끝이 지났는데 묶음 표시가 없으면 닫는다
       const closeLobby = plan.lobbyShuffle && r.lobbyMarked === 0;
       const closeBatch = plan.openBatch && r.batchMarked === 0 && now >= closeAtMs;

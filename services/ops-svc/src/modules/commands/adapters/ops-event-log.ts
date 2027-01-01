@@ -10,9 +10,9 @@ import type { PostReviewAlertKind, PostReviewRow } from '../domain/post-review.j
 import { CommandStoreBase } from './command-store-base.js';
 
 /** 줄로 남기는 명령 사건(그 밖의 사건은 남기지 않는다) */
-export const OPS_EVENT_STAGES = ['REQUESTED', 'APPROVED', 'REJECTED', 'ACKED', 'FAILED', 'EXTENDED', 'REVERT_REQUESTED', 'REVERTED', 'AUTO_EXPIRED', 'AUTO_ACTION_STARTED'] as const;
+export const OPS_EVENT_STAGES = ['REQUESTED', 'APPROVED', 'REJECTED', 'ACKED', 'FAILED', 'EXTENDED', 'REVERT_REQUESTED', 'REVERTED', 'AUTO_EXPIRED', 'RELEASE_HELD', 'AUTO_ACTION_STARTED'] as const;
 export type OpsEventStage = (typeof OPS_EVENT_STAGES)[number];
-const EVENT_STAGES: ReadonlySet<string> = new Set(['APPROVED', 'REJECTED', 'ACKED', 'FAILED', 'EXTENDED', 'REVERT_REQUESTED', 'REVERTED', 'AUTO_EXPIRED']);
+const EVENT_STAGES: ReadonlySet<string> = new Set(['APPROVED', 'REJECTED', 'ACKED', 'FAILED', 'EXTENDED', 'REVERT_REQUESTED', 'REVERTED', 'AUTO_EXPIRED', 'RELEASE_HELD']);
 
 export interface OpsEventLine {
   readonly opsEvent: string;

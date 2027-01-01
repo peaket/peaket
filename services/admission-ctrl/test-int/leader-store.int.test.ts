@@ -441,12 +441,16 @@ test('일정사본은queue-svc와같이읽는다_묶음구간길이가1~60초밖
   expect(await store.schedule(e)).toEqual({ opensAtMs: 1, startsAtMs: 2, lobbyShuffle: false, openBatch: true, batchWindowMs: 1500 });
 });
 
-test('입장일시정지는만료시각이지나면풀린다', async () => {
+test('C-T81 ⑩ 입장 일시정지는 끝날 시각이 지나도 풀기가 올 때까지 이어지고, 지난 시간을 함께 준다', async () => {
   const e = newEvent();
   const now = Date.now();
   await cmd(keys.ctl(e), ['HSET', keys.ctl(e), 'admitPaused', '1', 'admitPausedUntil', String(now + 60_000)]);
   expect(brief(await store.control(e, now))).toEqual({ paused: true });
   await cmd(keys.ctl(e), ['HSET', keys.ctl(e), 'admitPausedUntil', String(now - 1)]);
+  const overdue = await store.control(e, now);
+  expect(brief(overdue)).toEqual({ paused: true });
+  expect(overdue.pauseOverdueMs).toBe(1);
+  await cmd(keys.ctl(e), ['HSET', keys.ctl(e), 'admitPaused', '0']);
   expect(brief(await store.control(e, now))).toEqual({ paused: false });
 });
 

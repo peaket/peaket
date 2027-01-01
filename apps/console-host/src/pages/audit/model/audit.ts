@@ -195,6 +195,7 @@ export const RECORD_LABELS: Record<string, string> = {
   COMMAND_EXTEND_ACKED: '연장 적용 확인',
   COMMAND_EXTEND_FAILED: '연장 실패',
   COMMAND_AUTO_EXPIRED: '자동 만료',
+  COMMAND_RELEASE_HELD: '정상이 아니라 멈춘 채 둠',
   COMMAND_DRY_RUN_COMPARED: '미리보기와 실제 비교',
   POST_REVIEW_OPENED: '사후 검토 시작',
 };

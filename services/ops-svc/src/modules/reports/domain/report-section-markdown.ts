@@ -42,7 +42,7 @@ const COMMAND_LABEL: Readonly<Record<string, string>> = {
   SALE_RESUME: '판매 재개',
 };
 const STAGE_LABEL: Readonly<Record<string, string>> = {
-  CREATED: '요청', APPROVED: '승인', REJECTED: '반려', ACKED: '적용됨', SUCCEEDED: '적용됨', FAILED: '실패', EXTENDED: '연장', REVERT_REQUESTED: '되돌리기 요청', REVERTED: '되돌림', AUTO_EXPIRED: '시간이 다 되어 풀림',
+  CREATED: '요청', APPROVED: '승인', REJECTED: '반려', ACKED: '적용됨', SUCCEEDED: '적용됨', FAILED: '실패', EXTENDED: '연장', REVERT_REQUESTED: '되돌리기 요청', REVERTED: '되돌림', AUTO_EXPIRED: '시간이 다 되어 풀림', RELEASE_HELD: '정상이 아니라 멈춘 채 둠',
 };
 const label = (words: Readonly<Record<string, string>>, name: string): string => words[name] ?? '그 밖';
 

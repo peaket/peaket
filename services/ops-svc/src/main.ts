@@ -30,7 +30,7 @@ import { erasureCopiesFromEnv } from './modules/erasure/index.js';
 import { kafkaConsumersFromEnv, type OpsConsumers, startOpsConsumers } from './consumers/index.js';
 import { AuditSignals, DrizzleAdminDataAccessStore, DrizzleAuditChain, auditEnvName } from './modules/audit/index.js';
 import { CORE_APPLY_RETRY_MS, EventCancellations, PromEventCancellationSignals } from './modules/event-cancellations/index.js';
-import { AwsWafIpSets, entryModeFromEnv, ControlFanout, ControlPreviewDryRunSource, DrizzleApplyChecks, DrizzleControlDeliveries, GrpcPgAssignmentCheck, GrpcPgSwitchResolver, HttpCoreSaleStart, HttpOnsaleScheduleSource, MemoryCdnEdgeSettings, MemoryEntryMode, MemoryWafBlocks, PrometheusCommandMetrics, PromCommandSignals, settingsProbeFromEnv, wafIpSetsConfigFromEnv, type HandleCommandEvent } from './modules/commands/index.js';
+import { AwsWafIpSets, entryModeFromEnv, ControlFanout, ControlPreviewDryRunSource, DrizzleApplyChecks, DrizzleControlDeliveries, GrpcPgAssignmentCheck, GrpcPgSwitchResolver, HttpCoreSaleStart, HttpOnsaleScheduleSource, MemoryCdnEdgeSettings, MemoryEntryMode, MemoryWafBlocks, PrometheusCommandMetrics, PROMETHEUS_URL_ENV, PromCommandSignals, settingsProbeFromEnv, wafIpSetsConfigFromEnv, type HandleCommandEvent } from './modules/commands/index.js';
 import { ALERT_SYNC_INTERVAL_MS, DrizzleAlertRecordStore, DrizzleOpsAlertStore, PromAlertSignals, ReceiveAlertmanagerWebhook, alertmanagerFromEnv, startAlertWebhookListener } from './modules/alerts/index.js';
 import { NotificationTemplates, PromNotificationTemplateSignals } from './modules/notice-templates/index.js';
 import { NotificationTemplateReconcileJob } from './jobs/notification-template-reconcile.js';
@@ -115,7 +115,7 @@ import {
   VerifyDailySnapshots,
   startSnapshotVerificationSweep, ClickHouseEvidenceInventory, ComplianceEvidenceRequests, CoreFraudEventInfo, CsFraudCompensationCases, CsFraudInquiryReports, EvidenceSubmissionCsv, evidenceReaderFromEnv, TicketFraudSeats } from './modules/investigations/index.js';
 import { GrantPriority, ResolveFraudObjection, WithdrawPriority } from './modules/priority/index.js';
-import { HttpCoreSaleSchedule, UnavailableSaleSchedule } from './modules/readiness/index.js';
+import { DrizzleJudgementStore, HttpCoreSaleSchedule, NOT_IN_ENV_ENVS, NoGoRecheck, PrometheusReadinessProbe, UnavailableSaleSchedule } from './modules/readiness/index.js';
 import { HttpBoxOfficeClaims } from './modules/paper-tickets/index.js';
 import { DrizzleCsCaseStore, GrpcGateFlagReviews, GrpcMerchReturns, HttpStatementDisputes, HttpTicketIssueRequeue, PromCsCaseSignals, PromCsDispatchSignals, ReceiveCaseRequested, loadBusinessCalendar } from './modules/cases/index.js';
 import { csAppealPortsFromEnv } from './cs-appeal-wiring.js';
@@ -434,6 +434,12 @@ const investigations = {
 // 명령·감사 체인 지표(BAT-355): ops_command_dry_run_unavailable_total, ops_audit_mac_lag_seconds, ops_audit_kms_failover_total. 서비스를 만든 뒤 레지스트리에 붙인다
 const commandSignals = new PromCommandSignals();
 const commandMetrics = PrometheusCommandMetrics.fromEnv(process.env);
+// 진행 불가로 멈춘 회차는 필수 점검까지 통과해야 저절로 연다(ADR-0721)
+const noGoRecheck = new NoGoRecheck({
+  judgements: new DrizzleJudgementStore(database),
+  probe: PrometheusReadinessProbe.fromUrl(process.env[PROMETHEUS_URL_ENV], (NOT_IN_ENV_ENVS as readonly string[]).includes(process.env.PEAKET_ENV ?? '')),
+  schedules: saleSchedule,
+});
 // 보전 표시를 가진 세 서비스(ADR-0586). 주소가 없는 쪽의 걸기·풀기는 503이다
 const retentionTargets = new GrpcRetentionTargets({ ...(purchaseGrpcAddr ? { purchaseAddress: purchaseGrpcAddr } : {}), ...(coreGrpcUrl ? { coreAddress: coreGrpcUrl } : {}), ...(ticketGrpcUrl ? { ticketAddress: ticketGrpcUrl } : {}), ...(internalGrpcToken ? { token: internalGrpcToken } : {}) });
 const orderTrails = purchaseGrpcAddr ? new GrpcOrderTrails({ address: purchaseGrpcAddr, ...(internalGrpcToken ? { token: internalGrpcToken } : {}) }) : undefined;
@@ -509,7 +515,7 @@ const service = await createService({
     },
     noticeTemplates: { signals: notificationTemplateSignals },
     onCommandEvent: (h) => (commandEvents = h),
-    commandExtras: { ...(commandMetrics ? { metrics: commandMetrics } : {}), signals: commandSignals, pgAssignment, ...(saleReopen ? { saleReopen } : {}), ...(wafIpSets ? { blockIpSets: wafIpSets } : {}), ...(edgePorts ? { edge: edgePorts } : {}), dryRunSources: { ADMISSION_TARGET: previewSource, KILL_SWITCH: previewSource }, settingsApply: { probe: settingsProbeFromEnv(process.env), store: new DrizzleApplyChecks(database), alerts: new DrizzleOpsAlertStore(database) }, ...(coreUrl ? { onsaleSchedule: { source: new HttpOnsaleScheduleSource({ baseUrl: coreUrl, token: process.env.PEAKET_INTERNAL_TOKEN }) } } : {}), control: { fanout: controlFanout, deliveries: new DrizzleControlDeliveries(database), ...(pgSwitchResolver ? { pgSwitch: pgSwitchResolver } : {}), simulatorPg: ['local', 'ci'].includes(process.env.PEAKET_ENV ?? '') } },
+    commandExtras: { ...(commandMetrics ? { metrics: commandMetrics } : {}), pauseRelease: { ...(commandMetrics ? { metrics: commandMetrics } : {}), noGo: noGoRecheck }, signals: commandSignals, pgAssignment, ...(saleReopen ? { saleReopen } : {}), ...(wafIpSets ? { blockIpSets: wafIpSets } : {}), ...(edgePorts ? { edge: edgePorts } : {}), dryRunSources: { ADMISSION_TARGET: previewSource, KILL_SWITCH: previewSource }, settingsApply: { probe: settingsProbeFromEnv(process.env), store: new DrizzleApplyChecks(database), alerts: new DrizzleOpsAlertStore(database) }, ...(coreUrl ? { onsaleSchedule: { source: new HttpOnsaleScheduleSource({ baseUrl: coreUrl, token: process.env.PEAKET_INTERNAL_TOKEN }) } } : {}), control: { fanout: controlFanout, deliveries: new DrizzleControlDeliveries(database), ...(pgSwitchResolver ? { pgSwitch: pgSwitchResolver } : {}), simulatorPg: ['local', 'ci'].includes(process.env.PEAKET_ENV ?? '') } },
     auditSignals,
     calendar: caseCalendar,
     caseSignals,

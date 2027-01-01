@@ -75,7 +75,7 @@ export class TurnAlertWorker {
     if (await this.d.store.published(eventId)) await this.#number(eventId, deadlineMs);
 
     // 멈춘 줄에는 예상 시각이 없다. 이미 차례가 온 사람만 본다
-    const admitPaused = heldUntilExtraOpen(schedule, now) !== undefined || (snapshot.admit?.paused === true && (snapshot.admit.untilMs === null || now < snapshot.admit.untilMs));
+    const admitPaused = heldUntilExtraOpen(schedule, now) !== undefined || snapshot.admit?.paused === true;
     const moving = !admitPaused && sale !== 'PAUSED' && sale !== 'ALL_HELD';
     const horizon = moving ? turnHorizon(snapshot, boundaryOf(now), TURN_ALERT_WITHIN_S) : snapshot.serving;
 

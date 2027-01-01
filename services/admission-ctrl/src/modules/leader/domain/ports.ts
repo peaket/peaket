@@ -25,6 +25,8 @@ export interface EventPlan {
 export interface Control {
   target?: number;
   paused: boolean;
+  /** 입장 일시정지가 끝날 시각을 지난 시간. 지나지 않았거나 멈추지 않았으면 없다(ADR-0721) */
+  pauseOverdueMs?: number;
   /** 운영자 칸(값·고정 만료·복귀 확인). 없으면 없는 것으로 본다 */
   operator?: import('./aimd.js').OperatorState;
   /** 명령 6(대체 결제사 전환)이 쓴 결제사(둘 다 있을 때만 쓴다) */

@@ -7,8 +7,10 @@ const UNTIL = NOW + 8 * 60_000;
 const paused = { admitPaused: '1', admitPausedUntil: String(UNTIL) };
 
 describe('SCR-029 자동 제어 일시정지', () => {
-  test('SCR-029 저절로 풀리는 일시정지는 끝 시각을 싣는다', () => {
-    expect(controlOf('e', paused, {}, NOW)).toEqual({ eventId: 'e', kind: 'paused', pausedUntil: new Date(UNTIL).toISOString(), updatedAt: new Date(NOW).toISOString() });
+  test('SCR-029 입장 일시정지는 끝날 시각을 싣고, 그 시각이 지나도 풀기가 올 때까지 일시정지다(ADR-0721)', () => {
+    for (const now of [NOW, UNTIL, UNTIL + 60_000]) {
+      expect(controlOf('e', paused, {}, now)).toEqual({ eventId: 'e', kind: 'paused', pausedUntil: new Date(UNTIL).toISOString(), updatedAt: new Date(now).toISOString() });
+    }
   });
 
   test('SCR-029 사람이 풀어야 하는 정지가 함께 걸렸거나 만료가 없으면 끝 시각을 싣지 않는다', () => {

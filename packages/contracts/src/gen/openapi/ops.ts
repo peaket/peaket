@@ -843,6 +843,7 @@ export const CreateOpsCommandBody = zod.object({
 }).optional().describe('명령 유형별 값. 유형마다 oneOf 스키마로 칸과 범위를 정한다(구현 전에 더한다, 추천 적용 2026-10-30): 설정 사건으로 퍼지는 명령(5·8·9·12, 6의 설정 갈래, 7의 purchase-svc 쪽)은 SettingChanged.avsc의 value 갈래와 같은 칸, 제어 gRPC 명령(1·2·3·6 진입·6 대체 결제사 전환·7·11)은 control.proto desired_state_json과 같은 칸, 명령 4는 대역·ASN 목록과 만료 시각(24시간 이하), 명령 10은 통보 ID다(control-tower §3 안전 허용 범위). KILL_SWITCH는 {scope: EVENT|PLATFORM, eventIds: [...]}이고 EVENT면 회차 1개 이상(추천 적용 2026-10-14, ADR-0062). BOT_LEVEL은 {level: RELAXED|STANDARD|AGGRESSIVE, reassessMode: OFF|SHADOW|ENFORCE}이고 강도와 대기 중 재평가 모드를 따로 고른다(asyncapi SettingChanged, 추천 적용 2026-10-20, ADR-0073). 명령 1·2·3·4·5·8·9는 ops-svc가 아래 칸만 받고 모르는 칸은 422 invalid-command로 거른다(추천 적용 2026-11-21, BUILD_ORDER BAT-355, ADR-0340 결정 9): ADMISSION_TARGET {eventId, target(정수, 1,000 이상 8,000 이하. 밖이면 422 command-out-of-range), fromTarget(선택, 자동 조치가 본 지금 목표)}, ADMISSION_PAUSE {eventId}(만료는 첫 ack + 10분이라 받지 않는다), KILL_SWITCH {scope, eventIds}(EVENT면 회차 1개 이상·겹침 없음, PLATFORM이면 회차 없음), BLOCK_ASN_IP {cidrs: [CIDR 글자], asns: [1~4294967295], expiresAt(필수, 지금보다 늦고 지금 + 24시간 이하)}(호스트 비트·/0·빈 목록 둘·같은 항목 두 번은 invalid-command, 항목 합계 100개 [가정] 초과·만료 없음·범위 밖은 command-out-of-range, ADR-0339 결정 2), BOT_LEVEL {level, reassessMode(선택)}, LOG_LEVEL {service, level}(service는 core-svc·identity-svc·ops-svc·payment-svc·purchase-svc·queue-svc·ticket-svc 중 하나, level은 DEBUG·TRACE만. 어긋나면 422 invalid-command detail service·level), FEATURE_OFF {flag}(지금 reviews·kopis-report. 어긋나면 422 invalid-command detail flag). LOBBY_BANNER {templateId, eventId(선택, 없으면 전체 회차), nextNoticeAt(선택, 다음 안내 시각. 5분 단위이고 지금보다 늦고 지금 + 3시간 [가정] 이하. 어긋나면 422 invalid-command detail nextNoticeAt)}이고, 서버가 banner(승인 문구)와 nextNotice(시각과 네 언어 문장)를 채워 저장한다. 요청에 banner나 nextNotice가 있으면 422다(ADR-0424·0709). 명령 12와 명령 6의 결제 갈래도 칸을 닫는다(추천 적용 2026-11-22, BUILD_ORDER BAT-360, ADR-0349 결정 1·6): PG_ASSIGN {eventId(소문자 UUID), primaryPg(TOSS|PORTONE), fallbackPg(선택, TOSS|PORTONE, 기본과 같으면 invalid-command)}(온세일 윈도우 안이면 command-out-of-range, 하위 결제사 규칙에 걸리면 pg-fallback-same-provider, 확인하지 못하면 503. 실행하면 control.settings 사건 PG_ASSIGNMENT 하나를 내고 ACKED다), DEGRADED_MODE의 결제 갈래 {mode: PAYMENT_PG_FALLBACK, scope: EVENT|PLATFORM, eventIds(EVENT면 소문자 UUID 1~100개 [가정]·겹침 없음, 101개 이상은 command-out-of-range, PLATFORM이면 없음), toPg(선택, TOSS|PORTONE)}(승인은 요청자 아닌 operator 이상, 둘 다 재인증. 실행하면 제어 gRPC로 payment-svc 준비된 모든 파드와 admission-ctrl 리더가 ack해야 ACKED이고, 보내기 전에 회차마다 갈 결제사·승인 상한을 확인하지 못하면 503 pg-check-unavailable이다. 되돌리기는 commander만·재인증이고 전환을 끈 뒤 TOSS·PORTONE의 새 결제 진입 정지를 함께 연다, ADR-0366 결정 1·5·7), DEGRADED_MODE의 해제 갈래 {mode: PAYMENT_ENTRY_RELEASE, pg: TOSS|PORTONE|SIMULATOR(local·ci만)}(결제사 장애로 payment-svc가 스스로 건 새 결제 진입 정지를 연다. commander만 요청하고 승인 대기 없이 재인증 뒤 바로 보낸다. 모르는 칸은 invalid-command, operator는 403, 되돌리기는 409 command-not-revertible, ADR-0366 결정 8). 명령 6의 다른 모드는 F-02-6이 네 갈래를 닫는다(추천 적용 2026-11-28, ADR-0340 결정 6 보충): ENTRY_DEGRADED {mode: ENTRY_DEGRADED, expiresAt(필수 ISO-8601, 지금보다 늦고 지금 + 24시간 [가정] 이하. 없거나 밖이면 command-out-of-range detail degradedExpiresAt)}, STATE_DEGRADED {mode: STATE_DEGRADED, scope: EVENT|PLATFORM, eventIds(EVENT면 소문자 UUID 1~100개 [가정]·겹침 없음, 101개 이상은 command-out-of-range detail stateDegradedMaxEvents, PLATFORM이면 없음)}(제어 gRPC CONTROL_KIND_STATE_DEGRADED로 queue-svc notice의 stateDegraded를 1·0으로 쓴다), STATE_MIRROR_FIXED {mode}·SOLD_OUT_STATIC {mode}(CloudFront 설정으로 queue-files 원본을 S3 사본으로 고정하거나 queue 진입을 매진 정적 응답으로 바꾼다. 두 스위치는 독립). 네 갈래 모두 commander가 요청하고 2인 승인·재인증이며, 모르는 칸은 invalid-command다')
 }).strict()
 
+
 export const createOpsCommandResponseEffectOneBeforeBlockedRatioMin = 0;
 export const createOpsCommandResponseEffectOneBeforeBlockedRatioMax = 1;
 
@@ -920,6 +921,13 @@ export const CreateOpsCommandResponse = zod.object({
 }).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
   "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "releaseHold": zod.object({
+  "since": zod.iso.datetime({"offset":true}).describe('멈춘 채 두기 시작한 시각'),
+  "problems": zod.array(zod.object({
+  "key": zod.enum(['SERVERS', 'DATASTORES', 'PAYMENT_PROVIDER', 'ERROR_RATE', 'INCIDENTS', 'READINESS', 'SENDING']).describe('SERVERS 대기·구매·결제 서버, DATASTORES 저장소, PAYMENT_PROVIDER 결제사, ERROR_RATE 입장부터 결제까지의 실패 비율, INCIDENTS 걸린 SEV1 경보, READINESS 진행 불가로 판정한 판매 전 점검의 필수 항목, SENDING 여는 명령이 입장 제어에 닿지 않음'),
+  "status": zod.enum(['BAD', 'UNKNOWN']).describe('BAD는 나쁜 값을 읽었다. UNKNOWN은 읽지 못했다')
+})).min(1)
+}).optional().describe('명령 2만: 끝날 시각이 지났는데 정상이 아니라 멈춘 채 둔 까닭. 아직 끝날 시각이 아니거나 이미 풀렸으면 없다(ADR-0721)'),
   "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
   "delivery": zod.object({
   "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
@@ -973,6 +981,7 @@ export const ListOpsCommandsQueryParams = zod.object({
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
   "limit": zod.int().min(1).max(listOpsCommandsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
+
 
 export const listOpsCommandsResponseItemsItemEffectOneBeforeBlockedRatioMin = 0;
 export const listOpsCommandsResponseItemsItemEffectOneBeforeBlockedRatioMax = 1;
@@ -1052,6 +1061,13 @@ export const ListOpsCommandsResponse = zod.object({
 }).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
   "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "releaseHold": zod.object({
+  "since": zod.iso.datetime({"offset":true}).describe('멈춘 채 두기 시작한 시각'),
+  "problems": zod.array(zod.object({
+  "key": zod.enum(['SERVERS', 'DATASTORES', 'PAYMENT_PROVIDER', 'ERROR_RATE', 'INCIDENTS', 'READINESS', 'SENDING']).describe('SERVERS 대기·구매·결제 서버, DATASTORES 저장소, PAYMENT_PROVIDER 결제사, ERROR_RATE 입장부터 결제까지의 실패 비율, INCIDENTS 걸린 SEV1 경보, READINESS 진행 불가로 판정한 판매 전 점검의 필수 항목, SENDING 여는 명령이 입장 제어에 닿지 않음'),
+  "status": zod.enum(['BAD', 'UNKNOWN']).describe('BAD는 나쁜 값을 읽었다. UNKNOWN은 읽지 못했다')
+})).min(1)
+}).optional().describe('명령 2만: 끝날 시각이 지났는데 정상이 아니라 멈춘 채 둔 까닭. 아직 끝날 시각이 아니거나 이미 풀렸으면 없다(ADR-0721)'),
   "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
   "delivery": zod.object({
   "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
@@ -1151,6 +1167,7 @@ export const CreateOpsCommandApprovalHeader = zod.object({
   "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
 
+
 export const createOpsCommandApprovalResponseEffectOneBeforeBlockedRatioMin = 0;
 export const createOpsCommandApprovalResponseEffectOneBeforeBlockedRatioMax = 1;
 
@@ -1228,6 +1245,13 @@ export const CreateOpsCommandApprovalResponse = zod.object({
 }).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
   "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "releaseHold": zod.object({
+  "since": zod.iso.datetime({"offset":true}).describe('멈춘 채 두기 시작한 시각'),
+  "problems": zod.array(zod.object({
+  "key": zod.enum(['SERVERS', 'DATASTORES', 'PAYMENT_PROVIDER', 'ERROR_RATE', 'INCIDENTS', 'READINESS', 'SENDING']).describe('SERVERS 대기·구매·결제 서버, DATASTORES 저장소, PAYMENT_PROVIDER 결제사, ERROR_RATE 입장부터 결제까지의 실패 비율, INCIDENTS 걸린 SEV1 경보, READINESS 진행 불가로 판정한 판매 전 점검의 필수 항목, SENDING 여는 명령이 입장 제어에 닿지 않음'),
+  "status": zod.enum(['BAD', 'UNKNOWN']).describe('BAD는 나쁜 값을 읽었다. UNKNOWN은 읽지 못했다')
+})).min(1)
+}).optional().describe('명령 2만: 끝날 시각이 지났는데 정상이 아니라 멈춘 채 둔 까닭. 아직 끝날 시각이 아니거나 이미 풀렸으면 없다(ADR-0721)'),
   "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
   "delivery": zod.object({
   "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
@@ -1276,6 +1300,7 @@ export const CreateOpsCommandRejectionParams = zod.object({
 export const CreateOpsCommandRejectionBody = zod.object({
   "reason": zod.string()
 }).strict()
+
 
 export const createOpsCommandRejectionResponseEffectOneBeforeBlockedRatioMin = 0;
 export const createOpsCommandRejectionResponseEffectOneBeforeBlockedRatioMax = 1;
@@ -1354,6 +1379,13 @@ export const CreateOpsCommandRejectionResponse = zod.object({
 }).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
   "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "releaseHold": zod.object({
+  "since": zod.iso.datetime({"offset":true}).describe('멈춘 채 두기 시작한 시각'),
+  "problems": zod.array(zod.object({
+  "key": zod.enum(['SERVERS', 'DATASTORES', 'PAYMENT_PROVIDER', 'ERROR_RATE', 'INCIDENTS', 'READINESS', 'SENDING']).describe('SERVERS 대기·구매·결제 서버, DATASTORES 저장소, PAYMENT_PROVIDER 결제사, ERROR_RATE 입장부터 결제까지의 실패 비율, INCIDENTS 걸린 SEV1 경보, READINESS 진행 불가로 판정한 판매 전 점검의 필수 항목, SENDING 여는 명령이 입장 제어에 닿지 않음'),
+  "status": zod.enum(['BAD', 'UNKNOWN']).describe('BAD는 나쁜 값을 읽었다. UNKNOWN은 읽지 못했다')
+})).min(1)
+}).optional().describe('명령 2만: 끝날 시각이 지났는데 정상이 아니라 멈춘 채 둔 까닭. 아직 끝날 시각이 아니거나 이미 풀렸으면 없다(ADR-0721)'),
   "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
   "delivery": zod.object({
   "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
@@ -1402,6 +1434,7 @@ export const CreateOpsCommandRetryParams = zod.object({
 export const CreateOpsCommandRetryHeader = zod.object({
   "X-Reauth-Token": zod.string().optional().describe('재인증이 필요한 명령(dry-run reauthRequired가 참인 명령)의 다시 시도일 때 필수(guidelines §7, control-tower §3). 그 밖의 명령은 보내지 않는다')
 })
+
 
 export const createOpsCommandRetryResponseEffectOneBeforeBlockedRatioMin = 0;
 export const createOpsCommandRetryResponseEffectOneBeforeBlockedRatioMax = 1;
@@ -1480,6 +1513,13 @@ export const CreateOpsCommandRetryResponse = zod.object({
 }).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
   "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "releaseHold": zod.object({
+  "since": zod.iso.datetime({"offset":true}).describe('멈춘 채 두기 시작한 시각'),
+  "problems": zod.array(zod.object({
+  "key": zod.enum(['SERVERS', 'DATASTORES', 'PAYMENT_PROVIDER', 'ERROR_RATE', 'INCIDENTS', 'READINESS', 'SENDING']).describe('SERVERS 대기·구매·결제 서버, DATASTORES 저장소, PAYMENT_PROVIDER 결제사, ERROR_RATE 입장부터 결제까지의 실패 비율, INCIDENTS 걸린 SEV1 경보, READINESS 진행 불가로 판정한 판매 전 점검의 필수 항목, SENDING 여는 명령이 입장 제어에 닿지 않음'),
+  "status": zod.enum(['BAD', 'UNKNOWN']).describe('BAD는 나쁜 값을 읽었다. UNKNOWN은 읽지 못했다')
+})).min(1)
+}).optional().describe('명령 2만: 끝날 시각이 지났는데 정상이 아니라 멈춘 채 둔 까닭. 아직 끝날 시각이 아니거나 이미 풀렸으면 없다(ADR-0721)'),
   "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
   "delivery": zod.object({
   "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
@@ -1535,6 +1575,7 @@ export const CreateOpsCommandReversionHeader = zod.object({
 export const CreateOpsCommandReversionBody = zod.object({
   "reason": zod.string().min(1).describe('되돌리는 사유(감사 로그). 서버가 2,000자를 넘으면 400으로 거르고, 앞뒤 공백을 지우고 NFC로 정규화한 뒤 비었거나 제어 문자·양방향 제어 문자가 있으면 422다(ADR-0340 결정 10)')
 }).strict()
+
 
 export const createOpsCommandReversionResponseEffectOneBeforeBlockedRatioMin = 0;
 export const createOpsCommandReversionResponseEffectOneBeforeBlockedRatioMax = 1;
@@ -1613,6 +1654,13 @@ export const CreateOpsCommandReversionResponse = zod.object({
 }).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
   "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "releaseHold": zod.object({
+  "since": zod.iso.datetime({"offset":true}).describe('멈춘 채 두기 시작한 시각'),
+  "problems": zod.array(zod.object({
+  "key": zod.enum(['SERVERS', 'DATASTORES', 'PAYMENT_PROVIDER', 'ERROR_RATE', 'INCIDENTS', 'READINESS', 'SENDING']).describe('SERVERS 대기·구매·결제 서버, DATASTORES 저장소, PAYMENT_PROVIDER 결제사, ERROR_RATE 입장부터 결제까지의 실패 비율, INCIDENTS 걸린 SEV1 경보, READINESS 진행 불가로 판정한 판매 전 점검의 필수 항목, SENDING 여는 명령이 입장 제어에 닿지 않음'),
+  "status": zod.enum(['BAD', 'UNKNOWN']).describe('BAD는 나쁜 값을 읽었다. UNKNOWN은 읽지 못했다')
+})).min(1)
+}).optional().describe('명령 2만: 끝날 시각이 지났는데 정상이 아니라 멈춘 채 둔 까닭. 아직 끝날 시각이 아니거나 이미 풀렸으면 없다(ADR-0721)'),
   "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
   "delivery": zod.object({
   "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
@@ -1651,7 +1699,7 @@ export const CreateOpsCommandReversionResponse = zod.object({
 })
 
 /**
- * FR-030, POL-021, 추천 적용 2026-10-14, ADR-0062. operator 이상, 재인증 없음(명령 2와 같음). 새 명령이 아니라 같은 명령에 연장 기록(EXTENDED: 사유, 행위자, 새 만료 시각)을 더한다. admission-ctrl에 바뀐 만료 시각을 보내 ack를 받은 뒤 200. 연장 횟수는 묶지 않는다. 연장하지 않으면 리더가 만료 시각에 입장을 다시 시작하고 명령은 AUTO_EXPIRED(행위자 SYSTEM)가 된다
+ * FR-030, POL-021, 추천 적용 2026-10-14, ADR-0062. operator 이상, 재인증 없음(명령 2와 같음). 새 명령이 아니라 같은 명령에 연장 기록(EXTENDED: 사유, 행위자, 새 만료 시각)을 더한다. admission-ctrl에 바뀐 만료 시각을 보내 ack를 받은 뒤 200. 연장 횟수는 묶지 않는다. 끝날 시각이 지나 멈춘 채 둔 동안에도 된다. 연장하지 않으면 끝날 시각에 핵심 지표가 정상일 때만 입장을 다시 시작하고 명령은 AUTO_EXPIRED(행위자 SYSTEM)가 된다. 아니면 멈춘 채 두고 담당자를 부른다(releaseHold, ADR-0721)
  * @summary 입장 일시정지 10분 연장(명령 2만, 사유 필수). 새 만료 = 지금 + 10분
  */
 export const CreateOpsCommandExtensionParams = zod.object({
@@ -1664,6 +1712,7 @@ export const CreateOpsCommandExtensionParams = zod.object({
 export const CreateOpsCommandExtensionBody = zod.object({
   "reason": zod.string().min(1).describe('연장 사유. 서버가 2,000자를 넘으면 400으로 거르고, 앞뒤 공백을 지우고 NFC로 정규화한 뒤 비었거나 제어 문자·양방향 제어 문자가 있으면 422다(ADR-0340 결정 10)')
 }).strict()
+
 
 export const createOpsCommandExtensionResponseEffectOneBeforeBlockedRatioMin = 0;
 export const createOpsCommandExtensionResponseEffectOneBeforeBlockedRatioMax = 1;
@@ -1742,6 +1791,13 @@ export const CreateOpsCommandExtensionResponse = zod.object({
 }).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
   "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "releaseHold": zod.object({
+  "since": zod.iso.datetime({"offset":true}).describe('멈춘 채 두기 시작한 시각'),
+  "problems": zod.array(zod.object({
+  "key": zod.enum(['SERVERS', 'DATASTORES', 'PAYMENT_PROVIDER', 'ERROR_RATE', 'INCIDENTS', 'READINESS', 'SENDING']).describe('SERVERS 대기·구매·결제 서버, DATASTORES 저장소, PAYMENT_PROVIDER 결제사, ERROR_RATE 입장부터 결제까지의 실패 비율, INCIDENTS 걸린 SEV1 경보, READINESS 진행 불가로 판정한 판매 전 점검의 필수 항목, SENDING 여는 명령이 입장 제어에 닿지 않음'),
+  "status": zod.enum(['BAD', 'UNKNOWN']).describe('BAD는 나쁜 값을 읽었다. UNKNOWN은 읽지 못했다')
+})).min(1)
+}).optional().describe('명령 2만: 끝날 시각이 지났는데 정상이 아니라 멈춘 채 둔 까닭. 아직 끝날 시각이 아니거나 이미 풀렸으면 없다(ADR-0721)'),
   "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
   "delivery": zod.object({
   "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
@@ -10124,6 +10180,7 @@ export const GetOpsCommandParams = zod.object({
   "commandId": zod.string()
 })
 
+
 export const getOpsCommandResponseEffectOneBeforeBlockedRatioMin = 0;
 export const getOpsCommandResponseEffectOneBeforeBlockedRatioMax = 1;
 
@@ -10201,6 +10258,13 @@ export const GetOpsCommandResponse = zod.object({
 }).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
   "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "releaseHold": zod.object({
+  "since": zod.iso.datetime({"offset":true}).describe('멈춘 채 두기 시작한 시각'),
+  "problems": zod.array(zod.object({
+  "key": zod.enum(['SERVERS', 'DATASTORES', 'PAYMENT_PROVIDER', 'ERROR_RATE', 'INCIDENTS', 'READINESS', 'SENDING']).describe('SERVERS 대기·구매·결제 서버, DATASTORES 저장소, PAYMENT_PROVIDER 결제사, ERROR_RATE 입장부터 결제까지의 실패 비율, INCIDENTS 걸린 SEV1 경보, READINESS 진행 불가로 판정한 판매 전 점검의 필수 항목, SENDING 여는 명령이 입장 제어에 닿지 않음'),
+  "status": zod.enum(['BAD', 'UNKNOWN']).describe('BAD는 나쁜 값을 읽었다. UNKNOWN은 읽지 못했다')
+})).min(1)
+}).optional().describe('명령 2만: 끝날 시각이 지났는데 정상이 아니라 멈춘 채 둔 까닭. 아직 끝날 시각이 아니거나 이미 풀렸으면 없다(ADR-0721)'),
   "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
   "delivery": zod.object({
   "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),

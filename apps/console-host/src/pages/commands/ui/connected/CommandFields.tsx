@@ -114,7 +114,7 @@ export function CommandFields({ draft, onChange, onChooseEvent, currentTarget, a
       return (
         <>
           <EventField value={draft.eventId} onChange={onChooseEvent} />
-          <p className="hint">대기 순번은 그대로 두고 새로 들이는 것만 멈춥니다. 10분이 지나면 자동으로 다시 시작하고, 끝나기 1분 전에 연장할지 묻습니다.</p>
+          <p className="hint">대기 순번은 그대로 두고 새로 들이는 것만 멈춥니다. 10분이 지났을 때 서버와 결제가 정상이면 다시 들이고, 아니면 멈춘 채로 두고 담당자를 부릅니다. 끝나기 1분 전에 연장할지 묻습니다.</p>
         </>
       );
     case 'KILL_SWITCH':

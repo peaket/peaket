@@ -3,9 +3,11 @@ import { EventName } from '@/features/event-picker';
 import { formatRemaining } from '../lib/remaining';
 import type { ActiveCommands, AppliedLine } from '../model/use-active-commands';
 
-function endText({ type, state, endsAtMs }: AppliedLine, nowMs: number): string {
+function endText({ type, state, endsAtMs, releaseHold }: AppliedLine, nowMs: number): string {
   if (state === 'REVERT_PENDING') return '되돌리기 승인 대기';
+  if (releaseHold) return '정상으로 보이지 않아 멈춘 채로 둠';
   if (endsAtMs === null) return '되돌릴 때까지 이어짐';
+  if (endsAtMs <= nowMs) return '풀어도 되는지 확인하는 중';
   const left = formatRemaining(endsAtMs - nowMs);
   return type === 'ADMISSION_TARGET' ? `자동 조절 멈춤 ${left} 남음` : `${left} 남음`;
 }

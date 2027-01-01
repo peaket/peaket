@@ -9,9 +9,12 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryAuditChain } from '../src/modules/audit/index.js';
 import { UnavailableAdminIdentity } from '../src/modules/admin-accounts/index.js';
-import { COMMAND_STORE, MaintainCommands, MemoryCommandStore, OpsEventLog, OpsEventStore, type CommandExecutor, type OpsEventLine } from '../src/modules/commands/index.js';
+import { COMMAND_STORE, MaintainCommands, MemoryCommandStore, OpsEventLog, OpsEventStore, type CommandExecutor, type CoreMetrics, type OpsEventLine } from '../src/modules/commands/index.js';
 import { reauthKit } from './admin-support.js';
 import { FakeIdentity } from './support.js';
+
+/** 핵심 지표가 모두 정상(C-T81이 정상이 아닐 때를 본다) */
+const HEALTHY: CoreMetrics = { healthy: async () => new Map((['SERVERS', 'DATASTORES', 'PAYMENT_PROVIDER', 'ERROR_RATE', 'INCIDENTS'] as const).map((key) => [key, true])) };
 
 const NOW = Date.parse('2026-11-23T04:00:00.000Z');
 const MIN = 60_000;
@@ -45,10 +48,10 @@ async function harness() {
   const identity = new FakeIdentity();
   const log = capture();
   const kit = reauthKit(() => clock.now());
-  const executor: CommandExecutor = { execute: async () => ({ status: 'ACKED', ackedAtMs: clock.now() }) };
+  const executor: CommandExecutor = { execute: async () => ({ status: 'ACKED', ackedAtMs: clock.now() }), revert: async () => ({ status: 'ACKED' }) };
   const svc = await createService({
     name: 'ops-svc',
-    module: AppModule.register({ memory: true, executor, auditChain: new MemoryAuditChain(), adminAccounts: { identity: new UnavailableAdminIdentity(), reauth: kit.verifier } }),
+    module: AppModule.register({ memory: true, executor, auditChain: new MemoryAuditChain(), adminAccounts: { identity: new UnavailableAdminIdentity(), reauth: kit.verifier }, commandExtras: { pauseRelease: { metrics: HEALTHY } } }),
     env: { PEAKET_ENV: 'ci' },
     clock,
     logDestination: log.stream,

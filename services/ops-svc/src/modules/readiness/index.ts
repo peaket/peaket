@@ -1,5 +1,6 @@
 // 회차 단계·T-30분 점검·Go/No-Go 판정 컨텍스트의 공개 면(F-03-3 OPS-380, ADR-0371). live 모듈(위젯 원천·조립)은 이 파일로만 가져온다.
 export { ReadinessModule } from './readiness.module.js';
+export { NoGoRecheck, type NoGoRecheckDeps } from './application/no-go-recheck.js';
 export { JudgementRejected, RECOMMENDED_REASON_MAX, ReadinessService, type ReadinessServiceDeps, type ReadinessView } from './application/readiness-service.js';
 export {
   CDN_HIT_MIN_REQUESTS,
@@ -23,6 +24,7 @@ export {
   type ItemDefinition,
   type ItemGroup,
   type ItemStatus,
+  type Opening,
   type JudgementStore,
   type ReadinessItem,
   type ReadinessPreview,

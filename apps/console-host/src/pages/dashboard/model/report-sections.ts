@@ -33,7 +33,7 @@ const NAMES: Record<string, string> = {
   SELF: '본인 취소', EVENT_CANCELLATION: '회차 취소', EXCEPTION: '예외 환불', COMPENSATED: '발권하지 못해 돌려줌', BOX_OFFICE: '매표소 취소',
   TOSS: '토스페이먼츠', PORTONE: '포트원',
 };
-const EVENT_LABELS: Record<string, string> = { CREATED: '요청', APPROVED: '승인', REJECTED: '반려', ACKED: '적용 확인', SUCCEEDED: '성공', FAILED: '실패', EXTENDED: '연장', REVERT_REQUESTED: '되돌리기 요청', REVERTED: '되돌림', AUTO_EXPIRED: '시간이 다 되어 풀림' };
+const EVENT_LABELS: Record<string, string> = { CREATED: '요청', APPROVED: '승인', REJECTED: '반려', ACKED: '적용 확인', SUCCEEDED: '성공', FAILED: '실패', EXTENDED: '연장', REVERT_REQUESTED: '되돌리기 요청', REVERTED: '되돌림', AUTO_EXPIRED: '시간이 다 되어 풀림', RELEASE_HELD: '정상이 아니라 멈춘 채 둠' };
 
 export const nameLabel = (name: string): string => NAMES[name] ?? '그 밖';
 export const commandStageLabel = (stage: string | undefined): string => EVENT_LABELS[stage ?? ''] ?? '상태 바뀜';

@@ -33,7 +33,7 @@ export function ControlWidget({ eventId, foldName }: { eventId: string | null; f
       <ul className="col t-xs" style={{ gap: 6 }}>
         <Line label="지금 동시 예매 인원 한도">{typeof control.targetNow === 'number' ? `${fmt(control.targetNow)}명` : '—'}</Line>
         {control.pausedUntil ? (
-          <Line label="저절로 풀리기까지">
+          <Line label="다시 들일지 확인하기까지">
             <PauseRemaining until={control.pausedUntil} />
           </Line>
         ) : null}

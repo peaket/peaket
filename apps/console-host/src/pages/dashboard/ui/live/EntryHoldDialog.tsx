@@ -47,7 +47,7 @@ export function EntryHoldDialog({ eventId, defaultReason, onClose }: EntryHoldDi
         </h2>
         <div className="col t-sm" id="hold-d" style={{ gap: 6 }}>
           <p className="fw-b">판정만으로는 아무것도 멈추지 않습니다. 보내지 않으면 오픈은 예정대로 열립니다.</p>
-          <p>멈춤은 보낸 때부터 10분 뒤 저절로 풀립니다. 오픈 시각까지 멈춰 두려면 운영 명령에서 풀리기 전에 늘려 주세요. 순번 뽑기는 예정대로 하므로 순서는 바뀌지 않습니다.</p>
+          <p>10분 뒤 이 점검의 필수 항목이 모두 통과하고 서버와 결제가 정상이면 저절로 풀립니다. 아니면 멈춘 채로 두고 담당자를 부릅니다. 정상이어도 더 멈춰 두려면 운영 명령에서 늘려 주세요. 순번 뽑기는 예정대로 하므로 순서는 바뀌지 않습니다.</p>
         </div>
         <label className="field">
           <span className="label">사유(필수)</span>

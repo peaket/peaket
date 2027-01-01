@@ -297,8 +297,9 @@ export class ControlDispatcher {
    * 되돌리기·연장·만료 되돌림(ADR-0365 결정 1·4): 원장의 새 판을 매겨 명령 기록에 남긴 뒤 응답 안에서 보내고 ack를 기다린다(10초까지).
    * 명령 6 전환의 되돌리기는 끄기(새 판) 뒤 해제 둘(해제 원장의 새 판)을 같은 시한 안에 보내고 둘 다 ack해야 성공이다(ADR-0366 결정 7). 던지지 않는다
    * @param o.actorAccountId 되돌린 사람의 관리 계정 ID(명령 6 해제의 행위자)
+   * @param o.onlyIf 판을 매기는 잠금 안에서 본 명령이 이 조건에 맞을 때만 보낸다(아니면 FAILED state-changed)
    */
-  async sendNew(command: Command, phase: Exclude<ControlPhase, 'APPLY'>, o: { readonly expiresAtMs?: number; readonly actorAccountId?: string } = {}): Promise<CommandSendResult> {
+  async sendNew(command: Command, phase: Exclude<ControlPhase, 'APPLY'>, o: { readonly expiresAtMs?: number; readonly actorAccountId?: string; readonly onlyIf?: (current: Command) => boolean } = {}): Promise<CommandSendResult> {
     const kind = controlKindOf(command.type, command.params);
     if (!kind || !isDispatchedControl(command.type, command.params)) return { status: 'FAILED', error: 'target-not-wired' };
     if (kind === ENTRY_PAUSE_RELEASE_KIND) return { status: 'FAILED', error: 'not-revertible' };
@@ -315,6 +316,7 @@ export class ControlDispatcher {
     }
     const versions = await this.deps.store.mutate(command.commandId, async (w) => {
       if (!w.assignControlVersion) return undefined;
+      if (o.onlyIf && !o.onlyIf(w.current)) return 'STATE_CHANGED' as const;
       const v = await w.assignControlVersion({ scopes, kind, nowMs });
       // 해제는 다른 원장(PLATFORM, ENTRY_PAUSE_RELEASE)의 판이다. 같은 트랜잭션에서 매긴다(명령 기록의 판은 끄기 판)
       const release = pgRevert ? await w.assignControlVersion({ scopes: [CONTROL_SCOPE_PLATFORM], kind: ENTRY_PAUSE_RELEASE_KIND, nowMs }) : undefined;
@@ -322,6 +324,7 @@ export class ControlDispatcher {
       return { v, release };
     });
     if (versions === undefined) return { status: 'FAILED', error: 'control-ledger-not-wired' };
+    if (versions === 'STATE_CHANGED') return { status: 'FAILED', error: 'state-changed' };
     const version = versions.v;
     // 되돌리기·연장은 응답 안의 ack를 기다린다(openapi 200·502). 시한은 처음 보낸 때 + 10초와 요청 남은 시간 가운데 짧은 것(RV-06)
     const untilMs = requestUntilMs(nowMs);
@@ -331,7 +334,7 @@ export class ControlDispatcher {
       r = await this.#revertReleases(command, versions.release, actor, nowMs, untilMs);
     }
     this.deps.logger?.info({ kind: 'control-dispatch', commandId: command.commandId, version, phase, result: r.ok ? 'ACKED' : r.error }, '제어 명령 되돌림·연장을 보냈다');
-    return r.ok ? { status: 'ACKED', ackedAtMs: r.ackedAtMs } : { status: 'FAILED', error: r.error };
+    return r.ok ? { status: 'ACKED', ackedAtMs: r.ackedAtMs, controlVersion: version } : { status: 'FAILED', error: r.error };
   }
 }
 

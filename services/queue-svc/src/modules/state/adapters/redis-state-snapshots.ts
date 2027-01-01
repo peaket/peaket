@@ -17,7 +17,7 @@ local skipped = redis.call('LRANGE', KEYS[4], 0, -1)
 local log = redis.call('ZRANGE', KEYS[5], -tonumber(ARGV[1]), -1, 'WITHSCORES')
 local calls = redis.call('ZRANGE', KEYS[6], -tonumber(ARGV[2]), -1, 'WITHSCORES')
 local notice = redis.call('HMGET', KEYS[7], 'saleState', 'soldOutTiers', 'paused', 'suspended', 'banner', 'remainingSeats', 'seatsAtMs', 'avgTicketsPerOrder', 'stateDegraded', 'bannerNext')
-local admit = redis.call('HMGET', KEYS[8], 'admitPaused', 'admitPausedUntil')
+local admit = redis.call('HMGET', KEYS[8], 'admitPaused')
 return {seq, serving, bits, skipped, log, calls, notice, admit}
 `);
 
@@ -94,11 +94,10 @@ export class RedisStateSnapshots implements StateSnapshots {
     const ks = [keys.seq(e), keys.serving(e), keys.removed(e), keys.skipped(e), keys.servingLog(e), keys.calls(e), keys.notice(e), keys.ctl(e)];
     const r = (await guard(this.redis.evalScript(SNAPSHOT, ks, [String(LOG_TAIL), String(CALLS_TAIL)], { binary: true, deadlineMs: SNAPSHOT_DEADLINE_MS }))) as unknown[];
     const bits = r[2];
-    const [admitPaused, admitUntil] = ((r[7] as unknown[]) ?? []).map(opt);
-    const until = admitUntil === undefined ? null : Number(admitUntil);
+    const [admitPaused] = ((r[7] as unknown[]) ?? []).map(opt);
     return {
       notice: noticeOf(r[6]),
-      admit: { paused: admitPaused === '1', untilMs: until !== null && Number.isFinite(until) ? until : null },
+      admit: { paused: admitPaused === '1' },
       seq: Number(r[0]),
       serving: Number(r[1]),
       removed: Buffer.isBuffer(bits) ? new Uint8Array(bits) : new Uint8Array(0),

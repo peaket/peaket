@@ -27,7 +27,7 @@ const REPLACED_BY_NEXT: Record<string, boolean> = {
 };
 
 export interface AppliedCommand extends CommandRow {
-  /** 저절로 끝나는 시각. 사람이 되돌릴 때까지 이어지면 null */
+  /** 저절로 끝나는 시각. 사람이 되돌릴 때까지 이어지면 null. 입장 일시정지는 이 시각이 지나도 정상이 아니면 이어진다 */
   endsAtMs: number | null;
 }
 
@@ -35,6 +35,9 @@ function endOf(c: CommandRow): number | null {
   const at = c.type === 'ADMISSION_TARGET' ? Date.parse(c.executedAt ?? c.createdAt) + TARGET_HOLD_MS : Date.parse(c.expiresAt ?? '');
   return Number.isFinite(at) ? at : null;
 }
+
+/** 끝날 시각이 지났다고 끝난 것은 아니다. 입장 일시정지는 정상으로 확인돼야 풀린다(ADR-0721) */
+const isOver = (c: CommandRow, endsAtMs: number | null, nowMs: number): boolean => c.type !== 'ADMISSION_PAUSE' && endsAtMs !== null && endsAtMs <= nowMs;
 
 /** rows는 최신순이다 */
 export function appliedCommandsOf(rows: readonly CommandRow[], nowMs: number): AppliedCommand[] {
@@ -46,14 +49,14 @@ export function appliedCommandsOf(rows: readonly CommandRow[], nowMs: number): A
     if (isReplaced && seen.has(slot)) return [];
     seen.add(slot);
     const endsAtMs = endOf(c);
-    return endsAtMs !== null && endsAtMs <= nowMs ? [] : [{ ...c, endsAtMs }];
+    return isOver(c, endsAtMs, nowMs) ? [] : [{ ...c, endsAtMs }];
   });
 }
 
 /** 입장 일시정지가 끝나기 이만큼 전에 이어서 멈출지 묻는다(ADR-0062) */
 export const PAUSE_PROMPT_MS = 60_000;
 
-/** 만료 1분 전인 입장 일시정지. 지켜보는 회차의 것이거나 내가 낸 것만 묻는다. 회차를 고르지 않았으면 모두 묻는다 */
+/** 끝나기 1분 전이거나 끝날 시각이 지났는데 풀리지 않은 입장 일시정지. 지켜보는 회차의 것이거나 내가 낸 것만 묻는다. 회차를 고르지 않았으면 모두 묻는다 */
 export function expiringPauseOf(applied: readonly AppliedCommand[], o: { nowMs: number; eventId: string | null; myAccountId: string | null }): AppliedCommand | null {
   return (
     applied.find((c) => {

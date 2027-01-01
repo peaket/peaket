@@ -1,8 +1,10 @@
-// 명령 4·5의 효과와 명령 3·11 정지 구간의 영향을 지표 창고(Prometheus)에서 읽는다(ADR-0678 결정 2·3).
+// 명령 4·5의 효과와 명령 3·11 정지 구간의 영향(ADR-0678 결정 2·3), 명령 2를 열어도 되는지 보는 핵심 지표(ADR-0721)를 지표 창고(Prometheus)에서 읽는다.
 // - 쿼리는 이 파일에 고정한다. 회차 ID는 소문자 UUID만 넣는다.
 // - 카운터 시계열은 처음 셀 때 생긴다. 그래서 '시계열 없음'은 그 서비스가 긁히고 있을 때만 0이고, 아니면 값이 없다(관제 위젯과 같은 규칙, prometheus-board-source.ts).
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
 import type { EffectMeasurement, TimeRange } from '../domain/command-effect.js';
+import { READINESS_QUERIES } from '../../readiness/index.js';
+import { CORE_METRIC_KEYS, type CoreMetricKey, type CoreMetrics } from '../domain/pause-release.js';
 import type { CommandMetrics } from '../domain/ports.js';
 import type { StopImpact, StopRange } from '../domain/stop-impact.js';
 import { PROMETHEUS_URL_ENV } from './prometheus-settings-probe.js';
@@ -38,6 +40,23 @@ const stopParts = (window: string, eventIds: readonly string[]): Parts => ({
   etaRatioP90: `histogram_quantile(0.9, sum by (le) (rate(queue_eta_error_ratio_bucket[${window}])))`,
 });
 
+const ENTRY_TO_PAYMENT_SERVERS = '{app=~"queue-svc|purchase-svc|payment-svc"}';
+const ENTRY_TO_PAYMENT_JOURNEYS = '{journey=~"queue_entry|hold|payment_accept|payment_confirm"}';
+/** 허용 실패의 3배까지는 연다 [가정]. 온세일 예산 SEV2의 기준과 같다(docs/observability.md §4) */
+const ERROR_BUDGET_BURN_MAX = 3;
+
+/**
+ * 1이면 정상, 0이면 나쁨, 결과가 없으면 읽지 못함이다.
+ * 처리량 급감(kind flow)과 예산 소진(kind slo)은 INCIDENTS에서 뺀다. 앞의 것은 입장을 멈춰서 생기고, 뒤의 것은 ERROR_RATE가 지금 값으로 본다
+ */
+const CORE_METRIC_QUERIES: Readonly<Record<CoreMetricKey, string>> = {
+  SERVERS: `min(max by (app) (up${ENTRY_TO_PAYMENT_SERVERS})) * (count(count by (app) (up${ENTRY_TO_PAYMENT_SERVERS})) == bool 3)`,
+  DATASTORES: READINESS_QUERIES.datastores,
+  PAYMENT_PROVIDER: READINESS_QUERIES['payment-provider'],
+  ERROR_RATE: `(count(peaket:slo_error_ratio:rate5m${ENTRY_TO_PAYMENT_JOURNEYS}) == bool 4) * (max(peaket:slo_error_ratio:rate5m${ENTRY_TO_PAYMENT_JOURNEYS} / on (journey) peaket:slo_error_budget:ratio) <= bool ${ERROR_BUDGET_BURN_MAX})`,
+  INCIDENTS: '(count(ALERTS{alertstate="firing",severity="sev1",kind=~"invariant|cause|control"}) or vector(0)) == bool 0',
+};
+
 /** 칸마다 이름표를 붙여 한 쿼리로 묻는다(결과의 이름표 없는 값 하나씩) */
 const joined = (parts: Parts): string =>
   Object.entries(parts)
@@ -49,7 +68,7 @@ const ratio = (part: number | undefined, whole: number | undefined): number | nu
 /** increase는 창 끝을 늘려 셈해 정수가 아니다. 드문 사건을 0으로 깎지 않게 올린다 */
 const wholeCount = (v: number): number => Math.max(0, Math.ceil(v - 1e-9));
 
-export class PrometheusCommandMetrics implements CommandMetrics {
+export class PrometheusCommandMetrics implements CommandMetrics, CoreMetrics {
   constructor(private readonly http: Pick<ExternalHttpClient, 'request'>) {}
 
   /** 지표 창고 주소가 없는 환경(local·시험)에는 이 원천이 없다 */
@@ -66,6 +85,11 @@ export class PrometheusCommandMetrics implements CommandMetrics {
       passRate: ratio(part.get('passed'), part.get('judged')),
       objections: objections === undefined ? null : wholeCount(objections),
     };
+  }
+
+  async healthy(nowMs: number): Promise<ReadonlyMap<CoreMetricKey, boolean>> {
+    const part = byLabel(await this.#instant(joined(CORE_METRIC_QUERIES), nowMs), 'part');
+    return new Map(CORE_METRIC_KEYS.flatMap((key) => (part.has(key) ? [[key, part.get(key) === 1] as const] : [])));
   }
 
   async stopImpact(range: StopRange): Promise<StopImpact> {

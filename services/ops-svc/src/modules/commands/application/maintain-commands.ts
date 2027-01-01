@@ -1,6 +1,6 @@
 // 명령 정비 작업(30초 [가정] 간격, ADR-0340 결정 3·4·5·8). 때가 된 명령을 FOR UPDATE SKIP LOCKED로 하나씩 골라:
 // 승인 기한이 지난 PENDING_APPROVAL → REJECTED(SYSTEM, approval-expired), REVERT_PENDING → ACKED(REVERT_EXPIRED),
-// 만료가 지난 명령 2·8 → AUTO_EXPIRED(SYSTEM), 비교 때가 된 명령 → DRY_RUN_COMPARED(예측·실제, 세지 못하면 unavailable)를 남긴다.
+// 만료가 지난 명령 8 → AUTO_EXPIRED(SYSTEM), 끝날 시각이 지난 명령 2 → 지표가 정상일 때만 열고 AUTO_EXPIRED(release-pauses.ts, ADR-0721), 비교 때가 된 명령 → DRY_RUN_COMPARED(예측·실제, 세지 못하면 unavailable)를 남긴다.
 // 하루 한 번 3년 [가정] 지난 관리 계정 대응 행을 지운다(삭제 보류 행은 남긴다).
 // BAT-360(ADR-0349 결정 7·10): 만료가 지난 ACKED 명령 4는 WAF IP 집합 둘을 읽어 대역이 모두 빠졌거나 만료 전 다른 명령 4가 같은 대역을 막을 때만 AUTO_EXPIRED(SYSTEM)로 적고,
 //   IP 집합을 읽지 못하면 그대로 두고 다음 바퀴에 다시 본다. ASN 항목은 WAF 포트가 있으면 그 명령 몫을 빼고 같은 소유권 규칙(공유 ASN은 superseded)으로 판정한다.
@@ -13,6 +13,7 @@ import type { WafBlocks } from '../domain/edge-ports.js';
 import type { BlockIpSetReader, CommandDueKind, CommandStore } from '../domain/ports.js';
 import type { ComputeDryRun } from './compute-dry-run.js';
 import type { PostReviews } from './post-review.js';
+import type { ReleaseDuePauses } from './release-pauses.js';
 
 export interface MaintainCommandsOptions {
   /** 한 바퀴에 종류마다 처리하는 명령 수(기본 50 [가정]) */
@@ -27,15 +28,16 @@ export interface MaintainCommandsExtras {
   readonly blockIpSets?: BlockIpSetReader;
   /** 명령 4 ASN 만료를 WAF에서 빼는 포트(F-02-6). 없으면 ASN 항목이 있는 명령은 ACKED 그대로다 */
   readonly waf?: WafBlocks;
+  /** 끝날 시각이 지난 입장 일시정지를 지표를 보고 여는 몫. 없으면 사람이 풀 때까지 멈춘 채다 */
+  readonly pauses?: Pick<ReleaseDuePauses, 'runOnce'>;
   /** 사후 검토 할 일 열기·기한 경보 */
   readonly postReviews?: PostReviews;
   /**
-   * 제어 gRPC 명령(F-02-1, ADR-0365 결정 4): DISPATCHED로 남은 명령을 같은 판으로 이어 보내고, AUTO_EXPIRED가 된 명령 2는 새 판으로 입장 일시정지를 푼다.
+   * 제어 gRPC 명령(F-02-1, ADR-0365 결정 4): DISPATCHED로 남은 명령을 같은 판으로 이어 보낸다.
    * 없으면 하지 않는다
    */
   readonly control?: {
     resumeDispatched(nowMs: number): Promise<number>;
-    sendNew(command: Command, phase: 'EXPIRE'): Promise<unknown>;
   };
 }
 
@@ -51,6 +53,10 @@ export interface MaintenanceRound {
   readonly postReviewsOpened?: number;
   /** 이어 보내기를 시작한 제어 명령(0이면 없다) */
   readonly controlsResumed?: number;
+  /** 지표가 정상이라 연 입장 일시정지(0이면 없다) */
+  readonly pausesReleased?: number;
+  /** 끝날 시각이 지났지만 멈춘 채 둔 입장 일시정지(0이면 없다) */
+  readonly pausesHeld?: number;
   /** 낸 사후 검토 기한 경보(0이면 없다) */
   readonly postReviewAlerts?: number;
 }
@@ -93,7 +99,6 @@ export class MaintainCommands {
     };
     const approvalsExpired = await safe(() => this.#each('APPROVAL_EXPIRED', nowMs, async (w) => void (await closeIfApprovalExpired(w, nowMs))));
     const revertsExpired = await safe(() => this.#each('REVERT_EXPIRED', nowMs, async (w) => void (await closeIfApprovalExpired(w, nowMs))));
-    const expired: Command[] = [];
     const autoExpired = await safe(() =>
       this.#each('AUTO_EXPIRE', nowMs, async (w) => {
         if (w.current.expiresAtMs !== undefined && w.current.expiresAtMs <= nowMs && (await writeAutoExpired(w, { reason: 'expired', nowMs }))) {
@@ -101,13 +106,11 @@ export class MaintainCommands {
             const ok = await writeSettingChange(w, { phase: 'EXPIRE', nowMs });
             if (!ok) throw new Error('settings-outbox-not-wired');
           }
-          expired.push(w.current);
         }
       }),
     );
-    // 만료 되돌림은 원장의 새 판이다(ADR-0365 결정 1). 받는 쪽(admission-ctrl)도 만료 시각으로 스스로 풀므로 기다리지 않는다(실패는 로그만)
+    const pauses = (await this.extras.pauses?.runOnce(nowMs).catch(() => undefined)) ?? { released: 0, held: 0 };
     const control = this.extras.control;
-    if (control) for (const c of expired) if (c.type === 'ADMISSION_PAUSE') void control.sendNew(c, 'EXPIRE').catch(() => undefined);
     const controlsResumed = control ? await safe(() => control.resumeDispatched(nowMs)) : 0;
     const compared = await safe(() => this.compareDue(nowMs));
     let actorsPurged = 0;
@@ -134,6 +137,8 @@ export class MaintainCommands {
       ...(review.opened > 0 ? { postReviewsOpened: review.opened } : {}),
       ...(review.alerted > 0 ? { postReviewAlerts: review.alerted } : {}),
       ...(controlsResumed > 0 ? { controlsResumed } : {}),
+      ...(pauses.released > 0 ? { pausesReleased: pauses.released } : {}),
+      ...(pauses.held > 0 ? { pausesHeld: pauses.held } : {}),
     };
   }
 

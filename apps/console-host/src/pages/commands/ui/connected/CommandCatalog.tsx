@@ -11,7 +11,7 @@ type CatalogEntry = { no: number; name: string; summary: string; approval: strin
 
 const CATALOG: readonly CatalogEntry[] = [
   { no: 1, name: '동시 예매 인원', kind: 'ADMISSION_TARGET', approval: '1인', summary: '예매 단계에 한꺼번에 들일 사람 수를 정합니다' },
-  { no: 2, name: '대기열 들여보내기 멈춤', kind: 'ADMISSION_PAUSE', approval: '1인', summary: '대기열에서 새로 들이는 것을 10분 멈춥니다' },
+  { no: 2, name: '대기열 들여보내기 멈춤', kind: 'ADMISSION_PAUSE', approval: '1인', summary: '대기열에서 새로 들이는 것을 멈춥니다. 10분 뒤 정상이면 풉니다' },
   { no: 3, name: '판매 일시정지', kind: 'KILL_SWITCH', approval: '총괄 책임자 1인', summary: '새 좌석 선점과 결제를 바로 막습니다(킬스위치)' },
   { no: 4, name: 'ASN·IP 대역 차단', kind: 'BLOCK_ASN_IP', approval: '1인·넓은 대역은 2인', summary: '공격이 들어오는 대역을 최대 24시간 막습니다' },
   { no: 5, name: '봇 판정 강도', kind: 'BOT_LEVEL', approval: '2인', summary: '모든 공연에서 의심되는 접속을 얼마나 엄하게 볼지 정합니다' },

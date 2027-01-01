@@ -1,6 +1,7 @@
 // 운영 명령의 값·상태·전이·2인 승인 규칙(docs/features/control-tower.md §3·§4, openapi Command·CommandState, ADR-0339·0340).
 // 상태 쓰기는 모두 전이 함수 nextCommandState(전이 표 T1~T17)를 지난다. 안전 한계는 이 파일 한 곳(SAFETY_LIMITS)의 정적 값이다.
 import { blockApprovalOf, blockListsOf, type BlockApproval } from './block-ranges.js';
+import type { PauseReleaseHold } from './pause-release.js';
 import { DEFAULT_PROTECTED_RANGES, type ProtectedRangeList } from './protected-ranges.js';
 
 export const COMMAND_TYPES = [
@@ -121,14 +122,16 @@ export const ACTOR_MAPPING_PURGE_INTERVAL_MS = 24 * 60 * 60_000;
 export const SYSTEM_ACTOR_REF = '00000000-0000-0000-0000-000000000000';
 export const SYSTEM_ROLE = 'system';
 
-/** 만료가 있는 명령 2·8의 첫 ack 뒤 만료 시간(T17). 명령 4는 OPS-290 몫이다 */
+/** 만료가 있는 명령 2·8의 첫 ack 뒤 만료 시간(T17). 명령 2는 이때 지표를 보고 연다(pause-release.ts). 명령 4는 OPS-290 몫이다 */
 export function expiryAfterAckMs(type: CommandType): number | undefined {
   if (type === 'ADMISSION_PAUSE') return SAFETY_LIMITS.admissionPauseMs;
   if (type === 'LOG_LEVEL') return SAFETY_LIMITS.logLevelMs;
   return undefined;
 }
-/** 정비 작업이 AUTO_EXPIRED로 적는 유형(명령 2·8). 명령 4는 waf-block-expirer 확인 뒤 markAutoExpired로 적는다(OPS-290) */
-export const AUTO_EXPIRE_TYPES: readonly CommandType[] = ['ADMISSION_PAUSE', 'LOG_LEVEL'];
+/** 만료 시각만 보고 정비 작업이 AUTO_EXPIRED로 적는 유형(명령 8). 명령 2는 지표가 정상일 때만(ADR-0721), 명령 4는 WAF에서 빠진 것을 본 뒤(OPS-290) 적는다 */
+export const AUTO_EXPIRE_TYPES: readonly CommandType[] = ['LOG_LEVEL'];
+/** 확인한 뒤에만 AUTO_EXPIRED가 되는 유형 */
+const CHECKED_EXPIRE_TYPES: readonly CommandType[] = ['ADMISSION_PAUSE', 'BLOCK_ASN_IP'];
 
 /** 승인 방식. NONE은 commander 1인 즉시 실행(명령 3·11), ONE은 1인 승인, TWO는 요청자 아닌 두 번째 승인 */
 export type ApprovalMode = 'NONE' | 'ONE' | 'TWO';
@@ -252,7 +255,7 @@ export const COMMAND_TRANSITIONS: readonly CommandTransition[] = Object.freeze([
   { id: 'T14', from: 'ACKED', to: 'REVERT_PENDING', only: twoStepRevert },
   { id: 'T15', from: 'REVERT_PENDING', to: 'REVERTED', only: twoStepRevert },
   { id: 'T16', from: 'REVERT_PENDING', to: 'ACKED', only: twoStepRevert },
-  { id: 'T17', from: 'ACKED', to: 'AUTO_EXPIRED', only: (t: CommandType) => AUTO_EXPIRE_TYPES.includes(t) || t === 'BLOCK_ASN_IP' },
+  { id: 'T17', from: 'ACKED', to: 'AUTO_EXPIRED', only: (t: CommandType) => AUTO_EXPIRE_TYPES.includes(t) || CHECKED_EXPIRE_TYPES.includes(t) },
 ] satisfies CommandTransition[]);
 
 /** 전이 표에 없는 상태 쓰기 */
@@ -325,6 +328,8 @@ export interface Command {
   readonly controlVersion?: number;
   /** 그 판을 보내기 시작한 시각(ops_command.control_sent_at). ack 시한 10초의 기준이다(ADR-0073 결정 17) */
   readonly controlSentAtMs?: number;
+  /** 명령 2만: 끝날 시각이 지났는데 열지 못한 까닭(ops_command.release_hold, ADR-0721). ACKED인 동안만 뜻이 있다 */
+  readonly releaseHold?: PauseReleaseHold;
   /** 전파 상태(openapi CommandState.delivery, 상세에서만 붙인다) */
   readonly delivery?: CommandDeliveryView;
 }
