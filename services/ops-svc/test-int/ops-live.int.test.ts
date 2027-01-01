@@ -563,6 +563,28 @@ describe('F-03-1 알림 행은 원래 기록과 같은 트랜잭션(실제 Postg
   });
 });
 
+describe('끝날 때가 바뀌거나 멈춘 채 둔 명령(ADR-0721)', () => {
+  test('C-T81 ⑬ 상태가 그대로여도 만료나 멈춘 까닭이 바뀌면 command 한 줄이 나가고, 승인 알림은 되풀이하지 않는다', async () => {
+    const id = randomUUID();
+    await admin.query(
+      `insert into ops_command (id, type, state, reason, params, requested_by, requested_role, event_id, expires_at, created_at, updated_at)
+       values ($1, 'ADMISSION_PAUSE', 'ACKED', 'C-T81', '{}'::jsonb, $2, 'operator', $3, '2026-11-23T05:00:00Z', now(), now())`,
+      [id, randomUUID(), randomUUID()],
+    );
+    const sent = async () => (await pushRowsOf('commandId', id)).map((r) => [r.kind, r.body.state]);
+    const held = `{"sinceMs": 1, "problems": [{"key": "ERROR_RATE", "status": "BAD"}]}`;
+    await admin.query(`update ops_command set release_hold = $2, updated_at = now() where id = $1`, [id, held]);
+    expect(await sent()).toEqual([['command', 'ACKED'], ['command', 'ACKED']]);
+    await admin.query(`update ops_command set release_hold = $2, updated_at = now() where id = $1`, [id, held]);
+    expect(await sent()).toHaveLength(2);
+    await admin.query(`update ops_command set expires_at = '2026-11-23T05:10:00Z', release_hold = null where id = $1`, [id]);
+    expect(await sent()).toHaveLength(3);
+    await admin.query(`update ops_command set state = 'REVERT_PENDING' where id = $1`, [id]);
+    await admin.query(`update ops_command set expires_at = '2026-11-23T05:20:00Z' where id = $1`, [id]);
+    expect((await sent()).filter(([kind]) => kind === 'approval')).toHaveLength(1);
+  });
+});
+
 describe('F-03-1 접속자와 위젯(실제 ops-svc·PostgreSQL·Prometheus)', () => {
   test('F-03-1 T6 FE-T28 ⑥ 운영자 둘이 같은 회차를 열면 둘 다 presence에 보이고, 하나가 닫으면 44초에는 남고 45초에 빠진다', async () => {
     const event = randomUUID();

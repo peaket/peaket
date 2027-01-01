@@ -1,12 +1,26 @@
 // DB 없는 조립(memory: true·단위 시험)의 알림 표 대역(ADR-0360 결정 2). 트리거 대신, 읽을 때마다 명령 저장소를 훑어
-// 명령의 (상태, 고친 시각)이 바뀌었으면 command 행(승인 대기면 approval 행도)을 순번을 매겨 쌓는다. 본문 모양은 0028 트리거와 같다.
+// 명령의 상태·만료·멈춘 까닭이 바뀌었으면 command 행(승인 대기면 approval 행도)을 순번을 매겨 쌓는다. 본문 모양은 0167 트리거와 같다.
 // 경보는 메모리 경보 저장소를 이 모듈이 받지 못해 싣지 않는다(DB 조립은 트리거가 싣는다). 시험이 행을 직접 넣을 수 있게 append를 연다.
 import type { PushEventRow, PushKind } from '../domain/live.js';
 import type { PresenceEntry, PresenceStore, PushEventSource } from '../domain/ports.js';
 
+interface ScannedCommand {
+  commandId: string;
+  type: string;
+  state: string;
+  eventId?: string;
+  approvalExpiresAtMs?: number;
+  expiresAtMs?: number;
+  releaseHold?: unknown;
+  updatedAtMs: number;
+}
+
+/** 사건을 낼 만큼 바뀌었는지 견주는 값(0167 트리거와 같다) */
+const versionOf = (c: ScannedCommand) => ({ state: c.state, rest: JSON.stringify([c.expiresAtMs, c.releaseHold]) });
+
 /** 훑을 명령 저장소의 읽기 면(명령 모듈 저장소가 그대로 맞는다) */
 export interface MemoryCommandScan {
-  list(q: { limit: number }): Promise<{ items: readonly { commandId: string; type: string; state: string; eventId?: string; approvalExpiresAtMs?: number; updatedAtMs: number }[] }>;
+  list(q: { limit: number }): Promise<{ items: readonly ScannedCommand[] }>;
 }
 
 const COMMAND_ROLES = ['viewer', 'operator', 'commander'];
@@ -15,7 +29,7 @@ const PENDING = new Set(['PENDING_APPROVAL', 'REVERT_PENDING']);
 
 export class MemoryPushEvents implements PushEventSource {
   readonly #rows: PushEventRow[] = [];
-  readonly #seen = new Map<string, string>();
+  readonly #seen = new Map<string, ReturnType<typeof versionOf>>();
   #seq = 0;
   #scanning: Promise<void> | undefined;
 
@@ -37,11 +51,12 @@ export class MemoryPushEvents implements PushEventSource {
     this.#scanning ??= (async () => {
       try {
         const page = await this.commands!.list({ limit: this.scanLimit });
-        const changed = [...page.items].filter((c) => this.#seen.get(c.commandId) !== `${c.state}|${c.updatedAtMs}`).sort((a, b) => a.updatedAtMs - b.updatedAtMs);
-        for (const c of changed) {
-          const prev = this.#seen.get(c.commandId);
-          this.#seen.set(c.commandId, `${c.state}|${c.updatedAtMs}`);
-          if (prev !== undefined && prev.split('|')[0] === c.state) continue;
+        for (const c of [...page.items].sort((a, b) => a.updatedAtMs - b.updatedAtMs)) {
+          const before = this.#seen.get(c.commandId);
+          const now = versionOf(c);
+          const isStateChanged = before?.state !== now.state;
+          if (!isStateChanged && before?.rest === now.rest) continue;
+          this.#seen.set(c.commandId, now);
           const body: Record<string, unknown> = {
             commandId: c.commandId,
             type: c.type,
@@ -50,7 +65,7 @@ export class MemoryPushEvents implements PushEventSource {
             ...(c.approvalExpiresAtMs !== undefined ? { approvalExpiresAt: new Date(c.approvalExpiresAtMs).toISOString() } : {}),
           };
           this.append({ kind: 'command', eventId: c.eventId ?? null, roles: COMMAND_ROLES, body, createdAtMs: c.updatedAtMs });
-          if (PENDING.has(c.state)) this.append({ kind: 'approval', eventId: c.eventId ?? null, roles: APPROVAL_ROLES, body, createdAtMs: c.updatedAtMs });
+          if (isStateChanged && PENDING.has(c.state)) this.append({ kind: 'approval', eventId: c.eventId ?? null, roles: APPROVAL_ROLES, body, createdAtMs: c.updatedAtMs });
         }
       } finally {
         this.#scanning = undefined;
