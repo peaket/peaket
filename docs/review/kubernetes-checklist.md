@@ -38,6 +38,7 @@
 | 2026-12-31 | 알림 발송 파드(RX-02) | `core-notify-sender`가 purchase-svc의 알림 내용을 읽는지, core-svc는 알림을 보내지 않는지. 지금은 core-svc 전체를 함께 띄워야 해서 `start-env.yaml`의 `sameMain` 값이 모두 있어야 뜬다 | 예매를 확정하고 메일 작업이 `SENT`가 되는지, core-svc 로그에 발송 줄이 없는지 본다 | 열림 | |
 | 2026-12-31 | 파트너 웹훅 전용 파드(RX-05, ADR-0717) | `core-webhook-dispatcher`가 `core_notify` 주소 하나로 뜨고, 사설·링크 로컬 대역에는 닿지 못하며, 온세일 윈도우에 재시도를 미루는지. 환경 값이 DB·Kafka·Pod Identity 대역을 열어야 한다 | 받는 주소를 등록해 시험 웹훅을 보내고, 파드 안에서 `169.254.169.254`와 다른 서비스 주소가 막히는지 본다 | 열림 | |
 | 2026-12-31 | 스트림 작업자 넷과 심장 박동(RC-02) | `ops-rt`·`analytics-ingest`·`inv-ingest`·`trust-reassess`가 표 이전 뒤 뜨고 Kafka와 ClickHouse에 닿는지. `inv-ingest`는 공연일 ConfigMap `inv-event-dates`를 만드는 일이 아직 없다 | 네 파드의 `/ready`와 `stream_consumer_lag_records`를 보고, 판매 중 탭의 잔여석이 503이 아닌지 본다 | 열림 | |
+| 2027-01-01 | 조사 적재의 공연일 목록(RC-02) | `inv-ingest`가 읽는 ConfigMap `inv-event-dates`(회차마다의 공연일)를 만드는 일이 없다. 손으로 만들지 않으면 파드가 뜨지 않고, 새 회차를 더할 때마다 다시 적어야 한다 | core-svc의 회차 일정에서 이 목록을 만드는 정기 작업을 둔 뒤, 회차를 하나 더하고 그 회차의 조사 기록이 맞는 보존 기한으로 쌓이는지 본다 | 열림 | |
 | 2026-12-31 | 경보 티켓 중계(RC-02) | Alertmanager가 `alert-issue-relay`에 닿고 티켓이 열리는지. GitHub 앱은 소유자가 만든다 | SEV3 시험 경보 하나를 넣어 이슈가 하나 생기고 해제 때 닫히는지 본다 | 열림 | |
 | 2026-12-31 | 감사·차단 정리 작업 셋(RC-03) | 읽기 전용 루트에서 도는지, KMS 확인 권한만으로 감사 확인이 되는지, 공개 버킷 둘에 올라가는지, 기한이 지난 차단이 빠지는지 | `suspend`를 푼 뒤 끝 코드와 `control-jobs` 경보 셋이 조용한지 본다 | 열림 | |
 | 2026-12-31 | 28일 예산 잠금(C-T44, ADR-0717) | `freeze-calendar`가 Mimir raw 테넌트를 읽는지, 앞 실행의 `freeze.json`을 이어 받는지 | 시험 값을 0 아래로 넣었다가 올리며 `deploy_budget_lock_active`가 1에서 0으로 바뀌는지 본다 | 열림 | |

@@ -218,7 +218,7 @@
 | S-T47 | ③ | 탈퇴 뒤 다시 가입한 사람의 1인 한도(2026-12-28… | ③ 남은 수까지만 되고 넘으면 422이며, 빼기는 된다 | 자동 시험 | A | 시험: services/purchase-svc/test/manage-holds.test.ts, services/purchase-svc/test/rejoin-quota.test.ts |
 | S-T47 | ④ | 탈퇴 뒤 다시 가입한 사람의 1인 한도(2026-12-28… | ④ 앞 계정을 모두 더하되 같은 계정은 한 번만 센다 | 자동 시험 | A | 시험: services/purchase-svc/test/rejoin-quota.test.ts |
 | S-T47 | ⑤ | 탈퇴 뒤 다시 가입한 사람의 1인 한도(2026-12-28… | ⑤ 앞 계정으로 산 수를 더해 답한다 | 자동 시험 | A | 시험: services/purchase-svc/test/rejoin-quota.test.ts |
-| S-T47 | ⑥ | 탈퇴 뒤 다시 가입한 사람의 1인 한도(2026-12-28… | ⑥ 답을 늦추지 않고, 아는 값을 쓴다 | 자동 시험 | A | 시험: services/purchase-svc/test/rejoin-quota.test.ts |
+| S-T47 | ⑥ | 탈퇴 뒤 다시 가입한 사람의 1인 한도(2026-12-28… | ⑥ 30초 뒤에는 답을 늦추지 않고, 한 시간 뒤에는 새 목록으로 답하며, 읽지 못하면 아는 값을 쓴다 | 자동 시험 | A | 시험: services/purchase-svc/test/rejoin-quota.test.ts |
 | S-T47 | ⑦ | 탈퇴 뒤 다시 가입한 사람의 1인 한도(2026-12-28… | ⑦ local·ci·demo에서만 켜지고, 모르는 값이면 시작하지 않는다 | 자동 시험 | A | 시험: services/purchase-svc/test/rejoin-quota.test.ts |
 | S-T47 | ⑧ | 탈퇴 뒤 다시 가입한 사람의 1인 한도(2026-12-28… | ⑧이어지는 수도 준다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/withdrawn-buyers.int.test.ts |
 | S-T47 | ⑨ | 탈퇴 뒤 다시 가입한 사람의 1인 한도(2026-12-28… | ⑨ 판매가 끝났거나 남은 좌석이 없는 줄만 지운다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/maintenance-round.int.test.ts, services/purchase-svc/test-int/withdrawn-buyers.int.te… |

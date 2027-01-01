@@ -124,7 +124,7 @@
 | I-T99 | ② | 해제하거나 끝난 스태프 다시 초대(2026-12-31… | ② 맡고 있으면 409, 끝난 뒤에는 배정된다 | 자동 시험 | B | 시험: services/identity-svc/test/staff-assignment-store-contract.ts |
 | I-T100 | ① | 회차 시각을 따라가는 권한 시간(2026-12-31… | ① 초대 중·매표 담당을 포함한 수락 배정이 새 시각으로 옮겨지고, 해제한 배정과 다른 회차는 그대로다 | 자동 시험 | B | 시험: services/identity-svc/test/staff-assignment-store-contract.ts |
 | I-T100 | ② | 회차 시각을 따라가는 권한 시간(2026-12-31… | ② 읽지 못한 회차만 옛 시간을 두고, 다음 차례가 나머지를 본다 | 자동 시험 | B | 시험: services/identity-svc/test/staff-assignment-store.test.ts |
-| I-T101 | — | 대리 승인과 본인 세션(2026-12-31, ADR-0686):… | 남의 기기를 켜도 본인 스캐너와 앞서 켠 기기가 남는다. 본인이 옮기면 앞 본인 세션만, 같은 기기를 다시 켜면 그 기기의 앞 세션만 끝난다 | 자동 시험 | B | 시험: services/identity-svc/test/staff-assignment-store-contract.ts |
+| I-T101 | — | 대리 승인과 본인 세션(2026-12-31, ADR-0686):… | 남의 기기를 켜도 본인 스캐너와 앞서 켠 기기가 남는다. 본인이 옮기면 앞 본인 세션만, 같은 기기를 다시 켜면 그 기기의 앞 세션만 끝난다 | 자동 시험 | B | 시험: services/identity-svc/test/device-approval.test.ts, services/identity-svc/test/scanner-sessions-self.test.ts 외 1곳 |
 | I-T102 | ① | 스태프마다의 스캔 건수(2026-12-31, ADR-0688): ①… | ① 건수, 0, 새 배정에만, 없음 | 자동 시험 | B | 시험: services/identity-svc/test/partner-staff-invitations.test.ts |
 | I-T102 | ② | 스태프마다의 스캔 건수(2026-12-31, ADR-0688): ①… | ② 건수 없이 명단을 준다 | 자동 시험 | B | 시험: services/identity-svc/test/partner-staff-invitations.test.ts |
 | I-T102 | ③ | 스태프마다의 스캔 건수(2026-12-31, ADR-0688): ①… | ③ 확인 스캔과 다른 회차는 세지 않고 틀린 요청은 거절한다 | ID만 | B | 시험: apps/partner/src/_pages/field-staff/staff-panel.test.mjs, services/identity-svc/test-int/staff-scan-counts-wire.int… |

@@ -254,7 +254,7 @@
 | P-T86 | ⑦ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑦ 판매자 거절 뒤 CS 인정·거절 확정 … 환급하거나 받은 상태로 돌아간다 | 자동 시험 | A | 시험: services/core-svc/test/merch-returns.test.ts |
 | P-T86 | ⑧ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑧ 판매자 거절 뒤 CS 인정·거절 확정 … 환급하거나 받은 상태로 돌아간다 | 자동 시험 | A | 시험: services/core-svc/test/merch-returns.test.ts |
 | P-T86 | ⑨ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑨ 요청 뒤 7일 … CS에 한 번 넘긴다 | 자동 시험 | A | 시험: services/core-svc/test-int/shop-returns.int.test.ts, services/core-svc/test/merch-returns.test.ts |
-| P-T86 | ⑩ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑩ 요청하지 않은 항목, 알림 실패 … 판단할 수 없고, 나머지는 알린다 | 자동 시험 | A | 시험: services/core-svc/test/merch-returns.test.ts |
+| P-T86 | ⑩ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑩ 요청하지 않은 항목, 알림 실패 … 판단할 수 없고, 나머지는 알린다 | 자동 시험 | A | 시험: services/core-svc/test-int/shop-returns.int.test.ts, services/core-svc/test/merch-returns.test.ts |
 | P-T86 | ⑪ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑪ 팬 화면 … 예상 금액, 고를 수 있는 사유, 같은 요청의 멱등 키, 계좌 입력 연결 POL-016 §1.4, FR-015 | 자동 시험 | A | 시험: apps/web/src/_pages/order-detail/ui/return-request.test.mjs |
 | P-T86 | ⑫ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑫ 팬 화면 … 예상 금액, 고를 수 있는 사유, 같은 요청의 멱등 키, 계좌 입력 연결 POL-016 §1.4, FR-015 | 자동 시험 | A | 시험: apps/web/src/_pages/order-detail/ui/return-request.test.mjs |
 | P-T86 | ⑬ | 굿즈 반품의 환급·분쟁·지연(2026-12-28, ADR-0628… | ⑬ 팬 화면 … 예상 금액, 고를 수 있는 사유, 같은 요청의 멱등 키, 계좌 입력 연결 POL-016 §1.4, FR-015 | 자동 시험 | A | 시험: apps/web/src/_pages/order-detail/ui/return-request.test.mjs |

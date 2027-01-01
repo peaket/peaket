@@ -4,20 +4,20 @@
 
 ## 완성 판정
 
-- 항목 5071개: 시험 시나리오(세부 단위) 2934, 시나리오가 가리키지 않는 요구사항·정책 16, ASVS 추적 표의 행 2121
-- 빈칸 27, ID만 161: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
+- 항목 5073개: 시험 시나리오(세부 단위) 2936, 시나리오가 가리키지 않는 요구사항·정책 16, ASVS 추적 표의 행 2121
+- 빈칸 27, ID만 162: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
 - ID만의 뜻: 시나리오는 이름에 ID만 있고 그 세부 번호가 없는 시험만 있다. ASVS는 다른 곳 시험만 있는 경우도 ID만이다(같은 ID의 태그가 그 행의 코드 영역 밖 시험 파일에만 있다)
-- 미검증 47(모두 사유가 있다): 완료로 세지 않고 따로 센다
-- 다시 볼 notes 38: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
+- 미검증 40(모두 사유가 있다): 완료로 세지 않고 따로 센다
+- 다시 볼 notes 31: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
 
 ## 등급별 상태
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 1121 | 2 | 34 | 2 | 20 | 24 | 1 | 0 | 0 | 1204 |
-| B | 3251 | 159 | 55 | 19 | 27 | 77 | 2 | 248 | 27 | 3865 |
+| A | 1121 | 3 | 34 | 2 | 20 | 24 | 1 | 0 | 0 | 1205 |
+| B | 3259 | 159 | 55 | 19 | 20 | 77 | 2 | 248 | 27 | 3866 |
 | C | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 2 |
-| 합계 | 4373 | 161 | 89 | 22 | 47 | 101 | 3 | 248 | 27 | 5071 |
+| 합계 | 4381 | 162 | 89 | 22 | 40 | 101 | 3 | 248 | 27 | 5073 |
 
 ## 분야별 상태
 
@@ -27,7 +27,7 @@
 | bot-defense | B | 164 | 0 | 0 | 0 | 1 | 5 | 0 | 0 | 0 | 170 |
 | box-office | B | 38 | 31 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 69 |
 | catalog-review | B | 99 | 0 | 0 | 0 | 0 | 1 | 0 | 16 | 0 | 116 |
-| control-tower | B | 305 | 7 | 5 | 0 | 13 | 7 | 0 | 24 | 2 | 363 |
+| control-tower | B | 312 | 7 | 5 | 0 | 6 | 7 | 0 | 24 | 2 | 363 |
 | delivery | B | 70 | 0 | 0 | 2 | 0 | 2 | 0 | 3 | 0 | 77 |
 | devops | B | 137 | 0 | 3 | 0 | 2 | 3 | 0 | 0 | 1 | 146 |
 | extra-open | B | 19 | 15 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 34 |
@@ -37,7 +37,7 @@
 | identity | B | 479 | 1 | 0 | 1 | 1 | 6 | 0 | 7 | 0 | 495 |
 | notify | B | 189 | 28 | 1 | 9 | 0 | 1 | 0 | 21 | 1 | 250 |
 | offline-gate | A | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 2 |
-| offline-gate | B | 324 | 3 | 2 | 2 | 1 | 5 | 0 | 19 | 0 | 356 |
+| offline-gate | B | 325 | 3 | 2 | 2 | 1 | 5 | 0 | 19 | 0 | 357 |
 | payment | A | 272 | 0 | 5 | 0 | 4 | 10 | 0 | 0 | 0 | 291 |
 | payment | B | 60 | 0 | 0 | 0 | 0 | 29 | 0 | 0 | 0 | 89 |
 | queue-admission | A | 197 | 2 | 15 | 0 | 5 | 5 | 0 | 0 | 0 | 224 |
@@ -54,26 +54,19 @@
 | settlement | B | 126 | 1 | 0 | 0 | 1 | 2 | 0 | 23 | 0 | 153 |
 | streaming | B | 25 | 0 | 2 | 0 | 0 | 1 | 0 | 0 | 0 | 28 |
 | support | B | 73 | 6 | 0 | 0 | 0 | 0 | 0 | 22 | 0 | 101 |
-| transfer-refund | A | 232 | 0 | 1 | 0 | 3 | 3 | 0 | 0 | 0 | 239 |
+| transfer-refund | A | 232 | 1 | 1 | 0 | 3 | 3 | 0 | 0 | 0 | 240 |
 | transfer-refund | B | 107 | 0 | 0 | 0 | 1 | 1 | 0 | 20 | 0 | 129 |
 | v0-baseline | B | 30 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 31 |
 | verification | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | verification | B | 136 | 0 | 24 | 1 | 3 | 2 | 1 | 0 | 2 | 169 |
 | verification-tools | B | 15 | 1 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 18 |
-| 합계 |  | 4373 | 161 | 89 | 22 | 47 | 101 | 3 | 248 | 27 | 5071 |
+| 합계 |  | 4381 | 162 | 89 | 22 | 40 | 101 | 3 | 248 | 27 | 5073 |
 
 ## 다시 볼 notes
 
 | 항목 | notes 상태 | 이름을 단 시험 |
 | --- | --- | --- |
 | C-T43 ⑭ | 다른 단계 | services/core-svc/test-int/sale-review-db.int.test.ts, services/core-svc/test/scale-change-audits.test.ts… |
-| C-T44 ④ | 미검증 | services/freeze-calendar/test/budget-lock.test.ts, tools/ci/freeze-gate.test.mjs |
-| C-T58 ① | 미검증 | tools/ci/ops-edge-control.test.mjs |
-| C-T58 ② | 미검증 | tools/ci/ops-edge-control.test.mjs |
-| C-T58 ③ | 미검증 | tools/ci/ops-edge-control.test.mjs |
-| C-T58 ④ | 미검증 | tools/ci/ops-edge-control.test.mjs |
-| C-T58 ⑤ | 미검증 | tools/ci/ops-edge-control.test.mjs |
-| C-T58 ⑥ | 미검증 | tools/ci/ops-edge-control.test.mjs |
 | C-T61 ⑧ | 다른 단계 | tools/ci/ops-edge-control.test.mjs |
 | I-T43 ② | 다른 단계 | services/identity-svc/test/recipient-f0511.test.ts, services/ticket-svc/test/transfer-f0511.test.ts |
 | O-T43 | 다른 단계 | apps/scanner/test/fraud-lock.test.ts, services/inv-ingest/test/mapping.test.ts… |
@@ -291,7 +284,7 @@
 
 ## 표 읽기 경고
 
-- docs/features/box-office.md:335: 표 머리(ID \| 시나리오 \| 기대 \| 근거)에서 판정 칸(합격 판정 기준·통과 기준·합격 기준·판정 기준·기대 결과·확인할 것·확인)을 찾지 못해 행 전체를 판정 기준으로 본다
+- docs/features/box-office.md:337: 표 머리(ID \| 시나리오 \| 기대 \| 근거)에서 판정 칸(합격 판정 기준·통과 기준·합격 기준·판정 기준·기대 결과·확인할 것·확인)을 찾지 못해 행 전체를 판정 기준으로 본다
 - docs/features/extra-open.md:108: 표 머리(번호 \| 시험 \| 기대 \| 근거)에서 판정 칸(합격 판정 기준·통과 기준·합격 기준·판정 기준·기대 결과·확인할 것·확인)을 찾지 못해 행 전체를 판정 기준으로 본다
 - docs/features/identity.md:816: I-T102 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/identity.md:845: I-T51 시나리오 칸의 ①⑥이 판정 칸에 없어 세부로 세지 않는다
@@ -303,8 +296,8 @@
 - docs/features/queue-admission.md:744: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/reserved-seats.md:186: 표 머리(번호 \| 시험 \| 기대 \| 근거)에서 판정 칸(합격 판정 기준·통과 기준·합격 기준·판정 기준·기대 결과·확인할 것·확인)을 찾지 못해 행 전체를 판정 기준으로 본다
 - docs/features/seat-hold.md:634: S-T30 시나리오 칸의 ①②③④이 판정 칸에 없어 세부로 세지 않는다
-- docs/frontend.md:1823: FE-T29 시나리오 칸의 ①②④이 판정 칸에 없어 세부로 세지 않는다
-- docs/frontend.md:1828: FE-T34 시나리오 칸의 ②이 판정 칸에 없어 세부로 세지 않는다
+- docs/frontend.md:1822: FE-T29 시나리오 칸의 ①②④이 판정 칸에 없어 세부로 세지 않는다
+- docs/frontend.md:1827: FE-T34 시나리오 칸의 ②이 판정 칸에 없어 세부로 세지 않는다
 - docs/security/authz-matrix.md:389: AZ-T15 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
 - docs/security/authz-matrix.md:393: AZ-T18 ①가 docs/security/authz-matrix.md:392에도 있어 뒤의 것은 뺀다
 - docs/security/authz-matrix.md:393: AZ-T18 ②가 docs/security/authz-matrix.md:392에도 있어 뒤의 것은 뺀다

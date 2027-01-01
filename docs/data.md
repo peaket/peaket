@@ -132,6 +132,7 @@ erDiagram
         uuid id PK "본인확인 건(verificationId). 시작 응답이 준다(openapi VerificationStart, docs/features/identity.md §5 '본인확인 시험 어댑터와 첫 구현', 추천 적용 2026-11-03)"
         uuid account_id FK "시작한 계정. 다른 계정의 결과 확정·조회는 404"
         text purpose "FIRST|REVERIFY|MINOR_CONTRACT"
+        uuid ticket_id "부스 대조만. 대조할 티켓(ticket 논리 DB라 외래키 없음, F-05-12)"
         text next "결과를 보인 뒤 돌아갈 같은 출처 경로(safeNext 규칙)"
         text status "PENDING|VERIFIED|CANCELLED|FAILED|DUPLICATE_ACCOUNT|PROVIDER_DOWN(결과 경로에서 기관 장애·KMS 장애를 만난 건, 추천 적용 2026-11-04, BUILD_ORDER BOT-010)|UNDER_14(만 14세 미만, 연계정보 처리 기록이라 1년 [가정] 남긴다, BUILD_ORDER BOT-020)"
         uuid session_id "optional, 시작한 세션. 고위험 재인증의 재통과 확인에 쓴다(추천 적용 2026-11-04, BUILD_ORDER BOT-020)"
@@ -431,6 +432,7 @@ erDiagram
     scanner_session {
         uuid id PK "CSPRNG 128비트 이상"
         uuid staff_assignment_id FK
+        uuid staff_account_id "로그인한 스태프 계정. 본인이 로그인한 살아 있는 세션은 계정마다 하나다(부분 유일 색인). 대리로 켠 세션은 세지 않는다"
         uuid scanner_device_id "ticket 논리 DB라 외래키 없음"
         uuid approved_by_session "승인한 휴대폰 세션"
         text role "gate_staff|gate_lead|box_office, 대리 승인이면 gate_staff만"
@@ -513,6 +515,8 @@ erDiagram
         text age_rating "관람 연령"
         int running_minutes "러닝타임(분)"
         text description "공연 설명 글(정화한 서식, CMP-070)"
+        jsonb description_doc "공연 설명의 서식 문서"
+        int version "공연 판. 마지막 승인 내용의 판이다(0054)"
         jsonb kopis_fields "공연예술통합전산망 항목 가운데 공연에 딸린 것(명칭·종류, 관람 가능 연령, 출연진·제작진 등)"
         text sale_review "DRAFT|SUBMITTED|APPROVED|REJECTED|SUSPENDED, 판매 승인(POL-037, docs/planning/03 §2.14). 공연마다 하나(ADR-0093). SUSPENDED는 운영자의 판매 중지(2인 승인, 비공개·새 판매 막음·판 티켓 유지, 추천 적용 2026-10-28, ADR-0123)"
         jsonb sale_policy "판매 정책 규칙 배열(DSL AST 문법 1판: docs/design/d5 §6.7, ADR-0062). 공연 단위 한 칸이고 규칙의 rounds가 회차를 고른다. 승인 이력이 있으면 마지막 승인 내용이다(추천 적용 2026-11-10, ADR-0261 결정 1)"
@@ -980,6 +984,7 @@ erDiagram
     fraud_cancellation_ticket ||--o| order_cancellation : "받은 표의 취소(사유 FRAUD)"
     purchase_order {
         uuid id PK "UUIDv7(시간순). 표는 나누지 않고 보존 기한이 지난 행을 ID 범위로 나눠 지운다(ADR-0114)"
+        uuid priority_grant_id "우선 구매 보류에서 만든 주문이면 그 권리. 결제 실패·만료 때 권리의 보류로 되돌리는 근거다(0020)"
         uuid account_id "인덱스 purchase_order_account_idx (account_id, id)로 탈퇴 참여자가 그 계정의 주문을 찾는다(조건 없음, §5.1, 추천 적용 2026-11-18, BAT-010 계획, ADR-0284)"
         uuid event_id
         text booking_no "UNIQUE. 예매번호. 한국 시각 날짜 8자리 + 5자리 일련번호(예 2026101400123). 주문 생성 트랜잭션에서 booking_no_sequence로 만든다. CS 문의의 orderRef·화면의 예매번호와 같은 값이고 개인정보가 아니다(추천 적용 2026-11-26, ADR-0388)"
@@ -1142,6 +1147,8 @@ erDiagram
         uuid priority_grant_id "kind PRIORITY일 때 priority_grant.id"
         timestamptz held_at "좌석을 잡은 시각(SeatEvent HELD의 occurredAt = 홀드 Lua의 Redis TIME). 홀드 원장 적재가 채운다. 부정 예매 사후 조사의 동시 홀드 판정과 단계 시각표에 쓴다(추천 적용 2026-10-31, ADR-0171 결정 4)"
         timestamptz expires_at
+        uuid hold_id "홀드 ID. 좌석 저장소를 다시 만들 때 되살린 홀드에 쓴다(RB-06). 옛 행은 NULL"
+        text purchase_session_id "홀드한 구매 세션. 쓰임은 hold_id와 같다"
         int hold_limit "홀드 때 쓴 1인 한도(홀드 Hash lim = SeatEvent HELD의 holdLimit, 팬 홀드만, 1 이상). 다시 만들기가 lim으로 되살린다. 빈 값이면 판매 예약이 회차 설정 한도를 쓴다(docs/features/seat-hold.md §6 '1인 한도 되살리기', 추천 적용 2026-11-17, W9-fix2)"
     }
     priority_grant {
@@ -1159,6 +1166,8 @@ erDiagram
         uuid active_order_id "진행 중인 주문(결제 전·결제 중). 한 권리에 하나만이고 있으면 새 주문은 409. 주문을 만드는 같은 트랜잭션에서 조건부로 적고, 결제 실패·만료로 끝나면 비운다(2026-11-14, R-575)"
         uuid used_order_id "USED일 때 결제를 마친 주문"
         bigint version "queue-svc q:prio 사본의 판 번호. 만들 때 1, 회수할 때 1 올린다(2026-11-14, R-575)"
+        text acted_by "발급이나 회수를 요청한 운영자"
+        text withdrawn_by "회수한 운영자"
         timestamptz created_at
         timestamptz updated_at "마지막 상태·진행 주문 변경 시각(2026-11-14, R-575)"
     }
@@ -1242,6 +1251,7 @@ erDiagram
     }
     ticket_void_job {
         uuid order_id PK "입금 오류 되돌림(T21) 트랜잭션이 넣는다. 무효 호출이 끝나면 지운다(추천 적용 2026-11-09, BUILD_ORDER HOT-152)"
+        uuid event_id
         bigint issue_generation "무효로 할 발권 세대(되돌림 직전의 payment_event_seq)"
         int attempts "무효 호출 시도 수"
         timestamptz next_attempt_at "다음 시도 시각(1초에서 두 배씩 최대 60초 [가정]). 다시 보내도 결과가 같은 오류면 비워 자동 재시도를 멈춘다"
@@ -1289,6 +1299,7 @@ erDiagram
         uuid fraud_case_id "reason FRAUD일 때 그 부정 예매 사건(ops 논리 DB라 외래키 없음, 추천 적용 2026-10-31, ADR-0171)"
         text reason "USER|EVENT_CANCELLED|EVENT_POSTPONED|ACCOUNT_WITHDRAWAL|EXCEPTION|MINOR_CONTRACT_CANCEL(공제 없이 전액, POL-038 ⑧)|FRAUD(승인된 부정 예매 취소, 운영자 취소. 취소 수수료 공제는 법률 확인 33번이 정할 때까지 하지 않는다, POL-046 ⑤, 추천 적용 2026-10-31, ADR-0171)"
         uuid approval_id "이 행을 처음 만들거나 이어 받은 예외 환불 승인 업무(있을 때). 이상 표시된 행을 다른 승인이 이어 받아도 바꾸지 않는다(ADR-0473 결정 7)"
+        text approval_kind "승인 업무 종류. 같은 승인 ID의 다른 종류 요청을 막는다(0041)"
         int days_before "공연일까지 남은 날"
         bool within_24h "비영업일 제외"
         int deduction_bp "공제율 기준점(1% = 100, 10% = 1000). 소수 numeric을 쓰지 않는다(추천 적용 2026-10-28, 기술 검토 낮음-095)"
@@ -1298,6 +1309,7 @@ erDiagram
         uuid refund_account_idem_key "마지막 지연 환급 계좌 다시 받기 요청의 Idempotency-Key. 계좌 원문이 아니다(purchase 0031, BAT-425 RV-03)"
         text refund_account_answer "그 키의 첫 답(REFUNDED|REFUND_PENDING|REFUND_ACCOUNT_REQUIRED|REJECTED). 같은 키의 다시 부름은 이 답을 그대로 준다. 키 없이 쓰지 않는다(CHECK, purchase 0031, BAT-425 RV-03)"
         text status "REQUESTED|REFUND_PENDING|REFUNDED|VOIDED"
+        timestamptz status_changed_at
         timestamptz refund_due_at "입장 기록 마감 뒤 환급할 시각(REQUESTED만). 없으면 지금 환급 대상이다. 취소 때는 공연 시작 + 50시간(공연 24 + 역할 유효 끝 2 + 미보고 24)의 보수적 상한이다(추천 적용 2026-11-13, R-540). core event.entry_closed_at이 생기면 purchase-svc 배경 작업이 이 값을 마감 시각으로 당긴다(offline-gate §7.3 'GAT-180 마감 규칙', 추천 적용 2026-11-23, F-05-6)"
         int refund_attempts "결제사 취소를 다시 시도한 횟수(REFUND_PENDING). 기본 0. 5회 [가정]를 넘으면 refund_failed_at을 남긴다(추천 적용 2026-11-13, R-547)"
         timestamptz next_refund_at "다음 재시도 시각(REFUND_PENDING). 없으면 곧 시도한다. 1분→5분→15분→1시간→6시간 [가정](R-547)"
@@ -1347,19 +1359,29 @@ erDiagram
         timestamptz updated_at
     }
     event_cancellation_request {
-        uuid id PK
+        uuid id PK "purchase 쪽 일괄 환불·연기 요청. 파트너 사유와 판정 기록은 ops의 같은 이름 표에 있다"
         uuid event_id
-        uuid promoter_id
         text kind "CANCEL|POSTPONE"
-        text partner_reason
-        text fault "ORGANIZER|FORCE_MAJEURE|CONTENT_CHANGE(귀책 판정)"
-        uuid judged_by "commander"
-        jsonb dry_run "대상 주문 수, 환급·배상 총액, 결제사별 건수"
         text status "REQUESTED|JUDGED|PENDING_APPROVAL|APPROVED|RUNNING|PAUSED|REFUND_WINDOW|COMPLETED|REJECTED. PAUSED는 결제사 몫이 모두 멈췄거나 작업 전체를 멈춘 때(docs/planning/03 §2.11). REFUND_WINDOW는 연기 확정 뒤 바뀐 공연 시작 전까지 환급 신청을 받는 때(기술 검토 중간-044)"
-        int done_count
-        int failed_count
+        text fault "ORGANIZER|FORCE_MAJEURE|CONTENT_CHANGE(귀책 판정)"
+        text fan_notice_reason "팬에게 알리는 사유"
+        timestamptz postponed_to "연기면 바뀐 공연 시작"
+        timestamptz refund_window_closes_at "연기 환급 신청의 끝. 바뀐 공연 시작을 넘지 못한다"
+        text ruled_by "귀책을 판정한 사람"
+        text confirmed_by "확정한 사람. 판정한 사람과 달라야 한다"
+        int target_orders "대상 주문 수"
+        int refund_total "환급 총액(원)"
+        int compensation_targets "배상 대상 수. 연기는 0"
+        int compensation_total "배상 총액(원)"
+        jsonb progress "결제사별 진행 수와 멈춤"
+        timestamptz settlement_hold_sent_at "정산 보류 열기를 payment-svc가 받은 시각(ADR-0380 결정 2). 비면 다시 부른다"
+        timestamptz settlement_completion_sent_at "정산 완료 알리기를 받은 시각"
+        timestamptz settlement_next_at "정산 알리기를 다시 부를 시각"
+        int settlement_notice_failures "정산 알리기가 잇따라 실패한 수. 성공하면 0"
         timestamptz onsale_deferred_since "온세일 윈도우 미룸을 시작한 시각. 이어진 창 동안 70분 상한을 여기서 센다(추천 적용 2026-12-03, ADR-0404, purchase 0047)"
         timestamptz onsale_deferred_until "새 묶음을 다시 볼 시각 = min(이어진 창 끝, 시작 + 70분). onsale_deferred_since와 함께 있거나 함께 빈다"
+        timestamptz created_at
+        timestamptz updated_at
     }
     event_refund_item {
         uuid request_id PK "BAT-425 첫 몫(2026-11-14, R-558). 결제사별 진행과 멈춤은 event_cancellation_request.progress JSONB로 센다(ADR-0597)"
@@ -1369,6 +1391,8 @@ erDiagram
         text pg "TOSS|PORTONE|SIMULATOR"
         text status "PENDING|REFUNDED|FAILED|UNKNOWN|NOT_APPLIED|ACCOUNT_PENDING. ACCOUNT_PENDING은 가상계좌 결제의 계좌 대기로 다시 보내지 않고 COMPLETED 셈에서 끝난 항목이다(purchase 0029, 추천 적용 2026-11-19, BUILD_ORDER GAT-090, R-T40)"
         int attempts "환급 재시도 횟수"
+        timestamptz next_attempt_at "다음 시도 시각"
+        timestamptz applied_at "연기 환급을 팬이 신청한 때. 취소 행을 만드는 트랜잭션이 쓴다(ADR-0671)"
         text last_error "마지막 실패 결과 코드. 계좌·결제 참조는 싣지 않는다"
         uuid claim_token "주문 단위로 잡은 처리자의 무작위 값. 잡은 쪽만 처리하고 끝내기는 이 값이 같고 상태가 PENDING·UNKNOWN일 때만 쓴다(추천 적용 2026-11-16, 웨이브 끝 리뷰 K2)"
         timestamptz claimed_until "잡기 기한(지금 + 60초 [가정]). 지나면 다른 처리자가 다시 잡는다. 잡은 쪽은 표를 보내기 전 남은 기한이 40초 [가정]보다 짧으면 기한이 살아 있을 때만 지금 + 60초로 늘린다(추천 적용 2026-11-17, W9-fix1 N3)"
@@ -1438,6 +1462,7 @@ erDiagram
         uuid id PK "UUIDv7(시간순). 표는 나누지 않는다(ADR-0114)"
         uuid order_id "UNIQUE. 승인 요청은 주문당 한 번(ADR-0114)"
         uuid event_id "회차. 결제를 만들 때 주문에서 복사, 바뀌지 않음. 정산 합계와 결제 사건의 회차(ADR-0086)"
+        text order_kind "TICKET(예매)|MERCH(굿즈와 티켓 연동 부가 상품). 기본 TICKET. MERCH면 event_id가 비어 회차 정산서에 걸리지 않는다(ADR-0299 결정 1)"
         uuid attempt_id
         int attempt_no "같은 주문의 결제 시도 순번(1부터). 승인 명령이 싣고 온 값이고 결제 사건 attemptNo가 쓴다(추천 적용 2026-11-09, BUILD_ORDER PRF-180)"
         text pg "TOSS|PORTONE|SIMULATOR(결제 시도에서 고정)"
@@ -1577,6 +1602,7 @@ erDiagram
         timestamptz opened_at
         timestamptz completed_at
         bool partial "확정 + 3영업일 [가정]이 지나 그때까지의 환급으로 다시 계산했는가"
+        jsonb held_statement_ids "이 요청이 HELD(RECALCULATION)로 둔 정산서. 같은 요청을 다시 열 때 같은 답을 준다"
         jsonb skipped_statement_ids "지급 건이 진행 중이거나 끝나 다시 계산하지 않은 정산서(환급은 미수금)"
         jsonb retry_statement_ids "결제사 예약 취소가 실패해 30분 tick이 다시 할 정산서"
         jsonb result "완료 답(옛 판·새 판·판본 목록)"
@@ -1584,6 +1610,7 @@ erDiagram
     settlement_refund_scan {
         text name PK "EVENT_REFUND|PRODUCT_REFUND. 계산 뒤 환급 미수금 훑기의 읽은 자리(2026-11-23, ADR-0380 결정 5). PRODUCT_REFUND는 상품 주문의 환급이고 읽은 자리에서 24시간을 되돌아가 다시 읽는다(payment 0050, ADR-0538)"
         timestamptz read_through "여기까지 끝난 결제 취소를 보았다"
+        text read_through_payment_id "같은 시각의 결제를 나눠 읽을 때 마지막으로 본 결제 ID. 빈 글이면 그 시각의 처음부터다"
     }
     settlement_statement {
         uuid id PK
@@ -1597,6 +1624,7 @@ erDiagram
         bigint gross_amount "판매 대금"
         bigint refund_amount
         bigint commission_amount "중개수수료"
+        int commission_rate_bp "계산 때 쓴 수수료율(만분율). 다시 계산과 계산 뒤 환급의 미수금이 쓴다. 0033 이전 행은 NULL(ADR-0380 결정 5·6)"
         bigint commission_vat
         bigint offset_amount "미수금 상계(그 판의 receivable_movement OFFSET 합과 같다)"
         bigint adjustment_amount "적용한 수기 조정 합(그 판의 statement_adjustment APPLIED 금액 합과 같다, 0 기본, payment 0027, ADR-0368)"
@@ -1609,6 +1637,8 @@ erDiagram
         text hold_reason "KYC|ACCOUNT_CHANGE|BALANCE|ACCOUNT_MISMATCH|SALE_SUSPENDED|RECALCULATION. ACCOUNT_MISMATCH는 포트원 파트너 정산 계좌가 PEAKET 기록과 다름(ADR-0108). SALE_SUSPENDED는 그 회차의 공연이 판매 중지됨(ADR-0123). RECALCULATION은 settlement §4.4 HELD의 다시 계산 대기(회차 취소·연기 환급, 추천 적용 2026-11-23, 기능 F-07-8 계획)"
         timestamptz dispute_due_at "통지 뒤 2영업일"
         date payout_date "회차 정산서는 회차 종료 뒤 5영업일, 상품 정산서는 계산일 뒤 4영업일"
+        text payout_bank_code "지급할 계좌의 은행 코드"
+        text payout_account_last4 "지급할 계좌번호의 끝 네 자리"
         uuid payout_batch_id FK "이 정산서를 지급하는 묶음(payout_batch.id, nullable). 승인 시점에 묶고 실행은 이 목록만 지급한다(0017). 묶여도 상태는 CONFIRMED이고 SCHEDULED는 결제사 접수 때다. 묶였는지는 이 칸으로 가른다(2026-11-23, ADR-0369 결정 14)"
     }
     settlement_statement_audit {
@@ -1953,6 +1983,9 @@ erDiagram
         text booking_no "주문의 예매번호(purchase_order.booking_no). 발권할 때 복사하고 결제자의 월렛에만 싣는다. 옛 표와 종이 표는 비운다(추천 적용 2026-12-30)"
         text gate_zone
         text status "ISSUED|ACTIVE|TRANSFER_PENDING|CANCEL_REQUESTED|REFUNDED|FLAGGED|VOIDED(가상계좌 입금 오류). docs/planning/03 §2.5의 Reissued·Transferred는 상태가 아니라 사건이고, ScannedIn·ScannedOut은 이 칸이 아니라 판정 표가 갱신하는 입장 상태다(§4 14)"
+        bigint issue_generation "이 표를 발권한 세대(그 승인 사건의 순번)"
+        text qr_payload "스캐너가 읽는 공개 포인터(PEAKET1:<ticket_id>)"
+        text key_hash "티켓 키의 SHA-256. 원문은 발권 응답에만 있다"
         uuid fraud_lock_case_id "부정 예매 양도 잠금(POL-046 ③). 빈 값이면 잠금 없음. 소명을 요청한 사건 ID(ops 논리 DB라 외래키 없음)이고, 있으면 양도 요청을 409 transfer-locked로 막는다. 돌려주기와 입장은 막지 않는다(돌아온 표는 그 계정이 결제한 표라 잠긴 채로 남는다(추천 적용 2026-10-31, ADR-0173)). 잠금은 사건 계정이 그 회차에서 결제한 표 전부에 걸리고(fraud_transfer_lock), 잠금 뒤에 산 표도 발권 때 잠긴다. 풀리는 때는 그 계정에 대해 소명 인정, 사건 CLEARED, 조치 실행 끝(취소된 표 말고 남은 표), 조사관이 계정을 뺌, 입장 시작, 그 계정 대상 조치 요청의 반려·만료(다른 열린 조치 요청이 없을 때), 최대 기한(fraud_transfer_lock.expires_at) 가운데 먼저 오는 때다(입장 시작과 최대 기한은 ticket-svc가 스스로 푼다, 추천 적용 2026-10-31, ADR-0171 결정 3, ADR-0173 결정 3)"
         bigint fraud_lock_version "잠금을 바꾼 사건 상태의 판(SetTransferLock.version). 같은 case_id 안에서만 견주고, 그 사건의 저장한 판보다 클 때만 바꾼다. 다른 사건의 잠금이 걸린 표는 판을 견주지 않고 그대로 둔다"
         int version "바꿀 때마다 1 올림. 사람이 화면에서 읽고 나중에 저장하는 흐름(CS·관리 화면)의 본 판 비교용. 한 요청 안의 경합(양도·취소·회수·스캔)은 행 잠금이 맡는다(기술 검토 낮음-071)"
@@ -2099,6 +2132,7 @@ erDiagram
         text method "QR|OVERRIDE|VERIFY"
         text result "PASS|REJECT|CHECK"
         text reason "사유 코드(offline-gate §6.5)"
+        text override_note "예외 통과 메모(100자까지)"
         text gate_zone
         bytea key_id
         timestamptz qr_ts
@@ -3114,7 +3148,9 @@ erDiagram
         text decision_reason "판단 사유(1~2,000자)"
         timestamptz decided_at
         uuid decision_idempotency_key "판단 기록의 Idempotency-Key. 같은 키·같은 본문은 같은 200"
+        text decision_request_hash "같은 키의 다른 본문을 가려내는 값"
         uuid closure_idempotency_key "종결의 Idempotency-Key"
+        text closure_request_hash "같은 키의 다른 본문을 가려내는 값"
         text status "OPEN|CLOSED"
         jsonb duties "의무별 기한 [{duty, dueAtMs}]. 기한이 null이면 계기가 있어야 하는 의무"
         int version "상태 전이의 비교·교환 판. 서버 칸"
@@ -3779,6 +3815,7 @@ erDiagram
         text kind "CREATED|MEMBER_ADDED|MEMBER_REMOVED|NOTE|APPEAL_REQUESTED|LOCK_APPLIED|LOCK_RELEASED|APPEAL_RECEIVED|APPEAL_DECIDED|ACTION_REQUESTED|ACTION_APPROVED|ACTION_REJECTED|ACTION_EXPIRED|ACTIONED|OBJECTED|OBJECTION_DECIDED|PRIORITY_GRANTED|COMPENSATION_CASE_CREATED|REVERSED|CLEARED|EVIDENCE_CREATED. OBJECTED는 계정 하나의 이의 접수, OBJECTION_DECIDED는 계정 하나의 이의 결정(인정·기각과 이유), PRIORITY_GRANTED는 취소한 표 하나의 우선 구매 부여(권리 ID), COMPENSATION_CASE_CREATED는 보상 건 생성(CS 처리함 건 ID)이다(추천 적용 2026-10-31, ADR-0171)"
         uuid actor_id "관리 계정. 시스템이면 NULL"
         jsonb detail "대상 계정·티켓, 이유. 연락처·IP 원문은 넣지 않는다. kind별로 더 싣는 것(추천 적용 2026-10-31, ADR-0173): APPEAL_REQUESTED는 대상 계정·사유 범주·기한·잠금 최대 기한과 함께 알린 받은 사람(계정 ID와 그 사람이 가진 표), APPEAL_RECEIVED는 party(PAYER|HOLDER. HOLDER는 보유자 진술이고 계정 단위 소명 판단이 없다), LOCK_RELEASED는 풀린 계정과 releaseReason(APPEAL_ACCEPTED|CASE_CLEARED|ACTION_DONE|MEMBER_REMOVED|ENTRY_STARTED|ACTION_CLOSED|MAX_DEADLINE. ACTION_CLOSED는 조치 요청의 반려·만료와 승인자가 범위에서 뺀 경우), ACTION_APPROVED는 승인자의 판단 이유·뺀 계정·표(approval_vote의 같은 값)와 그 승인자의 요약 첫 열람 시각(approval_summary_view.first_viewed_at)"
+        text note "조사 메모"
         timestamptz occurred_at
     }
     fraud_graph_node {
@@ -3810,9 +3847,11 @@ erDiagram
     evidence_bundle {
         uuid id PK "증거 묶음(FR-074). 조사 저장소와 따로 두고 분쟁·수사가 끝날 때까지 보존한다"
         uuid case_id
+        uuid event_id
         text status "BUILDING|SEALED|DISPOSED"
         bytea snapshot_hash "fraud_snapshot.inv_hash"
         bytea manifest_sha256 "목록 파일(파일 이름·SHA-256·크기)의 해시. SEALED부터"
+        jsonb files "묶음에 든 파일 목록 [{name, sha256, sizeBytes}]"
         jsonb queries "쓴 질의와 그 판"
         text s3_prefix "증거 버킷(S3 Object Lock: 객체마다 법적 보존, 버킷 기본 보존 준수 모드 30일 [가정], docs/infra.md §9, 추천 적용 2026-10-31)"
         text hold_reason "DISPUTE|INVESTIGATION|OBJECTION"

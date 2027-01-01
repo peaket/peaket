@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 232 | 0 | 1 | 0 | 3 | 3 | 0 | 0 | 0 | 239 |
+| A | 232 | 1 | 1 | 0 | 3 | 3 | 0 | 0 | 0 | 240 |
 | B | 107 | 0 | 0 | 0 | 1 | 1 | 0 | 20 | 0 | 129 |
-| 합계 | 339 | 0 | 1 | 0 | 4 | 4 | 0 | 20 | 0 | 368 |
+| 합계 | 339 | 1 | 1 | 0 | 4 | 4 | 0 | 20 | 0 | 369 |
 
 ## docs/features/transfer-refund.md
 
@@ -159,6 +159,7 @@
 | R-T37 | ⑤ | 판정·미리보기·확정과 확정 뒤 판매(추천 적용 2026-11-16… | ⑤ 409 `event-cancelled` | 자동 시험 | A | 시험: services/ops-svc/test-int/event-cancellations.int.test.ts, services/ops-svc/test/commands.test.ts 외 1곳 |
 | R-T37 | ⑥ | 판정·미리보기·확정과 확정 뒤 판매(추천 적용 2026-11-16… | ⑥ 그 주문의 표도 환급되고, 그 주문이 끝나기 전에는 요청이 COMPLETED가 아니다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/event-refund.int.test.ts, services/purchase-svc/test/event-refund-sweep.test.ts |
 | R-T37 | ⑦ | 판정·미리보기·확정과 확정 뒤 판매(추천 적용 2026-11-16… | ⑦ 회차 취소로 환급한 표의 좌석은 SOLD 그대로이고 비트맵·취소표 변경분·1인 한도가 바뀌지 않는다(연기 신청 환급은 되돌린다) | 자동 시험 | A | 시험: services/purchase-svc/test-int/event-cancel-r-t24.int.test.ts |
+| R-T37 | ⑧ | 판정·미리보기·확정과 확정 뒤 판매(추천 적용 2026-11-16… | ⑧ 앞의 것만 신청 대상에 더하고 연기를 한 번 알린다. 스스로 환급하지 않는다 | ID만 | A | 시험: services/ops-svc/test-int/event-cancellations.int.test.ts, services/ops-svc/test/commands.test.ts 외 9곳 |
 | R-T38 | ① | 회차 취소 요청 중 보류 취소의 환급 미룸(소유자 결정… | ① 마감이 지나도 그 표는 환급되지 않는다(결제사 호출 0) | 자동 시험 | A | 시험: services/purchase-svc/test-int/cancellation.int.test.ts |
 | R-T38 | ② | 회차 취소 요청 중 보류 취소의 환급 미룸(소유자 결정… | ② 반려 뒤 다음 틱에 공제한 금액으로 한 번 환급된다 | 자동 시험 | A | 시험: services/ops-svc/test-int/event-refund-grpc.int.test.ts, services/ops-svc/test/event-cancellation-hold.test.ts 외 1곳 |
 | R-T38 | ③ | 회차 취소 요청 중 보류 취소의 환급 미룸(소유자 결정… | ③ 그 표는 공제 없이 권면 전액으로 한 번 환급된다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/cancellation.int.test.ts, services/purchase-svc/test-int/event-cancel-r-t24.int.test… |
@@ -177,7 +178,7 @@
 | R-T40 | ② | 회차 취소 일괄 환불의 가상계좌 항목(추천 적용, 2026-11-19… | ② 그 두 취소마다 CS 처리함 '환불 대기'(`REFUND_ACCOUNT_PENDING`) 건이 한 번씩 열리고(같은 틱을 다시 돌려도 한 건)… | 자동 시험 | A | 시험: services/purchase-svc/test-int/event-cancel-r-t24.int.test.ts |
 | R-T40 | ③ | 회차 취소 일괄 환불의 가상계좌 항목(추천 적용, 2026-11-19… | ③ 계좌 대기 항목은 자동 정지의 실패율·연속 실패·실패 금액에 들지 않고, 다음 틱에 결제사로 다시 가지 않는다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/event-cancel-r-t24.int.test.ts, services/purchase-svc/test/event-refund-account-pendi… |
 | R-T40 | ④ | 회차 취소 일괄 환불의 가상계좌 항목(추천 적용, 2026-11-19… | ④ 남은 항목이 계좌 대기뿐이면 요청이 COMPLETED이고 진행 합계에 계좌 대기 2가 따로 있다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/event-cancel-r-t24.int.test.ts, services/purchase-svc/test/event-refund-account-pendi… |
-| R-T40 | ⑤ | 회차 취소 일괄 환불의 가상계좌 항목(추천 적용, 2026-11-19… | ⑤ 관제 상세 `GET /v1/ops/event-cancellations/{requestId}`의 `progress.accountPending`이… | 자동 시험 | A | 시험: services/ops-svc/test/event-cancellations-http.test.ts, services/ops-svc/test/grpc-event-refunds.test.ts |
+| R-T40 | ⑤ | 회차 취소 일괄 환불의 가상계좌 항목(추천 적용, 2026-11-19… | ⑤ 관제 상세 `GET /v1/ops/event-cancellations/{requestId}`의 `progress.accountPending`이… | 자동 시험 | A | 시험: services/ops-svc/test/event-cancellations-http.test.ts, services/ops-svc/test/grpc-event-refunds.test.ts 외 1곳 |
 | R-T41 | ① | core 회차 상태 반영(추천 적용, 2026-11-19… | ① 첫 확정 뒤 core 회차가 CANCELLED이고 공연은 검색에 남으며 무효화·`search_removed`가 0이다. 둘째 확정 뒤 공연이 검색에서 빠지고… | 자동 시험 | A | 시험: services/core-svc/test-int/search-read-model.int.test.ts, services/core-svc/test/event-cancellation-status.test.ts |
 | R-T41 | ② | core 회차 상태 반영(추천 적용, 2026-11-19… | ② 같은 요청으로 다시 부르면 바뀐 것·무효화·줄이 0이다 | 자동 시험 | A | 시험: services/core-svc/test-int/search-read-model.int.test.ts, services/core-svc/test/event-cancellation-status.test.ts |
 | R-T41 | ③ | core 회차 상태 반영(추천 적용, 2026-11-19… | ③ core가 실패하면 확정은 202 그대로이고 `core_applied_at`이 비며, core가 살아나면 다시 하기가 한 번 반영하고 칸을 쓴다. 10분이… | 자동 시험 | A | 시험: services/ops-svc/test-int/event-cancellations.int.test.ts, services/ops-svc/test/event-cancellation-core-apply-main… |

@@ -5,8 +5,8 @@
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 2 |
-| B | 324 | 3 | 2 | 2 | 1 | 5 | 0 | 19 | 0 | 356 |
-| 합계 | 324 | 3 | 2 | 2 | 3 | 5 | 0 | 19 | 0 | 358 |
+| B | 325 | 3 | 2 | 2 | 1 | 5 | 0 | 19 | 0 | 357 |
+| 합계 | 325 | 3 | 2 | 2 | 3 | 5 | 0 | 19 | 0 | 359 |
 
 ## docs/features/offline-gate.md
 
@@ -40,7 +40,7 @@
 | O-T23 | — | 입장 상태 공유 | 같은 구역의 온라인 스캐너 A가 통과시킨 티켓을 2분 [가정] 뒤 스캐너 B로 찍으면 '이미 입장한 티켓'으로 거부된다. | 자동 시험 | B | 시험: apps/scanner/test/judge.test.ts, apps/scanner/test/package-state.test.ts 외 2곳 |
 | O-T24 | — | 다른 기기의 퇴장·재입장 | 재입장을 허용하는 회차에서 기기 X(퇴장 모드)로 OUT한 뒤 기기 Y(입장 모드)로 IN하면 정상이고, 이상 표시가 없다. | 자동 시험 | B | 시험: apps/scanner/test/judge.test.ts, apps/scanner/test/package-state.test.ts 외 2곳 |
 | O-T25 | — | 키 미반영 | 변경분을 받지 못한 오프라인 스캐너는 입장 시작 뒤 처음 등록한 키의 QR을 '키 미반영'으로 거부하고 부스·책임자를 안내한다. | 자동 시험 | B | 시험: apps/scanner/test/judge.test.ts, apps/scanner/test/package-state.test.ts 외 2곳 |
-| O-T26 | — | 해제·만료 뒤 남은 기록 | 업로드를 기다리는 기록 12건이 남은 채 해제되거나 역할 유효 끝이 지나도, 기기가 연결되면 12건이 모두 올라간다. 해제·만료 뒤 시각의 기록은 '세션 밖… | 자동 시험 | B | 시험: services/ticket-svc/test-int/scanner-f054.int.test.ts |
+| O-T26 | — | 해제·만료 뒤 남은 기록 | 업로드를 기다리는 기록 12건이 남은 채 해제되거나 역할 유효 끝이 지나도, 기기가 연결되면 12건이 모두 올라간다. 해제·만료 뒤 시각의 기록은 '세션 밖… | 자동 시험 | B | 시험: services/identity-svc/test/check-scanner-session.test.ts, services/ticket-svc/test-int/scanner-f054.int.test.ts |
 | O-T27 | — | 기기 폐기 | SCR-053에서 폐기한 기기가 다음에 보내는 요청은 거부된다. 그 기기의 스태프 세션도 끝나고, 감사 로그에 남는다. | 자동 시험 | B | 시험: apps/console-host/test/scanner-devices-phone.test.ts |
 | O-T28 | — | 부스 재발급 | 본인확인 결과가 보유 계정과 같으면 부스 코드가 나온다. 책임자가 이 코드를 찍은 뒤 10분 안에 한 BOOTH 등록만 성공한다. 결과가 다르면 409… | 자동 시험 | B | 시험: apps/web/src/features/booth-reissue/flow.test.mjs, apps/web/src/features/identity-verify/flow.test.mjs 외 9곳 |
 | O-T29 | ① | 입장 기록 마감(규칙은 §7.3 'GAT-180 마감 규칙', 추천… | ① 모든 기기가 큐를 비웠으면 역할 유효 끝 뒤 첫 판단에 마감된다(이유 ALL_REPORTED). 역할 유효 끝 1ms 전에 받은 비움 보고는 세지 않고… | 자동 시험 | B | 시험: services/ticket-svc/test-int/entry-close-start.int.test.ts, services/ticket-svc/test/entry-close-store-contract.ts… |
@@ -192,6 +192,7 @@
 | O-T62 | ① | 한 휴대폰의 여러 표 넘겨 보이기(2026-12-31… | ① QR을 보일 수 있는 표만 넘기고 들어간 표는 뒤로 간다 | 자동 시험 | B | 시험: apps/web/src/widgets/ticket-wallet/model/shown-together.test.mjs |
 | O-T62 | ② | 한 휴대폰의 여러 표 넘겨 보이기(2026-12-31… | ② 넘길 것이 없다 | 자동 시험 | B | 시험: apps/web/src/widgets/ticket-wallet/model/shown-together.test.mjs |
 | O-T62 | ③ | 한 휴대폰의 여러 표 넘겨 보이기(2026-12-31… | ③ 옆으로 민 것만 넘어간다 | 자동 시험 | B | 시험: apps/web/src/widgets/ticket-wallet/model/shown-together.test.mjs |
+| O-T62 | ④ | 한 휴대폰의 여러 표 넘겨 보이기(2026-12-31… | ④ 다른 기기의 표는 넘기지 않고, 나온 표는 뒤로 간다 | 자동 시험 | B | 시험: apps/web/src/widgets/ticket-wallet/model/shown-together.test.mjs |
 | O-T63 | ① | 구역별 권장 스캐너 대수(2026-12-31, ADR-0708): ①… | ① 79대가 일하고 예비 8대를 더한다. 78대는 10분을 넘긴다 | 자동 시험 | B | 시험: apps/partner/src/_pages/field-staff/model/scanner-capacity.test.mjs |
 | O-T63 | ② | 구역별 권장 스캐너 대수(2026-12-31, ADR-0708): ①… | ② 줄이 10분을 넘지 않는 가장 작은 대수에 적어도 한 대를 더한다 | 자동 시험 | B | 시험: apps/partner/src/_pages/field-staff/model/scanner-capacity.test.mjs |
 | O-T63 | ③ | 구역별 권장 스캐너 대수(2026-12-31, ADR-0708): ①… | ③ 권장 대수가 없다 | 자동 시험 | B | 시험: apps/partner/src/_pages/field-staff/model/scanner-capacity.test.mjs |

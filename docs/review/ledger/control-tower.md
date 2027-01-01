@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 305 | 7 | 5 | 0 | 13 | 7 | 0 | 24 | 2 | 363 |
-| 합계 | 305 | 7 | 5 | 0 | 13 | 7 | 0 | 24 | 2 | 363 |
+| B | 312 | 7 | 5 | 0 | 6 | 7 | 0 | 24 | 2 | 363 |
+| 합계 | 312 | 7 | 5 | 0 | 6 | 7 | 0 | 24 | 2 | 363 |
 
 ## docs/features/control-tower.md
 
@@ -80,7 +80,7 @@
 | C-T44 | ① | 자동 조치의 끝내는 조건 | ① 실시간 표 신선도를 5초 넘게 3분 늦췄다 되돌리면 대체 표시가 5분 뒤 실시간 표로 돌아온다. … 의 걸림·풀림을 조치마다 보여 준다. 시간 조건이 있는… | 자동 시험 | B | 시험: services/ops-svc/test/realtime-table.test.ts |
 | C-T44 | ② | 자동 조치의 끝내는 조건 | ② 결제사 시뮬레이터를 승인 기한(10분)보다 길게 멈춰 재시도 큐가 다 빈 뒤 되살리면, 확인 호출이 3분 정상인 뒤 시험 재개(새 결제 시도의 5%)로… | 자동 시험 | B | 시험: services/ops-svc/test-int/f022-pg-switch-e2e.int.test.ts, services/payment-svc/test-int/payment-entry-pause-judge.in… |
 | C-T44 | ③ | 자동 조치의 끝내는 조건 | ③ 429를 받은 채널 상한은 그 회차 끝까지 낮은 값을 유지한다. … 의 걸림·풀림을 조치마다 보여 준다. 시간 조건이 있는 자동 해제는 조건을 채운 시간만큼… | ID만 | B | 시험: apps/console-host/src/pages/commands/model/auto-actions.test.mjs, services/freeze-calendar/test/budget-lock.test.ts… |
-| C-T44 | ④ | 자동 조치의 끝내는 조건 | ④ 시험용 Mimir에 넣은 28일 값으로 예산을 소진했다가 회복시키면 배포 잠금이 걸렸다 풀린다. 클러스터 Prometheus에 15일 넘는 값이 없어도… | 미검증 | B | 새 기능 · 28일 예산으로 거는 배포 잠금이 없다. 경보만 있다 (이름을 단 시험도 있다) |
+| C-T44 | ④ | 자동 조치의 끝내는 조건 | ④ 시험용 Mimir에 넣은 28일 값으로 예산을 소진했다가 회복시키면 배포 잠금이 걸렸다 풀린다. 클러스터 Prometheus에 15일 넘는 값이 없어도… | 자동 시험 | B | 시험: services/freeze-calendar/test/budget-lock.test.ts, tools/ci/freeze-gate.test.mjs |
 | C-T44 | ⑤ | 자동 조치의 끝내는 조건 | ⑤ 보류 표 `held_event`(처리하지 못한 사건을 Kafka 데드 레터 토픽 대신 그 서비스 DB에 옮겨 두는 표, ADR-0142)의 사건을… | ID만 | B | 시험: apps/console-host/src/pages/commands/model/auto-actions.test.mjs, services/freeze-calendar/test/budget-lock.test.ts… |
 | C-T44 | ⑥ | 자동 조치의 끝내는 조건 | ⑥ CloudFront 설정 검사에서 대기열 파일 배포가 원본 그룹(500·502·503·504, 연결 시간 초과 2초·시도 1회)을 쓰고, 명령 6의 S3… | 자동 시험 | B | 시험: services/ops-svc/test/entry-mode-writer.test.ts, services/ops-svc/test/f026-edge-ports.test.ts |
 | C-T44 | ⑦ | 자동 조치의 끝내는 조건 | ⑦ 관제 콘솔의 '걸린 자동 조치' 위젯과 상태 바 수가 | 자동 시험 | B | 시험: apps/console-host/src/pages/commands/model/auto-actions.test.mjs |
@@ -118,12 +118,12 @@
 | C-T57 | ① | 조회 역할의 칸 가림(추천 적용 2026-10-30, §9 '접근 권한… | ①의 응답에는 건 요약(기관, 종류, 기한, 상태)만 있고 요청 대상자 식별값·제출 파일·통지 대상 목록이 0건이다. 붙인 매개변수는 무시되고, 제출 파일… | 자동 시험 | B | 시험: services/ops-svc/test/compliance-canon-scenarios.test.ts, services/ops-svc/test/compliance-data-requests.http.test.t… |
 | C-T57 | ② | 조회 역할의 칸 가림(추천 적용 2026-10-30, §9 '접근 권한… | ②의 응답에는 건 요약(기관, 종류, 기한, 상태)만 있고 요청 대상자 식별값·제출 파일·통지 대상 목록이 0건이다. 붙인 매개변수는 무시되고, 제출 파일… | 자동 시험 | B | 시험: services/ops-svc/test/compliance-canon-scenarios.test.ts, services/ops-svc/test/compliance-incidents.http.test.ts |
 | C-T57 | ③ | 조회 역할의 칸 가림(추천 적용 2026-10-30, §9 '접근 권한… | ③에는 원문 칸이 보이고 열람이 접속기록에 남는다 | 자동 시험 | B | 시험: services/ops-svc/test/compliance-canon-scenarios.test.ts |
-| C-T58 | ① | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ①만 허용이고 | 미검증 | B | 새 기능 · ops-svc의 웹 방화벽·CDN 권한 정책이 저장소에 없다 (이름을 단 시험도 있다) |
-| C-T58 | ② | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ②만 허용이고 | 미검증 | B | 새 기능 · ops-svc의 웹 방화벽·CDN 권한 정책이 저장소에 없다 (이름을 단 시험도 있다) |
-| C-T58 | ③ | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ③은 거부다. 정책에 와일드카드 자원(`*`)이 없다. 정책은 `infra/modules/ops-edge-control`에 있고 정적 시험은… | 미검증 | B | 새 기능 · ops-svc의 웹 방화벽·CDN 권한 정책이 저장소에 없다 (이름을 단 시험도 있다) |
-| C-T58 | ④ | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ④은 거부다. 정책에 와일드카드 자원(`*`)이 없다. 정책은 `infra/modules/ops-edge-control`에 있고 정적 시험은… | 미검증 | B | 새 기능 · ops-svc의 웹 방화벽·CDN 권한 정책이 저장소에 없다 (이름을 단 시험도 있다) |
-| C-T58 | ⑤ | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ⑤은 거부다. 정책에 와일드카드 자원(`*`)이 없다. 정책은 `infra/modules/ops-edge-control`에 있고 정적 시험은… | 미검증 | B | 새 기능 · ops-svc의 웹 방화벽·CDN 권한 정책이 저장소에 없다 (이름을 단 시험도 있다) |
-| C-T58 | ⑥ | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ⑥은 거부다. 정책에 와일드카드 자원(`*`)이 없다. 정책은 `infra/modules/ops-edge-control`에 있고 정적 시험은… | 미검증 | B | 새 기능 · ops-svc의 웹 방화벽·CDN 권한 정책이 저장소에 없다 (이름을 단 시험도 있다) |
+| C-T58 | ① | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ①만 허용이고 | 자동 시험 | B | 시험: tools/ci/ops-edge-control.test.mjs |
+| C-T58 | ② | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ②만 허용이고 | 자동 시험 | B | 시험: tools/ci/ops-edge-control.test.mjs |
+| C-T58 | ③ | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ③은 거부다. 정책에 와일드카드 자원(`*`)이 없다. 정책은 `infra/modules/ops-edge-control`에 있고 정적 시험은… | 자동 시험 | B | 시험: tools/ci/ops-edge-control.test.mjs |
+| C-T58 | ④ | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ④은 거부다. 정책에 와일드카드 자원(`*`)이 없다. 정책은 `infra/modules/ops-edge-control`에 있고 정적 시험은… | 자동 시험 | B | 시험: tools/ci/ops-edge-control.test.mjs |
+| C-T58 | ⑤ | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ⑤은 거부다. 정책에 와일드카드 자원(`*`)이 없다. 정책은 `infra/modules/ops-edge-control`에 있고 정적 시험은… | 자동 시험 | B | 시험: tools/ci/ops-edge-control.test.mjs |
+| C-T58 | ⑥ | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ⑥은 거부다. 정책에 와일드카드 자원(`*`)이 없다. 정책은 `infra/modules/ops-edge-control`에 있고 정적 시험은… | 자동 시험 | B | 시험: tools/ci/ops-edge-control.test.mjs |
 | C-T59 | ① | 수사기관 제공 자료의 commander 승인(추천 적용… | ①은 409이고 승인 전 상세에는 제출 파일이 없다 | 자동 시험 | B | 시험: apps/console-host/src/pages/compliance/model/compliance-close.test.mjs… |
 | C-T59 | ② | 수사기관 제공 자료의 commander 승인(추천 적용… | ②는 403(요청자 본인) | 자동 시험 | B | 시험: apps/console-host/src/pages/compliance/model/compliance-close.test.mjs… |
 | C-T59 | ③ | 수사기관 제공 자료의 commander 승인(추천 적용… | ③은 403(commander 아님) | 자동 시험 | B | 시험: services/ops-svc/test/compliance-canon-scenarios.test.ts |
