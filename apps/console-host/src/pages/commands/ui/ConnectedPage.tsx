@@ -48,6 +48,7 @@ import { PauseDialog } from './connected/PauseDialog';
 import { DetailPanel } from './DetailPanel';
 import { KillSwitchDialog } from './KillSwitchDialog';
 import { MyApprovals } from './MyApprovals';
+import { TargetHoldEndPrompt } from './TargetHoldEndPrompt';
 
 /** 재인증 대화상자 글(d5 §7.3 명령 3 ④ 재인증 칸) */
 const REAUTH_LINE = '실행 직전에 비밀번호와 인증 앱 코드로 다시 인증하고, 등록한 패스키로 한 번 더 확인합니다(5분 동안 한 번만 쓰는 확인).';
@@ -241,7 +242,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
         </div>
       </div>
 
-      <CommandStrips detail={detail} onRefresh={refresh} />
+      <CommandStrips rows={active.rows} canReadDetail={canOperate} openedId={selectedId} onOpen={openCommand} />
 
       <div className="tabs" role="tablist" aria-label="운영 명령 탭">
         <button className="tab" type="button" role="tab" aria-selected={tab === 'commands'} onClick={() => setTab('commands')}>
@@ -290,6 +291,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
         <PauseDialog key={pause.open.commandId} eventId={pause.open.eventId} endsAtMs={pause.open.endsAtMs} isExpiring={pause.open.isExpiring} hold={pause.open.hold} isPhone={isPhone} busy={busy} onExtend={pause.extend} onResume={pause.resume} onClose={pause.close} />
       ) : null}
       {detail ? <CommandDialogs detail={detail} role={viewRole} layout={layout} myAccountId={myAccountId} busy={busy} decisions={decisions} review={review} /> : null}
+      <TargetHoldEndPrompt rows={active.rows} eventId={eventId} actions={canSetTarget ? actions : null} runner={runner} onSetTarget={setTargetInstead} />
       <AutoResumePrompt onSetTarget={canSetTarget ? setTargetInstead : null} />
       <ReauthDialog open={isReauthOpen} act="OPS_COMMAND" title="명령을 보내기 전에 다시 인증해 주세요" description={REAUTH_LINE} onDone={(token) => finishReauth(token)} onClose={() => finishReauth(null)} />
 
