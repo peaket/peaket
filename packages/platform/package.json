@@ -33,6 +33,10 @@
       "types": "./dist/testing.d.ts",
       "default": "./dist/testing.js"
     },
+    "./named-problem": {
+      "types": "./dist/named-problem.d.ts",
+      "default": "./dist/named-problem.js"
+    },
     "./pii-text": {
       "types": "./dist/pii-text.d.ts",
       "default": "./dist/pii-text.js"

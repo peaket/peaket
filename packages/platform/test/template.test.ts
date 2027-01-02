@@ -33,7 +33,7 @@ describe('서비스 뼈대', () => {
   test('낮음008_도메인규칙의거절은422이고_남의메모는404다', async () => {
     const bad = await svc.http.inject({ method: 'POST', url: '/v1/example/notes', headers: write(), payload: JSON.stringify({ title: 'x'.repeat(51) }) });
     expect(bad.statusCode).toBe(422);
-    expect(JSON.parse(bad.payload)).toMatchObject({ type: 'https://peaket.example/problems/note-title-invalid', reason: 'title-too-long' });
+    expect(JSON.parse(bad.payload)).toMatchObject({ type: 'https://peaket.example/problems/invalid-command', reason: 'title-too-long' });
     const created = await svc.http.inject({ method: 'POST', url: '/v1/example/notes', headers: write('acc-1'), payload: JSON.stringify({ title: '내 것' }) });
     const { id } = JSON.parse(created.payload) as { id: string };
     const other = await svc.http.inject({ method: 'GET', url: `/v1/example/notes/${id}`, headers: me('acc-2') });

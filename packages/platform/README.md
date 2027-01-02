@@ -94,7 +94,8 @@ process.once('SIGTERM', async () => { await relay.stop(); /* 그 뒤 생산자·
 | `ipPrefix`·`LogPseudonymizer` | IP 앞부분(IPv4 /24, IPv6 /48)과 로그 가명(HMAC-SHA256 앞 16바이트) | ADR-0053 결정 1 |
 | `createExternalHttpClient` | 외부 제공자 호출. span은 경로 틀로 만들되 `traceparent`·`tracestate`·`baggage`를 싣지 않고, 리디렉트를 따르지 않으며, 시간 초과는 min(상한, 남은 시간)이다. `params`는 경로의 자리를 채우는 값이고 조회 조건은 `query`로 준다. 자리가 없는 `params`는 보내지 않고 던진다 | docs/observability.md §6, docs/api/guidelines.md §5, V-T31, ASVS 14.2.3·15.3.2 |
 | `withoutTracePropagation` | 그 안의 요청에는 추적 문맥을 싣지 않는다(PEAKET 밖을 부르는 다른 클라이언트) | docs/observability.md §6 |
-| `ProblemError` | 이름 붙은 오류. 전역 필터가 RFC 9457 Problem 본문(`application/problem+json`)으로 바꾼다. 정상 분기(예: 좌석 경합 409)는 `normalBranch: true`로 표시한다 | docs/api/guidelines.md §2 |
+| `ProblemError` | 이름 붙은 오류. 계약의 오류 목록에 있는 이름만 받고 상태 코드와 제목은 목록에서 온다(ADR-0723). 전역 필터가 RFC 9457 Problem 본문(`application/problem+json`)으로 바꾼다. 도메인 층은 `@peaket/platform/named-problem`의 `NamedProblem`을 이어받아 던지고 받는 층이 `ProblemError.from`으로 바꾼다. 정상 분기(예: 좌석 경합 409)는 `normalBranch: true`로 표시한다 | docs/api/guidelines.md §2 |
+| `RequestValidationError`·`parseRequestPart` | 요청 검사 실패(400 `validation-failed`). 틀린 칸을 `errors`에 싣는다 | ADR-0723 |
 | `currentDeadline()` | 지금 요청의 남은 시간. `budgetFor(상한)`은 다음 호출에 줄 시간, `ensure(필요한 시간)`은 모자라면 504 `deadline-exceeded`를 던진다 | docs/api/guidelines.md §5 |
 | `CLOCK`·`fakeClock` | 주입하는 시계(벽시계·단조 시계)와 시험용 시계 | 시간 의존 로직은 Clock 주입 |
 | `emitOpenApi`·`contractSchema` | CI 안에서만 서비스 OpenAPI 문서를 파일로 뽑는다(미리 보기 모드라 제공자를 만들지 않는다). `contractSchema`는 계약 Zod를 swagger 데코레이터용 스키마로 바꾼다. 기본은 입력 기준이라 계약과 같은 모양이 된다(`{ io: 'output' }`은 기본값이 채워진 뒤의 모양). 실행 중인 서비스는 문서 경로를 내지 않는다 | D-T38, docs/devops.md §3.1 |

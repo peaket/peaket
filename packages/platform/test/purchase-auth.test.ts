@@ -255,7 +255,7 @@ describe('훅(ADR-0050 결정 8)', () => {
     expect(badMac.statusCode).toBe(401);
 
     const badShape = await call('POST', url, signed('POST', url, '{"seatIds":1}'), '{"seatIds":1}');
-    expect({ status: badShape.statusCode, type: json(badShape).type }).toEqual({ status: 400, type: 'about:blank' });
+    expect({ status: badShape.statusCode, type: json(badShape).type }).toEqual({ status: 400, type: `${PROBLEM_TYPE_BASE}validation-failed` });
   });
 
   test('FND100_구매세션이없으면401이고_포트오류는그대로낸다', async () => {
@@ -268,7 +268,7 @@ describe('훅(ADR-0050 결정 8)', () => {
       sessions.missing = false;
     }
     const { ProblemError } = await import('../src/index.js');
-    sessions.fail = new ProblemError({ type: 'seat-store-unavailable', status: 503, title: '좌석 저장소를 잠시 쓸 수 없습니다', retryAfterSeconds: 1 });
+    sessions.fail = new ProblemError({ type: 'seat-store-unavailable', detail: '좌석 저장소를 잠시 쓸 수 없습니다', retryAfterSeconds: 1 });
     try {
       const r = await call('POST', url, signed('POST', url, '{}'), '{}');
       expect({ status: r.statusCode, type: json(r).type }).toEqual({ status: 503, type: `${PROBLEM_TYPE_BASE}seat-store-unavailable` });

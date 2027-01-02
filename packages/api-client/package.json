@@ -8,6 +8,8 @@
     ".": "./src/index.ts",
     "./endpoints/*": "./src/gen/endpoints/*/*.ts",
     "./model": "./src/gen/model/index.ts",
+    "./field-errors": "./src/field-errors.ts",
+    "./problem-types": "./src/gen/problem-types.ts",
     "./purchase": "./src/purchase/index.ts",
     "./query": "./src/query/index.ts",
     "./query/key": "./src/query/api-key.ts",

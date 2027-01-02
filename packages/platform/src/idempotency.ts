@@ -67,21 +67,21 @@ export function requestFingerprint(method: string, target: string, body: Uint8Ar
 }
 
 export function idempotencyKeyInvalid(): ProblemError {
-  return new ProblemError({ type: 'idempotency-key-invalid', status: 400, title: '멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다' });
+  return new ProblemError({ type: 'idempotency-key-invalid' });
 }
 
 export function idempotencyKeyReused(): ProblemError {
-  return new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
+  return new ProblemError({ type: 'idempotency-key-reused' });
 }
 
 /** 같은 요청은 앞에서 처리됐지만 그 결과가 뒤에 바뀌거나 지워져 그대로 돌려줄 수 없다. 처음 결과인 것처럼 답하지 않는다(ADR-0616 결정 3) */
 export function idempotentResultSuperseded(): ProblemError {
-  return new ProblemError({ type: 'idempotent-result-superseded', status: 409, title: '이 요청은 이미 처리됐고 그 결과가 뒤에 바뀌었습니다', normalBranch: true });
+  return new ProblemError({ type: 'idempotent-result-superseded', normalBranch: true });
 }
 
 /** 첫 요청이 아직 처리 중이다. 같은 키로 다시 보낸다(정상 분기로 센다) */
 export function idempotencyRequestInProgress(cause?: unknown): ProblemError {
-  return new ProblemError({ type: 'idempotency-request-in-progress', status: 409, title: '같은 요청을 아직 처리하고 있습니다', retryAfterSeconds: 1, normalBranch: true, cause });
+  return new ProblemError({ type: 'idempotency-request-in-progress', retryAfterSeconds: 1, normalBranch: true, cause });
 }
 
 /**

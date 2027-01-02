@@ -154,7 +154,7 @@ export function scannerPwaOriginFromEnv(env: Record<string, string | undefined> 
  */
 export function assertScannerOrigin(origin: unknown, expected: string): void {
   if (typeof origin !== 'string' || origin === '' || origin !== expected) {
-    throw new ProblemError({ type: 'scanner-origin-forbidden', status: 403, title: '스캐너 앱 출처가 아닙니다' });
+    throw new ProblemError({ type: 'scanner-origin-forbidden' });
   }
 }
 
@@ -360,5 +360,5 @@ export class ScannerAuthState {
 
 /** 기기·세션 판정에 닿지 못했다. 통과시키지 않고 503으로 닫는다(ADR-0172와 같은 닫힌 쪽) */
 export function scannerAuthUnavailable(cause?: unknown): ProblemError {
-  return new ProblemError({ type: 'scanner-auth-unavailable', status: 503, title: '스캐너 기기·세션을 확인하지 못했습니다', retryAfterSeconds: 1, cause });
+  return new ProblemError({ type: 'scanner-auth-unavailable', retryAfterSeconds: 1, cause });
 }

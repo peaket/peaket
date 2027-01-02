@@ -388,9 +388,9 @@ describe('코드 리뷰 2026-11-01 둘째 재현', () => {
   test('ST_T19_연결끊김메시지와풀대기초과는_코드가없어도일시실패다', () => {
     for (const m of ['Connection terminated unexpectedly', 'Client has encountered a connection error and is not queryable', 'Connection terminated due to connection timeout', 'Query read timeout', 'timeout exceeded when trying to connect'])
       expect(isTransientError(new Error(m)), m).toBe(true);
-    expect(isTransientError(new ProblemError({ type: 'server-busy', status: 429, title: '바쁨' }))).toBe(true);
-    expect(isTransientError(new ProblemError({ type: 'authz-unavailable', status: 503, title: '판정 못 함' }))).toBe(true);
-    expect(isTransientError(new ProblemError({ type: 'not-found', status: 404, title: '없음' }))).toBe(false);
+    expect(isTransientError(new ProblemError({ type: 'server-busy', detail: '바쁨' }))).toBe(true);
+    expect(isTransientError(new ProblemError({ type: 'authz-unavailable', detail: '판정 못 함' }))).toBe(true);
+    expect(isTransientError(new ProblemError({ type: 'not-found', detail: '없음' }))).toBe(false);
     expect(isTransientError(new DrizzleQueryError('select 1', [], new Error('Connection terminated unexpectedly')))).toBe(true);
   });
 

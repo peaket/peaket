@@ -1008,6 +1008,7 @@ export * from './payoutBatchPage.zod.js';
 export * from './portoneCheckout.zod.js';
 export * from './preverifyResult.zod.js';
 export * from './problem.zod.js';
+export * from './problemFieldError.zod.js';
 export * from './problemResponse.zod.js';
 export * from './productionCard.zod.js';
 export * from './productionDescriptionDoc.zod.js';

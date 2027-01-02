@@ -733,6 +733,98 @@ x-peaket-problem-types:
     reason-required: { status: 422, title: "열람 사유를 적어 주세요" }
     reason-too-long: { status: 422, title: "열람 사유는 500자까지 적을 수 있습니다" }
     reason-too-short: { status: 422, title: "열람 사유는 5자 이상 적어 주세요" }
+    validation-failed: { status: 400, title: "보낸 값이 올바르지 않습니다" }
+    contract-terms-invalid: { status: 422, title: "계약 조건 값이 올바르지 않습니다" }
+    home-banner-upload-expired: { status: 410, title: "올리기 주소의 유효 시간이 지났습니다" }
+    home-banner-upload-not-ready: { status: 409, title: "이미 처리를 시작한 이미지입니다" }
+    home-banner-upload-not-found: { status: 404, title: "올리기 주소가 가리키는 이미지가 없습니다" }
+    invalid-limit: { status: 400, title: "목록 개수가 올바르지 않습니다" }
+    invalid-category: { status: 400, title: "알 수 없는 알림 분류입니다" }
+    provider-webhook-signature-invalid: { status: 401, title: "대행사 웹훅 서명이 맞지 않습니다" }
+    provider-webhook-rejected: { status: 400, title: "대행사 웹훅을 받을 수 없습니다" }
+    review-invalid: { status: 422, title: "후기 내용이 올바르지 않습니다" }
+    notice-invalid: { status: 422, title: "통보 내용이 올바르지 않습니다" }
+    withdrawal-not-held: { status: 409, title: "이 계정에는 처리하지 않은 탈퇴 보류 사건이 없습니다" }
+    report-invalid: { status: 422, title: "신고 내용이 올바르지 않습니다" }
+    moderation-invalid: { status: 422, title: "조치 내용이 올바르지 않습니다" }
+    merch-order-number-exhausted: { status: 503, title: "오늘 굿즈 주문을 더 받을 수 없습니다" }
+    amount-mismatch: { status: 400, title: "결제 금액이 주문 금액과 다릅니다" }
+    voucher-unavailable: { status: 503, title: "교환권을 확인할 수 없습니다" }
+    merch-shipment-import-invalid: { status: 422, title: "송장 파일을 읽지 못했습니다" }
+    order-ref-invalid: { status: 422, title: "관련 주문을 확인할 수 없습니다" }
+    access-review-forbidden: { status: 403, title: "접속기록 점검은 commander만 볼 수 있습니다" }
+    approval-vote-duplicate: { status: 409, title: "이미 표를 냈습니다" }
+    case-not-inquiry: { status: 409, title: "문의가 이어진 건이 아닙니다" }
+    compliance-document-not-ready: { status: 409, title: "악성 코드 검사를 통과하지 않아 내려받을 수 없습니다" }
+    ip-reveal-rate-limited: { status: 429, title: "IP 원문 열람 하루 한도를 넘었습니다" }
+    hold-end-required: { status: 409, title: "보존 끝을 확인하기 전에는 파기 시각을 정할 수 없습니다" }
+    appeal-due-too-short: { status: 422, title: "소명 기한은 지금부터 24시간 이상이어야 합니다" }
+    appeal-due-after-entry: { status: 422, title: "소명 기한은 입장 시작 전이어야 합니다" }
+    member-already-present: { status: 422, title: "이미 사건에 있는 계정입니다" }
+    member-not-found: { status: 422, title: "사건에 없는 계정입니다" }
+    appeal-decision-invalid: { status: 422, title: "소명 판단이 올바르지 않습니다" }
+    settlement-not-disputed: { status: 409, title: "이의 중인 정산서가 아닙니다" }
+    payout-batch-not-releasable: { status: 409, title: "지금은 풀 수 없는 지급 묶음입니다" }
+    payout-request-rejected: { status: 422, title: "지급 서비스가 요청을 받지 않았습니다" }
+    settlement-adjustment-approval-reused: { status: 409, title: "이 승인 업무 ID는 다른 조정에 이미 썼습니다" }
+    settlement-adjustment-not-allowed: { status: 409, title: "지금 상태의 정산서는 조정할 수 없습니다" }
+    settlement-adjustment-approval-amount-mismatch: { status: 409, title: "승인한 조정 금액과 조정 행이 다릅니다" }
+    settlement-adjustment-void: { status: 409, title: "반려·만료된 조정입니다" }
+    settlement-adjustment-applied: { status: 409, title: "이미 적용한 조정입니다" }
+    payout-approval-reused: { status: 409, title: "다른 지급 묶음이 이미 쓴 승인 업무입니다" }
+    receivable-action-failed: { status: 503, title: "미수금 전이를 쓰지 못했습니다" }
+    receivable-movement-failed: { status: 503, title: "미수금 이동을 쓰지 못했습니다" }
+    receivable-status-failed: { status: 503, title: "미수금 상태를 쓰지 못했습니다" }
+    event-commission-rate-unavailable: { status: 503, title: "회차 수수료율을 확인할 수 없습니다" }
+    payout-approval-missing: { status: 409, title: "지급 묶음의 승인 업무를 찾지 못했습니다" }
+    receivable-action-conflict: { status: 409, title: "다른 요청이 먼저 미수금을 바꿨습니다" }
+    settlement-adjustment-pending: { status: 409, title: "적용 전 조정이 이미 있습니다" }
+    settlement-adjustment-approval-missing: { status: 409, title: "조정의 승인 업무를 찾지 못했습니다" }
+    settlement-statement-conflict: { status: 409, title: "같은 회차 정산서가 이미 있습니다" }
+    settlement-not-reconfirmable: { status: 409, title: "다시 확정할 수 없는 정산서입니다" }
+    payout-balance-unconfirmed: { status: 409, title: "잔액 확인 증빙이 없어 다시 확정할 수 없습니다" }
+    settlement-sale-not-resumed: { status: 409, title: "판매 재개를 확인할 수 없어 다시 확정할 수 없습니다" }
+    settlement-sale-still-suspended: { status: 409, title: "판매 중지가 아직 풀리지 않았습니다" }
+    settlement-dispute-not-open: { status: 409, title: "열린 이의가 없습니다" }
+    settlement-dispute-adjustment-required: { status: 409, title: "이의 인정은 수기 조정을 적용할 때만 됩니다" }
+    settlement-dispute-already-resolved: { status: 409, title: "이미 결과가 입력된 이의입니다" }
+    product-already-settled: { status: 409, title: "다른 계산이 같은 상품 항목이나 배송비를 먼저 정산서에 실었습니다" }
+    hold-expired: { status: 409, title: "홀드가 끝났습니다" }
+    order-already-exists: { status: 409, title: "이 홀드로 만든 주문이 이미 있습니다" }
+    prices-not-set: { status: 409, title: "좌석 가격이 정해지지 않았습니다" }
+    order-not-payable: { status: 409, title: "결제할 수 있는 주문이 아닙니다" }
+    payment-declined: { status: 422, title: "결제가 거절되었습니다" }
+    payment-failed: { status: 502, title: "결제를 마치지 못했습니다" }
+    not-admitted: { status: 403, title: "이 회차에 입장하지 않았습니다" }
+    seats-not-found: { status: 404, title: "좌석을 열지 않은 회차입니다" }
+    not-in-queue: { status: 404, title: "대기 중이 아닙니다" }
+    already-in-queue: { status: 409, title: "이미 대기 중입니다" }
+    not-assigned: { status: 403, title: "이 회차의 검표 스태프가 아닙니다" }
+    payout-approval-kind-mismatch: { status: 409, title: "지급 묶음 승인 업무가 아닙니다" }
+    payout-approval-target-mismatch: { status: 409, title: "다른 지급 묶음의 승인 업무입니다" }
+    payout-approval-terms-mismatch: { status: 409, title: "승인한 결제사·상점·지급일과 다릅니다" }
+    payout-approval-currency-mismatch: { status: 409, title: "승인한 통화가 KRW가 아닙니다" }
+    payout-approval-amount-mismatch: { status: 409, title: "승인한 지급 금액과 묶음 합계가 다릅니다" }
+    payout-approval-count-mismatch: { status: 409, title: "승인한 정산서 건수와 묶음 건수가 다릅니다" }
+    payout-approval-not-approved: { status: 409, title: "승인 대기·반려·이미 쓴 승인 업무입니다" }
+    payout-approval-quorum: { status: 409, title: "지급 승인에 필요한 사람 수가 맞지 않습니다" }
+    settlement-adjustment-approval-kind-mismatch: { status: 409, title: "수기 조정 승인 업무가 아닙니다" }
+    settlement-adjustment-approval-target-mismatch: { status: 409, title: "다른 정산서의 승인 업무입니다" }
+    settlement-adjustment-approval-reason-mismatch: { status: 409, title: "승인한 사유 코드와 조정 행이 다릅니다" }
+    settlement-adjustment-approval-requester-mismatch: { status: 409, title: "승인 업무의 요청자와 조정 행의 요청자가 다릅니다" }
+    settlement-adjustment-approval-not-approved: { status: 409, title: "승인되지 않은 조정입니다" }
+    settlement-adjustment-approval-quorum: { status: 409, title: "조정 승인에 필요한 사람 수가 맞지 않습니다" }
+    compliance-notice-invalid: { status: 422, title: "법정 통보 내용이 올바르지 않습니다" }
+    link-proposal-missing: { status: 404, title: "연결 제안이 없거나 시간이 지났습니다. 다시 로그인해 주세요" }
+    link-unavailable: { status: 503, title: "지금은 처리할 수 없습니다. 잠시 뒤 다시 시도해 주세요" }
+    reauth-stale: { status: 409, title: "제공자 계정에서 로그아웃한 뒤 다시 시도해 주세요" }
+    reauth-account-mismatch: { status: 409, title: "지금 로그인한 계정과 다른 계정으로 다시 로그인했습니다" }
+    reauth-reverify-required: { status: 409, title: "휴대폰 본인확인을 다시 한 뒤 계속할 수 있습니다" }
+    reauth-failed: { status: 409, title: "다시 로그인하지 못했습니다. 다시 시도해 주세요" }
+    reauth-result-missing: { status: 404, title: "재인증 결과가 없습니다. 다시 로그인해 주세요" }
+    request-rejected: { status: 422, title: "처리를 맡은 서비스가 요청을 받지 않았습니다" }
+    settlement-request-rejected: { status: 422, title: "정산 서비스가 요청을 받지 않았습니다" }
+    priority-grant-request-rejected: { status: 422, title: "우선 구매 권리 요청이 거절되었습니다" }
 tags:
   - { name: queue, description: 로비·대기열·입장 확정 (gw-queue) }
   - { name: seats, description: 좌석 스냅샷·홀드 (gw-fan) }
@@ -777,6 +869,18 @@ components:
     Limit: { name: limit, in: query, required: false, description: "한 번에 받을 건수(최대 100, guidelines §3)", schema: { type: integer, minimum: 1, maximum: 100 } }
     ClientEphemeralKey: { name: X-Client-Ephemeral-Key, in: header, required: false, description: "구매 세션 요청 인증 키 합의용 클라이언트 임시 공개키(P-256, 비압축 점의 base64url). 직접 선택 공연은 입장 토큰의 첫 사용인 스냅샷 요청에 필수이고 그 뒤에는 보내지 않아도 된다(보내면 구매 세션에 적힌 키와 같아야 하고 다르면 401, 추천 적용 2026-11-04, docs/features/seat-hold.md §2)", schema: { type: string } }
   schemas:
+    ProblemFieldError:
+      type: object
+      description: "틀린 칸 하나. 본문 칸은 pointer, 쿼리·경로 변수는 parameter, 머리는 header로 가리키고 셋 가운데 하나만 온다. 가리킬 칸이 없으면 셋 다 없다"
+      properties:
+        pointer: { type: string, description: "JSON 포인터의 URI 조각(RFC 6901 §6, 예 #/seatIds/0). 본문 전체는 #" }
+        parameter: { type: string, description: "쿼리나 경로 변수의 이름" }
+        header: { type: string, description: "머리 이름(소문자)" }
+        code: { type: string, description: "틀린 까닭. validation-failed는 missing(빠짐)·type(종류)·range(범위)·format(형식)·choice(고를 수 없음)·unknown(정해지지 않은 항목)·duplicate(겹침)·json(JSON이 아님)·invalid(그 밖)다. 늘어날 수 있다" }
+        detail: { type: string, description: "까닭을 풀어 쓴 고정 글. 받은 값은 싣지 않는다" }
+        rule: { type: integer, description: "sale-policy-invalid에만. 규칙의 차례(0부터)" }
+        path: { type: string, description: "sale-policy-invalid에만. 규칙 안의 칸" }
+      required: [code]
     Problem:
       type: object
       description: "RFC 9457 Problem Details(guidelines §2). 오류 식별자는 type URI다. 아래 선택 확장 필드는 적힌 응답에만 싣는다"
@@ -784,9 +888,12 @@ components:
         type: { type: string, format: uri }
         title: { type: string }
         status: { type: integer }
-        detail: { type: string }
-        instance: { type: string }
-        traceId: { type: string }
+        detail: { type: string, description: "이번에 무슨 일이 있었는지(사람이 읽는 글). 5xx에는 싣지 않는다(ADR-0723)" }
+        instance: { type: string, format: uri, description: "이번 오류 한 건의 번호(urn:uuid:…). 문의할 때 알려 주면 같은 값이 남은 서버 로그(problemInstance)를 찾는다(ADR-0723). 게이트웨이가 직접 낸 오류에는 없다" }
+        traceId: { type: string, description: "그 요청의 추적 ID(32자리 16진수)" }
+        errors: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/ProblemFieldError' }, description: "요청 검사 실패(400 validation-failed)와 판매 정책 검사 실패(422 sale-policy-invalid)에만. 틀린 칸을 한 번에 모두 적는다(validation-failed는 20개까지 [가정], ADR-0723). 어느 칸인지 알리면 안 되는 검사에서는 빠진다" }
+        limit: { type: string, description: "관제 명령의 422 command-out-of-range에만. 걸린 안전 한계의 이름(admissionTargetMax 등)" }
+        reason: { type: string, description: "까닭을 더 나눠 알릴 때의 값. 이름마다 다르다(예: 송장 파일의 422 merch-shipment-import-invalid는 HEADER·ENCODING·TOO_MANY_ROWS·TOO_LARGE)" }
         suggestedSeats: { type: array, items: { type: string }, description: "좌석 경합 409(seat-already-held)에만. 같은 열 인접 빈 좌석(seat-hold §3, 추천 규칙은 [보완])" }
         recentlyReleasedSeats: { type: array, items: { type: string }, description: "홀드 409(seat-recently-released)에만. 요청 좌석 가운데 같은 계정이 방금 놓아 아직 다시 잡을 수 없는 좌석 ID(seat-hold §5, 추천 적용 2026-10-30)" }
         reholdAvailableAt: { type: string, format: date-time, description: "홀드 409(seat-recently-released)에만. recentlyReleasedSeats를 모두 다시 잡을 수 있게 되는 시각(놓은 시각 + 30초 [가정], seat-hold §5, 추천 적용 2026-10-30)" }
@@ -7716,7 +7823,7 @@ paths:
       responses:
         '200': { description: "제출 결과(추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259). 이미 통과한 대기 참여가 다시 보내면 같은 PASSED를 다시 준다", content: { application/json: { schema: { $ref: '#/components/schemas/QueueVerificationResult' } } } }
         '202': { description: "이의 제기 접수(사람 처리). CS 처리함 건 요청을 보낸 뒤 답한다. 이의는 한 대기 참여에 한 번이고, 이미 접수했으면 새 건을 만들지 않고 처음 값으로 같은 202를 준다(건 요청의 eventKey로 중복을 지운다, B-T10, 추천 적용 2026-10-30, docs/features/bot-defense.md §12. 본문은 추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259)", content: { application/json: { schema: { $ref: '#/components/schemas/QueueVerificationAppealReceipt' } } } }
-        '400': { $ref: '#/components/responses/Problem', description: "본문 형식이 틀림(about:blank): challengeToken과 appeal이 둘 다 있거나 둘 다 없음, appeal이 NFC 정규화 뒤 grapheme 1,000자를 넘음, appeal에 NUL(U+0000)·양방향 제어 글자(U+202A~U+202E, U+2066~U+2069)·0폭 글자(U+200B~U+200D, U+FEFF)가 있음(뒤의 것은 추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259), deviceId 형식이 다름, 정하지 않은 칸(추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259)" }
+        '400': { $ref: '#/components/responses/Problem', description: "본문 형식이 틀림(validation-failed): challengeToken과 appeal이 둘 다 있거나 둘 다 없음, appeal이 NFC 정규화 뒤 grapheme 1,000자를 넘음, appeal에 NUL(U+0000)·양방향 제어 글자(U+202A~U+202E, U+2066~U+2069)·0폭 글자(U+200B~U+200D, U+FEFF)가 있음(뒤의 것은 추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259), deviceId 형식이 다름, 정하지 않은 칸(추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259)" }
         '403': { $ref: '#/components/responses/Problem', description: "본인확인 전이라 pid가 없음(identity-verification-required, 진입과 같다)" }
         '404': { $ref: '#/components/responses/Problem', description: "이 회차의 대기열이 열리지 않았음(queue-not-found), 또는 이 계정의 이 회차 대기 참여가 없음(queue-entry-not-found)(추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259)" }
         '409': { $ref: '#/components/responses/Problem', description: "추가 검증 중인 대기 참여가 아님(not-verifying). 이미 통과했으면 409가 아니라 200 PASSED를 다시 준다(추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259)" }
@@ -7762,7 +7869,7 @@ paths:
         '201': { description: 홀드, content: { application/json: { schema: { $ref: '#/components/schemas/Hold' } } } }
         '409': { $ref: '#/components/responses/Problem', description: "경합 패배 seat-already-held(suggestedSeats, 정상 분기로 집계), 자동 배정 실패 manual-selection-required, 우선 구매 좌석 밖 priority-seat-only(입장 토큰에 prio가 있는데 그 권리의 좌석 밖을 잡으려 함, 판매 종료 전, 추천 적용 2026-10-31, ADR-0171), 방금 놓은 좌석 seat-recently-released: 같은 계정이 그 회차에서 방금 놓은(해제·만료·자동 배정 반납) 좌석을 30초 [가정] 안에 다시 잡으려 했다. 아무 좌석도 잡지 않고 recentlyReleasedSeats·reholdAvailableAt을 싣는다. 다른 사람은 그 좌석을 바로 잡을 수 있다. 다른 사람이 잡은 좌석이 섞이면 seat-already-held가 먼저다(소유자 결정 2026-10-30, open-items 67번, 세부는 추천 적용 2026-10-30, docs/features/seat-hold.md §5)" }
         '422': { $ref: '#/components/responses/Problem', description: "1인당 매수 한도 초과(purchase-limit-exceeded), 희망 조건 조합 규칙 위반(같은 등급 중복·휠체어석 없는 등급, invalid-auto-condition), 같은 멱등 키에 다른 좌석 선택(idempotency-key-reused, 지문은 정렬한 seatIds만으로 만든다, guidelines §4). 직접 선택 공연의 seatIds는 purchase-svc가 Lua를 부르기 전에 그 회차의 지금 좌석맵 판에서 좌석 색인으로 바꾸고, 없는 좌석·다른 회차의 좌석·판매 제외석·같은 좌석의 중복이 하나라도 있으면 아무 좌석도 잡지 않고 422 invalid-seat로 거절한다(화면이 고르지 못하게 하는 것만으로는 API를 직접 부르는 요청을 막지 못한다, 추천 적용 2026-10-30, docs/features/seat-hold.md §3, ADR-0159 결정 2)" }
-        '400': { $ref: '#/components/responses/Problem', description: "본문 형식 오류(seatIds 0개·11개 이상·좌석 ID 모양, about:blank), 희망 조건 형식 오류(그 공연에 없는 등급, auto-condition-invalid), seatIds와 auto를 함께 보냄(auto-condition-invalid), 자동 배정 회차에 seatIds를 보냄(auto-condition-invalid, POL-035), 좌석을 직접 고르는 회차에 auto를 보냄(auto-assign-not-supported, POL-035)." }
+        '400': { $ref: '#/components/responses/Problem', description: "본문 형식 오류(seatIds 0개·11개 이상·좌석 ID 모양, validation-failed), 희망 조건 형식 오류(그 공연에 없는 등급, auto-condition-invalid), seatIds와 auto를 함께 보냄(auto-condition-invalid), 자동 배정 회차에 seatIds를 보냄(auto-condition-invalid, POL-035), 좌석을 직접 고르는 회차에 auto를 보냄(auto-assign-not-supported, POL-035)." }
         '403': { $ref: '#/components/responses/Problem', description: "주소의 회차 ID가 입장 토큰의 event와 다르거나, 구매 세션에 적힌 회차와 다르다. 한가한 회차에서 받은 입장 토큰으로 다른 회차의 좌석을 잡지 못하게 한다(추천 적용 2026-10-30, docs/features/seat-hold.md §2, ADR-0159 결정 1). sale-policy-denied: 판매 정책 규칙이 이 요청(입장 토큰의 명단 키 lst·좌석 등급·매수·지금 시각)을 거부한다. 확장 칸 reason(PRESALE_ONLY·GRADE_NOT_ON_SALE)을 싣고 아무 좌석도 잡지 않는다. 규칙 한도를 넘는 매수는 1인 한도 초과와 같은 거절이다(Q-T36 ③, 추천 적용 2026-11-10, ADR-0261 결정 10)" }
         '410': { description: "그 회차의 판매 종료(공연 시작 24시간 전) 뒤의 새 홀드(Problem type sale-ended). 판매 종료 전에 만든 홀드는 그대로 두고 지금 홀드 시간·1회 연장 안에서 결제를 마칠 수 있다(소유자 결정 2026-10-14, 진행 중 세션 허용은 추천 적용 2026-10-14, ADR-0064). 예외: 입장 토큰에 클레임 prio(우선 구매(이의가 인정된 부정 예매 표 취소의 되돌림, POL-046 ⑦))가 있으면 판매 종료 뒤에도 그 권리의 우선 구매 보류 좌석 하나만 일반 홀드로 바꿔 잡는다. prio 토큰은 판매 종료 전후와 상관없이 언제나 그 좌석 하나만 잡고, 다른 좌석이면 판매 종료 전에는 409 priority-seat-only, 뒤에는 410이다(docs/features/seat-hold.md §5 '우선 구매 보류', 추천 적용 2026-10-31, ADR-0171)", content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '423': { $ref: '#/components/responses/Problem', description: "판매 일시정지(킬스위치, 명령 3)나 판매 중지(ADR-0123). Problem type sale-paused(추천 적용 2026-11-04)" }
@@ -7837,7 +7944,7 @@ paths:
       responses:
         '200': { description: "바뀐 홀드(좌석 목록·금액 재계산, 만료 시각은 기존 홀드 그대로)", content: { application/json: { schema: { $ref: '#/components/schemas/Hold' } } } }
         '204': { description: "마지막 좌석까지 제거해 홀드가 해제됐다" }
-        '400': { $ref: '#/components/responses/Problem', description: "add·remove가 모두 없거나 좌석 ID 모양·개수·중복이 틀렸거나 같은 좌석이 양쪽에 있다(about:blank), 자동 배정 회차의 홀드에 좌석을 더하려 함(auto-condition-invalid, POL-035)" }
+        '400': { $ref: '#/components/responses/Problem', description: "add·remove가 모두 없거나 좌석 ID 모양·개수·중복이 틀렸거나 같은 좌석이 양쪽에 있다(validation-failed), 자동 배정 회차의 홀드에 좌석을 더하려 함(auto-condition-invalid, POL-035)" }
         '401': { $ref: '#/components/responses/Unauthorized', description: "팬 쿠키 없음·만료(about:blank, 화면은 토큰을 한 번 갱신한다), 입장 토큰 없음·만료이거나 구매 세션이 없거나 끝남(purchase-session-ended), 구매 세션 요청 서명 머리 없음·형식·불일치(purchase-signature-invalid), 일련번호 재사용(purchase-seq-reused). 어느 머리가 틀렸는지는 싣지 않는다. 화면 처리는 docs/frontend.md §4.1 '401'(BAS-040)" }
         '403': { $ref: '#/components/responses/Problem', description: "구매 세션의 회차와 맞지 않거나 sale-policy-denied(추가 좌석이 판매 정책을 어긴다)." }
         '404': { $ref: '#/components/responses/Problem', description: "그 구매 세션의 홀드가 아니다. 남의 holdId와 없는 holdId는 똑같이 404다(BOLA 방지)" }
@@ -8877,7 +8984,7 @@ paths:
         '409': { $ref: '#/components/responses/Problem', description: "invitation-not-reclaimable: 입장이 시작됐거나 이미 입장했거나 표를 만드는 중" }
         '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable·seat-store-unavailable. 확인하지 못하면 바꾸지 않는다" }
   /v1/partner/events/{eventId}/gate-status:
-    get: { operationId: getPartnerEventGateStatus, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "현장 운영 현황(기기 준비·배치·동기화, 구역별 입장 수, 거부 사유, 이상 표시 수, 마감 상태). 개인정보 없음", description: "FR-066, FR-067, SCR-037", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }], responses: { '200': { description: 현황, content: { application/json: { schema: { $ref: '#/components/schemas/GateStatus' } } } }, '400': { $ref: '#/components/responses/Problem', description: "형식 오류(about:blank): eventId가 UUID 모양이 아닐 때" }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차·남의 회차이거나 core-svc에서 회차를 못 읽을 때" } } }
+    get: { operationId: getPartnerEventGateStatus, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "현장 운영 현황(기기 준비·배치·동기화, 구역별 입장 수, 거부 사유, 이상 표시 수, 마감 상태). 개인정보 없음", description: "FR-066, FR-067, SCR-037", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }], responses: { '200': { description: 현황, content: { application/json: { schema: { $ref: '#/components/schemas/GateStatus' } } } }, '400': { $ref: '#/components/responses/Problem', description: "형식 오류(validation-failed): eventId가 UUID 모양이 아닐 때" }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차·남의 회차이거나 core-svc에서 회차를 못 읽을 때" } } }
   /v1/partner/events/{eventId}/flags:
     get: { operationId: listPartnerEventFlags, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "이상 표시 목록(좌석 표시·종류·처리 결과)", description: "FR-066, FR-067", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }], responses: { '200': { description: 목록, content: { application/json: { schema: { $ref: '#/components/schemas/GateFlagPage' } } } }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 회차·남의 회차이거나 core-svc에서 회차를 못 읽을 때" } } }
   /v1/partner/productions/{productionId}/seatmap:
@@ -9746,7 +9853,7 @@ paths:
   /v1/ops/approval-requests/{approvalId}/approvals:
     post: { operationId: createOpsApprovalRequestApproval, tags: [ops], x-peaket-roles: [commander, cs_lead], summary: "승인(요청자 불가, 실행 직전 관리 계정 재인증). 실행 실패(FAILED) 뒤 다시 부르면 다시 실행", description: "POL-038. FAILED 상태에서 원인을 고친 뒤 승인자가 다시 부르면(실행 직전 재인증, 처리 기한 안) 같은 대상·금액으로 같은 승인을 다시 실행한다. 승인 ID가 멱등키라 두 번 실행되지 않는다. 새 경로는 두지 않는다(docs/planning/03 §2.10, 추천 적용 2026-10-20, ADR-0073). kind FRAUD_ACTION은 요청자가 아니고 가명정보 취급자(PSEUDONYM_HANDLER) 지정이 없으며 지난 90일 [가정] 안에 그 지정을 거둔 적도 없는 commander만 승인·반려한다. ops-svc는 이때 지정 확인 캐시를 쓰지 않고 identity-svc GetAdminDesignations를 바로 부르며, 지정이 있거나 90일 안에 거둔 기록이 있거나 identity-svc가 답하지 않으면 403 fraud-approver-ineligible이다(추천 적용 2026-10-31, ADR-0171). 승인자는 GET /v1/ops/approval-requests/{approvalId}의 fraudCaseSummary를 보고 재인증한 뒤 승인한다(POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 사람이 실질적으로 결정하도록(자동화된 결정 안내서 pp.7–8) FRAUD_ACTION 승인에는 세 규칙을 더한다(추천 적용 2026-10-31, ADR-0173). ① 승인자가 자기 판단 이유를 본문 reason에 직접 적는다(없으면 422 approval-reason-required). ② 그 승인자가 상세를 연 적이 없으면(summaryViewedAt 없음) 409 fraud-summary-not-viewed다. ③ 계정·표를 빼서 범위를 줄여 승인할 수 있다(excludeAccountIds·excludeTicketIds). 요청 범위 밖 값이거나 다 빼면 422 approval-scope-invalid이고, 다 빼려면 반려한다. 실행은 요청 범위에서 뺀 것을 덜고 한다. 뺀 계정·표는 그 요청에서 반려한 것으로 보고, 뺀 계정의 양도 잠금은 그 계정을 다룬 다른 열린 조치 요청이 없으면 풀린다. 한 번 부를 때 승인 업무 하나만 승인하고, 여러 사건을 한꺼번에 승인하는 경로는 두지 않는다. 다른 종류의 승인에서 본문은 선택이고 reason만 읽으며 범위 줄이기 칸은 받지 않는다(보내면 422 approval-scope-invalid)", security: [{ opsCookie: [] }], parameters: [{ name: approvalId, in: path, required: true, schema: { type: string } }, { $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ReauthToken' }], requestBody: { required: false, content: { application/json: { schema: { $ref: '#/components/schemas/ApprovalDecisionBody' } } } }, responses: { '200': { description: "승인 반영", content: { application/json: { schema: { $ref: '#/components/schemas/ApprovalRequest' } } } }, '403': { $ref: '#/components/responses/Problem', description: "요청자 본인·권한 밖, fraud-approver-ineligible(FRAUD_ACTION을 가명정보 취급자 지정이 있거나 90일 안에 거둔 commander가 승인, 또는 identity-svc 무응답)" }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 승인 업무 ID를 승인할 때" }, '409': { $ref: '#/components/responses/Problem', description: "fraud-summary-not-viewed(FRAUD_ACTION을 그 승인자가 상세를 열지 않고 승인), appeal-notice-not-delivered(소명 요청이 고객에게 전달됐다는 기록이 없는 계정이 대상에 있음, 표 취소·이용 제한 걸기만, ADR-0558)" }, '412': { $ref: '#/components/responses/Problem', description: "precondition-failed: If-Match 판이 지금 판과 다를 때" }, '422': { $ref: '#/components/responses/Problem', description: "approval-reason-required(FRAUD_ACTION인데 reason 없음), approval-scope-invalid(요청 범위 밖 계정·표, 다 뺌, FRAUD_ACTION이 아닌데 범위 칸을 보냄)" }, '428': { $ref: '#/components/responses/Problem', description: "precondition-required: 일반 승인 업무를 If-Match 없이 승인할 때" }, '502': { $ref: '#/components/responses/Problem', description: "approval-execution-failed: 승인 뒤 환불·회수 실행이 예외로 실패할 때" }, '504': { $ref: '#/components/responses/Problem', description: "deadline-exceeded: 남은 처리 시간이 다 된 뒤 지급 묶음 승인·실행을 부를 때. 드물다" } } }
   /v1/ops/approval-requests/{approvalId}/rejections:
-    post: { operationId: createOpsApprovalRequestRejection, tags: [ops], x-peaket-roles: [commander, cs_lead], summary: "반려(사유 필수)", description: "POL-038. 허용 역할 [가정]: 반려(docs/planning/03 §2.10 T5)를 누가 하는지 정본에 없어, 승인 업무를 승인할 수 있는 역할(cs_lead·commander)로 두고 서버가 그 업무에 필요한 승인자 역할인지와 요청자가 아닌지를 본다(추천 적용 2026-10-30, docs/security/authz-matrix.md §5.5). FRAUD_ACTION의 반려 사유는 승인자가 직접 적은 판단 이유로 사건 기록에 남고, 반려되면 그 계정에 다른 열린 조치 요청이 없을 때 양도 잠금이 풀린다(추천 적용 2026-10-31, ADR-0173)", security: [{ opsCookie: [] }], parameters: [{ name: approvalId, in: path, required: true, schema: { type: string } }, { $ref: '#/components/parameters/IfMatch' }], requestBody: { content: { application/json: { schema: { additionalProperties: false, type: object, required: [reason], properties: { reason: { type: string } } } } } }, responses: { '200': { description: "반려됨" }, '400': { $ref: '#/components/responses/Problem', description: "본문 형식 오류. reason이 없거나 빈 글자면 about:blank, 앞뒤 공백을 빼면 비면 invalid-body(승인 종류와 상관없다)" }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 승인 업무 ID를 반려할 때" }, '409': { $ref: '#/components/responses/Problem', description: "approval-not-pending: 이미 처리됐거나 승인 대기 중이 아님. approval-conflict: 다른 사람이 먼저 처리함. 지급 묶음이면 payout-batch-not-approved(승인 대기인 묶음이 아님)·payout-approval-conflict(다른 사람이 먼저 처리함)" }, '412': { $ref: '#/components/responses/Problem', description: "precondition-failed: If-Match 판이 지금 판과 다를 때" }, '422': { $ref: '#/components/responses/Problem', description: "approval-reason-required: 부정 예매 조치를 공백만 있는 사유로 반려할 때" }, '428': { $ref: '#/components/responses/Problem', description: "precondition-required: 일반 승인 업무를 If-Match 없이 반려할 때" }, '504': { $ref: '#/components/responses/Problem', description: "deadline-exceeded: 남은 처리 시간이 다 된 뒤 지급 묶음 풀기·계약 대기 해제를 부를 때. 드물다" } } }
+    post: { operationId: createOpsApprovalRequestRejection, tags: [ops], x-peaket-roles: [commander, cs_lead], summary: "반려(사유 필수)", description: "POL-038. 허용 역할 [가정]: 반려(docs/planning/03 §2.10 T5)를 누가 하는지 정본에 없어, 승인 업무를 승인할 수 있는 역할(cs_lead·commander)로 두고 서버가 그 업무에 필요한 승인자 역할인지와 요청자가 아닌지를 본다(추천 적용 2026-10-30, docs/security/authz-matrix.md §5.5). FRAUD_ACTION의 반려 사유는 승인자가 직접 적은 판단 이유로 사건 기록에 남고, 반려되면 그 계정에 다른 열린 조치 요청이 없을 때 양도 잠금이 풀린다(추천 적용 2026-10-31, ADR-0173)", security: [{ opsCookie: [] }], parameters: [{ name: approvalId, in: path, required: true, schema: { type: string } }, { $ref: '#/components/parameters/IfMatch' }], requestBody: { content: { application/json: { schema: { additionalProperties: false, type: object, required: [reason], properties: { reason: { type: string } } } } } }, responses: { '200': { description: "반려됨" }, '400': { $ref: '#/components/responses/Problem', description: "본문 형식 오류. reason이 없거나 빈 글자면 validation-failed, 앞뒤 공백을 빼면 비면 invalid-body(승인 종류와 상관없다)" }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 승인 업무 ID를 반려할 때" }, '409': { $ref: '#/components/responses/Problem', description: "approval-not-pending: 이미 처리됐거나 승인 대기 중이 아님. approval-conflict: 다른 사람이 먼저 처리함. 지급 묶음이면 payout-batch-not-approved(승인 대기인 묶음이 아님)·payout-approval-conflict(다른 사람이 먼저 처리함)" }, '412': { $ref: '#/components/responses/Problem', description: "precondition-failed: If-Match 판이 지금 판과 다를 때" }, '422': { $ref: '#/components/responses/Problem', description: "approval-reason-required: 부정 예매 조치를 공백만 있는 사유로 반려할 때" }, '428': { $ref: '#/components/responses/Problem', description: "precondition-required: 일반 승인 업무를 If-Match 없이 반려할 때" }, '504': { $ref: '#/components/responses/Problem', description: "deadline-exceeded: 남은 처리 시간이 다 된 뒤 지급 묶음 풀기·계약 대기 해제를 부를 때. 드물다" } } }
   /v1/ops/approval-requests/{approvalId}/withdrawals:
     post: { operationId: createOpsApprovalRequestWithdrawal, tags: [ops], x-peaket-roles: [operator, commander, cs_agent, cs_lead], summary: "요청 철회(요청자만, 승인 전, 사유 필수)", description: "POL-038 공통, docs/planning/03 §2.10. REQUESTED·PENDING_APPROVAL·ESCALATED에서만 WITHDRAWN으로 바꾼다. 이미 철회·만료된 요청이면 그대로 성공한다(추천 적용 2026-10-28, 기술 검토 낮음-087)", security: [{ opsCookie: [] }], parameters: [{ name: approvalId, in: path, required: true, schema: { type: string } }, { $ref: '#/components/parameters/IfMatch' }], requestBody: { required: true, content: { application/json: { schema: { additionalProperties: false, type: object, required: [reason], properties: { reason: { type: string } } } } } }, responses: { '200': { description: "철회됨", content: { application/json: { schema: { $ref: '#/components/schemas/ApprovalRequest' } } } }, '403': { $ref: '#/components/responses/Problem', description: "요청자가 아님" }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 ID이거나 철회를 지원하지 않는 종류의 승인일 때" }, '409': { $ref: '#/components/responses/Problem', description: "이미 승인·실행 중이거나 끝난 요청" }, '412': { $ref: '#/components/responses/Problem', description: "precondition-failed: If-Match 판이 지금 판과 다를 때" }, '428': { $ref: '#/components/responses/Problem', description: "precondition-required: 일반 승인 업무를 If-Match 없이 철회할 때" }, '504': { $ref: '#/components/responses/Problem', description: "deadline-exceeded: 남은 처리 시간이 다 된 뒤 core-svc 계약 대기 해제를 부를 때. 드물다" } } }
   /v1/ops/events/{eventId}/fraud-overview:
@@ -10453,7 +10560,7 @@ paths:
               schema: { $ref: '#/components/schemas/AnalysisQuestion' }
         '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
         '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
-        '400': { $ref: '#/components/responses/Problem', description: "about:blank: 본문 모양이 틀림. invalid-body: 빈 질문" }
+        '400': { $ref: '#/components/responses/Problem', description: "validation-failed: 본문 모양이 틀림. invalid-body: 빈 질문" }
         '404': { $ref: '#/components/responses/Problem', description: "not-found: 내 대화가 아님" }
         '409': { $ref: '#/components/responses/Problem', description: "analysis-question-running" }
         '429': { $ref: '#/components/responses/Problem', description: "analysis-limit-reached: 하루나 한 달 한도" }
@@ -10701,7 +10808,7 @@ paths:
               schema: { $ref: '#/components/schemas/AnalysisSettings' }
         '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
         '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
-        '400': { $ref: '#/components/responses/Problem', description: "about:blank: 본문 모양이 틀림" }
+        '400': { $ref: '#/components/responses/Problem', description: "validation-failed: 본문 모양이 틀림" }
         '412': { $ref: '#/components/responses/Problem', description: "precondition-failed: 다른 사람이 먼저 바꿈" }
         '422': { $ref: '#/components/responses/Problem', description: "analysis-settings-not-ready" }
         '428': { $ref: '#/components/responses/Problem', description: "precondition-required: If-Match 없음" }
@@ -11100,7 +11207,7 @@ paths:
   /v1/scanner/shift/readiness:
     put: { operationId: putScannerShiftReadiness, tags: [scanner], x-peaket-roles: [gate_staff, gate_lead], summary: "근무 준비 완료 보고(SCR-033). 받은 목록 일련번호·시계 차이·올리지 못한 기록 수", description: "FR-035, FR-046, ADR-0051. 마지막 보고로 바꾼다(같은 보고를 다시 보내도 결과가 같다). 파트너 현장 운영 현황(gate-status)의 기기 준비 표시가 이 보고를 쓴다(추천 적용 2026-10-21, ADR-0081)", security: [{ deviceDpop: [], staffToken: [] }, { deviceMtls: [], staffToken: [] }],requestBody: { required: true, content: { application/json: { schema: { additionalProperties: false, type: object, required: [packageSeq, clockOffsetMs, pendingUploads], properties: { packageSeq: { type: integer }, clockOffsetMs: { type: integer }, pendingUploads: { type: integer } } } } } }, responses: { '204': { description: 반영 }, '401': { $ref: '#/components/responses/Unauthorized', description: 세션 종료·만료·기기 폐기 }, '409': { $ref: '#/components/responses/Problem', description: NO_PLACEMENT } } }
   /v1/scanner/events/{eventId}/package:
-    get: { operationId: getScannerEventPackage, tags: [scanner], x-peaket-roles: [gate_staff, gate_lead], summary: "회차 목록 전체(티켓별 구역·좌석 표시·상태·유효 키·입장 상태, 폐기 keyId, 마지막 seq). 개인정보 없음", description: "FR-035, POL-018, ADR-0051. 회차마다 미리 만들어 둔 압축 응답, 기기당 분당 3회 [가정], Cache-Control no-store", security: [{ deviceDpop: [], staffToken: [] }, { deviceMtls: [], staffToken: [] }],parameters: [{ $ref: '#/components/parameters/EventId' }], responses: { '200': { description: 목록, content: { application/json: { schema: { $ref: '#/components/schemas/ScannerPackage' } } } }, '400': { $ref: '#/components/responses/Problem', description: "형식 오류(about:blank): eventId가 UUID 모양이 아닐 때" }, '403': { $ref: '#/components/responses/Problem', description: "토큰 회차와 다름" }, '429': { $ref: '#/components/responses/TooManyRequests', description: 받기 한도 } } }
+    get: { operationId: getScannerEventPackage, tags: [scanner], x-peaket-roles: [gate_staff, gate_lead], summary: "회차 목록 전체(티켓별 구역·좌석 표시·상태·유효 키·입장 상태, 폐기 keyId, 마지막 seq). 개인정보 없음", description: "FR-035, POL-018, ADR-0051. 회차마다 미리 만들어 둔 압축 응답, 기기당 분당 3회 [가정], Cache-Control no-store", security: [{ deviceDpop: [], staffToken: [] }, { deviceMtls: [], staffToken: [] }],parameters: [{ $ref: '#/components/parameters/EventId' }], responses: { '200': { description: 목록, content: { application/json: { schema: { $ref: '#/components/schemas/ScannerPackage' } } } }, '400': { $ref: '#/components/responses/Problem', description: "형식 오류(validation-failed): eventId가 UUID 모양이 아닐 때" }, '403': { $ref: '#/components/responses/Problem', description: "토큰 회차와 다름" }, '429': { $ref: '#/components/responses/TooManyRequests', description: 받기 한도 } } }
   /v1/scanner/events/{eventId}/changes:
     get: { operationId: getScannerEventChanges, tags: [scanner], x-peaket-roles: [gate_staff, gate_lead], summary: "변경분(after 다음 서버 일련번호부터: 키 등록·폐기, 티켓 상태, 다른 스캐너 입장 상태, 입장 정책, 기기 배치, 이상 표시, 이 기기 세션 종료)", description: "FR-036, ADR-0051. 화면이 켜진 동안 60초마다. 시각이 아니라 일련번호로 이어 받아 빠짐이 없다", security: [{ deviceDpop: [], staffToken: [] }, { deviceMtls: [], staffToken: [] }],parameters: [{ $ref: '#/components/parameters/EventId' }, { name: after, in: query, required: true, schema: { type: integer } }, { name: limit, in: query, schema: { type: integer, maximum: 5000 } }], responses: { '200': { description: 변경분, content: { application/json: { schema: { $ref: '#/components/schemas/ScannerChanges' } } } } } }
   /v1/scanner/scans:
@@ -11801,7 +11908,7 @@ paths:
         - { name: kind, in: path, required: true, schema: { type: string, enum: [MARKETING, MARKETING_USE, PRIVACY_PHONE, CI_LINKAGE] } }
       responses:
         '200': { description: 동의, content: { application/json: { schema: { $ref: '#/components/schemas/IdentityConsent' } } } }
-        '400': { $ref: '#/components/responses/Problem', description: "형식 오류(about:blank): 주소의 kind가 정한 동의 종류가 아님. consent-kind-invalid: 여기서 켤 수 없는 종류(PRIVACY_PHONE, ADR-0631)" }
+        '400': { $ref: '#/components/responses/Problem', description: "형식 오류(validation-failed): 주소의 kind가 정한 동의 종류가 아님. consent-kind-invalid: 여기서 켤 수 없는 종류(PRIVACY_PHONE, ADR-0631)" }
         '401': { $ref: '#/components/responses/Unauthorized', description: "세션 없음·만료" }
         '429': { $ref: '#/components/responses/TooManyRequests', description: "요청 한도 초과" }
     delete:
@@ -11815,7 +11922,7 @@ paths:
         - { name: kind, in: path, required: true, schema: { type: string, enum: [MARKETING, MARKETING_USE, PRIVACY_PHONE, CI_LINKAGE] } }
       responses:
         '204': { description: 철회함 }
-        '400': { $ref: '#/components/responses/Problem', description: "형식 오류(about:blank): 주소의 kind가 정한 동의 종류가 아님. consent-kind-invalid: 여기서 철회할 수 없는 종류(PRIVACY_PHONE, ADR-0631)" }
+        '400': { $ref: '#/components/responses/Problem', description: "형식 오류(validation-failed): 주소의 kind가 정한 동의 종류가 아님. consent-kind-invalid: 여기서 철회할 수 없는 종류(PRIVACY_PHONE, ADR-0631)" }
         '401': { $ref: '#/components/responses/Unauthorized', description: "세션 없음·만료" }
         '429': { $ref: '#/components/responses/TooManyRequests', description: "요청 한도 초과" }
   /v1/identity/scanner-sessions:

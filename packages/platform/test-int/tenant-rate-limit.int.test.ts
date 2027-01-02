@@ -196,7 +196,7 @@ describe('D-T50 ⑦ 서비스 층 테넌트 한도(실제 Valkey, 서비스 두 
       type: 'about:blank',
       title: 'Too Many Requests',
       status: 429,
-      instance: '/v1/partner/ping',
+      instance: expect.stringMatching(/^urn:uuid:[0-9a-f-]{36}$/),
     });
     expect(JSON.parse(limited.payload).traceId).toEqual(expect.any(String));
     expect(await keyOf('tenant-a')).toBe('601');
@@ -355,7 +355,7 @@ describe('D-T50 ⑦ 서비스 층 테넌트 한도(실제 Valkey, 서비스 두 
     expect(r.statusCode).toBe(429);
     const body = JSON.parse(r.payload) as Record<string, unknown>;
     expect(body).toMatchObject({ type: 'about:blank', title: 'Too Many Requests', status: 429 });
-    expect(body.instance).toBe('/v1/partner/ping');
+    expect(body.instance).toMatch(/^urn:uuid:[0-9a-f-]{36}$/);
     expect(body.traceId).toEqual(expect.any(String));
     expect(body).not.toHaveProperty('detail');
     expect(Number(r.headers['retry-after'])).toBeGreaterThanOrEqual(1);

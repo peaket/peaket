@@ -28,7 +28,7 @@ class CtController {
   @HttpCode(200)
   @Post('upload')
   @Roles(['public'])
-  @AcceptMultipart({ maxBytes: 64, tooLarge: () => new ProblemError({ type: 'image-too-large', status: 413, title: '한 장에 10MB까지 올릴 수 있습니다' }) })
+  @AcceptMultipart({ maxBytes: 64, tooLarge: () => new ProblemError({ type: 'image-too-large' }) })
   upload(@Body() body: unknown) {
     return { isBuffer: Buffer.isBuffer(body), length: Buffer.isBuffer(body) ? body.length : -1 };
   }
@@ -36,7 +36,7 @@ class CtController {
   @HttpCode(200)
   @Post('held')
   @Roles(['public'])
-  @AcceptMultipart({ maxBytes: 64, tooLarge: () => new ProblemError({ type: 'image-too-large', status: 413, title: '한 장에 10MB까지 올릴 수 있습니다' }), bulkhead: { name: 'shared', limit: 1, retryAfterSeconds: 7 } })
+  @AcceptMultipart({ maxBytes: 64, tooLarge: () => new ProblemError({ type: 'image-too-large' }), bulkhead: { name: 'shared', limit: 1, retryAfterSeconds: 7 } })
   async held() {
     await heldGate.current.promise;
     return { ok: true };
@@ -45,7 +45,7 @@ class CtController {
   @HttpCode(200)
   @Post('held2')
   @Roles(['public'])
-  @AcceptMultipart({ maxBytes: 64, tooLarge: () => new ProblemError({ type: 'image-too-large', status: 413, title: '한 장에 10MB까지 올릴 수 있습니다' }), bulkhead: { name: 'shared', limit: 1, retryAfterSeconds: 7 } })
+  @AcceptMultipart({ maxBytes: 64, tooLarge: () => new ProblemError({ type: 'image-too-large' }), bulkhead: { name: 'shared', limit: 1, retryAfterSeconds: 7 } })
   held2() {
     return { ok: true };
   }

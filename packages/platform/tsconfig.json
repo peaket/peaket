@@ -16,6 +16,7 @@
       "@peaket/platform": [
         "./src/index.ts"
       ],
+      "@peaket/platform/named-problem": ["./src/named-problem.ts"],
       "@peaket/platform/stream-worker": [
         "./src/stream-worker.ts"
       ]
