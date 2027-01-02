@@ -58,6 +58,7 @@ serviceAccount:
 # PgBouncer 설정. 값은 deploy/data/generated/pgbouncer.ini와 같다(SR-T11 ②·D-T34).
 pgbouncer:
   poolMode: transaction
+  maxClientConn: 3000
   maxPreparedStatements: 200
   queryWaitTimeoutSeconds: 5
   idleTransactionTimeoutSeconds: 15
