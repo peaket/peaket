@@ -139,6 +139,7 @@ test('D-T34 ② PgBouncer 설정은 SCRAM auth_file·transaction 풀링·정본 
         }),
     );
     assert.equal(values.pool_mode, pgb.poolMode);
+    assert.equal(Number(values.max_client_conn), pgb.maxClientConn);
     assert.equal(Number(values.max_prepared_statements), pgb.maxPreparedStatements);
     assert.equal(Number(values.query_wait_timeout), pgb.queryWaitTimeoutSeconds);
     assert.equal(Number(values.idle_transaction_timeout), pgb.idleTransactionTimeoutSeconds);

@@ -64,6 +64,7 @@ function assertPgBouncerIni(ini) {
   }
   for (const line of [
     'pool_mode = transaction',
+    'max_client_conn = 3000',
     'max_prepared_statements = 200',
     'query_wait_timeout = 5',
     'idle_transaction_timeout = 15',
@@ -514,6 +515,7 @@ test('F09-3-PGB-01 1.26.1·transaction 풀링·max_prepared_statements 200이다
   const spec = readSpec();
   assert.equal(spec.pgbouncer.version, '1.26.1');
   assert.equal(spec.pgbouncer.poolMode, 'transaction');
+  assert.equal(spec.pgbouncer.maxClientConn, 3000);
   assert.equal(spec.pgbouncer.maxPreparedStatements, 200);
   assert.equal(spec.pgbouncer.useAuthQuery, false);
   assertPgBouncerIni(readGen('pgbouncer.ini'));

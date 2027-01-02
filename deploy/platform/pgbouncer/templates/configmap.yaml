@@ -17,6 +17,7 @@ data:
 
     [pgbouncer]
     pool_mode = {{ $.Values.pgbouncer.poolMode }}
+    max_client_conn = {{ $.Values.pgbouncer.maxClientConn }}
     max_prepared_statements = {{ $.Values.pgbouncer.maxPreparedStatements }}
     query_wait_timeout = {{ $.Values.pgbouncer.queryWaitTimeoutSeconds }}
     idle_transaction_timeout = {{ $.Values.pgbouncer.idleTransactionTimeoutSeconds }}
