@@ -827,3 +827,23 @@ describe('자동 재시도 기다림의 합 10초(ADR-0515)', () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('내려받기 진행률', () => {
+  const file = (headers: Record<string, string>) =>
+    new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(3)); c.enqueue(new Uint8Array(2)); c.close(); } }), { headers: { 'content-type': 'application/pdf', ...headers } });
+  const download = async (headers: Record<string, string>) => {
+    const seen: { received: number; total: number | null }[] = [];
+    const client = createApiClient({ fetch: async () => file(headers), baseUrls: { api: 'https://api.test' } });
+    const { data } = await client.send<Blob>({ method: 'GET', path: '/v1/file', host: 'api', kind: 'read' }, { onProgress: (p) => seen.push(p) });
+    return { seen, size: data.size, type: data.type };
+  };
+
+  it('J-T26-progress ① 받은 만큼과 전체 크기를 알리고, 내용과 형식은 그대로 넘긴다', async () => {
+    expect(await download({ 'content-length': '5' })).toEqual({ seen: [{ received: 3, total: 5 }, { received: 5, total: 5 }], size: 5, type: 'application/pdf' });
+  });
+
+  it('J-T26-progress ② 크기를 모르거나 받은 것이 알려 준 크기를 넘으면 전체를 모른다고 한다', async () => {
+    expect((await download({})).seen.map((p) => p.total)).toEqual([null, null]);
+    expect((await download({ 'content-length': '4' })).seen.map((p) => p.total)).toEqual([4, null]);
+  });
+});

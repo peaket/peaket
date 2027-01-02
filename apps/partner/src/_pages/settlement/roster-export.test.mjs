@@ -262,3 +262,17 @@ test('SCR-027-roster-filter ② 등급을 골라 찾으면 그 등급의 ID로 �
   await s.until(() => asked() > before, '다시 읽기');
   assert.equal(new URLSearchParams(calls(s, read(R1, 'attendees')).at(-1).query).get('tier'), 'tier-r');
 });
+
+test('J-T26-progress ③ 명단을 받는 동안 받은 비율을 보이고, 다 받으면 사라진다', async (t) => {
+  let more;
+  const body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array(1)); more = () => (c.enqueue(new Uint8Array(3)), c.close()); } });
+  const s = await openRoster(t, { [EXPORT(R1)]: () => new Response(body, { headers: { 'content-type': 'application/pdf', 'content-length': '4' } }) });
+  const bar = () => s.all((n) => n.getAttribute('role') === 'progressbar' && n.getAttribute('aria-label') === '명단을 내려받는 중입니다')[0];
+  await openExport(s);
+  assert.equal(bar(), undefined);
+  await fillExport(s);
+  await go(s);
+  await s.until(() => bar()?.getAttribute('aria-valuenow') === '25', '받은 비율');
+  more();
+  await s.until(() => bar() === undefined, '끝');
+});

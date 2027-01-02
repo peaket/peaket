@@ -1,10 +1,11 @@
 'use client';
 // SCR-027 예매자 명단 내려받기 창: 형식, 사유, 다시 인증
+import { ProgressBar } from '@peaket/ds/ProgressBar';
 import { Modal } from '@/shared/ui/Modal';
 import { ROSTER_FORMATS, type RosterExport } from '../../model/use-roster-export';
 
 export function RosterExportDialog({ eventName, form }: { eventName: string; form: RosterExport }) {
-  const { close, reason, setReason, format, setFormat, password, setPassword, code, setCode, isSending, error, doExport } = form;
+  const { close, reason, setReason, format, setFormat, password, setPassword, code, setCode, isSending, percent, error, doExport } = form;
   return (
     <Modal id="roster-dl-live" defaultOpen labelledBy="dl-t" describedBy="dl-d" maxWidth={520} sheetOnMobile={false} persistent={isSending} onClose={close}>
       <h2 className="dialog-title" id="dl-t">
@@ -60,6 +61,7 @@ export function RosterExportDialog({ eventName, form }: { eventName: string; for
         <input className="input" id="dl-code" type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="000 000" value={code} onChange={(e) => setCode(e.target.value)} />
         <span className="hint">내려받기 전에 등록한 패스키로 한 번 더 확인합니다.</span>
       </div>
+      {isSending ? <ProgressBar label="명단을 내려받는 중입니다" {...(percent === null ? {} : { value: percent, valueText: `${percent}%` })} /> : null}
       <div className="dialog-actions">
         <button className="btn btn-ghost" type="button" disabled={isSending} onClick={close}>
           닫기

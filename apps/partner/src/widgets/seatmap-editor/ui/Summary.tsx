@@ -33,6 +33,16 @@ export function Summary({ store }: { store: EditorStore }) {
       {gateGaps.length > 0 ? (
         <span className="t-sm fw-b" role="status">{`입장 게이트 없음 ${gateGaps.reduce((n, g) => n + g.missingSeats, 0).toLocaleString('ko-KR')}석(${gateGaps.map((g) => g.name).slice(0, 3).join(', ')}${gateGaps.length > 3 ? ` 외 ${gateGaps.length - 3}구역` : ''})`}</span>
       ) : null}
+      <details className="t-sm">
+        <summary>휠체어석 기준 보기</summary>
+        <p style={{ marginTop: 6 }}>
+          휠체어석 기준(장애인등편의법 시행령 별표 2, 시행규칙 별표 1 제20호): 공연장과 관람장은 전체 관람석의 1% 이상(2,000석 이상이면 20석 이상, 소수점은 올림)을 휠체어석으로 둡니다. 출입구와 피난통로에서 접근하기 쉬운 곳, 무대 기준 중간 줄이나 맨
+          앞줄처럼 무대가 잘 보이는 곳에 두고, 1석당 폭 0.9m·깊이 1.3m 이상이어야 합니다. 이 기준은 공연장(시설주)이 지키는 것이고, PEAKET은 좌석맵이 공연장과 같은지 확인합니다.
+        </p>
+        <p className="muted" style={{ marginTop: 6 }}>
+          좌석맵으로는 휠체어석의 수와 열 안의 위치만 검사합니다. 크기와 실제 위치는 판매 승인 요청 때 공연장 좌석 배치도와 대조해 확인합니다.
+        </p>
+      </details>
     </section>
   );
 }

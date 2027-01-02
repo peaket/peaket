@@ -85,7 +85,7 @@ function TemplateGroup({ title, note, items, pickedId, onPick }: TemplateGroupPr
   );
 }
 
-export function TemplatePicker({ productionId, onClose, onCreated }: { productionId: string | null; onClose: () => void; onCreated: (layout: unknown, etag: string | null) => void }) {
+export function TemplatePicker({ productionId, onClose, onCreated }: { productionId: string | null; onClose: () => void; onCreated: (layout: unknown, etag: string | null, templateName: string) => void }) {
   const templates = asyncReadOf(useQuery(templatesQuery));
   const [detail, setDetail] = useState<Detail | null>(null);
   const [variant, setVariant] = useState<Record<string, unknown>>({});
@@ -118,11 +118,11 @@ export function TemplatePicker({ productionId, onClose, onCreated }: { productio
       if (productionId === null) {
         const layout = templateAt(detail.layout, target);
         if (!layout) return setMessage('목표 좌석 수를 확인해 주세요');
-        onCreated(layout, null);
+        onCreated(layout, null, detail.name);
         return onClose();
       }
       const r = await createSeatmapFromTemplate(productionId, { templateId: detail.templateId, targetCapacity: target, variant, replace });
-      onCreated(r.layout, r.etag);
+      onCreated(r.layout, r.etag, detail.name);
       onClose();
     } catch (e) {
       const err = e as { status?: number; type?: string };
