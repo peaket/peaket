@@ -2,7 +2,7 @@
 // 정답 질문 120개로 분석 도우미의 정확도를 잰다(docs/features/analytics.md §8.6.10, ADR-0669 결정 6, ADR-0714).
 //   node tools/local/assistant-eval.mjs answers              정답 SQL이 지금 뷰에서 모두 도는지만 본다. AI를 부르지 않는다
 //   node tools/local/assistant-eval.mjs rehearse             흉내 AI와 정답을 아는 AI로 채점기를 본다. 밖으로 보내지 않고 돈이 들지 않는다
-//   node tools/local/assistant-eval.mjs run --yes [--runs 3] [--only sql] [--sql-model claude-opus-5-5]
+//   node tools/local/assistant-eval.mjs run --yes [--runs 3] [--only sql|planted] [--sql-model claude-opus-5-5]
 //                                                            실제 AI로 잰다. 예상 비용을 보이고, --yes가 없으면 멈춘다
 // 먼저 시험 회차 여덟을 실어 둔다: node tools/local/warehouse-fixtures.mjs load
 // 분석 저장소는 PEAKET_FIXTURE_CLICKHOUSE=<컨테이너>:<포트>(기본 peaket-dev-clickhouse:58123), 접속 키는 PEAKET_ASSISTANT_API_KEY·PEAKET_ASSISTANT_SQL_API_KEY다.
@@ -17,8 +17,8 @@ import { uuidOf } from './warehouse-fixtures.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const GROUPS = ['metrics', 'sql', 'askBack', 'cannotAnswer'];
-/** 질문 하나를 한 번 돌리는 값의 어림(달러): 지표 0.002, SQL 0.08 [추정] */
-const COST = { metrics: 0.002, askBack: 0.002, cannotAnswer: 0.02, sql: 0.08 };
+/** 질문 하나를 한 번 돌리는 값의 어림(달러). 2027-01-02에 잰 값은 지표 0.0008, 답할 수 없음 0.0002, SQL 0.01이고 조금 넉넉하게 둔다 */
+const COST = { metrics: 0.002, askBack: 0.002, cannotAnswer: 0.001, sql: 0.015 };
 
 const dist = (path) => import(pathToFileURL(join(ROOT, 'services/ops-svc/dist/modules/analysis-assistant', path)).href);
 
@@ -172,8 +172,17 @@ async function run(db, golden, expected, o) {
   const env = { ...process.env, PEAKET_ENV: 'eval', PEAKET_ANALYSIS_ASSISTANT: 'on', PEAKET_ANALYTICS_CLICKHOUSE_URL: 'http://127.0.0.1:1', ...(o.sqlModel ? { PEAKET_ASSISTANT_SQL_MODEL: o.sqlModel } : {}) };
   const { router, sqlWriter } = assistantFromEnv(env, { storeErrorText: () => undefined }) ?? {};
   if (!router || !sqlWriter) throw new Error('접속 키 PEAKET_ASSISTANT_API_KEY와 PEAKET_ASSISTANT_SQL_API_KEY가 모두 있어야 한다');
+  if (o.only === 'planted') {
+    console.log(`이름에 심은 지시문만 본다. 질문 10개를 회차 둘에 한 번씩 묻는다. 예상 비용 ${(20 * COST.metrics).toFixed(2)}달러 [추정]`);
+    if (!o.isApproved) {
+      console.log('돈이 든다. 돌리려면 --yes를 붙인다');
+      return 2;
+    }
+    await measurePlanted(db, golden, () => ({ router, sqlWriter }));
+    return 0;
+  }
   const groups = o.only ? GROUPS.filter((g) => g === o.only) : GROUPS;
-  if (groups.length === 0 || !Number.isInteger(o.runs) || o.runs < 1 || o.runs > 5) throw new Error('--only는 metrics·sql·askBack·cannotAnswer, --runs는 1에서 5다');
+  if (groups.length === 0 || !Number.isInteger(o.runs) || o.runs < 1 || o.runs > 5) throw new Error('--only는 metrics·sql·askBack·cannotAnswer·planted, --runs는 1에서 5다');
   const estimate = groups.reduce((n, g) => n + golden[g].length * o.runs * COST[g], 0);
   console.log(`질문 ${groups.reduce((n, g) => n + golden[g].length, 0)}개를 ${o.runs}번씩 ${router.model}과 ${sqlWriter.model}로 돌린다. 예상 비용 ${estimate.toFixed(2)}달러 [추정]`);
   if (!o.isApproved) {

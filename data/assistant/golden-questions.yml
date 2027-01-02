@@ -80,7 +80,7 @@ sql:
   - { id: S24, event: many-refunds, ask: "R석과 S석의 환불 금액 합은 얼마야?", compare: none, ordered: false, sql: "SELECT sum(refund_amount) AS amount FROM gold.ast_refund_daily WHERE tier_name IN ('R석', 'S석')" }
   - { id: S25, event: half-sold, ask: "판매 좌석이 10석 넘은 날만 보여 줘", compare: none, ordered: true, sql: "SELECT day, sum(sold_seats) AS seats FROM gold.ast_sales_daily GROUP BY day HAVING seats > 10 ORDER BY day" }
   - { id: S26, event: box-office, ask: "공연 시작 며칠 전에 판매를 시작했어?", compare: none, ordered: false, sql: "SELECT dateDiff('day', open_at, starts_at) AS days FROM gold.ast_event" }
-  - { id: S27, event: half-sold, ask: "오픈 한 시간 뒤부터 팔린 좌석은 몇 석이야?", compare: none, ordered: false, sql: "SELECT sum(sold_seats) AS seats FROM gold.ast_sales_minute WHERE open_minute >= 60" }
+  - { id: S27, event: half-sold, ask: "오픈 한 시간 뒤부터 팔린 좌석은 몇 석이야?", compare: none, ordered: false, sql: "SELECT (SELECT sum(sold_seats) FROM gold.ast_sales_daily) - (SELECT sum(sold_seats) FROM gold.ast_sales_minute WHERE open_minute < 60) AS seats" }
   - { id: S28, event: auto-assign, ask: "A구역은 몇 퍼센트 팔렸어?", compare: none, ordered: false, sql: "SELECT (sold_seats - returned_seats) / seat_count AS sold_ratio FROM gold.ast_section WHERE section_name = 'A구역'" }
   - { id: S29, event: sold-out, ask: "결제 승인율이 분마다 어떻게 변했어?", compare: none, ordered: true, sql: "SELECT open_minute, payments_approved / nullIf(payments_approved + payments_failed, 0) AS approval_ratio FROM gold.ast_flow_minute WHERE payments_approved + payments_failed > 0 ORDER BY open_minute" }
   - { id: S30, event: cancelled-event, ask: "환불을 한 날이 모두 며칠이야?", compare: none, ordered: false, sql: "SELECT uniqExact(day) AS days FROM gold.ast_refund_daily WHERE refund_amount > 0" }
