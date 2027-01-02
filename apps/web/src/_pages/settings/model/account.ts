@@ -46,7 +46,7 @@ export const UNKNOWN_PROVIDER = { label: '계정', btn: 'btn-secondary', prov: '
 export const LINKED_PROVIDERS: readonly MeSummary['provider'][] = ['kakao', 'google'];
 
 /** 예매 제한 중 표본(소명 기한, SCR-042로 간다) */
-export const RESTRICTION = { appealDeadlineText: '10/27', appealHref: '/my/appeals/apl-0001' } as const;
+export const RESTRICTION = { appealDueText: '10/27', appealHref: '/my/appeals/apl-0001' } as const;
 
 /**
  * 탈퇴 409 '탈퇴 전 확인'의 fraudHold.until 표본(openapi fraudHold, ADR-0173 결정 7). RESTRICTED는 부정 예매 이용 제한 끝(apl-0003 조치 결과와 같은 날),
