@@ -3,6 +3,7 @@
 // - POST /2015-03-31/functions/{함수}/invocations: ops-svc가 부르는 쓰기 함수(services/edge-flag-writer의 mode 범위)
 // - POST /viewer-request: 게이트웨이 대역이 진입 요청마다 묻는 엣지 함수(services/queue-svc/edge/entry-viewer-request.js)
 //   본문 {method, uri, cookies: {이름: 값}, authorization?} → {forward: true, unsigned} 또는 {forward: false, status, headers, setCookies, body}
+// - POST / (X-Amz-Target의 GetIPSet·UpdateIPSet): ops-svc가 읽고 바꾸는 차단 목록. 로컬에는 요청을 거르는 WAF가 없어 목록만 메모리에 둔다
 // 실행: PEAKET_ENV=local PEAKET_ARRIVAL_COOKIE_KEY=<kid>:<키> PEAKET_WEB_ORIGIN=http://localhost:3000 node tools/local/local-edge.mjs [포트]
 import crypto, { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -18,6 +19,29 @@ const INVOKE = /^\/2015-03-31\/functions\/[^/]+\/invocations$/;
 const LOOPBACK = /^(?:127\.0\.0\.1|localhost)(?::\d+)?$/;
 const MAX_BODY = 64 * 1024;
 const WRITE_DEADLINE_MS = 1_500;
+
+/** ops-svc가 읽는 차단 목록 둘의 이름과 ID(PEAKET_WAF_IPSET_V4·V6) */
+export const LOCAL_WAF_IP_SETS = Object.freeze({ IPV4: 'local-blocked-v4', IPV6: 'local-blocked-v6' });
+
+/** WAF의 IP 집합 대역. 바꿀 때마다 잠금 토큰이 바뀌고, 낡은 토큰으로는 바꾸지 못한다 */
+function memoryIpSets() {
+  const sets = new Map(Object.entries(LOCAL_WAF_IP_SETS).map(([version, id]) => [id, { version, addresses: [], lockToken: randomUUID() }]));
+  const fail = (type) => ({ status: 400, body: { __type: type, message: type } });
+  return {
+    GetIPSet({ Id }) {
+      const set = sets.get(Id);
+      if (!set) return fail('WAFNonexistentItemException');
+      return { status: 200, body: { LockToken: set.lockToken, IPSet: { Name: Id, Id, ARN: `arn:aws:wafv2:local:000000000000:regional/ipset/${Id}/${Id}`, IPAddressVersion: set.version, Addresses: set.addresses } } };
+    },
+    UpdateIPSet({ Id, Addresses, LockToken }) {
+      const set = sets.get(Id);
+      if (!set) return fail('WAFNonexistentItemException');
+      if (LockToken !== set.lockToken) return fail('WAFOptimisticLockException');
+      sets.set(Id, { ...set, addresses: Addresses, lockToken: randomUUID() });
+      return { status: 200, body: { NextLockToken: sets.get(Id).lockToken } };
+    },
+  };
+}
 
 const writerModule = (path) => import(pathToFileURL(join(WRITER_DIST, path)).href);
 
@@ -106,10 +130,15 @@ export async function startLocalEdge(o) {
     return viewerAnswer(await edgeFunction({ version: '1.0', context: { requestId: randomUUID(), eventType: 'viewer-request' }, request }));
   }
 
+  const ipSets = memoryIpSets();
+  /** 본문을 받아 {status, body}를 주는 함수 */
   const routeOf = (req) => {
     if (req.method !== 'POST' || !LOOPBACK.test(req.headers.host ?? '')) return undefined;
-    if (req.url === '/viewer-request') return viewerRequest;
-    return INVOKE.test(req.url ?? '') ? writeMode : undefined;
+    const ok = (run) => async (q) => ({ status: 200, body: await run(q) });
+    if (req.url === '/viewer-request') return ok(viewerRequest);
+    if (INVOKE.test(req.url ?? '')) return ok(writeMode);
+    const action = /^AWSWAF_\d+\.(\w+)$/.exec(req.headers['x-amz-target'] ?? '')?.[1];
+    return action && Object.hasOwn(ipSets, action) ? ipSets[action] : undefined;
   };
   const server = createServer(async (req, res) => {
     const send = (status, body) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
@@ -117,7 +146,8 @@ export async function startLocalEdge(o) {
     const route = routeOf(req);
     if (!route) return send(404, { message: 'Not Found' });
     try {
-      send(200, await route(await readJson(req)));
+      const { status, body } = await route(await readJson(req));
+      send(status, body);
     } catch (error) {
       console.error(`[local-edge] ${req.url}: ${error instanceof Error ? error.message : String(error)}`);
       send(500, { message: 'Internal Error' });

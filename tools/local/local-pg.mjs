@@ -10,6 +10,8 @@ export const PORTONE_KEYS = Object.freeze(['PEAKET_PG_PORTONE_SECRET', 'PEAKET_P
 export const PORTONE_PROVIDERS_KEY = 'PEAKET_PG_PORTONE_CHANNEL_PROVIDERS';
 /** 포트원 시험 키가 있을 때 포트원으로 결제하는 회차: 추가 공연 '한여름 밤의 꿈'(dev-content.mjs) */
 export const LOCAL_PORTONE_EVENT_ID = 'e0000002-0000-4000-8000-000000000002';
+/** 늘 흉내 결제사로 결제하는 회차: 추가 공연 '겨울밤 재즈 클럽'(dev-content.mjs). 토스·포트원 시험 키가 있어도 결제창이 바로 지나가고 가상계좌도 고를 수 있다 */
+export const LOCAL_SIMULATOR_EVENT_ID = 'e0000006-0000-4000-8000-000000000006';
 const TOSS_KEY = /^(?:test|live)_g?[sc]k_/;
 
 /** 시험 키 파일(pg-secrets..env)을 읽는다. 이름이 대문자·숫자·밑줄이 아니거나 값이 빈 줄은 버린다 */
@@ -70,11 +72,16 @@ export function localVirtualAccountEnv(simulator) {
   return { PEAKET_PAYMENT_VA_FIELD_KEY: createHash('sha256').update(`payment-va:${simulator.secret}`).digest('base64') };
 }
 
-/** 회차 결제사 지정을 맞추는 SQL. core의 event가 원본이고 payment의 event_pg_config가 사본이다. 지정이 없는 회차는 그대로 둔다(플랫폼 기본값인 토스로 간다) */
+/**
+ * 회차 결제사 지정을 맞추는 SQL. core의 event가 원본이고 payment의 event_pg_config가 사본이다. 지정이 없는 회차는 그대로 둔다(플랫폼 기본값인 토스로 간다).
+ * 흉내 결제사는 core가 모르는 값이라 사본에만 쓴다. core는 더 늦은 시각의 지정만 덮으므로, 앞선 시각으로 적어 둬야 다음 날에도 흉내로 남는다.
+ */
 export function localPgAssignmentSql(portoneReady) {
   const primary = (id) => (portoneReady ? `case when ${id} = '${LOCAL_PORTONE_EVENT_ID}'::uuid then 'PORTONE' else 'TOSS' end` : `'TOSS'`);
   return {
     core: `update event set pg_primary = ${primary('id')}, pg_fallback = null where pg_primary is not null`,
-    payment: `update event_pg_config set pg_primary = ${primary('event_id')}, pg_fallback = null, updated_at = now()`,
+    payment: `update event_pg_config set pg_primary = ${primary('event_id')}, pg_fallback = null, updated_at = now() where pg_primary <> 'SIMULATOR';
+insert into event_pg_config (event_id, pg_primary, pg_fallback, updated_at) values ('${LOCAL_SIMULATOR_EVENT_ID}', 'SIMULATOR', null, now()) on conflict (event_id) do update set pg_primary = 'SIMULATOR', pg_fallback = null;
+update event_pg_config set updated_at = now() + interval '365 days' where pg_primary = 'SIMULATOR'`,
   };
 }

@@ -10,6 +10,6 @@ export interface InvSeed {
   bundles: Record<string, any>;
 }
 
-export function buildInvSeed(o: { eventId: string; performanceDate?: string; seed?: string; seats?: number; queueSize?: number; windowMs?: number; botRatio?: number }): InvSeed;
+export function buildInvSeed(o: { eventId: string; performanceDate?: string; ingestedAt?: string; saleStartMs?: number; accountIdOf?: (name: string) => string; seed?: string; seats?: number; queueSize?: number; windowMs?: number; botRatio?: number }): InvSeed;
 
 export function writeInvSeed(seed: InvSeed, o: { url: string; user?: string; password?: string }): Promise<any>;
