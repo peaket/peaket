@@ -135,8 +135,7 @@ describe('F-06-8 예매번호', () => {
     expect(full.fx.created).toHaveLength(0);
     expect(full.exhausted()).toBe(1);
 
-    const problem = (ORDER_PROBLEMS as unknown as Record<string, { status: number; type: string } | undefined>).BOOKING_NUMBER_EXHAUSTED;
-    expect(problem).toMatchObject({ status: 503, type: 'booking-number-exhausted' });
+    expect(ORDER_PROBLEMS.BOOKING_NUMBER_EXHAUSTED).toEqual({ type: 'booking-number-exhausted', retryAfterSeconds: 60 });
 
     // 100,000을 직접 넣어 경계를 닫는다(일련번호 어댑터가 99,999 다음을 exhausted로 닫는 근거)
     const formatBookingNo = (booking as unknown as { formatBookingNo?: (kstDay: string, seq: number) => string }).formatBookingNo;

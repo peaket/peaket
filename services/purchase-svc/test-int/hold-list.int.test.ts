@@ -1809,7 +1809,7 @@ describe('HL-11 회차 슬롯을 통째로 잃고 다시 만들기 전에는 살
     const session = sessionKeys.session(s.jti);
     const before = [hash(await cmd(session, ['HGETALL', session])), await expireAt(session)];
     expect(await answersFor(s, holdId)).toEqual({ 조회: 'NOT_READY', 연장: 'NOT_READY', '결제 화면 진입': 'NOT_READY', 바꾸기: 'NOT_READY', 해제: 'NOT_READY', '주문 확인': 'STORE_UNAVAILABLE' });
-    expect(HOLD_PROBLEMS.NOT_READY).toMatchObject(LOST);
+    expect({ ...HOLD_PROBLEMS.NOT_READY, status: PROBLEM_TYPES[HOLD_PROBLEMS.NOT_READY.type].status }).toMatchObject(LOST);
     for (const [name, body] of BODIES) expect(await answer(s.hold(body)), name).toBe('NOT_READY');
     expect(await s.dump()).toEqual({});
     expect([hash(await cmd(session, ['HGETALL', session])), await expireAt(session)]).toEqual(before);
