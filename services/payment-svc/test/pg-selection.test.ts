@@ -132,9 +132,9 @@ describe('채널 표', () => {
     expect('portone' in v && v.portone).toMatchObject({ customData: { orderId: ORDER }, currency: 'KRW', paymentId: `pay-${ORDER}` });
   });
 
-  test('시뮬레이터 어댑터는 카드·간편결제·계좌이체·휴대폰을 받는다고 알린다', async () => {
+  test('시뮬레이터 어댑터는 카드·간편결제·계좌이체·가상계좌·휴대폰을 받는다고 알린다', async () => {
     const { SimulatorPaymentGateway } = await import('../src/modules/payment/adapters/pg/simulator-gateway.js');
-    expect([...channelOf(new SimulatorPaymentGateway({ baseUrl: 'http://sim.test', secretKey: 'sim_sk_x', clientKey: 'sim_ck_x' })).payMethods]).toEqual(['CARD', 'EASY_PAY', 'TRANSFER', 'MOBILE']);
+    expect([...channelOf(new SimulatorPaymentGateway({ baseUrl: 'http://sim.test', secretKey: 'sim_sk_x', clientKey: 'sim_ck_x' })).payMethods]).toEqual(['CARD', 'EASY_PAY', 'TRANSFER', 'VIRTUAL_ACCOUNT', 'MOBILE']);
   });
 
   test('등록부로 표를 만들 수 있다(StaticPaymentGateways)', () => {

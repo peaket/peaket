@@ -36,7 +36,7 @@ export class SimulatorPaymentGateway extends TossShapedGateway {
       idempotencyRetentionMs: 15 * 24 * 3_600_000,
       callsPerSecond: this.#callsPerSecond,
       redirectCheckout: true,
-      payMethods: ['CARD', 'EASY_PAY', 'TRANSFER', 'MOBILE'],
+      payMethods: ['CARD', 'EASY_PAY', 'TRANSFER', 'VIRTUAL_ACCOUNT', 'MOBILE'],
     };
   }
 
