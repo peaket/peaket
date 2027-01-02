@@ -1,10 +1,7 @@
 // 팬 웹: 예매와 결제
 import { expectGone, expectText } from '../../lib/expect.mjs';
-import { fanActor } from '../../lib/actors.mjs';
-import { choosePay, clickFreeSeat, clickText, enterSeats, goCheckout, holdSeats, MAIN_EVENT, openEvent, openPayWindow, press, sharedEvent, usePaymentWindow, web } from '../../lib/fan-web.mjs';
-import { SCREEN } from '../../lib/recorder.mjs';
+import { choosePay, clickFreeSeat, clickText, enterSeats, goCheckout, holdSeats, MAIN_EVENT, openEvent, openPayWindow, PHONE, press, sharedEvent, web, webFan } from '../../lib/fan-web.mjs';
 
-const PHONE = { size: SCREEN.phone, context: { isMobile: true, hasTouch: true } };
 const MINUTE = 60_000;
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 /** 홀드 시간이 끝나 가는 안내는 남은 시간이 2분일 때 뜬다. 기다리는 동안은 영상에 넣지 않는다 */
@@ -17,8 +14,7 @@ export default [
     title: '표 두 장을 사서 마이 티켓에서 본다(카드 거절과 취소를 겪고 다시 결제)',
     async run({ recorder, stage }) {
       const event = await sharedEvent(stage, 'main', MAIN_EVENT);
-      const a = await fanActor({ recorder, stage }, '팬');
-      await usePaymentWindow(a, stage);
+      const a = await webFan({ recorder, stage }, '팬');
       await recorder.step(a, '공연 상세에서 예매하기를 누르면 줄을 서고, 차례가 오면 좌석 화면이 열린다', async (p) => enterSeats(p, event), { covers: ['web.detail.book', 'web.seats.map', 'web.seats.session-timer'] });
       await recorder.step(a, '배치도를 키웠다가 전체 보기로 돌아온다', async (p) => {
         await p.getByRole('button', { name: '확대' }).click();
@@ -63,7 +59,7 @@ export default [
       }, { covers: ['web.pay.approved', 'web.result.confirmed'] });
       await recorder.step(a, '예매번호를 복사하고 홈 화면에 추가하는 방법을 본다', async (p) => {
         await p.getByRole('button', { name: /예매번호 .* 복사/ }).click();
-        await expectText(p, /복사/);
+        await expectText(p, /복사했습니다/);
         await press(p, '방법 보기');
         await p.getByRole('dialog', { name: '홈 화면에 추가하는 방법' }).getByRole('button', { name: '확인' }).click();
       }, { covers: ['web.result.copy-number', 'web.result.install-guide'] });
@@ -88,8 +84,7 @@ export default [
     title: '휴대폰에서 목록으로 좌석을 고르고, 그만두었다가 다시 들어간다',
     async run({ recorder, stage }) {
       const event = await sharedEvent(stage, 'main', MAIN_EVENT);
-      const a = await fanActor({ recorder, stage }, '팬(휴대폰)', PHONE);
-      await usePaymentWindow(a, stage);
+      const a = await webFan({ recorder, stage }, '팬(휴대폰)', { device: PHONE });
       await recorder.step(a, '휴대폰에서 예매하기를 눌러 좌석 화면까지 간다', async (p) => enterSeats(p, event), { covers: ['web.seats.mobile'] });
       await recorder.step(a, '지도 대신 목록으로 보고 구역과 열을 펴 좌석을 고른다', async (p) => {
         await p.getByRole('button', { name: '목록으로 보기' }).click();
@@ -126,8 +121,7 @@ export default [
     title: '자동 배정 공연에서 희망 조건으로 좌석을 받는다',
     async run({ recorder, stage }) {
       const event = await sharedEvent(stage, 'auto', { title: '자동 배정 콘서트', eventOptions: { seatAssignment: 'AUTO' } });
-      const a = await fanActor({ recorder, stage }, '팬');
-      await usePaymentWindow(a, stage);
+      const a = await webFan({ recorder, stage }, '팬');
       await recorder.step(a, '줄을 서서 들어가면 좌석 대신 희망 조건을 고르는 카드가 나온다', async (p) => {
         await p.goto(web(`/events/${event.eventId}`));
         await p.getByRole('button', { name: /예매하기/ }).first().click();
@@ -162,8 +156,7 @@ export default [
     title: '좌석 시간이 얼마 남지 않으면 연장하고, 끝나면 다시 고른다',
     async run({ recorder, stage }) {
       const event = await sharedEvent(stage, 'main', MAIN_EVENT);
-      const a = await fanActor({ recorder, stage }, '팬');
-      await usePaymentWindow(a, stage);
+      const a = await webFan({ recorder, stage }, '팬');
       await recorder.step(a, '한 자리를 잡는다. 좌석에는 7분이 주어진다', async (p) => { await enterSeats(p, event); await holdSeats(p, 1); }, { covers: ['web.seats.hold-timer'] });
       const prompt = a.page.getByRole('alertdialog', { name: '시간을 연장하시겠어요?' });
       await prompt.waitFor({ timeout: HOLD_LIMIT_MS });
@@ -189,10 +182,9 @@ export default [
     app: 'web',
     title: '두 사람이 같은 회차에서 좌석을 다툰다(시야 제한석 포함)',
     async run({ recorder, stage }) {
-      const event = await openEvent(stage, { title: '시야 제한석이 있는 공연', restrictedView: 4, tiers: [{ tierId: 'R', name: 'R석', price: 66_000, rows: 1, seatsPerRow: 6, gateZone: '동문' }] });
-      const a = await fanActor({ recorder, stage }, '팬 A');
-      const b = await fanActor({ recorder, stage }, '팬 B');
-      for (const who of [a, b]) await usePaymentWindow(who, stage);
+      const event = await openEvent(stage, { title: '시야 제한석이 있는 공연', tiers: [{ tierId: 'R', name: 'R석', price: 66_000, rows: 2, seatsPerRow: 10, gateZone: '동문', marks: { 0: { restrictedView: true }, 1: { restrictedView: true }, 10: { wheelchair: true }, 11: { unavailable: true } } }] });
+      const a = await webFan({ recorder, stage }, '팬 A');
+      const b = await webFan({ recorder, stage }, '팬 B');
       await recorder.step(a, '팬 A가 들어와 보니 시야 제한석 표시가 있다. 그 자리를 고르면 시야 제한이라고 알려 준다', async (p) => {
         await enterSeats(p, event);
         await expectText(p, /시야 제한/);

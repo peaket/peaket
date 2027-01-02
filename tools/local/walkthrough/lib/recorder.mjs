@@ -105,6 +105,18 @@ export class Recorder {
   }
 
   /**
+   * 그 사람이 연 새 창(본인확인 기관 창 등). open이 창을 열고, 돌려준 것으로 step을 쓰면 그 창이 영상에 나온다
+   * @param {() => Promise<unknown>} open
+   */
+  async popup(actor, name, open) {
+    const [page] = await Promise.all([actor.context.waitForEvent('page'), open()]);
+    page.setDefaultTimeout(15_000);
+    const popup = { ...actor, name: `${actor.name} · ${name}`, page, startedAt: Date.now(), requests: [], serverErrors: [], pageErrors: [], urls: new Set() };
+    this.#actors.set(popup.name, popup);
+    return popup;
+  }
+
+  /**
    * 한 단계. 실패하면 화면을 남기고 기록한 뒤 던진다. 이어서 볼 수 있는 단계는 optional로 둔다
    * @param {{ name: string, page: import('playwright-core').Page }} actor
    * covers는 이 단계가 보여 준 기능의 ID다(features/<앱>.json). 단계가 통과했을 때만 대조표에 든다

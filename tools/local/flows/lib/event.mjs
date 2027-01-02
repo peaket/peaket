@@ -31,7 +31,8 @@ export function scheduleOf(openAtMs, { saleMs = HOUR, entryAfterSaleMs = 0 } = {
 
 /**
  * 등급마다 네모난 구역 하나를 두는 작은 좌석맵
- * @param {readonly { tierId: string, name: string, price: number, rows: number, seatsPerRow: number, gateZone: string }[]} tiers
+ * @param {readonly { tierId: string, name: string, price: number, rows: number, seatsPerRow: number, gateZone: string, marks?: Record<number, object> }[]} tiers
+ *   marks는 몇 번째 좌석에 덧붙일 칸이다(예: { 0: { restrictedView: true }, 1: { wheelchair: true } })
  */
 export function seatmapOf(tiers) {
   let index = 0;
@@ -41,7 +42,7 @@ export function seatmapOf(tiers) {
     const seats = [];
     for (let row = 1; row <= tier.rows; row += 1) {
       for (let number = 1; number <= tier.seatsPerRow; number += 1) {
-        seats.push({ seatId: `${tier.tierId}-${row}-${number}`, index, row: String(row), number, x: 40 + number * 30, y: top + 20 + row * 30, tierId: tier.tierId });
+        seats.push({ seatId: `${tier.tierId}-${row}-${number}`, index, row: String(row), number, x: 40 + number * 30, y: top + 20 + row * 30, tierId: tier.tierId, ...tier.marks?.[index - from] });
         index += 1;
       }
     }

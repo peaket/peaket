@@ -1,9 +1,12 @@
 // 팬 웹과 대기실 흐름이 함께 쓰는 것: 시험 회차, 결제창 대역, 좌석 고르기.
 // 결제창 대역: 토스 시험 결제창은 실제 휴대폰 인증을 묻는다. 그래서 회차의 결제사를 흉내(pg-simulator)로 두고, 브라우저가 받는 토스 SDK 파일만
 // 아래의 작은 결제창으로 바꾼다. 주문·접수·승인·발권은 모두 진짜 서버가 한다.
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fanActor } from './actors.mjs';
+import { SCREEN } from './recorder.mjs';
 import { loginAdmin, signOutAdmin } from '../../flows/lib/admin.mjs';
 import { createSellableEvent, publishedSeats, waitForOpen } from '../../flows/lib/event.mjs';
 import { createFan, loginFan } from '../../flows/lib/fan.mjs';
@@ -26,15 +29,32 @@ export const noResults = Object.freeze({ adjusted() {} });
 
 /** 로컬 로그인 제공자가 내는 시드 팬. 이 둘만 화면에서 다시 로그인할 수 있다. 탈퇴하거나 합치지 않는다 */
 export const SEED_FANS = Object.freeze({
-  jimin: { key: 'jimin', provider: 'KAKAO', providerUserId: 'demo-kakao-jimin', email: 'jimin@example.test', nickname: '지민', phone: '01012345678', deviceId: 'd2Fsa3Rocm91Z2gtamltaW4' },
-  haneul: { key: 'haneul', provider: 'GOOGLE', providerUserId: 'demo-google-haneul', email: 'haneul@example.test', nickname: '하늘12', phone: '01012345678', deviceId: 'd2Fsa3Rocm91Z2gtaGFuZXVs' },
+  jimin: { key: 'jimin', provider: 'KAKAO', providerUserId: 'demo-kakao-jimin', email: 'jimin@example.test', nickname: '지민', phone: '01012345678' },
+  haneul: { key: 'haneul', provider: 'GOOGLE', providerUserId: 'demo-google-haneul', email: 'haneul@example.test', nickname: '하늘12', phone: '01012345678' },
 });
-export const seedFan = (stage, name) => loginFan(stage, SEED_FANS[name]);
+export const seedFan = (stage, name) => loginFan(stage, { ...SEED_FANS[name], deviceId: randomBytes(16).toString('base64url') });
 
 /** 이 브라우저가 로그인 제공자에서 그 사람으로 로그인되게 한다(mock-oidc.mjs의 쿠키) */
 export const providerCookie = ({ provider, providerUserId, email }) => ({
   name: `mock-oidc-${provider.toLowerCase()}`, value: encodeURIComponent(JSON.stringify({ sub: providerUserId, email })), domain: '127.0.0.1', path: '/',
 });
+
+/** 자동 브라우저의 이름(HeadlessChrome)은 입장 기기를 등록할 수 없는 브라우저로 본다. 사람이 쓰는 이름으로 바꾼다 */
+const DESKTOP_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36';
+const PHONE_AGENT = 'Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36';
+const PERMISSIONS = ['clipboard-read', 'clipboard-write'];
+export const DESKTOP = Object.freeze({ size: SCREEN.desktop, context: { userAgent: DESKTOP_AGENT, permissions: PERMISSIONS } });
+export const PHONE = Object.freeze({ size: SCREEN.phone, context: { userAgent: PHONE_AGENT, isMobile: true, hasTouch: true, permissions: PERMISSIONS } });
+
+/** 로그인한 팬. 주지 않으면 새 팬을 만든다. 결제창은 시험 창으로 바꿔 둔다 */
+export async function webFan(ctx, name, { device = DESKTOP, fan } = {}) {
+  const actor = await fanActor(ctx, name, { ...device, fan });
+  await actor.context.addCookies([providerCookie(actor.fan.person)]);
+  await usePaymentWindow(actor, ctx.stage);
+  return actor;
+}
+/** 로그인하지 않은 사람 */
+export const guest = ({ recorder }, name, device = DESKTOP) => recorder.actor(name, device);
 
 /** 파트너와 관제로 잠깐 로그인해 준비하고 끝낸다. 관리 계정은 세션이 둘까지다 */
 export async function withAdmins(stage, keys, act) {

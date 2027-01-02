@@ -1,8 +1,6 @@
 // 팬 웹: 둘러보기(홈, 검색, 공연 상세, 찜과 알림 신청, 언어, 도움말)
 import { expectGone, expectText } from '../../lib/expect.mjs';
-import { fanActor } from '../../lib/actors.mjs';
-import { clickText, press, sharedEvent, MAIN_EVENT, web } from '../../lib/fan-web.mjs';
-import { SCREEN } from '../../lib/recorder.mjs';
+import { clickText, press, sharedEvent, MAIN_EVENT, PHONE, web, webFan } from '../../lib/fan-web.mjs';
 
 const UPCOMING = 'e0000088-5eed-4000-8000-000000000136';
 const DREAM = 'e0000002-0000-4000-8000-000000000002';
@@ -13,7 +11,7 @@ export default [
     app: 'web',
     title: '보고 싶은 공연을 홈과 검색에서 찾는다',
     async run({ recorder, stage }) {
-      const a = await fanActor({ recorder, stage }, '팬');
+      const a = await webFan({ recorder, stage }, '팬');
       await recorder.step(a, '홈을 열고 배너를 멈춘 뒤 다음 배너로 넘긴다', async (p) => {
         await p.goto(web('/'));
         await press(p, '슬라이드 일시정지');
@@ -98,7 +96,7 @@ export default [
     app: 'web',
     title: '공연 상세를 읽고 찜과 알림을 걸어 둔다',
     async run({ recorder, stage }) {
-      const a = await fanActor({ recorder, stage }, '팬');
+      const a = await webFan({ recorder, stage }, '팬');
       await recorder.step(a, '공연 상세에서 섹션 탭으로 상세정보, 판매 조건, 장소를 오간다', async (p) => {
         await p.goto(web(`/events/${DREAM}`));
         const tabs = p.getByRole('navigation', { name: '섹션 바로가기' });
@@ -111,7 +109,7 @@ export default [
       await recorder.step(a, '장소 지도를 보고 주소를 복사한다', async (p) => {
         await p.getByRole('region', { name: /위치 지도/ }).scrollIntoViewIfNeeded();
         await press(p, '주소 복사');
-        await expectText(p, /복사했습니다|복사하지 못했습니다/);
+        await expectText(p, /복사했습니다/);
       }, { covers: ['web.detail.venue-map', 'web.detail.copy-address'] });
       await recorder.step(a, '취소 기준, 예매 안내사항, 판매자 정보를 창으로 확인한다', async (p) => {
         for (const [name, seen] of [['취소·환불 안내사항', '취소 시점'], ['예매 안내사항', '양도'], ['판매자 정보', '사업자등록번호']]) {
@@ -126,7 +124,7 @@ export default [
         await p.evaluate(() => scrollTo(0, 0));
         await p.getByRole('button', { name: '공유하기' }).first().click();
         await p.getByRole('dialog', { name: '공유하기' }).getByRole('button', { name: '링크 복사하기' }).click();
-        await expectText(p, /복사했습니다|복사하지 못했습니다/);
+        await expectText(p, /복사했습니다/);
       }, { covers: ['web.detail.share'] });
       await recorder.step(a, '찜하고, 아직 열리지 않은 공연에는 오픈 알림을 신청한다', async (p) => {
         await p.keyboard.press('Escape');
@@ -162,7 +160,7 @@ export default [
     title: '영어, 일본어, 중국어로 바꾸고 어두운 화면으로 본다',
     async run({ recorder, stage }) {
       const event = await sharedEvent(stage, 'main', MAIN_EVENT);
-      const a = await fanActor({ recorder, stage }, '외국인 팬');
+      const a = await webFan({ recorder, stage }, '외국인 팬');
       const footer = (p) => p.getByRole('contentinfo');
       await recorder.step(a, '공연 상세 아래의 언어에서 English를 고른다', async (p) => {
         await p.goto(web(`/events/${event.eventId}`));
@@ -202,7 +200,7 @@ export default [
     app: 'web',
     title: '도움말과 약관에서 궁금한 것을 찾는다',
     async run({ recorder, stage }) {
-      const a = await fanActor({ recorder, stage }, '팬');
+      const a = await webFan({ recorder, stage }, '팬');
       await recorder.step(a, '고객센터에서 "취소"를 찾아 답을 편다', async (p) => {
         await p.goto(web('/help'));
         await p.getByRole('searchbox', { name: '자주 묻는 질문 검색' }).fill('취소');
@@ -240,7 +238,7 @@ export default [
     app: 'web',
     title: '휴대폰에서 메뉴와 필터를 쓴다',
     async run({ recorder, stage }) {
-      const a = await fanActor({ recorder, stage }, '팬(휴대폰)', { size: SCREEN.phone, context: { isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' } });
+      const a = await webFan({ recorder, stage }, '팬(휴대폰)', { device: PHONE });
       await recorder.step(a, '메뉴를 열어 공연으로 간다', async (p) => {
         await p.goto(web('/'));
         await p.getByRole('button', { name: /메뉴 열기/ }).click();
@@ -270,7 +268,7 @@ export default [
         await press(p, '다른 브라우저로 열기');
         const copy = p.getByRole('button', { name: '주소 복사' }).filter({ visible: true }).last();
         await copy.click();
-        await expectText(p, /복사/);
+        await expectText(p, /복사했습니다/);
       }, { covers: ['web.system.open-in-browser'] });
     },
   },
