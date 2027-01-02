@@ -10,7 +10,7 @@ import { URLS } from '../../flows/lib/stage.mjs';
 import { waitFor, waitUntilTime } from '../../flows/lib/wait.mjs';
 import { expectText } from '../lib/expect.mjs';
 import { buyFor, openEvent, PHONE, press, reloadUntil, sharedEvent, web, webFan } from '../lib/fan-web.mjs';
-import { approvalLinkOf, holdUp, inviteStaff, newEnrollment, placeDevice, rememberApproval, scannerActor, staffPhone, takeAway } from '../lib/scanner-web.mjs';
+import { approvalLinkOf, holdUp, inviteStaff, newEnrollment, placeDevice, rememberApproval, scannerActor, setCamera, staffPhone, takeAway } from '../lib/scanner-web.mjs';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -80,7 +80,9 @@ export default [
       const seats = await publishedSeats(fan.fan.client, event.eventId);
       const east = seats.filter((s) => s.tierId === event.tiers[0].tierId);
       const at = Math.floor(Math.random() * (east.length - 1));
-      await buySeats({ simulator: simulatorOf(stage), fan: fan.fan, event, seats: [east[at]] });
+      const west = seats.filter((s) => s.tierId === event.tiers[1].tierId);
+      // 동문으로 들어가는 표 한 장과 서문으로 들어가는 표 한 장
+      await buySeats({ simulator: simulatorOf(stage), fan: fan.fan, event, seats: [east[at], west[at]] });
       const phone = await staffPhone({ recorder, stage }, '스태프(휴대폰)');
       const link = await inviteStaff(stage, partner, event.eventId, phone.staff, 'gate_staff');
       const enrollment = await newEnrollment(commander, event.promoterId, '동문 1번 스캐너');
@@ -128,6 +130,8 @@ export default [
       const qr = fan.page.locator(QR).filter({ visible: true }).first();
       await recorder.step(fan, '관객이 마이 티켓에서 입장 QR을 연다', async (p) => {
         await p.goto(web('/my/tickets'));
+        await p.getByRole('button', { name: /한 장씩 보이기/ }).click();
+        await showZone(p, '동문');
         await qr.waitFor({ timeout: 50_000 });
       });
       await recorder.step(device, '관객의 QR을 찍으면 통과와 좌석이 크게 나온다', async (p) => {
@@ -140,6 +144,13 @@ export default [
         await holdUp(device, qr);
         await expectText(p, '거부');
       }, { covers: ['scanner.scan-reject'], dwellMs: 1_500 });
+      await takeAway(device);
+      await recorder.step(fan, '관객이 실수로 서문으로 들어가는 표를 보인다', async (p) => showZone(p, '서문'));
+      await recorder.step(device, '다른 문의 표라고 거부하고 어느 문으로 갈지 알려 준다', async (p) => {
+        await p.waitForTimeout(2_500);
+        await holdUp(device, qr);
+        await expectText(p, /서문/);
+      }, { covers: ['scanner.scan-zone'], dwellMs: 1_500 });
       await takeAway(device);
       await recorder.step(device, '인터넷이 끊겨도 판정은 계속한다. 동기화 화면에서 올리지 못한 기록 수를 본다', async (p) => {
         await device.context.setOffline(true);
@@ -157,7 +168,13 @@ export default [
         await p.goto(`${URLS.staffWeb}/staff`);
         await p.getByRole('button', { name: /로그아웃$/ }).first().click();
         await expectText(p.getByRole('dialog'), '스캐너에서 로그아웃');
+        await press(p.getByRole('dialog'), '닫기');
       }, { covers: ['web.staff.scanner-logout'] });
+      await recorder.step(device, '스캐너에서도 안전하게 로그아웃한다. 남은 기록을 먼저 올린다', async (p) => {
+        await p.goto(scanner('/login'));
+        await press(p, '안전하게 로그아웃');
+        await expectText(p, /승인 기다리는 중/, { timeoutMs: 40_000 });
+      }, { covers: ['scanner.logout'] });
     },
   },
   {
@@ -200,6 +217,14 @@ export default [
         await p.getByRole('button', { name: '확인 스캔' }).click();
         await expectText(p, /확인 스캔: 다음 한 번만/);
       }, { covers: ['scanner.verify-scan'] });
+      await recorder.step(device, '카메라를 쓸 수 없게 되면 까닭과 할 일을 알려 주고, 다시 켤 수 있다', async (p) => {
+        await setCamera(device, false);
+        await p.reload();
+        await expectText(p, /카메라/);
+        await setCamera(device, true);
+        await press(p, '카메라 다시 켜기');
+        await p.getByRole('button', { name: '카메라 다시 켜기' }).first().waitFor({ state: 'hidden' });
+      }, { covers: ['scanner.scan-camera-denied'] });
       await recorder.step(device, '방금 한 예외 통과가 내 예외 통과에 사후 검토 대기로 남았다', async (p) => {
         await p.getByRole('link', { name: '현장 관리' }).click();
         await p.getByRole('tab', { name: '내 예외 통과' }).click();
@@ -223,6 +248,11 @@ export default [
       const sellerPhone = await staffPhone({ recorder, stage }, '매표 담당(휴대폰)');
       const { device: lead } = await readyScanner({ recorder, stage, cleanup }, { partner, commander, event, role: 'gate_lead', name: '책임자 기기', phone: leadPhone });
       const { device: seller } = await readyScanner({ recorder, stage, cleanup }, { partner, commander, event, role: 'box_office', name: '매표소 기기', phone: sellerPhone });
+      const findBooking = async (p, name) => {
+        const boxes = p.getByRole('textbox');
+        for (const [i, value] of [order.paid.bookingNumber, name, booker.person.phone.slice(-4)].entries()) await boxes.nth(i).fill(value);
+        await press(p, '예매 찾기');
+      };
       const seatButton = (p, n) => p.locator('button[aria-pressed]').filter({ hasText: /\d+열 \d+번|\d+-\d+/ }).nth(n);
       const tap = async (result) => {
         const waiting = await waitFor('단말기에 뜬 결제', async () => (await simulator.onsiteWaiting()).at(-1), { timeoutMs: 30_000 });
@@ -248,6 +278,16 @@ export default [
         await press(p, '2석 잡기');
         await p.getByRole('button', { name: /단말기로 .* 결제/ }).waitFor();
       }, { covers: ['scanner.sale-seats'] });
+      await recorder.step(seller, '손님이 마음을 바꿔 팔지 않고 좌석을 놓은 뒤, 다시 두 자리를 잡는다', async (p) => {
+        await press(p, '팔지 않고 좌석 놓기');
+        await expectText(p, '팔지 않고 끝냈습니다');
+        await press(p, '다음 손님 받기');
+        await p.getByRole('group', { name: '등급' }).getByRole('button', { name: /^S석/ }).click();
+        await seatButton(p, 2).click();
+        await seatButton(p, 3).click();
+        await press(p, '2석 잡기');
+        await p.getByRole('button', { name: /단말기로 .* 결제/ }).waitFor();
+      }, { covers: ['scanner.sale-stop'] });
       await recorder.step(seller, '단말기에 금액을 보낸다. 손님의 카드가 거절되면 다른 카드를 대라고 알려 준다', async (p) => {
         await p.getByRole('button', { name: /단말기로 .* 결제/ }).click();
         await expectText(p, /단말기에 카드를 대/);
@@ -264,10 +304,7 @@ export default [
         await p.reload();
         await p.getByRole('button', { name: /S석|₩88,000|88,000/ }).first().click();
         await press(p, '표 다시 뽑기');
-        const dialog = p.getByRole('dialog', { name: '표를 다시 뽑을까요?' });
-        await dialog.getByRole('radio').first().check({ force: true });
-        await press(dialog, '새 표 만들기');
-        await p.getByRole('dialog').getByRole('button', { name: '모두 나왔습니다' }).click();
+        await reissueOnDialog(p);
       }, { covers: ['scanner.sale-reissue'] });
       await recorder.step(lead, '손님 사정으로 판매를 취소하면 종이를 돌려받고 카드로 돌려준다', async (p) => {
         await press(p, '판매 취소');
@@ -283,13 +320,16 @@ export default [
         await p.getByRole('button', { name: /표 뽑기$/ }).first().click();
         await p.getByRole('dialog').getByRole('button', { name: '모두 나왔습니다' }).click();
       }, { covers: ['scanner.invitation-print'] });
+      await recorder.step(lead, '초대권 표가 찢어져 책임자가 다시 뽑는다', async (p) => {
+        await p.goto(scanner('/invitations'));
+        await p.getByRole('button', { name: /표 다시 뽑기$/ }).first().click();
+        await reissueOnDialog(p);
+      }, { covers: ['scanner.invitation-reissue'] });
       await recorder.step(seller, '휴대폰이 고장 난 예매자를 예매번호로 찾는다. 이름이 다르면 찾지 못한다', async (p) => {
         await p.goto(scanner('/paper-exchange'));
-        const boxes = p.getByRole('textbox');
-        const fill = async (name) => { await boxes.nth(0).fill(order.paid.bookingNumber); await boxes.nth(1).fill(name); await boxes.nth(2).fill(booker.person.phone.slice(-4)); await press(p, '예매 찾기'); };
-        await fill('다른 사람');
+        await findBooking(p, '다른 사람');
         await p.getByRole('alert').first().waitFor();
-        await fill('흐름 시험');
+        await findBooking(p, '흐름 시험');
         await expectText(p, '예매자 정보가 맞습니다');
       }, { covers: ['scanner.exchange-lookup'] });
       await recorder.step(seller, '신분증을 확인하고 두 장을 종이 표로 바꿔 준다', async (p) => {
@@ -298,6 +338,13 @@ export default [
         await p.getByRole('dialog').getByRole('button', { name: '모두 나왔습니다' }).click();
         await press(p, '다음 손님');
       }, { covers: ['scanner.exchange'] });
+      await recorder.step(lead, '바꾼 종이를 잃어버린 손님에게 책임자가 다시 뽑아 준다', async (p) => {
+        await p.goto(scanner('/paper-exchange'));
+        await findBooking(p, '흐름 시험');
+        await p.getByText('신분증의 이름과 얼굴을 눈으로 확인했습니다').click();
+        await p.getByRole('button', { name: /표 다시 뽑기$/ }).first().click();
+        await reissueOnDialog(p);
+      }, { covers: ['scanner.exchange-reissue'] });
       await recorder.step(lead, '마지막으로 책임자가 매표소를 닫는다', async (p) => {
         await p.goto(scanner('/box-office'));
         await press(p, '매표소 닫기');
@@ -305,7 +352,75 @@ export default [
       }, { covers: ['scanner.office-close'] });
     },
   },
+  {
+    id: 'S04-staff-phones',
+    app: 'scanner',
+    title: '초대를 거절하고, 모르는 로그인을 거부하고, 휴대폰 없는 스태프를 대신 승인한다',
+    async run({ recorder, stage, cleanup }) {
+      const event = await sharedEvent(stage, 'gate', GATE_EVENT);
+      const { partner, commander } = await crew(stage, cleanup);
+      const busy = await staffPhone({ recorder, stage }, '일정이 겹친 스태프(휴대폰)');
+      const link = await inviteStaff(stage, partner, event.eventId, busy.staff, 'gate_staff');
+      await recorder.step(busy, '초대를 받았지만 일정이 겹쳐 수락하지 않는다. 한 번 더 물어본다', async (p) => {
+        await p.goto(link);
+        await press(p, '수락하지 않기');
+        await press(p, '거절');
+        await expectText(p, /거절/);
+      }, { covers: ['web.staff.decline'] });
+      const lead = await staffPhone({ recorder, stage }, '책임자(휴대폰)');
+      await readyScanner({ recorder, stage, cleanup }, { partner, commander, event, role: 'gate_lead', name: '책임자의 스캐너', phone: lead });
+      const enrollment = await newEnrollment(commander, event.promoterId, '서문 2번 스캐너');
+      cleanup(() => revokeDevice(commander, enrollment));
+      await placeDevice(partner, event.eventId, enrollment, '서문');
+      const device = await scannerActor({ recorder }, '서문 스캐너');
+      rememberApproval(device);
+      await recorder.step(device, '서문 스캐너를 등록하고 로그인 QR을 띄운다', async (p) => {
+        await p.goto(scanner('/enroll'));
+        await p.getByRole('textbox', { name: '등록 코드' }).fill(enrollment.code);
+        await press(p, '기기 등록');
+        await expectText(p, /확인 코드|로그인/);
+        await p.goto(scanner('/login'));
+        await expectText(p, /승인 기다리는 중/);
+      });
+      const denied = approvalLinkOf(device);
+      await recorder.step(lead, '누가 띄운 것인지 몰라 책임자가 거부한다', async (p) => {
+        await p.goto(denied);
+        await press(p, '거부');
+        await expectText(p, /거부했습니다|승인하지 않았습니다/);
+      }, { covers: ['web.staff.deny'] });
+      await recorder.step(device, '스캐너는 거부되었다고 알리고 새 코드를 띄운다', async (p) => {
+        await expectText(p, /승인을 거부했습니다/);
+        await waitFor('새 확인 코드', async () => device.approvalLink !== denied, { timeoutMs: 40_000 });
+      }, { covers: ['scanner.login-denied'] });
+      await recorder.step(lead, '휴대폰을 두고 온 스태프임을 확인하고 대신 승인한다. 일반 스태프 권한만 준다', async (p) => {
+        await p.goto(approvalLinkOf(device));
+        const pick = p.getByRole('combobox');
+        if (await pick.waitFor({ timeout: 4_000 }).then(() => true, () => false)) { await pick.click(); await p.getByRole('option').first().click(); }
+        await p.getByText(/휴대폰 없는 스태프 대신 승인/).click();
+        await p.getByRole('button', { name: /대리 로그인 승인$/ }).click();
+        await expectText(p, /승인했습니다/);
+      }, { covers: ['web.staff.proxy'] });
+      await recorder.step(device, '스캐너에 대리 승인과 제한된 권한이 표시된다', async (p) => expectText(p, /대리 승인/, { timeoutMs: 40_000 }), { covers: ['scanner.login-proxy'] });
+    },
+  },
 ];
+
+/** 까닭을 골라 새 표를 만들고 인쇄를 확인한다 */
+async function reissueOnDialog(page) {
+  const dialog = page.getByRole('dialog').filter({ hasText: /다시 뽑을까요/ });
+  await dialog.getByRole('radio').first().check({ force: true });
+  await press(dialog, '새 표 만들기');
+  await page.getByRole('dialog').getByRole('button', { name: '모두 나왔습니다' }).click();
+}
+
+/** 그 문으로 들어가는 표가 보일 때까지 넘긴다 */
+async function showZone(page, zone) {
+  for (const name of [/다음 표/, /이전 표/]) {
+    if (await page.getByText(new RegExp(`게이트 ${zone}`)).filter({ visible: true }).first().isVisible()) return;
+    await page.getByRole('button', { name }).click();
+  }
+  await expectText(page, new RegExp(`게이트 ${zone}`));
+}
 
 /** 유보석 한 자리에 초대권을 낸다 */
 async function inviteGuest(partner, event, fan) {

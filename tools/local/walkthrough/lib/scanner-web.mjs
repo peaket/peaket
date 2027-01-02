@@ -36,7 +36,10 @@ function paperCamera() {
     pen.drawImage(shown, (1280 - w) / 2, (720 - h) / 2, w, h);
   }, 80);
   const media = navigator.mediaDevices ?? {};
-  media.getUserMedia = async () => canvas.captureStream(12);
+  media.getUserMedia = async () => {
+    if (sessionStorage.getItem('walkthrough-no-camera')) throw new DOMException('거부', 'NotAllowedError');
+    return canvas.captureStream(12);
+  };
   if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', { value: media });
 }
 
@@ -53,6 +56,8 @@ export async function holdUp(scanner, locator) {
   const image = await locator.screenshot();
   await scanner.page.evaluate((url) => window.__camera(url), `data:image/png;base64,${image.toString('base64')}`);
 }
+/** 카메라 권한을 거두거나 돌려준다. 다음에 카메라를 켤 때부터다 */
+export const setCamera = (scanner, isAllowed) => scanner.page.evaluate((on) => (on ? sessionStorage.removeItem('walkthrough-no-camera') : sessionStorage.setItem('walkthrough-no-camera', '1')), isAllowed);
 export const takeAway = (scanner) => scanner.page.evaluate(() => window.__camera(null));
 
 /** 현장 스태프의 휴대폰. 본인확인을 마친 스태프 계정으로 로그인돼 있다 */

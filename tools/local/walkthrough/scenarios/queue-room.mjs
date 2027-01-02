@@ -1,5 +1,6 @@
 // 대기실의 사용자 흐름(오픈 전 로비, 대기열, 매진)
 import { publishedSeats } from '../../flows/lib/event.mjs';
+import { loginAdmin, reauthAdmin, signOutAdmin } from '../../flows/lib/admin.mjs';
 import { createFan } from '../../flows/lib/fan.mjs';
 import { cancelTicket, enterQueue, startPurchase } from '../../flows/lib/purchase.mjs';
 import { expectText } from '../lib/expect.mjs';
@@ -101,6 +102,10 @@ export default [
         await press(p, '대기 취소');
         await press(p.getByRole('dialog', { name: '대기를 취소하면 이 순번은 사라집니다' }), '계속 기다리기');
       }, { covers: ['queue.cancel-keep'] });
+      await recorder.step(a, '휴대폰 메뉴를 열었다 닫아도 순번은 그대로다', async (p) => {
+        await p.getByRole('button', { name: /메뉴 열기/ }).filter({ visible: true }).first().click();
+        await press(p.getByRole('dialog', { name: '메뉴' }), '메뉴 닫기');
+      }, { covers: ['queue.mobile-menu'] });
       await recorder.step(a, '인터넷이 잠깐 끊겨도 마지막으로 본 순번을 보여 준다', async (p) => {
         await a.context.setOffline(true);
         await expectText(p, /인터넷 연결이 없습니다/, { timeoutMs: 30_000 });
@@ -180,6 +185,28 @@ export default [
         await p.getByRole('menuitem', { name: '로그아웃' }).click();
         await p.waitForURL((u) => !u.pathname.startsWith('/queue'));
       }, { covers: ['queue.logout'] });
+    },
+  },
+  {
+    id: 'Q05-paused',
+    app: 'queue-room',
+    title: '운영자가 입장을 잠시 멈추자 기다리는 팬에게 알리고, 풀리면 이어서 들어간다',
+    async run({ recorder, stage, cleanup }) {
+      const event = await openEvent(stage, { title: '입장을 잠시 멈춘 공연' });
+      const ops = await loginAdmin(stage, 'sujin');
+      cleanup(() => signOutAdmin(ops));
+      const command = async (name, path, body) => {
+        const reauthToken = await reauthAdmin(stage, ops, 'OPS_COMMAND');
+        return (await ops.client.call(name, `POST /v1/ops/commands${path}`, { headers: { 'x-reauth-token': reauthToken, 'idempotency-key': crypto.randomUUID() }, body, expected: [200, 201, 202] })).body;
+      };
+      const paused = await command('입장 일시정지', '', { type: 'ADMISSION_PAUSE', reason: '현장 확인', params: { eventId: event.eventId } });
+      const a = await webFan({ recorder, stage }, '팬(휴대폰)', { device: PHONE });
+      await recorder.step(a, '줄을 섰는데 입장이 잠시 멈췄다고 한다. 순번은 그대로라고 알려 준다', async (p) => {
+        await p.goto(queue(event));
+        await expectText(p, /멈췄|멈춤|일시/, { timeoutMs: 50_000 });
+      }, { covers: ['queue.paused'] });
+      await command('입장 다시 열기', `/${paused.commandId}/reversions`, { reason: '확인이 끝남' });
+      await recorder.step(a, '입장이 다시 열리자 새로 고치지 않아도 좌석 화면으로 간다', async (p) => p.waitForURL(/\/seats/, { timeout: 58_000 }), { covers: ['queue.resumed'] });
     },
   },
 ];

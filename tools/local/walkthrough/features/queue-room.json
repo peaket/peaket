@@ -18,6 +18,7 @@
   {"id":"queue.offline","name":"연결이 끊긴 동안의 표시","screen":"/queue/{id}"},
   {"id":"queue.sold-out","name":"매진 안내","screen":"/queue/{id}"},
   {"id":"queue.cancel-alert","name":"취소표 알림 신청","screen":"/queue/{id}"},
+  {"id":"queue.resumed","name":"멈춤이 풀리면 이어서 입장","screen":"/queue/{id}"},
   {"id":"queue.paused","name":"입장 일시정지와 운영 공지","screen":"/queue/{id}"},
   {"id":"queue.mobile-menu","name":"휴대폰 메뉴 시트","screen":"/queue/{id}"},
   {"id":"queue.logout","name":"대기실에서 로그아웃","screen":"/queue/{id}"},
