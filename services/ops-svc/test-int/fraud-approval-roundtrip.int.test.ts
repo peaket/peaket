@@ -13,10 +13,12 @@ import {
   createService,
   ensureOutboxPartitions,
   fakeClock,
+  PROBLEM_TYPE_BASE,
   RedisReauthJtiStore,
   startGrpcServer,
   type Database,
   type FakeClock,
+  type ProblemType,
   type StartedGrpcServer,
 } from '@peaket/platform';
 import pg from 'pg';
@@ -230,6 +232,9 @@ const seedFraud = async (tag: string, variants: readonly ('restrict' | 'cancel' 
   }
   return { records, written };
 };
+
+/** 응답의 type은 오류 이름의 주소다(ADR-0723) */
+const problemUri = (name: ProblemType) => `${PROBLEM_TYPE_BASE}${name}`;
 
 const opsCall = (method: 'GET' | 'POST', url: string, a: Account, body?: unknown, extra: Record<string, string> = {}) =>
   opsSvc.http.inject({
@@ -517,7 +522,7 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     expect(before).toEqual({ status: 'PENDING_APPROVAL', version: '2', events: 3 });
     const token = await reauth(e, 'APPROVAL');
     const r = await approve(s.approvalId, e, token);
-    expect([r.statusCode, json(r).type], r.payload).toEqual([409, 'fraud-summary-not-viewed']);
+    expect([r.statusCode, json(r).type], r.payload).toEqual([409, problemUri('fraud-summary-not-viewed')]);
     expect((await approvalRow(s.approvalId))!.status).toBe('PENDING_APPROVAL');
     expect((await caseRow(s.caseId))!.version).toBe('2');
     expect(await eventCount(s.caseId)).toBe(3);
@@ -540,7 +545,7 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     expect(typeof fView.summaryViewedAt).toBe('string');
     opsClock.advance(MIN);
     const firstTry = await approve(s.approvalId, e, await reauth(e, 'APPROVAL'));
-    expect([firstTry.statusCode, json(firstTry).type], firstTry.payload).toEqual([409, 'fraud-summary-not-viewed']);
+    expect([firstTry.statusCode, json(firstTry).type], firstTry.payload).toEqual([409, problemUri('fraud-summary-not-viewed')]);
     const eView = await getApproval(s.approvalId, e);
     expect(typeof eView.summaryViewedAt).toBe('string');
     expect(Date.parse(eView.summaryViewedAt)).toBe(opsClock.now());
@@ -580,7 +585,7 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     expect(view.canApprove).toBe(false);
     expect(await viewRows(s.approvalId)).toEqual([]);
     const r = await approve(s.approvalId, q, await reauth(q, 'APPROVAL'));
-    expect([r.statusCode, json(r).type], r.payload).toEqual([403, 'fraud-approver-ineligible']);
+    expect([r.statusCode, json(r).type], r.payload).toEqual([403, problemUri('fraud-approver-ineligible')]);
     expect((await approvalRow(s.approvalId))!.status).toBe('PENDING_APPROVAL');
     expect((await caseRow(s.caseId))!.version).toBe('2');
     expect(await eventCount(s.caseId)).toBe(3);
@@ -593,7 +598,7 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     expect(r.statusCode, r.payload).toBe(404);
     expect(await viewRows(s.approvalId)).toEqual([]);
     const a = await approve(s.approvalId, p, await reauth(p, 'APPROVAL'));
-    expect([a.statusCode, json(a).type], a.payload).toEqual([403, 'fraud-approver-ineligible']);
+    expect([a.statusCode, json(a).type], a.payload).toEqual([403, problemUri('fraud-approver-ineligible')]);
     expect((await approvalRow(s.approvalId))!.status).toBe('PENDING_APPROVAL');
     // 대조: 지정이 없는 E는 200
     const e = accounts[0]!;
@@ -611,7 +616,7 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     ] as const) {
       const s = await first(`c-t73-3-${tag}`, ['restrict']);
       const r = await approve(s.approvalId, e, await reauth(e, 'APPROVAL'), { reason });
-      expect([r.statusCode, json(r).type], r.payload).toEqual([422, 'approval-reason-required']);
+      expect([r.statusCode, json(r).type], r.payload).toEqual([422, problemUri('approval-reason-required')]);
       expect((await approvalRow(s.approvalId))!.status).toBe('PENDING_APPROVAL');
       expect((await caseRow(s.caseId))!.version).toBe('2');
       expect(await eventCount(s.caseId)).toBe(3);
@@ -639,16 +644,16 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     const two = await first('lch310-s7-b', ['restrict']);
     const three = await first('lch310-s7-c', ['restrict']);
     const none = await approve(one.approvalId, e, undefined);
-    expect([none.statusCode, json(none).type], none.payload).toEqual([403, 'reauth-required']);
+    expect([none.statusCode, json(none).type], none.payload).toEqual([403, problemUri('reauth-required')]);
     const wrongAct = await approve(one.approvalId, e, await reauth(e, 'OPS_COMMAND'));
-    expect([wrongAct.statusCode, json(wrongAct).type], wrongAct.payload).toEqual([403, 'reauth-required']);
+    expect([wrongAct.statusCode, json(wrongAct).type], wrongAct.payload).toEqual([403, problemUri('reauth-required')]);
     const wrongPerson = await approve(one.approvalId, e, await reauth(f, 'APPROVAL'));
-    expect([wrongPerson.statusCode, json(wrongPerson).type], wrongPerson.payload).toEqual([403, 'reauth-required']);
+    expect([wrongPerson.statusCode, json(wrongPerson).type], wrongPerson.payload).toEqual([403, problemUri('reauth-required')]);
     const used = await reauth(e, 'APPROVAL');
     const consumed = await approve(two.approvalId, e, used);
-    expect([consumed.statusCode, json(consumed).type], consumed.payload).toEqual([409, 'fraud-summary-not-viewed']);
+    expect([consumed.statusCode, json(consumed).type], consumed.payload).toEqual([409, problemUri('fraud-summary-not-viewed')]);
     const reused = await approve(three.approvalId, e, used);
-    expect([reused.statusCode, json(reused).type], reused.payload).toEqual([403, 'reauth-required']);
+    expect([reused.statusCode, json(reused).type], reused.payload).toEqual([403, problemUri('reauth-required')]);
     for (const s of [one, two, three]) {
       expect((await approvalRow(s.approvalId))!.status).toBe('PENDING_APPROVAL');
       expect((await caseRow(s.caseId))!.version).toBe('2');
@@ -674,7 +679,7 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     opsClock.advance(dueB - opsClock.now());
     await getApproval(restrictB.approvalId, e);
     const expired = await approve(restrictB.approvalId, e, await reauth(e, 'APPROVAL'));
-    expect([expired.statusCode, json(expired).type], expired.payload).toEqual([409, 'approval-not-pending']);
+    expect([expired.statusCode, json(expired).type], expired.payload).toEqual([409, problemUri('approval-not-pending')]);
     expect((await approvalRow(restrictB.approvalId))!.status).toBe('EXPIRED');
     expect((await admin.query('select count(*)::int as n from booking_restriction where fraud_case_id = $1', [restrictB.caseId])).rows[0]!.n).toBe(0);
     expect((await identityAdmin.query('select count(*)::int as n from restricted_ci_hold where fraud_case_id = $1', [restrictB.caseId])).rows[0]!.n).toBe(0);
@@ -685,14 +690,14 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     await getApproval(cancelA.approvalId, e);
     const okCancel = await approve(cancelA.approvalId, e, await reauth(e, 'APPROVAL'));
     expect([okCancel.statusCode, json(okCancel).status], okCancel.payload).toEqual([200, 'FAILED']);
-    expect(json(okCancel).type).not.toBe('cancel-deadline-passed');
+    expect(json(okCancel).type).not.toBe(problemUri('cancel-deadline-passed'));
 
     const cancelB = await first('c-t68-cancel-exp', ['cancel']);
     const deadlineB = (await admin.query<{ cancel_deadline_at: Date }>('select cancel_deadline_at from fraud_case where id = $1', [cancelB.caseId])).rows[0]!.cancel_deadline_at.getTime();
     opsClock.advance(deadlineB - opsClock.now());
     await getApproval(cancelB.approvalId, e);
     const passed = await approve(cancelB.approvalId, e, await reauth(e, 'APPROVAL'));
-    expect([passed.statusCode, json(passed).type], passed.payload).toEqual([409, 'cancel-deadline-passed']);
+    expect([passed.statusCode, json(passed).type], passed.payload).toEqual([409, problemUri('cancel-deadline-passed')]);
     // RV-05: 만료 작업을 이 시험이 돌리지 않으므로 중간 상태(PENDING_APPROVAL·사건 기록 수)를 고정하지 않는다.
     // 정본 기대는 "승인해도 실행하지 않는다"뿐이다(control-tower.md:562 C-T68 ③·④, 계획 §4.2 C-T68 ④).
     expect((await approvalRow(cancelB.approvalId))!.status).not.toBe('DONE');
@@ -802,7 +807,7 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     await idGrpc!.close();
     idGrpc = undefined;
     const r = await approve(s.approvalId, e, await reauth(e, 'APPROVAL'));
-    expect([r.statusCode, json(r).type], r.payload).toEqual([403, 'fraud-approver-ineligible']);
+    expect([r.statusCode, json(r).type], r.payload).toEqual([403, problemUri('fraud-approver-ineligible')]);
     expect((await approvalRow(s.approvalId))!.status).toBe('PENDING_APPROVAL');
     expect((await caseRow(s.caseId))!.version).toBe('2');
     expect((await admin.query('select count(*)::int as n from booking_restriction where fraud_case_id = $1', [s.caseId])).rows[0]!.n).toBe(0);
@@ -834,7 +839,7 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     const two = await approve(s.approvalId, e, await reauth(e, 'APPROVAL'));
     expect(two.statusCode, two.payload).toBe(200);
     expect(json(two).status).toBe('FAILED');
-    expect(json(two).type).not.toBe('approval-not-pending');
+    expect(json(two).type).not.toBe(problemUri('approval-not-pending'));
     expect(await eventCount(s.caseId, 'ACTION_FAILED')).toBe(2);
     expect(await eventCount(s.caseId, 'ACTION_APPROVED')).toBe(2);
     expect(labels.calls - labelsBefore).toBe(0);

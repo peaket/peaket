@@ -617,7 +617,7 @@ describe('택배 결제대금예치·굿즈 가상계좌(P-T59 ①③, P-T60 ①
     const orderId = JSON.parse((await deliveryOrder(account, [{ productId: p.productId, quantity: 1 }], okConsent)).payload).orderId as string;
     const writes = orders.writes;
     const calls = payments.calls.checkout.length;
-    // 400 본문은 guidelines §2대로 about:blank이고, 코어의 업무 이름표는 checkout_invalid다(결제사를 부르기 전에 막는다)
+    // 400 본문은 guidelines §2대로 validation-failed이고, 코어의 업무 이름표는 checkout_invalid다(결제사를 부르기 전에 막는다)
     for (const payMethod of ['EASY_PAY', 'MOBILE']) {
       const res = await post(account, `/v1/shop/orders/${orderId}/payments`, { payMethod });
       expect(res.statusCode, payMethod).toBe(400);

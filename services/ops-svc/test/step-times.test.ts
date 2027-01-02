@@ -1,6 +1,7 @@
 // 사건의 단계 시각표와 계정 하나 펼치기(docs/features/forensic-replay.md §2.3·§4.1, FX-T25, ADR-0702).
 // 단계 기록은 조사 갈래 시험 시드에서 가져와 답을 시드의 값과 견준다.
 import { randomUUID } from 'node:crypto';
+import { PROBLEM_TYPE_BASE } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { SALE_START_ISO } from '../../../tools/local/inv-seed/scenario.mjs';
 import { buildInvSeed } from '../../../tools/local/inv-seed/seed-inv.mjs';
@@ -124,7 +125,7 @@ describe('단계 시각표 API', () => {
   test('[ASVS v5.0.0-8.2.1] FX-T25 ⑦ 지정이 없으면 403이고 거절이 접속기록에 남는다', async () => {
     for (const path of ['step-times', `journeys?accountId=${a}`]) {
       const r = await t.send('GET', `/v1/ops/fraud-cases/${caseId}/${path}`, t.investigator('commander', []));
-      expect([r.status, r.body.type]).toEqual([403, 'investigator-required']);
+      expect([r.status, r.body.type]).toEqual([403, `${PROBLEM_TYPE_BASE}investigator-required`]);
       expect(t.access.records.at(-1)).toMatchObject({ outcome: 'DENIED' });
     }
     expect((await t.send('GET', `/v1/ops/fraud-cases/${caseId}/journeys`, t.investigator())).status).toBe(400);
@@ -142,7 +143,7 @@ describe('단계 시각표 API', () => {
     t.clock.advance(SALE_ENDS + 366 * DAY - before);
     for (const path of ['step-times', `journeys?accountId=${a}`]) {
       const late = await t.send('GET', `/v1/ops/fraud-cases/${c.caseId}/${path}`, who);
-      expect([late.status, late.body.type]).toEqual([410, 'investigation-source-expired']);
+      expect([late.status, late.body.type]).toEqual([410, `${PROBLEM_TYPE_BASE}investigation-source-expired`]);
     }
     t.clock.advance(before - t.clock.now());
   });

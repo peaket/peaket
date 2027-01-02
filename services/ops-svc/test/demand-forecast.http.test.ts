@@ -87,7 +87,10 @@ describe('C-T43 ⑥ GET /v1/ops/events/{eventId}/demand-forecast (ops-svc)', () 
     const h = await harness(false);
     const r = await h.get(E1, identity.ops('commander'));
     expect(r.statusCode).toBe(503);
-    expect(JSON.parse(r.payload)).toMatchObject({ detail: 'demand-inputs-unavailable' });
+    const problem = JSON.parse(r.payload) as Record<string, unknown>;
+    expect(problem).toMatchObject({ type: 'https://peaket.example/problems/dependency-unavailable', status: 503, instance: expect.stringMatching(/^urn:uuid:/) });
+    // 5xx의 까닭은 응답에 싣지 않고 로그에만 남긴다(ADR-0723)
+    expect(problem).not.toHaveProperty('detail');
   });
 });
 
