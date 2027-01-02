@@ -9,6 +9,7 @@
 // - '관측 파이프라인' 대시보드 하나(PIPELINE_DASHBOARD, platform 폴더): 증거 수집기·OTel 수집기·Loki 행(docs/observability.md §3 운영 확인 표의
 //   증거 수집기·Loki 줄과 §5 '수집기 자체 신호', 기능 F-01-4)과 Alertmanager 행(같은 문서 §5 '경보 위생 관리'의 ALERTS 패널, OPS-140).
 //   서비스 대시보드가 아니라 첫 행 네 신호 규칙의 대상이 아니다
+// - '매표소' 대시보드 하나(BOX_OFFICE_DASHBOARD, purchase 폴더): 열기·결제·환불과 판 표가 입구에서 읽히는지. 이것도 네 신호 규칙의 대상이 아니다
 // 파일은 deploy/local/dashboards/<폴더>/<이름>.json에 두고, Grafana 공급자(deploy/platform/observability/grafana/provisioning/dashboards.yaml)가
 // 폴더마다 싣는다(화면에서 고친 것은 저장하지 않는다).
 // 쓰는 법(저장소 뿌리에서):
@@ -32,6 +33,8 @@ export const ONSALE_FOLDER = 'onsale';
 export const ONSALE_DASHBOARD = { name: 'onsale', uid: 'peaket-onsale' };
 /** '관측 파이프라인' 대시보드의 파일 이름(확장자 뺌)·uid·폴더(Grafana 폴더 uid, 플랫폼 팀) */
 export const PIPELINE_DASHBOARD = { name: 'observability-pipeline', uid: 'peaket-observability-pipeline', folder: 'platform' };
+/** '매표소' 대시보드의 파일 이름(확장자 뺌)·uid·폴더(docs/features/box-office.md §10) */
+export const BOX_OFFICE_DASHBOARD = { name: 'box-office', uid: 'peaket-box-office', folder: 'purchase' };
 
 const DS = { type: 'prometheus', uid: 'prometheus' };
 /** 주석 데이터 소스(Loki, uid loki). 로컬에는 없어 실제 표시는 구간 5(INF-040)에서 본다(ADR-0356 결정 1) */
@@ -407,6 +410,43 @@ export function pipelineDashboard() {
   };
 }
 
+/**
+ * '매표소' 대시보드(docs/features/box-office.md §10). 판매 행은 purchase-svc의 값이고, 게이트 행은 스캐너가 올린 기록을 ticket-svc가 센 값이다.
+ * 밀린 일은 파드마다 같은 데이터베이스에서 읽어 max로 묶는다
+ */
+export function boxOfficeDashboard() {
+  let id = 0;
+  const next = () => ++id;
+  const row = (title, y) => ({ id: next(), type: 'row', title, collapsed: false, gridPos: { h: 1, w: 24, x: 0, y }, panels: [] });
+  const unreadable = 'scanner_paper_scans_total{result="REJECT", reason=~"KEY_UNKNOWN|UNKNOWN_TICKET|BAD_SIGNATURE|QR_EXPIRED"}';
+  return {
+    uid: BOX_OFFICE_DASHBOARD.uid,
+    title: '매표소',
+    description: '매표소가 열리고, 결제와 환불이 끝나고, 판 표가 입구에서 읽히는지. tools/local/dashboards.mjs가 만든다(손으로 고치지 않는다)',
+    tags: ['peaket', 'box-office'],
+    editable: false,
+    schemaVersion: 39,
+    time: { from: 'now-3h', to: 'now' },
+    refresh: '30s',
+    panels: [
+      row('판매', 0),
+      panel(next(), '열기 결과', { h: 8, w: 8, x: 0, y: 1 }, [[`sum by (result) (increase(walkup_open_total${RANGE}))`, '{{result}}']], 'short'),
+      panel(next(), '늦게까지 열지 못한 회차', { h: 8, w: 8, x: 8, y: 1 }, [['max(walkup_late_to_open_events)', '회차']], 'short'),
+      panel(next(), '창구가 놓친 좌석', { h: 8, w: 8, x: 16, y: 1 }, [[`sum by (stage) (increase(walkup_sale_conflict_total${RANGE}))`, '{{stage}}']], 'short'),
+      panel(next(), '결과를 가장 오래 모르는 결제·환불', { h: 8, w: 12, x: 0, y: 9 }, [
+        ['max(walkup_collecting_oldest_seconds)', '결제'],
+        ['max(walkup_refund_oldest_seconds)', '환불'],
+      ], 's'),
+      panel(next(), '거절된 채 남은 환불', { h: 8, w: 12, x: 12, y: 9 }, [['max(walkup_refund_refused)', '환불']], 'short'),
+      row('판 표가 입구에서 읽히나', 17),
+      panel(next(), '종이 표 판정', { h: 8, w: 8, x: 0, y: 18 }, [[`sum by (result, reason) (increase(scanner_paper_scans_total${RANGE}))`, '{{result}} {{reason}}']], 'short'),
+      // 기준은 0.5% [가정] 이하. 찍은 표가 없으면 비율도 없다
+      panel(next(), '정상인 표를 읽지 못한 비율(1시간)', { h: 8, w: 8, x: 8, y: 18 }, [[`sum(increase(${unreadable}[1h])) / (sum(increase(scanner_paper_scans_total[1h])) > 0)`, '읽지 못함']], 'percentunit'),
+      panel(next(), '목록에 없던 표의 통과', { h: 8, w: 8, x: 16, y: 18 }, [[`sum(increase(scanner_paper_scans_total{result="PASS", listing="UNLISTED"}${RANGE}))`, '통과']], 'short'),
+    ],
+  };
+}
+
 const jsonText = (d) => `${JSON.stringify(d, null, 2)}\n`;
 export const dashboardText = (service) => jsonText(serviceDashboard(service));
 
@@ -416,6 +456,7 @@ export function dashboardFiles(repoRoot) {
   const files = targets.map((t) => ({ rel: `${t.folder}/${t.service}.json`, folder: t.folder, text: dashboardText(t.service) }));
   files.push({ rel: `${ONSALE_FOLDER}/${ONSALE_DASHBOARD.name}.json`, folder: ONSALE_FOLDER, text: jsonText(onsaleDashboard(targets.map((t) => t.service))) });
   files.push({ rel: `${PIPELINE_DASHBOARD.folder}/${PIPELINE_DASHBOARD.name}.json`, folder: PIPELINE_DASHBOARD.folder, text: jsonText(pipelineDashboard()) });
+  files.push({ rel: `${BOX_OFFICE_DASHBOARD.folder}/${BOX_OFFICE_DASHBOARD.name}.json`, folder: BOX_OFFICE_DASHBOARD.folder, text: jsonText(boxOfficeDashboard()) });
   return files;
 }
 

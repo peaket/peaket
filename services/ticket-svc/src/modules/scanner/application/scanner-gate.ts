@@ -16,6 +16,7 @@ import {
   DEFAULT_SCANNER_MAX_OFFLINE_MS,
   isVersionVectorStale,
   normalizeScanBatch,
+  type PaperTicketListing,
   type ScanEventInput,
   type GateFlagPage,
   type GateFlagStatus,
@@ -73,6 +74,12 @@ interface ScanSession {
   stored: { accountId?: string; validFromMs?: number; validUntilMs?: number };
 }
 
+/** 정상인 종이 표에서는 나오지 않아야 하는 거절. 이미 입장·취소·다른 게이트는 옳은 거절이라 넣지 않는다(docs/features/box-office.md §10) */
+export const UNREADABLE_PAPER_REASONS = ['KEY_UNKNOWN', 'UNKNOWN_TICKET', 'BAD_SIGNATURE', 'QR_EXPIRED'] as const;
+
+/** 지표로 세는 종이 표 기록 한 건 */
+export type PaperScan = Pick<ScanEventInput, 'result' | 'reason'> & { listing: PaperTicketListing };
+
 export interface ScannerGateDeps {
   store: ScannerGateStore;
   clock: Clock;
@@ -92,6 +99,8 @@ export interface ScannerGateDeps {
   paperKeys?: readonly ScannerKeyView[];
   /** 처음 저장한 기록의 판정·중복 지표(scanner_scans_received_total). 없으면 세지 않는다 */
   onScanStored?: (result: 'PASS' | 'REJECT' | 'CHECK' | 'duplicate') => void;
+  /** 처음 저장한 종이 표 기록(scanner_paper_scans_total). 없으면 세지 않는다 */
+  onPaperScanStored?: (scan: PaperScan) => void;
   /** POLICY 변경분을 적었을 때(로그 줄·지표, offline-gate §10.2) */
   onPolicyChanged?: (i: { eventId: string; reentryAllowed: boolean; seq: number }) => void;
   /** 큐 비움 보고 결과(ticket_scanner_queue_reports_total{result}: empty·pending·no_placement, §7.4) */
@@ -218,12 +227,17 @@ export class ScannerGate {
         staleVersionIds: staleIds,
       })
       .then((r) => {
-        if (this.d.onScanStored) {
-          const dup = new Set(r.duplicateIds ?? []);
-          for (const s of scans) this.d.onScanStored(dup.has(s.id) ? 'duplicate' : s.result);
-        }
+        this.#countStored(scans, new Set(r.duplicateIds ?? []));
         return r;
       });
+  }
+
+  #countStored(scans: readonly ScanEventInput[], duplicateIds: ReadonlySet<string>): void {
+    for (const s of scans) {
+      const isDuplicate = duplicateIds.has(s.id);
+      this.d.onScanStored?.(isDuplicate ? 'duplicate' : s.result);
+      if (!isDuplicate && s.paperTicket) this.d.onPaperScanStored?.({ result: s.result, reason: s.reason, listing: s.paperTicket });
+    }
   }
 
   async listFlags(i: { eventIdRaw: unknown; sessionEventId: string | undefined; deviceId?: string; cursor: unknown; limit: unknown }): Promise<GateFlagPage> {
