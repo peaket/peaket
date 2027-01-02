@@ -99,6 +99,7 @@ metadata:
   namespace: envoy-gateway-system
   labels:
     peaket.io/auth: public
+    peaket.io/match: merged
     peaket.io/route: gw-scanner-public
 spec:
   parentRefs:
@@ -139,29 +140,17 @@ spec:
           port: 8080
     - matches:
         - path:
-            type: Exact
-            value: /v1/scanner/device-authorizations
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/scanner/device-authorizations
+            type: RegularExpression
+            value: (?:/v1/scanner/device-authorizations|/v1/scanner/sessions/[^/]+|/v1/scanner/token)
           method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: (?:/v1/scanner/device-authorizations|/v1/scanner/token)
+          method: POST
         - path:
             type: RegularExpression
             value: /v1/scanner/sessions/[^/]+
           method: DELETE
-        - path:
-            type: RegularExpression
-            value: /v1/scanner/sessions/[^/]+
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/scanner/token
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/scanner/token
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -191,6 +180,7 @@ metadata:
   namespace: envoy-gateway-system
   labels:
     peaket.io/auth: optional
+    peaket.io/match: merged
     peaket.io/route: gw-scanner-optional
 spec:
   parentRefs:
@@ -202,20 +192,16 @@ spec:
     - matches:
         - path:
             type: RegularExpression
-            value: /v1/scanner/queue-reports/[^/]+
-          method: PUT
+            value: (?:/v1/scanner/queue-reports/[^/]+|/v1/scanner/scans)
+          method: OPTIONS
         - path:
             type: RegularExpression
             value: /v1/scanner/queue-reports/[^/]+
-          method: OPTIONS
+          method: PUT
         - path:
             type: Exact
             value: /v1/scanner/scans
           method: POST
-        - path:
-            type: Exact
-            value: /v1/scanner/scans
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
