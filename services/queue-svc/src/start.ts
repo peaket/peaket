@@ -5,7 +5,7 @@
 // 듣기 전에 제어 토픽(설정·종료 세션) 소비를 켜고(ADR-0333 결정 2), 듣기 시작한 뒤 Kafka 소비자(구매 세션·탈퇴·회차 판매 상태, ADR-0214)를 켠다.
 import 'reflect-metadata';
 import type { Writable } from 'node:stream';
-import { CircuitBreaker, Counter, createExternalHttpClient, createHotRedis, createService, errorSummary, FunnelStageSignals, Gauge, HotPathMetrics, loadPlatformConfig, type PlatformService, queueFilesStoreFromEnv, ReloadingAsnTable, runbookGateConfigFromProcess, systemClock, publicAddressFromEnv } from '@peaket/platform';
+import { asnTableGauge, asnTableStoreFromEnv, CircuitBreaker, Counter, createExternalHttpClient, createHotRedis, createService, errorSummary, FunnelStageSignals, Gauge, HotPathMetrics, loadPlatformConfig, type PlatformService, queueFilesStoreFromEnv, ReloadingAsnTable, runbookGateConfigFromProcess, systemClock, publicAddressFromEnv } from '@peaket/platform';
 import { startServiceControlSync } from '@peaket/platform/stream-worker';
 import { plainFifoFromEnv } from '@peaket/shuffle';
 import { AppModule } from './app.module.js';
@@ -196,9 +196,9 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const trustRisk = trustGrpc
     ? new GrpcTrustRisk(trustGrpc, loadPlatformConfig(env).grpcLbProfile, throughBreaker(trustBreakerHolder), riskSignals)
     : undefined;
-  const asnFile = env.PEAKET_ASN_TABLE_FILE;
+  const asnStore = asnTableStoreFromEnv(env);
   const asnLog: { warn?: (reason: string) => void } = {};
-  const asnTable = new ReloadingAsnTable({ load: asnFile ? () => import('node:fs/promises').then((f) => f.readFile(asnFile, 'utf8')) : async () => undefined, clock: systemClock, onError: (reason) => asnLog.warn?.(reason) });
+  const asnTable = new ReloadingAsnTable({ load: asnStore ? () => asnStore.read() : async () => undefined, clock: systemClock, onError: (reason) => asnLog.warn?.(reason) });
   const degradedLimits = new MemoryDegradedLimits(systemClock, asnTable);
   // 추가 검증 제출의 본인확인 재통과(BOT-090, identity.proto CheckReverification). 주소가 없으면 local·ci·demo만 늘 503으로 시작하고, 그 밖은 시작하지 않는다(trust-svc 주소와 같은 규칙)
   const identityGrpc = env.PEAKET_IDENTITY_GRPC_URL;
@@ -345,7 +345,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
   kafkaCases?.warm();
   if (!trustRisk) service.logger.warn({ dep: 'trust-svc' }, 'PEAKET_TRUST_GRPC_URL이 없어 위험 판정이 늘 축소 운영이다(local·ci·demo)');
   if (plainFifo) service.logger.warn({}, '순수 선착순 시험 값이 켜져 있다(운영 구성이 아니다, ADR-0459)');
-  if (!asnFile) service.logger.warn({ dep: 'asn-table' }, 'PEAKET_ASN_TABLE_FILE이 없어 축소 운영의 IP 한도를 걸지 않는다');
+  if (asnStore) asnTableGauge(asnTable, service.metrics.registry, SERVICE);
+  else service.logger.warn({ dep: 'asn-table' }, 'PEAKET_ASN_TABLE_BUCKET도 PEAKET_ASN_TABLE_FILE도 없어 축소 운영의 IP 한도를 걸지 않는다');
   if (!opsAudit) service.logger.warn({ dep: 'ops-svc' }, 'PEAKET_OPS_HTTP_URL이 없어 셔플 커밋 공시를 ops 감사 체인에 보내지 않고 정규 로그 줄만 남긴다');
   asnLog.warn = (reason) => service.logger.warn({ dep: 'asn-table', reason }, 'ASN 분류표를 읽지 못해 마지막 판을 쓴다');
   // 경고 함수를 단 뒤에 읽기 시작한다(첫 읽기 실패 경고를 잃지 않게). 파드가 요청을 받기 전이라 그 사이 축소 운영은 IP 한도 없이 간다

@@ -3,7 +3,7 @@
 // 앱 포트·관리 포트(/metrics, /ready)는 서비스 뼈대가, 업무 gRPC 포트(TrustService.ScoreRisk, TrustLabelService.ApplyLabel, TrustEvidenceService.GetVerdictEvidence)는 이 파일이 연다.
 // 비공개 규칙 설정을 읽어야 준비 상태가 된다(docs/features/bot-defense.md §4.4). 기준값·가중치는 파일로만 받고 저장소에 두지 않는다(POL-006).
 import 'reflect-metadata';
-import { CircuitBreaker, controlSyncRequired, createHotRedis, createService, internalGrpcTokenFromEnv, invRefKeyInfoGauge, kafkaTelemetrySend, type KafkaTelemetrySender, ReloadingAsnTable, SettingsStore, systemClock, telemetryDroppedCounter, telemetryKafkaFromEnv, TelemetrySink } from '@peaket/platform';
+import { asnTableGauge, asnTableStoreFromEnv, CircuitBreaker, controlSyncRequired, createHotRedis, createService, internalGrpcTokenFromEnv, invRefKeyInfoGauge, kafkaTelemetrySend, type KafkaTelemetrySender, ReloadingAsnTable, SettingsStore, systemClock, telemetryDroppedCounter, telemetryKafkaFromEnv, TelemetrySink } from '@peaket/platform';
 import { checkProducerSchemas, createAvroEncoder, readSchemaIdsFile, type AvroEncoder } from '@peaket/platform/avro';
 import { avroSchemas } from '@peaket/contracts/avro';
 import { AppModule } from './app.module.js';
@@ -63,7 +63,7 @@ if (!rulesFile) throw new Error('PEAKET_TRUST_RULES_FILE이 없다(비공개 규
 // 기기 라벨 키: 운영은 KMS GenerateMac, local·ci·demo는 설정값. identity-svc와 같은 키여야 같은 기기 가명이 나온다(§4.9, B-T16).
 // 키 회전의 이음 기간에는 옛 판(PEAKET_INV_REF_DEVICE_PREVIOUS_*)과 이음 끝(PEAKET_INV_REF_DEVICE_BRIDGE_UNTIL)도 같은 이름으로 읽는다(§4.10)
 const devices = deviceRefsFromEnv(env, systemClock, (endpoint) => kmsMacClient({ region: env.AWS_REGION ?? 'ap-northeast-2', ...(endpoint ? { endpoint } : {}) }));
-const asnFile = env.PEAKET_ASN_TABLE_FILE;
+const asnStore = asnTableStoreFromEnv(env);
 // 판정 기록·행동 신호(텔레메트리 클러스터, ADR-0249 결정 4). 없거나 틀리면 경고하고 그 기능만 끈다(값 있음은 배포 검사가 막는다)
 const telemetryKafka = telemetryKafkaFromEnv(SERVICE, env);
 // 재평가 후보 소비(F-04-21-consume): queue-svc IsolateWaiting 주소가 필요하다. Kafka가 켜진 운영에서 없으면 시작 실패,
@@ -143,11 +143,12 @@ await deviceKeys.ready;
 const breaker = new CircuitBreaker({ service: SERVICE, dependency: 'turnstile', registry: service.metrics.registry, logger: service.logger, ...TURNSTILE_BREAKER });
 const rules = new RuleBook(rulesFile, { warn: (m) => service.logger.warn({ dep: 'trust-rules' }, m) });
 const asn = new ReloadingAsnTable({
-  load: asnFile ? () => import('node:fs/promises').then((f) => f.readFile(asnFile, 'utf8')) : async () => undefined,
+  load: asnStore ? () => asnStore.read() : async () => undefined,
   clock: systemClock,
   onError: (reason) => service.logger.warn({ dep: 'asn-table', reason }, 'ASN 분류표를 읽지 못해 마지막 판을 쓴다'),
 });
-if (!asnFile) service.logger.warn({ dep: 'asn-table' }, 'PEAKET_ASN_TABLE_FILE이 없어 ASN을 모두 그 밖으로 본다');
+if (asnStore) asnTableGauge(asn, service.metrics.registry, SERVICE);
+else service.logger.warn({ dep: 'asn-table' }, 'PEAKET_ASN_TABLE_BUCKET도 PEAKET_ASN_TABLE_FILE도 없어 ASN을 모두 그 밖으로 본다');
 asn.start();
 const logRecorder = new LogVerdictRecorder(service.logger);
 const score = new ScoreRisk({

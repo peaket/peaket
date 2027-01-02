@@ -7,6 +7,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "start": "node --import @peaket/platform/telemetry/register dist/main.js",
+    "asn-table:build": "node --import @peaket/platform/telemetry/register dist/jobs/asn-table-build.js",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.mjs",
     "typecheck": "tsc --noEmit"
