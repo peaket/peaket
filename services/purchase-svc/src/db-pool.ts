@@ -4,6 +4,13 @@
 // max는 BAT-031이 32까지 재 봤지만 429가 줄지 않고 PostgreSQL 연결 압박만 커져 16을 유지한다.
 // 값은 서비스 환경 파일에서 받는다(시작 파일은 process.env를 직접 읽지 않는다, start.ts 머리말).
 
+/** 파드마다 핫패스 풀 연결 16개 [가정](BAT-029: 10개에서 올려 홀드·주문·결제 접수·상태 읽기가 서로의 연결을 덜 기다리게 한다) */
+export const PURCHASE_HOT_POOL_MAX = 16;
+/** 쉬어도 남겨 두는 핫패스 풀 연결 4개 [가정](ADR-0725). 한가하던 파드의 첫 주문이 새 연결을 기다리다 429를 받지 않게 한다 */
+export const PURCHASE_HOT_POOL_MIN = 4;
+/** 준비 상태를 막는 시작 작업 이름 */
+export const HOT_POOL_READINESS_TASK = 'hot-db-pool';
+
 /** 핫패스 연결 대기 한도 환경 값 이름 */
 export const HOT_CONNECT_TIMEOUT_ENV = 'PEAKET_DB_HOT_CONNECT_TIMEOUT_MS';
 /** 기본 250ms. 100ms는 200ms 남짓 점유된 연결을 429로 거절했다(BAT-034 작은 통합 시험) */

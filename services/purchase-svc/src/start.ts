@@ -37,7 +37,7 @@
 import 'reflect-metadata';
 import { randomBytes } from 'node:crypto';
 import type { Writable } from 'node:stream';
-import { isBackgroundWorkPaused, type SettingsStore, CircuitBreaker, createDatabase, createExternalHttpClient, createHotRedis, createService, type Database, errorSummary, FunnelStageSignals, HotPathMetrics, internalGrpcTokenFromEnv, kafkaTelemetrySend, type KafkaTelemetrySender, RedisReauthJtiStore, runbookGateConfigFromProcess, retentionHoldHandlers, systemClock, telemetryDroppedCounter, telemetryKafkaFromEnv, TelemetrySink } from '@peaket/platform';
+import { isBackgroundWorkPaused, type SettingsStore, CircuitBreaker, createDatabase, createExternalHttpClient, createHotRedis, createService, type Database, errorSummary, FunnelStageSignals, HotPathMetrics, internalGrpcTokenFromEnv, kafkaTelemetrySend, type KafkaTelemetrySender, RedisReauthJtiStore, runbookGateConfigFromProcess, retentionHoldHandlers, startPoolWarming, systemClock, telemetryDroppedCounter, telemetryKafkaFromEnv, TelemetrySink } from '@peaket/platform';
 import { startServiceControlSync } from '@peaket/platform/stream-worker';
 import { checkProducerSchemas, createAvroEncoder, readSchemaIdsFile, type AvroEncoder } from '@peaket/platform/avro';
 import { avroSchemas } from '@peaket/contracts/avro';
@@ -122,7 +122,7 @@ import { DrizzleWalkupSaleStore, walkupStaffHandlers, walkupStaffServiceDefiniti
 import { startPurchaseGrpcServer } from './grpc-server.js';
 import { AuthorityDataReads, authorityDataHandlers, DrizzleAuthorityOrders, purchaseAuthorityPackage } from './modules/authority-data/index.js';
 import { consumerDatabaseOptions, kafkaConsumersFromEnv, paymentConsumerDatabaseOptions, paymentResultApply, type PurchaseConsumersOptions, startPurchaseConsumers } from './consumers.js';
-import { hotConnectTimeoutMsFromEnv } from './db-pool.js';
+import { HOT_POOL_READINESS_TASK, hotConnectTimeoutMsFromEnv, PURCHASE_HOT_POOL_MAX, PURCHASE_HOT_POOL_MIN } from './db-pool.js';
 import { acceptBulkheadLimitFromEnv, setAcceptBulkheadLimit, setWriteBulkheadLimit, writeBulkheadLimitFromEnv } from './write-bulkhead.js';
 import {
   avroOrderEventCodec,
@@ -376,11 +376,10 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // purchase DB(PostgreSQL): 판매 확정 저장소 SeatSales의 연결(BUILD_ORDER PRF-140 ①). 핫패스 풀(기본 대기 250ms, BAT-034)이다. 홀드 원장 적재(PRF-141)와 결제 접수 Saga(PRF-160)가 필수로 만들 때까지
   // PEAKET_DATABASE_URL이 없으면 DB 없이 뜬다(좌석 홀드·구매 세션은 좌석 Redis만 쓴다). 풀 크기는 PgBouncer 배치와 함께 정한다(wbs 2.11.2)
   const databaseUrl = env.PEAKET_DATABASE_URL;
-  // 핫패스 풀 16개 [가정](BAT-029: 10개에서 올려 홀드·주문·결제 접수·상태 읽기가 서로의 연결을 덜 기다리게 한다).
   // BAT-031 진단: 32개는 100/s 혼합 부하에서 이벤트 루프·PostgreSQL 연결 압박만 키우고 429를 줄이지 못해 16으로 되돌린다.
   // BAT-034: 연결 대기 100ms는 짧은 포화를 429로 거절했다. PEAKET_DB_HOT_CONNECT_TIMEOUT_MS 기본 250ms로 늘려 흡수한다(풀 크기는 16 유지).
   const database = databaseUrl
-    ? createDatabase({ url: databaseUrl, profile: 'hot', applicationName: SERVICE, max: 16, connectionTimeoutMillis: hotConnectTimeoutMsFromEnv(env) })
+    ? createDatabase({ url: databaseUrl, profile: 'hot', applicationName: SERVICE, max: PURCHASE_HOT_POOL_MAX, min: PURCHASE_HOT_POOL_MIN, connectionTimeoutMillis: hotConnectTimeoutMsFromEnv(env) })
     : undefined;
   const redis = await createHotRedis(clusterUrls.length > 0 ? { clusterUrls } : { url });
   // 판매 일시정지·판매 중지의 파드 메모리. 구매 세션 저장소가 정지와 겹친 시간을 돌려줄 때(ADR-0546)와 아래 제어·결제 경로가 함께 읽는다
@@ -1220,6 +1219,14 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // purchase-svc 제어 상태 시작 작업(ADR-0365 결정 7, C-T50): sale_control을 읽어야 /ready가 200이고, 그 뒤 2초 [가정]마다 메모리와 좌석 Redis 사본을 원본대로 맞춘다
   const saleReconciler = saleControl && saleMemory ? new SaleControlReconciler({ store: saleControl.store, memory: saleMemory, ...(saleControl.copies ? { copies: saleControl.copies } : {}), logger: service.logger }) : undefined;
   saleReconciler?.start(service.readiness);
+  const hotPoolWarming = database
+    ? startPoolWarming({
+        database,
+        count: PURCHASE_HOT_POOL_MIN,
+        readiness: { readiness: service.readiness, task: HOT_POOL_READINESS_TASK },
+        onError: (err) => service.logger.warn({ dep: 'postgres', err: errorSummary(err) }, '핫패스 DB 연결을 미리 맺지 못했다(1초마다 다시 한다)'),
+      })
+    : undefined;
   // 생산자 시작 확인(ADR-0357 결정 5, ST-T16 ②): 듣기 전에 한 번. 다름·404·주소 없음(local·ci 밖)은 던진다(시작 실패). 준비 상태에는 넣지 않는다
   if (avroEncoder) {
     await checkProducerSchemas({
@@ -1444,6 +1451,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     // 발권 실행기(부르던 발권 호출과 그 뒤 쓰기를 기다리고, 잡았지만 부르지 않은 큐 행은 임대를 놓는다. 남은 행은 다른 파드의 틱이 줍는다),
     // 결제 결과 기다림 표(돌던 묶음 조회를 기다리고 남은 기다림을 STOPPED로 깨운다. 그 요청들은 다시 읽지 않고 마지막 본문으로 곧바로 답한다).
     // 실행기 전용 풀은 실행기를 멈춘 뒤 아래에서 닫는다
+    hotPoolWarming?.stop();
     closing = Promise.all([
       (consumers?.stop() ?? Promise.resolve()).catch((err: unknown) => service.logger.error({ err: errorSummary(err) }, 'Kafka 소비자 멈추기 실패(나머지는 그대로 끝낸다)')),
       paymentPuller?.stop(),

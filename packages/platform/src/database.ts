@@ -11,6 +11,7 @@ import { type NodePgDatabase, drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { TIMEOUT_METRICS, trackDbPool, untrackDbPool } from './metrics.js';
 import { serverBusy } from './problem.js';
+import type { Readiness } from './readiness.js';
 
 export type DatabaseProfile = 'hot' | 'general';
 
@@ -242,6 +243,47 @@ export async function keepPoolWarm(database: Pick<Database, 'pool'>, count: numb
   for (const r of got) if (r.status === 'fulfilled') r.value.release();
   const failed = got.find((r) => r.status === 'rejected');
   if (failed) throw failed.reason;
+}
+
+/** 모자란 연결을 다시 채우는 주기 [가정] */
+const POOL_WARM_INTERVAL_MS = 1_000;
+
+export interface PoolWarmingOptions {
+  readonly database: Pick<Database, 'pool'>;
+  /** createDatabase의 min과 같은 수 */
+  readonly count: number;
+  /** 주면 처음 다 채울 때까지 준비 상태를 막는다. 이 DB 없이도 일하는 서비스는 주지 않는다 */
+  readonly readiness?: { readonly readiness: Readiness; readonly task: string };
+  /** 채우다 실패했다. 이어진 실패는 처음 한 번만 알린다 */
+  readonly onError: (error: unknown) => void;
+}
+
+/** 풀을 바로 채우고, 그 뒤 1초마다 모자란 만큼 다시 채운다(ADR-0725). 풀을 닫기 전에 stop을 부른다 */
+export function startPoolWarming(o: PoolWarmingOptions): { stop(): void } {
+  let timer: NodeJS.Timeout | undefined;
+  let isStopped = false;
+  let isFailing = false;
+  const fill = async (): Promise<void> => {
+    try {
+      await keepPoolWarm(o.database, o.count);
+      isFailing = false;
+      if (!isStopped) o.readiness?.readiness.complete(o.readiness.task);
+    } catch (error) {
+      if (!isFailing && !isStopped) o.onError(error);
+      isFailing = true;
+    }
+    if (isStopped) return;
+    timer = setTimeout(() => void fill(), POOL_WARM_INTERVAL_MS);
+    timer.unref();
+  };
+  o.readiness?.readiness.register(o.readiness.task);
+  void fill();
+  return {
+    stop: () => {
+      isStopped = true;
+      clearTimeout(timer);
+    },
+  };
 }
 
 /** 서비스 모듈이 가져온다: imports: [databaseModule(db)]. 처리기·어댑터는 @Inject(DATABASE)로 받는다 */
