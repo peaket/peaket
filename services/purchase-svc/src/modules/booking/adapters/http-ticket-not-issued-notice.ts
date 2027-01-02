@@ -3,6 +3,7 @@
 // 2xx이고 accepted: true일 때만 연 것으로 본다. 401·5xx·시간 초과·연결 실패·accepted: false는 던져
 // 부른 쪽(발권 실행기)이 표시를 남기지 않고 다음 틱에 같은 eventKey로 다시 보내게 한다(ops는 eventKey로 한 건만 만든다).
 // eventKey는 주문·발권 세대마다 고정(ticketNotIssuedEventKey)이고, 좌석·계정·연락처는 싣지 않는다.
+import { caseEventField, type EventOfOrder } from './cs-case-event.js';
 import type { ExternalHttpClient } from '@peaket/platform';
 import { ticketNotIssuedEventKey, type TicketNotIssuedReason } from '../domain/ticket-issue.js';
 import type { TicketIssueCsCases } from '../domain/ports.js';
@@ -25,6 +26,8 @@ export class HttpTicketNotIssuedNotice implements TicketIssueCsCases {
   constructor(
     private readonly client: Pick<ExternalHttpClient, 'request'>,
     private readonly internalToken?: string,
+    /** 주문의 회차. 없으면 회차 없이 보낸다(ADR-0726) */
+    private readonly eventOf?: EventOfOrder,
   ) {}
 
   async openNotIssued(q: { readonly orderId: string; readonly issueGeneration: number; readonly reason: TicketNotIssuedReason; readonly nowMs: number }): Promise<void> {
@@ -38,6 +41,7 @@ export class HttpTicketNotIssuedNotice implements TicketIssueCsCases {
         sourceId: q.orderId,
         category: q.reason,
         createdAt: new Date(q.nowMs).toISOString(),
+        ...(await caseEventField(this.eventOf, q.orderId)),
       }),
       timeoutCapMs: TIMEOUT_MS,
     });

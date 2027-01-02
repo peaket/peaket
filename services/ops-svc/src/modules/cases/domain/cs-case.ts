@@ -199,6 +199,8 @@ export interface CaseRequested {
   readonly detail?: string | undefined;
   /** 처음 맡을 관리 계정(선택, 소명 FRAUD_CASE의 조사관). 내부 HTTP로만 받는다(R-T32 ④) */
   readonly assignee?: string | undefined;
+  /** 그 건이 난 회차(ADR-0726). 모르면 없다 */
+  readonly eventId?: string | undefined;
 }
 
 export interface CsCase {
@@ -245,6 +247,8 @@ export interface CsCaseOpenInput {
   readonly detail?: string | null;
   /** 처음 맡을 관리 계정(선택). 소명 FRAUD_CASE는 그 사건의 조사관을 넘긴다(R-T32 ④) */
   readonly assignee?: string | null;
+  /** 그 건이 난 회차(선택). 이미 열린 건에 회차가 비었으면 채운다. 회차 집계(ops-records)만 읽어 건의 화면 값에는 없다 */
+  readonly eventId?: string;
 }
 
 /** 새 건 값(메모리·DB 저장소가 같은 기본값을 쓴다) */

@@ -3,6 +3,7 @@
 // 2xx이고 accepted: true일 때만 연 것으로 본다. 그 밖(401·5xx·시간 초과·연결 실패·JSON 아님·accepted 없음·false)은 던져
 // 부른 쪽이 연 시각을 적지 않고 다음 틱에 같은 eventKey로 다시 보내게 한다(HttpChargedClosedOrderNotice와 같은 꼴).
 // 금액·사유 글·결제 참조·계좌는 싣지 않는다(원인 코드는 order_compensation.last_error와 SEV2 로그에 있다).
+import { caseEventField, type EventOfOrder } from './cs-case-event.js';
 import type { ExternalHttpClient } from '@peaket/platform';
 import { COMPENSATION_FAILURE_CATEGORY, COMPENSATION_FAILURE_CS_CASE, compensationFailureEventKey, type CompensationFailureNotice } from '../domain/compensation.js';
 
@@ -21,6 +22,8 @@ export class HttpCompensationFailureNotice implements CompensationFailureNotice 
   constructor(
     private readonly client: Pick<ExternalHttpClient, 'request'>,
     private readonly internalToken?: string,
+    /** 주문의 회차. 없으면 회차 없이 보낸다(ADR-0726) */
+    private readonly eventOf?: EventOfOrder,
   ) {}
 
   async open(q: { readonly orderId: string; readonly failedAtMs: number; readonly nowMs: number }): Promise<void> {
@@ -34,6 +37,7 @@ export class HttpCompensationFailureNotice implements CompensationFailureNotice 
         sourceId: q.orderId,
         category: COMPENSATION_FAILURE_CATEGORY,
         createdAt: new Date(q.failedAtMs).toISOString(),
+        ...(await caseEventField(this.eventOf, q.orderId)),
       }),
       timeoutCapMs: TIMEOUT_MS,
     });

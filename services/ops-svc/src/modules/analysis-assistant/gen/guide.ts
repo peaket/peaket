@@ -277,8 +277,8 @@ export const GUIDE: AssistantGuide = {
         "고객 문의 수",
         "민원 수"
       ],
-      "explain": "아직 셀 수 없다",
-      "hasSource": false
+      "explain": "그 회차 때문에 고객센터에 열린 일의 수",
+      "hasSource": true
     },
     {
       "name": "web_vitals_p75",
@@ -312,8 +312,8 @@ export const GUIDE: AssistantGuide = {
       "aliases": [
         "남은 오류 예산"
       ],
-      "explain": "아직 셀 수 없다",
-      "hasSource": false
+      "explain": "허용한 실패 가운데 쓴 몫. 1을 넘으면 목표를 놓친 것",
+      "hasSource": true
     },
     {
       "name": "invariant_violations",

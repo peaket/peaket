@@ -36,7 +36,7 @@ export function TimelineSection({ timeline, isTruncated }: { timeline: EventRepo
       ) : null}
       {isTruncated ? <p className="t-xs muted">줄이 많아 앞의 것만 보입니다.</p> : null}
       <p className="t-xs muted">
-        여정마다의 목표와 허용 실패는 회차별 기록이 아직 없어 이 리포트에 싣지 않습니다. 나머지 기록은 <Link to="/audit">감사 로그</Link>에서 봅니다.
+        나머지 기록은 <Link to="/audit">감사 로그</Link>에서 봅니다.
       </p>
     </SectionFrame>
   );

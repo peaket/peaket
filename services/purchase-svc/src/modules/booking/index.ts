@@ -293,6 +293,7 @@ export { TicketIssueRunner, type TicketIssueDeps, type TicketIssueTickResult, ty
 // 닫힌 주문 과금 CS 건(PRF-175, ADR-0400)
 export { ChargedClosedOrderCases, type ChargedClosedOrderCasesDeps } from './application/charged-closed-order-cases.js';
 export { ChargedClosedCaseRejected, HttpChargedClosedOrderNotice } from './adapters/http-charged-closed-order-notice.js';
+export { caseEventField, eventOfOrder, type EventOfOrder } from './adapters/cs-case-event.js';
 export { CompensationFailureCaseRejected, HttpCompensationFailureNotice } from './adapters/http-compensation-failure-notice.js';
 export { DrizzleChargedClosedCases } from './adapters/db/drizzle-charged-closed-cases.js';
 export {

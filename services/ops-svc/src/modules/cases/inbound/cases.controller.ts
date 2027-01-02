@@ -28,6 +28,8 @@ export const CaseRequestedBody = z
       .optional(),
     // 소명 FRAUD_CASE의 조사관(R-T32 ④). 내부 HTTP로만 받고 다른 종류에서는 무시한다
     assignee: z.uuid().optional(),
+    // 그 건이 난 회차(ADR-0726). 모르는 쪽은 싣지 않는다
+    eventId: z.uuid().optional(),
   })
   .strict();
 

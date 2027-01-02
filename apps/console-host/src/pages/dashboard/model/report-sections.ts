@@ -42,6 +42,9 @@ export const countText = (n: number): string => n.toLocaleString('ko-KR');
 export const wonText = (n: number): string => `${n.toLocaleString('ko-KR')}원`;
 export const percentText = (ratio: number): string => `${(ratio * 100).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}%`;
 
+/** 목표 성공률. 99.95%처럼 소수 셋째 자리까지 뜻이 있다 */
+export const targetText = (ratio: number): string => `${(ratio * 100).toLocaleString('ko-KR', { maximumFractionDigits: 3 })}%`;
+
 export interface StageRow {
   label: string;
   count: number | null;

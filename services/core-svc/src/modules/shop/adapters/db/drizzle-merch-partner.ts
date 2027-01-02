@@ -365,9 +365,9 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
                 return_received_at = coalesce(return_received_at, ${new Date(i.nowMs)}),
                 reject_reason = ${JSON.stringify({ reasonCode: i.reasonCode, evidence: i.evidence, rejectedAt: new Date(i.nowMs).toISOString() })}
               where id = ${i.itemId}
-              returning status, tracking_no, return_received_at, xmin::text::bigint as version`),
+              returning status, tracking_no, return_received_at, event_id, xmin::text::bigint as version`),
           )[0]!;
-          await writeOutbox(tx, this.clock, [caseRequestOutbox({ eventKey: uuidv7(this.clock), kind: 'DISPUTE', sourceId: i.itemId, category: MERCH_RETURN_CASE, followUp: false, createdAtMs: i.nowMs })]);
+          await writeOutbox(tx, this.clock, [caseRequestOutbox({ eventKey: uuidv7(this.clock), kind: 'DISPUTE', sourceId: i.itemId, category: MERCH_RETURN_CASE, followUp: false, createdAtMs: i.nowMs, eventId: updated.event_id as string | null })]);
           const state = stateOf(updated, i.itemId, locked.orderId);
           return { resultRef: JSON.stringify(state), value: state };
         },

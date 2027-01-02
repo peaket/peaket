@@ -20,6 +20,7 @@ import { RuleChecks } from './RuleChecks';
 import { SaleSections } from './SaleSections';
 import { StageFlow } from './StageFlow';
 import { TimelineSection } from './TimelineSection';
+import { TrustSection } from './TrustSection';
 
 /** 종료 뒤에 이어지는 일. 지정이 있는 사람에게만 보인다(d5 §3.3 '지정 메뉴') */
 function FollowUpLinks({ role, designations }: { role: string; designations: readonly string[] }) {
@@ -69,6 +70,7 @@ function ReportSections({ report }: { report: EventReport }) {
       <StageFlow flow={report.stageFlow} minutes={report.minuteFlow ?? []} />
       <SaleSections report={report} />
       <FairnessSection report={report} />
+      <TrustSection report={report} />
       <TimelineSection timeline={report.timeline} isTruncated={report.timelineTruncated === true} />
     </>
   );
