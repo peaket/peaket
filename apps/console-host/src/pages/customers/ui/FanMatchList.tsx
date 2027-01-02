@@ -1,6 +1,5 @@
 // SCR-066 찾은 값이 같은 계정이 여럿일 때 고르는 목록. 이름·휴대폰 번호·이메일은 서버가 가린 값이다.
-import { statusBadge, statusLabel } from '../model/fans';
-import type { FanMatches } from '../model/fans-api';
+import { statusBadge, statusLabel, type FanMatches } from '@/features/fan-desk';
 import { shown } from '../model/shown';
 
 export function FanMatchList({ matches: { items, hasMore }, via, onPick }: { matches: FanMatches; via: string; onPick(accountId: string): void }) {

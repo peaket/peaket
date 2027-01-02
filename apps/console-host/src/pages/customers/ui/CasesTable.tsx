@@ -1,7 +1,7 @@
 // SCR-066 문의·건 탭.
 import { Link } from 'react-router';
 import { kindLabel } from '@/entities/cs-case/kind-label';
-import { caseStatusLabel, dueStateLabel, kstDateTime, type FanCase } from '../model/fans';
+import { caseStatusLabel, dueStateLabel, kstDateTime, type FanCase } from '@/features/fan-desk';
 import type { FanList } from '../model/use-fan-history';
 import { ListMore, ListStatus } from './ListNotes';
 

@@ -6,8 +6,11 @@ import { test } from 'node:test';
 import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+/** 찾기·열람·승인 요청은 CS 처리함과 함께 쓰는 조각에 있다 */
+const DESK = '../../../features/fan-desk/';
+const screenSource = () => pageSource(new URL('../', import.meta.url));
 /** 연결 화면을 이루는 원본 전부(부품과 화면 훅) */
-const connectedSource = () => pageSource(new URL('../', import.meta.url));
+const connectedSource = () => [screenSource(), ...['model/use-fan-reveal.ts', 'model/use-approval-request.ts', 'ui/RevealDialog.tsx', 'ui/ApprovalRequestDialog.tsx'].map((file) => read(DESK + file))].join('\n');
 
 test('F-06-5 SCR066_ 실제 경로는 연결 화면을 쓰고 디자인 보드는 ?state= 미리보기에만 남긴다', () => {
   const page = read('./Page.tsx');
@@ -23,7 +26,7 @@ test('F-06-5 SCR066_ 실제 경로는 연결 화면을 쓰고 디자인 보드�
 });
 
 test('F-06-5 SCR066_ 읽기·열람 경로는 계약의 생성 호출을 모두 쓴다', () => {
-  const src = read('../model/fans-api.ts');
+  const src = read(`${DESK}model/fans-api.ts`);
   for (const name of ['createOpsFanLookup', 'createOpsFanSearch', 'getOpsFan', 'createOpsFanUnmasking', 'listOpsFanOrders', 'listOpsFanTickets', 'listOpsFanTransfers', 'listOpsFanQueueEntries', 'listOpsFanCases']) {
     assert.match(src, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   }
@@ -79,9 +82,9 @@ test('F-06-5 ⑫ 세부 4 계정 요약은 AccountReveal 부품 둘(단추·보�
   // 다른 계정을 열면 그 상태를 거둔다: 상태를 든 부품을 계정마다 새로 만든다(동작은 fan-reads.test.mjs)
   assert.match(connected, /<FanAccount key=\{accountId\} accountId=\{accountId\} \/>/);
   // 그 상태는 열람 훅에 있고, 훅은 계정 부품만 부른다(연결 화면이 부르면 계정을 바꿔도 남는다)
-  assert.ok(read('../model/use-fan-reveal.ts').includes(`const [${flag}, set${gone[1]}] = useState(false)`), `${flag}가 열람 훅의 상태가 아니다`);
+  assert.ok(read(`${DESK}model/use-fan-reveal.ts`).includes(`const [${flag}, set${gone[1]}] = useState(false)`), `${flag}가 열람 훅의 상태가 아니다`);
   assert.match(read('./FanAccount.tsx'), /export function FanAccount\([\s\S]*\buseFanReveal\(/);
-  assert.equal(connected.match(/(?<!function )\buseFanReveal\(/g).length, 1, '계정 부품 말고도 열람 훅을 부른다');
+  assert.equal(screenSource().match(/(?<!function )\buseFanReveal\(/g).length, 1, '계정 부품 말고도 열람 훅을 부른다');
   // 410 상태는 화면 메모리에만 둔다
   assert.doesNotMatch(connected, /localStorage|sessionStorage|indexedDB/);
 });

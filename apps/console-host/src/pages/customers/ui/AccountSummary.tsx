@@ -1,10 +1,9 @@
 // SCR-066 계정 요약. 이름·휴대폰 번호·이메일은 서버가 가린 값이고, 사유를 남기고 연 값만 원문이다.
 import { Link } from 'react-router';
-import { kstDateTime, statusBadge, statusLabel, type FanDetail } from '../model/fans';
+import { kstDateTime, statusBadge, statusLabel, type FanDetail, type Revealed } from '@/features/fan-desk';
 import { providerLabel } from '../model/labels';
 import type { RevealState } from '../model/reveal';
 import { shown } from '../model/shown';
-import type { Revealed } from '../model/use-fan-reveal';
 import { AccountRevealButton } from './AccountReveal';
 
 export interface AccountSummaryProps {

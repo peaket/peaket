@@ -529,9 +529,10 @@ export default [
         const d = p.getByRole('dialog', { name: '템플릿으로 시작' });
         await d.getByRole('button', { name: /소극장 · 블랙박스/ }).click();
         await d.getByLabel('목표 좌석 수').fill('120');
+        await d.getByRole('region', { name: '구역별 좌석 수' }).getByRole('row').nth(1).waitFor();
         await d.getByRole('button', { name: '이 템플릿으로 만들기' }).click();
         await p.getByRole('treeitem', { name: /A구역/ }).waitFor();
-      }, { covers: ['partner.wizard.seatmap', 'partner.seatmap.template'] });
+      }, { covers: ['partner.wizard.seatmap', 'partner.seatmap.template', 'partner.seatmap.template-sections'] });
       await recorder.step(a, '빈 구역에 좌석을 한 번에 채운다. 실행 취소와 다시 실행도 된다', async (p) => {
         await p.getByRole('tab', { name: /좌석 채우기/ }).click();
         await p.getByRole('button', { name: '빈 구역 모두 채우기' }).click();
@@ -549,12 +550,15 @@ export default [
       }, { covers: ['partner.seatmap.preview'] });
       await recorder.step(a, '판매 방식을 확인하고 공연을 등록한다', async (p) => {
         await next(p);
+        await p.getByRole('radio', { name: /자동 배정/ }).check();
+        await expectText(p, '배정 기준 고지 미리보기');
+        await p.getByRole('radio', { name: /직접 선택/ }).check();
         await p.getByRole('button', { name: '1인 한도 1매 줄이기' }).click();
         await p.getByRole('button', { name: '공연 등록', exact: true }).click();
         await expectText(p, '공연을 초안으로 등록했습니다', { timeoutMs: 45_000 });
         await expectText(p, '좌석맵과 가격 등급을 저장했습니다.', { timeoutMs: 45_000 });
         await expectGone(p, '올리는 중', { timeoutMs: 45_000 });
-      }, { covers: ['partner.wizard.policy', 'partner.wizard.register'] });
+      }, { covers: ['partner.wizard.policy', 'partner.wizard.register', 'partner.wizard.assign-notice'] });
       const [{ id }] = stage.rows('core', `select id from production where title = '${title}'`);
 
       await recorder.step(a, '판매 승인을 요청하려 하면 입장 게이트가 빠졌다고 알려 준다', async (p) => {
@@ -575,13 +579,14 @@ export default [
       }, { covers: ['partner.seatmap.section', 'partner.seatmap.save'] });
       const request = async (p) => {
         await p.goto(`${URLS.partnerWeb}/events/${id}/sale-review`);
+        await expectText(p, /휠체어석 \d+석 · 기준 \d+석 이상/);
         await p.getByRole('checkbox', { name: /휠체어석의 수와 위치/ }).check();
         await p.getByLabel(/기준보다 적은 이유/).selectOption({ label: '공연장이 휠체어석 설치 권장 시설입니다' });
         await p.getByRole('button', { name: '판매 승인 요청', exact: true }).click();
         await p.getByRole('button', { name: '판매 승인 요청 보내기' }).click();
         await expectText(p, /운영자가 판매자 정보·회차·규모·판매 정책을 확인하고 있습니다/);
       };
-      await recorder.step(a, '판매자 정보와 휠체어석을 확인하고 판매 승인을 요청한다', request, { covers: ['partner.review.request'] });
+      await recorder.step(a, '판매자 정보와 휠체어석을 확인하고 판매 승인을 요청한다', request, { covers: ['partner.review.request', 'partner.review.wheelchair'] });
 
       const op = await adminActor(ctx, '관제 운영자', 'v-operator');
       ctx.cleanup(() => signOutAdmin(op.admin));

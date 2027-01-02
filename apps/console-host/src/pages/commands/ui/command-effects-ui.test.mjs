@@ -184,3 +184,29 @@ test('C-T50-events ② 회차를 더해 멈추면 확인 창이 몇 개인지 �
   await s.change(s.all((n) => n.id === 'kill-phrase')[0], '회차 2개 판매 중지');
   assert.ok(!s.button('다시 인증하고 실행').props.disabled);
 });
+
+const cutStrip = (s) => s.all((n) => n.getAttribute('aria-label') === '정한 인원이 줄었음')[0];
+/** 3분 전에 정한 1,500명을 시스템이 1분 전에 줄였다 */
+const cutControl = (over = {}) => ({ eventId: E, kind: 'raise-stopped', budgetHoldAt: new Date(Date.now() - MIN).toISOString(), lastDecrease: { from: 1500, to: 750 }, ...over });
+async function openAfterCut(t, control, command = target(3)) {
+  t.after(() => hostActions.forgetPerson());
+  const s = await openCommands(t, { url: `/commands?event=${E}`, role: 'operator', command });
+  hostActions.control(control);
+  await s.settle();
+  return s;
+}
+
+test('SCR-030-cut ① 사람이 정한 인원을 시스템이 줄였으면 이전과 이후를 알리고, 다시 정하는 판을 연다', async (t) => {
+  const s = await openAfterCut(t, cutControl());
+  await s.until(() => cutStrip(s), '줄었다는 안내');
+  assert.match(textOf(cutStrip(s)), /운영자가 정한 동시 예매 인원을 새 소진 경보로 줄였습니다\(1,500명 → 750명\)/);
+  await s.click(s.button('인원 다시 정하기'));
+  await s.until(() => s.all((n) => n.id === 'cmd-form-reason').length === 1, '작성 판');
+});
+
+for (const [name, control, minutesAgo] of [['자동으로 정한 인원에서 줄인 것이면', { lastDecrease: { from: 4000, to: 2000 } }, 3], ['15분이 이미 끝난 뒤에 줄였으면', {}, 30], ['지금은 멈춰 있지 않으면', { kind: 'ok' }, 3]]) {
+  test(`SCR-030-cut ② ${name} 사람이 정한 것을 줄였다고 하지 않는다`, async (t) => {
+    const s = await openAfterCut(t, cutControl(control), target(minutesAgo));
+    assert.equal(cutStrip(s) === undefined, true);
+  });
+}

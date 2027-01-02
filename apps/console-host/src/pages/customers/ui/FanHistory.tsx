@@ -1,11 +1,8 @@
 // SCR-066 계정 이력의 탭 다섯과 [이 계정으로 승인 업무 만들기](d5 §7.14). 주문 줄에서 연 값은 탭을 오가도 남게 계정 부품이 들고 있다.
 import { useState } from 'react';
 import { BigScreenNote } from '@/features/screen-access';
-import { canReclaimTicket, canReclaimTransfer, canRefundOrder, orderTarget, requestKindsFor, ticketTarget, type RequestTarget } from '../model/approval-request';
-import type { FanDetail, FanTransfer, OpsRole } from '../model/fans';
-import type { Revealed } from '../model/use-fan-reveal';
+import { ApprovalRequestDialog, canReclaimTicket, canReclaimTransfer, canRefundOrder, orderTarget, requestKindsFor, ticketTarget, type FanDetail, type FanTransfer, type OpsRole, type RequestTarget, type Revealed } from '@/features/fan-desk';
 import { useFanHistory, type ListState } from '../model/use-fan-history';
-import { ApprovalRequestDialog } from './ApprovalRequestDialog';
 import { CasesTable } from './CasesTable';
 import { OrdersTable } from './OrdersTable';
 import { QueueTable } from './QueueTable';

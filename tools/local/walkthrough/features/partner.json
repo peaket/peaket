@@ -168,5 +168,8 @@
  {"id": "partner.webhook.toggle", "name": "웹훅 끄기와 다시 켜기", "screen": "웹훅 /settings/webhooks"},
  {"id": "partner.webhook.guide", "name": "개발자에게 전달할 내용", "screen": "웹훅 /settings/webhooks"},
  {"id": "partner.member.limits", "name": "구성원에게는 관리자만 하는 일이 막힘", "screen": "구성원 권한"},
- {"id": "partner.member.allowed", "name": "구성원도 하는 일(송장 등록 등)", "screen": "구성원 권한"}
+ {"id": "partner.member.allowed", "name": "구성원도 하는 일(송장 등록 등)", "screen": "구성원 권한"},
+ {"id": "partner.review.wheelchair", "name": "휠체어석 수와 기준 요약", "screen": "판매 승인"},
+ {"id": "partner.wizard.assign-notice", "name": "자동 배정 기준 고지 미리보기", "screen": "공연 등록 4단계"},
+ {"id": "partner.seatmap.template-sections", "name": "템플릿의 구역별 좌석 수", "screen": "좌석맵"}
 ]

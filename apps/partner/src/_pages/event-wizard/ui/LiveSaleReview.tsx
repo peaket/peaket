@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { adminButtonProps, useAdminGate } from '@/features/admin-only';
 import { payoutAccountQuery } from '@/shared/api/queries/account';
+import { seatmapQuery } from '@/shared/api/queries/productions';
 import { isProblem, problemMessage } from '@/shared/api/problem';
 import { routes } from '@/shared/config/routes';
 import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
@@ -18,6 +19,7 @@ import { saleReviewQuery } from '../model/sale-review-query';
 import { useNoticeFocus } from '../model/use-notice-focus';
 import { useSaleReviewForm } from '../model/use-sale-review-form';
 import { useSaleReviewRequest, type SaleReviewRequest } from '../model/use-sale-review-request';
+import { isShort, wheelchairOf } from '../model/wheelchair';
 import { PayoutSection } from './sale-review/PayoutSection';
 import { SaleReviewConfirm } from './sale-review/SaleReviewConfirm';
 import { SaleReviewResult } from './sale-review/SaleReviewResult';
@@ -53,7 +55,9 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
   const registeredPayout = payout.data?.payoutAccountLast4 ? payout.data : undefined;
   const screen = payout.isLoading ? { kind: 'loading' as const } : loadOf(review);
   const { isMember, noteRefusal } = useAdminGate();
-  const editor = useSaleReviewForm(review.data, { hasRegisteredPayout: registeredPayout !== undefined });
+  // 세지 못해도 확인과 요청은 된다. 서버가 저장된 좌석맵으로 다시 센다
+  const { data: wheelchair = null } = useQuery({ ...seatmapQuery(productionId), select: wheelchairOf });
+  const editor = useSaleReviewForm(review.data, { hasRegisteredPayout: registeredPayout !== undefined, isWheelchairShort: wheelchair !== null && isShort(wheelchair) });
   const request = useSaleReviewRequest({ productionId, editor, onRefused: noteRefusal });
   const { busy, notice } = request;
   const noticeRef = useNoticeFocus(notice, screen.kind);
@@ -163,7 +167,7 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
           <SellerSection editor={editor} disabled={busy} />
           <PayoutSection editor={editor} registered={registeredPayout} disabled={busy} />
           {typeof status.commissionRateBp === 'number' ? <CommissionRate rateBp={status.commissionRateBp} /> : null}
-          <WheelchairSection editor={editor} disabled={busy} />
+          <WheelchairSection summary={wheelchair} editor={editor} disabled={busy} />
           <p className="t-xs muted">한 주에 1천만 원 이상을 처음 지급할 때는 결제사가 고객확인(KYC)을 요청해 지급이 늦어질 수 있습니다.</p>
           <BigScreenNotice title="판매 승인 요청과 변경 취소는 태블릿이나 데스크톱에서 합니다" />
           <Actions productionId={productionId} view={view} isMember={isMember} request={request} />

@@ -1,5 +1,7 @@
 'use client';
 // SCR-021 5단계의 휠체어석 확인(FR-023). 서버는 저장된 좌석맵으로 수와 위치를 다시 센다.
+import type { WheelchairSummary } from '@peaket/validation/seatmap-checks';
+import { isShort, wheelchairText } from '../../model/wheelchair';
 import { saleReviewFieldId, type SaleReviewForm, type ShortfallReason } from '../../model/sale-review-live';
 import type { SaleReviewFormState } from '../../model/use-sale-review-form';
 
@@ -10,7 +12,7 @@ const SHORTFALL = [
   { value: 'OTHER', label: '기타(직접 입력)' },
 ] as const;
 
-export function WheelchairSection({ editor, disabled }: { editor: SaleReviewFormState; disabled: boolean }) {
+export function WheelchairSection({ summary, editor, disabled }: { /** 저장된 좌석맵에서 센 것. 세지 못했으면 null */ summary: WheelchairSummary | null; editor: SaleReviewFormState; disabled: boolean }) {
   const { change, hasIssue } = editor;
   const seating = editor.form.wheelchair;
   const changeSeating = (patch: Partial<SaleReviewForm['wheelchair']>) => change((f) => ({ ...f, wheelchair: { ...f.wheelchair, ...patch } }));
@@ -19,6 +21,7 @@ export function WheelchairSection({ editor, disabled }: { editor: SaleReviewForm
       <div className="section-title">
         <h2 id="sr-wheelchair">휠체어석 확인</h2>
       </div>
+      {summary ? <p className="t-sm num">{wheelchairText(summary)}</p> : null}
       <label className="check-row" htmlFor={saleReviewFieldId('wheelchair.confirmed')}>
         <input
           type="checkbox"
@@ -32,10 +35,11 @@ export function WheelchairSection({ editor, disabled }: { editor: SaleReviewForm
       </label>
       <div className="field">
         <label className="label" htmlFor={saleReviewFieldId('wheelchair.shortfallReason')}>
-          기준보다 적은 이유 <span className="opt">(해당할 때)</span>
+          기준보다 적은 이유 <span className="opt">{summary && isShort(summary) ? '(기준보다 적어 골라야 합니다)' : '(해당할 때)'}</span>
         </label>
         <select
-          className="input input-sm"
+          className={`input input-sm${hasIssue('wheelchair.shortfallReason') ? ' is-error' : ''}`}
+          aria-invalid={hasIssue('wheelchair.shortfallReason') || undefined}
           id={saleReviewFieldId('wheelchair.shortfallReason')}
           value={seating.shortfallReason}
           disabled={disabled}
@@ -49,6 +53,7 @@ export function WheelchairSection({ editor, disabled }: { editor: SaleReviewForm
           ))}
         </select>
       </div>
+      <p className="hint">판매 승인에서 운영자가 이 확인과 이유를 봅니다.</p>
       {seating.shortfallReason === 'OTHER' ? (
         <div className="field">
           <label className="label" htmlFor={saleReviewFieldId('wheelchair.note')}>

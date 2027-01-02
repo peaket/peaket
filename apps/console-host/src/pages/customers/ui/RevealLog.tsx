@@ -1,6 +1,5 @@
 // SCR-066 계정의 가린 값을 연 뒤 보이는 열람 기록 한 줄.
-import { kstClock } from '../model/fans';
-import type { Revealed } from '../model/use-fan-reveal';
+import { kstClock, type Revealed } from '@/features/fan-desk';
 
 export function RevealLog({ revealed }: { revealed: Revealed }) {
   return (

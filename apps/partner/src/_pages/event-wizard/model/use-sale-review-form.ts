@@ -5,7 +5,7 @@ import { emptySaleReviewForm, formFromStatus, saleReviewFieldId, saleReviewView,
 
 const EMPTY_FORM = emptySaleReviewForm();
 
-export function useSaleReviewForm(served: SaleReviewStatusLike | undefined, { hasRegisteredPayout }: { hasRegisteredPayout: boolean }) {
+export function useSaleReviewForm(served: SaleReviewStatusLike | undefined, { hasRegisteredPayout, isWheelchairShort }: { hasRegisteredPayout: boolean; isWheelchairShort: boolean }) {
   const initialForm = useMemo(() => (served ? formFromStatus(served) : EMPTY_FORM), [served]);
   /** 사람이 적은 값. 적기 전에는 서버 값을 보인다 */
   const [edited, setEdited] = useState<SaleReviewForm | null>(null);
@@ -43,7 +43,7 @@ export function useSaleReviewForm(served: SaleReviewStatusLike | undefined, { ha
     },
     /** 보내도 되는가. 틀린 칸이 있으면 칸에 알린다 */
     check: (): boolean => {
-      const found = validateSaleReview(form, { asksPayout });
+      const found = validateSaleReview(form, { asksPayout, isWheelchairShort });
       setIssues(found);
       return found.length === 0;
     },

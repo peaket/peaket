@@ -48,6 +48,7 @@ import { PauseDialog } from './connected/PauseDialog';
 import { DetailPanel } from './DetailPanel';
 import { KillSwitchDialog } from './KillSwitchDialog';
 import { MyApprovals } from './MyApprovals';
+import { TargetCutStrip } from './TargetCutStrip';
 import { TargetHoldEndPrompt } from './TargetHoldEndPrompt';
 
 /** 재인증 대화상자 글(d5 §7.3 명령 3 ④ 재인증 칸) */
@@ -242,6 +243,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
         </div>
       </div>
 
+      <TargetCutStrip rows={active.rows} canReadDetail={canOperate} onSetTarget={canSetTarget ? setTargetInstead : null} />
       <CommandStrips rows={active.rows} canReadDetail={canOperate} openedId={selectedId} onOpen={openCommand} />
 
       <div className="tabs" role="tablist" aria-label="운영 명령 탭">

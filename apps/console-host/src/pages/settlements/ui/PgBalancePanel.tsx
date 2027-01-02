@@ -28,6 +28,7 @@ function BalanceTile({ batch }: { batch: BatchRow }) {
       ) : (
         <span className="stat-meta">{batch.pg === 'TOSS' ? '이 묶음에는 확인한 잔액이 남아 있지 않습니다. 지급을 요청하기 직전에 서버가 다시 확인합니다.' : '확인을 요청할 때 운영자가 포트원 콘솔에서 보고 적습니다.'}</span>
       )}
+      {pgBalance && pgBalance.pendingAmount !== null ? <span className="stat-meta">정산 대기 {won(pgBalance.pendingAmount)}(정산 주기가 지나면 줄 수 있습니다)</span> : null}
       {pgBalance && pgBalance.ledgerAmount !== null ? (
         <span className="stat-meta">
           이체 원장 계산값 {won(pgBalance.ledgerAmount)}
