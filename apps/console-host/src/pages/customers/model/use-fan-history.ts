@@ -1,8 +1,7 @@
 // SCR-066 계정 이력의 탭과 목록 다섯. 조회마다 접속기록이 하나 남는다: 탭은 처음 열 때 한 번만 묻고, 저절로 다시 묻지 않는다.
 import { useEffect, useState } from 'react';
 import { useInfiniteQuery, type UseInfiniteQueryResult } from '@tanstack/react-query';
-import { problemOf, problemText, tabsFor, type FanDetail, type FanTab, type OpsRole } from './fans';
-import { fanCasesQuery, fanOrdersQuery, fanQueueQuery, fanTicketsQuery, fanTransfersQuery } from './fans-api';
+import { fanCasesQuery, fanOrdersQuery, fanQueueQuery, fanTicketsQuery, fanTransfersQuery, problemOf, problemText, tabsFor, type FanDetail, type FanTab, type OpsRole } from '@/features/fan-desk';
 
 export type ListState<T> = { kind: 'loading' } | { kind: 'ready'; items: T[]; hasMore: boolean; moreError: string | null } | { kind: 'error'; message: string };
 

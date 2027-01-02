@@ -169,3 +169,11 @@ test('WI-23 화면 ② 막힌 까닭마다 고칠 화면을 알린다: 좌석맵
   assert.match(problemOf({ status: 422, type: 'sale-review-seatmap-missing' }).message, /좌석맵/);
   assert.equal(fixIn('seller-change-invalid'), undefined);
 });
+
+test('FR-023-summary ① 휠체어석이 기준보다 적으면 이유를 골라야 보낼 수 있고, 세지 못했으면 막지 않는다', () => {
+  const unexplained = filled();
+  unexplained.wheelchair.shortfallReason = '';
+  const fieldsOf = (options) => validateSaleReview(unexplained, { asksPayout: true, ...options }).map((i) => i.field);
+  assert.deepEqual(fieldsOf({ isWheelchairShort: true }), ['wheelchair.shortfallReason']);
+  assert.deepEqual(fieldsOf({}), []);
+});

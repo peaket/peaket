@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { templateAt } from './template-target.ts';
+import { sectionSeatsAt, templateAt } from './template-target.ts';
 
 const DIR = new URL('../../../../../../services/core-svc/seed/seatmap-templates/', import.meta.url);
 const templates = readdirSync(DIR).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(new URL(f, DIR), 'utf8')));
@@ -22,4 +22,16 @@ test('ADR-0607 PD-22 모든 템플릿에서 목표 좌석 수를 빠짐없이 �
     }
     assert.equal(templateAt(layout, t.sections.length - 1), undefined);
   }
+});
+
+test('SCR-022-template-sections 목표를 나눈 구역별 좌석 수와 등급을 주고, 나눌 수 없는 목표면 주지 않는다', () => {
+  const layout = {
+    priceTiers: [{ tierId: 'r', name: 'R석' }],
+    sections: [{ sectionId: '1', name: 'A구역', tierId: 'r', fillRule: { targetCount: 300 } }, { sectionId: '2', name: 'B구역', fillRule: { targetCount: 100 } }],
+  };
+  assert.deepEqual(sectionSeatsAt(layout, 800), [
+    { sectionId: '1', name: 'A구역', tier: 'R석', seats: 600 },
+    { sectionId: '2', name: 'B구역', tier: null, seats: 200 },
+  ]);
+  assert.equal(sectionSeatsAt(layout, 1), null);
 });

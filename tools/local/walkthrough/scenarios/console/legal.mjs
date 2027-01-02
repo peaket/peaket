@@ -134,13 +134,43 @@ export default [
     async run(ctx) {
       const { recorder } = ctx;
       const lead = await consoleActor(ctx, 'CS 책임자', WHO.csLead);
-      await recorder.step(lead, '표가 나오지 않은 건에서 시스템 잘못 환불을 요청한다', async (p) => {
+      await recorder.step(lead, '같은 건을 연다', async (p) => {
         await openSeeded(ctx, p, 'TICKET_NOT_ISSUED');
+      });
+      await recorder.step(lead, '표가 나오지 않은 건에서 시스템 잘못 환불을 요청한다', async (p) => {
         await p.getByRole('button', { name: '시스템 잘못 환불' }).click();
         await p.locator('textarea').last().fill('영상 촬영: 다시 발권해도 표가 나오지 않음');
         await p.getByRole('button', { name: /환불 요/ }).click();
         await expectText(p, /승인|요청했습니다/);
       }, { covers: ['console.cs.system-refund'] });
+    },
+  },
+  {
+    id: 'C51-case-payer',
+    app: 'console',
+    title: '처리함의 건을 떠나지 않고 결제자에게 연락하고 환불을 요청한다',
+    waitsFor: '실제 주문이 대상인 미발권·과금 건(시드의 건은 주문이 없어 결제자를 찾지 못한다)',
+    async run(ctx) {
+      const { recorder, stage } = ctx;
+      const cases = stage.rows('ops', `select id, target_ref as "orderId" from cs_case where kind in ('TICKET_NOT_ISSUED', 'CHARGED_ON_CLOSED_ORDER') and status <> 'RESOLVED' order by created_at desc limit 50`);
+      const real = cases.find((c) => stage.rows('purchase', `select 1 as found from purchase_order where id::text = ${lit(c.orderId)}`).length > 0);
+      if (real === undefined) throw new Error('실제 주문이 대상인 건이 없습니다');
+      const agent = await consoleActor(ctx, 'CS 담당자', WHO.csAgent);
+      await recorder.step(agent, '건을 떠나지 않고 결제자의 연락처를 사유를 남기고 연다', async (p) => {
+        await p.goto(`${URLS.console}/cs/inbox/${real.id}`);
+        const payer = p.getByRole('region', { name: '결제자' });
+        await payer.getByRole('button', { name: '이름·전화 열람' }).click();
+        const d = p.getByRole('dialog', { name: '가린 값 열람' });
+        await d.getByLabel(/열람 사유/).fill('영상 촬영: 표가 늦는다고 알림');
+        await d.getByRole('button', { name: '사유를 남기고 열기' }).click();
+        await expectText(payer, '사유를 남기고 열었습니다');
+      }, { covers: ['console.cs.payer'] });
+      await recorder.step(agent, '그 자리에서 승인 업무를 열어 남은 환급액을 본 뒤 닫는다', async (p) => {
+        await p.getByRole('region', { name: '결제자' }).getByRole('button', { name: '승인 업무 만들기' }).click();
+        const d = p.getByRole('dialog', { name: '승인 업무 만들기' });
+        await expectText(d, /남은|환급/);
+        await d.getByRole('button', { name: '취소' }).click();
+      }, { covers: ['console.cs.payer-request'] });
     },
   },
   {
