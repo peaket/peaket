@@ -2,7 +2,7 @@
 // 순수 함수만 둔다(시험이 바로 부른다). 열쇠는 로컬 비밀에서 만들어, 서버를 다시 켜도 앞서 잠그거나 서명한 것을 연다.
 import { hkdfSync } from 'node:crypto';
 import { join } from 'node:path';
-import { LOCAL_WAF_IP_SETS } from './local-edge.mjs';
+import { LOCAL_WAF_IP_SETS } from './local-waf.mjs';
 
 /** 쓸 곳마다 다른 32바이트 열쇠(base64) */
 export const localKey = (seed, purpose) => Buffer.from(hkdfSync('sha256', seed, '', `peaket-local:${purpose}`, 32)).toString('base64');
