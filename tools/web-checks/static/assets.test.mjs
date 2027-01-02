@@ -74,6 +74,13 @@ test('FE-T21 올릴 JS·CSS에 소스 맵 링크가 있으면 오류다', () => 
   }
 });
 
+test('FE-T21 C-T47 ③ 올릴 JS에 두 사람 승인 시연 막대가 있으면 오류다. 데모 빌드만 지나간다(ADR-0095)', () => {
+  const dir = fixture({ 'bar.js': 'const p="/demo/approvals";fetch(p,{method:"POST"})', 'ok.js': 'fetch("/v1/ops/commands")' });
+  const blocked = planUpload(dir).errors.filter((e) => e.includes('데모 막대'));
+  assert.deepEqual([blocked.length, blocked[0]?.startsWith('bar.js')], [1, true]);
+  assert.deepEqual(planUpload(dir, { allowSimulator: true }).errors, []);
+});
+
 test('FE-T21 M8 올릴 JS에 데모 결제창 표식이 있으면 오류다. 데모 빌드만 allowSimulator로 지나간다(ADR-0253)', () => {
   const dir = fixture({ 'c.js': 'fetch("/demo/pg-simulator/authenticate",{method:"POST"})', 'ok.js': 'fetch("/v1/home")' });
   const blocked = planUpload(dir);

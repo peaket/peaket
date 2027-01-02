@@ -85,6 +85,7 @@ test('F-03-4 SCR030_ 승인은 재인증을 닫으면 보내지 않고, 마치�
   const answer = held(ok(pending(C1, { state: 'ACKED', canApprove: false })));
   const s = await openCommands(t, { [`POST ${approve}`]: answer });
   await pick(s, C1);
+  assert.equal(s.buttons(/데모 승인자/).length, 0, '데모 빌드가 아닌데 시연 막대가 있다(C-T47 ③)');
   await s.click(s.button('승인'));
   await s.click(s.button('취소'));
   assert.equal(toast(s), '다시 인증하지 않아 보내지 않았습니다.');

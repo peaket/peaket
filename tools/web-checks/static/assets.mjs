@@ -24,6 +24,8 @@ const SOURCE_MAP_LINK = /[#@]\s*sourceMappingURL\s*=/;
 export const MSW_MARKERS = /mockServiceWorker|\[MSW\]|msw\/(?:browser|node)/;
 /** 데모 결제창이 묶음에 든 흔적: 데모 전용 경로 이름(FE-T21 '시뮬레이터', ADR-0253). 데모 빌드만 allowSimulator로 지나간다 */
 export const SIMULATOR_MARKERS = /\/demo\/pg-simulator\/authenticate/;
+/** 두 사람 승인 시연 막대가 묶음에 든 흔적: 데모 도우미를 부르는 경로(FE-T21 '데모 막대', ADR-0095·0726). 데모 빌드만 지나간다 */
+export const DEMO_BAR_MARKERS = /\/demo\/approvals/;
 
 function walk(dir) {
   const out = [];
@@ -67,6 +69,7 @@ export function planUpload(dir, { allowSimulator = false } = {}) {
     if (text && SOURCE_MAP_LINK.test(text)) errors.push(`${rel}: 소스 맵 링크가 있다(숨김 소스 맵으로 빌드한다)`);
     if ((ext === 'js' || ext === 'mjs' || ext === 'html') && MSW_MARKERS.test(text)) errors.push(`${rel}: MSW 목업 처리기 글자가 있다(운영 묶음에 넣지 않는다, FE-T21)`);
     if (!allowSimulator && (ext === 'js' || ext === 'mjs' || ext === 'html') && SIMULATOR_MARKERS.test(text)) errors.push(`${rel}: 데모 결제창이 묶음에 있다(운영 묶음에 넣지 않는다, FE-T21, ADR-0253)`);
+    if (!allowSimulator && (ext === 'js' || ext === 'mjs' || ext === 'html') && DEMO_BAR_MARKERS.test(text)) errors.push(`${rel}: 데모 막대가 묶음에 있다(운영 묶음에 넣지 않는다, FE-T21, ADR-0095)`);
     upload.push({ path: rel, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') });
   }
   return { upload, excluded, errors };

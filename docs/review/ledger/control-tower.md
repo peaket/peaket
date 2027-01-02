@@ -93,10 +93,10 @@
 | C-T46 | ③ | 판매 일시정지 1인 실행과 2인 재개 | ③ 재인증이 없거나 operator가 내면 403이다. | 자동 시험 | B | 시험: apps/console-host/src/pages/commands/model/command-actions.test.mjs, apps/console-host/src/pages/commands/model/comm… |
 | C-T46 | ④ | 판매 일시정지 1인 실행과 2인 재개 | ④ 판매 재개는 REVERT_PENDING이 되고, 요청자가 아닌 operator 이상이 재인증하고 승인해야 REVERTED가 된다. 10분 안에 승인이 없으면… | 자동 시험 | B | 시험: apps/console-host/src/pages/commands/model/command-actions.test.mjs, apps/console-host/src/pages/commands/ui/connect… |
 | C-T47 | ① | 2인 승인 시연(데모) | ① 데모 환경에서 2인 명령을 요청한 뒤 요청자 본인 계정으로 승인하면 403이고, 데모 승인자 계정이 재인증하고 승인하면 명령이 전파된다. 감사 로그에는 두… | 자동 시험 | B | 시험: services/ops-svc/test-int/demo-two-person-approval.int.test.ts |
-| C-T47 | ② | 2인 승인 시연(데모) | ② 데모 막대의 '요청자 본인으로 승인 시도'를 누르면 같은 403이 보이고, '데모 승인자로 승인'을 누르면 데모 도우미가 데모 승인자 계정으로 재인증하고… | 미검증 | B | 새 기능 · 관제 콘솔에 데모 막대가 없다 |
-| C-T47 | ③ | 2인 승인 시연(데모) | ③ 운영 묶음 검사(FE-T21)에서 데모 막대는 0건이다 | 미검증 | B | 새 기능 · 관제 콘솔에 데모 막대가 없다 |
+| C-T47 | ② | 2인 승인 시연(데모) | ② 데모 막대의 '요청자 본인으로 승인 시도'를 누르면 같은 403이 보이고, '데모 승인자로 승인'을 누르면 데모 도우미가 데모 승인자 계정으로 재인증하고… | 자동 시험 | B | 시험: apps/console-host/scripts/demo-approver-proxy.test.mjs |
+| C-T47 | ③ | 2인 승인 시연(데모) | ③ 운영 묶음 검사(FE-T21)에서 데모 막대는 0건이다 | 자동 시험 | B | 시험: tools/web-checks/static/assets.test.mjs |
 | C-T47 | ④ | 2인 승인 시연(데모) | ④ 운영·스테이징 오버레이에 데모 도우미를 넣으면 정책 시험과 입장 정책이 거부한다 | 자동 시험 | B | 시험: deploy/policies/test/kyverno-policies.test.mjs |
-| C-T47 | ⑤ | 2인 승인 시연(데모) | ⑤ 데모 막대의 두 버튼 흐름은 Playwright 브라우저 맥락 둘(요청자·승인자)로 CI에서 돈다. 세부 번호는 2026-11-22 BAT-360 계획이… | 미검증 | B | 새 기능 · 관제 콘솔에 데모 막대가 없다 |
+| C-T47 | ⑤ | 2인 승인 시연(데모) | ⑤ 데모 막대의 두 버튼 흐름은 Playwright 브라우저 맥락 둘(요청자·승인자)로 CI에서 돈다. 세부 번호는 2026-11-22 BAT-360 계획이… | 미검증 | B | 새 기능 · 데모 막대는 있고, 브라우저 둘로 CI에서 도는 시험이 없다 |
 | C-T48 | — | 받는 쪽 과부하 중 제어 명령 | purchase-svc에 이벤트 루프 지연 p99 200ms [가정]가 나는 부하를 건 채 명령 3을 내면, 제어 gRPC(데드라인 1초 [가정], 같은 명령… | 측정 | B | 구간 측정 · 받는 쪽 이벤트 루프가 밀린 부하에서 잰다 |
 | C-T49 | — | KMS 정지 중 명령 커밋 | KMS 호출을 막은 채 명령 2를 내면 접수 p95 500ms 안에 커밋·전파된다. mac이 빈 감사 행이 1분 [가정]을 넘으면 SEV2가 뜨고, KMS를… | 자동 시험 | B | 시험: services/ops-svc/test-int/audit-chain-mac.int.test.ts, services/ops-svc/test/audit-mac.test.ts |
 | C-T50 | — | 킬스위치 중 확장·재시작 | 명령 3이 ACKED인 회차에서 purchase-svc를 둘에서 여섯으로 늘리고, 다른 시험에서는 파드 하나를 강제로 다시 시작한다. 새 파드의 홀드·결제… | 자동 시험 | B | 시험: services/purchase-svc/test-int/f021-sale-pause-control.int.test.ts |
