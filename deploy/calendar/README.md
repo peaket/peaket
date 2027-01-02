@@ -11,6 +11,7 @@
 | `rendered/karpenter-budgets.json` | 모든 NodePool에 걸 중단 예산 `nodes: "0"`. 실제 적용은 `NodePoolBudgetApplier`(구간 5) |
 | `rendered/.gitkeep` | 산출물 폴더 자리만 남긴다. JSON 내용은 `.gitignore`로 뺀다 |
 
+- 예산 잠금을 늘리거나 안정성 고침을 허락하는 사람의 결정은 여기가 아니라 `deploy/freeze/budget-lock.yaml`에 둔다(ADR-0726, 절차는 docs/runbooks/RB-23.md).
 - 봇은 이 폴더 밖을 바꾸지 않는다(docs/devops.md §8.2 '봇 쓰기 범위'). 지난 창은 지우고, 오픈 시각이 7일 뒤보다 먼 회차는 넣지 않는다.
 - 일정 파일(`ops-calendar/upcoming-onsales.json`)을 못 읽거나 30분 넘게 낡았으면 파일을 바꾸지 않는다(이미 걸린 창 유지). 이때 30분 경보 `FreezeCalendarStale`이 울리고, 2시간을 넘기면 `freeze-gate`가 운영 승격을 막는다.
 

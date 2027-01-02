@@ -2,6 +2,7 @@
 // 변경 동결 승격 게이트(docs/devops.md §5.1·§5.3·§8.1·§8.2·§8.4, D-T2·D-T4·D-T5·D-T26, F-02-3 OPS-320).
 // `gitops-check`와 gitops-check 워크플로가 부른다. 운영(prod) 승격 PR만 보고, 큰 창은 모든 운영 변경을,
 // 작은 창은 핫패스 배포 단위만 막는다. 28일 오류 예산을 다 썼으면 창 밖에서도 운영 값의 승격을 막는다. 달력이 없거나 2시간 넘게 낡았으면 막고(fail-closed),
+// 예산 잠금은 사람이 늘릴 수 있고, 허락받은 안정성 고침 하나는 지난다(deploy/freeze/budget-lock.yaml, ADR-0726).
 // 긴급 변경은 라벨·인시던트·허용 모양(되돌리기·플래그 끄기·오토스케일 정지)을 모두 갖출 때만 통과시킨다.
 // 쓰는 법: node tools/ci/freeze-gate.mjs --check [--root <폴더>] [--env prod] [--now <ISO>] [--changed <파일,…>]
 //          [--labels <라벨,…>] [--body <본문 파일>] [--body-text <본문>] [--base <git 기준>]
@@ -12,6 +13,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
+import { BUDGET_LOCK_FILE, fixFor, liveExtensions, parseBudgetLockDecisions } from './budget-lock-decisions.mjs';
 import { runIfMain } from './entry.mjs';
 
 export const FREEZE_CALENDAR_FILE = 'deploy/calendar/freeze.json';
@@ -137,12 +139,16 @@ export function isHotpathChange(file) {
 /**
  * 28일 오류 예산의 승격 잠금(docs/devops.md §5.3, docs/observability.md §4 POL-022 표). 운영 값 파일(이미지·플래그)의 승격만 막는다.
  * 게이트웨이·인프라·애드온 변경은 기능 배포가 아니고 신뢰성을 고치는 길이기도 해서 막지 않는다. 잠금 상태가 달력에 없으면 예산이 남았는지 모르므로 막는다.
+ * 총괄 책임자가 늘린 기간(deploy/freeze/budget-lock.yaml extensions)에는 예산이 회복돼도 막는다(ADR-0726 결정 6).
  */
-function budgetLockReasons(calendar, relevant) {
+function budgetLockReasons(calendar, relevant, decisions, nowMs) {
   if (!relevant.some((p) => p.startsWith(PROD))) return [];
   if (!calendar.budgetLock) return ['error-budget-unknown'];
-  if (!calendar.budgetLock.locked) return [];
-  return [`error-budget-exhausted:${calendar.budgetLock.journeys.join(',') || 'unknown'}`];
+  if (!decisions) return ['budget-lock-decisions-unreadable'];
+  return [
+    ...(calendar.budgetLock.locked ? [`error-budget-exhausted:${calendar.budgetLock.journeys.join(',') || 'unknown'}`] : []),
+    ...liveExtensions(decisions, nowMs).map((e) => `error-budget-lock-extended:${e.id}`),
+  ];
 }
 
 function flagOff(text) {
@@ -207,25 +213,41 @@ function digestInHistory(root, rel, digest, baseRef) {
   return false;
 }
 
-/**
- * 이미지 다이제스트 한 줄만 바뀐 되돌리기(IR-02).
- * 같은 워크로드의 `image.repository`가 같고, 다이제스트를 뺀 나머지 줄이 모두 같으며,
- * 새 다이제스트가 기준 가지의 조상 이력에 있어야 한다.
- */
-function rollbackFile(root, rel, baseRef) {
-  const base = baseTextFor(root, rel, baseRef);
+/** 같은 이미지 저장소에서 다이제스트 한 줄만 바뀌었으면 새 다이제스트. 다른 줄이 섞였으면 undefined */
+function digestOnlyChange(root, rel, base) {
   const head = readText(root, rel);
-  if (!base.text || head === undefined) return false;
+  if (!base.text || head === undefined) return undefined;
   const baseRepo = REPOSITORY.exec(base.text)?.[1];
   const headRepo = REPOSITORY.exec(head)?.[1];
-  if (!baseRepo || !headRepo || baseRepo !== headRepo) return false;
+  if (!baseRepo || !headRepo || baseRepo !== headRepo) return undefined;
   const baseDigest = digestOf(base.text);
   const headDigest = digestOf(head);
-  if (!baseDigest || !headDigest || baseDigest === headDigest) return false;
-  if (changedLineCount(linesMatching(base.text, DIGEST_LINE), linesMatching(head, DIGEST_LINE)) !== 1) return false;
-  if (!sameLines(withoutLines(base.text, DIGEST_LINE), withoutLines(head, DIGEST_LINE))) return false;
+  if (!baseDigest || !headDigest || baseDigest === headDigest) return undefined;
+  if (changedLineCount(linesMatching(base.text, DIGEST_LINE), linesMatching(head, DIGEST_LINE)) !== 1) return undefined;
+  return sameLines(withoutLines(base.text, DIGEST_LINE), withoutLines(head, DIGEST_LINE)) ? headDigest : undefined;
+}
+
+/** 이미지 다이제스트 한 줄만 바뀐 되돌리기(IR-02). 새 다이제스트가 기준 가지의 조상 이력에 있어야 한다 */
+function rollbackFile(root, rel, baseRef) {
+  const base = baseTextFor(root, rel, baseRef);
+  const digest = digestOnlyChange(root, rel, base);
   const historyRef = baseRef ?? (base.source === 'head' ? 'HEAD' : undefined);
-  return historyRef !== undefined && digestInHistory(root, rel, headDigest, historyRef);
+  return digest !== undefined && historyRef !== undefined && digestInHistory(root, rel, digest, historyRef);
+}
+
+/**
+ * 잠긴 동안 올려도 되는 안정성 고침(ADR-0726 결정 6). 바뀐 운영 값 파일이 모두 허락받은 이미지로만 바뀌었을 때의 결정들이다.
+ * 하나라도 아니면 undefined다
+ */
+function approvedFixes(root, relevant, decisions, nowMs, baseRef) {
+  const fixes = relevant
+    .filter((p) => p.startsWith(PROD))
+    .map((rel) => {
+      const service = /^deploy\/envs\/prod\/([a-z0-9-]+)\.ya?ml$/.exec(rel)?.[1];
+      const digest = digestOnlyChange(root, rel, baseTextFor(root, rel, baseRef));
+      return service && digest ? fixFor(decisions, { service, digest }, nowMs) : undefined;
+    });
+  return fixes.every(Boolean) ? fixes : undefined;
 }
 
 /** 플래그 값 한 줄만 꺼진 경우(IR-02). 다른 값 변경이 섞이면 거부한다 */
@@ -304,9 +326,24 @@ export function gatePromotion(o = {}) {
   const blocked = active.filter(
     (w) => w.scope === 'all' || (w.scope === 'hotpath' && relevant.some((p) => isHotpathChange(p))),
   );
-  const reasons = [...blocked.map((w) => `freeze-window-active:${w.eventId}:${w.scope}`), ...budgetLockReasons(calendar, relevant)];
+  const windowReasons = blocked.map((w) => `freeze-window-active:${w.eventId}:${w.scope}`);
+  const decisions = parseBudgetLockDecisions(o.baseRef ? gitShow(root, o.baseRef, BUDGET_LOCK_FILE) : readText(root, BUDGET_LOCK_FILE));
+  const budgetReasons = budgetLockReasons(calendar, relevant, decisions, nowMs);
+  const reasons = [...windowReasons, ...budgetReasons];
   if (reasons.length === 0) {
     return result('allow', age > STALE_WARN_MS ? ['no-active-freeze-window-with-stale-calendar'] : ['no-active-freeze-window'], { notes });
+  }
+
+  // 안정성 고침은 예산 잠금만 지난다. 판매 시각의 동결 창 안에서는 이것도 올리지 않는다
+  if (windowReasons.length === 0 && calendar.budgetLock && decisions) {
+    const fixes = approvedFixes(root, relevant, decisions, nowMs, o.baseRef);
+    if (fixes) {
+      const ids = fixes.map((f) => f.id);
+      return result('allow', [`stability-fix:${ids.join(',')}`], {
+        notes,
+        audit: { kind: 'security', event: 'budget_lock_fix_promoted', fixes: fixes.map(({ id, service, digest, incident, requestedBy, approvedBy }) => ({ id, service, digest, incident, requestedBy, approvedBy })) },
+      });
+    }
   }
 
   const emergencyAttempt = (o.labels ?? []).includes(EMERGENCY_LABEL) || INCIDENT.test(o.body ?? '');

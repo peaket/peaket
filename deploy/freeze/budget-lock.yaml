@@ -1,0 +1,9 @@
+# 28일 오류 예산 잠금에 사람이 더하는 결정 둘(docs/devops.md §8.2, ADR-0726 결정 6, 런북 RB-23).
+# 승격 게이트(tools/ci/freeze-gate.mjs)가 기준 가지의 이 파일만 읽는다. 승격 PR 안에서 고친 내용은 효력이 없다.
+#
+# extensions: 예산이 회복돼도 그때까지 운영 승격을 계속 막는다. 총괄 책임자가 정한다. 정한 때부터 14일까지.
+#   - { id: EXT-1, decidedBy: <GitHub 이름>, decidedAt: 2027-01-02T10:00:00Z, until: 2027-01-05T10:00:00Z, reason: 원인을 아직 모른다 }
+# stabilityFixes: 잠긴 동안에도 이 서비스의 이 이미지 하나만 올린다. 낸 사람과 승인한 사람이 달라야 한다. 승인한 때부터 72시간까지.
+#   - { id: FIX-1, service: queue-svc, digest: 'sha256:<64자리>', incident: INC-12, requestedBy: <이름>, approvedBy: <다른 이름>, approvedAt: 2027-01-02T10:00:00Z, expiresAt: 2027-01-04T10:00:00Z, reason: 진입 오류를 고친다 }
+extensions: []
+stabilityFixes: []
