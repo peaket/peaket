@@ -39,6 +39,19 @@ function* sources(dir) {
   }
 }
 
+/**
+ * 코드가 쓰는 API 주소. 글자 그대로 쓴 것과, 상수에 앞부분을 두고 이어 붙인 것(`${LIST_URL}/${id}`, LIST_URL + '/' + id)을 함께 찾는다.
+ * 이은 주소는 메서드를 알 수 없어 그 주소의 동작을 모두 후보로 본다
+ */
+export function pathsIn(text) {
+  const paths = [...text.matchAll(/[`'"](\/v1\/[^`'"?]*)/g)].map(([, path]) => path);
+  for (const [, name, base] of text.matchAll(/\bconst\s+(\w+)(?:\s*:\s*\w+)?\s*=\s*[`'"](\/v1\/[^`'"?]*)[`'"]/g)) {
+    for (const [, rest] of text.matchAll(new RegExp(`[\`]\\$\\{${name}\\}([^\`?]*)`, 'g'))) paths.push(`${base}${rest}`);
+    for (const [, rest] of text.matchAll(new RegExp(`\\b${name}\\s*\\+\\s*['"](/[^'"?]*)['"]`, 'g'))) paths.push(`${base}${rest.endsWith('/') ? `${rest}{}` : rest}`);
+  }
+  return paths;
+}
+
 function calledBy(app, operations) {
   const byShape = new Map();
   for (const o of operations.values()) byShape.set(shapeOf(o.path), [...(byShape.get(shapeOf(o.path)) ?? []), o.id]);
@@ -48,7 +61,7 @@ function calledBy(app, operations) {
     const text = readFileSync(file, 'utf8').replace(/^\s*(\/\/|\*).*$/gm, '');
     const name = relative(ROOT, file).replaceAll('\\', '/');
     for (const [word] of text.matchAll(/\b[a-z]\w{5,}\b/g)) if (operations.has(word)) add(word, name);
-    for (const [, path] of text.matchAll(/[`'"](\/v1\/[^`'"?]*)/g)) for (const id of byShape.get(shapeOf(path)) ?? []) add(id, name);
+    for (const path of pathsIn(text)) for (const id of byShape.get(shapeOf(path)) ?? []) add(id, name);
   }
   if (app.prefix) for (const o of operations.values()) if (o.path.startsWith(app.prefix)) add(o.id, '(계약 경로)');
   return called;

@@ -6,6 +6,9 @@ import { addPasskey, adminActor, adminEmail, adminSecrets, freshCode, untilNextC
 import { loginOnScreen, reauthOnScreen } from '../lib/console-ui.mjs';
 import { expectEqual, expectGone, expectText } from '../lib/expect.mjs';
 import { acceptInvitation, keepAccount, mailLink, newAdminEmail, newPassword, setupKeyOf } from '../lib/new-admin.mjs';
+import commerce from './partner/commerce.mjs';
+import events from './partner/events.mjs';
+import more from './partner/more.mjs';
 
 /** 이 흐름에서만 쓰고 버리는 계정. 비밀번호를 바꾸거나 잠그는 장면에 기존 시험 계정을 쓰지 않는다 */
 const DISPOSABLE = 'v-disposable-partner';
@@ -752,4 +755,7 @@ export default [
       }, { covers: ['partner.boxoffice.toggle'] });
     },
   },
+  ...commerce,
+  ...events,
+  ...more,
 ];

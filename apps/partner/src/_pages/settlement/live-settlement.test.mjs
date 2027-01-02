@@ -81,12 +81,13 @@ async function orNotFound(load, segments, make) {
   }
 }
 
-function openSettlement(t, { id = PRODUCTION, search = '', server = serverWith(), wide = false } = {}) {
+function openSettlement(t, { id = PRODUCTION, search = '', server = serverWith(), wide = false, width = null } = {}) {
   return open(t, {
     pathname: `/events/${id}/settlement`,
     search,
     server,
     wide,
+    width,
     storage: { [TOUCHED_KEY]: String(Date.now()) },
     screen: async (load) => {
       const { default: Console } = await load('_app/layouts/ConsoleLayout.tsx');
@@ -218,7 +219,7 @@ test('SL-02 7 고른 회차의 정산서로 바뀐다', async (t) => {
 });
 
 test('SL-02 8 [명단 내려받기] 창도 이 공연의 이름을 보인다', async (t) => {
-  const s = await openSettlement(t, { wide: true });
+  const s = await openSettlement(t, { width: 1280 });
   await opened(s);
   await openTab(s, '예매자 명단');
   await s.until(() => s.buttons('명단 내려받기').length > 0, '[명단 내려받기]');

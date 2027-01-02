@@ -94,7 +94,7 @@ export function RequestForm({ roundSelect, form, onChange, fieldError, isSubmitD
         <p className="t-sm muted">
           연기가 확정되면 환급을 원하는 예매자에게 위약금 없이 전액 환급합니다. 확정과 귀책 판정은 PEAKET이 하고, 확정되면 예매자 전원에게 환불 일정이 안내됩니다.
         </p>
-        <Button className="self-end" size="lg" onClick={onSubmit} disabled={isSubmitDisabled} disabledReason={submitBlockedReason}>
+        <Button className="self-end max-md:hidden" size="lg" onClick={onSubmit} disabled={isSubmitDisabled} disabledReason={submitBlockedReason}>
           <i className="ic ic-upload" aria-hidden="true" />
           요청 보내기
         </Button>

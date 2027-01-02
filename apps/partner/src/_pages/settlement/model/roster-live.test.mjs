@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { checkAttendeeExportReason, downloadName, exportCount, exportResult, reauthErrorView } from './roster-live.ts';
+import { checkAttendeeExportReason, downloadName, exportCount, exportResult, isOrderId, reauthErrorView, rosterCountText } from './roster-live.ts';
 import { PARTNER_API_SOURCE } from '../../../shared/lib/test-partner-api-source.mjs';
 
 /** 내려받기의 입력과 전송은 화면 훅에 있다 */
@@ -69,4 +69,11 @@ test('J-T26 파일 이름은 공연 이름과 형식으로 만든다', () => {
 test('J-T26 화면은 재인증 토큰을 받은 뒤에만 내보내기를 부른다', () => {
   assert.match(exporting, /const token = await requestBookerExportReauth\(\{ password, code: code\.trim\(\) \}\);\s*const file = await createAttendeeExport\(eventId, token,/);
   assert.equal([...ui.matchAll(/\bcreateAttendeeExport\(/g)].length, 1, '재인증을 거치지 않는 내보내기가 있다');
+});
+
+test('SCR-027-roster-filter 예매번호는 전체를 적어야 찾고, 합계에는 센 때를 함께 적는다', () => {
+  assert.equal(isOrderId('01a2d5cc-7a2d-75a0-96ba-18f94f2dc24a'), true);
+  for (const part of ['01a2d5cc', '01a2d5cc-7a2d-75a0-96ba', '', '1234567890123']) assert.equal(isOrderId(part), false, part);
+  assert.equal(rosterCountText({ bookingCount: 1234, ticketCount: 2000, asOf: '2027-01-02T09:00:00.000Z' }), '예매 1,234건 · 2,000매 · 1/2(토) 18:00 KST 기준');
+  assert.equal(rosterCountText({ bookingCount: 0, ticketCount: 0, asOf: '' }), '예매 0건 · 0매');
 });

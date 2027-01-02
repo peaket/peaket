@@ -11,6 +11,7 @@ import { adminButtonProps, useAdminGate } from '@/features/admin-only';
 import { payoutAccountQuery } from '@/shared/api/queries/account';
 import { isProblem, problemMessage } from '@/shared/api/problem';
 import { routes } from '@/shared/config/routes';
+import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
 import { InfoTip } from '@/shared/ui/info-tip';
 import { formatKst, saleReviewView, type SaleReviewStatusLike, type SaleReviewView } from '../model/sale-review-live';
 import { saleReviewQuery } from '../model/sale-review-query';
@@ -163,6 +164,8 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
           <PayoutSection editor={editor} registered={registeredPayout} disabled={busy} />
           {typeof status.commissionRateBp === 'number' ? <CommissionRate rateBp={status.commissionRateBp} /> : null}
           <WheelchairSection editor={editor} disabled={busy} />
+          <p className="t-xs muted">한 주에 1천만 원 이상을 처음 지급할 때는 결제사가 고객확인(KYC)을 요청해 지급이 늦어질 수 있습니다.</p>
+          <BigScreenNotice title="판매 승인 요청과 변경 취소는 태블릿이나 데스크톱에서 합니다" />
           <Actions productionId={productionId} view={view} isMember={isMember} request={request} />
         </div>
       ) : (
@@ -187,7 +190,7 @@ function Actions({ productionId, view, isMember, request }: { productionId: stri
       <div className="row" style={{ gap: 8 }}>
         {view.canCancel ? <CancelButton isMember={isMember} request={request} /> : null}
         {view.canRequest ? (
-          <button className="btn btn-primary" type="button" {...adminButtonProps(isMember, MEMBER_WHY, { onClick: askRequest, disabled: busy })}>
+          <button className="btn btn-primary max-md:hidden" type="button" {...adminButtonProps(isMember, MEMBER_WHY, { onClick: askRequest, disabled: busy })}>
             <i className="ic ic-upload" aria-hidden="true" /> 판매 승인 요청
           </button>
         ) : null}
@@ -199,7 +202,7 @@ function Actions({ productionId, view, isMember, request }: { productionId: stri
 /** 재승인 대기·변경 반려를 마지막 승인 내용으로 되돌린다(d5 §6.4, docs/planning/03 §2.14) */
 function CancelButton({ isMember, request }: { isMember: boolean; request: SaleReviewRequest }) {
   return (
-    <button className="btn btn-outline" type="button" {...adminButtonProps(isMember, MEMBER_WHY, { onClick: request.askCancel, disabled: request.busy })}>
+    <button className="btn btn-outline max-md:hidden" type="button" {...adminButtonProps(isMember, MEMBER_WHY, { onClick: request.askCancel, disabled: request.busy })}>
       변경 취소
     </button>
   );
@@ -208,7 +211,7 @@ function CancelButton({ isMember, request }: { isMember: boolean; request: SaleR
 const STATE_TEXT: Partial<Record<SaleReviewStatusLike['saleReview'], string>> = {
   SUBMITTED: '운영자가 판매자 정보·회차·규모·판매 정책을 확인하고 있습니다. 승인되면 공개와 판매가 열립니다.',
   APPROVED: '판매 승인이 끝났습니다. 등록 정보나 판매 정책을 바꾸면 다시 승인을 받아야 합니다.',
-  SUSPENDED: '판매가 중지된 공연입니다. 문의는 파트너 지원으로 해 주세요.',
+  SUSPENDED: '판매가 중지된 공연입니다. 이미 판 티켓은 그대로 쓸 수 있고 정산 지급은 보류됩니다. 문의는 파트너 지원으로 해 주세요.',
 };
 
 interface ReadOnlyStateProps {

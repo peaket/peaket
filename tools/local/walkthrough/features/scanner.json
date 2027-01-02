@@ -19,6 +19,7 @@
   {"id":"scanner.sync-now","name":"지금 동기화","screen":"/sync"},
   {"id":"scanner.manage-devices","name":"이 회차의 기기와 준비 점검","screen":"/manage"},
   {"id":"scanner.manage-place","name":"기기 배치 바꾸기","screen":"/manage"},
+  {"id":"scanner.exit-mode","name":"퇴장용으로 바꾸기","screen":"/manage, /setup"},
   {"id":"scanner.manage-flags","name":"이상 표시 처리","screen":"/manage"},
   {"id":"scanner.manage-booth-allow","name":"부스 재발급 허용","screen":"/manage"},
   {"id":"scanner.manage-booth","name":"부스 탭과 최근 처리","screen":"/manage"},

@@ -469,7 +469,7 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
     return shell(
       <div className="w-full px-4 pt-5 pb-8 md:px-6 md:pt-6 md:pb-10">
         <div className="col mx-auto w-full max-w-[600px]">
-          <PaymentReturnCard kind={phase} seatText={seatText} totalText={formatWon(hold?.totalAmount ?? 0)} retryHref={seatsHref} appealHref="/my/appeals" />
+          <PaymentReturnCard kind={phase} seatText={seatText} totalText={formatWon(hold?.totalAmount ?? 0)} retryHref={seatsHref} />
           {phase === 'other-tab' ? (
             <a className="link-more mt-4 self-center" href="/my/orders">
               주문 내역 보기

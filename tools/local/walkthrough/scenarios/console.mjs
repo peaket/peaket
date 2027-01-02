@@ -8,6 +8,11 @@ import { adminActor, adminEmail, adminSecrets, untilNextCode } from '../lib/acto
 import { loginOnScreen, reauthOnScreen } from '../lib/console-ui.mjs';
 import { expectText } from '../lib/expect.mjs';
 import { keepAccount, newPassword } from '../lib/new-admin.mjs';
+import admin from './console/admin.mjs';
+import control from './console/control.mjs';
+import cs from './console/cs.mjs';
+import legal from './console/legal.mjs';
+import money from './console/money.mjs';
 
 const LEAD = 'v-commander-a';
 const OTHER_LEAD = 'v-commander-b';
@@ -418,4 +423,9 @@ export default [
       }, { covers: ['console.cmd.revert'] });
     },
   },
+  ...control,
+  ...cs,
+  ...admin,
+  ...money,
+  ...legal,
 ];

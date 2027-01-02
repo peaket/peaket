@@ -210,7 +210,7 @@ export default [
       const a = await webFan({ recorder, stage }, '팬');
       const title = '굿즈는 어디에서 받나요';
       const { body: created } = await a.fan.client.call('문의 접수', 'POST /v1/inquiries', { headers: { 'idempotency-key': crypto.randomUUID() }, body: { type: 'OTHER', title, body: '현장 수령 부스가 어디에 있는지 알고 싶습니다.' }, expected: [201] });
-      const findCase = async () => stage.rows('ops', `select id from cs_case where target_ref = ${lit(created.inquiryId)} or source_id::text = ${lit(created.inquiryId)} limit 1`)[0];
+      const findCase = async () => stage.rows('ops', `select id from cs_case where target_ref = ${lit(created.inquiryId)} limit 1`)[0];
       const { id: caseId } = await waitFor('문의의 처리 건', findCase, { timeoutMs: 90_000, everyMs: 3_000 });
       await agent.client.call('문의 답변', `POST /v1/ops/cases/${caseId}/replies`, { headers: { 'idempotency-key': crypto.randomUUID() }, body: { kind: 'ANSWER', body: '정문 오른쪽 굿즈 부스에서 받으실 수 있습니다.' }, expected: [201] });
       await recorder.step(a, '문의 답변 알림이 왔다', async (p) => {

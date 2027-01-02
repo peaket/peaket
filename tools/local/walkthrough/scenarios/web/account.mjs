@@ -21,7 +21,7 @@ export default [
       await recorder.step(a, '로그인 화면을 일본어로 바꿨다가 한국어로 돌아온다', async (p) => {
         await p.getByRole('navigation', { name: '언어 선택' }).getByRole('link', { name: '日本語' }).click();
         await p.waitForURL(/\/ja\/login/);
-        await p.getByRole('navigation').getByRole('link', { name: '한국어' }).first().click();
+        await p.getByRole('main').locator('a[hreflang=ko]').click();
         await p.getByRole('button', { name: '카카오 로그인' }).waitFor();
       }, { covers: ['web.login.language'] });
       await recorder.step(a, '카카오 로그인을 누르면 보던 공연으로 돌아온다', async (p) => {
@@ -219,6 +219,12 @@ export default [
         await add(p, '구글');
         await expectText(p, /합치/);
       }, { covers: ['web.merge.proposal'] });
+      await recorder.step(a, '다시 로그인하고, 무엇이 옮겨지는지 확인한 뒤 두 계정을 합친다', async (p) => {
+        await p.getByRole('main').getByRole('button', { name: /다시 로그인하고 계속$/ }).last().click();
+        const dialog = p.getByRole('alertdialog', { name: '두 계정을 합칩니다' });
+        await dialog.getByRole('button', { name: /두 계정을 합칩니다/ }).click();
+        await p.getByRole('button', { name: '구글 연결 해제' }).waitFor({ timeout: 50_000 });
+      }, { covers: ['web.merge.done'] });
     },
   },
   {

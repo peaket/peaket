@@ -18,13 +18,14 @@ export interface PaymentReturnCardProps {
   /** [다시 결제하기]·[다시 시도] → 주문·결제(결제 위젯) */
   retryHref: string;
   /** [소명하기] → SCR-042 */
-  appealHref: string;
+  /** 소명 화면. 어느 제한인지 모르면 비운다(계정 설정의 '예매 제한'으로 보낸다) */
+  appealHref?: string;
 }
 
 const CARD = 'card pad-lg col mt-10 md:mt-12 lg:mt-16';
 const ICON = { width: 56, height: 56 } as const;
 
-export function PaymentReturnCard({ kind, seatText, totalText, note, retryLabel = '다시 결제하기', retryHref, appealHref }: PaymentReturnCardProps) {
+export function PaymentReturnCard({ kind, seatText, totalText, note, retryLabel = '다시 결제하기', retryHref, appealHref = '/my/settings' }: PaymentReturnCardProps) {
   if (kind === 'reload') {
     return (
       <section className={CARD} style={{ gap: 16 }} aria-labelledby="rl-h">
