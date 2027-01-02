@@ -1,7 +1,7 @@
 // 현장 스캐너와 스태프 휴대폰의 사용자 흐름
 import { revokeDevice } from '../../flows/lib/scanner.mjs';
 import { saleEndsAtMs } from '../../flows/lib/box-office.mjs';
-import { createFan } from '../../flows/lib/fan.mjs';
+import { createFan, createStaffAccount } from '../../flows/lib/fan.mjs';
 import { loginAdmin, signOutAdmin } from '../../flows/lib/admin.mjs';
 import { publishedSeats } from '../../flows/lib/event.mjs';
 import { buySeats } from '../../flows/lib/orders.mjs';
@@ -9,7 +9,7 @@ import { simulatorOf } from '../../flows/lib/payment.mjs';
 import { URLS } from '../../flows/lib/stage.mjs';
 import { waitFor, waitUntilTime } from '../../flows/lib/wait.mjs';
 import { expectText } from '../lib/expect.mjs';
-import { buyFor, openEvent, PHONE, press, reloadUntil, sharedEvent, web, webFan } from '../lib/fan-web.mjs';
+import { buyFor, openEvent, PHONE, press, providerCookie, reloadUntil, sharedEvent, web, webFan } from '../lib/fan-web.mjs';
 import { approvalLinkOf, holdUp, inviteStaff, newEnrollment, placeDevice, rememberApproval, scannerActor, setCamera, staffPhone, takeAway } from '../lib/scanner-web.mjs';
 
 const MINUTE = 60_000;
@@ -350,6 +350,23 @@ export default [
         await press(p, '매표소 닫기');
         await p.getByRole('button', { name: '매표소 다시 열기' }).waitFor();
       }, { covers: ['scanner.office-close'] });
+    },
+  },
+  {
+    id: 'S05-staff-login',
+    app: 'scanner',
+    title: '스태프가 자기 휴대폰으로 스태프 화면에 로그인한다',
+    waitsFor: '여러 사람으로 로그인하는 모의 로그인 제공자(apps/web/scripts/mock-oidc.mjs)',
+    async run({ recorder, stage }) {
+      const staff = await createStaffAccount(stage, 'staff');
+      const phone = await recorder.actor('스태프(휴대폰)', PHONE);
+      await phone.context.addCookies([providerCookie(staff.person)]);
+      await recorder.step(phone, '스태프 화면을 열면 로그인하라고 한다. 카카오로 로그인하면 내 현장 배정이 나온다', async (p) => {
+        await p.goto(`${URLS.staffWeb}/staff/login`);
+        await press(p, '카카오 로그인');
+        await p.waitForURL((u) => u.host.startsWith('staff.') && !u.pathname.endsWith('/login'));
+        await expectText(p, /배정/);
+      }, { covers: ['web.staff.login'] });
     },
   },
   {

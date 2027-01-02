@@ -1,4 +1,5 @@
 // 팬 웹: 예매와 결제
+import { waitUntilTime } from '../../../flows/lib/wait.mjs';
 import { expectGone, expectText } from '../../lib/expect.mjs';
 import { choosePay, clickFreeSeat, clickText, enterSeats, goCheckout, holdSeats, MAIN_EVENT, openEvent, openPayWindow, PHONE, press, sharedEvent, web, webFan } from '../../lib/fan-web.mjs';
 
@@ -181,6 +182,25 @@ export default [
         await expired.getByRole('button', { name: /좌석 다시 고르기|대기열로 돌아가기/ }).click();
         await p.waitForURL(/\/seats|\/queue\//);
       }, { covers: ['web.checkout.hold-expired'] });
+    },
+  },
+  {
+    id: 'W16-first-come',
+    app: 'web',
+    title: '선착순 공연을 오픈 전에 미리 확인해 두고 시간이 되면 들어간다',
+    async run({ recorder, stage }) {
+      const event = await openEvent(stage, { title: '선착순 공연', open: false, openInMs: 3 * MINUTE, eventOptions: { queueOrder: 'FIFO' } });
+      const a = await webFan({ recorder, stage }, '팬');
+      await recorder.step(a, '오픈 전 공연 상세에서 예매 전 확인을 미리 마친다', async (p) => {
+        await p.goto(web(`/events/${event.eventId}`));
+        await press(p, '확인하기');
+        await expectText(p, '확인 완료');
+      }, { covers: ['web.detail.preverify'] });
+      await waitUntilTime(event.openAtMs + 1_000);
+      await recorder.step(a, '오픈 시각이 되자 예매하기가 눌리고, 확인 없이 바로 줄을 서서 좌석 화면으로 간다', async (p) => {
+        await p.getByRole('complementary', { name: '회차와 예매' }).getByRole('button', { name: '예매하기' }).or(p.getByRole('complementary', { name: '회차와 예매' }).getByRole('link', { name: '예매하기' })).first().click();
+        await p.waitForURL(/\/seats/, { timeout: 55_000 });
+      }, { covers: ['web.detail.first-come'] });
     },
   },
   {

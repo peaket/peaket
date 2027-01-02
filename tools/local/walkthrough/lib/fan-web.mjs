@@ -10,7 +10,7 @@ import { SCREEN } from './recorder.mjs';
 import { loginAdmin, signOutAdmin } from '../../flows/lib/admin.mjs';
 import { createSellableEvent, publishedSeats, waitForOpen } from '../../flows/lib/event.mjs';
 import { createFan, loginFan } from '../../flows/lib/fan.mjs';
-import { buySeats } from '../../flows/lib/orders.mjs';
+import { payForHold, startPurchase, waitForTickets } from '../../flows/lib/purchase.mjs';
 import { simulatorOf, useSimulator } from '../../flows/lib/payment.mjs';
 import { lit, URLS } from '../../flows/lib/stage.mjs';
 
@@ -231,12 +231,20 @@ export const choosePay = (page, choice = '결제하기') => page.getByRole('butt
 
 /** 이 사람이 표를 사서 가진 상태로 시작한다. 예매 과정을 보이지 않는 흐름의 준비다 */
 export async function buyFor(stage, fan, event, count = 1) {
-  const free = await publishedSeats(fan.client, event.eventId);
-  const simulator = simulatorOf(stage);
-  // 이미 팔린 좌석을 만나면 다른 자리로 다시 한다
-  for (let tries = 0; ; tries += 1) {
-    const at = Math.floor(Math.random() * (free.length - count));
-    try { return await buySeats({ simulator, fan, event, seats: free.slice(at, at + count) }); } catch (e) { if (tries === 2 || !/already-held|seat/.test(String(e.type ?? e.message))) throw e; }
+  const seats = await publishedSeats(fan.client, event.eventId);
+  const session = await startPurchase(fan, event.eventId);
+  const hold = await holdAnyOf(session, seats, count);
+  const paid = await payForHold({ session, simulator: simulatorOf(stage), holdId: hold.holdId });
+  const tickets = await waitForTickets(fan, event.eventId, count);
+  await session.leave();
+  return { fan, paid, tickets };
+}
+
+/** 이미 팔린 좌석을 만나면 다른 자리를 잡는다 */
+async function holdAnyOf(session, seats, count) {
+  for (let tries = 1; ; tries += 1) {
+    const at = Math.floor(Math.random() * (seats.length - count));
+    try { return await session.hold(seats.slice(at, at + count).map((s) => s.seatId)); } catch (e) { if (tries === 5) throw e; }
   }
 }
 

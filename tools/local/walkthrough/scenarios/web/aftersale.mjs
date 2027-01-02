@@ -1,6 +1,7 @@
 // 팬 웹: 공연이 바뀌거나 끝난 뒤의 일(회차 취소의 환불과 배상, 연기 환급, 가상계좌, 후기, 추가 검증)
 import { approveEventChange, judgeEventChange, requestEventChange, waitForEventChange } from '../../../flows/lib/event-change.mjs';
 import { loginAdmin, reauthAdmin, signOutAdmin } from '../../../flows/lib/admin.mjs';
+import { solidPng } from '../../../flows/lib/event.mjs';
 import { createFan } from '../../../flows/lib/fan.mjs';
 import { postponeEvent } from '../../../flows/lib/postponement.mjs';
 import { lit } from '../../../flows/lib/stage.mjs';
@@ -18,6 +19,12 @@ async function decisionMakers(stage, cleanup) {
   const people = {};
   for (const key of ['stella-admin', 'sujin', 'second-commander']) { people[key] = await loginAdmin(stage, key); cleanup(() => signOutAdmin(people[key])); }
   return { partner: people['stella-admin'], judge: people.sujin, approver: people['second-commander'] };
+}
+
+/** 시험 회차의 시각만 앞당겨 한 시간 전에 끝난 공연으로 만든다 */
+function endEvent(stage, eventId) {
+  const hoursAgo = (n) => lit(new Date(Date.now() - n * 60 * 60_000).toISOString());
+  stage.write('core', `update event set open_at = ${hoursAgo(120)}, entry_opens_at = ${hoursAgo(4)}, starts_at = ${hoursAgo(3)}, ends_at = ${hoursAgo(1)} where id = ${lit(eventId)};`);
 }
 
 /** 은행과 계좌번호, 예금주. prefix는 칸 id의 앞부분이다 */
@@ -164,8 +171,7 @@ export default [
         await p.getByRole('dialog').getByText(/공연이 끝난 뒤/).first().waitFor();
       }, { covers: ['web.review.not-ended'] });
       // 공연이 끝나기를 하루 기다리지 않게 이 시험 회차의 시각만 앞당긴다
-      const ended = new Date(Date.now() - 60 * 60_000).toISOString();
-      stage.write('core', `update event set open_at = ${lit(new Date(Date.now() - 5 * DAY).toISOString())}, entry_opens_at = ${lit(new Date(Date.now() - 4 * 60 * 60_000).toISOString())}, starts_at = ${lit(new Date(Date.now() - 3 * 60 * 60_000).toISOString())}, ends_at = ${lit(ended)} where id = ${lit(event.eventId)};`);
+      endEvent(stage, event.eventId);
       await recorder.step(a, '공연을 보고 와서 별점 없이 등록하려 하면 빠진 것을 알려 준다', async (p) => {
         await p.goto(web(`/events/${event.eventId}?review=new`));
         const dialog = p.getByRole('dialog');
@@ -173,13 +179,15 @@ export default [
         await press(dialog, '등록');
         await expectText(dialog, /등록하기 전에 .*고쳐 주세요/);
       }, { covers: ['web.review.errors'] });
-      await recorder.step(a, '별 다섯 개와 글을 적어 등록한다', async (p) => {
+      await recorder.step(a, '별 다섯 개와 글을 적고 사진을 붙여 등록한다', async (p) => {
         const dialog = p.getByRole('dialog');
         await dialog.locator('#rw-rating label').last().click();
         await dialog.getByRole('textbox', { name: /후기/ }).fill('무대가 가까워 표정까지 보였습니다. 겨울에 또 보고 싶습니다.');
+        await dialog.locator('input[type=file]').setInputFiles({ name: 'stage.png', mimeType: 'image/png', buffer: solidPng(1_200, 800, [88, 66, 124]) });
+        await dialog.getByRole('img').or(dialog.getByRole('button', { name: /사진.*(지우기|삭제|빼기)/ })).first().waitFor({ timeout: 40_000 });
         await press(dialog, '등록');
         await expectText(p, /등록했습니다|무대가 가까워/);
-      }, { covers: ['web.review.write'] });
+      }, { covers: ['web.review.write', 'web.review.photo'] });
       await recorder.step(b, '다른 팬이 후기 전체보기에서 정렬을 바꾸고 신고한다', async (p) => {
         await p.goto(web(`/events/${event.eventId}?reviews=all`));
         const dialog = p.getByRole('dialog').first();
@@ -206,6 +214,72 @@ export default [
         await press(p, '지우기');
         await expectGone(p, '음향도 좋았습니다');
       }, { covers: ['web.review.delete'] });
+    },
+  },
+  {
+    id: 'W55-hidden-review',
+    app: 'web',
+    title: '신고된 후기가 가려지고, 쓴 사람은 까닭을 계정 설정에서 본다',
+    async run({ recorder, stage, cleanup }) {
+      const agent = await loginAdmin(stage, 'daeun');
+      cleanup(() => signOutAdmin(agent));
+      const event = await openEvent(stage, { title: '후기가 가려진 공연' });
+      const a = await webFan({ recorder, stage }, '후기를 쓴 팬');
+      await buyFor(stage, a.fan, event, 1);
+      endEvent(stage, event.eventId);
+      const { body: written } = await a.fan.client.call('후기 쓰기', `POST /v1/events/${event.eventId}/reviews`, { headers: { 'idempotency-key': crypto.randomUUID() }, body: { rating: 3, body: '표 싸게 팝니다. 연락 주세요.' }, expected: [201] });
+      const reporter = await createFan(stage, 'reporter');
+      await reporter.client.call('후기 신고', `POST /v1/reviews/${written.reviewId}/reports`, { headers: { 'idempotency-key': crypto.randomUUID() }, body: { reason: 'SCALPING' }, expected: [201, 202, 204] });
+      await agent.client.call('후기 가리기', `POST /v1/ops/reviews/${written.reviewId}/moderation`, { body: { action: 'BLOCK', reason: '표를 되파는 글', violation: 'SCALPING' } });
+      await recorder.step(a, '계정 설정의 가려진 내 후기에 그 후기와 까닭이 있다', async (p) => {
+        await p.goto(web('/my/settings'));
+        const hidden = p.getByRole('region', { name: '가려진 내 후기' });
+        await hidden.scrollIntoViewIfNeeded();
+        await expectText(hidden, '후기가 가려진 공연');
+      }, { covers: ['web.review.hidden'] });
+      await recorder.step(a, '받아들일 수 없으면 문의로 이의를 낼 수 있다', async (p) => {
+        await p.getByRole('region', { name: '가려진 내 후기' }).getByRole('link', { name: '문의하기' }).click();
+        await p.waitForURL(/\/help\/inquiries\/new/);
+      });
+    },
+  },
+  {
+    id: 'W56-refund-account',
+    app: 'web',
+    title: '가상계좌로 산 공연이 취소되어 환불받을 계좌를 따로 넣는다',
+    waitsFor: '흉내 결제사의 가상계좌(held-platform, dev-deposit.mjs)',
+    async run({ recorder, stage, cleanup }) {
+      const { partner, judge, approver } = await decisionMakers(stage, cleanup);
+      const event = await openEvent(stage, { title: '가상계좌로 산 공연', schedule: { saleMs: 4 * DAY } });
+      const jimin = await seedFan(stage, 'jimin');
+      const a = await webFan({ recorder, stage }, '지민', { fan: jimin });
+      await recorder.step(a, '가상계좌로 표를 산다', async (p) => {
+        await enterSeats(p, event);
+        await holdSeats(p, 1);
+        await goCheckout(p);
+        await openPayWindow(p, { method: '가상계좌' });
+      });
+      await recorder.step(a, '입금 안내를 받는다', async (p) => { await choosePay(p); await expectText(p, '입금하면 예매가 확정됩니다', { timeoutMs: 45_000 }); });
+      const orderId = new URL(a.page.url()).searchParams.get('order');
+      const { depositWaiting } = await import('../../../dev-deposit.mjs');
+      await depositWaiting({ orderId, secretKey: stage.env('pgSimulator').PG_SIMULATOR_SECRET_KEY });
+      await recorder.step(a, '입금을 마쳐 예매가 확정되었다', async (p) => { await p.goto(web(`/my/orders/${orderId}`)); await reloadUntil(p, p.getByRole('link', { name: /티켓 보기/ }).first()); });
+      const { requestId } = await requestEventChange(partner, event.eventId, { kind: 'CANCEL', reason: '출연자 사정으로 공연을 열 수 없습니다', faultOpinion: 'ORGANIZER' });
+      await judgeEventChange(judge, requestId, 'ORGANIZER');
+      await approveEventChange(approver, requestId, { reauthToken: await reauthAdmin(stage, approver, 'APPROVAL') });
+      await recorder.step(a, '공연이 취소되었다. 가상계좌로 냈으므로 돌려받을 계좌를 넣어야 한다', async (p) => {
+        const link = p.getByRole('link', { name: '환불 계좌 입력하기' }).first();
+        await reloadUntil(p, link, { times: 20 });
+        await link.click();
+        await p.waitForURL(/\/my\/refunds\//);
+      }, { covers: ['web.refund-account'] });
+      for (const [title, done] of [['계좌를 적고 환급을 요청하면 먼저 다시 로그인한다', false], ['한 번 더 적고 환급을 요청한다', true]]) {
+        await recorder.step(a, title, async (p) => {
+          await fillAccount(p, 'rf');
+          await p.getByRole('form').or(p.locator('form')).getByRole('button', { name: /환급|환불|요청/ }).last().click();
+          if (done) await expectText(p, /요청했습니다|접수했습니다/); else await p.locator('#rf-acct').waitFor();
+        }, { covers: done ? ['web.refund-account'] : [] });
+      }
     },
   },
   {

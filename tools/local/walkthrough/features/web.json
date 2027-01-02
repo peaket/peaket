@@ -39,6 +39,7 @@
   {"id":"web.detail.like","name":"찜하기","screen":"/events/{id}"},
   {"id":"web.detail.book","name":"예매하기를 눌러 줄 서기","screen":"/events/{id}"},
   {"id":"web.detail.cancelled","name":"취소된 공연의 안내","screen":"/events/{id}"},
+  {"id":"web.detail.first-come","name":"선착순 공연이 열리자 바로 줄 서기","screen":"/events/{id}"},
   {"id":"web.detail.preverify","name":"오픈 전에 미리 확인받기(사전 검증)","screen":"/events/{id}"},
   {"id":"web.alert.open","name":"오픈 알림 신청","screen":"/events/{id}, 홈"},
   {"id":"web.alert.cancel","name":"취소표 알림이 신청 목록에 보임","screen":"/my/likes"},
