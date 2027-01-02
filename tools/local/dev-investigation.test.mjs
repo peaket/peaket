@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { devContentPlan } from './dev-content.mjs';
 import { accessLogStatements, INVESTIGATION_EVENT_ID, writeEventDates } from './dev-investigation.mjs';
-import { LOCAL_HOLIDAYS, localKey, localTrustRules } from './dev-settings.mjs';
+import { LOCAL_HOLIDAYS, LOCAL_VAPID_PUBLIC_KEY, localKey, localTrustRules } from './dev-settings.mjs';
 import { DEMO_TRUST_RULES } from './demo-objects.mjs';
 import { buildInvSeed } from './inv-seed/seed-inv.mjs';
 
@@ -64,6 +64,7 @@ test('ADR-0728 로컬 설정: 열쇠는 쓸 곳마다 다르고 다시 켜도 �
   assert.notEqual(localKey('seed', 'a'), localKey('seed', 'b'));
   assert.equal(Buffer.from(localKey('seed', 'a'), 'base64').length, 32);
   assert.deepEqual([...LOCAL_HOLIDAYS].sort(), [...LOCAL_HOLIDAYS]);
+  assert.ok(readFileSync(join(ROOT, 'apps', 'README.md'), 'utf8').includes(`\`${LOCAL_VAPID_PUBLIC_KEY}\``));
 });
 
 test('ADR-0728 로컬 봇 규칙은 기기 신호만 느슨하게 하고 통신망 신호는 데모와 같다', () => {

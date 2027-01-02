@@ -18,7 +18,7 @@ import { LOCAL_ASN_TABLE, networksFileOf } from './dev-network.mjs';
 import { faultsFileOf, readFaults } from './dev-nogo.mjs';
 import { preparePrometheus, PROMETHEUS_VOLUME } from './dev-prometheus.mjs';
 import { readinessMeasures, startReadinessExporter, withFaults } from './dev-readiness.mjs';
-import { auditEnv, blockListEnv, errorsEnv, fileStorageEnv, LOCAL_HOLIDAYS, localKey, localTrustRules, SCANNED_BUCKETS } from './dev-settings.mjs';
+import { auditEnv, blockListEnv, errorsEnv, fileStorageEnv, LOCAL_HOLIDAYS, LOCAL_VAPID_PUBLIC_KEY, localKey, localTrustRules, SCANNED_BUCKETS } from './dev-settings.mjs';
 import { closeEnv, DBT_INSTALL, dbtBin, grantReaders, ingestEnv, keepClosing } from './dev-warehouse.mjs';
 import { openStage } from './flows/lib/stage.mjs';
 import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, localTossPayoutEnv, localVirtualAccountEnv, parsePgSecrets, PORTONE_KEYS, PORTONE_PROVIDERS_KEY, portoneTestKeys } from './local-pg.mjs';
@@ -1327,6 +1327,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       PEAKET_DEV_STATIC_ORIGIN: `http://localhost:${P.gatewayWeb}`,
       PEAKET_DEV_QUEUE_ROOM_ORIGIN: 'http://localhost:3004',
       // 토스·포트원 시험 키가 있어도 흉내 결제사로 결제하는 회차가 있다(LOCAL_SIMULATOR_EVENT_ID, dev-event.mjs)
+      NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY: LOCAL_VAPID_PUBLIC_KEY,
       NEXT_PUBLIC_PEAKET_PG_SIMULATOR: '1',
       PEAKET_PG_SIM_URL: `http://127.0.0.1:${P.pgSim}`,
       PEAKET_PG_SIM_SECRET_KEY: keys.pgSim.secretKey,
@@ -1339,6 +1340,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       }),
     };
     const queueRoom = {
+      VITE_PEAKET_VAPID_PUBLIC_KEY: LOCAL_VAPID_PUBLIC_KEY,
       PEAKET_DEV_STATIC_ORIGIN: `http://localhost:${P.gatewayQueue}`,
       VITE_PEAKET_API_ORIGIN: `http://localhost:${P.gatewayQueue}`,
       VITE_PEAKET_QUEUE_ORIGIN: `http://localhost:${P.gatewayQueue}`,

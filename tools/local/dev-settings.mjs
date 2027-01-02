@@ -56,6 +56,9 @@ export function localTrustRules(rules) {
   return { ...rules, params: { ...rules.params, device: { ...rules.params.device, accountsFrom: 50, accountsAt: 100, sharedFrom: 50, sharedAt: 100, failuresFrom: 5, failuresAt: 20, newDevicesPerDay: 50 } } };
 }
 
+/** core-svc의 로컬 시험용 웹 푸시 공개키(services/core-svc notify/adapters/config.ts). 화면에 없으면 브라우저 알림을 켤 수 없다 */
+export const LOCAL_VAPID_PUBLIC_KEY = 'BPRK55IiAXYr6CC6I2ZUWyTZHxynq9qTIcpa74BEWw1K3HrMx_LNzk5VudZTbzxH3KArrpOSG5RZ6nhphlvXgpI';
+
 /** 2026~2027년 공휴일(대체 공휴일 포함) [가정]. 처리 기한과 지급일을 셀 때 쓴다. 로컬 시험용이라 뒤에 정해진 임시 공휴일은 없다 */
 export const LOCAL_HOLIDAYS = Object.freeze([
   '2026-01-01', '2026-02-16', '2026-02-17', '2026-02-18', '2026-03-01', '2026-03-02', '2026-05-05', '2026-05-24', '2026-05-25', '2026-06-03', '2026-06-06',
