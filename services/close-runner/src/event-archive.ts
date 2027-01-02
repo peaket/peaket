@@ -45,12 +45,21 @@ export const manifestKey = (eventId: string): string => `manifest/event_id=${eve
 const MANIFEST_DDL =
   'CREATE TABLE IF NOT EXISTS gold.archive_manifest (event_id String, run_id String, table_name String, path String, rows UInt64, bytes UInt64, sha256 String, archived_at DateTime64(3)) ENGINE = MergeTree ORDER BY (event_id, table_name)';
 
-/** 보관할 표: 판 칸이 있는 골드 표 전부(판 번호는 회차마다 다르다). 표를 더하면 여기를 고치지 않아도 함께 보관된다 */
+/** 한 판의 줄 수. 표 이름도 매개변수(Identifier)로 넘긴다 */
+const COUNT_RUN = 'SELECT count() AS n FROM {db:Identifier}.{table:Identifier} WHERE run_id = {run:String}';
+
+/**
+ * 보관할 표: 판 칸이 있는 골드 표 전부(판 번호는 회차마다 다르다). 표를 더하면 여기를 고치지 않아도 함께 보관된다.
+ * 결과 칸의 별칭을 name으로 짓지 않는다. ClickHouse는 WHERE의 name도 그 별칭으로 읽어 한 줄도 나오지 않는다
+ */
 async function goldTables(ch: ClickHouse): Promise<string[]> {
-  const rows = await ch.query<{ name: string }>(
-    `SELECT table AS name FROM system.columns WHERE database = 'gold' AND name = 'run_id' AND table IN (SELECT name FROM system.tables WHERE database = 'gold' AND engine LIKE '%MergeTree') ORDER BY table`,
+  const rows = await ch.query<{ gold_table: string }>(
+    `SELECT table AS gold_table FROM system.columns WHERE database = 'gold' AND name = 'run_id' AND table IN (SELECT name FROM system.tables WHERE database = 'gold' AND engine LIKE '%MergeTree') ORDER BY table`,
   );
-  return rows.map((r) => r.name).filter((name) => TABLE_NAME.test(name) && !RUNNER_TABLES.includes(name));
+  const tables = rows.map((r) => r.gold_table).filter((name) => TABLE_NAME.test(name) && !RUNNER_TABLES.includes(name));
+  // 빈 목록으로 보관하면 아무것도 남지 않았는데 보관된 것으로 보인다
+  if (tables.length === 0) throw new Error('보관할 골드 표를 찾지 못했다');
+  return tables;
 }
 
 /** 굳힐 때가 된 회차. 공연 뒤 마감까지 끝나야 한다 */
@@ -72,11 +81,9 @@ async function writeOnce(store: ArchiveStore, path: string, body: Uint8Array): P
 }
 
 async function archiveTable(d: ArchiveDeps, table: string, ref: EventRef, runId: string): Promise<ArchivedFile> {
-  const params = { run: runId };
-  const where = `FROM gold.${table} WHERE run_id = {run:String}`;
-  const [counted] = await d.ch.query<{ n: string }>(`SELECT count() AS n ${where}`, params);
+  const [counted] = await d.ch.query<{ n: string }>(COUNT_RUN, { db: 'gold', table, run: runId });
   // 다시 만들어도 같은 바이트가 나오게 차례와 스레드 수를 정한다
-  const body = await d.ch.parquet(`SELECT * ${where} ORDER BY ALL SETTINGS max_threads = 1, output_format_parquet_parallel_encoding = 0`, params);
+  const body = await d.ch.parquet('SELECT * FROM gold.{table:Identifier} WHERE run_id = {run:String} ORDER BY ALL SETTINGS max_threads = 1, output_format_parquet_parallel_encoding = 0', { table, run: runId });
   const path = `gold/${table}/open_month=${kstDateKey(ref.openAt).slice(0, 7)}/event_id=${ref.eventId}/run_id=${runId}.parquet`;
   await writeOnce(d.store, path, body);
   return { table, path, rows: Number(counted?.n ?? 0), bytes: body.byteLength, sha256: sha256(body) };
@@ -147,7 +154,7 @@ export async function loadArchivedEvent(d: { ch: ClickHouse & ParquetSink; store
     const body = await d.store.get(file.path);
     if (!body || sha256(body) !== file.sha256) throw new ArchiveMismatch(file.path);
     await d.ch.command(`CREATE TABLE IF NOT EXISTS archive.${file.table} AS gold.${file.table} ENGINE = MergeTree ORDER BY run_id`);
-    const [counted] = await d.ch.query<{ n: string }>(`SELECT count() AS n FROM archive.${file.table} WHERE run_id = {run:String}`, { run: manifest.runId });
+    const [counted] = await d.ch.query<{ n: string }>(COUNT_RUN, { db: 'archive', table: file.table, run: manifest.runId });
     if (file.rows === 0 || Number(counted?.n ?? 0) > 0) {
       skipped.push(file.table);
       continue;

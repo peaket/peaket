@@ -16,6 +16,7 @@ import HtmlWebpackPlugin from 'html-webpack-plugin';
 import MiniCssExtractPlugin from 'mini-css-extract-plugin';
 import webpack from 'webpack';
 import { renderCsp, trustedTypesReportOnly, REPORTING_ENDPOINTS, PAGE_HEADERS } from '@peaket/config/headers/security-headers.mjs';
+import { DEMO_APPROVALS_PATH, demoApproverMiddleware } from './scripts/demo-approver-proxy.mjs';
 import { opsProxyMiddleware } from './scripts/ops-proxy.mjs';
 import { consoleAccessGate } from './scripts/access-gate.mjs';
 import { CONTRACT_MAJOR, contractVersion, remoteSha, remotesJsonMiddleware } from './scripts/remotes-manifest.mjs';
@@ -200,6 +201,8 @@ export default (_env, argv) => {
       setupMiddlewares: (middlewares, server) => {
         const proxy = opsProxyMiddleware(process.env);
         if (proxy) middlewares.unshift({ name: 'peaket-ops-proxy', path: '/v1/ops', middleware: proxy });
+        const demoApprover = demoApproverMiddleware(process.env);
+        if (demoApprover) middlewares.unshift({ name: 'peaket-demo-approver', path: DEMO_APPROVALS_PATH, middleware: demoApprover });
         // 원격 목록: 메모리에 빌드한 원격 바이트로 그 순간의 sha384를 계산한다(운영과 같은 무결성 확인 길)
         if (!single) middlewares.unshift({ name: 'peaket-remotes-json', path: '/remotes.json', middleware: remotesJsonMiddleware(server, path.join(dirname, 'dist')) });
         // 비로그인 화면 요청은 SPA 셸을 내보내기 전에 /login으로 보낸다(보호 화면이 잠깐 보이지 않게)

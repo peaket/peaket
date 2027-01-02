@@ -178,7 +178,7 @@ describe('EntryCloseTick 마감(O-T29 ①②)', () => {
     const at = R + UNREPORTED_WAIT_MS;
     expect(await r.h.store.closedAt(eventId)).toBe(at);
     expect(r.cases.bodies).toEqual([
-      { eventKey: unreportedKey(eventId, silent), kind: 'SCANNER_UNREPORTED', sourceId: `${eventId}/${silent}`, category: 'UNREPORTED_AT_CLOSE', createdAt: new Date(at).toISOString(), dueBaseAt: new Date(at).toISOString() },
+      { eventKey: unreportedKey(eventId, silent), kind: 'SCANNER_UNREPORTED', sourceId: `${eventId}/${silent}`, category: 'UNREPORTED_AT_CLOSE', createdAt: new Date(at).toISOString(), dueBaseAt: new Date(at).toISOString(), eventId },
     ]);
     // 건에는 기기·회차 ID만 있다(스태프·관객 정보 없음)
     expect(JSON.stringify(r.cases.bodies)).not.toContain(STAFF);

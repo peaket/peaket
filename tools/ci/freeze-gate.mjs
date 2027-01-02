@@ -2,7 +2,7 @@
 // 변경 동결 승격 게이트(docs/devops.md §5.1·§5.3·§8.1·§8.2·§8.4, D-T2·D-T4·D-T5·D-T26, F-02-3 OPS-320).
 // `gitops-check`와 gitops-check 워크플로가 부른다. 운영(prod) 승격 PR만 보고, 큰 창은 모든 운영 변경을,
 // 작은 창은 핫패스 배포 단위만 막는다. 28일 오류 예산을 다 썼으면 창 밖에서도 운영 값의 승격을 막는다. 달력이 없거나 2시간 넘게 낡았으면 막고(fail-closed),
-// 예산 잠금은 사람이 늘릴 수 있고, 허락받은 안정성 고침 하나는 지난다(deploy/freeze/budget-lock.yaml, ADR-0726).
+// 예산 잠금은 사람이 늘릴 수 있고, 허락받은 안정성 고침 하나는 지난다(deploy/freeze/promotion-decisions.yaml, ADR-0726).
 // 긴급 변경은 라벨·인시던트·허용 모양(되돌리기·플래그 끄기·오토스케일 정지)을 모두 갖출 때만 통과시킨다.
 // 쓰는 법: node tools/ci/freeze-gate.mjs --check [--root <폴더>] [--env prod] [--now <ISO>] [--changed <파일,…>]
 //          [--labels <라벨,…>] [--body <본문 파일>] [--body-text <본문>] [--base <git 기준>]
@@ -139,7 +139,7 @@ export function isHotpathChange(file) {
 /**
  * 28일 오류 예산의 승격 잠금(docs/devops.md §5.3, docs/observability.md §4 POL-022 표). 운영 값 파일(이미지·플래그)의 승격만 막는다.
  * 게이트웨이·인프라·애드온 변경은 기능 배포가 아니고 신뢰성을 고치는 길이기도 해서 막지 않는다. 잠금 상태가 달력에 없으면 예산이 남았는지 모르므로 막는다.
- * 총괄 책임자가 늘린 기간(deploy/freeze/budget-lock.yaml extensions)에는 예산이 회복돼도 막는다(ADR-0726 결정 6).
+ * 총괄 책임자가 늘린 기간(deploy/freeze/promotion-decisions.yaml extensions)에는 예산이 회복돼도 막는다(ADR-0726 결정 6).
  */
 function budgetLockReasons(calendar, relevant, decisions, nowMs) {
   if (!relevant.some((p) => p.startsWith(PROD))) return [];

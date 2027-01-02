@@ -302,6 +302,7 @@ describe('F-05-6 실제 ticket-svc(start) 입장 기록 마감', () => {
         category: 'UNREPORTED_AT_CLOSE',
         createdAt: new Date(row.closedAtMs).toISOString(),
         dueBaseAt: new Date(row.closedAtMs).toISOString(),
+        eventId: e.eventId,
       });
     }
     expect(await metric('ticket_scanner_unreported_total')).toBe(unreportedBefore + 1);

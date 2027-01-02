@@ -36,5 +36,5 @@ test('O-T34 ③ 끊긴 동안은 남기고 같은 eventKey로 다시 보내며, 
   expect(await cases.run()).toBe(0);
   const at = new Date(CLOSED).toISOString();
   expect(sent).toHaveLength(2);
-  expect(sent[1]).toEqual({ eventKey: sent[0]!.eventKey, kind: 'FLAGGED', sourceId: flagId, category: 'OVERRIDE_REVIEW', createdAt: at, dueBaseAt: at });
+  expect(sent[1]).toEqual({ eventKey: sent[0]!.eventKey, kind: 'FLAGGED', sourceId: flagId, category: 'OVERRIDE_REVIEW', createdAt: at, dueBaseAt: at, eventId });
 });
