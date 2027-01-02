@@ -28,7 +28,7 @@ export function readOperations(text) {
 
 /** 지나간 요청 하나가 계약의 어느 동작인지. 글자가 정해진 칸이 많은 경로가 먼저다 */
 export function matcherOf(operations) {
-  const rows = [...operations.values()].map((o) => ({ ...o, literal: o.path.replace(/\{[^}]*\}/g, '').length, re: new RegExp(`^${o.path.replace(/[.]/g, '\\.').replace(/\{[^}]*\}/g, '[^/]+')}$`) })).sort((a, b) => b.literal - a.literal);
+  const rows = [...operations.values()].map((o) => ({ ...o, literal: o.path.replace(/\{[^}]*\}/g, '').length, re: new RegExp(`^${o.path.split(/\{[^}]*\}/).map(RegExp.escape).join('[^/]+')}$`) })).sort((a, b) => b.literal - a.literal);
   return ({ method, path }) => rows.find((r) => r.method === method && r.re.test(path))?.id;
 }
 

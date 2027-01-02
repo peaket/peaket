@@ -73,7 +73,7 @@ export default [
         await p.goto(web('/my/orders'));
         await p.getByRole('tab', { name: '굿즈' }).click();
         await p.getByRole('tab', { name: '예매' }).click();
-        await p.getByRole('main').getByRole('link', { name: new RegExp(event.title.replace(/[[\]]/g, '\\$&')) }).first().click();
+        await p.getByRole('main').getByRole('link', { name: event.title }).first().click();
         await expectText(p, '예매 확인서');
         await p.getByRole('button', { name: /예매번호 .* 복사/ }).first().click();
       }, { covers: ['web.orders.list', 'web.orders.tabs', 'web.order.receipt'] });

@@ -144,7 +144,7 @@ export default [
         await p.getByRole('button', { name: '임시저장', exact: true }).click();
         await expectText(p, /임시저장/);
         await p.goto(`${URLS.partnerWeb}/events`);
-        await p.getByRole('button', { name: new RegExp(`${title.replace(/[[\]]/g, '\\$&')}.*지우기`) }).click();
+        await p.getByRole('button', { name: new RegExp(`${RegExp.escape(title)}.*지우기`) }).click();
         await dialog(p).getByRole('button', { name: /지우기/ }).click();
         await expectGone(p, title);
       }, { covers: ['partner.home.draft-delete'] });

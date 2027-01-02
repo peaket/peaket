@@ -377,7 +377,7 @@ export default [
         await p.locator('[name=partner-target]').selectOption({ index: 1 });
         await p.getByRole('button', { name: /회차 고르기/ }).click();
         await dialog(p).getByRole('searchbox').fill(show.title);
-        await dialog(p).getByRole('button', { name: new RegExp(show.title.replace(/[[\]]/g, '\\$&')) }).first().click();
+        await dialog(p).getByRole('button', { name: show.title }).first().click();
         await p.locator('[name=partner-title]').fill('결제 승인이 늦어지고 있습니다');
         await p.locator('[name=partner-body]').fill('영상 촬영용 공지입니다. 예매한 표는 그대로 유지됩니다.');
         await p.locator('[name=channel-console]').check();
@@ -395,7 +395,7 @@ export default [
         const last = (await p.locator('[name^=banner-title-]').count()) - 1;
         await p.getByRole('button', { name: /공연을 골라|공연 고르기/ }).last().click();
         await dialog(p).getByRole('searchbox').fill(show.title);
-        await dialog(p).getByRole('button', { name: new RegExp(show.title.replace(/[[\]]/g, '\\$&')) }).first().click();
+        await dialog(p).getByRole('button', { name: show.title }).first().click();
         await p.locator(`[name=banner-image-${last}]`).setInputFiles({ name: 'banner.png', mimeType: 'image/png', buffer: solidPng(1600, 900, [44, 62, 120]) });
         await p.locator(`[name=banner-title-${last}]`).fill('영상 촬영 배너');
         await p.locator(`[name=banner-subtitle-${last}]`).fill('지금 예매할 수 있습니다');
@@ -494,7 +494,7 @@ export default [
         await p.goto(at('/production-images'));
         await p.getByRole('searchbox').fill(show.title);
         await p.getByRole('button', { name: '찾기' }).click();
-        await p.getByRole('link', { name: new RegExp(show.title.replace(/[[\]]/g, '\\$&')) }).click();
+        await p.getByRole('link', { name: show.title }).click();
         await p.getByRole('button', { name: /크게 보기$/ }).first().waitFor();
       }, { covers: ['console.images.find'] });
       await recorder.step(agent, '권리 침해 신고가 들어온 그림 한 장을 내렸다가, 확인한 뒤 되돌린다', async (p) => {
