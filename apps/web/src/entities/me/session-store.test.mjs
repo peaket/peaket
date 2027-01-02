@@ -1,7 +1,19 @@
 // 팬 세션 가게(ADR-0202 결정 2, BUILD_ORDER HOT-321): 한 번 받기, 401·실패의 나눔, 늦게 온 답 버리기
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createFanSessionStore } from './session-store.ts';
+import { toMember } from './member.ts';
+import { createFanSessionStore as createStore } from './session-store.ts';
+
+/** session.ts가 잇는 모양: 서버 답은 화면 값으로 바꾸고, 401은 로그인 전(null)으로 준다 */
+const createFanSessionStore = ({ fetchMe, isUnauthorized, ...deps }) =>
+  createStore({
+    ...deps,
+    fetchMember: () =>
+      fetchMe().then((me) => toMember(me), (e) => {
+        if (isUnauthorized(e)) return null;
+        throw e;
+      }),
+  });
 
 const unauthorized = Object.assign(new Error('401'), { status: 401 });
 const tick = () => new Promise((r) => setTimeout(r, 0));

@@ -5,12 +5,12 @@
 // - 401(갱신 뒤에도)이면 비로그인, 그 밖의 실패는 모름. API 출처가 없으면 비로그인
 // - 모름이면 조금 쉬었다가 몇 번 더 묻는다. 서버가 잠깐 바빴다고(429·503) 로그인한 사람을 그 문서 내내 로그인 전으로 보이지 않게 한다
 // - 다시 받기(본인확인 뒤·페이지 보관에서 돌아옴)는 받는 동안 지금 값을 그대로 두고, 늦게 온 앞선 답은 버린다(세대 번호)
-import { toMember, type FanAccountSummaryLike, type FanSession } from './session-model.ts';
+import type { FanMember, FanSession } from './session-model.ts';
 
 export interface FanSessionDeps {
   apiAvailable: () => boolean;
-  fetchMe: () => Promise<FanAccountSummaryLike>;
-  isUnauthorized: (e: unknown) => boolean;
+  /** 로그인한 팬. 토큰을 갱신한 뒤에도 401이면 null, 그 밖의 실패는 던진다 */
+  fetchMember: () => Promise<FanMember | null>;
   /** 모름 뒤 다시 묻기까지 쉬는 시간들(ms). 다 쓰면 그만둔다 */
   retryDelaysMs?: readonly number[];
 }
@@ -35,11 +35,10 @@ export function createFanSessionStore(deps: FanSessionDeps) {
       return;
     }
     try {
-      const me = await deps.fetchMe();
-      if (mine === generation) set({ status: 'member', me: toMember(me) });
-    } catch (e) {
+      const me = await deps.fetchMember();
+      if (mine === generation) set(me ? { status: 'member', me } : { status: 'guest' });
+    } catch {
       if (mine !== generation) return;
-      if (deps.isUnauthorized(e)) return set({ status: 'guest' });
       // 다시 받다가 실패한 것이면 이미 아는 로그인 상태를 지우지 않는다
       if (current.status !== 'member') set({ status: 'unknown' });
       const [delay, ...rest] = retries;
