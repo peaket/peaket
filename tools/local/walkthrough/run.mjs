@@ -18,18 +18,22 @@ const { values, positionals } = parseArgs({
   options: { app: { type: 'string' }, 'server-root': { type: 'string', default: ROOT }, out: { type: 'string', default: join(ROOT, '.cache', 'walkthrough') }, headed: { type: 'boolean' }, list: { type: 'boolean' } },
 });
 
+/** 차례를 기다리며 다시 보는 간격. 한 흐름을 마치면 이보다 오래 쉬어, 기다리던 쪽이 먼저 잡게 한다 */
+const POLL_MS = 1_000;
+const YIELD_MS = 3_000;
+
 /** 관리 계정은 세션이 둘까지고 인증 코드는 30초에 하나라, 흐름은 한 번에 하나만 찍는다 */
 async function withTurn(run) {
   const lock = join(resolve(values.out), 'recording.lock');
   mkdirSync(dirname(lock), { recursive: true });
   for (;;) {
     try { mkdirSync(lock); break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
-    await sleep(2_000);
+    await sleep(POLL_MS);
   }
   const release = () => { try { rmdirSync(lock); } catch { /* 이미 풀렸다 */ } };
   const stop = () => { release(); process.exit(130); };
   process.once('SIGINT', stop).once('SIGTERM', stop);
-  try { return await run(); } finally { release(); process.off('SIGINT', stop).off('SIGTERM', stop); }
+  try { return await run(); } finally { release(); process.off('SIGINT', stop).off('SIGTERM', stop); await sleep(YIELD_MS); }
 }
 
 /** 손동작 하나마다 쉬는 시간. 바로바로 누르면 창이 열렸다 닫히는 것이 영상에 보이지 않아 검수할 수 없다 */

@@ -12,6 +12,8 @@ import { keepAccount, newPassword } from '../lib/new-admin.mjs';
 const LEAD = 'v-commander-a';
 const OTHER_LEAD = 'v-commander-b';
 const OPERATOR = 'v-operator';
+/** 비밀번호를 일부러 틀리는 장면의 계정. 거듭 틀리면 그 계정의 로그인에 사람 확인이 걸려, 다른 흐름이 쓰는 계정으로 하지 않는다 */
+const SPARE = 'v-viewer';
 /** 부정 거래 조사관으로 지정된 시드 총괄 책임자와, 그가 요청한 조치를 승인할 다른 총괄 책임자 */
 const INVESTIGATOR = 'second-commander';
 
@@ -45,17 +47,17 @@ export default [
     title: '관제에 로그인해 자주 쓰는 화면을 둘러본다',
     async run(ctx) {
       const { recorder, stage } = ctx;
-      const a = await recorder.actor('관제 운영자');
+      const a = await recorder.actor('관제 열람자');
       await recorder.step(a, '비밀번호가 틀리면 들어갈 수 없다', async (p) => {
         await p.goto(`${URLS.console}/login`);
-        await p.getByRole('textbox', { name: /이메일/ }).fill(adminEmail(stage, OPERATOR));
+        await p.getByRole('textbox', { name: /이메일/ }).fill(adminEmail(stage, SPARE));
         await p.locator('input[type=password]').fill('wrong-password-console');
         await p.getByRole('button', { name: /^다음/ }).click();
         await expectText(p, /맞지 않습니다/);
       }, { covers: ['console.login.wrong'] });
-      await untilNextCode(stage, OPERATOR);
+      await untilNextCode(stage, SPARE);
       await recorder.step(a, '비밀번호와 인증 앱 코드로 로그인하면 대시보드가 열린다', async (p) => {
-        await loginOnScreen(p, stage, OPERATOR, { email: adminEmail(stage, OPERATOR), password: adminSecrets(stage, OPERATOR).password });
+        await loginOnScreen(p, stage, SPARE, { email: adminEmail(stage, SPARE), password: adminSecrets(stage, SPARE).password });
         await p.waitForURL(/\/dashboard/);
         await expectText(p, '중앙 관제 대시보드');
       }, { covers: ['console.login', 'console.dash.start'] });
@@ -196,8 +198,11 @@ export default [
       }, { covers: ['console.audit.list'] });
       await recorder.step(a, '그때의 경보와 명령을 시간 순서대로 재생한다', async (p) => {
         await p.getByText('인시던트 리플레이').first().scrollIntoViewIfNeeded();
+        // 기본 속도는 일주일을 몇 초에 지나가 멈출 틈이 없다
+        await p.getByLabel('속도').selectOption({ index: 0 });
         await p.getByRole('button', { name: '재생', exact: true }).click();
         await p.getByRole('button', { name: '일시정지', exact: true }).click();
+        await p.getByRole('button', { name: '재생', exact: true }).waitFor();
         await p.getByRole('button', { name: '처음으로' }).click();
       }, { covers: ['console.audit.replay'] });
       await recorder.step(a, '모든 기록에서 계정과 승인까지 포함해 찾는다', async (p) => {
