@@ -6,6 +6,21 @@ import { LimitStepper } from '../parts/LimitStepper';
 import { PREVIEW_TITLE, SEAT_CHOICES } from '../parts/policy-choices';
 import { FieldMessage, type StepProps } from './fields';
 
+/** 팬에게 알릴 배정 기준(POL-035, d5 §6.3). 선호 기준은 하나뿐이라 고르지 않고 알리기만 한다 */
+function AssignNotice() {
+  return (
+    <div className="banner banner-info">
+      <i className="ic ic-eye" aria-hidden="true" />
+      <div className="banner-body">
+        <span className="banner-title">배정 기준 고지 미리보기</span>
+        좌석은 등급 안에서 자동으로 배정됩니다
+        <br />
+        선호 기준: 무대 중앙 인접 순
+      </div>
+    </div>
+  );
+}
+
 export function LiveStepPolicy({ draft, update, errorOf }: StepProps) {
   return (
     <div className="grid items-start gap-5 lg:grid-cols-12">
@@ -46,7 +61,7 @@ export function LiveStepPolicy({ draft, update, errorOf }: StepProps) {
             onValueChange={(v) => update({ seatAssignment: v as SeatAssignment }, 'seatAssignment')}
             padding="12px 14px"
             badgeFor={{ value: 'PICK', text: '기본', tone: 'primary' }}
-            extraFor={{ value: 'AUTO', node: <p className="hint">좌석은 등급 안에서 자동으로 배정됩니다. 선호 기준은 무대 중앙 인접 순입니다</p> }}
+            extraFor={{ value: 'AUTO', node: <AssignNotice /> }}
           />
           <div className="field">
             <span className="label" id="n-limit-l" tabIndex={-1}>
