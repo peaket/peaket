@@ -13,8 +13,9 @@ import { scheduleOf } from './flows/lib/event.mjs';
 import { HOSTING_ASN, LOCAL_ASN_TABLE, setNetwork } from './dev-network.mjs';
 import { readFaults, setFault } from './dev-nogo.mjs';
 import { collectReadiness, READINESS_FAULTS, withFaults } from './dev-readiness.mjs';
-import { LOCAL_WAF_IP_SETS, startLocalEdge } from './local-edge.mjs';
+import { serveJson } from './local-edge.mjs';
 import { startLocalErrors } from './local-errors.mjs';
+import { LOCAL_WAF_IP_SETS, wafRoutes } from './local-waf.mjs';
 import { REVIEW_MS, templateDesk } from './local-solapi-templates.mjs';
 import { isSigned, startWebhookReceiver } from './local-webhook-receiver.mjs';
 
@@ -45,11 +46,11 @@ test('C-T25 진행 불가로 정한 항목만 실패 값을 내고, 끄면 실�
   for (const { lines } of Object.values(READINESS_FAULTS)) assert.ok(lines(0).length > 0);
 });
 
-test('C-T33 엣지 대역의 차단 목록은 실제 WAF처럼 잠금 토큰이 맞을 때만 바뀐다', async (t) => {
-  const edge = await startLocalEdge({ arrivalKey: 'dev:secret', webOrigin: 'http://localhost:3000', env: LOCAL });
-  t.after(() => edge.close());
+test('C-T33 차단 목록 대역은 실제 WAF처럼 잠금 토큰이 맞을 때만 바뀐다', async (t) => {
+  const server = await serveJson(wafRoutes());
+  t.after(() => server.close());
   const { WAFV2Client, GetIPSetCommand, UpdateIPSetCommand } = createRequire(new URL('../../services/ops-svc/package.json', import.meta.url))('@aws-sdk/client-wafv2');
-  const waf = new WAFV2Client({ region: 'ap-northeast-2', endpoint: edge.url, credentials: { accessKeyId: 'local', secretAccessKey: 'local' } });
+  const waf = new WAFV2Client({ region: 'ap-northeast-2', endpoint: server.url, credentials: { accessKeyId: 'local', secretAccessKey: 'local' } });
   const set = { Name: LOCAL_WAF_IP_SETS.IPV4, Id: LOCAL_WAF_IP_SETS.IPV4, Scope: 'REGIONAL' };
   const first = await waf.send(new GetIPSetCommand(set));
   assert.deepEqual([first.IPSet.IPAddressVersion, first.IPSet.Addresses], ['IPV4', []]);
