@@ -5,6 +5,7 @@ import { RedisAdmissionStore } from '../src/modules/admission/adapters/redis-adm
 import { RedisEntryStore, RedisShuffleCommits, keys } from '../src/modules/entry/adapters/redis-entry-store.js';
 import { RedisEventSchedules } from '../src/modules/entry/adapters/redis-event-schedules.js';
 import { ARRIVAL_CARVE_WINDOW_MS, type EventSchedule, QueueStoreUnavailable } from '../src/modules/entry/domain/queue.js';
+import { arrivals, lostOrder } from '../test/arrival-order.js';
 import { arrivalSlotCases } from '../test/arrival-slot-cases.js';
 import { batchCases } from '../test/batch-cases.js';
 import { eligibilityCases } from '../test/eligibility-cases.js';
@@ -146,15 +147,79 @@ arrivalSlotCases('Valkey Lua', async () => ({
 test('[Q-T16] 칸떼기를다시시작하면_건너뛴빈칸의범위를적어_리더가훑지않게한다', async () => {
   const store = new RedisEntryStore(redis);
   const e = newEvent();
-  const k = Math.floor(Date.now() / 100) - 95;
+  const k = Math.floor((await serverNowMs()) / 100);
   const at = Date.now() + 86_400_000;
-  await store.numberBatch({ eventId: e, expireAtMs: at, arrivalInitial: 1, items: [{ arrivalSlot: k }] });
-  await store.numberBatch({ eventId: e, expireAtMs: at, arrivalInitial: 1, items: [{ arrivalSlot: k + 140 }] });
+  // 1분 전(600칸 전)까지 떼고 쉰 회차를 그대로 적어 둔다
+  await cmd(keys.arrSlots(e), ['HSET', keys.arrSlots(e), 'next', String(k - 600), 'first', String(k - 800), 'gen', '1']);
+  const [got] = await store.numberBatch({ eventId: e, expireAtMs: at, arrivalInitial: 1, items: [{ arrivalSlot: k }] });
+  expect(got).toMatchObject({ kind: 'NUMBERED', arrival: 'slot' });
   const field = async (f: string) => String(await cmd(keys.arrSlots(e), ['HGET', keys.arrSlots(e), f]));
-  // k..k+100까지 뗀 뒤 k+101부터 창이 비어 k+140으로 다시 시작했다
-  expect(await field('first')).toBe(String(k + 140));
-  expect(await field('gap_from')).toBe(String(k + 101));
-  expect(await field('gap_to')).toBe(String(k + 139));
+  expect(await field('first')).toBe(String(k));
+  expect(await field('closed_upto')).toBe(String(k - 801));
+  expect(await field('gap_from')).toBe(String(k - 600));
+  // 20초가 지나 닫힌 칸까지만 건너뛰고, 아직 열린 200칸 안팎은 작게 떼어 둔다(ADR-0724)
+  const gapTo = Number(await field('gap_to'));
+  expect(gapTo).toBeGreaterThanOrEqual(k - 201);
+  expect(gapTo).toBeLessThan(k - 150);
+  expect([await field(`${gapTo}:base`), await field(`${gapTo + 1}:size`)]).toEqual(['null', '1']);
+});
+
+// 실제 시계로 도착 15초 + 다시 요청 15초를 그대로 흘린다. 회차 둘을 나란히 돌린다
+test('[Q-T16] 실제Valkey에서_초당2명·20명이흩어져다시와도_칸순서를지키고_한창에서뗀양과Lua시간이한도안이다(ADR-0724·0243)', async () => {
+  const stat = async () => {
+    const info = String(await redis.command(['INFO', 'commandstats'], { deadlineMs: 5_000 }));
+    return [...info.matchAll(/cmdstat_eval(?:sha)?:calls=(\d+),usec=(\d+)/g)].reduce((a, m) => ({ calls: a.calls + Number(m[1]), usec: a.usec + Number(m[2]) }), { calls: 0, usec: 0 });
+  };
+  const store = new RedisEntryStore(redis);
+  const before = await stat();
+  const run = async (perSec: number) => {
+    const eventId = newEvent();
+    const people: { slot: number; seq: number; path: string | undefined }[] = [];
+    const carvedPerWindow = new Map<string, number>();
+    await Promise.all(
+      arrivals(perSec, 15, await serverNowMs(), 7).map(async (p) => {
+        await sleep(Math.max(0, p.at - Date.now()));
+        const [r] = await store.numberBatch({ eventId, expireAtMs: Date.now() + 86_400_000, items: [{ arrivalSlot: p.slot }] });
+        if (r!.kind !== 'NUMBERED') throw new Error(`번호를 받지 못했다: ${r!.kind}`);
+        people.push({ slot: p.slot, seq: r!.seq, path: r!.arrival });
+        const [cw, cn] = (await cmd(keys.arrSlots(eventId), ['HMGET', keys.arrSlots(eventId), 'cw', 'cn'])) as unknown[];
+        carvedPerWindow.set(String(cw), Math.max(carvedPerWindow.get(String(cw)) ?? 0, Number(cn)));
+      }),
+    );
+    expect(new Set(people.map((p) => p.seq)).size).toBe(people.length);
+    return { perSec, people: people.length, late: people.filter((p) => p.path === 'late').length, lostRatio: lostOrder(people) / people.length, maxCarved: Math.max(...carvedPerWindow.values()) };
+  };
+  const got = await Promise.all([run(2), run(20)]);
+  const after = await stat();
+  const meanUs = (after.usec - before.usec) / (after.calls - before.calls);
+  console.info(JSON.stringify({ got, luaCalls: after.calls - before.calls, luaMeanUs: Math.round(meanUs) }));
+  for (const g of got) {
+    expect(g.people).toBeGreaterThan(g.perSec * 7);
+    expect(g.late).toBe(0);
+    expect(g.lostRatio, JSON.stringify(g)).toBeLessThanOrEqual(0.02);
+    expect(g.maxCarved).toBeLessThanOrEqual(150_000);
+  }
+}, 90_000);
+
+// 칸을 여는 호출이 가장 무겁다(열린 앞 칸 200개 안팎을 한 번에 적는다). 다른 회차의 진입이 그동안 기다리므로 짧아야 한다
+test('[Q-T16] 칸을처음여는Lua는_앞칸200개를함께떼어도_짧게끝난다(ADR-0724)', async () => {
+  const store = new RedisEntryStore(redis);
+  await redis.command(['CONFIG', 'SET', 'slowlog-log-slower-than', '0'], { deadlineMs: 5_000 });
+  await redis.command(['CONFIG', 'SET', 'slowlog-max-len', '1000'], { deadlineMs: 5_000 });
+  await redis.command(['SLOWLOG', 'RESET'], { deadlineMs: 5_000 });
+  try {
+    for (let i = 0; i < 30; i++) await store.numberBatch({ eventId: newEvent(), expireAtMs: Date.now() + 86_400_000, items: [{ arrivalSlot: Math.floor(Date.now() / 100) }] });
+    const log = (await redis.command(['SLOWLOG', 'GET', '1000'], { deadlineMs: 5_000 })) as unknown[][];
+    const us = log
+      .filter((e) => /^eval/i.test(String((e[3] as unknown[])[0])))
+      .map((e) => Number(e[2]))
+      .sort((a, b) => a - b);
+    expect(us.length).toBeGreaterThanOrEqual(30);
+    console.info(JSON.stringify({ openCalls: us.length, medianUs: us[Math.floor(us.length / 2)], maxUs: us.at(-1) }));
+    expect(us[Math.floor(us.length / 2)]).toBeLessThan(2_000);
+  } finally {
+    await redis.command(['CONFIG', 'SET', 'slowlog-log-slower-than', '10000'], { deadlineMs: 5_000 });
+  }
 });
 
 pidTransitionEntryCases('Valkey Lua', valkeyWorld);

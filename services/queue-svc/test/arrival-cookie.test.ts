@@ -9,6 +9,7 @@ import { MemoryEntryStore, MemoryEventSchedules } from '../src/modules/entry/ada
 import type { ArrivalSignals } from '../src/modules/entry/domain/ports.js';
 import { EnterQueue } from '../src/modules/entry/application/enter-queue.js';
 import { PENDING_TTL_MS } from '../src/modules/entry/domain/queue.js';
+import { arrivals, lostOrder } from './arrival-order.js';
 import { ACCOUNT, DEVICE, newEvent, newRequest, openSchedule, preverifyToken, tokens } from './support.js';
 
 const KEY = 'K'.repeat(43);
@@ -22,6 +23,10 @@ test('[Q-T16] Lua의칸상수는_domain값과같다(측정도구가Lua파일을�
   expect([lua.ARRIVAL_SLOT_MS, lua.ARRIVAL_CLOSE_AFTER_MS, lua.ARRIVAL_FUTURE_MS, lua.ARRIVAL_WINDOW_SLOTS, lua.ARRIVAL_CARVE_MAX]).toEqual([domain.ARRIVAL_SLOT_MS, domain.ARRIVAL_CLOSE_AFTER_MS, domain.ARRIVAL_FUTURE_MS, domain.ARRIVAL_WINDOW_SLOTS, domain.ARRIVAL_CARVE_MAX]);
   // 한 Lua에서 떼는 양은 RB-05가 건너뛰는 양보다 작아야 잃은 칸의 번호가 건너뛴 구간 안에 든다(ADR-0223 결정 6)
   expect(domain.ARRIVAL_CARVE_MAX).toBeLessThan(domain.RB05_SKIP_BASE);
+  expect([lua.ARRIVAL_QUIET_SIZE, lua.ARRIVAL_FAR_SIZE, lua.ARRIVAL_NEAR_SLOTS, lua.ARRIVAL_QUIET_USED_MAX]).toEqual([domain.ARRIVAL_QUIET_SIZE, domain.ARRIVAL_FAR_SIZE, domain.ARRIVAL_NEAR_SLOTS, domain.ARRIVAL_QUIET_USED_MAX]);
+  // 앞 칸(닫는 20초 + 앞설 수 있는 5초)을 모두 떼고도 한 호출 안에서 첫 칸을 온전히 뗀다(ADR-0724)
+  const openSlots = (domain.ARRIVAL_CLOSE_AFTER_MS + domain.ARRIVAL_FUTURE_MS) / domain.ARRIVAL_SLOT_MS;
+  expect((openSlots - domain.ARRIVAL_NEAR_SLOTS) * domain.ARRIVAL_FAR_SIZE + domain.ARRIVAL_NEAR_SLOTS * domain.ARRIVAL_QUIET_SIZE + domain.ARRIVAL_SLOT_INITIAL).toBeLessThanOrEqual(domain.ARRIVAL_CARVE_MAX);
   expect([lua.ARRIVAL_CARVE_WINDOW_MS, lua.ARRIVAL_CARVE_WINDOW_MAX]).toEqual([domain.ARRIVAL_CARVE_WINDOW_MS, domain.ARRIVAL_CARVE_WINDOW_MAX]);
 });
 
@@ -59,6 +64,31 @@ describe('다시 보내기 분포와 칸 닫기(Q-T16)', () => {
 
   test('[Q-T16] 칸을닫는시간은_다시보내기최댓값(15초×1.2)에왕복여유를더한값보다길다', () => {
     expect(domain.ARRIVAL_CLOSE_AFTER_MS).toBeGreaterThanOrEqual(15_000 * 1.2 + 500);
+  });
+
+  // 고치기 전에는 초당 2명에서 79%, 20명에서 19%가 순서를 잃었다(ADR-0659 '남은 문제')
+  test.each([
+    { perSec: 0.1, seconds: 600 },
+    { perSec: 2, seconds: 120 },
+    { perSec: 20, seconds: 60 },
+    { perSec: 200, seconds: 30 },
+    { perSec: 2_000, seconds: 12 },
+  ])('[Q-T16] 초당 $perSec명이와도_칸순서를잃는사람은1%이하다(ADR-0724)', async ({ perSec, seconds }) => {
+    const t0 = Date.UTC(2026, 10, 9, 2, 0, 0);
+    const clock = fakeClock({ now: t0 });
+    const store = new MemoryEntryStore(clock);
+    const eventId = newEvent();
+    const people: { slot: number; seq: number; path?: string }[] = [];
+    for (const p of arrivals(perSec, seconds, t0)) {
+      if (p.at > clock.now()) clock.advance(p.at - clock.now());
+      const [r] = await store.numberBatch({ eventId, expireAtMs: t0 + 86_400_000, items: [{ arrivalSlot: p.slot }] });
+      if (r!.kind !== 'NUMBERED') throw new Error(`번호를 받지 못했다: ${r!.kind}`);
+      people.push({ slot: p.slot, seq: r!.seq, ...(r!.arrival ? { path: r!.arrival } : {}) });
+    }
+    expect(people.length).toBeGreaterThan(perSec * seconds * 0.5);
+    expect(new Set(people.map((p) => p.seq)).size).toBe(people.length);
+    expect(people.filter((p) => p.path === 'late')).toEqual([]);
+    expect(lostOrder(people) / people.length).toBeLessThanOrEqual(0.01);
   });
 
   test('[Q-T16] 쿠키받은요청이0~15초흩어져와도_닫힌뒤온비율은1%이하_넘침5%이하_쓰지않은번호절반이하다', async () => {
@@ -168,8 +198,9 @@ describe('진입에서 쿠키 받기', () => {
     const t = clock.now();
     const a = await go(cookie({ e: eventId, t, rid: 'a' }));
     const b = await go(cookie({ e: eventId, t: t + 50, rid: 'b' }));
-    expect(a).toMatchObject({ kind: 'TICKET', seq: 1 });
-    expect(b).toMatchObject({ kind: 'TICKET', seq: 2 });
+    // 처음 연 칸 앞의 열린 칸 200개를 10개씩 먼저 뗐다(ADR-0724)
+    expect(a).toMatchObject({ kind: 'TICKET', seq: 2_001 });
+    expect(b).toMatchObject({ kind: 'TICKET', seq: 2_002 });
     expect(signals.cookie).toEqual(['ok', 'ok']);
     expect(signals.number).toEqual(['slot', 'slot']);
   });
@@ -197,9 +228,10 @@ describe('진입에서 쿠키 받기', () => {
     const c = cookie({ e: eventId, t: clock.now(), rid: 'same' });
     const a = await go(c);
     const b = await go(c);
-    expect(a).toMatchObject({ seq: 1 });
-    // 뒤 사람은 칸이 아니라 카운터 끝이다: 칸 크기 10을 떼었으므로 11번이다
-    expect(b).toMatchObject({ seq: 11 });
+    // 앞의 열린 칸 200개를 10개씩 먼저 뗐다(ADR-0724)
+    expect(a).toMatchObject({ seq: 2_001 });
+    // 뒤 사람은 칸이 아니라 카운터 끝이다: 칸 크기 10을 떼었으므로 2,011번이다
+    expect(b).toMatchObject({ seq: 2_011 });
     expect(signals.cookie).toEqual(['ok', 'reused']);
   });
 
@@ -224,7 +256,7 @@ describe('진입에서 쿠키 받기', () => {
     expect(signals.cookie).toEqual(['unavailable']);
     expect(signals.number).toEqual([]);
     store.claimArrival = real;
-    expect(await go(c, undefined, pid, requestId)).toMatchObject({ kind: 'TICKET', seq: 1 });
+    expect(await go(c, undefined, pid, requestId)).toMatchObject({ kind: 'TICKET', seq: 2_001 });
     expect(signals.number).toEqual(['slot']);
   });
 

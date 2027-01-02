@@ -3,7 +3,7 @@
 import type { Clock } from '@peaket/platform';
 import type { ShuffleGroup } from '@peaket/shuffle';
 import type { BatchedEntry, BatchOutcome, CommitRecord, EntryStore, EventSchedules, LobbyWindow, NumberBatchInput, NumberInput, NumberResult, Rb05Confirm, Rb05Input, Rb05Result, PreemptResult, RecordedEntry, RecordResult, ShuffleCommitStore } from '../domain/ports.js';
-import { ARRIVAL_CARVE_MAX, ARRIVAL_CARVE_WINDOW_MAX, ARRIVAL_CARVE_WINDOW_MS, ARRIVAL_CLOSE_AFTER_MS, ARRIVAL_FUTURE_MS, ARRIVAL_SLOT_INITIAL, ARRIVAL_SLOT_MS, ARRIVAL_WINDOW_SLOTS, BATCH_NO, type EventSchedule, type HeldRecord, parseHeld, type ReasonCategory, REASONS } from '../domain/queue.js';
+import { ARRIVAL_CARVE_MAX, ARRIVAL_CARVE_WINDOW_MAX, ARRIVAL_CARVE_WINDOW_MS, ARRIVAL_CLOSE_AFTER_MS, ARRIVAL_FAR_SIZE, ARRIVAL_FUTURE_MS, ARRIVAL_NEAR_SLOTS, ARRIVAL_QUIET_SIZE, ARRIVAL_QUIET_USED_MAX, ARRIVAL_SLOT_INITIAL, ARRIVAL_SLOT_MS, ARRIVAL_WINDOW_SLOTS, BATCH_NO, type EventSchedule, type HeldRecord, parseHeld, type ReasonCategory, REASONS } from '../domain/queue.js';
 
 const RECORDED = /^(\d+):(\d+):([^:]+):([^:]*):([^:]*)(?::[0-9a-f]*)?$/;
 const BATCHED = /^BATCH:1:([0-9a-f]+):([^:]+):([^:]*):([^:]*)$/;
@@ -232,13 +232,16 @@ export class MemoryEntryStore implements EntryStore {
       st.cw = cw;
       st.cn = 0;
     }
+    // 아직 닫히지 않은 가장 앞 칸
+    const oldestOpen = Math.max(Math.floor((now - ARRIVAL_CLOSE_AFTER_MS) / ARRIVAL_SLOT_MS), st.closed + 1, st.lost + 1);
+    const asked = i.items.filter((it, idx) => !denied.has(idx) && it.arrivalSlot !== undefined).length;
     const out: (NumberResult | null)[] = i.items.map((it, idx) => {
       const why = denied.get(idx);
       if (why) return { kind: 'ELIGIBILITY_REQUIRED', cause: why };
       const k = it.arrivalSlot;
       if (k === undefined) return null;
       if (!isSlotOpen(st, k, now)) return { kind: 'NUMBERED', seq: 0, gen, arrival: 'late' };
-      this.#carve(i.eventId, st, k, gen, initial, carved);
+      this.#carve(i.eventId, st, k, gen, initial, carved, { oldestOpen, asked });
       const s = st.slots.get(k);
       if (!s) return { kind: 'NUMBERED', seq: 0, gen, arrival: 'late' };
       if (s.used >= s.size) return { kind: 'NUMBERED', seq: 0, gen, arrival: 'overflow' };
@@ -260,39 +263,59 @@ export class MemoryEntryStore implements EntryStore {
     return s;
   }
 
-  /** k칸까지 차례로 뗀다. 처음 100칸은 첫 크기, 그 뒤는 직전 100칸이 쓴 번호 최댓값 × 1.5. 직전 칸이 모두 비면 빈 칸을 건너뛰고 k를 새 첫 칸으로 삼아 첫 크기로 다시 뗀다. 한 번에 떼는 양은 ARRIVAL_CARVE_MAX까지, 시간 창 하나에서는 ARRIVAL_CARVE_WINDOW_MAX까지다 */
-  #carve(eventId: string, st: ArrivalState, k: number, gen: number, initial: number, carved: { n: number }): void {
+  /** k칸까지 차례로 뗀다. 처음 100칸은 첫 크기, 그 뒤는 직전 100칸이 쓴 번호 최댓값 × 1.5. 직전 칸이 모두 비면 닫힌 빈 칸을 건너뛰고 k를 새 첫 칸으로 삼아 첫 크기로 다시 뗀다. 처음 열 때와 다시 열 때는 k보다 앞의 열린 칸을 작은 크기로 먼저 뗀다(ADR-0724). 한 번에 떼는 양은 ARRIVAL_CARVE_MAX까지, 시간 창 하나에서는 ARRIVAL_CARVE_WINDOW_MAX까지다 */
+  #carve(eventId: string, st: ArrivalState, k: number, gen: number, initial: number, carved: { n: number }, { oldestOpen, asked }: { oldestOpen: number; asked: number }): void {
+    let fresh = st.next === undefined;
     if (st.next === undefined) {
-      st.next = k;
+      st.next = Math.min(oldestOpen, k);
+      if (st.closed === -1) st.closed = st.next - 1;
       st.first = k;
       st.gen = gen;
     }
     if (k < st.next) return;
     let j = st.next;
+    const quiet = k > j && !fresh && usedPeakBefore(st, j) + asked < ARRIVAL_QUIET_USED_MAX;
     while (j <= k && carved.n < ARRIVAL_CARVE_MAX && st.cn < ARRIVAL_CARVE_WINDOW_MAX) {
       let desired = initial;
+      let reopen = fresh;
+      fresh = false;
       if (j - st.first! >= ARRIVAL_WINDOW_SLOTS) {
         desired = Math.ceil(usedPeakBefore(st, j) * 1.5);
         if (desired === 0) {
-          // 첫 칸을 옮기기 전에 닫힘 표시가 없으면 옛 첫 칸 앞으로 적는다(Lua의 HSETNX closed_upto와 같다)
-          if (st.closed === -1) st.closed = st.first! - 1;
-          j = k;
-          st.first = k;
           desired = initial;
+          reopen = true;
         }
       }
+      if (reopen) {
+        const from = Math.min(Math.max(j, oldestOpen), k);
+        const near = Math.max(from, k - ARRIVAL_NEAR_SLOTS);
+        const nearSize = Math.min(ARRIVAL_QUIET_SIZE, initial);
+        const farSize = Math.min(ARRIVAL_FAR_SIZE, initial);
+        // 앞 칸까지 함께 뗄 몫이 이 창에 없으면 아무것도 옮기지 않고 다음 창이 다시 연다
+        if (st.cn > 0 && (near - from) * farSize + (k - near) * nearSize + desired > Math.min(ARRIVAL_CARVE_MAX - carved.n, ARRIVAL_CARVE_WINDOW_MAX - st.cn)) break;
+        // 첫 칸을 옮기기 전에 닫힘 표시가 없으면 옛 첫 칸 앞으로 적는다(Lua의 HSETNX closed_upto와 같다)
+        if (st.closed === -1) st.closed = st.first! - 1;
+        for (let s = from; s < k; s++) this.#cutSlot(eventId, st, s, s < near ? farSize : nearSize, carved);
+        j = k;
+        st.first = k;
+      }
+      if (quiet && j < k) desired = Math.min(desired, ARRIVAL_QUIET_SIZE);
       // 이 호출과 이 시간 창의 남은 몫. 이 창에서 이미 뗐는데 남은 몫보다 크면 칸을 자르지 않고 멈춘다. 다음 호출이나 다음 창이 온전한 크기로 뗀다. 새 창의 첫 칸만 호출 상한까지 줄인다
       const room = Math.min(ARRIVAL_CARVE_MAX - carved.n, ARRIVAL_CARVE_WINDOW_MAX - st.cn);
-      if (st.cn > 0 && desired > room) break;
-      const size = Math.min(desired, room);
-      const base = (this.#seq.get(eventId) ?? 0) + 1;
-      st.slots.set(j, { base, size, used: 0 });
-      this.#seq.set(eventId, base + size - 1);
-      carved.n += size;
-      st.cn += size;
+      if (st.cn > 0 && desired > room && !reopen) break;
+      this.#cutSlot(eventId, st, j, Math.min(desired, room), carved);
       j++;
     }
     st.next = j;
+  }
+
+  /** 칸 하나의 번호 구간을 카운터 끝에서 뗀다 */
+  #cutSlot(eventId: string, st: ArrivalState, slot: number, size: number, carved: { n: number }): void {
+    const base = this.#seqOf(eventId) + 1;
+    st.slots.set(slot, { base, size, used: 0 });
+    this.#seq.set(eventId, base + size - 1);
+    carved.n += size;
+    st.cn += size;
   }
 
   async claimArrival(i: { eventId: string; reqId: string; requestId: string; ttlMs: number }): Promise<boolean> {
