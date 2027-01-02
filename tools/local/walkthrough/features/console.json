@@ -193,5 +193,6 @@
  {"id": "console.role.cs", "name": "CS 담당자와 책임자의 메뉴", "screen": "역할별 차이"},
  {"id": "console.cs.payer", "name": "건에서 결제자 이름·전화 열람", "screen": "CS 처리함 /cs/inbox"},
  {"id": "console.cs.payer-request", "name": "건에서 승인 업무 만들기", "screen": "CS 처리함 /cs/inbox"},
- {"id": "console.cmd.target-cut", "name": "정한 인원을 시스템이 줄였다는 배너", "screen": "운영 명령 /commands", "skip": "허용 실패가 실제로 빨리 줄어 경보가 울려야 나온다. 로컬에는 그 경보를 내는 도구가 없어 화면 시험(SCR-030-cut)으로 본다"}
+ {"id": "console.cs.reissue", "name": "미발권 건에서 다시 발권", "screen": "CS 처리함 /cs/inbox"},
+ {"id": "console.cmd.target-cut", "name": "정한 인원을 시스템이 줄였다는 배너", "screen": "운영 명령 /commands"}
 ]

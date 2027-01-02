@@ -2,10 +2,13 @@
 import { BoxOffice, saleEndsAtMs, staffDevice } from '../../../flows/lib/box-office.mjs';
 import { requestEventChange } from '../../../flows/lib/event-change.mjs';
 import { simulatorOf, useSimulator } from '../../../flows/lib/payment.mjs';
+import { publishedSeats, waitForOpen } from '../../../flows/lib/event.mjs';
+import { createFan } from '../../../flows/lib/fan.mjs';
+import { startPurchase, submitPayment, waitForTickets } from '../../../flows/lib/purchase.mjs';
 import { lit, URLS } from '../../../flows/lib/stage.mjs';
-import { waitUntilTime } from '../../../flows/lib/wait.mjs';
+import { waitFor, waitUntilTime } from '../../../flows/lib/wait.mjs';
 import { untilNextCode } from '../../lib/actors.mjs';
-import { asAdmin, consoleActor, kstInput, ownShow, soldShow, tag, WHO } from '../../lib/consoles.mjs';
+import { asAdmin, consoleActor, kstInput, localTool, ownShow, soldShow, tag, WHO } from '../../lib/consoles.mjs';
 import { reauthOnScreen } from '../../lib/console-ui.mjs';
 import { expectText } from '../../lib/expect.mjs';
 
@@ -20,6 +23,24 @@ async function openSeeded(ctx, p, kind) {
 }
 
 const MINUTE = 60_000;
+
+/** 결제는 됐는데 발권이 거절된 주문. 구매 서버가 스스로 연 처리함의 건을 돌려준다 */
+async function unissuedOrder(ctx, title) {
+  const { stage, recorder, cleanup } = ctx;
+  const show = await ownShow(ctx, title);
+  const simulator = simulatorOf(stage);
+  useSimulator(stage, recorder, show.eventId);
+  localTool(ctx, 'dev-ticket-issue.mjs', show.eventId, 'refuse');
+  cleanup(async () => localTool(ctx, 'dev-ticket-issue.mjs', show.eventId, 'normal'));
+  const fan = await createFan(stage, 'video');
+  await waitForOpen(fan.client, show);
+  const [seat] = await publishedSeats(fan.client, show.eventId);
+  const session = await startPurchase(fan, show.eventId);
+  const { holdId } = await session.hold([seat.seatId]);
+  const { orderId } = await submitPayment({ session, simulator, holdId });
+  const opened = await waitFor('처리함의 미발권 건', async () => stage.rows('ops', `select id from cs_case where kind = 'TICKET_NOT_ISSUED' and target_ref = ${lit(orderId)}`)[0], { timeoutMs: 2 * MINUTE });
+  return { show, fan, caseId: opened.id };
+}
 
 /** 이 흐름의 매표소에서 판 종이 표 두 장. 매표소는 온라인 판매가 끝나야 열려 10분 남짓 걸린다 */
 async function paperSale(ctx, title) {
@@ -149,15 +170,13 @@ export default [
     id: 'C51-case-payer',
     app: 'console',
     title: '처리함의 건을 떠나지 않고 결제자에게 연락하고 환불을 요청한다',
-    waitsFor: '실제 주문이 대상인 미발권·과금 건(시드의 건은 주문이 없어 결제자를 찾지 못한다)',
+    waitsFor: '발권을 거절하게 하는 도구(dev-ticket-issue.mjs)',
     async run(ctx) {
-      const { recorder, stage } = ctx;
-      const cases = stage.rows('ops', `select id, target_ref as "orderId" from cs_case where kind in ('TICKET_NOT_ISSUED', 'CHARGED_ON_CLOSED_ORDER') and status <> 'RESOLVED' order by created_at desc limit 50`);
-      const real = cases.find((c) => stage.rows('purchase', `select 1 as found from purchase_order where id::text = ${lit(c.orderId)}`).length > 0);
-      if (real === undefined) throw new Error('실제 주문이 대상인 건이 없습니다');
+      const { recorder } = ctx;
+      const { show, fan, caseId } = await unissuedOrder(ctx, '표가 나오지 않은 공연');
       const agent = await consoleActor(ctx, 'CS 담당자', WHO.csAgent);
       await recorder.step(agent, '건을 떠나지 않고 결제자의 연락처를 사유를 남기고 연다', async (p) => {
-        await p.goto(`${URLS.console}/cs/inbox/${real.id}`);
+        await p.goto(`${URLS.console}/cs/inbox/${caseId}`);
         const payer = p.getByRole('region', { name: '결제자' });
         await payer.getByRole('button', { name: '이름·전화 열람' }).click();
         const d = p.getByRole('dialog', { name: '가린 값 열람' });
@@ -171,6 +190,12 @@ export default [
         await expectText(d, /남은|환급/);
         await d.getByRole('button', { name: '취소' }).click();
       }, { covers: ['console.cs.payer-request'] });
+      localTool(ctx, 'dev-ticket-issue.mjs', show.eventId, 'normal');
+      await recorder.step(agent, '발권이 막힌 원인이 풀려 다시 발권을 요청한다', async (p) => {
+        await p.getByRole('button', { name: '다시 발권' }).click();
+        await expectText(p, '다시 발권을 요청했습니다');
+      }, { covers: ['console.cs.reissue'] });
+      await waitForTickets(fan, show.eventId, 1);
     },
   },
   {

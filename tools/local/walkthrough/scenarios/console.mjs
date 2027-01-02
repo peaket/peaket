@@ -1,11 +1,10 @@
 // 관제 콘솔의 사용자 흐름
-import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
 import { createSellableEvent } from '../../flows/lib/event.mjs';
 import { loginAdmin, signOutAdmin } from '../../flows/lib/admin.mjs';
 import { URLS } from '../../flows/lib/stage.mjs';
 import { adminActor, adminEmail, adminSecrets, untilNextCode } from '../lib/actors.mjs';
 import { loginOnScreen, reauthOnScreen } from '../lib/console-ui.mjs';
+import { localTool } from '../lib/consoles.mjs';
 import { expectText } from '../lib/expect.mjs';
 import { keepAccount, newPassword } from '../lib/new-admin.mjs';
 import admin from './console/admin.mjs';
@@ -22,8 +21,6 @@ const SPARE = 'v-viewer';
 /** 부정 거래 조사관으로 지정된 시드 총괄 책임자와, 그가 요청한 조치를 승인할 다른 총괄 책임자 */
 const INVESTIGATOR = 'second-commander';
 
-/** 서버 폴더의 로컬 도구. 일부러 상황을 만든다(ADR-0728) */
-const localTool = ({ stage }, script, ...args) => execFileSync(process.execPath, [join(stage.serverRoot, 'tools', 'local', script), ...args], { cwd: stage.serverRoot, stdio: 'ignore' });
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
 const kstInput = (ms) => new Date(ms + 9 * 3_600_000).toISOString().slice(0, 16);
 
