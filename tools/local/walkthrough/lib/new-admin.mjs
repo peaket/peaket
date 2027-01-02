@@ -57,7 +57,7 @@ export async function inviteAdmin(stage, inviter, { email, displayName, role, pr
 
 /**
  * 초대 수락 화면의 네 단계. step을 주면 영상 단계로 남기고, 아니면 준비로 조용히 한다.
- * 비밀번호는 가린 채 넣고, 설정 키는 화면에 펼치지 않고 등록 답에서 읽는다(영상에 글자로 남지 않는다)
+ * 비밀번호는 가린 채 넣고, 설정 키는 화면에 펼치지 않고 등록 답에서 읽는다. QR과 복구 코드는 촬영기가 흐린다(recorder.mjs)
  */
 export async function acceptInvitation({ actor, stage, key, email, role, link, step = (_title, act) => act(actor.page) }) {
   const isPartner = PARTNER_ROLES.includes(role);
@@ -93,8 +93,6 @@ export async function acceptInvitation({ actor, stage, key, email, role, link, s
   await step('복구 코드 10개를 보관하고 계정을 활성화한다', async () => {
     const list = p.getByRole('list', { name: '복구 코드' });
     recoveryCodes = await list.getByRole('listitem').allInnerTexts();
-    // 코드는 이 계정의 비밀이라 영상에서는 흐리게 둔다
-    await list.evaluate((e) => { e.style.filter = 'blur(6px)'; });
     await p.getByRole('checkbox').check();
     await p.getByRole('button', { name: '계정 활성화하기' }).click();
     await p.getByText('계정을 활성화했습니다').waitFor();

@@ -11,12 +11,12 @@ import { SCREEN } from './recorder.mjs';
 export const browserCookies = (client, host = 'localhost') =>
   client.cookieEntries().map(([name, value]) => ({ name, value, domain: host, path: '/', secure: name.startsWith('__'), httpOnly: true, sameSite: 'Lax' }));
 
-/** 이 화면에 그 사람의 패스키를 넣는다. 지문 대신 저절로 답한다(로컬 전용) */
-export async function addPasskey(actor, passkey) {
+/** 이 화면에 그 사람의 패스키를 넣는다. 지문 대신 저절로 답한다(로컬 전용). 기기에 든 인증기는 브라우저마다 하나라 두 번째는 꽂는 보안 키(usb)로 넣는다 */
+export async function addPasskey(actor, passkey, { transport = 'internal' } = {}) {
   const cdp = await actor.context.newCDPSession(actor.page);
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+    options: { protocol: 'ctap2', transport, hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
   });
   if (passkey) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential: virtualCredential(passkey, Date.now()) });
 }
@@ -36,10 +36,15 @@ export function adminSecrets(stage, accountKey) {
 
 export const adminEmail = (stage, accountKey) => emailOf(stage, accountKey);
 
-/** 그 계정이 지금 쓸 수 있는 인증 앱 코드. 같은 30초 칸의 코드는 한 번만 되므로 필요하면 다음 칸까지 기다린다 */
-export async function freshCode(stage, accountKey) {
+/** 다음 인증 앱 코드를 쓸 수 있을 때까지 단계 밖에서 기다린다. 그래야 영상에 멈춘 화면이 담기지 않는다 */
+export async function untilNextCode(stage, accountKey) {
   const [row] = stage.rows('identity', `select coalesce(totp_last_step, 0) as last from admin_account where email = ${lit(adminEmail(stage, accountKey))}`);
   await waitUntilTime(nextTotpAt(Number(row?.last ?? 0), Date.now()));
+}
+
+/** 그 계정이 지금 쓸 수 있는 인증 앱 코드. 같은 30초 칸의 코드는 한 번만 되므로 필요하면 다음 칸까지 기다린다 */
+export async function freshCode(stage, accountKey) {
+  await untilNextCode(stage, accountKey);
   return totpAt(adminSecrets(stage, accountKey).totpSeed);
 }
 

@@ -37,6 +37,19 @@ function showPointer() {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', ready); else ready();
 }
 
+/**
+ * 영상에 읽히면 안 되는 것과 제품 화면이 아닌 것. 인증 앱 QR은 글자가 아니어도 시드를 담고 있어 흐린다.
+ * 화면 상태 고르기는 개발 서버에만 있는 판이다
+ */
+const VIDEO_CSS = `
+  [alt="인증 앱 등록 QR"], [aria-label^="인증 앱 등록 QR"], [aria-label="복구 코드"], [data-walkthrough-secret] { filter: blur(9px) !important; }
+  [aria-label="퍼블리싱 상태 고르기"] { display: none !important; }
+`;
+function addStyle(css) {
+  const add = () => { const e = document.createElement('style'); e.textContent = css; document.head.append(e); };
+  if (document.head) add(); else addEventListener('DOMContentLoaded', add);
+}
+
 export class Recorder {
   #browser;
   #actors = new Map();
@@ -66,6 +79,7 @@ export class Recorder {
     });
     if (cookies.length > 0) await context.addCookies(cookies);
     await context.addInitScript(showPointer);
+    await context.addInitScript(addStyle, VIDEO_CSS);
     const startedAt = Date.now();
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);

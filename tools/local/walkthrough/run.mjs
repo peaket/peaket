@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { openStage } from '../flows/lib/stage.mjs';
+import { attachAccounts } from './lib/new-admin.mjs';
 import { Recorder } from './lib/recorder.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -31,6 +32,9 @@ async function withTurn(run) {
   try { return await run(); } finally { release(); process.off('SIGINT', stop).off('SIGTERM', stop); }
 }
 
+/** 손동작 하나마다 쉬는 시간. 바로바로 누르면 창이 열렸다 닫히는 것이 영상에 보이지 않아 검수할 수 없다 */
+const HUMAN_PACE_MS = 300;
+
 const scenarios = [];
 for (const file of readdirSync(join(HERE, 'scenarios')).filter((f) => f.endsWith('.mjs')).sort()) {
   scenarios.push(...(await import(pathToFileURL(join(HERE, 'scenarios', file)).href)).default);
@@ -46,7 +50,8 @@ if (values.list) {
   const playwrightRoot = process.env.PEAKET_PLAYWRIGHT_ROOT ?? join(ROOT, 'tools', 'web-checks');
   const { chromium } = createRequire(join(playwrightRoot, 'package.json'))('@playwright/test');
   const stage = openStage(resolve(values['server-root']));
-  const browser = await chromium.launch({ headless: !values.headed });
+  attachAccounts(stage);
+  const browser = await chromium.launch({ headless: !values.headed, slowMo: HUMAN_PACE_MS });
   const failed = [];
   try {
     for (const s of chosen) await withTurn(async () => {

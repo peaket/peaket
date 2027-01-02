@@ -4,7 +4,7 @@ import { totpAt, demoUuid } from '../../demo-auth.mjs';
 import { webauthnAssertion } from '../../demo-proofs.mjs';
 import { Client } from './http.mjs';
 import { lit, URLS } from './stage.mjs';
-import { waitUntilTime } from './wait.mjs';
+import { waitFor, waitUntilTime } from './wait.mjs';
 
 const TOTP_STEP_MS = 30_000;
 /** 서버는 지금 칸의 코드만 받는다. 칸이 이만큼 안 남았으면 보내는 사이 넘어갈 수 있어 다음 칸을 쓴다 */
@@ -47,7 +47,15 @@ export async function loginAdmin(stage, accountKey) {
   const { base, origin, auth } = APPS[app];
   const client = new Client({ base, origin, refreshPath: `${auth}/access-tokens` });
   const { password } = stage.secrets.accounts[accountKey];
-  const first = await client.call(`${accountKey} 로그인(비밀번호)`, `POST ${auth}/sessions`, { body: { email: emailOf(stage, accountKey), password }, expected: [200, 401] });
+  // 429·503은 비밀번호를 보기 전에 돌려보낸 답이라(같은 계정의 로그인이 겹침, 저장소가 바쁨) 틀린 횟수로 세지 않는다. 이 둘만 다시 보낸다
+  const first = await waitFor(
+    `${accountKey} 로그인 차례`,
+    async () => {
+      const answer = await client.call(`${accountKey} 로그인(비밀번호)`, `POST ${auth}/sessions`, { body: { email: emailOf(stage, accountKey), password }, expected: [200, 401, 429, 503] });
+      return [429, 503].includes(answer.status) ? undefined : answer;
+    },
+    { timeoutMs: 60_000, everyMs: 5_000 },
+  );
   const loginStep = first.body?.loginStep ?? first.body?.challenge?.loginStep;
   if (loginStep === undefined) throw new Error(`${accountKey} 로그인이 비밀번호 단계에서 멈췄습니다: ${first.body?.title ?? first.status}. 다시 하면 계정이 잠길 수 있습니다`);
   await client.call(`${accountKey} 로그인(인증 앱)`, `POST ${auth}/sessions`, { body: { loginStep, code: await freshTotp(stage, accountKey) } });
