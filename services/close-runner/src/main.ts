@@ -1,18 +1,21 @@
 // close-runner 시작 파일(docs/features/analytics.md §3.2·§4.1, OPS-240, F-04-6). 쿠버네티스 CronJob(10분마다 [가정], 동시 실행 금지)이 부른다.
 //   node dist/main.js run-once [--now <ISO 시각>]   수집 폴더가 있으면 먼저 싣고, 마감 단계·매일 쌓기를 처리한다
 //   node dist/main.js load-ref --dir <폴더>          회차 기준 자료 파일만 싣는다
+//   node dist/main.js load-archive --event <회차 ID>  보관한 회차의 집계를 비교하려고 archive DB에 싣는다
 // 연결은 dbt 프로필과 같은 환경 변수(PEAKET_ANALYTICS_CLICKHOUSE_HOST·_PORT·_USER·_PASSWORD, _SECURE=true면 https)다. --now는 데모 시계·시험용이다.
 // 실패한 할 일이 하나라도 있으면 종료 코드 1(CronJob 실패 → 경보), 설정·인자 오류는 2다.
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { type ArchiveStore, archiveStoreFromEnv } from './archive-store.js';
 import { s3AggregateStore, writeBehaviorAggregates } from './behavior-aggregate.js';
-import { type ClickHouse, clickHouseHttp, type ParquetSource } from './clickhouse.js';
+import { type ClickHouse, clickHouseHttp, type ParquetSink, type ParquetSource } from './clickhouse.js';
 import { spawnDbt } from './dbt.js';
+import { archiveEvents, loadArchivedEvent } from './event-archive.js';
 import { loadIntakeDir } from './intake.js';
 import { intakeFromEnv, runIntake } from './intake-step.js';
-import { runOnce } from './runner.js';
+import { readCurrent, readRefs, runOnce } from './runner.js';
 import { parseHolidayCalendar } from './schedule.js';
 import { statisticsFromEnv } from './statistics.js';
 
@@ -51,6 +54,40 @@ async function aggregateBehavior(ch: ParquetSource, now: Date, env: NodeJS.Proce
   }
 }
 
+/** 끝난 회차의 집계를 보관한다. 실패하면 false이고, 다음 실행이 남은 회차와 표부터 다시 한다 */
+async function archive(ch: ClickHouse & ParquetSource, store: ArchiveStore, now: Date, holidays: ReadonlySet<string>): Promise<boolean> {
+  try {
+    const out = await archiveEvents({
+      ch,
+      store,
+      now,
+      holidays,
+      refs: await readRefs(ch),
+      current: await readCurrent(ch),
+      // 오류 글에는 주소가 들 수 있어 이름만 남긴다
+      onError: (eventId, e) => log({ kind: 'event-archive-failed', eventId, error: e instanceof Error ? e.name : 'unknown' }),
+    });
+    if (out.archived.length > 0) log({ kind: 'event-archive', eventIds: out.archived });
+    return out.failed === 0;
+  } catch (e) {
+    log({ kind: 'event-archive-failed', error: e instanceof Error ? e.name : 'unknown' });
+    return false;
+  }
+}
+
+/** load-archive: 보관한 회차 하나를 archive DB에 싣는다 */
+async function loadArchive(ch: ClickHouse & ParquetSink, argv: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
+  const eventId = arg(argv, '--event');
+  const { store, error } = archiveStoreFromEnv(env);
+  if (!eventId || !store) {
+    log({ kind: 'config-error', message: error ?? '--event와 보관 자리(PEAKET_CLOSE_ARCHIVE_BUCKET이나 _DIR)가 있어야 한다' });
+    return 2;
+  }
+  const out = await loadArchivedEvent({ ch, store, eventId });
+  log({ kind: 'event-archive-load', eventId, ...(out ?? { message: '보관한 집계가 없다' }) });
+  return out ? 0 : 1;
+}
+
 /** run-once: 수집 자리가 있으면 먼저 싣고, 마감 단계·매일 쌓기를 처리한다. 설정이 모자라면 아무것도 하지 않고 2를 돌려준다 */
 async function runClose(ch: ClickHouse & ParquetSource, argv: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
   const nowArg = arg(argv, '--now');
@@ -76,6 +113,11 @@ async function runClose(ch: ClickHouse & ParquetSource, argv: readonly string[],
     log({ kind: 'config-error', message: intake.error });
     return 2;
   }
+  const archiveTo = archiveStoreFromEnv(env);
+  if (archiveTo.error) {
+    log({ kind: 'config-error', message: archiveTo.error });
+    return 2;
+  }
   const loaded = intake.source ? await runIntake(intake.ch ?? ch, intake.source, log) : 'OK';
   // 수집을 읽지 못한 채 마감하면 빠진 원천이 빈 값으로 굳는다. 마감 상태를 바꾸지 않고 끝내면 다음 실행이 처음부터 다시 한다(analytics §4.2)
   if (loaded === 'UNAVAILABLE') return 1;
@@ -92,7 +134,8 @@ async function runClose(ch: ClickHouse & ParquetSource, argv: readonly string[],
   const closed = outcomes.every((o) => o.result === 'DONE');
   // 마감이 실패한 채 세면 덜 쌓인 실버가 그날의 끝 값으로 굳는다
   const aggregated = closed && (await aggregateBehavior(ch, fixed ?? new Date(), env));
-  return loaded === 'REJECTED' || !closed || !aggregated ? 1 : 0;
+  const archived = archiveTo.store ? await archive(ch, archiveTo.store, fixed ?? new Date(), holidays) : true;
+  return loaded === 'REJECTED' || !closed || !aggregated || !archived ? 1 : 0;
 }
 
 async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
@@ -109,8 +152,9 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<nu
     password: env.PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD!,
   });
   if (cmd === 'load-ref') return loadRef(ch, argv);
+  if (cmd === 'load-archive') return loadArchive(ch, argv, env);
   if (cmd !== 'run-once') {
-    log({ kind: 'usage', message: 'run-once [--now ISO] | load-ref --dir <폴더>' });
+    log({ kind: 'usage', message: 'run-once [--now ISO] | load-ref --dir <폴더> | load-archive --event <회차 ID>' });
     return 2;
   }
   return runClose(ch, argv, env);

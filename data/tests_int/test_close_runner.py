@@ -142,11 +142,11 @@ class CloseRunner(unittest.TestCase):
         return ['docker', 'run', '--rm', '--network', f'container:{self.container}', '--read-only', '--tmpfs', '/tmp', '--user', '1000:1000', '--cap-drop', 'ALL',
                 '-v', f'{self.intake}:/intake:ro', *[a for k, v in env.items() for a in ('-e', f'{k}={v}')], RUNNER_IMAGE, 'node', 'dist/main.js', 'run-once', '--now', iso(now)]
 
-    def run_once(self, now: datetime, dbt_bin: str | None = None) -> tuple[int, list[dict]]:
+    def run_once(self, now: datetime, dbt_bin: str | None = None, extra: dict[str, str] | None = None) -> tuple[int, list[dict]]:
         env = {**os.environ, 'PYTHONUTF8': '1', 'PEAKET_ANALYTICS_CLICKHOUSE_HOST': '127.0.0.1', 'PEAKET_ANALYTICS_CLICKHOUSE_PORT': str(self.port),
                'PEAKET_ANALYTICS_CLICKHOUSE_USER': USER, 'PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD': PASSWORD,
                'PEAKET_DBT_BIN': dbt_bin or DBT, 'PEAKET_DBT_PROJECT_DIR': str(DATA), 'PEAKET_CLOSE_INTAKE_DIR': self.intake,
-               'PEAKET_HOLIDAY_CALENDAR_FILE': self.holidays}
+               'PEAKET_HOLIDAY_CALENDAR_FILE': self.holidays, **(extra or {})}
         command = self.image_command(now, dbt_bin) if RUNNER_IMAGE else ['node', str(RUNNER), 'run-once', '--now', iso(now)]
         r = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, encoding='utf-8', timeout=1500)
         lines = [json.loads(l) for l in r.stdout.splitlines() if l.startswith('{')]
@@ -163,6 +163,52 @@ class CloseRunner(unittest.TestCase):
 
     def stage(self, e: str) -> str:
         return self.q(f"SELECT close_stage FROM gold.fct_event_summary WHERE event_id = '{e}' AND run_id = '{self.current(e)}'")[0][0]
+
+    def archive_of_finished_events(self):
+        """A-T19: 공연 뒤 마감까지 끝나고 7일이 지난 회차만 파일로 보관하고, 골드가 사라진 뒤에도 같은 값으로 읽는다(ADR-0726)"""
+        folder = Path(tempfile.mkdtemp(prefix='archive-'))
+        where = {'PEAKET_CLOSE_ARCHIVE_DIR': str(folder)}
+        archived = lambda lines: [i for l in lines if l.get('kind') == 'event-archive' for i in l['eventIds']]
+        # 7월 13일 9:55: M만 굳힐 때가 됐다(L은 R3 예정이 7월 6일 10시)
+        code, lines = self.run_once(datetime(2026, 7, 13, 9, 55, tzinfo=KST), extra=where)
+        self.assertEqual((code, archived(lines)), (0, [M]), lines)
+        code, lines = self.run_once(datetime(2026, 7, 13, 10, 5, tzinfo=KST), extra=where)
+        self.assertEqual((code, archived(lines)), (0, [L]), lines)
+        before = {p: p.stat().st_mtime_ns for p in folder.rglob('*') if p.is_file()}
+        code, lines = self.run_once(datetime(2026, 7, 14, 10, 5, tzinfo=KST), extra=where)
+        self.assertEqual((code, archived(lines)), (0, []))
+        self.assertEqual({p: p.stat().st_mtime_ns for p in folder.rglob('*') if p.is_file()}, before)
+        self.assertEqual([p.name for p in folder.rglob('*.tmp')], [])
+
+        manifest = json.loads((folder / 'manifest' / f'event_id={L}' / 'manifest.json').read_text(encoding='utf-8'))
+        run = self.current(L)
+        self.assertEqual(manifest['runId'], run)
+        files = {f['table']: f for f in manifest['files']}
+        self.assertEqual(sorted(files), [t for (t,) in self.q("SELECT table FROM system.columns WHERE database = 'gold' AND name = 'run_id' AND table IN (SELECT name FROM system.tables WHERE database = 'gold' AND engine LIKE '%MergeTree') AND table NOT IN ('current_run', 'close_run_log', 'archive_manifest') ORDER BY table")])
+        self.assertEqual(self.q(f"SELECT table_name, rows, sha256 FROM gold.archive_manifest WHERE event_id = '{L}' ORDER BY table_name"), [(t, files[t]['rows'], files[t]['sha256']) for t in sorted(files)])
+
+        # 골드를 비운 뒤 파일에서 되읽는다. 그 사이 더한 칸은 기본값이다
+        gold = lambda table, db: self.q(f"SELECT * EXCEPT (added_later) FROM {db}.{table} WHERE run_id = '{run}' ORDER BY ALL") if table == 'fct_sales_daily' else self.q(f"SELECT * FROM {db}.{table} WHERE run_id = '{run}' ORDER BY ALL")
+        self.ch.command('ALTER TABLE gold.fct_sales_daily ADD COLUMN added_later UInt64')
+        kept = {t: gold(t, 'gold') for t in files}
+        self.assertEqual({t: len(r) for t, r in kept.items()}, {t: f['rows'] for t, f in files.items()})
+        for t in files:
+            self.ch.command(f"ALTER TABLE gold.{t} DELETE WHERE run_id = '{run}' SETTINGS mutations_sync = 2")
+        self.ch.command('CREATE DATABASE IF NOT EXISTS archive')
+        load = lambda: subprocess.run(['node', str(RUNNER), 'load-archive', '--event', L], cwd=ROOT, capture_output=True, text=True, encoding='utf-8', timeout=300, env={
+            **os.environ, **where, 'PEAKET_ANALYTICS_CLICKHOUSE_HOST': '127.0.0.1', 'PEAKET_ANALYTICS_CLICKHOUSE_PORT': str(self.port), 'PEAKET_ANALYTICS_CLICKHOUSE_USER': USER, 'PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD': PASSWORD})
+        for _ in range(2):
+            r = load()
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual({t: gold(t, 'archive') for t in files}, kept)
+        self.assertEqual(self.q(f"SELECT DISTINCT added_later FROM archive.fct_sales_daily WHERE run_id = '{run}'"), [(0,)])
+
+        # 바뀐 파일은 싣지 않는다
+        self.ch.command('TRUNCATE TABLE archive.fct_sales_daily')
+        changed = folder / files['fct_sales_daily']['path']
+        changed.write_bytes(changed.read_bytes()[:-1] + b'x')
+        self.assertEqual(load().returncode, 1)
+        self.assertEqual(self.q('SELECT count() FROM archive.fct_sales_daily'), [(0,)])
 
     def test_long_sale_through_r3_and_statement_mismatch(self):
         # 오픈 첫날 L 판매 둘(토스), M 판매 하나(토스)와 M 정산서(판매 대금 100,001 → 1원 차이, A-T9)
@@ -246,6 +292,9 @@ class CloseRunner(unittest.TestCase):
         # 실행 기록: L은 R0·R1(실패)·R1·R2·매일 둘·R3, M은 R3
         log = self.q(f"SELECT stage, kind, result FROM gold.close_run_log WHERE event_id = '{L}' ORDER BY started_at, result DESC")
         self.assertEqual(log, [('R0', 'STAGE', 'DONE'), ('R1', 'STAGE', 'FAILED'), ('R1', 'STAGE', 'DONE'), ('R2', 'STAGE', 'DONE'), ('R2', 'DAILY', 'DONE'), ('R2', 'DAILY', 'DONE'), ('R3', 'STAGE', 'DONE')])
+
+        if not RUNNER_IMAGE:
+            self.archive_of_finished_events()
         print(f"[F-04-6] L: R0→R1(실패 뒤 다시)→R2→매일(F15 3석, F2 2석 동결)→90일 지움→매일(앞 판에서 3월 날 잇기)→R3 정산서 0원 차이, "
               f"판매 좌석 3·판매 금액 400,000; M: R3 정산서 1원 차이 → quality_failed sales_amount")
 
