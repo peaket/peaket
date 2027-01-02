@@ -5,8 +5,10 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { QuantityStepper } from '@/entities/cart';
-import { useShopCart, removeFromShopCart, setShopCartQuantity, shopCartGroupProblems, shopCartGroupTotal, shopCartGroups, shopCartLineMeta, shopCartLineProblem, shopCartSubtotal, updateShopCartLines, writeShopCheckoutSelection } from '@/entities/product/browser';
+import { useFanSession } from '@/entities/me';
+import { isShopCartOf, useShopCart, removeFromShopCart, setShopCartQuantity, shopCartGroupProblems, shopCartGroupTotal, shopCartGroups, shopCartLineMeta, shopCartLineProblem, shopCartSubtotal, updateShopCartLines, writeShopCheckoutSelection } from '@/entities/product/browser';
 import { CartThumbnail, productHref, won } from '@/entities/product';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import { fetchCartProduct } from '../api/product';
 import { refreshShopCartLines } from '../model/refresh';
 
@@ -14,6 +16,7 @@ const GROUP_CARD = 'card-flat col gap-4 px-4 py-4 md:px-5 md:py-5';
 
 export function ShopCartLive() {
   const lines = useShopCart();
+  const session = useFanSession();
   const groups = shopCartGroups(lines);
   const [notice, setNotice] = useState<{ text: string; tone: 'danger' | 'warning' } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -60,6 +63,7 @@ export function ShopCartLive() {
       return next;
     });
 
+  if (groups.length === 0 && !isShopCartOf(session)) return <PageLoadingSkeleton label="장바구니를 불러오는 중" />;
   if (groups.length === 0) {
     return (
       <div className="card-flat state" style={{ padding: '48px 20px' }} role="status">

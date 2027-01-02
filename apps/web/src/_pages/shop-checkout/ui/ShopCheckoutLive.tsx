@@ -10,9 +10,10 @@ import { MenuSelect } from '@peaket/ds/MenuSelect';
 import { contactBlockReason, useFanSession } from '@/entities/me';
 import { useAccountContact } from '@/features/account-contact';
 import { CartThumbnail, productBrokerNotice, won } from '@/entities/product';
-import { useShopCart, readShopCheckoutSelection, selectedShopCartLines, shopCartGroupProblems, shopCartGroupTotal, shopCartGroups, shopCartLineProblem, shopCartSubtotal, type ShopCartGroup } from '@/entities/product/browser';
+import { isShopCartOf, useShopCart, readShopCheckoutSelection, selectedShopCartLines, shopCartGroupProblems, shopCartGroupTotal, shopCartGroups, shopCartLineProblem, shopCartSubtotal, type ShopCartGroup } from '@/entities/product/browser';
 import { dateTimeText, parseTime, timeText } from '@/shared/lib/kst';
 import { isTossWidgetKey } from '@/shared/lib/toss-key';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import {
   SHOP_METHOD_LABEL,
   shopOrderOutcome,
@@ -412,6 +413,7 @@ export function ShopCheckoutLive({ groupId, pickedOnly = false }: ShopCheckoutLi
     // eslint-disable-next-line react-hooks/exhaustive-deps -- active가 준비 상태가 된 한 번만 이어 연다
   }, [active]);
 
+  if (groups.length === 0 && !isShopCartOf(session)) return <PageLoadingSkeleton label="장바구니를 불러오는 중" />;
   if (groups.length === 0) {
     return (
       <div className="card-flat state" style={{ padding: '48px 20px' }} role="status">

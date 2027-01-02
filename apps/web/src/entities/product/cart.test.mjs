@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import {
   addShopCartLine,
   addToShopCart,
+  isShopCartOf,
   pickupChoiceOf,
   readShopCart,
   removeShopCartLine,
@@ -197,4 +198,17 @@ test('장바구니에서 체크한 줄만 주문서로 넘긴다', () => {
   assert.deepEqual(selectedShopCartLines(lines, [lines[1].id]).map((l) => l.productId), [lightstick.id]);
   assert.deepEqual(selectedShopCartLines(lines, []), []);
   assert.equal(selectedShopCartLines(lines, [lines[0].id, '없는-줄']).length, 1);
+});
+
+test('LCH-150 로그인을 확인하는 동안과 계정 칸으로 바꾸기 전에는 장바구니가 비었다고 단정하지 않는다', () => {
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v), removeItem: (k) => void store.delete(k) };
+  const jimin = { status: 'member', me: { name: '지민' } };
+  syncShopCartOwner(null, storage);
+  assert.equal(isShopCartOf({ status: 'loading' }), false);
+  assert.equal(isShopCartOf(jimin), false, '아직 비로그인 칸을 보고 있다');
+  syncShopCartOwner('지민', storage);
+  assert.equal(isShopCartOf(jimin), true);
+  syncShopCartOwner(null, storage);
+  assert.equal(isShopCartOf({ status: 'guest' }), true);
 });

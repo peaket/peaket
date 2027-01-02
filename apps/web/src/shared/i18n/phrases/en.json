@@ -2753,6 +2753,7 @@
  "장바구니가 비어 있습니다": "Your cart is empty",
  "장바구니로 가기": "Go to cart",
  "장바구니로 가기<0/>": "Go to cart<0/>",
+ "장바구니를 불러오는 중": "Loading your cart",
  "장바구니에 담기": "Add to cart",
  "장바구니에 담았습니다": "Added to cart",
  "장바구니에서 고른 시간대 {0}": "Time slot chosen in the cart {0}",
