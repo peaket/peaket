@@ -4,6 +4,7 @@
 // 오류는 표(줄·칸·쉬운 문구)로 보이고 반영하지 않는다. SVG에서 읽지 않은 요소는 이름만 글자로 보인다(svg·foreignObject 요소를 문서에 넣지 않는다).
 // ok면 [에디터에 올리기]이고 지금 배치가 있으면 바꿀지 먼저 묻는다. 반영은 문서 바꾸기 명령 하나라 되돌릴 수 있다.
 import { type DragEvent, useRef, useState } from 'react';
+import { ProgressBar } from '@peaket/ds/ProgressBar';
 import { CSV_HEADER } from '../model/export';
 import { importFileProblem, type ImportFormat, type ImportRow, type ImportView } from '../model/import-check';
 import type { EditorStore } from '../model/store';
@@ -122,6 +123,7 @@ export function ImportDialog({ store, productionId, onClose, onApplied, onNotFou
             </p>
           ) : null}
         </div>
+        {busy ? <ProgressBar label="좌석맵 파일을 가져오는 중입니다" /> : null}
         {view && !view.ok ? <ImportErrors rows={view.rows} count={view.errorCount} /> : null}
         {view?.ok && !confirm ? (
           <ImportResult view={view} />

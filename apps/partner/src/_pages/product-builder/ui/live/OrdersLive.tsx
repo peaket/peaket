@@ -7,6 +7,7 @@ import { kstDate } from '@/shared/lib/kst';
 import { usePagedList } from '@/shared/lib/use-paged-list';
 import { EmptyCard, ErrorCard, LoadingCard } from '@/shared/ui/Async';
 import { ListRest, readCountText } from '@/shared/ui/ListRest';
+import { DailyOrders } from './DailyOrders';
 import { ProductionsReadState, useAllProductions } from './productions-read';
 import { SelectField } from './SelectField';
 
@@ -161,34 +162,7 @@ export function LiveOrdersSection() {
             <ListRest list={list} onMore={readMore} />
           </section>
 
-          <section className="col" style={{ gap: 10 }} aria-labelledby="h-o-d">
-            <h3 className="t-md fw-b" id="h-o-d">
-              일자별 주문
-            </h3>
-            <div className="table-wrap">
-              <table className="table dense">
-                <caption className="sr-only">일자별 주문 건수</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">날짜</th>
-                    <th scope="col" className="r">
-                      주문
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.firstPage.daily.map((d) => (
-                    <tr key={d.date}>
-                      <th scope="row" className="fw-m" style={{ background: 'transparent', fontSize: 13, color: 'var(--text)' }}>
-                        {d.date}
-                      </th>
-                      <td className="r">{n(d.orderCount)}건</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <DailyOrders days={list.firstPage.daily} />
         </>
       ) : null}
     </section>

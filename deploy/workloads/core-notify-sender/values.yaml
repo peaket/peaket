@@ -22,6 +22,7 @@
 # 실서비스 배포 전 남는 것(ADR-0420 남는 것 ①): 지금 dist/main.js는 API와 발송 워커를 함께 띄운다. 발송 전용 시작점과
 # DB 주소(core_notify 역할)·내부 토큰 같은 core-svc 공통 비밀의 배선이 생겨야 이 값 파일만으로 파드가 뜬다(F-09-2 몫).
 name: core-notify-sender
+namespace: core
 
 secretEnvFrom: core-notify-sender-secrets
 

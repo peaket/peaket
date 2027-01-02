@@ -26,13 +26,15 @@ const statementOf = (n) => ({
 });
 const file = () => new Response('a,b', { headers: { 'content-type': 'text/csv', 'content-disposition': "attachment; filename*=UTF-8''roster.csv" } });
 
-async function openScreen(t, routes = {}) {
+async function openScreen(t, routes = {}, options = {}) {
   const s = await openConsole(t, {
+    ...options,
     pathname: `/events/${P}/settlement`, params: { id: P }, module: '_pages/settlement/ui/SettlementPage.tsx',
     server: consoleServer({
       [`GET /v1/partner/productions/${P}`]: ok(DETAIL),
       [read(R1, 'settlements')]: ok([statementOf(1), statementOf(2)]),
       [read(R2, 'settlements')]: ok([]),
+      [`GET /v1/partner/productions/${P}/seatmap`]: ok({ version: 1, sections: [], priceTiers: [{ tierId: 'tier-r', name: 'R석', price: 110_000 }] }),
       [read(R1, 'attendees')]: roster(R1, '1열 11번'),
       [read(R2, 'attendees')]: roster(R2, '2열 22번'),
       [REAUTH]: ok({ next: 'DONE', reauthToken: 'reauth-for-test', factors: ['password', 'totp', 'passkey'], expiresInSeconds: 300 }),
@@ -233,4 +235,44 @@ test('FR-062 화면 ③ 이의를 보내는 동안에는 창을 닫을 수 없�
   assert.match(s.text(), /이의를 접수했습니다/);
   await s.change(byId(s, 'st-live-round'), R2);
   assert.ok(!s.text().includes('이의를 접수했습니다'));
+});
+
+test('SCR-027-roster-phone 휴대폰에서는 예매자 명단과 다운로드 이력을 아예 읽지 않고 큰 화면에서 보라고 한다', async (t) => {
+  const s = await openScreen(t, {}, { width: 390 });
+  const tab = (name) => s.click(s.all((n) => n.getAttribute('role') === 'tab' && nameOf(n) === name)[0]);
+  await tab('예매자 명단');
+  await s.until(() => s.text().includes('예매자 명단 보기와 내려받기는 태블릿이나 데스크톱에서 합니다'), '큰 화면 안내');
+  await tab('다운로드 이력');
+  await s.until(() => s.text().includes('다운로드 이력 보기는 태블릿이나 데스크톱에서 합니다'), '큰 화면 안내');
+  assert.deepEqual([calls(s, read(R1, 'attendees')).length, calls(s, `GET /v1/partner/events/${R1}/attendee-exports`).length], [0, 0]);
+});
+
+test('SCR-027-roster-filter ② 등급을 골라 찾으면 그 등급의 ID로 묻고, 예매번호를 일부만 적으면 묻지 않는다', async (t) => {
+  const s = await openRoster(t);
+  const asked = () => calls(s, read(R1, 'attendees')).length;
+  await s.until(() => s.text().includes('R석'), '등급 목록');
+  const before = asked();
+  await s.change(byId(s, 'roster-order'), '0190f3a1');
+  await s.click(s.button('찾기'));
+  await s.until(() => s.text().includes('예매번호를 빠짐없이 붙여 넣어 주세요'), '예매번호 안내');
+  assert.equal(asked(), before);
+  await s.change(byId(s, 'roster-order'), '');
+  await s.change(byId(s, 'roster-tier'), 'tier-r');
+  await s.click(s.button('찾기'));
+  await s.until(() => asked() > before, '다시 읽기');
+  assert.equal(new URLSearchParams(calls(s, read(R1, 'attendees')).at(-1).query).get('tier'), 'tier-r');
+});
+
+test('J-T26-progress ③ 명단을 받는 동안 받은 비율을 보이고, 다 받으면 사라진다', async (t) => {
+  let more;
+  const body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array(1)); more = () => (c.enqueue(new Uint8Array(3)), c.close()); } });
+  const s = await openRoster(t, { [EXPORT(R1)]: () => new Response(body, { headers: { 'content-type': 'application/pdf', 'content-length': '4' } }) });
+  const bar = () => s.all((n) => n.getAttribute('role') === 'progressbar' && n.getAttribute('aria-label') === '명단을 내려받는 중입니다')[0];
+  await openExport(s);
+  assert.equal(bar(), undefined);
+  await fillExport(s);
+  await go(s);
+  await s.until(() => bar()?.getAttribute('aria-valuenow') === '25', '받은 비율');
+  more();
+  await s.until(() => bar() === undefined, '끝');
 });

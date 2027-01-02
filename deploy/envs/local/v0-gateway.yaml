@@ -2,6 +2,7 @@
 # TLS 인증서·키와 공개키 목록(PEAKET_V0_TLS_CERT·PEAKET_V0_TLS_KEY·PEAKET_V0_GATEWAY_JWKS)은 Secret v0-gateway에만 있다.
 # 개인키(토큰 서명 키)는 클러스터에 두지 않는다(tools/local/v0-token.mjs가 이 PC에만 둔다).
 name: v0-gateway
+namespace: platform
 
 image:
   repository: peaket/v0-monolith

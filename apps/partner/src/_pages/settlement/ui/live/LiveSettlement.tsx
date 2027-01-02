@@ -68,7 +68,7 @@ function SettlementPanels({ detail, rounds, startRound }: { detail: PartnerProdu
       panels={{
         settle: <LiveSettlePanel rounds={rounds} startRound={startRound} />,
         summary: <LiveSummaryPanel productionId={detail.productionId} rounds={rounds} startRound={startRound} onOpenFraud={openFraud} />,
-        roster: <LiveRosterPanel eventName={detail.title} rounds={rounds} startRound={startRound} />,
+        roster: <LiveRosterPanel productionId={detail.productionId} eventName={detail.title} rounds={rounds} startRound={startRound} />,
         log: <LiveExportLogPanel eventName={detail.title} rounds={rounds} startRound={startRound} />,
         fraud: <LiveFraudPanel rounds={rounds} startRound={fraudRound ?? startRound} />,
       }}

@@ -5,6 +5,7 @@ import { type Clock, type Database, CLOCK, IdempotencyStore, INTERNAL_TOKEN, cre
 import { AlimtalkTemplates } from './application/alimtalk-templates.js';
 import { templateLedgerFromEnv } from './adapters/http-template-ledger.js';
 import { dnsLookup } from './adapters/dns-lookup.js';
+import { localWebhookReceiverFromEnv } from './adapters/local-webhook-receiver.js';
 import { Webhooks } from './application/webhooks.js';
 import { WebhookDispatcher } from './application/dispatcher.js';
 import { WEBHOOK_STORE, WEBHOOK_TRANSPORT, type WebhookStore, type WebhookTransport } from './domain/ports.js';
@@ -594,7 +595,7 @@ export class NotifyModule {
       ...(o.storage === 'memory' && o.catalog ? { catalog: o.catalog } : {}),
     });
     // 메모리 조립(시험·개발)은 이름을 실제로 풀지 않는다. 발송기도 조립되지 않아 바깥으로 나가지 않는다
-    const webhookLookup = o.fanNotify?.lookup ?? (o.storage === 'database' ? dnsLookup : undefined);
+    const webhookLookup = o.fanNotify?.lookup ?? (o.storage === 'database' ? (localWebhookReceiverFromEnv(env)?.lookup ?? dnsLookup) : undefined);
     const providers: Provider[] = [
       {
         provide: Webhooks,

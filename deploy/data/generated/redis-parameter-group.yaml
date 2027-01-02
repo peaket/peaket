@@ -18,6 +18,10 @@ aclUsers:
     keys:
       - ~q:{event:*}:elig:*
       - ~q:{event:*}:eligv:*
+      - ~q:{event:*}:cfg
+      - ~q:{event:*}:epoch
+      - ~q:{admission}:events
+      - ~reauth:jti:*
     commands:
       - +sadd
       - +srem
@@ -31,6 +35,14 @@ aclUsers:
       - +get
       - +set
       - +exists
+      - +evalsha
+      - +hget
+      - +hset
+      - +hgetall
+      - +pexpiretime
+      - +zadd
+      - +cluster|myid
+      - +cluster|info
   - name: ops-reader
     cluster: queue
     keys:

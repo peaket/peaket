@@ -111,6 +111,17 @@ export const EventReport = zod.object({
   "unlinkedSessions": zod.int().optional().describe('봇 판정과 이어지지 않은 구매 세션'),
   "totalSessions": zod.int().optional()
 }).optional().describe('봇 회고(FR-049). 사람이 확인한 표본으로 놓친 봇의 비율을 추정한다. 원천이 없는 칸은 없다'),
+  "stageTargets": zod.array(zod.object({
+  "journey": zod.string(),
+  "requestCount": zod.int(),
+  "failedCount": zod.int(),
+  "target": zod.number().optional().describe('목표 성공률(0~1)'),
+  "budgetUsed": zod.number().optional().describe('실패 ÷ 목표가 허용하는 실패. 1을 넘으면 목표를 놓쳤다')
+})).optional().describe('판매 시작 10분 전부터 60분 뒤까지 단계마다의 목표와 실패(ADR-0726). 지표에 회차가 없어 그 시간대의 서비스 전체 값이다. 기록이 없으면 비어 있다'),
+  "csCases": zod.array(zod.object({
+  "kind": zod.string().describe('CS 처리함 건 종류(CsCase.kind와 같다)'),
+  "count": zod.int()
+})).optional().describe('고객센터에 열린 건을 종류마다 센 수(많은 차례, ADR-0726). 회차를 아는 건만 센다. 운영 기록이 실리지 않아 셀 수 없으면 칸이 없다'),
   "appeals": zod.object({
   "openedCount": zod.int().optional(),
   "decidedCount": zod.int().optional(),

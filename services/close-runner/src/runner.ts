@@ -74,13 +74,13 @@ export async function readRefs(ch: ClickHouse): Promise<EventRef[]> {
   return rows.map((r) => ({ eventId: r.event_id, openAt: new Date(Number(r.open_ms)), startsAt: new Date(Number(r.starts_ms)) }));
 }
 
-interface Current {
+export interface Current {
   runId: string;
   stage: Stage;
 }
 
 /** 회차별 현재 판과 그 판의 마감 단계(없으면 아직 마감 전) */
-async function readCurrent(ch: ClickHouse): Promise<Map<string, Current>> {
+export async function readCurrent(ch: ClickHouse): Promise<Map<string, Current>> {
   const rows = await tryQuery<{ event_id: string; run_id: string; close_stage: string }>(
     ch,
     'SELECT event_id, run_id, close_stage FROM gold.fct_event_summary WHERE (event_id, run_id) IN (SELECT event_id, argMax(run_id, switched_at) FROM gold.current_run GROUP BY event_id)',

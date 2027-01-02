@@ -2,7 +2,7 @@
 // 정본: docs/lanes/handoff-2026-12-09.md §3 lane-sec ②,
 // packages/platform/src/telemetry-register.ts 7~8행(서비스 이름 없이는 OTel SDK를 켜지 않는다),
 // deploy/charts/peaket-service/templates/_helpers.tpl 130~131행(Deployment가 차트에서 받는 이름),
-// deploy/workloads/ops-svc/values.yaml 6행(서비스 이름 ops-svc).
+// 이름은 그 잡이 쓰는 이미지의 이름과 같다. 어느 서비스의 이미지인지는 아래 목록이 잡마다 정한다(적지 않으면 ops-svc).
 // deploy/jobs/*.yaml을 YAML로 해석해 command 배열에 @peaket/platform/telemetry/register가 든
 // CronJob 컨테이너를 찾고, 각 컨테이너의 OTEL_SERVICE_NAME 존재·값·중복을 본다.
 // Helm·Docker 없이 저장소 뿌리에서 돈다:
@@ -18,11 +18,13 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const JOBS_DIR = resolve(HERE, '..', '..', 'jobs');
 const TELEMETRY_PRELOAD = '@peaket/platform/telemetry/register';
 const ENV_NAME = 'OTEL_SERVICE_NAME';
-const SERVICE_NAME = 'ops-svc';
+const DEFAULT_SERVICE = 'ops-svc';
 
 // 계획 §1·§3.1의 대상 목록. 새 텔레메트리 잡이 생기거나 잡이 사라지면 ①이 먼저 실패해
 // 시험 범위가 바뀌었음을 알린다(0개를 찾고 조용히 통과하는 거짓 통과 방지).
 const EXPECTED = [
+  // 표를 쓰는 쪽은 trust-svc라 그 이미지로 돈다(ADR-0726 결정 5)
+  { file: 'asn-table-build.yaml', cronJob: 'asn-table-build', container: 'build', service: 'trust-svc' },
   { file: 'bot-review-assign.yaml', cronJob: 'bot-review-assign', container: 'assign' },
   { file: 'access-review.yaml', cronJob: 'access-review-sweep', container: 'access-review-sweep' },
   { file: 'access-log-purge.yaml', cronJob: 'access-log-purge', container: 'access-log-purge' },
@@ -103,7 +105,7 @@ function imageRepository(image) {
     .split(':')[0];
 }
 
-test('FIX-OTEL-CRON ① 텔레메트리를 켜는 CronJob 컨테이너는 열세 파일 열네 개다', () => {
+test('FIX-OTEL-CRON ① 텔레메트리를 켜는 CronJob 컨테이너는 열네 파일 열다섯 개다', () => {
   const found = scan();
   const expected = EXPECTED.map((item) => `${item.file} / ${item.cronJob} / ${item.container}`).sort();
   assert.deepEqual(
@@ -113,17 +115,17 @@ test('FIX-OTEL-CRON ① 텔레메트리를 켜는 CronJob 컨테이너는 열세
   );
   assert.equal(
     new Set(found.map((item) => item.file)).size,
-    13,
-    `텔레메트리 컨테이너가 있는 파일이 열셋이 아니다: ${[...new Set(found.map((item) => item.file))].join(', ')}`,
+    14,
+    `텔레메트리 컨테이너가 있는 파일이 열넷이 아니다: ${[...new Set(found.map((item) => item.file))].join(', ')}`,
   );
   assert.equal(
     new Set(found.map((item) => item.cronJob)).size,
-    14,
-    `텔레메트리 CronJob이 열넷이 아니다: ${[...new Set(found.map((item) => item.cronJob))].join(', ')}`,
+    15,
+    `텔레메트리 CronJob이 열다섯이 아니다: ${[...new Set(found.map((item) => item.cronJob))].join(', ')}`,
   );
 });
 
-test('FIX-OTEL-CRON ② 열네 컨테이너 모두 OTEL_SERVICE_NAME을 갖는다', () => {
+test('FIX-OTEL-CRON ② 열다섯 컨테이너 모두 OTEL_SERVICE_NAME을 갖는다', () => {
   const found = requireScope();
   const missing = found
     .filter((item) => entriesNamed(item.container, ENV_NAME).length === 0)
@@ -131,22 +133,24 @@ test('FIX-OTEL-CRON ② 열네 컨테이너 모두 OTEL_SERVICE_NAME을 갖는�
   assert.deepEqual(missing, [], `OTEL_SERVICE_NAME이 없는 컨테이너 ${missing.length}개:\n${missing.join('\n')}`);
 });
 
-test('FIX-OTEL-CRON ③ OTEL_SERVICE_NAME 값은 이미지 이름과 같은 ops-svc다', () => {
+test('FIX-OTEL-CRON ③ OTEL_SERVICE_NAME 값은 그 잡의 서비스 이름이고 이미지 이름과 같다', () => {
   const found = requireScope();
   const problems = [];
+  const serviceOf = new Map(EXPECTED.map((e) => [`${e.file} / ${e.cronJob} / ${e.container}`, e.service ?? DEFAULT_SERVICE]));
   for (const { container, where } of found) {
+    const service = serviceOf.get(where);
     const [entry] = entriesNamed(container, ENV_NAME);
     if (!entry) {
       problems.push(`${where}: OTEL_SERVICE_NAME 항목이 없어 값이 undefined다`);
     } else {
       if (entry.valueFrom !== undefined) problems.push(`${where}: valueFrom을 쓴다(value 값이 없다)`);
-      if (entry.value !== SERVICE_NAME) {
-        problems.push(`${where}: value가 ${JSON.stringify(entry.value)}다(기대 ${SERVICE_NAME})`);
+      if (entry.value !== service) {
+        problems.push(`${where}: value가 ${JSON.stringify(entry.value)}다(기대 ${service})`);
       }
     }
     const repository = imageRepository(container.image);
-    if (repository !== SERVICE_NAME) {
-      problems.push(`${where}: 이미지 저장소 이름이 ${JSON.stringify(repository)}다(기대 ${SERVICE_NAME})`);
+    if (repository !== service) {
+      problems.push(`${where}: 이미지 저장소 이름이 ${JSON.stringify(repository)}다(기대 ${service})`);
     }
   }
   assert.deepEqual(problems, [], `OTEL_SERVICE_NAME 값이 규칙과 다른 컨테이너 ${problems.length}건:\n${problems.join('\n')}`);

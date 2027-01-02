@@ -199,11 +199,8 @@ export class DrizzleInvestigationStore implements InvestigationStore {
       .orderBy(key)
       .limit(q.limit + 1);
     const page = rows.slice(0, q.limit);
-    const items: FraudClusterRecord[] = [];
-    for (const r of page) {
-      const members = await this.db.db.select().from(fraudClusterMember).where(eq(fraudClusterMember.clusterId, r.id)).orderBy(asc(fraudClusterMember.accountId));
-      items.push(clusterOf(r, members));
-    }
+    const members = page.length === 0 ? [] : await this.db.db.select().from(fraudClusterMember).where(inArray(fraudClusterMember.clusterId, page.map((r) => r.id))).orderBy(asc(fraudClusterMember.accountId));
+    const items = page.map((r) => clusterOf(r, members.filter((m) => m.clusterId === r.id)));
     return { items, nextCursor: rows.length > q.limit ? (page.at(-1)?.id ?? null) : null };
   }
   async getCluster(clusterId: string): Promise<FraudClusterRecord | null> {

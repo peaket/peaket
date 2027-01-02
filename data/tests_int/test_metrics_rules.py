@@ -241,7 +241,7 @@ class MetricsRules(unittest.TestCase):
         numbered = {m['num'] for m in metrics if m['num'] > 0}
         self.assertEqual(numbered, set(range(1, 33)))
         none = {m['name'] for m in metrics if m.get('source') == 'none'}
-        self.assertEqual({r[0] for r in self.q(f"SELECT metric FROM gold.mtr_event_metric WHERE event_id = '{E1}' AND source_ok = 0")}, none | {'slo_good_rate', 'invariant_violations', 'bot_order_share_low', 'ops_commands', 'appeal_upheld_rate'})  # 표본 검토가 없는 회차라 봇 점유율도, 운영 기록이 실리지 않은 회차라 명령 수와 이의 인용률도 값이 없다(ADR-0703)
+        self.assertEqual({r[0] for r in self.q(f"SELECT metric FROM gold.mtr_event_metric WHERE event_id = '{E1}' AND source_ok = 0")}, none | {'slo_good_rate', 'error_budget_used', 'cs_count', 'invariant_violations', 'bot_order_share_low', 'ops_commands', 'appeal_upheld_rate'})  # 표본 검토가 없는 회차라 봇 점유율도, 운영 기록이 실리지 않은 회차라 명령 수와 이의 인용률, CS 건수와 단계별 목표도 값이 없다(ADR-0703, ADR-0726)
 
         mv = {(m, d): v for m, d, v in self.q(f"SELECT metric, dim, value FROM gold.mtr_event_metric WHERE event_id = '{E1}'")}
         self.assertEqual(mv[('wait_error_p90', '')], 1.5)

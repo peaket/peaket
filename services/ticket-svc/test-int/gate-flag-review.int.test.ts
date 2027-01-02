@@ -114,8 +114,8 @@ describe('R-T56 현장 확인 건(실제 PostgreSQL)', () => {
 
     const round = sent.slice(4);
     expect(round.map(({ eventKey: _key, ...c }) => c)).toEqual([
-      { kind: 'FLAGGED', sourceId: suspect, category: 'SUSPECT', createdAt: iso(NOW + 1_000), dueBaseAt: iso(NOW + 1_000) },
-      { kind: 'FLAGGED', sourceId: undetermined, category: 'UNDETERMINED', createdAt: iso(NOW + 2_000), dueBaseAt: iso(NOW + 2_000) },
+      { kind: 'FLAGGED', sourceId: suspect, category: 'SUSPECT', createdAt: iso(NOW + 1_000), dueBaseAt: iso(NOW + 1_000), eventId },
+      { kind: 'FLAGGED', sourceId: undetermined, category: 'UNDETERMINED', createdAt: iso(NOW + 2_000), dueBaseAt: iso(NOW + 2_000), eventId },
     ]);
     expect(sent.slice(0, 2).map((c) => c.eventKey)).toEqual(round.map((c) => c.eventKey));
     expect(round[0]!.eventKey).not.toBe(round[1]!.eventKey);

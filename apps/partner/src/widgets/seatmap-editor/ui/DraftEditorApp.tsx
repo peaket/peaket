@@ -15,9 +15,13 @@ export default function DraftEditorApp({ session: { autosave, draftId } }: { ses
   const kept = autosave.value().seatmap;
   const [store] = useState(() => createEditorStore(kept?.doc ?? docFromLayout({}), 0, false));
   const [hasStarted, setHasStarted] = useState(kept !== undefined);
+  const [templateName, setTemplateName] = useState<string>();
   useKeepDraft(store, autosave);
   useKeepTrace(store, autosave);
   useRestoredTrace(store, autosave, draftId);
-  if (!hasStarted) return <StartCards store={store} productionId={null} onStarted={() => setHasStarted(true)} />;
-  return <Workspace store={store} productionId={null} onNotFound={nothing} />;
+  if (!hasStarted) return <StartCards store={store} productionId={null} onStarted={(name) => {
+    setTemplateName(name);
+    setHasStarted(true);
+  }} />;
+  return <Workspace store={store} productionId={null} templateName={templateName} onNotFound={nothing} />;
 }

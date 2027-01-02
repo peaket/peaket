@@ -133,7 +133,7 @@ test('SCR-017 미리보기(?state=)는 기존 보드를 유지하고, 실제 경
   assert.match(PAGE, /<SettingsFlows\s+key=\{state\}/);
   assert.match(PAGE, /profile=\{v\.verified \? PREVIEW_PROFILE :/);
   // 실제 경로는 별도 클라이언트 부품이 서버 값으로 그린다
-  assert.match(PAGE, /<SettingsLiveLoader restricted=\{v\.restricted\} \/>/);
+  assert.match(PAGE, /<SettingsLiveLoader \/>/);
   assert.match(LIVE, /^'use client';/m);
   assert.match(LIVE, /useQuery\(profileQuery\)/);
   assert.match(QUERY, /readFan\(\(\) => getIdentityProfile\(/);

@@ -402,6 +402,7 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
         backHref: seatsHref,
         backLabel: '좌석 선택으로 돌아가기',
         closeHref: eventHref,
+        closeLabel: '예매를 끝내고 공연 상세로 가기',
         onClose: leaveCheckout,
         confirmLeave: phase === 'ready' && !expired,
         hold: phase !== 'ready' ? null : expired ? { text: '만료', ariaLabel: '홀드 시간 끝남', tone: 'expired' } : clock ? { text: clock.text.replace('홀드 ', ''), ariaLabel: clock.ariaLabel, tone: clock.tone } : null,
@@ -468,7 +469,7 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
     return shell(
       <div className="w-full px-4 pt-5 pb-8 md:px-6 md:pt-6 md:pb-10">
         <div className="col mx-auto w-full max-w-[600px]">
-          <PaymentReturnCard kind={phase} seatText={seatText} totalText={formatWon(hold?.totalAmount ?? 0)} retryHref={seatsHref} appealHref="/my/appeals" />
+          <PaymentReturnCard kind={phase} seatText={seatText} totalText={formatWon(hold?.totalAmount ?? 0)} retryHref={seatsHref} />
           {phase === 'other-tab' ? (
             <a className="link-more mt-4 self-center" href="/my/orders">
               주문 내역 보기

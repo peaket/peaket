@@ -1,5 +1,5 @@
 // SCR-066 대기 참여 탭. 본인 확인을 요청한 문의·건이 있을 때만 열린다(d5 §7.14). 순번·위험 점수는 없다.
-import { kstDateTime, type FanQueueEntry } from '../model/fans';
+import { kstDateTime, type FanQueueEntry } from '@/features/fan-desk';
 import { queueStatusLabel } from '../model/labels';
 import { shown } from '../model/shown';
 import type { FanList } from '../model/use-fan-history';

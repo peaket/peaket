@@ -15,7 +15,10 @@ export type Revealed = FanUnmasking;
 
 const emptyForm = (target: RevealTarget, fields: UnmaskField[]): RevealForm => ({ target, fields, reason: '', error: null, busy: false });
 
-export function useFanReveal(detail: FanDetail | undefined) {
+/** 열람할 계정. 주문에서 열 때는 계정의 가린 값을 몰라도 된다 */
+export type RevealAccount = Pick<FanDetail, 'accountId'> & Partial<Pick<FanDetail, 'nameMasked' | 'phoneMasked' | 'emailMasked'>>;
+
+export function useFanReveal(detail: RevealAccount | undefined) {
   const [revealed, setRevealed] = useState<Revealed | null>(null);
   const [orderRevealed, setOrderRevealed] = useState<Record<string, Revealed>>({});
   const [dialog, setDialog] = useState<RevealForm | null>(null);

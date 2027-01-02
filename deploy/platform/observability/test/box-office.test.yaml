@@ -99,3 +99,29 @@ tests:
       - expr: 'ALERTS{alertstate="firing"}'
         eval_time: 1445m
         exp_samples: []
+  - name: 'RS-15 box_office_paper_unreadable: 파드 둘의 읽지 못한 표가 5분에 10장이면 울린다'
+    interval: 15s
+    input_series:
+      - series: 'scanner_paper_scans_total{instance="a", result="REJECT", reason="KEY_UNKNOWN", listing="UNLISTED"}'
+        values: '0x20 6x60'
+      - series: 'scanner_paper_scans_total{instance="b", result="REJECT", reason="BAD_SIGNATURE", listing="LISTED"}'
+        values: '0x20 6x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'ALERTS{alertname="box_office_paper_unreadable",alertstate="firing",kind="field",severity="sev3"}'
+            value: 1
+  - name: 'RS-15 box_office_paper_unreadable: 옳은 거절과 통과는 아무리 많아도 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'scanner_paper_scans_total{instance="a", result="REJECT", reason="ALREADY_IN", listing="LISTED"}'
+        values: '0x20 90x60'
+      - series: 'scanner_paper_scans_total{instance="a", result="PASS", reason="", listing="UNLISTED"}'
+        values: '0x20 90x60'
+      - series: 'scanner_paper_scans_total{instance="a", result="REJECT", reason="KEY_UNKNOWN", listing="UNLISTED"}'
+        values: '0x20 8x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 7m
+        exp_samples: []

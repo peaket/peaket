@@ -9,9 +9,11 @@ export interface EffectStripProps {
   type: string | undefined;
   /** 지표를 읽지 못했으면 null */
   effect: CommandEffect | null;
+  /** 그 명령을 연다. 이미 열려 있으면 null */
+  onOpen: (() => void) | null;
 }
 
-export function EffectStrip({ type, effect }: EffectStripProps) {
+export function EffectStrip({ type, effect, onOpen }: EffectStripProps) {
   const isWarning = effect?.isBlockingPeople === true;
   return (
     <section className={isWarning ? 'banner banner-warning' : 'banner banner-info'} role="status" aria-label="건 명령의 효과">
@@ -29,6 +31,11 @@ export function EffectStrip({ type, effect }: EffectStripProps) {
         )}
         <span className="t-xs muted">모든 공연을 합친 값입니다.{type === 'BLOCK_ASN_IP' ? ' 막은 요청은 서버에 오기 전에 끊겨 이 숫자에 없습니다.' : ''}</span>
       </div>
+      {onOpen ? (
+        <button className={isWarning ? 'btn btn-primary btn-sm' : 'btn btn-outline btn-sm'} type="button" onClick={onOpen}>
+          {isWarning ? '명령 열고 되돌리기' : '명령 열기'}
+        </button>
+      ) : null}
     </section>
   );
 }

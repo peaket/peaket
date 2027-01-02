@@ -159,6 +159,7 @@ export class MerchOrdersRead {
       await sleep(PAYMENT_STATUS_POLL_MS, signal);
       view = this.#judge(await this.#owned(accountId, orderId));
     }
+    if (view.status === 'FAILED') return { ...view, ...(await this.#failureOf(orderId.toLowerCase())) };
     if (view.status !== 'AWAITING_DEPOSIT') return view;
     // B6: 읽지 못하면 계좌 없는 ACCEPTED로 답하고 화면이 계속 묻는다(모르는 채 입금 대기로 끝내지 않는다)
     try {
@@ -179,6 +180,16 @@ export class MerchOrdersRead {
       };
     } catch {
       return { status: 'ACCEPTED', stockReservedUntil: view.stockReservedUntil, ...(view.pg === undefined ? {} : { pg: view.pg }) };
+    }
+  }
+
+  /** 결제가 안 된 까닭(카드 거절, 시간 지남 등). 원장을 읽지 못하면 까닭 없이 실패만 알린다 */
+  async #failureOf(orderId: string): Promise<{ reason?: string }> {
+    try {
+      const reason = (await this.d.payments.batchGet([orderId])).find((p) => p.orderId === orderId)?.failureCategory;
+      return reason === undefined ? {} : { reason };
+    } catch {
+      return {};
     }
   }
 

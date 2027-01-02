@@ -118,12 +118,13 @@ function InquiryForm() {
       if (href === null) {
         // 서버는 접수했지만 상세 주소를 만들 수 없다. 다시 보내지 말고 목록에서 확인하게 한다
         setAcceptedWithoutTarget(true);
+        setBusy(false);
         return;
       }
+      // 상세 화면이 뜰 때까지 접수하는 중으로 둔다. 풀면 그사이 한 번 더 눌러 같은 문의가 둘 접수된다
       router.push(`${href}?submitted=1`);
     } catch (e) {
       showProblem(e);
-    } finally {
       setBusy(false);
     }
   };

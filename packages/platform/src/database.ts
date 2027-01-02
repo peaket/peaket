@@ -141,6 +141,8 @@ export interface DatabaseOptions {
   profile?: DatabaseProfile;
   /** 풀 크기(PgBouncer 연결 수와 함께 정한다). 기본 10 */
   max?: number;
+  /** 쉬어도 닫지 않고 남겨 두는 연결 수(기본 0). 미리 맺지는 않는다: 맺고 채우는 것은 keepPoolWarm이 한다(ADR-0725) */
+  min?: number;
   /** 연결 대기 한도(ms). 없으면 profile 기본값(핫패스 100ms·일반 1초). BAT-034: purchase-svc 핫패스는 250ms를 넘긴다 */
   connectionTimeoutMillis?: number;
   /** pg_stat_activity의 application_name(서비스 이름) */
@@ -184,6 +186,7 @@ export function createDatabase(o: DatabaseOptions): Database {
     {
       connectionString: o.url,
       max: o.max ?? 10,
+      min: o.min ?? 0,
       connectionTimeoutMillis: o.connectionTimeoutMillis ?? POOL_DEFAULTS.connectionTimeoutMillis[profile],
       idleTimeoutMillis: POOL_DEFAULTS.idleTimeoutMillis,
       maxLifetimeSeconds: POOL_DEFAULTS.maxLifetimeSeconds,
@@ -223,6 +226,22 @@ export function createDatabase(o: DatabaseOptions): Database {
       return pool.end();
     },
   };
+}
+
+/**
+ * 풀의 연결을 count개까지 채운다. 이미 그만큼 있으면 아무것도 하지 않는다. 핫패스 풀은 새 연결을 100ms 안에 맺지 못하면 요청을 실패시키므로,
+ * 파드가 준비되기 전에 한 번, 그 뒤 주기로 부른다(수명 30분이 지나거나 DB가 다시 떠 줄어든 연결을 다시 채운다). createDatabase의 min과 같은 수를 준다(ADR-0725)
+ * @throws 새 연결을 대기 한도 안에 맺지 못함(부르는 쪽이 다음 주기에 다시 한다)
+ */
+export async function keepPoolWarm(database: Pick<Database, 'pool'>, count: number): Promise<void> {
+  const { pool } = database;
+  const missing = Math.min(count, pool.options.max) - pool.totalCount;
+  if (missing <= 0) return;
+  // 쉬는 연결까지 함께 빌려야 나머지가 새 연결이 된다. 하나씩 빌리고 돌려주면 같은 연결만 다시 쓴다
+  const got = await Promise.allSettled(Array.from({ length: pool.idleCount + missing }, () => pool.connect()));
+  for (const r of got) if (r.status === 'fulfilled') r.value.release();
+  const failed = got.find((r) => r.status === 'rejected');
+  if (failed) throw failed.reason;
 }
 
 /** 서비스 모듈이 가져온다: imports: [databaseModule(db)]. 처리기·어댑터는 @Inject(DATABASE)로 받는다 */

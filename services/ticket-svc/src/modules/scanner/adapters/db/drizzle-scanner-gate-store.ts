@@ -871,18 +871,18 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
     // 뒤 갈래는 gate_flag_override_pending_idx를 쓰고(0044) 마감 전에 보내지 않는다. 기한이 마감 뒤 3영업일이라 그 전에는 셀 수 없다
     const rows = (
       await this.database.db.execute(sql`
-        (select id, status as category, resolved_at as due_base_at from gate_flag
+        (select id, event_id::text as event_id, status as category, resolved_at as due_base_at from gate_flag
           where case_opened_at is null and status in ('SUSPECT', 'UNDETERMINED') and resolved_at is not null
           order by resolved_at, id limit ${limit})
         union all
-        (select f.id, f.kind, greatest(c.closed_at, f.created_at) from gate_flag f
+        (select f.id, f.event_id::text, f.kind, greatest(c.closed_at, f.created_at) from gate_flag f
           join entry_close c on c.event_id = f.event_id
           where f.case_opened_at is null and f.kind = 'OVERRIDE_REVIEW' and f.status = 'OPEN'
-          order by 3, 1 limit ${limit})
+          order by 4, 1 limit ${limit})
         order by due_base_at, id limit ${limit}
       `)
-    ).rows as unknown as { id: string; category: PendingGateFlagCase['category']; due_base_at: Date | string }[];
-    return rows.map((r) => ({ flagId: r.id, category: r.category, dueBaseAtMs: msOf(r.due_base_at) }));
+    ).rows as unknown as { id: string; event_id: string; category: PendingGateFlagCase['category']; due_base_at: Date | string }[];
+    return rows.map((r) => ({ flagId: r.id, eventId: r.event_id, category: r.category, dueBaseAtMs: msOf(r.due_base_at) }));
   }
 
   async markFlagCaseOpened(flagId: string, nowMs: number): Promise<void> {

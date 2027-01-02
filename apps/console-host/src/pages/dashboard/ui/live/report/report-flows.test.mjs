@@ -270,6 +270,24 @@ test('F-04-25 C-09·C-10·C-11 종료 후 탭은 거른 수·판매·결제·공
   assert.doesNotMatch(s.text(), /KILL_SWITCH|CARD_DECLINED|BOT_ORDER|SEAT_CONFLICT/);
 });
 
+test('A-T28 ⑨ 종료 후 탭은 단계별 목표를 지켰는지와 고객센터에 열린 일을 보이고, 셀 수 없으면 0이라고 하지 않는다(ADR-0726)', async (t) => {
+  const counted = {
+    ...sections,
+    stageTargets: [{ journey: 'hold', requestCount: 10000, failedCount: 2, target: 0.9995, budgetUsed: 0.4 }, { journey: 'queue_entry', requestCount: 1000, failedCount: 3, target: 0.999, budgetUsed: 3 }],
+    csCases: [{ kind: 'TICKET_NOT_ISSUED', count: 5 }, { kind: 'INQUIRY', count: 2 }],
+  };
+  const s = await openReport(t, { [`GET ${REPORTS}/R1`]: ok(report(counted)) });
+  await s.until(() => s.text().includes('고객센터에 열린 일'), '신뢰 절');
+  assert.match(textIn(rowOf(s, '좌석 홀드')), /10,000.*2.*99\.95%.*40%$/);
+  assert.match(textIn(rowOf(s, '대기열 진입')), /99\.9%.*300% · 목표를 놓침/);
+  assert.match(s.text(), /고객센터에 열린 일: 7건 · 결제 뒤 미발권 5 · 문의 2/);
+
+  const unknown = await openReport(t, { [`GET ${REPORTS}/R1`]: ok(report(sections)) });
+  await unknown.until(() => unknown.text().includes('고객센터에 열린 일'), '신뢰 절');
+  assert.match(unknown.text(), /이 회차의 단계별 기록이 없습니다/);
+  assert.match(unknown.text(), /고객센터에 열린 일: 아직 셀 수 없습니다/);
+});
+
 test('F-04-25 절을 담기 전의 판은 그렇다고 알리고, CS 역할에게는 봇 표본 검토로 가는 길을 둔다', async (t) => {
   const old = await openReport(t);
   await old.until(() => old.text().includes('담기 전에 만들어졌습니다'), '옛 판');

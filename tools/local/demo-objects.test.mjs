@@ -1092,3 +1092,8 @@ test('F-06-3 BC-14 데모 합본의 payment-svc·purchase-svc와 ops-svc가 같�
     assert.ok(lines.includes(`PEAKET_INTERNAL_TOKEN=${ops}`), `${svc}.env의 내부 토큰이 ops-svc와 다르거나 없다`);
   }
 });
+
+test('LCH-080 데모 구매 서버는 판 파일이 없는 회차의 좌석맵을 core-svc에서 읽는다', () => {
+  const lines = String(secretNamed('demo-bundle-env')?.stringData?.['purchase-svc.env'] ?? '').split('\n');
+  assert.ok(lines.includes('PEAKET_CORE_HTTP_URL=http://core-svc.core.svc.cluster.local:8080'), lines.filter((l) => l.startsWith('PEAKET_CORE')).join());
+});

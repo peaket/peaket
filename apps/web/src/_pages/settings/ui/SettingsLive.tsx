@@ -7,36 +7,44 @@
 // - 닉네임과 저장된 예매자 정보는 `PATCH /v1/identity/profile`로 고치고 응답의 새 프로필을 그린다. 연락처는 본인확인으로만 바꾼다(ADR-0591).
 // - 읽기와 저장은 entities/me/browser.ts에 있다. 이 파일은 늦게 싣는다(첫 화면 JS 예산, docs/frontend.md §5.8).
 import { useEffect } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiKey } from '@peaket/api-client/query/key';
+import { FRESHNESS } from '@peaket/api-client/query';
+import { getIdentityProviders } from '@peaket/api-client/endpoints/identity';
+import { appealHref, useBookingRestriction } from '@/entities/booking-restriction/browser';
 import { profileQuery, saveConsent, updateProfile } from '@/entities/me/browser';
+import { readFan } from '@/shared/api';
 import { WebQueryProvider } from '@/shared/api/query-client';
 import { isUnauthorizedError } from '@/shared/api/refresh';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
 import { useOffline } from '@/shared/lib/use-offline';
 import { consentFailure, consentValuesOf, EMPTY_PROFILE, loadFailure, profileSaveFailure, profileView, type OptionalConsentKind, type ProfileUpdate } from '../model/profile';
+import { linkedProvidersOf, restrictionSummaryOf } from '../model/account-summary';
 import { AccountView } from './AccountView';
 import { HiddenReviews } from './HiddenReviews';
 
 const SETTINGS_PATH = '/my/settings';
 
-export interface SettingsLiveProps {
-  restricted: boolean;
-}
+const providersQuery = queryOptions({
+  queryKey: apiKey('/v1/identity/providers'),
+  queryFn: ({ signal }) => readFan(() => getIdentityProviders({ signal })),
+  ...FRESHNESS.account,
+});
 
-export function SettingsLive(props: SettingsLiveProps) {
+export function SettingsLive() {
   return (
     <WebQueryProvider>
-      <Account {...props} />
+      <Account />
     </WebQueryProvider>
   );
 }
 
-type AccountProps = SettingsLiveProps;
-
-function Account({ restricted }: AccountProps) {
+function Account() {
   const client = useQueryClient();
   const offline = useOffline();
   const { data, error, isFetching, refetch } = useQuery(profileQuery);
+  const linked = useQuery(providersQuery);
+  const restriction = useBookingRestriction(data !== undefined);
   const save = useMutation({ mutationFn: ({ kind, next }: { kind: OptionalConsentKind; next: boolean }) => saveConsent(client, kind, next) });
   const edit = useMutation({ mutationFn: (update: ProfileUpdate) => updateProfile(client, update) });
 
@@ -71,7 +79,8 @@ function Account({ restricted }: AccountProps) {
     <AccountView
       profile={profile}
       providerLabel={null}
-      restricted={restricted}
+      linkedProviders={linked.data ? linkedProvidersOf(linked.data.providers) : null}
+      restriction={data ? restrictionSummaryOf(restriction, Date.now(), appealHref) : undefined}
       live
       consents={{
         board: { values: saving ? { ...values, [saving.kind]: saving.next } : values, saving: saving?.kind ?? null, error: failed },

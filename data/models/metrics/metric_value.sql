@@ -38,8 +38,16 @@ f16 as (
            {%- for line, col in [('ENTERED', 'people'), ('APPROVED', 'approved'), ('BOT_ORDER', 'bot_orders'), ('BOT_SAMPLED', 'sampled'), ('APPEAL_DECIDED', 'appeals'), ('APPEAL_UPHELD', 'upheld')] %}
            sumIf(n, line = '{{ line }}') as {{ col }}, maxIf(source_ok, line = '{{ line }}') as {{ col }}_ok,
            {%- endfor %}
-           sumIf(n, line = 'COMMAND') as commands
+           sumIf(n, line = 'COMMAND') as commands, sumIf(n, line = 'CS_CASE') as cs_cases
     from {{ ref('fct_event_count') }} where {{ this_run() }} group by event_id
+),
+-- 판매 시작 시간대의 단계별 목표(F16, ADR-0726). 지표에 회차 라벨이 없어 그 시간대의 서비스 전체 값이다
+slo as (
+    select event_id, dim as journey, sumIf(n, line = 'SLO_REQUEST') as requests, sumIf(n, line = 'SLO_ERROR') as errors, sumIf(n, line = 'SLO_ALLOWED_MICRO') / 1000000 as allowed
+    from {{ ref('fct_event_count') }} where {{ this_run() }} and line in ('SLO_REQUEST', 'SLO_ERROR', 'SLO_ALLOWED_MICRO') group by event_id, journey
+),
+slo_event as (
+    select event_id, sum(requests) as all_requests, sum(errors) as all_errors, max(errors / allowed) as worst_used from slo group by event_id
 ),
 f7 as (
     select event_id, sum(people) as n,
@@ -51,7 +59,7 @@ f10 as (
     select event_id, sum(entries) as entered from {{ ref('fct_entry_10min') }} where {{ this_run() }} group by event_id
 ),
 f11 as (
-    select event_id, sold_out_at, sold_out_releases, sold_seats, sales_amount, tickets_issued, slo_good, slo_total, invariant_violations,
+    select event_id, sold_out_at, sold_out_releases, sold_seats, sales_amount, tickets_issued, invariant_violations,
            fraud_appeal_requested_accounts, fraud_appeal_accepted_accounts, fraud_objection_accepted_accounts
     from {{ ref('fct_event_summary') }} where {{ this_run() }}
 ),
@@ -152,8 +160,17 @@ metric_rows as (
     union all select event_id, {{ mrow('turn_no_confirm_rate', ratio('nc', 't'), 'nc', 't', 't') }} from f1
     union all select event_id, {{ mrow('queue', 'e', sample='e', dim="'entries'") }} from f1
     union all select event_id, {{ mrow('queue', 'a', sample='a', dim="'admissions'") }} from f1
-    -- 22 여정 SLO, 23 불변식 위반(F11, 원천 파일이 들어오기 전에는 NULL)
-    union all select event_id, {{ mrow('slo_good_rate', ratio('slo_good', 'slo_total'), 'slo_good', 'slo_total', 'ifNull(slo_total, 0)', ok='slo_total is not null') }} from f11
+    -- 20 CS 건수: 회차를 아는 건만(ADR-0726). 내보낸 적이 없는 회차는 0이 아니라 모르는 것이다
+    union all select event_id, {{ mrow('cs_count', 'if(appeals_ok = 1, cs_cases, NULL)', sample='cs_cases', ok='appeals_ok') }} from f16
+    union all select event_id, {{ mrow('cs_count', 'n', sample='n', dim='dim') }} from {{ ref('fct_event_count') }} where {{ this_run() }} and line = 'CS_CASE'
+    -- 22 단계별 목표: 정상으로 처리한 비율, 그리고 허용한 실패를 얼마나 썼는지(1을 넘으면 목표를 놓쳤다). 회차 값의 뒤엣것은 가장 나쁜 단계다
+    union all select ev.event_id, {{ mrow('slo_good_rate', ratio('slo_event.all_requests - slo_event.all_errors', 'slo_event.all_requests'), 'slo_event.all_requests - slo_event.all_errors', 'slo_event.all_requests', 'slo_event.all_requests', ok="slo_event.event_id != ''") }}
+        from ev left join slo_event on slo_event.event_id = ev.event_id
+    union all select event_id, {{ mrow('slo_good_rate', ratio('requests - errors', 'requests'), 'requests - errors', 'requests', 'requests', dim='journey') }} from slo
+    union all select ev.event_id, {{ mrow('error_budget_used', "if(slo_event.event_id = '', NULL, slo_event.worst_used)", sample='slo_event.all_requests', ok="slo_event.event_id != ''") }}
+        from ev left join slo_event on slo_event.event_id = ev.event_id
+    union all select event_id, {{ mrow('error_budget_used', 'errors / allowed', 'errors', 'allowed', 'requests', dim='journey') }} from slo
+    -- 23 불변식 위반(F11, 원천 파일이 들어오기 전에는 NULL)
     union all select event_id, {{ mrow('invariant_violations', 'invariant_violations', sample='1', ok='invariant_violations is not null') }} from f11
     -- 26 판매 금액: R3는 F15(판매 − 되돌림), 그 전은 F11(승인 − 입금 되돌림, F2 판매 곡선과 같은 시점)
     {%- if stage_var() == 'R3' %}

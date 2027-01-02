@@ -318,6 +318,20 @@ describe('운영 시작 파일의 조립(실제 Kafka)', () => {
     expect([await created('SETTLEMENT_NOTIFIED'), await created('PAYOUT_COMPLETED')]).toEqual([1, 1]);
   }, 150_000);
 
+  test('N-T52 ① 지급 실패 사건이 Kafka를 지나 판매자의 알림함 한 줄과 보낼 이메일 한 통이 되고, 금액은 싣지 않는다', async () => {
+    const r = await d.round('지급 실패 콘서트');
+    const at = new Date(Date.now() - DAY);
+    const failed = payoutCompleted(r, at, { type: 'PAYOUT_FAILED' });
+    for (let i = 0; i < 2; i++) await producer!.send({ topic: TOPIC, messages: [{ key: r.sellerId, value: JSON.stringify(failed) }] });
+    // 파티션이 하나라 뒤에 보낸 이것이 처리됐으면 앞의 둘은 끝났다
+    await producer!.send({ topic: TOPIC, messages: [{ key: r.sellerId, value: JSON.stringify(payoutCompleted(r, new Date(at.getTime() + SEC))) }] });
+    const inbox = () => q<{ kind: string; vars: unknown }>('select kind, vars from partner_inbox where promoter_id = $1 order by created_at', [r.sellerId]);
+    await alive(vi.waitFor(async () => expect((await inbox()).map((x) => x.kind)).toEqual(['PAYOUT_FAILED', 'PAYOUT_COMPLETED']), { timeout: 90_000, interval: 250 }));
+    const mails = await q<{ kind: string; status: string; vars: { what: string } }>('select kind, status, vars from partner_notification where promoter_id = $1', [r.sellerId]);
+    expect(mails).toEqual([{ kind: 'PAYOUT_FAILED', status: 'PENDING', vars: { what: expect.stringContaining('지급 실패 콘서트') } }]);
+    expect(JSON.stringify([await inbox(), mails])).not.toContain(String(failed['amount']));
+  }, 120_000);
+
   test('PS-11 ⑤ PS-15 ③ dist/main.js의 내부 입구가 판정을 받고, 다시 온 것은 지표에 세지 않는다', async () => {
     const r = await d.round();
     const body = JSON.stringify(d.decision(r));

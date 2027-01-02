@@ -44,6 +44,44 @@ const COMMAND_LABEL: Readonly<Record<string, string>> = {
 const STAGE_LABEL: Readonly<Record<string, string>> = {
   CREATED: '요청', APPROVED: '승인', REJECTED: '반려', ACKED: '적용됨', SUCCEEDED: '적용됨', FAILED: '실패', EXTENDED: '연장', REVERT_REQUESTED: '되돌리기 요청', REVERTED: '되돌림', AUTO_EXPIRED: '시간이 다 되어 풀림', RELEASE_HELD: '정상이 아니라 멈춘 채 둠',
 };
+/** 관제 콘솔의 이름표(apps/console-host/src/entities/cs-case/kind-label.ts)와 같은 말이다. test/report-sections.test.ts가 지킨다 */
+const CS_CASE_LABEL: Readonly<Record<string, string>> = {
+  UNKNOWN_PAYMENT: '결제 상태 불명',
+  TICKET_NOT_ISSUED: '결제 뒤 미발권',
+  CHARGED_ON_CLOSED_ORDER: '닫힌 주문에 과금',
+  REFUND_FAILED: '환급 실패',
+  FLAGGED: '이상 표시',
+  REFUND_ACCOUNT_PENDING: '환불 대기',
+  COMPENSATION_PENDING: '배상 대기',
+  ABUSE_FLAG: '남용 표시',
+  APPEAL: '소명',
+  DISPUTE: '분쟁 접수',
+  INQUIRY: '문의',
+  CONTENT_REPORT: '게시물 신고',
+  RIGHTS_REQUEST: '권리 침해 삭제 요청',
+  VERIFICATION_APPEAL: '추가 검증 이의',
+  JUDGEMENT_PENDING: '판정 대기',
+  NOTIFICATION_UNDELIVERED: '알림 미도달',
+  SETTLEMENT_ADJUSTMENT_SUGGESTED: '정산 조정 제안',
+  STATEMENT_DISPUTE: '정산 이의',
+  MINOR_CONTRACT_CANCEL: '미성년자 계약 취소',
+  SELLER_KYC_REQUIRED: 'KYC 필요',
+  PAYOUT_ERROR: '지급 요청 오류',
+  PAYOUT_FAILED: '지급 요청 실패',
+  PAYOUT_DELAYED: '지급 요청 지연',
+  PORTONE_PAYOUT_EXECUTION: '포트원 일괄 지급 실행',
+  PORTONE_LEDGER_MISMATCH: '포트원 원장 불일치',
+  PG_BALANCE_MISMATCH: '결제사 잔액 대사 차이',
+  SCANNER_UNREPORTED: '미보고 스캐너',
+  KOPIS_REPORT_FAILED: '전산망 전송 실패',
+  APPROVAL_EXECUTION_FAILED: '승인 업무 실행 실패',
+  RETURN_DELAYED: '반품 처리 지연',
+  FRAUD_OBJECTION_COMPENSATION: '부정 예매 이의 보상',
+};
+export const csCaseLabel = (kind: string): string => CS_CASE_LABEL[kind] ?? '기타 건';
+/** 관제 콘솔 shared/config/journeys.ts와 같은 말이다 */
+const JOURNEY_LABEL: Readonly<Record<string, string>> = { detail: '공연 상세', queue_entry: '대기열 진입', queue_state: '대기 상태 전파', hold: '좌석 홀드', seat_status: '좌석 상태 전파', payment_accept: '결제 접수', payment_confirm: '결제 확정' };
+export const journeyLabel = (journey: string): string => JOURNEY_LABEL[journey] ?? '기타 여정';
 const label = (words: Readonly<Record<string, string>>, name: string): string => words[name] ?? '그 밖';
 
 /** 시간순 기록 한 줄의 글. 모르는 사건 이름은 '상태 바뀜'으로 적는다 */
@@ -129,7 +167,14 @@ function trustSection(r: ReportSections): string[] {
   const lines = r.timeline ?? [];
   return [
     '## 신뢰', '',
-    '- 여정별 목표와 허용 실패: 회차마다 남기는 기록이 아직 없어 싣지 않았습니다. 관제 대시보드의 지난 값에서 봅니다.', '',
+    '### 단계별 목표', '',
+    '판매 시작 10분 전부터 60분 뒤까지 서비스 전체의 요청입니다. 같은 때 열린 다른 회차의 요청도 들어 있습니다.', '',
+    ...(r.stageTargets?.length
+      ? table(['단계', '요청', '실패', '목표', '허용한 실패를 쓴 몫'], r.stageTargets.map((t) => [journeyLabel(t.journey), countText(t.requestCount), countText(t.failedCount), t.target === undefined ? '—' : `${Number((t.target * 100).toFixed(3))}%`, t.budgetUsed === undefined ? '—' : `${percentText(t.budgetUsed)}${t.budgetUsed > 1 ? ' (목표를 놓침)' : ''}`]))
+      : ['이 회차의 기록이 없습니다.', '']),
+    '### 고객센터에 열린 일', '',
+    ...(r.csCases === undefined ? ['아직 셀 수 없습니다.', ''] : r.csCases.length === 0 ? ['이 회차로 열린 일이 없습니다.', ''] : table(['종류', '수'], r.csCases.map((c) => [csCaseLabel(c.kind), countText(c.count)]))),
+    '예매를 고르지 않은 문의처럼 회차를 모르는 일은 세지 않았습니다.', '',
     '### 명령과 경보의 시간순 기록', '',
     ...(lines.length > 0 ? timelineTable(lines) : ['기록된 명령과 경보가 없습니다.', '']),
     ...(r.timelineTruncated ? ['줄이 많아 앞의 것만 실었습니다. 나머지는 감사 로그 화면에서 봅니다.', ''] : []),

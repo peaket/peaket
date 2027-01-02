@@ -227,3 +227,49 @@ test('SCR-045 ⑱ 거른 목록이 비면 처리할 건이 없다고 하지 않�
   await s.click(s.button('다시 시도'));
   await s.until(() => s.all((n) => n.tag === 'a' && n.getAttribute('href') === '/cs/inbox/case-1').length > 0, '목록');
 });
+
+/* ---------- 건에서 바로 결제자 보기와 승인 업무 만들기(d5 §7.6) ---------- */
+
+const ORDER = '0194f062-0000-7000-8000-0000000000d1';
+const PAYER = '0194f062-0000-7000-8000-0000000000a1';
+const LOOKUP = '/v1/ops/fan-lookups';
+const notIssued = (over = {}) => csCase({ kind: 'TICKET_NOT_ISSUED', category: null, targetRef: ORDER, ...over });
+const payerRoutes = {
+  [`POST ${LOOKUP}`]: ok({ accountId: PAYER, memberCode: 'ABC-1234', nickname: '가짜', status: 'ACTIVE', mergedIntoAccountId: null }),
+  [`POST /v1/ops/fans/${PAYER}/unmaskings`]: ok({ name: '가짜 이름', phone: '01000000000', email: null, reason: '표가 늦음을 알림', unmaskedAt: '2026-12-20T01:00:00.000Z' }),
+  [`GET /v1/ops/fans/${PAYER}/refund-bases/${ORDER}`]: ok({ refundableAmount: 99_000, entryRecorded: false, entryStartsAt: null }),
+};
+
+test('SCR-045-payer ① 건을 여는 것만으로는 결제자를 찾지 않고, 사유를 적어야 이름과 전화를 연다', async (t) => {
+  const s = await openCase(t, { role: 'cs_agent', detail: notIssued(), routes: payerRoutes });
+  assert.deepEqual(sent(s, LOOKUP), []);
+  await s.click(s.button('이름·전화 열람'));
+  await s.until(() => dialog(s), '사유 창');
+  assert.deepEqual(sent(s, LOOKUP), [{ orderNo: ORDER }]);
+  await s.click(inDialog(s, '사유를 남기고 열기'));
+  assert.deepEqual(sent(s, `/v1/ops/fans/${PAYER}/unmaskings`), [], '사유 없이 열었다');
+  await s.change(field(s, 'textarea'), '표가 늦음을 알림');
+  await s.click(inDialog(s, '사유를 남기고 열기'));
+  await s.until(() => s.text().includes('01000000000'), '연 값');
+  assert.deepEqual(sent(s, `/v1/ops/fans/${PAYER}/unmaskings`), [{ fields: ['NAME', 'PHONE'], reason: '표가 늦음을 알림', orderId: ORDER }]);
+});
+
+test('SCR-045-payer ② CS 담당자는 그 자리에서 이 주문의 승인 업무를 열어 남은 환급액을 본다', async (t) => {
+  const s = await openCase(t, { role: 'cs_agent', detail: notIssued(), routes: payerRoutes });
+  await s.click(s.button('승인 업무 만들기'));
+  await s.until(() => dialog(s) && textOf(dialog(s)).includes('99,000'), '남은 환급액');
+  assert.match(textOf(dialog(s)), /이 건의 주문 …0000d1/);
+});
+
+test('SCR-045-payer ③ 양도 회수만 요청할 수 있는 CS 책임자에게는 승인 업무 만들기가 없다', async (t) => {
+  const s = await openCase(t, { role: 'cs_lead', detail: notIssued(), routes: payerRoutes });
+  assert.equal(s.buttons('이름·전화 열람').length, 1);
+  assert.equal(s.buttons('승인 업무 만들기').length, 0);
+});
+
+for (const [name, options] of [['결제가 대상인 건에는', { detail: notIssued({ kind: 'UNKNOWN_PAYMENT' }) }], ['휴대폰에는', { detail: notIssued(), wide: false }]]) {
+  test(`SCR-045-payer ④ ${name} 결제자 열람이 없다`, async (t) => {
+    const s = await openCase(t, { role: 'cs_agent', routes: payerRoutes, ...options });
+    assert.equal(s.buttons('이름·전화 열람').length, 0);
+  });
+}

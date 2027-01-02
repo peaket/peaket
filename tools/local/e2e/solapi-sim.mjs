@@ -115,6 +115,7 @@ const json = (status, body) => ({ status, headers: { 'content-type': 'applicatio
  * 흉내 서버의 처리 몸통(소켓 없이 부를 수 있다). handle({ method, url, headers, body })는 { status, headers, body(글) }를 준다.
  * @param {{ apiKey: string, apiSecret: string, webhookKeyHex: string, reportUrl: string, mode?: string, reportDelayMs?: number, now?: () => number,
  *           post?: (url: string, init: { method: 'POST', headers: Record<string, string>, body: string }) => Promise<{ status: number, text(): Promise<string> }>,
+ *           extraRoute?: (req: { method: string, url: URL, body?: Buffer | string }) => { status: number, body: unknown } | undefined,
  *           fallbackLastDigits?: string, faults?: readonly { kind: string, fromMs: number, untilMs: number }[], manualReports?: boolean }} o
  */
 export function createSolapiSim(o) {
@@ -272,6 +273,11 @@ export function createSolapiSim(o) {
   async function handle(req) {
     const url = new URL(req.url ?? '/', 'http://solapi-sim.local');
     const method = String(req.method ?? 'GET').toUpperCase();
+    const extra = o.extraRoute?.({ method, url, body: req.body });
+    if (extra) {
+      const problem = authProblem(req.headers?.authorization, o, now());
+      return problem ? json(401, { errorCode: 'InvalidAuthorization', errorMessage: `인증 머리가 맞지 않습니다(${problem})` }) : json(extra.status, extra.body);
+    }
     if (method === 'POST' && url.pathname === SOLAPI_SIM_SEND_PATH) return send(req);
     if (method === 'GET' && url.pathname === '/__sim/health') return json(200, { ok: true, mode });
     if (method === 'GET' && url.pathname === '/__sim/messages') return json(200, { mode, messages, rejected });

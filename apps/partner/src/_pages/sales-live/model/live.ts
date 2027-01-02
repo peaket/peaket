@@ -3,7 +3,7 @@
 // 계약에 없는 값은 지어내지 않는다: 매출(원)은 LiveSnapshot에 없어 늘 null이고, 구역별 '열 묶음'·판매 대상 좌석 수처럼
 // 응답에 없는 칸도 만들지 않는다. 오픈 전·판매 중·종료는 회차의 saleStatus(계약 PartnerEventDetail)로 가른다.
 import type { PartnerHomeSaleStatus, PartnerLiveSnapshot, PartnerProductionOverview } from '@/shared/api/partner-live';
-import { kstStamp, kstTime } from '@/shared/lib/kst';
+import { kstStamp, kstTime, kstTimeBeside } from '@/shared/lib/kst';
 import { saleReviewOf } from '@/shared/lib/sale-review';
 import { saleNotStartedOf, type SaleNotStarted } from '@/shared/lib/sale-start';
 
@@ -37,6 +37,7 @@ export function phaseOfSaleStatus(status: PartnerHomeSaleStatus | undefined): Sa
 
 export interface SaleRound {
   eventId: string;
+  startsAt: string | null;
   /** '10/25(일) 18:00 KST' */
   startsAtText: string;
   /** '10/14(수) 20:00 KST' */
@@ -50,6 +51,7 @@ export interface SaleRound {
 export function roundsOf(detail: Pick<PartnerProductionOverview, 'events' | 'saleReview' | 'hasApprovalHistory'>, nowMs: number): SaleRound[] {
   return detail.events.map((e) => ({
     eventId: e.eventId,
+    startsAt: e.startsAt ?? null,
     startsAtText: kstStamp(e.startsAt),
     openAtText: kstStamp(e.openAt),
     phase: phaseOfSaleStatus(e.saleStatus),
@@ -173,10 +175,11 @@ function chartSummaryOf(points: readonly MinutePoint[], average: number | null, 
   return `분당 판매 추이 그래프. ${peak.at}에 분당 ${fmt(peak.sold)}석으로 가장 많았고, ${last.at}에는 분당 ${fmt(last.sold)}석입니다. 평균은 분당 ${avg}입니다.`;
 }
 
-function projectedOf(snapshot: PartnerLiveSnapshot | null, phase: SalePhase, hasMinutes: boolean): { text: string; reason: string } {
+function projectedOf(snapshot: PartnerLiveSnapshot | null, phase: SalePhase, hasMinutes: boolean, startsAt: string | null): { text: string; reason: string } {
   const projected = snapshot?.projectedSoldOutAt ?? null;
-  if (projected !== null && Number.isFinite(Date.parse(projected))) {
-    return { text: kstTime(projected), reason: '최근 5분 판매 속도로 계산 [가정]' };
+  if (snapshot !== null && projected !== null && Number.isFinite(Date.parse(projected))) {
+    if (startsAt !== null && Date.parse(projected) > Date.parse(startsAt)) return { text: '—', reason: '지금 속도로는 공연 전에 매진되지 않습니다' };
+    return { text: kstTimeBeside(projected, snapshot.asOf), reason: '최근 5분 판매 속도로 계산 [가정]' };
   }
   if (snapshot === null) return { text: '—', reason: phase === 'before' ? '오픈 전입니다' : '첫 집계를 기다리는 중' };
   if (phase === 'before') return { text: '—', reason: '오픈 전입니다' };
@@ -219,7 +222,7 @@ export function liveValuesOf(snapshot: PartnerLiveSnapshot | null, phase: SalePh
   const waiting = numberOrNull(snapshot?.waiting);
   const queueEntries = numberOrNull(snapshot?.queueEntries);
   const minutes = minutesOf(snapshot);
-  const projected = projectedOf(snapshot, phase, minutes.length > 0);
+  const projected = projectedOf(snapshot, phase, minutes.length > 0, round?.startsAt ?? null);
   const { average, peak, last } = statsOf(minutes);
   const sections = sectionsOf(snapshot);
   const sectionsTotal = sections.length === 0 ? null : sections.reduce((sum, s) => sum + s.remaining, 0);

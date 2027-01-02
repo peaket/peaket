@@ -257,12 +257,12 @@ test('BX-T7 ① ticket-svc가 서명한 종이 표 QR을 읽는다(서버와 앱
   // services/ticket-svc paper-qr.ts로 한 번 만든 값. 서명에 쓴 개인키는 남기지 않았다
   const text = 'IB0REIUIKI*5430FG53W377EW50REIUIKI*5%20000000K+1GE84D7YBSKUQGUBE1G5RF3N09FKWL9O:H/1L.Q9RP8$2A 6BNJ3SP802E/89QIG5ZHK.9Q607+6UR0*T0NJ7Q10YBKB-S4S3ASDTAP0MGA21POB%RTLI1KRGV4';
   const state = disconnected({ paperKeys: [{ keyId: 'zjms343TBFw', publicKey: 'AlGCFkhM2_4ke5-mOWhau3KR263eBQiOrdsglECREbNM' }] });
-  assert.deepEqual(await run(text, state), { result: 'PASS', direction: 'IN', ticketId: T, keyId: 'zjms343TBFw', qrTimestampMs: QR_MS, seatLabel: 'R구역 12열 8번' });
+  assert.deepEqual(await run(text, state), { result: 'PASS', direction: 'IN', ticketId: T, keyId: 'zjms343TBFw', qrTimestampMs: QR_MS, seatLabel: 'R구역 12열 8번', paperTicket: 'LISTED' });
 });
 
 test('BX-T7 ② 목록에 없는 종이 표도 서명·회차·구역이 맞으면 통과한다. 몇 시간 뒤에 찍어도 통과한다', async () => {
   for (const nowMs of [QR_MS, LATER]) {
-    assert.deepEqual(await run(await paperQr(), disconnected(), nowMs), { result: 'PASS', direction: 'IN', ticketId: SOLD, keyId: key.keyId, qrTimestampMs: QR_MS });
+    assert.deepEqual(await run(await paperQr(), disconnected(), nowMs), { result: 'PASS', direction: 'IN', ticketId: SOLD, keyId: key.keyId, qrTimestampMs: QR_MS, paperTicket: 'UNLISTED' });
   }
 });
 
@@ -338,4 +338,15 @@ test('BX-T27 ④ 온라인 표를 종이로 바꾸면 그 종이는 통과하고
   const old = await run(paper, exchangedAt(QR_SEC + 1));
   expectOutcome(old, { result: 'REJECT', reason: 'KEY_REVOKED' });
   assert.equal(messageOf(old), '양도·취소·재발급된 티켓의 옛 QR입니다');
+});
+
+test('RS-15 종이 표의 판정은 목록에 있던 표인지를 말하고, 거절해도 말하며, 휴대폰 표에는 없다(ADR-0726)', async () => {
+  const listing = (o: object) => ('paperTicket' in o ? o.paperTicket : undefined);
+  const paper = await paperQr();
+  assert.equal(listing(await run(paper, listedPaper())), 'LISTED');
+  assert.equal(listing(await run(paper, listedPaper({ status: 'VOIDED' }))), 'LISTED');
+  assert.equal(listing(await run(paper, disconnected())), 'UNLISTED');
+  assert.equal(listing(await run(paper, disconnected({ paperKeys: [] }))), 'UNLISTED', '모르는 키로 거절한 표');
+  const phone = await run(await qrText(key, { ticketId: T, timestampSec: QR_SEC }), stateOf({ tickets: [ticketOf(T, key)], paperKeys: [paperKeyOf(key)] }));
+  assert.deepEqual([phone.result, 'paperTicket' in phone], ['PASS', false]);
 });

@@ -25,7 +25,7 @@
 | B-T6 | ③ | 축소 운영 두 층: ① 피처 Redis를 멈추면 trust-svc가… | ③ 그동안 받은 사전 검증 토큰에 '검증 보류'가 있고, 되살린 뒤 토큰 갱신에서 다시 판정된다 | 자동 시험 | B | 시험: services/queue-svc/test/degraded-limits.test.ts, services/queue-svc/test/preverify.test.ts 외 1곳 |
 | B-T6 | ④ | 축소 운영 두 층: ① 피처 Redis를 멈추면 trust-svc가… | ④ 그동안 추가 검증 제출은 통과로 처리되지 않는다 | 자동 시험 | B | 시험: services/queue-svc/test-int/verification-store.int.test.ts, services/queue-svc/test/verification-cases.ts 외 2곳 |
 | B-T6 | ⑤ | 축소 운영 두 층: ① 피처 Redis를 멈추면 trust-svc가… | ⑤ 서킷이 열리고 닫힐 때 운영 사건 줄과 경보가 남는다(FR-039, NFR-001) | 다른 단계 | B | OPS-290 · 서킷이 열리고 닫힐 때의 운영 사건 줄(`ops_event`)은 ops-svc 몫이다. queue-svc의 서킷 지표와 보안 로그는 BOT-050 시험이 본다(B-T6 ②) |
-| B-T7 | ① | ASN 분류표: ① 새 판을 S3에 두면 1시간 안에 두 서비스가… | ① 새 판을 S3에 두면 1시간 안에 두 서비스가 읽는다 | 미검증 | B | 새 기능 · 분류표를 S3에서 읽지 않고 파일로 받는다 |
+| B-T7 | ① | ASN 분류표: ① 새 판을 S3에 두면 1시간 안에 두 서비스가… | ① 새 판을 S3에 두면 1시간 안에 두 서비스가 읽는다 | 미검증 | B | 두 서비스가 버킷에서 읽는 코드는 2027-01-02에 만들었다. 실제 버킷(또는 로컬 흉내 서버)에서 읽는 것은 시험하지 않았다 |
 | B-T7 | ② | ASN 분류표: ① 새 판을 S3에 두면 1시간 안에 두 서비스가… | ② S3를 막으면 마지막 판으로 판정하고 7일 [가정] 넘게 새 판이 없으면 SEV3 | 자동 시험 | B | 시험: packages/platform/test/asn-table.test.ts |
 | B-T7 | ③ | ASN 분류표: ① 새 판을 S3에 두면 1시간 안에 두 서비스가… | ③ `CloudFront-Viewer-ASN`이 없는 요청은 그 밖으로 보고 IP 한도를 걸지 않는다 | 자동 시험 | B | 시험: packages/platform/test/asn-table.test.ts, services/queue-svc/test/degraded-limits.test.ts 외 1곳 |
 | B-T8 | ① | 허니팟 경로: ① 로그인한 같은 출처 클릭은 `tr:hp:{pid}`가… | ①로그인한 같은 출처 클릭은 `tr:hp:{pid}`가 생기고 다음 사전 검증이 `CHALLENGE`(사유 범주 `INTERACTION`)다 | 자동 시험 | B | 시험: services/trust-svc/test/honeypot.test.ts |

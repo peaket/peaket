@@ -110,7 +110,7 @@ describe('R-T27 고객 문의', () => {
     expect(messages[0]).toMatchObject({ authorKind: 'FAN', kind: 'MESSAGE', body: '응원봉 배송 예정일을 알고 싶습니다', createdAtMs: NOW_MS });
 
     expect(store.outbox).toHaveLength(1);
-    expect(store.outbox[0]).toEqual({ eventKey: messages[0]!.id, kind: 'INQUIRY', sourceId: body.inquiryId, category: 'MERCH', followUp: false, createdAtMs: NOW_MS });
+    expect(store.outbox[0]).toEqual({ eventKey: messages[0]!.id, kind: 'INQUIRY', sourceId: body.inquiryId, category: 'MERCH', followUp: false, createdAtMs: NOW_MS, eventId: null });
     expect(JSON.stringify(store.outbox[0])).not.toContain('응원봉');
   });
 
@@ -343,7 +343,7 @@ describe('R-T27 고객 문의', () => {
     const now = Date.parse('2028-02-29T12:00:00.000Z');
     const made = newInquiry({ accountId: randomUUID(), category: 'OTHER', orderRef: null, title: '닫힌 문의입니다', nowMs: now });
     const first = firstInquiryMessage(made.id, '닫힌 문의의 첫 기록입니다', now);
-    const created = await store.createInquiry({ inquiry: made, message: first, outbox: { eventKey: first.id, kind: 'INQUIRY', sourceId: made.id, category: 'OTHER', followUp: false, createdAtMs: now } });
+    const created = await store.createInquiry({ inquiry: made, message: first, outbox: { eventKey: first.id, kind: 'INQUIRY', sourceId: made.id, category: 'OTHER', followUp: false, createdAtMs: now, eventId: null } });
     const closed = closeInquiry(created.inquiry, Date.parse('2028-02-29T12:00:00.000Z'));
     expect(closed).toMatchObject({ status: 'CLOSED', closedAtMs: now });
     expect(closed.purgeAtMs).toBe(Date.parse('2033-03-01T12:00:00.000Z'));

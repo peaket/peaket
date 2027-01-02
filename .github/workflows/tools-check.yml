@@ -65,6 +65,9 @@ jobs:
       # 원천과 라우트·proto·배포 값이 어긋나면 실패. gitops-check(docs/devops.md §3, BAS-150)가 생긴 뒤에도 생성 대조는 여기서 계속 돈다
       - run: node tools/ci/mesh-policies.mjs --check
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      # 나가는 통신의 허용 목록 생성 대조(RX-05, ADR-0731)
+      - run: node tools/ci/egress-policies.mjs --check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 대시보드 생성 대조(V-T47 ①~③, ADR-0356 결정 1): docs/architecture.md §3.1 표·CODEOWNERS로 다시 만든 결과가 커밋된 파일과 다르거나 빠지거나 남으면 실패
       - run: node tools/local/dashboards.mjs --check
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -89,6 +92,9 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 배포 단위 값의 정적 시험(queue-svc·purchase-svc 포트·시작 명령·비밀은 secretEnvFrom·입장 토큰 발급자 셋이 같음, BUILD_ORDER PRF-050·PRF-137, 묶음 BAT-057, ADR-0288 결정 8)
       - run: node --test "deploy/workloads/test/*.test.mjs"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      # ArgoCD 프로젝트·ApplicationSet의 정적 시험(DP-01~05, ADR-0310·0731)
+      - run: node --test "deploy/projects/test/*.test.mjs"
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # Kyverno CEL 정책의 정적 시험과 생성 대조(docs/devops.md §4.3, D-T11·D-T18 ②·D-T33, BUILD_ORDER BAS-150·BAT-085, ADR-0318).
       # 시험 파일은 시험 담당이 더한다. 있으면 돌리고, 생성기는 늘 원천과 견준다

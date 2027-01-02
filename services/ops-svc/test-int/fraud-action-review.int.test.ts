@@ -151,6 +151,47 @@ describe('F-04-13 구현 리뷰 PostgreSQL', () => {
     expect(decided.rows[0].n).toBe(1);
   });
 
+  test('FX-T19 풀기 승인을 반려하면 사건은 이의 접수에 남고 제한도 그대로이며, 같은 계정을 다시 요청해 승인 대기로 둘 수 있다', async () => {
+    const approvals = new DrizzleFraudApprovalStore(database);
+    const [accountId, requester, approver] = [uuid(), uuid(), uuid()];
+    const c = caseOf({ status: 'OBJECTED', members: [member(accountId, { objectionResult: 'SUBMITTED', objectionReceivedAtMs: NOW - DAY, actionNotifiedAtMs: NOW - 10 * DAY })] });
+    await store.putCase(c);
+    await raw.query(
+      `insert into booking_restriction (id, account_id, fraud_case_id, reason_code, status, starts_at, ends_at, appeal_due_at, version) values ($1, $2, $3, 'FRAUD', 'ACTIVE', $4, $5, $5, 1)`,
+      [uuid(), accountId, c.caseId, new Date(NOW - DAY), new Date(NOW + 30 * DAY)],
+    );
+    const restrictionRows = new DrizzleFraudRestrictions(database);
+    const nothing = async () => undefined;
+    const actions = new FraudActions({
+      store,
+      approvals,
+      schedule: { get: nothing },
+      restrictions: { identity: { restrict: nothing, lift: nothing }, queue: { set: nothing }, purchase: { set: nothing }, activeForCase: (caseId: string) => restrictionRows.activeForCase(caseId) },
+      restrictionRows,
+      approverIdentity: { designations: async () => [], recentlyRevoked: async () => [] },
+      locks: { set: async () => ({ lockedTicketCount: 0, withdrawnOfferCount: 0, holders: [] }), release: nothing },
+      labels: { apply: nothing },
+      notifier: { holderNotice: nothing, actionNotice: nothing, holderResult: nothing, objectionDecided: nothing, restrictionLifted: nothing, transferLockReleased: nothing, deadlineNotice: nothing },
+      now: () => NOW,
+    } as any);
+    const lead = { accountId: requester, role: 'cs_lead' as const };
+    const decided = await actions.decideObjections(lead, c, [{ accountId, decision: 'ACCEPTED', reason: '가족이 함께 샀다' }]);
+    await actions.reject(decided.approvalId!, { accountId: approver, role: 'commander' }, '근거 부족');
+
+    const stateOf = async () => ({
+      case: (await raw.query('select status from fraud_case where id = $1', [c.caseId])).rows[0]?.status,
+      restriction: (await raw.query('select status from booking_restriction where fraud_case_id = $1', [c.caseId])).rows[0]?.status,
+      approvals: (await raw.query('select status from approval_request where id = any($1::uuid[])', [[decided.approvalId]])).rows.map((r: { status: string }) => r.status),
+    });
+    expect(await stateOf()).toEqual({ case: 'OBJECTED', restriction: 'ACTIVE', approvals: ['REJECTED'] });
+    const closed = await raw.query("select kind, detail->>'reason' as reason from fraud_case_event where case_id = $1 and kind in ('ACTION_CLOSED', 'ACTION_REJECTED') order by seq", [c.caseId]);
+    expect(closed.rows).toEqual([{ kind: 'ACTION_CLOSED', reason: 'REJECTED' }, { kind: 'ACTION_REJECTED', reason: '근거 부족' }]);
+
+    const again = await actions.request(lead, c.caseId, { accountRef: requester, operation: 'CREATE_FRAUD_ACTION_REQUEST', key: uuid(), requestHash: new Uint8Array(32) }, { fraudAction: 'LIFT_RESTRICTION', accountIds: [accountId], reason: '근거를 더해 다시 요청' });
+    expect(again).toMatchObject({ fraudAction: 'LIFT_RESTRICTION', status: 'PENDING_APPROVAL' });
+    expect((await stateOf()).case).toBe('OBJECTED');
+  });
+
   test('IR-07 승인 상태와 사건·기록은 한 트랜잭션이고 판이 틀리면 승인도 남지 않는다', async () => {
     const approvals = new DrizzleFraudApprovalStore(database);
     const c = caseOf();

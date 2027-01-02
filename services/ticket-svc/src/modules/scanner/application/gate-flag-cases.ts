@@ -30,7 +30,7 @@ export class GateFlagCases {
       const at = new Date(c.dueBaseAtMs).toISOString();
       let ok = false;
       try {
-        ok = await this.d.cases.open({ eventKey: gateFlagCaseEventKey(c.flagId), kind: 'FLAGGED', sourceId: c.flagId, category: c.category, createdAt: at, dueBaseAt: at });
+        ok = await this.d.cases.open({ eventKey: gateFlagCaseEventKey(c.flagId), kind: 'FLAGGED', sourceId: c.flagId, category: c.category, createdAt: at, dueBaseAt: at, eventId: c.eventId });
       } catch {
         unreachable++;
       }

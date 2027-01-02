@@ -224,6 +224,7 @@ export interface ScanEventBody {
   gateZone?: string;
   keyId?: string;
   qrTimestamp?: string;
+  paperTicket?: 'LISTED' | 'UNLISTED';
   scannedAtDevice: string;
   clockOffsetMs?: number;
   knownSeq: number;

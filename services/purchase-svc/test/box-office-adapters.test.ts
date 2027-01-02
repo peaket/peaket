@@ -21,7 +21,7 @@ function peer(answer: (r: Request) => Response) {
   return { client, requests, bodies: () => requests.map((r) => JSON.parse(String(r.body)) as Record<string, unknown>) };
 }
 const json = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-const refusal = { saleId: randomUUID(), cancellationId: randomUUID(), refundAttempt: 1, amount: 50_000, nowMs: Date.parse('2026-12-31T08:00:00.000Z') };
+const refusal = { saleId: randomUUID(), eventId: randomUUID(), cancellationId: randomUUID(), refundAttempt: 1, amount: 50_000, nowMs: Date.parse('2026-12-31T08:00:00.000Z') };
 
 describe('CS 처리함과 파트너 알림', () => {
   test('BX-T16 ⑦ 거절된 환불은 시도마다 다른 사건이고, 운영 도구가 물을 번호와 금액을 싣는다', async () => {
@@ -35,6 +35,7 @@ describe('CS 처리함과 파트너 알림', () => {
         sourceId: refusal.cancellationId,
         category: 'WALKUP_REFUND',
         createdAt: '2026-12-31T08:00:00.000Z',
+        eventId: refusal.eventId,
         detail: `판매 번호 ${refusal.saleId}\n취소 번호 ${refusal.cancellationId}\n시도 번호 1\n환불 금액 50000원`,
       },
     ]);

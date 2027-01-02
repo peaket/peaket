@@ -1,0 +1,26 @@
+# ASN 분류표가 낡았음(ADR-0726, docs/features/bot-defense.md §3.1, B-T7 ②). 규칙 시험: deploy/platform/observability/test/asn-table.test.yaml.
+# 분류표를 읽지 못하면 두 서비스는 마지막 판으로 판정한다. 그래서 판정은 멈추지 않고, 새 데이터센터를 놓치기 시작한다.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: asn-table
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: asn-table
+      interval: 30s
+      rules:
+        # 자리를 정하지 않은 서비스는 이 지표를 내지 않는다. 한 번도 읽지 못한 파드는 0을 내므로 함께 울린다
+        - alert: asn_table_stale
+          expr: time() - min by (service) (asn_table_built_timestamp_seconds) > 604800
+          for: 30m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 데이터센터와 프록시를 가르는 표가 7일 넘게 새로 만들어지지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/bot-defense.md
+            dashboard_url: /d/peaket-svc-trust-svc
+            description: '작업 asn-table-build의 마지막 실행을 본다. 목록이 절반 넘게 바뀌어 멈췄으면 내용을 확인하고 --accept-large-change로 한 번 돌린다(deploy/jobs/README.md).'

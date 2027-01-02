@@ -2,7 +2,10 @@
 // 앞에 대역을 띄우고 뒤에 받은 요청을 기록하는 가짜 identity-svc를 둔다.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { startLocalFanGateway } from './local-fan-gateway.mjs';
@@ -408,4 +411,28 @@ test('W7-WIR-06 이어 둔 실시간 연결이 있어도 게이트웨이 대역�
   socket.on('error', () => {});
   await g.close();
   await realtime.close();
+});
+
+test('C-T33 통신망을 정해 둔 계정의 대기열 요청에만 통신망 번호를 싣고, 브라우저가 적은 번호는 지운다', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'peaket-gateway-'));
+  const file = join(dir, 'networks.json');
+  const got = [];
+  const queue = createServer((req, res) => {
+    got.push(req.headers['cloudfront-viewer-asn']);
+    res.end('{}');
+  });
+  await new Promise((r) => queue.listen(0, '127.0.0.1', r));
+  const g = await startLocalFanGateway({ identityUrl: 'http://127.0.0.1:1', webOrigin: WEB, jwks: keys.jwks, issuer: ISSUER, env: { PEAKET_ENV: 'local' }, queueUrl: `http://127.0.0.1:${queue.address().port}`, viewerNetworksFile: file });
+  t.after(async () => {
+    await g.close();
+    queue.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const enter = async () => fetch(`${g.url}/v1/queues/e1/entries`, { method: 'POST', headers: { origin: WEB, cookie: `__Secure-peaket_at=${await token()}`, 'cloudfront-viewer-asn': '1' }, body: '{}' });
+  await enter();
+  writeFileSync(file, JSON.stringify({ 'acc-1': 64_496 }));
+  await enter();
+  writeFileSync(file, JSON.stringify({ 'acc-2': 64_496 }));
+  await enter();
+  assert.deepEqual(got, [undefined, '64496', undefined]);
 });

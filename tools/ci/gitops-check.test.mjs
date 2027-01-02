@@ -292,11 +292,8 @@ test('GV-06 D-T33 ② 허용 레지스트리 목록이 비면 이미지가 없�
 
 // ===================== RV-02: gitops-check와 ArgoCD가 같은 값 파일로 렌더한다 =====================
 
-test('RV-02 gitops-check는 ArgoCD와 같은 값 파일(환경 값 하나)로 렌더하고, 승격 값이 배치 값을 이어받는다', () => {
-  const dir = fixtureRoot({
-    workloads: { 'queue-svc': 'name: queue-svc\nservice:\n  nodeSelector:\n    karpenter.sh/capacity-type: on-demand\n  port: 8080\n' },
-  });
-  // promote-plan이 만드는 첫 승격 값(환경 값)을 그대로 쓴다
+test('RV-02 gitops-check는 ArgoCD와 같은 값 파일과 차례로 렌더한다: 출시 환경은 배포 단위 값 위에 환경 값을 겹친다(ADR-0731)', () => {
+  const dir = fixtureRoot({ workloads: { 'queue-svc': 'name: queue-svc\nnamespace: queue\nservice:\n  port: 8080\n' } });
   const plan = promotionPlan({
     env: 'prod',
     tag: 'v1.5.0',
@@ -304,22 +301,30 @@ test('RV-02 gitops-check는 ArgoCD와 같은 값 파일(환경 값 하나)로 �
     root: dir,
   });
   applyPromotion(plan, dir);
-
   const calls = [];
-  const run = (_cmd, args) => {
-    calls.push(args);
-    return 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: queue-svc\nspec:\n  template:\n    spec:\n      containers: []\n';
-  };
-  const overlay = renderOverlay(dir, 'prod', { helm: 'helm', run });
+  const overlay = renderOverlay(dir, 'prod', { helm: 'helm', run: (_cmd, args) => (calls.push(args), 'kind: Deployment\nmetadata:\n  name: queue-svc\n') });
+
   assert.deepEqual(overlay.problems, []);
-  assert.equal(calls.length, 1);
-  const files = calls[0].flatMap((a, i) => (a === '-f' ? [calls[0][i + 1]] : []));
-  assert.deepEqual(files, [join(dir, 'deploy', 'envs', 'prod', 'queue-svc.yaml')], `Helm에 들어간 값 파일: ${files.join(', ')}`);
-  // ArgoCD ApplicationSet도 환경 값 하나만 valueFiles로 쓴다(고칠 때 어긋나지 않게 여기서 함께 본다)
+  const [args] = calls;
+  const files = args.flatMap((a, i) => (a === '-f' ? [args[i + 1]] : []));
+  // ApplicationSet의 틀에 이 파일의 경로 값을 넣은 것과 같아야 한다
   const appset = parseAllDocuments(readFileSync(join(REPO, 'deploy', 'projects', 'applicationsets.yaml'), 'utf8'))
     .map((d) => d.toJS())
     .find((o) => o.metadata?.name === 'peaket-prod');
-  assert.deepEqual(appset.spec.template.spec.source.helm.valueFiles, ['{{ .path.path }}']);
+  const expected = appset.spec.template.spec.source.helm.valueFiles.map((f) =>
+    join(dir, f.replace('{{ .path.path }}', 'deploy/envs/prod').replace('{{ .path.filename }}', 'queue-svc.yaml').replace('{{ .path.filename | trimSuffix ".yaml" }}', 'queue-svc')),
+  );
+  assert.deepEqual(files, expected);
+  assert.equal(files.length, 2);
+  assert.equal(args[args.indexOf('--namespace') + 1], 'queue');
+});
+
+test('RV-02 환경 값의 네임스페이스가 없거나 배포 단위 값과 다르면 문제로 남긴다(ADR-0731)', () => {
+  for (const line of ['', 'namespace: platform\n']) {
+    const dir = fixtureRoot({ workloads: { 'queue-svc': 'name: queue-svc\nnamespace: queue\n' }, envs: { 'queue-svc': `name: queue-svc\n${line}` } });
+    const { problems } = renderOverlay(dir, 'prod', { helm: 'helm', run: noHelm });
+    assert.equal(problems.filter((p) => p.includes('namespace')).length, 1, problems.join(' / '));
+  }
 });
 
 // ===================== GV-04 D-T32 ③: 승격 값의 다이제스트·서명 =====================

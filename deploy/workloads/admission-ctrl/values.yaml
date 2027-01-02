@@ -2,6 +2,7 @@
 # 리더 하나가 200ms 루프를 돌고 나머지 둘은 대기한다. 롤링은 복제 3에서 1/0으로 순차 재시작한다.
 # F-02-8(OPS-300)이 제어 gRPC 50061·Lease RBAC·리더 전용 헤드리스 Service·리더 파드 표시(pod-deletion-cost)를 넣었다(ADR-0102·0131).
 name: admission-ctrl
+namespace: queue
 
 secretEnvFrom: admission-ctrl-secrets
 

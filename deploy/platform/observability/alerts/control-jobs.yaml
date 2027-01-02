@@ -1,4 +1,5 @@
-# 관제가 맡긴 정기 작업이 멈췄을 때의 경보(RC-03, 시험 C-T61 ⑦·OPS-270). 작업은 deploy/jobs/의 waf-block-expirer·verify-audit-chain·audit-anchor다.
+# 관제가 맡긴 정기 작업이 멈췄을 때의 경보(RC-03, 시험 C-T61 ⑦·OPS-270). 작업은 deploy/jobs/의 waf-block-expirer·verify-audit-chain·audit-anchor와
+# deploy/jobs-trust/의 inv-event-dates(RC-02, ADR-0729)다.
 # 정본: docs/features/control-tower.md §5 'AWS WAF API' 행(5분, SEV2)·§7 '감사 체인 mac의 첫 구현', docs/observability.md §5.
 # 확인 결과가 어긋난 것은 작업이 ops-svc 경보 audit-chain-mismatch(SEV2)로 바로 알린다. 여기서는 확인 자체가 돌지 않는 것을 본다.
 # 규칙 시험: deploy/platform/observability/test/control-jobs.test.yaml
@@ -74,3 +75,23 @@ spec:
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-08.md
             dashboard_url: /d/peaket-svc-ops-svc
             description: 'CronJob audit-anchor가 30분 [가정] 넘게 성공하지 못했다. 로그의 결과 줄에서 어긋남(mismatches·invalidSignatures·conflicts)이 있으면 SEV2로 올린다. 없으면 서명 키·버킷·캘린더·core-svc 주소를 본다.'
+        - alert: inv_event_dates_stale
+          # 마지막 성공이 1시간 [가정]보다 오래됐거나, 켠 뒤 그동안 한 번도 성공하지 못했다. 멈춰 둔 환경(suspend)은 울리지 않는다
+          expr: |
+            (
+              time() - max(kube_cronjob_status_last_successful_time{namespace="trust",cronjob="inv-event-dates"}) > 3600
+              or on() (
+                time() - max(kube_cronjob_created{namespace="trust",cronjob="inv-event-dates"}) > 3600
+                unless on() max(kube_cronjob_status_last_successful_time{namespace="trust",cronjob="inv-event-dates"})
+              )
+            )
+            and on() (max(kube_cronjob_spec_suspend{namespace="trust",cronjob="inv-event-dates"}) == 0)
+          for: 10m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 조사 적재기의 공연일 목록이 1시간 넘게 갱신되지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/deploy/jobs/README.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'CronJob inv-event-dates가 1시간 [가정] 넘게 성공하지 못했다. 그 사이 승인된 회차는 공연일을 몰라 조사 기록이 쌓이지 않는다. 작업 로그에서 끝 코드(2 설정, 3 core-svc·쿠버네티스 API 오류)를 본다.'

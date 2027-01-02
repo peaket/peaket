@@ -13,6 +13,7 @@
 #   4. ConfigMap peaket-store-ca(deploy/platform/store-ca/README.md)
 #   5. 심장 박동 rt-pulse를 먼저 띄운다. '계속 밀림' 경보가 그것에 기댄다(docs/observability.md §5 '스트림 작업자 신호')
 name: ops-svc-bot-sample
+namespace: core
 
 secretEnvFrom: ops-svc-secrets
 

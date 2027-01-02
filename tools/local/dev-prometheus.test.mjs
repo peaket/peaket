@@ -6,11 +6,11 @@ import { prometheusConfig, prometheusImage, prometheusRunArgs, recordingRules } 
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
-test('SCR-029 서비스마다 운영과 같은 app 이름표로 호스트의 관리 포트를 긁는다(원천이 긁히는지 보는 식이 이 이름표를 쓴다)', () => {
+test('SCR-029·C-T54 서비스마다 운영과 같은 app·pod 이름표로 호스트의 관리 포트를 긁는다(원천이 긁히는지 보는 식과 명령 적용 확인이 이 이름표를 쓴다)', () => {
   const { scrape_configs: jobs } = prometheusConfig({ 'queue-svc': 29462, 'ops-svc': 29468 });
   assert.deepEqual(jobs[0].static_configs, [
-    { targets: ['host.docker.internal:29462'], labels: { app: 'queue-svc' } },
-    { targets: ['host.docker.internal:29468'], labels: { app: 'ops-svc' } },
+    { targets: ['host.docker.internal:29462'], labels: { app: 'queue-svc', pod: 'queue-svc-local' } },
+    { targets: ['host.docker.internal:29468'], labels: { app: 'ops-svc', pod: 'ops-svc-local' } },
   ]);
 });
 

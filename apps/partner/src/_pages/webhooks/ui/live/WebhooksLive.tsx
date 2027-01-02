@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAdminGate } from '@/features/admin-only';
 import { asyncReadOf, ErrorCard, LoadingCard, RefreshError } from '@/shared/ui/Async';
+import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
 import { InfoTip } from '@/shared/ui/info-tip';
 import { endpointView } from '../../model/live';
 import type { WebhookNotice } from '../../model/notice';
@@ -93,7 +94,8 @@ export function LiveWebhooksPage() {
                 </div>
               </div>
             ) : null}
-            <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <BigScreenNotice title="웹훅 주소·이벤트·서명 비밀은 태블릿이나 데스크톱에서 바꿉니다" body="휴대폰에서는 설정과 발송 기록을 봅니다" />
+            <div className="row max-md:hidden" style={{ justifyContent: 'flex-end' }}>
               {isCreating ? (
                 <button className="btn btn-ghost btn-sm" type="button" disabled={editor.saving} onClick={cancelCreating}>
                   등록 취소

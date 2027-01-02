@@ -33,6 +33,7 @@ const SYSTEM_NOTES: Readonly<Record<string, string>> = {
   EVIDENCE_CREATE_FAILED: '증거 묶음을 저절로 만들지 못했습니다',
   LABEL_FAILED: '판정 라벨을 보내지 못했습니다',
   LOCK_RELEASE_FAILED: '양도 잠금을 풀지 못했습니다',
+  LOCK_RELEASE_RETRIED: '풀지 못했던 양도 잠금을 다시 풀었습니다',
   COMPENSATION_CREATE_FAILED: '보상 건을 열지 못했습니다',
   COMPENSATION_ACCOUNT_UNKNOWN: '보상할 표의 계정을 찾지 못했습니다',
 };

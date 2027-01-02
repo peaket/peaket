@@ -3,11 +3,9 @@ import { useState } from 'react';
 import { orderStatusLabel } from '@/entities/order';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { RetentionHoldPanel } from '@/features/retention-hold';
-import { wonText, type FanOrder } from '../model/fans';
-import { canRefundOrder } from '../model/approval-request';
+import { canRefundOrder, wonText, type FanOrder, type Revealed } from '@/features/fan-desk';
 import { shown } from '../model/shown';
 import type { FanList } from '../model/use-fan-history';
-import type { Revealed } from '../model/use-fan-reveal';
 import { ListMore, ListStatus } from './ListNotes';
 
 export interface OrdersTableProps {

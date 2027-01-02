@@ -122,7 +122,10 @@ function statusAfterRequest(o: ActionRequest, members: readonly FraudClusterMemb
 function cancelTargetsOf(o: ActionRequest): FraudCancelTarget[] {
   const explicit = o.ticketIds === undefined ? undefined : new Set(o.ticketIds);
   if (explicit !== undefined && explicit.size === 0) throw problem('action-target-invalid', '취소할 표 목록이 비었습니다');
-  if (o.action !== 'CANCEL_TICKETS') return [];
+  if (o.action !== 'CANCEL_TICKETS') {
+    if (explicit !== undefined) throw problem('action-target-invalid', '표는 표 취소를 요청할 때만 고를 수 있습니다');
+    return [];
+  }
   const paid = o.tickets.filter((t) => o.accountIds.includes(t.payerAccountId));
   const chosen = explicit === undefined ? paid.filter((t) => t.holderAccountId === t.payerAccountId) : paid.filter((t) => explicit.has(t.ticketId));
   if (chosen.length === 0) throw problem('action-target-invalid', '취소할 표가 없습니다');
@@ -328,19 +331,6 @@ export function closeActionedCaseIfDue(o: { case: FraudCaseRecord; nowMs: number
 
 export function approvalExecutionGuard(o: { action: FraudAction; nowMs: number; cancelDeadlineAtMs: number; status: FraudApprovalStatus }): void {
   if (o.action === 'CANCEL_TICKETS' && o.nowMs >= o.cancelDeadlineAtMs) throw problem('cancel-deadline-passed', '취소 마감이 지났습니다');
-}
-
-export function approvalSummaryAllowed(o: {
-  viewerId: string;
-  requesterId: string;
-  role: string;
-  designations: readonly string[];
-  recentlyRevoked: readonly string[];
-}): boolean {
-  if (o.viewerId === o.requesterId) return true;
-  if (o.role !== 'commander') return false;
-  if (o.designations.includes('PSEUDONYM_HANDLER') || o.recentlyRevoked.includes('PSEUDONYM_HANDLER')) return false;
-  return true;
 }
 
 /**

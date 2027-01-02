@@ -5,13 +5,18 @@ import { NextResponse } from 'next/server';
 import { problemResponse } from '@/shared/api/problem-response';
 
 const ORDER = /^[A-Za-z0-9_-]{6,64}$/;
+/** 흉내 결제사는 수단을 결제사의 한글 이름으로 받는다. 표에 없는 수단은 카드와 같게 승인한다 */
+const SIM_METHOD: ReadonlyMap<unknown, string> = new Map([
+  ['TRANSFER', '계좌이체'],
+  ['VIRTUAL_ACCOUNT', '가상계좌'],
+]);
 
 export async function POST(req: Request): Promise<Response> {
   const env = process.env.PEAKET_ENV;
   const base = process.env.PEAKET_PG_SIM_URL;
   const secret = process.env.PEAKET_PG_SIM_SECRET_KEY;
   if ((env !== 'local' && env !== 'ci' && env !== 'demo') || !base || !secret) return problemResponse(404);
-  let body: { orderId?: unknown; amount?: unknown; orderName?: unknown };
+  let body: { orderId?: unknown; amount?: unknown; orderName?: unknown; payMethod?: unknown };
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -21,12 +26,13 @@ export async function POST(req: Request): Promise<Response> {
     return problemResponse(400);
   }
   const orderName = typeof body.orderName === 'string' && body.orderName.length > 0 ? body.orderName.slice(0, 100) : undefined;
+  const method = SIM_METHOD.get(body.payMethod);
   let r: Response;
   try {
     r = await fetch(new URL('/sim/authenticate', base), {
       method: 'POST',
       headers: { authorization: `Basic ${Buffer.from(`${secret}:`).toString('base64')}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ orderId: body.orderId, amount: body.amount, ...(orderName ? { orderName } : {}) }),
+      body: JSON.stringify({ orderId: body.orderId, amount: body.amount, ...(orderName ? { orderName } : {}), ...(method ? { method } : {}) }),
       signal: AbortSignal.timeout(5_000),
     });
   } catch {

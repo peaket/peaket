@@ -16,7 +16,8 @@ export const CaseRequested = zod.object({
   "followUp": zod.boolean().default(caseRequestedFollowUpDefault).describe('추가 문의면 true(기존 건을 다시 처리 중으로)'),
   "hold": zod.boolean().default(caseRequestedHoldDefault).describe('불법 촬영물 신고로 후기를 바로 가렸으면 true(FILMING_HOLD, POL-044)'),
   "createdAt": zod.iso.datetime({"offset":true}),
-  "dueBaseAt": zod.iso.datetime({"offset":true}).optional().describe('기한을 세는 시작 시각. 없으면 createdAt. \'회차 취소 확정 뒤\'로 세는 건(일괄 환불 실패·배상 대기)은 확정 시각을 싣는다(추천 적용 2026-11-23, ADR-0364 결정 2)')
+  "dueBaseAt": zod.iso.datetime({"offset":true}).optional().describe('기한을 세는 시작 시각. 없으면 createdAt. \'회차 취소 확정 뒤\'로 세는 건(일괄 환불 실패·배상 대기)은 확정 시각을 싣는다(추천 적용 2026-11-23, ADR-0364 결정 2)'),
+  "eventId": zod.uuid().optional().describe('그 건이 난 회차. 공연 리포트의 CS 건수가 쓴다. 보내는 쪽이 모르면 싣지 않는다(계정 전체의 일, 회차와 무관한 문의, 정산 묶음, ADR-0726)')
 })
 
 export type CaseRequested = zod.input<typeof CaseRequested>;

@@ -6,7 +6,7 @@ import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { asyncReadOf, ErrorCard, LoadingCard } from '@/shared/ui/Async';
-import { templateAt } from '../model/template-target';
+import { sectionSeatsAt, templateAt } from '../model/template-target';
 import { createSeatmapFromTemplate, getSeatmapTemplate, listSeatmapTemplates } from '../model/seatmap-api';
 import { LiveDialog } from './LiveDialog';
 
@@ -85,7 +85,37 @@ function TemplateGroup({ title, note, items, pickedId, onPick }: TemplateGroupPr
   );
 }
 
-export function TemplatePicker({ productionId, onClose, onCreated }: { productionId: string | null; onClose: () => void; onCreated: (layout: unknown, etag: string | null) => void }) {
+/** 목표를 바꾸면 구역마다 몇 석이 되는지 바로 보인다(d5 §6.5 '템플릿 설정') */
+function SectionSeatsTable({ layout, target }: { layout: unknown; target: number }) {
+  const rows = sectionSeatsAt(layout, target);
+  if (!rows) return null;
+  return (
+    <div className="table-wrap table-scroll" role="region" aria-label="구역별 좌석 수" tabIndex={0} style={{ maxHeight: 220, overflowY: 'auto' }}>
+      <table className="table dense">
+        <thead>
+          <tr>
+            <th scope="col">구역</th>
+            <th scope="col">등급</th>
+            <th scope="col" className="r">
+              좌석 수
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.sectionId}>
+              <td>{r.name}</td>
+              <td>{r.tier ?? '—'}</td>
+              <td className="r">{r.seats.toLocaleString('ko-KR')}석</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function TemplatePicker({ productionId, onClose, onCreated }: { productionId: string | null; onClose: () => void; onCreated: (layout: unknown, etag: string | null, templateName: string) => void }) {
   const templates = asyncReadOf(useQuery(templatesQuery));
   const [detail, setDetail] = useState<Detail | null>(null);
   const [variant, setVariant] = useState<Record<string, unknown>>({});
@@ -118,11 +148,11 @@ export function TemplatePicker({ productionId, onClose, onCreated }: { productio
       if (productionId === null) {
         const layout = templateAt(detail.layout, target);
         if (!layout) return setMessage('목표 좌석 수를 확인해 주세요');
-        onCreated(layout, null);
+        onCreated(layout, null, detail.name);
         return onClose();
       }
       const r = await createSeatmapFromTemplate(productionId, { templateId: detail.templateId, targetCapacity: target, variant, replace });
-      onCreated(r.layout, r.etag);
+      onCreated(r.layout, r.etag, detail.name);
       onClose();
     } catch (e) {
       const err = e as { status?: number; type?: string };
@@ -166,6 +196,7 @@ export function TemplatePicker({ productionId, onClose, onCreated }: { productio
               <input id="tpl-capacity" className="input input-sm" type="number" min={detail.sectionCount} value={target} onChange={(e) => setTarget(Number(e.target.value))} />
               <p className="t-xs muted">구역 비율대로 나눕니다. 구역마다 최소 1석입니다.</p>
             </div>
+            <SectionSeatsTable layout={detail.layout} target={target} />
             {detail.variants.map((v) => (
               <div className="field" key={v.key} style={{ gap: 4 }}>
                 <label className="label" htmlFor={`tpl-${v.key}`}>

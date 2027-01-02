@@ -616,8 +616,8 @@ export class MemoryScannerGateStore implements ScannerGateStore {
     for (const f of this.flags.values()) {
       if (f.caseOpenedAtMs !== undefined) continue;
       const closedAtMs = this.entryCloses.get(f.eventId);
-      if ((f.status === 'SUSPECT' || f.status === 'UNDETERMINED') && f.resolvedAt !== undefined) pending.push({ flagId: f.flagId, category: f.status, dueBaseAtMs: Date.parse(f.resolvedAt) });
-      else if (f.kind === 'OVERRIDE_REVIEW' && f.status === 'OPEN' && closedAtMs !== undefined) pending.push({ flagId: f.flagId, category: 'OVERRIDE_REVIEW', dueBaseAtMs: Math.max(closedAtMs, Date.parse(f.createdAt)) });
+      if ((f.status === 'SUSPECT' || f.status === 'UNDETERMINED') && f.resolvedAt !== undefined) pending.push({ flagId: f.flagId, eventId: f.eventId, category: f.status, dueBaseAtMs: Date.parse(f.resolvedAt) });
+      else if (f.kind === 'OVERRIDE_REVIEW' && f.status === 'OPEN' && closedAtMs !== undefined) pending.push({ flagId: f.flagId, eventId: f.eventId, category: 'OVERRIDE_REVIEW', dueBaseAtMs: Math.max(closedAtMs, Date.parse(f.createdAt)) });
     }
     return pending.sort((a, b) => a.dueBaseAtMs - b.dueBaseAtMs || (a.flagId < b.flagId ? -1 : 1)).slice(0, limit);
   }

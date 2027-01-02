@@ -14,11 +14,11 @@ import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import type { Writable } from 'node:stream';
-import { type Clock, createDatabase, createHotRedis, createService, type Database, FunnelStageSignals, HotPathMetrics, type HotRedis, inClusterLeaseApi, internalGrpcTokenFromEnv, invRefKeyInfoGauge, type LeaseApi, LeaseElector, memoryLeaseApi, type PlatformLogger, type PlatformService, ProblemError, reauthJtiStoreFromEnv, systemClock, tenantRateLimitRedisUrlFromEnv } from '@peaket/platform';
+import { type Clock, createDatabase, createHotRedis, createService, type Database, FunnelStageSignals, HotPathMetrics, type HotRedis, inClusterLeaseApi, internalGrpcTokenFromEnv, invRefKeyInfoGauge, keepPoolWarm, type LeaseApi, LeaseElector, memoryLeaseApi, type PlatformLogger, type PlatformService, ProblemError, reauthJtiStoreFromEnv, systemClock, tenantRateLimitRedisUrlFromEnv } from '@peaket/platform';
 import { avroSchemas } from '@peaket/contracts/avro';
 import { checkProducerSchemas, SCHEMA_IDS_FILE_ENV } from '@peaket/platform/avro';
 import { AppModule } from './app.module.js';
-import { assertPgAdapters, checkoutAdapterWarnings, loadCheckoutConfig, loadEntryPausePrometheusUrl, loadOnsiteTerminalConfig, loadPaymentServiceConfig, loadPgApprovalTps, loadPgCallGuardConfig, loadPortoneChannelMap, loadPortoneGatewayConfig, loadSimulatorGatewayConfig, loadTossGatewayConfig, mismatchAutoCancelOf, PAYMENT_BATCH_POOL_MAX, PAYMENT_HOT_POOL_MAX, webhookAcceptsSimulator } from './config.js';
+import { assertPgAdapters, checkoutAdapterWarnings, loadCheckoutConfig, loadEntryPausePrometheusUrl, loadOnsiteTerminalConfig, loadPaymentServiceConfig, loadPgApprovalTps, loadPgCallGuardConfig, loadPortoneChannelMap, loadPortoneGatewayConfig, loadSimulatorGatewayConfig, loadTossGatewayConfig, mismatchAutoCancelOf, PAYMENT_BATCH_POOL_MAX, PAYMENT_HOT_POOL_MAX, PAYMENT_HOT_POOL_MIN, webhookAcceptsSimulator } from './config.js';
 import { startGrpcServer } from './grpc-server.js';
 import { assembleOnsite, onsiteResolver } from './onsite-assembly.js';
 import { paymentControlPlane } from './control/payment-control.js';
@@ -423,7 +423,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // 어댑터가 없는 결제사는 대사 실행기도 건너뛰므로 여기서도 뺀다.
   const activePgs = PG_NAMES.filter((pg) => gateways.of(pg) !== undefined);
 
-  const database = createDatabase({ url: config.databaseUrl, profile: 'hot', max: PAYMENT_HOT_POOL_MAX, applicationName: SERVICE });
+  const database = createDatabase({ url: config.databaseUrl, profile: 'hot', max: PAYMENT_HOT_POOL_MAX, min: PAYMENT_HOT_POOL_MIN, applicationName: SERVICE });
   const batchDatabase = createDatabase({ url: config.databaseUrl, max: PAYMENT_BATCH_POOL_MAX, applicationName: `${SERVICE}-batch` });
   // 회차 결제사 지정 쓰임새(내부 HTTP·설정 사건이 같은 객체를 쓴다, F-07-4, ADR-0349 결정 5)
   const pgAssignmentAssign = new AssignEventPg({ store: new DrizzlePgSelection({ database: batchDatabase }), ...(portoneChannels ? { portone: portoneChannels } : {}), clock: systemClock });
@@ -598,7 +598,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const VIRTUAL_ACCOUNT_DISALLOWED_REASON = '가상계좌를 받지 않는 공연의 입금 대기';
   entryPauseReleaseWatcher = new EntryPauseReleaseWatcher({ closeCircuit: (pg) => guards.of(pg)?.closeCircuit() });
   // 명령 6 결제 갈래 받는 쪽(F-02-2 OPS-310, ADR-0366): pg_switch를 한 번 읽어야 준비 상태이고, 제어 포트(PEAKET_PAYMENT_CONTROL_GRPC_PORT)와 ResolvePgSwitch를 잇는다
-  const paymentControl = paymentControlPlane({ env, readiness: service.readiness, logger: service.logger, metrics: service.metrics, profile: service.config.grpcLbProfile, database: batchDatabase, selection: pgSelection, pauses: entryPauses, guards, defaults: checkoutConfig.defaults, approvalTps, entryLog: entryPauseLog(service.logger), entrySignals: entryPauseSignals, clock: systemClock, podName: env.PEAKET_POD?.trim() || hostname() });
+  const paymentControl = paymentControlPlane({ env, readiness: service.readiness, logger: service.logger, metrics: service.metrics, profile: service.config.grpcLbProfile, database: batchDatabase, selection: pgSelection, pauses: entryPauses, warmHotPool: () => keepPoolWarm(database, PAYMENT_HOT_POOL_MIN), guards, defaults: checkoutConfig.defaults, approvalTps, entryLog: entryPauseLog(service.logger), entrySignals: entryPauseSignals, clock: systemClock, podName: env.PEAKET_POD?.trim() || hostname() });
   const resolutionSignals = new PromPaymentResolutionSignals().register(service.metrics.registry);
   service.readiness.register('grpc');
   if (!simulator && !toss && !portone) service.logger.warn({ kind: 'payment-confirm-no-adapter' }, '결제사 어댑터 설정이 없어 어댑터 없이 켰다(승인 명령은 미뤄지고 no_adapter 지표가 드러낸다)');

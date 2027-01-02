@@ -8,6 +8,8 @@ import { actionRequestDecision } from '../src/modules/investigations/domain/frau
 import { acceptedChanges, compareCandidates, kstDayStartMs, RULE_TRIAL_DAILY_LIMIT, RULE_TRIAL_STALE_MS } from '../src/modules/investigations/domain/rule-trial.js';
 import { CURRENT_RULES, DAY, candidate, frozenEvent, hex, NOW, SALE_ENDS, seedCase, startPostSale } from './post-sale-support.js';
 
+const PROBLEMS = 'https://peaket.example/problems/';
+
 const REASON = '결제 수단 기준을 올리면 가족 예매가 빠지는지 본다';
 const BODY = { thresholds: { paymentStrongMinAccounts: 10 }, reason: REASON };
 const [A, B, C, D, E, F] = Array.from({ length: 6 }, () => randomUUID()).sort() as [string, string, string, string, string, string];
@@ -144,7 +146,7 @@ describe('규칙 돌려 보기 API', () => {
     expect([made.status, made.body.ruleTrialId, made.body.accountCount]).toEqual([201, trialId, 2]);
     const opened = await t.send('GET', `/v1/ops/fraud-cases/${made.body.caseId}`, who);
     expect(opened.body).toMatchObject({ ruleTrialId: trialId, reasonCategory: 'LIMIT_EVASION' });
-    expect((await t.send('POST', '/v1/ops/fraud-cases', who, { ruleTrialClusterId: rowId })).body.type).toBe('fraud-case-exists');
+    expect((await t.send('POST', '/v1/ops/fraud-cases', who, { ruleTrialClusterId: rowId })).body.type).toBe(`${PROBLEMS}fraud-case-exists`);
     expect((await t.send('GET', listUrl(trialId), who)).body.items[0].caseId).toBe(made.body.caseId);
     // 아직 채택하지 않은 규칙의 묶음은 정식 후보 목록에 나오지 않는다
     const candidates = await t.send('GET', `/v1/ops/fraud-clusters?eventId=${eventId}`, who);
@@ -169,7 +171,7 @@ describe('규칙 돌려 보기 API', () => {
     const who = t.investigator();
     const typeOf = async (body: unknown = BODY) => {
       const r = await t.send('POST', url(), who, body);
-      return [r.status, r.body.type ?? r.body.status];
+      return [r.status, r.body.type?.replace(PROBLEMS, '') ?? r.body.status];
     };
     expect(await typeOf({ ...BODY, thresholds: { syncWindowMs: 1_001 } })).toEqual([422, 'fraud-rule-trial-invalid']);
     expect(await typeOf()).toEqual([202, 'RUNNING']);
@@ -180,7 +182,7 @@ describe('규칙 돌려 보기 API', () => {
     expect(await typeOf()).toEqual([429, 'fraud-rule-trial-rate-limited']);
     eventId = await frozenEvent(t.store, { runDone: false });
     const other = t.investigator();
-    expect((await t.send('POST', url(), other, BODY)).body.type).toBe('fraud-run-not-done');
+    expect((await t.send('POST', url(), other, BODY)).body.type).toBe(`${PROBLEMS}fraud-run-not-done`);
   });
 
   test('FX-T26 ⑧ 지금 규칙의 결과가 저장된 지문과 다르면 까닭을 남기고 실패하며 걸린 목록을 만들지 않는다', async () => {
@@ -223,7 +225,7 @@ describe('규칙 돌려 보기 API', () => {
       expect([r.status, r.body.type]).toEqual([410, 'fraud-rule-trial-list-expired']);
     }
     t.clock.advance(SALE_ENDS + 366 * DAY - t.clock.now());
-    expect((await t.send('POST', url(), who, BODY)).body.type).toBe('investigation-source-expired');
+    expect((await t.send('POST', url(), who, BODY)).body.type).toBe(`${PROBLEMS}investigation-source-expired`);
     const listed = await t.send('GET', url(), who);
     expect(listed.body.items[0]).toMatchObject({ trialId, listAvailable: false, result: { addedCount: 1 } });
     expect(listed.body.rules.startable).toBe('SOURCE_EXPIRED');
@@ -252,7 +254,7 @@ test('FX-T26 ⑥ 꺼진 환경은 지정된 조사관에게 403 fraud-rule-trial
     const eventId = await frozenEvent(t.store);
     const url = `/v1/ops/events/${eventId}/fraud-rule-trials`;
     for (const r of [await t.send('GET', url, t.investigator()), await t.send('POST', url, t.investigator(), BODY)]) expect([r.status, r.body.type]).toEqual([403, 'fraud-rule-trial-disabled']);
-    expect((await t.send('GET', url, t.investigator('cs_lead', []))).body.type).toBe('investigator-required');
+    expect((await t.send('GET', url, t.investigator('cs_lead', []))).body.type).toBe(`${PROBLEMS}investigator-required`);
   } finally {
     await t.service.close();
   }

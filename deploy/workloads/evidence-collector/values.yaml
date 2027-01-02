@@ -16,6 +16,7 @@
 # 나가는 연결은 S3 게이트웨이 엔드포인트(443)·PostgreSQL(5432)·Redis(6379)·EKS Pod Identity 에이전트(169.254.170.23/32, 80)·클러스터 DNS만 연다(delivery 14.2.3).
 # 들어오는 연결은 observability 네임스페이스에서 Alertmanager(앱 8080)·Prometheus(관리 9464)만 받는다.
 name: evidence-collector
+namespace: platform
 
 secretEnvFrom: evidence-collector-secrets
 

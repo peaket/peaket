@@ -580,7 +580,13 @@ export class QueueSystem {
   /** 진입 ②의 도착 시각 쿠키 갈래(명세 enterNumberArrival, ADR-0223 결정 6). 운영 코드의 묶음 호출을 쿠키가 있는 요청 하나로 부른다 */
   async enterNumberArrival(k: K, s: number): Promise<void> {
     const ok = this.markerOk();
+    // 칸을 처음 열 때 그 앞의 열린 칸까지 작게 떼는 것(ADR-0724)은 명세가 시각을 담지 않아 없다. 앞 칸이 이미 모두 닫힌 때로 두고 부른 뒤 그 표시를 거둔다(표시가 없으면 닫기는 first - 1부터다).
+    // 앞 칸을 함께 떼는 몫은 단위·통합 시험 Q-T16이 본다
+    const slots = keys.arrSlots(this.eventId);
+    const opening = !this.arrivalCarved();
+    if (opening) await this.#raw.command(['HSET', slots, 'closed_upto', String(this.#arrivalAnchor + s - 1)], { key: slots, deadlineMs: PATIENT_MS });
     const [r] = await this.#entry.numberBatch({ ...this.#numberInput(), arrivalInitial: this.scope.arrSize ?? 0, items: [{ eligible: true, tokenHash: this.#tokenHash(k), arrivalSlot: this.#arrivalAnchor + s }] });
+    if (opening) await this.#raw.command(['HDEL', slots, 'closed_upto'], { key: slots, deadlineMs: PATIENT_MS });
     await this.#afterNumber(k, r!, ok, 'enterNumberArrival');
     if (r!.kind === 'NUMBERED' && r!.arrival === 'slot') {
       const id = `${r!.seq}:${r!.gen}`;

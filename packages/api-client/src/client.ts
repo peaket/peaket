@@ -91,6 +91,8 @@ export interface RequestOptions {
    * 서버 한도보다 길게 넘긴다(화면이 먼저 끊으면 서버가 끝낸 쓰기를 '모름'으로 본다)
    */
   timeoutMs?: number;
+  /** 성공한 답의 본문을 받는 동안 부른다. 큰 파일 내려받기의 진행률에 쓴다. total은 서버가 크기를 알려 주지 않으면 null이다 */
+  onProgress?: (progress: { received: number; total: number | null }) => void;
 }
 
 /** 응답 상태·머리와 읽은 본문(orval 생성 함수의 반환 모양, ETag는 headers.get('etag')) */
@@ -98,6 +100,22 @@ export interface ApiResponse<T = unknown> {
   data: T;
   status: number;
   headers: Headers;
+}
+
+/** 본문이 지나가는 동안 받은 바이트를 센다. 내용은 그대로 넘긴다 */
+function countBody(res: Response, onProgress: NonNullable<RequestOptions['onProgress']>): Response {
+  if (!res.body) return res;
+  const size = Number(res.headers.get('content-length'));
+  let received = 0;
+  const counter = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      received += chunk.byteLength;
+      // 압축해 보내면 푼 바이트가 알려 준 크기를 넘는다. 그때는 전체를 모르는 것으로 본다
+      onProgress({ received, total: size > 0 && received <= size ? size : null });
+      controller.enqueue(chunk);
+    },
+  });
+  return new Response(res.body.pipeThrough(counter), { status: res.status, headers: res.headers });
 }
 
 export interface ClientOptions {
@@ -271,9 +289,10 @@ export function createApiClient(opts: ClientOptions) {
             const ct = res.headers.get('content-type') ?? '';
             // JSON은 공용 안전 파서로 읽는다(__proto__·constructor·prototype 키 거절, ASVS 15.3.6). 글자(text/*)는 글자, 그 밖의 이진
             // (좌석 스냅샷 octet-stream, pdf·xlsx·arrow 내보내기)은 Blob(생성 형과 같다, 좌석 스냅샷은 blob.arrayBuffer()로 읽는다)
-            if (ct.includes('json')) return done(parseJsonSafe(await res.text()));
-            if (ct.startsWith('text/') || ct === '') return done(await res.text());
-            return done(await res.blob());
+            const source = o.onProgress ? countBody(res, o.onProgress) : res;
+            if (ct.includes('json')) return done(parseJsonSafe(await source.text()));
+            if (ct.startsWith('text/') || ct === '') return done(await source.text());
+            return done(await source.blob());
           }
           error = await ApiError.from(res);
         } finally {

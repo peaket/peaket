@@ -11,6 +11,7 @@
  */
 import type { ScanEventDirection } from './scanEventDirection';
 import type { ScanEventMethod } from './scanEventMethod';
+import type { ScanEventPaperTicket } from './scanEventPaperTicket';
 import type { ScanEventReason } from './scanEventReason';
 import type { ScanEventResult } from './scanEventResult';
 import type { ScannerVersionVectorInput } from './scannerVersionVectorInput';
@@ -37,6 +38,8 @@ export interface ScanEvent {
   gateZone?: string;
   keyId?: string;
   qrTimestamp?: string;
+  /** 종이 표(QR v2)를 찍은 기록에만 싣는다. UNLISTED는 판정할 때 기기의 목록에 없던 표다(통신이 끊긴 사이에 판 표). 지표로만 세고 저장하지 않는다(ADR-0726) */
+  paperTicket?: ScanEventPaperTicket;
   /** 보정 시각(기기 시각 + clockOffsetMs). 서버는 clockOffsetMs를 다시 더하지 않는다(offline-gate §7.1, 추천 적용 2026-11-23, F-05-4) */
   scannedAtDevice: string;
   clockOffsetMs?: number;

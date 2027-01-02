@@ -7,6 +7,7 @@
 #   3) 끝 시각이 지나면 `…_TOKEN_KEY_PREVIOUS`·`…_TOKEN_KEY_PREVIOUS_UNTIL`과 지난 `…_TOKEN_KEY_NEXT`를 지운다.
 # ExternalSecret의 remoteRef는 Secrets Manager 경로만 가리킨다. 값(개인 JWK·PEM)은 저장소에 두지 않는다.
 name: identity-svc
+namespace: core
 
 managementPort: 9464
 

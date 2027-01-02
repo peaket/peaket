@@ -12,8 +12,9 @@ export const REF_MAX_BYTES = 50 * 1024 * 1024;
 // ref-reserved-seat/는 core-svc가 purchase-svc에서 읽은 유보석이 바뀐 기록이다(ADR-0720)
 // ops-forecast/는 ops-svc 수요 예측 줄(T-30분 예측을 남길 때 그 회차 줄 전부, ADR-0416 결정 5). 상한은 같은 50MB다
 // ops-fraud-summary/는 ops-svc fraudSummaryJsonLines의 camelCase JSONEachRow 줄이다. snake_case 브론즈 칸으로 옮겨 싣는다(ADR-0470)
+// ops-slo/는 판매 시작 시간대의 단계별 요청·실패·목표다(ADR-0726)
 // ops-command/·ops-case/는 ops-svc 운영 명령과 CS 건이다(칸 이름이 브론즈와 같다, ADR-0703)
-export const INTAKE_TARGETS = { 'ref-event': 'bronze.brz_ref_event', 'ref-seat-map': 'bronze.brz_ref_seat_map', 'ref-reserved-seat': 'bronze.brz_ref_reserved_seat', 'ops-forecast': 'bronze.brz_ops_forecast', 'ops-fraud-summary': 'bronze.brz_ops_fraud_summary', 'ops-command': 'bronze.brz_ops_command', 'ops-case': 'bronze.brz_ops_case' } as const;
+export const INTAKE_TARGETS = { 'ref-event': 'bronze.brz_ref_event', 'ref-seat-map': 'bronze.brz_ref_seat_map', 'ref-reserved-seat': 'bronze.brz_ref_reserved_seat', 'ops-forecast': 'bronze.brz_ops_forecast', 'ops-fraud-summary': 'bronze.brz_ops_fraud_summary', 'ops-command': 'bronze.brz_ops_command', 'ops-case': 'bronze.brz_ops_case', 'ops-slo': 'bronze.brz_slo_snapshot' } as const;
 const EXT = /\.(json|jsonl)$/;
 /** S3 키에서 접두사 뒤의 이름. 하위 접두사(/)와 낯선 글자가 든 키는 싣지 않는다 */
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/;

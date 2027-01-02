@@ -5,7 +5,7 @@ import { fakeClock, INTERNAL_GRPC_CALLER_HEADER, INTERNAL_GRPC_TOKEN_HEADER } fr
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { startGrpcServer } from '../src/grpc-server.js';
 import { MemoryScannerGateStore } from '../src/modules/scanner/adapters/memory-scanner-gate-store.js';
-import { ScannerGate } from '../src/modules/scanner/application/scanner-gate.js';
+import { type PaperScan, ScannerGate } from '../src/modules/scanner/application/scanner-gate.js';
 import type { ScanEventInput } from '../src/modules/scanner/domain/scanner-gate.js';
 import { MemoryDeviceKeyStore } from '../src/modules/ticket/adapters/memory-device-key-store.js';
 import { MemoryTicketStore } from '../src/modules/ticket/adapters/memory-ticket-store.js';
@@ -94,6 +94,26 @@ describe('종이 표와 스캐너', () => {
     expect(p.paperKeys).toEqual(publicKeys);
     expect(p.tickets.map((t) => t.keys)).toEqual([[]]);
     expect((await new ScannerGate({ store: new MemoryScannerGateStore(), clock }).package(eventId, eventId)).paperKeys).toEqual([]);
+  });
+
+  test('RS-15 종이 표의 판정은 처음 저장할 때 한 번만 세고, 휴대폰 표와 다시 올린 기록은 세지 않으며, 모르는 값은 받지 않는다(ADR-0726)', async () => {
+    const store = new MemoryScannerGateStore(new MemoryDeviceKeyStore());
+    const [eventId, ticketId, sessionId] = [randomUUID(), randomUUID(), randomUUID()];
+    store.seedTicket({ ticketId, eventId, seatId: randomUUID(), gateZone: '동문', status: 'ISSUED', paper: true });
+    const counted: PaperScan[] = [];
+    const gate = new ScannerGate({ store, clock, onPaperScanStored: (scan) => counted.push(scan) });
+    const scan = (deviceSeq: number, over: object) => ({ id: randomUUID(), eventId, ticketId, scannerSessionId: sessionId, direction: 'IN', method: 'QR', result: 'PASS', gateZone: '동문', scannedAtDevice: new Date(PAPER_NOW + deviceSeq * 1_000).toISOString(), knownSeq: 0, deviceSeq, ...over });
+    const upload = (body: object[]) => gate.scans({ eventIdRaw: eventId, sessionEventId: eventId, deviceId: 'd1', sessionId, body });
+
+    const refused = scan(1, { result: 'REJECT', reason: 'KEY_UNKNOWN', paperTicket: 'UNLISTED' });
+    await upload([refused, scan(2, { paperTicket: 'LISTED' }), scan(3, {})]);
+    await upload([refused]);
+    expect(counted).toEqual([
+      { result: 'REJECT', reason: 'KEY_UNKNOWN', listing: 'UNLISTED' },
+      { result: 'PASS', reason: undefined, listing: 'LISTED' },
+    ]);
+    await expect(upload([scan(4, { paperTicket: 'MAYBE' })])).rejects.toThrow();
+    expect(counted).toHaveLength(2);
   });
 
   test('RS-T12 ① 회차 목록은 초대권에만 초대 표시를 싣는다', async () => {

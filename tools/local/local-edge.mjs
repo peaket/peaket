@@ -3,6 +3,7 @@
 // - POST /2015-03-31/functions/{함수}/invocations: ops-svc가 부르는 쓰기 함수(services/edge-flag-writer의 mode 범위)
 // - POST /viewer-request: 게이트웨이 대역이 진입 요청마다 묻는 엣지 함수(services/queue-svc/edge/entry-viewer-request.js)
 //   본문 {method, uri, cookies: {이름: 값}, authorization?} → {forward: true, unsigned} 또는 {forward: false, status, headers, setCookies, body}
+// - POST / (X-Amz-Target의 GetIPSet·UpdateIPSet): ops-svc가 읽고 바꾸는 차단 목록(local-waf.mjs)
 // 실행: PEAKET_ENV=local PEAKET_ARRIVAL_COOKIE_KEY=<kid>:<키> PEAKET_WEB_ORIGIN=http://localhost:3000 node tools/local/local-edge.mjs [포트]
 import crypto, { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -10,6 +11,7 @@ import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import { wafRoutes } from './local-waf.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const EDGE_FUNCTION = join(ROOT, 'services/queue-svc/edge/entry-viewer-request.js');
@@ -79,6 +81,35 @@ async function readJson(req) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
+/** 이 PC에서만 듣는 JSON 서버. routeOf는 요청을 보고 본문을 받아 {status, body}를 주는 함수를 고른다(없으면 404) */
+export async function serveJson(routeOf, port = 0) {
+  const server = createServer(async (req, res) => {
+    const send = (status, body) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    if (req.method === 'GET' && req.url === '/healthz') return send(200, { ok: true });
+    const route = req.method === 'POST' && LOOPBACK.test(req.headers.host ?? '') ? routeOf(req) : undefined;
+    if (!route) return send(404, { message: 'Not Found' });
+    try {
+      const { status, body } = await route(await readJson(req));
+      send(status, body);
+    } catch (error) {
+      console.error(`[local-edge] ${req.url}: ${error instanceof Error ? error.message : String(error)}`);
+      send(500, { message: 'Internal Error' });
+    }
+  });
+  await new Promise((done, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', done);
+  });
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    close: () =>
+      new Promise((done) => {
+        server.close(done);
+        server.closeAllConnections();
+      }),
+  };
+}
+
 /**
  * @param {{ port?: number, arrivalKey: string, webOrigin: string, env?: Record<string, string | undefined> }} o arrivalKey는 queue-svc의 PEAKET_ARRIVAL_COOKIE_KEY와 같은 값
  */
@@ -106,35 +137,13 @@ export async function startLocalEdge(o) {
     return viewerAnswer(await edgeFunction({ version: '1.0', context: { requestId: randomUUID(), eventType: 'viewer-request' }, request }));
   }
 
-  const routeOf = (req) => {
-    if (req.method !== 'POST' || !LOOPBACK.test(req.headers.host ?? '')) return undefined;
-    if (req.url === '/viewer-request') return viewerRequest;
-    return INVOKE.test(req.url ?? '') ? writeMode : undefined;
-  };
-  const server = createServer(async (req, res) => {
-    const send = (status, body) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
-    if (req.method === 'GET' && req.url === '/healthz') return send(200, { ok: true });
-    const route = routeOf(req);
-    if (!route) return send(404, { message: 'Not Found' });
-    try {
-      send(200, await route(await readJson(req)));
-    } catch (error) {
-      console.error(`[local-edge] ${req.url}: ${error instanceof Error ? error.message : String(error)}`);
-      send(500, { message: 'Internal Error' });
-    }
-  });
-  await new Promise((done, reject) => {
-    server.once('error', reject);
-    server.listen(o.port ?? 0, '127.0.0.1', done);
-  });
-  return {
-    url: `http://127.0.0.1:${server.address().port}`,
-    close: () =>
-      new Promise((done) => {
-        server.close(done);
-        server.closeAllConnections();
-      }),
-  };
+  const waf = wafRoutes();
+  const ok = (run) => async (q) => ({ status: 200, body: await run(q) });
+  return serveJson((req) => {
+    if (req.url === '/viewer-request') return ok(viewerRequest);
+    if (INVOKE.test(req.url ?? '')) return ok(writeMode);
+    return waf(req);
+  }, o.port);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

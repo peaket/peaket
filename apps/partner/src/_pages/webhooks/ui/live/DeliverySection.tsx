@@ -138,9 +138,11 @@ function DeliveryTable({ rows, isMember, isEndpointOff, onRedeliver, busy }: Del
                 </td>
                 <td>
                   {view.canRedeliver ? (
-                    <button className="btn btn-outline btn-sm" type="button" {...redeliverButton(d)}>
+                    <button className="btn btn-outline btn-sm max-md:hidden" type="button" {...redeliverButton(d)}>
                       다시 보내기
                     </button>
+                  ) : d.nextAttemptAt ? (
+                    <span className="t-xs muted">자동으로 다시 보냅니다</span>
                   ) : null}
                 </td>
               </tr>

@@ -18,7 +18,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { RoundPicker } from '@peaket/ds/RoundPicker';
 import { restrictionCta, restrictionGate } from '@/entities/booking-restriction';
 import { appealHref, useBookingRestriction } from '@/entities/booking-restriction/browser';
-import { personalCta, useFanSession, type FanSession } from '@/entities/me';
+import { useFanSession, type FanSession } from '@/entities/me';
 import { formatWon } from '@/entities/production';
 import { OpenAlertToggle } from '@/features/open-alert';
 import { DomesticPhoneNotice } from '@/shared/i18n/DomesticPhoneNotice';
@@ -31,6 +31,7 @@ import { entryHref } from '@/shared/lib/in-app-browser';
 import { lobbyUnlockDelayMs } from '@/shared/lib/lobby-unlock';
 import { renderNextLink } from '@/shared/lib/next-link';
 import { useStickyInset } from '@/shared/lib/sticky-inset';
+import { personalCta } from '../model/personal-cta';
 import { bookingCta, type CtaData, type CtaModel, type Primary } from '../model/cta';
 import { bookingPhase, roundBadge, tierBadge, type BookingPhase, type DetailRound, type EventDetail } from '../model/detail';
 import type { LiveSale } from '../model/live-sale';

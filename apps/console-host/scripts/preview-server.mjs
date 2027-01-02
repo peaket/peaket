@@ -12,6 +12,7 @@ import { createServer as createHttpsServer } from 'node:https';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { consoleLoginHeaders, staticAppHeaders } from '@peaket/config/headers/security-headers.mjs';
+import { DEMO_APPROVALS_PATH, demoApproverMiddleware } from './demo-approver-proxy.mjs';
 import { opsProxyMiddleware } from './ops-proxy.mjs';
 import { consoleAccessGate, isProtectedConsolePath } from './access-gate.mjs';
 
@@ -41,6 +42,7 @@ export function createPreviewServer(o = {}) {
   const headers = staticAppHeaders('console', opsApi ? { origins: { opsApi } } : {});
   const loginHeaders = consoleLoginHeaders(opsApi ? { origins: { opsApi } } : {});
   const proxy = opsProxyMiddleware(env);
+  const demoApprover = demoApproverMiddleware(env);
   const gate = consoleAccessGate(env);
   const handler = async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://preview.local');
@@ -59,6 +61,10 @@ export function createPreviewServer(o = {}) {
     }
     if (proxy && url.pathname.startsWith('/v1/ops/')) {
       proxy(req, res);
+      return;
+    }
+    if (demoApprover && url.pathname === DEMO_APPROVALS_PATH) {
+      demoApprover(req, res);
       return;
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {

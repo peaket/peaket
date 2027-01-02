@@ -113,7 +113,8 @@ const CASE_GRAPH_EDGE_SOON = id(0x408);
 
 type Req = { statusCode: number; payload: string; headers: Record<string, string | string[] | undefined> };
 const json = (r: Req) => (r.payload === '' ? {} : (JSON.parse(r.payload) as Record<string, unknown>));
-const typeOf = (r: Req) => String(json(r).type ?? '');
+/** 오류 이름. 계약의 주소 꼴(ADR-0723)이 아니면 받은 글을 그대로 준다 */
+const typeOf = (r: Req) => String(json(r).type ?? '').replace('https://peaket.example/problems/', '');
 
 const scheduleMap = new Map<string, { opensAtMs: number; saleEndsAtMs: number; entryOpensAtMs: number | null; entryClosedAtMs: number | null }>([
   [EVENT, { opensAtMs: SHOW - 7 * DAY, saleEndsAtMs: SALE_ENDS, entryOpensAtMs: SHOW, entryClosedAtMs: SHOW + 3 * HOUR }],
@@ -1601,7 +1602,7 @@ describe('F-04-12 조사 HTTP', () => {
     ]) {
       const r = await post(CASE_SEEDED, body);
       expect(r.statusCode, `${r.payload} ${JSON.stringify(body).slice(0, 120)}`).toBe(400);
-      expect(typeOf(r), r.payload).toBe('https://peaket.example/problems/validation-failed');
+      expect(typeOf(r), r.payload).toBe('validation-failed');
     }
     expect(graphFake.graphCalls).toBe(beforeSchema.graph);
     expect(graphFake.revealCalls).toBe(beforeSchema.reveal);

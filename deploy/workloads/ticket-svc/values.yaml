@@ -1,5 +1,6 @@
 # ticket-svc 배포 단위 기본 값(BAT-087 데모 무대, docs/devops.md §5.2). 환경 값은 deploy/envs/<환경>/ticket-svc.yaml에 둔다.
 name: ticket-svc
+namespace: ticket
 
 managementPort: 9464
 

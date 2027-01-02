@@ -23,7 +23,7 @@ export function SubscriptionCard({ editor }: { editor: EndpointEditor }) {
       <EventPicker selected={eventTypes} onChange={setEventTypes} disabled={isMember || saving} />
       <p className="t-xs muted">{subscriptionText(eventTypes)}</p>
       <div className="row" style={{ justifyContent: 'flex-end' }}>
-        <button className="btn btn-outline btn-sm" type="button" {...adminButton(isMember, save, saving)}>
+        <button className="btn btn-outline btn-sm max-md:hidden" type="button" {...adminButton(isMember, save, saving)}>
           구독 저장
         </button>
       </div>

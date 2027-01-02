@@ -78,14 +78,14 @@ WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지�
 - **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) Secrets Manager 토큰 채우기 (3) platform → GitHub(443)·observability(Pushgateway 9091) 아웃바운드 허용 (4) 첫 실행 뒤 `ci_signal_last_success_timestamp_seconds`와 `job=ci-signal` 그룹을 확인한다.
 - 정적 시험: `node --test tools/ci/ci-signal.test.mjs`.
 
-# ops-record-export — 운영 명령과 추가 검증 이의 내보내기(ADR-0703)
+# ops-record-export — 운영 명령, CS 건, 단계별 목표 내보내기(ADR-0703, ADR-0726)
 
-회차마다 운영 명령의 사건과 추가 검증 이의를 분석 수집 버킷에 쓰는 CronJob이다. 정본은 [docs/features/analytics.md](../../docs/features/analytics.md) §3.2다.
+회차마다 운영 명령의 사건, 회차를 아는 CS 건, 판매 시작 시간대의 단계별 요청과 실패를 분석 수집 버킷에 쓰는 CronJob이다. 정본은 [docs/features/analytics.md](../../docs/features/analytics.md) §3.2다.
 
 - 파일: `ops-record-export.yaml`(ServiceAccount와 CronJob `ops-record-export`, 30분마다 [가정]). R0 마감(판매 시작 90분 뒤) 전에 한 번은 돈다.
 - 명령: `node --import @peaket/platform/telemetry/register dist/jobs/ops-record-export.js`(package.json `ops-record:export`). 끝 코드 0 성공, 1 실패한 회차가 있음, 2 설정 오류.
-- 결과: `ops-command/<회차 ID>-<내용 해시>.jsonl`, `ops-case/<회차 ID>-<내용 해시>.jsonl`. 사유 글, 계정, 대상 번호는 없다.
-- **T4 전에는 `suspend: true`다.** 푸는 조건은 아래 fraud-summary-export와 같고, 쓰기 역할은 `ops-command/*`·`ops-case/*`의 `s3:PutObject`만 준다.
+- 결과: `ops-command/<회차 ID>-<내용 해시>.jsonl`, `ops-case/<회차 ID>-<내용 해시>.jsonl`, `ops-slo/<회차 ID>-<내용 해시>.jsonl`. 사유 글, 계정, 대상 번호는 없다.
+- **T4 전에는 `suspend: true`다.** 푸는 조건은 아래 fraud-summary-export와 같고, 쓰기 역할은 `ops-command/*`·`ops-case/*`·`ops-slo/*`의 `s3:PutObject`만 준다. 이 파드에서 core-svc와 observability의 Prometheus로 나가는 통신도 열어야 단계별 목표가 나온다.
 - 정적 시험: `node --test tools/ci/ops-record-export-cronjob.test.mjs`. 끝에서 끝까지: `services/ops-svc/test-int/incidents.int.test.ts`.
 
 # fraud-summary-export — 부정 예매 요약 내보내기(LCH-330)
@@ -111,11 +111,12 @@ WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지�
 | --- | --- |
 | `PEAKET_CLOSE_INTAKE_BUCKET` | 수집 버킷 `peaket-analytics-intake`. local·ci 밖에서 없으면 끝 코드 2로 멈춘다. 폴더 `PEAKET_CLOSE_INTAKE_DIR`은 local용이고 버킷과 함께 줄 수 없다 |
 | `PEAKET_CLOSE_AGGREGATE_BUCKET` | 행동 신호의 하루 집계(Parquet)를 쓰는 버킷 `peaket-analytics`. 없으면 집계만 쓰지 않고 로그 `behavior-aggregate-off`를 남긴다. 역할에 `behavior-aggregate/*`의 읽기·쓰기와 그 접두사의 목록 권한, 버킷에 그 접두사의 1년 수명 규칙이 있어야 한다 |
+| `PEAKET_CLOSE_ARCHIVE_BUCKET` | 끝난 회차의 골드를 오래 두는 버킷 `peaket-analytics-archive`(ADR-0726 결정 4). local·ci 밖에서 없으면 끝 코드 2로 멈춘다. 폴더 `PEAKET_CLOSE_ARCHIVE_DIR`은 local용이다. 역할에 `gold/*`·`manifest/*`의 `s3:GetObject`·`s3:PutObject`와 버킷의 `s3:ListBucket`(없는 파일을 404로 받는 데 필요하다)이 있어야 하고, 지우기는 주지 않는다 |
 | `PEAKET_ANALYTICS_CLICKHOUSE_USER`·`_PASSWORD` | 마감 사용자 `an_transform`. 브론즈 쓰기 권한이 없다 |
 | `PEAKET_CLOSE_INTAKE_CLICKHOUSE_USER`·`_PASSWORD` | 브론즈에 싣는 사용자 `an_intake` |
 | `PEAKET_OPS_HTTP_URL`·`PEAKET_INTERNAL_TOKEN` | ops-svc 가명정보 처리 기록 경로. 메시 허용은 `deploy/platform/mesh/port-allow.yaml`의 `close-runner`다 |
 | `PEAKET_HOLIDAY_CALENDAR_FILE` | 공휴일 달력. ConfigMap `peaket-holiday-calendar`의 `holidays.json`(ops-svc·purchase-svc와 같은 꼴) |
-| Pod Identity 역할 | 읽기만: `ref-event/*`·`ref-seat-map/*`·`ref-reserved-seat/*`·`ops-forecast/*`·`ops-fraud-summary/*`·`ops-command/*`·`ops-case/*`의 `s3:GetObject`와, 같은 접두사 조건을 건 `s3:ListBucket`. 쓰기·지우기는 주지 않는다 |
+| Pod Identity 역할 | 읽기만: `ref-event/*`·`ref-seat-map/*`·`ref-reserved-seat/*`·`ops-forecast/*`·`ops-fraud-summary/*`·`ops-command/*`·`ops-case/*`·`ops-slo/*`의 `s3:GetObject`와, 같은 접두사 조건을 건 `s3:ListBucket`. 쓰기·지우기는 주지 않는다 |
 
 - **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 close-runner 이미지 다이제스트 고정 (2) 위 표의 Pod Identity 역할 (3) Secrets Manager `peaket/close-runner/an-transform-password`·`an-intake-password`·`internal-token` 채우기 (4) `data` 네임스페이스에 ConfigMap `peaket-holiday-calendar` 만들기 (5) ClickHouse에 `data/clickhouse/`의 표와 사용자 적용 (6) ClickHouse·S3 네트워크 허용 (7) 첫 실행 뒤 `gold.close_run_log`와 끝 코드 확인.
 - 정적 시험: `node --test tools/ci/close-runner-deploy.test.mjs`. 끝에서 끝까지: `data/tests_int/test_close_runner.py`(이미지로 돌리려면 `PEAKET_CLOSE_RUNNER_IMAGE`에 이미지 이름을 준다).
@@ -154,3 +155,25 @@ WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지�
 - 끝 코드: 0 성공(풀 것 없음 포함), 1 이번 실행 실패(다음 실행이 다시 한다), 2 설정 오류.
 - **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 이미지 다이제스트 (2) `infra/modules/ops-edge-control` 적용과 출력 `waf_ipset_v4`·`waf_ipset_v6`을 이 작업과 ops-svc 값에 넣기 (3) Pod Identity 연결 (4) Secrets Manager `peaket/waf-block-expirer/ops-database-url`(`waf_block_expirer`의 멤버) (5) platform → ops DB·WAF API(공인 443) 허용.
 - 셋의 경보는 `deploy/platform/observability/alerts/control-jobs.yaml`, 정적 시험은 `node --test tools/ci/control-cronjobs.test.mjs`다.
+
+# inv-event-dates — 조사 적재기의 공연일 목록(ADR-0729)
+
+조사 적재기 `inv-ingest`가 읽는 ConfigMap `inv-event-dates`(회차 → 공연일)를 10분마다 회차 일정으로 다시 쓰는 CronJob이다. 목록에 없는 회차의 조사 기록은 쌓이지 않는다.
+
+- 파일: `deploy/jobs-trust/inv-event-dates.yaml`. ConfigMap을 붙이는 파드와 같은 `trust` 네임스페이스에 있어야 해서 이 폴더와 나눴다(Application `peaket-jobs-trust`).
+- 명령: ops-svc 이미지에 함께 구운 `/opt/inv-ingest`의 `dist/event-dates-job.js`(package.json `event-dates`). 끝 코드 0 성공, 2 설정 오류, 3 core-svc를 읽지 못했거나 ConfigMap을 고치지 못함(앞 목록이 남는다).
+- 경보: `inv_event_dates_stale`(`deploy/platform/observability/alerts/control-jobs.yaml`).
+- **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) Secrets Manager `peaket/inv-event-dates/internal-token`(core-svc의 `PEAKET_INTERNAL_TOKEN`과 같은 값) 채우기 (3) 손으로 한 번 띄워 끝 코드 0과 ConfigMap의 `event-dates.json` 칸을 확인하기. 그다음 `inv-ingest`를 켠다.
+- 시험: `services/inv-ingest/test/event-dates-job.test.ts`·`event-dates.test.ts`.
+
+# asn-table-build — 데이터센터·프록시 번호 표 만들기(ADR-0726)
+
+하루 한 번 인터넷 사업자 번호(ASN) 목록 둘을 받아 분류표 한 판을 쓰는 CronJob이다. trust-svc와 queue-svc가 시작할 때와 1시간마다 읽는다. 정본은 [docs/features/bot-defense.md](../../docs/features/bot-defense.md) §3.1이다.
+
+- 파일: `asn-table-build.yaml`(ServiceAccount와 CronJob, 매일 03:00 KST [가정]).
+- 명령: `node --import @peaket/platform/telemetry/register dist/jobs/asn-table-build.js`(trust-svc package.json `asn-table:build`). 끝 코드 0 새 판을 씀, 1 목록을 쓸 수 없어 앞 판을 둠, 2 설정 오류.
+- 결과: `asn-table/<날짜>.json`과 `asn-table/latest.json`. 잘못된 판은 날짜 판을 `latest.json`으로 복사해 되돌린다.
+- 목록의 크기가 앞 판보다 절반 넘게 바뀌면 쓰지 않는다. 확인하고 받아들일 때만 `--accept-large-change`를 붙여 손으로 한 번 돌린다.
+- **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 쓸 공개 목록과 이용 조건 확인 (2) 버킷과 쓰기 역할(`asn-table/*`의 `s3:GetObject`·`s3:PutObject`) (3) 두 서비스의 읽기 역할과 `PEAKET_ASN_TABLE_BUCKET` (4) 목록 주소로 나가는 통신.
+- 로컬: `PEAKET_ASN_HOSTING_LIST`와 `PEAKET_ASN_PROXY_LIST`에 파일을, `PEAKET_ASN_TABLE_FILE`에 쓸 파일을 준다.
+- 정적 시험: `node --test tools/ci/asn-table-build-cronjob.test.mjs`. 만드는 규칙: `services/trust-svc/test/asn-table-build.test.ts`.

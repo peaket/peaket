@@ -20,7 +20,7 @@ type Phase =
   | { kind: 'notFound' }
   | { kind: 'restore'; server: EditorStore; isStart: boolean; edits: KeptEdit[]; account: AccountDraft | null }
   | { kind: 'start'; store: EditorStore }
-  | { kind: 'edit'; store: EditorStore };
+  | { kind: 'edit'; store: EditorStore; templateName?: string | undefined };
 
 /** 이 브라우저와 내 계정에 남은 편집. 둘이 같은 내용이면 하나만 준다 */
 function keptEditsOf(session: DraftSession | null, account: AccountDraft | null, fromAccount: DraftContent): KeptEdit[] {
@@ -114,7 +114,7 @@ export default function EditorApp({ productionId, owner }: { productionId: strin
   }
   if (phase.kind === 'start') {
     const { store } = phase;
-    return <StartCards store={store} productionId={productionId} onStarted={() => setPhase({ kind: 'edit', store })} onCreated={() => void productionChanged(queryClient, productionId)} onNotFound={onNotFound} />;
+    return <StartCards store={store} productionId={productionId} onStarted={(templateName) => setPhase({ kind: 'edit', store, templateName })} onCreated={() => void productionChanged(queryClient, productionId)} onNotFound={onNotFound} />;
   }
   return (
     <>

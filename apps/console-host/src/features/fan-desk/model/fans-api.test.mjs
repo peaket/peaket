@@ -3,9 +3,9 @@
 import { register } from 'node:module';
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fakeRest, json, problem } from '../../accounts/model/accounts.test.fakes.mjs';
+import { fakeRest, json, problem } from '../../../pages/accounts/model/accounts.test.fakes.mjs';
 
-register('../../dashboard/ui/board.test.resolve.mjs', import.meta.url);
+register('../../../pages/dashboard/ui/board.test.resolve.mjs', import.meta.url);
 globalThis.__PREVIEW__ = false;
 globalThis.__OPS_API_ORIGIN__ = 'https://ops-api.test';
 globalThis.__CONSOLE_BUILD__ = 'mf';

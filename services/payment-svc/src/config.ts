@@ -14,6 +14,8 @@ import { channelKeysInUse, isPortonePgProvider, type PortoneChannelMap, portoneC
 export const DEFAULT_PAYMENT_GRPC_PORT = 50051;
 /** 파드마다 핫패스 풀 연결 32개 [가정](ConfirmPayment. BAT-029: 승인 명령 저장이 200ms 예산을 넘지 않게 16에서 올렸다) */
 export const PAYMENT_HOT_POOL_MAX = 32;
+/** 쉬어도 남겨 두는 핫패스 풀 연결 4개 [가정](ADR-0725). 결제창 준비 하나가 결제사 선택과 정지 행을 함께 읽어 연결 둘을 쓴다. 한가한 파드의 첫 결제가 새 연결을 기다리다 실패하지 않게 한다 */
+export const PAYMENT_HOT_POOL_MIN = 4;
 /** 파드마다 일반 풀 연결 4개 [가정](BatchGetPayments, applicationName payment-svc-batch) */
 export const PAYMENT_BATCH_POOL_MAX = 4;
 /** local·ci에서 PEAKET_PAYMENT_POD_COUNT가 비었을 때의 파드 수 1개 [가정] */

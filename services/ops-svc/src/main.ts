@@ -881,6 +881,7 @@ process.once('SIGTERM', () => {
       reclaimNotices?.close();
       appealRecords?.close();
       merchReturns?.close();
+      if (investigations.locks instanceof GrpcTransferLocks) investigations.locks.close();
       fraudTickets?.close();
       fraudCancellations?.close();
       fraudRestrictions?.close();

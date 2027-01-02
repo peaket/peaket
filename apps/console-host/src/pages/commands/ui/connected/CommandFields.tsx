@@ -8,6 +8,7 @@ import { isTargetChosen, type BotLevel, type CommandDraft, type CommandScope, ty
 import { lobbyTemplatesOf, lobbyTemplatesStateOf } from '../../model/lobby-templates';
 import { BlockRangeFields } from './BlockRangeFields';
 import { LobbyTemplatePicker } from './LobbyTemplatePicker';
+import { MoreEvents } from './MoreEvents';
 
 const HOUR_MS = 60 * 60_000;
 const EXPIRY_CHOICES = [1, 6, 24] as const;
@@ -121,6 +122,7 @@ export function CommandFields({ draft, onChange, onChooseEvent, currentTarget, a
       return (
         <>
           <ScopeFields scope={draft.scope} eventId={draft.eventId ?? ''} onScope={(scope) => onChange({ ...draft, scope })} onChooseEvent={onChooseEvent} />
+          {draft.scope === 'EVENT' && draft.eventId ? <MoreEvents eventId={draft.eventId} value={draft.moreEventIds ?? []} onChange={(moreEventIds) => onChange({ ...draft, moreEventIds })} /> : null}
           <p className="hint">새 좌석 선점과 결제 접수가 막히고 입장도 멈춥니다. 처리 중인 결제는 끝까지 처리합니다. 되돌리기(판매 재개)는 2인 승인입니다.</p>
         </>
       );

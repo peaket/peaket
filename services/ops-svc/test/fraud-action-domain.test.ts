@@ -134,6 +134,8 @@ describe('F-04-13 조치 도메인', () => {
     const restrictCase = caseOf({ status: 'APPEAL_PENDING', members: [member(1)] });
     expect(problemOf(() => domain.actionRequestDecision({ case: restrictCase, nowMs: NOW, action: 'RESTRICT', accountIds: [id(1)], restrictionEndsAtMs: NOW + 365 * DAY + 1, openApproval: false, priorActionDone: true, tickets: [] }))?.type).toBe('restriction-too-long');
     expect(() => domain.actionRequestDecision({ case: restrictCase, nowMs: NOW, action: 'RESTRICT', accountIds: [id(1)], restrictionEndsAtMs: NOW + 365 * DAY, openApproval: false, priorActionDone: true, tickets: [] })).not.toThrow();
+    // 표를 고른 이용 제한은 조용히 무시하지 않고 거절한다(F-04-13 IR-31)
+    expect(problemOf(() => domain.actionRequestDecision({ case: restrictCase, nowMs: NOW, action: 'RESTRICT', accountIds: [id(1)], restrictionEndsAtMs: NOW + 365 * DAY, openApproval: false, priorActionDone: true, tickets: [], ticketIds: [id(2)] }))?.type).toBe('action-target-invalid');
   });
 
   test('FX-T12 66 [ASVS v5.0.0-2.1.2] C7·C8·C11·C12의 상태 전이는 표에 없는 전이를 409로 거절한다', () => {

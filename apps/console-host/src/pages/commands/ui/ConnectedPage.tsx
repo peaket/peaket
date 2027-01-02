@@ -5,7 +5,7 @@
 //   DISPATCHED인 동안은 3초마다 상세를 다시 읽는다(감독 결정 2026-11-23).
 // - 요청 흐름(재인증 OPS_COMMAND·멱등 키·막힘)은 model/command-actions.ts. 재인증 토큰은 대화상자에서 그 요청으로 바로 넘기고 화면 상태에 두지 않는다.
 // 이 파일은 읽은 것과 부품을 잇기만 한다. 디자인 보드(ui/Page.tsx의 BoardPage)는 ?state= 미리보기에 남기고, 실제 경로는 이 화면을 쓴다.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useMatch, useNavigate } from 'react-router';
 import { COMPOSE_PARAM, LOBBY_TEMPLATE_PARAM } from '@/entities/command';
@@ -48,6 +48,18 @@ import { PauseDialog } from './connected/PauseDialog';
 import { DetailPanel } from './DetailPanel';
 import { KillSwitchDialog } from './KillSwitchDialog';
 import { MyApprovals } from './MyApprovals';
+import { TargetCutStrip } from './TargetCutStrip';
+import { TargetHoldEndPrompt } from './TargetHoldEndPrompt';
+
+/**
+ * 두 사람 승인 시연 막대(데모 빌드만). 조건을 여기서 바로 적어야 운영 빌드가 이 가져오기를 통째로 지운다.
+ * 지워졌는지는 출시 후보의 묶음 검사(tools/web-checks/static/assets.mjs, FE-T21)가 본다
+ */
+const DemoApprovalBar =
+  typeof __CONSOLE_DEMO__ !== 'undefined' && __CONSOLE_DEMO__ === true
+    ? lazy(() => import(/* webpackChunkName: "demo-approval" */ '@/features/demo-approval/DemoApprovalBar').then((m) => ({ default: m.DemoApprovalBar })))
+    : null;
+const AWAITING_APPROVAL: readonly (string | undefined)[] = ['PENDING_APPROVAL', 'REVERT_PENDING'];
 
 /** 재인증 대화상자 글(d5 §7.3 명령 3 ④ 재인증 칸) */
 const REAUTH_LINE = '실행 직전에 비밀번호와 인증 앱 코드로 다시 인증하고, 등록한 패스키로 한 번 더 확인합니다(5분 동안 한 번만 쓰는 확인).';
@@ -195,20 +207,27 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
   const renderPanel = () => {
     if (selectedId && canOperate) {
       return (
-        <DetailPanel
-          detail={detail}
-          card={card}
-          isUnreadable={isUnreadable}
-          role={viewRole}
-          layout={layout}
-          myAccountId={myAccountId}
-          busy={busy}
-          decisions={decisions}
-          onExtend={() => detail?.commandId && detail.expiresAt && pause.ask({ commandId: detail.commandId, eventId: detail.eventId ?? null, expiresAt: detail.expiresAt, hold: detail.releaseHold })}
-          onPostReview={review.open}
-          onReload={refresh}
-          onBack={openOverview}
-        />
+        <>
+          <DetailPanel
+            detail={detail}
+            card={card}
+            isUnreadable={isUnreadable}
+            role={viewRole}
+            layout={layout}
+            myAccountId={myAccountId}
+            busy={busy}
+            decisions={decisions}
+            onExtend={() => detail?.commandId && detail.expiresAt && pause.ask({ commandId: detail.commandId, eventId: detail.eventId ?? null, expiresAt: detail.expiresAt, hold: detail.releaseHold })}
+            onPostReview={review.open}
+            onReload={refresh}
+            onBack={openOverview}
+          />
+          {DemoApprovalBar && detail?.commandId && AWAITING_APPROVAL.includes(detail.state) ? (
+            <Suspense fallback={null}>
+              <DemoApprovalBar key={detail.commandId} commandId={detail.commandId} busy={busy} onApproveAsMe={decisions.approveAnyway} onApproved={refresh} />
+            </Suspense>
+          ) : null}
+        </>
       );
     }
     if (draft && !isPhone && !isApprovalsView) {
@@ -241,7 +260,8 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
         </div>
       </div>
 
-      <CommandStrips detail={detail} onRefresh={refresh} />
+      <TargetCutStrip rows={active.rows} canReadDetail={canOperate} onSetTarget={canSetTarget ? setTargetInstead : null} />
+      <CommandStrips rows={active.rows} canReadDetail={canOperate} openedId={selectedId} onOpen={openCommand} />
 
       <div className="tabs" role="tablist" aria-label="운영 명령 탭">
         <button className="tab" type="button" role="tab" aria-selected={tab === 'commands'} onClick={() => setTab('commands')}>
@@ -290,6 +310,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
         <PauseDialog key={pause.open.commandId} eventId={pause.open.eventId} endsAtMs={pause.open.endsAtMs} isExpiring={pause.open.isExpiring} hold={pause.open.hold} isPhone={isPhone} busy={busy} onExtend={pause.extend} onResume={pause.resume} onClose={pause.close} />
       ) : null}
       {detail ? <CommandDialogs detail={detail} role={viewRole} layout={layout} myAccountId={myAccountId} busy={busy} decisions={decisions} review={review} /> : null}
+      <TargetHoldEndPrompt rows={active.rows} eventId={eventId} actions={canSetTarget ? actions : null} runner={runner} onSetTarget={setTargetInstead} />
       <AutoResumePrompt onSetTarget={canSetTarget ? setTargetInstead : null} />
       <ReauthDialog open={isReauthOpen} act="OPS_COMMAND" title="명령을 보내기 전에 다시 인증해 주세요" description={REAUTH_LINE} onDone={(token) => finishReauth(token)} onClose={() => finishReauth(null)} />
 

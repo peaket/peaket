@@ -113,6 +113,10 @@ callers:
   inv-partition-purge:
     principal: cluster.local/ns/platform/sa/inv-partition-purge
     meshless: { namespace: platform, podLabels: { app.kubernetes.io/name: inv-partition-purge } }
+  # 조사 적재기의 공연일 목록을 다시 쓰는 CronJob(deploy/jobs-trust/inv-event-dates.yaml, ADR-0729). core-svc의 회차 일정만 읽는다
+  inv-event-dates:
+    principal: cluster.local/ns/trust/sa/inv-event-dates
+    meshless: { namespace: trust, podLabels: { app.kubernetes.io/name: inv-event-dates } }
   # 감사 공개 확인 지점 CronJob(deploy/jobs/audit-anchor.yaml, ADR-0348 결정 9). core-svc의 끝난 회차 목록만 읽는다
   audit-anchor:
     principal: cluster.local/ns/platform/sa/audit-anchor
@@ -157,8 +161,9 @@ workloads:
       # 감사 체크포인트 게시 작업 audit-anchor는 끝난 회차 목록 GET /internal/v1/events/onsale-closed를 읽는다(BAT-360, ADR-0348 결정 9). ops-svc와 서비스 계정이 다르다
       # identity-svc는 파트너 현장 스태프 초대의 회차 소유 확인에 판매 설정 사본을 읽는다(BAT-450B, ADR-0353. ADR-0285 결정 9 표 보충)
       # 릴레이 둘(ADR-0560): payment-svc 릴레이는 일일 대사의 온세일 일정, purchase-svc 릴레이는 판매 설정 사본·온세일 일정·입장 기록 마감 시각을 읽는다
+      # inv-event-dates는 회차 일정과 공연 시작 시각을 읽는다(GET /internal/v1/events/onsale-opens·{eventId}/sale-config, ADR-0729)
       # inv-partition-purge는 조사 기록의 기한을 맞추려고 공연 시작 시각을 읽는다(GET /internal/v1/events/{eventId}/sale-config, ADR-0627)
-      rest: { port: 8080, callers: [audit-anchor, identity-svc, inv-partition-purge, ops-svc, payment-svc, payment-svc-outbox-relay, purchase-svc, purchase-svc-outbox-relay, ticket-svc] }
+      rest: { port: 8080, callers: [audit-anchor, identity-svc, inv-event-dates, inv-partition-purge, ops-svc, payment-svc, payment-svc-outbox-relay, purchase-svc, purchase-svc-outbox-relay, ticket-svc] }
       grpc:
         port: 50051
         services:

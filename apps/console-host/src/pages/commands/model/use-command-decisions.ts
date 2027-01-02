@@ -42,6 +42,10 @@ export function useCommandDecisions({ selectedId, detail, actions, run }: Comman
     approve: () => {
       if (detail && actions) void run('approve', () => actions.approve(detail));
     },
+    /** 화면이 막는 승인도 보내 서버의 답을 본다(데모 막대 전용. 승인할 수 있는지는 서버가 정한다) */
+    approveAnyway: () => {
+      if (detail && actions) void run('approve', () => actions.approve({ ...detail, canApprove: true }));
+    },
     retry: () => {
       if (detail && actions) void run('retry', () => actions.retry(detail));
     },

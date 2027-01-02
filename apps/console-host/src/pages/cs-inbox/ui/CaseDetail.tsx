@@ -1,7 +1,9 @@
 // SCR-045 건 하나의 상세와 처리. 판단이 따로 있는 건(추가 검증 이의, 남용 표시·소명, 취소 뒤 입장, 정산 이의, 지급·대사·KYC)은 전용 패널이 일반 해결을 대신한다.
 import { useState, type ReactNode } from 'react';
+import { OrderPayer } from '@/features/fan-desk';
 import { BigScreenNote } from '@/features/screen-access';
 import { abuseAppealPanelOf, abuseFlagPanelOf } from '../model/abuse-flag';
+import { orderIdOf } from '../model/case-text';
 import { isEntryAfterCancelCase } from '../model/cancellation-decision';
 import { SETTLEMENT_OPS_KINDS, appealPanelOf, canActOn, canActOnCategory, systemRefundPanelOf, type CaseView, type VerificationAppealView } from '../model/live';
 import type { AppealOutcome } from '../model/use-appeal-decision';
@@ -65,6 +67,8 @@ export function CaseDetail({ c, appeal, statementDispute, read, role, myId, isPh
   const canHandle = canActOn(role, c.kind) && c.status !== 'RESOLVED' && canActOnCategory(role, c.kind, c.category);
   const act = canHandle && !isPhone;
   const mine = c.assignee !== null && c.assignee.toLowerCase() === myId;
+  /** 팬의 개인정보라 CS 역할에게, 큰 화면에서만 둔다(d5 §3.9) */
+  const payerOrderId = !isPhone && (role === 'cs_agent' || role === 'cs_lead') ? orderIdOf(c) : null;
   const isDisputeCase = c.kind === 'STATEMENT_DISPUTE';
   const isEntryAfterCancel = isEntryAfterCancelCase(c);
   const isOpsMemoCase = SETTLEMENT_OPS_KINDS.has(c.kind);
@@ -75,6 +79,7 @@ export function CaseDetail({ c, appeal, statementDispute, read, role, myId, isPh
       {read.isShowingOld ? <ReloadBanner text="지금 상태를 다시 읽지 못해 앞서 받은 내용을 보이고 있습니다." onReload={onReload} /> : null}
       {desk.notice ? <DeskNoticeBanner notice={desk.notice} /> : null}
       <CaseFacts c={c} role={role} />
+      {payerOrderId ? <OrderPayer key={payerOrderId} orderId={payerOrderId} role={role} /> : null}
 
       {abusePanel ? <AbuseFlagPanel panel={abusePanel} /> : null}
       {read.approvalLookupFailed ? <ReloadBanner text="이어진 승인 업무가 있는지 확인하지 못했습니다." onReload={onReload} /> : null}

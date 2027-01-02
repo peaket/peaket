@@ -49,6 +49,7 @@ import {
   GrpcPaymentCompensator,
   GrpcTicketFence,
   HttpCompensationFailureNotice,
+  eventOfOrder,
   LoggerCompensationLog,
   PromCompensationSignals,
   StartCompensation,
@@ -266,9 +267,11 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
   // ops 주소가 있는데 내부 토큰이 없으면 운영은 시작하지 않는다(모든 CS 건이 401로 막힘, 웨이브 끝 리뷰 S1). local·ci는 경고(로거가 생기면 남긴다)
   const startupWarnings: string[] = [];
   requireOpsInternalToken({ env: o.env ?? {}, warn: (m) => void startupWarnings.push(m) });
+  // CS 건에 그 주문의 회차를 싣는다(ADR-0726)
+  const caseEventOf = eventOfOrder(o.serviceDatabase, (err) => taskLogger.warn({ kind: 'cs-case-event', err: err instanceof Error ? err.name : 'unknown' }, 'CS 건의 회차를 읽지 못했다(회차 없이 보낸다)'));
   // 환급 실패 CS 건은 2xx를 받아야 연 것이고 내부 토큰은 생성자로 넘긴다(다시 보기 2 N2). 다시 열기 포트가 꽂히면 틱 끝에서만 연다(N1)
   const refundFailureNotice = opsUrl
-    ? new HttpRefundFailureNotice(createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsUrl, timeoutCapMs: 5_000 }), o.env?.PEAKET_INTERNAL_TOKEN)
+    ? new HttpRefundFailureNotice(createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsUrl, timeoutCapMs: 5_000 }), o.env?.PEAKET_INTERNAL_TOKEN, caseEventOf)
     : {
         open: async (q: { cancellationId: string; attempts: number; lastError: string }) =>
           taskLogger.warn({ event: 'cancellation_refund_failed', cancellationId: q.cancellationId, attempts: q.attempts, error: q.lastError }, '환급 재시도 소진·업무 거절(CS 처리함 주소 없음)'),
@@ -322,7 +325,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
     : undefined;
   // 입장 기록이 나온 취소의 CS '이상 표시'. ops-svc 주소가 없으면 로그 대역이다
   const entryFlagNotice = opsClient
-    ? new HttpEntryFlagNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN)
+    ? new HttpEntryFlagNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN, caseEventOf)
     : {
         open: async (q: { cancellationId: string; enteredAtMs: number }) =>
           taskLogger.warn({ event: 'cancellation_entry_recorded', cancellationId: q.cancellationId, enteredAtMs: q.enteredAtMs }, '취소한 표에 입장 기록이 있다(CS 처리함 주소 없음)'),
@@ -344,12 +347,12 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
         orders: new DrizzleCancellationOrders(o.serviceDatabase, new SeatMapSaleConfigs(o.seatMap)),
         log: { warn: (obj: object, msg: string) => bound().logger.warn(obj, msg), error: (obj: object, msg: string) => bound().logger.error(obj, msg) },
         // 가상계좌 계좌 대기의 CS '환불 대기' 건(BUILD_ORDER GAT-090). ops 주소가 있을 때만 틱 끝 다시 열기가 연다
-        ...(opsClient ? { accountNotice: new HttpRefundAccountNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN) } : {}),
+        ...(opsClient ? { accountNotice: new HttpRefundAccountNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN, caseEventOf) } : {}),
       })
     : undefined;
   // 확정 때 남는 공제 차액 CS 건(BAT-420 몫 D). ops-svc 주소가 없으면 로그 대역이다
   const deductionGapNotice = opsClient
-    ? new HttpDeductionGapNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN)
+    ? new HttpDeductionGapNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN, caseEventOf)
     : {
         open: async (q: { cancellationId: string; requestId: string }) =>
           taskLogger.warn({ event: 'event_refund_deduction_gap', cancellationId: q.cancellationId, requestId: q.requestId }, '회차 취소 확정 때 남는 공제 차액(CS 처리함 주소 없음)'),
@@ -409,7 +412,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
           }),
           attempts: new DrizzleEventRefundAttempts(o.serviceDatabase),
           fanNotifier: new OutboxEventRefundFanNotifier(o.orderEventCodec, businessCalendar),
-          ...(opsClient ? { notice: new HttpRefundFailureNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN), alert: new HttpEventRefundAlert(opsClient) } : {}),
+          ...(opsClient ? { notice: new HttpRefundFailureNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN, caseEventOf), alert: new HttpEventRefundAlert(opsClient) } : {}),
           nowMs: () => clock.now(),
           deadlineMs: () => clock.now() + EVENT_REFUND_TICKET_DEADLINE_MS,
           concurrency: 8,
@@ -423,7 +426,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
           compensationRefresh: new RefreshCompensationTransfers({
             store: new DrizzleCompensations(o.serviceDatabase, new DrizzleOrderStore(orderStoreOptions)),
             transfer: compensationLookup,
-            ...(opsClient ? { cases: new HttpCompensationCaseNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN) } : {}),
+            ...(opsClient ? { cases: new HttpCompensationCaseNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN, caseEventOf) } : {}),
             clock,
             log: { warn: (obj: object, msg: string) => bound().logger.warn(obj, msg) },
           }),
@@ -660,7 +663,7 @@ function compensationLoopOf(
       clock: ctx.clock,
       seatReturns: p.seatReturns,
       // 보상 실패 CS 건(PRF-175-FIX D14, ADR-0423 결정 9): ops-svc 주소가 있을 때만 연다(로그 대역이 '연 것'으로 남지 않게)
-      ...(p.opsClient ? { failureNotice: new HttpCompensationFailureNotice(p.opsClient, o.env?.PEAKET_INTERNAL_TOKEN), failures: p.failures } : {}),
+      ...(p.opsClient ? { failureNotice: new HttpCompensationFailureNotice(p.opsClient, o.env?.PEAKET_INTERNAL_TOKEN, eventOfOrder(o.serviceDatabase)), failures: p.failures } : {}),
     }),
     leader: ctx.leader,
     logger: ctx.logger,

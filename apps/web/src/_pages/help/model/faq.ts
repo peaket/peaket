@@ -1,8 +1,6 @@
 // 고객센터 자주 묻는 질문(보드 SCR-056 FAQ, d5 §5.30 답변 표). 앞의 두 질문은 POL-004의 상시 게시 항목이다.
 // '왜 뒷순번인가요?'의 답은 정렬 방식별 POL-004 문구다. 하이브리드는 shared/config/sort-notice.ts의 글을 한 문단으로 쓰고
 // (tools/ci/sort-notice-shared.test.mjs가 묶는다), 나머지 둘은 보드 그대로다. 다섯 답은 d5 §5.30 표 그대로다.
-import { DEMO_EVENT_ID } from '@/entities/performance';
-
 export interface FaqItem {
   id: string;
   q: string;
@@ -42,7 +40,7 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
     q: '추첨이 조작되지 않았는지 어떻게 확인하나요?',
     a: '누구나 공개된 시드·비콘·참가자 목록으로 전체 순서를 다시 계산할 수 있습니다',
     // 셔플 검증(SCR-019)은 회차마다 있다. 퍼블리싱에서는 대표 회차로 잇는다
-    link: { href: `/events/${DEMO_EVENT_ID}/shuffle-proof`, label: '셔플 검증' },
+    link: { href: '/help/shuffle', label: '순번 추첨 알아보기' },
     open: true,
   },
   {

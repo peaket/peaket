@@ -2,16 +2,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { useOpsSession } from '@/shared/api/session-query';
 import { useLayout } from '@/shared/lib/layout';
-import { problemOf, problemText } from '../model/fans';
-import { fanQuery } from '../model/fans-api';
+import { fanQuery, problemOf, problemText, RevealDialog, useFanReveal } from '@/features/fan-desk';
 import { revealStateOf } from '../model/reveal';
-import { useFanReveal } from '../model/use-fan-reveal';
 import { RetentionNotice } from './AccountReveal';
 import { AccountSummary } from './AccountSummary';
 import { BookingRestrictionNotice } from './BookingRestrictionNotice';
 import { FanHistory } from './FanHistory';
 import { MissedFan } from './MissedFan';
-import { RevealDialog } from './RevealDialog';
 import { RevealLog } from './RevealLog';
 
 /** 계정을 읽지 못한 까닭 */

@@ -560,9 +560,6 @@ function TicketAddons({ ticketId, orderRouteAvailable }: TicketAddonsProps) {
                   <h3 className="t-md fw-b" id="h-pay">
                     결제
                   </h3>
-                  <p className="t-xs muted">
-                    주문번호 <span className="mono">{active.orderId}</span>
-                  </p>
                   {active.stockReservedUntil ? (
                     <p className="hint">한정 재고를 잡아 둔 주문입니다. 결제를 마치지 않으면 15분 뒤 주문이 취소됩니다</p>
                   ) : null}

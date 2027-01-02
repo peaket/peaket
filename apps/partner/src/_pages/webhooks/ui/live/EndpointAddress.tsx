@@ -46,7 +46,7 @@ export function EndpointAddress({ endpoint, editor, test }: EndpointAddressProps
             </span>
           ) : null}
         </div>
-        <button className="btn btn-primary" type="button" style={{ height: 48 }} {...adminButton(isMember, save, saving)}>
+        <button className="btn btn-primary max-md:hidden" type="button" style={{ height: 48 }} {...adminButton(isMember, save, saving)}>
           {saving ? <span className="spinner" aria-hidden="true" /> : null}
           {endpoint ? '주소 저장' : '웹훅 등록'}
         </button>
@@ -73,7 +73,7 @@ export function EndpointAddress({ endpoint, editor, test }: EndpointAddressProps
                 시험 웹훅 보내기
               </button>
             ) : null}
-            <button className="btn btn-outline btn-sm" type="button" {...adminButton(isMember, toggleStatus, saving)}>
+            <button className="btn btn-outline btn-sm max-md:hidden" type="button" {...adminButton(isMember, toggleStatus, saving)}>
               {endpoint.status === 'ACTIVE' ? '웹훅 끄기' : '다시 켜기'}
             </button>
           </div>

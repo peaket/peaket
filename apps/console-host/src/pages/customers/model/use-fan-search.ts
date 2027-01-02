@@ -2,7 +2,7 @@
 // 찾는 값은 주소에 남기지 않는다. 주소에는 고른 계정의 ID만 있다.
 import { type FormEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { searchFan, type FanMatches } from './fans-api';
+import { searchFan, type FanMatches } from '@/features/fan-desk';
 
 export type MissedWhy = 'not-found' | 'forbidden';
 

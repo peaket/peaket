@@ -110,6 +110,27 @@ export class FraudApprovalClosing {
     return this.views.approvalView((await this.d.approvals.get(approvalId))!, (await this.d.store.getCase(r.caseId)) ?? next.next);
   }
 
+  /**
+   * 승인이 닫힐 때 풀지 못한 양도 잠금을 정비가 다시 푼다. 그냥 두면 잠금 최대 기한(14일)까지 팬이 표를 넘기지 못한다.
+   * 그 뒤에 새로 잠갔거나 이미 풀렸으면 하지 않는다
+   */
+  async retryLockRelease(c: FraudCaseRecord): Promise<void> {
+    const failedAt = c.events.findLastIndex((e) => e.kind === 'NOTE' && e.note === 'LOCK_RELEASE_FAILED');
+    if (failedAt < 0) return;
+    const isSettled = c.events.slice(failedAt + 1).some((e) => e.kind === 'LOCK_APPLIED' || e.kind === 'LOCK_RELEASED' || (e.kind === 'NOTE' && e.note === 'LOCK_RELEASE_RETRIED'));
+    if (isSettled) return;
+    const closedBy = c.events.slice(0, failedAt).findLast((e) => e.kind === 'ACTION_REJECTED' || e.kind === 'ACTION_EXPIRED');
+    const approvalId = closedBy?.detail?.approvalId;
+    const r = typeof approvalId === 'string' ? await this.d.approvals.get(approvalId) : null;
+    if (!r) return;
+    try {
+      await releaseLocks(this.d, c.caseId, c.eventId, r.accountIds, c.assigneeId, 'ACTION_CLOSED');
+    } catch {
+      return; // 다음 바퀴가 다시 한다
+    }
+    await noteCase(this.d, c.caseId, 'LOCK_RELEASE_RETRIED');
+  }
+
   async expireApproval(r: FraudApprovalRecord, c: FraudCaseRecord, nowMs: number): Promise<boolean> {
     if (r.status !== 'PENDING_APPROVAL' && r.status !== 'FAILED') return false;
     const next = closedCase(c, statusAfterClosing(r, c), 'EXPIRED', null, nowMs);

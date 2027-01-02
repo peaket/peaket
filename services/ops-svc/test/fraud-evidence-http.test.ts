@@ -72,7 +72,8 @@ const schedule: SaleScheduleSource = {
 
 type Req = { statusCode: number; payload: string; headers: Record<string, string | string[] | undefined>; rawPayload?: Buffer };
 const json = (r: Req) => (r.payload === '' ? {} : (JSON.parse(r.payload) as Record<string, any>));
-const typeOf = (r: Req) => String(json(r).type ?? '');
+/** 오류 이름. 계약의 주소 꼴(ADR-0723)이 아니면 받은 글을 그대로 준다 */
+const typeOf = (r: Req) => String(json(r).type ?? '').replace('https://peaket.example/problems/', '');
 
 /** 시험용 저장소. 제품 인터페이스의 이름만 맞춘다. 제품 Drizzle 판은 통합 시험이 본다. */
 class EvidenceStoreFake {

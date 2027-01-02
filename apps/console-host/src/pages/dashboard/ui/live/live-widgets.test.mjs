@@ -135,6 +135,13 @@ test('F-03-3 T5 C-T31 ①-5 입력 없음이면 danger 배너 "자동 제어 입
   assert.equal(textOf(ok), '');
 });
 
+test('SCR-029-exposure 결제사 쪽 문제로 줄였을 때만 결제 단계에 들어오는 사람을 줄였다고 이전과 이후 인원을 보인다(ADR-0126)', async () => {
+  const bannerOf = async (lastDecrease) => textOf(await render('ControlBanner.tsx', 'ControlBanner', { control: { eventId: E, kind: 'raise-stopped', budgetHoldAt: AT, targetNow: 1000, updatedAt: AT, lastDecrease } }));
+  assert.match(await bannerOf({ from: 2000, to: 1000, exposureReduction: true }), /결제 단계에 들어오는 사람을 줄였습니다\(2,000명 → 1,000명\)\. 결제사를 빠르게 하지는 않으며/);
+  assert.match(await bannerOf({ exposureReduction: true }), /결제 단계에 들어오는 사람을 줄였습니다\. 결제사를/, '인원을 모르면 지어내지 않는다');
+  assert.doesNotMatch(await bannerOf({ from: 2000, to: 1000 }), /결제사/);
+});
+
 // ---------- T7 남은 허용 실패 ----------
 test('SCR-029 없는 입력 이름을 배너와 자동 제어 위젯에서 모두 우리말로 보인다', async () => {
   const control = { eventId: E, kind: 'no-input', since: AT, inputStaleKinds: ['downstream_latency', 'new_input'], targetNow: 1234, updatedAt: AT };
