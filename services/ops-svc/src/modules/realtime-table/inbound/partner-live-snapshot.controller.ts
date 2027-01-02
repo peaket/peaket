@@ -15,8 +15,7 @@ function reject(e: unknown): never {
   if (e instanceof RtProblem) {
     throw new ProblemError({
       type: e.type,
-      status: e.status,
-      title: e.message,
+      detail: e.message,
       ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}),
     });
   }
@@ -33,7 +32,7 @@ export class PartnerLiveSnapshotController {
   @ContractRouteSchema({ params: GetPartnerEventLiveSnapshotParams, responses: { 200: GetPartnerEventLiveSnapshotResponse } })
   async get(@ContractParams(GetPartnerEventLiveSnapshotParams) params: z.output<typeof GetPartnerEventLiveSnapshotParams>, @CurrentPrincipal() me: Principal) {
     // 세션 테넌트가 없으면 소속을 확인할 수 없다(503, 같은 서비스의 파트너 회차 취소 경로와 같다)
-    if (!me.tenantId) throw new ProblemError({ type: 'authz-unavailable', status: 503, title: '권한을 확인하지 못했습니다' });
+    if (!me.tenantId) throw new ProblemError({ type: 'authz-unavailable' });
     try {
       return await this.liveSnapshot.run(params.eventId, me.tenantId);
     } catch (e) {

@@ -38,7 +38,7 @@ export class ApplyExtraOpen {
       cause = err;
     }
     this.logger?.warn({ event: 'event_extra_open_not_reached', eventId: at.eventId, err: cause instanceof Error ? cause.name : 'no-config' }, '추가 오픈이 대기열에 닿지 못했다');
-    throw new ProblemError({ type: 'extra-open-not-reached', status: 503, title: '추가 오픈이 대기열에 아직 닿지 못했습니다', detail: '적어 두었지만 대기열에 아직 닿지 못했습니다. 바로 다시 눌러 주세요', retryAfterSeconds: 1, cause });
+    throw new ProblemError({ type: 'extra-open-not-reached', detail: '적어 두었지만 대기열에 아직 닿지 못했습니다. 바로 다시 눌러 주세요', retryAfterSeconds: 1, cause });
   }
 
   /** 실패해도 캐시 수명이 지나면 맞는다 */

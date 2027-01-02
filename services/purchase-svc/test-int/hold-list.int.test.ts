@@ -17,7 +17,7 @@
 // - 두 저장소가 함께 도는 홀드 Lua의 사례(목록 쓰기·거절)는 test/hold-cases.ts에 있다.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { createHotRedis, Deadline, fakeClock, type HotRedis, REDIS_CALL_DEADLINE_MS, RedisDeadlineError, redisScript, systemClock, uuidv7 } from '@peaket/platform';
+import { createHotRedis, Deadline, fakeClock, type HotRedis, REDIS_CALL_DEADLINE_MS, RedisDeadlineError, redisScript, systemClock, uuidv7, PROBLEM_TYPES } from '@peaket/platform';
 import fc, { type Scheduler } from 'fast-check';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { InventoryOrderSeatPins } from '../src/modules/booking/index.js';
@@ -206,7 +206,10 @@ async function problemOf(p: Promise<unknown>) {
     (e: unknown) => e,
   );
   expect(error).toBeInstanceOf(HoldError);
-  return HOLD_PROBLEMS[(error as HoldError).code];
+  const { code } = error as HoldError;
+  if (code === 'EVENT_MISMATCH' || code === 'SEATS_REQUIRED') throw new Error(`이름 붙은 거절이 아니다: ${code}`);
+  const { type, retryAfterSeconds } = HOLD_PROBLEMS[code];
+  return { type, status: PROBLEM_TYPES[type].status, ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }) };
 }
 /** Valkey 시계와 이 PC 시계의 차이를 5초까지 봐준다(seat-store.int.test.ts의 skewMs와 같다) */
 const CLOCK_GAP_MS = 5_000;

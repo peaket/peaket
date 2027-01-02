@@ -33,7 +33,7 @@ const asProblem = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof PayoutApprovalProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title });
+    if (e instanceof PayoutApprovalProblem) throw ProblemError.from(e);
     throw e;
   }
 };
@@ -92,7 +92,7 @@ const UnknownPage = z.object({ items: z.array(z.record(z.string(), z.unknown()))
 
 const actorOf = (me: Principal): OpsActor => ({ accountId: me.accountId, sessionId: me.sessionId, role: me.role ?? 'operator' });
 const bad = (title: string): never => {
-  throw new ProblemError({ type: 'invalid-query', status: 400, title });
+  throw new ProblemError({ type: 'invalid-query', detail: title });
 };
 /** 하나만 받는 조건이 두 번 오면 어느 쪽도 고르지 않고 거절한다(ASVS v5.0.0-15.3.7). 고르면 거르지 않은 목록이 나갈 수 있다 */
 const rejectRepeated = (q: Record<string, unknown>): void => {
@@ -165,7 +165,7 @@ export class PayoutsController {
     @Headers('x-reauth-token') reauthToken: string | undefined,
     @CurrentPrincipal() me: Principal,
   ) {
-    if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 128) throw new ProblemError({ type: 'idempotency-key-invalid', status: 400, title: '멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다' });
+    if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 128) throw new ProblemError({ type: 'idempotency-key-invalid' });
     return this.approvals.collectGuarantee(params.receivableId, { actor: actorOf(me), reason: body.reason, idempotencyKey, reauthToken });
   }
 
@@ -180,7 +180,7 @@ export class PayoutsController {
     @Headers('x-reauth-token') reauthToken: string | undefined,
     @CurrentPrincipal() me: Principal,
   ) {
-    if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 128) throw new ProblemError({ type: 'idempotency-key-invalid', status: 400, title: '멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다' });
+    if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 128) throw new ProblemError({ type: 'idempotency-key-invalid' });
     return asProblem(() => this.approvals.billReceivable(params.receivableId, { actor: actorOf(me), reason: body.reason, idempotencyKey, reauthToken }));
   }
 
@@ -195,7 +195,7 @@ export class PayoutsController {
     @Headers('x-reauth-token') reauthToken: string | undefined,
     @CurrentPrincipal() me: Principal,
   ) {
-    if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 128) throw new ProblemError({ type: 'idempotency-key-invalid', status: 400, title: '멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다' });
+    if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 128) throw new ProblemError({ type: 'idempotency-key-invalid' });
     return asProblem(() => this.approvals.collectReceivable(params.receivableId, { actor: actorOf(me), reason: body.reason, amount: body.amount, idempotencyKey, reauthToken }));
   }
 
@@ -210,7 +210,7 @@ export class PayoutsController {
     @Headers('x-reauth-token') reauthToken: string | undefined,
     @CurrentPrincipal() me: Principal,
   ) {
-    if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 128) throw new ProblemError({ type: 'idempotency-key-invalid', status: 400, title: '멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다' });
+    if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 128) throw new ProblemError({ type: 'idempotency-key-invalid' });
     return asProblem(() => this.approvals.writeOffReceivable(params.receivableId, { actor: actorOf(me), reason: body.reason, idempotencyKey, reauthToken }));
   }
 

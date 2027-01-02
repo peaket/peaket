@@ -1,6 +1,7 @@
 // 운영 결제 도구 승인 업무의 도메인 규칙(FEAT-payment-ops-tools-2026-12-18, ADR-0477, payment §4.1·§8).
 // 공용 승인 업무(approval_request·approval_vote)에 새 종류 둘(PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION)을 더하고,
 // 도구별 대상·사전 확인·결과·권한·가시성을 정한다. 결제사 원문·사유 글·개인정보는 저장·감사·응답 어디에도 싣지 않는다.
+import { NamedProblem } from '@peaket/platform/named-problem';
 import { createHash } from 'node:crypto';
 
 export type PaymentOpsTool = 'refund-resends' | 'ledger-corrections';
@@ -16,17 +17,7 @@ export const PAYMENT_OPS_KINDS: readonly PaymentOpsKind[] = ['PAYMENT_REFUND_RES
 export const PAYMENT_OPS_OPEN_STATUSES: readonly PaymentOpsStatus[] = ['PENDING_APPROVAL', 'EXECUTING', 'FAILED'];
 export const PAYMENT_OPS_REASON_MAX = 2_000;
 /** 결제 도구 승인 업무의 규칙 오류. 가드가 ProblemError로 바꾼다 */
-export class PaymentOpsProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-    readonly detail?: string,
-  ) {
-    super(title);
-    this.name = 'PaymentOpsProblem';
-  }
-}
+export class PaymentOpsProblem extends NamedProblem {}
 
 export const isPaymentOpsKind = (kind: string): kind is PaymentOpsKind => (PAYMENT_OPS_KINDS as readonly string[]).includes(kind);
 
@@ -200,9 +191,9 @@ export const canSeePaymentOpsApproval = (r: PaymentOpsApprovalRecord, actor: { a
 /** 승인·반려 자격: 반려는 PENDING_APPROVAL만, 승인은 PENDING_APPROVAL·FAILED·EXECUTING에 요청자가 아닌 commander만 */
 export function assertCanDecidePaymentOps(r: PaymentOpsApprovalRecord, actor: { accountId: string; role: string }, action: 'approve' | 'reject'): void {
   const allowed = action === 'reject' ? r.status === 'PENDING_APPROVAL' : r.status === 'PENDING_APPROVAL' || r.status === 'FAILED' || r.status === 'EXECUTING';
-  if (!allowed) throw new PaymentOpsProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
-  if (r.requestedBy === actor.accountId) throw new PaymentOpsProblem('approval-self-not-allowed', 403, '요청자는 승인할 수 없습니다');
-  if (actor.role !== 'commander') throw new PaymentOpsProblem('approval-role-required', 403, '이 승인 업무를 승인할 역할이 아닙니다');
+  if (!allowed) throw new PaymentOpsProblem('approval-not-pending');
+  if (r.requestedBy === actor.accountId) throw new PaymentOpsProblem('approval-self-not-allowed');
+  if (actor.role !== 'commander') throw new PaymentOpsProblem('approval-role-required');
 }
 
 // ---- 응답·저장 전 정규화(안전한 이름표와 정규화 사실만 남긴다) ----

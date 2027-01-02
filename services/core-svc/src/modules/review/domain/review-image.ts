@@ -105,7 +105,7 @@ export function normalizeReviewImageAlt(raw: string | undefined): string {
   if (raw === undefined) return '';
   const text = normalizeText(raw).trim();
   const n = [...text].length;
-  if (n > REVIEW_IMAGE_ALT_MAX) throw new ReviewProblem('review-image-invalid', 422, `사진 설명은 ${REVIEW_IMAGE_ALT_MAX}자까지 쓸 수 있습니다`);
+  if (n > REVIEW_IMAGE_ALT_MAX) throw new ReviewProblem('review-image-invalid', { detail: `사진 설명은 ${REVIEW_IMAGE_ALT_MAX}자까지 쓸 수 있습니다` });
   return text;
 }
 

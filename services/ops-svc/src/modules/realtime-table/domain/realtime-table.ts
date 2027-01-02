@@ -3,6 +3,8 @@
 // 거래 사건 끊김·파트너 판매 현황으로 바꾼다. 모두 시각을 인자로 받는 순수 함수다(시계는 부르는 쪽이 주입한다).
 // [가정] 값은 정본이 [가정]으로 둔 값이거나 F-04-1 계획의 '추천 적용 2026-11-23'이다.
 
+import { NamedProblem } from '@peaket/platform/named-problem';
+
 /** 텔레메트리 셋(심장 박동이 실리는 토픽, docs/streaming.md §3의 2) */
 export const TELEMETRY_TOPICS = ['telemetry.queue', 'telemetry.purchase', 'telemetry.trust-verdicts'] as const;
 export type TelemetryTopic = (typeof TELEMETRY_TOPICS)[number];
@@ -51,17 +53,7 @@ export class RtSourceFailure extends Error {
  * 받는 층이 Problem으로 옮기는 업무 거절. 이름은 계약의 오류 목록(openapi x-peaket-problem-types)에 있는 것만 쓰고 제목도 그 목록과 같다.
  * 다른 파트너 회차(403)는 목록에 이름이 없어 이름 없는 403(about:blank)이다(추천 적용 2026-11-23)
  */
-export class RtProblem extends Error {
-  constructor(
-    readonly type: 'forbidden' | 'not-found' | 'authz-unavailable' | 'dependency-unavailable',
-    readonly status: 403 | 404 | 503,
-    message: string,
-    readonly retryAfterSeconds?: number,
-  ) {
-    super(message);
-    this.name = 'RtProblem';
-  }
-}
+export class RtProblem extends NamedProblem<'forbidden' | 'not-found' | 'authz-unavailable' | 'dependency-unavailable'> {}
 
 // ---------- 뷰 행 ----------
 

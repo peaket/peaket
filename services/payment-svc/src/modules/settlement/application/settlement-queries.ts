@@ -102,7 +102,7 @@ export class SettlementQueries {
    */
   async statementApprovalBrief(statementId: string): Promise<SettlementApprovalBriefView> {
     const s = await this.d.store.findStatementById(statementId);
-    if (!s) throw new SettlementProblem('not-found', 404, '정산서를 찾을 수 없습니다');
+    if (!s) throw new SettlementProblem('not-found', { detail: '정산서를 찾을 수 없습니다' });
     return settlementApprovalBriefView(s);
   }
 
@@ -133,7 +133,7 @@ export class SettlementQueries {
   /** KYC 예고(settlement §6, J-T19). 그 묶음 상점의 토스 셀러가 PARTIALLY_APPROVED이고 지급일 앞뒤 6일 토스 지급 합계가 1,000만 원 이상일 때만 true다. */
   async kycNotice(promoterId: string, aroundDate: string, pgStore: PgStore = 'STANDARD'): Promise<KycNotice> {
     return guard(async () => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(aroundDate)) throw new SettlementProblem('invalid-query', 400, '지급일이 맞지 않습니다');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(aroundDate)) throw new SettlementProblem('invalid-query', { detail: '지급일이 맞지 않습니다' });
       const seller = await this.d.store.findTossSeller(promoterId, pgStore);
       const sellerStatus = seller?.status ?? 'PENDING';
       const from = addDays(aroundDate, -KYC_NOTICE_WINDOW_DAYS);

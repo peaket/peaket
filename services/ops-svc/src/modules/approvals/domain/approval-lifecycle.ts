@@ -1,18 +1,10 @@
 // 승인 업무 수명주기 도메인(F-06-3, transfer-refund §3.2·§7.2, POL-038).
 // 요청자 역할·승인 역할·기한·1영업일 상위 알림·만료·대상 변경 판정을 종류별로 정한다.
 // 값은 정본에서 가져오고, 시험은 이 파일을 직접 import하지 않고 HTTP 바깥 경계만 본다.
+import { NamedProblem } from '@peaket/platform/named-problem';
 import type { OpsActor } from '../../payouts/index.js';
 
-export class ApprovalLifecycleProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-  ) {
-    super(title);
-    this.name = 'ApprovalLifecycleProblem';
-  }
-}
+export class ApprovalLifecycleProblem extends NamedProblem {}
 
 export const LIFECYCLE_KINDS = ['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'MINOR_CONTRACT_CANCEL'] as const;
 export type LifecycleKind = (typeof LIFECYCLE_KINDS)[number];

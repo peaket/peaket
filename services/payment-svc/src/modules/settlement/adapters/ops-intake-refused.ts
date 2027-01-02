@@ -8,8 +8,7 @@ export class OpsIntakeRefused extends SettlementProblem {
     readonly refusal: OpsRefusal,
     what: string,
   ) {
-    super('dependency-unavailable', 503, `${what}을 ops가 받지 않았습니다(${refusal})`);
-    this.name = 'OpsIntakeRefused';
+    super('dependency-unavailable', { detail: `${what}을 ops가 받지 않았습니다(${refusal})` });
   }
 }
 

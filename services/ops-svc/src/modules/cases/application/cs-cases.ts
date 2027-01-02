@@ -9,7 +9,7 @@
 // 갱신은 If-Match 판(없으면 428, 다르면 412)이고 판이 1 오르며, 감사 체인에 행위자·이전·다음 상태·배정을 한 줄 남긴다(메모 본문은 남기지 않는다).
 // 추가 검증 이의(VERIFICATION_APPEAL) 건은 이 갱신으로 해결하지 못한다(409 case-action-not-applicable, F-06-7 ADR-0364 결정 9). 배정·진행 중은 받는다.
 // 인정·기각은 verification-appeal-decision.ts가 이 파일의 보기·판 읽기·감사 모양을 함께 쓴다.
-import { ProblemError } from '@peaket/platform';
+import { ProblemError, type ProblemType } from '@peaket/platform';
 import type { AuditRecord } from '../../audit/index.js';
 import { addBusinessDays, weekendOnlyCalendar, type BusinessCalendar } from '../domain/business-calendar.js';
 import { dueStateOf, type CsDueState } from '../domain/case-deadlines.js';
@@ -90,10 +90,10 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 const MAX_DUE_WITHIN_DAYS = 30;
 
-const problem = (type: string, status: number, title: string): ProblemError => new ProblemError({ type, status, title });
-const badQuery = (title: string): ProblemError => problem('invalid-query', 400, title);
-const notFound = (): ProblemError => problem('not-found', 404, '없는 건입니다');
-const notAllowed = (title = '이 건을 고칠 수 있는 역할이 아닙니다'): ProblemError => problem('case-update-not-allowed', 403, title);
+const problem = (type: ProblemType, detail?: string): ProblemError => new ProblemError({ type, detail });
+const badQuery = (title: string): ProblemError => problem('invalid-query', title);
+const notFound = (): ProblemError => problem('not-found', '없는 건입니다');
+const notAllowed = (title = '이 건을 고칠 수 있는 역할이 아닙니다'): ProblemError => problem('case-update-not-allowed', title);
 const codePoints = (s: string): number => [...s].length;
 const iso = (ms: number): string => new Date(ms).toISOString();
 
@@ -162,28 +162,28 @@ function parseListQuery(q: CsCaseListQuery): { kind: CsCaseKind | undefined; sta
 /** 보낸 판이 지금 판이고 아직 해결하지 않은 건인가. @throws 428·412·409 */
 export function assertUpdatable(c: Pick<CsCase, 'version' | 'status'>, ifMatch: string | undefined): void {
   const version = parseIfMatch(ifMatch);
-  if (version === null) throw problem('precondition-required', 428, '고칠 판(If-Match)을 보내 주세요');
-  if (version !== c.version) throw problem('precondition-failed', 412, '다른 곳에서 이 건을 먼저 고쳤습니다');
-  if (c.status === 'RESOLVED') throw problem('case-already-resolved', 409, '이미 해결한 건입니다');
+  if (version === null) throw problem('precondition-required');
+  if (version !== c.version) throw problem('precondition-failed', '다른 곳에서 이 건을 먼저 고쳤습니다');
+  if (c.status === 'RESOLVED') throw problem('case-already-resolved');
 }
 
 /** 이 판을 이 본문으로 고칠 수 있는지 차례대로 확인한다(판 → 해결 여부 → 상태 차례 → 메모). 받아들인 상태와 빈 글을 뺀 메모를 돌려준다 */
 function acceptedUpdateOf(c: CsCase, ifMatch: string | undefined, body: CsCaseUpdateBody): { status: CsCaseStatus; note: string | undefined } {
   assertUpdatable(c, ifMatch);
-  if (body.assignee === undefined && body.status === undefined && body.resultNote === undefined) throw problem('invalid-body', 400, '고칠 칸이 없습니다');
+  if (body.assignee === undefined && body.status === undefined && body.resultNote === undefined) throw problem('invalid-body', '고칠 칸이 없습니다');
   const status = body.status ?? c.status;
-  if (status !== c.status && !NEXT_STATUSES[c.status].includes(status)) throw problem('case-status-transition-invalid', 422, '지금 상태에서 바꿀 수 없는 상태입니다');
-  if (body.resultNote !== undefined && codePoints(body.resultNote) > RESULT_NOTE_MAX) throw problem('invalid-body', 400, '결과 메모는 2,000자까지입니다');
+  if (status !== c.status && !NEXT_STATUSES[c.status].includes(status)) throw problem('case-status-transition-invalid');
+  if (body.resultNote !== undefined && codePoints(body.resultNote) > RESULT_NOTE_MAX) throw problem('invalid-body', '결과 메모는 2,000자까지입니다');
   const note = body.resultNote !== undefined && body.resultNote.trim() !== '' ? body.resultNote : undefined;
-  if (status === 'RESOLVED' && note === undefined) throw problem('case-result-note-required', 422, '결과 메모를 적어 주세요');
-  if (body.inquiryGeneral === true && !(status === 'RESOLVED' && c.kind === 'INQUIRY')) throw problem('invalid-body', 400, '일반 문의 확인은 문의 건을 해결할 때만 보냅니다');
+  if (status === 'RESOLVED' && note === undefined) throw problem('case-result-note-required');
+  if (body.inquiryGeneral === true && !(status === 'RESOLVED' && c.kind === 'INQUIRY')) throw problem('invalid-body', '일반 문의 확인은 문의 건을 해결할 때만 보냅니다');
   const isReviewed = status === 'RESOLVED' && isOverrideReviewCase(c);
-  if (body.overrideReview !== undefined && !isReviewed) throw problem('invalid-body', 400, '사후 검토 결과는 예외 통과 사후 검토 건을 해결할 때만 보냅니다');
+  if (body.overrideReview !== undefined && !isReviewed) throw problem('invalid-body', '사후 검토 결과는 예외 통과 사후 검토 건을 해결할 때만 보냅니다');
   if (!isReviewed) return { status, note };
-  if (body.overrideReview === undefined) throw problem('case-action-not-applicable', 409, '예외 통과가 정상인지 부적정인지 골라 주세요');
+  if (body.overrideReview === undefined) throw problem('case-action-not-applicable', '예외 통과가 정상인지 부적정인지 골라 주세요');
   // 감사 체인은 해시만 저장하므로(ADR-0341) 이 DB에서 결과를 다시 읽을 곳은 메모뿐이다
   const labelled = `${OVERRIDE_REVIEW_LABELS[body.overrideReview]}: ${note}`;
-  if (codePoints(labelled) > RESULT_NOTE_MAX) throw problem('invalid-body', 400, '결과 메모가 너무 깁니다');
+  if (codePoints(labelled) > RESULT_NOTE_MAX) throw problem('invalid-body', '결과 메모가 너무 깁니다');
   return { status, note: labelled };
 }
 
@@ -252,7 +252,7 @@ export class CsCases {
     const c = await this.visible(actor, caseId);
     if (!canUpdate(actor, c)) throw notAllowed();
     // 이의 건을 호출 없이 닫으면 대기표·라벨·병합 막기가 남는다(인정·기각은 결정 경로, bot-defense §12 '결정')
-    if (c.kind === 'VERIFICATION_APPEAL' && body.status === 'RESOLVED') throw problem('case-action-not-applicable', 409, '이 건 종류에는 이 처리가 없습니다');
+    if (c.kind === 'VERIFICATION_APPEAL' && body.status === 'RESOLVED') throw problem('case-action-not-applicable');
     const { status, note } = acceptedUpdateOf(c, ifMatch, body);
     const assignee = body.assignee === undefined ? c.assignee : await this.#assigneeOf(actor, c, body.assignee);
     if (status === 'RESOLVED' && isMerchReturnCase(c)) await this.#assertReturnDecided(c);
@@ -268,7 +268,7 @@ export class CsCases {
       version: c.version + 1,
       updatedAtMs: nowMs,
     };
-    if (!(await this.d.store.update(next, c.version, caseUpdateAudit(c, next, actor, nowMs, { ...(body.inquiryGeneral === true ? { inquiryGeneral: 'true' } : {}), ...(body.overrideReview !== undefined ? { overrideReview: body.overrideReview } : {}) })))) throw problem('precondition-failed', 412, '다른 곳에서 이 건을 먼저 고쳤습니다');
+    if (!(await this.d.store.update(next, c.version, caseUpdateAudit(c, next, actor, nowMs, { ...(body.inquiryGeneral === true ? { inquiryGeneral: 'true' } : {}), ...(body.overrideReview !== undefined ? { overrideReview: body.overrideReview } : {}) })))) throw problem('precondition-failed', '다른 곳에서 이 건을 먼저 고쳤습니다');
     if (next.status === 'RESOLVED') await this.releaseAlerts(next, nowMs);
     return { view: this.view(next, nowMs), version: next.version };
   }
@@ -303,7 +303,7 @@ export class CsCases {
       const code = err instanceof SupportCaseCallError ? err.code : 'INTERNAL';
       if (code === 'NOT_FOUND' || code === 'INVALID_ARGUMENT') return;
       this.d.log?.warn({ event: 'cs-case-inquiry-close-failed', caseId: c.caseId, code }, '문의를 닫지 못해 건을 해결하지 않았다');
-      throw problem('support-unavailable', 503, '문의 연결을 사용할 수 없습니다');
+      throw problem('support-unavailable');
     }
   }
 
@@ -314,9 +314,9 @@ export class CsCases {
       if (!this.d.merchReturns) throw new Error('core-svc 주소가 없다');
       fact = await this.d.merchReturns.find(c.targetRef);
     } catch {
-      throw problem('dependency-unavailable', 503, '반품 정보를 확인하지 못했습니다');
+      throw problem('dependency-unavailable', '반품 정보를 확인하지 못했습니다');
     }
-    if (fact && fact.decisions.length > 0) throw problem('case-action-not-applicable', 409, '반품을 인정하거나 거절을 확정해 주세요');
+    if (fact && fact.decisions.length > 0) throw problem('case-action-not-applicable', '반품을 인정하거나 거절을 확정해 주세요');
   }
 
   /**
@@ -330,17 +330,17 @@ export class CsCases {
       outcome = await this.d.overrideReviews.record({ flagId: c.targetRef, result, reviewedBy: actor.accountId });
     } catch (err) {
       this.d.log?.warn({ event: 'cs-case-override-review-failed', caseId: c.caseId, err: err instanceof Error ? err.name : 'unknown' }, '사후 검토 결과를 ticket-svc에 적지 못해 건을 해결하지 않았다');
-      throw problem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+      throw problem('dependency-unavailable');
     }
-    if (outcome === 'CONFLICT') throw problem('case-action-not-applicable', 409, '이미 다른 결과로 기록한 예외 통과입니다');
+    if (outcome === 'CONFLICT') throw problem('case-action-not-applicable', '이미 다른 결과로 기록한 예외 통과입니다');
   }
 
   async #assigneeOf(actor: CsActor, c: CsCase, raw: string | null): Promise<string | null> {
     // 빈 글은 받는 층이 400으로 막는다. 여기 오는 빈 글(다른 조립)도 풀기로 읽지 않는다
-    if (raw === '') throw problem('invalid-body', 400, '배정 풀기는 assignee: null로 보내 주세요');
+    if (raw === '') throw problem('invalid-body', '배정 풀기는 assignee: null로 보내 주세요');
     const target = raw === null ? null : raw.toLowerCase();
     if (target === c.assignee) return target;
-    if (target !== null && !UUID.test(target)) throw problem('case-assignee-invalid', 422, '맡길 수 없는 계정입니다');
+    if (target !== null && !UUID.test(target)) throw problem('case-assignee-invalid');
     const self = actor.accountId.toLowerCase();
     if (actor.role === 'cs_lead') {
       if (target === null || target === self) return target;
@@ -349,9 +349,9 @@ export class CsCases {
         if (!this.d.assignees) throw new Error('배정 대상 확인기가 없다');
         active = await this.d.assignees.isActiveCsAgent(target);
       } catch {
-        throw problem('authz-unavailable', 503, '맡길 계정을 확인하지 못했습니다');
+        throw problem('authz-unavailable', '맡길 계정을 확인하지 못했습니다');
       }
-      if (!active) throw problem('case-assignee-invalid', 422, '맡길 수 없는 계정입니다');
+      if (!active) throw problem('case-assignee-invalid');
       return target;
     }
     // cs_agent·operator·commander: 아무도 맡지 않은 건을 자기에게 맡거나 자기 배정을 풀 때만. 맡은 사람이 있는 건을 바꾸는 것은 cs_lead다

@@ -79,7 +79,7 @@ class IdempotentCore implements CoreContractClient {
 
 class TestReauth implements ApprovalReauthVerifier {
   async verify(token: string | undefined, o: { sessionId: string; act: 'APPROVAL' }) {
-    if (o.act !== 'APPROVAL' || token !== 'approval-token') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (o.act !== 'APPROVAL' || token !== 'approval-token') throw new ProblemError({ type: 'reauth-required' });
     return { accountId: tokenAccount.get(o.sessionId) ?? '', factors: ['password', 'totp', 'passkey'] };
   }
 }

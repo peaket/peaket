@@ -4,6 +4,7 @@
 //   pid·계정 ID·IP·기기 가명·점수 원값·가중치는 어디에도 싣지 않는다(POL-006).
 // - 판정은 표본마다 한 번이고 HUMAN·BOT·UNDECIDED 셋이다. UNDECIDED는 trust-svc로 보내지 않는다.
 // - 중간 결과는 UNDECIDED를 뺀 BOT 비율의 Wilson 95% 구간이다. 마감 지표가 아니라 화면용 잠정값이다.
+import { NamedProblem } from '@peaket/platform/named-problem';
 import { createHash } from 'node:crypto';
 
 export const REVIEW_KINDS = ['PASSED_SAMPLE', 'HUMAN_BASELINE'] as const;
@@ -162,7 +163,7 @@ export const isUuid = (value: string): boolean => UUID.test(value.toLowerCase())
 export function parseReviewKind(raw: string | undefined | null): ReviewKind {
   if (raw === undefined || raw === null || raw === '') return DEFAULT_REVIEW_KIND;
   if ((REVIEW_KINDS as readonly string[]).includes(raw)) return raw as ReviewKind;
-  throw new BotReviewProblem('invalid-query', 400, 'reviewKind는 PASSED_SAMPLE·HUMAN_BASELINE 가운데 하나여야 합니다');
+  throw new BotReviewProblem('invalid-query', { detail: 'reviewKind는 PASSED_SAMPLE·HUMAN_BASELINE 가운데 하나여야 합니다' });
 }
 
 export function targetOf(reviewKind: ReviewKind): number {
@@ -269,32 +270,22 @@ export function seededShuffle<T>(items: readonly T[], seed: string): T[] {
 // ---- 오류 ----
 
 /** 받는 층이 Problem으로 바꾸는 업무 오류 */
-export class BotReviewProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    title: string,
-    readonly retryAfterSeconds?: number,
-  ) {
-    super(title);
-    this.name = 'BotReviewProblem';
-  }
-}
+export class BotReviewProblem extends NamedProblem {}
 
-export const notFound = (): BotReviewProblem => new BotReviewProblem('not-found', 404, '표본을 찾을 수 없습니다');
+export const notFound = (): BotReviewProblem => new BotReviewProblem('not-found', { detail: '표본을 찾을 수 없습니다' });
 /** 회차는 있는데 표본이 아직 없다. 없는 회차와 이름으로 가른다(ADR-0617) */
-export const notReady = (): BotReviewProblem => new BotReviewProblem('bot-review-not-ready', 404, '이 회차의 검토 표본이 아직 없습니다');
-export const retentionEnded = (): BotReviewProblem => new BotReviewProblem('retention-ended', 410, '행동 신호 보존 기한이 지나 표본을 검토할 수 없습니다');
-export const alreadyRecorded = (): BotReviewProblem => new BotReviewProblem('bot-review-already-recorded', 409, '이미 판정을 기록한 표본입니다');
+export const notReady = (): BotReviewProblem => new BotReviewProblem('bot-review-not-ready');
+export const retentionEnded = (): BotReviewProblem => new BotReviewProblem('retention-ended', { detail: '행동 신호 보존 기한이 지나 표본을 검토할 수 없습니다' });
+export const alreadyRecorded = (): BotReviewProblem => new BotReviewProblem('bot-review-already-recorded');
 /** 같은 세션(같은 표본이거나 다른 배치의 같은 세션)에 두 요청이 겹쳤고 다른 요청이 판정을 반영하는 중이다 */
 export const claimInProgress = (): BotReviewProblem =>
-  new BotReviewProblem('bot-review-claim-in-progress', 409, '다른 요청이 이 세션의 판정을 반영하는 중입니다. 잠시 뒤 다시 확인해 주세요', 1);
+  new BotReviewProblem('bot-review-claim-in-progress', { retryAfterSeconds: 1, detail: '다른 요청이 이 세션의 판정을 반영하는 중입니다. 잠시 뒤 다시 확인해 주세요' });
 export const evidenceRequired = (): BotReviewProblem =>
-  new BotReviewProblem('bot-review-evidence-required', 422, '봇으로 판정하려면 행동 요약 밖의 근거를 하나 이상 골라야 합니다');
+  new BotReviewProblem('bot-review-evidence-required', { detail: '봇으로 판정하려면 행동 요약 밖의 근거를 하나 이상 골라야 합니다' });
 export const labelUnavailable = (): BotReviewProblem =>
-  new BotReviewProblem('bot-review-label-unavailable', 503, '봇 라벨을 반영하지 못했습니다. 잠시 뒤 같은 요청을 다시 보내 주세요', 1);
+  new BotReviewProblem('bot-review-label-unavailable', { retryAfterSeconds: 1, detail: '봇 라벨을 반영하지 못했습니다. 잠시 뒤 같은 요청을 다시 보내 주세요' });
 export const sourceUnavailable = (): BotReviewProblem =>
-  new BotReviewProblem('bot-review-source-unavailable', 503, '표본 후보 원장에 닿지 못했습니다. 잠시 뒤 다시 시도해 주세요', 1);
+  new BotReviewProblem('bot-review-source-unavailable', { retryAfterSeconds: 1, detail: '표본 후보 원장에 닿지 못했습니다. 잠시 뒤 다시 시도해 주세요' });
 
 /** trust-svc ApplyLabel이 거절하거나 답하지 못했을 때의 사유(지표 라벨) */
 export class BotReviewLabelFailure extends Error {

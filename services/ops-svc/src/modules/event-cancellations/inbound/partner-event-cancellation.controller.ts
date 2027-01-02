@@ -22,7 +22,7 @@ const PartnerBody = z
 
 /** 세션 테넌트가 없으면 소속을 확인할 수 없다(503, core·payment 파트너 경로와 같다) */
 const partnerActorOf = (me: Principal): PartnerActor => {
-  if (!me.tenantId) throw new ProblemError({ type: 'authz-unavailable', status: 503, title: '권한을 확인하지 못했습니다' });
+  if (!me.tenantId) throw new ProblemError({ type: 'authz-unavailable' });
   return { accountId: me.accountId, sessionId: me.sessionId, role: me.role ?? 'partner_member', tenantId: me.tenantId };
 };
 
@@ -45,7 +45,7 @@ export class PartnerAdminGuard implements CanActivate {
       { security: 'partner_event_cancellation_authz_denied', role: me?.role ?? 'unknown', reason: 'partner-admin-required', ...(eventId !== undefined && UUID.test(eventId) ? { eventId } : {}) },
       '파트너 회차 취소 요청 권한 시도 실패(ASVS 16.3.2)',
     );
-    throw new ProblemError({ type: 'partner-admin-required', status: 403, title: '파트너 관리자만 할 수 있습니다' });
+    throw new ProblemError({ type: 'partner-admin-required' });
   }
 }
 

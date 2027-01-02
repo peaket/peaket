@@ -34,7 +34,7 @@ const RETRY_EVERY_MS = 30 * 60_000;
 
 class NoApprovals implements OpsApprovalClient {
   async createContractTermsChange(): Promise<never> {
-    throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '시험에서는 부르지 않는다' });
+    throw new ProblemError({ type: 'dependency-unavailable', detail: '시험에서는 부르지 않는다' });
   }
 }
 

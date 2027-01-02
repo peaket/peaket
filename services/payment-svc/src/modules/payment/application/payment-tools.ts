@@ -95,28 +95,28 @@ type LedgerEvaluation =
   | { readonly ok: false; readonly code: string; readonly payment?: PaymentToolPayment; readonly summary?: PgRawLookupResult['cancelSummary'] };
 
 const badBody = (field: string): never => {
-  throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail: field });
+  throw new ProblemError({ type: 'invalid-body', detail: field });
 };
 const badQuery = (field: string): never => {
-  throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: field });
+  throw new ProblemError({ type: 'invalid-query', detail: field });
 };
 const approvalNotFound = (): never => {
-  throw new ProblemError({ type: 'payment-ops-approval-not-found', status: 409, title: '결제 도구 승인을 찾지 못했습니다' });
+  throw new ProblemError({ type: 'payment-ops-approval-not-found' });
 };
 const approvalMismatch = (): never => {
-  throw new ProblemError({ type: 'payment-ops-approval-mismatch', status: 409, title: '결제 도구 승인 사실이 요청과 맞지 않습니다' });
+  throw new ProblemError({ type: 'payment-ops-approval-mismatch' });
 };
 const correctionConflict = (): never => {
-  throw new ProblemError({ type: 'payment-ops-correction-conflict', status: 409, title: '같은 승인 ID에 다른 원장 정리 요청이 있습니다' });
+  throw new ProblemError({ type: 'payment-ops-correction-conflict' });
 };
 const alreadyRecorded = (): never => {
-  throw new ProblemError({ type: 'payment-ops-already-recorded', status: 409, title: '이미 기록한 원장 정리입니다' });
+  throw new ProblemError({ type: 'payment-ops-already-recorded' });
 };
 const precheckFailed = (code: string): never => {
-  throw new ProblemError({ type: 'payment-ops-precheck-failed', status: 422, title: '결제 도구 사전 확인을 통과하지 못했습니다', detail: code });
+  throw new ProblemError({ type: 'payment-ops-precheck-failed', detail: code });
 };
 const dependencyUnavailable = (): never => {
-  throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다' });
+  throw new ProblemError({ type: 'dependency-unavailable' });
 };
 
 const isDomain = (v: unknown): v is PaymentToolDomain => typeof v === 'string' && (PAYMENT_TOOL_DOMAINS as readonly string[]).includes(v);
@@ -238,7 +238,7 @@ export class PaymentTools implements PaymentToolsPort {
       ...(query.orderId === undefined ? {} : { orderId: query.orderId }),
       ...(query.paymentId === undefined ? {} : { paymentId: query.paymentId }),
     });
-    if (payment === undefined) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+    if (payment === undefined) throw new ProblemError({ type: 'not-found' });
     const rows = await this.deps.store.listCancelRows(payment.paymentId);
     const answered = await this.#lookupRaw(payment);
     const lookup: PaymentPgLookupLookupView =

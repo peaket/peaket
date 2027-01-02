@@ -127,10 +127,10 @@ export class PayoutBatching {
     const { includedAfterOffset, offsetUpdates, receivableUpdates, receivableMoves, closedEvents } = await this.#offsetReceivables(included, input.pg, now);
     if (includedAfterOffset.length === 0) {
       if (mode === 'prepare') return undefined;
-      throw new SettlementProblem('payout-batch-empty', 409, '상계 뒤 지급할 정산서가 없습니다');
+      throw new SettlementProblem('payout-batch-empty', { detail: '상계 뒤 지급할 정산서가 없습니다' });
     }
     const totalAmount = includedAfterOffset.reduce((total, s) => total + s.payoutAmount, 0);
-    if (input.pg === 'PORTONE' && !input.portoneBalance) throw new SettlementProblem('payout-balance-required', 422, '포트원 지급대행 계좌 잔액이 필요합니다');
+    if (input.pg === 'PORTONE' && !input.portoneBalance) throw new SettlementProblem('payout-balance-required');
     const { available, portoneLedger, tossAvailable } = await availablePayoutBalance(this.d, input, now);
     if (available !== undefined && available < totalAmount) {
       // 잔액이 모자라면 묶음을 만들지 않고 그 정산서를 HELD·BALANCE로 남긴다(settlement §6, J-T13). 상계는 아직 적용하지 않는다. 미수금은 다음 묶음에서 다시 본다.
@@ -138,19 +138,19 @@ export class PayoutBatching {
       const holds = [...holdUpdates.map((u) => PayoutBatching.#holdTransition(u)), ...included.map((s) => PayoutBatching.#holdTransition(this.#holdUpdate(s, 'BALANCE', now)))];
       if (!(await this.d.store.transitionStatements(holds))) throw stateConflict();
       if (mode === 'prepare') return undefined;
-      throw new SettlementProblem('payout-balance-insufficient', 409, '결제사 잔액이 모자라 지급일을 미룹니다');
+      throw new SettlementProblem('payout-balance-insufficient');
     }
     return { included: includedAfterOffset, holdUpdates, offsetUpdates, receivableUpdates, receivableMoves, closedEvents, totalAmount, ...(portoneLedger === undefined ? {} : { portoneLedger }), ...(tossAvailable === undefined ? {} : { tossAvailable }) };
   }
 
   /** 모두 보류됐거나 확정 정산서가 없을 때의 409. 사유가 섞이면 아래 차례가 먼저다(다시 계산 대기는 모두 그 사유일 때만) */
   static #nothingToBatchProblem(heldReasons: HoldReason[]): SettlementProblem {
-    if (heldReasons.length > 0 && heldReasons.every((r) => r === 'RECALCULATION')) return new SettlementProblem('statement-recalculation-pending', 409, '회차 취소 다시 계산을 기다리는 정산서입니다');
-    if (heldReasons.includes('SALE_SUSPENDED')) return new SettlementProblem('payout-sale-suspended', 409, '판매 중지된 공연의 정산서라 지급할 수 없습니다');
-    if (heldReasons.includes('KYC')) return new SettlementProblem('payout-kyc-required', 409, 'KYC 확인이 끝나지 않아 지급할 수 없습니다');
-    if (heldReasons.includes('ACCOUNT_CHANGE')) return new SettlementProblem('payout-account-change-hold', 409, '정산 계좌 변경 보류 중이라 지급할 수 없습니다');
-    if (heldReasons.includes('ACCOUNT_MISMATCH')) return new SettlementProblem('payout-account-mismatch', 409, '예금주가 확인되지 않은 정산 계좌라 지급할 수 없습니다');
-    return new SettlementProblem('payout-batch-empty', 409, '지급할 확정 정산서가 없습니다');
+    if (heldReasons.length > 0 && heldReasons.every((r) => r === 'RECALCULATION')) return new SettlementProblem('statement-recalculation-pending');
+    if (heldReasons.includes('SALE_SUSPENDED')) return new SettlementProblem('payout-sale-suspended');
+    if (heldReasons.includes('KYC')) return new SettlementProblem('payout-kyc-required');
+    if (heldReasons.includes('ACCOUNT_CHANGE')) return new SettlementProblem('payout-account-change-hold');
+    if (heldReasons.includes('ACCOUNT_MISMATCH')) return new SettlementProblem('payout-account-mismatch');
+    return new SettlementProblem('payout-batch-empty');
   }
 
   /** 열린 미수금을 정산서 지급액에서 빼는 셈(저장하지 않는다). 지급액이 0이 된 정산서는 CARRIED_OVER가 되어 includedAfterOffset에서 빠진다 */
@@ -248,7 +248,7 @@ export class PayoutBatching {
       try {
         return await this.#createPayoutBatchOnce(input);
       } catch (e) {
-        if (!(e instanceof ReceivableBalanceConflict) || attempt >= BATCH_RECEIVABLE_RETRIES) throw e instanceof SettlementProblem ? new ProblemError({ type: e.type, status: e.status, title: e.title }) : e;
+        if (!(e instanceof ReceivableBalanceConflict) || attempt >= BATCH_RECEIVABLE_RETRIES) throw e instanceof SettlementProblem ? ProblemError.from(e) : e;
       }
     }
   }
@@ -257,10 +257,10 @@ export class PayoutBatching {
     {
       const now = this.#now();
       const existing = await this.d.store.listPayoutBatches({ pg: input.pg, pgStore: input.pgStore, payoutDate: input.payoutDate, status: [...LIVE_BATCH_STATUSES], limit: 2 });
-      if (existing.some((b) => b.status !== 'PREPARED')) throw new SettlementProblem('payout-batch-exists', 409, '이미 지급 묶음이 있습니다');
+      if (existing.some((b) => b.status !== 'PREPARED')) throw new SettlementProblem('payout-batch-exists');
       const prepared = existing.find((b) => b.status === 'PREPARED');
       const j = await this.#judgeBatch(input, now, 'request');
-      if (!j) throw new SettlementProblem('payout-batch-empty', 409, '지급할 확정 정산서가 없습니다');
+      if (!j) throw new SettlementProblem('payout-batch-empty');
       const payeeDigest = await payeeDigestFor(this.d.store, j.included);
       const fresh: PayoutBatchRecord = { ...this.#newBatch(input, { totalAmount: j.totalAmount, statementCount: j.included.length, status: 'PENDING_APPROVAL' }, now), payeeDigest, ...(j.portoneLedger === undefined ? {} : { pgBalanceLedgerKrw: j.portoneLedger }), ...tossBalanceSeen(j.tossAvailable, now) };
       const batch: PayoutBatchRecord = prepared

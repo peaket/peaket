@@ -64,7 +64,7 @@ export class BoxOffice {
       const blockers = await this.#blockers(await this.event(actor.eventId));
       if (blockers.length > 0) {
         this.d.signals.opened('blocked');
-        throw new BoxOfficeProblem('box-office-not-ready', blockers.join(', '));
+        throw new BoxOfficeProblem('box-office-not-ready', { detail: blockers.join(', ') });
       }
       // 확인과 열기 사이에 파트너가 껐으면 열리지 않는다
       if (!(await this.d.store.open({ eventId: actor.eventId, actor, nowMs: this.d.clock.now() }))) throw new BoxOfficeProblem('box-office-disabled');
@@ -107,7 +107,7 @@ export class BoxOffice {
     await this.#assertOwner(q.eventId, q.tenantId);
     if (q.enabled && !(await this.d.payments.available())) throw new BoxOfficeProblem('onsite-payment-unavailable');
     const changed = await this.d.store.setEnabled({ eventId: q.eventId, enabled: q.enabled, actor: { accountId: q.accountId }, nowMs: this.d.clock.now() });
-    if (!changed) throw new BoxOfficeProblem('walkup-sale-state-conflict', '이미 매표소를 연 회차입니다');
+    if (!changed) throw new BoxOfficeProblem('walkup-sale-state-conflict', { detail: '이미 매표소를 연 회차입니다' });
     return this.partnerView(q.eventId, q.tenantId);
   }
 

@@ -37,7 +37,7 @@ export class OpsAlertsController {
   async list(@Query() raw: Record<string, unknown>) {
     const q = OpsAlertsQuery.safeParse(raw ?? {});
     if (!q.success || (q.data.eventId !== undefined && !UUID.test(q.data.eventId))) {
-      throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: 'eventId는 UUID여야 합니다' });
+      throw new ProblemError({ type: 'invalid-query', detail: 'eventId는 UUID여야 합니다' });
     }
     // 순번을 먼저 잡고 목록을 읽는다: 그 순번까지 커밋된 경보 변경은 목록에 들어 있다
     const seq = await (this.source.committedMax ? this.source.committedMax() : this.source.latest());

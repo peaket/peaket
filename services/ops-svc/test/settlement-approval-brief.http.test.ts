@@ -121,7 +121,7 @@ describe('F-06-3 S3 ops 정산 승인 브리프 HTTP', () => {
   });
 
   test('F-06-3 S3 ⑥ payment 503은 503 settlement-dependency-unavailable·no-store이고 0원을 만들지 않는다', async () => {
-    f.payments.failNext.brief = new ProblemError({ type: 'settlement-dependency-unavailable', status: 503, title: '정산 서비스에 연결하지 못했습니다' });
+    f.payments.failNext.brief = new ProblemError({ type: 'settlement-dependency-unavailable' });
     const unavailable = await get(f, f.headers('cs_lead'));
     expect(unavailable.statusCode).toBe(503);
     expect(unavailable.headers['retry-after']).toBe('1');

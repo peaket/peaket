@@ -69,11 +69,11 @@ function decodeCursor(cursor: string | undefined): CursorKey | undefined {
   try {
     v = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
   } catch {
-    throw new RequestValidationError('커서가 틀렸다');
+    throw new RequestValidationError('커서가 틀렸다', [{ parameter: 'cursor', code: 'format' }]);
   }
-  if (!Array.isArray(v) || v.length !== 3) throw new RequestValidationError('커서가 틀렸다');
+  if (!Array.isArray(v) || v.length !== 3) throw new RequestValidationError('커서가 틀렸다', [{ parameter: 'cursor', code: 'format' }]);
   const [grade, name, id] = v as unknown[];
-  if (!Number.isInteger(grade) || (grade as number) < 0 || (grade as number) > 3 || typeof name !== 'string' || name.length > 200 || typeof id !== 'string' || id.length > 64) throw new RequestValidationError('커서가 틀렸다');
+  if (!Number.isInteger(grade) || (grade as number) < 0 || (grade as number) > 3 || typeof name !== 'string' || name.length > 200 || typeof id !== 'string' || id.length > 64) throw new RequestValidationError('커서가 틀렸다', [{ parameter: 'cursor', code: 'format' }]);
   return { grade: grade as number, name, id };
 }
 

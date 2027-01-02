@@ -16,7 +16,7 @@ import { RecordingPayoutRegistration } from './payout-registration-double.js';
 
 class NoApprovals implements OpsApprovalClient {
   async createContractTermsChange(): Promise<never> {
-    throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '시험에서는 부르지 않는다' });
+    throw new ProblemError({ type: 'dependency-unavailable', detail: '시험에서는 부르지 않는다' });
   }
 }
 

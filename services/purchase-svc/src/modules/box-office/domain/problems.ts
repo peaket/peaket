@@ -1,4 +1,6 @@
-// 매표소가 거절하는 까닭(openapi 문제 유형 이름 그대로). 받는 층이 상태 코드와 제목을 붙인다.
+// 매표소가 거절하는 까닭(openapi 문제 유형 이름 그대로).
+import { NamedProblem } from '@peaket/platform/named-problem';
+
 export type BoxOfficeProblemType =
   | 'not-found'
   | 'box-office-closed'
@@ -24,12 +26,4 @@ export type BoxOfficeProblemType =
   | 'compensation-transfer-failed'
   | 'compensation-transfer-unavailable';
 
-export class BoxOfficeProblem extends Error {
-  constructor(
-    readonly type: BoxOfficeProblemType,
-    readonly detail?: string,
-  ) {
-    super(detail ? `${type}: ${detail}` : type);
-    this.name = 'BoxOfficeProblem';
-  }
-}
+export class BoxOfficeProblem extends NamedProblem<BoxOfficeProblemType> {}

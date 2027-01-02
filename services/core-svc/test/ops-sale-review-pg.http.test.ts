@@ -157,7 +157,7 @@ describe('R-T19 판매 승인 때 결제사 지정 고정(HTTP)', () => {
   });
 
   test('R-T19 ④_ 채널 상태를 읽지 못하면 503이고 승인하지 않는다', async () => {
-    payout.readError = payoutProblem('payout-dependency-unavailable', 503);
+    payout.readError = payoutProblem('payout-dependency-unavailable');
     const p = production(1);
     const r = await approval(p.id, { scales: [{ eventId: p.eventIds[0], scale: 'SMALL' }], placeId: PLACE });
     expect(r.statusCode).toBe(503);

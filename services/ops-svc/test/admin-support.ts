@@ -171,7 +171,7 @@ export class FakeAdminIdentity implements AdminIdentity {
     this.#throwIf('invite');
     const actorRole = this.actorRoles.get(i.actedBy);
     if (actorRole === 'operator' && (i.role === 'viewer' || i.role === 'operator' || i.role === 'commander' || i.role === 'cs_agent' || i.role === 'cs_lead')) {
-      throw new AdminAccountProblem('admin-role-not-allowed', 403, '그 역할의 계정을 다룰 수 없습니다');
+      throw new AdminAccountProblem('admin-role-not-allowed', { detail: '그 역할의 계정을 다룰 수 없습니다' });
     }
     const id = `0194b045-0000-7000-8000-${String(++this.#seq).padStart(12, '0')}`;
     const local = i.email.split('@')[0] ?? '';
@@ -183,8 +183,8 @@ export class FakeAdminIdentity implements AdminIdentity {
     this.calls.push(`changeRole:${i.adminAccountId}:${i.role}${i.approvalId ? `:${i.approvalId}` : ''}`);
     this.#throwIf('changeRole');
     const a = this.accounts.get(i.adminAccountId);
-    if (!a) throw new AdminAccountProblem('not-found', 404, '관리 계정을 찾을 수 없습니다');
-    if (a.version !== i.expectedVersion) throw new AdminAccountProblem('precondition-failed', 412, '다른 사람이 먼저 바꿨습니다');
+    if (!a) throw new AdminAccountProblem('not-found', { detail: '관리 계정을 찾을 수 없습니다' });
+    if (a.version !== i.expectedVersion) throw new AdminAccountProblem('precondition-failed', { detail: '다른 사람이 먼저 바꿨습니다' });
     a.role = i.role;
     a.group = i.role === 'partner_admin' || i.role === 'partner_member' ? 'PARTNER' : 'OPS';
     a.version += 1;
@@ -195,7 +195,7 @@ export class FakeAdminIdentity implements AdminIdentity {
     this.calls.push(`reinvite:${i.adminAccountId}:${i.reason}`);
     this.#throwIf('reinvite');
     const a = this.accounts.get(i.adminAccountId);
-    if (!a) throw new AdminAccountProblem('not-found', 404, '관리 계정을 찾을 수 없습니다');
+    if (!a) throw new AdminAccountProblem('not-found', { detail: '관리 계정을 찾을 수 없습니다' });
     a.status = 'INVITED';
     a.version += 1;
     return this.#view(a);
@@ -205,7 +205,7 @@ export class FakeAdminIdentity implements AdminIdentity {
     this.calls.push(`remove:${i.adminAccountId}`);
     this.#throwIf('remove');
     const a = this.accounts.get(i.adminAccountId);
-    if (!a) throw new AdminAccountProblem('not-found', 404, '관리 계정을 찾을 수 없습니다');
+    if (!a) throw new AdminAccountProblem('not-found', { detail: '관리 계정을 찾을 수 없습니다' });
     a.status = 'REMOVED';
     a.emailMasked = '';
     a.displayName = null;
@@ -217,11 +217,11 @@ export class FakeAdminIdentity implements AdminIdentity {
     this.calls.push(`designate:${i.adminAccountId}:${i.kind}`);
     this.#throwIf('designate');
     const a = this.accounts.get(i.adminAccountId);
-    if (!a) throw new AdminAccountProblem('not-found', 404, '관리 계정을 찾을 수 없습니다');
+    if (!a) throw new AdminAccountProblem('not-found', { detail: '관리 계정을 찾을 수 없습니다' });
     const eligible = i.kind === 'FRAUD_INVESTIGATOR' ? a.role === 'commander' || a.role === 'cs_lead' : a.role === 'commander';
-    if (!eligible) throw new AdminAccountProblem('designation-target-not-commander', 422, '지정 대상이 될 수 없습니다');
+    if (!eligible) throw new AdminAccountProblem('designation-target-not-commander', { detail: '지정 대상이 될 수 없습니다' });
     // 운영 identity(manage-admin-accounts.ts)는 살아 있는 같은 종류 지정이 있으면 DESIGNATION_EXISTS를 준다
-    if (a.designations.includes(i.kind)) throw new AdminAccountProblem('designation-exists', 409, '같은 종류의 지정이 이미 있습니다');
+    if (a.designations.includes(i.kind)) throw new AdminAccountProblem('designation-exists', { detail: '같은 종류의 지정이 이미 있습니다' });
     a.designations.push(i.kind);
     return { kind: i.kind, basis: i.basis, designatedBy: i.actedBy, designatedAt: '2026-11-20T00:00:00.000Z' };
   }
@@ -230,7 +230,7 @@ export class FakeAdminIdentity implements AdminIdentity {
     this.calls.push(`revokeDesignation:${i.adminAccountId}:${i.kind}`);
     this.#throwIf('revokeDesignation');
     const a = this.accounts.get(i.adminAccountId);
-    if (!a) throw new AdminAccountProblem('not-found', 404, '관리 계정을 찾을 수 없습니다');
+    if (!a) throw new AdminAccountProblem('not-found', { detail: '관리 계정을 찾을 수 없습니다' });
     a.designations = a.designations.filter((k) => k !== i.kind);
   }
 
@@ -238,7 +238,7 @@ export class FakeAdminIdentity implements AdminIdentity {
     this.calls.push(`terminateSessions:${i.adminAccountId}${i.sessionId ? `:${i.sessionId}` : ''}`);
     this.#throwIf('terminateSessions');
     const a = this.accounts.get(i.adminAccountId);
-    if (!a) throw new AdminAccountProblem('not-found', 404, '관리 계정을 찾을 수 없습니다');
+    if (!a) throw new AdminAccountProblem('not-found', { detail: '관리 계정을 찾을 수 없습니다' });
     return { endedCount: i.sessionId ? 1 : a.sessions.length, alreadyDone: false };
   }
 

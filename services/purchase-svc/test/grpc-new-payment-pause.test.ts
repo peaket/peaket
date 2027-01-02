@@ -116,7 +116,7 @@ describe('GrpcNewPaymentPauses', () => {
   test('P-T43_차단기가 열리면 부르지 않고 UNAVAILABLE(circuit_open)이다 [ASVS v5.0.0-16.5.2]', async () => {
     const breaker = {
       run: async () => {
-        throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다' });
+        throw new ProblemError({ type: 'dependency-unavailable' });
       },
     } as unknown as CircuitBreaker;
     const { srv, c } = await pod(() => ({ pauses: [] }), { breaker });

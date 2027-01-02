@@ -25,7 +25,7 @@ export class OpsAlertRecordsController {
     const fromMs = Date.parse(query.from);
     const toMs = Date.parse(query.to);
     if (fromMs < 0 || fromMs >= toMs || toMs - fromMs > PERIOD_MAX_MS) {
-      throw new ProblemError({ type: 'invalid-period', status: 400, title: '기간이 올바르지 않습니다', detail: '시작이 끝보다 앞이어야 하고, 31일까지 볼 수 있습니다' });
+      throw new ProblemError({ type: 'invalid-period', detail: '시작이 끝보다 앞이어야 하고, 31일까지 볼 수 있습니다' });
     }
     const found = await this.records.overlapping({
       fromMs,

@@ -31,7 +31,7 @@ export interface OpenTimestampsAnchor {
 }
 
 const unavailable = (what: string): never => {
-  throw new ProblemError({ type: 'anchor-unavailable', status: 503, title: `${what} 앵커를 지금 쓸 수 없습니다` });
+  throw new ProblemError({ type: 'anchor-unavailable', detail: `${what} 앵커를 지금 쓸 수 없습니다` });
 };
 
 /** S3 Object Lock 어댑터. 버킷·리전·자격 증명이 없으면 put·verify 모두 503이다(로컬 앵커는 그대로 남는다). */

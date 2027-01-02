@@ -21,7 +21,7 @@ export class InternalApprovalBasisController {
   async approvalBasis(@Param('orderId') orderId: string, @Res({ passthrough: true }) reply: FastifyReply) {
     void reply.header('cache-control', 'no-store');
     const out = await this.basis.basis(orderId);
-    if (!out) throw new ProblemError({ type: 'order-not-found', status: 404, title: '주문을 찾지 못했습니다' });
+    if (!out) throw new ProblemError({ type: 'order-not-found' });
     return out;
   }
 
@@ -31,7 +31,7 @@ export class InternalApprovalBasisController {
   async minorContractBasis(@Param('orderId') orderId: string, @Res({ passthrough: true }) reply: FastifyReply) {
     void reply.header('cache-control', 'no-store');
     const out = await this.basis.minorContractBasis(orderId);
-    if (!out) throw new ProblemError({ type: 'order-not-found', status: 404, title: '주문을 찾지 못했습니다' });
+    if (!out) throw new ProblemError({ type: 'order-not-found' });
     return out;
   }
 }

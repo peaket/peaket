@@ -273,7 +273,7 @@ describe('BOT-152 ⑲ 멱등 키는 부른 계정 범위(IR096-11, F-09-6-t2 S2)
     admin.seed({ adminAccountId: target, role: 'partner_admin', status: 'INVITE_EXPIRED', promoterId: PROMOTER });
     const key = randomUUID();
     const body = { reasonCode: 'RESEND', reason: '초대 메일 재발송' };
-    admin.fail = { method: 'reinvite', problem: new AdminAccountProblem('admin-account-unavailable', 503, '관리 계정 서비스에 닿지 못했습니다', 1) };
+    admin.fail = { method: 'reinvite', problem: new AdminAccountProblem('admin-account-unavailable', { retryAfterSeconds: 1 }) };
     const failed = await send('POST', `/v1/ops/admin-accounts/${target}/invitation`, a, body, { 'idempotency-key': key, 'x-reauth-token': token(a) });
     expect(failed.statusCode, failed.payload).toBe(503);
     expect(admin.fail).toBeUndefined();

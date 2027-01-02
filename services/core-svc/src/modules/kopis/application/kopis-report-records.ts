@@ -11,7 +11,7 @@ export class PromoterKopisReports {
 
   async page(q: { promoterId: string; cursor?: string | undefined; limit?: number | undefined }): Promise<{ items: KopisReportLine[]; nextCursor: string | null }> {
     const after = q.cursor === undefined ? undefined : decodeReportCursor(q.cursor);
-    if (q.cursor !== undefined && !after) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: '커서가 올바르지 않습니다' });
+    if (q.cursor !== undefined && !after) throw new ProblemError({ type: 'invalid-query', detail: '커서가 올바르지 않습니다' });
     const limit = q.limit ?? PAGE_SIZE;
     const rows = await this.records.ofPromoter({ promoterId: q.promoterId, ...(after ? { after } : {}), limit: limit + 1 });
     const page = rows.slice(0, limit);

@@ -1,10 +1,10 @@
 // 표 취소 승인의 실행: 취소 부르기, 양도 잠금 풀기, 승인·사건·감사 쓰기(F-04-13).
 // 정본: docs/features/forensic-replay.md §6.7.4~§6.7.8, docs/features/transfer-refund.md §7.4.
+import { ProblemError } from '@peaket/platform';
 import { unaskedTargets } from '../domain/appeal-notice.js';
 import type { FraudTicketRef } from '../domain/fraud-action.js';
 import { activeMembers, nextSeqOf, type FraudCaseEventRecord, type FraudCaseRecord } from '../domain/investigation.js';
 import type { CaseAuditRecord, FraudApprovalRecord } from '../domain/ports.js';
-import { bareProblem } from './bare-problem.js';
 import { writeActionCopies } from './fraud-action-copy-writer.js';
 import type { FraudActionsDeps } from './fraud-action-deps.js';
 import type { FraudActionFollowUps, HolderNotice } from './fraud-action-follow-ups.js';
@@ -175,7 +175,7 @@ export class FraudCancelExecution {
     }
     if (!final.ok) {
       await this.d.approvals.setStatus({ approvalId, status: 'FAILED', from: ['EXECUTING'], closeReason: 'CONFLICT', nowMs });
-      throw bareProblem('precondition-failed', 412, '다른 곳에서 먼저 고쳤습니다');
+      throw new ProblemError({ type: 'precondition-failed', detail: '다른 곳에서 먼저 고쳤습니다' });
     }
   }
 }

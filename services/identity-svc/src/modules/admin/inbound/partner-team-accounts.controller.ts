@@ -1,7 +1,7 @@
 // 받는 층: 파트너 콘솔 팀 계정 목록(openapi GET /v1/partner/team-accounts, SCR-020 ⑨, docs/features/identity.md §6 '관리 계정 관리 gRPC의 첫 구현', BUILD_ORDER BOT-150).
 // partner_admin만(가드). 요청 테넌트(promoter_id, ADR-0172)의 지우지 않은 계정을 마지막 접속이 늦은 순으로 준다. 계정 ID·이메일 원문은 싣지 않는다.
-import { BadRequestException, Controller, ForbiddenException, Get, Res } from '@nestjs/common';
-import { ContractQuery, CurrentPrincipal, type Principal, Roles } from '@peaket/platform';
+import { Controller, ForbiddenException, Get, Res } from '@nestjs/common';
+import { ContractQuery, CurrentPrincipal, type Principal, Roles, RequestValidationError } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { AdminAccountInputError, ManageAdminAccounts } from '../application/manage-admin-accounts.js';
@@ -30,8 +30,8 @@ export class PartnerTeamAccountsController {
       // 커서는 계정 ID를 싣지 않는 불투명 값(앞에서부터 센 위치, 팀 계정은 몇십 명 [가정])이다(openapi '계정 ID는 싣지 않는다', 재검토 2026-11-05)
       page = await this.manage.list({ group: 'PARTNER', promoterId: me.tenantId, excludeRemoved: true, ...(q.cursor ? { offset: decodeCursor(q.cursor) } : {}), ...(q.limit ? { pageSize: q.limit } : {}) });
     } catch (e) {
-      // 틀린 커서는 이름 없는 400(about:blank, guidelines §2)
-      if (e instanceof AdminAccountInputError) throw new BadRequestException();
+      // 틀린 커서는 요청 검사 실패다(guidelines §2)
+      if (e instanceof AdminAccountInputError) throw new RequestValidationError('커서가 틀렸다', [{ parameter: 'cursor', code: 'format' }]);
       throw e;
     }
     return {

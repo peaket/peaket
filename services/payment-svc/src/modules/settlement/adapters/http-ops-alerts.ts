@@ -19,6 +19,6 @@ export class HttpOpsAlerts implements SettlementAlertSink {
 
 export class UnavailableOpsAlerts implements SettlementAlertSink {
   async send(): Promise<void> {
-    throw new SettlementProblem('dependency-unavailable', 503, '운영 경보를 보낼 ops 주소가 없습니다');
+    throw new SettlementProblem('dependency-unavailable', { detail: '운영 경보를 보낼 ops 주소가 없습니다' });
   }
 }

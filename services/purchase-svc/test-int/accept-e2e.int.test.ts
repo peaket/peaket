@@ -612,7 +612,7 @@ describe('POST …/payment-acceptance 결제 시도 대조(P-T28·P-T7, §4.2 18
   test.each<[string, number]>([
     ['1원 많음', 1],
     ['1원 적음', -1],
-  ])('PT7_토스 본문 amount가 주문 금액과 다르면(%s) 400(about:blank)이고 보안 로그 한 줄(계정·주문·amount_mismatch)을 남기며 아무것도 바뀌지 않고 응답에 금액이 없다. 맞는 금액이면 202다 [ASVS v5.0.0-2.2.1] [ASVS v5.0.0-16.3.3]', async (_label, delta) => {
+  ])('PT7_토스 본문 amount가 주문 금액과 다르면(%s) 400(validation-failed)이고 보안 로그 한 줄(계정·주문·amount_mismatch)을 남기며 아무것도 바뀌지 않고 응답에 금액이 없다. 맞는 금액이면 202다 [ASVS v5.0.0-2.2.1] [ASVS v5.0.0-16.3.3]', async (_label, delta) => {
     const w = await world();
     const f = await fan(w);
     const { orderId, amount } = await placeOrder(f, [w.r[0]!, w.r[1]!]);
@@ -622,7 +622,7 @@ describe('POST …/payment-acceptance 결제 시도 대조(P-T28·P-T7, §4.2 18
     const r = await accept(f, orderId, tossBody(amount + delta));
 
     expect(r.statusCode, r.payload).toBe(400);
-    expect(json(r)).toMatchObject({ type: 'about:blank', status: 400 });
+    expect(json(r)).toMatchObject({ type: 'https://peaket.example/problems/validation-failed', status: 400 });
     expect(r.headers['cache-control']).toBe('no-store');
     expect(r.payload).not.toContain(String(amount + delta));
     expect(r.payload).not.toContain(String(amount));

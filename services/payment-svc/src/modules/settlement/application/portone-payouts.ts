@@ -386,7 +386,7 @@ export class PortonePayouts {
       return { withdrawals, manualTransferOf };
     } catch (e) {
       this.d.log?.portoneReconciliationFailed?.({ name: 'WITHDRAWAL', kind: errorKind(e), at: now });
-      throw new SettlementProblem('payout-gateway-unavailable', 503, '포트원 이체 원장을 읽지 못했습니다');
+      throw new SettlementProblem('payout-gateway-unavailable', { detail: '포트원 이체 원장을 읽지 못했습니다' });
     }
   }
 
@@ -572,7 +572,7 @@ export class PortonePayouts {
   async reconcilePortoneBalance(input: { kind: 'MONTHLY'; periodMonth: string } | { kind: 'BATCH'; batchId: string }): Promise<PgBalanceReconciliationRecord | undefined> {
     const transport = this.d.portone;
     const ledgerSource = this.d.pgLedger;
-    if (!transport || !ledgerSource) throw new SettlementProblem('payout-gateway-unavailable', 503, '지급대행을 아직 시작할 수 없습니다');
+    if (!transport || !ledgerSource) throw new SettlementProblem('payout-gateway-unavailable');
     const now = this.#now();
     const ledger = await ledgerSource.ledger({ pg: 'PORTONE', pgStore: 'STANDARD', cutoffAt: now });
     let observed: number | undefined;
@@ -580,7 +580,7 @@ export class PortonePayouts {
       observed = await portoneLedgerBalance(transport, now);
     } catch (e) {
       this.d.log?.portoneReconciliationFailed?.({ name: 'BALANCE', kind: errorKind(e), at: now });
-      throw new SettlementProblem('pg-balance-unavailable', 503, '결제사 잔액을 확인할 수 없습니다');
+      throw new SettlementProblem('pg-balance-unavailable');
     }
     const pgFeeAmount = 0;
     const expectedAmount = ledgerBalance({ approvedAmount: ledger.approvedAmount, refundedAmount: ledger.refundedAmount, pgFees: pgFeeAmount, paidOut: ledger.paidOutAmount, peaketWithdrawn: 0 });

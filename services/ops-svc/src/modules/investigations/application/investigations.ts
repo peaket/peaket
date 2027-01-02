@@ -94,7 +94,7 @@ export interface InvestigationsDeps {
 }
 
 const etag = (version: number): string => `"${version}"`;
-const invalidCursor = () => problem('invalid-cursor', 400, '커서가 올바르지 않습니다');
+const invalidCursor = () => problem('invalid-cursor');
 const uniqueViolation = (e: unknown): boolean => {
   const any = e as { code?: unknown; cause?: { code?: unknown } } | undefined;
   return any?.code === '23505' || any?.cause?.code === '23505';
@@ -200,7 +200,7 @@ export class Investigations {
   async getCluster(actor: FraudActor, clusterId: string): Promise<Record<string, unknown>> {
     await this.authorize(actor, 'FRAUD_CLUSTER_GET', { clusterId });
     const c = await this.d.store.getCluster(clusterId);
-    if (!c) throw problem('not-found', 404, '후보 묶음을 찾을 수 없습니다');
+    if (!c) throw problem('not-found', '후보 묶음을 찾을 수 없습니다');
     const found = await this.d.store.findCaseByCluster(clusterId);
     const out = clusterView(c, found?.caseId ?? null, found?.status ?? null, this.d.now());
     await this.allow(actor, 'FRAUD_CLUSTER_GET', { clusterId }, c.accountCount);
@@ -262,9 +262,9 @@ export class Investigations {
         return write.result as { view: Record<string, unknown>; location: string };
       }
     } catch (e) {
-      if (e instanceof CaseAlreadyExistsError || uniqueViolation(e)) throw problem('fraud-case-exists', 409, '이 묶음으로 만든 사건이 이미 있습니다');
+      if (e instanceof CaseAlreadyExistsError || uniqueViolation(e)) throw problem('fraud-case-exists');
       if (isNamedProblem(e)) throw e;
-      throw problem('dependency-unavailable', 503, '사건을 저장하지 못했습니다');
+      throw problem('dependency-unavailable', '사건을 저장하지 못했습니다');
     }
     await this.#access.auditIfStoreCannot(audit);
     await this.allow(actor, 'FRAUD_CASE_CREATE', { caseId, eventId: cluster.eventId }, members.length, { audit: false });
@@ -274,19 +274,19 @@ export class Investigations {
   /** 사건으로 옮길 묶음. 후보 묶음이나 규칙 돌려 보기의 걸린 줄 가운데 하나다 */
   async #clusterToOpen(body: CaseCreateBody): Promise<{ cluster: FraudClusterRecord; fromTrial?: CaseWriteOptions['fromTrial'] }> {
     const { clusterId, ruleTrialClusterId: rowId } = body;
-    if ((clusterId === undefined) === (rowId === undefined)) throw problem('invalid-body', 400, '후보 묶음이나 걸린 묶음 가운데 하나를 골라 주세요');
+    if ((clusterId === undefined) === (rowId === undefined)) throw problem('invalid-body', '후보 묶음이나 걸린 묶음 가운데 하나를 골라 주세요');
     if (rowId !== undefined) {
       const { cluster, ruleVersion } = await this.#ruleTrials().clusterForCase(rowId);
       return { cluster, fromTrial: { rowId, cluster, ruleVersion } };
     }
     const cluster = await this.d.store.getCluster(clusterId!);
-    if (!cluster) throw problem('not-found', 404, '후보 묶음을 찾을 수 없습니다');
-    if (await this.d.store.findCaseByCluster(cluster.clusterId)) throw problem('fraud-case-exists', 409, '이 묶음으로 만든 사건이 이미 있습니다');
+    if (!cluster) throw problem('not-found', '후보 묶음을 찾을 수 없습니다');
+    if (await this.d.store.findCaseByCluster(cluster.clusterId)) throw problem('fraud-case-exists');
     return { cluster };
   }
 
   #ruleTrials(): RuleTrials {
-    if (!this.#trials) throw problem('fraud-rule-trial-disabled', 403, '이 환경에서는 규칙 돌려 보기를 쓸 수 없습니다');
+    if (!this.#trials) throw problem('fraud-rule-trial-disabled');
     return this.#trials;
   }
 
@@ -334,7 +334,7 @@ export class Investigations {
   async getCase(actor: FraudActor, caseId: string): Promise<{ view: Record<string, unknown>; version: number }> {
     await this.authorize(actor, 'FRAUD_CASE_GET', { caseId });
     const c = await this.d.store.getCase(caseId);
-    if (!c) throw problem('not-found', 404, '사건을 찾을 수 없습니다');
+    if (!c) throw problem('not-found', '사건을 찾을 수 없습니다');
     const snapshot = await this.d.store.latestSnapshot(c.eventId);
     const schedule = await this.d.schedule.get(c.eventId).catch(() => null);
     const evidenceBundleIds = this.d.evidence ? await this.d.evidence.listBundleIds(c.eventId, caseId).catch(() => []) : [];
@@ -353,7 +353,7 @@ export class Investigations {
   async caseAppeals(actor: FraudActor, caseId: string): Promise<{ items: Record<string, unknown>[] }> {
     await this.authorize(actor, 'FRAUD_CASE_APPEALS', { caseId });
     const c = await this.d.store.getCase(caseId);
-    if (!c) throw problem('not-found', 404, '사건을 찾을 수 없습니다');
+    if (!c) throw problem('not-found', '사건을 찾을 수 없습니다');
     const appeals = caseAppealsOf(c);
     const texts = appeals.length > 0 ? await this.d.appealRecords?.texts(appeals.map((a) => a.appealId)).catch(() => undefined) : undefined;
     await this.allow(actor, 'FRAUD_CASE_APPEALS', { caseId }, appeals.length);
@@ -382,10 +382,10 @@ export class Investigations {
   ): Promise<{ view: Record<string, unknown>; version: number }> {
     await this.authorize(actor, 'FRAUD_CASE_PATCH', { caseId });
     const current = await this.d.store.getCase(caseId);
-    if (!current) throw problem('not-found', 404, '사건을 찾을 수 없습니다');
+    if (!current) throw problem('not-found', '사건을 찾을 수 없습니다');
     const version = parseIfMatch(ifMatch);
-    if (version === null) throw problem('precondition-required', 428, '고칠 판(If-Match)을 보내 주세요');
-    if (version !== current.version) throw problem('precondition-failed', 412, '다른 곳에서 이 사건을 먼저 고쳤습니다');
+    if (version === null) throw problem('precondition-required');
+    if (version !== current.version) throw problem('precondition-failed', '다른 곳에서 이 사건을 먼저 고쳤습니다');
     const nowMs = this.d.now();
     if (body.objectionDecisions && body.objectionDecisions.length > 0) return this.#decideObjections(actor, current, body, body.objectionDecisions, nowMs);
     const { next, events, lockReleases, label } = applyCasePatch(current, body, actor.accountId, nowMs);
@@ -398,11 +398,11 @@ export class Investigations {
       outcome = await this.d.store.updateCase({ ...next, events: current.events }, current.version, events, { audit });
     } catch {
       await this.#locks.relock(caseId, released, actor, nowMs);
-      throw problem('dependency-unavailable', 503, '사건을 저장하지 못했습니다');
+      throw problem('dependency-unavailable', '사건을 저장하지 못했습니다');
     }
     if (!outcome.ok) {
       await this.#locks.relock(caseId, released, actor, nowMs);
-      throw problem('precondition-failed', 412, '다른 곳에서 이 사건을 먼저 고쳤습니다');
+      throw problem('precondition-failed', '다른 곳에서 이 사건을 먼저 고쳤습니다');
     }
     await this.#access.auditIfStoreCannot(audit);
     if (label) await this.d.labels.apply({ eventId: current.eventId, caseId, accountIds: released, label });
@@ -425,7 +425,7 @@ export class Investigations {
     decisions: AccountDecision[],
     nowMs: number,
   ): Promise<{ view: Record<string, unknown>; version: number }> {
-    if (!this.d.fraud) throw problem('dependency-unavailable', 503, '조치 승인 모듈이 조립되지 않았습니다');
+    if (!this.d.fraud) throw problem('dependency-unavailable', '조치 승인 모듈이 조립되지 않았습니다');
     const { caseId } = current;
     const { objectionDecisions: _, ...others } = body;
     const patched = Object.values(others).some((v) => v !== undefined && !(Array.isArray(v) && v.length === 0)) ? applyCasePatch(current, others, actor.accountId, nowMs) : { next: current, events: [] };
@@ -444,7 +444,7 @@ export class Investigations {
     body: { fraudAction: 'CANCEL_TICKETS' | 'RESTRICT' | 'LIFT_RESTRICTION'; accountIds: string[]; ticketIds?: string[]; restrictionEndsAt?: string | null; reason: string },
   ): Promise<Record<string, unknown>> {
     await this.authorize(actor, 'FRAUD_CASE_ACTION_REQUEST', { caseId });
-    if (!this.d.fraud) throw problem('dependency-unavailable', 503, '조치 승인 모듈이 조립되지 않았습니다');
+    if (!this.d.fraud) throw problem('dependency-unavailable', '조치 승인 모듈이 조립되지 않았습니다');
     const out = await this.d.fraud.request(actor, caseId, idem, body);
     await this.allow(actor, 'FRAUD_CASE_ACTION_REQUEST', { caseId }, body.accountIds.length);
     return out;
@@ -458,7 +458,7 @@ export class Investigations {
     body: { reason: string; outcomeLabel: 'HUMAN' | 'NONE' },
   ): Promise<{ view: Record<string, unknown>; version: number }> {
     await this.authorize(actor, 'FRAUD_CASE_CLEARANCE', { caseId });
-    if (!this.d.fraud) throw problem('dependency-unavailable', 503, '조치 승인 모듈이 조립되지 않았습니다');
+    if (!this.d.fraud) throw problem('dependency-unavailable', '조치 승인 모듈이 조립되지 않았습니다');
     const out = await this.d.fraud.clearance(actor, caseId, ifMatch, body, idem);
     await this.allow(actor, 'FRAUD_CASE_CLEARANCE', { caseId }, 1);
     return out;
@@ -478,7 +478,7 @@ export class Investigations {
     const schedule = await scheduleOf(this.d.schedule, eventId);
     const last = await this.d.store.latestRun(eventId);
     const decision = rerunDecision({ last, nowMs: this.d.now(), sourceExpiresAtMs: sourceExpiresAt(schedule, this.d.keepReduced) });
-    if (!decision.allowed) throw problem(decision.type, decision.status, decision.type);
+    if (!decision.allowed) throw problem(decision.type);
     const nowMs = this.d.now();
     const run: FraudRunRecord = {
       eventId,

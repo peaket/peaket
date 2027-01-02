@@ -3,7 +3,7 @@
 // → 다른 종류 409 case-action-not-applicable → If-Match 없음 428·다름 412 → 해결된 건 409 case-already-resolved → 메모 2,001자 이상 400·없음·공백 422.
 // 맡은 사람이 아니어도 CS 담당자면 결정하고 배정은 그대로다. 한 트랜잭션에 건 해결(판 +1, 메모, 해결 시각)·이의 결과·처리자·처리 시각·보낼 호출(새 판)·
 // 감사(CS_CASE_UPDATED + appealOutcome, 메모·이의 글·pid 없음)·멱등 기록을 쓰고, 커밋 뒤 그 건의 호출을 한 번씩 보내 본 뒤 결과와 상관없이 202다.
-import { ProblemError, idempotencyKeyReused, idempotencyRequestInProgress, type IdempotencyRequest } from '@peaket/platform';
+import { ProblemError, idempotencyKeyReused, idempotencyRequestInProgress, type IdempotencyRequest, type ProblemType } from '@peaket/platform';
 import { timingSafeEqual } from 'node:crypto';
 import type { CsActor, CsCase, CsCaseStore } from '../domain/cs-case.js';
 import { RESULT_NOTE_MAX } from '../domain/cs-case.js';
@@ -28,7 +28,7 @@ export interface VerificationAppealDecisionDeps {
   readonly log?: { warn(obj: object, msg: string): void };
 }
 
-const problem = (type: string, status: number, title: string): ProblemError => new ProblemError({ type, status, title });
+const problem = (type: ProblemType, detail?: string): ProblemError => new ProblemError({ type, detail });
 const codePoints = (s: string): number => [...s].length;
 const sameHash = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -40,14 +40,14 @@ export class VerificationAppealDecision {
     const replayed = await this.#replay(idem);
     if (replayed) return replayed;
     const c = await this.d.cases.visible(actor, caseId);
-    if (!isCsRole(actor.role)) throw problem('case-update-not-allowed', 403, '이의 인정·기각은 CS 담당자가 합니다');
-    if (c.kind !== VERIFICATION_APPEAL_KIND) throw problem('case-action-not-applicable', 409, '이 건 종류에는 이 처리가 없습니다');
+    if (!isCsRole(actor.role)) throw problem('case-update-not-allowed', '이의 인정·기각은 CS 담당자가 합니다');
+    if (c.kind !== VERIFICATION_APPEAL_KIND) throw problem('case-action-not-applicable');
     const version = parseIfMatch(ifMatch);
-    if (version === null) throw problem('precondition-required', 428, '고칠 판(If-Match)을 보내 주세요');
-    if (version !== c.version) throw problem('precondition-failed', 412, '다른 곳에서 이 건을 먼저 고쳤습니다');
-    if (c.status === 'RESOLVED') throw problem('case-already-resolved', 409, '이미 해결한 건입니다');
-    if (body.resultNote !== undefined && codePoints(body.resultNote) > RESULT_NOTE_MAX) throw problem('invalid-body', 400, '결과 메모는 2,000자까지입니다');
-    if (body.resultNote === undefined || body.resultNote.trim() === '') throw problem('case-result-note-required', 422, '결과 메모를 적어 주세요');
+    if (version === null) throw problem('precondition-required');
+    if (version !== c.version) throw problem('precondition-failed', '다른 곳에서 이 건을 먼저 고쳤습니다');
+    if (c.status === 'RESOLVED') throw problem('case-already-resolved');
+    if (body.resultNote !== undefined && codePoints(body.resultNote) > RESULT_NOTE_MAX) throw problem('invalid-body', '결과 메모는 2,000자까지입니다');
+    if (body.resultNote === undefined || body.resultNote.trim() === '') throw problem('case-result-note-required');
     const nowMs = this.d.clock.now();
     const next: CsCase = { ...c, status: 'RESOLVED', resultNote: body.resultNote, resolvedAtMs: nowMs, version: c.version + 1, updatedAtMs: nowMs };
     const r = await this.d.store.decide({
@@ -60,7 +60,7 @@ export class VerificationAppealDecision {
       calls: decisionCallsOf(body.outcome),
       idem: { accountRef: idem.accountRef, operation: idem.operation, key: idem.key, requestHash: idem.requestHash },
     });
-    if (r.kind === 'stale') throw problem('precondition-failed', 412, '다른 곳에서 이 건을 먼저 고쳤습니다');
+    if (r.kind === 'stale') throw problem('precondition-failed', '다른 곳에서 이 건을 먼저 고쳤습니다');
     if (r.kind === 'replay') return this.#viewOf(r.caseId);
     await this.d.cases.releaseAlerts(next, nowMs);
     // 커밋 뒤 그 건의 호출을 한 번씩 보내 본다(호출마다 2초 [가정]). 실패는 배경 작업이 같은 판으로 다시 보낸다

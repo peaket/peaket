@@ -79,7 +79,7 @@ export interface AcceptPaymentCommand {
  * - ALREADY_ACCEPTED: 주문이 CREATED·EXPIRED가 아님(AUTHENTICATED부터), 또는 트랜잭션에서 주문이 그사이 먼저 접수됨(T3 0행) → 409 payment-already-accepted
  * - ATTEMPT_MISMATCH: 활성 시도가 없음·READY가 아님·40분 넘음, 본문 attemptId가 지금 시도와 다름, pg가 다름, 포트원 paymentId가 pg_order_ref와 다름, 트랜잭션에서 시도가 그사이 대체·만료됨
  *   → 409 payment-attempt-mismatch(보안 로그)
- * - AMOUNT_MISMATCH: 토스·시뮬레이터 본문 amount가 주문 금액과 다름 → 400(about:blank, P-T7. 보안 로그 amount_mismatch, ASVS 16.3.3)
+ * - AMOUNT_MISMATCH: 토스·시뮬레이터 본문 amount가 주문 금액과 다름 → 400(validation-failed, P-T7. 보안 로그 amount_mismatch, ASVS 16.3.3)
  * - SALE_PAUSED: 회차 슬롯 읽기 PAUSED → 423 sale-paused
  * - SEAT_STORE_UNAVAILABLE: 구매 세션·회차 슬롯 읽기의 좌석 Redis 장애, 세대 키 없음(NOT_READY) → 503 seat-store-unavailable(Retry-After 2초)
  * - DEADLINE_EXCEEDED: 좌석 Redis(구매 세션·회차 슬롯)를 부르기 전 남은 시간이 5ms [가정] 미만 → 504 deadline-exceeded(부르지 않는다, 리뷰 고침 L4)

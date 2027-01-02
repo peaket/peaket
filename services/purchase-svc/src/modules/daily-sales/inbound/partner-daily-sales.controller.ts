@@ -5,14 +5,9 @@ import { GetPartnerEventDailySalesParams, GetPartnerEventDailySalesQueryParams, 
 import { ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, type Principal, ProblemError, RequestValidationError, Roles } from '@peaket/platform';
 import type { z } from 'zod';
 import { DailySales, type DailySalesView, type SalesPeriod } from '../application/daily-sales.js';
-import { DailySalesProblem, type DailySalesProblemType } from '../domain/problems.js';
+import { DailySalesProblem } from '../domain/problems.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-const PROBLEMS: Readonly<Record<DailySalesProblemType, { status: number; title: string }>> = {
-  'not-found': { status: 404, title: '찾을 수 없습니다' },
-  'dependency-unavailable': { status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다' },
-};
 
 @Controller('v1/partner/events/:eventId')
 export class PartnerDailySalesController {
@@ -26,12 +21,12 @@ export class PartnerDailySalesController {
     @ContractQuery(GetPartnerEventDailySalesQueryParams) query: z.output<typeof GetPartnerEventDailySalesQueryParams>,
     @CurrentPrincipal() me: Principal,
   ) {
-    if (!UUID.test(eventId)) throw new RequestValidationError('회차 ID가 올바르지 않습니다');
+    if (!UUID.test(eventId)) throw new RequestValidationError('회차 ID가 올바르지 않습니다', [{ parameter: 'eventId', code: 'format' }]);
     if (!me.tenantId) throw new ForbiddenException();
     try {
       return viewOf(await this.sales.view({ eventId, tenantId: me.tenantId, ...periodOf(query) }));
     } catch (err) {
-      if (err instanceof DailySalesProblem) throw new ProblemError({ type: err.type, ...PROBLEMS[err.type] });
+      if (err instanceof DailySalesProblem) throw ProblemError.from(err);
       throw err;
     }
   }

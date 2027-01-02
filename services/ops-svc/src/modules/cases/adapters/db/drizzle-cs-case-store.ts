@@ -144,7 +144,7 @@ const toDispatch = (r: DispatchRow): CsCaseDispatchRow => ({
 });
 
 /** 같은 대상의 할 일이 다른 건이 열려 있어 지금은 열 수 없다. 보낸 쪽은 2xx가 아니면 다음 틱에 다시 보내므로, 앞 건을 해결하면 열린다 */
-const waiting = (): ProblemError => new ProblemError({ type: 'cs-case-waiting', status: 503, title: '같은 대상의 다른 건을 해결한 뒤 엽니다', retryAfterSeconds: 60 });
+const waiting = (): ProblemError => new ProblemError({ type: 'cs-case-waiting', retryAfterSeconds: 60 });
 
 /** 결정 트랜잭션의 판 겨룸(되돌린 뒤 412로 바꾼다) */
 class StaleDecision extends Error {}

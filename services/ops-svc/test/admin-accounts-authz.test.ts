@@ -153,11 +153,11 @@ describe('관리 계정 REST 권한(AZ-T14)', () => {
     const target = newId();
     admin.seed({ adminAccountId: target, role: 'commander', status: 'ACTIVE' });
     const before = audit.entries.filter((e) => e.recordId === target).length;
-    admin.fail = { method: 'designate', problem: new AdminAccountProblem('designation-conflict', 409, '함께 둘 수 없는 지정이 있습니다') };
+    admin.fail = { method: 'designate', problem: new AdminAccountProblem('designation-conflict', { detail: '함께 둘 수 없는 지정이 있습니다' }) };
     const conflict = await send('POST', `/v1/ops/admin-accounts/${target}/designations`, withToken(commander), { kind: 'FRAUD_INVESTIGATOR', basis: '조사관 지정서' });
     expect(conflict.statusCode).toBe(409);
     expect(typeOf(conflict)).toMatch(/designation-conflict$/);
-    admin.fail = { method: 'designate', problem: new AdminAccountProblem('designation-target-not-eligible', 422, '그 역할은 이 지정을 받을 수 없습니다') };
+    admin.fail = { method: 'designate', problem: new AdminAccountProblem('designation-target-not-eligible', { detail: '그 역할은 이 지정을 받을 수 없습니다' }) };
     const notEligible = await send('POST', `/v1/ops/admin-accounts/${target}/designations`, withToken(commander), { kind: 'PSEUDONYM_HANDLER', basis: '가명 취급 지정서' });
     expect(notEligible.statusCode).toBe(422);
     expect(typeOf(notEligible)).toMatch(/designation-target-not-eligible$/);

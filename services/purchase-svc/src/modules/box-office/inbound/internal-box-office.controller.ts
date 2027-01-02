@@ -25,7 +25,7 @@ const CheckAnswer = Echo.extend({ eligible: z.boolean(), code: z.string().option
 const ResendAnswer = Echo.extend({ outcome: z.literal('REARMED'), kind: z.literal('REFUND_RESEND'), paymentAttempt: z.number().int(), refundAttempt: z.number().int(), requeuedAt: z.string() });
 const ConfirmAnswer = Echo.extend({ outcome: z.literal('REFUNDED'), kind: z.literal('REFUND_CONFIRM'), attempt: z.number().int() });
 
-const invalidBody = () => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+const invalidBody = () => new ProblemError({ type: 'invalid-body' });
 
 function parsed<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
   const result = schema.safeParse(value);
@@ -39,7 +39,7 @@ const lowerId = (raw: string): string => parsed(Id, raw).toLowerCase();
 export class OpsServiceOnly implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     if (context.switchToHttp().getRequest<FastifyRequest>().headers['x-peaket-caller'] === 'ops-svc') return true;
-    throw new ProblemError({ type: 'forbidden', status: 403, title: '권한이 없습니다', detail: 'ops-svc만 부를 수 있습니다' });
+    throw new ProblemError({ type: 'forbidden', detail: 'ops-svc만 부를 수 있습니다' });
   }
 }
 
@@ -83,7 +83,7 @@ export class InternalWalkupRefundOpsController {
   }
 }
 
-const conflict = (code: WalkupRefundOpBlock) => new ProblemError({ type: 'refund-ops-conflict', status: 409, title: '환불 도구를 실행할 수 없습니다', detail: code });
+const conflict = (code: WalkupRefundOpBlock) => new ProblemError({ type: 'refund-ops-conflict', detail: code });
 
 /** 종이 표를 산 사람의 접수 */
 @Controller('internal/v1/box-office')

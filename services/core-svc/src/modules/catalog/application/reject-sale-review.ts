@@ -24,7 +24,7 @@ export class RejectSaleReview {
     const out = await this.store.withLockedProduction(q.productionId, tenantId, async (tx) => {
       const st = await tx.state();
       if (st.production.saleReview !== 'SUBMITTED' && st.production.saleReview !== 'REJECTED') {
-        throw new ProblemError({ type: 'sale-review-not-submitted', status: 409, title: '판매 승인 대기 중인 공연이 아닙니다' });
+        throw new ProblemError({ type: 'sale-review-not-submitted' });
       }
       const now = new Date(this.clock.now());
       await tx.reject(q.reason, now);

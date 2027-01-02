@@ -5,7 +5,7 @@ import { CLOCK, type Clock, ContractRouteSchema, InternalTokenGuard, ProblemErro
 import { AuditRecordIntakeBody, AuditRecordIntakeResponse, AUDIT_INTAKE_PAYLOADS, intakeRecordOf, type AuditIntakeStore } from '../audit-intake.js';
 import { AUDIT_INTAKE } from '../tokens.js';
 
-const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body' });
 
 @Controller('internal/v1/ops/audit-records')
 @UseGuards(InternalTokenGuard)

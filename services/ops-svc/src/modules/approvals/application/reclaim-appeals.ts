@@ -26,7 +26,7 @@ export type ReclaimAppealReceipt = { result: 'SUBMITTED' | 'EXPIRED' | 'INVALID'
 type ReclaimRecord = ApprovalLifecycleRecord & { reclaim: ReclaimNotice };
 
 const hasReclaim = (r: ApprovalLifecycleRecord | undefined): r is ReclaimRecord => r?.kind === 'TRANSFER_RECLAIM' && r.reclaim !== undefined;
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+const notFound = () => new ProblemError({ type: 'not-found' });
 
 /** 소명 기한. 입장이 먼저 시작되면 그때 끝난다 */
 const appealDueMs = (appealNotBefore: number, entryStartsAt: Date | null): number => Math.min(appealNotBefore, entryStartsAt?.getTime() ?? Number.POSITIVE_INFINITY);
@@ -64,11 +64,11 @@ export class ReclaimAppeals {
     const r = await this.d.store.find(approvalId);
     if (!hasReclaim(r) || r.expectedHolderAccountId !== i.accountId) throw notFound();
     const submittedAtMs = Date.parse(i.submittedAt);
-    if (!Number.isFinite(submittedAtMs)) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!Number.isFinite(submittedAtMs)) throw new ProblemError({ type: 'invalid-body' });
 
     const isReplay = r.reclaim.appealId === i.appealId;
     if (!isReplay) {
-      if (r.reclaim.appealId !== null) throw new ProblemError({ type: 'appeal-state-invalid', status: 409, title: '지금 상태에서는 소명을 낼 수 없습니다' });
+      if (r.reclaim.appealId !== null) throw new ProblemError({ type: 'appeal-state-invalid' });
       if (r.status !== 'PENDING_APPROVAL' && r.status !== 'ESCALATED') return { result: 'INVALID' };
       if (submittedAtMs >= appealDueMs(r.appealNotBefore?.getTime() ?? 0, r.entryStartsAt)) return { result: 'EXPIRED' };
     }

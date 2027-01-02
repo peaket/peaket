@@ -537,27 +537,27 @@ export class MemorySettlementStore implements SettlementStore {
     // 09시 PREPARED 묶음을 바꾸는 요청은 그 행이 아직 PREPARED일 때만(첫 조건, Drizzle은 트랜잭션 첫 문장, ADR-0369 결정 13)
     if (input.promotePrepared) {
       const current = this.batches.get(record.batchId);
-      if (!current || current.status !== 'PREPARED') throw new SettlementProblem('payout-batch-exists', 409, '이미 지급 묶음이 있습니다');
+      if (!current || current.status !== 'PREPARED') throw new SettlementProblem('payout-batch-exists');
     } else {
       const duplicate = [...this.batches.values()].some((b) => b.pg === record.pg && b.pgStore === record.pgStore && b.payoutDate === record.payoutDate && b.status !== 'COMPLETED' && b.status !== 'PARTIAL_FAILED');
-      if (duplicate) throw new SettlementProblem('payout-batch-exists', 409, '이미 지급 묶음이 있습니다');
+      if (duplicate) throw new SettlementProblem('payout-batch-exists');
     }
     for (const u of input.statementUpdates) {
       const s = this.statements.get(u.statementId);
       // 보류·상계는 출발 상태(기본 CONFIRMED)이고 묶음에 붙지 않은 정산서만 바꾼다(Drizzle 조건부 갱신과 같다)
-      if (!s || !(u.from ?? ['CONFIRMED']).includes(s.status) || s.payoutBatchId !== null) throw new SettlementProblem('payout-batch-statement-conflict', 409, '정산서 상태가 다른 처리와 겹쳤습니다');
+      if (!s || !(u.from ?? ['CONFIRMED']).includes(s.status) || s.payoutBatchId !== null) throw new SettlementProblem('payout-batch-statement-conflict', { detail: '정산서 상태가 다른 처리와 겹쳤습니다' });
     }
     for (const u of input.receivableUpdates) {
       const r = this.receivables.get(u.receivableId);
       const moved = input.receivableMoves.filter((m) => m.receivableId === u.receivableId).reduce((sum, m) => sum + m.amount, 0);
-      if (!r) throw new SettlementProblem('payout-batch-statement-conflict', 409, '미수금을 찾지 못했습니다');
+      if (!r) throw new SettlementProblem('payout-batch-statement-conflict', { detail: '미수금을 찾지 못했습니다' });
       if (r.remaining !== u.remaining + moved) throw new ReceivableBalanceConflict();
     }
     const updated = new Map(input.statementUpdates.map((u) => [u.statementId, u]));
     for (const id of input.statementIds) {
       const s = this.statements.get(id);
       const after = updated.get(id)?.status ?? s?.status;
-      if (!s || after !== 'CONFIRMED' || s.payoutBatchId !== null) throw new SettlementProblem('payout-batch-statement-conflict', 409, '확정 정산서가 아닌 건이 지급 묶음에 섞였습니다');
+      if (!s || after !== 'CONFIRMED' || s.payoutBatchId !== null) throw new SettlementProblem('payout-batch-statement-conflict');
     }
   }
   async createPayoutBatchAtomically(input: PayoutBatchAtomicInput) {
@@ -595,7 +595,7 @@ export class MemorySettlementStore implements SettlementStore {
     const current = this.batches.get(batch.batchId);
     if (!current || current.status !== 'PENDING_APPROVAL' || current.approvalId !== null) return false;
     if ([...this.batches.values()].some((b) => b.batchId !== batch.batchId && b.approvalId === batch.approvalId)) {
-      throw new SettlementProblem('payout-approval-reused', 409, '다른 지급 묶음이 이미 쓴 승인 업무입니다');
+      throw new SettlementProblem('payout-approval-reused');
     }
     this.batches.set(batch.batchId, batch);
     this.payoutBatchAudits.push(audit);
@@ -918,7 +918,7 @@ export class MemorySettlementStore implements SettlementStore {
   }
   async listReceivables(filter: ReceivableFilter): Promise<ReceivablePage> {
     const cursor = filter.cursor === undefined ? undefined : decodeReceivableCursor(filter.cursor);
-    if (filter.cursor !== undefined && cursor === null) throw new SettlementProblem('invalid-query', 400, '미수금 목록 커서가 맞지 않습니다');
+    if (filter.cursor !== undefined && cursor === null) throw new SettlementProblem('invalid-query', { detail: '미수금 목록 커서가 맞지 않습니다' });
     const rows = [...this.receivables.values()]
       .filter((r) => !filter.promoterId || r.promoterId === filter.promoterId)
       .filter((r) => !filter.pg || r.pg === filter.pg)
@@ -1093,8 +1093,8 @@ export class MemorySettlementStore implements SettlementStore {
   async collectGuaranteeAtomically(input: GuaranteeCollectionAtomicInput) {
     if (this.guaranteeCollections.has(input.collection.idempotencyKey)) return;
     const r = this.receivables.get(input.collection.receivableId);
-    if (!r) throw new SettlementProblem('guarantee-not-open', 409, '열린 미수금이 아닙니다');
-    if (r.remaining !== input.receivable.remaining + input.move.amount) throw new SettlementProblem('guarantee-conflict', 409, '미수금 잔액이 다른 처리와 겹쳤습니다');
+    if (!r) throw new SettlementProblem('guarantee-not-open');
+    if (r.remaining !== input.receivable.remaining + input.move.amount) throw new SettlementProblem('guarantee-conflict');
     this.guaranteeCollections.set(input.collection.idempotencyKey, input.collection);
     this.receivableMoves.push({ ...input.move, kind: 'GUARANTEE' });
     this.receivables.set(r.receivableId, { ...r, remaining: input.receivable.remaining, status: input.receivable.status, updatedAt: input.receivable.updatedAt });
@@ -1105,12 +1105,12 @@ export class MemorySettlementStore implements SettlementStore {
   }
 
   async applyReceivableActionAtomically(input: ReceivableActionAtomicInput) {
-    if (this.failReceivableAction) throw new SettlementProblem('receivable-action-failed', 503, '미수금 전이를 쓰지 못했습니다');
+    if (this.failReceivableAction) throw new SettlementProblem('receivable-action-failed');
     if (this.receivableActions.has(input.action.idempotencyKey)) return undefined;
     const r = this.receivables.get(input.action.receivableId);
     if (!r || r.status !== input.expectedStatus || r.remaining !== input.expectedRemaining) return undefined;
-    if (input.movement && this.failReceivableMovement) throw new SettlementProblem('receivable-movement-failed', 503, '미수금 이동을 쓰지 못했습니다');
-    if (this.failReceivableStatus) throw new SettlementProblem('receivable-status-failed', 503, '미수금 상태를 쓰지 못했습니다');
+    if (input.movement && this.failReceivableMovement) throw new SettlementProblem('receivable-movement-failed');
+    if (this.failReceivableStatus) throw new SettlementProblem('receivable-status-failed');
     this.receivableActions.set(input.action.idempotencyKey, input.action);
     if (input.movement) this.receivableMoves.push(input.movement);
     const next = { ...r, remaining: input.nextRemaining, status: input.nextStatus, updatedAt: input.updatedAt };

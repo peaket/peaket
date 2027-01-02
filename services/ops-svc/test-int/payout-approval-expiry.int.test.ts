@@ -97,7 +97,7 @@ class FakePayments implements PayoutPaymentClient {
     this.expireCalls.push({ batchId, input });
     if (this.gate) await this.gate();
     const batch = this.batches.find((b) => b.batchId === batchId);
-    if (!batch) throw new ProblemError({ type: 'not-found', status: 404, title: '지급 묶음을 찾을 수 없습니다' });
+    if (!batch) throw new ProblemError({ type: 'not-found', detail: '지급 묶음을 찾을 수 없습니다' });
     // 실제 payment(Settlements.expireBatch): 조건부 전이가 이긴 한 번만 firstExpiry true, 이미 EXPIRED면 처음 날짜·목록을 그대로 준다
     const firstExpiry = batch.status !== 'EXPIRED';
     if (firstExpiry) {

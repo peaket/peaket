@@ -20,8 +20,8 @@ export class InternalTicketIssueRequeueController {
   @ContractRouteSchema({ responses: { 202: Response } })
   async requeueOrder(@Param('orderId') orderId: string): Promise<z.output<typeof Response>> {
     const result = await this.requeue.requeue(orderId);
-    if (result === 'not-found') throw new ProblemError({ type: 'order-not-found', status: 404, title: '주문을 찾지 못했습니다' });
-    if (result === 'not-approved') throw new ProblemError({ type: 'ticket-issue-not-approved', status: 409, title: '발권할 수 있는 주문 상태가 아닙니다' });
+    if (result === 'not-found') throw new ProblemError({ type: 'order-not-found' });
+    if (result === 'not-approved') throw new ProblemError({ type: 'ticket-issue-not-approved' });
     return { status: 'REQUEUED' };
   }
 }

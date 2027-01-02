@@ -64,7 +64,7 @@ const NoticeReportView = z.object({
 const NoticeParams = z.object({ noticeId: z.string() }).strict();
 
 function problemOf(e: ReviewProblem): ProblemError {
-  return new ProblemError({ type: e.type, status: e.status, title: e.title, extensions: e.extensions });
+  return ProblemError.from(e);
 }
 
 // Roles의 'public'은 역할 검사를 건너뛴다는 뜻이고, 내부 토큰은 InternalToken401Guard가 따로 본다

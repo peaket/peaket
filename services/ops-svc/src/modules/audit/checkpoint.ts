@@ -266,7 +266,7 @@ export function buildPublicCheckpoint(
   return { rootHash, leafCount: entries.length, checkpointJson, checkpointHash: checkpointHashOf(checkpointJson) };
 }
 
-const chainBroken = (): ProblemError => new ProblemError({ type: 'audit-chain-broken', status: 409, title: '감사 체인 구간이 비었습니다' });
+const chainBroken = (): ProblemError => new ProblemError({ type: 'audit-chain-broken' });
 
 /** 저장된 공개 JSON이 행의 칸과 같은가(번호·구간·건수·루트·직전 해시·시각) */
 function publicJsonMatches(c: AuditCheckpoint): boolean {
@@ -471,7 +471,7 @@ export class AuditCheckpointService {
     const range = await this.#range(last);
     if (!range) {
       if (last) return last;
-      throw new ProblemError({ type: 'checkpoint-empty', status: 409, title: '묶을 감사 기록이 없습니다' });
+      throw new ProblemError({ type: 'checkpoint-empty' });
     }
     const checkpointId = randomUUID();
     const nowMs = this.nowMs();
@@ -507,7 +507,7 @@ export class AuditCheckpointService {
     const range = await this.#range(last);
     if (!range) {
       if (last) return last;
-      throw new ProblemError({ type: 'checkpoint-empty', status: 409, title: '묶을 감사 기록이 없습니다' });
+      throw new ProblemError({ type: 'checkpoint-empty' });
     }
     const rootHash = checkpointMerkleRoot(range.entries);
     if (rootHash === undefined) throw chainBroken();
@@ -541,7 +541,7 @@ export class AuditCheckpointService {
 
   async get(checkpointId: string): Promise<AuditCheckpoint> {
     const checkpoint = await this.store.find(checkpointId);
-    if (!checkpoint) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+    if (!checkpoint) throw new ProblemError({ type: 'not-found' });
     return checkpoint;
   }
 
@@ -646,9 +646,9 @@ export class AuditCheckpointService {
   async exportBundle(q: { checkpointId: string; seq: number; reason: string; actorAdminAccountId: string; actorRole: string }): Promise<AuditVerificationBundle> {
     const c = await this.get(q.checkpointId);
     if (!isPublicCheckpoint(c) || c.signature === undefined || c.keyId === undefined || c.checkpointJson === undefined || c.no === undefined) {
-      throw new ProblemError({ type: 'checkpoint-not-ready', status: 409, title: '아직 서명하지 않았거나 옛 체크포인트입니다' });
+      throw new ProblemError({ type: 'checkpoint-not-ready' });
     }
-    if (!Number.isSafeInteger(q.seq) || q.seq < c.fromSeq || q.seq > c.toSeq) throw new ProblemError({ type: 'seq-not-in-checkpoint', status: 422, title: '그 체크포인트가 덮지 않는 기록입니다' });
+    if (!Number.isSafeInteger(q.seq) || q.seq < c.fromSeq || q.seq > c.toSeq) throw new ProblemError({ type: 'seq-not-in-checkpoint' });
     const entries = await this.chain.entriesBetween(c.fromSeq, c.toSeq);
     const leaves = entries.length === c.toSeq - c.fromSeq + 1 ? checkpointLeafHashes(entries) : undefined;
     if (!leaves || merkleRootOfLeafHashes(leaves).toString('hex') !== c.rootHash) throw chainBroken();
@@ -656,7 +656,7 @@ export class AuditCheckpointService {
     const entry = entries[index]!;
     if (!entry.record || entry.prevHash === undefined || auditHash(entry.prevHash, entry.record) !== entry.hash || !entry.leafSalt) throw chainBroken();
     const key = await this.store.signingKey(c.keyId);
-    if (!key) throw new ProblemError({ type: 'checkpoint-not-ready', status: 409, title: '아직 서명하지 않았거나 옛 체크포인트입니다' });
+    if (!key) throw new ProblemError({ type: 'checkpoint-not-ready' });
     const bundle = verificationBundleOf({
       checkpoint: c,
       publicKeyPem: spkiPem(key.publicKeySpki),

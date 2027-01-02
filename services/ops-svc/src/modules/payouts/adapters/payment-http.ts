@@ -1,14 +1,14 @@
 // payment-svc 내부 정산·지급 HTTP 클라이언트. 5xx·연결 실패는 503으로 닫는다.
-// 정산서 이의 기각·수기 조정 경로(F-07-5, ADR-0368 결정 6·7·8)는 payment 4xx를 그 상태·종류 그대로, 5xx·시간 초과·연결 실패를 503으로 전한다.
-import { createExternalHttpClient, ProblemError, type ExternalHttpClient } from '@peaket/platform';
+// 정산서 이의 기각·수기 조정 경로(F-07-5, ADR-0368 결정 6·7·8)는 payment 4xx를 그 오류 이름 그대로, 5xx·시간 초과·연결 실패를 503으로 전한다.
+import { createExternalHttpClient, problemDetailOf, ProblemError, problemTypeOf, type ExternalHttpClient } from '@peaket/platform';
 import type { PayoutPaymentClient, ReceivablePageView, SettlementAdjustmentRow, SettlementPaymentClient } from '../domain/ports.js';
 import { PayoutApprovalProblem, type PayoutBatchDetailView, type PayoutBatchView, type PayoutPgStore } from '../domain/payout-approval.js';
 
 const headers = (token?: string): Record<string, string> => ({ 'content-type': 'application/json', ...(token ? { 'x-peaket-internal-token': token } : {}) });
 
-const settlementUnavailable = () => new ProblemError({ type: 'settlement-dependency-unavailable', status: 503, title: '정산 서비스에 연결하지 못했습니다' });
+const settlementUnavailable = () => new ProblemError({ type: 'settlement-dependency-unavailable' });
 /** 승인 브리프 어댑터는 응용 층(PayoutApprovals.guard)이 HTTP Problem으로 바꾸는 도메인 오류를 던진다(직접 부르는 시험이 짧은 type을 본다) */
-const briefUnavailable = () => new PayoutApprovalProblem('settlement-dependency-unavailable', 503, '정산 서비스에 연결하지 못했습니다');
+const briefUnavailable = () => new PayoutApprovalProblem('settlement-dependency-unavailable');
 
 export class HttpPayoutPaymentClient implements PayoutPaymentClient, SettlementPaymentClient {
   readonly #client: Pick<ExternalHttpClient, 'request'>;
@@ -19,12 +19,13 @@ export class HttpPayoutPaymentClient implements PayoutPaymentClient, SettlementP
     this.#client = createExternalHttpClient({ provider: 'payment-svc', baseUrl, timeoutCapMs: 10_000 });
   }
 
-  async #json<T>(res: { ok: boolean; status: number; json(): Promise<unknown> }, title: string): Promise<T> {
+  async #json<T>(res: { ok: boolean; status: number; json(): Promise<unknown> }, fallbackDetail: string): Promise<T> {
     if (!res.ok) {
-      if (res.status >= 500) throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title });
-      const body = (await res.json().catch(() => undefined)) as { type?: unknown; title?: unknown } | undefined;
-      const slug = typeof body?.type === 'string' ? body.type.split('/').pop() : undefined;
-      throw new ProblemError({ type: slug && /^[a-z0-9-]+$/.test(slug) ? slug : 'payout-request-rejected', status: res.status, title: typeof body?.title === 'string' ? body.title : title });
+      if (res.status >= 500) throw new ProblemError({ type: 'payout-dependency-unavailable', detail: fallbackDetail });
+      const body: unknown = await res.json().catch(() => undefined);
+      const type = problemTypeOf(body);
+      if (type === undefined) throw new ProblemError({ type: 'payout-request-rejected', detail: fallbackDetail });
+      throw new ProblemError({ type, detail: problemDetailOf(body) });
     }
     return (await res.json()) as T;
   }
@@ -139,9 +140,10 @@ export class HttpPayoutPaymentClient implements PayoutPaymentClient, SettlementP
     if (res.status >= 500) throw briefUnavailable();
     if (!res.ok) {
       // payment 404(없는 정산서)와 그 밖 4xx는 그 상태·이름 그대로다. 응용 층 guard가 ProblemError로 바꾼다
-      const body = (await res.json().catch(() => undefined)) as { type?: unknown; title?: unknown } | undefined;
-      const slug = typeof body?.type === 'string' ? body.type.split('/').pop() : undefined;
-      throw new PayoutApprovalProblem(slug && /^[a-z0-9-]+$/.test(slug) ? slug : 'settlement-request-rejected', res.status, typeof body?.title === 'string' ? body.title : '정산서를 읽지 못했습니다');
+      const body: unknown = await res.json().catch(() => undefined);
+      const type = problemTypeOf(body);
+      if (type === undefined) throw new PayoutApprovalProblem('settlement-request-rejected', { detail: '정산서를 읽지 못했습니다' });
+      throw new PayoutApprovalProblem(type, { detail: problemDetailOf(body) });
     }
     // 200이라도 본문이 JSON이 아닐 수 있다(프록시 오류 페이지·잘린 본문). SyntaxError가 500으로 새지 않게 503으로 닫는다
     let text: string;
@@ -171,12 +173,7 @@ export class HttpPayoutPaymentClient implements PayoutPaymentClient, SettlementP
     const page = body && typeof body === 'object' && !Array.isArray(body) ? (body as { items?: unknown; nextCursor?: unknown }) : undefined;
     const nextCursor = page?.nextCursor;
     if (!page || !Array.isArray(page.items) || !(nextCursor === null || (typeof nextCursor === 'string' && nextCursor !== ''))) {
-      throw new ProblemError({
-        type: 'payout-dependency-unavailable',
-        status: 503,
-        title: '지급 서비스에 연결하지 못했습니다',
-        detail: '미수금 목록 응답 모양이 맞지 않습니다',
-      });
+      throw new ProblemError({ type: 'payout-dependency-unavailable', detail: '미수금 목록 응답 모양이 맞지 않습니다' });
     }
     return { items: page.items, nextCursor: nextCursor as string | null };
   }
@@ -241,39 +238,39 @@ export class UnavailablePayoutPaymentClient implements PayoutPaymentClient, Sett
     throw briefUnavailable();
   }
   async createBatch(): Promise<PayoutBatchView> {
-    throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
+    throw new ProblemError({ type: 'payout-dependency-unavailable' });
   }
   async listBatches(): Promise<PayoutBatchView[]> {
-    throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
+    throw new ProblemError({ type: 'payout-dependency-unavailable' });
   }
   async getBatchDetail(): Promise<PayoutBatchDetailView> {
-    throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
+    throw new ProblemError({ type: 'payout-dependency-unavailable' });
   }
   async collectGuarantee(): Promise<unknown> {
-    throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
+    throw new ProblemError({ type: 'payout-dependency-unavailable' });
   }
   async approveBatch(): Promise<PayoutBatchView> {
-    throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
+    throw new ProblemError({ type: 'payout-dependency-unavailable' });
   }
   async executeBatch(): Promise<PayoutBatchView> {
-    throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
+    throw new ProblemError({ type: 'payout-dependency-unavailable' });
   }
   async expireBatch(): Promise<{ batchId: string; status: 'EXPIRED'; postponedPayoutDate: string; promoterIds: readonly string[]; firstExpiry: boolean }> {
-    throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
+    throw new ProblemError({ type: 'payout-dependency-unavailable' });
   }
   async releaseBatch(): Promise<void> {
-    throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
+    throw new ProblemError({ type: 'payout-dependency-unavailable' });
   }
   async recordPortoneExecution(): Promise<PayoutBatchView> {
-    throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
+    throw new ProblemError({ type: 'payout-dependency-unavailable' });
   }
   async listStatements(): Promise<unknown[]> {
-    throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
+    throw new ProblemError({ type: 'payout-dependency-unavailable' });
   }
   async listReceivables(): Promise<ReceivablePageView> {
-    throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
+    throw new ProblemError({ type: 'payout-dependency-unavailable' });
   }
   async listCircuits(): Promise<{ items: { pg: 'TOSS' | 'PORTONE' | 'SIMULATOR'; state: 'closed' | 'half_open' | 'open' }[] }> {
-    throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
+    throw new ProblemError({ type: 'payout-dependency-unavailable' });
   }
 }

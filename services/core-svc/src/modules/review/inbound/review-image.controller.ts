@@ -10,7 +10,7 @@ import { readUploadForm, requireXRequestedWith } from '../../catalog/index.js';
 
 const Result = z.object({ imageId: z.string(), status: z.literal('READY'), thumbnailUrl: z.string() });
 
-const tooLarge = () => new ProblemError({ type: 'review-image-too-large', status: 413, title: '한 장에 10MB까지 올릴 수 있습니다' });
+const tooLarge = () => new ProblemError({ type: 'review-image-too-large' });
 
 @Controller('v1/review-images')
 export class ReviewImageController {
@@ -28,7 +28,7 @@ export class ReviewImageController {
     const form = await readUploadForm(request);
     // 계약의 파일 칸 이름은 file 하나다. 다른 칸은 무시한다.
     const file = form.files.find((f) => f.field === 'file');
-    if (!file) throw new ProblemError({ type: 'review-image-missing', status: 400, title: '사진 파일이 없습니다' });
+    if (!file) throw new ProblemError({ type: 'review-image-missing' });
     return this.images.upload({ accountId: me.accountId, file });
   }
 }

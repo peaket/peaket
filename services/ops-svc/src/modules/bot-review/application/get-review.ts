@@ -58,4 +58,4 @@ export class GetBotReview {
 }
 
 const sourceUnavailable = () =>
-  new BotReviewProblem('bot-review-source-unavailable', 503, '표본 후보 원장에 닿지 못했습니다. 잠시 뒤 다시 시도해 주세요', 1);
+  new BotReviewProblem('bot-review-source-unavailable', { retryAfterSeconds: 1, detail: '표본 후보 원장에 닿지 못했습니다. 잠시 뒤 다시 시도해 주세요' });

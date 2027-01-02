@@ -22,7 +22,7 @@ class FakePayments {
     return { actionId: randomUUID(), kind, amount, remainingAfter, createdAt: new Date(NOW).toISOString(), receivable: { receivableId: id, status: kind === 'WRITE_OFF' ? 'WRITTEN_OFF' : 'BILLED', remaining: remainingAfter } };
   }
   async billReceivable(id: string, input: Record<string, unknown>) {
-    if (this.fail) throw new ProblemError({ type: 'settlement-unavailable', status: 503, title: '정산을 쓸 수 없습니다' });
+    if (this.fail) throw new ProblemError({ type: 'settlement-dependency-unavailable', detail: '정산을 쓸 수 없습니다' });
     return this.#result('BILLED', id, input, 445_000, 445_000);
   }
   async collectReceivable(id: string, input: Record<string, unknown>) {
@@ -36,9 +36,9 @@ const payments = new FakePayments();
 
 const reauth: ApprovalReauthVerifier = {
   async verify(token, o) {
-    if (!token) throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (!token) throw new ProblemError({ type: 'reauth-required' });
     const [act, accountId] = token.split(':');
-    if (act !== o.act) throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (act !== o.act) throw new ProblemError({ type: 'reauth-required' });
     return { accountId: accountId ?? '', factors: ['password', 'totp', 'passkey'] };
   },
 };

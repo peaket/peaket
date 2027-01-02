@@ -38,7 +38,7 @@ const actors = new MemoryActorNames();
 
 class TestReauth implements BookersReauth {
   async verify(token: string | undefined, _o: { sessionId: string; promoterId: string }) {
-    if (!token) throw new ExportProblem('reauth-required', 403, '다시 인증해 주세요');
+    if (!token) throw new ExportProblem('reauth-required');
     return { accountId: token, factors: ['password', 'totp', 'passkey'] };
   }
 }

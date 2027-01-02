@@ -8,16 +8,16 @@ import { writeExtendResult, writeExtendStart, writeRevertRequest, writeRevertRes
 import { isSettingCommand } from '../domain/setting-commands.js';
 import type { CommandExecutor, CommandSendResult, CommandStore } from '../domain/ports.js';
 
-const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const roleForbidden = (): ProblemError => new ProblemError({ type: 'command-role-forbidden', status: 403, title: '이 명령을 할 수 있는 역할이 아닙니다' });
+const notFound = (): ProblemError => new ProblemError({ type: 'not-found' });
+const roleForbidden = (): ProblemError => new ProblemError({ type: 'command-role-forbidden' });
 export const dispatchFailed = (detail: string): ProblemError =>
-  new ProblemError({ type: 'command-dispatch-failed', status: 502, title: '명령을 대상에 보내지 못했습니다. 다시 시도해 주세요', detail });
+  new ProblemError({ type: 'command-dispatch-failed', detail });
 
 const reasonOf = (raw: string): string => {
   try {
     return normalizeReason(raw);
   } catch (e) {
-    if (e instanceof CommandInputRejected) throw new ProblemError({ type: 'invalid-command', status: 422, title: '명령 값이 올바르지 않습니다' });
+    if (e instanceof CommandInputRejected) throw new ProblemError({ type: 'invalid-command' });
     throw e;
   }
 };
@@ -86,7 +86,7 @@ export class RevertCommand {
     const reason = reasonOf(q.reason);
     const start = await this.store.mutate(q.commandId, (w) => writeRevertRequest(w, { accountId: q.actor.accountId, role: q.actor.role, reason, nowMs: q.nowMs }));
     if (!start) throw notFound();
-    if (start.status === 'NOT_REVERTIBLE') throw new ProblemError({ type: 'command-not-revertible', status: 409, title: '되돌릴 수 있는 명령이 아닙니다' });
+    if (start.status === 'NOT_REVERTIBLE') throw new ProblemError({ type: 'command-not-revertible' });
     if (start.status === 'ROLE_FORBIDDEN') throw roleForbidden();
     if (start.status === 'PENDING') return { command: start.command, pending: true };
     const command = await sendRevert(this.store, this.executor, start.command, q.actor, { actorRef: start.actorRef, actorRole: start.actorRole, fromPending: false }, q.nowMs);
@@ -108,7 +108,7 @@ export class ExtendCommand {
     const reason = reasonOf(q.reason);
     const start = await this.store.mutate(q.commandId, (w) => writeExtendStart(w, { accountId: q.actor.accountId, role: q.actor.role, reason, nowMs: q.nowMs }));
     if (!start) throw notFound();
-    if (start.status === 'NOT_EXTENDABLE') throw new ProblemError({ type: 'command-not-executable', status: 409, title: '실행할 수 있는 명령이 아닙니다' });
+    if (start.status === 'NOT_EXTENDABLE') throw new ProblemError({ type: 'command-not-executable' });
     if (start.status === 'ROLE_FORBIDDEN') throw roleForbidden();
     const r = await send(this.executor?.extend ? () => this.executor!.extend!(start.command, start.expiresAtMs, q.actor) : undefined);
     const error = r.status === 'FAILED' ? r.error : undefined;

@@ -1,12 +1,12 @@
 // 이의 판단: 인정·기각을 사건에 쓰고, 제한이 남은 계정은 풀기 승인을 요청하고, 결과를 알린다(F-04-13).
 // 정본: docs/features/forensic-replay.md §6.7.4~§6.7.8, docs/features/transfer-refund.md §7.4.
+import { ProblemError } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { addBusinessDays } from '../../cases/index.js';
 import { ACTION_APPROVAL_BUSINESS_DAYS, decideObjections } from '../domain/fraud-action.js';
 import { activeMembers, nextSeqOf, type FraudCaseEventRecord, type FraudCaseRecord } from '../domain/investigation.js';
 import type { CaseAuditRecord, FraudApprovalRecord } from '../domain/ports.js';
 import { lastActionResultRows, lastActionTargets } from './action-copies.js';
-import { bareProblem } from './bare-problem.js';
 import { writeActionCopies } from './fraud-action-copy-writer.js';
 import { calendarOf, type FraudActionActor, type FraudActionsDeps } from './fraud-action-deps.js';
 import { approvalRequestError, domainRule, openStatuses } from './fraud-action-rules.js';
@@ -95,7 +95,7 @@ export class FraudObjectionDecision {
       }
     } else {
       const out = await this.d.store.updateCase(next, c.version, events, along ? { audit: along.audit } : {});
-      if (!out.ok) throw bareProblem('precondition-failed', 412, '다른 곳에서 먼저 고쳤습니다');
+      if (!out.ok) throw new ProblemError({ type: 'precondition-failed', detail: '다른 곳에서 먼저 고쳤습니다' });
     }
     if (this.d.copies) {
       for (const d of decisions) {

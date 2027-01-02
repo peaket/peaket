@@ -5,7 +5,7 @@ import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/com
 import { currentPrincipal, ProblemError } from '@peaket/platform';
 import type { FastifyRequest } from 'fastify';
 import { clientIpOf } from '../../fan-lookup/index.js';
-import { bareProblem } from '../application/bare-problem.js';
+import { toProblemError } from '../application/problem-answer.js';
 import { Investigations } from '../application/investigations.js';
 import { rememberRequestSource } from '../application/request-source.js';
 
@@ -28,11 +28,7 @@ export class InvestigatorRoleGuard implements CanActivate {
     try {
       await this.investigations.authorize({ accountId: me.accountId, role: me.role ?? 'viewer' }, `${request.method} ${request.routeOptions.url ?? ''}`, { ...idOf('eventId'), ...idOf('caseId'), ...idOf('clusterId') });
     } catch (e) {
-      // 이미 이름 붙은 오류(접속기록 저장 실패 503 등)는 그대로 넘긴다. type이 URI라 bareProblem에 다시 넣으면 500이 된다
-      if (e instanceof ProblemError) throw e;
-      const p = e as { type?: string; status?: number; message?: string };
-      if (typeof p.type === 'string' && typeof p.status === 'number') throw bareProblem(p.type, p.status, p.message ?? p.type);
-      throw e;
+      throw toProblemError(e);
     }
     return true;
   }

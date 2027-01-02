@@ -5,7 +5,7 @@
 // 같은 Idempotency-Key의 다시 보내기는 감사 기록(CS_CASE_REPLIED)의 requestId·본문 SHA-256으로 찾아 처음 응답을 그대로 준다.
 // 감사에는 본문을 남기지 않는다(본문 해시·길이·기록 ID만). core가 없거나 닿지 않으면 503 support-unavailable이고 성공 감사를 남기지 않는다.
 import { createHash } from 'node:crypto';
-import { ProblemError, idempotencyKeyReused } from '@peaket/platform';
+import { ProblemError, idempotencyKeyReused, type ProblemType } from '@peaket/platform';
 import type { AuditChain, AuditChainReader, AuditEntry } from '../../audit/index.js';
 import type { CsActor } from '../domain/cs-case.js';
 import { isInquiryCase } from '../domain/merch-return.js';
@@ -14,7 +14,7 @@ import { isCsRole, type CsCases } from './cs-cases.js';
 
 export const CASE_REPLY_MAX = 2_000;
 
-const problem = (type: string, status: number, title: string): ProblemError => new ProblemError({ type, status, title });
+const problem = (type: ProblemType, detail?: string): ProblemError => new ProblemError({ type, detail });
 const ZERO_WIDTH = /[\u200b-\u200d\u2060\ufeff]/g;
 const BIDI = /[\u202a-\u202e\u2066-\u2069]/g;
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
@@ -38,7 +38,7 @@ export function graphemeLength(input: string): number {
 export function assertReplyBody(rawBody: string): { readonly body: string; readonly length: number } {
   const body = normalizeReplyBody(rawBody);
   const length = graphemeLength(body);
-  if (length < 1 || length > CASE_REPLY_MAX) throw problem('invalid-body', 400, '답변은 1~2,000자입니다');
+  if (length < 1 || length > CASE_REPLY_MAX) throw problem('invalid-body', '답변은 1~2,000자입니다');
   return { body, length };
 }
 
@@ -81,15 +81,15 @@ export interface CaseRepliesDeps {
 function callProblem(err: SupportCaseCallError): ProblemError {
   switch (err.code) {
     case 'INVALID_ARGUMENT':
-      return problem('invalid-body', 400, '답변은 1~2,000자입니다');
+      return problem('invalid-body', '답변은 1~2,000자입니다');
     case 'NOT_FOUND':
-      return problem('not-found', 404, '문의를 찾을 수 없습니다');
+      return problem('not-found', '문의를 찾을 수 없습니다');
     case 'ALREADY_EXISTS':
       return idempotencyKeyReused();
     case 'FAILED_PRECONDITION':
-      return problem('inquiry-closed', 409, '닫힌 문의입니다');
+      return problem('inquiry-closed');
     default:
-      return problem('support-unavailable', 503, '문의 연결을 사용할 수 없습니다');
+      return problem('support-unavailable');
   }
 }
 
@@ -101,9 +101,9 @@ export class CaseReplies {
   /** group이 있으면 아직 답하지 않은 문의에만 남긴다. 이미 답했으면 InquiryAlreadyAnswered를 던진다 */
   async reply(actor: CsActor, caseId: string, requestId: string, kind: InquiryReplyKind, rawBody: string, group?: GroupReplyMark): Promise<Record<string, unknown>> {
     const c = await this.d.cases.visible(actor, caseId);
-    if (!isCsRole(actor.role)) throw problem('case-update-not-allowed', 403, '답변은 CS 담당자가 합니다');
-    if (!isInquiryCase(c)) throw problem('case-not-inquiry', 409, '문의가 이어진 건이 아닙니다');
-    if (c.status === 'RESOLVED') throw problem('case-already-resolved', 409, '이미 해결한 건입니다');
+    if (!isCsRole(actor.role)) throw problem('case-update-not-allowed', '답변은 CS 담당자가 합니다');
+    if (!isInquiryCase(c)) throw problem('case-not-inquiry');
+    if (c.status === 'RESOLVED') throw problem('case-already-resolved');
 
     const { body, length } = assertReplyBody(rawBody);
     const hash = bodySha256(body);
@@ -115,7 +115,7 @@ export class CaseReplies {
       return this.#view(replay.messageId, replay.replyKind, body, replay.messageCreatedAtMs);
     }
 
-    if (!this.d.supportCases) throw problem('support-unavailable', 503, '문의 연결을 사용할 수 없습니다');
+    if (!this.d.supportCases) throw problem('support-unavailable');
     let out: Awaited<ReturnType<SupportCaseReplyPort['reply']>>;
     try {
       out = await this.d.supportCases.reply({ requestId, inquiryId: c.targetRef, kind, body, actedBy: actor.accountId, ...(group ? { onlyIfUnanswered: true } : {}) });
@@ -124,12 +124,12 @@ export class CaseReplies {
         this.d.log?.warn({ event: 'cs-case-reply-core-failed', caseId, code: err.code }, 'core 문의 답변 호출이 실패했다');
         throw callProblem(err);
       }
-      throw problem('support-unavailable', 503, '문의 연결을 사용할 수 없습니다');
+      throw problem('support-unavailable');
     }
     if (out.result === 'INQUIRY_ANSWERED') throw new InquiryAlreadyAnswered();
-    if (out.result === 'INQUIRY_CLOSED') throw problem('inquiry-closed', 409, '닫힌 문의입니다');
+    if (out.result === 'INQUIRY_CLOSED') throw problem('inquiry-closed');
     const message = out.message;
-    if (!message || message.messageId === '') throw problem('support-unavailable', 503, '문의 기록을 받지 못했습니다');
+    if (!message || message.messageId === '') throw problem('support-unavailable', '문의 기록을 받지 못했습니다');
 
     const nowMs = this.d.clock.now();
     const createdAtMs = message.createdAtMs > 0 ? message.createdAtMs : nowMs;

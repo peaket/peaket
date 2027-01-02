@@ -3,7 +3,7 @@
 // 판정 본문은 실패한 권고 항목의 사유만 읽는다. verdict·items 같은 다른 칸은 400으로 거절하지 않고 버린다(서버가 다시 계산한다, ASVS 8.2.3).
 import { Body, Controller, Get, Header, HttpCode, Param, Post } from '@nestjs/common';
 import { CreateOpsGoNoGoJudgementResponse, GetOpsEventReadinessResponse } from '@peaket/contracts/openapi/ops';
-import { ContractRouteSchema, CurrentPrincipal, ProblemError, RequestValidationError, Roles, type Principal } from '@peaket/platform';
+import { ContractRouteSchema, CurrentPrincipal, ProblemError, Roles, type Principal, parseRequestPart } from '@peaket/platform';
 import { z } from 'zod';
 import { JudgementRejected, ReadinessService, type ReadinessView } from '../application/readiness-service.js';
 import { ReadinessSourceUnavailable, type GoNoGoJudgement, type SaleSchedule } from '../domain/readiness.js';
@@ -14,8 +14,8 @@ const EventParams = z.object({ eventId: z.string().max(64) });
 const JudgeBody = z.looseObject({ recommendedReasons: z.record(z.string().max(64), z.string().max(500)).optional() });
 
 const iso = (ms: number) => new Date(ms).toISOString();
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다', detail: '판매 설정이 없는 회차입니다' });
-const sourceUnavailable = () => new ProblemError({ type: 'readiness-source-unavailable', status: 503, title: '점검 원천을 읽지 못했습니다', detail: '회차 판매 설정을 읽지 못했습니다' });
+const notFound = () => new ProblemError({ type: 'not-found', detail: '판매 설정이 없는 회차입니다' });
+const sourceUnavailable = () => new ProblemError({ type: 'readiness-source-unavailable', detail: '회차 판매 설정을 읽지 못했습니다' });
 
 function scheduleView(s: SaleSchedule) {
   return {
@@ -77,17 +77,16 @@ export class ReadinessController {
   @ContractRouteSchema({ params: EventParams, responses: { 201: CreateOpsGoNoGoJudgementResponse } })
   async judge(@Param('eventId') eventId: string, @Body() raw: unknown, @CurrentPrincipal() me: Principal) {
     if (!UUID.test(eventId)) throw notFound();
-    const body = JudgeBody.safeParse(raw ?? {});
-    if (!body.success) throw new RequestValidationError('판정 본문이 올바르지 않습니다');
+    const body = parseRequestPart(JudgeBody, 'body', raw ?? {});
     try {
-      const j = await this.readiness.judge(eventId.toLowerCase(), { accountId: me.accountId ?? '', recommendedReasons: body.data.recommendedReasons ?? {} });
+      const j = await this.readiness.judge(eventId.toLowerCase(), { accountId: me.accountId ?? '', recommendedReasons: body.recommendedReasons ?? {} });
       return { ...judgementSummary(j), eventId: j.eventId, items: j.items.map((i) => ({ ...i })) };
     } catch (e) {
       if (e instanceof ReadinessSourceUnavailable) throw sourceUnavailable();
       if (e instanceof JudgementRejected) {
         if (e.type === 'not-found') throw notFound();
-        if (e.type === 'judgement-window-closed') throw new ProblemError({ type: 'judgement-window-closed', status: 409, title: '지금은 Go/No-Go 판정을 받지 않습니다', detail: e.message });
-        throw new ProblemError({ type: 'recommended-reason-required', status: 422, title: '실패한 권고 항목의 사유를 적어 주세요', detail: e.message });
+        if (e.type === 'judgement-window-closed') throw new ProblemError({ type: 'judgement-window-closed', detail: e.message });
+        throw new ProblemError({ type: 'recommended-reason-required', detail: e.message });
       }
       throw e;
     }

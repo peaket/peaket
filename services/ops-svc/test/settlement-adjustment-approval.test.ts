@@ -67,7 +67,7 @@ describe('J-T36 ① 요청', () => {
     const body = { amount: 10_000, reasonCode: 'GROSS_AMOUNT', disputeId: randomUUID() };
     expect((await requestAdj(disputed, body)).statusCode).toBe(202);
     // payment가 처음 등록한 조정과 견주어 다르다고 답한다(이의 ID는 payment에만 있다)
-    f.payments.failNext.register = new ProblemError({ type: 'settlement-adjustment-approval-reused', status: 409, title: '이 승인 업무 ID는 다른 조정에 이미 썼습니다' });
+    f.payments.failNext.register = new ProblemError({ type: 'settlement-adjustment-approval-reused' });
     const otherDispute = await requestAdj(disputed, { ...body, disputeId: randomUUID() });
     expect({ code: otherDispute.statusCode, type: json(otherDispute).type }).toEqual({ code: 422, type: expect.stringContaining('idempotency-key-reused') });
     expect((await requestAdj(disputed, body)).statusCode).toBe(202);
@@ -87,12 +87,12 @@ describe('J-T36 ① 요청', () => {
     const noKey = await requestAdj(f.headers('cs_lead'));
     expect(noKey.statusCode).toBeGreaterThanOrEqual(400);
     expect(noKey.statusCode).toBeLessThan(500);
-    f.payments.failNext.register = new ProblemError({ type: 'settlement-adjustment-dispute-not-open', status: 409, title: '그 정산서의 열린 이의가 아닙니다' });
+    f.payments.failNext.register = new ProblemError({ type: 'settlement-adjustment-dispute-not-open', detail: '그 정산서의 열린 이의가 아닙니다' });
     const refused = await requestAdj(f.headers('cs_lead', { idempotencyKey: randomUUID() }), { amount: 10_000, reasonCode: 'GROSS_AMOUNT', disputeId: randomUUID() });
     expect(refused.statusCode).toBe(409);
     expect(json(refused).type).toContain('settlement-adjustment-dispute-not-open');
     expect(f.store.rows.size).toBe(0);
-    f.payments.failNext.register = new ProblemError({ type: 'settlement-adjustment-not-allowed', status: 409, title: '지금 상태의 정산서는 조정할 수 없습니다' });
+    f.payments.failNext.register = new ProblemError({ type: 'settlement-adjustment-not-allowed' });
     expect((await requestAdj(f.headers('cs_lead', { idempotencyKey: randomUUID() }))).statusCode).toBe(409);
     expect(f.store.rows.size).toBe(0);
   });
@@ -148,7 +148,7 @@ describe('J-T36 ④ 승인', () => {
   test('J-T36 ④ payment가 503이면 승인 업무가 FAILED로 남고 같은 승인을 다시 부르면 다시 적용한다', async () => {
     const { approvalId } = await requested();
     const commander = f.headers('commander', { reauth: true, json: false });
-    f.payments.failNext.apply = new ProblemError({ type: 'settlement-dependency-unavailable', status: 503, title: '정산 서비스에 연결하지 못했습니다' });
+    f.payments.failNext.apply = new ProblemError({ type: 'settlement-dependency-unavailable' });
     expect((await approve(approvalId, commander)).statusCode).toBe(503);
     expect(f.store.rows.get(approvalId)).toMatchObject({ status: 'FAILED' });
     expect(f.payments.applied).toEqual([]);
@@ -160,7 +160,7 @@ describe('J-T36 ④ 승인', () => {
 
   test('J-T36 ④ payment가 대조 불일치로 409면 409 그대로이고 승인 업무는 FAILED다', async () => {
     const { approvalId } = await requested();
-    f.payments.failNext.apply = new ProblemError({ type: 'settlement-adjustment-approval-amount-mismatch', status: 409, title: '승인한 조정 금액과 조정 행이 다릅니다' });
+    f.payments.failNext.apply = new ProblemError({ type: 'settlement-adjustment-approval-amount-mismatch' });
     const res = await approve(approvalId, f.headers('commander', { reauth: true, json: false }));
     expect(res.statusCode).toBe(409);
     expect(json(res).type).toContain('settlement-adjustment-approval-amount-mismatch');
@@ -309,9 +309,9 @@ describe('J-T36 ⑨ 반려·재승인과 적용의 엇갈림(리뷰 RV-04)', () 
 
   test('J-T36 ⑨ ③ payment가 답하지 않으면 FAILED 승인의 반려는 503이고 승인 업무는 FAILED·조정 행은 PENDING 그대로다', async () => {
     const { approvalId } = await requested();
-    f.payments.failNext.apply = new ProblemError({ type: 'settlement-dependency-unavailable', status: 503, title: '정산 서비스에 연결하지 못했습니다' });
+    f.payments.failNext.apply = new ProblemError({ type: 'settlement-dependency-unavailable' });
     expect((await approve(approvalId, f.headers('commander', { reauth: true, json: false }))).statusCode).toBe(503);
-    f.payments.failNext.void = new ProblemError({ type: 'settlement-dependency-unavailable', status: 503, title: '정산 서비스에 연결하지 못했습니다' });
+    f.payments.failNext.void = new ProblemError({ type: 'settlement-dependency-unavailable' });
     const res = await reject(approvalId, f.headers('commander'), '근거가 부족하다');
     expect(res.statusCode).toBe(503);
     expect(f.store.rows.get(approvalId)).toMatchObject({ status: 'FAILED' });
@@ -320,7 +320,7 @@ describe('J-T36 ⑨ 반려·재승인과 적용의 엇갈림(리뷰 RV-04)', () 
 
   test('J-T36 ⑨ ④ 적용되지 않은 FAILED(대조 불일치 409)를 반려하면 REJECTED이고 조정 행은 VOID다', async () => {
     const { approvalId } = await requested();
-    f.payments.failNext.apply = new ProblemError({ type: 'settlement-adjustment-approval-amount-mismatch', status: 409, title: '승인한 조정 금액과 조정 행이 다릅니다' });
+    f.payments.failNext.apply = new ProblemError({ type: 'settlement-adjustment-approval-amount-mismatch' });
     expect((await approve(approvalId, f.headers('commander', { reauth: true, json: false }))).statusCode).toBe(409);
     const res = await reject(approvalId, f.headers('commander'), '금액이 다르다');
     expect(res.statusCode, res.payload).toBe(200);

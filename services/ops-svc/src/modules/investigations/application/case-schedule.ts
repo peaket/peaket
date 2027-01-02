@@ -9,7 +9,7 @@ const REDUCED_KEEP_MS = 366 * DAY_MS;
 
 export async function scheduleOf(source: SaleScheduleSource, eventId: string) {
   const schedule = await source.get(eventId);
-  if (!schedule) throw problem('not-found', 404, '회차를 찾을 수 없습니다');
+  if (!schedule) throw problem('not-found', '회차를 찾을 수 없습니다');
   return schedule;
 }
 

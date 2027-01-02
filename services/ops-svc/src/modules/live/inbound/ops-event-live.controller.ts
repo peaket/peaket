@@ -33,7 +33,7 @@ export class OpsEventLiveController {
     const raw = (request.query as { widgets?: unknown } | undefined)?.widgets;
     const parsed = parseWidgetList(typeof raw === 'string' ? raw : undefined);
     if (!parsed.ok) {
-      throw new ProblemError({ type: 'unknown-widget-key', status: 422, title: '모르는 위젯 키입니다', detail: `widgets: ${parsed.unknown.join(', ').slice(0, 200)}` });
+      throw new ProblemError({ type: 'unknown-widget-key', detail: `widgets: ${parsed.unknown.join(', ').slice(0, 200)}` });
     }
     const conn = new SseConnection(request, reply, {
       stream: 'ops-event-live',

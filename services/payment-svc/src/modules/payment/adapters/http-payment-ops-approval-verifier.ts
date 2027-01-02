@@ -29,7 +29,7 @@ const ApprovalFacts = z
   .strict();
 
 const unavailable = (detail: string): never => {
-  throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: `결제 도구 승인 사실을 확인할 수 없습니다(${detail})` });
+  throw new ProblemError({ type: 'dependency-unavailable', detail: `결제 도구 승인 사실을 확인할 수 없습니다(${detail})` });
 };
 
 export class HttpPaymentOpsApprovalVerifier implements PaymentOpsApprovalVerifier {

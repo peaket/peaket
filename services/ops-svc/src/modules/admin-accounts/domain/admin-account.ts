@@ -1,5 +1,7 @@
 // 관제 관리 계정 REST의 값·Problem(openapi /v1/ops/admin-accounts*, BUILD_ORDER BOT-152, ADR-0322).
 // 역할·상태·지정·Problem type은 openapi와 authz-matrix §6.1, identity.proto AdminAccountResult가 정본이다.
+import { NamedProblem } from '@peaket/platform/named-problem';
+
 export type AdminRole = 'viewer' | 'operator' | 'commander' | 'cs_agent' | 'cs_lead' | 'partner_admin' | 'partner_member';
 export type AdminGroup = 'OPS' | 'PARTNER';
 export type AdminStatus = 'INVITED' | 'ACTIVE' | 'INVITE_EXPIRED' | 'REMOVED';
@@ -69,17 +71,7 @@ export interface AdminPermissionChangeView {
 }
 
 /** openapi의 Problem type 가운데 이 기능이 내는 것. 새 type을 만들지 않는다 */
-export class AdminAccountProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-    readonly retryAfterSeconds?: number,
-  ) {
-    super(title);
-    this.name = 'AdminAccountProblem';
-  }
-}
+export class AdminAccountProblem extends NamedProblem {}
 
 export const iso = (ms: number | null | undefined): string | undefined => (ms === null || ms === undefined || ms === 0 ? undefined : new Date(ms).toISOString());
 

@@ -63,8 +63,8 @@ const CaseReplyBody = z.object({ kind: z.enum(['ANSWER', 'PROGRESS']), body: z.s
 const InquiryHoldBody = z.object({ hold: z.enum(INQUIRY_RETENTION_HOLDS).nullable() }).strict();
 
 const etagOf = (version: number): string => `"${version}"`;
-const alreadyResolved = (): ProblemError => new ProblemError({ type: 'case-already-resolved', status: 409, title: '이미 해결한 건입니다' });
-const entryRecordMissing = (): ProblemError => new ProblemError({ type: 'case-entry-record-missing', status: 409, title: '입장 기록이 없어 취소를 무효로 할 수 없습니다' });
+const alreadyResolved = (): ProblemError => new ProblemError({ type: 'case-already-resolved' });
+const entryRecordMissing = (): ProblemError => new ProblemError({ type: 'case-entry-record-missing' });
 type RefundBasis = NonNullable<Awaited<ReturnType<ApprovalLifecycle['refundBasis']>>>;
 /** 건에서 고정한 승인 ID의 저장이 이미 있는 같은 ID와 부딪혔다(승인 수명주기의 409 approval-conflict, ADR-0423 결정 1) */
 const isApprovalConflict = (e: unknown): boolean => e instanceof ProblemError && e.slug === 'approval-conflict';
@@ -90,7 +90,7 @@ export class OpsCasesController {
   @ContractRouteSchema({ responses: { 200: ListOpsCasesResponse } })
   async list(@Query() q: Record<string, string | string[] | undefined>, @CurrentPrincipal() me: Principal) {
     // 하나만 받는 조건이 두 번 오면 거절한다(ASVS v5.0.0-15.3.7). 앞서는 조건이 사라져 거르지 않은 목록이 나갔다
-    if (Object.values(q).some(Array.isArray)) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
+    if (Object.values(q).some(Array.isArray)) throw new ProblemError({ type: 'invalid-query' });
     return this.cases.list(actorOf(me), { kind: one(q.kind), status: one(q.status), dueWithinDays: one(q.dueWithinDays), cursor: one(q.cursor), limit: one(q.limit) });
   }
 
@@ -116,7 +116,7 @@ export class OpsCasesController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     const parsed = UpdateBody.safeParse(body ?? {});
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body' });
     const out = await this.cases.update(actorOf(me), caseId, one(headers['if-match']), parsed.data);
     void reply.header('etag', etagOf(out.version));
     return out.view;
@@ -140,8 +140,8 @@ export class OpsCasesController {
     const key = parseIdempotencyKey(idempotencyKey);
     if (!key) throw idempotencyKeyInvalid();
     const parsed = CaseReplyBody.safeParse(body ?? {});
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
-    if (!this.caseReplies) throw new ProblemError({ type: 'support-unavailable', status: 503, title: '문의 연결을 사용할 수 없습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body' });
+    if (!this.caseReplies) throw new ProblemError({ type: 'support-unavailable' });
     return this.caseReplies.reply(actorOf(me), caseId, key, parsed.data.kind, parsed.data.body);
   }
 
@@ -158,8 +158,8 @@ export class OpsCasesController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<{ hold: string | null; purgeAt: string | null }> {
     const parsed = InquiryHoldBody.safeParse(body ?? {});
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
-    if (!this.inquiryHold) throw new ProblemError({ type: 'support-unavailable', status: 503, title: '문의 연결을 사용할 수 없습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body' });
+    if (!this.inquiryHold) throw new ProblemError({ type: 'support-unavailable' });
     const out = await this.inquiryHold.set(actorOf(me), caseId, ifMatch, parsed.data.hold);
     void reply.header('etag', etagOf(out.version));
     return out.view;
@@ -180,7 +180,7 @@ export class OpsCasesController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     const parsed = DecisionBody.safeParse(body ?? {});
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body' });
     const out = await this.decision.handle(actorOf(me), caseId, one(headers['if-match']), idem, parsed.data);
     void reply.header('etag', etagOf(out.version));
     return out.view;
@@ -197,12 +197,12 @@ export class OpsCasesController {
   @ContractRouteSchema({ responses: { 200: z.record(z.string(), z.unknown()) } })
   async cancellationDecision(@Param('caseId') caseId: string, @Body() body: unknown, @CurrentPrincipal() me: Principal) {
     const parsed = CancellationDecisionBody.safeParse(body ?? {});
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body' });
     const before = await this.cases.get(actorOf(me), caseId);
-    if (before.view.kind !== 'FLAGGED') throw new ProblemError({ type: 'case-not-flagged', status: 409, title: '이상 표시 건이 아닙니다' });
+    if (before.view.kind !== 'FLAGGED') throw new ProblemError({ type: 'case-not-flagged' });
     // 해결된 건은 다시 고치지 못한다(transfer-refund §7.1): ticket-svc·purchase를 부르기 전에 막는다
     if (before.view.status === 'RESOLVED') throw alreadyResolved();
-    if (!this.approvalLifecycle) throw new ProblemError({ type: 'approval-link-unavailable', status: 503, title: '승인 업무 연결을 사용할 수 없습니다' });
+    if (!this.approvalLifecycle) throw new ProblemError({ type: 'approval-link-unavailable' });
     const lifecycle = this.approvalLifecycle;
     const id = before.view.caseId;
     const decision = parsed.data.decision;
@@ -216,7 +216,7 @@ export class OpsCasesController {
     }
     // FLAGGED 건의 대상은 취소 ID다. purchase basis가 주문 ID와 남은 환급액을 돌려준다(IR-11)
     const basis = await lifecycle.refundBasis(before.view.targetRef);
-    if (!basis) throw new ProblemError({ type: 'approval-target-not-found', status: 404, title: '승인 대상을 찾지 못했습니다' });
+    if (!basis) throw new ProblemError({ type: 'approval-target-not-found' });
     if (decision === 'VOID') {
       const voided = await this.#voidFlaggedCancellation(lifecycle, before.view.targetRef, basis);
       if (voided === 'ALREADY_VOIDED') {
@@ -237,7 +237,7 @@ export class OpsCasesController {
    */
   async #voidFlaggedCancellation(lifecycle: ApprovalLifecycle, cancellationId: string, basis: RefundBasis): Promise<'VOIDED' | 'ALREADY_VOIDED'> {
     // 환급으로 끝난 취소는 무효로 돌리지 못한다(IR-30)
-    if (basis.cancellationState === 'REFUNDED') throw new ProblemError({ type: 'case-cancellation-not-voidable', status: 409, title: '이미 환급·무효로 끝난 취소입니다' });
+    if (basis.cancellationState === 'REFUNDED') throw new ProblemError({ type: 'case-cancellation-not-voidable' });
     // 앞 VOID가 무효까지 끝내고 건 해결만 실패했다(다시 누름): ticket-svc를 다시 부르지 않고 이번 사유로 마저 해결한다
     if (basis.cancellationState === 'VOIDED') return 'ALREADY_VOIDED';
     // 취소 무효는 입장 기록이 있어야 한다(계획 §4.1). 없으면 ticket-svc를 부르지 않는다(IR-30)
@@ -251,12 +251,12 @@ export class OpsCasesController {
     if (await lifecycle.voidCancellation(cancellationId)) return 'VOIDED';
     const again = await lifecycle.refundBasis(cancellationId);
     if (again?.cancellationState === 'VOIDED') return 'ALREADY_VOIDED';
-    throw new ProblemError({ type: 'case-cancellation-void-failed', status: 409, title: '취소 행을 무효로 끝내지 못했습니다' });
+    throw new ProblemError({ type: 'case-cancellation-void-failed' });
   }
 
   /** FLAGGED 취소의 남은 금액 환불 승인 업무를 건에서 고정한 ID로 만든다 */
   async #requestFlaggedRefund(lifecycle: ApprovalLifecycle, cancellationId: string, amount: number, approvalId: string, reasonText: string, me: Principal): Promise<void> {
-    if (amount <= 0) throw new ProblemError({ type: 'case-nothing-to-refund', status: 409, title: '환급할 남은 금액이 없습니다' });
+    if (amount <= 0) throw new ProblemError({ type: 'case-nothing-to-refund' });
     try {
       await lifecycle.request(
         { kind: 'SYSTEM_FAULT_REFUND', targetRef: cancellationId, amount, reasonCode: 'FLAGGED_REFUND', reasonText },
@@ -283,12 +283,12 @@ export class OpsCasesController {
   @ContractRouteSchema({ responses: { 201: z.record(z.string(), z.unknown()) } })
   async systemRefund(@Param('caseId') caseId: string, @Body() body: unknown, @CurrentPrincipal() me: Principal) {
     const parsed = SystemRefundBody.safeParse(body ?? {});
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body' });
     const before = await this.cases.get(actorOf(me), caseId);
     const kind = before.view.kind;
-    if (kind !== 'TICKET_NOT_ISSUED' && kind !== 'CHARGED_ON_CLOSED_ORDER') throw new ProblemError({ type: 'case-not-refundable', status: 409, title: '시스템 잘못 환불 대상 건이 아닙니다' });
+    if (kind !== 'TICKET_NOT_ISSUED' && kind !== 'CHARGED_ON_CLOSED_ORDER') throw new ProblemError({ type: 'case-not-refundable' });
     if (before.view.status === 'RESOLVED') throw alreadyResolved();
-    if (!this.approvalLifecycle) throw new ProblemError({ type: 'approval-link-unavailable', status: 503, title: '승인 업무 연결을 사용할 수 없습니다' });
+    if (!this.approvalLifecycle) throw new ProblemError({ type: 'approval-link-unavailable' });
     const lifecycle = this.approvalLifecycle;
     const id = before.view.caseId;
     const approvalId = caseActionApprovalId('case-system-refund', id);
@@ -299,8 +299,8 @@ export class OpsCasesController {
       throw alreadyResolved();
     }
     const basis = await lifecycle.refundBasis(before.view.targetRef);
-    if (!basis) throw new ProblemError({ type: 'approval-target-not-found', status: 404, title: '승인 대상을 찾지 못했습니다' });
-    if (basis.refundableAmount <= 0) throw new ProblemError({ type: 'case-nothing-to-refund', status: 409, title: '환급할 남은 금액이 없습니다' });
+    if (!basis) throw new ProblemError({ type: 'approval-target-not-found' });
+    if (basis.refundableAmount <= 0) throw new ProblemError({ type: 'case-nothing-to-refund' });
     let approval: Awaited<ReturnType<ApprovalLifecycle['request']>>;
     try {
       approval = await lifecycle.request(
@@ -331,8 +331,8 @@ export class OpsCasesController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     const parsed = AbuseHandoverBody.safeParse(body ?? {});
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
-    if (!this.abuseHandover) throw new ProblemError({ type: 'approval-link-unavailable', status: 503, title: '승인 업무 연결을 사용할 수 없습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body' });
+    if (!this.abuseHandover) throw new ProblemError({ type: 'approval-link-unavailable' });
     const out = await this.abuseHandover.handle(actorOf(me), caseId, ifMatch, parsed.data.reason);
     void reply.header('etag', etagOf(out.version));
     return out.result;
@@ -352,8 +352,8 @@ export class OpsCasesController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     const parsed = CreateOpsCaseMerchReturnDecisionBody.strict().safeParse(body ?? {});
-    if (!parsed.success || parsed.data.reason.trim() === '') throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
-    if (!this.merchReturnDecision) throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다' });
+    if (!parsed.success || parsed.data.reason.trim() === '') throw new ProblemError({ type: 'invalid-body' });
+    if (!this.merchReturnDecision) throw new ProblemError({ type: 'dependency-unavailable' });
     const out = await this.merchReturnDecision.decide(actorOf(me), caseId, ifMatch, parsed.data);
     void reply.header('etag', etagOf(out.version));
     return out.view;
@@ -368,19 +368,19 @@ export class OpsCasesController {
     const before = await this.cases.get(actorOf(me), caseId);
     // 오류 이름은 목록(openapi x-peaket-problem-types)의 기존 이름을 쓰고 이 경로의 사정은 detail에 둔다(PRF-192)
     if (before.view.kind !== 'TICKET_NOT_ISSUED') {
-      throw new ProblemError({ type: 'case-action-not-applicable', status: 409, title: '이 건 종류에는 이 처리가 없습니다', detail: '다시 발권은 미발권(TICKET_NOT_ISSUED) 건만 합니다' });
+      throw new ProblemError({ type: 'case-action-not-applicable', detail: '다시 발권은 미발권(TICKET_NOT_ISSUED) 건만 합니다' });
     }
-    if (before.view.status === 'RESOLVED') throw new ProblemError({ type: 'case-already-resolved', status: 409, title: '이미 해결한 건입니다' });
-    if (!this.ticketReissuePort) throw new ProblemError({ type: 'purchase-unavailable', status: 503, title: 'purchase-svc에 연결하지 못했습니다', detail: '다시 발권 연결이 조립되지 않았습니다' });
+    if (before.view.status === 'RESOLVED') throw new ProblemError({ type: 'case-already-resolved' });
+    if (!this.ticketReissuePort) throw new ProblemError({ type: 'purchase-unavailable', detail: '다시 발권 연결이 조립되지 않았습니다' });
     let result: TicketIssueRequeueResult;
     try {
       result = await this.ticketReissuePort.requeue(before.view.targetRef);
     } catch {
       // purchase 5xx·시간 초과·연결 실패(openapi createOpsCaseTicketReissue 503)
-      throw new ProblemError({ type: 'purchase-unavailable', status: 503, title: 'purchase-svc에 연결하지 못했습니다', detail: '다시 발권 요청이 purchase-svc에 닿지 못했습니다' });
+      throw new ProblemError({ type: 'purchase-unavailable', detail: '다시 발권 요청이 purchase-svc에 닿지 못했습니다' });
     }
-    if (result === 'not-found') throw new ProblemError({ type: 'order-not-found', status: 404, title: '주문을 찾지 못했습니다', detail: '발권 큐 행이 없는 주문입니다' });
-    if (result === 'not-approved') throw new ProblemError({ type: 'ticket-issue-not-approved', status: 409, title: '발권할 수 있는 주문 상태가 아닙니다' });
+    if (result === 'not-found') throw new ProblemError({ type: 'order-not-found', detail: '발권 큐 행이 없는 주문입니다' });
+    if (result === 'not-approved') throw new ProblemError({ type: 'ticket-issue-not-approved' });
     return { status: 'REQUEUED' as const, orderId: before.view.targetRef };
   }
 

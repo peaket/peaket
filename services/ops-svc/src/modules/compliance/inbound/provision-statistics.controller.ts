@@ -18,7 +18,7 @@ export class ProvisionStatisticsController {
   @ContractRouteSchema({ params: GetOpsProvisionStatisticsParams, responses: { 200: GetOpsProvisionStatisticsResponse } })
   async read(@ContractParams(GetOpsProvisionStatisticsParams) params: z.output<typeof GetOpsProvisionStatisticsParams>) {
     const half = halfYearOf(params.halfYear);
-    if (!half) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
+    if (!half) throw new ProblemError({ type: 'invalid-query' });
     const { fromMs, toMs } = halfYearPeriod(half);
     const items = await this.statistics.provisionCounts({ fromMs, toMs });
     return { halfYear: params.halfYear, from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), items: items.map((i) => ({ ...i })) };

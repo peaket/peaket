@@ -1,6 +1,6 @@
 // 증거 묶음의 무결성 확인: 관리 연속성 사슬·파일 해시·쓴 기록 고정 판(forensic-replay §6.7.2).
+import { ProblemError } from '@peaket/platform';
 import { sha256Hex, verifyCustodyChain, type EvidenceBundleRecord } from '../domain/fraud-evidence.js';
-import { bareProblem } from './bare-problem.js';
 import type { EvidenceBundlesDeps } from './fraud-evidence.js';
 
 export class EvidenceIntegrity {
@@ -18,7 +18,7 @@ export class EvidenceIntegrity {
   /** 판 가운데 하나라도 하루 검증이 MISMATCH로 적었으면 409다 */
   async assertSnapshotsExportable(eventId: string, versions: readonly number[]): Promise<void> {
     for (const version of versions) {
-      if (await this.d.cases.isSnapshotExportBlocked(eventId, version)) throw bareProblem('evidence-integrity-mismatch', 409, '기록 고정 판의 해시가 맞지 않습니다');
+      if (await this.d.cases.isSnapshotExportBlocked(eventId, version)) throw new ProblemError({ type: 'evidence-integrity-mismatch', detail: '기록 고정 판의 해시가 맞지 않습니다' });
     }
   }
 

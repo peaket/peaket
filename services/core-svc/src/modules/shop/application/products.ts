@@ -36,24 +36,24 @@ export interface ShopDeps {
   readonly logger?: ShopLogger;
 }
 
-const typeInvalid = () => new ProblemError({ type: 'product-type-invalid', status: 422, title: '쓸 수 없는 상품 유형입니다' });
-const attributesInvalid = () => new ProblemError({ type: 'product-attributes-invalid', status: 422, title: '상품 속성이 상품 유형에 맞지 않습니다' });
-const sellerNotReady = (missing: readonly SellerMissing[]) => new ProblemError({ type: 'product-seller-not-ready', status: 409, title: '판매자 정보나 정산 계좌가 갖춰지지 않아 게시할 수 없습니다', extensions: { missing } });
-const limitedQtyInvalid = () => new ProblemError({ type: 'product-limited-qty-invalid', status: 422, title: '한정 수량이 맞지 않습니다' });
+const typeInvalid = () => new ProblemError({ type: 'product-type-invalid' });
+const attributesInvalid = () => new ProblemError({ type: 'product-attributes-invalid' });
+const sellerNotReady = (missing: readonly SellerMissing[]) => new ProblemError({ type: 'product-seller-not-ready', extensions: { missing } });
+const limitedQtyInvalid = () => new ProblemError({ type: 'product-limited-qty-invalid' });
 
 export interface ProductPage {
   items: ProductView[];
   nextCursor: string | null;
 }
 
-export const productNotFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const preconditionRequired = () => new ProblemError({ type: 'precondition-required', status: 428, title: '고칠 판(If-Match)을 보내 주세요' });
-export const preconditionFailed = () => new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
+export const productNotFound = () => new ProblemError({ type: 'not-found' });
+const preconditionRequired = () => new ProblemError({ type: 'precondition-required' });
+export const preconditionFailed = () => new ProblemError({ type: 'precondition-failed' });
 const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof ProductProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title });
+    if (e instanceof ProductProblem) throw ProblemError.from(e);
     throw e;
   }
 };

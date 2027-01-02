@@ -3,45 +3,43 @@
 // PUT …/promoters/{id}/seller-verification(승인 성공 때 판매자 확인). 서비스 사이 토큰을 붙이고 시간 상한은 다른 내부 HTTP와 같은 3초 [가정]이다.
 // payment의 409·422·502·503 이름 붙은 오류는 같은 이름·상태의 ProblemError로 다시 던지고, 연결 실패·시간 초과·모르는 오류는 503 payout-dependency-unavailable이다.
 // 계좌번호는 요청 본문에만 싣고 오류 메시지·로그에 넣지 않는다(오류는 payment 응답의 이름·상태·제목만 옮긴다).
-import { createExternalHttpClient, type ExternalHttpClient, PROBLEM_TYPE_BASE, ProblemError } from '@peaket/platform';
+import { createExternalHttpClient, type ExternalHttpClient, ProblemError, problemTypeOf, type ProblemType } from '@peaket/platform';
 import { PAYOUT_REGISTRATION_OFF, type PayoutRegistrationInput, type PayoutRegistrationPort, type PayoutRegistrationView } from '../domain/payout-registration-port.js';
 
 export const PAYOUT_REGISTRATION_TIMEOUT_MS = 3_000;
 
 /** payment가 그대로 넘기는 이름(openapi createPartnerProductionSaleReview 409·422·502·503) */
-const PASS_THROUGH: Readonly<Record<string, number>> = {
-  'payout-account-already-registered': 409,
-  'payout-account-holder-mismatch': 422,
-  'payout-agency-update-failed': 502,
-  'payout-holder-lookup-unavailable': 503,
-  'payout-gateway-unavailable': 503,
-  'payout-dependency-unavailable': 503,
-};
+const PASS_THROUGH: ReadonlySet<ProblemType> = new Set([
+  'payout-account-already-registered',
+  'payout-account-holder-mismatch',
+  'payout-agency-update-failed',
+  'payout-holder-lookup-unavailable',
+  'payout-gateway-unavailable',
+  'payout-dependency-unavailable',
+] as const);
 /** 확장 칸 가운데 옮기는 것(결제사 이름 목록만, 원문 ID·계좌 없음) */
 const AGENCIES: ReadonlySet<string> = new Set(['TOSS_STANDARD', 'TOSS_ESCROW', 'TOSS_ONSITE', 'PORTONE']);
 
-const dependencyUnavailable = () => new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
+const dependencyUnavailable = () => new ProblemError({ type: 'payout-dependency-unavailable' });
 
 async function problemOf(res: Response): Promise<ProblemError> {
   const text = await res.text().catch(() => '');
-  let body: { type?: unknown; title?: unknown; failedAgencies?: unknown } = {};
+  let body: { type?: unknown; detail?: unknown; failedAgencies?: unknown } = {};
   try {
     body = text ? (JSON.parse(text) as typeof body) : {};
   } catch {
     body = {};
   }
-  const slug = typeof body.type === 'string' && body.type.startsWith(PROBLEM_TYPE_BASE) ? body.type.slice(PROBLEM_TYPE_BASE.length) : '';
+  const slug = problemTypeOf(body);
   if (slug === 'invalid-query' || slug === 'invalid-body') {
     // payment가 판매자 정보·계좌 모양을 받지 않았다(사업자등록번호 10자리 등). 파트너가 고칠 입력이다
-    return new ProblemError({ type: 'sale-review-request-invalid', status: 422, title: '판매 승인 요청을 받을 수 없습니다', detail: '판매자 정보나 정산 계좌가 지급대행 등록 모양에 맞지 않습니다' });
+    return new ProblemError({ type: 'sale-review-request-invalid', detail: '판매자 정보나 정산 계좌가 지급대행 등록 모양에 맞지 않습니다' });
   }
-  const status = PASS_THROUGH[slug];
-  if (status === undefined || status !== res.status) return dependencyUnavailable();
+  if (slug === undefined || !PASS_THROUGH.has(slug)) return dependencyUnavailable();
   const failed = Array.isArray(body.failedAgencies) ? body.failedAgencies.filter((a): a is string => typeof a === 'string' && AGENCIES.has(a)) : undefined;
   return new ProblemError({
     type: slug,
-    status,
-    title: typeof body.title === 'string' && body.title.length > 0 && body.title.length <= 200 ? body.title : '지급대행 등록을 끝내지 못했습니다',
+    ...(typeof body.detail === 'string' && body.detail.length > 0 && body.detail.length <= 200 ? { detail: body.detail } : {}),
     ...(failed && failed.length > 0 ? { extensions: { failedAgencies: failed } } : {}),
   });
 }

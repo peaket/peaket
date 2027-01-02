@@ -6,7 +6,7 @@ import { createExternalHttpClient, createGrpcClient, type ReauthJtiStore, system
 import { ExportProblem } from '../domain/export.js';
 import type { ActorNameResolver, BookersReauth } from '../domain/ports.js';
 
-const reauthRequired = (): ExportProblem => new ExportProblem('reauth-required', 403, '다시 인증해 주세요');
+const reauthRequired = (): ExportProblem => new ExportProblem('reauth-required');
 
 /** identity GET /internal/jwks/admin.json의 관리 키로 재인증 토큰을 확인한다(act BOOKER_EXPORT, passkey 필수). */
 export class JwksBookersReauth implements BookersReauth {

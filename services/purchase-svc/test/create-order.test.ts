@@ -396,10 +396,10 @@ describe('PT45 멱등(커밋된 기록 읽기)', () => {
   });
 
   test('PT45_③_쓰기가 던지는 ProblemError(409 idempotency-request-in-progress·422 idempotency-key-reused)는 그대로 던지고 Paying 표시를 부르지 않는다', async () => {
-    const inProgress = new ProblemError({ type: 'idempotency-request-in-progress', status: 409, title: '같은 요청을 아직 처리하고 있습니다', retryAfterSeconds: 1, normalBranch: true });
+    const inProgress = new ProblemError({ type: 'idempotency-request-in-progress', retryAfterSeconds: 1, normalBranch: true });
     fx.outcome = inProgress;
     await expect(run()).rejects.toBe(inProgress);
-    const reused = new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
+    const reused = new ProblemError({ type: 'idempotency-key-reused' });
     fx.reset();
     fx.outcome = reused;
     await expect(run()).rejects.toBe(reused);

@@ -32,7 +32,7 @@ import { ReauthUnavailable, type ApprovalReauthVerifier } from '../../payouts/in
 import { CommandBody, CommandIdParams, CommandPageView, CommandView, ReasonBody, RejectBody, auditRecordsViewOf, baseViewOf, effectViewOf, viewOf } from './command-view.js';
 
 const badQuery = (): never => {
-  throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
+  throw new ProblemError({ type: 'invalid-query' });
 };
 
 /** 명령 목록의 조건을 읽는다. 틀린 값은 400이다 */
@@ -60,8 +60,8 @@ function listQueryOf(q: Record<string, unknown>): CommandListQuery {
 }
 
 // 제목은 openapi x-peaket-problem-types 목록 그대로다(PRF192)
-const reauthRequired = () => new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
-const reauthUnavailable = () => new ProblemError({ type: 'reauth-unavailable', status: 503, title: '재인증 검증기를 쓸 수 없습니다', retryAfterSeconds: 5 });
+const reauthRequired = () => new ProblemError({ type: 'reauth-required' });
+const reauthUnavailable = () => new ProblemError({ type: 'reauth-unavailable', retryAfterSeconds: 5 });
 
 @Controller('v1/ops/commands')
 export class CommandsController {

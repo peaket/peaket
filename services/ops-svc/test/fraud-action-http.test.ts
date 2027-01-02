@@ -102,7 +102,7 @@ class FakeAdmin extends FakeAdminIdentity {
     const n = (this.counts.get(method) ?? 0) + 1;
     this.counts.set(method, n);
     if (this.failOnCall?.method === method && n === this.failOnCall.at) {
-      throw new AdminAccountProblem('admin-account-unavailable', 503, 'identity down');
+      throw new AdminAccountProblem('admin-account-unavailable', { detail: 'identity down' });
     }
   }
 }
@@ -1003,7 +1003,7 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     const down = commander();
     const downApprovalId = String(json(downCreated).approvalId);
     expect((await getApproval(downApprovalId, down)).statusCode).toBe(200);
-    admin.fail = { method: 'designations', problem: new AdminAccountProblem('admin-account-unavailable', 503, 'identity down') };
+    admin.fail = { method: 'designations', problem: new AdminAccountProblem('admin-account-unavailable', { detail: 'identity down' }) };
     expect((await approve(downApprovalId, down, { reason: '답 없음' })).statusCode).toBe(403);
   });
 

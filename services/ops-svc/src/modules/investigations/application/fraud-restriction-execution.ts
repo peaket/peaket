@@ -1,10 +1,10 @@
 // 이용 제한 걸기·풀기 승인을 끝까지 가져가는 일: 실행 → 두 곳 반영을 기다림 → Done 또는 실행 실패(F-04-13). 거는 일 자체는 fraud-restriction-applier.ts가 한다.
 // 정본: docs/features/transfer-refund.md §7.1~§7.4, ADR-0364 결정 6, ADR-0422 결정 1·4.
+import { ProblemError } from '@peaket/platform';
 import { addBusinessDays } from '../../cases/index.js';
 import { activeMembers, nextSeqOf, type FraudCaseEventRecord, type FraudCaseRecord } from '../domain/investigation.js';
 import type { CaseAuditRecord, FraudApprovalRecord } from '../domain/ports.js';
 import { lastActionResultRows, lastActionTargets } from './action-copies.js';
-import { bareProblem } from './bare-problem.js';
 import { writeActionCopies } from './fraud-action-copy-writer.js';
 import { calendarOf, type FraudActionActor, type FraudActionsDeps, type FraudExecutions } from './fraud-action-deps.js';
 import type { FraudActionFollowUps } from './fraud-action-follow-ups.js';
@@ -166,7 +166,7 @@ export class FraudRestrictionExecution {
     if (now?.status === 'DONE') return;
     const failed = await this.d.approvals.setStatus({ approvalId: r.approvalId, status: 'FAILED', from: ['EXECUTING'], closeReason: 'CONFLICT', nowMs });
     if (failed.ok) await this.#executionFailed(r, nowMs);
-    throw bareProblem('precondition-failed', 412, '다른 곳에서 먼저 고쳤습니다');
+    throw new ProblemError({ type: 'precondition-failed', detail: '다른 곳에서 먼저 고쳤습니다' });
   }
 
   /**
@@ -198,7 +198,7 @@ export class FraudRestrictionExecution {
     if (!out.ok) {
       await this.d.approvals.setStatus({ approvalId: r.approvalId, status: 'FAILED', from: ['EXECUTING'], closeReason: 'CONFLICT', nowMs });
       await this.#executionFailed(r, nowMs);
-      throw bareProblem('precondition-failed', 412, '다른 곳에서 먼저 고쳤습니다');
+      throw new ProblemError({ type: 'precondition-failed', detail: '다른 곳에서 먼저 고쳤습니다' });
     }
     await this.#executionFailed(r, nowMs);
   }

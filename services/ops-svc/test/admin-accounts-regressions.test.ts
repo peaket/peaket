@@ -94,7 +94,7 @@ describe('RV-05·06·07 관리 계정 REST 고침', () => {
     const created = await svc.http.inject({ method: 'PUT', url: `/v1/ops/admin-accounts/${target}/role`, headers: { ...who(requester), 'idempotency-key': randomUUID(), 'x-reauth-token': token(requester), 'if-match': '"1"', 'content-type': 'application/json' }, payload: JSON.stringify({ role: 'commander', reason: 'RV-06 시험' }) });
     expect(created.statusCode, created.payload).toBe(202);
     const approvalId = json(created).approvalId as string;
-    admin.fail = { method: 'changeRole', problem: new AdminAccountProblem('admin-account-unavailable', 503, 'identity가 닿지 않는다', 1) };
+    admin.fail = { method: 'changeRole', problem: new AdminAccountProblem('admin-account-unavailable', { retryAfterSeconds: 1, detail: 'identity가 닿지 않는다' }) };
     const first = await send('POST', `/v1/ops/approval-requests/${approvalId}/approvals`, approver, undefined, 'APPROVAL');
     expect(first.statusCode, first.payload).toBe(503);
     const retried = await send('POST', `/v1/ops/approval-requests/${approvalId}/approvals`, approver, undefined, 'APPROVAL');

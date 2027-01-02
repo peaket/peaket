@@ -20,7 +20,7 @@ class RecordingOpsApprovals implements OpsApprovalClient {
   async createContractTermsChange(input: Parameters<OpsApprovalClient['createContractTermsChange']>[0]) {
     if (this.failNext > 0) {
       this.failNext -= 1;
-      throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: 'ops를 부를 수 없습니다' });
+      throw new ProblemError({ type: 'dependency-unavailable', detail: 'ops를 부를 수 없습니다' });
     }
     this.requests.push(input);
     return { approvalId: input.approvalId, status: 'PENDING_APPROVAL', requestedAt: new Date(NOW_MS).toISOString() };
@@ -542,7 +542,7 @@ describe('J-T39 ⑧ 파트너사 상세의 지급대행 등록 값(F-07-7)', () 
   test('J-T39 ⑧ 등록 읽기가 실패해도 상세는 200이고 payoutAccount null·pgRegistration은 둘 다 꺼진 모양에 읽기 실패 표시가 있다', async () => {
     payout.reset();
     const promoterId = await create2();
-    payout.readError = problem('payout-dependency-unavailable', 503);
+    payout.readError = problem('payout-dependency-unavailable');
     const one = await detail2(promoterId, 'operator');
     expect(one.statusCode).toBe(200);
     expect(json(one).payoutAccount).toBeNull();

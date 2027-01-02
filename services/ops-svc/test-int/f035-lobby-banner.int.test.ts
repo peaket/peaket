@@ -35,7 +35,7 @@ const identity = new FakeIdentity();
 /** 템플릿 승인 재인증 대역(단위 시험 notice-templates.http.test.ts와 같은 꼴): 토큰 값이 그 계정 ID면 패스키를 거친 재인증이다 */
 const templateReauth: NoticeTemplateReauth = {
   async verify(token) {
-    if (!token) throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (!token) throw new ProblemError({ type: 'reauth-required' });
     return { accountId: token, factors: ['passkey'] };
   },
 };

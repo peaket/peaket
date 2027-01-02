@@ -60,7 +60,7 @@ export function applyCasePatch(
     lockReleases.push(...r.lockReleases);
     if (r.outcomeLabel === 'HUMAN') label = 'HUMAN';
   }
-  if (events.length === 0) throw problem('invalid-body', 400, '고칠 칸이 없습니다');
+  if (events.length === 0) throw problem('invalid-body', '고칠 칸이 없습니다');
   if (next.version === current.version) next = { ...next, version: current.version + 1 };
   return { next, events, lockReleases, label };
 }

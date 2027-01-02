@@ -346,7 +346,7 @@ describe('입장 토큰·신원 거절', () => {
     for (const key of [null, '', 'not-a-key', 'A'.repeat(86), 'A'.repeat(88), `${f.clientKey.slice(0, -1)}!`]) {
       const r = await get(w.eventId, f, { key });
       expect({ key, status: r.statusCode }).toEqual({ key, status: 400 });
-      expect(json(r)).toMatchObject({ type: 'about:blank', status: 400 });
+      expect(json(r)).toMatchObject({ type: 'https://peaket.example/problems/validation-failed', status: 400 });
       expect(json(r).detail).toBeUndefined();
       expect(r.headers['cache-control']).toBe('no-store');
     }
@@ -387,7 +387,7 @@ describe('section 검사(경로·쿼리 스키마, [ASVS v5.0.0-2.1.1]·[ASVS v5
     for (const query of bad) {
       const r = await get(w.eventId, f, { query });
       expect({ query, status: r.statusCode }).toEqual({ query, status: 400 });
-      expect({ query, body: json(r) }).toMatchObject({ query, body: { type: 'about:blank', status: 400 } });
+      expect({ query, body: json(r) }).toMatchObject({ query, body: { type: 'https://peaket.example/problems/validation-failed', status: 400 } });
       expect(json(r).detail).toBeUndefined();
     }
     // 어느 거절에서도 입장 토큰이 쓰이지 않았다: 구매 세션도 SESSION_STARTED도 없다

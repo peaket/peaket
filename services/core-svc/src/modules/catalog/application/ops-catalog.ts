@@ -121,7 +121,7 @@ export class OpsCatalog {
       return await fn();
     } catch (err) {
       if (err instanceof OpsCatalogProblem) {
-        throw new ProblemError({ type: err.type, status: err.status, title: err.title, ...(err.detail !== undefined ? { detail: err.detail } : {}), extensions: err.extensions });
+        throw ProblemError.from(err);
       }
       throw err;
     }
@@ -211,7 +211,7 @@ export class OpsCatalog {
 
   /** If-Match(강한 ETag `"N"`)를 판 번호로 푼다. 없으면 428, 모양이 틀리면 412다(다른 고치기와 같다). */
   private expectedVersion(ifMatch: string | undefined): number {
-    if (ifMatch === undefined) throw new ProblemError({ type: 'precondition-required', status: 428, title: '고칠 판(If-Match)을 보내 주세요' });
+    if (ifMatch === undefined) throw new ProblemError({ type: 'precondition-required' });
     const version = versionOfEtag(ifMatch);
     if (version === undefined) throw preconditionFailed();
     return version;

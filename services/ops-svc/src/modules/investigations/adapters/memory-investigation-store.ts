@@ -165,7 +165,7 @@ export class MemoryInvestigationStore implements InvestigationStore {
     if (o?.idem) {
       const found = this.idempotent.get(this.#idemKey(o.idem));
       if (found) {
-        if (!sameHash(found.requestHash, o.idem.requestHash)) throw problem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
+        if (!sameHash(found.requestHash, o.idem.requestHash)) throw problem('idempotency-key-reused');
         return { replayed: true, result: clone(found.result) };
       }
     }
@@ -209,7 +209,7 @@ export class MemoryInvestigationStore implements InvestigationStore {
     if (o?.idem) {
       const found = this.idempotent.get(this.#idemKey(o.idem));
       if (found) {
-        if (!sameHash(found.requestHash, o.idem.requestHash)) throw problem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
+        if (!sameHash(found.requestHash, o.idem.requestHash)) throw problem('idempotency-key-reused');
         return { ok: true, replayed: true, result: clone(found.result) };
       }
     }

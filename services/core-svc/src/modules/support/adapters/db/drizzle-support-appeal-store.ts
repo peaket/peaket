@@ -40,8 +40,8 @@ export class DrizzleSupportAppealStore implements SupportAppealStore {
     }
     const claim = await this.claim(o.idem);
     if (claim.kind === 'replay') return { replayed: true, result: claim.result };
-    if (claim.kind === 'reused') throw new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
-    if (claim.kind === 'in_progress') throw new ProblemError({ type: 'idempotency-request-in-progress', status: 409, title: '같은 요청을 아직 처리하고 있습니다', retryAfterSeconds: 1 });
+    if (claim.kind === 'reused') throw new ProblemError({ type: 'idempotency-key-reused' });
+    if (claim.kind === 'in_progress') throw new ProblemError({ type: 'idempotency-request-in-progress', retryAfterSeconds: 1 });
     try {
       await this.finishClaim({ record: a, idem: o.idem, result: o.result });
       return { replayed: false };

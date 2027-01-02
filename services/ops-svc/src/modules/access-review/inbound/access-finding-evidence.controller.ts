@@ -29,7 +29,7 @@ export class AccessFindingEvidenceController {
         updatedAt: new Date(e.updatedAtMs).toISOString(),
       };
     } catch (err) {
-      if (err instanceof AccessReviewProblem) throw new ProblemError({ type: err.type, status: err.status, title: err.title });
+      if (err instanceof AccessReviewProblem) throw ProblemError.from(err);
       throw err;
     }
   }

@@ -152,9 +152,9 @@ export class ProductionImages {
     // alt 칸이 아예 없으면 칸 구조 오류(400), 길이·글자만 422 ALT_INVALID다(ADR-0257 결정 2)
     const { file, values } = strictFields(q.form, ['kind', 'alt'], ['order']);
     const kind = values.get('kind');
-    if (kind !== 'POSTER' && kind !== 'DETAIL') throw new RequestValidationError('kind');
+    if (kind !== 'POSTER' && kind !== 'DETAIL') throw new RequestValidationError('kind', [{ pointer: '#/kind', code: 'choice' }]);
     const rawOrder = values.get('order');
-    if (rawOrder !== undefined && !/^[0-9]$/.test(rawOrder)) throw new RequestValidationError('order');
+    if (rawOrder !== undefined && !/^[0-9]$/.test(rawOrder)) throw new RequestValidationError('order', [{ pointer: '#/order', code: 'format' }]);
     const alt = values.get('alt')!;
     if (!altValid(alt)) {
       this.#rejected({ ...base, imageKind: kind, status: 422, reason: 'ALT_INVALID' });
@@ -481,7 +481,7 @@ export class ProductionImages {
   async update(q: { productionId: string; imageId: string; who: Caller; ifMatch: string | undefined; alt?: string; order?: number }): Promise<ProductionImageView> {
     if (q.ifMatch === undefined) throw preconditionRequired();
     const version = versionOf(q.ifMatch);
-    if (q.alt !== undefined && !altValid(q.alt)) throw new RequestValidationError('alt');
+    if (q.alt !== undefined && !altValid(q.alt)) throw new RequestValidationError('alt', [{ pointer: '#/alt', code: 'format' }]);
     if (!UUID.test(q.imageId)) {
       this.#imageDenied(q, 'update');
       throw notFound();
@@ -520,7 +520,7 @@ export class ProductionImages {
       throw notFound();
     }
     if (r === 'stale') throw preconditionFailed();
-    if (r === 'poster-order') throw new RequestValidationError('포스터의 순서는 0이다');
+    if (r === 'poster-order') throw new RequestValidationError('포스터의 순서는 0이다', [{ pointer: '#/order', code: 'range' }]);
     this.#background(() => this.#invalidate(q.productionId));
     this.#info({ event: 'production_image_updated', productionId: q.productionId, accountId: q.who.accountId, imageId: r.id, order: r.order, version: r.version }, '공연 이미지를 고쳤다');
     return this.view(r);

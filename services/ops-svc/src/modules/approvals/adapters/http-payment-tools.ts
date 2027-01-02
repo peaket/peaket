@@ -2,7 +2,7 @@
 // ops-svc → payment-svc 결제 조회·사전 확인·원장 보정, ops-svc → purchase-svc·core-svc 도메인 환불 도구.
 // 모든 호출에 내부 토큰과 x-peaket-caller: ops-svc를 싣고(조회 GET 포함), 연결 실패·시간 초과·5xx는 503 dependency-unavailable로 닫는다.
 // 응답 원문을 로그에 남기지 않고, 4xx는 상대가 준 오류 이름표를 그대로 돌려준다.
-import { createExternalHttpClient, ProblemError, type ExternalHttpClient } from '@peaket/platform';
+import { createExternalHttpClient, problemDetailOf, ProblemError, problemTypeOf, type ExternalHttpClient } from '@peaket/platform';
 import type { PaymentOpsDomain } from '../domain/payment-ops.js';
 import type {
   PaymentLedgerCorrectionInput,
@@ -21,26 +21,16 @@ const internalHeaders = (token?: string): Record<string, string> => ({
 });
 
 const dependencyUnavailable = (): never => {
-  throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다' });
+  throw new ProblemError({ type: 'dependency-unavailable' });
 };
 
-const SLUG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-
-async function errorOf(res: Response, fallbackTitle: string): Promise<never> {
+/** payment의 4xx는 그 이름 그대로 넘긴다. 이름을 읽지 못하면 상태 코드로만 닫는다 */
+async function errorOf(res: Response, fallbackDetail: string): Promise<never> {
   if (res.status >= 500) dependencyUnavailable();
-  let slug: string | undefined;
-  let title: string | undefined;
-  try {
-    const body = (await res.json()) as { type?: unknown; title?: unknown };
-    if (typeof body?.type === 'string') {
-      const tail = body.type.split('/').pop();
-      if (tail && SLUG.test(tail)) slug = tail;
-    }
-    if (typeof body?.title === 'string' && body.title.length > 0) title = body.title.slice(0, 200);
-  } catch {
-    // 응답 본문을 읽지 못하면 상태 코드로만 닫는다
-  }
-  throw new ProblemError({ type: slug ?? (res.status === 404 ? 'not-found' : 'request-rejected'), status: res.status >= 400 && res.status < 500 ? res.status : 502, title: title ?? fallbackTitle });
+  const body: unknown = await res.json().catch(() => undefined);
+  const type = problemTypeOf(body);
+  if (type !== undefined) throw new ProblemError({ type, detail: problemDetailOf(body) });
+  throw new ProblemError({ type: res.status === 404 ? 'not-found' : 'request-rejected', detail: fallbackDetail });
 }
 
 export class HttpPaymentToolsClient implements PaymentToolsClient {

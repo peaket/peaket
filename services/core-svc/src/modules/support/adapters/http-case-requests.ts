@@ -7,7 +7,7 @@ import type { CaseRequestInput, CaseRequests } from '../domain/ports.js';
 
 const TIMEOUT_MS = 1_000;
 
-const unavailable = () => new ProblemError({ type: 'case-link-unavailable', status: 503, title: 'CS 처리함 건을 만들 수 없습니다' });
+const unavailable = () => new ProblemError({ type: 'case-link-unavailable' });
 
 export class HttpCaseRequests implements CaseRequests {
   constructor(

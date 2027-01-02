@@ -35,7 +35,7 @@ export class AdmissionJwksController {
   @Roles(['public'])
   @ContractRouteSchema({ params: JwksParams, responses: { 200: AdmissionJwksView } })
   jwks(@Param('file') file: string, @Res({ passthrough: true }) reply: FastifyReply): { keys: AdmissionJwk[] } {
-    if (file !== ADMISSION_JWKS_FILE) throw new ProblemError({ type: 'jwks-not-found', status: 404, title: '없는 공개키 묶음입니다' });
+    if (file !== ADMISSION_JWKS_FILE) throw new ProblemError({ type: 'jwks-not-found' });
     void reply.header('cache-control', 'max-age=300').header('content-type', 'application/json; charset=utf-8');
     return this.signer.jwks(this.clock.now());
   }

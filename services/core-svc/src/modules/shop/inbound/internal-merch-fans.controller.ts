@@ -25,9 +25,9 @@ const MerchFanOrder = z.object({
 
 const MerchFanOrderPage = z.object({ items: z.array(MerchFanOrder), nextCursor: z.string().nullable() });
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+const notFound = () => new ProblemError({ type: 'not-found' });
 const badQuery = (title: string): never => {
-  throw new ProblemError({ type: 'invalid-query', status: 400, title });
+  throw new ProblemError({ type: 'invalid-query', detail: title });
 };
 
 // accountIds는 쉼표로 이은 글자 하나 또는 반복된 질의 값으로 온다. 1~10개만 받고,

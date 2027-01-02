@@ -38,8 +38,8 @@ function requestFingerprintOf(q: RequestSaleReviewInput): Uint8Array {
   return new Uint8Array(createHash('sha256').update(JSON.stringify(content)).digest());
 }
 
-const alreadySubmitted = () => new ProblemError({ type: 'sale-review-already-submitted', status: 409, title: '이미 심사 중이라 이번에 보낸 내용은 반영되지 않았습니다' });
-const notCancellable = () => new ProblemError({ type: 'sale-review-not-cancellable', status: 409, title: '거둘 판매 승인 변경 요청이 없습니다' });
+const alreadySubmitted = () => new ProblemError({ type: 'sale-review-already-submitted' });
+const notCancellable = () => new ProblemError({ type: 'sale-review-not-cancellable' });
 
 @Injectable()
 export class RequestSaleReview {
@@ -57,8 +57,8 @@ export class RequestSaleReview {
   private static check(st: { production: { saleReview: string; hasPlace?: boolean }; events: { status: string }[] }): void {
     if (st.production.saleReview === 'SUSPENDED') throw productionSuspended();
     if (st.production.saleReview === 'SUBMITTED') throw alreadySubmitted();
-    if (!st.production.hasPlace) throw new SaleReviewProblem('sale-review-request-invalid', 422, '등록 공연장이나 새 공연장 요청이 필요합니다');
-    if (!st.events.some((e) => e.status !== 'CANCELLED')) throw new SaleReviewProblem('sale-review-request-invalid', 422, '판매 승인을 요청하려면 회차가 하나 이상 필요합니다');
+    if (!st.production.hasPlace) throw new SaleReviewProblem('sale-review-request-invalid', { detail: '등록 공연장이나 새 공연장 요청이 필요합니다' });
+    if (!st.events.some((e) => e.status !== 'CANCELLED')) throw new SaleReviewProblem('sale-review-request-invalid', { detail: '판매 승인을 요청하려면 회차가 하나 이상 필요합니다' });
   }
 
   /** 저장된 판매자 정보에 무엇을 채우고 무엇을 검토로 보낼지. 공연에는 판매자 행이 늘 있다(외래키) */
@@ -104,11 +104,11 @@ export class RequestSaleReview {
     const { payoutAccount } = q.body;
     if (!payoutAccount) {
       if ((await this.payout.read(q.tenantId)).complete) return;
-      throw new SaleReviewProblem('payout-account-required', 422, '정산 계좌를 입력해 주세요');
+      throw new SaleReviewProblem('payout-account-required');
     }
     const company = payoutSellerOf(seller);
     // 요청에는 신고번호 말고 모든 칸이 있고 빈칸은 그 값으로 채웠다. 그래도 비었으면 저장된 옛 값이 잘못된 것이다
-    if (!company) throw new SaleReviewProblem('sale-review-request-invalid', 422, '판매자 정보의 사업자등록번호·이메일·전화번호를 확인해 주세요');
+    if (!company) throw new SaleReviewProblem('sale-review-request-invalid', { detail: '판매자 정보의 사업자등록번호·이메일·전화번호를 확인해 주세요' });
     const { bankCode, accountNumber, holderName } = payoutAccount;
     await this.payout.register({ promoterId: q.tenantId, ...company, account: { bankCode, accountNumber: accountNumber.replaceAll(/\D/g, ''), holderName } });
   }
@@ -217,12 +217,12 @@ export class OpsSaleReviews {
     const asked = q.statuses !== undefined && q.statuses.length > 0 ? q.statuses : ['SUBMITTED'];
     const statuses: OpsSaleReviewQuery['statuses'] = [];
     for (const s of asked) {
-      if (!isSaleReviewFilterStatus(s)) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: '모르는 판매 승인 상태입니다' });
+      if (!isSaleReviewFilterStatus(s)) throw new ProblemError({ type: 'invalid-query', detail: '모르는 판매 승인 상태입니다' });
       statuses.push(s);
     }
     const limit = q.limit ?? 20;
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: 'limit은 1~100 사이 정수여야 합니다' });
-    if (q.cursor !== undefined && decodeSaleReviewCursor(q.cursor) === undefined) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: '커서가 올바르지 않습니다' });
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new ProblemError({ type: 'invalid-query', detail: 'limit은 1~100 사이 정수여야 합니다' });
+    if (q.cursor !== undefined && decodeSaleReviewCursor(q.cursor) === undefined) throw new ProblemError({ type: 'invalid-query', detail: '커서가 올바르지 않습니다' });
     const page = await this.store.opsReviews({ statuses, ...(q.promoterId !== undefined ? { promoterId: q.promoterId } : {}), ...(q.cursor !== undefined ? { cursor: q.cursor } : {}), limit });
     // 회차 ID를 페이지 전체에서 한 번에 묻고(ops 호출 1회), 내부 값 eventIds는 응답 전에 지운다
     const pending = await this.#pendingOf(page.items.flatMap((x) => x.eventIds ?? []));

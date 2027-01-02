@@ -28,7 +28,7 @@ type State = 'NOT_FOUND' | 'ERASED' | 'PRESENT' | 'SEPARATED';
 const reauth = {
   verify: async (token: string | undefined, o: { act: string }) => {
     const [act, accountId, factors] = (token ?? '').split(':');
-    if (act !== o.act) throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (act !== o.act) throw new ProblemError({ type: 'reauth-required' });
     return { accountId: accountId ?? '', factors: (factors ?? '').split('+') };
   },
 };

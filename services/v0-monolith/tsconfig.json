@@ -16,6 +16,7 @@
       "@peaket/platform": [
         "../../packages/platform/src/index.ts"
       ],
+      "@peaket/platform/named-problem": ["../../packages/platform/src/named-problem.ts"],
       "@peaket/payment-svc/payment": [
         "../payment-svc/src/modules/payment/index.ts"
       ],

@@ -588,7 +588,7 @@ describe('J-T38 ⑨ 09시 토스 지급 묶음 자동 만들기', () => {
     let failing = true;
     const suspensions: SaleSuspensionSource = {
       listSuspended: async () => {
-        if (failing) throw new SettlementProblem('dependency-unavailable', 503, 'core-svc가 답하지 않는다');
+        if (failing) throw new SettlementProblem('dependency-unavailable', { detail: 'core-svc가 답하지 않는다' });
         return new Set();
       },
     };

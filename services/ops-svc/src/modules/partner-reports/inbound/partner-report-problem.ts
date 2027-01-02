@@ -8,8 +8,7 @@ export function rejectPartnerReport(e: unknown): never {
     if (e.type === 'forbidden') throw new ForbiddenException();
     throw new ProblemError({
       type: e.type,
-      status: e.status,
-      title: e.message,
+      detail: e.message,
       ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}),
     });
   }

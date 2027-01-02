@@ -35,7 +35,7 @@ export const SnapshotQuery = z.object({ section: z.int().min(0).max(U16_MAX).opt
 export const SnapshotHeaders = z.object({ 'X-Client-Ephemeral-Key': z.string().optional() });
 
 /** 입장 토큰 거절의 본문(openapi seatmap-snapshot 401). 어느 검사에 걸렸는지는 로그에만 남긴다(ASVS v5.0.0-16.3.1) */
-const ADMISSION_TOKEN_INVALID = { type: 'admission-token-invalid', status: 401, title: '입장 확인이 끝났습니다' } as const;
+const ADMISSION_TOKEN_INVALID = { type: 'admission-token-invalid' } as const;
 
 @Controller('v1/events/:eventId')
 export class SnapshotController {
@@ -99,7 +99,7 @@ export class SnapshotController {
       }
     }
     if (e instanceof SnapshotError) {
-      if (e.code === 'SECTION_OUT_OF_RANGE') return new RequestValidationError('section이 판의 구역 수 밖이다');
+      if (e.code === 'SECTION_OUT_OF_RANGE') return new RequestValidationError('section이 판의 구역 수 밖이다', [{ parameter: 'section', code: 'range' }]);
       return this.#hold(new HoldError('NOT_READY', '그 회차의 좌석 스냅샷을 읽을 수 없다'), reply);
     }
     if (e instanceof SeatStoreUnavailable) {

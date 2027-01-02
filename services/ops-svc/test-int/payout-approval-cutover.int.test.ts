@@ -108,7 +108,7 @@ class FakePayments implements PayoutPaymentClient {
   failExecute = false;
   #of(batchId: string): PayoutBatchView {
     const batch = this.batches.find((b) => b.batchId === batchId);
-    if (!batch) throw new ProblemError({ type: 'not-found', status: 404, title: '지급 묶음을 찾을 수 없습니다' });
+    if (!batch) throw new ProblemError({ type: 'not-found', detail: '지급 묶음을 찾을 수 없습니다' });
     return batch;
   }
   #move(call: string, batchId: string, status: string): PayoutBatchView {
@@ -128,7 +128,7 @@ class FakePayments implements PayoutPaymentClient {
     return this.#move('approve', batchId, 'APPROVED');
   }
   async executeBatch(batchId: string) {
-    if (this.failExecute) throw new ProblemError({ type: 'payout-gateway-unavailable', status: 503, title: '지급대행을 시작할 수 없습니다' });
+    if (this.failExecute) throw new ProblemError({ type: 'payout-gateway-unavailable', detail: '지급대행을 시작할 수 없습니다' });
     return this.#move('execute', batchId, 'SUBMITTED');
   }
   async releaseBatch(batchId: string) {
@@ -178,7 +178,7 @@ describe('F-06-3 S2B2-I 옛 지급 승인 표를 떠나는 판 A(실제 PostgreS
     const payments = new FakePayments();
     const reauth: ApprovalReauthVerifier = {
       verify: async (token, o) => {
-        if (token !== 'approval-token') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+        if (token !== 'approval-token') throw new ProblemError({ type: 'reauth-required' });
         return { accountId: accounts.get(o.sessionId) ?? '', factors: ['password', 'totp', 'passkey'] };
       },
     };

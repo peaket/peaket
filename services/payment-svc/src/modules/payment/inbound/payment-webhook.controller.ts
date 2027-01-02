@@ -49,7 +49,7 @@ export class PaymentWebhookController {
       const answer = await this.settlement.receive(request.headers, rawBody);
       if (answer === 'ACCEPTED' || answer === 'IGNORED') return;
       if (answer === 'REJECTED') throw new BadRequestException();
-      throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: STORE_RETRY_AFTER_SECONDS });
+      throw new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: STORE_RETRY_AFTER_SECONDS });
     }
     return this.#handle('toss', request);
   }
@@ -66,6 +66,6 @@ export class PaymentWebhookController {
     const answer = await this.webhooks.receive(route, request.headers, rawBodyOf(request));
     if (answer === 'ACCEPTED') return;
     if (answer === 'REJECTED') throw new BadRequestException();
-    throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: STORE_RETRY_AFTER_SECONDS });
+    throw new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: STORE_RETRY_AFTER_SECONDS });
   }
 }

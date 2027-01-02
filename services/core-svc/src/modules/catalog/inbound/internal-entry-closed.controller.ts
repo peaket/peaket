@@ -32,11 +32,11 @@ export class InternalEntryClosedController {
   ): Promise<{ entryClosedAt: string }> {
     void reply.header('cache-control', 'no-store');
     const at = Date.parse(body.closedAt);
-    if (!Number.isFinite(at)) throw new RequestValidationError('closedAt이 올바른 시각이 아닙니다');
+    if (!Number.isFinite(at)) throw new RequestValidationError('closedAt이 올바른 시각이 아닙니다', [{ pointer: '#/closedAt', code: 'format' }]);
     if (typeof eventId !== 'string' || !UUID.test(eventId)) throw notFound();
     const r = await this.closes.markEntryClosed(eventId.toLowerCase(), at);
     if (r.status === 'not-found') throw notFound();
-    if (r.status === 'too-early') throw new ProblemError({ type: 'entry-closed-too-early', status: 422, title: '역할 유효 끝보다 이른 마감 시각입니다' });
+    if (r.status === 'too-early') throw new ProblemError({ type: 'entry-closed-too-early' });
     return { entryClosedAt: new Date(r.entryClosedAtMs).toISOString() };
   }
 }

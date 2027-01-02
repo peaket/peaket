@@ -1,7 +1,7 @@
 // 조치 단계의 양도 잠금 풀기와, 사건 쓰기가 겨뤄 졌을 때 다시 잠그기(F-04-13).
 // 정본: docs/features/forensic-replay.md §6.7.4~§6.7.8, docs/features/transfer-refund.md §7.4.
+import { ProblemError } from '@peaket/platform';
 import { LOCK_MAX_MS, type FraudCaseRecord } from '../domain/investigation.js';
-import { bareProblem } from './bare-problem.js';
 import type { FraudActionsDeps } from './fraud-action-deps.js';
 
 export async function releaseLocks(d: Pick<FraudActionsDeps, 'store' | 'locks'>, caseId: string, eventId: string, accounts: readonly string[], actorId: string, releaseReason: string): Promise<void> {
@@ -10,7 +10,7 @@ export async function releaseLocks(d: Pick<FraudActionsDeps, 'store' | 'locks'>,
     const version = await d.store.nextLockVersion();
     await d.locks.release({ caseId, eventId, accountIds: accounts, version, actedBy: actorId, releaseReason });
   } catch {
-    throw bareProblem('dependency-unavailable', 503, '양도 잠금을 풀지 못했습니다');
+    throw new ProblemError({ type: 'dependency-unavailable', detail: '양도 잠금을 풀지 못했습니다' });
   }
 }
 

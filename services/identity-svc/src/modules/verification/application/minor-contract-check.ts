@@ -1,22 +1,15 @@
 // 미성년자 계약 취소 확인(F-06-3 R-T26 ③, docs/features/identity.md §5, POL-038 ⑧).
 // 확인 POST가 만든 resultToken(10분 JWS)의 서명·대상·만료·계정을 보고, 토큰의 ci를 계정의 연계정보 HMAC과 대조한다.
 // 주문별 결제 승인 시각(KST)으로 계약 당시 만 19세 미만이었는지 계산하며, 생년월일·연계정보·토큰은 저장·로그하지 않는다.
-import { ProblemError, type Clock } from '@peaket/platform';
+import { NamedProblem, ProblemError, type Clock } from '@peaket/platform';
 import { decodeProtectedHeader, importJWK, jwtVerify, type JWK } from 'jose';
 import type { PublicKeys } from '../../session/index.js';
 import { ageOnKst } from '../domain/verification.js';
 import type { MinorContractOrderBasis, MinorContractOrders, VerificationStore } from '../domain/ports.js';
 
-export class MinorContractProblem extends Error {
-  constructor(
-    readonly code: 'invalid-body' | 'identity-required' | 'minor-contract-birth-unavailable' | 'minor-contract-ci-mismatch' | 'minor-contract-not-owner' | 'minor-contract-mixed-orders',
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'MinorContractProblem';
-  }
-}
+export class MinorContractProblem extends NamedProblem<
+  'invalid-body' | 'identity-required' | 'minor-contract-birth-unavailable' | 'minor-contract-ci-mismatch' | 'minor-contract-not-owner' | 'minor-contract-mixed-orders'
+> {}
 
 export interface MinorContractCheckDeps {
   readonly store: VerificationStore;
@@ -32,24 +25,24 @@ export class MinorContractCheck {
   constructor(private readonly d: MinorContractCheckDeps) {}
 
   async run(accountId: string, input: { orderIds: readonly string[]; consent: boolean; verificationResultToken: string }): Promise<{ under19AtContract: boolean }> {
-    if (input.consent !== true || input.orderIds.length < 1 || input.orderIds.length > 20) throw new MinorContractProblem('invalid-body', 400, '확인 동의와 주문 1~20개가 필요합니다');
+    if (input.consent !== true || input.orderIds.length < 1 || input.orderIds.length > 20) throw new MinorContractProblem('invalid-body', { detail: '확인 동의와 주문 1~20개가 필요합니다' });
     const now = this.d.clock.now();
     const claims = await this.#verifyToken(input.verificationResultToken, now);
-    if (claims.sub !== accountId) throw new MinorContractProblem('identity-required', 403, '본인확인을 다시 해 주세요');
+    if (claims.sub !== accountId) throw new MinorContractProblem('identity-required', { detail: '본인확인을 다시 해 주세요' });
     const birth = typeof claims.birth === 'string' ? claims.birth : undefined;
-    if (!birth || typeof claims.ci !== 'string') throw new MinorContractProblem('minor-contract-birth-unavailable', 422, '본인확인 결과에서 생년월일을 확인할 수 없습니다');
+    if (!birth || typeof claims.ci !== 'string') throw new MinorContractProblem('minor-contract-birth-unavailable');
     const record = await this.d.store.transaction((tx) => tx.verificationOf(accountId));
-    if (!record) throw new MinorContractProblem('identity-required', 403, '본인확인을 다시 해 주세요');
-    if (record.ciHmac.toString('hex') !== claims.ci) throw new MinorContractProblem('minor-contract-ci-mismatch', 409, '확인한 사람이 계정의 연계정보와 다릅니다');
+    if (!record) throw new MinorContractProblem('identity-required', { detail: '본인확인을 다시 해 주세요' });
+    if (record.ciHmac.toString('hex') !== claims.ci) throw new MinorContractProblem('minor-contract-ci-mismatch', { detail: '확인한 사람이 계정의 연계정보와 다릅니다' });
     const results: boolean[] = [];
     for (const orderId of input.orderIds) {
       const basis = await this.d.orders.basis(orderId);
-      if (!basis || basis.payerAccountId !== accountId) throw new MinorContractProblem('minor-contract-not-owner', 409, '결제한 주문이 아닙니다');
+      if (!basis || basis.payerAccountId !== accountId) throw new MinorContractProblem('minor-contract-not-owner', { detail: '결제한 주문이 아닙니다' });
       const age = ageOnKst(birth, basis.paidAtMs);
-      if (age === null) throw new MinorContractProblem('minor-contract-birth-unavailable', 422, '본인확인 결과에서 생년월일을 확인할 수 없습니다');
+      if (age === null) throw new MinorContractProblem('minor-contract-birth-unavailable');
       results.push(age < UNDER_19);
     }
-    if (results.some((v) => v) && results.some((v) => !v)) throw new MinorContractProblem('minor-contract-mixed-orders', 422, '미성년·성인 주문이 섞여 있습니다');
+    if (results.some((v) => v) && results.some((v) => !v)) throw new MinorContractProblem('minor-contract-mixed-orders', { detail: '미성년·성인 주문이 섞여 있습니다' });
     return { under19AtContract: results.every((v) => v) };
   }
 
@@ -62,10 +55,9 @@ export class MinorContractCheck {
       const { payload } = await jwtVerify(token, imported, { audience: AUDIENCE, currentDate: new Date(now) });
       return payload as { sub?: string; birth?: unknown; ci?: unknown };
     } catch {
-      throw new MinorContractProblem('identity-required', 403, '확인 토큰이 유효하지 않습니다');
+      throw new MinorContractProblem('identity-required', { detail: '확인 토큰이 유효하지 않습니다' });
     }
   }
 }
 
-export const minorContractProblemOf = (e: MinorContractProblem): ProblemError =>
-  new ProblemError({ type: e.code, status: e.status, title: e.message });
+export const minorContractProblemOf = (e: MinorContractProblem): ProblemError => ProblemError.from(e);

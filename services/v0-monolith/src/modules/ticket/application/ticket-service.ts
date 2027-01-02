@@ -6,7 +6,7 @@ import { kstIso } from '../../inventory/index.js';
 import { TICKET_STORE, type TicketStore } from '../domain/ports.js';
 import type { ScanVerdict } from '../domain/ticket.js';
 
-const notAssigned = () => new ProblemError({ type: 'not-assigned', status: 403, title: '이 회차의 검표 스태프가 아닙니다' });
+const notAssigned = () => new ProblemError({ type: 'not-assigned' });
 
 @Injectable()
 export class TicketService {

@@ -148,22 +148,22 @@ export interface CoreApplyRetryResult {
   readonly overdue: number;
 }
 
-const conflict = () => new EventCancellationProblem('event-cancellation-conflict', 409, '다른 사람이 먼저 처리했습니다');
-const invalidBody = () => new EventCancellationProblem('invalid-body', 400, '요청 본문이 올바르지 않습니다');
-const notFound = () => new EventCancellationProblem('not-found', 404, '찾을 수 없습니다');
+const conflict = () => new EventCancellationProblem('event-cancellation-conflict');
+const invalidBody = () => new EventCancellationProblem('invalid-body');
+const notFound = () => new EventCancellationProblem('not-found');
 /** 회차는 있는데 요청이 아직 없다. 없는 회차와 이름으로 가른다(ADR-0617) */
-const notRequested = () => new EventCancellationProblem('event-cancellation-not-requested', 404, '취소·연기 요청이 아직 없습니다');
-const authzUnavailable = () => new EventCancellationProblem('authz-unavailable', 503, '권한을 확인하지 못했습니다');
-const reauthRequired = () => new EventCancellationProblem('reauth-required', 403, '다시 인증해 주세요');
+const notRequested = () => new EventCancellationProblem('event-cancellation-not-requested');
+const authzUnavailable = () => new EventCancellationProblem('authz-unavailable');
+const reauthRequired = () => new EventCancellationProblem('reauth-required');
 /** 진행 중 요청 409. 파트너에게 보이지 않는 옛 행(promoter_id 빔)이면 요청 ID를 싣지 않는다(웨이브 끝 리뷰 S2) */
 const active = (requestId: string) =>
   requestId === ''
-    ? new EventCancellationProblem('event-cancellation-active', 409, '이미 진행 중인 회차 취소 요청이 있습니다')
-    : new EventCancellationProblem('event-cancellation-active', 409, '이미 진행 중인 회차 취소 요청이 있습니다', { requestId });
-const alreadyApproved = () => new EventCancellationProblem('already-approved', 409, '이미 확정된 요청입니다');
-const eventCancelled = () => new EventCancellationProblem('event-cancelled', 409, '취소가 확정된 회차입니다');
-const refundUnavailable = () => new EventCancellationProblem('event-refund-unavailable', 503, '일괄 환불 실행기를 쓸 수 없습니다');
-const saleStopUnavailable = () => new EventCancellationProblem('sale-stop-unavailable', 503, '판매를 멈추지 못해 확정하지 않았습니다');
+    ? new EventCancellationProblem('event-cancellation-active')
+    : new EventCancellationProblem('event-cancellation-active', { extensions: { requestId } });
+const alreadyApproved = () => new EventCancellationProblem('already-approved');
+const eventCancelled = () => new EventCancellationProblem('event-cancelled');
+const refundUnavailable = () => new EventCancellationProblem('event-refund-unavailable');
+const saleStopUnavailable = () => new EventCancellationProblem('sale-stop-unavailable');
 
 /**
  * 파트너 요청 본문을 본다(openapi createPartnerEventCancellation). 틀리면 invalid-body다.
@@ -183,8 +183,8 @@ function checkPartnerInput(input: PartnerEventCancellationInput): number | undef
 
 /** 확정할 수 있는 상태인가: 판정과 미리보기가 있는 PENDING_APPROVAL */
 function assertAwaitingApproval(r: EventCancellationRecord): void {
-  if (r.status === 'JUDGED' || (r.status === 'PENDING_APPROVAL' && !r.dryRun)) throw new EventCancellationProblem('preview-required', 409, '미리보기 없이는 확정할 수 없습니다');
-  if (r.status !== 'PENDING_APPROVAL') throw new EventCancellationProblem('judgement-required', 409, '판정 전에는 확정할 수 없습니다');
+  if (r.status === 'JUDGED' || (r.status === 'PENDING_APPROVAL' && !r.dryRun)) throw new EventCancellationProblem('preview-required', { detail: '미리보기 없이는 확정할 수 없습니다' });
+  if (r.status !== 'PENDING_APPROVAL') throw new EventCancellationProblem('judgement-required');
 }
 
 /** 일괄 환불 시작 본문(purchase-svc). 확정한 요청 행의 값만 싣는다 */
@@ -231,13 +231,13 @@ export class EventCancellations {
    * 재인증·판매 중지 확인을 진행 중 확인보다 먼저 해, 판매 중지가 아닌 회차에 다른 사람의 요청 ID를 알려 주지 않는다.
    */
   async request(input: EventCancellationRequestInput, actor: OpsActor, reauthToken?: string, idem?: IdempotencyRequest): Promise<EventCancellationView> {
-    if (!UUID.test(input.eventId)) throw new EventCancellationProblem('invalid-query', 400, '회차 ID가 올바르지 않습니다');
+    if (!UUID.test(input.eventId)) throw new EventCancellationProblem('invalid-query', { detail: '회차 ID가 올바르지 않습니다' });
     if (input.reason.trim() === '') throw invalidBody();
     if (input.kind !== undefined && input.kind !== 'CANCEL') throw invalidBody();
     await this.#verifyReauth(actor, reauthToken);
     // 판매 중지 확인을 조립하지 않았으면 판매 중지임을 보일 수 없으므로 받지 않는다(시작 조립은 늘 넣는다, P4)
     if (!this.extra.suspension || !(await this.extra.suspension.isSuspended(input.eventId))) {
-      throw new EventCancellationProblem('sale-not-suspended', 409, '판매 중지된 공연의 회차가 아닙니다');
+      throw new EventCancellationProblem('sale-not-suspended', { detail: '판매 중지된 공연의 회차가 아닙니다' });
     }
     // 파트너가 자기 회차에 걸린 commander 요청도 보도록 회차의 promoterId를 적는다(웨이브 끝 리뷰 S2, authz-matrix §5.3). 판매 설정을 못 읽으면 503이고 아무것도 쓰지 않는다
     const promoterId = await this.#commanderPromoter(input.eventId);
@@ -256,9 +256,9 @@ export class EventCancellations {
     const newStartsAtMs = checkPartnerInput(input);
     const owner = await this.#ownedEvent(id, actor.tenantId);
     const nowMs = this.now();
-    if (nowMs >= (owner.endsAtMs ?? owner.startsAtMs + EVENT_END_FALLBACK_MS)) throw new EventCancellationProblem('event-ended', 409, '공연이 끝난 회차입니다');
+    if (nowMs >= (owner.endsAtMs ?? owner.startsAtMs + EVENT_END_FALLBACK_MS)) throw new EventCancellationProblem('event-ended', { detail: '공연이 끝난 회차입니다' });
     if (input.kind === 'POSTPONE' && (newStartsAtMs === undefined || newStartsAtMs <= owner.startsAtMs)) {
-      throw new EventCancellationProblem('postponement-date-invalid', 422, '연기 일시는 지금 공연 시작보다 늦어야 합니다');
+      throw new EventCancellationProblem('postponement-date-invalid', { detail: '연기 일시는 지금 공연 시작보다 늦어야 합니다' });
     }
     const record = this.#newRecord(
       {
@@ -413,7 +413,7 @@ export class EventCancellations {
    */
   async judge(requestId: string, input: { fault: EventCancellationFault; reason: string; fanNoticeReason: string }, actor: OpsActor): Promise<EventCancellationView> {
     const r = await this.#find(requestId);
-    if (r.status !== 'REQUESTED' && r.status !== 'JUDGED' && r.status !== 'PENDING_APPROVAL') throw new EventCancellationProblem('judgement-not-allowed', 409, '지금은 판정할 수 없습니다');
+    if (r.status !== 'REQUESTED' && r.status !== 'JUDGED' && r.status !== 'PENDING_APPROVAL') throw new EventCancellationProblem('judgement-not-allowed');
     if (input.fanNoticeReason.length > 200) throw invalidBody();
     const nowMs = this.now();
     if (r.kind === 'CANCEL') await this.#extendHold(r, nowMs);
@@ -436,7 +436,7 @@ export class EventCancellations {
     await this.#judgementCase('done', judged, '판정했습니다', nowMs);
     if (!this.extra.reader) throw refundUnavailable();
     const dryRun = await this.extra.reader.preview({ eventId: judged.eventId, requestId: judged.requestId, fault: input.fault }).catch(() => {
-      throw new EventCancellationProblem('event-refund-unavailable', 503, '미리보기를 계산하지 못했습니다(판정은 저장됨)');
+      throw new EventCancellationProblem('event-refund-unavailable', { detail: '미리보기를 계산하지 못했습니다(판정은 저장됨)' });
     });
     const previewMs = this.now();
     const pending: EventCancellationRecord = { ...judged, status: 'PENDING_APPROVAL', dryRun, version: judged.version + 1, updatedAt: new Date(previewMs) };
@@ -455,13 +455,13 @@ export class EventCancellations {
     // purchase-svc에 그 요청 ID의 일괄 환불이 없으면 같은 요청 ID로 미룸 늘리기·판매 멈춤·Start를 다시 부른다(셋 다 멱등)
     const stuck = r.status === 'RUNNING';
     if (!stuck) assertAwaitingApproval(r);
-    if (r.judgedBy === actor.accountId) throw new EventCancellationProblem('approver-ineligible', 403, '판정자는 확정할 수 없습니다');
+    if (r.judgedBy === actor.accountId) throw new EventCancellationProblem('approver-ineligible');
     // 계약(openapi /v1/ops/event-cancellations/{requestId}/approvals)은 재인증 토큰을 요구한다(SEC-02).
     await this.#verifyReauth(actor, reauthToken);
     if (!this.refunds) throw refundUnavailable();
     const stopper = this.extra.stopper;
     if (r.kind === 'CANCEL' && !stopper) throw saleStopUnavailable();
-    if (r.fault === null) throw new EventCancellationProblem('judgement-required', 409, '판정 전에는 확정할 수 없습니다');
+    if (r.fault === null) throw new EventCancellationProblem('judgement-required');
     // 다시 확정은 purchase-svc에 일괄 환불이 없을 때만이다. 있으면 409(중복 시작 막기), 읽기가 실패하면 없음으로 보지 않고 503이다(바깥 호출 없음)
     if (stuck) await this.#requireMissingJob(r);
     const nowMs = this.now();
@@ -601,10 +601,10 @@ export class EventCancellations {
     const now = new Date(nowMs);
     let next: EventCancellationRecord;
     if (r.status === 'REQUESTED') {
-      if (actor.role !== 'commander') throw new EventCancellationProblem('rejection-not-allowed', 403, '판정 전 반려는 commander만 할 수 있습니다');
+      if (actor.role !== 'commander') throw new EventCancellationProblem('rejection-not-allowed');
       next = { ...r, status: 'REJECTED', rejectionReason: reason, version: r.version + 1, updatedAt: now };
     } else {
-      if (r.judgedBy === actor.accountId) throw new EventCancellationProblem('approver-ineligible', 403, '판정자는 반려할 수 없습니다');
+      if (r.judgedBy === actor.accountId) throw new EventCancellationProblem('approver-ineligible', { detail: '판정자는 반려할 수 없습니다' });
       next = { ...r, status: 'JUDGED', dryRun: null, rejectionReason: reason, version: r.version + 1, updatedAt: now };
     }
     if (!(await this.store.save(next, audit('EVENT_CANCELLATION_REJECTED', next.requestId, { ...eventBase(next), status: next.status, reason }, nowMs)))) throw conflict();
@@ -623,7 +623,7 @@ export class EventCancellations {
     const r = await this.#find(requestId);
     if (APPROVED_STATUSES.has(r.status)) throw alreadyApproved();
     if (r.status === 'REJECTED') throw conflict();
-    if (r.status === 'REQUESTED') throw new EventCancellationProblem('judgement-required', 409, '판정 전에는 요청을 바로 반려합니다');
+    if (r.status === 'REQUESTED') throw new EventCancellationProblem('judgement-required', { detail: '판정 전에는 요청을 바로 반려합니다' });
     await this.#verifyReauth(actor, reauthToken);
     if (!this.extra.holds) throw refundUnavailable();
     // 답을 잃고 PENDING_APPROVAL로 돌아온 확정이 purchase-svc에서는 시작됐을 수 있다
@@ -668,7 +668,7 @@ export class EventCancellations {
 
   async pause(requestId: string, actor: OpsActor, input: { pg?: EventCancellationPg; reason: string }): Promise<EventCancellationView> {
     const r = await this.#find(requestId);
-    if (r.status !== 'RUNNING' && r.status !== 'PAUSED') throw new EventCancellationProblem('not-running', 409, '진행 중인 요청이 아닙니다');
+    if (r.status !== 'RUNNING' && r.status !== 'PAUSED') throw new EventCancellationProblem('not-running');
     if (!this.refunds) throw refundUnavailable();
     const job = await this.refunds.pause({ requestId, ...(input.pg ? { pg: input.pg } : {}), reason: input.reason });
     // 결제사 몫 하나만 멈췄고 다른 몫이 남았으면 작업은 RUNNING이다(docs/planning/03 §2.11 T12)
@@ -677,7 +677,7 @@ export class EventCancellations {
 
   async resume(requestId: string, actor: OpsActor, input: { pg?: EventCancellationPg; reason: string }): Promise<EventCancellationView> {
     const r = await this.#find(requestId);
-    if (r.status !== 'PAUSED' && r.status !== 'RUNNING') throw new EventCancellationProblem('not-running', 409, '멈춘 요청이 아닙니다');
+    if (r.status !== 'PAUSED' && r.status !== 'RUNNING') throw new EventCancellationProblem('not-running', { detail: '멈춘 요청이 아닙니다' });
     if (!this.refunds) throw refundUnavailable();
     const job = await this.refunds.resume({ requestId, ...(input.pg ? { pg: input.pg } : {}), reason: input.reason });
     return this.#recordJobAction('EVENT_CANCELLATION_RESUMED', r, { status: 'RUNNING', refundJobState: job.state }, input);
@@ -703,7 +703,7 @@ export class EventCancellations {
 
   /** 재인증: 검증기가 없으면 503, 토큰의 계정이 요청자와 다르거나 패스키를 거치지 않았으면 403(act APPROVAL, 요청자 세션) */
   async #verifyReauth(actor: OpsActor, token: string | undefined): Promise<void> {
-    if (!this.reauth) throw new EventCancellationProblem('reauth-unavailable', 503, '재인증 검증기를 조립하지 못했습니다(identity JWKS URL 없음)');
+    if (!this.reauth) throw new EventCancellationProblem('reauth-unavailable', { detail: '재인증 검증기를 조립하지 못했습니다(identity JWKS URL 없음)' });
     const verified = await this.reauth.verify(token, { sessionId: actor.sessionId ?? '', act: 'APPROVAL' });
     if (verified.accountId !== actor.accountId || !verified.factors.includes('passkey')) throw reauthRequired();
   }
@@ -911,7 +911,7 @@ export class EventCancellations {
     try {
       job = await this.extra.reader.job({ requestId: r.requestId });
     } catch {
-      throw new EventCancellationProblem('event-refund-unavailable', 503, '일괄 환불이 있는지 확인하지 못했습니다');
+      throw new EventCancellationProblem('event-refund-unavailable', { detail: '일괄 환불이 있는지 확인하지 못했습니다' });
     }
     if (job) throw alreadyApproved();
   }

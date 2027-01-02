@@ -11,16 +11,15 @@ import { InternalToken401Guard } from './internal-sale-config.controller.js';
 import { readUploadForm } from './multipart.js';
 
 const NoBody = z.object({}).strict();
-const tooLarge = (): ProblemError => new ProblemError({ type: 'home-banner-image-too-large', status: 413, title: '배너 이미지는 10MB까지 올릴 수 있습니다' });
-const invalid = (type: string, status: number, title: string): ProblemError => new ProblemError({ type, status, title });
+const tooLarge = (): ProblemError => new ProblemError({ type: 'home-banner-image-too-large' });
 
 /** 내부 올리기 경로의 오류. ops-svc는 2xx가 아니면 '잠시 뒤 다시'(503)로 안내한다 */
 function problemOf(e: BannerUploadInvalid): ProblemError {
   if (e.problem === 'TOO_LARGE') return tooLarge();
-  if (e.problem === 'TYPE_UNSUPPORTED') return invalid('home-banner-image-type-unsupported', 415, 'JPEG·PNG·WebP 이미지만 올릴 수 있습니다');
-  if (e.problem === 'EXPIRED') return invalid('home-banner-upload-expired', 410, '올리기 주소의 유효 시간이 지났습니다');
-  if (e.problem === 'NOT_READY') return invalid('home-banner-upload-not-ready', 409, '이미 처리를 시작한 이미지입니다');
-  return invalid('home-banner-image-unknown', 404, '올리기 주소가 가리키는 이미지가 없습니다');
+  if (e.problem === 'TYPE_UNSUPPORTED') return new ProblemError({ type: 'home-banner-image-type-unsupported' });
+  if (e.problem === 'EXPIRED') return new ProblemError({ type: 'home-banner-upload-expired' });
+  if (e.problem === 'NOT_READY') return new ProblemError({ type: 'home-banner-upload-not-ready' });
+  return new ProblemError({ type: 'home-banner-upload-not-found' });
 }
 
 @Controller('internal/v1/banner-uploads')

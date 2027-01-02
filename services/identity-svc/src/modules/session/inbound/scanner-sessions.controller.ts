@@ -49,9 +49,9 @@ export class ScannerSessionsController {
     try {
       await this.end.run({ accountId: me.accountId, sessionId: me.sessionId, reauthToken: reauthToken ?? '', scannerSessionId: sessionId });
     } catch (e) {
-      if (e instanceof AccountError && e.code === 'SESSION_NOT_FOUND') throw new ProblemError({ type: 'session-not-found', status: 404, title: '로그인한 기기가 아니거나 이미 로그아웃했습니다' });
+      if (e instanceof AccountError && e.code === 'SESSION_NOT_FOUND') throw new ProblemError({ type: 'session-not-found' });
       // 토큰이 없거나 만료·재사용이거나 세션·작업이 맞지 않으면 403 reauth-required(이유는 응답에 싣지 않는다)
-      if (e instanceof AccountError) throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+      if (e instanceof AccountError) throw new ProblemError({ type: 'reauth-required' });
       throw e;
     }
   }

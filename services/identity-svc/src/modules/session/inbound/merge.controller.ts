@@ -13,21 +13,19 @@ const RETRY_AFTER_S = 5;
 function problemOf(e: MergeError): ProblemError {
   switch (e.code) {
     case 'NOT_FOUND':
-      return new ProblemError({ type: 'merge-proposal-not-found', status: 404, title: '병합 제안이 없거나 시간이 지났습니다' });
+      return new ProblemError({ type: 'merge-proposal-not-found' });
     case 'REAUTH_REQUIRED':
-      return new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+      return new ProblemError({ type: 'reauth-required' });
     case 'BLOCKED':
       // 같은 종류의 로그인 수단으로 막았으면 그 종류도 싣는다(화면 문구, openapi MergeProposal.sameKindProviders, OPEN[21])
       return new ProblemError({
         type: 'merge-blocked',
-        status: 409,
-        title: '지금은 두 계정을 합칠 수 없습니다',
         extensions: { blockers: e.blockers ?? [], ...(e.sameKindProviders?.length ? { sameKindProviders: e.sameKindProviders } : {}) },
       });
     case 'INVARIANT':
-      return new ProblemError({ type: 'merge-invariant-violated', status: 409, title: '지금은 두 계정을 합칠 수 없습니다. 고객센터로 문의해 주세요' });
+      return new ProblemError({ type: 'merge-invariant-violated' });
     case 'UNAVAILABLE':
-      return new ProblemError({ type: 'merge-check-unavailable', status: 503, title: '잠시 뒤 다시 시도해 주세요', retryAfterSeconds: RETRY_AFTER_S });
+      return new ProblemError({ type: 'merge-check-unavailable', retryAfterSeconds: RETRY_AFTER_S });
   }
 }
 

@@ -8,7 +8,7 @@ const src = (p) => fileURLToPath(new URL(p, import.meta.url));
 export default defineConfig({
   resolve: {
     alias: [
-      { find: /^@peaket\/platform$/, replacement: src('../../packages/platform/src/index.ts') },
+      { find: /^@peaket\/platform$/, replacement: src('../../packages/platform/src/index.ts') }, { find: /^@peaket\/platform\/named-problem$/, replacement: src('../../packages/platform/src/named-problem.ts') },
       { find: /^@peaket\/shuffle$/, replacement: src('../../packages/shuffle/src/index.ts') },
     ],
   },

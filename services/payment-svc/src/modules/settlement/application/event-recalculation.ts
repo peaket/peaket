@@ -145,7 +145,7 @@ export class EventRecalculations {
       updatedAt: now,
     };
     const { record } = await this.d.store.insertRecalculation(fresh);
-    if (record.eventId !== input.eventId || record.kind !== input.kind) throw new SettlementProblem('recalculation-conflict', 409, '같은 요청 ID로 다른 회차·종류의 다시 계산이 있습니다');
+    if (record.eventId !== input.eventId || record.kind !== input.kind) throw new SettlementProblem('recalculation-conflict');
     if (record.state === 'DONE') return record.result ?? recalculationView(record);
     const after = await this.#holdPass(record);
     return recalculationView(after);
@@ -154,7 +154,7 @@ export class EventRecalculations {
   /** 완료(POST …/{requestId}/completion). DONE이면 처음 답. 없으면 404 */
   async complete(requestId: string, input: { completedAt: Date; partial?: boolean }): Promise<EventRecalculationView> {
     let rec = await this.d.store.findRecalculation(requestId);
-    if (!rec) throw new SettlementProblem('not-found', 404, '찾을 수 없습니다');
+    if (!rec) throw new SettlementProblem('not-found');
     if (rec.state === 'DONE') return rec.result ?? recalculationView(rec);
     if (rec.completedAt === null) {
       // 완료를 받은 것을 먼저 남긴다(이 호출이 중간에 끊겨도 다시 하기 tick이 이어 간다)
@@ -162,7 +162,7 @@ export class EventRecalculations {
       if (await this.d.store.saveRecalculation(next)) rec = next;
       else {
         rec = await this.d.store.findRecalculation(requestId);
-        if (!rec) throw new SettlementProblem('not-found', 404, '찾을 수 없습니다');
+        if (!rec) throw new SettlementProblem('not-found');
         if (rec.state === 'DONE') return rec.result ?? recalculationView(rec);
       }
     }
@@ -420,7 +420,7 @@ export class EventRecalculations {
     const payoutDate = old.payoutDate !== null && old.payoutDate >= freshPayoutDate ? old.payoutDate : freshPayoutDate;
     // 새 판은 옛 판의 고정 수수료율을 쓴다(ADR-0380 결정 6). 0033 이전 판(칸 없음)은 회차 수수료율 원천을 본다
     const commissionRateBp = old.commissionRateBp ?? (this.d.eventCommission ? await this.d.eventCommission.rateBp(old.eventId) : undefined) ?? this.d.commissionRateBp;
-    if (commissionRateBp === undefined) throw new SettlementProblem('event-commission-rate-unavailable', 503, '회차 수수료율을 확인할 수 없습니다');
+    if (commissionRateBp === undefined) throw new SettlementProblem('event-commission-rate-unavailable');
     const statementId = uuidv7(this.d.clock);
     return this.d.store.supersedeStatement({
       old: {

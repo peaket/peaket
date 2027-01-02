@@ -5,7 +5,7 @@ import type { FraudCaseAppealResult, FraudCaseAppeals } from '../domain/ports.js
 
 const TIMEOUT_MS = 3_000;
 
-const unavailable = () => new ProblemError({ type: 'investigation-link-unavailable', status: 503, title: '조사 사건 연결을 쓸 수 없습니다' });
+const unavailable = () => new ProblemError({ type: 'investigation-link-unavailable' });
 
 export class HttpFraudCaseAppeals implements FraudCaseAppeals {
   constructor(
@@ -27,10 +27,10 @@ export class HttpFraudCaseAppeals implements FraudCaseAppeals {
     } catch {
       throw unavailable();
     }
-    if (res.status === 404) throw new ProblemError({ type: 'fraud-case-not-found', status: 404, title: '조사 사건을 찾을 수 없습니다' });
+    if (res.status === 404) throw new ProblemError({ type: 'fraud-case-not-found' });
     // 409는 소명 기한이 지났거나 대상 계정이 아니다. 팬 화면이 '잠시 뒤'가 아니라 그대로 안내한다(IR-10).
-    if (res.status === 409) throw new ProblemError({ type: 'appeal-state-invalid', status: 409, title: '지금 상태에서는 소명을 낼 수 없습니다' });
-    if (res.status === 422) throw new ProblemError({ type: 'appeal-content-invalid', status: 422, title: '소명 내용을 확인해 주세요' });
+    if (res.status === 409) throw new ProblemError({ type: 'appeal-state-invalid' });
+    if (res.status === 422) throw new ProblemError({ type: 'appeal-content-invalid' });
     if (res.status < 200 || res.status > 299) throw unavailable();
     const body = (await res.json().catch(() => ({}))) as { result?: unknown; caseId?: unknown; assigneeId?: unknown };
     const known = new Set<FraudCaseAppealResult>(['SUBMITTED', 'ACCEPTED', 'HOLDER_STATEMENT', 'EXPIRED', 'INVALID']);

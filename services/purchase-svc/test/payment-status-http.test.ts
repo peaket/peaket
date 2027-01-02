@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
-import { createService, DEADLINE_HEADER, fakeClock, PROBLEM_TYPE_BASE, ProblemError, purchaseMac, purchaseMacInput, requestContext, ROUTE_DEADLINE_KEY } from '@peaket/platform';
+import { createService, DEADLINE_HEADER, fakeClock, PROBLEM_TYPE_BASE, ProblemError, purchaseMac, purchaseMacInput, requestContext, ROUTE_DEADLINE_KEY, PROBLEM_TYPES } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import type { OrderSessions, PaymentStatusReads, PaymentStatusView, PaymentStatusWaitOptions, PaymentStatusWaiters, PaymentStatusWake, PaymentStatusWakeUp } from '../src/modules/booking/index.js';
@@ -284,12 +284,12 @@ const REJECTIONS: Record<PaymentStatusRejection, () => void> = {
 describe('거절 → 문제 상세(PAYMENT_STATUS_PROBLEMS)', () => {
   test('FR011_대응표는 404 not-found·409 payment-not-accepted·409 order-expired이고 status·title은 계약 x-peaket-problem-types와 같다', () => {
     expect(Object.keys(PAYMENT_STATUS_PROBLEMS).sort()).toEqual(Object.keys(REJECTIONS).sort());
-    expect(PAYMENT_STATUS_PROBLEMS.NOT_FOUND).toMatchObject({ status: 404, type: 'not-found' });
-    expect(PAYMENT_STATUS_PROBLEMS.NOT_ACCEPTED).toMatchObject({ status: 409, type: 'payment-not-accepted' });
-    expect(PAYMENT_STATUS_PROBLEMS.ORDER_EXPIRED).toMatchObject({ status: 409, type: 'order-expired' });
+    expect(PAYMENT_STATUS_PROBLEMS.NOT_FOUND).toEqual({ type: 'not-found' });
+    expect(PAYMENT_STATUS_PROBLEMS.NOT_ACCEPTED).toEqual({ type: 'payment-not-accepted' });
+    expect(PAYMENT_STATUS_PROBLEMS.ORDER_EXPIRED).toEqual({ type: 'order-expired' });
     const contract = contractProblemTypes();
     for (const [reason, spec] of Object.entries(PAYMENT_STATUS_PROBLEMS)) {
-      expect({ reason, got: { status: spec.status, title: spec.title } }).toEqual({ reason, got: contract.get(spec.type) });
+      expect({ reason, got: PROBLEM_TYPES[spec.type] }).toEqual({ reason, got: contract.get(spec.type) });
       expect(spec.normalBranch, reason).toBeUndefined();
       expect(spec.retryAfterSeconds, reason).toBeUndefined();
     }
@@ -297,12 +297,13 @@ describe('거절 → 문제 상세(PAYMENT_STATUS_PROBLEMS)', () => {
 
   test.each(Object.keys(REJECTIONS) as PaymentStatusRejection[])('FR011_%s → 대응표의 상태 코드·type·title, application/problem+json, Cache-Control no-store이고 기다리지 않는다', async (reason) => {
     REJECTIONS[reason]();
-    const spec = PAYMENT_STATUS_PROBLEMS[reason];
+    const { type } = PAYMENT_STATUS_PROBLEMS[reason];
+    const { status, title } = PROBLEM_TYPES[type];
     const r = await get();
-    expect(r.statusCode).toBe(spec.status);
+    expect(r.statusCode).toBe(status);
     expect(r.headers['content-type']).toMatch(/^application\/problem\+json/);
     expect(r.headers['cache-control']).toBe('no-store');
-    expect(json(r)).toMatchObject({ type: problem(spec.type), status: spec.status, title: spec.title });
+    expect(json(r)).toMatchObject({ type: problem(type), status, title });
     expect(waiters.waits).toEqual([]);
   });
 
@@ -341,7 +342,7 @@ describe('거절 → 문제 상세(PAYMENT_STATUS_PROBLEMS)', () => {
         err = e;
       }
       expect({ reason, isProblem: err instanceof ProblemError }).toEqual({ reason, isProblem: true });
-      expect((err as ProblemError).status, reason).toBe(PAYMENT_STATUS_PROBLEMS[reason].status);
+      expect((err as ProblemError).status, reason).toBe(PROBLEM_TYPES[PAYMENT_STATUS_PROBLEMS[reason].type].status);
       expect((err as ProblemError).type, reason).toBe(problem(PAYMENT_STATUS_PROBLEMS[reason].type));
     }
   });

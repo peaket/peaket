@@ -56,7 +56,7 @@ export class ImportSeatmap {
     const now = this.clock.now();
     const recent = (this.#draftImports.get(who.accountId) ?? []).filter((at) => at > now - DRAFT_IMPORT_WINDOW_MS);
     if (recent.length >= DRAFT_IMPORTS_PER_WINDOW) {
-      throw new ProblemError({ type: 'server-busy', status: 429, title: '요청이 많아 잠시 처리하지 못했습니다', retryAfterSeconds: Math.ceil((recent[0]! + DRAFT_IMPORT_WINDOW_MS - now) / 1000) });
+      throw new ProblemError({ type: 'server-busy', retryAfterSeconds: Math.ceil((recent[0]! + DRAFT_IMPORT_WINDOW_MS - now) / 1000) });
     }
     this.#draftImports.delete(who.accountId);
     this.#draftImports.set(who.accountId, [...recent, now]);
@@ -75,7 +75,7 @@ export class ImportSeatmap {
     }
     const { file, values } = strictFields(q.form, ['format'], []);
     const format = values.get('format') as SeatmapFormat;
-    if (!FORMATS.includes(format)) throw new RequestValidationError('format');
+    if (!FORMATS.includes(format)) throw new RequestValidationError('format', [{ parameter: 'format', code: 'choice' }]);
     const bytes = await file.bytes();
     const at = { ...base, format, bytes: bytes.length };
     if (isCompressed(bytes.subarray(0, 4))) {

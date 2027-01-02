@@ -20,7 +20,7 @@ export class HttpDueEventSettlementSource implements DueEventSettlementSource {
       headers: this.internalToken ? { 'x-peaket-internal-token': this.internalToken } : {},
       timeoutCapMs: 5_000,
     });
-    if (!res.ok) throw new ProblemError({ type: 'event-settlement-source-unavailable', status: 503, title: '회차 정산 원천을 읽을 수 없습니다' });
+    if (!res.ok) throw new ProblemError({ type: 'event-settlement-source-unavailable' });
     return ((await res.json()) as { items: DueEvent[] }).items;
   }
 }
@@ -28,6 +28,6 @@ export class HttpDueEventSettlementSource implements DueEventSettlementSource {
 /** 원천 주소가 없는 개발·시험 조립. 회차 정산 스케줄러는 돌지 않는다. */
 export class UnavailableDueEventSettlementSource implements DueEventSettlementSource {
   async listDue(): Promise<DueEvent[]> {
-    throw new ProblemError({ type: 'event-settlement-source-unavailable', status: 503, title: '회차 정산 원천을 읽을 수 없습니다' });
+    throw new ProblemError({ type: 'event-settlement-source-unavailable' });
   }
 }

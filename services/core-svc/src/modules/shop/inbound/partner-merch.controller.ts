@@ -53,6 +53,7 @@ import {
   Roles,
   type IdempotencyRequest,
   type Principal,
+  parseRequestPart,
 } from '@peaket/platform';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -66,7 +67,7 @@ import { tenantOf } from '../../catalog/index.js';
 /** 파일 스트림 응답(본문은 처리기가 직접 보낸다). */
 const DeliveryExportFileResponse = z.object({});
 
-const importTooLarge = () => new ProblemError({ type: 'payload-too-large', status: 413, title: '송장 파일이 너무 큽니다' });
+const importTooLarge = () => new ProblemError({ type: 'payload-too-large' });
 
 /** multipart 본문의 file 칸. 없거나 읽지 못하면 400, 크면 413 */
 async function shipmentFileOf(request: FastifyRequest): Promise<Uint8Array> {
@@ -244,9 +245,8 @@ export class PartnerMerchController {
   ) {
     const once = onceOf(request, me, 'RETURN_MERCH_ORDER', 'merch-arrival-confirmation');
     // 본문은 선택이다. 없으면 구매자가 택배비를 내지 않은 것으로 본다
-    const body = CreatePartnerMerchOrderItemArrivalConfirmationBody.safeParse(request.body ?? {});
-    if (!body.success) throw new RequestValidationError('invalid-body');
-    return shopGuard(() => this.merch.confirmArrival(tenantOf(me), p.itemId, { buyerPaidShipping: body.data.buyerPaidShipping ?? false }, once));
+    const body = parseRequestPart(CreatePartnerMerchOrderItemArrivalConfirmationBody, 'body', request.body ?? {});
+    return shopGuard(() => this.merch.confirmArrival(tenantOf(me), p.itemId, { buyerPaidShipping: body.buyerPaidShipping ?? false }, once));
   }
 
   @Post('merch-order-items/:itemId/arrival-rejection')

@@ -104,7 +104,7 @@ const boot = async () => {
   const tokenAccount = new Map<string, string>([['commander-session', APPROVER]]);
   const reauth: ApprovalReauthVerifier = {
     verify: async (token, o) => {
-      if (token !== 'approval-token' || o.act !== 'APPROVAL') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+      if (token !== 'approval-token' || o.act !== 'APPROVAL') throw new ProblemError({ type: 'reauth-required' });
       return { accountId: tokenAccount.get(o.sessionId) ?? '', factors: ['password', 'totp'] };
     },
   };

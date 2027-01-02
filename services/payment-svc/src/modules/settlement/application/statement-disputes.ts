@@ -49,9 +49,9 @@ export class StatementDisputes {
       const replayed = await this.#replayedDispute(accountId, statementId, body, idempotencyKey);
       if (replayed) return { disputeId: replayed.disputeId, statement: statementView(s) };
       const now = this.#now();
-      if (s.status !== 'NOTIFIED') throw new SettlementProblem('settlement-not-disputable', 409, '지금은 이의를 낼 수 없는 정산서입니다');
+      if (s.status !== 'NOTIFIED') throw new SettlementProblem('settlement-not-disputable');
       // 기한 시각부터 닫힌다(기한 1밀리초 전 이의는 받는다). 자동 확정은 기한 시각부터 한다(같은 시각에 둘 다 되지 않는다)
-      if (s.disputeDueAt && now.getTime() >= s.disputeDueAt.getTime()) throw new SettlementProblem('settlement-dispute-window-closed', 409, '이의 기간이 끝났습니다');
+      if (s.disputeDueAt && now.getTime() >= s.disputeDueAt.getTime()) throw new SettlementProblem('settlement-dispute-window-closed');
       const dispute: DisputeRecord = {
         disputeId: uuidv7(this.d.clock),
         statementId,
@@ -135,14 +135,14 @@ export class StatementDisputes {
   async dismissDispute(statementId: string, input: { reason: string; actorId: string }): Promise<StatementView> {
     return guard(async () => {
       const reason = input.reason.trim();
-      if (reason.length < 1 || input.reason.length > DISMISSAL_REASON_MAX) throw new SettlementProblem('invalid-body', 400, '기각 사유는 1~2,000자입니다');
-      if (!SETTLEMENT_ID.test(input.actorId)) throw new SettlementProblem('invalid-body', 400, '처리자가 맞지 않습니다');
+      if (reason.length < 1 || input.reason.length > DISMISSAL_REASON_MAX) throw new SettlementProblem('invalid-body', { detail: '기각 사유는 1~2,000자입니다' });
+      if (!SETTLEMENT_ID.test(input.actorId)) throw new SettlementProblem('invalid-body', { detail: '처리자가 맞지 않습니다' });
       const s = await this.d.store.findStatementById(statementId);
       if (!s) throw notFound();
-      if (s.status !== 'DISPUTED') throw new SettlementProblem('settlement-not-disputed', 409, '이의 중인 정산서가 아닙니다');
+      if (s.status !== 'DISPUTED') throw new SettlementProblem('settlement-not-disputed');
       const open = (await this.d.store.listDisputes(statementId)).filter((d) => d.result === null);
       const target = open[0];
-      if (!target) throw new SettlementProblem('settlement-dispute-not-open', 409, '열린 이의가 없습니다');
+      if (!target) throw new SettlementProblem('settlement-dispute-not-open');
       const now = this.#now();
       const disputeDueAt = addKstBusinessDays(now, RENOTIFY_WINDOW_BUSINESS_DAYS, holidaysOf(this.d));
       const audit = statementAudit(this.d.clock, statementId, 'DISPUTED', 'NOTIFIED', 'dispute-dismissed', input.actorId, now);
@@ -168,13 +168,13 @@ export class StatementDisputes {
    */
   async resolveDispute(statementId: string, disputeId: string, result: 'ADJUSTED' | 'DISMISSED', actor: string): Promise<StatementView> {
     return guard(async () => {
-      if (result === 'ADJUSTED') throw new SettlementProblem('settlement-dispute-adjustment-required', 409, '이의 인정은 수기 조정을 적용할 때만 됩니다');
+      if (result === 'ADJUSTED') throw new SettlementProblem('settlement-dispute-adjustment-required');
       const s = await this.d.store.findStatementById(statementId);
       if (!s) throw notFound();
-      if (s.status !== 'DISPUTED') throw new SettlementProblem('settlement-not-disputed', 409, '이의 중인 정산서가 아닙니다');
+      if (s.status !== 'DISPUTED') throw new SettlementProblem('settlement-not-disputed');
       const dispute = (await this.d.store.listDisputes(statementId)).find((d) => d.disputeId === disputeId);
       if (!dispute) throw notFound();
-      if (dispute.result !== null) throw new SettlementProblem('settlement-dispute-already-resolved', 409, '이미 결과가 입력된 이의입니다');
+      if (dispute.result !== null) throw new SettlementProblem('settlement-dispute-already-resolved');
       const now = this.#now();
       const disputeDueAt = addKstBusinessDays(now, RENOTIFY_WINDOW_BUSINESS_DAYS, holidaysOf(this.d));
       const audit = statementAudit(this.d.clock, statementId, 'DISPUTED', 'NOTIFIED', 'dispute-dismissed', actor, now);

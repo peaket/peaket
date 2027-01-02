@@ -7,6 +7,7 @@
 // 발권 전(APPROVED) 주문의 시스템 잘못 환불은 결제를 직접 취소하지 않고 사유 EXCEPTION 보상을 시작한다(ADR-0423 결정 7,
 // payment §2 '승인 뒤 발권'·T20, specs/payment.qnt csConfirm → compStart): 보상 실행기가 발권 막기 → 결제 취소 → T20을 한다.
 // 재량 면제 몫은 저장소의 남은 환급액이 이미 깎고(결정 8), 면제는 이미 환급된 티켓 기록(공제가 남은 취소)이 있어도 실행된다.
+import { NamedProblem } from '@peaket/platform/named-problem';
 import { randomUUID } from 'node:crypto';
 import { ProblemError, type Clock } from '@peaket/platform';
 import { compensationCancellationId } from '../../booking/index.js';
@@ -32,16 +33,7 @@ export interface ApprovalRefundInput {
   reasonText?: string;
 }
 
-export class ApprovalRefundProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-  ) {
-    super(title);
-    this.name = 'ApprovalRefundProblem';
-  }
-}
+export class ApprovalRefundProblem extends NamedProblem {}
 
 export interface ApprovalRefundDeps {
   readonly orders: CancellationOrders;
@@ -67,7 +59,7 @@ const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof ApprovalRefundProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title });
+    if (e instanceof ApprovalRefundProblem) throw ProblemError.from(e);
     throw e;
   }
 };
@@ -111,9 +103,9 @@ const goesToCompensation = (orders: readonly CancellationOrderView[], kind: Appr
 
 function assertOpenOrdersOfOnePayer(orders: readonly CancellationOrderView[]): void {
   if (orders.some((o) => o.orderStatus === 'REFUNDED' || o.orderStatus === 'CANCELED' || o.orderStatus === 'CANCELLED')) {
-    throw new ApprovalRefundProblem('approval-refund-conflict', 409, '이미 환급·취소된 주문입니다');
+    throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '이미 환급·취소된 주문입니다' });
   }
-  if (new Set(orders.map((o) => o.payerAccountId)).size !== 1) throw new ApprovalRefundProblem('approval-refund-conflict', 409, '한 승인에 결제자가 다른 주문이 섞였습니다');
+  if (new Set(orders.map((o) => o.payerAccountId)).size !== 1) throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '한 승인에 결제자가 다른 주문이 섞였습니다' });
 }
 
 /** 주문 항목에 걸린 아직 끝나지 않은 취소(재량 면제 행은 티켓 ID가 기록용이라 종류로 본다) */
@@ -125,7 +117,7 @@ function activeCancellationsOf(orders: readonly CancellationOrderView[], prior: 
 function assertNotRefundedYet(remaining: readonly CancellationOrderView[], prior: readonly CancellationRecord[]): void {
   const remainingKeys = new Set(remaining.map(keyOf));
   if (prior.some((c) => c.state === 'REFUNDED' && remainingKeys.has(c.ticketId))) {
-    throw new ApprovalRefundProblem('approval-refund-conflict', 409, '이미 취소·환급 기록이 있는 티켓입니다');
+    throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '이미 취소·환급 기록이 있는 티켓입니다' });
   }
 }
 
@@ -133,11 +125,11 @@ function assertNotRefundedYet(remaining: readonly CancellationOrderView[], prior
 function assertAmount(input: ApprovalRefundInput, remaining: readonly CancellationOrderView[]): void {
   const refundable = remaining.reduce((sum, o) => sum + moneyOf(o), 0);
   if (input.kind === 'DISCRETIONARY_WAIVER') {
-    if (input.amount <= 0 || input.amount > refundable) throw new ApprovalRefundProblem('approval-refund-amount-mismatch', 422, '면제 금액이 남은 환급 금액을 넘습니다');
+    if (input.amount <= 0 || input.amount > refundable) throw new ApprovalRefundProblem('approval-refund-amount-mismatch', { detail: '면제 금액이 남은 환급 금액을 넘습니다' });
   } else if (refundable <= 0) {
-    throw new ApprovalRefundProblem('approval-refund-conflict', 409, '환급할 남은 금액이 없습니다');
+    throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '환급할 남은 금액이 없습니다' });
   } else if (input.amount !== refundable) {
-    throw new ApprovalRefundProblem('approval-refund-amount-mismatch', 422, '승인 금액이 남은 환급 금액과 다릅니다');
+    throw new ApprovalRefundProblem('approval-refund-amount-mismatch', { detail: '승인 금액이 남은 환급 금액과 다릅니다' });
   }
 }
 
@@ -162,7 +154,7 @@ export class ApprovalRefunds {
   }
 
   async #execute(approvalId: string, input: ApprovalRefundInput): Promise<ApprovalRefundResult> {
-    if (!isUuid(approvalId)) throw new ApprovalRefundProblem('approval-id-invalid', 400, '승인 ID가 맞지 않습니다');
+    if (!isUuid(approvalId)) throw new ApprovalRefundProblem('approval-id-invalid');
     // FLAGGED REFUND는 승인 대상이 주문 ID가 아니라 취소 ID다. 취소 ID를 주문 ID로 풀고,
     // 그 취소 하나만 환급 대상으로 고정한다(같은 주문에 활성 취소가 둘 이상일 수 있다, IR-11).
     const requestedCancellation = await this.d.orders.findCancellation(input.orderId);
@@ -178,13 +170,13 @@ export class ApprovalRefunds {
     // 읽는 사이 같은 승인이 먼저 적었으면 그 행을 남의 취소로 보아 409·422로 답하게 된다. 판정하기 전에 한 번 더 본다(ADR-0473 결정 3)
     const meanwhile = await this.#approvalRows(approvalId);
     if (meanwhile.length > 0) return this.#replay(approvalId, meanwhile, input, orderIds);
-    if ([...ordersByOrder.values()].some((rows) => rows.length === 0)) throw new ApprovalRefundProblem('not-found', 404, '주문을 찾지 못했습니다');
+    if ([...ordersByOrder.values()].some((rows) => rows.length === 0)) throw new ApprovalRefundProblem('not-found', { detail: '주문을 찾지 못했습니다' });
     const orders = [...ordersByOrder.values()].flat();
     // 발권 전(APPROVED)·보상 끝(COMPENSATED) 주문은 남은 환급액 검사 전에 가른다(COMPENSATED는 남은 환급액이 0이라
     // 같은 보상의 다시 실행이 0원 409가 되지 않게, 금액 검사는 그 갈래에서도 한다. ADR-0423 결정 7)
     if (goesToCompensation(orders, input.kind)) return this.#compensationRefund(orderIds, ordersByOrder, input);
     const approvalWrites = this.d.approvalWrites;
-    if (!approvalWrites) throw new ApprovalRefundProblem('approval-refund-conflict', 409, '승인 환불의 행 쓰기 연결이 없습니다');
+    if (!approvalWrites) throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '승인 환불의 행 쓰기 연결이 없습니다' });
     assertOpenOrdersOfOnePayer(orders);
 
     // 아직 끝나지 않은 취소(REQUESTED·REFUND_PENDING)가 주문 티켓에 있으면 그 취소를 이어 받거나(resume) 409다.
@@ -194,10 +186,10 @@ export class ApprovalRefunds {
     if (activePrior.length > 0) {
       const resumed = await this.#resumeExisting(approvalWrites, approvalId, input, orderIds, activePrior, cancellationRef);
       if (resumed) return resumed;
-      throw new ApprovalRefundProblem('approval-refund-conflict', 409, '이미 취소·환급 기록이 있는 티켓입니다');
+      throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '이미 취소·환급 기록이 있는 티켓입니다' });
     }
     // 지정한 취소가 이미 환급·무효로 끝났으면(끝나지 않은 취소는 위에서 resume·409) 새 환급을 만들지 않는다
-    if (cancellationRef !== undefined) throw new ApprovalRefundProblem('approval-refund-conflict', 409, '지정한 취소를 환급할 수 없습니다');
+    if (cancellationRef !== undefined) throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '지정한 취소를 환급할 수 없습니다' });
     const remaining = orders.filter((o) => moneyOf(o) > 0);
     // 같은 티켓에 이미 환급 기록이 있는데 그 티켓의 남은 금액이 아직 0이 아니면(옛 행·어긋난 근거) 중복 환급을 만들지 않는다.
     // 진짜 부분 환불 주문은 byOrder가 그 티켓의 refundableAmount를 0으로 답하므로 여기에 걸리지 않는다(IR-10)
@@ -241,7 +233,7 @@ export class ApprovalRefunds {
       // 티켓이 없는 항목(닫힌 주문)은 들어올 수 없어 입장 기록 마감을 기다리지 않는다. 기다리게 두면 ticket-svc가 모르는 표라 실행기가 영영 환급하지 않는다.
       // 섞이면 한 승인의 행이 두 상태로 갈라지므로 아무것도 하지 않고 거절한다(transfer-refund §7.2)
       const ticketed = remaining.filter((o) => o.ticketId.length > 0).length;
-      if (ticketed > 0 && ticketed < remaining.length) throw new ApprovalRefundProblem('approval-refund-conflict', 409, '티켓이 있는 항목과 없는 항목을 한 승인으로 환급할 수 없습니다');
+      if (ticketed > 0 && ticketed < remaining.length) throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '티켓이 있는 항목과 없는 항목을 한 승인으로 환급할 수 없습니다' });
       if (input.kind === 'SYSTEM_FAULT_REFUND' && entryStarted && ticketed > 0) return afterClose(orders);
       const closeLater = await this.#cancelTickets(approvalId, orderIds, ordersByOrder, reason, nowMs);
       if (closeLater) return afterClose(closeLater);
@@ -268,7 +260,7 @@ export class ApprovalRefunds {
   async #assertMinorNotEntered(orders: readonly CancellationOrderView[], entryStarted: boolean): Promise<void> {
     const { entryRecords } = this.d;
     const recorded = entryRecords ? (await Promise.all(orders.map((o) => entryRecords.hasEntry(o.ticketId).catch(() => false)))).some(Boolean) : false;
-    if (entryStarted || recorded) throw new ApprovalRefundProblem('minor-contract-entry-started', 409, '입장이 시작되어 미성년 계약 취소를 할 수 없습니다');
+    if (entryStarted || recorded) throw new ApprovalRefundProblem('minor-contract-entry-started', { detail: '입장이 시작되어 미성년 계약 취소를 할 수 없습니다' });
   }
 
   /** 주문마다 남은 티켓을 취소한다. 입장 기록 마감 뒤에 환급해야 하는 주문을 만나면 거기서 멈추고 그 주문의 항목을 돌려준다 */
@@ -287,7 +279,7 @@ export class ApprovalRefunds {
       const cancellationId = this.#firstRowId(approvalId, orderId, orderIds);
       const ticket = await this.d.tickets.cancel({ orderId, ticketIds, requestedByAccountId: lines[0]!.payerAccountId, cancellationId, deadlineMs: nowMs + DEADLINE_MS, reason });
       if (ticket === 'REFUND_AFTER_CLOSE') return lines;
-      if (ticket !== 'REFUND_NOW') throw new ApprovalRefundProblem('approval-refund-conflict', 409, '티켓을 취소할 수 없는 상태입니다');
+      if (ticket !== 'REFUND_NOW') throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '티켓을 취소할 수 없는 상태입니다' });
     }
     return undefined;
   }
@@ -295,7 +287,7 @@ export class ApprovalRefunds {
   /** 쓰기가 진 까닭을 답으로 바꾼다. 같은 승인이 먼저 적었으면 저장된 상태, 그사이 주문·취소가 바뀌었으면 409, 이겼으면 undefined */
   #lost(write: { readonly status: 'CREATED' | 'RESUMED' } | ApprovalWriteLost, approvalId: string, input: ApprovalRefundInput, orderIds: readonly string[]): ApprovalRefundResult | undefined {
     if (write.status === 'REPLAYED') return this.#replay(approvalId, write.rows, input, orderIds);
-    if (write.status === 'CHANGED') throw new ApprovalRefundProblem('approval-refund-conflict', 409, '그사이 주문이나 취소 기록이 바뀌었습니다');
+    if (write.status === 'CHANGED') throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '그사이 주문이나 취소 기록이 바뀌었습니다' });
     return undefined;
   }
 
@@ -353,7 +345,7 @@ export class ApprovalRefunds {
     const sameOrders = existingOrders.size > 0 && [...existingOrders].every((id) => orderIds.includes(id));
     const total = rows.reduce((sum, r) => sum + r.refundAmount, 0);
     if (!sameOrders || total !== input.amount || (known !== undefined && known !== input.kind)) {
-      throw new ApprovalRefundProblem('approval-refund-conflict', 409, '같은 승인 ID에 다른 환불 요청이 왔습니다');
+      throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '같은 승인 ID에 다른 환불 요청이 왔습니다' });
     }
   }
 
@@ -375,31 +367,31 @@ export class ApprovalRefunds {
    */
   async #compensationRefund(orderIds: readonly string[], ordersByOrder: ReadonlyMap<string, CancellationOrderView[]>, input: ApprovalRefundInput): Promise<ApprovalRefundResult> {
     // 재량 면제·미성년자 계약 취소는 발권이 끝난 뒤에 한다 [가정](결정 7 마지막 줄). 여러 주문을 한 승인에 묶은 보상은 없다
-    if (input.kind !== 'SYSTEM_FAULT_REFUND') throw new ApprovalRefundProblem('approval-refund-conflict', 409, '발권 전 주문은 이 종류로 환급할 수 없습니다');
-    if (orderIds.length !== 1) throw new ApprovalRefundProblem('approval-refund-conflict', 409, '발권 전 주문은 한 승인에 하나만 환급합니다');
+    if (input.kind !== 'SYSTEM_FAULT_REFUND') throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '발권 전 주문은 이 종류로 환급할 수 없습니다' });
+    if (orderIds.length !== 1) throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '발권 전 주문은 한 승인에 하나만 환급합니다' });
     const port = this.d.compensations;
-    if (!port) throw new ApprovalRefundProblem('approval-refund-conflict', 409, '발권 전 주문의 환급 연결이 없습니다');
+    if (!port) throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '발권 전 주문의 환급 연결이 없습니다' });
     const orderId = orderIds[0]!;
     const rows = ordersByOrder.get(orderId)!;
     let current = await port.get(orderId);
     // 회차 취소 보상(EVENT_CANCELLED)이 이미 그 주문을 맡았다: 그 보상이 결제를 취소한다(결정 2·7 겹침)
-    if (current !== undefined && current.reason !== CS_COMPENSATION_REASON) throw new ApprovalRefundProblem('approval-refund-conflict', 409, '이미 다른 까닭으로 보상 중인 주문입니다');
+    if (current !== undefined && current.reason !== CS_COMPENSATION_REASON) throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '이미 다른 까닭으로 보상 중인 주문입니다' });
     // 보상은 결제를 전액 취소하므로 승인 금액은 주문 항목 합계와 같아야 한다. 보상 시작 전, 이미 있는 보상 행에 답할 때도 본다(시험 리뷰 TR-01·TR-16)
     const total = rows.reduce((sum, o) => sum + o.ticketPrice, 0);
-    if (input.amount !== total) throw new ApprovalRefundProblem('approval-refund-amount-mismatch', 422, '승인 금액이 남은 환급 금액과 다릅니다');
+    if (input.amount !== total) throw new ApprovalRefundProblem('approval-refund-amount-mismatch', { detail: '승인 금액이 남은 환급 금액과 다릅니다' });
     if (current === undefined) {
-      if (!rows.every((o) => o.orderStatus === 'APPROVED')) throw new ApprovalRefundProblem('approval-refund-conflict', 409, '보상 기록이 없는 주문입니다');
+      if (!rows.every((o) => o.orderStatus === 'APPROVED')) throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '보상 기록이 없는 주문입니다' });
       const started = await port.start({ orderId, reason: CS_COMPENSATION_REASON, nowMs: this.d.clock.now() });
       // 주문을 읽은 뒤 발권이 끝났다(CONFIRMED): 승인자가 다시 실행하면 발권된 주문의 길을 탄다
-      if (started.status === 'NOT_APPROVED') throw new ApprovalRefundProblem('approval-refund-conflict', 409, '발권 상태가 바뀌어 보상을 시작하지 못했습니다');
+      if (started.status === 'NOT_APPROVED') throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '발권 상태가 바뀌어 보상을 시작하지 못했습니다' });
       current = started.status === 'CREATED' ? { status: 'STARTED', reason: CS_COMPENSATION_REASON } : await port.get(orderId);
-      if (current === undefined || current.reason !== CS_COMPENSATION_REASON) throw new ApprovalRefundProblem('approval-refund-conflict', 409, '이미 다른 까닭으로 보상 중인 주문입니다');
+      if (current === undefined || current.reason !== CS_COMPENSATION_REASON) throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '이미 다른 까닭으로 보상 중인 주문입니다' });
     }
     const cancellationId = compensationCancellationId(orderId);
     if (current.status === 'STARTED' || current.status === 'FENCED') return { status: 'REFUND_PENDING', cancellationId, refundAmount: input.amount };
     if (current.status === 'COMPENSATED') return { status: 'REFUNDED', cancellationId, refundAmount: input.amount };
     // FAILED: 2xx가 아니어야 ops가 승인을 FAILED와 실행 실패 건으로 남긴다
-    throw new ApprovalRefundProblem('approval-refund-conflict', 409, '보상이 실패로 끝난 주문입니다');
+    throw new ApprovalRefundProblem('approval-refund-conflict', { detail: '보상이 실패로 끝난 주문입니다' });
   }
 
   /** FLAGGED REFUND(IR-11): 이미 있는 REQUESTED 취소 행을 그대로 환급으로 끝낸다. 합계·종류가 다르면 undefined(409) */

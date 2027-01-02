@@ -29,7 +29,7 @@ export class AuditLedgerExports {
   async exportRecords(filter: AuditLedgerFilter, reason: string, actor: AuditExportActor): Promise<AuditLedgerExport> {
     const records = await this.d.ledger.raw(filter, AUDIT_EXPORT_MAX + 1);
     if (records.length > AUDIT_EXPORT_MAX) {
-      throw new ProblemError({ type: 'too-many-audit-records', status: 422, title: '한 번에 내보낼 수 있는 수를 넘었습니다', detail: `기간을 나눠 주세요. 한 번에 ${AUDIT_EXPORT_MAX}건까지입니다` });
+      throw new ProblemError({ type: 'too-many-audit-records', detail: `기간을 나눠 주세요. 한 번에 ${AUDIT_EXPORT_MAX}건까지입니다` });
     }
     const exportId = uuidv7(this.d.clock);
     const exportedAtMs = this.d.clock.now();
@@ -62,6 +62,6 @@ export class AuditLedgerExports {
     } catch {
       // 아래에서 같은 답으로 닫는다: 남기지 못한 내보내기는 하지 않는다
     }
-    throw new ProblemError({ type: 'audit-export-unavailable', status: 503, title: '접속기록을 남기지 못해 내보내지 않았습니다' });
+    throw new ProblemError({ type: 'audit-export-unavailable' });
   }
 }

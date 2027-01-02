@@ -1,4 +1,5 @@
 // 증거 묶음 내보내기(forensic-replay §6.7.7): 공통 확인 뒤 양식 셋(AUTHORITY·PROMOTER·COMPLAINT)으로 갈린다.
+import { ProblemError } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { activeMembers, type FraudClusterRecord } from '../domain/investigation.js';
 import {
@@ -20,7 +21,6 @@ import {
   type PromoterCase,
 } from '../domain/fraud-evidence.js';
 import type { IdempotentWrite } from '../domain/ports.js';
-import { bareProblem } from './bare-problem.js';
 import { postsOf, replayOf } from './evidence-store-reads.js';
 import { exportView } from './evidence-views.js';
 import { custodyInput, type EvidenceTrail } from './evidence-trail.js';
@@ -68,8 +68,8 @@ export class EvidenceExports {
       if (b) await this.#recordExport(actor, b, Number(again.rows ?? 1), body, { replayed: true });
       return again;
     }
-    if (!body || (body.kind !== 'AUTHORITY' && body.kind !== 'PROMOTER' && body.kind !== 'COMPLAINT')) throw bareProblem('invalid-body', 400, '내보내기 양식이 올바르지 않습니다');
-    if (typeof body.reason !== 'string' || body.reason.trim() === '') throw bareProblem('invalid-body', 400, '사유가 필요합니다');
+    if (!body || (body.kind !== 'AUTHORITY' && body.kind !== 'PROMOTER' && body.kind !== 'COMPLAINT')) throw new ProblemError({ type: 'invalid-body', detail: '내보내기 양식이 올바르지 않습니다' });
+    if (typeof body.reason !== 'string' || body.reason.trim() === '') throw new ProblemError({ type: 'invalid-body', detail: '사유가 필요합니다' });
     const bundle = await this.#exportableBundle(bundleId);
     const count = await this.#exportsTodayWithinLimit(actor, bundle);
     const nowMs = this.d.now();
@@ -85,10 +85,10 @@ export class EvidenceExports {
   /** 내보낼 수 있는 묶음: 봉인했고, 해시가 맞고, 쓴 기록 고정 판도 어긋나지 않았다 */
   async #exportableBundle(bundleId: string): Promise<EvidenceBundleRecord> {
     const bundle = await this.d.store.getBundle(bundleId);
-    if (!bundle) throw bareProblem('not-found', 404, '증거 묶음을 찾을 수 없습니다');
-    if (bundle.status === 'DISPOSED') throw bareProblem('evidence-disposed', 410, '파기된 증거 묶음입니다');
-    if (bundle.status !== 'SEALED') throw bareProblem('evidence-not-sealed', 409, '봉인한 증거 묶음만 내보낼 수 있습니다');
-    if (!(await this.#integrity.verifyBundle(bundle))) throw bareProblem('evidence-integrity-mismatch', 409, '증거 묶음의 해시가 맞지 않습니다');
+    if (!bundle) throw new ProblemError({ type: 'not-found', detail: '증거 묶음을 찾을 수 없습니다' });
+    if (bundle.status === 'DISPOSED') throw new ProblemError({ type: 'evidence-disposed' });
+    if (bundle.status !== 'SEALED') throw new ProblemError({ type: 'evidence-not-sealed', detail: '봉인한 증거 묶음만 내보낼 수 있습니다' });
+    if (!(await this.#integrity.verifyBundle(bundle))) throw new ProblemError({ type: 'evidence-integrity-mismatch' });
     // 묶음이 쓴 기록 고정 판이 하루 검증에서 어긋났으면 양식과 상관없이 막는다(forensic-replay §6.7.2 '검증')
     await this.#integrity.assertSnapshotsExportable(bundle.eventId, await this.#integrity.snapshotVersionsOf(bundle));
     return bundle;
@@ -100,7 +100,7 @@ export class EvidenceExports {
     const count = await this.d.store.exportCountSince(actor.accountId, since);
     if (count >= EXPORT_DAILY_LIMIT) {
       await this.d.access.record({ accountId: actor.accountId, role: actor.role, action: 'EVIDENCE_EXPORT', eventId: bundle.eventId, caseId: bundle.caseId, rows: 0, detail: { reason: 'export-rate-limited' }, outcome: 'DENIED' });
-      throw bareProblem('export-rate-limited', 429, '내보내기 하루 한도를 넘었습니다');
+      throw new ProblemError({ type: 'export-rate-limited', detail: '내보내기 하루 한도를 넘었습니다' });
     }
     return count;
   }
@@ -130,11 +130,11 @@ export class EvidenceExports {
 
   /** 접수된 기관 요청 가운데 이 회차를 승인받은 것의 범위 */
   async #approvedScopeOf(bundle: EvidenceBundleRecord, dataRequestId: string | undefined): Promise<DataRequestScope> {
-    if (!dataRequestId) throw bareProblem('data-request-required', 422, '접수된 기관 요청 번호가 필요합니다');
+    if (!dataRequestId) throw new ProblemError({ type: 'data-request-required', detail: '접수된 기관 요청 번호가 필요합니다' });
     const scope = await this.d.dataRequests.approvedScope({ dataRequestId, eventId: bundle.eventId });
-    if (!scope) throw bareProblem('data-request-not-found', 404, '기관 요청을 찾을 수 없습니다');
-    if (scope.eventId !== bundle.eventId) throw bareProblem('data-request-event-mismatch', 409, '기관 요청의 회차가 다릅니다');
-    if (scope.status !== 'APPROVED') throw bareProblem('data-request-not-approved', 409, '승인된 기관 요청이 아닙니다');
+    if (!scope) throw new ProblemError({ type: 'data-request-not-found', detail: '기관 요청을 찾을 수 없습니다' });
+    if (scope.eventId !== bundle.eventId) throw new ProblemError({ type: 'data-request-event-mismatch' });
+    if (scope.status !== 'APPROVED') throw new ProblemError({ type: 'data-request-not-approved' });
     return scope;
   }
 
@@ -147,7 +147,7 @@ export class EvidenceExports {
     const members = c ? activeMembers(c).map((m) => m.accountId) : [];
     const targets = scope.accountIds ? new Set(scope.accountIds) : null;
     const accountIds = targets ? members.filter((a) => targets.has(a)) : members;
-    if (accountIds.length === 0) throw bareProblem('data-request-event-mismatch', 409, '기관 요청의 대상자가 이 사건에 없습니다');
+    if (accountIds.length === 0) throw new ProblemError({ type: 'data-request-event-mismatch', detail: '기관 요청의 대상자가 이 사건에 없습니다' });
     const snapshot = c ? await this.d.cases.latestSnapshot(c.eventId) : null;
     // AUTHORITY는 묶음의 파일이 아니라 마지막 판의 기록을 다시 읽으므로, 읽기 전에 그 판도 본다
     if (snapshot) await this.#integrity.assertSnapshotsExportable(bundle.eventId, [snapshot.version]);
@@ -162,7 +162,7 @@ export class EvidenceExports {
     const rows = inventory.files.flatMap((f) => f.rows);
     const selection = authoritySelection({ rows, scope: { ...scope, accountIds } });
     const built = await this.d.submission.build({ scope, rows: selection.selected, posts: authorityPosts({ posts, rows, scope, accountIds }) });
-    if (built.sha256 !== sha256Hex(built.bytes) || built.rows !== selection.selected.length) throw bareProblem('dependency-unavailable', 503, '제출 파일을 확인하지 못했습니다');
+    if (built.sha256 !== sha256Hex(built.bytes) || built.rows !== selection.selected.length) throw new ProblemError({ type: 'dependency-unavailable', detail: '제출 파일을 확인하지 못했습니다' });
     const detail = { ...job.detail, dataRequestId: scope.dataRequestId, ...(built.rows > BULK_EXPORT_ROWS ? { bulk: true } : {}) };
     // 접속기록을 남기지 못하면 제출 파일을 붙이지 않는다(붙이면 요청이 EXTRACTED로 넘어가 되돌릴 수 없다)
     await this.#recordExport(actor, bundle, built.rows, body, detail);
@@ -182,7 +182,7 @@ export class EvidenceExports {
     const { actor, bundle, body } = job;
     const closed = await this.d.store.listClosedCases(bundle.eventId);
     const event = await this.d.eventInfo.get(bundle.eventId);
-    if (!event) throw bareProblem('not-found', 404, '회차를 찾을 수 없습니다');
+    if (!event) throw new ProblemError({ type: 'not-found', detail: '회차를 찾을 수 없습니다' });
     const csv = promoterCsv({ eventName: event.eventName, cases: closed as unknown as PromoterCase[] });
     const bytes = Buffer.from(csv, 'utf8');
     const sha = sha256Hex(bytes);
@@ -197,7 +197,7 @@ export class EvidenceExports {
   async #exportComplaint(job: EvidenceExportJob): Promise<Record<string, unknown>> {
     const { actor, bundle, body, posts } = job;
     const c = await this.d.cases.getCase(bundle.caseId);
-    if (!c) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');
+    if (!c) throw new ProblemError({ type: 'not-found', detail: '사건을 찾을 수 없습니다' });
     const cluster = (await this.d.cases.getCluster(c.clusterId)) ?? ({
       clusterId: c.clusterId,
       eventId: c.eventId,
@@ -213,7 +213,7 @@ export class EvidenceExports {
       members: [],
     } as FraudClusterRecord);
     const event = await this.d.eventInfo.get(bundle.eventId);
-    if (!event) throw bareProblem('not-found', 404, '회차를 찾을 수 없습니다');
+    if (!event) throw new ProblemError({ type: 'not-found', detail: '회차를 찾을 수 없습니다' });
     const packet = complaintPacket({ caseRecord: c, cluster, event, posts, manifestSha256: bundle.manifestSha256 ?? '' });
     const bytes = Buffer.from(canonicalJson(packet), 'utf8');
     const sha = sha256Hex(bytes);

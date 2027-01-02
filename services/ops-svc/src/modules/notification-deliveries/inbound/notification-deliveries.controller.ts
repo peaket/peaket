@@ -24,10 +24,10 @@ const ResendBody = z.object({ reason: z.unknown().optional() }).strict();
 const actorOf = (me: Principal) => ({ accountId: me.accountId, role: me.role ?? 'viewer', sessionId: me.sessionId });
 const one = (v: string | string[] | undefined): string | undefined => (typeof v === 'string' ? v : undefined);
 
-const reauthRequired = () => new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
-const reauthUnavailable = () => new ProblemError({ type: 'reauth-unavailable', status: 503, title: '재인증 검증기를 쓸 수 없습니다', retryAfterSeconds: 5 });
-const invalidRequest = (title: string) => new ProblemError({ type: 'invalid-request', status: 400, title });
-const deliveryNotFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다', detail: '알림 배송을 찾을 수 없습니다' });
+const reauthRequired = () => new ProblemError({ type: 'reauth-required' });
+const reauthUnavailable = () => new ProblemError({ type: 'reauth-unavailable', retryAfterSeconds: 5 });
+const invalidRequest = (title: string) => new ProblemError({ type: 'invalid-request', detail: title });
+const deliveryNotFound = () => new ProblemError({ type: 'not-found', detail: '알림 배송을 찾을 수 없습니다' });
 
 /** 쿠키 인증 쓰기의 X-Requested-With(비-safelisted 머리, 사전 요청을 강제한다, ASVS 3.5.1). 없거나 비면 400 */
 function requireRequestedWith(request: FastifyRequest): void {
@@ -80,7 +80,7 @@ export class NotificationDeliveriesController {
     const key = parseIdempotencyKey(idempotencyKey);
     if (!key) throw idempotencyKeyInvalid();
     const parsed = ResendBody.safeParse(body ?? {});
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body' });
     await this.#verifyReauth(me, request);
     return this.deliveries.resend(actorOf(me), deliveryIdOf(deliveryIdRaw), key, parsed.data.reason);
   }

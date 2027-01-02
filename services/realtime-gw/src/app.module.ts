@@ -1,6 +1,7 @@
 // 뿌리 모듈(BUILD_ORDER HOT-090). HTTP 경로는 두지 않는다: 앱 포트는 좌석 델타 WebSocket 업그레이드만 받고,
 // 업그레이드가 아닌 요청은 모두 404, TRACE는 405로 답한다(docs/features/seat-hold.md §7 'realtime-gw의 첫 구현' '지표와 로그', ASVS v5.0.0-13.4.3~13.4.5).
 // 업그레이드 처리기는 앱 HTTP 서버에 붙인다(v0 delta-socket.ts의 HttpAdapterHost 꼴).
+import { namelessProblem, PROBLEM_CONTENT_TYPE } from '@peaket/platform';
 import { type BeforeApplicationShutdown, type DynamicModule, Inject, Injectable, Module, type OnApplicationBootstrap, type OnModuleInit } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import type { FastifyInstance } from 'fastify';
@@ -21,7 +22,7 @@ class StreamUpgradeBinding implements OnModuleInit, OnApplicationBootstrap, Befo
     const http = this.adapterHost.httpAdapter.getInstance<FastifyInstance>();
     http.addHook('onRequest', (request, reply, done) => {
       if (request.method === 'TRACE') {
-        void reply.status(405).header('content-length', '0').send();
+        void reply.status(405).type(PROBLEM_CONTENT_TYPE).send(JSON.stringify(namelessProblem(405)));
         return;
       }
       done();

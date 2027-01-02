@@ -98,7 +98,7 @@ describe('J-T35 ⑪ 정산 이의 건의 상세', () => {
 
   test('J-T35 ⑪ payment가 기각을 거절하면 건은 열린 채 남는다', async () => {
     const f = await openDisputeCase();
-    f.payments.failNext.dismiss = new ProblemError({ type: 'settlement-not-disputed', status: 409, title: '이의 중인 정산서가 아닙니다' });
+    f.payments.failNext.dismiss = new ProblemError({ type: 'settlement-not-disputed' });
     expect((await f.dismiss()).statusCode).toBe(409);
     expect((await f.read('cs_lead')).status).toBe('OPEN');
   });

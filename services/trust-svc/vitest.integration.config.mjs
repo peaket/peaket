@@ -11,7 +11,7 @@ export default defineConfig({
     alias: [
       { find: /^@peaket\/platform\/stream-worker$/, replacement: src('../../packages/platform/src/stream-worker.ts') },
       { find: /^@peaket\/platform\/avro$/, replacement: src('../../packages/platform/src/avro-entry.ts') },
-      { find: /^@peaket\/platform$/, replacement: src('../../packages/platform/src/index.ts') },
+      { find: /^@peaket\/platform$/, replacement: src('../../packages/platform/src/index.ts') }, { find: /^@peaket\/platform\/named-problem$/, replacement: src('../../packages/platform/src/named-problem.ts') },
     ],
   },
   test: {

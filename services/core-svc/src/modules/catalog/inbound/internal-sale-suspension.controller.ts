@@ -34,9 +34,9 @@ const SuspendedResponse = z.object({ suspendedEventIds: z.array(z.uuid()) }).str
 /** 지급 묶음 하나가 한 번에 물을 수 있는 회차 수 상한. payment-svc 어댑터도 100개씩 나눈다. */
 export const SALE_SUSPENSIONS_MAX = 100;
 
-const invalidBody = () => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
-const invalidQuery = () => new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
-const conflict = () => new ProblemError({ type: 'sale-suspension-conflict', status: 409, title: '판매 승인 상태와 맞지 않습니다' });
+const invalidBody = () => new ProblemError({ type: 'invalid-body' });
+const invalidQuery = () => new ProblemError({ type: 'invalid-query' });
+const conflict = () => new ProblemError({ type: 'sale-suspension-conflict' });
 
 @Controller('internal/v1/events')
 @UseGuards(InternalToken401Guard)

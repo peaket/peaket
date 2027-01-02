@@ -9,21 +9,21 @@ import type { ExecuteCommand } from './execute-command.js';
 import { sendRevert } from './revert-command.js';
 import { isSettingCommand } from '../domain/setting-commands.js';
 
-const notPending = (): ProblemError => new ProblemError({ type: 'command-not-pending', status: 409, title: '승인 대기 중인 명령이 아닙니다' });
+const notPending = (): ProblemError => new ProblemError({ type: 'command-not-pending' });
 
 /** 저장소가 돌려준 '적용되지 않은' 결정을 Problem으로 바꾼다(404·409·403). 적용된 결정은 부르는 쪽이 다룬다 */
 export const fail = (d: Exclude<CommandDecision, { status: 'APPLIED' }>): never => {
-  if (d.status === 'NOT_FOUND') throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+  if (d.status === 'NOT_FOUND') throw new ProblemError({ type: 'not-found' });
   if (d.status === 'NOT_PENDING' || d.status === 'EXPIRED' || d.status === 'DUPLICATE') throw notPending();
-  if (d.status === 'ROLE_FORBIDDEN') throw new ProblemError({ type: 'command-role-forbidden', status: 403, title: '이 명령을 할 수 있는 역할이 아닙니다' });
-  throw new ProblemError({ type: 'command-requester-cannot-approve', status: 403, title: '요청한 분은 승인할 수 없습니다' });
+  if (d.status === 'ROLE_FORBIDDEN') throw new ProblemError({ type: 'command-role-forbidden' });
+  throw new ProblemError({ type: 'command-requester-cannot-approve' });
 };
 
 const reasonOf = (raw: string): string => {
   try {
     return normalizeReason(raw);
   } catch (e) {
-    if (e instanceof CommandInputRejected) throw new ProblemError({ type: 'invalid-command', status: 422, title: '명령 값이 올바르지 않습니다' });
+    if (e instanceof CommandInputRejected) throw new ProblemError({ type: 'invalid-command' });
     throw e;
   }
 };

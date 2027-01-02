@@ -29,10 +29,10 @@ export class GetPartnerSalesReport {
     try {
       row = await this.source.salesReport(eventId);
     } catch (e) {
-      if (e instanceof PartnerGoldFailure) throw new PartnerReportProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다', 60);
+      if (e instanceof PartnerGoldFailure) throw new PartnerReportProblem('dependency-unavailable', { retryAfterSeconds: 60 });
       throw e;
     }
-    if (!row?.isQualityOk) throw new PartnerReportProblem('sales-report-not-ready', 404, '공연 결과가 아직 없습니다');
+    if (!row?.isQualityOk) throw new PartnerReportProblem('sales-report-not-ready');
     return row;
   }
 }

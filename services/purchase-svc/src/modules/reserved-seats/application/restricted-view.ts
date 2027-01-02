@@ -9,7 +9,7 @@ type Marks = Pick<ReservedSeatCatalog, 'unmarkedViewSeatIds'>;
 export async function assertViewMarked(catalog: Marks, eventId: string, spots: readonly SeatSpot[]): Promise<void> {
   if (spots.length === 0) return;
   const unmarked = await catalog.unmarkedViewSeatIds(eventId, spots.map((s) => s.seatId));
-  if (unmarked.size > 0) throw new ReservedSeatProblem('restricted-view-not-marked', seatNamesOf(spots.filter((s) => unmarked.has(s.seatId)).map((s) => s.label)));
+  if (unmarked.size > 0) throw new ReservedSeatProblem('restricted-view-not-marked', { detail: seatNamesOf(spots.filter((s) => unmarked.has(s.seatId)).map((s) => s.label)) });
 }
 
 /** 시야 제한으로 유보했는데 좌석맵에 적지 않은 좌석. matches로 볼 좌석을 좁힌다 */

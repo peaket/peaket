@@ -62,7 +62,7 @@ export class ReviewImages {
     if (agreedFormat(head, q.file.type, q.file.name) === undefined) throw rejected('UNSUPPORTED_TYPE');
     // 값싼 형식 검사를 통과해 image-worker를 부르는 시도부터 센다(거절·실패 포함). 세고 넣는 일은 저장소가 한 트랜잭션으로 한다
     if (!(await this.d.store.beginImageUpload(q.accountId, now, now - HOUR_MS, REVIEW_IMAGE_UPLOAD_LIMIT_PER_HOUR))) {
-      throw new ProblemError({ type: 'review-image-limited', status: 429, title: '후기 사진을 너무 많이 올렸습니다', retryAfterSeconds: 60 });
+      throw new ProblemError({ type: 'review-image-limited', retryAfterSeconds: 60 });
     }
 
     const imageId = uuidv7(this.d.clock);
@@ -289,14 +289,14 @@ const isPixelCount = (n: number): boolean => Number.isSafeInteger(n) && n >= 1;
 const webp = (b: Uint8Array): boolean => b.length >= 12 && String.fromCharCode(...b.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...b.subarray(8, 12)) === 'WEBP';
 
 const rejected = (reason: ReviewImageRejectReason): ProblemError =>
-  new ProblemError({ type: 'review-image-rejected', status: 422, title: '후기 사진을 받을 수 없습니다', extensions: { reason } });
+  new ProblemError({ type: 'review-image-rejected', extensions: { reason } });
 
 const unavailable = (): ProblemError =>
-  new ProblemError({ type: 'review-image-unavailable', status: 503, title: '후기 사진을 잠시 확인할 수 없습니다', retryAfterSeconds: 30 });
+  new ProblemError({ type: 'review-image-unavailable', retryAfterSeconds: 30 });
 
 /** 악성 코드 검사가 아직 끝나지 않았다. 같은 사진을 60초 뒤 다시 올리면 검사 태그가 붙어 있을 수 있다 */
 const scanPending = (): ProblemError =>
-  new ProblemError({ type: 'review-image-unavailable', status: 503, title: '후기 사진을 잠시 확인할 수 없습니다', retryAfterSeconds: 60 });
+  new ProblemError({ type: 'review-image-unavailable', retryAfterSeconds: 60 });
 
 export const REVIEW_IMAGE_ROUTE_DEADLINE_MS = 90_000;
 export const REVIEW_IMAGE_MAX_BODY_BYTES = REVIEW_IMAGE_MAX_BYTES + REVIEW_IMAGE_ENVELOPE_BYTES;

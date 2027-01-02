@@ -22,7 +22,7 @@ const SCAN_MAX = 2_000;
 const isAfter = (i: AnyView, c: ApprovalListCursor): boolean => i.requestedAt < c.requestedAt || (i.requestedAt === c.requestedAt && i.approvalId < c.approvalId);
 const newestFirst = (a: AnyView, b: AnyView): number => (a.requestedAt === b.requestedAt ? (a.approvalId < b.approvalId ? 1 : -1) : a.requestedAt < b.requestedAt ? 1 : -1);
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+const notFound = () => new ProblemError({ type: 'not-found' });
 
 export class ApprovalRouter {
   constructor(
@@ -78,7 +78,7 @@ export class ApprovalRouter {
   }
 
   async create(input: LifecycleRequestInput, actor: OpsActor, idempotencyKey: string): Promise<Record<string, unknown>> {
-    if (!this.lifecycle) throw new ProblemError({ type: 'approval-link-unavailable', status: 503, title: '승인 업무 연결을 사용할 수 없습니다' });
+    if (!this.lifecycle) throw new ProblemError({ type: 'approval-link-unavailable' });
     return (await this.lifecycle.requestOnce(input, actor, idempotencyKey)) as unknown as Record<string, unknown>;
   }
 
@@ -135,7 +135,7 @@ export class ApprovalRouter {
   /** 남용 제한 승인은 시스템이 만들었으므로 철회할 요청자가 없다. 일반·계약·부정 예매 승인은 각 유스케이스가 철회 권한을 보고, 그 밖의 종류는 404다 */
   async withdraw(approvalId: string, actor: OpsActor, reason: string, ifMatch?: string): Promise<Record<string, unknown>> {
     // 시스템이 요청한 남용 제한 승인 업무는 철회할 요청자가 없다
-    if (this.abuse && (await this.abuse.exists(approvalId))) throw new ProblemError({ type: 'approval-self-not-allowed', status: 403, title: '요청자는 승인할 수 없습니다', detail: '요청자만 철회할 수 있습니다' });
+    if (this.abuse && (await this.abuse.exists(approvalId))) throw new ProblemError({ type: 'approval-self-not-allowed', detail: '요청자만 철회할 수 있습니다' });
     if (this.lifecycle && (await this.lifecycle.find(approvalId))) return (await this.lifecycle.withdraw(approvalId, actor, reason, ifMatch)) as unknown as Record<string, unknown>;
     if (await this.contracts.exists(approvalId)) return (await this.contracts.withdraw(approvalId, actor, reason)) as unknown as Record<string, unknown>;
     if (this.fraud && (await this.fraud.getApprovalOrNull(approvalId))) return await this.fraud.withdraw(approvalId, actor, reason);
@@ -144,7 +144,7 @@ export class ApprovalRouter {
 
   /** core-svc가 넘긴 양도 회수 소명(ADR-0623) */
   async receiveReclaimAppeal(approvalId: string, i: { appealId: string; accountId: string; submittedAt: string }): Promise<{ result: string }> {
-    if (!this.lifecycle) throw new ProblemError({ type: 'approval-link-unavailable', status: 503, title: '승인 업무 연결을 사용할 수 없습니다' });
+    if (!this.lifecycle) throw new ProblemError({ type: 'approval-link-unavailable' });
     return this.lifecycle.receiveReclaimAppeal(approvalId, i);
   }
 

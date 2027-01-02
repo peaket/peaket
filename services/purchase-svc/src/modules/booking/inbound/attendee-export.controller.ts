@@ -1,6 +1,6 @@
 // 받는 층: core-svc export가 예매자 명단을 읽는 내부 HTTP(A2-03). 결제 완료·SOLD 좌석만 돌려준다.
-import { BadRequestException, Controller, Get, Inject, Param, Query, UseGuards } from '@nestjs/common';
-import { ContractRouteSchema, InternalTokenGuard, Roles } from '@peaket/platform';
+import { Controller, Get, Inject, Param, Query, UseGuards } from '@nestjs/common';
+import { ContractRouteSchema, InternalTokenGuard, Roles, parseRequestPart } from '@peaket/platform';
 import { z } from 'zod';
 
 export const ATTENDEE_READER = Symbol('purchase.AttendeeReader');
@@ -33,8 +33,7 @@ export class AttendeeExportController {
   @Get(':eventId/attendees')
   @ContractRouteSchema({ responses: { 200: Page } })
   async list(@Param('eventId') eventId: string, @Query() raw: unknown) {
-    const q = QuerySchema.safeParse(raw);
-    if (!q.success) throw new BadRequestException('조회 조건이 올바르지 않습니다');
-    return this.reader.list(eventId, q.data.limit, q.data.cursor);
+    const q = parseRequestPart(QuerySchema, 'querystring', raw);
+    return this.reader.list(eventId, q.limit, q.cursor);
   }
 }

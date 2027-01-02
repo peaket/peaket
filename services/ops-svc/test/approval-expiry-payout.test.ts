@@ -28,7 +28,7 @@ const alerts: Record<string, unknown>[] = [];
 
 class TestReauth {
   async verify(token: string | undefined, o: { sessionId: string; act: 'APPROVAL' }) {
-    if (token !== 'approval-token') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (token !== 'approval-token') throw new ProblemError({ type: 'reauth-required' });
     return { accountId: tokenAccount.get(o.sessionId) ?? '', factors: ['password', 'totp', 'passkey'] };
   }
 }
@@ -76,7 +76,7 @@ class FakePayments implements PayoutPaymentClient {
   async approveBatch(batchId: string, _approvalId: string, payeeDigest?: string) {
     this.calls.push('approve');
     this.approvalDigests.push(payeeDigest);
-    if (this.rejectApproval) throw new ProblemError({ type: 'payout-batch-payee-mismatch', status: 409, title: '지급 대상이 바뀌었습니다' });
+    if (this.rejectApproval) throw new ProblemError({ type: 'payout-batch-payee-mismatch' });
     return { ...this.batches.find((b) => b.batchId === batchId)!, status: 'APPROVED' };
   }
   async executeBatch(batchId: string) {
@@ -89,7 +89,7 @@ class FakePayments implements PayoutPaymentClient {
   }
   async expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }) {
     this.calls.push('expire');
-    if (this.rejectExpire) throw new ProblemError({ type: 'payout-batch-not-expellable', status: 409, title: '만료할 수 없는 묶음입니다' });
+    if (this.rejectExpire) throw new ProblemError({ type: 'payout-batch-not-expellable', detail: '만료할 수 없는 묶음입니다' });
     this.expired.push({ batchId, input });
     const b = this.batches.find((x) => x.batchId === batchId);
     if (b) b.status = 'EXPIRED';

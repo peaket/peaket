@@ -4,7 +4,7 @@
 // 응답은 JSON뿐이고 캐시하지 않는다(ASVS 3.2.1·14.3.2). 응답 스키마 표시(@ContractRouteSchema responses)는 스키마에 없는 칸을 내보내지 않는다(ASVS 15.3.1).
 import { Controller, Get, HttpCode, Param, Post, Res } from '@nestjs/common';
 import { QueueVerificationAppealReceipt, QueueVerificationResult, QueueVerificationState, QueueVerificationSubmitRequest } from '@peaket/contracts/openapi/model';
-import { ContractBody, ContractRouteSchema, CurrentPrincipal, type Principal, ProblemError, RequestValidationError, Roles } from '@peaket/platform';
+import { ContractBody, ContractRouteSchema, CurrentPrincipal, type Principal, ProblemError, RequestValidationError, Roles, type ProblemType } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import type { z } from 'zod';
 import { QueueStoreUnavailable } from '../../entry/index.js';
@@ -32,17 +32,17 @@ const SubmitBody = QueueVerificationSubmitRequest.superRefine((b, ctx) => {
 /** Redis 키의 해시 태그 안에 들어가는 값(회차 ID·pid)의 모양 */
 const KEY_PART = /^[A-Za-z0-9_-]{1,64}$/;
 
-const PROBLEM: Record<Exclude<VerificationErrorCode, 'INVALID' | 'APPEAL_NOT_FOUND' | 'CASE_CONFLICT'>, { status: number; type: string; title: string; extensions?: Record<string, unknown> }> = {
-  NOT_FOUND: { status: 404, type: 'queue-not-found', title: '이 회차의 대기열이 열리지 않았습니다' },
-  ENTRY_NOT_FOUND: { status: 404, type: 'queue-entry-not-found', title: '이 회차에 대기 참여가 없습니다' },
-  NOT_VERIFYING: { status: 409, type: 'not-verifying', title: '추가 검증 중인 대기표가 아닙니다' },
-  SALE_ENDED: { status: 410, type: 'sale-ended', title: '판매 시간이 끝났습니다' },
+const PROBLEM: Record<Exclude<VerificationErrorCode, 'INVALID' | 'APPEAL_NOT_FOUND' | 'CASE_CONFLICT'>, { type: ProblemType; extensions?: Record<string, unknown> }> = {
+  NOT_FOUND: { type: 'queue-not-found' },
+  ENTRY_NOT_FOUND: { type: 'queue-entry-not-found' },
+  NOT_VERIFYING: { type: 'not-verifying' },
+  SALE_ENDED: { type: 'sale-ended' },
   // 이의 기각으로 끝난 대기 참여: 새 type 없이 확장 칸으로 '기각' 문구를 고르게 한다(ADR-0259 결정 4)
-  BLOCKED: { status: 410, type: 'queue-ticket-removed', title: '이 대기표는 더 쓸 수 없습니다', extensions: { removeReason: 'BLOCKED' } },
-  SUBMIT_LIMITED: { status: 429, type: 'verification-submit-limited', title: '확인을 너무 많이 시도했습니다. 잠시 뒤 다시 시도해 주세요' },
-  UNAVAILABLE: { status: 503, type: 'dependency-unavailable', title: '의존 서비스를 잠시 쓸 수 없습니다' },
-  PUBLISH_FAILED: { status: 503, type: 'dependency-unavailable', title: '의존 서비스를 잠시 쓸 수 없습니다' },
-  IDENTITY_VERIFICATION_REQUIRED: { status: 403, type: 'identity-verification-required', title: '휴대폰 본인확인을 먼저 해 주세요' },
+  BLOCKED: { type: 'queue-ticket-removed', extensions: { removeReason: 'BLOCKED' } },
+  SUBMIT_LIMITED: { type: 'verification-submit-limited' },
+  UNAVAILABLE: { type: 'dependency-unavailable' },
+  PUBLISH_FAILED: { type: 'dependency-unavailable' },
+  IDENTITY_VERIFICATION_REQUIRED: { type: 'identity-verification-required' },
 };
 
 async function problem<T>(p: () => Promise<T>): Promise<T> {
@@ -55,7 +55,7 @@ async function problem<T>(p: () => Promise<T>): Promise<T> {
       if (def) throw new ProblemError({ ...def, ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}) });
     }
     // 대기열 Redis 일시 장애는 503과 짧은 Retry-After(1초 [가정])다(진입·입장 확정과 같다)
-    if (e instanceof QueueStoreUnavailable) throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 1, cause: e });
+    if (e instanceof QueueStoreUnavailable) throw new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: 1, cause: e });
     throw e;
   }
 }

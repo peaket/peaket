@@ -56,7 +56,7 @@ export class NoticeViewController {
   @ContractRouteSchema({ responses: { 200: NoticeView } })
   async get(@Param('orderId') orderId: string): Promise<BookingNoticeView> {
     const view = await this.reader?.get(orderId);
-    if (!view) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+    if (!view) throw new ProblemError({ type: 'not-found' });
     return view;
   }
 
@@ -65,7 +65,7 @@ export class NoticeViewController {
   @ContractRouteSchema({ responses: { 200: Cancellations } })
   async cancellations(@Param('orderId') orderId: string): Promise<{ items: OrderCancellationView[] }> {
     const items = await this.reader?.cancellations?.(orderId);
-    if (!items) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+    if (!items) throw new ProblemError({ type: 'not-found' });
     return { items: [...items] };
   }
 }

@@ -19,12 +19,12 @@ const PG_CHECK_SOURCE = 'payment-svc:CheckEventPgAssignment';
 
 // 제목은 openapi x-peaket-problem-types 목록 그대로다(PRF192)
 export const onsaleWindowUnavailable = (): ProblemError =>
-  new ProblemError({ type: 'onsale-window-unavailable', status: 503, title: '온세일 윈도우를 지금 확인할 수 없습니다', retryAfterSeconds: RETRY_AFTER_SECONDS });
+  new ProblemError({ type: 'onsale-window-unavailable', retryAfterSeconds: RETRY_AFTER_SECONDS });
 export const pgCheckUnavailable = (): ProblemError =>
-  new ProblemError({ type: 'pg-check-unavailable', status: 503, title: '결제사 지정을 지금 확인할 수 없습니다', retryAfterSeconds: RETRY_AFTER_SECONDS });
-const inOnsaleWindowProblem = (): ProblemError => new ProblemError({ type: 'command-out-of-range', status: 422, title: '안전 허용 범위 밖의 명령입니다', detail: 'onsaleWindow' });
+  new ProblemError({ type: 'pg-check-unavailable', retryAfterSeconds: RETRY_AFTER_SECONDS });
+const inOnsaleWindowProblem = (): ProblemError => new ProblemError({ type: 'command-out-of-range', detail: 'onsaleWindow' });
 const sameProvider = (v: NonNullable<PgAssignmentVerdict['conflict']>): ProblemError =>
-  new ProblemError({ type: 'pg-fallback-same-provider', status: 422, title: '대체 결제사가 기본 결제사와 같은 하위 결제사를 거칩니다', detail: `${v.subProvider}:${v.reason}` });
+  new ProblemError({ type: 'pg-fallback-same-provider', detail: `${v.subProvider}:${v.reason}` });
 
 class DeadlineExceeded extends Error {
   constructor() {

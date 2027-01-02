@@ -1,9 +1,9 @@
 // 실행하지 않고 승인을 닫는 일: 반려·철회·만료(F-04-13). 승인 상태와 사건·기록·감사를 한 번에 쓰고, 반려·만료면 그 뒤 양도 잠금을 푼다.
 // 정본: docs/features/forensic-replay.md §6.7.4~§6.7.8, docs/features/transfer-refund.md §7.4.
+import { ProblemError } from '@peaket/platform';
 import type { FraudApprovalStatus } from '../domain/fraud-action.js';
 import { nextSeqOf, type FraudCaseEventRecord, type FraudCaseRecord } from '../domain/investigation.js';
 import type { FraudApprovalRecord } from '../domain/ports.js';
-import { bareProblem } from './bare-problem.js';
 import type { FraudActionActor, FraudActionsDeps } from './fraud-action-deps.js';
 import type { FraudApproverChecks } from './fraud-approver-checks.js';
 import { clone } from './fraud-case-changes.js';
@@ -16,9 +16,9 @@ const DECIDABLE: readonly FraudApprovalStatus[] = ['PENDING_APPROVAL', 'FAILED']
 /** 승인 업무와 그 사건. 하나라도 없으면 404 */
 export async function approvalWithCase(d: Pick<FraudActionsDeps, 'approvals' | 'store'>, approvalId: string): Promise<{ r: FraudApprovalRecord; c: FraudCaseRecord }> {
   const r = await d.approvals.get(approvalId);
-  if (!r) throw bareProblem('not-found', 404, '승인 업무를 찾을 수 없습니다');
+  if (!r) throw new ProblemError({ type: 'not-found', detail: '승인 업무를 찾을 수 없습니다' });
   const c = await d.store.getCase(r.caseId);
-  if (!c) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');
+  if (!c) throw new ProblemError({ type: 'not-found', detail: '사건을 찾을 수 없습니다' });
   return { r, c };
 }
 
@@ -45,9 +45,9 @@ export class FraudApprovalClosing {
   async assertDecidable(r: FraudApprovalRecord, c: FraudCaseRecord, nowMs: number): Promise<void> {
     if (nowMs >= r.dueAtMs) {
       await this.expireApproval(r, c, nowMs);
-      throw bareProblem('approval-not-pending', 409, '승인 기한이 지났습니다');
+      throw new ProblemError({ type: 'approval-not-pending', detail: '승인 기한이 지났습니다' });
     }
-    if (!DECIDABLE.includes(r.status)) throw bareProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
+    if (!DECIDABLE.includes(r.status)) throw new ProblemError({ type: 'approval-not-pending' });
   }
 
   async reject(requestedId: string, actor: FraudActionActor & { accountId: string }, reason: string): Promise<Record<string, unknown>> {
@@ -58,9 +58,9 @@ export class FraudApprovalClosing {
     await this.assertDecidable(r, c, nowMs);
     if (actor.accountId === r.requestedBy || !(await this.approvers.eligible(actor.accountId, actor.role))) {
       await this.approvers.denied(actor, r, c, 'FRAUD_ACTION_REJECT');
-      throw bareProblem('fraud-approver-ineligible', 403, actor.accountId === r.requestedBy ? '요청자는 반려할 수 없습니다' : '승인할 수 없는 사람입니다');
+      throw new ProblemError({ type: 'fraud-approver-ineligible', detail: actor.accountId === r.requestedBy ? '요청자는 반려할 수 없습니다' : '승인할 수 없는 사람입니다' });
     }
-    if (reason.trim() === '') throw bareProblem('approval-reason-required', 422, '반려 이유가 필요합니다');
+    if (reason.trim() === '') throw new ProblemError({ type: 'approval-reason-required', detail: '반려 이유가 필요합니다' });
     const next = closedCase(c, statusAfterClosing(r, c), 'REJECTED', actor.accountId, nowMs);
     const approvalEvent: FraudCaseEventRecord = { seq: nextSeqOf(next.next), kind: 'ACTION_REJECTED', actorId: actor.accountId, note: reason, detail: { approvalId, reason, reasonKind: 'REJECTED' }, occurredAtMs: nowMs };
     const out = await this.d.approvals.setStatus({
@@ -73,7 +73,7 @@ export class FraudApprovalClosing {
       nowMs,
       case: { next: { ...next.next, events: [...next.next.events, approvalEvent] }, expectedVersion: c.version, events: [...next.events, approvalEvent], audit: { recordType: 'ADMIN_DATA_ACCESS', recordId: r.caseId, payload: { action: 'FRAUD_ACTION_REJECTED', approvalId, approverId: actor.accountId }, nowMs } },
     });
-    if (!out.ok) throw bareProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
+    if (!out.ok) throw new ProblemError({ type: 'approval-not-pending' });
     try {
       await releaseLocks(this.d, r.caseId, r.eventId, r.accountIds, actor.accountId, 'ACTION_CLOSED');
     } catch {
@@ -85,11 +85,11 @@ export class FraudApprovalClosing {
   async withdraw(requestedId: string, actor: FraudActionActor & { accountId: string }, reason: string): Promise<Record<string, unknown>> {
     const nowMs = this.d.now();
     const r = await this.d.approvals.get(requestedId);
-    if (!r) throw bareProblem('not-found', 404, '승인 업무를 찾을 수 없습니다');
+    if (!r) throw new ProblemError({ type: 'not-found', detail: '승인 업무를 찾을 수 없습니다' });
     const { approvalId } = r;
-    if (actor.accountId !== r.requestedBy) throw bareProblem('fraud-approver-ineligible', 403, '요청자만 철회할 수 있습니다');
+    if (actor.accountId !== r.requestedBy) throw new ProblemError({ type: 'fraud-approver-ineligible', detail: '요청자만 철회할 수 있습니다' });
     const c = await this.d.store.getCase(r.caseId);
-    if (!c) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');
+    if (!c) throw new ProblemError({ type: 'not-found', detail: '사건을 찾을 수 없습니다' });
     await this.assertDecidable(r, c, nowMs);
     const next = closedCase(c, statusAfterClosing(r, c), 'WITHDRAWN', actor.accountId, nowMs);
     const approvalEvent: FraudCaseEventRecord = { seq: nextSeqOf(next.next), kind: 'ACTION_REJECTED', actorId: actor.accountId, note: reason, detail: { approvalId, reason, closeReason: 'WITHDRAWN' }, occurredAtMs: nowMs };
@@ -106,7 +106,7 @@ export class FraudApprovalClosing {
         audit: { recordType: 'ADMIN_DATA_ACCESS', recordId: r.caseId, payload: { action: 'FRAUD_ACTION_WITHDRAWN', approvalId, requesterId: actor.accountId }, nowMs },
       },
     });
-    if (!out.ok) throw bareProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
+    if (!out.ok) throw new ProblemError({ type: 'approval-not-pending' });
     return this.views.approvalView((await this.d.approvals.get(approvalId))!, (await this.d.store.getCase(r.caseId)) ?? next.next);
   }
 

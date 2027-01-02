@@ -36,8 +36,7 @@ function reject(e: unknown): never {
   if (e instanceof BotReviewProblem) {
     throw new ProblemError({
       type: e.type,
-      status: e.status,
-      title: e.message,
+      detail: e.message,
       ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}),
     });
   }

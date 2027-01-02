@@ -16,8 +16,8 @@ export const OpsWidgetQuery = z.object({
   to: z.string().datetime({ offset: true }).optional(),
 });
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다', detail: '없는 위젯 키입니다' });
-const badRange = () => new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: 'from·to 범위가 올바르지 않습니다' });
+const notFound = () => new ProblemError({ type: 'not-found', detail: '없는 위젯 키입니다' });
+const badRange = () => new ProblemError({ type: 'invalid-query', detail: 'from·to 범위가 올바르지 않습니다' });
 
 @Controller('v1/ops/widgets')
 export class OpsWidgetsController {

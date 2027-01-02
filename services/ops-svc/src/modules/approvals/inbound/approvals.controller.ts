@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { ApprovalRouter } from '../application/approval-router.js';
 import type { OpsActor } from '../../payouts/index.js';
 import { clientIpOf } from '../../fan-lookup/index.js';
-import { bareProblem, rememberRequestSource } from '../../investigations/index.js';
+import { rememberRequestSource } from '../../investigations/index.js';
 
 const ApprovalParams = z.object({ approvalId: z.string().min(1).max(64) });
 const RejectBody = z.object({ reason: z.string().min(1).max(2_000) }).strict();
@@ -42,7 +42,7 @@ const ApprovalPage = z.object({ items: z.array(ApprovalView), nextCursor: z.stri
 
 const actorOf = (me: Principal): OpsActor => ({ accountId: me.accountId, sessionId: me.sessionId, role: me.role ?? 'operator' });
 const bad = (title: string): never => {
-  throw new ProblemError({ type: 'invalid-query', status: 400, title });
+  throw new ProblemError({ type: 'invalid-query', detail: title });
 };
 const num = (v: string | undefined, fallback: number): number => {
   const n = Number(v ?? fallback);
@@ -91,9 +91,9 @@ export class ApprovalsController {
   @ContractRouteSchema({ responses: { 201: ApprovalView } })
   async create(@Body() raw: unknown, @Headers('idempotency-key') idempotencyKey: string | undefined, @CurrentPrincipal() me: Principal) {
     const body = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-    if (body.kind === 'FRAUD_ACTION') throw bareProblem('fraud-action-requires-case-request', 422, 'FRAUD_ACTION은 사건 조치 요청 경로로만 만듭니다');
+    if (body.kind === 'FRAUD_ACTION') throw new ProblemError({ type: 'fraud-action-requires-case-request' });
     const parsed = CreateBody.safeParse(body);
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body' });
     const key = parseIdempotencyKey(idempotencyKey);
     if (!key) throw idempotencyKeyInvalid();
     return this.router.create(parsed.data, actorOf(me), key);
@@ -108,7 +108,7 @@ export class ApprovalsController {
     rememberRequestSource(clientIpOf(request));
     const token = request.headers['x-reauth-token'];
     const parsed = DecisionBody.safeParse(raw ?? {});
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body' });
     const data = parsed.data;
     return this.router.approve(params.approvalId, actorOf(me), typeof token === 'string' ? token : undefined, data.reason, ifMatchOf(request), {
       ...(data.excludeAccountIds ? { excludeAccountIds: data.excludeAccountIds } : {}),

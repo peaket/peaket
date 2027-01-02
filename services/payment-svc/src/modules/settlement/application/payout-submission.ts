@@ -101,10 +101,10 @@ export class PayoutSubmission {
   async recordPortoneExecution(batchId: string, bulkPayoutId: string): Promise<ReturnType<typeof payoutBatchView>> {
     return guard(async () => {
       const id = bulkPayoutId.trim();
-      if (id === '' || id.length > BULK_PAYOUT_ID_MAX) throw new SettlementProblem('invalid-query', 400, `일괄 지급 ID는 1~${BULK_PAYOUT_ID_MAX}자입니다`);
+      if (id === '' || id.length > BULK_PAYOUT_ID_MAX) throw new SettlementProblem('invalid-query', { detail: `일괄 지급 ID는 1~${BULK_PAYOUT_ID_MAX}자입니다` });
       const b = await this.d.store.findPayoutBatch(batchId);
       if (!b) return this.#refusePortoneExecution(batchId, id, undefined);
-      if (b.pg !== 'PORTONE') throw new SettlementProblem('payout-batch-not-portone', 409, '포트원 지급 묶음이 아닙니다');
+      if (b.pg !== 'PORTONE') throw new SettlementProblem('payout-batch-not-portone');
       // 같은 ID의 되풀이는 묶음 상태와 상관없이 지금 묶음을 그대로 준다
       if (b.portoneBulkPayoutId === id) return payoutBatchView(b);
       const now = this.#now();
@@ -136,12 +136,12 @@ export class PayoutSubmission {
       alertRequests: [{ eventKey, kind: PORTONE_ALERT.withdrawalUnmatched, severity: 'SEV2', sourceId: target, createdAt: now, requestedAt: null, refusedCount: 0, failedAt: null, lastRefusal: null }],
     });
     if (!out.ok) throw new Error('포트원 실행 기록 거절의 흔적을 쓰지 못했다');
-    throw new SettlementProblem(recorded !== null ? 'settlement-state-conflict' : 'payout-batch-not-approved', 409, PORTONE_EXECUTION_REFUSED_TITLE);
+    throw new SettlementProblem(recorded !== null ? 'settlement-state-conflict' : 'payout-batch-not-approved', { detail: PORTONE_EXECUTION_REFUSED_TITLE });
   }
 
   async #assertNoSaleSuspension(statements: readonly StatementRecord[]): Promise<void> {
     const suspended = await suspendedEventIds(this.d.saleSuspensions, statements);
-    if (suspended.size > 0) throw new SettlementProblem('payout-sale-suspended', 409, '판매 중지된 공연의 정산서가 있어 지급할 수 없습니다');
+    if (suspended.size > 0) throw new SettlementProblem('payout-sale-suspended', { detail: '판매 중지된 공연의 정산서가 있어 지급할 수 없습니다' });
   }
 
   /**
@@ -152,9 +152,9 @@ export class PayoutSubmission {
     return guard(async () => {
       const b = await this.d.store.findPayoutBatch(batchId);
       if (!b) throw notFound();
-      if (b.status !== 'APPROVED') throw new SettlementProblem('payout-batch-not-approved', 409, '승인된 지급 묶음이 아닙니다');
+      if (b.status !== 'APPROVED') throw new SettlementProblem('payout-batch-not-approved');
       // 승인 기록을 거치지 않고 APPROVED가 된 묶음은 실행하지 않는다(승인 ID가 없으면 승인 근거가 없다).
-      if (!b.approvalId) throw new SettlementProblem('payout-batch-not-approved', 409, '승인 업무 ID가 없는 지급 묶음입니다');
+      if (!b.approvalId) throw new SettlementProblem('payout-batch-not-approved', { detail: '승인 업무 ID가 없는 지급 묶음입니다' });
       return payoutBatchView((await this.#deferForOnsale(b, this.#now())) ?? (await this.#submitBatch(b, { checkPayeeDigest: true })));
     });
   }
@@ -220,20 +220,20 @@ export class PayoutSubmission {
    */
   async #submitBatch(b: PayoutBatchRecord, options: { checkPayeeDigest?: boolean } = {}): Promise<PayoutBatchRecord> {
     const boundStatements = await this.d.store.listStatementsByBatch(b.batchId);
-    if (boundStatements.length === 0) throw new SettlementProblem('payout-batch-empty', 409, '지급할 확정 정산서가 없습니다');
+    if (boundStatements.length === 0) throw new SettlementProblem('payout-batch-empty');
     // 승인 뒤 판매가 중지됐을 수 있다. 결제사에 요청하기 직전에 다시 확인하고, 하나라도 중지면 멈춘다(ADR-0123).
     await this.#assertNoSaleSuspension(boundStatements);
     const gateway = this.d.gateways.find((g) => g.pg === b.pg);
-    if (!gateway) throw new SettlementProblem('payout-gateway-unavailable', 503, '지급대행을 아직 시작할 수 없습니다');
+    if (!gateway) throw new SettlementProblem('payout-gateway-unavailable');
     const now = this.#now();
     const boundTotal = boundStatements.reduce((total, s) => total + s.payoutAmount, 0);
-    if (boundTotal !== b.totalAmount) throw new SettlementProblem('payout-batch-amount-mismatch', 409, '승인한 지급 금액과 정산서 합계가 다릅니다');
+    if (boundTotal !== b.totalAmount) throw new SettlementProblem('payout-batch-amount-mismatch');
     if (options.checkPayeeDigest) await assertPayeeDigest(this.d.store, b);
     // 포트원 플랫폼이 켜진 갈래(PortonePlatformPayoutGateway는 전송을 들고 있다, F-07-7 I-07)
     if (b.pg === 'PORTONE' && this.d.portone && 'transport' in gateway) return this.#submitPortonePlatform(b, this.d.portone, boundStatements, now);
     const payouts = await this.#startPayouts(b, boundStatements, now);
     const live = livePayouts(payouts);
-    if (b.pg === 'TOSS' ? !sendable(b.batchId, boundStatements, payouts) : sum(live) !== b.totalAmount) throw new SettlementProblem('payout-batch-amount-mismatch', 409, '승인한 지급 금액과 정산서 합계가 다릅니다');
+    if (b.pg === 'TOSS' ? !sendable(b.batchId, boundStatements, payouts) : sum(live) !== b.totalAmount) throw new SettlementProblem('payout-batch-amount-mismatch');
     if (b.pg !== 'TOSS') return this.#submitManual(b, await gateway.submit({ batch: b, payouts }), boundStatements, now);
     return this.#submitToss(b, gateway, live, boundStatements, now);
   }
@@ -299,7 +299,7 @@ export class PayoutSubmission {
     for (const { promoterId } of confirmed) {
       if (partnerIds.has(promoterId)) continue;
       const partner = await this.d.store.findPortonePartner(promoterId);
-      if (!partner) throw new SettlementProblem('payout-gateway-unavailable', 503, '포트원 파트너 등록이 없는 정산서가 있어 실행할 수 없습니다');
+      if (!partner) throw new SettlementProblem('payout-gateway-unavailable', { detail: '포트원 파트너 등록이 없는 정산서가 있어 실행할 수 없습니다' });
       partnerIds.set(promoterId, partner.portonePartnerId);
     }
     const payouts = await this.#startPayouts(b, confirmed, now);
@@ -320,8 +320,8 @@ export class PayoutSubmission {
       await transport.createManualTransfer({ transferId: s.statementId, partnerId, amount: s.payoutAmount, settlementDate: b.payoutDate });
     } catch (e) {
       const kind = typeof e === 'object' && e !== null && 'kind' in e ? (e as { kind: unknown }).kind : undefined;
-      if (kind === 'REJECTED') throw new SettlementProblem('portone-transfer-conflict', 502, '포트원 수기 정산건이 정산서와 맞지 않습니다');
-      throw new SettlementProblem('payout-gateway-unavailable', 503, '포트원 수기 정산건을 만들지 못했습니다');
+      if (kind === 'REJECTED') throw new SettlementProblem('portone-transfer-conflict');
+      throw new SettlementProblem('payout-gateway-unavailable', { detail: '포트원 수기 정산건을 만들지 못했습니다' });
     }
     const now = this.#now();
     const audit = statementAudit(this.d.clock, s.statementId, s.status, 'SCHEDULED', 'portone-transfer-created', 'system', now);
@@ -538,7 +538,7 @@ export class PayoutSubmission {
   /** 보낼 지급 건을 요청으로 나눈다. 답을 모르는 요청을 처음 보낸 그대로 다시 만들 수 없으면 보내지 않고 409다(ADR-0568) */
   #requestsOf(pending: readonly PayoutRecord[], fallbackDate: string, now: Date): TossPayoutRequestGroup[] {
     const requests = tossPayoutRequests(pending, fallbackDate, now);
-    if (requests === undefined) throw new SettlementProblem('payout-not-retryable', 409, '답을 모르는 지급 요청을 처음 보낸 그대로 다시 보낼 수 없습니다. 결제사 관리자 화면에서 참조 번호를 확인해 주세요');
+    if (requests === undefined) throw new SettlementProblem('payout-not-retryable', { detail: '답을 모르는 지급 요청을 처음 보낸 그대로 다시 보낼 수 없습니다. 결제사 관리자 화면에서 참조 번호를 확인해 주세요' });
     return requests;
   }
 

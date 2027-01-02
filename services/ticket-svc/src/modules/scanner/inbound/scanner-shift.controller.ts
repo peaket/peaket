@@ -16,7 +16,7 @@ import {
 
 export function scannerSessionContextOf(me: Principal): ScannerSessionContext {
   if (!me.eventId || !me.deviceId || !me.assignmentId || me.staffValidFromMs === undefined || me.staffValidUntilMs === undefined || (me.role !== 'gate_staff' && me.role !== 'gate_lead')) {
-    throw new ProblemError({ type: 'scanner-auth-unavailable', status: 503, title: '스캐너 기기·세션을 확인하지 못했습니다', retryAfterSeconds: 1 });
+    throw new ProblemError({ type: 'scanner-auth-unavailable', retryAfterSeconds: 1 });
   }
   return {
     accountId: me.accountId,
@@ -33,11 +33,11 @@ export function scannerSessionContextOf(me: Principal): ScannerSessionContext {
 
 export function rejectShift(e: unknown): never {
   if (e instanceof ScannerShiftInputError) throw new RequestValidationError(`스캐너 근무 준비 입력이 올바르지 않습니다: ${e.code}`);
-  if (e instanceof ScannerPlacementMissing) throw new ProblemError({ type: 'no-placement', status: 409, title: '배치되지 않은 기기입니다' });
-  if (e instanceof ScannerDeviceNotFound) throw new ProblemError({ type: 'device-unregistered', status: 403, title: '등록되지 않은 스캐너 기기입니다' });
-  if (e instanceof ScannerPlacementDeviceInactive || e instanceof ScannerDeviceInactive) throw new ProblemError({ type: 'device-revoked', status: 403, title: '폐기된 스캐너 기기입니다' });
-  if (e instanceof ScannerPlacementForbidden) throw new ProblemError({ type: 'other-partner-device', status: 403, title: '다른 파트너사의 기기입니다' });
-  if (e instanceof ScannerPlacementPolicyUnavailable) throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 1 });
+  if (e instanceof ScannerPlacementMissing) throw new ProblemError({ type: 'no-placement' });
+  if (e instanceof ScannerDeviceNotFound) throw new ProblemError({ type: 'device-unregistered' });
+  if (e instanceof ScannerPlacementDeviceInactive || e instanceof ScannerDeviceInactive) throw new ProblemError({ type: 'device-revoked' });
+  if (e instanceof ScannerPlacementForbidden) throw new ProblemError({ type: 'other-partner-device' });
+  if (e instanceof ScannerPlacementPolicyUnavailable) throw new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: 1 });
   throw e;
 }
 

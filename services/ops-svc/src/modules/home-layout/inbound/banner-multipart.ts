@@ -31,5 +31,5 @@ export async function readBannerUploadForm(request: FastifyRequest): Promise<Ban
 /** safelisted가 아닌 머리를 요구한다(multipart는 Content-Type이 safelisted라 교차 출처 위조를 막지 못한다) */
 export function requireXRequestedWith(request: FastifyRequest): void {
   const v = request.headers['x-requested-with'];
-  if (typeof v !== 'string' || v.trim() === '') throw new RequestValidationError('X-Requested-With 머리가 없다');
+  if (typeof v !== 'string' || v.trim() === '') throw new RequestValidationError('X-Requested-With 머리가 없다', [{ header: 'x-requested-with', code: 'missing' }]);
 }

@@ -54,16 +54,15 @@ export interface DownloadedDocument {
   readonly contentType: string;
 }
 
-const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const invalidBody = (detail: string): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail });
-const emergencyClosed = (): ProblemError => new ProblemError({ type: 'data-request-state-conflict', status: 409, title: '지금 자료 요청 상태에서는 할 수 없습니다', detail: '긴급 요청이 닫혀 있습니다(전기통신사업자 지위 확인 전)' });
+const notFound = (): ProblemError => new ProblemError({ type: 'not-found' });
+const invalidBody = (detail: string): ProblemError => new ProblemError({ type: 'invalid-body', detail });
+const emergencyClosed = (): ProblemError => new ProblemError({ type: 'data-request-state-conflict', detail: '긴급 요청이 닫혀 있습니다(전기통신사업자 지위 확인 전)' });
 const notReady = (scanStatus: string): ProblemError =>
   new ProblemError({
     type: 'compliance-document-not-ready',
-    status: 409,
-    title: scanStatus === 'THREAT' ? '악성 코드가 발견되어 내려받기를 막았습니다' : '악성 코드 검사가 아직 끝나지 않았습니다',
+    detail: scanStatus === 'THREAT' ? '악성 코드가 발견되어 내려받기를 막았습니다' : '악성 코드 검사가 아직 끝나지 않았습니다',
   });
-const storageUnavailable = (): ProblemError => new ProblemError({ type: 'compliance-document-storage-unavailable', status: 503, title: '법정 원본 저장소를 쓸 수 없습니다', retryAfterSeconds: 5 });
+const storageUnavailable = (): ProblemError => new ProblemError({ type: 'compliance-document-storage-unavailable', retryAfterSeconds: 5 });
 
 const sha256Of = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const emit = async (audit: ComplianceAudit, input: Parameters<NonNullable<ComplianceAudit['event']>>[0]): Promise<void> => {
@@ -85,7 +84,7 @@ export class ComplianceDocuments {
 
     const fileName = sanitizeFileName(form.fileName ?? 'upload.pdf');
     const rejection = validatePdfUpload({ name: form.fileName ?? '', bytes: form.bytes });
-    if (rejection) throw new ProblemError({ type: rejection.type, status: rejection.status, title: rejection.title, ...(rejection.detail ? { detail: rejection.detail } : {}) });
+    if (rejection) throw new ProblemError({ type: rejection });
 
     const now = this.d.clock.now();
     const documentId = uuidv7(this.d.clock);

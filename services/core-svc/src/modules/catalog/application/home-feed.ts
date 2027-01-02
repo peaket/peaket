@@ -66,13 +66,7 @@ function sourceUnavailable(
 ): ProblemError {
   safeWarn(logger, { event: 'home_feed_source_failed', source, err: errName(cause) }, '홈 피드 검색 문서를 읽지 못했다');
   safeMetric(() => metrics?.failed(source));
-  return new ProblemError({
-    type: 'dependency-unavailable',
-    status: 503,
-    title: '의존 서비스를 잠시 쓸 수 없습니다',
-    retryAfterSeconds: 1,
-    cause,
-  });
+  return new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: 1, cause });
 }
 
 function dedupe(ids: readonly string[]): string[] {
