@@ -252,7 +252,7 @@ test('CIS ② ⓐ node 잡에는 통합 시험과 그 앞 의존 빌드가 없�
     'pnpm exec turbo run typecheck --filter=@peaket/core-svc',
     // payment-svc만 바뀌어도 정산 사건의 꼴을 대조하는 core-svc 단위 시험이 돈다(PS-01~PS-04, ADR-0517)
     'pnpm exec turbo run test --filter=@peaket/core-svc',
-    'pnpm exec turbo run typecheck test build',
+    'pnpm exec turbo run typecheck test build --concurrency=4',
   ]) {
     assert.ok(linesOf(job.steps[turbo]).includes(l), `turbo 단계에 '${l}'가 없다`);
   }

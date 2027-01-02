@@ -80,7 +80,8 @@ jobs:
             pnpm exec turbo run test --filter=@peaket/core-svc
           else
             echo "전체를 돈다(넓게 쓰이는 것이 바뀌었거나 기준이 없다)"
-            pnpm exec turbo run typecheck test build
+            # 동시에 도는 작업을 실행기 코어 수(4)에 맞춘다. 기본값 10이면 타입 검사·시험·빌드가 겹쳐 메모리가 바닥나고 실행기 연결이 끊긴다(실행 53304896907·53321735162)
+            pnpm exec turbo run typecheck test build --concurrency=4
           fi
       # 아래 린트·보고 도움 시험 단계는 turbo 단계(id: turbo)가 통과했으면 앞 단계가 실패해도 이어서 돈다(실패는 그대로 잡 실패, docs/devops.md §3.1, CIFIX-3)
       # 층 의존 방향 린트(docs/architecture.md §3.1, 기술 검토 낮음-008)는 서비스와 서비스 뼈대(template/)를, 브라우저 지원 린트
