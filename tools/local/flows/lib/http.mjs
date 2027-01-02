@@ -43,6 +43,11 @@ export class Client {
     for (const [name, value] of Object.entries(cookies)) this.#cookies.set(name, value);
   }
 
+  /** 브라우저에 넘길 지금 쿠키. 값은 출력하지 않는다 */
+  cookieEntries() {
+    return [...this.#cookies];
+  }
+
   /**
    * @param {string} step 사람이 읽을 단계 이름
    * @param {string} request 'POST /v1/orders'

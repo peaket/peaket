@@ -1,0 +1,72 @@
+#!/usr/bin/env node
+// 사용자 흐름 영상을 찍는다(로컬 전체 서버 전용, 만든 회차와 계정은 지우지 않는다).
+// 쓰는 법: node tools/local/walkthrough/run.mjs [흐름 ID…] [--app web|partner|console|scanner|queue-room] [--server-root <폴더>] [--out <폴더>] [--headed] [--list]
+import { mkdirSync, readdirSync, rmdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import { openStage } from '../flows/lib/stage.mjs';
+import { Recorder } from './lib/recorder.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, '..', '..', '..');
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { app: { type: 'string' }, 'server-root': { type: 'string', default: ROOT }, out: { type: 'string', default: join(ROOT, '.cache', 'walkthrough') }, headed: { type: 'boolean' }, list: { type: 'boolean' } },
+});
+
+/** 관리 계정은 세션이 둘까지고 인증 코드는 30초에 하나라, 흐름은 한 번에 하나만 찍는다 */
+async function withTurn(run) {
+  const lock = join(resolve(values.out), 'recording.lock');
+  mkdirSync(dirname(lock), { recursive: true });
+  for (;;) {
+    try { mkdirSync(lock); break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    await sleep(2_000);
+  }
+  const release = () => { try { rmdirSync(lock); } catch { /* 이미 풀렸다 */ } };
+  const stop = () => { release(); process.exit(130); };
+  process.once('SIGINT', stop).once('SIGTERM', stop);
+  try { return await run(); } finally { release(); process.off('SIGINT', stop).off('SIGTERM', stop); }
+}
+
+const scenarios = [];
+for (const file of readdirSync(join(HERE, 'scenarios')).filter((f) => f.endsWith('.mjs')).sort()) {
+  scenarios.push(...(await import(pathToFileURL(join(HERE, 'scenarios', file)).href)).default);
+}
+const chosen = scenarios.filter((s) => (positionals.length === 0 || positionals.includes(s.id)) && (values.app === undefined || s.app === values.app));
+const unknown = positionals.filter((id) => !scenarios.some((s) => s.id === id));
+if (unknown.length > 0) throw new Error(`없는 흐름입니다: ${unknown.join(', ')}`);
+
+if (values.list) {
+  for (const s of chosen) console.log(`${s.id}  [${s.app}] ${s.title}`);
+} else {
+  // Playwright는 화면 검사 작업 공간(tools/web-checks)에 있다
+  const playwrightRoot = process.env.PEAKET_PLAYWRIGHT_ROOT ?? join(ROOT, 'tools', 'web-checks');
+  const { chromium } = createRequire(join(playwrightRoot, 'package.json'))('@playwright/test');
+  const stage = openStage(resolve(values['server-root']));
+  const browser = await chromium.launch({ headless: !values.headed });
+  const failed = [];
+  try {
+    for (const s of chosen) await withTurn(async () => {
+      const recorder = new Recorder({ browser, scenario: { id: s.id, title: s.title, app: s.app }, outDir: resolve(values.out) });
+      const cleanups = [];
+      let error;
+      try {
+        await s.run({ recorder, stage, cleanup: (run) => cleanups.push(run) });
+      } catch (e) {
+        error = e;
+        console.error(`멈춤 ${s.id}: ${e.message.split('\n')[0]}`);
+      }
+      for (const run of cleanups.reverse()) await run().catch((e) => console.warn(`뒷정리 실패: ${e.message}`));
+      const result = await recorder.finish();
+      if (error !== undefined || !result.ok) failed.push(s.id);
+      console.log(`${result.ok && !error ? '완성' : '미완'} ${s.id} ${result.video ?? '(영상 없음)'} · 5xx ${result.serverErrors.length} · 화면 오류 ${result.pageErrors.length}`);
+    });
+  } finally {
+    await browser.close();
+  }
+  console.log(`\n흐름 ${chosen.length}개 가운데 ${chosen.length - failed.length}개 완성${failed.length > 0 ? `, 실패: ${failed.join(', ')}` : ''}`);
+  process.exitCode = failed.length > 0 ? 1 : 0;
+}
