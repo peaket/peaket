@@ -402,6 +402,7 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
         backHref: seatsHref,
         backLabel: '좌석 선택으로 돌아가기',
         closeHref: eventHref,
+        closeLabel: '예매를 끝내고 공연 상세로 가기',
         onClose: leaveCheckout,
         confirmLeave: phase === 'ready' && !expired,
         hold: phase !== 'ready' ? null : expired ? { text: '만료', ariaLabel: '홀드 시간 끝남', tone: 'expired' } : clock ? { text: clock.text.replace('홀드 ', ''), ariaLabel: clock.ariaLabel, tone: clock.tone } : null,

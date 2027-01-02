@@ -2233,6 +2233,7 @@
  "예매는 {0}에 열립니다": "Booking opens at {0}",
  "예매는 아직 취소하지 않았습니다. 다시 로그인하면 이어서 취소할 수 있습니다.": "Your booking is not canceled yet. If you log in again, you can continue the cancellation.",
  "예매를 그만하고 나갈까요?": "Stop booking and leave?",
+ "예매를 끝내고 공연 상세로 가기": "End booking and go to event details",
  "예매를 마치면 티켓이 여기에 나타납니다.": "Once you finish booking, your tickets will appear here.",
  "예매를 취소하고 {0}을 환급받습니다": "Cancel the booking and get {0} refunded",
  "예매를 취소하지 않았습니다": "The booking was not canceled",
