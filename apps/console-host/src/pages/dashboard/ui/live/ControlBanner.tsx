@@ -28,7 +28,10 @@ export function ControlBanner({ control }: { control: LiveControl }) {
     );
   }
   if (control.kind === 'raise-stopped') {
-    const cut = control.lastDecrease && typeof control.lastDecrease.from === 'number' && typeof control.lastDecrease.to === 'number' ? ` 동시 예매 인원 ${fmt(control.lastDecrease.from)}명 → ${fmt(control.lastDecrease.to)}명입니다.` : '';
+    const { from, to } = control.lastDecrease ?? {};
+    const change = typeof from === 'number' && typeof to === 'number' ? `${fmt(from)}명 → ${fmt(to)}명` : null;
+    const cut = change ? ` 동시 예매 인원 ${change}입니다.` : '';
+    const isExposureCut = control.lastDecrease?.exposureReduction === true;
     return (
       <div className="banner banner-warning" role="status">
         <i className="ic ic-alert" aria-hidden="true" />
@@ -36,6 +39,12 @@ export function ControlBanner({ control }: { control: LiveControl }) {
           <span className="banner-title">자동 증액이 멈췄습니다. [동시 예매 인원] 명령으로 목표를 정하세요</span>
           {control.budgetHoldAt ? `${kst(control.budgetHoldAt)}에 허용 실패가 빨리 줄어 목표를 낮췄습니다.` : '허용 실패가 빨리 줄어 목표를 낮췄습니다.'}
           {cut} 운영자가 목표를 정할 때까지 자동 증액을 멈춥니다.
+          {/* 결제사 쪽 원인이 함께 켜진 채 줄였을 때만(ADR-0126). 결제사를 고친 것으로 읽히지 않게 적는다 */}
+          {isExposureCut ? (
+            <span className="t-sm">
+              결제사 쪽 문제로 결제 실패가 늘어, 결제 단계에 들어오는 사람을 줄였습니다{change ? `(${change})` : ''}. 결제사를 빠르게 하지는 않으며, 실패를 겪는 사람 수를 줄입니다.
+            </span>
+          ) : null}
         </div>
         <div className="row" style={{ gap: 14, alignSelf: 'center' }}>
           <Link to="/commands" className="link-more">
