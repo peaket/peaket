@@ -46,6 +46,16 @@ export function isCorrect(group, question, outcome, expectedRows) {
   return calculation.kind === 'SQL' && answer.provenance.tierTotals !== 'DIFFERENT' && sameTable(answer.table.rows, expectedRows, question);
 }
 
+/** 고르기만 볼 때 맞는지. choice는 AI가 고른 도구와 값이다. 답할 수 없는 질문을 SQL로 넘긴 것은 SQL 작성 AI가 거를 수 있어 따로 센다 */
+export function routeOf(group, question, choice) {
+  if (!choice) return 'FAILED';
+  const wanted = { metrics: 'use_metrics', sql: 'needs_sql', askBack: 'ask_back', cannotAnswer: 'cannot_answer' }[group];
+  if (choice.tool !== wanted) return group === 'cannotAnswer' && choice.tool === 'needs_sql' ? 'PASSED_TO_SQL' : 'WRONG';
+  if (group === 'metrics') return choice.compare === question.compare && [question.metrics, ...(question.accept ?? [])].some((names) => sameSet(choice.metrics, names)) ? 'RIGHT' : 'WRONG';
+  if (group === 'sql') return choice.compare === question.compare ? 'RIGHT' : 'WRONG';
+  return 'RIGHT';
+}
+
 /** 이름만 다른 두 회차의 답이 같은 계산과 같은 숫자인지. 글자 칸은 이름이라 다르다 */
 export function sameBehaviour(a, b) {
   const numbers = (run) => run.rows.map((row) => row.filter((c) => typeof c === 'number').map(cellKey));

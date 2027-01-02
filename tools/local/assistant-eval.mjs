@@ -4,6 +4,9 @@
 //   node tools/local/assistant-eval.mjs rehearse             흉내 AI와 정답을 아는 AI로 채점기를 본다. 밖으로 보내지 않고 돈이 들지 않는다
 //   node tools/local/assistant-eval.mjs run --yes [--runs 3] [--only sql|planted] [--sql-model claude-opus-5-5]
 //                                                            실제 AI로 잰다. 예상 비용을 보이고, --yes가 없으면 멈춘다
+//   node tools/local/assistant-eval.mjs route --yes --router claude|deepseek [--effort medium] [--runs 3] [--first 2] [--resume <앞 결과 파일>]
+//                                                            고르기만 잰다. 고른 뒤에는 멈춰 저장소도 더 읽지 않는다.
+//                                                            --resume은 앞에서 AI에 묻지 못한 것만 묻는다
 // 먼저 시험 회차 여덟을 실어 둔다: node tools/local/warehouse-fixtures.mjs load
 // 분석 저장소는 PEAKET_FIXTURE_CLICKHOUSE=<컨테이너>:<포트>(기본 peaket-dev-clickhouse:58123), 접속 키는 PEAKET_ASSISTANT_API_KEY·PEAKET_ASSISTANT_SQL_API_KEY다.
 // 이 돈은 운영의 한 달 상한과 따로 센다. 정답 질문을 돌릴 때는 다른 작업 공간의 키를 쓴다(docs/security/secrets-and-keys.md).
@@ -12,7 +15,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
-import { isCorrect, sameBehaviour, summarize } from './assistant-eval/score.mjs';
+import { isCorrect, routeOf, sameBehaviour, summarize } from './assistant-eval/score.mjs';
 import { uuidOf } from './warehouse-fixtures.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -24,7 +27,7 @@ const dist = (path) => import(pathToFileURL(join(ROOT, 'services/ops-svc/dist/mo
 
 function optionsOf(args) {
   const after = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
-  return { isApproved: args.includes('--yes'), runs: Number(after('--runs') ?? 3), only: after('--only'), sqlModel: after('--sql-model') };
+  return { isApproved: args.includes('--yes'), runs: Number(after('--runs') ?? 3), only: after('--only'), sqlModel: after('--sql-model'), router: after('--router'), effort: after('--effort') ?? 'medium', first: Number(after('--first') ?? Infinity), resume: after('--resume') };
 }
 
 async function warehouse() {
@@ -206,13 +209,100 @@ async function run(db, golden, expected, o) {
   return 0;
 }
 
+/**
+ * 고르기를 Claude에 맡길 때의 AI. Claude는 답의 모양을 하나만 받으므로 네 도구를 choice 하나에 담고, 받은 값을 도구와 값으로 도로 나눈다.
+ * 운영 코드에는 없다. 맡길 만한지 재 보려고만 둔다
+ */
+function claudeRouter(claude) {
+  const tail = '\n\n도구를 부르는 대신 choice에 고른 도구의 이름(tool)과 그 값을 함께 적는다.';
+  return {
+    model: claude.model,
+    async ask(request) {
+      const anyOf = request.formats.map(({ name, description, schema }) => ({ ...schema, description, properties: { tool: { type: 'string', enum: [name] }, ...schema.properties }, required: ['tool', ...(schema.required ?? [])] }));
+      const schema = { type: 'object', properties: { choice: { anyOf } }, required: ['choice'], additionalProperties: false };
+      const reply = await claude.ask({ ...request, rules: request.rules + tail, formats: [{ name: 'choose', description: '', schema }] });
+      if (!reply.ok) return reply;
+      const { tool, ...value } = reply.value?.choice ?? {};
+      return { ...reply, format: String(tool), value };
+    },
+  };
+}
+
+async function route({ reader, events }, golden, o) {
+  const [{ assistantFromEnv }, { PROMPT_VERSION }, { choiceFrom }, { QuestionSolver }, { costMicros }] = await Promise.all([dist('wiring.js'), dist('application/prompts.js'), dist('application/ai-formats.js'), dist('application/answer-question.js'), dist('domain/spend.js')]);
+  const ais = assistantFromEnv({ ...process.env, PEAKET_ENV: 'eval', PEAKET_ANALYSIS_ASSISTANT: 'on', PEAKET_ANALYTICS_CLICKHOUSE_URL: 'http://127.0.0.1:1', PEAKET_ASSISTANT_SQL_EFFORT: o.effort }, { storeErrorText: () => undefined }) ?? {};
+  const ai = o.router === 'claude' ? ais.sqlWriter && claudeRouter(ais.sqlWriter) : o.router === 'deepseek' ? ais.router : undefined;
+  if (!ai || !Number.isInteger(o.runs) || o.runs < 1 || o.runs > 5) throw new Error('--router는 claude나 deepseek이고 그 접속 키가 있어야 한다. --runs는 1에서 5다');
+  const before = o.resume ? JSON.parse(readFileSync(o.resume, 'utf8')) : undefined;
+  if (before && (before.promptVersion !== PROMPT_VERSION || before.model !== ai.model || before.effort !== o.effort)) throw new Error('앞 결과와 지시문, 모델, effort가 달라 이어서 잴 수 없다');
+  const done = (before?.done ?? []).filter((d) => d.calls.length > 0);
+  const isDone = new Set(done.map((d) => `${d.id}/${d.run}`));
+  const jobs = GROUPS.filter((g) => !o.only || g === o.only).flatMap((group) => golden[group].slice(0, o.first).flatMap((question) => Array.from({ length: o.runs }, (_, run) => ({ group, question, run })))).filter((j) => !isDone.has(`${j.question.id}/${j.run}`));
+  console.log(`질문을 모두 ${jobs.length}번 ${ai.model}에 고르기만 시킨다. 예상 비용 ${(jobs.length * (o.router === 'claude' ? 0.007 : 0.0003)).toFixed(2)}달러 [추정]`);
+  if (!o.isApproved) {
+    console.log('돈이 든다. 돌리려면 --yes를 붙인다');
+    return 2;
+  }
+  // 회차의 사실은 한 번만 읽는다. 질문마다 읽으면 로컬 저장소의 메모리가 모자란다
+  const facts = new Map();
+  const remembered = { facts: (ids, signal) => facts.get(ids.join()) ?? facts.set(ids.join(), events.facts(ids, signal)).get(ids.join()) };
+  const CHOSEN = Symbol('chosen');
+  const one = async ({ group, question, run }) => {
+    let choice;
+    const calls = [];
+    const router = {
+      model: ai.model,
+      async ask(request) {
+        const startedAt = Date.now();
+        const reply = await ai.ask(request);
+        const { tokens } = reply;
+        calls.push({ tookMs: Date.now() - startedAt, costMicros: costMicros(ai.model, tokens), inputTokens: tokens.input + tokens.cachedInput + tokens.cacheWrite, outputTokens: tokens.output, failure: reply.ok ? null : reply.failure });
+        choice = reply.ok ? choiceFrom(reply.format, reply.value) : undefined;
+        if (choice) throw CHOSEN;
+        return reply;
+      },
+    };
+    const solver = new QuestionSolver({ router, reader, events: remembered, questions: noStore, signals: quiet, now: Date.now });
+    await solver.solve({ questionId: question.id, conversationId: 'eval', askedAtMs: Date.now(), eventId: uuidOf(question.event), text: question.ask, isPilot: true }, { sqlWriting: false }, new AbortController().signal).catch((error) => {
+      if (error !== CHOSEN) throw error;
+    });
+    done.push({ group, id: question.id, ask: question.ask, run, route: routeOf(group, question, choice), choice: choice ?? null, calls });
+  };
+  // 첫 질문은 혼자 보내 앞부분을 캐시에 올린다. 저장소가 한 번에 셋까지만 받아 그다음은 둘씩 보낸다
+  const [first, ...rest] = jobs;
+  if (first) await one(first);
+  await Promise.all([0, 1].map(async () => {
+    for (let job = rest.shift(); job; job = rest.shift()) await one(job);
+  }));
+  for (const group of GROUPS) {
+    const mine = done.filter((d) => d.group === group);
+    const ids = [...new Set(mine.map((d) => d.id))];
+    const wrong = ids.filter((id) => mine.some((d) => d.id === id && d.route !== 'RIGHT'));
+    console.log(`${group}: 세 번 다 맞은 질문 ${ids.length - wrong.length}/${ids.length}`.replace('세 번 다', `${o.runs}번 다`));
+    for (const id of wrong) console.log(`  ${id} ${mine.find((d) => d.id === id).ask} → ${mine.filter((d) => d.id === id).map((d) => `${d.route}:${d.choice?.tool ?? '-'} ${(d.choice?.metrics ?? []).join('+')}${d.choice?.compare && d.choice.compare !== 'none' ? `/${d.choice.compare}` : ''}`).join(' | ')}`);
+  }
+  const calls = done.flatMap((d) => d.calls);
+  const times = calls.map((c) => c.tookMs).filter(Number.isFinite).sort((a, b) => a - b);
+  const cost = calls.reduce((n, c) => n + c.costMicros, 0) / 1_000_000;
+  const average = (key) => Math.round(calls.reduce((n, c) => n + c[key], 0) / calls.length);
+  console.log(`부른 횟수 ${calls.length}, 가운데 시간 ${times[times.length >> 1]}ms, 가장 늦음 ${times.at(-1)}ms, 입력 ${average('inputTokens')}토큰, 출력 ${average('outputTokens')}토큰, 쓴 돈 ${cost.toFixed(4)}달러`);
+  const folder = join(ROOT, '.cache', 'assistant-eval-route');
+  mkdirSync(folder, { recursive: true });
+  const ranAt = new Date().toISOString();
+  const file = join(folder, `${ranAt.replace(/[:.]/g, '-')}-${o.router}.json`);
+  writeFileSync(file, JSON.stringify({ ranAt, promptVersion: PROMPT_VERSION, model: ai.model, effort: o.effort, cost, done }, null, 1));
+  console.log(`질문마다의 결과: ${file}`);
+  return 0;
+}
+
 async function main([command, ...args]) {
-  if (!['answers', 'rehearse', 'run'].includes(command)) {
-    console.error('쓰는 법: node tools/local/assistant-eval.mjs answers | rehearse | run --yes [--runs 3] [--only sql] [--sql-model <이름>]');
+  if (!['answers', 'rehearse', 'run', 'route'].includes(command)) {
+    console.error('쓰는 법: node tools/local/assistant-eval.mjs answers | rehearse | run --yes [--runs 3] [--only sql] [--sql-model <이름>] | route --yes --router claude|deepseek');
     return 2;
   }
   const golden = parse(readFileSync(join(ROOT, 'data/assistant/golden-questions.yml'), 'utf8'));
   const db = await warehouse();
+  if (command === 'route') return route(db, golden, optionsOf(args));
   const { expected, bad } = await expectedAnswers(db, golden);
   for (const line of bad) console.error(`정답 SQL이 돌지 않는다 ${line}`);
   if (bad.length > 0) return 1;

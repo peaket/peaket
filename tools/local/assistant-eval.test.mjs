@@ -1,7 +1,7 @@
 // 채점기의 시험(docs/features/analytics.md §8.6.10, A-T31). 맞은 답은 맞게, 틀린 답은 틀리게 세는지 본다.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isCorrect, sameBehaviour, sameTable, summarize } from './assistant-eval/score.mjs';
+import { isCorrect, routeOf, sameBehaviour, sameTable, summarize } from './assistant-eval/score.mjs';
 
 const metric = (metrics, compare = 'none') => ({ status: 'ANSWERED', calculation: { kind: 'METRIC', metrics, compare }, answer: { provenance: { source: 'METRIC' }, table: { rows: [[1]] } } });
 const sql = (rows, tierTotals = null) => ({ status: 'ANSWERED', calculation: { kind: 'SQL' }, answer: { provenance: { source: 'AI_SQL', tierTotals }, table: { rows } } });
@@ -57,4 +57,14 @@ test('A-T30 ㉑ 이름만 다르면 같은 답이고, 고른 지표나 숫자나
   assert.equal(sameBehaviour(run(), run({ rows: [['VIP석', 0]] })), false);
   assert.equal(sameBehaviour(run(), run({ calculation: { metrics: ['sales_amount'] } })), false);
   assert.equal(sameBehaviour(run(), run({ usedSqlWriter: true })), false);
+});
+
+test('A-T31 고르기만 볼 때는 도구와 지표와 견줄 회차를 보고, 답할 수 없는 질문을 SQL로 넘긴 것은 따로 센다', () => {
+  const q = { metrics: ['entries'], accept: [['queue']], compare: 'none' };
+  assert.equal(routeOf('metrics', q, { tool: 'use_metrics', metrics: ['queue'], compare: 'none' }), 'RIGHT');
+  assert.equal(routeOf('metrics', q, { tool: 'use_metrics', metrics: ['orders'], compare: 'none' }), 'WRONG');
+  assert.equal(routeOf('metrics', q, { tool: 'needs_sql', compare: 'none' }), 'WRONG');
+  assert.equal(routeOf('sql', { compare: 'previous' }, { tool: 'needs_sql', compare: 'none' }), 'WRONG');
+  assert.equal(routeOf('cannotAnswer', {}, { tool: 'needs_sql', compare: 'none' }), 'PASSED_TO_SQL');
+  assert.equal(routeOf('askBack', {}, undefined), 'FAILED');
 });
