@@ -15,9 +15,11 @@ import { AppShell } from '@/widgets/app-shell';
 import {
   DEVICE_SESSIONS,
   FRAUD_HOLD_UNTIL,
+  LINKED_PROVIDERS,
   PREVIEW_PROFILE,
   PROVIDER_INFO,
   REMOTE_LOGGED_OUT_ID,
+  RESTRICTION,
   UNKNOWN_PROVIDER,
   withdrawQuote,
   type WithdrawQuote,
@@ -64,13 +66,14 @@ export async function SettingsPage({ searchParams }: PageProps) {
             <DoneView done={v.done} quote={quote} />
           ) : live ? (
             // 실제 흐름: 프로필·본인확인·선택 동의를 서버 값으로 그린다. 목업 ME·PROFILE을 넘기지 않는다
-            <SettingsLiveLoader restricted={v.restricted} />
+            <SettingsLiveLoader />
           ) : (
             <AccountView
               // 목업 ME가 본인확인 완료라, 본인확인 전 갈래는 미리보기 상태 '본인확인 전'으로 본다(d5 §5.17 ①, BOT-020이 넘긴 것)
               profile={v.verified ? PREVIEW_PROFILE : { ...PREVIEW_PROFILE, verification: 'none' }}
               providerLabel={PROVIDER_INFO[ME.provider].label}
-              restricted={v.restricted}
+              linkedProviders={LINKED_PROVIDERS}
+              restriction={v.restricted ? RESTRICTION : null}
               live={false}
             />
           )}

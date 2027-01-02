@@ -196,8 +196,9 @@ describe('parseEventSeatMapFile: 오류 코드(하나라도 어기면 그 파일
     }
   });
 
-  test('BAD_LIMIT: 1인 한도는 1~4의 정수여야 한다(0·5·1.5·글·NaN·없음)', () => {
-    for (const v of [0, 5, 1.5, -1, '2', Number.NaN, null, undefined, 4.0000001]) expect(codeOf(file([secA()], { perAccountLimit: v })), String(v)).toBe('BAD_LIMIT');
+  test('BAD_LIMIT: 1인 한도는 회차 등록이 받는 것과 같은 1~10의 정수여야 한다(0·11·1.5·글·NaN·없음, LCH-150)', () => {
+    for (const v of [1, 5, 10]) expect(codeOf(file([secA()], { perAccountLimit: v })), String(v)).toBe('ok');
+    for (const v of [0, 11, 1.5, -1, '2', Number.NaN, null, undefined, 4.0000001]) expect(codeOf(file([secA()], { perAccountLimit: v })), String(v)).toBe('BAD_LIMIT');
   });
 
   test('BAD_SALE_END: saleEndsAt이 날짜로 읽히는 글이 아니다(날짜가 아닌 글·빈 글·없음·수·존재하지 않는 날)', () => {
@@ -519,7 +520,7 @@ describe('LayoutSeatMap: 없음·틀림·읽기 실패는 missingTtlMs 동안 �
 
   test('틀린 판 파일은 없는 것으로 보고(config·sections undefined, resolve·byIndex 모두 undefined) logger.warn 한 줄만 남긴다: 회차 ID와 이유 코드만, 좌석 ID·파일 내용은 싣지 않는다 [ASVS v5.0.0-16.2.5]', async () => {
     const { source, warns, map } = setup();
-    source.files.set(EVENT, file([section('SEC-A', 0, 1, [seat('SEATSECRET-1', 0), seat('SEATSECRET-1', 1)])], { perAccountLimit: 9 }));
+    source.files.set(EVENT, file([section('SEC-A', 0, 1, [seat('SEATSECRET-1', 0), seat('SEATSECRET-1', 1)])], { perAccountLimit: 99 }));
     expect(await map.config(EVENT)).toBeUndefined();
     expect(await map.resolve(EVENT, ['SEATSECRET-1'])).toEqual([undefined]);
     expect(await map.byIndex(EVENT, [0])).toEqual([undefined]);
@@ -527,7 +528,7 @@ describe('LayoutSeatMap: 없음·틀림·읽기 실패는 missingTtlMs 동안 �
     expect(warns).toHaveLength(1);
     const text = JSON.stringify(warns);
     expect(text).toContain(EVENT);
-    expect(text).toContain('BAD_LIMIT'); // perAccountLimit 9가 먼저 걸리든 좌석 겹침이 먼저 걸리든 코드 하나가 실린다
+    expect(text).toContain('BAD_LIMIT'); // perAccountLimit 99가 먼저 걸리든 좌석 겹침이 먼저 걸리든 코드 하나가 실린다
     expect(text).not.toContain('SEATSECRET-1');
     expect(text).not.toContain('SEC-A');
     // 기억하는 동안은 다시 읽지도, 다시 적지도 않는다

@@ -1,0 +1,299 @@
+// 관제 콘솔의 사용자 흐름
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { createSellableEvent } from '../../flows/lib/event.mjs';
+import { loginAdmin, signOutAdmin } from '../../flows/lib/admin.mjs';
+import { URLS } from '../../flows/lib/stage.mjs';
+import { adminActor, adminEmail, adminSecrets, untilNextCode } from '../lib/actors.mjs';
+import { loginOnScreen, reauthOnScreen } from '../lib/console-ui.mjs';
+import { expectText } from '../lib/expect.mjs';
+
+const LEAD = 'v-commander-a';
+const OTHER_LEAD = 'v-commander-b';
+const OPERATOR = 'v-operator';
+/** 부정 거래 조사관으로 지정된 시드 총괄 책임자와, 그가 요청한 조치를 승인할 다른 총괄 책임자 */
+const INVESTIGATOR = 'second-commander';
+
+/** 서버 폴더의 로컬 도구. 일부러 상황을 만든다(ADR-0728) */
+const localTool = ({ stage }, script, ...args) => execFileSync(process.execPath, [join(stage.serverRoot, 'tools', 'local', script), ...args], { cwd: stage.serverRoot, stdio: 'ignore' });
+const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
+const kstInput = (ms) => new Date(ms + 9 * 3_600_000).toISOString().slice(0, 16);
+
+/** 이 영상만 쓰는 판매 승인된 공연 */
+async function ownShow(ctx, title, options = {}) {
+  const partner = await loginAdmin(ctx.stage, 'v-partner-admin');
+  const ops = await loginAdmin(ctx.stage, OPERATOR);
+  try {
+    return await createSellableEvent({ stage: ctx.stage, partner, ops, title, ...options });
+  } finally {
+    await signOutAdmin(partner);
+    await signOutAdmin(ops);
+  }
+}
+
+async function opsActor(ctx, name, key) {
+  const actor = await adminActor(ctx, name, key);
+  ctx.cleanup(() => signOutAdmin(actor.admin));
+  return actor;
+}
+
+export default [
+  {
+    id: 'C01-login',
+    app: 'console',
+    title: '관제에 로그인해 자주 쓰는 화면을 둘러본다',
+    async run(ctx) {
+      const { recorder, stage } = ctx;
+      const a = await recorder.actor('관제 운영자');
+      await recorder.step(a, '비밀번호가 틀리면 들어갈 수 없다', async (p) => {
+        await p.goto(`${URLS.console}/login`);
+        await p.getByRole('textbox', { name: /이메일/ }).fill(adminEmail(stage, OPERATOR));
+        await p.locator('input[type=password]').fill('wrong-password-console');
+        await p.getByRole('button', { name: /^다음/ }).click();
+        await expectText(p, /맞지 않습니다/);
+      }, { covers: ['console.login.wrong'] });
+      await untilNextCode(stage, OPERATOR);
+      await recorder.step(a, '비밀번호와 인증 앱 코드로 로그인하면 대시보드가 열린다', async (p) => {
+        await loginOnScreen(p, stage, OPERATOR, { email: adminEmail(stage, OPERATOR), password: adminSecrets(stage, OPERATOR).password });
+        await p.waitForURL(/\/dashboard/);
+        await expectText(p, '중앙 관제 대시보드');
+      }, { covers: ['console.login', 'console.dash.start'] });
+    },
+  },
+  {
+    id: 'C02-log-level',
+    app: 'console',
+    title: '운영자가 명령을 내고 되돌린다',
+    async run(ctx) {
+      const { recorder } = ctx;
+      const a = await opsActor(ctx, '관제 운영자', OPERATOR);
+      const reason = `영상 촬영: 로그인 오류를 살핀다 ${Date.now().toString(36).slice(-4)}`;
+      await recorder.step(a, '운영 명령에서 권한이 없는 명령은 눌리지 않고 까닭이 보인다', async (p) => {
+        await p.goto(`${URLS.console}/commands`);
+        await expectText(p, '판매 일시정지는 총괄 책임자만 실행할 수 있습니다');
+      }, { covers: ['console.role.operator'] });
+      await recorder.step(a, '로그 레벨 명령을 골라 사유와 서비스를 적고 미리 본다', async (p) => {
+        await p.getByRole('button', { name: /^8 로그 레벨/ }).click();
+        await p.getByRole('textbox', { name: /^사유/ }).fill(reason);
+        await p.getByRole('combobox', { name: '서비스' }).selectOption({ label: '계정·로그인' });
+        await p.getByRole('region', { name: '실행 전 모의 결과' }).waitFor();
+      }, { covers: ['console.cmd.preview'] });
+      await recorder.step(a, '보내면 바로 실행되고 명령의 상세가 열린다', async (p) => {
+        await p.getByRole('button', { name: '보내기', exact: true }).click();
+        const card = p.getByRole('article', { name: /^명령 / });
+        await card.waitFor({ timeout: 30_000 });
+        await expectText(card, reason);
+      }, { covers: ['console.cmd.log-level'] });
+      await recorder.step(a, '목록으로 돌아가면 적용 중 명령에 보이고, 기록에서 사유로 찾아 다시 연다', async (p) => {
+        await p.getByRole('button', { name: '목록으로' }).click();
+        await p.getByRole('region', { name: '적용 중 명령' }).getByText(reason).waitFor({ timeout: 30_000 });
+        await p.getByPlaceholder('사유나 명령 이름').fill(reason);
+        await p.getByRole('region', { name: /^명령 기록/ }).getByRole('button', { name: '로그 레벨', exact: true }).first().click();
+        await p.getByRole('article', { name: /^명령 / }).waitFor();
+      }, { covers: ['console.cmd.applied', 'console.cmd.history'] });
+      await recorder.step(a, '되돌리면 이전 상태로 돌아간다', async (p) => {
+        await p.getByRole('article', { name: /^명령 / }).getByRole('button', { name: /되돌리기/ }).click();
+        const d = p.getByRole('dialog').or(p.getByRole('alertdialog')).last();
+        await d.getByRole('textbox').fill('살펴보기를 마쳤다');
+        await d.getByRole('button', { name: /되돌리기|되돌립니다/ }).last().click();
+        await expectText(p.getByRole('article', { name: /^명령 / }).first(), /되돌림|되돌렸습니다/, { timeoutMs: 30_000 });
+      }, { covers: ['console.cmd.revert'] });
+    },
+  },
+  {
+    id: 'C10-no-go',
+    app: 'console',
+    title: '오픈 전 점검이 실패해 진행 불가로 판정하고 입장을 멈춘다',
+    waitsFor: 'T-30분 점검을 실패로 만드는 도구(dev-nogo.mjs, ADR-0728)',
+    async run(ctx) {
+      const { recorder } = ctx;
+      // 판정은 오픈 30분 전부터 20분 전까지만 받는다
+      const show = await ownShow(ctx, '진행 불가 판정', { openInMs: 29 * 60_000 });
+      const a = await opsActor(ctx, '총괄 책임자', LEAD);
+      ctx.cleanup(async () => localTool(ctx, 'dev-nogo.mjs', 'off'));
+      const board = `${URLS.console}/dashboard?event=${show.eventId}&tab=before`;
+      await recorder.step(a, '오픈 30분 전 점검 항목이 모두 통과한 것을 본다', async (p) => {
+        await p.goto(board);
+        await expectText(p, /T-30분 점검 · 필수/);
+      }, { covers: ['console.dash.before'] });
+      localTool(ctx, 'dev-nogo.mjs', 'redis');
+      await new Promise((done) => setTimeout(done, 40_000));
+      await recorder.step(a, '대기열 저장소 점검이 실패하자 지금 결과가 No-Go로 바뀐다', async (p) => {
+        await p.reload();
+        await expectText(p, /저장소 상태/);
+        await expectText(p, /실패:/);
+      }, { covers: ['console.dash.before'] });
+      await recorder.step(a, 'No-Go로 판정을 기록한다', async (p) => {
+        await p.getByRole('button', { name: /Go\/No-Go 판정/ }).click();
+        const d = p.getByRole('dialog', { name: /Go\/No-Go 판정/ });
+        for (const box of await d.getByRole('textbox').all()) await box.fill('영상 촬영: 점검 실패를 확인함');
+        await d.getByRole('button', { name: '판정 기록' }).click();
+        await expectText(p, /No-Go로 기록했습니다/);
+      }, { covers: ['console.dash.judge'] });
+      await recorder.step(a, '들여보내기를 멈추고 대기실에 승인된 문구를 띄운다', async (p) => {
+        await p.getByRole('button', { name: '들여보내기 멈춤과 공지 보내기' }).click();
+        const d = p.getByRole('dialog', { name: /들여보내기를 멈추고/ });
+        await d.getByLabel(/사유/).fill('저장소 점검 실패로 오픈을 늦춘다');
+        await d.getByLabel('대기실에 띄울 승인된 문구').selectOption({ index: 1 });
+        await d.getByRole('button', { name: /보내기/ }).last().click();
+        await expectText(d, /보냈습니다/);
+      }, { covers: ['console.dash.hold'] });
+    },
+  },
+  {
+    id: 'C11-investigation',
+    app: 'console',
+    title: '조사관이 부정 예매 후보를 보고 사건을 만들어 조사한다',
+    waitsFor: "조사 저장소와 시험 자료(회차 '겨울밤 재즈 클럽', ADR-0728)",
+    async run(ctx) {
+      const { recorder } = ctx;
+      const outsider = await opsActor(ctx, '지정이 없는 총괄 책임자', LEAD);
+      await recorder.step(outsider, '조사관 지정이 없으면 총괄 책임자도 조사 화면을 열 수 없다', async (p) => {
+        await p.goto(`${URLS.console}/investigations`);
+        await expectText(p, '이 화면을 볼 권한이 없습니다');
+      }, { covers: ['console.inv.denied'] });
+      const a = await opsActor(ctx, '부정 거래 조사관', INVESTIGATOR);
+      await recorder.step(a, '조사할 회차를 이름으로 찾아 고른다', async (p) => {
+        await p.goto(`${URLS.console}/investigations`);
+        await p.getByRole('searchbox').first().fill('겨울밤 재즈 클럽');
+        await p.getByRole('button', { name: /겨울밤 재즈 클럽/ }).first().click();
+        await p.getByRole('heading', { name: '후보 묶음' }).first().waitFor();
+      }, { covers: ['console.shell.event-picker'] });
+      await recorder.step(a, '후보 묶음을 구매 수가 큰 순서로 보고 사건을 만든다', async (p) => {
+        await p.getByLabel('정렬').selectOption({ label: '구매 수 대 한도 큰 순' });
+        await p.getByRole('button', { name: '사건 만들기' }).first().click();
+        const d = p.getByRole('dialog', { name: '사건 만들기' });
+        await d.getByLabel(/사유 범주/).selectOption({ index: 1 });
+        await d.getByRole('button', { name: '사건을 만들고 조사를 시작합니다' }).click();
+        await p.waitForURL(/\/investigations\/[0-9a-f-]{36}/);
+      }, { covers: ['console.inv.clusters', 'console.inv.case-create'] });
+      await recorder.step(a, '계정마다 언제 움직였는지 그림과 표로 견준다', async (p) => {
+        await p.getByRole('button', { name: '표로 보기' }).first().click();
+        await p.getByRole('button', { name: '그림으로 보기' }).first().click();
+        await p.getByRole('button', { name: /펼치기$/ }).first().click();
+        await p.getByRole('region', { name: /^여정/ }).first().waitFor();
+      }, { covers: ['console.case.timeline'] });
+      await recorder.step(a, '연결 그래프를 표로 바꿔 IP 점을 고르고, 사유를 남긴 뒤 원문을 연다', async (p) => {
+        const graph = p.getByRole('region', { name: /연결/ }).or(p.locator('section', { hasText: '연결 그래프' })).last();
+        await graph.getByRole('button', { name: '표로 보기' }).click();
+        await graph.getByRole('button', { name: /^\d+\.\d+.*고르기$/ }).first().click();
+        await p.getByRole('button', { name: '원문 열기' }).click();
+        const d = p.getByRole('dialog', { name: 'IP 원문 열기' });
+        await d.getByLabel(/열람 사유/).fill('같은 주소를 쓴 계정이 한 사람인지 확인');
+        await d.getByRole('button', { name: '사유를 남기고 원문을 엽니다' }).click();
+        await p.getByRole('button', { name: '원문 숨기기' }).waitFor();
+      }, { covers: ['console.case.graph', 'console.case.ip'] });
+      await recorder.step(a, '본 것을 메모로 남긴다', async (p) => {
+        await p.getByLabel('새 메모').fill('같은 주소에서 0.2초 안에 좌석을 잡은 계정이 모여 있다');
+        await p.getByRole('button', { name: '메모 더하기' }).click();
+        await expectText(p, '메모를 더했습니다');
+      }, { covers: ['console.case.note'] });
+      await recorder.step(a, '근거가 모자라 사건을 정상 종료한다', async (p) => {
+        await p.getByRole('button', { name: '정상 종료' }).click();
+        const d = p.getByRole('dialog', { name: '정상 종료' });
+        await d.getByRole('radio').nth(1).check();
+        await d.getByLabel(/닫는 까닭/).fill('영상 촬영: 조치할 근거가 모자람');
+        await d.getByRole('button', { name: '사건을 정상 종료합니다' }).click();
+        await expectText(p, '정상 종료했습니다. 양도 잠금을 모두 풀었습니다');
+      }, { covers: ['console.case.clear'] });
+    },
+  },
+  {
+    id: 'C12-compliance-files',
+    app: 'console',
+    title: '기관 공문을 올리고, 보안 사고를 등록해 기한 안에 처리한다',
+    waitsFor: '법정 원본 저장소와 악성 코드 검사 대역(ADR-0728)',
+    async run(ctx) {
+      const { recorder } = ctx;
+      const a = await opsActor(ctx, '총괄 책임자', LEAD);
+      const office = `영상시청 문화과 ${Date.now().toString(36).slice(-4)}`;
+      await recorder.step(a, '신고기관의 게시물 통보를 등록한다', async (p) => {
+        await p.goto(`${URLS.console}/compliance`);
+        await p.getByRole('button', { name: '통보·자료 요청 등록' }).click();
+        const d = p.getByRole('dialog', { name: '통보·자료 요청 등록' });
+        await d.getByLabel('기관 이름').fill(office);
+        await d.getByLabel('공문 접수 시각').fill(kstInput(Date.now() - 60_000));
+        await d.getByLabel(/게시물 ID/).fill(ctx.stage.rows('core', 'select id from review limit 1')[0].id);
+        await d.getByLabel('통보 요약').fill('영상 촬영용 통보');
+        await d.getByRole('button', { name: '등록', exact: true }).click();
+        await d.waitFor({ state: 'detached' });
+        await p.getByRole('button', { name: new RegExp(office) }).click();
+      }, { covers: ['console.comp.notice'] });
+      await recorder.step(a, '공문 원본을 올리고 다시 내려받는다', async (p) => {
+        await p.locator('input[type=file][accept*=pdf]').setInputFiles({ name: 'notice.pdf', mimeType: 'application/pdf', buffer: PDF });
+        const download = p.waitForEvent('download', { timeout: 45_000 });
+        await p.getByRole('button', { name: /내려받기$/ }).first().click({ timeout: 45_000 });
+        await download;
+      }, { covers: ['console.comp.document'] });
+      await recorder.step(a, '보안 사고를 등록하면 법정 기한을 세기 시작한다', async (p) => {
+        await p.getByRole('tab', { name: '보안 사고' }).click();
+        await p.getByRole('button', { name: '보안 사고 등록' }).click();
+        const d = p.getByRole('dialog', { name: '보안 사고 등록' });
+        await d.getByLabel('인지 시각').fill(kstInput(Date.now() - 60_000));
+        await d.getByLabel(/사고 요약/).fill(`영상 촬영용 사고 ${office}`);
+        await d.getByRole('button', { name: '등록', exact: true }).click();
+        await d.waitFor({ state: 'detached' });
+        await p.getByRole('button', { name: new RegExp(office) }).first().click();
+        await expectText(p, /가장 가까운 기한|해당 판단/);
+      }, { covers: ['console.comp.incident'] });
+    },
+  },
+  {
+    id: 'C13-second-cs-lead',
+    app: 'console',
+    title: 'CS 책임자가 넘긴 예매 제한을 다른 CS 책임자가 확인한다',
+    waitsFor: 'CS 책임자 둘째 승인자 bora(dev-accounts.mjs, ADR-0728)',
+    async run(ctx) {
+      const { recorder } = ctx;
+      const a = await opsActor(ctx, '다른 CS 책임자', 'bora');
+      await recorder.step(a, '승인 업무에서 예매 제한만 골라 본다', async (p) => {
+        await p.goto(`${URLS.console}/cs/approvals`);
+        await p.getByLabel('종류').selectOption({ label: '예매 제한' });
+        await p.getByRole('link', { name: /예매 제한/ }).first().click();
+        await expectText(p, '사유 범주');
+      }, { covers: ['console.appr.list'] });
+      await recorder.step(a, '사유를 보고 다시 인증한 뒤 확인한다', async (p) => {
+        await p.getByLabel(/승인 판단 이유/).fill('기록과 사유가 맞음');
+        await p.getByRole('button', { name: '확인', exact: true }).click();
+        await reauthOnScreen(p, ctx.stage, 'bora');
+        await expectText(p, /확인했습니다|받아들였습니다/);
+      }, { covers: ['console.appr.restriction', 'console.cs.restriction'] });
+    },
+  },
+  {
+    id: 'C14-block-range',
+    app: 'console',
+    title: '공격이 오는 대역을 막고 사람이 막히지 않는지 본다',
+    waitsFor: '통신망을 바꾸는 도구(dev-network.mjs, ADR-0728)',
+    async run(ctx) {
+      const { recorder } = ctx;
+      const [fan] = ctx.stage.rows('identity', `select id, email from account where kind = 'fan' and status = 'ACTIVE' and email is not null order by created_at desc limit 1`);
+      localTool(ctx, 'dev-network.mjs', fan.id, 'hosting');
+      ctx.cleanup(async () => localTool(ctx, 'dev-network.mjs', fan.id, 'home'));
+      const a = await opsActor(ctx, '관제 운영자', OPERATOR);
+      const reason = `영상 촬영: 문서용 대역 차단 ${Date.now().toString(36).slice(-4)}`;
+      await recorder.step(a, '문서용 대역 하나를 한 시간만 막는 명령을 적고 미리 본다', async (p) => {
+        await p.goto(`${URLS.console}/commands`);
+        await p.getByRole('button', { name: /^4 ASN·IP 대역 차단/ }).click();
+        await p.getByRole('textbox', { name: /^사유/ }).fill(reason);
+        await p.getByLabel('차단할 IP 대역(CIDR)').fill('203.0.113.0/24');
+        await p.getByRole('button', { name: '1시간 뒤' }).click();
+        await expectText(p, '이 대역에서 오는 요청이 몇 건인지는 셀 수 없습니다');
+      }, { covers: ['console.cmd.block', 'console.cmd.preview'] });
+      await recorder.step(a, '보낸 뒤 추가 검증 통과율과 이의 제기로 효과를 본다', async (p) => {
+        await p.getByRole('button', { name: '보내기', exact: true }).click();
+        await p.getByRole('region', { name: '적용 중 명령' }).getByText(reason).waitFor({ timeout: 30_000 });
+        await p.getByRole('status', { name: '건 명령의 효과' }).waitFor({ timeout: 30_000 });
+      }, { covers: ['console.cmd.block', 'console.cmd.effect'] });
+      await recorder.step(a, '살펴본 뒤 차단을 푼다', async (p) => {
+        await p.getByPlaceholder('사유나 명령 이름').fill(reason);
+        await p.getByRole('button', { name: /대역 차단/ }).last().click();
+        await p.getByRole('article', { name: /^명령 / }).getByRole('button', { name: /되돌리기/ }).click();
+        const d = p.getByRole('dialog').or(p.getByRole('alertdialog')).last();
+        await d.getByRole('textbox').fill('막을 까닭이 사라짐');
+        await d.getByRole('button', { name: /되돌리기|되돌립니다/ }).last().click();
+        await p.getByRole('region', { name: '적용 중 명령' }).getByText(reason).waitFor({ state: 'detached', timeout: 30_000 });
+      }, { covers: ['console.cmd.revert'] });
+    },
+  },
+];

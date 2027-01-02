@@ -46,6 +46,20 @@ export function mockOptionsFromEnv(env = process.env) {
 }
 /** 제공자마다 받는 권한(scope). 네이버는 email을 받지 않고, 카카오의 이메일 권한 이름은 account_email이다(2026-12-17 확인) */
 const ACCEPTED_SCOPES = { kakao: ['openid', 'account_email'], naver: ['openid', 'profile'], google: ['openid', 'email', 'profile'] };
+/**
+ * 브라우저마다 다른 사람으로 로그인하게 하는 쿠키 `mock-oidc-<제공자>`(값은 {"sub","email"}의 URL 인코딩). 여러 사람이 나오는 흐름 영상이 쓴다.
+ * 제공자에 이미 로그인한 브라우저를 흉내 낸 것이다. 없거나 꼴이 틀리면 기본 사용자다
+ */
+export function userFromCookie(header, provider) {
+  const raw = (header ?? '').split(/;\s*/).find((c) => c.startsWith(`mock-oidc-${provider}=`));
+  if (raw === undefined) return undefined;
+  try {
+    const { sub, email } = JSON.parse(decodeURIComponent(raw.slice(raw.indexOf('=') + 1)));
+    return typeof sub === 'string' && sub.trim() && typeof email === 'string' && email.trim() ? { sub, email } : undefined;
+  } catch {
+    return undefined;
+  }
+}
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 const nowS = () => Math.floor(Date.now() / 1000);
 
@@ -141,7 +155,7 @@ export async function startMockOP(port = 0, o = {}) {
         return new Response(null, { status: 302, headers: { location: back.toString() } });
       }
       const code = b64u(randomBytes(24));
-      codes.set(code, { p, scope, redirect: q.get('redirect_uri'), nonce: q.get('nonce'), challenge: q.get('code_challenge'), prompt: q.get('prompt'), claims: q.get('claims'), user: { ...users[p] } });
+      codes.set(code, { p, scope, redirect: q.get('redirect_uri'), nonce: q.get('nonce'), challenge: q.get('code_challenge'), prompt: q.get('prompt'), claims: q.get('claims'), user: userFromCookie(req.headers.get('cookie'), p) ?? { ...users[p] } });
       back.searchParams.set('code', code);
       return new Response(null, { status: 302, headers: { location: back.toString() } });
     }

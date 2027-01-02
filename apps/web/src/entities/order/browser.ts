@@ -1,11 +1,12 @@
 // 내 예매·상품 주문의 서버 값. 주문 내역(SCR-055)과 문의하기의 관련 주문이 같은 두 목록을 나눠 쓴다. 브라우저에서만 돌고 화면은 늦게 가져온다.
 import { apiKey } from '@peaket/api-client/query/key';
-import { FRESHNESS } from '@peaket/api-client/query';
+import { FRESHNESS, lateSource, type LateSource } from '@peaket/api-client/query';
 import { getOrder, listOrders } from '@peaket/api-client/endpoints/orders';
 import { getShopOrder, listShopOrders } from '@peaket/api-client/endpoints/shop';
 import type { OrderSummary, ShopOrderSummary } from '@peaket/api-client/model';
 import { queryOptions, useQueries, type UseQueryResult } from '@tanstack/react-query';
 import { readFan } from '@/shared/api';
+import { webQueryClient } from '@/shared/api/query-client';
 import { orderFoundOf, type OrderFound } from './found';
 
 const LIST = { limit: 100 };
@@ -65,4 +66,13 @@ export const orderQuery = (orderId: string) =>
     },
     staleTime: 0,
     gcTime: 0,
+  });
+
+/** 방금 결제한 예매의 예매번호(useLateQuery). 결제 상태 응답에는 번호가 없다 */
+export const lateBookingNumber = (orderId: string): LateSource<string | undefined> =>
+  lateSource(webQueryClient(), {
+    queryKey: [...apiKey('/v1/orders/{orderId}', { params: { orderId } }), 'booking-number'],
+    queryFn: ({ signal }) => readFan(() => getOrder(orderId, { signal })),
+    select: ({ bookingNumber }) => bookingNumber,
+    ...FRESHNESS.account,
   });
