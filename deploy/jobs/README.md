@@ -154,3 +154,13 @@ WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지�
 - 끝 코드: 0 성공(풀 것 없음 포함), 1 이번 실행 실패(다음 실행이 다시 한다), 2 설정 오류.
 - **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 이미지 다이제스트 (2) `infra/modules/ops-edge-control` 적용과 출력 `waf_ipset_v4`·`waf_ipset_v6`을 이 작업과 ops-svc 값에 넣기 (3) Pod Identity 연결 (4) Secrets Manager `peaket/waf-block-expirer/ops-database-url`(`waf_block_expirer`의 멤버) (5) platform → ops DB·WAF API(공인 443) 허용.
 - 셋의 경보는 `deploy/platform/observability/alerts/control-jobs.yaml`, 정적 시험은 `node --test tools/ci/control-cronjobs.test.mjs`다.
+
+# inv-event-dates — 조사 적재기의 공연일 목록(ADR-0729)
+
+조사 적재기 `inv-ingest`가 읽는 ConfigMap `inv-event-dates`(회차 → 공연일)를 10분마다 회차 일정으로 다시 쓰는 CronJob이다. 목록에 없는 회차의 조사 기록은 쌓이지 않는다.
+
+- 파일: `deploy/jobs-trust/inv-event-dates.yaml`. ConfigMap을 붙이는 파드와 같은 `trust` 네임스페이스에 있어야 해서 이 폴더와 나눴다(Application `peaket-jobs-trust`).
+- 명령: ops-svc 이미지에 함께 구운 `/opt/inv-ingest`의 `dist/event-dates-job.js`(package.json `event-dates`). 끝 코드 0 성공, 2 설정 오류, 3 core-svc를 읽지 못했거나 ConfigMap을 고치지 못함(앞 목록이 남는다).
+- 경보: `inv_event_dates_stale`(`deploy/platform/observability/alerts/control-jobs.yaml`).
+- **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) Secrets Manager `peaket/inv-event-dates/internal-token`(core-svc의 `PEAKET_INTERNAL_TOKEN`과 같은 값) 채우기 (3) 손으로 한 번 띄워 끝 코드 0과 ConfigMap의 `event-dates.json` 칸을 확인하기. 그다음 `inv-ingest`를 켠다.
+- 시험: `services/inv-ingest/test/event-dates-job.test.ts`·`event-dates.test.ts`.

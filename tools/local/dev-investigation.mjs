@@ -2,7 +2,7 @@
 // - 조사 저장소 `inv`와 적재기(inv-ingest), 후보 계산기(inv-forensics)를 운영과 같은 길로 켠다. 팬이 한 일은 Kafka를 지나 1초쯤 뒤 기록된다.
 // - 후보 묶음은 판매를 연 지 한 시간 뒤부터 나온다. 기다리지 않고 보도록 판매 중인 시드 회차 하나에 조사 시험 자료(inv-seed)를 넣어 둔다.
 //   이 회차의 여정과 계정은 지어낸 것이다. 표는 없으므로 표 취소 조치는 진짜로 예매한 회차에서 본다.
-// - 공연일 목록은 core DB에서 5초마다 다시 쓴다. 운영은 정기 작업이 쓴다(deploy/jobs/inv-event-dates.yaml).
+// - 공연일 목록은 core DB에서 5초마다 다시 쓴다. 운영은 정기 작업이 쓴다(deploy/jobs-trust/inv-event-dates.yaml).
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';

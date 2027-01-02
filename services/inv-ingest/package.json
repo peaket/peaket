@@ -9,6 +9,7 @@
     "start": "node dist/main.js",
     "migrate": "node dist/main.js migrate",
     "purge": "node dist/purge-job.js",
+    "event-dates": "node dist/event-dates-job.js",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.mjs",
     "typecheck": "tsc --noEmit"

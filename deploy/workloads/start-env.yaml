@@ -101,7 +101,7 @@ services:
     gap:
       PEAKET_SCHEMA_REGISTRY_URL: 스키마 등록소의 https 주소. 없으면 시작하지 않는다
     optional:
-      PEAKET_INV_EVENT_DATES: 공연일 목록을 파일 대신 글로 줄 때만. 배포 값은 파일(ConfigMap inv-event-dates)을 쓴다. 그 ConfigMap을 만드는 일이 아직 없어 손으로 만들어야 파드가 뜬다
+      PEAKET_INV_EVENT_DATES: 공연일 목록을 파일 대신 글로 줄 때만. 배포 값은 파일(ConfigMap inv-event-dates)을 쓰고, 정기 작업이 그 내용을 쓴다(deploy/jobs-trust/inv-event-dates.yaml)
       PEAKET_INV_PURGE_CLICKHOUSE_URL: 파기 작업(deploy/jobs/inv-partition-purge.yaml)만 읽는다
       PEAKET_CORE_HTTP_URL: 위와 같다
       PEAKET_CLICKHOUSE_URL: 위와 같다(고정한 판의 해시를 확인하는 조사 계산기에 넘긴다)
