@@ -1,14 +1,26 @@
 // 추가 오픈을 실제 PostgreSQL 권한(core_partner·core_ops·core_app·core_maintenance)과 Valkey로 돈다(ADR-0707, XO-T11, 0187).
 // 규칙과 응답은 test/extra-open.http.test.ts가 메모리로 본다. 여기서는 칸 권한과 행 보안, 겹친 등록과 취소, 대기열에 닿지 못한 때, 겹친 판의 차례를 본다.
 import 'reflect-metadata';
-import { createDatabase, createHotRedis, createService, type Database, type HotRedis, systemClock } from '@peaket/platform';
+import { createDatabase, createHotRedis, createService, type Database, ensureMonthlyPartitions, fakeClock, type HotRedis, systemClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
 import { CompositeSaleConfigStore, DrizzleExtraOpenAuditStore, DrizzleSaleConfigReader, DrizzleSaleConfigStore, QueueSaleConfigStore, saleConfigKey } from '../src/modules/catalog/index.js';
 import { SCALE_CHANGE_REAUTH, type ScaleChangeReauth } from '../src/modules/catalog/domain/scale-change-reauth.js';
-import { DrizzleBroadcastEvents } from '../src/modules/notify/index.js';
+import {
+  BroadcastJobGuard,
+  BroadcastPlanner,
+  BroadcastSender,
+  DrizzleBroadcastEvents,
+  DrizzleBroadcastStore,
+  DrizzleFanNotifyStore,
+  FakeMailTransport,
+  FakePushTransport,
+  FanNotificationWorker,
+  MemoryRecipientDirectory,
+} from '../src/modules/notify/index.js';
+import { OPTOUT_KEY, vapidKeys } from '../test/fan-notify-support.js';
 import { publishLayoutRow } from '../test/published-layout.js';
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
 import { startValkey, type ValkeyContainer } from '../../queue-svc/test-int/valkey.js';
@@ -23,9 +35,9 @@ const EXTRA = (() => {
   noon.setUTCHours(3, 0, 0, 0);
   return noon.getTime();
 })();
-/** 회차마다 다른 공연이라, 오픈 간격에 걸리지 않게 시각을 띄워 쓴다 */
+/** 회차마다 다른 공연이라, 오픈 간격에 걸리지 않게 시각을 띄워 쓴다. 하루를 넘겨 정비 창에 들지 않게 30분씩이다 */
 let slot = 0;
-const nextSlot = () => EXTRA + slot++ * 60 * MIN;
+const nextSlot = () => EXTRA + slot++ * 30 * MIN;
 const identity = new FakeIdentity();
 const TENANT = randomUUID();
 const PLACE = randomUUID();
@@ -38,6 +50,7 @@ let app: Database;
 let ops: Database;
 let partner: Database;
 let maintenance: Database;
+let notify: Database;
 let svc: Awaited<ReturnType<typeof createService>>;
 let isQueueDown = false;
 
@@ -48,8 +61,10 @@ beforeAll(async () => {
   app = await loginFor(admin, pg, 'xo_core_app', 'core_app', 2);
   partner = await loginFor(admin, pg, 'xo_core_partner', 'core_partner', 8);
   ops = await loginFor(admin, pg, 'xo_core_ops', 'core_ops', 8);
+  notify = await loginFor(admin, pg, 'xo_core_notify', 'core_notify', 4);
   maintenance = await loginFor(admin, pg, 'xo_core_maintenance', 'core_maintenance', 1);
   redis = await createHotRedis({ url: valkey.url });
+  await ensureMonthlyPartitions(admin, systemClock, { table: 'notification_delivery', key: 'timestamptz' });
   await admin.pool.query("insert into promoter (id, legal_name) values ($1, '(주)피켓공연')", [TENANT]);
   await admin.pool.query("insert into place (id, name, address, region, created_by) values ($1, '피켓홀', '서울 어딘가 1', '서울', $1)", [PLACE]);
   const queue = new QueueSaleConfigStore(redis);
@@ -79,7 +94,7 @@ beforeAll(async () => {
 }, 200_000);
 afterAll(async () => {
   await svc?.close();
-  await Promise.allSettled([redis?.close(), app?.close(), partner?.close(), ops?.close(), maintenance?.close()]);
+  await Promise.allSettled([redis?.close(), app?.close(), partner?.close(), ops?.close(), maintenance?.close(), notify?.close()]);
   await admin?.close();
   pg?.stop();
   valkey?.stop();
@@ -204,12 +219,65 @@ describe('추가 오픈(PostgreSQL·Valkey)', () => {
     }
   });
 
+  test('XO-T3 ③ 관제가 취소하면 그 판매자의 알림함에만 까닭이 뜨고, 다시 눌러도 한 줄이다', async () => {
+    const eventId = await openedEvent();
+    const at = nextSlot();
+    expect((await register(eventId, at)).statusCode).toBe(200);
+    for (let i = 0; i < 2; i++) expect((await cancelByOps(eventId)).statusCode).toBe(200);
+    const inboxOf = async (who: Record<string, string>) => {
+      const r = await svc.http.inject({ method: 'GET', url: '/v1/partner/notifications', headers: who });
+      expect(r.statusCode, r.payload).toBe(200);
+      return (r.json().items as { kind: string; vars: Record<string, unknown> }[]).filter((x) => x.vars.eventId === eventId);
+    };
+    expect(await inboxOf(partnerAdmin)).toEqual([expect.objectContaining({ kind: 'EXTRA_OPEN_CANCELLED', vars: expect.objectContaining({ productionTitle: '겨울 콘서트', openAt: new Date(at).toISOString(), reason: '결제사 점검' }) })]);
+    expect(await inboxOf(identity.partner(randomUUID()))).toEqual([]);
+  });
+
+  test('XO-T9 ① 취소표 알림을 신청한 사람에게만 하루 전 메일이 한 번 가고, 보내기 전에 취소하면 가지 않는다', async () => {
+    const [kept, dropped] = [await openedEvent(), await openedEvent()];
+    const at = [nextSlot(), nextSlot()] as const;
+    expect([(await register(kept, at[0])).statusCode, (await register(dropped, at[1])).statusCode]).toEqual([200, 200]);
+    const subscribedAt = new Date(Date.now() - DAY);
+    const subscribe = async (eventId: string, kind: 'OPEN' | 'CANCELLATION') => {
+      const accountId = randomUUID();
+      await new DrizzleFanNotifyStore(app).insertSubscription({ id: randomUUID(), accountId, eventId, kind, nightPush: false, channels: ['INBOX'], sentCount: 0, status: 'ACTIVE', endReason: null, createdAt: subscribedAt, updatedAt: subscribedAt });
+      return accountId;
+    };
+    const waiting = await subscribe(kept, 'CANCELLATION');
+    const others = [await subscribe(kept, 'OPEN'), await subscribe(dropped, 'CANCELLATION')];
+    const recipients = new MemoryRecipientDirectory();
+    for (const accountId of [waiting, ...others]) recipients.rows.set(accountId, { accountId, status: 'ACTIVE', verified: true, locale: 'ko', email: `${accountId}@fan.example`, phone: '+821012345678' });
+
+    // 발송기의 계획·조각·낱건을 실제 표로 돌린다. 시계만 앞으로 민다
+    const clock = fakeClock({ now: at[0] - DAY - 30 * MIN });
+    const [fan, store, events] = [new DrizzleFanNotifyStore(notify), new DrizzleBroadcastStore(notify), new DrizzleBroadcastEvents(app)];
+    const mail = new FakeMailTransport();
+    const shared = { sms: false, store, events, ledger: fan, recipients, clock };
+    const planner = new BroadcastPlanner({ ...shared, slotKey: OPTOUT_KEY });
+    const sender = new BroadcastSender({ ...shared, push: new FakePushTransport(), vapid: vapidKeys(), topicKey: OPTOUT_KEY });
+    const worker = new FanNotificationWorker({ store: fan, mail, push: new FakePushTransport(), sms: { send: async () => ({ providerMessageId: 'unused' }) }, recipients, clock, optOutKey: OPTOUT_KEY, broadcastGuard: new BroadcastJobGuard({ store, events }) });
+    const mine = () => mail.sent.filter((m) => [waiting, ...others].some((id) => m.to === `${id}@fan.example`)).map((m) => m.to);
+    const runUntil = async (untilMs: number) => {
+      while (clock.now() < untilMs) {
+        clock.advance(5 * MIN);
+        await planner.runOnce(new Date(clock.now()));
+        while (await sender.runChunk());
+        await worker.processRound(new Date(clock.now()));
+      }
+    };
+    await runUntil(at[0] - DAY - 10 * MIN);
+    expect(mine()).toEqual([]);
+    expect((await cancelByOps(dropped)).statusCode).toBe(200);
+    await runUntil(at[1] - DAY + 2 * 60 * MIN);
+    expect(mine()).toEqual([`${waiting}@fan.example`]);
+  }, 60_000);
+
   test('XO-T11 ⑤ 늦게 온 앞 판이 core DB 사본의 새 판을 덮지 않는다', async () => {
     const eventId = await openedEvent();
     const at = nextSlot();
     const store = new DrizzleSaleConfigStore(ops);
     const old = (await store.get(eventId))!;
-    await register(eventId, at);
+    expect((await register(eventId, at)).statusCode).toBe(200);
     await store.put([old], []);
     expect((await store.get(eventId))!.extraOpenAtMs).toBe(at);
   });
