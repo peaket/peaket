@@ -1,6 +1,7 @@
 # v0 모놀리스의 로컬 kind 값(docs/infra.md §3 'v0 배포', wbs 1.1.4). 공용 차트(deploy/charts/peaket-service)의 릴리스 v0-monolith.
 # 올리는 법: node tools/local/cluster.mjs v0 (네임스페이스 v0). 비밀(DB·Redis 주소, 시뮬레이터 시험 키)은 Secret v0-monolith에만 있다.
 name: v0-monolith
+namespace: platform
 
 image:
   repository: peaket/v0-monolith

@@ -9,6 +9,7 @@
 #   판 파일 폴더 PEAKET_SEATMAP_DIR는 local·ci·demo만 쓴다. 여기에 두면 시작하지 않는다
 # 비밀(좌석 Redis 주소, 서버 ECDH 개인키 PEAKET_PURCHASE_ECDH_KEY, DB 주소, 내부 토큰)은 env에 두지 않고 Secret(secretEnvFrom)으로만 받는다.
 name: purchase-svc
+namespace: purchase
 
 secretEnvFrom: purchase-svc-secrets
 

@@ -1,5 +1,6 @@
 # payment-svc 배포 단위 기본 값(docs/devops.md §5.2). 환경 값은 deploy/envs/<환경>/payment-svc.yaml에 둔다.
 name: payment-svc
+namespace: purchase
 
 # 비밀(DB 주소, 내부 토큰, 재인증 Redis·테넌트 Redis 주소)은 env에 두지 않고 Secret(secretEnvFrom)으로 받는다.
 # 테넌트 한도 Redis(BAT-173 리뷰 RV-01): PEAKET_TENANT_REDIS_URL은 세션·캐시 클러스터를 가리키고 재인증 jti Redis(PEAKET_REAUTH_REDIS_URL)와 별개다.

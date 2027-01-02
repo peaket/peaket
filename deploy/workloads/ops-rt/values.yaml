@@ -11,6 +11,7 @@
 #   4. ConfigMap peaket-store-ca(deploy/platform/store-ca/README.md)
 #   5. ops-svc 값에 PEAKET_RT_CLICKHOUSE_URL을 넣는다(deploy/workloads/start-env.yaml). 심장 박동 rt-pulse도 함께 띄운다
 name: ops-rt
+namespace: data
 
 secretEnvFrom: ops-rt-secrets
 

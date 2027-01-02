@@ -39,6 +39,11 @@ function docs(file) {
     .map((d) => d.toJS())
     .filter(Boolean);
 }
+/** 환경이 Helm에 넘기는 값 파일(뒤가 이긴다) */
+const valueFilesOf = (env) => [
+  ...(['local', 'ci'].includes(env) ? [] : ['/deploy/workloads/{{ .path.filename | trimSuffix ".yaml" }}/values.yaml']),
+  '/{{ .path.path }}/{{ .path.filename }}',
+];
 const byKind = (all, kind) => all.filter((o) => o.kind === kind);
 const namesOf = (projects) => projects.map((p) => p.metadata.name).sort();
 
@@ -105,17 +110,20 @@ test('DP-02 ApplicationSet이_환경마다_peaket-<환경>이고_Git파일생성
     const t = s.spec.template.spec;
     // Application 이름: 파일 이름에서 .yaml만 뺀다(Go 템플릿이라 goTemplate이 켜져 있어야 한다)
     assert.equal(s.spec.goTemplate, true, `${env}: goTemplate`);
-    assert.equal(s.spec.template.metadata.name, '{{ .path.basename | trimSuffix ".yaml" }}', `${env}: Application 이름`);
-    assert.ok(TEAMS.map((x) => `peaket-${x}`).includes(t.project), `${env}: project ${t.project}`);
-    // 차트는 source 하나이고, 그 파일 경로를 valueFiles로 받는다(파일 생성기의 .path.path)
+    // .path.basename은 그 파일이 든 폴더 이름이라 환경 안의 모든 Application이 같은 이름이 된다(ADR-0731)
+    assert.equal(s.spec.template.metadata.name, '{{ .path.filename | trimSuffix ".yaml" }}', `${env}: Application 이름`);
+    // 값 파일의 namespace 칸이 네임스페이스와 프로젝트를 정한다(ADR-0731). 어느 값이 나오는지는 DP-04가 본다
+    assert.equal(t.project, `peaket-{{ if eq .namespace "web" }}frontend{{ else }}{{ .namespace }}{{ end }}`, `${env}: project`);
+    assert.equal(t.destination.namespace, '{{ .namespace }}', `${env}: destination.namespace`);
+    assert.deepEqual(s.spec.goTemplateOptions, ['missingkey=error'], `${env}: namespace가 없는 값 파일을 그냥 넘긴다`);
+    // 차트는 source 하나다. 출시 환경은 배포 단위 값 위에 환경 값을 겹치고, `/`로 시작하는 경로는 저장소 뿌리부터다
     const sources = t.sources ?? (t.source ? [t.source] : []);
     assert.equal(sources.length, 1, `${env}: source 하나`);
     assert.equal(sources[0].repoURL, REPO_URL, `${env}: source.repoURL`);
     assert.equal(sources[0].targetRevision, readRef(env), `${env}: source.targetRevision`);
     assert.equal(sources[0].path, 'deploy/charts/peaket-service', `${env}: 차트 경로`);
-    assert.deepEqual(sources[0].helm.valueFiles, ['{{ .path.path }}'], `${env}: valueFiles`);
+    assert.deepEqual(sources[0].helm.valueFiles, valueFilesOf(env), `${env}: valueFiles`);
     assert.equal(t.destination.server, 'https://kubernetes.default.svc', `${env}: destination.server`);
-    assert.notEqual(t.destination.namespace, '*', `${env}: destination.namespace *`);
     assert.equal(t.syncPolicy.automated.prune, true, `${env}: prune`);
     assert.equal(t.syncPolicy.automated.selfHeal, true, `${env}: selfHeal`);
     const ignored = t.ignoreDifferences ?? [];
@@ -139,7 +147,7 @@ function filesMatching(pattern) {
     .map((d) => `${parts.slice(0, -1).join('/')}/${d.name}`)
     .sort();
 }
-/** Go 템플릿 `{{ .path.basename | trimSuffix ".yaml" }}`가 파일 경로에 주는 Application 이름 */
+/** Go 템플릿 `{{ .path.filename | trimSuffix ".yaml" }}`가 파일 경로에 주는 Application 이름 */
 const applicationName = (file) => file.split('/').at(-1).replace(/\.yaml$/, '');
 
 test('DP-03 ApplicationSet 파일 생성기가 deploy/envs/local의 값 파일 여섯을 모두 찾고 각 파일 경로를 valueFiles로 받는다', () => {
@@ -164,13 +172,52 @@ test('DP-03 ApplicationSet 파일 생성기가 deploy/envs/local의 값 파일 �
       assert.ok(expected.includes('deploy/envs/local/telemetry-ingest.yaml'), 'telemetry-ingest.yaml');
       assert.ok(expected.includes('deploy/envs/local/v1-realtime-gw.yaml'), 'v1-realtime-gw.yaml');
     }
-    // 파일마다 Application 하나: 이름은 파일 이름에서 .yaml을 뺀 것, valueFiles는 그 파일 경로(.path.path)다
+    // 파일마다 Application 하나: 이름은 파일 이름에서 .yaml을 뺀 것이다
     const t = s.spec.template.spec;
     const sources = t.sources ?? (t.source ? [t.source] : []);
-    assert.deepEqual(sources.flatMap((x) => x.helm.valueFiles), ['{{ .path.path }}'], `${env}: valueFiles`);
+    assert.deepEqual(sources.flatMap((x) => x.helm.valueFiles), valueFilesOf(env), `${env}: valueFiles`);
     assert.deepEqual(matched.map(applicationName), expected.map(applicationName), `${env}: Application 이름`);
     // 폴더(flags/)는 파일 생성기의 결과가 아니다
     for (const file of matched) assert.ok(file.endsWith('.yaml') && statSync(join(REPO, ...file.split('/'))).isFile(), `${env}: ${file}`);
+  }
+});
+
+/** ApplicationSet의 project 틀이 내는 이름 */
+const projectOf = (namespace) => `peaket-${namespace === 'web' ? 'frontend' : namespace}`;
+const readValues = (rel) => parseAllDocuments(readFileSync(join(REPO, rel), 'utf8'))[0].toJS();
+
+test('DP-04 배포 단위와 환경 값 파일마다 네임스페이스가 있고, 그 프로젝트가 배포할 수 있으며, 메시 신원과 같은 네임스페이스다', () => {
+  const allowed = new Map(byKind(docs('appprojects.yaml'), 'AppProject').map((p) => [p.metadata.name, p.spec.destinations.map((d) => d.namespace)]));
+  const mesh = readValues('deploy/platform/mesh/port-allow.yaml');
+  const units = readdirSync(join(REPO, 'deploy', 'workloads'), { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(REPO, 'deploy', 'workloads', d.name, 'values.yaml')));
+  assert.ok(units.length >= 25, `배포 단위 ${units.length}개`);
+  const files = [
+    ...units.map((d) => `deploy/workloads/${d.name}/values.yaml`),
+    ...ENVS.flatMap((env) => filesMatching(`deploy/envs/${env}/*.yaml`)),
+  ];
+  for (const file of files) {
+    const { namespace } = readValues(file);
+    assert.ok(allowed.get(projectOf(namespace))?.includes(namespace), `${file}: ${projectOf(namespace)}이 ${namespace}에 배포하지 못한다`);
+  }
+  for (const d of units) {
+    const expected = mesh.workloads[d.name]?.namespace ?? mesh.callers[d.name]?.meshless.namespace;
+    if (expected) assert.equal(readValues(`deploy/workloads/${d.name}/values.yaml`).namespace, expected, d.name);
+  }
+});
+
+test('DP-05 정적 작업은 폴더의 프로젝트가 배포할 수 있는 네임스페이스에 있고, 다른 서비스를 부르는 작업의 네임스페이스는 메시에 든다', () => {
+  const projects = new Map(byKind(docs('appprojects.yaml'), 'AppProject').map((p) => [p.metadata.name, p.spec.destinations.map((d) => d.namespace)]));
+  const apps = byKind(docs('applicationsets.yaml'), 'Application');
+  const meshed = new Set(parseAllDocuments(readFileSync(join(REPO, 'deploy', 'platform', 'mesh', 'namespaces.yaml'), 'utf8')).map((d) => d.toJS()).filter(Boolean).map((o) => o.metadata.name));
+  const folders = readdirSync(join(REPO, 'deploy')).filter((n) => /^jobs(-|$)/.test(n));
+  assert.deepEqual(apps.map((a) => a.spec.source.path).sort(), folders.map((n) => `deploy/${n}`).sort(), '작업 폴더와 Application의 짝');
+  for (const app of apps) {
+    for (const file of filesMatching(`${app.spec.source.path}/*.yaml`)) {
+      const objects = parseAllDocuments(readFileSync(join(REPO, file), 'utf8')).map((d) => d.toJS()).filter((o) => o?.metadata?.namespace);
+      for (const o of objects) assert.ok(projects.get(app.spec.project).includes(o.metadata.namespace), `${file}: ${o.kind} ${o.metadata.name}`);
+      const calls = /svc\.cluster\.local:8080/.test(readFileSync(join(REPO, file), 'utf8'));
+      if (calls) for (const o of objects.filter((x) => x.kind === 'CronJob')) assert.ok(meshed.has(o.metadata.namespace), `${file}: ${o.metadata.namespace}가 메시에 없다`);
+    }
   }
 });
 
