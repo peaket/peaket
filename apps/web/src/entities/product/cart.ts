@@ -541,11 +541,11 @@ export function syncShopCartOwner(owner: string | null | undefined, storage: Car
 }
 
 /**
- * 지금 장바구니가 이 사람의 것인가. 로그인을 확인하는 동안과 계정 칸으로 바꾸기 전에는 아니다.
+ * 지금 장바구니가 이 사람의 것인가. 로그인을 확인하는 동안, 확인하지 못했을 때, 계정 칸으로 바꾸기 전에는 아니다.
  * 이때 비었다고 말하면 담아 둔 것이 사라진 것처럼 보인다
  */
 export function isShopCartOf(session: { status: 'loading' | 'guest' | 'unknown' } | { status: 'member'; me: { name: string } }): boolean {
-  if (session.status === 'loading') return false;
+  if (session.status === 'loading' || session.status === 'unknown') return false;
   return session.status !== 'member' || activeOwner === (session.me.name.trim() || null);
 }
 

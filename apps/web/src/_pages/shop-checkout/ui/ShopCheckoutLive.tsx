@@ -6,8 +6,9 @@ import Link from 'next/link';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@peaket/ds/Button';
 import { ConsentCheckbox } from '@peaket/ds/ConsentCheckbox';
+import { ErrorState } from '@peaket/ds/ErrorState';
 import { MenuSelect } from '@peaket/ds/MenuSelect';
-import { contactBlockReason, useFanSession } from '@/entities/me';
+import { contactBlockReason, refreshFanSession, useFanSession } from '@/entities/me';
 import { useAccountContact } from '@/features/account-contact';
 import { CartThumbnail, productBrokerNotice, won } from '@/entities/product';
 import { isShopCartOf, useShopCart, readShopCheckoutSelection, selectedShopCartLines, shopCartGroupProblems, shopCartGroupTotal, shopCartGroups, shopCartLineProblem, shopCartSubtotal, type ShopCartGroup } from '@/entities/product/browser';
@@ -413,6 +414,9 @@ export function ShopCheckoutLive({ groupId, pickedOnly = false }: ShopCheckoutLi
     // eslint-disable-next-line react-hooks/exhaustive-deps -- active가 준비 상태가 된 한 번만 이어 연다
   }, [active]);
 
+  if (groups.length === 0 && session.status === 'unknown') {
+    return <ErrorState title="장바구니를 불러오지 못했습니다" description="담아 둔 상품은 그대로 있습니다. 잠시 뒤 다시 시도해 주세요." onRetry={() => void refreshFanSession()} />;
+  }
   if (groups.length === 0 && !isShopCartOf(session)) return <PageLoadingSkeleton label="장바구니를 불러오는 중" />;
   if (groups.length === 0) {
     return (

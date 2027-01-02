@@ -206,6 +206,7 @@ test('LCH-150 로그인을 확인하는 동안과 계정 칸으로 바꾸기 전
   const jimin = { status: 'member', me: { name: '지민' } };
   syncShopCartOwner(null, storage);
   assert.equal(isShopCartOf({ status: 'loading' }), false);
+  assert.equal(isShopCartOf({ status: 'unknown' }), false);
   assert.equal(isShopCartOf(jimin), false, '아직 비로그인 칸을 보고 있다');
   syncShopCartOwner('지민', storage);
   assert.equal(isShopCartOf(jimin), true);
