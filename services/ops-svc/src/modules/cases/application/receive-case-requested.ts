@@ -68,6 +68,7 @@ export class ReceiveCaseRequested {
       // 문의(INQUIRY)는 원본 ID·문의 유형만 쓴다. 본문·계정 ID는 core support가 갖고 ops에는 싣지 않는다
       ...(payload.detail !== undefined && payload.kind !== 'INQUIRY' ? { detail: payload.detail } : {}),
       ...(payload.assignee !== undefined ? { assignee: payload.assignee } : {}),
+      ...(payload.eventId !== undefined ? { eventId: payload.eventId } : {}),
     });
     this.#signals?.request(payload.kind, r.result);
     const hook = this.#hooks.get(payload.kind);

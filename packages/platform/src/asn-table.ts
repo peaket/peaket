@@ -7,6 +7,8 @@ export type NetClass = 'HOSTING' | 'PROXY' | 'OTHER';
 
 export interface AsnTableData {
   version: string;
+  /** 이 판을 만든 때. 손으로 둔 옛 파일에는 없다 */
+  builtAtMs?: number;
   hosting: ReadonlySet<number>;
   proxy: ReadonlySet<number>;
 }
@@ -19,13 +21,15 @@ export function parseAsnTable(text: string): AsnTableData {
   } catch {
     throw new Error('ASN 분류표가 JSON이 아니다');
   }
-  const o = raw as { version?: unknown; hosting?: unknown; proxy?: unknown };
+  const o = raw as { version?: unknown; builtAt?: unknown; hosting?: unknown; proxy?: unknown };
   if (typeof o?.version !== 'string' || o.version === '') throw new Error('ASN 분류표의 version이 없다');
   const numbers = (v: unknown): Set<number> => {
     if (!Array.isArray(v) || !v.every((n) => Number.isSafeInteger(n) && (n as number) > 0)) throw new Error('ASN 분류표의 목록은 양의 정수 배열이어야 한다');
     return new Set(v as number[]);
   };
-  return { version: o.version, hosting: numbers(o.hosting), proxy: numbers(o.proxy) };
+  const builtAtMs = o.builtAt === undefined ? undefined : Date.parse(String(o.builtAt));
+  if (Number.isNaN(builtAtMs)) throw new Error('ASN 분류표의 builtAt이 시각이 아니다');
+  return { version: o.version, ...(builtAtMs === undefined ? {} : { builtAtMs }), hosting: numbers(o.hosting), proxy: numbers(o.proxy) };
 }
 
 export interface AsnClassifier {
@@ -77,6 +81,11 @@ export class ReloadingAsnTable implements AsnClassifier {
   /** 지금 판의 번호(없으면 null) */
   version(): string | null {
     return this.#data?.version ?? null;
+  }
+
+  /** 지금 판을 만든 때(판이 없거나 적혀 있지 않으면 null) */
+  builtAtMs(): number | null {
+    return this.#data?.builtAtMs ?? null;
   }
 
   classify(asn: number): NetClass {

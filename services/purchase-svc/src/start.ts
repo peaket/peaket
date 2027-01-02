@@ -238,6 +238,7 @@ import {
   DrizzleChargedClosedCases,
   HttpChargedClosedOrderNotice,
   HttpCompensationFailureNotice,
+  eventOfOrder,
   TicketIssueRunner,
   TicketVoidRunner,
   DrizzleTicketVoid,
@@ -511,7 +512,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       compensationStore: new DrizzleCompensations(database, new DrizzleOrderStore(orderStoreOptions)),
       compensationTransfer: compensationTransfers,
       compensationPromoters: { promoterOf: async (eventId) => eventOwners?.promoterOf(eventId) },
-      ...(refundOpsClient ? { compensationNotice: new HttpCompensationCaseNotice(refundOpsClient, env.PEAKET_INTERNAL_TOKEN) } : {}),
+      ...(refundOpsClient ? { compensationNotice: new HttpCompensationCaseNotice(refundOpsClient, env.PEAKET_INTERNAL_TOKEN, eventOfOrder(database)) } : {}),
       refundAccountSignals: { inc: (result) => refundSignals.refundAccount(result) },
       compensationSignals: { inc: (result) => refundSignals.compensation(result) },
       // 발권 전(APPROVED) 주문의 시스템 잘못 환불은 사유 EXCEPTION 보상을 시작한다(ADR-0423 결정 7). 보상 실행기는 아래 booking 조립과 릴레이 리더가 같은 표를 돈다
@@ -602,7 +603,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       holds: new DrizzleEventRefundHolds(database),
       gaps: new DrizzleDeductionGapCancellations(database),
       gapNotice: opsClient
-        ? new HttpDeductionGapNotice(opsClient, env.PEAKET_INTERNAL_TOKEN)
+        ? new HttpDeductionGapNotice(opsClient, env.PEAKET_INTERNAL_TOKEN, eventOfOrder(database))
         : opsLogOnly.gapNotice,
       configs: new SeatMapSaleConfigs(seatMap),
       ...(refundTransfers ? { transfers: refundTransfers } : {}),
@@ -612,7 +613,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       circuitPauses: { inc: (pg) => refundSignals.circuitPause(pg) },
       // 다시 열기 포트가 꽂히면 Start·Resume·Apply·CloseWindow는 표시만 하고 건은 릴레이 리더 틱 끝이 연다(다시 보기 2 N1). 내부 토큰은 생성자로 넘긴다(N2)
       notice: opsClient
-        ? new HttpRefundFailureNotice(opsClient, env.PEAKET_INTERNAL_TOKEN)
+        ? new HttpRefundFailureNotice(opsClient, env.PEAKET_INTERNAL_TOKEN, eventOfOrder(database))
         : opsLogOnly.notice,
       alert: opsClient
         ? new HttpEventRefundAlert(opsClient)
@@ -1013,13 +1014,13 @@ export async function start(o: StartOptions): Promise<StartedService> {
       ...ticketIssueSeatReads(seatMap, soldSeatMap, service.logger),
       ...(ticketOpsClient
         ? {
-            csCases: new HttpTicketNotIssuedNotice(ticketOpsClient, env.PEAKET_INTERNAL_TOKEN),
+            csCases: new HttpTicketNotIssuedNotice(ticketOpsClient, env.PEAKET_INTERNAL_TOKEN, eventOfOrder(ticketDb)),
             csOutbox: ticketIssueJobs,
             csCaseOpenFailures: csCaseSignals,
             // 닫힌 주문 과금 CS 건(PRF-175): 결제 결과 반영이 남긴 후보를 같은 틱 끝에서 연다
             chargedClosedCases: new ChargedClosedOrderCases({
               outbox: new DrizzleChargedClosedCases(ticketDb),
-              notice: new HttpChargedClosedOrderNotice(ticketOpsClient, env.PEAKET_INTERNAL_TOKEN),
+              notice: new HttpChargedClosedOrderNotice(ticketOpsClient, env.PEAKET_INTERNAL_TOKEN, eventOfOrder(ticketDb)),
               clock: systemClock,
               failures: csCaseSignals,
               log: { runError: (e) => service.logger.warn({ kind: 'charged-closed-case', ...(e.orderId ? { orderId: e.orderId } : {}), err: errorSummary(e.err) }, 'CHARGED_ON_CLOSED_ORDER 건을 열지 못했다(다음 틱에 다시 연다)') },
@@ -1057,7 +1058,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       signals: compensationSignalsOf,
       clock: systemClock,
       // 보상 실패 CS 건(PRF-175-FIX D14, ADR-0423 결정 9): ops-svc 주소가 있으면 틱 끝이 FAILED 보상마다 '환급 실패' 건을 연다(주소가 생기면 그때 연다)
-      ...(ticketOpsClient ? { failureNotice: new HttpCompensationFailureNotice(ticketOpsClient, env.PEAKET_INTERNAL_TOKEN), failures: csCaseSignals } : {}),
+      ...(ticketOpsClient ? { failureNotice: new HttpCompensationFailureNotice(ticketOpsClient, env.PEAKET_INTERNAL_TOKEN, eventOfOrder(ticketDb)), failures: csCaseSignals } : {}),
     });
   }
   // Kafka 소비자 셋(BUILD_ORDER PRF-164, docs/features/seat-hold.md §6 '릴레이 프로세스와 조립의 첫 구현'): purchase DB(와 Saga·발권 실행기·결제 결과 기다림 표)가 있을 때만

@@ -244,6 +244,14 @@ export const ARRIVAL_SLOT_MS = 100;
 export const ARRIVAL_CLOSE_AFTER_MS = 20_000;
 /** 첫 칸 크기: 회차 하나의 진입 상한 초당 20만 건 × 0.1초 × 1.5 [가정](ADR-0181처럼 상한을 쓴다, ADR-0223 결정 6) */
 export const ARRIVAL_SLOT_INITIAL = 30_000;
+/** 작은 칸의 크기 [가정](ADR-0724): 처음 열 때와 쉬었다 다시 열 때 함께 떼는 바로 앞 ARRIVAL_NEAR_SLOTS칸, 한가할 때 아무도 오지 않은 사이 칸 */
+export const ARRIVAL_QUIET_SIZE = 100;
+/** 그보다 더 앞의 열린 칸(많아야 240개)의 크기 [가정](ADR-0724). 그때 사람이 많이 왔다면 1초 안에 누군가 다시 요청해 먼저 열렸을 것이라 더 작게 둔다 */
+export const ARRIVAL_FAR_SIZE = 10;
+/** 처음 연 칸의 '바로 앞'으로 보는 칸 수(1초) [가정](ADR-0724) */
+export const ARRIVAL_NEAR_SLOTS = 10;
+/** 한가하다고 보는 선 [가정](ADR-0724): 직전 100칸 가운데 가장 많이 쓴 칸의 번호 수 + 이 호출의 쿠키 요청 수가 이보다 적다 */
+export const ARRIVAL_QUIET_USED_MAX = 20;
 /** 처음 칸부터 첫 크기를 쓰는 칸 수이자, 그 뒤 크기를 보는 직전 칸 수(10초) [가정] */
 export const ARRIVAL_WINDOW_SLOTS = 100;
 /** 한 Lua에서 떼는 번호 수의 상한 [가정]. 창 상한(ARRIVAL_CARVE_WINDOW_MAX) 이하여야 몫이 남은 창에서 한 호출의 첫 칸을 뗄 수 있다. 복제 지연 안에 잃는 양의 상한은 시간 창이 만든다(ADR-0223 결정 6, ADR-0243) */

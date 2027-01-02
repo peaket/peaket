@@ -3,7 +3,7 @@ export * from './domain/scanner-device.js';
 export * from './domain/scanner-shift.js';
 export * from './domain/ports.js';
 export { ScannerDevices, ScannerDeviceNotFound, ScannerDeviceInactive, EnrollmentCodeRejected, EnrollmentRateLimited, ScannerEnrollmentUnavailable, type ScannerDevicesDeps } from './application/scanner-devices.js';
-export { ScannerGate, ScannerGateForbidden, ScannerFlagNotFound, type ScannerGateDeps } from './application/scanner-gate.js';
+export { ScannerGate, ScannerGateForbidden, ScannerFlagNotFound, UNREADABLE_PAPER_REASONS, type PaperScan, type ScannerGateDeps } from './application/scanner-gate.js';
 export { ScannerShift, ScannerPlacements, ScannerPlacementForbidden, ScannerPlacementPolicyUnavailable, type ScannerSessionContext, type ScannerShiftDeps, type ScannerPlacementsDeps } from './application/scanner-shift.js';
 export { PartnerGate, PARTNER_GATE_SUMMARY_TTL_MS, type PartnerGateDeps } from './application/partner-gate.js';
 export * from './domain/partner-gate.js';

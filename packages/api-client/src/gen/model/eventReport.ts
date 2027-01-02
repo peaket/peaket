@@ -12,6 +12,7 @@
 import type { EventReportAppeals } from './eventReportAppeals';
 import type { EventReportBotReview } from './eventReportBotReview';
 import type { EventReportContention } from './eventReportContention';
+import type { EventReportCsCase } from './eventReportCsCase';
 import type { EventReportDecisionChecksItem } from './eventReportDecisionChecksItem';
 import type { EventReportFraudActions } from './eventReportFraudActions';
 import type { EventReportMetricsItem } from './eventReportMetricsItem';
@@ -22,6 +23,7 @@ import type { EventReportRefund } from './eventReportRefund';
 import type { EventReportRuleChecksItem } from './eventReportRuleChecksItem';
 import type { EventReportShare } from './eventReportShare';
 import type { EventReportStageLine } from './eventReportStageLine';
+import type { EventReportStageTarget } from './eventReportStageTarget';
 import type { EventReportTierCurve } from './eventReportTierCurve';
 import type { OpsTimelineEntry } from './opsTimelineEntry';
 import type { ReportStage } from './reportStage';
@@ -50,6 +52,10 @@ export interface EventReport {
   paymentProviders?: EventReportProvider[];
   refunds?: EventReportRefund[];
   botReview?: EventReportBotReview;
+  /** 판매 시작 10분 전부터 60분 뒤까지 단계마다의 목표와 실패(ADR-0726). 지표에 회차가 없어 그 시간대의 서비스 전체 값이다. 기록이 없으면 비어 있다 */
+  stageTargets?: EventReportStageTarget[];
+  /** 고객센터에 열린 건을 종류마다 센 수(많은 차례, ADR-0726). 회차를 아는 건만 센다. 운영 기록이 실리지 않아 셀 수 없으면 칸이 없다 */
+  csCases?: EventReportCsCase[];
   /** 추가 검증 이의. 회차를 아는 이의만 센다 */
   appeals?: EventReportAppeals;
   /** 부정 예매 사후 조치 집계. 집계가 없으면 칸이 없다(ADR-0171) */

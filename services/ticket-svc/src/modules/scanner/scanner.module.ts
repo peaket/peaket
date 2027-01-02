@@ -2,7 +2,7 @@
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { CLOCK, type Clock, type ScannerSessionCheck, scannerPwaOriginFromEnv } from '@peaket/platform';
 import { ScannerDevices } from './application/scanner-devices.js';
-import { ScannerGate } from './application/scanner-gate.js';
+import { ScannerGate, type ScannerGateDeps } from './application/scanner-gate.js';
 import { PartnerGate } from './application/partner-gate.js';
 import { ScannerPlacements, ScannerShift } from './application/scanner-shift.js';
 import {
@@ -75,6 +75,7 @@ export interface ScannerWiring {
   scannerPwaOrigin?: string;
   /** 스캔 기록 지표(scanner_scans_received_total). 없으면 세지 않는다 */
   onScanStored?: (result: 'PASS' | 'REJECT' | 'CHECK' | 'duplicate') => void;
+  onPaperScanStored?: ScannerGateDeps['onPaperScanStored'];
   /** POLICY 변경 지표·로그(scanner_policy_changes_total, scanner.policy-changed) */
   onPolicyChanged?: (i: { eventId: string; reentryAllowed: boolean; seq: number }) => void;
   /** 입장 기록 마감 저장소(큐 비움 보고). 없으면 큐 보고 경로가 503이다 */
@@ -143,6 +144,7 @@ export class ScannerModule {
             ...(o.maxOfflineMs !== undefined ? { maxOfflineMs: o.maxOfflineMs } : {}),
             ...(o.paperKeys ? { paperKeys: o.paperKeys } : {}),
             ...(o.onScanStored ? { onScanStored: o.onScanStored } : {}),
+            ...(o.onPaperScanStored ? { onPaperScanStored: o.onPaperScanStored } : {}),
             ...(o.onPolicyChanged ? { onPolicyChanged: o.onPolicyChanged } : {}),
             ...(o.onQueueReport ? { onQueueReport: o.onQueueReport } : {}),
             ...(o.entryClose ? { entryClose: o.entryClose } : {}),

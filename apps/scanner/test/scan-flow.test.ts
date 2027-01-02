@@ -529,10 +529,10 @@ test('BX-T8 ② 끊긴 스캐너가 목록에 없는 종이 표를 통과시키�
   assert.deepEqual([second.outcome.result, second.outcome.reason, second.recorded], ['REJECT', 'ALREADY_IN', true]);
   const uploads = await payloads(queue);
   assert.deepEqual(
-    uploads.map((u) => ({ ticketId: u.ticketId, result: u.result, reason: u.reason, method: u.method, keyId: u.keyId, qrTimestamp: u.qrTimestamp, gateZone: u.gateZone })),
+    uploads.map((u) => ({ ticketId: u.ticketId, result: u.result, reason: u.reason, method: u.method, keyId: u.keyId, qrTimestamp: u.qrTimestamp, gateZone: u.gateZone, paperTicket: u.paperTicket })),
     [
-      { ticketId: SOLD, result: 'PASS', reason: undefined, method: 'QR', keyId: key.keyId, qrTimestamp: iso(QR_MS), gateZone: '동문' },
-      { ticketId: SOLD, result: 'REJECT', reason: 'ALREADY_IN', method: 'QR', keyId: key.keyId, qrTimestamp: iso(QR_MS), gateZone: '동문' },
+      { ticketId: SOLD, result: 'PASS', reason: undefined, method: 'QR', keyId: key.keyId, qrTimestamp: iso(QR_MS), gateZone: '동문', paperTicket: 'UNLISTED' },
+      { ticketId: SOLD, result: 'REJECT', reason: 'ALREADY_IN', method: 'QR', keyId: key.keyId, qrTimestamp: iso(QR_MS), gateZone: '동문', paperTicket: 'UNLISTED' },
     ],
   );
 });

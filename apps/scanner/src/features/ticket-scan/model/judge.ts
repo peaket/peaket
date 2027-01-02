@@ -18,14 +18,16 @@ export type RejectReason =
   | 'WRONG_ZONE'
   | 'ALREADY_IN';
 export type CheckReason = 'NO_EXIT_RECORD' | 'NO_ENTRY_RECORD';
+/** 종이 표가 판정할 때 이 기기의 목록에 있었는가. 휴대폰 표에는 없는 칸이다(ADR-0726) */
+export type PaperTicketListing = 'LISTED' | 'UNLISTED';
 export type JudgeOutcome =
   /** 예외 통과는 QR 없이 통과하므로 keyId·qrTimestampMs가 없다. seatLabel과 초대권 표시는 목록에 있는 티켓일 때만 */
-  | { result: 'PASS'; direction: 'IN' | 'OUT'; ticketId: string; keyId?: string; qrTimestampMs?: number; seatLabel?: string; invitation?: true }
-  | { result: 'REJECT'; reason: RejectReason; direction: 'IN' | 'OUT'; ticketId?: string; keyId?: string; qrTimestampMs?: number; seatLabel?: string; ticketGateZone?: string; lastEntry?: EntryState }
-  | { result: 'CHECK'; reason: CheckReason; direction: 'IN' | 'OUT'; ticketId: string; keyId: string; qrTimestampMs: number; seatLabel?: string; lastEntry?: EntryState }
+  | { result: 'PASS'; direction: 'IN' | 'OUT'; ticketId: string; keyId?: string; qrTimestampMs?: number; seatLabel?: string; invitation?: true; paperTicket?: PaperTicketListing }
+  | { result: 'REJECT'; reason: RejectReason; direction: 'IN' | 'OUT'; ticketId?: string; keyId?: string; qrTimestampMs?: number; seatLabel?: string; ticketGateZone?: string; lastEntry?: EntryState; paperTicket?: PaperTicketListing }
+  | { result: 'CHECK'; reason: CheckReason; direction: 'IN' | 'OUT'; ticketId: string; keyId: string; qrTimestampMs: number; seatLabel?: string; lastEntry?: EntryState; paperTicket?: PaperTicketListing }
   | { result: 'RETRY' };
 
-type ScannedTicket = { direction: 'IN' | 'OUT'; ticketId: string; keyId: string; seatLabel?: string; invitation?: true };
+type ScannedTicket = { direction: 'IN' | 'OUT'; ticketId: string; keyId: string; seatLabel?: string; invitation?: true; paperTicket?: PaperTicketListing };
 /** 서명을 확인한 표. qrTimestampMs는 휴대폰 QR의 서명 시각이나 종이 표의 발권 시각이다 */
 type SignedTicket = ScannedTicket & { qrTimestampMs: number };
 
@@ -106,13 +108,13 @@ async function judgePhoneQr(i: JudgeScanInput, qr: ScannedQr): Promise<JudgeOutc
  */
 async function judgePaperQr(i: JudgeScanInput, qr: PaperQr): Promise<JudgeOutcome> {
   const { state } = i;
-  const scanned = { direction: directionOf(state), ticketId: qr.ticketId, keyId: qr.keyId };
+  const ticket = state.tickets.get(qr.ticketId);
+  const scanned = { direction: directionOf(state), ticketId: qr.ticketId, keyId: qr.keyId, paperTicket: ticket ? ('LISTED' as const) : ('UNLISTED' as const) };
   const key = state.paperKeys.find((k) => k.keyId === qr.keyId);
   if (!key || !isReadablePublicKey(key.publicKey)) return { result: 'REJECT', reason: 'KEY_UNKNOWN', ...scanned };
   if (qr.eventId !== state.eventId) return { result: 'REJECT', reason: 'UNKNOWN_TICKET', ...scanned };
   let ok: boolean;
   let gateZone: string | undefined;
-  const ticket = state.tickets.get(qr.ticketId);
   try {
     ok = await (i.verify ?? verifyQrSignature)(key.publicKey, qr);
     gateZone = ticket ? ticket.gateZone : await gateZoneByTag(state, qr.gateZoneTag);

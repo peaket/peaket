@@ -2,7 +2,7 @@
 // 큐 쓰기는 strict다(ScanQueue.put이 트랜잭션 complete 뒤에 끝난다). 판정 중 예외는 다시 찍기다.
 import { type EntryState, type PackageState, type PackageStore, withLocalEntry } from '../../../entities/event-package/index.ts';
 import type { ScanQueue } from '../../../entities/scan-record/index.ts';
-import { judgeScan, type JudgeOutcome } from './judge.ts';
+import { judgeScan, type JudgeOutcome, type PaperTicketListing } from './judge.ts';
 import type { verifyQrSignature } from '../../../shared/lib/qr-v1.ts';
 import type { ScanMode } from './verify-mode.ts';
 
@@ -20,6 +20,7 @@ export interface ScanEventBody {
   gateZone: string;
   keyId?: string;
   qrTimestamp?: string;
+  paperTicket?: PaperTicketListing;
   scannedAtDevice: string;
   clockOffsetMs: number;
   knownSeq: number;
@@ -97,6 +98,7 @@ export function scanEventOf(i: {
     gateZone: i.state.placement.gateZone,
     ...(o.keyId !== undefined ? { keyId: o.keyId } : {}),
     ...(o.qrTimestampMs !== undefined ? { qrTimestamp: new Date(o.qrTimestampMs).toISOString() } : {}),
+    ...(o.paperTicket !== undefined ? { paperTicket: o.paperTicket } : {}),
     scannedAtDevice: new Date(i.nowMs + i.clockOffsetMs).toISOString(),
     clockOffsetMs: i.clockOffsetMs,
     knownSeq: i.state.lastSeq,

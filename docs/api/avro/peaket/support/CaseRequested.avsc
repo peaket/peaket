@@ -79,6 +79,18 @@
         }
       ],
       "default": null
+    },
+    {
+      "name": "eventId",
+      "doc": "그 건이 난 회차. 공연 리포트의 CS 건수가 쓴다. 보내는 쪽이 모르면 싣지 않는다(계정 전체의 일, 회차와 무관한 문의, 정산 묶음, ADR-0726)",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "logicalType": "uuid"
+        }
+      ],
+      "default": null
     }
   ]
 }

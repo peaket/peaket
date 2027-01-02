@@ -6,7 +6,7 @@ import { eq, sql } from 'drizzle-orm';
 import { pgTable, text } from 'drizzle-orm/pg-core';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { DATABASE, ProblemError, Roles, createDatabase, createService, databaseModule, fakeClock, type Database } from '../src/index.js';
+import { DATABASE, ProblemError, Roles, createDatabase, createService, databaseModule, fakeClock, keepPoolWarm, type Database } from '../src/index.js';
 import { collector } from '../test/fixture.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 
@@ -148,6 +148,30 @@ describe('Drizzle 설정', () => {
     release();
     await holder;
   });
+});
+
+describe('핫패스 풀 데우기(ADR-0725)', () => {
+  test('ADR0725_미리 맺은 연결은 10초 넘게 쉬어도 남고, 서버가 끊어 줄면 다시 채운다', async () => {
+    const d = open({ url: pgc.url, profile: 'hot', max: 6, min: 3, connectionTimeoutMillis: 2_000, applicationName: 'warm-test' });
+    await keepPoolWarm(d, 3);
+    expect([d.pool.totalCount, d.pool.idleCount]).toEqual([3, 3]);
+    // 이미 찼으면 더 맺지 않는다
+    await keepPoolWarm(d, 3);
+    expect(d.pool.totalCount).toBe(3);
+    // 몰려서 늘어난 연결은 쉬면 닫히고 정한 수만 남는다
+    const busy = await Promise.all(Array.from({ length: 6 }, () => d.pool.connect()));
+    for (const c of busy) c.release();
+    await expect.poll(() => d.pool.totalCount, { timeout: 15_000, interval: 200 }).toBe(3);
+    // 풀의 쉬는 시간(10초)을 한 번 더 지나도 그대로다
+    await new Promise((r) => setTimeout(r, 11_000));
+    expect(d.pool.totalCount).toBe(3);
+
+    const other = open({ url: pgc.url });
+    await other.db.execute(sql`select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'warm-test'`);
+    await expect.poll(() => d.pool.totalCount, { timeout: 5_000 }).toBe(0);
+    await keepPoolWarm(d, 3);
+    expect(d.pool.totalCount).toBe(3);
+  }, 60_000);
 });
 
 describe('서비스 안의 DB 오류', () => {

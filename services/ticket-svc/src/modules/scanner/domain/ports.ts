@@ -338,5 +338,5 @@ export interface EntryCloseCoreSink {
 
 /** ops-svc CS 처리함 POST /internal/v1/cs-cases. 2xx ∧ accepted true만 true */
 export interface ScannerCaseSink {
-  open(c: { eventKey: string; kind: 'SCANNER_UNREPORTED' | 'FLAGGED'; sourceId: string; category: string; createdAt: string; dueBaseAt: string }): Promise<boolean>;
+  open(c: { eventKey: string; kind: 'SCANNER_UNREPORTED' | 'FLAGGED'; sourceId: string; category: string; createdAt: string; dueBaseAt: string; eventId: string }): Promise<boolean>;
 }

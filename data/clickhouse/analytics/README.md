@@ -14,6 +14,7 @@
 | 6 | `0005_drop_forensic_reader.sql` | 없앤 연구 내보내기가 쓰던 사용자와 프로필을 지운다(ADR-0666). 0001 뒤 아무 때나, 다시 돌려도 같다 |
 | 7 | `0006_assistant_users.sql` | 분석 도우미의 읽기 사용자 `an_assistant_reader`와 프로필, 뷰의 주인 `an_assistant_owner`(로그인하지 못한다). **0001 뒤, dbt보다 먼저** 돌린다. 주인이 없으면 dbt가 도우미 뷰를 만들지 못한다(ADR-0669 결정 9) |
 | 8 | `0007_assistant_views.sql` | dbt 뒤에 도우미 뷰의 읽기 권한과, 서버가 넘긴 회차의 줄만 보이게 하는 행 정책. 다시 돌려도 같다 |
+| 9 | `0008_archive_load.sql` | 보관한 회차를 `archive`에 싣는 `an_transform`의 표 만들기 권한(ADR-0726). 0001 뒤 아무 때나, 다시 돌려도 같다 |
 
 표 단위 GRANT는 표·뷰가 생기기 전에 실패하므로 1과 3을 나눴다. 3을 먼저 돌리면 `gold.partner_sales_gold`·실버 표가 없다는 오류가 난다.
 

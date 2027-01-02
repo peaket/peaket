@@ -124,22 +124,29 @@ describe('도착 시각 칸 닫기(Q-T16, ADR-0223 결정 7)', () => {
     expect(await bitOf(e, 17)).toBe(1);
   });
 
-  test('[Q-T16] 진입Lua가실제로빈칸을건너뛴뒤에도_리더가옛칸을닫아쓰지않은번호를돌린다(closed_upto를미리심지않는다)', async () => {
+  test('[Q-T16] 진입Lua가실제로연칸을_리더가앞의작은칸부터닫아_쓰지않은번호만모두돌린다(closed_upto를미리심지않는다, ADR-0724)', async () => {
     const e = newEvent();
     const entry = new RedisEntryStore(redis);
     const at = Date.now() + DAY;
     const k = Math.floor(Date.now() / 100) - 95;
-    // 칸 k에서 번호 하나를 쓰고(크기 2), 칸 k+140의 쿠키가 빈 칸을 건너뛰게 한다: k~k+99는 첫 크기, k+100은 직전 칸 최댓값, k+101부터 창이 비어 k+140이 새 첫 칸이다
-    await entry.numberBatch({ eventId: e, expireAtMs: at, arrivalInitial: 2, items: [{ arrivalSlot: k }] });
-    await entry.numberBatch({ eventId: e, expireAtMs: at, arrivalInitial: 2, items: [{ arrivalSlot: k + 140 }] });
+    const numberAt = async (arrivalSlot: number) => {
+      const [r] = await entry.numberBatch({ eventId: e, expireAtMs: at, arrivalInitial: 2, items: [{ arrivalSlot }] });
+      if (r!.kind !== 'NUMBERED' || r!.arrival !== 'slot') throw new Error(`칸 번호를 받지 못했다: ${JSON.stringify(r)}`);
+      return r!.seq;
+    };
+    // 칸 k를 열고(그 앞의 열린 칸도 작게 함께), 직전 100칸이 비어 칸 k+140에서 다시 연다
+    const used = [await numberAt(k), await numberAt(k + 140)];
     expect(String(await cmd(keys.arrSlots(e), ['HGET', keys.arrSlots(e), 'first']))).toBe(String(k + 140));
+    const issued = Number(await cmd(keys.seq(e), ['GET', keys.seq(e)]));
     // 칸 끝 + 20초가 지난 것으로 만든다(서버 시각은 바꿀 수 없어 칸 번호를 과거로 민다)
     await redis.evalScript(SHIFT_SLOTS, [keys.arrSlots(e)], [String(-ARRIVAL_AGE_SLOTS)]);
-    // 옛 칸 k~k+100과 새 칸 k+140을 닫는다. 돌리는 번호: 칸 k는 1개(1번을 썼다), k+1~k+99는 2개씩, k+100은 2개, k+140은 1개
-    expect(await close(e)).toEqual({ kind: 'OK', slots: 102, returned: 1 + 99 * 2 + 2 + 1 });
-    expect(await bitOf(e, 1)).toBe(0);
-    expect(await bitOf(e, 2)).toBe(1);
-    expect(await bitOf(e, 3)).toBe(1);
+    let [slots, returned] = [0, 0];
+    for (let r = await close(e); r.kind === 'OK'; r = await close(e)) [slots, returned] = [slots + r.slots, returned + r.returned];
+    // 칸 k 앞의 열린 칸 100개 안팎, k~k+140의 141칸을 모두 닫고 쓴 둘만 남긴다
+    expect(slots).toBeGreaterThanOrEqual(141 + 90);
+    expect(returned).toBe(issued - used.length);
+    const bits = await Promise.all(Array.from({ length: issued }, (_, n) => bitOf(e, n + 1)));
+    expect(bits.flatMap((b, n) => (b === 0 ? [n + 1] : []))).toEqual(used);
   });
 
   test('[Q-T16] 빈칸범위밖에는_칸기록이있으면건너뛰지않는다', async () => {

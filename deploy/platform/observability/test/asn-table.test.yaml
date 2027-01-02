@@ -1,0 +1,28 @@
+# ASN 분류표 경보의 합성 시계열 시험(ADR-0726, B-T7 ②). rule_files는 저장소 뿌리 기준이다.
+# promtool의 시각은 0에서 시작한다. 만든 때를 0보다 앞(음수)에 두어 7일 앞뒤를 짧게 본다.
+rule_files:
+  - deploy/platform/observability/alerts/asn-table.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'B-T7 ② asn_table_stale: 7일 넘게 새 판이 없는 서비스만 울린다'
+    interval: 15s
+    input_series:
+      - series: 'asn_table_built_timestamp_seconds{service="trust-svc", instance="a"}'
+        values: '-604800x200'
+      - series: 'asn_table_built_timestamp_seconds{service="queue-svc", instance="a"}'
+        values: '-86400x200'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 40m
+        exp_samples:
+          - labels: 'ALERTS{alertname="asn_table_stale",alertstate="firing",kind="hygiene",service="trust-svc",severity="sev3"}'
+            value: 1
+  - name: 'B-T7 ② asn_table_stale: 7일이 되기 전에는 대기도 하지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'asn_table_built_timestamp_seconds{service="trust-svc"}'
+        values: '-602400x200'
+    promql_expr_test:
+      - expr: 'ALERTS'
+        eval_time: 40m
+        exp_samples: []

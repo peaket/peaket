@@ -450,9 +450,9 @@ export class DrizzleWalkupSaleStore implements WalkupSaleStore {
 
   async refusedRefundsToReport(limit: number): Promise<RefusedRefund[]> {
     const r = await this.#db.execute(sql`
-      select id, cancellation_id, refund_attempt, refund_amount from walkup_sale
+      select id, event_id::text as event_id, cancellation_id, refund_attempt, refund_amount from walkup_sale
        where refund_failed_at is not null and refund_case_opened_at is null order by refund_failed_at, id limit ${limit}`);
-    return (r.rows as { id: string; cancellation_id: string; refund_attempt: number; refund_amount: number }[]).map((x) => ({ saleId: x.id, cancellationId: x.cancellation_id, refundAttempt: x.refund_attempt, amount: x.refund_amount }));
+    return (r.rows as { id: string; event_id: string; cancellation_id: string; refund_attempt: number; refund_amount: number }[]).map((x) => ({ saleId: x.id, eventId: x.event_id, cancellationId: x.cancellation_id, refundAttempt: x.refund_attempt, amount: x.refund_amount }));
   }
 
   async markRefusalReported(q: { saleId: string; refundAttempt: number; nowMs: number }): Promise<void> {

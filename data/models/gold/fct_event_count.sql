@@ -74,9 +74,18 @@ appeal as (
     select event_id, count() as opened, countIf(outcome in ('ACCEPTED', 'REJECTED')) as decided, countIf(outcome = 'ACCEPTED') as upheld
     from {{ ref('stg_ops_case') }} where {{ event_filter() }} and kind = 'VERIFICATION_APPEAL' group by event_id
 ),
--- 명령과 이의는 회차마다 한 번에 내보낸다(ops-record-export). 둘 가운데 하나라도 실렸으면 없는 쪽은 정말 0이고, 둘 다 없으면 내보냈는지 모른다
+-- 회차를 아는 CS 건(지표 20, ADR-0726). 추가 검증 이의도 든다
+cs as (
+    select event_id, kind, count() as n from {{ ref('stg_ops_case') }} where {{ event_filter() }} group by event_id, kind
+),
+-- 판매 시작 시간대의 단계별 요청·실패·허용 실패(지표 22). 허용 실패는 소수라 백만 배로 담는다
+slo as (
+    select event_id, journey, requests, least(errors, requests) as errors, toUInt64(round(requests * (1 - target) * 1000000)) as allowed_micro
+    from {{ ref('stg_slo_snapshot') }} where {{ event_filter() }} and requests > 0
+),
+-- 명령과 CS 건은 회차마다 한 번에 내보낸다(ops-record-export). 둘 가운데 하나라도 실렸으면 없는 쪽은 정말 0이고, 둘 다 없으면 내보냈는지 모른다
 ops_record as (
-    select event_id from command union distinct select event_id from appeal
+    select event_id from command union distinct select event_id from cs
 ),
 ev as (
     select event_id from o union distinct select event_id from queue union distinct select event_id from sess union distinct select event_id from ord
@@ -147,6 +156,10 @@ from (
     ] as x
     union all
     select event_id, 'COMMAND', command_kind, n, 1, 0, 0 from command
+    union all
+    select event_id, 'CS_CASE', kind, n, 1, 0, 0 from cs
+    union all
+    select event_id, x.1, journey, x.2, 1, 0, 0 from slo array join [('SLO_REQUEST', requests), ('SLO_ERROR', errors), ('SLO_ALLOWED_MICRO', allowed_micro)] as x
 ) as l
 left join o on o.event_id = l.event_id
 {% endset %}

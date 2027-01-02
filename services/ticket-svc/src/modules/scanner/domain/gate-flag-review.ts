@@ -9,6 +9,7 @@ export type GateFlagCaseCategory = 'SUSPECT' | 'UNDETERMINED' | 'OVERRIDE_REVIEW
 /** 아직 CS 처리함에 보내지 않은 건 */
 export interface PendingGateFlagCase {
   readonly flagId: string;
+  readonly eventId: string;
   readonly category: GateFlagCaseCategory;
   /** 3영업일 [가정] 기한을 세는 시작. 현장 확인은 결과를 적은 때, 사후 검토는 입장 기록 마감(마감 뒤에 올라온 기록은 표시를 만든 때)이다 */
   readonly dueBaseAtMs: number;

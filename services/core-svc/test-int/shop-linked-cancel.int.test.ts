@@ -3,9 +3,13 @@
 import { createDatabase, ensureOutboxPartitions, fakeClock, systemClock, type Database } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { ticketEventCodecFromEnv } from '../../ticket-svc/src/modules/ticket/adapters/ticket-event-codec.js';
+import { TicketEventOutbox } from '../../ticket-svc/src/modules/ticket/domain/ticket-event-outbox.js';
 import { migrateCore } from '../scripts/migrate.mjs';
+import { ticketsEventReaderFromEnv } from '../src/consumers/tickets-event-reader.js';
 import { event, place, production, promoter } from '../src/modules/catalog/adapters/db/schema.js';
 import { DrizzleSellerReadiness } from '../src/modules/shop/adapters/db/drizzle-seller-readiness.js';
+import { TicketEndedHandler } from '../src/modules/shop/inbound/ticket-ended.handler.js';
 import { DrizzleShopOrderStore, MemoryMerchPayments, MerchLinkedCancel, MerchSellerCancel, SystemRefunds } from '../src/modules/shop/index.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 import { loginFor } from './roles.js';
@@ -100,6 +104,28 @@ describe('회차·표 취소에 딸린 환급', () => {
     p.clock.advance(10 * 60_000);
     expect(await p.refunds.retry()).toEqual({ retried: 1 });
     expect((await items(o.orderId))[0]).toEqual({ status: 'REFUNDED', cancel_reason: 'TICKET_CANCELLED', refunded: 10_000 });
+  });
+
+  test('V-T35 ADR-0674 티켓 서버가 낸 취소 사건을 소비자가 풀어 그 표의 상품만 환급하고, 발권 사건은 건너뛴다', async () => {
+    const o = await paidOrder({ items: [{ unitAmount: 10_000, ticketId: TICKET }, { unitAmount: 30_000, ticketId: randomUUID() }] });
+    const p = pod();
+    // 티켓 서버의 운영 인코더로 만든 바이트를 core-svc의 운영 읽개로 읽는다(사이의 Kafka 나르기는 소비자 시험이 본다)
+    const outbox = new TicketEventOutbox({ codec: ticketEventCodecFromEnv({ PEAKET_ENV: 'local' }) });
+    const handler = new TicketEndedHandler(p.linked, ticketsEventReaderFromEnv({ PEAKET_ENV: 'local' }));
+    const ticket = { ticketId: TICKET, eventId: EVENT, orderId: randomUUID(), accountId: randomUUID() };
+    const receive = async (type: 'ISSUED' | 'REFUNDED') => {
+      for (const m of outbox.lifecycle(type, [ticket], NOW)) {
+        await handler.handle(await handler.decode({ topic: 'trade.tickets', partition: 0, offset: 0n, key: EVENT, value: Buffer.from(m.payload), headers: {}, timestamp: NOW }));
+      }
+    };
+    await receive('ISSUED');
+    expect(p.payments.calls.cancel).toHaveLength(0);
+    for (let i = 0; i < 2; i++) await receive('REFUNDED');
+    expect(p.payments.calls.cancel).toHaveLength(1);
+    expect(await items(o.orderId)).toEqual([
+      { status: 'REFUNDED', cancel_reason: 'TICKET_CANCELLED', refunded: 10_000 },
+      { status: 'READY', cancel_reason: null, refunded: 0 },
+    ]);
   });
 
   test('V-T35 P-T58 ADR-0674 표를 취소한 뒤에 입금된 주문은 두 파드가 함께 돌아도 한 번 환급한다', async () => {

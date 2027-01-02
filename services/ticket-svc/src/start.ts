@@ -78,6 +78,8 @@ import {
   DrizzleEntryRecordHolds,
   RETENTION_TARGET_KINDS,
   retentionHoldServiceDefinition,
+  UNREADABLE_PAPER_REASONS,
+  type PaperScan,
 } from './modules/scanner/index.js';
 
 const SERVICE = 'ticket-svc';
@@ -207,6 +209,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     let noticeMetric: ((result: 'sent' | 'retry') => void) | undefined;
     // 스캔 판정·POLICY 지표(offline-gate §10.2). 서비스 지표 묶음은 createService 뒤에 생기므로 그때 잇는다
     let scanStored: ((result: 'PASS' | 'REJECT' | 'CHECK' | 'duplicate') => void) | undefined;
+    let paperScanStored: ((scan: PaperScan) => void) | undefined;
     let policyChanged: ((i: { eventId: string; reentryAllowed: boolean; seq: number }) => void) | undefined;
     let queueReported: ((result: 'empty' | 'pending' | 'no_placement') => void) | undefined;
     const { deviceKeys, notices } = assembleDeviceKeys({
@@ -323,6 +326,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
           paperKeys: paperKeys.publicKeys,
           scannerPwaOrigin: config.scannerPwaOrigin,
           onScanStored: (result) => scanStored?.(result),
+          onPaperScanStored: (scan) => paperScanStored?.(scan),
           onPolicyChanged: (i) => policyChanged?.(i),
           onQueueReport: (result) => queueReported?.(result),
           entryClose: entryCloseStore,
@@ -394,13 +398,14 @@ export async function start(o: StartOptions): Promise<StartedService> {
     service.metrics.registry.registerMetric(boothRequestMetric);
     service.metrics.registry.registerMetric(boothAuthorizeMetric);
     service.metrics.registry.registerMetric(boothRegisterMetric);
-    const { registrations, scansReceived, policyChanges, queueReports, entryCloses, coreSyncFailures, unreportedTotal, caseSendFailures, entryCloseSkipped, unsyncedOldest, unsentCaseOldest } = entryCountersOf(service.metrics.registry);
+    const { registrations, scansReceived, paperScans, policyChanges, queueReports, entryCloses, coreSyncFailures, unreportedTotal, caseSendFailures, entryCloseSkipped, unsyncedOldest, unsentCaseOldest } = entryCountersOf(service.metrics.registry);
     registrationMetric = ({ reason, result }) => {
       registrations.inc({ service: SERVICE, reason, result });
       if (result !== 'registered' && result !== 'unchanged') service!.logger.info({ kind: 'device-key.rejected', reason, result }, 'device-key.rejected');
     };
     // 스캔 판정·중복·POLICY 변경 지표(offline-gate §10.2). 티켓·기기·계정 ID는 이름표에 싣지 않는다
     scanStored = (result) => scansReceived.inc({ service: SERVICE, result });
+    paperScanStored = ({ result, reason = '', listing }) => paperScans.inc({ service: SERVICE, result, reason, listing });
     policyChanged = ({ eventId, reentryAllowed, seq }) => {
       policyChanges.inc({ service: SERVICE });
       service!.logger.info({ kind: 'scanner.policy-changed', eventId, reentryAllowed, seq }, 'scanner.policy-changed');
@@ -728,6 +733,14 @@ function entryCountersOf(registry: Registry) {
     labelNames: ['service', 'result'],
     registers: [registry],
   });
+  const paperScans = new Counter({
+    name: 'scanner_paper_scans_total',
+    help: '처음 저장한 종이 표 기록 수(result, 거절·확인의 reason, listing: 찍을 때 기기 목록에 있었으면 LISTED, 없었으면 UNLISTED. docs/features/box-office.md §10)',
+    labelNames: ['service', 'result', 'reason', 'listing'],
+    registers: [registry],
+  });
+  // 첫 거절부터 증가량으로 세어지게 0에서 시작한다(경보 box_office_paper_unreadable)
+  for (const reason of UNREADABLE_PAPER_REASONS) for (const listing of ['LISTED', 'UNLISTED']) paperScans.inc({ service: SERVICE, result: 'REJECT', reason, listing }, 0);
   const policyChanges = new Counter({
     name: 'scanner_policy_changes_total',
     help: '스캐너 입장 정책 사본이 바뀌어 POLICY 변경분을 적은 수(offline-gate §10.2)',
@@ -782,7 +795,7 @@ function entryCountersOf(registry: Registry) {
     labelNames: ['service'],
     registers: [registry],
   });
-  return { registrations, scansReceived, policyChanges, queueReports, entryCloses, coreSyncFailures, unreportedTotal, caseSendFailures, entryCloseSkipped, unsyncedOldest, unsentCaseOldest };
+  return { registrations, scansReceived, paperScans, policyChanges, queueReports, entryCloses, coreSyncFailures, unreportedTotal, caseSendFailures, entryCloseSkipped, unsyncedOldest, unsentCaseOldest };
 }
 
 /** 스캐너 신선도(O-T20)와 중복 입장 급증을 이어서 보는 한 바퀴 */

@@ -167,9 +167,9 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHand
     if (opensOwnCase(input)) {
       const inserted = (
         await ex.execute(sql`
-          insert into cs_case (id, kind, target_ref, status, category, progress_due_at, result_due_at, created_at, updated_at, detail, assignee)
+          insert into cs_case (id, kind, target_ref, status, category, progress_due_at, result_due_at, created_at, updated_at, detail, assignee, event_id)
           values (${input.caseId}::uuid, ${input.kind}, ${input.targetRef}, 'OPEN', ${input.category ?? ''}, ${ts(input.progressDueAtMs)}, ${ts(input.resultDueAtMs)},
-                  ${new Date(input.nowMs)}::timestamptz, ${new Date(input.nowMs)}::timestamptz, ${input.detail ?? null}, ${input.assignee ?? null}::uuid)
+                  ${new Date(input.nowMs)}::timestamptz, ${new Date(input.nowMs)}::timestamptz, ${input.detail ?? null}, ${input.assignee ?? null}::uuid, ${input.eventId ?? null}::uuid)
           on conflict do nothing
           returning ${COLUMNS}`)
       ).rows as unknown as Row[];
@@ -178,15 +178,16 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHand
     }
     const inserted = (
       await ex.execute(sql`
-        insert into cs_case (id, kind, target_ref, status, category, progress_due_at, result_due_at, created_at, updated_at, detail, assignee)
+        insert into cs_case (id, kind, target_ref, status, category, progress_due_at, result_due_at, created_at, updated_at, detail, assignee, event_id)
         values (${input.caseId}::uuid, ${input.kind}, ${input.targetRef}, 'OPEN', ${input.category ?? ''}, ${ts(input.progressDueAtMs)}, ${ts(input.resultDueAtMs)},
-                ${new Date(input.nowMs)}::timestamptz, ${new Date(input.nowMs)}::timestamptz, ${input.detail ?? null}, ${input.assignee ?? null}::uuid)
+                ${new Date(input.nowMs)}::timestamptz, ${new Date(input.nowMs)}::timestamptz, ${input.detail ?? null}, ${input.assignee ?? null}::uuid, ${input.eventId ?? null}::uuid)
         on conflict (kind, target_ref) where status <> 'RESOLVED' and kind <> 'SETTLEMENT_ADJUSTMENT_SUGGESTED' and category <> 'DEDUCTION_GAP' do nothing
         returning ${COLUMNS}`)
     ).rows as unknown as Row[];
     if (inserted[0]) return { case: toCase(inserted[0]), created: true };
     const rows = (await ex.execute(sql`select ${COLUMNS} from cs_case where kind = ${input.kind} and target_ref = ${input.targetRef} and status <> 'RESOLVED' and category <> 'DEDUCTION_GAP' order by created_at limit 1`)).rows as unknown as Row[];
     if (!rows[0]) throw waiting();
+    if (input.eventId !== undefined) await ex.execute(sql`update cs_case set event_id = ${input.eventId}::uuid where id = ${rows[0].id}::uuid and event_id is null`);
     return { case: toCase(rows[0]), created: false };
   }
 

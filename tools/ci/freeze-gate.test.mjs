@@ -124,6 +124,70 @@ test('C-T44 ④ 28일 오류 예산을 다 쓰면 창 밖에서도 운영 승격
   assert.deepEqual(gate(root, { changedFiles: [rel] }).reasons, ['calendar-unreadable']);
 });
 
+const QUEUE_VALUES = 'deploy/envs/prod/queue-svc.yaml';
+const DECISIONS = 'deploy/freeze/budget-lock.yaml';
+/** 기준이 DIGEST_B인 저장소 하나. check는 잠금·사람의 결정·동결 창·새 값 파일을 바꿔 가며 판정한다 */
+function lockedRepo() {
+  const root = repo('budget-lock-');
+  commit(root, { [QUEUE_VALUES]: valueFile(DIGEST_B), [DECISIONS]: JSON.stringify({ extensions: [], stabilityFixes: [] }), 'deploy/calendar/freeze.json': calendarJson([]) }, 'base');
+  const check = ({ locked = true, extensions = [], stabilityFixes = [], windows = [], values = valueFile(DIGEST_C), ...o } = {}) => {
+    writeFileSync(join(root, 'deploy/calendar/freeze.json'), JSON.stringify({ ...JSON.parse(calendarJson(windows)), budgetLock: { ...BUDGET_LEFT, locked, journeys: locked ? ['hold'] : [] } }));
+    writeFileSync(join(root, DECISIONS), JSON.stringify({ extensions, stabilityFixes }));
+    writeFileSync(join(root, QUEUE_VALUES), values);
+    return gate(root, { changedFiles: [QUEUE_VALUES], ...o });
+  };
+  return { root, check };
+}
+const FIX = { id: 'FIX-1', service: 'queue-svc', digest: DIGEST_C, incident: 'INC-12', requestedBy: 'minji', approvedBy: 'jun', approvedAt: '2026-11-24T08:00:00Z', expiresAt: '2026-11-25T08:00:00Z', reason: '진입 오류를 고친다' };
+const EXTENSION = { id: 'EXT-1', decidedBy: 'jun', decidedAt: '2026-11-23T10:00:00Z', until: '2026-11-24T10:00:01Z', reason: '원인을 아직 모른다' };
+
+test('RC-06 ① 총괄 책임자가 늘린 잠금은 예산이 회복돼도 그때까지 막고, 지나면 저절로 풀린다', () => {
+  const { check } = lockedRepo();
+  assert.deepEqual(check({ locked: false, extensions: [EXTENSION] }).reasons, ['error-budget-lock-extended:EXT-1']);
+  assert.equal(check({ locked: false, extensions: [EXTENSION], nowMs: NOW + 1_000 }).decision, 'allow');
+});
+
+test('RC-06 ② 허락받은 안정성 고침은 그 서비스의 그 이미지 한 줄만 바꿀 때 잠금을 지나고 누가 허락했는지 남긴다', () => {
+  const { check } = lockedRepo();
+  const passed = check({ extensions: [EXTENSION], stabilityFixes: [FIX] });
+  assert.deepEqual([passed.decision, passed.reasons], ['allow', ['stability-fix:FIX-1']]);
+  assert.deepEqual(passed.audit, { kind: 'security', event: 'budget_lock_fix_promoted', fixes: [{ id: 'FIX-1', service: 'queue-svc', digest: DIGEST_C, incident: 'INC-12', requestedBy: 'minji', approvedBy: 'jun' }] });
+
+  const cases = {
+    '허락이 없다': { stabilityFixes: [] },
+    '다른 이미지다': { values: valueFile(DIGEST_A) },
+    '다른 서비스의 허락이다': { stabilityFixes: [{ ...FIX, service: 'ticket-svc' }] },
+    '허락한 기간이 끝났다': { nowMs: Date.parse(FIX.expiresAt) },
+    '판매 시각의 동결 창 안이다': { windows: [windowOf('large')] },
+    '다른 줄이 섞였다': { values: valueFile(DIGEST_C, 'replicas: 9\n') },
+    '허락받지 않은 파일이 함께 바뀐다': { changedFiles: [QUEUE_VALUES, 'deploy/envs/prod/flags/new-seatmap.yaml'] },
+  };
+  for (const [why, o] of Object.entries(cases)) assert.equal(check({ stabilityFixes: [FIX], ...o }).decision, 'block', why);
+});
+
+test('RC-06 ③ 승격 PR 안에서 스스로 허락할 수 없다 [ASVS v5.0.0-2.3.5]', () => {
+  const { root, check } = lockedRepo();
+  // 기준 가지의 달력을 잠긴 것으로 둔다
+  commit(root, { 'deploy/calendar/freeze.json': JSON.stringify({ ...JSON.parse(calendarJson([])), budgetLock: { ...BUDGET_LEFT, locked: true, journeys: ['hold'] } }) }, 'locked');
+  execFileSync('git', ['branch', 'base'], { cwd: root });
+  assert.deepEqual(check({ stabilityFixes: [FIX], baseRef: 'base' }).reasons, ['error-budget-exhausted:hold']);
+});
+
+test('RC-06 ④ 혼자 승인했거나 기간이 너무 길거나 읽을 수 없는 결정이 하나라도 있으면 승격을 막는다', () => {
+  const { root, check } = lockedRepo();
+  const unreadable = ['budget-lock-decisions-unreadable'];
+  for (const bad of [{ approvedBy: 'Minji' }, { expiresAt: '2026-11-27T08:00:01Z' }, { incident: undefined }, { digest: 'latest' }, { reason: '' }]) {
+    assert.deepEqual(check({ locked: false, stabilityFixes: [{ ...FIX, ...bad }] }).reasons, unreadable, JSON.stringify(bad));
+  }
+  assert.deepEqual(check({ locked: false, extensions: [{ ...EXTENSION, until: '2026-12-07T10:00:01Z' }] }).reasons, unreadable);
+  const withText = (text) => {
+    writeFileSync(join(root, DECISIONS), text);
+    return gate(root, { changedFiles: [QUEUE_VALUES] });
+  };
+  assert.deepEqual(withText('extensions: [').reasons, unreadable);
+  assert.equal(withText(readFileSync(join(REPO, DECISIONS), 'utf8')).decision, 'allow', '저장소에 둔 실제 파일');
+});
+
 test('D-T4 ③ 달력 장애 경보와 T-30 기록 규칙이 정본 값으로 있다', () => {
   const text = readFileSync(join(REPO, 'deploy', 'platform', 'observability', 'rules', 'freeze.yaml'), 'utf8');
   const docs = parseAllDocuments(text)

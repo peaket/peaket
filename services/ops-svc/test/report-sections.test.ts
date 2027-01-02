@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { GetOpsEventReportResponse } from '@peaket/contracts/openapi/ops';
 import { describe, expect, test } from 'vitest';
 import { commandLabel, ClickHouseReportSource, GenerateEventReports, MemoryReportSource, MemoryReportStore, NO_DECISIONS, storedReportOf, TIMELINE_LIMIT, type ReportExtras, type TimelineLine, type TimelineQuery } from '../src/modules/reports/index.js';
+import { csCaseLabel, journeyLabel } from '../src/modules/reports/domain/report-section-markdown.js';
 import { EVENT_A, payloadOf, T0 } from './decision-support.js';
 
 const HOUR = 3_600_000;
@@ -19,6 +20,10 @@ const ROW = {
     ['pg_latency_p99_ms', 'TOSS', 2000, null, null, '100', null, null, null, 1],
     ['refunds', 'SELF', 135000, 2, null, '2', null, null, null, 1],
     ['auto_assignment_share', 'FIRST', 1, 5, 5, '5', null, null, null, 1],
+    ['error_budget_used', 'payment_confirm', 3, 3, 1, '1000', null, null, null, 1],
+    ['error_budget_used', 'queue_entry', 0.4, 2, 5, '10000', null, null, null, 1],
+    ['cs_count', 'INQUIRY', 2, null, null, '2', null, null, null, 1],
+    ['cs_count', 'TICKET_NOT_ISSUED', 5, null, null, '5', null, null, null, 1],
   ],
   stage_flow: [
     ['STAGE', 'ENTERED', 1, '200', 1, '0', '0'], ['STAGE', 'ADMITTED', 2, '100', 1, '0', '0'], ['STAGE', 'FIRST_HOLD', 3, null, 0, '0', '0'], ['STAGE', 'APPROVED', 5, '40', 1, '1200', '40'],
@@ -79,7 +84,32 @@ describe('공연 리포트의 절(analytics §8.2)', () => {
     const bot = (ROW.bot as [string, number | string, number][]).map(([line, n, ok]) => [line, n, line.startsWith('APPEAL_') ? 0 : ok]);
     const { report, markdown } = await reportOf({ ...ROW, bot });
     expect(report).not.toHaveProperty('appeals');
+    expect(report).not.toHaveProperty('csCases');
     expect(markdown).toContain('추가 검증 이의: 아직 셀 수 없습니다');
+    expect(markdown).toContain('### 고객센터에 열린 일\n\n아직 셀 수 없습니다.');
+  });
+
+  test('A-T28 ⑨ 단계별 목표는 팬이 겪는 차례로, 고객센터의 일은 많은 차례로 싣고, 목표를 놓친 단계를 글로 말한다(ADR-0726)', async () => {
+    const { report, markdown } = await reportOf(ROW);
+    expect(report.stageTargets).toEqual([
+      { journey: 'queue_entry', requestCount: 10_000, failedCount: 2, target: 0.9995, budgetUsed: 0.4 },
+      { journey: 'payment_confirm', requestCount: 1_000, failedCount: 3, target: 0.999, budgetUsed: 3 },
+    ]);
+    expect(report.csCases).toEqual([{ kind: 'TICKET_NOT_ISSUED', count: 5 }, { kind: 'INQUIRY', count: 2 }]);
+    for (const text of ['| 대기열 진입 | 10,000 | 2 | 99.95% | 40% |', '| 결제 확정 | 1,000 | 3 | 99.9% | 300% (목표를 놓침) |', '| 결제 뒤 미발권 | 5 |', '| 문의 | 2 |']) expect(markdown, text).toContain(text);
+
+    const empty = await reportOf({ ...ROW, breakdowns: [] });
+    expect([empty.report.stageTargets, empty.report.csCases]).toEqual([[], []]);
+    expect(empty.markdown).toContain('이 회차의 기록이 없습니다.');
+    expect(empty.markdown).toContain('이 회차로 열린 일이 없습니다.');
+  });
+
+  test('ADR-0726 고객센터 일과 단계의 이름은 관제 콘솔의 이름표와 같다', () => {
+    const namesIn = (file: string) => [...readFileSync(new URL(`../../../apps/console-host/src/${file}`, import.meta.url), 'utf8').matchAll(/^ {2}([A-Za-z_]+): '([^']+)',$/gm)].map(([, key, name]) => [key!, name!] as const);
+    const [cases, journeys] = [namesIn('entities/cs-case/kind-label.ts'), namesIn('shared/config/journeys.ts')];
+    expect([cases.length > 25, journeys.length]).toEqual([true, 7]);
+    expect(cases.map(([kind]) => csCaseLabel(kind))).toEqual(cases.map(([, name]) => name));
+    expect(journeys.map(([journey]) => journeyLabel(journey))).toEqual(journeys.map(([, name]) => name));
   });
 
   test('C-11 ADR-0703 실시간 숫자·정산서와의 차이 네 칸을 싣고, 견주지 못한 칸은 비운다', async () => {
