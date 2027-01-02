@@ -28,14 +28,14 @@ export async function answerFromMockApi({ request }) {
 }
 
 /** 월렛 목록의 표 한 장(MyTicket, offline-gate §2 '무엇을 싣나'). 이레 뒤 공연이다 */
-export function walletTicket({ ticketId, eventId, status = 'ISSUED' }) {
+export function walletTicket({ ticketId, eventId, status = 'ISSUED', admissionKeyId = null }) {
   const startsAt = new Date(Date.now() + 7 * DAY).toISOString();
-  return { ticketId, eventId, status, transferLocked: false, eventStartsAt: startsAt, cancelDeadline: startsAt, receivedFromNickname: null };
+  return { ticketId, eventId, status, transferLocked: false, eventStartsAt: startsAt, cancelDeadline: startsAt, receivedFromNickname: null, admissionKeyId };
 }
 
-/** 월렛 카드가 읽는 회차 요약(EventSummary) */
-export function eventSummary({ eventId, title }) {
-  const startsAt = Date.now() + 7 * DAY;
+/** 월렛 카드가 읽는 회차 요약(EventSummary). isEntryOpen이면 입장이 30분 전에 시작됐다 */
+export function eventSummary({ eventId, title, isEntryOpen = false }) {
+  const startsAt = Date.now() + (isEntryOpen ? HOUR / 2 : 7 * DAY);
   return {
     eventId,
     title,
