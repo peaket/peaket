@@ -137,6 +137,9 @@ function targetNounOf({ kind, category }: CaseKind): string {
   return TARGET_NOUNS[kind] ?? '대상';
 }
 
+/** 대상이 주문인 건의 주문 번호. 결제나 취소가 대상인 건은 주문을 알 수 없어 null이다 */
+export const orderIdOf = (c: Pick<CaseView, 'kind' | 'category' | 'targetRef'>): string | null => (c.targetRef !== '' && targetNounOf(c) === '주문' ? c.targetRef : null);
+
 const SHORT_REF = 8;
 const tailOf = (ref: string): string => (ref.length > SHORT_REF ? `…${ref.slice(-6)}` : ref);
 const STORE_NAMES: Readonly<Record<string, string>> = { 'TOSS:STANDARD': '토스페이먼츠 일반 상점', 'TOSS:ESCROW': '토스페이먼츠 에스크로 상점', 'TOSS:ONSITE': '토스페이먼츠 현장 단말기 상점', 'PORTONE:STANDARD': '포트원' };

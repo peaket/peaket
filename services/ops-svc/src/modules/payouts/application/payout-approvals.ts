@@ -45,12 +45,12 @@ export interface OpsActor {
 /** 지급 묶음의 금액은 요청자와 승인하는 commander만 본다(openapi getOpsApprovalRequest, CS의 정산 조회를 막은 open-items 72번) */
 const canSee = (r: Pick<PayoutApprovalRecord, 'requesterId'>, actor: OpsActor): boolean => r.requesterId === actor.accountId || actor.role === 'commander';
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+const notFound = () => new ProblemError({ type: 'not-found' });
 const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof PayoutApprovalProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title });
+    if (e instanceof PayoutApprovalProblem) throw ProblemError.from(e);
     throw e;
   }
 };
@@ -64,10 +64,10 @@ export class PayoutApprovals {
 
   async request(input: { pg: 'TOSS' | 'PORTONE'; pgStore?: PayoutPgStore | undefined; payoutDate: string; portoneBalance?: { amount: number; observedAt: string } | undefined; reasonText?: string }, actor: OpsActor): Promise<{ batch: PayoutBatchView; approval: PayoutApprovalView }> {
     return guard(async () => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(input.payoutDate)) throw new PayoutApprovalProblem('invalid-query', 400, '지급일이 맞지 않습니다');
-      if (input.reasonText !== undefined && input.reasonText.trim() === '') throw new PayoutApprovalProblem('invalid-query', 400, '요청 사유가 필요합니다');
-      if (input.pg === 'TOSS' && !input.pgStore) throw new PayoutApprovalProblem('payout-store-required', 422, '토스페이먼츠는 결제 상점이 필요합니다');
-      if (input.pg === 'PORTONE' && !input.portoneBalance) throw new PayoutApprovalProblem('payout-balance-required', 422, '포트원 지급대행 계좌 잔액이 필요합니다');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(input.payoutDate)) throw new PayoutApprovalProblem('invalid-query', { detail: '지급일이 맞지 않습니다' });
+      if (input.reasonText !== undefined && input.reasonText.trim() === '') throw new PayoutApprovalProblem('invalid-query', { detail: '요청 사유가 필요합니다' });
+      if (input.pg === 'TOSS' && !input.pgStore) throw new PayoutApprovalProblem('payout-store-required');
+      if (input.pg === 'PORTONE' && !input.portoneBalance) throw new PayoutApprovalProblem('payout-balance-required');
       const batch = await this.d.payments.createBatch({
         pg: input.pg,
         pgStore: input.pgStore ?? 'STANDARD',
@@ -145,19 +145,19 @@ export class PayoutApprovals {
     return guard(async () => {
       const r = await this.d.store.find(approvalId);
       if (!r) throw notFound();
-      if (r.status !== 'PENDING_APPROVAL' && r.status !== 'FAILED') throw new PayoutApprovalProblem('payout-batch-not-approved', 409, '승인 대기 중인 지급 묶음이 아닙니다');
+      if (r.status !== 'PENDING_APPROVAL' && r.status !== 'FAILED') throw new PayoutApprovalProblem('payout-batch-not-approved', { detail: '승인 대기 중인 지급 묶음이 아닙니다' });
       // 지급일 전 영업일 15:00 정각부터는 늦은 승인을 받지 않는다(F-06-3, settlement §5.1).
-      if (this.d.clock.now() >= approvalDueAt(r.payoutDate).getTime()) throw new PayoutApprovalProblem('approval-expired', 409, '기한이 지난 지급 승인입니다');
-      if (r.requesterId === actor.accountId) throw new PayoutApprovalProblem('approval-self-not-allowed', 403, '요청자는 승인할 수 없습니다');
-      if (actor.role !== 'commander') throw new PayoutApprovalProblem('approval-role-required', 403, 'commander만 승인할 수 있습니다');
+      if (this.d.clock.now() >= approvalDueAt(r.payoutDate).getTime()) throw new PayoutApprovalProblem('approval-expired', { detail: '기한이 지난 지급 승인입니다' });
+      if (r.requesterId === actor.accountId) throw new PayoutApprovalProblem('approval-self-not-allowed');
+      if (actor.role !== 'commander') throw new PayoutApprovalProblem('approval-role-required', { detail: 'commander만 승인할 수 있습니다' });
       const verified = await this.d.reauth.verify(reauthToken, { sessionId: actor.sessionId, act: 'APPROVAL' });
-      if (verified.accountId !== actor.accountId) throw new PayoutApprovalProblem('reauth-required', 403, '다시 인증해 주세요');
+      if (verified.accountId !== actor.accountId) throw new PayoutApprovalProblem('reauth-required');
       const nowMs = this.d.clock.now();
       const now = new Date(nowMs);
       const executing: PayoutApprovalRecord = { ...r, status: 'EXECUTING', approverId: actor.accountId, approvedAt: now, updatedAt: now, version: r.version + 1 };
       // EXECUTING 상태와 감사를 같은 트랜잭션에 쓴다. 감사 append가 실패하면 상태도 PENDING_APPROVAL로 남는다(OPSV-01).
       if (!(await this.d.store.save(executing, auditRecord('PAYOUT_BATCH_EXECUTING', executing.approvalId, { ...payoutBase(executing), status: executing.status }, nowMs))))
-        throw new PayoutApprovalProblem('payout-approval-conflict', 409, '다른 사람이 먼저 처리했습니다');
+        throw new PayoutApprovalProblem('payout-approval-conflict');
       let executed = false;
       try {
         await this.d.payments.approveBatch(r.batchId, r.approvalId, r.payeeDigest ?? undefined);
@@ -200,17 +200,17 @@ export class PayoutApprovals {
     return guard(async () => {
       const r = await this.d.store.find(approvalId);
       if (!r) throw notFound();
-      if (r.status !== 'PENDING_APPROVAL' && r.status !== 'FAILED') throw new PayoutApprovalProblem('payout-batch-not-approved', 409, '승인 대기 중인 지급 묶음이 아닙니다');
-      if (r.requesterId === actor.accountId) throw new PayoutApprovalProblem('approval-self-not-allowed', 403, '요청자는 반려할 수 없습니다');
-      if (actor.role !== 'commander') throw new PayoutApprovalProblem('approval-role-required', 403, 'commander만 반려할 수 있습니다');
-      if (reason.trim() === '') throw new PayoutApprovalProblem('invalid-body', 400, '요청 본문이 올바르지 않습니다');
+      if (r.status !== 'PENDING_APPROVAL' && r.status !== 'FAILED') throw new PayoutApprovalProblem('payout-batch-not-approved', { detail: '승인 대기 중인 지급 묶음이 아닙니다' });
+      if (r.requesterId === actor.accountId) throw new PayoutApprovalProblem('approval-self-not-allowed', { detail: '요청자는 반려할 수 없습니다' });
+      if (actor.role !== 'commander') throw new PayoutApprovalProblem('approval-role-required', { detail: 'commander만 반려할 수 있습니다' });
+      if (reason.trim() === '') throw new PayoutApprovalProblem('invalid-body');
       const nowMs = this.d.clock.now();
       const now = new Date(nowMs);
       // 반려하면 payment-svc의 배치·정산서 결속을 풀어 같은 지급일의 새 배치를 만들 수 있게 한다(CONS-V02).
       await this.d.payments.releaseBatch(r.batchId);
       const next: PayoutApprovalRecord = { ...r, status: 'REJECTED', approverId: actor.accountId, reasonText: reason.trim(), updatedAt: now, version: r.version + 1 };
       if (!(await this.d.store.save(next, auditRecord('PAYOUT_APPROVAL_REJECTED', next.approvalId, { ...payoutBase(next), status: next.status, reason: next.reasonText }, nowMs))))
-        throw new PayoutApprovalProblem('payout-approval-conflict', 409, '다른 사람이 먼저 처리했습니다');
+        throw new PayoutApprovalProblem('payout-approval-conflict');
       return payoutApprovalView(next, actor);
     });
   }
@@ -249,10 +249,10 @@ export class PayoutApprovals {
     input: { actor: OpsActor; reason: string; idempotencyKey: string; reauthToken: string | undefined },
   ): Promise<unknown> {
     return guard(async () => {
-      if (input.reason.trim() === '') throw new PayoutApprovalProblem('invalid-body', 400, '보증 충당 사유가 필요합니다');
-      if (input.actor.role !== 'commander') throw new PayoutApprovalProblem('approval-role-required', 403, 'commander만 보증 충당을 할 수 있습니다');
+      if (input.reason.trim() === '') throw new PayoutApprovalProblem('invalid-body', { detail: '보증 충당 사유가 필요합니다' });
+      if (input.actor.role !== 'commander') throw new PayoutApprovalProblem('approval-role-required', { detail: 'commander만 보증 충당을 할 수 있습니다' });
       const verified = await this.d.reauth.verify(input.reauthToken, { sessionId: input.actor.sessionId, act: 'APPROVAL' });
-      if (verified.accountId !== input.actor.accountId) throw new PayoutApprovalProblem('reauth-required', 403, '다시 인증해 주세요');
+      if (verified.accountId !== input.actor.accountId) throw new PayoutApprovalProblem('reauth-required');
       const out = (await this.d.payments.collectGuarantee(receivableId, {
         actor: input.actor.accountId,
         sessionId: input.actor.sessionId,
@@ -296,16 +296,16 @@ export class PayoutApprovals {
     receivableId: string,
     input: { actor: OpsActor; reason: string; idempotencyKey: string; reauthToken: string | undefined; amount?: number },
   ): Promise<unknown> {
-    if (input.reason.trim() === '') throw new PayoutApprovalProblem('invalid-body', 400, '사유가 필요합니다');
-    if (input.actor.role !== 'commander') throw new PayoutApprovalProblem('approval-role-required', 403, 'commander만 미수금을 옮길 수 있습니다');
+    if (input.reason.trim() === '') throw new PayoutApprovalProblem('invalid-body', { detail: '사유가 필요합니다' });
+    if (input.actor.role !== 'commander') throw new PayoutApprovalProblem('approval-role-required', { detail: 'commander만 미수금을 옮길 수 있습니다' });
     let verified: { accountId: string; factors: string[] };
     try {
       verified = await this.d.reauth.verify(input.reauthToken, { sessionId: input.actor.sessionId, act: 'APPROVAL' });
     } catch (e) {
-      if ((e as { status?: unknown }).status === 503) throw new PayoutApprovalProblem('reauth-unavailable', 503, '재인증을 확인하지 못했습니다');
-      throw new PayoutApprovalProblem('reauth-required', 403, '다시 인증해 주세요');
+      if ((e as { status?: unknown }).status === 503) throw new PayoutApprovalProblem('reauth-unavailable', { detail: '재인증을 확인하지 못했습니다' });
+      throw new PayoutApprovalProblem('reauth-required');
     }
-    if (verified.accountId !== input.actor.accountId) throw new PayoutApprovalProblem('reauth-required', 403, '다시 인증해 주세요');
+    if (verified.accountId !== input.actor.accountId) throw new PayoutApprovalProblem('reauth-required');
     const base = {
       actor: input.actor.accountId,
       sessionId: input.actor.sessionId,
@@ -315,7 +315,7 @@ export class PayoutApprovals {
     };
     const payments = this.d.payments;
     if ((kind === 'BILLED' && !payments.billReceivable) || (kind === 'COLLECTED' && !payments.collectReceivable) || (kind === 'WRITE_OFF' && !payments.writeOffReceivable)) {
-      throw new PayoutApprovalProblem('settlement-unavailable', 503, '정산 서비스를 쓸 수 없습니다');
+      throw new PayoutApprovalProblem('settlement-dependency-unavailable', { detail: '정산 서비스를 쓸 수 없습니다' });
     }
     const out =
       kind === 'BILLED'
@@ -372,11 +372,11 @@ export class PayoutApprovals {
    */
   async statementBrief(statementId: string, actor: OpsActor): Promise<SettlementApprovalBriefView> {
     return guard(async () => {
-      if (actor.role !== 'cs_lead' && actor.role !== 'commander') throw new PayoutApprovalProblem('approval-role-required', 403, 'cs_lead·commander만 정산서 브리프를 볼 수 있습니다');
-      if (!this.d.settlements) throw new PayoutApprovalProblem('settlement-dependency-unavailable', 503, '정산 서비스에 연결하지 못했습니다');
+      if (actor.role !== 'cs_lead' && actor.role !== 'commander') throw new PayoutApprovalProblem('approval-role-required', { detail: 'cs_lead·commander만 정산서 브리프를 볼 수 있습니다' });
+      if (!this.d.settlements) throw new PayoutApprovalProblem('settlement-dependency-unavailable');
       const raw = await this.d.settlements.getStatementBrief(statementId);
       const brief = settlementApprovalBriefView(raw);
-      if (!brief || brief.statementId !== statementId) throw new PayoutApprovalProblem('settlement-dependency-unavailable', 503, '정산서 응답 모양이 맞지 않습니다');
+      if (!brief || brief.statementId !== statementId) throw new PayoutApprovalProblem('settlement-dependency-unavailable', { detail: '정산서 응답 모양이 맞지 않습니다' });
       return brief;
     });
   }
@@ -396,10 +396,10 @@ export class PayoutApprovals {
    */
   async dismissStatementDispute(statementId: string, reason: string, actor: OpsActor): Promise<StatementDisputeView> {
     return guard(async () => {
-      if (actor.role !== 'cs_lead') throw new PayoutApprovalProblem('approval-role-required', 403, 'cs_lead만 정산 이의를 기각할 수 있습니다');
+      if (actor.role !== 'cs_lead') throw new PayoutApprovalProblem('approval-role-required', { detail: 'cs_lead만 정산 이의를 기각할 수 있습니다' });
       const text = reason.trim();
-      if (text.length < 1 || reason.length > 2_000) throw new PayoutApprovalProblem('invalid-body', 400, '기각 사유는 1~2,000자입니다');
-      if (!this.d.settlements) throw new PayoutApprovalProblem('settlement-dependency-unavailable', 503, '정산 서비스에 연결하지 못했습니다');
+      if (text.length < 1 || reason.length > 2_000) throw new PayoutApprovalProblem('invalid-body', { detail: '기각 사유는 1~2,000자입니다' });
+      if (!this.d.settlements) throw new PayoutApprovalProblem('settlement-dependency-unavailable');
       const out = await this.d.settlements.dismissDispute(statementId, { reason: text, actorId: actor.accountId });
       await this.#audit('SETTLEMENT_DISPUTE_DISMISSED', statementId, actor.accountId, { statementId, reasonLength: text.length }, this.d.clock.now());
       await this.#closeDisputeCase(statementId, actor.accountId);

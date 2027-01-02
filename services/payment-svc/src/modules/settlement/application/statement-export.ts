@@ -28,7 +28,7 @@ interface Partner {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+const notFound = () => new ProblemError({ type: 'not-found' });
 
 export class StatementExports {
   constructor(private readonly d: StatementExportDeps) {}

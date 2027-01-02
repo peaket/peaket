@@ -35,6 +35,7 @@ export interface NewWalkupSale {
 /** 결제사가 거절해 돌려주지 못한 판매(CS 처리함에 아직 알리지 않은 것) */
 export interface RefusedRefund {
   readonly saleId: string;
+  readonly eventId: string;
   readonly cancellationId: string;
   readonly refundAttempt: number;
   readonly amount: number;

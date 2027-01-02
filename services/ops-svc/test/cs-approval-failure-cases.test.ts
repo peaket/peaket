@@ -53,7 +53,7 @@ describe('R-T20 ③ 계약 조건 변경 승인', () => {
   const tokenAccount = new Map<string, string>();
   const reauth: ApprovalReauthVerifier = {
     verify: async (token, o) => {
-      if (token !== 'approval-token' || o.act !== 'APPROVAL') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+      if (token !== 'approval-token' || o.act !== 'APPROVAL') throw new ProblemError({ type: 'reauth-required' });
       return { accountId: tokenAccount.get(o.sessionId) ?? '', factors: ['password', 'totp', 'passkey'] };
     },
   };
@@ -159,7 +159,7 @@ describe('R-T20 ③ 관리 역할 변경 승인(기한을 이어받는다)', () 
     const approve = () =>
       svc!.http.inject({ method: 'POST', url: `/v1/ops/approval-requests/${approvalId}/approvals`, headers: { ...approver, 'x-reauth-token': kit.token({ accountId: approver['x-user-id']!, sessionId: approver['x-session-id']!, act: 'APPROVAL' }) } });
 
-    admin.fail = { method: 'changeRole', problem: new AdminAccountProblem('admin-unavailable', 503, '잠시 처리하지 못했습니다') };
+    admin.fail = { method: 'changeRole', problem: new AdminAccountProblem('admin-account-unavailable') };
     expect((await approve()).statusCode).toBe(503);
     expect(await cases(identity)).toEqual([{ targetRef: approvalId, category: 'COMMANDER_ROLE_CHANGE', status: 'OPEN', resultDueAt: view.dueAt, progressDueAt: null }]);
 
@@ -190,7 +190,7 @@ class FailingPayments implements PayoutPaymentClient {
     return { ...this.batches.find((b) => b.batchId === batchId)!, status: 'APPROVED' };
   }
   async executeBatch(batchId: string) {
-    if (this.failExecute) throw new ProblemError({ type: 'payout-gateway-unavailable', status: 503, title: '지급대행을 시작할 수 없습니다' });
+    if (this.failExecute) throw new ProblemError({ type: 'payout-gateway-unavailable', detail: '지급대행을 시작할 수 없습니다' });
     const b = this.batches.find((x) => x.batchId === batchId)!;
     this.executed.push({ batchId, totalAmount: b.totalAmount });
     return { ...b, status: 'SUBMITTED' };
@@ -219,7 +219,7 @@ describe('R-T20 ③ 지급 묶음 승인(기한을 이어받는다)', () => {
     const tokenAccount = new Map<string, string>();
     const reauth: ApprovalReauthVerifier = {
       verify: async (token, o) => {
-        if (token !== 'approval-token') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+        if (token !== 'approval-token') throw new ProblemError({ type: 'reauth-required' });
         return { accountId: tokenAccount.get(o.sessionId) ?? '', factors: ['password', 'totp', 'passkey'] };
       },
     };

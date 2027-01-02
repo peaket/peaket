@@ -3,6 +3,7 @@
 // 2xx를 받아야 연 것이다. 401·5xx·시간 초과·연결 실패는 던진다(웨이브 끝 리뷰 S1, guidelines §8.1 'ops-svc CS 처리함 내부 HTTP'):
 // 부른 쪽이 경고·지표를 남기고 행의 deduction_gap_opened_at이 빈 채로 두어 다음 틱에 다시 연다.
 // CS가 승인 업무 '시스템 잘못이 확인된 환불'로 차액을 돌려준다(자동 추가 환급은 하지 않는다). 금액·개인정보는 본문에 싣지 않는다.
+import { caseEventField, type EventOfOrder } from '../../booking/index.js';
 import type { ExternalHttpClient } from '@peaket/platform';
 import { caseEventKey } from '../domain/case-event-key.js';
 import { requireAccepted } from './cs-case-response.js';
@@ -20,6 +21,8 @@ export class HttpDeductionGapNotice implements DeductionGapNotice {
   constructor(
     private readonly client: Pick<ExternalHttpClient, 'request'>,
     private readonly internalToken?: string,
+    /** 주문의 회차. 없으면 회차 없이 보낸다(ADR-0726) */
+    private readonly eventOf?: EventOfOrder,
   ) {}
 
   async open(q: Parameters<DeductionGapNotice['open']>[0]): Promise<void> {
@@ -27,7 +30,7 @@ export class HttpDeductionGapNotice implements DeductionGapNotice {
       method: 'POST',
       path: '/internal/v1/cs-cases',
       headers: { 'content-type': 'application/json', ...(this.internalToken ? { 'x-peaket-internal-token': this.internalToken } : {}) },
-      body: JSON.stringify({ eventKey: deductionGapEventKey(q.cancellationId), kind: 'REFUND_FAILED', sourceId: q.cancellationId, category: 'DEDUCTION_GAP', createdAt: new Date(q.nowMs).toISOString() }),
+      body: JSON.stringify({ eventKey: deductionGapEventKey(q.cancellationId), kind: 'REFUND_FAILED', sourceId: q.cancellationId, category: 'DEDUCTION_GAP', createdAt: new Date(q.nowMs).toISOString(), ...(await caseEventField(this.eventOf, q.orderId)) }),
       timeoutCapMs: TIMEOUT_MS,
     });
     await requireAccepted(res, 'deduction-gap');

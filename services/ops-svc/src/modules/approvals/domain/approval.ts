@@ -1,16 +1,9 @@
 // 계약 조건 변경 승인 업무의 도메인(BAT-615 LCH-070, ADR-0320 결정 2·3, POL-038 ⑨).
 // operator가 요청하고, 요청자가 아닌 commander가 act=APPROVAL 재인증 뒤 승인한다. 한 파트너에 열린 변경은 하나다.
 
-export class ContractApprovalProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-  ) {
-    super(title);
-    this.name = 'ContractApprovalProblem';
-  }
-}
+import { NamedProblem } from '@peaket/platform/named-problem';
+
+export class ContractApprovalProblem extends NamedProblem {}
 
 export type ContractApprovalStatus = 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'EXECUTING' | 'DONE' | 'FAILED' | 'WITHDRAWN';
 
@@ -101,10 +94,10 @@ export const openContractApproval = (r: ContractApprovalRecord): boolean => r.st
 /** 재인증을 마친 승인자가 지금 상태를 바꿀 수 있는가. EXECUTING은 core 적용 성공 뒤 저장이 실패해 남은 상태로, 같은 승인 ID 재시도만 허용한다(RV-06) */
 export function assertCanDecide(r: ContractApprovalRecord, actor: OpsActor, action: 'approve' | 'reject'): void {
   if (r.status !== 'PENDING_APPROVAL' && r.status !== 'FAILED' && !(action === 'approve' && r.status === 'EXECUTING')) {
-    throw new ContractApprovalProblem('contract-approval-not-pending', 409, '승인 대기 중인 계약 변경이 아닙니다');
+    throw new ContractApprovalProblem('contract-approval-not-pending');
   }
-  if (r.requestedBy === actor.accountId) throw new ContractApprovalProblem('approval-self-not-allowed', 403, `요청자는 ${action === 'approve' ? '승인' : '반려'}할 수 없습니다`);
-  if (actor.role !== 'commander') throw new ContractApprovalProblem('approval-role-required', 403, 'commander만 계약 변경을 판정할 수 있습니다');
+  if (r.requestedBy === actor.accountId) throw new ContractApprovalProblem('approval-self-not-allowed', { detail: `요청자는 ${action === 'approve' ? '승인' : '반려'}할 수 없습니다` });
+  if (actor.role !== 'commander') throw new ContractApprovalProblem('approval-role-required', { detail: 'commander만 계약 변경을 판정할 수 있습니다' });
 }
 
 /** 요청 값이 모두 null이면(바꿀 칸이 없으면) 만들지 않는다 */
@@ -214,8 +207,8 @@ export const canSeeSettlementAdjustmentApproval = (r: SettlementAdjustmentApprov
 export function assertCanDecideAdjustment(r: SettlementAdjustmentApprovalRecord, actor: OpsActor, action: 'approve' | 'reject'): void {
   void action;
   if (r.status !== 'PENDING_APPROVAL' && r.status !== 'FAILED' && r.status !== 'EXECUTING') {
-    throw new ContractApprovalProblem('approval-not-pending', 409, '승인 대기 중인 조정이 아닙니다');
+    throw new ContractApprovalProblem('approval-not-pending', { detail: '승인 대기 중인 조정이 아닙니다' });
   }
-  if (r.requestedBy === actor.accountId) throw new ContractApprovalProblem('approval-self-not-allowed', 403, `요청자는 ${action === 'approve' ? '승인' : '반려'}할 수 없습니다`);
-  if (actor.role !== 'commander') throw new ContractApprovalProblem('approval-role-required', 403, 'commander만 정산서 조정을 판정할 수 있습니다');
+  if (r.requestedBy === actor.accountId) throw new ContractApprovalProblem('approval-self-not-allowed', { detail: `요청자는 ${action === 'approve' ? '승인' : '반려'}할 수 없습니다` });
+  if (actor.role !== 'commander') throw new ContractApprovalProblem('approval-role-required', { detail: 'commander만 정산서 조정을 판정할 수 있습니다' });
 }

@@ -50,11 +50,16 @@ interface WorkspaceProps {
   /** 저장할 공연. 등록하기 전 초안이면 null이고 [좌석맵 저장]이 없다(초안은 저절로 저장된다) */
   productionId: string | null;
   onNotFound: () => void;
+  /** 방금 고른 템플릿의 이름. 무엇을 고칠지 먼저 알린다(d5 §6.5 '템플릿으로 시작함') */
+  templateName?: string | undefined;
   /** [좌석맵 저장]이 끝났다 */
   onSaved?: () => void;
 }
 
-export function Workspace({ store, productionId, onNotFound, onSaved }: WorkspaceProps) {
+/** 템플릿은 그 공연장의 실제 배치가 아니다 */
+const templateNotice = (name: string): Notice => ({ tone: 'success', title: `템플릿 '${name}'로 시작했습니다`, detail: '공연장 배치도와 맞게 도형과 좌석을 고치세요.' });
+
+export function Workspace({ store, productionId, templateName, onNotFound, onSaved }: WorkspaceProps) {
   const step = useStore(store, (s) => s.step);
   const locked = useStore(store, (s) => s.locked);
   const changes = useStore(store, (s) => s.changes);
@@ -67,7 +72,7 @@ export function Workspace({ store, productionId, onNotFound, onSaved }: Workspac
   const [answer, setAnswer] = useState<SaveAnswer | { kind: 'blocked'; text: string } | null>(null);
   // 422 표의 자리 이름은 보낸 때의 구역 이름으로 읽는다
   const [sentNames, setSentNames] = useState<readonly string[]>([]);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(() => (templateName === undefined ? null : templateNotice(templateName)));
   const [message, setMessage] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [refill, setRefill] = useState<{ n: number; go: () => void } | null>(null);

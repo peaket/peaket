@@ -62,7 +62,7 @@ export class InvitationTickets {
   }
 
   async #voidPrinted({ invitationId, eventId, issueGeneration: generation }: Invitation, staff: InvitationStaff, reason: string): Promise<void> {
-    if ((await answered(this.d.tickets.voidUnlessEntered({ saleId: invitationId, eventId, generation }))) === 'ENTERED') throw new ReservedSeatProblem('invitation-state-conflict', '이미 입장한 표입니다');
+    if ((await answered(this.d.tickets.voidUnlessEntered({ saleId: invitationId, eventId, generation }))) === 'ENTERED') throw new ReservedSeatProblem('invitation-state-conflict', { detail: '이미 입장한 표입니다' });
     if (!(await this.d.invitations.nextGeneration({ invitationId, from: generation, detail: reason, actor: staff, nowMs: this.d.clock.now() }))) throw new ReservedSeatProblem('invitation-state-conflict');
   }
 

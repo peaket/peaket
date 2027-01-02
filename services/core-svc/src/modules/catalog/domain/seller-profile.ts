@@ -1,6 +1,7 @@
 // 판매자 정보 변경 요청의 값·검사(openapi SellerChangeRequest, createPartnerSellerProfileChangeRequest, F-07-3).
 // 지금 값은 promoter에 두고 요청만 seller_profile_change에 쌓는다. 파일은 받지 않고 근거 서류 참조값만 받는다.
 // 순수 함수만 둔다(프레임워크·플랫폼 형 없음).
+import { NamedProblem } from '@peaket/platform/named-problem';
 import type { SellerRow } from './event-detail.js';
 
 export const SELLER_PROFILE_FIELDS = ['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo'] as const;
@@ -130,22 +131,22 @@ export interface SellerChangeDecisionResult {
 /** 판매자 정보 검토는 operator·commander만 한다(ASVS 8.2.3, d5 §7.13). */
 export function assertSellerReviewer(role: string): void {
   if (!(SELLER_REVIEW_ROLES as readonly string[]).includes(role)) {
-    throw new SellerProfileProblem('seller-review-role-required', 403, '판매자 정보를 검토할 수 없는 역할입니다');
+    throw new SellerProfileProblem('seller-review-role-required');
   }
 }
 
 /** 승인·반려 사유는 비울 수 없고 500자 이하다. 앞뒤 공백은 지운다. */
 export function validateSellerDecisionReason(reason: string): string {
   const text = reason.trim();
-  if (text.length < 1) throw new SellerProfileProblem('seller-change-reason-required', 422, '판매자 정보 변경을 승인하거나 반려한 사유를 적어 주세요');
-  if (text.length > SELLER_DECISION_REASON_MAX) throw new SellerProfileProblem('seller-change-reason-required', 422, `사유는 ${SELLER_DECISION_REASON_MAX}자 이하여야 합니다`);
+  if (text.length < 1) throw new SellerProfileProblem('seller-change-reason-required');
+  if (text.length > SELLER_DECISION_REASON_MAX) throw new SellerProfileProblem('seller-change-reason-required', { detail: `사유는 ${SELLER_DECISION_REASON_MAX}자 이하여야 합니다` });
   return text;
 }
 
 /** 반려에는 사유 범주가 하나 있고 승인에는 없다(settlement §6, ADR-0460 결정 1). */
 function validateRejectionCategory(decision: SellerChangeDecision, category: SellerRejectionCategory | null): SellerRejectionCategory | null {
   if ((decision === 'REJECTED') !== (category !== null)) {
-    throw new SellerProfileProblem('seller-change-category-invalid', 422, '반려에는 사유 범주를 하나 고르고, 승인에는 고르지 않습니다');
+    throw new SellerProfileProblem('seller-change-category-invalid');
   }
   return category;
 }
@@ -192,10 +193,10 @@ export function planSellerChangeDecision(input: SellerChangeDecisionInput): Sell
       };
     }
     // 관제 화면이 먼저 저장된 결정을 알리는 데 쓴다. 저장된 내부 사유와 결정한 사람은 싣지 않는다(계획 §3.6 IR-02)
-    throw new SellerProfileProblem('seller-change-decided', 409, '이미 결정된 판매자 정보 변경 요청입니다', undefined, {
+    throw new SellerProfileProblem('seller-change-decided', { extensions: {
       decidedStatus: input.status,
       decidedReasonCategory: input.decidedReasonCategory ?? null,
-    });
+    } });
   }
 
   const reasonCategory = validateRejectionCategory(input.decision, input.reasonCategory ?? null);
@@ -229,21 +230,9 @@ export function planSellerChangeDecision(input: SellerChangeDecisionInput): Sell
   };
 }
 
-export class SellerProfileProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-    readonly detail?: string,
-    /** 그 응답에만 싣는 확장 칸(openapi Problem) */
-    readonly extensions?: Readonly<Record<string, unknown>>,
-  ) {
-    super(title);
-    this.name = 'SellerProfileProblem';
-  }
-}
+export class SellerProfileProblem extends NamedProblem {}
 
-export const sellerChangeInvalid = (detail: string) => new SellerProfileProblem('seller-change-invalid', 422, '판매자 정보 변경 요청을 확인해 주세요', detail);
+export const sellerChangeInvalid = (detail: string) => new SellerProfileProblem('seller-change-invalid', { detail });
 
 const isSellerField = (value: string): value is SellerProfileField => (SELLER_PROFILE_FIELDS as readonly string[]).includes(value);
 

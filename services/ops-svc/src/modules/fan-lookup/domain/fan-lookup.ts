@@ -3,6 +3,8 @@
 // docs/design/d5-screen-blueprint.md §7.14, docs/features/transfer-refund.md §7.3,
 // docs/planning/03-policies-glossary.md §3 '팬 조회' 행, docs/security/authz-matrix.md §4.1·§4.3.
 // 이름·전화·이메일 원문은 이 모듈 밖으로 나가지 않는다. 가린 값은 서버가 만들고, 원문은 사유를 남긴 열람 응답에만 싣는다.
+import { NamedProblem, type ProblemDetails } from '@peaket/platform/named-problem';
+
 export type FanStatus = 'ACTIVE' | 'WITHDRAWAL_PENDING' | 'MERGED' | 'DELETED';
 export type UnmaskField = 'NAME' | 'PHONE' | 'EMAIL';
 export type FanOrderKind = 'TICKET' | 'MERCH';
@@ -191,20 +193,9 @@ export type FanLookupProblemType =
   | 'fan-access-log-unavailable';
 
 /** 포트·유스케이스가 던지는 문제. 받는 층이 ProblemError로 옮긴다 */
-export class FanLookupProblem extends Error {
-  constructor(
-    readonly type: FanLookupProblemType,
-    readonly status: number,
-    readonly title: string,
-    readonly retryAfterSeconds?: number,
-  ) {
-    super(title);
-    this.name = 'FanLookupProblem';
-  }
-}
+export class FanLookupProblem extends NamedProblem<FanLookupProblemType> {}
 
-export const problem = (type: FanLookupProblemType, status: number, title: string, retryAfterSeconds?: number): FanLookupProblem =>
-  new FanLookupProblem(type, status, title, retryAfterSeconds);
+export const problem = (type: FanLookupProblemType, o: ProblemDetails = {}): FanLookupProblem => new FanLookupProblem(type, o);
 
 /** 이름 가림: 첫 글자와 끝 글자만 남긴다(두 글자면 끝을 가린다) */
 export function maskName(value: string | null | undefined): string | null {
@@ -250,9 +241,9 @@ export function normalizeReason(raw: string): string {
 export function reasonProblem(raw: string): FanLookupProblem | null {
   const reason = normalizeReason(raw);
   const length = [...reason].length;
-  if (length === 0) return problem('reason-required', 422, '열람 사유를 적어 주세요');
-  if (length < REASON_MIN) return problem('reason-too-short', 422, `열람 사유는 ${REASON_MIN}자 이상 적어 주세요`);
-  if (length > REASON_MAX) return problem('reason-too-long', 422, `열람 사유는 ${REASON_MAX}자까지 적을 수 있습니다`);
+  if (length === 0) return problem('reason-required');
+  if (length < REASON_MIN) return problem('reason-too-short', { detail: `열람 사유는 ${REASON_MIN}자 이상 적어 주세요` });
+  if (length > REASON_MAX) return problem('reason-too-long', { detail: `열람 사유는 ${REASON_MAX}자까지 적을 수 있습니다` });
   return null;
 }
 
@@ -276,7 +267,7 @@ export function decodeCursor(cursor: string | undefined): string | null {
     if (parsed.v !== 1 || typeof parsed.k !== 'string' || parsed.k.length === 0) throw new Error('shape');
     return parsed.k;
   } catch {
-    throw problem('invalid-cursor', 400, '커서가 올바르지 않습니다');
+    throw problem('invalid-cursor');
   }
 }
 
@@ -301,14 +292,14 @@ export function validAccountId(value: string): boolean {
 /** 본문에서 찾는 값은 정확히 하나다(openapi: 둘 이상이면 400) */
 export function lookupKeyOf(body: Record<string, unknown>): FanLookupKey {
   const keys = (['orderNo', 'reservationNo', 'memberCode'] as const).filter((k) => body[k] !== undefined);
-  if (keys.length !== 1) throw problem('invalid-body', 400, '주문번호·예매번호·회원 코드 가운데 하나만 보내 주세요');
+  if (keys.length !== 1) throw problem('invalid-body', { detail: '주문번호·예매번호·회원 코드 가운데 하나만 보내 주세요' });
   return keys[0]!;
 }
 
 /** 화면이 보낸 찾는 값을 그대로 쓰지 않는다(앞뒤 공백·빈 값) */
 export function lookupValue(body: Record<string, unknown>, key: FanLookupKey): string {
   const raw = body[key];
-  if (typeof raw !== 'string' || raw.trim().length === 0 || raw.length > 40) throw problem('invalid-body', 400, '찾는 값이 올바르지 않습니다');
+  if (typeof raw !== 'string' || raw.trim().length === 0 || raw.length > 40) throw problem('invalid-body', { detail: '찾는 값이 올바르지 않습니다' });
   return raw.trim();
 }
 
@@ -324,22 +315,22 @@ const lengthWithin = (value: string, min: number, max: number): boolean => {
 export function searchTermOf(body: Partial<Record<FanSearchKey, string>>): FanSearchTerm {
   const keys = (['name', 'phone', 'email'] as const).filter((k) => body[k] !== undefined);
   const by = keys[0];
-  if (by === undefined || keys.length > 1) throw problem('invalid-body', 400, '이름·휴대폰 번호·이메일 가운데 하나만 보내 주세요');
+  if (by === undefined || keys.length > 1) throw problem('invalid-body', { detail: '이름·휴대폰 번호·이메일 가운데 하나만 보내 주세요' });
   const raw = body[by] ?? '';
   switch (by) {
     case 'name': {
       const value = raw.trim().normalize('NFC');
-      if (!lengthWithin(value, 2, 60)) throw problem('invalid-body', 400, '이름은 2자 이상 60자까지 보내 주세요');
+      if (!lengthWithin(value, 2, 60)) throw problem('invalid-body', { detail: '이름은 2자 이상 60자까지 보내 주세요' });
       return { by, value };
     }
     case 'phone': {
       const value = raw.replace(/[^0-9]/g, '');
-      if (!lengthWithin(value, 9, 11)) throw problem('invalid-body', 400, '휴대폰 번호는 숫자 9~11자리로 보내 주세요');
+      if (!lengthWithin(value, 9, 11)) throw problem('invalid-body', { detail: '휴대폰 번호는 숫자 9~11자리로 보내 주세요' });
       return { by, value };
     }
     case 'email': {
       const value = raw.trim().toLowerCase();
-      if (!lengthWithin(value, 3, 254)) throw problem('invalid-body', 400, '이메일은 3자 이상 254자까지 보내 주세요');
+      if (!lengthWithin(value, 3, 254)) throw problem('invalid-body', { detail: '이메일은 3자 이상 254자까지 보내 주세요' });
       return { by, value };
     }
   }

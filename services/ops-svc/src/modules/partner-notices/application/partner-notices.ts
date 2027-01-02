@@ -40,12 +40,12 @@ export interface PartnerNoticePageView {
   readonly nextCursor: string | null;
 }
 
-const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
-const invalidQuery = (): ProblemError => new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
-const reusedKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
-const keyInProgress = (): ProblemError => new ProblemError({ type: 'idempotency-request-in-progress', status: 409, title: '같은 요청을 아직 처리하고 있습니다', retryAfterSeconds: 1, normalBranch: true });
-const eventInvalid = (): ProblemError => new ProblemError({ type: 'invalid-command', status: 422, title: '명령 값이 올바르지 않습니다' });
-const dependencyUnavailable = (): ProblemError => new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 5 });
+const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body' });
+const invalidQuery = (): ProblemError => new ProblemError({ type: 'invalid-query' });
+const reusedKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-reused' });
+const keyInProgress = (): ProblemError => new ProblemError({ type: 'idempotency-request-in-progress', retryAfterSeconds: 1, normalBranch: true });
+const eventInvalid = (): ProblemError => new ProblemError({ type: 'invalid-command' });
+const dependencyUnavailable = (): ProblemError => new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: 5 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

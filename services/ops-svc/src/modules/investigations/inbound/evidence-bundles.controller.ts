@@ -21,21 +21,16 @@ import {
   GetOpsEvidenceBundleResponse,
   ListOpsEvidenceBundlesResponse,
 } from '@peaket/contracts/openapi/investigations';
-import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, IdempotencyRequest, Idempotent, ProblemError, Roles, type Principal } from '@peaket/platform';
+import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, IdempotencyRequest, Idempotent, ProblemError, Roles, type Principal, type ProblemType } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { OPS_ROLES, type AdminRole } from '../../admin-accounts/index.js';
 import { EvidenceBundles } from '../application/fraud-evidence.js';
 import { Investigations } from '../application/investigations.js';
-import { bareProblem } from '../application/bare-problem.js';
+import { toProblemError } from '../application/problem-answer.js';
 import { InvestigatorRoleGuard } from './investigator-role.guard.js';
 
 const reject = (e: unknown): never => {
-  if (e instanceof ProblemError) throw e;
-  if (e && typeof e === 'object' && 'type' in e && 'status' in e) {
-    const p = e as { type: string; status: number; message?: string; title?: string };
-    throw bareProblem(p.type, p.status, p.message ?? p.title ?? p.type);
-  }
-  throw e;
+  throw toProblemError(e);
 };
 
 const one = (v: string | string[] | undefined): string | undefined => (typeof v === 'string' ? v : Array.isArray(v) ? v[0] : undefined);
@@ -78,7 +73,7 @@ export class EvidenceBundlesController {
   async list(@Query() q: Record<string, string | string[] | undefined>, @CurrentPrincipal() me: Principal) {
     try {
       const eventId = one(q.eventId);
-      if (!eventId) throw bareProblem('invalid-query', 400, 'eventId가 필요합니다');
+      if (!eventId) throw new ProblemError({ type: 'invalid-query', detail: 'eventId가 필요합니다' });
       await this.investigations.authorize(actorOf(me), 'EVIDENCE_LIST', { eventId });
       return await this.evidence.list(actorOf(me), { eventId, ...(one(q.cursor) ? { cursor: one(q.cursor)! } : {}), limit: one(q.limit) ? Math.min(100, Math.max(1, Number(one(q.limit)))) : 50 });
     } catch (e) {

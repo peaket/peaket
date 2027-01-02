@@ -1,6 +1,7 @@
 // 구매 요청 인증 훅(ADR-0050 결정 8, docs/frontend.md §5.3, openspec 변경 add-breakers-purchase-auth-and-grpc-channel 결정 6~9).
 // 구매 세션 쓰기 요청의 X-Purchase-Seq·X-Purchase-Mac을 인증 가드가 신원·역할과 멱등 키 형식을 본 뒤, 모양 검사보다 먼저 본다.
 // 서버 ECDH 키와 구매 세션 저장소는 서비스(purchase-svc)의 포트가 맡는다. 이 모듈은 요청 인증 키(대칭 키)만 다룬다.
+import type { ProblemType } from './named-problem.js';
 import { type KeyObject, createHash, createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
 import { SetMetadata, createParamDecorator } from '@nestjs/common';
 import { Counter, type Registry } from '@prometheus-io/client';
@@ -94,12 +95,12 @@ export type PurchaseRejection = 'missing' | 'malformed' | 'no_session' | 'mismat
  * 머리 없음·형식·서명 불일치는 구매 세션 키로 서명을 맞출 수 없다는 뜻이고, 세션 없음은 예매 시간이 끝났다는 뜻이며, 번호 재사용은
  * 다른 탭과 일련번호가 엇갈렸다는 뜻이다. 어느 머리·칸이 틀렸는지는 싣지 않는다(서명 오라클을 만들지 않는다)
  */
-export const PURCHASE_REJECTION_PROBLEMS: Readonly<Record<PurchaseRejection, { type: string; status: 401; title: string }>> = Object.freeze({
-  missing: { type: 'purchase-signature-invalid', status: 401, title: '요청 서명을 확인하지 못했습니다' },
-  malformed: { type: 'purchase-signature-invalid', status: 401, title: '요청 서명을 확인하지 못했습니다' },
-  mismatch: { type: 'purchase-signature-invalid', status: 401, title: '요청 서명을 확인하지 못했습니다' },
-  no_session: { type: 'purchase-session-ended', status: 401, title: '예매 시간이 끝났습니다' },
-  replay: { type: 'purchase-seq-reused', status: 401, title: '이미 받은 요청 번호입니다' },
+export const PURCHASE_REJECTION_PROBLEMS: Readonly<Record<PurchaseRejection, { type: ProblemType }>> = Object.freeze({
+  missing: { type: 'purchase-signature-invalid' },
+  malformed: { type: 'purchase-signature-invalid' },
+  mismatch: { type: 'purchase-signature-invalid' },
+  no_session: { type: 'purchase-session-ended' },
+  replay: { type: 'purchase-seq-reused' },
 });
 
 const metricsByRegistry = new WeakMap<Registry, Counter<'service' | 'reason'>>();

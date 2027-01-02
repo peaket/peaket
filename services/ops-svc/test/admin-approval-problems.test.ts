@@ -80,11 +80,11 @@ const run = async (o: { fail?: AdminAccountProblem | undefined; loseDone?: boole
 
 describe('RV-03 승인 identity 오류·저장 패배', () => {
   test('RV-03 identity VERSION_MISMATCH(412)·STATE_CONFLICT(409)는 500이 아니라 412·409 Problem이다', async () => {
-    const a = await run({ fail: new AdminAccountProblem('precondition-failed', 412, '다른 사람이 먼저 바꿨습니다') });
+    const a = await run({ fail: new AdminAccountProblem('precondition-failed', { detail: '다른 사람이 먼저 바꿨습니다' }) });
     expect(a.approved.statusCode, a.approved.payload).toBe(412);
     expect(String((JSON.parse(a.approved.payload) as Record<string, unknown>).type)).toMatch(/precondition-failed$/);
     await a.svc.close();
-    const b = await run({ fail: new AdminAccountProblem('admin-account-state-conflict', 409, '지금 상태에서는 할 수 없습니다') });
+    const b = await run({ fail: new AdminAccountProblem('admin-account-state-conflict', { detail: '지금 상태에서는 할 수 없습니다' }) });
     expect(b.approved.statusCode, b.approved.payload).toBe(409);
     expect(String((JSON.parse(b.approved.payload) as Record<string, unknown>).type)).toMatch(/admin-account-state-conflict$/);
     await b.svc.close();

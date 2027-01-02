@@ -29,6 +29,7 @@ import { deriveLoginKeys, idempotencyKeyOf, separateKeyOf } from './keys.ts';
 import { OidcProviders } from './oidc.ts';
 import { BUSY_RETRY_AFTER_SEC, createProviderGuard, ProviderBusyError, ProviderOpenError, tokenExchangeOnly, type ProviderGuardOptions } from './provider-guard.ts';
 import { isProvider, type Provider } from './providers.ts';
+import { problemResponse } from '../../../shared/api/problem-response.ts';
 import { REAUTH_PROBLEM, type ReauthResult, requestReauthToken } from './reauth-result.ts';
 import { reauthPrompt } from './reauth-strength.ts';
 import { safeReturnTo } from './return-to.ts';
@@ -77,12 +78,6 @@ const PROPOSAL_ID = /^[A-Za-z0-9_-]{22}$/;
 /** grpc 상태 코드 NOT_FOUND(연결 제안이 없거나 만료) */
 const GRPC_NOT_FOUND = '5';
 
-const LINK_PROBLEM = {
-  missing: { status: 404, type: 'link-proposal-missing', title: '연결 제안이 없거나 시간이 지났습니다. 다시 로그인해 주세요' },
-  unavailable: { status: 503, type: 'link-unavailable', title: '지금은 처리할 수 없습니다. 잠시 뒤 다시 시도해 주세요' },
-} as const;
-/** 다른 출처의 요청(API 경로). 이름 없는 거절이라 about:blank다(docs/api/guidelines.md §2) */
-const FORBIDDEN = { status: 403, type: 'about:blank', title: 'Forbidden' };
 /** 연결 제안 화면(SCR-039). 제안 ID는 주소에 실려도 된다(묶음 값은 쿠키에만 있다, identity §2.1) */
 const LINK_PAGE = '/login/link';
 const LINK_EXPIRED = `${LINK_PAGE}?link=expired`;
@@ -113,8 +108,7 @@ function guardReason(e: unknown): 'busy' | 'open' | 'timeout' | undefined {
   }
   return undefined;
 }
-const json = (status: number, v: object, cookies: string[] = [], type = 'application/json') => respond(status, JSON.stringify(v), cookies, { 'content-type': type });
-const problem = (p: { status: number; type: string; title: string }, cookies: string[] = []) => json(p.status, { type: p.type, title: p.title }, cookies, 'application/problem+json');
+const json = (status: number, v: object, cookies: string[] = []) => respond(status, JSON.stringify(v), cookies, { 'content-type': 'application/json' });
 
 async function formOf(req: Request): Promise<URLSearchParams> {
   if (!(req.headers.get('content-type') ?? '').startsWith('application/x-www-form-urlencoded')) return new URLSearchParams();
@@ -451,30 +445,30 @@ export function createSocialLogin(config: SocialLoginConfig, deps: SocialLoginDe
     if (!sameOrigin(req)) return forbidden();
     const r = unseal<ReauthResult>(reauthKeys, REAUTH_COOKIE, cookieOf(req, REAUTH_COOKIE), now());
     const clear = [clearReauthCookie()];
-    if (!r) return problem(REAUTH_PROBLEM.missing, clear);
-    if ('error' in r) return problem(REAUTH_PROBLEM[r.error], clear);
+    if (!r) return problemResponse(REAUTH_PROBLEM.missing, clear);
+    if ('error' in r) return problemResponse(REAUTH_PROBLEM[r.error], clear);
     return json(200, { reauthToken: r.token, provider: r.provider, strength: r.strength, expiresAt: r.expiresAt }, clear);
   }
 
   /** GET /v1/identity/link-proposals/{proposalId}: 연결 제안 화면이 기존·새 제공자, 만료, 남은 시도를 읽는다(identity §2.1) */
   async function linkProposal(req: Request, id: string): Promise<Response> {
     const l = linkOf(req, id);
-    if (!l) return problem(LINK_PROBLEM.missing);
+    if (!l) return problemResponse('link-proposal-missing');
     try {
       const v = await identity.getLinkProposal({ proposalId: id, binding: l.binding });
-      if (!v) return problem(LINK_PROBLEM.missing, [clearLinkCookie()]);
+      if (!v) return problemResponse('link-proposal-missing', [clearLinkCookie()]);
       return json(200, { proposalId: id, existingProvider: v.existingProvider, newProvider: v.newProvider, expiresAt: new Date(v.expiresAt).toISOString(), attemptsLeft: v.attemptsLeft });
     } catch (e) {
       log('link.failed', { reason: 'identity', code: codeOf(e) });
-      return problem(LINK_PROBLEM.unavailable);
+      return problemResponse('link-unavailable');
     }
   }
 
   /** POST /v1/identity/link-proposals/{proposalId}/separate-account: 연결하지 않고 새 계정 만들기(identity §2.1, FR-048) */
   async function separateAccount(req: Request, id: string): Promise<Response> {
-    if (!sameOrigin(req)) return problem(FORBIDDEN);
+    if (!sameOrigin(req)) return problemResponse(403);
     const l = linkOf(req, id);
-    if (!l) return problem(LINK_PROBLEM.missing);
+    if (!l) return problemResponse('link-proposal-missing');
     const f = await formOf(req);
     const deviceId = f.get('deviceId');
     try {
@@ -485,13 +479,13 @@ export function createSocialLogin(config: SocialLoginConfig, deps: SocialLoginDe
         deviceId: deviceId && DEVICE_ID.test(deviceId) ? deviceId : null,
         userAgent: (req.headers.get('user-agent') ?? '').slice(0, 512),
       });
-      if (!s) return problem(LINK_PROBLEM.missing, [clearLinkCookie()]);
+      if (!s) return problemResponse('link-proposal-missing', [clearLinkCookie()]);
       log('login.completed', { provider: 'separate', newAccount: s.newAccount });
       const next = s.newAccount ? `/signup/consent?next=${encodeURIComponent(l.returnTo)}` : l.returnTo;
       return json(201, { next }, [clearLinkCookie(), ...sessionCookies(s, now(), config.cookieDomain)]);
     } catch (e) {
       log('link.failed', { reason: 'identity', code: codeOf(e) });
-      return problem(LINK_PROBLEM.unavailable);
+      return problemResponse('link-unavailable');
     }
   }
 

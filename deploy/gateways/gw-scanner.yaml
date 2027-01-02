@@ -283,6 +283,67 @@ spec:
             - name: Content-Security-Policy
               value: default-src 'none'; frame-ancestors 'none'
 ---
+# gw-scanner: 기기마다의 요청 한도(docs/infra.md §4.1 '전역 레이트 리밋 걸기', docs/api/guidelines.md §6, ADR-0730, D-T50 ⑧, ASVS 2.4.1).
+# 기기는 확인한 토큰의 기기 키 지문(cnf.jkt, X-User-Jkt)으로 가른다. 담당자가 같은 기기에서 바뀌어도 한 버킷이다.
+# 밖에서 온 x-user- 머리는 들어올 때 지우므로(gw-scanner-client) 지문을 지어내 버킷을 나누지 못한다.
+# 토큰 없는 요청은 지문이 없어 이 한도에 세지 않는다. 그 몫은 아래 gw-scanner-public-ip-limit가 연결 상대 주소로 센다.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: gw-scanner-device-rate-limit
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-scanner-api
+  mergeType: StrategicMerge
+  rateLimit:
+    global:
+      rules:
+        - clientSelectors:
+          - headers:
+              - name: X-User-Jkt
+                type: Distinct
+          limit:
+            requests: 600
+            unit: Minute
+          shared: true
+---
+# gw-scanner: 토큰 없이도 받는 경로(기기 등록·확인 코드·토큰 받기·로그아웃, 스캔 올리기·줄 길이 보고)의 출발지 한도. 게이트웨이 파드마다 센다.
+# 공연장 하나의 기기가 모두 한 공인 주소로 나오므로 기기 한도보다 넉넉히 둔다(초당 100건 [가정]).
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: gw-scanner-public-ip-limit
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-scanner-public
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-scanner-optional
+  mergeType: StrategicMerge
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 100
+            unit: Second
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: ::/0
+          limit:
+            requests: 100
+            unit: Second
+---
 # gw-scanner-trace: 교차 출처 응답만(토큰 확인 없음)
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy

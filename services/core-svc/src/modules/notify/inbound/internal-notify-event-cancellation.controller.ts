@@ -26,7 +26,7 @@ function outcomeOf(b: z.output<typeof EventCancellationDecisionBody>): EventCanc
 }
 
 const invalid = (): ProblemError =>
-  new ProblemError({ type: 'invalid-notify-event', status: 422, title: '알림 사건이 올바르지 않습니다', detail: '회차 취소 판정 알림의 모양이 올바르지 않습니다' });
+  new ProblemError({ type: 'invalid-notify-event', detail: '회차 취소 판정 알림의 모양이 올바르지 않습니다' });
 
 @Controller('internal/v1/notify/event-cancellation-decisions')
 @Roles(['public'])
@@ -42,7 +42,7 @@ export class InternalNotifyEventCancellationController {
   @ContractRouteSchema({ responses: { 202: EventCancellationDecisionResponse } })
   async receive(@Body() body: unknown, @Headers('x-peaket-internal-token') token: string | undefined): Promise<z.output<typeof EventCancellationDecisionResponse>> {
     if (this.expected !== undefined && (typeof token !== 'string' || !constantTimeEqual(token, this.expected))) {
-      throw new ProblemError({ type: 'unauthenticated', status: 401, title: '내부 토큰이 필요합니다' });
+      throw new ProblemError({ type: 'unauthenticated' });
     }
     const parsed = EventCancellationDecisionBody.safeParse(body);
     if (!parsed.success) throw invalid();

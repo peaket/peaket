@@ -36,6 +36,15 @@
 PostgreSQL은 연결 하나마다 서버 프로세스 하나를 띄우고 그만큼 메모리를 쓴다. 그래서 Aurora의 연결 상한(`max_connections`)은 인스턴스 메모리에 비례하고, 앱 서버를 늘리는 만큼 연결을 늘릴 수 없다. 한도와 셈은 docs/verification.md §4.1의 'Aurora 연결 수' 행이다.
 
 - **기본안(지금 결정)**: 서비스 DB마다 공용 PgBouncer(연결을 모아 나눠 쓰게 하는 중개기)를 트랜잭션 풀링(트랜잭션이 끝날 때마다 DB 연결을 다른 요청에 넘기는 방식)으로 둔다(ADR-0028 결정 4, ADR-0116 결정 7). 앱 파드가 늘어도 DB에 닿는 연결은 PgBouncer가 여는 수로 묶인다.
+- **두 상한의 셈(2027-01-03, [ADR-0725](adr/0725-warm-hot-pool-and-release-ack.md) 결정 6)**: 앱에서 PgBouncer로 오는 연결과 PgBouncer에서 DB로 가는 연결은 상한이 다르다. 파드 수는 모두 [가정]이다.
+
+  | DB | 파드 하나가 여는 연결(최대) | 최대 파드 | 앱 연결 합 | DB로 가는 연결(예비 포함) | DB 상한의 80% [추정] |
+  | --- | --- | --- | --- | --- | --- |
+  | purchase | 126(핫패스 16, 결제 결과 48, Saga 24, 발권 24, 소비자 4, 주문 만료 4, 나머지 셋 2씩) | 40 | 5,040 | 110 | 2,800 |
+  | payment | 64(핫패스 32, 승인 실행기 24, 일반 4, 웹훅 4) | 12 | 768 | 146 | 1,440 |
+  | ticket | 16 | 미정 | 미정 | 80 | 1,440 |
+
+  앱 연결은 PgBouncer 복제마다 `max_client_conn` 3,000 [가정]까지 받는다. 복제 셋 가운데 하나가 빠져도 6,000이라 purchase의 5,040을 받는다. 이 값을 적지 않으면 기본값 100이라 셋이 300밖에 받지 못한다. 파드의 풀을 바꾸면 두 서비스의 `test/db-pool-config.test.ts`가 이 표를 고치라고 알린다.
 - **PgBouncer를 쓰지 못하는 경우**: PgBouncer에 피할 수 없는 결함이 나오거나, 관리형 서비스만 쓰기로 해 직접 띄우는 부품을 줄여야 하거나, PgBouncer 한 프로세스가 코어 하나만 쓰는 한계에 닿는 경우다. 그때는 아래 대안을 이 순서로 본다.
 
 | 대안 | 어떻게 연결 수를 지키나 | 낫는 점 | 걸리는 점 | 고를 때 |
@@ -48,7 +57,7 @@ PostgreSQL은 연결 하나마다 서버 프로세스 하나를 띄우고 그만
 - **①을 고를 때 함께 할 것**:
   - 다시 붙기: 장애 조치 뒤 연결은 지수 간격과 지터(시각을 일부러 조금씩 흩뜨리는 것)로 다시 붙는다. 연결 수명 30분(`maxLifetimeSeconds`, docs/architecture.md §5)으로 연결을 고르게 갈아 끼운다.
   - 시간 초과: 앱 풀의 연결 대기 상한(핫패스 100ms·일반 1초, 넘으면 429 `server-busy`)은 그대로다. PgBouncer 행의 `query_wait_timeout`은 이 대기 상한이 대신한다. 서버 쪽 상한은 지금처럼 역할 기본값(`ALTER ROLE … SET`)으로 둔다.
-  - 계산 예(모두 [가정]): purchase DB(db.r7g.xlarge)의 연결 상한은 약 3,600보다 작고 [추정], 그 80%는 약 2,800이다. purchase-svc 최대 40개 × 풀 20개 = 800, Outbox 릴레이 2개 × 풀 2개 = 4, 작업·관리 예비 50이면 약 850으로 예산 안이다. payment DB(db.r7g.large, 약 1,800보다 작음 [추정])는 payment-svc 최대 12개 × 풀 32개(핫패스 16, 일반 4, 승인 실행기 8, 웹훅 4, 모두 [가정]) = 384이다. 실제 최대 복제 수와 풀 크기는 wbs 2.11.2·2.12.1에서 정한다.
+  - 계산 예(모두 [가정]): purchase DB(db.r7g.xlarge)의 연결 상한은 약 3,600보다 작고 [추정], 그 80%는 약 2,800이다. purchase-svc는 파드마다 126개까지 열어 최대 40개면 5,040으로 예산을 넘는다. 릴레이 2개 × 풀 8개와 예비 50을 빼면 21개까지만 늘릴 수 있으므로, 이 대안을 고르면 풀을 먼저 줄인다. payment DB(db.r7g.large, 약 1,800보다 작음 [추정])는 payment-svc 최대 12개 × 64개 = 768로 80%(1,440) 안이다. 실제 최대 복제 수와 풀 크기는 wbs 2.11.2·2.12.1에서 정한다.
   - 감시: DB 연결 수(CloudWatch `DatabaseConnections`)가 상한의 80%를 넘으면 문제 대장에 올린다.
 - **어느 대안이든 같은 것**: 연결 수를 작게 지키는 첫째 장치는 구조다. 핫패스에서 DB를 빼고(좌석 Redis Lua, 대기열 Redis), 예매 계층의 쓰기를 입장 속도로 묶는다(docs/architecture.md §9.1). 위 대안은 그다음 장치다.
 - **바꿀 때**: 기본안을 바꾸면 ADR로 남기고 docs/architecture.md §5 시간 초과 표, docs/verification.md §4.1, docs/infra-handover.md §3.2를 함께 고친다.
@@ -3630,6 +3639,7 @@ erDiagram
     }
     cs_case {
         uuid id PK
+        uuid event_id "그 건이 난 회차. 보낸 쪽이 모르면 비운다(ops 0168, ADR-0726). 공연 리포트가 회차마다 세는 데만 쓰고 화면 값에는 없다"
         text kind "UNKNOWN_PAYMENT|REFUND_FAILED|FLAGGED|REFUND_ACCOUNT_PENDING|COMPENSATION_PENDING|ABUSE_FLAG|DISPUTE|JUDGEMENT_PENDING|STATEMENT_DISPUTE|SELLER_KYC_REQUIRED|PAYOUT_ERROR|PAYOUT_FAILED|PAYOUT_DELAYED|PORTONE_PAYOUT_EXECUTION|SCANNER_UNREPORTED|KOPIS_REPORT_FAILED|VERIFICATION_APPEAL|APPROVAL_EXECUTION_FAILED|RETURN_DELAYED|MINOR_CONTRACT_CANCEL|INQUIRY|CONTENT_REPORT|RIGHTS_REQUEST|TICKET_NOT_ISSUED|PORTONE_LEDGER_MISMATCH|PG_BALANCE_MISMATCH|APPEAL|FRAUD_OBJECTION_COMPENSATION|CHARGED_ON_CLOSED_ORDER. CHARGED_ON_CLOSED_ORDER는 닫힌 주문에 과금(대상 = 주문 ID, category = 과금 사건 종류, 확인 4시간 [가정], 시스템 잘못 환불로 닫는다, PRF-175, ADR-0400). FRAUD_OBJECTION_COMPENSATION은 부정 예매 이의 보상(이의가 인정된 표 취소에서 같은 좌석도 같은 등급 남은 좌석도 없어 우선 구매를 줄 수 없을 때 ops-svc가 만든다. 처리는 cs_lead, 3영업일 [가정], POL-046 ⑦, 추천 적용 2026-10-31, ADR-0171). APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명. core-svc support 모듈이 받아 건을 요청한다, 추천 적용 2026-10-30). INQUIRY는 고객 문의, CONTENT_REPORT는 게시물 신고, RIGHTS_REQUEST는 권리 침해 삭제 요청(ADR-0066). TICKET_NOT_ISSUED는 결제 뒤 미발권(발권 기한 초과 또는 다시 보내도 같은 오류, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(지급과 이어지지 않거나 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력, ADR-0108). PG_BALANCE_MISMATCH는 결제사·상점별 지급대행 잔액 대사 차이(docs/features/settlement.md §5.5, 기술 검토 중간-043)"
         text target_ref "문의 건은 inquiry ID, 신고 건은 신고된 후기 ID, 소명 건은 appeal ID(core 논리 DB), 포트원 원장 불일치는 포트원 이체 ID·파트너 ID·지급 묶음 ID"
         timestamptz progress_due_at "분쟁 진행 경과 3영업일, 미보고 스캐너 파트너 확인 요청 1영업일"

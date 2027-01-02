@@ -39,7 +39,7 @@ let svc: Awaited<ReturnType<typeof createService>>;
 
 class TestReauth implements ApprovalReauthVerifier {
   async verify(token: string | undefined, o: { sessionId: string; act: 'APPROVAL' }) {
-    if (token !== 'approval-token') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (token !== 'approval-token') throw new ProblemError({ type: 'reauth-required' });
     return { accountId: tokenAccount.get(o.sessionId) ?? '', factors: ['password', 'totp', 'passkey'] };
   }
 }
@@ -88,14 +88,14 @@ class FakePayments implements PayoutPaymentClient {
   }
   async executeBatch(batchId: string) {
     this.calls.push('execute');
-    if (this.failExecute) throw new ProblemError({ type: 'payout-gateway-unavailable', status: 503, title: '지급대행을 시작할 수 없습니다' });
+    if (this.failExecute) throw new ProblemError({ type: 'payout-gateway-unavailable', detail: '지급대행을 시작할 수 없습니다' });
     const batch = this.batches.find((b) => b.batchId === batchId)!;
     batch.status = 'SUBMITTED';
     return { ...batch };
   }
   async expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }) {
     this.calls.push('expire');
-    if (this.failExpire) throw new ProblemError({ type: 'payout-batch-not-expellable', status: 409, title: '만료할 수 없는 묶음입니다' });
+    if (this.failExpire) throw new ProblemError({ type: 'payout-batch-not-expellable', detail: '만료할 수 없는 묶음입니다' });
     const batch = this.batches.find((b) => b.batchId === batchId)!;
     const firstExpiry = batch.status !== 'EXPIRED';
     batch.status = 'EXPIRED';

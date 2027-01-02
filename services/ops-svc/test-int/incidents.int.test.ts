@@ -13,6 +13,7 @@ import { loadIntakeDir } from '../../close-runner/src/intake.js';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { DrizzleIncidentCommands, DrizzleIncidentStore, Incidents, RecordedAlerts } from '../src/modules/incidents/index.js';
 import { DrizzleAlertRecordStore, DrizzleOpsAlertStore } from '../src/modules/alerts/index.js';
+import { DrizzleCsCaseStore, ReceiveCaseRequested } from '../src/modules/cases/index.js';
 import { DrizzleDecisionStore } from '../src/modules/decisions/index.js';
 import { DrizzleOpsRecordSource, exportOpsRecords, FileOpsRecordIntake } from '../src/modules/ops-records/index.js';
 import { type ClickHouseContainer, startClickHouse } from './clickhouse.js';
@@ -154,19 +155,32 @@ describe('ADR-0703 운영 기록 내보내기', () => {
   test('A-T28 ⑧ 명령과 이의가 파일을 거쳐 브론즈에 실리고, 사유 글과 계정은 없으며, 바뀌지 않으면 다시 싣지 않는다 [ASVS v5.0.0-14.2.4]', async () => {
     await appeal(EVENT, 'RESOLVED', 'ACCEPTED');
     await appeal(EVENT, 'OPEN', null);
+    // 문의와 결제 뒤 미발권(ADR-0726). 회차 없이 먼저 열린 건은 같은 대상의 다음 요청이 회차를 채우고, 끝까지 모르는 건은 실리지 않는다
+    const receive = new ReceiveCaseRequested(new DrizzleCsCaseStore(database));
+    const request = (kind: 'INQUIRY' | 'TICKET_NOT_ISSUED', sourceId: string, eventId?: string) => receive.handle({ eventKey: randomUUID(), kind, sourceId, category: 'ENTRY', createdAt: at(3).toISOString(), ...(eventId ? { eventId } : {}) }, NOW);
+    const [inquiryId, orderId] = [randomUUID(), randomUUID()];
+    await request('INQUIRY', inquiryId, EVENT);
+    await request('TICKET_NOT_ISSUED', orderId);
+    expect((await request('TICKET_NOT_ISSUED', orderId, EVENT)).result).toBe('existing');
+    await request('INQUIRY', randomUUID());
     const run = () => exportOpsRecords({ source: new DrizzleOpsRecordSource(database), intake: new FileOpsRecordIntake(folder), nowMs: NOW, onError: (_id, e) => { throw e; } });
     expect(await run()).toEqual({ events: 2, failed: 0 });
     await run();
     const files = ['ops-command', 'ops-case'].flatMap((sub) => readdirSync(join(folder, sub)).map((name) => join(folder, sub, name)));
     expect(files).toHaveLength(3);
-    for (const f of files) for (const secret of [FREE_TEXT, COMMANDER]) expect(readFileSync(f, 'utf8')).not.toContain(secret);
+    for (const f of files) for (const secret of [FREE_TEXT, COMMANDER, inquiryId, orderId]) expect(readFileSync(f, 'utf8')).not.toContain(secret);
 
     const intake = clickHouseHttp({ url: ch.url, user: 'an_intake', password: INTAKE_PASSWORD });
     expect((await loadIntakeDir(intake, folder)).map((o) => o.result)).toEqual(['LOADED', 'LOADED', 'LOADED']);
     expect((await loadIntakeDir(intake, folder)).map((o) => o.result)).toEqual(['SKIPPED', 'SKIPPED', 'SKIPPED']);
     const rows = async (sql: string) => JSON.parse(await ch.exec(`${sql} SETTINGS output_format_json_quote_64bit_integers = 0 FORMAT JSON`)).data;
     expect(await rows(`SELECT uniqExact(command_id) AS commands, countIf(command_kind = 'KILL_SWITCH' AND type = 'ACKED') AS acked FROM bronze.brz_ops_command WHERE event_id = '${EVENT}'`)).toEqual([{ commands: 5, acked: 1 }]);
-    expect(await rows(`SELECT status, outcome, isNull(closed_at) AS is_open FROM bronze.brz_ops_case WHERE event_id = '${EVENT}' ORDER BY status`)).toEqual([{ status: 'OPEN', outcome: '', is_open: 1 }, { status: 'RESOLVED', outcome: 'ACCEPTED', is_open: 0 }]);
+    expect(await rows(`SELECT kind, status, outcome, isNull(closed_at) AS is_open FROM bronze.brz_ops_case WHERE event_id = '${EVENT}' ORDER BY kind, status`)).toEqual([
+      { kind: 'INQUIRY', status: 'OPEN', outcome: '', is_open: 1 },
+      { kind: 'TICKET_NOT_ISSUED', status: 'OPEN', outcome: '', is_open: 1 },
+      { kind: 'VERIFICATION_APPEAL', status: 'OPEN', outcome: '', is_open: 1 },
+      { kind: 'VERIFICATION_APPEAL', status: 'RESOLVED', outcome: 'ACCEPTED', is_open: 0 },
+    ]);
   });
 });
 

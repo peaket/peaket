@@ -223,29 +223,29 @@ export function verifyCustodyChain(rows: readonly CustodyRecord[]): { ok: boolea
  */
 export function disposeAfterMs(o: { createdAtMs: number; holdReason: EvidenceHoldReason; holdEndedAtMs: number | null }): number {
   if (o.holdReason === 'OBJECTION') return o.createdAtMs + EVIDENCE_OBJECTION_MAX_MS;
-  if (o.holdEndedAtMs === null) throw problem('hold-end-required', 409, '보존 끝을 확인하기 전에는 파기 시각을 정할 수 없습니다');
+  if (o.holdEndedAtMs === null) throw problem('hold-end-required');
   return o.holdEndedAtMs + EVIDENCE_RETENTION_AFTER_HOLD_MS;
 }
 
 export function holdChangeGuard(o: { bundle: EvidenceBundleRecord; holdReason: EvidenceHoldReason; basis: string }): void {
-  if (o.bundle.status === 'DISPOSED') throw problem('evidence-disposed', 410, '파기된 증거 묶음입니다');
-  if (o.holdReason !== 'DISPUTE' && o.holdReason !== 'INVESTIGATION') throw problem('invalid-body', 400, '보존 이유는 DISPUTE·INVESTIGATION만 고를 수 있습니다');
-  if (o.basis.trim().length < 5 || o.basis.length > 500) throw problem('invalid-body', 400, '근거는 5~500자입니다');
-  if (o.bundle.holdReason !== 'OBJECTION') throw problem('precondition-failed', 412, '이미 보존 이유를 바꿨습니다');
+  if (o.bundle.status === 'DISPOSED') throw problem('evidence-disposed');
+  if (o.holdReason !== 'DISPUTE' && o.holdReason !== 'INVESTIGATION') throw problem('invalid-body', '보존 이유는 DISPUTE·INVESTIGATION만 고를 수 있습니다');
+  if (o.basis.trim().length < 5 || o.basis.length > 500) throw problem('invalid-body', '근거는 5~500자입니다');
+  if (o.bundle.holdReason !== 'OBJECTION') throw problem('precondition-failed', '이미 보존 이유를 바꿨습니다');
 }
 
 export function holdEndRequestGuard(o: { bundle: EvidenceBundleRecord; requesterId: string; basis: string }): void {
-  if (o.bundle.status === 'DISPOSED') throw problem('evidence-disposed', 410, '파기된 증거 묶음입니다');
-  if (o.bundle.holdReason === 'OBJECTION') throw problem('hold-reason-invalid', 422, '이의 기간은 시스템이 끝냅니다');
-  if (o.bundle.holdEndRequestedBy !== null) throw problem('hold-end-pending', 409, '보존 끝 확인을 기다리는 요청이 있습니다');
-  if (o.basis.trim().length < 5 || o.basis.length > 500) throw problem('invalid-body', 400, '근거는 5~500자입니다');
+  if (o.bundle.status === 'DISPOSED') throw problem('evidence-disposed');
+  if (o.bundle.holdReason === 'OBJECTION') throw problem('hold-reason-invalid', '이의 기간은 시스템이 끝냅니다');
+  if (o.bundle.holdEndRequestedBy !== null) throw problem('hold-end-pending');
+  if (o.basis.trim().length < 5 || o.basis.length > 500) throw problem('invalid-body', '근거는 5~500자입니다');
 }
 
 export function holdEndConfirmGuard(o: { bundle: EvidenceBundleRecord; confirmerId: string; role: string }): void {
-  if (o.bundle.status === 'DISPOSED') throw problem('evidence-disposed', 410, '파기된 증거 묶음입니다');
-  if (o.role !== 'commander') throw problem('fraud-approver-ineligible', 403, '보존 끝은 commander만 확인할 수 있습니다');
-  if (o.bundle.holdEndRequestedBy === null) throw problem('hold-end-pending', 409, '기다리는 보존 끝 요청이 없습니다');
-  if (o.bundle.holdEndRequestedBy === o.confirmerId) throw problem('fraud-approver-ineligible', 403, '요청자 본인은 확인할 수 없습니다');
+  if (o.bundle.status === 'DISPOSED') throw problem('evidence-disposed');
+  if (o.role !== 'commander') throw problem('fraud-approver-ineligible', '보존 끝은 commander만 확인할 수 있습니다');
+  if (o.bundle.holdEndRequestedBy === null) throw problem('hold-end-pending', '기다리는 보존 끝 요청이 없습니다');
+  if (o.bundle.holdEndRequestedBy === o.confirmerId) throw problem('fraud-approver-ineligible', '요청자 본인은 확인할 수 없습니다');
 }
 
 const ITEM_TABLE: Record<string, 'PURCHASE' | 'ACCESS_LOG' | 'POST'> = {
@@ -455,7 +455,7 @@ const exceedsCaptureLimits = (size: { width: number; height: number }): boolean 
 function boundedCaptureSize(bytes: Uint8Array, mediaType: CaptureMediaType): { width: number; height: number } | null {
   if (mediaType === 'application/pdf') return null;
   const size = mediaType === 'image/png' ? pngSize(bytes) : jpegSize(bytes);
-  if (size && exceedsCaptureLimits(size)) throw problem('external-post-capture-pixel-too-large', 422, '화면 캡처의 화소가 너무 많습니다');
+  if (size && exceedsCaptureLimits(size)) throw problem('external-post-capture-pixel-too-large');
   return size;
 }
 
@@ -465,12 +465,12 @@ function parsePostUrl(url: string): URL {
   try {
     parsed = new URL(url);
   } catch {
-    throw problem('external-post-source-invalid', 422, '게시물 주소가 올바르지 않습니다');
+    throw problem('external-post-source-invalid', '게시물 주소가 올바르지 않습니다');
   }
   const isHttp = parsed.protocol === 'http:' || parsed.protocol === 'https:';
   const hasCredentials = parsed.username !== '' || parsed.password !== '';
   if (!isHttp || hasCredentials || parsed.hostname === '' || url.length > 2048) {
-    throw problem('external-post-source-invalid', 422, '게시물 주소는 http·https만 받습니다');
+    throw problem('external-post-source-invalid', '게시물 주소는 http·https만 받습니다');
   }
   return parsed;
 }
@@ -483,12 +483,12 @@ export function validateExternalPost(o: {
 }): { url: string; site: string; mediaType: CaptureMediaType; extension: 'png' | 'jpg' | 'pdf'; width: number | null; height: number | null } {
   const parsed = parsePostUrl(o.url);
   const ext = extensionOf(o.capture.name);
-  if (ext === null || !Object.hasOwn(MAGIC, ext)) throw problem('external-post-capture-type-invalid', 415, 'PNG·JPEG·PDF 캡처만 받습니다');
+  if (ext === null || !Object.hasOwn(MAGIC, ext)) throw problem('external-post-capture-type-invalid', 'PNG·JPEG·PDF 캡처만 받습니다');
   const mediaType = ext === 'png' ? 'image/png' : ext === 'jpg' ? 'image/jpeg' : 'application/pdf';
-  if (o.capture.bytes.byteLength > EVIDENCE_CAPTURE_MAX_BYTES) throw problem('external-post-capture-too-large', 413, '화면 캡처는 10MB까지 올릴 수 있습니다');
-  if (!startsWith(o.capture.bytes, MAGIC[ext]!)) throw problem('external-post-capture-type-invalid', 415, '확장자와 파일 내용이 맞지 않습니다');
+  if (o.capture.bytes.byteLength > EVIDENCE_CAPTURE_MAX_BYTES) throw problem('external-post-capture-too-large');
+  if (!startsWith(o.capture.bytes, MAGIC[ext]!)) throw problem('external-post-capture-type-invalid', '확장자와 파일 내용이 맞지 않습니다');
   const size = boundedCaptureSize(o.capture.bytes, mediaType);
-  if (o.maskRegions && !maskRegionsValid(o.maskRegions)) throw problem('invalid-body', 400, '가릴 자리가 올바르지 않습니다');
+  if (o.maskRegions && !maskRegionsValid(o.maskRegions)) throw problem('invalid-body', '가릴 자리가 올바르지 않습니다');
   return { url: o.url, site: parsed.hostname, mediaType, extension: ext as 'png' | 'jpg' | 'pdf', width: size?.width ?? null, height: size?.height ?? null };
 }
 
@@ -516,7 +516,7 @@ async function decodeCapture(bytes: Uint8Array): Promise<RawCapture> {
       .toBuffer({ resolveWithObject: true });
     return { data, width: info.width, height: info.height, channels: info.channels };
   } catch {
-    throw problem('external-post-capture-pixel-too-large', 422, '화면 캡처를 읽을 수 없거나 화소가 너무 많습니다');
+    throw problem('external-post-capture-pixel-too-large', '화면 캡처를 읽을 수 없거나 화소가 너무 많습니다');
   }
 }
 
@@ -548,7 +548,7 @@ export async function maskCapture(o: {
   regions: readonly MaskRegion[];
 }): Promise<Uint8Array | undefined> {
   if (o.mediaType === 'application/pdf') return undefined;
-  if (!maskRegionsValid(o.regions)) throw problem('invalid-body', 400, '가릴 자리가 올바르지 않습니다');
+  if (!maskRegionsValid(o.regions)) throw problem('invalid-body', '가릴 자리가 올바르지 않습니다');
   boundedCaptureSize(o.bytes, o.mediaType);
   const raw = await decodeCapture(o.bytes);
   await paintBlack(raw, o.regions);

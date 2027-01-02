@@ -27,7 +27,7 @@ export class InternalWebhookEventController {
   @ContractRouteSchema({ responses: { 202: EnqueueResponse } })
   async enqueue(@Body() body: { promoterId?: unknown; eventType?: unknown; data?: unknown; eventKey?: unknown }) {
     if (typeof body.promoterId !== 'string' || typeof body.eventType !== 'string' || (body.eventKey !== undefined && !EVENT_KEY.test(String(body.eventKey)))) {
-      throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
+      throw new ProblemError({ type: 'invalid-query' });
     }
     const items = await this.dispatcher.enqueue({
       promoterId: body.promoterId,

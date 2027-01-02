@@ -1,6 +1,7 @@
 // 판매 승인 요청·관제 목록·상세의 값·검사(BAT-616 LCH-080, ADR-0327, settlement §3·§9·§10, docs/planning/03 §2.14).
 // 요청 본문은 닫힌 객체이고(모르는 칸 400), 여기서는 여러 칸이 함께 맞아야 하는 규칙(통신판매업 신고번호 또는 면제 근거, 휠체어석 확인)만 본다.
 // 정산 계좌는 모양만 보고 저장하지 않는다(지급대행 연동 전, LCH-110). 계좌번호 원문은 응답·로그·감사에 싣지 않는다.
+import { NamedProblem, type ProblemType } from '@peaket/platform/named-problem';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import type { GateZoneGap } from '@peaket/validation/seatmap-checks';
 import type { AccessibleSeatingRecord, EventStatus, SaleReview, SuspensionReasonCode } from './production.js';
@@ -45,20 +46,9 @@ export interface SaleReviewRequestBody {
 }
 
 /** 유스케이스 층의 이름 붙은 오류(openapi problem type과 같은 status·title) */
-export class SaleReviewProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-    /** 문제 응답의 확장 칸(어느 이미지가 빠졌는지, 어느 회차가 걸렸는지) */
-    readonly extensions?: Record<string, unknown>,
-  ) {
-    super(title);
-    this.name = 'SaleReviewProblem';
-  }
-}
+export class SaleReviewProblem extends NamedProblem {}
 
-const invalid = (title: string, type = 'sale-review-request-invalid') => new SaleReviewProblem(type, 422, title);
+const invalid = (title: string, type: ProblemType = 'sale-review-request-invalid') => new SaleReviewProblem(type, { detail: title });
 
 /**
  * 요청 본문의 칸 사이 규칙(400이 아닌 422). 신고번호와 면제 근거는 꼭 하나이고, 휠체어석 확인은 참이어야 한다.
@@ -78,18 +68,18 @@ const REQUIRED_IMAGE_KINDS: readonly ImageKind[] = ['POSTER', 'DETAIL'];
 /** 필요한 종류의 이미지가 하나라도 없으면 422 sale-review-images-missing을 던진다 */
 export function assertSaleReviewImages(present: ReadonlySet<ImageKind>): void {
   const missing = REQUIRED_IMAGE_KINDS.filter((kind) => !present.has(kind));
-  if (missing.length > 0) throw new SaleReviewProblem('sale-review-images-missing', 422, '판매 승인을 요청하려면 포스터와 상세 이미지가 필요합니다', { missing });
+  if (missing.length > 0) throw new SaleReviewProblem('sale-review-images-missing', { extensions: { missing } });
 }
 
 /** 기획사·제작사는 전산망으로 보내는 필수 칸이다. 없으면 422 sale-review-producer-missing을 던진다(ADR-0244) */
 export function assertProducer(st: Pick<SaleState, 'production'>): void {
-  if (!st.production.producer?.trim()) throw new SaleReviewProblem('sale-review-producer-missing', 422, '판매 승인을 요청하려면 기획사·제작사가 필요합니다');
+  if (!st.production.producer?.trim()) throw new SaleReviewProblem('sale-review-producer-missing');
 }
 
 /** 게시할 수 있는 좌석맵이 없으면 422 sale-review-seatmap-missing을 던진다. 이대로 승인하면 구매 서버가 좌석을 팔지 못한다(ADR-0610 결정 3) */
 export function assertSellableLayout(layout: ApprovalLayout | undefined): asserts layout is ApprovalLayout {
   const ok = layout?.pending ? layout.pending.staged : layout !== undefined && layout.publishedVersion !== null;
-  if (!ok) throw new SaleReviewProblem('sale-review-seatmap-missing', 422, '판매할 좌석이 있는 좌석맵이 필요합니다');
+  if (!ok) throw new SaleReviewProblem('sale-review-seatmap-missing');
 }
 
 /** 승인 요청 뒤 관제가 그림을 내려 필요한 종류가 하나도 보이지 않으면 승인하지 않는다(ADR-0582 결정 6) */
@@ -120,7 +110,7 @@ function passedUnpublishedOpens(st: Pick<SaleState, 'production' | 'events' | 'e
 /** 아직 공개되지 않은 오픈 시각이 지났으면 422 sale-review-open-passed를 던진다. 지난 시각으로 승인하면 준비 없이 바로 판매가 열린다(ADR-0507 결정 3) */
 export function assertOpensAhead(st: Parameters<typeof passedUnpublishedOpens>[0], now: Date): void {
   const eventIds = passedUnpublishedOpens(st, now);
-  if (eventIds.length > 0) throw new SaleReviewProblem('sale-review-open-passed', 422, '오픈 시각이 지난 회차가 있습니다', { eventIds });
+  if (eventIds.length > 0) throw new SaleReviewProblem('sale-review-open-passed', { extensions: { eventIds } });
 }
 
 /** 422 응답에 싣는 구역 수의 상한 [가정] */
@@ -130,7 +120,7 @@ export const GATE_ZONE_GAP_SECTIONS_MAX = 50;
 export function assertGateZones(gaps: readonly GateZoneGap[]): void {
   if (gaps.length === 0) return;
   const missingSeats = gaps.reduce((n, g) => n + g.missingSeats, 0);
-  throw new SaleReviewProblem('sale-review-gate-zone-missing', 422, '입장 게이트가 정해지지 않은 좌석이 있습니다', { missingSeats, missingSections: gaps.length, sections: gaps.slice(0, GATE_ZONE_GAP_SECTIONS_MAX) });
+  throw new SaleReviewProblem('sale-review-gate-zone-missing', { extensions: { missingSeats, missingSections: gaps.length, sections: gaps.slice(0, GATE_ZONE_GAP_SECTIONS_MAX) } });
 }
 
 /** 관제 목록이 받는 상태(DRAFT는 받지 않는다) */

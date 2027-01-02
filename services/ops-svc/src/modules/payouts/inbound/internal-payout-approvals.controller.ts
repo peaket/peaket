@@ -40,7 +40,7 @@ export class InternalPayoutApprovalsController {
   async get(@Param('approvalId') approvalId: string, @Res({ passthrough: true }) reply: FastifyReply): Promise<z.output<typeof ApprovalFacts>> {
     void reply.header('cache-control', 'no-store');
     const facts = typeof approvalId === 'string' ? await this.payouts.facts(approvalId) : undefined;
-    if (!facts) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+    if (!facts) throw new ProblemError({ type: 'not-found' });
     return facts;
   }
 }

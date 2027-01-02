@@ -150,6 +150,7 @@ export class EntryCloseTick {
           category: 'UNREPORTED_AT_CLOSE',
           createdAt: at,
           dueBaseAt: at,
+          eventId: c.eventId,
         });
       } catch {
         ok = false;

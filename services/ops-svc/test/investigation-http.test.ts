@@ -113,7 +113,8 @@ const CASE_GRAPH_EDGE_SOON = id(0x408);
 
 type Req = { statusCode: number; payload: string; headers: Record<string, string | string[] | undefined> };
 const json = (r: Req) => (r.payload === '' ? {} : (JSON.parse(r.payload) as Record<string, unknown>));
-const typeOf = (r: Req) => String(json(r).type ?? '');
+/** 오류 이름. 계약의 주소 꼴(ADR-0723)이 아니면 받은 글을 그대로 준다 */
+const typeOf = (r: Req) => String(json(r).type ?? '').replace('https://peaket.example/problems/', '');
 
 const scheduleMap = new Map<string, { opensAtMs: number; saleEndsAtMs: number; entryOpensAtMs: number | null; entryClosedAtMs: number | null }>([
   [EVENT, { opensAtMs: SHOW - 7 * DAY, saleEndsAtMs: SALE_ENDS, entryOpensAtMs: SHOW, entryClosedAtMs: SHOW + 3 * HOUR }],
@@ -675,7 +676,7 @@ describe('F-04-12 조사 HTTP', () => {
 
   test('FX-T16 ⑨ C-T63 ④ [ASVS v5.0.0-8.3.3] [ASVS v5.0.0-16.5.3] identity가 답하지 못하면 지정이 없는 것으로 보고 403 investigator-required이며 거절이 남는다', async () => {
     const who = investigator(['FRAUD_INVESTIGATOR'], 'commander');
-    admin.fail = { method: 'designations', problem: new AdminAccountProblem('authz-unavailable', 503, 'identity 응답 없음') };
+    admin.fail = { method: 'designations', problem: new AdminAccountProblem('authz-unavailable', { detail: 'identity 응답 없음' }) };
     const r = await send('GET', `/v1/ops/events/${EVENT}/fraud-overview`, who);
     expect(r.statusCode).toBe(403);
     expect(typeOf(r)).toMatch(/investigator-required$/);
@@ -1590,7 +1591,7 @@ describe('F-04-12 조사 HTTP', () => {
   test('F04G ⑦ AZ-T15 ⑧ [ASVS v5.0.0-16.3.3] IP 원문 본문 경계·429·Retry-After·no-store·DENIED 감사와 성공 감사의 원문 IP 비노출', async () => {
     const who = investigator();
     const post = (caseId: string, body: unknown) => send('POST', `/v1/ops/fraud-cases/${caseId}/ip-reveals`, who, { body });
-    // 계약(openapi) 경계는 컨트롤러 앞에서 400 about:blank다: 0·51·중복·사유 4자·501자. 원천·한도는 부르지 않는다
+    // 계약(openapi) 경계는 컨트롤러 앞에서 400 validation-failed다: 0·51·중복·사유 4자·501자. 원천·한도는 부르지 않는다
     const beforeSchema = { graph: graphFake.graphCalls, reveal: graphFake.revealCalls, limiter: graphLimiterFake.calls.length };
     for (const body of [
       { nodeIds: [], reason: REVEAL_REASON },
@@ -1601,7 +1602,7 @@ describe('F-04-12 조사 HTTP', () => {
     ]) {
       const r = await post(CASE_SEEDED, body);
       expect(r.statusCode, `${r.payload} ${JSON.stringify(body).slice(0, 120)}`).toBe(400);
-      expect(typeOf(r), r.payload).toBe('about:blank');
+      expect(typeOf(r), r.payload).toBe('validation-failed');
     }
     expect(graphFake.graphCalls).toBe(beforeSchema.graph);
     expect(graphFake.revealCalls).toBe(beforeSchema.reveal);

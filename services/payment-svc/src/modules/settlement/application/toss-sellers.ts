@@ -30,7 +30,7 @@ export class TossSellers {
     return guard(async () => {
       const body = parseTossSellerRegistration(input);
       const transport = this.d.tossTransport;
-      if (!transport) throw new SettlementProblem('payout-gateway-unavailable', 503, '지급대행을 아직 시작할 수 없습니다');
+      if (!transport) throw new SettlementProblem('payout-gateway-unavailable');
       const sellers: { pgStore: PgStore; status: TossSellerStatus }[] = [];
       const failedStores: PgStore[] = [];
       for (const pgStore of tossPayoutStoresOf(transport)) {
@@ -53,7 +53,7 @@ export class TossSellers {
           failedStores.push(pgStore);
         }
       }
-      if (failedStores.length > 0) throw new ProblemError({ type: 'toss-seller-registration-failed', status: 502, title: '결제사 셀러 등록에 실패했습니다', extensions: { failedStores } });
+      if (failedStores.length > 0) throw new ProblemError({ type: 'toss-seller-registration-failed', extensions: { failedStores } });
       return { bankCode: body.account.bankCode, accountLast4: accountLast4(body.account.accountNumber), sellers };
     });
   }
@@ -65,7 +65,7 @@ export class TossSellers {
    */
   async applyTossSellerFact(fact: { pgStore: PgStore; tossSellerId: string; status: TossSellerStatus; checkedAt: Date }): Promise<void> {
     return guard(async () => {
-      if (!TOSS_SELLER_STATUSES.includes(fact.status)) throw new SettlementProblem('invalid-query', 400, '셀러 상태가 맞지 않습니다');
+      if (!TOSS_SELLER_STATUSES.includes(fact.status)) throw new SettlementProblem('invalid-query', { detail: '셀러 상태가 맞지 않습니다' });
       const row = await this.d.store.findTossSellerById(fact.tossSellerId);
       if (!row) return;
       const now = this.#now();

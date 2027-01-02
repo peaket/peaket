@@ -132,7 +132,7 @@ test('I-T85 ⑥ 재인증이 실패하면 떠난 화면으로 돌아와 이유�
     assert.equal(new URL(r.trail.at(-1).url).pathname, '/staff', what);
     const got = await pickup(b);
     assert.equal(got.res.status, 409, what);
-    assert.equal(JSON.parse(got.text).type, type, what);
+    assert.equal(JSON.parse(got.text).type, `https://peaket.example/problems/${type}`, what);
     assert.equal(issued.length, calls, what);
     assert.ok(b.get(STAFF_AT), what);
     Object.assign(op.mode, { staleAuthTime: false, badSignature: false });

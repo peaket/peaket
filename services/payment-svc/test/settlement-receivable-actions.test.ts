@@ -70,7 +70,7 @@ class RecordingReauth {
   readonly acts: string[] = [];
   async verify(token: string | undefined, o: { sessionId: string; act: string }) {
     this.acts.push(o.act);
-    if (token !== TOKEN || o.act !== 'APPROVAL') throw new SettlementProblem('reauth-required', 403, '다시 인증해 주세요');
+    if (token !== TOKEN || o.act !== 'APPROVAL') throw new SettlementProblem('reauth-required');
     return { jti: 'test-jti', accountId: 'test-account', sessionId: o.sessionId, act: o.act, factors: ['password', 'totp', 'passkey'] };
   }
 }

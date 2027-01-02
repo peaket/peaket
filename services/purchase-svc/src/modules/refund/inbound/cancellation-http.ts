@@ -18,25 +18,25 @@ export const CancellationView = z
   .object({ cancellationId: z.string(), status: z.enum(['REQUESTED', 'REFUND_PENDING', 'REFUNDED']), refundAmount: z.int().min(0), refundAccountRequired: z.boolean().optional() })
   .strict();
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const notPayer = () => new ProblemError({ type: 'not-payer', status: 403, title: '결제한 분만 할 수 있습니다' });
-const conflict = () => new ProblemError({ type: 'cancellation-conflict', status: 409, title: '지금은 취소할 수 없습니다' });
+const notFound = () => new ProblemError({ type: 'not-found' });
+const notPayer = () => new ProblemError({ type: 'not-payer' });
+const conflict = () => new ProblemError({ type: 'cancellation-conflict' });
 /** 견적을 본 뒤 환급액이 달라졌다(ADR-0671, openapi createTicketCancellation 409) */
-const refundAmountChanged = () => new ProblemError({ type: 'refund-amount-changed', status: 409, title: '환급액이 달라졌습니다. 다시 확인해 주세요' });
+const refundAmountChanged = () => new ProblemError({ type: 'refund-amount-changed' });
 /** 연기된 공연에 이미 입장한 표(ADR-0671 결정 7) */
-const ticketEntered = () => new ProblemError({ type: 'ticket-entered', status: 409, title: '이미 입장한 티켓은 취소할 수 없습니다' });
-const entryStarted = () => new ProblemError({ type: 'entry-started', status: 409, title: '입장이 시작되어 할 수 없습니다' });
+const ticketEntered = () => new ProblemError({ type: 'ticket-entered' });
+const entryStarted = () => new ProblemError({ type: 'entry-started' });
 /** 양도 요청 중이거나 남이 가진 티켓(R-T3, docs/features/transfer-refund.md §9 1번, 돌려받은 뒤 취소한다) */
-const transferPending = () => new ProblemError({ type: 'transfer-pending', status: 409, title: '양도 요청을 철회한 뒤 취소할 수 있습니다' });
-const reauthRequired = () => new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+const transferPending = () => new ProblemError({ type: 'transfer-pending' });
+const reauthRequired = () => new ProblemError({ type: 'reauth-required' });
 /** 재인증 토큰을 확인하지 못함(팬 공개키 묶음을 한 번도 받지 못함, jti 저장소 오류). Retry-After 5초 [가정](openapi createTicketCancellation 503) */
-const reauthUnavailable = (cause: unknown) => new ProblemError({ type: 'reauth-unavailable', status: 503, title: '재인증 검증기를 쓸 수 없습니다', retryAfterSeconds: 5, cause });
+const reauthUnavailable = (cause: unknown) => new ProblemError({ type: 'reauth-unavailable', retryAfterSeconds: 5, cause });
 /** 회차 취소 일괄 환불이 확정된 회차(공제 없이 일괄 환불이 돌려준다, BAT-420 리뷰 D5, openapi 팬 취소·견적 409) */
-const eventCancelled = () => new ProblemError({ type: 'event-cancelled', status: 409, title: '취소가 확정된 회차입니다' });
+const eventCancelled = () => new ProblemError({ type: 'event-cancelled' });
 /** 환불 계좌 모양이 틀렸다(400 invalid-body, 공용 규칙 @peaket/validation/refund-account, docs/features/payment.md §6 '구현에서 정한 것' ⑦, BAT-420-rest 리뷰 반영 RV-04) */
-const invalidBody = () => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+const invalidBody = () => new ProblemError({ type: 'invalid-body' });
 /** 가상계좌 결제이고 지금 환급할 취소인데 본문에 환불 계좌가 없다(openapi createTicketCancellation 422, BUILD_ORDER GAT-090) */
-const refundAccountRequired = () => new ProblemError({ type: 'refund-account-required', status: 422, title: '환불받을 계좌를 입력해 주세요' });
+const refundAccountRequired = () => new ProblemError({ type: 'refund-account-required' });
 /** 결제 수단(가상계좌였는지)을 payment-svc에서 읽지 못함. Retry-After 1초 [가정](openapi 견적·취소 503, BUILD_ORDER GAT-090) */
 const paymentMethodUnavailable = () => dependencyUnavailable(1);
 

@@ -37,12 +37,12 @@ export interface SettlementAdjustmentRequestInput {
   evidenceNote?: string | undefined;
 }
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+const notFound = () => new ProblemError({ type: 'not-found' });
 const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof ContractApprovalProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title });
+    if (e instanceof ContractApprovalProblem) throw ProblemError.from(e);
     throw e;
   }
 };
@@ -60,11 +60,11 @@ const auditOf = (recordType: string, r: SettlementAdjustmentApprovalRecord, extr
   nowMs,
 });
 
-const keyReused = () => new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
+const keyReused = () => new ProblemError({ type: 'idempotency-key-reused' });
 /** 승인 업무에 남기는 근거 메모의 앞부분(원문은 payment에만 있다) */
 const reasonTextOf = (input: SettlementAdjustmentRequestInput): string => (input.evidenceNote ?? '').trim().slice(0, ADJUSTMENT_REASON_TEXT_MAX);
 
-const CONFLICT = () => new ProblemError({ type: 'approval-conflict', status: 409, title: '다른 사람이 먼저 처리했습니다' });
+const CONFLICT = () => new ProblemError({ type: 'approval-conflict' });
 
 export class SettlementAdjustmentApprovals {
   constructor(private readonly d: SettlementAdjustmentApprovalDeps) {}
@@ -89,7 +89,7 @@ export class SettlementAdjustmentApprovals {
   /** cs_lead의 조정 요청(202). 같은 멱등 키 재요청은 같은 승인 업무이고, 다른 내용이면 422 idempotency-key-reused다 */
   async request(statementId: string, input: SettlementAdjustmentRequestInput, idempotencyKey: string, actor: OpsActor): Promise<SettlementAdjustmentApprovalView> {
     return guard(async () => {
-      if (actor.role !== 'cs_lead') throw new ContractApprovalProblem('approval-role-required', 403, 'cs_lead만 정산서 조정을 요청할 수 있습니다');
+      if (actor.role !== 'cs_lead') throw new ContractApprovalProblem('approval-role-required', { detail: 'cs_lead만 정산서 조정을 요청할 수 있습니다' });
       const approvalId = settlementAdjustmentApprovalId(actor.accountId, idempotencyKey);
       const existing = await this.d.store.find(approvalId);
       if (existing) {
@@ -158,9 +158,9 @@ export class SettlementAdjustmentApprovals {
       if (!r) throw notFound();
       assertCanDecideAdjustment(r, actor, 'approve');
       const verified = await this.d.reauth.verify(reauthToken, { sessionId: actor.sessionId, act: 'APPROVAL' });
-      if (verified.accountId !== actor.accountId) throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+      if (verified.accountId !== actor.accountId) throw new ProblemError({ type: 'reauth-required' });
       const voteReason = reason?.trim();
-      if (voteReason !== undefined && voteReason.length > 1_000) throw new ContractApprovalProblem('invalid-query', 400, '판단 이유는 1,000자까지입니다');
+      if (voteReason !== undefined && voteReason.length > 1_000) throw new ContractApprovalProblem('invalid-query', { detail: '판단 이유는 1,000자까지입니다' });
       const nowMs = this.d.clock.now();
       const now = new Date(nowMs);
       let executing: SettlementAdjustmentApprovalRecord;
@@ -208,7 +208,7 @@ export class SettlementAdjustmentApprovals {
       if (!r) throw notFound();
       assertCanDecideAdjustment(r, actor, 'reject');
       const text = reason.trim();
-      if (text.length < 1 || text.length > 2_000) throw new ContractApprovalProblem('invalid-body', 400, '요청 본문이 올바르지 않습니다');
+      if (text.length < 1 || text.length > 2_000) throw new ContractApprovalProblem('invalid-body');
       if (r.status !== 'PENDING_APPROVAL') {
         // 실패·적용 중: 적용이 이미 커밋됐을 수 있다. payment void를 먼저 불러 돈과 승인 기록이 어긋나지 않게 한다(리뷰 RV-04)
         try {
@@ -218,7 +218,7 @@ export class SettlementAdjustmentApprovals {
             const nowMs = this.d.clock.now();
             const done: SettlementAdjustmentApprovalRecord = { ...r, status: 'DONE', closeReason: null, updatedAt: new Date(nowMs), version: r.version + 1 };
             await this.d.store.save(done, auditOf('SETTLEMENT_ADJUSTMENT_RECONCILED', done, { approverId: r.approverId, rejectedBy: actor.accountId }, nowMs));
-            throw new ProblemError({ type: 'settlement-adjustment-already-applied', status: 409, title: '조정이 이미 적용되어 반려할 수 없습니다' });
+            throw new ProblemError({ type: 'settlement-adjustment-already-applied' });
           }
           // payment가 답하지 않으면(503) 상태를 그대로 두고 그 오류를 준다
           throw e;

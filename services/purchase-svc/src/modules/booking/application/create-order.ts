@@ -106,7 +106,7 @@ export interface CreateOrderCommand {
  * - SALE_ENDED: 판매 종료 뒤인데 판매 종료 전에 잡은 홀드가 아님(NOT_FOUND 포함) → 410 sale-ended
  * - SEAT_STORE_UNAVAILABLE: 좌석 Redis 장애·준비 안 됨·좌석맵 판 없음 → 503 seat-store-unavailable(Retry-After 2초)
  * - CONSENT_REQUIRED·CONSENT_VERSION_OUTDATED → 422
- * - BUYER_INVALID: 예매자 성명·번호가 없거나 1~100자가 아니거나 번호를 E.164로 맞출 수 없음 → 400(about:blank)
+ * - BUYER_INVALID: 예매자 성명·번호가 없거나 1~100자가 아니거나 번호를 E.164로 맞출 수 없음 → 400(validation-failed)
  * - CONTACT_REQUIRED: 계정에 등록한 휴대폰 번호가 없음(accountContacts가 있는 조립만) → 422 contact-required(ADR-0503)
  * - CONTACT_UNAVAILABLE: 계정 번호를 identity-svc에서 받지 못함 → 503 contact-unavailable(ADR-0503)
  * - IDENTITY_DENIED: 재확인 거부(토큰 판정 거부 포함) → 403 identity-verification-required

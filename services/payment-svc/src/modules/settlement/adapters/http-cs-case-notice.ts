@@ -11,7 +11,7 @@ import { OpsIntakeRefused, refusalOfStatus } from './ops-intake-refused.js';
 
 const CaseAnswer = z.object({ accepted: z.boolean(), caseId: z.string().optional() });
 
-const unavailable = (detail: string) => new SettlementProblem('dependency-unavailable', 503, `CS 처리함 건을 열지 못했습니다(${detail})`);
+const unavailable = (detail: string) => new SettlementProblem('dependency-unavailable', { detail: `CS 처리함 건을 열지 못했습니다(${detail})` });
 
 export class HttpSettlementCaseNotice implements SettlementCaseNotice {
   readonly #client: Pick<ExternalHttpClient, 'request'>;

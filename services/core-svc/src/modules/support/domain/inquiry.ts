@@ -75,6 +75,8 @@ export interface InquiryCaseRequest {
   readonly category: InquiryCategory;
   readonly followUp: boolean;
   readonly createdAtMs: number;
+  /** 문의가 붙은 예매의 회차. 예매를 고르지 않은 문의는 null이다 */
+  readonly eventId: string | null;
 }
 
 export interface InquiryListQuery {
@@ -122,23 +124,23 @@ export function graphemeLength(s: string): number {
   return n;
 }
 
-export type InquiryTextError = { readonly status: 422; readonly type: 'inquiry-title-invalid' | 'inquiry-body-invalid'; readonly title: string };
+export type InquiryTextError = { readonly problem: 'inquiry-title-invalid' | 'inquiry-body-invalid' };
 
 /** 제목 NFC·grapheme 5~50자, 본문 NFC·grapheme 10~2,000자. 계약의 요청 상한(200·8,000)은 경로 스키마가 먼저 본다. */
 export function validateInquiryText(input: { title: string; body: string }): { title: string; body: string } | InquiryTextError {
   const title = normalizeInquiryTitle(input.title);
-  if (graphemeLength(title) < 5 || graphemeLength(title) > 50) return { status: 422, type: 'inquiry-title-invalid', title: '제목은 5자 이상 50자까지 쓸 수 있습니다' };
+  if (graphemeLength(title) < 5 || graphemeLength(title) > 50) return { problem: 'inquiry-title-invalid' };
   const body = normalizeInquiryText(input.body);
-  if (graphemeLength(body) < 10 || graphemeLength(body) > 2_000) return { status: 422, type: 'inquiry-body-invalid', title: '문의 내용은 10자 이상 2,000자까지 쓸 수 있습니다' };
+  if (graphemeLength(body) < 10 || graphemeLength(body) > 2_000) return { problem: 'inquiry-body-invalid' };
   return { title, body };
 }
 
-export type InquiryMessageError = { readonly status: 422; readonly type: 'inquiry-body-invalid'; readonly title: string };
+export type InquiryMessageError = { readonly problem: 'inquiry-body-invalid' };
 
 /** 추가 문의 본문 NFC·grapheme 10~2,000자 */
 export function validateInquiryMessageBody(input: string): { body: string } | InquiryMessageError {
   const body = normalizeInquiryText(input);
-  if (graphemeLength(body) < 10 || graphemeLength(body) > 2_000) return { status: 422, type: 'inquiry-body-invalid', title: '문의 내용은 10자 이상 2,000자까지 쓸 수 있습니다' };
+  if (graphemeLength(body) < 10 || graphemeLength(body) > 2_000) return { problem: 'inquiry-body-invalid' };
   return { body };
 }
 
@@ -166,8 +168,8 @@ export function inquiryCaseKind(category: InquiryCategory): InquiryCaseKind {
  * 접수·추가 문의가 CS 처리함에 보내는 건 요청. eventKey는 그 기록의 ID라 다시 보내도 같은 값이고,
  * 추가 문의는 followUp=true로 기존 건을 다시 연다. sourceId는 문의 ID다.
  */
-export function caseRequestFor(inquiry: Pick<NewInquiry, 'id' | 'category'>, message: InquiryMessageRecord, followUp: boolean): InquiryCaseRequest {
-  return { eventKey: message.id, kind: inquiryCaseKind(inquiry.category), sourceId: inquiry.id, category: inquiry.category, followUp, createdAtMs: message.createdAtMs };
+export function caseRequestFor(inquiry: Pick<NewInquiry, 'id' | 'category' | 'eventId'>, message: InquiryMessageRecord, followUp: boolean): InquiryCaseRequest {
+  return { eventKey: message.id, kind: inquiryCaseKind(inquiry.category), sourceId: inquiry.id, category: inquiry.category, followUp, createdAtMs: message.createdAtMs, eventId: inquiry.eventId };
 }
 
 /** KST 기준 YYMM. 접수 번호 앞부분과 월별 번호 잠금에 쓴다. */

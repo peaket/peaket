@@ -51,7 +51,7 @@ export class Invitations {
     if (invitation.status === 'RECLAIMED') return invitation;
     if (!canReclaim(invitation, event, this.d.clock.now())) throw new ReservedSeatProblem('invitation-not-reclaimable');
     const { invitationId, eventId, issueGeneration: generation } = invitation;
-    if ((await this.d.tickets.voidUnlessEntered({ saleId: invitationId, eventId, generation })) === 'ENTERED') throw new ReservedSeatProblem('invitation-not-reclaimable', '이미 입장한 표입니다');
+    if ((await this.d.tickets.voidUnlessEntered({ saleId: invitationId, eventId, generation })) === 'ENTERED') throw new ReservedSeatProblem('invitation-not-reclaimable', { detail: '이미 입장한 표입니다' });
     if (!(await this.d.invitations.end({ invitationId, generation, status: 'RECLAIMED', actor: q.actor, nowMs: this.d.clock.now() }))) throw new ReservedSeatProblem('invitation-not-reclaimable');
     return (await this.d.invitations.find(q)) ?? invitation;
   }

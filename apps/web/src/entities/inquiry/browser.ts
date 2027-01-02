@@ -22,7 +22,7 @@ interface InquiryListQuery {
 function unavailable(): never {
   throw Object.assign(new Error('지금은 문의를 볼 수 없습니다'), {
     status: 503,
-    type: 'https://peaket.example/problems/config-unavailable',
+    type: 'config-unavailable',
   });
 }
 

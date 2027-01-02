@@ -266,7 +266,7 @@ describe('결제 결과 반영 조립(paymentResultApply, 리뷰 고침 변이 �
     const opts = /chargedClosedCases:\s*new ChargedClosedOrderCases\(\{([\s\S]*?)\n\s*\}\),/.exec(opsBranch!)?.[1];
     expect(opts, 'ops 묶음에 chargedClosedCases: new ChargedClosedOrderCases({ … })가 있다').toBeDefined();
     expect(opts).toMatch(/\boutbox:\s*new DrizzleChargedClosedCases\(ticketDb\)/);
-    expect(opts).toMatch(/\bnotice:\s*new HttpChargedClosedOrderNotice\(ticketOpsClient,\s*env\.PEAKET_INTERNAL_TOKEN\)/);
+    expect(opts).toMatch(/\bnotice:\s*new HttpChargedClosedOrderNotice\(ticketOpsClient,\s*env\.PEAKET_INTERNAL_TOKEN,\s*eventOfOrder\(ticketDb\)\)/);
     expect(opts).toMatch(/\bclock:\s*systemClock\b/);
     expect(opts).toMatch(/\bfailures:\s*csCaseSignals\b/);
     // 지표는 서비스 레지스트리에 붙은 것이다

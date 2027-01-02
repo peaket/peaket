@@ -15,7 +15,7 @@ import { OPS_SALE_STORE, type SaleStore } from '../domain/sale-ports.js';
 import type { SaleState } from '../domain/sale-ports.js';
 import { OPS_CATALOG_STORE, type OpsCatalogStore } from '../domain/ops-catalog-ports.js';
 import { assertGateZones, assertImagesNotTakenDown, assertOpensAhead } from '../domain/sale-review.js';
-import { checkLinkage, linkageProblemOf } from '../domain/sale-review-linkage.js';
+import { checkLinkage, LinkageProblem } from '../domain/sale-review-linkage.js';
 import { type PreparedLayout, PublishApprovedLayout } from './publish-approved-layout.js';
 import { PublishSaleConfigs } from './publish-sale-configs.js';
 import { HomeCacheInvalidator } from './home-cache.js';
@@ -80,7 +80,7 @@ export class ApproveSaleReview {
         const st = await tx.state();
         if (st.production.saleReview === 'SUSPENDED') throw productionSuspended();
         if (st.production.saleReview !== 'SUBMITTED' && st.production.saleReview !== 'REJECTED') {
-          throw new ProblemError({ type: 'sale-review-not-submitted', status: 409, title: '판매 승인 대기 중인 공연이 아닙니다' });
+          throw new ProblemError({ type: 'sale-review-not-submitted' });
         }
         this.assertOpens(st);
         // 잠그기 전에 본 뒤로 운영자가 회차의 결제사를 바꿨을 수 있다
@@ -101,13 +101,13 @@ export class ApproveSaleReview {
         const targets = new Set([...st.events.map((e) => e.eventId), ...st.addedEvents.map((e) => e.eventId)]);
         const given = new Set(q.scales.map((s) => s.eventId));
         if (given.size !== targets.size || [...targets].some((id) => !given.has(id))) {
-          throw new ProblemError({ type: 'sale-review-scales-missing', status: 422, title: '모든 회차의 공연 규모를 정해 주세요' });
+          throw new ProblemError({ type: 'sale-review-scales-missing' });
         }
         const rules = st.production.pendingRules ?? st.production.rules;
         const available = new Set(st.lists.map((l) => l.key));
         for (const e of targets) {
           for (const key of eligibleListKeys(rules, e)) {
-            if (!available.has(key)) throw new ProblemError({ type: 'sale-review-list-missing', status: 422, title: '판매 정책이 쓰는 명단이 없습니다' });
+            if (!available.has(key)) throw new ProblemError({ type: 'sale-review-list-missing' });
           }
         }
         await this.layouts.apply(tx, st, prepared);
@@ -185,8 +185,7 @@ export class ApproveSaleReview {
           : undefined;
       return checkLinkage(st, q, support);
     } catch (err) {
-      const p = linkageProblemOf(err);
-      if (p) throw new ProblemError(p);
+      if (err instanceof LinkageProblem) throw ProblemError.from(err);
       throw err;
     }
   }
@@ -196,14 +195,14 @@ export class ApproveSaleReview {
     if (this.pgDefaults === undefined) return;
     const isOn = { TOSS: registration.tossEnabled, PORTONE: registration.portoneEnabled };
     if ([...approvedPgsOf(st, this.pgDefaults)].some((pg) => !isOn[pg])) {
-      throw new ProblemError({ type: 'sale-review-pg-unavailable', status: 422, title: '기본 결제사 채널이 꺼져 있어 승인할 수 없습니다' });
+      throw new ProblemError({ type: 'sale-review-pg-unavailable' });
     }
   }
 
   /** 지급대행 조건을 보고 판매자 확인을 쓴다. 실패면 던지고 승인 트랜잭션을 열지 않는다. 읽은 등록을 돌려준다 */
   private async checkPayout(st: SaleState, tenantId: string): Promise<PayoutRegistrationView> {
     const productionId = st.production.id;
-    const unavailable = () => new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
+    const unavailable = () => new ProblemError({ type: 'payout-dependency-unavailable' });
     let view: PayoutRegistrationView;
     try {
       view = await this.payout.read(tenantId);
@@ -213,7 +212,7 @@ export class ApproveSaleReview {
     }
     const missing = missingPayoutConditions(view);
     if (missing.length > 0) {
-      throw new ProblemError({ type: 'sale-review-payout-registration-incomplete', status: 409, title: '지급대행 등록이 끝나지 않아 승인할 수 없습니다', extensions: { missing } });
+      throw new ProblemError({ type: 'sale-review-payout-registration-incomplete', extensions: { missing } });
     }
     this.assertPgChannels(st, view);
     const detail = await this.store.opsReviewDetail(productionId);

@@ -17,7 +17,7 @@ export async function availablePayoutBalance(
       tossBalance = await d.pgBalance.available({ pg: 'TOSS', pgStore: input.pgStore });
     } catch {
       // 잔액을 읽지 못하면 지급 묶음을 만들지 않는다(settlement §5.1). 정산서 상태도 바꾸지 않는다.
-      throw new SettlementProblem('pg-balance-unavailable', 503, '결제사 잔액을 확인할 수 없습니다');
+      throw new SettlementProblem('pg-balance-unavailable');
     }
   }
   // 포트원은 operator 입력값과 이체 원장 계산값 가운데 작은 값으로 판정한다(F-07-7 I-15 (a), ADR-0370 결정 8 ③). 원장을 읽지 못하면 묶음을 만들지 않는다
@@ -26,7 +26,7 @@ export async function availablePayoutBalance(
     try {
       portoneLedger = await portoneLedgerBalance(d.portone, now);
     } catch {
-      throw new SettlementProblem('pg-balance-unavailable', 503, '결제사 잔액을 확인할 수 없습니다');
+      throw new SettlementProblem('pg-balance-unavailable');
     }
   }
   // 토스는 결제사에 이미 예약된 끝나지 않은 지급을 더해 견준다(settlement §5.1·§6, ADR-0369 결정 7)

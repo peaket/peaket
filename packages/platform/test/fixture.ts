@@ -71,8 +71,6 @@ export class DemoController {
   hold() {
     throw new ProblemError({
       type: 'seat-already-held',
-      status: 409,
-      title: '좌석이 이미 선택되었습니다',
       detail: 'A-12는 방금 다른 분이 선택했습니다.',
       normalBranch: true,
       extensions: { suggestedSeats: ['A-13', 'A-14'] },
@@ -82,17 +80,23 @@ export class DemoController {
   /** 정한 때까지 기다리게 하는 답. 서버는 정상이다 */
   @Get('planned-wait')
   plannedWait() {
-    throw new ProblemError({ type: 'batching', status: 503, title: '순서를 정하는 중입니다', retryAfterSeconds: 2, normalBranch: true });
+    throw new ProblemError({ type: 'batching', detail: '순서를 정하는 중입니다', retryAfterSeconds: 2, normalBranch: true });
+  }
+
+  /** 이름 붙은 5xx의 사정은 응답에 싣지 않는다 */
+  @Get('named-5xx')
+  named5xx() {
+    throw new ProblemError({ type: 'payment-failed', detail: '결제사 10.0.3.7이 token=abc를 거절했다' });
   }
 
   @Post('replays')
   inProgress() {
-    throw new ProblemError({ type: 'idempotency-request-in-progress', status: 409, title: '같은 요청을 처리하고 있습니다', retryAfterSeconds: 1 });
+    throw new ProblemError({ type: 'idempotency-request-in-progress', detail: '같은 요청을 처리하고 있습니다', retryAfterSeconds: 1 });
   }
 
   @Get('busy')
   busy() {
-    throw new ProblemError({ type: 'server-busy', status: 429, title: '잠시 뒤에 다시 시도해 주세요', retryAfterSeconds: 2 });
+    throw new ProblemError({ type: 'server-busy', detail: '잠시 뒤에 다시 시도해 주세요', retryAfterSeconds: 2 });
   }
 
   /** 다시 시도 시각의 세 갈래: 적지 않은 503, 적은 503, 처리기가 응답에 먼저 단 503. nest는 이름 없는 503이다 */
@@ -100,7 +104,8 @@ export class DemoController {
   unavailable(@Param('kind') kind: string, @Res({ passthrough: true }) reply: FastifyReply) {
     if (kind === 'nest') throw new HttpException('쓸 수 없음', 503);
     if (kind === 'on-reply') void reply.header('Retry-After', '60');
-    throw new ProblemError({ type: 'dependency-unavailable', status: kind === 'bad-gateway' ? 502 : 503, title: '의존 서비스를 잠시 쓸 수 없습니다', ...(kind === 'given' ? { retryAfterSeconds: 5 } : {}) });
+    if (kind === 'bad-gateway') throw new ProblemError({ type: 'payment-failed' });
+    throw new ProblemError({ type: 'dependency-unavailable', ...(kind === 'given' ? { retryAfterSeconds: 5 } : {}) });
   }
 
   @Get('wait')
@@ -215,7 +220,7 @@ export class DemoController {
   @Get('entry-busy')
   @LogPolicy({ entry: true })
   entryBusy() {
-    throw new ProblemError({ type: 'server-busy', status: 429, title: '잠시 뒤에 다시 시도해 주세요', retryAfterSeconds: 2 });
+    throw new ProblemError({ type: 'server-busy', detail: '잠시 뒤에 다시 시도해 주세요', retryAfterSeconds: 2 });
   }
 
   @Post('echo')

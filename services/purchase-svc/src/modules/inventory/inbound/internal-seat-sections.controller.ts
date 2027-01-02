@@ -18,7 +18,7 @@ export class InternalSeatSectionsController {
   @ContractRouteSchema({ responses: { 200: SeatSectionsView } })
   async get(@Param('eventId') eventId: string): Promise<SeatMapVersion> {
     const found = await this.seatMap.version?.(eventId);
-    if (!found) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+    if (!found) throw new ProblemError({ type: 'not-found' });
     return found;
   }
 }

@@ -156,7 +156,8 @@ export interface SaleReviewPayoutOption {
 }
 
 /** 5단계 필수값·모양 검사. 서버가 다시 검사하고 여기 검사는 보내기 전에 칸에 알려 주려는 것이다 */
-export function validateSaleReview(form: SaleReviewForm, { asksPayout }: SaleReviewPayoutOption = { asksPayout: true }): SaleReviewIssue[] {
+/** isWheelchairShort: 저장된 좌석맵의 휠체어석이 기준보다 적다. 세지 못했으면 거짓이고 서버가 다시 본다 */
+export function validateSaleReview(form: SaleReviewForm, { asksPayout, isWheelchairShort = false }: SaleReviewPayoutOption & { isWheelchairShort?: boolean } = { asksPayout: true }): SaleReviewIssue[] {
   const out: SaleReviewIssue[] = [];
   for (const [field, label, max] of [
     ['legalName', '상호', 100],
@@ -179,6 +180,7 @@ export function validateSaleReview(form: SaleReviewForm, { asksPayout }: SaleRev
   if (asksPayout) out.push(...payoutIssues(form.payout));
 
   if (!form.wheelchair.confirmed) out.push(issue('wheelchair.confirmed', '휠체어석의 수와 위치를 공연장 좌석 배치도와 대조해 확인해 주세요'));
+  if (isWheelchairShort && form.wheelchair.shortfallReason === '') out.push(issue('wheelchair.shortfallReason', '휠체어석이 기준보다 적은 이유를 골라 주세요'));
   if (form.wheelchair.shortfallReason === 'OTHER' && form.wheelchair.note.trim() === '') out.push(issue('wheelchair.note', '기타를 골랐으면 이유를 적어 주세요'));
   if (form.wheelchair.shortfallReason === 'OTHER' && form.wheelchair.note.trim().length > 500) out.push(issue('wheelchair.note', '이유는 500자까지 적을 수 있습니다'));
   return out;

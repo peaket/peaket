@@ -7,9 +7,9 @@ import type { CommandStore, SaleReopenPort } from '../domain/ports.js';
 
 /** 판매 승인 상태(새 판매 중지가 진행 중)와 맞지 않는 풀기. 오류 이름은 목록에 있는 것을 다시 쓴다(ADR-0412 결정 2) */
 const saleStopInFlight = (): ProblemError =>
-  new ProblemError({ type: 'sale-suspension-conflict', status: 409, title: '판매 승인 상태와 맞지 않습니다', detail: '판매 중지가 승인 대기 중이거나 실행 중인 회차가 있어 다시 열지 않았습니다' });
+  new ProblemError({ type: 'sale-suspension-conflict', detail: '판매 중지가 승인 대기 중이거나 실행 중인 회차가 있어 다시 열지 않았습니다' });
 
-const portMissing = (): ProblemError => new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 5 });
+const portMissing = (): ProblemError => new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: 5 });
 
 export class ReopenSuspendedSales {
   constructor(

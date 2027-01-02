@@ -128,8 +128,8 @@ describe('R-T32 ⑥ 예매 제한 소명 PostgreSQL', () => {
     const restrictionId = randomUUID();
     await rows.restrict({ accountId: A1, caseId, restrictionId, version: 1, untilMs: NOW + 30 * DAY, actedBy: INVESTIGATOR });
 
-    await expect(actions.receiveRestrictionAppeal(restrictionId, { appealId: randomUUID(), accountId: B1, submittedAt: iso(NOW) })).rejects.toMatchObject({ status: 404, type: 'not-found' });
-    await expect(actions.receiveRestrictionAppeal(randomUUID(), { appealId: randomUUID(), accountId: A1, submittedAt: iso(NOW) })).rejects.toMatchObject({ status: 404, type: 'not-found' });
+    await expect(actions.receiveRestrictionAppeal(restrictionId, { appealId: randomUUID(), accountId: B1, submittedAt: iso(NOW) })).rejects.toMatchObject({ status: 404, slug: 'not-found' });
+    await expect(actions.receiveRestrictionAppeal(randomUUID(), { appealId: randomUUID(), accountId: A1, submittedAt: iso(NOW) })).rejects.toMatchObject({ status: 404, slug: 'not-found' });
     expect((await raw.query('select count(*)::text as n from fraud_case_event where case_id = $1', [caseId])).rows[0]!.n).toBe('1');
   });
 
@@ -140,7 +140,7 @@ describe('R-T32 ⑥ 예매 제한 소명 PostgreSQL', () => {
     await rows.restrict({ accountId: A1, caseId, restrictionId, version: 1, untilMs: NOW + 30 * DAY, actedBy: INVESTIGATOR });
 
     expect(await actions.receiveRestrictionAppeal(restrictionId, { appealId: randomUUID(), accountId: A1, submittedAt: iso(NOW) })).toMatchObject({ result: 'SUBMITTED', caseId });
-    await expect(actions.receiveRestrictionAppeal(restrictionId, { appealId: randomUUID(), accountId: A1, submittedAt: iso(NOW) })).rejects.toMatchObject({ status: 409, type: 'fraud-case-state' });
+    await expect(actions.receiveRestrictionAppeal(restrictionId, { appealId: randomUUID(), accountId: A1, submittedAt: iso(NOW) })).rejects.toMatchObject({ status: 409, slug: 'fraud-case-state' });
     expect((await raw.query('select count(*)::text as n from fraud_case_event where case_id = $1', [caseId])).rows[0]!.n).toBe('2');
   });
 

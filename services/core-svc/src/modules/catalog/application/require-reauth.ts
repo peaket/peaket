@@ -7,7 +7,7 @@ export async function requireReauth(reauth: ScaleChangeReauth, who: { reauthToke
   try {
     passed = await reauth.verify(who.reauthToken, { accountId: who.accountId, sessionId: who.sessionId });
   } catch (cause) {
-    throw new ProblemError({ type: 'reauth-unavailable', status: 503, title: '재인증 검증기를 쓸 수 없습니다', retryAfterSeconds: 5, cause });
+    throw new ProblemError({ type: 'reauth-unavailable', retryAfterSeconds: 5, cause });
   }
-  if (!passed) throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+  if (!passed) throw new ProblemError({ type: 'reauth-required' });
 }

@@ -1,10 +1,10 @@
 // F-04-15 support 응용. 소명 저장·멱등·ops 연결·CS 처리함 건 생산·화면 사본 조회.
-import { ProblemError } from '@peaket/platform';
+import { ProblemError, type ProblemType } from '@peaket/platform';
 import { reclaimAppealId } from '../domain/reclaim-appeal.js';
 import { appealResponse, fraudAppealViewResponse, newAppeal, normalizeFraudAppealView, validateAppealBody, type AppealKind, type AppealRecord, type FraudAppealViewRecord } from '../domain/appeal.js';
 import type { AppealTargetResult, AppealTargets, CaseRequests, FraudAppealNoticePort, FraudAppealViews, FraudCaseAppeals, FraudRequestDeliveryView, IdempotentWrite, SupportAppealStore } from '../domain/ports.js';
 
-const problem = (type: string, status: number, title: string) => new ProblemError({ type, status, title });
+const problem = (type: ProblemType, detail?: string) => new ProblemError({ type, detail });
 
 export interface SupportAppealsDeps {
   readonly store: SupportAppealStore;
@@ -18,7 +18,7 @@ export interface SupportAppealsDeps {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const alreadySubmitted = () => problem('appeal-state-invalid', 409, '지금 상태에서는 소명을 낼 수 없습니다');
+const alreadySubmitted = () => problem('appeal-state-invalid');
 /** 같은 회수에 두 소명이 동시에 저장됐다(기본 키, PostgreSQL 23505) */
 const isDuplicate = (e: unknown): boolean => {
   const x = e as { code?: unknown; cause?: { code?: unknown } } | undefined;
@@ -34,13 +34,13 @@ export class SupportAppeals {
 
   async submit(actor: { accountId: string }, idem: IdempotentWrite, body: { kind: AppealKind; targetId: string; body: string }): Promise<Record<string, unknown>> {
     const checked = validateAppealBody(body.body);
-    if ('status' in checked) throw problem(checked.type, checked.status, checked.title);
+    if ('problem' in checked) throw problem(checked.problem);
 
     // IR-06: 저장소가 키 선점을 지원하면 업무(ops 호출 포함) 전에 원자적으로 잡는다.
     if (this.d.store.claim && this.d.store.finishClaim) {
       const claim = await this.d.store.claim(idem);
-      if (claim.kind === 'reused') throw problem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
-      if (claim.kind === 'in_progress') throw problem('idempotency-request-in-progress', 409, '같은 요청을 아직 처리하고 있습니다');
+      if (claim.kind === 'reused') throw problem('idempotency-key-reused');
+      if (claim.kind === 'in_progress') throw problem('idempotency-request-in-progress');
       if (claim.kind === 'replay') return (claim.result ?? {}) as Record<string, unknown>;
       try {
         const made = await this.#create(actor, body, checked.body);
@@ -54,8 +54,8 @@ export class SupportAppeals {
     }
 
     const found = await this.d.store.findIdempotent(idem);
-    if (found.kind === 'reused') throw problem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
-    if (found.kind === 'in_progress') throw problem('idempotency-request-in-progress', 409, '같은 요청을 아직 처리하고 있습니다');
+    if (found.kind === 'reused') throw problem('idempotency-key-reused');
+    if (found.kind === 'in_progress') throw problem('idempotency-request-in-progress');
     if (found.kind === 'replay') return (found.result ?? {}) as Record<string, unknown>;
 
     const made = await this.#create(actor, body, checked.body);
@@ -72,22 +72,22 @@ export class SupportAppeals {
     let linked: AppealTargetResult | { result: string; caseId?: string; assigneeId?: string } | undefined;
 
     if (body.kind === 'FRAUD_CASE') {
-      if (!this.d.fraudCases) throw problem('investigation-link-unavailable', 503, '조사 사건 연결을 쓸 수 없습니다');
+      if (!this.d.fraudCases) throw problem('investigation-link-unavailable');
       try {
         linked = await this.d.fraudCases.submit({ caseId: body.targetId, appealId: record.id, accountId: actor.accountId, party, submittedAt });
       } catch (e) {
         const p = e as { type?: string; status?: number };
         if (p && typeof p.status === 'number') throw e;
-        throw problem('investigation-link-unavailable', 503, '조사 사건 연결을 쓸 수 없습니다');
+        throw problem('investigation-link-unavailable');
       }
       if (linked.caseId) record = { ...record, caseId: linked.caseId };
       if (linked.result === 'INVALID' || linked.result === 'EXPIRED') record = { ...record, status: 'INVALID', decidedAtMs: nowMs };
     } else if (body.kind === 'RECLAIM') {
       // 대상이 이 사람의 표인지와 기한은 원본을 가진 ops-svc가 본다. 잇지 못한 소명은 아무도 읽지 못하므로 저장하지 않는다(ADR-0623)
-      if (!UUID.test(body.targetId)) throw problem('not-found', 404, '찾을 수 없습니다');
+      if (!UUID.test(body.targetId)) throw problem('not-found');
       if (await this.d.store.get(record.id)) throw alreadySubmitted();
       const t = await this.d.targets?.submit({ appealId: record.id, kind: body.kind, targetId: body.targetId, accountId: actor.accountId, submittedAt });
-      if (!t || t.result === 'UNAVAILABLE') throw problem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+      if (!t || t.result === 'UNAVAILABLE') throw problem('dependency-unavailable');
       if (t.result === 'INVALID' || t.result === 'EXPIRED') record = { ...record, status: 'INVALID', decidedAtMs: nowMs };
     } else if (body.kind === 'RESTRICTION' && this.d.targets) {
       // R-T32 ⑥: 사유 FRAUD 예매 제한 소명은 ops 내부 제한 ID 경로로 그 제한의 사건에 잇는다.
@@ -98,7 +98,7 @@ export class SupportAppeals {
       } catch (e) {
         const p = e as { type?: string; status?: number };
         if (p && typeof p.status === 'number') throw e;
-        throw problem('investigation-link-unavailable', 503, '조사 사건 연결을 쓸 수 없습니다');
+        throw problem('investigation-link-unavailable');
       }
       if (linked?.caseId) record = { ...record, caseId: linked.caseId };
       if (linked?.result === 'INVALID' || linked?.result === 'EXPIRED') record = { ...record, status: 'INVALID', decidedAtMs: nowMs };
@@ -133,7 +133,7 @@ export class SupportAppeals {
 
   async get(actor: { accountId: string }, appealId: string): Promise<Record<string, unknown>> {
     const a = await this.d.store.get(appealId);
-    if (!a || a.accountId !== actor.accountId) throw problem('not-found', 404, '소명을 찾을 수 없습니다');
+    if (!a || a.accountId !== actor.accountId) throw problem('not-found', '소명을 찾을 수 없습니다');
     return appealResponse(a);
   }
 
@@ -150,8 +150,8 @@ export class SupportAppeals {
   /** 소명 화면을 연 것을 남긴다. 전달됐다는 기록이 된다(ADR-0558). 내 요청이 아니면 404 */
   async confirmFraudViewed(actor: { accountId: string }, caseId: string): Promise<void> {
     const mine = (await this.d.views.list(actor.accountId)).some((v) => v.caseId === caseId && v.caseStatus !== 'CLEARED');
-    if (!mine) throw problem('not-found', 404, '소명 요청을 찾을 수 없습니다');
-    if (!this.#notices) throw problem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+    if (!mine) throw problem('not-found', '소명 요청을 찾을 수 없습니다');
+    if (!this.#notices) throw problem('dependency-unavailable');
     await this.#notices.viewed(actor.accountId, caseId);
   }
 

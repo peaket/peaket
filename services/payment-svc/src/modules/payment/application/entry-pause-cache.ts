@@ -85,15 +85,32 @@ export class CachedEntryPauseReader implements EntryPauseReader {
     return this.#within(this.#inFlight ?? this.#load(nowMs), budget);
   }
 
-  /** 수명을 끝낸다. 제어 수신의 적용 확인(OPS-310)이 쓴다. 돌고 있는 읽기를 기다리던 호출은 그 값을 받고, 마지막 값은 남긴다 */
+  /** 수명을 끝낸다. 돌고 있는 읽기를 기다리던 호출은 그 값을 받고, 마지막 값은 남긴다 */
   invalidate(): void {
     this.#expiresAtMs = Number.NEGATIVE_INFINITY;
     this.#inFlight = undefined;
   }
 
+  /**
+   * 수명을 끝내고 바로 다시 읽는다. 사람이 푼 해제를 적용한 파드가 부른다: 읽지 못했는데 적용했다고 답하면 마지막 값(정지)이 1초 더 쓰여 새 결제를 막는다(ADR-0725)
+   * @throws Error 새로 읽지 못함(마지막 값으로 대신하지 않는다. 마지막 값은 남아 다른 호출이 쓴다)
+   */
+  async reload(): Promise<void> {
+    this.invalidate();
+    const { fresh, value } = this.#start(this.o.clock.monotonicMs());
+    await value;
+    await fresh;
+  }
+
   #load(nowMs: number): Promise<EntryPauses> {
+    return this.#start(nowMs).value;
+  }
+
+  /** 저장소 읽기를 시작한다. fresh는 새로 읽은 값만 주고, value는 읽지 못하면 쓸 수 있는 마지막 값을 준다 */
+  #start(nowMs: number): { readonly fresh: Promise<EntryPauses>; readonly value: Promise<EntryPauses> } {
     this.#expiresAtMs = nowMs + (this.o.ttlMs ?? ENTRY_PAUSE_CACHE_TTL_MS);
-    const value: Promise<EntryPauses> = this.o.reader.read({ remainingMs: ENTRY_PAUSE_CACHE_READ_BUDGET_MS }).then(
+    const fresh = this.o.reader.read({ remainingMs: ENTRY_PAUSE_CACHE_READ_BUDGET_MS });
+    const value: Promise<EntryPauses> = fresh.then(
       (pauses) => {
         if (this.#inFlight === value) {
           this.#last = pauses;
@@ -116,7 +133,7 @@ export class CachedEntryPauseReader implements EntryPauseReader {
       },
     );
     this.#inFlight = value;
-    return value;
+    return { fresh, value };
   }
 
   #notify(pauses: EntryPauses): void {

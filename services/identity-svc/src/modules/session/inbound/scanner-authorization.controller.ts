@@ -35,10 +35,10 @@ function assertScannerOrigin(origin: unknown): void {
 
 function rejectDevice(e: unknown): never {
   if (e instanceof DeviceAuthorizationError) {
-    if (e.code === 'RATE_LIMITED') throw new ProblemError({ type: 'scanner-login-rate-limited', status: 429, title: '승인 요청이 너무 잦습니다' });
-    if (e.code === 'USER_CODE_UNAVAILABLE') throw new ProblemError({ type: 'user-code-unavailable', status: 409, title: '확인 코드를 새로 받아 주세요' });
-    if (e.code === 'DEVICE_REVOKED') throw new ProblemError({ type: 'device-revoked', status: 403, title: '폐기된 스캐너 기기입니다' });
-    throw new ProblemError({ type: 'device-unregistered', status: 403, title: '등록되지 않은 스캐너 기기입니다' });
+    if (e.code === 'RATE_LIMITED') throw new ProblemError({ type: 'scanner-login-rate-limited' });
+    if (e.code === 'USER_CODE_UNAVAILABLE') throw new ProblemError({ type: 'user-code-unavailable' });
+    if (e.code === 'DEVICE_REVOKED') throw new ProblemError({ type: 'device-revoked' });
+    throw new ProblemError({ type: 'device-unregistered' });
   }
   rethrowScannerAuth(e);
 }
@@ -65,7 +65,7 @@ export class ScannerAuthorizationController {
       });
       return verified.jkt;
     } catch (e) {
-      if (e instanceof DpopRejected) throw new ProblemError({ type: 'invalid-dpop-proof', status: 400, title: 'DPoP 증명이 올바르지 않습니다' });
+      if (e instanceof DpopRejected) throw new ProblemError({ type: 'invalid-dpop-proof' });
       throw e;
     }
   }
@@ -109,7 +109,7 @@ export class ScannerAuthorizationController {
       return await this.poll.run({ deviceCode: body.deviceCode, jkt });
     } catch (e) {
       if (e instanceof ScannerTokenError) {
-        if (e.code === 'device_revoked') throw new ProblemError({ type: 'device-revoked', status: 403, title: '폐기된 스캐너 기기입니다' });
+        if (e.code === 'device_revoked') throw new ProblemError({ type: 'device-revoked' });
         void reply.code(400);
         return {
           error: e.code,

@@ -120,6 +120,9 @@ export interface ScannerChangesView {
   versionVector: ScannerVersionVector;
 }
 
+export type PaperTicketListing = 'LISTED' | 'UNLISTED';
+const PAPER_LISTINGS: ReadonlySet<string> = new Set<PaperTicketListing>(['LISTED', 'UNLISTED']);
+
 export interface ScanEventInput {
   id: string;
   eventId: string;
@@ -133,6 +136,8 @@ export interface ScanEventInput {
   gateZone?: string;
   keyId?: string;
   qrTimestamp?: string;
+  /** 종이 표를 찍은 기록. UNLISTED는 그때 기기의 목록에 없던 표다. 지표로만 센다(ADR-0726) */
+  paperTicket?: PaperTicketListing;
   scannedAtDevice: string;
   clockOffsetMs?: number;
   knownSeq: number;
@@ -303,6 +308,7 @@ function hasScanShape(s: Record<string, unknown>): boolean {
     isOptionalText(s.overrideNote, 100) &&
     isOptionalText(s.gateZone) &&
     isOptionalText(s.keyId) &&
+    (s.paperTicket === undefined || isOneOf(PAPER_LISTINGS, s.paperTicket)) &&
     (s.clockOffsetMs === undefined || Number.isSafeInteger(s.clockOffsetMs)) &&
     VECTOR_INT(s.knownSeq) &&
     VECTOR_INT(s.deviceSeq)
@@ -327,6 +333,7 @@ export function normalizeScan(v: unknown): ScanEventInput {
     ...(s.gateZone !== undefined ? { gateZone: s.gateZone as string } : {}),
     ...(s.keyId !== undefined ? { keyId: s.keyId as string } : {}),
     ...(s.qrTimestamp !== undefined ? { qrTimestamp: requireDate('qrTimestamp', s.qrTimestamp) } : {}),
+    ...(s.paperTicket !== undefined ? { paperTicket: s.paperTicket as PaperTicketListing } : {}),
     scannedAtDevice: requireDate('scannedAtDevice', s.scannedAtDevice),
     ...(s.clockOffsetMs !== undefined ? { clockOffsetMs: s.clockOffsetMs as number } : {}),
     knownSeq: s.knownSeq as number,

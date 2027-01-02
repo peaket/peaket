@@ -4,7 +4,7 @@ import type { NoticeTemplateAudit, NoticeTemplateReauth } from '../domain/ports.
 
 export class UnavailableNoticeReauth implements NoticeTemplateReauth {
   async verify(): Promise<{ accountId: string; factors: readonly string[] }> {
-    throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    throw new ProblemError({ type: 'reauth-required' });
   }
 }
 

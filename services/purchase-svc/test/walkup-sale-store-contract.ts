@@ -154,7 +154,7 @@ export function walkupSaleStoreContract(open: () => Promise<{ store: WalkupSaleS
     const { saleId, cancellationId } = await canceledSale(o, [1]);
     const mine = async () => (await o.store.refusedRefundsToReport(100)).filter((r) => r.saleId === saleId);
     await o.store.setRefundStatus({ saleId, status: 'FAILED', nowMs: NOW + 3_000 });
-    expect(await mine()).toEqual([{ saleId, cancellationId, refundAttempt: 0, amount: 50_000 }]);
+    expect(await mine()).toEqual([{ saleId, eventId: o.eventId, cancellationId, refundAttempt: 0, amount: 50_000 }]);
     await o.store.markRefusalReported({ saleId, refundAttempt: 0, nowMs: NOW + 4_000 });
     expect(await mine()).toEqual([]);
 
@@ -168,7 +168,7 @@ export function walkupSaleStoreContract(open: () => Promise<{ store: WalkupSaleS
     expect((await o.store.claimDue({ nowMs: NOW + 5_000, holdMs: 1, limit: 1_000 })).map((s) => s.saleId)).toContain(saleId);
 
     await o.store.setRefundStatus({ saleId, status: 'FAILED', nowMs: NOW + 7_000 });
-    expect(await mine()).toEqual([{ saleId, cancellationId, refundAttempt: 1, amount: 50_000 }]);
+    expect(await mine()).toEqual([{ saleId, eventId: o.eventId, cancellationId, refundAttempt: 1, amount: 50_000 }]);
   });
 
   test('BX-T16 ② 세 번 다시 보낸 뒤에는 더 보내지 않고, 결제사가 돌려준 것을 사람이 확인하면 끝난다', async () => {

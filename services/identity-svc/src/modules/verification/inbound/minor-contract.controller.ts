@@ -25,7 +25,7 @@ export class MinorContractController {
     try {
       return await this.check.run(me.accountId, body);
     } catch (e) {
-      if (e instanceof MinorContractProblem) throw new ProblemError({ type: e.code, status: e.status, title: e.message });
+      if (e instanceof MinorContractProblem) throw ProblemError.from(e);
       throw e;
     }
   }

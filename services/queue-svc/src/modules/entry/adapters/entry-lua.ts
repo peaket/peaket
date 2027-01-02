@@ -7,6 +7,10 @@ export const ARRIVAL_CLOSE_AFTER_MS = 20_000;
 export const ARRIVAL_FUTURE_MS = 5_000;
 export const ARRIVAL_WINDOW_SLOTS = 100;
 export const ARRIVAL_CARVE_MAX = 100_000;
+export const ARRIVAL_QUIET_SIZE = 100;
+export const ARRIVAL_FAR_SIZE = 10;
+export const ARRIVAL_NEAR_SLOTS = 10;
+export const ARRIVAL_QUIET_USED_MAX = 20;
 export const ARRIVAL_CARVE_WINDOW_MS = 300;
 export const ARRIVAL_CARVE_WINDOW_MAX = 150_000;
 
@@ -99,6 +103,8 @@ return 0
 // 쿠키가 있는 요청의 종류: S = 칸 안의 번호, L = 칸이 닫혔거나 없어 카운터 끝, O = 구간이 차서 카운터 끝(값은 모두 번호).
 // 세대가 바뀌면(장애 전환) lost_upto를 적어 옛 칸을 쓰지 않는다. 칸의 used를 잃었을 수 있어 그 칸에서 번호를 다시 주면 이미 나간 번호를 새 세대로 다시 내게 되고, 그 번호가 빠진 번호가 되면 다른 사람의 번호까지 빠진 번호가 된다.
 // 한 Lua에서 떼는 양은 ARRIVAL_CARVE_MAX까지이고, 서버 시각을 ARRIVAL_CARVE_WINDOW_MS로 나눈 시간 창 하나에서 떼는 양은 ARRIVAL_CARVE_WINDOW_MAX까지다(ADR-0243. 복제 지연 안에 잃는 번호가 RB-05의 건너뛰기 안에 들게 한다).
+// 처음 열 때와 쉬었다 다시 열 때는 그 칸보다 앞의 아직 닫히지 않은 칸을 작은 크기(바로 앞 ARRIVAL_NEAR_SLOTS칸은 ARRIVAL_QUIET_SIZE, 그보다 앞은 ARRIVAL_FAR_SIZE)로 함께 뗀다(ADR-0724. 먼저 왔지만 늦게 다시 요청한 사람이 제 칸의 번호를 받게 한다).
+// 한가할 때(직전 100칸 가운데 가장 많이 쓴 칸의 번호 수 + 이 호출의 쿠키 요청 수 < ARRIVAL_QUIET_USED_MAX)는 아무도 오지 않은 사이 칸도 작게 뗀다. 첫 크기로 떼면 한도에 걸려 칸을 얻지 못한다.
 // 창의 몫이 남았으면 한 호출의 첫 칸은 남은 몫까지 줄여서라도 뗀다. 몫이 없으면 떼지 않고 그 쿠키는 카운터 끝의 번호를 받는다(L). 다음 창에서 이어 뗀다
 export const NUMBER_BATCH_LUA = `${EXTEND}${NODE_ID}
 local t = redis.call('TIME')
@@ -221,41 +227,81 @@ else
     redis.call('HSET', arr, 'gen', gen, 'lost_upto', lost)
   end
   local carved = 0
-  -- k칸까지 차례로 뗀다. 처음 100칸은 첫 크기, 그 뒤는 직전 100칸이 쓴 번호 최댓값 × 1.5. 직전 칸이 모두 비면 빈 칸을 건너뛰고 k를 새 첫 칸으로 삼아 첫 크기로 다시 뗀다
+  local asked = 0
+  for i = 1, n do
+    if not denied[i] and tonumber(ARGV[slotAt + i]) then asked = asked + 1 end
+  end
+  -- j칸 바로 앞 100칸이 쓴 번호의 최댓값
+  local function usedPeakBefore(j)
+    local flds = {}
+    for m = j - ${ARRIVAL_WINDOW_SLOTS}, j - 1 do flds[#flds + 1] = m .. ':used' end
+    local mx = 0
+    for _, v in ipairs(redis.call('HMGET', arr, unpack(flds))) do
+      local x = tonumber(v)
+      if x and x > mx then mx = x end
+    end
+    return mx
+  end
+  -- 아직 닫히지 않은 가장 앞 칸. 이보다 앞 칸의 쿠키는 아래에서 어차피 늦은 요청이다
+  local oldestOpen = math.max(math.floor((now - ${ARRIVAL_CLOSE_AFTER_MS}) / ${ARRIVAL_SLOT_MS}), closed + 1, lost + 1)
+  -- from~to칸을 같은 크기로 한 번에 뗀다
+  local function carveEven(from, to, size)
+    if from > to then return end
+    local total = (to - from + 1) * size
+    local base = redis.call('INCRBY', KEYS[1], total) - total + 1
+    local fields = {}
+    for s = from, to do
+      for _, v in ipairs({s .. ':base', base, s .. ':size', size, s .. ':used', 0}) do fields[#fields + 1] = v end
+      base = base + size
+    end
+    redis.call('HSET', arr, unpack(fields))
+    carved = carved + total
+    cn = cn + total
+  end
+  -- k칸까지 차례로 뗀다. 처음 100칸은 첫 크기, 그 뒤는 직전 100칸이 쓴 번호 최댓값 × 1.5. 직전 칸이 모두 비면 닫힌 빈 칸을 건너뛰고 k를 새 첫 칸으로 삼아 첫 크기로 다시 뗀다.
+  -- 처음 열 때와 다시 열 때는 k보다 앞의 열린 칸을 작은 크기로 먼저 뗀다(ADR-0724)
   local function carve(k)
-    if not nxt then
-      nxt = k
+    local fresh = not nxt
+    if fresh then
+      nxt = math.min(oldestOpen, k)
       first = k
+      redis.call('HSETNX', arr, 'closed_upto', nxt - 1)
       redis.call('HSET', arr, 'next', nxt, 'first', first, 'gen', gen)
     end
     if k < nxt then return end
     local j = nxt
+    local quiet = k > j and not fresh and usedPeakBefore(j) + asked < ${ARRIVAL_QUIET_USED_MAX}
     while j <= k and carved < ${ARRIVAL_CARVE_MAX} and cn < ${ARRIVAL_CARVE_WINDOW_MAX} do
       local desired = initial
+      local reopen = fresh
+      fresh = false
       if j - first >= ${ARRIVAL_WINDOW_SLOTS} then
-        local flds = {}
-        for m = j - ${ARRIVAL_WINDOW_SLOTS}, j - 1 do flds[#flds + 1] = m .. ':used' end
-        local used = redis.call('HMGET', arr, unpack(flds))
-        local mx = 0
-        for m = 1, #used do
-          local x = tonumber(used[m])
-          if x and x > mx then mx = x end
-        end
-        desired = math.ceil(mx * 1.5)
+        desired = math.ceil(usedPeakBefore(j) * 1.5)
         if desired == 0 then
-          -- 건너뛰는 빈 칸의 범위를 적는다. 이 범위에는 칸 기록이 없어 리더가 훑지 않는다(그 앞 칸의 기록은 남아 있을 수 있다)
-          if k > j then redis.call('HSET', arr, 'gap_from', j, 'gap_to', k - 1) end
-          -- 첫 칸을 옮기기 전에 닫힘 표시가 없으면 옛 첫 칸 앞으로 적는다. 리더의 닫기는 표시가 없으면 first - 1부터 닫으므로, 옮긴 뒤에는 옛 칸을 영영 닫지 못한다
-          redis.call('HSETNX', arr, 'closed_upto', first - 1)
-          j = k
-          first = k
           desired = initial
-          redis.call('HSET', arr, 'first', first)
+          reopen = true
         end
       end
+      if reopen then
+        local from = math.min(math.max(j, oldestOpen), k)
+        local near = math.max(from, k - ${ARRIVAL_NEAR_SLOTS})
+        local nearSize, farSize = math.min(${ARRIVAL_QUIET_SIZE}, initial), math.min(${ARRIVAL_FAR_SIZE}, initial)
+        -- 앞 칸까지 함께 뗄 몫이 이 창에 없으면 아무것도 옮기지 않고 다음 창이 다시 연다
+        if cn > 0 and (near - from) * farSize + (k - near) * nearSize + desired > math.min(${ARRIVAL_CARVE_MAX} - carved, ${ARRIVAL_CARVE_WINDOW_MAX} - cn) then break end
+        -- 건너뛰는 칸은 모두 닫힌 칸이다. 이 범위에는 칸 기록이 없어 리더가 훑지 않는다(그 앞 칸의 기록은 남아 있을 수 있다)
+        if from > j then redis.call('HSET', arr, 'gap_from', j, 'gap_to', from - 1) end
+        -- 첫 칸을 옮기기 전에 닫힘 표시가 없으면 옛 첫 칸 앞으로 적는다. 리더의 닫기는 표시가 없으면 first - 1부터 닫으므로, 옮긴 뒤에는 옛 칸을 영영 닫지 못한다
+        redis.call('HSETNX', arr, 'closed_upto', first - 1)
+        carveEven(from, near - 1, farSize)
+        carveEven(near, k - 1, nearSize)
+        j = k
+        first = k
+        redis.call('HSET', arr, 'first', first)
+      end
+      if quiet and j < k then desired = math.min(desired, ${ARRIVAL_QUIET_SIZE}) end
       -- 이 호출과 이 시간 창의 남은 몫. 이 창에서 이미 뗐는데 남은 몫보다 크면 칸을 자르지 않고 멈춘다(작게 잘린 칸은 일찍 차서 넘침이 는다). 다음 호출이나 다음 창이 온전한 크기로 뗀다. 새 창의 첫 칸만 호출 상한까지 줄인다
       local room = math.min(${ARRIVAL_CARVE_MAX} - carved, ${ARRIVAL_CARVE_WINDOW_MAX} - cn)
-      if cn > 0 and desired > room then break end
+      if cn > 0 and desired > room and not reopen then break end
       local size = math.min(desired, room)
       local s = tonumber(redis.call('GET', KEYS[1]) or '0')
       redis.call('HSET', arr, j .. ':base', s + 1, j .. ':size', size, j .. ':used', 0)

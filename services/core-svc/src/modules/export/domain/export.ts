@@ -1,28 +1,12 @@
 // 예매자 명단 내려받기·다운로드 이력(BUILD_ORDER BAT-610 잔여, FR-027·064, POL-020·023, I-T53, J-T26).
 // 파일은 서버에 남기지 않는다(한 번 돌려주고 끝). 이력 행은 감사용으로 남는다.
+import { NamedProblem } from '@peaket/platform/named-problem';
 import { type AttendeeRecord, CSV_CONTENT_TYPE, csvWriter, type ExportFile, XLSX_CONTENT_TYPE, xlsxWriter } from '../../shop/index.js';
 
 export type ExportFormat = 'CSV' | 'XLSX' | 'PDF';
 export type ExportResult = 'COMPLETED' | 'FAILED';
 
-export class ExportProblem extends Error {
-  /** 사정(Problem detail). 제목은 오류 목록 값으로 두고 사정은 여기 적는다(guidelines §2, W7-audit 리뷰 C1) */
-  readonly detail?: string;
-  /** Retry-After 초 */
-  readonly retryAfterSeconds?: number;
-
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-    o: { detail?: string; retryAfterSeconds?: number } = {},
-  ) {
-    super(o.detail ?? title);
-    this.name = 'ExportProblem';
-    if (o.detail !== undefined) this.detail = o.detail;
-    if (o.retryAfterSeconds !== undefined) this.retryAfterSeconds = o.retryAfterSeconds;
-  }
-}
+export class ExportProblem extends NamedProblem {}
 
 /** 원천을 쓸 수 없을 때 다시 해 보라는 시각 [가정](docs/features/settlement.md §9 '원천 오류의 응답 계약', openapi ServiceUnavailable) */
 const ATTENDEE_SOURCE_RETRY_AFTER_SECONDS = 30;
@@ -32,7 +16,7 @@ const ATTENDEE_SOURCE_RETRY_AFTER_SECONDS = 30;
  * 조립 없음·응답 모양 틀림·같은 커서 되풀이가 쓴다(W7-audit 리뷰 C1)
  */
 export function attendeeSourceUnavailable(detail: string): ExportProblem {
-  return new ExportProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다', { detail, retryAfterSeconds: ATTENDEE_SOURCE_RETRY_AFTER_SECONDS });
+  return new ExportProblem('dependency-unavailable', { detail, retryAfterSeconds: ATTENDEE_SOURCE_RETRY_AFTER_SECONDS });
 }
 
 export interface AttendeeExportRecord {
@@ -74,10 +58,10 @@ export const exportView = (r: AttendeeExportRecord): AttendeeExportView => ({
 });
 
 export function validateExportBody(body: { reason?: unknown; format?: unknown }): { reason: string; format: ExportFormat } {
-  if (typeof body.reason !== 'string' || body.reason.trim().length === 0) throw new ExportProblem('invalid-query', 400, '다운로드 사유가 필요합니다');
-  if (body.reason.length > 500) throw new ExportProblem('invalid-query', 400, '다운로드 사유는 500자까지입니다');
+  if (typeof body.reason !== 'string' || body.reason.trim().length === 0) throw new ExportProblem('invalid-query', { detail: '다운로드 사유가 필요합니다' });
+  if (body.reason.length > 500) throw new ExportProblem('invalid-query', { detail: '다운로드 사유는 500자까지입니다' });
   const format = body.format ?? 'CSV';
-  if (format !== 'CSV' && format !== 'XLSX' && format !== 'PDF') throw new ExportProblem('invalid-query', 400, '파일 형식이 맞지 않습니다');
+  if (format !== 'CSV' && format !== 'XLSX' && format !== 'PDF') throw new ExportProblem('invalid-query', { detail: '파일 형식이 맞지 않습니다' });
   return { reason: body.reason.trim(), format };
 }
 

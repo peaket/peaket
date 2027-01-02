@@ -43,7 +43,10 @@ export class FraudActionDeadlines {
       const c = await this.d.store.getCase(r.caseId);
       if (c && (await this.closing.expireApproval(r, c, nowMs))) n += 1;
     }
-    for await (const c of allItems((p) => this.d.store.listCases(p))) await this.#releaseExpiredLocks(c, nowMs);
+    for await (const c of allItems((p) => this.d.store.listCases(p))) {
+      await this.#releaseExpiredLocks(c, nowMs);
+      await this.closing.retryLockRelease(c);
+    }
     return n;
   }
 
@@ -119,10 +122,12 @@ export class FraudActionDeadlines {
       if (wants === null) continue;
       if (c.events.some((e) => e.kind === 'CANCEL_DEADLINE_NOTICE' && e.detail?.approvalId === r.approvalId && e.detail?.leadMs === wants)) continue;
       const ids = [...new Set([c.assigneeId, ...recipients])];
+      // 기록을 먼저 남긴 파드만 알린다. 파드 둘이 함께 돌아도 판이 겹쳐 하나만 이긴다
+      const notice: FraudCaseEventRecord = { seq: nextSeqOf(c), kind: 'CANCEL_DEADLINE_NOTICE', actorId: null, note: null, detail: { approvalId: r.approvalId, leadMs: wants }, occurredAtMs: nowMs };
+      const out = await this.d.store.updateCase({ ...c, version: c.version + 1 }, c.version, [notice], {});
+      if (!out.ok) continue;
       await this.d.notifier.deadlineNotice({ eventId: c.eventId, caseId: c.caseId, approvalId: r.approvalId, leadMs: wants, recipients: ids });
-      const seq = nextSeqOf(c);
-      const out = await this.d.store.updateCase({ ...c, version: c.version + 1 }, c.version, [{ seq, kind: 'CANCEL_DEADLINE_NOTICE', actorId: null, note: null, detail: { approvalId: r.approvalId, leadMs: wants }, occurredAtMs: nowMs }], {});
-      if (out.ok) n += 1;
+      n += 1;
     }
     return n;
   }

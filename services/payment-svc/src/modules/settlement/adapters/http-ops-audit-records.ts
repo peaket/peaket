@@ -21,6 +21,6 @@ export class HttpOpsAuditRecords implements PayoutAccountAuditSink {
 
 export class UnavailableOpsAuditRecords implements PayoutAccountAuditSink {
   async send(): Promise<void> {
-    throw new SettlementProblem('dependency-unavailable', 503, '감사 기록을 보낼 ops 주소가 없습니다');
+    throw new SettlementProblem('dependency-unavailable', { detail: '감사 기록을 보낼 ops 주소가 없습니다' });
   }
 }

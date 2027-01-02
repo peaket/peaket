@@ -33,12 +33,13 @@ export class HttpWalkupCaseNotices implements WalkupCaseNotices {
       sourceId: q.cancellationId,
       category: 'WALKUP_REFUND',
       createdAt: new Date(q.nowMs).toISOString(),
+      eventId: q.eventId,
       detail: `판매 번호 ${q.saleId}\n취소 번호 ${q.cancellationId}\n시도 번호 ${q.refundAttempt}\n환불 금액 ${q.amount}원`,
     });
   }
 
   async salesUnsettled(q: Parameters<WalkupCaseNotices['salesUnsettled']>[0]): Promise<void> {
-    await this.#open({ eventKey: `walkup-unsettled:${q.eventId}`, kind: 'UNKNOWN_PAYMENT', sourceId: q.eventId, category: 'WALKUP_UNSETTLED', createdAt: new Date(q.nowMs).toISOString(), detail: `끝나지 않은 판매 ${q.saleCount}건` });
+    await this.#open({ eventKey: `walkup-unsettled:${q.eventId}`, kind: 'UNKNOWN_PAYMENT', sourceId: q.eventId, category: 'WALKUP_UNSETTLED', createdAt: new Date(q.nowMs).toISOString(), eventId: q.eventId, detail: `끝나지 않은 판매 ${q.saleCount}건` });
   }
 
   async #open(body: object): Promise<void> {

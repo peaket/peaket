@@ -54,7 +54,7 @@ test('MS 준비 ④ 송장 파일은 줄마다 판정하고, 지문은 파일의
   assert.deepEqual(await (await table[IMPORT](await upload(text, KEY(1)))).json(), result);
   assert.equal(await nameOf(await table[IMPORT](await upload(csv(row(1)), KEY(1)))), 'idempotency-key-reused');
   const refused = await table[IMPORT](await upload(cp949(csv(`${itemId(1)},한진,6880-0000-0001`)), KEY(2)));
-  assert.deepEqual([refused.status, (await refused.json()).detail], [422, 'UTF-8이 아닙니다']);
+  assert.deepEqual([refused.status, (await refused.json()).reason], [422, 'ENCODING']);
   assert.equal((await table[IMPORT](await upload(csv(...range(5001, row)), KEY(3)))).status, 422);
 });
 

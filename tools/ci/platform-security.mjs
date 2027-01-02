@@ -588,6 +588,7 @@ export function checkT3(root = ROOT) {
   if (chart?.image?.tag !== '1.26.1') fail(chartPath, 'T3', 'PgBouncer 이미지 판이 1.26.1이 아니다');
   if (chart?.pgbouncer?.poolMode !== pgb.poolMode) fail(chartPath, 'T3', 'pool_mode가 데이터 원천과 다르다');
   for (const [key, expected] of [
+    ['maxClientConn', pgb.maxClientConn],
     ['maxPreparedStatements', pgb.maxPreparedStatements],
     ['queryWaitTimeoutSeconds', pgb.queryWaitTimeoutSeconds],
     ['idleTransactionTimeoutSeconds', pgb.idleTransactionTimeoutSeconds],

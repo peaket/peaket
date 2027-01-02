@@ -24,7 +24,7 @@ function rethrown(err: unknown, signals?: StoredPurchaseSessionsDeps['signals'])
   // 메모리 부족으로 거절된 구매 세션 확인을 센다(홀드·만료와 같은 지표, script=session)
   if (err instanceof SeatStoreUnavailable && err.reason === 'oom') signals?.luaError('session', 'OOM');
   // 본문·머리는 홀드 응답의 STORE_UNAVAILABLE(HOLD_PROBLEMS)과 같고 까닭('oom')은 싣지 않는다
-  if (err instanceof SeatStoreUnavailable) throw new ProblemError({ ...SEAT_STORE_UNAVAILABLE_PROBLEM, status: 503, retryAfterSeconds: SEAT_STORE_RETRY_AFTER_SEC, cause: err });
+  if (err instanceof SeatStoreUnavailable) throw new ProblemError({ ...SEAT_STORE_UNAVAILABLE_PROBLEM, retryAfterSeconds: SEAT_STORE_RETRY_AFTER_SEC, cause: err });
   throw sessionStoreErrorOf(err);
 }
 
@@ -159,7 +159,7 @@ export class StoredPurchaseSessions implements PurchaseSessionAccess {
       if (e instanceof SeatStoreUnavailable) rethrown(e, this.deps.signals);
       // 공개키 묶음을 한 번도 받지 못했다: 401(세션 없음)로 숨기지 않고 503 dependency-unavailable·Retry-After 1초(seat-hold §2 '한 번도 받지 못했을 때',
       // BAT-057 리뷰 반영 R057-2). 열기는 저장소를 부르기 전에 끝나 구매 세션 표지가 쓰이지 않았다
-      if (isAdmissionKeysUnavailable(e)) throw new ProblemError({ ...ADMISSION_KEYS_UNAVAILABLE_PROBLEM, status: 503, retryAfterSeconds: ADMISSION_KEYS_RETRY_AFTER_SEC, cause: e });
+      if (isAdmissionKeysUnavailable(e)) throw new ProblemError({ ...ADMISSION_KEYS_UNAVAILABLE_PROBLEM, retryAfterSeconds: ADMISSION_KEYS_RETRY_AFTER_SEC, cause: e });
       return false;
     }
   }

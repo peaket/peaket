@@ -10,6 +10,7 @@
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -40,7 +41,8 @@ def iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
 
 
-class CloseRunner(unittest.TestCase):
+class RunnerStage(unittest.TestCase):
+    """실제 ClickHouse, 합성 원천, 빌드한 실행기. 시험은 아래 두 클래스에 있다"""
     container: str
     ch = None
     offset = 0
@@ -142,11 +144,11 @@ class CloseRunner(unittest.TestCase):
         return ['docker', 'run', '--rm', '--network', f'container:{self.container}', '--read-only', '--tmpfs', '/tmp', '--user', '1000:1000', '--cap-drop', 'ALL',
                 '-v', f'{self.intake}:/intake:ro', *[a for k, v in env.items() for a in ('-e', f'{k}={v}')], RUNNER_IMAGE, 'node', 'dist/main.js', 'run-once', '--now', iso(now)]
 
-    def run_once(self, now: datetime, dbt_bin: str | None = None) -> tuple[int, list[dict]]:
+    def run_once(self, now: datetime, dbt_bin: str | None = None, extra: dict[str, str] | None = None) -> tuple[int, list[dict]]:
         env = {**os.environ, 'PYTHONUTF8': '1', 'PEAKET_ANALYTICS_CLICKHOUSE_HOST': '127.0.0.1', 'PEAKET_ANALYTICS_CLICKHOUSE_PORT': str(self.port),
                'PEAKET_ANALYTICS_CLICKHOUSE_USER': USER, 'PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD': PASSWORD,
                'PEAKET_DBT_BIN': dbt_bin or DBT, 'PEAKET_DBT_PROJECT_DIR': str(DATA), 'PEAKET_CLOSE_INTAKE_DIR': self.intake,
-               'PEAKET_HOLIDAY_CALENDAR_FILE': self.holidays}
+               'PEAKET_HOLIDAY_CALENDAR_FILE': self.holidays, **(extra or {})}
         command = self.image_command(now, dbt_bin) if RUNNER_IMAGE else ['node', str(RUNNER), 'run-once', '--now', iso(now)]
         r = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, encoding='utf-8', timeout=1500)
         lines = [json.loads(l) for l in r.stdout.splitlines() if l.startswith('{')]
@@ -164,6 +166,8 @@ class CloseRunner(unittest.TestCase):
     def stage(self, e: str) -> str:
         return self.q(f"SELECT close_stage FROM gold.fct_event_summary WHERE event_id = '{e}' AND run_id = '{self.current(e)}'")[0][0]
 
+
+class CloseRunner(RunnerStage):
     def test_long_sale_through_r3_and_statement_mismatch(self):
         # 오픈 첫날 L 판매 둘(토스), M 판매 하나(토스)와 M 정산서(판매 대금 100,001 → 1원 차이, A-T9)
         self.sale(L, L_OPEN + timedelta(minutes=5), 'l1', 'S-1', 'TOSS')
@@ -248,6 +252,76 @@ class CloseRunner(unittest.TestCase):
         self.assertEqual(log, [('R0', 'STAGE', 'DONE'), ('R1', 'STAGE', 'FAILED'), ('R1', 'STAGE', 'DONE'), ('R2', 'STAGE', 'DONE'), ('R2', 'DAILY', 'DONE'), ('R2', 'DAILY', 'DONE'), ('R3', 'STAGE', 'DONE')])
         print(f"[F-04-6] L: R0→R1(실패 뒤 다시)→R2→매일(F15 3석, F2 2석 동결)→90일 지움→매일(앞 판에서 3월 날 잇기)→R3 정산서 0원 차이, "
               f"판매 좌석 3·판매 금액 400,000; M: R3 정산서 1원 차이 → quality_failed sales_amount")
+
+
+@unittest.skipIf(RUNNER_IMAGE, '보관 폴더를 호스트에 두므로 이미지로는 돌리지 않는다')
+class EventArchive(RunnerStage):
+    """A-T19(ADR-0726 결정 4): 끝난 회차만 파일로 보관하고, 골드가 사라진 뒤에도 같은 값으로 읽는다"""
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp(prefix='archive-'))
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        # 긴 회차(L)는 이 시험의 끝까지 공연 전이라 보관되지 않는다
+        self.where = {'PEAKET_CLOSE_ARCHIVE_DIR': str(self.folder)}
+
+    def run_at(self, now: datetime) -> tuple[int, list[str]]:
+        code, lines = self.run_once(now, extra=self.where)
+        return code, [i for l in lines if l.get('kind') == 'event-archive' for i in l['eventIds']]
+
+    def load(self, event: str) -> subprocess.CompletedProcess:
+        return subprocess.run(['node', str(RUNNER), 'load-archive', '--event', event], cwd=ROOT, capture_output=True, text=True, encoding='utf-8', timeout=300, env={
+            **os.environ, **self.where, 'PEAKET_ANALYTICS_CLICKHOUSE_HOST': '127.0.0.1', 'PEAKET_ANALYTICS_CLICKHOUSE_PORT': str(self.port),
+            'PEAKET_ANALYTICS_CLICKHOUSE_USER': USER, 'PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD': PASSWORD})
+
+    def snapshot(self) -> dict:
+        return {str(p.relative_to(self.folder)): p.stat().st_mtime_ns for p in self.folder.rglob('*') if p.is_file()}
+
+    def test_archive_then_read_back(self):
+        self.sale(M, M_OPEN + timedelta(minutes=5), 'm1', 'S-1', 'TOSS')
+        self.sale(M, M_OPEN + timedelta(minutes=6), 'm2', 'S-2', 'TOSS')
+        # M은 R3 예정이 3월 6일 10시, R2가 3월 9일 11시라 3월 16일 11시에 굳는다
+        self.assertEqual(self.run_at(datetime(2026, 3, 16, 10, 55, tzinfo=KST)), (0, []))
+        self.assertEqual(self.stage(M), 'R3')
+        self.assertEqual(self.run_at(datetime(2026, 3, 16, 11, 5, tzinfo=KST)), (0, [M]))
+        # 오픈 결과까지만 나온 회차는 굳히지 않는다
+        self.assertEqual(self.stage(L), 'R2')
+        self.assertFalse((self.folder / 'manifest' / f'event_id={L}').exists())
+        written = self.snapshot()
+        self.assertEqual(self.run_at(datetime(2026, 3, 16, 11, 15, tzinfo=KST)), (0, []))
+        self.assertEqual(self.snapshot(), written)
+        self.assertEqual([p for p in written if p.endswith('.tmp')], [])
+
+        manifest = json.loads((self.folder / 'manifest' / f'event_id={M}' / 'manifest.json').read_text(encoding='utf-8'))
+        run = self.current(M)
+        self.assertEqual(manifest['runId'], run)
+        files = {f['table']: f for f in manifest['files']}
+        tables = [t for (t,) in self.q("SELECT table FROM system.columns WHERE database = 'gold' AND name = 'run_id' AND table IN (SELECT name FROM system.tables WHERE database = 'gold' AND engine LIKE '%MergeTree') AND table NOT IN ('current_run', 'close_run_log', 'archive_manifest') ORDER BY table")]
+        self.assertEqual(sorted(files), tables)
+        self.assertEqual(self.q(f"SELECT table_name, rows, sha256 FROM gold.archive_manifest WHERE event_id = '{M}' ORDER BY table_name"), [(t, files[t]['rows'], files[t]['sha256']) for t in tables])
+        self.assertEqual(files['dim_event']['rows'], 1)
+        self.assertGreater(files['fct_sales_daily']['rows'], 0)
+
+        # 골드를 비운 뒤 파일에서 되읽는다. 그 사이 더한 칸은 기본값이다
+        kept = {t: self.q(f"SELECT * FROM gold.{t} WHERE run_id = '{run}' ORDER BY ALL") for t in tables}
+        self.assertEqual({t: len(rows) for t, rows in kept.items()}, {t: f['rows'] for t, f in files.items()})
+        self.ch.command('ALTER TABLE gold.fct_sales_daily ADD COLUMN added_later UInt64')
+        for t in tables:
+            self.ch.command(f"ALTER TABLE gold.{t} DELETE WHERE run_id = '{run}' SETTINGS mutations_sync = 2")
+        self.ch.command('CREATE DATABASE IF NOT EXISTS archive')
+        for _ in range(2):
+            r = self.load(M)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            for t in tables:
+                columns = '* EXCEPT (added_later)' if t == 'fct_sales_daily' else '*'
+                self.assertEqual(self.q(f"SELECT {columns} FROM archive.{t} WHERE run_id = '{run}' ORDER BY ALL"), kept[t], t)
+        self.assertEqual(self.q('SELECT DISTINCT added_later FROM archive.fct_sales_daily'), [(0,)])
+
+        # 바뀐 파일은 싣지 않는다
+        self.ch.command('TRUNCATE TABLE archive.fct_sales_daily')
+        changed = self.folder / files['fct_sales_daily']['path']
+        changed.write_bytes(changed.read_bytes()[:-1] + b'x')
+        self.assertEqual(self.load(M).returncode, 1)
+        self.assertEqual(self.q('SELECT count() FROM archive.fct_sales_daily'), [(0,)])
 
 
 if __name__ == '__main__':

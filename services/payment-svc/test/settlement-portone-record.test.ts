@@ -3,6 +3,7 @@
 // 이 요청은 '콘솔에서 이미 돈이 나갔다'는 말이다. 그래서 성공으로 답했는데 적히지 않는 것과 조용한 거절을 모두 잡는다.
 // 진짜는 Settlements와 메모리 저장소이고, 포트원 플랫폼만 대역 서버다(U-43 ⓑ). 실제 PostgreSQL에서의 겹침은 settlement-release-race.int.test.ts L-10~L-12가 본다.
 import { randomUUID } from 'node:crypto';
+import { PROBLEM_TYPES, type ProblemType } from '@peaket/platform/named-problem';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ManualPortonePayoutGateway, type PayoutBatchRecord, type PayoutSubmitResult, UnavailableTossPayoutGateway } from '../src/modules/settlement/index.js';
 import { PortonePlatformFake } from './support/portone-platform-fake.js';
@@ -29,9 +30,9 @@ const traces = (on: Harness = h) => ({ cases: [...on.store.caseRequests.values()
 const NO_TRACE = { cases: [], alerts: [] };
 const record = (batchId: string, bulkPayoutId: string) => h.settlements.recordPortoneExecution(batchId, bulkPayoutId);
 
-/** settlement §5.3: 안내 글은 다시 지급하지 말라는 것과 볼 곳을 함께 말한다 */
-const refusal = (slug: string) =>
-  expect.objectContaining({ status: 409, slug, title: expect.stringMatching(/^(?=.*다시 지급하지)(?=.*CS 처리함).*$/) });
+/** settlement §5.3: 안내 글(detail)은 다시 지급하지 말라는 것과 볼 곳을 함께 말한다. 제목은 오류 이름마다 하나다(ADR-0723) */
+const refusal = (slug: ProblemType) =>
+  expect.objectContaining({ status: 409, slug, title: PROBLEM_TYPES[slug].title, detail: expect.stringMatching(/^(?=.*다시 지급하지)(?=.*CS 처리함).*$/) });
 /** 대상은 두 ID를 이은 값이다. 묶음 ID만이면 ops에서 이미 열린 잔액 차이 건에 묻힌다(ops-svc test/cs-case-portone-refused.test.ts U-47) */
 const targetOf = (batchId: string, bulkPayoutId: string) => `${batchId}:${bulkPayoutId}`;
 const caseOf = (batchId: string, bulkPayoutId: string, mentions: readonly string[]) =>

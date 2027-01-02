@@ -308,7 +308,7 @@ describe('가드의 테넌트 판정 범위(D-T50 ⑦)', () => {
     expect(r.headers['retry-after']).toBe('25');
     expect(r.headers['cache-control']).toBe('no-store');
     const body = JSON.parse(r.payload) as Record<string, unknown>;
-    expect(body).toMatchObject({ type: 'about:blank', title: 'Too Many Requests', status: 429, instance: '/v1/limit/ping' });
+    expect(body).toMatchObject({ type: 'about:blank', title: 'Too Many Requests', status: 429, instance: expect.stringMatching(/^urn:uuid:[0-9a-f-]{36}$/) });
     expect(body.traceId).toEqual(expect.any(String));
     expect(body.type).not.toContain('peaket.example/problems/');
     // 게이트웨이 429와 같은 about:blank 모양이고 이름 붙은 Problem이 아니다(M9)

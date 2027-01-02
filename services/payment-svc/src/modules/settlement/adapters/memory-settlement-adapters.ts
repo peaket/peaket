@@ -34,7 +34,7 @@ export class MemorySettlementPaymentSource implements SettlementPaymentSource {
 export class MemoryReauthVerifier implements ReauthVerifier {
   constructor(private readonly token = 'test-reauth') {}
   async verify(token: string | undefined, o: { sessionId: string; act: string }): Promise<VerifiedReauth> {
-    if (token !== this.token) throw new SettlementProblem('reauth-required', 403, '다시 인증해 주세요');
+    if (token !== this.token) throw new SettlementProblem('reauth-required');
     return { jti: 'test-jti', accountId: 'test-account', sessionId: o.sessionId, act: o.act, factors: ['password', 'totp', 'passkey'] };
   }
 }
@@ -51,6 +51,6 @@ export class ManualPortonePayoutGateway implements PayoutGateway {
 export class UnavailableTossPayoutGateway implements PayoutGateway {
   readonly pg = 'TOSS' as const;
   async submit(): Promise<PayoutSubmitResult> {
-    throw new SettlementProblem('payout-gateway-unavailable', 503, '토스페이먼츠 지급대행을 아직 시작할 수 없습니다');
+    throw new SettlementProblem('payout-gateway-unavailable', { detail: '토스페이먼츠 지급대행을 아직 시작할 수 없습니다' });
   }
 }

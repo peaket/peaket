@@ -1,14 +1,14 @@
 // F-04-13 FRAUD_ACTION 승인·실행·이의·닫기 응용 서비스(동결 로컬, LCH-270·LCH-280).
 // 정본: docs/features/forensic-replay.md §6.7.4~§6.7.8, docs/features/transfer-refund.md §7.4.
+import { ProblemError } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { parseIfMatch } from '../../admin-accounts/index.js';
 import { addBusinessDays } from '../../cases/index.js';
 import { undeliveredAppealNotices, unaskedTargets, undeliveredTargets } from '../domain/appeal-notice.js';
-import { ACTION_APPROVAL_BUSINESS_DAYS, actionRequestDecision, clearanceCase, type FraudAction, type FraudCancelTarget, type FraudTicketRef } from '../domain/fraud-action.js';
+import { ACTION_APPROVAL_BUSINESS_DAYS, actionRequestDecision, approvalExecutionGuard, clearanceCase, type FraudAction, type FraudCancelTarget, type FraudTicketRef } from '../domain/fraud-action.js';
 import { activeMembers, nextSeqOf, type FraudCaseEventRecord, type FraudCaseRecord, type FraudSnapshotRecord } from '../domain/investigation.js';
 import type { CaseAuditRecord, FraudApprovalRecord, IdempotentWrite } from '../domain/ports.js';
 import { allPriorityGrants, lastActionResultRows, lastActionTargets } from './action-copies.js';
-import { bareProblem } from './bare-problem.js';
 import { writeActionCopies } from './fraud-action-copy-writer.js';
 import { FraudActionDeadlines } from './fraud-action-deadlines.js';
 import { calendarOf, scheduleOf, type FraudActionActor, type FraudActionsDeps, type FraudExecutions } from './fraud-action-deps.js';
@@ -112,11 +112,11 @@ export class FraudActions {
     body: { fraudAction: FraudAction; accountIds: string[]; ticketIds?: string[]; restrictionEndsAt?: string | null; reason: string },
   ): Promise<Record<string, unknown>> {
     const current = await this.d.store.getCase(caseId);
-    if (!current) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');
+    if (!current) throw new ProblemError({ type: 'not-found', detail: '사건을 찾을 수 없습니다' });
     const replayed = await this.#findReplay(idem);
     if (replayed) return replayed.result as Record<string, unknown>;
-    if (body.fraudAction === 'CANCEL_TICKETS' && !this.d.tickets) throw bareProblem('dependency-unavailable', 503, '티켓 조회 경로가 조립되지 않았습니다');
-    if (body.fraudAction !== 'CANCEL_TICKETS' && !this.d.restrictions) throw bareProblem('dependency-unavailable', 503, '이용 제한 경로가 조립되지 않았습니다');
+    if (body.fraudAction === 'CANCEL_TICKETS' && !this.d.tickets) throw new ProblemError({ type: 'dependency-unavailable', detail: '티켓 조회 경로가 조립되지 않았습니다' });
+    if (body.fraudAction !== 'CANCEL_TICKETS' && !this.d.restrictions) throw new ProblemError({ type: 'dependency-unavailable', detail: '이용 제한 경로가 조립되지 않았습니다' });
     const open = current.approvalId ? await this.d.approvals.get(current.approvalId) : null;
     const restricted = this.d.restrictions ? await this.d.restrictions.activeForCase(caseId) : [];
     const tickets = body.fraudAction === 'CANCEL_TICKETS' ? await (this.d.tickets?.listForAction({ eventId: current.eventId, payerAccountIds: body.accountIds }) ?? Promise.resolve([])) : [];
@@ -177,8 +177,8 @@ export class FraudActions {
   /** 같은 멱등 키로 이미 끝낸 결과. 처음 온 요청이면 null */
   async #findReplay(idem: IdempotentWrite): Promise<{ result: unknown } | null> {
     const found = await this.d.store.findIdempotent(idem);
-    if (found.kind === 'reused') throw bareProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
-    if (found.kind === 'in_progress') throw bareProblem('idempotency-request-in-progress', 409, '같은 요청을 처리 중입니다');
+    if (found.kind === 'reused') throw new ProblemError({ type: 'idempotency-key-reused' });
+    if (found.kind === 'in_progress') throw new ProblemError({ type: 'idempotency-request-in-progress', detail: '같은 요청을 처리 중입니다' });
     return found.kind === 'replay' ? { result: found.result } : null;
   }
 
@@ -198,14 +198,14 @@ export class FraudActions {
     idem?: IdempotentWrite,
   ): Promise<{ view: Record<string, unknown>; version: number }> {
     const current = await this.d.store.getCase(caseId);
-    if (!current) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');
+    if (!current) throw new ProblemError({ type: 'not-found', detail: '사건을 찾을 수 없습니다' });
     if (idem) {
       const replayed = await this.#findReplay(idem);
       if (replayed) return replayed.result as { view: Record<string, unknown>; version: number };
     }
     const version = parseIfMatch(ifMatch);
-    if (version === null) throw bareProblem('precondition-required', 428, 'If-Match가 필요합니다');
-    if (version !== current.version) throw bareProblem('precondition-failed', 412, '다른 곳에서 먼저 고쳤습니다');
+    if (version === null) throw new ProblemError({ type: 'precondition-required', detail: 'If-Match가 필요합니다' });
+    if (version !== current.version) throw new ProblemError({ type: 'precondition-failed', detail: '다른 곳에서 먼저 고쳤습니다' });
     const nowMs = this.d.now();
     const r = domainRule(() => clearanceCase({ case: current, nowMs, reason: body.reason, outcomeLabel: body.outcomeLabel }));
     await releaseLocks(this.d, caseId, current.eventId, r.lockReleases, actor.accountId, 'CASE_CLEARED');
@@ -214,7 +214,7 @@ export class FraudActions {
     const outcome = await this.d.store.updateCase(r.next, current.version, r.events, { audit, ...(idem ? { idem, result } : {}) });
     if (!outcome.ok) {
       await relock(this.d, current, r.lockReleases, actor.accountId);
-      throw bareProblem('precondition-failed', 412, '다른 곳에서 먼저 고쳤습니다');
+      throw new ProblemError({ type: 'precondition-failed', detail: '다른 곳에서 먼저 고쳤습니다' });
     }
     if (body.outcomeLabel === 'HUMAN') {
       const accountIds = activeMembers(r.next).map((m) => m.accountId);
@@ -245,14 +245,14 @@ export class FraudActions {
 
   async getApproval(approvalId: string, actor: FraudActionActor & { accountId: string }): Promise<Record<string, unknown>> {
     const r = await this.d.approvals.get(approvalId);
-    if (!r) throw bareProblem('not-found', 404, '승인 업무를 찾을 수 없습니다');
+    if (!r) throw new ProblemError({ type: 'not-found', detail: '승인 업무를 찾을 수 없습니다' });
     if (actor.accountId !== r.requestedBy) {
       const eligible = await this.approvers.eligible(actor.accountId, actor.role);
-      if (!eligible) throw bareProblem('not-found', 404, '승인 업무를 찾을 수 없습니다');
+      if (!eligible) throw new ProblemError({ type: 'not-found', detail: '승인 업무를 찾을 수 없습니다' });
       await this.d.approvals.recordSummaryView({ approvalId, adminAccountId: actor.accountId, nowMs: this.d.now() });
     }
     const c = await this.d.store.getCase(r.caseId);
-    if (!c) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');
+    if (!c) throw new ProblemError({ type: 'not-found', detail: '사건을 찾을 수 없습니다' });
     const viewedAt = await this.d.approvals.summaryViewedAt({ approvalId, adminAccountId: actor.accountId });
     const view = await this.views.approvalView(r, c);
     await this.d.access?.record({ accountId: actor.accountId, role: actor.role ?? 'viewer', action: 'APPROVAL_SUMMARY', caseId: c.caseId, eventId: c.eventId, rows: c.members.filter((m) => m.removedAtMs === null).length, detail: { approvalId }, outcome: 'ALLOWED' });
@@ -285,7 +285,7 @@ export class FraudActions {
   ): Promise<Record<string, unknown>> {
     const nowMs = this.d.now();
     const { r, c } = await approvalWithCase(this.d, requestedId);
-    if (r.action === 'CANCEL_TICKETS' && nowMs >= c.cancelDeadlineAtMs) throw bareProblem('cancel-deadline-passed', 409, '취소 마감이 지났습니다');
+    domainRule(() => approvalExecutionGuard({ action: r.action, nowMs, cancelDeadlineAtMs: c.cancelDeadlineAtMs, status: r.status }));
     await this.closing.assertDecidable(r, c, nowMs);
     await this.approvers.assertReauthenticated(actor, reauthToken);
     await this.approvers.assertEligibleApprover(r, c, actor);
@@ -310,7 +310,7 @@ export class FraudActions {
       nowMs,
       ...(restriction ? { executionDueAtMs: addBusinessDays(calendarOf(this.d), nowMs, RESTRICTION_EXECUTION_BUSINESS_DAYS) } : {}),
     });
-    if (!claim.ok) throw bareProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
+    if (!claim.ok) throw new ProblemError({ type: 'approval-not-pending' });
   }
 
   /** 두 곳 반영을 기다리는 예매 제한 승인을 마무리한다(작업 워커가 dispatchRestrictions 뒤에 부른다, ADR-0422 결정 1) */

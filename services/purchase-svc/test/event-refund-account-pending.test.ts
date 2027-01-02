@@ -293,6 +293,6 @@ describe('P-T72 시작 조립(글 읽기, 자주 놓친 결함 \'시작 파일 �
     expect(start).toMatch(/refundPayments\??\.useMethodBreaker\(depositBreaker\)/);
   });
   test('P-T72 relay-app.ts는 ops 주소가 있으면 마감 뒤 환급 실행기에 HttpRefundAccountNotice를 내부 토큰과 함께 꽂는다', () => {
-    expect(read('../src/relay-app.ts')).toMatch(/accountNotice:\s*new HttpRefundAccountNotice\(opsClient,\s*o\.env\?\.PEAKET_INTERNAL_TOKEN\)/);
+    expect(read('../src/relay-app.ts')).toMatch(/accountNotice:\s*new HttpRefundAccountNotice\(opsClient,\s*o\.env\?\.PEAKET_INTERNAL_TOKEN,\s*caseEventOf\)/);
   });
 });

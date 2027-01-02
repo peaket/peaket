@@ -220,7 +220,7 @@ test('F-03-4 T12 ①-2 dry-run은 재인증·멱등 키 없이 접수와 같은 
   const m = await modules();
   const { dryRunView } = await import('../../../entities/command/model/dry-run.ts');
   const { api } = server();
-  api.on('POST', '/v1/ops/command-dry-runs', [() => json(200, dryRunPgFallback()), () => problem(422, 'command-out-of-range', { detail: 'admissionTargetMax' })]);
+  api.on('POST', '/v1/ops/command-dry-runs', [() => json(200, dryRunPgFallback()), () => problem(422, 'command-out-of-range', { limit: 'admissionTargetMax' })]);
   const a = m.createCommandActions({ role: 'commander', layout: 'desktop', reauth: dialog(m.requestReauth).fn });
   const ok = await a.dryRun(pgDraft());
   assert.deepEqual(ok, { kind: 'ok', view: dryRunView(dryRunPgFallback()) });

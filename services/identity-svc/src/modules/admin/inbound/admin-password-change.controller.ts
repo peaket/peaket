@@ -63,7 +63,7 @@ export class AdminPasswordChangeController {
     } catch (e) {
       recordAdminSecurity({ event: 'PASSWORD_CHANGE' }, me, req, 'unavailable');
       if (isUnavailable(e)) {
-        throw new ProblemError({ type: 'admin-login-unavailable', status: 503, title: '잠시 뒤 다시 시도해 주세요', retryAfterSeconds: RETRY_AFTER_S });
+        throw new ProblemError({ type: 'admin-login-unavailable', retryAfterSeconds: RETRY_AFTER_S });
       }
       throw e;
     }
@@ -74,21 +74,21 @@ export class AdminPasswordChangeController {
         if (o.accessToken && o.absoluteExpiresAt) this.#setAccessCookie(aud, o.accessToken, o.absoluteExpiresAt, reply);
         return;
       case 'CURRENT_INVALID':
-        throw new ProblemError({ type: 'current-password-invalid', status: 422, title: '지금 비밀번호가 맞지 않습니다', normalBranch: true });
+        throw new ProblemError({ type: 'current-password-invalid', normalBranch: true });
       case 'REJECTED':
-        throw new ProblemError({ type: 'password-rejected', status: 422, title: '쓸 수 없는 비밀번호입니다', detail: REJECTION_TEXT[o.reason], normalBranch: true, extensions: { reason: o.reason, advice: PASSWORD_ADVICE } });
+        throw new ProblemError({ type: 'password-rejected', detail: REJECTION_TEXT[o.reason], normalBranch: true, extensions: { reason: o.reason, advice: PASSWORD_ADVICE } });
       case 'LOCKED':
-        throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }), extensions: { lock: 'TIMED', ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }) } });
+        throw new ProblemError({ type: 'admin-account-locked', normalBranch: true, ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }), extensions: { lock: 'TIMED', ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }) } });
       case 'PROTECTED':
-        throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, extensions: { lock: 'PROTECT' } });
+        throw new ProblemError({ type: 'admin-account-locked', normalBranch: true, extensions: { lock: 'PROTECT' } });
       case 'NOT_FOUND':
-        throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+        throw new ProblemError({ type: 'not-found' });
       case 'SESSION_INVALID':
         // 가드의 신원 401과 같다(RFC 9110 §15.5.2)
         void reply.header('www-authenticate', COOKIE_CHALLENGE);
         throw new UnauthorizedException();
       case 'BUSY':
-        throw new ProblemError({ type: 'admin-login-busy', status: 429, title: '잠시 뒤 다시 시도해 주세요', normalBranch: true, retryAfterSeconds: 1 });
+        throw new ProblemError({ type: 'admin-login-busy', normalBranch: true, retryAfterSeconds: 1 });
     }
   }
 

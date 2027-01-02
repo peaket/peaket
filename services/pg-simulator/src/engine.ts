@@ -624,6 +624,13 @@ export class PgSimulatorEngine {
     return { status: 200, body: this.view(p) };
   }
 
+  /** 입금을 기다리는 가상계좌 결제(만든 차례). 사람이 입금을 흉내 낼 때 고른다 */
+  depositsWaiting(): Array<Record<string, unknown>> {
+    return [...this.payments.values()]
+      .filter((p) => p.status === 'WAITING_FOR_DEPOSIT')
+      .map((p) => ({ paymentKey: p.paymentKey, orderId: p.orderId, orderName: p.orderName, amount: p.amount, bankCode: p.virtualAccount?.bankCode ?? null, accountNumber: p.virtualAccount?.accountNumber ?? null }));
+  }
+
   /** 입금을 흉내 낸다: 입금 대기면 DONE으로 바꾸고 입금 통보 본문을 쌓는다. 없는 결제는 404, 입금 대기가 아니면 400이다 */
   deposit(paymentKey: string): SimResponse {
     const p = this.payments.get(paymentKey);

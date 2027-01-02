@@ -18,7 +18,7 @@ const identity = new FakeIdentity();
 /** 재인증 대역: 토큰 값이 계정 ID다(성공). 'wrong'은 다른 계정, 그 밖의 실패는 403 reauth-required다 */
 const reauth: NoticeTemplateReauth = {
   async verify(token) {
-    if (!token || token === 'expired') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (!token || token === 'expired') throw new ProblemError({ type: 'reauth-required' });
     return { accountId: token === 'wrong' ? randomUUID() : token, factors: ['passkey'] };
   },
 };

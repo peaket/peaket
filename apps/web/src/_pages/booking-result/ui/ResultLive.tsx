@@ -63,7 +63,8 @@ function OrderLink({ href }: { href: string }) {
   );
 }
 
-function BookingNo({ no }: { no: string }) {
+function BookingNo({ no }: { no: string | undefined }) {
+  if (no === undefined) return null;
   return (
     <dl className="kv">
       <dt>예매번호</dt>
@@ -72,8 +73,7 @@ function BookingNo({ no }: { no: string }) {
   );
 }
 
-/** 주문 조회 API가 없어 주문 ID를 예매번호로 보인다(ADR-0230 결정 3) */
-function Confirmed({ orderId, head, tickets }: { orderId: string; head: Head | null; tickets: readonly TicketLine[] }) {
+function Confirmed({ bookingNumber, head, tickets }: { bookingNumber: string | undefined; head: Head | null; tickets: readonly TicketLine[] }) {
   const seller = head?.seller;
   return (
     <>
@@ -90,15 +90,17 @@ function Confirmed({ orderId, head, tickets }: { orderId: string; head: Head | n
             발권됨
           </span>
         </div>
-        <div className="card-flat row gap-3 px-3.5 py-3 md:gap-4 md:px-4">
-          <div className="col grow" style={{ gap: 2 }}>
-            <span className="t-xs muted">예매번호</span>
-            <span className="mono fw-b" style={{ wordBreak: 'break-all' }}>
-              {orderId}
-            </span>
+        {bookingNumber ? (
+          <div className="card-flat row gap-3 px-3.5 py-3 md:gap-4 md:px-4">
+            <div className="col grow" style={{ gap: 2 }}>
+              <span className="t-xs muted">예매번호</span>
+              <span className="mono fw-b" style={{ wordBreak: 'break-all' }}>
+                {bookingNumber}
+              </span>
+            </div>
+            <CopyButton text={bookingNumber} label="복사" ariaLabel={`예매번호 ${bookingNumber} 복사`} done="예매번호를 복사했습니다" />
           </div>
-          <CopyButton text={orderId} label="복사" ariaLabel={`예매번호 ${orderId} 복사`} done="예매번호를 복사했습니다" />
-        </div>
+        ) : null}
         {tickets.length > 0 ? (
           <div className="col" style={{ gap: 8 }}>
             <h2 className="eyebrow">발권한 티켓 {tickets.length}매</h2>
@@ -173,7 +175,7 @@ function Confirmed({ orderId, head, tickets }: { orderId: string; head: Head | n
   );
 }
 
-function Body({ value, ctx, orderId, head, tickets, eventId }: { value: string; ctx: ResultContext; orderId: string; head: Head | null; tickets: readonly TicketLine[]; eventId: string }) {
+function Body({ value, ctx, orderId, bookingNumber, head, tickets, eventId }: { value: string; ctx: ResultContext; orderId: string; bookingNumber: string | undefined; head: Head | null; tickets: readonly TicketLine[]; eventId: string }) {
   const seatsHref = `/booking/${encodeURIComponent(eventId)}/seats`;
   const queueHref = `/queue/${encodeURIComponent(eventId)}`;
   const ordersHref = `/my/orders/${encodeURIComponent(orderId)}`;
@@ -192,7 +194,7 @@ function Body({ value, ctx, orderId, head, tickets, eventId }: { value: string; 
   );
   switch (value) {
     case 'confirmed':
-      return <Confirmed orderId={orderId} head={head} tickets={tickets} />;
+      return <Confirmed bookingNumber={bookingNumber} head={head} tickets={tickets} />;
     case 'checking':
       return center('ck-h', 'is-primary', 'ic-clock', '결제 확인 중', 'status', <p className="t-sm muted">결제 접수 후 확정까지 몇 초가 걸립니다</p>, <Indeterminate label="결제 확인 중" />, TOP_WAIT);
     case 'checkingLong':
@@ -222,7 +224,7 @@ function Body({ value, ctx, orderId, head, tickets, eventId }: { value: string; 
         <p className="t-md">티켓을 발급하고 있습니다. 발급되면 알림으로 알려 드립니다</p>,
         <>
           <Indeterminate label="티켓 발급 중" />
-          <BookingNo no={orderId} />
+          <BookingNo no={bookingNumber} />
           <OrderLink href={ordersHref} />
         </>,
       );
@@ -241,7 +243,7 @@ function Body({ value, ctx, orderId, head, tickets, eventId }: { value: string; 
               <div className="banner-body fw-b">확인 중이며 중복 청구는 발생하지 않습니다</div>
             </div>
           )}
-          <BookingNo no={orderId} />
+          <BookingNo no={bookingNumber} />
           <OrderLink href={ordersHref} />
         </>,
       );
@@ -266,7 +268,7 @@ function Body({ value, ctx, orderId, head, tickets, eventId }: { value: string; 
         'alert',
         null,
         <>
-          <BookingNo no={orderId} />
+          <BookingNo no={bookingNumber} />
           <OrderLink href={ordersHref} />
         </>,
       );
@@ -287,8 +289,12 @@ function Body({ value, ctx, orderId, head, tickets, eventId }: { value: string; 
             <dd>{line}</dd>
             <dt>입금 기한</dt>
             <dd>{a?.dueAt ? new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(a.dueAt)) : ''}</dd>
-            <dt>예매번호</dt>
-            <dd className="mono">{orderId}</dd>
+            {bookingNumber ? (
+              <>
+                <dt>예매번호</dt>
+                <dd className="mono">{bookingNumber}</dd>
+              </>
+            ) : null}
           </dl>
           {accountNumber ? <CopyButton className="btn btn-outline btn-block" text={accountNumber} label="계좌 복사" ariaLabel="가상계좌 번호 복사" done="계좌번호를 복사했습니다" /> : <p className="t-sm">계좌번호를 표시할 수 없습니다. 예매·주문 내역에서 결제 상태를 확인하거나 고객센터에 문의해 주세요</p>}
           <p className="t-sm muted">기한이 지나면 주문이 취소되고 좌석이 풀립니다</p>
@@ -366,6 +372,11 @@ const clearPurchase = (eventId: string, orderId: string, all: boolean) => {
 const loadEvent = async (eventId: string) => (await import('@/shared/api/public-event')).latePublicEvent(eventId);
 const loadIssued = async (eventId: string) => (await import('@/entities/ticket/browser')).lateIssuedTickets(eventId);
 
+const loadBookingNumber = async (orderId: string) => (await import('@/entities/order/browser')).lateBookingNumber(orderId);
+
+/** 예매번호를 보이는 결과. 아직 확인 중이거나 좌석이 풀린 결과에서는 묻지 않는다 */
+const NUMBERED = new Set(['confirmed', 'issuing', 'unknown', 'compensated', 'awaitingDeposit']);
+
 const headOf = ({ title, placeName, seller }: EventPublicSummary): Head => ({ title: title ?? '결제 결과', subtitle: placeName ?? '', ...(seller ? { seller: seller as Seller } : {}) });
 
 export function ResultLive({ eventId }: { eventId: string }) {
@@ -373,6 +384,8 @@ export function ResultLive({ eventId }: { eventId: string }) {
   const [orderId, setOrderId] = useState('');
   const event = useLateQuery(eventId, orderId ? loadEvent : null);
   const head = event.status === 'ready' ? headOf(event.data) : null;
+  const number = useLateQuery(orderId, orderId && NUMBERED.has(snap.value) ? loadBookingNumber : null);
+  const bookingNumber = number.status === 'ready' ? number.data : undefined;
   // 확정이면 발권한 티켓을 보인다(받지 못해도 마이 티켓 링크로 볼 수 있다)
   const issued = useLateQuery(eventId, snap.value === 'confirmed' ? loadIssued : null);
   const tickets = issued.status === 'ready' ? issued.data.flatMap(({ ticketId, seatLabel, gateZone }): TicketLine[] => (ticketId ? [{ ticketId, seatLabel, gateZone }] : [])) : [];
@@ -431,7 +444,7 @@ export function ResultLive({ eventId }: { eventId: string }) {
       <main className="page-main" id="main" tabIndex={-1}>
         <div className="w-full px-4 pt-6 pb-10 md:px-6 md:pt-8 md:pb-12 lg:px-8">
           <div className="col mx-auto w-full max-w-[560px]" style={{ gap: 20 }}>
-            <Body value={value} ctx={snap.ctx} orderId={orderId} head={head} tickets={tickets} eventId={eventId} />
+            <Body value={value} ctx={snap.ctx} orderId={orderId} bookingNumber={bookingNumber} head={head} tickets={tickets} eventId={eventId} />
           </div>
         </div>
       </main>

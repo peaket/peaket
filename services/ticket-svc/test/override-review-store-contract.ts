@@ -35,8 +35,8 @@ export function overrideReviewStoreContract(name: string, world: () => OverrideR
       await world().close(eventId, NOW + HOUR);
       const late = await pass(eventId, randomUUID(), NOW + 3 * HOUR);
       expect(await pendingOf([early, late])).toEqual([
-        { flagId: early, category: 'OVERRIDE_REVIEW', dueBaseAtMs: NOW + HOUR },
-        { flagId: late, category: 'OVERRIDE_REVIEW', dueBaseAtMs: NOW + 3 * HOUR },
+        { flagId: early, eventId, category: 'OVERRIDE_REVIEW', dueBaseAtMs: NOW + HOUR },
+        { flagId: late, eventId, category: 'OVERRIDE_REVIEW', dueBaseAtMs: NOW + 3 * HOUR },
       ]);
       await world().store.markFlagCaseOpened(early, NOW + 4 * HOUR);
       expect((await pendingOf([early, late])).map((c) => c.flagId)).toEqual([late]);

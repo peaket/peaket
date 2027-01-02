@@ -15,6 +15,23 @@ const PROBE_AROUND_OPEN_MS = 60 * MINUTE_MS;
 const ONSALE_LOOKBACK_MS = 60 * MINUTE_MS;
 const ONSALE_LOOKAHEAD_MS = 90 * MINUTE_MS;
 
+/** 일부러 실패로 낼 수 있는 점검과 그때 내는 줄(dev-nogo.mjs). 실제 값 대신 이것을 낸다 */
+export const READINESS_FAULTS = Object.freeze({
+  redis: { title: '대기열 저장소', lines: () => [line('redis_up', { instance: 'valkey' }, 0)] },
+  postgres: { title: '데이터베이스', lines: () => [line('pg_up', { instance: 'postgres' }, 0)] },
+  kafka: { title: '메시지 저장소', lines: () => [line('kafka_server_replicamanager_underminisrpartitioncount', {}, 1)] },
+  deployments: { title: '진행 중인 배포', lines: (nowMs) => [line('freeze_rollouts_in_progress', {}, 1), line('freeze_guard_last_check_timestamp_seconds', {}, Math.floor(nowMs / 1000))] },
+  signingKeys: { title: '인증서·서명 키', lines: () => [line('peaket_local_signing_keys_ready', {}, 0)] },
+  alertInbox: { title: '온콜 호출 시험', lines: () => [line('peaket_local_alert_inbox_ready', {}, 0)] },
+});
+
+/** 파일에 적힌 점검만 실패를 내게 바꾼다. 파일이 없으면 모두 실제로 잰다 @param {() => readonly string[]} faults */
+export function withFaults(measures, faults, now = Date.now) {
+  return Object.fromEntries(
+    Object.entries(measures).map(([name, measure]) => [name, async () => (faults().includes(name) ? READINESS_FAULTS[name].lines(now()) : measure())]),
+  );
+}
+
 const line = (name, labels, value) => {
   const text = Object.entries(labels)
     .map(([k, v]) => `${k}="${v}"`)

@@ -214,12 +214,12 @@ describe('support 소명 제출', () => {
 
   test('R-T32 ⑥ ops 404·409·503은 삼키지 않고 같은 상태로 팬에게 전하며 소명을 저장하지 않는다', async () => {
     const me = randomUUID();
-    targets.failure = new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다', detail: '소명 대상을 찾을 수 없습니다' });
+    targets.failure = new ProblemError({ type: 'not-found', detail: '소명 대상을 찾을 수 없습니다' });
     const missing = await submit(me, { kind: 'RESTRICTION', targetId: 'restriction-1', body: '사정이 있습니다' });
     expect(missing.statusCode).toBe(404);
     expect(json(missing).type).toContain('not-found');
 
-    targets.failure = new ProblemError({ type: 'appeal-state-invalid', status: 409, title: '지금 상태에서는 소명을 낼 수 없습니다' });
+    targets.failure = new ProblemError({ type: 'appeal-state-invalid' });
     const conflict = await submit(me, { kind: 'RESTRICTION', targetId: 'restriction-1', body: '사정이 있습니다' });
     expect(conflict.statusCode).toBe(409);
     expect(json(conflict).type).toContain('appeal-state-invalid');

@@ -25,10 +25,13 @@ redis:
       cluster: session-cache
       keys: ['~web:*']
       commands: ['+get', '+set', '+mget']
+    # core-svc와 그 릴레이의 연결 하나: 선예매 명단 사본(elig·eligv)과 회차 판매 설정 사본(cfg·epoch·입장 대상 목록),
+    # 재인증 토큰의 한 번 쓰기 기록(reauth:jti, docs/data.md §3)을 쓴다.
+    # 권한이 모자라면 판매 승인이 끝나지 않는다. 스크립트 안의 명령도 이 목록으로 검사된다
     - name: core-eligibility
       cluster: queue
-      keys: ['~q:{event:*}:elig:*', '~q:{event:*}:eligv:*']
-      commands: ['+sadd', '+srem', '+del', '+unlink', '+rename', '+expire', '+pexpire', '+pexpireat', '+eval', '+get', '+set', '+exists']
+      keys: ['~q:{event:*}:elig:*', '~q:{event:*}:eligv:*', '~q:{event:*}:cfg', '~q:{event:*}:epoch', '~q:{admission}:events', '~reauth:jti:*']
+      commands: ['+sadd', '+srem', '+del', '+unlink', '+rename', '+expire', '+pexpire', '+pexpireat', '+eval', '+get', '+set', '+exists', '+evalsha', '+hget', '+hset', '+hgetall', '+pexpiretime', '+zadd', '+cluster|myid', '+cluster|info']
     - name: ops-reader
       cluster: queue
       keys: ['~q:*']
@@ -241,6 +244,8 @@ schemaRegistry:
 pgbouncer:
   version: '1.26.1'
   poolMode: transaction
+  # 복제 하나가 받는 앱 연결 [가정]. 적지 않으면 PgBouncer 기본값 100이라 purchase-svc 파드 하나(126개)도 다 받지 못한다(docs/data.md §1.1)
+  maxClientConn: 3000
   maxPreparedStatements: 200
   queryWaitTimeoutSeconds: 5
   idleTransactionTimeoutSeconds: 15

@@ -258,4 +258,39 @@ test.describe(() => {
     expect(devices.devices).toHaveLength(3);
     await expect(dialog).toHaveCount(0);
   });
+
+  // 입장이 시작된 뒤에는 서버가 기기를 저절로 잇지 않는다. 표마다 이어진 키(admissionKeyId)가 QR을 그릴지를 정한다(ADR-0685)
+  const OPEN = { [LIVE]: () => HttpResponse.json(eventSummary({ eventId: LIVE, title: 'LUMEN 콘서트 2026 서울', isEntryOpen: true })) };
+  const ticketBoundTo = (id, keyIdOf) => () => HttpResponse.json({ items: [walletTicket({ ticketId: id, eventId: LIVE, admissionKeyId: keyIdOf() })], nextCursor: null });
+
+  test('O-T52 ⑥ 기본 폭: 입장이 시작된 뒤 이 기기에 이어진 표는 예비 기기에서도 QR이 나온다(ADR-0685)', async ({ page, context }) => {
+    const id = ticketIdV7();
+    let devices;
+    const mine = () => devices.devices.find((d) => d.name !== 'Safari · iPhone')?.keyId ?? null;
+    ({ devices } = await fanApi(context, { tickets: [ticketBoundTo(id, () => mine())], events: OPEN, devices: [otherDevice('Safari · iPhone', true)] }));
+    await page.goto(`${WEB}/my/tickets`);
+    await expect.poll(() => devices.posts.length, { message: '이 기기가 등록되지 않았다' }).toBeGreaterThan(0);
+    await page.reload();
+    await expect(qrOf(page, id)).toBeVisible();
+    expect(devices.devices.find((d) => d.keyId === mine()).active).toBe(false);
+  });
+
+  test('O-T52 ⑥ 기본 폭: 입장이 시작된 뒤 이어진 기기가 없는 표는 활성 기기에서도 QR 대신 다시 로그인하라고 한다(ADR-0685)', async ({ page, context }) => {
+    const id = ticketIdV7();
+    const { devices } = await fanApi(context, { tickets: [ticketBoundTo(id, () => null)], events: OPEN });
+    await page.goto(`${WEB}/my/tickets`);
+    await expect(page.getByText('다시 로그인하면 이 기기에서 입장 QR이 열립니다')).toBeVisible();
+    await expect(page.getByRole('button', { name: '다시 로그인하고 QR 열기' })).toBeVisible();
+    await expect(anyQr(page)).toHaveCount(0);
+    expect(devices.devices.map((d) => d.active)).toEqual([true]);
+  });
+
+  test('O-T52 ⑥ 기본 폭: 입장이 시작된 뒤 다른 기기에 이어진 표는 QR 대신 현장 부스로 안내한다(ADR-0685)', async ({ page, context }) => {
+    const id = ticketIdV7();
+    await fanApi(context, { tickets: [ticketBoundTo(id, () => 'BBBBBBBBBBB')], events: OPEN });
+    await page.goto(`${WEB}/my/tickets`);
+    await expect(page.getByText('이 티켓의 입장 QR은 다른 기기에서 열립니다')).toBeVisible();
+    await expect(page.getByRole('link', { name: '현장 부스에서 다시 받기' })).toHaveAttribute('href', `/my/tickets/${id}/reissue`);
+    await expect(anyQr(page)).toHaveCount(0);
+  });
 });

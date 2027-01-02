@@ -22,7 +22,7 @@ export interface ShopProductPageView {
   nextCursor: string | null;
 }
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+const notFound = () => new ProblemError({ type: 'not-found' });
 
 export class ShopProducts {
   constructor(private readonly d: ShopProductsDeps) {}

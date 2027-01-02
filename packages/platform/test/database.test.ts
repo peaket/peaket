@@ -3,8 +3,8 @@ import 'reflect-metadata';
 import net from 'node:net';
 import { Controller, Get, Module } from '@nestjs/common';
 import { DrizzleQueryError } from 'drizzle-orm';
-import { describe, expect, test } from 'vitest';
-import { ProblemError, Roles, createDatabase, createService, fakeClock } from '../src/index.js';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { ProblemError, Readiness, Roles, type Database, createDatabase, createService, fakeClock, startPoolWarming } from '../src/index.js';
 import { collector } from './fixture.js';
 
 describe('DB 설정', () => {
@@ -139,5 +139,73 @@ describe('DB 설정', () => {
     } finally {
       await svc.close();
     }
+  });
+});
+
+describe('풀 데우기(ADR-0725)', () => {
+  afterEach(() => void vi.useRealTimers());
+
+  /** node-postgres 풀 자리. 연결 수만 세고, isDown이면 새 연결을 맺지 못한다 */
+  function poolStand(max = 10) {
+    const pool = {
+      options: { max },
+      totalCount: 0,
+      idleCount: 0,
+      isDown: false,
+      connect: async () => {
+        if (pool.idleCount > 0) pool.idleCount -= 1;
+        else if (pool.isDown) throw new Error('ECONNREFUSED');
+        else pool.totalCount += 1;
+        return { release: () => void (pool.idleCount += 1) };
+      },
+    };
+    return { pool, database: { pool } as unknown as Pick<Database, 'pool'> };
+  }
+
+  test('ADR0725_다 채우기 전에는 준비 상태가 아니고, DB가 돌아오면 1초 안에 채워 준비된다. 이어진 실패는 한 번만 알린다', async () => {
+    vi.useFakeTimers();
+    const { pool, database } = poolStand();
+    pool.isDown = true;
+    const readiness = new Readiness();
+    const errors: unknown[] = [];
+    const warming = startPoolWarming({ database, count: 4, readiness: { readiness, task: 'hot-db-pool' }, onError: (e) => errors.push(e) });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(readiness.pending()).toEqual(['hot-db-pool']);
+    expect(errors).toHaveLength(1);
+
+    pool.isDown = false;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect([readiness.isReady(), pool.totalCount, pool.idleCount]).toEqual([true, 4, 4]);
+    warming.stop();
+  });
+
+  test('ADR0725_연결이 줄면 다음 주기에 채우고, 그동안 DB가 끊겨도 준비 상태를 내리지 않으며, 멈춘 뒤에는 채우지 않는다', async () => {
+    vi.useFakeTimers();
+    const { pool, database } = poolStand();
+    const readiness = new Readiness();
+    const errors: unknown[] = [];
+    const warming = startPoolWarming({ database, count: 4, readiness: { readiness, task: 'hot-db-pool' }, onError: (e) => errors.push(e) });
+    await vi.advanceTimersByTimeAsync(0);
+    Object.assign(pool, { totalCount: 1, idleCount: 1, isDown: true });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect([readiness.isReady(), errors.length]).toEqual([true, 1]);
+    pool.isDown = false;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect([pool.totalCount, pool.idleCount]).toEqual([4, 4]);
+
+    warming.stop();
+    Object.assign(pool, { totalCount: 0, idleCount: 0 });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(pool.totalCount).toBe(0);
+  });
+
+  test('ADR0725_요청이 연결을 쓰고 있어도 정한 수만 채우고 풀의 상한을 넘기지 않는다', async () => {
+    vi.useFakeTimers();
+    const { pool, database } = poolStand(3);
+    Object.assign(pool, { totalCount: 2, idleCount: 0 });
+    const warming = startPoolWarming({ database, count: 4, onError: (e) => expect.unreachable(String(e)) });
+    await vi.advanceTimersByTimeAsync(0);
+    expect([pool.totalCount, pool.idleCount]).toEqual([3, 1]);
+    warming.stop();
   });
 });

@@ -1,0 +1,86 @@
+# ASN 분류표 만들기 CronJob(ADR-0726, docs/features/bot-defense.md §3.1). 하루 한 번 데이터센터·프록시 번호 목록을 받아 분류표 한 판을 버킷에 쓴다.
+# 목록을 받지 못하거나 이상하면 앞 판이 그대로 남고 작업이 실패한다. 7일 넘게 새 판이 없으면 경보 asn_table_stale이 울린다.
+# T4 전에는 suspend: true다. 이미지 다이제스트, 버킷과 쓰기 역할, 목록 주소와 그 주소로 나가는 통신이 준비되면 푼다(deploy/jobs/README.md).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: asn-table-build
+  labels:
+    app.kubernetes.io/name: asn-table-build
+    app.kubernetes.io/part-of: peaket
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: asn-table-build
+  labels:
+    app.kubernetes.io/name: asn-table-build
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 매일 18:00 UTC = 03:00 KST [가정]. 오픈이 없는 때다
+  schedule: "0 18 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 2700
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: asn-table-build
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: OnFailure
+          # S3 쓰기 역할은 이 서비스 계정에 Pod Identity로 붙인다. Kubernetes API는 쓰지 않는다.
+          serviceAccountName: asn-table-build
+          automountServiceAccountToken: false
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: build
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288).
+              image: ghcr.io/peaket/trust-svc:0.1.0
+              imagePullPolicy: IfNotPresent
+              command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/jobs/asn-table-build.js"]
+              env:
+                # Kyverno peaket-pod-baseline은 PEAKET_ENV를 env에 직접 둔 값으로 본다.
+                - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: trust-svc }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                - { name: AWS_REGION, value: ap-northeast-2 }
+                # 새 판을 쓰는 버킷. trust-svc와 queue-svc가 같은 이름으로 읽는다
+                - { name: PEAKET_ASN_TABLE_BUCKET, value: peaket-trust-tables }
+                # 데이터센터와 프록시의 번호 목록(https 주소). 어느 공개 목록을 쓸지와 이용 조건을 확인한 뒤 채운다. 비어 있으면 끝 코드 2로 끝난다
+                - { name: PEAKET_ASN_HOSTING_LIST, value: "" }
+                - { name: PEAKET_ASN_PROXY_LIST, value: "" }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: {}

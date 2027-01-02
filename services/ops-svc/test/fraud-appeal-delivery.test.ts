@@ -83,7 +83,7 @@ async function harness(c: FraudCaseRecord, receipts: Record<string, AppealNotice
     actions.request({ accountId: ADMIN, role: 'cs_lead' }, CASE, { accountRef: ADMIN, operation: 'FRAUD_ACTION_REQUEST', key: randomUUID(), requestHash: new Uint8Array([1]) }, { fraudAction, accountIds: [A1], ...(ticketIds ? { ticketIds } : {}), reason: '근거' });
   return { store, approvals, actions, sync, sent, cancelled, restrictions, request, at: (ms: number) => void (now = ms), read: async () => (await store.getCase(CASE))! };
 }
-const undelivered = { status: 409, type: 'appeal-notice-not-delivered' };
+const undelivered = { status: 409, slug: 'appeal-notice-not-delivered' };
 const delivered = (deliveredAtMs: number): AppealNoticeReceipt => ({ delivery: 'DELIVERED', deliveredAtMs });
 
 describe('ADR-0558 전달되지 않은 소명 요청은 조치를 막는다', () => {
@@ -128,7 +128,7 @@ describe('ADR-0558 전달 상태와 기한', () => {
     const c = await h.read();
     expect(appealNoticeOf(c, A1)).toEqual({ status: 'DELIVERED', deliveredAt: iso(NOW - 2 * HOUR) });
     expect([c.members[0]!.appealDueAtMs, c.appealDueAtMs]).toEqual([NOW + 22 * HOUR, NOW + 22 * HOUR]);
-    await expect(h.request('RESTRICT')).rejects.toMatchObject({ status: 409, type: 'appeal-due-not-passed' });
+    await expect(h.request('RESTRICT')).rejects.toMatchObject({ status: 409, slug: 'appeal-due-not-passed' });
     // 늘어난 기한을 팬 화면에도 보낸다
     expect(h.sent.at(-2)).toMatchObject({ accountId: A1, version: c.version, dueAtMs: NOW + 22 * HOUR });
     h.at(NOW + 23 * HOUR);

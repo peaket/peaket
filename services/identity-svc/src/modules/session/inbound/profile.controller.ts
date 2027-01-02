@@ -3,7 +3,7 @@
 // 프로필은 이메일·연계정보를 싣지 않고 휴대폰 번호는 가린 값만 준다. 선택 동의는 마케팅 알림·홍보 이용·연계정보 이용이다. 휴대폰 번호 수집은 필수라 400이다(ADR-0631).
 import { Controller, Delete, Get, HttpCode, Param, Patch, Put, Res, UnauthorizedException } from '@nestjs/common';
 import { DeleteIdentityConsentParams, GetIdentityProfileResponse, PutIdentityConsentParams, PutIdentityConsentResponse, UpdateIdentityProfileBody, UpdateIdentityProfileResponse } from '@peaket/contracts/openapi/identity';
-import { COOKIE_CHALLENGE, ContractBody, ContractRouteSchema, CurrentPrincipal, type Principal, ProblemError, Roles } from '@peaket/platform';
+import { COOKIE_CHALLENGE, ContractBody, ContractRouteSchema, CurrentPrincipal, type Principal, ProblemError, Roles, type ProblemType } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { AccountError } from '../application/account-error.js';
@@ -23,11 +23,11 @@ function unauthorized(reply: FastifyReply): UnauthorizedException {
 // 계약의 minProperties 1은 생성한 스키마에 실리지 않아 여기서 본다. 바꿀 칸이 없는 본문은 400이다
 const UpdateBody = UpdateIdentityProfileBody.refine((b) => Object.keys(b).length > 0, { message: '바꿀 칸이 없다' });
 
-const UPDATE_PROBLEM: Record<ProfileUpdateErrorCode, { type: string; status: number; title: string }> = {
-  NICKNAME_INVALID: { type: 'nickname-invalid', status: 400, title: '닉네임 꼴이 맞지 않습니다' },
-  NICKNAME_TAKEN: { type: 'nickname-taken', status: 409, title: '이미 사용 중인 닉네임입니다' },
-  CONTACT_VERIFICATION_REQUIRED: { type: 'contact-verification-required', status: 422, title: '새 번호로 휴대폰 본인확인을 해 주세요' },
-  ACCOUNT_CLOSING: { type: 'account-closing', status: 409, title: '탈퇴를 처리하는 중인 계정입니다' },
+const UPDATE_PROBLEM: Record<ProfileUpdateErrorCode, { type: ProblemType }> = {
+  NICKNAME_INVALID: { type: 'nickname-invalid' },
+  NICKNAME_TAKEN: { type: 'nickname-taken' },
+  CONTACT_VERIFICATION_REQUIRED: { type: 'contact-verification-required' },
+  ACCOUNT_CLOSING: { type: 'account-closing' },
 };
 
 @Controller('v1/identity')
@@ -101,7 +101,7 @@ export class ProfileController {
     } catch (e) {
       if (e instanceof AccountError && e.code === 'SESSION_ENDED') throw unauthorized(reply);
       // 계약의 종류에는 있지만 필수라 켜고 끌 수 없는 PRIVACY_PHONE이 여기로 온다(ADR-0631)
-      if (e instanceof ConsentError) throw new ProblemError({ type: 'consent-kind-invalid', status: 400, title: '선택 동의 종류가 아닙니다' });
+      if (e instanceof ConsentError) throw new ProblemError({ type: 'consent-kind-invalid' });
       throw e;
     }
   }
@@ -118,7 +118,7 @@ export class ProfileController {
     } catch (e) {
       if (e instanceof AccountError && e.code === 'SESSION_ENDED') throw unauthorized(reply);
       // 계약의 종류에는 있지만 필수라 켜고 끌 수 없는 PRIVACY_PHONE이 여기로 온다(ADR-0631)
-      if (e instanceof ConsentError) throw new ProblemError({ type: 'consent-kind-invalid', status: 400, title: '선택 동의 종류가 아닙니다' });
+      if (e instanceof ConsentError) throw new ProblemError({ type: 'consent-kind-invalid' });
       throw e;
     }
   }

@@ -122,7 +122,7 @@ export class PartnerDrafts {
   async putImage(q: { owner: DraftOwner; draftId: string; imageKey: string; form: UploadForm }): Promise<PartnerDraftImageView> {
     const { file, values } = strictFields(q.form, ['kind'], []);
     const kind = values.get('kind');
-    if (kind !== 'POSTER' && kind !== 'DETAIL' && kind !== 'TRACE') throw new RequestValidationError('kind');
+    if (kind !== 'POSTER' && kind !== 'DETAIL' && kind !== 'TRACE') throw new RequestValidationError('kind', [{ pointer: '#/kind', code: 'choice' }]);
     if ((kind === 'TRACE') !== (q.imageKey === TRACE_IMAGE_KEY)) throw new RequestValidationError('imageKey');
     const id = uuidv7(this.clock);
     const imageOf = (size: { width: number; height: number }): PartnerDraftImage => ({ id, imageKey: q.imageKey, kind, ...size });

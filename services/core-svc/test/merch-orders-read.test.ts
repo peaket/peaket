@@ -149,3 +149,19 @@ describe('굿즈 결제 상태의 가상계좌 안내(P-T60 ⑤)', () => {
     expect(view).not.toHaveProperty('virtualAccount');
   });
 });
+
+describe('굿즈 결제가 안 된 까닭(LCH-150)', () => {
+  test('결제 원장이 적은 까닭을 그대로 알린다(카드 거절)', async () => {
+    const f = fixture('FAILED');
+    f.payments.batchGet = async () => [{ orderId: f.orderId, paymentId: randomUUID(), pg: 'TOSS', status: 'FAILED', approvedAtMs: undefined, failureCategory: 'CARD_DECLINED' }];
+    expect(await f.read.paymentStatus(f.accountId, f.orderId)).toMatchObject({ status: 'FAILED', reason: 'CARD_DECLINED' });
+  });
+
+  test('원장을 읽지 못해도 실패했다는 것은 알린다', async () => {
+    const f = fixture('FAILED');
+    f.payments.batchGet = async () => {
+      throw new Error('결제 서버가 답하지 않음');
+    };
+    expect(await f.read.paymentStatus(f.accountId, f.orderId)).toMatchObject({ status: 'FAILED', reason: 'PAYMENT_FAILED' });
+  });
+});

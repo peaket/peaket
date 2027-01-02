@@ -45,6 +45,6 @@ export type TossSellerRegistrationInput = z.infer<typeof TossSellerRegistrationB
 /** 본문을 읽는다. 틀리면 400 invalid-query이고 메시지에 받은 값(계좌번호)을 싣지 않는다 */
 export function parseTossSellerRegistration(input: unknown): TossSellerRegistrationInput {
   const parsed = TossSellerRegistrationBody.safeParse(input);
-  if (!parsed.success) throw new SettlementProblem('invalid-query', 400, '셀러 등록 본문이 맞지 않습니다');
+  if (!parsed.success) throw new SettlementProblem('invalid-query', { detail: '셀러 등록 본문이 맞지 않습니다' });
   return parsed.data;
 }

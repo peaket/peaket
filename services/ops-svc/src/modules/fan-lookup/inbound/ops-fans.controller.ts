@@ -52,7 +52,7 @@ const UnmaskBody = z
 const one = (v: string | string[] | undefined): string | undefined => (typeof v === 'string' ? v : undefined);
 
 const badQuery = (title: string): never => {
-  throw new ProblemError({ type: 'invalid-query', status: 400, title });
+  throw new ProblemError({ type: 'invalid-query', detail: title });
 };
 
 function pageOf(q: Record<string, string | string[] | undefined>): PageInput {
@@ -67,7 +67,7 @@ function pageOf(q: Record<string, string | string[] | undefined>): PageInput {
 
 function reject(e: unknown): never {
   if (e instanceof FanLookupProblem) {
-    throw new ProblemError({ type: e.type, status: e.status, title: e.title, ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}) });
+    throw ProblemError.from(e);
   }
   throw e;
 }
@@ -85,7 +85,7 @@ export class OpsFansController {
   @ContractRouteSchema({ responses: { 200: CreateOpsFanLookupResponse } })
   async lookup(@Body() body: unknown, @CurrentPrincipal() me: Principal) {
     const parsed = LookupBody.safeParse(body ?? {});
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body' });
     try {
       return await this.fans.find(actorOf(me), parsed.data);
     } catch (e) {
@@ -100,7 +100,7 @@ export class OpsFansController {
   @ContractRouteSchema({ responses: { 200: CreateOpsFanSearchResponse } })
   async search(@Body() body: unknown, @CurrentPrincipal() me: Principal, @Req() req: FastifyRequest) {
     const parsed = SearchBody.safeParse(body ?? {});
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body' });
     try {
       return await this.fans.search(actorOf(me), parsed.data, clientIpOf(req));
     } catch (e) {
@@ -127,7 +127,7 @@ export class OpsFansController {
   @ContractRouteSchema({ responses: { 200: CreateOpsFanUnmaskingResponse } })
   async unmask(@Param('accountId') accountId: string, @Body() body: unknown, @CurrentPrincipal() me: Principal, @Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply) {
     const parsed = UnmaskBody.safeParse(body ?? {});
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body' });
     const input = {
       fields: parsed.data.fields as readonly UnmaskField[],
       reason: parsed.data.reason ?? '',

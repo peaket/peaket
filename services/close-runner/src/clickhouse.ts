@@ -22,6 +22,11 @@ export interface ParquetSource {
   parquet(sql: string, params: Record<string, string | number>): Promise<Uint8Array>;
 }
 
+/** Parquet 파일 하나를 표에 싣는다. 파일에 없는 칸은 기본값으로 채우고, 표에 없는 칸은 버린다 */
+export interface ParquetSink {
+  insertParquet(table: string, body: Uint8Array): Promise<void>;
+}
+
 /** ClickHouse가 낸 HTTP 상태와 DB 오류 번호(응답의 `Code: N`)를 함께 담는다 */
 export class ClickHouseError extends Error {
   constructor(
@@ -37,10 +42,10 @@ export class ClickHouseError extends Error {
 const TABLE = /^[a-z_]+\.[a-z_0-9]+$/;
 
 /** ClickHouse HTTP 클라이언트를 만든다. 질의 값은 매개변수로 넘기고, 표 이름만 형식 검사를 거쳐 SQL 글에 넣는다 */
-export function clickHouseHttp(cfg: ClickHouseConfig, fetchImpl?: typeof fetch): ClickHouse & ParquetSource {
+export function clickHouseHttp(cfg: ClickHouseConfig, fetchImpl?: typeof fetch): ClickHouse & ParquetSource & ParquetSink {
   const client = createExternalHttpClient({ provider: 'clickhouse', baseUrl: cfg.url.replace(/\/$/, ''), timeoutCapMs: cfg.timeoutMs ?? 30_000, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
   const headers = { 'x-clickhouse-user': cfg.user, 'x-clickhouse-key': cfg.password, 'content-type': 'text/plain; charset=utf-8' };
-  async function call(sql: string, params: Record<string, string | number>, body?: string, settings: Record<string, string | number> = {}): Promise<Response> {
+  async function call(sql: string, params: Record<string, string | number>, body?: string | Uint8Array, settings: Record<string, string | number> = {}): Promise<Response> {
     const query: Record<string, string | number> = { query: sql, ...settings };
     for (const [k, v] of Object.entries(params)) query[`param_${k}`] = v;
     const res = await client.request({ method: 'POST', path: '/', query, headers, body: body ?? '' });
@@ -59,6 +64,10 @@ export function clickHouseHttp(cfg: ClickHouseConfig, fetchImpl?: typeof fetch):
     },
     async parquet(sql, params) {
       return new Uint8Array(await (await call(`${sql} FORMAT Parquet`, params)).arrayBuffer());
+    },
+    async insertParquet(table, body) {
+      if (!TABLE.test(table)) throw new Error('표 이름이 틀렸다');
+      await (await call(`INSERT INTO ${table} FORMAT Parquet`, {}, body, { input_format_parquet_allow_missing_columns: 1, input_format_skip_unknown_fields: 1 })).text();
     },
     async command(sql, params = {}) {
       await (await call(sql, params)).text();

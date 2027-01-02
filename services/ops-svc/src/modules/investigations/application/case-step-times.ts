@@ -1,15 +1,15 @@
 // 사건의 단계 시각표와 계정 하나 펼치기(SCR-071 ⑨, docs/features/forensic-replay.md §2.3, FX-T25, ADR-0702).
+import { ProblemError } from '@peaket/platform';
 import { FraudGraphUnavailableError } from '../domain/fraud-graph.js';
 import { activeMembers, problem, type FraudCaseRecord } from '../domain/investigation.js';
 import { STEP_TIMES_ACCOUNT_LIMIT, journeysOf, stepTimesOf, type BehaviorSummary, type StepBaseline, type StepTimeSource } from '../domain/step-times.js';
-import { bareProblem } from './bare-problem.js';
 import { ipExpiresAt, scheduleOf, sourceExpiresAt } from './case-schedule.js';
 import type { InvestigationAccess } from './investigation-access.js';
 import type { FraudActor, InvestigationsDeps } from './investigations.js';
 import { iso } from './iso.js';
 
 const RETRY_AFTER_SECONDS = 2;
-const unavailable = () => bareProblem('dependency-unavailable', 503, '조사 기록을 잠시 읽을 수 없습니다', RETRY_AFTER_SECONDS);
+const unavailable = () => new ProblemError({ type: 'dependency-unavailable', detail: '조사 기록을 잠시 읽을 수 없습니다', retryAfterSeconds: RETRY_AFTER_SECONDS });
 
 /** 되고 안 됨이 있는 단계. 다른 단계의 결과 칸에는 사건의 종류가 들어 있다 */
 const HAS_RESULT: readonly string[] = ['HOLD_TRY', 'PAY_TRY'];
@@ -59,7 +59,7 @@ export class CaseStepTimes {
   async member(actor: FraudActor, caseId: string, accountId: string): Promise<Record<string, unknown>> {
     await this.access.authorize(actor, 'FRAUD_MEMBER_JOURNEYS', { caseId });
     const opened = await this.#open(caseId);
-    if (!activeMembers(opened.case).some((m) => m.accountId === accountId)) throw problem('not-found', 404, '이 사건에 없는 계정입니다');
+    if (!activeMembers(opened.case).some((m) => m.accountId === accountId)) throw problem('not-found', '이 사건에 없는 계정입니다');
     const { eventId } = opened.case;
     const scope = { eventId, frozenAtMs: opened.frozenAtMs };
     const journeys = journeysOf(await this.#read(() => opened.source.events({ ...scope, accountIds: [accountId] })));
@@ -84,10 +84,10 @@ export class CaseStepTimes {
 
   async #open(caseId: string): Promise<OpenedCase> {
     const c = await this.d.store.getCase(caseId);
-    if (!c) throw problem('not-found', 404, '사건을 찾을 수 없습니다');
+    if (!c) throw problem('not-found', '사건을 찾을 수 없습니다');
     const schedule = await scheduleOf(this.d.schedule, c.eventId);
     const now = this.d.now();
-    if (now >= sourceExpiresAt(schedule, this.d.keepReduced)) throw problem('investigation-source-expired', 410, '조사 원천 보존 기간이 끝났습니다');
+    if (now >= sourceExpiresAt(schedule, this.d.keepReduced)) throw problem('investigation-source-expired');
     if (!this.d.stepTimes) throw unavailable();
     const snapshot = await this.d.store.latestSnapshot(c.eventId);
     // 사건은 고정한 판에서만 생긴다. 판이 없으면 읽을 범위를 알 수 없다

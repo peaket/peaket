@@ -5,7 +5,7 @@ import { problem } from '../domain/investigation.js';
 import type { FraudEventInfo } from '../domain/ports.js';
 
 const unavailable = (): never => {
-  throw problem('dependency-unavailable', 503, '회차 정보를 읽지 못했습니다');
+  throw problem('dependency-unavailable', '회차 정보를 읽지 못했습니다');
 };
 
 export class CoreFraudEventInfo implements FraudEventInfo {

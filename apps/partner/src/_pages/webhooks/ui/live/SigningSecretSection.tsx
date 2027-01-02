@@ -65,7 +65,7 @@ function SecretMasked({ endpoint, onRotate }: { endpoint: WebhookEndpoint | null
       <div className="row between wrap" style={{ gap: 8 }}>
         <p className="t-xs muted">받은 웹훅이 정말 피켓이 보낸 것인지 확인하는 값입니다. 발급하거나 재발급한 직후에 한 번만 전체를 보여 드립니다.</p>
         {endpoint ? (
-          <button className="btn btn-outline btn-sm" type="button" {...adminButton(isMember, onRotate)}>
+          <button className="btn btn-outline btn-sm max-md:hidden" type="button" {...adminButton(isMember, onRotate)}>
             <i className="ic ic-refresh" aria-hidden="true" />
             서명 비밀 재발급
           </button>

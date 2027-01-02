@@ -16,7 +16,7 @@ import {
 import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, IdempotencyRequest, Idempotent, Roles, type Principal } from '@peaket/platform';
 import type { z } from 'zod';
 import { OPS_ROLES, type AdminRole } from '../../admin-accounts/index.js';
-import { asBareProblem } from '../application/bare-problem.js';
+import { toProblemError } from '../application/problem-answer.js';
 import { Investigations, type FraudActor } from '../application/investigations.js';
 import { InvestigatorRoleGuard } from './investigator-role.guard.js';
 
@@ -27,7 +27,7 @@ async function answer<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (error) {
-    throw asBareProblem(error);
+    throw toProblemError(error);
   }
 }
 

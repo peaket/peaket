@@ -16,23 +16,23 @@ export class GetPartnerLiveSnapshot {
   ) {}
 
   async run(eventId: string, tenantId: string): Promise<PartnerLiveSnapshot> {
-    if (!this.owners) throw new RtProblem('authz-unavailable', 503, '권한을 확인하지 못했습니다');
+    if (!this.owners) throw new RtProblem('authz-unavailable');
     let owner: { readonly promoterId: string } | undefined;
     try {
       owner = await this.owners.find(eventId);
     } catch {
-      throw new RtProblem('authz-unavailable', 503, '권한을 확인하지 못했습니다');
+      throw new RtProblem('authz-unavailable');
     }
-    if (!owner) throw new RtProblem('not-found', 404, '찾을 수 없습니다');
-    if (owner.promoterId !== tenantId) throw new RtProblem('forbidden', 403, '다른 파트너의 회차입니다');
+    if (!owner) throw new RtProblem('not-found');
+    if (owner.promoterId !== tenantId) throw new RtProblem('forbidden', { detail: '다른 파트너의 회차입니다' });
     let view: PartnerLiveSnapshot | undefined;
     try {
       view = await this.board.partner(eventId);
     } catch (e) {
-      if (e instanceof RtSourceFailure) throw new RtProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다', LIVE_SNAPSHOT_RETRY_AFTER_SECONDS);
+      if (e instanceof RtSourceFailure) throw new RtProblem('dependency-unavailable', { retryAfterSeconds: LIVE_SNAPSHOT_RETRY_AFTER_SECONDS });
       throw e;
     }
-    if (!view) throw new RtProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다', LIVE_SNAPSHOT_RETRY_AFTER_SECONDS);
+    if (!view) throw new RtProblem('dependency-unavailable', { retryAfterSeconds: LIVE_SNAPSHOT_RETRY_AFTER_SECONDS });
     return view;
   }
 }

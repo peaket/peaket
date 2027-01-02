@@ -24,14 +24,14 @@ const FORCED_FAILURES: Record<string, string> = {
 };
 
 const problem = problemsFrom({
-  'dependency-unavailable': [503, '잠시 후 다시 시도해 주세요', 1],
-  'reauth-required': [403, '다시 인증해 주세요'],
-  'reissue-required': [403, '이 티켓은 다른 기기에 입장 키가 있습니다. 다시 로그인한 뒤 이 휴대폰으로 받을 수 있습니다'],
-  'reissue-at-booth': [403, '입장이 시작되어 현장 부스에서만 다시 받을 수 있습니다'],
-  'not-found': [404, '찾을 수 없습니다'],
-  'invalid-device-key': [422, '기기 공개키가 P-256 곡선 위의 점이 아닙니다'],
-  'booth-not-authorized': [403, '부스 재발급 허용이 없거나 10분이 지났습니다'],
-  'too-many-requests': [429, '24시간 안에 이미 다시 받았습니다', 86400],
+  'dependency-unavailable': 1,
+  'reauth-required': null,
+  'reissue-required': null,
+  'reissue-at-booth': null,
+  'not-found': null,
+  'invalid-device-key': null,
+  'booth-not-authorized': null,
+  'too-many-requests': 86400,
 });
 
 export function createTicketsMock({ options, isSignedIn }: { options: TicketOptions; isSignedIn: IsSignedIn }): Feature {

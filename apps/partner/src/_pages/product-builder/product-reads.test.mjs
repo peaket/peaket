@@ -474,3 +474,14 @@ test('ADR-0609 PI-02 상품 목록은 사진이 있으면 가장 작은 파생�
   for (const img of images) assert.deepEqual([img.getAttribute('src'), img.getAttribute('alt')], ['https://img.peaket.example/goods/1/320.webp', '']);
   assert.equal(inMainAnyWidth(s, (n) => (n.getAttribute('class') ?? '').split(' ').includes('ic-box')).length, images.length);
 });
+
+test('SCR-023-daily 일자별 주문은 지난 날부터 막대로 그리고, 가장 많은 날을 글로도 알리며, 표로 바꿔 볼 수 있다', async (t) => {
+  const daily = [{ date: '2026-12-22', orderCount: 40 }, { date: '2026-12-21', orderCount: 10 }, { date: '2026-12-20', orderCount: 0 }];
+  const s = await openOrders(t, { stats: () => statsOf({ daily }) });
+  const chart = s.all((n) => n.tag === 'svg' && /일자별 주문 그래프/.test(n.getAttribute('aria-label') ?? ''))[0];
+  assert.match(chart.getAttribute('aria-label'), /날짜 3개 가운데 12\/22\(화\)에 40건으로 가장 많았습니다/);
+  const heights = chart.querySelectorAll('rect').map((r) => Number(r.getAttribute('height')));
+  assert.deepEqual(heights.map((h) => h / heights[2]), [0, 0.25, 1]);
+  await s.click(button(s, '표로 보기'));
+  assert.ok(s.all((n) => n.tag === 'caption' && textOf(n) === '일자별 주문 건수').length === 1);
+});

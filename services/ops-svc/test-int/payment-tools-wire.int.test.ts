@@ -274,9 +274,11 @@ test('P-T80 ADR-0477 굿즈 환불 도구: 환급 번호로 core-svc를 찾아 �
 });
 
 test('ADR-0477 [ASVS v5.0.0-8.2.1] 내부 토큰이 다르면 세 서비스 모두 거절한다', async () => {
+  // 공용 내부 호출 문지기의 403에는 오류 이름이 없어, 부르는 쪽은 그 상태를 옮기지 않고 이름 붙은 거절로 답한다(ADR-0723)
+  const rejected = { slug: 'request-rejected', status: 422 };
   const id = randomUUID();
   const target = { targetId: id, orderId: id, cancellationId: id, attempt: 0, amount: REFUND };
-  await expect(new HttpPaymentToolsClient(paymentUrl, 'wrong').lookup({ orderId: id })).rejects.toMatchObject({ status: 403 });
+  await expect(new HttpPaymentToolsClient(paymentUrl, 'wrong').lookup({ orderId: id })).rejects.toMatchObject(rejected);
   const refunds = new HttpRefundOpsClient(purchaseUrl, coreUrl, 'wrong');
-  for (const domain of ['TICKET', 'WALKUP', 'GOODS'] as const) await expect(refunds.check({ action: 'REFUND_RESEND', domain, ...target }), domain).rejects.toMatchObject({ status: 403 });
+  for (const domain of ['TICKET', 'WALKUP', 'GOODS'] as const) await expect(refunds.check({ action: 'REFUND_RESEND', domain, ...target }), domain).rejects.toMatchObject(rejected);
 });

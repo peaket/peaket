@@ -161,11 +161,21 @@ class StageFlow(unittest.TestCase):
             [FULL, 'cmd-2', 1, 'ADMISSION_TARGET', 'CREATED', 'operator', '', minute(8), '', 0]],
             column_names=['event_id', 'command_id', 'seq', 'command_kind', 'type', 'actor_role', 'reason_code', 'occurred_at', 'result', 'dry_run'])
         # 이의 셋: 하나 인정, 하나 기각, 하나는 아직 열려 있다. 먼저 실린 줄(열림)은 다시 실린 줄에 진다
+        # 실린 때는 지금에 가깝게 둔다. 브론즈는 실린 지 90일이 지난 줄을 지워, 오픈 때의 시각을 쓰면 시험이 읽기 전에 사라질 수 있다
+        loaded = lambda n: datetime.now(timezone.utc) - timedelta(hours=1) + timedelta(seconds=n)
         case = ['event_id', 'case_id', 'kind', 'status', 'reason_code', 'opened_at', 'closed_at', 'outcome', 'loaded_at']
-        cls.ch.insert('bronze.brz_ops_case', [[FULL, 'case-1', 'VERIFICATION_APPEAL', 'OPEN', '', minute(10), None, '', minute(11)]], column_names=case)
+        cls.ch.insert('bronze.brz_ops_case', [[FULL, 'case-1', 'VERIFICATION_APPEAL', 'OPEN', '', minute(10), None, '', loaded(1)]], column_names=case)
         cls.ch.insert('bronze.brz_ops_case', [
-            [FULL, 'case-1', 'VERIFICATION_APPEAL', 'RESOLVED', '', minute(10), minute(100), 'ACCEPTED', minute(200)], [FULL, 'case-2', 'VERIFICATION_APPEAL', 'RESOLVED', '', minute(10), minute(100), 'REJECTED', minute(200)],
-            [FULL, 'case-3', 'VERIFICATION_APPEAL', 'OPEN', '', minute(10), None, '', minute(200)]], column_names=case)
+            [FULL, 'case-1', 'VERIFICATION_APPEAL', 'RESOLVED', '', minute(10), minute(100), 'ACCEPTED', loaded(2)], [FULL, 'case-2', 'VERIFICATION_APPEAL', 'RESOLVED', '', minute(10), minute(100), 'REJECTED', loaded(2)],
+            [FULL, 'case-3', 'VERIFICATION_APPEAL', 'OPEN', '', minute(10), None, '', loaded(2)],
+            # 이의가 아닌 CS 건 둘. 뒤엣것은 다시 실려 한 번만 센다(ADR-0726)
+            [FULL, 'case-4', 'INQUIRY', 'OPEN', 'ENTRY', minute(20), None, '', loaded(2)], [FULL, 'case-5', 'TICKET_NOT_ISSUED', 'OPEN', 'STOPPED', minute(21), None, '', loaded(2)],
+            [FULL, 'case-5', 'TICKET_NOT_ISSUED', 'RESOLVED', 'STOPPED', minute(21), minute(60), '', loaded(3)]], column_names=case)
+        # 좌석 잡기는 10,000건에 실패 2건(목표 99.95%가 허용하는 5건의 0.4), 대기열은 1,000건에 실패 3건(99.9%가 허용하는 1건의 3배). 먼저 실린 줄은 진다
+        slo = ['event_id', 'journey', 'window_from', 'window_to', 'requests', 'errors', 'target', 'loaded_at']
+        cls.ch.insert('bronze.brz_slo_snapshot', [
+            [FULL, 'hold', minute(-10), minute(60), 10_000, 9_000, 0.9995, loaded(1)], [FULL, 'hold', minute(-10), minute(60), 10_000, 2, 0.9995, loaded(2)],
+            [FULL, 'queue_entry', minute(-10), minute(60), 1_000, 3, 0.999, loaded(2)], [FULL, 'payment_confirm', minute(-10), minute(60), 0, 0, 0.9995, loaded(2)]], column_names=slo)
 
     @classmethod
     def seed_without_holds(cls):
@@ -225,6 +235,16 @@ class StageFlow(unittest.TestCase):
         self.assertEqual((value('ops_commands'), value('ops_commands', 'KILL_SWITCH')), (2, 1))
         self.assertEqual(value('appeal_upheld_rate'), 0.5)
         self.assertEqual(value('bot_order_share_low'), BOT_BUYERS / BUYERS)
+
+    def test_a_t28_9_cs_cases_and_stage_targets(self):
+        """A-T28 ⑨ CS 건은 종류마다 한 번 세고, 단계별 목표는 쓴 몫이 가장 큰 단계가 회차 값이다. 실리지 않은 회차와 요청이 없던 단계는 0이 아니라 모르는 값이다(ADR-0726)."""
+        rows = lambda event: {(m, d): v for m, d, v in self.ch.query(f"SELECT metric, dim, value FROM gold.mtr_event_metric WHERE event_id = '{event}' AND metric IN ('cs_count', 'slo_good_rate', 'error_budget_used')").result_rows}
+        full = rows(FULL)
+        self.assertEqual({k: full[k] for k in full if k[0] == 'cs_count'}, {('cs_count', ''): 5, ('cs_count', 'VERIFICATION_APPEAL'): 3, ('cs_count', 'INQUIRY'): 1, ('cs_count', 'TICKET_NOT_ISSUED'): 1})
+        self.assertEqual({k[1] for k in full if k[0] == 'error_budget_used'}, {'', 'hold', 'queue_entry'})
+        for key, want in {('slo_good_rate', ''): 10_995 / 11_000, ('slo_good_rate', 'hold'): 0.9998, ('error_budget_used', 'hold'): 0.4, ('error_budget_used', 'queue_entry'): 3, ('error_budget_used', ''): 3}.items():
+            self.assertAlmostEqual(full[key], want, places=6, msg=str(key))
+        self.assertEqual(rows(NO_HOLD), {('cs_count', ''): None, ('slo_good_rate', ''): None, ('error_budget_used', ''): None})
 
     def test_a_t28_4b_ops_records_not_loaded_is_not_zero(self):
         """A-T28 ④ 운영 기록이 한 줄도 실리지 않은 회차의 명령 수와 이의 수는 0이 아니라 모르는 값이다(ADR-0703 결정 2)."""

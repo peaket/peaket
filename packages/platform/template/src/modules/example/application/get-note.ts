@@ -11,7 +11,7 @@ export class GetNote {
   async run(q: { noteId: string; ownerAccountId: string }): Promise<Note> {
     const note = await this.notes.findOwned(q.noteId, q.ownerAccountId);
     // 남의 것과 없는 것을 가리지 않고 같은 404(docs/api/guidelines.md §12 '개인·거래 기록')
-    if (!note) throw new ProblemError({ type: 'note-not-found', status: 404, title: '메모를 찾을 수 없습니다' });
+    if (!note) throw new ProblemError({ type: 'not-found', detail: '메모를 찾을 수 없습니다' });
     return note;
   }
 }

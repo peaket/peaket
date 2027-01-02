@@ -1,5 +1,6 @@
 // 관람 후기·게시물 신고·운영자 조치의 순수 규칙(BUILD_ORDER BAT-585, FR-016·FR-033·FR-070, POL-024·POL-042·POL-044, ADR-0066).
 // 저장소·HTTP와 분리해 시험한다. 후기 본문은 NFC, 같은 내용 지문은 NFKC 뒤 공백·문장부호를 지워 만든다.
+import { NamedProblem } from '@peaket/platform/named-problem';
 import { createHash } from 'node:crypto';
 import { normalizeReviewImageAlt, type ReviewImageView, type ReviewImageAttach } from './review-image.js';
 
@@ -193,17 +194,7 @@ export interface EligibilityView {
 }
 
 /** 잘못된 입력·권한·상태. 받는 층이 Problem으로 바꾼다 */
-export class ReviewProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-    readonly extensions: Record<string, unknown> = {},
-  ) {
-    super(title);
-    this.name = 'ReviewProblem';
-  }
-}
+export class ReviewProblem extends NamedProblem {}
 
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
 const PUNCT_SPACE = /[\p{P}\p{Z}\p{C}]/gu;
@@ -227,26 +218,26 @@ export function normalizeText(raw: string): string {
 }
 
 export function validateReviewWrite(input: ReviewWriteInput): { rating: number; body: string; images?: readonly ReviewImageAttach[] } {
-  if (!Number.isInteger(input.rating) || input.rating < 1 || input.rating > 5) throw new ReviewProblem('review-invalid', 422, '별점은 1~5점이어야 합니다');
-  if (input.images !== undefined && input.images.length > REVIEW_IMAGES_MAX) throw new ReviewProblem('review-invalid', 422, `후기 사진은 ${REVIEW_IMAGES_MAX}장까지 올릴 수 있습니다`);
+  if (!Number.isInteger(input.rating) || input.rating < 1 || input.rating > 5) throw new ReviewProblem('review-invalid', { detail: '별점은 1~5점이어야 합니다' });
+  if (input.images !== undefined && input.images.length > REVIEW_IMAGES_MAX) throw new ReviewProblem('review-invalid', { detail: `후기 사진은 ${REVIEW_IMAGES_MAX}장까지 올릴 수 있습니다` });
   const body = normalizeText(input.body);
   const n = graphemes(body).length;
-  if (n < REVIEW_BODY_MIN || n > REVIEW_BODY_MAX) throw new ReviewProblem('review-invalid', 422, `후기 본문은 ${REVIEW_BODY_MIN}~${REVIEW_BODY_MAX}자여야 합니다`);
+  if (n < REVIEW_BODY_MIN || n > REVIEW_BODY_MAX) throw new ReviewProblem('review-invalid', { detail: `후기 본문은 ${REVIEW_BODY_MIN}~${REVIEW_BODY_MAX}자여야 합니다` });
   const banned = bannedPhraseIn(body);
-  if (banned) throw new ReviewProblem('review-invalid', 422, `쓸 수 없는 표현이 있습니다: ${banned}`);
+  if (banned) throw new ReviewProblem('review-invalid', { detail: `쓸 수 없는 표현이 있습니다: ${banned}` });
   const images = input.images?.map((i) => ({ imageId: i.imageId, alt: normalizeReviewImageAlt(i.alt) }));
   return { rating: input.rating, body, ...(images ? { images } : {}) };
 }
 
 export function validateReport(input: ReportInput): { category: ReportCategory; detail: string; rightsHolder: boolean; notifyChannel?: 'APP' | 'EMAIL' } {
   const categories: readonly ReportCategory[] = ['SCALPING', 'MACRO', 'ABUSE', 'RIGHTS', 'ILLEGAL_FILMING', 'SPAM', 'OFF_TOPIC', 'OTHER'];
-  if (!categories.includes(input.category)) throw new ReviewProblem('report-invalid', 422, '신고 사유를 골라 주세요');
+  if (!categories.includes(input.category)) throw new ReviewProblem('report-invalid', { detail: '신고 사유를 골라 주세요' });
   const detail = normalizeText(input.detail ?? '');
-  if (graphemes(detail).length > REVIEW_DETAIL_MAX) throw new ReviewProblem('report-invalid', 422, `자세한 내용은 ${REVIEW_DETAIL_MAX}자까지 쓸 수 있습니다`);
+  if (graphemes(detail).length > REVIEW_DETAIL_MAX) throw new ReviewProblem('report-invalid', { detail: `자세한 내용은 ${REVIEW_DETAIL_MAX}자까지 쓸 수 있습니다` });
   const rightsHolder = input.category === 'RIGHTS' ? input.rightsHolder === true : false;
-  if (input.category === 'RIGHTS' && input.rightsHolder === undefined) throw new ReviewProblem('report-invalid', 422, '권리를 침해받은 본인인지 골라 주세요');
-  if ((rightsHolder || input.category === 'OTHER') && detail.trim() === '') throw new ReviewProblem('report-invalid', 422, '자세한 내용을 적어 주세요');
-  if (rightsHolder && input.notifyChannel === undefined) throw new ReviewProblem('report-invalid', 422, '처리 결과를 받을 곳을 골라 주세요');
+  if (input.category === 'RIGHTS' && input.rightsHolder === undefined) throw new ReviewProblem('report-invalid', { detail: '권리를 침해받은 본인인지 골라 주세요' });
+  if ((rightsHolder || input.category === 'OTHER') && detail.trim() === '') throw new ReviewProblem('report-invalid', { detail: '자세한 내용을 적어 주세요' });
+  if (rightsHolder && input.notifyChannel === undefined) throw new ReviewProblem('report-invalid', { detail: '처리 결과를 받을 곳을 골라 주세요' });
   return { category: input.category, detail, rightsHolder, ...(input.notifyChannel ? { notifyChannel: input.notifyChannel } : {}) };
 }
 
@@ -302,18 +293,18 @@ export interface ModerationEffect {
 
 /** 신고 처리 조치의 효과(POL-044 ③). 임시조치는 30일 이내, 노출 차단은 위반 사유가 필수다 */
 export function moderationEffect(input: ModerationInput, nowMs: number): ModerationEffect {
-  if (input.reason.trim().length === 0) throw new ReviewProblem('moderation-invalid', 422, '조치 사유를 적어 주세요');
+  if (input.reason.trim().length === 0) throw new ReviewProblem('moderation-invalid', { detail: '조치 사유를 적어 주세요' });
   switch (input.action) {
     case 'NO_ACTION':
       return { restoreTakedowns: false, outcome: 'NO_ACTION' };
     case 'TEMP_BLOCK': {
-      if (!input.violation) throw new ReviewProblem('moderation-invalid', 422, '위반 사유를 골라 주세요');
-      if (input.endsAtMs === undefined || input.endsAtMs <= nowMs) throw new ReviewProblem('moderation-invalid', 422, '임시조치 끝 시각을 골라 주세요');
-      if (input.endsAtMs > nowMs + TEMP_BLOCK_MAX_DAYS * 24 * 60 * 60 * 1000) throw new ReviewProblem('moderation-invalid', 422, '임시조치는 30일을 넘을 수 없습니다');
+      if (!input.violation) throw new ReviewProblem('moderation-invalid', { detail: '위반 사유를 골라 주세요' });
+      if (input.endsAtMs === undefined || input.endsAtMs <= nowMs) throw new ReviewProblem('moderation-invalid', { detail: '임시조치 끝 시각을 골라 주세요' });
+      if (input.endsAtMs > nowMs + TEMP_BLOCK_MAX_DAYS * 24 * 60 * 60 * 1000) throw new ReviewProblem('moderation-invalid', { detail: '임시조치는 30일을 넘을 수 없습니다' });
       return { status: 'HIDDEN', notice: 'RIGHTS_TEMP', noticeUntilMs: input.endsAtMs, takedown: { reason: 'RIGHTS_TEMP', endsAtMs: input.endsAtMs }, restoreTakedowns: false, outcome: 'TEMP_BLOCKED' };
     }
     case 'BLOCK':
-      if (!input.violation) throw new ReviewProblem('moderation-invalid', 422, '위반 사유를 골라 주세요');
+      if (!input.violation) throw new ReviewProblem('moderation-invalid', { detail: '위반 사유를 골라 주세요' });
       return { status: 'HIDDEN', notice: 'POLICY', takedown: { reason: 'POLICY' }, restoreTakedowns: false, outcome: 'BLOCKED' };
     case 'RELEASE':
       return { status: 'VISIBLE', restoreTakedowns: true, outcome: 'NO_ACTION' };

@@ -23,11 +23,11 @@ import { iso } from './iso.js';
 function appealTargetsOf(c: FraudCaseRecord, accountIds: readonly string[]): FraudClusterMemberRecord[] {
   const active = activeMembers(c);
   const targets = accountIds.map((id) => active.find((m) => m.accountId === id)).filter((m) => m !== undefined);
-  if (targets.length !== accountIds.length) throw problem('appeal-target-invalid', 422, '사건에 없는 계정이 있습니다');
+  if (targets.length !== accountIds.length) throw problem('appeal-target-invalid', '사건에 없는 계정이 있습니다');
   if (c.status === 'INVESTIGATING') return targets;
-  if (c.status !== 'APPEAL_PENDING') throw problem('fraud-case-state', 409, '소명을 요청할 수 없는 사건 상태입니다');
+  if (c.status !== 'APPEAL_PENDING') throw problem('fraud-case-state', '소명을 요청할 수 없는 사건 상태입니다');
   if (targets.some((m) => m.addedBy !== 'INVESTIGATOR' || m.appealResult !== 'NOT_REQUESTED')) {
-    throw problem('fraud-case-state', 409, '이미 소명을 요청한 계정입니다');
+    throw problem('fraud-case-state', '이미 소명을 요청한 계정입니다');
   }
   return targets;
 }
@@ -138,7 +138,7 @@ export class CaseAppeals {
       return replay;
     }
     const current = await this.d.store.getCase(caseId);
-    if (!current) throw problem('not-found', 404, '사건을 찾을 수 없습니다');
+    if (!current) throw problem('not-found', '사건을 찾을 수 없습니다');
     const schedule = await scheduleOf(this.d.schedule, current.eventId);
     const nowMs = this.d.now();
     const dueAtMs = Date.parse(body.dueAt);
@@ -171,11 +171,11 @@ export class CaseAppeals {
     } catch (e) {
       await this.#locks.compensateAppeal(caseId, current, body.accountIds, actor);
       if (isNamedProblem(e)) throw e;
-      throw problem('dependency-unavailable', 503, '사건을 저장하지 못했습니다');
+      throw problem('dependency-unavailable', '사건을 저장하지 못했습니다');
     }
     if (!outcome.ok) {
       await this.#locks.compensateAppeal(caseId, current, body.accountIds, actor);
-      throw problem('dependency-unavailable', 503, '사건을 저장하지 못했습니다');
+      throw problem('dependency-unavailable', '사건을 저장하지 못했습니다');
     }
     if (outcome.replayed) {
       await this.#access.allow(actor, 'FRAUD_CASE_APPEAL', { caseId }, body.accountIds.length);

@@ -1,6 +1,8 @@
 // F-04-12 사건 고치기 본문을 사건에 적용하는 셈. 저장·잠금·사본은 부르는 쪽이 한다.
 import { addMembers, decideAppeals, nextSeqOf, problem, removeMembers, type FraudCaseEventRecord, type FraudCaseRecord } from '../domain/investigation.js';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export type AccountDecision = { accountId: string; decision: 'ACCEPTED' | 'REJECTED'; reason: string };
 
 export interface CasePatchBody {
@@ -44,6 +46,7 @@ export function applyCasePatch(
     lockReleases.push(...r.lockReleases);
     if (r.next.outcomeLabel === 'HUMAN') label = 'HUMAN';
   }
+  if (body.addMembers?.some((m) => !UUID.test(m.accountId))) throw problem('invalid-body', '계정 번호가 틀렸습니다');
   if (body.addMembers && body.addMembers.length > 0) absorb(addMembers({ case: next, adds: body.addMembers, nowMs }));
   if (body.note !== undefined) addNote(body.note, { note: body.note });
   if (body.investigatorOpinion !== undefined) {
@@ -60,7 +63,7 @@ export function applyCasePatch(
     lockReleases.push(...r.lockReleases);
     if (r.outcomeLabel === 'HUMAN') label = 'HUMAN';
   }
-  if (events.length === 0) throw problem('invalid-body', 400, '고칠 칸이 없습니다');
+  if (events.length === 0) throw problem('invalid-body', '고칠 칸이 없습니다');
   if (next.version === current.version) next = { ...next, version: current.version + 1 };
   return { next, events, lockReleases, label };
 }

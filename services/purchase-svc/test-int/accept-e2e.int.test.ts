@@ -14,7 +14,7 @@
 //
 // 정본 모호(accept-payment.ts·orders.controller.ts의 정한 것을 따른다):
 // - 40분 [가정] 경계는 '만든 지 ≥ 40분이면 맞지 않음'이다(40분 − 1초는 받는다).
-// - 금액 불일치 400은 요청 검사 실패와 같은 about:blank이고 받은 금액·주문 금액을 싣지 않는다. 보안 로그는 대조 실패와 같은 꼴로 한 줄(까닭 amount_mismatch)을 남긴다
+// - 금액 불일치 400은 요청 검사 실패와 같은 validation-failed이고 받은 금액·주문 금액을 싣지 않는다. 보안 로그는 대조 실패와 같은 꼴로 한 줄(까닭 amount_mismatch)을 남긴다
 //   (payment §2 '활성 결제 시도 대조', [ASVS v5.0.0-16.3.3], 2026-11-05 정본 바로잡음).
 // - 404 셋(남의 주문·없는 주문·UUID가 아닌 주문 ID)은 type·status·title이 같다(traceId는 요청마다 다르다).
 // - 접수 뒤 다른 키의 두 번째 접수는 상태 표에서 409 payment-already-accepted다(§4.2 2. 결제창을 다시 여는 길은 PRF-190).
@@ -612,7 +612,7 @@ describe('POST …/payment-acceptance 결제 시도 대조(P-T28·P-T7, §4.2 18
   test.each<[string, number]>([
     ['1원 많음', 1],
     ['1원 적음', -1],
-  ])('PT7_토스 본문 amount가 주문 금액과 다르면(%s) 400(about:blank)이고 보안 로그 한 줄(계정·주문·amount_mismatch)을 남기며 아무것도 바뀌지 않고 응답에 금액이 없다. 맞는 금액이면 202다 [ASVS v5.0.0-2.2.1] [ASVS v5.0.0-16.3.3]', async (_label, delta) => {
+  ])('PT7_토스 본문 amount가 주문 금액과 다르면(%s) 400(validation-failed)이고 보안 로그 한 줄(계정·주문·amount_mismatch)을 남기며 아무것도 바뀌지 않고 응답에 금액이 없다. 맞는 금액이면 202다 [ASVS v5.0.0-2.2.1] [ASVS v5.0.0-16.3.3]', async (_label, delta) => {
     const w = await world();
     const f = await fan(w);
     const { orderId, amount } = await placeOrder(f, [w.r[0]!, w.r[1]!]);
@@ -622,7 +622,7 @@ describe('POST …/payment-acceptance 결제 시도 대조(P-T28·P-T7, §4.2 18
     const r = await accept(f, orderId, tossBody(amount + delta));
 
     expect(r.statusCode, r.payload).toBe(400);
-    expect(json(r)).toMatchObject({ type: 'about:blank', status: 400 });
+    expect(json(r)).toMatchObject({ type: 'https://peaket.example/problems/validation-failed', status: 400 });
     expect(r.headers['cache-control']).toBe('no-store');
     expect(r.payload).not.toContain(String(amount + delta));
     expect(r.payload).not.toContain(String(amount));

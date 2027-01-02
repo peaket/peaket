@@ -11,6 +11,8 @@
  */
 import * as zod from 'zod';
 
+export const putPartnerProductionSeatmap422OneErrorsMax = 50;
+
 
 export const putPartnerProductionSeatmap422OneUnusedTicketsTicketAmountMin = 0;
 
@@ -55,9 +57,20 @@ export const PutPartnerProductionSeatmap422 = zod.object({
   "type": zod.url().optional(),
   "title": zod.string().optional(),
   "status": zod.int().optional(),
-  "detail": zod.string().optional(),
-  "instance": zod.string().optional(),
-  "traceId": zod.string().optional(),
+  "detail": zod.string().optional().describe('이번에 무슨 일이 있었는지(사람이 읽는 글). 5xx에는 싣지 않는다(ADR-0723)'),
+  "instance": zod.url().optional().describe('이번 오류 한 건의 번호(urn:uuid:…). 문의할 때 알려 주면 같은 값이 남은 서버 로그(problemInstance)를 찾는다(ADR-0723). 게이트웨이가 직접 낸 오류에는 없다'),
+  "traceId": zod.string().optional().describe('그 요청의 추적 ID(32자리 16진수)'),
+  "errors": zod.array(zod.object({
+  "pointer": zod.string().optional().describe('JSON 포인터의 URI 조각(RFC 6901 §6, 예 #/seatIds/0). 본문 전체는 #'),
+  "parameter": zod.string().optional().describe('쿼리나 경로 변수의 이름'),
+  "header": zod.string().optional().describe('머리 이름(소문자)'),
+  "code": zod.string().describe('틀린 까닭. validation-failed는 missing(빠짐)·type(종류)·range(범위)·format(형식)·choice(고를 수 없음)·unknown(정해지지 않은 항목)·duplicate(겹침)·json(JSON이 아님)·invalid(그 밖)다. 늘어날 수 있다'),
+  "detail": zod.string().optional().describe('까닭을 풀어 쓴 고정 글. 받은 값은 싣지 않는다'),
+  "rule": zod.int().optional().describe('sale-policy-invalid에만. 규칙의 차례(0부터)'),
+  "path": zod.string().optional().describe('sale-policy-invalid에만. 규칙 안의 칸')
+}).describe('틀린 칸 하나. 본문 칸은 pointer, 쿼리·경로 변수는 parameter, 머리는 header로 가리키고 셋 가운데 하나만 온다. 가리킬 칸이 없으면 셋 다 없다')).max(putPartnerProductionSeatmap422OneErrorsMax).optional().describe('요청 검사 실패(400 validation-failed)와 판매 정책 검사 실패(422 sale-policy-invalid)에만. 틀린 칸을 한 번에 모두 적는다(validation-failed는 20개까지 [가정], ADR-0723). 어느 칸인지 알리면 안 되는 검사에서는 빠진다'),
+  "limit": zod.string().optional().describe('관제 명령의 422 command-out-of-range에만. 걸린 안전 한계의 이름(admissionTargetMax 등)'),
+  "reason": zod.string().optional().describe('까닭을 더 나눠 알릴 때의 값. 이름마다 다르다(예: 송장 파일의 422 merch-shipment-import-invalid는 HEADER·ENCODING·TOO_MANY_ROWS·TOO_LARGE)'),
   "suggestedSeats": zod.array(zod.string()).optional().describe('좌석 경합 409(seat-already-held)에만. 같은 열 인접 빈 좌석(seat-hold §3, 추천 규칙은 [보완])'),
   "recentlyReleasedSeats": zod.array(zod.string()).optional().describe('홀드 409(seat-recently-released)에만. 요청 좌석 가운데 같은 계정이 방금 놓아 아직 다시 잡을 수 없는 좌석 ID(seat-hold §5, 추천 적용 2026-10-30)'),
   "reholdAvailableAt": zod.iso.datetime({"offset":true}).optional().describe('홀드 409(seat-recently-released)에만. recentlyReleasedSeats를 모두 다시 잡을 수 있게 되는 시각(놓은 시각 + 30초 [가정], seat-hold §5, 추천 적용 2026-10-30)'),

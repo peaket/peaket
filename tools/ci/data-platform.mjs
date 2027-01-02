@@ -39,8 +39,8 @@ const ACL_USERS = {
   web: { cluster: 'session-cache', keys: ['~web:*'], commands: ['+get', '+set', '+mget'] },
   'core-eligibility': {
     cluster: 'queue',
-    keys: ['~q:{event:*}:elig:*', '~q:{event:*}:eligv:*'],
-    commands: ['+sadd', '+srem', '+del', '+unlink', '+rename', '+expire', '+pexpire', '+pexpireat', '+eval', '+get', '+set', '+exists'],
+    keys: ['~q:{event:*}:elig:*', '~q:{event:*}:eligv:*', '~q:{event:*}:cfg', '~q:{event:*}:epoch', '~q:{admission}:events', '~reauth:jti:*'],
+    commands: ['+sadd', '+srem', '+del', '+unlink', '+rename', '+expire', '+pexpire', '+pexpireat', '+eval', '+get', '+set', '+exists', '+evalsha', '+hget', '+hset', '+hgetall', '+pexpiretime', '+zadd', '+cluster|myid', '+cluster|info'],
   },
   'ops-reader': { cluster: 'queue', keys: ['~q:*'], commands: ['-@all', '+@read', '+@connection'] },
   // 진단 증거 수집기(INF-020 ⑪, F-01-1): 세 명령(INFO·SLOWLOG GET·CLIENT LIST)만, 키 패턴 없음, 세 클러스터 모두
@@ -256,6 +256,7 @@ function validatePgBouncer(spec, errors) {
   const pgb = spec.pgbouncer;
   add(errors, pgb?.version === '1.26.1', 'PgBouncer 판은 1.26.1이어야 한다');
   add(errors, pgb?.poolMode === 'transaction', 'PgBouncer pool_mode는 transaction이어야 한다');
+  add(errors, pgb?.maxClientConn === 3000, 'PgBouncer max_client_conn은 3000이어야 한다(docs/data.md §1.1)');
   add(errors, pgb?.maxPreparedStatements === 200, 'PgBouncer max_prepared_statements는 200이어야 한다');
   add(errors, pgb?.queryWaitTimeoutSeconds === 5, 'PgBouncer query_wait_timeout은 5초여야 한다');
   add(errors, pgb?.idleTransactionTimeoutSeconds === 15, 'PgBouncer idle_transaction_timeout은 15초여야 한다');
@@ -417,6 +418,7 @@ export function renderPgBouncerIni(spec) {
     '',
     '[pgbouncer]',
     `pool_mode = ${spec.pgbouncer.poolMode}`,
+    `max_client_conn = ${spec.pgbouncer.maxClientConn}`,
     `max_prepared_statements = ${spec.pgbouncer.maxPreparedStatements}`,
     `query_wait_timeout = ${spec.pgbouncer.queryWaitTimeoutSeconds}`,
     `idle_transaction_timeout = ${spec.pgbouncer.idleTransactionTimeoutSeconds}`,

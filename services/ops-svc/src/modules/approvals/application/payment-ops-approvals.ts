@@ -65,9 +65,9 @@ export interface PaymentOpsRequestInput {
   reason: string;
 }
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+const notFound = () => new ProblemError({ type: 'not-found' });
 const dependencyUnavailable = (): never => {
-  throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다' });
+  throw new ProblemError({ type: 'dependency-unavailable' });
 };
 
 /** 가드: 도메인 규칙 오류를 ProblemError로, 재인증 확인기 장애를 503 reauth-unavailable로 바꾼다 */
@@ -76,10 +76,10 @@ async function guard<T>(fn: () => Promise<T>): Promise<T> {
     return await fn();
   } catch (e) {
     if (e instanceof PaymentOpsProblem) {
-      throw new ProblemError({ type: e.type, status: e.status, title: e.title, ...(e.detail === undefined ? {} : { detail: e.detail }) });
+      throw ProblemError.from(e);
     }
     if (e instanceof ReauthUnavailable) {
-      throw new ProblemError({ type: 'reauth-unavailable', status: 503, title: '재인증 검증기를 쓸 수 없습니다' });
+      throw new ProblemError({ type: 'reauth-unavailable' });
     }
     throw e;
   }
@@ -146,7 +146,7 @@ type ExecOutcome =
   | { readonly ok: false; readonly code: string; readonly result: PaymentOpsResultSnapshot };
 
 const conflict = (): never => {
-  throw new ProblemError({ type: 'approval-conflict', status: 409, title: '다른 사람이 먼저 처리했습니다' });
+  throw new ProblemError({ type: 'approval-conflict' });
 };
 
 export class PaymentOpsApprovals {
@@ -191,12 +191,12 @@ export class PaymentOpsApprovals {
     return guard(async () => {
       const kind = paymentOpsKindOf(tool);
       const reason = input.reason.trim();
-      if (reason.length < 1 || reason.length > 2_000) throw new PaymentOpsProblem('invalid-body', 400, '요청 본문이 올바르지 않습니다');
+      if (reason.length < 1 || reason.length > 2_000) throw new PaymentOpsProblem('invalid-body');
       const approvalId = paymentOpsApprovalId(kind, actor.accountId, idempotencyKey);
       const existing = await this.d.store.find(approvalId);
       if (existing) {
         if (!this.#sameRequest(existing, kind, input, reason)) {
-          throw new PaymentOpsProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
+          throw new PaymentOpsProblem('idempotency-key-reused');
         }
         return paymentOpsApprovalView(existing, actor);
       }
@@ -216,14 +216,14 @@ export class PaymentOpsApprovals {
       );
       const payment = normalizePaymentCheck(paymentRaw);
       if (!payment || payment.eligible !== true) {
-        throw new PaymentOpsProblem('payment-ops-precheck-failed', 422, '결제 도구 사전 확인을 통과하지 못했습니다', safeCheckCode(payment?.code ?? (paymentRaw as { code?: unknown } | undefined)?.code));
+        throw new PaymentOpsProblem('payment-ops-precheck-failed', { detail: safeCheckCode(payment?.code ?? (paymentRaw as { code?: unknown } | undefined)?.code) });
       }
       if (!isPaymentOpsPg(payment.pg)) dependencyUnavailable();
 
       const domainRaw = await this.#checkCall(() => this.d.refundOps.check(checkInput));
       const domain = normalizeDomainCheck(domainRaw);
       if (!domain || domain.eligible !== true) {
-        throw new PaymentOpsProblem('payment-ops-precheck-failed', 422, '결제 도구 사전 확인을 통과하지 못했습니다', safeCheckCode(domain?.code ?? (domainRaw as { code?: unknown } | undefined)?.code));
+        throw new PaymentOpsProblem('payment-ops-precheck-failed', { detail: safeCheckCode(domain?.code ?? (domainRaw as { code?: unknown } | undefined)?.code) });
       }
 
       const nowMs = this.d.clock.now();
@@ -262,11 +262,11 @@ export class PaymentOpsApprovals {
       const audit = auditOf('PAYMENT_OPS_REQUESTED', record, { requesterId: actor.accountId, reasonLength: reason.length }, nowMs);
       const inserted = await this.d.store.insert(record, audit);
       if (inserted === 'open-conflict') {
-        throw new PaymentOpsProblem('payment-ops-request-open', 409, '같은 대상에 열린 결제 도구 요청이 있습니다');
+        throw new PaymentOpsProblem('payment-ops-request-open');
       }
       if (!inserted.created) {
         if (!this.#sameRequest(inserted.record, kind, input, reason)) {
-          throw new PaymentOpsProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
+          throw new PaymentOpsProblem('idempotency-key-reused');
         }
         return paymentOpsApprovalView(inserted.record, actor);
       }
@@ -337,13 +337,13 @@ export class PaymentOpsApprovals {
       } catch (e) {
         if (e instanceof ReauthUnavailable) throw e;
         if (e instanceof ProblemError && e.slug === 'reauth-unavailable') {
-          throw new PaymentOpsProblem('reauth-unavailable', 503, '재인증 검증기를 쓸 수 없습니다');
+          throw new PaymentOpsProblem('reauth-unavailable');
         }
         if (e instanceof ProblemError) throw e;
-        throw new PaymentOpsProblem('reauth-unavailable', 503, '재인증 검증기를 쓸 수 없습니다');
+        throw new PaymentOpsProblem('reauth-unavailable');
       }
       if (verified.accountId !== actor.accountId || !Array.isArray(verified.factors) || !verified.factors.includes('passkey')) {
-        throw new PaymentOpsProblem('reauth-required', 403, '다시 인증해 주세요');
+        throw new PaymentOpsProblem('reauth-required');
       }
 
       const nowMs = this.d.clock.now();
@@ -514,7 +514,7 @@ export class PaymentOpsApprovals {
       if (!r) throw notFound();
       assertCanDecidePaymentOps(r, actor, 'reject');
       const text = reason.trim();
-      if (text.length < 1 || text.length > 2_000) throw new PaymentOpsProblem('invalid-body', 400, '요청 본문이 올바르지 않습니다');
+      if (text.length < 1 || text.length > 2_000) throw new PaymentOpsProblem('invalid-body');
       const nowMs = this.d.clock.now();
       const next: PaymentOpsApprovalRecord = {
         ...r,

@@ -42,7 +42,7 @@ class LimitController {
   @HttpCode(200)
   @Post('upload')
   @Roles(['public'])
-  @AcceptMultipart({ maxBytes: 64, tooLarge: () => new ProblemError({ type: 'image-too-large', status: 413, title: '크다' }), bulkhead: SHARED })
+  @AcceptMultipart({ maxBytes: 64, tooLarge: () => new ProblemError({ type: 'image-too-large', detail: '크다' }), bulkhead: SHARED })
   upload() {
     return { ok: true };
   }

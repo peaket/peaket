@@ -183,3 +183,15 @@ describe('입금 오류와 입금 전 취소 제어', () => {
     expect((await call('GET', `/v1/payments/${paymentKey}`)).body.status).toBe('CANCELED');
   });
 });
+
+describe('입금을 기다리는 결제 목록', () => {
+  it('P-T36_입금 전에는 계좌와 금액이 보이고, 입금하면 목록에서 빠진다', async () => {
+    const { call, issue } = start();
+    const { paymentKey, confirmed } = await issue();
+    const { accountNumber } = confirmed.body.virtualAccount as { accountNumber: string };
+    const waiting = await call('GET', '/sim/deposits');
+    expect(waiting.body.items).toEqual([expect.objectContaining({ paymentKey, orderId: ORDER, amount: AMOUNT, accountNumber })]);
+    await call('POST', `/sim/deposits/${paymentKey}`);
+    expect((await call('GET', '/sim/deposits')).body.items).toEqual([]);
+  });
+});

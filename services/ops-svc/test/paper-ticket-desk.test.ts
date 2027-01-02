@@ -43,7 +43,7 @@ async function stage() {
   let factors = ['password', 'passkey'];
   const reauth = {
     verify: async (token: string | undefined) => {
-      if (token !== 'reauth') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+      if (token !== 'reauth') throw new ProblemError({ type: 'reauth-required' });
       return { accountId: AGENT, factors };
     },
   };

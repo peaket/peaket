@@ -144,7 +144,7 @@ const toDispatch = (r: DispatchRow): CsCaseDispatchRow => ({
 });
 
 /** 같은 대상의 할 일이 다른 건이 열려 있어 지금은 열 수 없다. 보낸 쪽은 2xx가 아니면 다음 틱에 다시 보내므로, 앞 건을 해결하면 열린다 */
-const waiting = (): ProblemError => new ProblemError({ type: 'cs-case-waiting', status: 503, title: '같은 대상의 다른 건을 해결한 뒤 엽니다', retryAfterSeconds: 60 });
+const waiting = (): ProblemError => new ProblemError({ type: 'cs-case-waiting', retryAfterSeconds: 60 });
 
 /** 결정 트랜잭션의 판 겨룸(되돌린 뒤 412로 바꾼다) */
 class StaleDecision extends Error {}
@@ -167,9 +167,9 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHand
     if (opensOwnCase(input)) {
       const inserted = (
         await ex.execute(sql`
-          insert into cs_case (id, kind, target_ref, status, category, progress_due_at, result_due_at, created_at, updated_at, detail, assignee)
+          insert into cs_case (id, kind, target_ref, status, category, progress_due_at, result_due_at, created_at, updated_at, detail, assignee, event_id)
           values (${input.caseId}::uuid, ${input.kind}, ${input.targetRef}, 'OPEN', ${input.category ?? ''}, ${ts(input.progressDueAtMs)}, ${ts(input.resultDueAtMs)},
-                  ${new Date(input.nowMs)}::timestamptz, ${new Date(input.nowMs)}::timestamptz, ${input.detail ?? null}, ${input.assignee ?? null}::uuid)
+                  ${new Date(input.nowMs)}::timestamptz, ${new Date(input.nowMs)}::timestamptz, ${input.detail ?? null}, ${input.assignee ?? null}::uuid, ${input.eventId ?? null}::uuid)
           on conflict do nothing
           returning ${COLUMNS}`)
       ).rows as unknown as Row[];
@@ -178,15 +178,16 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHand
     }
     const inserted = (
       await ex.execute(sql`
-        insert into cs_case (id, kind, target_ref, status, category, progress_due_at, result_due_at, created_at, updated_at, detail, assignee)
+        insert into cs_case (id, kind, target_ref, status, category, progress_due_at, result_due_at, created_at, updated_at, detail, assignee, event_id)
         values (${input.caseId}::uuid, ${input.kind}, ${input.targetRef}, 'OPEN', ${input.category ?? ''}, ${ts(input.progressDueAtMs)}, ${ts(input.resultDueAtMs)},
-                ${new Date(input.nowMs)}::timestamptz, ${new Date(input.nowMs)}::timestamptz, ${input.detail ?? null}, ${input.assignee ?? null}::uuid)
+                ${new Date(input.nowMs)}::timestamptz, ${new Date(input.nowMs)}::timestamptz, ${input.detail ?? null}, ${input.assignee ?? null}::uuid, ${input.eventId ?? null}::uuid)
         on conflict (kind, target_ref) where status <> 'RESOLVED' and kind <> 'SETTLEMENT_ADJUSTMENT_SUGGESTED' and category <> 'DEDUCTION_GAP' do nothing
         returning ${COLUMNS}`)
     ).rows as unknown as Row[];
     if (inserted[0]) return { case: toCase(inserted[0]), created: true };
     const rows = (await ex.execute(sql`select ${COLUMNS} from cs_case where kind = ${input.kind} and target_ref = ${input.targetRef} and status <> 'RESOLVED' and category <> 'DEDUCTION_GAP' order by created_at limit 1`)).rows as unknown as Row[];
     if (!rows[0]) throw waiting();
+    if (input.eventId !== undefined) await ex.execute(sql`update cs_case set event_id = ${input.eventId}::uuid where id = ${rows[0].id}::uuid and event_id is null`);
     return { case: toCase(rows[0]), created: false };
   }
 

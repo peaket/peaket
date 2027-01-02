@@ -239,6 +239,7 @@ function frameworkErrorHandler({
       ...requestSideFields(request),
       error: errorInfoOf(error, status),
       ...(errorEventId ? { errorEventId } : {}),
+      problemInstance: String(body.instance),
       policy: {},
       sample,
     });

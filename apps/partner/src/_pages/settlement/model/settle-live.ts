@@ -42,6 +42,8 @@ export interface SettleItemView {
   adjustmentText: string | null;
   /** 이의를 낼 수 있는 상태(통지됨). 기한은 서버가 다시 409로 막는다 */
   disputable: boolean;
+  /** 통지됐지만 이의 기한이 지났다 */
+  isDisputeOver: boolean;
   /** 표 아래에 적을 설명과 할 일 */
   notes: readonly SettleNote[];
   /** 지급 예정·완료 판단에 쓰는 원래 값 */
@@ -139,7 +141,10 @@ function storeTitle(s: EventStatementRaw): string {
   return STORE_TITLES[s.pgStore ?? ''] ?? '토스페이먼츠 알 수 없는 상점';
 }
 
-function itemView(s: EventStatementRaw): SettleItemView {
+function itemView(s: EventStatementRaw, nowMs: number): SettleItemView {
+  const isNotified = s.status === 'NOTIFIED';
+  // 기한을 읽지 못하면 막지 않는다. 마지막 판단은 서버가 한다
+  const isDisputeOver = isNotified && Date.parse(s.disputeDueAt ?? '') < nowMs;
   return {
     statementId: s.statementId ?? '',
     storeTitle: storeTitle(s),
@@ -156,7 +161,8 @@ function itemView(s: EventStatementRaw): SettleItemView {
       payout: wonText(s.payoutAmount),
     },
     adjustmentText: adjustmentTextOf(s.adjustmentAmount),
-    disputable: s.status === 'NOTIFIED',
+    disputable: isNotified && !isDisputeOver,
+    isDisputeOver,
     notes: settleNotesOf(s),
     raw: s,
   };
@@ -173,10 +179,10 @@ function totalsOf(rows: readonly EventStatementRaw[]): SettleTotals {
   };
 }
 
-export function settleStatementsView(raw: readonly EventStatementRaw[]): SettleStatementsView {
+export function settleStatementsView(raw: readonly EventStatementRaw[], nowMs: number = Date.now()): SettleStatementsView {
   const groups: SettleGroupView[] = [];
   for (const pg of ['TOSS', 'PORTONE'] as const) {
-    const items = raw.filter((s) => s.pg === pg).map(itemView);
+    const items = raw.filter((s) => s.pg === pg).map((s) => itemView(s, nowMs));
     if (items.length > 0) groups.push({ pg, title: PG_TITLE[pg], items });
   }
   // KYC 예고는 토스페이먼츠 정산서만 본다(포트원은 서버가 늘 false를 주고, 와도 배너를 켜지 않는다)

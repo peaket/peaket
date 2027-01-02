@@ -35,14 +35,14 @@ export interface NotifyDeps {
   readonly lookup?: (hostname: string) => Promise<readonly { address: string }[]>;
 }
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const preconditionFailed = () => new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
+const notFound = () => new ProblemError({ type: 'not-found' });
+const preconditionFailed = () => new ProblemError({ type: 'precondition-failed' });
 /** 도메인의 WebhookProblem을 플랫폼 Problem 응답으로 바꾼다. 그 밖의 오류는 그대로 던진다 */
 const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof WebhookProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title });
+    if (e instanceof WebhookProblem) throw ProblemError.from(e);
     throw e;
   }
 };

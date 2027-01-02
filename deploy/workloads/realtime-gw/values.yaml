@@ -5,6 +5,7 @@
 # 비밀 키: PEAKET_SEAT_REDIS_URL(로컬·CI 단일 노드) 또는 PEAKET_SEAT_REDIS_CLUSTER_URLS(운영), PEAKET_ADMISSION_JWKS, Redis ACL 사용자 이름·비밀번호, 내부 HTTP 공유 토큰 PEAKET_INTERNAL_TOKEN
 # 좌석 Redis 구독 ACL 사용자: 채널 `s:{event:*}:sec:*`, `CLIENT`는 `SETINFO`만, `CLUSTER`는 `SLOTS`만(docs/features/seat-hold.md §7, ADR-0297 결정 6)
 name: realtime-gw
+namespace: purchase
 
 managementPort: 9464
 

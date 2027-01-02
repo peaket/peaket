@@ -43,18 +43,13 @@ import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, Curre
 import type { FastifyReply } from 'fastify';
 import { OPS_ROLES, type AdminRole } from '../../admin-accounts/index.js';
 import { etag, Investigations, type CaseCreateBody, type FraudActor } from '../application/investigations.js';
-import { bareProblem } from '../application/bare-problem.js';
+import { toProblemError } from '../application/problem-answer.js';
 import { InvestigatorRoleGuard } from './investigator-role.guard.js';
 
 const actorOf = (me: Principal): FraudActor => ({ accountId: me.accountId, role: me.role ?? 'viewer' });
 
 const reject = (e: unknown): never => {
-  if (e instanceof ProblemError) throw e;
-  if (e && typeof e === 'object' && 'type' in e && 'status' in e) {
-    const p = e as { type: string; status: number; message?: string };
-    throw bareProblem(p.type, p.status, p.message ?? p.type);
-  }
-  throw e;
+  throw toProblemError(e);
 };
 
 const ActionBody = CreateOpsFraudCaseActionRequestBody;
@@ -70,7 +65,7 @@ const uuidParam = (raw: string | string[] | undefined, name: string): string | u
 const limitParam = (raw: string | string[] | undefined): number => {
   const v = one(raw);
   if (v === undefined) return 50;
-  if (!/^\d{1,3}$/.test(v) || Number(v) < 1 || Number(v) > 100) throw new RequestValidationError('limit은 1부터 100까지입니다');
+  if (!/^\d{1,3}$/.test(v) || Number(v) < 1 || Number(v) > 100) throw new RequestValidationError('limit은 1부터 100까지입니다', [{ parameter: 'limit', code: 'range' }]);
   return Number(v);
 };
 const CASE_STATUSES: readonly string[] = ['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'CLEARED', 'OBJECTED', 'REVERSED'];
@@ -123,9 +118,9 @@ export class InvestigationsController {
   async listClusters(@Query() q: Record<string, string | string[] | undefined>, @CurrentPrincipal() me: Principal) {
     try {
       const eventId = uuidParam(q.eventId, 'eventId');
-      if (!eventId) throw new RequestValidationError('eventId가 필요합니다');
+      if (!eventId) throw new RequestValidationError('eventId가 필요합니다', [{ parameter: 'eventId', code: 'missing' }]);
       const sort = (one(q.sort) ?? 'SCORE_DESC') as (typeof CLUSTER_SORTS)[number];
-      if (!CLUSTER_SORTS.includes(sort)) throw new RequestValidationError('모르는 정렬입니다');
+      if (!CLUSTER_SORTS.includes(sort)) throw new RequestValidationError('모르는 정렬입니다', [{ parameter: 'sort', code: 'choice' }]);
       return await this.investigations.listClusters(actorOf(me), {
         eventId,
         sort,
@@ -177,7 +172,7 @@ export class InvestigationsController {
   async listCases(@Query() q: Record<string, string | string[] | undefined>, @CurrentPrincipal() me: Principal) {
     try {
       const status = listOf(q.status);
-      if (status?.some((x) => !CASE_STATUSES.includes(x))) throw new RequestValidationError('모르는 사건 상태입니다');
+      if (status?.some((x) => !CASE_STATUSES.includes(x))) throw new RequestValidationError('모르는 사건 상태입니다', [{ parameter: 'status', code: 'choice' }]);
       const eventId = uuidParam(q.eventId, 'eventId');
       return await this.investigations.listCases(actorOf(me), {
         ...(eventId ? { eventId } : {}),

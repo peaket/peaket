@@ -7,6 +7,7 @@
 # 입장 토큰 서명 개인 JWK PEAKET_ADMISSION_TOKEN_KEY(교체 때 공개 JWK PEAKET_ADMISSION_TOKEN_KEY_PREVIOUS·…_PREVIOUS_UNTIL·…_NEXT, 교체 차례는 queue-admission §6),
 # 도착 시각 쿠키 키 PEAKET_ARRIVAL_COOKIE_KEY(교체 때 …_PREVIOUS), 최초 방문 쿠키 키 PEAKET_FIRST_VISIT_COOKIE_KEYS, 내부 HTTP 토큰 PEAKET_INTERNAL_TOKEN.
 name: queue-svc
+namespace: queue
 
 secretEnvFrom: queue-svc-secrets
 

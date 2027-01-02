@@ -1,5 +1,6 @@
 // 회차 취소 요청·판정·2인 확정(BAT-425 GAT-130 잔여, FR-055, POL-038, ADR-0046, openapi EventCancellationRequest).
 // commander가 요청하고, commander가 귀책을 판정한 뒤 판정자가 아닌 operator·commander가 확정한다.
+import { NamedProblem } from '@peaket/platform/named-problem';
 import type { ResumeCondition } from './resume-condition.js';
 
 export type EventCancellationKind = 'CANCEL' | 'POSTPONE';
@@ -59,18 +60,7 @@ export const EVIDENCE_REF_MAX = 200;
 /** 판매 설정에 끝 시각이 없으면 공연 시작 + 24시간 [가정] */
 export const EVENT_END_FALLBACK_MS = 86_400_000;
 
-export class EventCancellationProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-    /** Problem 확장 칸(예: event-cancellation-active의 requestId) */
-    readonly extensions?: Readonly<Record<string, unknown>>,
-  ) {
-    super(title);
-    this.name = 'EventCancellationProblem';
-  }
-}
+export class EventCancellationProblem extends NamedProblem {}
 
 export interface EventCancellationRecord {
   requestId: string;

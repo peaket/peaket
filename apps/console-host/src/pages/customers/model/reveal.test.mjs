@@ -7,10 +7,10 @@ import { register } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-// reveal.ts가 확장자 없이 './fans'를 가져와도 읽히게 화면 시험 공용 가져오기 갈고리를 건다
+// reveal.ts가 확장자 없이 '@/features/fan-desk'를 가져와도 읽히게 화면 시험 공용 가져오기 갈고리를 건다
 register('../../dashboard/ui/board.test.resolve.mjs', import.meta.url);
 
-const fans = await import('./fans.ts');
+const fans = await import('../../../features/fan-desk/model/fans.ts');
 const { revealStateOf } = await import('./reveal.ts');
 
 const ACC = '0194f065-0000-7000-8000-00000000000a';

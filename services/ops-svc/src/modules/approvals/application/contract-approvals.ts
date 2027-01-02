@@ -27,16 +27,16 @@ export interface ContractChangeCreateInput {
   requested: { commissionRateBp: number; guaranteeRateBp: number; guaranteeKind: GuaranteeKind };
 }
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+const notFound = () => new ProblemError({ type: 'not-found' });
 /** 값 하나만 봐도 틀린 것(범위·길이·종류). 바꿀 것이 없는 요청은 업무 규칙이라 422 contract-change-empty다(ADR-0629) */
-const invalid = (title: string) => new ContractApprovalProblem('invalid-query', 400, title);
-const nothingToChange = () => new ContractApprovalProblem('contract-change-empty', 422, '바꿀 칸이 없거나 지금 값과 같습니다');
+const invalid = (title: string) => new ContractApprovalProblem('invalid-query', { detail: title });
+const nothingToChange = () => new ContractApprovalProblem('contract-change-empty');
 /** 도메인 오류를 플랫폼 Problem으로 바꾼다(도메인 층은 바깥 의존을 모른다) */
 const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof ContractApprovalProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title });
+    if (e instanceof ContractApprovalProblem) throw ProblemError.from(e);
     throw e;
   }
 };
@@ -102,7 +102,7 @@ export class ContractApprovals {
     };
     if (!hasRequestedChange(record)) throw nothingToChange();
     const out = await this.d.store.insert(record, auditOf('CONTRACT_CHANGE_REQUESTED', record, { reasonText: reason }, now.getTime()));
-    if (out === 'conflict') throw new ProblemError({ type: 'contract-change-pending', status: 409, title: '이미 승인 대기 중인 계약 변경이 있습니다' });
+    if (out === 'conflict') throw new ProblemError({ type: 'contract-change-pending' });
     return contractApprovalView(out.record, { accountId: input.requestedBy.accountId, sessionId: '', role: input.requestedBy.role });
     });
   }
@@ -143,7 +143,7 @@ export class ContractApprovals {
       if (!r) throw notFound();
       assertCanDecide(r, actor, 'approve');
     const verified = await this.d.reauth.verify(reauthToken, { sessionId: actor.sessionId, act: 'APPROVAL' });
-    if (verified.accountId !== actor.accountId) throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (verified.accountId !== actor.accountId) throw new ProblemError({ type: 'reauth-required' });
     const voteReason = reason?.trim();
     if (voteReason !== undefined && voteReason.length > 1_000) throw invalid('판단 이유는 1,000자까지입니다');
     const nowMs = this.d.clock.now();
@@ -154,7 +154,7 @@ export class ContractApprovals {
     const executing: ContractApprovalRecord = { ...r, status: 'EXECUTING', approverId: actor.accountId, updatedAt: now, version: r.version + 1 };
     // EXECUTING과 감사를 같은 트랜잭션에 쓴다. 감사가 실패하면 상태도 PENDING_APPROVAL로 남는다
     if (!alreadyExecuting && !(await this.d.store.save(executing, auditOf('CONTRACT_CHANGE_EXECUTING', executing, { approverId: actor.accountId }, nowMs)))) {
-      throw new ProblemError({ type: 'contract-approval-conflict', status: 409, title: '다른 사람이 먼저 처리했습니다' });
+      throw new ProblemError({ type: 'contract-approval-conflict' });
     }
     const base = alreadyExecuting ? { ...r, approverId: actor.accountId, updatedAt: now } : executing;
     try {
@@ -173,7 +173,7 @@ export class ContractApprovals {
       await this.d.store.save(failed, auditOf('CONTRACT_CHANGE_FAILED', failed, { failure: failed.closeReason }, failedMs));
       // 계약 조건 변경 승인에는 기한이 없어 건도 기한이 없다(ADR-0364 결정 6)
       await this.#caseFailed(r.approvalId, failedMs);
-      throw new ProblemError({ type: 'contract-apply-failed', status: 503, title: '계약 조건을 적용하지 못했습니다' });
+      throw new ProblemError({ type: 'contract-apply-failed' });
     }
     const doneMs = this.d.clock.now();
     const done: ContractApprovalRecord = { ...base, status: 'DONE', approvedAt: new Date(doneMs), updatedAt: new Date(doneMs), version: base.version + 1 };
@@ -181,7 +181,7 @@ export class ContractApprovals {
     // 성공 상태·투표·감사를 같은 트랜잭션에 쓴다. 이 쓰기가 실패하면 DONE은 롤백되고 EXECUTING이 남는다.
     // core는 이미 적용했으므로 실패로 보고하지 않는다(같은 승인 ID 재적용은 멱등).
     if (!(await this.d.store.save(done, auditOf('CONTRACT_CHANGE_APPROVED', done, { approverId: actor.accountId, approvedAt: done.approvedAt?.toISOString() }, doneMs), vote))) {
-      throw new ProblemError({ type: 'contract-approval-conflict', status: 409, title: '다른 사람이 먼저 처리했습니다' });
+      throw new ProblemError({ type: 'contract-approval-conflict' });
     }
     await this.#caseSucceeded(done.approvalId, doneMs);
     return contractApprovalView(done, actor);
@@ -212,13 +212,13 @@ export class ContractApprovals {
       if (!r) throw notFound();
       assertCanDecide(r, actor, 'reject');
     const text = reason.trim();
-    if (text.length < 1 || text.length > 2_000) throw new ContractApprovalProblem('invalid-body', 400, '요청 본문이 올바르지 않습니다');
+    if (text.length < 1 || text.length > 2_000) throw new ContractApprovalProblem('invalid-body');
     // 지금 계약을 바꾸지 않는다. core의 승인 대기 표시를 먼저 풀고(멱등) ops 상태를 쓴다
     await this.d.core.cancel({ promoterId: r.promoterId, approvalId: r.approvalId, reason: text });
     const nowMs = this.d.clock.now();
     const next: ContractApprovalRecord = { ...r, status: 'REJECTED', approverId: actor.accountId, closeReason: text, updatedAt: new Date(nowMs), version: r.version + 1 };
     if (!(await this.d.store.save(next, auditOf('CONTRACT_CHANGE_REJECTED', next, { approverId: actor.accountId, reason: text }, nowMs)))) {
-      throw new ProblemError({ type: 'contract-approval-conflict', status: 409, title: '다른 사람이 먼저 처리했습니다' });
+      throw new ProblemError({ type: 'contract-approval-conflict' });
     }
     return contractApprovalView(next, actor);
     });
@@ -230,14 +230,14 @@ export class ContractApprovals {
       const r = await this.d.store.find(approvalId);
       if (!r) throw notFound();
       if (r.requestedBy !== actor.accountId) throw notFound();
-    if (r.status !== 'PENDING_APPROVAL' && r.status !== 'FAILED') throw new ProblemError({ type: 'contract-approval-not-pending', status: 409, title: '승인 대기 중인 계약 변경이 아닙니다' });
+    if (r.status !== 'PENDING_APPROVAL' && r.status !== 'FAILED') throw new ProblemError({ type: 'contract-approval-not-pending' });
     const text = reason.trim();
     if (text.length < 1 || text.length > 2_000) throw invalid('철회 사유는 1~2,000자여야 합니다');
     await this.d.core.cancel({ promoterId: r.promoterId, approvalId: r.approvalId, reason: text });
     const nowMs = this.d.clock.now();
     const next: ContractApprovalRecord = { ...r, status: 'WITHDRAWN', closeReason: text, updatedAt: new Date(nowMs), version: r.version + 1 };
     if (!(await this.d.store.save(next, auditOf('CONTRACT_CHANGE_WITHDRAWN', next, { reason: text }, nowMs)))) {
-      throw new ProblemError({ type: 'contract-approval-conflict', status: 409, title: '다른 사람이 먼저 처리했습니다' });
+      throw new ProblemError({ type: 'contract-approval-conflict' });
     }
     return contractApprovalView(next, actor);
     });

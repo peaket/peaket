@@ -35,11 +35,11 @@ export const SCANNER_BOOTH_ADMIN = Symbol('ticket.ScannerBoothAdmin');
 
 function reject(e: unknown): never {
   if (e instanceof BoothInputError) throw new RequestValidationError('부스 코드가 올바르지 않습니다');
-  if (e instanceof BoothCodeExpired) throw new ProblemError({ type: 'booth-code-expired', status: 410, title: '부스 코드가 만료되었거나 이미 사용되었습니다' });
-  if (e instanceof BoothMismatch) throw new ProblemError({ type: 'scanner-event-mismatch', status: 403, title: '스캐너 세션의 회차와 요청 회차가 다릅니다' });
-  if (e instanceof BoothRateLimited) throw new ProblemError({ type: 'booth-rate-limited', status: 429, title: '부스 코드 시도가 너무 많습니다. 잠시 뒤 다시 시도해 주세요' });
-  if (e instanceof ScannerGateForbidden) throw new ProblemError({ type: 'scanner-event-mismatch', status: 403, title: '스캐너 세션의 회차와 요청 회차가 다릅니다' });
-  if (e instanceof ScannerPlacementMissing) throw new ProblemError({ type: 'no-placement', status: 409, title: '배치되지 않은 기기입니다' });
+  if (e instanceof BoothCodeExpired) throw new ProblemError({ type: 'booth-code-expired' });
+  if (e instanceof BoothMismatch) throw new ProblemError({ type: 'scanner-event-mismatch' });
+  if (e instanceof BoothRateLimited) throw new ProblemError({ type: 'booth-rate-limited' });
+  if (e instanceof ScannerGateForbidden) throw new ProblemError({ type: 'scanner-event-mismatch' });
+  if (e instanceof ScannerPlacementMissing) throw new ProblemError({ type: 'no-placement' });
   throw e;
 }
 
@@ -98,9 +98,9 @@ export class ScannerBoothController {
     void reply.header('cache-control', 'no-store');
     let limit = 50;
     if (limitRaw !== undefined) {
-      if (!/^\d+$/.test(limitRaw)) throw new RequestValidationError('limit이 올바르지 않습니다');
+      if (!/^\d+$/.test(limitRaw)) throw new RequestValidationError('limit이 올바르지 않습니다', [{ parameter: 'limit', code: 'type' }]);
       limit = Number(limitRaw);
-      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw new RequestValidationError('limit은 1~200이어야 합니다');
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw new RequestValidationError('limit은 1~200이어야 합니다', [{ parameter: 'limit', code: 'range' }]);
     }
     try {
       if (me.eventId !== undefined && me.eventId !== eventId) throw new ScannerGateForbidden();

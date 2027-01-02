@@ -10,6 +10,7 @@
 #   4. ConfigMap peaket-store-ca(deploy/platform/store-ca/README.md)
 #   5. ConfigMap schema-ids에 telemetry.trust-candidates 주제의 스키마 번호가 있어야 한다(없으면 시작하지 않는다)
 name: trust-reassess
+namespace: trust
 
 secretEnvFrom: trust-reassess-secrets
 

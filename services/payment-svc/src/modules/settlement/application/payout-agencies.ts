@@ -29,8 +29,8 @@ const TOSS_AGENCY = { STANDARD: 'TOSS_STANDARD', ESCROW: 'TOSS_ESCROW', ONSITE: 
 /** PEAKET이 정해 포트원에 등록하는 파트너 ID [가정 모양, 계획 §5.1 (나)] */
 export const portonePartnerIdOf = (promoterId: string): string => `peaket-${promoterId}`;
 
-const gatewayUnavailable = () => new SettlementProblem('payout-gateway-unavailable', 503, '지급대행을 아직 시작할 수 없습니다');
-const lookupUnavailable = () => new SettlementProblem('payout-holder-lookup-unavailable', 503, '예금주를 확인할 수 없습니다');
+const gatewayUnavailable = () => new SettlementProblem('payout-gateway-unavailable');
+const lookupUnavailable = () => new SettlementProblem('payout-holder-lookup-unavailable');
 
 export class PayoutAgencies {
   constructor(

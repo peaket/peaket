@@ -1,6 +1,5 @@
 // SCR-066 양도 탭. 상대 닉네임은 서버가 가린 값이다.
-import { directionLabel, kstDateTime, type FanTransfer } from '../model/fans';
-import { canReclaimTransfer } from '../model/approval-request';
+import { canReclaimTransfer, directionLabel, kstDateTime, type FanTransfer } from '@/features/fan-desk';
 import { transferStatusLabel } from '../model/labels';
 import { shown } from '../model/shown';
 import type { FanList } from '../model/use-fan-history';

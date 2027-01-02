@@ -26,7 +26,7 @@ const NoBody = z.object({}).strict();
 function bodyOf<T>(schema: z.ZodType<T>, body: unknown, optional = false): T {
   const input = optional && body === undefined ? {} : body;
   const r = schema.safeParse(input);
-  if (!r.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+  if (!r.success) throw new ProblemError({ type: 'invalid-body' });
   return r.data;
 }
 
@@ -34,22 +34,22 @@ function fail(e: unknown): never {
   if (e instanceof AccountSecurityError) {
     switch (e.code) {
       case 'REAUTH_REQUIRED':
-        throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+        throw new ProblemError({ type: 'reauth-required' });
       case 'SESSION_ENDED':
         throw new UnauthorizedException();
       case 'ENROLLMENT_INVALID':
-        throw new ProblemError({ type: 'totp-enrollment-invalid', status: 410, title: '인증 앱 다시 등록을 처음부터 해 주세요' });
+        throw new ProblemError({ type: 'totp-enrollment-invalid' });
       case 'CODE_INVALID':
         // 남은 시도 횟수를 화면에 보여 준다(0이면 한 번 더 틀릴 때 등록이 무효가 되어 처음부터 다시 해야 한다)
-        throw new ProblemError({ type: 'reauth-code-invalid', status: 422, title: '인증 앱 코드가 맞지 않습니다', normalBranch: true, extensions: { remainingAttempts: e.remainingAttempts ?? 0 } });
+        throw new ProblemError({ type: 'reauth-code-invalid', normalBranch: true, extensions: { remainingAttempts: e.remainingAttempts ?? 0 } });
       case 'TOTP_NOT_REGISTERED':
-        throw new ProblemError({ type: 'totp-not-registered', status: 409, title: '인증 앱이 등록되어 있지 않습니다' });
+        throw new ProblemError({ type: 'totp-not-registered' });
       case 'SESSION_NOT_FOUND':
-        throw new ProblemError({ type: 'session-not-found', status: 404, title: '로그인한 기기가 아니거나 이미 로그아웃했습니다' });
+        throw new ProblemError({ type: 'session-not-found' });
     }
   }
   // TOTP 키·저장소·복구 코드 해셔·세션 종료 사건 장애는 닫힌 쪽으로 실패한다
-  throw new ProblemError({ type: 'admin-login-unavailable', status: 503, title: '잠시 뒤 다시 시도해 주세요', retryAfterSeconds: 5 });
+  throw new ProblemError({ type: 'admin-login-unavailable', retryAfterSeconds: 5 });
 }
 
 // 재인증 토큰·복구 코드·로그인 기기 목록이 브라우저·중간 캐시에 남지 않게 모든 응답에 붙인다

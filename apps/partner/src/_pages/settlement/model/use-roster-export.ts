@@ -25,6 +25,8 @@ export function useRosterExport({ eventId, eventName, roundLabel }: { eventId: s
   const [code, setCode] = useState('');
   const { isSending, send } = useSending();
   const [error, setError] = useState<string | null>(null);
+  /** 받은 비율(0~100). 파일을 만드는 동안이거나 서버가 크기를 알려 주지 않으면 null이다 */
+  const [percent, setPercent] = useState<number | null>(null);
   /** 내려받은 뒤 명단 위에 보이는 글. 그 회차를 고른 동안에만 보인다 */
   const [done, setDone] = useState<{ eventId: string; text: string } | null>(null);
 
@@ -47,7 +49,7 @@ export function useRosterExport({ eventId, eventName, roundLabel }: { eventId: s
     setDone(null);
     try {
       const token = await requestBookerExportReauth({ password, code: code.trim() });
-      const file = await createAttendeeExport(eventId, token, { reason: reason.trim(), format });
+      const file = await createAttendeeExport(eventId, token, { reason: reason.trim(), format }, ({ received, total }) => setPercent(total === null ? null : Math.floor((received / total) * 100)));
       saveBlob(file.blob, file.filename || downloadName(eventName, format));
       setIsOpen(false);
       setReason('');
@@ -57,6 +59,7 @@ export function useRosterExport({ eventId, eventName, roundLabel }: { eventId: s
       if (!noteRefusal(e)) setError(reauthErrorView(e).message);
     } finally {
       clearSecrets();
+      setPercent(null);
     }
   }
 
@@ -77,6 +80,7 @@ export function useRosterExport({ eventId, eventName, roundLabel }: { eventId: s
     code,
     setCode,
     isSending,
+    percent,
     error,
     doneText: done?.eventId === eventId ? done.text : null,
     doExport: () => void send(doExport),

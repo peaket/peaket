@@ -52,7 +52,8 @@ const schedule: SaleScheduleSource = {
 
 type Req = { statusCode: number; payload: string; headers: Record<string, string | string[] | undefined> };
 const json = (r: Req) => (r.payload === '' ? {} : (JSON.parse(r.payload) as Record<string, any>));
-const typeOf = (r: Req) => String(json(r).type ?? '');
+/** 오류 이름. 계약의 주소 꼴(ADR-0723)이 아니면 받은 글을 그대로 준다 */
+const typeOf = (r: Req) => String(json(r).type ?? '').replace('https://peaket.example/problems/', '');
 
 /** F-04-12 시험의 FakeLocks와 같은 판 규칙을 쓴다. 더 큰 판만 반영한다 */
 class FakeLocks implements TransferLocks {
@@ -102,7 +103,7 @@ class FakeAdmin extends FakeAdminIdentity {
     const n = (this.counts.get(method) ?? 0) + 1;
     this.counts.set(method, n);
     if (this.failOnCall?.method === method && n === this.failOnCall.at) {
-      throw new AdminAccountProblem('admin-account-unavailable', 503, 'identity down');
+      throw new AdminAccountProblem('admin-account-unavailable', { detail: 'identity down' });
     }
   }
 }
@@ -450,6 +451,9 @@ const withdraw = (approvalId: string, who: Record<string, string>, reason = '다
   send('POST', `/v1/ops/approval-requests/${approvalId}/withdrawals`, who, { body: { reason } });
 
 const FraudActionsClass = (investigationsModule as unknown as { FraudActions?: new (...args: any[]) => any }).FraudActions;
+// 시험이 앞당긴 시계를 시험마다 되돌린다. 중간에 실패해도 뒤 시험이 앞당겨진 시계로 돌지 않는다(F-04-13 TR-19)
+beforeEach(() => clock.advance(NOW - clock.now()));
+
 const tick = (method: 'expireDue' | 'notifyDeadlines' | 'closeDueCases') =>
   (svc.app.get(FraudActionsClass as any) as unknown as Record<string, (nowMs: number) => Promise<number>>)[method](clock.now());
 
@@ -687,6 +691,30 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     const rejectedAfterDone = await reject(String(json(r5).approvalId), approver);
     expect(rejectedAfterDone.statusCode).toBe(200);
     expect(json(await getCase(doneCase.caseId, who)).status).toBe('ACTIONED');
+  });
+
+  test('FX-T12 ㊾-2 승인이 닫힐 때 풀지 못한 양도 잠금은 정비가 한 번 다시 풀고, 그 사이 새로 잠갔으면 건드리지 않는다(F-04-13 IR-38)', async () => {
+    const who = investigator();
+    const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(70), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR, lockExpiresAtMs: NOW + 10 * DAY })] });
+    const requested = await actionRequest(c.caseId, who, { fraudAction: 'RESTRICT', accountIds: [A(70)], reason: '제한' });
+    locks.failNextRelease = true;
+    expect((await reject(String(json(requested).approvalId), commander())).statusCode).toBe(200);
+    const released = () => locks.releases.filter((r) => r.caseId === c.caseId).map((r) => [r.accountIds, r.releaseReason]);
+    expect(released()).toEqual([]);
+
+    await tick('expireDue');
+    expect(released()).toEqual([[[A(70)], 'ACTION_CLOSED']]);
+    await tick('expireDue');
+    expect(released()).toHaveLength(1);
+    const notes = (await store.getCase(c.caseId))!.events.filter((e) => e.kind === 'NOTE').map((e) => e.note);
+    expect(notes).toEqual(['LOCK_RELEASE_FAILED', 'LOCK_RELEASE_RETRIED']);
+
+    const locked = (await store.getCase(c.caseId))!;
+    const seq = locked.events.at(-1)!.seq;
+    const event = (kind: 'NOTE' | 'LOCK_APPLIED', i: number, note: string | null) => ({ seq: seq + i, kind, actorId: null, note, detail: {}, occurredAtMs: NOW });
+    await store.updateCase({ ...locked, version: locked.version + 1 }, locked.version, [event('NOTE', 1, 'LOCK_RELEASE_FAILED'), event('LOCK_APPLIED', 2, null)], {});
+    await tick('expireDue');
+    expect(released()).toHaveLength(1);
   });
 
   test('FX-T12 ㊿ C10 이의 접수는 ACTIONED를 OBJECTED로 바꾸고 기한 경과·중복을 거절한다', async () => {
@@ -1003,7 +1031,7 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     const down = commander();
     const downApprovalId = String(json(downCreated).approvalId);
     expect((await getApproval(downApprovalId, down)).statusCode).toBe(200);
-    admin.fail = { method: 'designations', problem: new AdminAccountProblem('admin-account-unavailable', 503, 'identity down') };
+    admin.fail = { method: 'designations', problem: new AdminAccountProblem('admin-account-unavailable', { detail: 'identity down' }) };
     expect((await approve(downApprovalId, down, { reason: '답 없음' })).statusCode).toBe(403);
   });
 

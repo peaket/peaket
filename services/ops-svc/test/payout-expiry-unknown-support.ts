@@ -110,8 +110,8 @@ export interface ExpireCall {
   input: { approvalId: string; postponedPayoutDate: string };
 }
 
-export const notExpellable = () => new ProblemError({ type: 'payout-batch-not-expellable', status: 409, title: '만료할 수 없는 지급 묶음입니다' });
-export const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '지급 묶음을 찾을 수 없습니다' });
+export const notExpellable = () => new ProblemError({ type: 'payout-batch-not-expellable' });
+export const notFound = () => new ProblemError({ type: 'not-found', detail: '지급 묶음을 찾을 수 없습니다' });
 /** 공용 HTTP 클라이언트가 시간 한도에서 던지는 모양(AbortSignal.timeout) */
 export const timedOut = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
 
@@ -190,7 +190,7 @@ export class FakePayment implements PayoutPaymentClient {
   async releaseBatch(batchId: string): Promise<void> {
     const status = this.statusOf(batchId);
     if (status === undefined) throw notFound();
-    if (status !== 'PENDING_APPROVAL' && status !== 'APPROVED') throw new ProblemError({ type: 'payout-batch-not-releasable', status: 409, title: '승인 대기·승인된 지급 묶음만 풀 수 있습니다' });
+    if (status !== 'PENDING_APPROVAL' && status !== 'APPROVED') throw new ProblemError({ type: 'payout-batch-not-releasable', detail: '승인 대기·승인된 지급 묶음만 풀 수 있습니다' });
     this.batches.delete(batchId);
   }
 
@@ -212,7 +212,7 @@ export class FakePayment implements PayoutPaymentClient {
   #advance(batchId: string, from: string, to: string): PayoutBatchView {
     const batch = this.batches.get(batchId);
     if (!batch) throw notFound();
-    if (batch.view.status !== from) throw new ProblemError({ type: 'payout-batch-not-approved', status: 409, title: '지급 묶음의 상태가 맞지 않습니다' });
+    if (batch.view.status !== from) throw new ProblemError({ type: 'payout-batch-not-approved', detail: '지급 묶음의 상태가 맞지 않습니다' });
     batch.view.status = to;
     return { ...batch.view };
   }

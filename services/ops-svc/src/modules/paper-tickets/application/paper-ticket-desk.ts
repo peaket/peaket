@@ -51,10 +51,10 @@ export class PaperTicketDesk {
     try {
       verified = await this.d.reauth.verify(token, { sessionId: actor.sessionId, act: 'APPROVAL' });
     } catch (e) {
-      if (e instanceof ReauthUnavailable) throw new ProblemError({ type: 'reauth-unavailable', status: 503, title: '재인증 검증기를 쓸 수 없습니다', retryAfterSeconds: 5 });
+      if (e instanceof ReauthUnavailable) throw new ProblemError({ type: 'reauth-unavailable', retryAfterSeconds: 5 });
       throw e;
     }
-    if (verified.accountId !== actor.accountId || !verified.factors.includes('passkey')) throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (verified.accountId !== actor.accountId || !verified.factors.includes('passkey')) throw new ProblemError({ type: 'reauth-required' });
   }
 
   #record(recordType: string, recordId: string, actor: OpsActor, facts: Record<string, unknown>): Promise<unknown> {

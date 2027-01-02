@@ -5,7 +5,7 @@
 import { fileURLToPath } from 'node:url';
 import { DrizzleRecordHolds, RETENTION_TARGET_KINDS } from './retention-holds.js';
 import { WithdrawalRetention } from './withdrawal-retention.js';
-import { isBackgroundWorkPaused, assertInternalGrpcToken, createDatabase, createExternalHttpClient, createHotRedis, createService, errorSummary, loadLogPseudonymizer, loadPlatformConfig, reauthJtiStoreFromEnv, type StartedGrpcServer, type SettingsStore, retentionHoldHandlers, systemClock } from '@peaket/platform';
+import { isBackgroundWorkPaused, assertInternalGrpcToken, createDatabase, createExternalHttpClient, createHotRedis, createService, errorSummary, loadLogPseudonymizer, loadPlatformConfig, reauthJtiStoreFromEnv, type StartedGrpcServer, type SettingsStore, retentionHoldHandlers, startPoolWarming, systemClock } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { type GrpcServiceBinding, startGrpcServer } from './grpc-server.js';
 import { assertCoreGrpcServices, CORE_INTERNAL_TOKEN_GRPC_SERVICES, grpcServiceNameOf } from './grpc-services.js';
@@ -104,6 +104,7 @@ import {
   GrpcOrderTransfers,
   HttpBookingNoticeReader,
   HttpsWebhookTransport,
+  localWebhookReceiverFromEnv,
   mergeNoticeHandlers,
   mergeNoticeServiceDefinition,
   turnAlertHandlers,
@@ -354,7 +355,9 @@ const consumerDatabase = createDatabase({ url, applicationName: `${SERVICE}-cons
 // 다 차면 검색만 503이고 다른 경로의 연결을 빼앗지 않는다
 const SEARCH_POOL_MAX = 10;
 const SEARCH_POOL_WAIT_MS = 100;
-const searchDatabase = createDatabase({ url: searchUrl, applicationName: `${SERVICE}-search`, max: SEARCH_POOL_MAX, connectionTimeoutMillis: SEARCH_POOL_WAIT_MS });
+/** 쉬어도 남겨 두는 검색 연결 2개 [가정](ADR-0725). 한가할 때의 첫 검색이 100ms 안에 새 연결을 맺지 못해 503을 받지 않게 한다 */
+const SEARCH_POOL_MIN = 2;
+const searchDatabase = createDatabase({ url: searchUrl, applicationName: `${SERVICE}-search`, max: SEARCH_POOL_MAX, min: SEARCH_POOL_MIN, connectionTimeoutMillis: SEARCH_POOL_WAIT_MS });
 // 웹훅 발송기 전용 풀(core_notify, ADR-0351 결정 2). 발송 주기 5초·한 번에 100행과 내부 입구가 함께 쓴다
 const NOTIFY_POOL_MAX = 4;
 const notifyDatabase = createDatabase({ url: notifyUrl, applicationName: `${SERVICE}-notify`, max: NOTIFY_POOL_MAX });
@@ -549,6 +552,8 @@ if (eligibilityCopy instanceof UnwiredSaleEligibilityCopy) eligibilityCopy.regis
 eligibilityMetrics.register(service.metrics.registry);
 // 검색 전용 연결 묶음의 대기 수(게이지 search_pool_waiting, SR-T13 ①). 기본 core_app 묶음이 아니라 검색 묶음을 넘긴다
 registerSearchPoolWaiting(service.metrics.registry, searchDatabase.pool);
+// 검색이 안 돼도 다른 일은 하므로 준비 상태를 막지 않는다
+const searchPoolWarming = startPoolWarming({ database: searchDatabase, count: SEARCH_POOL_MIN, onError: (err) => service.logger.warn({ dep: 'postgres', err: errorSummary(err) }, '검색 DB 연결을 미리 맺지 못했다(1초마다 다시 한다)') });
 // 검색 읽기 모델 주기 일(ADR-0271 결정 3·6): 1분 정리·1시간 관심도는 판매 승인과 같은 쓰기 역할(core_ops)로, 자동완성 사전은 검색 연결로 10초마다 갱신한다
 const searchSource = new DrizzleSearchReadModel(searchDatabase, imageOrigin);
 const searchTimers = new SearchReadModelTimers({
@@ -706,7 +711,7 @@ zeroQueries.start();
 const webhookWorker =
   process.env.PEAKET_WEBHOOK_WORKER === 'off'
     ? undefined
-    : new WebhookWorker(new WebhookDispatcher({ store: new DrizzleWebhookStore(notifyDatabase, partnerInboxSignals), transport: new HttpsWebhookTransport(), clock: systemClock, isRetryPaused: () => isBackgroundWorkPaused(controlSync?.sync.settings, 'webhook-retry'), onDead: () => notifySignals.webhookDead() }), systemClock);
+    : new WebhookWorker(new WebhookDispatcher({ store: new DrizzleWebhookStore(notifyDatabase, partnerInboxSignals), transport: new HttpsWebhookTransport(localWebhookReceiverFromEnv(process.env)), clock: systemClock, isRetryPaused: () => isBackgroundWorkPaused(controlSync?.sync.settings, 'webhook-retry'), onDead: () => notifySignals.webhookDead() }), systemClock);
 webhookWorker?.start();
 
 // BAT-455 팬 알림 발송기(GAT-250). PEAKET_NOTIFY_WORKER=off면 켜지 않는다. 원장 저장소는 core_notify 연결이다
@@ -843,6 +848,7 @@ function shutdown(): Promise<void> {
     inquiryAutoClose?.stop();
     await notifyGrpc?.close();
     searchTimers.stop();
+    searchPoolWarming.stop();
     // 남은 0건 검색어 수를 한 번 더한다(그 뒤 들어온 검색의 몫은 잃는다. 목록 횟수는 대략이다)
     await zeroQueries.stop();
     // Kafka 소비자를 먼저 멈춘다(받기를 멈추고 처리 중인 키를 마친 뒤 커밋). 실패해도 나머지는 그대로 끝낸다

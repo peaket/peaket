@@ -61,7 +61,7 @@ export class StatementCalculation {
       const [payments, kyc, account] = await Promise.all([this.d.payments.listEventPayments(input.eventId, input.pg, input.pgStore), this.d.store.findKyc(input.promoterId), this.d.store.findPayoutAccount(input.promoterId)]);
       // 회차 수수료율은 공연 설정·계약이 정본이다. 없으면 임의 10%를 쓰지 않고 닫는다(A1-H10).
       const commissionRateBp = input.commissionRateBp ?? (this.d.eventCommission ? await this.d.eventCommission.rateBp(input.eventId) : this.d.commissionRateBp);
-      if (commissionRateBp === undefined) throw new SettlementProblem('event-commission-rate-unavailable', 503, '회차 수수료율을 확인할 수 없습니다');
+      if (commissionRateBp === undefined) throw new SettlementProblem('event-commission-rate-unavailable');
       const { record, sources } = calculateEventStatement({ holidays: holidaysOf(this.d),
         promoterId: input.promoterId,
         eventId: input.eventId,
@@ -78,7 +78,7 @@ export class StatementCalculation {
       const notified = await this.#insertNotified(record, sources, now);
       if (!notified) {
         const raced = await this.d.store.findEventStatement(input.promoterId, input.eventId, input.pg, input.pgStore);
-        if (!raced) throw new SettlementProblem('settlement-statement-conflict', 409, '같은 회차 정산서가 이미 있습니다');
+        if (!raced) throw new SettlementProblem('settlement-statement-conflict');
         return statementView(raced);
       }
       return statementView(notified);
@@ -91,8 +91,8 @@ export class StatementCalculation {
    */
   async calculateProduct(input: { periodStart: string; periodEnd: string; commissionRateBp?: number }): Promise<{ created: number; items: StatementView[] }> {
     return guard(async () => {
-      if (!this.d.products) throw new SettlementProblem('product-settlement-source-unavailable', 503, '상품 정산 원천을 읽을 수 없습니다');
-      if (input.periodEnd < input.periodStart) throw new SettlementProblem('settlement-period-invalid', 422, '정산 기간이 맞지 않습니다');
+      if (!this.d.products) throw new SettlementProblem('product-settlement-source-unavailable');
+      if (input.periodEnd < input.periodStart) throw new SettlementProblem('settlement-period-invalid');
       const [items, returnFees] = await Promise.all([this.d.products.listUnsettledItems(input.periodEnd), this.d.products.listReturnFees?.(input.periodEnd) ?? []]);
       const carried = await this.d.store.findProductSources([...new Set([...items.flatMap((i) => [i.itemId, i.orderId]), ...returnFees.map((f) => f.refundId)])]);
       const settled = settledProductsOf(carried);
@@ -173,7 +173,7 @@ export class StatementCalculation {
    */
   async calculateDueEvents(through: string, limit = 100): Promise<{ calculated: number; items: StatementView[] }> {
     return guard(async () => {
-      if (!this.d.events) throw new SettlementProblem('event-settlement-source-unavailable', 503, '회차 정산 원천을 읽을 수 없습니다');
+      if (!this.d.events) throw new SettlementProblem('event-settlement-source-unavailable');
       const items: StatementView[] = [];
       const failures: unknown[] = [];
       let after: string | undefined;

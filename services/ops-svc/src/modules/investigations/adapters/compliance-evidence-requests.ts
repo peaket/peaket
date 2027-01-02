@@ -17,14 +17,14 @@ export class ComplianceEvidenceRequests implements EvidenceDataRequests {
     const answer = await this.requests()
       .evidenceScope(i.dataRequestId)
       .catch(() => {
-        throw problem('dependency-unavailable', 503, '기관 요청의 대상자를 확인하지 못했습니다');
+        throw problem('dependency-unavailable', '기관 요청의 대상자를 확인하지 못했습니다');
       });
     if (answer.kind === 'NOT_FOUND') return null;
-    if (answer.kind === 'NOT_APPROVED') throw problem('data-request-not-approved', 409, `증거 묶음으로 내기로 승인한 기관 요청이 아닙니다(지금 ${answer.status})`);
+    if (answer.kind === 'NOT_APPROVED') throw problem('data-request-not-approved', `증거 묶음으로 내기로 승인한 기관 요청이 아닙니다(지금 ${answer.status})`);
     const { request, period } = answer;
     const items = answer.dataItems.map((k) => ITEM[k]);
     // 일부 항목이 빠진 파일을 붙이면 요청이 끝난 것이 되어 나머지를 낼 수 없다
-    if (items.some((x) => x === undefined)) throw problem('data-request-scope-invalid', 422, '구매자 정보나 회원 정보가 든 요청은 증거 묶음으로 낼 수 없습니다');
+    if (items.some((x) => x === undefined)) throw problem('data-request-scope-invalid', '구매자 정보나 회원 정보가 든 요청은 증거 묶음으로 낼 수 없습니다');
     // 통신사실확인자료(CDR)의 법원 허가와 통신이용자정보의 영장은 그 자료에만 미친다. 연결 값·행동 요약까지 여는 것은 자료 제출(REPORT)의 영장뿐이다
     const warrant = request.kind === 'REPORT' && request.checklist.courtWarrantAttached;
     return {
@@ -43,7 +43,7 @@ export class ComplianceEvidenceRequests implements EvidenceDataRequests {
   }
 
   async attachSubmission(i: Parameters<EvidenceDataRequests['attachSubmission']>[0]): Promise<{ documentId: string; status: string }> {
-    if (i.document.mediaType !== 'text/csv') throw problem('dependency-unavailable', 503, '제출 파일 형식이 올바르지 않습니다');
+    if (i.document.mediaType !== 'text/csv') throw problem('dependency-unavailable', '제출 파일 형식이 올바르지 않습니다');
     const { documentId } = await this.requests().attachEvidence(i.dataRequestId, { bytes: i.document.bytes, mediaType: 'text/csv' });
     return { documentId, status: 'EXTRACTED' };
   }

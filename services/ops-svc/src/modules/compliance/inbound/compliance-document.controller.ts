@@ -21,7 +21,7 @@ const NoticeIdParams = z.object({ noticeId: z.string() }).strict();
 const RequestIdParams = z.object({ requestId: z.string() }).strict();
 const DocumentIdParams = z.object({ documentId: z.string() }).strict();
 
-const tooLarge = () => new ProblemError({ type: 'compliance-document-too-large', status: 413, title: '원본은 한 파일 20MB까지 올릴 수 있습니다' });
+const tooLarge = () => new ProblemError({ type: 'compliance-document-too-large' });
 const actorOf = (me: Principal) => ({ accountId: me.accountId, role: me.role ?? '' });
 
 @Controller('v1/ops/compliance')

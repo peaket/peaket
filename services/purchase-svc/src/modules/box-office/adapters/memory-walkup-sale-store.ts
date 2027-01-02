@@ -257,7 +257,7 @@ export class MemoryWalkupSaleStore implements WalkupSaleStore {
   async refusedRefundsToReport(limit: number): Promise<RefusedRefund[]> {
     return [...this.#sales.values()]
       .filter((e) => !e.isRefusalReported)
-      .flatMap(({ sale: { saleId, cancellation: c } }) => (c?.refundStatus === 'FAILED' ? [{ saleId, cancellationId: c.cancellationId, refundAttempt: c.refundAttempt, amount: c.refundAmount }] : []))
+      .flatMap(({ sale: { saleId, eventId, cancellation: c } }) => (c?.refundStatus === 'FAILED' ? [{ saleId, eventId, cancellationId: c.cancellationId, refundAttempt: c.refundAttempt, amount: c.refundAmount }] : []))
       .slice(0, limit);
   }
 

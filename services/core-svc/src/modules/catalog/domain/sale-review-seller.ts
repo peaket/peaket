@@ -57,6 +57,6 @@ export function planSaleReviewSeller({ seller: stored, openChange }: SaleReviewS
   }
   const effective = { ...stored, ...fill };
   if (items.length === 0 || (openChange !== null && isAlreadyInReview(items, openChange))) return { fill, change: undefined, effective };
-  if (openChange !== null) throw new SellerProfileProblem('seller-change-pending', 409, '이미 검토 중인 변경 요청이 있습니다');
+  if (openChange !== null) throw new SellerProfileProblem('seller-change-pending');
   return { fill, change: validateSellerChange({ changes: items }, stored).stored, effective };
 }

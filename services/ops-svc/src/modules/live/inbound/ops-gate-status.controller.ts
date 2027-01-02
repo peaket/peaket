@@ -10,8 +10,8 @@ import { GATE_STATUS_READER } from '../tokens.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EventParams = z.object({ eventId: z.string().max(64) });
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다', detail: '없는 회차입니다' });
-const unavailable = () => new ProblemError({ type: 'gate-status-unavailable', status: 503, title: '입장 현황을 읽지 못했습니다', retryAfterSeconds: 5 });
+const notFound = () => new ProblemError({ type: 'not-found', detail: '없는 회차입니다' });
+const unavailable = () => new ProblemError({ type: 'gate-status-unavailable', retryAfterSeconds: 5 });
 
 @Controller('v1/ops/events/:eventId/gate-status')
 export class OpsGateStatusController {

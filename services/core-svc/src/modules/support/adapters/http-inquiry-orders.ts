@@ -6,7 +6,7 @@ import type { InquiryOrders } from '../domain/ports.js';
 
 const TIMEOUT_MS = 300;
 
-const unavailable = () => new ProblemError({ type: 'order-lookup-unavailable', status: 503, title: '관련 주문을 확인할 수 없습니다' });
+const unavailable = () => new ProblemError({ type: 'order-lookup-unavailable' });
 
 const STATUS_LABEL: Readonly<Record<string, string>> = {
   CREATED: '주문 생성',

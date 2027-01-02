@@ -76,7 +76,7 @@ export class FakeSettlementPayments implements SettlementPaymentClient {
     this.failNext.brief = undefined;
     if (e) throw e;
     this.briefCalls.push(statementId);
-    if (!this.briefs.has(statementId)) throw new ProblemError({ type: 'not-found', status: 404, title: '정산서를 찾을 수 없습니다' });
+    if (!this.briefs.has(statementId)) throw new ProblemError({ type: 'not-found', detail: '정산서를 찾을 수 없습니다' });
     return this.briefs.get(statementId);
   }
 
@@ -95,7 +95,7 @@ export class FakeSettlementPayments implements SettlementPaymentClient {
     this.failNext.apply = undefined;
     if (e) throw e;
     const row = this.rows.get(approvalId) ?? 'PENDING';
-    if (row === 'VOID') throw new ProblemError({ type: 'settlement-adjustment-void', status: 409, title: '반려·만료된 조정입니다' });
+    if (row === 'VOID') throw new ProblemError({ type: 'settlement-adjustment-void' });
     if (row === 'PENDING') {
       this.rows.set(approvalId, 'APPLIED');
       this.effects.set(approvalId, (this.effects.get(approvalId) ?? 0) + 1);
@@ -103,7 +103,7 @@ export class FakeSettlementPayments implements SettlementPaymentClient {
     this.applied.push(approvalId);
     if (this.loseNextApplyResponse) {
       this.loseNextApplyResponse = false;
-      throw new ProblemError({ type: 'settlement-dependency-unavailable', status: 503, title: '정산 서비스에 연결하지 못했습니다' });
+      throw new ProblemError({ type: 'settlement-dependency-unavailable' });
     }
     return { adjustment: { approvalId, status: 'APPLIED' } };
   }
@@ -113,7 +113,7 @@ export class FakeSettlementPayments implements SettlementPaymentClient {
     this.failNext.void = undefined;
     if (e) throw e;
     this.voided.push(approvalId);
-    if (this.rows.get(approvalId) === 'APPLIED') throw new ProblemError({ type: 'settlement-adjustment-applied', status: 409, title: '이미 적용한 조정입니다' });
+    if (this.rows.get(approvalId) === 'APPLIED') throw new ProblemError({ type: 'settlement-adjustment-applied' });
     this.rows.set(approvalId, 'VOID');
     return { approvalId, status: 'VOID' };
   }
@@ -123,7 +123,7 @@ export class FakeSettlementPayments implements SettlementPaymentClient {
 export class TestReauth implements ApprovalReauthVerifier {
   readonly accountOf = new Map<string, string>();
   async verify(token: string | undefined, o: { sessionId: string; act: string }) {
-    if (o.act !== 'APPROVAL' || token !== 'approval-token') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (o.act !== 'APPROVAL' || token !== 'approval-token') throw new ProblemError({ type: 'reauth-required' });
     return { accountId: this.accountOf.get(o.sessionId) ?? '', factors: ['password', 'totp', 'passkey'] };
   }
 }

@@ -2,7 +2,7 @@
 import { createExternalHttpClient, ProblemError, type ReauthJtiStore, systemClock, TokenRejected, TokenVerifier, type Clock, type TokenVerifierOptions } from '@peaket/platform';
 import { type ApprovalReauthVerifier, type ReauthAct } from '../domain/ports.js';
 
-const reauthRequired = () => new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+const reauthRequired = () => new ProblemError({ type: 'reauth-required' });
 
 export class JwksApprovalVerifier implements ApprovalReauthVerifier {
   readonly #verifier: TokenVerifier;
@@ -30,7 +30,7 @@ export class JwksApprovalVerifier implements ApprovalReauthVerifier {
         try {
           claimed = await this.#jti.claim(v.jti, v.expiresAt, this.#clock.now());
         } catch {
-          throw new ProblemError({ type: 'reauth-unavailable', status: 503, title: '재인증 검증기를 쓸 수 없습니다', retryAfterSeconds: 5 });
+          throw new ProblemError({ type: 'reauth-unavailable', retryAfterSeconds: 5 });
         }
         if (!claimed) throw reauthRequired();
       }
@@ -39,7 +39,7 @@ export class JwksApprovalVerifier implements ApprovalReauthVerifier {
       if (e instanceof ProblemError) throw e;
       if (e instanceof TokenRejected) throw reauthRequired();
       // 키 묶음을 받지 못하는 등 확인기 장애는 통과가 아니라 503이다(닫힌 쪽)
-      throw new ProblemError({ type: 'reauth-unavailable', status: 503, title: '재인증 검증기를 쓸 수 없습니다', retryAfterSeconds: 5 });
+      throw new ProblemError({ type: 'reauth-unavailable', retryAfterSeconds: 5 });
     }
   }
 }

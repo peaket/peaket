@@ -6,10 +6,10 @@ import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { createService, DEADLINE_HEADER, fakeClock, PROBLEM_TYPE_BASE, ProblemError, purchaseMac, purchaseMacInput, RequestValidationError } from '@peaket/platform';
+import { createService, DEADLINE_HEADER, fakeClock, PROBLEM_TYPE_BASE, ProblemError, purchaseMac, purchaseMacInput, RequestValidationError, PROBLEM_TYPES } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { ACCEPT_PROBLEMS, type AcceptPaymentRejection, PaymentAcceptRequest, throwAcceptProblem } from '../src/modules/booking/index.js';
+import { ACCEPT_PROBLEMS, type OrderProblemSpec, type AcceptPaymentRejection, PaymentAcceptRequest, throwAcceptProblem } from '../src/modules/booking/index.js';
 import { MemoryPurchaseSessions } from '../src/modules/inventory/index.js';
 import { AcceptFakes, ATTEMPT_ID, okAttempt, okOrder, ORDER_ID, PAYMENT_KEY, PAYMENT_TOKEN, PORTONE_PAYMENT_ID, TX_ID } from './accept-cases.js';
 import { ACCOUNT, AMOUNT, CONSENT_VERSION, EVENT, IDEM_KEY, JOURNEY, LOGIN, NOW, okBody, OrderFakes, PID, PSID } from './order-cases.js';
@@ -201,12 +201,18 @@ function contractProblemTypes(): Map<string, { status: number; title: string }> 
   return out;
 }
 
+/** 거절마다 나가는 답. 표에 없는 금액 불일치는 어느 칸인지 알리지 않는 요청 검사 실패다 */
+const answerOf = (reason: AcceptPaymentRejection) => {
+  const spec: OrderProblemSpec = reason === 'AMOUNT_MISMATCH' ? { type: 'validation-failed' } : ACCEPT_PROBLEMS[reason];
+  return { ...spec, ...PROBLEM_TYPES[spec.type] };
+};
+
 describe('거절 → 문제 상세(ACCEPT_PROBLEMS 전부)', () => {
   test('FR011_대응표는 거절 까닭 열 모두를 덮고, 이름 있는 줄의 status·title은 계약 x-peaket-problem-types와 같다', () => {
-    expect(Object.keys(ACCEPT_PROBLEMS).sort()).toEqual(Object.keys(REJECTIONS).sort());
+    expect([...Object.keys(ACCEPT_PROBLEMS), 'AMOUNT_MISMATCH'].sort()).toEqual(Object.keys(REJECTIONS).sort());
     const contract = contractProblemTypes();
-    for (const [reason, spec] of Object.entries(ACCEPT_PROBLEMS)) {
-      if (spec.type === 'about:blank') continue;
+    for (const reason of Object.keys(REJECTIONS) as AcceptPaymentRejection[]) {
+      const spec = answerOf(reason);
       expect({ reason, got: { status: spec.status, title: spec.title } }).toEqual({ reason, got: contract.get(spec.type) });
     }
   });
@@ -219,37 +225,34 @@ describe('거절 → 문제 상세(ACCEPT_PROBLEMS 전부)', () => {
       ORDER_EXPIRED: [409, 'order-expired'],
       ALREADY_ACCEPTED: [409, 'payment-already-accepted'],
       ATTEMPT_MISMATCH: [409, 'payment-attempt-mismatch'],
-      AMOUNT_MISMATCH: [400, 'about:blank'],
+      AMOUNT_MISMATCH: [400, 'validation-failed'],
       SALE_PAUSED: [423, 'sale-paused'],
       SEAT_STORE_UNAVAILABLE: [503, 'seat-store-unavailable'],
       DEADLINE_EXCEEDED: [504, 'deadline-exceeded'],
     };
     for (const [reason, [status, type]] of Object.entries(want)) {
-      const spec = ACCEPT_PROBLEMS[reason as AcceptPaymentRejection];
+      const spec = answerOf(reason as AcceptPaymentRejection);
       expect({ reason, status: spec.status, type: spec.type }).toEqual({ reason, status, type });
     }
     expect(ACCEPT_PROBLEMS.SEAT_STORE_UNAVAILABLE.retryAfterSeconds).toBe(2);
     expect(ACCEPT_PROBLEMS.ALREADY_ACCEPTED.normalBranch).toBe(true);
     // 보안 사건(시도 대조 실패)은 정상 분기로 세지 않는다
     expect(ACCEPT_PROBLEMS.ATTEMPT_MISMATCH.normalBranch).toBeUndefined();
-    for (const r of Object.keys(want) as AcceptPaymentRejection[]) if (r !== 'SEAT_STORE_UNAVAILABLE') expect(ACCEPT_PROBLEMS[r].retryAfterSeconds, r).toBeUndefined();
+    for (const r of Object.keys(want) as AcceptPaymentRejection[]) if (r !== 'SEAT_STORE_UNAVAILABLE') expect(answerOf(r).retryAfterSeconds, r).toBeUndefined();
   });
 
   test.each(Object.keys(REJECTIONS) as AcceptPaymentRejection[])(
     'PT7_PT23_PT28_PT45_%s → 대응표의 상태 코드·문제 상세(type·title)·Retry-After, application/problem+json, Cache-Control no-store이고 접수가 없다',
     async (reason) => {
-      const spec = ACCEPT_PROBLEMS[reason];
+      const spec = answerOf(reason);
       const setup = REJECTIONS[reason];
       setup.arrange?.();
       const r = await post(setup.body ? setup.body() : toss(), setup.headers ? { headers: setup.headers } : {});
       expect(r.statusCode).toBe(spec.status);
       expect(r.headers['content-type']).toMatch(/^application\/problem\+json/);
       expect(r.headers['cache-control']).toBe('no-store');
-      if (spec.type === 'about:blank') {
-        expect(json(r)).toMatchObject({ type: 'about:blank', status: spec.status });
-      } else {
-        expect(json(r)).toMatchObject({ type: problem(spec.type), status: spec.status, title: spec.title });
-      }
+      expect(json(r)).toMatchObject({ type: problem(spec.type), status: spec.status, title: spec.title });
+      expect(json(r)).not.toHaveProperty('errors');
       expect(r.headers['retry-after']).toBe(spec.retryAfterSeconds === undefined ? undefined : String(spec.retryAfterSeconds));
       expect(fx.accepted).toHaveLength(0);
       noSecrets(r);
@@ -328,7 +331,7 @@ describe('거절 → 문제 상세(ACCEPT_PROBLEMS 전부)', () => {
   });
 
   test('PT45_③_트랜잭션이 던진 409 idempotency-request-in-progress는 그대로 나간다(Retry-After 1)', async () => {
-    fx.outcome = new ProblemError({ type: 'idempotency-request-in-progress', status: 409, title: '같은 요청을 아직 처리하고 있습니다', retryAfterSeconds: 1, normalBranch: true });
+    fx.outcome = new ProblemError({ type: 'idempotency-request-in-progress', retryAfterSeconds: 1, normalBranch: true });
     const r = await post(toss());
     expect(r.statusCode).toBe(409);
     expect(r.headers['retry-after']).toBe('1');
@@ -352,9 +355,8 @@ describe('throwAcceptProblem(거절 → 오류)', () => {
   };
 
   test('FR011_이름 있는 거절은 대응표의 ProblemError를 던지고, SESSION_ENDED만 WWW-Authenticate를 단다', () => {
-    for (const reason of Object.keys(ACCEPT_PROBLEMS) as AcceptPaymentRejection[]) {
-      const spec = ACCEPT_PROBLEMS[reason];
-      if (spec.type === 'about:blank') continue;
+    for (const reason of Object.keys(ACCEPT_PROBLEMS) as (keyof typeof ACCEPT_PROBLEMS)[]) {
+      const spec = answerOf(reason);
       const rep = reply();
       let err: unknown;
       try {
@@ -419,7 +421,7 @@ describe('플랫폼 가드와 본문 모양(쓰임새에 닿기 전)', () => {
     expect(fx.calls).toEqual([]);
   });
 
-  test('PT28_허용 밖 칸은 400(about:blank)이고 쓰임새를 부르지 않는다: 토스에 orderId·포트원 칸, 포트원에 amount·paymentKey [ASVS v5.0.0-15.3.3]', async () => {
+  test('PT28_허용 밖 칸은 400(validation-failed)이고 쓰임새를 부르지 않는다: 토스에 orderId·포트원 칸, 포트원에 amount·paymentKey [ASVS v5.0.0-15.3.3]', async () => {
     const bodies: unknown[] = [
       toss({ orderId: ORDER_ID }),
       toss({ paymentId: PORTONE_PAYMENT_ID }),
@@ -431,7 +433,7 @@ describe('플랫폼 가드와 본문 모양(쓰임새에 닿기 전)', () => {
     for (const body of bodies) {
       fx.reset();
       const r = await post(body);
-      expect({ body, status: r.statusCode, type: json(r).type }).toEqual({ body, status: 400, type: 'about:blank' });
+      expect({ body, status: r.statusCode, type: json(r).type }).toEqual({ body, status: 400, type: 'https://peaket.example/problems/validation-failed' });
       expect(fx.calls).toEqual([]);
     }
   });
@@ -441,7 +443,7 @@ describe('플랫폼 가드와 본문 모양(쓰임새에 닿기 전)', () => {
     for (const body of [toss({ pg: 'KAKAO' }), toss({ pg: 'toss' }), portone({ pg: 'PORTONE_V1' }), noPg]) {
       fx.reset();
       const r = await post(body);
-      expect({ body, status: r.statusCode, type: json(r).type }).toEqual({ body, status: 400, type: 'about:blank' });
+      expect({ body, status: r.statusCode, type: json(r).type }).toEqual({ body, status: 400, type: 'https://peaket.example/problems/validation-failed' });
       expect(fx.calls).toEqual([]);
     }
   });
@@ -462,7 +464,7 @@ describe('플랫폼 가드와 본문 모양(쓰임새에 닿기 전)', () => {
   });
 
   // 리뷰 고침 M1(2026-11-05): 결제 참조 칸(paymentKey·paymentId·paymentToken·txId)은 1~200자 [가정]의 보이는 ASCII(0x21~0x7E)만 받는다.
-  // 틀리면 받는 층에서 400(about:blank)이고 쓰임새·어댑터까지 가지 않는다(어댑터의 RangeError 500이 되지 않게). 받은 값은 응답·로그에 싣지 않는다
+  // 틀리면 받는 층에서 400(validation-failed)이고 쓰임새·어댑터까지 가지 않는다(어댑터의 RangeError 500이 되지 않게). 받은 값은 응답·로그에 싣지 않는다
   const BAD_REFS: [string, string][] = [
     ['빈 글', ''],
     ['201자', 'k'.repeat(201)],
@@ -480,12 +482,12 @@ describe('플랫폼 가드와 본문 모양(쓰임새에 닿기 전)', () => {
     ['포트원 txId', (v) => portone({ txId: v })],
   ];
 
-  test.each(REF_FIELDS)('%s가 1~200자의 보이는 ASCII가 아니면 400(about:blank)이고 쓰임새를 부르지 않으며 받은 값을 응답에 싣지 않는다 [ASVS v5.0.0-2.2.1]', async (_field, bodyOf) => {
+  test.each(REF_FIELDS)('%s가 1~200자의 보이는 ASCII가 아니면 400(validation-failed)이고 쓰임새를 부르지 않으며 받은 값을 응답에 싣지 않는다 [ASVS v5.0.0-2.2.1]', async (_field, bodyOf) => {
     for (const [label, value] of BAD_REFS) {
       fx.reset();
       fx.attempt = okAttempt({ pg: 'PORTONE' });
       const r = await post(bodyOf(value));
-      expect({ label, status: r.statusCode, type: json(r).type }).toEqual({ label, status: 400, type: 'about:blank' });
+      expect({ label, status: r.statusCode, type: json(r).type }).toEqual({ label, status: 400, type: 'https://peaket.example/problems/validation-failed' });
       expect(fx.calls, label).toEqual([]);
       if (value.length > 3) expect(r.payload, label).not.toContain(value);
     }

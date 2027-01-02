@@ -2,8 +2,8 @@
 // 공개 계약은 docs/api/proto/peaket/purchase/v1/refund.proto(EventRefundService)이고, gRPC가 정본이다.
 // 이 HTTP는 같은 쓰임새를 여는 호환 경로다(구버전 ops-svc·로컬·CI). 두 길은 같은 EventRefundService와 멱등 키를 쓴다.
 // 클러스터 안에서만 열고, 인증은 서비스 메시/네트워크 정책 몫이다(공개 경로 아님).
-import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
-import { ContractRouteSchema, InternalTokenGuard, ProblemError, Roles } from '@peaket/platform';
+import { Body, ConflictException, Controller, Get, HttpCode, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
+import { ContractRouteSchema, InternalTokenGuard, ProblemError, Roles, parseRequestPart, RequestValidationError } from '@peaket/platform';
 import { z } from 'zod';
 import { EventRefundError, EventRefundService } from '../application/event-refund-service.js';
 import {
@@ -83,9 +83,9 @@ const RequestView = z.object({
 
 const fail = (err: unknown): never => {
   if (err instanceof EventRefundError) {
-    if (err.code === 'INVALID') throw new BadRequestException(err.message);
+    if (err.code === 'INVALID') throw new RequestValidationError(err.message);
     if (err.code === 'NOT_FOUND') throw new NotFoundException(err.message);
-    if (err.code === 'UNAVAILABLE') throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 1 });
+    if (err.code === 'UNAVAILABLE') throw new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: 1 });
     throw new ConflictException(err.message);
   }
   throw err;
@@ -101,10 +101,9 @@ export class EventRefundController {
   @HttpCode(200)
   @ContractRouteSchema({ responses: { 200: PreviewView } })
   async preview(@Body() body: unknown) {
-    const parsed = PreviewBody.safeParse(body);
-    if (!parsed.success) throw new BadRequestException('미리보기 본문이 올바르지 않습니다');
+    const parsed = parseRequestPart(PreviewBody, 'body', body);
     try {
-      return await this.service.preview(parsed.data);
+      return await this.service.preview(parsed);
     } catch (err) {
       return fail(err);
     }
@@ -114,10 +113,9 @@ export class EventRefundController {
   @HttpCode(200)
   @ContractRouteSchema({ responses: { 200: RequestView } })
   async start(@Body() body: unknown) {
-    const parsed = StartBody.safeParse(body);
-    if (!parsed.success) throw new BadRequestException('회차 취소 시작 본문이 올바르지 않습니다');
+    const parsed = parseRequestPart(StartBody, 'body', body);
     try {
-      return await this.service.start(parsed.data);
+      return await this.service.start(parsed);
     } catch (err) {
       return fail(err);
     }
@@ -137,10 +135,9 @@ export class EventRefundController {
   @HttpCode(200)
   @ContractRouteSchema({ responses: { 200: RequestView } })
   async pause(@Param('requestId') requestId: string, @Body() body: unknown) {
-    const parsed = PauseBody.safeParse(body);
-    if (!parsed.success) throw new BadRequestException('일시정지 본문이 올바르지 않습니다');
+    const parsed = parseRequestPart(PauseBody, 'body', body);
     try {
-      return await this.service.pause({ requestId, ...parsed.data });
+      return await this.service.pause({ requestId, ...parsed });
     } catch (err) {
       return fail(err);
     }
@@ -150,10 +147,9 @@ export class EventRefundController {
   @HttpCode(200)
   @ContractRouteSchema({ responses: { 200: RequestView } })
   async resume(@Param('requestId') requestId: string, @Body() body: unknown) {
-    const parsed = ResumeBody.safeParse(body);
-    if (!parsed.success) throw new BadRequestException('재개 본문이 올바르지 않습니다');
+    const parsed = parseRequestPart(ResumeBody, 'body', body);
     try {
-      return await this.service.resume({ requestId, ...parsed.data });
+      return await this.service.resume({ requestId, ...parsed });
     } catch (err) {
       return fail(err);
     }
@@ -163,10 +159,9 @@ export class EventRefundController {
   @HttpCode(200)
   @ContractRouteSchema({ responses: { 200: RequestView } })
   async apply(@Param('requestId') requestId: string, @Body() body: unknown) {
-    const parsed = ApplyBody.safeParse(body);
-    if (!parsed.success) throw new BadRequestException('환급 신청 본문이 올바르지 않습니다');
+    const parsed = parseRequestPart(ApplyBody, 'body', body);
     try {
-      return await this.service.apply({ requestId, ...parsed.data });
+      return await this.service.apply({ requestId, ...parsed });
     } catch (err) {
       return fail(err);
     }
@@ -176,10 +171,9 @@ export class EventRefundController {
   @HttpCode(200)
   @ContractRouteSchema({ responses: { 200: RequestView } })
   async closeWindow(@Param('requestId') requestId: string, @Body() body: unknown) {
-    const parsed = CloseWindowBody.safeParse(body);
-    if (!parsed.success) throw new BadRequestException('신청 창 닫기 본문이 올바르지 않습니다');
+    const parsed = parseRequestPart(CloseWindowBody, 'body', body);
     try {
-      return await this.service.closeWindow({ requestId, ...parsed.data });
+      return await this.service.closeWindow({ requestId, ...parsed });
     } catch (err) {
       return fail(err);
     }

@@ -22,6 +22,10 @@ export function isWatchingEffect(detail: EffectSource | null, nowMs: number): bo
   return nowMs - Date.parse(detail.ackedAt) <= EFFECT_WINDOW_MS;
 }
 
+/** 효과를 볼 수 있는 명령의 목록 줄인가. 건 때가 목록에 없으면 상세를 읽어 가린다 */
+export const mayHaveEffect = (row: { type: string; state: string; executedAt?: string }, nowMs: number): boolean =>
+  row.state === 'ACKED' && row.type in EFFECT_NAMES && (row.executedAt === undefined || nowMs - Date.parse(row.executedAt) <= EFFECT_WINDOW_MS);
+
 export interface EffectLine {
   label: string;
   before: string;

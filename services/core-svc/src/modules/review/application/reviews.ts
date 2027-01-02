@@ -70,7 +70,7 @@ export interface ReviewServiceDeps {
   readonly logger?: { info(o: object, msg?: string): void; warn?(o: object, msg?: string): void };
 }
 
-const problem = (e: ReviewProblem): ProblemError => new ProblemError({ type: e.type, status: e.status, title: e.title, extensions: e.extensions });
+const problem = (e: ReviewProblem): ProblemError => ProblemError.from(e);
 /** PostgreSQL 유일 인덱스 위반. 동시에 같은 후기·신고를 넣은 쪽을 409로 답한다 */
 const isUniqueViolation = (e: unknown): boolean => {
   const code = (e as { code?: unknown; cause?: { code?: unknown } } | undefined)?.code ?? (e as { cause?: { code?: unknown } } | undefined)?.cause?.code;
@@ -86,18 +86,18 @@ const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   }
 };
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const notAuthor = () => new ProblemError({ type: 'review-not-author', status: 403, title: '내 후기만 고칠 수 있습니다' });
-const selfReport = () => new ProblemError({ type: 'review-self-report', status: 403, title: '내 후기는 신고할 수 없습니다' });
-const alreadyReported = () => new ProblemError({ type: 'already-reported', status: 409, title: '이미 신고한 후기입니다' });
-const reportLimited = (retryAfterSeconds: number) => new ProblemError({ type: 'report-limited', status: 429, title: '오늘은 더 신고할 수 없습니다', retryAfterSeconds });
-const eligibilityUnavailable = () => new ProblemError({ type: 'review-eligibility-unavailable', status: 503, title: '후기 자격을 잠시 확인할 수 없습니다', retryAfterSeconds: 5 });
-const hiddenByHold = () => new ProblemError({ type: 'review-hidden-by-notice', status: 409, title: '가린 후기는 고칠 수 없습니다' });
-const eventNotFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const noReports = () => new ProblemError({ type: 'review-no-reports', status: 409, title: '신고가 없는 후기는 이 조치를 할 수 없습니다' });
-const notTarget = () => new ProblemError({ type: 'review-not-moderation-target', status: 409, title: '법정 통보 경로로 처리해야 합니다' });
-const notHidden = () => new ProblemError({ type: 'review-not-hidden', status: 409, title: '가리지 않은 후기는 해제할 수 없습니다' });
-const invalidAccount = () => new ReviewProblem('review-invalid', 422, '계정 ID가 올바르지 않습니다');
+const notFound = () => new ProblemError({ type: 'not-found' });
+const notAuthor = () => new ProblemError({ type: 'review-not-author' });
+const selfReport = () => new ProblemError({ type: 'review-self-report' });
+const alreadyReported = () => new ProblemError({ type: 'already-reported' });
+const reportLimited = (retryAfterSeconds: number) => new ProblemError({ type: 'report-limited', retryAfterSeconds });
+const eligibilityUnavailable = () => new ProblemError({ type: 'review-eligibility-unavailable', retryAfterSeconds: 5 });
+const hiddenByHold = () => new ProblemError({ type: 'review-hidden-by-notice' });
+const eventNotFound = () => new ProblemError({ type: 'not-found' });
+const noReports = () => new ProblemError({ type: 'review-no-reports' });
+const notTarget = () => new ProblemError({ type: 'review-not-moderation-target' });
+const notHidden = () => new ProblemError({ type: 'review-not-hidden' });
+const invalidAccount = () => new ReviewProblem('review-invalid', { detail: '계정 ID가 올바르지 않습니다' });
 
 /** 살아 있는 후기(VISIBLE·HIDDEN)의 별점·지문. 파기한 행(DELETED)에서만 null이라 여기서 null이면 없는 후기로 본다(review_live_complete_check) */
 const live = (r: ReviewRecord): { rating: number; contentFingerprint: string } => {
@@ -207,13 +207,13 @@ export class Reviews {
         // 같은 키의 첫 요청이 그사이 커밋했으면 409가 아니라 그 결과다
         const late = await this.#prior(idem);
         if (late) return this.#replayReview(late, accountId);
-        throw new ProblemError({ type: 'review-already-written', status: 409, title: '이 회차의 후기를 이미 썼습니다', extensions: { myReviewId: existing.reviewId } });
+        throw new ProblemError({ type: 'review-already-written', extensions: { myReviewId: existing.reviewId } });
       }
-      if (e.cancelled) throw new ProblemError({ type: 'review-event-cancelled', status: 403, title: '취소된 회차에는 후기를 쓸 수 없습니다' });
+      if (e.cancelled) throw new ProblemError({ type: 'review-event-cancelled' });
       const eligible = await this.#checkEligibility(accountId, e);
       if (!eligible.eligible) {
-        if (eligible.reason === 'NOT_ENDED') throw new ProblemError({ type: 'review-not-ended', status: 403, title: '공연이 끝난 뒤에 후기를 쓸 수 있습니다' });
-        throw new ProblemError({ type: 'review-not-purchaser', status: 403, title: '이 회차를 예매한 분만 후기를 쓸 수 있습니다' });
+        if (eligible.reason === 'NOT_ENDED') throw new ProblemError({ type: 'review-not-ended' });
+        throw new ProblemError({ type: 'review-not-purchaser' });
       }
       // 자격 답에 근거 주문이 없으면 저장하지 않는다(빈 UUID로 DB 오류를 내지 않는다)
       if (!eligible.basisOrderId) throw eligibilityUnavailable();
@@ -245,9 +245,9 @@ export class Reviews {
         if (isUniqueViolation(e)) {
           const late = await this.#prior(idem);
           if (late) return this.#replayReview(late, accountId);
-          throw new ProblemError({ type: 'review-already-written', status: 409, title: '이 회차의 후기를 이미 썼습니다' });
+          throw new ProblemError({ type: 'review-already-written' });
         }
-        if (isImageAttachFailure(e)) throw new ProblemError({ type: 'review-image-invalid', status: 422, title: '사진을 붙일 수 없습니다' });
+        if (isImageAttachFailure(e)) throw new ProblemError({ type: 'review-image-invalid' });
         throw e;
       }
       if (written.replayedRef) return this.#replayReview(written.replayedRef, accountId);
@@ -277,7 +277,7 @@ export class Reviews {
       try {
         removed = await this.d.store.updateReview(reviewId, { rating, body, status: hidden ? 'HIDDEN' : 'VISIBLE', notice: undefined, noticeUntilMs: undefined, contentFingerprint: fingerprint, updatedAtMs: now, edited: true }, images);
       } catch (e) {
-        if (isImageAttachFailure(e)) throw new ProblemError({ type: 'review-image-invalid', status: 422, title: '사진을 붙일 수 없습니다' });
+        if (isImageAttachFailure(e)) throw new ProblemError({ type: 'review-image-invalid' });
         throw e;
       }
       await this.#deletePublic(removed);
@@ -403,15 +403,15 @@ export class Reviews {
   /** 법정 통보(명령 10): 게시물을 가리고 같은 내용 지문을 등록해 앞으로의 같은 내용도 바로 가린다. 기한은 24시간/10시간이다 */
   async applyNoticeTakedown(input: { reviewIds: readonly string[]; noticeId: string; receivedAtMs: number; kind: NoticeKind; reason: string }): Promise<{ noticeId: string; applied: number; skipped: number; deadlineAt: string }> {
     return guard(async () => {
-      if (!UUID.test(input.noticeId)) throw new ReviewProblem('notice-invalid', 422, '통보 문서 ID가 올바르지 않습니다');
+      if (!UUID.test(input.noticeId)) throw new ReviewProblem('notice-invalid', { detail: '통보 문서 ID가 올바르지 않습니다' });
       const reason = normalizeText(input.reason);
-      if (graphemes(reason).length === 0) throw new ReviewProblem('notice-invalid', 422, '통보 사유를 적어 주세요');
-      if (graphemes(reason).length > 2000) throw new ReviewProblem('notice-invalid', 422, '통보 사유는 2,000자까지 쓸 수 있습니다');
+      if (graphemes(reason).length === 0) throw new ReviewProblem('notice-invalid', { detail: '통보 사유를 적어 주세요' });
+      if (graphemes(reason).length > 2000) throw new ReviewProblem('notice-invalid', { detail: '통보 사유는 2,000자까지 쓸 수 있습니다' });
       const now = this.d.clock.now();
       const deadline = noticeDeadlineMs(input.receivedAtMs, input.kind);
-      if (input.reviewIds.length === 0 || input.reviewIds.length > 100) throw new ReviewProblem('notice-invalid', 422, '통보 후기 목록은 1~100개입니다');
-      if (new Set(input.reviewIds).size !== input.reviewIds.length) throw new ReviewProblem('notice-invalid', 422, '중복된 후기 ID가 있습니다');
-      for (const reviewId of input.reviewIds) if (!UUID.test(reviewId)) throw new ReviewProblem('review-invalid', 422, '후기 ID가 올바르지 않습니다');
+      if (input.reviewIds.length === 0 || input.reviewIds.length > 100) throw new ReviewProblem('notice-invalid', { detail: '통보 후기 목록은 1~100개입니다' });
+      if (new Set(input.reviewIds).size !== input.reviewIds.length) throw new ReviewProblem('notice-invalid', { detail: '중복된 후기 ID가 있습니다' });
+      for (const reviewId of input.reviewIds) if (!UUID.test(reviewId)) throw new ReviewProblem('review-invalid', { detail: '후기 ID가 올바르지 않습니다' });
       // 후기 갱신·조치 기록·지문 등록을 저장소 한 트랜잭션으로 묶고, 같은 통보·후기는 다시 적용하지 않는다
       const { applied } = await this.d.store.applyNoticeTakedown({ reviewIds: input.reviewIds, noticeId: input.noticeId, nowMs: now });
       await this.#hideAuthorsOtherReviews(input.noticeId, now);
@@ -471,10 +471,10 @@ export class Reviews {
   /** 법정 통보 철회: 그 통보의 NOTICE와 같은 지문의 SAME_CONTENT를 한 트랜잭션으로 되살린다(C-T22) */
   async withdrawNotice(noticeId: string, reason: string): Promise<NoticeWithdrawResult & { noticeId: string }> {
     return guard(async () => {
-      if (!UUID.test(noticeId)) throw new ReviewProblem('notice-invalid', 422, '통보 문서 ID가 올바르지 않습니다');
+      if (!UUID.test(noticeId)) throw new ReviewProblem('notice-invalid', { detail: '통보 문서 ID가 올바르지 않습니다' });
       const text = normalizeText(reason);
-      if (graphemes(text).length === 0) throw new ReviewProblem('notice-invalid', 422, '통보 철회 사유를 적어 주세요');
-      if (graphemes(text).length > 2000) throw new ReviewProblem('notice-invalid', 422, '통보 철회 사유는 2,000자까지 쓸 수 있습니다');
+      if (graphemes(text).length === 0) throw new ReviewProblem('notice-invalid', { detail: '통보 철회 사유를 적어 주세요' });
+      if (graphemes(text).length > 2000) throw new ReviewProblem('notice-invalid', { detail: '통보 철회 사유는 2,000자까지 쓸 수 있습니다' });
       const before = (await this.d.store.takedownsByNotice(noticeId)).filter((t) => t.restoredAtMs === undefined);
       const out = await (this.d.store as ReviewStore & NoticeWithdrawStore).withdrawNotice(noticeId, this.d.clock.now());
       await this.#placeImages();
@@ -493,11 +493,11 @@ export class Reviews {
     counts: { notice: number; sameContent: number; sameAuthor: number; restored: number; activeSameContent: number };
   }> {
     return guard(async () => {
-      if (!UUID.test(noticeId)) throw new ReviewProblem('not-found', 404, '찾을 수 없습니다');
+      if (!UUID.test(noticeId)) throw new ReviewProblem('not-found');
       const ofNotice = await this.d.store.takedownsByNotice(noticeId);
       const direct = ofNotice.filter((t) => t.reason === 'NOTICE');
       const author = ofNotice.filter((t) => t.reason === 'SAME_AUTHOR');
-      if (direct.length === 0) throw new ReviewProblem('not-found', 404, '찾을 수 없습니다');
+      if (direct.length === 0) throw new ReviewProblem('not-found');
       const fingerprints = [...new Set(direct.map((t) => t.contentFingerprint))];
       const same = (await this.d.store.takedownsByFingerprints(fingerprints)).filter((t) => t.reason === 'SAME_CONTENT');
       const rows = [...direct, ...same, ...author]
@@ -578,7 +578,7 @@ export class Reviews {
     if (!UUID.test(accountId)) throw invalidAccount();
     const nowMs = this.d.clock.now();
     const r = await this.d.store.purgeHeldWithdrawal(accountId.toLowerCase(), { nowMs, recheckAtMs: nowMs + WITHDRAWAL_RECHECK_DELAY_MS, limit: MANUAL_PURGE_HELD_LIMIT });
-    if (!r) throw new ReviewProblem('withdrawal-not-held', 409, '이 계정에는 처리하지 않은 탈퇴 보류 사건이 없습니다');
+    if (!r) throw new ReviewProblem('withdrawal-not-held');
     const held = r.held.map((h) => ({ id: h.id, eventKey: h.eventKey }));
     this.d.logger?.info(
       { kind: 'review-purge-manual', requestedBy: by.requestedBy, reason: by.reason, purged: r.purged, heldEvents: held.length, held },

@@ -64,6 +64,7 @@ function assertPgBouncerIni(ini) {
   }
   for (const line of [
     'pool_mode = transaction',
+    'max_client_conn = 3000',
     'max_prepared_statements = 200',
     'query_wait_timeout = 5',
     'idle_transaction_timeout = 15',
@@ -277,7 +278,7 @@ test('[ASVS v5.0.0-13.2.2] DB·Redis·MSK 계정이 워크로드와 역할별로
   const acl = new Map((redisParams.aclUsers ?? []).map((user) => [user.name, user]));
   for (const [name, keys, commands] of [
     ['web', ['~web:*'], ['+get', '+set', '+mget']],
-    ['core-eligibility', ['~q:{event:*}:elig:*', '~q:{event:*}:eligv:*'], ['+sadd', '+srem', '+del', '+unlink', '+rename', '+expire', '+pexpire', '+pexpireat', '+eval', '+get', '+set', '+exists']],
+    ['core-eligibility', ['~q:{event:*}:elig:*', '~q:{event:*}:eligv:*', '~q:{event:*}:cfg', '~q:{event:*}:epoch', '~q:{admission}:events', '~reauth:jti:*'], ['+sadd', '+srem', '+del', '+unlink', '+rename', '+expire', '+pexpire', '+pexpireat', '+eval', '+get', '+set', '+exists', '+evalsha', '+hget', '+hset', '+hgetall', '+pexpiretime', '+zadd', '+cluster|myid', '+cluster|info']],
     ['ops-reader', ['~q:*'], ['-@all', '+@read', '+@connection']],
   ]) {
     const user = acl.get(name);
@@ -514,6 +515,7 @@ test('F09-3-PGB-01 1.26.1·transaction 풀링·max_prepared_statements 200이다
   const spec = readSpec();
   assert.equal(spec.pgbouncer.version, '1.26.1');
   assert.equal(spec.pgbouncer.poolMode, 'transaction');
+  assert.equal(spec.pgbouncer.maxClientConn, 3000);
   assert.equal(spec.pgbouncer.maxPreparedStatements, 200);
   assert.equal(spec.pgbouncer.useAuthQuery, false);
   assertPgBouncerIni(readGen('pgbouncer.ini'));

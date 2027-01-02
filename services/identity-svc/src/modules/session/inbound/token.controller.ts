@@ -30,7 +30,7 @@ export class TokenController {
     const r = await this.refresh.run({ refreshToken: cookieOf(req.headers.cookie, REFRESH_COOKIE) ?? '', clientIp: req.ip, userAgent: typeof h === 'string' && h !== '' ? h : undefined, requestId: typeof x === 'string' && x !== '' ? x : req.id });
     if (r.result !== 'OK') {
       void reply.header('www-authenticate', COOKIE_CHALLENGE).header('set-cookie', clearSessionCookies(this.cookieDomain));
-      throw new ProblemError({ type: 'refresh-token-invalid', status: 401, title: '다시 로그인해 주세요', ...(r.ended ? { extensions: { ended: r.ended } } : {}) });
+      throw new ProblemError({ type: 'refresh-token-invalid', ...(r.ended ? { extensions: { ended: r.ended } } : {}) });
     }
     void reply.header('set-cookie', sessionCookies(r, this.clock.now(), this.cookieDomain));
   }
@@ -47,7 +47,7 @@ export class TokenController {
     const r = await this.refresh.run({ refreshToken: cookieOf(req.headers.cookie, STAFF_REFRESH_COOKIE) ?? '', clientIp: req.ip, userAgent: typeof h === 'string' && h !== '' ? h : undefined, requestId: typeof x === 'string' && x !== '' ? x : req.id });
     if (r.result !== 'OK') {
       void reply.header('www-authenticate', COOKIE_CHALLENGE).header('set-cookie', clearStaffSessionCookies());
-      throw new ProblemError({ type: 'refresh-token-invalid', status: 401, title: '다시 로그인해 주세요', ...(r.ended ? { extensions: { ended: r.ended } } : {}) });
+      throw new ProblemError({ type: 'refresh-token-invalid', ...(r.ended ? { extensions: { ended: r.ended } } : {}) });
     }
     void reply.header('set-cookie', staffSessionCookies(r, this.clock.now()));
   }
@@ -56,7 +56,7 @@ export class TokenController {
   @Roles(['public'])
   jwks(@Param('file') file: string, @Res({ passthrough: true }) reply: FastifyReply): object {
     const m = /^(fan|admin|staff)\.json$/.exec(file);
-    if (!m) throw new ProblemError({ type: 'jwks-not-found', status: 404, title: '없는 공개키 묶음입니다' });
+    if (!m) throw new ProblemError({ type: 'jwks-not-found' });
     void reply.header('cache-control', 'public, max-age=300').header('content-type', 'application/jwk-set+json');
     return this.keys.jwks(m[1] as 'fan' | 'admin' | 'staff', this.clock.now());
   }

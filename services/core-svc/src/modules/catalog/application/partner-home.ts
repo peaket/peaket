@@ -147,12 +147,12 @@ export class PartnerHomeRead {
   }
 
   async list(tenantId: string, q: PartnerProductionQuery): Promise<PartnerProductionPage> {
-    if (q.from !== undefined && q.to !== undefined && q.from > q.to) throw new RequestValidationError('from이 to보다 늦다');
+    if (q.from !== undefined && q.to !== undefined && q.from > q.to) throw new RequestValidationError('from이 to보다 늦다', [{ parameter: 'from', code: 'range' }]);
     const rows = (await this.repo.partnerProductions(tenantId)).filter((r) => matchesPartnerQuery(r, q)).sort(comparePartnerRows);
     let start = 0;
     if (q.cursor !== undefined) {
       const cursor = decodePartnerCursor(q.cursor);
-      if (!cursor) throw new RequestValidationError('모양이 틀린 커서');
+      if (!cursor) throw new RequestValidationError('모양이 틀린 커서', [{ parameter: 'cursor', code: 'format' }]);
       const first = rows.findIndex((r) => afterPartnerCursor(r, cursor));
       start = first < 0 ? rows.length : first;
     }
@@ -285,14 +285,14 @@ export class PartnerHomeRead {
     try {
       checked = validateSellerChange(input, current.seller);
     } catch (e) {
-      if (e instanceof SellerProfileProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title, ...(e.detail !== undefined ? { detail: e.detail } : {}) });
+      if (e instanceof SellerProfileProblem) throw ProblemError.from(e);
       throw e;
     }
     const requestId = uuidv7(this.clock);
     const now = new Date(this.clock.now());
     const out = await this.repo.requestSellerChange({ tenantId, requestId, stored: checked.stored, now, ...(once ? { once } : {}) });
     if (out === 'not-found') throw notFound();
-    if (out === 'pending') throw new ProblemError({ type: 'seller-change-pending', status: 409, title: '이미 검토 중인 변경 요청이 있습니다' });
+    if (out === 'pending') throw new ProblemError({ type: 'seller-change-pending' });
     return sellerChangeState(out.pending.id, out.pending.changes, out.pending.status, out.pending.requestedAt);
   }
 

@@ -29,7 +29,7 @@ export class AlertsController {
   @ContractRouteSchema({ responses: { 202: Accepted } })
   receive(@Body() body: unknown): { accepted: number } {
     const parsed = Webhook.safeParse(body);
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail: 'Alertmanager 웹훅(판 4) 모양이 아닙니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', detail: 'Alertmanager 웹훅(판 4) 모양이 아닙니다' });
     return { accepted: this.collect.receive(parsed.data.alerts) };
   }
 }

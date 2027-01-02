@@ -560,7 +560,7 @@ describe('J-T39 ⑧ 판매 승인 상세의 지급대행 등록 값(F-07-7)', ()
 
   test('J-T39 ⑧ 등록 읽기가 실패해도 상세는 200이고 payoutAccount null·pgRegistration은 둘 다 꺼진 모양에 읽기 실패 표시가 있다', async () => {
     payout.reset();
-    payout.readError = payoutProblem('payout-dependency-unavailable', 503);
+    payout.readError = payoutProblem('payout-dependency-unavailable');
     const id = submitted2();
     const r = await detail2('operator', id);
     expect(r.statusCode).toBe(200);

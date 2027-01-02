@@ -90,7 +90,7 @@ export class AdmissionKeysUnavailable extends Error {
   }
 }
 /** 묶음을 받지 못했을 때의 응답 이름과 제목(openapi의 이미 있는 이름. 새 이름을 만들지 않는다) */
-export const ADMISSION_KEYS_UNAVAILABLE_PROBLEM = { type: 'dependency-unavailable', title: '의존 서비스를 잠시 쓸 수 없습니다' } as const;
+export const ADMISSION_KEYS_UNAVAILABLE_PROBLEM = { type: 'dependency-unavailable' } as const;
 /** 그때의 Retry-After(초) [가정] */
 export const ADMISSION_KEYS_RETRY_AFTER_SEC = 1;
 

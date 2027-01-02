@@ -26,7 +26,7 @@ export class InquiryGroupsController {
   @ContractRouteSchema({ responses: { 200: ListOpsUnansweredInquiriesResponse } })
   async candidates(@Query() query: unknown) {
     const parsed = CandidatesQuery.safeParse(query);
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: '문의 유형이나 회차를 골라 주세요' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-query', detail: '문의 유형이나 회차를 골라 주세요' });
     const { category, eventId } = parsed.data;
     return this.groups.candidates({ ...(category ? { category } : {}), ...(eventId ? { eventId } : {}) });
   }
@@ -40,7 +40,7 @@ export class InquiryGroupsController {
     const key = parseIdempotencyKey(idempotencyKey);
     if (!key) throw idempotencyKeyInvalid();
     const parsed = GroupReplyBody.safeParse(body);
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body' });
     return { results: await this.groups.send({ accountId: me.accountId, role: me.role ?? 'viewer' }, key, parsed.data.caseIds, parsed.data.body) };
   }
 }

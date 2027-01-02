@@ -113,3 +113,10 @@ test('FE-T24 실패 문구는 사유별이고 모두 요금 안내를 담는다(
   assert.equal(failureText('EXPIRED'), '결제 승인 시간이 지나 결제되지 않았습니다. 요금은 청구되지 않습니다');
   for (const r of ['VALIDATION', 'PG_ERROR', 'THROTTLED', 'QUOTA_EXCEEDED', 'STALE_GEN', 'STORE_GONE', undefined, '모름']) assert.match(failureText(r), /요금은 청구되지 않/);
 });
+
+test('LCH-150 예매번호 자리에 주문 ID를 보이지 않는다. 매표소와 고객센터는 예매번호로 찾는다(화면 부품은 node로 그리지 못해 소스로 본다)', () => {
+  const live = readFileSync(new URL('../ui/ResultLive.tsx', import.meta.url), 'utf8');
+  assert.match(live, /lateBookingNumber\(orderId\)/);
+  for (const [, shown] of live.matchAll(/<BookingNo no=\{(\w+)\}|예매번호<\/(?:dt|span)>\s*<\w+ className="mono[^>]*>\s*\{(\w+)\}/g)) assert.notEqual(shown, 'orderId');
+  assert.doesNotMatch(live, /CopyButton text=\{orderId\}/);
+});

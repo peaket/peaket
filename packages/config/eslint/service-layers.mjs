@@ -15,7 +15,11 @@ const MODULE_FILE = { regex: '(^|/)[^/]+\\.module(\\.[cm]?js)?$', message: '층 
 
 const pkgs = (...names) => names.flatMap((n) => [n, `${n}/*`]);
 const WEB_AND_STORE = pkgs('fastify', 'drizzle-orm', 'pg', '@peaket/contracts');
-const FRAMEWORK = [...pkgs('@nestjs/common', '@nestjs/core', '@nestjs/platform-fastify', '@nestjs/swagger', '@peaket/platform'), '@nestjs/*', ...WEB_AND_STORE];
+const FRAMEWORK = [...pkgs('@nestjs/common', '@nestjs/core', '@nestjs/platform-fastify', '@nestjs/swagger'), '@nestjs/*', ...WEB_AND_STORE];
+// 서비스 뼈대도 도메인이 모른다. 오류 이름 표(named-problem)만 연다: 계약에서 만든 상수와 예외 하나뿐이고 프레임워크를 가져오지 않는다(ADR-0723 결정 1)
+const PLATFORM_BUT_PROBLEM_NAMES = '^@peaket/platform(?!/named-problem$)(/|$)';
+
+const DOMAIN_MESSAGE = '도메인 층은 프레임워크와 저장소를 모른다. 바깥 의존은 도메인이 정한 포트(인터페이스) 뒤 어댑터로 붙인다(architecture §3.1)';
 
 const rule = (patterns) => ['error', { patterns }];
 const otherContext = { regex: OTHER_CONTEXT_LAYER, message: '다른 바운디드 컨텍스트의 층 폴더를 직접 가져오지 않는다. 그 모듈의 공개 파일(index.ts)로 가져온다(architecture §3.1)' };
@@ -41,7 +45,8 @@ export function serviceLayerConfigs(moduleRoots, directRoots = []) {
           otherContext,
           MODULE_FILE,
           { regex: layer(['application', 'inbound', 'adapters']), message: '도메인 층은 유스케이스·받는 층·어댑터를 가져오지 않는다(의존은 안쪽으로만, architecture §3.1)' },
-          { group: FRAMEWORK, message: '도메인 층은 프레임워크와 저장소를 모른다. 바깥 의존은 도메인이 정한 포트(인터페이스) 뒤 어댑터로 붙인다(architecture §3.1)' },
+          { group: FRAMEWORK, message: DOMAIN_MESSAGE },
+          { regex: PLATFORM_BUT_PROBLEM_NAMES, message: DOMAIN_MESSAGE },
         ]),
       },
     },

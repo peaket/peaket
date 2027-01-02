@@ -43,7 +43,7 @@ const order: string[] = [];
 const saleCalls: Array<{ target: string; path: string; token: string | undefined; body: Record<string, unknown> }> = [];
 const sale = { purchaseFails: false };
 const servers: Server[] = [];
-const owners = new Map<string, { promoterId: string; startsAtMs: number; endsAtMs?: number }>();
+const owners = new Map<string, { promoterId: string; startsAtMs: number; endsAtMs?: number; title?: string }>();
 
 const commandExecutor: CommandExecutor = { execute: async () => ({ status: 'SUCCEEDED' }) };
 const refunds: EventRefundStarter = {
@@ -62,8 +62,17 @@ const refunds: EventRefundStarter = {
     return { jobId: i.requestId, state: 'RUNNING' };
   },
 };
-const reader: EventRefundReader = { preview: async () => DRY_RUN, job: async () => JOB };
-const ownerLookup: EventOwnerLookup = { find: async (eventId) => owners.get(eventId) };
+/** 환불 작업의 지금 상태(요청 ID마다). 적지 않은 요청은 진행 중이다 */
+const jobStates = new Map<string, string>();
+const reader: EventRefundReader = { preview: async () => DRY_RUN, job: async ({ requestId }) => ({ ...JOB, state: jobStates.get(requestId) ?? JOB.state }) };
+/** 참이면 core-svc 판매 설정 읽기가 던진다 */
+let coreDown = false;
+const ownerLookup: EventOwnerLookup = {
+  find: async (eventId) => {
+    if (coreDown) throw new Error('core-svc에 닿지 못함');
+    return owners.get(eventId);
+  },
+};
 /** BAT-420 몫 D: purchase-svc SetEventRefundHold 대역. holdFails면 걸기가 UNAVAILABLE로 던진다 */
 const holdState = { holdFails: false, calls: [] as Array<{ eventId: string; requestId: string; held: boolean; expiresAtMs?: number }> };
 const intHolds: EventRefundHolds = {
@@ -278,6 +287,66 @@ describe('회차 취소 요청 실제 DB·HTTP [BAT-425]', () => {
     const checkpointId = (JSON.parse(cp.payload) as { checkpointId: string }).checkpointId;
     const verification = await get(`/v1/ops/audit-checkpoints/${checkpointId}/verification`, operator);
     expect(JSON.parse(verification.payload)).toMatchObject({ valid: true });
+  });
+
+  test('F-07-15 환불 작업이 끝나면 따라가는 한 바퀴가 요청을 완료로 바꾸고, 그 기록까지 감사 체인이 맞는다', async () => {
+    const commander = identity.ops('commander');
+    const operator = identity.ops('operator');
+    const requestId = await pendingApproval(randomUUID(), commander);
+    expect(json(await post(`/v1/ops/event-cancellations/${requestId}/approvals`, reauthed(operator), {})).status).toBe('RUNNING');
+    const row = async () => (await admin.query<{ status: string; refund_job_state: string }>('select status, refund_job_state from event_cancellation_request where request_id = $1', [requestId])).rows[0];
+    const follow = () => svc.app.get(EventCancellations).followRefundJobs();
+    await follow();
+    expect(await row()).toEqual({ status: 'RUNNING', refund_job_state: 'RUNNING' });
+
+    jobStates.set(requestId, 'COMPLETED');
+    await follow();
+    expect(await row()).toEqual({ status: 'COMPLETED', refund_job_state: 'COMPLETED' });
+    // 끝난 요청은 다시 쓰지 않는다
+    await follow();
+    const records = await admin.query("select record_json from audit_chain where record_type = 'EVENT_CANCELLATION_REFUND_STATE_CHANGED' and record_id = $1", [requestId]);
+    expect(records.rows).toEqual([{ record_json: expect.objectContaining({ payload: expect.objectContaining({ status: 'COMPLETED', refundJobState: 'COMPLETED' }) }) }]);
+
+    const checkpoint = json(await post('/v1/ops/audit-checkpoints', commander, { reason: '환불 완료 기록 검증' }));
+    expect(json(await get(`/v1/ops/audit-checkpoints/${String(checkpoint.checkpointId)}/verification`, operator))).toMatchObject({ valid: true });
+  });
+
+  test('F-07-15 판정 뒤 반려의 까닭은 다시 판정하면 비고, 앞의 까닭은 감사 기록에 남는다', async () => {
+    const commander = identity.ops('commander');
+    const operator = identity.ops('operator');
+    const requestId = await pendingApproval(randomUUID(), commander);
+    expect((await post(`/v1/ops/event-cancellations/${requestId}/rejections`, operator, { reason: '증빙 부족' })).statusCode).toBe(200);
+    const reason = async () => (await admin.query<{ rejection_reason: string | null }>('select rejection_reason from event_cancellation_request where request_id = $1', [requestId])).rows[0]?.rejection_reason;
+    expect(await reason()).toBe('증빙 부족');
+    const again = await post(`/v1/ops/event-cancellations/${requestId}/judgement`, commander, { fault: 'ORGANIZER', reason: '증빙을 받았다', fanNoticeReason: '공연이 취소되었습니다' });
+    expect(json(again).status).toBe('PENDING_APPROVAL');
+    expect(await reason()).toBeNull();
+    const kept = await admin.query("select record_json->'payload'->>'reason' as reason from audit_chain where record_type = 'EVENT_CANCELLATION_REJECTED' and record_id = $1", [requestId]);
+    expect(kept.rows).toEqual([{ reason: '증빙 부족' }]);
+  });
+
+  test('F-07-15 core-svc가 멈춰도 목록과 상세는 이름만 비운 채 열린다', async () => {
+    const eventId = randomUUID();
+    owners.set(eventId, { promoterId: TENANT, startsAtMs: FAR_STARTS_AT, title: '겨울 콘서트' });
+    const requestId = await pendingApproval(eventId);
+    const operator = identity.ops('operator');
+    const listed = async () => {
+      const r = await get(`/v1/ops/event-cancellations?eventId=${eventId}`, operator);
+      expect(r.statusCode, r.payload).toBe(200);
+      return (json(r).items as Record<string, unknown>[])[0]!;
+    };
+    expect(await listed()).toMatchObject({ requestId, title: '겨울 콘서트' });
+    coreDown = true;
+    try {
+      const row = await listed();
+      expect(row).toMatchObject({ requestId, eventId, status: 'PENDING_APPROVAL' });
+      expect(row).not.toHaveProperty('title');
+      const detail = await get(`/v1/ops/event-cancellations/${requestId}`, operator);
+      expect(detail.statusCode, detail.payload).toBe(200);
+      expect(json(detail)).toMatchObject({ requestId, status: 'PENDING_APPROVAL' });
+    } finally {
+      coreDown = false;
+    }
   });
 
   test('판정 전 확정은 409이고, 정지·재개는 일괄 환불 실행기에 잇는다', async () => {

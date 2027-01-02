@@ -66,7 +66,7 @@ test('OPS-240 CronJob ④ 진입점이 운영에서 요구하는 설정을 모�
   const main = read('services/close-runner/src/main.ts');
   const required = [...main.matchAll(/missing(?: = |: )\[([^\]]+)\]/g)].flatMap((m) => [...m[1].matchAll(/'(PEAKET_[A-Z_]+)'/g)].map((x) => x[1]));
   assert.ok(required.length >= 6, `main.ts에서 읽은 필수 설정 ${required}`);
-  for (const name of [...required, 'PEAKET_CLOSE_INTAKE_BUCKET', 'PEAKET_CLOSE_INTAKE_CLICKHOUSE_USER', 'PEAKET_CLOSE_INTAKE_CLICKHOUSE_PASSWORD']) assert.ok(env[name], `${name}가 없다`);
+  for (const name of [...required, 'PEAKET_CLOSE_INTAKE_BUCKET', 'PEAKET_CLOSE_ARCHIVE_BUCKET', 'PEAKET_CLOSE_INTAKE_CLICKHOUSE_USER', 'PEAKET_CLOSE_INTAKE_CLICKHOUSE_PASSWORD']) assert.ok(env[name], `${name}가 없다`);
   assert.equal(env.PEAKET_CLOSE_INTAKE_DIR, undefined, '버킷과 폴더를 함께 주면 끝 코드 2다');
   assert.equal(env.PEAKET_ANALYTICS_CLICKHOUSE_USER.value, 'an_transform');
   assert.equal(env.PEAKET_CLOSE_INTAKE_CLICKHOUSE_USER.value, 'an_intake');

@@ -104,7 +104,7 @@ const harness = async () => {
   const tokenAccount = new Map<string, string>();
   const reauth: ApprovalReauthVerifier = {
     verify: async (token, o) => {
-      if (token !== 'approval-token' || o.act !== 'APPROVAL') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+      if (token !== 'approval-token' || o.act !== 'APPROVAL') throw new ProblemError({ type: 'reauth-required' });
       return { accountId: tokenAccount.get(o.sessionId) ?? '', factors: ['password', 'totp'] };
     },
   };
@@ -320,7 +320,7 @@ describe('R-T13 취소 남용 표시는 표시만 하고 cs_lead 확인 뒤에 �
     const list = await h.restrictionApprovals();
     expect(list.map((a) => a.status)).toEqual(['PENDING_APPROVAL']);
     const id = String(list[0]!.approvalId);
-    // openapi createOpsApprovalRequestRejection: reason이 없거나 빈 글자면 about:blank, 앞뒤 공백을 빼면 비면 invalid-body로 400(승인 종류와 상관없다, 시험 리뷰 TR-11)
+    // openapi createOpsApprovalRequestRejection: reason이 없거나 빈 글자면 validation-failed, 앞뒤 공백을 빼면 비면 invalid-body로 400(승인 종류와 상관없다, 시험 리뷰 TR-11)
     for (const body of [{}, { reason: '' }, { reason: '   ' }]) {
       const blank = await h.decide('rejections', id, h.as('cs_lead'), body);
       expect([JSON.stringify(body), blank.status]).toEqual([JSON.stringify(body), 400]);

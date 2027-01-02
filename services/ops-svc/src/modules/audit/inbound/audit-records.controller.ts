@@ -26,7 +26,7 @@ function decodeCursor(raw: string): AuditLedgerPosition {
     const [recordedAtMs, seq] = Position.parse(JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')));
     return { recordedAtMs, seq };
   } catch {
-    throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: '커서를 읽지 못했습니다' });
+    throw new ProblemError({ type: 'invalid-query', detail: '커서를 읽지 못했습니다' });
   }
 }
 
@@ -36,9 +36,9 @@ function filterOf({ from, to, category, actorKind, actorId }: Conditions): Audit
   const fromMs = Date.parse(from);
   const toMs = Date.parse(to);
   if (!(fromMs < toMs) || toMs - fromMs > MAX_PERIOD_MS || toMs > MAX_TIME_MS) {
-    throw new ProblemError({ type: 'invalid-period', status: 400, title: '기간이 올바르지 않습니다', detail: '끝이 시작보다 뒤여야 하고, 한 번에 31일까지 볼 수 있습니다' });
+    throw new ProblemError({ type: 'invalid-period', detail: '끝이 시작보다 뒤여야 하고, 한 번에 31일까지 볼 수 있습니다' });
   }
-  if (category !== undefined && !isAuditCategory(category)) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: '모르는 기록 종류입니다' });
+  if (category !== undefined && !isAuditCategory(category)) throw new ProblemError({ type: 'invalid-query', detail: '모르는 기록 종류입니다' });
   return {
     fromMs,
     toMs,

@@ -18,7 +18,7 @@ const StatisticsBody = z
   .strict();
 const StatisticsResponse = z.object({ accepted: z.boolean(), duplicate: z.boolean() });
 
-const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body' });
 
 @Controller('internal/v1/ops/pseudonymization-log')
 @UseGuards(InternalTokenGuard)

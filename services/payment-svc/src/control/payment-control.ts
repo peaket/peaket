@@ -3,7 +3,7 @@
 //   그 뒤의 다시 맞춤은 결제사 선택 캐시 수명 1초 [가정]가 맡는다(따로 돌지 않는다). Kafka가 없어도 같다(플랫폼 제어 동기화와 무관하게 돈다)
 //   같은 시작 작업이 새 결제 정지 캐시도 핫패스 풀로 한 번 읽어야 끝나고, 그 뒤 1초 [가정]마다 다시 읽는다(payment.md §2 '정지 행 읽기': 파드마다 1초마다 읽어 메모리에 둔다).
 //   그래서 준비된 파드의 첫 결제 시도가 한 번도 읽지 못한 정지 캐시·연결 없는 핫패스 풀(연결 대기 100ms)에 걸려 실패하지 않는다(C-T53 ④, 플랫폼 제어 동기화가
-//   멈춘 브로커를 30초 기다리는 동안 쉬는 연결이 10초에 닫히는 것도 막는다)
+//   멈춘 브로커를 30초 기다리는 동안 쉬는 연결이 10초에 닫히는 것도 막는다). 읽기 하나는 연결 하나만 데우므로 핫패스 풀의 연결도 정한 수만큼 채운다(ADR-0725)
 // - extend: 업무 gRPC PaymentService 처리기 묶음에 ResolvePgSwitch를 더한다
 // - listen: PEAKET_PAYMENT_CONTROL_GRPC_PORT가 있으면 제어 전용 포트를 연다(운영 50061, local·ci·시험은 0이면 빈 포트)
 // - stop: 시작 읽기를 멈추고 제어 포트를 닫는다
@@ -64,7 +64,9 @@ export interface PaymentControlOptions {
   /** 이 파드의 결제사 선택 캐시(CachedPgSelectionReader) */
   readonly selection: { invalidate(eventId?: string): void };
   /** 이 파드의 정지 캐시(CachedEntryPauseReader). 시작 작업이 한 번 읽고 그 뒤 1초마다 다시 읽는다 */
-  readonly pauses: { invalidate(): void; read(): Promise<unknown> };
+  readonly pauses: { reload(): Promise<void>; read(): Promise<unknown> };
+  /** 핫패스 풀의 연결을 정한 수까지 채운다(keepPoolWarm). 준비 상태가 되기 전에 한 번 끝나야 하고 그 뒤 1초마다 부른다. 없으면 하지 않는다 */
+  readonly warmHotPool?: () => Promise<void>;
   /** 채널별 호출 보호기(PgCallGuards). 해제 뒤 이 파드의 그 결제사 서킷을 닫는다 */
   readonly guards: { of(pg: PgName): { closeCircuit(): void } | undefined };
   readonly defaults: PgPlatformDefaults;
@@ -106,12 +108,12 @@ export function paymentControlPlane(o: PaymentControlOptions): PaymentControlPla
   o.readiness.register(PG_SWITCH_READINESS_TASK);
   const firstRead = (): void => {
     if (stopped) return;
-    Promise.all([store.readAll(), o.pauses.read()]).then(
+    Promise.all([store.readAll(), o.pauses.read(), o.warmHotPool?.()]).then(
       ([rows]) => {
         if (stopped) return;
         o.readiness.complete(PG_SWITCH_READINESS_TASK);
         o.logger.info({ kind: 'payment-control', rows: rows.length }, 'pg_switch와 새 결제 정지를 읽었다(제어 상태 시작 작업 끝)');
-        refresh = setInterval(() => void o.pauses.read().catch(() => undefined), ENTRY_PAUSE_CACHE_TTL_MS);
+        refresh = setInterval(() => void Promise.allSettled([o.pauses.read(), o.warmHotPool?.()]), ENTRY_PAUSE_CACHE_TTL_MS);
         refresh.unref();
       },
       (err: unknown) => {

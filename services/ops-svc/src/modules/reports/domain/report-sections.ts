@@ -57,6 +57,20 @@ export interface RefundRoute {
   amount: number;
 }
 
+/** 판매 시작 시간대에 한 단계가 목표를 지켰는가(ADR-0726). budgetUsed가 1을 넘으면 목표를 놓쳤다 */
+export interface StageTarget {
+  journey: string;
+  requestCount: number;
+  failedCount: number;
+  target?: number;
+  budgetUsed?: number;
+}
+
+export interface CsCaseCount {
+  kind: string;
+  count: number;
+}
+
 /** 사람이 확인한 표본으로 추정한 놓친 봇(SCR-067). 판단 못 함을 뺀 답이 하나도 없으면 비율이 없다 */
 export interface MissedBots {
   reviewedCount: number;
@@ -156,6 +170,8 @@ export interface ReportSections {
   paymentProviders?: ProviderResult[];
   refunds?: RefundRoute[];
   botReview?: BotReviewSection;
+  stageTargets?: StageTarget[];
+  csCases?: CsCaseCount[];
   appeals?: AppealSection;
   fraudActions?: FraudActionSection;
   timeline?: TimelineLine[];
@@ -183,6 +199,25 @@ function providersOf(rows: readonly MetricBreakdown[]): ProviderResult[] {
       };
     });
 }
+
+/** 에러 버짓 지표의 단계 줄: 분자가 실패, 분모가 허용한 실패, 표본이 요청이다. 팬이 겪는 차례로 늘어놓는다 */
+function stageTargetsOf(rows: readonly MetricBreakdown[]): StageTarget[] {
+  const order = (journey: string): number => (STAGE_TARGET_ORDER.includes(journey) ? STAGE_TARGET_ORDER.indexOf(journey) : STAGE_TARGET_ORDER.length);
+  return rows
+    .filter((r) => r.metric === 'error_budget_used')
+    .map((r) => {
+      const [requests, allowed] = [r.sampleSize ?? 0, r.denominator];
+      return {
+        journey: r.name,
+        requestCount: requests,
+        failedCount: r.numerator ?? 0,
+        ...(allowed !== undefined && requests > 0 ? { target: Number((1 - allowed / requests).toFixed(6)) } : {}),
+        ...(r.value !== undefined ? { budgetUsed: r.value } : {}),
+      };
+    })
+    .sort((a, b) => order(a.journey) - order(b.journey));
+}
+const STAGE_TARGET_ORDER: readonly string[] = ['queue_entry', 'seat_status', 'hold', 'payment_accept', 'payment_confirm'];
 
 function botReviewOf(counts: ReadonlyMap<string, EventCount>, missed: MissedBots | undefined): BotReviewSection {
   const counted = (line: string): number | undefined => {
@@ -216,7 +251,9 @@ export function sectionsOf(s: SectionSource, extras: ReportExtras = {}): ReportS
     paymentProviders: providersOf(s.breakdowns),
     refunds: s.breakdowns.filter((r) => r.metric === 'refunds').map((r) => ({ route: r.name, count: r.sampleSize ?? 0, amount: r.value ?? 0 })),
     botReview: botReviewOf(counts, extras.missedBots),
+    stageTargets: stageTargetsOf(s.breakdowns),
     // 운영 기록이 실리지 않은 회차는 0건인지 모른다(ADR-0703 결정 2)
+    ...(isAppealCounted ? { csCases: s.breakdowns.filter((r) => r.metric === 'cs_count').map((r) => ({ kind: r.name, count: r.value ?? 0 })).sort((a, b) => b.count - a.count) } : {}),
     ...(isAppealCounted ? { appeals: { openedCount: countOf('APPEAL_OPENED'), decidedCount: countOf('APPEAL_DECIDED'), upheldCount: countOf('APPEAL_UPHELD') } } : {}),
     ...(s.fraudActions ? { fraudActions: s.fraudActions } : {}),
     ...(extras.timeline ? { timeline: [...extras.timeline.lines], timelineTruncated: extras.timeline.isTruncated } : {}),

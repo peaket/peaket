@@ -11,18 +11,18 @@ import { withStaffAccessLog } from './staff-access-log.js';
 
 function reject(e: unknown): never {
   if (e instanceof DeviceApprovalError) {
-    if (e.code === 'NOT_FOUND') throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-    if (e.code === 'STAFF_ASSIGNMENT_MISSING') throw new ProblemError({ type: 'staff-assignment-missing', status: 403, title: '이 회차의 스태프 배정이 없습니다' });
-    if (e.code === 'OTHER_PARTNER_DEVICE') throw new ProblemError({ type: 'other-partner-device', status: 403, title: '다른 파트너사의 기기입니다' });
-    if (e.code === 'OUTSIDE_STAFF_HOURS') throw new ProblemError({ type: 'outside-staff-hours', status: 403, title: '근무 시간이 아닙니다' });
-    if (e.code === 'ACCOUNT_INACTIVE') throw new ProblemError({ type: 'staff-account-inactive', status: 403, title: '배정할 수 없는 계정 상태입니다' });
-    if (e.code === 'ASSIGNMENT_REQUIRED') throw new ProblemError({ type: 'assignment-required', status: 422, title: '승인할 배정을 하나 골라 주세요' });
-    if (e.code === 'ASSIGNMENT_NOT_ALLOWED') throw new ProblemError({ type: 'staff-assignment-missing', status: 403, title: '이 회차의 스태프 배정이 없습니다' });
-    if (e.code === 'PROXY_NOT_ALLOWED') throw new ProblemError({ type: 'proxy-approval-forbidden', status: 403, title: '대리 승인은 현장 책임자만 할 수 있습니다' });
-    if (e.code === 'RATE_LIMITED') throw new ProblemError({ type: 'scanner-login-rate-limited', status: 429, title: '승인 요청이 너무 잦습니다', retryAfterSeconds: Math.max(1, Math.ceil((e.retryAfterMs ?? 0) / 1000)) });
+    if (e.code === 'NOT_FOUND') throw new ProblemError({ type: 'not-found' });
+    if (e.code === 'STAFF_ASSIGNMENT_MISSING') throw new ProblemError({ type: 'staff-assignment-missing' });
+    if (e.code === 'OTHER_PARTNER_DEVICE') throw new ProblemError({ type: 'other-partner-device' });
+    if (e.code === 'OUTSIDE_STAFF_HOURS') throw new ProblemError({ type: 'outside-staff-hours' });
+    if (e.code === 'ACCOUNT_INACTIVE') throw new ProblemError({ type: 'staff-account-inactive' });
+    if (e.code === 'ASSIGNMENT_REQUIRED') throw new ProblemError({ type: 'assignment-required' });
+    if (e.code === 'ASSIGNMENT_NOT_ALLOWED') throw new ProblemError({ type: 'staff-assignment-missing' });
+    if (e.code === 'PROXY_NOT_ALLOWED') throw new ProblemError({ type: 'proxy-approval-forbidden' });
+    if (e.code === 'RATE_LIMITED') throw new ProblemError({ type: 'scanner-login-rate-limited', retryAfterSeconds: Math.max(1, Math.ceil((e.retryAfterMs ?? 0) / 1000)) });
     // 이미 처리된 코드는 '없음'과 같은 404로 답한다. 코드가 있었는지 없었는지를 응답으로 알려 주지 않는다
-    if (e.code === 'ALREADY_HANDLED') throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-    if (e.code === 'APPROVAL_CONFLICT') throw new ProblemError({ type: 'device-approval-conflict', status: 409, title: '다른 승인이 먼저 처리되었습니다. 새 승인을 시작해 주세요' });
+    if (e.code === 'ALREADY_HANDLED') throw new ProblemError({ type: 'not-found' });
+    if (e.code === 'APPROVAL_CONFLICT') throw new ProblemError({ type: 'device-approval-conflict' });
   }
   rethrowScannerAuth(e);
 }

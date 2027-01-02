@@ -48,10 +48,10 @@ const NoticeView = z
 const NoticePage = z.object({ items: z.array(NoticeView), nextCursor: z.string().nullable() });
 const NoticeParams = z.object({ noticeId: z.string() }).strict();
 
-const invalidQuery = (): ProblemError => new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
+const invalidQuery = (): ProblemError => new ProblemError({ type: 'invalid-query' });
 const keyOf = (raw: string | undefined): string => {
   const key = parseIdempotencyKey(raw);
-  if (!key) throw new ProblemError({ type: 'idempotency-key-invalid', status: 400, title: '멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다' });
+  if (!key) throw new ProblemError({ type: 'idempotency-key-invalid' });
   return key;
 };
 

@@ -4,10 +4,10 @@ import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { createService, DEADLINE_HEADER, fakeClock, PlatformMetrics, PROBLEM_TYPE_BASE, purchaseMac, purchaseMacInput } from '@peaket/platform';
+import { createService, DEADLINE_HEADER, fakeClock, PlatformMetrics, PROBLEM_TYPE_BASE, purchaseMac, purchaseMacInput, PROBLEM_TYPES } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { LoggerOrderLog, PromOrderSignals, START_PAYMENT_PROBLEMS, type StartPaymentRejection } from '../src/modules/booking/index.js';
+import { LoggerOrderLog, PromOrderSignals, START_PAYMENT_PROBLEMS, type OrderProblemSpec, type StartPaymentRejection } from '../src/modules/booking/index.js';
 import { MemoryPurchaseSessions } from '../src/modules/inventory/index.js';
 import { AcceptFakes, ATTEMPT_ID, ORDER_ID, OTHER_PSID, PORTONE_PAYMENT_ID } from './accept-cases.js';
 import { ACCOUNT, AMOUNT, CONSENT_VERSION, EVENT, IDEM_KEY, JOURNEY, LOGIN, NOW, OrderFakes, PID, PSID } from './order-cases.js';
@@ -221,11 +221,11 @@ describe('입력 검사 400 [ASVS v5.0.0-2.2.1]', () => {
     expect(fx.calls).toEqual([]);
   });
 
-  test('PT26_payment-svc가 수단을 거절하면 400 about:blank이고 시도를 만들지 않는다', async () => {
+  test('PT26_payment-svc가 수단을 거절하면 400 validation-failed이고 시도를 만들지 않는다', async () => {
     fx.checkoutAnswers = [{ status: 'PAY_METHOD_INVALID' }];
     const r = await post({ payMethod: 'VIRTUAL_ACCOUNT' });
     expect(r.statusCode).toBe(400);
-    expect(json(r).type).toBe('about:blank');
+    expect(json(r).type).toBe('https://peaket.example/problems/validation-failed');
     expect(fx.started).toHaveLength(0);
   });
 });
@@ -253,12 +253,18 @@ function contractProblemTypes(): Map<string, { status: number; title: string }> 
   return out;
 }
 
+/** 거절마다 나가는 답. 표에 없는 결제수단 거절은 요청 검사 실패다 */
+const answerOf = (reason: StartPaymentRejection) => {
+  const spec: OrderProblemSpec = reason === 'PAY_METHOD_INVALID' ? { type: 'validation-failed' } : START_PAYMENT_PROBLEMS[reason];
+  return { ...spec, ...PROBLEM_TYPES[spec.type] };
+};
+
 describe('거절 → 문제 상세(START_PAYMENT_PROBLEMS 전부)', () => {
   test('FR011_대응표는 거절 까닭 모두를 덮고, 이름 있는 줄의 status·title은 계약과 같다', () => {
-    expect(Object.keys(START_PAYMENT_PROBLEMS).sort()).toEqual(Object.keys(REJECTIONS).sort());
+    expect([...Object.keys(START_PAYMENT_PROBLEMS), 'PAY_METHOD_INVALID'].sort()).toEqual(Object.keys(REJECTIONS).sort());
     const contract = contractProblemTypes();
-    for (const [reason, spec] of Object.entries(START_PAYMENT_PROBLEMS)) {
-      if (spec.type === 'about:blank') continue;
+    for (const reason of Object.keys(REJECTIONS) as StartPaymentRejection[]) {
+      const spec = answerOf(reason);
       expect({ reason, got: { status: spec.status, title: spec.title } }).toEqual({ reason, got: contract.get(spec.type) });
     }
   });
@@ -270,15 +276,14 @@ describe('거절 → 문제 상세(START_PAYMENT_PROBLEMS 전부)', () => {
   });
 
   test.each(Object.keys(REJECTIONS) as StartPaymentRejection[])('PT23_PT25_PT27_%s → 대응표의 상태 코드·문제 상세·Retry-After, no-store이고 시도를 만들지 않는다', async (reason) => {
-    const spec = START_PAYMENT_PROBLEMS[reason];
+    const spec = answerOf(reason);
     const setup = REJECTIONS[reason];
     setup.arrange?.();
     const r = await post({}, setup.headers ? { headers: setup.headers } : {});
     expect(r.statusCode).toBe(spec.status);
     expect(r.headers['content-type']).toMatch(/^application\/problem\+json/);
     expect(r.headers['cache-control']).toBe('no-store');
-    if (spec.type === 'about:blank') expect(json(r)).toMatchObject({ type: 'about:blank', status: spec.status });
-    else expect(json(r)).toMatchObject({ type: problem(spec.type), status: spec.status, title: spec.title });
+    expect(json(r)).toMatchObject({ type: problem(spec.type), status: spec.status, title: spec.title });
     expect(r.headers['retry-after']).toBe(spec.retryAfterSeconds === undefined ? undefined : String(spec.retryAfterSeconds));
     expect(fx.started).toHaveLength(0);
   });
@@ -288,7 +293,7 @@ describe('거절 → 문제 상세(START_PAYMENT_PROBLEMS 전부)', () => {
     const r = await post({});
     expect(r.statusCode).toBe(503);
     expect(r.headers['retry-after']).toBe('5');
-    expect(json(r)).toEqual({ type: problem('new-payment-paused'), title: '새 결제를 잠시 멈췄습니다', status: 503, holdRemainingSeconds: Math.ceil((HOLD_EXPIRES_AT_MS - NOW) / 1000), instance: pathOf(ORDER_ID), traceId: expect.any(String) });
+    expect(json(r)).toEqual({ type: problem('new-payment-paused'), title: '새 결제를 잠시 멈췄습니다', status: 503, holdRemainingSeconds: Math.ceil((HOLD_EXPIRES_AT_MS - NOW) / 1000), instance: expect.stringMatching(/^urn:uuid:/), traceId: expect.any(String) });
     expect(fx.started).toHaveLength(0);
   });
 

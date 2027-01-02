@@ -18,8 +18,8 @@ import { PartnerGateNotFound, type PartnerGateFlagPage } from '../domain/partner
 import { ScannerShiftInputError } from '../domain/scanner-shift.js';
 
 function reject(e: unknown): never {
-  if (e instanceof PartnerGateNotFound) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다', detail: '없는 회차이거나 이 파트너의 회차가 아닙니다' });
-  if (e instanceof ScannerShiftInputError) throw new RequestValidationError('회차 ID가 올바르지 않습니다');
+  if (e instanceof PartnerGateNotFound) throw new ProblemError({ type: 'not-found', detail: '없는 회차이거나 이 파트너의 회차가 아닙니다' });
+  if (e instanceof ScannerShiftInputError) throw new RequestValidationError('회차 ID가 올바르지 않습니다', [{ parameter: 'eventId', code: 'format' }]);
   if (e instanceof ScannerGateInputError) throw new RequestValidationError('목록 조건이 올바르지 않습니다');
   throw e;
 }

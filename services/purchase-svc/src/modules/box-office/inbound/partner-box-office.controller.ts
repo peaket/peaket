@@ -56,12 +56,12 @@ const cursorOf = (sale: { createdAtMs: number; saleId: string }): string => Buff
 
 function pageKeyOf(cursor: string): { createdAtMs: number; saleId: string } {
   const [createdAt = '', saleId = ''] = Buffer.from(cursor, 'base64url').toString('utf8').split(':');
-  if (!/^\d{1,15}$/.test(createdAt) || !UUID.test(saleId)) throw new RequestValidationError('다음 쪽 표시가 올바르지 않습니다');
+  if (!/^\d{1,15}$/.test(createdAt) || !UUID.test(saleId)) throw new RequestValidationError('다음 쪽 표시가 올바르지 않습니다', [{ parameter: 'cursor', code: 'format' }]);
   return { createdAtMs: Number(createdAt), saleId };
 }
 
 function eventIdOf(raw: string): string {
-  if (!UUID.test(raw)) throw new RequestValidationError('회차 ID가 올바르지 않습니다');
+  if (!UUID.test(raw)) throw new RequestValidationError('회차 ID가 올바르지 않습니다', [{ parameter: 'eventId', code: 'format' }]);
   return raw;
 }
 

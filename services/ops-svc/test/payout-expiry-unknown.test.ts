@@ -1,7 +1,7 @@
 // F-06-3 IR-02: 15시 만료의 답을 잃어도 지연 알림·경보가 빠지지 않는다(시험 담당, 2026-12-14). 계획 §4.1 U-01~U-17·U-23~U-26·U-29~U-39.
 // 정본: docs/features/settlement.md §5.1 '만료 응답 유실'·§13 J-T44 ①~⑤·⑨, docs/data.md payout_expiry_attempt·§5, ADR-0452 '고침'.
 // 무대는 payout-expiry-unknown-support.ts다: 진짜 PayoutApprovals·메모리 저장소와 payment 규칙을 지키는 짝 가짜, 시험이 움직이는 시계.
-import { ProblemError } from '@peaket/platform';
+import { ProblemError, type ProblemType } from '@peaket/platform';
 import { describe, expect, test, vi } from 'vitest';
 import { MemoryAuditChain } from '../src/modules/audit/index.js';
 import { MemoryPayoutApprovalStore, PayoutApprovals, type ApprovalReauthVerifier, type PayoutApprovalRecord } from '../src/modules/payouts/index.js';
@@ -216,21 +216,20 @@ describe('F-06-3 IR-02 ① 답을 잃으면 다음 바퀴가 다시 묻는다', 
   });
 });
 
-const problem = (type: string, status: number) => new ProblemError({ type, status, title: '시험이 고른 payment 오류' });
+const problem = (type: ProblemType) => new ProblemError({ type, detail: '시험이 고른 payment 오류' });
 
 /** settlement §5.1 '답을 셋으로 가른다'와 계획 §2.4 '실패 이름' */
 const unknownFailures: readonly { name: string; make: () => unknown; lastError: AttemptFailure }[] = [
-  { name: '409 다른 이름(payout-batch-not-releasable)', make: () => problem('payout-batch-not-releasable', 409), lastError: 'REJECTED' },
-  { name: '409 이름 모름(payout-request-rejected)', make: () => problem('payout-request-rejected', 409), lastError: 'REJECTED' },
+  { name: '409 다른 이름(payout-batch-not-releasable)', make: () => problem('payout-batch-not-releasable'), lastError: 'REJECTED' },
+  { name: '이름 모름(payout-request-rejected)', make: () => problem('payout-request-rejected'), lastError: 'REJECTED' },
   { name: '404(반려한 승인 없음)', make: () => notFound(), lastError: 'REJECTED' },
-  { name: '상태가 다른 payout-batch-not-expellable(422)', make: () => problem('payout-batch-not-expellable', 422), lastError: 'REJECTED' },
-  { name: '400', make: () => problem('invalid-query', 400), lastError: 'REJECTED' },
-  { name: '401', make: () => problem('unauthorized', 401), lastError: 'REJECTED' },
-  { name: '403', make: () => problem('forbidden', 403), lastError: 'REJECTED' },
-  { name: '422', make: () => problem('invalid-query', 422), lastError: 'REJECTED' },
-  { name: '429', make: () => problem('rate-limited', 429), lastError: 'REJECTED' },
-  { name: '503', make: () => problem('payout-dependency-unavailable', 503), lastError: 'UNAVAILABLE' },
-  { name: '504', make: () => problem('deadline-exceeded', 504), lastError: 'UNAVAILABLE' },
+  { name: '400', make: () => problem('invalid-query'), lastError: 'REJECTED' },
+  { name: '401', make: () => problem('admin-login-failed'), lastError: 'REJECTED' },
+  { name: '403', make: () => problem('forbidden'), lastError: 'REJECTED' },
+  { name: '422', make: () => problem('invalid-receivable-action'), lastError: 'REJECTED' },
+  { name: '429', make: () => problem('server-busy'), lastError: 'REJECTED' },
+  { name: '503', make: () => problem('payout-dependency-unavailable'), lastError: 'UNAVAILABLE' },
+  { name: '504', make: () => problem('deadline-exceeded'), lastError: 'UNAVAILABLE' },
   { name: '시간 초과', make: () => timedOut(), lastError: 'NO_RESPONSE' },
   { name: '연결 끊김', make: () => new TypeError('fetch failed', { cause: new Error('ECONNRESET') }), lastError: 'NO_RESPONSE' },
   { name: '잘린 본문', make: () => new SyntaxError('Unexpected end of JSON input'), lastError: 'NO_RESPONSE' },

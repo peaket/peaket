@@ -17,7 +17,8 @@ const retainUntil = (date) => {
 
 /**
  * 같은 인자면 같은 행이 나온다.
- * @param {{seed?:string,eventId:string,performanceDate:string,seats?:number,queueSize?:number,windowMs?:number,botRatio?:number}} o
+ * accountIdOf는 생성기의 계정 이름(acct-3, plant-acct-pay0 …)을 실제 계정 ID로 바꾼다. 없으면 이름을 그대로 쓴다.
+ * @param {{seed?:string,eventId:string,performanceDate:string,ingestedAt?:string,saleStartMs?:number,accountIdOf?:(name:string)=>string,seats?:number,queueSize?:number,windowMs?:number,botRatio?:number}} o
  */
 export function buildInvSeed(o) {
   const {
@@ -30,12 +31,14 @@ export function buildInvSeed(o) {
     queueSize = 200,
     windowMs = 120_000,
     botRatio = 0.1,
+    saleStartMs = Date.parse(SALE_START_ISO),
+    accountIdOf = (name) => name,
   } = o;
   if (!eventId) throw new Error('eventId가 필요하다');
   const retain = retainUntil(performanceDate);
   const params = { seed, seats, queueSize, windowMs, botRatio };
   const events = generateScenario(params);
-  const start = Date.parse(SALE_START_ISO);
+  const start = saleStartMs;
 
   const requests = [];
   const steps = [];
@@ -44,7 +47,7 @@ export function buildInvSeed(o) {
   const accounts = [];
   const orders = [];
 
-  const accountOf = (session) => (session % 3 === 0 ? `acct-${session}` : '');
+  const accountOf = (session) => (session % 3 === 0 ? accountIdOf(`acct-${session}`) : '');
   const pidOf = (session) => `pid-${session}`;
   const journeyOf = (session) => uuid('2000', session);
   const deviceOf = (group) => (group > 0 ? `k1.device-${group}` : '');
@@ -177,7 +180,7 @@ export function buildInvSeed(o) {
   // ① 결제 수단 연결값 하나로 9계정이 27장(1인 한도 4장) — 한 묶음, 점수 범주 높음
   const paymentNine = { paymentRef: 'k1.pay-planted-nine', accountIds: [], saleCount: 27 };
   for (let n = 0; n < 9; n += 1) {
-    const account = `plant-acct-pay${n}`;
+    const account = accountIdOf(`plant-acct-pay${n}`);
     const pid = `plant-pid-pay${n}`;
     const journey = uuid('4000', n + 1);
     paymentNine.accountIds.push(account);
@@ -191,20 +194,19 @@ export function buildInvSeed(o) {
   }
 
   // ② 입장 토큰 없이 홀드한 계정 하나 — 계정 하나짜리 후보(대기열 우회)
-  const bypass = { accountId: 'plant-acct-bypass' };
+  const bypass = { accountId: accountIdOf('plant-acct-bypass') };
   steps.push(step(eventId, `${uuid('5100', 1)}:HOLD_TRY`, start + 30_000, uuid('4100', 1), 'HOLD_TRY', { account_id: bypass.accountId, pid: 'plant-pid-bypass', seat_ids: ['plant-seat-bypass'], held_at: iso(start + 30_000), result: 'HELD' }));
 
   // ③ 같은 연락처 해시를 쓰는 가족 두 계정(4장, 한도 이내)
-  const family = { contactRef: 'k1.contact-planted-family', accountIds: ['plant-acct-family0', 'plant-acct-family1'] };
-  for (const account of family.accountIds) {
-    const pid = `plant-pid-${account.slice(-7)}`;
-    links.push(link(eventId, 'CONTACT', family.contactRef, account, pid, uuid('4200', account.endsWith('0') ? 1 : 2), 'identity', start));
-  }
+  const family = { contactRef: 'k1.contact-planted-family', accountIds: ['plant-acct-family0', 'plant-acct-family1'].map(accountIdOf) };
+  family.accountIds.forEach((account, n) => {
+    links.push(link(eventId, 'CONTACT', family.contactRef, account, `plant-pid-family${n}`, uuid('4200', n + 1), 'identity', start));
+  });
 
   // ④ 이동통신 망의 같은 IP를 쓴 서로 다른 계정 50개 — 약한 연결이라 묶이지 않는다
   const mobile = { ip: '203.0.113.77', accountIds: [] };
   for (let n = 0; n < 50; n += 1) {
-    const account = `plant-acct-mobile${n}`;
+    const account = accountIdOf(`plant-acct-mobile${n}`);
     mobile.accountIds.push(account);
     requests.push(request(eventId, `req-mobile-${n}`, start + n, 'MOBILE', account, `plant-pid-mobile${n}`, uuid('4300', n + 1), { ip: mobile.ip, net_class: 'OTHER', asn: 64500 }));
   }
@@ -212,7 +214,7 @@ export function buildInvSeed(o) {
   // ⑤ 화면별 행동 요약만 비슷한 계정 10개 — 행동 요약은 계정을 잇지 않는다
   const similarBehavior = { accountIds: [], pids: [] };
   for (let n = 0; n < 10; n += 1) {
-    const account = `plant-acct-beh${n}`;
+    const account = accountIdOf(`plant-acct-beh${n}`);
     const pid = `plant-pid-beh${n}`;
     similarBehavior.accountIds.push(account);
     similarBehavior.pids.push(pid);
@@ -242,17 +244,16 @@ export function buildInvSeed(o) {
   }
 
   // ⑥ 행동 요약이 비슷하고 약한 연결이 한 종류뿐인 계정 둘(같은 결제 수단) — 묶이지 않는다
-  const weakPair = { paymentRef: 'k1.pay-planted-weak', accountIds: ['plant-acct-weak0', 'plant-acct-weak1'] };
-  for (const account of weakPair.accountIds) {
-    const pid = `plant-pid-${account.slice(-5)}`;
-    links.push(link(eventId, 'PAYMENT_METHOD', weakPair.paymentRef, account, pid, uuid('4500', account.endsWith('0') ? 1 : 2), 'trade.payments', start));
-  }
+  const weakPair = { paymentRef: 'k1.pay-planted-weak', accountIds: ['plant-acct-weak0', 'plant-acct-weak1'].map(accountIdOf) };
+  weakPair.accountIds.forEach((account, n) => {
+    links.push(link(eventId, 'PAYMENT_METHOD', weakPair.paymentRef, account, `plant-pid-weak${n}`, uuid('4500', n + 1), 'trade.payments', start));
+  });
 
   // ⑦ 같은 단계를 200ms 안에 함께 밟은 계정 다섯(FX-T25). 여섯째는 다섯째보다 201ms 늦어 함께 세지 않는다
-  const together = { deviceRef: 'k1.device-planted-together', accountIds: [], lateAccountId: 'plant-acct-together5' };
+  const together = { deviceRef: 'k1.device-planted-together', accountIds: [], lateAccountId: accountIdOf('plant-acct-together5') };
   const togetherSteps = [['QUEUE_ENTER', -60_000], ['ADMIT', 1_000], ['HOLD_TRY', 2_500], ['PAY_TRY', 9_000], ['SALE', 12_000]];
   for (let n = 0; n < 6; n += 1) {
-    const account = `plant-acct-together${n}`;
+    const account = accountIdOf(`plant-acct-together${n}`);
     const pid = `plant-pid-together${n}`;
     const journey = uuid('4600', n + 1);
     const offset = n < 5 ? n * 50 : 4 * 50 + 201;

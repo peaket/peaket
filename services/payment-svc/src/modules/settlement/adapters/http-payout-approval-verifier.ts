@@ -25,7 +25,7 @@ const ApprovalFacts = z.object({
   approvedAt: z.string().nullable(),
 });
 
-const unavailable = (detail: string) => new SettlementProblem('dependency-unavailable', 503, `승인 기록을 확인할 수 없습니다(${detail})`);
+const unavailable = (detail: string) => new SettlementProblem('dependency-unavailable', { detail: `승인 기록을 확인할 수 없습니다(${detail})` });
 
 export class HttpPayoutApprovalVerifier implements PayoutApprovalVerifier {
   readonly #client: Pick<ExternalHttpClient, 'request'>;

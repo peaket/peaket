@@ -7,11 +7,11 @@ import { reauthStrength } from './reauth-strength.ts';
 export type ReauthResult = { token: string; provider: Provider; strength: 'verified' | 'requested'; expiresAt: number } | { error: 'stale' | 'account-mismatch' | 'reverify-required' | 'failed' };
 
 export const REAUTH_PROBLEM = {
-  stale: { status: 409, type: 'reauth-stale', title: '제공자 계정에서 로그아웃한 뒤 다시 시도해 주세요' },
-  'account-mismatch': { status: 409, type: 'reauth-account-mismatch', title: '지금 로그인한 계정과 다른 계정으로 다시 로그인했습니다' },
-  'reverify-required': { status: 409, type: 'reauth-reverify-required', title: '휴대폰 본인확인을 다시 한 뒤 계속할 수 있습니다' },
-  failed: { status: 409, type: 'reauth-failed', title: '다시 로그인하지 못했습니다. 다시 시도해 주세요' },
-  missing: { status: 404, type: 'reauth-result-missing', title: '재인증 결과가 없습니다. 다시 로그인해 주세요' },
+  stale: 'reauth-stale',
+  'account-mismatch': 'reauth-account-mismatch',
+  'reverify-required': 'reauth-reverify-required',
+  failed: 'reauth-failed',
+  missing: 'reauth-result-missing',
 } as const;
 
 /**

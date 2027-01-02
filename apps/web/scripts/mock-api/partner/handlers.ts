@@ -31,20 +31,20 @@ const UPLOAD_MAX_BYTES = 10 * 1024 * 1024 + 65_536;
 const MAX_ORDER = 9;
 
 const problem = problemsFrom({
-  'event-schedule-invalid': [422, '회차 일정이 맞지 않습니다'],
-  'image-limit-exceeded': [409, '이미지를 더 올릴 수 없습니다'],
-  'image-processing-unavailable': [503, '지금은 이미지를 처리할 수 없습니다', 30],
-  'image-spec-invalid': [422, '이미지 규격이 맞지 않습니다'],
-  'image-too-large': [413, '이미지가 너무 큽니다'],
-  'image-type-unsupported': [415, '받지 않는 이미지 형식입니다'],
-  'not-found': [404, '찾을 수 없습니다'],
-  'open-maintenance-window': [409, '정비 시간에는 열 수 없습니다'],
-  'open-too-close': [409, '다른 공연의 오픈과 너무 가깝습니다'],
-  'poster-not-deletable': [409, '포스터는 지울 수 없습니다'],
-  'precondition-failed': [412, '그사이 다른 변경이 있었습니다'],
-  'precondition-required': [428, 'If-Match가 필요합니다'],
-  'server-busy': [503, '잠시 후 다시 시도해 주세요'],
-  'validation-failed': [400, '요청 값이 맞지 않습니다'],
+  'event-schedule-invalid': null,
+  'image-limit-exceeded': null,
+  'image-processing-unavailable': 30,
+  'image-spec-invalid': null,
+  'image-too-large': null,
+  'image-type-unsupported': null,
+  'not-found': null,
+  'open-maintenance-window': null,
+  'open-too-close': null,
+  'poster-not-deletable': null,
+  'precondition-failed': null,
+  'precondition-required': null,
+  'server-busy': null,
+  'validation-failed': null,
 });
 
 type ProductionReceipt = { productionId: string; eventIds: string[]; warnings: string[] };

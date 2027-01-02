@@ -3,7 +3,7 @@
 // 다른 경로 404, 같은 경로의 다른 메서드 405, 본문 상한 1 MiB [가정](넘으면 413). Linux CI의 컨테이너가 닿게 0.0.0.0에 묶는다.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { constantTimeEqual, type PlatformLogger } from '@peaket/platform';
+import { constantTimeEqual, namelessProblem, type PlatformLogger, PROBLEM_CONTENT_TYPE } from '@peaket/platform';
 import type { ReceiveAlertmanagerWebhook } from '../application/receive-alertmanager-webhook.js';
 import { ALERT_WEBHOOK_PATH } from '../domain/alert-record.js';
 
@@ -32,7 +32,7 @@ export async function startAlertWebhookListener(
   const expected = o.token !== undefined && o.token !== '' ? o.token : undefined;
   const server: Server = createServer((req, res) => {
     void handle(req, res, expected, o).catch(() => {
-      if (!res.headersSent) send(res, 500, { error: 'internal' });
+      if (!res.headersSent) refuse(res, 500);
       else res.end();
     });
   });
@@ -70,13 +70,13 @@ async function handle(
   })();
   if (path !== ALERT_WEBHOOK_PATH) {
     req.resume();
-    send(res, 404, { error: 'not-found' });
+    refuse(res, 404);
     return;
   }
   if (req.method !== 'POST') {
     req.resume();
     res.setHeader('allow', 'POST');
-    send(res, 405, { error: 'method-not-allowed' });
+    refuse(res, 405);
     return;
   }
   if (expected !== undefined) {
@@ -85,13 +85,13 @@ async function handle(
     if (given === undefined || given === '') {
       o.logger.warn({ event: 'alert_webhook_rejected', reason: 'missing' }, '경보 웹훅을 거절했다(토큰 없음)');
       req.resume();
-      send(res, 401, { error: 'unauthorized' });
+      refuse(res, 401);
       return;
     }
     if (!constantTimeEqual(given, expected)) {
       o.logger.warn({ event: 'alert_webhook_rejected', reason: 'mismatch' }, '경보 웹훅을 거절했다(토큰 불일치)');
       req.resume();
-      send(res, 401, { error: 'unauthorized' });
+      refuse(res, 401);
       return;
     }
   }
@@ -114,28 +114,31 @@ async function handle(
     req.on('error', reject);
   });
   if (tooLarge) {
-    send(res, 413, { error: 'payload-too-large' });
+    refuse(res, 413);
     return;
   }
   let body: unknown;
   try {
     body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {
-    send(res, 400, { error: 'invalid-json' });
+    refuse(res, 400);
     return;
   }
   const r = await o.receive.handle(body);
-  if (r.status === 503) {
-    send(res, 503, { error: 'store-failed' });
+  if (r.status >= 400) {
+    refuse(res, r.status);
     return;
   }
   send(res, r.status, { status: r.status });
 }
 
-function send(res: ServerResponse, status: number, body: unknown): void {
+/** 받지 않은 웹훅의 답. Alertmanager는 상태 코드만 보고, 까닭은 서버 로그에 있다 */
+const refuse = (res: ServerResponse, status: number): void => send(res, status, namelessProblem(status), PROBLEM_CONTENT_TYPE);
+
+function send(res: ServerResponse, status: number, body: unknown, contentType = 'application/json; charset=utf-8'): void {
   const text = JSON.stringify(body);
   res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
+    'content-type': contentType,
     'content-length': String(Buffer.byteLength(text)),
     'cache-control': 'no-store',
   });

@@ -14,6 +14,8 @@ export interface CaseRequestOutboxInput {
   readonly category: string;
   readonly followUp: boolean;
   readonly createdAtMs: number;
+  /** 그 건이 난 회차(ADR-0726). 모르면 싣지 않는다 */
+  readonly eventId?: string | null | undefined;
 }
 
 export function caseRequestOutbox(e: CaseRequestOutboxInput): OutboxMessage {
@@ -25,6 +27,7 @@ export function caseRequestOutbox(e: CaseRequestOutboxInput): OutboxMessage {
     followUp: e.followUp,
     hold: false,
     createdAt: new Date(e.createdAtMs).toISOString(),
+    ...(e.eventId ? { eventId: e.eventId } : {}),
   });
   return { topic: CASES_REQUESTED_TOPIC, key: e.sourceId, payload: Buffer.from(JSON.stringify(value), 'utf8') };
 }

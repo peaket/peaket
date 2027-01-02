@@ -1,5 +1,6 @@
 // F-04-14 증거 묶음·외부 게시물 응용 서비스(동결 로컬, LCH-290·LCH-300).
 // 정본: docs/features/forensic-replay.md §6.7.6~§6.7.8, docs/api/openapi.yaml 태그 investigations.
+import { ProblemError } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import type { ApprovalReauthVerifier } from '../../payouts/index.js';
 import { activeMembers, nextSeqOf, type FraudCaseRecord } from '../domain/investigation.js';
@@ -41,7 +42,7 @@ import type {
   InvestigationStore,
   MalwareScanner,
 } from '../domain/ports.js';
-import { asBareProblem, bareProblem } from './bare-problem.js';
+import { toProblemError } from './problem-answer.js';
 import { allItems, withCursorProblem } from './list-pages.js';
 import { postsOf, replayOf } from './evidence-store-reads.js';
 import { summaryView, bundleView } from './evidence-views.js';
@@ -55,7 +56,7 @@ import { iso } from './iso.js';
 const HOUR = 3_600_000;
 /** 한 바퀴에 회차마다 지우는 외부 게시물 수 [가정]. 남은 것은 다음 바퀴가 지운다 */
 const POST_DISPOSE_BATCH = 500;
-const invalidCursor = () => bareProblem('invalid-cursor', 400, '커서가 올바르지 않습니다');
+const invalidCursor = () => new ProblemError({ type: 'invalid-cursor' });
 const contentTypeOf = (key: string): string => (key.endsWith('.pdf') ? 'application/pdf' : key.endsWith('.jpg') ? 'image/jpeg' : 'image/png');
 const viewKeyOf = (postId: string): string => `captures/${postId}/view.png`;
 const originalKeyOf = (postId: string, ext: 'png' | 'jpg' | 'pdf'): string => `captures/${postId}/original.${ext}`;
@@ -125,9 +126,9 @@ export class EvidenceBundles {
     const replay = await replayOf(this.d.store, idem);
     if (replay) return replay.result as Record<string, unknown>;
     const c = await this.d.cases.getCase(caseId);
-    if (!c) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');
-    if (c.status !== 'ACTIONED' && c.status !== 'OBJECTED' && c.status !== 'REVERSED') throw bareProblem('case-not-actioned', 409, '조치한 사건만 증거 묶음을 만들 수 있습니다');
-    if (body.reason.trim() === '') throw bareProblem('invalid-body', 400, '사유가 필요합니다');
+    if (!c) throw new ProblemError({ type: 'not-found', detail: '사건을 찾을 수 없습니다' });
+    if (c.status !== 'ACTIONED' && c.status !== 'OBJECTED' && c.status !== 'REVERSED') throw new ProblemError({ type: 'case-not-actioned', detail: '조치한 사건만 증거 묶음을 만들 수 있습니다' });
+    if (body.reason.trim() === '') throw new ProblemError({ type: 'invalid-body', detail: '사유가 필요합니다' });
     const nowMs = this.d.now();
     const bundle = await this.#newBundle(c, actor.accountId, nowMs, body.reason);
     const view = bundleView(bundle, [{ ...(await createdCustody(bundle, actor.accountId, body.reason, nowMs)) }]);
@@ -159,8 +160,8 @@ export class EvidenceBundles {
 
   async get(actor: { accountId: string; role: string }, bundleId: string): Promise<Record<string, unknown>> {
     const bundle = await this.d.store.getBundle(bundleId);
-    if (!bundle) throw bareProblem('not-found', 404, '증거 묶음을 찾을 수 없습니다');
-    if (bundle.status === 'DISPOSED') throw bareProblem('evidence-disposed', 410, '파기된 증거 묶음입니다');
+    if (!bundle) throw new ProblemError({ type: 'not-found', detail: '증거 묶음을 찾을 수 없습니다' });
+    if (bundle.status === 'DISPOSED') throw new ProblemError({ type: 'evidence-disposed' });
     this.#known.add(bundle.bundleId);
     const row = await this.d.store.appendCustody(bundle.bundleId, custodyInput(actor.accountId, null, this.d.now(), 'VIEWED'));
     const custody = await this.d.store.listCustody(bundle.bundleId);
@@ -337,19 +338,19 @@ export class ExternalPosts {
   async register(actor: { accountId: string; role: string }, idem: IdempotentWrite, form: ExternalPostForm): Promise<Record<string, unknown>> {
     const replay = await replayOf(this.d.store, idem);
     if (replay) return replay.result as Record<string, unknown>;
-    if (!Number.isFinite(form.capturedAtMs)) throw bareProblem('invalid-body', 400, '수집 시각이 올바르지 않습니다');
-    if (form.capture.bytes.byteLength > EVIDENCE_CAPTURE_MAX_BYTES) throw bareProblem('external-post-capture-too-large', 413, '화면 캡처는 10MB까지 올릴 수 있습니다');
+    if (!Number.isFinite(form.capturedAtMs)) throw new ProblemError({ type: 'invalid-body', detail: '수집 시각이 올바르지 않습니다' });
+    if (form.capture.bytes.byteLength > EVIDENCE_CAPTURE_MAX_BYTES) throw new ProblemError({ type: 'external-post-capture-too-large' });
     const valid = (() => {
       try {
         return validateExternalPost({ url: form.url, source: form.source, capture: form.capture, ...(form.maskRegions ? { maskRegions: form.maskRegions } : {}) });
       } catch (e) {
-        throw asBareProblem(e) as Error;
+        throw toProblemError(e) as Error;
       }
     })();
     if (form.source === 'REPORT') {
-      if (!form.reportCaseId) throw bareProblem('external-post-source-invalid', 422, '신고 건이 필요합니다');
+      if (!form.reportCaseId) throw new ProblemError({ type: 'external-post-source-invalid', detail: '신고 건이 필요합니다' });
       const report = await this.d.inquiries.publicPost({ reportCaseId: form.reportCaseId, eventId: form.eventId });
-      if (!report || report.inquiryType !== 'RESALE_POST_REPORT') throw bareProblem('external-post-source-invalid', 422, '되팔이 게시물 신고 건만 등록할 수 있습니다');
+      if (!report || report.inquiryType !== 'RESALE_POST_REPORT') throw new ProblemError({ type: 'external-post-source-invalid', detail: '되팔이 게시물 신고 건만 등록할 수 있습니다' });
     }
     const postId = randomUUID();
     const key = originalKeyOf(postId, valid.extension);
@@ -393,11 +394,11 @@ export class ExternalPosts {
 
   async view(actor: { accountId: string; role: string }, postId: string): Promise<{ bytes: Uint8Array; contentType: 'image/png' }> {
     const post = await this.d.store.getPost(postId);
-    if (!post) throw bareProblem('not-found', 404, '외부 게시물을 찾을 수 없습니다');
-    if (post.scanStatus === 'PENDING') throw bareProblem('external-post-scan-pending', 409, '악성 코드 검사가 아직 끝나지 않았습니다');
-    if (post.scanStatus !== 'CLEAN' || post.captureKey.endsWith('.pdf')) throw bareProblem('external-post-view-unavailable', 409, '보기용 사본을 만들 수 없는 게시물입니다');
+    if (!post) throw new ProblemError({ type: 'not-found', detail: '외부 게시물을 찾을 수 없습니다' });
+    if (post.scanStatus === 'PENDING') throw new ProblemError({ type: 'external-post-scan-pending' });
+    if (post.scanStatus !== 'CLEAN' || post.captureKey.endsWith('.pdf')) throw new ProblemError({ type: 'external-post-view-unavailable' });
     const bytes = await this.d.captures.get(viewKeyOf(postId));
-    if (!bytes) throw bareProblem('external-post-view-unavailable', 409, '보기용 사본이 아직 없습니다');
+    if (!bytes) throw new ProblemError({ type: 'external-post-view-unavailable', detail: '보기용 사본이 아직 없습니다' });
     await this.d.access.record({ accountId: actor.accountId, role: actor.role, action: 'EXTERNAL_POST', eventId: post.eventId, rows: 1, detail: { operation: 'VIEW', postId }, outcome: 'ALLOWED' });
     return { bytes, contentType: 'image/png' };
   }

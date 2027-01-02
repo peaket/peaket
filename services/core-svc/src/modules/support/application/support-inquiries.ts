@@ -1,6 +1,6 @@
 // 고객 문의 응용. 접수·목록·상세·추가 문의와 상태 전이·새 답변 표시·관련 주문 확인.
 // 정본: docs/api/openapi.yaml 태그 support, docs/data.md inquiry·inquiry_message, docs/security/asvs/support.md.
-import { ProblemError } from '@peaket/platform';
+import { ProblemError, type ProblemType } from '@peaket/platform';
 import {
   caseRequestFor,
   firstInquiryMessage,
@@ -17,7 +17,7 @@ import {
 } from '../domain/inquiry.js';
 import { InquiryClosedError, type IdempotentWrite, type InquiryOrders, type InquiryStore } from '../domain/ports.js';
 
-const problem = (type: string, status: number, title: string, extra: { retryAfterSeconds?: number } = {}) => new ProblemError({ type, status, title, ...extra });
+const problem = (type: ProblemType, detail?: string, extra: { retryAfterSeconds?: number } = {}) => new ProblemError({ type, detail, ...extra });
 
 export interface SupportInquiriesDeps {
   readonly store: InquiryStore;
@@ -43,7 +43,7 @@ export class SupportInquiries {
 
   async create(actor: { accountId: string }, idem: IdempotentWrite, body: InquiryCreateBody): Promise<Record<string, unknown>> {
     const checked = validateInquiryText({ title: body.title, body: body.body });
-    if ('status' in checked) throw problem(checked.type, checked.status, checked.title);
+    if ('problem' in checked) throw problem(checked.problem);
 
     const orderRef = body.orderRef === undefined ? null : body.orderRef.trim();
     const eventId = orderRef !== null && orderRef.length > 0 ? await this.#eventOfOrder(actor.accountId, orderRef) : null;
@@ -76,7 +76,7 @@ export class SupportInquiries {
 
   async get(actor: { accountId: string }, inquiryId: string): Promise<Record<string, unknown>> {
     const inquiry = await this.d.store.get(inquiryId);
-    if (!inquiry || inquiry.accountId !== actor.accountId) throw problem('not-found', 404, '문의를 찾을 수 없습니다');
+    if (!inquiry || inquiry.accountId !== actor.accountId) throw problem('not-found', '문의를 찾을 수 없습니다');
 
     const messages = await this.d.store.messages(inquiryId);
     const lastAgent = messages.filter((m) => m.authorKind === 'AGENT').at(-1)?.createdAtMs ?? null;
@@ -90,11 +90,11 @@ export class SupportInquiries {
 
   async appendMessage(actor: { accountId: string }, inquiryId: string, idem: IdempotentWrite, rawBody: string): Promise<Record<string, unknown>> {
     const checked = validateInquiryMessageBody(rawBody);
-    if ('status' in checked) throw problem(checked.type, checked.status, checked.title);
+    if ('problem' in checked) throw problem(checked.problem);
 
     const inquiry = await this.d.store.get(inquiryId);
-    if (!inquiry || inquiry.accountId !== actor.accountId) throw problem('not-found', 404, '문의를 찾을 수 없습니다');
-    if (inquiry.status === 'CLOSED') throw problem('inquiry-closed', 409, '닫힌 문의에는 추가 문의를 남길 수 없습니다');
+    if (!inquiry || inquiry.accountId !== actor.accountId) throw problem('not-found', '문의를 찾을 수 없습니다');
+    if (inquiry.status === 'CLOSED') throw problem('inquiry-closed', '닫힌 문의에는 추가 문의를 남길 수 없습니다');
 
     const nowMs = this.d.now();
     const message = inquiryMessage({ inquiryId, authorKind: 'FAN', kind: 'MESSAGE', body: checked.body, nowMs });
@@ -103,21 +103,21 @@ export class SupportInquiries {
       const made = await this.d.store.appendMessage({ inquiry: next, message, outbox: caseRequestFor(next, message, true) }, idem);
       return inquiryMessageResponse(made.message);
     } catch (e) {
-      if (e instanceof InquiryClosedError) throw problem('inquiry-closed', 409, '닫힌 문의에는 추가 문의를 남길 수 없습니다');
+      if (e instanceof InquiryClosedError) throw problem('inquiry-closed', '닫힌 문의에는 추가 문의를 남길 수 없습니다');
       throw e;
     }
   }
 
   /** 접수할 때 관련 주문이 이 계정의 것인지 확인하고 그 회차를 준다(굿즈 주문이면 null). 확인하지 못하면 접수를 받지 않는다(503). */
   async #eventOfOrder(accountId: string, orderRef: string): Promise<string | null> {
-    if (!this.d.orders) throw problem('order-lookup-unavailable', 503, '관련 주문을 확인할 수 없습니다');
+    if (!this.d.orders) throw problem('order-lookup-unavailable');
     try {
       const found = await this.d.orders.resolve(accountId, orderRef);
-      if (!found) throw problem('order-ref-invalid', 422, '관련 주문을 확인할 수 없습니다');
+      if (!found) throw problem('order-ref-invalid');
       return found.eventId ?? null;
     } catch (e) {
       if (e instanceof ProblemError) throw e;
-      throw problem('order-lookup-unavailable', 503, '관련 주문을 확인할 수 없습니다');
+      throw problem('order-lookup-unavailable');
     }
   }
 

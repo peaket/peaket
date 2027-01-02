@@ -25,7 +25,7 @@ const ACCOUNT = '11012345678901';
 /** 재인증 토큰 글을 jti로 쓰는 시험용 확인기(변경 행의 reauth_jti 유일 인덱스를 경합마다 다르게) */
 class TokenAsJti implements ReauthVerifier {
   async verify(token: string | undefined, o: { sessionId: string; act: string }): Promise<VerifiedReauth> {
-    if (!token) throw new SettlementProblem('reauth-required', 403, '다시 인증해 주세요');
+    if (!token) throw new SettlementProblem('reauth-required');
     return { jti: token, accountId: '00000000-0000-4000-8000-0000000000aa', sessionId: o.sessionId, act: o.act, factors: ['password', 'totp', 'passkey'] };
   }
 }

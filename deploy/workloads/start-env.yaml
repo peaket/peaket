@@ -101,9 +101,10 @@ services:
     gap:
       PEAKET_SCHEMA_REGISTRY_URL: 스키마 등록소의 https 주소. 없으면 시작하지 않는다
     optional:
-      PEAKET_INV_EVENT_DATES: 공연일 목록을 파일 대신 글로 줄 때만. 배포 값은 파일(ConfigMap inv-event-dates)을 쓴다. 그 ConfigMap을 만드는 일이 아직 없어 손으로 만들어야 파드가 뜬다
+      PEAKET_INV_EVENT_DATES: 공연일 목록을 파일 대신 글로 줄 때만. 배포 값은 파일(ConfigMap inv-event-dates)을 쓰고, 정기 작업이 그 내용을 쓴다(deploy/jobs-trust/inv-event-dates.yaml)
+      PEAKET_INTERNAL_TOKEN: 비밀이지만 적재 작업자는 읽지 않는다. 공연일 목록 작업(deploy/jobs-trust/inv-event-dates.yaml)과 파기 작업(deploy/jobs/inv-partition-purge.yaml)이 저마다의 ExternalSecret에서 받는다
+      PEAKET_CORE_HTTP_URL: 위의 두 작업만 읽는다
       PEAKET_INV_PURGE_CLICKHOUSE_URL: 파기 작업(deploy/jobs/inv-partition-purge.yaml)만 읽는다
-      PEAKET_CORE_HTTP_URL: 위와 같다
       PEAKET_CLICKHOUSE_URL: 위와 같다(고정한 판의 해시를 확인하는 조사 계산기에 넘긴다)
       PEAKET_INV_FORENSICS_CLI: 파기 작업(deploy/jobs/inv-partition-purge.yaml)만 읽는다
   ops-rt:
@@ -207,6 +208,8 @@ services:
       PEAKET_SCHEMA_REGISTRY_URL: 회차 판매 상태(trade.seats)를 읽을 스키마 등록소의 https 주소. 없으면 시작하지 않는다(ADR-0645)
       PEAKET_SHUFFLE_SEED_KMS_KEY: 셔플 시드를 감싸는 KMS 키. admission-ctrl과 같은 키다. 없으면 셔플 회차의 시드를 만들지 못한다
     optional:
+      PEAKET_ASN_TABLE_BUCKET: 데이터센터·프록시 번호 표를 읽는 버킷(deploy/jobs/asn-table-build.yaml이 쓴다). 없으면 모두 그 밖으로 본다
+      PEAKET_ASN_TABLE_FILE: 로컬이 버킷 대신 읽는 파일. 둘을 함께 주면 시작하지 않는다
       PEAKET_ADMISSION_TOKEN_KEY_PREVIOUS: 비밀. 입장 토큰 서명 키를 바꾸는 동안 함께 받는 옛 키의 공개 부분
       PEAKET_ADMISSION_TOKEN_KEY_PREVIOUS_UNTIL: 옛 키를 받는 끝 시각. 위와 함께 넣는다
   realtime-gw:
@@ -252,6 +255,9 @@ services:
     environment:
       PEAKET_TURNSTILE_HOSTNAME_WEB: 팬 웹 사람 확인의 호스트. 다르면 사람 확인이 모두 실패한다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
       PEAKET_SCHEMA_REGISTRY_URL: 재평가 후보 소비의 스키마 등록소 주소(없으면 시작하지 않는다)
+    optional:
+      PEAKET_ASN_TABLE_BUCKET: 데이터센터·프록시 번호 표를 읽는 버킷(deploy/jobs/asn-table-build.yaml이 쓴다). 없으면 모두 그 밖으로 본다
+      PEAKET_ASN_TABLE_FILE: 로컬이 버킷 대신 읽는 파일. 둘을 함께 주면 시작하지 않는다
 
 # 서비스 모두가 Secret으로 받아야 하는 값(packages/platform이 읽는다). 하나라도 없으면 운영에서 시작하지 않는다.
 common:

@@ -61,7 +61,7 @@ class FakePayments implements PayoutPaymentClient {
   }
   async executeBatch(batchId: string) {
     this.calls.push('execute');
-    if (this.failExecute) throw new ProblemError({ type: 'payout-gateway-unavailable', status: 503, title: '지급대행을 시작할 수 없습니다' });
+    if (this.failExecute) throw new ProblemError({ type: 'payout-gateway-unavailable', detail: '지급대행을 시작할 수 없습니다' });
     const batch = this.batches.find((b) => b.batchId === batchId)!;
     batch.status = 'SUBMITTED';
     return { ...batch };
@@ -70,7 +70,7 @@ class FakePayments implements PayoutPaymentClient {
     this.calls.push('portone');
     const batch = this.batches.find((b) => b.batchId === batchId)!;
     if (batch.status !== 'APPROVED' && batch.status !== 'SUBMITTED') {
-      throw new ProblemError({ type: 'payout-batch-not-approved', status: 409, title: '승인된 지급 묶음이 아닙니다' });
+      throw new ProblemError({ type: 'payout-batch-not-approved' });
     }
     batch.status = 'SUBMITTED';
     batch.portoneBulkPayoutId = bulkPayoutId;
@@ -86,7 +86,7 @@ class FakePayments implements PayoutPaymentClient {
 
 const reauthOf = (accountId: string = COMMANDER.accountId): ApprovalReauthVerifier => ({
   verify: async (token) => {
-    if (token !== TOKEN) throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (token !== TOKEN) throw new ProblemError({ type: 'reauth-required' });
     return { accountId, factors: ['passkey'] };
   },
 });

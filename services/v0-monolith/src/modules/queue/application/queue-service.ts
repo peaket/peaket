@@ -33,13 +33,13 @@ export interface AdmissionView {
 }
 
 // 오류 이름(§13 '오류 이름'). 409는 업무상 정상 분기라 오류 통계와 따로 센다(guidelines §2, NFR-003)
-const queueNotFound = () => new ProblemError({ type: 'queue-not-found', status: 404, title: '열려 있지 않은 대기열입니다' });
-const notInQueue = () => new ProblemError({ type: 'not-in-queue', status: 404, title: '대기 중이 아닙니다' });
-const saleEnded = () => new ProblemError({ type: 'sale-ended', status: 410, title: '판매 시간이 끝났습니다' });
-const alreadyInQueue = () => new ProblemError({ type: 'already-in-queue', status: 409, title: '이미 대기 중입니다', normalBranch: true });
-const alreadyAdmitted = () => new ProblemError({ type: 'already-admitted', status: 409, title: '이 회차에 이미 입장했습니다', normalBranch: true });
+const queueNotFound = () => new ProblemError({ type: 'queue-not-found', detail: '열려 있지 않은 대기열입니다' });
+const notInQueue = () => new ProblemError({ type: 'not-in-queue' });
+const saleEnded = () => new ProblemError({ type: 'sale-ended' });
+const alreadyInQueue = () => new ProblemError({ type: 'already-in-queue', normalBranch: true });
+const alreadyAdmitted = () => new ProblemError({ type: 'already-admitted', normalBranch: true });
 const ticketExpired = () =>
-  new ProblemError({ type: 'queue-ticket-expired', status: 410, title: '대기표가 만료됐습니다', extensions: { rejoinAllowed: true } });
+  new ProblemError({ type: 'queue-ticket-expired', detail: '대기표가 만료됐습니다', extensions: { rejoinAllowed: true } });
 
 /** 입장 루프가 한 회차에서 실패했다(어느 회차인지 기록에 남긴다) */
 export class QueueTickError extends Error {

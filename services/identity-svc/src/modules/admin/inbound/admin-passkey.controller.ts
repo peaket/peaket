@@ -83,13 +83,13 @@ type PasskeyCreateBody = z.output<typeof PasskeyCreate>;
 
 const unavailable = (e: unknown): never => {
   if (e instanceof LoginCountersUnavailable || e instanceof PepperUnavailable || e instanceof TotpKeyUnavailable || e instanceof PasskeyChallengesUnavailable) {
-    throw new ProblemError({ type: 'admin-login-unavailable', status: 503, title: '잠시 뒤 다시 시도해 주세요', retryAfterSeconds: RETRY_AFTER_S });
+    throw new ProblemError({ type: 'admin-login-unavailable', retryAfterSeconds: RETRY_AFTER_S });
   }
   throw e;
 };
 const locked = (o: { lock: 'TIMED'; retryAfterSeconds: number | null } | { lock: 'PROTECT' }): never => {
-  if (o.lock === 'PROTECT') throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, extensions: { lock: 'PROTECT' } });
-  throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }), extensions: { lock: 'TIMED', ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }) } });
+  if (o.lock === 'PROTECT') throw new ProblemError({ type: 'admin-account-locked', normalBranch: true, extensions: { lock: 'PROTECT' } });
+  throw new ProblemError({ type: 'admin-account-locked', normalBranch: true, ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }), extensions: { lock: 'TIMED', ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }) } });
 };
 /** 가드의 신원 401과 같다(RFC 9110 §15.5.2): 그 사이 끝난 세션 */
 const sessionInvalid = (reply: FastifyReply): never => {
@@ -97,7 +97,7 @@ const sessionInvalid = (reply: FastifyReply): never => {
   throw new UnauthorizedException();
 };
 const reauthRequired = (): never => {
-  throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+  throw new ProblemError({ type: 'reauth-required' });
 };
 type RecordedKind = Exclude<(BeginRegistrationOutcome | FinishRegistrationOutcome | RemovePasskeyOutcome)['kind'], 'NAME_INVALID'>;
 const PASSKEY_FAILURE: Record<Exclude<RecordedKind, 'OK'>, LegalAccessFailure> = {
@@ -209,9 +209,9 @@ export class AdminPasskeyController {
         case 'DONE':
           return { next: 'DONE', reauthToken: o.reauthToken, factors: o.factors, expiresInSeconds: o.expiresInSeconds };
         case 'STEP_INVALID':
-          throw new ProblemError({ type: 'reauth-step-invalid', status: 410, title: '처음부터 다시 인증해 주세요', normalBranch: true });
+          throw new ProblemError({ type: 'reauth-step-invalid', normalBranch: true });
         case 'ASSERTION_INVALID':
-          throw new ProblemError({ type: 'passkey-assertion-invalid', status: 422, title: '패스키를 확인하지 못했습니다', normalBranch: true });
+          throw new ProblemError({ type: 'passkey-assertion-invalid', normalBranch: true });
         case 'LOCKED':
           return locked(o);
         case 'SESSION_INVALID':
@@ -230,15 +230,15 @@ export class AdminPasskeyController {
       case 'PASSKEY':
         return { next: 'PASSKEY', reauthStep: o.reauthStep, publicKey: o.publicKey, expiresInSeconds: o.expiresInSeconds };
       case 'NO_PASSKEY':
-        throw new ProblemError({ type: 'passkey-not-registered', status: 409, title: '등록한 패스키가 없습니다', normalBranch: true });
+        throw new ProblemError({ type: 'passkey-not-registered', normalBranch: true });
       case 'PASSWORD_INVALID':
-        throw new ProblemError({ type: 'current-password-invalid', status: 422, title: '지금 비밀번호가 맞지 않습니다', normalBranch: true });
+        throw new ProblemError({ type: 'current-password-invalid', normalBranch: true });
       case 'CODE_INVALID':
-        throw new ProblemError({ type: 'reauth-code-invalid', status: 422, title: '인증 앱 코드가 맞지 않습니다', normalBranch: true, extensions: { remainingAttempts: o.remainingAttempts } });
+        throw new ProblemError({ type: 'reauth-code-invalid', normalBranch: true, extensions: { remainingAttempts: o.remainingAttempts } });
       case 'LOCKED':
         return locked(o);
       case 'BUSY':
-        throw new ProblemError({ type: 'admin-login-busy', status: 429, title: '잠시 뒤 다시 시도해 주세요', normalBranch: true, retryAfterSeconds: 1 });
+        throw new ProblemError({ type: 'admin-login-busy', normalBranch: true, retryAfterSeconds: 1 });
       case 'SESSION_INVALID':
         return sessionInvalid(reply);
     }
@@ -258,7 +258,7 @@ export class AdminPasskeyController {
       case 'OK':
         return { registrationId: o.registrationId, publicKey: o.publicKey, expiresInSeconds: o.expiresInSeconds };
       case 'LIMIT':
-        throw new ProblemError({ type: 'passkey-limit', status: 409, title: '패스키는 10개까지 등록할 수 있습니다', normalBranch: true });
+        throw new ProblemError({ type: 'passkey-limit', normalBranch: true });
       case 'REAUTH_REQUIRED':
         return reauthRequired();
       case 'SESSION_INVALID':
@@ -284,13 +284,13 @@ export class AdminPasskeyController {
       case 'OK':
         return view(o.passkey);
       case 'REGISTRATION_INVALID':
-        throw new ProblemError({ type: 'passkey-registration-invalid', status: 410, title: '처음부터 다시 등록해 주세요', normalBranch: true });
+        throw new ProblemError({ type: 'passkey-registration-invalid', normalBranch: true });
       case 'ATTESTATION_INVALID':
-        throw new ProblemError({ type: 'passkey-attestation-invalid', status: 422, title: '패스키를 등록하지 못했습니다', normalBranch: true });
+        throw new ProblemError({ type: 'passkey-attestation-invalid', normalBranch: true });
       case 'EXISTS':
-        throw new ProblemError({ type: 'passkey-exists', status: 409, title: '이미 등록한 패스키입니다', normalBranch: true });
+        throw new ProblemError({ type: 'passkey-exists', normalBranch: true });
       case 'LIMIT':
-        throw new ProblemError({ type: 'passkey-limit', status: 409, title: '패스키는 10개까지 등록할 수 있습니다', normalBranch: true });
+        throw new ProblemError({ type: 'passkey-limit', normalBranch: true });
       case 'NAME_INVALID':
         throw new RequestValidationError('passkey-name');
       case 'SESSION_INVALID':
@@ -306,9 +306,9 @@ export class AdminPasskeyController {
       case 'OK':
         return;
       case 'NOT_FOUND':
-        throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+        throw new ProblemError({ type: 'not-found' });
       case 'LAST':
-        throw new ProblemError({ type: 'last-passkey', status: 409, title: '마지막 패스키는 지울 수 없습니다', normalBranch: true });
+        throw new ProblemError({ type: 'last-passkey', normalBranch: true });
       case 'REAUTH_REQUIRED':
         return reauthRequired();
       case 'SESSION_INVALID':

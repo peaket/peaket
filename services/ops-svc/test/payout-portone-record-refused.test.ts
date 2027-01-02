@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { fakeClock } from '@peaket/platform';
+import { fakeClock, PROBLEM_TYPES } from '@peaket/platform';
 import { MemoryAuditChain } from '../src/modules/audit/index.js';
 import { HttpPayoutPaymentClient, MemoryPayoutApprovalStore, PayoutApprovals } from '../src/modules/payouts/index.js';
 
@@ -46,11 +46,11 @@ afterEach(async () => {
 });
 
 describe('F-06-3 IR-02 ⑩ ops의 포트원 실행 기록', () => {
-  test.each(['payout-batch-not-approved', 'settlement-state-conflict'])('F-06-3 IR-02 J-T44 ⑩ U-45 payment가 409 %s로 거절하면 종류와 안내 글을 그대로 전하고 실행 감사를 남기지 않는다 [ASVS v5.0.0-16.5.3]', async (slug) => {
+  test.each(['payout-batch-not-approved', 'settlement-state-conflict'] as const)('F-06-3 IR-02 J-T44 ⑩ U-45 payment가 409 %s로 거절하면 종류와 안내 글을 그대로 전하고 실행 감사를 남기지 않는다 [ASVS v5.0.0-16.5.3]', async (slug) => {
     const batchId = randomUUID();
-    answer = { status: 409, type: 'application/problem+json', body: { type: `https://peaket.dev/problems/${slug}`, status: 409, title: GUIDE } };
+    answer = { status: 409, type: 'application/problem+json', body: { type: `https://peaket.example/problems/${slug}`, status: 409, title: PROBLEM_TYPES[slug].title, detail: GUIDE } };
 
-    await expect(app.recordPortoneExecution(batchId, 'bulk-1', OPERATOR)).rejects.toMatchObject({ status: 409, slug, title: GUIDE });
+    await expect(app.recordPortoneExecution(batchId, 'bulk-1', OPERATOR)).rejects.toMatchObject({ status: 409, slug, title: PROBLEM_TYPES[slug].title, detail: GUIDE });
     expect(seen).toEqual([{ path: `/internal/v1/settlements/payout-batches/${batchId}/portone-execution`, body: JSON.stringify({ bulkPayoutId: 'bulk-1' }) }]);
     expect(audit.entries).toEqual([]);
   });

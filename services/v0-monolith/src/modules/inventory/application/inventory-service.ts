@@ -13,13 +13,13 @@ export interface Requester {
 }
 
 // 오류 이름(§14 '오류 이름'). 경합 패배 409는 업무상 정상 분기라 오류 통계와 따로 센다(guidelines §2, NFR-003)
-const notAdmitted = () => new ProblemError({ type: 'not-admitted', status: 403, title: '이 회차에 입장하지 않았습니다' });
-const seatsNotFound = () => new ProblemError({ type: 'seats-not-found', status: 404, title: '좌석을 열지 않은 회차입니다' });
-const invalidSeat = () => new ProblemError({ type: 'invalid-seat', status: 422, title: '고를 수 없는 좌석이 있습니다' });
-const seatAlreadyHeld = () => new ProblemError({ type: 'seat-already-held', status: 409, title: '좌석이 이미 선택되었습니다', normalBranch: true });
-const purchaseLimit = () => new ProblemError({ type: 'purchase-limit-exceeded', status: 422, title: '1인 매수 한도를 넘습니다' });
-const holdNotFound = () => new ProblemError({ type: 'hold-not-found', status: 404, title: '홀드를 찾을 수 없습니다' });
-const alreadyExtended = () => new ProblemError({ type: 'hold-already-extended', status: 409, title: '홀드는 한 번만 연장할 수 있습니다', normalBranch: true });
+const notAdmitted = () => new ProblemError({ type: 'not-admitted' });
+const seatsNotFound = () => new ProblemError({ type: 'seats-not-found' });
+const invalidSeat = () => new ProblemError({ type: 'invalid-seat' });
+const seatAlreadyHeld = () => new ProblemError({ type: 'seat-already-held', normalBranch: true });
+const purchaseLimit = () => new ProblemError({ type: 'purchase-limit-exceeded', detail: '1인 매수 한도를 넘습니다' });
+const holdNotFound = () => new ProblemError({ type: 'hold-not-found' });
+const alreadyExtended = () => new ProblemError({ type: 'hold-already-extended', detail: '홀드는 한 번만 연장할 수 있습니다', normalBranch: true });
 
 const view = (h: HoldRecord): HoldView => ({ holdId: h.holdId, seatIds: [...h.seatIds], expiresAt: kstIso(h.expiresAtMs), extendable: !h.extended });
 

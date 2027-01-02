@@ -14,7 +14,7 @@ import {
 } from '../domain/notification-inbox.js';
 import type { NotificationInboxReader } from '../domain/notification-inbox-ports.js';
 
-const problem = (type: NotificationInboxQueryProblem | 'notification-not-found', status: number, title: string) => new ProblemError({ type, status, title });
+const problem = (type: NotificationInboxQueryProblem | 'notification-not-found', detail?: string) => new ProblemError({ type, detail });
 
 export interface NotificationInboxDeps {
   readonly store: NotificationInboxReader;
@@ -34,14 +34,14 @@ export class NotificationInbox {
   /** 본인 것만 최근 순으로 준다. unreadCount는 거르기와 상관없이 그 계정의 안 읽은 항목 수다 */
   async list(accountId: string, q: NotificationInboxQuery): Promise<NotificationInboxPageView> {
     const limit = q.limit ?? NOTIFICATION_INBOX_LIMIT_DEFAULT;
-    if (!isNotificationInboxLimit(limit)) throw problem('invalid-limit', 400, '목록 조건이 올바르지 않습니다');
+    if (!isNotificationInboxLimit(limit)) throw problem('invalid-limit', '목록 조건이 올바르지 않습니다');
     const parsed = parseNotificationInboxCategories(q.category);
-    if ('problem' in parsed) throw problem('invalid-category', 400, '알 수 없는 알림 분류입니다');
+    if ('problem' in parsed) throw problem('invalid-category');
 
     let cursor: NotificationInboxCursor | null = null;
     if (q.cursor !== undefined) {
       cursor = decodeNotificationInboxCursor(q.cursor);
-      if (!cursor) throw problem('invalid-cursor', 400, '커서가 올바르지 않습니다');
+      if (!cursor) throw problem('invalid-cursor');
     }
 
     const [rows, unreadCount] = await Promise.all([
@@ -60,7 +60,7 @@ export class NotificationInbox {
   /** 남의 항목·없는 항목은 404다. 이미 읽었어도 204이고 읽은 시각은 그대로 둔다 */
   async markRead(accountId: string, notificationId: string): Promise<void> {
     const found = await this.d.store.markRead(accountId, notificationId, new Date(this.d.clock.now()));
-    if (!found) throw problem('notification-not-found', 404, '알림을 찾을 수 없습니다');
+    if (!found) throw problem('notification-not-found');
   }
 
   /** 머리 배지용 안 읽은 수. 본인 것만 센다 */

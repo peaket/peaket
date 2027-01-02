@@ -3,7 +3,7 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { ForbiddenException, HttpException } from '@nestjs/common';
-import { COOKIE_CHALLENGE, Deadline, type FakeClock, fakeClock, HotPathMetrics, PlatformMetrics, type Principal, PROBLEM_TYPE_BASE, ProblemError, RequestValidationError, uuidv7Time } from '@peaket/platform';
+import { COOKIE_CHALLENGE, Deadline, type FakeClock, fakeClock, HotPathMetrics, PlatformMetrics, type Principal, PROBLEM_TYPE_BASE, ProblemError, RequestValidationError, uuidv7Time, PROBLEM_TYPES } from '@peaket/platform';
 import type { FastifyRequest } from 'fastify';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import { describe, expect, test } from 'vitest';
@@ -999,7 +999,7 @@ describe('문제 상세 대응(throwHoldProblem, application/hold-error.ts의 �
 
   test('FR010_ 이름 있는 거절은 ProblemError이고 type·status·Retry-After·정상 분기·detail·cause가 정해진 값이며 머리를 달지 않는다', () => {
     // [코드, 상태, problem 이름, Retry-After, 정상 분기(409만), detail]
-    const named: [HoldErrorCode, number, string, number | undefined, boolean, string | undefined][] = [
+    const named: [keyof typeof HOLD_PROBLEMS, number, string, number | undefined, boolean, string | undefined][] = [
       ['AUTO_NOT_SUPPORTED', 400, 'auto-assign-not-supported', undefined, false, '지금은 좌석 지정(seatIds)만 받습니다'],
       ['INVALID_SEAT', 422, 'invalid-seat', undefined, false, undefined],
       ['SALE_ENDED', 410, 'sale-ended', undefined, false, undefined],
@@ -1018,7 +1018,7 @@ describe('문제 상세 대응(throwHoldProblem, application/hold-error.ts의 �
         code,
         status,
         type: `${PROBLEM_TYPE_BASE}${slug}`,
-        title: HOLD_PROBLEMS[code].title,
+        title: PROBLEM_TYPES[HOLD_PROBLEMS[code].type].title,
         retry,
         normal,
         detail,
@@ -1094,7 +1094,7 @@ describe('문제 상세 대응(throwHoldProblem, application/hold-error.ts의 �
     const pa = thrown('STORE_UNAVAILABLE', a.details).err as ProblemError;
     const pb = thrown('STORE_UNAVAILABLE', b.details).err as ProblemError;
     expect(shape(pa)).toEqual(shape(pb));
-    expect(shape(pa)).toEqual({ status: 503, type: `${PROBLEM_TYPE_BASE}seat-store-unavailable`, title: HOLD_PROBLEMS.STORE_UNAVAILABLE.title, retry: SEAT_STORE_RETRY_AFTER_SEC, ext: {}, detail: undefined });
+    expect(shape(pa)).toEqual({ status: 503, type: `${PROBLEM_TYPE_BASE}seat-store-unavailable`, title: PROBLEM_TYPES[HOLD_PROBLEMS.STORE_UNAVAILABLE.type].title, retry: SEAT_STORE_RETRY_AFTER_SEC, ext: {}, detail: undefined });
     expect(JSON.stringify(shape(pa))).not.toMatch(/oom/i);
   });
 });

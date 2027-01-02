@@ -23,6 +23,6 @@ export class ReviewFeatureGuard implements CanActivate {
 
   canActivate(): boolean {
     if (reviewsEnabled(this.settings)) return true;
-    throw new ProblemError({ type: 'review-feature-off', status: 503, title: '후기 기능이 꺼져 있습니다(명령 9)', retryAfterSeconds: 60 });
+    throw new ProblemError({ type: 'review-feature-off', retryAfterSeconds: 60 });
   }
 }

@@ -24,7 +24,7 @@ export class InternalNotifyVerificationAppealController {
   @ContractRouteSchema({ responses: { 202: Response } })
   async receive(@Body() body: unknown): Promise<z.output<typeof Response>> {
     const parsed = VerificationAppealResultBody.safeParse(body);
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-notify-event', status: 422, title: '알림 사건이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-notify-event' });
     return this.intake.verificationAppealDecided(parsed.data);
   }
 }

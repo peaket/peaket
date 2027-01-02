@@ -290,7 +290,7 @@ class AdminAuthzCache {
 
 /** 판정할 수 없어 닫는다(ADR-0172 결정 4) */
 export function authzUnavailable(cause?: unknown): ProblemError {
-  return new ProblemError({ type: 'authz-unavailable', status: 503, title: '권한을 확인하지 못했습니다', retryAfterSeconds: 1, cause });
+  return new ProblemError({ type: 'authz-unavailable', retryAfterSeconds: 1, cause });
 }
 
 /** 서비스 하나의 인증 상태(종료 세션 목록, 역할 캐시, identity 포트) */
@@ -420,7 +420,7 @@ async function judgeIdentity(state: AuthState, policy: RolesPolicy, headers: Fas
   if (!authz.valid) throw new UnauthorizedException();
   // 비밀번호 바꾸기 필요 세션은 연 처리기(비밀번호 바꾸기·로그아웃)만(auth-controls §3.5, AC-T4). 끝난 세션이면 위에서 먼저 401이다
   if (identity.scopes.includes(PASSWORD_CHANGE_SCOPE) && !policy.passwordChangeSession) {
-    throw new ProblemError({ type: 'password-change-required', status: 403, title: '비밀번호를 먼저 바꿔 주세요' });
+    throw new ProblemError({ type: 'password-change-required' });
   }
   const role = authz.role as RoleValue;
   if (!roles.includes(role as Exclude<RoleValue, 'public'>) || AUDIENCE_OF[role as Exclude<RoleValue, 'public'>] !== identity.aud) {
@@ -695,12 +695,12 @@ export class ScannerGuard implements CanActivate {
     }
 
     const device = await scanner.deviceByThumbprint(verified.jkt);
-    if (!device) throw rejected('device_unregistered', new ProblemError({ type: 'device-unregistered', status: 403, title: '등록되지 않은 스캐너 기기입니다' }));
+    if (!device) throw rejected('device_unregistered', new ProblemError({ type: 'device-unregistered' }));
     // 인증서 지문으로 찾은 기기는 MTLS_CERT, DPoP 키 지문으로 찾은 기기는 DEVICE_KEY여야 한다(다른 지문·다른 종류 거절).
     if (device.credentialType !== undefined && device.credentialType !== (mtlsThumbprint !== undefined ? 'MTLS_CERT' : 'DEVICE_KEY')) {
       throw tokenRejected(reply);
     }
-    if (device.status !== 'ACTIVE') throw rejected('device_revoked', new ProblemError({ type: 'device-revoked', status: 403, title: '폐기된 스캐너 기기입니다' }));
+    if (device.status !== 'ACTIVE') throw rejected('device_revoked', new ProblemError({ type: 'device-revoked' }));
     // 마지막 연락 시각은 관측용이라 실패해도 요청을 막지 않는다.
     try {
       await scanner.wiring.devices.touch?.(device.deviceId, this.state.clock.now());

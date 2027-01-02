@@ -1,5 +1,5 @@
 // 데모 SIMULATOR 결제창(운영 묶음에 들지 않는다, FE-T21, ADR-0253). 시뮬레이터 비밀 키는 브라우저에 없고 데모 전용 서버 경로가 인증을 대신 부른다.
-import type { WindowAttempt, WindowTossCheckout } from './index';
+import type { WindowAttempt, WindowPayMethod, WindowTossCheckout } from './index';
 import { PaymentWindowError, type PaymentWindow } from './index';
 
 const ROUTE = '/demo/pg-simulator/authenticate';
@@ -12,10 +12,10 @@ export function simulatorWindow(a: WindowAttempt, nav: (url: string) => void = (
   const c = a.checkout as WindowTossCheckout;
   return {
     async mount() {},
-    async pay() {
+    async pay({ payMethod }: { payMethod?: WindowPayMethod } = {}) {
       let paymentKey: unknown;
       try {
-        const r = await f(ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orderId: c.orderId, amount: c.amount, orderName: c.orderName }) });
+        const r = await f(ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orderId: c.orderId, amount: c.amount, orderName: c.orderName, ...(payMethod ? { payMethod } : {}) }) });
         if (!r.ok) throw new Error(String(r.status));
         paymentKey = ((await r.json()) as { paymentKey?: unknown }).paymentKey;
       } catch {

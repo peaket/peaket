@@ -33,16 +33,16 @@ const SOURCE_NOT_WIRED = 'source-not-wired';
 
 const iso = (ms: number | undefined): string | null => (ms === undefined ? null : new Date(ms).toISOString());
 
-const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+const notFound = (): ProblemError => new ProblemError({ type: 'not-found' });
 /** 명령은 있는데 사후 검토 할 일이 없다. 없는 명령과 이름으로 가른다(ADR-0617) */
-const notOpen = (): ProblemError => new ProblemError({ type: 'post-review-not-open', status: 404, title: '이 명령에는 사후 검토 할 일이 없습니다' });
-const conflict = (detail: string): ProblemError => new ProblemError({ type: 'post-review-conflict', status: 409, title: '지금 사후 검토 상태에서는 할 수 없습니다', detail });
-const invalid = (field: string): ProblemError => new ProblemError({ type: 'post-review-invalid', status: 422, title: '사후 검토 보고서 값이 올바르지 않습니다', detail: field });
-const notExecutor = (): ProblemError => new ProblemError({ type: 'post-review-not-executor', status: 403, title: '명령을 실행한 commander만 제출할 수 있습니다' });
+const notOpen = (): ProblemError => new ProblemError({ type: 'post-review-not-open' });
+const conflict = (detail: string): ProblemError => new ProblemError({ type: 'post-review-conflict', detail });
+const invalid = (field: string): ProblemError => new ProblemError({ type: 'post-review-invalid', detail: field });
+const notExecutor = (): ProblemError => new ProblemError({ type: 'post-review-not-executor' });
 const selfConfirm = (): ProblemError =>
-  new ProblemError({ type: 'post-review-self-confirm', status: 403, title: '실행한 분은 검토할 수 없습니다. 다른 commander가 검토합니다' });
-const commandersUnavailable = (): ProblemError => new ProblemError({ type: 'admin-account-unavailable', status: 503, title: '관리 계정 서비스에 닿지 못했습니다', retryAfterSeconds: 5 });
-const roleForbidden = (): ProblemError => new ProblemError({ type: 'command-role-forbidden', status: 403, title: '이 명령을 할 수 있는 역할이 아닙니다' });
+  new ProblemError({ type: 'post-review-self-confirm' });
+const commandersUnavailable = (): ProblemError => new ProblemError({ type: 'admin-account-unavailable', retryAfterSeconds: 5 });
+const roleForbidden = (): ProblemError => new ProblemError({ type: 'command-role-forbidden' });
 
 /** 지표 창고가 값을 들고 있는 기간(로컬 보존 15일, docs/observability.md §8). 하루를 빼고 본다 */
 const METRICS_KEPT_MS = 14 * 24 * 60 * 60_000;

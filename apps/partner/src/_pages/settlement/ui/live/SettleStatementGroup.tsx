@@ -127,6 +127,7 @@ function StatusCell({ item }: { item: SettleItemView }) {
     <div className="col" style={{ gap: 4, alignItems: 'flex-start' }}>
       <span className={item.holdReasonText ? 'badge badge-warning' : 'badge'}>{item.statusText}</span>
       {item.holdReasonText ? <span className="t-xs">{item.holdReasonText}</span> : null}
+      {item.isDisputeOver ? <span className="t-xs muted">이의 기간 끝 {item.disputeDueText}</span> : null}
       {item.disputable && item.disputeDueText ? <span className="t-xs muted">이의 기한 {item.disputeDueText}</span> : null}
     </div>
   );

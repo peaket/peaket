@@ -26,3 +26,5 @@ sources:
       # 운영 명령과 CS 건(analytics §3.2, ADR-0703). 마감 실행기가 수집 폴더 ops-command/·ops-case/에서 싣는다
       - name: brz_ops_command
       - name: brz_ops_case
+      # 판매 시작 시간대의 단계별 요청·실패·목표(analytics §3.2, ADR-0726). 마감 실행기가 수집 폴더 ops-slo/에서 싣는다
+      - name: brz_slo_snapshot

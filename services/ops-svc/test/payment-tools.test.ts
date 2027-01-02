@@ -69,7 +69,7 @@ class TestReauth implements ApprovalReauthVerifier {
   factors: string[] = ['password', 'totp', 'passkey'];
   async verify(token: string | undefined, o: { sessionId: string; act: string }) {
     if (this.unavailable) throw new ReauthUnavailable();
-    if (o.act !== 'APPROVAL' || token !== 'approval-token') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (o.act !== 'APPROVAL' || token !== 'approval-token') throw new ProblemError({ type: 'reauth-required' });
     return { accountId: this.accountOf.get(o.sessionId) ?? '', factors: [...this.factors] };
   }
 }
@@ -558,7 +558,7 @@ describe('P-T80 ④ 도구 요청은 멱등 키·열린 요청 중복·사전 �
     expect(json(domainRefused).type).toContain('payment-ops-precheck-failed');
     expect({ rows: f!.store.rows.size, actions: f!.store.actions.size }).toEqual(before);
 
-    f!.refundOps.handlers.check = () => { throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '도메인 서비스에 연결하지 못했습니다' }); };
+    f!.refundOps.handlers.check = () => { throw new ProblemError({ type: 'dependency-unavailable', detail: '도메인 서비스에 연결하지 못했습니다' }); };
     const unavailable = await f!.request('refund-resends', f!.headers('operator', { idempotencyKey: KEY_A }), resendBody());
     expect(unavailable.statusCode, unavailable.payload).toBe(503);
     expect(json(unavailable).type).toContain('dependency-unavailable');
@@ -735,7 +735,7 @@ describe('P-T80 ⑤ 승인은 요청자 아닌 commander가 패스키 재인증�
 
     // FAILED 반려 409
     const failing = await createToolRequest(f!, 'refund-resends', 'operator', KEY_B, { cancellationId: GOODS_REFUND, targetId: GOODS_REFUND });
-    f!.refundOps.handlers.resend = () => { throw new ProblemError({ type: 'refund-ops-conflict', status: 409, title: '충돌' }); };
+    f!.refundOps.handlers.resend = () => { throw new ProblemError({ type: 'refund-ops-conflict', detail: '충돌' }); };
     expect((await f!.approve(failing.approvalId, f!.headers('commander', { reauth: true }))).statusCode).toBe(200);
     expect(f!.store.rows.get(failing.approvalId)).toMatchObject({ status: 'FAILED' });
     const beforeFailedReject = precheckCallsOf();
@@ -848,7 +848,7 @@ describe('P-T80 ⑥⑭⑮ 실행 차례·결과·재승인 멱등·실패와 감
 
   test('P-T80 ⑥ 도구 2 실행 실패(도메인 409)는 FAILED·closeReason=resultCode·result.outcome=FAILED·감사 PAYMENT_OPS_FAILED이고 재승인은 새 투표 없이 같은 승인 ID로 다시 실행해 DONE된다', async () => {
     const { approvalId, accountId } = await createToolRequest(f!, 'refund-resends', 'operator', KEY_A);
-    f!.refundOps.handlers.resend = () => { throw new ProblemError({ type: 'refund-ops-conflict', status: 409, title: '충돌' }); };
+    f!.refundOps.handlers.resend = () => { throw new ProblemError({ type: 'refund-ops-conflict', detail: '충돌' }); };
     const first = await f!.approve(approvalId, f!.headers('commander', { reauth: true }));
     expect(first.statusCode, first.payload).toBe(200);
     expect(json(first)).toMatchObject({
@@ -941,7 +941,7 @@ describe('P-T80 ⑥⑭⑮ 실행 차례·결과·재승인 멱등·실패와 감
 
   test('P-T80 ⑮ 도구 3 실행 실패 ⑵ payment 보정 409는 도메인 refund-confirmations 0회·FAILED다', async () => {
     const { approvalId } = await createToolRequest(f!, 'ledger-corrections', 'operator', KEY_A);
-    f!.payment.handlers.ledgerCorrection = () => { throw new ProblemError({ type: 'payment-ops-precheck-failed', status: 422, title: '사전 확인 실패' }); };
+    f!.payment.handlers.ledgerCorrection = () => { throw new ProblemError({ type: 'payment-ops-precheck-failed', detail: '사전 확인 실패' }); };
     const res = await f!.approve(approvalId, f!.headers('commander', { reauth: true }));
     expect(res.statusCode, res.payload).toBe(200);
     expect(json(res)).toMatchObject({ approvalId, status: 'FAILED' });
@@ -954,7 +954,7 @@ describe('P-T80 ⑥⑭⑮ 실행 차례·결과·재승인 멱등·실패와 감
 
   test('P-T80 ⑮ payment 보정 성공 뒤 도메인 확인 실패는 FAILED·result에 RECORDED를 남기고 재승인은 저장 결과를 재사용해 원장 추가 0·도메인 한 번 반영·감사 FAILED 뒤 APPROVED다', async () => {
     const { approvalId } = await createToolRequest(f!, 'ledger-corrections', 'operator', KEY_A);
-    f!.refundOps.handlers.confirm = () => { throw new ProblemError({ type: 'refund-ops-conflict', status: 409, title: '도메인 충돌' }); };
+    f!.refundOps.handlers.confirm = () => { throw new ProblemError({ type: 'refund-ops-conflict', detail: '도메인 충돌' }); };
     const first = await f!.approve(approvalId, f!.headers('commander', { reauth: true }));
     expect(first.statusCode, first.payload).toBe(200);
     expect(json(first)).toMatchObject({ approvalId, status: 'FAILED' });
@@ -1048,7 +1048,7 @@ describe('P-T80 ⑯ ops 쪽 사전 확인·결과·감사·로그에 원문과 �
     f!.payment.handlers.refundResendCheck = (input: any) => ({ ...paymentEligible(input), ...extra });
     f!.refundOps.handlers.check = (input: any) => ({ ...domainEligible(input), ...extra });
     f!.refundOps.handlers.resend = () => {
-      throw new ProblemError({ type: 'refund-ops-conflict', status: 409, title: '도메인 충돌', detail: `서버 원문 ${PII.card} ${PII.phone} ${PII.email} ${PII.accountNumber}` });
+      throw new ProblemError({ type: 'refund-ops-conflict', detail: `서버 원문 ${PII.card} ${PII.phone} ${PII.email} ${PII.accountNumber}` });
     };
     const h = f!.headers('operator', { idempotencyKey: KEY_A });
     const created = await f!.request('refund-resends', h, resendBody({ reason }));

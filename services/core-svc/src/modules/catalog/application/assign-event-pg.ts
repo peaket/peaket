@@ -22,7 +22,7 @@ export interface AssignEventPgResult {
 
 // payment-svc 지정 쓰기(internal-pg-assignments)와 같은 뜻이라 목록의 이름 하나를 쓴다(PRF-192). detail은 틀린 칸(primary·fallback)
 const invalidPg = (detail: string): ProblemError =>
-  new ProblemError({ type: 'pg-assignment-invalid', status: 422, title: '결제사 지정 입력이 올바르지 않습니다', detail });
+  new ProblemError({ type: 'pg-assignment-invalid', detail });
 
 @Injectable()
 export class AssignEventPg {

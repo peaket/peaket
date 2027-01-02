@@ -167,11 +167,11 @@ describe('F-04-3 설정·토픽·이전 파일', () => {
     await expect(s.byId(5)).rejects.toMatchObject({ name: 'UnknownSchemaError' });
   });
 
-  test('LCH-330 ③ 이전 파일: 사건 브론즈 열한 표·거절·커버리지·기준 자료 셋·수요 예측 하나(ADR-0416)·부정 예매 집계 하나(ADR-0470)·운영 명령과 CS 건(ADR-0703), 조사 칸 열 없음', () => {
+  test('LCH-330 ③ 이전 파일: 사건 브론즈 열한 표·거절·커버리지·기준 자료 셋·수요 예측 하나(ADR-0416)·부정 예매 집계 하나(ADR-0470)·운영 명령과 CS 건(ADR-0703)·단계별 목표(ADR-0726), 조사 칸 열 없음', () => {
     const stmts = migrationStatements(fileURLToPath(new URL('../../../data/clickhouse/bronze', import.meta.url)), 'single');
     const tables = stmts.flatMap((s) => /CREATE TABLE IF NOT EXISTS ([a-z_.]+)/.exec(s)?.[1] ?? []);
-    expect(tables).toHaveLength(20);
-    expect(tables).toEqual(expect.arrayContaining(['bronze.brz_rejected', 'bronze.brz_offset', 'bronze.brz_ref_seat_map', 'bronze.brz_ref_reserved_seat', 'bronze.brz_order_event', 'bronze.brz_hold_attempt', 'bronze.brz_ops_forecast', 'bronze.brz_ops_fraud_summary', 'bronze.brz_ops_command', 'bronze.brz_ops_case']));
+    expect(tables).toHaveLength(21);
+    expect(tables).toEqual(expect.arrayContaining(['bronze.brz_rejected', 'bronze.brz_offset', 'bronze.brz_ref_seat_map', 'bronze.brz_ref_reserved_seat', 'bronze.brz_order_event', 'bronze.brz_hold_attempt', 'bronze.brz_ops_forecast', 'bronze.brz_ops_fraud_summary', 'bronze.brz_ops_command', 'bronze.brz_ops_case', 'bronze.brz_slo_snapshot']));
     expect(stmts.join('\n')).not.toMatch(/journey_id|device_ref|contact_ref|payment_method_ref|card_bin|ON CLUSTER|Replicated/);
   });
 

@@ -34,7 +34,7 @@ class Reauth {
   }
   async verify(token: string | undefined, o: { sessionId: string; act: string }) {
     const v = token ? this.tokens.get(token) : undefined;
-    if (!v || v.sessionId !== o.sessionId || o.act !== 'AUTHORITY_DATA') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (!v || v.sessionId !== o.sessionId || o.act !== 'AUTHORITY_DATA') throw new ProblemError({ type: 'reauth-required' });
     return { accountId: v.accountId, factors: ['password', 'totp', 'passkey'] };
   }
 }

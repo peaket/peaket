@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createReportingLogger, kafkaAuthFromEnv, onSigterm, systemClock } from '@peaket/platform';
 import { schemaRegistrySource } from '@peaket/platform/stream-worker';
 import { CLICKHOUSE_WRITER, ClickHouseHttp } from './clickhouse.js';
-import { eventDatesFromEnv } from './events.js';
+import { eventDatesFromEnv, watchEventDates } from './events.js';
 import { retentionModeOf } from './retention.js';
 import { INGEST_LAG_SQL, lagSamples, type LagRow } from './lag.js';
 import { migrateInv, type Topology } from './migrate.js';
@@ -55,6 +55,8 @@ export function loadInvConfig(env: Env) {
     migrationsDir: env.PEAKET_INV_MIGRATIONS_DIR || here('../../../data/clickhouse/inv'),
     asnTablePath: env.PEAKET_INV_ASN_TABLE,
     eventDates: eventDatesFromEnv(env),
+    /** 글로 준 목록은 바뀌지 않으므로 파일일 때만 다시 읽는다 */
+    eventDatesFile: env.PEAKET_INV_EVENT_DATES ? undefined : env.PEAKET_INV_EVENT_DATES_FILE,
     retention: retentionModeOf(env),
     passwords,
     port: Number(env.PEAKET_ADMIN_PORT || 9465),
@@ -108,6 +110,7 @@ async function main(argv: string[], env: Env): Promise<void> {
   if (!identity) logger.warn({ kind: 'inv-refs-off' }, 'PEAKET_IDENTITY_GRPC_URL이 없어 계정의 연락처·기기·본인확인 연결을 싣지 않는다');
   const refSource: AccountRefSource = identity ?? { get: async () => [] };
   const auth = kafkaAuthFromEnv(INV_INGEST_WORKER, env);
+  const watched = c.eventDatesFile ? watchEventDates({ path: c.eventDatesFile, onError: (err) => logger.warn({ kind: 'inv-event-dates-stale', err }, '공연일 목록을 다시 읽지 못해 마지막 판을 쓴다') }) : undefined;
   const run = startInvIngest({
     env: c.env,
     pod: c.pod,
@@ -116,7 +119,7 @@ async function main(argv: string[], env: Env): Promise<void> {
     ...(auth ? { auth } : {}),
     schemas: c.registryUrl ? schemaRegistrySource({ url: c.registryUrl, env: c.env }) : localSchemaSource(),
     clickhouse: new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword, topology: c.topology }),
-    eventDates: c.eventDates,
+    eventDates: watched?.dates ?? c.eventDates,
     retention: c.retention,
     asnTable: c.asnTablePath ? JSON.parse(readFileSync(c.asnTablePath, 'utf8')) : { version: 0, hosting: [], proxy: [] },
     signals: createInvSignals(registry),
@@ -145,6 +148,7 @@ async function main(argv: string[], env: Env): Promise<void> {
   logger.info({ kind: 'inv-ingest-started' }, 'inv-ingest 시작');
   onSigterm(async () => {
     ready = false;
+    watched?.stop();
     await run.stop();
     identity?.close();
     await app.close();

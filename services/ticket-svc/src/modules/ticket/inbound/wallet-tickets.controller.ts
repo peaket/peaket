@@ -34,7 +34,7 @@ export class WalletTicketsController {
       });
       return { items: this.transfers ? await this.transfers.walletItems(r.tickets) : r.tickets.map((t) => walletListItemOf(t)), nextCursor: r.nextCursor ?? null };
     } catch (e) {
-      if (e instanceof WalletCursorError) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
+      if (e instanceof WalletCursorError) throw new ProblemError({ type: 'invalid-query' });
       throw e;
     }
   }
@@ -48,10 +48,10 @@ export class WalletTicketsController {
   @ContractRouteSchema({ responses: { 200: GetTicketResponse } })
   async detail(@Param('ticketId') ticketId: string, @CurrentPrincipal() me: Principal): Promise<z.output<typeof GetTicketResponse>> {
     try {
-      if (this.transfers === undefined) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+      if (this.transfers === undefined) throw new ProblemError({ type: 'not-found' });
       return await this.transfers.detail({ ticketId, accountId: me.accountId });
     } catch (e) {
-      if (e instanceof TransferError) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+      if (e instanceof TransferError) throw new ProblemError({ type: 'not-found' });
       throw e;
     }
   }

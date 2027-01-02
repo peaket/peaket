@@ -19,7 +19,7 @@ export const ONSALE_CLOSED_MAX_ROWS = 500;
 export const ONSALE_OPENS_MAX_ROWS = 200;
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const invalidQuery = (): ProblemError => new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
+const invalidQuery = (): ProblemError => new ProblemError({ type: 'invalid-query' });
 
 /** 내부 응답 모양(event_sale_config.payload). openapi 계약이 아니라 core-svc 안의 닫힌 스키마다 */
 const SaleConfigResponse = z
@@ -107,10 +107,10 @@ export class InternalSaleConfigController {
     const from = typeof q.closedFrom === 'string' && ISO_INSTANT.test(q.closedFrom) ? Date.parse(q.closedFrom) : Number.NaN;
     const to = typeof q.closedTo === 'string' && ISO_INSTANT.test(q.closedTo) ? Date.parse(q.closedTo) : Number.NaN;
     if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > ONSALE_CLOSED_MAX_RANGE_MS) throw invalidQuery();
-    if (!this.configs.listOnsaleClosed) throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 5 });
+    if (!this.configs.listOnsaleClosed) throw new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: 5 });
     // 상한 + 1행을 읽어 넘으면 400(잘린 목록을 주지 않는다)
     const rows = await this.configs.listOnsaleClosed(new Date(from), new Date(to), ONSALE_CLOSED_MAX_ROWS + 1);
-    if (rows.length > ONSALE_CLOSED_MAX_ROWS) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: 'too-many-rows' });
+    if (rows.length > ONSALE_CLOSED_MAX_ROWS) throw new ProblemError({ type: 'invalid-query', detail: 'too-many-rows' });
     return { items: rows.map((r) => ({ eventId: r.eventId, closedAt: r.closedAt.toISOString() })) };
   }
 
@@ -122,9 +122,9 @@ export class InternalSaleConfigController {
     const from = typeof q.from === 'string' && ISO_INSTANT.test(q.from) ? Date.parse(q.from) : Number.NaN;
     const to = typeof q.to === 'string' && ISO_INSTANT.test(q.to) ? Date.parse(q.to) : Number.NaN;
     if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) throw invalidQuery();
-    if (!this.configs.listOnsaleOpens) throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 5 });
+    if (!this.configs.listOnsaleOpens) throw new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: 5 });
     const rows = await this.configs.listOnsaleOpens(new Date(from), new Date(to), ONSALE_OPENS_MAX_ROWS + 1);
-    if (rows.length > ONSALE_OPENS_MAX_ROWS) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: 'too-many-rows' });
+    if (rows.length > ONSALE_OPENS_MAX_ROWS) throw new ProblemError({ type: 'invalid-query', detail: 'too-many-rows' });
     return { items: rows.map((r) => ({ eventId: r.eventId, opensAt: new Date(r.opensAtMs).toISOString(), scale: r.scale, extra: r.extra })) };
   }
 

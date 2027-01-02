@@ -57,9 +57,9 @@ export class DrizzleMerchReturnStore implements MerchReturnStore {
             select id from merch_order_item where status = 'RETURN_REQUESTED' and return_case_at is null
               and (ticket_linked or return_requested_at <= ${new Date(nowMs - RETURN_ARRIVAL_DELAY_MS)})
             order by return_requested_at limit ${limit} for update skip locked)
-          returning id`),
+          returning id, event_id`),
       );
-      await writeOutbox(tx, this.clock, due.map((r) => caseRequestOutbox({ eventKey: uuidv7(this.clock), kind: 'RETURN_DELAYED', sourceId: String(r.id), category: MERCH_RETURN_CASE, followUp: false, createdAtMs: nowMs })));
+      await writeOutbox(tx, this.clock, due.map((r) => caseRequestOutbox({ eventKey: uuidv7(this.clock), kind: 'RETURN_DELAYED', sourceId: String(r.id), category: MERCH_RETURN_CASE, followUp: false, createdAtMs: nowMs, eventId: r.event_id as string | null })));
       return due.length;
     });
   }
@@ -72,10 +72,11 @@ export class DrizzleMerchReturnStore implements MerchReturnStore {
             select id from merch_refund where kind = 'RETURN' and status = 'CANCELLED' and late_checked_at is null
             order by updated_at limit ${limit} for update skip locked)
           returning f.item_ids[1] as item_id, f.updated_at as refunded_at,
-            (select max(i.return_received_at) from merch_order_item i where i.id = any(f.item_ids)) as received_at`),
+            (select max(i.return_received_at) from merch_order_item i where i.id = any(f.item_ids)) as received_at,
+            (select i.event_id from merch_order_item i where i.id = f.item_ids[1]) as event_id`),
       );
       const late = seen.filter((r) => r.received_at !== null && mayBeLateRefund(dateOf(r.received_at).getTime(), dateOf(r.refunded_at).getTime()));
-      await writeOutbox(tx, this.clock, late.map((r) => caseRequestOutbox({ eventKey: uuidv7(this.clock), kind: 'COMPENSATION_PENDING', sourceId: String(r.item_id), category: MERCH_RETURN_CASE, followUp: false, createdAtMs: nowMs })));
+      await writeOutbox(tx, this.clock, late.map((r) => caseRequestOutbox({ eventKey: uuidv7(this.clock), kind: 'COMPENSATION_PENDING', sourceId: String(r.item_id), category: MERCH_RETURN_CASE, followUp: false, createdAtMs: nowMs, eventId: r.event_id as string | null })));
       return late.length;
     });
   }

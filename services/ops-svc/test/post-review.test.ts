@@ -217,7 +217,7 @@ describe('C-T10 ② 제출·검토 권한(ADR-0349 결정 7, B20)', () => {
     const executor = h.commander();
     const id = await killBy(h, executor);
     expect((await h.post(`/v1/ops/commands/${id}/post-review`, executor, report())).statusCode).toBe(201);
-    h.admin.fail = { method: 'list', problem: new AdminAccountProblem('admin-account-unavailable', 503, '관리 계정 서비스에 닿지 못했습니다') };
+    h.admin.fail = { method: 'list', problem: new AdminAccountProblem('admin-account-unavailable') };
     const r = await h.post(`/v1/ops/commands/${id}/post-review-confirmation`, executor, confirmation());
     expect(r.statusCode).toBe(503);
     expect(slug(r)).toBe('admin-account-unavailable');

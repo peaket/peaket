@@ -37,16 +37,16 @@ export interface DecisionPage {
   readonly nextCursor: string | null;
 }
 
-const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
-const invalidQuery = (): ProblemError => new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
-const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const triggerDeferred = (): ProblemError => new ProblemError({ type: 'trigger-deferred', status: 409, title: '판정 보류 중인 지표입니다' });
-const inputInvalid = (): ProblemError => new ProblemError({ type: 'decision-input-invalid', status: 422, title: '결정 기록 입력이 업무 규칙에 맞지 않습니다' });
-const stateConflict = (): ProblemError => new ProblemError({ type: 'decision-state-conflict', status: 409, title: '이미 확인했거나 철회한 결정입니다' });
-const preconditionRequired = (): ProblemError => new ProblemError({ type: 'precondition-required', status: 428, title: '고칠 판(If-Match)을 보내 주세요' });
-const preconditionFailed = (): ProblemError => new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
+const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body' });
+const invalidQuery = (): ProblemError => new ProblemError({ type: 'invalid-query' });
+const notFound = (): ProblemError => new ProblemError({ type: 'not-found' });
+const triggerDeferred = (): ProblemError => new ProblemError({ type: 'trigger-deferred' });
+const inputInvalid = (): ProblemError => new ProblemError({ type: 'decision-input-invalid' });
+const stateConflict = (): ProblemError => new ProblemError({ type: 'decision-state-conflict' });
+const preconditionRequired = (): ProblemError => new ProblemError({ type: 'precondition-required' });
+const preconditionFailed = (): ProblemError => new ProblemError({ type: 'precondition-failed' });
 const triggerUnavailable = (): ProblemError =>
-  new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 5 });
+  new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: 5 });
 
 function encodeCursor(r: DecisionRecord): string {
   return Buffer.from(JSON.stringify({ d: r.decidedAtMs, i: r.decisionId }), 'utf8').toString('base64url');

@@ -2,6 +2,7 @@
 # Lease에 참여하지 않고 같은 제어 입력으로 목표를 계산만 한다. 앱 포트·Service가 없는 작업자 모드다.
 # Redis는 읽기 전용 계정의 Secret(admission-ctrl-shadow-secrets)을 쓴다. 실제 ACL 계정 생성·교체는 F-09-4/F-09-8 몫이다.
 name: admission-ctrl-shadow
+namespace: queue
 
 secretEnvFrom: admission-ctrl-shadow-secrets
 

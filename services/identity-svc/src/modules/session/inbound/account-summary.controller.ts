@@ -31,7 +31,7 @@ function unauthorized(reply: FastifyReply): UnauthorizedException {
   return new UnauthorizedException();
 }
 
-const alreadyCompleted = () => new ProblemError({ type: 'signup-already-completed', status: 409, title: '이미 가입을 마친 계정입니다' });
+const alreadyCompleted = () => new ProblemError({ type: 'signup-already-completed' });
 
 @Controller('v1/identity')
 export class AccountSummaryController {
@@ -68,10 +68,10 @@ export class AccountSummaryController {
       if (e instanceof AccountError && e.code === 'SESSION_ENDED') throw unauthorized(reply);
       if (e instanceof SignupError) {
         if (e.code === 'ALREADY_COMPLETED') throw alreadyCompleted();
-        if (e.code === 'UNDER_14') throw new ProblemError({ type: 'under-14', status: 403, title: '만 14세 미만은 피켓을 이용할 수 없습니다' });
-        if (e.code === 'IDENTITY_REQUIRED') throw new ProblemError({ type: 'identity-verification-required', status: 403, title: '휴대폰 본인확인을 먼저 해 주세요' });
-        if (e.code === 'NICKNAME_TAKEN') throw new ProblemError({ type: 'nickname-taken', status: 409, title: '이미 사용 중인 닉네임입니다' });
-        throw new ProblemError({ type: 'nickname-invalid', status: 400, title: '닉네임 꼴이 맞지 않습니다' });
+        if (e.code === 'UNDER_14') throw new ProblemError({ type: 'under-14' });
+        if (e.code === 'IDENTITY_REQUIRED') throw new ProblemError({ type: 'identity-verification-required' });
+        if (e.code === 'NICKNAME_TAKEN') throw new ProblemError({ type: 'nickname-taken' });
+        throw new ProblemError({ type: 'nickname-invalid' });
       }
       throw e;
     }
@@ -89,7 +89,7 @@ export class AccountSummaryController {
       if (e instanceof AccountError && e.code === 'SESSION_ENDED') throw unauthorized(reply);
       if (e instanceof NicknameCheckLimited) {
         void reply.header('retry-after', String(Math.ceil(e.retryAfterMs / 1000)));
-        throw new ProblemError({ type: 'nickname-check-limited', status: 429, title: '닉네임 확인을 너무 많이 했습니다. 잠시 뒤 다시 시도해 주세요' });
+        throw new ProblemError({ type: 'nickname-check-limited' });
       }
       throw e;
     }

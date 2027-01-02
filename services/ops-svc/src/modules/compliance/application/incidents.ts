@@ -52,12 +52,12 @@ export interface IncidentsDeps {
 /** 보안 사고 등록 경보의 종류. 종결하면 푼다 */
 export const INCIDENT_ALERT_KIND = 'security-incident';
 
-const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const invalidKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-invalid', status: 400, title: '멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다' });
-const reusedKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
-const invalidBody = (detail: string): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail });
-const stateConflict = (detail: string): ProblemError => new ProblemError({ type: 'security-incident-state-conflict', status: 409, title: '지금 보안 사고 상태에서는 할 수 없습니다', detail });
-const dutyInvalid = (): ProblemError => new ProblemError({ type: 'incident-duty-invalid', status: 422, title: '이 사고의 의무가 아닙니다' });
+const notFound = (): ProblemError => new ProblemError({ type: 'not-found' });
+const invalidKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-invalid' });
+const reusedKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-reused' });
+const invalidBody = (detail: string): ProblemError => new ProblemError({ type: 'invalid-body', detail });
+const stateConflict = (detail: string): ProblemError => new ProblemError({ type: 'security-incident-state-conflict', detail });
+const dutyInvalid = (): ProblemError => new ProblemError({ type: 'incident-duty-invalid' });
 
 const hashOf = (value: unknown): string => createHash('sha256').update(canonicalize(value) ?? '', 'utf8').digest('hex');
 const emit = async (audit: ComplianceAudit, input: Parameters<NonNullable<ComplianceAudit['event']>>[0]): Promise<void> => {

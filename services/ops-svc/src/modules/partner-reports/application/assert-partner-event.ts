@@ -3,14 +3,14 @@
 import { PartnerReportProblem, type PartnerEventOwner, type PartnerEventOwners } from '../domain/ports.js';
 
 export async function assertPartnerEvent(owners: PartnerEventOwners | undefined, eventId: string, tenantId: string): Promise<PartnerEventOwner> {
-  if (!owners) throw new PartnerReportProblem('authz-unavailable', 503, '권한을 확인하지 못했습니다', 60);
+  if (!owners) throw new PartnerReportProblem('authz-unavailable', { retryAfterSeconds: 60 });
   let owner: PartnerEventOwner | undefined;
   try {
     owner = await owners.find(eventId);
   } catch {
-    throw new PartnerReportProblem('authz-unavailable', 503, '권한을 확인하지 못했습니다', 60);
+    throw new PartnerReportProblem('authz-unavailable', { retryAfterSeconds: 60 });
   }
-  if (!owner) throw new PartnerReportProblem('not-found', 404, '찾을 수 없습니다');
-  if (owner.promoterId !== tenantId) throw new PartnerReportProblem('forbidden', 403, '다른 파트너의 회차입니다');
+  if (!owner) throw new PartnerReportProblem('not-found');
+  if (owner.promoterId !== tenantId) throw new PartnerReportProblem('forbidden', { detail: '다른 파트너의 회차입니다' });
   return owner;
 }

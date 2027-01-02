@@ -18,6 +18,7 @@ export {
   browserCartStorage,
   browserSessionStorage,
   cartStorageKey,
+  isShopCartOf,
   clearShopCheckoutSelection,
   clampQuantity,
   clearShopCart,

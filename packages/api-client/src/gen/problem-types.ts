@@ -4,6 +4,7 @@
 export type ProblemType =
   | 'access-finding-evidence-not-recorded'
   | 'access-finding-self-resolution'
+  | 'access-review-forbidden'
   | 'access-review-state-conflict'
   | 'account-closing'
   | 'action-target-invalid'
@@ -23,9 +24,11 @@ export type ProblemType =
   | 'alert-issue-relay-unavailable'
   | 'already-admitted'
   | 'already-approved'
+  | 'already-in-queue'
   | 'already-reported'
   | 'already-verified'
   | 'already-waiting'
+  | 'amount-mismatch'
   | 'analysis-assistant-closed'
   | 'analysis-limit-reached'
   | 'analysis-pin-limit'
@@ -36,7 +39,10 @@ export type ProblemType =
   | 'anchor-unavailable'
   | 'appeal-body-too-long'
   | 'appeal-content-invalid'
+  | 'appeal-decision-invalid'
+  | 'appeal-due-after-entry'
   | 'appeal-due-not-passed'
+  | 'appeal-due-too-short'
   | 'appeal-notice-not-delivered'
   | 'appeal-pending'
   | 'appeal-state-invalid'
@@ -60,6 +66,7 @@ export type ProblemType =
   | 'approval-self-not-allowed'
   | 'approval-target-changed'
   | 'approval-target-not-found'
+  | 'approval-vote-duplicate'
   | 'approver-ineligible'
   | 'artist-exists'
   | 'assignment-required'
@@ -107,6 +114,7 @@ export type ProblemType =
   | 'case-link-unavailable'
   | 'case-not-actioned'
   | 'case-not-flagged'
+  | 'case-not-inquiry'
   | 'case-not-refundable'
   | 'case-nothing-to-refund'
   | 'case-result-note-required'
@@ -129,10 +137,12 @@ export type ProblemType =
   | 'compensation-transfer-unavailable'
   | 'compliance-audit-unavailable'
   | 'compliance-core-unavailable'
+  | 'compliance-document-not-ready'
   | 'compliance-document-storage-unavailable'
   | 'compliance-document-too-large'
   | 'compliance-document-type-invalid'
   | 'compliance-notice-conflict'
+  | 'compliance-notice-invalid'
   | 'consent-kind-invalid'
   | 'consent-required'
   | 'consent-version-outdated'
@@ -145,6 +155,7 @@ export type ProblemType =
   | 'contract-change-empty'
   | 'contract-change-pending'
   | 'contract-terms-changed'
+  | 'contract-terms-invalid'
   | 'contract-terms-missing'
   | 'cs-case-waiting'
   | 'current-password-invalid'
@@ -180,6 +191,7 @@ export type ProblemType =
   | 'event-cancellation-conflict'
   | 'event-cancellation-not-requested'
   | 'event-cancelled'
+  | 'event-commission-rate-unavailable'
   | 'event-ended'
   | 'event-refund-unavailable'
   | 'event-report-not-ready'
@@ -242,6 +254,8 @@ export type ProblemType =
   | 'hold-already-extended'
   | 'hold-already-ordered'
   | 'hold-end-pending'
+  | 'hold-end-required'
+  | 'hold-expired'
   | 'hold-in-payment'
   | 'hold-not-found'
   | 'hold-reason-invalid'
@@ -249,6 +263,9 @@ export type ProblemType =
   | 'home-banner-image-too-large'
   | 'home-banner-image-type-unsupported'
   | 'home-banner-image-unknown'
+  | 'home-banner-upload-expired'
+  | 'home-banner-upload-not-found'
+  | 'home-banner-upload-not-ready'
   | 'home-layout-invalid-content'
   | 'home-layout-invalid-period'
   | 'home-layout-production-not-approved'
@@ -277,11 +294,13 @@ export type ProblemType =
   | 'invalid-auto-condition'
   | 'invalid-body'
   | 'invalid-booth-token'
+  | 'invalid-category'
   | 'invalid-command'
   | 'invalid-cursor'
   | 'invalid-device-key'
   | 'invalid-dpop-proof'
   | 'invalid-enrollment-code'
+  | 'invalid-limit'
   | 'invalid-notify-event'
   | 'invalid-period'
   | 'invalid-placement'
@@ -304,6 +323,7 @@ export type ProblemType =
   | 'invitation-state-conflict'
   | 'invitation-step-invalid'
   | 'invitation-step-out-of-order'
+  | 'ip-reveal-rate-limited'
   | 'judgement-not-allowed'
   | 'judgement-required'
   | 'judgement-window-closed'
@@ -311,20 +331,26 @@ export type ProblemType =
   | 'last-login-method'
   | 'last-partner-admin'
   | 'last-passkey'
+  | 'link-proposal-missing'
+  | 'link-unavailable'
   | 'lobby-closed'
   | 'lobby-participant-not-found'
   | 'login-provider-not-linked'
   | 'manual-selection-required'
+  | 'member-already-present'
   | 'member-code-lookup-unavailable'
+  | 'member-not-found'
   | 'merch-cancel-not-allowed'
   | 'merch-item-state-conflict'
   | 'merch-options-invalid'
   | 'merch-order-in-progress'
   | 'merch-order-mixed'
+  | 'merch-order-number-exhausted'
   | 'merch-product-unavailable'
   | 'merch-quantity-limit-exceeded'
   | 'merch-return-not-allowed'
   | 'merch-return-refund-started'
+  | 'merch-shipment-import-invalid'
   | 'merch-sold-out'
   | 'merch-tracking-number-in-use'
   | 'merge-blocked'
@@ -336,16 +362,21 @@ export type ProblemType =
   | 'minor-contract-entry-started'
   | 'minor-contract-mixed-orders'
   | 'minor-contract-not-owner'
+  | 'moderation-invalid'
   | 'new-payment-paused'
   | 'next-invalid'
   | 'nickname-check-limited'
   | 'nickname-invalid'
   | 'nickname-taken'
   | 'no-placement'
+  | 'not-admitted'
+  | 'not-assigned'
   | 'not-found'
+  | 'not-in-queue'
   | 'not-payer'
   | 'not-running'
   | 'not-verifying'
+  | 'notice-invalid'
   | 'notification-cs-case-already-open'
   | 'notification-deliveries-unavailable'
   | 'notification-not-found'
@@ -373,10 +404,13 @@ export type ProblemType =
   | 'open-maintenance-window'
   | 'open-passed'
   | 'open-too-close'
+  | 'order-already-exists'
   | 'order-expired'
   | 'order-item-not-found'
   | 'order-lookup-unavailable'
   | 'order-not-found'
+  | 'order-not-payable'
+  | 'order-ref-invalid'
   | 'order-trail-unavailable'
   | 'other-partner-device'
   | 'outside-staff-hours'
@@ -398,6 +432,8 @@ export type ProblemType =
   | 'payment-already-accepted'
   | 'payment-attempt-mismatch'
   | 'payment-attempts-exceeded'
+  | 'payment-declined'
+  | 'payment-failed'
   | 'payment-not-accepted'
   | 'payment-ops-already-recorded'
   | 'payment-ops-approval-mismatch'
@@ -411,15 +447,27 @@ export type ProblemType =
   | 'payout-account-mismatch'
   | 'payout-account-required'
   | 'payout-agency-update-failed'
+  | 'payout-approval-amount-mismatch'
   | 'payout-approval-conflict'
+  | 'payout-approval-count-mismatch'
+  | 'payout-approval-currency-mismatch'
+  | 'payout-approval-kind-mismatch'
+  | 'payout-approval-missing'
+  | 'payout-approval-not-approved'
+  | 'payout-approval-quorum'
+  | 'payout-approval-reused'
+  | 'payout-approval-target-mismatch'
+  | 'payout-approval-terms-mismatch'
   | 'payout-balance-insufficient'
   | 'payout-balance-required'
+  | 'payout-balance-unconfirmed'
   | 'payout-batch-amount-mismatch'
   | 'payout-batch-empty'
   | 'payout-batch-exists'
   | 'payout-batch-not-approved'
   | 'payout-batch-not-expellable'
   | 'payout-batch-not-portone'
+  | 'payout-batch-not-releasable'
   | 'payout-batch-payee-mismatch'
   | 'payout-batch-statement-conflict'
   | 'payout-dependency-unavailable'
@@ -427,6 +475,7 @@ export type ProblemType =
   | 'payout-holder-lookup-unavailable'
   | 'payout-kyc-required'
   | 'payout-not-retryable'
+  | 'payout-request-rejected'
   | 'payout-retry-approval-required'
   | 'payout-sale-suspended'
   | 'payout-seller-unverified'
@@ -452,10 +501,13 @@ export type ProblemType =
   | 'precondition-required'
   | 'preverify-invalid'
   | 'preview-required'
+  | 'prices-not-set'
   | 'priority-grant-already-used'
   | 'priority-grant-in-use'
   | 'priority-grant-not-found'
+  | 'priority-grant-request-rejected'
   | 'priority-seat-only'
+  | 'product-already-settled'
   | 'product-attributes-invalid'
   | 'product-fulfillment-invalid'
   | 'product-limited-qty-invalid'
@@ -477,6 +529,8 @@ export type ProblemType =
   | 'promoter-directory-unavailable'
   | 'promoter-mismatch'
   | 'provider-down'
+  | 'provider-webhook-rejected'
+  | 'provider-webhook-signature-invalid'
   | 'proxy-approval-forbidden'
   | 'purchase-limit-exceeded'
   | 'purchase-seq-reused'
@@ -500,15 +554,24 @@ export type ProblemType =
   | 'reason-required'
   | 'reason-too-long'
   | 'reason-too-short'
+  | 'reauth-account-mismatch'
   | 'reauth-code-invalid'
+  | 'reauth-failed'
   | 'reauth-required'
+  | 'reauth-result-missing'
+  | 'reauth-reverify-required'
+  | 'reauth-stale'
   | 'reauth-step-invalid'
   | 'reauth-unavailable'
   | 'recalculation-conflict'
+  | 'receivable-action-conflict'
+  | 'receivable-action-failed'
   | 'receivable-billing-not-due'
+  | 'receivable-movement-failed'
   | 'receivable-not-billed'
   | 'receivable-not-open'
   | 'receivable-pg-required'
+  | 'receivable-status-failed'
   | 'recipient-not-found'
   | 'reclaim-appeal-window'
   | 'reclaim-not-transferred'
@@ -522,7 +585,9 @@ export type ProblemType =
   | 'reissue-required'
   | 'rejection-not-allowed'
   | 'reoffer-not-allowed'
+  | 'report-invalid'
   | 'report-limited'
+  | 'request-rejected'
   | 'reserved-seat-invited'
   | 'reserved-seat-schedule-invalid'
   | 'reserved-seat-state-conflict'
@@ -549,6 +614,7 @@ export type ProblemType =
   | 'review-image-rejected'
   | 'review-image-too-large'
   | 'review-image-unavailable'
+  | 'review-invalid'
   | 'review-no-reports'
   | 'review-not-author'
   | 'review-not-ended'
@@ -617,6 +683,7 @@ export type ProblemType =
   | 'seatmap-publish-unavailable'
   | 'seatmap-replace-required'
   | 'seatmap-worker-unavailable'
+  | 'seats-not-found'
   | 'security-incident-state-conflict'
   | 'self-target-forbidden'
   | 'self-transfer'
@@ -630,17 +697,39 @@ export type ProblemType =
   | 'server-busy'
   | 'session-not-found'
   | 'settlement-adjustment-already-applied'
+  | 'settlement-adjustment-applied'
+  | 'settlement-adjustment-approval-amount-mismatch'
+  | 'settlement-adjustment-approval-kind-mismatch'
+  | 'settlement-adjustment-approval-missing'
+  | 'settlement-adjustment-approval-not-approved'
+  | 'settlement-adjustment-approval-quorum'
+  | 'settlement-adjustment-approval-reason-mismatch'
+  | 'settlement-adjustment-approval-requester-mismatch'
+  | 'settlement-adjustment-approval-reused'
+  | 'settlement-adjustment-approval-target-mismatch'
   | 'settlement-adjustment-dispute-in-progress'
   | 'settlement-adjustment-dispute-mismatch'
   | 'settlement-adjustment-dispute-not-open'
+  | 'settlement-adjustment-not-allowed'
   | 'settlement-adjustment-note-required'
+  | 'settlement-adjustment-pending'
+  | 'settlement-adjustment-void'
   | 'settlement-commission-rate-invalid'
   | 'settlement-dependency-unavailable'
+  | 'settlement-dispute-adjustment-required'
+  | 'settlement-dispute-already-resolved'
   | 'settlement-dispute-detail-required'
+  | 'settlement-dispute-not-open'
   | 'settlement-dispute-window-closed'
   | 'settlement-not-disputable'
+  | 'settlement-not-disputed'
+  | 'settlement-not-reconfirmable'
   | 'settlement-period-invalid'
+  | 'settlement-request-rejected'
+  | 'settlement-sale-not-resumed'
+  | 'settlement-sale-still-suspended'
   | 'settlement-state-conflict'
+  | 'settlement-statement-conflict'
   | 'signup-already-completed'
   | 'sold-out'
   | 'staff-account-inactive'
@@ -679,9 +768,11 @@ export type ProblemType =
   | 'unlock-link-invalid'
   | 'unlock-link-resend-limit'
   | 'user-code-unavailable'
+  | 'validation-failed'
   | 'verification-not-found'
   | 'verification-submit-limited'
   | 'version-conflict'
+  | 'voucher-unavailable'
   | 'walkup-sale-in-progress'
   | 'walkup-sale-not-cancellable'
   | 'walkup-sale-state-conflict'
@@ -692,6 +783,7 @@ export type ProblemType =
   | 'webhook-url-not-allowed'
   | 'wish-limit'
   | 'withdrawal-confirmation-required'
+  | 'withdrawal-not-held'
   | 'withdrawal-pending';
 
 export const PROBLEM_TYPE_BASE = "https://peaket.example/problems/";
@@ -700,6 +792,7 @@ export const PROBLEM_TYPE_BASE = "https://peaket.example/problems/";
 export const PROBLEM_TYPES = {
   'access-finding-evidence-not-recorded': { status: 404, title: "자동 탐지 근거가 없는 이상 건입니다" },
   'access-finding-self-resolution': { status: 403, title: "점검 대상 본인은 종결할 수 없습니다. 다른 commander가 종결합니다" },
+  'access-review-forbidden': { status: 403, title: "접속기록 점검은 commander만 볼 수 있습니다" },
   'access-review-state-conflict': { status: 409, title: "지금 접속기록 점검 상태에서는 할 수 없습니다" },
   'account-closing': { status: 409, title: "탈퇴를 처리하는 중인 계정입니다" },
   'action-target-invalid': { status: 422, title: "조치 대상 계정·표가 올바르지 않습니다" },
@@ -719,9 +812,11 @@ export const PROBLEM_TYPES = {
   'alert-issue-relay-unavailable': { status: 502, title: "경보 티켓을 만들지 못했습니다" },
   'already-admitted': { status: 409, title: "이 회차에 이미 입장했습니다" },
   'already-approved': { status: 409, title: "이미 확정된 요청입니다" },
+  'already-in-queue': { status: 409, title: "이미 대기 중입니다" },
   'already-reported': { status: 409, title: "이미 신고한 후기입니다" },
   'already-verified': { status: 409, title: "이미 본인확인을 마친 계정입니다" },
   'already-waiting': { status: 409, title: "이미 다른 곳에서 대기 중입니다" },
+  'amount-mismatch': { status: 400, title: "결제 금액이 주문 금액과 다릅니다" },
   'analysis-assistant-closed': { status: 503, title: "분석 도우미를 아직 켜지 않았습니다" },
   'analysis-limit-reached': { status: 429, title: "분석 도우미에 물을 수 있는 횟수를 다 썼습니다" },
   'analysis-pin-limit': { status: 409, title: "고정한 차트가 너무 많습니다" },
@@ -732,7 +827,10 @@ export const PROBLEM_TYPES = {
   'anchor-unavailable': { status: 503, title: "외부 앵커를 지금 쓸 수 없습니다" },
   'appeal-body-too-long': { status: 400, title: "소명 내용은 2,000자까지 쓸 수 있습니다" },
   'appeal-content-invalid': { status: 422, title: "소명 내용을 확인해 주세요" },
+  'appeal-decision-invalid': { status: 422, title: "소명 판단이 올바르지 않습니다" },
+  'appeal-due-after-entry': { status: 422, title: "소명 기한은 입장 시작 전이어야 합니다" },
   'appeal-due-not-passed': { status: 409, title: "소명 기한이 지나지 않았습니다" },
+  'appeal-due-too-short': { status: 422, title: "소명 기한은 지금부터 24시간 이상이어야 합니다" },
   'appeal-notice-not-delivered': { status: 409, title: "소명 요청이 고객에게 전달됐다는 기록이 없어 조치할 수 없습니다" },
   'appeal-pending': { status: 409, title: "판단 전 소명이 있습니다" },
   'appeal-state-invalid': { status: 409, title: "지금 상태에서는 소명을 낼 수 없습니다" },
@@ -756,6 +854,7 @@ export const PROBLEM_TYPES = {
   'approval-self-not-allowed': { status: 403, title: "요청자는 승인할 수 없습니다" },
   'approval-target-changed': { status: 409, title: "대상이 바뀌어 승인할 수 없습니다" },
   'approval-target-not-found': { status: 404, title: "승인 대상을 찾지 못했습니다" },
+  'approval-vote-duplicate': { status: 409, title: "이미 표를 냈습니다" },
   'approver-ineligible': { status: 403, title: "판정자는 확정할 수 없습니다" },
   'artist-exists': { status: 409, title: "같은 이름의 아티스트가 있습니다" },
   'assignment-required': { status: 422, title: "승인할 배정을 하나 골라 주세요" },
@@ -803,6 +902,7 @@ export const PROBLEM_TYPES = {
   'case-link-unavailable': { status: 503, title: "CS 처리함 건을 만들 수 없습니다" },
   'case-not-actioned': { status: 409, title: "조치하지 않은 사건입니다" },
   'case-not-flagged': { status: 409, title: "이상 표시 건이 아닙니다" },
+  'case-not-inquiry': { status: 409, title: "문의가 이어진 건이 아닙니다" },
   'case-not-refundable': { status: 409, title: "시스템 잘못 환불 대상 건이 아닙니다" },
   'case-nothing-to-refund': { status: 409, title: "환급할 남은 금액이 없습니다" },
   'case-result-note-required': { status: 422, title: "결과 메모를 적어 주세요" },
@@ -825,10 +925,12 @@ export const PROBLEM_TYPES = {
   'compensation-transfer-unavailable': { status: 503, title: "지금은 배상금을 보낼 수 없습니다" },
   'compliance-audit-unavailable': { status: 503, title: "통보 감사 기록을 남기지 못했습니다" },
   'compliance-core-unavailable': { status: 503, title: "core-svc 통보 경로에 닿지 못했습니다" },
+  'compliance-document-not-ready': { status: 409, title: "악성 코드 검사를 통과하지 않아 내려받을 수 없습니다" },
   'compliance-document-storage-unavailable': { status: 503, title: "법정 원본 저장소를 쓸 수 없습니다" },
   'compliance-document-too-large': { status: 413, title: "원본은 한 파일 20MB까지 올릴 수 있습니다" },
   'compliance-document-type-invalid': { status: 415, title: "PDF만 올릴 수 있습니다(확장자 .pdf와 첫 바이트 %PDF-)" },
   'compliance-notice-conflict': { status: 409, title: "지금 통보 상태에서는 할 수 없습니다" },
+  'compliance-notice-invalid': { status: 422, title: "법정 통보 내용이 올바르지 않습니다" },
   'consent-kind-invalid': { status: 400, title: "선택 동의 종류가 아닙니다" },
   'consent-required': { status: 422, title: "동의가 필요합니다" },
   'consent-version-outdated': { status: 422, title: "동의 문안이 바뀌었습니다. 다시 확인해 주세요" },
@@ -841,6 +943,7 @@ export const PROBLEM_TYPES = {
   'contract-change-empty': { status: 422, title: "바꿀 칸이 없거나 지금 값과 같습니다" },
   'contract-change-pending': { status: 409, title: "이미 승인 대기 중인 계약 변경이 있습니다" },
   'contract-terms-changed': { status: 409, title: "그 사이 지금 계약이 바뀌었습니다" },
+  'contract-terms-invalid': { status: 422, title: "계약 조건 값이 올바르지 않습니다" },
   'contract-terms-missing': { status: 409, title: "지금 계약 조건이 없습니다" },
   'cs-case-waiting': { status: 503, title: "같은 대상의 다른 건을 해결한 뒤 엽니다" },
   'current-password-invalid': { status: 422, title: "지금 비밀번호가 맞지 않습니다" },
@@ -876,6 +979,7 @@ export const PROBLEM_TYPES = {
   'event-cancellation-conflict': { status: 409, title: "다른 사람이 먼저 처리했습니다" },
   'event-cancellation-not-requested': { status: 404, title: "취소·연기 요청이 아직 없습니다" },
   'event-cancelled': { status: 409, title: "취소가 확정된 회차입니다" },
+  'event-commission-rate-unavailable': { status: 503, title: "회차 수수료율을 확인할 수 없습니다" },
   'event-ended': { status: 409, title: "공연이 끝나 요청할 수 없습니다" },
   'event-refund-unavailable': { status: 503, title: "일괄 환불 실행기를 쓸 수 없습니다" },
   'event-report-not-ready': { status: 404, title: "이 단계의 리포트가 아직 없습니다" },
@@ -938,6 +1042,8 @@ export const PROBLEM_TYPES = {
   'hold-already-extended': { status: 409, title: "이미 연장한 홀드입니다" },
   'hold-already-ordered': { status: 409, title: "이 좌석으로 만든 주문이 이미 있습니다" },
   'hold-end-pending': { status: 409, title: "보존 끝 확인을 기다리는 요청이 있습니다" },
+  'hold-end-required': { status: 409, title: "보존 끝을 확인하기 전에는 파기 시각을 정할 수 없습니다" },
+  'hold-expired': { status: 409, title: "홀드가 끝났습니다" },
   'hold-in-payment': { status: 409, title: "결제가 진행 중인 홀드입니다" },
   'hold-not-found': { status: 404, title: "홀드를 찾을 수 없습니다" },
   'hold-reason-invalid': { status: 422, title: "지금 보존 이유에서는 보존 끝을 요청할 수 없습니다" },
@@ -945,6 +1051,9 @@ export const PROBLEM_TYPES = {
   'home-banner-image-too-large': { status: 413, title: "배너 이미지는 10MB까지 올릴 수 있습니다" },
   'home-banner-image-type-unsupported': { status: 415, title: "JPEG·PNG·WebP 이미지만 올릴 수 있습니다" },
   'home-banner-image-unknown': { status: 422, title: "먼저 올린 배너 이미지만 쓸 수 있습니다" },
+  'home-banner-upload-expired': { status: 410, title: "올리기 주소의 유효 시간이 지났습니다" },
+  'home-banner-upload-not-found': { status: 404, title: "올리기 주소가 가리키는 이미지가 없습니다" },
+  'home-banner-upload-not-ready': { status: 409, title: "이미 처리를 시작한 이미지입니다" },
   'home-layout-invalid-content': { status: 422, title: "홈 구성이 규칙에 맞지 않습니다" },
   'home-layout-invalid-period': { status: 422, title: "노출 끝은 시작 뒤여야 합니다" },
   'home-layout-production-not-approved': { status: 422, title: "판매 승인된 공연만 넣을 수 있습니다" },
@@ -973,11 +1082,13 @@ export const PROBLEM_TYPES = {
   'invalid-auto-condition': { status: 422, title: "희망 조건을 다시 확인해 주세요" },
   'invalid-body': { status: 400, title: "요청 본문이 올바르지 않습니다" },
   'invalid-booth-token': { status: 422, title: "부스 대조 토큰이 올바르지 않습니다" },
+  'invalid-category': { status: 400, title: "알 수 없는 알림 분류입니다" },
   'invalid-command': { status: 422, title: "명령 값이 올바르지 않습니다" },
   'invalid-cursor': { status: 400, title: "커서가 올바르지 않습니다" },
   'invalid-device-key': { status: 422, title: "기기 공개키가 P-256 곡선 위의 점이 아닙니다" },
   'invalid-dpop-proof': { status: 400, title: "DPoP 증명이 올바르지 않습니다" },
   'invalid-enrollment-code': { status: 400, title: "등록 코드 형식이 올바르지 않습니다" },
+  'invalid-limit': { status: 400, title: "목록 개수가 올바르지 않습니다" },
   'invalid-notify-event': { status: 422, title: "알림 사건이 올바르지 않습니다" },
   'invalid-period': { status: 400, title: "기간이 올바르지 않습니다" },
   'invalid-placement': { status: 400, title: "기기 배치 입력이 올바르지 않습니다" },
@@ -1000,6 +1111,7 @@ export const PROBLEM_TYPES = {
   'invitation-state-conflict': { status: 409, title: "지금 상태에서는 표를 뽑을 수 없습니다" },
   'invitation-step-invalid': { status: 410, title: "처음부터 다시 진행해 주세요" },
   'invitation-step-out-of-order': { status: 409, title: "앞 단계를 먼저 마쳐 주세요" },
+  'ip-reveal-rate-limited': { status: 429, title: "IP 원문 열람 하루 한도를 넘었습니다" },
   'judgement-not-allowed': { status: 409, title: "지금은 판정할 수 없습니다" },
   'judgement-required': { status: 409, title: "판정 전에는 확정할 수 없습니다" },
   'judgement-window-closed': { status: 409, title: "지금은 Go/No-Go 판정을 받지 않습니다" },
@@ -1007,20 +1119,26 @@ export const PROBLEM_TYPES = {
   'last-login-method': { status: 409, title: "마지막 로그인 수단은 해제할 수 없습니다" },
   'last-partner-admin': { status: 409, title: "마지막 파트너 관리자는 바꿀 수 없습니다" },
   'last-passkey': { status: 409, title: "마지막 패스키는 지울 수 없습니다" },
+  'link-proposal-missing': { status: 404, title: "연결 제안이 없거나 시간이 지났습니다. 다시 로그인해 주세요" },
+  'link-unavailable': { status: 503, title: "지금은 처리할 수 없습니다. 잠시 뒤 다시 시도해 주세요" },
   'lobby-closed': { status: 409, title: "로비가 닫혔습니다" },
   'lobby-participant-not-found': { status: 404, title: "로비 참가 기록이 없습니다" },
   'login-provider-not-linked': { status: 404, title: "연결된 로그인 수단이 아닙니다" },
   'manual-selection-required': { status: 409, title: "좌석을 직접 골라 주세요" },
+  'member-already-present': { status: 422, title: "이미 사건에 있는 계정입니다" },
   'member-code-lookup-unavailable': { status: 503, title: "회원 코드를 잠시 확인할 수 없습니다" },
+  'member-not-found': { status: 422, title: "사건에 없는 계정입니다" },
   'merch-cancel-not-allowed': { status: 409, title: "이미 보냈거나 받은 상품은 취소할 수 없습니다" },
   'merch-item-state-conflict': { status: 409, title: "지금 주문 상태에서는 할 수 없습니다" },
   'merch-options-invalid': { status: 422, title: "고를 수 없는 옵션입니다" },
   'merch-order-in-progress': { status: 409, title: "같은 상품의 다른 주문을 처리하고 있습니다. 잠시 뒤 다시 시도해 주세요" },
   'merch-order-mixed': { status: 422, title: "판매자나 수령 방식이 다른 상품은 한 주문에 담을 수 없습니다" },
+  'merch-order-number-exhausted': { status: 503, title: "오늘 굿즈 주문을 더 받을 수 없습니다" },
   'merch-product-unavailable': { status: 422, title: "지금 이 방법으로 살 수 없는 상품입니다" },
   'merch-quantity-limit-exceeded': { status: 422, title: "한 계정이 살 수 있는 수량을 넘었습니다" },
   'merch-return-not-allowed': { status: 409, title: "반품할 수 없는 상품이 있습니다" },
   'merch-return-refund-started': { status: 409, title: "환급이 이미 시작돼 거절할 수 없습니다" },
+  'merch-shipment-import-invalid': { status: 422, title: "송장 파일을 읽지 못했습니다" },
   'merch-sold-out': { status: 409, title: "품절된 상품입니다" },
   'merch-tracking-number-in-use': { status: 409, title: "다른 주문에 이미 등록한 송장입니다" },
   'merge-blocked': { status: 409, title: "지금은 두 계정을 합칠 수 없습니다" },
@@ -1032,16 +1150,21 @@ export const PROBLEM_TYPES = {
   'minor-contract-entry-started': { status: 409, title: "입장이 시작되어 미성년자 계약 취소를 할 수 없습니다" },
   'minor-contract-mixed-orders': { status: 422, title: "미성년자 주문과 아닌 주문이 섞여 있습니다" },
   'minor-contract-not-owner': { status: 409, title: "내 주문이 아닙니다" },
+  'moderation-invalid': { status: 422, title: "조치 내용이 올바르지 않습니다" },
   'new-payment-paused': { status: 503, title: "새 결제를 잠시 멈췄습니다" },
   'next-invalid': { status: 400, title: "돌아갈 주소가 같은 출처 경로가 아닙니다" },
   'nickname-check-limited': { status: 429, title: "닉네임 확인을 너무 많이 했습니다. 잠시 뒤 다시 시도해 주세요" },
   'nickname-invalid': { status: 400, title: "닉네임 꼴이 맞지 않습니다" },
   'nickname-taken': { status: 409, title: "이미 사용 중인 닉네임입니다" },
   'no-placement': { status: 409, title: "배치되지 않은 기기입니다" },
+  'not-admitted': { status: 403, title: "이 회차에 입장하지 않았습니다" },
+  'not-assigned': { status: 403, title: "이 회차의 검표 스태프가 아닙니다" },
   'not-found': { status: 404, title: "찾을 수 없습니다" },
+  'not-in-queue': { status: 404, title: "대기 중이 아닙니다" },
   'not-payer': { status: 403, title: "결제한 분만 할 수 있습니다" },
   'not-running': { status: 409, title: "진행 중인 요청이 아닙니다" },
   'not-verifying': { status: 409, title: "추가 검증 중인 대기표가 아닙니다" },
+  'notice-invalid': { status: 422, title: "통보 내용이 올바르지 않습니다" },
   'notification-cs-case-already-open': { status: 409, title: "이미 CS 건이 열렸습니다" },
   'notification-deliveries-unavailable': { status: 503, title: "알림 배송 목록을 읽을 수 없습니다" },
   'notification-not-found': { status: 404, title: "알림을 찾을 수 없습니다" },
@@ -1069,10 +1192,13 @@ export const PROBLEM_TYPES = {
   'open-maintenance-window': { status: 409, title: "정비 시간에는 오픈할 수 없습니다" },
   'open-passed': { status: 410, title: "오픈 시각이 지났습니다" },
   'open-too-close': { status: 409, title: "다른 공연과 오픈 시각이 5분 안입니다" },
+  'order-already-exists': { status: 409, title: "이 홀드로 만든 주문이 이미 있습니다" },
   'order-expired': { status: 409, title: "결제하지 않아 끝난 주문입니다" },
   'order-item-not-found': { status: 404, title: "주문 항목을 찾지 못했습니다" },
   'order-lookup-unavailable': { status: 503, title: "관련 주문을 확인할 수 없습니다" },
   'order-not-found': { status: 404, title: "주문을 찾지 못했습니다" },
+  'order-not-payable': { status: 409, title: "결제할 수 있는 주문이 아닙니다" },
+  'order-ref-invalid': { status: 422, title: "관련 주문을 확인할 수 없습니다" },
   'order-trail-unavailable': { status: 503, title: "주문 이력을 지금 읽지 못했습니다" },
   'other-partner-device': { status: 403, title: "다른 파트너사의 기기입니다" },
   'outside-staff-hours': { status: 403, title: "근무 시간이 아닙니다" },
@@ -1094,6 +1220,8 @@ export const PROBLEM_TYPES = {
   'payment-already-accepted': { status: 409, title: "이 주문의 결제를 이미 접수했습니다" },
   'payment-attempt-mismatch': { status: 409, title: "결제 시도와 맞지 않습니다. 결제를 다시 시작해 주세요" },
   'payment-attempts-exceeded': { status: 409, title: "결제 시도 횟수를 넘었습니다" },
+  'payment-declined': { status: 422, title: "결제가 거절되었습니다" },
+  'payment-failed': { status: 502, title: "결제를 마치지 못했습니다" },
   'payment-not-accepted': { status: 409, title: "아직 결제를 접수하지 않은 주문입니다" },
   'payment-ops-already-recorded': { status: 409, title: "이미 기록한 원장 정리입니다" },
   'payment-ops-approval-mismatch': { status: 409, title: "결제 도구 승인 사실이 요청과 맞지 않습니다" },
@@ -1107,15 +1235,27 @@ export const PROBLEM_TYPES = {
   'payout-account-mismatch': { status: 409, title: "예금주가 확인되지 않은 정산 계좌라 지급할 수 없습니다" },
   'payout-account-required': { status: 422, title: "정산 계좌를 입력해 주세요" },
   'payout-agency-update-failed': { status: 502, title: "결제사에 정산 계좌를 반영하지 못했습니다" },
+  'payout-approval-amount-mismatch': { status: 409, title: "승인한 지급 금액과 묶음 합계가 다릅니다" },
   'payout-approval-conflict': { status: 409, title: "다른 사람이 먼저 처리했습니다" },
+  'payout-approval-count-mismatch': { status: 409, title: "승인한 정산서 건수와 묶음 건수가 다릅니다" },
+  'payout-approval-currency-mismatch': { status: 409, title: "승인한 통화가 KRW가 아닙니다" },
+  'payout-approval-kind-mismatch': { status: 409, title: "지급 묶음 승인 업무가 아닙니다" },
+  'payout-approval-missing': { status: 409, title: "지급 묶음의 승인 업무를 찾지 못했습니다" },
+  'payout-approval-not-approved': { status: 409, title: "승인 대기·반려·이미 쓴 승인 업무입니다" },
+  'payout-approval-quorum': { status: 409, title: "지급 승인에 필요한 사람 수가 맞지 않습니다" },
+  'payout-approval-reused': { status: 409, title: "다른 지급 묶음이 이미 쓴 승인 업무입니다" },
+  'payout-approval-target-mismatch': { status: 409, title: "다른 지급 묶음의 승인 업무입니다" },
+  'payout-approval-terms-mismatch': { status: 409, title: "승인한 결제사·상점·지급일과 다릅니다" },
   'payout-balance-insufficient': { status: 409, title: "결제사 잔액이 모자라 지급일을 미룹니다" },
   'payout-balance-required': { status: 422, title: "포트원 지급대행 계좌 잔액이 필요합니다" },
+  'payout-balance-unconfirmed': { status: 409, title: "잔액 확인 증빙이 없어 다시 확정할 수 없습니다" },
   'payout-batch-amount-mismatch': { status: 409, title: "승인한 지급 금액과 정산서 합계가 다릅니다" },
   'payout-batch-empty': { status: 409, title: "지급할 확정 정산서가 없습니다" },
   'payout-batch-exists': { status: 409, title: "이미 지급 묶음이 있습니다" },
   'payout-batch-not-approved': { status: 409, title: "승인된 지급 묶음이 아닙니다" },
   'payout-batch-not-expellable': { status: 409, title: "만료할 수 없는 지급 묶음입니다" },
   'payout-batch-not-portone': { status: 409, title: "포트원 지급 묶음이 아닙니다" },
+  'payout-batch-not-releasable': { status: 409, title: "지금은 풀 수 없는 지급 묶음입니다" },
   'payout-batch-payee-mismatch': { status: 409, title: "지급 대상이 바뀌었습니다" },
   'payout-batch-statement-conflict': { status: 409, title: "확정 정산서가 아닌 건이 지급 묶음에 섞였습니다" },
   'payout-dependency-unavailable': { status: 503, title: "지급 서비스에 연결하지 못했습니다" },
@@ -1123,6 +1263,7 @@ export const PROBLEM_TYPES = {
   'payout-holder-lookup-unavailable': { status: 503, title: "예금주를 확인할 수 없습니다" },
   'payout-kyc-required': { status: 409, title: "KYC 확인이 끝나지 않아 지급할 수 없습니다" },
   'payout-not-retryable': { status: 409, title: "실패한 지급 건만 다시 보낼 수 있습니다" },
+  'payout-request-rejected': { status: 422, title: "지급 서비스가 요청을 받지 않았습니다" },
   'payout-retry-approval-required': { status: 409, title: "금액이나 셀러를 바꾼 재요청은 새 지급 묶음 승인이 필요합니다" },
   'payout-sale-suspended': { status: 409, title: "판매 중지된 공연의 정산서라 지급할 수 없습니다" },
   'payout-seller-unverified': { status: 409, title: "판매자 확인이 끝나지 않아 정산 계좌를 받을 수 없습니다" },
@@ -1148,10 +1289,13 @@ export const PROBLEM_TYPES = {
   'precondition-required': { status: 428, title: "고칠 판(If-Match)을 보내 주세요" },
   'preverify-invalid': { status: 403, title: "사람 확인을 다시 해 주세요" },
   'preview-required': { status: 409, title: "미리보기를 계산한 뒤 확정할 수 있습니다" },
+  'prices-not-set': { status: 409, title: "좌석 가격이 정해지지 않았습니다" },
   'priority-grant-already-used': { status: 409, title: "이미 사용한 우선 구매 권리입니다" },
   'priority-grant-in-use': { status: 409, title: "지금 쓸 수 없는 우선 구매 권리입니다" },
   'priority-grant-not-found': { status: 404, title: "쓸 수 있는 우선 구매 권리가 없습니다" },
+  'priority-grant-request-rejected': { status: 422, title: "우선 구매 권리 요청이 거절되었습니다" },
   'priority-seat-only': { status: 409, title: "우선 구매 권리의 좌석만 고를 수 있습니다" },
+  'product-already-settled': { status: 409, title: "다른 계산이 같은 상품 항목이나 배송비를 먼저 정산서에 실었습니다" },
   'product-attributes-invalid': { status: 422, title: "상품 속성이 상품 유형에 맞지 않습니다" },
   'product-fulfillment-invalid': { status: 422, title: "수령 방식이 맞지 않습니다" },
   'product-limited-qty-invalid': { status: 422, title: "한정 수량이 맞지 않습니다" },
@@ -1173,6 +1317,8 @@ export const PROBLEM_TYPES = {
   'promoter-directory-unavailable': { status: 503, title: "파트너사 정보를 확인할 수 없습니다" },
   'promoter-mismatch': { status: 422, title: "계정의 파트너사와 다릅니다" },
   'provider-down': { status: 503, title: "지금은 본인확인을 할 수 없습니다" },
+  'provider-webhook-rejected': { status: 400, title: "대행사 웹훅을 받을 수 없습니다" },
+  'provider-webhook-signature-invalid': { status: 401, title: "대행사 웹훅 서명이 맞지 않습니다" },
   'proxy-approval-forbidden': { status: 403, title: "대리 승인은 현장 책임자만 할 수 있습니다" },
   'purchase-limit-exceeded': { status: 422, title: "1인 구매 한도를 넘었습니다" },
   'purchase-seq-reused': { status: 401, title: "이미 받은 요청 번호입니다" },
@@ -1196,15 +1342,24 @@ export const PROBLEM_TYPES = {
   'reason-required': { status: 422, title: "열람 사유를 적어 주세요" },
   'reason-too-long': { status: 422, title: "열람 사유는 500자까지 적을 수 있습니다" },
   'reason-too-short': { status: 422, title: "열람 사유는 5자 이상 적어 주세요" },
+  'reauth-account-mismatch': { status: 409, title: "지금 로그인한 계정과 다른 계정으로 다시 로그인했습니다" },
   'reauth-code-invalid': { status: 422, title: "인증 앱 코드가 맞지 않습니다" },
+  'reauth-failed': { status: 409, title: "다시 로그인하지 못했습니다. 다시 시도해 주세요" },
   'reauth-required': { status: 403, title: "다시 인증해 주세요" },
+  'reauth-result-missing': { status: 404, title: "재인증 결과가 없습니다. 다시 로그인해 주세요" },
+  'reauth-reverify-required': { status: 409, title: "휴대폰 본인확인을 다시 한 뒤 계속할 수 있습니다" },
+  'reauth-stale': { status: 409, title: "제공자 계정에서 로그아웃한 뒤 다시 시도해 주세요" },
   'reauth-step-invalid': { status: 410, title: "처음부터 다시 인증해 주세요" },
   'reauth-unavailable': { status: 503, title: "재인증 검증기를 쓸 수 없습니다" },
   'recalculation-conflict': { status: 409, title: "같은 요청 ID로 다른 회차·종류의 다시 계산이 있습니다" },
+  'receivable-action-conflict': { status: 409, title: "다른 요청이 먼저 미수금을 바꿨습니다" },
+  'receivable-action-failed': { status: 503, title: "미수금 전이를 쓰지 못했습니다" },
   'receivable-billing-not-due': { status: 409, title: "미수금 발생 30일이 지나야 청구할 수 있습니다" },
+  'receivable-movement-failed': { status: 503, title: "미수금 이동을 쓰지 못했습니다" },
   'receivable-not-billed': { status: 409, title: "청구한 미수금이 아닙니다" },
   'receivable-not-open': { status: 409, title: "열린 미수금이 아닙니다" },
   'receivable-pg-required': { status: 422, title: "결제사 없는 미수금은 배상금 미리 지급뿐입니다" },
+  'receivable-status-failed': { status: 503, title: "미수금 상태를 쓰지 못했습니다" },
   'recipient-not-found': { status: 404, title: "받을 수 있는 회원을 찾지 못했습니다" },
   'reclaim-appeal-window': { status: 409, title: "받은 분의 소명 기한이 지나지 않았습니다" },
   'reclaim-not-transferred': { status: 409, title: "양도로 보유자가 바뀐 표가 아닙니다" },
@@ -1218,7 +1373,9 @@ export const PROBLEM_TYPES = {
   'reissue-required': { status: 403, title: "이 티켓은 다른 기기에 입장 키가 있습니다. 다시 로그인한 뒤 이 휴대폰으로 받을 수 있습니다" },
   'rejection-not-allowed': { status: 403, title: "판정 전 반려는 commander만 할 수 있습니다" },
   'reoffer-not-allowed': { status: 409, title: "받은 티켓은 다시 양도할 수 없습니다. 결제자에게 돌려주세요" },
+  'report-invalid': { status: 422, title: "신고 내용이 올바르지 않습니다" },
   'report-limited': { status: 429, title: "오늘은 더 신고할 수 없습니다" },
+  'request-rejected': { status: 422, title: "처리를 맡은 서비스가 요청을 받지 않았습니다" },
   'reserved-seat-invited': { status: 409, title: "초대권이 나간 좌석입니다" },
   'reserved-seat-schedule-invalid': { status: 422, title: "자동으로 풀 시각이 올바르지 않습니다" },
   'reserved-seat-state-conflict': { status: 409, title: "이미 풀렸거나 이 회차의 유보석이 아닙니다" },
@@ -1245,6 +1402,7 @@ export const PROBLEM_TYPES = {
   'review-image-rejected': { status: 422, title: "후기 사진을 받을 수 없습니다" },
   'review-image-too-large': { status: 413, title: "한 장에 10MB까지 올릴 수 있습니다" },
   'review-image-unavailable': { status: 503, title: "후기 사진을 잠시 확인할 수 없습니다" },
+  'review-invalid': { status: 422, title: "후기 내용이 올바르지 않습니다" },
   'review-no-reports': { status: 409, title: "신고가 없는 후기는 이 조치를 할 수 없습니다" },
   'review-not-author': { status: 403, title: "내 후기만 고칠 수 있습니다" },
   'review-not-ended': { status: 403, title: "공연이 끝난 뒤에 후기를 쓸 수 있습니다" },
@@ -1313,6 +1471,7 @@ export const PROBLEM_TYPES = {
   'seatmap-publish-unavailable': { status: 503, title: "좌석맵 파일을 잠시 게시할 수 없습니다" },
   'seatmap-replace-required': { status: 409, title: "좌석이 있는 좌석맵은 바꾸기로만 가져올 수 있습니다" },
   'seatmap-worker-unavailable': { status: 503, title: "좌석맵 파일을 잠시 확인할 수 없습니다" },
+  'seats-not-found': { status: 404, title: "좌석을 열지 않은 회차입니다" },
   'security-incident-state-conflict': { status: 409, title: "지금 보안 사고 상태에서는 할 수 없습니다" },
   'self-target-forbidden': { status: 403, title: "자기 계정에는 할 수 없습니다" },
   'self-transfer': { status: 422, title: "자신에게는 양도할 수 없습니다" },
@@ -1326,17 +1485,39 @@ export const PROBLEM_TYPES = {
   'server-busy': { status: 429, title: "요청이 많아 잠시 처리하지 못했습니다" },
   'session-not-found': { status: 404, title: "로그인한 기기가 아니거나 이미 로그아웃했습니다" },
   'settlement-adjustment-already-applied': { status: 409, title: "조정이 이미 적용되어 반려할 수 없습니다" },
+  'settlement-adjustment-applied': { status: 409, title: "이미 적용한 조정입니다" },
+  'settlement-adjustment-approval-amount-mismatch': { status: 409, title: "승인한 조정 금액과 조정 행이 다릅니다" },
+  'settlement-adjustment-approval-kind-mismatch': { status: 409, title: "수기 조정 승인 업무가 아닙니다" },
+  'settlement-adjustment-approval-missing': { status: 409, title: "조정의 승인 업무를 찾지 못했습니다" },
+  'settlement-adjustment-approval-not-approved': { status: 409, title: "승인되지 않은 조정입니다" },
+  'settlement-adjustment-approval-quorum': { status: 409, title: "조정 승인에 필요한 사람 수가 맞지 않습니다" },
+  'settlement-adjustment-approval-reason-mismatch': { status: 409, title: "승인한 사유 코드와 조정 행이 다릅니다" },
+  'settlement-adjustment-approval-requester-mismatch': { status: 409, title: "승인 업무의 요청자와 조정 행의 요청자가 다릅니다" },
+  'settlement-adjustment-approval-reused': { status: 409, title: "이 승인 업무 ID는 다른 조정에 이미 썼습니다" },
+  'settlement-adjustment-approval-target-mismatch': { status: 409, title: "다른 정산서의 승인 업무입니다" },
   'settlement-adjustment-dispute-in-progress': { status: 409, title: "이의 중인 정산서는 이의 인정 조정이나 기각으로 처리합니다" },
   'settlement-adjustment-dispute-mismatch': { status: 422, title: "조정 내용이 이의와 맞지 않습니다" },
   'settlement-adjustment-dispute-not-open': { status: 409, title: "이의가 이미 닫혔거나 이의 중인 정산서가 아닙니다" },
+  'settlement-adjustment-not-allowed': { status: 409, title: "지금 상태의 정산서는 조정할 수 없습니다" },
   'settlement-adjustment-note-required': { status: 422, title: "이 사유 코드는 근거 메모가 필요합니다" },
+  'settlement-adjustment-pending': { status: 409, title: "적용 전 조정이 이미 있습니다" },
+  'settlement-adjustment-void': { status: 409, title: "반려·만료된 조정입니다" },
   'settlement-commission-rate-invalid': { status: 422, title: "수수료율이 맞지 않습니다" },
   'settlement-dependency-unavailable': { status: 503, title: "정산 서비스에 연결하지 못했습니다" },
+  'settlement-dispute-adjustment-required': { status: 409, title: "이의 인정은 수기 조정을 적용할 때만 됩니다" },
+  'settlement-dispute-already-resolved': { status: 409, title: "이미 결과가 입력된 이의입니다" },
   'settlement-dispute-detail-required': { status: 422, title: "기타 사유는 설명이 필요합니다" },
+  'settlement-dispute-not-open': { status: 409, title: "열린 이의가 없습니다" },
   'settlement-dispute-window-closed': { status: 409, title: "이의 기간이 끝났습니다" },
   'settlement-not-disputable': { status: 409, title: "지금은 이의를 낼 수 없는 정산서입니다" },
+  'settlement-not-disputed': { status: 409, title: "이의 중인 정산서가 아닙니다" },
+  'settlement-not-reconfirmable': { status: 409, title: "다시 확정할 수 없는 정산서입니다" },
   'settlement-period-invalid': { status: 422, title: "정산 기간이 맞지 않습니다" },
+  'settlement-request-rejected': { status: 422, title: "정산 서비스가 요청을 받지 않았습니다" },
+  'settlement-sale-not-resumed': { status: 409, title: "판매 재개를 확인할 수 없어 다시 확정할 수 없습니다" },
+  'settlement-sale-still-suspended': { status: 409, title: "판매 중지가 아직 풀리지 않았습니다" },
   'settlement-state-conflict': { status: 409, title: "정산서 상태가 다른 처리와 겹쳤습니다" },
+  'settlement-statement-conflict': { status: 409, title: "같은 회차 정산서가 이미 있습니다" },
   'signup-already-completed': { status: 409, title: "이미 가입을 마친 계정입니다" },
   'sold-out': { status: 410, title: "매진되었습니다" },
   'staff-account-inactive': { status: 403, title: "배정할 수 없는 계정 상태입니다" },
@@ -1375,9 +1556,11 @@ export const PROBLEM_TYPES = {
   'unlock-link-invalid': { status: 410, title: "이 링크는 더 쓸 수 없습니다" },
   'unlock-link-resend-limit': { status: 429, title: "해제 링크는 1시간에 3번까지 다시 받을 수 있습니다" },
   'user-code-unavailable': { status: 409, title: "확인 코드를 새로 받아 주세요" },
+  'validation-failed': { status: 400, title: "보낸 값이 올바르지 않습니다" },
   'verification-not-found': { status: 404, title: "본인확인 건을 찾을 수 없습니다" },
   'verification-submit-limited': { status: 429, title: "확인을 너무 많이 시도했습니다. 잠시 뒤 다시 시도해 주세요" },
   'version-conflict': { status: 409, title: "다른 요청이 먼저 처리되었습니다" },
+  'voucher-unavailable': { status: 503, title: "교환권을 확인할 수 없습니다" },
   'walkup-sale-in-progress': { status: 409, title: "진행 중인 판매를 먼저 끝내 주세요" },
   'walkup-sale-not-cancellable': { status: 409, title: "취소할 수 없는 판매입니다" },
   'walkup-sale-state-conflict': { status: 409, title: "지금 상태에서는 할 수 없습니다" },
@@ -1388,5 +1571,6 @@ export const PROBLEM_TYPES = {
   'webhook-url-not-allowed': { status: 400, title: "받지 않는 웹훅 주소입니다" },
   'wish-limit': { status: 422, title: "찜 수를 넘었습니다" },
   'withdrawal-confirmation-required': { status: 409, title: "탈퇴 전에 확인해 주세요" },
+  'withdrawal-not-held': { status: 409, title: "이 계정에는 처리하지 않은 탈퇴 보류 사건이 없습니다" },
   'withdrawal-pending': { status: 409, title: "탈퇴 처리 중에는 새 예매를 할 수 없습니다" },
 } as const satisfies Record<ProblemType, { status: number; title: string }>;

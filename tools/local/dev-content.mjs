@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { demoUuid, readSeed } from './demo-auth.mjs';
+import { INVESTIGATION_EVENT_ID } from './dev-investigation.mjs';
 import { soldOutNoticeCommands } from './queue-state.mjs';
 
 const ROOT = resolveRoot();
@@ -104,6 +105,27 @@ const SRC_PRODUCTIONS = [
     poster: { id: 'c0000005-0000-4000-8000-000000000001', source: 'poster-no-exit.webp' },
     detail: { id: 'c0000005-0000-4000-8000-000000000002', source: 'detail-no-exit.webp', alt: '스탠드업 코미디 나이트 무대 전경' },
     interest: 41,
+  },
+  {
+    // 부정 거래 조사를 볼 회차(dev-investigation.mjs). 시험 자료의 시각이 오픈 시각에 묶여 있어, 처음 정한 일정을 다시 켜도 그대로 둔다
+    key: 'jazz-night',
+    keepsSchedule: true,
+    productionId: 'b0000006-0000-4000-8000-000000000006',
+    eventId: INVESTIGATION_EVENT_ID,
+    title: '겨울밤 재즈 클럽',
+    genre: '콘서트',
+    ageRating: '만 12세 이상',
+    runningMinutes: 110,
+    placeName: '피켓 아레나',
+    placeAddress: '서울특별시 예시구 아레나로 1',
+    description: '재즈 쿼텟과 보컬이 함께하는 겨울밤 무대. 스탠더드 명곡과 자작곡을 가까운 자리에서 만나 보세요.',
+    status: 'ON_SALE',
+    openOffsetHours: -3,
+    startOffsetHours: 24 * 60,
+    durationMinutes: 110,
+    poster: { id: 'c0000006-0000-4000-8000-000000000001', source: 'poster-jazz-night.webp' },
+    detail: { id: 'c0000006-0000-4000-8000-000000000002', source: 'detail-jazz-night.webp', alt: '겨울밤 재즈 클럽 무대 전경' },
+    interest: 22,
   },
 ];
 
@@ -318,12 +340,13 @@ function resolveRoot() {
 const lit = (v) => `'${String(v).replaceAll("'", "''")}'`;
 const sqlTextArray = (values) => (values.length === 0 ? "'{}'::text[]" : `array[${values.map((v) => `${lit(v)}::text`).join(', ')}]::text[]`);
 
-export function devContentPlan(now = new Date()) {
+/** @param {ReadonlyMap<string, Date>} [firstOpens] 일정을 지키는 회차(keepsSchedule)가 이미 있으면 그 오픈 시각 */
+export function devContentPlan(now = new Date(), firstOpens = new Map()) {
   const at = (hours) => new Date(now.getTime() + hours * 3_600_000);
   const kstDate = (d) => new Date(d.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
   const productions = SRC_PRODUCTIONS.map((spec) => {
-    const openAt = at(spec.openOffsetHours);
-    const startsAt = at(spec.startOffsetHours);
+    const openAt = (spec.keepsSchedule && firstOpens.get(spec.eventId)) || at(spec.openOffsetHours);
+    const startsAt = new Date(openAt.getTime() + (spec.startOffsetHours - spec.openOffsetHours) * 3_600_000);
     const endsAt = new Date(startsAt.getTime() + spec.runningMinutes * 60_000);
     const entryOpensAt = new Date(startsAt.getTime() - 60 * 60_000);
     const saleEndsAt = new Date(startsAt.getTime() - 24 * 60 * 60_000);
@@ -460,7 +483,10 @@ export function seedSourceQueries(promoterId) {
 
 export async function applyDevContent({ root = ROOT, dev, psql, psqlValue, valkey, log = console.log }) {
   const now = new Date();
-  const plan = devContentPlan(now);
+  const core = 'peaket_demo_core';
+  const kept = SRC_PRODUCTIONS.filter((p) => p.keepsSchedule).map((p) => lit(p.eventId));
+  const { rows: opened } = await psql(core, `select id::text as id, open_at from event where id in (${kept.join(', ')})`);
+  const plan = devContentPlan(now, new Map(opened.map((e) => [e.id, new Date(e.open_at)])));
   /** dev-stack이 서비스를 띄운 뒤 판매 열기(POST sale-open)를 불러 좌석 저장소를 준비할 회차들 */
   const saleOpens = [];
   const publicDir = join(root, 'apps', 'web', 'public');
@@ -468,7 +494,6 @@ export async function applyDevContent({ root = ROOT, dev, psql, psqlValue, valke
   const require = createRequire(new URL('../../services/core-svc/package.json', import.meta.url));
   const sharp = require('sharp');
 
-  const core = 'peaket_demo_core';
   const promoterId = seedPromoterId();
   const sources = seedSourceQueries(promoterId);
   const templateProductionId = await psqlValue(core, sources.templateProduction);

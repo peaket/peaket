@@ -2,6 +2,7 @@
 // 정본 표는 docs/data.md merch_order·merch_order_item이다. 이 파일은 다른 서비스(정산)가 읽는 원천과 정산 기준일 계산을 맡고,
 // 팬 주문의 규칙은 merch-order.ts에 있다(BAT-600, ADR-0300).
 // 주문 상태는 정본 상태도(docs/planning/03 §2.13 O1~O7) 값이다. 취소·환급은 항목 상태(I2·I16)다(ADR-0300 결정 9).
+import { NamedProblem } from '@peaket/platform/named-problem';
 import { awaitsPurchaseConfirmation } from './merch-escrow.js';
 
 export type MerchOrderStatus = 'CREATED' | 'AWAITING_DEPOSIT' | 'PAID' | 'EXPIRED' | 'FAILED';
@@ -10,16 +11,7 @@ export type MerchFulfillment = 'DELIVERY' | 'PICKUP' | 'WALLET';
 export type MerchPg = 'TOSS' | 'PORTONE' | 'SIMULATOR';
 export type MerchPgStore = 'STANDARD' | 'ESCROW';
 
-export class MerchProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-  ) {
-    super(title);
-    this.name = 'MerchProblem';
-  }
-}
+export class MerchProblem extends NamedProblem {}
 
 export interface MerchOrderRecord {
   orderId: string;
@@ -166,7 +158,7 @@ export const kstDateOnly = (d: Date): string => new Date(d.getTime() + KST_OFFSE
 /** KST 날짜의 00:00 UTC(내부 비교용) */
 export function kstDayStart(date: string): Date {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  if (!m) throw new MerchProblem('invalid-query', 400, '날짜가 YYYY-MM-DD 꼴이 아닙니다');
+  if (!m) throw new MerchProblem('invalid-query', { detail: '날짜가 YYYY-MM-DD 꼴이 아닙니다' });
   return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) - KST_OFFSET_MS);
 }
 

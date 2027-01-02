@@ -244,6 +244,19 @@ describe('CachedEntryPauseReader', () => {
     expect(s.budgets).toHaveLength(2);
   });
 
+  test('P-T43_다시 읽기(reload)는 수명 안이어도 새 값을 받고, 읽지 못하면 마지막 값으로 덮지 않고 던진다(ADR-0725)', async () => {
+    const boom = new Error('연결 끊김');
+    const s = setup(pausesOf(row()));
+    s.answers.push(boom, pausesOf());
+    await s.cache.read();
+    await expect(s.cache.reload()).rejects.toBe(boom);
+    // 읽지 못한 동안 다른 호출은 마지막 값을 쓴다
+    expect((await s.cache.read()).size).toBe(1);
+    await s.cache.reload();
+    expect((await s.cache.read()).size).toBe(0);
+    expect(s.budgets).toHaveLength(3);
+  });
+
   test('P-T43_읽는 도중 무효화하면 뒤에 오는 호출은 앞 읽기를 기다리지 않는다', async () => {
     const s = setup();
     let release = (_v: EntryPauses): void => {};

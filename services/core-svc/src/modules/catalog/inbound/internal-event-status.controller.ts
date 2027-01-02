@@ -26,8 +26,8 @@ const CancellationStatusBody = z
 /** 204는 본문이 없다 */
 const NoBody = z.object({}).strict();
 
-const invalidBody = () => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
-const eventStatusConflict = () => new ProblemError({ type: 'event-status-conflict', status: 409, title: '회차 상태와 맞지 않습니다' });
+const invalidBody = () => new ProblemError({ type: 'invalid-body' });
+const eventStatusConflict = () => new ProblemError({ type: 'event-status-conflict' });
 
 @Controller('internal/v1/events')
 @UseGuards(InternalToken401Guard)

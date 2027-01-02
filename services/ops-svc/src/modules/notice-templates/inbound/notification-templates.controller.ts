@@ -35,7 +35,7 @@ import { NotificationTemplates, type NotificationTemplateIdempotencyInput } from
 
 const actorOf = (me: Principal) => ({ accountId: me.accountId, sessionId: me.sessionId, role: me.role ?? 'operator' });
 const idemOf = (idem: Idem): NotificationTemplateIdempotencyInput => ({ key: idem.key, requestHash: Buffer.from(idem.requestHash).toString('hex') });
-const invalidBody = () => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+const invalidBody = () => new ProblemError({ type: 'invalid-body' });
 
 @Controller('v1/ops/notification-templates')
 export class NotificationTemplatesController {
@@ -89,7 +89,7 @@ export class NotificationTemplatesController {
   ) {
     // 계약의 422(검토 항목 형식 오류)를 지키려고 본문 스키마를 처리기에서 직접 본다
     const parsed = CreateOpsNotificationTemplateReviewBody.safeParse(raw ?? {});
-    if (!parsed.success) throw new ProblemError({ type: 'notification-template-checklist-invalid', status: 422, title: '검토 항목 형식이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'notification-template-checklist-invalid' });
     return this.templates.review(params.templateId, parsed.data, actorOf(me), idemOf(idem));
   }
 
@@ -147,7 +147,7 @@ export class NotificationTemplatesController {
     const body = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
     // 계약의 422(사유 없음)를 지킨다. 사유가 없거나 공백뿐이면 본문 스키마보다 먼저 422다
     if (typeof body.reason !== 'string' || body.reason.trim() === '') {
-      throw new ProblemError({ type: 'notification-template-reason-required', status: 422, title: '사유를 적어 주세요' });
+      throw new ProblemError({ type: 'notification-template-reason-required' });
     }
     const parsed = CreateOpsNotificationTemplateRetirementBody.safeParse(body);
     if (!parsed.success) throw invalidBody();

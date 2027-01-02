@@ -27,9 +27,9 @@ import { errorReason, guard } from './settlement-problems.js';
 import { holidaysOf } from './statement-transitions.js';
 
 const parseIfMatch = (value: string | undefined): number => {
-  if (value === undefined) throw new ProblemError({ type: 'precondition-required', status: 428, title: '고칠 판(If-Match)을 보내 주세요' });
+  if (value === undefined) throw new ProblemError({ type: 'precondition-required' });
   const m = /^"(\d+)"$/.exec(value.trim());
-  if (!m) throw new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
+  if (!m) throw new ProblemError({ type: 'precondition-failed' });
   return Number(m[1]);
 };
 
@@ -40,7 +40,7 @@ const PayoutAccountChangeBody = z.strictObject({
   holderName: z.string().min(1).max(100),
 });
 const parsePayoutAccountChange = (body: unknown): void => {
-  if (!PayoutAccountChangeBody.safeParse(body).success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+  if (!PayoutAccountChangeBody.safeParse(body).success) throw new ProblemError({ type: 'invalid-body' });
 };
 const failedAgencies = (agencies: PayoutAgencyResults): PayoutAgency[] => (['TOSS_STANDARD', 'TOSS_ESCROW', 'TOSS_ONSITE', 'PORTONE'] as const).filter((a) => agencies[a] === 'FAILED');
 const payoutAccountOut = (a: PayoutAccountRecord) => ({
@@ -66,7 +66,7 @@ export interface PayoutRegistrationView {
 
 export type PayoutAccountsDeps = Pick<SettlementDeps, 'payoutAccountNotices' | 'store' | 'reauth' | 'clock' | 'log' | 'tossTransport' | 'signals' | 'portone' | 'portoneConfig' | 'holidays' | 'sellerCompanies'>;
 
-const sellerUnverified = () => new SettlementProblem('payout-seller-unverified', 409, '판매자 확인이 끝나지 않아 정산 계좌를 받을 수 없습니다');
+const sellerUnverified = () => new SettlementProblem('payout-seller-unverified');
 
 /** 계좌를 바꾼 뒤 지급을 멈추는 영업일(settlement §6) */
 const HOLD_BUSINESS_DAYS = 3;
@@ -106,7 +106,7 @@ export class PayoutAccounts {
       }
       const expected = parseIfMatch(ifMatch);
       const current = await this.d.store.findPayoutAccount(promoterId);
-      if ((current?.version ?? 0) !== expected) throw new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
+      if ((current?.version ?? 0) !== expected) throw new ProblemError({ type: 'precondition-failed' });
       parsePayoutAccountChange(body);
       if (!this.d.sellerCompanies) throw dependencyUnavailable(1);
       const seller = await this.d.sellerCompanies.current(promoterId);
@@ -133,7 +133,7 @@ export class PayoutAccounts {
       if (!result.holderMatched) {
         await this.d.store.insertPayoutAccountChange(change('HOLDER_MISMATCH', null));
         this.d.signals?.payoutAccountChange?.('HOLDER_MISMATCH');
-        throw new SettlementProblem('payout-account-holder-mismatch', 422, '예금주가 판매자 상호나 대표자와 다릅니다');
+        throw new SettlementProblem('payout-account-holder-mismatch');
       }
       const failed = failedAgencies(result.agencies);
       // 처음 등록에는 보류를 걸지 않는다. 가로챌 옛 계좌가 없다(ADR-0674 결정 3)
@@ -142,7 +142,7 @@ export class PayoutAccounts {
       const outcome = failed.length > 0 ? 'AGENCY_FAILED' : 'ACCEPTED';
       const changed = change(outcome, holdUntil);
       const written = await this.d.store.writePayoutChanges({ payoutAccount: { record, expectedVersion: expected }, payoutAccountChange: changed });
-      if (!written.ok) throw new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
+      if (!written.ok) throw new ProblemError({ type: 'precondition-failed' });
       await this.#copySellerNames(promoterId, seller.company, now);
       this.d.signals?.payoutAccountChange?.(outcome);
       await this.#tellPartner(changed, holdUntil);
@@ -153,7 +153,7 @@ export class PayoutAccounts {
       } catch (e) {
         this.d.log?.payoutJobFailed?.({ job: 'scheduled-payout-cancel', reason: errorReason(e), at: now });
       }
-      if (failed.length > 0) throw new ProblemError({ type: 'payout-agency-update-failed', status: 502, title: '결제사에 정산 계좌를 반영하지 못했습니다', extensions: { failedAgencies: failed } });
+      if (failed.length > 0) throw new ProblemError({ type: 'payout-agency-update-failed', extensions: { failedAgencies: failed } });
       return payoutAccountOut(record);
     });
   }
@@ -188,11 +188,11 @@ export class PayoutAccounts {
       const last4 = accountLast4(input.account.accountNumber);
       const current = await this.d.store.findPayoutAccount(input.promoterId);
       if (current && (current.bankCode !== input.account.bankCode || current.accountLast4 !== last4)) {
-        throw new SettlementProblem('payout-account-already-registered', 409, '이미 등록한 정산 계좌가 있습니다. 정산 계좌 화면에서 바꿔 주세요');
+        throw new SettlementProblem('payout-account-already-registered');
       }
       const result = await this.#agencies().sync({ ...input, mode: 'REGISTER' });
       if (!result.holderChecked) return { bankCode: input.account.bankCode, accountLast4: last4, holderChecked: false, agencies: result.agencies };
-      if (!result.holderMatched) throw new SettlementProblem('payout-account-holder-mismatch', 422, '예금주가 판매자 상호나 대표자와 다릅니다');
+      if (!result.holderMatched) throw new SettlementProblem('payout-account-holder-mismatch');
       const now = this.#now();
       if (!current) {
         await this.d.store.savePayoutAccount({ promoterId: input.promoterId, bankCode: input.account.bankCode, accountLast4: last4, version: 1, changedAt: now, holdUntil: now, holderVerified: true, agencySyncPending: false });
@@ -213,7 +213,7 @@ export class PayoutAccounts {
         });
       }
       const failed = failedAgencies(result.agencies);
-      if (failed.length > 0) throw new ProblemError({ type: 'payout-agency-update-failed', status: 502, title: '결제사에 정산 계좌를 반영하지 못했습니다', extensions: { failedAgencies: failed } });
+      if (failed.length > 0) throw new ProblemError({ type: 'payout-agency-update-failed', extensions: { failedAgencies: failed } });
       return { bankCode: input.account.bankCode, accountLast4: last4, holderChecked: true, agencies: result.agencies };
     });
   }

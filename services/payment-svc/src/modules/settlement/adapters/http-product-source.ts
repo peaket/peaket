@@ -16,7 +16,7 @@ const ReturnFeesResponse = z.object({ fees: z.array(z.object({ refundId: z.uuid(
 /** core가 한 요청에 받는 항목 수 */
 const MARKS_PER_REQUEST = 1_000;
 
-const unavailable = () => new ProblemError({ type: 'product-settlement-source-unavailable', status: 503, title: '상품 정산 원천을 읽을 수 없습니다' });
+const unavailable = () => new ProblemError({ type: 'product-settlement-source-unavailable' });
 
 export class HttpProductSettlementSource implements ProductSettlementSource {
   readonly #client: Pick<ExternalHttpClient, 'request'>;

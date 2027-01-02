@@ -72,27 +72,25 @@ export function controlClient(address: string): ControlClient {
   };
 }
 
-/** 빈 TCP 포트 하나(통합 시험에서 서비스 시작 함수에 넘긴다) */
-export async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const s = createServer();
-    s.once('error', reject);
-    s.listen(0, '127.0.0.1', () => {
-      const a = s.address();
-      const port = typeof a === 'object' && a ? a.port : 0;
-      s.close(() => resolve(port));
+/** 서비스가 듣는 주소들. 윈도우는 같은 포트를 주소마다 따로 내주어(127.0.0.1과 0.0.0.0이 함께 듣는다) 하나만 보면 남의 서버가 대신 답한다(ADR-0725) */
+const LISTEN_HOSTS = ['127.0.0.1', '0.0.0.0', '::'] as const;
+
+/** 그 포트를 어느 주소로도 듣는 프로세스가 없는지 본다. 잠깐 빌려 보는 검사이고 예약이 아니다(닫는 순간 다른 프로세스가 잡을 수 있다) */
+async function bindable(port: number): Promise<boolean> {
+  for (const host of LISTEN_HOSTS) {
+    const isFree = await new Promise<boolean>((resolve) => {
+      const s = createServer();
+      // IPv6가 꺼진 컴퓨터에는 그 주소로 듣는 프로세스도 없다
+      s.once('error', (e: NodeJS.ErrnoException) => resolve(e.code === 'EADDRNOTAVAIL' || e.code === 'EAFNOSUPPORT'));
+      s.listen(port, host, () => s.close(() => resolve(true)));
     });
-  });
+    if (!isFree) return false;
+  }
+  return true;
 }
 
-/** 127.0.0.1의 그 포트를 지금 바인딩할 수 있는지 본다. 잠깐 빌려 보는 검사이고 예약이 아니다(닫는 순간 다른 프로세스가 잡을 수 있다) */
-function bindable(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const s = createServer();
-    s.once('error', () => resolve(false));
-    s.listen(port, '127.0.0.1', () => s.close(() => resolve(true)));
-  });
-}
+/** 빈 TCP 포트 하나(통합 시험에서 서비스 시작 함수에 넘긴다). 시작 함수가 열 때까지 남이 잡지 않게 제어 포트와 같은 대역에서 고른다 */
+export const freePort = (): Promise<number> => controlPortOutsideEphemeralRange();
 
 /**
  * 제어 gRPC 포트를 OS 자동 임시 대역 **밖**(20000~29999)에서 고른다(FIXF21 ①, F-02-1/C-T50).

@@ -87,7 +87,7 @@ describe('시뮬레이터 어댑터의 표준 결과', () => {
 
   it('능력 플래그(ADR-0029 결정 2)', () => {
     expect(sim.gateway().capabilities()).toEqual({
-      payMethods: ['CARD', 'EASY_PAY', 'TRANSFER', 'MOBILE'],
+      payMethods: ['CARD', 'EASY_PAY', 'TRANSFER', 'VIRTUAL_ACCOUNT', 'MOBILE'],
       serverConfirm: true,
       confirmDeadlineMs: 600_000,
       partialCancel: true,

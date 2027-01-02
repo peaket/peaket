@@ -1,6 +1,7 @@
 // 조사 기록을 나눠 1년 두기의 ops-svc 쪽(docs/features/forensic-replay.md §6.7.1, ADR-0668·0700, FX-T27).
 // 줄이는 일은 services/inv-ingest/test/reduce.test.ts가, 실제 저장소는 test-int가 본다.
 import { randomUUID } from 'node:crypto';
+import { PROBLEM_TYPE_BASE } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { MemoryOpsAlertStore } from '../src/modules/alerts/index.js';
 import {
@@ -102,7 +103,7 @@ describe('원래 IP를 없앤 회차 읽기', () => {
     try {
       const c = await seedCase(t.store, await frozenEvent(t.store, { reduced: true }), [randomUUID()]);
       const r = await t.send('POST', `/v1/ops/fraud-cases/${c.caseId}/ip-reveals`, t.investigator(), { nodeIds: ['n1'], reason: '수사기관 요청 확인' });
-      expect([r.status, r.body.type]).toEqual([410, 'investigation-source-expired']);
+      expect([r.status, r.body.type]).toEqual([410, `${PROBLEM_TYPE_BASE}investigation-source-expired`]);
     } finally {
       await t.service.close();
     }

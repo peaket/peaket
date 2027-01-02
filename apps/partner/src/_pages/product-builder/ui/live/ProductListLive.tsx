@@ -8,6 +8,8 @@ import { usePagedList } from '@/shared/lib/use-paged-list';
 import { EmptyCard, ErrorCard, LoadingCard } from '@/shared/ui/Async';
 import { ListRest, readCountText } from '@/shared/ui/ListRest';
 import { ProductCards, ProductTable } from './ProductRows';
+import { ProductionsReadState, useAllProductions } from './productions-read';
+import { SelectField } from './SelectField';
 
 const NOTE =
   '표시 가격은 굿즈 스토어 목록에 보이는 금액입니다. 택배만 되는 상품은 배송비를 더한 총액을, 현장 수령(무료)도 되는 상품은 상품가와 택배 배송비 별도를 함께 보입니다.';
@@ -34,14 +36,18 @@ export function LiveProductListSection({ newHref }: { newHref: string }) {
   const [q, setQ] = useState('');
   const [appliedQ, setAppliedQ] = useState('');
   const [status, setStatus] = useState<'' | ProductStatus>('');
+  /** 연결한 공연. 비었으면 전체 */
+  const [productionId, setProductionId] = useState('');
+  const productionsRead = useAllProductions();
   const { list, reload, readMore } = usePagedList<PartnerProductSummary, PartnerProductPage>({
-    queryKey: apiKey('/v1/partner/products', { query: { kind, q: appliedQ, status } }),
+    queryKey: apiKey('/v1/partner/products', { query: { kind, q: appliedQ, status, linkedProductionId: productionId } }),
     start: () => (cursor, signal) =>
       listProducts(
         {
           ...(kind === '' ? {} : { ticketLinked: kind === 'addon' }),
           ...(status ? { status: [status] } : {}),
           ...(appliedQ ? { q: appliedQ } : {}),
+          ...(productionId ? { linkedProductionId: productionId } : {}),
           ...(cursor ? { cursor } : {}),
           limit: 100,
         },
@@ -51,7 +57,7 @@ export function LiveProductListSection({ newHref }: { newHref: string }) {
   });
 
   const items = list.status === 'ready' ? list.items : [];
-  const isFiltered = kind !== '' || status !== '' || appliedQ !== '';
+  const isFiltered = kind !== '' || status !== '' || appliedQ !== '' || productionId !== '';
   const countText = list.status === 'ready' ? readCountText(items.length, list.nextCursor) : '';
 
   return (
@@ -111,10 +117,18 @@ export function LiveProductListSection({ newHref }: { newHref: string }) {
             <i className="ic ic-chevron-down ic-16" aria-hidden="true" />
           </div>
         </div>
+        <SelectField
+          id="pl-production"
+          label="연결 공연"
+          value={productionId}
+          onChange={setProductionId}
+          options={[{ value: '', label: '전체 공연' }, ...productionsRead.productions.map((p) => ({ value: p.productionId, label: p.title }))]}
+        />
         <button className="btn btn-outline max-lg:col-span-3 max-md:col-span-2" type="submit">
           찾기
         </button>
       </form>
+      <ProductionsReadState read={productionsRead} />
 
       {list.status === 'loading' ? <LoadingCard label="상품 목록을 불러오는 중입니다" /> : null}
       {list.status === 'failed' ? <ErrorCard title="상품 목록을 불러오지 못했습니다" error={list.error} onRetry={reload} fallback="잠시 뒤 다시 불러와 주세요." /> : null}

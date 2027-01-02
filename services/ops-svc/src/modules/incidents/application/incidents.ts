@@ -27,9 +27,9 @@ export interface IncidentsDeps {
   readonly clock: { now(): number; monotonicMs(): number };
 }
 
-const invalidBody = (detail: string): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail });
-const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const alreadyDeclared = (): ProblemError => new ProblemError({ type: 'incident-already-declared', status: 409, title: '이미 선언한 인시던트입니다' });
+const invalidBody = (detail: string): ProblemError => new ProblemError({ type: 'invalid-body', detail });
+const notFound = (): ProblemError => new ProblemError({ type: 'not-found' });
+const alreadyDeclared = (): ProblemError => new ProblemError({ type: 'incident-already-declared' });
 
 const byTime = (a: TimelineLine, b: TimelineLine): number => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
 const isPaging = (line: TimelineLine): boolean => line.severity === 'SEV1' || line.severity === 'SEV2';

@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-scanner.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 00f267a16a15ea23a42d621208ad03b8bc499d5fc152e3c390d568be780b759e
+# openapi info.version 1.0.0-draft · 계약 sha256 9f4dc6843c1892510f86ec34fd9f592f8a2eb2b6effc18ee0ca6d3850cbd5ee8
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -99,6 +99,7 @@ metadata:
   namespace: envoy-gateway-system
   labels:
     peaket.io/auth: public
+    peaket.io/match: merged
     peaket.io/route: gw-scanner-public
 spec:
   parentRefs:
@@ -139,29 +140,17 @@ spec:
           port: 8080
     - matches:
         - path:
-            type: Exact
-            value: /v1/scanner/device-authorizations
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/scanner/device-authorizations
+            type: RegularExpression
+            value: (?:/v1/scanner/device-authorizations|/v1/scanner/sessions/[^/]+|/v1/scanner/token)
           method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: (?:/v1/scanner/device-authorizations|/v1/scanner/token)
+          method: POST
         - path:
             type: RegularExpression
             value: /v1/scanner/sessions/[^/]+
           method: DELETE
-        - path:
-            type: RegularExpression
-            value: /v1/scanner/sessions/[^/]+
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/scanner/token
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/scanner/token
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -191,6 +180,7 @@ metadata:
   namespace: envoy-gateway-system
   labels:
     peaket.io/auth: optional
+    peaket.io/match: merged
     peaket.io/route: gw-scanner-optional
 spec:
   parentRefs:
@@ -202,20 +192,16 @@ spec:
     - matches:
         - path:
             type: RegularExpression
-            value: /v1/scanner/queue-reports/[^/]+
-          method: PUT
+            value: (?:/v1/scanner/queue-reports/[^/]+|/v1/scanner/scans)
+          method: OPTIONS
         - path:
             type: RegularExpression
             value: /v1/scanner/queue-reports/[^/]+
-          method: OPTIONS
+          method: PUT
         - path:
             type: Exact
             value: /v1/scanner/scans
           method: POST
-        - path:
-            type: Exact
-            value: /v1/scanner/scans
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:

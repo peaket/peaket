@@ -45,12 +45,12 @@ export async function payeeDigestFor(store: SettlementStore, statements: readonl
 }
 
 export async function assertPayeeDigest(store: SettlementStore, b: PayoutBatchRecord, expected?: string): Promise<void> {
-  if (b.payeeDigest && expected !== undefined && expected !== b.payeeDigest) throw new SettlementProblem('payout-batch-payee-mismatch', 409, '지급 대상이 바뀌었습니다');
+  if (b.payeeDigest && expected !== undefined && expected !== b.payeeDigest) throw new SettlementProblem('payout-batch-payee-mismatch');
   if (!b.payeeDigest) return;
   const statements = await store.listStatementsByBatch(b.batchId);
   if (statements.length === 0) return;
   const current = await payeeDigestFor(store, statements);
-  if (current !== b.payeeDigest) throw new SettlementProblem('payout-batch-payee-mismatch', 409, '지급 대상이 바뀌었습니다');
+  if (current !== b.payeeDigest) throw new SettlementProblem('payout-batch-payee-mismatch');
 }
 
 /** 정산서가 속한 회차 중 판매 중지된 것. 회차가 없는 상품 정산서는 확인 대상이 아니다. */

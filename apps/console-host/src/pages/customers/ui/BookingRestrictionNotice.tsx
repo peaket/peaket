@@ -1,5 +1,5 @@
 // SCR-066 예매 제한이 걸린 계정의 안내.
-import { kstDateTime, type FanRestriction } from '../model/fans';
+import { kstDateTime, type FanRestriction } from '@/features/fan-desk';
 import { restrictionReasonLabel } from '../model/labels';
 
 export function BookingRestrictionNotice({ restriction }: { restriction: FanRestriction }) {

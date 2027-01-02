@@ -133,8 +133,7 @@ describe('오류의 err', () => {
     await s.inject({ method: 'GET', url: '/v1/nope/123?token=abc' });
     const [bad, missing] = s.requests();
     expect(bad).toMatchObject({ level: 'warn', status: 400, err: { message: 'Bad Request' } });
-    // Fastify 본문 해석 오류는 Nest가 HTTP 예외로 감싸 넘긴다. 종류 이름만 남는다
-    expect((bad.err as { type: string }).type).toMatch(/^(FST_|HttpException|BadRequestException)/);
+    expect((bad.err as { type: string }).type).toBe('RequestValidationError');
     expect(missing).toMatchObject({ level: 'warn', status: 404, route: 'unmatched', err: { message: 'Not Found' } });
     for (const l of [bad, missing]) expect(l.err).not.toHaveProperty('stack');
     const text = s.raw.join('');

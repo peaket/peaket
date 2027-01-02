@@ -310,7 +310,7 @@ describe('한 트랜잭션의 결과', () => {
   });
 
   test('FR011_쓰기가 던진 ProblemError·DB 오류는 그대로 던진다', async () => {
-    const e = new ProblemError({ type: 'idempotency-request-in-progress', status: 409, title: '처리 중' });
+    const e = new ProblemError({ type: 'idempotency-request-in-progress', detail: '처리 중' });
     fx.outcome = e;
     await expect(run()).rejects.toBe(e);
   });

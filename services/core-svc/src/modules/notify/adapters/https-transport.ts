@@ -73,6 +73,8 @@ export interface HttpsWebhookTransportOptions {
   fetch?: typeof fetch;
   /** 시험용 바꿔 끼우기(실제 배포는 node:dns/promises.lookup) */
   lookup?: Lookup;
+  /** 이름 검사를 지난 주소를 어느 출처로 보낼지 바꾼다. 로컬의 수신 서버에만 쓴다(local-webhook-receiver.ts) */
+  originOf?: (url: URL) => string;
 }
 
 export class HttpsWebhookTransport implements WebhookTransport {
@@ -85,7 +87,7 @@ export class HttpsWebhookTransport implements WebhookTransport {
     if (addresses.length === 0) throw new WebhookTransportError('DNS_FAILED', '주소를 해석하지 못했습니다');
     if (!addresses.every((a) => isPublicAddress(a.address))) throw new WebhookTransportError('DNS_BLOCKED', '사설·루프백 주소로는 보낼 수 없습니다');
     const query = Object.fromEntries(url.searchParams.entries());
-    const client = createExternalHttpClient({ provider: 'partner-webhook', baseUrl: url.origin, timeoutCapMs: TOTAL_TIMEOUT_MS, ...(this.opts.fetch ? { fetch: this.opts.fetch } : {}) });
+    const client = createExternalHttpClient({ provider: 'partner-webhook', baseUrl: this.opts.originOf?.(url) ?? url.origin, timeoutCapMs: TOTAL_TIMEOUT_MS, ...(this.opts.fetch ? { fetch: this.opts.fetch } : {}) });
     try {
       const res = await client.request({ method: 'POST', path: url.pathname, query, headers: input.headers, body: input.body });
       await drainCapped(res);

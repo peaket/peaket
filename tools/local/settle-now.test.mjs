@@ -2,7 +2,7 @@
 // 계산은 두 서비스의 진짜 도메인 코드(src의 TypeScript)를 부른다. DB와 서버에는 닿지 않는다.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -14,13 +14,23 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TMP = mkdtempSync(join(tmpdir(), 'peaket-settle-now-'));
 after(() => rmSync(TMP, { recursive: true, force: true }));
 
+/** 도메인 층이 쓰는 공용 오류 이름표(ADR-0723). 임시 폴더에서는 패키지 이름으로 찾지 못해 원본을 함께 옮긴다 */
+const NAMED_PROBLEM = '@peaket/platform/named-problem';
+const PLATFORM_SRC = join(ROOT, 'packages/platform/src');
+
+function writeAsJavaScript(from, to) {
+  const source = readFileSync(from, 'utf8').replaceAll(`'${NAMED_PROBLEM}'`, "'./named-problem.js'");
+  writeFileSync(to, stripTypeScriptTypes(source, { mode: 'transform' }));
+}
+
 /** 서비스 도메인 파일과 그 파일이 부르는 옆 파일을 자바스크립트로 바꿔 불러온다(지은 dist가 없어도 돈다) */
 async function domain(dir, main, ...siblings) {
   const out = mkdtempSync(join(TMP, 'd-'));
   writeFileSync(join(out, 'package.json'), '{"type":"module"}');
-  for (const file of [main, ...siblings]) {
-    writeFileSync(join(out, basename(file, '.ts') + '.js'), stripTypeScriptTypes(readFileSync(join(ROOT, dir, file), 'utf8'), { mode: 'transform' }));
-  }
+  mkdirSync(join(out, 'gen'));
+  writeAsJavaScript(join(PLATFORM_SRC, 'named-problem.ts'), join(out, 'named-problem.js'));
+  writeAsJavaScript(join(PLATFORM_SRC, 'gen/problem-types.ts'), join(out, 'gen/problem-types.js'));
+  for (const file of [main, ...siblings]) writeAsJavaScript(join(ROOT, dir, file), join(out, basename(file, '.ts') + '.js'));
   return import(pathToFileURL(join(out, basename(main, '.ts') + '.js')).href);
 }
 const shop = await domain('services/core-svc/src/modules/shop/domain', 'merch.ts', 'merch-escrow.ts');

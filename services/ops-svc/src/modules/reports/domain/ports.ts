@@ -1,4 +1,5 @@
 // F-04-21 관제 리포트 모듈의 포트와 오류(계획 §4.3). 도메인·응용은 ClickHouse·S3를 모르고 이 계약만 안다.
+import { NamedProblem } from '@peaket/platform/named-problem';
 import type { DecisionCheckSeed } from './decision-checks.js';
 import type { ReportPayload, ReportStage, StageRun, StoredReport } from './report.js';
 import type { MissedBots, TimelineLine } from './report-sections.js';
@@ -68,14 +69,4 @@ export interface ReportStore {
 export type ReportProblemType = 'not-found' | 'event-report-not-ready' | 'dependency-unavailable';
 
 /** 받는 층이 Problem으로 옮기는 오류. 원천·저장소를 읽지 못하면 503, 완료되지 않은 판은 404다 */
-export class ReportProblem extends Error {
-  constructor(
-    readonly type: ReportProblemType,
-    readonly status: 404 | 503,
-    title: string,
-    readonly retryAfterSeconds?: number,
-  ) {
-    super(title);
-    this.name = 'ReportProblem';
-  }
-}
+export class ReportProblem extends NamedProblem<ReportProblemType> {}
