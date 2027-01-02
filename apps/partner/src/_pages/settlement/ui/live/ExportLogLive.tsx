@@ -5,6 +5,8 @@ import { useAdminGate } from '@/features/admin-only';
 import { isPartnerAdminRequired } from '@/shared/api/problem';
 import { attendeeExportsQuery } from '@/shared/api/queries/events';
 import { asyncReadOf, EmptyCard, ErrorCard, LoadingCard } from '@/shared/ui/Async';
+import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
+import { useIsPhone } from '@/shared/lib/use-is-phone';
 import { exportCount, exportFormatLabel, exportResult, exportWhen } from '../../model/roster-live';
 import type { LiveRosterPanelProps } from './RosterLive';
 import { useRoundChoice } from './use-round-choice';
@@ -12,8 +14,8 @@ import { useRoundChoice } from './use-round-choice';
 /** 한 번에 읽는 기록의 수. 그보다 앞의 기록은 이 화면에서 보지 않는다 */
 const LATEST_COUNT = 100;
 
-export type LiveExportLogPanelProps = LiveRosterPanelProps;
-type AdminExportLogProps = LiveRosterPanelProps;
+export type LiveExportLogPanelProps = Omit<LiveRosterPanelProps, 'productionId'>;
+type AdminExportLogProps = LiveExportLogPanelProps;
 
 function LogLock() {
   return (
@@ -27,9 +29,11 @@ function LogLock() {
 
 export function LiveExportLogPanel(props: LiveExportLogPanelProps) {
   const { isMember, pending } = useAdminGate();
+  const isPhone = useIsPhone();
   if (props.rounds.length === 0) return <EmptyCard title="회차가 없습니다">다운로드 이력을 볼 회차가 아직 없습니다.</EmptyCard>;
   if (isMember) return <LogLock />;
-  if (pending) return <LoadingCard label="다운로드 이력을 불러오는 중입니다" />;
+  if (pending || isPhone === null) return <LoadingCard label="다운로드 이력을 불러오는 중입니다" />;
+  if (isPhone) return <BigScreenNotice always title="다운로드 이력 보기는 태블릿이나 데스크톱에서 합니다" />;
   return <AdminExportLog {...props} />;
 }
 
