@@ -107,7 +107,7 @@ const windowHtml = (q) => `<!doctype html><html lang="ko"><meta charset="utf-8">
 body{margin:0;font-family:system-ui,sans-serif;background:#e8ebf0;display:grid;place-items:center;min-height:100vh}main{background:#fff;border-radius:16px;padding:28px;width:320px;box-shadow:0 8px 30px #0002}
 h1{font-size:20px;margin:0 0 4px}p{color:#555;margin:0 0 16px;font-size:14px}strong{font-size:24px;display:block;margin:8px 0 20px}button{display:block;width:100%;padding:13px;margin-top:8px;border:1px solid #cfd5de;border-radius:10px;background:#fff;font-size:16px}button.go{background:#2f6df6;color:#fff;border:0}</style>
 <main><h1>결제창(시험)</h1><p>결제사 창 대신 뜨는 로컬 시험 창입니다. 요금은 청구되지 않습니다.</p><div>${q.get('name')}</div><strong>${Number(q.get('amount')).toLocaleString('ko-KR')}원</strong>
-<button class="go" onclick="go('approve')">결제하기</button><button onclick="go('decline')">카드사가 거절하는 카드로 결제</button><button onclick="go('cancel')">결제 취소</button></main>
+<button class="go" onclick="go('approve')">결제하기</button><button onclick="go('decline')">카드사가 거절하는 카드로 결제</button><button onclick="go('slow')">결제사가 늦게 답하게 하고 결제</button><button onclick="go('cancel')">결제 취소</button></main>
 <script>function go(r){const u=new URL(location.href);u.pathname+='/'+r;location.replace(u)}</script></html>`;
 const sdk = `(() => { const open = (p, amount) => new Promise(() => { const q = new URLSearchParams({ order: p.orderId, name: p.orderName, amount: amount.value, ok: p.successUrl, fail: p.failUrl }); location.assign('${WINDOW_PATH}?' + q); });
 window.TossPayments = () => ({ payment: () => ({ requestPayment: (p) => open(p, p.amount) }) }); })();`;
@@ -142,6 +142,8 @@ export async function usePaymentWindow(actor, stage) {
       const orderId = back.searchParams.get('order');
       const amount = Number(q.get('amount'));
       if (choice === 'decline') await simulator.fault({ op: 'confirm', orderId: q.get('order'), kind: 'decline', code: 'REJECT_CARD_COMPANY', times: 1 });
+      // 결제사는 승인했는데 답이 오지 않은 때. 서버가 뒤에 물어 결과를 정한다
+      if (choice === 'slow') await simulator.fault({ op: 'confirm', orderId: q.get('order'), kind: 'drop', applied: true, times: 1 });
       const { paymentKey } = await simulator.authenticate(q.get('order') ?? orderId, amount);
       for (const [k, v] of Object.entries({ paymentKey, amount, orderId: q.get('order') })) back.searchParams.set(k, String(v));
     }
@@ -224,7 +226,7 @@ export async function openPayWindow(page, { name = '김피켓', method = '신용
   await page.waitForURL(/pay-window/);
 }
 
-/** 시험 결제창에서 고른다 @param {'결제하기' | '카드사가 거절하는 카드로 결제' | '결제 취소'} choice */
+/** 시험 결제창에서 고른다 @param {'결제하기' | '카드사가 거절하는 카드로 결제' | '결제사가 늦게 답하게 하고 결제' | '결제 취소'} choice */
 export const choosePay = (page, choice = '결제하기') => page.getByRole('button', { name: choice, exact: true }).click();
 
 /** 이 사람이 표를 사서 가진 상태로 시작한다. 예매 과정을 보이지 않는 흐름의 준비다 */

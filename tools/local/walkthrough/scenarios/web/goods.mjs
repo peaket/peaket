@@ -72,14 +72,15 @@ export default [
         await p.waitForURL(/\/shop\/checkout/);
       }, { covers: ['web.goods.cart'] });
       await payDelivery(recorder, a, '상세 주소와 동의, 카드를 고르고 결제창을 연다', ['web.goods.checkout']);
-      await recorder.step(a, '카드사가 거절하면 다시 결제할 수 있다고 알려 준다', async (p) => {
+      await recorder.step(a, '카드사가 거절하면 그 까닭과 요금이 청구되지 않았다는 것을 알려 준다', async (p) => {
         await choosePay(p, '카드사가 거절하는 카드로 결제');
-        await p.getByRole('link', { name: '다시 결제하기' }).waitFor({ timeout: 45_000 });
+        await expectText(p, '결제하지 못했습니다', { timeoutMs: 50_000 });
       }, { covers: ['web.goods.declined'] });
-      await recorder.step(a, '다시 결제하러 가도 장바구니는 그대로다', async (p) => {
-        await p.getByRole('link', { name: '다시 결제하기' }).click();
-        await p.waitForURL(/\/shop\/checkout/);
+      await recorder.step(a, '장바구니로 가면 담은 것이 그대로라 다시 주문서로 간다', async (p) => {
+        await p.getByRole('main').getByRole('link', { name: '장바구니로 가기' }).click();
         await expectText(p, HOODIE);
+        await press(p, '주문서로 가기');
+        await p.waitForURL(/\/shop\/checkout/);
       });
       await payDelivery(recorder, a, '이번에는 결제가 되는 카드로 연다', []);
       await recorder.step(a, '결제가 끝나 주문번호가 나온다', async (p) => {

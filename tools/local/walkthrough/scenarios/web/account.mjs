@@ -15,13 +15,13 @@ export default [
       const a = await guest({ recorder }, '지민');
       await recorder.step(a, '로그인하지 않고 예매하기를 누르면 로그인 화면으로 간다', async (p) => {
         await p.goto(web(`/events/${event.eventId}`));
-        await press(p, /로그인|예매하기/);
-        await p.waitForURL(/\/login/);
+        await p.getByRole('complementary', { name: '회차와 예매' }).getByRole('link', { name: /로그인/ }).or(p.getByRole('complementary', { name: '회차와 예매' }).getByRole('button', { name: /로그인|예매하기/ })).first().click();
+        await p.waitForURL(/\/login\?next=/);
       }, { covers: ['web.login.required'] });
       await recorder.step(a, '로그인 화면을 일본어로 바꿨다가 한국어로 돌아온다', async (p) => {
         await p.getByRole('navigation', { name: '언어 선택' }).getByRole('link', { name: '日本語' }).click();
         await p.waitForURL(/\/ja\/login/);
-        await p.goBack();
+        await p.getByRole('navigation').getByRole('link', { name: '한국어' }).first().click();
         await p.getByRole('button', { name: '카카오 로그인' }).waitFor();
       }, { covers: ['web.login.language'] });
       await recorder.step(a, '카카오 로그인을 누르면 보던 공연으로 돌아온다', async (p) => {

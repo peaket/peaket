@@ -26,7 +26,7 @@ async function crew(stage, cleanup, keys = ['stella-admin', 'sujin']) {
 }
 
 /** 기기를 등록하고 스태프의 휴대폰으로 승인받아 스캔할 수 있게 한다. 과정을 보이지 않는 흐름의 준비다 */
-async function readyScanner({ recorder, stage, cleanup }, { partner, commander, event, role, name, zone = '동문', phone }) {
+export async function readyScanner({ recorder, stage, cleanup }, { partner, commander, event, role, name, zone = '동문', phone }) {
   const enrollment = await newEnrollment(commander, event.promoterId, name);
   cleanup(() => revokeDevice(commander, enrollment));
   if (zone) await placeDevice(partner, event.eventId, enrollment, zone);

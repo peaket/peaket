@@ -3,7 +3,8 @@ import aftersale from './web/aftersale.mjs';
 import browse from './web/browse.mjs';
 import account from './web/account.mjs';
 import goods from './web/goods.mjs';
+import more from './web/more.mjs';
 import purchase from './web/purchase.mjs';
 import tickets from './web/tickets.mjs';
 
-export default [...account, ...browse, ...purchase, ...tickets, ...goods, ...aftersale];
+export default [...account, ...browse, ...purchase, ...tickets, ...goods, ...aftersale, ...more];
