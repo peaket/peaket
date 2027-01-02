@@ -101,6 +101,90 @@ export default [
     },
   },
   {
+    id: 'C03-kill-switch',
+    app: 'console',
+    title: '판매를 급히 멈추고, 다른 총괄 책임자의 승인으로 다시 연다',
+    async run(ctx) {
+      const { recorder } = ctx;
+      // 이 영상이 만든 회차만 멈춘다
+      const show = await ownShow(ctx, '긴급 판매 중지');
+      const url = `${URLS.console}/commands?event=${show.eventId}`;
+      const a = await opsActor(ctx, '총괄 책임자', LEAD);
+      const b = await opsActor(ctx, '다른 총괄 책임자', OTHER_LEAD);
+      const card = (p) => p.getByRole('article', { name: /^명령 / });
+      await recorder.step(a, '이 회차의 판매 일시정지를 고르고 사유를 적는다', async (p) => {
+        await p.goto(url);
+        await p.getByRole('button', { name: /^3 판매 일시정지/ }).click();
+        await p.getByRole('textbox', { name: /^사유/ }).first().fill('영상 촬영: 같은 좌석이 두 번 팔린 것 같다');
+        await p.getByRole('button', { name: /판매를 전면 중단합니다/ }).click();
+        await p.getByRole('alertdialog', { name: /킬스위치/ }).waitFor();
+      }, { covers: ['console.cmd.kill'] });
+      await untilNextCode(ctx.stage, LEAD);
+      await recorder.step(a, '확인 문구로 공연 이름을 적고 다시 인증하면 바로 멈춘다', async (p) => {
+        const d = p.getByRole('alertdialog', { name: /킬스위치/ });
+        const reason = d.getByLabel(/^사유/);
+        if ((await reason.inputValue()) === '') await reason.fill('영상 촬영: 같은 좌석이 두 번 팔린 것 같다');
+        await d.getByRole('textbox').last().fill(show.title);
+        await d.getByRole('button', { name: '다시 인증하고 실행' }).click();
+        await reauthOnScreen(p, ctx.stage, LEAD);
+        await card(p).waitFor({ timeout: 30_000 });
+      }, { covers: ['console.cmd.kill', 'console.reauth'] });
+      await untilNextCode(ctx.stage, LEAD);
+      await recorder.step(a, '확인을 마치고 판매 재개를 요청한다', async (p) => {
+        await card(p).getByRole('button', { name: /재개/ }).click();
+        const d = p.getByRole('dialog').or(p.getByRole('alertdialog')).last();
+        await d.getByRole('textbox').first().fill('두 번 팔린 좌석이 없음을 확인함');
+        await d.getByRole('button', { name: /요청|재개/ }).last().click();
+        await reauthOnScreen(p, ctx.stage, LEAD);
+        await expectText(p, '재개 승인을 기다립니다', { timeoutMs: 30_000 });
+      }, { covers: ['console.cmd.revert'] });
+      await untilNextCode(ctx.stage, OTHER_LEAD);
+      await recorder.step(b, '다른 총괄 책임자가 내용을 보고 재개를 승인한다', async (p) => {
+        await p.goto(url);
+        await p.getByRole('region', { name: '내 승인 대기' }).getByRole('button', { name: /검토/ }).filter({ hasText: '검토' }).last().click();
+        await p.getByRole('button', { name: '재개 승인' }).click();
+        await reauthOnScreen(p, ctx.stage, OTHER_LEAD);
+        await expectText(p, /되돌림/, { timeoutMs: 30_000 });
+      }, { covers: ['console.cmd.approve', 'console.cmd.revert'] });
+    },
+  },
+  {
+    id: 'C04-audit',
+    app: 'console',
+    title: '누가 무엇을 했는지 찾아보고 사고 때를 다시 돌려 본다',
+    async run(ctx) {
+      const { recorder } = ctx;
+      const a = await opsActor(ctx, '총괄 책임자', LEAD);
+      await recorder.step(a, '최근 7일의 운영 명령을 거르고 하나를 연다', async (p) => {
+        await p.goto(`${URLS.console}/audit`);
+        await p.getByLabel('기간').selectOption({ label: '최근 7일' });
+        await p.getByRole('table', { name: /^감사 기록/ }).getByRole('button').first().click();
+        await expectText(p, '기록 상세');
+      }, { covers: ['console.audit.list'] });
+      await recorder.step(a, '그때의 경보와 명령을 시간 순서대로 재생한다', async (p) => {
+        await p.getByText('인시던트 리플레이').first().scrollIntoViewIfNeeded();
+        await p.getByRole('button', { name: '재생', exact: true }).click();
+        await p.getByRole('button', { name: '일시정지', exact: true }).click();
+        await p.getByRole('button', { name: '처음으로' }).click();
+      }, { covers: ['console.audit.replay'] });
+      await recorder.step(a, '모든 기록에서 계정과 승인까지 포함해 찾는다', async (p) => {
+        await p.getByRole('tab', { name: '모든 기록' }).click();
+        await p.getByRole('table', { name: /감사 원장의 모든 기록/ }).waitFor();
+      }, { covers: ['console.audit.ledger'] });
+      const [order] = ctx.stage.rows('purchase', `select id from purchase_order order by created_at desc limit 1`);
+      await recorder.step(a, '주문 하나가 겪은 일을 처음부터 본다', async (p) => {
+        await p.getByRole('tab', { name: '주문 이력' }).click();
+        await p.getByLabel('예매번호나 주문 ID').fill(order.id);
+        await p.getByRole('button', { name: '이력 찾기' }).click();
+        await expectText(p, '예매한 계정');
+      }, { covers: ['console.audit.order'] });
+      await recorder.step(a, '누가 명단을 내려받았는지 본다', async (p) => {
+        await p.getByRole('tab', { name: '명단 다운로드 기록' }).click();
+        await expectText(p, /내려받은 사람|내려받은 기록이 없습니다/);
+      }, { covers: ['console.audit.downloads'] });
+    },
+  },
+  {
     id: 'C10-no-go',
     app: 'console',
     title: '오픈 전 점검이 실패해 진행 불가로 판정하고 입장을 멈춘다',

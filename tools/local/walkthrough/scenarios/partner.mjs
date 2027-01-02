@@ -1,6 +1,6 @@
 // 파트너 콘솔의 사용자 흐름
-import { signOutAdmin } from '../../flows/lib/admin.mjs';
-import { solidPng } from '../../flows/lib/event.mjs';
+import { loginAdmin, signOutAdmin } from '../../flows/lib/admin.mjs';
+import { createSellableEvent, solidPng } from '../../flows/lib/event.mjs';
 import { URLS } from '../../flows/lib/stage.mjs';
 import { addPasskey, adminActor, adminEmail, adminSecrets, freshCode, untilNextCode } from '../lib/actors.mjs';
 import { loginOnScreen, reauthOnScreen } from '../lib/console-ui.mjs';
@@ -22,6 +22,16 @@ async function partnerActor(ctx, name, key = ADMIN) {
   const actor = await adminActor(ctx, name, key);
   ctx.cleanup(() => signOutAdmin(actor.admin));
   return actor;
+}
+
+/** 이 흐름만 쓰는 판매 승인된 공연. 준비는 API로 한다 */
+async function ownShow(ctx, partner, title, options = {}) {
+  const ops = await loginAdmin(ctx.stage, 'v-operator');
+  try {
+    return await createSellableEvent({ stage: ctx.stage, partner: partner.admin, ops, title, ...options });
+  } finally {
+    await signOutAdmin(ops);
+  }
 }
 
 const PARTNER_NAME = '(주)스텔라엔터테인먼트';
@@ -302,10 +312,11 @@ export default [
     async run(ctx) {
       const { recorder } = ctx;
       const a = await partnerActor(ctx, '파트너 관리자');
+      const show = await ownShow(ctx, a, '팬클럽 선예매');
       const listKey = `fan-${tag()}`;
       const [fanCode] = ctx.stage.rows('identity', `select member_code as code from account where status = 'ACTIVE' and member_code is not null limit 1`);
       await recorder.step(a, '팬클럽 회원 명단을 파일로 올린다', async (p) => {
-        await p.goto(`${URLS.partnerWeb}${SEEDED_SHOW}/policy`);
+        await p.goto(`${URLS.partnerWeb}/events/${show.productionId}/policy`);
         await p.getByLabel('명단 키').fill(listKey);
         await p.getByLabel('명단 이름').fill('팬클럽 3기');
         await p.locator('input[type=file]').setInputFiles({ name: 'fanclub.csv', mimeType: 'text/csv', buffer: Buffer.from(`${fanCode.code}\nNOTACODE1\n`) });
@@ -551,7 +562,7 @@ export default [
           await p.getByLabel('입장 게이트').press('Enter');
         }
         await p.getByRole('button', { name: '좌석맵 저장' }).click();
-        await expectText(p, '좌석맵을 저장했습니다');
+        await expectText(p, /\d{2}:\d{2}에 저장함/);
       }, { covers: ['partner.seatmap.section', 'partner.seatmap.save'] });
       const request = async (p) => {
         await p.goto(`${URLS.partnerWeb}/events/${id}/sale-review`);
@@ -645,6 +656,94 @@ export default [
         await p.getByText(/^whsec_/).first().evaluate((e) => e.setAttribute('data-walkthrough-secret', '')).catch(() => {});
         await expectText(p, /까지 함께 유효합니다/);
       }, { covers: ['partner.webhook.rotate'] });
+    },
+  },
+  {
+    id: 'P10-reserved',
+    app: 'partner',
+    title: '좌석을 빼 두었다가 초대권으로 쓰고, 남은 것은 판매로 돌린다',
+    async run(ctx) {
+      const { recorder } = ctx;
+      const a = await partnerActor(ctx, '파트너 관리자');
+      const show = await ownShow(ctx, a, '유보석과 초대권');
+      const row = (p) => p.getByRole('region', { name: '유보석 표' });
+      await recorder.step(a, '일반 판매에서 좌석 네 석을 빼 둔다', async (p) => {
+        await p.goto(`${URLS.partnerWeb}/events/${show.productionId}/reserved-seats`);
+        await p.getByRole('button', { name: '좌석 유보하기' }).click();
+        const d = p.getByRole('dialog', { name: '좌석 유보하기' });
+        const seats = d.getByRole('list', { name: '구역의 좌석' }).getByRole('checkbox');
+        for (let i = 0; i < 4; i += 1) await seats.nth(i).check();
+        await d.getByRole('button', { name: '4석 유보하기' }).click();
+        await row(p).getByRole('checkbox').nth(4).waitFor();
+      }, { covers: ['partner.reserved.reserve'] });
+      await recorder.step(a, '한 석을 손님에게 초대권으로 발행하고 받는 사람을 확인한다', async (p) => {
+        await row(p).getByRole('checkbox').nth(1).check();
+        await p.getByRole('button', { name: '초대권 발행' }).click();
+        const d = p.getByRole('dialog', { name: /초대권 1장 발행/ });
+        await d.getByLabel('받는 사람 이름').fill('영상 손님');
+        await d.getByRole('button', { name: '발행하기' }).click();
+        await d.waitFor({ state: 'hidden' });
+        await p.getByRole('button', { name: '받는 사람 보기' }).click();
+        await expectText(p, '영상 손님');
+      }, { covers: ['partner.reserved.invite', 'partner.reserved.invite-names'] });
+      await recorder.step(a, '초대권을 거두면 좌석은 유보석으로 남는다', async (p) => {
+        await p.getByRole('button', { name: /초대권 거두기$/ }).first().click();
+        await p.getByRole('dialog', { name: '초대권을 거둡니다' }).getByRole('button', { name: '거두기' }).click();
+        await expectText(p, /초대권을 거뒀습니다/);
+      }, { covers: ['partner.reserved.invite-cancel'] });
+      await recorder.step(a, '유보석 한 석을 판매로 돌린다', async (p) => {
+        await row(p).getByRole('checkbox').nth(2).check();
+        await p.getByRole('button', { name: '풀기', exact: true }).click();
+        await p.getByRole('dialog', { name: /유보석 1석을 풉니다/ }).getByRole('button', { name: '풀기' }).click();
+        await p.getByRole('region', { name: '유보석 3석' }).waitFor();
+      }, { covers: ['partner.reserved.release'] });
+    },
+  },
+  {
+    id: 'P11-staff',
+    app: 'partner',
+    title: '현장 스태프를 부르고 매표소 판매를 켠다',
+    async run(ctx) {
+      const { recorder } = ctx;
+      const a = await partnerActor(ctx, '파트너 관리자');
+      const show = await ownShow(ctx, a, '현장 준비');
+      const email = `v-gate-${tag()}@peaket.test`;
+      await recorder.step(a, '이메일 모양이 틀린 줄이 있으면 아무도 초대하지 않는다', async (p) => {
+        await p.goto(`${URLS.partnerWeb}/events/${show.productionId}/staff`);
+        await p.getByRole('tab', { name: '스태프' }).click();
+        await p.getByLabel(/초대할 이메일/).fill(`${email}\n틀린주소`);
+        await p.getByRole('button', { name: '초대 보내기' }).click();
+        await expectText(p, /아무도 초대하지 않았습니다/);
+      }, { covers: ['partner.staff.invite'] });
+      await recorder.step(a, '고쳐서 보내면 명단에 초대 중으로 보인다', async (p) => {
+        await p.getByLabel(/초대할 이메일/).fill(email);
+        await p.getByRole('button', { name: '초대 보내기' }).click();
+        await p.getByRole('button', { name: '재발송' }).first().waitFor();
+      }, { covers: ['partner.staff.invite'] });
+      await recorder.step(a, '초대를 거둔다', async (p) => {
+        await p.getByRole('button', { name: '권한 해제' }).first().click();
+        await p.getByRole('alertdialog').or(p.getByRole('dialog')).last().getByRole('button', { name: '권한 해제' }).click();
+        await expectText(p, /해제/);
+      }, { covers: ['partner.staff.revoke'] });
+      await recorder.step(a, '현장 운영에서 준비 점검과 구역별 입장을 본다', async (p) => {
+        await p.getByRole('tab', { name: '현장 운영' }).click();
+        await expectText(p, '준비 점검(입장 30분 전)');
+        await p.getByText('스캐너 기기 등록·배치·교체 방법').click();
+      }, { covers: ['partner.ops.view', 'partner.ops.device-guide'] });
+      await recorder.step(a, '이 회차의 재입장을 허용으로 바꾼다', async (p) => {
+        await p.getByRole('button', { name: '재입장 정책 바꾸기' }).click();
+        await p.getByRole('button', { name: '재입장 허용으로 바꾸기' }).click();
+        await expectText(p, /재입장 허용으로 바꿨습니다/);
+      }, { covers: ['partner.ops.reentry'] });
+      await recorder.step(a, '매표소 판매를 켰다가 끈다', async (p) => {
+        await p.getByRole('tab', { name: '매표소' }).click();
+        const toggle = p.getByRole('switch', { name: '이 회차에서 매표소 판매' });
+        await toggle.click();
+        await p.getByRole('button', { name: '매표소 판매 켜기' }).click();
+        await p.waitForFunction(() => document.querySelector('input[role=switch]')?.checked === true);
+        await toggle.click();
+        await p.waitForFunction(() => document.querySelector('input[role=switch]')?.checked === false);
+      }, { covers: ['partner.boxoffice.toggle'] });
     },
   },
 ];
