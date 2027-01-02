@@ -57,6 +57,7 @@ export class Recorder {
   #browser;
   #actors = new Map();
   #steps = [];
+  #adjustments = [];
   #outDir;
   #scenario;
 
@@ -102,6 +103,12 @@ export class Recorder {
     await prepare?.(actor);
     this.#actors.set(name, actor);
     return actor;
+  }
+
+  /** 이 흐름이 만든 회차·주문의 로컬 DB를 고쳤다. 영상만 보고는 알 수 없어 결과 파일에 남긴다. 흐름 도구의 결과표와 같은 이름이다 */
+  adjusted(what) {
+    this.#adjustments.push(what);
+    console.log(`  DB를 고침: ${what}`);
   }
 
   /**
@@ -157,7 +164,7 @@ export class Recorder {
       if (video) sources.set(a.name, { path: await video.path(), size: a.size });
     }
     const result = {
-      ...this.#scenario, recordedAt: new Date().toISOString(), ok: this.#steps.length > 0 && this.#steps.every((s) => s.ok), steps: this.#steps,
+      ...this.#scenario, recordedAt: new Date().toISOString(), ok: this.#steps.length > 0 && this.#steps.every((s) => s.ok), steps: this.#steps, adjustments: this.#adjustments,
       requests: actors.flatMap((a) => a.requests), serverErrors: actors.flatMap((a) => a.serverErrors.map((e) => ({ actor: a.name, ...e }))),
       pageErrors: actors.flatMap((a) => a.pageErrors.map((e) => ({ actor: a.name, ...e }))), urls: [...new Set(actors.flatMap((a) => [...a.urls]))],
     };

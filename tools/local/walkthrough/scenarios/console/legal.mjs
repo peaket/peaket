@@ -1,7 +1,11 @@
 // 관제의 법정 조치와 감사, 그리고 처리함의 나머지 건(시드가 만든 건을 쓴다)
+import { BoxOffice, saleEndsAtMs, staffDevice } from '../../../flows/lib/box-office.mjs';
+import { requestEventChange } from '../../../flows/lib/event-change.mjs';
+import { simulatorOf, useSimulator } from '../../../flows/lib/payment.mjs';
 import { lit, URLS } from '../../../flows/lib/stage.mjs';
+import { waitUntilTime } from '../../../flows/lib/wait.mjs';
 import { untilNextCode } from '../../lib/actors.mjs';
-import { consoleActor, kstInput, soldShow, tag, WHO } from '../../lib/consoles.mjs';
+import { asAdmin, consoleActor, kstInput, ownShow, soldShow, tag, WHO } from '../../lib/consoles.mjs';
 import { reauthOnScreen } from '../../lib/console-ui.mjs';
 import { expectText } from '../../lib/expect.mjs';
 
@@ -15,7 +19,81 @@ async function openSeeded(ctx, p, kind) {
   await p.getByRole('region', { name: '건의 배정과 처리' }).or(p.getByText('이 건')).first().waitFor();
 }
 
+const MINUTE = 60_000;
+
+/** 이 흐름의 매표소에서 판 종이 표 두 장. 매표소는 온라인 판매가 끝나야 열려 10분 남짓 걸린다 */
+async function paperSale(ctx, title) {
+  const { stage, cleanup } = ctx;
+  const show = await ownShow(ctx, title, { schedule: { saleMs: 6 * MINUTE, entryAfterSaleMs: 60 * MINUTE } });
+  const simulator = simulatorOf(stage);
+  useSimulator(stage, ctx.recorder, show.eventId);
+  return asAdmin(ctx, WHO.partnerAdmin, (partner) =>
+    asAdmin(ctx, WHO.lead, async (commander) => {
+      // 기기를 거두는 일은 로그아웃하기 전에 한다
+      const devices = [];
+      const booth = { stage, partner, commander, event: show, gateZone: '동문', cleanup: (run) => devices.push(run) };
+      try {
+        const lead = await staffDevice({ ...booth, role: 'gate_lead' });
+        const seller = await staffDevice({ ...booth, role: 'box_office' });
+        await partner.client.call('매표소 켜기', `PUT /v1/partner/events/${show.eventId}/box-office`, { body: { enabled: true } });
+        await waitUntilTime(saleEndsAtMs(show) + 1_000);
+        const office = new BoxOffice({ event: show, lead, seller, simulator });
+        await office.openWhenReady();
+        const seats = (await office.freeSeats()).slice(0, 2).map((s) => s.seatId);
+        const { sale, papers } = await office.sell(seats);
+        await requestEventChange(partner, show.eventId, { kind: 'POSTPONE', reason: '영상 촬영: 공연장 공사', newStartsAt: new Date(Date.parse(show.startsAt) + 14 * 86_400_000).toISOString() });
+        return { show, sale, papers };
+      } finally {
+        for (const run of devices.reverse()) await run();
+      }
+    }));
+}
+
 export default [
+  {
+    id: 'C49-paper-refund',
+    app: 'console',
+    title: '매표소에서 종이 표를 산 손님에게 공연이 미뤄져 산 카드로 돌려준다',
+    async run(ctx) {
+      const { recorder, stage } = ctx;
+      const { show, sale, papers } = await paperSale(ctx, '종이 표 환급');
+      const judge = await consoleActor(ctx, '총괄 책임자', WHO.lead);
+      const approver = await consoleActor(ctx, '다른 총괄 책임자', WHO.otherLead);
+      const agent = await consoleActor(ctx, 'CS 담당자', WHO.csAgent);
+      const [{ id: requestId }] = stage.rows('ops', `select id from event_cancellation_request where event_id = ${lit(show.eventId)} order by requested_at desc limit 1`);
+      const url = `${URLS.console}/cancellations/${requestId}`;
+      await recorder.step(judge, '총괄 책임자가 공연이 미뤄진 책임을 판정한다', async (p) => {
+        await p.goto(url);
+        await p.getByRole('radio', { name: '주최 측 귀책' }).check();
+        await p.getByLabel(/판정 사유/).fill('공사 일정을 확인함');
+        await p.getByLabel(/팬 통지 사유/).fill('공연장 사정으로 날짜를 바꿉니다');
+        await p.getByRole('button', { name: /판정 저장/ }).click();
+        await expectText(p, /판정을 저장하고 미리보기를 계산했습니다/);
+      }, { covers: ['console.cancel.judge'] });
+      await untilNextCode(stage, WHO.otherLead);
+      await recorder.step(approver, '다른 총괄 책임자가 다시 인증하고 연기를 확정한다', async (p) => {
+        await p.goto(url);
+        await p.getByRole('button', { name: /^확정/ }).click();
+        await p.getByRole('button', { name: '다시 인증하고 확정합니다' }).click();
+        await reauthOnScreen(p, stage, WHO.otherLead);
+        await expectText(p, /확정했습니다/, { timeoutMs: 30_000 });
+      }, { covers: ['console.cancel.approve'] });
+      await recorder.step(agent, '손님이 가져온 종이 표의 번호로 표를 찾는다', async (p) => {
+        await p.goto(`${URLS.console}/cs/inbox`);
+        const panel = p.getByRole('region', { name: '종이 표 접수' });
+        await panel.getByLabel('표 번호').fill(papers[0].ticketId);
+        await panel.getByRole('button', { name: '표 찾기' }).click();
+        await expectText(panel, '2장');
+      }, { covers: ['console.cs.paper'] });
+      await recorder.step(agent, '카드 영수증의 금액과 시각을 맞춰 보고 산 카드로 전액 돌려준다', async (p) => {
+        const panel = p.getByRole('region', { name: '종이 표 접수' });
+        await panel.getByLabel('영수증의 결제 금액').fill(String(sale.amount));
+        await panel.getByLabel('영수증의 결제 시각').fill(kstInput(Date.parse(sale.soldAt)));
+        await panel.getByRole('button', { name: '산 카드로 전액 환불' }).click();
+        await panel.getByRole('button', { name: '산 카드로 전액 환불' }).waitFor({ state: 'detached', timeout: 30_000 });
+      }, { covers: ['console.cs.paper'] });
+    },
+  },
   {
     id: 'C25-more-cases',
     app: 'console',

@@ -133,8 +133,9 @@ export default [
         await send(p);
       }, { covers: ['console.cmd.spread', 'console.cmd.degraded'] });
       await untilNextCode(stage, WHO.lead);
-      await recorder.step(lead, '총괄 책임자가 승인한다', async (p) => {
-        await openMine(p, ctx, marker);
+      await recorder.step(lead, '총괄 책임자의 화면에 승인 요청이 떠서 바로 열어 승인한다', async (p) => {
+        await p.getByRole('alert', { name: '새 승인 요청' }).getByRole('button', { name: '검토하기' }).click();
+        await card(p).waitFor();
         await card(p).getByRole('button', { name: '승인', exact: true }).click();
         await reauthOnScreen(p, stage, WHO.lead);
         await card(p).getByRole('button', { name: /되돌리기|해제/ }).waitFor({ timeout: 45_000 });

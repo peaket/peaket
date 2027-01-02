@@ -88,6 +88,8 @@ export default [
         await p.goto(`${PRODUCTS}/orders`);
         await p.getByLabel('기간').selectOption({ label: '최근 90일' });
         await p.getByRole('group', { name: '굿즈 주문 요약' }).waitFor();
+        await p.getByRole('img', { name: /^일자별 주문 그래프/ }).waitFor();
+        await p.getByRole('button', { name: '표로 보기' }).click();
         await p.getByLabel('공연', { exact: true }).selectOption({ label: show.title });
         await expectText(p, '이 공연에서 현장 수령하는 주문만 셉니다');
       }, { covers: ['partner.product.orders'] });
@@ -217,7 +219,7 @@ export default [
         })).body);
       const fan = await createFan(stage, 'video');
       const order = await orderPickup(fan, [{ productId: product.productId, quantity: 1 }], product.pickupSlots[0].pickupSlotId);
-      await payMerch({ stage, results: { adjusted() {} }, simulator: simulatorOf(stage), fan, orderId: order.orderId });
+      await payMerch({ stage, results: recorder, simulator: simulatorOf(stage), fan, orderId: order.orderId });
       const voucherToken = (await shopOrder(fan, order.orderId)).pickupVoucher.code;
       const a = await consoleActor(ctx, '현장 부스 담당', WHO.partnerMember);
       await recorder.step(a, '모르는 교환권은 받지 않는다', async (p) => {

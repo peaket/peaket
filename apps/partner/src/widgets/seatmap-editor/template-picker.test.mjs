@@ -46,3 +46,22 @@ test('ET-10 ② 정말 0개일 때만 없다고 한다', async (t) => {
   assert.equal(alertsShown(s), '');
   assert.equal(buttons(s, /다시/).length, 0);
 });
+
+test('SCR-022-template 고른 템플릿의 이름을 에디터에 넘겨, 무엇으로 시작했고 무엇을 고칠지 알린다', async (t) => {
+  const LAYOUT = { canvas: { width: 100, height: 100 }, sections: [{ sectionId: '1', name: 'A', shape: { kind: 'POLYGON', points: [[0, 0], [90, 0], [90, 90]] }, seats: [] }] };
+  const names = [];
+  const s = await open(t, {
+    pathname: `/events/${PRODUCTION}/seatmap`,
+    server: consoleServer({ [TEMPLATES]: ok({ items: [HALL] }), [`GET /v1/partner/seatmap-templates/${HALL.templateId}`]: ok({ ...HALL, layout: LAYOUT }), [`POST /v1/partner/productions/${PRODUCTION}/seatmap`]: ok(LAYOUT) }),
+    screen: async (load) => {
+      const { partnerQueryClient } = await load('shared/api/query-client.ts');
+      const { TemplatePicker } = await load('widgets/seatmap-editor/ui/TemplatePicker.tsx');
+      return createElement(QueryClientProvider, { client: partnerQueryClient() }, createElement('main', null, createElement(TemplatePicker, { productionId: PRODUCTION, onClose() {}, onCreated: (_layout, _etag, name) => names.push(name) })));
+    },
+  });
+  await says(s, HALL.name);
+  await press(s, new RegExp(HALL.name.replace(/[()]/g, '\\$&')));
+  await press(s, '이 템플릿으로 만들기');
+  await s.until(() => names.length > 0, '만들기');
+  assert.deepEqual(names, [HALL.name]);
+});
