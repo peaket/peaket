@@ -1,5 +1,7 @@
 // 파트너와 관제 흐름이 함께 쓰는 준비. 영상이 보이려는 기능은 여기서 하지 않는다(화면에서 누른다).
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { loginAdmin, signOutAdmin } from '../../flows/lib/admin.mjs';
 import { createSellableEvent, publishedSeats, scheduleOf, waitForOpen } from '../../flows/lib/event.mjs';
 import { createFan } from '../../flows/lib/fan.mjs';
@@ -20,6 +22,9 @@ export const WHO = Object.freeze({
   csAgent: 'v-cs-agent',
   viewer: 'v-viewer',
 });
+
+/** 서버 폴더의 로컬 도구(tools/local/dev-*.mjs). 일부러 상황을 만든다(ADR-0728) */
+export const localTool = ({ stage }, script, ...args) => execFileSync(process.execPath, [join(stage.serverRoot, 'tools', 'local', script), ...args], { cwd: stage.serverRoot, stdio: 'ignore' });
 
 export const tag = () => Date.now().toString(36).slice(-5);
 /** 화면의 시각 칸(datetime-local)에 넣는 한국 시각 */

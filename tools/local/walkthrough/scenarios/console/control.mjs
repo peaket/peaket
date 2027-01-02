@@ -1,7 +1,9 @@
 // 관제의 공연 운영: 대시보드, 운영 명령, 인시던트, 결정 기록
+import { waitForOpen } from '../../../flows/lib/event.mjs';
+import { createFan } from '../../../flows/lib/fan.mjs';
 import { lit, URLS } from '../../../flows/lib/stage.mjs';
 import { untilNextCode } from '../../lib/actors.mjs';
-import { consoleActor, ownShow, revertLeftovers, soldShow, tag, WHO } from '../../lib/consoles.mjs';
+import { consoleActor, localTool, ownShow, revertLeftovers, soldShow, tag, WHO } from '../../lib/consoles.mjs';
 import { reauthOnScreen } from '../../lib/console-ui.mjs';
 import { expectText } from '../../lib/expect.mjs';
 
@@ -83,6 +85,40 @@ export default [
         await p.getByLabel('대체 결제사(선택)').selectOption({ index: 2 });
         await expectText(p, '판매 시작 10분 전부터 60분 뒤까지는 바꿀 수 없습니다.');
       }, { covers: ['console.cmd.pg-config'] });
+    },
+  },
+  {
+    // 경보는 회차를 가리지 않아 판매 중인 다른 회차의 인원도 줄인다. 다른 촬영이 없을 때 찍는다
+    id: 'C52-target-cut',
+    app: 'console',
+    title: '소진 경보가 울리면 시스템이 들일 사람 수를 줄이고, 운영자가 다시 정한다',
+    waitsFor: '소진 경보를 울리는 도구(dev-slo-burn.mjs)와 `dev-stack.mjs up --auto-admission`으로 켠 서버',
+    async run(ctx) {
+      const { recorder, stage } = ctx;
+      const marker = `영상 촬영 ${tag()}`;
+      const show = await ownShow(ctx, '소진 경보');
+      revertLeftovers(ctx, WHO.operator, marker);
+      // 자동 조절은 판매가 열린 회차만 본다
+      await waitForOpen((await createFan(stage, 'video')).client, show);
+      const a = await consoleActor(ctx, '관제 운영자', WHO.operator);
+      const cut = (p) => p.getByRole('status', { name: '정한 인원이 줄었음' });
+      await recorder.step(a, '동시에 예매할 사람 수를 1,500명으로 정한다', async (p) => {
+        await p.goto(commandsFor(show));
+        await pick(p, /^1 동시 예매 인원/, `${marker}: 결제가 여유 있다`);
+        await p.getByLabel(/새 동시 예매 인원/).fill('1500');
+        await send(p);
+        await expectText(card(p), /1,500/);
+      }, { covers: ['console.cmd.target'] });
+      ctx.cleanup(async () => localTool(ctx, 'dev-slo-burn.mjs', 'off'));
+      localTool(ctx, 'dev-slo-burn.mjs', 'on');
+      await recorder.step(a, '좌석 잡기가 실패해 소진 경보가 울리자, 시스템이 인원을 줄였다고 알린다', async (p) => {
+        await cut(p).waitFor({ timeout: 90_000 });
+        await expectText(cut(p), /1,500명 → 1,000명/);
+      }, { covers: ['console.cmd.target-cut'] });
+      await recorder.step(a, '그 자리에서 인원을 다시 정하는 판을 연다', async (p) => {
+        await cut(p).getByRole('button', { name: '인원 다시 정하기' }).click();
+        await p.getByLabel(/새 동시 예매 인원/).waitFor();
+      }, { covers: ['console.cmd.target-cut'] });
     },
   },
   {

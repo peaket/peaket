@@ -143,19 +143,25 @@ export function waitForPayment(fan, orderId, { until = SETTLED_PAYMENTS } = {}) 
   );
 }
 
-/**
- * 홀드한 좌석을 결제까지 끝낸다. 회차의 결제사는 먼저 흉내로 바꿔 둔다(payment.mjs의 useSimulator)
- * @param {{ session: PurchaseSession, simulator: ReturnType<typeof import('./payment.mjs').simulatorOf>, holdId: string }} o
- */
-export async function payForHold({ session, simulator, holdId }) {
+/** 홀드한 좌석의 결제를 보낸다. 결과는 기다리지 않는다 */
+export async function submitPayment({ session, simulator, holdId }) {
   const order = await session.order(holdId);
   const attempt = await session.startPayment(order.orderId);
   if (attempt.pg !== 'SIMULATOR') throw new Error(`이 회차의 결제사가 흉내가 아닙니다(${attempt.pg}). useSimulator를 먼저 부릅니다`);
   const { amount } = attempt.checkout;
   const { paymentKey } = await simulator.authenticate(order.orderId, amount);
   await session.acceptPayment(order.orderId, { paymentKey, amount, attemptId: attempt.attemptId });
-  const payment = await waitForPayment(session.fan, order.orderId);
-  return { orderId: order.orderId, bookingNumber: order.bookingNumber, amount, paymentKey, status: payment.status };
+  return { orderId: order.orderId, bookingNumber: order.bookingNumber, amount, paymentKey };
+}
+
+/**
+ * 홀드한 좌석을 결제까지 끝낸다. 회차의 결제사는 먼저 흉내로 바꿔 둔다(payment.mjs의 useSimulator)
+ * @param {{ session: PurchaseSession, simulator: ReturnType<typeof import('./payment.mjs').simulatorOf>, holdId: string }} o
+ */
+export async function payForHold({ session, simulator, holdId }) {
+  const sent = await submitPayment({ session, simulator, holdId });
+  const payment = await waitForPayment(session.fan, sent.orderId);
+  return { ...sent, status: payment.status };
 }
 
 /** 그 회차의 월렛 표가 count장이 될 때까지 기다린다 */

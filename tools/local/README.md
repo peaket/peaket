@@ -124,6 +124,7 @@ node --test "tools/local/*.test.mjs"
 | `dev-prometheus.mjs` | 호스트 개발 스택의 Prometheus(지표 저장소). 긁을 서비스와 기록 규칙 설정, 컨테이너 인자. 관제 대시보드의 그래프가 읽는다. `dev-stack.mjs`가 부른다 |
 | `dev-readiness.mjs` | 관제의 T-30분 점검이 읽는 값 가운데 서비스가 내지 않는 것(저장소, 화면 셋, 동결 창, 다시 굽는 서비스 수, 경보 받는 곳)을 15초마다 재서 낸다(ADR-0677). `dev-stack.mjs`가 부른다 |
 | `dev-traffic.mjs` | 로컬 서버에 예매하러 온 사람을 흉내 내 보낸다(진입 → 입장 → 좌석 홀드 → 놓기 → 나가기). 관제 대시보드의 그래프가 움직이는 것을 볼 때 쓴다. 결제는 하지 않고, 1초 20명까지만 보낸다(ADR-0655) |
+| `dev-slo-burn.mjs`·`dev-ticket-issue.mjs` | 소진 경보 울리기, 회차 하나의 발권 거절하기. 쓰는 법은 아래 '호스트 개발 스택'에 있다(ADR-0728) |
 | `access-log-jobs.mjs` | 법정 접속기록 5분 대조·일 해시 앵커·하루 사본 내보내기/복원(기능 F-01-8, V-T21~V-T23). `--reconcile`은 인자 대신 `--clickhouse`·`--envoy`로 실제 행 수와 원천 요청 수를 읽고, 원천 0은 종료 1, 빈 `seq`만 경보로 세며 중복은 세지 않는다. `--anchor`는 ClickHouse·앵커 파일을 읽어 원천·적재·파일 행 수·SHA-256을 견주고, `--copy`/`--restore`는 ClickHouse HTTP의 Parquet 결과를 S3 호환 서버(Object Lock)에 올리고 다시 넣는다. `--purge`는 3개월이 지난 하루 파티션을 `DROP PARTITION`으로 지우고 `ACCESS_LOG_PARTITION_PURGE`(PLANNED·DROPPED·FAILED)를, `--admin-copy`는 관리 계정 줄만 `ADMIN_ACCESS_LOG`로, `--reapply`는 스냅샷 뒤 파기 기록의 날짜를 다시 지운다(기능 F-02-4, OPS-330). T3(2026-12-02)부터 `--reconcile`·`--anchor`·`--copy`·`--restore`도 `--metrics <파일>`로 Pushgateway에 밀 지표를 쓰고, Object Lock PUT에는 `Content-MD5`를 붙인다 |
 | `observability.test.mjs` | 대시보드 생성기, Prometheus·Grafana 매니페스트(다이제스트·권한·익명 보기·클러스터 안 주소), 차트의 수집 주석 시험 |
 | `e2e/observability.e2e.mjs` | 실제 kind에서 수집·대시보드 조회 식·Grafana 익명 보기를 봅니다 |
@@ -181,6 +182,10 @@ node tools/local/dev-stack.mjs status
 - realtime-gw(좌석 실시간)는 팬 게이트웨이 대역(4010)이 `/v1/events/{eventId}/seats/stream`을 넘겨 붙는다. 좌석 화면은 전체 보기에서는 구독하지 않고, 확대해 구역이 크게 보일 때만 변경을 받는다.
 - 관제의 T-30분 점검을 진행(Go)까지 보려면 30분 안에 열리는 회차를 고르고, 화면까지 켠 채(`--no-frontends` 없이) 동결 창을 계산하는 `freeze-calendar`를 한 번 빌드해 둔다. 대기실·공연 상세·결제 화면은 오픈 앞뒤 한 시간에만 열어 본다. 클라우드 네 항목은 로컬에서 '이 환경에 없음'이고 판정에 들지 않는다.
 - 관제 대시보드의 그래프는 지표 저장소(Prometheus, 컨테이너 `peaket-dev-prometheus`, 메모리 512MB까지)에서 읽는다. 서비스의 관리 포트를 5초마다 읽어 하루치를 볼륨 `peaket-dev-prometheus-data`에 쌓는다. Redis·Kafka·서버의 내보내기 도구는 없어 '포화도 요약'은 이벤트 루프만 값이 나온다. 요청이 없으면 그래프가 0이므로 `node tools/local/dev-traffic.mjs --rate 3 --minutes 10`으로 움직이게 한다. 결제 그래프는 화면에서 직접 결제해야 움직인다.
+- 소진 경보로 인원이 줄어드는 것(SCR-030): 서버를 `node tools/local/dev-stack.mjs up --auto-admission`으로 켠 뒤, 판매 중인 회차의 동시 예매 인원을 정하고 `node tools/local/dev-slo-burn.mjs on`을 돌린다. 20초쯤 뒤 운영 명령 화면에 인원이 줄었다는 안내가 나온다. 좌석 잡기 실패 지표만 1분 동안 늘려 내고, 판단하는 규칙과 줄이는 일은 운영과 같다.
+  - 경보는 회차를 가리지 않는다. 판매 중인 다른 회차의 인원도 함께 줄고, 관제의 남은 허용 실패가 70분 동안 낮게 보인다. 줄어든 회차는 `--auto-admission` 없이 다시 켜도 '자동 증액 멈춤'으로 남는다.
+  - 자동 입장 조절은 이 선택지를 붙일 때만 켠다. 켜면 PC가 느릴 때 시연 중에 입장 수가 저절로 줄어든다(ADR-0728).
+- 돈은 냈는데 표가 나오지 않은 주문(SCR-045): `node tools/local/dev-ticket-issue.mjs <회차 ID> refuse` 뒤 그 회차의 표를 사면 몇 초 안에 CS 처리함에 미발권 건이 열린다. `normal`로 되돌리고 건에서 [다시 발권]을 누르면 표가 나온다. 구매 서버와 티켓 서버 사이의 중계(포트 25065)가 그 회차의 발권 요청에만 거절을 답한다.
 - 파트너 판매 현황은 실시간 집계 저장소(ClickHouse, 컨테이너 `peaket-dev-clickhouse`, 메모리 1.5GB까지)에서 읽는다. 표와 사용자는 운영과 같은 SQL(`data/clickhouse/`)로 `up`마다 맞추고, 자료는 볼륨 `peaket-dev-clickhouse-data`에 남는다. 비밀번호는 다른 로컬 비밀과 같은 `secrets.json`의 `clickhousePassword`다.
   - 대기 인원과 대기열 진입 수는 ops-rt가 Kafka에서 읽어 싣는다. `up`이 순번 기록을 지운 회차는 이 누적도 함께 0으로 돌린다.
   - 판매 좌석과 결제 금액도 운영과 같이 ops-rt가 Kafka의 사건(`trade.seats`·`trade.payments`)에서 싣는다(ADR-0645). 표를 사면 몇 초 안에 바뀐다. 판매 대상 좌석 수만 `dev-stack.mjs`가 20초마다 core DB에서 읽어 싣는다(`dev-clickhouse.mjs`). 좌석 수 파일을 쓰는 코드가 아직 없어 로컬에만 있는 길이다.

@@ -2,7 +2,7 @@
 // 호스트 개발 스택(2026-12-18): Docker는 PostgreSQL·Valkey·Kafka·ClickHouse·Prometheus만 띄우고, 서비스는 호스트 Node로 실행해
 // 서비스 src/를 고치면 감지해서 그 서비스만 tsc로 다시 굽고 재시작한다. kind/데모 이미지 재빌드는 쓰지 않는다.
 // 데이터는 `.cache/peaket-dev/snapshot/`에 한 번 떠 둔 시드 스냅샷을 쓴다. 없으면 로컬 kind 데모 무대에서 `snapshot`으로 만든다.
-// 쓰는 법(저장소 뿌리): node tools/local/dev-stack.mjs up [--no-frontends] [--solapi-sim] | down [--all] | reset | snapshot | status
+// 쓰는 법(저장소 뿌리): node tools/local/dev-stack.mjs up [--no-frontends] [--solapi-sim] [--auto-admission] | down [--all] | reset | snapshot | status
 import { randomBytes } from 'node:crypto';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -19,6 +19,8 @@ import { faultsFileOf, readFaults } from './dev-nogo.mjs';
 import { preparePrometheus, PROMETHEUS_VOLUME } from './dev-prometheus.mjs';
 import { readinessMeasures, startReadinessExporter, withFaults } from './dev-readiness.mjs';
 import { auditEnv, blockListEnv, errorsEnv, fileStorageEnv, LOCAL_HOLIDAYS, LOCAL_VAPID_PUBLIC_KEY, localKey, localTrustRules, SCANNED_BUCKETS } from './dev-settings.mjs';
+import { burnFileOf, startBurnExporter } from './dev-slo-burn.mjs';
+import { readRefusedEvents, refusedEventsFileOf, startTicketRelay } from './dev-ticket-issue.mjs';
 import { closeEnv, DBT_INSTALL, dbtBin, grantReaders, ingestEnv, keepClosing } from './dev-warehouse.mjs';
 import { openStage } from './flows/lib/stage.mjs';
 import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, localTossPayoutEnv, localVirtualAccountEnv, parsePgSecrets, PORTONE_KEYS, PORTONE_PROVIDERS_KEY, portoneTestKeys } from './local-pg.mjs';
@@ -69,6 +71,7 @@ const P = Object.freeze({
   opsMgmt: 29468,
   opsAlertInbox: 28091,
   readinessMetrics: 29482,
+  burnMetrics: 29483,
   paymentRelayMgmt: 29469,
   coreRelayMgmt: 29473,
   opsRelayMgmt: 29480,
@@ -85,6 +88,7 @@ const P = Object.freeze({
   admissionControl: 25062,
   purchaseControl: 25063,
   paymentControl: 25064,
+  ticketRelay: 25065,
   seatmapGrpc: 25057,
   imageGrpc: 25056,
   gatewayWeb: 4010,
@@ -128,7 +132,7 @@ const BIN = Object.freeze({
 });
 
 const usage = () => {
-  console.error('쓰는 법: node tools/local/dev-stack.mjs up [--no-frontends] [--solapi-sim] | down [--all] | reset | snapshot | status');
+  console.error('쓰는 법: node tools/local/dev-stack.mjs up [--no-frontends] [--solapi-sim] [--auto-admission] | down [--all] | reset | snapshot | status');
   process.exit(2);
 };
 
@@ -496,6 +500,7 @@ const METRIC_TARGETS = Object.freeze({
   'realtime-gw': P.realtimeMgmt,
   'inv-ingest': P.invIngestMgmt,
   'dev-readiness': P.readinessMetrics,
+  'dev-slo-burn': P.burnMetrics,
 });
 
 /** 관제 그래프의 지표 저장소를 띄운다. 긁을 대상과 규칙이 바뀌었을 수 있어 컨테이너는 늘 새로 만들고, 쌓은 값은 볼륨에 남는다 */
@@ -858,7 +863,7 @@ function ensureDirs(secretsMod) {
 
 // ---------- 환경값 ----------
 
-function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false } = {}) {
+function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false, autoAdmission = false } = {}) {
   const { keys, secret } = secretsMod;
   const tossReady = tossTestKeysReady(pgSecrets);
   const schemaIds = join(DEV, 'schema-ids.json');
@@ -1029,7 +1034,8 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
     };
     // 매표소 요청의 기기 증명은 스캐너 앱이 부른 주소로 견준다(ADR-0648)
     purchase.PEAKET_SCANNER_API_ORIGIN = `http://localhost:${P.scanner}`;
-    purchase.PEAKET_TICKET_GRPC_ADDR = `127.0.0.1:${P.ticketGrpc}`;
+    // 발권 거절 도구가 이 사이에 선다(dev-ticket-issue.mjs)
+    purchase.PEAKET_TICKET_GRPC_ADDR = `127.0.0.1:${P.ticketRelay}`;
     const ticket = {
       ...common,
       ...adaptEnv(secret('demo-ticket')),
@@ -1134,6 +1140,8 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       PEAKET_KAFKA_AUTH: 'plaintext',
       PEAKET_BATCH_RESULT_DIR: join(DEV, 'batch-results'),
       PEAKET_QUEUE_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
+      // 자동 입장 조절은 시연 중에 입장 수가 저절로 바뀌어 평소에는 끈다(ADR-0728). 소진 경보로 줄어드는 것을 볼 때만 켠다(dev-slo-burn.mjs)
+      ...(autoAdmission ? { PEAKET_PROMETHEUS_URL: PROMETHEUS_URL } : {}),
       PEAKET_INTERNAL_TOKEN: internalToken,
     };
     const queue = {
@@ -1711,7 +1719,8 @@ async function addLocalAccounts(identityEnv) {
 async function up(argv) {
   const noFrontends = argv.includes('--no-frontends');
   const solapiSim = argv.includes('--solapi-sim');
-  const unknown = argv.filter((x) => x !== '--no-frontends' && x !== '--solapi-sim');
+  const autoAdmission = argv.includes('--auto-admission');
+  const unknown = argv.filter((x) => !['--no-frontends', '--solapi-sim', '--auto-admission'].includes(x));
   if (unknown.length) throw new Error(`up의 모르는 인자: ${unknown.join(', ')}`);
   mkdirSync(DEV, { recursive: true });
   const staleStacks = stopOtherStacks();
@@ -1775,7 +1784,7 @@ async function up(argv) {
   await writeEventDates(EVENT_DATES_FILE, queryCore);
   await seedInvestigationData(clickhouse, secretsMod.keys.clickhousePassword);
 
-  const envs = await buildEnvs(secretsMod, pgSecrets, { solapiSim });
+  const envs = await buildEnvs(secretsMod, pgSecrets, { solapiSim, autoAdmission });
   mkdirSync(join(DEV, 'env'), { recursive: true });
   for (const [name, env] of Object.entries(envs)) writeFileSync(join(DEV, 'env', `${name}.json`), JSON.stringify(env, null, 2), { mode: 0o600 });
   await addLocalAccounts(envs.identity);
@@ -1783,6 +1792,8 @@ async function up(argv) {
   mkdirSync(LOGS, { recursive: true });
   keepEventDates(EVENT_DATES_FILE, queryCore, (message) => console.warn(`[dev-stack] ${message}`));
   console.log('서비스를 호스트에서 watch 모드로 띄운다');
+  startBurnExporter({ port: P.burnMetrics, file: burnFileOf(ROOT) });
+  startTicketRelay({ port: P.ticketRelay, upstream: `http://127.0.0.1:${P.ticketGrpc}`, refused: () => readRefusedEvents(refusedEventsFileOf(ROOT)) });
   try {
     buildServices(envs);
     startEdge(envs, !noFrontends);
