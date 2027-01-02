@@ -14,7 +14,7 @@ export type PostReviewActionResult =
   | { kind: 'blocked'; reason: string }
   | { kind: 'invalid' };
 
-type Problemish = { status?: unknown; type?: unknown; detail?: unknown };
+type Problemish = { status?: unknown; type?: unknown };
 
 export function postReviewProblemOf(e: unknown): Extract<PostReviewActionResult, { kind: 'problem' }> {
   const p = (typeof e === 'object' && e !== null ? e : {}) as Problemish;
@@ -24,7 +24,7 @@ export function postReviewProblemOf(e: unknown): Extract<PostReviewActionResult,
     kind: 'problem',
     status,
     type,
-    message: postReviewProblemMessage({ status, type, ...(typeof p.detail === 'string' ? { detail: p.detail } : {}) }),
+    message: postReviewProblemMessage({ status, type }),
   };
 }
 

@@ -23,6 +23,7 @@ import { deriveLoginKeys, idempotencyKeyOf } from './keys.ts';
 import { OidcProviders } from './oidc.ts';
 import { createProviderGuard, tokenExchangeOnly, type ProviderGuardOptions } from './provider-guard.ts';
 import { isProvider, type Provider } from './providers.ts';
+import { problemResponse } from '../../../shared/api/problem-response.ts';
 import { REAUTH_PROBLEM, type ReauthResult, requestReauthToken } from './reauth-result.ts';
 import { reauthPrompt } from './reauth-strength.ts';
 import { safeReturnTo } from './return-to.ts';
@@ -61,8 +62,6 @@ function respond(status: number, body: string | null, cookies: string[] = [], he
   return new Response(body, { status, headers: h });
 }
 const redirect = (to: string, cookies: string[] = []) => respond(303, null, cookies, { location: to });
-
-const problem = (p: { status: number; type: string; title: string }, cookies: string[]) => respond(p.status, JSON.stringify({ type: p.type, title: p.title }), cookies, { 'content-type': 'application/problem+json' });
 
 async function formOf(req: Request): Promise<URLSearchParams> {
   const type = req.headers.get('content-type') ?? '';
@@ -132,8 +131,8 @@ export function createStaffLogin(config: SocialLoginConfig, deps: StaffLoginDeps
     if (!sameOrigin(req)) return respond(403, '다른 출처의 요청입니다');
     const r = unseal<ReauthResult>(reauthKeys, STAFF_REAUTH_COOKIE, cookieOf(req, STAFF_REAUTH_COOKIE), now());
     const clear = [clearStaffReauthCookie()];
-    if (!r) return problem(REAUTH_PROBLEM.missing, clear);
-    if ('error' in r) return problem(REAUTH_PROBLEM[r.error], clear);
+    if (!r) return problemResponse(REAUTH_PROBLEM.missing, clear);
+    if ('error' in r) return problemResponse(REAUTH_PROBLEM[r.error], clear);
     return respond(200, JSON.stringify({ reauthToken: r.token, provider: r.provider, strength: r.strength, expiresAt: r.expiresAt }), clear, { 'content-type': 'application/json' });
   }
 

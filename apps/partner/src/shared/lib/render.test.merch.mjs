@@ -92,7 +92,7 @@ export const IN_PROGRESS = status(409, 'idempotency-request-in-progress', SOON);
 export const REUSED = status(422, 'idempotency-key-reused');
 export const STALE = status(412, 'precondition-failed');
 export const NO_VOUCHER_KEY = status(503, 'voucher-unavailable', SOON);
-export const badFile = (detail) => status(422, 'merch-shipment-import-invalid', {}, { detail });
+export const badFile = (reason) => status(422, 'merch-shipment-import-invalid', {}, { reason });
 export const TOO_LARGE = status(413, 'payload-too-large');
 /** 공용 가드의 역할 거절에는 이름이 없다(packages/platform auth.ts) */
 export const FORBIDDEN = status(403);
@@ -142,13 +142,13 @@ function parseShipments(bytes) {
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
-    return { refused: badFile('UTF-8이 아닙니다') };
+    return { refused: badFile('ENCODING') };
   }
   const lines = text.replace(/^\uFEFF/, '').split('\n').map((l) => l.replace(/\r$/, ''));
   const head = lines[0].split(',').map((c) => c.trim()).join();
   const isTemplate = head === 'itemId,carrier,trackingNo,orderNumber';
   const byOrder = head === 'orderNumber,carrier,trackingNo';
-  if (!isTemplate && !byOrder && head !== 'itemId,carrier,trackingNo') return { refused: badFile('머리 줄이 orderNumber,carrier,trackingNo가 아닙니다') };
+  if (!isTemplate && !byOrder && head !== 'itemId,carrier,trackingNo') return { refused: badFile('HEADER') };
   const seen = new Set();
   const rows = [];
   for (const [i, line] of lines.entries()) {
@@ -161,7 +161,7 @@ function parseShipments(bytes) {
     if (!wrong) seen.add(item);
     rows.push({ row: i + 1, itemId: item, carrier, trackingNo, reason });
   }
-  return rows.length > 5000 ? { refused: badFile('5000행을 넘습니다') } : { rows, byOrder };
+  return rows.length > 5000 ? { refused: badFile('TOO_MANY_ROWS') } : { rows, byOrder };
 }
 
 /**

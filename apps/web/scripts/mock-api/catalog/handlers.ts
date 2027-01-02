@@ -31,11 +31,11 @@ const SEARCH_MAX_RESULTS = 1000;
 const QUERY_MAX_LENGTH = 50;
 
 const problem = problemsFrom({
-  'not-found': [404, '찾을 수 없습니다'],
-  'event-suspended': [410, '판매가 중지된 공연입니다'],
-  'dependency-unavailable': [503, '잠시 후 다시 시도해 주세요', 1],
-  'validation-failed': [400, '요청 값이 맞지 않습니다'],
-  'query-too-short': [400, '검색어가 짧습니다'],
+  'not-found': null,
+  'event-suspended': null,
+  'dependency-unavailable': 1,
+  'validation-failed': null,
+  'query-too-short': null,
 });
 const notFound = () => plainProblem(404, 'Not Found');
 

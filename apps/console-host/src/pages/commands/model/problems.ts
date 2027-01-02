@@ -1,12 +1,12 @@
 // 명령 요청의 문제 응답 → 우리 글(F-03-4). 서버 title·detail 원문은 보이지 않는다(docs/frontend.md §4.1 '오류 모양').
-// 예외: 422 command-out-of-range는 걸린 안전 한계(detail, 영문 식별자)를 우리 글로 바꿔 덧붙인다(openapi createOpsCommand 설명).
+// 예외: 422 command-out-of-range는 걸린 안전 한계(확장 필드 limit, 영문 식별자)를 우리 글로 바꿔 덧붙인다(openapi createOpsCommand 설명).
 // 공통 403·500 글은 d5 §9.2, 재인증 글은 d5 §9.2 403 reauth-required.
 
 export interface CommandProblem {
   status: number;
   type: string;
-  title?: string;
-  detail?: string;
+  /** 걸린 안전 한계의 이름(422 command-out-of-range) */
+  limit?: unknown;
 }
 
 /** 걸린 안전 한계(ops-svc SAFETY_LIMITS와 접수 검사의 이름) → 어떻게 고칠지 */
@@ -53,7 +53,7 @@ export function commandProblemMessage(p: CommandProblem): string {
   if (status === 401) return '로그인이 만료되었습니다. 다시 로그인해 주세요';
   if (status === 404) return '명령을 찾을 수 없습니다. 목록을 새로 고쳐 주세요';
   if (status === 422 && type === 'command-out-of-range') {
-    const limit = LIMITS[p.detail ?? ''];
+    const limit = typeof p.limit === 'string' ? LIMITS[p.limit] : undefined;
     return `이 값은 안전 한계 밖입니다${limit ? `. ${limit}` : ''}`;
   }
   if (status === 422 && type === 'pg-fallback-same-provider') return '대체 결제사가 기본 결제사와 같은 회사를 거칩니다. 다른 결제사를 골라 주세요';

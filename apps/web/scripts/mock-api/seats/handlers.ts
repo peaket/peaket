@@ -12,8 +12,8 @@ export type SeatOptions = {
 export const SEAT_DEFAULTS: SeatOptions = { seatSnapshot: 'normal' };
 
 const problem = problemsFrom({
-  'admission-token-invalid': [401, '입장 토큰이 유효하지 않습니다'],
-  'seat-store-unavailable': [503, '잠시 후 다시 시도해 주세요', 1],
+  'admission-token-invalid': null,
+  'seat-store-unavailable': 1,
 });
 const FAILURES: Record<string, (() => Response) | undefined> = {
   expired: () => problem('admission-token-invalid'),

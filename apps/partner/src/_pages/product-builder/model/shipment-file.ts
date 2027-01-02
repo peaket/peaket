@@ -108,13 +108,15 @@ export function problemsOf(upload: ShipmentUpload, { failedRows }: ShipmentImpor
   return [...upload.problems, ...refused].sort((a, b) => a.lines[0]! - b.lines[0]!);
 }
 
-/** 서버가 파일을 물리친 까닭. 서버의 글을 그대로 보이지 않고 우리 글로 고른다 */
-function refusedFileText(detail = ''): string {
-  if (detail.includes('머리 줄')) return '파일의 머리 줄(첫 줄)이 맞지 않습니다. 양식을 내려받아 다시 적어 주세요.';
-  if (detail.includes('5000')) return '송장이 5,000행을 넘습니다. 여러 파일로 나눠 올려 주세요.';
-  if (detail.includes('UTF-8')) return UNREADABLE;
-  return '파일의 꼴이 맞지 않습니다. 양식을 내려받아 다시 적어 주세요.';
-}
+/** 서버가 파일을 물리친 까닭(확장 필드 reason)마다의 우리 글 */
+const FILE_REFUSALS: Record<string, string> = {
+  HEADER: '파일의 머리 줄(첫 줄)이 맞지 않습니다. 양식을 내려받아 다시 적어 주세요.',
+  TOO_MANY_ROWS: '송장이 5,000행을 넘습니다. 여러 파일로 나눠 올려 주세요.',
+  TOO_LARGE,
+  ENCODING: UNREADABLE,
+};
+const refusedFileText = (reason: unknown): string =>
+  (typeof reason === 'string' ? FILE_REFUSALS[reason] : undefined) ?? '파일의 꼴이 맞지 않습니다. 양식을 내려받아 다시 적어 주세요.';
 
 export function previewFailureText(e: unknown): string {
   return isAnswerLost(e) ? '파일을 확인하지 못했습니다. 아직 아무것도 등록하지 않았습니다. 다시 확인해 주세요.' : importFailureText(e);
@@ -125,5 +127,5 @@ export function importFailureText(e: unknown): string {
   if (isAnswerLost(e)) return '결과를 받지 못했습니다. 이미 등록됐을 수 있습니다. 같은 파일을 그대로 다시 보내면 두 번 등록되지 않고 결과를 받습니다.';
   if (isForbidden(e)) return '송장을 등록할 권한이 없습니다. 파트너 관리자에게 물어봐 주세요.';
   if (isProblem(e) && e.status === 413) return TOO_LARGE;
-  return refusedFileText(isProblem(e) ? e.detail : undefined);
+  return refusedFileText(isProblem(e) ? e.extensions?.reason : undefined);
 }

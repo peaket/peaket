@@ -135,7 +135,7 @@ function jwksReader(base) {
   };
 }
 
-const UNAUTHORIZED = '{"type":"https://peaket.example/problems/unauthorized","title":"로그인이 필요합니다","status":401}';
+const UNAUTHORIZED = '{"type":"about:blank","title":"Unauthorized","status":401}';
 
 /**
  * @param {Record<string, string | undefined>} env
@@ -183,7 +183,7 @@ export function partnerGateway(env = process.env) {
     const origin = req.headers.origin;
     if (origin !== undefined && !allowedOrigins.has(origin)) {
       if (req.method === 'OPTIONS' || UNSAFE.has((req.method ?? 'GET').toUpperCase())) {
-        problem(res, 403, '{"type":"https://peaket.example/problems/origin-forbidden","title":"허용되지 않은 출처입니다","status":403}');
+        problem(res, 403, '{"type":"about:blank","title":"Forbidden","status":403}');
         return;
       }
     }
@@ -209,7 +209,7 @@ export function partnerGateway(env = process.env) {
     const pathname = url.split('?')[0];
     const base = targetOf(pathname);
     if (!base) {
-      problem(res, 404, '{"type":"https://peaket.example/problems/not-found","title":"찾을 수 없습니다","status":404}');
+      problem(res, 404, '{"type":"about:blank","title":"Not Found","status":404}');
       return;
     }
     req.pause();
@@ -240,7 +240,7 @@ export function partnerGateway(env = process.env) {
           },
         );
         up.on('error', () => {
-          if (!res.headersSent) problem(res, 502, '{"type":"https://peaket.example/problems/upstream-unavailable","title":"파트너 API에 닿지 못했습니다","status":502}', cors);
+          if (!res.headersSent) problem(res, 502, '{"type":"about:blank","title":"Bad Gateway","status":502}', cors);
           else res.end();
         });
         res.on('close', () => up.destroy());

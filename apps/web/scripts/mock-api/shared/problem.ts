@@ -1,26 +1,27 @@
 // 문제 본문(application/problem+json, RFC 9457) 응답
 import { HttpResponse, type HttpResponseResolver, type PathParams } from 'msw';
+import { PROBLEM_TYPE_BASE, PROBLEM_TYPES, type ProblemType } from '@peaket/api-client/problem-types';
 import { Rejection } from './rejection.ts';
 
 type Init = { status: number; title: string; headers?: Record<string, string>; detail?: Record<string, unknown> };
-/** 오류 이름 → [상태 코드, 제목, Retry-After 초]. 이름은 계약의 오류 목록에 있는 것만 쓴다 */
-export type ProblemTable = Record<string, readonly [status: number, title: string, retryAfter?: number]>;
-
-export const badRequest = () => respond('about:blank', { status: 400, title: 'Bad Request' });
+/** 요청 검사 실패. 실제 서버는 틀린 칸(errors)도 함께 준다 */
+export const badRequest = () => respond(`${PROBLEM_TYPE_BASE}validation-failed`, PROBLEM_TYPES['validation-failed']);
 export const unauthorized = () => respond('about:blank', { status: 401, title: 'Unauthorized' });
 /** 이름 없는 문제 */
 export const plainProblem = (status: number, title: string, headers?: Record<string, string>) => respond('about:blank', { status, title, headers });
 
-/** 표에 있는 문제를 이름으로 답하는 함수를 만든다 */
-export function problemsFrom(table: ProblemTable) {
+/**
+ * 이 기능이 내는 문제를 이름으로 답하는 함수를 만든다. 상태 코드와 제목은 계약의 오류 목록에서 온다.
+ * names의 값은 Retry-After 초이고, 없는 문제는 null이다
+ */
+export function problemsFrom(names: Partial<Record<ProblemType, number | null>>) {
   return (name: string, detail?: Record<string, unknown>, retryAfterOverride?: number) => {
-    const entry = table[name];
-    if (!entry) throw new Error(`문제 표에 없는 이름: ${name}`);
-    const [status, title, retryAfter = undefined] = entry;
-    const seconds = retryAfterOverride ?? retryAfter;
-    return respond(`https://peaket.example/problems/${name}`, { status, title, detail, headers: seconds === undefined ? undefined : { 'retry-after': String(seconds) } });
+    if (!isListed(name) || names[name] === undefined) throw new Error(`이 기능이 내지 않는 문제 이름: ${name}`);
+    const seconds = retryAfterOverride ?? names[name];
+    return respond(`${PROBLEM_TYPE_BASE}${name}`, { ...PROBLEM_TYPES[name], detail, headers: seconds === null ? undefined : { 'retry-after': String(seconds) } });
   };
 }
+const isListed = (name: string): name is ProblemType => Object.hasOwn(PROBLEM_TYPES, name);
 
 /** 규칙이 던진 거절을 그 이름의 문제로 답한다 */
 export function answeringRejections<Params extends PathParams>(problem: ReturnType<typeof problemsFrom>, resolver: HttpResponseResolver<Params>): HttpResponseResolver<Params> {

@@ -93,13 +93,13 @@ export function retryNeedsReauth(detail: CommandDetail): boolean {
   return typeof recorded === 'boolean' ? recorded : RISKY.has(detail.type ?? '');
 }
 
-type Problemish = { status?: unknown; type?: unknown; detail?: unknown };
+type Problemish = { status?: unknown; type?: unknown; extensions?: { limit?: unknown } };
 
 function toProblem(e: unknown): Extract<ActionResult, { kind: 'problem' }> {
   const p = (typeof e === 'object' && e !== null ? e : {}) as Problemish;
   const status = typeof p.status === 'number' ? p.status : 0;
   const type = typeof p.type === 'string' ? p.type : status === 0 ? 'network' : `http-${status}`;
-  return { kind: 'problem', status, type, message: commandProblemMessage({ status, type, ...(typeof p.detail === 'string' ? { detail: p.detail } : {}) }) };
+  return { kind: 'problem', status, type, message: commandProblemMessage({ status, type, limit: p.extensions?.limit }) };
 }
 
 const isReauthRequired = (e: unknown) => (e as Problemish | null)?.status === 403 && (e as Problemish).type === 'reauth-required';
