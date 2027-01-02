@@ -65,6 +65,7 @@ export default [
         await p.getByRole('tab', { name: /좌석 다듬기|다듬기/ }).click();
         await p.getByRole('button', { name: '상자로 고르기' }).click();
         await dragOnCanvas(p, [0.32, 0.32], [0.45, 0.42]);
+        await p.getByText('휠체어석 기준 보기').click();
         for (const name of ['휠체어석', '시야 제한', '판매 제외']) await p.getByRole('button', { name, exact: true }).or(p.getByRole('checkbox', { name })).first().click();
         await expectText(p.getByRole('region', { name: '좌석 요약' }).or(p.getByLabel('좌석 요약')).first(), /휠체어/);
       }, { covers: ['partner.seatmap.seats'] });
@@ -216,6 +217,7 @@ export default [
         await p.getByRole('button', { name: /^템플릿으로 시작/ }).click();
         await dialog(p).getByRole('button', { name: /소극장 · 블랙박스/ }).click();
         await dialog(p).getByRole('button', { name: '이 템플릿으로 만들기' }).click();
+        await expectText(p, /템플릿 '.+'로 시작했습니다/);
         await p.getByRole('tab', { name: /좌석 채우기/ }).click();
         await p.getByRole('button', { name: '빈 구역 모두 채우기' }).click();
         await p.getByRole('button', { name: '좌석맵 저장' }).click();

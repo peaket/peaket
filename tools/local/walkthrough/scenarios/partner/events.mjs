@@ -210,7 +210,7 @@ export default [
     async run(ctx) {
       const { recorder, stage } = ctx;
       const { show, orders } = await soldShow(ctx, '정산과 명단', { buyers: 2 });
-      await relabelPaymentsForSettlement(stage, { adjusted() {} }, show.eventId);
+      await relabelPaymentsForSettlement(stage, recorder, show.eventId);
       await createStatements(stage, show);
       const a = await consoleActor(ctx, '파트너 관리자', WHO.partnerAdmin);
       await recorder.step(a, '판매 현황에서 팔린 수와 구역별 잔여석, 날짜별 판매를 본다', async (p) => {

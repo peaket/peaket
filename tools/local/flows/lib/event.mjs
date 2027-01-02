@@ -87,7 +87,7 @@ export function solidPng(width, height, [r, g, b]) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-async function registerProduction(stage, partner, { title, openInMs, perPersonLimit, eventOptions, schedule }) {
+async function registerProduction(stage, partner, { title, openInMs, perPersonLimit, eventOptions, schedule, artists }) {
   const [place] = stage.rows('core', `select id from place where name = '피켓 아레나' limit 1`);
   if (place === undefined) throw new Error("공연장 '피켓 아레나'가 없습니다");
   const register = (openAtMs) =>
@@ -99,7 +99,7 @@ async function registerProduction(stage, partner, { title, openInMs, perPersonLi
         ageRating: '전체 관람가',
         runningMinutes: 120,
         placeId: place.id,
-        artists: [],
+        artists,
         kopisFields: { producer: PRODUCER },
         // 오픈 직후 묶음은 끈다. 켜면 오픈하고 몇 초 동안 진입이 미뤄져 흐름이 그만큼 길어진다
         events: [{ ...scheduleOf(openAtMs, schedule), perPersonLimit, seatAssignment: 'PICK', lobbyShuffle: true, openBatch: false, ...eventOptions }],
@@ -140,9 +140,16 @@ function sellerOf(stage, productionId) {
  * @param {{ stage: any, partner: any, ops: any, title: string, tiers?: typeof DEFAULT_TIERS, openInMs?: number, perPersonLimit?: number, eventOptions?: object, schedule?: { saleMs?: number, entryAfterSaleMs?: number } }} o
  *   partner는 stella-admin, ops는 operator 이상(minho)의 로그인. eventOptions는 회차 등록 본문에 덮어쓸 칸이고, schedule은 scheduleOf의 선택지다
  */
-export async function createSellableEvent({ stage, partner, ops, title, tiers = DEFAULT_TIERS, openInMs = OPEN_IN_MS, perPersonLimit = 4, eventOptions = {}, schedule = {} }) {
+export async function createSellableEvent({ ops, ...options }) {
+  const event = await submitEvent(options);
+  await ops.client.call('판매 승인', `POST /v1/ops/sale-reviews/${event.productionId}/approvals`, { body: { scales: [{ eventId: event.eventId, scale: 'SMALL' }] } });
+  return event;
+}
+
+/** 판매 승인을 요청하고 기다리는 새 공연. artists에 없는 이름을 적으면 운영자가 이어야 승인된다 */
+export async function submitEvent({ stage, partner, title, tiers = DEFAULT_TIERS, openInMs = OPEN_IN_MS, perPersonLimit = 4, eventOptions = {}, schedule = {}, artists = [] }) {
   const fullTitle = `${TITLE_PREFIX} ${title}`;
-  const { productionId, eventIds, openAtMs } = await registerProduction(stage, partner, { title: fullTitle, openInMs, perPersonLimit, eventOptions, schedule });
+  const { productionId, eventIds, openAtMs } = await registerProduction(stage, partner, { title: fullTitle, openInMs, perPersonLimit, eventOptions, schedule, artists });
   await partner.client.call('좌석맵 저장', `PUT /v1/partner/productions/${productionId}/seatmap`, { headers: { 'if-match': '"0"' }, body: seatmapOf(tiers) });
   await uploadImages(partner, productionId);
   await partner.client.call('판매 승인 요청', `POST /v1/partner/productions/${productionId}/sale-review`, {
@@ -151,7 +158,6 @@ export async function createSellableEvent({ stage, partner, ops, title, tiers = 
     body: { seller: sellerOf(stage, productionId), accessibleSeating: { confirmed: true, shortfallReason: 'OTHER', note: '흐름 시험용 좌석맵' } },
   });
   const eventId = eventIds[0];
-  await ops.client.call('판매 승인', `POST /v1/ops/sale-reviews/${productionId}/approvals`, { body: { scales: [{ eventId, scale: 'SMALL' }] } });
   return { productionId, eventId, promoterId: promoterOf(stage, eventId), title: fullTitle, tiers, ...scheduleOf(openAtMs, schedule), openAtMs };
 }
 

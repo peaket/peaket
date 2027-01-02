@@ -24,8 +24,6 @@ export const WHO = Object.freeze({
 export const tag = () => Date.now().toString(36).slice(-5);
 /** 화면의 시각 칸(datetime-local)에 넣는 한국 시각 */
 export const kstInput = (ms) => new Date(ms + 9 * 3_600_000).toISOString().slice(0, 16);
-/** 흐름 도구는 DB에서 고친 것을 결과표에 적는다. 영상에는 결과표가 없어 버린다 */
-const NO_RESULTS = { adjusted() {} };
 
 /** 로그인한 관리 사용자. 끝나면 로그아웃한다 */
 export async function consoleActor(ctx, name, key, options) {
@@ -52,7 +50,7 @@ export const ownShow = (ctx, title, options = {}) =>
 export async function soldShow(ctx, title, { buyers = 1, seatsEach = 2, ...options } = {}) {
   const show = await ownShow(ctx, title, options);
   const simulator = simulatorOf(ctx.stage);
-  useSimulator(ctx.stage, NO_RESULTS, show.eventId);
+  useSimulator(ctx.stage, ctx.recorder, show.eventId);
   const fans = [];
   for (let i = 0; i < buyers; i += 1) fans.push(await createFan(ctx.stage, 'video'));
   await waitForOpen(fans[0].client, show);
@@ -84,7 +82,7 @@ export async function paidGoods(ctx, { name, orders = 1 }) {
   for (let i = 0; i < orders; i += 1) {
     const fan = await createFan(ctx.stage, 'video');
     const order = await orderDelivery(ctx.stage, fan, [{ productId: product.productId, quantity: 1 }]);
-    await payMerch({ stage: ctx.stage, results: NO_RESULTS, simulator, fan, orderId: order.orderId });
+    await payMerch({ stage: ctx.stage, results: ctx.recorder, simulator, fan, orderId: order.orderId });
     paid.push({ fan, order });
   }
   return { product, paid };

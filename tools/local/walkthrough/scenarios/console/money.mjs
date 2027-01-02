@@ -1,7 +1,8 @@
 // 관제의 판매 승인과 정산, 부정 거래 조사, 분석 도우미
+import { submitEvent } from '../../../flows/lib/event.mjs';
 import { lit, URLS } from '../../../flows/lib/stage.mjs';
 import { untilNextCode } from '../../lib/actors.mjs';
-import { consoleActor, kstInput, ownShow, tag, WHO } from '../../lib/consoles.mjs';
+import { asAdmin, consoleActor, kstInput, ownShow, tag, WHO } from '../../lib/consoles.mjs';
 import { reauthOnScreen } from '../../lib/console-ui.mjs';
 import { expectText } from '../../lib/expect.mjs';
 
@@ -12,6 +13,32 @@ const dialog = (p) => p.getByRole('dialog').or(p.getByRole('alertdialog')).last(
 const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 export default [
+  {
+    id: 'C50-new-artist',
+    app: 'console',
+    title: '파트너가 적은 새 아티스트를 찾아보고, 없으면 새로 만들어 잇고 승인한다',
+    async run(ctx) {
+      const { recorder } = ctx;
+      const artist = `영상밴드 ${tag()}`;
+      const show = await asAdmin(ctx, WHO.partnerAdmin, (partner) => submitEvent({ stage: ctx.stage, partner, title: '새 아티스트의 첫 공연', artists: [{ name: artist }] }));
+      const a = await consoleActor(ctx, '관제 운영자', WHO.operator);
+      await recorder.step(a, '연결되지 않은 아티스트가 있으면 승인할 수 없다', async (p) => {
+        await p.goto(at(`/sale-reviews/${show.productionId}`));
+        await expectText(p, artist);
+        await p.getByRole('button', { name: '판매 승인', exact: true }).and(p.locator(':disabled')).waitFor();
+      }, { covers: ['console.sale.artist'] });
+      await recorder.step(a, '이름으로 찾아도 없어 새로 만들어 잇는다', async (p) => {
+        const search = p.locator('form').filter({ has: p.getByRole('textbox', { name: `${artist} 아티스트 찾기` }) });
+        await search.getByRole('textbox').fill(artist);
+        await search.getByRole('button', { name: '찾기' }).click();
+        await p.getByRole('button', { name: '새로 만들기' }).click();
+        const d = dialog(p);
+        await d.getByRole('button', { name: '만들고 연결' }).click();
+        await d.waitFor({ state: 'hidden' });
+        await p.getByRole('textbox', { name: `${artist} 아티스트 찾기` }).waitFor({ state: 'detached' });
+      }, { covers: ['console.sale.artist'] });
+    },
+  },
   {
     id: 'C40-sale-operations',
     app: 'console',
