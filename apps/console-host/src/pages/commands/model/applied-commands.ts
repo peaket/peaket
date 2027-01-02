@@ -77,6 +77,15 @@ export function endedTargetHoldOf(rows: readonly CommandRow[], eventId: string, 
   return endsAtMs !== null && endsAtMs <= nowMs ? last : null;
 }
 
+/** 자동 감축이 사람이 정한 목표의 15분을 끝냈을 수 있는 명령. 줄이기 전 인원이 그 목표와 같은지는 상세의 값으로 본다 */
+export function cutTargetCandidateOf(rows: readonly CommandRow[], control: { eventId?: string; budgetHoldAt?: string }): CommandRow | null {
+  const cutAtMs = Date.parse(control.budgetHoldAt ?? '');
+  const last = rows.find((c) => c.type === 'ADMISSION_TARGET' && c.eventId === control.eventId);
+  if (!last || last.state !== 'ACKED' || !Number.isFinite(cutAtMs)) return null;
+  const setAtMs = Date.parse(last.executedAt ?? last.createdAt);
+  return setAtMs <= cutAtMs && cutAtMs <= setAtMs + TARGET_HOLD_MS ? last : null;
+}
+
 const IN_FLIGHT = new Set(['PENDING_APPROVAL', 'APPROVED', 'DISPATCHED', 'REVERT_PENDING']);
 /** 멈추는 명령은 다른 명령이 진행 중이어도 막지 않는다. 명령 6은 모드가 다르면 다른 일인데 목록에는 모드가 없다 */
 const NEVER_LOCKED = new Set(['KILL_SWITCH', 'AUTOMATION_STOP', 'DEGRADED_MODE']);

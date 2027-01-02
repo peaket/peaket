@@ -7,6 +7,8 @@ import { kstDate, kstDateTime } from '@/shared/lib/kst';
 /** 묶을 때 본 결제사 지급 가능 잔액. 포트원은 operator가 콘솔에서 보고 적은 값이다 */
 export interface PgBalance {
   amount: number;
+  /** 토스페이먼츠만: 정산 주기가 지나지 않아 아직 줄 수 없는 금액 */
+  pendingAmount: number | null;
   /** 포트원만: 이체 원장으로 계산한 잔액 */
   ledgerAmount: number | null;
   isTyped: boolean;
@@ -210,6 +212,7 @@ function mapPgBalance(raw: unknown): PgBalance | null {
   if (!b || typeof b.amount !== 'number') return null;
   return {
     amount: b.amount,
+    pendingAmount: typeof b.pendingAmount === 'number' ? b.pendingAmount : null,
     ledgerAmount: typeof b.ledgerAmount === 'number' ? b.ledgerAmount : null,
     isTyped: b.source === 'OPERATOR_CONSOLE',
     observedAt: nullableStr(b.observedAt),

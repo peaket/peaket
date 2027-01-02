@@ -1,6 +1,5 @@
 // SCR-066 티켓 탭. 입장 코드는 싣지 않는다.
-import type { FanTicket } from '../model/fans';
-import { canReclaimTicket } from '../model/approval-request';
+import { canReclaimTicket, type FanTicket } from '@/features/fan-desk';
 import { ticketStatusLabel, transferabilityLabel } from '../model/labels';
 import { shown } from '../model/shown';
 import type { FanList } from '../model/use-fan-history';
