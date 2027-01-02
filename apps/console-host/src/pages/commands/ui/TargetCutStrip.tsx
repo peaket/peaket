@@ -16,18 +16,19 @@ export interface TargetCutStripProps {
 
 export function TargetCutStrip({ rows, canReadDetail, onSetTarget }: TargetCutStripProps) {
   const control = useLiveHost((s) => s.control);
-  const cut = control.kind === 'raise-stopped' ? control.lastDecrease : undefined;
+  const last = control.kind === 'raise-stopped' ? control.lastDecrease : undefined;
+  const cut = last?.reason?.startsWith('budget_') ? last : undefined;
   const candidate = canReadDetail && cut ? cutTargetCandidateOf(rows, control) : null;
   const { data } = useQuery({ ...commandParamsQuery(candidate?.commandId ?? ''), enabled: candidate !== null });
   const target = (data?.params as { target?: unknown } | undefined)?.target;
-  // 사람이 정한 그 인원에서 줄인 것이 아니면 다른 감축이다
-  if (!candidate || cut?.from === undefined || cut.to === undefined || target !== cut.from) return null;
+  // 경보가 이어서 두 번 울리면 마지막 기록은 이미 줄어든 인원에서 시작한다. 정한 인원보다 많은 데서 줄인 것은 다른 감축이다
+  if (!candidate || cut?.from === undefined || cut.to === undefined || typeof target !== 'number' || cut.from > target) return null;
   return (
     <section className="banner banner-warning" role="status" aria-label="정한 인원이 줄었음">
       <i className="ic ic-alert" aria-hidden="true" />
       <div className="banner-body">
         <span className="banner-title">
-          운영자가 정한 동시 예매 인원을 새 소진 경보로 줄였습니다({people(cut.from)} → {people(cut.to)})
+          운영자가 정한 동시 예매 인원을 새 소진 경보로 줄였습니다({people(target)} → {people(cut.to)})
         </span>
         다시 정하려면 [동시 예매 인원] 명령을 쓰세요. 이런 감축까지 멈추려면 [자동화 정지]를 씁니다.
       </div>
