@@ -40,7 +40,7 @@ async function approveRestriction(stage, lead, accountId, reasonCode) {
 async function handOver(stage, ticketId, from, to) {
   const { body: profile } = await to.client.call('받는 사람의 회원 코드', 'GET /v1/identity/profile');
   const { body: recipient } = await from.client.call('받는 사람 찾기', 'POST /v1/transfer-recipient-lookups', { body: { memberCode: profile.memberCode } });
-  const reauthToken = await reauthFan(stage, from, 'TICKET_TRANSFER');
+  const reauthToken = await reauthFan(stage, from, 'TRANSFER_REQUEST');
   const { body: offer } = await from.client.call('양도 요청', `POST /v1/tickets/${ticketId}/transfers`, { headers: { 'x-reauth-token': reauthToken, 'idempotency-key': randomUUID() }, body: { recipientRef: recipient.recipientRef }, expected: [201] });
   await to.client.call('양도 수락', `POST /v1/transfers/${offer.offerId}/acceptance`, { headers: { 'idempotency-key': randomUUID() } });
 }

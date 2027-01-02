@@ -167,7 +167,7 @@ export async function waitForOpen(client, event) {
   return waitFor(
     '판매 시작',
     async () => {
-      const { status, body } = await client.call('판매 상태', `GET /v1/queues/${event.eventId}/segment-states/0.json`, { expected: [200, 404] });
+      const { status, body } = await client.call('판매 상태', `GET /v1/queues/${event.eventId}/segment-states/0.json`, { expected: [200, 404, 503] });
       seen = body?.saleStatus ?? status;
       return seen === 'ON_SALE' ? body : undefined;
     },
@@ -180,7 +180,11 @@ export async function waitForOpen(client, event) {
  * @returns {Promise<{ seatId: string, tierId: string, sectionId: string }[]>}
  */
 export async function publishedSeats(client, eventId) {
-  const { body: state } = await client.call('판매 상태', `GET /v1/queues/${eventId}/segment-states/0.json`);
+  // 서버가 바쁘면 잠깐 503을 준다. 화면처럼 조금 쉬고 다시 묻는다
+  const state = await waitFor('공개된 판매 상태', async () => {
+    const { status, body } = await client.call('판매 상태', `GET /v1/queues/${eventId}/segment-states/0.json`, { expected: [200, 503] });
+    return status === 200 ? body : undefined;
+  }, { timeoutMs: MINUTE, everyMs: 2_000 });
   const { body: layout } = await client.call('공개 좌석맵', `GET ${state.seatmapLayoutPath}`);
   return layout.sections.flatMap((section) => section.seats.seatId.map((seatId, i) => ({ seatId, sectionId: section.sectionId, tierId: layout.tiers[section.seats.tier[i]] })));
 }

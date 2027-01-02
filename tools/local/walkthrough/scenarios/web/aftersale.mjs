@@ -305,6 +305,11 @@ export default [
         if (await consent.waitFor({ timeout: 8_000 }).then(() => true, () => false)) await consent.getByRole('button').first().click();
         await p.getByRole('group', { name: '사람 확인 심층 챌린지' }).or(p.getByRole('button', { name: '휴대폰 본인확인 다시 하기' })).first().waitFor();
       }, { covers: ['web.extra-check.consent', 'web.extra-check.challenge'] });
+      await recorder.step(a, '왜 확인하는지 궁금하면 같은 화면에서 설명과 재검토를 신청한다', async (p) => {
+        await p.locator('#ap-text').fill('집에서 접속했는데 왜 추가 확인이 필요한지 알고 싶습니다.');
+        await press(p, '재검토 신청하기');
+        await p.locator('#ap-text').waitFor({ state: 'hidden' });
+      }, { covers: ['web.extra-check.appeal'] });
       const again = a.page.getByRole('button', { name: '휴대폰 본인확인 다시 하기' });
       if (await again.waitFor({ timeout: 20_000 }).then(() => true, () => false)) {
         const agency = await recorder.popup(a, '본인확인 창', () => recorder.step(a, '휴대폰 본인확인을 다시 하라고 한다', async () => again.click(), { covers: ['web.extra-check.reverify'] }));
