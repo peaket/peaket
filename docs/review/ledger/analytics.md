@@ -34,7 +34,7 @@
 | A-T16 | — | (만들지 않음, ADR-0418 결정 6) 장르별 랭킹: 어제 판매… | 승인 전·0매 회차는 빠진다. 매진 회차는 순위에 남아 매진으로 표시되고, 동률은 공연명 순이다. 파일에 매수 값이 없다. 게시가 실패하면 직전 파일과… | 없앰 | B | - · 만들지 않음(소유자 결정 2026-12-03, ADR-0418 결정 6): 장르별 랭킹 일 집계·정적 파일 게시·실패 경보를 만들지 않는다. F-04-5 장부… |
 | A-T17 | — | 적재 작업자가 중간 묶음 하나를 넣지 않고 커밋하게 하고(오류 주입)… | 커버리지 대조가 그 파티션의 빈 오프셋 구간을 찾아 마감을 보류한 뒤 다시 적재해 채운다. 끝 오프셋이 같아도 통과하지 않는다. 뒤 위치가 실린 지 7일이 지나… | 자동 시험 | B | 시험: data/tests_int/test_close_coverage.py, packages/platform/test/json-topics.test.ts 외 2곳 |
 | A-T18 | — | 데모 시계로 판매 기간 120일인 비매진 회차: 오픈 첫날과 R2(오픈… | F15가 날마다 쌓여 R3의 판매 대금이 회차 정산서와 0원 차이이고, 지표 7의 공연 전날 판매율이 정답(합성 데이터의 SOLD 좌석 수)과 같다. 동결된… | 자동 시험 | B | 시험: services/close-runner/test/close-runner.test.ts |
-| A-T19 | — | 끝난 회차 둘을 로컬 폴더에 보관하고 읽는다… | 파일의 행 수와 SHA-256이 manifest와 같고, `archive.<표>`의 값이 비우기 전 골드와 같다… | 자동 시험 | B | 시험: services/close-runner/test/event-archive.test.ts, data/tests_int/test_close_runner.py(고친 뒤의 결과는 CI에서 본다) |
+| A-T19 | — | 끝난 회차 둘을 로컬 폴더에 보관하고 읽는다… | 파일의 행 수와 SHA-256이 manifest와 같고, `archive.<표>`의 값이 비우기 전 골드와 같다… | 자동 시험 | B | 시험: services/close-runner/test/event-archive.test.ts, data/tests_int/test_close_runner.py |
 | A-T20 | ① | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ① R0 잠정 리포트가 생기고 결제·봇 지표에 '잠정'이 붙는다. | 자동 시험 | B | 시험: services/ops-svc/test/event-report-domain.test.ts |
 | A-T20 | ② | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ② R1 리포트의 판매 좌석·판매 금액이 실시간 집계와 차이 0이고 결정 규칙 판정이 보인다. | 자동 시험 | B | 시험: services/ops-svc/test/event-report-http.test.ts |
 | A-T20 | ③ | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ③ 그 지표의 규칙은 '판정 보류'이고, 그 지표를 계기로 한 결정 기록은 저장되지 않는다 | 자동 시험 | B | 시험: data/tests_int/test_metrics_rules.py, services/ops-svc/test/decision-record-http.test.ts |
