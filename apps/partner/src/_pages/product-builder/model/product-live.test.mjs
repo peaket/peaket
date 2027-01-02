@@ -1,7 +1,7 @@
 // FR-024 상품 빌더의 표시 가격·재고·저장 본문 검사(SCR-023). node --test가 .ts를 그대로 읽는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EMPTY_PRODUCT_FORM, buildProductBody, detailToForm, kstText, priceView, stockText, sellerTodosOf, saveRefusalText } from './product-live.ts';
+import { EMPTY_PRODUCT_FORM, buildProductBody, detailToForm, kstText, priceView, stockText, sellerTodosOf, saveRefusalText, shapeFieldErrors } from './product-live.ts';
 
 test('FR-024 상품 표시 가격: 택배만이면 배송비 포함 총액이다', () => {
   assert.deepEqual(priceView({ price: 45000, shippingFee: 3000, fulfillments: ['DELIVERY'] }), {
@@ -186,4 +186,11 @@ test('POL-037 ADR-0674 처음 게시하지 못한 까닭마다 마칠 일과 가
   assert.deepEqual(sellerTodosOf(notReady(['SELLER_INFO', 'PAYOUT_ACCOUNT', '모르는 값'])).map((t) => t.href), ['/settings/seller', '/settings/payout']);
   assert.match(saveRefusalText(notReady(['PAYOUT_ACCOUNT'])), /초안으로/);
   assert.deepEqual(sellerTodosOf(new Error('x')), []);
+});
+
+test('ADR-0723 요청 검사 실패(400)가 가리킨 칸에 표시하고, 가리킨 칸이 없으면 빈 표다', () => {
+  const refused = (...pointers) => ({ status: 400, type: 'validation-failed', extensions: { errors: pointers.map((pointer) => ({ pointer, code: 'type' })) } });
+  assert.deepEqual(Object.keys(shapeFieldErrors(refused('#/price', '#/pickupSlots/0/startsAt'))), ['price', 'pickupSlots']);
+  assert.deepEqual(shapeFieldErrors(refused('#')), {});
+  assert.deepEqual(shapeFieldErrors({ status: 500, type: 'about:blank' }), {});
 });
