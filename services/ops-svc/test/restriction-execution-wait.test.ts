@@ -560,7 +560,7 @@ describe('R-T34 ⑤ 시험 리뷰 뒤 보탬: 다시 승인 기간·계정 여�
     h.purchase.down = false;
     const purchaseCalls = h.purchase.calls;
     h.clock.set(APPROVAL_DUE);
-    await expect(h.approve(approvalId)).rejects.toMatchObject({ status: 409, type: 'approval-not-pending' });
+    await expect(h.approve(approvalId)).rejects.toMatchObject({ status: 409, slug: 'approval-not-pending' });
     expect((await h.approvals.get(approvalId))!.status).toBe('EXPIRED');
     expect(h.purchase.calls).toBe(purchaseCalls);
     expect(h.purchase.copies.has(A1)).toBe(false);

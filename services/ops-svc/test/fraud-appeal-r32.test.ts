@@ -147,7 +147,7 @@ describe('R-T32 부정 예매 사건 소명(ops)', () => {
 
   test('R-T32 ② AZ-T15 ⑥ 소명 요청을 받지 않은 계정은 409 fraud-case-state이고 사건이 바뀌지 않는다', async () => {
     const x = await harness();
-    await expect(x.actions.receiveObjection(CASE, { appealId: randomUUID(), accountId: B1, party: 'PAYER', submittedAt: iso(NOW) })).rejects.toMatchObject({ status: 409, type: 'fraud-case-state' });
+    await expect(x.actions.receiveObjection(CASE, { appealId: randomUUID(), accountId: B1, party: 'PAYER', submittedAt: iso(NOW) })).rejects.toMatchObject({ status: 409, slug: 'fraud-case-state' });
     expect((await x.store.getCase(CASE))!.members[0]).toMatchObject({ appealResult: 'NOT_REQUESTED' });
   });
 
@@ -172,7 +172,7 @@ describe('R-T32 부정 예매 사건 소명(ops)', () => {
     x.rows.byRestriction.set(restrictionId, { caseId: CASE, accountId: A1 });
     expect(await x.actions.receiveRestrictionAppeal(restrictionId, { appealId: randomUUID(), accountId: A1, submittedAt: iso(NOW) })).toMatchObject({ result: 'SUBMITTED', caseId: CASE, assigneeId: REQUESTER });
     expect((await x.store.getCase(CASE))!.events.at(-1)).toMatchObject({ kind: 'APPEAL_RECEIVED', detail: { accountId: A1 } });
-    await expect(x.actions.receiveRestrictionAppeal(restrictionId, { appealId: randomUUID(), accountId: B1, submittedAt: iso(NOW) })).rejects.toMatchObject({ status: 404, type: 'not-found' });
+    await expect(x.actions.receiveRestrictionAppeal(restrictionId, { appealId: randomUUID(), accountId: B1, submittedAt: iso(NOW) })).rejects.toMatchObject({ status: 404, slug: 'not-found' });
   });
 
   test('R-T32 ⑦ 받은 사람 알림을 받은 계정의 진술은 사건 상태·사건 계정의 소명 상태를 바꾸지 않는다', async () => {    const x = await harness(caseOf({ status: 'ACTIONED', members: [memberOf(A1, { actionNotifiedAtMs: NOW - 10 * DAY })] }));
@@ -195,7 +195,7 @@ describe('R-T32 부정 예매 사건 소명(ops)', () => {
         { accountRef: REQUESTER, operation: 'FRAUD_ACTION_REQUEST', key: randomUUID(), requestHash: new Uint8Array([1]) },
         { fraudAction: 'RESTRICT', accountIds: [A1], reason: '봇', restrictionEndsAt: iso(NOW + 366 * DAY) },
       ),
-    ).rejects.toMatchObject({ status: 422, type: 'restriction-too-long' });
+    ).rejects.toMatchObject({ status: 422, slug: 'restriction-too-long' });
     expect(await x.approvals.list({ status: ['PENDING_APPROVAL'], limit: 100 })).toHaveLength(before.length);
   });
 });
