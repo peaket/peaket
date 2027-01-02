@@ -237,3 +237,19 @@ export async function answerAgency(page, { person, phone }, result = '본인확�
   if (phone !== undefined) await page.locator('#phone').fill(phone);
   await page.getByRole('button', { name: result, exact: true }).click();
 }
+
+/** 화면이 보이지 않는 파트너. 팬의 흐름에서 송장을 넣거나 상품을 내놓는 준비만 한다. 끝나면 done을 부른다 */
+export async function loadStella(stage) {
+  const partner = await loginAdmin(stage, 'stella-admin');
+  return { partner, done: () => signOutAdmin(partner) };
+}
+
+/** 늦게 오는 것을 새로 고치며 기다린다. prepare는 새로 고친 뒤마다 할 일이다 */
+export async function reloadUntil(page, locator, { times = 12, prepare } = {}) {
+  for (let i = 0; i < times; i += 1) {
+    if (await locator.waitFor({ timeout: 3_000 }).then(() => true, () => false)) return;
+    await page.reload();
+    await prepare?.();
+  }
+  await locator.waitFor();
+}

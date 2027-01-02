@@ -1,6 +1,6 @@
 // 팬 웹: 가진 표로 하는 일(입장 QR, 취소, 양도)
 import { expectGone, expectText } from '../../lib/expect.mjs';
-import { buyFor, MAIN_EVENT, PHONE, press, seedFan, sharedEvent, web, webFan } from '../../lib/fan-web.mjs';
+import { buyFor, MAIN_EVENT, PHONE, press, reloadUntil, seedFan, sharedEvent, web, webFan } from '../../lib/fan-web.mjs';
 
 const QR = 'canvas, svg[role=img], img[alt*=QR], [aria-label*=QR]';
 const memberCodeOf = async (fan) => (await fan.client.call('내 프로필', 'GET /v1/identity/profile')).body.memberCode;
@@ -12,16 +12,6 @@ const reauth = async (page, button, back) => {
   await left;
   await page.waitForURL(back, { timeout: 30_000 });
 };
-/** 늦게 오는 것을 새로 고치며 기다린다 */
-const reloadUntil = async (page, locator, { times = 12, prepare } = {}) => {
-  for (let i = 0; i < times; i += 1) {
-    if (await appears(locator, 3_000)) return;
-    await page.reload();
-    await prepare?.();
-  }
-  await locator.waitFor();
-};
-
 export default [
   {
     id: 'W20-cancel',
