@@ -1,8 +1,8 @@
-// 28일 오류 예산 잠금에 사람이 더하는 결정 둘을 읽고 판정한다(deploy/freeze/budget-lock.yaml, docs/devops.md §8.2, ADR-0726 결정 6).
+// 28일 오류 예산 잠금에 사람이 더하는 결정 둘을 읽고 판정한다(deploy/freeze/promotion-decisions.yaml, docs/devops.md §8.2, ADR-0726 결정 6).
 // freeze-gate.mjs가 부른다. 내용이 하나라도 틀리면 읽지 못한 것으로 보고 승격을 막는다.
 import { parse } from 'yaml';
 
-export const BUDGET_LOCK_FILE = 'deploy/freeze/budget-lock.yaml';
+export const BUDGET_LOCK_FILE = 'deploy/freeze/promotion-decisions.yaml';
 const HOUR_MS = 60 * 60_000;
 /** 연장 한 번의 가장 긴 기간 [가정] */
 export const MAX_EXTENSION_MS = 14 * 24 * HOUR_MS;

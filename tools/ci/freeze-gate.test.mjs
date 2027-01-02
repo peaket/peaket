@@ -125,7 +125,7 @@ test('C-T44 ④ 28일 오류 예산을 다 쓰면 창 밖에서도 운영 승격
 });
 
 const QUEUE_VALUES = 'deploy/envs/prod/queue-svc.yaml';
-const DECISIONS = 'deploy/freeze/budget-lock.yaml';
+const DECISIONS = 'deploy/freeze/promotion-decisions.yaml';
 /** 기준이 DIGEST_B인 저장소 하나. check는 잠금·사람의 결정·동결 창·새 값 파일을 바꿔 가며 판정한다 */
 function lockedRepo() {
   const root = repo('budget-lock-');
