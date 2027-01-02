@@ -167,7 +167,7 @@ describe('F-04-3 설정·토픽·이전 파일', () => {
     await expect(s.byId(5)).rejects.toMatchObject({ name: 'UnknownSchemaError' });
   });
 
-  test('LCH-330 ③ 이전 파일: 사건 브론즈 열한 표·거절·커버리지·기준 자료 셋·수요 예측 하나(ADR-0416)·부정 예매 집계 하나(ADR-0470)·운영 명령과 CS 건(ADR-0703)·단계 목표 기록(ADR-0726), 조사 칸 열 없음', () => {
+  test('LCH-330 ③ 이전 파일: 사건 브론즈 열한 표·거절·커버리지·기준 자료 셋·수요 예측 하나(ADR-0416)·부정 예매 집계 하나(ADR-0470)·운영 명령과 CS 건(ADR-0703)·단계별 목표(ADR-0726), 조사 칸 열 없음', () => {
     const stmts = migrationStatements(fileURLToPath(new URL('../../../data/clickhouse/bronze', import.meta.url)), 'single');
     const tables = stmts.flatMap((s) => /CREATE TABLE IF NOT EXISTS ([a-z_.]+)/.exec(s)?.[1] ?? []);
     expect(tables).toHaveLength(21);
