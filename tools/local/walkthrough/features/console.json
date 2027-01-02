@@ -2,6 +2,7 @@
  {"id": "console.login", "name": "비밀번호와 인증 앱 코드로 로그인", "screen": "로그인 /login"},
  {"id": "console.login.wrong", "name": "틀린 비밀번호 안내", "screen": "로그인 /login"},
  {"id": "console.invite.accept", "name": "운영자 초대 수락 네 단계", "screen": "로그인 /login"},
+ {"id": "console.login.must-change-password", "name": "샌 것 같은 비밀번호를 꼭 바꾸는 카드", "screen": "로그인 /login"},
  {"id": "console.unlock", "name": "메일 링크로 잠금 풀기", "screen": "로그인 /login"},
  {"id": "console.login.recovery", "name": "복구 코드로 로그인", "screen": "로그인 /login"},
  {"id": "console.login.human-check", "name": "Cloudflare 창으로 사람 확인", "screen": "로그인 /login", "skip": "사람인지 가리는 바깥 서비스의 창이라 자동으로 통과하지 않는다. 이메일로 확인하는 길을 찍는다"},

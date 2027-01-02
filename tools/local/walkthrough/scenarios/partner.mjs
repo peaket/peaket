@@ -390,9 +390,11 @@ export default [
         await d.getByLabel('계좌번호').fill('11012345678');
         await d.getByLabel('예금주', { exact: true }).fill('전혀 다른 사람');
         await d.getByRole('button', { name: /^계좌를 바꾸고/ }).click();
-        await d.getByRole('alert').waitFor();
-        await d.getByRole('button', { name: '바꾸지 않고 닫기' }).click();
-        await d.waitFor({ state: 'hidden' });
+        // 거절되면 쓴 인증이 끝나므로 다시 인증하는 창으로 돌아가 까닭을 보인다
+        const again = p.getByRole('dialog', { name: '다시 인증합니다' });
+        await expectText(again, /예금주가 판매자 상호나 대표자와 같은 계좌만 받습니다/);
+        await again.getByRole('button', { name: '바꾸지 않고 닫기' }).click();
+        await again.waitFor({ state: 'hidden' });
         await expectText(p, /끝 4자리/);
       }, { covers: ['partner.payout.mismatch'] });
       const url = `https://example.com/peaket-webhook-${tag()}`;
@@ -486,9 +488,12 @@ export default [
         await editor.click();
         await p.getByRole('toolbar', { name: '공연 설명 서식' }).getByRole('button', { name: '굵게' }).click();
         await p.keyboard.type('한겨울 작은 극장에서 만나는 이야기');
-        const files = p.locator('input[type=file]');
-        await files.nth(0).setInputFiles({ name: 'poster.png', mimeType: 'image/png', buffer: solidPng(800, 1_120, [52, 73, 94]) });
-        await files.nth(1).setInputFiles({ name: 'detail.png', mimeType: 'image/png', buffer: solidPng(900, 600, [142, 68, 173]) });
+        const choose = async (slot, name, width, height, color) => {
+          await p.getByRole('group', { name: slot }).locator('input[type=file]').first().setInputFiles({ name, mimeType: 'image/png', buffer: solidPng(width, height, color) });
+          await expectText(p, name);
+        };
+        await choose(/^포스터/, 'poster.png', 800, 1_120, [52, 73, 94]);
+        await choose(/^상세 이미지/, 'detail.png', 900, 600, [142, 68, 173]);
         for (const box of await p.getByLabel(/대체 텍스트/).all()) await box.fill('겨울 소극장 연극의 그림');
       }, { covers: ['partner.wizard.images'] });
       await recorder.step(a, '회차를 둘 두고 시각과 재입장을 정한 뒤, 하나를 뺀다', async (p) => {
@@ -545,6 +550,7 @@ export default [
         await p.getByRole('button', { name: '공연 등록', exact: true }).click();
         await expectText(p, '공연을 초안으로 등록했습니다', { timeoutMs: 45_000 });
         await expectText(p, '좌석맵과 가격 등급을 저장했습니다.', { timeoutMs: 45_000 });
+        await expectGone(p, '올리는 중', { timeoutMs: 45_000 });
       }, { covers: ['partner.wizard.policy', 'partner.wizard.register'] });
       const [{ id }] = stage.rows('core', `select id from production where title = '${title}'`);
 

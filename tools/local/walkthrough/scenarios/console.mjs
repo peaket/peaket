@@ -7,6 +7,7 @@ import { URLS } from '../../flows/lib/stage.mjs';
 import { adminActor, adminEmail, adminSecrets, untilNextCode } from '../lib/actors.mjs';
 import { loginOnScreen, reauthOnScreen } from '../lib/console-ui.mjs';
 import { expectText } from '../lib/expect.mjs';
+import { keepAccount, newPassword } from '../lib/new-admin.mjs';
 
 const LEAD = 'v-commander-a';
 const OTHER_LEAD = 'v-commander-b';
@@ -84,13 +85,16 @@ export default [
         await card.waitFor({ timeout: 30_000 });
         await expectText(card, reason);
       }, { covers: ['console.cmd.log-level'] });
-      await recorder.step(a, '목록으로 돌아가면 적용 중 명령에 보이고, 기록에서 사유로 찾아 다시 연다', async (p) => {
+      await recorder.step(a, '명령 기록에서 사유로 찾는다', async (p) => {
         await p.getByRole('button', { name: '목록으로' }).click();
-        await p.getByRole('region', { name: '적용 중 명령' }).getByText(reason).waitFor({ timeout: 30_000 });
         await p.getByPlaceholder('사유나 명령 이름').fill(reason);
-        await p.getByRole('region', { name: /^명령 기록/ }).getByRole('button', { name: '로그 레벨', exact: true }).first().click();
-        await p.getByRole('article', { name: /^명령 / }).waitFor();
-      }, { covers: ['console.cmd.applied', 'console.cmd.history'] });
+        await expectText(p.getByRole('region', { name: /^명령 기록/ }), reason);
+      }, { covers: ['console.cmd.history'] });
+      await recorder.step(a, '적용 중 명령에서 방금 낸 것을 다시 연다', async (p) => {
+        // 가장 나중에 낸 명령이 맨 위다
+        await p.getByRole('region', { name: '적용 중 명령' }).getByRole('button', { name: /^로그 레벨.* 상세 열기$/ }).first().click();
+        await expectText(p.getByRole('article', { name: /^명령 / }), reason);
+      }, { covers: ['console.cmd.applied'] });
       await recorder.step(a, '되돌리면 이전 상태로 돌아간다', async (p) => {
         await p.getByRole('article', { name: /^명령 / }).getByRole('button', { name: /되돌리기/ }).click();
         const d = p.getByRole('dialog').or(p.getByRole('alertdialog')).last();
@@ -98,6 +102,35 @@ export default [
         await d.getByRole('button', { name: /되돌리기|되돌립니다/ }).last().click();
         await expectText(p.getByRole('article', { name: /^명령 / }).first(), /되돌림|되돌렸습니다/, { timeoutMs: 30_000 });
       }, { covers: ['console.cmd.revert'] });
+    },
+  },
+  {
+    id: 'C05-must-change-password',
+    app: 'console',
+    title: '비밀번호가 샌 것 같으면 바꾼 뒤에만 쓸 수 있다',
+    // 비밀번호만 맞히고 인증 앱 단계를 끝내지 않은 로그인이 있으면 서버가 그 계정에 비밀번호 바꾸기를 건다. 그 상태의 계정이 있어야 찍는다
+    async run(ctx) {
+      const { recorder, stage } = ctx;
+      const key = OPERATOR;
+      const email = adminEmail(stage, key);
+      const [row] = stage.rows('identity', `select password_change_required as "isRequired" from admin_account where email = '${email}'`);
+      if (!row?.isRequired) throw new Error('비밀번호를 바꿔야 하는 상태의 계정이 없습니다. 비밀번호만 넣고 멈춘 로그인을 하나 남긴 뒤 다시 찍어 주세요');
+      const a = await recorder.actor('관제 운영자');
+      await untilNextCode(stage, key);
+      await recorder.step(a, '로그인하면 콘솔 대신 비밀번호를 바꾸라는 카드가 나온다', async (p) => {
+        await p.goto(`${URLS.console}/login`);
+        await loginOnScreen(p, stage, key, { email, password: adminSecrets(stage, key).password });
+        await expectText(p, '비밀번호를 바꿔 주세요');
+      }, { covers: ['console.login.must-change-password'] });
+      const next = newPassword();
+      await recorder.step(a, '새 비밀번호로 바꾸면 콘솔이 열린다', async (p) => {
+        await p.getByLabel('지금 비밀번호', { exact: true }).fill(adminSecrets(stage, key).password);
+        await p.getByLabel('새 비밀번호', { exact: true }).fill(next);
+        await p.getByLabel('새 비밀번호 다시 입력', { exact: true }).fill(next);
+        await p.getByRole('button', { name: '비밀번호 바꾸기' }).click();
+        await expectText(p, '중앙 관제 대시보드');
+        keepAccount(stage, key, { ...stage.secrets.accounts[key], password: next, passkey: stage.secrets.passkeys[key] });
+      }, { covers: ['console.login.must-change-password'] });
     },
   },
   {
