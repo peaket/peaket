@@ -16,8 +16,11 @@ const APPS = {
   ops: { base: URLS.console, origin: URLS.console, auth: '/v1/ops/auth' },
 };
 
-const appOf = (accountKey) => (accountKey.startsWith('stella-') ? 'partner' : 'ops');
-const emailOf = (accountKey) => `${accountKey === 'second-commander' ? 'second' : accountKey}@peaket.test`;
+/** 시드 계정은 이름으로 정해진 값을 쓰고, 따로 만든 계정(walkthrough/lib/new-admin.mjs)은 제 값을 함께 둔다 */
+const appOf = (stage, accountKey) => stage.secrets.accounts[accountKey]?.app ?? (accountKey.startsWith('stella-') ? 'partner' : 'ops');
+export const emailOf = (stage, accountKey) => stage.secrets.accounts[accountKey]?.email ?? `${accountKey === 'second-commander' ? 'second' : accountKey}@peaket.test`;
+/** 패스키가 가리키는 사람(계정 ID의 바이트) */
+export const userHandleOf = (stage, accountKey) => Buffer.from((stage.secrets.accounts[accountKey]?.id ?? demoUuid(`admin:${accountKey}`)).replaceAll('-', ''), 'hex').toString('base64url');
 
 /** 코드를 새로 낼 수 있는 가장 이른 시각. 같은 30초 칸의 코드는 한 번만 쓸 수 있고, 곧 끝나는 칸은 건너뛴다 */
 export function nextTotpAt(lastStep, nowMs) {
@@ -29,7 +32,7 @@ export function nextTotpAt(lastStep, nowMs) {
 
 /** 이 계정이 마지막으로 쓴 칸을 DB에서 읽고, 쓸 수 있는 칸까지 기다려 코드를 낸다. 틀린 코드도 잠금 횟수로 센다 */
 async function freshTotp(stage, accountKey) {
-  const [row] = stage.rows('identity', `select coalesce(totp_last_step, 0) as last from admin_account where email = ${lit(emailOf(accountKey))}`);
+  const [row] = stage.rows('identity', `select coalesce(totp_last_step, 0) as last from admin_account where email = ${lit(emailOf(stage, accountKey))}`);
   if (row === undefined) throw new Error(`관리 계정이 없습니다: ${accountKey}`);
   await waitUntilTime(nextTotpAt(Number(row.last), Date.now()));
   return totpAt(stage.secrets.accounts[accountKey].totpSeed);
@@ -40,11 +43,11 @@ async function freshTotp(stage, accountKey) {
  * @returns {Promise<{ accountKey: string, app: 'partner' | 'ops', client: Client }>}
  */
 export async function loginAdmin(stage, accountKey) {
-  const app = appOf(accountKey);
+  const app = appOf(stage, accountKey);
   const { base, origin, auth } = APPS[app];
   const client = new Client({ base, origin, refreshPath: `${auth}/access-tokens` });
   const { password } = stage.secrets.accounts[accountKey];
-  const first = await client.call(`${accountKey} 로그인(비밀번호)`, `POST ${auth}/sessions`, { body: { email: emailOf(accountKey), password }, expected: [200, 401] });
+  const first = await client.call(`${accountKey} 로그인(비밀번호)`, `POST ${auth}/sessions`, { body: { email: emailOf(stage, accountKey), password }, expected: [200, 401] });
   const loginStep = first.body?.loginStep ?? first.body?.challenge?.loginStep;
   if (loginStep === undefined) throw new Error(`${accountKey} 로그인이 비밀번호 단계에서 멈췄습니다: ${first.body?.title ?? first.status}. 다시 하면 계정이 잠길 수 있습니다`);
   await client.call(`${accountKey} 로그인(인증 앱)`, `POST ${auth}/sessions`, { body: { loginStep, code: await freshTotp(stage, accountKey) } });
@@ -69,7 +72,7 @@ export async function reauthAdmin(stage, admin, act) {
     rpId: started.body.publicKey?.rpId ?? PASSKEY_RP_ID,
     credentialId: seed.credentialId,
     privateKey: seed.privateKeyPkcs8,
-    userHandle: Buffer.from(demoUuid(`admin:${accountKey}`).replaceAll('-', ''), 'hex').toString('base64url'),
+    userHandle: userHandleOf(stage, accountKey),
   };
   // 서버는 서명 횟수가 지난번보다 커야 받는다. dev-browser.mjs처럼 지금 시각(초)을 써서 늘 커지게 한다
   const credential = webauthnAssertion(passkey, started.body.publicKey, origin, Math.floor(Date.now() / 1_000));

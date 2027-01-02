@@ -16,7 +16,7 @@ export default [
         await p.waitForURL(/\/login/);
       });
       await recorder.step(a, '이메일과 비밀번호를 넣는다', async (p) => {
-        await p.getByRole('textbox', { name: '이메일' }).fill(adminEmail(key));
+        await p.getByRole('textbox', { name: '이메일' }).fill(adminEmail(stage, key));
         await p.locator('input[type=password]').fill(adminSecrets(stage, key).password);
         await p.getByRole('button', { name: /^(로그인|다음|계속)/ }).click();
       });

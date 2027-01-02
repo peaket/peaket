@@ -1,7 +1,7 @@
 // 영상에 나오는 사람들. 로그인 화면 자체를 보이는 흐름이 아니면 로그인한 쿠키를 넣고 시작한다.
-import { demoUuid, totpAt } from '../../demo-auth.mjs';
+import { totpAt } from '../../demo-auth.mjs';
 import { virtualCredential } from '../../dev-browser.mjs';
-import { loginAdmin, nextTotpAt } from '../../flows/lib/admin.mjs';
+import { emailOf, loginAdmin, nextTotpAt, userHandleOf } from '../../flows/lib/admin.mjs';
 import { createFan } from '../../flows/lib/fan.mjs';
 import { lit, URLS } from '../../flows/lib/stage.mjs';
 import { waitUntilTime } from '../../flows/lib/wait.mjs';
@@ -29,16 +29,16 @@ export function adminSecrets(stage, accountKey) {
   const passkey = seed && {
     credentialId: seed.credentialId,
     privateKey: seed.privateKeyPkcs8,
-    userHandle: Buffer.from(demoUuid(`admin:${accountKey}`).replaceAll('-', ''), 'hex').toString('base64url'),
+    userHandle: userHandleOf(stage, accountKey),
   };
   return { ...account, passkey };
 }
 
-export const adminEmail = (accountKey) => `${accountKey === 'second-commander' ? 'second' : accountKey}@peaket.test`;
+export const adminEmail = (stage, accountKey) => emailOf(stage, accountKey);
 
 /** 그 계정이 지금 쓸 수 있는 인증 앱 코드. 같은 30초 칸의 코드는 한 번만 되므로 필요하면 다음 칸까지 기다린다 */
 export async function freshCode(stage, accountKey) {
-  const [row] = stage.rows('identity', `select coalesce(totp_last_step, 0) as last from admin_account where email = ${lit(adminEmail(accountKey))}`);
+  const [row] = stage.rows('identity', `select coalesce(totp_last_step, 0) as last from admin_account where email = ${lit(adminEmail(stage, accountKey))}`);
   await waitUntilTime(nextTotpAt(Number(row?.last ?? 0), Date.now()));
   return totpAt(adminSecrets(stage, accountKey).totpSeed);
 }
