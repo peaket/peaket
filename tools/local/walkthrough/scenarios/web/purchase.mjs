@@ -95,16 +95,22 @@ export default [
         await seat.click();
         await expectText(p, /1매 홀드/);
       }, { covers: ['web.seats.list'] });
-      await recorder.step(a, '닫기를 누르면 그만둘지 물어본다. 계속 예매하기를 고른다', async (p) => {
-        await p.getByRole('region', { name: '예매 정보' }).getByRole('button').or(p.getByRole('button', { name: /닫/ })).filter({ visible: true }).first().click();
+      const leaveByHeader = (p) => p.getByRole('banner').getByRole('link', { name: 'PEAKET 홈' }).click();
+      await recorder.step(a, '머리의 로고를 누르면 그만둘지 물어본다. 계속 예매하기를 고른다', async (p) => {
+        await leaveByHeader(p);
         await p.getByRole('dialog', { name: '예매를 그만하고 나갈까요?' }).getByRole('button', { name: '계속 예매하기' }).click();
         await expectText(p, /1매 홀드/);
       }, { covers: ['web.seats.leave-stay'] });
-      await recorder.step(a, '이번에는 나가기를 눌러 좌석을 돌려주고 공연 상세로 간다', async (p) => {
-        await p.getByRole('region', { name: '예매 정보' }).getByRole('button').or(p.getByRole('button', { name: /닫/ })).filter({ visible: true }).first().click();
+      await recorder.step(a, '이번에는 나가기를 눌러 좌석을 돌려주고 홈으로 간다', async (p) => {
+        await leaveByHeader(p);
         await p.getByRole('dialog', { name: '예매를 그만하고 나갈까요?' }).getByRole('button', { name: '나가기' }).click();
-        await p.waitForURL(/\/events\//);
+        await p.waitForURL(web('/'));
       }, { covers: ['web.seats.leave'] });
+      await recorder.step(a, '다시 들어갔다가 예매 줄의 닫기를 누르면 묻지 않고 공연 상세로 간다', async (p) => {
+        await enterSeats(p, event);
+        await p.getByRole('region', { name: '예매 정보' }).getByRole('button').last().click();
+        await p.waitForURL(/\/events\//);
+      }, { covers: ['web.seats.close'] });
       await recorder.step(a, '마음을 바꿔 다시 들어가 한 자리를 사고 휴대폰 결제로 끝낸다', async (p) => {
         await enterSeats(p, event);
         await holdSeats(p, 1);

@@ -43,18 +43,25 @@ export const providerCookie = ({ provider, providerUserId, email }) => ({
 const DESKTOP_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36';
 const PHONE_AGENT = 'Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36';
 const PERMISSIONS = ['clipboard-read', 'clipboard-write'];
+/** 개발 서버는 처음 여는 화면을 그때 만들어 15초를 넘길 수 있다 */
+const PAGE_TIMEOUT_MS = 40_000;
 export const DESKTOP = Object.freeze({ size: SCREEN.desktop, context: { userAgent: DESKTOP_AGENT, permissions: PERMISSIONS } });
 export const PHONE = Object.freeze({ size: SCREEN.phone, context: { userAgent: PHONE_AGENT, isMobile: true, hasTouch: true, permissions: PERMISSIONS } });
 
 /** 로그인한 팬. 주지 않으면 새 팬을 만든다. 결제창은 시험 창으로 바꿔 둔다 */
 export async function webFan(ctx, name, { device = DESKTOP, fan } = {}) {
   const actor = await fanActor(ctx, name, { ...device, fan });
+  actor.page.setDefaultTimeout(PAGE_TIMEOUT_MS);
   await actor.context.addCookies([providerCookie(actor.fan.person)]);
   await usePaymentWindow(actor, ctx.stage);
   return actor;
 }
 /** 로그인하지 않은 사람 */
-export const guest = ({ recorder }, name, device = DESKTOP) => recorder.actor(name, device);
+export async function guest({ recorder }, name, device = DESKTOP) {
+  const actor = await recorder.actor(name, device);
+  actor.page.setDefaultTimeout(PAGE_TIMEOUT_MS);
+  return actor;
+}
 
 /** 파트너와 관제로 잠깐 로그인해 준비하고 끝낸다. 관리 계정은 세션이 둘까지다 */
 export async function withAdmins(stage, keys, act) {
@@ -222,4 +229,11 @@ export async function buyFor(stage, fan, event, count = 1) {
     const at = Math.floor(Math.random() * (free.length - count));
     try { return await buySeats({ simulator, fan, event, seats: free.slice(at, at + count) }); } catch (e) { if (tries === 2 || !/already-held|seat/.test(String(e.type ?? e.message))) throw e; }
   }
+}
+
+/** 모의 본인확인기관 창을 채운다. 같은 이름표는 같은 사람이다 @param {'본인확인 완료' | '취소' | '실패' | '기관 장애'} result */
+export async function answerAgency(page, { person, phone }, result = '본인확인 완료') {
+  await page.locator('#person').fill(person);
+  if (phone !== undefined) await page.locator('#phone').fill(phone);
+  await page.getByRole('button', { name: result, exact: true }).click();
 }

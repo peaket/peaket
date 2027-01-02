@@ -1,5 +1,7 @@
 // 팬 웹의 사용자 흐름. 갈래마다 scenarios/web/ 아래 파일로 나눴다
 import browse from './web/browse.mjs';
+import account from './web/account.mjs';
 import purchase from './web/purchase.mjs';
+import tickets from './web/tickets.mjs';
 
-export default [...browse, ...purchase];
+export default [...account, ...browse, ...purchase, ...tickets];

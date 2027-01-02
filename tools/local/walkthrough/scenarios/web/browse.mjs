@@ -164,6 +164,8 @@ export default [
       const footer = (p) => p.getByRole('contentinfo');
       await recorder.step(a, '공연 상세 아래의 언어에서 English를 고른다', async (p) => {
         await p.goto(web(`/events/${event.eventId}`));
+        // 언어 링크는 화면이 뜬 뒤 지금 주소의 것으로 바뀐다
+        await p.locator('footer a[href*="/en/events/"]').first().waitFor({ state: 'attached' });
         await footer(p).getByRole('link', { name: 'English' }).click();
         await p.waitForURL(/\/en\/events\//);
         await p.getByRole('button', { name: /Book|Get tickets|Reserve/i }).first().waitFor();
@@ -253,8 +255,9 @@ export default [
         await sheet.getByRole('button', { name: '닫기', exact: true }).click();
       }, { covers: ['web.search.mobile-filter'] });
       await recorder.step(a, '돋보기를 눌러 검색하고 취소로 돌아온다', async (p) => {
+        await p.goto(web('/'));
         await p.getByRole('button', { name: '검색', exact: true }).click();
-        await p.getByRole('combobox', { name: /검색/ }).first().pressSequentially('밤', { delay: 120 });
+        await p.getByRole('combobox', { name: /검색/ }).filter({ visible: true }).first().pressSequentially('밤', { delay: 120 });
         await p.getByRole('option', { name: /한여름/ }).waitFor();
         await p.getByRole('button', { name: '검색 취소' }).click();
       }, { covers: ['web.search.mobile-bar'] });
