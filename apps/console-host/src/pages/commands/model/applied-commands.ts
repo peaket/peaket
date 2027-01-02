@@ -66,6 +66,17 @@ export function expiringPauseOf(applied: readonly AppliedCommand[], o: { nowMs: 
   );
 }
 
+/**
+ * 운영자가 정한 목표의 15분이 끝났는데 자동 조절로 돌리지 않은 명령. 그동안 자동 조절은 움직이지 않는다(POL-021 C-2).
+ * 명령을 되돌리면 서버가 자동 조절을 다시 시작한다. rows는 최신순이라 그 회차의 마지막 목표만 본다
+ */
+export function endedTargetHoldOf(rows: readonly CommandRow[], eventId: string, nowMs: number): CommandRow | null {
+  const last = rows.find((c) => c.type === 'ADMISSION_TARGET' && c.eventId === eventId);
+  if (!last || last.state !== 'ACKED') return null;
+  const endsAtMs = endOf(last);
+  return endsAtMs !== null && endsAtMs <= nowMs ? last : null;
+}
+
 const IN_FLIGHT = new Set(['PENDING_APPROVAL', 'APPROVED', 'DISPATCHED', 'REVERT_PENDING']);
 /** 멈추는 명령은 다른 명령이 진행 중이어도 막지 않는다. 명령 6은 모드가 다르면 다른 일인데 목록에는 모드가 없다 */
 const NEVER_LOCKED = new Set(['KILL_SWITCH', 'AUTOMATION_STOP', 'DEGRADED_MODE']);

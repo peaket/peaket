@@ -20,6 +20,7 @@
 // 실행: PEAKET_ENV=local PEAKET_IDENTITY_HTTP=http://127.0.0.1:<identity 앱 포트> PEAKET_WEB_ORIGIN=http://localhost:3000 \
 //       PEAKET_FAN_TOKEN_JWKS_URL=http://127.0.0.1:<identity 앱 포트>/internal/jwks/fan.json PEAKET_TOKEN_ISSUER=… node scripts/local-fan-gateway.mjs [포트]
 //       (대기열까지: PEAKET_QUEUE_HTTP=http://127.0.0.1:<queue-svc 앱 포트>)
+import { readFileSync } from 'node:fs';
 import { createServer, request as httpRequest, STATUS_CODES } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { fileURLToPath } from 'node:url';
@@ -62,9 +63,11 @@ const LOCAL_LAYOUT = /^\/v1\/events\/[^/]+\/seatmap-layouts\//;
 const IDENTITY_HEADER = /^x[-_]user[-_]|^x[-_]session[-_]id$/i;
 const HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'upgrade', 'te', 'trailer', 'host', 'content-length']);
 /** 게이트웨이가 정하는 머리: 바깥 값은 지운다(남은 시간·앱 이름·앞단 주소·추적, docs/infra.md 'v0 배포' 입구 2와 같은 갈래) */
-const GATEWAY_OWNED = /^(x[-_]peaket[-_]|x[-_]forwarded[-_]|forwarded$|x[-_]real[-_]ip$|traceparent$|tracestate$|baggage$)/i;
+const GATEWAY_OWNED = /^(x[-_]peaket[-_]|cloudfront[-_]viewer[-_]|x[-_]forwarded[-_]|forwarded$|x[-_]real[-_]ip$|traceparent$|tracestate$|baggage$)/i;
 /** fetch가 압축을 푼 본문이라 응답에서 뺀다 */
 const DECODED = new Set(['content-encoding', 'content-length']);
+/** 대기열 진입·사전 검증·로비 참여의 판정이 접속한 네트워크를 본다. 운영은 엣지가 이 머리를 싣는다 */
+const VIEWER_ASN_HEADER = 'cloudfront-viewer-asn';
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const ID_VALUE = /^[\x21-\x7e]{1,1024}$/;
 const SCOPE_VALUE = /^[\x20-\x7e]{0,1024}$/;
@@ -77,6 +80,20 @@ function cookieOf(header, name) {
     if (s.startsWith(`${name}=`)) return s.slice(name.length + 1);
   }
   return undefined;
+}
+
+/**
+ * 그 계정이 접속한 것으로 볼 네트워크 번호(ASN). tools/local/dev-network.mjs가 계정마다 정해 적은 파일을 읽는다.
+ * 파일이 없거나 그 계정이 없으면 undefined다(집에서 접속한 보통 사람) @param {string | undefined} file @param {string | undefined} accountId
+ */
+function viewerAsnOf(file, accountId) {
+  if (!file || !accountId) return undefined;
+  try {
+    const asn = JSON.parse(readFileSync(file, 'utf8'))[accountId];
+    return Number.isSafeInteger(asn) && asn > 0 ? asn : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** @param {string | undefined} host */
@@ -184,7 +201,7 @@ function tunnelUpgrade(upstream, path, headers, socket, head) {
 
 /**
  * 게이트웨이 대역을 띄운다
- * @param {{ port?: number, identityUrl: string, webOrigin: string, jwks?: import('jose').JSONWebKeySet, jwksUrl?: string, issuer: string, env?: Record<string, string | undefined>, purchaseUrl?: string, edgeUrl?: string, queueUrl?: string, ticketUrl?: string, coreUrl?: string, realtimeUrl?: string, fallbackUrl?: string, localAdmissionUrl?: string, devIdentity?: Record<string, string> }} o
+ * @param {{ port?: number, identityUrl: string, webOrigin: string, jwks?: import('jose').JSONWebKeySet, jwksUrl?: string, issuer: string, env?: Record<string, string | undefined>, purchaseUrl?: string, edgeUrl?: string, queueUrl?: string, ticketUrl?: string, coreUrl?: string, realtimeUrl?: string, viewerNetworksFile?: string, fallbackUrl?: string, localAdmissionUrl?: string, devIdentity?: Record<string, string> }} o
  * @returns {Promise<{ url: string, close: () => Promise<void> }>}
  */
 export async function startLocalFanGateway(o) {
@@ -325,6 +342,8 @@ export async function startLocalFanGateway(o) {
     // 구매 경로는 gw-fan-buy처럼 스코프 ticket:buy를 요구한다(검증한 토큰에 없으면 403, 넘기지 않는다. 대역 신원은 개발 편의라 보지 않는다, W7-WIR-06)
     if (verified && o.purchaseUrl && PURCHASE_ROUTE.test(url.pathname) && !canBuy(verified)) return problem(403, 'Forbidden', cors);
     Object.assign(headers, verified ?? o.devIdentity ?? {});
+    const viewerAsn = QUEUE_ROUTE.test(url.pathname) ? viewerAsnOf(o.viewerNetworksFile, headers['x-user-id']) : undefined;
+    if (viewerAsn) headers[VIEWER_ASN_HEADER] = String(viewerAsn);
     if (o.edgeUrl && method === 'POST' && QUEUE_ENTRY_ROUTE.test(url.pathname)) {
       const edge = await askEdge(req, url.pathname);
       if (edge?.forward === false) {
@@ -410,6 +429,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     ...(process.env.PEAKET_TICKET_HTTP ? { ticketUrl: process.env.PEAKET_TICKET_HTTP } : {}),
     ...(process.env.PEAKET_CORE_HTTP ? { coreUrl: process.env.PEAKET_CORE_HTTP } : {}),
     ...(process.env.PEAKET_REALTIME_HTTP ? { realtimeUrl: process.env.PEAKET_REALTIME_HTTP } : {}),
+    ...(process.env.PEAKET_LOCAL_VIEWER_NETWORKS_FILE ? { viewerNetworksFile: process.env.PEAKET_LOCAL_VIEWER_NETWORKS_FILE } : {}),
     ...(process.env.PEAKET_MOCK_HTTP ? { fallbackUrl: process.env.PEAKET_MOCK_HTTP } : {}),
     ...(process.env.PEAKET_LOCAL_ADMISSION_HTTP ? { localAdmissionUrl: process.env.PEAKET_LOCAL_ADMISSION_HTTP } : {}),
     ...(process.env.PEAKET_LOCAL_DEV_IDENTITY ? { devIdentity: JSON.parse(process.env.PEAKET_LOCAL_DEV_IDENTITY) } : {}),

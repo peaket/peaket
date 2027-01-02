@@ -15,8 +15,8 @@ const effect = (over = {}) => ({
   isBlockingPeople: true,
   ...over,
 });
-/** 방금 건 대역 차단 */
-const block = (over = {}) => commandState({ commandId: C1, type: 'BLOCK_ASN_IP', state: 'ACKED', ackedAt: new Date(Date.now() - 60_000).toISOString(), delivery: null, dryRun: null, ...over });
+/** 방금 건 대역 차단. 목록의 건 때(executedAt)와 상세의 확인한 때(ackedAt)는 같은 때다 */
+const block = ({ ackedAt = new Date(Date.now() - 60_000).toISOString(), ...over } = {}) => commandState({ commandId: C1, type: 'BLOCK_ASN_IP', state: 'ACKED', executedAt: ackedAt, ackedAt, delivery: null, dryRun: null, ...over });
 
 async function openCommands(t, { command = block(), url = `/commands/${C1}?event=${E}`, role = 'commander' } = {}) {
   const server = serverOf({
@@ -93,4 +93,94 @@ test('C-T10 사후 검토 보고서는 서버가 센 영향을 글로 보이고,
     { label: '동시 예매 인원 변화', texts: ['바뀐 회차 없음'] },
   ]);
   assert.deepEqual(impactLinesOf(stop), []);
+});
+
+test('C-T33-strip ① 명령을 열지 않아도 방금 건 명령의 효과가 위 줄에 보이고, 그 줄에서 명령을 연다', async (t) => {
+  const s = await openCommands(t, { url: `/commands?event=${E}`, command: block({ effect: effect() }) });
+  await s.until(() => strip(s), '효과 줄');
+  assert.equal(s.all((n) => n.tag === 'article').length, 0);
+  await s.click(s.button('명령 열고 되돌리기'));
+  await s.until(() => s.all((n) => n.tag === 'article').length > 0, '명령 카드');
+  assert.equal(s.buttons('명령 열고 되돌리기').length, 0, '이미 연 명령에 여는 단추가 남았다');
+});
+
+for (const [name, isBlockingPeople] of [['사람을 막고 있으면 되돌리기가 명령 내용보다 앞에', true], ['막고 있지 않으면 내용 뒤에', false]]) {
+  test(`C-T33-strip ② ${name} 온다`, async (t) => {
+    const s = await openCommands(t, { command: block({ effect: effect({ isBlockingPeople }) }) });
+    await s.until(() => s.all((n) => n.tag === 'article').length > 0, '명령 카드');
+    const inside = s.all((n) => n.closest('article') !== null);
+    const facts = inside.findIndex((n) => n.tag === 'dl');
+    const revert = inside.findIndex((n) => n.tag === 'button' && /해제|되돌리기/.test(textOf(n)));
+    assert.ok(facts >= 0 && revert >= 0);
+    assert.equal(revert < facts, isBlockingPeople);
+  });
+}
+
+test('C-T33-strip ③ 열람자는 상세를 읽을 수 없어 효과를 묻지 않는다', async (t) => {
+  const s = await openCommands(t, { role: 'viewer', url: `/commands?event=${E}`, command: block({ effect: effect() }) });
+  await s.settle();
+  assert.equal(strip(s), undefined);
+  assert.equal(s.server.calls.filter((c) => c.path === `${COMMANDS}/${C1}`).length, 0);
+});
+
+const { hostActions } = await import('../../../shared/model/live-host.ts');
+const MIN = 60_000;
+/** 그만큼 전에 정한 동시 예매 인원 */
+const target = (minutesAgo, over = {}) => {
+  const at = new Date(Date.now() - minutesAgo * MIN).toISOString();
+  return commandState({ commandId: C1, type: 'ADMISSION_TARGET', state: 'ACKED', eventId: E, params: { eventId: E, target: 1500 }, createdAt: at, executedAt: at, delivery: null, dryRun: null, ...over });
+};
+const holdEnd = (s) => s.all((n) => n.id === 'hold-end-h')[0];
+async function openWithTarget(t, command, { kind = 'ok', role = 'operator' } = {}) {
+  t.after(() => hostActions.forgetPerson());
+  const s = await openCommands(t, { url: `/commands?event=${E}`, role, command });
+  hostActions.control({ eventId: E, kind });
+  await s.settle();
+  return s;
+}
+
+test('C-T9-confirm ① 정한 인원의 15분이 끝나면 묻고, 확인하면 그 명령을 되돌려 자동 조절을 다시 시작한다', async (t) => {
+  const s = await openWithTarget(t, target(16));
+  await s.until(() => holdEnd(s), '확인 창');
+  s.server.routes[`POST ${COMMANDS}/${C1}/reversions`] = ok(target(16, { state: 'REVERTED' }));
+  s.server.routes[`GET ${COMMANDS}`] = ok({ items: [], nextCursor: null });
+  await s.click(s.button('자동 조절로 돌리기'));
+  await s.until(() => !holdEnd(s), '창 닫힘');
+  const sent = s.server.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/reversions'));
+  assert.deepEqual(sent.map((c) => JSON.parse(c.body)), [{ reason: '정한 15분이 끝나 자동 조절로 돌립니다' }]);
+});
+
+for (const [name, minutesAgo, over, options] of [['15분이 남았으면', 5], ['이미 되돌렸으면', 16, { state: 'REVERTED' }], ['다른 까닭으로 멈춰 있으면', 16, {}, { kind: 'paused' }], ['열람자면', 16, {}, { role: 'viewer' }]]) {
+  test(`C-T9-confirm ② ${name} 묻지 않는다`, async (t) => {
+    const s = await openWithTarget(t, target(minutesAgo, over), options);
+    assert.equal(holdEnd(s) === undefined, true);
+  });
+}
+
+test('C-T9-confirm ③ 그대로 두면 닫고, 아무것도 보내지 않는다', async (t) => {
+  const s = await openWithTarget(t, target(16));
+  await s.until(() => holdEnd(s), '확인 창');
+  await s.click(s.button('지금 인원 그대로 두기'));
+  assert.equal(holdEnd(s) === undefined, true);
+  assert.equal(s.server.calls.filter((c) => c.path.endsWith('/reversions')).length, 0);
+});
+
+test('C-T50-events ② 회차를 더해 멈추면 확인 창이 몇 개인지 그대로 적게 하고, 고른 회차를 모두 보낸다', async (t) => {
+  const OTHER = 'b0000000-0000-4000-8000-000000000001';
+  const event = (eventId, title) => ({ eventId, title, status: 'SCHEDULED', openAt: '2026-12-01T11:00:00Z', saleEndsAt: '2099-12-27T09:00:00Z', startsAt: '2099-12-28T09:00:00Z' });
+  const s = await openCommands(t, { url: `/commands?event=${E}` });
+  s.server.routes['GET /v1/ops/events'] = ok({ items: [event(E, '첫째 공연'), event(OTHER, '둘째 공연')], hasMore: false });
+  await s.click(s.all((n) => n.getAttribute('class') === 'cmd-pick').find((n) => textOf(n).includes('판매 일시정지')));
+  await s.change(s.all((n) => n.id === 'cmd-form-reason')[0], '결제사 장애');
+  await s.click(s.button('함께 멈출 회차 더하기'));
+  await s.until(() => s.all((n) => n.getAttribute('class') === 'event-choice').length === 2, '회차 목록');
+  await s.click(s.all((n) => n.getAttribute('class') === 'event-choice')[1]);
+  const dryRuns = () => s.server.calls.filter((c) => c.path === '/v1/ops/command-dry-runs').map((c) => JSON.parse(c.body).params);
+  await s.until(() => dryRuns().length > 0, '미리보기');
+  assert.deepEqual(dryRuns().at(-1), { scope: 'EVENT', eventIds: [E, OTHER] });
+  await s.click(s.button('! 판매를 전면 중단합니다'));
+  await s.change(s.all((n) => n.id === 'kill-phrase')[0], '첫째 공연');
+  assert.ok(s.button('다시 인증하고 실행').props.disabled, '회차 하나의 이름만 적고 여럿을 멈출 수 있다');
+  await s.change(s.all((n) => n.id === 'kill-phrase')[0], '회차 2개 판매 중지');
+  assert.ok(!s.button('다시 인증하고 실행').props.disabled);
 });

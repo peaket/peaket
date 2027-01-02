@@ -4,6 +4,7 @@
 # DB·Kafka·비밀이 없어 secretEnvFrom을 두지 않는다(표본은 요청 안에서 지표로 바뀐다).
 # 시작 명령은 packages/platform/template/Dockerfile의 dist/main.js다. 차트 기본 template/dist/main.js를 덮는다.
 name: telemetry-ingest
+namespace: observability
 
 managementPort: 9464
 

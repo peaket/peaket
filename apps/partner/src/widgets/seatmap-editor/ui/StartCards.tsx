@@ -31,7 +31,8 @@ interface StartCardsProps {
   store: EditorStore;
   /** 등록하기 전 초안이면 null */
   productionId: string | null;
-  onStarted: () => void;
+  /** templateName은 템플릿으로 시작했을 때만 있다 */
+  onStarted: (templateName?: string) => void;
   /** 템플릿으로 서버의 배치본을 새로 만들었다 */
   onCreated?: () => void;
   onNotFound?: () => void;
@@ -64,16 +65,16 @@ export function StartCards({ store, productionId, onStarted, onCreated, onNotFou
         <TemplatePicker
           productionId={productionId}
           onClose={() => setOpen(null)}
-          onCreated={(layout, etag) => {
+          onCreated={(layout, etag, templateName) => {
             const made = (layout as { layoutVersion?: unknown } | null)?.layoutVersion;
             const version = versionOfEtag(etag, typeof made === 'number' ? made : 0);
             store.getState().reset(docFromLayout(layout), version, false);
-            onStarted();
+            onStarted(templateName);
             onCreated?.();
           }}
         />
       ) : null}
-      {open === 'import' ? <ImportDialog store={store} productionId={productionId} onClose={() => setOpen(null)} onApplied={onStarted} onNotFound={() => onNotFound?.()} /> : null}
+      {open === 'import' ? <ImportDialog store={store} productionId={productionId} onClose={() => setOpen(null)} onApplied={() => onStarted()} onNotFound={() => onNotFound?.()} /> : null}
     </>
   );
 }

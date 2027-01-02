@@ -2,6 +2,7 @@
 # 공용 차트에 deploy/workloads/admission-ctrl/values.yaml 뒤에 겹쳐 3복제·local 태그·클러스터 안 Valkey로 올린다.
 # 운영 값이 아니다. 실제 AWS·Kafka·Prometheus 없이 리더 Lease·제어 Service·serving 전진만 본다.
 name: admission-ctrl
+namespace: queue
 
 image:
   repository: peaket/admission-ctrl

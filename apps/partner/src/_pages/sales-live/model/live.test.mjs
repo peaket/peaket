@@ -8,7 +8,7 @@ import { test } from 'node:test';
 register('../../../shared/lib/test-ts-resolve.mjs', import.meta.url);
 const load = () => import('./live.ts');
 
-const ROUND = { eventId: 'e1', startsAtText: '10/25(일) 18:00 KST', openAtText: '10/14(수) 20:00 KST', phase: 'onSale' };
+const ROUND = { eventId: 'e1', startsAt: '2026-10-25T18:00:00+09:00', startsAtText: '10/25(일) 18:00 KST', openAtText: '10/14(수) 20:00 KST', phase: 'onSale' };
 
 const SNAPSHOT = {
   asOf: '2026-10-25T11:22:00+09:00',
@@ -158,6 +158,18 @@ test('SCR-026 ② 회차 saleStatus로 오픈 전·판매 중·종료를 가른�
     ['e1', 'before', '10/14(수) 20:00 KST', 'SCHEDULED'],
     ['e2', 'ended', '10/15(목) 20:00 KST', null],
   ]);
+});
+
+test('SCR-026-sellout 예상 매진이 오늘이 아니면 날짜까지 적고, 공연 시작보다 늦으면 매진된다고 하지 않는다', async () => {
+  const { liveValuesOf } = await load();
+  const shownAt = (projectedSoldOutAt, startsAt) => {
+    const v = liveValuesOf({ ...SNAPSHOT, projectedSoldOutAt }, 'onSale', { ...ROUND, startsAt });
+    return [v.projectedSoldOutText, v.projectedReason];
+  };
+  assert.equal(shownAt('2026-10-28T12:12:00+09:00', '2026-10-30T18:00:00+09:00')[0], '10/28(수) 12:12 KST');
+  assert.equal(shownAt('2026-10-25T18:00:00+09:00', '2026-10-25T18:00:00+09:00')[0], '18:00 KST');
+  assert.deepEqual(shownAt('2026-10-25T18:01:00+09:00', '2026-10-25T18:00:00+09:00'), ['—', '지금 속도로는 공연 전에 매진되지 않습니다']);
+  assert.equal(shownAt('2026-10-25T12:12:00+09:00', null)[0], '12:12 KST');
 });
 
 test('SCR-026 ② 종료 회차의 예상 매진은 —와 종료 이유다', async () => {

@@ -1,7 +1,7 @@
 // SCR-004 로그인 화면이 주소에서 읽는 상태(d5 §5.4·§3.5, ADR-0202 결정 4·5, BUILD_ORDER HOT-321)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loginView } from './state.ts';
+import { loginLanguageHref, loginView } from './state.ts';
 
 const sp = (s) => Object.fromEntries(new URLSearchParams(s));
 
@@ -27,4 +27,11 @@ test('세션 종료 사유는 팬 사유 일곱만 받고 모르는 값은 무�
 test('돌아갈 주소는 같은 출처 경로만 받는다(safeNext, FE-T12) [ASVS v5.0.0-3.7.2]', () => {
   for (const bad of ['//evil.example', 'https://evil.example/', '/\\evil', '/%2f%2fevil', 'javascript:alert(1)']) assert.equal(loginView({ next: bad }).next, '/', bad);
   assert.equal(loginView({ next: ['/a', '/b'] }).next, '/a', '여러 값이면 첫 값');
+});
+
+test('LCH-150 로그인 화면에서 언어를 바꿔도 돌아갈 주소를 잃지 않고, 그 언어의 화면으로 돌아간다', () => {
+  assert.equal(loginLanguageHref('ja', '/'), '/ja/login');
+  assert.equal(loginLanguageHref('ko', '/'), '/login?lang=ko');
+  assert.equal(loginLanguageHref('ja', '/events/e1?review=new'), '/ja/login?next=%2Fja%2Fevents%2Fe1%3Freview%3Dnew');
+  assert.equal(loginLanguageHref('ko', '/ja/my/orders'), '/login?lang=ko&next=%2Fmy%2Forders');
 });

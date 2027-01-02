@@ -122,3 +122,12 @@ test('F-03-4 T8 C-T46 ③-2 휴대폰 배치는 commander라도 명령 1·3·6 �
     assert.deepEqual(commandAvailability({ role: 'commander', layout: 'tablet', kind }), { canRequest: true }, kind);
   }
 });
+
+test('C-T50-events ① 판매 일시정지는 지켜보는 회차와 함께 고른 회차를 모두 싣고, 겹치면 한 번만 싣는다', async () => {
+  const { commandBodyOf, withDraftEvent } = await load();
+  const [A, B] = ['a', 'b'].map((x) => `${x}0000000-0000-4000-8000-000000000001`);
+  const draft = { kind: 'KILL_SWITCH', scope: 'EVENT', eventId: E, moreEventIds: [A, B], reason: '결제사 장애' };
+  assert.deepEqual(commandBodyOf(draft).params, { scope: 'EVENT', eventIds: [E, A, B] });
+  assert.deepEqual(commandBodyOf(withDraftEvent(draft, A)).params, { scope: 'EVENT', eventIds: [A, B] });
+  assert.deepEqual(commandBodyOf({ ...draft, scope: 'PLATFORM' }).params, { scope: 'PLATFORM' });
+});

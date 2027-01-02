@@ -80,7 +80,7 @@ export function CheckoutReturnLive() {
   }, [phase, eventId]);
 
   const checkoutHref = eventId ? `/booking/${encodeURIComponent(eventId)}/checkout` : '/';
-  const card = { retryHref: checkoutHref, appealHref: '/my/appeals' };
+  const card = { retryHref: checkoutHref };
   return (
     <AppShell booking={{ title: '결제', subtitle: '', closeHref: eventId ? `/events/${encodeURIComponent(eventId)}` : '/' }}>
       <main className="page-main" id="main" tabIndex={-1}>

@@ -48,6 +48,7 @@ import { PauseDialog } from './connected/PauseDialog';
 import { DetailPanel } from './DetailPanel';
 import { KillSwitchDialog } from './KillSwitchDialog';
 import { MyApprovals } from './MyApprovals';
+import { TargetHoldEndPrompt } from './TargetHoldEndPrompt';
 
 /**
  * 두 사람 승인 시연 막대(데모 빌드만). 조건을 여기서 바로 적어야 운영 빌드가 이 가져오기를 통째로 지운다.
@@ -258,7 +259,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
         </div>
       </div>
 
-      <CommandStrips detail={detail} onRefresh={refresh} />
+      <CommandStrips rows={active.rows} canReadDetail={canOperate} openedId={selectedId} onOpen={openCommand} />
 
       <div className="tabs" role="tablist" aria-label="운영 명령 탭">
         <button className="tab" type="button" role="tab" aria-selected={tab === 'commands'} onClick={() => setTab('commands')}>
@@ -307,6 +308,7 @@ function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAcc
         <PauseDialog key={pause.open.commandId} eventId={pause.open.eventId} endsAtMs={pause.open.endsAtMs} isExpiring={pause.open.isExpiring} hold={pause.open.hold} isPhone={isPhone} busy={busy} onExtend={pause.extend} onResume={pause.resume} onClose={pause.close} />
       ) : null}
       {detail ? <CommandDialogs detail={detail} role={viewRole} layout={layout} myAccountId={myAccountId} busy={busy} decisions={decisions} review={review} /> : null}
+      <TargetHoldEndPrompt rows={active.rows} eventId={eventId} actions={canSetTarget ? actions : null} runner={runner} onSetTarget={setTargetInstead} />
       <AutoResumePrompt onSetTarget={canSetTarget ? setTargetInstead : null} />
       <ReauthDialog open={isReauthOpen} act="OPS_COMMAND" title="명령을 보내기 전에 다시 인증해 주세요" description={REAUTH_LINE} onDone={(token) => finishReauth(token)} onClose={() => finishReauth(null)} />
 

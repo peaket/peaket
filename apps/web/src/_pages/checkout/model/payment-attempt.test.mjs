@@ -215,8 +215,9 @@ test('HOT-358 데모 창: 서버 경로로 인증하고 복귀 주소로 넘긴�
     bodies.push({ u, init });
     return new Response(JSON.stringify({ paymentKey: 'tsim_x' }), { status: 200 });
   });
-  await w.pay({});
+  await w.pay({ payMethod: 'VIRTUAL_ACCOUNT' });
   assert.equal(bodies[0].u, '/demo/pg-simulator/authenticate');
+  assert.equal(JSON.parse(bodies[0].init.body).payMethod, 'VIRTUAL_ACCOUNT');
   assert.ok(!JSON.stringify(bodies[0]).includes('sim_sk'));
   const u = new URL(urls[0]);
   assert.equal(u.searchParams.get('paymentKey'), 'tsim_x');

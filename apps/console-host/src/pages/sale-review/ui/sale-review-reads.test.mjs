@@ -177,3 +177,11 @@ async function reject(s) {
   await s.change(s.all((n) => n.id === 'sr-reject-reason')[0], '서류가 모자랍니다');
   await s.click(s.buttons('반려').find((b) => b.closest('[role="alertdialog"]')));
 }
+
+test('SCR-048-notice 팬이 볼 판매자 고지를 일곱 항목과 중개자 문장으로 미리 보이고, 빈 항목을 알린다', async (t) => {
+  const seller = { legalName: '(주)예시공연', representative: '가상인', address: '서울 예시구', phone: '02-0000-0000', email: 'office@example.com', businessRegNo: '000-00-00000', mailOrderReportNo: null, exemptionBasis: null };
+  const s = await openReviews(t, reviewServer({ [`GET ${LIST}/prod-1`]: ok(detail(1, { seller })) }));
+  const preview = textOf(s.all((n) => n.tag === 'details').find((n) => textOf(n).includes('판매자 고지 미리보기')));
+  assert.match(preview, /판매자: \(주\)예시공연\. PEAKET은 통신판매중개자로서 이 공연의 당사자가 아닙니다\. 공연의 개최·변경·취소에 따른 책임은 판매자에게 있고, 예매 취소와 환불은 PEAKET이 처리합니다/);
+  assert.match(preview, /비어 있는 항목: 통신판매업 신고번호/);
+});

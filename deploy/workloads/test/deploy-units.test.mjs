@@ -20,7 +20,7 @@ const dockerfileOf = (image) => [`services/${image}/Dockerfile`, `apps/${image}/
 
 /** 정적 작업(CronJob·Job)의 컨테이너: 이미지 이름과 명령 */
 const jobContainers = () =>
-  ['deploy/jobs', 'deploy/jobs-data'].flatMap((dir) =>
+  ['deploy/jobs', 'deploy/jobs-data', 'deploy/jobs-trust'].flatMap((dir) =>
     readdirSync(join(REPO, dir))
       .filter((f) => f.endsWith('.yaml'))
       .flatMap((f) => parseAllDocuments(read(`${dir}/${f}`)).map((d) => d.toJS()))

@@ -56,6 +56,7 @@ export async function createAttendeeExport(
   eventId: string,
   token: string,
   body: { reason: string; format: 'CSV' | 'XLSX' | 'PDF' },
+  onProgress?: (progress: { received: number; total: number | null }) => void,
 ): Promise<DownloadedFile> {
   const { partnerApi, OPERATIONS } = await load();
   const r = await partnerApi().send<Blob | string>(OPERATIONS.createPartnerEventAttendeeExport, {
@@ -63,6 +64,7 @@ export async function createAttendeeExport(
     body,
     headers: { 'X-Reauth-Token': token },
     timeoutMs: 60_000,
+    ...(onProgress ? { onProgress } : {}),
   });
   return { blob: asBlob(r.data, r.headers), filename: filenameOf(r.headers, `예매자명단.${body.format.toLowerCase()}`) };
 }

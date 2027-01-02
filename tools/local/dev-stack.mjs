@@ -11,10 +11,16 @@ import { connect as netConnect } from 'node:net';
 import { dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { applyLocalAccounts } from './dev-accounts.mjs';
 import { CLICKHOUSE_VOLUME, clickhouseClient, clickhouseRunArgs, dropSyncedSeatMaps, migrateClickhouse } from './dev-clickhouse.mjs';
+import { accessLogStatements, investigationIngestEnv, investigationOpsEnv, keepEventDates, migrateInvestigation, seedInvestigation, syncBotSamples, writeEventDates } from './dev-investigation.mjs';
+import { LOCAL_ASN_TABLE, networksFileOf } from './dev-network.mjs';
+import { faultsFileOf, readFaults } from './dev-nogo.mjs';
 import { preparePrometheus, PROMETHEUS_VOLUME } from './dev-prometheus.mjs';
-import { readinessMeasures, startReadinessExporter } from './dev-readiness.mjs';
+import { readinessMeasures, startReadinessExporter, withFaults } from './dev-readiness.mjs';
+import { auditEnv, blockListEnv, errorsEnv, fileStorageEnv, LOCAL_HOLIDAYS, LOCAL_VAPID_PUBLIC_KEY, localKey, localTrustRules, SCANNED_BUCKETS } from './dev-settings.mjs';
 import { closeEnv, DBT_INSTALL, dbtBin, grantReaders, ingestEnv, keepClosing } from './dev-warehouse.mjs';
+import { openStage } from './flows/lib/stage.mjs';
 import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, localTossPayoutEnv, localVirtualAccountEnv, parsePgSecrets, PORTONE_KEYS, PORTONE_PROVIDERS_KEY, portoneTestKeys } from './local-pg.mjs';
 import { localSolapiEnv } from './local-solapi.mjs';
 import { notYetOpenEventIds, staleQueueKeys } from './queue-state.mjs';
@@ -69,6 +75,7 @@ const P = Object.freeze({
   ticketRelayMgmt: 29481,
   opsRtMgmt: 29474,
   analyticsIngestMgmt: 29475,
+  invIngestMgmt: 29476,
   trustHttp: 28089,
   trustGrpc: 25059,
   trustMgmt: 29470,
@@ -91,6 +98,9 @@ const P = Object.freeze({
   imageHttp: 28922,
   localEdge: 28923,
   solapiSim: 28924,
+  fileStore: 28925,
+  webhookReceiver: 28926,
+  errors: 28927,
   web: 3000,
   partner: 3001,
   consoleHost: 3002,
@@ -484,6 +494,7 @@ const METRIC_TARGETS = Object.freeze({
   'ops-rt': P.opsRtMgmt,
   'trust-svc': P.trustMgmt,
   'realtime-gw': P.realtimeMgmt,
+  'inv-ingest': P.invIngestMgmt,
   'dev-readiness': P.readinessMetrics,
 });
 
@@ -496,12 +507,19 @@ function startPrometheus() {
 
 const CLICKHOUSE_URL = `http://127.0.0.1:${P.clickhouse}`;
 
+/** 회차마다의 공연일. 조사 적재기가 켜 둔 채로 다시 읽는다 */
+const EVENT_DATES_FILE = join(DEV, 'inv-event-dates.json');
+const ASN_TABLE_FILE = join(DEV, 'asn-table.json');
+const HOLIDAYS_FILE = join(DEV, 'holidays.json');
+
 /** 실시간 집계 저장소를 띄우고 표·사용자를 넣는다. 문장을 보내는 함수를 돌려준다 */
 async function ensureClickHouse(password) {
   ensureContainer(C.clickhouse, clickhouseRunArgs({ port: P.clickhouse, password }));
   const exec = clickhouseClient({ url: CLICKHOUSE_URL, password });
   await waitHttp(`${CLICKHOUSE_URL}/ping`, 120_000, '로컬 ClickHouse');
   await migrateClickhouse({ root: ROOT, exec, password });
+  await migrateInvestigation({ root: ROOT, exec, password });
+  for (const statement of accessLogStatements(ROOT, password)) await exec(statement);
   return exec;
 }
 
@@ -844,11 +862,15 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
   const { keys, secret } = secretsMod;
   const tossReady = tossTestKeysReady(pgSecrets);
   const schemaIds = join(DEV, 'schema-ids.json');
+  writeFileSync(ASN_TABLE_FILE, JSON.stringify(LOCAL_ASN_TABLE));
+  writeFileSync(HOLIDAYS_FILE, JSON.stringify(LOCAL_HOLIDAYS));
   return import('../../packages/contracts/dist/avro/index.js').then(({ localSchemaIds }) => {
     writeFileSync(schemaIds, JSON.stringify(localSchemaIds));
-    const common = { PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_SCHEMA_IDS_FILE: schemaIds, PEAKET_LOG_LEVEL: 'info', ...(process.env.PEAKET_SENTRY_DSN ? { PEAKET_SENTRY_DSN: process.env.PEAKET_SENTRY_DSN } : {}) };
+    const common = { PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_SCHEMA_IDS_FILE: schemaIds, PEAKET_LOG_LEVEL: 'info', PEAKET_LOG_PSEUDONYM_KEY: localKey(keys.dbPassword, 'log-pseudonym'), ...(process.env.PEAKET_SENTRY_DSN ? { PEAKET_SENTRY_DSN: process.env.PEAKET_SENTRY_DSN } : {}) };
     const withOtel = (name) => ({ OTEL_SERVICE_NAME: name });
     const opsLink = { PEAKET_OPS_HTTP_URL: `http://127.0.0.1:${P.opsHttp}` };
+    // 처리 기한과 지급일을 셀 때 공휴일을 뺀다
+    const holidays = { PEAKET_HOLIDAY_CALENDAR_FILE: HOLIDAYS_FILE };
     const trustLink = { PEAKET_TRUST_GRPC_URL: `127.0.0.1:${P.trustGrpc}` };
     // 관제 명령을 받는 제어 전용 포트. 보내는 쪽(ops-svc)의 주소는 아래 ops에 있다
     const controlHost = { PEAKET_CONTROL_GRPC_HOST: '127.0.0.1' };
@@ -928,6 +950,8 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       PEAKET_NOTIFY_MAIL_PROVIDER: 'file',
       PEAKET_NOTIFY_MAIL_DIR: join(DEV, 'notify-mail'),
       ...solapi?.core,
+      // 파트너 웹훅: https://webhook.receiver.example/… 로 등록한 주소만 이 PC의 수신 서버로 보낸다(ADR-0728)
+      PEAKET_LOCAL_WEBHOOK_RECEIVER: `http://127.0.0.1:${P.webhookReceiver}`,
       ...(tossReady ? { PEAKET_PG_DEFAULT: 'TOSS', PEAKET_PG_FALLBACK: 'none' } : {}),
     };
 
@@ -949,6 +973,9 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       // 상품 정산 원천(정산 대기 금액·주 계산)과 끝난 회차를 core-svc에서 읽는다. 없으면 대기 금액이 늘 '확인할 수 없음'이다(ADR-0525)
       PEAKET_CORE_HTTP_URL: `http://127.0.0.1:${P.coreHttp}`,
       ...opsLink,
+      ...holidays,
+      // 같은 카드로 산 계정을 조사 화면이 잇는다
+      PEAKET_INV_REF_PAY_KEY: localKey(keys.dbPassword, 'inv-ref-pay'),
       ...controlHost,
       PEAKET_PAYMENT_CONTROL_GRPC_PORT: String(P.paymentControl),
       PEAKET_WEB_ORIGIN: 'http://localhost:3000',
@@ -990,6 +1017,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
       PEAKET_CORE_HTTP_URL: `http://127.0.0.1:${P.coreHttp}`,
       ...opsLink,
+      ...holidays,
       ...controlHost,
       PEAKET_PURCHASE_CONTROL_GRPC_PORT: String(P.purchaseControl),
       PEAKET_QUEUE_GRPC_ADDR: `127.0.0.1:${P.queueGrpc}`,
@@ -1071,7 +1099,15 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       // 분석 도우미: 실제 AI를 부르지 않고 정해 둔 답을 주는 흉내로 돈다. 관제에서 총괄 책임자가 [설정]에서 켠다
       PEAKET_ANALYSIS_ASSISTANT: 'rehearsal',
       PEAKET_ASSISTANT_CLICKHOUSE_PASSWORD: keys.clickhousePassword,
+      PEAKET_ANALYTICS_INTAKE_DIR: INTAKE_DIR,
+      ...holidays,
+      ...investigationOpsEnv({ root: ROOT, clickhouse: CLICKHOUSE_URL, password: keys.clickhousePassword }),
+      ...fileStorageEnv(`http://127.0.0.1:${P.fileStore}`),
+      ...blockListEnv(`http://127.0.0.1:${P.localEdge}`),
+      ...auditEnv({ seed: keys.dbPassword, dir: DEV }),
+      ...errorsEnv(`http://127.0.0.1:${P.errors}`),
     };
+    const invIngest = investigationIngestEnv({ common, kafka: `127.0.0.1:${P.kafka}`, clickhouse: CLICKHOUSE_URL, password: keys.clickhousePassword, adminPort: P.invIngestMgmt, identityGrpc: `127.0.0.1:${P.identityGrpc}`, datesFile: EVENT_DATES_FILE, asnFile: ASN_TABLE_FILE });
     const analyticsIngest = ingestEnv({ common, kafka: `127.0.0.1:${P.kafka}`, clickhouse: CLICKHOUSE_URL, password: keys.clickhousePassword, adminPort: P.analyticsIngestMgmt });
     // 좌석 판매·결제·주문·대기열 사건을 Kafka에서 읽어 실시간 표에 싣는다. 없으면 파트너 판매 현황이 늘 0이다
     const opsRt = {
@@ -1116,6 +1152,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       ...trustLink,
       ...controlHost,
       PEAKET_QUEUE_CONTROL_GRPC_PORT: String(P.queueControl),
+      PEAKET_ASN_TABLE_FILE: ASN_TABLE_FILE,
       // 입장 확정 전에 1인 한도를 다 쓴 사람을 가른다. 없으면 자리에 들어간 뒤 좌석을 고를 때에야 막힌다
       PEAKET_PURCHASE_GRPC_ADDR: `127.0.0.1:${P.purchaseGrpc}`,
       // 차례 임박 웹 푸시(ADR-0533)
@@ -1126,8 +1163,8 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       PEAKET_INTERNAL_TOKEN: internalToken,
     };
     const trustRules = join(DEV, 'trust-rules.json');
-    writeFileSync(trustRules, JSON.stringify(secretsMod.DEMO_TRUST_RULES));
-    // 봇 위험 판정. 판정 규칙은 데모용 합성 값이다(kind 데모와 같다)
+    writeFileSync(trustRules, JSON.stringify(localTrustRules(secretsMod.DEMO_TRUST_RULES)));
+    // 봇 위험 판정. 판정 규칙은 데모용 합성 값이고 기기 신호만 느슨하다(dev-settings.mjs)
     const trust = {
       ...common,
       ...adaptEnv(secret('demo-trust')),
@@ -1137,6 +1174,9 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       PEAKET_GRPC_HOST: '127.0.0.1',
       PEAKET_GRPC_PORT: String(P.trustGrpc),
       PEAKET_TRUST_RULES_FILE: trustRules,
+      PEAKET_ASN_TABLE_FILE: ASN_TABLE_FILE,
+      // identity-svc와 같은 열쇠여야 조사 화면이 판정과 로그인을 같은 기기로 잇는다
+      PEAKET_INV_REF_DEVICE_KEY: identity.PEAKET_INV_REF_DEVICE_KEY,
       // 팬 웹 추가 검증의 사람 확인도 흉내 창의 토큰을 흉내 검증 서버로 확인한다. 비밀이 없으면 늘 '검증 보류'라 제출이 503이다
       PEAKET_TURNSTILE_URL: `http://127.0.0.1:${P.mockSiteverify}/turnstile/v0/siteverify`,
       PEAKET_TURNSTILE_SECRET: 'local-simulator',
@@ -1248,6 +1288,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       PEAKET_CORE_HTTP: `http://127.0.0.1:${P.coreHttp}`,
       PEAKET_REALTIME_HTTP: `http://127.0.0.1:${P.realtimeHttp}`,
       PEAKET_MOCK_HTTP: `http://127.0.0.1:${P.coreHttp}`,
+      PEAKET_LOCAL_VIEWER_NETWORKS_FILE: networksFileOf(ROOT),
     };
     const gatewayWeb = { ...gatewayBase, PEAKET_WEB_ORIGIN: 'http://localhost:3000' };
     const gatewayQueue = { ...gatewayBase, PEAKET_WEB_ORIGIN: 'http://localhost:3000' };
@@ -1285,13 +1326,11 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       NEXT_PUBLIC_QUEUE_FILES_ORIGIN: `http://localhost:${P.gatewayWeb}`,
       PEAKET_DEV_STATIC_ORIGIN: `http://localhost:${P.gatewayWeb}`,
       PEAKET_DEV_QUEUE_ROOM_ORIGIN: 'http://localhost:3004',
-      ...(tossReady
-        ? {}
-        : {
-            NEXT_PUBLIC_PEAKET_PG_SIMULATOR: '1',
-            PEAKET_PG_SIM_URL: `http://127.0.0.1:${P.pgSim}`,
-            PEAKET_PG_SIM_SECRET_KEY: keys.pgSim.secretKey,
-          }),
+      // 토스·포트원 시험 키가 있어도 흉내 결제사로 결제하는 회차가 있다(LOCAL_SIMULATOR_EVENT_ID, dev-event.mjs)
+      NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY: LOCAL_VAPID_PUBLIC_KEY,
+      NEXT_PUBLIC_PEAKET_PG_SIMULATOR: '1',
+      PEAKET_PG_SIM_URL: `http://127.0.0.1:${P.pgSim}`,
+      PEAKET_PG_SIM_SECRET_KEY: keys.pgSim.secretKey,
       PEAKET_CSP_ORIGINS: JSON.stringify({
         api: `http://localhost:${P.gatewayWeb}`,
         staffApi: `http://localhost:${P.staffGateway}`,
@@ -1301,6 +1340,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       }),
     };
     const queueRoom = {
+      VITE_PEAKET_VAPID_PUBLIC_KEY: LOCAL_VAPID_PUBLIC_KEY,
       PEAKET_DEV_STATIC_ORIGIN: `http://localhost:${P.gatewayQueue}`,
       VITE_PEAKET_API_ORIGIN: `http://localhost:${P.gatewayQueue}`,
       VITE_PEAKET_QUEUE_ORIGIN: `http://localhost:${P.gatewayQueue}`,
@@ -1358,7 +1398,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets(), { solapiSim = false 
       PEAKET_PURCHASE_HTTP: `http://127.0.0.1:${P.purchaseHttp}`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
     };
-    return { identity, core, payment, purchase, ticket, ops, opsRt, analyticsIngest, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, ticketRelay, coreRelay, opsRelay, pgSimulator, mockIdv, localEdge, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc, ...(solapi ? { solapiSim: solapi.simulator } : {}) };
+    return { identity, core, payment, purchase, ticket, ops, opsRt, analyticsIngest, invIngest, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, ticketRelay, coreRelay, opsRelay, pgSimulator, mockIdv, localEdge, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc, ...(solapi ? { solapiSim: solapi.simulator } : {}) };
   });
 }
 
@@ -1579,6 +1619,7 @@ function buildServices(envs) {
     ['ops-svc', 'services/ops-svc', envs.ops, {}],
     ['ops-rt', 'services/ops-rt', envs.opsRt, { plain: true }],
     ['analytics-ingest', 'services/analytics-ingest', envs.analyticsIngest, { plain: true }],
+    ['inv-ingest', 'services/inv-ingest', envs.invIngest, { plain: true }],
     ['realtime-gw', 'services/realtime-gw', envs.realtime, {}],
     ['purchase-relay', 'services/purchase-svc', envs.relay, { entry: 'relay', noWatch: true }],
     ['identity-relay', 'services/identity-svc', envs.identityRelay, { entry: 'relay', noWatch: true }],
@@ -1602,8 +1643,12 @@ function startEdge(envs, withFrontends) {
   start('mock-oidc', process.execPath, [join(ROOT, 'apps/web/scripts/mock-oidc.mjs'), String(P.oidc)], { env: envs.mockOidc });
   start('mock-idv', process.execPath, [join(ROOT, 'services/identity-svc/scripts/mock-idv.mjs'), String(P.mockIdv)], { env: envs.mockIdv });
   start('mock-siteverify', process.execPath, [join(ROOT, 'tools/local/mock-siteverify.mjs'), String(P.mockSiteverify)], { env: { PEAKET_ENV: 'local' } });
-  if (envs.solapiSim) start('solapi-sim', process.execPath, [join(ROOT, 'tools/local/local-solapi.mjs'), String(P.solapiSim)], { env: envs.solapiSim });
+  if (envs.solapiSim) start('solapi-sim', process.execPath, [join(ROOT, 'tools/local/local-solapi.mjs'), String(P.solapiSim), join(DEV, 'alimtalk-templates.json')], { env: envs.solapiSim });
   start('local-edge', process.execPath, [join(ROOT, 'tools/local/local-edge.mjs'), String(P.localEdge)], { env: envs.localEdge });
+  const local = { env: { PEAKET_ENV: 'local' } };
+  start('file-store', process.execPath, [join(ROOT, 'tools/local/local-s3.mjs'), String(P.fileStore), join(DEV, 'files'), SCANNED_BUCKETS.join(',')], local);
+  start('webhook-receiver', process.execPath, [join(ROOT, 'tools/local/local-webhook-receiver.mjs'), String(P.webhookReceiver)], local);
+  start('errors', process.execPath, [join(ROOT, 'tools/local/local-errors.mjs'), String(P.errors), LOGS, join(DEV, 'seen-errors.json')], local);
   start('gateway-web', process.execPath, [join(ROOT, 'apps/web/scripts/local-fan-gateway.mjs'), String(P.gatewayWeb)], { env: envs.gatewayWeb });
   start('gateway-queue', process.execPath, [join(ROOT, 'apps/web/scripts/local-fan-gateway.mjs'), String(P.gatewayQueue)], { env: envs.gatewayQueue });
   start('partner-gateway', process.execPath, [join(ROOT, 'tools/local/partner-gateway.mjs'), String(P.partnerGateway)], { env: envs.partnerGateway });
@@ -1635,7 +1680,32 @@ async function startReadiness(envs) {
     rebuildingCount: () => rebuildingCount,
     freezeCalendar,
   });
-  startReadinessExporter({ port: P.readinessMetrics, measures: freezeCalendar ? { ...rest, freezeWindow } : rest });
+  const faultsFile = faultsFileOf(ROOT);
+  startReadinessExporter({ port: P.readinessMetrics, measures: withFaults(freezeCalendar ? { ...rest, freezeWindow } : rest, () => readFaults(faultsFile)) });
+}
+
+/** 조사 화면의 시험 자료와 봇 표본의 원장을 채운다. 실패해도 스택은 띄운다(경고만) */
+async function seedInvestigationData(exec, password) {
+  const d = { exec, url: CLICKHOUSE_URL, password, psql, nowMs: Date.now() };
+  try {
+    const result = await seedInvestigation(d);
+    if (result === 'seeded') console.log('부정 거래 조사의 시험 자료를 넣었다(회차 겨울밤 재즈 클럽). 서버를 켜고 5분쯤 뒤 후보 묶음이 나온다');
+    const samples = await syncBotSamples(d);
+    if (samples > 0) console.log(`봇 표본 ${samples}건의 원장을 채웠다`);
+  } catch (e) {
+    console.warn(`[dev-stack] 조사 시험 자료를 넣지 못했다: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** 2인 승인과 재인증을 볼 계정을 채운다(dev-accounts.mjs). 실패해도 스택은 띄운다(경고만) */
+async function addLocalAccounts(identityEnv) {
+  const { DEMO_SECRETS_FILE } = await import('./demo-auth.mjs');
+  try {
+    const stage = openStage(ROOT);
+    applyLocalAccounts({ serverRoot: ROOT, secretsFile: DEMO_SECRETS_FILE, identityEnv, rows: (sql) => stage.rows('identity', sql), write: (sql) => stage.write('identity', sql) });
+  } catch (e) {
+    console.warn(`[dev-stack] 로컬 시험 계정을 채우지 못했다: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 async function up(argv) {
@@ -1665,7 +1735,7 @@ async function up(argv) {
   ensurePostgresWithPassword(secretsMod.keys.dbPassword);
   const { demoTopics } = await import('./demo-objects.mjs');
   ensureValkey();
-  ensureKafka([...demoTopics(), 'ops.command-events', 'support.cases-requested', 'audit.data-accessed', 'audit.data-erased', 'trade.tickets', 'telemetry.purchase', 'telemetry.trust-verdicts']);
+  ensureKafka([...demoTopics(), 'ops.command-events', 'support.cases-requested', 'audit.data-accessed', 'audit.data-erased', 'trade.tickets', 'telemetry.purchase', 'telemetry.trust-verdicts', 'investigation.requests']);
   const clickhouse = await ensureClickHouse(secretsMod.keys.clickhousePassword);
 
   console.log('로컬 PostgreSQL 초기화·마이그레이션');
@@ -1701,12 +1771,17 @@ async function up(argv) {
   await dropSyncedSeatMaps(clickhouse);
   const pgSecrets = loadPgSecrets();
   await syncLocalPaymentPg(pgSecrets);
+  const queryCore = (sql) => psql('peaket_demo_core', sql);
+  await writeEventDates(EVENT_DATES_FILE, queryCore);
+  await seedInvestigationData(clickhouse, secretsMod.keys.clickhousePassword);
 
   const envs = await buildEnvs(secretsMod, pgSecrets, { solapiSim });
   mkdirSync(join(DEV, 'env'), { recursive: true });
   for (const [name, env] of Object.entries(envs)) writeFileSync(join(DEV, 'env', `${name}.json`), JSON.stringify(env, null, 2), { mode: 0o600 });
+  await addLocalAccounts(envs.identity);
   rmSync(LOGS, { recursive: true, force: true });
   mkdirSync(LOGS, { recursive: true });
+  keepEventDates(EVENT_DATES_FILE, queryCore, (message) => console.warn(`[dev-stack] ${message}`));
   console.log('서비스를 호스트에서 watch 모드로 띄운다');
   try {
     buildServices(envs);
@@ -1731,7 +1806,7 @@ async function up(argv) {
         throw e;
       }
     }
-    for (const port of [P.queueMgmt, P.admissionMgmt, P.purchaseHttp, P.purchaseMgmt, P.paymentMgmt, P.ticketMgmt, P.opsMgmt, P.opsRtMgmt, P.trustMgmt, P.trustGrpc, P.realtimeMgmt, P.queueControl, P.admissionControl, P.purchaseControl, P.paymentControl, P.pgSim, P.imageGrpc, P.imageHttp, P.localEdge, ...(solapiSim ? [P.solapiSim] : [])]) await waitPort(port, 120_000, `포트 ${port}`);
+    for (const port of [P.queueMgmt, P.admissionMgmt, P.purchaseHttp, P.purchaseMgmt, P.paymentMgmt, P.ticketMgmt, P.opsMgmt, P.opsRtMgmt, P.trustMgmt, P.trustGrpc, P.realtimeMgmt, P.queueControl, P.admissionControl, P.purchaseControl, P.paymentControl, P.pgSim, P.imageGrpc, P.imageHttp, P.localEdge, P.invIngestMgmt, P.fileStore, P.webhookReceiver, P.errors, ...(solapiSim ? [P.solapiSim] : [])]) await waitPort(port, 120_000, `포트 ${port}`);
     await registerLocalPayoutHolder(envs.pgSimulator.PG_SIMULATOR_SECRET_KEY);
     await registerLocalPayoutPartner({ simulatorKey: envs.pgSimulator.PG_SIMULATOR_SECRET_KEY, contractId: envs.payment.PEAKET_PAYOUT_PORTONE_CONTRACT_ID });
     await restoreLocalTossSellers(envs.pgSimulator.PG_SIMULATOR_SECRET_KEY);
@@ -1778,6 +1853,7 @@ async function up(argv) {
   console.log(`  대기실      http://localhost:${P.queueRoom}/preview`);
   console.log(`  게이트웨이  http://localhost:${P.gatewayWeb} · http://localhost:${P.gatewayQueue} · 파트너 http://localhost:${P.partnerGateway} · 스캐너 http://localhost:${P.scannerGateway}`);
   console.log(`  지표        ${PROMETHEUS_URL}`);
+  console.log(`  웹훅 수신   http://localhost:${P.webhookReceiver} (파트너에 등록할 주소: https://webhook.receiver.example/orders)`);
   console.log(`  백엔드      identity :${P.identityHttp}  core :${P.coreHttp}  queue :${P.queueHttp}  purchase :${P.purchaseHttp}  payment :${P.paymentHttp}  ticket :${P.ticketHttp}  ops :${P.opsHttp}  trust :${P.trustHttp}  realtime :${P.realtimeHttp}  pg-sim :${P.pgSim}`);
   console.log('서비스 코드를 고치면 감지해서 그 서비스만 다시 빌드·재시작한다. 끄려면 Ctrl+C 또는 `down`.');
   setInterval(() => {}, 1 << 30);

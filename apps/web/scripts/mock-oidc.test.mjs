@@ -1,7 +1,7 @@
 // 모의 OIDC 제공자의 로컬 클러스터 옵션(바인딩 주소·내부/공개 주소 분리·경로 접두사·시드 사용자)과 기본 동작을 본다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mockOptionsFromEnv, startMockOP } from './mock-oidc.mjs';
+import { mockOptionsFromEnv, startMockOP, userFromCookie } from './mock-oidc.mjs';
 
 test('MOCK-OIDC ① 환경 값에서 호스트·주소·경로·사용자를 읽고 모르는 칸은 기본값으로 둔다', () => {
   assert.deepEqual(mockOptionsFromEnv({}), { host: '127.0.0.1', pathPrefix: '' });
@@ -63,4 +63,14 @@ test('MOCK-OIDC ② 내부 발급자·공개 인가 주소·경로 접두사·�
   } finally {
     await op.close();
   }
+});
+
+test('MOCK-OIDC ③ 쿠키로 정한 사람으로 로그인하고, 꼴이 틀리면 기본 사용자를 쓴다(LCH-150)', () => {
+  const user = { sub: 'flow-video-1', email: 'flow-video-1@example.test' };
+  const cookie = `a=b; mock-oidc-kakao=${encodeURIComponent(JSON.stringify(user))}`;
+  assert.deepEqual(userFromCookie(cookie, 'kakao'), user);
+  assert.equal(userFromCookie(cookie, 'google'), undefined, '다른 제공자의 것은 쓰지 않는다');
+  assert.equal(userFromCookie('mock-oidc-kakao=%7Bbroken', 'kakao'), undefined);
+  assert.equal(userFromCookie(`mock-oidc-kakao=${encodeURIComponent(JSON.stringify({ sub: '' }))}`, 'kakao'), undefined);
+  assert.equal(userFromCookie(null, 'kakao'), undefined);
 });

@@ -8,7 +8,8 @@ import { isVerificationUsable } from '@/shared/lib/verification';
 import { AdmissionDevicesPanel } from '@/features/admission-device/ui/AdmissionDevicesPanel';
 import { cx } from '@/shared/lib/cx';
 import { avatarText, MISSING, savedBookerText, type ConsentBoard, type OptionalConsentKind, type ProfileView } from '../model/profile';
-import { LINKED_PROVIDERS, PROVIDER_INFO, RESTRICTION } from '../model/account';
+import { PROVIDER_INFO } from '../model/account';
+import type { LinkedProviders, RestrictionSummary } from '../model/account-summary';
 import { CiConsentRow } from './CiConsentRow';
 import { ConsentErrorLine } from './ConsentErrorLine';
 import { ContactEditor, NicknameEditor, SavedBookerEditor, type ProfileEditing } from './ProfileEditors';
@@ -43,7 +44,10 @@ export interface AccountViewProps extends AccountLoad {
   profile: ProfileView;
   /** 로그인 수단 이름. 실제 흐름은 로그인 수단 목록을 받기 전이라 null(목업 제공자 이름을 보이지 않는다) */
   providerLabel: string | null;
-  restricted: boolean;
+  /** 연결된 로그인 수단. 받기 전이나 받지 못했으면 null(이름을 지어내지 않는다) */
+  linkedProviders: LinkedProviders | null;
+  /** 걸려 있는 예매 제한. 없으면 null, 아직 모르면 undefined */
+  restriction: RestrictionSummary | null | undefined;
   live: boolean;
   /** 실제 흐름의 선택 동의. 미리보기면 null(기존 보드의 정적 토글을 그린다) */
   consents?: ConsentBinding | null;
@@ -56,7 +60,8 @@ export interface AccountViewProps extends AccountLoad {
 export function AccountView({
   profile,
   providerLabel,
-  restricted,
+  linkedProviders,
+  restriction,
   live,
   consents = null,
   editing = null,
@@ -120,9 +125,9 @@ export function AccountView({
           <Gap />
           <AdmissionDevicesPanel live={live} />
           <Gap />
-          <ProvidersSection />
+          <ProvidersSection linked={linkedProviders} />
           <Gap />
-          <RestrictionSection restricted={restricted} />
+          <RestrictionSection restriction={restriction} />
           <Gap />
           <NotificationSection consents={consents} />
           <Gap />
@@ -269,23 +274,24 @@ function DevicesSection({ providerLabel }: { providerLabel: string | null }) {
   );
 }
 
-function ProvidersSection() {
-  const labels = LINKED_PROVIDERS.map((p) => PROVIDER_INFO[p].label).join(' · ');
+function ProvidersSection({ linked }: { linked: LinkedProviders | null }) {
   return (
     <section className={cx('col gap-3.5', PAD, CARD)} aria-labelledby="h-prov">
       <div className="section-title">
         <h2 id="h-prov">로그인 수단</h2>
       </div>
-      <div className="row" style={{ gap: 8 }}>
-        {LINKED_PROVIDERS.map((p) => (
-          <span key={p} className={`btn ${PROVIDER_INFO[p].btn}`} aria-hidden="true" style={{ width: 36, minHeight: 36, padding: 0 }}>
-            <i className={`prov ${PROVIDER_INFO[p].prov}`} />
+      {linked ? (
+        <div className="row" style={{ gap: 8 }}>
+          {linked.map((p) => (
+            <span key={p} className={`btn ${PROVIDER_INFO[p].btn}`} aria-hidden="true" style={{ width: 36, minHeight: 36, padding: 0 }}>
+              <i className={`prov ${PROVIDER_INFO[p].prov}`} />
+            </span>
+          ))}
+          <span className="t-md grow" style={{ marginLeft: 4 }}>
+            {linked.map((p) => PROVIDER_INFO[p].label).join(' · ')} 연결됨
           </span>
-        ))}
-        <span className="t-md grow" style={{ marginLeft: 4 }}>
-          {labels} 연결됨
-        </span>
-      </div>
+        </div>
+      ) : null}
       <Link className="link-more" href={PROVIDERS_HREF}>
         로그인 수단·계정 합치기
         <i className="ic ic-chevron-right" aria-hidden="true" />
@@ -305,24 +311,35 @@ function HiddenReviewSection({ children }: { children: ReactNode }) {
   );
 }
 
-function RestrictionSection({ restricted }: { restricted: boolean }) {
+function RestrictionSection({ restriction }: { restriction: RestrictionSummary | null | undefined }) {
   return (
     <section className={cx('col gap-2.5', PAD, CARD)} aria-labelledby="h-limit">
       <div className="section-title">
         <h2 id="h-limit">예매 제한</h2>
-        {restricted ? (
+        {restriction ? (
           <span className="badge badge-danger">
-            제한 중 · 소명 기한 <span className="num">{RESTRICTION.appealDeadlineText}</span>
+            {restriction.appealDueText ? (
+              <>
+                제한 중 · 소명 기한 <span className="num">{restriction.appealDueText}</span>
+              </>
+            ) : (
+              '제한 중'
+            )}
           </span>
-        ) : (
+        ) : restriction === null ? (
           <span className="badge">없음</span>
-        )}
+        ) : null}
       </div>
-      {restricted ? (
-        <Link className="link-more" href={RESTRICTION.appealHref}>
-          소명하기
-          <i className="ic ic-chevron-right" aria-hidden="true" />
-        </Link>
+      {restriction ? (
+        <>
+          <p className="t-sm muted">{restriction.endsText ? `${restriction.endsText}까지 새 예매를 할 수 없습니다.` : '새 예매를 할 수 없습니다.'}</p>
+          {restriction.appealHref ? (
+            <Link className="link-more" href={restriction.appealHref}>
+              소명하기
+              <i className="ic ic-chevron-right" aria-hidden="true" />
+            </Link>
+          ) : null}
+        </>
       ) : (
         <p className="t-sm muted">제한이 생기면 이유와 소명 기한을 이메일로 알려 드리고, 여기에서 소명할 수 있습니다.</p>
       )}

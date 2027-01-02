@@ -1,6 +1,7 @@
 # v1 무대의 purchase-svc 릴레이(Outbox·좌석 Stream, docs/verification.md §3.8 '합본의 v1 무대', BUILD_ORDER PRF-215). 합본과 같은 이미지의 따로 뜬 릴레이 파드다.
 # 올리는 법: node tools/local/cluster.mjs v1. DB·Kafka·좌석 Redis 주소는 Secret v1-relay-purchase에만 있다
 name: purchase-svc
+namespace: purchase
 
 image:
   repository: peaket/bundle

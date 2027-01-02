@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // 로컬 서버의 문자·알림톡을 Solapi 흉내(e2e/solapi-sim.mjs)로 받는다. local 전용이고 `dev-stack.mjs up --solapi-sim`일 때만 켠다.
 // 실제 대행사로 나가지 않게 셋을 겹쳐 둔다: 보내는 주소가 이 PC이고, 받아도 되는 번호가 아무에게도 배정하지 않는 국번(010-0000)뿐이며, 키가 켤 때마다 새로 만든 무작위 값이다.
-// 기본으로 켜지 않는 까닭: 키가 있으면 core-svc가 알림톡 템플릿 제출도 이 주소로 보내는데, 흉내에는 그 경로가 없어 관제의 템플릿 화면이 막힌다.
+// 알림톡 템플릿의 등록·심사도 여기서 받는다(local-solapi-templates.mjs). 심사는 몇 초 뒤 저절로 승인된다.
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SOLAPI_SIM_SEND_PATH, startSolapiSim } from './e2e/solapi-sim.mjs';
+import { templateDesk } from './local-solapi-templates.mjs';
 
 /** 끝자리가 이 가운데 하나인 번호는 알림톡이 닿지 않아 문자로 대체된 것으로 답한다 */
 export const FALLBACK_LAST_DIGITS = '012';
@@ -69,7 +70,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const { PEAKET_ENV, SOLAPI_SIM_API_KEY, SOLAPI_SIM_API_SECRET, SOLAPI_SIM_WEBHOOK_KEY_HEX, SOLAPI_SIM_REPORT_URL } = process.env;
   const port = Number(process.argv[2]);
   if (PEAKET_ENV !== 'local') throw new Error('로컬 서버에서만 씁니다(PEAKET_ENV가 local이 아님)');
-  if (!Number.isInteger(port) || port < 1) throw new Error(`쓰는 법: node ${fileURLToPath(import.meta.url)} <포트>`);
+  const templatesFile = process.argv[3];
+  if (!Number.isInteger(port) || port < 1 || !templatesFile) throw new Error(`쓰는 법: node ${fileURLToPath(import.meta.url)} <포트> <템플릿 파일>`);
   if (!isLoopback(SOLAPI_SIM_REPORT_URL ?? '')) throw new Error('결과를 알릴 주소가 이 PC가 아닙니다');
   await startSolapiSim({
     host: '127.0.0.1',
@@ -80,6 +82,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     reportUrl: SOLAPI_SIM_REPORT_URL,
     mode: 'by-last-digit',
     fallbackLastDigits: FALLBACK_LAST_DIGITS,
+    extraRoute: templateDesk({ file: templatesFile }),
   });
   console.log(`Solapi 흉내: http://127.0.0.1:${port}`);
 }

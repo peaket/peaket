@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PartnerHomeEvent } from '@/shared/api/partner-live';
 import { cancellationQuery } from '@/shared/api/queries/events';
 import { asyncReadOf, ErrorCard, RefreshError } from '@/shared/ui/Async';
+import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
 import { LiveEventFrame, useProductionDetail } from '@/widgets/event-context';
 import { kstText, startRoundOf } from '../model/live';
 import { useCancellationRequest } from '../model/use-cancellation-request';
@@ -80,6 +81,7 @@ function CancellationRequest({ events, round }: CancellationRequestProps) {
         </div>
       ) : null}
 
+      <BigScreenNotice title="취소·연기 요청 보내기는 태블릿이나 데스크톱에서 합니다" body="휴대폰에서는 요청 상태와 환불 진행률을 봅니다" />
       <RequestForm
         roundSelect={
           <Select

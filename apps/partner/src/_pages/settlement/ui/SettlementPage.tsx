@@ -64,7 +64,7 @@ export default async function SettlementPage({ params, searchParams }: RouteProp
           panels={{
             settle: <SettleTab v={settleV} isMember={isMember} rounds={rounds} {...(live ? { liveRounds } : {})} />,
             summary: live ? <LiveSummaryPanel rounds={liveRounds} productionId={production.id} /> : <SummaryTab pending={s === '공연 결과 확정 전'} rounds={rounds} eventId={id} />,
-            roster: live ? <LiveRosterPanel eventName={production.name} rounds={liveRounds} /> : <RosterTab v={rosterV} rounds={rounds} />,
+            roster: live ? <LiveRosterPanel productionId={null} eventName={production.name} rounds={liveRounds} /> : <RosterTab v={rosterV} rounds={rounds} />,
             log: live ? <LiveExportLogPanel eventName={production.name} rounds={liveRounds} /> : <LogTab v={logV} productionName={production.name} />,
             fraud: live ? <LiveFraudPanel rounds={liveRounds} /> : <FraudTab v={fraudV} rounds={rounds} />,
           }}

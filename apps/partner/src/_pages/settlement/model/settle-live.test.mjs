@@ -190,3 +190,19 @@ test('J-T42 ADR-0673 맨 위 합계는 결제사를 모두 더하고, 새 판으
   ]);
   assert.deepEqual(totals, { gross: 1_500, refund: 100, commissionWithVat: 154, offset: 1, payout: 1_245 });
 });
+
+test('J-T26-dispute-due ① 이의 기한까지는 이의를 낼 수 있고, 지나면 낼 수 없으며 끝났다고 표시한다', () => {
+  const itemAt = (iso, over) => settleStatementsView([statement(over)], Date.parse(iso)).groups[0].items[0];
+  const before = itemAt('2026-10-28T14:59:59.000Z');
+  assert.deepEqual([before.disputable, before.isDisputeOver], [true, false]);
+  const after = itemAt('2026-10-28T15:00:00.000Z');
+  assert.deepEqual([after.disputable, after.isDisputeOver], [false, true]);
+});
+
+test('J-T26-dispute-due ② 기한을 받지 못하면 막지 않고, 통지된 정산서가 아니면 기간이 끝났다고 하지 않는다', () => {
+  const late = Date.parse('2027-01-01T00:00:00.000Z');
+  const unknown = settleStatementsView([statement({ disputeDueAt: undefined })], late).groups[0].items[0];
+  assert.deepEqual([unknown.disputable, unknown.isDisputeOver], [true, false]);
+  const paid = settleStatementsView([statement({ status: 'PAID' })], late).groups[0].items[0];
+  assert.deepEqual([paid.disputable, paid.isDisputeOver], [false, false]);
+});

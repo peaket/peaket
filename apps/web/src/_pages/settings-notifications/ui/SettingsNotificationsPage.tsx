@@ -6,13 +6,7 @@ import { useEffect, useState } from 'react';
 import { useFanSession } from '@/entities/me';
 import { DEFAULT_ALERT_CHANNELS, hasAlertChannel, PHONE_ALERTS_AVAILABLE, readAlertChannelPreference, writeAlertChannelPreference, type AlertChannelChoice } from '@/entities/subscription';
 import { AppShell } from '@/widgets/app-shell';
-
-const MENU = [
-  { href: '/my/settings', icon: 'user', label: '계정 설정' },
-  { href: '/my/settings/notifications', icon: 'bell', label: '알림 설정', current: true },
-  { href: '/my/settings/providers', icon: 'key', label: '로그인 수단·계정 합치기' },
-  { href: '/policy/privacy', icon: 'doc', label: '개인정보 처리방침' },
-] as const;
+import { SettingsSideMenu } from '@/widgets/settings-side-menu';
 
 export function SettingsNotificationsPage() {
   const session = useFanSession();
@@ -43,37 +37,7 @@ export function SettingsNotificationsPage() {
     <AppShell>
       <main className="page-main pb-10 md:pb-12 lg:pb-16" id="main" tabIndex={-1}>
         <div className="mx-auto w-full lg:grid lg:max-w-[1040px] lg:grid-cols-12 lg:items-start lg:gap-x-6 lg:px-8 lg:pt-8">
-          <div className="col hidden lg:col-span-3 lg:flex" style={{ gap: 20 }}>
-            {session.status === 'member' ? (
-              <div className="row" style={{ gap: 12 }}>
-                <span className="avatar" style={{ width: 44, height: 44, fontSize: 16 }} aria-hidden="true">
-                  {session.me.avatarText}
-                </span>
-                <span className="col" style={{ gap: 4, alignItems: 'flex-start' }}>
-                  <strong className="t-md fw-b">{session.me.name}</strong>
-                  {verified ? (
-                    <span className="badge badge-success">
-                      <i className="ic ic-check" aria-hidden="true" />
-                      본인확인 완료
-                    </span>
-                  ) : null}
-                </span>
-              </div>
-            ) : null}
-            <nav className="col" style={{ gap: 2 }} aria-label="계정 설정 메뉴">
-              {MENU.map((m) => (
-                <Link
-                  key={m.label}
-                  className={['menu-item', 'current' in m && m.current ? 'is-active' : ''].join(' ').trim()}
-                  href={m.href}
-                  aria-current={'current' in m && m.current ? 'page' : undefined}
-                >
-                  <i className={`ic ic-${m.icon} ic-16`} aria-hidden="true" />
-                  {m.label}
-                </Link>
-              ))}
-            </nav>
-          </div>
+          <SettingsSideMenu current="/my/settings/notifications" />
 
           <div className="col min-w-0 md:gap-5 md:px-6 md:pt-5 lg:col-span-9 lg:px-0 lg:pt-0">
             <div className="col px-4 pt-3 pb-1 md:p-0" style={{ gap: 8 }}>

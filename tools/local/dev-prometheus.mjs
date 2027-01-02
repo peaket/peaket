@@ -17,12 +17,15 @@ const LOCAL_RECORDS = {
 };
 const LOCAL_OBSERVABILITY = 'deploy/local/observability.yaml';
 
-/** 설정 파일. targets는 서비스 이름(운영의 app 이름표) → 호스트의 관리 포트다 */
+/**
+ * 설정 파일. targets는 서비스 이름(운영의 app 이름표) → 호스트의 관리 포트다.
+ * pod 이름표는 운영에서 쿠버네티스가 붙인다. 관제의 명령 적용 확인이 이것으로 '살아 있는 파드마다 적용한 판'을 견줘서, 없으면 늘 '확인할 수 없음'이 된다
+ */
 export function prometheusConfig(targets) {
   return {
     global: { scrape_interval: '5s', evaluation_interval: '5s' },
     rule_files: ['/etc/prometheus/rules.yaml'],
-    scrape_configs: [{ job_name: 'services', static_configs: Object.entries(targets).map(([app, port]) => ({ targets: [`${HOST}:${port}`], labels: { app } })) }],
+    scrape_configs: [{ job_name: 'services', static_configs: Object.entries(targets).map(([app, port]) => ({ targets: [`${HOST}:${port}`], labels: { app, pod: `${app}-local` } })) }],
   };
 }
 

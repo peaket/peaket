@@ -7,14 +7,14 @@
 import Link from 'next/link';
 import { NoticeBanner } from '@peaket/ds/NoticeBanner';
 import { resolvePreviewState, resolvePreviewTheme } from '@peaket/ds/Preview';
-import { ME } from '@/entities/me';
 import { LINKED_PROVIDERS, PROVIDER_NAME, type LinkedProvider } from '@/entities/provider';
 import { SCR040_STATES } from '@/shared/config/screens.account';
 import { cx } from '@/shared/lib/cx';
 import type { PageProps } from '@/shared/lib/page-props';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
 import { AppShell } from '@/widgets/app-shell';
-import { mergeContent, SETTINGS_MENU, SURVIVOR_PROVIDER } from '../model/content';
+import { SettingsSideMenu } from '@/widgets/settings-side-menu';
+import { mergeContent, SURVIVOR_PROVIDER } from '../model/content';
 import { providersView } from '../model/state';
 import { isLiveLoginMethods } from '@/features/login-methods';
 import { Absorbed } from './Absorbed';
@@ -49,7 +49,7 @@ export async function SettingsProvidersPage({ searchParams }: PageProps) {
           endedMerged ? <MergedAwayNotice /> : <Absorbed live={false} />
         ) : (
           <div className="mx-auto w-full lg:grid lg:max-w-[1040px] lg:grid-cols-12 lg:items-start lg:gap-x-6 lg:px-8 lg:pt-8">
-            <SettingsSideNav />
+            <SettingsSideMenu current="/my/settings/providers" />
 
             <div className="col min-w-0 md:gap-5 md:px-6 md:pt-5 lg:col-span-9 lg:px-0 lg:pt-0">
               <div className="col px-4 pt-3 pb-1 md:p-0" style={{ gap: 8 }}>
@@ -129,38 +129,5 @@ function ProviderRow({ provider: p, lastOne }: { provider: LinkedProvider; lastO
         연결 해제
       </button>
     </li>
-  );
-}
-
-/** 데스크톱(lg) 왼쪽 계정 설정 메뉴(SCR-017과 같은 메뉴, 보드 SCR-040-d) */
-function SettingsSideNav() {
-  return (
-    <div className="col hidden lg:col-span-3 lg:flex" style={{ gap: 20 }}>
-      <div className="row" style={{ gap: 12 }}>
-        <span className="avatar" style={{ width: 44, height: 44, fontSize: 16 }} aria-hidden="true">
-          {ME.avatarText}
-        </span>
-        <span className="col" style={{ gap: 4, alignItems: 'flex-start' }}>
-          <strong className="t-md fw-b">{ME.name}</strong>
-          {ME.verified ? (
-            <span className="badge badge-success">
-              <i className="ic ic-check" aria-hidden="true" />
-              본인확인 완료
-            </span>
-          ) : null}
-        </span>
-      </div>
-      <nav className="col" style={{ gap: 2 }} aria-label="계정 설정 메뉴">
-        {SETTINGS_MENU.map((m) => {
-          const current = 'current' in m && m.current;
-          return (
-            <Link key={m.label} className={cx('menu-item', current && 'is-active')} href={m.href} aria-current={current ? 'page' : undefined}>
-              <i className={`ic ic-${m.icon} ic-16`} aria-hidden="true" />
-              {m.label}
-            </Link>
-          );
-        })}
-      </nav>
-    </div>
   );
 }

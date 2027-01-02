@@ -15,11 +15,11 @@ type Props = Record<string, unknown> & { children?: ReactNode };
 
 const isText = (c: unknown): c is string | number => typeof c === 'string' || typeof c === 'number';
 
-/** HTML 요소 하나. as가 요소 이름이다 */
+/** HTML 요소 하나. as가 요소 이름이다. lang="ko"를 단 요소는 일부러 한국어로 둔 글이라 바꾸지 않는다(언어 고르기의 '한국어') */
 export function L10nHost({ l10nAs, children, ...props }: Props & { l10nAs: string }) {
   const ctx = useContext(LocaleContext);
   const kids = Array.isArray(children) ? children : [children];
-  if (!ctx || ctx.locale === 'ko') return createElement(l10nAs, props, ...(children === undefined ? [] : kids));
+  if (!ctx || ctx.locale === 'ko' || props.lang === 'ko') return createElement(l10nAs, props, ...(children === undefined ? [] : kids));
   const next = ctx.props(props);
   // <option>은 값이 없으면 글이 값이 된다. 바꾼 글이 서버로 가지 않게 원문을 값으로 둔다
   if (l10nAs === 'option' && next.value === undefined && isText(children)) next.value = String(children);

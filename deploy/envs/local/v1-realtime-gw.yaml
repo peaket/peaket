@@ -2,6 +2,7 @@
 # 올리는 법: node tools/local/cluster.mjs realtime-gw [--image <이름:태그>]. 좌석 Redis 주소·입장 토큰 공개키 묶음은 Secret(v1-realtime-gw)에만 둔다.
 # 이미지 태그는 local만 쓴다(운영·데모·스테이징은 digest로 고정한다).
 name: realtime-gw
+namespace: purchase
 
 image:
   repository: peaket/realtime-gw

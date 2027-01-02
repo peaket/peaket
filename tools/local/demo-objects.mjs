@@ -533,6 +533,8 @@ export function demoSecrets(o) {
   // 좌석맵 판 파일은 데모 재생기가 회차마다 /tmp/seatmaps/{eventId}.json으로 쓴다(읽기 전용 마운트를 피한다).
   // 시드가 좌석맵을 만든 뒤 재생기가 파일을 쓰지 않으면 purchase-svc 홀드가 503 seat-store-unavailable이다
   files['purchase-svc'].PEAKET_SEATMAP_DIR = '/tmp/seatmaps';
+  // 시드 회차는 위 폴더의 판 파일을 먼저 읽고, 화면에서 새로 승인한 회차는 core-svc에서 읽는다(ADR-0610)
+  files['purchase-svc'].PEAKET_CORE_HTTP_URL = demoLayout().coreHttp;
   // gw-fan-buy의 Lua admissionIssuer는 데모에서 포트 붙은 queue 출처로 바뀐다(demo-objects의 출처 바꾸기).
   // 발급자도 같은 값으로 맞춘다. v1 기본값(https://queue.v1.peaket.local)과 다르면 게이트웨이가 입장 토큰을 401로 막는다
   const queueOrigin = demoOrigins().queue;

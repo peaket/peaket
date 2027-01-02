@@ -9,11 +9,11 @@ import { NoticeBanner } from '@peaket/ds/NoticeBanner';
 import { resolvePreviewTheme } from '@peaket/ds/Preview';
 import { SESSION_END_TEXT } from '@/entities/provider';
 import { DomesticPhoneNotice } from '@/shared/i18n/DomesticPhoneNotice';
-import { localePath, type Locale } from '@/shared/i18n/catalog';
+import type { Locale } from '@/shared/i18n/catalog';
 import { domesticPhoneNotice } from '@/shared/i18n/notice';
 import type { PageProps } from '@/shared/lib/page-props';
 import { AppShell } from '@/widgets/app-shell';
-import { loginView } from '../model/state';
+import { loginLanguageHref, loginView } from '../model/state';
 import { LoginProviders } from './LoginProviders';
 
 /** 언어 고르기: 주소 접두로 이동한다(ADR-0060 결정 3) */
@@ -70,14 +70,14 @@ export async function LoginPage({ searchParams, locale }: PageProps & { locale?:
             </nav>
             <nav className="row wrap center t-sm" aria-label="언어 선택" style={{ gap: '4px 14px' }}>
               <i className="ic ic-globe ic-16 muted" aria-hidden="true" />
-              <a className={current === 'ko' ? 'fw-b' : undefined} href="/login?lang=ko" hrefLang="ko" aria-current={current === 'ko' ? 'true' : undefined} style={{ color: 'inherit' }}>
+              <a className={current === 'ko' ? 'fw-b' : undefined} href={loginLanguageHref('ko', v.next)} lang="ko" hrefLang="ko" aria-current={current === 'ko' ? 'true' : undefined} style={{ color: 'inherit' }}>
                 한국어
               </a>
               {LOCALES.map((l) => (
                 <a
                   key={l.lang}
                   className={current === l.lang ? 'fw-b' : undefined}
-                  href={localePath(l.lang, '/login')}
+                  href={loginLanguageHref(l.lang, v.next)}
                   lang={l.lang}
                   hrefLang={l.lang}
                   aria-current={current === l.lang ? 'true' : undefined}

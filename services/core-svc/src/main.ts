@@ -104,6 +104,7 @@ import {
   GrpcOrderTransfers,
   HttpBookingNoticeReader,
   HttpsWebhookTransport,
+  localWebhookReceiverFromEnv,
   mergeNoticeHandlers,
   mergeNoticeServiceDefinition,
   turnAlertHandlers,
@@ -706,7 +707,7 @@ zeroQueries.start();
 const webhookWorker =
   process.env.PEAKET_WEBHOOK_WORKER === 'off'
     ? undefined
-    : new WebhookWorker(new WebhookDispatcher({ store: new DrizzleWebhookStore(notifyDatabase, partnerInboxSignals), transport: new HttpsWebhookTransport(), clock: systemClock, isRetryPaused: () => isBackgroundWorkPaused(controlSync?.sync.settings, 'webhook-retry'), onDead: () => notifySignals.webhookDead() }), systemClock);
+    : new WebhookWorker(new WebhookDispatcher({ store: new DrizzleWebhookStore(notifyDatabase, partnerInboxSignals), transport: new HttpsWebhookTransport(localWebhookReceiverFromEnv(process.env)), clock: systemClock, isRetryPaused: () => isBackgroundWorkPaused(controlSync?.sync.settings, 'webhook-retry'), onDead: () => notifySignals.webhookDead() }), systemClock);
 webhookWorker?.start();
 
 // BAT-455 팬 알림 발송기(GAT-250). PEAKET_NOTIFY_WORKER=off면 켜지 않는다. 원장 저장소는 core_notify 연결이다

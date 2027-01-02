@@ -39,6 +39,8 @@ const globalTarget = (r) => {
   if (parents.includes('gw-partner')) return sourceName(r) === 'gw-partner-api';
   // 스태프 계정도 팬 계정과 같은 값이다(ADR-0573)
   if (parents.includes('gw-staff')) return r.metadata?.labels?.[AUTH_LABEL] === 'token';
+  // 스캐너는 계정이 아니라 기기마다 센다(ADR-0730)
+  if (parents.includes('gw-scanner')) return r.metadata?.labels?.[AUTH_LABEL] === 'token';
   return false;
 };
 const WEBHOOK_ROUTE = 'gw-partner-webhooks';
@@ -349,10 +351,10 @@ test('D-T50 ① gw-partner-api의 전역 한도는 X-User-Id Distinct·600·Minu
   for (const [label, gs] of [['회차 고치기', other], ['회차 만들기', team]]) assert.equal(gs.length, 1, `${label}: 리포트 30회가 다른 경로에도 닿는다`);
 });
 
-test('D-T50 ⑤ gw-queue·gw-fan-buy·gw-fan-search·gw-ops·gw-scanner·gw-partner-webhooks 라우트에는 전역 한도가 붙지 않는다(라우트 각각, 그 밖의 라우트도)', () => {
+test('D-T50 ⑤ gw-queue·gw-fan-buy·gw-fan-search·gw-ops·gw-partner-webhooks 라우트에는 전역 한도가 붙지 않는다(라우트 각각, 그 밖의 라우트도)', () => {
   requireDefinitions();
   for (const name of ['gw-fan-buy', 'gw-fan-search', WEBHOOK_ROUTE]) assert.ok(routesFrom(name).length > 0, `${name} 라우트가 없다`);
-  for (const gw of ['gw-queue', 'gw-ops', 'gw-scanner']) {
+  for (const gw of ['gw-queue', 'gw-ops']) {
     assert.ok(routesOf(gw).length > 0, `${gw}: 라우트가 없다`);
     assert.deepEqual(globalRules(gatewayPolicies('BackendTrafficPolicy', gw)), [], `${gw}: 게이트웨이에 전역 한도를 걸었다`);
   }
@@ -388,9 +390,33 @@ test('RV-04 D-T50 ⑤ gw-fan에서 이름표가 token·optional인 라우트마�
   assert.ok(review.some((g) => ids.has(ruleId(g))), 'GET /v1/reviews/{reviewId}에 계정당 60회/분이 닿지 않는다');
 });
 
-test('D-T50 ⑤ 전역 한도 규칙은 모두 X-User-Id Distinct로 골라 토큰 없는 요청(머리 없음)은 세지 않는다', () => {
+test('D-T50 ⑧ 스캐너는 토큰의 기기 키 지문마다 분당 600회를 한 버킷으로 세고, 토큰 없이 받는 경로는 출발지마다 초당 100건으로 막는다 [ASVS v5.0.0-2.4.1]', () => {
   requireDefinitions();
-  const all = globalRules(byKind('BackendTrafficPolicy'));
+  for (const [method, path] of [['GET', '/v1/scanner/events/e1/changes'], ['POST', '/v1/scanner/booth-authorizations']]) {
+    const rules = applyingGlobal('gw-scanner', method, path, 'gw-scanner-api');
+    assert.deepEqual(rules.map((g) => g.rule), [
+      { clientSelectors: [{ headers: [{ name: 'X-User-Jkt', type: 'Distinct' }] }], limit: { requests: 600, unit: 'Minute' }, shared: true },
+    ], `${method} ${path}`);
+  }
+  for (const [method, path, name] of [
+    ['POST', '/v1/scanner/device-enrollments', 'gw-scanner-public'],
+    ['POST', '/v1/scanner/token', 'gw-scanner-public'],
+    ['POST', '/v1/scanner/scans', 'gw-scanner-optional'],
+  ]) {
+    const { route } = routeOf('gw-scanner', method, path, name);
+    const rules = localRules(effective('BackendTrafficPolicy', route)).map((g) => g.rule);
+    assert.deepEqual(rules.map((r) => r.clientSelectors[0].sourceCIDR), [{ type: 'Distinct', value: '0.0.0.0/0' }, { type: 'Distinct', value: '::/0' }], path);
+    for (const r of rules) assert.deepEqual(r.limit, { requests: 100, unit: 'Second' }, path);
+  }
+  // 지문 머리는 게이트웨이가 확인한 토큰에서만 온다. 밖에서 온 같은 머리는 들어올 때 지운다
+  const early = gatewayPolicies('ClientTrafficPolicy', 'gw-scanner')[0].spec.headers.earlyRequestHeaders;
+  assert.ok(early.removeOnMatch.some((m) => m.type === 'Prefix' && 'x-user-jkt'.startsWith(m.value)), '밖에서 온 x-user-jkt를 지우지 않는다');
+});
+
+test('D-T50 ⑤ 스캐너 밖의 전역 한도 규칙은 모두 X-User-Id Distinct로 골라 토큰 없는 요청(머리 없음)은 세지 않는다', () => {
+  requireDefinitions();
+  const scanner = new Set(routesOf('gw-scanner').flatMap((r) => effective('BackendTrafficPolicy', r)));
+  const all = globalRules(byKind('BackendTrafficPolicy').filter((p) => !scanner.has(p)));
   assert.ok(all.length > 0, '전역 한도 규칙이 하나도 없다');
   for (const g of all) {
     assert.ok(byUser(g.rule), `${ruleId(g)}: X-User-Id Distinct 고르개가 없다 ${JSON.stringify(g.rule.clientSelectors)}`);

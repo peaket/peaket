@@ -714,6 +714,7 @@ function registerWebhookControls(app: SimulatorApp, engine: PgSimulatorEngine): 
 
 /** 가상계좌 입금·입금 오류·만료와 입금 통보 */
 function registerDepositControls(app: SimulatorApp, engine: PgSimulatorEngine): void {
+  app.get('/sim/deposits', async () => ({ items: engine.depositsWaiting() }));
   app.post<{ Params: { paymentKey: string } }>('/sim/deposits/:paymentKey', { schema: { params: KEY_PARAM } }, async (req, reply) => send(req, reply, engine.deposit(req.params.paymentKey)));
   app.post<{ Params: { paymentKey: string }; Body?: { dueDate?: string } }>('/sim/deposits/:paymentKey/reverse', { schema: { params: KEY_PARAM } }, async (req, reply) => send(req, reply, engine.reverseDeposit(req.params.paymentKey, req.body ?? {})));
   app.post<{ Params: { paymentKey: string } }>('/sim/deposits/:paymentKey/expire', { schema: { params: KEY_PARAM } }, async (req, reply) => send(req, reply, engine.expireDeposit(req.params.paymentKey)));

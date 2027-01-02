@@ -27,6 +27,7 @@ import { onSessionEnded } from '@/shared/api/session-guard';
 import { useOpsSession } from '@/shared/api/session-query';
 import { startLive, stopLive } from '@/shared/api/live';
 import { preloadScreen, scheduleDashboardPreload } from '@/shared/lib/preload';
+import { ApprovalPopup } from './ApprovalPopup';
 import { IdleWarning, LogoutFailed, RestNotice } from './SessionNotices';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { useAutoActions, useCsApprovals, useEventInfo, useLost, useWaitingSaleReviews } from './live-shell';
@@ -361,6 +362,7 @@ export function ConsoleLayout() {
           <Outlet />
         </ConsoleShell>
         {board ? null : <AssistantDock />}
+        {board ? null : <ApprovalPopup />}
         {isPickingEvent ? (
           <EventPickerDialog
             selectedId={host.scope.eventId}
