@@ -222,7 +222,6 @@ export {
   actionRequestDecision,
   approvalDecisionCheck,
   approvalExecutionGuard,
-  approvalSummaryAllowed,
   clearanceCase,
   closeActionedCaseIfDue,
   decideObjections,

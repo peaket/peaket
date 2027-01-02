@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { parseIfMatch, type AdminIdentity } from '../../admin-accounts/index.js';
 import type { SaleScheduleSource } from '../../readiness/index.js';
 import {
+  activeMembers,
   autoRetriesLeftOf,
   problem,
   rerunDecision,
@@ -148,7 +149,7 @@ export class Investigations {
     let cancelledTickets = 0;
     const restrictedAccounts = new Set<string>();
     for await (const c of allItems((p) => this.d.store.listCases({ eventId, ...p }))) {
-      for (const m of c.members) {
+      for (const m of activeMembers(c)) {
         if (m.appealResult === 'ACCEPTED') accepted += 1;
         if (m.appealResult === 'ACCEPTED' || m.appealResult === 'REJECTED') judged += 1;
       }
@@ -494,7 +495,13 @@ export class Investigations {
       startedAtMs: nowMs,
       finishedAtMs: null,
     };
-    await this.d.store.putRun(run);
+    try {
+      await this.d.store.putRun(run);
+    } catch (e) {
+      // 두 사람이 함께 눌렀다. 먼저 넣은 쪽의 계산이 돌고 있다
+      if (uniqueViolation(e)) throw problem('fraud-run-in-progress', 409, '이미 다시 계산하고 있습니다');
+      throw e;
+    }
     this.d.events.emit({
       opsEvent: 'FRAUD_CLUSTER_RUN',
       stage: 'STARTED',

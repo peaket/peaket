@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { parseIfMatch } from '../../admin-accounts/index.js';
 import { addBusinessDays } from '../../cases/index.js';
 import { undeliveredAppealNotices, unaskedTargets, undeliveredTargets } from '../domain/appeal-notice.js';
-import { ACTION_APPROVAL_BUSINESS_DAYS, actionRequestDecision, clearanceCase, type FraudAction, type FraudCancelTarget, type FraudTicketRef } from '../domain/fraud-action.js';
+import { ACTION_APPROVAL_BUSINESS_DAYS, actionRequestDecision, approvalExecutionGuard, clearanceCase, type FraudAction, type FraudCancelTarget, type FraudTicketRef } from '../domain/fraud-action.js';
 import { activeMembers, nextSeqOf, type FraudCaseEventRecord, type FraudCaseRecord, type FraudSnapshotRecord } from '../domain/investigation.js';
 import type { CaseAuditRecord, FraudApprovalRecord, IdempotentWrite } from '../domain/ports.js';
 import { allPriorityGrants, lastActionResultRows, lastActionTargets } from './action-copies.js';
@@ -285,7 +285,7 @@ export class FraudActions {
   ): Promise<Record<string, unknown>> {
     const nowMs = this.d.now();
     const { r, c } = await approvalWithCase(this.d, requestedId);
-    if (r.action === 'CANCEL_TICKETS' && nowMs >= c.cancelDeadlineAtMs) throw bareProblem('cancel-deadline-passed', 409, '취소 마감이 지났습니다');
+    domainRule(() => approvalExecutionGuard({ action: r.action, nowMs, cancelDeadlineAtMs: c.cancelDeadlineAtMs, status: r.status }));
     await this.closing.assertDecidable(r, c, nowMs);
     await this.approvers.assertReauthenticated(actor, reauthToken);
     await this.approvers.assertEligibleApprover(r, c, actor);

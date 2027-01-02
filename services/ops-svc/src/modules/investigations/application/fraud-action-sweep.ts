@@ -11,17 +11,27 @@ export interface FraudSweep {
 }
 
 export function startFraudActionSweep(o: { actions: FraudSweepActions; intervalMs: number; now?: () => number }): FraudSweep {
+  /** 한 바퀴는 한 시각으로 본다. 중간에 기한이 지나 만료와 알림이 엇갈리지 않게 한다 */
+  const tick = async (): Promise<void> => {
+    const now = (o.now ?? Date.now)();
+    await o.actions.expireDue(now);
+    await o.actions.notifyDeadlines(now);
+    await o.actions.closeDueCases(now);
+  };
+  let isRunning = false;
   const timer = setInterval(() => {
-    void o.actions.expireDue((o.now ?? Date.now)()).then(() => o.actions.notifyDeadlines((o.now ?? Date.now)())).then(() => o.actions.closeDueCases((o.now ?? Date.now)())).catch(() => undefined);
+    // 앞 바퀴가 1분을 넘겼으면 이번은 건너뛴다. 같은 사건을 두 바퀴가 함께 고치지 않는다
+    if (isRunning) return;
+    isRunning = true;
+    void tick()
+      .catch(() => undefined)
+      .finally(() => {
+        isRunning = false;
+      });
   }, o.intervalMs);
   timer.unref?.();
   return {
-    async tick() {
-      const now = (o.now ?? Date.now)();
-      await o.actions.expireDue(now);
-      await o.actions.notifyDeadlines(now);
-      await o.actions.closeDueCases(now);
-    },
+    tick,
     stop() {
       clearInterval(timer);
     },

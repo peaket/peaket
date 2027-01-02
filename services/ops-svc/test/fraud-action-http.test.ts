@@ -450,6 +450,9 @@ const withdraw = (approvalId: string, who: Record<string, string>, reason = '다
   send('POST', `/v1/ops/approval-requests/${approvalId}/withdrawals`, who, { body: { reason } });
 
 const FraudActionsClass = (investigationsModule as unknown as { FraudActions?: new (...args: any[]) => any }).FraudActions;
+// 시험이 앞당긴 시계를 시험마다 되돌린다. 중간에 실패해도 뒤 시험이 앞당겨진 시계로 돌지 않는다(F-04-13 TR-19)
+beforeEach(() => clock.advance(NOW - clock.now()));
+
 const tick = (method: 'expireDue' | 'notifyDeadlines' | 'closeDueCases') =>
   (svc.app.get(FraudActionsClass as any) as unknown as Record<string, (nowMs: number) => Promise<number>>)[method](clock.now());
 
@@ -687,6 +690,30 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     const rejectedAfterDone = await reject(String(json(r5).approvalId), approver);
     expect(rejectedAfterDone.statusCode).toBe(200);
     expect(json(await getCase(doneCase.caseId, who)).status).toBe('ACTIONED');
+  });
+
+  test('FX-T12 ㊾-2 승인이 닫힐 때 풀지 못한 양도 잠금은 정비가 한 번 다시 풀고, 그 사이 새로 잠갔으면 건드리지 않는다(F-04-13 IR-38)', async () => {
+    const who = investigator();
+    const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(70), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR, lockExpiresAtMs: NOW + 10 * DAY })] });
+    const requested = await actionRequest(c.caseId, who, { fraudAction: 'RESTRICT', accountIds: [A(70)], reason: '제한' });
+    locks.failNextRelease = true;
+    expect((await reject(String(json(requested).approvalId), commander())).statusCode).toBe(200);
+    const released = () => locks.releases.filter((r) => r.caseId === c.caseId).map((r) => [r.accountIds, r.releaseReason]);
+    expect(released()).toEqual([]);
+
+    await tick('expireDue');
+    expect(released()).toEqual([[[A(70)], 'ACTION_CLOSED']]);
+    await tick('expireDue');
+    expect(released()).toHaveLength(1);
+    const notes = (await store.getCase(c.caseId))!.events.filter((e) => e.kind === 'NOTE').map((e) => e.note);
+    expect(notes).toEqual(['LOCK_RELEASE_FAILED', 'LOCK_RELEASE_RETRIED']);
+
+    const locked = (await store.getCase(c.caseId))!;
+    const seq = locked.events.at(-1)!.seq;
+    const event = (kind: 'NOTE' | 'LOCK_APPLIED', i: number, note: string | null) => ({ seq: seq + i, kind, actorId: null, note, detail: {}, occurredAtMs: NOW });
+    await store.updateCase({ ...locked, version: locked.version + 1 }, locked.version, [event('NOTE', 1, 'LOCK_RELEASE_FAILED'), event('LOCK_APPLIED', 2, null)], {});
+    await tick('expireDue');
+    expect(released()).toHaveLength(1);
   });
 
   test('FX-T12 ㊿ C10 이의 접수는 ACTIONED를 OBJECTED로 바꾸고 기한 경과·중복을 거절한다', async () => {
