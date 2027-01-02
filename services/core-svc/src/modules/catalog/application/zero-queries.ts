@@ -137,7 +137,7 @@ export class ZeroQueryReport {
   /** 그 주(월요일 KST 날짜) 목록. 없으면 지난주. 월요일이 아니면 400(validation-failed) */
   async week(weekStart?: string): Promise<ZeroQueryWeek> {
     const week = weekStart ?? previousWeekStartOf(this.clock.now());
-    if (!isWeekStart(week)) throw new RequestValidationError('weekStart');
+    if (!isWeekStart(week)) throw new RequestValidationError('weekStart', [{ parameter: 'weekStart', code: 'format' }]);
     const items = await this.store.top(week, { min: ZERO_RESULT_MIN, limit: ZERO_RESULT_TOP });
     return { weekStart: week, minCount: ZERO_RESULT_MIN, items };
   }

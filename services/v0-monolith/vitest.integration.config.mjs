@@ -9,7 +9,7 @@ const src = (p) => fileURLToPath(new URL(p, import.meta.url));
 export default defineConfig({
   resolve: {
     alias: [
-      { find: /^@peaket\/platform$/, replacement: src('../../packages/platform/src/index.ts') },
+      { find: /^@peaket\/platform$/, replacement: src('../../packages/platform/src/index.ts') }, { find: /^@peaket\/platform\/named-problem$/, replacement: src('../../packages/platform/src/named-problem.ts') },
       { find: /^@peaket\/payment-svc\/payment$/, replacement: src('../payment-svc/src/modules/payment/index.ts') },
       { find: /^@peaket\/pg-simulator$/, replacement: src('../pg-simulator/src/index.ts') },
     ],

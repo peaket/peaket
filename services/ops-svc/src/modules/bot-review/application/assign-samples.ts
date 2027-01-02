@@ -53,7 +53,7 @@ export class AssignBotReviewSamples {
    */
   async run(input: AssignBotReviewInput): Promise<AssignBotReviewResult> {
     const { store, source } = this.deps;
-    if (!isUuid(input.eventId)) throw new BotReviewProblem('not-found', 404, '회차를 찾을 수 없습니다');
+    if (!isUuid(input.eventId)) throw new BotReviewProblem('not-found', { detail: '회차를 찾을 수 없습니다' });
     const eventId = input.eventId.toLowerCase();
     const existing = await store.findBatch(eventId, input.reviewKind);
     if (existing) return { batchId: existing.batchId, created: false, sampleCount: existing.targetCount, populationCount: existing.populationCount };
@@ -110,7 +110,7 @@ export class AssignBotReviewSamples {
     }
     // 그사이 다른 요청이 먼저 만들었다: 그 배치를 돌려준다
     const raced = await store.findBatch(input.eventId, input.reviewKind);
-    if (!raced) throw new BotReviewProblem('bot-review-assign-conflict', 409, '표본 배치를 만드는 요청이 겹쳤습니다. 잠시 뒤 다시 확인해 주세요', 1);
+    if (!raced) throw new BotReviewProblem('bot-review-assign-conflict', { retryAfterSeconds: 1, detail: '표본 배치를 만드는 요청이 겹쳤습니다. 잠시 뒤 다시 확인해 주세요' });
     return { batchId: raced.batchId, created: false, sampleCount: raced.targetCount, populationCount: raced.populationCount };
   }
 
@@ -133,4 +133,4 @@ export class AssignBotReviewSamples {
   }
 }
 
-const sourceUnavailable = (): BotReviewProblem => new BotReviewProblem('bot-review-source-unavailable', 503, '표본 후보 원장에 닿지 못했습니다. 잠시 뒤 다시 시도해 주세요', 1);
+const sourceUnavailable = (): BotReviewProblem => new BotReviewProblem('bot-review-source-unavailable', { retryAfterSeconds: 1, detail: '표본 후보 원장에 닿지 못했습니다. 잠시 뒤 다시 시도해 주세요' });

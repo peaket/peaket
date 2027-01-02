@@ -332,7 +332,7 @@ function rangeOf(from: string, to: string): { from: string; to: string; fromMs: 
 }
 
 function rangeInvalid() {
-  return new ShopProblem('invalid-query', 400, 'from이 to보다 늦거나 기간이 92일을 넘었습니다');
+  return new ShopProblem('invalid-query', { detail: 'from이 to보다 늦거나 기간이 92일을 넘었습니다' });
 }
 
 /** KST 날짜 시각을 사람이 읽는 파일 이름 조각(YYYYMMDD)으로 */
@@ -452,18 +452,18 @@ const SHIPMENT_TEMPLATE_HEAD = `${SHIPMENT_HEAD},orderNumber`;
  * @throws ShopProblem 422 merch-shipment-import-invalid
  */
 export function parseShipmentCsv(bytes: Uint8Array): ShipmentImportRow[] {
-  if (bytes.length > SHIPMENT_IMPORT_MAX_BYTES) throw shipmentImportInvalid(`파일이 ${SHIPMENT_IMPORT_MAX_BYTES}바이트를 넘습니다`);
+  if (bytes.length > SHIPMENT_IMPORT_MAX_BYTES) throw shipmentImportInvalid('TOO_LARGE', `파일이 ${SHIPMENT_IMPORT_MAX_BYTES}바이트를 넘습니다`);
   let text: string;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
-    throw shipmentImportInvalid('UTF-8이 아닙니다');
+    throw shipmentImportInvalid('ENCODING', 'UTF-8이 아닙니다');
   }
   const lines = text.replace(/^\uFEFF/, '').split('\n').map((l) => l.replace(/\r$/, ''));
   const header = lines[0]?.split(',').map((c) => c.trim()).join(',');
   const isTemplate = header === SHIPMENT_TEMPLATE_HEAD;
   if (!isTemplate && header !== SHIPMENT_HEAD && header !== ORDER_SHIPMENT_HEAD) {
-    throw shipmentImportInvalid(`머리 줄이 ${ORDER_SHIPMENT_HEAD}가 아닙니다`);
+    throw shipmentImportInvalid('HEADER', `머리 줄이 ${ORDER_SHIPMENT_HEAD}가 아닙니다`);
   }
   const targetOf = header === ORDER_SHIPMENT_HEAD ? orderTargetOf : itemTargetOf;
   const columnCount = isTemplate ? 4 : 3;
@@ -474,7 +474,7 @@ export function parseShipmentCsv(bytes: Uint8Array): ShipmentImportRow[] {
     const line = i + 1;
     const cells = lines[i]!.split(',').map((c) => c.trim());
     if (isTemplate && cells.length === columnCount && cells[1] === '' && cells[2] === '') continue;
-    if (out.length >= SHIPMENT_IMPORT_MAX_ROWS) throw shipmentImportInvalid(`${SHIPMENT_IMPORT_MAX_ROWS}행을 넘습니다`);
+    if (out.length >= SHIPMENT_IMPORT_MAX_ROWS) throw shipmentImportInvalid('TOO_MANY_ROWS', `${SHIPMENT_IMPORT_MAX_ROWS}행을 넘습니다`);
     const target = targetOf(cells[0] ?? '');
     const carrier = cells[1] ?? '';
     const trackingNo = cells[2] ?? '';

@@ -13,6 +13,7 @@ import { webSecurityConfigs, webSecurityPlugin } from './packages/config/eslint/
 import { webBoundaryConfigs } from './packages/config/eslint/web-boundaries.mjs';
 import { serverStateConfigs } from './packages/config/eslint/server-state.mjs';
 import { mockApiBoundaryConfigs } from './packages/config/eslint/mock-api-boundaries.mjs';
+import { problemResponseConfigs } from './packages/config/eslint/problem-responses.mjs';
 import { screenTextConfigs } from './packages/config/eslint/screen-text.mjs';
 
 /** 화면 코드(앱과 화면용 패키지의 소스). 브라우저 지원 린트를 건다(docs/frontend.md §1.5, BAS-210) */
@@ -216,6 +217,8 @@ export default [
   { ignores: ['**/node_modules/**', '**/dist/**', '**/dist-poc/**', '**/dist-check/**', '**/dist-error-sdk/**', '**/.next/**', '**/.next-*/**', '**/.turbo/**', 'packages/contracts/src/gen/**'] },
   ...serviceLayerConfigs(['services/*/src/modules', 'packages/platform/template/src/modules'], ['services/edge-flag-writer/src']),
   ...serviceSecurityConfigs(SERVICE_SOURCES, { sharedRoots: SHARED_SERVER_SOURCES, root: import.meta.dirname }),
+  // 서비스는 오류 본문을 손으로 만들지 않고 던지기만 한다(ADR-0723). 본문은 공용 전역 필터가 만든다
+  ...problemResponseConfigs(SERVICE_SOURCES),
   ...webCompatConfigs(WEB_FILES),
   // 창 메시지 수신기 금지(처음의 NO_WINDOW_MESSAGE)는 화면 보안 규칙으로 옮겼고, 범위를 앱 코드에서 화면 코드 전체로 넓혔다
   ...webSecurityConfigs(WEB_FILES),

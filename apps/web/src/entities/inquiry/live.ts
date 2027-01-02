@@ -1,6 +1,6 @@
 // 문의 API 응답(openapi Inquiry·InquiryPage)을 화면 값으로 바꾸고, 접수 본문·상세 주소·오류 문구를 만든다.
 // 목업 목록은 ?state= 미리보기만 쓰고, 실제 경로는 이 파일이 서버 값을 화면 모양으로 옮긴다.
-// 이 파일은 node --test가 타입 지우기로 그대로 읽는다(값 import는 같은 조각 model.ts와 shared/lib/kst.ts뿐이다).
+// 이 파일은 node --test가 타입 지우기로 그대로 읽는다(값 import는 같은 조각 model.ts, shared/lib/kst.ts, 가져오기가 없는 @peaket/api-client/field-errors뿐이다).
 import type {
   Inquiry as ApiInquiry,
   InquiryMessage as ApiInquiryMessage,
@@ -8,6 +8,7 @@ import type {
   InquiryStatus as ApiInquiryStatus,
   ListInquiriesStatusItem,
 } from '@peaket/api-client/model';
+import { refusedFields } from '@peaket/api-client/field-errors';
 import { dateTimeText, kstParts, parseTime } from '../../shared/lib/kst.ts';
 import {
   INQUIRY_CATEGORY_OF,
@@ -253,6 +254,13 @@ const messageForLength = (action: InquiryProblemAction): string => {
   return '입력한 내용의 길이를 확인해 주세요';
 };
 
+/** 접수 본문의 칸 → 화면 칸 */
+const CREATE_FIELDS = { '#/title': 'title', '#/body': 'body' } as const;
+const TEXT_REFUSALS: Readonly<Record<'title' | 'body', InquiryProblem>> = {
+  title: { kind: 'invalid', message: '제목은 5자 이상 50자까지 쓸 수 있습니다', retry: false, field: 'title' },
+  body: { kind: 'invalid', message: '내용은 10자 이상 2,000자까지 쓸 수 있습니다', retry: false, field: 'body' },
+};
+
 /** API 오류·연결 실패를 화면 문구로. list는 첫 조회, create는 접수, message는 추가 문의다 */
 export function inquiryProblem(e: unknown, action: InquiryProblemAction = 'list'): InquiryProblem {
   const status = typeof e === 'object' && e !== null && typeof (e as { status?: unknown }).status === 'number' ? (e as { status: number }).status : 0;
@@ -272,10 +280,14 @@ export function inquiryProblem(e: unknown, action: InquiryProblemAction = 'list'
       ? { kind: 'conflict', message: '닫힌 문의입니다. 더 궁금한 점은 새로 문의해 주세요', retry: false }
       : { kind: 'conflict', message: '이미 처리된 요청입니다. 화면을 새로 고쳐 주세요', retry: false };
   }
-  if (status === 400) return { kind: 'invalid', message: messageForLength(action), retry: false, field: 'form' };
+  if (status === 400) {
+    // 추가 문의 창에는 칸이 하나라 칸을 가르지 않는다
+    const [field] = action === 'create' ? refusedFields(e, CREATE_FIELDS) : [];
+    return field ? TEXT_REFUSALS[field] : { kind: 'invalid', message: messageForLength(action), retry: false, field: 'form' };
+  }
   if (status === 422) {
-    if (name === 'inquiry-title-invalid') return { kind: 'invalid', message: '제목은 5자 이상 50자까지 쓸 수 있습니다', retry: false, field: 'title' };
-    if (name === 'inquiry-body-invalid') return { kind: 'invalid', message: '내용은 10자 이상 2,000자까지 쓸 수 있습니다', retry: false, field: 'body' };
+    if (name === 'inquiry-title-invalid') return TEXT_REFUSALS.title;
+    if (name === 'inquiry-body-invalid') return TEXT_REFUSALS.body;
     if (name === 'order-ref-invalid') return { kind: 'invalid', message: '관련 주문을 확인할 수 없습니다. 관련 주문을 다시 골라 주세요', retry: false, field: 'order' };
     return { kind: 'invalid', message: '입력한 내용을 확인해 주세요', retry: false, field: 'form' };
   }

@@ -21,15 +21,15 @@ export class InternalSaleOpenController {
   @ContractRouteSchema({ params: SaleOpenParams, body: SaleOpenBody, responses: { 200: SaleOpenView } })
   async open(@Param() params: unknown, @Body() body: unknown): Promise<z.output<typeof SaleOpenView>> {
     const p = SaleOpenParams.safeParse(params);
-    if (!p.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail: '회차 ID가 올바르지 않습니다' });
+    if (!p.success) throw new ProblemError({ type: 'invalid-body', detail: '회차 ID가 올바르지 않습니다' });
     const b = SaleOpenBody.safeParse(body);
-    if (!b.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail: '판매 열기 본문이 올바르지 않습니다' });
+    if (!b.success) throw new ProblemError({ type: 'invalid-body', detail: '판매 열기 본문이 올바르지 않습니다' });
     try {
       return await this.openSale.run({ eventId: p.data.eventId.toLowerCase(), openAtMs: b.data.openAtMs, startsAtMs: b.data.startsAtMs });
     } catch (err) {
       if (err instanceof OpenSaleError) {
-        if (err.code === SEAT_STORE_UNAVAILABLE) throw new ProblemError({ type: 'seat-store-unavailable', status: 503, title: '좌석 정보를 잠시 쓸 수 없습니다', retryAfterSeconds: 2 });
-        if (err.code === SALE_NOT_PUBLISHABLE) throw new ProblemError({ type: 'sale-not-publishable', status: 409, title: '판매를 열 수 없는 회차입니다' });
+        if (err.code === SEAT_STORE_UNAVAILABLE) throw new ProblemError({ type: 'seat-store-unavailable', retryAfterSeconds: 2 });
+        if (err.code === SALE_NOT_PUBLISHABLE) throw new ProblemError({ type: 'sale-not-publishable' });
       }
       throw err;
     }

@@ -218,7 +218,7 @@ export class ExecuteCommand {
    */
   async run(command: Command, actor: CommandExecutionActor, nowMs: number, o: { readonly pgRoutes?: PgSwitchRoutes } = {}): Promise<Command> {
     if (command.state !== 'APPROVED' && command.state !== 'FAILED') {
-      throw new ProblemError({ type: 'command-not-executable', status: 409, title: '실행할 수 있는 명령이 아닙니다' });
+      throw new ProblemError({ type: 'command-not-executable' });
     }
     // 명령 6 전환: 체크포인트·DISPATCHED를 쓰기 전에 묻는다(ADR-0366 결정 5)
     const pgRoutes = o.pgRoutes ?? (await this.preflight(command));

@@ -52,9 +52,8 @@ const STATE: Readonly<Record<string, WithdrawPriorityView['status']>> = {
 const failureOf = (err: grpc.ServiceError): Error => {
   if (err.code === grpc.status.NOT_FOUND || err.code === grpc.status.FAILED_PRECONDITION || err.code === grpc.status.INVALID_ARGUMENT) {
     return new ProblemError({
-      status: err.code === grpc.status.NOT_FOUND ? 404 : err.code === grpc.status.FAILED_PRECONDITION ? 409 : 422,
       type: err.code === grpc.status.NOT_FOUND ? 'priority-grant-not-found' : 'priority-grant-request-rejected',
-      title: err.details || '우선 구매 권리 요청이 거절되었습니다',
+      detail: err.details || undefined,
     });
   }
   return new PriorityDependencyUnavailable('purchase-svc', 503);

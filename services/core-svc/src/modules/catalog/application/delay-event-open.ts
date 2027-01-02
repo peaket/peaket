@@ -70,7 +70,7 @@ export class DelayEventOpen {
     const problem = checkOpenDelay({ isOnSale, status: e.status, openAt: e.openAt, startsAt: e.startsAt, toOpenAt: input.openAt, now });
     if (problem) throw new ProblemError(problem);
     if (losesPresale(st, e, input.openAt)) {
-      throw new ProblemError({ type: 'open-delay-breaks-presale', status: 422, title: '선예매 기간이 사라지는 시각으로는 미룰 수 없습니다', detail: '선예매 기간이 사라집니다. 파트너가 판매 정책의 선예매 기간을 먼저 고쳐야 합니다' });
+      throw new ProblemError({ type: 'open-delay-breaks-presale', detail: '선예매 기간이 사라집니다. 파트너가 판매 정책의 선예매 기간을 먼저 고쳐야 합니다' });
     }
     const draft: EventDraft = { ...e, entryOpensAt: e.entryOpensAt ?? undefined, openAt: input.openAt, reentryAllowed: false };
     await assertOpenSlot(tx, draft, 0, at.productionId);
@@ -99,8 +99,7 @@ export class DelayEventOpen {
       this.logger?.warn({ event: 'event_open_delay_not_reached', eventId: at.eventId, err: cause instanceof Error ? cause.name : 'unknown' }, '미룬 오픈 시각이 대기열이나 구매 서버에 닿지 못했다');
       throw new ProblemError({
         type: 'open-delay-not-reached',
-        status: 503,
-        title: '새 오픈 시각이 대기열에 아직 닿지 못했습니다', detail: '새 오픈 시각을 적었지만 대기열에 아직 닿지 못했습니다. 같은 시각으로 바로 다시 눌러 주세요',
+        detail: '새 오픈 시각을 적었지만 대기열에 아직 닿지 못했습니다. 같은 시각으로 바로 다시 눌러 주세요',
         retryAfterSeconds: 1,
         cause,
       });

@@ -20,7 +20,7 @@ import {
   CreateSubscriptionOptOutBody,
   CreateSubscriptionOptOutParams,
 } from '@peaket/contracts/openapi/identity';
-import { AcceptFormUrlEncoded, ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, ProblemError, Roles, type Principal } from '@peaket/platform';
+import { AcceptFormUrlEncoded, ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, ProblemError, Roles, type Principal, type ProblemType } from '@peaket/platform';
 import { z } from 'zod';
 import { FanNotifyProblem } from '../domain/fan-notify.js';
 import { FanSubscriptions, PushSubscriptions, SubscriptionOptOuts } from '../application/fan-notify.js';
@@ -31,18 +31,17 @@ const NoBody = z.null();
 
 function asProblem(e: unknown): never {
   if (!(e instanceof FanNotifyProblem)) throw e;
-  const map: Record<FanNotifyProblem['code'], { status: number; type: string }> = {
-    INVALID: { status: 400, type: 'invalid-query' },
-    NOT_FOUND: { status: 404, type: 'not-found' },
-    OPEN_PASSED: { status: 410, type: 'open-passed' },
-    SALE_ENDED: { status: 410, type: 'sale-ended' },
-    SUBSCRIPTION_LIMIT: { status: 422, type: 'subscription-limit' },
-    PUSH_SERVICE_NOT_ALLOWED: { status: 422, type: 'push-service-not-allowed' },
-    PUSH_KEY_INVALID: { status: 422, type: 'push-key-invalid' },
-    PHONE_VERIFICATION_REQUIRED: { status: 422, type: 'phone-verification-required' },
+  const map: Record<FanNotifyProblem['code'], ProblemType> = {
+    INVALID: 'invalid-query',
+    NOT_FOUND: 'not-found',
+    OPEN_PASSED: 'open-passed',
+    SALE_ENDED: 'sale-ended',
+    SUBSCRIPTION_LIMIT: 'subscription-limit',
+    PUSH_SERVICE_NOT_ALLOWED: 'push-service-not-allowed',
+    PUSH_KEY_INVALID: 'push-key-invalid',
+    PHONE_VERIFICATION_REQUIRED: 'phone-verification-required',
   };
-  const m = map[e.code];
-  throw new ProblemError({ type: m.type, status: m.status, title: e.message });
+  throw new ProblemError({ type: map[e.code], detail: e.message });
 }
 
 @Controller('v1')
@@ -59,7 +58,7 @@ export class FanNotifyController {
   @Header('Cache-Control', 'no-store')
   async list(@ContractQuery(ListSubscriptionsQueryParams) q: z.output<typeof ListSubscriptionsQueryParams>, @CurrentPrincipal() me: Principal): Promise<SubscriptionPage> {
     const eventIds = q.eventIds ? q.eventIds.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
-    if (eventIds && eventIds.length > 50) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: 'eventIds는 50개까지입니다' });
+    if (eventIds && eventIds.length > 50) throw new ProblemError({ type: 'invalid-query', detail: 'eventIds는 50개까지입니다' });
     return this.subscriptions.list(me.accountId, eventIds, q.cursor ?? null, q.limit ?? 20);
   }
 

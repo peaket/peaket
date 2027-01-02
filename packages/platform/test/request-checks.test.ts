@@ -184,7 +184,8 @@ const without = (b: Record<string, unknown>) => {
   const { traceId: _t, instance: _i, ...rest } = b;
   return rest;
 };
-const BAD_REQUEST = { type: 'about:blank', title: 'Bad Request', status: 400 };
+const BAD_REQUEST = { type: 'https://peaket.example/problems/validation-failed', title: '보낸 값이 올바르지 않습니다', status: 400 };
+const errorsOf = (r: { payload: string }) => json(r).errors;
 
 describe('문자열 값 바꾸기(Zod 파이프)', () => {
   test('FND070_정수쿼리와_정수머리를_숫자로바꾸고_머리이름은계약대로받는다', async () => {
@@ -209,17 +210,22 @@ describe('문자열 값 바꾸기(Zod 파이프)', () => {
     for (const url of ['/v1/t/events/e1/seatmap/snapshot?section=1&section=2', '/v1/t/list?ids=a&ids=b']) {
       const r = await call({ method: 'GET', url });
       expect(r.statusCode).toBe(400);
-      expect(without(json(r))).toEqual(BAD_REQUEST);
+      expect(without(json(r))).toEqual({ ...BAD_REQUEST, errors: [{ parameter: url.includes('section') ? 'section' : 'ids', code: 'duplicate', detail: '같은 값이 두 번 있습니다' }] });
     }
   });
 
   test('FND070_형식이맞지않으면_Problem400이고_값을되비추지않는다', async () => {
-    for (const url of ['/v1/t/events/e1/seatmap/snapshot?section=x', '/v1/t/events/e1/seatmap/snapshot?section=70000', '/v1/t/list?flag=yes', '/v1/t/list?n=0x10']) {
+    for (const [url, parameter, code, detail] of [
+      ['/v1/t/events/e1/seatmap/snapshot?section=x', 'section', 'type', '값의 종류가 맞지 않습니다'],
+      ['/v1/t/events/e1/seatmap/snapshot?section=70000', 'section', 'range', '정한 범위를 벗어났습니다'],
+      ['/v1/t/list?flag=yes', 'flag', 'type', '값의 종류가 맞지 않습니다'],
+      ['/v1/t/list?n=0x10', 'n', 'type', '값의 종류가 맞지 않습니다'],
+    ] as const) {
       const r = await call({ method: 'GET', url });
       expect(r.statusCode).toBe(400);
       const b = json(r);
-      expect(Object.keys(b).sort()).toEqual(['instance', 'status', 'title', 'traceId', 'type']);
-      expect(without(b)).toEqual(BAD_REQUEST);
+      expect(Object.keys(b).sort()).toEqual(['errors', 'instance', 'status', 'title', 'traceId', 'type']);
+      expect(without(b)).toEqual({ ...BAD_REQUEST, errors: [{ parameter, code, detail }] });
       expect(r.payload).not.toMatch(/0x10|yes|70000/);
     }
     const noKey = await call({ method: 'POST', url: '/v1/t/events/e1/holds', headers: { ...holdHeaders, 'idempotency-key': '' }, payload: '{}' });
@@ -302,8 +308,51 @@ describe('두 길의 표본 일치(V-T41 표본 묶음)', () => {
     for (const url of ['/v1/t/rs/list?ids=a&ids=b', '/v1/t/rs/list?flag=yes', '/v1/t/rs/list?ids=a,b,c,d']) {
       const r = await call({ method: 'GET', url });
       expect(r.statusCode).toBe(400);
-      expect(without(json(r))).toEqual(BAD_REQUEST);
+      expect(json(r)).toMatchObject({ ...BAD_REQUEST, errors: [{ parameter: url.includes('flag') ? 'flag' : 'ids' }] });
     }
+  });
+
+  test('ADR0723_틀린칸을_한번에모두_JSON포인터로알린다_두길이같다', async () => {
+    const payload = JSON.stringify({ seatIds: ['A-1', 7], behavior: { v: 1, windowMs: '10', extra: 1 } });
+    for (const url of ['/v1/t/events/e1/holds', '/v1/t/rs/events/e1/holds']) {
+      const r = await call({ method: 'POST', url, headers: holdHeaders, payload });
+      expect(r.statusCode).toBe(400);
+      expect(errorsOf(r)).toEqual([
+        { pointer: '#/seatIds/1', code: 'type', detail: '값의 종류가 맞지 않습니다' },
+        { pointer: '#/behavior/windowMs', code: 'type', detail: '값의 종류가 맞지 않습니다' },
+        { pointer: '#/behavior', code: 'unknown', detail: '정해지지 않은 항목이 있습니다' },
+      ]);
+    }
+  });
+
+  test('ADR0723_빠진칸은_그칸의자리와_missing이다_두길이같다', async () => {
+    for (const url of ['/v1/t/queues/e1/entries', '/v1/t/rs/queues/e1/entries']) {
+      const r = await call({ method: 'POST', url, headers: { 'content-type': 'application/json' }, payload: '{}' });
+      expect({ url, errors: errorsOf(r) }).toEqual({ url, errors: [{ pointer: '#/preverifyToken', code: 'missing', detail: '꼭 필요한 값이 빠졌습니다' }] });
+    }
+  });
+
+  test('ADR0723_틀린칸이아주많아도_스무개까지만싣는다', async () => {
+    const payload = JSON.stringify(Array.from({ length: 10 }, () => ({ productId: 1, quantity: 'x', options: 1 })));
+    for (const url of ['/v1/t/merch', '/v1/t/rs/merch']) {
+      const errors = errorsOf(await call({ method: 'POST', url, headers: { 'content-type': 'application/json' }, payload })) as { pointer: string }[];
+      expect(errors.slice(0, 2).map((e) => e.pointer)).toEqual(['#/0/productId', '#/0/quantity']);
+      expect(errors).toHaveLength(20);
+    }
+  });
+
+  test('ADR0723_계약에없는이름과_받은값은_되비추지않는다', async () => {
+    for (const url of ['/v1/t/strict?secret%3Cb%3E=1', '/v1/t/rs/strict?secret%3Cb%3E=1', '/v1/t/strict?zz=1&zz=2', '/v1/t/rs/strict?zz=1&zz=2']) {
+      const r = await call({ method: 'GET', url });
+      expect(r.statusCode).toBe(400);
+      expect(r.payload).not.toMatch(/secret|zz/);
+    }
+    const r = await call({ method: 'POST', url: '/v1/t/merch', headers: { 'content-type': 'application/json' }, payload: JSON.stringify([{ productId: '<script>', quantity: 'many' }]) });
+    expect(errorsOf(r)).toEqual([
+      { pointer: '#/0/productId', code: 'format', detail: '형식이 맞지 않습니다' },
+      { pointer: '#/0/quantity', code: 'type', detail: '값의 종류가 맞지 않습니다' },
+    ]);
+    expect(r.payload).not.toMatch(/script|many/);
   });
 
   test('FND070_무한대쿼리와_닫은쿼리의모르는키를_두길이같게거른다', async () => {
@@ -344,6 +393,7 @@ describe('두 길의 표본 일치(V-T41 표본 묶음)', () => {
       expect(JSON.parse((await own.http.inject({ method: 'GET', url: '/raw-qs?n=7' })).payload)).toEqual({ q: { n: 7 } });
       const raw = await own.http.inject({ method: 'POST', url: '/raw-contract', headers: { 'content-type': 'application/json' }, payload: '{"seat":1}' });
       expect(raw.statusCode).toBe(400);
+      expect(errorsOf(raw)).toEqual([{ pointer: '#/seat', code: 'type', detail: '값의 종류가 맞지 않습니다' }]);
     } finally {
       await own.close();
     }

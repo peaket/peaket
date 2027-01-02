@@ -19,10 +19,10 @@ export interface AccessReviewsDeps {
   readonly demoMode: boolean;
 }
 
-const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const invalidBody = (detail: string): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail });
-const stateConflict = (detail: string): ProblemError => new ProblemError({ type: 'access-review-state-conflict', status: 409, title: '지금 접속기록 점검 상태에서는 할 수 없습니다', detail });
-const selfResolution = (): ProblemError => new ProblemError({ type: 'access-finding-self-resolution', status: 403, title: '점검 대상 본인은 종결할 수 없습니다. 다른 commander가 종결합니다' });
+const notFound = (): ProblemError => new ProblemError({ type: 'not-found' });
+const invalidBody = (detail: string): ProblemError => new ProblemError({ type: 'invalid-body', detail });
+const stateConflict = (detail: string): ProblemError => new ProblemError({ type: 'access-review-state-conflict', detail });
+const selfResolution = (): ProblemError => new ProblemError({ type: 'access-finding-self-resolution' });
 
 const emit = async (audit: ComplianceAudit, input: Parameters<NonNullable<ComplianceAudit['event']>>[0]): Promise<void> => {
   if (audit.event) await audit.event(input);

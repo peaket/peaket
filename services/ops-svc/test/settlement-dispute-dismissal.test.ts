@@ -54,11 +54,11 @@ describe('J-T35 ④ 기각 역할·사유', () => {
 
   test('J-T35 ④ payment가 DISPUTED가 아니라 409면 409 그대로, 503이면 503이고 감사를 남기지 않는다', async () => {
     const statementId = randomUUID();
-    f.payments.failNext.dismiss = new ProblemError({ type: 'settlement-not-disputed', status: 409, title: '이의 중인 정산서가 아닙니다' });
+    f.payments.failNext.dismiss = new ProblemError({ type: 'settlement-not-disputed' });
     const conflict = await dismiss(statementId, f.headers('cs_lead'), { reason: '사유' });
     expect(conflict.statusCode).toBe(409);
     expect(JSON.parse(conflict.payload).type).toContain('settlement-not-disputed');
-    f.payments.failNext.dismiss = new ProblemError({ type: 'settlement-dependency-unavailable', status: 503, title: '정산 서비스에 연결하지 못했습니다' });
+    f.payments.failNext.dismiss = new ProblemError({ type: 'settlement-dependency-unavailable' });
     expect((await dismiss(statementId, f.headers('cs_lead'), { reason: '사유' })).statusCode).toBe(503);
     expect(f.audit.entries.filter((e) => e.recordType === 'SETTLEMENT_DISPUTE_DISMISSED')).toEqual([]);
   });

@@ -158,7 +158,7 @@ describe('소명 접수 → 대상 연결 → CS APPEAL 건 흐름(응용)', () 
       [409, 'appeal-state-invalid'],
       [503, 'investigation-link-unavailable'],
     ] as const) {
-      const support = made({ targets: { async submit() { throw new ProblemError({ type: slug, status, title: 'x' }); } }, caseRequests: casesOf().port });
+      const support = made({ targets: { async submit() { throw new ProblemError({ type: slug, detail: 'x' }); } }, caseRequests: casesOf().port });
       const e = (await support.submit({ accountId: me }, idem(me), { kind: 'RESTRICTION', targetId: '0194b220-0000-7000-8000-0000000003aa', body: '사정이 있습니다' }).catch((x: unknown) => x)) as ProblemError;
       expect(e).toBeInstanceOf(ProblemError);
       expect(e).toMatchObject({ status });
@@ -200,7 +200,7 @@ describe('소명 접수 → 대상 연결 → CS APPEAL 건 흐름(응용)', () 
     const me = randomUUID();
     const support = made({
       fraudCases: { async submit() { return { result: 'SUBMITTED' as const, assigneeId: INVESTIGATOR }; } },
-      caseRequests: { async request() { throw new ProblemError({ type: 'case-link-unavailable', status: 503, title: 'x' }); } },
+      caseRequests: { async request() { throw new ProblemError({ type: 'case-link-unavailable', detail: 'x' }); } },
     });
     const out = (await support.submit({ accountId: me }, idem(me), { kind: 'FRAUD_CASE', targetId: CASE, body: '가족이 대신 예매했습니다' })) as Record<string, any>;
     expect(out.status).toBe('SUBMITTED');

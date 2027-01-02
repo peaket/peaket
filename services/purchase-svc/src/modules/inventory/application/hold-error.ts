@@ -1,7 +1,7 @@
 // 좌석 홀드 업무 오류와 HTTP 문제 상세(RFC 9457) 대응표(openapi POST /v1/events/{eventId}/holds, docs/features/seat-hold.md §3~§5, BUILD_ORDER PRF-130 ①).
 // 쓰임새(HoldSeats)는 HoldError를 던지고, 받는 층이 throwHoldProblem으로 바꿔 던진다.
 import { ForbiddenException } from '@nestjs/common';
-import { COOKIE_CHALLENGE, ProblemError, RequestValidationError } from '@peaket/platform';
+import { COOKIE_CHALLENGE, ProblemError, type ProblemInit, RequestValidationError } from '@peaket/platform';
 import { ADMISSION_KEYS_RETRY_AFTER_SEC, ADMISSION_KEYS_UNAVAILABLE_PROBLEM } from '../domain/admission-token.js';
 import { SEAT_STORE_RETRY_AFTER_SEC, SEAT_STORE_UNAVAILABLE_PROBLEM, type SeatStoreUnavailable, type SeatStoreUnavailableReason } from '../domain/hold.js';
 
@@ -91,60 +91,46 @@ export class HoldError extends Error {
   }
 }
 
-/** 대응표 한 줄. type이 'about:blank'이면 이름 없는 HTTP 오류(Nest 예외·요청 검사 오류)로 낸다 */
-export interface HoldProblemSpec {
-  status: number;
-  type: string;
-  title: string;
-  /** Retry-After 머리(초) */
-  retryAfterSeconds?: number;
-  /** 업무상 정상 분기로 센다(오류가 아니라 businessRejections, 로그 수준 info) */
-  normalBranch?: boolean;
-  /** 고정 detail(auto 400의 '좌석 지정만 받는다') */
-  detail?: string;
-}
+/** 대응표 한 줄: 오류 이름, 고정 detail(auto 400의 '좌석 지정만 받는다'), Retry-After 초, 정상 분기 표시(businessRejections로 센다) */
+export type HoldProblemSpec = Pick<ProblemInit, 'type' | 'detail' | 'retryAfterSeconds' | 'normalBranch'>;
+
+/** 이름 붙은 오류로 내지 않는 까닭. 던지는 함수가 이름 없는 403과 요청 검사 실패로 낸다 */
+type NamelessHoldError = 'EVENT_MISMATCH' | 'SEATS_REQUIRED';
 
 /**
  * 결과 → HTTP 문제 상세 대응표(결정 목록 2026-11-04의 상태 코드·problem 이름).
  * 401은 플랫폼 구매 요청 확인의 no_session 거절과 같은 본문(purchase-session-ended)에 WWW-Authenticate(COOKIE_CHALLENGE)를 싣는다(ADR-0194 결정 3, BUILD_ORDER PRF-192).
- * 403·SEATS_REQUIRED 400은 이름 없는 오류(about:blank)다: 403은 게이트웨이의 회차 대조 403과 같은 본문, SEATS_REQUIRED는 요청 검사 실패와 같은 본문(detail 없음, guidelines §2)이다.
+ * 표에 없는 둘: EVENT_MISMATCH는 게이트웨이의 회차 대조 403과 같은 이름 없는 403(about:blank), SEATS_REQUIRED는 요청 검사 실패(400 validation-failed)다(guidelines §2).
  */
-export const HOLD_PROBLEMS: Readonly<Record<HoldErrorCode, HoldProblemSpec>> = {
-  SESSION_NOT_FOUND: { status: 401, type: 'purchase-session-ended', title: '예매 시간이 끝났습니다' },
-  EVENT_MISMATCH: { status: 403, type: 'about:blank', title: 'Forbidden' },
-  AUTO_NOT_SUPPORTED: {
-    status: 400,
-    type: 'auto-assign-not-supported',
-    title: '좌석 자동 배정은 아직 받지 않습니다',
-    detail: '지금은 좌석 지정(seatIds)만 받습니다',
-  },
-  AUTO_NOT_FOR_EVENT: { status: 400, type: 'auto-assign-not-supported', title: '좌석 자동 배정은 아직 받지 않습니다', detail: '좌석을 직접 고르는 공연입니다' },
-  PICK_NOT_FOR_EVENT: { status: 400, type: 'auto-condition-invalid', title: '희망 조건이 올바르지 않습니다', detail: '좌석을 자동으로 배정하는 공연입니다. 좌석 대신 희망 조건(auto)을 보냅니다' },
-  AUTO_AND_SEATS: { status: 400, type: 'auto-condition-invalid', title: '희망 조건이 올바르지 않습니다', detail: 'seatIds와 auto 가운데 하나만 보냅니다' },
-  AUTO_TIER_UNKNOWN: { status: 400, type: 'auto-condition-invalid', title: '희망 조건이 올바르지 않습니다', detail: '그 공연에 없는 등급입니다' },
-  AUTO_CONDITION_INVALID: { status: 422, type: 'invalid-auto-condition', title: '희망 조건을 다시 확인해 주세요' },
-  MANUAL_SELECTION_REQUIRED: { status: 409, type: 'manual-selection-required', title: '좌석을 직접 골라 주세요', normalBranch: true },
-  SEATS_REQUIRED: { status: 400, type: 'about:blank', title: 'Bad Request' },
-  INVALID_SEAT: { status: 422, type: 'invalid-seat', title: '고를 수 없는 좌석이 있습니다' },
-  SALE_ENDED: { status: 410, type: 'sale-ended', title: '판매 시간이 끝났습니다' },
-  NOT_READY: { status: 503, ...SEAT_STORE_UNAVAILABLE_PROBLEM, retryAfterSeconds: SEAT_STORE_RETRY_AFTER_SEC },
+export const HOLD_PROBLEMS: Readonly<Record<Exclude<HoldErrorCode, NamelessHoldError>, HoldProblemSpec>> = {
+  SESSION_NOT_FOUND: { type: 'purchase-session-ended' },
+  AUTO_NOT_SUPPORTED: { type: 'auto-assign-not-supported', detail: '지금은 좌석 지정(seatIds)만 받습니다' },
+  AUTO_NOT_FOR_EVENT: { type: 'auto-assign-not-supported', detail: '좌석을 직접 고르는 공연입니다' },
+  PICK_NOT_FOR_EVENT: { type: 'auto-condition-invalid', detail: '좌석을 자동으로 배정하는 공연입니다. 좌석 대신 희망 조건(auto)을 보냅니다' },
+  AUTO_AND_SEATS: { type: 'auto-condition-invalid', detail: 'seatIds와 auto 가운데 하나만 보냅니다' },
+  AUTO_TIER_UNKNOWN: { type: 'auto-condition-invalid', detail: '그 공연에 없는 등급입니다' },
+  AUTO_CONDITION_INVALID: { type: 'invalid-auto-condition' },
+  MANUAL_SELECTION_REQUIRED: { type: 'manual-selection-required', normalBranch: true },
+  INVALID_SEAT: { type: 'invalid-seat' },
+  SALE_ENDED: { type: 'sale-ended' },
+  NOT_READY: { ...SEAT_STORE_UNAVAILABLE_PROBLEM, retryAfterSeconds: SEAT_STORE_RETRY_AFTER_SEC },
   // 메모리 부족(storeReason 'oom')도 이 줄이다. 까닭은 로그·지표에만 둔다(BUILD_ORDER PRF-135)
-  STORE_UNAVAILABLE: { status: 503, ...SEAT_STORE_UNAVAILABLE_PROBLEM, retryAfterSeconds: SEAT_STORE_RETRY_AFTER_SEC },
+  STORE_UNAVAILABLE: { ...SEAT_STORE_UNAVAILABLE_PROBLEM, retryAfterSeconds: SEAT_STORE_RETRY_AFTER_SEC },
   // 플랫폼 deadlineExceeded()와 같은 본문(guidelines §5. 게이트웨이 시간 초과도 504라 클라이언트가 보는 결과가 같다)
-  DEADLINE_EXCEEDED: { status: 504, type: 'deadline-exceeded', title: '남은 처리 시간이 모자라 요청을 끝내지 못했습니다' },
-  IDEM_REUSED: { status: 422, type: 'idempotency-key-reused', title: '같은 멱등 키를 다른 요청에 썼습니다' },
-  PAUSED: { status: 423, type: 'sale-paused', title: '판매가 잠시 멈췄습니다' },
+  DEADLINE_EXCEEDED: { type: 'deadline-exceeded' },
+  IDEM_REUSED: { type: 'idempotency-key-reused' },
+  PAUSED: { type: 'sale-paused' },
   // 내 좌석을 새 키로 다시 누른 경우도 있어 '다른 분이 먼저'가 아닌 중립 문구다(추천 적용 2026-11-04). 제목은 오류 목록과 같다(BUILD_ORDER PRF-192)
-  CONFLICT: { status: 409, type: 'seat-already-held', title: '좌석이 이미 선택되었습니다', normalBranch: true },
-  REHOLD_WAIT: { status: 409, type: 'seat-recently-released', title: '방금 놓은 좌석은 잠시 뒤에 다시 고를 수 있습니다', normalBranch: true },
-  QUOTA_EXCEEDED: { status: 422, type: 'purchase-limit-exceeded', title: '1인 구매 한도를 넘었습니다' },
-  SALE_POLICY_DENIED: { status: 403, type: 'sale-policy-denied', title: '판매 정책에 따라 지금은 예매할 수 없습니다' },
-  ADMISSION_INVALID: { status: 401, type: 'admission-token-invalid', title: '입장 확인이 끝났습니다' },
+  CONFLICT: { type: 'seat-already-held', normalBranch: true },
+  REHOLD_WAIT: { type: 'seat-recently-released', normalBranch: true },
+  QUOTA_EXCEEDED: { type: 'purchase-limit-exceeded' },
+  SALE_POLICY_DENIED: { type: 'sale-policy-denied' },
+  ADMISSION_INVALID: { type: 'admission-token-invalid' },
   // 입장 토큰 공개키 묶음을 한 번도 받지 못했다(queue-svc에 닿지 못함). openapi의 이미 있는 이름이고 Retry-After 1초 [가정](seat-hold §2, ADR-0288 결정 7)
-  ADMISSION_KEYS_UNAVAILABLE: { status: 503, ...ADMISSION_KEYS_UNAVAILABLE_PROBLEM, retryAfterSeconds: ADMISSION_KEYS_RETRY_AFTER_SEC },
-  HOLD_NOT_FOUND: { status: 404, type: 'hold-not-found', title: '홀드를 찾을 수 없습니다', normalBranch: true },
-  HOLD_ALREADY_EXTENDED: { status: 409, type: 'hold-already-extended', title: '이미 연장한 홀드입니다', normalBranch: true },
-  HOLD_IN_PAYMENT: { status: 409, type: 'hold-in-payment', title: '결제가 진행 중인 홀드입니다', normalBranch: true },
+  ADMISSION_KEYS_UNAVAILABLE: { ...ADMISSION_KEYS_UNAVAILABLE_PROBLEM, retryAfterSeconds: ADMISSION_KEYS_RETRY_AFTER_SEC },
+  HOLD_NOT_FOUND: { type: 'hold-not-found', normalBranch: true },
+  HOLD_ALREADY_EXTENDED: { type: 'hold-already-extended', normalBranch: true },
+  HOLD_IN_PAYMENT: { type: 'hold-in-payment', normalBranch: true },
 };
 
 /**
@@ -176,25 +162,15 @@ export function throwHoldProblem(e: HoldError, reply: ReplyHeaders): never {
     case 'EVENT_MISMATCH':
       throw new ForbiddenException();
     case 'SEATS_REQUIRED':
-      throw new RequestValidationError('본문에 seatIds가 없다');
+      throw new RequestValidationError('본문에 seatIds가 없다', [{ pointer: '#/seatIds', code: 'missing' }]);
     default:
       break;
   }
-  const spec = HOLD_PROBLEMS[e.code];
   const extensions: Record<string, unknown> = {};
   if (e.code === 'REHOLD_WAIT') {
     extensions.recentlyReleasedSeats = [...(e.details.recentlyReleasedSeats ?? [])];
     if (e.details.reholdAvailableAtMs !== undefined) extensions.reholdAvailableAt = new Date(e.details.reholdAvailableAtMs).toISOString();
   }
   if (e.code === 'SALE_POLICY_DENIED' && e.details.reason !== undefined) extensions.reason = e.details.reason;
-  throw new ProblemError({
-    type: spec.type,
-    status: spec.status,
-    title: spec.title,
-    ...(spec.detail !== undefined ? { detail: spec.detail } : {}),
-    ...(Object.keys(extensions).length > 0 ? { extensions } : {}),
-    ...(spec.retryAfterSeconds !== undefined ? { retryAfterSeconds: spec.retryAfterSeconds } : {}),
-    ...(spec.normalBranch ? { normalBranch: true } : {}),
-    cause: e,
-  });
+  throw new ProblemError({ ...HOLD_PROBLEMS[e.code], ...(Object.keys(extensions).length > 0 ? { extensions } : {}), cause: e });
 }

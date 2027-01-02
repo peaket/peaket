@@ -2,7 +2,7 @@
 // 판 파일 해석과 후보 만들기, 홀드 쓰임새(HoldSeats)는 진짜이고 저장소는 메모리다.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { fakeClock } from '@peaket/platform';
+import { fakeClock, PROBLEM_TYPES } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import {
   type AutoCondition,
@@ -113,7 +113,8 @@ describe('회차의 배정 방식 [POL-035]', () => {
   });
 
   test('S-T19 AM-10 두 거절은 이미 있는 오류 이름의 400이다', () => {
-    expect(HOLD_PROBLEMS.PICK_NOT_FOR_EVENT).toMatchObject({ status: 400, type: 'auto-condition-invalid' });
-    expect(HOLD_PROBLEMS.AUTO_NOT_FOR_EVENT).toMatchObject({ status: 400, type: 'auto-assign-not-supported' });
+    expect([PROBLEM_TYPES['auto-condition-invalid'].status, PROBLEM_TYPES['auto-assign-not-supported'].status]).toEqual([400, 400]);
+    expect(HOLD_PROBLEMS.PICK_NOT_FOR_EVENT).toMatchObject({ type: 'auto-condition-invalid' });
+    expect(HOLD_PROBLEMS.AUTO_NOT_FOR_EVENT).toMatchObject({ type: 'auto-assign-not-supported' });
   });
 });

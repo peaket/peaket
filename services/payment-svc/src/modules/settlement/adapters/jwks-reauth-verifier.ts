@@ -4,7 +4,7 @@ import { createExternalHttpClient, type ReauthJtiStore, systemClock, TokenReject
 import type { ReauthVerifier, VerifiedReauth } from '../domain/ports.js';
 import { SettlementProblem } from '../domain/settlement.js';
 
-const reauthRequired = () => new SettlementProblem('reauth-required', 403, '다시 인증해 주세요');
+const reauthRequired = () => new SettlementProblem('reauth-required');
 
 export class JwksReauthVerifier implements ReauthVerifier {
   readonly #verifier: TokenVerifier;

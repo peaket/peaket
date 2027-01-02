@@ -111,17 +111,17 @@ export interface DataRequestRetryOutcome {
   readonly failed: number;
 }
 
-const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const invalidKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-invalid', status: 400, title: '멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다' });
-const reusedKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
-const invalidBody = (detail: string): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail });
-const stateConflict = (detail: string): ProblemError => new ProblemError({ type: 'data-request-state-conflict', status: 409, title: '지금 자료 요청 상태에서는 할 수 없습니다', detail });
-const checklistFailed = (detail: string): ProblemError => new ProblemError({ type: 'data-request-checklist-failed', status: 422, title: '법적 요건 점검표를 통과하지 못했습니다', detail });
-const scopeInvalid = (detail: string): ProblemError => new ProblemError({ type: 'data-request-scope-invalid', status: 422, title: '추출 범위가 요청서 밖입니다', detail });
-const selfApproval = (): ProblemError => new ProblemError({ type: 'data-request-self-approval', status: 403, title: '요청자 본인은 승인하거나 거부할 수 없습니다' });
-const submissionMismatch = (): ProblemError => new ProblemError({ type: 'data-request-submission-mismatch', status: 422, title: '제출 파일의 SHA-256이 승인 때 만든 파일과 다릅니다' });
-const accessLogUnavailable = (): ProblemError => new ProblemError({ type: 'compliance-audit-unavailable', status: 503, title: '통보 감사 기록을 남기지 못했습니다', detail: '접속기록을 남기지 못해 대상자 식별값을 주지 않습니다', retryAfterSeconds: 5 });
-const reauthRequired = (): ProblemError => new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+const notFound = (): ProblemError => new ProblemError({ type: 'not-found' });
+const invalidKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-invalid' });
+const reusedKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-reused' });
+const invalidBody = (detail: string): ProblemError => new ProblemError({ type: 'invalid-body', detail });
+const stateConflict = (detail: string): ProblemError => new ProblemError({ type: 'data-request-state-conflict', detail });
+const checklistFailed = (detail: string): ProblemError => new ProblemError({ type: 'data-request-checklist-failed', detail });
+const scopeInvalid = (detail: string): ProblemError => new ProblemError({ type: 'data-request-scope-invalid', detail });
+const selfApproval = (): ProblemError => new ProblemError({ type: 'data-request-self-approval' });
+const submissionMismatch = (): ProblemError => new ProblemError({ type: 'data-request-submission-mismatch' });
+const accessLogUnavailable = (): ProblemError => new ProblemError({ type: 'compliance-audit-unavailable', detail: '접속기록을 남기지 못해 대상자 식별값을 주지 않습니다', retryAfterSeconds: 5 });
+const reauthRequired = (): ProblemError => new ProblemError({ type: 'reauth-required' });
 
 const hashOf = (value: unknown): string => createHash('sha256').update(canonicalize(value) ?? '', 'utf8').digest('hex');
 const sha256Of = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
@@ -643,7 +643,7 @@ export class DataRequests {
     if (done) return { documentId: done.documentId };
     const now = await this.d.records.findDataRequest(requestId);
     if (now && now.status !== 'APPROVED') throw stateConflict(`다른 요청이 먼저 처리했습니다(지금 ${now.status})`);
-    throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', detail: '제출 파일을 저장하지 못했습니다', retryAfterSeconds: 5 });
+    throw new ProblemError({ type: 'dependency-unavailable', detail: '제출 파일을 저장하지 못했습니다', retryAfterSeconds: 5 });
   }
 
   #extractFailed(result: Exclude<DataRequestExtractResult, 'ok'>): undefined {

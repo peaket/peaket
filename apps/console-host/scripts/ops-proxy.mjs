@@ -174,7 +174,7 @@ export function jwksReader(base) {
   };
 }
 
-const UNAUTHORIZED = '{"type":"https://peaket.example/problems/unauthorized","title":"로그인이 필요합니다","status":401}';
+const UNAUTHORIZED = '{"type":"about:blank","title":"Unauthorized","status":401}';
 
 /**
  * 환경 값으로 넘김 처리기를 만든다. 켜지 않으면 undefined
@@ -250,7 +250,7 @@ export function opsProxyMiddleware(env) {
       });
       up.on('error', () => {
         if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/problem+json' });
-        res.end('{"type":"https://peaket.example/problems/upstream-unavailable","title":"관제 API에 닿지 못했습니다","status":502}');
+        res.end('{"type":"about:blank","title":"Bad Gateway","status":502}');
       });
       // 브라우저가 끊으면 위로도 끊는다(SSE 흐름 닫힘)
       res.on('close', () => up.destroy());

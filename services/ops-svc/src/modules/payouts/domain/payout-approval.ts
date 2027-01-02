@@ -1,17 +1,10 @@
 // 지급 묶음 승인 업무(BUILD_ORDER BAT-610 잔여, FR-062, POL-038·039, settlement §5.1).
 // 2인 승인: 요청자(operator)와 승인자(commander)가 달라야 하고, 승인자는 재인증(act APPROVAL)을 거친다.
+import { NamedProblem } from '@peaket/platform/named-problem';
+
 export type PayoutApprovalStatus = 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'EXECUTING' | 'DONE' | 'FAILED' | 'EXPIRED';
 
-export class PayoutApprovalProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-  ) {
-    super(title);
-    this.name = 'PayoutApprovalProblem';
-  }
-}
+export class PayoutApprovalProblem extends NamedProblem {}
 
 /** 지급 묶음의 결제 상점(payment-svc 정산과 같은 목록). ONSITE는 매표소 단말기다(ADR-0648) */
 export const PAYOUT_PG_STORES = ['STANDARD', 'ESCROW', 'ONSITE'] as const;

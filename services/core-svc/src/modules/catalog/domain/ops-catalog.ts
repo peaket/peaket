@@ -1,6 +1,7 @@
 // 관제 판매 승인 화면의 아티스트·공연장 찾기/만들기 값과 검사(LCH-080 잔여, ADR-0093 결정 4, d5 §7.9 ②).
 // 이름·다른 이름·초성으로 찾고, 정규화한 이름이 같은 대상은 새로 만들지 않는다(같은 대상이 둘로 갈라지지 않게).
 // 순수 함수만 둔다(프레임워크·플랫폼 형 없음).
+import { NamedProblem } from '@peaket/platform/named-problem';
 import { nameKeys, normalize } from '@peaket/search-normalize';
 
 export const OPS_ARTISTS_MAX = 20;
@@ -37,23 +38,12 @@ export interface OpsPlaceView {
 }
 
 /** 유스케이스 층의 이름 붙은 오류(openapi problem type과 같은 status·title). 확장 칸은 ProblemError가 싣는다 */
-export class OpsCatalogProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-    readonly extensions: Record<string, unknown> = {},
-    readonly detail?: string,
-  ) {
-    super(title);
-    this.name = 'OpsCatalogProblem';
-  }
-}
+export class OpsCatalogProblem extends NamedProblem {}
 
-export const invalidQuery = (detail: string) => new OpsCatalogProblem('invalid-query', 400, '찾기 조건이 올바르지 않습니다', {}, detail);
-export const invalidBody = (detail: string) => new OpsCatalogProblem('invalid-body', 400, '입력한 값을 확인해 주세요', {}, detail);
-export const artistExists = (artistId: string) => new OpsCatalogProblem('artist-exists', 409, '같은 이름의 아티스트가 이미 있습니다', { artistId });
-export const placeExists = (placeId: string) => new OpsCatalogProblem('place-exists', 409, '같은 이름·주소의 공연장이 이미 있습니다', { placeId });
+export const invalidQuery = (detail: string) => new OpsCatalogProblem('invalid-query', { detail });
+export const invalidBody = (detail: string) => new OpsCatalogProblem('invalid-body', { detail });
+export const artistExists = (artistId: string) => new OpsCatalogProblem('artist-exists', { extensions: { artistId }, detail: '같은 이름의 아티스트가 이미 있습니다' });
+export const placeExists = (placeId: string) => new OpsCatalogProblem('place-exists', { extensions: { placeId }, detail: '같은 이름·주소의 공연장이 이미 있습니다' });
 
 /** 다른 이름 배치(전체 교체)의 값 검사. 앞뒤 공백을 지우고 1~100자·중복 없음·개수 상한을 본다. */
 export function checkedAliases(aliases: readonly string[], max: number): string[] {

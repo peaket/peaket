@@ -11,6 +11,7 @@
  */
 import type { ProblemDecidedStatus } from './problemDecidedStatus';
 import type { ProblemEnded } from './problemEnded';
+import type { ProblemFieldError } from './problemFieldError';
 import type { ProblemFraudHold } from './problemFraudHold';
 import type { ProblemLock } from './problemLock';
 import type { ProblemRemoveReason } from './problemRemoveReason';
@@ -23,9 +24,21 @@ export interface Problem {
   type?: string;
   title?: string;
   status?: number;
+  /** 이번에 무슨 일이 있었는지(사람이 읽는 글). 5xx에는 싣지 않는다(ADR-0723) */
   detail?: string;
+  /** 이번 오류 한 건의 번호(urn:uuid:…). 문의할 때 알려 주면 같은 값이 남은 서버 로그(problemInstance)를 찾는다(ADR-0723). 게이트웨이가 직접 낸 오류에는 없다 */
   instance?: string;
+  /** 그 요청의 추적 ID(32자리 16진수) */
   traceId?: string;
+  /**
+     * 요청 검사 실패(400 validation-failed)와 판매 정책 검사 실패(422 sale-policy-invalid)에만. 틀린 칸을 한 번에 모두 적는다(validation-failed는 20개까지 [가정], ADR-0723). 어느 칸인지 알리면 안 되는 검사에서는 빠진다
+     * @maxItems 50
+     */
+  errors?: ProblemFieldError[];
+  /** 관제 명령의 422 command-out-of-range에만. 걸린 안전 한계의 이름(admissionTargetMax 등) */
+  limit?: string;
+  /** 까닭을 더 나눠 알릴 때의 값. 이름마다 다르다(예: 송장 파일의 422 merch-shipment-import-invalid는 HEADER·ENCODING·TOO_MANY_ROWS·TOO_LARGE) */
+  reason?: string;
   /** 좌석 경합 409(seat-already-held)에만. 같은 열 인접 빈 좌석(seat-hold §3, 추천 규칙은 [보완]) */
   suggestedSeats?: string[];
   /** 홀드 409(seat-recently-released)에만. 요청 좌석 가운데 같은 계정이 방금 놓아 아직 다시 잡을 수 없는 좌석 ID(seat-hold §5, 추천 적용 2026-10-30) */

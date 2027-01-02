@@ -73,7 +73,7 @@ export class HoldLifecycleController {
       if (lists === undefined) throw new HoldError('ADMISSION_INVALID', '입장 토큰의 lst 모양이 틀렸다');
       const add = body.add ?? [];
       const remove = body.remove ?? [];
-      if (add.length === 0 && remove.length === 0) throw new RequestValidationError('바꿀 좌석이 없다');
+      if (add.length === 0 && remove.length === 0) throw new RequestValidationError('바꿀 좌석이 없다', [{ pointer: '#', code: 'missing' }]);
       if (new Set(add).size !== add.length || new Set(remove).size !== remove.length) throw new RequestValidationError('같은 좌석이 두 번 들어 있다');
       if (add.some((id) => remove.includes(id))) throw new RequestValidationError('같은 좌석을 추가와 제거에 함께 넣었다');
       const deadline = requestContext()?.deadline;

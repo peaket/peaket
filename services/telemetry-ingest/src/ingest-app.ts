@@ -5,7 +5,7 @@
 import { Buffer } from 'node:buffer';
 import type { Writable } from 'node:stream';
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { createPlatformLogger, loadPlatformConfig, systemClock } from '@peaket/platform';
+import { createPlatformLogger, loadPlatformConfig, namelessProblem, PROBLEM_CONTENT_TYPE, systemClock } from '@peaket/platform';
 import { CSP_MEDIA, ingestCsp } from './csp.js';
 import {
   BODY_LIMIT_BYTES,
@@ -79,6 +79,10 @@ const portOf = (server: FastifyInstance): number => {
   return typeof address === 'object' && address ? address.port : 0;
 };
 
+/** 받지 않은 요청의 답(다른 서비스의 이름 없는 오류와 같은 Problem) */
+const refuse = (reply: FastifyReply, status: number): FastifyReply =>
+  reply.code(status).header('cache-control', 'no-store').type(PROBLEM_CONTENT_TYPE).send(JSON.stringify(namelessProblem(status)));
+
 /** 어떤 미디어 타입이든 본문을 글자로 받게 한다 */
 function acceptBodiesAsText(http: FastifyInstance): void {
   // 본문은 형식과 관계없이 글자로 받아 이 서비스가 직접 검사한다(깨진 JSON도 400이 아니라 204 invalid가 된다).
@@ -136,10 +140,10 @@ export async function buildTelemetryIngest(options: BuildTelemetryIngestOptions 
     if (error.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
       const path = ROUTES.find((r) => r.url === request.url)?.path;
       if (path) metrics.request(path, 'invalid');
-      return reply.code(413).header('cache-control', 'no-store').send();
+      return refuse(reply, 413);
     }
     const status = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
-    return reply.code(status).send();
+    return refuse(reply, status);
   });
 
   /** 요청 하나의 결과를 세고 로그 한 줄을 남긴다. 까닭·수만 남기고 본문은 남기지 않는다. 응답은 늘 204 빈 본문이다 */
@@ -191,18 +195,13 @@ export async function buildTelemetryIngest(options: BuildTelemetryIngestOptions 
   const ingest = async (request: FastifyRequest, reply: FastifyReply, path: IngestPath) => {
     if (request.method !== 'POST') {
       metrics.request(path, 'unsupported');
-      return reply
-        .code(405)
-        .header('allow', 'POST')
-        .header('cache-control', 'no-store')
-        .type('application/problem+json')
-        .send('{"type":"about:blank","title":"Method Not Allowed","status":405}');
+      return refuse(reply.header('allow', 'POST'), 405);
     }
 
     const media = mediaTypeOf(request.headers['content-type']);
     if (!media || !ACCEPTED_MEDIA[path].has(media)) {
       metrics.request(path, 'unsupported');
-      return reply.code(415).header('cache-control', 'no-store').send();
+      return refuse(reply, 415);
     }
 
     const body = bodyTextOf(request.body);

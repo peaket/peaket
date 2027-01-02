@@ -64,14 +64,14 @@ export class ErrController {
   @Post('hold')
   hold(@Body() _body: unknown) {
     requestLog().identify({ accountId: RAW_ACCOUNT_ID });
-    throw new ProblemError({ type: 'seat-already-held', status: 409, title: '좌석이 이미 선택되었습니다', normalBranch: true });
+    throw new ProblemError({ type: 'seat-already-held', normalBranch: true });
   }
 
   /** 4xx(과부하 거절 429) */
   @Post('busy')
   busy(@Body() _body: unknown) {
     requestLog().identify({ accountId: RAW_ACCOUNT_ID });
-    throw new ProblemError({ type: 'server-busy', status: 429, title: '잠시 뒤에 다시 시도해 주세요', retryAfterSeconds: 2 });
+    throw new ProblemError({ type: 'server-busy', detail: '잠시 뒤에 다시 시도해 주세요', retryAfterSeconds: 2 });
   }
 
   /** 바깥 제공자 호출(V-T31 ③과 같은 클라이언트) */

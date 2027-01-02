@@ -24,7 +24,7 @@ class FakePayments implements PayoutPaymentClient {
   async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: PayoutBatchView['pgStore']; payoutDate: string }) {
     this.calls.push('create');
     if (this.batches.some((b) => b.pg === input.pg && b.pgStore === input.pgStore && b.payoutDate === input.payoutDate && b.status !== 'COMPLETED' && b.status !== 'PARTIAL_FAILED')) {
-      throw new ProblemError({ type: 'payout-batch-exists', status: 409, title: '이미 지급 묶음이 있습니다' });
+      throw new ProblemError({ type: 'payout-batch-exists' });
     }
     const batch: PayoutBatchView = { batchId: randomUUID(), pg: input.pg, pgStore: input.pgStore, payoutDate: input.payoutDate, totalAmount: this.totalAmount, statementCount: 3, status: 'PENDING_APPROVAL' };
     this.batches.push(batch);
@@ -48,7 +48,7 @@ class FakePayments implements PayoutPaymentClient {
   }
   async executeBatch(batchId: string) {
     this.calls.push('execute');
-    if (this.failExecute) throw new ProblemError({ type: 'payout-gateway-unavailable', status: 503, title: '지급대행을 시작할 수 없습니다' });
+    if (this.failExecute) throw new ProblemError({ type: 'payout-gateway-unavailable', detail: '지급대행을 시작할 수 없습니다' });
     const batch = this.batches.find((b) => b.batchId === batchId)!;
     this.executedTotals.push(batch.totalAmount);
     return { ...batch, status: 'SUBMITTED' };
@@ -60,7 +60,7 @@ class FakePayments implements PayoutPaymentClient {
   async recordPortoneExecution(batchId: string) {
     this.calls.push('portone');
     const b = this.batches.find((x) => x.batchId === batchId)!;
-    if (b.status !== 'APPROVED' && b.status !== 'SUBMITTED') throw new ProblemError({ type: 'payout-batch-not-approved', status: 409, title: '승인된 지급 묶음이 아닙니다' });
+    if (b.status !== 'APPROVED' && b.status !== 'SUBMITTED') throw new ProblemError({ type: 'payout-batch-not-approved' });
     return { ...b, status: 'SUBMITTED', portoneBulkPayoutId: 'bulk-1' };
   }
   async listStatements() {
@@ -73,7 +73,7 @@ class FakePayments implements PayoutPaymentClient {
 
 class TestReauth implements ApprovalReauthVerifier {
   async verify(token: string | undefined, o: { sessionId: string; act: 'APPROVAL' }) {
-    if (token !== 'approval-token') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (token !== 'approval-token') throw new ProblemError({ type: 'reauth-required' });
     return { accountId: tokenAccount.get(o.sessionId) ?? '', factors: ['password', 'totp', 'passkey'] };
   }
 }

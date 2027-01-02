@@ -3,6 +3,7 @@
 import '@peaket/validation/zod-browser';
 import type { Fulfillment, PartnerProductDetail, PartnerProductSummary, PartnerProductUpdateBody, ProductStatus } from '@/shared/api/partner-live';
 import { isForbidden, isProblem, problemMessage } from '../../../shared/api/problem.ts';
+import { refusedFields } from '@peaket/api-client/field-errors';
 import { PER_ACCOUNT_LIMIT_MAX, PER_ACCOUNT_LIMIT_MIN } from '@peaket/validation/product-types';
 import { routes } from '../../../shared/config/routes.ts';
 import { kstInputToIso, kstInputValue } from '../../../shared/lib/kst.ts';
@@ -302,6 +303,23 @@ export function saveRefusalText(e: unknown): string {
   if (isProblem(e) && e.status === 422) return '적은 값이 맞지 않아 저장하지 못했습니다. 옵션과 상품 설명을 확인해 주세요.';
   return problemMessage(e, '상품을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
 }
+
+/** 저장 본문의 칸 → 화면 칸 */
+const BODY_FIELDS = {
+  '#/type': 'type',
+  '#/name': 'name',
+  '#/price': 'price',
+  '#/limitedQty': 'limitedQty',
+  '#/fulfillments': 'fulfillments',
+  '#/shippingFee': 'shippingFee',
+  '#/returnShippingFee': 'returnShippingFee',
+  '#/returnAddress': 'returnAddress',
+  '#/linkedEventId': 'linkedEventId',
+  '#/pickupSlots': 'pickupSlots',
+} as const satisfies Record<string, keyof ProductFormErrors>;
+
+/** 요청 검사 실패(400)가 가리킨 칸마다의 글. 가리킨 칸이 없으면 빈 표다 */
+export const shapeFieldErrors = (e: unknown): ProductFormErrors => Object.fromEntries(refusedFields(e, BODY_FIELDS).map((field) => [field, '적은 값을 서버가 받지 못했습니다. 다시 확인해 주세요']));
 
 /** 서버의 422 → 그 칸의 글(core-svc domain/product.ts). 칸을 모르는 것은 빈 표다 */
 export function serverFieldErrors(name: string | undefined): ProductFormResult['errors'] {

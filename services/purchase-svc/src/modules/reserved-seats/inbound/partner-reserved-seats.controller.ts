@@ -174,7 +174,7 @@ function uuidOf(raw: string): string {
 
 function distinctOf(ids: readonly string[]): string[] {
   const distinct = new Set(ids.map((id) => uuidOf(id.toLowerCase())));
-  if (distinct.size !== ids.length) throw new RequestValidationError('같은 좌석이 두 번 있습니다');
+  if (distinct.size !== ids.length) throw new RequestValidationError('같은 좌석이 두 번 있습니다', [{ pointer: '#/seatIds', code: 'duplicate' }]);
   return [...distinct];
 }
 

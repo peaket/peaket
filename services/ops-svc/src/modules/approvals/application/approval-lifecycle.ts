@@ -71,17 +71,17 @@ export interface LifecycleRequestOptions {
   readonly origin?: LifecycleRequestOrigin;
 }
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+const notFound = () => new ProblemError({ type: 'not-found' });
 const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof ApprovalLifecycleProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title });
+    if (e instanceof ApprovalLifecycleProblem) throw ProblemError.from(e);
     throw e;
   }
 };
 const unavailable = async (): Promise<never> => {
-  throw new ProblemError({ type: 'approval-link-unavailable', status: 503, title: '승인 업무 연결을 사용할 수 없습니다' });
+  throw new ProblemError({ type: 'approval-link-unavailable' });
 };
 const auditRecord = (recordType: string, recordId: string, payload: Record<string, unknown>, nowMs: number): AuditRecord => ({ recordType, recordId, payload, nowMs });
 const OPEN_STATUSES: readonly string[] = ['PENDING_APPROVAL', 'ESCALATED', 'FAILED'];
@@ -113,11 +113,11 @@ const isApprovalIdConflict = (e: unknown): boolean => pgField(e, 'code') === '23
 /** 요청 값·종류·역할·증빙을 차례대로 확인하고 승인 종류를 돌려준다(앞선 확인의 오류가 먼저 나간다) */
 function assertRequestable(input: LifecycleRequestInput, actor: OpsActor, options: LifecycleRequestOptions): LifecycleKind {
   if (options.approvalId !== undefined && !LOWER_UUID.test(options.approvalId)) throw new Error('승인 ID는 소문자 UUID여야 한다');
-  if (!isLifecycleKind(input.kind)) throw new ApprovalLifecycleProblem('approval-kind-not-allowed', 422, '이 경로로 만들 수 없는 승인 종류입니다');
+  if (!isLifecycleKind(input.kind)) throw new ApprovalLifecycleProblem('approval-kind-not-allowed');
   const kind = input.kind as LifecycleKind;
-  if (input.relatedOrderIds !== undefined && kind !== 'DISCRETIONARY_WAIVER') throw new ApprovalLifecycleProblem('invalid-body', 400, '여러 주문은 재량 면제에만 쓸 수 있습니다');
-  if (!canRequestKind(kind, actor.role, options.origin)) throw new ApprovalLifecycleProblem('approval-role-required', 403, '이 종류를 요청할 역할이 아닙니다');
-  if (kind === 'MINOR_CONTRACT_CANCEL' && !isEvidenceChecked(input.evidenceChecked)) throw new ApprovalLifecycleProblem('approval-evidence-required', 422, '증빙 확인 사실이 필요합니다');
+  if (input.relatedOrderIds !== undefined && kind !== 'DISCRETIONARY_WAIVER') throw new ApprovalLifecycleProblem('invalid-body', { detail: '여러 주문은 재량 면제에만 쓸 수 있습니다' });
+  if (!canRequestKind(kind, actor.role, options.origin)) throw new ApprovalLifecycleProblem('approval-role-required', { detail: '이 종류를 요청할 역할이 아닙니다' });
+  if (kind === 'MINOR_CONTRACT_CANCEL' && !isEvidenceChecked(input.evidenceChecked)) throw new ApprovalLifecycleProblem('approval-evidence-required');
   return kind;
 }
 
@@ -167,7 +167,7 @@ export class ApprovalLifecycle {
   async requestOnce(input: LifecycleRequestInput, actor: OpsActor, idempotencyKey: string): Promise<ApprovalLifecycleView> {
     return guard(async () => {
       const kind = assertRequestable(input, actor, {});
-      if (!REQUEST_REASON_CODES[kind].includes(input.reasonCode)) throw new ApprovalLifecycleProblem('invalid-body', 400, '요청 본문이 올바르지 않습니다');
+      if (!REQUEST_REASON_CODES[kind].includes(input.reasonCode)) throw new ApprovalLifecycleProblem('invalid-body');
       const approvalId = keyedApprovalId('approval-request', actor.accountId, idempotencyKey);
       const earlier = await this.find(approvalId);
       if (earlier) return this.#replayed(earlier, input, actor);
@@ -183,7 +183,7 @@ export class ApprovalLifecycle {
   }
 
   #replayed(r: ApprovalLifecycleRecord, input: LifecycleRequestInput, actor: OpsActor): ApprovalLifecycleView {
-    if (!isSameRequest(r, input)) throw new ApprovalLifecycleProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
+    if (!isSameRequest(r, input)) throw new ApprovalLifecycleProblem('idempotency-key-reused');
     return lifecycleView(r, actor);
   }
 
@@ -199,9 +199,9 @@ export class ApprovalLifecycle {
       if (!other) throw notFound();
       refundable += other.refundableAmount ?? 0;
     }
-    if (refundable <= 0) throw new ApprovalLifecycleProblem('case-nothing-to-refund', 409, '환급할 남은 금액이 없습니다');
+    if (refundable <= 0) throw new ApprovalLifecycleProblem('case-nothing-to-refund');
     const isWithin = kind === 'DISCRETIONARY_WAIVER' ? amount > 0 && amount <= refundable : amount === refundable;
-    if (!isWithin) throw new ApprovalLifecycleProblem('approval-refund-amount-mismatch', 422, '승인 금액과 환급 금액이 다릅니다');
+    if (!isWithin) throw new ApprovalLifecycleProblem('approval-refund-amount-mismatch');
   }
 
   /**
@@ -221,7 +221,7 @@ export class ApprovalLifecycle {
       const orderCount = orderIds.size;
       await this.#assertAmount(kind, input.amount, basis, [...orderIds].filter((id) => id !== input.targetRef));
       // 결제자가 그대로 가진 표는 되돌릴 것이 없다. 만들어 두면 하루 뒤 승인할 때에야 실패한다
-      if (kind === 'TRANSFER_RECLAIM' && basis.targetAccountId !== null && basis.targetAccountId === basis.expectedHolderAccountId) throw new ApprovalLifecycleProblem('reclaim-not-transferred', 409, '양도로 보유자가 바뀐 표가 아닙니다');
+      if (kind === 'TRANSFER_RECLAIM' && basis.targetAccountId !== null && basis.targetAccountId === basis.expectedHolderAccountId) throw new ApprovalLifecycleProblem('reclaim-not-transferred');
       const requiredApprovals = kind === 'DISCRETIONARY_WAIVER' ? await this.#waiverApprovals(input.amount, orderCount, basis.targetAccountId, nowMs) : 2;
       const approverRoles = approverRolesOf(kind, requiredApprovals);
       const record: ApprovalLifecycleRecord = {
@@ -256,7 +256,7 @@ export class ApprovalLifecycle {
       try {
         await this.d.store.insert(record, auditRecord('APPROVAL_REQUESTED', record.approvalId, { kind, targetRef: record.targetRef, amount: record.amount, requiredApprovals, status: record.status }, nowMs));
       } catch (e) {
-        if (isApprovalIdConflict(e)) throw new ApprovalLifecycleProblem('approval-conflict', 409, '다른 사람이 먼저 처리했습니다');
+        if (isApprovalIdConflict(e)) throw new ApprovalLifecycleProblem('approval-conflict');
         throw e;
       }
       await this.#tellHolder(record);
@@ -308,35 +308,35 @@ export class ApprovalLifecycle {
       if (!r) throw notFound();
       this.#assertIfMatch(r, ifMatch);
       const nowMs = this.d.clock.now();
-      if (r.status === 'EXPIRED') throw new ApprovalLifecycleProblem('approval-expired', 409, '기한이 지난 승인 업무입니다');
+      if (r.status === 'EXPIRED') throw new ApprovalLifecycleProblem('approval-expired', { detail: '기한이 지난 승인 업무입니다' });
       if (r.status === 'PENDING_APPROVAL' || r.status === 'ESCALATED') {
         const changed = await this.#targetChanged(r, nowMs);
         if (changed) {
           await this.#expire(r, 'TARGET_CHANGED', nowMs);
-          throw new ApprovalLifecycleProblem('approval-target-changed', 409, '승인 대상이 바뀌었습니다');
+          throw new ApprovalLifecycleProblem('approval-target-changed', { detail: '승인 대상이 바뀌었습니다' });
         }
         if (nowMs >= r.dueAt.getTime()) {
           await this.#expire(r, 'DEADLINE_PASSED', nowMs);
-          throw new ApprovalLifecycleProblem('approval-expired', 409, '기한이 지난 승인 업무입니다');
+          throw new ApprovalLifecycleProblem('approval-expired', { detail: '기한이 지난 승인 업무입니다' });
         }
         // 받은 사람에게 예고가 닿기 전에는 소명 기한이 흐르지 않는다(ADR-0623)
-        if (this.#reclaim && r.reclaim && r.reclaim.state !== 'OPEN') throw new ApprovalLifecycleProblem('reclaim-appeal-window', 409, '소명 기한 전에는 승인할 수 없습니다');
-        if (r.kind === 'TRANSFER_RECLAIM' && r.appealNotBefore && nowMs < r.appealNotBefore.getTime()) throw new ApprovalLifecycleProblem('reclaim-appeal-window', 409, '소명 기한 전에는 승인할 수 없습니다');
+        if (this.#reclaim && r.reclaim && r.reclaim.state !== 'OPEN') throw new ApprovalLifecycleProblem('reclaim-appeal-window', { detail: '소명 기한 전에는 승인할 수 없습니다' });
+        if (r.kind === 'TRANSFER_RECLAIM' && r.appealNotBefore && nowMs < r.appealNotBefore.getTime()) throw new ApprovalLifecycleProblem('reclaim-appeal-window', { detail: '소명 기한 전에는 승인할 수 없습니다' });
       } else if (r.status !== 'FAILED') {
-        throw new ApprovalLifecycleProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
+        throw new ApprovalLifecycleProblem('approval-not-pending');
       }
       if (r.requesterId === actor.accountId) {
         await this.#denied(r, actor, 'SELF', nowMs);
-        throw new ApprovalLifecycleProblem('approval-self-not-allowed', 403, '요청자는 승인할 수 없습니다');
+        throw new ApprovalLifecycleProblem('approval-self-not-allowed');
       }
       if (!r.approverRoles.includes(actor.role)) {
         await this.#denied(r, actor, 'ROLE', nowMs);
-        throw new ApprovalLifecycleProblem('approval-role-required', 403, '승인 역할이 아닙니다');
+        throw new ApprovalLifecycleProblem('approval-role-required', { detail: '승인 역할이 아닙니다' });
       }
       const verified = await this.d.reauth.verify(reauthToken, { sessionId: actor.sessionId, act: 'APPROVAL' });
-      if (verified.accountId !== actor.accountId) throw new ApprovalLifecycleProblem('reauth-required', 403, '다시 인증해 주세요');
+      if (verified.accountId !== actor.accountId) throw new ApprovalLifecycleProblem('reauth-required');
       if (r.status === 'FAILED') return this.#execute({ ...r, status: 'EXECUTING', updatedAt: new Date(nowMs), version: r.version + 1 }, actor, nowMs);
-      if (r.approvals.some((v) => v.approverId === actor.accountId)) throw new ApprovalLifecycleProblem('approval-vote-duplicate', 409, '이미 표를 냈습니다');
+      if (r.approvals.some((v) => v.approverId === actor.accountId)) throw new ApprovalLifecycleProblem('approval-vote-duplicate');
       const voted: ApprovalLifecycleRecord = {
         ...r,
         approvals: [...r.approvals, { approverId: actor.accountId, role: actor.role, votedAt: new Date(nowMs), reason: reason?.trim() || null }],
@@ -345,7 +345,7 @@ export class ApprovalLifecycle {
       };
       if (voted.approvals.length < r.approverRoles.length) {
         const pending: ApprovalLifecycleRecord = { ...voted, status: 'PENDING_APPROVAL' };
-        if (!(await this.#save(pending, 'APPROVAL_APPROVED', { kind: r.kind, targetRef: r.targetRef, approvals: pending.approvals.map((v) => v.approverId), status: pending.status }, nowMs))) throw new ApprovalLifecycleProblem('approval-conflict', 409, '다른 사람이 먼저 처리했습니다');
+        if (!(await this.#save(pending, 'APPROVAL_APPROVED', { kind: r.kind, targetRef: r.targetRef, approvals: pending.approvals.map((v) => v.approverId), status: pending.status }, nowMs))) throw new ApprovalLifecycleProblem('approval-conflict');
         return lifecycleView(pending, actor);
       }
       // 마지막 표는 실행 상태와 함께 한 번만 저장하되, 승인 감사도 같은 트랜잭션에 남긴다(IR-07).
@@ -359,14 +359,14 @@ export class ApprovalLifecycle {
       const r = await this.d.store.find(approvalId);
       if (!r) throw notFound();
       this.#assertIfMatch(r, ifMatch);
-      if (!open(r)) throw new ApprovalLifecycleProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
+      if (!open(r)) throw new ApprovalLifecycleProblem('approval-not-pending');
       if (r.requesterId === actor.accountId) {
         await this.#denied(r, actor, 'SELF', this.d.clock.now());
-        throw new ApprovalLifecycleProblem('approval-self-not-allowed', 403, '요청자는 반려할 수 없습니다');
+        throw new ApprovalLifecycleProblem('approval-self-not-allowed', { detail: '요청자는 반려할 수 없습니다' });
       }
       if (!r.approverRoles.includes(actor.role)) {
         await this.#denied(r, actor, 'ROLE', this.d.clock.now());
-        throw new ApprovalLifecycleProblem('approval-role-required', 403, '승인 역할이 아닙니다');
+        throw new ApprovalLifecycleProblem('approval-role-required', { detail: '승인 역할이 아닙니다' });
       }
       const nowMs = this.d.clock.now();
       const next: ApprovalLifecycleRecord = { ...r, status: 'REJECTED', closeReason: reason.trim(), approverId: actor.accountId, updatedAt: new Date(nowMs), version: r.version + 1 };
@@ -382,9 +382,9 @@ export class ApprovalLifecycle {
       const r = await this.d.store.find(approvalId);
       if (!r) throw notFound();
       this.#assertIfMatch(r, ifMatch);
-      if (r.requesterId !== actor.accountId) throw new ApprovalLifecycleProblem('approval-self-not-allowed', 403, '요청자만 철회할 수 있습니다');
+      if (r.requesterId !== actor.accountId) throw new ApprovalLifecycleProblem('approval-self-not-allowed', { detail: '요청자만 철회할 수 있습니다' });
       if (r.status === 'WITHDRAWN' || r.status === 'EXPIRED') return lifecycleView(r, actor);
-      if (!open(r)) throw new ApprovalLifecycleProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
+      if (!open(r)) throw new ApprovalLifecycleProblem('approval-not-pending');
       const nowMs = this.d.clock.now();
       const next: ApprovalLifecycleRecord = { ...r, status: 'WITHDRAWN', closeReason: reason.trim(), updatedAt: new Date(nowMs), version: r.version + 1 };
       await this.#save(next, 'APPROVAL_WITHDRAWN', { kind: r.kind, targetRef: r.targetRef, reason: next.closeReason, status: next.status }, nowMs);
@@ -480,7 +480,7 @@ export class ApprovalLifecycle {
   async #execute(r: ApprovalLifecycleRecord, actor: OpsActor, nowMs: number, extraAudit?: AuditRecord): Promise<ApprovalLifecycleView> {
     if (this.d.executors) {
       const executingAudit = auditRecord('APPROVAL_EXECUTING', r.approvalId, { kind: r.kind, targetRef: r.targetRef, status: r.status }, nowMs);
-      if (!(await this.d.store.save(r, extraAudit ? [extraAudit, executingAudit] : executingAudit))) throw new ApprovalLifecycleProblem('approval-conflict', 409, '다른 사람이 먼저 처리했습니다');
+      if (!(await this.d.store.save(r, extraAudit ? [extraAudit, executingAudit] : executingAudit))) throw new ApprovalLifecycleProblem('approval-conflict');
     } else {
       await unavailable();
     }
@@ -510,7 +510,7 @@ export class ApprovalLifecycle {
       } catch {
         // 건 열기 실패는 원래 오류를 바꾸지 않는다
       }
-      throw new ProblemError({ type: 'approval-execution-failed', status: 502, title: '승인 업무 실행에 실패했습니다' });
+      throw new ProblemError({ type: 'approval-execution-failed' });
     }
     if (executing.kind === 'TRANSFER_RECLAIM' ? outcome !== 'RECLAIMED' : !['REFUNDED', 'REFUND_PENDING', 'REQUESTED'].includes(outcome)) {
       const failed: ApprovalLifecycleRecord = { ...executing, status: 'FAILED', closeReason: outcome, updatedAt: new Date(nowMs) };
@@ -616,9 +616,9 @@ export class ApprovalLifecycle {
   }
 
   #assertIfMatch(r: ApprovalLifecycleRecord, ifMatch: string | undefined): void {
-    if (ifMatch === undefined) throw new ApprovalLifecycleProblem('precondition-required', 428, 'If-Match가 필요합니다');
+    if (ifMatch === undefined) throw new ApprovalLifecycleProblem('precondition-required', { detail: 'If-Match가 필요합니다' });
     const raw = ifMatch.replace(/^W\//, '').replaceAll('"', '').trim();
-    if (raw !== String(r.version)) throw new ApprovalLifecycleProblem('precondition-failed', 412, '다른 사람이 먼저 바꿨습니다');
+    if (raw !== String(r.version)) throw new ApprovalLifecycleProblem('precondition-failed', { detail: '다른 사람이 먼저 바꿨습니다' });
   }
 
   async #save(r: ApprovalLifecycleRecord, recordType: string, payload: Record<string, unknown>, nowMs: number): Promise<boolean> {

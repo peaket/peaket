@@ -20,7 +20,7 @@ function decodeCursor(raw: string): ActiveRestrictionPosition {
     const [startsAtMs, restrictionId] = Position.parse(JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')));
     return { startsAtMs, restrictionId };
   } catch {
-    throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: '커서를 읽지 못했습니다' });
+    throw new ProblemError({ type: 'invalid-query', detail: '커서를 읽지 못했습니다' });
   }
 }
 

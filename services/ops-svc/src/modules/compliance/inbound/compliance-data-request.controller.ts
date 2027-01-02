@@ -33,7 +33,7 @@ const ApprovalBody = CreateOpsComplianceDataRequestApprovalBody.nullish();
 
 const keyOf = (raw: string | undefined): string => {
   const key = parseIdempotencyKey(raw);
-  if (!key) throw new ProblemError({ type: 'idempotency-key-invalid', status: 400, title: '멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다' });
+  if (!key) throw new ProblemError({ type: 'idempotency-key-invalid' });
   return key;
 };
 const actorOf = (me: Principal) => ({ accountId: me.accountId, sessionId: me.sessionId, role: me.role ?? '' });

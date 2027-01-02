@@ -109,7 +109,7 @@ const RetryBody = z.object({ actorId: z.string().min(1).max(128), amount: z.numb
 const TossSellersResponse = z.object({ bankCode: z.string(), accountLast4: z.string(), sellers: z.array(z.object({ pgStore: StoreBody, status: z.string() })) });
 
 const bad = (title: string): never => {
-  throw new ProblemError({ type: 'invalid-query', status: 400, title });
+  throw new ProblemError({ type: 'invalid-query', detail: title });
 };
 const one = <T>(s: z.ZodType<T>, body: unknown, title: string): T => {
   const p = s.safeParse(body);
@@ -119,7 +119,7 @@ const one = <T>(s: z.ZodType<T>, body: unknown, title: string): T => {
 /** 본문 모양이 틀리면 400(기각·조정 등록, guidelines §12의 '모양 틀림') */
 const shaped = <T>(s: z.ZodType<T>, body: unknown, title: string): T => {
   const p = s.safeParse(body);
-  if (!p.success) throw new ProblemError({ type: 'invalid-body', status: 400, title });
+  if (!p.success) throw new ProblemError({ type: 'invalid-body', detail: title });
   return p.data as T;
 };
 
@@ -128,7 +128,7 @@ const asHttpProblem = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof SettlementProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title });
+    if (e instanceof SettlementProblem) throw ProblemError.from(e);
     throw e;
   }
 };
@@ -163,8 +163,8 @@ const SellerVerificationResponse = z.object({ status: z.literal('VERIFIED') });
 const PromoterIdParam = z.string().uuid();
 // 내부 경로의 모양 틀림도 다른 경로처럼 400 invalid-query다(guidelines §12, ADR-0629)
 const invalidQuery = (): ProblemError => {
-  const p = new SettlementProblem('invalid-query', 400, '요청 모양이 맞지 않습니다');
-  return new ProblemError({ type: p.type, status: p.status, title: p.title });
+  const p = new SettlementProblem('invalid-query', { detail: '요청 모양이 맞지 않습니다' });
+  return ProblemError.from(p);
 };
 
 /** 미수금 목록 상태 필터는 OPEN·BILLED만 받는다(계획 §3.2). 빈 값·모르는 값·섞인 값은 400이다 */
@@ -173,14 +173,14 @@ const receivableStatuses = (raw: string | undefined): ReceivableRecord['status']
   if (raw === undefined) return undefined;
   const parts = raw.split(',');
   if (parts.some((part) => !(RECEIVABLE_FILTER_STATUSES as readonly string[]).includes(part))) {
-    throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: 'status가 맞지 않습니다' });
+    throw new ProblemError({ type: 'invalid-query', detail: 'status가 맞지 않습니다' });
   }
   return [...new Set(parts)] as ReceivableRecord['status'][];
 };
 
 /** 하나만 받는 조건이 두 번 오면 어느 쪽도 고르지 않고 거절한다(ASVS v5.0.0-15.3.7). 고르면 거르지 않은 목록이 나갈 수 있다 */
 const rejectRepeated = (q: Record<string, unknown>): void => {
-  if (Object.values(q).some(Array.isArray)) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: '같은 조건을 두 번 보냈습니다' });
+  if (Object.values(q).some(Array.isArray)) throw new ProblemError({ type: 'invalid-query', detail: '같은 조건을 두 번 보냈습니다' });
 };
 
 @Controller('internal/v1/settlements')
@@ -215,7 +215,7 @@ export class InternalSettlementController {
       return await this.settlements.reconfirmStatement(statementId, b.data ?? {});
     } catch (e) {
       // 다시 계산 대기(statement-recalculation-pending)는 유스케이스가 이름 그대로 던진다(F-07-8)
-      if (e instanceof SettlementProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title });
+      if (e instanceof SettlementProblem) throw ProblemError.from(e);
       throw e;
     }
   }
@@ -469,11 +469,11 @@ export class InternalSettlementController {
     rejectRepeated(q);
     const limit = q.limit === undefined ? 100 : Number(q.limit);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
-      throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: 'limit이 맞지 않습니다' });
+      throw new ProblemError({ type: 'invalid-query', detail: 'limit이 맞지 않습니다' });
     }
     const status = receivableStatuses(q.status);
     if (q.cursor !== undefined && decodeReceivableCursor(q.cursor) === null) {
-      throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: '미수금 목록 커서가 맞지 않습니다' });
+      throw new ProblemError({ type: 'invalid-query', detail: '미수금 목록 커서가 맞지 않습니다' });
     }
     return asHttpProblem(() =>
       this.settlements.listReceivables({

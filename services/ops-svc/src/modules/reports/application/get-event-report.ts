@@ -5,10 +5,10 @@ import { ReportProblem, type ReportSource, type ReportStore } from '../domain/po
 import { latestRunOf, type ReportStage, type StoredReport } from '../domain/report.js';
 import type { SaleScheduleSource } from '../../readiness/index.js';
 
-const unavailable = () => new ReportProblem('dependency-unavailable', 503, '리포트 원천을 읽지 못했습니다', 60);
-const notFound = () => new ReportProblem('not-found', 404, '찾을 수 없습니다');
+const unavailable = () => new ReportProblem('dependency-unavailable', { retryAfterSeconds: 60, detail: '리포트 원천을 읽지 못했습니다' });
+const notFound = () => new ReportProblem('not-found');
 /** 회차는 있는데 그 단계의 리포트가 아직 없다. 없는 회차와 이름으로 가른다(ADR-0617) */
-const notReady = () => new ReportProblem('event-report-not-ready', 404, '이 단계의 리포트가 아직 없습니다');
+const notReady = () => new ReportProblem('event-report-not-ready');
 
 export class GetEventReport {
   constructor(

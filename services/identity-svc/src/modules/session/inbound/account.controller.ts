@@ -51,8 +51,6 @@ export class AccountController {
       if (e instanceof AccountError && e.code === 'CONFIRMATION_REQUIRED' && e.fraudHold) {
         throw new ProblemError({
           type: 'withdrawal-confirmation-required',
-          status: 409,
-          title: '탈퇴 전에 확인해 주세요',
           extensions: { fraudHold: { state: e.fraudHold.state, until: new Date(e.fraudHold.until).toISOString() } },
         });
       }
@@ -60,8 +58,6 @@ export class AccountController {
       if (e instanceof AccountError && e.code === 'CONFIRMATION_REQUIRED' && e.unusedTickets) {
         throw new ProblemError({
           type: 'withdrawal-confirmation-required',
-          status: 409,
-          title: '탈퇴 전에 확인해 주세요',
           extensions: {
             unusedTickets: {
               count: e.unusedTickets.count,
@@ -76,10 +72,10 @@ export class AccountController {
       }
       // 견적을 받지 못했으면 상태·토큰을 바꾸지 않고 503과 Retry-After 1초 [가정](identity §8 '미사용 티켓 확인과 취소')
       if (e instanceof AccountError && e.code === 'DEPENDENCY_UNAVAILABLE') {
-        throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 1 });
+        throw new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: 1 });
       }
       // 토큰이 없거나 만료·재사용이거나 세션·작업 묶음이 맞지 않으면 403 reauth-required(이유는 응답에 싣지 않는다)
-      if (e instanceof AccountError) throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+      if (e instanceof AccountError) throw new ProblemError({ type: 'reauth-required' });
       throw e;
     }
   }
@@ -104,13 +100,13 @@ export class ProvidersController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<void> {
     void reply.header('cache-control', 'no-store');
-    if (!PROVIDERS.includes(provider)) throw new ProblemError({ type: 'login-provider-not-linked', status: 404, title: '연결된 로그인 수단이 아닙니다' });
+    if (!PROVIDERS.includes(provider)) throw new ProblemError({ type: 'login-provider-not-linked' });
     try {
       await this.unlink.run({ accountId: me.accountId, sessionId: me.sessionId, reauthToken: reauthToken ?? '', provider: provider as Provider });
     } catch (e) {
-      if (e instanceof AccountError && e.code === 'NOT_FOUND') throw new ProblemError({ type: 'login-provider-not-linked', status: 404, title: '연결된 로그인 수단이 아닙니다' });
-      if (e instanceof AccountError && e.code === 'LAST_LOGIN_METHOD') throw new ProblemError({ type: 'last-login-method', status: 409, title: '마지막 로그인 수단은 해제할 수 없습니다' });
-      if (e instanceof AccountError) throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+      if (e instanceof AccountError && e.code === 'NOT_FOUND') throw new ProblemError({ type: 'login-provider-not-linked' });
+      if (e instanceof AccountError && e.code === 'LAST_LOGIN_METHOD') throw new ProblemError({ type: 'last-login-method' });
+      if (e instanceof AccountError) throw new ProblemError({ type: 'reauth-required' });
       throw e;
     }
   }

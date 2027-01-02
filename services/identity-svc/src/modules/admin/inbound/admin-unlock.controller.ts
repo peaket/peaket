@@ -19,7 +19,7 @@ const UnlockBody = z
 const ResendBody = z.object({ email: z.string().email().max(254) }).strict();
 
 const unavailable = (e: unknown) => {
-  if (e instanceof LoginCountersUnavailable || e instanceof PepperUnavailable || e instanceof TotpKeyUnavailable) return new ProblemError({ type: 'admin-login-unavailable', status: 503, title: '잠시 뒤 다시 시도해 주세요', retryAfterSeconds: RETRY_AFTER_S });
+  if (e instanceof LoginCountersUnavailable || e instanceof PepperUnavailable || e instanceof TotpKeyUnavailable) return new ProblemError({ type: 'admin-login-unavailable', retryAfterSeconds: RETRY_AFTER_S });
   return e;
 };
 
@@ -70,13 +70,13 @@ export class AdminUnlockController {
       case 'UNLOCKED':
         return;
       case 'LINK_INVALID':
-        throw new ProblemError({ type: 'unlock-link-invalid', status: 410, title: '이 링크는 더 쓸 수 없습니다', normalBranch: true });
+        throw new ProblemError({ type: 'unlock-link-invalid', normalBranch: true });
       case 'CODE_INVALID':
-        throw new ProblemError({ type: 'unlock-code-invalid', status: 422, title: '코드가 맞지 않습니다', normalBranch: true, extensions: { remainingAttempts: o.remainingAttempts } });
+        throw new ProblemError({ type: 'unlock-code-invalid', normalBranch: true, extensions: { remainingAttempts: o.remainingAttempts } });
       case 'PROTECTED':
-        throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, extensions: { lock: 'PROTECT' } });
+        throw new ProblemError({ type: 'admin-account-locked', normalBranch: true, extensions: { lock: 'PROTECT' } });
       case 'BUSY':
-        throw new ProblemError({ type: 'admin-login-busy', status: 429, title: '잠시 뒤 다시 시도해 주세요', normalBranch: true, retryAfterSeconds: 1 });
+        throw new ProblemError({ type: 'admin-login-busy', normalBranch: true, retryAfterSeconds: 1 });
     }
   }
 
@@ -88,6 +88,6 @@ export class AdminUnlockController {
     } catch (e) {
       throw unavailable(e);
     }
-    if (o.kind === 'RATE_LIMITED') throw new ProblemError({ type: 'unlock-link-resend-limit', status: 429, title: '해제 링크는 1시간에 3번까지 다시 받을 수 있습니다', normalBranch: true, retryAfterSeconds: o.retryAfterSeconds });
+    if (o.kind === 'RATE_LIMITED') throw new ProblemError({ type: 'unlock-link-resend-limit', normalBranch: true, retryAfterSeconds: o.retryAfterSeconds });
   }
 }

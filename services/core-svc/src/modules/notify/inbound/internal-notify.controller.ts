@@ -30,10 +30,10 @@ export class InternalNotifyController {
   async send(@Body() body: z.output<typeof NotifyBody>): Promise<z.output<typeof View>> {
     try {
       const out = await this.sender.send({ ...body, type: body.type as FanNoticeType });
-      if (out.status === 'UNAVAILABLE') throw new ProblemError({ type: 'notify-sender-unavailable', status: 503, title: '알림 발송기를 쓸 수 없습니다', retryAfterSeconds: 5 });
+      if (out.status === 'UNAVAILABLE') throw new ProblemError({ type: 'notify-sender-unavailable', retryAfterSeconds: 5 });
       return out;
     } catch (err) {
-      if (err instanceof NotificationSenderProblem) throw new ProblemError({ type: err.code === 'INVALID' ? 'invalid-notify-event' : 'notify-sender-unavailable', status: err.code === 'INVALID' ? 422 : 503, title: err.code === 'INVALID' ? '알림 사건이 올바르지 않습니다' : '알림 발송기를 쓸 수 없습니다', ...(err.code === 'UNAVAILABLE' ? { retryAfterSeconds: 5 } : {}) });
+      if (err instanceof NotificationSenderProblem) throw new ProblemError({ type: err.code === 'INVALID' ? 'invalid-notify-event' : 'notify-sender-unavailable', detail: err.code === 'INVALID' ? '알림 사건이 올바르지 않습니다' : '알림 발송기를 쓸 수 없습니다', ...(err.code === 'UNAVAILABLE' ? { retryAfterSeconds: 5 } : {}) });
       throw err;
     }
   }

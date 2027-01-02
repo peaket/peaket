@@ -13,7 +13,7 @@ export default withIsolation(
       alias: [
         // Kafka 소비자 시작(src/consumers/start.ts)과 통합 시험이 쓰는 하위 내보내기
         { find: /^@peaket\/platform\/stream-worker$/, replacement: src('../../packages/platform/src/stream-worker.ts') },
-        { find: /^@peaket\/platform$/, replacement: src('../../packages/platform/src/index.ts') },
+        { find: /^@peaket\/platform$/, replacement: src('../../packages/platform/src/index.ts') }, { find: /^@peaket\/platform\/named-problem$/, replacement: src('../../packages/platform/src/named-problem.ts') },
       ],
     },
     test: {

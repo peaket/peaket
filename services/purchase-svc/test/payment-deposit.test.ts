@@ -456,7 +456,7 @@ describe('GetPayment 답 읽기', () => {
   });
 
   test('P-T36_리뷰 고침 H1: 차단기가 열려 있으면 일시 실패다', async () => {
-    const open = new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 쓸 수 없습니다' });
+    const open = new ProblemError({ type: 'dependency-unavailable', detail: '의존 서비스를 쓸 수 없습니다' });
     const c = new GrpcPaymentDepositReader({ address: '127.0.0.1:1', breaker: { run: async () => Promise.reject(open) } as never });
     try {
       await expect(c.read(ORDER)).resolves.toBe(PAYMENT_DEPOSIT_READ_TRANSIENT);

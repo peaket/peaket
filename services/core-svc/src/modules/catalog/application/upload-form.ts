@@ -19,13 +19,13 @@ export interface UploadForm {
 
 /** 정한 칸만 있는가: 파일 칸 하나(file)와 글자 칸(이름마다 많아야 하나). 모르는 칸·겹친 칸은 400 */
 export function strictFields(form: UploadForm, required: readonly string[], optional: readonly string[]): { file: UploadedFile; values: Map<string, string> } {
-  if (form.files.length !== 1 || form.files[0]!.field !== 'file') throw new RequestValidationError('파일 칸은 file 하나다');
+  if (form.files.length !== 1 || form.files[0]!.field !== 'file') throw new RequestValidationError('파일 칸은 file 하나다', [{ pointer: '#/file', code: 'invalid' }]);
   const values = new Map<string, string>();
   for (const f of form.fields) {
     if (!required.includes(f.name) && !optional.includes(f.name)) throw new RequestValidationError('모르는 칸');
     if (values.has(f.name)) throw new RequestValidationError('겹친 칸');
     values.set(f.name, f.value);
   }
-  for (const r of required) if (!values.has(r)) throw new RequestValidationError(`${r} 칸이 없다`);
+  for (const r of required) if (!values.has(r)) throw new RequestValidationError(`${r} 칸이 없다`, [{ pointer: `#/${r}`, code: 'missing' }]);
   return { file: form.files[0]!, values };
 }

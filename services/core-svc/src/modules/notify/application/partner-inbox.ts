@@ -14,7 +14,7 @@ import {
   type PartnerInboxStore,
 } from '../domain/partner-inbox.js';
 
-const notFound = () => new ProblemError({ type: 'notification-not-found', status: 404, title: '알림을 찾을 수 없습니다' });
+const notFound = () => new ProblemError({ type: 'notification-not-found' });
 
 export class PartnerInbox {
   constructor(
@@ -25,7 +25,7 @@ export class PartnerInbox {
   async list(who: PartnerInboxReaderId, q: { cursor?: string | undefined; limit?: number | undefined }): Promise<{ items: PartnerInboxItemView[]; nextCursor: string | null }> {
     const limit = q.limit ?? PARTNER_INBOX_LIMIT_DEFAULT;
     const cursor = q.cursor === undefined ? null : decodePartnerInboxCursor(q.cursor);
-    if (q.cursor !== undefined && cursor === null) throw new ProblemError({ type: 'invalid-cursor', status: 400, title: '커서가 올바르지 않습니다' });
+    if (q.cursor !== undefined && cursor === null) throw new ProblemError({ type: 'invalid-cursor' });
     // 한 줄 더 읽어 다음 쪽이 있는지 안다
     const rows = await this.store.list(who, { cursor, limit: limit + 1 });
     const page = rows.slice(0, limit);

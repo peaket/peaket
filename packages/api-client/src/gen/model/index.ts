@@ -1589,6 +1589,7 @@ export * from './preverifyResult';
 export * from './problem';
 export * from './problemDecidedStatus';
 export * from './problemEnded';
+export * from './problemFieldError';
 export * from './problemFraudHold';
 export * from './problemFraudHoldState';
 export * from './problemLock';

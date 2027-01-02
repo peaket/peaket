@@ -47,7 +47,7 @@ export interface EnqueueInput {
   eventKey?: string;
 }
 
-const bad = (title: string) => new ProblemError({ type: 'invalid-query', status: 400, title });
+const bad = (title: string) => new ProblemError({ type: 'invalid-query', detail: title });
 
 export class WebhookDispatcher {
   constructor(private readonly d: DispatcherDeps) {}

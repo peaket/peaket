@@ -18,13 +18,13 @@ function problem(e: unknown): never {
   if (e instanceof AdmissionDeviceError) {
     switch (e.code) {
       case 'INVALID_KEY':
-        throw new ProblemError({ type: 'invalid-device-key', status: 422, title: '기기 공개키가 P-256 곡선 위의 점이 아닙니다' });
+        throw new ProblemError({ type: 'invalid-device-key' });
       case 'INVALID_DEVICE':
-        throw new ProblemError({ type: 'invalid-admission-device', status: 422, title: '입장 기기 정보가 올바르지 않습니다' });
+        throw new ProblemError({ type: 'invalid-admission-device' });
       case 'LIMIT':
-        throw new ProblemError({ type: 'admission-device-limit', status: 409, title: '등록할 수 있는 입장 기기 수를 넘었습니다(최대 3대)' });
+        throw new ProblemError({ type: 'admission-device-limit' });
       case 'NOT_FOUND':
-        throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+        throw new ProblemError({ type: 'not-found' });
     }
   }
   throw e;

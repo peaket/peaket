@@ -45,7 +45,7 @@ export class AdminTokenController {
   async partnerMe(@CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply): Promise<PartnerSessionSelf> {
     void reply.header('cache-control', 'no-store');
     const self = await this.mySession.run(me.accountId).catch(() => {
-      throw new ProblemError({ type: 'admin-login-unavailable', status: 503, title: '잠시 뒤 다시 시도해 주세요', retryAfterSeconds: 5 });
+      throw new ProblemError({ type: 'admin-login-unavailable', retryAfterSeconds: 5 });
     });
     if (!self) throw new UnauthorizedException();
     return self;
@@ -71,7 +71,7 @@ export class AdminTokenController {
     const r = await this.refresh.run({ aud, refreshToken: cookieOf(req.headers.cookie, ADMIN_COOKIES[aud].rt) ?? '', clientIp: clientIpOf(req), userAgent: userAgentOf(req), requestId: requestIdOf(req) });
     if (r.result !== 'OK') {
       void reply.header('www-authenticate', COOKIE_CHALLENGE).header('set-cookie', clearAdminSessionCookies(aud, this.cookieDomain));
-      throw new ProblemError({ type: 'refresh-token-invalid', status: 401, title: '다시 로그인해 주세요' });
+      throw new ProblemError({ type: 'refresh-token-invalid' });
     }
     void reply.header('set-cookie', adminSessionCookies(aud, r, this.clock.now(), this.cookieDomain));
   }

@@ -33,7 +33,7 @@ export class InternalReviewController {
     try {
       return await this.reviews.purgeHeldWithdrawal(accountId, body);
     } catch (e) {
-      if (e instanceof ReviewProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title, extensions: e.extensions });
+      if (e instanceof ReviewProblem) throw ProblemError.from(e);
       throw e;
     }
   }

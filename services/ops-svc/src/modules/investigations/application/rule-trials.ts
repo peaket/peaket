@@ -1,5 +1,6 @@
 // 규칙 돌려 보기의 접수·목록·확인(SCR-070 ⑥, docs/features/forensic-replay.md §2.4·§3.3·§6.5, FX-T26·FX-T28, ADR-0701).
 // 여기서는 계산하지 않는다. 접수한 시험은 rule-trial-worker.ts가 뒤에서 돌린다.
+import { ProblemError } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { problem, type FraudClusterMemberRecord, type FraudClusterRecord, type FraudRunRecord } from '../domain/investigation.js';
 import type { IdempotentWrite } from '../domain/ports.js';
@@ -17,7 +18,6 @@ import {
   type RuleTrialVerdict,
 } from '../domain/rule-trial.js';
 import { RuleTrialInProgressError, type RuleTrialRunner, type RuleTrialStore } from '../domain/rule-trial-ports.js';
-import { bareProblem } from './bare-problem.js';
 import { caseReplayOf } from './case-idempotency.js';
 import { scheduleOf, sourceExpiresAt } from './case-schedule.js';
 import type { InvestigationAccess } from './investigation-access.js';
@@ -43,14 +43,14 @@ export interface RuleTrialsDeps {
 type Startable = 'READY' | 'RUN_NOT_DONE' | 'IN_PROGRESS' | 'SOURCE_EXPIRED' | 'DAILY_LIMIT';
 
 const REFUSALS: Readonly<Record<Exclude<Startable, 'READY'>, () => ReturnType<typeof problem>>> = {
-  SOURCE_EXPIRED: () => problem('investigation-source-expired', 410, '조사 원천 보존 기간이 끝났습니다'),
-  RUN_NOT_DONE: () => problem('fraud-run-not-done', 409, '이 회차의 후보 묶음이 나온 뒤에 돌릴 수 있습니다'),
-  IN_PROGRESS: () => problem('fraud-rule-trial-in-progress', 409, '이 회차에서 다른 시험을 계산하고 있습니다'),
-  DAILY_LIMIT: () => problem('fraud-rule-trial-rate-limited', 429, '오늘 돌릴 수 있는 횟수를 다 썼습니다'),
+  SOURCE_EXPIRED: () => problem('investigation-source-expired'),
+  RUN_NOT_DONE: () => problem('fraud-run-not-done'),
+  IN_PROGRESS: () => problem('fraud-rule-trial-in-progress'),
+  DAILY_LIMIT: () => problem('fraud-rule-trial-rate-limited'),
 };
 
-const rowNotFound = () => problem('not-found', 404, '걸린 묶음을 찾을 수 없습니다');
-const listExpired = () => problem('fraud-rule-trial-list-expired', 410, '걸린 목록의 보존 기간이 지났습니다');
+const rowNotFound = () => problem('not-found', '걸린 묶음을 찾을 수 없습니다');
+const listExpired = () => problem('fraud-rule-trial-list-expired');
 
 export function clusterRowView(r: RuleTrialClusterRecord): Record<string, unknown> {
   return {
@@ -82,7 +82,7 @@ export class RuleTrials {
     const expiresAtMs = sourceExpiresAt(schedule, this.d.keepReduced);
     const run = await this.d.store.latestRun(eventId);
     const ruleVersion = run?.ruleVersion ?? trials.deployedRuleVersion;
-    const [thresholds, used, found] = await Promise.all([this.#rules(ruleVersion), this.#usedToday(actor), withCursorProblem(trials.store.list({ eventId, ...page }), () => problem('invalid-cursor', 400, '커서가 올바르지 않습니다'))]);
+    const [thresholds, used, found] = await Promise.all([this.#rules(ruleVersion), this.#usedToday(actor), withCursorProblem(trials.store.list({ eventId, ...page }), () => problem('invalid-cursor'))]);
     const view = {
       items: found.items.map((t) => this.#trialView(t, expiresAtMs)),
       nextCursor: found.nextCursor,
@@ -103,7 +103,7 @@ export class RuleTrials {
     const replay = await caseReplayOf(this.d.store, idem);
     if (replay) return replay as Record<string, unknown>;
     const reason = body.reason.trim();
-    if (reason.length < 5) throw problem('invalid-body', 400, '돌리는 까닭을 5자 넘게 적어 주세요');
+    if (reason.length < 5) throw problem('invalid-body', '돌리는 까닭을 5자 넘게 적어 주세요');
     const schedule = await scheduleOf(this.d.schedule, eventId);
     const expiresAtMs = sourceExpiresAt(schedule, this.d.keepReduced);
     const run = await this.d.store.latestRun(eventId);
@@ -112,7 +112,7 @@ export class RuleTrials {
     const { ruleVersion, snapshotVersion } = run!;
     const baseThresholds = await this.#rules(ruleVersion);
     const changes = acceptedChanges(baseThresholds, body.thresholds);
-    if (!changes) throw problem('fraud-rule-trial-invalid', 422, '바꿀 값이 범위를 벗어났거나 지금 값과 같습니다');
+    if (!changes) throw problem('fraud-rule-trial-invalid');
     const nowMs = this.d.now();
     const trial: RuleTrialRecord = {
       trialId: randomUUID(),
@@ -168,8 +168,8 @@ export class RuleTrials {
     this.#assertEnabled();
     const row = await this.d.trials.store.getCluster(rowId);
     // 빠진 묶음은 지금 규칙의 후보라 후보 묶음 목록에서 사건을 만든다
-    if (!row || row.kind !== 'ADDED') throw problem('not-found', 404, '새로 걸린 묶음을 찾을 수 없습니다');
-    if (row.createdCaseId) throw problem('fraud-case-exists', 409, '이 묶음으로 만든 사건이 이미 있습니다');
+    if (!row || row.kind !== 'ADDED') throw problem('not-found', '새로 걸린 묶음을 찾을 수 없습니다');
+    if (row.createdCaseId) throw problem('fraud-case-exists');
     const trial = await this.#openList(row.trialId);
     const members = row.members.map((m): FraudClusterMemberRecord => ({ accountId: m.accountId, ticketCount: m.ticketCount, signals: [...m.signals], addedBy: 'SYSTEM', removedAtMs: null, appealResult: 'NOT_REQUESTED', appealDueAtMs: null, lockExpiresAtMs: null }));
     return {
@@ -198,13 +198,13 @@ export class RuleTrials {
   }
 
   #assertEnabled(): void {
-    if (!this.d.trials.enabled) throw problem('fraud-rule-trial-disabled', 403, '이 환경에서는 규칙 돌려 보기를 쓸 수 없습니다');
+    if (!this.d.trials.enabled) throw problem('fraud-rule-trial-disabled');
   }
 
   /** 걸린 목록이 아직 남아 있는 시험. 지웠으면 410이다 */
   async #openList(trialId: string): Promise<RuleTrialRecord> {
     const trial = await this.d.trials.store.get(trialId);
-    if (!trial) throw problem('not-found', 404, '시험을 찾을 수 없습니다');
+    if (!trial) throw problem('not-found', '시험을 찾을 수 없습니다');
     const schedule = await scheduleOf(this.d.schedule, trial.eventId);
     if (!this.#listAvailable(trial, sourceExpiresAt(schedule, this.d.keepReduced))) throw listExpired();
     return trial;
@@ -229,7 +229,7 @@ export class RuleTrials {
     try {
       return await this.d.trials.runner.rules(version);
     } catch {
-      throw bareProblem('dependency-unavailable', 503, '지금 규칙의 값을 읽지 못했습니다', 2);
+      throw new ProblemError({ type: 'dependency-unavailable', detail: '지금 규칙의 값을 읽지 못했습니다', retryAfterSeconds: 2 });
     }
   }
 

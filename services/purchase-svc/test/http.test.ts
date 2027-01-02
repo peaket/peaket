@@ -3,7 +3,7 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
-import { contractRouteSchema, createService, DEADLINE_HEADER, fakeClock, PROBLEM_TYPE_BASE, purchaseMac, purchaseMacInput } from '@peaket/platform';
+import { contractRouteSchema, createService, DEADLINE_HEADER, fakeClock, PROBLEM_TYPE_BASE, purchaseMac, purchaseMacInput, PROBLEM_TYPES } from '@peaket/platform';
 import { CreateEventHoldBody, CreateEventHoldParams, CreateEventHoldResponse } from '@peaket/contracts/openapi/seats';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
@@ -214,7 +214,7 @@ describe('400 모양 검사(저장소에 닿기 전)', () => {
     untouched(ev());
   });
 
-  test('FR010_ 좌석 0개·11개, 좌석 ID 모양, 형이 틀린 seatIds는 400(about:blank)이고 저장소에 닿지 않으며 시도 기록도 없다. 10개는 모양 검사를 지난다 [ASVS v5.0.0-1.3.3] [ASVS v5.0.0-1.4.2] [ASVS v5.0.0-15.3.5]', async () => {
+  test('FR010_ 좌석 0개·11개, 좌석 ID 모양, 형이 틀린 seatIds는 400(validation-failed)이고 저장소에 닿지 않으며 시도 기록도 없다. 10개는 모양 검사를 지난다 [ASVS v5.0.0-1.3.3] [ASVS v5.0.0-1.4.2] [ASVS v5.0.0-15.3.5]', async () => {
     const { eventId, fan, ev } = await world();
     const f = fan(1);
     const eleven = Array.from({ length: 11 }, (_, k) => `A${String(k + 1).padStart(2, '0')}`);
@@ -235,7 +235,7 @@ describe('400 모양 검사(저장소에 닿기 전)', () => {
     ]) {
       const r = await post(eventId, payload, f);
       expect({ payload, status: r.statusCode }).toEqual({ payload, status: 400 });
-      if (payload !== 'not json') expect({ payload, type: json(r).type }).toEqual({ payload, type: 'about:blank' });
+      if (payload !== 'not json') expect({ payload, type: json(r).type }).toEqual({ payload, type: 'https://peaket.example/problems/validation-failed' });
     }
     expect(holdCalls.length).toBe(calls);
     expect(attempts.records.length).toBe(recs);
@@ -261,11 +261,11 @@ describe('400 모양 검사(저장소에 닿기 전)', () => {
     expect(json(unknown).type).toBe(problem('auto-condition-invalid'));
   });
 
-  test('FR010_ seatIds도 auto도 없으면 400(about:blank, detail 없음)이다', async () => {
+  test('FR010_ seatIds도 auto도 없으면 400(validation-failed, detail 없음)이다', async () => {
     const { eventId, fan } = await world();
     const r = await post(eventId, '{}', fan(1));
     expect(r.statusCode).toBe(400);
-    expect(json(r).type).toBe('about:blank');
+    expect(json(r).type).toBe('https://peaket.example/problems/validation-failed');
     expect(json(r).detail).toBeUndefined();
   });
 
@@ -316,7 +316,7 @@ describe('업무 거절', () => {
     for (const ids of [['Z99'], ['C01'], ['X01'], ['A01', 'A01'], ['A01', 'Z99'], ['A01', 'X01', 'A02'], ['A02', 'A01', 'A02']]) {
       const r = await post(eventId, seats(...ids), f);
       expect({ ids, status: r.statusCode }).toEqual({ ids, status: 422 });
-      expect(json(r)).toMatchObject({ type: problem('invalid-seat'), status: 422, title: HOLD_PROBLEMS.INVALID_SEAT.title });
+      expect(json(r)).toMatchObject({ type: problem('invalid-seat'), status: 422, title: PROBLEM_TYPES[HOLD_PROBLEMS.INVALID_SEAT.type].title });
       expect(r.headers['content-type']).toMatch(/^application\/problem\+json/);
     }
     expect(holdCalls.length).toBe(calls);
@@ -347,7 +347,7 @@ describe('업무 거절', () => {
     expect(json(r)).toMatchObject({
       type: problem('seat-recently-released'),
       status: 409,
-      title: HOLD_PROBLEMS.REHOLD_WAIT.title,
+      title: PROBLEM_TYPES[HOLD_PROBLEMS.REHOLD_WAIT.type].title,
       recentlyReleasedSeats: ['A01'],
       reholdAvailableAt: new Date(NOW + 30_000).toISOString(),
     });
@@ -370,7 +370,7 @@ describe('업무 거절', () => {
     expect((await post(eventId, seats('A01'), a)).statusCode).toBe(201);
     const r = await post(eventId, seats('A02', 'A03'), a);
     expect(r.statusCode).toBe(422);
-    expect(json(r)).toMatchObject({ type: problem('purchase-limit-exceeded'), status: 422, title: HOLD_PROBLEMS.QUOTA_EXCEEDED.title });
+    expect(json(r)).toMatchObject({ type: problem('purchase-limit-exceeded'), status: 422, title: PROBLEM_TYPES[HOLD_PROBLEMS.QUOTA_EXCEEDED.type].title });
     expect(ev().quota.get(a.accountId)).toBe(1);
     expect(ev().bits.has(ref('A02').index)).toBe(false);
   });
@@ -382,7 +382,7 @@ describe('업무 거절', () => {
     expect((await post(eventId, seats('A01'), a, { key })).statusCode).toBe(201);
     const r = await post(eventId, seats('A02'), a, { key });
     expect(r.statusCode).toBe(422);
-    expect(json(r)).toMatchObject({ type: problem('idempotency-key-reused'), status: 422, title: HOLD_PROBLEMS.IDEM_REUSED.title });
+    expect(json(r)).toMatchObject({ type: problem('idempotency-key-reused'), status: 422, title: PROBLEM_TYPES[HOLD_PROBLEMS.IDEM_REUSED.type].title });
     expect(ev().bits.has(ref('A02').index)).toBe(false);
   });
 
@@ -392,7 +392,7 @@ describe('업무 거절', () => {
       ev().ctl.set(field, '1');
       const r = await post(eventId, seats('A01'), fan(1));
       expect({ field, status: r.statusCode }).toEqual({ field, status: 423 });
-      expect(json(r)).toMatchObject({ type: problem('sale-paused'), status: 423, title: HOLD_PROBLEMS.PAUSED.title });
+      expect(json(r)).toMatchObject({ type: problem('sale-paused'), status: 423, title: PROBLEM_TYPES[HOLD_PROBLEMS.PAUSED.type].title });
       untouched(ev());
     }
   });
@@ -405,7 +405,7 @@ describe('업무 거절', () => {
     expect(r.headers['retry-after']).toBe('2');
     expect(r.headers['content-type']).toMatch(/^application\/problem\+json/);
     expect(r.headers['cache-control']).toBe('no-store');
-    expect(json(r)).toMatchObject({ type: problem('seat-store-unavailable'), status: 503, title: HOLD_PROBLEMS.NOT_READY.title });
+    expect(json(r)).toMatchObject({ type: problem('seat-store-unavailable'), status: 503, title: PROBLEM_TYPES[HOLD_PROBLEMS.NOT_READY.type].title });
     untouched(ev());
   });
 
@@ -453,7 +453,7 @@ describe('업무 거절', () => {
     expect(r.statusCode).toBe(410);
     expect(r.headers['content-type']).toMatch(/^application\/problem\+json/);
     expect(r.headers['cache-control']).toBe('no-store');
-    expect(json(r)).toMatchObject({ type: problem('sale-ended'), status: 410, title: HOLD_PROBLEMS.SALE_ENDED.title });
+    expect(json(r)).toMatchObject({ type: problem('sale-ended'), status: 410, title: PROBLEM_TYPES[HOLD_PROBLEMS.SALE_ENDED.type].title });
     expect(holdCalls.length).toBe(calls);
     untouched(ev());
   });
@@ -503,7 +503,7 @@ describe('좌석 Redis 호출 마감(guidelines §5, seat-hold.md §3 좌석 Red
     expect(r.headers['content-type']).toMatch(/^application\/problem\+json/);
     expect(r.headers['cache-control']).toBe('no-store');
     expect(r.headers['retry-after']).toBeUndefined();
-    expect(json(r)).toMatchObject({ type: problem('deadline-exceeded'), status: 504, title: HOLD_PROBLEMS.DEADLINE_EXCEEDED.title });
+    expect(json(r)).toMatchObject({ type: problem('deadline-exceeded'), status: 504, title: PROBLEM_TYPES[HOLD_PROBLEMS.DEADLINE_EXCEEDED.type].title });
     expect(holdCalls.length).toBe(calls);
     expect(attempts.records.slice(recs).map((a) => a.result)).toEqual(['ERROR']);
     untouched(ev());
@@ -544,7 +544,7 @@ describe('메모리 부족과 재생 읽기 일시 장애(503, seat-hold.md §3�
       return { keys: Object.keys(json(r)).sort(), type, status, title, detail };
     };
     expect(shape(oom)).toEqual(shape(down));
-    expect(json(oom)).toMatchObject({ type: problem('seat-store-unavailable'), status: 503, title: HOLD_PROBLEMS.STORE_UNAVAILABLE.title });
+    expect(json(oom)).toMatchObject({ type: problem('seat-store-unavailable'), status: 503, title: PROBLEM_TYPES[HOLD_PROBLEMS.STORE_UNAVAILABLE.type].title });
     expect(oom.payload).not.toMatch(/oom|maxmemory|reason/i);
     expect(Object.keys(oom.headers).filter((h) => /reason/i.test(h))).toEqual([]);
   });

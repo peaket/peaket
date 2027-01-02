@@ -4,7 +4,7 @@
 import { ReportProblem, type ReportSource, type ReportStore } from '../domain/ports.js';
 import { REPORT_STAGES, summaryOf, type ReportSummaryView } from '../domain/report.js';
 
-const unavailable = () => new ReportProblem('dependency-unavailable', 503, '리포트 원천을 읽지 못했습니다', 60);
+const unavailable = () => new ReportProblem('dependency-unavailable', { retryAfterSeconds: 60, detail: '리포트 원천을 읽지 못했습니다' });
 
 export class ListEventReports {
   constructor(

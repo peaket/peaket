@@ -124,23 +124,23 @@ export function graphemeLength(s: string): number {
   return n;
 }
 
-export type InquiryTextError = { readonly status: 422; readonly type: 'inquiry-title-invalid' | 'inquiry-body-invalid'; readonly title: string };
+export type InquiryTextError = { readonly problem: 'inquiry-title-invalid' | 'inquiry-body-invalid' };
 
 /** 제목 NFC·grapheme 5~50자, 본문 NFC·grapheme 10~2,000자. 계약의 요청 상한(200·8,000)은 경로 스키마가 먼저 본다. */
 export function validateInquiryText(input: { title: string; body: string }): { title: string; body: string } | InquiryTextError {
   const title = normalizeInquiryTitle(input.title);
-  if (graphemeLength(title) < 5 || graphemeLength(title) > 50) return { status: 422, type: 'inquiry-title-invalid', title: '제목은 5자 이상 50자까지 쓸 수 있습니다' };
+  if (graphemeLength(title) < 5 || graphemeLength(title) > 50) return { problem: 'inquiry-title-invalid' };
   const body = normalizeInquiryText(input.body);
-  if (graphemeLength(body) < 10 || graphemeLength(body) > 2_000) return { status: 422, type: 'inquiry-body-invalid', title: '문의 내용은 10자 이상 2,000자까지 쓸 수 있습니다' };
+  if (graphemeLength(body) < 10 || graphemeLength(body) > 2_000) return { problem: 'inquiry-body-invalid' };
   return { title, body };
 }
 
-export type InquiryMessageError = { readonly status: 422; readonly type: 'inquiry-body-invalid'; readonly title: string };
+export type InquiryMessageError = { readonly problem: 'inquiry-body-invalid' };
 
 /** 추가 문의 본문 NFC·grapheme 10~2,000자 */
 export function validateInquiryMessageBody(input: string): { body: string } | InquiryMessageError {
   const body = normalizeInquiryText(input);
-  if (graphemeLength(body) < 10 || graphemeLength(body) > 2_000) return { status: 422, type: 'inquiry-body-invalid', title: '문의 내용은 10자 이상 2,000자까지 쓸 수 있습니다' };
+  if (graphemeLength(body) < 10 || graphemeLength(body) > 2_000) return { problem: 'inquiry-body-invalid' };
   return { body };
 }
 

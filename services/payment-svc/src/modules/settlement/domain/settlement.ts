@@ -2,6 +2,7 @@
 // 금액 식과 상태 전이는 docs/features/settlement.md §4·§5·§6, 표는 docs/data.md settlement_statement…payout.
 // 이 파일은 프레임워크·저장소를 모른다(순수 값·식·전이 규칙). 금액은 원 단위 정수, 수수료율은 만분율(bp, 10000 = 100%)이다.
 // 전이 표를 다른 곳에 다시 적지 않는다. 저장소·유스케이스·어댑터가 모두 여기의 식과 상태 값을 쓴다.
+import { NamedProblem } from '@peaket/platform/named-problem';
 import { createHash } from 'node:crypto';
 import { bankBusinessDaysAfter } from './bank-calendar.js';
 import { payoutApprovalDueAt } from './payee-digest.js';
@@ -118,22 +119,13 @@ export interface ReceivableActionRecord {
   createdAt: Date;
 }
 
-export class SettlementProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-  ) {
-    super(title);
-    this.name = 'SettlementProblem';
-  }
-}
+export class SettlementProblem extends NamedProblem {}
 
 /** 같은 멱등 키를 다른 정산서나 다른 내용의 이의에 썼다(docs/api/guidelines.md §4) */
-export const disputeKeyReused = () => new SettlementProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 이의에 썼습니다');
+export const disputeKeyReused = () => new SettlementProblem('idempotency-key-reused', { detail: '같은 멱등 키를 다른 이의에 썼습니다' });
 
 /** 겹친 계산이 같은 상품 항목이나 배송비를 먼저 정산서에 실었다(ADR-0525 결정 4). 아무것도 쓰지 않았다 */
-export const productAlreadySettled = () => new SettlementProblem('product-already-settled', 409, '다른 계산이 같은 상품 항목이나 배송비를 먼저 정산서에 실었습니다');
+export const productAlreadySettled = () => new SettlementProblem('product-already-settled');
 
 /**
  * 지급 묶음의 상계가 읽은 미수금 남은 금액이 트랜잭션 안에서 달라졌다(겹친 다른 묶음·다시 계산이 먼저 썼다). 묶음은 아무것도 쓰지 않았고
@@ -141,8 +133,7 @@ export const productAlreadySettled = () => new SettlementProblem('product-alread
  */
 export class ReceivableBalanceConflict extends SettlementProblem {
   constructor() {
-    super('payout-batch-statement-conflict', 409, '미수금 잔액이 다른 지급 묶음과 겹쳤습니다');
-    this.name = 'ReceivableBalanceConflict';
+    super('payout-batch-statement-conflict');
   }
 }
 
@@ -753,8 +744,8 @@ export function partnerRefundOf(p: PaymentFact): number {
  */
 export function refundReceivableOf(input: { refundAmount: number; commissionRateBp: number }): { commissionShare: number; commissionVatShare: number; amount: number } {
   const { refundAmount, commissionRateBp } = input;
-  if (!Number.isSafeInteger(refundAmount) || refundAmount < 0) throw new SettlementProblem('invalid-body', 400, '요청 본문이 올바르지 않습니다');
-  if (!Number.isSafeInteger(commissionRateBp) || commissionRateBp < 0 || commissionRateBp > 10_000) throw new SettlementProblem('invalid-body', 400, '요청 본문이 올바르지 않습니다');
+  if (!Number.isSafeInteger(refundAmount) || refundAmount < 0) throw new SettlementProblem('invalid-body');
+  if (!Number.isSafeInteger(commissionRateBp) || commissionRateBp < 0 || commissionRateBp > 10_000) throw new SettlementProblem('invalid-body');
   const commissionShare = Math.floor((refundAmount * commissionRateBp) / 10_000);
   const commissionVatShare = Math.floor(commissionShare / 10);
   return { commissionShare, commissionVatShare, amount: refundAmount - commissionShare - commissionVatShare };
@@ -796,7 +787,7 @@ export function refundReceivable(
 /** 회차 정산서 한 판. 판매 대금은 승인 결제의 원금, 환급은 취소된 금액이다(settlement §4.1). */
 export function calculateEventStatement(input: EventCalculationInput): { record: StatementRecord; sources: StatementSource[] } {
   if (!Number.isInteger(input.commissionRateBp) || input.commissionRateBp < 0 || input.commissionRateBp > 10000) {
-    throw new SettlementProblem('settlement-commission-rate-invalid', 422, '수수료율이 맞지 않습니다');
+    throw new SettlementProblem('settlement-commission-rate-invalid');
   }
   // 승인된 결제만 센다. 승인 시각이 없는 CANCELED(승인된 적 없이 대사가 닫은 취소)는 후보에서 뺀다(RV-01)
   const candidates = input.payments.filter((p) => p.status === 'APPROVED' || p.status === 'PARTIAL_CANCELED' || (p.status === 'CANCELED' && p.approvedAt != null));
@@ -860,15 +851,15 @@ export function calculateEventStatement(input: EventCalculationInput): { record:
 
 export function validateDispute(reasonCode: string, detail: string | undefined): asserts reasonCode is DisputeReasonCode {
   const codes: readonly DisputeReasonCode[] = ['GROSS_AMOUNT', 'REFUND_AMOUNT', 'COMMISSION', 'OFFSET', 'OTHER'];
-  if (!codes.includes(reasonCode as DisputeReasonCode)) throw new SettlementProblem('invalid-query', 400, '정산 이의 사유 코드가 맞지 않습니다');
-  if (detail !== undefined && detail.length > 2000) throw new SettlementProblem('invalid-query', 400, '정산 이의 설명이 너무 깁니다');
-  if (reasonCode === 'OTHER' && (!detail || detail.trim() === '')) throw new SettlementProblem('settlement-dispute-detail-required', 422, '기타 사유는 설명이 필요합니다');
+  if (!codes.includes(reasonCode as DisputeReasonCode)) throw new SettlementProblem('invalid-query', { detail: '정산 이의 사유 코드가 맞지 않습니다' });
+  if (detail !== undefined && detail.length > 2000) throw new SettlementProblem('invalid-query', { detail: '정산 이의 설명이 너무 깁니다' });
+  if (reasonCode === 'OTHER' && (!detail || detail.trim() === '')) throw new SettlementProblem('settlement-dispute-detail-required');
 }
 
 export function validatePayoutAccount(body: { bankCode: string; accountNumber: string; holderName: string }): void {
-  if (!/^[0-9A-Z]{2,10}$/.test(body.bankCode)) throw new SettlementProblem('invalid-query', 400, '은행 코드가 맞지 않습니다');
-  if (!/^\d{8,20}$/.test(body.accountNumber)) throw new SettlementProblem('invalid-query', 400, '계좌번호가 맞지 않습니다');
-  if (body.holderName.trim().length === 0 || body.holderName.length > 100) throw new SettlementProblem('invalid-query', 400, '예금주가 맞지 않습니다');
+  if (!/^[0-9A-Z]{2,10}$/.test(body.bankCode)) throw new SettlementProblem('invalid-query', { detail: '은행 코드가 맞지 않습니다' });
+  if (!/^\d{8,20}$/.test(body.accountNumber)) throw new SettlementProblem('invalid-query', { detail: '계좌번호가 맞지 않습니다' });
+  if (body.holderName.trim().length === 0 || body.holderName.length > 100) throw new SettlementProblem('invalid-query', { detail: '예금주가 맞지 않습니다' });
 }
 
 export const accountLast4 = (accountNumber: string): string => accountNumber.slice(-4);

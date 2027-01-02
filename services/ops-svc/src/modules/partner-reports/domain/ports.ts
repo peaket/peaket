@@ -1,4 +1,5 @@
 // 파트너 리포트 모듈의 포트와 오류. 도메인은 ClickHouse·core·조사 저장소를 모르고 이 계약만 안다.
+import { NamedProblem } from '@peaket/platform/named-problem';
 import type { FraudCaseRecord } from '../../investigations/index.js';
 import type { PartnerRecommendation, PartnerSalesGoldRow } from './partner-reports.js';
 
@@ -40,14 +41,4 @@ export class PartnerGoldFailure extends Error {
 }
 
 /** 계약의 오류 목록에 있는 이름(type)·상태·제목. 받는 층이 Problem으로 옮긴다 */
-export class PartnerReportProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    title: string,
-    readonly retryAfterSeconds?: number,
-  ) {
-    super(title);
-    this.name = 'PartnerReportProblem';
-  }
-}
+export class PartnerReportProblem extends NamedProblem {}

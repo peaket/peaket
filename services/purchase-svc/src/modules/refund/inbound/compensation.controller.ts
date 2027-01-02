@@ -51,18 +51,18 @@ const CancellationView = z.object({
   refundAccountRequired: z.boolean().optional(),
 });
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const invalidBody = () => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
-const reauthRequired = () => new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+const notFound = () => new ProblemError({ type: 'not-found' });
+const invalidBody = () => new ProblemError({ type: 'invalid-body' });
+const reauthRequired = () => new ProblemError({ type: 'reauth-required' });
 /** 재인증 확인기·jti 저장소 장애. Retry-After 5초 [가정](openapi 두 계좌 입력 503) */
-const reauthUnavailable = (cause: unknown) => new ProblemError({ type: 'reauth-unavailable', status: 503, title: '재인증 검증기를 쓸 수 없습니다', retryAfterSeconds: 5, cause });
-const cancellationNotPending = () => new ProblemError({ type: 'cancellation-not-account-pending', status: 409, title: '환급 계좌를 기다리는 취소가 아닙니다' });
-const compensationNotPending = () => new ProblemError({ type: 'compensation-not-account-pending', status: 409, title: '배상 계좌를 기다리는 건이 아닙니다' });
-const refundAccountRequired = () => new ProblemError({ type: 'refund-account-required', status: 422, title: '환불받을 계좌를 입력해 주세요' });
-const refundRejected = () => new ProblemError({ type: 'refund-rejected', status: 422, title: '결제사가 환급을 거절했습니다. 고객센터가 이어 봅니다' });
+const reauthUnavailable = (cause: unknown) => new ProblemError({ type: 'reauth-unavailable', retryAfterSeconds: 5, cause });
+const cancellationNotPending = () => new ProblemError({ type: 'cancellation-not-account-pending' });
+const compensationNotPending = () => new ProblemError({ type: 'compensation-not-account-pending' });
+const refundAccountRequired = () => new ProblemError({ type: 'refund-account-required' });
+const refundRejected = () => new ProblemError({ type: 'refund-rejected' });
 /** 지급대행·계정이 없어 지금은 보낼 수 없다. Retry-After 5초 [가정](openapi createCompensationAccount 503) */
-const compensationUnavailable = (cause: unknown) => new ProblemError({ type: 'compensation-transfer-unavailable', status: 503, title: '지금은 배상금을 보낼 수 없습니다', retryAfterSeconds: 5, cause });
-const compensationFailed = (cause: unknown) => new ProblemError({ type: 'compensation-transfer-failed', status: 422, title: '배상금 송금이 실패했습니다. 고객센터가 이어 봅니다', cause });
+const compensationUnavailable = (cause: unknown) => new ProblemError({ type: 'compensation-transfer-unavailable', retryAfterSeconds: 5, cause });
+const compensationFailed = (cause: unknown) => new ProblemError({ type: 'compensation-transfer-failed', cause });
 
 const tokenOf = (request: FastifyRequest): string | undefined => (typeof request.headers['x-reauth-token'] === 'string' ? request.headers['x-reauth-token'] : undefined);
 

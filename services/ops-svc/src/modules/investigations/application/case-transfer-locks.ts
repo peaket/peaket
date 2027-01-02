@@ -12,7 +12,7 @@ export class CaseTransferLocks {
     try {
       return await this.d.store.nextLockVersion();
     } catch {
-      throw problem('dependency-unavailable', 503, '잠금 판을 만들지 못했습니다');
+      throw problem('dependency-unavailable', '잠금 판을 만들지 못했습니다');
     }
   }
 
@@ -21,7 +21,7 @@ export class CaseTransferLocks {
     try {
       await this.d.locks.release({ caseId, eventId, accountIds, version, actedBy: actor.accountId });
     } catch {
-      throw problem('dependency-unavailable', 503, '양도 잠금을 풀지 못했습니다');
+      throw problem('dependency-unavailable', '양도 잠금을 풀지 못했습니다');
     }
   }
 
@@ -53,7 +53,7 @@ export class CaseTransferLocks {
     try {
       return { version, result: await this.d.locks.set({ caseId, eventId, accountIds, version, expiresAtMs, actedBy: actor.accountId }) };
     } catch {
-      throw problem('dependency-unavailable', 503, '양도 잠금을 걸지 못했습니다');
+      throw problem('dependency-unavailable', '양도 잠금을 걸지 못했습니다');
     }
   }
 

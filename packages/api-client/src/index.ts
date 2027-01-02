@@ -22,5 +22,6 @@ export { OPERATIONS, type OperationId } from './gen/operations';
 export { FAN_OPERATIONS } from './gen/operations-fan';
 export { OPS_OPERATIONS } from './gen/operations-ops';
 export { PARTNER_OPERATIONS } from './gen/operations-partner';
+export { fieldErrorsOf, refusedFields, type ProblemFieldError } from './field-errors';
 export { PROBLEM_TYPE_BASE, PROBLEM_TYPES, type ProblemType } from './gen/problem-types';
 export { copyKeyOf, PROBLEM_COPY_KEYS } from './problem-copy';

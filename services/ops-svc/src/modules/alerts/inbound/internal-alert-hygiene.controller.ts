@@ -3,8 +3,8 @@
 // 같은 내부 접두사(internal/v1/ops-alerts)의 다른 경로는 공유 토큰(InternalTokenGuard)을 그대로 쓰고, 이 경로만
 // 전용 Bearer 토큰(PEAKET_ALERT_HYGIENE_TOKEN)을 본다. 토큰이 없으면 503, 틀리면 401이고 아무것도 기록하지 않는다.
 // 호출자는 플랫폼 네임스페이스 CronJob alert-hygiene-report의 서비스 계정 하나다(deploy/jobs/alert-hygiene-report.yaml).
-import { BadRequestException, Controller, Get, Headers, Inject, Query, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
-import { CLOCK, type Clock, ContractRouteSchema, Roles, constantTimeEqual } from '@peaket/platform';
+import { Controller, Get, Headers, Inject, Query, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { CLOCK, type Clock, ContractRouteSchema, Roles, constantTimeEqual, RequestValidationError } from '@peaket/platform';
 import { z } from 'zod';
 import { buildAlertHygieneReport } from '../application/alert-hygiene.js';
 import { kstMonthRange, previousKstMonth, type AlertHygieneReport, type AlertHygieneSource } from '../domain/alert-hygiene.js';
@@ -16,7 +16,7 @@ export const ALERT_HYGIENE_TOKEN = Symbol.for('peaket.ops.alert-hygiene-token');
 
 const unavailable = (): ServiceUnavailableException => new ServiceUnavailableException('경보 위생 보고 경로를 열 수 없습니다');
 const unauthorized = (): UnauthorizedException => new UnauthorizedException();
-const invalidMonth = (): BadRequestException => new BadRequestException('월은 YYYY-MM(KST)이어야 합니다');
+const invalidMonth = (): RequestValidationError => new RequestValidationError('월은 YYYY-MM(KST)이어야 합니다', [{ parameter: 'month', code: 'format' }]);
 
 const bearerOf = (authorization: string | undefined): string | undefined => {
   if (typeof authorization !== 'string') return undefined;

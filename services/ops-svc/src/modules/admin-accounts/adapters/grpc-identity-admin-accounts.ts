@@ -47,37 +47,37 @@ function problemOf(result: unknown, action: string): AdminAccountProblem | null 
     case 'OK':
       return null;
     case 'ROLE_NOT_ALLOWED':
-      return new AdminAccountProblem('admin-role-not-allowed', 403, '그 역할의 계정을 다룰 수 없습니다');
+      return new AdminAccountProblem('admin-role-not-allowed', { detail: '그 역할의 계정을 다룰 수 없습니다' });
     case 'SELF_TARGET':
-      return new AdminAccountProblem('self-target-forbidden', 403, '자기 계정은 바꿀 수 없습니다');
+      return new AdminAccountProblem('self-target-forbidden', { detail: '자기 계정은 바꿀 수 없습니다' });
     case 'LAST_PARTNER_ADMIN':
-      return new AdminAccountProblem('last-partner-admin', 409, '그 파트너사의 마지막 관리자입니다');
+      return new AdminAccountProblem('last-partner-admin', { detail: '그 파트너사의 마지막 관리자입니다' });
     case 'STATE_CONFLICT':
-      return new AdminAccountProblem('admin-account-state-conflict', 409, '지금 상태에서는 할 수 없습니다');
+      return new AdminAccountProblem('admin-account-state-conflict', { detail: '지금 상태에서는 할 수 없습니다' });
     case 'EMAIL_IN_USE':
-      return new AdminAccountProblem('admin-email-in-use', 409, '이미 쓰는 업무 이메일입니다');
+      return new AdminAccountProblem('admin-email-in-use', { detail: '이미 쓰는 업무 이메일입니다' });
     case 'ROLE_GROUP_MISMATCH':
-      return new AdminAccountProblem('role-group-mismatch', 422, '파트너 역할과 관제 역할 사이는 바꿀 수 없습니다');
+      return new AdminAccountProblem('role-group-mismatch');
     case 'PROMOTER_MISMATCH':
-      return new AdminAccountProblem('promoter-mismatch', 422, '계정의 파트너사와 다릅니다');
+      return new AdminAccountProblem('promoter-mismatch');
     case 'FIRST_PARTNER_ACCOUNT_MUST_BE_ADMIN':
-      return new AdminAccountProblem('first-partner-account-must-be-admin', 422, '파트너사의 첫 계정은 partner_admin이어야 합니다');
+      return new AdminAccountProblem('first-partner-account-must-be-admin', { detail: '파트너사의 첫 계정은 partner_admin이어야 합니다' });
     case 'VERSION_MISMATCH':
-      return new AdminAccountProblem('precondition-failed', 412, '다른 사람이 먼저 바꿨습니다');
+      return new AdminAccountProblem('precondition-failed', { detail: '다른 사람이 먼저 바꿨습니다' });
     case 'APPROVAL_REQUIRED':
-      return new AdminAccountProblem('admin-account-state-conflict', 409, 'commander 역할 변경은 승인 업무가 필요합니다');
+      return new AdminAccountProblem('admin-account-state-conflict', { detail: 'commander 역할 변경은 승인 업무가 필요합니다' });
     case 'COMMANDER_REMOVAL_NEEDS_ROLE_CHANGE':
-      return new AdminAccountProblem('commander-removal-needs-role-change', 409, 'commander 계정은 먼저 역할을 내려야 합니다');
+      return new AdminAccountProblem('commander-removal-needs-role-change', { detail: 'commander 계정은 먼저 역할을 내려야 합니다' });
     case 'DESIGNATION_TARGET_NOT_COMMANDER':
-      return new AdminAccountProblem('designation-target-not-commander', 422, '활성 commander가 아닙니다');
+      return new AdminAccountProblem('designation-target-not-commander', { detail: '활성 commander가 아닙니다' });
     case 'DESIGNATION_EXISTS':
-      return new AdminAccountProblem('designation-exists', 409, '같은 종류의 지정이 이미 있습니다');
+      return new AdminAccountProblem('designation-exists', { detail: '같은 종류의 지정이 이미 있습니다' });
     case 'DESIGNATION_TARGET_NOT_ELIGIBLE':
-      return new AdminAccountProblem('designation-target-not-eligible', 422, '그 역할은 이 지정을 받을 수 없습니다');
+      return new AdminAccountProblem('designation-target-not-eligible', { detail: '그 역할은 이 지정을 받을 수 없습니다' });
     case 'DESIGNATION_CONFLICT':
-      return new AdminAccountProblem('designation-conflict', 409, '함께 둘 수 없는 지정이 있습니다');
+      return new AdminAccountProblem('designation-conflict', { detail: '함께 둘 수 없는 지정이 있습니다' });
     default:
-      return new AdminAccountProblem('admin-account-state-conflict', 409, `${action} 결과를 알 수 없습니다`);
+      return new AdminAccountProblem('admin-account-state-conflict', { detail: `${action} 결과를 알 수 없습니다` });
   }
 }
 
@@ -138,7 +138,7 @@ export class GrpcIdentityAdminAccounts implements AdminIdentity {
     this.#sessions = client('AdminSessionService') as unknown as SessionsClient;
   }
 
-  #call(client: grpc.Client, method: string, req: object, notFoundType = 'not-found'): Promise<Record<string, unknown>> {
+  #call(client: grpc.Client, method: string, req: object, notFoundType: 'not-found' | 'session-not-found' = 'not-found'): Promise<Record<string, unknown>> {
     const fn = (client as unknown as Record<string, Unary>)[method];
     return new Promise((res, rej) => {
       fn.call(client, req, new grpc.Metadata(), { deadline: Date.now() + DEADLINE_CAP_MS }, (e, v) => {
@@ -188,7 +188,7 @@ export class GrpcIdentityAdminAccounts implements AdminIdentity {
       ...(i.promoterId ? { promoter_id: i.promoterId } : {}),
     });
     const account = changeOf(out, '초대');
-    if (!account) throw new AdminAccountProblem('admin-account-state-conflict', 409, '초대한 계정을 받지 못했습니다');
+    if (!account) throw new AdminAccountProblem('admin-account-state-conflict', { detail: '초대한 계정을 받지 못했습니다' });
     return account;
   }
 
@@ -202,7 +202,7 @@ export class GrpcIdentityAdminAccounts implements AdminIdentity {
       ...(i.approvalId ? { approval_id: i.approvalId } : {}),
     });
     const account = changeOf(out, '역할 변경');
-    if (!account) throw new AdminAccountProblem('admin-account-state-conflict', 409, '바뀐 계정을 받지 못했습니다');
+    if (!account) throw new AdminAccountProblem('admin-account-state-conflict', { detail: '바뀐 계정을 받지 못했습니다' });
     return account;
   }
 
@@ -214,7 +214,7 @@ export class GrpcIdentityAdminAccounts implements AdminIdentity {
       reason: REINVITE_TO[i.reason],
     });
     const account = changeOf(out, '재초대');
-    if (!account) throw new AdminAccountProblem('admin-account-state-conflict', 409, '재초대한 계정을 받지 못했습니다');
+    if (!account) throw new AdminAccountProblem('admin-account-state-conflict', { detail: '재초대한 계정을 받지 못했습니다' });
     return account;
   }
 
@@ -281,24 +281,24 @@ const grpcCode = (e: unknown): number | undefined => (typeof e === 'object' && e
  * gRPC 오류를 openapi Problem으로 바꾼다(RV-02). NOT_FOUND는 404(세션은 session-not-found),
  * INVALID_ARGUMENT는 400 invalid-query, UNAVAILABLE·DEADLINE_EXCEEDED와 모르는 오류는 503 닫힌 실패다.
  */
-export function problemOfGrpcError(e: unknown, notFoundType = 'not-found'): AdminAccountProblem {
+export function problemOfGrpcError(e: unknown, notFoundType: 'not-found' | 'session-not-found' = 'not-found'): AdminAccountProblem {
   switch (grpcCode(e)) {
     case grpc.status.NOT_FOUND:
-      return new AdminAccountProblem(notFoundType, 404, notFoundType === 'session-not-found' ? '세션을 찾을 수 없습니다' : '관리 계정을 찾을 수 없습니다');
+      return new AdminAccountProblem(notFoundType, { detail: notFoundType === 'session-not-found' ? '세션을 찾을 수 없습니다' : '관리 계정을 찾을 수 없습니다' });
     case grpc.status.INVALID_ARGUMENT:
-      return new AdminAccountProblem('invalid-query', 400, '요청 값이 맞지 않습니다');
+      return new AdminAccountProblem('invalid-query', { detail: '요청 값이 맞지 않습니다' });
     case grpc.status.UNAVAILABLE:
     case grpc.status.DEADLINE_EXCEEDED:
-      return new AdminAccountProblem('admin-account-unavailable', 503, '관리 계정 서비스에 닿지 못했습니다', 1);
+      return new AdminAccountProblem('admin-account-unavailable', { retryAfterSeconds: 1 });
     default:
-      return new AdminAccountProblem('admin-account-unavailable', 503, '관리 계정 서비스를 쓸 수 없습니다', 1);
+      return new AdminAccountProblem('admin-account-unavailable', { retryAfterSeconds: 1, detail: '관리 계정 서비스를 쓸 수 없습니다' });
   }
 }
 
 /** identity 주소가 없을 때(시작 조립 실패) 닫힌 대역: 모든 호출이 503 */
 export class UnavailableAdminIdentity implements AdminIdentity {
   #down(): never {
-    throw new AdminAccountProblem('admin-account-unavailable', 503, '관리 계정 서비스에 닿지 못했습니다', 1);
+    throw new AdminAccountProblem('admin-account-unavailable', { retryAfterSeconds: 1 });
   }
   async list(): Promise<never> {
     return this.#down();

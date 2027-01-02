@@ -61,13 +61,13 @@ export function eventIdsOf(params: Record<string, unknown>): readonly string[] {
   return ids.filter((v): v is string => typeof v === 'string').map((v) => v.toLowerCase());
 }
 
-const invalidCommand = (): ProblemError => new ProblemError({ type: 'invalid-command', status: 422, title: '명령 값이 올바르지 않습니다' });
-const roleForbidden = (): ProblemError => new ProblemError({ type: 'command-role-forbidden', status: 403, title: '이 명령을 할 수 있는 역할이 아닙니다' });
+const invalidCommand = (): ProblemError => new ProblemError({ type: 'invalid-command' });
+const roleForbidden = (): ProblemError => new ProblemError({ type: 'command-role-forbidden' });
 
 /** 도메인 거절을 422로 바꾼다. 한계 밖은 걸린 한계 이름을 detail에 싣는다(ADR-0340 결정 9) */
 export function problemOfRejection(e: CommandInputRejected): ProblemError {
-  if (e.kind === 'OUT_OF_RANGE') return new ProblemError({ type: 'command-out-of-range', status: 422, title: '안전 허용 범위 밖의 명령입니다', detail: e.limit });
-  return new ProblemError({ type: 'invalid-command', status: 422, title: '명령 값이 올바르지 않습니다', detail: e.limit });
+  if (e.kind === 'OUT_OF_RANGE') return new ProblemError({ type: 'command-out-of-range', extensions: { limit: e.limit } });
+  return new ProblemError({ type: 'invalid-command', detail: e.limit });
 }
 
 export interface CreateCommandDeps {
@@ -84,8 +84,8 @@ export interface CreateCommandDeps {
 }
 
 /** 명령 7 템플릿이 승인되지 않았거나 꼴이 틀리거나 실을 수 없는 글(422 invalid-command, detail templateId, RV-01·ADR-0424) */
-const templateRejected = (): ProblemError => new ProblemError({ type: 'invalid-command', status: 422, title: '명령 값이 올바르지 않습니다', detail: 'templateId' });
-const invalidCommandDetail = (detail: string): ProblemError => new ProblemError({ type: 'invalid-command', status: 422, title: '명령 값이 올바르지 않습니다', detail });
+const templateRejected = (): ProblemError => new ProblemError({ type: 'invalid-command', detail: 'templateId' });
+const invalidCommandDetail = (detail: string): ProblemError => new ProblemError({ type: 'invalid-command', detail });
 /** 명령 7 요청이 서버가 채우는 공지 글 칸(params.banner)을 보냄(422 invalid-command, detail banner, ADR-0424 결정 3) */
 const bannerRejected = (): ProblemError => invalidCommandDetail('banner');
 
@@ -136,7 +136,7 @@ export class CreateCommand {
     // 회차 취소가 확정된 회차는 판매를 다시 열지 않는다(환급 중·끝난 회차를 다시 팔지 않게, ADR-0280 결정 2). 실행 때도 다시 본다
     if (input.type === 'SALE_RESUME' && eventId !== undefined && this.guard && (await this.guard.isCancelled(eventId))) {
       // 제목은 openapi x-peaket-problem-types 목록 그대로(같은 이름은 어느 서비스나 같은 제목, PRF192), 이 경우의 설명은 detail에 싣는다
-      throw new ProblemError({ type: 'event-cancelled', status: 409, title: '취소가 확정된 회차입니다', detail: '회차 취소가 확정된 회차는 판매를 재개할 수 없습니다' });
+      throw new ProblemError({ type: 'event-cancelled', detail: '회차 취소가 확정된 회차는 판매를 재개할 수 없습니다' });
     }
     // 명령 12: 온세일 윈도우 → 하위 결제사 판정(503·422면 저장하지 않는다). 판정이 준 승인 상한을 dry-run 넣는 값으로 쓴다(ADR-0349 결정 2·3·4).
     // 명령 6 결제 갈래: 회차마다 지금 지정·승인 상한을 읽어 dry-run에 넣는다(막지 않는다, 결정 6)

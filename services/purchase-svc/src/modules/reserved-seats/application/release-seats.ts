@@ -40,7 +40,7 @@ export class ManageReservedSeats {
   async #assertViewMarked(eventId: string, reservationIds: readonly string[]): Promise<void> {
     const chosen = new Set(reservationIds);
     const unmarked = await unmarkedViewReservations(this.d, eventId, (s) => chosen.has(s.reservationId));
-    if (unmarked.length > 0) throw new ReservedSeatProblem('restricted-view-not-marked', seatNamesOf(unmarked.map((s) => s.spot.label)));
+    if (unmarked.length > 0) throw new ReservedSeatProblem('restricted-view-not-marked', { detail: seatNamesOf(unmarked.map((s) => s.spot.label)) });
   }
 }
 

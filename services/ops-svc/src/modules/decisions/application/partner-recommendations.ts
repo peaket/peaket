@@ -17,8 +17,8 @@ export interface PartnerRecommendationView {
   respondedAt?: string;
 }
 
-const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const stateConflict = (): ProblemError => new ProblemError({ type: 'decision-state-conflict', status: 409, title: '이미 확인했거나 철회한 결정입니다' });
+const notFound = (): ProblemError => new ProblemError({ type: 'not-found' });
+const stateConflict = (): ProblemError => new ProblemError({ type: 'decision-state-conflict' });
 
 function viewOf(r: DecisionRecord): PartnerRecommendationView {
   const answer = r.partnerResponse === 'ACCEPTED' || r.partnerResponse === 'DECLINED' ? r.partnerResponse : undefined;

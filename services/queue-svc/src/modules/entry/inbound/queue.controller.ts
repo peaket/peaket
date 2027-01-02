@@ -2,7 +2,7 @@
 // 팬 경로라 게이트웨이가 넘긴 신원(계정·pid)과 구매 권한(ticket:buy)을 쓴다. 진입은 사전 요청이 없도록 text/plain 본문도 받는다(ADR-0065 결정 6).
 // 응답은 캐시하지 않는다.
 import { Controller, Delete, HttpCode, Inject, Optional, Param, Post, Res } from '@nestjs/common';
-import { AcceptTextPlain, ContractBody, CurrentPrincipal, IDENTITY_EXPIRED_SCOPE, type Principal, ProblemError, Roles } from '@peaket/platform';
+import { AcceptTextPlain, ContractBody, CurrentPrincipal, IDENTITY_EXPIRED_SCOPE, type Principal, ProblemError, Roles, type ProblemType } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { EnterQueue } from '../application/enter-queue.js';
@@ -39,29 +39,29 @@ const EntryBody = z.object({ preverifyToken: z.string().max(4096), deviceId: z.s
 /** Redis 키의 해시 태그 안에 들어가는 값(회차 ID·pid)의 모양 */
 const KEY_PART = /^[A-Za-z0-9_-]{1,64}$/;
 
-const PROBLEM: Record<EntryError['code'], { status: number; type: string; title: string; normalBranch?: true }> = {
-  NOT_FOUND: { status: 404, type: 'queue-not-found', title: '이 회차의 대기열이 열리지 않았습니다' },
-  NOT_OPEN: { status: 409, type: 'queue-not-open', title: '아직 예매가 열리지 않았습니다' },
-  SALE_ENDED: { status: 410, type: 'sale-ended', title: '판매 시간이 끝났습니다' },
+const PROBLEM: Record<EntryError['code'], { type: ProblemType; normalBranch?: true }> = {
+  NOT_FOUND: { type: 'queue-not-found' },
+  NOT_OPEN: { type: 'queue-not-open' },
+  SALE_ENDED: { type: 'sale-ended' },
   // 엣지 응답이 퍼지기 전에 원본에 온 진입(HOT-010, ADR-0122·0214)
-  SOLD_OUT: { status: 410, type: 'sold-out', title: '매진되었습니다' },
+  SOLD_OUT: { type: 'sold-out' },
   // 정한 기다림이라 진입 실패로 세지 않는다(docs/observability.md §4 NFR-001)
-  BATCHING: { status: 503, type: 'batching', title: '순서를 정하는 중입니다. 잠시 뒤 다시 시도해 주세요', normalBranch: true },
-  BATCH_REPAIRING: { status: 503, type: 'batching', title: '순서를 정하는 중입니다. 잠시 뒤 다시 시도해 주세요' },
-  QUEUE_RECOVERING: { status: 503, type: 'queue-recovering', title: '대기열을 다시 맞추는 중입니다. 잠시 뒤 다시 시도해 주세요' },
-  PREVERIFY_INVALID: { status: 403, type: 'preverify-invalid', title: '사람 확인을 다시 해 주세요' },
-  ALREADY_ADMITTED: { status: 409, type: 'already-admitted', title: '이 회차에 이미 입장했습니다' },
-  ALREADY_WAITING: { status: 409, type: 'already-waiting', title: '이미 다른 곳에서 대기 중입니다' },
-  LOBBY_CLOSED: { status: 409, type: 'lobby-closed', title: '로비가 닫혔습니다' },
-  LOBBY_PARTICIPANT_NOT_FOUND: { status: 404, type: 'lobby-participant-not-found', title: '로비 참가 기록이 없습니다' },
+  BATCHING: { type: 'batching', normalBranch: true },
+  BATCH_REPAIRING: { type: 'batching' },
+  QUEUE_RECOVERING: { type: 'queue-recovering' },
+  PREVERIFY_INVALID: { type: 'preverify-invalid' },
+  ALREADY_ADMITTED: { type: 'already-admitted' },
+  ALREADY_WAITING: { type: 'already-waiting' },
+  LOBBY_CLOSED: { type: 'lobby-closed' },
+  LOBBY_PARTICIPANT_NOT_FOUND: { type: 'lobby-participant-not-found' },
   // 취소한 참가의 재전송(처음 기기, ADR-0233). 입장 확정의 빠진 번호와 같은 type이라 화면은 '다른 기기에서 취소'로 끝낸다
-  ENTRY_CANCELLED: { status: 410, type: 'queue-ticket-removed', title: '이 대기표는 더 쓸 수 없습니다' },
-  IDENTITY_VERIFICATION_REQUIRED: { status: 403, type: 'identity-verification-required', title: '휴대폰 본인확인을 먼저 해 주세요' },
-  IDENTITY_VERIFICATION_EXPIRED: { status: 403, type: 'identity-verification-expired', title: '휴대폰 본인확인을 다시 해 주세요' },
+  ENTRY_CANCELLED: { type: 'queue-ticket-removed' },
+  IDENTITY_VERIFICATION_REQUIRED: { type: 'identity-verification-required' },
+  IDENTITY_VERIFICATION_EXPIRED: { type: 'identity-verification-expired' },
   // 창 안인데 명단 밖·사본 없음·설정 틀림을 같은 본문으로 답한다(확장 칸 없음, ADR-0265 결정 8)
-  SALE_ELIGIBILITY_REQUIRED: { status: 403, type: 'sale-eligibility-required', title: '이 판매 단계의 예매 대상이 아닙니다' },
+  SALE_ELIGIBILITY_REQUIRED: { type: 'sale-eligibility-required' },
   // 위험 판정을 받지 못할 때의 파드 메모리 한도(docs/features/bot-defense.md §11.2). 축소 운영 중임을 드러내지 않는다
-  DEGRADED_LIMITED: { status: 429, type: 'queue-request-limited', title: '요청이 많아 잠시 뒤 다시 시도해 주세요' },
+  DEGRADED_LIMITED: { type: 'queue-request-limited' },
 };
 
 async function problem<T>(p: Promise<T>): Promise<T> {
@@ -70,7 +70,7 @@ async function problem<T>(p: Promise<T>): Promise<T> {
   } catch (e) {
     if (e instanceof EntryError) throw new ProblemError({ ...PROBLEM[e.code], ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}) });
     // 대기열 Redis 일시 장애는 503과 짧은 Retry-After(1초 [가정])로 답한다. 화면은 같은 진입 요청 ID로 다시 보낸다(openapi 진입 503)
-    if (e instanceof QueueStoreUnavailable) throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 1, cause: e });
+    if (e instanceof QueueStoreUnavailable) throw new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: 1, cause: e });
     throw e;
   }
 }

@@ -42,7 +42,7 @@ export class PaymentToolsController {
   @ContractRouteSchema({ responses: { 200: ApprovalView } })
   async lookup(@Query() query: Record<string, unknown>, @CurrentPrincipal() me: Principal) {
     const parsed = LookupQuery.safeParse(query);
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-query' });
     const input = parsed.data.orderId !== undefined ? { orderId: parsed.data.orderId } : { paymentId: parsed.data.paymentId! };
     return this.approvals.lookup(input, actorOf(me));
   }
@@ -76,7 +76,7 @@ export class PaymentToolsController {
   async #request(tool: 'refund-resends' | 'ledger-corrections', body: z.output<typeof PaymentToolBody>, idempotencyKey: string | undefined, me: Principal) {
     const key = parseIdempotencyKey(idempotencyKey);
     if (!key) throw idempotencyKeyInvalid();
-    if (body.reason.trim().length < 1) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (body.reason.trim().length < 1) throw new ProblemError({ type: 'invalid-body' });
     return this.approvals.request(
       tool,
       {

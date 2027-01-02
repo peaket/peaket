@@ -42,13 +42,13 @@ export interface PickupSlotChange {
 
 export const NO_SLOT_CHANGE: PickupSlotChange = { insert: [], update: [], remove: [], unused: [] };
 
-const invalid = (title: string) => new ProductProblem('product-pickup-slot-invalid', 422, title);
-export const pickupSlotInUse = () => new ProductProblem('product-pickup-slot-in-use', 409, '주문이 있는 수령 시간대는 지우거나 줄일 수 없습니다');
+const invalid = (title: string) => new ProductProblem('product-pickup-slot-invalid', { detail: title });
+export const pickupSlotInUse = () => new ProductProblem('product-pickup-slot-in-use');
 
 /** 현장 수령을 받는 상품을 게시하려면 시간대가 있어야 한다. 없으면 팬이 현장 수령으로 주문할 수 없다 */
 export function assertPickupReady(p: { status: string; fulfillments: readonly string[] }, slotCount: number): void {
   if (p.status === 'PUBLISHED' && p.fulfillments.includes('PICKUP') && slotCount === 0) {
-    throw new ProductProblem('product-pickup-slots-required', 422, '현장 수령을 받으려면 수령 시간대가 하나 이상 필요합니다');
+    throw new ProductProblem('product-pickup-slots-required');
   }
 }
 

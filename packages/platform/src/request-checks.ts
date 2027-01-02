@@ -5,7 +5,7 @@
 //   nestjs-zod 5.5.0은 peer가 NestJS 11까지라 같은 일을 여기서 한다.
 // - 핫패스: 같은 Zod를 z.toJSONSchema()로 바꾼 Fastify 경로 스키마(@ContractRouteSchema)와 플랫폼 검사기(Ajv)가 검사한다.
 //   형 바꾸기·칸 지우기는 하지 않는다(Fastify 기본값과 다르다).
-// - 두 길 모두 쿼리·경로·머리의 문자열을 같은 함수로 바꾸고(http-values.ts), 실패는 같은 Problem 400이다.
+// - 두 길 모두 쿼리·경로·머리의 문자열을 같은 함수로 바꾸고(http-values.ts), 실패는 같은 400 validation-failed다(틀린 칸은 request-violations.ts).
 // - 본문은 application/json만 받는다. @AcceptTextPlain()을 단 경로만 text/plain도 JSON으로 읽고(그 밖은 415, asvs/delivery.md 3.5.2),
 //   @AcceptFormUrlEncoded()를 단 경로만 폼 본문도 받고, @AcceptMultipart()를 단 올리기 경로만 multipart/form-data를 바이트로 받는다(ADR-0257).
 import { BadRequestException, Body, createParamDecorator, type ExecutionContext, Param, type PipeTransform, Query, UnauthorizedException } from '@nestjs/common';
@@ -19,11 +19,18 @@ import { admitBeforeBody, type AuthState, COOKIE_CHALLENGE, ROUTE_ROLES_KEY, typ
 import { type HttpPart, type JsonSchema, httpValueCoercer } from './http-values.js';
 import { keepRawBody } from './raw-body.js';
 import { ProblemError } from './problem.js';
+import { BODY_ROOT, type RequestPart, type RequestViolation, schemaViolations, zodViolations } from './request-violations.js';
 import { PURCHASE_MAC_HEADER, PURCHASE_SEQ_HEADER } from './purchase-auth.js';
 
-/** 검사 실패. 전역 필터가 about:blank 400으로 바꾼다(결정 5: 두 길의 본문이 같도록 설명을 싣지 않는다) */
+/**
+ * 요청 검사 실패. 전역 필터가 400 validation-failed로 바꾸고 violations를 errors로 싣는다(ADR-0723 결정 3).
+ * reason은 코드를 읽는 사람의 글이고 응답에 싣지 않는다. 어느 칸인지 알리면 안 되는 검사(예매자 정보, 결제 금액 등)는 violations를 비운다
+ */
 export class RequestValidationError extends BadRequestException {
-  constructor(readonly reason: string) {
+  constructor(
+    readonly reason: string,
+    readonly violations: readonly RequestViolation[] = [],
+  ) {
     super();
     this.name = 'RequestValidationError';
   }
@@ -50,7 +57,6 @@ export function toJsonSchema(schema: ZodSchema, io: Io, unrepresentable: 'throw'
   return out;
 }
 
-type PipePart = HttpPart | 'body';
 
 /** 계약 Zod 파이프(결정 3). 쿼리·경로·머리는 문자열 값을 바꾼 뒤 검사하고, 성공하면 Zod 결과(기본값을 채운 값)를 넘긴다 */
 export class ContractPipe implements PipeTransform {
@@ -58,7 +64,7 @@ export class ContractPipe implements PipeTransform {
 
   constructor(
     private readonly schema: ZodSchema,
-    private readonly part: PipePart,
+    private readonly part: RequestPart,
   ) {
     // 머리만 스키마의 칸만 골라 넘긴다(들어온 머리에는 host 등 계약 밖 머리가 늘 있다). 쿼리·경로는 모르는 키도 넘겨,
     // 닫은 스키마(.strict())면 경로 스키마처럼 거절하게 한다(코드 리뷰 2026-11-01)
@@ -69,13 +75,29 @@ export class ContractPipe implements PipeTransform {
     let input = value;
     if (this.coerce) {
       const c = this.coerce(value);
-      if (!c.ok) throw new RequestValidationError(c.reason);
+      if (!c.ok) throw repeatedValue(this.part, c);
       input = c.value;
     }
     const r = this.schema.safeParse(input);
-    if (!r.success) throw new RequestValidationError(`${this.part} 검사 실패`);
+    if (!r.success) throw new RequestValidationError(`${this.part} 검사 실패`, zodViolations(this.part, input, r.error));
     return r.data;
   }
+}
+
+/** 같은 이름이 겹쳐 온 쿼리·경로·머리. 계약에 있는 이름만 알려 준다(모르는 이름은 요청이 만든 것이다) */
+function repeatedValue(part: RequestPart, c: { reason: string; name?: string }): RequestValidationError {
+  if (c.name === undefined) return new RequestValidationError(c.reason);
+  return new RequestValidationError(c.reason, [{ ...(part === 'headers' ? { header: c.name.toLowerCase() } : { parameter: c.name }), code: 'duplicate' }]);
+}
+
+/**
+ * 처리기가 직접 부르는 검사(장식자를 쓸 수 없는 자리). 실패하면 장식자와 같은 400 validation-failed다
+ * @throws RequestValidationError 스키마에 맞지 않음
+ */
+export function parseRequestPart<T extends ZodSchema>(schema: T, part: RequestPart, value: unknown): z.output<T> {
+  const r = schema.safeParse(value);
+  if (!r.success) throw new RequestValidationError(`${part} 검사 실패`, zodViolations(part, value, r.error));
+  return r.data;
 }
 
 /** 본문을 계약 Zod로 검사한다 */
@@ -165,6 +187,18 @@ function lowerCaseHeaderNames(schema: JsonSchema): JsonSchema {
  * (서비스가 Fastify에 바로 붙인 경로)는 같은 스키마를 써도 이 칸이 없어 Fastify 기본대로 바로 거절한다(다시 본 리뷰·세 번째 리뷰 2026-11-01)
  */
 export const DEFER_VALIDATION_KEY = 'peaketDeferValidation';
+/** 경로 스키마가 거절한 요청의 틀린 칸을 찾는 계약 검사(부분 이름 → 검사) */
+const CONTRACT_PIPES_KEY = 'peaketContractPipes';
+
+/** @ContractRouteSchema의 부분마다 같은 계약을 보는 Zod 검사. 거절한 요청에만 쓴다 */
+function contractPipesOf(i: ContractRouteSchemaInput): Partial<Record<RequestPart, { pipe: ContractPipe; read: (r: FastifyRequest) => unknown }>> {
+  return {
+    ...(i.params ? { params: { pipe: new ContractPipe(i.params, 'params'), read: (r) => r.params } } : {}),
+    ...(i.query ? { querystring: { pipe: new ContractPipe(i.query, 'querystring'), read: (r) => r.query } } : {}),
+    ...(i.headers ? { headers: { pipe: new ContractPipe(withoutModuleHeaders(i.headers), 'headers'), read: (r) => r.headers } } : {}),
+    ...(i.body ? { body: { pipe: new ContractPipe(i.body, 'body'), read: (r) => r.body } } : {}),
+  };
+}
 
 /**
  * 계약 Zod에서 Fastify 경로 스키마를 만든다(결정 4). 처리기에는 @ContractRouteSchema로 단다.
@@ -200,7 +234,7 @@ export function ContractRouteSchema(i: ContractRouteSchemaInput): MethodDecorato
     Reflect.defineMetadata(FASTIFY_ROUTE_SCHEMA_METADATA, schema, fn);
     if (i.headers) markModuleHeaders(fn, i.headers);
     const prev = (Reflect.getMetadata(FASTIFY_ROUTE_CONFIG_METADATA, fn) as Record<string, unknown> | undefined) ?? {};
-    Reflect.defineMetadata(FASTIFY_ROUTE_CONFIG_METADATA, { ...prev, [DEFER_VALIDATION_KEY]: true }, fn);
+    Reflect.defineMetadata(FASTIFY_ROUTE_CONFIG_METADATA, { ...prev, [DEFER_VALIDATION_KEY]: true, [CONTRACT_PIPES_KEY]: contractPipesOf(i) }, fn);
     return descriptor;
   };
 }
@@ -219,20 +253,41 @@ export function platformValidatorCompiler() {
   addFormats(ajv);
   return ({ schema, httpPart }: { schema: unknown; httpPart?: string }) => {
     const validate: ValidateFunction = ajv.compile(schema as object);
-    if (httpPart !== 'querystring' && httpPart !== 'params' && httpPart !== 'headers') return validate;
+    if (httpPart !== 'querystring' && httpPart !== 'params' && httpPart !== 'headers') {
+      return (data: unknown) => validate(data) || { error: new RequestValidationError('body 검사 실패', schemaViolations('body', validate.errors ?? [])) };
+    }
     const coerce = httpValueCoercer(schema as JsonSchema, httpPart);
     return (data: unknown) => {
       const c = coerce(data);
-      if (!c.ok) return { error: new RequestValidationError(c.reason) };
-      return validate(c.value) ? { value: c.value } : { error: new RequestValidationError(`${httpPart} 검사 실패`) };
+      if (!c.ok) return { error: repeatedValue(httpPart, c) };
+      return validate(c.value) ? { value: c.value } : { error: new RequestValidationError(`${httpPart} 검사 실패`, schemaViolations(httpPart, validate.errors ?? [])) };
     };
   };
 }
 
 /** 경로 스키마 검사가 붙여 둔 실패를 400으로 낸다(인증 가드가 신원을 판정한 뒤 부른다) */
 export function throwAttachedValidationError(request: FastifyRequest): void {
-  const e = (request as FastifyRequest & { validationError?: Error }).validationError;
-  if (e) throw new RequestValidationError(e.message);
+  const e = (request as FastifyRequest & { validationError?: Error & { validationContext?: string } }).validationError;
+  if (!e) return;
+  throw contractViolation(request, e.validationContext) ?? (e instanceof RequestValidationError ? e : new RequestValidationError(e.message));
+}
+
+/**
+ * Fastify 경로 스키마가 거절한 요청을 계약 Zod로 한 번 더 보고 틀린 칸을 모두 모은다. 경로 스키마는 첫 문제에서 멈추고 까닭을 다르게 말하기 때문이다.
+ * 실패한 요청만 지나므로 정상 요청의 길은 길어지지 않는다
+ */
+function contractViolation(request: FastifyRequest, part: string | undefined): RequestValidationError | undefined {
+  const config = request.routeOptions?.config as unknown as Record<string, unknown> | undefined;
+  const pipes = config?.[CONTRACT_PIPES_KEY] as Partial<Record<string, { pipe: ContractPipe; read: (r: FastifyRequest) => unknown }>> | undefined;
+  const check = part === undefined ? undefined : pipes?.[part];
+  if (!check) return undefined;
+  try {
+    check.pipe.transform(check.read(request));
+    return undefined;
+  } catch (e) {
+    if (e instanceof RequestValidationError) return e;
+    throw e;
+  }
 }
 
 export const TEXT_PLAIN_KEY = 'peaketTextPlain';
@@ -411,7 +466,7 @@ function rejectBeforeBody(reply: FastifyReply, err: unknown, done: (err?: Error)
   done(err instanceof Error ? err : new Error(String(err)));
 }
 
-const serverBusy = (b: RouteBulkhead) => new ProblemError({ type: 'server-busy', status: 429, title: '요청이 많아 잠시 처리하지 못했습니다', retryAfterSeconds: b.retryAfterSeconds });
+const serverBusy = (b: RouteBulkhead) => new ProblemError({ type: 'server-busy', retryAfterSeconds: b.retryAfterSeconds });
 
 /**
  * 요청 검사 설치(결정 4·6). 경로를 붙이기(app.init) 전에 부른다.
@@ -495,7 +550,11 @@ export function installRequestChecks(http: FastifyInstance, auth: AuthState): vo
     if (reply.statusCode >= 400 && bodyPending(request)) void reply.header('connection', 'close');
     done(null, payload);
   });
-  const json = http.getDefaultJsonParser('error', 'error');
+  const defaultJson = http.getDefaultJsonParser('error', 'error');
+  // 깨진 JSON은 요청 검사 실패다. Nest가 해석기의 오류를 이름 없는 예외로 감싸므로 여기서 바꾼다
+  const json = (request: FastifyRequest, body: string, done: (err: Error | null, value?: unknown) => void): void => {
+    defaultJson(request, body, (err: Error | null, value?: unknown) => done(err ? new RequestValidationError('본문이 JSON이 아니다', [{ pointer: BODY_ROOT, code: 'json' }]) : null, value));
+  };
   // 해석기는 바이트로 받아 해석 전 바이트를 남기고(요청 지문·요청 서명, add-idempotency-and-outbox 결정 4), 해석은 기본 JSON 해석기에 맡긴다
   http.removeContentTypeParser(['application/json', 'text/plain']);
   http.addContentTypeParser('application/json', { parseAs: 'buffer' }, (request, body, done) => {

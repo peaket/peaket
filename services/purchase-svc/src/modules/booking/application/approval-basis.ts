@@ -98,7 +98,7 @@ export class ApprovalBasisOrders {
 
   /** 좌석·연락처 없이 화면 표시용 최소 값 */
   static viewOf(v: CancellationOrderView): { ticketId: string; payerAccountId: string } {
-    if (!v.ticketId) throw new ProblemError({ type: 'order-item-not-found', status: 404, title: '주문 항목을 찾지 못했습니다' });
+    if (!v.ticketId) throw new ProblemError({ type: 'order-item-not-found' });
     return { ticketId: v.ticketId, payerAccountId: v.payerAccountId };
   }
 }

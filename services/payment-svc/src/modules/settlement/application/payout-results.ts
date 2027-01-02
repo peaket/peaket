@@ -115,21 +115,21 @@ export class PayoutResults {
    */
   async retryPayout(payoutId: string, input: { actorId: string; amount?: number; pgStore?: PgStore }): Promise<PayoutRecord> {
     return guard(async () => {
-      if (typeof input?.actorId !== 'string' || input.actorId.trim() === '' || input.actorId.length > 128) throw new SettlementProblem('invalid-query', 400, '재요청 행위자가 필요합니다');
+      if (typeof input?.actorId !== 'string' || input.actorId.trim() === '' || input.actorId.length > 128) throw new SettlementProblem('invalid-query', { detail: '재요청 행위자가 필요합니다' });
       const p = await this.d.store.findPayout(payoutId);
       if (!p) throw notFound();
-      if (p.status !== 'FAILED') throw new SettlementProblem('payout-not-retryable', 409, '실패한 지급 건만 다시 보낼 수 있습니다');
+      if (p.status !== 'FAILED') throw new SettlementProblem('payout-not-retryable');
       const s = await this.d.store.findStatementById(p.statementId);
       if (!s) throw notFound();
       if ((input.amount !== undefined && input.amount !== p.amount) || (input.pgStore !== undefined && input.pgStore !== s.pgStore)) {
-        throw new SettlementProblem('payout-retry-approval-required', 409, '금액이나 셀러를 바꾼 재요청은 새 지급 묶음 승인이 필요합니다');
+        throw new SettlementProblem('payout-retry-approval-required');
       }
       const now = this.#now();
       const account = await this.d.store.findPayoutAccount(s.promoterId);
-      if (account && account.holdUntil.getTime() > now.getTime()) throw new SettlementProblem('payout-account-change-hold', 409, '정산 계좌 변경 보류 중이라 지급할 수 없습니다');
-      if (account && !account.holderVerified) throw new SettlementProblem('payout-account-mismatch', 409, '예금주가 확인되지 않은 정산 계좌라 지급할 수 없습니다');
+      if (account && account.holdUntil.getTime() > now.getTime()) throw new SettlementProblem('payout-account-change-hold');
+      if (account && !account.holderVerified) throw new SettlementProblem('payout-account-mismatch');
       // 쓰는 순간의 상태는 저장소가 정산서를 잠근 뒤 같은 조건으로 다시 본다
-      if (!payoutRetryable(s, p.batchId)) throw new SettlementProblem('payout-not-retryable', 409, '보류되거나 새 정산서로 바뀐 지급 건은 다시 보낼 수 없습니다');
+      if (!payoutRetryable(s, p.batchId)) throw new SettlementProblem('payout-not-retryable', { detail: '보류되거나 새 정산서로 바뀐 지급 건은 다시 보낼 수 없습니다' });
       const batch = await this.d.store.findPayoutBatch(p.batchId);
       const toss = batch?.pg === 'TOSS';
       const payoutDate = toss ? retryPayoutDate(now, holidaysOf(this.d)) : p.payoutDate;
@@ -138,7 +138,7 @@ export class PayoutResults {
         ...(toss ? { batch: { batchId: p.batchId, set: { nextSubmitAt: now, submitDeadlineAt: submitDeadlineFor(payoutDate, holidaysOf(this.d)), updatedAt: now } } } : {}),
       });
       const created = out.retried[0];
-      if (!out.ok || !created) throw new SettlementProblem('payout-not-retryable', 409, '실패한 지급 건만 다시 보낼 수 있습니다');
+      if (!out.ok || !created) throw new SettlementProblem('payout-not-retryable');
       return created;
     });
   }

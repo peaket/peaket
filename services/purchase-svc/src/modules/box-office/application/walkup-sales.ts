@@ -42,7 +42,7 @@ export class WalkupSales {
     const event = await this.d.boxOffice.event(eventId);
     const nowMs = this.d.clock.now();
     if ((await this.d.store.window(eventId))?.status !== 'OPEN' || nowMs >= event.eventStartsAtMs) throw new BoxOfficeProblem('box-office-closed');
-    if (q.seatIds.length > maxSeatsOf(event.perAccountLimit)) throw new BoxOfficeProblem('purchase-limit-exceeded', `한 번에 ${maxSeatsOf(event.perAccountLimit)}장까지 살 수 있습니다`);
+    if (q.seatIds.length > maxSeatsOf(event.perAccountLimit)) throw new BoxOfficeProblem('purchase-limit-exceeded', { detail: `한 번에 ${maxSeatsOf(event.perAccountLimit)}장까지 살 수 있습니다` });
     const seats = await this.d.catalog.seats(eventId, q.seatIds);
     const blocked = await this.d.store.blockedSeatIds({ eventId, entryOpensAtMs: event.entryOpensAtMs });
     if (!seats || seats.some((s) => blocked.has(s.seatId))) throw new BoxOfficeProblem('walkup-seat-unavailable');
@@ -85,7 +85,7 @@ export class WalkupSales {
         await this.d.settle.release(sale, 'SEAT_TAKEN', actor);
         throw new BoxOfficeProblem('walkup-seat-unavailable');
       }
-      if (started === 'CONFLICT') throw new BoxOfficeProblem('walkup-sale-state-conflict', '잡아 둔 시간이 끝났습니다');
+      if (started === 'CONFLICT') throw new BoxOfficeProblem('walkup-sale-state-conflict', { detail: '잡아 둔 시간이 끝났습니다' });
     } else if (sale.status !== 'COLLECTING' || sale.stopRequestedAtMs !== undefined) {
       throw new BoxOfficeProblem('walkup-sale-state-conflict');
     }
@@ -212,7 +212,7 @@ export class WalkupSales {
   async #voidTickets(sale: WalkupSale, ifEntered: 'walkup-sale-not-cancellable' | 'walkup-sale-state-conflict'): Promise<void> {
     try {
       const voided = await this.d.tickets.voidUnlessEntered({ saleId: sale.saleId, eventId: sale.eventId, generation: sale.issueGeneration });
-      if (voided === 'ENTERED') throw new BoxOfficeProblem(ifEntered, '이미 입장한 표입니다');
+      if (voided === 'ENTERED') throw new BoxOfficeProblem(ifEntered, { detail: '이미 입장한 표입니다' });
     } catch (err) {
       if (err instanceof PaperTicketsUnavailable) throw new BoxOfficeProblem('dependency-unavailable');
       throw err;

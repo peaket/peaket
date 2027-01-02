@@ -30,15 +30,15 @@ interface ReceivableActionPlan {
 const planReceivableAction = (kind: ReceivableActionRecord['kind'], receivableId: string, receivable: ReceivableRecord, requested: number | undefined, now: Date): ReceivableActionPlan => {
   switch (kind) {
     case 'BILLED':
-      if (receivable.status !== 'OPEN' || receivable.remaining <= 0) throw new SettlementProblem('receivable-not-open', 409, '열린 미수금이 아닙니다');
+      if (receivable.status !== 'OPEN' || receivable.remaining <= 0) throw new SettlementProblem('receivable-not-open');
       if (now.getTime() - receivable.createdAt.getTime() < GUARANTEE_DUE_DAYS * DAY_MS) {
-        throw new SettlementProblem('receivable-billing-not-due', 409, '미수금 발생 30일이 지나야 청구할 수 있습니다');
+        throw new SettlementProblem('receivable-billing-not-due');
       }
       return { amount: receivable.remaining, nextRemaining: receivable.remaining, nextStatus: 'BILLED' };
     case 'COLLECTED': {
-      if (receivable.status !== 'BILLED') throw new SettlementProblem('receivable-not-billed', 409, '청구된 미수금이 아닙니다');
+      if (receivable.status !== 'BILLED') throw new SettlementProblem('receivable-not-billed', { detail: '청구된 미수금이 아닙니다' });
       if (typeof requested !== 'number' || !Number.isInteger(requested) || requested < 1 || requested > receivable.remaining) {
-        throw new SettlementProblem('invalid-receivable-amount', 422, '회수 금액은 1원 이상 남은 금액 이하여야 합니다');
+        throw new SettlementProblem('invalid-receivable-amount', { detail: '회수 금액은 1원 이상 남은 금액 이하여야 합니다' });
       }
       const nextRemaining = receivable.remaining - requested;
       return {
@@ -49,7 +49,7 @@ const planReceivableAction = (kind: ReceivableActionRecord['kind'], receivableId
       };
     }
     case 'WRITE_OFF':
-      if (receivable.status !== 'BILLED' || receivable.remaining <= 0) throw new SettlementProblem('receivable-not-billed', 409, '청구된 미수금이 아닙니다');
+      if (receivable.status !== 'BILLED' || receivable.remaining <= 0) throw new SettlementProblem('receivable-not-billed', { detail: '청구된 미수금이 아닙니다' });
       return {
         amount: receivable.remaining,
         nextRemaining: 0,
@@ -69,14 +69,14 @@ export class Receivables {
    * 정렬·경계는 저장소가 (createdAt DESC, id DESC)로 지킨다(F-07-15-cursor).
    */
   async listReceivables(filter: { promoterId?: string | undefined; pg?: Pg | undefined; status?: readonly ReceivableRecord['status'][] | undefined; cursor?: string | undefined; limit: number }): Promise<ReceivablePage> {
-    if (filter.cursor !== undefined && decodeReceivableCursor(filter.cursor) === null) throw new SettlementProblem('invalid-query', 400, '미수금 목록 커서가 맞지 않습니다');
+    if (filter.cursor !== undefined && decodeReceivableCursor(filter.cursor) === null) throw new SettlementProblem('invalid-query', { detail: '미수금 목록 커서가 맞지 않습니다' });
     return this.d.store.listReceivables(filter);
   }
 
   async recordReceivable(input: { promoterId: string; pg: Pg | null; cause: ReceivableRecord['cause']; amount: number; eventId?: string | undefined; sourceRef?: string | undefined }): Promise<ReceivableRecord> {
     return guard(async () => {
-      if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new SettlementProblem('invalid-query', 400, '미수금 금액이 맞지 않습니다');
-      if (input.pg === null && input.cause !== 'COMPENSATION_ADVANCE') throw new SettlementProblem('receivable-pg-required', 422, '결제사 없는 미수금은 배상금 미리 지급뿐입니다');
+      if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new SettlementProblem('invalid-query', { detail: '미수금 금액이 맞지 않습니다' });
+      if (input.pg === null && input.cause !== 'COMPENSATION_ADVANCE') throw new SettlementProblem('receivable-pg-required');
       const now = new Date(this.d.clock.now());
       const record: ReceivableRecord = {
         receivableId: uuidv7(this.d.clock),
@@ -102,7 +102,7 @@ export class Receivables {
    */
   async recordCompensationAdvance(input: { compensationId: string; promoterId: string; eventId?: string | undefined; amount: number }): Promise<ReceivableRecord> {
     return guard(async () => {
-      if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new SettlementProblem('invalid-query', 400, '미수금 금액이 맞지 않습니다');
+      if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new SettlementProblem('invalid-query', { detail: '미수금 금액이 맞지 않습니다' });
       const sourceRef = `compensation:${input.compensationId}`;
       const existing = await this.d.store.findReceivableBySourceRef(sourceRef);
       if (existing !== undefined) return existing;
@@ -135,8 +135,8 @@ export class Receivables {
   ): Promise<{ collection: GuaranteeCollectionRecord; receivable: ReceivableRecord }> {
     return guard(async () => {
       const key = input.idempotencyKey.trim();
-      if (key === '' || key.length > 128) throw new SettlementProblem('invalid-query', 400, '멱등 키가 필요합니다');
-      if (input.reason.trim() === '' || input.reason.length > 2_000) throw new SettlementProblem('invalid-query', 400, '보증 충당 사유가 필요합니다');
+      if (key === '' || key.length > 128) throw new SettlementProblem('invalid-query', { detail: '멱등 키가 필요합니다' });
+      if (input.reason.trim() === '' || input.reason.length > 2_000) throw new SettlementProblem('invalid-query', { detail: '보증 충당 사유가 필요합니다' });
       const existing = await this.d.store.findGuaranteeCollection(key);
       if (existing) {
         const row = await this.d.store.findReceivable(existing.receivableId);
@@ -145,27 +145,27 @@ export class Receivables {
       }
       const receivable = await this.d.store.findReceivable(receivableId);
       if (!receivable) throw notFound();
-      if (receivable.status !== 'OPEN' || receivable.remaining <= 0) throw new SettlementProblem('guarantee-not-open', 409, '열린 미수금이 아닙니다');
+      if (receivable.status !== 'OPEN' || receivable.remaining <= 0) throw new SettlementProblem('guarantee-not-open');
       const now = new Date(this.d.clock.now());
       if (now.getTime() - receivable.createdAt.getTime() < GUARANTEE_DUE_DAYS * DAY_MS) {
-        throw new SettlementProblem('guarantee-not-due', 409, '미수금 발생 30일이 지나야 보증으로 충당할 수 있습니다');
+        throw new SettlementProblem('guarantee-not-due');
       }
-      if (!this.d.promoterContracts) throw new SettlementProblem('guarantee-contract-unavailable', 503, '보증 계약을 확인할 수 없습니다');
+      if (!this.d.promoterContracts) throw new SettlementProblem('guarantee-contract-unavailable');
       const contract = await this.d.promoterContracts.current(receivable.promoterId);
-      if (!contract) throw new SettlementProblem('guarantee-contract-missing', 409, '지금 계약 조건이 없습니다');
+      if (!contract) throw new SettlementProblem('guarantee-contract-missing');
       const eventId = receivable.eventId;
-      if (!eventId) throw new SettlementProblem('guarantee-basis-unavailable', 422, '보증 한도를 계산할 회차를 알 수 없습니다');
+      if (!eventId) throw new SettlementProblem('guarantee-basis-unavailable', { detail: '보증 한도를 계산할 회차를 알 수 없습니다' });
       const statements = await this.d.store.listEvent(receivable.promoterId, eventId);
       const basis = statements
         .filter((s) => receivable.pg === null || s.pg === receivable.pg)
         .sort((a, b) => b.grossAmount - a.grossAmount)[0];
-      if (!basis) throw new SettlementProblem('guarantee-basis-unavailable', 422, '보증 한도를 계산할 정산서가 없습니다');
+      if (!basis) throw new SettlementProblem('guarantee-basis-unavailable');
       const limit = Math.floor((Math.max(0, basis.grossAmount) * contract.guaranteeRateBp) / 10_000);
-      if (limit <= 0) throw new SettlementProblem('guarantee-capacity-exhausted', 409, '계약 보증 한도가 없습니다');
+      if (limit <= 0) throw new SettlementProblem('guarantee-capacity-exhausted', { detail: '계약 보증 한도가 없습니다' });
       const moves = await this.d.store.listReceivableMovesForReceivable(receivableId);
       const already = moves.reduce((sum, m) => sum + m.amount, 0);
       const take = Math.min(receivable.remaining, Math.max(0, limit - already));
-      if (take <= 0) throw new SettlementProblem('guarantee-capacity-exhausted', 409, '계약 보증 한도를 모두 썼습니다');
+      if (take <= 0) throw new SettlementProblem('guarantee-capacity-exhausted');
       await this.d.reauth.verify(input.reauthToken, { sessionId: input.sessionId, act: 'APPROVAL' });
       const collection: GuaranteeCollectionRecord = {
         collectionId: uuidv7(this.d.clock),
@@ -215,9 +215,9 @@ export class Receivables {
     input: ReceivableActionInput & { amount?: number },
   ): Promise<{ action: ReceivableActionRecord; receivable: ReceivableRecord }> {
     const key = input.idempotencyKey.trim();
-    if (key === '' || key.length > 128) throw new SettlementProblem('invalid-query', 400, '멱등 키가 필요합니다');
+    if (key === '' || key.length > 128) throw new SettlementProblem('invalid-query', { detail: '멱등 키가 필요합니다' });
     const reason = input.reason.trim();
-    if (reason === '' || reason.length > 2_000) throw new SettlementProblem('invalid-receivable-action', 422, '사유는 1~2,000자여야 합니다');
+    if (reason === '' || reason.length > 2_000) throw new SettlementProblem('invalid-receivable-action', { detail: '사유는 1~2,000자여야 합니다' });
     const existing = await this.d.store.findReceivableAction(key);
     if (existing) return this.#replayedReceivableAction(existing, { receivableId, kind, amount: input.amount });
     const receivable = await this.d.store.findReceivable(receivableId);
@@ -246,7 +246,7 @@ export class Receivables {
       nextStatus,
       updatedAt: now,
     });
-    if (!applied) throw new SettlementProblem('receivable-action-conflict', 409, '다른 요청이 먼저 미수금을 바꿨습니다');
+    if (!applied) throw new SettlementProblem('receivable-action-conflict');
     return applied;
   }
 
@@ -258,7 +258,7 @@ export class Receivables {
     const current = await this.d.store.findReceivable(existing.receivableId);
     if (!current) throw notFound();
     const same = existing.receivableId === requested.receivableId && existing.kind === requested.kind && (requested.kind !== 'COLLECTED' || existing.amount === requested.amount);
-    if (!same) throw new SettlementProblem('idempotency-key-reused', 422, '같은 멱등 키에 다른 요청을 보냈습니다');
+    if (!same) throw new SettlementProblem('idempotency-key-reused', { detail: '같은 멱등 키에 다른 요청을 보냈습니다' });
     return { action: existing, receivable: current };
   }
 }

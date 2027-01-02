@@ -14,7 +14,7 @@ export class CreateNote {
 
   async run(c: { ownerAccountId: string; title: string; once: RequestOnce }): Promise<Note> {
     const r = createNote(uuidv7(this.clock), c.ownerAccountId, c.title);
-    if (!r.ok) throw new ProblemError({ type: 'note-title-invalid', status: 422, title: '메모 제목이 규칙에 맞지 않습니다', extensions: { reason: r.reason } });
+    if (!r.ok) throw new ProblemError({ type: 'invalid-command', detail: '메모 제목이 규칙에 맞지 않습니다', extensions: { reason: r.reason } });
     return this.notes.createOnce(r.note, c.once);
   }
 }

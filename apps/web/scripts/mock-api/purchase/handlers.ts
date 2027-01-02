@@ -2,7 +2,7 @@
 // 서명이 필요한 경로는 서명 확인이 강제 실패보다 먼저다(ADR-0634 결정 2)
 import { http, HttpResponse, type PathParams } from 'msw';
 import type { Feature } from '../shared/feature.ts';
-import { answeringRejections, problemsFrom, unauthorized } from '../shared/problem.ts';
+import { answeringRejections, plainProblem, problemsFrom, unauthorized } from '../shared/problem.ts';
 import { createHolds, type PriceOf } from './holds.ts';
 import { createOrders, type Payment, type PurchasedOrder } from './orders.ts';
 import type { PurchaseSessions } from './signature.ts';
@@ -31,38 +31,37 @@ const FROZEN_LEFT_S = 240;
 const CONSENT_VERSION = '2026-10-30';
 
 const problem = problemsFrom({
-  'admission-token-invalid': [401, '입장 토큰이 유효하지 않습니다'],
-  'auto-assign-not-supported': [400, '자동 배정을 아직 쓸 수 없습니다'],
-  'booking-restricted': [403, '예매가 제한되어 있습니다'],
-  'consent-required': [422, '동의가 필요합니다'],
-  'consent-version-outdated': [422, '동의 문안이 바뀌었습니다'],
-  'contact-required': [422, '연락처를 등록해 주세요'],
-  'hold-already-extended': [409, '이미 연장한 홀드입니다'],
-  'hold-already-ordered': [409, '이미 주문을 만들었습니다'],
-  'hold-in-payment': [409, '결제가 진행 중인 홀드입니다'],
-  'hold-not-found': [404, '홀드를 찾을 수 없습니다'],
-  'idempotency-key-reused': [422, '같은 키로 다른 요청을 보냈습니다'],
-  'identity-verification-required': [403, '본인확인이 필요합니다'],
-  internal: [503, '잠시 후 다시 시도해 주세요', 1],
-  'invalid-request': [400, '요청 값이 맞지 않습니다'],
-  'manual-selection-required': [409, '희망 조건에 맞는 좌석이 없습니다'],
-  'new-payment-paused': [503, '새 결제를 잠시 멈췄습니다', 5],
-  'not-found': [404, '찾을 수 없습니다'],
-  'order-expired': [409, '주문이 끝났습니다'],
-  'payment-already-accepted': [409, '이미 접수했습니다'],
-  'payment-attempt-mismatch': [409, '결제 시도가 맞지 않습니다'],
-  'payment-attempts-exceeded': [409, '결제 시도 횟수를 넘었습니다'],
-  'payment-not-accepted': [409, '결제를 접수하지 않았습니다'],
-  'pg-unavailable': [503, '잠시 후 다시 시도해 주세요', 2],
-  'purchase-limit-exceeded': [422, '구매 한도를 넘었습니다'],
-  'purchase-seq-reused': [401, '이미 쓴 요청 번호입니다'],
-  'purchase-session-ended': [401, '예매 시간이 끝났습니다'],
-  'purchase-signature-invalid': [401, '요청 서명을 확인하지 못했습니다'],
-  'sale-ended': [410, '판매가 끝났습니다'],
-  'sale-paused': [423, '판매가 잠시 멈췄습니다'],
-  'seat-already-held': [409, '이미 선택된 좌석입니다'],
-  'seat-recently-released': [409, '방금 놓은 좌석입니다'],
-  'seat-store-unavailable': [503, '잠시 후 다시 시도해 주세요', 1],
+  'admission-token-invalid': null,
+  'auto-assign-not-supported': null,
+  'booking-restricted': null,
+  'consent-required': null,
+  'consent-version-outdated': null,
+  'contact-required': null,
+  'hold-already-extended': null,
+  'hold-already-ordered': null,
+  'hold-in-payment': null,
+  'hold-not-found': null,
+  'idempotency-key-reused': null,
+  'identity-verification-required': null,
+  'invalid-request': null,
+  'manual-selection-required': null,
+  'new-payment-paused': 5,
+  'not-found': null,
+  'order-expired': null,
+  'payment-already-accepted': null,
+  'payment-attempt-mismatch': null,
+  'payment-attempts-exceeded': null,
+  'payment-not-accepted': null,
+  'pg-unavailable': 2,
+  'purchase-limit-exceeded': null,
+  'purchase-seq-reused': null,
+  'purchase-session-ended': null,
+  'purchase-signature-invalid': null,
+  'sale-ended': null,
+  'sale-paused': null,
+  'seat-already-held': null,
+  'seat-recently-released': null,
+  'seat-store-unavailable': 1,
 });
 
 /** 화면 상태를 보려고 일부러 내는 실패(옵션 값 → 오류 이름) */
@@ -71,6 +70,8 @@ type Failures = Record<string, string | undefined>;
 const AUTH_FAILURES: Failures = { 'session-ended': 'purchase-session-ended', 'signature-invalid': 'purchase-signature-invalid', 'admission-invalid': 'admission-token-invalid', 'seq-reused': 'purchase-seq-reused' };
 const HOLD_FAILURES: Failures = { ...AUTH_FAILURES, limit: 'purchase-limit-exceeded', paused: 'sale-paused', ended: 'sale-ended', down: 'seat-store-unavailable' };
 const HOLD_ACTION_FAILURES: Failures = { ...AUTH_FAILURES, gone: 'hold-not-found', 'in-payment': 'hold-in-payment', down: 'seat-store-unavailable' };
+/** internal은 이름 없는 500이다(예상하지 못한 오류) */
+const answerFailure = (name: string) => (name === 'internal' ? plainProblem(500, 'Internal Server Error') : problem(name));
 const ORDER_FAILURES: Failures = { ...AUTH_FAILURES, restricted: 'booking-restricted', 'other-tab': 'hold-already-ordered', paused: 'sale-paused', 'sale-ended': 'sale-ended', down: 'internal' };
 const PAYMENT_FAILURES: Failures = { expired: 'order-expired', down: 'pg-unavailable', exceeded: 'payment-attempts-exceeded', accepted: 'payment-already-accepted' };
 const ACCEPTANCE_FAILURES: Failures = { mismatch: 'invalid-request', already: 'payment-already-accepted', attempt: 'payment-attempt-mismatch', expired: 'order-expired', down: 'internal' };
@@ -115,7 +116,7 @@ export function createPurchaseMock({ now, options, sessions, webOrigin, accountP
       if (token && body?.auto) sessions.open(token, body.clientEphemeralPublicKey);
 
       const failure = sessions.verify({ token, seq: Number(request.headers.get('x-purchase-seq')), mac: request.headers.get('x-purchase-mac') ?? '', method: request.method, pathAndQuery: pathname + search, body: bytes });
-      if (failure) return problem(failure);
+      if (failure) return answerFailure(failure);
       if (body === undefined) return problem('invalid-request');
       return run({ params, request, body, rawBody, idempotencyKey: request.headers.get('idempotency-key') ?? '' });
     });
@@ -139,19 +140,19 @@ export function createPurchaseMock({ now, options, sessions, webOrigin, accountP
 
     http.delete<{ holdId: string }>('/v1/holds/:holdId', signed(({ params }) => {
       const failure = HOLD_ACTION_FAILURES[options.holdAction];
-      if (failure) return problem(failure);
+      if (failure) return answerFailure(failure);
       holds.release(params.holdId);
       return new HttpResponse(null, { status: 204 });
     })),
 
     http.post<{ holdId: string }>('/v1/holds/:holdId/extension', signed(({ params }) => {
       const failure = options.holdAction === 'already' ? 'hold-already-extended' : HOLD_ACTION_FAILURES[options.holdAction];
-      return failure ? problem(failure) : HttpResponse.json(holds.extend(params.holdId));
+      return failure ? answerFailure(failure) : HttpResponse.json(holds.extend(params.holdId));
     })),
 
     http.patch<{ holdId: string }>('/v1/holds/:holdId/seats', signed(({ params, body }) => {
       const failure = options.holdAction === 'already' ? 'hold-in-payment' : HOLD_ACTION_FAILURES[options.holdAction];
-      if (failure) return problem(failure);
+      if (failure) return answerFailure(failure);
       const add = listOf(body?.add);
       const remove = listOf(body?.remove);
       if (add.length + remove.length === 0 || add.some((seatId) => remove.includes(seatId))) return problem('invalid-request');
@@ -172,7 +173,7 @@ export function createPurchaseMock({ now, options, sessions, webOrigin, accountP
     if (options.hold === 'race') return problem('seat-already-held', { suggestedSeats: ['A-5-5', 'A-5-6'] });
     if (options.hold === 'recent') return problem('seat-recently-released', { recentlyReleasedSeats: seatIds, reholdAvailableAt: new Date(now() + MINUTE / 2).toISOString() });
     const failure = HOLD_FAILURES[options.hold];
-    return failure ? problem(failure) : undefined;
+    return failure ? answerFailure(failure) : undefined;
   }
 
   const orderHandlers = [
@@ -196,7 +197,7 @@ export function createPurchaseMock({ now, options, sessions, webOrigin, accountP
       const { order, holdId, eventId } = orders.recordOf(orderId);
       if (options.payments === 'paused') return problem('new-payment-paused', { holdRemainingSeconds: FROZEN_LEFT_S });
       const failure = PAYMENT_FAILURES[options.payments];
-      if (failure) return problem(failure);
+      if (failure) return answerFailure(failure);
 
       const attemptId = orders.startAttempt(orderId, idempotencyKey, rawBody);
       const returnTo = new URL(request.url).searchParams.get('webOrigin') ?? webOrigin;
@@ -218,7 +219,7 @@ export function createPurchaseMock({ now, options, sessions, webOrigin, accountP
       const payment: Payment = body ?? {};
       orders.assertAcceptable(orderId, payment);
       const failure = ACCEPTANCE_FAILURES[options.accept];
-      if (failure) return problem(failure);
+      if (failure) return answerFailure(failure);
       orders.accept(orderId, payment);
       return HttpResponse.json({ orderId, status: 'ACCEPTED' }, { status: 202 });
     })),

@@ -152,7 +152,7 @@ describe('열림 판정(ADR-0009 결정 2)', () => {
 
   test('FND100_업무거절은_실패로세지않는다(4xx_Problem과_gRPC업무코드)', async () => {
     const b = breaker();
-    const notFound = () => Promise.reject(new ProblemError({ type: 'hold-not-found', status: 404, title: '없음' }));
+    const notFound = () => Promise.reject(new ProblemError({ type: 'hold-not-found', detail: '없음' }));
     const grpcNotFound = () => Promise.reject(grpcError(5));
     await calls(b, 15, 15, notFound);
     await calls(b, 15, 15, grpcNotFound);
@@ -162,9 +162,9 @@ describe('열림 판정(ADR-0009 결정 2)', () => {
   test('FND100_실패분류_서버오류_시간초과_연결실패는_실패고_업무거절은아니다', () => {
     for (const code of [2, 4, 8, 13, 14, 15]) expect(isBreakerFailure(grpcError(code))).toBe(true);
     for (const code of [1, 3, 5, 6, 7, 9, 10, 11, 12, 16]) expect(isBreakerFailure(grpcError(code))).toBe(false);
-    expect(isBreakerFailure(new ProblemError({ type: 'server-busy', status: 429, title: 'x' }))).toBe(true);
-    expect(isBreakerFailure(new ProblemError({ type: 'upstream', status: 502, title: 'x' }))).toBe(true);
-    expect(isBreakerFailure(new ProblemError({ type: 'not-mine', status: 409, title: 'x' }))).toBe(false);
+    expect(isBreakerFailure(new ProblemError({ type: 'server-busy', detail: 'x' }))).toBe(true);
+    expect(isBreakerFailure(new ProblemError({ type: 'payment-failed', detail: 'x' }))).toBe(true);
+    expect(isBreakerFailure(new ProblemError({ type: 'sale-paused', detail: 'x' }))).toBe(false);
     expect(isBreakerFailure(Object.assign(new Error('t'), { name: 'TimeoutError' }))).toBe(true);
     expect(isBreakerFailure(new Error('socket hang up'))).toBe(true);
   });
@@ -176,7 +176,7 @@ describe('열림 판정(ADR-0009 결정 2)', () => {
   });
 
   test('IR-08_업무거절은_판정창의_호출수에_넣지않는다(비동기·동기던지기)', async () => {
-    const rejected = () => Promise.reject(new ProblemError({ type: 'edge-flag-rejected', status: 404, title: '거절' }));
+    const rejected = () => Promise.reject(new ProblemError({ type: 'hold-not-found', detail: '거절' }));
     const b = breaker({ minCalls: 3 });
     await calls(b, 10, 10, rejected);
     expect(b.state).toBe('closed');
@@ -186,7 +186,7 @@ describe('열림 판정(ADR-0009 결정 2)', () => {
 
     const c = breaker({ dependency: 'sync-reject-svc', minCalls: 3 });
     for (let i = 0; i < 10; i += 1) {
-      const err = new ProblemError({ type: 'not-mine', status: 409, title: '거절' });
+      const err = new ProblemError({ type: 'sale-paused', detail: '거절' });
       await expect(
         c.run(() => {
           throw err;

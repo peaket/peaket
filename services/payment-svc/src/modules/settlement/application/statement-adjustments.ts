@@ -1,5 +1,5 @@
 // 수기 조정: 등록·적용·닫기(settlement §4.3, ADR-0368 결정 7·8·9). 승인 ID를 믿지 않고 ops 승인 기록과 대조한 뒤에만 적용한다.
-import { uuidv7 } from '@peaket/platform';
+import { uuidv7, type ProblemType } from '@peaket/platform';
 import {
   ADJUSTMENT_PENDING_TTL_MS,
   type AdjustmentRecord,
@@ -33,13 +33,13 @@ const STALE_ADJUSTMENT_LIMIT = 100;
 
 /** 조정 적용 때 ops 승인 기록과 조정 행 대조(ADR-0368 결정 8). 어긋나면 409이고 아무것도 바꾸지 않는다 */
 const adjustmentFactsOf = (f: VerifiedAdjustmentApproval, a: AdjustmentRecord): void => {
-  const mismatch = (type: string, title: string) => new SettlementProblem(type, 409, title);
-  if (f.kind !== 'SETTLEMENT_ADJUSTMENT' || f.approvalId !== a.approvalId) throw mismatch('settlement-adjustment-approval-kind-mismatch', '수기 조정 승인 업무가 아닙니다');
-  if (f.targetRef !== a.statementId) throw mismatch('settlement-adjustment-approval-target-mismatch', '다른 정산서의 승인 업무입니다');
-  if (f.amount !== a.amount) throw mismatch('settlement-adjustment-approval-amount-mismatch', '승인한 조정 금액과 조정 행이 다릅니다');
-  if (f.reasonCode !== a.reasonCode) throw mismatch('settlement-adjustment-approval-reason-mismatch', '승인한 사유 코드와 조정 행이 다릅니다');
-  if (f.requestedBy !== a.requestedBy) throw mismatch('settlement-adjustment-approval-requester-mismatch', '승인 업무의 요청자와 조정 행의 요청자가 다릅니다');
-  if (f.status !== 'APPROVED' && f.status !== 'EXECUTING') throw mismatch('settlement-adjustment-approval-not-approved', '승인되지 않은 조정입니다');
+  const mismatch = (type: ProblemType, detail?: string) => new SettlementProblem(type, { detail });
+  if (f.kind !== 'SETTLEMENT_ADJUSTMENT' || f.approvalId !== a.approvalId) throw mismatch('settlement-adjustment-approval-kind-mismatch');
+  if (f.targetRef !== a.statementId) throw mismatch('settlement-adjustment-approval-target-mismatch');
+  if (f.amount !== a.amount) throw mismatch('settlement-adjustment-approval-amount-mismatch');
+  if (f.reasonCode !== a.reasonCode) throw mismatch('settlement-adjustment-approval-reason-mismatch');
+  if (f.requestedBy !== a.requestedBy) throw mismatch('settlement-adjustment-approval-requester-mismatch');
+  if (f.status !== 'APPROVED' && f.status !== 'EXECUTING') throw mismatch('settlement-adjustment-approval-not-approved');
   if (f.requiredApprovals !== 2) throw mismatch('settlement-adjustment-approval-quorum', '2인 승인이 아닙니다');
   const approvers = f.approvals.filter((id) => typeof id === 'string' && id !== '');
   if (approvers.length === 0 || approvers.includes(f.requestedBy)) throw mismatch('settlement-adjustment-approval-quorum', '요청자와 다른 승인자가 없습니다');
@@ -48,9 +48,9 @@ const adjustmentFactsOf = (f: VerifiedAdjustmentApproval, a: AdjustmentRecord): 
 
 /** 조정과 이의의 짝이 맞는가. 이의 인정 조정은 그 이의가 열린 이의 중 정산서에만, 이의 없는 조정은 이의 중이 아닌 정산서에만 적용한다. 아무것도 쓰지 않는다 */
 const assertAdjustmentDispute = (a: AdjustmentRecord, s: StatementRecord, dispute: DisputeRecord | undefined): void => {
-  if (a.disputeId !== null && (s.status !== 'DISPUTED' || !dispute || dispute.result !== null)) throw new SettlementProblem('settlement-adjustment-dispute-not-open', 409, '그 이의가 이미 닫혔거나 정산서가 이의 중이 아닙니다');
+  if (a.disputeId !== null && (s.status !== 'DISPUTED' || !dispute || dispute.result !== null)) throw new SettlementProblem('settlement-adjustment-dispute-not-open', { detail: '그 이의가 이미 닫혔거나 정산서가 이의 중이 아닙니다' });
   // §4.3 '검사', J-T36 ②, 리뷰 RV-07
-  if (a.disputeId === null && s.status === 'DISPUTED') throw new SettlementProblem('settlement-adjustment-not-allowed', 409, '이의 중인 정산서에는 이의 없는 조정을 적용하지 않습니다');
+  if (a.disputeId === null && s.status === 'DISPUTED') throw new SettlementProblem('settlement-adjustment-not-allowed', { detail: '이의 중인 정산서에는 이의 없는 조정을 적용하지 않습니다' });
 };
 
 export type StatementAdjustmentsDeps = Pick<SettlementDeps, 'store' | 'clock' | 'adjustmentApprovals' | 'holidays'>;
@@ -70,11 +70,11 @@ export class StatementAdjustments {
    */
   async requestAdjustment(statementId: string, req: AdjustmentRequest): Promise<{ adjustment: AdjustmentView; created: boolean }> {
     return guard(async () => {
-      if (!SETTLEMENT_ID.test(req.approvalId)) throw new SettlementProblem('invalid-body', 400, '승인 업무 ID가 맞지 않습니다');
-      if (!SETTLEMENT_ID.test(req.requestedBy)) throw new SettlementProblem('invalid-body', 400, '요청자가 맞지 않습니다');
+      if (!SETTLEMENT_ID.test(req.approvalId)) throw new SettlementProblem('invalid-body', { detail: '승인 업무 ID가 맞지 않습니다' });
+      if (!SETTLEMENT_ID.test(req.requestedBy)) throw new SettlementProblem('invalid-body', { detail: '요청자가 맞지 않습니다' });
       const existing = await this.d.store.findAdjustmentByApproval(req.approvalId);
       if (existing) {
-        if (!sameAdjustmentRequest(existing, statementId, req)) throw new SettlementProblem('settlement-adjustment-approval-reused', 409, '이 승인 업무 ID는 다른 조정에 이미 썼습니다');
+        if (!sameAdjustmentRequest(existing, statementId, req)) throw new SettlementProblem('settlement-adjustment-approval-reused');
         return { adjustment: adjustmentView(existing), created: false };
       }
       const s = await this.d.store.findStatementById(statementId);
@@ -95,8 +95,8 @@ export class StatementAdjustments {
         appliedAt: null,
       };
       const out = await this.d.store.insertAdjustment(record);
-      if (out === 'pending') throw new SettlementProblem('settlement-adjustment-pending', 409, '적용 전 조정이 이미 있습니다');
-      if (!out.created && !sameAdjustmentRequest(out.record, statementId, req)) throw new SettlementProblem('settlement-adjustment-approval-reused', 409, '이 승인 업무 ID는 다른 조정에 이미 썼습니다');
+      if (out === 'pending') throw new SettlementProblem('settlement-adjustment-pending');
+      if (!out.created && !sameAdjustmentRequest(out.record, statementId, req)) throw new SettlementProblem('settlement-adjustment-approval-reused');
       return { adjustment: adjustmentView(out.record), created: out.created };
     });
   }
@@ -114,7 +114,7 @@ export class StatementAdjustments {
       const s = await this.d.store.findStatementById(a.statementId);
       if (!s) throw notFound();
       if (a.status === 'APPLIED') return { adjustment: adjustmentView(a), statement: statementView(s) };
-      if (a.status === 'VOID') throw new SettlementProblem('settlement-adjustment-void', 409, '반려·만료된 조정입니다');
+      if (a.status === 'VOID') throw new SettlementProblem('settlement-adjustment-void');
       assertAdjustable(s.status, s.payoutBatchId);
       const dispute = a.disputeId !== null ? (await this.d.store.listDisputes(s.statementId)).find((d) => d.disputeId === a.disputeId) : undefined;
       assertAdjustmentDispute(a, s, dispute);
@@ -156,15 +156,15 @@ export class StatementAdjustments {
 
   /** ops 승인 기록을 읽어 조정 행과 대조한 값. 확인하지 못하면 503, 없거나 어긋나면 409다 */
   async #verifiedAdjustmentApproval(approvalId: string, a: AdjustmentRecord): Promise<VerifiedAdjustmentApproval> {
-    if (!this.d.adjustmentApprovals) throw new SettlementProblem('dependency-unavailable', 503, '조정 승인 기록을 확인할 수 없습니다');
+    if (!this.d.adjustmentApprovals) throw new SettlementProblem('dependency-unavailable', { detail: '조정 승인 기록을 확인할 수 없습니다' });
     let facts: VerifiedAdjustmentApproval | undefined;
     try {
       facts = await this.d.adjustmentApprovals.verify(approvalId);
     } catch (e) {
       // 확인기가 SettlementProblem 밖의 오류를 던져도 돈 경로는 503으로 닫는다(지급 묶음 승인과 같다)
-      throw e instanceof SettlementProblem ? e : new SettlementProblem('dependency-unavailable', 503, '조정 승인 기록을 확인하지 못했습니다');
+      throw e instanceof SettlementProblem ? e : new SettlementProblem('dependency-unavailable', { detail: '조정 승인 기록을 확인하지 못했습니다' });
     }
-    if (!facts) throw new SettlementProblem('settlement-adjustment-approval-missing', 409, 'ops-svc에서 승인 업무를 찾지 못했습니다');
+    if (!facts) throw new SettlementProblem('settlement-adjustment-approval-missing', { detail: 'ops-svc에서 승인 업무를 찾지 못했습니다' });
     adjustmentFactsOf(facts, a);
     return facts;
   }
@@ -176,11 +176,11 @@ export class StatementAdjustments {
       const a = await this.d.store.findAdjustmentByApproval(approvalId);
       if (!a) throw notFound();
       if (a.status === 'VOID') return adjustmentView(a);
-      if (a.status === 'APPLIED') throw new SettlementProblem('settlement-adjustment-applied', 409, '이미 적용한 조정입니다');
+      if (a.status === 'APPLIED') throw new SettlementProblem('settlement-adjustment-applied');
       if (!(await this.d.store.voidAdjustment(approvalId, this.#now()))) {
         const latest = await this.d.store.findAdjustmentByApproval(approvalId);
         if (latest?.status === 'VOID') return adjustmentView(latest);
-        throw new SettlementProblem('settlement-adjustment-applied', 409, '이미 적용한 조정입니다');
+        throw new SettlementProblem('settlement-adjustment-applied');
       }
       return adjustmentView({ ...a, status: 'VOID' });
     });

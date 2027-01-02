@@ -19,9 +19,9 @@ export class OrderTrailsController {
     try {
       trail = await this.trails.find(orderRef);
     } catch {
-      throw new ProblemError({ type: 'order-trail-unavailable', status: 503, title: '주문 이력을 지금 읽지 못했습니다' });
+      throw new ProblemError({ type: 'order-trail-unavailable' });
     }
-    if (!trail) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+    if (!trail) throw new ProblemError({ type: 'not-found' });
     return trail;
   }
 }

@@ -7,7 +7,7 @@
 
 export type HttpPart = 'querystring' | 'params' | 'headers';
 export type JsonSchema = Record<string, unknown>;
-export type CoerceResult = { ok: true; value: Record<string, unknown> } | { ok: false; reason: string };
+export type CoerceResult = { ok: true; value: Record<string, unknown> } | { ok: false; reason: string; /** 겹친 칸의 계약 이름. 계약에 없는 이름이면 없다 */ name?: string };
 
 const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 const JSON_INTEGER = /^-?(?:0|[1-9]\d*)$/;
@@ -118,8 +118,8 @@ export function httpValueCoercer(schema: JsonSchema, part: HttpPart, options: Co
       const key = byLower.get(part === 'headers' ? name.toLowerCase() : name);
       if (Array.isArray(value)) {
         // 쿼리의 같은 이름 겹침은 형과 관계없이 거절한다. 머리의 배열(set-cookie 등)은 스키마 밖이면 그대로 둔다
-        if (part !== 'headers') return { ok: false, reason: `겹친 매개변수: ${name}` };
-        if (key !== undefined) return { ok: false, reason: `겹친 머리: ${name}` };
+        if (part !== 'headers') return { ok: false, reason: '겹친 매개변수', ...(key !== undefined ? { name: key } : {}) };
+        if (key !== undefined) return { ok: false, reason: '겹친 머리', name: key };
         if (!options.pickSchemaKeys) out[name] = value;
         continue;
       }

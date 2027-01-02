@@ -17,7 +17,7 @@ function harness() {
   const execution = {
     preflight: async () => {
       asked.push('preflight');
-      throw new ProblemError({ type: 'pg-check-unavailable', status: 503, title: '결제사 배정을 확인할 수 없습니다' });
+      throw new ProblemError({ type: 'pg-check-unavailable', detail: '결제사 배정을 확인할 수 없습니다' });
     },
   };
   return { asked, decide: new DecideCommand(store as never, execution as never) };

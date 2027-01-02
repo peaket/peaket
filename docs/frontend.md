@@ -1506,7 +1506,7 @@ sequenceDiagram
 | `sold-out`(410 엣지 정적 응답, ADR-0081) | `queue.soldOut` | 12번 |
 | 429·503 + `Retry-After` | `common.retryAfter` | 1번 |
 
-- 이름 붙은 `type`의 정본 목록은 openapi `x-peaket-problem-types`다(2026-11-05, BAS-040, docs/api/guidelines.md §2). 423은 `sale-paused`, 대기표 만료 410은 `queue-ticket-expired`, 이미 대기 중 409는 `already-waiting`이다. 목록에 없는 오류(`about:blank`)는 `copyKeyOf`가 상태 코드로 키를 고른다(429·503 + `Retry-After`는 `common.retryAfter`).
+- 이름 붙은 `type`의 정본 목록은 openapi `x-peaket-problem-types`다(2026-11-05, BAS-040, docs/api/guidelines.md §2). 423은 `sale-paused`, 대기표 만료 410은 `queue-ticket-expired`, 이미 대기 중 409는 `already-waiting`이다. 목록에 없는 오류(`about:blank`)는 `copyKeyOf`가 상태 코드로 키를 고른다(429·503 + `Retry-After`는 `common.retryAfter`). 요청 검사 실패(400 `validation-failed`)의 `errors`는 `@peaket/api-client/field-errors`의 `refusedFields`로 화면 칸에 잇고, 글은 화면의 것을 쓴다. 화면은 `title`·`detail`의 글자로 가르지 않는다(ADR-0723 결정 6).
 - 빠진 번역 키는 CI가 0으로 막는다(FE-T19).
 
 ### 5.13 다기기·반응형

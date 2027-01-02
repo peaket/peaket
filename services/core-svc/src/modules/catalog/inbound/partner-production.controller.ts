@@ -111,8 +111,8 @@ export function toProductionInput(b: z.output<typeof PartnerProductionBody>): Pr
     return a.artistId !== undefined ? { artistId: a.artistId.toLowerCase() } : { name: a.name as string };
   });
   const ids = artists.flatMap((a) => ('artistId' in a ? [a.artistId] : []));
-  if (new Set(ids).size !== ids.length) throw new RequestValidationError('같은 artistId를 두 번 썼다');
-  if (b.seatmap?.layoutVersion) throw new RequestValidationError('첫 좌석맵의 layoutVersion은 0이다');
+  if (new Set(ids).size !== ids.length) throw new RequestValidationError('같은 artistId를 두 번 썼다', [{ pointer: '#/artists', code: 'duplicate' }]);
+  if (b.seatmap?.layoutVersion) throw new RequestValidationError('첫 좌석맵의 layoutVersion은 0이다', [{ pointer: '#/seatmap/layoutVersion', code: 'range' }]);
   const aliases = b.aliases ?? [];
   if (new Set(aliases).size !== aliases.length) throw new RequestValidationError('다른 이름이 겹친다');
   return {
@@ -150,7 +150,7 @@ export function toProductionPatch(b: PatchBody): ProductionPatch {
     return a.artistId !== undefined ? { artistId: a.artistId.toLowerCase() } : { name: a.name as string };
   });
   const ids = (artists ?? []).flatMap((a) => ('artistId' in a ? [a.artistId] : []));
-  if (new Set(ids).size !== ids.length) throw new RequestValidationError('같은 artistId를 두 번 썼다');
+  if (new Set(ids).size !== ids.length) throw new RequestValidationError('같은 artistId를 두 번 썼다', [{ pointer: '#/artists', code: 'duplicate' }]);
   assertStorable([b.title, b.kopisFields?.producer ?? undefined, b.kopisFields?.notice ?? undefined, b.ageRating ?? undefined, b.newPlace?.name, b.newPlace?.address, ...(artists ?? []).map((a) => ('name' in a ? a.name : undefined)), ...(b.aliases ?? [])]);
   return {
     ...(b.title !== undefined ? { title: b.title } : {}),
@@ -168,7 +168,7 @@ export function toProductionPatch(b: PatchBody): ProductionPatch {
 
 /** 파트너 역할의 테넌트. identity가 파트너 세션에는 늘 채운다. 없으면 권한을 확인하지 못한 것으로 닫는다(503 authz-unavailable, authz-matrix §3.1) */
 export function tenantOf(me: Principal): string {
-  if (!me.tenantId) throw new ProblemError({ type: 'authz-unavailable', status: 503, title: '권한을 확인하지 못했습니다', retryAfterSeconds: 1 });
+  if (!me.tenantId) throw new ProblemError({ type: 'authz-unavailable', retryAfterSeconds: 1 });
   return me.tenantId;
 }
 

@@ -152,7 +152,7 @@ describe('검사 순서(결정 1)', () => {
     }
   });
 
-  test('FND080_키가맞고모양이틀리면_about_blank_400이다', async () => {
+  test('FND080_키가맞고모양이틀리면_validation-failed_400이다', async () => {
     for (const url of paths) {
       for (const [headers, payload] of [
         [holdHeaders, '{"seatIds":1}'],
@@ -160,7 +160,7 @@ describe('검사 순서(결정 1)', () => {
         [holdHeaders, '{"seatIds":"A-1"}'],
       ] as const) {
         const r = await call({ method: 'POST', url, headers, payload });
-        expect({ url, status: r.statusCode, type: json(r).type }).toEqual({ url, status: 400, type: 'about:blank' });
+        expect({ url, status: r.statusCode, type: json(r).type }).toEqual({ url, status: 400, type: `${PROBLEM_TYPE_BASE}validation-failed` });
       }
     }
   });

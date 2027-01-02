@@ -81,7 +81,7 @@ describe('진입 경로', () => {
   test('[ASVS v5.0.0-15.3.3] 진입_본문의_정하지않은칸은_400이다(계약처럼닫힌본문, BAS-040)', async () => {
     const id = await event({ openBatch: false });
     const r = await enter(id, entryBody(id, { zzz: 1 }));
-    expect({ status: r.statusCode, type: JSON.parse(r.payload).type }).toEqual({ status: 400, type: 'about:blank' });
+    expect({ status: r.statusCode, type: JSON.parse(r.payload).type }).toEqual({ status: 400, type: 'https://peaket.example/problems/validation-failed' });
   });
 
   test('I-T7_구매권한(ticket:buy)이나pid가없는팬은_403이다', async () => {

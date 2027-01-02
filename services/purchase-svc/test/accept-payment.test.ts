@@ -315,7 +315,7 @@ describe('PT45 멱등(커밋된 기록 읽기와 트랜잭션 안의 재생)', (
   });
 
   test('PT45_③_트랜잭션이 던지는 409 idempotency-request-in-progress는 그대로 던지고, 첫 접수가 커밋된 뒤 다시 보내면 처음 202다', async () => {
-    const inProgress = new ProblemError({ type: 'idempotency-request-in-progress', status: 409, title: '같은 요청을 아직 처리하고 있습니다', retryAfterSeconds: 1, normalBranch: true });
+    const inProgress = new ProblemError({ type: 'idempotency-request-in-progress', retryAfterSeconds: 1, normalBranch: true });
     fx.outcome = inProgress;
     await expect(run()).rejects.toBe(inProgress);
     fx.reset();
@@ -324,7 +324,7 @@ describe('PT45 멱등(커밋된 기록 읽기와 트랜잭션 안의 재생)', (
   });
 
   test('PT45_②_트랜잭션이 던지는 422 idempotency-key-reused도 그대로 던진다', async () => {
-    const reused = new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
+    const reused = new ProblemError({ type: 'idempotency-key-reused' });
     fx.outcome = reused;
     await expect(run()).rejects.toBe(reused);
   });

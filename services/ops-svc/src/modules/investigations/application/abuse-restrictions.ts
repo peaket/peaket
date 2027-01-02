@@ -11,10 +11,10 @@
 //   집행 사본·화면용 사본은 그 계정의 효력 제한(남은 FRAUD 제한 등)을 계정의 가장 큰 판으로 싣는다.
 // - Done의 차례: 건 해결(이미 해결됐으면 그대로) → 승인 DONE(비교 뒤 바꾸기, 한 번만) → 커밋 뒤 화면용 사본·실행 실패 건 닫기(한 번만, 실패는 경고만).
 //   건 해결이 실패하면 승인은 EXECUTING에 남아 다음 마무리가 다시 한다.
+import { ProblemError } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import type { ApprovalReauthVerifier, OpsActor } from '../../payouts/index.js';
 import { addBusinessDays, weekendOnlyCalendar, type AbuseConfirmations, type ApprovalFailureCases, type BusinessCalendar } from '../../cases/index.js';
-import { bareProblem } from './bare-problem.js';
 import {
   ABUSE_APPEAL_DAYS,
   ABUSE_APPROVAL_BUSINESS_DAYS,
@@ -116,15 +116,15 @@ export class AbuseRestrictions {
 
   /** 사유 ABUSE 제한의 소명(core support → ops 내부). 계정 → 끝남 → 기한 차례로 대조하고, 기한 안이면 풀기 승인 업무를 하나 만든다 */
   async receiveAppeal(row: RestrictionRowOfApproval, body: { appealId: string; accountId: string; submittedAt: string }): Promise<{ result: string }> {
-    if (row.accountId !== body.accountId) throw bareProblem('not-found', 404, '소명 대상을 찾을 수 없습니다');
+    if (row.accountId !== body.accountId) throw new ProblemError({ type: 'not-found', detail: '소명 대상을 찾을 수 없습니다' });
     const at = Date.parse(body.submittedAt);
-    if (!Number.isFinite(at)) throw bareProblem('invalid-time', 400, '접수 시각이 올바르지 않습니다');
+    if (!Number.isFinite(at)) throw new ProblemError({ type: 'invalid-time', detail: '접수 시각이 올바르지 않습니다' });
     // 소명 건의 병합 막기가 이 계정을 싣는다(ADR-0415 결정 2). 적지 못하면 접수하지 않는다
     if (this.d.appealAccounts) {
       try {
         await this.d.appealAccounts.linkAppealAccount({ appealId: body.appealId, accountId: body.accountId, nowMs: this.d.now(), source: { kind: 'RESTRICTION_APPROVAL', ref: bookingRestrictionApprovalId('APPEAL', body.appealId) } });
       } catch {
-        throw bareProblem('dependency-unavailable', 503, '소명 계정 기록을 남기지 못했습니다');
+        throw new ProblemError({ type: 'dependency-unavailable', detail: '소명 계정 기록을 남기지 못했습니다' });
       }
     }
     if (row.status !== 'ACTIVE' || row.untilMs <= at) return { result: 'INVALID' };
@@ -175,7 +175,7 @@ export class AbuseRestrictions {
   async get(approvalId: string, actor: OpsActor): Promise<Record<string, unknown>> {
     const r = await this.d.approvals.get(approvalId);
     // 볼 수 없는 사람에게는 없는 업무와 같은 답을 준다(openapi getOpsApprovalRequest)
-    if (!r || (actor.role !== APPROVER_ROLE && r.requestedBy !== actor.accountId)) throw bareProblem('not-found', 404, '승인 업무를 찾을 수 없습니다');
+    if (!r || (actor.role !== APPROVER_ROLE && r.requestedBy !== actor.accountId)) throw new ProblemError({ type: 'not-found', detail: '승인 업무를 찾을 수 없습니다' });
     const view = this.view(r, actor);
     return r.reasonCode === 'APPEAL' && actor.role === APPROVER_ROLE ? { ...view, restrictionAppeal: await this.#appealText(r, actor) } : view;
   }
@@ -219,28 +219,28 @@ export class AbuseRestrictions {
 
   /** 현장 확인 건을 넘긴 사람은 그 표시를 스스로 승인·반려하지 못한다(ADR-0532 결정 5) */
   #assertNotRequester(r: BookingRestrictionApproval, actor: OpsActor): void {
-    if (r.requestedBy === actor.accountId) throw bareProblem('approval-self-not-allowed', 403, '요청자는 승인할 수 없습니다');
+    if (r.requestedBy === actor.accountId) throw new ProblemError({ type: 'approval-self-not-allowed' });
   }
 
   /** 만료 시각이 지났으면 EXPIRED로 닫고 409(건은 열린 채 둔다, ADR-0422 결정 4) */
   async #assertOpen(r: BookingRestrictionApproval, ifMatch: string | undefined, nowMs: number): Promise<void> {
     if (ifMatch !== undefined) {
       const raw = ifMatch.replace(/^W\//, '').replaceAll('"', '').trim();
-      if (raw !== String(r.version)) throw bareProblem('precondition-failed', 412, '다른 사람이 먼저 바꿨습니다');
+      if (raw !== String(r.version)) throw new ProblemError({ type: 'precondition-failed', detail: '다른 사람이 먼저 바꿨습니다' });
     }
     if ((r.status === 'PENDING_APPROVAL' || r.status === 'FAILED') && nowMs >= r.dueAtMs) {
       await this.d.approvals.setStatus({ approvalId: r.approvalId, status: 'EXPIRED', from: ['PENDING_APPROVAL', 'FAILED'], closeReason: 'DEADLINE_PASSED', nowMs });
-      throw bareProblem('approval-not-pending', 409, '승인 기한이 지났습니다');
+      throw new ProblemError({ type: 'approval-not-pending', detail: '승인 기한이 지났습니다' });
     }
-    if (r.status !== 'PENDING_APPROVAL' && r.status !== 'FAILED') throw bareProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
+    if (r.status !== 'PENDING_APPROVAL' && r.status !== 'FAILED') throw new ProblemError({ type: 'approval-not-pending' });
   }
 
   async approve(approvalId: string, actor: OpsActor, reauthToken: string | undefined, reason: string | undefined, ifMatch: string | undefined): Promise<Record<string, unknown>> {
     const nowMs = this.d.now();
     const r = await this.d.approvals.get(approvalId);
-    if (!r) throw bareProblem('not-found', 404, '승인 업무를 찾을 수 없습니다');
+    if (!r) throw new ProblemError({ type: 'not-found', detail: '승인 업무를 찾을 수 없습니다' });
     await this.#assertOpen(r, ifMatch, nowMs);
-    if (actor.role !== APPROVER_ROLE) throw bareProblem('approval-role-required', 403, 'cs_lead만 예매 제한을 확인할 수 있습니다');
+    if (actor.role !== APPROVER_ROLE) throw new ProblemError({ type: 'approval-role-required', detail: 'cs_lead만 예매 제한을 확인할 수 있습니다' });
     this.#assertNotRequester(r, actor);
     await this.#assertReauthenticated(actor, reauthToken);
     await this.#run(r, actor.accountId, reason?.trim() || null, nowMs);
@@ -253,32 +253,32 @@ export class AbuseRestrictions {
    */
   async liftDirectly(i: { restrictionId: string; reason: string; actor: OpsActor; reauthToken: string | undefined }): Promise<'LIFTED' | 'APPLYING'> {
     const { restrictionId, actor } = i;
-    if (actor.role !== APPROVER_ROLE) throw bareProblem('approval-role-required', 403, 'cs_lead만 예매 제한을 풀 수 있습니다');
+    if (actor.role !== APPROVER_ROLE) throw new ProblemError({ type: 'approval-role-required', detail: 'cs_lead만 예매 제한을 풀 수 있습니다' });
     await this.#assertReauthenticated(actor, i.reauthToken);
     const nowMs = this.d.now();
     const row = await this.d.rows.restrictionOf(restrictionId);
-    if (!row) throw bareProblem('not-found', 404, '예매 제한을 찾을 수 없습니다');
-    if (row.reasonCode !== ABUSE_RESTRICTION_REASON_CODE) throw bareProblem('booking-restriction-needs-case', 409, '부정 예매로 건 제한은 조사 사건에서 풉니다');
+    if (!row) throw new ProblemError({ type: 'not-found', detail: '예매 제한을 찾을 수 없습니다' });
+    if (row.reasonCode !== ABUSE_RESTRICTION_REASON_CODE) throw new ProblemError({ type: 'booking-restriction-needs-case' });
     const approvalId = bookingRestrictionApprovalId('DIRECT_LIFT', restrictionId);
     // 앞서 풀다 실패한 업무가 있으면 그것을 이어서 한다(제한은 이미 풀림으로 적혔을 수 있다)
     const isRetry = (await this.d.approvals.get(approvalId))?.status === 'FAILED';
-    if (!isRetry && (row.status !== 'ACTIVE' || row.untilMs <= nowMs)) throw bareProblem('booking-restriction-ended', 409, '이미 끝난 예매 제한입니다');
+    if (!isRetry && (row.status !== 'ACTIVE' || row.untilMs <= nowMs)) throw new ProblemError({ type: 'booking-restriction-ended' });
     await this.#request('DIRECT_LIFT', restrictionId, row.accountId, i.reason.trim(), nowMs, { requestedBy: actor.accountId, requesterRole: APPROVER_ROLE });
     await this.#run((await this.d.approvals.get(approvalId))!, actor.accountId, i.reason.trim(), nowMs);
     const status = (await this.d.approvals.get(approvalId))!.status;
-    if (status === 'FAILED') throw bareProblem('dependency-unavailable', 503, '예매 제한을 지금 풀지 못했습니다');
+    if (status === 'FAILED') throw new ProblemError({ type: 'dependency-unavailable', detail: '예매 제한을 지금 풀지 못했습니다' });
     return status === 'DONE' ? 'LIFTED' : 'APPLYING';
   }
 
   async #assertReauthenticated(actor: OpsActor, token: string | undefined): Promise<void> {
-    if (!this.d.reauth || !token) throw bareProblem('reauth-required', 403, '재인증이 필요합니다');
+    if (!this.d.reauth || !token) throw new ProblemError({ type: 'reauth-required', detail: '재인증이 필요합니다' });
     let verified: { accountId: string };
     try {
       verified = await this.d.reauth.verify(token, { sessionId: actor.sessionId ?? '', act: 'APPROVAL' });
     } catch {
-      throw bareProblem('reauth-required', 403, '재인증이 필요합니다');
+      throw new ProblemError({ type: 'reauth-required', detail: '재인증이 필요합니다' });
     }
-    if (verified.accountId !== actor.accountId) throw bareProblem('reauth-required', 403, '재인증이 필요합니다');
+    if (verified.accountId !== actor.accountId) throw new ProblemError({ type: 'reauth-required', detail: '재인증이 필요합니다' });
   }
 
   /** 업무를 잡아 실행하고 결과를 상태로 적는다 */
@@ -291,7 +291,7 @@ export class AbuseRestrictions {
       executionDueAtMs: addBusinessDays(this.#calendar, nowMs, EXECUTION_BUSINESS_DAYS),
       nowMs,
     });
-    if (!claimed) throw bareProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
+    if (!claimed) throw new ProblemError({ type: 'approval-not-pending' });
     const outcome = await this.#execute(r, approverId, nowMs);
     if (outcome.kind === 'noop') {
       await this.#finish(r, { approverId, reason: decision, nowMs, applied: undefined, note: outcome.note });
@@ -308,16 +308,16 @@ export class AbuseRestrictions {
   async reject(approvalId: string, actor: OpsActor, reason: string, ifMatch: string | undefined): Promise<Record<string, unknown>> {
     const nowMs = this.d.now();
     const r = await this.d.approvals.get(approvalId);
-    if (!r) throw bareProblem('not-found', 404, '승인 업무를 찾을 수 없습니다');
+    if (!r) throw new ProblemError({ type: 'not-found', detail: '승인 업무를 찾을 수 없습니다' });
     await this.#assertOpen(r, ifMatch, nowMs);
     // 반려도 승인 역할(cs_lead)만 한다. openapi 반려 경로는 commander도 받지만 이 종류의 승인 역할이 아니다(ADR-0422 결정 4)
-    if (actor.role !== APPROVER_ROLE) throw bareProblem('approval-role-required', 403, 'cs_lead만 예매 제한 확인을 반려할 수 있습니다');
+    if (actor.role !== APPROVER_ROLE) throw new ProblemError({ type: 'approval-role-required', detail: 'cs_lead만 예매 제한 확인을 반려할 수 있습니다' });
     this.#assertNotRequester(r, actor);
     // openapi createOpsApprovalRequestRejection: 앞뒤 공백을 빼면 비는 사유는 400 invalid-body
     const text = reason.trim();
-    if (text === '') throw bareProblem('invalid-body', 400, '반려 사유를 적어 주세요');
+    if (text === '') throw new ProblemError({ type: 'invalid-body', detail: '반려 사유를 적어 주세요' });
     if (!(await this.d.approvals.setStatus({ approvalId, status: 'REJECTED', from: ['PENDING_APPROVAL', 'FAILED'], approverId: actor.accountId, closeReason: text, nowMs }))) {
-      throw bareProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
+      throw new ProblemError({ type: 'approval-not-pending' });
     }
     try {
       await this.#resolveCase(r, NOTES[r.reasonCode].rejected, nowMs);

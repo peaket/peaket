@@ -25,19 +25,19 @@ import {
 } from '../domain/home-layout.js';
 import type { HomeLayoutDeps, HomeLayoutPublishIssue } from '../domain/ports.js';
 
-const preconditionRequired = (): ProblemError => new ProblemError({ type: 'precondition-required', status: 428, title: '고칠 판(If-Match)을 보내 주세요' });
-const preconditionFailed = (): ProblemError => new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
-const invalidBody = (reason: string): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail: reason });
+const preconditionRequired = (): ProblemError => new ProblemError({ type: 'precondition-required' });
+const preconditionFailed = (): ProblemError => new ProblemError({ type: 'precondition-failed' });
+const invalidBody = (reason: string): ProblemError => new ProblemError({ type: 'invalid-body', detail: reason });
 const invalidPeriod = (ref: string): ProblemError =>
-  new ProblemError({ type: 'home-layout-invalid-period', status: 422, title: '노출 끝은 시작 뒤여야 합니다', detail: ref });
+  new ProblemError({ type: 'home-layout-invalid-period', detail: ref });
 const productionNotApproved = (productionId: string): ProblemError =>
-  new ProblemError({ type: 'home-layout-production-not-approved', status: 422, title: '판매 승인된 공연만 넣을 수 있습니다', detail: productionId });
+  new ProblemError({ type: 'home-layout-production-not-approved', detail: productionId });
 const imageUnknown = (ref: string): ProblemError =>
-  new ProblemError({ type: 'home-banner-image-unknown', status: 422, title: '먼저 올린 배너 이미지만 쓸 수 있습니다', detail: ref });
+  new ProblemError({ type: 'home-banner-image-unknown', detail: ref });
 const invalidContent = (): ProblemError =>
-  new ProblemError({ type: 'home-layout-invalid-content', status: 422, title: '홈 구성이 규칙에 맞지 않습니다' });
+  new ProblemError({ type: 'home-layout-invalid-content' });
 const publishUnavailable = (): ProblemError =>
-  new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', detail: 'home-layout-publish-unavailable', retryAfterSeconds: 5 });
+  new ProblemError({ type: 'dependency-unavailable', detail: 'home-layout-publish-unavailable', retryAfterSeconds: 5 });
 
 export class HomeLayout {
   constructor(private readonly d: HomeLayoutDeps) {}

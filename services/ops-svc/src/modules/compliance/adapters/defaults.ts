@@ -4,11 +4,11 @@ import { ProblemError } from '@peaket/platform';
 import type { AuthorityDataCounter, AuthorityExtractor, ComplianceDocumentBlobs, ComplianceDocumentDisposer, ComplianceDocumentScanner, ComplianceReauth } from '../domain/ports.js';
 
 const storageUnavailable = () =>
-  new ProblemError({ type: 'compliance-document-storage-unavailable', status: 503, title: '법정 원본 저장소를 쓸 수 없습니다', retryAfterSeconds: 5 });
+  new ProblemError({ type: 'compliance-document-storage-unavailable', retryAfterSeconds: 5 });
 
 export class UnavailableComplianceReauth implements ComplianceReauth {
   async verify(): Promise<never> {
-    throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    throw new ProblemError({ type: 'reauth-required' });
   }
 }
 

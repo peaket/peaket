@@ -1022,7 +1022,7 @@ export class DrizzleSettlementStore implements SettlementStore {
             })
             .where(and(eq(payoutBatch.id, record.batchId), eq(payoutBatch.status, 'PREPARED')))
             .returning({ id: payoutBatch.id });
-          if (promoted.length === 0) throw new SettlementProblem('payout-batch-exists', 409, '이미 지급 묶음이 있습니다');
+          if (promoted.length === 0) throw new SettlementProblem('payout-batch-exists');
         }
         const events: SettlementEventValue[] = [];
         for (const u of input.statementUpdates) {
@@ -1032,7 +1032,7 @@ export class DrizzleSettlementStore implements SettlementStore {
             .set({ status: u.status, holdReason: u.holdReason, offsetAmount: u.offsetAmount, payoutAmount: u.payoutAmount, updatedAt: u.updatedAt })
             .where(and(eq(settlementStatement.id, u.statementId), inArray(settlementStatement.status, [...(u.from ?? ['CONFIRMED'])]), isNull(settlementStatement.payoutBatchId)))
             .returning({ id: settlementStatement.id });
-          if (changed.length === 0) throw new SettlementProblem('payout-batch-statement-conflict', 409, '정산서 상태가 다른 처리와 겹쳤습니다');
+          if (changed.length === 0) throw new SettlementProblem('payout-batch-statement-conflict', { detail: '정산서 상태가 다른 처리와 겹쳤습니다' });
           if (u.audits && u.audits.length > 0) await tx.insert(settlementStatementAudit).values(u.audits.map(auditValues));
           if (u.events) events.push(...u.events);
         }
@@ -1063,14 +1063,14 @@ export class DrizzleSettlementStore implements SettlementStore {
             .set({ payoutBatchId: record.batchId, updatedAt: record.updatedAt })
             .where(and(inArray(settlementStatement.id, [...input.statementIds]), eq(settlementStatement.status, 'CONFIRMED'), isNull(settlementStatement.payoutBatchId)))
             .returning({ id: settlementStatement.id });
-          if (updated.length !== input.statementIds.length) throw new SettlementProblem('payout-batch-statement-conflict', 409, '확정 정산서가 아닌 건이 지급 묶음에 섞였습니다');
+          if (updated.length !== input.statementIds.length) throw new SettlementProblem('payout-batch-statement-conflict');
         }
         events.push(...(input.events ?? []));
         await writeOutbox(tx, this.clock, settlementOutbox(events));
       });
     } catch (e) {
       if (e instanceof SettlementProblem) throw e;
-      if (uniqueViolation(e)) throw new SettlementProblem('payout-batch-exists', 409, '이미 지급 묶음이 있습니다');
+      if (uniqueViolation(e)) throw new SettlementProblem('payout-batch-exists');
       throw e;
     }
   }
@@ -1120,7 +1120,7 @@ export class DrizzleSettlementStore implements SettlementStore {
         return true;
       });
     } catch (e) {
-      if (uniqueViolation(e)) throw new SettlementProblem('payout-approval-reused', 409, '다른 지급 묶음이 이미 쓴 승인 업무입니다');
+      if (uniqueViolation(e)) throw new SettlementProblem('payout-approval-reused');
       throw e;
     }
   }
@@ -1151,7 +1151,7 @@ export class DrizzleSettlementStore implements SettlementStore {
         .returning({ id: payoutBatch.id });
       if (updated.length === 0) return false;
       const payouts = await tx.select({ id: payout.id }).from(payout).where(eq(payout.batchId, batch.batchId)).limit(1);
-      if (payouts.length > 0) throw new SettlementProblem('payout-batch-not-expellable', 409, '지급 건이 있는 묶음은 풀 수 없습니다');
+      if (payouts.length > 0) throw new SettlementProblem('payout-batch-not-expellable', { detail: '지급 건이 있는 묶음은 풀 수 없습니다' });
       if (statementIds.length > 0) {
         // 정산서 상태는 CONFIRMED 그대로 두고 결속만 풀며 지급일은 다음 영업일로 미룬다(ADR-0369 결정 14 ①)
         await tx.update(settlementStatement).set({ payoutBatchId: null, payoutDate: postponedPayoutDate, updatedAt: batch.updatedAt }).where(and(inArray(settlementStatement.id, [...statementIds]), eq(settlementStatement.payoutBatchId, batch.batchId)));
@@ -1606,7 +1606,7 @@ export class DrizzleSettlementStore implements SettlementStore {
 
   async listReceivables(filter: ReceivableFilter): Promise<ReceivablePage> {
     const cursor = filter.cursor === undefined ? undefined : decodeReceivableCursor(filter.cursor);
-    if (filter.cursor !== undefined && cursor === null) throw new SettlementProblem('invalid-query', 400, '미수금 목록 커서가 맞지 않습니다');
+    if (filter.cursor !== undefined && cursor === null) throw new SettlementProblem('invalid-query', { detail: '미수금 목록 커서가 맞지 않습니다' });
     const conditions = [];
     if (filter.promoterId) conditions.push(eq(partnerReceivable.promoterId, filter.promoterId));
     if (filter.pg) conditions.push(eq(partnerReceivable.pg, filter.pg));
@@ -1790,9 +1790,9 @@ export class DrizzleSettlementStore implements SettlementStore {
     await this.db.transaction(async (tx) => {
       const locked = await tx.execute(sql`select id, remaining, status from partner_receivable where id = ${input.collection.receivableId} for update`);
       const row = (locked.rows as { id: string; remaining: number | string; status: string }[])[0];
-      if (!row) throw new SettlementProblem('guarantee-not-open', 409, '열린 미수금이 아닙니다');
+      if (!row) throw new SettlementProblem('guarantee-not-open');
       if (Number(row.remaining) !== input.receivable.remaining + input.move.amount) {
-        throw new SettlementProblem('guarantee-conflict', 409, '미수금 잔액이 다른 처리와 겹쳤습니다');
+        throw new SettlementProblem('guarantee-conflict');
       }
       await tx.insert(guaranteeCollection).values({
         id: input.collection.collectionId,

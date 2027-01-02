@@ -212,7 +212,6 @@ export {
 } from './domain/abuse-restriction.js';
 export { MemoryBookingRestrictionApprovals } from './adapters/memory-booking-restriction-approvals.js';
 export { DrizzleBookingRestrictionApprovals } from './adapters/db/drizzle-booking-restriction-approvals.js';
-export { BareProblemError, bareProblem } from './application/bare-problem.js';
 export {
   ACTION_APPROVAL_BUSINESS_DAYS,
   CANCEL_NOTICE_LEADS_MS,

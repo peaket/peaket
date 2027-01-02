@@ -27,18 +27,18 @@ const SAFE_NEXT = /^(?!.*%(?:2[fF]%2[fF]|5[cC]))\/(?!\/)[^\\\u0000-\u001f\u007f]
 const EXPIRED_FAN_COOKIES = ['__Secure-peaket_at=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict', '__Secure-peaket_rt=; Path=/v1/identity/access-tokens; Max-Age=0; Secure; HttpOnly; SameSite=Strict'];
 
 const problem = problemsFrom({
-  'already-verified': [409, '이미 본인확인을 마친 계정입니다'],
-  'duplicate-account': [409, '이미 다른 계정에서 본인확인한 분입니다. 그 계정으로 로그인해 주세요'],
-  'identity-verification-required': [403, '휴대폰 본인확인을 먼저 해 주세요'],
-  'next-invalid': [400, '돌아갈 주소가 같은 출처 경로가 아닙니다'],
-  'nickname-invalid': [400, '닉네임 꼴이 맞지 않습니다'],
-  'nickname-taken': [409, '이미 사용 중인 닉네임입니다'],
-  'provider-down': [503, '지금은 본인확인을 할 수 없습니다', 30],
-  'purpose-not-supported': [400, '아직 받지 않는 본인확인 목적입니다'],
-  'refresh-token-invalid': [401, '다시 로그인해 주세요'],
-  'signup-already-completed': [409, '이미 가입을 마친 계정입니다'],
-  'under-14': [403, '만 14세 미만은 피켓을 이용할 수 없습니다'],
-  'verification-not-found': [404, '본인확인 건을 찾을 수 없습니다'],
+  'already-verified': null,
+  'duplicate-account': null,
+  'identity-verification-required': null,
+  'next-invalid': null,
+  'nickname-invalid': null,
+  'nickname-taken': null,
+  'provider-down': 30,
+  'purpose-not-supported': null,
+  'refresh-token-invalid': null,
+  'signup-already-completed': null,
+  'under-14': null,
+  'verification-not-found': null,
 });
 
 type Deps = { now: () => number; options: IdentityOptions; accounts: Accounts; idvUrl: string; idvSecret: Uint8Array };

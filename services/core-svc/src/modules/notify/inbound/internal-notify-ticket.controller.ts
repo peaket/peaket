@@ -31,11 +31,11 @@ export class InternalNotifyTicketController {
   @ContractRouteSchema({ responses: { 202: TicketKeyNoticeResponse } })
   async receive(@Body() body: unknown): Promise<z.output<typeof TicketKeyNoticeResponse>> {
     const parsed = TicketKeyNoticeBody.safeParse(body);
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-notify-event', status: 422, title: '알림 사건이 올바르지 않습니다', detail: '입장 키 알림 모양이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-notify-event', detail: '입장 키 알림 모양이 올바르지 않습니다' });
     try {
       return await this.intake.ticketKeyNotice(parsed.data);
     } catch (e) {
-      if (e instanceof FanNotifyProblem) throw new ProblemError({ type: 'invalid-notify-event', status: 422, title: '알림 사건이 올바르지 않습니다', detail: e.message });
+      if (e instanceof FanNotifyProblem) throw new ProblemError({ type: 'invalid-notify-event', detail: e.message });
       throw e;
     }
   }

@@ -1,10 +1,10 @@
 // 조치 승인자의 재인증·자격·요약 열람 확인과, 자격 없는 시도의 접속기록(F-04-13).
 // 정본: docs/features/forensic-replay.md §6.4·§6.7.4~§6.7.8.
+import { ProblemError } from '@peaket/platform';
 import { approvalDecisionCheck } from '../domain/fraud-action.js';
 import { DAY } from '../domain/fraud-evidence.js';
 import type { FraudCaseRecord } from '../domain/investigation.js';
 import type { FraudApprovalRecord } from '../domain/ports.js';
-import { bareProblem } from './bare-problem.js';
 import type { FraudActionActor, FraudActionsDeps } from './fraud-action-deps.js';
 import { domainRule } from './fraud-action-rules.js';
 
@@ -21,14 +21,14 @@ export class FraudApproverChecks {
   constructor(private readonly d: Pick<FraudActionsDeps, 'approverIdentity' | 'reauth' | 'approvals' | 'access' | 'now'>) {}
 
   async assertReauthenticated(actor: FraudActionActor, reauthToken: string | undefined): Promise<void> {
-    if (!this.d.reauth || !reauthToken) throw bareProblem('reauth-required', 403, '재인증이 필요합니다');
+    if (!this.d.reauth || !reauthToken) throw new ProblemError({ type: 'reauth-required', detail: '재인증이 필요합니다' });
     let verified: { accountId: string };
     try {
       verified = await this.d.reauth.verify(reauthToken, { sessionId: actor.sessionId ?? '', act: 'APPROVAL' });
     } catch {
-      throw bareProblem('reauth-required', 403, '재인증이 필요합니다');
+      throw new ProblemError({ type: 'reauth-required', detail: '재인증이 필요합니다' });
     }
-    if (verified.accountId !== actor.accountId) throw bareProblem('reauth-required', 403, '재인증이 필요합니다');
+    if (verified.accountId !== actor.accountId) throw new ProblemError({ type: 'reauth-required', detail: '재인증이 필요합니다' });
   }
 
   /** 승인할 자격이 없거나 요청자 본인이면 접속기록에 남기고 거절한다 */
@@ -36,7 +36,7 @@ export class FraudApproverChecks {
     const eligible = await this.eligible(actor.accountId, actor.role);
     if (!eligible || actor.accountId === r.requestedBy) {
       await this.denied(actor, r, c, 'FRAUD_ACTION_APPROVE');
-      throw bareProblem('fraud-approver-ineligible', 403, '승인할 수 없는 사람입니다');
+      throw new ProblemError({ type: 'fraud-approver-ineligible', detail: '승인할 수 없는 사람입니다' });
     }
   }
 
@@ -84,20 +84,20 @@ export class FraudApproverChecks {
   }
 
   async #designations(accountId: string): Promise<readonly string[]> {
-    if (!this.d.approverIdentity) throw bareProblem('fraud-approver-ineligible', 403, '승인할 수 없는 사람입니다');
+    if (!this.d.approverIdentity) throw new ProblemError({ type: 'fraud-approver-ineligible', detail: '승인할 수 없는 사람입니다' });
     try {
       return await this.d.approverIdentity.designations(accountId);
     } catch {
-      throw bareProblem('fraud-approver-ineligible', 403, '승인 자격을 확인할 수 없습니다');
+      throw new ProblemError({ type: 'fraud-approver-ineligible', detail: '승인 자격을 확인할 수 없습니다' });
     }
   }
 
   async #recentRevocations(accountId: string): Promise<readonly { kind: string; revokedAtMs: number }[]> {
-    if (!this.d.approverIdentity) throw bareProblem('fraud-approver-ineligible', 403, '승인할 수 없는 사람입니다');
+    if (!this.d.approverIdentity) throw new ProblemError({ type: 'fraud-approver-ineligible', detail: '승인할 수 없는 사람입니다' });
     try {
       return await this.d.approverIdentity.recentlyRevoked(accountId);
     } catch {
-      throw bareProblem('fraud-approver-ineligible', 403, '승인 자격을 확인할 수 없습니다');
+      throw new ProblemError({ type: 'fraud-approver-ineligible', detail: '승인 자격을 확인할 수 없습니다' });
     }
   }
 }

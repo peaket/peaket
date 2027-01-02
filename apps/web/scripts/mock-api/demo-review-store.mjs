@@ -143,8 +143,8 @@ export function createReviewStore({ model, now, startedAt, signedIn, nicknameOf 
     const { p, round } = eventOf(eventId);
     if (createdKeys.has(idempotencyKey)) return view(reviews.get(createdKeys.get(idempotencyKey)));
     const { eligible, reason } = eligibility(p);
-    if (reason === 'ALREADY_WRITTEN') reject('review-already-exists');
-    if (!eligible) reject('review-not-eligible');
+    if (reason === 'ALREADY_WRITTEN') reject('review-already-written');
+    if (!eligible) reject('review-not-purchaser');
     const content = contentOf(body) ?? reject('review-invalid');
     const attended = p.sale === 'ended' ? round.startsAt : model.at(-2, p.hour);
     const r = { reviewId: randomUUID(), key: p.key, eventId: round.eventId, authorDisplay: `${[...nickname][0]}**`, attendedStartsAt: iso(attended), createdAt: iso(now()), edited: false, mine: true, ...content };

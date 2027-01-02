@@ -1,6 +1,7 @@
 // F-04-12 부정 예매 조사 도메인(동결 로컬, LCH-260).
 // 정본: docs/features/forensic-replay.md §6.7.2~§6.7.5, docs/data.md fraud_*.
 // 순수 함수다. 시계·난수를 직접 쓰지 않고 받은 nowMs만 쓴다. 입력을 바꾸지 않는다.
+import { NamedProblem, type ProblemType } from '@peaket/platform/named-problem';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { JOURNEY_STEPS, type StepBaseline } from './step-times.js';
@@ -127,21 +128,13 @@ export interface FraudCaseRecord {
   events: FraudCaseEventRecord[];
 }
 
-export interface InvestigationProblem {
-  readonly type: string;
-  readonly status: number;
-  readonly message?: string;
-}
+/** 조사 규칙의 거절. 받는 층이 ProblemError로 바꾼다 */
+export class InvestigationProblem extends NamedProblem {}
 
-/** 정본에 없는 오류 이름을 만들지 않도록 status와 type만 담는다. 시험은 status를 주로 본다. */
-export const problem = (type: string, status: number, title: string): InvestigationProblem => {
-  const p: { type: string; status: number; message?: string } = { type, status };
-  Object.defineProperty(p, 'message', { value: title, enumerable: false });
-  return p;
-};
+export const problem = (type: ProblemType, detail?: string): InvestigationProblem => new InvestigationProblem(type, { detail });
 
 const assertTime = (name: string, value: number): void => {
-  if (!Number.isFinite(value)) throw problem('invalid-time', 400, `${name}이 유한한 밀리초가 아닙니다`);
+  if (!Number.isFinite(value)) throw problem('invalid-time', `${name}이 유한한 밀리초가 아닙니다`);
 };
 const cloneMember = (m: FraudClusterMemberRecord): FraudClusterMemberRecord => ({ ...m, signals: [...m.signals], ...(m.appealReasonCategories ? { appealReasonCategories: [...m.appealReasonCategories] } : {}) });
 const cloneCase = (c: FraudCaseRecord): FraudCaseRecord => ({
@@ -171,9 +164,9 @@ export function assertAppealDue(o: { nowMs: number; dueAtMs: number; showStartsA
   assertTime('지금', o.nowMs);
   assertTime('소명 기한', o.dueAtMs);
   const entry = o.entryOpensAtMs ?? o.showStartsAtMs;
-  if (o.nowMs >= entry) throw problem('entry-started', 409, '입장이 시작되어 소명을 요청할 수 없습니다');
-  if (o.dueAtMs < o.nowMs + APPEAL_MIN_LEAD_MS) throw problem('appeal-due-too-short', 422, '소명 기한은 지금부터 24시간 이상이어야 합니다');
-  if (o.dueAtMs >= entry) throw problem('appeal-due-after-entry', 422, '소명 기한은 입장 시작 전이어야 합니다');
+  if (o.nowMs >= entry) throw problem('entry-started', '입장이 시작되어 소명을 요청할 수 없습니다');
+  if (o.dueAtMs < o.nowMs + APPEAL_MIN_LEAD_MS) throw problem('appeal-due-too-short');
+  if (o.dueAtMs >= entry) throw problem('appeal-due-after-entry');
 }
 
 export function lockExpiryOf(o: { existingLockExpiresAtMs: number | null; nowMs: number }): number {
@@ -189,13 +182,13 @@ export function rerunDecision(o: {
   last: FraudRunRecord | null;
   nowMs: number;
   sourceExpiresAtMs: number;
-}): { allowed: true; generation: number; attempt: number } | { allowed: false; status: 409 | 410; type: string } {
+}): { allowed: true; generation: number; attempt: number } | { allowed: false; type: ProblemType } {
   assertTime('지금', o.nowMs);
-  if (o.nowMs >= o.sourceExpiresAtMs) return { allowed: false, status: 410, type: 'investigation-source-expired' };
-  if (!o.last) return { allowed: false, status: 409, type: 'fraud-run-not-failed' };
-  if (o.last.status === 'RUNNING') return { allowed: false, status: 409, type: 'fraud-run-in-progress' };
-  if (o.last.status === 'DONE') return { allowed: false, status: 409, type: 'fraud-run-not-failed' };
-  if (autoRetriesLeftOf(o.last) > 0) return { allowed: false, status: 409, type: 'fraud-run-retrying' };
+  if (o.nowMs >= o.sourceExpiresAtMs) return { allowed: false, type: 'investigation-source-expired' };
+  if (!o.last) return { allowed: false, type: 'fraud-run-not-failed' };
+  if (o.last.status === 'RUNNING') return { allowed: false, type: 'fraud-run-in-progress' };
+  if (o.last.status === 'DONE') return { allowed: false, type: 'fraud-run-not-failed' };
+  if (autoRetriesLeftOf(o.last) > 0) return { allowed: false, type: 'fraud-run-retrying' };
   return { allowed: true, generation: o.last.generation, attempt: o.last.attempt + 1 };
 }
 
@@ -208,7 +201,7 @@ export function classifyRunFailure(error: unknown): FraudRunFailure {
 
 export function assertInvestigator(designations: readonly string[]): void {
   if (designations.includes('FRAUD_INVESTIGATOR') && !designations.includes('PSEUDONYM_HANDLER')) return;
-  throw problem('investigator-required', 403, '부정 거래 조사관 지정이 필요합니다');
+  throw problem('investigator-required', '부정 거래 조사관 지정이 필요합니다');
 }
 
 export function addMembers(o: {
@@ -216,13 +209,13 @@ export function addMembers(o: {
   adds: readonly { accountId: string; reason: string }[];
   nowMs: number;
 }): { next: FraudCaseRecord; events: FraudCaseEventRecord[] } {
-  if (o.case.status !== 'INVESTIGATING' && o.case.status !== 'APPEAL_PENDING') throw problem('fraud-case-state', 409, '계정을 더할 수 없는 사건 상태입니다');
+  if (o.case.status !== 'INVESTIGATING' && o.case.status !== 'APPEAL_PENDING') throw problem('fraud-case-state', '계정을 더할 수 없는 사건 상태입니다');
   const next = cloneCase(o.case);
   let seq = nextSeqOf(next);
   const events: FraudCaseEventRecord[] = [];
   for (const add of o.adds) {
     const existing = next.members.find((m) => m.accountId === add.accountId);
-    if (existing && existing.removedAtMs === null) throw problem('member-already-present', 422, '이미 사건에 있는 계정입니다');
+    if (existing && existing.removedAtMs === null) throw problem('member-already-present');
     if (existing) {
       existing.removedAtMs = null;
       existing.addedBy = 'INVESTIGATOR';
@@ -253,14 +246,14 @@ export function removeMembers(o: {
   removals: readonly { accountId: string; reason: string }[];
   nowMs: number;
 }): { next: FraudCaseRecord; lockReleases: string[]; events: FraudCaseEventRecord[] } {
-  if (o.case.status !== 'INVESTIGATING' && o.case.status !== 'APPEAL_PENDING') throw problem('fraud-case-state', 409, '계정을 뺄 수 없는 사건 상태입니다');
+  if (o.case.status !== 'INVESTIGATING' && o.case.status !== 'APPEAL_PENDING') throw problem('fraud-case-state', '계정을 뺄 수 없는 사건 상태입니다');
   const next = cloneCase(o.case);
   let seq = nextSeqOf(next);
   const events: FraudCaseEventRecord[] = [];
   const lockReleases: string[] = [];
   for (const removal of o.removals) {
     const member = next.members.find((m) => m.accountId === removal.accountId && m.removedAtMs === null);
-    if (!member) throw problem('member-not-found', 422, '사건에 없는 계정입니다');
+    if (!member) throw problem('member-not-found');
     member.removedAtMs = o.nowMs;
     lockReleases.push(member.accountId);
     events.push({ seq: seq++, kind: 'MEMBER_REMOVED', actorId: null, note: null, detail: { accountId: member.accountId, reason: removal.reason }, occurredAtMs: o.nowMs });
@@ -291,18 +284,18 @@ export function decideAppeals(o: {
   decisions: readonly { accountId: string; decision: 'ACCEPTED' | 'REJECTED'; reason: string }[];
   nowMs: number;
 }): { next: FraudCaseRecord; lockReleases: string[]; outcomeLabel: 'HUMAN' | null; events: FraudCaseEventRecord[] } {
-  if (o.case.status !== 'APPEAL_PENDING') throw problem('fraud-case-state', 409, '소명을 판단할 수 없는 사건 상태입니다');
+  if (o.case.status !== 'APPEAL_PENDING') throw problem('fraud-case-state', '소명을 판단할 수 없는 사건 상태입니다');
   const next = cloneCase(o.case);
   let seq = nextSeqOf(next);
   const events: FraudCaseEventRecord[] = [];
   const seen = new Set<string>();
   const lockReleases: string[] = [];
   for (const decision of o.decisions) {
-    if (seen.has(decision.accountId)) throw problem('appeal-decision-invalid', 422, '같은 계정을 두 번 판단했습니다');
+    if (seen.has(decision.accountId)) throw problem('appeal-decision-invalid', '같은 계정을 두 번 판단했습니다');
     seen.add(decision.accountId);
     const member = next.members.find((m) => m.accountId === decision.accountId && m.removedAtMs === null);
-    if (!member) throw problem('appeal-decision-invalid', 422, '사건에 없는 계정입니다');
-    if (member.appealResult !== 'SUBMITTED') throw problem('appeal-decision-invalid', 422, '제출한 소명만 판단할 수 있습니다');
+    if (!member) throw problem('appeal-decision-invalid', '사건에 없는 계정입니다');
+    if (member.appealResult !== 'SUBMITTED') throw problem('appeal-decision-invalid', '제출한 소명만 판단할 수 있습니다');
     member.appealResult = decision.decision;
     if (decision.decision === 'ACCEPTED') {
       lockReleases.push(member.accountId);

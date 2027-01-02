@@ -4,7 +4,7 @@
 // - 이미 지운 기록에는 걸 수 없다고 답한다. 탈퇴해 옮겨 둔 기록에는 걸린다.
 // - 누가 무엇을 봤는지 법정 접속기록에 남기고, 남기지 못하면 503으로 닫는다. 까닭 글은 접속기록·감사 기록에 싣지 않는다(사람 이름이 들 수 있다).
 import { createHash } from 'node:crypto';
-import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
+import { PROBLEM_TYPES, ProblemError, uuidv7, type Clock, type ProblemType } from '@peaket/platform';
 import { accessLogRetainUntil, type AdminDataAccessStore, type AuditRecord } from '../../audit/index.js';
 import type { RetentionHoldAlerts, RetentionHoldQuery, RetentionHoldStore, RetentionTargets, RetentionTargetState } from '../domain/ports.js';
 import {
@@ -51,18 +51,18 @@ export const RETENTION_HOLD_OVERDUE_ALERT = 'retention-hold-overdue';
 export const RETENTION_HOLD_STUCK_ALERT = 'retention-hold-stuck';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const problem = (type: string, status: number, title: string, detail?: string): ProblemError =>
-  new ProblemError({ type, status, title, ...(detail ? { detail } : {}), ...(status === 503 ? { retryAfterSeconds: 5 } : {}) });
-const notFound = (): ProblemError => problem('not-found', 404, '찾을 수 없습니다');
-const unavailable = (): ProblemError => problem('retention-hold-unavailable', 503, '보전 표시를 지금 반영하지 못했습니다', '적어 두었고 1분마다 다시 보냅니다. 목록에서 상태를 확인해 주세요');
-const erased = (): ProblemError => problem('retention-hold-target-erased', 409, '이미 지운 기록이라 보전할 수 없습니다');
-const conflict = (detail: string): ProblemError => problem('retention-hold-state-conflict', 409, '지금 상태에서는 할 수 없습니다', detail);
+const problem = (type: ProblemType, detail?: string): ProblemError =>
+  new ProblemError({ type, detail, ...(PROBLEM_TYPES[type].status === 503 ? { retryAfterSeconds: 5 } : {}) });
+const notFound = (): ProblemError => problem('not-found');
+const unavailable = (): ProblemError => problem('retention-hold-unavailable', '적어 두었고 1분마다 다시 보냅니다. 목록에서 상태를 확인해 주세요');
+const erased = (): ProblemError => problem('retention-hold-target-erased');
+const conflict = (detail: string): ProblemError => problem('retention-hold-state-conflict', detail);
 
 export class RetentionHolds {
   constructor(private readonly d: RetentionHoldsDeps) {}
 
   async list(q: Omit<RetentionHoldQuery, 'statuses'> & { readonly statuses?: readonly RetentionHoldStatus[] }, actor: RetentionHoldActor): Promise<{ items: Record<string, unknown>[]; nextCursor: string | null }> {
-    if (q.cursor !== undefined && !UUID.test(q.cursor)) throw problem('invalid-query', 400, '목록 조건이 올바르지 않습니다');
+    if (q.cursor !== undefined && !UUID.test(q.cursor)) throw problem('invalid-query');
     const page = await this.d.store.list({ ...q, statuses: q.statuses && q.statuses.length > 0 ? q.statuses : RETENTION_HOLD_OPEN });
     await this.#recordAccess(actor, page.items.length, { work: 'HOLD_LIST', ...(q.targetKind ? { targetKind: q.targetKind } : {}), ...(q.targetId ? { targetId: q.targetId } : {}) });
     return { items: page.items.map((h) => this.#view(h)), nextCursor: page.nextCursor };
@@ -72,11 +72,11 @@ export class RetentionHolds {
     const documentRef = cleanHoldText(input.documentRef);
     const note = cleanHoldText(input.note);
     const targetRef = input.targetRef.trim();
-    if (!documentRef || !note) throw problem('invalid-body', 400, '요청 본문이 올바르지 않습니다', '근거 문서 번호와 까닭을 적어 주세요');
+    if (!documentRef || !note) throw problem('invalid-body', '근거 문서 번호와 까닭을 적어 주세요');
     const requestHash = createHash('sha256').update(JSON.stringify([input.targetKind, targetRef, input.reason, documentRef, note]), 'utf8').digest('hex');
     const seen = await this.d.store.findByIdempotency(actor.accountId, idempotencyKey);
     if (seen) {
-      if (seen.requestHash !== requestHash) throw problem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
+      if (seen.requestHash !== requestHash) throw problem('idempotency-key-reused');
       return this.#view(await this.#push(seen.hold));
     }
 
@@ -85,7 +85,7 @@ export class RetentionHolds {
       target = await this.d.targets.find(input.targetKind, targetRef);
     } catch {
       // 아직 아무것도 적지 않았다
-      throw problem('retention-hold-unavailable', 503, '기록을 확인하지 못해 보전 표시를 걸지 않았습니다');
+      throw problem('retention-hold-unavailable', '기록을 확인하지 못해 보전 표시를 걸지 않았습니다');
     }
     if (target.state === 'NOT_FOUND' || !target.targetId) throw notFound();
     if (target.state === 'ERASED') throw erased();
@@ -114,7 +114,7 @@ export class RetentionHolds {
       // 같은 키의 요청 둘이 겹쳤으면 먼저 적은 것을 돌려준다
       const twin = await this.d.store.findByIdempotency(actor.accountId, idempotencyKey);
       if (twin && twin.requestHash === requestHash) return this.#view(await this.#push(twin.hold));
-      throw problem('retention-hold-exists', 409, '이 기록에는 이미 보전 표시가 있습니다');
+      throw problem('retention-hold-exists');
     }
     const pushed = await this.#push(hold);
     if (pushed.status === 'REJECTED') throw erased();
@@ -125,7 +125,7 @@ export class RetentionHolds {
   async requestRelease(holdId: string, rawNote: string, actor: RetentionHoldActor): Promise<Record<string, unknown>> {
     const h = await this.#get(holdId);
     const note = cleanHoldText(rawNote);
-    if (!note) throw problem('invalid-body', 400, '요청 본문이 올바르지 않습니다', '푸는 까닭을 적어 주세요');
+    if (!note) throw problem('invalid-body', '푸는 까닭을 적어 주세요');
     if (h.status === 'RELEASE_REQUESTED' && h.releaseRequestedBy === actor.accountId && h.releaseNote === note) return this.#view(h);
     if (h.status !== 'ACTIVE') throw conflict('걸려 있는 표시만 풀기를 요청할 수 있습니다');
     await this.#recordAccess(actor, 1, { work: 'HOLD_RELEASE_REQUEST', holdId });
@@ -135,13 +135,13 @@ export class RetentionHolds {
   /** 풀기를 요청하지 않은 다른 사람이 확인한다. 풀면 기한이 지난 기록은 다음 정비에 지워진다 */
   async confirmRelease(holdId: string, actor: RetentionHoldActor & { readonly sessionId: string }, reauthToken: string | undefined): Promise<Record<string, unknown>> {
     const h = await this.#get(holdId);
-    if (h.releaseRequestedBy === actor.accountId) throw problem('retention-hold-self-release', 403, '풀기를 요청한 사람은 확인할 수 없습니다');
+    if (h.releaseRequestedBy === actor.accountId) throw problem('retention-hold-self-release');
     // 확인을 적은 뒤 서비스에 닿지 못했거나 이미 끝난 요청을 다시 보냈다
     if ((h.status === 'RELEASING' || h.status === 'RELEASED') && h.releaseConfirmedBy === actor.accountId) return this.#view(await this.#push(h));
     if (h.status !== 'RELEASE_REQUESTED') throw conflict('풀기를 요청한 표시만 확인할 수 있습니다');
     // 할 수 있는 확인인지 본 뒤에 쓴다. 토큰은 한 번만 쓸 수 있다
     const verified = await this.d.reauth.verify(reauthToken, { sessionId: actor.sessionId, act: 'APPROVAL' });
-    if (verified.accountId !== actor.accountId || !verified.factors.includes('passkey')) throw problem('reauth-required', 403, '다시 인증해 주세요');
+    if (verified.accountId !== actor.accountId || !verified.factors.includes('passkey')) throw problem('reauth-required');
     await this.#recordAccess(actor, 1, { work: 'HOLD_RELEASE_CONFIRM', holdId });
     return this.#view(await this.#push(await this.#change(h, { status: 'RELEASING', releaseConfirmedBy: actor.accountId }, this.#audit(h, 'RETENTION_HOLD_RELEASE_CONFIRMED', actor))));
   }
@@ -266,7 +266,7 @@ export class RetentionHolds {
   }
 
   async #recordAccess(actor: RetentionHoldActor, targetCount: number, filter: Record<string, unknown>): Promise<void> {
-    const closed = (): ProblemError => problem('retention-hold-access-log-unavailable', 503, '접속기록을 남기지 못해 보전 표시를 다루지 못했습니다');
+    const closed = (): ProblemError => problem('retention-hold-access-log-unavailable');
     if (actor.sourceIp.trim() === '') throw closed();
     const now = this.d.clock.now();
     let result: Awaited<ReturnType<AdminDataAccessStore['record']>>;

@@ -48,6 +48,8 @@ export class RequestLogState implements RequestLog {
   readonly dep = new Map<string, number>();
   /** 오류 도구로 보낸 사건의 ID. 사건에는 추적 ID를 싣지 않으므로 이 값으로 잇는다(ADR-0552) */
   errorEventId?: string;
+  /** 오류 응답의 instance(urn:uuid:…). 손님이 알려 준 값으로 이 줄을 찾는다(ADR-0723 결정 2) */
+  problemInstance?: string;
   forceKeep = false;
 
   constructor(private readonly pseudonymizer: LogPseudonymizer) {}
@@ -140,7 +142,8 @@ export function errorInfoOf(exception: unknown, status: number): ErrorInfo {
   const e = exception instanceof Error ? exception : undefined;
   if (exception instanceof DrizzleQueryError && status >= 500) return queryErrorInfo(exception);
   if (exception instanceof ProblemError) {
-    return status >= 500 && e?.stack ? { type: exception.slug, message: exception.title, stack: e.stack } : { type: exception.slug, message: exception.title };
+    // 5xx는 응답에 detail을 싣지 않으므로 이번에 무슨 일이 있었는지는 여기에만 남는다. 4xx의 detail에는 받은 값이 들 수 있어 제목만 남긴다
+    return status >= 500 ? { type: exception.slug, message: exception.message, ...(exception.stack ? { stack: exception.stack } : {}) } : { type: exception.slug, message: exception.title };
   }
   if (status >= 500) {
     if (!e) return { type: typeof exception, message: String(exception) };
@@ -167,6 +170,8 @@ export interface LineInput {
   error?: ErrorInfo;
   /** 라우터 앞에서 끝난 요청의 오류 사건 ID */
   errorEventId?: string;
+  /** 라우터 앞에서 끝난 요청의 오류 응답 instance */
+  problemInstance?: string;
   state?: RequestLogState;
   policy: RouteLogPolicy;
   /** 요청을 받을 때 정한 표본(서버 span의 peaket.sample.keep과 같다) */
@@ -252,6 +257,8 @@ export class CanonicalLog {
     line.sampleRate = sampleRate;
     const errorEventId = i.errorEventId ?? i.state?.errorEventId;
     if (errorEventId) line.errorEventId = errorEventId;
+    const problemInstance = i.problemInstance ?? i.state?.problemInstance;
+    if (problemInstance) line.problemInstance = problemInstance;
     if (i.error) line.err = i.error;
 
     const status = i.status ?? 0;

@@ -56,11 +56,11 @@ export function isSessionUnauthorized(op: Operation, e: unknown): boolean {
   return id === undefined || !AUTH_ANSWER_OPERATIONS.has(id);
 }
 
-/** 갱신이 일시 장애로 끝났을 때 던지는 오류(401이 아니다. 화면은 '잠시 뒤 다시') */
+/** 갱신이 일시 장애로 끝났을 때 화면이 만들어 던지는 오류(서버 오류 이름이 아니다. 401이 아니라 화면은 '잠시 뒤 다시') */
 export function refreshUnavailableError(): Error & { status: 503; type: string } {
   return Object.assign(new Error('파트너 토큰 갱신이 일시 장애로 끝났다'), {
     status: 503 as const,
-    type: 'https://peaket.example/problems/refresh-unavailable',
+    type: 'refresh-unavailable',
   });
 }
 

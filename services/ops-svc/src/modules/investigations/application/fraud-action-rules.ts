@@ -1,17 +1,18 @@
 // 조치 요청·승인·이의가 함께 쓰는 판단과 오류 바꾸기(F-04-13). 순수 함수다.
 // 정본: docs/features/forensic-replay.md §6.7.4~§6.7.8, docs/features/transfer-refund.md §7.4.
+import { ProblemError } from '@peaket/platform';
 import { undeliveredAppealNotices, undeliveredTargets } from '../domain/appeal-notice.js';
 import type { FraudApprovalStatus } from '../domain/fraud-action.js';
 import type { FraudCaseRecord } from '../domain/investigation.js';
 import { FraudApprovalConflictError, FraudCaseConflictError, type FraudApprovalRecord } from '../domain/ports.js';
-import { asBareProblem, bareProblem } from './bare-problem.js';
+import { toProblemError } from './problem-answer.js';
 
 export const openStatuses: readonly FraudApprovalStatus[] = ['PENDING_APPROVAL', 'EXECUTING', 'FAILED'];
 
 /** 승인 요청 저장이 거절된 까닭을 응답 오류로 바꾼다. 모르는 오류는 그대로다 */
 export function approvalRequestError(e: unknown): unknown {
-  if (e instanceof FraudApprovalConflictError) return bareProblem('approval-already-open', 409, '열린 조치 승인 업무가 있습니다');
-  if (e instanceof FraudCaseConflictError) return bareProblem('precondition-failed', 412, '다른 곳에서 먼저 고쳤습니다');
+  if (e instanceof FraudApprovalConflictError) return new ProblemError({ type: 'approval-already-open' });
+  if (e instanceof FraudCaseConflictError) return new ProblemError({ type: 'precondition-failed', detail: '다른 곳에서 먼저 고쳤습니다' });
   return e;
 }
 
@@ -24,7 +25,7 @@ export function undeliveredOf(r: FraudApprovalRecord, c: FraudCaseRecord, exclud
 
 export function assertNoticesDelivered(missing: readonly string[]): void {
   if (missing.length === 0) return;
-  throw bareProblem('appeal-notice-not-delivered', 409, `소명 요청이 고객에게 전달됐다는 기록이 없어 조치할 수 없습니다(${missing.length}명). 전달되면 기한을 다시 세어 진행합니다`);
+  throw new ProblemError({ type: 'appeal-notice-not-delivered', detail: `소명 요청이 고객에게 전달됐다는 기록이 없어 조치할 수 없습니다(${missing.length}명). 전달되면 기한을 다시 세어 진행합니다` });
 }
 
 /** 도메인 규칙이 던진 오류를 이 묶음의 응답 오류로 바꾼다 */
@@ -32,6 +33,6 @@ export function domainRule<T>(fn: () => T): T {
   try {
     return fn();
   } catch (e) {
-    throw asBareProblem(e);
+    throw toProblemError(e);
   }
 }

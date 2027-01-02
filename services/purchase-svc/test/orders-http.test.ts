@@ -6,10 +6,10 @@ import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { createService, DEADLINE_HEADER, fakeClock, PROBLEM_TYPE_BASE, ProblemError, purchaseMac, purchaseMacInput } from '@peaket/platform';
+import { createService, DEADLINE_HEADER, fakeClock, PROBLEM_TYPE_BASE, ProblemError, purchaseMac, purchaseMacInput, PROBLEM_TYPES } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { type AccountContacts, type CreateOrderRejection, ORDER_PROBLEMS, type OrderHolds, orderResponseOf } from '../src/modules/booking/index.js';
+import { type AccountContacts, type CreateOrderRejection, ORDER_PROBLEMS, type OrderProblemSpec, type OrderHolds, orderResponseOf } from '../src/modules/booking/index.js';
 import { MemoryPurchaseSessions } from '../src/modules/inventory/index.js';
 import { setWriteBulkheadLimit, WRITE_BULKHEAD_DEFAULT_LIMIT } from '../src/write-bulkhead.js';
 import { AcceptFakes } from './accept-cases.js';
@@ -267,13 +267,20 @@ function contractProblemTypes(): Map<string, { status: number; title: string }> 
   return out;
 }
 
+/** 거절마다 나가는 답. 표에 없는 둘은 어느 칸인지 알리지 않는 요청 검사 실패와 이름 없는 500이다 */
+const answerOf = (reason: CreateOrderRejection): { type: string; status: number; title: string; retryAfterSeconds?: number } => {
+  if (reason === 'PRICE_MISSING') return { type: 'about:blank', status: 500, title: 'Internal Server Error' };
+  const spec: OrderProblemSpec = reason === 'BUYER_INVALID' ? { type: 'validation-failed' } : ORDER_PROBLEMS[reason];
+  return { ...spec, ...PROBLEM_TYPES[spec.type], type: problem(spec.type) };
+};
+
 describe('거절 → 문제 상세(ORDER_PROBLEMS 전부)', () => {
   test('FR011_대응표는 거절 까닭 열셋 모두를 덮고, 이름 있는 줄의 status·title은 계약 x-peaket-problem-types와 같다', () => {
-    expect(Object.keys(ORDER_PROBLEMS).sort()).toEqual(Object.keys(REJECTIONS).sort());
+    expect([...Object.keys(ORDER_PROBLEMS), 'BUYER_INVALID', 'PRICE_MISSING'].sort()).toEqual(Object.keys(REJECTIONS).sort());
     const contract = contractProblemTypes();
     for (const [reason, spec] of Object.entries(ORDER_PROBLEMS)) {
-      if (spec.type === 'about:blank') continue;
-      expect({ reason, got: { status: spec.status, title: spec.title } }).toEqual({ reason, got: contract.get(spec.type) });
+      const { status, title } = answerOf(reason as CreateOrderRejection);
+      expect({ reason, got: { status, title } }).toEqual({ reason, got: contract.get(spec.type) });
     }
   });
 
@@ -286,7 +293,7 @@ describe('거절 → 문제 상세(ORDER_PROBLEMS 전부)', () => {
       SEAT_STORE_UNAVAILABLE: [503, 'seat-store-unavailable'],
       CONSENT_REQUIRED: [422, 'consent-required'],
       CONSENT_VERSION_OUTDATED: [422, 'consent-version-outdated'],
-      BUYER_INVALID: [400, 'about:blank'],
+      BUYER_INVALID: [400, 'validation-failed'],
       CONTACT_REQUIRED: [422, 'contact-required'],
       CONTACT_UNAVAILABLE: [503, 'contact-unavailable'],
       IDENTITY_DENIED: [403, 'identity-verification-required'],
@@ -300,7 +307,7 @@ describe('거절 → 문제 상세(ORDER_PROBLEMS 전부)', () => {
       BOOKING_NUMBER_EXHAUSTED: [503, 'booking-number-exhausted'],
       DEADLINE_EXCEEDED: [504, 'deadline-exceeded'],
     };
-    for (const [reason, [status, type]] of Object.entries(want)) expect({ reason, status: ORDER_PROBLEMS[reason as CreateOrderRejection].status, type: ORDER_PROBLEMS[reason as CreateOrderRejection].type }).toEqual({ reason, status, type });
+    for (const [reason, [status, type]] of Object.entries(want)) expect({ reason, ...answerOf(reason as CreateOrderRejection) }).toMatchObject({ reason, status, type: type === 'about:blank' ? type : problem(type) });
     expect(ORDER_PROBLEMS.SEAT_STORE_UNAVAILABLE.retryAfterSeconds).toBe(2);
     expect(ORDER_PROBLEMS.IDENTITY_MISCONFIGURED.retryAfterSeconds).toBe(2);
     expect(ORDER_PROBLEMS.HOLD_ALREADY_ORDERED.normalBranch).toBe(true);
@@ -309,18 +316,15 @@ describe('거절 → 문제 상세(ORDER_PROBLEMS 전부)', () => {
   test.each(Object.keys(REJECTIONS) as CreateOrderRejection[])(
     'PT37_PT45_PT49_PT35_%s → 대응표의 상태 코드·문제 상세(type·title)·Retry-After, application/problem+json, Cache-Control no-store이고 주문이 없다',
     async (reason) => {
-      const spec = ORDER_PROBLEMS[reason];
+      const spec = answerOf(reason);
       const setup = REJECTIONS[reason];
       setup.arrange?.();
       const r = await post(setup.body ? setup.body() : okBody(), setup.headers ? { headers: setup.headers } : {});
       expect(r.statusCode).toBe(spec.status);
       expect(r.headers['content-type']).toMatch(/^application\/problem\+json/);
       expect(r.headers['cache-control']).toBe('no-store');
-      if (spec.type === 'about:blank') {
-        expect(json(r)).toMatchObject({ type: 'about:blank', status: spec.status });
-      } else {
-        expect(json(r)).toMatchObject({ type: problem(spec.type), status: spec.status, title: spec.title });
-      }
+      expect(json(r)).toMatchObject({ type: spec.type, status: spec.status, title: spec.title });
+      expect(json(r)).not.toHaveProperty('errors');
       expect(r.headers['retry-after']).toBe(spec.retryAfterSeconds === undefined ? undefined : String(spec.retryAfterSeconds));
       if (reason !== 'HOLD_ALREADY_ORDERED') expect(fx.created).toHaveLength(0);
       expect(fx.payingCalls).toEqual([]);
@@ -342,11 +346,11 @@ describe('거절 → 문제 상세(ORDER_PROBLEMS 전부)', () => {
     expect(json(r).detail).toBeUndefined();
   });
 
-  test('FR011_예매자 성명·번호에 제어 문자(C0·C1)가 있으면 400(about:blank)이고 주문이 없다 [ASVS v5.0.0-2.2.1]', async () => {
+  test('FR011_예매자 성명·번호에 제어 문자(C0·C1)가 있으면 400(validation-failed)이고 주문이 없다 [ASVS v5.0.0-2.2.1]', async () => {
     for (const buyer of [{ name: '홍\u0000길동', phone: '010-1234-5678' }, { name: '홍길동\u0085', phone: '010-1234-5678' }, { name: '홍길동', phone: '010-1234-5678\n' }]) {
       fx.reset();
       const r = await post(okBody({ buyer }));
-      expect({ buyer, status: r.statusCode, type: json(r).type }).toEqual({ buyer, status: 400, type: 'about:blank' });
+      expect({ buyer, status: r.statusCode, type: json(r).type }).toEqual({ buyer, status: 400, type: 'https://peaket.example/problems/validation-failed' });
       expect(fx.created).toHaveLength(0);
     }
   });
@@ -369,7 +373,7 @@ describe('거절 → 문제 상세(ORDER_PROBLEMS 전부)', () => {
   });
 
   test('PT45_③_쓰기가 던진 409 idempotency-request-in-progress는 그대로 나간다(Retry-After 1)', async () => {
-    fx.outcome = new ProblemError({ type: 'idempotency-request-in-progress', status: 409, title: '같은 요청을 아직 처리하고 있습니다', retryAfterSeconds: 1, normalBranch: true });
+    fx.outcome = new ProblemError({ type: 'idempotency-request-in-progress', retryAfterSeconds: 1, normalBranch: true });
     const r = await post(okBody());
     expect(r.statusCode).toBe(409);
     expect(r.headers['retry-after']).toBe('1');
@@ -455,7 +459,7 @@ describe('플랫폼 가드(쓰임새에 닿기 전)', () => {
     expect(fx.calls).toEqual([]);
   });
 
-  test('FR011_본문 모양이 틀리면 400(about:blank)이고 쓰임새를 부르지 않는다: holdId 없음·글 아님, buyer 없음, 모르는 칸(맨 위·buyer·consents), 동의 형 틀림, 판 모양 틀림(빈칸·33자), JSON 아님 [ASVS v5.0.0-1.3.3]', async () => {
+  test('FR011_본문 모양이 틀리면 400(validation-failed)이고 쓰임새를 부르지 않는다: holdId 없음·글 아님, buyer 없음, 모르는 칸(맨 위·buyer·consents), 동의 형 틀림, 판 모양 틀림(빈칸·33자), JSON 아님 [ASVS v5.0.0-1.3.3]', async () => {
     const good = okBody() as unknown as Record<string, unknown>;
     const bodies: unknown[] = [
       { buyer: good.buyer, consents: good.consents },
@@ -473,7 +477,7 @@ describe('플랫폼 가드(쓰임새에 닿기 전)', () => {
       fx.reset();
       const r = await post(body);
       expect({ body, status: r.statusCode }).toEqual({ body, status: 400 });
-      if (body !== 'not json') expect({ body, type: json(r).type }).toEqual({ body, type: 'about:blank' });
+      if (body !== 'not json') expect({ body, type: json(r).type }).toEqual({ body, type: 'https://peaket.example/problems/validation-failed' });
       expect(fx.calls).toEqual([]);
     }
   });

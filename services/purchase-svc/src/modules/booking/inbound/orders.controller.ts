@@ -15,7 +15,7 @@ import {
   IdempotencyRequest,
   Idempotent,
   type Principal,
-  ProblemError,
+  ProblemError, type ProblemInit,
   PurchaseSigned,
   LogPolicy,
   RequestValidationError,
@@ -83,52 +83,45 @@ export const OrderResponseBody = z.object({
 });
 export type OrderResponse = z.output<typeof OrderResponseBody>;
 
-/** 대응표 한 줄. type이 'about:blank'이면 이름 없는 HTTP 오류(요청 검사 오류·500)로 낸다 */
-export interface OrderProblemSpec {
-  status: number;
-  type: string;
-  title: string;
-  /** Retry-After 머리(초) */
-  retryAfterSeconds?: number;
-  /** 업무상 정상 분기로 센다(오류가 아니라 businessRejections) */
-  normalBranch?: boolean;
-}
+/** 대응표 한 줄: 오류 이름, Retry-After 초, 정상 분기 표시(businessRejections로 센다) */
+export type OrderProblemSpec = Pick<ProblemInit, 'type' | 'retryAfterSeconds' | 'normalBranch'>;
+
+/** 이름 붙은 오류로 내지 않는 거절. 던지는 함수가 요청 검사 실패나 이름 없는 500으로 낸다 */
+type NamelessOrderRejection = 'BUYER_INVALID' | 'PRICE_MISSING';
 
 /** 좌석 Redis를 부르기 전 남은 시간이 5ms [가정] 미만이라 부르지 않은 504(openapi deadline-exceeded, guidelines §5, 리뷰 고침 L4). 주문 생성·결제 접수가 함께 쓴다 */
-const DEADLINE_EXCEEDED_PROBLEM: OrderProblemSpec = { status: 504, type: 'deadline-exceeded', title: '남은 처리 시간이 모자라 요청을 끝내지 못했습니다' };
+const DEADLINE_EXCEEDED_PROBLEM: OrderProblemSpec = { type: 'deadline-exceeded' };
 
 /**
  * 거절 → HTTP 문제 상세 대응표(openapi POST /v1/orders 응답 설명과 x-peaket-problem-types의 status·title).
- * SESSION_NOT_FOUND는 플랫폼 구매 요청 확인의 no_session 거절(platform purchase-auth.ts PURCHASE_REJECTION_PROBLEMS, 공개 면에 없어 다시 적는다)과 같은 본문이다. BUYER_INVALID는 요청 검사 실패와 같은 400(about:blank),
- * PRICE_MISSING은 이름 없는 500이다. 503 둘의 Retry-After는 2초 [가정]이다
+ * SESSION_NOT_FOUND는 플랫폼 구매 요청 확인의 no_session 거절(platform purchase-auth.ts PURCHASE_REJECTION_PROBLEMS, 공개 면에 없어 다시 적는다)과 같은 본문이다. BUYER_INVALID(요청 검사 실패, 어느 칸인지
+ * 알리지 않는다)와 PRICE_MISSING(이름 없는 500)은 이 표에 없고 던지는 함수가 낸다. 503 둘의 Retry-After는 2초 [가정]이다
  */
-export const ORDER_PROBLEMS: Readonly<Record<CreateOrderRejection, OrderProblemSpec>> = {
-  SESSION_NOT_FOUND: { status: 401, type: 'purchase-session-ended', title: '예매 시간이 끝났습니다' },
-  IDEM_REUSED: { status: 422, type: 'idempotency-key-reused', title: '같은 멱등 키를 다른 요청에 썼습니다' },
-  HOLD_NOT_FOUND: { status: 404, type: 'not-found', title: '찾을 수 없습니다' },
-  SALE_ENDED: { status: 410, type: 'sale-ended', title: '판매 시간이 끝났습니다' },
-  SEAT_STORE_UNAVAILABLE: { status: 503, type: 'seat-store-unavailable', title: '좌석 정보를 잠시 쓸 수 없습니다', retryAfterSeconds: 2 },
-  CONSENT_REQUIRED: { status: 422, type: 'consent-required', title: '동의가 필요합니다' },
-  CONSENT_VERSION_OUTDATED: { status: 422, type: 'consent-version-outdated', title: '동의 문안이 바뀌었습니다. 다시 확인해 주세요' },
-  BUYER_INVALID: { status: 400, type: 'about:blank', title: 'Bad Request' },
+export const ORDER_PROBLEMS: Readonly<Record<Exclude<CreateOrderRejection, NamelessOrderRejection>, OrderProblemSpec>> = {
+  SESSION_NOT_FOUND: { type: 'purchase-session-ended' },
+  IDEM_REUSED: { type: 'idempotency-key-reused' },
+  HOLD_NOT_FOUND: { type: 'not-found' },
+  SALE_ENDED: { type: 'sale-ended' },
+  SEAT_STORE_UNAVAILABLE: { type: 'seat-store-unavailable', retryAfterSeconds: 2 },
+  CONSENT_REQUIRED: { type: 'consent-required' },
+  CONSENT_VERSION_OUTDATED: { type: 'consent-version-outdated' },
   // 예매자 번호는 계정에 등록한 휴대폰 번호다(ADR-0503). 없으면 주문서의 [휴대폰 인증]으로 등록한다
-  CONTACT_REQUIRED: { status: 422, type: 'contact-required', title: '연락처를 등록해 주세요' },
-  CONTACT_UNAVAILABLE: { status: 503, type: 'contact-unavailable', title: '연락처를 확인하지 못했습니다', retryAfterSeconds: 2 },
-  IDENTITY_DENIED: { status: 403, type: 'identity-verification-required', title: '휴대폰 본인확인을 먼저 해 주세요' },
+  CONTACT_REQUIRED: { type: 'contact-required' },
+  CONTACT_UNAVAILABLE: { type: 'contact-unavailable', retryAfterSeconds: 2 },
+  IDENTITY_DENIED: { type: 'identity-verification-required' },
   // 탈퇴를 미루는 중인 계정(재확인 답의 withdrawal_pending 참, payment §2 '탈퇴 미룸 409', ADR-0284, PRF-169)
-  WITHDRAWAL_PENDING: { status: 409, type: 'withdrawal-pending', title: '탈퇴 처리 중에는 새 예매를 할 수 없습니다' },
-  IDENTITY_MISCONFIGURED: { status: 503, type: 'dependency-unavailable', title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 2 },
-  BOOKING_RESTRICTED: { status: 403, type: 'booking-restricted', title: '예매가 제한된 계정입니다' },
+  WITHDRAWAL_PENDING: { type: 'withdrawal-pending' },
+  IDENTITY_MISCONFIGURED: { type: 'dependency-unavailable', retryAfterSeconds: 2 },
+  BOOKING_RESTRICTED: { type: 'booking-restricted' },
   // 우선 구매 권리가 없음·남의 것·다른 회차·이미 사용·기한 지남·진행 중 주문 있음(어느 것인지 새지 않는다, GAT-135)
-  PRIORITY_GRANT_INVALID: { status: 409, type: 'priority-grant-in-use', title: '지금 쓸 수 없는 우선 구매 권리입니다', normalBranch: true },
-  PRIORITY_SEAT_ONLY: { status: 409, type: 'priority-seat-only', title: '우선 구매 권리의 좌석만 고를 수 있습니다', normalBranch: true },
-  PRICE_MISSING: { status: 500, type: 'about:blank', title: 'Internal Server Error' },
+  PRIORITY_GRANT_INVALID: { type: 'priority-grant-in-use', normalBranch: true },
+  PRIORITY_SEAT_ONLY: { type: 'priority-seat-only', normalBranch: true },
   // 여러 탭이 같은 홀드로 주문을 겹쳐 보낸 경합이라 정상 분기로 센다(좌석 경합 seat-already-held와 같은 셈)
-  HOLD_ALREADY_ORDERED: { status: 409, type: 'hold-already-ordered', title: '이 좌석으로 만든 주문이 이미 있습니다', normalBranch: true },
+  HOLD_ALREADY_ORDERED: { type: 'hold-already-ordered', normalBranch: true },
   // 좌석 Redis를 부르기 전 남은 시간이 모자랐다(Retry-After 없음, 좌석 홀드 504와 같다, 리뷰 고침 L4)
   DEADLINE_EXCEEDED: DEADLINE_EXCEEDED_PROBLEM,
   // 하루 예매번호 99,999건을 넘어 주문을 닫는다(ADR-0388 결정 1, SEV2)
-  BOOKING_NUMBER_EXHAUSTED: { status: 503, type: 'booking-number-exhausted', title: '오늘 예매번호가 모두 소진되어 주문을 받을 수 없습니다', retryAfterSeconds: 60 },
+  BOOKING_NUMBER_EXHAUSTED: { type: 'booking-number-exhausted', retryAfterSeconds: 60 },
 };
 
 /** OrderView → 201 본문(items의 unitPrice는 price로) */
@@ -146,7 +139,7 @@ export function orderResponseOf(order: OrderView): OrderResponse {
  * 거절을 대응표대로 HTTP 오류로 바꿔 던진다(돌아오지 않는다).
  * - 이름 있는 줄: ProblemError(type·status·title·retryAfterSeconds·normalBranch).
  * - SESSION_NOT_FOUND: reply에 WWW-Authenticate: Cookie realm="peaket"(platform COOKIE_CHALLENGE)을 달고 401 purchase-session-ended ProblemError.
- * - BUYER_INVALID: 플랫폼 RequestValidationError(400 about:blank). 어느 칸이 틀렸는지는 싣지 않는다.
+ * - BUYER_INVALID: 플랫폼 RequestValidationError(400 validation-failed). 어느 칸이 틀렸는지는 싣지 않는다.
  * - PRICE_MISSING: 이름 없는 500(Error. 등급 ID는 응답에 싣지 않는다).
  * 응답의 Cache-Control은 처리기가 이미 no-store로 달았다
  */
@@ -164,15 +157,7 @@ export function throwOrderProblem(reason: CreateOrderRejection, reply: { header(
     default:
       break;
   }
-  const spec = ORDER_PROBLEMS[reason];
-  throw new ProblemError({
-    type: spec.type,
-    status: spec.status,
-    title: spec.title,
-    ...(extensions ? { extensions } : {}),
-    ...(spec.retryAfterSeconds !== undefined ? { retryAfterSeconds: spec.retryAfterSeconds } : {}),
-    ...(spec.normalBranch ? { normalBranch: true } : {}),
-  });
+  throw new ProblemError({ ...ORDER_PROBLEMS[reason], extensions });
 }
 
 // ---- 결제 접수 POST /v1/orders/{orderId}/payment-acceptance(docs/features/payment.md §2 '결제 접수의 첫 구현', BUILD_ORDER PRF-162) ----
@@ -184,7 +169,7 @@ export const AcceptParams = z.object({ orderId: z.string() }).strict();
 export const PAYMENT_REF_MAX = 200;
 /** 결제 참조 칸의 모양: 보이는 ASCII(0x21~0x7E)만. 공백·제어 문자·ASCII 밖 글자는 받지 않는다 */
 export const PAYMENT_REF_PATTERN = /^[\x21-\x7e]+$/;
-/** 결제 참조 칸 하나(1~200자의 보이는 ASCII). 틀리면 경로 스키마가 400(about:blank)으로 막아 쓰임새·어댑터까지 가지 않는다 */
+/** 결제 참조 칸 하나(1~200자의 보이는 ASCII). 틀리면 경로 스키마가 400(validation-failed)으로 막아 쓰임새·어댑터까지 가지 않는다 */
 const paymentRef = () => z.string().min(1).max(PAYMENT_REF_MAX).regex(PAYMENT_REF_PATTERN);
 
 /**
@@ -201,19 +186,18 @@ export type PaymentAcceptRequest = z.output<typeof PaymentAcceptRequest>;
 
 /**
  * 거절 → HTTP 문제 상세 대응표(openapi POST /v1/orders/{orderId}/payment-acceptance 응답 설명과 x-peaket-problem-types의 status·title).
- * SESSION_ENDED는 주문 생성의 SESSION_NOT_FOUND와 같은 본문(WWW-Authenticate 머리 포함), AMOUNT_MISMATCH는 요청 검사 실패와 같은 400(about:blank)이다.
+ * SESSION_ENDED는 주문 생성의 SESSION_NOT_FOUND와 같은 본문(WWW-Authenticate 머리 포함), AMOUNT_MISMATCH는 이 표에 없고 던지는 함수가 칸을 알리지 않는 요청 검사 실패(400 validation-failed)로 낸다.
  * 두 탭 경합(ALREADY_ACCEPTED)은 정상 분기로 센다. ATTEMPT_MISMATCH는 보안 사건이라 세지 않는다(쓰임새가 보안 로그를 남겼다). 503의 Retry-After는 2초 [가정]이다
  */
-export const ACCEPT_PROBLEMS: Readonly<Record<AcceptPaymentRejection, OrderProblemSpec>> = {
-  SESSION_ENDED: { status: 401, type: 'purchase-session-ended', title: '예매 시간이 끝났습니다' },
-  IDEM_REUSED: { status: 422, type: 'idempotency-key-reused', title: '같은 멱등 키를 다른 요청에 썼습니다' },
-  NOT_FOUND: { status: 404, type: 'not-found', title: '찾을 수 없습니다' },
-  ORDER_EXPIRED: { status: 409, type: 'order-expired', title: '결제하지 않아 끝난 주문입니다' },
-  ALREADY_ACCEPTED: { status: 409, type: 'payment-already-accepted', title: '이 주문의 결제를 이미 접수했습니다', normalBranch: true },
-  ATTEMPT_MISMATCH: { status: 409, type: 'payment-attempt-mismatch', title: '결제 시도와 맞지 않습니다. 결제를 다시 시작해 주세요' },
-  AMOUNT_MISMATCH: { status: 400, type: 'about:blank', title: 'Bad Request' },
-  SALE_PAUSED: { status: 423, type: 'sale-paused', title: '판매가 잠시 멈췄습니다' },
-  SEAT_STORE_UNAVAILABLE: { status: 503, type: 'seat-store-unavailable', title: '좌석 정보를 잠시 쓸 수 없습니다', retryAfterSeconds: 2 },
+export const ACCEPT_PROBLEMS: Readonly<Record<Exclude<AcceptPaymentRejection, 'AMOUNT_MISMATCH'>, OrderProblemSpec>> = {
+  SESSION_ENDED: { type: 'purchase-session-ended' },
+  IDEM_REUSED: { type: 'idempotency-key-reused' },
+  NOT_FOUND: { type: 'not-found' },
+  ORDER_EXPIRED: { type: 'order-expired' },
+  ALREADY_ACCEPTED: { type: 'payment-already-accepted', normalBranch: true },
+  ATTEMPT_MISMATCH: { type: 'payment-attempt-mismatch' },
+  SALE_PAUSED: { type: 'sale-paused' },
+  SEAT_STORE_UNAVAILABLE: { type: 'seat-store-unavailable', retryAfterSeconds: 2 },
   DEADLINE_EXCEEDED: DEADLINE_EXCEEDED_PROBLEM,
 };
 
@@ -221,7 +205,7 @@ export const ACCEPT_PROBLEMS: Readonly<Record<AcceptPaymentRejection, OrderProbl
  * 결제 접수 거절을 대응표대로 HTTP 오류로 바꿔 던진다(돌아오지 않는다).
  * - 이름 있는 줄: ProblemError(type·status·title·retryAfterSeconds·normalBranch).
  * - SESSION_ENDED: reply에 WWW-Authenticate: Cookie realm="peaket"(platform COOKIE_CHALLENGE)을 달고 401 purchase-session-ended.
- * - AMOUNT_MISMATCH: 플랫폼 RequestValidationError(400 about:blank). 받은 금액·주문 금액은 싣지 않는다.
+ * - AMOUNT_MISMATCH: 플랫폼 RequestValidationError(400 validation-failed). 받은 금액·주문 금액은 싣지 않는다.
  * 응답의 Cache-Control은 처리기가 이미 no-store로 달았다
  */
 export function throwAcceptProblem(reason: AcceptPaymentRejection, reply: { header(name: string, value: string): unknown }): never {
@@ -235,14 +219,7 @@ export function throwAcceptProblem(reason: AcceptPaymentRejection, reply: { head
     default:
       break;
   }
-  const spec = ACCEPT_PROBLEMS[reason];
-  throw new ProblemError({
-    type: spec.type,
-    status: spec.status,
-    title: spec.title,
-    ...(spec.retryAfterSeconds !== undefined ? { retryAfterSeconds: spec.retryAfterSeconds } : {}),
-    ...(spec.normalBranch ? { normalBranch: true } : {}),
-  });
+  throw new ProblemError(ACCEPT_PROBLEMS[reason]);
 }
 
 // ---- 결제 시도 시작 POST /v1/orders/{orderId}/payments(docs/features/payment.md §2 '결제 시도 시작의 첫 구현', BUILD_ORDER PRF-191) ----
@@ -305,41 +282,33 @@ export type PaymentAttemptResponse = z.output<typeof PaymentAttemptBody>;
 
 /**
  * 거절 → HTTP 문제 상세 대응표(openapi POST /v1/orders/{orderId}/payments 응답 설명과 x-peaket-problem-types의 status·title).
- * 503의 Retry-After는 2초 [가정]이고 새 결제 일시 정지만 5초 [가정]이다(BUILD_ORDER PRF-201). PAY_METHOD_INVALID는 요청 검사 실패와 같은 400(about:blank)이다
+ * 503의 Retry-After는 2초 [가정]이고 새 결제 일시 정지만 5초 [가정]이다(BUILD_ORDER PRF-201). PAY_METHOD_INVALID는 이 표에 없고 던지는 함수가 요청 검사 실패(400 validation-failed)로 낸다
  */
-export const START_PAYMENT_PROBLEMS: Readonly<Record<StartPaymentRejection, OrderProblemSpec>> = {
-  SESSION_ENDED: { status: 401, type: 'purchase-session-ended', title: '예매 시간이 끝났습니다' },
-  IDEM_REUSED: { status: 422, type: 'idempotency-key-reused', title: '같은 멱등 키를 다른 요청에 썼습니다' },
-  NOT_FOUND: { status: 404, type: 'not-found', title: '찾을 수 없습니다' },
-  ORDER_EXPIRED: { status: 409, type: 'order-expired', title: '결제하지 않아 끝난 주문입니다' },
-  ALREADY_ACCEPTED: { status: 409, type: 'payment-already-accepted', title: '이 주문의 결제를 이미 접수했습니다', normalBranch: true },
-  ATTEMPTS_EXCEEDED: { status: 409, type: 'payment-attempts-exceeded', title: '결제 시도 횟수를 넘었습니다' },
-  SALE_PAUSED: { status: 423, type: 'sale-paused', title: '판매가 잠시 멈췄습니다' },
-  SEAT_STORE_UNAVAILABLE: { status: 503, type: 'seat-store-unavailable', title: '좌석 정보를 잠시 쓸 수 없습니다', retryAfterSeconds: 2 },
-  PG_UNAVAILABLE: { status: 503, type: 'pg-unavailable', title: '결제를 잠시 시작할 수 없습니다', retryAfterSeconds: 2 },
-  NEW_PAYMENT_PAUSED: { status: 503, type: 'new-payment-paused', title: '새 결제를 잠시 멈췄습니다', retryAfterSeconds: 5 },
-  CHECKOUT_MISCONFIGURED: { status: 503, type: 'dependency-unavailable', title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 2 },
-  PAY_METHOD_INVALID: { status: 400, type: 'about:blank', title: 'Bad Request' },
+export const START_PAYMENT_PROBLEMS: Readonly<Record<Exclude<StartPaymentRejection, 'PAY_METHOD_INVALID'>, OrderProblemSpec>> = {
+  SESSION_ENDED: { type: 'purchase-session-ended' },
+  IDEM_REUSED: { type: 'idempotency-key-reused' },
+  NOT_FOUND: { type: 'not-found' },
+  ORDER_EXPIRED: { type: 'order-expired' },
+  ALREADY_ACCEPTED: { type: 'payment-already-accepted', normalBranch: true },
+  ATTEMPTS_EXCEEDED: { type: 'payment-attempts-exceeded' },
+  SALE_PAUSED: { type: 'sale-paused' },
+  SEAT_STORE_UNAVAILABLE: { type: 'seat-store-unavailable', retryAfterSeconds: 2 },
+  PG_UNAVAILABLE: { type: 'pg-unavailable', retryAfterSeconds: 2 },
+  NEW_PAYMENT_PAUSED: { type: 'new-payment-paused', retryAfterSeconds: 5 },
+  CHECKOUT_MISCONFIGURED: { type: 'dependency-unavailable', retryAfterSeconds: 2 },
   DEADLINE_EXCEEDED: DEADLINE_EXCEEDED_PROBLEM,
 };
 
 /**
  * 결제 시도 시작 거절을 대응표대로 HTTP 오류로 바꿔 던진다(돌아오지 않는다).
  * - SESSION_ENDED: reply에 WWW-Authenticate: Cookie realm="peaket"을 단다.
- * - PAY_METHOD_INVALID: 플랫폼 RequestValidationError(400 about:blank). 받은 값은 싣지 않는다
+ * - PAY_METHOD_INVALID: 플랫폼 RequestValidationError(400 validation-failed). 받은 값은 싣지 않는다
  */
 export function throwStartPaymentProblem(reason: StartPaymentRejection, reply: { header(name: string, value: string): unknown }, o: { readonly holdRemainingSeconds?: number } = {}): never {
-  if (reason === 'PAY_METHOD_INVALID') throw new RequestValidationError('이 회차에서 쓸 수 없는 결제수단이다');
+  if (reason === 'PAY_METHOD_INVALID') throw new RequestValidationError('이 회차에서 쓸 수 없는 결제수단이다', [{ pointer: '#/payMethod', code: 'choice' }]);
   if (reason === 'SESSION_ENDED') reply.header('www-authenticate', COOKIE_CHALLENGE);
-  const spec = START_PAYMENT_PROBLEMS[reason];
-  throw new ProblemError({
-    type: spec.type,
-    status: spec.status,
-    title: spec.title,
-    ...(spec.retryAfterSeconds !== undefined ? { retryAfterSeconds: spec.retryAfterSeconds } : {}),
-    ...(spec.normalBranch ? { normalBranch: true } : {}),
-    ...(o.holdRemainingSeconds !== undefined ? { extensions: { holdRemainingSeconds: o.holdRemainingSeconds } } : {}),
-  });
+  const extensions = o.holdRemainingSeconds === undefined ? undefined : { holdRemainingSeconds: o.holdRemainingSeconds };
+  throw new ProblemError({ ...START_PAYMENT_PROBLEMS[reason], extensions });
 }
 
 /** 결제창 값 → 응답 칸. 칸을 하나씩 골라 싣는다(받은 객체를 펼치지 않아 계약 밖 칸이 섞여 들지 않게, ASVS 15.3.1) */
@@ -387,20 +356,19 @@ export type PaymentStatusRejection = 'NOT_FOUND' | PaymentStatusProblem;
  * 남의 주문과 없는 주문은 같은 404 not-found다. [정함] 409 둘은 정상 분기로 세지 않는다(결제 접수의 order-expired와 같다)
  */
 export const PAYMENT_STATUS_PROBLEMS: Readonly<Record<PaymentStatusRejection, OrderProblemSpec>> = {
-  NOT_FOUND: { status: 404, type: 'not-found', title: '찾을 수 없습니다' },
-  NOT_ACCEPTED: { status: 409, type: 'payment-not-accepted', title: '아직 결제를 접수하지 않은 주문입니다' },
-  ORDER_EXPIRED: { status: 409, type: 'order-expired', title: '결제하지 않아 끝난 주문입니다' },
+  NOT_FOUND: { type: 'not-found' },
+  NOT_ACCEPTED: { type: 'payment-not-accepted' },
+  ORDER_EXPIRED: { type: 'order-expired' },
 };
 
 /** long polling 거절을 대응표대로 ProblemError로 바꿔 던진다(돌아오지 않는다). 응답의 Cache-Control은 처리기가 이미 no-store로 달았다 */
 export function throwPaymentStatusProblem(reason: PaymentStatusRejection): never {
-  const spec = PAYMENT_STATUS_PROBLEMS[reason];
-  throw new ProblemError({ type: spec.type, status: spec.status, title: spec.title });
+  throw new ProblemError(PAYMENT_STATUS_PROBLEMS[reason]);
 }
 
 /** 주문 내역의 404(남의 주문·없는 주문·조립하지 않은 쓰임새를 같은 본문으로 답한다, F-07-2) */
 export function orderNotFound(): ProblemError {
-  return new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+  return new ProblemError({ type: 'not-found' });
 }
 
 /**
@@ -457,7 +425,7 @@ export class OrdersController {
       limit: q.limit ?? 20,
       ...(q.cursor !== undefined ? { cursor: q.cursor } : {}),
     });
-    if (r.status === 400) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
+    if (r.status === 400) throw new ProblemError({ type: 'invalid-query' });
     return r.body;
   }
 

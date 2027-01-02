@@ -8,7 +8,7 @@ import type { SaleSuspensionSource } from '../domain/ports.js';
 const CHUNK = 100;
 const SuspendedEvents = z.object({ suspendedEventIds: z.array(z.string()) });
 
-const unavailable = () => new SettlementProblem('dependency-unavailable', 503, '판매 중지 상태를 확인할 수 없습니다');
+const unavailable = () => new SettlementProblem('dependency-unavailable', { detail: '판매 중지 상태를 확인할 수 없습니다' });
 
 export class HttpSaleSuspensionSource implements SaleSuspensionSource {
   readonly #client: Pick<ExternalHttpClient, 'request'>;

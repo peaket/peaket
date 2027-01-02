@@ -33,7 +33,7 @@ export async function readEvidenceUploadForm(request: FastifyRequest): Promise<E
 
 export function requireXRequestedWith(request: FastifyRequest): void {
   const v = request.headers['x-requested-with'];
-  if (typeof v !== 'string' || v.trim() === '') throw new RequestValidationError('X-Requested-With 머리가 없다');
+  if (typeof v !== 'string' || v.trim() === '') throw new RequestValidationError('X-Requested-With 머리가 없다', [{ header: 'x-requested-with', code: 'missing' }]);
 }
 
 export function maskRegionsOf(values: readonly string[]): readonly MaskRegion[] {

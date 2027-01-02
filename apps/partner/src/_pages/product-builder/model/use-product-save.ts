@@ -11,7 +11,7 @@ import { routes } from '@/shared/config/routes';
 import { useAttemptKeys } from '@/shared/lib/use-attempt-keys';
 import { useSending } from '@/shared/lib/use-sending';
 import { forgetCreated, leaveCreated, readCreated } from './created-notice';
-import { EMPTY_PRODUCT_FORM, buildProductBody, detailToForm, savedText, saveRefusalText, sellerTodosOf, serverFieldErrors, type ProductFormErrors, type ProductFormValues } from './product-live';
+import { EMPTY_PRODUCT_FORM, buildProductBody, detailToForm, savedText, saveRefusalText, sellerTodosOf, serverFieldErrors, shapeFieldErrors, type ProductFormErrors, type ProductFormValues } from './product-live';
 
 /** 저장의 결과. action은 사람이 이어서 고를 일이다 */
 export interface SaveOutcome {
@@ -113,7 +113,7 @@ export function useProductSave(editing?: PartnerProductDetail) {
   function explainRefusal(e: unknown) {
     const name = problemName(e);
     const isSlotInUse = name === 'product-pickup-slot-in-use';
-    const fields = isProblem(e) && (e.status === 422 || isSlotInUse) ? serverFieldErrors(name) : {};
+    const fields = isProblem(e) && (e.status === 422 || isSlotInUse) ? serverFieldErrors(name) : shapeFieldErrors(e);
     setErrors(fields);
     if (isSlotInUse) return setOutcome({ kind: 'error', text: '저장하지 못했습니다. 적은 값은 그대로 있습니다. 저장된 내용을 다시 불러오면 적은 값은 사라집니다.', action: 'reread' });
     setOutcome({ kind: 'error', text: Object.keys(fields).length > 0 ? '표시한 칸을 고친 뒤 다시 저장해 주세요.' : saveRefusalText(e), todos: sellerTodosOf(e) });

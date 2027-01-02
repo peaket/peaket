@@ -76,7 +76,7 @@ export function isBreakerFailure(err: unknown): boolean {
 
 /** 차단기가 열려 의존성을 부르지 않았다(guidelines §2). 의존성 이름은 본문에 싣지 않는다 */
 export function dependencyUnavailable(retryAfterSeconds: number, cause?: unknown): ProblemError {
-  return new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds, cause });
+  return new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds, cause });
 }
 
 const metricsByRegistry = new WeakMap<Registry, CircuitBreakerMetrics>();

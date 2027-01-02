@@ -90,7 +90,7 @@ export class ClickHouseEvidenceInventory implements EvidenceInventory {
         files.push({ name: `records/${spec.table}.arrow`, table: spec.table, sql, arrow, rows });
       } catch (e) {
         if ((e as { status?: unknown }).status === 422) throw e;
-        throw problem('dependency-unavailable', 503, '조사 기록을 읽지 못했습니다');
+        throw problem('dependency-unavailable', '조사 기록을 읽지 못했습니다');
       }
     }
     return { files, snapshots };
@@ -99,7 +99,7 @@ export class ClickHouseEvidenceInventory implements EvidenceInventory {
   async #rows(spec: TableSpec, sql: string, params: Readonly<Record<string, string>>): Promise<EvidenceRow[]> {
     const raw = await this.d.reader.rows(`SELECT *, toUnixTimestamp64Milli(${spec.at}) AS row_at_ms FROM (${sql}) LIMIT ${this.#limit + 1}`, params);
     // 잘린 자료를 내지 않는다
-    if (raw.length > this.#limit) throw problem('data-request-scope-invalid', 422, `기록이 ${this.#limit}행을 넘습니다. 요청 기간을 나눠 주세요`);
+    if (raw.length > this.#limit) throw problem('data-request-scope-invalid', `기록이 ${this.#limit}행을 넘습니다. 요청 기간을 나눠 주세요`);
     return raw.map((r) => {
       const { row_at_ms: at, journey_account_id: byJourney, ...values } = r;
       return { table: spec.table, accountId: str(values.account_id) || str(byJourney), tsMs: Number(at), values };
@@ -109,7 +109,7 @@ export class ClickHouseEvidenceInventory implements EvidenceInventory {
   #snapshots(latest: FraudSnapshotRecord | null, versions: readonly number[]): { version: number; invHash: string; tableRowCounts: Record<string, number> }[] {
     if (versions.length === 0) return [];
     // 부르는 쪽은 마지막 판만 묻는다. 그사이 새 판이 생겼으면 다음에 다시 읽는다
-    if (!latest || versions.some((v) => v !== latest.version)) throw problem('dependency-unavailable', 503, '기록 고정 판이 바뀌었습니다');
+    if (!latest || versions.some((v) => v !== latest.version)) throw problem('dependency-unavailable', '기록 고정 판이 바뀌었습니다');
     return [{ version: latest.version, invHash: latest.invHash, tableRowCounts: latest.reduced?.rowCounts ?? latest.rowCounts }];
   }
 }

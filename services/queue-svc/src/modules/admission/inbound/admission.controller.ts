@@ -1,7 +1,7 @@
 // 받는 층: 입장 확정(openapi POST /v1/queues/{eventId}/admission, docs/features/queue-admission.md §6). 팬 경로라 게이트웨이가 넘긴 신원(계정·세션·pid)과
 // 구매 권한(ticket:buy)을 쓴다. 사전 요청이 없도록 text/plain 본문도 받는다(ADR-0065 결정 6). 응답은 캐시하지 않는다(ASVS v5.0.0-14.3.2).
 import { Controller, HttpCode, Inject, Optional, Param, Post, Res } from '@nestjs/common';
-import { AcceptTextPlain, ContractBody, CurrentPrincipal, type Principal, ProblemError, Roles } from '@peaket/platform';
+import { AcceptTextPlain, ContractBody, CurrentPrincipal, type Principal, ProblemError, Roles, type ProblemType } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { QueueStoreUnavailable } from '../../entry/index.js';
@@ -25,19 +25,19 @@ const AdmissionBody = z
 /** Redis 키의 해시 태그 안에 들어가는 값(회차 ID·pid)의 모양 */
 const KEY_PART = /^[A-Za-z0-9_-]{1,64}$/;
 
-const PROBLEM: Record<AdmissionError['code'], { status: number; type: string; title: string }> = {
-  NOT_FOUND: { status: 404, type: 'queue-not-found', title: '이 회차의 대기열이 열리지 않았습니다' },
-  TICKET_INVALID: { status: 403, type: 'queue-ticket-invalid', title: '대기표를 확인할 수 없습니다' },
-  PRIORITY_GRANT_NOT_FOUND: { status: 404, type: 'priority-grant-not-found', title: '쓸 수 있는 우선 구매 권리가 없습니다' },
-  BOOKING_RESTRICTED: { status: 403, type: 'booking-restricted', title: '예매가 제한된 계정입니다' },
-  PURCHASE_LIMIT_EXCEEDED: { status: 409, type: 'admission-purchase-limit', title: '이미 이 공연의 예매 한도를 채웠습니다' },
-  IDENTITY_VERIFICATION_REQUIRED: { status: 403, type: 'identity-verification-required', title: '휴대폰 본인확인을 먼저 해 주세요' },
-  DUPLICATE_ADMISSION: { status: 409, type: 'duplicate-admission', title: '이미 다른 기기나 탭에서 입장했습니다' },
-  SALE_ENDED: { status: 410, type: 'sale-ended', title: '판매 시간이 끝났습니다' },
-  SOLD_OUT: { status: 410, type: 'sold-out', title: '매진되었습니다' },
-  EXPIRED: { status: 410, type: 'queue-ticket-expired', title: '입장 시간이 지났습니다' },
-  REMOVED: { status: 410, type: 'queue-ticket-removed', title: '이 대기표는 더 쓸 수 없습니다' },
-  LOBBY_REPAIRING: { status: 503, type: 'batching', title: '순서를 정하는 중입니다. 잠시 뒤 다시 시도해 주세요' },
+const PROBLEM: Record<AdmissionError['code'], { type: ProblemType }> = {
+  NOT_FOUND: { type: 'queue-not-found' },
+  TICKET_INVALID: { type: 'queue-ticket-invalid' },
+  PRIORITY_GRANT_NOT_FOUND: { type: 'priority-grant-not-found' },
+  BOOKING_RESTRICTED: { type: 'booking-restricted' },
+  PURCHASE_LIMIT_EXCEEDED: { type: 'admission-purchase-limit' },
+  IDENTITY_VERIFICATION_REQUIRED: { type: 'identity-verification-required' },
+  DUPLICATE_ADMISSION: { type: 'duplicate-admission' },
+  SALE_ENDED: { type: 'sale-ended' },
+  SOLD_OUT: { type: 'sold-out' },
+  EXPIRED: { type: 'queue-ticket-expired' },
+  REMOVED: { type: 'queue-ticket-removed' },
+  LOBBY_REPAIRING: { type: 'batching' },
 };
 
 @Controller('v1/queues/:eventId')
@@ -71,7 +71,7 @@ export class AdmissionController {
         throw new ProblemError({ ...PROBLEM[e.code], ...(extensions ? { extensions } : {}), ...(e.code === 'LOBBY_REPAIRING' ? { retryAfterSeconds: 2 } : {}) });
       }
       // 대기열 Redis 일시 장애는 503과 짧은 Retry-After(1초 [가정])로 답한다(진입과 같다). 화면은 같은 대기표로 다시 보낸다
-      if (e instanceof QueueStoreUnavailable) throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 1, cause: e });
+      if (e instanceof QueueStoreUnavailable) throw new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: 1, cause: e });
       throw e;
     }
   }

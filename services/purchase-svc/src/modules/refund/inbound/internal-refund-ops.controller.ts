@@ -75,10 +75,10 @@ const ConfirmView = z.object({
 
 const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const callerForbidden = (): ProblemError => new ProblemError({ type: 'forbidden', status: 403, title: '권한이 없습니다', detail: 'ops-svc만 부를 수 있습니다' });
-const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+const callerForbidden = (): ProblemError => new ProblemError({ type: 'forbidden', detail: 'ops-svc만 부를 수 있습니다' });
+const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body' });
 const conflict = (code?: string): ProblemError =>
-  new ProblemError({ type: 'refund-ops-conflict', status: 409, title: '환불 도구를 실행할 수 없습니다', ...(code ? { detail: code } : {}) });
+  new ProblemError({ type: 'refund-ops-conflict', ...(code ? { detail: code } : {}) });
 
 @Controller('internal/v1/refund-ops/cancellations')
 @UseGuards(InternalTokenGuard)

@@ -528,7 +528,7 @@ export function reauthActOf(action: ComplianceAction): ReauthAct | null {
 }
 
 /** 문제 응답 → 우리 글. 서버 title·detail은 싣지 않는다(frontend §4.1) */
-export function complianceProblemMessage(e: { status?: number; type?: string; detail?: string }): string {
+export function complianceProblemMessage(e: { status?: number; type?: string }): string {
   const status = typeof e.status === 'number' ? e.status : 0;
   const type = (e.type ?? '').split('/').pop() ?? '';
   if (status === 403 && type === 'reauth-required') return '다시 로그인한 확인이 만료되었거나 이미 쓰였습니다. 다시 인증해 주세요';
@@ -540,7 +540,6 @@ export function complianceProblemMessage(e: { status?: number; type?: string; de
   if (status === 409) return '이미 처리되었거나 지금 상태에서는 할 수 없습니다. 목록을 다시 읽어 주세요';
   if (status === 413) return '파일이 너무 큽니다. PDF 한 파일 20MB까지 받습니다';
   if (status === 415) return 'PDF만 받습니다. 확장자와 첫 바이트가 PDF인지 확인해 주세요';
-  if (status === 422 && (type === 'hash-mismatch' || (e.detail ?? '').includes('해시'))) return '내려받은 제출 파일과 해시가 다릅니다. 승인된 파일을 다시 내려받아 주세요';
   if (status === 422 && type === 'data-request-submission-mismatch') return '내려받은 제출 파일과 해시가 다릅니다. 승인된 파일을 다시 내려받아 주세요';
   if (status === 422 && type === 'data-request-scope-invalid') return '요청서에 없는 항목이나 기간이 들어 있습니다. 범위를 다시 골라 주세요';
   if (status === 422 && type === 'data-request-checklist-failed') return '법적 요건 점검표를 통과하지 못해 접수하지 않았습니다. 긴급 요청은 전기통신사업자 지위를 확인하기 전에는 받지 않습니다';

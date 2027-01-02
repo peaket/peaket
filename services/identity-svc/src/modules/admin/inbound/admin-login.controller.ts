@@ -64,30 +64,30 @@ function respond(o: LoginStepOutcome, reply: FastifyReply): object {
       return { next: 'TOTP', loginStep: o.loginStep, expiresInSeconds: o.expiresInSeconds };
     case 'FAILED':
       void reply.header('www-authenticate', COOKIE_CHALLENGE);
-      throw new ProblemError({ type: 'admin-login-failed', status: 401, title: '이메일이나 비밀번호가 맞지 않습니다', normalBranch: true, extensions: { remainingAttempts: o.remainingAttempts, humanCheckRequired: o.humanCheckRequired } });
+      throw new ProblemError({ type: 'admin-login-failed', normalBranch: true, extensions: { remainingAttempts: o.remainingAttempts, humanCheckRequired: o.humanCheckRequired } });
     case 'LOCKED':
-      if (o.lock === 'PROTECT') throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, extensions: { lock: 'PROTECT' } });
-      throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }), extensions: { lock: 'TIMED', ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }) } });
+      if (o.lock === 'PROTECT') throw new ProblemError({ type: 'admin-account-locked', normalBranch: true, extensions: { lock: 'PROTECT' } });
+      throw new ProblemError({ type: 'admin-account-locked', normalBranch: true, ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }), extensions: { lock: 'TIMED', ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }) } });
     case 'HUMAN_CHECK_REQUIRED':
-      throw new ProblemError({ type: 'human-check-required', status: 428, title: '사람 확인을 마친 뒤 다시 시도해 주세요', normalBranch: true });
+      throw new ProblemError({ type: 'human-check-required', normalBranch: true });
     case 'BUSY':
-      throw new ProblemError({ type: 'admin-login-busy', status: 429, title: '잠시 뒤 다시 시도해 주세요', normalBranch: true, retryAfterSeconds: 1 });
+      throw new ProblemError({ type: 'admin-login-busy', normalBranch: true, retryAfterSeconds: 1 });
     case 'HUMAN_CHECK_UNAVAILABLE':
-      throw new ProblemError({ type: 'human-check-unavailable', status: 503, title: '잠시 뒤 다시 시도해 주세요', retryAfterSeconds: RETRY_AFTER_S });
+      throw new ProblemError({ type: 'human-check-unavailable', retryAfterSeconds: RETRY_AFTER_S });
   }
 }
 
 function respondSecond(o: Exclude<SecondStepOutcome, { kind: 'DONE' }>): never {
   switch (o.kind) {
     case 'STEP_INVALID':
-      throw new ProblemError({ type: 'admin-login-step-invalid', status: 401, title: '처음부터 다시 로그인해 주세요', normalBranch: true });
+      throw new ProblemError({ type: 'admin-login-step-invalid', normalBranch: true });
     case 'CODE_INVALID':
-      throw new ProblemError({ type: 'admin-login-code-invalid', status: 401, title: '인증 앱 코드가 맞지 않습니다', normalBranch: true, extensions: { remainingAttempts: o.remainingAttempts } });
+      throw new ProblemError({ type: 'admin-login-code-invalid', normalBranch: true, extensions: { remainingAttempts: o.remainingAttempts } });
     case 'LOCKED':
-      if (o.lock === 'PROTECT') throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, extensions: { lock: 'PROTECT' } });
-      throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }), extensions: { lock: 'TIMED', ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }) } });
+      if (o.lock === 'PROTECT') throw new ProblemError({ type: 'admin-account-locked', normalBranch: true, extensions: { lock: 'PROTECT' } });
+      throw new ProblemError({ type: 'admin-account-locked', normalBranch: true, ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }), extensions: { lock: 'TIMED', ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }) } });
     case 'BUSY':
-      throw new ProblemError({ type: 'admin-login-busy', status: 429, title: '잠시 뒤 다시 시도해 주세요', normalBranch: true, retryAfterSeconds: 1 });
+      throw new ProblemError({ type: 'admin-login-busy', normalBranch: true, retryAfterSeconds: 1 });
   }
 }
 
@@ -127,7 +127,7 @@ export class AdminLoginController {
       // 기기 묶음 값은 1단계 행이 갖고 있다. 여기서는 기기 ID를 넘기지 않고 화면용 이름만 새로 뽑는다
       o = await this.second.run({ aud, loginStep: body.loginStep, code: body.code, ip: clientIpOf(req), deviceId: '', userAgent: userAgentOf(req), requestId: requestIdOf(req), deviceLabel: deviceLabelOf(req.headers['user-agent']) });
     } catch (e) {
-      if (e instanceof LoginCountersUnavailable || e instanceof PepperUnavailable || e instanceof TotpKeyUnavailable) throw new ProblemError({ type: 'admin-login-unavailable', status: 503, title: '잠시 뒤 다시 시도해 주세요', retryAfterSeconds: RETRY_AFTER_S });
+      if (e instanceof LoginCountersUnavailable || e instanceof PepperUnavailable || e instanceof TotpKeyUnavailable) throw new ProblemError({ type: 'admin-login-unavailable', retryAfterSeconds: RETRY_AFTER_S });
       throw e;
     }
     if (o.kind !== 'DONE') {
@@ -144,7 +144,7 @@ export class AdminLoginController {
     try {
       o = await this.step.run({ aud, email: body.email, password: body.password, ip: clientIpOf(req), deviceId: body.deviceId ?? '', userAgent: userAgentOf(req), requestId: requestIdOf(req), ...(body.humanCheckToken ? { humanCheckToken: body.humanCheckToken } : {}) });
     } catch (e) {
-      if (e instanceof LoginCountersUnavailable || e instanceof PepperUnavailable) throw new ProblemError({ type: 'admin-login-unavailable', status: 503, title: '잠시 뒤 다시 시도해 주세요', retryAfterSeconds: RETRY_AFTER_S });
+      if (e instanceof LoginCountersUnavailable || e instanceof PepperUnavailable) throw new ProblemError({ type: 'admin-login-unavailable', retryAfterSeconds: RETRY_AFTER_S });
       throw e;
     }
     return respond(o, reply);

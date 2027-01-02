@@ -18,7 +18,7 @@ const PendingResponse = z.object({ pendingEventIds: z.array(z.string()) });
 const ReopenBody = z.object({ productionId: z.uuid(), eventIds: z.array(z.uuid()).min(1).max(500) }).strict();
 const ReopenResponse = z.object({ reopened: z.number().int().min(0) });
 
-const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body' });
 
 @Controller('internal/v1/sale-suspensions')
 @UseGuards(InternalTokenGuard)

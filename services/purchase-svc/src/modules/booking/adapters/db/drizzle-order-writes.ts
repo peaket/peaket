@@ -108,7 +108,7 @@ export class DrizzleOrderWrites implements OrderWrites {
                   update priority_grant set active_order_id = ${order.id}::uuid, updated_at = ${new Date(now)}::timestamptz
                   where id = ${order.priorityGrantId}::uuid and status = 'OFFERED' and active_order_id is null and expires_at > ${new Date(now)}::timestamptz`);
                 if ((r.rowCount ?? 0) !== 1) {
-                  throw new ProblemError({ type: 'priority-grant-in-use', status: 409, title: '지금 쓸 수 없는 우선 구매 권리입니다', normalBranch: true });
+                  throw new ProblemError({ type: 'priority-grant-in-use', normalBranch: true });
                 }
               }
               // 방금 넣은 행을 다시 읽지 않고 입력으로 응답 모습을 만든다(줄 번호 = items 차례, 상태 CREATED. 트랜잭션 안 왕복 둘을 줄인다, 리뷰 고침 L7)

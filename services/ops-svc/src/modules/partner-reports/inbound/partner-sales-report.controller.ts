@@ -18,7 +18,7 @@ import { GetPartnerSalesReport } from '../application/get-partner-sales-report.j
 import { rejectPartnerReport } from './partner-report-problem.js';
 
 function tenantOf(me: Principal): string {
-  if (!me.tenantId) throw new ProblemError({ type: 'authz-unavailable', status: 503, title: '권한을 확인하지 못했습니다', retryAfterSeconds: 60 });
+  if (!me.tenantId) throw new ProblemError({ type: 'authz-unavailable', retryAfterSeconds: 60 });
   return me.tenantId;
 }
 

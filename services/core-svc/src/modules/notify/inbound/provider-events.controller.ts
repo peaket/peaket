@@ -41,14 +41,9 @@ export class ProviderEventsController {
 function problemOf(e: unknown): unknown {
   // ops 내부 POST /internal/v1/cs-cases로 건을 만들지 못한 것이라 support 소명과 같은 이름이다(PRF-192)
   if (e instanceof NotifyCsCaseUnavailable) {
-    return new ProblemError({ type: 'case-link-unavailable', status: 503, title: 'CS 처리함 건을 만들 수 없습니다', detail: e.status !== undefined ? String(e.status) : undefined });
+    return new ProblemError({ type: 'case-link-unavailable', detail: e.status !== undefined ? String(e.status) : undefined });
   }
   if (!(e instanceof ProviderWebhookError)) return e;
   const status = e.code === 'SIGNATURE' ? 401 : 403;
-  return new ProblemError({
-    type: 'provider-webhook-rejected',
-    status,
-    title: status === 401 ? '대행사 웹훅 서명이 맞지 않습니다' : '대행사 웹훅을 받을 수 없습니다',
-    detail: e.code,
-  });
+  return new ProblemError({ type: 'provider-webhook-rejected', detail: e.code });
 }

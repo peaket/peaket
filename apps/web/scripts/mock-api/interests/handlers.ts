@@ -19,9 +19,9 @@ export type Interests = { wished: Set<string>; openAlerts: Set<string>; cancella
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 const LIST_MAX = 50;
 const problem = problemsFrom({
-  'too-many-requests': [429, '요청이 너무 많습니다', 5],
-  'subscription-limit': [422, '알림 신청 한도를 넘었습니다'],
-  'sale-ended': [410, '판매가 끝난 회차입니다'],
+  'too-many-requests': 5,
+  'subscription-limit': null,
+  'sale-ended': null,
 });
 const notFound = () => plainProblem(404, 'Not Found');
 const noContent = () => new HttpResponse(null, { status: 204 });

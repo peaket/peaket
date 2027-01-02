@@ -54,11 +54,11 @@ export class RecordingCaseNotice implements SettlementCaseNotice {
   readonly cases: { eventKey: string; kind: string; sourceId: string; createdAt: Date }[] = [];
   failing = false;
   async openDispute(o: { disputeId: string; statementId: string; createdAt: Date }): Promise<void> {
-    if (this.failing) throw new SettlementProblem('dependency-unavailable', 503, 'ops-svc가 503이다');
+    if (this.failing) throw new SettlementProblem('dependency-unavailable', { detail: 'ops-svc가 503이다' });
     this.opened.push({ ...o });
   }
   async openCase(o: { eventKey: string; kind: string; sourceId: string; createdAt: Date }): Promise<void> {
-    if (this.failing) throw new SettlementProblem('dependency-unavailable', 503, 'ops-svc가 503이다');
+    if (this.failing) throw new SettlementProblem('dependency-unavailable', { detail: 'ops-svc가 503이다' });
     this.cases.push({ ...o });
   }
 }
@@ -70,7 +70,7 @@ export class FakeAdjustmentApprovals implements AdjustmentApprovalVerifier {
   calls = 0;
   async verify(approvalId: string): Promise<VerifiedAdjustmentApproval | undefined> {
     this.calls += 1;
-    if (this.failing) throw new SettlementProblem('dependency-unavailable', 503, 'ops-svc가 답하지 않는다');
+    if (this.failing) throw new SettlementProblem('dependency-unavailable', { detail: 'ops-svc가 답하지 않는다' });
     return this.rows.get(approvalId);
   }
 }

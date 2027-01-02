@@ -224,7 +224,7 @@ export class DrizzleInquiryStore implements InquiryStore {
       .where(and(eq(inquiry.accountId, i.inquiry.accountId), gte(inquiry.createdAt, new Date(day)), lt(inquiry.createdAt, new Date(day + DAY))));
     if ((counts[0]?.n ?? 0) >= DAILY_LIMIT) {
       const retryAfterSeconds = Math.max(1, Math.ceil((day + DAY - i.inquiry.createdAtMs) / 1000));
-      throw new ProblemError({ type: 'inquiry-daily-limit', status: 429, title: '오늘은 더 문의할 수 없습니다', retryAfterSeconds });
+      throw new ProblemError({ type: 'inquiry-daily-limit', retryAfterSeconds });
     }
 
     const number = await this.#nextNumber(tx, i.inquiry.createdAtMs);
@@ -293,7 +293,7 @@ export class DrizzleInquiryStore implements InquiryStore {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`peaket.inquiry.number:${prefix}`}))`);
     const rows = (await tx.execute(sql`select number from inquiry where number like ${`${prefix}-%`} order by number desc limit 1`)).rows as { number: string }[];
     const seq = rows[0] ? Number(rows[0].number.slice(prefix.length + 1)) + 1 : 1;
-    if (seq > 9_999) throw new ProblemError({ type: 'inquiry-number-exhausted', status: 503, title: '이번 달 접수 번호를 모두 썼습니다' });
+    if (seq > 9_999) throw new ProblemError({ type: 'inquiry-number-exhausted' });
     return inquiryNumber(prefix, seq);
   }
 

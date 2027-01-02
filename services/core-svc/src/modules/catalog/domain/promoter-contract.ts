@@ -2,16 +2,9 @@
 // 계약은 기간(tstzrange [valid_from, valid_until))으로 남기고 지난 기간은 고치지 않는다. 지금 계약은 상한이 없는 기간 하나다.
 // 수수료율·보증 비율은 만분율(bp, 10% = 1000)이고, 보증 종류는 보증금(DEPOSIT)·이행보증보험(PERFORMANCE_BOND) 둘이다.
 
-export class ContractTermsProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-  ) {
-    super(title);
-    this.name = 'ContractTermsProblem';
-  }
-}
+import { NamedProblem, type ProblemType } from '@peaket/platform/named-problem';
+
+export class ContractTermsProblem extends NamedProblem {}
 
 export type GuaranteeKind = 'DEPOSIT' | 'PERFORMANCE_BOND';
 
@@ -100,7 +93,7 @@ export interface PromoterContractPage {
 
 export const GUARANTEE_KINDS: readonly GuaranteeKind[] = ['DEPOSIT', 'PERFORMANCE_BOND'];
 
-const invalid = (type: string, title: string): ContractTermsProblem => new ContractTermsProblem(type, 422, title);
+const invalid = (type: ProblemType, detail?: string): ContractTermsProblem => new ContractTermsProblem(type, { detail });
 
 /** 0~10,000 정수(bp). 범위 밖·정수가 아닌 값은 422다 */
 export function validateBp(name: string, value: number): void {
@@ -120,7 +113,7 @@ export function validateChange(current: ContractTerms, change: ContractTermsChan
   if (reason.length < 1 || reason.length > 2_000) throw invalid('contract-terms-invalid', '변경 사유는 1~2,000자여야 합니다');
   const changed = requestedTerms(current, change);
   if (changed.commissionRateBp === current.commissionRateBp && changed.guaranteeRateBp === current.guaranteeRateBp && changed.guaranteeKind === current.guaranteeKind) {
-    throw invalid('contract-terms-unchanged', '바꿀 칸이 없거나 지금 값과 같습니다');
+    throw invalid('contract-change-empty');
   }
 }
 

@@ -156,7 +156,7 @@ describe('GrpcPaymentCheckouts', () => {
 
   test('PT26_남은 시간 없음(504)·과부하(429) ProblemError도 503 쪽이다', async () => {
     for (const [slug, status, reason] of [['deadline-exceeded', 504, 'deadline'], ['server-busy', 429, 'unavailable']] as const) {
-      const breaker = { run: async () => Promise.reject(new ProblemError({ type: slug, status, title: 'x' })) } as unknown as CircuitBreaker;
+      const breaker = { run: async () => Promise.reject(new ProblemError({ type: slug, detail: 'x' })) } as unknown as CircuitBreaker;
       const c = new GrpcPaymentCheckouts({ address: '127.0.0.1:1', breaker });
       try {
         expect(await c.prepare(query())).toEqual({ status: 'PG_UNAVAILABLE', reason });

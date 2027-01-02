@@ -28,10 +28,10 @@ import {
 
 function reject(e: unknown): never {
   if (e instanceof ScannerDeviceInputRejected) throw new RequestValidationError(`스캐너 기기 입력이 올바르지 않습니다: ${e.detail}`);
-  if (e instanceof ScannerDeviceNotFound) throw new ProblemError({ type: 'scanner-device-not-found', status: 404, title: '스캐너 기기를 찾을 수 없습니다' });
-  if (e instanceof ScannerDeviceInactive) throw new ProblemError({ type: 'scanner-device-inactive', status: 409, title: '폐기·퇴역한 스캐너 기기입니다' });
-  if (e instanceof ScannerDeviceKeyInUse) throw new ProblemError({ type: 'scanner-device-key-in-use', status: 409, title: '이미 다른 기기에 묶인 기기 키입니다' });
-  if (e instanceof ScannerDeviceDependencyUnavailable) throw new ProblemError({ type: 'scanner-auth-unavailable', status: 503, title: '스캐너 기기·세션을 확인하지 못했습니다', retryAfterSeconds: 1 });
+  if (e instanceof ScannerDeviceNotFound) throw new ProblemError({ type: 'scanner-device-not-found' });
+  if (e instanceof ScannerDeviceInactive) throw new ProblemError({ type: 'scanner-device-inactive' });
+  if (e instanceof ScannerDeviceKeyInUse) throw new ProblemError({ type: 'scanner-device-key-in-use' });
+  if (e instanceof ScannerDeviceDependencyUnavailable) throw new ProblemError({ type: 'scanner-auth-unavailable', retryAfterSeconds: 1 });
   throw e;
 }
 

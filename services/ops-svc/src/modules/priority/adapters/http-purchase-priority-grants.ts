@@ -1,17 +1,12 @@
 // purchase-svc 내부 HTTP 클라이언트(GAT-135). 정본 gRPC PriorityPurchaseService의 첫 내부 경로다.
 // 응답이 2xx가 아니면 PriorityDependencyUnavailable로 바꿔 받는 층이 503 dependency-unavailable로 답하게 한다.
-import { type ExternalHttpClient, ProblemError } from '@peaket/platform';
+import { type ExternalHttpClient, problemDetailOf, ProblemError, problemTypeOf } from '@peaket/platform';
 import { PriorityDependencyUnavailable, type GrantPriorityInput, type GrantPriorityView, type PurchasePriorityGrants, type WithdrawPriorityView } from '../domain/priority.js';
 
 /** purchase-svc의 4xx 문제 상세를 그대로 ops 응답으로 옮긴다(404 priority-grant-not-found·409 priority-grant-already-used) */
 async function rejected(res: { status: number; json(): Promise<unknown> }): Promise<never> {
-  const body = (await res.json().catch(() => undefined)) as { type?: unknown; title?: unknown } | undefined;
-  const slug = typeof body?.type === 'string' ? body.type.split('/').pop() : undefined;
-  throw new ProblemError({
-    status: res.status,
-    type: slug !== undefined && /^[a-z0-9-]+$/.test(slug) ? slug : 'priority-grant-request-rejected',
-    title: typeof body?.title === 'string' ? body.title : '우선 구매 권리 요청이 거절되었습니다',
-  });
+  const body: unknown = await res.json().catch(() => undefined);
+  throw new ProblemError({ type: problemTypeOf(body) ?? 'priority-grant-request-rejected', detail: problemDetailOf(body) });
 }
 
 export class HttpPurchasePriorityGrants implements PurchasePriorityGrants {

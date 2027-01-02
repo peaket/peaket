@@ -1,17 +1,9 @@
 // shop 상품 도메인(BUILD_ORDER BAT-610 서버 잔여, FR-024, docs/data.md product, ADR-0101).
 // 저장 상태(DRAFT·PUBLISHED·HIDDEN)와 판매 기간·재고로 화면 상태(NOT_STARTED·ON_SALE·SOLD_OUT·ENDED)를 계산한다.
+import { NamedProblem, type ProblemType } from '@peaket/platform/named-problem';
 import type { PickupSlotInput, ProductPickupSlot } from './pickup-slot.js';
 
-export class ProductProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-  ) {
-    super(title);
-    this.name = 'ProductProblem';
-  }
-}
+export class ProductProblem extends NamedProblem {}
 
 export type StoredProductStatus = 'DRAFT' | 'PUBLISHED' | 'HIDDEN';
 export type ProductStatus = StoredProductStatus | 'NOT_STARTED' | 'ON_SALE' | 'SOLD_OUT' | 'ENDED';
@@ -134,7 +126,7 @@ export interface ProductPatch {
   attributes?: Record<string, unknown> | undefined;
 }
 
-const bad = (type: string, title: string): ProductProblem => new ProductProblem(type, 422, title);
+const bad = (type: ProblemType, detail?: string): ProductProblem => new ProductProblem(type, { detail });
 
 /** 화면이 보는 상태. 저장 상태가 DRAFT·HIDDEN이면 그것이 먼저다. */
 export function statusOf(p: Pick<ProductRecord, 'status' | 'limitedQty' | 'stock' | 'saleStartsAt' | 'saleEndsAt'>, now: Date): ProductStatus {
@@ -201,7 +193,7 @@ export function toView(p: ProductRecord, now: Date, linked: ProductionName | und
 
 // 티켓 연동 여부와 연결 회차는 함께 움직여야 한다. 하나만 바꾸면 화면과 주문 검사가 어긋난다.
 function checkTicketLink(ticketLinked: boolean, linkedEventId: string | null): void {
-  if (ticketLinked !== (linkedEventId !== null)) throw bad('product-ticket-link-invalid', '티켓 연동 여부와 연결 회차가 맞지 않습니다');
+  if (ticketLinked !== (linkedEventId !== null)) throw bad('product-ticket-link-invalid');
 }
 
 function checkFulfillments(f: readonly Fulfillment[]): void {
@@ -213,7 +205,7 @@ type DeliveryTerms = Pick<ProductRecord, 'ticketLinked' | 'fulfillments' | 'ship
 
 /** 굿즈는 현장에서 받았어도 단순 변심이면 택배로 돌려보내므로 반품 칸 둘은 수령 방식과 상관없이 받는다(docs/planning/03 §1.4) */
 function checkDelivery(input: DeliveryTerms): void {
-  if (input.fulfillments.includes('DELIVERY') && input.shippingFee === null) throw bad('product-shipping-fee-required', '택배 상품은 배송비가 필요합니다');
+  if (input.fulfillments.includes('DELIVERY') && input.shippingFee === null) throw bad('product-shipping-fee-required');
   if (input.ticketLinked) return;
   if (input.returnShippingFee === null) throw bad('product-return-shipping-fee-required', '굿즈는 반품 배송비가 필요합니다');
   if (!input.returnAddress) throw bad('product-return-address-required', '굿즈는 반품 받을 주소가 필요합니다');

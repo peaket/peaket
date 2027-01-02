@@ -87,7 +87,7 @@ export class MerchPayment {
       if (!(e instanceof CheckoutFailed)) throw e;
       if (e.reason === 'unavailable') throw pgUnavailable();
       if (e.reason === 'invalid') throw badRequest('checkout_invalid');
-      if (e.reason === 'paused') throw new ShopProblem('new-payment-paused', 503, '새 결제를 잠시 멈췄습니다', 5);
+      if (e.reason === 'paused') throw new ShopProblem('new-payment-paused', { retryAfterSeconds: 5 });
       this.#log.error({ kind: 'merch-checkout-failed', severity: 'SEV2', orderId: detail.order.orderId }, '굿즈 결제창 준비가 설정 오류로 끝났다');
       throw dependencyUnavailable();
     }
@@ -161,7 +161,7 @@ export class MerchPayment {
         case 'invalid':
           throw pgUnavailable();
         case 'paused':
-          throw new ShopProblem('new-payment-paused', 503, '새 결제를 잠시 멈췄습니다', 5);
+          throw new ShopProblem('new-payment-paused', { retryAfterSeconds: 5 });
         default:
           throw dependencyUnavailable();
       }

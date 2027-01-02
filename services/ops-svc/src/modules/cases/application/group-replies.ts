@@ -32,7 +32,7 @@ export interface GroupRepliesDeps {
   readonly inquiries?: UnansweredInquiriesPort;
 }
 
-const unavailable = (): ProblemError => new ProblemError({ type: 'support-unavailable', status: 503, title: '문의 연결을 사용할 수 없습니다' });
+const unavailable = (): ProblemError => new ProblemError({ type: 'support-unavailable' });
 
 /** 답하지 못한 까닭 → 그 건의 결과. 모르는 실패는 다시 보낼 수 있게 FAILED로 둔다 */
 function outcomeOf(error: unknown): GroupReplyOutcome {

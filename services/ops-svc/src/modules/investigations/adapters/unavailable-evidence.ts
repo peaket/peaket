@@ -13,7 +13,7 @@ import type {
 import { problem } from '../domain/investigation.js';
 
 const unavailable = (name: string): never => {
-  throw problem('dependency-unavailable', 503, `${name} 경로가 아직 조립되지 않았습니다`);
+  throw problem('dependency-unavailable', `${name} 경로가 아직 조립되지 않았습니다`);
 };
 
 export class UnavailableEvidenceInventory implements EvidenceInventory {

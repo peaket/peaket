@@ -14,9 +14,9 @@ const PAGE_LIMIT_DEFAULT = 20;
 
 const UnmaskBody = z.object({ accountIds: z.array(z.string().uuid()).min(1).max(10), orderId: z.string().uuid() }).strict();
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+const notFound = () => new ProblemError({ type: 'not-found' });
 const badQuery = (title: string): never => {
-  throw new ProblemError({ type: 'invalid-query', status: 400, title });
+  throw new ProblemError({ type: 'invalid-query', detail: title });
 };
 
 /**

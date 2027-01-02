@@ -36,20 +36,14 @@ export interface ExportActor {
   clientIp: string;
 }
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const retention = () => new ProblemError({ type: 'retention-ended', status: 410, title: '보관 기간이 끝났습니다' });
+const notFound = () => new ProblemError({ type: 'not-found' });
+const retention = () => new ProblemError({ type: 'retention-ended' });
 const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
   } catch (e) {
     if (e instanceof ExportProblem) {
-      throw new ProblemError({
-        type: e.type,
-        status: e.status,
-        title: e.title,
-        ...(e.detail !== undefined ? { detail: e.detail } : {}),
-        ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}),
-      });
+      throw ProblemError.from(e);
     }
     throw e;
   }
@@ -136,7 +130,7 @@ export class AttendeeExports {
     requireActor(actor);
     return guard(async () => {
       const verified = await this.d.reauth.verify(token, { sessionId: actor.sessionId, promoterId });
-      if (verified.accountId !== actor.accountId) throw new ExportProblem('reauth-required', 403, '다시 인증해 주세요');
+      if (verified.accountId !== actor.accountId) throw new ExportProblem('reauth-required');
       const found = await this.d.events.find(promoterId, eventId);
       if (!found) throw notFound();
       const now = new Date(this.d.clock.now());
@@ -185,7 +179,7 @@ export class AttendeeExports {
     for (;;) {
       const page = await this.d.attendees.list(promoterId, eventId, EXPORT_PAGE_ROWS, cursor);
       count += page.items.length;
-      if (count > MAX_EXPORT_ROWS) throw new ExportProblem('export-rows-exceeded', 422, '한 번에 내려받을 수 있는 행 수를 넘었습니다');
+      if (count > MAX_EXPORT_ROWS) throw new ExportProblem('export-rows-exceeded');
       await writer.add(page.items);
       if (page.nextCursor === null) return count;
       if (cursor !== undefined) sent.add(cursor);

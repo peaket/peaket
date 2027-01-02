@@ -105,7 +105,7 @@ export const PartnerStatus = z.object({
 /** 도메인 문제는 Problem으로(확장 칸 requestId 등을 싣는다), 그 밖은 그대로 던진다 */
 export const fail = (err: unknown): never => {
   if (err instanceof EventCancellationProblem) {
-    throw new ProblemError({ type: err.type, status: err.status, title: err.title, ...(err.extensions ? { extensions: { ...err.extensions } } : {}) });
+    throw ProblemError.from(err);
   }
   throw err;
 };

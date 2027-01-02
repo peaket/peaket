@@ -32,8 +32,7 @@ function rejectReport(e: unknown): never {
   if (e instanceof ReportProblem) {
     throw new ProblemError({
       type: e.type,
-      status: e.status,
-      title: e.message,
+      detail: e.message,
       ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}),
     });
   }

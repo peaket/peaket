@@ -1,5 +1,6 @@
 // 오류 모양(docs/frontend.md §4.1 '오류 모양', docs/api/guidelines.md §2).
-// application/problem+json(또는 JSON) 오류 본문이면 ApiError{status, type, title, detail, traceId, 확장 필드}로 읽는다. type은 주소의 끝 경로(케밥 표기)다.
+// application/problem+json(또는 JSON) 오류 본문이면 ApiError{status, type, title, detail, instance, traceId, 확장 필드}로 읽는다.
+// 틀린 칸 목록(확장 필드 errors)은 field-errors.ts의 refusedFields로 화면 칸에 잇는다. type은 주소의 끝 경로(케밥 표기)다.
 // 화면은 type → 문구 키 표(§5.12)로 문구를 고르고, 서버의 title·detail 원문은 보이지 않는다.
 import { parseJsonSafe } from '@peaket/validation/safe-json';
 
@@ -11,6 +12,8 @@ export class ApiError extends Error {
   readonly type: string;
   readonly title?: string;
   readonly detail?: string;
+  /** 이번 오류 한 건의 번호(urn:uuid:…). 문의할 때 알려 주면 서버 로그에서 이번 일을 찾는다. 게이트웨이가 낸 오류에는 없다 */
+  readonly instance?: string;
   readonly traceId?: string;
   readonly extensions: Record<string, unknown>;
   /** 서버가 준 다시 시도 시각(있으면) */
@@ -27,6 +30,7 @@ export class ApiError extends Error {
     this.type = type;
     this.title = typeof problem?.title === 'string' ? problem.title : undefined;
     this.detail = typeof problem?.detail === 'string' ? problem.detail : undefined;
+    this.instance = typeof problem?.instance === 'string' ? problem.instance : undefined;
     this.traceId = typeof problem?.traceId === 'string' ? problem.traceId : undefined;
     this.extensions = Object.fromEntries(Object.entries(problem ?? {}).filter(([k]) => !KNOWN.has(k)));
     this.retryAfter = retryAfter;

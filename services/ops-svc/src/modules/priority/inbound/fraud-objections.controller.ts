@@ -46,7 +46,7 @@ export class FraudObjectionsController {
       return { ...r, grants: [...r.grants] };
     } catch (e) {
       if (!(e instanceof PriorityDependencyUnavailable)) throw e;
-      throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 2, cause: e });
+      throw new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: 2, cause: e });
     }
   }
 }

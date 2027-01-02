@@ -34,7 +34,7 @@ export const SEARCH_PLACES_MAX = 50;
 /** 쉼표로 이은 공연장 ID 목록을 나눈다. 계약은 글자 하나라 개수를 스키마가 세지 못해 여기서 센다(넘으면 400) */
 export function placeIdsOf(raw: string): string[] {
   const ids = raw.split(',').map((id) => id.trim());
-  if (ids.length > SEARCH_PLACES_MAX) throw new RequestValidationError('placeId');
+  if (ids.length > SEARCH_PLACES_MAX) throw new RequestValidationError('placeId', [{ parameter: 'placeId', code: 'range' }]);
   return ids;
 }
 
@@ -44,7 +44,7 @@ const FILTERS = ['genre', 'placeId', 'artistId', 'dateFrom', 'dateTo', 'status']
 
 /** 검색 전용 연결 묶음이 넘쳤거나 질의 시간 상한을 넘었다(openapi ServiceUnavailable, 목록의 dependency-unavailable: 읽기 전용 복제본을 잠시 쓸 수 없다) */
 export const searchUnavailable = (): ProblemError =>
-  new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: SEARCH_RETRY_AFTER_SECONDS });
+  new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: SEARCH_RETRY_AFTER_SECONDS });
 
 /** 로그에 남기는 검색어: 정규화 → 가리기 → 50자 */
 export const loggedQuery = (q: string): string => [...maskSearchQuery(normalize(q))].slice(0, SEARCH_LOG_QUERY_MAX).join('');
@@ -60,7 +60,7 @@ export class SearchCatalog {
   ) {}
 
   async search(q: SearchInput): Promise<SearchOutcome> {
-    if (q.page > SEARCH_MAX_PAGE) throw new RequestValidationError('page');
+    if (q.page > SEARCH_MAX_PAGE) throw new RequestValidationError('page', [{ parameter: 'page', code: 'range' }]);
     const started = this.clock.monotonicMs();
     let out: SearchOutcome;
     try {

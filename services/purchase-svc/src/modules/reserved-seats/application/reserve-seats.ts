@@ -87,5 +87,5 @@ export class ReserveSeats {
 
 function notReservable(spots: readonly SeatSpot[], seatIds: readonly string[]): ReservedSeatProblem {
   const blocked = new Set(seatIds);
-  return new ReservedSeatProblem('seat-not-reservable', seatNamesOf(spots.filter((s) => blocked.has(s.seatId)).map((s) => s.label)));
+  return new ReservedSeatProblem('seat-not-reservable', { detail: seatNamesOf(spots.filter((s) => blocked.has(s.seatId)).map((s) => s.label)) });
 }

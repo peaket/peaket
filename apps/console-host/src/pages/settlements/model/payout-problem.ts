@@ -30,7 +30,7 @@ export function problemText(e: unknown): string {
     if (e.type === 'payout-batch-empty') return '이 지급일·결제 상점에 지급할 확정 정산서가 없습니다.';
     if (e.type === 'payout-batch-payee-mismatch') return '묶은 뒤 지급 대상이 바뀌어 승인할 수 없습니다. 반려하고 다시 확인을 요청해 주세요.';
     if (e.status === 403) return '이 작업을 할 권한이 없습니다.';
-    return e.title ?? `요청을 처리하지 못했습니다(${e.status}).`;
+    return e.detail ?? e.title ?? `요청을 처리하지 못했습니다(${e.status}).`;
   }
   return e instanceof Error ? e.message : '요청을 처리하지 못했습니다.';
 }

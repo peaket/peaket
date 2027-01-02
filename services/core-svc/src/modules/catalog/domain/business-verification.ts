@@ -22,9 +22,9 @@ export const hasVerifiedInfoChanged = (before: SellerRow, after: SellerRow): boo
 /** 저장된 세 값이 모두 있고 운영자가 본 값과 같은가. 아니면 422·409를 던진다 */
 export function assertSeenBusiness(stored: SellerRow, seen: SeenBusiness): void {
   if (IDENTITY_REVIEW_FIELDS.some((field) => !stored[field]?.trim())) {
-    throw new SellerProfileProblem('business-info-incomplete', 422, '사업자등록번호·상호·대표자가 모두 있어야 확인할 수 있습니다');
+    throw new SellerProfileProblem('business-info-incomplete');
   }
   if (hasVerifiedInfoChanged(stored, { ...stored, ...seen })) {
-    throw new SellerProfileProblem('business-info-changed', 409, '그 사이 사업자 정보가 바뀌었습니다');
+    throw new SellerProfileProblem('business-info-changed');
   }
 }

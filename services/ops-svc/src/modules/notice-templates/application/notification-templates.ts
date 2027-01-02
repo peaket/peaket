@@ -64,19 +64,19 @@ export interface NotificationTemplatePageView {
   readonly nextCursor: string | null;
 }
 
-const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
-const invalidQuery = (): ProblemError => new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
-const reusedKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
-const versionExists = (): ProblemError => new ProblemError({ type: 'notification-template-version-exists', status: 409, title: '이미 있는 템플릿 판입니다' });
-const invalidState = (): ProblemError => new ProblemError({ type: 'notification-template-invalid-state', status: 409, title: '지금 상태에서는 할 수 없습니다' });
-const reviewRequired = (): ProblemError => new ProblemError({ type: 'notification-template-review-required', status: 409, title: '내부 검토를 마쳐야 합니다' });
-const activationForbidden = (): ProblemError => new ProblemError({ type: 'notification-template-activation-forbidden', status: 403, title: '제출자와 다른 사람이 활성해야 합니다' });
-const reviewSelfForbidden = (): ProblemError => new ProblemError({ type: 'notification-template-review-self-forbidden', status: 403, title: '등록자와 같은 사람은 검토할 수 없습니다' });
-const reasonRequired = (detail: string): ProblemError => new ProblemError({ type: 'notification-template-reason-required', status: 422, title: '사유를 적어 주세요', detail });
-const codeMissing = (): ProblemError => new ProblemError({ type: 'notification-template-code-missing', status: 422, title: '코드에 있는 판이 아니거나 해시를 만들 수 없습니다' });
+const notFound = (): ProblemError => new ProblemError({ type: 'not-found' });
+const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body' });
+const invalidQuery = (): ProblemError => new ProblemError({ type: 'invalid-query' });
+const reusedKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-reused' });
+const versionExists = (): ProblemError => new ProblemError({ type: 'notification-template-version-exists' });
+const invalidState = (): ProblemError => new ProblemError({ type: 'notification-template-invalid-state' });
+const reviewRequired = (): ProblemError => new ProblemError({ type: 'notification-template-review-required' });
+const activationForbidden = (): ProblemError => new ProblemError({ type: 'notification-template-activation-forbidden' });
+const reviewSelfForbidden = (): ProblemError => new ProblemError({ type: 'notification-template-review-self-forbidden' });
+const reasonRequired = (detail: string): ProblemError => new ProblemError({ type: 'notification-template-reason-required', detail });
+const codeMissing = (): ProblemError => new ProblemError({ type: 'notification-template-code-missing' });
 const providerUnavailable = (cause?: unknown): ProblemError =>
-  new ProblemError({ type: 'notify-sender-unavailable', status: 503, title: '알림 발송기를 쓸 수 없습니다', retryAfterSeconds: 5, cause });
+  new ProblemError({ type: 'notify-sender-unavailable', retryAfterSeconds: 5, cause });
 
 /** 정합 한 바퀴가 읽는 판 상한. 판은 종류×언어×판 수라 이보다 훨씬 적다 */
 export const NOTIFICATION_TEMPLATE_RECONCILE_SCAN_LIMIT = 1_000;
@@ -464,7 +464,7 @@ export class NotificationTemplates {
   /** 검토 뒤 코드 문안이 바뀌었다. 지표를 세고 409로 막는다 */
   private hashMismatch(): ProblemError {
     this.d.signals?.hashMismatch();
-    return new ProblemError({ type: 'notification-template-hash-mismatch', status: 409, title: '검토한 문안과 지금 코드가 다릅니다' });
+    return new ProblemError({ type: 'notification-template-hash-mismatch' });
   }
 
   async activate(id: string, note: string | undefined, actor: NotificationTemplateActor, idem: NotificationTemplateIdempotencyInput): Promise<NotificationTemplateSummaryView> {

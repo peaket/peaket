@@ -37,13 +37,13 @@ const View = z
   .passthrough();
 
 type Reply = { header(name: string, value: string): unknown };
-const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body' });
 /** 유스케이스의 SettlementProblem을 같은 이름의 Problem으로 */
 const problem = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof SettlementProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title });
+    if (e instanceof SettlementProblem) throw ProblemError.from(e);
     throw e;
   }
 };

@@ -19,9 +19,9 @@ const tokenFor = (accountId: string, act = 'APPROVAL') => `${act}:${accountId}`;
 
 const reauth: EventCancellationReauth = {
   verify: async (token, o) => {
-    if (token === undefined) throw new EventCancellationProblem('reauth-required', 403, '다시 인증해 주세요');
+    if (token === undefined) throw new EventCancellationProblem('reauth-required');
     const [act, accountId] = token.split(':');
-    if (act !== o.act) throw new EventCancellationProblem('reauth-required', 403, '다시 인증해 주세요');
+    if (act !== o.act) throw new EventCancellationProblem('reauth-required');
     return { accountId: accountId ?? '', factors: ['passkey'] };
   },
 };

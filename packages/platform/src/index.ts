@@ -41,7 +41,7 @@ export {
   type ScannerStaffRole,
   type VerifiedDpopProof,
 } from './scanner-auth.js';
-export { AcceptFormUrlEncoded, AcceptMultipart, AcceptTextPlain, BodyLimit, Bulkhead, DEFAULT_BODY_LIMIT_BYTES, type RouteBulkhead, ContractBody, ContractHeaders, ContractParams, ContractQuery, ContractRouteSchema, RequestValidationError, contractRouteSchema, type AcceptMultipartOptions, type ContractRouteSchemaInput } from './request-checks.js';
+export { AcceptFormUrlEncoded, AcceptMultipart, AcceptTextPlain, BodyLimit, Bulkhead, DEFAULT_BODY_LIMIT_BYTES, type RouteBulkhead, ContractBody, ContractHeaders, ContractParams, ContractQuery, ContractRouteSchema, RequestValidationError, contractRouteSchema, parseRequestPart, type AcceptMultipartOptions, type ContractRouteSchemaInput } from './request-checks.js';
 export { DEADLINE_HEADER, DEFAULT_MAX_DEADLINE_MS, Deadline, ROUTE_DEADLINE_KEY, RouteDeadline } from './deadline.js';
 export { HOT_PATH_METRICS, HotPathMetrics, timeHotPath, timeHotPathSync, type HotPathOutcome, type HotPathStage } from './hot-path.js';
 export { measureDependency, type MeasuredDependency } from './dependency-metrics.js';
@@ -53,7 +53,9 @@ export { SCANNER_MTLS_AUTH_HEADER, SCANNER_MTLS_CERT_HEADER, SCANNER_MTLS_CNF_HE
 // 서비스가 자기 지표를 만들 때 쓰는 클래스(서비스마다 지표 라이브러리를 따로 들이지 않게 플랫폼이 다시 내보낸다, ADR-0182)
 export { Counter, Gauge, Histogram, type Registry } from '@prometheus-io/client';
 export { contractSchema, emitOpenApi, type EmitOpenApiOptions } from './openapi.js';
-export { PROBLEM_CONTENT_TYPE, PROBLEM_TYPE_BASE, ProblemError, deadlineExceeded, serverBusy, type ProblemInit } from './problem.js';
+export { namelessProblem, PROBLEM_CONTENT_TYPE, ProblemError, deadlineExceeded, serverBusy, type ProblemInit } from './problem.js';
+export { isProblemType, NamedProblem, PROBLEM_TYPE_BASE, PROBLEM_TYPES, type ProblemDetails, type ProblemType, problemDetailOf, problemTypeOf } from './named-problem.js';
+export type { RequestPart, RequestViolation, ViolationCode } from './request-violations.js';
 export { DATABASE, POOL_DEFAULTS, createDatabase, databaseModule, keepPoolWarm, startPoolWarming, type Database, type DatabaseOptions, type DatabaseProfile, type DbTransaction, type PoolWarmingOptions, type TransactionOptions } from './database.js';
 export { ProblemFilter } from './problem-filter.js';
 export { ERROR_LINE_REPEAT_MS, ERROR_REPORTING_FLUSH_MS, SENTRY_DSN_ENV, createReportingLogger, flushErrorReporting, lockEvent, startErrorReporting, type ErrorReportContext, type ErrorReporting } from './error-reporting.js';

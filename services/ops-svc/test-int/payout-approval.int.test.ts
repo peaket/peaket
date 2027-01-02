@@ -55,7 +55,7 @@ class FakePayments implements PayoutPaymentClient {
   async recordPortoneExecution(batchId: string) {
     this.calls.push('portone');
     const batch = this.batches.find((b) => b.batchId === batchId)!;
-    if (batch.status !== 'APPROVED' && batch.status !== 'SUBMITTED') throw new ProblemError({ type: 'payout-batch-not-approved', status: 409, title: '승인된 지급 묶음이 아닙니다' });
+    if (batch.status !== 'APPROVED' && batch.status !== 'SUBMITTED') throw new ProblemError({ type: 'payout-batch-not-approved' });
     batch.portoneBulkPayoutId = 'bulk-1';
     return { ...batch, portoneBulkPayoutId: 'bulk-1' };
   }
@@ -69,7 +69,7 @@ class FakePayments implements PayoutPaymentClient {
 
 class TestReauth implements ApprovalReauthVerifier {
   async verify(token: string | undefined, o: { sessionId: string; act: 'APPROVAL' }) {
-    if (token !== 'approval-token') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    if (token !== 'approval-token') throw new ProblemError({ type: 'reauth-required' });
     return { accountId: tokenAccount.get(o.sessionId) ?? '', factors: ['password', 'totp', 'passkey'] };
   }
 }

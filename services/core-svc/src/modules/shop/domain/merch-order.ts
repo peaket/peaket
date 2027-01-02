@@ -1,5 +1,6 @@
 // 굿즈·티켓 연동 부가 상품 주문의 규칙(BUILD_ORDER LCH-010·LCH-020, BAT-600, ADR-0300·ADR-0301, docs/planning/03 §2.13 O1~O7·I1~I18).
 // 주문 검사 차례·금액 계산·전이 판정·미수령 대상 판정을 맡는 순수 함수와 형, 상수다. 저장·Redis·gRPC는 포트(merch-ports.ts) 뒤에 있다.
+import { NamedProblem } from '@peaket/platform/named-problem';
 import { awaitsPurchaseConfirmation } from './merch-escrow.js';
 import { commonAttributesOf, optionsMatch } from '@peaket/validation/product-types';
 import { nextBusinessDay, kstDateOf } from './business-day.js';
@@ -233,93 +234,85 @@ export interface OrderLineInput {
 
 /**
  * 굿즈 주문의 업무 거절(도메인 층은 프레임워크를 모른다). 받는 층이 Problem 응답으로 바꾼다(application/shop-problems.ts).
- * status 400은 이름 없는 요청 오류(about:blank)이고 type은 까닭이다
  */
-export class ShopProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-    readonly retryAfterSeconds?: number,
-    /** Problem detail에 실을 설명(파일 해석 실패처럼 까닭을 알려야 할 때만) */
-    readonly detail?: string,
-    /** Problem에 덧붙일 칸(계약의 Problem에 있는 이름만) */
-    readonly extensions?: Readonly<Record<string, string>>,
-  ) {
-    super(title);
-    this.name = 'ShopProblem';
+export class ShopProblem extends NamedProblem {}
+
+/** 요청이 틀렸다. 까닭은 코드를 읽는 사람의 글이고, 응답에는 어느 칸인지 알리지 않는 400 validation-failed만 나간다(티켓 결제 접수와 같다) */
+export class ShopRequestInvalid extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+    this.name = 'ShopRequestInvalid';
   }
 }
 
-const unprocessable = (type: string, title: string) => new ShopProblem(type, 422, title);
-const conflict = (type: string, title: string) => new ShopProblem(type, 409, title);
 
-export const merchOrderMixed = () => unprocessable('merch-order-mixed', '판매자나 수령 방식이 다른 상품은 한 주문에 담을 수 없습니다');
-export const merchProductUnavailable = () => unprocessable('merch-product-unavailable', '지금 이 방법으로 살 수 없는 상품입니다');
-export const merchOptionsInvalid = () => unprocessable('merch-options-invalid', '고를 수 없는 옵션입니다');
-export const merchQuantityLimitExceeded = () => unprocessable('merch-quantity-limit-exceeded', '한 계정이 살 수 있는 수량을 넘었습니다');
-export const pickupSlotUnavailable = () => unprocessable('pickup-slot-unavailable', '고를 수 없는 수령 시간대입니다');
+export const merchOrderMixed = () => new ShopProblem('merch-order-mixed');
+export const merchProductUnavailable = () => new ShopProblem('merch-product-unavailable');
+export const merchOptionsInvalid = () => new ShopProblem('merch-options-invalid');
+export const merchQuantityLimitExceeded = () => new ShopProblem('merch-quantity-limit-exceeded');
+export const pickupSlotUnavailable = () => new ShopProblem('pickup-slot-unavailable');
 /** 현장 수령 상품의 반품에는 택배가 가지러 갈 주소가 있어야 한다(ADR-0630) */
-export const returnPickupRequired = () => unprocessable('return-pickup-required', '상품을 가지러 갈 주소를 입력해 주세요');
-export const consentRequired = () => unprocessable('consent-required', '동의가 필요합니다');
+export const returnPickupRequired = () => new ShopProblem('return-pickup-required');
+export const consentRequired = () => new ShopProblem('consent-required');
 /** 계정에 등록한 휴대폰 번호가 없다(주문서의 [휴대폰 인증]으로 등록한다, ADR-0503) */
-export const contactRequired = () => unprocessable('contact-required', '연락처를 등록해 주세요');
+export const contactRequired = () => new ShopProblem('contact-required');
 /** 계정 번호를 identity-svc에서 받지 못했다(ADR-0503) */
-export const contactUnavailable = () => new ShopProblem('contact-unavailable', 503, '연락처를 확인하지 못했습니다', 2);
-export const consentVersionOutdated = () => unprocessable('consent-version-outdated', '동의 문안이 바뀌었습니다. 다시 확인해 주세요');
-export const merchSoldOut = () => conflict('merch-sold-out', '품절된 상품입니다');
-export const merchOrderInProgress = () => new ShopProblem('merch-order-in-progress', 409, '같은 상품의 다른 주문을 처리하고 있습니다. 잠시 뒤 다시 시도해 주세요', 1);
-export const orderExpired = () => conflict('order-expired', '결제하지 않아 끝난 주문입니다');
-export const paymentAlreadyAccepted = () => conflict('payment-already-accepted', '이 주문의 결제를 이미 접수했습니다');
-export const paymentAttemptsExceeded = () => conflict('payment-attempts-exceeded', '결제 시도 횟수를 넘었습니다');
-export const paymentAttemptMismatch = () => conflict('payment-attempt-mismatch', '결제 시도와 맞지 않습니다. 결제를 다시 시작해 주세요');
-export const paymentNotAccepted = () => conflict('payment-not-accepted', '아직 결제를 접수하지 않은 주문입니다');
-export const pgUnavailable = (retryAfterSeconds = 2) => new ShopProblem('pg-unavailable', 503, '결제를 잠시 시작할 수 없습니다', retryAfterSeconds);
-export const dependencyUnavailable = (retryAfterSeconds = 1) => new ShopProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds);
+export const contactUnavailable = () => new ShopProblem('contact-unavailable', { retryAfterSeconds: 2 });
+export const consentVersionOutdated = () => new ShopProblem('consent-version-outdated');
+export const merchSoldOut = () => new ShopProblem('merch-sold-out');
+export const merchOrderInProgress = () => new ShopProblem('merch-order-in-progress', { retryAfterSeconds: 1 });
+export const orderExpired = () => new ShopProblem('order-expired');
+export const paymentAlreadyAccepted = () => new ShopProblem('payment-already-accepted');
+export const paymentAttemptsExceeded = () => new ShopProblem('payment-attempts-exceeded');
+export const paymentAttemptMismatch = () => new ShopProblem('payment-attempt-mismatch');
+export const paymentNotAccepted = () => new ShopProblem('payment-not-accepted');
+export const pgUnavailable = (retryAfterSeconds = 2) => new ShopProblem('pg-unavailable', { retryAfterSeconds });
+export const dependencyUnavailable = (retryAfterSeconds = 1) => new ShopProblem('dependency-unavailable', { retryAfterSeconds });
 /** 하루 굿즈 주문번호 일련번호를 다 썼다(ADR-0396 결정 2) */
-export const merchOrderNumberExhausted = () => new ShopProblem('merch-order-number-exhausted', 503, '오늘 굿즈 주문을 더 받을 수 없습니다', 60);
-/** 금액 불일치는 이름 없는 400(about:blank)이다(티켓 결제 접수와 같다) */
-export const amountMismatch = () => new ShopProblem('amount_mismatch', 400, '결제 금액이 주문 금액과 다릅니다');
-/** 이름 없는 400(요청 오류) */
-export const badRequest = (reason: string) => new ShopProblem(reason, 400, '요청이 올바르지 않습니다');
-export const orderNotFound = () => new ShopProblem('not-found', 404, '찾을 수 없습니다');
+export const merchOrderNumberExhausted = () => new ShopProblem('merch-order-number-exhausted', { retryAfterSeconds: 60 });
+/** 금액 불일치는 금액이 달랐다고 알리지 않고 다른 요청 오류와 같게 답한다(티켓 결제 접수와 같다) */
+export const amountMismatch = () => new ShopRequestInvalid('amount_mismatch');
+export const badRequest = (reason: string) => new ShopRequestInvalid(reason);
+export const orderNotFound = () => new ShopProblem('not-found');
 /** 배송지를 볼 수 있는 기간(배송 완료 뒤 3개월)이 끝났다(POL-023) */
-export const deliveryRetentionEnded = () => new ShopProblem('retention-ended', 410, '배송지를 볼 수 있는 기간이 끝났습니다');
+export const deliveryRetentionEnded = () => new ShopProblem('retention-ended', { detail: '배송지를 볼 수 있는 기간이 끝났습니다' });
 /** 굿즈 취소를 받을 수 없다(발송·수령 뒤, 결제 전 주문, 이미 취소된 항목, P-T61) */
-export const merchCancelNotAllowed = () => conflict('merch-cancel-not-allowed', '지금은 취소할 수 없는 주문입니다');
+export const merchCancelNotAllowed = () => new ShopProblem('merch-cancel-not-allowed', { detail: '지금은 취소할 수 없는 주문입니다' });
 /** 부가 상품의 연결 회차 입장이 시작됐다(I5, V-T35 ③) */
-export const entryStarted = () => conflict('entry-started', '입장이 시작되어 취소할 수 없습니다');
+export const entryStarted = () => new ShopProblem('entry-started', { detail: '입장이 시작되어 취소할 수 없습니다' });
 /** 구매 확정 전 에스크로 주문은 주문 전체만 취소·반품한다(ADR-0313, P-T59 ④·P-T62 ③) */
-export const escrowPartialNotAllowed = () => conflict('escrow-partial-not-allowed', '결제대금예치 주문은 구매 확정 전에 주문 전체만 취소할 수 있습니다');
+export const escrowPartialNotAllowed = () => new ShopProblem('escrow-partial-not-allowed', { detail: '결제대금예치 주문은 구매 확정 전에 주문 전체만 취소할 수 있습니다' });
 /** 반품을 받을 수 없다(수령 전, 기한 경과, 상태 밖, P-T62) */
-export const merchReturnNotAllowed = () => conflict('merch-return-not-allowed', '지금은 반품을 요청할 수 없는 항목입니다');
+export const merchReturnNotAllowed = () => new ShopProblem('merch-return-not-allowed', { detail: '지금은 반품을 요청할 수 없는 항목입니다' });
 /** 가상계좌 결제인데 환불 계좌가 없다(ADR-0050 결정 3, P-T63 ①) */
-export const refundAccountRequired = () => new ShopProblem('refund-account-required', 422, '환불받을 계좌를 입력해 주세요');
+export const refundAccountRequired = () => new ShopProblem('refund-account-required');
 /** 계좌를 실어 다시 보낸 환급을 결제사가 업무상 거절했다(ADR-0315, R-T43 ③) */
-export const refundRejected = () => new ShopProblem('refund-rejected', 422, '환급이 거절되었습니다');
+export const refundRejected = () => new ShopProblem('refund-rejected', { detail: '환급이 거절되었습니다' });
 /** 재인증 토큰이 없거나 틀렸다(ADR-0293, P-T63 ②) */
-export const reauthRequired = () => new ShopProblem('reauth-required', 403, '다시 인증해 주세요');
+export const reauthRequired = () => new ShopProblem('reauth-required');
 /** 재인증 확인기·jti 저장소를 쓸 수 없다(Retry-After 5초 [가정]) */
-export const reauthUnavailable = () => new ShopProblem('reauth-unavailable', 503, '재인증 검증기를 쓸 수 없습니다', 5);
+export const reauthUnavailable = () => new ShopProblem('reauth-unavailable', { retryAfterSeconds: 5 });
 
 // ---- 파트너 배송·반품 처리(SCR-023, FR-024, BAT-610 잔여) ----
 
 /** 같은 판매자의 다른 주문이 이미 쓴 송장이다(ADR-0649) */
 export const trackingNumberInUse = (usedByOrderNumber: string) =>
-  new ShopProblem('merch-tracking-number-in-use', 409, '다른 주문에 이미 등록한 송장입니다', undefined, undefined, { usedByOrderNumber });
+  new ShopProblem('merch-tracking-number-in-use', { extensions: { usedByOrderNumber } });
 /** 그 항목을 지금 바꿀 수 없다(409, 문서의 merch-item-state-conflict) */
-export const merchItemStateConflict = () => conflict('merch-item-state-conflict', '지금 바꿀 수 없는 항목 상태입니다');
+export const merchItemStateConflict = () => new ShopProblem('merch-item-state-conflict', { detail: '지금 바꿀 수 없는 항목 상태입니다' });
 /** 도착을 확인해 환급이 시작됐거나 CS가 인정한 반품이라 거절할 수 없다(409, ADR-0647) */
-export const merchReturnRefundStarted = () => conflict('merch-return-refund-started', '환급이 이미 시작돼 거절할 수 없습니다');
+export const merchReturnRefundStarted = () => new ShopProblem('merch-return-refund-started');
 /** If-Match가 없다(428) */
-export const preconditionRequired = () => new ShopProblem('precondition-required', 428, '고칠 판(If-Match)을 보내 주세요');
+export const preconditionRequired = () => new ShopProblem('precondition-required');
 /** If-Match가 지금 판과 다르다(412) */
-export const preconditionFailed = () => new ShopProblem('precondition-failed', 412, '다른 사람이 먼저 고쳤습니다');
+export const preconditionFailed = () => new ShopProblem('precondition-failed');
 /** 교환권 값을 확인할 열쇠가 조립되지 않았다(503). 운영에서 PEAKET_MERCH_VOUCHER_KEY가 없을 때다 */
-export const voucherUnavailable = () => new ShopProblem('voucher-unavailable', 503, '교환권을 확인할 수 없습니다', 1);
-export const deliveryExportTooLarge = () => new ShopProblem('export-rows-exceeded', 422, '한 번에 내려받을 수 있는 행 수를 넘었습니다');
-/** 송장 묶음 파일 자체를 읽지 못했다(422). 까닭은 detail에 적는다 */
-export const shipmentImportInvalid = (detail: string) => new ShopProblem('merch-shipment-import-invalid', 422, '송장 파일을 읽지 못했습니다', undefined, detail);
+export const voucherUnavailable = () => new ShopProblem('voucher-unavailable', { retryAfterSeconds: 1 });
+export const deliveryExportTooLarge = () => new ShopProblem('export-rows-exceeded');
+/** 송장 묶음 파일을 읽지 못한 까닭. 화면이 이 값으로 글을 고른다 */
+export type ShipmentImportRefusal = 'HEADER' | 'ENCODING' | 'TOO_MANY_ROWS' | 'TOO_LARGE';
+/** 송장 묶음 파일 자체를 읽지 못했다(422) */
+export const shipmentImportInvalid = (reason: ShipmentImportRefusal, detail: string) => new ShopProblem('merch-shipment-import-invalid', { detail, extensions: { reason } });
 
 /**
  * 송장 등록(I3)을 받을 수 있는가: 택배 항목이고 READY(처음 등록) 또는 SHIPPED(잘못 넣은 송장 고치기)다.
@@ -453,7 +446,7 @@ export const portonePaymentIdOf = (orderId: string): string => `pay-${orderId}`;
  * 결제 접수를 막는 까닭(없으면 undefined). 차례: 상태·접수함 → 만료 → READY 시도·결제사·attemptId → 금액(토스)·paymentId(포트원).
  * 만료면 결제사를 부르지 않는다(ADR-0300 결정 5)
  */
-export function acceptBlocker(d: Pick<ShopOrderDetail, 'order' | 'activeAttempt'>, body: AcceptBody, nowMs: number): ShopProblem | undefined {
+export function acceptBlocker(d: Pick<ShopOrderDetail, 'order' | 'activeAttempt'>, body: AcceptBody, nowMs: number): ShopProblem | ShopRequestInvalid | undefined {
   if (d.activeAttempt?.status === 'ACCEPTED' || d.order.status === 'PAID' || d.order.status === 'AWAITING_DEPOSIT') return paymentAlreadyAccepted();
   if (d.order.status !== 'CREATED' || d.order.stockReservedUntil.getTime() <= nowMs) return orderExpired();
   const a = d.activeAttempt;
@@ -788,8 +781,7 @@ export type UnstartedRefundReason = 'unclaimed' | 'event-cancelled' | 'ticket-ca
 /** 결과를 모른 앞 환급이 있는데 이을 수 없어 새 취소를 받지 않는다. 답은 다른 409와 같고, 부른 쪽이 SEV2를 남긴다 */
 export class RefundUnresolved extends ShopProblem {
   constructor(readonly reason: Exclude<RefundUnresolvedReason, UnstartedRefundReason>) {
-    super('merch-cancel-not-allowed', 409, merchCancelNotAllowed().title);
-    this.name = 'RefundUnresolved';
+    super('merch-cancel-not-allowed');
   }
 }
 

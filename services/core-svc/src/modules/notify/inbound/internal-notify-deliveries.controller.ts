@@ -15,7 +15,7 @@ import {
   type NotificationDeliveryPageView,
 } from '../application/notification-deliveries.js';
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다', detail: 'CS 건 열기 대기열 기록이 없습니다' });
+const notFound = () => new ProblemError({ type: 'not-found', detail: 'CS 건 열기 대기열 기록이 없습니다' });
 
 @Controller('internal/v1/notify')
 @Roles(['public'])
@@ -34,7 +34,7 @@ export class InternalNotifyDeliveriesController {
       return await this.deliveries.list({ status: one(q.status), limit, cursor: one(q.cursor) });
     } catch (e) {
       if (e instanceof NotifyDeliveryListProblem) {
-        throw new ProblemError({ type: e.code === 'INVALID_CURSOR' ? 'invalid-cursor' : 'invalid-query', status: 400, title: e.message });
+        throw new ProblemError({ type: e.code === 'INVALID_CURSOR' ? 'invalid-cursor' : 'invalid-query', detail: e.message });
       }
       throw e;
     }
@@ -49,7 +49,7 @@ export class InternalNotifyDeliveriesController {
     if (!z.uuid().safeParse(deliveryId).success) throw notFound();
     const result = await this.deliveries.requeueCsCase(deliveryId);
     if (result === 'NOT_FOUND') throw notFound();
-    if (result === 'ALREADY_DONE') throw new ProblemError({ type: 'notification-cs-case-already-open', status: 409, title: '이미 CS 건이 열렸습니다' });
+    if (result === 'ALREADY_DONE') throw new ProblemError({ type: 'notification-cs-case-already-open' });
     return { status: 'PENDING', result };
   }
 }

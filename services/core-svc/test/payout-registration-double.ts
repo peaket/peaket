@@ -6,7 +6,7 @@
 // 인터페이스 빈칸(계획 §5.1에 없어 이 시험이 고른 이름, 구현 담당은 이 이름으로 만들거나 계획 담당에게 '인터페이스 이의'를 낸다):
 // - AppModule.register({ memory: true, …, payoutRegistration })의 칸 이름 `payoutRegistration`(saleOpen·opsApprovals와 같은 자리).
 //   주지 않으면 memory 조립은 UnavailablePayoutRegistration('둘 다 꺼짐')이다.
-import { ProblemError } from '@peaket/platform';
+import { ProblemError, type ProblemType } from '@peaket/platform';
 import type { PayoutRegistrationPort, PayoutRegistrationView } from '../src/modules/catalog/index.js';
 
 export type RegisterInput = Parameters<PayoutRegistrationPort['register']>[0];
@@ -42,7 +42,7 @@ export function readyView(o: { standard?: SellerStatus | null; escrow?: SellerSt
   };
 }
 
-export const problem = (type: string, status: number, title = '결제사 대역 오류') => new ProblemError({ type, status, title });
+export const problem = (type: ProblemType, detail = '결제사 대역 오류') => new ProblemError({ type, detail });
 
 export class RecordingPayoutRegistration implements PayoutRegistrationPort {
   readonly registers: RegisterInput[] = [];

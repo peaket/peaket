@@ -2,19 +2,11 @@
 // 웹훅은 파트너 서버로 사건(주문 확정·취소, 공연 취소 등)을 우리가 밀어 보내는 통로다.
 // 이 파일은 저장 모양, 응답 모양, 주소 규칙, 서명, 재시도 간격, 실패한 엔드포인트를 닫는 규칙을 정한다.
 // 저장·발송은 포트(ports.ts) 뒤에 있고, 실제 HTTPS 전송은 발송기 어댑터가 맡는다.
+import { NamedProblem, type ProblemType } from '@peaket/platform/named-problem';
 import { createHmac, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 
-export class WebhookProblem extends Error {
-  constructor(
-    readonly type: string,
-    readonly status: number,
-    readonly title: string,
-  ) {
-    super(title);
-    this.name = 'WebhookProblem';
-  }
-}
+export class WebhookProblem extends NamedProblem {}
 
 export type WebhookEventType = 'order.confirmed' | 'order.cancelled' | 'event.sold_out' | 'event.cancelled' | 'event.postponed' | 'statement.notified' | 'payout.completed' | 'payout.failed';
 /** 파트너가 콘솔에서 보내 보는 시험 웹훅. 구독과 상관없이 가고, 한 번만 보내며, 실패해도 주소를 끄거나 알리지 않는다 */
@@ -78,15 +70,15 @@ export interface WebhookDeliveryView {
   finishedAt: string | null;
 }
 
-const bad = (type: string, title: string): WebhookProblem => new WebhookProblem(type, 400, title);
+const bad = (type: ProblemType, detail?: string): WebhookProblem => new WebhookProblem(type, { detail });
 export const webhookUrlNotAllowed = (title: string): WebhookProblem => bad('webhook-url-not-allowed', title);
-const preconditionRequired = () => new WebhookProblem('precondition-required', 428, '고칠 판(If-Match)을 보내 주세요');
-const preconditionFailed = () => new WebhookProblem('precondition-failed', 412, '다른 사람이 먼저 고쳤습니다');
-const rotationTooSoon = () => new WebhookProblem('rotation-too-soon', 409, '비밀을 너무 자주 바꿀 수 없습니다');
-const redeliveryConflict = () => new WebhookProblem('webhook-delivery-not-redeliverable', 409, '지금은 다시 보낼 수 없습니다');
+const preconditionRequired = () => new WebhookProblem('precondition-required');
+const preconditionFailed = () => new WebhookProblem('precondition-failed');
+const rotationTooSoon = () => new WebhookProblem('rotation-too-soon', { detail: '비밀을 너무 자주 바꿀 수 없습니다' });
+const redeliveryConflict = () => new WebhookProblem('webhook-delivery-not-redeliverable');
 
-const endpointDisabled = () => new WebhookProblem('webhook-endpoint-disabled', 409, '꺼진 웹훅으로는 보낼 수 없습니다');
-const testTooSoon = () => new WebhookProblem('webhook-test-too-soon', 409, '시험 웹훅은 1분에 한 번 보낼 수 있습니다');
+const endpointDisabled = () => new WebhookProblem('webhook-endpoint-disabled');
+const testTooSoon = () => new WebhookProblem('webhook-test-too-soon');
 
 /** 받는 서버의 응답을 받지 못한 까닭의 분류(openapi WebhookDelivery.lastError) */
 export type WebhookTransportErrorCode = 'URL_NOT_ALLOWED' | 'DNS_FAILED' | 'DNS_BLOCKED' | 'TIMEOUT' | 'TLS' | 'CONNECTION' | 'RESPONSE_TOO_LARGE';

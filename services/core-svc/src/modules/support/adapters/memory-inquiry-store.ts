@@ -131,7 +131,7 @@ export class MemoryInquiryStore implements InquiryStore {
     const today = [...this.rows.values()].filter((r) => r.accountId === draft.accountId && r.createdAtMs >= day && r.createdAtMs < day + DAY).length;
     if (today >= DAILY_LIMIT) {
       const retryAfterSeconds = Math.max(1, Math.ceil((day + DAY - draft.createdAtMs) / 1000));
-      throw new ProblemError({ type: 'inquiry-daily-limit', status: 429, title: '오늘은 더 문의할 수 없습니다', retryAfterSeconds });
+      throw new ProblemError({ type: 'inquiry-daily-limit', retryAfterSeconds });
     }
     const prefix = inquiryNumberPrefix(draft.createdAtMs);
     let seq = 1;
@@ -139,7 +139,7 @@ export class MemoryInquiryStore implements InquiryStore {
       if (!row.number.startsWith(`${prefix}-`)) continue;
       seq = Math.max(seq, Number(row.number.slice(prefix.length + 1)) + 1);
     }
-    if (seq > 9_999) throw new ProblemError({ type: 'inquiry-number-exhausted', status: 503, title: '이번 달 접수 번호를 모두 썼습니다' });
+    if (seq > 9_999) throw new ProblemError({ type: 'inquiry-number-exhausted' });
     const created: InquiryRecord = {
       ...draft,
       number: inquiryNumber(prefix, seq),
@@ -238,7 +238,7 @@ export class MemoryInquiryStore implements InquiryStore {
   #replay(idem: IdempotentWrite): string | null {
     const found = this.idem.get(this.keyOf(idem));
     if (!found) return null;
-    if (!sameHash(found.hash, idem.requestHash)) throw new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
+    if (!sameHash(found.hash, idem.requestHash)) throw new ProblemError({ type: 'idempotency-key-reused' });
     return found.ref;
   }
 

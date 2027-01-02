@@ -295,8 +295,8 @@ test('MS-03 ④ 반영은 됐는데 목록을 다시 읽지 못하면, 결과는
 /* ---------- MS-04 실패 ---------- */
 
 for (const [n, what, answer, words] of [
-  ['①', '422 머리 줄', badFile('머리 줄이 itemId,carrier,trackingNo가 아닙니다'), /머리 줄/],
-  ['②', '422 행 수', badFile('5000행을 넘습니다'), /5,?000\s?행/],
+  ['①', '422 머리 줄', badFile('HEADER'), /머리 줄/],
+  ['②', '422 행 수', badFile('TOO_MANY_ROWS'), /5,?000\s?행/],
   ['③', '413', TOO_LARGE, /5\s?MB|너무 (큽|크|커)/i],
   ['④', '409 처리 중', IN_PROGRESS, /처리/],
   ['⑤', '500', status(500), AGAIN],

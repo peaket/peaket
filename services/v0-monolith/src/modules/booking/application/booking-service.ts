@@ -17,15 +17,15 @@ export interface Requester {
 }
 
 // 오류 이름(§13 '오류 이름')
-const holdNotFound = () => new ProblemError({ type: 'hold-not-found', status: 404, title: '홀드를 찾을 수 없습니다' });
-const holdExpired = () => new ProblemError({ type: 'hold-expired', status: 409, title: '홀드가 끝났습니다' });
-const orderExists = () => new ProblemError({ type: 'order-already-exists', status: 409, title: '이 홀드로 만든 주문이 이미 있습니다' });
-const pricesNotSet = () => new ProblemError({ type: 'prices-not-set', status: 409, title: '좌석 가격이 정해지지 않았습니다' });
-const orderNotFound = () => new ProblemError({ type: 'order-not-found', status: 404, title: '주문을 찾을 수 없습니다' });
-const orderNotPayable = () => new ProblemError({ type: 'order-not-payable', status: 409, title: '결제할 수 있는 주문이 아닙니다' });
-const amountMismatch = () => new ProblemError({ type: 'amount-mismatch', status: 400, title: '결제 금액이 주문 금액과 다릅니다' });
-const paymentDeclined = () => new ProblemError({ type: 'payment-declined', status: 422, title: '결제가 거절되었습니다' });
-const paymentFailed = (cause?: unknown) => new ProblemError({ type: 'payment-failed', status: 502, title: '결제를 마치지 못했습니다', cause });
+const holdNotFound = () => new ProblemError({ type: 'hold-not-found' });
+const holdExpired = () => new ProblemError({ type: 'hold-expired' });
+const orderExists = () => new ProblemError({ type: 'order-already-exists' });
+const pricesNotSet = () => new ProblemError({ type: 'prices-not-set' });
+const orderNotFound = () => new ProblemError({ type: 'order-not-found', detail: '주문을 찾을 수 없습니다' });
+const orderNotPayable = () => new ProblemError({ type: 'order-not-payable' });
+const amountMismatch = () => new ProblemError({ type: 'amount-mismatch' });
+const paymentDeclined = () => new ProblemError({ type: 'payment-declined' });
+const paymentFailed = (cause?: unknown) => new ProblemError({ type: 'payment-failed', cause });
 
 /** 판매 되돌리기·주문 상태 바꾸기를 모두 몇 번 시도하는지 [가정] */
 const STEP_ATTEMPTS = 3;

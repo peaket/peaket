@@ -1,6 +1,6 @@
 // 현장 확인 건을 남용 표시로 넘기기(GAT-310, ADR-0532 결정 3~6, openapi createOpsCaseAbuseFlagHandover, R-T56 ③~⑧).
 // 넘기기는 예매를 제한하지 않는다. 확인 승인 업무를 만들 뿐이고 제한은 넘긴 사람이 아닌 cs_lead의 승인이 건다.
-import { ProblemError } from '@peaket/platform';
+import { ProblemError, type ProblemType } from '@peaket/platform';
 import { weekendOnlyCalendar, type BusinessCalendar } from '../domain/business-calendar.js';
 import { deadlinesOf } from '../domain/case-deadlines.js';
 import type { CsActor, CsCase, CsCaseSignals, CsCaseStore } from '../domain/cs-case.js';
@@ -36,31 +36,31 @@ export interface HandoverResult {
   readonly abuseFlag: { readonly caseId: string; readonly status: CsCase['status'] };
 }
 
-const problem = (type: string, status: number, title: string, detail?: string): ProblemError => new ProblemError({ type, status, title, ...(detail ? { detail } : {}) });
-const notApplicable = (detail: string): ProblemError => problem('case-action-not-applicable', 409, '이 건 종류에는 이 처리가 없습니다', detail);
-const stale = (): ProblemError => problem('precondition-failed', 412, '다른 곳에서 이 건을 먼저 고쳤습니다');
+const problem = (type: ProblemType, detail?: string): ProblemError => new ProblemError({ type, detail });
+const notApplicable = (detail: string): ProblemError => problem('case-action-not-applicable', detail);
+const stale = (): ProblemError => problem('precondition-failed', '다른 곳에서 이 건을 먼저 고쳤습니다');
 
 export class AbuseHandover {
   constructor(private readonly d: AbuseHandoverDeps) {}
 
   async handle(actor: CsActor, caseId: string, ifMatch: string | undefined, rawReason: string): Promise<{ result: HandoverResult; version: number }> {
     // 경로 역할(RolesGuard)이 먼저 막는다. 여기는 다른 조립에서 부를 때의 두 번째 확인이다
-    if (!isCsRole(actor.role)) throw problem('case-update-not-allowed', 403, '이 건을 고칠 수 있는 역할이 아닙니다');
+    if (!isCsRole(actor.role)) throw problem('case-update-not-allowed');
     const reason = rawReason.trim();
-    if (reason === '' || [...reason].length > HANDOVER_REASON_MAX) throw problem('invalid-body', 400, '넘기는 까닭은 1~1,000자입니다');
+    if (reason === '' || [...reason].length > HANDOVER_REASON_MAX) throw problem('invalid-body', '넘기는 까닭은 1~1,000자입니다');
     const flagged = await this.d.cases.visible(actor, caseId);
     if (!isEntryReviewCase(flagged)) throw notApplicable("현장 확인 결과가 '부정 의심'·'판단 불가'인 건만 넘깁니다");
 
     // 두 번 누름·끊긴 응답 뒤 다시 보내기: 처음 결과를 그대로 답한다(판을 보지 않는다)
     const before = await this.d.store.handoverOf(flagged.caseId);
     if (before) return this.#answer(flagged, before);
-    if (flagged.status === 'RESOLVED') throw problem('case-already-resolved', 409, '이미 해결한 건입니다');
+    if (flagged.status === 'RESOLVED') throw problem('case-already-resolved');
     const version = parseIfMatch(ifMatch);
-    if (version === null) throw problem('precondition-required', 428, '고칠 판(If-Match)을 보내 주세요');
+    if (version === null) throw problem('precondition-required');
     if (version !== flagged.version) throw stale();
 
     const confirmations = this.d.confirmations();
-    if (!confirmations) throw problem('approval-link-unavailable', 503, '승인 업무 연결을 사용할 수 없습니다');
+    if (!confirmations) throw problem('approval-link-unavailable');
     const accountId = (await this.#review(flagged.targetRef))?.accountId;
     if (!accountId) throw notApplicable('이 표의 계정을 찾지 못해 남용 표시로 넘길 수 없습니다');
 
@@ -101,7 +101,7 @@ export class AbuseHandover {
       if (!this.d.reviews) throw new Error('대조 자료 연결이 조립되지 않았다');
       return await this.d.reviews.get(flagId);
     } catch {
-      throw problem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다', '입장·키 기록을 읽지 못해 넘기지 않았습니다');
+      throw problem('dependency-unavailable', '입장·키 기록을 읽지 못해 넘기지 않았습니다');
     }
   }
 

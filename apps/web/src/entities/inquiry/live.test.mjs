@@ -113,6 +113,9 @@ test('R-T27 ③ 400·422·429·503을 칸별 안내로 바꾼다(관련 주문 5
     retry: false,
     field: 'form',
   });
+  const shape = (pointer) => ({ status: 400, type: 'validation-failed', extensions: { errors: [{ pointer, code: 'range' }] } });
+  assert.deepEqual(['#/title', '#/body', '#/category'].map((p) => inquiryProblem(shape(p), 'create').field), ['title', 'body', 'form'], 'ADR-0723 서버가 가리킨 칸에 표시한다');
+  assert.equal(inquiryProblem(shape('#/body'), 'message').field, 'form', '추가 문의 창에는 칸이 하나다');
   assert.equal(inquiryProblem({ status: 422, type: 'https://peaket.example/problems/inquiry-title-invalid' }, 'create').field, 'title');
   assert.equal(inquiryProblem({ status: 422, type: 'https://peaket.example/problems/inquiry-body-invalid' }, 'create').field, 'body');
   assert.equal(inquiryProblem({ status: 422, type: 'https://peaket.example/problems/order-ref-invalid' }, 'create').field, 'order');

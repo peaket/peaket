@@ -13,7 +13,7 @@ import { PgFallbackSameProviderError } from '../domain/pg-sub-provider.js';
 export const ASSIGN_EVENT_PG = Symbol.for('peaket.payment.assign-event-pg');
 
 /** 포트원 채널 표를 모르는 시험 조립처럼 쓰임새가 없으면 503이다(0건으로 속이지 않는다) */
-const unavailable = () => new ProblemError({ type: 'pg-assignment-unavailable', status: 503, title: '결제사 지정을 쓸 수 없습니다' });
+const unavailable = () => new ProblemError({ type: 'pg-assignment-unavailable' });
 
 @Injectable()
 export class InternalPgAssignmentsTokenGuard extends InternalTokenGuard {
@@ -50,15 +50,10 @@ type Reply = { header(name: string, value: string): unknown };
 /** 입력 오류·하위 결제사 규칙은 422 이름 붙은 문제로, 그 밖은 그대로 올린다 */
 function problemOf(err: unknown): never {
   if (err instanceof PaymentInputError) {
-    throw new ProblemError({ type: 'pg-assignment-invalid', status: 422, title: '결제사 지정 입력이 올바르지 않습니다', extensions: { field: err.field } });
+    throw new ProblemError({ type: 'pg-assignment-invalid', extensions: { field: err.field } });
   }
   if (err instanceof PgFallbackSameProviderError) {
-    throw new ProblemError({
-      type: 'pg-fallback-same-provider',
-      status: 422,
-      title: '대체 결제사가 기본 결제사와 같은 하위 결제사를 거칩니다',
-      extensions: { provider: err.conflict.provider, reason: err.conflict.reason },
-    });
+    throw new ProblemError({ type: 'pg-fallback-same-provider', extensions: { provider: err.conflict.provider, reason: err.conflict.reason } });
   }
   throw err;
 }

@@ -138,27 +138,27 @@ export class HttpApprovalLifecyclePorts implements ApprovalLifecycleTargets, App
       amount: i.amount,
       reasonText: i.reasonText,
     });
-    if (!res.ok) throw new ProblemError({ type: 'approval-execution-failed', status: 502, title: '승인 업무 실행에 실패했습니다' });
+    if (!res.ok) throw new ProblemError({ type: 'approval-execution-failed' });
     const body = (await res.json()) as { status?: unknown; cancellationId?: unknown; refundAmount?: unknown };
     const status: 'REFUNDED' | 'REFUND_PENDING' | 'REQUESTED' = body.status === 'REFUNDED' ? 'REFUNDED' : body.status === 'REQUESTED' ? 'REQUESTED' : 'REFUND_PENDING';
     return { status, cancellationId: String(body.cancellationId ?? ''), refundAmount: Number(body.refundAmount ?? i.amount) };
   }
 
   async voidOrder(i: { orderId: string; reason: string; issueGeneration?: number; eventId?: string; ticketIds?: readonly string[] }): Promise<{ voided: number; alreadyEntered: number }> {
-    if (!this.ticket) throw new ProblemError({ type: 'approval-execution-unavailable', status: 503, title: 'ticket-svc에 연결하지 못했습니다' });
+    if (!this.ticket) throw new ProblemError({ type: 'approval-execution-unavailable' });
     return this.ticket.voidOrder(i.orderId, i.reason, { ...(i.issueGeneration !== undefined ? { issueGeneration: i.issueGeneration } : {}), ...(i.eventId !== undefined ? { eventId: i.eventId } : {}), ...(i.ticketIds !== undefined ? { ticketIds: i.ticketIds } : {}) });
   }
 
   /** purchase의 기존 취소 행을 VOIDED로 끝낸다(IR-30). ticket 무효 뒤에만 부르고, 바꾼 행이 없으면 false */
   async voidCancellation(cancellationId: string): Promise<boolean> {
     const res = await this.#request('POST', `/internal/v1/cancellations/${cancellationId}/void`, {});
-    if (!res.ok) throw new ProblemError({ type: 'approval-execution-failed', status: 502, title: '승인 업무 실행에 실패했습니다' });
+    if (!res.ok) throw new ProblemError({ type: 'approval-execution-failed' });
     const body = (await res.json()) as { voided?: unknown };
     return body.voided === true;
   }
 
   async reclaim(i: { approvalId: string; targetRef: string; targetAccountId: string | null; expectedHolderAccountId: string | null; deadlineMs: number }) {
-    if (!this.ticket) throw new ProblemError({ type: 'approval-execution-unavailable', status: 503, title: 'ticket-svc에 연결하지 못했습니다' });
+    if (!this.ticket) throw new ProblemError({ type: 'approval-execution-unavailable' });
     const out = await this.ticket.reclaim({ approvalId: i.approvalId, ticketId: i.targetRef, expectedPayerAccountId: i.targetAccountId, expectedHolderAccountId: i.expectedHolderAccountId, deadlineMs: i.deadlineMs });
     return { result: out.result as 'RECLAIMED' | 'SKIPPED_ENTRY_STARTED' | 'SKIPPED_ENTRY_RECORDED' | 'SKIPPED_NOT_TRANSFERRED' | 'SKIPPED_HOLDER_CHANGED', ...(out.previousHolderAccountId ? { previousHolderAccountId: out.previousHolderAccountId } : {}) };
   }
@@ -171,7 +171,7 @@ export class HttpApprovalLifecyclePorts implements ApprovalLifecycleTargets, App
   }
 
   async #request(method: 'GET' | 'POST', path: string, body?: unknown) {
-    if (!this.#purchase) throw new ProblemError({ type: 'purchase-unavailable', status: 503, title: 'purchase-svc에 연결하지 못했습니다' });
+    if (!this.#purchase) throw new ProblemError({ type: 'purchase-unavailable' });
     return this.#purchase.request({
       method,
       path,

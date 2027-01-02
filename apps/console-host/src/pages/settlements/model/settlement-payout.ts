@@ -641,7 +641,7 @@ export function receivableProblem(e: unknown): ReceivableProblem {
       case 'guarantee-contract-missing':
         return { text: '지금 계약 조건이 없어 보증으로 충당할 수 없습니다', reload: true, close: true, focus: null };
       default:
-        return { text: e.title ?? '미수금 상태가 바뀌었습니다. 목록을 다시 불러왔습니다', reload: true, close: true, focus: null };
+        return { text: e.detail ?? e.title ?? '미수금 상태가 바뀌었습니다. 목록을 다시 불러왔습니다', reload: true, close: true, focus: null };
     }
   }
   if (e.status === 422) {
@@ -653,16 +653,16 @@ export function receivableProblem(e: unknown): ReceivableProblem {
       case 'idempotency-key-reused':
         return { text: RECEIVABLE_KEY_REUSED, reload: false, close: true, focus: null };
       default:
-        return { text: e.title ?? '요청 내용을 확인해 주세요', reload: false, close: false, focus: null };
+        return { text: e.detail ?? e.title ?? '요청 내용을 확인해 주세요', reload: false, close: false, focus: null };
     }
   }
   if (e.status === 403) {
     if (e.type === 'reauth-required') return { text: RECEIVABLE_REAUTH, reload: false, close: false, focus: null };
     if (e.type === 'approval-role-required') return { text: RECEIVABLE_ROLE_REASON, reload: false, close: false, focus: null };
-    return { text: e.title ?? '권한이 없습니다', reload: false, close: false, focus: null };
+    return { text: e.detail ?? e.title ?? '권한이 없습니다', reload: false, close: false, focus: null };
   }
   if (e.status === 503 && e.type === 'payout-dependency-unavailable') {
     return { text: RECEIVABLE_DEPENDENCY_DOWN, reload: false, close: false, focus: null };
   }
-  return { text: e.title ?? `요청을 처리하지 못했습니다(${e.status})`, reload: false, close: false, focus: null };
+  return { text: e.detail ?? e.title ?? `요청을 처리하지 못했습니다(${e.status})`, reload: false, close: false, focus: null };
 }

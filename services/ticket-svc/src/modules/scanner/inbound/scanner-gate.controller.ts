@@ -28,12 +28,12 @@ import { ScannerGateInputError, type GateFlagPage, type GateFlagView, type ScanB
 
 function reject(e: unknown): never {
   if (e instanceof ScannerGateInputError) throw new RequestValidationError(`스캐너 게이트 입력이 올바르지 않습니다: ${e.code}`);
-  if (e instanceof ScannerGateForbidden) throw new ProblemError({ type: 'scanner-event-mismatch', status: 403, title: '스캐너 세션의 회차와 요청 회차가 다릅니다' });
-  if (e instanceof ScannerGateOverrideForbidden) throw new ProblemError({ type: 'scanner-override-forbidden', status: 403, title: '예외 통과는 현장 책임자 본인 세션에서만 할 수 있습니다' });
+  if (e instanceof ScannerGateForbidden) throw new ProblemError({ type: 'scanner-event-mismatch' });
+  if (e instanceof ScannerGateOverrideForbidden) throw new ProblemError({ type: 'scanner-override-forbidden' });
   if (e instanceof ScannerGateSessionUnavailable) throw scannerAuthUnavailable(e);
-  if (e instanceof ScannerPackageRateLimited) throw new ProblemError({ type: 'scanner-package-rate-limited', status: 429, title: '회차 목록을 너무 자주 받았습니다', retryAfterSeconds: e.retryAfterSec });
-  if (e instanceof ScannerPlacementMissing) throw new ProblemError({ type: 'no-placement', status: 409, title: '배치되지 않은 기기입니다' });
-  if (e instanceof ScannerFlagNotFound) throw new ProblemError({ type: 'scanner-flag-not-found', status: 404, title: '이상 표시를 찾을 수 없습니다' });
+  if (e instanceof ScannerPackageRateLimited) throw new ProblemError({ type: 'scanner-package-rate-limited', retryAfterSeconds: e.retryAfterSec });
+  if (e instanceof ScannerPlacementMissing) throw new ProblemError({ type: 'no-placement' });
+  if (e instanceof ScannerFlagNotFound) throw new ProblemError({ type: 'scanner-flag-not-found' });
   throw e;
 }
 

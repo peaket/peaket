@@ -5,7 +5,7 @@ import type { AppealTargets, CaseRequestInput, CaseRequests, FraudCaseAppeals, I
 
 export class UnavailableFraudCaseAppeals implements FraudCaseAppeals {
   async submit(_i?: unknown): Promise<never> {
-    throw new ProblemError({ type: 'investigation-link-unavailable', status: 503, title: '조사 사건 연결을 쓸 수 없습니다' });
+    throw new ProblemError({ type: 'investigation-link-unavailable' });
   }
 }
 
@@ -25,11 +25,11 @@ export class UnavailableCaseRequests implements CaseRequests {
 /** purchase-svc 내부 주문 조회가 붙기 전. 관련 주문을 붙인 접수는 503으로 닫는다(ASVS 16.5.3). */
 export class UnavailableInquiryOrders implements InquiryOrders {
   async resolve(_accountId: string, _orderRef: string): Promise<never> {
-    throw new ProblemError({ type: 'order-lookup-unavailable', status: 503, title: '관련 주문을 확인할 수 없습니다' });
+    throw new ProblemError({ type: 'order-lookup-unavailable' });
   }
 
   async resolveMany(_accountId: string, _orderRefs: readonly string[]): Promise<never> {
-    throw new ProblemError({ type: 'order-lookup-unavailable', status: 503, title: '관련 주문을 확인할 수 없습니다' });
+    throw new ProblemError({ type: 'order-lookup-unavailable' });
   }
 }
 

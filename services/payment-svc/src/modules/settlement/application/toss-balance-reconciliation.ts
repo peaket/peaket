@@ -36,7 +36,7 @@ export class TossBalanceReconciliation {
     return guard(async () => {
       const transport = this.d.tossTransport;
       const ledgerSource = this.d.pgLedger;
-      if (!transport || !ledgerSource) throw new SettlementProblem('payout-gateway-unavailable', 503, '지급대행을 아직 시작할 수 없습니다');
+      if (!transport || !ledgerSource) throw new SettlementProblem('payout-gateway-unavailable');
       if (transport.configured?.(input.pgStore) === false) return undefined;
       const terms = this.d.tossTerms ?? DEFAULT_TOSS_PAYOUT_TERMS;
       const now = this.#now();

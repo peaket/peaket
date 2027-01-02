@@ -40,9 +40,9 @@ export const tokenFor = (accountId: string, o: { act?: string; factors?: readonl
 export const fakeReauth = (calls: string[] = []): EventCancellationReauth => ({
   verify: async (token, o) => {
     calls.push(`verify:${o.act}:${o.sessionId}`);
-    if (token === undefined) throw new EventCancellationProblem('reauth-required', 403, '다시 인증해 주세요');
+    if (token === undefined) throw new EventCancellationProblem('reauth-required');
     const [act, accountId, factors] = token.split(':');
-    if (act !== o.act) throw new EventCancellationProblem('reauth-required', 403, '다시 인증해 주세요');
+    if (act !== o.act) throw new EventCancellationProblem('reauth-required');
     return { accountId: accountId ?? '', factors: (factors ?? '').split('+').filter((x) => x !== '') };
   },
 });

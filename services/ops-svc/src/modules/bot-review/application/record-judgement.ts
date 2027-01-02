@@ -243,4 +243,4 @@ function labelResultOf(applied: { readonly changed: boolean; readonly blockList:
   return 'APPLIED';
 }
 
-const invalidBody = (): BotReviewProblem => new BotReviewProblem('invalid-body', 400, '판정 본문이 올바르지 않습니다');
+const invalidBody = (): BotReviewProblem => new BotReviewProblem('invalid-body', { detail: '판정 본문이 올바르지 않습니다' });

@@ -15,8 +15,8 @@ export class MerchSettlements {
     const to = kstDayStart(q.to);
     if (q.from === undefined) return { items: await this.store.listSettlementItems(undefined, q.to), to: q.to };
     const from = kstDayStart(q.from);
-    if (to.getTime() < from.getTime()) throw new MerchProblem('invalid-query', 400, '시작일이 끝일보다 늦습니다');
-    if (to.getTime() - from.getTime() > 92 * 24 * 60 * 60 * 1000) throw new MerchProblem('invalid-query', 400, '한 번에 92일까지만 읽을 수 있습니다');
+    if (to.getTime() < from.getTime()) throw new MerchProblem('invalid-query', { detail: '시작일이 끝일보다 늦습니다' });
+    if (to.getTime() - from.getTime() > 92 * 24 * 60 * 60 * 1000) throw new MerchProblem('invalid-query', { detail: '한 번에 92일까지만 읽을 수 있습니다' });
     return { items: await this.store.listSettlementItems(q.from, q.to), from: q.from, to: q.to };
   }
 

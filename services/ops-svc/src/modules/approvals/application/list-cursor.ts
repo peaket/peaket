@@ -18,5 +18,5 @@ export function decodeListCursor(raw: string): ApprovalListCursor {
   } catch {
     // 아래에서 같은 400으로 거절한다
   }
-  throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
+  throw new ProblemError({ type: 'invalid-query' });
 }

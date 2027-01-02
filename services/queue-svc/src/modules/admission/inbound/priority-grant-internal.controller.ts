@@ -38,8 +38,8 @@ export class PriorityGrantInternalController {
         version: body.version,
       });
     } catch (e) {
-      if (e instanceof PriorityGrantError) throw new ProblemError({ type: 'invalid-priority-grant', status: 400, title: '우선 구매 권리 요청이 올바르지 않습니다' });
-      if (e instanceof QueueStoreUnavailable) throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 1, cause: e });
+      if (e instanceof PriorityGrantError) throw new ProblemError({ type: 'invalid-priority-grant' });
+      if (e instanceof QueueStoreUnavailable) throw new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: 1, cause: e });
       throw e;
     }
   }

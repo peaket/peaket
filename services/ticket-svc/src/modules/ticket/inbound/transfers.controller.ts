@@ -41,52 +41,47 @@ function problem(e: unknown): never {
   if (e instanceof TransferError) {
     switch (e.code) {
       case 'NOT_FOUND':
-        throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+        throw new ProblemError({ type: 'not-found' });
       case 'RECIPIENT_NOT_FOUND':
-        throw new ProblemError({ type: 'recipient-not-found', status: 404, title: '받을 수 있는 회원을 찾지 못했습니다' });
+        throw new ProblemError({ type: 'recipient-not-found' });
       case 'REAUTH_REQUIRED':
-        throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+        throw new ProblemError({ type: 'reauth-required' });
       case 'REAUTH_UNAVAILABLE':
-        throw new ProblemError({ type: 'reauth-unavailable', status: 503, title: '재인증 검증기를 쓸 수 없습니다', retryAfterSeconds: 5 });
+        throw new ProblemError({ type: 'reauth-unavailable', retryAfterSeconds: 5 });
       case 'TRANSFER_LOCKED':
-        throw new ProblemError({ type: 'transfer-locked', status: 409, title: '지금은 양도할 수 없는 티켓입니다', detail: '부정 예매 조사가 끝날 때까지 이 표는 양도할 수 없습니다' });
+        throw new ProblemError({ type: 'transfer-locked', detail: '부정 예매 조사가 끝날 때까지 이 표는 양도할 수 없습니다' });
       case 'ENTRY_STARTED':
-        throw new ProblemError({ type: 'entry-started', status: 409, title: '입장이 시작되어 할 수 없습니다' });
+        throw new ProblemError({ type: 'entry-started' });
       case 'TRANSFER_CLOSED':
-        throw new ProblemError({ type: 'transfer-closed', status: 409, title: '양도 마감(공연 시작 2시간 전)이 지났습니다' });
+        throw new ProblemError({ type: 'transfer-closed' });
       case 'SELF_TRANSFER':
-        throw new ProblemError({ type: 'self-transfer', status: 422, title: '자신에게는 양도할 수 없습니다' });
+        throw new ProblemError({ type: 'self-transfer' });
       case 'REOFFER':
-        throw new ProblemError({ type: 'reoffer-not-allowed', status: 409, title: '받은 티켓은 다시 양도할 수 없습니다. 결제자에게 돌려주세요' });
+        throw new ProblemError({ type: 'reoffer-not-allowed' });
       case 'TRANSFER_PENDING':
-        throw new ProblemError({ type: 'transfer-pending', status: 409, title: '양도 요청을 철회한 뒤 취소할 수 있습니다', detail: '이미 진행 중인 양도 요청이 있습니다' });
+        throw new ProblemError({ type: 'transfer-pending', detail: '이미 진행 중인 양도 요청이 있습니다' });
       case 'ON_PAPER':
-        throw new ProblemError({ type: 'ticket-on-paper', status: 409, title: '매표소에서 종이 표로 받은 티켓입니다' });
+        throw new ProblemError({ type: 'ticket-on-paper' });
       case 'ALREADY_ENDED':
-        throw new ProblemError({ type: 'ticket-ended', status: 409, title: '이미 끝난 티켓입니다' });
+        throw new ProblemError({ type: 'ticket-ended' });
       case 'EXPIRED':
-        throw new ProblemError({ type: 'transfer-expired', status: 409, title: '양도 요청 기한이 지났습니다' });
+        throw new ProblemError({ type: 'transfer-expired' });
       case 'NOT_OFFERED':
-        throw new ProblemError({ type: 'transfer-not-offered', status: 409, title: '진행 중인 양도 요청이 아닙니다' });
+        throw new ProblemError({ type: 'transfer-not-offered' });
       case 'PAYER_HOLDS':
-        throw new ProblemError({ type: 'payer-holds', status: 409, title: '이미 결제자가 보유한 티켓입니다' });
+        throw new ProblemError({ type: 'payer-holds' });
       case 'ENTRY_RECORDED':
-        throw new ProblemError({ type: 'entry-recorded', status: 409, title: '입장 기록이 있어 돌려줄 수 없습니다' });
+        throw new ProblemError({ type: 'entry-recorded' });
       case 'UNAVAILABLE':
-        throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 1 });
+        throw new ProblemError({ type: 'dependency-unavailable', retryAfterSeconds: 1 });
       case 'TOO_MANY_REQUESTS':
-        throw new ProblemError({
-          type: 'transfer-lookup-limited',
-          status: 429,
-          title: '받는 사람 확인 횟수를 넘었습니다',
-          retryAfterSeconds: Math.max(1, Math.ceil(e.retryAfterSeconds ?? 1)),
-        });
+        throw new ProblemError({ type: 'transfer-lookup-limited', retryAfterSeconds: Math.max(1, Math.ceil(e.retryAfterSeconds ?? 1)) });
       case 'INVALID_QUERY':
-        throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
+        throw new ProblemError({ type: 'invalid-query' });
       case 'IDEMPOTENCY_KEY_REUSED':
-        throw new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
+        throw new ProblemError({ type: 'idempotency-key-reused' });
       case 'INVALID_INPUT':
-        throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+        throw new ProblemError({ type: 'invalid-body' });
     }
   }
   throw e;

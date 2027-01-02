@@ -168,7 +168,7 @@ describe('J-T39 ⑤ 판매 승인은 켜진 결제사의 지급대행 조건이 
 
   test('J-T39 ⑤ 등록 읽기가 실패하면 승인하지 않고 503 payout-dependency-unavailable이다(fail-closed) [ASVS v5.0.0-16.5.3]', async () => {
     const p = submitted();
-    payout.readError = problem('payout-dependency-unavailable', 503);
+    payout.readError = problem('payout-dependency-unavailable');
     const r = await approve(p);
     expect(r.statusCode).toBe(503);
     expect(json(r).type).toBe(`${P}payout-dependency-unavailable`);
@@ -193,7 +193,7 @@ describe('J-T39 ⑦ 승인 성공 때 payment 판매자 확인 쓰기', () => {
     const p = submitted();
     payout.views.set(p.promoterId, readyView());
     // HttpPayoutRegistration은 payment의 503과 연결 실패·시간 초과를 모두 503 payout-dependency-unavailable로 다시 던진다(http-payout-registration.test.ts)
-    payout.verifyError = problem('payout-dependency-unavailable', 503, 'payment-svc가 답하지 않습니다');
+    payout.verifyError = problem('payout-dependency-unavailable', 'payment-svc가 답하지 않습니다');
     const r = await approve(p);
     expect(r.statusCode).toBe(503);
     expect(json(r).type).toBe(`${P}payout-dependency-unavailable`);

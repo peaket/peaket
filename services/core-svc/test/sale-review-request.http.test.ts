@@ -282,7 +282,7 @@ describe('J-T39 ② 판매 승인 요청의 지급대행 등록(F-07-7)', () => 
 
   test('J-T39 ② 등록이 422 payout-account-holder-mismatch면 같은 422를 주고 공연은 SUBMITTED가 되지 않으며 판매자 정보·계좌 원문이 어디에도 남지 않는다 [ASVS v5.0.0-16.5.3] [ASVS v5.0.0-16.2.5]', async () => {
     payout.reset();
-    payout.registerAnswer = payoutProblem('payout-account-holder-mismatch', 422, '예금주가 판매자 상호나 대표자와 다릅니다');
+    payout.registerAnswer = payoutProblem('payout-account-holder-mismatch', '예금주가 판매자 상호나 대표자와 다릅니다');
     const id = production2();
     const r = await request2(id);
     expect(r.statusCode).toBe(422);
@@ -313,10 +313,10 @@ describe('J-T39 ② 판매 승인 요청의 지급대행 등록(F-07-7)', () => 
       { type: 'payout-holder-lookup-unavailable', status: 503 },
       { type: 'payout-gateway-unavailable', status: 503 },
       { type: 'payout-dependency-unavailable', status: 503 },
-    ];
+    ] as const;
     for (const c of cases) {
       payout.reset();
-      payout.registerAnswer = payoutProblem(c.type, c.status);
+      payout.registerAnswer = payoutProblem(c.type);
       const id = production2();
       const r = await request2(id);
       expect(r.statusCode, c.type).toBe(c.status);

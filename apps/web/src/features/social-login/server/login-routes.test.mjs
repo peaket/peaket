@@ -409,7 +409,7 @@ test('I-T54_② auth_time이 요청보다 이르면 거부하고 제공자 로�
   assert.equal(lastCall('IssueReauthToken'), undefined);
   const p = await pickup(b);
   assert.equal(p.res.status, 409);
-  assert.deepEqual(JSON.parse(p.text), { type: 'reauth-stale', title: '제공자 계정에서 로그아웃한 뒤 다시 시도해 주세요' });
+  assert.deepEqual(JSON.parse(p.text), { type: 'https://peaket.example/problems/reauth-stale', title: '제공자 계정에서 로그아웃한 뒤 다시 시도해 주세요', status: 409 });
   assert.equal(p.res.headers.get('content-type'), 'application/problem+json');
   assert.deepEqual(logs.filter((l) => l.event === 'reauth.rejected').map((l) => [l.provider, l.reason]), [['kakao', 'stale']]);
 });
@@ -440,7 +440,7 @@ test('I-T54_다른 제공자 계정으로 다시 로그인하면 토큰 없이 �
   await reauth(b);
   const p = await pickup(b);
   assert.equal(p.res.status, 409);
-  assert.equal(JSON.parse(p.text).type, 'reauth-account-mismatch');
+  assert.equal(JSON.parse(p.text).type, 'https://peaket.example/problems/reauth-account-mismatch');
 });
 
 test('I-T54_로그인하지 않았거나 액세스 토큰이 만료됐으면 재인증을 시작하지 않는다', async () => {
@@ -482,7 +482,7 @@ test('I-T72_② 결과는 한 번만 준다', async () => {
   assert.equal(b.get(REAUTH), undefined);
   const second = await pickup(b);
   assert.equal(second.res.status, 404);
-  assert.equal(JSON.parse(second.text).type, 'reauth-result-missing');
+  assert.equal(JSON.parse(second.text).type, 'https://peaket.example/problems/reauth-result-missing');
 });
 
 test('I-T72_③ 다른 출처는 결과를 받지 못하고 쿠키도 그대로다', async () => {
@@ -552,7 +552,7 @@ test('I-T54_고위험 재인증(양도·계좌 입력)은 요청만 함이고 �
   assert.equal(lastCall('IssueReauthToken').operation, 'REAUTH_OPERATION_TRANSFER_REQUEST');
   const p = await pickup(b);
   assert.equal(p.res.status, 409);
-  assert.equal(JSON.parse(p.text).type, 'reauth-reverify-required');
+  assert.equal(JSON.parse(p.text).type, 'https://peaket.example/problems/reauth-reverify-required');
   // 다른 민감 작업은 그대로 요청만 함 토큰을 받는다
   await reauth(b, 'naver');
   assert.equal(lastCall('IssueReauthToken').operation, 'REAUTH_OPERATION_ACCOUNT_WITHDRAW');
@@ -566,7 +566,7 @@ test('I-T72_⑤ 제공자에서 취소한 재인증은 돌아갈 주소로 보�
   const state = new URL(start.res.headers.get('location')).searchParams.get('state');
   const r = await b.go(`${web.url}/login/callback/kakao?error=access_denied&state=${state}`);
   assert.equal(new URL(r.trail.at(-1).url).pathname, '/my/settings');
-  assert.equal(JSON.parse((await pickup(b)).text).type, 'reauth-failed');
+  assert.equal(JSON.parse((await pickup(b)).text).type, 'https://peaket.example/problems/reauth-failed');
   assert.deepEqual(failures().map((l) => [l.event, l.reason, l.code]), [['reauth.failed', 'provider_error', 'access_denied']]);
 });
 
@@ -700,7 +700,7 @@ test('FR-048 새 계정 만들기는 같은 출처 POST만 받고, 새 계정 �
   const denied = await b.go(url, formPost('https://evil.test', {}));
   assert.equal(denied.res.status, 403);
   assert.equal(denied.res.headers.get('content-type'), 'application/problem+json');
-  assert.deepEqual(JSON.parse(denied.text), { type: 'about:blank', title: 'Forbidden' });
+  assert.deepEqual(JSON.parse(denied.text), { type: 'about:blank', title: 'Forbidden', status: 403 });
   const r = await b.go(url, formPost(web.url, {}));
   assert.equal(r.res.status, 201);
   assert.deepEqual(JSON.parse(r.text), { next: '/signup/consent?next=%2Fevents%2Fevt-1' });
@@ -1102,7 +1102,7 @@ test("I-T85 ①-3 받는 쪽 작업이 없는 옛 진행 쿠키로 콜백하면 
   assert.equal(tokenExchanges, 0, '제공자 인가 코드를 바꾸지 않는다');
   assert.equal(lastCall('IssueReauthToken'), undefined, 'identity를 부르지 않는다');
   const p = await pickup(b);
-  assert.equal(JSON.parse(p.text).type, 'reauth-failed');
+  assert.equal(JSON.parse(p.text).type, 'https://peaket.example/problems/reauth-failed');
 });
 
 // ---- 리뷰 반영(BAT-408 리뷰 RV-01·RV-05, 2026-11-19) ----
@@ -1130,7 +1130,7 @@ test("I-T85 ①-4 배포 전 진행 쿠키의 실제 모양(reauthPurpose 'sensi
     assert.equal(new URL(r.trail.at(-1).url).pathname, '/my/settings', reauthPurpose);
     assert.equal(tokenExchanges, 0, `${reauthPurpose}: 제공자 인가 코드를 바꾸지 않는다`);
     assert.equal(lastCall('IssueReauthToken'), undefined, `${reauthPurpose}: identity를 부르지 않는다`);
-    assert.equal(JSON.parse((await pickup(b)).text).type, 'reauth-failed', reauthPurpose);
+    assert.equal(JSON.parse((await pickup(b)).text).type, 'https://peaket.example/problems/reauth-failed', reauthPurpose);
   }
 });
 

@@ -27,7 +27,7 @@ class FakeSaleSuspensions implements SaleSuspensionSource {
   suspended = new Set<string>();
   fail = false;
   async listSuspended(eventIds: readonly string[]) {
-    if (this.fail) throw new SettlementProblem('dependency-unavailable', 503, '판매 중지 상태를 확인할 수 없습니다');
+    if (this.fail) throw new SettlementProblem('dependency-unavailable', { detail: '판매 중지 상태를 확인할 수 없습니다' });
     return new Set(eventIds.filter((id) => this.suspended.has(id)));
   }
 }
@@ -40,7 +40,7 @@ class FakeApprovals implements PayoutApprovalVerifier {
   async verify(approvalId: string): Promise<VerifiedPayoutApproval | undefined> {
     this.calls += 1;
     if (this.rawError) throw new Error('verifier-crashed');
-    if (this.fail) throw new SettlementProblem('dependency-unavailable', 503, '승인 기록을 확인할 수 없습니다');
+    if (this.fail) throw new SettlementProblem('dependency-unavailable', { detail: '승인 기록을 확인할 수 없습니다' });
     return this.rows.get(approvalId);
   }
 }

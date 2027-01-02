@@ -34,11 +34,11 @@ export class AlertsController {
   @ContractRouteSchema({ responses: { 202: Accepted } })
   async receive(@Body() body: unknown): Promise<{ accepted: number }> {
     const parsed = Webhook.safeParse(body);
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail: 'Alertmanager 웹훅(판 4) 모양이 아닙니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', detail: 'Alertmanager 웹훅(판 4) 모양이 아닙니다' });
     try {
       return { accepted: await this.relay.receive(parsed.data.alerts) };
     } catch (e) {
-      if (e instanceof GitHubUnavailable) throw new ProblemError({ type: 'alert-issue-relay-unavailable', status: 502, title: '경보 티켓을 만들지 못했습니다', detail: 'GitHub 호출이 실패했습니다(Alertmanager가 다시 보냅니다)' });
+      if (e instanceof GitHubUnavailable) throw new ProblemError({ type: 'alert-issue-relay-unavailable', detail: 'GitHub 호출이 실패했습니다(Alertmanager가 다시 보냅니다)' });
       throw e;
     }
   }

@@ -36,14 +36,14 @@ export class InternalNotifyTransferController {
   @ContractRouteSchema({ responses: { 202: TransferNoticeResponse } })
   async receive(@Body() body: unknown, @Headers('x-peaket-internal-token') token: string | undefined): Promise<z.output<typeof TransferNoticeResponse>> {
     if (this.expected !== undefined && (typeof token !== 'string' || !constantTimeEqual(token, this.expected))) {
-      throw new ProblemError({ type: 'unauthenticated', status: 401, title: '내부 토큰이 필요합니다' });
+      throw new ProblemError({ type: 'unauthenticated' });
     }
     const parsed = TransferNoticeBody.safeParse(body);
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-notify-event', status: 422, title: '알림 사건이 올바르지 않습니다', detail: '양도 알림 모양이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-notify-event', detail: '양도 알림 모양이 올바르지 않습니다' });
     try {
       return await this.intake.transferEvent(parsed.data);
     } catch (e) {
-      if (e instanceof FanNotifyProblem) throw new ProblemError({ type: 'invalid-notify-event', status: 422, title: '알림 사건이 올바르지 않습니다', detail: e.message });
+      if (e instanceof FanNotifyProblem) throw new ProblemError({ type: 'invalid-notify-event', detail: e.message });
       throw e;
     }
   }

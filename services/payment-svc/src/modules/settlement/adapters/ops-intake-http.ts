@@ -20,7 +20,7 @@ export class OpsIntakeHttp {
   }
 
   async post(path: string, body: unknown, what: string): Promise<void> {
-    const unavailable = (why: string) => new SettlementProblem('dependency-unavailable', 503, `${what}을 ops에 보내지 못했습니다(${why})`);
+    const unavailable = (why: string) => new SettlementProblem('dependency-unavailable', { detail: `${what}을 ops에 보내지 못했습니다(${why})` });
     let res: Response;
     try {
       res = await this.#client.request({

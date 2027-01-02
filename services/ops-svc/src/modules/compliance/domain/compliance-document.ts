@@ -32,12 +32,8 @@ export interface ComplianceDocumentRecord {
   readonly uploadedAtMs: number;
 }
 
-export interface ComplianceDocumentUploadRejection {
-  readonly status: 413 | 415;
-  readonly type: 'compliance-document-too-large' | 'compliance-document-type-invalid';
-  readonly title: string;
-  readonly detail?: string;
-}
+/** 원본을 받지 않는 까닭(오류 이름) */
+export type ComplianceDocumentUploadRejection = 'compliance-document-too-large' | 'compliance-document-type-invalid';
 
 const PDF_MAGIC = Buffer.from('%PDF-', 'ascii');
 const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
@@ -59,13 +55,13 @@ export function sanitizeFileName(raw: string): string {
 /** PDF가 아니거나 압축 파일이면 415, 20MB를 넘으면 413 */
 export function validatePdfUpload(input: { readonly name: string; readonly bytes: Uint8Array }): ComplianceDocumentUploadRejection | undefined {
   if (input.bytes.byteLength > COMPLIANCE_DOCUMENT_MAX_BYTES) {
-    return { status: 413, type: 'compliance-document-too-large', title: '원본은 한 파일 20MB까지 올릴 수 있습니다' };
+    return 'compliance-document-too-large';
   }
   if (startsWith(input.bytes, ZIP_MAGIC) || startsWith(input.bytes, GZIP_MAGIC)) {
-    return { status: 415, type: 'compliance-document-type-invalid', title: 'PDF만 올릴 수 있습니다(확장자 .pdf와 첫 바이트 %PDF-)' };
+    return 'compliance-document-type-invalid';
   }
   if (!input.name.toLowerCase().endsWith('.pdf') || !startsWith(input.bytes, PDF_MAGIC)) {
-    return { status: 415, type: 'compliance-document-type-invalid', title: 'PDF만 올릴 수 있습니다(확장자 .pdf와 첫 바이트 %PDF-)' };
+    return 'compliance-document-type-invalid';
   }
   return undefined;
 }

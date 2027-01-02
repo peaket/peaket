@@ -33,7 +33,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 거절된 부름의 한 일은 'GET /v1/ops/…' 꼴로도 온다. 이 글자만 받아 자유 글이 들지 않게 한다 */
 const WORK = /^[A-Za-z0-9_:/ .-]{1,160}$/;
 
-const unavailable = (): ProblemError => new ProblemError({ type: 'investigation-access-log-unavailable', status: 503, title: '접속기록을 남기지 못해 조사 자료를 주지 않습니다', retryAfterSeconds: 1 });
+const unavailable = (): ProblemError => new ProblemError({ type: 'investigation-access-log-unavailable', retryAfterSeconds: 1 });
 const uuidOr = (v: unknown): string | undefined => (typeof v === 'string' && UUID.test(v) ? v : undefined);
 
 export class LedgerInvestigationAccess implements InvestigationAccessLog {

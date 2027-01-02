@@ -49,7 +49,7 @@ export class ScannerEnrollmentController {
     let mtlsThumbprint: string | undefined;
     if (this.mtlsSecret && mtlsHeader !== undefined) {
       if (mtlsHeader !== this.mtlsSecret || typeof cert !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(cert)) {
-        throw new ProblemError({ type: 'invalid-dpop-proof', status: 400, title: 'DPoP 증명이 올바르지 않습니다' });
+        throw new ProblemError({ type: 'invalid-dpop-proof' });
       }
       mtlsThumbprint = cert;
     }
@@ -67,7 +67,7 @@ export class ScannerEnrollmentController {
           replay: this.replay,
         });
       } catch (e) {
-        if (e instanceof DpopRejected) throw new ProblemError({ type: 'invalid-dpop-proof', status: 400, title: 'DPoP 증명이 올바르지 않습니다' });
+        if (e instanceof DpopRejected) throw new ProblemError({ type: 'invalid-dpop-proof' });
         throw e;
       }
     }
@@ -80,13 +80,13 @@ export class ScannerEnrollmentController {
       });
     } catch (e) {
       if (e instanceof ScannerEnrollmentUnavailable) {
-        throw new ProblemError({ type: 'scanner-auth-unavailable', status: 503, title: '스캐너 기기·세션을 확인하지 못했습니다', retryAfterSeconds: 1, cause: e });
+        throw new ProblemError({ type: 'scanner-auth-unavailable', retryAfterSeconds: 1, cause: e });
       }
-      if (e instanceof EnrollmentRateLimited) throw new ProblemError({ type: 'enrollment-rate-limited', status: 429, title: '등록 시도가 너무 많습니다. 잠시 뒤 다시 시도해 주세요', retryAfterSeconds: 600 });
+      if (e instanceof EnrollmentRateLimited) throw new ProblemError({ type: 'enrollment-rate-limited', retryAfterSeconds: 600 });
       if (e instanceof EnrollmentCodeRejected) {
-        if (e.reason === 'INVALID') throw new ProblemError({ type: 'invalid-enrollment-code', status: 400, title: '등록 코드 형식이 올바르지 않습니다' });
-        if (e.reason === 'KEY_IN_USE') throw new ProblemError({ type: 'scanner-device-key-in-use', status: 409, title: '이미 다른 기기에 묶인 기기 키입니다' });
-        throw new ProblemError({ type: 'enrollment-code-expired', status: 410, title: '등록 코드가 만료되었거나 이미 사용되었습니다' });
+        if (e.reason === 'INVALID') throw new ProblemError({ type: 'invalid-enrollment-code' });
+        if (e.reason === 'KEY_IN_USE') throw new ProblemError({ type: 'scanner-device-key-in-use' });
+        throw new ProblemError({ type: 'enrollment-code-expired' });
       }
       if (e instanceof ScannerDeviceInputError) throw new RequestValidationError(`등록 코드가 올바르지 않습니다: ${e.code}`);
       throw e;

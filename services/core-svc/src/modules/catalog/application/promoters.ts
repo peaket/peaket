@@ -46,21 +46,21 @@ export interface ContractApprovalApplyInput {
   approverId: string;
 }
 
-const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+const notFound = () => new ProblemError({ type: 'not-found' });
 /** 도메인 오류를 플랫폼 Problem으로 바꾼다(도메인 층은 바깥 의존을 모른다) */
 const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof ContractTermsProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title });
+    if (e instanceof ContractTermsProblem) throw ProblemError.from(e);
     if (e instanceof SellerProfileProblem)
-      throw new ProblemError({ type: e.type, status: e.status, title: e.title, ...(e.detail !== undefined ? { detail: e.detail } : {}), ...(e.extensions ? { extensions: e.extensions } : {}) });
+      throw ProblemError.from(e);
     throw e;
   }
 };
 const limitOf = (limit: number | undefined): number => {
   const n = limit ?? 20;
-  if (!Number.isSafeInteger(n) || n < 1 || n > 100) throw new RequestValidationError('limit이 맞지 않습니다');
+  if (!Number.isSafeInteger(n) || n < 1 || n > 100) throw new RequestValidationError('limit이 맞지 않습니다', [{ parameter: 'limit', code: 'range' }]);
   return n;
 };
 
@@ -136,16 +136,16 @@ export class Promoters {
   ) {}
 
   async list(q: PromoterListQuery): Promise<PromoterPage> {
-    if (q.q !== undefined && (q.q.length < 1 || q.q.length > 100)) throw new RequestValidationError('검색어 길이가 맞지 않습니다');
+    if (q.q !== undefined && (q.q.length < 1 || q.q.length > 100)) throw new RequestValidationError('검색어 길이가 맞지 않습니다', [{ parameter: 'q', code: 'range' }]);
     return this.store.list({ ...(q.q !== undefined ? { q: q.q } : {}), ...(q.cursor !== undefined ? { cursor: q.cursor } : {}), limit: limitOf(q.limit) });
   }
 
   async create(input: PromoterCreateInput, actor: OpsPromoterActor, once?: IdempotencyRequest | undefined) {
     return guard(async () => {
-      if (input.legalName.trim().length < 1 || input.legalName.length > 100) throw new ContractTermsProblem('contract-terms-invalid', 422, '상호는 1~100자여야 합니다');
+      if (input.legalName.trim().length < 1 || input.legalName.length > 100) throw new ContractTermsProblem('contract-terms-invalid', { detail: '상호는 1~100자여야 합니다' });
       validateBp('수수료율', input.commissionRateBp);
       validateBp('보증 비율', input.guaranteeRateBp);
-      if (!isGuaranteeKind(input.guaranteeKind)) throw new ContractTermsProblem('contract-terms-invalid', 422, '보증 종류가 맞지 않습니다');
+      if (!isGuaranteeKind(input.guaranteeKind)) throw new ContractTermsProblem('contract-terms-invalid', { detail: '보증 종류가 맞지 않습니다' });
       const businessRegNo = formatBusinessRegNo(input.business.businessRegNo);
       const now = new Date(this.clock.now());
       const detail = await this.store.create({ ...input, legalName: input.legalName.trim(), business: { ...input.business, businessRegNo } }, actor, now, once);
@@ -191,8 +191,8 @@ export class Promoters {
       const reserved = await this.store.reserveChange(promoterId, approvalId, requested, now, once, render);
       if (typeof reserved === 'object' && 'replay' in reserved) return JSON.parse(reserved.replay) as unknown;
       if (reserved === 'not-found') throw notFound();
-      if (reserved === 'pending') throw new ProblemError({ type: 'contract-change-pending', status: 409, title: '이미 승인 대기 중인 계약 변경이 있습니다' });
-      if (reserved === 'no-contract') throw new ProblemError({ type: 'contract-terms-missing', status: 409, title: '지금 계약 조건이 없습니다' });
+      if (reserved === 'pending') throw new ProblemError({ type: 'contract-change-pending' });
+      if (reserved === 'no-contract') throw new ProblemError({ type: 'contract-terms-missing' });
       try {
         await this.approvals.createContractTermsChange({
           approvalId,
@@ -205,7 +205,7 @@ export class Promoters {
       } catch (err) {
         await this.store.clearPending(promoterId, approvalId, once);
         this.logger?.warn({ event: 'contract_change_request_failed', promoterId, err: (err as Error).name }, 'ops 승인 업무를 만들지 못해 예약을 풀었다');
-        throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다' });
+        throw new ProblemError({ type: 'dependency-unavailable' });
       }
       this.logger?.info({ event: 'contract_change_requested', promoterId, approvalId, fromBp: reserved.current.commissionRateBp, toBp: requested.commissionRateBp, rate: formatBp(requested.commissionRateBp) }, '계약 조건 변경을 요청했다');
       return approvalView({ approvalId, promoterId, actor, reasonText, current: reserved.current, requested, now });
@@ -287,9 +287,9 @@ export class ApplyContractApproval {
     return guard(async () => {
       if (input.commissionRateBp !== undefined) validateBp('수수료율', input.commissionRateBp);
       if (input.guaranteeRateBp !== undefined) validateBp('보증 비율', input.guaranteeRateBp);
-      if (input.guaranteeKind !== undefined && !isGuaranteeKind(input.guaranteeKind)) throw new ContractTermsProblem('contract-terms-invalid', 422, '보증 종류가 맞지 않습니다');
+      if (input.guaranteeKind !== undefined && !isGuaranteeKind(input.guaranteeKind)) throw new ContractTermsProblem('contract-terms-invalid', { detail: '보증 종류가 맞지 않습니다' });
       const approvedAt = new Date(input.approvedAt);
-      if (Number.isNaN(approvedAt.getTime())) throw new ContractTermsProblem('contract-terms-invalid', 422, '승인 시각이 맞지 않습니다');
+      if (Number.isNaN(approvedAt.getTime())) throw new ContractTermsProblem('contract-terms-invalid', { detail: '승인 시각이 맞지 않습니다' });
       const out = await this.store.applyChange(
         promoterId,
         approvalId,
@@ -302,7 +302,7 @@ export class ApplyContractApproval {
         input.approverId,
       );
       if (out === 'not-found') throw notFound();
-      if (out === 'conflict') throw new ProblemError({ type: 'contract-terms-changed', status: 409, title: '그 사이 지금 계약이 바뀌었습니다' });
+      if (out === 'conflict') throw new ProblemError({ type: 'contract-terms-changed' });
       return { applied: true as const, validFrom: out.validFrom.toISOString() };
     });
   }

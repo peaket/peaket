@@ -86,7 +86,7 @@ export class InternalApprovalsController {
   async facts(@ContractParams(ApprovalParams) params: z.output<typeof ApprovalParams>, @Res({ passthrough: true }) reply: FastifyReply): Promise<z.output<typeof AdjustmentFacts>> {
     void reply.header('cache-control', 'no-store');
     const facts = await this.adjustments.facts(params.approvalId);
-    if (!facts) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+    if (!facts) throw new ProblemError({ type: 'not-found' });
     return facts;
   }
 

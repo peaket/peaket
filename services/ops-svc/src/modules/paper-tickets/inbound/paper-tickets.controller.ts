@@ -20,7 +20,7 @@ import type { OpsActor } from '../../payouts/index.js';
 import { PaperTicketDesk } from '../application/paper-ticket-desk.js';
 
 function actorOf(me: Principal): OpsActor {
-  if (!me.role) throw new ProblemError({ type: 'authz-unavailable', status: 503, title: '권한을 확인하지 못했습니다', retryAfterSeconds: 60 });
+  if (!me.role) throw new ProblemError({ type: 'authz-unavailable', retryAfterSeconds: 60 });
   return { accountId: me.accountId, sessionId: me.sessionId, role: me.role };
 }
 

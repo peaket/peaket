@@ -75,7 +75,7 @@ export class PublishSaleConfigs {
   /** 이미 읽은 승인 상태로 쓴다(승인 트랜잭션 직후, 다시 읽지 않는다). reopen은 재승인·정비 때만 참이다 */
   async publishState(st: SaleState, _tenantId: string, o: { readonly reopen?: boolean } = {}): Promise<PublishSaleConfigsResult> {
     if (st.production.saleReview !== 'APPROVED' || st.production.saleApprovedAt === null) {
-      throw new ProblemError({ type: 'sale-review-not-approved', status: 409, title: '판매 승인된 공연만 회차 설정을 쓸 수 있습니다' });
+      throw new ProblemError({ type: 'sale-review-not-approved' });
     }
     const now = new Date(this.clock.now());
     const live = st.events.filter((e) => e.status !== 'CANCELLED');

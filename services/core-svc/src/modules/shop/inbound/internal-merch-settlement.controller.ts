@@ -9,6 +9,7 @@
 import { Body, Controller, Get, HttpCode, Post, Query, UseGuards } from '@nestjs/common';
 import { ContractRouteSchema, InternalTokenGuard, ProblemError, Roles } from '@peaket/platform';
 import { z } from 'zod';
+import { MerchProblem } from '../domain/merch.js';
 import { MerchSettlements } from '../application/merch-settlements.js';
 
 const ItemSchema = z
@@ -46,7 +47,7 @@ const RefundsResponse = z.object({
   orders: z.array(z.object({ orderId: z.string(), shippingRefunded: z.number(), items: z.array(z.object({ itemId: z.string(), commissionRateBp: z.number(), refundedAmount: z.number() })) })),
 });
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const invalidQuery = () => new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
+const invalidQuery = () => new ProblemError({ type: 'invalid-query' });
 
 @Controller('internal/v1/shop')
 @Roles(['public'])
@@ -61,11 +62,7 @@ export class InternalMerchSettlementController {
     try {
       return await this.settlements.list({ from, to });
     } catch (e) {
-      if (e instanceof Error && e.name === 'MerchProblem') {
-        const p = e as Error & { type: string; status: number; title: string };
-        throw new ProblemError({ type: p.type, status: p.status, title: p.title });
-      }
-      throw e;
+      throw e instanceof MerchProblem ? ProblemError.from(e) : e;
     }
   }
 
@@ -82,7 +79,7 @@ export class InternalMerchSettlementController {
   @ContractRouteSchema({ responses: { 204: NoBody } })
   async mark(@Body() body: unknown): Promise<void> {
     const parsed = MarksBody.safeParse(body);
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body' });
     await this.settlements.markSettled(parsed.data.statementId, parsed.data.itemIds, parsed.data.returnFeeRefundIds);
   }
 

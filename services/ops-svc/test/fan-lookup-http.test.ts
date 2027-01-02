@@ -793,8 +793,8 @@ describe('F-06-5 ⑪ 원천 하나가 끊기면 그 탭만 503', () => {
   test('F-06-5 ⑪ 세부 6 원천이 이미 낸 팬 조회 문제(not-found 404·invalid-cursor 400)는 503으로 덮지 않고 그 상태·이름 그대로 나가며 장애 경고를 남기지 않는다', async () => {
     const x = await harness({
       lists: {
-        orders: { page: async () => Promise.reject(problem('not-found', 404, '찾을 수 없습니다')) } satisfies FanOrderSource,
-        tickets: { page: async () => Promise.reject(problem('invalid-cursor', 400, '커서가 올바르지 않습니다')) } satisfies FanTicketSource,
+        orders: { page: async () => Promise.reject(problem('not-found')) } satisfies FanOrderSource,
+        tickets: { page: async () => Promise.reject(problem('invalid-cursor')) } satisfies FanTicketSource,
       },
     });
     try {

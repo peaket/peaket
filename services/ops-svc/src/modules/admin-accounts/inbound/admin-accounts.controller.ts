@@ -85,11 +85,11 @@ const NoBody = z.object({}).strict();
 
 /** 업무 오류(AdminAccountProblem)를 openapi Problem 응답으로 바꾼다. 그 밖의 오류는 그대로 올린다. */
 const reject = (e: unknown): never => {
-  if (e instanceof AdminAccountProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title, ...(e.retryAfterSeconds ? { retryAfterSeconds: e.retryAfterSeconds } : {}) });
+  if (e instanceof AdminAccountProblem) throw ProblemError.from(e);
   throw e;
 };
 const badQuery = (title: string): never => {
-  throw new ProblemError({ type: 'invalid-query', status: 400, title });
+  throw new ProblemError({ type: 'invalid-query', detail: title });
 };
 /** 목록 limit. 계약과 같이 기본 50, 1~100 밖이면 400이다(큰 값을 그대로 받아 DB를 훑지 않게 한다). */
 const limitOf = (v: string | undefined): number => {

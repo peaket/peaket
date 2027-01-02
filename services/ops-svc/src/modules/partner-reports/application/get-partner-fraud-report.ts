@@ -15,18 +15,18 @@ export class GetPartnerFraudReport {
 
   async run(eventId: string, tenantId: string): Promise<PromoterFraudReport> {
     const { opensAtMs } = await assertPartnerEvent(this.owners, eventId, tenantId);
-    if (!this.cases || opensAtMs === undefined) throw new PartnerReportProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다', 60);
+    if (!this.cases || opensAtMs === undefined) throw new PartnerReportProblem('dependency-unavailable', { retryAfterSeconds: 60 });
 
     const nowMs = this.now();
     if (nowMs < opensAtMs + ONSALE_WINDOW_MS) {
-      throw new PartnerReportProblem('fraud-report-not-ready', 404, '부정 예매 리포트가 아직 없습니다');
+      throw new PartnerReportProblem('fraud-report-not-ready');
     }
 
     let closed;
     try {
       closed = await this.cases.listClosed(eventId);
     } catch {
-      throw new PartnerReportProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다', 60);
+      throw new PartnerReportProblem('dependency-unavailable', { retryAfterSeconds: 60 });
     }
     return promoterFraudReportOf({ eventId, asOfMs: lastFraudReportAsOfMs(nowMs), cases: closed });
   }
