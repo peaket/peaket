@@ -216,6 +216,29 @@ export function CommandCard({ detail, state, role, layout = 'desktop', myAccount
   const canRevert = detail.state === 'ACKED' && revertAvailability({ role, layout, type: detail.type, params: detail.params ?? null }).canRequest;
   const canRetry = state.kind === 'failed' && retryAvailability({ role, layout, type: detail.type }).canRequest;
 
+  /** 차단이 사람을 막고 있을 수 있으면 되돌리기를 내용보다 앞에 둔다(d5 §7.3 '명령 4·5 효과 줄') */
+  const isBlockingPeople = detail.effect?.isBlockingPeople === true;
+  const actions =
+    canRevert || canRetry ? (
+        <div className="row wrap" style={{ gap: 8 }}>
+          {canRetry ? (
+            <button className="btn btn-primary" type="button" disabled={busy} onClick={onRetry}>
+              다시 시도
+            </button>
+          ) : null}
+          {canRevert && detail.type === 'ADMISSION_PAUSE' && onExtend ? (
+            <button className="btn btn-primary" type="button" disabled={busy} onClick={onExtend}>
+              10분 연장
+            </button>
+          ) : null}
+          {canRevert ? (
+            <button className="btn btn-outline" type="button" disabled={busy} onClick={onRevert}>
+              {revertButtonLabel(detail)}
+            </button>
+          ) : null}
+        </div>
+    ) : null;
+
   return (
     <article className="col" style={{ gap: 16 }} aria-label={`명령 ${commandTitleOf(detail)}`}>
       <div className="row between" style={{ gap: 8 }}>
@@ -226,6 +249,7 @@ export function CommandCard({ detail, state, role, layout = 'desktop', myAccount
       {steps ? <Stepper steps={steps.steps} current={steps.current} label="명령 진행 단계" /> : null}
       <PostReviewBanner detail={detail} role={role} onOpen={onPostReview} />
       <StateLine detail={detail} state={state} />
+      {isBlockingPeople ? actions : null}
       {state.kind === 'failed' && detail.runbookCommand ? <RunbookLine command={detail.runbookCommand} /> : null}
       <CommandFacts detail={detail} />
       {dryRun ? (
@@ -252,25 +276,7 @@ export function CommandCard({ detail, state, role, layout = 'desktop', myAccount
           {children}
         </div>
       ) : null}
-      {canRevert || canRetry ? (
-        <div className="row wrap" style={{ gap: 8 }}>
-          {canRetry ? (
-            <button className="btn btn-primary" type="button" disabled={busy} onClick={onRetry}>
-              다시 시도
-            </button>
-          ) : null}
-          {canRevert && detail.type === 'ADMISSION_PAUSE' && onExtend ? (
-            <button className="btn btn-primary" type="button" disabled={busy} onClick={onExtend}>
-              10분 연장
-            </button>
-          ) : null}
-          {canRevert ? (
-            <button className="btn btn-outline" type="button" disabled={busy} onClick={onRevert}>
-              {revertButtonLabel(detail)}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      {isBlockingPeople ? null : actions}
     </article>
   );
 }

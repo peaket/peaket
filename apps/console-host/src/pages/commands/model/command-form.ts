@@ -18,7 +18,8 @@ export type CommandDraft =
   /** 명령 2: 입장 일시정지(operator 1인, 10분 만료) */
   | { kind: 'ADMISSION_PAUSE'; eventId: string; reason: string }
   /** 명령 3 */
-  | { kind: 'KILL_SWITCH'; scope: CommandScope; eventId?: string; reason: string }
+  /** moreEventIds는 지켜보는 회차와 함께 멈출 다른 회차(d5 §7.3 명령 3 '회차 하나 이상') */
+  | { kind: 'KILL_SWITCH'; scope: CommandScope; eventId?: string; moreEventIds?: readonly string[]; reason: string }
   /** 명령 4: ASN·IP 대역 차단(대역과 ASN 가운데 하나만 있어도 된다. 2인 조건은 서버 판정, 만료 필수) */
   | { kind: 'BLOCK_ASN_IP'; cidrsText: string; asnsText: string; expiresAt: string; reason: string }
   /** 명령 5: 봇 판정 강도(commander 요청 + 2인 승인) */
@@ -166,7 +167,10 @@ export function emptyDraftOf(kind: CommandKind, eventId: string | null): Command
 
 /** 지켜보는 회차를 바꾸거나 풀면(null) 쓰던 사유와 값은 두고 회차만 맞춘다. 푼 회차로 명령이 나가지 않게 한다 */
 export function withDraftEvent(draft: CommandDraft, eventId: string | null): CommandDraft {
-  return commandTargetOf(draft.kind) === 'ALL' ? draft : ({ ...draft, eventId: eventId ?? '' } as CommandDraft);
+  if (commandTargetOf(draft.kind) === 'ALL') return draft;
+  const next = { ...draft, eventId: eventId ?? '' } as CommandDraft;
+  // 함께 멈추려던 회차를 지켜보기 시작하면 두 번 싣지 않는다(서버가 겹친 회차를 받지 않는다)
+  return next.kind === 'KILL_SWITCH' && next.moreEventIds ? { ...next, moreEventIds: next.moreEventIds.filter((id) => id !== eventId) } : next;
 }
 
 /** 작성 값이 가리키는 회차. 전체 회차이거나 회차가 없는 명령이면 null */
@@ -239,8 +243,9 @@ export const areParamsFilled = (d: CommandDraft): boolean => missingParamsOf(d).
 /** 보내기 전에 채울 칸의 이름(화면이 단추 옆에 보인다) */
 export const missingOf = (d: CommandDraft): string[] => [...(isReasonFilled(d) ? [] : ['사유']), ...missingParamsOf(d)];
 
-/** 회차 범위 칸: 이 회차면 eventIds: [회차], 전체면 칸 없이 scope만 */
-const scopeParams = (d: { scope: CommandScope; eventId?: string }): Record<string, unknown> => (d.scope === 'PLATFORM' ? { scope: 'PLATFORM' } : { scope: 'EVENT', eventIds: [d.eventId] });
+/** 회차 범위 칸: 회차면 eventIds에 고른 회차를 모두, 전체면 칸 없이 scope만 */
+const scopeParams = (d: { scope: CommandScope; eventId?: string; moreEventIds?: readonly string[] }): Record<string, unknown> =>
+  d.scope === 'PLATFORM' ? { scope: 'PLATFORM' } : { scope: 'EVENT', eventIds: [d.eventId, ...(d.moreEventIds ?? [])] };
 
 /** 다 채운 작성 값의 매개변수. 명령 11처럼 매개변수가 없으면 undefined */
 function paramsOf(d: CommandDraft): Record<string, unknown> | undefined {
