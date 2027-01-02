@@ -206,7 +206,7 @@ export default [
       }, { covers: ['web.seats.others'] });
       await recorder.step(b, '팬 B가 나머지 가운데 네 자리를 고르면 더는 고를 수 없다고 알려 준다(1인 4매)', async (p) => {
         await holdSeats(p, 4, { skip: 0 });
-        await clickFreeSeat(p, { skip: 4 }).catch(() => {});
+        await clickFreeSeat(p, { from: 0.6 }).catch(() => {});
         await expectText(p, /4매/);
       }, { covers: ['web.seats.limit'] });
       await recorder.step(a, '팬 A가 먼저 결제를 마친다', async (p) => {

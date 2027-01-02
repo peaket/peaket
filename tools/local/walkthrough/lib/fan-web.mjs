@@ -153,12 +153,18 @@ export async function usePaymentWindow(actor, stage) {
 /** 좌석 사이 간격보다 조금 넓게 훑어, 걸린 자리마다 다른 좌석이 되게 한다 */
 const SCAN_STEP_PX = 25;
 
-/** 좌석맵 위를 훑어 고를 수 있는 좌석(손 모양 커서)을 찾아 누른다. skip은 먼저 지나칠 좌석 수, from은 훑기 시작할 높이(0~1)다 */
-export async function clickFreeSeat(page, { skip = 0, from = 0 } = {}) {
+/** 이미 고른 좌석을 다시 누르면 놓아 버린다. 고른 곳에서 이만큼 안은 같은 좌석으로 본다 */
+const SAME_SEAT_PX = 48;
+
+/**
+ * 좌석맵 위를 훑어 고를 수 있는 좌석(손 모양 커서)을 찾아 누른다.
+ * skip은 먼저 지나칠 좌석 수, from은 훑기 시작할 높이(0~1), taken은 이미 고른 자리들이다
+ */
+export async function clickFreeSeat(page, { skip = 0, from = 0, taken = [] } = {}) {
   const canvas = page.locator('canvas').first();
   await canvas.waitFor();
   await canvas.scrollIntoViewIfNeeded();
-  const found = await canvas.evaluate(async (e, { step, skip: toSkip, from: start }) => {
+  const found = await canvas.evaluate(async (e, { step, skip: toSkip, from: start, taken: picked, near }) => {
     const box = e.getBoundingClientRect();
     const isPickable = async (x, y) => {
       e.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, pointerType: 'mouse', pointerId: 1, isPrimary: true, bubbles: true }));
@@ -168,13 +174,13 @@ export async function clickFreeSeat(page, { skip = 0, from = 0 } = {}) {
     let passed = 0;
     for (let y = box.top + 20 + box.height * start; y < box.bottom - 10; y += step) {
       for (let x = box.left + 12; x < box.right - 12; x += step) {
-        if (!(await isPickable(x, y))) continue;
+        if (picked.some((t) => Math.abs(t.x - x) < near && Math.abs(t.y - y) < near) || !(await isPickable(x, y))) continue;
         if (passed === toSkip) return { x, y };
         passed += 1;
       }
     }
     return undefined;
-  }, { step: SCAN_STEP_PX, skip, from });
+  }, { step: SCAN_STEP_PX, skip, from, taken, near: SAME_SEAT_PX });
   if (found === undefined) throw new Error('좌석맵에서 고를 수 있는 좌석을 찾지 못했습니다');
   await page.mouse.move(found.x - 30, found.y + 20, { steps: 8 });
   await page.mouse.move(found.x, found.y, { steps: 4 });
@@ -195,8 +201,9 @@ export async function enterSeats(page, event) {
 
 /** 좌석 count개를 골라 잡는다. 몇 번째 좌석부터 볼지는 사람마다 달라야 같은 자리를 다투지 않는다 */
 export async function holdSeats(page, count = 1, { skip = Math.floor(Math.random() * 60), from = 0 } = {}) {
+  const taken = [];
   for (let i = 0; i < count; i += 1) {
-    await clickFreeSeat(page, { skip: skip + i * 2, from });
+    taken.push(await clickFreeSeat(page, { skip, from, taken }));
     await page.getByText(new RegExp(`${i + 1}매 홀드`)).filter({ visible: true }).first().waitFor();
   }
 }
