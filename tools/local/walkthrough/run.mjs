@@ -40,11 +40,13 @@ for (const file of readdirSync(join(HERE, 'scenarios')).filter((f) => f.endsWith
   scenarios.push(...(await import(pathToFileURL(join(HERE, 'scenarios', file)).href)).default);
 }
 const chosen = scenarios.filter((s) => (positionals.length === 0 || positionals.includes(s.id)) && (values.app === undefined || s.app === values.app));
+/** 로컬 서버에 새 부품이 들어가야 찍을 수 있는 흐름. 이름을 적어 부를 때만 찍는다 */
+const isWaiting = (s) => s.waitsFor !== undefined && !positionals.includes(s.id);
 const unknown = positionals.filter((id) => !scenarios.some((s) => s.id === id));
 if (unknown.length > 0) throw new Error(`없는 흐름입니다: ${unknown.join(', ')}`);
 
 if (values.list) {
-  for (const s of chosen) console.log(`${s.id}  [${s.app}] ${s.title}`);
+  for (const s of chosen) console.log(`${s.id}  [${s.app}] ${s.title}${s.waitsFor ? ` — 서버 반영 뒤 촬영: ${s.waitsFor}` : ''}`);
 } else {
   // Playwright는 화면 검사 작업 공간(tools/web-checks)에 있다
   const playwrightRoot = process.env.PEAKET_PLAYWRIGHT_ROOT ?? join(ROOT, 'tools', 'web-checks');
@@ -54,7 +56,7 @@ if (values.list) {
   const browser = await chromium.launch({ headless: !values.headed, slowMo: HUMAN_PACE_MS });
   const failed = [];
   try {
-    for (const s of chosen) await withTurn(async () => {
+    for (const s of chosen.filter((c) => !isWaiting(c))) await withTurn(async () => {
       const recorder = new Recorder({ browser, scenario: { id: s.id, title: s.title, app: s.app }, outDir: resolve(values.out) });
       const cleanups = [];
       let error;
@@ -72,6 +74,9 @@ if (values.list) {
   } finally {
     await browser.close();
   }
-  console.log(`\n흐름 ${chosen.length}개 가운데 ${chosen.length - failed.length}개 완성${failed.length > 0 ? `, 실패: ${failed.join(', ')}` : ''}`);
+  const filmed = chosen.filter((c) => !isWaiting(c)).length;
+  const waiting = chosen.length - filmed;
+  if (waiting > 0) console.log(`서버 반영을 기다려 찍지 않은 흐름 ${waiting}개(--list로 봅니다)`);
+  console.log(`\n흐름 ${filmed}개 가운데 ${filmed - failed.length}개 완성${failed.length > 0 ? `, 실패: ${failed.join(', ')}` : ''}`);
   process.exitCode = failed.length > 0 ? 1 : 0;
 }

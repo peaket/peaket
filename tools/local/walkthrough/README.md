@@ -6,3 +6,4 @@
 - 결과: `.cache/walkthrough/<흐름 ID>/`에 mp4, 단계별 화면, `result.json`(단계, 부른 API, 5xx, 화면 오류)이 남는다.
 - 대조: `node tools/local/walkthrough/coverage.mjs`가 기능 목록(`features/<앱>.json`)과 앱 코드가 부르는 API 동작 가운데 영상에 없는 것을 말한다.
 - 흐름은 `scenarios/<앱>.mjs`에 쓴다. 한 흐름은 한 사람이 실제로 하려는 일 하나다. 단계의 `covers`에는 그 단계가 보여 준 기능의 ID를 적는다.
+- 로컬 서버에 아직 없는 부품이 필요한 흐름은 `waitsFor`에 까닭을 적는다. `--list`에 '서버 반영 뒤 촬영'으로 보이고, 흐름 ID를 적어 부를 때만 찍는다.

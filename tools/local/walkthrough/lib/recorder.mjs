@@ -50,6 +50,9 @@ function addStyle(css) {
   if (document.head) add(); else addEventListener('DOMContentLoaded', add);
 }
 
+/** 메일 링크의 일회용 토큰은 주소의 # 뒤에 온다. 결과 파일에 남기지 않는다 */
+const withoutToken = (url) => url.replace(/#token=.*$/, '#token=(지움)');
+
 export class Recorder {
   #browser;
   #actors = new Map();
@@ -92,7 +95,7 @@ export class Recorder {
         if (r.status() >= 500) actor.serverErrors.push({ step: this.#steps.length, method: r.request().method(), path: pathname, status: r.status() });
       });
       p.on('pageerror', (e) => actor.pageErrors.push({ step: this.#steps.length, message: e.message }));
-      p.on('framenavigated', (f) => { if (f === p.mainFrame()) actor.urls.add(f.url()); });
+      p.on('framenavigated', (f) => { if (f === p.mainFrame()) actor.urls.add(withoutToken(f.url())); });
     };
     watch(page);
     context.on('page', watch);
@@ -122,7 +125,7 @@ export class Recorder {
     await new Promise((done) => setTimeout(done, dwellMs));
     step.endMs = Date.now() - actor.startedAt;
     step.ok = failure === undefined;
-    step.url = actor.page.url();
+    step.url = withoutToken(actor.page.url());
     if (failure !== undefined) step.error = String(failure.message ?? failure).slice(0, 600);
     step.shot = `shots/${String(step.no).padStart(2, '0')}.png`;
     await actor.page.screenshot({ path: join(this.#outDir, step.shot) }).catch(() => { delete step.shot; });

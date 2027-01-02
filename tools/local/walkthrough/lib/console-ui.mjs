@@ -20,7 +20,7 @@ export async function loginOnScreen(page, stage, accountKey, { email, password, 
   const field = page.getByLabel(/인증 앱의 6자리 코드/);
   await field.waitFor();
   await field.fill(code ?? (await freshCode(stage, accountKey)));
-  await page.getByRole('button', { name: /^로그인$/ }).click();
+  await page.getByRole('button', { name: /^(관제 콘솔에 )?로그인$/ }).click();
 }
 
 export const seesText = (page, text, options) => expectText(page, text, options);
