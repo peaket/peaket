@@ -195,7 +195,6 @@ export default [
       await recorder.step(device, '이 스캐너를 서문으로 옮겨 배치한다', async (p) => {
         await p.getByRole('combobox', { name: '기기' }).selectOption({ label: '책임자 스캐너' });
         await p.getByRole('combobox', { name: '구역' }).selectOption('서문');
-        await p.getByRole('combobox', { name: '모드' }).selectOption({ index: 1 }).catch(() => {});
         await p.getByRole('button', { name: /배치합니다$/ }).click();
         await expectText(p, /서문/);
       }, { covers: ['scanner.manage-place'] });
@@ -230,6 +229,15 @@ export default [
         await p.getByRole('tab', { name: '내 예외 통과' }).click();
         await reloadUntil(p, p.getByText('검토 대기').filter({ visible: true }).first(), { prepare: () => p.getByRole('tab', { name: '내 예외 통과' }).click() });
       }, { covers: ['scanner.manage-mine'] });
+      await recorder.step(device, '공연 중에 잠깐 나가는 관객을 적도록 이 스캐너를 퇴장용으로 바꾼다', async (p) => {
+        await p.getByRole('tab', { name: /기기/ }).click();
+        await p.getByRole('combobox', { name: '기기' }).selectOption({ label: '책임자 스캐너' });
+        await p.getByRole('combobox', { name: '구역' }).selectOption('서문');
+        await p.getByRole('combobox', { name: '모드' }).selectOption({ label: '퇴장' });
+        await p.getByRole('button', { name: /배치합니다$/ }).click();
+        await p.goto(scanner('/setup'));
+        await expectText(p, '퇴장 모드', { timeoutMs: 40_000 });
+      }, { covers: ['scanner.exit-mode'] });
     },
   },
   {

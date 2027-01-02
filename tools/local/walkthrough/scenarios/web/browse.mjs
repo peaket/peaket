@@ -102,6 +102,12 @@ export default [
         const tabs = p.getByRole('navigation', { name: '섹션 바로가기' });
         for (const name of ['상세정보', '판매 조건', '장소']) await tabs.getByRole('link', { name }).click();
       }, { covers: ['web.detail.tabs', 'web.detail.conditions'] });
+      await recorder.step(a, '다른 날짜의 회차로 바꾸면 그 회차의 일정과 상태가 나온다', async (p) => {
+        const before = p.url();
+        await p.getByRole('complementary', { name: '회차와 예매' }).locator('a[href*="/events/"]:not([aria-current])').first().click();
+        await p.waitForURL((u) => u.href !== before);
+        await p.goto(web(`/events/${DREAM}`));
+      }, { covers: ['web.detail.rounds'] });
       await recorder.step(a, '상세정보를 펼치고 접는다', async (p) => {
         await p.getByRole('button', { name: '상세정보 더보기' }).click();
         await p.getByRole('button', { name: '상세정보 접기' }).click();
