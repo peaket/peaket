@@ -62,7 +62,7 @@ test('HOT-430 ① 배포 계정의 권한으로 회차 판매 설정을 쓰고 �
 
 test('HOT-430 ② 배포 계정의 권한으로 선예매 명단을 올리고 비우고 지운다', async () => {
   const eventId = randomUUID();
-  const list = { eventIds: [eventId], listKey: 'fanclub' };
+  const list = { productionId: randomUUID(), eventIds: [eventId], listKey: 'fanclub' };
   const copy = new QueueSaleEligibilityCopy(core);
   const members = () => admin.command(['SCARD', `q:{event:${eventId}}:elig:fanclub`], { key: `q:{event:${eventId}}:elig:fanclub` });
 
