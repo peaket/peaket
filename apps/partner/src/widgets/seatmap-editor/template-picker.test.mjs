@@ -60,7 +60,7 @@ test('SCR-022-template 고른 템플릿의 이름을 에디터에 넘겨, 무엇
     },
   });
   await says(s, HALL.name);
-  await press(s, new RegExp(HALL.name.replace(/[()]/g, '\\$&')));
+  await press(s, new RegExp(RegExp.escape(HALL.name)));
   await press(s, '이 템플릿으로 만들기');
   await s.until(() => names.length > 0, '만들기');
   assert.deepEqual(names, [HALL.name]);
