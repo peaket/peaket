@@ -1,0 +1,71 @@
+# 배포 단위마다 나가는 곳의 허용 목록(원천, 적용 대상이 아니다. ADR-0731, RX-05, docs/infra.md §9 '네트워크 격리 계층').
+# node tools/ci/egress-policies.mjs --write가 이것과 port-allow.yaml(서비스끼리 부르는 표)로 egress-networkpolicies.yaml을 만든다. 적지 않은 곳은 모두 막힌다.
+#
+# - 서비스끼리 부르는 곳은 여기 적지 않는다. port-allow.yaml의 callers를 뒤집어 만든다.
+# - 이름 풀이(클러스터 DNS)는 모두 연다. 네임스페이스가 메시에 들면 그 네임스페이스의 15008(메시가 싸서 보내는 포트)도 함께 연다.
+# - 배포 값이나 start-env.yaml에 저장소 주소(…_DATABASE_URL, …REDIS…, …KAFKA_BROKERS 등)가 있는데 여기 없으면 생성기가 막는다.
+# - 릴레이 파드(<서비스>-outbox-relay)는 서비스와 같은 destinations를 받고, 서비스끼리 부르는 곳만 자기 것이다.
+version: 1
+
+# 사설망 대역 [가정]. 처음 배포할 때 infra/stacks/staging의 vpc_cidr_block과 같은 값으로 맞춘다
+vpc: 10.20.0.0/16
+
+destinations:
+  # PgBouncer 6432, Aurora 직접 5432(정비·릴레이 역할)
+  postgres: { vpcPorts: [5432, 6432] }
+  redis: { vpcPorts: [6379] }
+  # MSK의 IAM 접속 포트
+  kafka: { vpcPorts: [9098] }
+  # S3·KMS·STS 같은 VPC 엔드포인트와 쿠버네티스 API(443), 파드에 AWS 권한을 주는 Pod Identity 에이전트(80)
+  aws: { vpcPorts: [443], linkLocal: { cidr: 169.254.170.23/32, ports: [80] } }
+  # 주소가 아직 없다(start-env.yaml PEAKET_SCHEMA_REGISTRY_URL) [가정]
+  schema-registry: { vpcPorts: [443, 8081] }
+  clickhouse: { namespace: data, ports: [8443] }
+  prometheus: { namespace: observability, ports: [9090] }
+  alertmanager: { namespace: observability, ports: [9093] }
+  # 추적·지표·프로파일 수집기
+  telemetry: { namespace: otel, ports: [4317, 4318] }
+  # 공인 주소의 443. 제외 대역은 공용 차트(templates/_helpers.tpl)와 같다. 이름으로는 좁히지 못해 호스트 고정은 앱이 한다
+  public-https: { public: true }
+
+workloads:
+  # 공개 난수(drand) 중계
+  admission-ctrl: [telemetry, redis, kafka, aws, prometheus, public-https]
+  admission-ctrl-shadow: [telemetry, redis, prometheus]
+  # GitHub API
+  alert-issue-relay: [telemetry, public-https]
+  analytics-ingest: [telemetry, kafka, aws, schema-registry, clickhouse]
+  console-host: []
+  # 메일·문자 제공자, 웹 푸시(브라우저가 준 주소)
+  core-notify-sender: [telemetry, postgres, redis, kafka, aws, schema-registry, public-https]
+  # 공연예술통합전산망 전송, 알림톡 템플릿 제출, SES 통지의 서명 인증서
+  core-svc: [telemetry, postgres, redis, kafka, aws, schema-registry, public-https]
+  # 파트너가 등록한 주소
+  core-webhook-dispatcher: [telemetry, postgres, kafka, aws, public-https]
+  # 증거는 S3로만 보낸다(공인 443 없음)
+  evidence-collector: [telemetry, postgres, redis, aws]
+  # 사람 확인(Turnstile), 유출 비밀번호 확인
+  identity-svc: [telemetry, postgres, redis, kafka, aws, public-https]
+  image-worker: [telemetry, aws]
+  inv-ingest: [telemetry, kafka, aws, schema-registry, clickhouse]
+  ops-rt: [telemetry, kafka, aws, schema-registry, clickhouse]
+  # 오류 도구, GitHub, 분석 도우미의 AI, 시각 증명
+  ops-svc: [telemetry, postgres, redis, kafka, aws, clickhouse, prometheus, alertmanager, public-https]
+  ops-svc-bot-sample: [telemetry, postgres, kafka, aws, clickhouse]
+  partner: []
+  # 결제사
+  payment-svc: [telemetry, postgres, redis, kafka, aws, schema-registry, prometheus, public-https]
+  purchase-svc: [telemetry, postgres, redis, kafka, aws, schema-registry]
+  queue-room: []
+  queue-svc: [telemetry, redis, kafka, aws, schema-registry]
+  realtime-gw: [telemetry, redis, kafka, aws]
+  rt-pulse: [telemetry, kafka, aws]
+  scanner: []
+  # 화면 오류를 오류 도구로 넘긴다
+  telemetry-ingest: [telemetry, kafka, aws, public-https]
+  ticket-svc: [telemetry, postgres, redis, kafka, aws]
+  trust-reassess: [telemetry, redis, kafka, aws, schema-registry, clickhouse]
+  # 사람 확인(Turnstile)
+  trust-svc: [telemetry, redis, kafka, aws, schema-registry, public-https]
+  # 소셜 로그인 제공자, 팬 API(gw-fan의 공개 주소)
+  web: [telemetry, redis, public-https]

@@ -4,6 +4,7 @@
 # CS 처리함 기한은 공휴일 달력 파일 PEAKET_HOLIDAY_CALENDAR_FILE(purchase-svc와 같은 파일, ADR-0364 결정 1)로 센다.
 # staging·prod는 그 파일이 없거나 읽지 못하면 시작하지 않으므로, 그 환경 값(deploy/envs/<환경>/ops-svc.yaml)이 파일을 붙이고 경로를 넣는다.
 name: ops-svc
+namespace: core
 
 # 비밀(DB 주소, 내부 토큰, 재인증 Redis·테넌트 Redis 주소)은 env에 두지 않고 Secret(secretEnvFrom)으로 받는다.
 # 재인증 jti 1회용 Redis 주소는 Secret 키 PEAKET_REAUTH_REDIS_URL로 온다(ops-svc-secrets, env에 값을 두지 않는다).

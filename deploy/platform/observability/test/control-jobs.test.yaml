@@ -69,3 +69,23 @@ tests:
         exp_samples:
           - labels: 'ALERTS{alertname="audit_chain_verify_stale",alertstate="firing",kind="hygiene",severity="sev3"}'
             value: 1
+
+  - name: 'RC-02 ⑩ 공연일 목록 작업이 켠 뒤 한 번도 성공하지 못하면 1시간 뒤 SEV3이 울리고, 멈춰 두면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'kube_cronjob_created{namespace="trust",cronjob="inv-event-dates"}'
+        values: '0x400'
+      - series: 'kube_cronjob_spec_suspend{namespace="trust",cronjob="inv-event-dates"}'
+        values: '0x319 1x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="inv_event_dates_stale",alertstate="firing"}'
+        eval_time: 59m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="inv_event_dates_stale",alertstate="firing"}'
+        eval_time: 75m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_event_dates_stale",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="inv_event_dates_stale",alertstate="firing"}'
+        eval_time: 95m
+        exp_samples: []

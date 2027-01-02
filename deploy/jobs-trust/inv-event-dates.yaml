@@ -1,0 +1,156 @@
+# 조사 적재기 inv-ingest가 읽는 공연일 목록(ConfigMap inv-event-dates, 회차 ID → 공연일)과 그 목록을 다시 쓰는 CronJob(ADR-0729, RC-02, docs/streaming.md §6.4).
+# deploy/jobs(platform 네임스페이스)와 폴더를 나눈다. ConfigMap은 그것을 마운트하는 파드와 같은 trust 네임스페이스에 있어야 하고, 이 폴더는 trust AppProject 몫이다.
+# core-svc에서 승인된 회차의 오픈 일정과 공연 시작 시각을 읽는다. 끝 코드 0 성공, 2 설정 오류, 3 읽거나 쓰지 못함(앞 목록이 남는다).
+# 켜는 차례는 deploy/jobs/README.md 'inv-event-dates'.
+---
+# 껍데기만 둔다. data를 적으면 ArgoCD가 작업이 쓴 목록을 되돌린다
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: inv-event-dates
+  namespace: trust
+  labels:
+    app.kubernetes.io/name: inv-event-dates
+    app.kubernetes.io/part-of: peaket
+---
+# core-svc의 PEAKET_INTERNAL_TOKEN과 같은 값
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: inv-event-dates-secrets
+  namespace: trust
+  labels:
+    app.kubernetes.io/name: inv-event-dates
+    app.kubernetes.io/part-of: peaket
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: peaket-secrets
+  target:
+    name: inv-event-dates-secrets
+    creationPolicy: Owner
+  data:
+    - secretKey: PEAKET_INTERNAL_TOKEN
+      remoteRef:
+        key: peaket/inv-event-dates/internal-token
+---
+# 메시 허용 정책의 주체는 cluster.local/ns/trust/sa/inv-event-dates다(deploy/platform/mesh/port-allow.yaml)
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: inv-event-dates
+  namespace: trust
+  labels:
+    app.kubernetes.io/name: inv-event-dates
+    app.kubernetes.io/part-of: peaket
+---
+# ConfigMap 하나를 고치는 권한뿐이다. 만들기·지우기·읽기와 다른 ConfigMap은 주지 않는다
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: inv-event-dates
+  namespace: trust
+  labels:
+    app.kubernetes.io/name: inv-event-dates
+    app.kubernetes.io/part-of: peaket
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["inv-event-dates"]
+    verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: inv-event-dates
+  namespace: trust
+  labels:
+    app.kubernetes.io/name: inv-event-dates
+    app.kubernetes.io/part-of: peaket
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: inv-event-dates
+subjects:
+  - kind: ServiceAccount
+    name: inv-event-dates
+    namespace: trust
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: inv-event-dates
+  namespace: trust
+  labels:
+    app.kubernetes.io/name: inv-event-dates
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 10분마다 [가정]. 회차는 오픈보다 먼저 승인되므로 첫 기록이 오기 전에 목록에 들어간다
+  schedule: "*/10 * * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # T4 전에는 멈춰 둔다: 서명된 ops-svc 이미지 다이제스트와 내부 호출 토큰이 준비되면 inv-ingest와 함께 푼다(README)
+  suspend: true
+  jobTemplate:
+    spec:
+      # 다시 하기는 다음 실행이 한다
+      backoffLimit: 0
+      activeDeadlineSeconds: 300
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: inv-event-dates
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: Never
+          serviceAccountName: inv-event-dates
+          # ConfigMap을 고치려고 쿠버네티스 API를 부른다
+          automountServiceAccountToken: true
+          nodeSelector:
+            peaket.io/pool: general
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: inv-event-dates
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288)
+              image: ghcr.io/peaket/ops-svc:0.1.0
+              imagePullPolicy: IfNotPresent
+              workingDir: /opt/inv-ingest
+              command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/event-dates-job.js"]
+              env:
+                - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                - { name: PEAKET_CORE_HTTP_URL, value: "http://core-svc.core.svc.cluster.local:8080" }
+                # 쿠버네티스 API 인증서를 낸 클러스터 CA
+                - { name: NODE_EXTRA_CA_CERTS, value: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt }
+                - name: POD_NAMESPACE
+                  valueFrom:
+                    fieldRef: { fieldPath: metadata.namespace }
+                - name: PEAKET_INTERNAL_TOKEN
+                  valueFrom:
+                    secretKeyRef: { name: inv-event-dates-secrets, key: PEAKET_INTERNAL_TOKEN, optional: false }
+                - { name: HOME, value: /tmp }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: {}

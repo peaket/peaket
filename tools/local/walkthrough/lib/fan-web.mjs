@@ -43,18 +43,25 @@ export const providerCookie = ({ provider, providerUserId, email }) => ({
 const DESKTOP_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36';
 const PHONE_AGENT = 'Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36';
 const PERMISSIONS = ['clipboard-read', 'clipboard-write'];
+/** 개발 서버는 처음 여는 화면을 그때 만들어 15초를 넘길 수 있다 */
+const PAGE_TIMEOUT_MS = 40_000;
 export const DESKTOP = Object.freeze({ size: SCREEN.desktop, context: { userAgent: DESKTOP_AGENT, permissions: PERMISSIONS } });
 export const PHONE = Object.freeze({ size: SCREEN.phone, context: { userAgent: PHONE_AGENT, isMobile: true, hasTouch: true, permissions: PERMISSIONS } });
 
 /** 로그인한 팬. 주지 않으면 새 팬을 만든다. 결제창은 시험 창으로 바꿔 둔다 */
 export async function webFan(ctx, name, { device = DESKTOP, fan } = {}) {
   const actor = await fanActor(ctx, name, { ...device, fan });
+  actor.page.setDefaultTimeout(PAGE_TIMEOUT_MS);
   await actor.context.addCookies([providerCookie(actor.fan.person)]);
   await usePaymentWindow(actor, ctx.stage);
   return actor;
 }
 /** 로그인하지 않은 사람 */
-export const guest = ({ recorder }, name, device = DESKTOP) => recorder.actor(name, device);
+export async function guest({ recorder }, name, device = DESKTOP) {
+  const actor = await recorder.actor(name, device);
+  actor.page.setDefaultTimeout(PAGE_TIMEOUT_MS);
+  return actor;
+}
 
 /** 파트너와 관제로 잠깐 로그인해 준비하고 끝낸다. 관리 계정은 세션이 둘까지다 */
 export async function withAdmins(stage, keys, act) {
@@ -100,7 +107,7 @@ const windowHtml = (q) => `<!doctype html><html lang="ko"><meta charset="utf-8">
 body{margin:0;font-family:system-ui,sans-serif;background:#e8ebf0;display:grid;place-items:center;min-height:100vh}main{background:#fff;border-radius:16px;padding:28px;width:320px;box-shadow:0 8px 30px #0002}
 h1{font-size:20px;margin:0 0 4px}p{color:#555;margin:0 0 16px;font-size:14px}strong{font-size:24px;display:block;margin:8px 0 20px}button{display:block;width:100%;padding:13px;margin-top:8px;border:1px solid #cfd5de;border-radius:10px;background:#fff;font-size:16px}button.go{background:#2f6df6;color:#fff;border:0}</style>
 <main><h1>결제창(시험)</h1><p>결제사 창 대신 뜨는 로컬 시험 창입니다. 요금은 청구되지 않습니다.</p><div>${q.get('name')}</div><strong>${Number(q.get('amount')).toLocaleString('ko-KR')}원</strong>
-<button class="go" onclick="go('approve')">결제하기</button><button onclick="go('decline')">카드사가 거절하는 카드로 결제</button><button onclick="go('cancel')">결제 취소</button></main>
+<button class="go" onclick="go('approve')">결제하기</button><button onclick="go('decline')">카드사가 거절하는 카드로 결제</button><button onclick="go('slow')">결제사가 늦게 답하게 하고 결제</button><button onclick="go('cancel')">결제 취소</button></main>
 <script>function go(r){const u=new URL(location.href);u.pathname+='/'+r;location.replace(u)}</script></html>`;
 const sdk = `(() => { const open = (p, amount) => new Promise(() => { const q = new URLSearchParams({ order: p.orderId, name: p.orderName, amount: amount.value, ok: p.successUrl, fail: p.failUrl }); location.assign('${WINDOW_PATH}?' + q); });
 window.TossPayments = () => ({ payment: () => ({ requestPayment: (p) => open(p, p.amount) }) }); })();`;
@@ -135,6 +142,8 @@ export async function usePaymentWindow(actor, stage) {
       const orderId = back.searchParams.get('order');
       const amount = Number(q.get('amount'));
       if (choice === 'decline') await simulator.fault({ op: 'confirm', orderId: q.get('order'), kind: 'decline', code: 'REJECT_CARD_COMPANY', times: 1 });
+      // 결제사는 승인했는데 답이 오지 않은 때. 서버가 뒤에 물어 결과를 정한다
+      if (choice === 'slow') await simulator.fault({ op: 'confirm', orderId: q.get('order'), kind: 'drop', applied: true, times: 1 });
       const { paymentKey } = await simulator.authenticate(q.get('order') ?? orderId, amount);
       for (const [k, v] of Object.entries({ paymentKey, amount, orderId: q.get('order') })) back.searchParams.set(k, String(v));
     }
@@ -146,12 +155,18 @@ export async function usePaymentWindow(actor, stage) {
 /** 좌석 사이 간격보다 조금 넓게 훑어, 걸린 자리마다 다른 좌석이 되게 한다 */
 const SCAN_STEP_PX = 25;
 
-/** 좌석맵 위를 훑어 고를 수 있는 좌석(손 모양 커서)을 찾아 누른다. skip은 먼저 지나칠 좌석 수, from은 훑기 시작할 높이(0~1)다 */
-export async function clickFreeSeat(page, { skip = 0, from = 0 } = {}) {
+/** 이미 고른 좌석을 다시 누르면 놓아 버린다. 고른 곳에서 이만큼 안은 같은 좌석으로 본다 */
+const SAME_SEAT_PX = 48;
+
+/**
+ * 좌석맵 위를 훑어 고를 수 있는 좌석(손 모양 커서)을 찾아 누른다.
+ * skip은 먼저 지나칠 좌석 수, from은 훑기 시작할 높이(0~1), taken은 이미 고른 자리들이다
+ */
+export async function clickFreeSeat(page, { skip = 0, from = 0, taken = [] } = {}) {
   const canvas = page.locator('canvas').first();
   await canvas.waitFor();
   await canvas.scrollIntoViewIfNeeded();
-  const found = await canvas.evaluate(async (e, { step, skip: toSkip, from: start }) => {
+  const found = await canvas.evaluate(async (e, { step, skip: toSkip, from: start, taken: picked, near }) => {
     const box = e.getBoundingClientRect();
     const isPickable = async (x, y) => {
       e.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, pointerType: 'mouse', pointerId: 1, isPrimary: true, bubbles: true }));
@@ -161,13 +176,13 @@ export async function clickFreeSeat(page, { skip = 0, from = 0 } = {}) {
     let passed = 0;
     for (let y = box.top + 20 + box.height * start; y < box.bottom - 10; y += step) {
       for (let x = box.left + 12; x < box.right - 12; x += step) {
-        if (!(await isPickable(x, y))) continue;
+        if (picked.some((t) => Math.abs(t.x - x) < near && Math.abs(t.y - y) < near) || !(await isPickable(x, y))) continue;
         if (passed === toSkip) return { x, y };
         passed += 1;
       }
     }
     return undefined;
-  }, { step: SCAN_STEP_PX, skip, from });
+  }, { step: SCAN_STEP_PX, skip, from, taken, near: SAME_SEAT_PX });
   if (found === undefined) throw new Error('좌석맵에서 고를 수 있는 좌석을 찾지 못했습니다');
   await page.mouse.move(found.x - 30, found.y + 20, { steps: 8 });
   await page.mouse.move(found.x, found.y, { steps: 4 });
@@ -188,8 +203,9 @@ export async function enterSeats(page, event) {
 
 /** 좌석 count개를 골라 잡는다. 몇 번째 좌석부터 볼지는 사람마다 달라야 같은 자리를 다투지 않는다 */
 export async function holdSeats(page, count = 1, { skip = Math.floor(Math.random() * 60), from = 0 } = {}) {
+  const taken = [];
   for (let i = 0; i < count; i += 1) {
-    await clickFreeSeat(page, { skip: skip + i * 2, from });
+    taken.push(await clickFreeSeat(page, { skip, from, taken }));
     await page.getByText(new RegExp(`${i + 1}매 홀드`)).filter({ visible: true }).first().waitFor();
   }
 }
@@ -210,7 +226,7 @@ export async function openPayWindow(page, { name = '김피켓', method = '신용
   await page.waitForURL(/pay-window/);
 }
 
-/** 시험 결제창에서 고른다 @param {'결제하기' | '카드사가 거절하는 카드로 결제' | '결제 취소'} choice */
+/** 시험 결제창에서 고른다 @param {'결제하기' | '카드사가 거절하는 카드로 결제' | '결제사가 늦게 답하게 하고 결제' | '결제 취소'} choice */
 export const choosePay = (page, choice = '결제하기') => page.getByRole('button', { name: choice, exact: true }).click();
 
 /** 이 사람이 표를 사서 가진 상태로 시작한다. 예매 과정을 보이지 않는 흐름의 준비다 */
@@ -222,4 +238,27 @@ export async function buyFor(stage, fan, event, count = 1) {
     const at = Math.floor(Math.random() * (free.length - count));
     try { return await buySeats({ simulator, fan, event, seats: free.slice(at, at + count) }); } catch (e) { if (tries === 2 || !/already-held|seat/.test(String(e.type ?? e.message))) throw e; }
   }
+}
+
+/** 모의 본인확인기관 창을 채운다. 같은 이름표는 같은 사람이다 @param {'본인확인 완료' | '취소' | '실패' | '기관 장애'} result */
+export async function answerAgency(page, { person, phone }, result = '본인확인 완료') {
+  await page.locator('#person').fill(person);
+  if (phone !== undefined) await page.locator('#phone').fill(phone);
+  await page.getByRole('button', { name: result, exact: true }).click();
+}
+
+/** 화면이 보이지 않는 파트너. 팬의 흐름에서 송장을 넣거나 상품을 내놓는 준비만 한다. 끝나면 done을 부른다 */
+export async function loadStella(stage) {
+  const partner = await loginAdmin(stage, 'stella-admin');
+  return { partner, done: () => signOutAdmin(partner) };
+}
+
+/** 늦게 오는 것을 새로 고치며 기다린다. prepare는 새로 고친 뒤마다 할 일이다 */
+export async function reloadUntil(page, locator, { times = 12, prepare } = {}) {
+  for (let i = 0; i < times; i += 1) {
+    if (await locator.waitFor({ timeout: 3_000 }).then(() => true, () => false)) return;
+    await page.reload();
+    await prepare?.();
+  }
+  await locator.waitFor();
 }

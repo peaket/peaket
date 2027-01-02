@@ -9,6 +9,7 @@
 #   3. Alertmanager 비밀 alert-issue-relay-url에 이 서비스(alert-issue-relay.platform.svc.cluster.local:8080)의 받는 경로를 넣는다(services/alert-issue-relay/README.md)
 #   4. 진단 증거를 S3에 올리려면 환경 값이 egress.internal에 S3 엔드포인트와 Pod Identity 에이전트를 더한다(evidence-collector 값과 같은 꼴)
 name: alert-issue-relay
+namespace: platform
 
 secretEnvFrom: alert-issue-relay-secrets
 

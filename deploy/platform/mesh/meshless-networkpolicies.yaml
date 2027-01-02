@@ -103,6 +103,12 @@ spec:
               app.kubernetes.io/component: service
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: trust
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: inv-event-dates
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: platform
           podSelector:
             matchLabels:

@@ -11,7 +11,7 @@
 // 출력: 검사마다 `ok <검사>`·`skip <검사>: <까닭>`·`fail <검사>: <까닭>` 한 줄, 마지막에 요약.
 // 검사: render(최종 오버레이) · D-T28(운영 메시 필수) · D-T33(환경별 허용 레지스트리) · digest(태그 금지) · signature(서명·출처) · freeze-gate(승격 동결).
 // 자리 표시자(placeholder): 승격 값에 `<…>`가 남으면 실패한다(FIX-kafka-wiring-2026-12-24, docs/devops.md §9.4).
-// Helm 렌더는 ArgoCD ApplicationSet과 같은 값 파일(환경 값 하나)로 한다(deploy/projects/applicationsets.yaml, docs/devops.md §5.2).
+// Helm 렌더는 ArgoCD ApplicationSet과 같은 값 파일로 한다(출시 환경은 배포 단위 값 위에 환경 값, deploy/projects/applicationsets.yaml, docs/devops.md §5.2).
 // 값 파일(deploy/envs/<환경>)이 아직 없으면 '아직 승격 없음'을 남기고 건너뛴다(조용한 통과가 아니다).
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -28,10 +28,12 @@ export const CHART_DIR = 'deploy/charts/peaket-service';
 export const MESH_DIR = 'deploy/platform/mesh';
 export const POLICY_VALUES_FILE = 'deploy/policies/kyverno/policy-values.yaml';
 export const ENVS = ['local', 'ci', 'demo', 'staging', 'prod'];
+/** 배포 단위 값 위에 환경 값을 겹치는 환경(ADR-0731) */
+export const LAYERED_ENVS = ['staging', 'demo', 'prod'];
 /** 운영 오버레이 메시 필수 검사를 받는 환경(D-T28). local·demo는 메시 없이 돈다 */
 export const MESH_ENVS = ['prod'];
 /** 앰비언트 등록 라벨이 있어야 하는 네임스페이스(deploy/platform/mesh/namespaces.yaml) */
-export const MESH_NAMESPACES = ['queue', 'purchase', 'ticket', 'trust', 'core', 'web', 'data', 'observability', 'otel', 'ops-breakglass', 'envoy-gateway-system'];
+export const MESH_NAMESPACES = ['queue', 'purchase', 'ticket', 'trust', 'core', 'web', 'data', 'observability', 'otel', 'ops-breakglass', 'platform', 'envoy-gateway-system'];
 /** 금지하는 gRPC 부하 분산 프로필(D-T28 ③) */
 export const FORBIDDEN_GRPC_LB_PROFILE = 'headless-round-robin';
 
@@ -120,8 +122,7 @@ export function imageOfValues(name, values) {
 }
 
 /**
- * 최종 오버레이를 읽는다. 메시 객체는 늘 읽고, 환경 값이 있으면 ArgoCD와 같은 값 파일(환경 값 하나)로 Helm 렌더한다.
- * ArgoCD ApplicationSet도 valueFiles에 `{{ .path.path }}`(deploy/envs/<환경>/<서비스>.yaml) 하나만 쓴다(docs/devops.md §5.2, RV-02).
+ * 최종 오버레이를 읽는다. 메시 객체는 늘 읽고, 환경 값이 있으면 ArgoCD와 같은 값 파일로 Helm 렌더한다.
  * 환경 값이 없으면 배포 단위 값으로 만든 가벼운 Deployment(환경 변수만)를 쓴다. Helm이 없거나 실패하면 문제로 돌려준다.
  * @param {string} root
  * @param {string} env
@@ -155,6 +156,8 @@ export function renderOverlay(root, env, o = {}) {
       problems.push(`${e.file}: 배포 단위 값 ${WORKLOAD_VALUES_DIR}/${e.name}/values.yaml이 없다`);
       continue;
     }
+    // ArgoCD는 이 칸으로 네임스페이스와 프로젝트를 정한다. 다른 곳에 뜨면 메시 신원과 내부 주소가 맞지 않는다(ADR-0731)
+    if (base.namespace !== undefined && e.values.namespace !== base.namespace) problems.push(`${e.file}: namespace가 ${e.values.namespace ?? '없다'}(배포 단위 값은 ${base.namespace})`);
     objects.push(synthesise(e.name, mergeValues(base, e.values)));
   }
 
@@ -167,9 +170,9 @@ export function renderOverlay(root, env, o = {}) {
       const base = workloads.values.get(e.name);
       if (!base) continue; // 위에서 문제로 남겼다
       const namespace = e.values.namespace ?? 'platform';
-      // ArgoCD와 같은 값 파일 하나. 배포 단위 값(deploy/workloads/<서비스>/values.yaml)의 배치 값은
-      // 승격 값 파일이 이미 이어받았다(tools/ci/promote-plan.mjs, RV-02). 둘을 함께 넘기면 ArgoCD가 보는 것과 달라진다
-      const args = ['template', e.name, join(root, CHART_DIR), '--namespace', namespace, '-f', join(root, e.file)];
+      // ArgoCD와 같은 값 파일과 차례(deploy/projects/applicationsets.yaml). local·ci의 값 파일은 혼자 쓴다
+      const files = [...(LAYERED_ENVS.includes(env) ? [`${WORKLOAD_VALUES_DIR}/${e.name}/values.yaml`] : []), e.file];
+      const args = ['template', e.name, join(root, CHART_DIR), '--namespace', namespace, ...files.flatMap((f) => ['-f', join(root, f)])];
       try {
         const text = run(helm, args);
         for (const d of text.split(/^---$/m)) {

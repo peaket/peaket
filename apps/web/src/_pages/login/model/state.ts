@@ -5,6 +5,8 @@
 // - next=: 로그인 뒤 돌아갈 주소(safeNext). '진행 중'은 폼을 보낼 때 화면 스크립트가 그린다(LoginProviders)
 // 퍼블리싱 상태 미리보기(?state=)는 HOT-321에서 걷었다. 순수 함수라 상대 경로로 가져온다(node --test가 바로 돌린다)
 import { LOGIN_PROVIDERS, SESSION_END_TEXT, type ProviderId, type SessionEndReason } from '../../../entities/provider/index.ts';
+import { localePath, type Locale } from '../../../shared/i18n/catalog.ts';
+import { localizeHref, splitLocale } from '../../../shared/i18n/locale-routes.ts';
 import { safeNext } from '../../../shared/lib/safe-next.ts';
 
 export interface LoginView {
@@ -16,6 +18,14 @@ export interface LoginView {
   sessionEnd: SessionEndReason | null;
   /** 로그인 뒤 돌아갈 주소(같은 출처 경로) */
   next: string;
+}
+
+/** 언어를 바꾼 로그인 화면. 돌아갈 주소를 이어 가고, 그 언어 화면이 있으면 그 언어로 돌아가게 한다 */
+export function loginLanguageHref(locale: Locale, next: string): string {
+  const q = new URLSearchParams(locale === 'ko' ? { lang: 'ko' } : {});
+  if (next !== '/') q.set('next', localizeHref(splitLocale(next).path, locale));
+  const search = q.toString();
+  return `${localePath(locale, '/login')}${search ? `?${search}` : ''}`;
 }
 
 type Query = Record<string, string | string[] | undefined>;

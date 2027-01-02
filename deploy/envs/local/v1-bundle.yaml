@@ -4,6 +4,7 @@
 # 이 무대는 PEAKET_ENV local이라 재인증 Redis로 닫힌 대역을 쓰므로 PEAKET_TENANT_REDIS_URL을 넣지 않는다.
 # 시험 도구다: 합본은 PEAKET_ENV local·ci에서만 시작한다. 운영 배포 단위가 아니다
 name: bundle
+namespace: platform
 
 image:
   repository: peaket/bundle

@@ -156,7 +156,7 @@ const RELAY_HTTP = [
 const RELAY_CALLERS = ['core-svc-outbox-relay', 'payment-svc-outbox-relay', 'purchase-svc-outbox-relay'];
 /** ADR-0285 결정 9 표(20쌍) 밖에서 REST 포트를 부르는 Job 신원(F-01-11-close, port-allow.yaml:188 ops-svc rest.callers).
  * 표와 섞지 않아 INTERNAL_HTTP.length === 27 단언(MS-19)을 지킨다. */
-const REST_JOB_CALLERS = { 'core-svc': ['audit-anchor', 'inv-partition-purge'], 'ops-svc': ['alert-hygiene-report', 'close-runner'] };
+const REST_JOB_CALLERS = { 'core-svc': ['audit-anchor', 'inv-event-dates', 'inv-partition-purge'], 'ops-svc': ['alert-hygiene-report', 'close-runner'] };
 /**
  * 업무 gRPC 부르는 쪽(받는 워크로드 → proto 서비스 → 부르는 쪽, 메서드마다 다르면 { 메서드: 부르는 쪽 }).
  * docs/api/proto/README.md:39 '부르는 쪽 확인', §3 '호출 목록'(:65-122) 첫 칸, docs/architecture.md:743·:290, docs/features/payment.md:720.
@@ -362,8 +362,8 @@ const GRPC = {
 const CONTROL_SERVICE = 'peaket.control.v1.ControlReceiver';
 /** proto 패키지 peaket.<x>.v1의 x → 받는 워크로드(ADR-0285 결정 1) */
 const PACKAGE_RECEIVER = { core: 'core-svc', identity: 'identity-svc', payment: 'payment-svc', purchase: 'purchase-svc', queue: 'queue-svc', ticket: 'ticket-svc', trust: 'trust-svc', image: 'image-worker', seatmap: 'seatmap-worker' };
-/** ADR-0285 결정 10: 앰비언트 등록 네임스페이스 */
-const AMBIENT_NAMESPACES = ['queue', 'purchase', 'ticket', 'trust', 'core', 'web', 'data', 'observability', 'ops-breakglass', 'otel', GW_NS];
+/** ADR-0285 결정 10, 정적 작업의 platform은 ADR-0731: 앰비언트 등록 네임스페이스 */
+const AMBIENT_NAMESPACES = ['queue', 'purchase', 'ticket', 'trust', 'core', 'web', 'data', 'observability', 'ops-breakglass', 'otel', 'platform', GW_NS];
 /** docs/security/secrets-and-keys.md '서비스 메시 중간 CA', ADR-0285 결정 12 */
 const CACERTS_KEYS = ['ca-cert.pem', 'ca-key.pem', 'root-cert.pem', 'cert-chain.pem'];
 const GENERATED_BY_LABEL = 'peaket.io/generated-by';
@@ -398,11 +398,13 @@ for (const r of RELAY_CALLERS) {
 }
 for (const g of GATEWAYS) IDENTITY[g] = { principal: `cluster.local/ns/${GW_NS}/sa/${gatewayServiceAccount(g)}`, namespace: GW_NS, podLabels: gatewayLabels(g) };
 /** 워크로드가 아닌 부르는 쪽(Job): 월간 경보 위생 보고 CronJob(F-01-11-close, deploy/jobs/alert-hygiene-report.yaml, port-allow.yaml:74).
- * platform 네임스페이스는 앰비언트가 아니고 CronJob은 T4 전 suspend: true라 MS-15가 보는 IDENTITY에는 넣지 않는다. */
+ * 상시 워크로드가 아니라 IDENTITY와 나눠 둔다. 네임스페이스가 앰비언트인지는 MS-15가 함께 본다. */
 const JOB_IDENTITY = {
   'alert-hygiene-report': { principal: 'cluster.local/ns/platform/sa/alert-hygiene-report', namespace: 'platform', podLabels: { 'app.kubernetes.io/name': 'alert-hygiene-report' } },
   // 조사 저장소 파기 CronJob(deploy/jobs/inv-partition-purge.yaml, ADR-0627)
   'inv-partition-purge': { principal: 'cluster.local/ns/platform/sa/inv-partition-purge', namespace: 'platform', podLabels: { 'app.kubernetes.io/name': 'inv-partition-purge' } },
+  // 공연일 목록 CronJob(deploy/jobs-trust/inv-event-dates.yaml, ADR-0729)
+  'inv-event-dates': { principal: 'cluster.local/ns/trust/sa/inv-event-dates', namespace: 'trust', podLabels: { 'app.kubernetes.io/name': 'inv-event-dates' } },
   // 감사 공개 확인 지점 CronJob(deploy/jobs/audit-anchor.yaml, ADR-0348 결정 9)
   'audit-anchor': { principal: 'cluster.local/ns/platform/sa/audit-anchor', namespace: 'platform', podLabels: { 'app.kubernetes.io/name': 'audit-anchor' } },
   // 분석 마감 실행기 CronJob(deploy/jobs-data/close-runner.yaml, ADR-0526 결정 15). data는 앰비언트지만 T4 전 suspend: true다
@@ -1246,7 +1248,7 @@ test('MS-15 V15 앰비언트 등록: namespaces.yaml이 ADR-0285 결정 10의 �
     assert.equal(o.metadata?.labels?.['istio-injection'], undefined, `${o.metadata?.name}에 사이드카 주입 라벨`);
   }
   const names = new Set(objs.map((o) => o.metadata?.name));
-  for (const ns of new Set(Object.values(IDENTITY).map((i) => i.namespace))) assert.ok(names.has(ns), `${ns}가 앰비언트에 등록되지 않았다`);
+  for (const ns of new Set(Object.values(CALLER_IDENTITY).map((i) => i.namespace))) assert.ok(names.has(ns), `${ns}가 앰비언트에 등록되지 않았다`);
   for (const ns of ['istio-system', 'kube-system']) assert.ok(!names.has(ns), `${ns}에 앰비언트 라벨`);
 });
 

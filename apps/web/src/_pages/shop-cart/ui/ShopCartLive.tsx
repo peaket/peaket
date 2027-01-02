@@ -4,9 +4,12 @@
 // 한 주문은 한 판매자·한 수령 방식이라 묶음마다 따로 결제한다. 수령 시간대·배송지는 주문서에서 고른다.
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { ErrorState } from '@peaket/ds/ErrorState';
 import { QuantityStepper } from '@/entities/cart';
-import { useShopCart, removeFromShopCart, setShopCartQuantity, shopCartGroupProblems, shopCartGroupTotal, shopCartGroups, shopCartLineMeta, shopCartLineProblem, shopCartSubtotal, updateShopCartLines, writeShopCheckoutSelection } from '@/entities/product/browser';
+import { refreshFanSession, useFanSession } from '@/entities/me';
+import { isShopCartOf, useShopCart, removeFromShopCart, setShopCartQuantity, shopCartGroupProblems, shopCartGroupTotal, shopCartGroups, shopCartLineMeta, shopCartLineProblem, shopCartSubtotal, updateShopCartLines, writeShopCheckoutSelection } from '@/entities/product/browser';
 import { CartThumbnail, productHref, won } from '@/entities/product';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import { fetchCartProduct } from '../api/product';
 import { refreshShopCartLines } from '../model/refresh';
 
@@ -14,6 +17,7 @@ const GROUP_CARD = 'card-flat col gap-4 px-4 py-4 md:px-5 md:py-5';
 
 export function ShopCartLive() {
   const lines = useShopCart();
+  const session = useFanSession();
   const groups = shopCartGroups(lines);
   const [notice, setNotice] = useState<{ text: string; tone: 'danger' | 'warning' } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -60,6 +64,10 @@ export function ShopCartLive() {
       return next;
     });
 
+  if (groups.length === 0 && session.status === 'unknown') {
+    return <ErrorState title="장바구니를 불러오지 못했습니다" description="담아 둔 상품은 그대로 있습니다. 잠시 뒤 다시 시도해 주세요." onRetry={() => void refreshFanSession()} />;
+  }
+  if (groups.length === 0 && !isShopCartOf(session)) return <PageLoadingSkeleton label="장바구니를 불러오는 중" />;
   if (groups.length === 0) {
     return (
       <div className="card-flat state" style={{ padding: '48px 20px' }} role="status">

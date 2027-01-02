@@ -17,6 +17,8 @@ metadata:
   namespace: envoy-gateway-system
   labels:
     peaket.io/auth: public
+    # 출발지 한도가 경로마다 나뉘지 않게 맞춤을 정규식 하나로 합친다(gw-scanner-public-ip-limit)
+    peaket.io/match: merged
 spec:
   parentRefs:
     - name: gw-scanner
@@ -79,6 +81,7 @@ metadata:
   namespace: envoy-gateway-system
   labels:
     peaket.io/auth: optional
+    peaket.io/match: merged
 spec:
   parentRefs:
     - name: gw-scanner

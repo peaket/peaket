@@ -168,3 +168,36 @@ test('NFR-012 FIX-tbt T3 ④ 다음 작업을 기다리는 사이 refreshIfStart
   assert.equal(store.get().status, 'member');
   assert.equal(store.get().me.name, '지민');
 });
+
+test('LCH-150 서버가 잠깐 바빠 모름이 되어도 조금 뒤 다시 물어 로그인으로 돌아온다. 정한 횟수만 묻는다', async () => {
+  let calls = 0;
+  const until = async (isDone) => { for (let i = 0; i < 50 && !isDone(); i += 1) await new Promise((r) => setTimeout(r, 2)); };
+  const busy = createFanSessionStore({
+    apiAvailable: () => true,
+    fetchMe: async () => { calls += 1; if (calls === 1) throw new Error('429'); return { nickname: '지민', signupCompleted: true, verified: true }; },
+    isUnauthorized: () => false,
+    retryDelaysMs: [1, 1],
+  });
+  const seen = [];
+  busy.subscribe(() => seen.push(busy.get().status));
+  await until(() => busy.get().status === 'member');
+  assert.deepEqual(seen, ['unknown', 'member']);
+
+  calls = 0;
+  const down = createFanSessionStore({ apiAvailable: () => true, fetchMe: async () => { calls += 1; throw new Error('503'); }, isUnauthorized: () => false, retryDelaysMs: [1, 1] });
+  down.subscribe(() => {});
+  await until(() => calls === 3);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(calls, 3);
+  assert.deepEqual(down.get(), { status: 'unknown' });
+});
+
+test('LCH-150 로그인한 것을 안 뒤의 다시 받기가 실패해도 로그인 전으로 보이지 않는다', async () => {
+  let isDown = false;
+  const s = createFanSessionStore({ apiAvailable: () => true, fetchMe: async () => { if (isDown) throw new Error('503'); return { nickname: '지민', signupCompleted: true, verified: true }; }, isUnauthorized: () => false, retryDelaysMs: [] });
+  s.subscribe(() => {});
+  await tick();
+  isDown = true;
+  await s.refresh();
+  assert.equal(s.get().status, 'member');
+});

@@ -185,31 +185,19 @@ test('PR-04 promote.yml: 체크아웃자격증명을남기지않고_contents·pu
   assert.equal(existsSync(join(REPO, 'tools', 'ci', 'promote-plan.mjs')), true);
 });
 
-test('RV-02 새 env 값 파일은 배포 단위 값의 service.nodeSelector·tolerations·priorityClassName을 이어받는다', () => {
+test('RV-02 새 환경 값 파일에는 네임스페이스와 비밀 경로의 환경 이름을 적고, 노드 배치 같은 배포 단위 값은 옮겨 적지 않는다(ADR-0731)', () => {
   const root = tempRoot();
-  workloadFile(root, 'queue-svc', 'name: queue-svc\nservice:\n  nodeSelector:\n    karpenter.sh/capacity-type: on-demand\n  port: 8080\n');
-  workloadFile(
-    root,
-    'ops-svc',
-    'name: ops-svc\nservice:\n  priorityClassName: peaket-control\n  nodeSelector:\n    peaket.io/pool: ops\n  tolerations:\n    - { key: peaket.io/pool, operator: Equal, value: ops, effect: NoSchedule }\n',
-  );
-  const candidates = parseCandidates(
-    JSON.stringify([
-      { service: 'queue-svc', repository: 'ghcr.io/peaket/queue-svc', digest: sha('d') },
-      { service: 'ops-svc', repository: 'ghcr.io/peaket/ops-svc', digest: sha('e') },
-    ]),
-  );
-  const plan = promotionPlan({ env: 'prod', tag: 'v1.5.0', candidates, root });
-  applyPlan(plan, root);
+  workloadFile(root, 'ops-svc', 'name: ops-svc\nnamespace: core\nservice:\n  priorityClassName: peaket-control\nexternalSecret:\n  enabled: true\n');
+  const candidates = parseCandidates(JSON.stringify([{ service: 'ops-svc', repository: 'ghcr.io/peaket/ops-svc', digest: sha('e') }]));
+  applyPlan(promotionPlan({ env: 'prod', tag: 'v1.5.0', candidates, root }), root);
 
-  // ArgoCD는 환경 값 파일 하나만 Helm 값으로 쓴다. 승격 값이 배치 정책(peaket-hotpath-placement)의 요구를 담아야 한다
-  const queue = parseYaml(readFileSync(join(root, 'deploy', 'envs', 'prod', 'queue-svc.yaml'), 'utf8'));
-  assert.deepEqual(queue.service?.nodeSelector, { 'karpenter.sh/capacity-type': 'on-demand' });
-  assert.equal(queue.image?.digest, sha('d'));
-  assert.equal(queue.env?.PEAKET_ENV, 'prod');
-
-  const ops = parseYaml(readFileSync(join(root, 'deploy', 'envs', 'prod', 'ops-svc.yaml'), 'utf8'));
-  assert.deepEqual(ops.service?.nodeSelector, { 'peaket.io/pool': 'ops' });
-  assert.deepEqual(ops.service?.tolerations, [{ key: 'peaket.io/pool', operator: 'Equal', value: 'ops', effect: 'NoSchedule' }]);
-  assert.equal(ops.service?.priorityClassName, 'peaket-control');
+  const values = parseYaml(readFileSync(join(root, 'deploy', 'envs', 'prod', 'ops-svc.yaml'), 'utf8'));
+  assert.deepEqual(values, {
+    name: 'ops-svc',
+    namespace: 'core',
+    image: { repository: 'ghcr.io/peaket/ops-svc', digest: sha('e') },
+    env: { PEAKET_ENV: 'prod' },
+    diagnose: { bucket: 'peaket-diag-prod' },
+    externalSecret: { environment: 'prod' },
+  });
 });

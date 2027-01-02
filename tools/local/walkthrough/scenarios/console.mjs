@@ -7,10 +7,13 @@ import { URLS } from '../../flows/lib/stage.mjs';
 import { adminActor, adminEmail, adminSecrets, untilNextCode } from '../lib/actors.mjs';
 import { loginOnScreen, reauthOnScreen } from '../lib/console-ui.mjs';
 import { expectText } from '../lib/expect.mjs';
+import { keepAccount, newPassword } from '../lib/new-admin.mjs';
 
 const LEAD = 'v-commander-a';
 const OTHER_LEAD = 'v-commander-b';
 const OPERATOR = 'v-operator';
+/** 비밀번호를 일부러 틀리는 장면의 계정. 거듭 틀리면 그 계정의 로그인에 사람 확인이 걸려, 다른 흐름이 쓰는 계정으로 하지 않는다 */
+const SPARE = 'v-viewer';
 /** 부정 거래 조사관으로 지정된 시드 총괄 책임자와, 그가 요청한 조치를 승인할 다른 총괄 책임자 */
 const INVESTIGATOR = 'second-commander';
 
@@ -44,17 +47,17 @@ export default [
     title: '관제에 로그인해 자주 쓰는 화면을 둘러본다',
     async run(ctx) {
       const { recorder, stage } = ctx;
-      const a = await recorder.actor('관제 운영자');
+      const a = await recorder.actor('관제 열람자');
       await recorder.step(a, '비밀번호가 틀리면 들어갈 수 없다', async (p) => {
         await p.goto(`${URLS.console}/login`);
-        await p.getByRole('textbox', { name: /이메일/ }).fill(adminEmail(stage, OPERATOR));
+        await p.getByRole('textbox', { name: /이메일/ }).fill(adminEmail(stage, SPARE));
         await p.locator('input[type=password]').fill('wrong-password-console');
         await p.getByRole('button', { name: /^다음/ }).click();
         await expectText(p, /맞지 않습니다/);
       }, { covers: ['console.login.wrong'] });
-      await untilNextCode(stage, OPERATOR);
+      await untilNextCode(stage, SPARE);
       await recorder.step(a, '비밀번호와 인증 앱 코드로 로그인하면 대시보드가 열린다', async (p) => {
-        await loginOnScreen(p, stage, OPERATOR, { email: adminEmail(stage, OPERATOR), password: adminSecrets(stage, OPERATOR).password });
+        await loginOnScreen(p, stage, SPARE, { email: adminEmail(stage, SPARE), password: adminSecrets(stage, SPARE).password });
         await p.waitForURL(/\/dashboard/);
         await expectText(p, '중앙 관제 대시보드');
       }, { covers: ['console.login', 'console.dash.start'] });
@@ -84,13 +87,16 @@ export default [
         await card.waitFor({ timeout: 30_000 });
         await expectText(card, reason);
       }, { covers: ['console.cmd.log-level'] });
-      await recorder.step(a, '목록으로 돌아가면 적용 중 명령에 보이고, 기록에서 사유로 찾아 다시 연다', async (p) => {
+      await recorder.step(a, '명령 기록에서 사유로 찾는다', async (p) => {
         await p.getByRole('button', { name: '목록으로' }).click();
-        await p.getByRole('region', { name: '적용 중 명령' }).getByText(reason).waitFor({ timeout: 30_000 });
         await p.getByPlaceholder('사유나 명령 이름').fill(reason);
-        await p.getByRole('region', { name: /^명령 기록/ }).getByRole('button', { name: '로그 레벨', exact: true }).first().click();
-        await p.getByRole('article', { name: /^명령 / }).waitFor();
-      }, { covers: ['console.cmd.applied', 'console.cmd.history'] });
+        await expectText(p.getByRole('region', { name: /^명령 기록/ }), reason);
+      }, { covers: ['console.cmd.history'] });
+      await recorder.step(a, '적용 중 명령에서 방금 낸 것을 다시 연다', async (p) => {
+        // 가장 나중에 낸 명령이 맨 위다
+        await p.getByRole('region', { name: '적용 중 명령' }).getByRole('button', { name: /^로그 레벨.* 상세 열기$/ }).first().click();
+        await expectText(p.getByRole('article', { name: /^명령 / }), reason);
+      }, { covers: ['console.cmd.applied'] });
       await recorder.step(a, '되돌리면 이전 상태로 돌아간다', async (p) => {
         await p.getByRole('article', { name: /^명령 / }).getByRole('button', { name: /되돌리기/ }).click();
         const d = p.getByRole('dialog').or(p.getByRole('alertdialog')).last();
@@ -98,6 +104,122 @@ export default [
         await d.getByRole('button', { name: /되돌리기|되돌립니다/ }).last().click();
         await expectText(p.getByRole('article', { name: /^명령 / }).first(), /되돌림|되돌렸습니다/, { timeoutMs: 30_000 });
       }, { covers: ['console.cmd.revert'] });
+    },
+  },
+  {
+    id: 'C05-must-change-password',
+    app: 'console',
+    title: '비밀번호가 샌 것 같으면 바꾼 뒤에만 쓸 수 있다',
+    // 비밀번호만 맞히고 인증 앱 단계를 끝내지 않은 로그인이 있으면 서버가 그 계정에 비밀번호 바꾸기를 건다. 그 상태의 계정이 있어야 찍는다
+    async run(ctx) {
+      const { recorder, stage } = ctx;
+      const key = OPERATOR;
+      const email = adminEmail(stage, key);
+      const [row] = stage.rows('identity', `select password_change_required as "isRequired" from admin_account where email = '${email}'`);
+      if (!row?.isRequired) throw new Error('비밀번호를 바꿔야 하는 상태의 계정이 없습니다. 비밀번호만 넣고 멈춘 로그인을 하나 남긴 뒤 다시 찍어 주세요');
+      const a = await recorder.actor('관제 운영자');
+      await untilNextCode(stage, key);
+      await recorder.step(a, '로그인하면 콘솔 대신 비밀번호를 바꾸라는 카드가 나온다', async (p) => {
+        await p.goto(`${URLS.console}/login`);
+        await loginOnScreen(p, stage, key, { email, password: adminSecrets(stage, key).password });
+        await expectText(p, '비밀번호를 바꿔 주세요');
+      }, { covers: ['console.login.must-change-password'] });
+      const next = newPassword();
+      await recorder.step(a, '새 비밀번호로 바꾸면 콘솔이 열린다', async (p) => {
+        await p.getByLabel('지금 비밀번호', { exact: true }).fill(adminSecrets(stage, key).password);
+        await p.getByLabel('새 비밀번호', { exact: true }).fill(next);
+        await p.getByLabel('새 비밀번호 다시 입력', { exact: true }).fill(next);
+        await p.getByRole('button', { name: '비밀번호 바꾸기' }).click();
+        await expectText(p, '중앙 관제 대시보드');
+        keepAccount(stage, key, { ...stage.secrets.accounts[key], password: next, passkey: stage.secrets.passkeys[key] });
+      }, { covers: ['console.login.must-change-password'] });
+    },
+  },
+  {
+    id: 'C03-kill-switch',
+    app: 'console',
+    title: '판매를 급히 멈추고, 다른 총괄 책임자의 승인으로 다시 연다',
+    async run(ctx) {
+      const { recorder } = ctx;
+      // 이 영상이 만든 회차만 멈춘다
+      const show = await ownShow(ctx, '긴급 판매 중지');
+      const url = `${URLS.console}/commands?event=${show.eventId}`;
+      const a = await opsActor(ctx, '총괄 책임자', LEAD);
+      const b = await opsActor(ctx, '다른 총괄 책임자', OTHER_LEAD);
+      const card = (p) => p.getByRole('article', { name: /^명령 / });
+      await recorder.step(a, '이 회차의 판매 일시정지를 고르고 사유를 적는다', async (p) => {
+        await p.goto(url);
+        await p.getByRole('button', { name: /^3 판매 일시정지/ }).click();
+        await p.getByRole('textbox', { name: /^사유/ }).first().fill('영상 촬영: 같은 좌석이 두 번 팔린 것 같다');
+        await p.getByRole('button', { name: /판매를 전면 중단합니다/ }).click();
+        await p.getByRole('alertdialog', { name: /킬스위치/ }).waitFor();
+      }, { covers: ['console.cmd.kill'] });
+      await untilNextCode(ctx.stage, LEAD);
+      await recorder.step(a, '확인 문구로 공연 이름을 적고 다시 인증하면 바로 멈춘다', async (p) => {
+        const d = p.getByRole('alertdialog', { name: /킬스위치/ });
+        const reason = d.getByLabel(/^사유/);
+        if ((await reason.inputValue()) === '') await reason.fill('영상 촬영: 같은 좌석이 두 번 팔린 것 같다');
+        await d.getByRole('textbox').last().fill(show.title);
+        await d.getByRole('button', { name: '다시 인증하고 실행' }).click();
+        await reauthOnScreen(p, ctx.stage, LEAD);
+        await card(p).waitFor({ timeout: 30_000 });
+      }, { covers: ['console.cmd.kill', 'console.reauth'] });
+      await untilNextCode(ctx.stage, LEAD);
+      await recorder.step(a, '확인을 마치고 판매 재개를 요청한다', async (p) => {
+        await card(p).getByRole('button', { name: /재개/ }).click();
+        const d = p.getByRole('dialog').or(p.getByRole('alertdialog')).last();
+        await d.getByRole('textbox').first().fill('두 번 팔린 좌석이 없음을 확인함');
+        await d.getByRole('button', { name: /요청|재개/ }).last().click();
+        await reauthOnScreen(p, ctx.stage, LEAD);
+        await expectText(p, '재개 승인을 기다립니다', { timeoutMs: 30_000 });
+      }, { covers: ['console.cmd.revert'] });
+      await untilNextCode(ctx.stage, OTHER_LEAD);
+      await recorder.step(b, '다른 총괄 책임자가 내용을 보고 재개를 승인한다', async (p) => {
+        await p.goto(url);
+        await p.getByRole('region', { name: '내 승인 대기' }).getByRole('button', { name: /검토/ }).filter({ hasText: '검토' }).last().click();
+        await p.getByRole('button', { name: '재개 승인' }).click();
+        await reauthOnScreen(p, ctx.stage, OTHER_LEAD);
+        await expectText(p, /되돌림/, { timeoutMs: 30_000 });
+      }, { covers: ['console.cmd.approve', 'console.cmd.revert'] });
+    },
+  },
+  {
+    id: 'C04-audit',
+    app: 'console',
+    title: '누가 무엇을 했는지 찾아보고 사고 때를 다시 돌려 본다',
+    async run(ctx) {
+      const { recorder } = ctx;
+      const a = await opsActor(ctx, '총괄 책임자', LEAD);
+      await recorder.step(a, '최근 7일의 운영 명령을 거르고 하나를 연다', async (p) => {
+        await p.goto(`${URLS.console}/audit`);
+        await p.getByLabel('기간').selectOption({ label: '최근 7일' });
+        await p.getByRole('table', { name: /^감사 기록/ }).getByRole('button').first().click();
+        await expectText(p, '기록 상세');
+      }, { covers: ['console.audit.list'] });
+      await recorder.step(a, '그때의 경보와 명령을 시간 순서대로 재생한다', async (p) => {
+        await p.getByText('인시던트 리플레이').first().scrollIntoViewIfNeeded();
+        // 기본 속도는 일주일을 몇 초에 지나가 멈출 틈이 없다
+        await p.getByLabel('속도').selectOption({ index: 0 });
+        await p.getByRole('button', { name: '재생', exact: true }).click();
+        await p.getByRole('button', { name: '일시정지', exact: true }).click();
+        await p.getByRole('button', { name: '재생', exact: true }).waitFor();
+        await p.getByRole('button', { name: '처음으로' }).click();
+      }, { covers: ['console.audit.replay'] });
+      await recorder.step(a, '모든 기록에서 계정과 승인까지 포함해 찾는다', async (p) => {
+        await p.getByRole('tab', { name: '모든 기록' }).click();
+        await p.getByRole('table', { name: /감사 원장의 모든 기록/ }).waitFor();
+      }, { covers: ['console.audit.ledger'] });
+      const [order] = ctx.stage.rows('purchase', `select id from purchase_order order by created_at desc limit 1`);
+      await recorder.step(a, '주문 하나가 겪은 일을 처음부터 본다', async (p) => {
+        await p.getByRole('tab', { name: '주문 이력' }).click();
+        await p.getByLabel('예매번호나 주문 ID').fill(order.id);
+        await p.getByRole('button', { name: '이력 찾기' }).click();
+        await expectText(p, '예매한 계정');
+      }, { covers: ['console.audit.order'] });
+      await recorder.step(a, '누가 명단을 내려받았는지 본다', async (p) => {
+        await p.getByRole('tab', { name: '명단 다운로드 기록' }).click();
+        await expectText(p, /내려받은 사람|내려받은 기록이 없습니다/);
+      }, { covers: ['console.audit.downloads'] });
     },
   },
   {

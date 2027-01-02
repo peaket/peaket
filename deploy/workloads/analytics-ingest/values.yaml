@@ -10,6 +10,7 @@
 #   4. ConfigMap peaket-store-ca(deploy/platform/store-ca/README.md)
 #   5. 분석 가명 키(KMS HMAC)를 만들고 PEAKET_ANALYTICS_KMS_KEY_ID를 환경 값에 넣는다. Pod Identity 역할에는 그 키의 kms:GenerateMac만 준다
 name: analytics-ingest
+namespace: data
 
 secretEnvFrom: analytics-ingest-secrets
 
