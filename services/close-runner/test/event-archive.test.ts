@@ -27,18 +27,18 @@ const R3_RUN = new Map([['e1', { runId: 'run-1', stage: 'R3' as const }]]);
 const FROZEN = at('2026-04-03T10:00');
 
 /** 골드 표 둘을 가진 ClickHouse. 표마다 한 번 실패시킬 수 있다 */
-function fakeClickHouse(o: { content?: string; failOnce?: string } = {}) {
+function fakeClickHouse(o: { content?: string; failOnce?: string; tables?: string[] } = {}) {
   let failOnce = o.failOnce;
   const manifest: string[] = [];
   return {
     manifest,
     async query<T>(sql: string): Promise<T[]> {
-      if (sql.includes('system.columns')) return ['dim_event', 'fct_event_summary', 'current_run'].map((name) => ({ name })) as T[];
+      if (sql.includes('system.columns')) return (o.tables ?? ['dim_event', 'fct_event_summary', 'current_run']).map((gold_table) => ({ gold_table })) as T[];
       if (sql.includes('FROM gold.archive_manifest')) return [...new Set(manifest)].map((event_id) => ({ event_id })) as T[];
       return [{ n: '1' }] as T[];
     },
-    async parquet(sql: string) {
-      const table = /FROM gold\.(\w+)/.exec(sql)![1]!;
+    async parquet(_sql: string, params: Record<string, string | number>) {
+      const table = String(params.table);
       if (failOnce === table) {
         failOnce = undefined;
         throw new Error('끊김');
@@ -104,6 +104,12 @@ describe('회차 집계 보관', () => {
     expect(out).toEqual({ archived: ['e2'], failed: 1 });
     expect(errors).toMatchObject([{ name: 'ArchiveMismatch', path }]);
     expect(new TextDecoder().decode(await store.get(path))).toBe('남이 둔 파일');
+  });
+
+  test('A-T19 ④-2 보관할 표를 하나도 찾지 못하면 빈 목록을 쓰지 않고 실패한다', async () => {
+    const store = folderArchive(newFolder());
+    await expect(archiveEvents({ ch: fakeClickHouse({ tables: ['current_run'] }), store, now: FROZEN, holidays: NONE, refs: [REF], current: R3_RUN, onError: () => {} })).rejects.toThrow('골드 표');
+    expect(await readManifest(store, 'e1')).toBeUndefined();
   });
 
   test('A-T19 ⑤ 목록이 없는 회차는 싣지 않는다', async () => {
