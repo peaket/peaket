@@ -196,8 +196,9 @@ describe('parseEventSeatMapFile: 오류 코드(하나라도 어기면 그 파일
     }
   });
 
-  test('BAD_LIMIT: 1인 한도는 1~4의 정수여야 한다(0·5·1.5·글·NaN·없음)', () => {
-    for (const v of [0, 5, 1.5, -1, '2', Number.NaN, null, undefined, 4.0000001]) expect(codeOf(file([secA()], { perAccountLimit: v })), String(v)).toBe('BAD_LIMIT');
+  test('BAD_LIMIT: 1인 한도는 회차 등록이 받는 것과 같은 1~10의 정수여야 한다(0·11·1.5·글·NaN·없음, LCH-150)', () => {
+    for (const v of [1, 5, 10]) expect(codeOf(file([secA()], { perAccountLimit: v })), String(v)).toBe('ok');
+    for (const v of [0, 11, 1.5, -1, '2', Number.NaN, null, undefined, 4.0000001]) expect(codeOf(file([secA()], { perAccountLimit: v })), String(v)).toBe('BAD_LIMIT');
   });
 
   test('BAD_SALE_END: saleEndsAt이 날짜로 읽히는 글이 아니다(날짜가 아닌 글·빈 글·없음·수·존재하지 않는 날)', () => {

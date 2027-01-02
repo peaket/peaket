@@ -1,6 +1,6 @@
 // 회차 좌석맵 판 파일 해석(docs/features/seat-hold.md §2 '운영 좌석맵 판', BUILD_ORDER PRF-137). 순수 함수라 프레임워크·플랫폼 형을 가져오지 않는다.
 import { type OrderPoint, seatScorer } from '@peaket/validation/auto-order';
-import { SEAT_ID_PATTERN, type SeatRef } from './hold.js';
+import { MAX_SEATS, SEAT_ID_PATTERN, type SeatRef } from './hold.js';
 import type { EventSeatConfig } from './ports.js';
 import { U16_MAX, U32_MAX } from './snapshot.js';
 
@@ -310,7 +310,7 @@ const SEATS_PER_TURN = 5_000;
 function* parseSteps(eventId: string, raw: unknown): Generator<void, ParsedSeatMap> {
   if (!isObject(raw)) throw new SeatMapFileError('NOT_OBJECT');
   const limit = raw.perAccountLimit;
-  if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 4) throw new SeatMapFileError('BAD_LIMIT');
+  if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > MAX_SEATS) throw new SeatMapFileError('BAD_LIMIT');
   const saleEndsAtMs = isoMsOf(raw.saleEndsAt);
   if (!Number.isFinite(saleEndsAtMs)) throw new SeatMapFileError('BAD_SALE_END');
   const saleOpensAtMs = raw.saleOpensAt === undefined ? undefined : isoMsOf(raw.saleOpensAt);
