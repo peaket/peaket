@@ -1,6 +1,7 @@
 // AI가 낸 답변 설정값의 검사와 숫자 채우기(docs/features/analytics.md §8.6.5, A-T30 ⑤⑥⑪⑫㉑).
 // 숫자는 AI가 쓰지 않는다. 글에는 {a} 같은 자리만 있고, 어느 칸 어느 줄인지를 받아 서버가 채운다.
 import { followUpNames, type FollowUpName } from './follow-ups.js';
+import { withParticle } from './korean.js';
 import { columnIndex, unitAt, type Cell, type ResultTable } from './result-table.js';
 import { isDrawable, type Block } from './templates.js';
 import type { Unit } from './units.js';
@@ -43,6 +44,9 @@ export const BLOCKS_MAX = 3;
 export const FOLLOW_UPS_MAX = 3;
 
 const MARK = /\{([a-z][a-z0-9]{0,7})\}/g;
+/** 자리와 바로 뒤에 붙은 글. AI는 채울 값을 모르고 조사, %, '구역' 같은 말을 붙인다 */
+const MARK_WITH_TAIL = /\{([a-z][a-z0-9]{0,7})\}((?:%p?)?[가-힣]*)/g;
+const PARTICLES: readonly (readonly [string, string])[] = [['이', '가'], ['은', '는'], ['을', '를'], ['과', '와']];
 const MARKUP = /<\/?[a-z!]|https?:|www\.|\]\(|javascript:|data:/i;
 /** 숫자를 말로 쓴 것. 목록에 없는 말은 지나간다(analytics §14) */
 // '세일'·'구석'·'만석'처럼 수가 아닌 낱말은 지나가게 앞뒤를 본다
@@ -100,6 +104,20 @@ function refText(ref: Ref, table: ResultTable): string | undefined {
   }
 }
 
+/** 채운 값과 뒤에 붙은 글을 잇는다. 겹친 %와 겹친 말('C구역구역')은 한 번만 적고, 조사는 이름의 받침에 맞춘다 */
+function joinTail(value: string, tail: string): string {
+  if (/%p?$/.test(value)) return value + tail.replace(/^%p?/, '');
+  if (!/[가-힣]$/.test(value)) return value + tail;
+  let rest = tail;
+  for (let n = Math.min(value.length, tail.length); n >= 2; n -= 1) {
+    if (!value.endsWith(tail.slice(0, n))) continue;
+    rest = tail.slice(n);
+    break;
+  }
+  const pair = PARTICLES.find((p) => p.includes(rest));
+  return pair ? withParticle(value, pair) : value + rest;
+}
+
 /** 형식을 지킨 설정값을 다시 검사하고 숫자를 채운다 */
 export function fillAnswer(shape: AnswerShape, c: ShapeContext, offered: readonly FollowUpName[]): ShapeResult {
   const refuse = (problem: ShapeProblem): ShapeResult => ({ ok: false, problem });
@@ -122,10 +140,10 @@ export function fillAnswer(shape: AnswerShape, c: ShapeContext, offered: readonl
   const texts = new Map(shape.refs.map((r) => [r.key, refText(r, c.table)]));
   let isBroken = [...texts.values()].includes(undefined);
   const fill = (text: string): string =>
-    text.replace(MARK, (_, key: string) => {
+    text.replace(MARK_WITH_TAIL, (_, key: string, tail: string) => {
       const value = texts.get(key);
       if (value === undefined) isBroken = true;
-      return value ?? '';
+      return joinTail(value ?? '', tail);
     });
   const [conclusion, explanation] = [fill(shape.conclusion), fill(shape.explanation)];
   const filled = blocks.map((b) => ({ ...b, points: b.points.map(fill) }));

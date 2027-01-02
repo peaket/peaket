@@ -70,6 +70,23 @@ describe('답변 설정값의 검사', () => {
     expect(fillAnswer(shape({ conclusion: '{a}이고 차이는 {b}', refs: [ref('a', 'value'), ref('b', 'diff')], blocks }), { ...context, table }, [])).toMatchObject({ answer: { conclusion: '52.5%이고 차이는 27.5%p' } });
     expect(fillAnswer(shape({ conclusion: '{a}', refs: [ref('a', 'sum')], blocks }), { ...context, table }, [])).toEqual({ ok: false, problem: 'BAD_REFERENCE' });
   });
+
+  it('A-T31 채운 값과 뒤의 글이 겹치면 한 번만 적고, 조사는 이름의 받침에 맞춘다', () => {
+    const table: ResultTable = { columns: [byTier.columns[0]!, { name: 'r', label: '비율', unit: 'RATIO', type: 'NUMBER', role: 'OTHER' }], rows: [['포트원', 0.525], ['C구역', 0.25], ['PG', 0.1]] };
+    const blocks = [{ ...shape().blocks[0]!, value: 'r' }];
+    const ref = (key: string, calc: 'value' | 'diff', column: string, row: number) => ({ key, calc, column, row, otherRow: 1 });
+    const refs = [ref('a', 'value', 'r', 0), ref('b', 'diff', 'r', 0), ref('c', 'value', 'tier_name', 0), ref('d', 'value', 'tier_name', 1), ref('e', 'value', 'tier_name', 2)];
+    const filled = (conclusion: string) => fillAnswer(shape({ conclusion, refs, blocks }), { ...context, table }, []);
+    for (const [written, expected] of [
+      ['{a}%가 샀어요', '52.5%가 샀어요'],
+      ['차이는 {b}%p입니다', '차이는 27.5%p입니다'],
+      ['{c}가 앞섭니다', '포트원이 앞섭니다'],
+      ['{d}구역이 {c}와 같습니다', 'C구역이 포트원과 같습니다'],
+      ['{d}은 적고 {c}에서 많습니다', 'C구역은 적고 포트원에서 많습니다'],
+      ['{e}가 낮습니다', 'PG가 낮습니다'],
+      ['{c} 가장 높음', '포트원 가장 높음'],
+    ] as const) expect(filled(written)).toMatchObject({ ok: true, answer: { conclusion: expected } });
+  });
 });
 
 describe('서버가 고르는 그림', () => {
