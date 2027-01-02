@@ -520,7 +520,7 @@ describe('LayoutSeatMap: 없음·틀림·읽기 실패는 missingTtlMs 동안 �
 
   test('틀린 판 파일은 없는 것으로 보고(config·sections undefined, resolve·byIndex 모두 undefined) logger.warn 한 줄만 남긴다: 회차 ID와 이유 코드만, 좌석 ID·파일 내용은 싣지 않는다 [ASVS v5.0.0-16.2.5]', async () => {
     const { source, warns, map } = setup();
-    source.files.set(EVENT, file([section('SEC-A', 0, 1, [seat('SEATSECRET-1', 0), seat('SEATSECRET-1', 1)])], { perAccountLimit: 9 }));
+    source.files.set(EVENT, file([section('SEC-A', 0, 1, [seat('SEATSECRET-1', 0), seat('SEATSECRET-1', 1)])], { perAccountLimit: 99 }));
     expect(await map.config(EVENT)).toBeUndefined();
     expect(await map.resolve(EVENT, ['SEATSECRET-1'])).toEqual([undefined]);
     expect(await map.byIndex(EVENT, [0])).toEqual([undefined]);
@@ -528,7 +528,7 @@ describe('LayoutSeatMap: 없음·틀림·읽기 실패는 missingTtlMs 동안 �
     expect(warns).toHaveLength(1);
     const text = JSON.stringify(warns);
     expect(text).toContain(EVENT);
-    expect(text).toContain('BAD_LIMIT'); // perAccountLimit 9가 먼저 걸리든 좌석 겹침이 먼저 걸리든 코드 하나가 실린다
+    expect(text).toContain('BAD_LIMIT'); // perAccountLimit 99가 먼저 걸리든 좌석 겹침이 먼저 걸리든 코드 하나가 실린다
     expect(text).not.toContain('SEATSECRET-1');
     expect(text).not.toContain('SEC-A');
     // 기억하는 동안은 다시 읽지도, 다시 적지도 않는다
